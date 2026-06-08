@@ -50,13 +50,12 @@ function goBack() {
   <view class="search-page">
     <view class="search-header">
       <view class="back-btn" @tap="goBack">
-        <wd-icon name="arrow-left" size="22px" color="#f0ece4" />
+        <wd-icon name="arrow-left" size="22px" color="#1a1a2e" />
       </view>
       <view class="search-input-wrap">
         <wd-search
           v-model="keyword"
           placeholder="搜索影片..."
-          placeholder-value="rgba(107, 104, 120, 0.5)"
           @search="onSearch"
           @clear="films = []"
         />
@@ -86,7 +85,7 @@ function goBack() {
 
       <template #empty>
         <view class="empty-state">
-          <wd-icon name="search" size="40px" color="#45434f" />
+          <wd-icon name="search" size="40px" color="var(--zy-text-dim)" />
           <text class="empty-text">{{ keyword ? '未找到相关影片' : '输入关键词搜索影片' }}</text>
         </view>
       </template>
@@ -97,7 +96,7 @@ function goBack() {
 <style lang="scss" scoped>
 .search-page {
   min-height: 100vh;
-  background: #0d0d12;
+  background: var(--zy-bg);
   display: flex;
   flex-direction: column;
 }
@@ -139,7 +138,7 @@ function goBack() {
 
 .empty-text {
   font-size: 26rpx;
-  color: #45434f;
+  color: var(--zy-text-dim);
 }
 
 .empty-state {
@@ -148,5 +147,6 @@ function goBack() {
   align-items: center;
   padding: 120rpx 0;
   gap: 20rpx;
+  color: var(--zy-text-dim);
 }
 </style>

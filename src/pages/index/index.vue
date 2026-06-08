@@ -2,7 +2,7 @@
   <view class="home">
     <view class="home-header">
       <view class="brand">
-        <text class="brand-name">zyfun</text>
+        <text class="brand-name">zplayer</text>
         <view class="brand-tag">MOBILE</view>
       </view>
       <view class="header-actions">
@@ -31,7 +31,11 @@
       >
         <wd-tab v-for="cat in categories" :key="cat.id" :title="cat.name" :name="cat.id">
           <!-- Skeleton -->
-          <view v-if="!tabLoadedMap[cat.id] && !tabDataMap[cat.id]?.length" class="film-grid skeleton-grid">
+          <view
+            v-if="!tabLoadedMap[cat.id] && !tabDataMap[cat.id]?.length"
+            class="film-grid skeleton-grid"
+            :style="{ minHeight: pagingStyle.height }"
+          >
             <view v-for="i in 9" :key="i" class="skeleton-card">
               <view class="skeleton-poster" />
               <view class="skeleton-info">
@@ -79,7 +83,19 @@
       </view>
     </view>
 
-    <CustomTabbar :current="0" />
+    <wd-tabbar
+      :model-value="currentTab"
+      fixed
+      safe-area-inset-bottom
+      bordered
+      placeholder
+      @change="handleTabChange"
+    >
+      <wd-tabbar-item name="home" title="首页" icon="home" />
+      <wd-tabbar-item name="star" title="收藏" icon="star" />
+      <wd-tabbar-item name="live" title="直播" icon="play-circle-stroke" />
+      <wd-tabbar-item name="user" title="我的" icon="user" />
+    </wd-tabbar>
   </view>
 </template>
 <script setup lang="ts">
@@ -108,17 +124,44 @@ const tabDataMap = reactive<Record<string, CmsVideo[]>>({});
 const tabPagingRefs = reactive<Record<string, any>>({});
 const tabLoadedMap = reactive<Record<string, boolean>>({});
 
-const pagingStyle = computed(() => {
+// 计算原生 tabBar 实际占用的视口高度：
+// 优先用 sys.safeArea 反推（视口底部 - safeArea 底部 = 原生 tabBar + 底部安全区）
+// 拿不到时兜底用 50dp（iOS 49pt / Android 50dp 通用值）+ safeAreaInsets.bottom
+function calcTabBarHeight() {
   const sys = uni.getSystemInfoSync();
-  const tabbarH = 50 + (sys.safeAreaInsets?.bottom || 0);
-  const bgColor = settingStore.isDark ? '#0d0d12' : '#f5f5f5';
-  // headerHeight measured dynamically, tabs nav ~44px
-  const tabsNavH = 44;
-  return {
-    height: `${sys.windowHeight - headerHeight.value - tabsNavH - tabbarH}px`,
-    backgroundColor: bgColor,
-  };
+  if (sys.safeArea && typeof sys.safeArea.bottom === 'number' && sys.safeArea.bottom < sys.windowHeight) {
+    return sys.windowHeight - sys.safeArea.bottom;
+  }
+  return 50 + (sys.safeAreaInsets?.bottom || 0);
+}
+
+const sysInfo = uni.getSystemInfoSync();
+// px → rpx：1rpx = windowWidth / 750，1px = 750 / windowWidth rpx
+// 用 rpx 让 z-paging 高度在不同屏幕宽度下保持一致的视觉比例
+function px2rpx(px: number) {
+  return Math.round(px * 750 / sysInfo.windowWidth);
+}
+
+const pagingStyle = reactive<{ height: string; backgroundColor: string }>({
+  height: `${px2rpx(sysInfo.windowHeight)}rpx`,
+  backgroundColor: '#f5f5f5',
 });
+
+function recalcPagingHeight() {
+  nextTick(() => {
+    const query = uni.createSelectorQuery();
+    query
+      .select('.home-header')
+      .boundingClientRect((rect: any) => {
+        const headerH = rect?.height || 0;
+        headerHeight.value = headerH;
+        const tabsNavH = 44;
+        const tabBarH = calcTabBarHeight();
+        pagingStyle.height = `${px2rpx(sysInfo.windowHeight - headerH - tabsNavH - tabBarH)}rpx`;
+      })
+      .exec();
+  });
+}
 
 function goToSearch() {
   uni.navigateTo({ url: '/pages-sub/search/index' });
@@ -126,6 +169,18 @@ function goToSearch() {
 
 function goToMy() {
   uni.switchTab({ url: '/pages/my/index' });
+}
+
+const currentTab = ref('home');
+const tabUrlMap: Record<string, string> = {
+  home: '/pages/index/index',
+  star: '/pages/favorites/index',
+  live: '/pages/live/index',
+  user: '/pages/my/index',
+};
+function handleTabChange({ value }: { value: string }) {
+  if (value === currentTab.value) return;
+  uni.switchTab({ url: tabUrlMap[value] });
 }
 
 function setPagingRef(el: any, tabId: string) {
@@ -202,10 +257,19 @@ onMounted(() => {
 </script>
 <style lang="scss" scoped>
 .home {
-  min-height: 100vh;
+  // 锁死 100vh + overflow:hidden 让 .home 高度固定在 viewport，z-paging 撑大时不会把整个页面拉长滚动
+  // 只有 z-paging 内部列表区域能滚
+  height: 100vh;
+  overflow: hidden;
   background: var(--zy-bg);
   display: flex;
   flex-direction: column;
+}
+
+// 让 wd-tabs 撑满 .home 剩余空间（header 之下到视口底），wd-tab 内的 z-paging 才能正确算高度
+:deep(.wd-tabs) {
+  flex: 1;
+  min-height: 0;
 }
 
 .home-header {
@@ -286,7 +350,10 @@ onMounted(() => {
 
 /* Skeleton */
 .skeleton-grid {
+  // 兜底：未拿到 pagingStyle.height 时保留 600rpx 最小高度
+  // 实际高度由 inline style 的 :style="{ minHeight: pagingStyle.height }" 覆盖
   min-height: 600rpx;
+  background: #f5f5f5;
 }
 
 .skeleton-card {

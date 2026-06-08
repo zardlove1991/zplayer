@@ -1,56 +1,58 @@
 <template>
-  <view class="player-page">
-    <!-- Video Area -->
+  <view class="player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
+    <!-- Video Area：用 padding-top 56.25% 实现 16:9 aspect-ratio，比 aspect-ratio 在 flex 容器上更稳 -->
     <view class="player-area">
-      <!-- #ifdef H5 -->
-      <yb-video
-        v-if="playUrl"
-        ref="videoRef"
-        :src="playUrl"
-        :title="filmName"
-        :type="videoType"
-        :initial-time="seekTime"
-        height="inherit"
-        render-type="web"
-        autoplay
-        :muted="hlsMuted"
-        header
-        controls
-        :playback-rate="playerStore.defaultPlaybackRate"
-        :poster="filmPic"
-        @loadedmetadata="handleLoaded"
-        @timeupdate="handleTimeUpdate"
-        @ended="handleEnded"
-      />
-      <!-- #endif -->
-      <!-- #ifdef APP-VUE -->
-      <yb-video
-        v-if="playUrl"
-        ref="videoRef"
-        :src="playUrl"
-        :title="filmName"
-        :type="videoType"
-        :initial-time="seekTime"
-        height="inherit"
-        autoplay
-        :muted="hlsMuted"
-        header
-        controls
-        :playback-rate="playerStore.defaultPlaybackRate"
-        :poster="filmPic"
-        @loadedmetadata="handleLoaded"
-        @timeupdate="handleTimeUpdate"
-        @ended="handleEnded"
-      />
-      <!-- #endif -->
+      <view class="video-wrap">
+        <!-- #ifdef H5 -->
+        <yb-video
+          v-if="playUrl"
+          ref="videoRef"
+          :src="playUrl"
+          :title="filmName"
+          :type="videoType"
+          :initial-time="seekTime"
+          height="100%"
+          render-type="web"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          :poster="filmPic"
+          @loadedmetadata="handleLoaded"
+          @timeupdate="handleTimeUpdate"
+          @ended="handleEnded"
+        />
+        <!-- #endif -->
+        <!-- #ifdef APP-VUE -->
+        <yb-video
+          v-if="playUrl"
+          ref="videoRef"
+          :src="playUrl"
+          :title="filmName"
+          :type="videoType"
+          :initial-time="seekTime"
+          height="100%"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          :poster="filmPic"
+          @loadedmetadata="handleLoaded"
+          @timeupdate="handleTimeUpdate"
+          @ended="handleEnded"
+        />
+        <!-- #endif -->
 
-      <view v-if="loading" class="loading-mask">
-        <view class="loading-spinner" />
-        <text class="loading-text">加载中...</text>
-      </view>
+        <view v-if="loading" class="loading-mask">
+          <view class="loading-spinner" />
+          <text class="loading-text">加载中...</text>
+        </view>
 
-      <view class="back-btn" @tap="goBack">
-        <wd-icon name="arrow-left" size="22px" color="#f0ece4" />
+        <view class="back-btn" @tap="goBack">
+          <wd-icon name="arrow-left" size="20px" color="#1a1a2e" />
+        </view>
       </view>
     </view>
 
@@ -130,6 +132,8 @@ const showEpisodes = ref(false);
 const videoRef = ref<any>(null);
 const videoReady = ref(false);
 const hlsMuted = ref(false);
+// 状态栏高度：custom 导航栏模式下需要手动给 .player-page 顶部留出 status bar 空间
+const statusBarHeight = ref(uni.getSystemInfoSync().statusBarHeight || 0);
 let lastSaveTime = 0;
 
 async function detectVideoType(url: string): Promise<string> {
@@ -173,7 +177,6 @@ onLoad((options: any) => {
     });
   } catch {
     playUrls.value = [];
-    playUrlNames.value = [];
   }
 
   if (playUrls.value.length) {
@@ -237,7 +240,6 @@ function handleTimeUpdate(e: any) {
   const time = typeof e === 'number' ? e : e?.currentTime || 0;
   if (time <= 0) return;
 
-  // Wait for initial seek to complete before recording progress
   if (seekTime.value > 0 && !hasResumed.value) {
     if (time >= seekTime.value * 0.5) {
       hasResumed.value = true;
@@ -331,17 +333,24 @@ watch(
 <style lang="scss" scoped>
 .player-page {
   min-height: 100vh;
-  background: #0a0a0f;
+  background: #f5f5f5;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
 }
 
 /* Video */
 .player-area {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  // padding-top: 56.25% 实现 16:9 aspect-ratio，比 CSS aspect-ratio 在 flex 容器 + 安卓 webview 上更稳定
+  padding-top: 56.25%;
   background: #000;
+}
+
+.video-wrap {
+  position: absolute;
+  inset: 0;
 }
 
 .loading-mask {
@@ -353,13 +362,14 @@ watch(
   justify-content: center;
   gap: 20rpx;
   background: rgba(0, 0, 0, 0.85);
+  z-index: 5;
 }
 
 .loading-spinner {
   width: 48rpx;
   height: 48rpx;
-  border: 4rpx solid rgba(232, 168, 56, 0.2);
-  border-top-color: #e8a838;
+  border: 4rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
+  border-top-color: var(--zy-accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -384,8 +394,10 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(13, 13, 18, 0.5);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1rpx solid rgba(0, 0, 0, 0.08);
   border-radius: 50%;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(16px);
   z-index: 10;
 }
@@ -394,7 +406,7 @@ watch(
 .info-panel {
   flex: 1;
   padding: 28rpx 32rpx 48rpx;
-  background: linear-gradient(180deg, #101018 0%, #0a0a0f 100%);
+  background: #f5f5f5;
 }
 
 .info-card {
@@ -408,7 +420,8 @@ watch(
   height: 140rpx;
   border-radius: 12rpx;
   flex-shrink: 0;
-  border: 1rpx solid rgba(232, 168, 56, 0.1);
+  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.1);
+  background: #e0e0e0;
 }
 
 .info-body {
@@ -423,7 +436,7 @@ watch(
 .info-title {
   font-size: 32rpx;
   font-weight: 700;
-  color: #f0ece4;
+  color: #1a1a2e;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -431,7 +444,7 @@ watch(
 
 .info-ep {
   font-size: 24rpx;
-  color: #e8a838;
+  color: var(--zy-accent);
   font-weight: 500;
 }
 
@@ -457,7 +470,7 @@ watch(
   }
 
   &:active:not(.disabled):not(.center) {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(0, 0, 0, 0.04);
   }
 
   &.center {
@@ -467,13 +480,13 @@ watch(
     justify-content: center;
     gap: 4rpx;
     margin: 0 12rpx;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1rpx solid rgba(255, 255, 255, 0.06);
+    background: #ffffff;
+    border: 1rpx solid rgba(0, 0, 0, 0.06);
     border-radius: 14rpx;
 
     &:active {
-      background: rgba(232, 168, 56, 0.08);
-      border-color: rgba(232, 168, 56, 0.15);
+      background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.08);
+      border-color: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.15);
     }
   }
 }
@@ -486,12 +499,12 @@ watch(
 .nav-label-main {
   font-size: 26rpx;
   font-weight: 600;
-  color: #f0ece4;
+  color: #1a1a2e;
 }
 
 .nav-count {
   font-size: 20rpx;
-  color: #45434f;
+  color: #999;
 }
 
 /* Episode List */
@@ -508,30 +521,30 @@ watch(
 .ep {
   padding: 20rpx 0;
   text-align: center;
-  background: rgba(255, 255, 255, 0.03);
+  background: #ffffff;
   border-radius: 12rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.05);
+  border: 1rpx solid rgba(0, 0, 0, 0.06);
   transition: all 0.15s;
 
   &.active {
-    background: rgba(232, 168, 56, 0.12);
-    border-color: rgba(232, 168, 56, 0.2);
+    background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.12);
+    border-color: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.3);
 
     .ep-name {
-      color: #e8a838;
+      color: var(--zy-accent);
       font-weight: 600;
     }
   }
 
   &:active:not(.active) {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(0, 0, 0, 0.04);
     transform: scale(0.96);
   }
 }
 
 .ep-name {
   font-size: 24rpx;
-  color: #a09caa;
+  color: #1a1a2e;
   line-height: 1.3;
 }
 </style>

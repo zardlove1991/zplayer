@@ -1,5 +1,5 @@
 {
-  "name": "zyfun",
+  "name": "zplayer",
   "appid": "__UNI__1F1A5A5",
   "description": "Discover the world by watching movies.",
   "versionName": "0.1.0",
@@ -39,8 +39,7 @@
       "ios": {},
       "sdkConfigs": {}
     },
-    "displayName": "zyfun",
-    "darkmode": false
+    "displayName": "zplayer"
   },
   "app-harmony": {
     "distribute": {}
@@ -69,7 +68,5 @@
     "enable": false
   },
   "vueVersion": "3",
-  "h5": {
-    "darkmode": false
-  }
+  "h5": {}
 }

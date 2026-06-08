@@ -21,29 +21,19 @@ export const themeColorOptions: ThemeColorOption[] = [
 export const useSettingStore = defineStore(
   'setting',
   () => {
-    const theme = ref<'light' | 'dark'>('dark');
     const themeColorValue = ref('amber');
 
     const currentThemeColor = computed(
       () => themeColorOptions.find((c) => c.value === themeColorValue.value) || themeColorOptions[0],
     );
 
-    const isDark = computed(() => theme.value === 'dark');
-
-    function setTheme(mode: 'light' | 'dark') {
-      theme.value = mode;
-    }
-
     function setThemeColor(value: string) {
       themeColorValue.value = value;
     }
 
     return {
-      theme,
       themeColorValue,
       currentThemeColor,
-      isDark,
-      setTheme,
       setThemeColor,
     };
   },

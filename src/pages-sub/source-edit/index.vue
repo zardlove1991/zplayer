@@ -156,7 +156,7 @@ function goBack() {
   <view class="edit-page">
     <view class="edit-header">
       <view class="back-btn" @tap="goBack">
-        <wd-icon name="arrow-left" size="22px" color="#f0ece4" />
+        <wd-icon name="arrow-left" size="22px" color="#1a1a2e" />
       </view>
       <text class="edit-title">{{ isEdit ? '编辑数据源' : '添加数据源' }}</text>
     </view>
@@ -192,7 +192,7 @@ function goBack() {
 
     <view class="import-row">
       <view class="import-btn" @tap="importJson">
-        <wd-icon name="folder-open" size="18px" color="#e8a838" />
+        <wd-icon name="folder-open" size="18px" color="var(--zy-accent)" />
         <text class="import-text">从 JSON 文件导入</text>
       </view>
     </view>
@@ -202,7 +202,7 @@ function goBack() {
 <style lang="scss" scoped>
 .edit-page {
   min-height: 100vh;
-  background: #0d0d12;
+  background: #f5f5f5;
 }
 
 .edit-header {
@@ -223,20 +223,20 @@ function goBack() {
 .edit-title {
   font-size: 34rpx;
   font-weight: 700;
-  color: #f0ece4;
+  color: #1a1a2e;
 }
 
 .form {
   margin: 24rpx 32rpx;
-  background: #1a1a26;
+  background: #ffffff;
   border-radius: 16rpx;
   overflow: hidden;
-  border: 1rpx solid rgba(255, 255, 255, 0.04);
+  border: 1rpx solid rgba(0, 0, 0, 0.06);
 }
 
 .field {
   padding: 24rpx 28rpx;
-  border-bottom: 1rpx solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1rpx solid rgba(0, 0, 0, 0.06);
 
   &:last-child { border-bottom: none; }
 }
@@ -244,7 +244,7 @@ function goBack() {
 .field-label {
   display: block;
   font-size: 22rpx;
-  color: #45434f;
+  color: #999;
   margin-bottom: 12rpx;
   letter-spacing: 1px;
 }
@@ -252,14 +252,14 @@ function goBack() {
 .field-input {
   width: 100%;
   font-size: 28rpx;
-  color: #f0ece4;
+  color: #1a1a2e;
   background: transparent;
   border: none;
   padding: 0;
 }
 
 .field-placeholder {
-  color: #45434f;
+  color: #999;
 }
 
 .field-picker {
@@ -270,7 +270,7 @@ function goBack() {
 
 .field-picker-text {
   font-size: 28rpx;
-  color: #f0ece4;
+  color: #1a1a2e;
 }
 
 .actions {
@@ -280,15 +280,17 @@ function goBack() {
 
 .save-btn {
   padding: 28rpx;
-  background: #e8a838;
+  // 实色主题色 + 渐变深色版，跟全站 play-cta 按钮一致
+  background: linear-gradient(135deg, var(--zy-accent) 0%, color-mix(in srgb, var(--zy-accent) 80%, #000) 100%);
   border-radius: 14rpx;
   text-align: center;
+  box-shadow: 0 4rpx 16rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.25);
 }
 
 .save-text {
   font-size: 30rpx;
   font-weight: 700;
-  color: #0d0d12;
+  color: #1a1a2e;
 }
 
 .delete-btn {
@@ -296,13 +298,13 @@ function goBack() {
   margin-top: 20rpx;
   border-radius: 14rpx;
   text-align: center;
-  border: 1rpx solid rgba(255, 80, 80, 0.3);
-  background: rgba(255, 80, 80, 0.06);
+  border: 1rpx solid rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.06);
 }
 
 .delete-text {
   font-size: 28rpx;
-  color: #ff5050;
+  color: #ef4444;
 }
 
 .import-row {
@@ -316,11 +318,11 @@ function goBack() {
   gap: 12rpx;
   padding: 24rpx;
   border-radius: 14rpx;
-  border: 1rpx dashed rgba(232, 168, 56, 0.3);
+  border: 1rpx dashed rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.4);
 }
 
 .import-text {
   font-size: 28rpx;
-  color: #e8a838;
+  color: var(--zy-accent);
 }
 </style>

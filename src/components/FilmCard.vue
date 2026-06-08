@@ -1,7 +1,12 @@
 <template>
   <view class="film-card" @tap="goDetail(film.id)">
-    <view class="poster-wrap">
-      <image class="poster" :src="film.pic" mode="aspectFill" lazy-load />
+    <view
+      class="poster"
+      :style="film.pic ? { backgroundImage: `url(${film.pic})` } : {}"
+    >
+      <view v-if="!film.pic" class="poster-fallback">
+        <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
+      </view>
       <view class="poster-fade" />
       <text v-if="film.last" class="badge">{{ film.last }}</text>
     </view>
@@ -35,15 +40,26 @@ function goDetail(id: string) {
   }
 }
 
-.poster-wrap {
+// 用 CSS background-image 强制走 webview 渲染，绕开 uni-app APP-VUE 平台 <image> 的 native 渲染路径
+// H5 平台 background-image 跟 <img> 行为完全一致；APP-VUE 平台也走 webview，跨平台行为统一
+.poster {
   position: relative;
   width: 100%;
   aspect-ratio: 2 / 3;
+  background-color: var(--zy-bg-card-hover);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  overflow: hidden;
 }
 
-.poster {
-  width: 100%;
-  height: 100%;
+.poster-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--zy-bg-card-hover);
 }
 
 .poster-fade {
@@ -86,3 +102,4 @@ function goDetail(id: string) {
   line-height: 1.35;
 }
 </style>
+

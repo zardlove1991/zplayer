@@ -5,16 +5,11 @@ export function useTheme() {
   const settingStore = useSettingStore();
   const showThemeColorSheet = ref(false);
 
-  const isDark = computed(() => settingStore.isDark);
   const currentThemeColor = computed(() => settingStore.currentThemeColor);
 
   const themeVars = computed(() => ({
     colorTheme: currentThemeColor.value.primary,
   }));
-
-  function toggleTheme() {
-    settingStore.setTheme(isDark.value ? 'light' : 'dark');
-  }
 
   function openThemeColorPicker() {
     showThemeColorSheet.value = true;
@@ -30,12 +25,10 @@ export function useTheme() {
   }
 
   return {
-    isDark,
     currentThemeColor,
     themeVars,
     showThemeColorSheet,
     themeColorOptions,
-    toggleTheme,
     openThemeColorPicker,
     closeThemeColorPicker,
     selectThemeColor,

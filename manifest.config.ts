@@ -1,15 +1,14 @@
 import { defineManifestConfig } from '@uni-helper/vite-plugin-uni-manifest'
 
 export default defineManifestConfig({
-  name: 'zyfun',
+  name: 'zplayer',
   appid: '__UNI__1F1A5A5',
   description: 'Discover the world by watching movies.',
   versionName: '0.1.0',
   versionCode: '1',
   transformPx: false,
   'app-plus': {
-    displayName: 'zyfun',
-    darkmode: false,
+    displayName: 'zplayer',
     usingComponents: true,
     nvueStyleCompiler: 'uni-app',
     compilerVersion: 3,
@@ -51,9 +50,7 @@ export default defineManifestConfig({
     },
     usingComponents: true,
   },
-  h5: {
-    darkmode: false,
-  },
+  h5: {},
   uniStatistics: {
     enable: false,
   },

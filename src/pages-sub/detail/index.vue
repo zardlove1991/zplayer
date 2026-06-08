@@ -159,11 +159,11 @@ onLoad(() => {
     <!-- Nav -->
     <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
       <view class="nav-btn" @tap="goBack">
-        <wd-icon name="arrow-left" size="20px" color="#f0ece4" />
+        <wd-icon name="arrow-left" size="20px" color="#1a1a2e" />
       </view>
       <view class="nav-actions">
         <view class="nav-btn" :class="{ 'is-fav': isFav }" @tap="toggleFavorite">
-          <wd-icon :name="isFav ? 'star-fill' : 'star'" size="20px" :color="isFav ? '#e8a838' : '#f0ece4'" />
+          <wd-icon :name="isFav ? 'star-fill' : 'star'" size="20px" :color="isFav ? '#1a1a2e' : '#1a1a2e'" />
         </view>
       </view>
     </view>
@@ -171,7 +171,6 @@ onLoad(() => {
     <template v-if="loading">
       <!-- Skeleton Hero -->
       <view class="hero">
-        <view class="hero-gradient" />
         <view class="hero-body">
           <view class="skel skel-poster" />
           <view class="hero-meta">
@@ -213,12 +212,8 @@ onLoad(() => {
     <template v-else-if="detail">
       <!-- Hero -->
       <view class="hero">
-        <image class="hero-bg" :src="detail.pic" mode="aspectFill" />
-        <view class="hero-gradient" />
-        <view class="hero-noise" />
         <view class="hero-body">
           <image class="poster" :src="detail.pic" mode="aspectFill" />
-          <view class="poster-glow" />
           <view class="hero-meta">
             <text class="title">{{ detail.name }}</text>
             <view class="meta-pills">
@@ -234,7 +229,7 @@ onLoad(() => {
       <!-- Play CTA -->
       <view class="cta-bar" v-if="episodes.length">
         <view class="play-cta" @tap="playCta">
-          <wd-icon name="play-circle-stroke" size="22px" color="#0d0d12" />
+          <wd-icon name="play-circle-stroke" size="22px" color="#1a1a2e" />
           <text class="cta-text">{{ ctaLabel }}</text>
           <text class="cta-sub">共 {{ episodes.length }} 集</text>
         </view>
@@ -306,7 +301,7 @@ onLoad(() => {
 <style lang="scss" scoped>
 .detail-page {
   min-height: 100vh;
-  background: #0d0d12;
+  background: #f5f5f5;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -334,13 +329,28 @@ onLoad(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(13, 13, 18, 0.5);
+  // 实色白底 + 阴影，让按钮"浮"在浅灰页面背景上，不再跟背景融为一体
+  background: #ffffff;
+  border: 1rpx solid rgba(0, 0, 0, 0.08);
   border-radius: 50%;
-  backdrop-filter: blur(16px);
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
   transition: all 0.2s;
 
+  // 按下时给点反馈
+  &:active {
+    transform: scale(0.92);
+    background: #f5f5f5;
+  }
+
   &.is-fav {
-    background: rgba(232, 168, 56, 0.12);
+    // 实色主题色底 + 深色 icon，跟全站 play-cta 按钮一致的强对比风格
+    background: linear-gradient(135deg, var(--zy-accent) 0%, color-mix(in srgb, var(--zy-accent) 80%, #000) 100%);
+    border-color: transparent;
+    box-shadow: 0 2rpx 12rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.4);
+
+    &:active {
+      background: linear-gradient(135deg, color-mix(in srgb, var(--zy-accent) 80%, #000) 0%, color-mix(in srgb, var(--zy-accent) 60%, #000) 100%);
+    }
   }
 }
 
@@ -348,41 +358,13 @@ onLoad(() => {
 .hero {
   position: relative;
   overflow: hidden;
-}
-
-.hero-bg {
-  width: 100%;
-  filter: blur(40px) saturate(1.3) brightness(0.25);
-  transform: scale(1.3);
-}
-
-.hero-gradient {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(13, 13, 18, 0.2) 0%,
-    rgba(13, 13, 18, 0.6) 40%,
-    #0d0d12 100%
-  );
-}
-
-.hero-noise {
-  position: absolute;
-  inset: 0;
-  opacity: 0.03;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 200rpx;
+  background: #f5f5f5;
 }
 
 .hero-body {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
   display: flex;
   gap: 32rpx;
-  padding: 0 36rpx 48rpx;
+  padding: 32rpx 36rpx 36rpx;
   align-items: flex-end;
 }
 
@@ -393,6 +375,7 @@ onLoad(() => {
   flex-shrink: 0;
   position: relative;
   z-index: 2;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.12);
 }
 
 .poster-glow {
@@ -401,7 +384,7 @@ onLoad(() => {
   left: 56rpx;
   width: 160rpx;
   height: 200rpx;
-  background: rgba(232, 168, 56, 0.08);
+  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.08);
   filter: blur(40rpx);
   border-radius: 50%;
   z-index: 1;
@@ -419,7 +402,7 @@ onLoad(() => {
 .title {
   font-size: 40rpx;
   font-weight: 800;
-  color: #f0ece4;
+  color: #1a1a2e;
   line-height: 1.25;
   letter-spacing: -0.5rpx;
 }
@@ -434,23 +417,22 @@ onLoad(() => {
   padding: 6rpx 18rpx;
   font-size: 20rpx;
   font-weight: 500;
-  color: #e8a838;
-  background: rgba(232, 168, 56, 0.08);
+  color: var(--zy-accent);
+  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.08);
   border-radius: 8rpx;
-  border: 1rpx solid rgba(232, 168, 56, 0.12);
+  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.12);
   letter-spacing: 0.5rpx;
 
   &.dim {
     color: #6b6878;
-    background: rgba(255, 255, 255, 0.03);
-    border-color: rgba(255, 255, 255, 0.06);
+    background: rgba(0, 0, 0, 0.03);
+    border-color: rgba(0, 0, 0, 0.06);
   }
 }
 
 /* CTA */
 .cta-bar {
   padding: 0 36rpx;
-  margin-top: -16rpx;
   position: relative;
   z-index: 5;
 }
@@ -460,26 +442,27 @@ onLoad(() => {
   align-items: center;
   gap: 12rpx;
   padding: 24rpx 36rpx;
-  background: linear-gradient(135deg, #e8a838 0%, #d4922a 100%);
+  // 渐变用主题色 + 20% 黑色混合做"深色"版本，跟着主题色走
+  background: linear-gradient(135deg, var(--zy-accent) 0%, color-mix(in srgb, var(--zy-accent) 80%, #000) 100%);
   border-radius: 16rpx;
-  box-shadow: 0 8rpx 32rpx rgba(232, 168, 56, 0.2);
+  box-shadow: 0 8rpx 32rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
   transition: transform 0.15s, box-shadow 0.15s;
 
   &:active {
     transform: scale(0.98);
-    box-shadow: 0 4rpx 16rpx rgba(232, 168, 56, 0.15);
+    box-shadow: 0 4rpx 16rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.15);
   }
 }
 
 .cta-text {
   font-size: 30rpx;
   font-weight: 700;
-  color: #0d0d12;
+  color: #1a1a2e;
 }
 
 .cta-sub {
   font-size: 22rpx;
-  color: rgba(13, 13, 18, 0.5);
+  color: rgba(26, 26, 46, 0.5);
   margin-left: auto;
 }
 
@@ -495,7 +478,7 @@ onLoad(() => {
 
 .desc {
   font-size: 26rpx;
-  color: #8a8694;
+  color: #6b6878;
   line-height: 1.8;
   word-break: break-all;
 }
@@ -503,7 +486,7 @@ onLoad(() => {
 .desc-toggle {
   display: inline;
   font-size: 24rpx;
-  color: #e8a838;
+  color: var(--zy-accent);
   margin-left: 8rpx;
 }
 
@@ -514,9 +497,9 @@ onLoad(() => {
   gap: 14rpx;
   margin-bottom: 28rpx;
   padding: 24rpx;
-  background: rgba(255, 255, 255, 0.02);
+  background: #ffffff;
   border-radius: 14rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.04);
+  border: 1rpx solid rgba(0, 0, 0, 0.06);
 }
 
 .credit-row {
@@ -526,14 +509,14 @@ onLoad(() => {
 
 .credit-label {
   font-size: 24rpx;
-  color: #45434f;
+  color: #999;
   flex-shrink: 0;
   width: 72rpx;
 }
 
 .credit-value {
   font-size: 24rpx;
-  color: #c0bcc8;
+  color: #1a1a2e;
   flex: 1;
   line-height: 1.5;
 }
@@ -552,18 +535,18 @@ onLoad(() => {
   padding: 12rpx 32rpx;
   font-size: 24rpx;
   color: #6b6878;
-  background: rgba(255, 255, 255, 0.03);
+  background: #ffffff;
   border-radius: 32rpx;
   margin-right: 14rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.05);
+  border: 1rpx solid rgba(0, 0, 0, 0.06);
   transition: all 0.2s;
 
   &.active {
-    color: #0d0d12;
-    background: linear-gradient(135deg, #e8a838, #d4922a);
+    color: #1a1a2e;
+    background: linear-gradient(135deg, var(--zy-accent), color-mix(in srgb, var(--zy-accent) 80%, #000));
     border-color: transparent;
     font-weight: 600;
-    box-shadow: 0 4rpx 16rpx rgba(232, 168, 56, 0.2);
+    box-shadow: 0 4rpx 16rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
   }
 }
 
@@ -582,12 +565,12 @@ onLoad(() => {
 .eps-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #f0ece4;
+  color: #1a1a2e;
 }
 
 .eps-count {
   font-size: 22rpx;
-  color: #45434f;
+  color: #999;
 }
 
 .eps-scroll {
@@ -604,36 +587,36 @@ onLoad(() => {
   position: relative;
   padding: 20rpx 0;
   text-align: center;
-  background: rgba(255, 255, 255, 0.03);
+  background: #ffffff;
   border-radius: 12rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.05);
+  border: 1rpx solid rgba(0, 0, 0, 0.06);
   transition: all 0.15s;
 
   &:active {
-    background: rgba(232, 168, 56, 0.12);
-    border-color: rgba(232, 168, 56, 0.2);
+    background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.12);
+    border-color: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
     transform: scale(0.96);
   }
 
   &.history {
-    border-left: 4rpx solid #e8a838;
-    background: rgba(232, 168, 56, 0.06);
+    border-left: 4rpx solid var(--zy-accent);
+    background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.06);
 
     .ep-name {
-      color: #e8a838;
+      color: var(--zy-accent);
     }
   }
 }
 
 .ep-name {
   font-size: 24rpx;
-  color: #c0bcc8;
+  color: #1a1a2e;
   line-height: 1.3;
 }
 
 /* Skeleton */
 .skel {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.06);
   border-radius: 8rpx;
   animation: skel-pulse 1.5s ease-in-out infinite;
 }

@@ -1,6 +1,6 @@
 # @zy/mobile
 
-zyfun 移动端，基于 uni-app (Vue 3) 的影视浏览/播放应用。独立运行，通过 HTTP 调用 CMS 数据源 API，无需后端服务器。
+zplayer 移动端，基于 uni-app (Vue 3) 的影视浏览/播放应用。独立运行，通过 HTTP 调用 CMS 数据源 API，无需后端服务器。
 
 ## 技术栈
 

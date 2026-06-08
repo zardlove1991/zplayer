@@ -33,10 +33,6 @@
       <view class="section-bar">
         <text class="section-label">外观</text>
       </view>
-      <view class="setting-row">
-        <text class="setting-label">暗黑模式</text>
-        <wd-switch :model-value="isDark" size="22px" :active-color="currentThemeColor.primary" @change="toggleTheme" />
-      </view>
       <view class="setting-row" @tap="openThemeColorPicker">
         <text class="setting-label">主题色</text>
         <view class="setting-value">
@@ -103,7 +99,19 @@
       <wd-gap :height="50" />
     </wd-action-sheet>
 
-    <CustomTabbar :current="2" />
+    <wd-tabbar
+      :model-value="currentTab"
+      fixed
+      safe-area-inset-bottom
+      bordered
+      placeholder
+      @change="handleTabChange"
+    >
+      <wd-tabbar-item name="home" title="首页" icon="home" />
+      <wd-tabbar-item name="star" title="收藏" icon="star" />
+      <wd-tabbar-item name="live" title="直播" icon="play-circle-stroke" />
+      <wd-tabbar-item name="user" title="我的" icon="user" />
+    </wd-tabbar>
   </view>
 </template>
 <script setup lang="ts">
@@ -122,11 +130,9 @@ import { useSiteStore } from '@/stores/site';
 const siteStore = useSiteStore();
 const playerStore = usePlayerStore();
 const {
-  isDark,
   currentThemeColor,
   showThemeColorSheet,
   themeColorOptions,
-  toggleTheme,
   openThemeColorPicker,
   closeThemeColorPicker,
   selectThemeColor,
@@ -162,12 +168,23 @@ const rateLabel = computed(
 function handleThemeColorSelect(option: ThemeColorOption) {
   selectThemeColor(option);
 }
+
+const currentTab = ref('user');
+const tabUrlMap: Record<string, string> = {
+  home: '/pages/index/index',
+  star: '/pages/favorites/index',
+  live: '/pages/live/index',
+  user: '/pages/my/index',
+};
+function handleTabChange({ value }: { value: string }) {
+  if (value === currentTab.value) return;
+  uni.switchTab({ url: tabUrlMap[value] });
+}
 </script>
 <style lang="scss" scoped>
 .my-page {
   min-height: 100vh;
   background: var(--zy-bg);
-  padding-bottom: 120rpx;
 }
 
 .my-header {
