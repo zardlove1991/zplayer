@@ -1,0 +1,22 @@
+:root {
+  --z-bg: #0d0d12;
+  --z-surface: #16161f;
+  --z-surface-alt: #1c1c28;
+  --z-card: #1a1a26;
+  --z-accent: #e8a838;
+  --z-accent-dim: rgba(232, 168, 56, 0.15);
+  --z-accent-glow: rgba(232, 168, 56, 0.3);
+  --z-text: #f0ece4;
+  --z-text-secondary: #6b6878;
+  --z-text-muted: #45434f;
+  --z-border: rgba(255, 255, 255, 0.06);
+  --z-radius: 16rpx;
+  --z-radius-sm: 10rpx;
+}
+
+page {
+  background-color: var(--z-bg);
+  color: var(--z-text);
+  font-family: -apple-system, 'SF Pro Display', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

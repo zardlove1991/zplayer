@@ -1,0 +1,31 @@
+import type { Site } from '@/stores/site'
+import type { ICmsAdapter } from './types'
+import { T0XmlAdapter } from './t0-xml'
+import { T1JsonAdapter } from './t1-json'
+import { T3AlistAdapter } from './t3-alist'
+import { T3AppYsV2Adapter } from './t3-appys-v2'
+import { T4CatvodAdapter } from './t4-catvod'
+import { T4DrpyJs0Adapter } from './t4-drpyjs0'
+import { T4DrpysAdapter } from './t4-drpys'
+
+export function createAdapter(site: Site): ICmsAdapter {
+  const ext = site.ext ? JSON.stringify(site.ext) : ''
+  switch (site.type) {
+    case 't0':
+      return new T0XmlAdapter(site.url)
+    case 't1':
+      return new T1JsonAdapter(site.url, { playUrl: site.ext?.playUrl || '', categories: site.ext?.categories })
+    case 't3-alist':
+      return new T3AlistAdapter(site.url, { ext })
+    case 't3-appys-v2':
+      return new T3AppYsV2Adapter(site.url, { ext })
+    case 't4-catvod':
+      return new T4CatvodAdapter(site.url)
+    case 't4-drpyjs0':
+      return new T4DrpyJs0Adapter(site.url)
+    case 't4-drpys':
+      return new T4DrpysAdapter(site.url, { ext })
+    default:
+      throw new Error(`Unsupported adapter type: ${site.type}`)
+  }
+}

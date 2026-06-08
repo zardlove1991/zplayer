@@ -1,0 +1,350 @@
+<template>
+  <view class="my-page">
+    <view class="my-header">
+      <text class="my-title">我的</text>
+    </view>
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">数据源</text>
+        <view class="add-btn" @tap="goToSourceEdit()">
+          <wd-icon name="add" size="18px" :color="currentThemeColor.primary" />
+          <text class="add-text">添加</text>
+        </view>
+      </view>
+
+      <view v-if="siteStore.sites.length" class="source-list">
+        <view v-for="site in siteStore.sites" :key="site.id" class="source-row" @tap="switchSite(site.id)">
+          <view class="source-indicator" :class="{ on: site.id === siteStore.currentSiteId }" />
+          <view class="source-detail">
+            <text class="source-name">{{ site.name }}</text>
+            <text class="source-type">{{ site.type }}</text>
+          </view>
+          <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" @tap.stop="goToSourceEdit(site)" />
+        </view>
+      </view>
+
+      <view v-else class="source-empty">
+        <text class="source-empty-text">暂无数据源</text>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">外观</text>
+      </view>
+      <view class="setting-row">
+        <text class="setting-label">暗黑模式</text>
+        <wd-switch :model-value="isDark" size="22px" :active-color="currentThemeColor.primary" @change="toggleTheme" />
+      </view>
+      <view class="setting-row" @tap="openThemeColorPicker">
+        <text class="setting-label">主题色</text>
+        <view class="setting-value">
+          <view class="color-dot" :style="{ backgroundColor: currentThemeColor.primary }" />
+          <text class="setting-val-text">{{ currentThemeColor.name }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">播放</text>
+      </view>
+      <view class="setting-row">
+        <text class="setting-label">默认倍速</text>
+        <view class="setting-value">
+          <wd-picker
+            :columns="playbackRates"
+            :model-value="playerStore.defaultPlaybackRate"
+            label-key="label"
+            value-key="value"
+            @confirm="onRateChange"
+          >
+            <text class="setting-val-text">{{ rateLabel }}</text>
+          </wd-picker>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view class="setting-row">
+        <text class="setting-label">自动下一集</text>
+        <wd-switch v-model="playerStore.autoPlayNext" size="22px" :active-color="currentThemeColor.primary" />
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="setting-row">
+        <text class="setting-label">版本</text>
+        <text class="setting-val-dim">0.1.0</text>
+      </view>
+    </view>
+
+    <!-- Theme Color Picker ActionSheet -->
+    <wd-action-sheet
+      v-model="showThemeColorSheet"
+      title="选择主题色"
+      :close-on-click-action="true"
+      @cancel="closeThemeColorPicker"
+    >
+      <view class="theme-picker-list">
+        <view
+          v-for="option in themeColorOptions"
+          :key="option.value"
+          class="theme-picker-item"
+          @tap="handleThemeColorSelect(option)"
+        >
+          <view class="theme-picker-left">
+            <view class="theme-color-dot" :style="{ backgroundColor: option.primary }" />
+            <text class="theme-color-name">{{ option.name }}</text>
+          </view>
+          <wd-icon v-if="currentThemeColor.value === option.value" name="check" :color="option.primary" size="20px" />
+        </view>
+      </view>
+      <wd-gap :height="50" />
+    </wd-action-sheet>
+
+    <CustomTabbar :current="2" />
+  </view>
+</template>
+<script setup lang="ts">
+definePage({
+  style: {
+    navigationBarTitleText: '',
+    navigationStyle: 'custom',
+  },
+});
+import { useTheme } from '@/composables/useTheme';
+import { usePlayerStore } from '@/stores/player';
+import type { ThemeColorOption } from '@/stores/setting';
+import type { Site } from '@/stores/site';
+import { useSiteStore } from '@/stores/site';
+
+const siteStore = useSiteStore();
+const playerStore = usePlayerStore();
+const {
+  isDark,
+  currentThemeColor,
+  showThemeColorSheet,
+  themeColorOptions,
+  toggleTheme,
+  openThemeColorPicker,
+  closeThemeColorPicker,
+  selectThemeColor,
+} = useTheme();
+
+function goToSourceEdit(site?: Site) {
+  const params = site ? `?id=${site.id}` : '';
+  uni.navigateTo({ url: `/pages-sub/source-edit/index${params}` });
+}
+
+function switchSite(id: string) {
+  siteStore.setCurrentSite(id);
+  uni.switchTab({ url: '/pages/index/index' });
+}
+
+const playbackRates = [
+  { label: '0.5x', value: 0.5 },
+  { label: '0.75x', value: 0.75 },
+  { label: '1.0x', value: 1.0 },
+  { label: '1.25x', value: 1.25 },
+  { label: '1.5x', value: 1.5 },
+  { label: '2.0x', value: 2.0 },
+];
+
+function onRateChange(e: any) {
+  playerStore.defaultPlaybackRate = e.value;
+}
+
+const rateLabel = computed(
+  () => playbackRates.find((r) => r.value === playerStore.defaultPlaybackRate)?.label || '1.0x',
+);
+
+function handleThemeColorSelect(option: ThemeColorOption) {
+  selectThemeColor(option);
+}
+</script>
+<style lang="scss" scoped>
+.my-page {
+  min-height: 100vh;
+  background: var(--zy-bg);
+  padding-bottom: 120rpx;
+}
+
+.my-header {
+  padding: 60rpx 32rpx 20rpx;
+}
+
+.my-title {
+  font-size: 44rpx;
+  font-weight: 800;
+  color: var(--zy-text);
+}
+
+.section {
+  margin: 20rpx 32rpx;
+  background: var(--zy-bg-card);
+  border-radius: 16rpx;
+  overflow: hidden;
+  border: 1rpx solid var(--zy-border);
+}
+
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28rpx 28rpx 12rpx;
+}
+
+.section-label {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--zy-text-dim);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.add-btn {
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 8rpx 20rpx;
+  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.1);
+  border-radius: 24rpx;
+  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
+}
+
+.add-text {
+  font-size: 24rpx;
+  color: var(--zy-accent);
+}
+
+.source-list {
+  padding: 0 28rpx 12rpx;
+}
+
+.source-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.source-indicator {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: var(--zy-text-dim);
+
+  &.on {
+    background: var(--zy-accent);
+    box-shadow: 0 0 12rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.4);
+  }
+}
+
+.source-detail {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.source-name {
+  font-size: 28rpx;
+  color: var(--zy-text);
+}
+
+.source-type {
+  font-size: 22rpx;
+  color: var(--zy-text-secondary);
+  font-family: 'SF Mono', 'Menlo', monospace;
+}
+
+.source-empty {
+  padding: 24rpx 28rpx;
+}
+
+.source-empty-text {
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 28rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.setting-label {
+  font-size: 28rpx;
+  color: var(--zy-text);
+}
+
+.setting-value {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.setting-val-text {
+  font-size: 26rpx;
+  color: var(--zy-text-secondary);
+}
+
+.setting-val-dim {
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+}
+
+.color-dot {
+  width: 24rpx;
+  height: 24rpx;
+  border-radius: 50%;
+  border: 1rpx solid var(--zy-border);
+}
+
+/* Theme Picker */
+.theme-picker-list {
+  padding: 0 32rpx;
+}
+
+.theme-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28rpx 0;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.theme-picker-left {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
+.theme-color-dot {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 50%;
+  border: 2rpx solid var(--zy-border);
+}
+
+.theme-color-name {
+  font-size: 28rpx;
+  color: var(--zy-text);
+}
+</style>

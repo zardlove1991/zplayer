@@ -1,0 +1,537 @@
+<template>
+  <view class="player-page">
+    <!-- Video Area -->
+    <view class="player-area">
+      <!-- #ifdef H5 -->
+      <yb-video
+        v-if="playUrl"
+        ref="videoRef"
+        :src="playUrl"
+        :title="filmName"
+        :type="videoType"
+        :initial-time="seekTime"
+        height="inherit"
+        render-type="web"
+        autoplay
+        :muted="hlsMuted"
+        header
+        controls
+        :playback-rate="playerStore.defaultPlaybackRate"
+        :poster="filmPic"
+        @loadedmetadata="handleLoaded"
+        @timeupdate="handleTimeUpdate"
+        @ended="handleEnded"
+      />
+      <!-- #endif -->
+      <!-- #ifdef APP-VUE -->
+      <yb-video
+        v-if="playUrl"
+        ref="videoRef"
+        :src="playUrl"
+        :title="filmName"
+        :type="videoType"
+        :initial-time="seekTime"
+        height="inherit"
+        autoplay
+        :muted="hlsMuted"
+        header
+        controls
+        :playback-rate="playerStore.defaultPlaybackRate"
+        :poster="filmPic"
+        @loadedmetadata="handleLoaded"
+        @timeupdate="handleTimeUpdate"
+        @ended="handleEnded"
+      />
+      <!-- #endif -->
+
+      <view v-if="loading" class="loading-mask">
+        <view class="loading-spinner" />
+        <text class="loading-text">加载中...</text>
+      </view>
+
+      <view class="back-btn" @tap="goBack">
+        <wd-icon name="arrow-left" size="22px" color="#f0ece4" />
+      </view>
+    </view>
+
+    <!-- Info Panel -->
+    <view class="info-panel">
+      <view class="info-card">
+        <image v-if="filmPic" class="info-poster" :src="filmPic" mode="aspectFill" />
+        <view class="info-body">
+          <text class="info-title">{{ filmName }}</text>
+          <text class="info-ep">{{ getEpisodeName(currentIndex) }}</text>
+        </view>
+      </view>
+
+      <!-- Quick Nav -->
+      <view class="quick-nav">
+        <view class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @tap="prevEpisode">
+          <wd-icon name="arrow-left" size="16px" color="#6b6878" />
+          <text class="nav-label">上一集</text>
+        </view>
+        <view class="nav-item center" @tap="toggleEpisodes">
+          <text class="nav-label-main">{{ showEpisodes ? '收起' : '选集' }}</text>
+          <text class="nav-count">{{ currentIndex + 1 }}/{{ playUrls.length }}</text>
+        </view>
+        <view class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 }" @tap="nextEpisode">
+          <text class="nav-label">下一集</text>
+          <wd-icon name="arrow-right" size="16px" color="#6b6878" />
+        </view>
+      </view>
+
+      <!-- Episode List -->
+      <scroll-view v-if="showEpisodes" scroll-y class="ep-list">
+        <view class="ep-grid">
+          <view
+            v-for="(_, i) in playUrls"
+            :key="i"
+            class="ep"
+            :class="{ active: i === currentIndex }"
+            @tap="switchEpisode(i)"
+          >
+            <text class="ep-name">{{ getEpisodeName(i) }}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</template>
+<script setup lang="ts">
+definePage({
+  style: {
+    navigationBarTitleText: '',
+    navigationStyle: 'custom',
+  },
+});
+import { createAdapter } from '@/adapters/factory';
+import { useHistoryStore } from '@/stores/history';
+import { usePlayerStore } from '@/stores/player';
+import { useSiteStore } from '@/stores/site';
+import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
+
+const siteStore = useSiteStore();
+const historyStore = useHistoryStore();
+const playerStore = usePlayerStore();
+
+const filmId = ref('');
+const filmName = ref('');
+const filmPic = ref('');
+const playFlag = ref('');
+const playUrls = ref<string[]>([]);
+const playUrlNames = ref<string[]>([]);
+const currentIndex = ref(0);
+const playUrl = ref('');
+const videoType = ref('auto');
+const seekTime = ref(0);
+const hasResumed = ref(false);
+const loading = ref(true);
+const showEpisodes = ref(false);
+const videoRef = ref<any>(null);
+const videoReady = ref(false);
+const hlsMuted = ref(false);
+let lastSaveTime = 0;
+
+async function detectVideoType(url: string): Promise<string> {
+  if (url.includes('.m3u8')) return 'hls';
+  if (url.includes('.flv')) return 'flv';
+  if (/\.(?:mp4|webm|mkv|ogg)/.test(url)) return 'video';
+
+  // Probe content type to avoid yingbing-video auto-detection noise
+  // (auto-detection creates temp FLV player that produces audio artifacts)
+  try {
+    const proxyUrl = `/__proxy/${encodeURIComponent(url)}`;
+    const resp = await fetch(proxyUrl, { method: 'HEAD' });
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('mpegurl') || ct.includes('m3u8')) return 'hls';
+    if (ct.includes('flv')) return 'flv';
+    if (ct.includes('video/') || ct.includes('octet-stream')) return 'video';
+  } catch {}
+
+  return 'video';
+}
+
+function getEpisodeName(index: number): string {
+  if (playUrlNames.value[index]) return playUrlNames.value[index];
+  const raw = playUrls.value[index] || '';
+  const parts = raw.split('$');
+  return parts.length > 1 ? parts[0] : `第${index + 1}集`;
+}
+
+onLoad((options: any) => {
+  filmId.value = options.id || '';
+  filmName.value = decodeURIComponent(options.name || '');
+  filmPic.value = decodeURIComponent(options.pic || '');
+  playFlag.value = decodeURIComponent(options.flag || '');
+  currentIndex.value = Number(options.index || 0);
+  try {
+    const raw = JSON.parse(decodeURIComponent(options.urls || '[]'));
+    playUrls.value = raw;
+    playUrlNames.value = raw.map((u: string) => {
+      const parts = u.split('$');
+      return parts.length > 1 ? parts[0] : '';
+    });
+  } catch {
+    playUrls.value = [];
+    playUrlNames.value = [];
+  }
+
+  if (playUrls.value.length) {
+    const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, currentIndex.value);
+    resolveAndPlay(currentIndex.value, saved > 5 ? saved : 0);
+  }
+});
+
+onUnmounted(() => {
+  saveProgress();
+});
+
+async function resolveAndPlay(index: number, seek: number = 0) {
+  loading.value = true;
+  seekTime.value = seek;
+  hasResumed.value = false;
+  hlsMuted.value = false;
+
+  const rawUrl = playUrls.value[index];
+  if (!rawUrl) return;
+
+  const urlPart = rawUrl.includes('$') ? rawUrl.split('$').pop()! : rawUrl;
+
+  if (/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart)) {
+    videoType.value = await detectVideoType(urlPart);
+    playUrl.value = urlPart;
+    if (videoType.value === 'hls') hlsMuted.value = true;
+    return;
+  }
+
+  if (!siteStore.currentSite) {
+    loading.value = false;
+    return;
+  }
+
+  try {
+    const adapter = createAdapter(siteStore.currentSite);
+    const results = await adapter.getPlayUrl(playFlag.value, urlPart);
+    if (results.length) {
+      videoType.value = await detectVideoType(results[0].url);
+      playUrl.value = results[0].url;
+      if (videoType.value === 'hls') hlsMuted.value = true;
+    }
+  } catch (e) {
+    console.error('Failed to resolve play URL:', e);
+    uni.showToast({ title: '解析失败', icon: 'none' });
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleLoaded(_e: any) {
+  loading.value = false;
+  videoReady.value = true;
+  if (hlsMuted.value) {
+    setTimeout(() => { hlsMuted.value = false }, 500);
+  }
+}
+
+function handleTimeUpdate(e: any) {
+  const time = typeof e === 'number' ? e : e?.currentTime || 0;
+  if (time <= 0) return;
+
+  // Wait for initial seek to complete before recording progress
+  if (seekTime.value > 0 && !hasResumed.value) {
+    if (time >= seekTime.value * 0.5) {
+      hasResumed.value = true;
+    }
+    return;
+  }
+
+  const now = Date.now();
+  if (now - lastSaveTime < 5000) return;
+  lastSaveTime = now;
+  const dur = videoRef.value?.getDuration?.() || 0;
+  historyStore.upsert({
+    id: filmId.value,
+    name: filmName.value,
+    pic: filmPic.value,
+    siteId: siteStore.currentSiteId,
+    playFlag: playFlag.value,
+    episodeIndex: currentIndex.value,
+    episodeName: getEpisodeName(currentIndex.value),
+    playUrls: playUrls.value,
+    progress: time,
+    duration: dur,
+    updatedAt: now,
+  });
+}
+
+function handleEnded() {
+  saveProgress();
+  if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
+    switchEpisode(currentIndex.value + 1);
+  }
+}
+
+function saveProgress() {
+  if (!filmId.value || !videoRef.value) return;
+  try {
+    const currentTime = videoRef.value.getCurrentTime?.() || 0;
+    const duration = videoRef.value.getDuration?.() || 0;
+    if (currentTime > 0) {
+      historyStore.upsert({
+        id: filmId.value,
+        name: filmName.value,
+        pic: filmPic.value,
+        siteId: siteStore.currentSiteId,
+        playFlag: playFlag.value,
+        episodeIndex: currentIndex.value,
+        episodeName: getEpisodeName(currentIndex.value),
+        playUrls: playUrls.value,
+        progress: currentTime,
+        duration,
+        updatedAt: Date.now(),
+      });
+    }
+  } catch {
+    // video ref might not be available
+  }
+}
+
+function switchEpisode(index: number) {
+  if (index === currentIndex.value) return;
+  saveProgress();
+  currentIndex.value = index;
+  videoReady.value = false;
+  resolveAndPlay(index);
+}
+
+function goBack() {
+  saveProgress();
+  uni.navigateBack();
+}
+
+function toggleEpisodes() {
+  showEpisodes.value = !showEpisodes.value;
+}
+
+function prevEpisode() {
+  if (currentIndex.value > 0) switchEpisode(currentIndex.value - 1);
+}
+
+function nextEpisode() {
+  if (currentIndex.value < playUrls.value.length - 1) switchEpisode(currentIndex.value + 1);
+}
+
+watch(
+  () => playerStore.defaultPlaybackRate,
+  (rate) => {
+    if (videoRef.value) videoRef.value.setVideo('playbackRate', rate);
+  },
+);
+</script>
+<style lang="scss" scoped>
+.player-page {
+  min-height: 100vh;
+  background: #0a0a0f;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Video */
+.player-area {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.loading-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20rpx;
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.loading-spinner {
+  width: 48rpx;
+  height: 48rpx;
+  border: 4rpx solid rgba(232, 168, 56, 0.2);
+  border-top-color: #e8a838;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.loading-text {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.back-btn {
+  position: absolute;
+  top: 24rpx;
+  left: 24rpx;
+  width: 68rpx;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(13, 13, 18, 0.5);
+  border-radius: 50%;
+  backdrop-filter: blur(16px);
+  z-index: 10;
+}
+
+/* Info Panel */
+.info-panel {
+  flex: 1;
+  padding: 28rpx 32rpx 48rpx;
+  background: linear-gradient(180deg, #101018 0%, #0a0a0f 100%);
+}
+
+.info-card {
+  display: flex;
+  gap: 24rpx;
+  margin-bottom: 28rpx;
+}
+
+.info-poster {
+  width: 100rpx;
+  height: 140rpx;
+  border-radius: 12rpx;
+  flex-shrink: 0;
+  border: 1rpx solid rgba(232, 168, 56, 0.1);
+}
+
+.info-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8rpx;
+  overflow: hidden;
+}
+
+.info-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #f0ece4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-ep {
+  font-size: 24rpx;
+  color: #e8a838;
+  font-weight: 500;
+}
+
+/* Quick Nav */
+.quick-nav {
+  display: flex;
+  align-items: center;
+  margin-bottom: 24rpx;
+  padding: 0 8rpx;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 16rpx 24rpx;
+  border-radius: 12rpx;
+  transition: all 0.15s;
+
+  &.disabled {
+    opacity: 0.3;
+    pointer-events: none;
+  }
+
+  &:active:not(.disabled):not(.center) {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  &.center {
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4rpx;
+    margin: 0 12rpx;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1rpx solid rgba(255, 255, 255, 0.06);
+    border-radius: 14rpx;
+
+    &:active {
+      background: rgba(232, 168, 56, 0.08);
+      border-color: rgba(232, 168, 56, 0.15);
+    }
+  }
+}
+
+.nav-label {
+  font-size: 24rpx;
+  color: #6b6878;
+}
+
+.nav-label-main {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #f0ece4;
+}
+
+.nav-count {
+  font-size: 20rpx;
+  color: #45434f;
+}
+
+/* Episode List */
+.ep-list {
+  max-height: 420rpx;
+}
+
+.ep-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160rpx, 1fr));
+  gap: 14rpx;
+}
+
+.ep {
+  padding: 20rpx 0;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 12rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.05);
+  transition: all 0.15s;
+
+  &.active {
+    background: rgba(232, 168, 56, 0.12);
+    border-color: rgba(232, 168, 56, 0.2);
+
+    .ep-name {
+      color: #e8a838;
+      font-weight: 600;
+    }
+  }
+
+  &:active:not(.active) {
+    background: rgba(255, 255, 255, 0.06);
+    transform: scale(0.96);
+  }
+}
+
+.ep-name {
+  font-size: 24rpx;
+  color: #a09caa;
+  line-height: 1.3;
+}
+</style>
