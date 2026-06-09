@@ -31,6 +31,10 @@ const form = reactive({
 
 const isEdit = computed(() => !!editId.value)
 
+// 粘贴导入
+const importText = ref('')
+const showImportSheet = ref(false)
+
 onLoad((options: any) => {
   if (options.id) {
     editId.value = options.id
@@ -126,25 +130,70 @@ function importJson() {
   }
   input.click()
   // #endif
-  // #ifndef H5
-  uni.chooseFile({
-    count: 1,
-    extension: ['.json'],
-    success: (res) => {
-      uni.getFileSystemManager().readFile({
-        filePath: res.tempFilePaths[0],
-        encoding: 'utf8',
-        success: (readRes) => {
+
+  // #ifdef APP-VUE
+  // App 端使用 Native.js 调用 Android 系统文件选择器
+  try {
+    const Intent = plus.android.importClass('android.content.Intent')
+    const mainActivity = plus.android.runtimeMainActivity()
+    const intent = new Intent(Intent.ACTION_GET_CONTENT)
+    intent.setType('application/json')
+    intent.addCategory(Intent.CATEGORY_OPENABLE)
+    const REQUEST_CODE = 1001
+    mainActivity.startActivityForResult(intent, REQUEST_CODE)
+    plus.android.implements('io.dcloud.feature.uniapp.AbsActivityResultListener', {
+      onActivityResult(code: number, resultCode: number, data: any) {
+        if (resultCode === -1 && data) {
+          const uri = data.getData()
+          const ContentResolver = plus.android.importClass('android.content.ContentResolver')
+          const resolver = mainActivity.getContentResolver()
+          const inputStream = resolver.openInputStream(uri)
+          const BufferedReader = plus.android.importClass('java.io.BufferedReader')
+          const InputStreamReader = plus.android.importClass('java.io.InputStreamReader')
+          const reader = new BufferedReader(new InputStreamReader(inputStream, 'UTF-8'))
+          const sb = new (plus.android.importClass('java.lang.StringBuilder'))()
+          let line = reader.readLine()
+          while (line !== null) {
+            sb.append(line)
+            line = reader.readLine()
+          }
+          reader.close()
+          inputStream.close()
+          const jsonStr = sb.toString()
           try {
-            handleImport(JSON.parse(readRes.data as string))
+            handleImport(JSON.parse(jsonStr))
           } catch {
             uni.showToast({ title: 'JSON 格式错误', icon: 'none' })
           }
-        },
-      })
-    },
-  })
+        }
+      },
+    })
+    plus.android.addEventListener('activityResult', (e: any) => {
+      if (e?.requestCode === REQUEST_CODE) {
+        // handled by listener above
+      }
+    })
+  } catch {
+    // Native.js 不可用，回退到粘贴导入
+    showImportSheet.value = true
+  }
   // #endif
+
+  // #ifndef H5 || APP-VUE
+  showImportSheet.value = true
+  // #endif
+}
+
+function confirmPasteImport() {
+  if (!importText.value.trim()) {
+    uni.showToast({ title: '请粘贴 JSON 内容', icon: 'none' })
+    return
+  }
+  try {
+    handleImport(JSON.parse(importText.value))
+  } catch {
+    uni.showToast({ title: 'JSON 格式错误', icon: 'none' })
+  }
 }
 
 function goBack() {
@@ -193,9 +242,35 @@ function goBack() {
     <view class="import-row">
       <view class="import-btn" @tap="importJson">
         <wd-icon name="folder-open" size="18px" color="var(--zy-accent)" />
-        <text class="import-text">从 JSON 文件导入</text>
+        <text class="import-text">从文件导入</text>
+      </view>
+      <view class="import-btn" @tap="showImportSheet = true">
+        <wd-icon name="edit" size="18px" color="var(--zy-accent)" />
+        <text class="import-text">粘贴导入</text>
       </view>
     </view>
+
+    <!-- 粘贴导入 ActionSheet -->
+    <wd-action-sheet
+      v-model="showImportSheet"
+      title="粘贴 JSON 导入"
+      :close-on-click-action="true"
+    >
+      <view class="paste-sheet">
+        <textarea
+          class="paste-area"
+          v-model="importText"
+          placeholder="粘贴数据源 JSON 内容..."
+          placeholder-class="field-placeholder"
+          :maxlength="-1"
+          auto-height
+        />
+        <view class="paste-confirm" @tap="confirmPasteImport">
+          <text class="paste-confirm-text">确认导入</text>
+        </view>
+      </view>
+      <wd-gap :height="50" />
+    </wd-action-sheet>
   </view>
 </template>
 
@@ -308,9 +383,12 @@ function goBack() {
 
 .import-row {
   padding: 48rpx 32rpx;
+  display: flex;
+  gap: 24rpx;
 }
 
 .import-btn {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -323,5 +401,36 @@ function goBack() {
 .import-text {
   font-size: 28rpx;
   color: var(--zy-accent);
+}
+
+/* Paste Sheet */
+.paste-sheet {
+  padding: 0 32rpx;
+}
+
+.paste-area {
+  width: 100%;
+  min-height: 200rpx;
+  padding: 24rpx;
+  font-size: 24rpx;
+  color: var(--zy-text);
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 12rpx;
+  box-sizing: border-box;
+}
+
+.paste-confirm {
+  margin-top: 24rpx;
+  padding: 22rpx;
+  background: var(--zy-accent);
+  border-radius: 12rpx;
+  text-align: center;
+}
+
+.paste-confirm-text {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--zy-bg);
 }
 </style>
