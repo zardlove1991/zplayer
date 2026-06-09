@@ -1,0 +1,585 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="uni.app.UNI9F05EEC"
+4    android:versionCode="1"
+5    android:versionName="1.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="21"
+9        android:targetSdkVersion="33" />
+10
+11    <supports-screens
+11-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:7:5-12:39
+12        android:anyDensity="true"
+12-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:8:9-34
+13        android:largeScreens="true"
+13-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:9:9-36
+14        android:normalScreens="true"
+14-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:10:9-37
+15        android:resizeable="true"
+15-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:11:9-34
+16        android:smallScreens="true" />
+16-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:12:9-36
+17
+18    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" /> <!-- 适配android 13 图片选择权限 -->
+18-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:14:5-81
+18-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:14:22-78
+19    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+19-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:17:5-76
+19-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:17:22-73
+20    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+20-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:18:5-75
+20-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:18:22-72
+21    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+21-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:19:5-90
+21-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:19:22-87
+22    <uses-permission android:name="android.permission.INTERNET" />
+22-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:20:5-67
+22-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:20:22-64
+23    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+23-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:21:5-79
+23-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:21:22-76
+24    <!--
+25    <uses-permission
+26        android:name="com.android.launcher.permission.UNINSTALL_SHORTCUT" />
+27    -->
+28    <!-- 华为修改角标需要设置权限 -->
+29    <uses-permission android:name="com.huawei.android.launcher.permission.CHANGE_BADGE" /> <!-- vivo 修改角标需要设置权限 -->
+29-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:27:5-91
+29-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:27:22-88
+30    <uses-permission android:name="com.vivo.notification.permission.BADGE_ICON" />
+30-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:29:5-83
+30-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:29:22-80
+31
+32    <queries>
+32-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:31:5-40:15
+33        <intent>
+33-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:32:9-34:18
+34            <action android:name="android.intent.action.MAIN" />
+34-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:23:17-69
+34-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:23:25-66
+35        </intent>
+36        <intent>
+36-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:35:9-39:18
+37            <action android:name="android.intent.action.VIEW" />
+37-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:27:17-68
+37-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:27:25-66
+38
+39            <category android:name="android.intent.category.DEFAULT" />
+39-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:28:17-76
+39-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:28:27-73
+40        </intent>
+41        <intent>
+41-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:9:9-11:18
+42            <action android:name="com.getui.sdk.action" />
+42-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:10:13-59
+42-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:10:21-56
+43        </intent>
+44    </queries>
+45
+46    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" /> <!-- 自定义权限 -->
+47    <uses-permission android:name="getui.permission.GetuiService.uni.app.UNI9F05EEC" />
+47-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:15:5-86
+47-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:15:22-83
+48
+49    <permission
+49-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:17:5-19:47
+50        android:name="getui.permission.GetuiService.uni.app.UNI9F05EEC"
+50-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:18:9-70
+51        android:protectionLevel="signature" />
+51-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:19:9-44
+52
+53    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+54    <uses-permission android:name="com.asus.msa.SupplementaryDID.ACCESS" />
+54-->[oaid_sdk_1.0.25.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/e293a48d0426c071bb942e6321ccce3a/transformed/jetified-oaid_sdk_1.0.25/AndroidManifest.xml:13:5-76
+54-->[oaid_sdk_1.0.25.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/e293a48d0426c071bb942e6321ccce3a/transformed/jetified-oaid_sdk_1.0.25/AndroidManifest.xml:13:22-73
+55    <uses-permission android:name="freemme.permission.msa" />
+55-->[oaid_sdk_1.0.25.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/e293a48d0426c071bb942e6321ccce3a/transformed/jetified-oaid_sdk_1.0.25/AndroidManifest.xml:15:5-62
+55-->[oaid_sdk_1.0.25.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/e293a48d0426c071bb942e6321ccce3a/transformed/jetified-oaid_sdk_1.0.25/AndroidManifest.xml:15:22-59
+56    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+56-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:16:5-76
+56-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:16:22-73
+57    <uses-permission android:name="android.permission.VIBRATE" />
+57-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:17:5-66
+57-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:17:22-63
+58    <uses-permission android:name="android.permission.GET_TASKS" /> <!-- oppo android12  需要 alarm权限 -->
+58-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:18:5-68
+58-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:18:22-65
+59    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+59-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:20:5-79
+59-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:20:22-76
+60    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+60-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:29:5-77
+60-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:29:22-74
+61    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+61-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:30:5-79
+61-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:30:22-76
+62    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+62-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:31:5-81
+62-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:31:22-78
+63    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+63-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:32:5-85
+63-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:32:22-82
+64
+65    <application
+65-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:4:5-56:19
+66        android:name="io.dcloud.application.DCloudApplication"
+66-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:173:9-63
+67        android:allowBackup="true"
+67-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:5:9-35
+68        android:allowClearUserData="true"
+68-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:6:9-42
+69        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+69-->[androidx.core:core:1.1.0] /Users/songyu/.gradle/caches/8.11.1/transforms/b208fc1fa734e0528687ea61bd7ccbb7/transformed/core-1.1.0/AndroidManifest.xml:24:18-86
+70        android:extractNativeLibs="true"
+70-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:10:9-41
+71        android:icon="@drawable/icon"
+71-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:7:9-38
+72        android:label="@string/app_name"
+72-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:8:9-41
+73        android:largeHeap="true"
+73-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:9:9-33
+74        android:supportsRtl="true"
+74-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:11:9-35
+75        android:usesCleartextTraffic="true" >
+75-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:175:9-44
+76        <activity
+76-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:12:9-32:20
+77            android:name="io.dcloud.PandoraEntry"
+77-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:13:13-50
+78            android:configChanges="orientation|keyboardHidden|keyboard|navigation"
+78-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:14:13-83
+79            android:exported="true"
+79-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:20:13-36
+80            android:hardwareAccelerated="true"
+80-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:17:13-47
+81            android:label="@string/app_name"
+81-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:15:13-45
+82            android:launchMode="singleTask"
+82-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:16:13-44
+83            android:screenOrientation="user"
+83-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:19:13-45
+84            android:theme="@style/TranslucentTheme"
+84-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:18:13-52
+85            android:windowSoftInputMode="adjustResize" >
+85-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:21:13-55
+86            <intent-filter>
+86-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:22:13-25:29
+87                <action android:name="android.intent.action.MAIN" />
+87-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:23:17-69
+87-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:23:25-66
+88
+89                <category android:name="android.intent.category.LAUNCHER" />
+89-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:24:17-77
+89-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:24:27-74
+90            </intent-filter>
+91            <intent-filter>
+91-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:26:13-31:29
+92                <action android:name="android.intent.action.VIEW" />
+92-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:27:17-68
+92-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:27:25-66
+93
+94                <category android:name="android.intent.category.DEFAULT" />
+94-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:28:17-76
+94-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:28:27-73
+95                <category android:name="android.intent.category.BROWSABLE" />
+95-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:29:17-78
+95-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:29:27-75
+96
+97                <data
+97-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:30:17-100
+98                    android:host="io.dcloud.unipush"
+98-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:30:23-55
+99                    android:path="/"
+99-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:30:56-72
+100                    android:scheme="unipush" />
+100-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:30:73-97
+101            </intent-filter>
+102        </activity>
+103        <activity
+103-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:33:9-49:20
+104            android:name="io.dcloud.PandoraEntryActivity"
+104-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:34:13-58
+105            android:configChanges="orientation|keyboardHidden|screenSize|mcc|mnc|fontScale|keyboard|smallestScreenSize|screenLayout|screenSize|uiMode"
+105-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:36:13-151
+106            android:exported="true"
+106-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:41:13-36
+107            android:hardwareAccelerated="true"
+107-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:37:13-47
+108            android:launchMode="singleTask"
+108-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:35:13-44
+109            android:permission="com.miui.securitycenter.permission.AppPermissionsEditor"
+109-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:38:13-89
+110            android:screenOrientation="user"
+110-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:39:13-45
+111            android:theme="@style/DCloudTheme"
+111-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:40:13-47
+112            android:windowSoftInputMode="adjustResize" >
+112-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:42:13-55
+113            <intent-filter>
+113-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:43:13-48:29
+114                <category android:name="android.intent.category.DEFAULT" />
+114-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:28:17-76
+114-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:28:27-73
+115                <category android:name="android.intent.category.BROWSABLE" />
+115-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:29:17-78
+115-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:29:27-75
+116
+117                <action android:name="android.intent.action.VIEW" />
+117-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:27:17-68
+117-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:27:25-66
+118
+119                <data android:scheme=" " />
+119-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:30:17-100
+119-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:30:73-97
+120            </intent-filter>
+121        </activity>
+122
+123        <meta-data
+123-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:50:9-52:64
+124            android:name="dcloud_appkey"
+124-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:51:13-41
+125            android:value="9c2ab17ee6c0641ef18f94b45edb4975" />
+125-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:52:13-61
+126        <meta-data
+126-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:53:9-55:36
+127            android:name="com.igexin.notification.icon"
+127-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:54:13-56
+128            android:value="push" />
+128-->/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/src/main/AndroidManifest.xml:55:13-33
+129        <!--
+130        <activity
+131            android:name="io.dcloud.imagepick.CustomGalleryActivity"
+132            android:noHistory="true"
+133            android:exported="false"/>
+134        -->
+135        <activity
+135-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:184:9-190:56
+136            android:name="io.dcloud.feature.nativeObj.photoview.PhotoActivity"
+136-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:185:13-79
+137            android:configChanges="orientation|keyboardHidden"
+137-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:186:13-63
+138            android:exported="false"
+138-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:187:13-37
+139            android:noHistory="false"
+139-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:188:13-38
+140            android:screenOrientation="behind"
+140-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:189:13-47
+141            android:theme="@style/DCloudTheme.Light" />
+141-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:190:13-53
+142        <activity
+142-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:191:9-200:58
+143            android:name="io.dcloud.WebAppActivity"
+143-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:192:13-52
+144            android:configChanges="orientation|keyboard|keyboardHidden|smallestScreenSize|screenLayout|screenSize|mcc|mnc|fontScale|navigation"
+144-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:193:13-144
+145            android:hardwareAccelerated="true"
+145-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:194:13-47
+146            android:icon="@drawable/dcloud_recent"
+146-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:195:13-51
+147            android:label="@string/stream_my"
+147-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:196:13-46
+148            android:launchMode="singleTask"
+148-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:197:13-44
+149            android:screenOrientation="portrait"
+149-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:198:13-49
+150            android:theme="@style/DCloudTheme"
+150-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:199:13-47
+151            android:windowSoftInputMode="adjustResize" />
+151-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:200:13-55
+152        <activity
+152-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:201:9-205:75
+153            android:name="io.dcloud.ProcessMediator"
+153-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:202:13-53
+154            android:excludeFromRecents="true"
+154-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:203:13-46
+155            android:exported="false"
+155-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:204:13-37
+156            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+156-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:205:13-72
+157        <activity
+157-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:206:9-212:20
+158            android:name="io.dcloud.WebviewActivity"
+158-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:207:13-53
+159            android:exported="false"
+159-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:208:13-37
+160            android:screenOrientation="portrait"
+160-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:209:13-49
+161            android:theme="@style/AppCompat.ThemeNoTitleBar"
+161-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:210:13-61
+162            android:windowSoftInputMode="adjustPan" >
+162-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:211:13-52
+163        </activity> <!-- gallery******start -->
+164        <activity
+164-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:215:9-220:63
+165            android:name="com.dmcbig.mediapicker.PickerActivity"
+165-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:216:13-65
+166            android:configChanges="orientation|screenSize"
+166-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:217:13-59
+167            android:exported="false"
+167-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:218:13-37
+168            android:theme="@style/DeviceDefault.Light"
+168-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:219:13-55
+169            android:windowSoftInputMode="stateAlwaysHidden" />
+169-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:220:13-60
+170        <activity
+170-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:221:9-226:63
+171            android:name="com.dmcbig.mediapicker.PreviewActivity"
+171-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:222:13-66
+172            android:configChanges="orientation|screenSize"
+172-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:223:13-59
+173            android:exported="false"
+173-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:224:13-37
+174            android:theme="@style/DeviceDefault.Light"
+174-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:225:13-55
+175            android:windowSoftInputMode="stateAlwaysHidden" /> <!-- gallery******end -->
+175-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:226:13-60
+176        <provider
+176-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:229:9-237:20
+177            android:name="io.dcloud.common.util.DCloud_FileProvider"
+177-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:230:13-69
+178            android:authorities="uni.app.UNI9F05EEC.dc.fileprovider"
+178-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:231:13-67
+179            android:exported="false"
+179-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:232:13-37
+180            android:grantUriPermissions="true" >
+180-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:233:13-47
+181            <meta-data
+181-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:234:13-236:64
+182                android:name="android.support.FILE_PROVIDER_PATHS"
+182-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:235:17-67
+183                android:resource="@xml/dcloud_file_provider" />
+183-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:236:17-61
+184        </provider>
+185        <!--
+186            <meta-data
+187            android:name="DCLOUD_STREAMAPP_CHANNEL"
+188            android:value="io.dcloud.%APPID%|%APPID%|" />
+189        -->
+190        <meta-data
+190-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:244:9-246:35
+191            android:name="android.max_aspect"
+191-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:245:13-46
+192            android:value="2.4" />
+192-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:246:13-32
+193
+194        <activity
+194-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:248:9-253:63
+195            android:name="io.dcloud.feature.gallery.imageedit.IMGEditActivity"
+195-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:249:13-79
+196            android:configChanges="orientation|keyboardHidden|screenSize"
+196-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:250:13-74
+197            android:exported="false"
+197-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:251:13-37
+198            android:theme="@style/ImageEditTheme"
+198-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:252:13-50
+199            android:windowSoftInputMode="stateAlwaysHidden" /> <!-- 广告相关配置开始 -->
+199-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:253:13-60
+200        <activity
+200-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:256:9-261:55
+201            android:name="io.dcloud.sdk.activity.WebViewActivity"
+201-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:257:13-66
+202            android:exported="false"
+202-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:258:13-37
+203            android:screenOrientation="portrait"
+203-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:259:13-49
+204            android:theme="@style/ThemeNoTitleBar"
+204-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:260:13-51
+205            android:windowSoftInputMode="adjustPan" />
+205-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:261:13-52
+206
+207        <service
+207-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:263:9-266:72
+208            android:name="io.dcloud.sdk.base.service.DownloadService"
+208-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:264:13-70
+209            android:exported="false"
+209-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:265:13-37
+210            android:permission="android.permission.BIND_JOB_SERVICE" />
+210-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:266:13-69
+211
+212        <provider
+212-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:268:9-276:20
+213            android:name="io.dcloud.sdk.base.service.provider.DCloudAdFileProvider"
+213-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:269:13-84
+214            android:authorities="uni.app.UNI9F05EEC.dc.fileprovider"
+214-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:270:13-67
+215            android:exported="false"
+215-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:271:13-37
+216            android:grantUriPermissions="true" >
+216-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:272:13-47
+217            <meta-data
+217-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:234:13-236:64
+218                android:name="android.support.FILE_PROVIDER_PATHS"
+218-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:235:17-67
+219                android:resource="@xml/dcloud_gg_file_provider" />
+219-->[lib.5plus.base-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/326c7b0387a0ef42a97aa23f84661ac1/transformed/jetified-lib.5plus.base-release/AndroidManifest.xml:236:17-61
+220        </provider> <!-- 用户自定义服务继承自GTIntentService,作为SDK与APP桥梁服务,用来接收各种消息和命令回复 -->
+221        <service android:name="io.dcloud.feature.unipush.GTNormalIntentService" /> <!-- 请根据您当前自定义的 PushService 名称路径进行配置 -->
+221-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:24:9-83
+221-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:24:18-80
+222        <service
+222-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:27:9-31:46
+223            android:name="io.dcloud.feature.unipush.CustomGTService"
+223-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:28:13-69
+224            android:exported="false"
+224-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:29:13-37
+225            android:label="PushService"
+225-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:30:13-40
+226            android:process=":pushservice" />
+226-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:31:13-43
+227
+228        <activity
+228-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:33:9-39:75
+229            android:name="com.igexin.sdk.PushActivity"
+229-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:34:13-55
+230            android:configChanges="screenSize|orientation"
+230-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:35:13-59
+231            android:excludeFromRecents="true"
+231-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:36:13-46
+232            android:exported="true"
+232-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:37:13-36
+233            android:process=":pushservice"
+233-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:38:13-43
+234            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+234-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:39:13-72
+235
+236        <meta-data
+236-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:53:9-55:46
+237            android:name="GETUI_APPID"
+237-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:54:13-39
+238            android:value="Dfysr4nXhc53qdXlliLbu2" />
+238-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:55:13-43
+239        <meta-data
+239-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:56:9-58:53
+240            android:name="PUSH_APPID"
+240-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:57:13-38
+241            android:value="Dfysr4nXhc53qdXlliLbu2" />
+241-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:58:13-50
+242        <meta-data
+242-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:59:9-61:54
+243            android:name="PUSH_APPKEY"
+243-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:60:13-39
+244            android:value="Q3AdV0ZKDY5FmMdduz8dF3" />
+244-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:61:13-51
+245        <meta-data
+245-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:62:9-64:57
+246            android:name="PUSH_APPSECRET"
+246-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:63:13-42
+247            android:value="fIbLkP0I909kGgjzkQxVQA" />
+247-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:64:13-54
+248
+249        <receiver
+249-->[uniapp-v8-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/65b19a4d967e82a231cee4dfa8af5203/transformed/jetified-uniapp-v8-release/AndroidManifest.xml:28:9-32:20
+250            android:name="com.taobao.weex.WXGlobalEventReceiver"
+250-->[uniapp-v8-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/65b19a4d967e82a231cee4dfa8af5203/transformed/jetified-uniapp-v8-release/AndroidManifest.xml:29:13-65
+251            android:enabled="true"
+251-->[uniapp-v8-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/65b19a4d967e82a231cee4dfa8af5203/transformed/jetified-uniapp-v8-release/AndroidManifest.xml:30:13-35
+252            android:exported="false" >
+252-->[uniapp-v8-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/65b19a4d967e82a231cee4dfa8af5203/transformed/jetified-uniapp-v8-release/AndroidManifest.xml:31:13-37
+253        </receiver> <!-- ⽤来登记渠道的信息 -->
+254        <meta-data
+254-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:43:9-45:48
+255            android:name="ZX_CHANNEL_ID"
+255-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:44:13-41
+256            android:value="C01-GEztJH0JLdBC" /> <!-- ⽤来注册登记第三⽅ SDK 的 AppId 信息 -->
+256-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:45:13-45
+257        <meta-data
+257-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:48:9-50:68
+258            android:name="ZX_APPID_GETUI"
+258-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:49:13-42
+259            android:value="913e6a50-c3b6-4989-8ac6-1ecb53649be3" /> <!-- 配置SDK核心服务 -->
+259-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:50:13-65
+260        <service
+260-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:53:9-57:46
+261            android:name="com.igexin.sdk.PushService"
+261-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:54:13-54
+262            android:exported="false"
+262-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:55:13-37
+263            android:label="NotificationCenter"
+263-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:56:13-47
+264            android:process=":pushservice" />
+264-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:57:13-43
+265        <service
+265-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:58:9-60:39
+266            android:name="com.igexin.sdk.GTIntentService"
+266-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:59:13-58
+267            android:exported="true" />
+267-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:60:13-36
+268        <service
+268-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:61:9-68:19
+269            android:name="com.igexin.sdk.GService"
+269-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:62:13-51
+270            android:exported="true"
+270-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:63:13-36
+271            android:process=":pushservice" >
+271-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:64:13-43
+272            <intent-filter>
+272-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:48:13-50:29
+273                <action android:name="com.getui.sdk.action" />
+273-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:10:13-59
+273-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:10:21-56
+274            </intent-filter>
+275        </service>
+276
+277        <activity
+277-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:70:9-78:20
+278            android:name="com.igexin.sdk.GetuiActivity"
+278-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:71:13-56
+279            android:exported="true"
+279-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:72:13-36
+280            android:process=":pushservice"
+280-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:73:13-43
+281            android:theme="@android:style/Theme.Translucent.NoTitleBar" >
+281-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:74:13-72
+282            <intent-filter>
+282-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:48:13-50:29
+283                <action android:name="com.getui.sdk.action" />
+283-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:10:13-59
+283-->[aps-unipush-release.aar] /Users/songyu/.gradle/caches/8.11.1/transforms/b86638e1a4a0f5f0a848f6c3fb6a14e3/transformed/jetified-aps-unipush-release/AndroidManifest.xml:10:21-56
+284            </intent-filter>
+285        </activity>
+286        <activity
+286-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:79:9-84:75
+287            android:name="com.igexin.sdk.PopupActivity"
+287-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:80:13-56
+288            android:configChanges="screenSize|orientation"
+288-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:81:13-59
+289            android:exported="false"
+289-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:82:13-37
+290            android:process=":pushservice"
+290-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:83:13-43
+291            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+291-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:84:13-72
+292
+293        <meta-data
+293-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:86:9-88:39
+294            android:name="GTSDK_VERSION"
+294-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:87:13-41
+295            android:value="3.3.7.0" />
+295-->[com.getui:gtsdk:3.3.7.0] /Users/songyu/.gradle/caches/8.11.1/transforms/68347e99eb1b81f3caa69d55d25e3a8e/transformed/jetified-gtsdk-3.3.7.0/AndroidManifest.xml:88:13-36
+296
+297        <service
+297-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:16:9-22:19
+298            android:name="com.getui.gtc.GtcService"
+298-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:17:13-52
+299            android:exported="false" >
+299-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:18:13-37
+300            <intent-filter>
+300-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:19:13-21:29
+301                <action android:name="com.getui.gtc.sdk.service.action" />
+301-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:20:17-75
+301-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:20:25-72
+302            </intent-filter>
+303        </service>
+304
+305        <provider
+305-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:24:9-27:40
+306            android:name="com.getui.gtc.base.GtcProvider"
+306-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:25:13-58
+307            android:authorities="uni.app.UNI9F05EEC.getui.gtc.provider"
+307-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:26:13-70
+308            android:exported="false" />
+308-->[com.getui:gtc-dcloud:3.2.16.7] /Users/songyu/.gradle/caches/8.11.1/transforms/b484323b838d5e7bae2faee52dd154ed/transformed/jetified-gtc-dcloud-3.2.16.7/AndroidManifest.xml:27:13-37
+309    </application>
+310
+311</manifest>

@@ -1,0 +1,7 @@
+#Tue Jun 09 17:41:35 CST 2026
+base.1=/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/build/intermediates/dex/release/mergeDexRelease/classes2.dex
+path.1=classes2.dex
+base.0=/Users/songyu/weiliantong/weiliantong-app/android-sdk/HBuilder-Integrate-AS/simpleDemo/build/intermediates/dex/release/mergeDexRelease/classes.dex
+renamed.1=classes2.dex
+renamed.0=classes.dex
+path.0=classes.dex
