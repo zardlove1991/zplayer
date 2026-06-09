@@ -18,7 +18,7 @@ pnpm type-check   # vue-tsc --noEmit
 
 ## 架构
 
-zplayer 是基于 uni-app (Vue 3 + Vite) 的移动端影视浏览/播放应用。无后端，所有数据通过 HTTP 调用外部 CMS 采集站 API 获取。
+zplayer 是基于 uni-app (Vue 3 + Vite) 的通用 CMS 数据浏览客户端。无后端，无预置数据源，用户自行添加 CMS API 地址后通过 HTTP 获取数据。
 
 ### 数据流
 
@@ -26,7 +26,7 @@ zplayer 是基于 uni-app (Vue 3 + Vite) 的移动端影视浏览/播放应用�
 Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS API
 ```
 
-- **`src/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。首次启动通过 `initDefaults()` 填充 19 个默认 JSON 采集站。`currentSite` 计算属性驱动全局数据加载。
+- **`src/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。无默认数据源，用户首次使用需在「我的」页面手动添加或从 JSON 文件导入。`currentSite` 计算属性驱动全局数据加载。
 - **`src/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` 共 7 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
 - **`src/api/http.ts`** — 封装 `uni.request`。H5 环境自动为外部 URL 添加 `/__proxy/` 前缀，由 Vite dev server 中间件代理绕过 CORS。
 
@@ -58,7 +58,7 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 
 | Store | 核心状态 | 说明 |
 |-------|---------|------|
-| `site` | `sites[]`, `currentSiteId` | `initDefaults()` 首次填充默认源；`Site.id` 为 UUID |
+| `site` | `sites[]`, `currentSiteId` | 无默认数据源，用户手动添加或 JSON 导入；`Site.id` 为自定义字符串 |
 | `history` | `history[]` | 上限 500 条。`episodeProgressMap` 按集存储进度。按 `(id, siteId, playFlag)` upsert |
 | `favorite` | `favorites[]` | 按 `(id, siteId)` 切换收藏 |
 | `player` | `defaultPlaybackRate`, `autoPlayNext`, `skipHeadSeconds`, `skipEndSeconds` | 播放器设置 |

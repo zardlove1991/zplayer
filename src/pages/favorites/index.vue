@@ -20,7 +20,7 @@
           class="list-item"
           @tap="goDetail(item.id, item.siteId)"
         >
-          <image class="item-poster" :src="item.pic" mode="aspectFill" lazy-load />
+          <image class="item-poster" :src="proxyResourceUrl(item.pic || '')" mode="aspectFill" lazy-load />
           <view class="item-info">
             <text class="item-name">{{ item.name }}</text>
             <text v-if="item.type" class="item-sub">{{ item.type }}</text>
@@ -44,7 +44,7 @@
           class="list-item"
           @tap="goPlay(item)"
         >
-          <image class="item-poster" :src="item.pic" mode="aspectFill" lazy-load />
+          <image class="item-poster" :src="proxyResourceUrl(item.pic || '')" mode="aspectFill" lazy-load />
           <view class="item-info">
             <text class="item-name">{{ item.name }}</text>
             <text class="item-sub">{{ getSiteName(item.siteId) }} · {{ item.episodeName }}</text>

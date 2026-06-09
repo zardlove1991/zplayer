@@ -2,7 +2,7 @@
   <view class="film-card" @tap="goDetail(film.id)">
     <view
       class="poster"
-      :style="film.pic ? { backgroundImage: `url(${film.pic})` } : {}"
+      :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
     >
       <view v-if="!film.pic" class="poster-fallback">
         <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />

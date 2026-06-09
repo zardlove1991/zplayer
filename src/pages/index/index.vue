@@ -184,20 +184,35 @@ function onTabChange({ name }: { name: string | number }) {
   activeCategory.value = String(name);
 }
 
+// 重置状态并刷新列表
+function reloadAll() {
+  categoriesLoaded.value = false;
+  activeCategory.value = REC_TAG;
+  categories.value = [{ id: REC_TAG, name: '推荐' }];
+  Object.keys(tabDataMap).forEach((k) => delete tabDataMap[k]);
+  Object.keys(tabLoadedMap).forEach((k) => delete tabLoadedMap[k]);
+  nextTick(() => {
+    tabPagingRefs[REC_TAG]?.reload();
+  });
+}
+
 // Site changed → reload
 watch(
   () => siteStore.currentSiteId,
   () => {
-    categoriesLoaded.value = false;
-    activeCategory.value = REC_TAG;
-    categories.value = [{ id: REC_TAG, name: '推荐' }];
-    Object.keys(tabDataMap).forEach((k) => delete tabDataMap[k]);
-    Object.keys(tabLoadedMap).forEach((k) => delete tabLoadedMap[k]);
+    reloadAll();
+  },
+);
+
+// 首次添加数据源后切回首页：watch 可能已触发但 z-paging 还没挂载，
+// onShow 兜底确保有数据源但没加载过时重新请求
+onShow(() => {
+  if (siteStore.currentSite && !categoriesLoaded.value) {
     nextTick(() => {
       tabPagingRefs[REC_TAG]?.reload();
     });
-  },
-);
+  }
+});
 
 onMounted(() => {
   categories.value.forEach((cat) => {

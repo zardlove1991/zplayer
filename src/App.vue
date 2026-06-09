@@ -3,8 +3,6 @@ import { useSettingStore } from '@/stores/setting';
 import { useSiteStore } from '@/stores/site';
 
 onLaunch(() => {
-  const siteStore = useSiteStore();
-  siteStore.initDefaults();
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
   syncNativeTabBarStyle();
 });

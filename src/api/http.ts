@@ -21,6 +21,16 @@ function proxyUrl(url: string): string {
   return url
 }
 
+/**
+ * 为外部资源 URL（图片、视频等）添加代理前缀。
+ * H5 环境下外部 URL 会走 /__proxy/ 绕过 CORS；
+ * APP 环境下原样返回。
+ */
+export function proxyResourceUrl(url: string): string {
+  if (!url) return ''
+  return proxyUrl(url)
+}
+
 export function http<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
   return new Promise((resolve, reject) => {
     let url = options.url

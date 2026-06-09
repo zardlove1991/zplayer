@@ -60,7 +60,7 @@
     <!-- Info Panel -->
     <view class="info-panel">
       <view class="info-card">
-        <image v-if="filmPic" class="info-poster" :src="filmPic" mode="aspectFill" />
+        <image v-if="filmPic" class="info-poster" :src="proxyResourceUrl(filmPic)" mode="aspectFill" />
         <view class="info-body">
           <text class="info-title">{{ filmName }}</text>
           <text class="info-ep">{{ getEpisodeName(currentIndex) }}</text>

@@ -1,0 +1,220 @@
+{
+  "id": "2026-06-09-230724",
+  "generated_at": "2026-06-09T15:07:24.6310477Z",
+  "language": "zh",
+  "pages": [
+    {
+      "slug": "1-xiang-mu-gai-lan-zplayer-shi-shi-yao-yi-ji-wei-shi-yao-xuan-ze-zhe-ge-ji-zhu-zhan",
+      "title": "项目概览：zplayer 是什么以及为什么选择这个技术栈",
+      "file": "1-xiang-mu-gai-lan-zplayer-shi-shi-yao-yi-ji-wei-shi-yao-xuan-ze-zhe-ge-ji-zhu-zhan.md",
+      "section": "快速入门",
+      "level": "Beginner"
+    },
+    {
+      "slug": "2-kai-fa-huan-jing-da-jian-yu-xiang-mu-yun-xing",
+      "title": "开发环境搭建与项目运行",
+      "file": "2-kai-fa-huan-jing-da-jian-yu-xiang-mu-yun-xing.md",
+      "section": "快速入门",
+      "level": "Beginner"
+    },
+    {
+      "slug": "3-mu-lu-jie-gou-yu-mo-kuai-zhi-ze-zong-lan",
+      "title": "目录结构与模块职责总览",
+      "file": "3-mu-lu-jie-gou-yu-mo-kuai-zhi-ze-zong-lan.md",
+      "section": "快速入门",
+      "level": "Beginner"
+    },
+    {
+      "slug": "4-zheng-ti-jia-gou-she-ji-wu-hou-duan-chun-qian-duan-de-cms-cai-ji-zhan-ju-he-fang-an",
+      "title": "整体架构设计：无后端纯前端的 CMS 采集站聚合方案",
+      "file": "4-zheng-ti-jia-gou-she-ji-wu-hou-duan-chun-qian-duan-de-cms-cai-ji-zhan-ju-he-fang-an.md",
+      "section": "深入理解",
+      "group": "架构与数据流",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "5-he-xin-shu-ju-liu-cong-shu-ju-yuan-pei-zhi-dao-gua-pei-qi-dao-ye-mian-xuan-ran-de-wan-zheng-lian-lu",
+      "title": "核心数据流：从数据源配置到适配器到页面渲染的完整链路",
+      "file": "5-he-xin-shu-ju-liu-cong-shu-ju-yuan-pei-zhi-dao-gua-pei-qi-dao-ye-mian-xuan-ran-de-wan-zheng-lian-lu.md",
+      "section": "深入理解",
+      "group": "架构与数据流",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "6-icmsadapter-jie-kou-qi-yue-yu-tong-shu-ju-mo-xing",
+      "title": "ICmsAdapter 接口契约与统一数据模型",
+      "file": "6-icmsadapter-jie-kou-qi-yue-yu-tong-shu-ju-mo-xing.md",
+      "section": "深入理解",
+      "group": "适配器系统（核心模块）",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "7-gua-pei-qi-gong-han-ji-yu-zhan-dian-lei-xing-de-fen-fa-chuang-jian-ji-zhi",
+      "title": "适配器工厂：基于站点类型的分发创建机制",
+      "file": "7-gua-pei-qi-gong-han-ji-yu-zhan-dian-lei-xing-de-fen-fa-chuang-jian-ji-zhi.md",
+      "section": "深入理解",
+      "group": "适配器系统（核心模块）",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "8-qi-chong-cms-gua-pei-qi-shi-xian-xiang-jie-t0-xml-t1-json-t3-alist-and-appysv2-t4-catvod-and-drpyjs0-and-drpys",
+      "title": "七种 CMS 适配器实现详解（T0 XML / T1 JSON / T3 Alist \u0026 AppYsV2 / T4 Catvod \u0026 DrpyJs0 \u0026 Drpys）",
+      "file": "8-qi-chong-cms-gua-pei-qi-shi-xian-xiang-jie-t0-xml-t1-json-t3-alist-and-appysv2-t4-catvod-and-drpyjs0-and-drpys.md",
+      "section": "深入理解",
+      "group": "适配器系统（核心模块）",
+      "level": "Advanced"
+    },
+    {
+      "slug": "9-ru-he-kai-fa-zi-ding-yi-gua-pei-qi-jie-ru-xin-de-cms-shu-ju-yuan",
+      "title": "如何开发自定义适配器接入新的 CMS 数据源",
+      "file": "9-ru-he-kai-fa-zi-ding-yi-gua-pei-qi-jie-ru-xin-de-cms-shu-ju-yuan.md",
+      "section": "深入理解",
+      "group": "适配器系统（核心模块）",
+      "level": "Advanced"
+    },
+    {
+      "slug": "10-uni-request-feng-zhuang-yu-h5-duan-cors-dai-li-zhong-jian-jian",
+      "title": "uni.request 封装与 H5 端 CORS 代理中间件",
+      "file": "10-uni-request-feng-zhuang-yu-h5-duan-cors-dai-li-zhong-jian-jian.md",
+      "section": "深入理解",
+      "group": "HTTP 网络层",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "11-zhan-dian-guan-li-store-shu-ju-yuan-zeng-shan-gai-cha-yu-mo-ren-yuan-chu-shi-hua",
+      "title": "站点管理 Store：数据源增删改查与默认源初始化",
+      "file": "11-zhan-dian-guan-li-store-shu-ju-yuan-zeng-shan-gai-cha-yu-mo-ren-yuan-chu-shi-hua.md",
+      "section": "深入理解",
+      "group": "状态管理（Pinia Stores）",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "12-bo-fang-li-shi-store-ji-yu-san-yuan-zu-qu-zhong-de-jin-du-chi-jiu-hua-yu-hui-fu-ji-zhi",
+      "title": "播放历史 Store：基于三元组去重的进度持久化与恢复机制",
+      "file": "12-bo-fang-li-shi-store-ji-yu-san-yuan-zu-qu-zhong-de-jin-du-chi-jiu-hua-yu-hui-fu-ji-zhi.md",
+      "section": "深入理解",
+      "group": "状态管理（Pinia Stores）",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "13-shou-cang-bo-fang-qi-she-zhi-zhu-ti-she-zhi-store-xiang-jie",
+      "title": "收藏、播放器设置、主题设置 Store 详解",
+      "file": "13-shou-cang-bo-fang-qi-she-zhi-zhu-ti-she-zhi-store-xiang-jie.md",
+      "section": "深入理解",
+      "group": "状态管理（Pinia Stores）",
+      "level": "Beginner"
+    },
+    {
+      "slug": "14-usesource-yu-usefilm-gua-pei-qi-de-xiang-ying-shi-feng-zhuang-ceng",
+      "title": "useSource 与 useFilm：适配器的响应式封装层",
+      "file": "14-usesource-yu-usefilm-gua-pei-qi-de-xiang-ying-shi-feng-zhuang-ceng.md",
+      "section": "深入理解",
+      "group": "Composables 层",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "15-usetheme-zhu-ti-se-xuan-ze-dan-chuang-yu-wot-design-uni-zhu-ti-bian-liang-qiao-jie",
+      "title": "useTheme：主题色选择弹窗与 wot-design-uni 主题变量桥接",
+      "file": "15-usetheme-zhu-ti-se-xuan-ze-dan-chuang-yu-wot-design-uni-zhu-ti-bian-liang-qiao-jie.md",
+      "section": "深入理解",
+      "group": "Composables 层",
+      "level": "Beginner"
+    },
+    {
+      "slug": "16-uni-pages-lu-you-ti-xi-zhu-bao-zi-bao-yu-definepage-hong-de-shi-yong",
+      "title": "uni-pages 路由体系：主包、子包与 definePage 宏的使用",
+      "file": "16-uni-pages-lu-you-ti-xi-zhu-bao-zi-bao-yu-definepage-hong-de-shi-yong.md",
+      "section": "深入理解",
+      "group": "路由与布局系统",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "17-shuang-bu-ju-xi-tong-zi-ding-yi-tabbar-bu-ju-yu-mo-ren-tou-chuan-bu-ju",
+      "title": "双布局系统：自定义 TabBar 布局与默认透传布局",
+      "file": "17-shuang-bu-ju-xi-tong-zi-ding-yi-tabbar-bu-ju-yu-mo-ren-tou-chuan-bu-ju.md",
+      "section": "深入理解",
+      "group": "路由与布局系统",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "18-shou-ye-duo-tab-fen-lei-jia-zai-z-paging-fen-ye-yu-gu-jia-ping",
+      "title": "首页：多 Tab 分类加载、z-paging 分页与骨架屏",
+      "file": "18-shou-ye-duo-tab-fen-lei-jia-zai-z-paging-fen-ye-yu-gu-jia-ping.md",
+      "section": "深入理解",
+      "group": "页面实现",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "19-ying-shi-xiang-qing-ye-bo-fang-xian-lu-qie-huan-li-shi-xu-bo-ding-wei-yu-shou-cang-lian-dong",
+      "title": "影视详情页：播放线路切换、历史续播定位与收藏联动",
+      "file": "19-ying-shi-xiang-qing-ye-bo-fang-xian-lu-qie-huan-li-shi-xu-bo-ding-wei-yu-shou-cang-lian-dong.md",
+      "section": "深入理解",
+      "group": "页面实现",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "20-bo-fang-qi-ye-mian-shi-pin-lei-xing-tan-ce-hls-jing-yin-ce-lue-yu-jin-du-bao-cun-ji-zhi",
+      "title": "播放器页面：视频类型探测、HLS 静音策略与进度保存机制",
+      "file": "20-bo-fang-qi-ye-mian-shi-pin-lei-xing-tan-ce-hls-jing-yin-ce-lue-yu-jin-du-bao-cun-ji-zhi.md",
+      "section": "深入理解",
+      "group": "页面实现",
+      "level": "Advanced"
+    },
+    {
+      "slug": "21-sou-suo-shou-cang-wo-de-yu-shu-ju-yuan-bian-ji-ye-mian",
+      "title": "搜索、收藏、我的与数据源编辑页面",
+      "file": "21-sou-suo-shou-cang-wo-de-yu-shu-ju-yuan-bian-ji-ye-mian.md",
+      "section": "深入理解",
+      "group": "页面实现",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "22-css-bian-liang-qu-dong-de-dong-tai-zhu-ti-se-xi-tong-yu-app-vue-tong-bu-luo-ji",
+      "title": "CSS 变量驱动的动态主题色系统与 App.vue 同步逻辑",
+      "file": "22-css-bian-liang-qu-dong-de-dong-tai-zhu-ti-se-xi-tong-yu-app-vue-tong-bu-luo-ji.md",
+      "section": "深入理解",
+      "group": "主题与样式系统",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "23-unocss-pei-zhi-yu-uni-app-de-attributify-mo-shi-shi-yong",
+      "title": "UnoCSS 配置与 uni-app 的 attributify 模式使用",
+      "file": "23-unocss-pei-zhi-yu-uni-app-de-attributify-mo-shi-shi-yong.md",
+      "section": "深入理解",
+      "group": "主题与样式系统",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "24-tiao-jian-bian-yi-zhi-nan-h5-yu-app-vue-ping-tai-chai-yi-chu-li",
+      "title": "条件编译指南：H5 与 APP-VUE 平台差异处理",
+      "file": "24-tiao-jian-bian-yi-zhi-nan-h5-yu-app-vue-ping-tai-chai-yi-chu-li.md",
+      "section": "深入理解",
+      "group": "跨平台适配",
+      "level": "Advanced"
+    },
+    {
+      "slug": "25-filmcard-tu-pian-xuan-ran-css-background-image-tong-webview-xuan-ran-lu-jing",
+      "title": "FilmCard 图片渲染：CSS background-image 统一 webview 渲染路径",
+      "file": "25-filmcard-tu-pian-xuan-ran-css-background-image-tong-webview-xuan-ran-lu-jing.md",
+      "section": "深入理解",
+      "group": "跨平台适配",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "26-vite-gou-jian-guan-xian-zi-dong-dao-ru-zu-jian-zhu-ce-yu-bu-ju-cha-jian-bian-pai",
+      "title": "Vite 构建管线：自动导入、组件注册与布局插件编排",
+      "file": "26-vite-gou-jian-guan-xian-zi-dong-dao-ru-zu-jian-zhu-ce-yu-bu-ju-cha-jian-bian-pai.md",
+      "section": "深入理解",
+      "group": "工程化配置",
+      "level": "Intermediate"
+    },
+    {
+      "slug": "27-pinia-chi-jiu-hua-pei-zhi-yu-uni-app-storage-gua-pei",
+      "title": "Pinia 持久化配置与 uni-app Storage 适配",
+      "file": "27-pinia-chi-jiu-hua-pei-zhi-yu-uni-app-storage-gua-pei.md",
+      "section": "深入理解",
+      "group": "工程化配置",
+      "level": "Beginner"
+    }
+  ]
+}
