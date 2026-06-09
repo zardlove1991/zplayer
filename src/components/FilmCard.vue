@@ -68,7 +68,7 @@ function goDetail(id: string) {
   right: 0;
   bottom: 0;
   height: 50%;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--zy-bg) 50%, transparent));
+  background: linear-gradient(transparent, rgba(245, 245, 245, 0.5));
   pointer-events: none;
 }
 
@@ -78,7 +78,7 @@ function goDetail(id: string) {
   bottom: 6rpx;
   font-size: 18rpx;
   color: var(--zy-accent);
-  background: color-mix(in srgb, var(--zy-bg) 70%, transparent);
+  background: rgba(245, 245, 245, 0.7);
   padding: 2rpx 8rpx;
   border-radius: 6rpx;
   max-width: 80%;

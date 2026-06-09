@@ -21,7 +21,7 @@ export const themeColorOptions: ThemeColorOption[] = [
 export const useSettingStore = defineStore(
   'setting',
   () => {
-    const themeColorValue = ref('amber');
+    const themeColorValue = ref('green');
 
     const currentThemeColor = computed(
       () => themeColorOptions.find((c) => c.value === themeColorValue.value) || themeColorOptions[0],

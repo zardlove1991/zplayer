@@ -50,7 +50,7 @@ function goBack() {
   <view class="search-page">
     <view class="search-header">
       <view class="back-btn" @tap="goBack">
-        <wd-icon name="arrow-left" size="22px" color="#1a1a2e" />
+        <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
       <view class="search-input-wrap">
         <wd-search

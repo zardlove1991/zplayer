@@ -11,18 +11,24 @@ onLaunch(() => {
 
 const settingStore = useSettingStore();
 
-// 把当前主题色注入到 :root 上的 CSS 变量，CSS 里 var(--zy-accent) / var(--wot-color-theme) 跟着变
-// 同时输出 --wot-color-theme-rgb 三元组（hex 转 "R, G, B"），供 rgba(var(--wot-color-theme-rgb), 0.x) 半透主题色用
+// 把当前主题色注入 :root CSS 变量
+// 主题色变量只设 :root，<page> 通过 CSS 继承自动生效
 function syncAccentColor() {
-  const root = document.documentElement;
-  const hex = settingStore.currentThemeColor.primary;
-  root.style.setProperty('--zy-accent', hex);
-  root.style.setProperty('--wot-color-theme', hex);
-  // 形如 "232, 168, 56"，让 SCSS 写 rgba(var(--wot-color-theme-rgb), 0.12) 就能拿到主题色 12% 半透
-  const m = hex.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
-  if (m) {
-    root.style.setProperty('--wot-color-theme-rgb', `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`);
-  }
+  const hex = settingStore.currentThemeColor.primary
+  const m = hex.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)
+  if (!m) return
+  const r = parseInt(m[1], 16)
+  const g = parseInt(m[2], 16)
+  const b = parseInt(m[3], 16)
+  const rgb = `${r}, ${g}, ${b}`
+
+  const root = document.documentElement
+  root.style.setProperty('--zy-accent', hex)
+  root.style.setProperty('--zy-accent-rgb', rgb)
+  root.style.setProperty('--zy-accent-dark', `rgb(${Math.round(r * 0.8)}, ${Math.round(g * 0.8)}, ${Math.round(b * 0.8)})`)
+  root.style.setProperty('--zy-accent-darker', `rgb(${Math.round(r * 0.6)}, ${Math.round(g * 0.6)}, ${Math.round(b * 0.6)})`)
+  root.style.setProperty('--wot-color-theme', hex)
+  root.style.setProperty('--wot-color-theme-rgb', rgb)
 }
 
 // 原生 tabBar 背景锁定为页面背景色 #f5f5f5，避免出现"白色横条"
@@ -51,15 +57,28 @@ watch(
   display: none;
 }
 
-:root {
+/* 静态变量：页面背景、文字色等，不会动态变更，放 :root 和 page 都安全 */
+:root,
+page {
   --zy-bg: #f5f5f5;
+  --zy-bg-rgb: 245, 245, 245;
   --zy-bg-card: #ffffff;
   --zy-bg-card-hover: #f0f0f0;
   --zy-text: #1a1a2e;
   --zy-text-secondary: #6b6878;
   --zy-text-dim: #999;
   --zy-border: rgba(0, 0, 0, 0.06);
-  --zy-accent: #e8a838;
-  --wot-color-theme: #e8a838;
+}
+
+/* 动态主题色变量：只放 :root，JS 通过 inline style 覆盖
+   不能放 page —— CSS 规则 page { --zy-accent } 直接命中 <page> 元素，
+   会覆盖从 :root 继承来的 JS inline style 值，导致主题切换不生效 */
+:root {
+  --zy-accent: #10b981;
+  --zy-accent-rgb: 16, 185, 129;
+  --zy-accent-dark: rgb(13, 148, 103);
+  --zy-accent-darker: rgb(10, 111, 77);
+  --wot-color-theme: #10b981;
+  --wot-color-theme-rgb: 16, 185, 129;
 }
 </style>

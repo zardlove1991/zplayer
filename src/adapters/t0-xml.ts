@@ -1,4 +1,5 @@
 import { http } from '@/api/http'
+import { cleanDesc } from '@/utils'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 import { XMLParser } from 'fast-xml-parser'
 
@@ -82,7 +83,7 @@ export class T0XmlAdapter implements ICmsAdapter {
       area: v.area ?? '',
       actor: v.actor ?? '',
       director: v.director ?? '',
-      desc: (v.vod_blurb ?? v.des ?? '').trim(),
+      desc: cleanDesc(v.vod_blurb ?? v.des ?? ''),
       last: v.note ?? '',
       playFlags,
       playUrls,
@@ -137,7 +138,7 @@ export class T0XmlAdapter implements ICmsAdapter {
         area: '',
         actor: '',
         director: '',
-        desc: ((v.desc ?? v.vod_blurb ?? '')).trim(),
+        desc: cleanDesc(v.desc ?? v.vod_blurb ?? ''),
         last: (v.note ?? v.vod_remarks ?? ''),
       }))
       .filter((v: any) => v.id)

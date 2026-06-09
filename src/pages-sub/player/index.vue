@@ -11,7 +11,7 @@
           :title="filmName"
           :type="videoType"
           :initial-time="seekTime"
-          height="100%"
+          height="inherit"
           render-type="web"
           autoplay
           :muted="hlsMuted"
@@ -32,7 +32,8 @@
           :title="filmName"
           :type="videoType"
           :initial-time="seekTime"
-          height="100%"
+          height="inherit"
+          render-type="renderjs"
           autoplay
           :muted="hlsMuted"
           header
@@ -51,7 +52,7 @@
         </view>
 
         <view class="back-btn" @tap="goBack">
-          <wd-icon name="arrow-left" size="20px" color="#1a1a2e" />
+          <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
       </view>
     </view>
@@ -69,7 +70,7 @@
       <!-- Quick Nav -->
       <view class="quick-nav">
         <view class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @tap="prevEpisode">
-          <wd-icon name="arrow-left" size="16px" color="#6b6878" />
+          <wd-icon name="arrow-left" size="16px" color="var(--zy-text-secondary)" />
           <text class="nav-label">上一集</text>
         </view>
         <view class="nav-item center" @tap="toggleEpisodes">
@@ -78,7 +79,7 @@
         </view>
         <view class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 }" @tap="nextEpisode">
           <text class="nav-label">下一集</text>
-          <wd-icon name="arrow-right" size="16px" color="#6b6878" />
+          <wd-icon name="arrow-right" size="16px" color="var(--zy-text-secondary)" />
         </view>
       </view>
 
@@ -333,7 +334,7 @@ watch(
 <style lang="scss" scoped>
 .player-page {
   min-height: 100vh;
-  background: #f5f5f5;
+  background: var(--zy-bg);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -368,7 +369,7 @@ watch(
 .loading-spinner {
   width: 48rpx;
   height: 48rpx;
-  border: 4rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
+  border: 4rpx solid rgba(var(--zy-accent-rgb), 0.2);
   border-top-color: var(--zy-accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -395,7 +396,7 @@ watch(
   align-items: center;
   justify-content: center;
   background: rgba(255, 255, 255, 0.9);
-  border: 1rpx solid rgba(0, 0, 0, 0.08);
+  border: 1rpx solid var(--zy-border);
   border-radius: 50%;
   box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(16px);
@@ -406,7 +407,7 @@ watch(
 .info-panel {
   flex: 1;
   padding: 28rpx 32rpx 48rpx;
-  background: #f5f5f5;
+  background: var(--zy-bg);
 }
 
 .info-card {
@@ -420,8 +421,8 @@ watch(
   height: 140rpx;
   border-radius: 12rpx;
   flex-shrink: 0;
-  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.1);
-  background: #e0e0e0;
+  border: 1rpx solid rgba(var(--zy-accent-rgb), 0.1);
+  background: var(--zy-bg-card-hover);
 }
 
 .info-body {
@@ -436,7 +437,7 @@ watch(
 .info-title {
   font-size: 32rpx;
   font-weight: 700;
-  color: #1a1a2e;
+  color: var(--zy-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -480,31 +481,31 @@ watch(
     justify-content: center;
     gap: 4rpx;
     margin: 0 12rpx;
-    background: #ffffff;
-    border: 1rpx solid rgba(0, 0, 0, 0.06);
+    background: var(--zy-bg-card);
+    border: 1rpx solid var(--zy-border);
     border-radius: 14rpx;
 
     &:active {
-      background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.08);
-      border-color: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.15);
+      background: rgba(var(--zy-accent-rgb), 0.08);
+      border-color: rgba(var(--zy-accent-rgb), 0.15);
     }
   }
 }
 
 .nav-label {
   font-size: 24rpx;
-  color: #6b6878;
+  color: var(--zy-text-secondary);
 }
 
 .nav-label-main {
   font-size: 26rpx;
   font-weight: 600;
-  color: #1a1a2e;
+  color: var(--zy-text);
 }
 
 .nav-count {
   font-size: 20rpx;
-  color: #999;
+  color: var(--zy-text-dim);
 }
 
 /* Episode List */
@@ -521,14 +522,14 @@ watch(
 .ep {
   padding: 20rpx 0;
   text-align: center;
-  background: #ffffff;
+  background: var(--zy-bg-card);
   border-radius: 12rpx;
-  border: 1rpx solid rgba(0, 0, 0, 0.06);
+  border: 1rpx solid var(--zy-border);
   transition: all 0.15s;
 
   &.active {
-    background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.12);
-    border-color: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.3);
+    background: rgba(var(--zy-accent-rgb), 0.12);
+    border-color: rgba(var(--zy-accent-rgb), 0.3);
 
     .ep-name {
       color: var(--zy-accent);
@@ -544,7 +545,7 @@ watch(
 
 .ep-name {
   font-size: 24rpx;
-  color: #1a1a2e;
+  color: var(--zy-text);
   line-height: 1.3;
 }
 </style>

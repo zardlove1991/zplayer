@@ -60,23 +60,11 @@
       </view>
     </view>
 
-    <wd-tabbar
-      :model-value="currentTab"
-      fixed
-      safe-area-inset-bottom
-      bordered
-      placeholder
-      @change="handleTabChange"
-    >
-      <wd-tabbar-item name="home" title="首页" icon="home" />
-      <wd-tabbar-item name="star" title="收藏" icon="star" />
-      <wd-tabbar-item name="live" title="直播" icon="play-circle-stroke" />
-      <wd-tabbar-item name="user" title="我的" icon="user" />
-    </wd-tabbar>
   </view>
 </template>
 <script setup lang="ts">
 definePage({
+  layout: 'tabbar',
   style: {
     navigationBarTitleText: '',
     navigationStyle: 'custom',
@@ -145,18 +133,6 @@ function clearAllHistory() {
       if (res.confirm) historyStore.clearHistory();
     },
   });
-}
-
-const currentTab = ref('star');
-const tabUrlMap: Record<string, string> = {
-  home: '/pages/index/index',
-  star: '/pages/favorites/index',
-  live: '/pages/live/index',
-  user: '/pages/my/index',
-};
-function handleTabChange({ value }: { value: string }) {
-  if (value === currentTab.value) return;
-  uni.switchTab({ url: tabUrlMap[value] });
 }
 </script>
 <style lang="scss" scoped>

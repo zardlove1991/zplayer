@@ -19,6 +19,7 @@
     {
       "path": "pages/index/index",
       "type": "home",
+      "layout": "tabbar",
       "style": {
         "navigationBarTitleText": "",
         "navigationStyle": "custom"
@@ -27,6 +28,7 @@
     {
       "path": "pages/favorites/index",
       "type": "page",
+      "layout": "tabbar",
       "style": {
         "navigationBarTitleText": "",
         "navigationStyle": "custom"
@@ -35,6 +37,7 @@
     {
       "path": "pages/live/index",
       "type": "page",
+      "layout": "tabbar",
       "style": {
         "navigationBarTitleText": "直播",
         "navigationStyle": "custom"
@@ -43,6 +46,7 @@
     {
       "path": "pages/my/index",
       "type": "page",
+      "layout": "tabbar",
       "style": {
         "navigationBarTitleText": "",
         "navigationStyle": "custom"

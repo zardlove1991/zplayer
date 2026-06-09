@@ -83,23 +83,11 @@
       </view>
     </view>
 
-    <wd-tabbar
-      :model-value="currentTab"
-      fixed
-      safe-area-inset-bottom
-      bordered
-      placeholder
-      @change="handleTabChange"
-    >
-      <wd-tabbar-item name="home" title="首页" icon="home" />
-      <wd-tabbar-item name="star" title="收藏" icon="star" />
-      <wd-tabbar-item name="live" title="直播" icon="play-circle-stroke" />
-      <wd-tabbar-item name="user" title="我的" icon="user" />
-    </wd-tabbar>
   </view>
 </template>
 <script setup lang="ts">
 definePage({
+  layout: 'tabbar',
   style: {
     navigationBarTitleText: '',
     navigationStyle: 'custom',
@@ -147,40 +135,12 @@ const pagingStyle = reactive<{ height: string; backgroundColor: string }>({
   backgroundColor: '#f5f5f5',
 });
 
-function recalcPagingHeight() {
-  nextTick(() => {
-    const query = uni.createSelectorQuery();
-    query
-      .select('.home-header')
-      .boundingClientRect((rect: any) => {
-        const headerH = rect?.height || 0;
-        headerHeight.value = headerH;
-        const tabsNavH = 44;
-        const tabBarH = calcTabBarHeight();
-        pagingStyle.height = `${px2rpx(sysInfo.windowHeight - headerH - tabsNavH - tabBarH)}rpx`;
-      })
-      .exec();
-  });
-}
-
 function goToSearch() {
   uni.navigateTo({ url: '/pages-sub/search/index' });
 }
 
 function goToMy() {
   uni.switchTab({ url: '/pages/my/index' });
-}
-
-const currentTab = ref('home');
-const tabUrlMap: Record<string, string> = {
-  home: '/pages/index/index',
-  star: '/pages/favorites/index',
-  live: '/pages/live/index',
-  user: '/pages/my/index',
-};
-function handleTabChange({ value }: { value: string }) {
-  if (value === currentTab.value) return;
-  uni.switchTab({ url: tabUrlMap[value] });
 }
 
 function setPagingRef(el: any, tabId: string) {
@@ -353,7 +313,7 @@ onMounted(() => {
   // 兜底：未拿到 pagingStyle.height 时保留 600rpx 最小高度
   // 实际高度由 inline style 的 :style="{ minHeight: pagingStyle.height }" 覆盖
   min-height: 600rpx;
-  background: #f5f5f5;
+  background: var(--zy-bg);
 }
 
 .skeleton-card {

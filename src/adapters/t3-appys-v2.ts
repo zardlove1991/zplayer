@@ -1,4 +1,5 @@
 import { http } from '@/api/http'
+import { cleanDesc } from '@/utils'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 const lienName: Record<string, string> = {
@@ -76,7 +77,7 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
         area: '',
         actor: '',
         director: '',
-        desc: (v.vod_blurb || v.vod_content || '').trim(),
+        desc: cleanDesc(v.vod_blurb || v.vod_content || ''),
         last: v.vod_remarks ?? '',
       }))
 
@@ -132,7 +133,7 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
       area: v.vod_area ?? '',
       actor: v.vod_actor ?? '',
       director: v.vod_director ?? '',
-      desc: (v.vod_content ?? v.vod_blurb ?? '').trim(),
+      desc: cleanDesc(v.vod_blurb ?? v.vod_content ?? ''),
       last: v.vod_remarks ?? '',
       playFlags,
       playUrls,
@@ -163,7 +164,7 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
         area: '',
         actor: '',
         director: '',
-        desc: (v.vod_blurb || v.vod_content || '').trim(),
+        desc: cleanDesc(v.vod_blurb || v.vod_content || ''),
         last: v.vod_remarks ?? '',
       }))
       .filter((v: any) => v.id)

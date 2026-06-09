@@ -156,7 +156,7 @@ function goBack() {
   <view class="edit-page">
     <view class="edit-header">
       <view class="back-btn" @tap="goBack">
-        <wd-icon name="arrow-left" size="22px" color="#1a1a2e" />
+        <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
       <text class="edit-title">{{ isEdit ? '编辑数据源' : '添加数据源' }}</text>
     </view>
@@ -175,7 +175,7 @@ function goBack() {
         <wd-picker :columns="adapterTypes" v-model="form.type" label-key="label" value-key="value">
           <view class="field-picker">
             <text class="field-picker-text">{{ adapterTypes.find(t => t.value === form.type)?.label }}</text>
-            <wd-icon name="arrow-right" size="14px" color="#6b6878" />
+            <wd-icon name="arrow-right" size="14px" color="var(--zy-text-secondary)" />
           </view>
         </wd-picker>
       </view>
@@ -202,7 +202,7 @@ function goBack() {
 <style lang="scss" scoped>
 .edit-page {
   min-height: 100vh;
-  background: #f5f5f5;
+  background: var(--zy-bg);
 }
 
 .edit-header {
@@ -223,20 +223,20 @@ function goBack() {
 .edit-title {
   font-size: 34rpx;
   font-weight: 700;
-  color: #1a1a2e;
+  color: var(--zy-text);
 }
 
 .form {
   margin: 24rpx 32rpx;
-  background: #ffffff;
+  background: var(--zy-bg-card);
   border-radius: 16rpx;
   overflow: hidden;
-  border: 1rpx solid rgba(0, 0, 0, 0.06);
+  border: 1rpx solid var(--zy-border);
 }
 
 .field {
   padding: 24rpx 28rpx;
-  border-bottom: 1rpx solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1rpx solid var(--zy-border);
 
   &:last-child { border-bottom: none; }
 }
@@ -244,7 +244,7 @@ function goBack() {
 .field-label {
   display: block;
   font-size: 22rpx;
-  color: #999;
+  color: var(--zy-text-dim);
   margin-bottom: 12rpx;
   letter-spacing: 1px;
 }
@@ -252,14 +252,14 @@ function goBack() {
 .field-input {
   width: 100%;
   font-size: 28rpx;
-  color: #1a1a2e;
+  color: var(--zy-text);
   background: transparent;
   border: none;
   padding: 0;
 }
 
 .field-placeholder {
-  color: #999;
+  color: var(--zy-text-dim);
 }
 
 .field-picker {
@@ -270,7 +270,7 @@ function goBack() {
 
 .field-picker-text {
   font-size: 28rpx;
-  color: #1a1a2e;
+  color: var(--zy-text);
 }
 
 .actions {
@@ -280,17 +280,16 @@ function goBack() {
 
 .save-btn {
   padding: 28rpx;
-  // 实色主题色 + 渐变深色版，跟全站 play-cta 按钮一致
-  background: linear-gradient(135deg, var(--zy-accent) 0%, color-mix(in srgb, var(--zy-accent) 80%, #000) 100%);
+  background: linear-gradient(135deg, var(--zy-accent) 0%, var(--zy-accent-dark) 100%);
   border-radius: 14rpx;
   text-align: center;
-  box-shadow: 0 4rpx 16rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.25);
+  box-shadow: 0 4rpx 16rpx rgba(var(--zy-accent-rgb), 0.25);
 }
 
 .save-text {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1a1a2e;
+  color: var(--zy-bg);
 }
 
 .delete-btn {
@@ -318,7 +317,7 @@ function goBack() {
   gap: 12rpx;
   padding: 24rpx;
   border-radius: 14rpx;
-  border: 1rpx dashed rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.4);
+  border: 1rpx dashed rgba(var(--zy-accent-rgb), 0.4);
 }
 
 .import-text {

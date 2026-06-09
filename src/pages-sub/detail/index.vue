@@ -159,11 +159,12 @@ onLoad(() => {
     <!-- Nav -->
     <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
       <view class="nav-btn" @tap="goBack">
-        <wd-icon name="arrow-left" size="20px" color="#1a1a2e" />
+        <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
       </view>
       <view class="nav-actions">
         <view class="nav-btn" :class="{ 'is-fav': isFav }" @tap="toggleFavorite">
-          <wd-icon :name="isFav ? 'star-fill' : 'star'" size="20px" :color="isFav ? '#1a1a2e' : '#1a1a2e'" />
+          <text v-if="isFav" class="fav-icon-active">★</text>
+          <wd-icon v-else name="star" size="20px" color="var(--zy-text)" />
         </view>
       </view>
     </view>
@@ -229,7 +230,7 @@ onLoad(() => {
       <!-- Play CTA -->
       <view class="cta-bar" v-if="episodes.length">
         <view class="play-cta" @tap="playCta">
-          <wd-icon name="play-circle-stroke" size="22px" color="#1a1a2e" />
+          <wd-icon name="play-circle-stroke" size="22px" />
           <text class="cta-text">{{ ctaLabel }}</text>
           <text class="cta-sub">共 {{ episodes.length }} 集</text>
         </view>
@@ -301,7 +302,7 @@ onLoad(() => {
 <style lang="scss" scoped>
 .detail-page {
   min-height: 100vh;
-  background: #f5f5f5;
+  background: var(--zy-bg);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -329,36 +330,39 @@ onLoad(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  // 实色白底 + 阴影，让按钮"浮"在浅灰页面背景上，不再跟背景融为一体
-  background: #ffffff;
-  border: 1rpx solid rgba(0, 0, 0, 0.08);
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
   border-radius: 50%;
   box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
   transition: all 0.2s;
 
-  // 按下时给点反馈
   &:active {
     transform: scale(0.92);
-    background: #f5f5f5;
+    background: var(--zy-bg);
   }
 
   &.is-fav {
-    // 实色主题色底 + 深色 icon，跟全站 play-cta 按钮一致的强对比风格
-    background: linear-gradient(135deg, var(--zy-accent) 0%, color-mix(in srgb, var(--zy-accent) 80%, #000) 100%);
+    background: linear-gradient(135deg, var(--zy-accent) 0%, var(--zy-accent-dark) 100%);
     border-color: transparent;
-    box-shadow: 0 2rpx 12rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.4);
+    box-shadow: 0 2rpx 12rpx rgba(var(--zy-accent-rgb), 0.4);
 
     &:active {
-      background: linear-gradient(135deg, color-mix(in srgb, var(--zy-accent) 80%, #000) 0%, color-mix(in srgb, var(--zy-accent) 60%, #000) 100%);
+      background: linear-gradient(135deg, var(--zy-accent-dark) 0%, var(--zy-accent-darker) 100%);
     }
   }
+}
+
+.fav-icon-active {
+  font-size: 20px;
+  color: #ffffff;
+  line-height: 1;
 }
 
 /* Hero */
 .hero {
   position: relative;
   overflow: hidden;
-  background: #f5f5f5;
+  background: var(--zy-bg);
 }
 
 .hero-body {
@@ -384,7 +388,7 @@ onLoad(() => {
   left: 56rpx;
   width: 160rpx;
   height: 200rpx;
-  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.08);
+  background: rgba(var(--zy-accent-rgb), 0.08);
   filter: blur(40rpx);
   border-radius: 50%;
   z-index: 1;
@@ -402,7 +406,7 @@ onLoad(() => {
 .title {
   font-size: 40rpx;
   font-weight: 800;
-  color: #1a1a2e;
+  color: var(--zy-text);
   line-height: 1.25;
   letter-spacing: -0.5rpx;
 }
@@ -418,15 +422,15 @@ onLoad(() => {
   font-size: 20rpx;
   font-weight: 500;
   color: var(--zy-accent);
-  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.08);
+  background: rgba(var(--zy-accent-rgb), 0.08);
   border-radius: 8rpx;
-  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.12);
+  border: 1rpx solid rgba(var(--zy-accent-rgb), 0.12);
   letter-spacing: 0.5rpx;
 
   &.dim {
-    color: #6b6878;
+    color: var(--zy-text-secondary);
     background: rgba(0, 0, 0, 0.03);
-    border-color: rgba(0, 0, 0, 0.06);
+    border-color: var(--zy-border);
   }
 }
 
@@ -442,27 +446,27 @@ onLoad(() => {
   align-items: center;
   gap: 12rpx;
   padding: 24rpx 36rpx;
-  // 渐变用主题色 + 20% 黑色混合做"深色"版本，跟着主题色走
-  background: linear-gradient(135deg, var(--zy-accent) 0%, color-mix(in srgb, var(--zy-accent) 80%, #000) 100%);
+  background: linear-gradient(135deg, var(--zy-accent) 0%, var(--zy-accent-dark) 100%);
   border-radius: 16rpx;
-  box-shadow: 0 8rpx 32rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
+  box-shadow: 0 8rpx 32rpx rgba(var(--zy-accent-rgb), 0.2);
   transition: transform 0.15s, box-shadow 0.15s;
 
   &:active {
     transform: scale(0.98);
-    box-shadow: 0 4rpx 16rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.15);
+    box-shadow: 0 4rpx 16rpx rgba(var(--zy-accent-rgb), 0.15);
   }
 }
 
 .cta-text {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1a1a2e;
+  color: var(--zy-bg);
 }
 
 .cta-sub {
   font-size: 22rpx;
-  color: rgba(26, 26, 46, 0.5);
+  color: var(--zy-bg);
+  opacity: 0.7;
   margin-left: auto;
 }
 
@@ -478,7 +482,7 @@ onLoad(() => {
 
 .desc {
   font-size: 26rpx;
-  color: #6b6878;
+  color: var(--zy-text-secondary);
   line-height: 1.8;
   word-break: break-all;
 }
@@ -497,9 +501,9 @@ onLoad(() => {
   gap: 14rpx;
   margin-bottom: 28rpx;
   padding: 24rpx;
-  background: #ffffff;
+  background: var(--zy-bg-card);
   border-radius: 14rpx;
-  border: 1rpx solid rgba(0, 0, 0, 0.06);
+  border: 1rpx solid var(--zy-border);
 }
 
 .credit-row {
@@ -509,14 +513,14 @@ onLoad(() => {
 
 .credit-label {
   font-size: 24rpx;
-  color: #999;
+  color: var(--zy-text-dim);
   flex-shrink: 0;
   width: 72rpx;
 }
 
 .credit-value {
   font-size: 24rpx;
-  color: #1a1a2e;
+  color: var(--zy-text);
   flex: 1;
   line-height: 1.5;
 }
@@ -534,19 +538,19 @@ onLoad(() => {
   display: inline-block;
   padding: 12rpx 32rpx;
   font-size: 24rpx;
-  color: #6b6878;
-  background: #ffffff;
+  color: var(--zy-text-secondary);
+  background: var(--zy-bg-card);
   border-radius: 32rpx;
   margin-right: 14rpx;
-  border: 1rpx solid rgba(0, 0, 0, 0.06);
+  border: 1rpx solid var(--zy-border);
   transition: all 0.2s;
 
   &.active {
-    color: #1a1a2e;
-    background: linear-gradient(135deg, var(--zy-accent), color-mix(in srgb, var(--zy-accent) 80%, #000));
+    color: var(--zy-bg);
+    background: linear-gradient(135deg, var(--zy-accent), var(--zy-accent-dark));
     border-color: transparent;
     font-weight: 600;
-    box-shadow: 0 4rpx 16rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
+    box-shadow: 0 4rpx 16rpx rgba(var(--zy-accent-rgb), 0.2);
   }
 }
 
@@ -565,12 +569,12 @@ onLoad(() => {
 .eps-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #1a1a2e;
+  color: var(--zy-text);
 }
 
 .eps-count {
   font-size: 22rpx;
-  color: #999;
+  color: var(--zy-text-dim);
 }
 
 .eps-scroll {
@@ -587,20 +591,20 @@ onLoad(() => {
   position: relative;
   padding: 20rpx 0;
   text-align: center;
-  background: #ffffff;
+  background: var(--zy-bg-card);
   border-radius: 12rpx;
-  border: 1rpx solid rgba(0, 0, 0, 0.06);
+  border: 1rpx solid var(--zy-border);
   transition: all 0.15s;
 
   &:active {
-    background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.12);
-    border-color: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
+    background: rgba(var(--zy-accent-rgb), 0.12);
+    border-color: rgba(var(--zy-accent-rgb), 0.2);
     transform: scale(0.96);
   }
 
   &.history {
     border-left: 4rpx solid var(--zy-accent);
-    background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.06);
+    background: rgba(var(--zy-accent-rgb), 0.06);
 
     .ep-name {
       color: var(--zy-accent);
@@ -610,13 +614,13 @@ onLoad(() => {
 
 .ep-name {
   font-size: 24rpx;
-  color: #1a1a2e;
+  color: var(--zy-text);
   line-height: 1.3;
 }
 
 /* Skeleton */
 .skel {
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--zy-border);
   border-radius: 8rpx;
   animation: skel-pulse 1.5s ease-in-out infinite;
 }

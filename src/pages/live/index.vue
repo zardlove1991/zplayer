@@ -15,23 +15,11 @@
       </view>
     </view>
 
-    <wd-tabbar
-      :model-value="currentTab"
-      fixed
-      safe-area-inset-bottom
-      bordered
-      placeholder
-      @change="handleTabChange"
-    >
-      <wd-tabbar-item name="home" title="首页" icon="home" />
-      <wd-tabbar-item name="star" title="收藏" icon="star" />
-      <wd-tabbar-item name="live" title="直播" icon="play-circle-stroke" />
-      <wd-tabbar-item name="user" title="我的" icon="user" />
-    </wd-tabbar>
   </view>
 </template>
 <script setup lang="ts">
 definePage({
+  layout: 'tabbar',
   style: {
     navigationBarTitleText: '直播',
     navigationStyle: 'custom',
@@ -42,18 +30,6 @@ const statusBarHeight = ref(uni.getSystemInfoSync().statusBarHeight || 0);
 
 function goHome() {
   uni.switchTab({ url: '/pages/index/index' });
-}
-
-const currentTab = ref('live');
-const tabUrlMap: Record<string, string> = {
-  home: '/pages/index/index',
-  star: '/pages/favorites/index',
-  live: '/pages/live/index',
-  user: '/pages/my/index',
-};
-function handleTabChange({ value }: { value: string }) {
-  if (value === currentTab.value) return;
-  uni.switchTab({ url: tabUrlMap[value] });
 }
 </script>
 <style lang="scss" scoped>
@@ -90,7 +66,7 @@ function handleTabChange({ value }: { value: string }) {
   position: absolute;
   inset: -20rpx;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--zy-accent) 15%, transparent);
+  background: rgba(var(--zy-accent-rgb), 0.15);
   filter: blur(20rpx);
 }
 
@@ -103,7 +79,7 @@ function handleTabChange({ value }: { value: string }) {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8rpx 32rpx color-mix(in srgb, var(--zy-accent) 30%, transparent);
+  box-shadow: 0 8rpx 32rpx rgba(var(--zy-accent-rgb), 0.3);
 }
 
 .live-dot {
@@ -133,7 +109,7 @@ function handleTabChange({ value }: { value: string }) {
   padding: 24rpx 80rpx;
   background: var(--zy-accent);
   border-radius: 48rpx;
-  box-shadow: 0 4rpx 16rpx color-mix(in srgb, var(--zy-accent) 30%, transparent);
+  box-shadow: 0 4rpx 16rpx rgba(var(--zy-accent-rgb), 0.3);
 }
 
 .back-home-text {

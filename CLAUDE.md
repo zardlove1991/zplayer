@@ -1,115 +1,137 @@
-# @zy/mobile
+# CLAUDE.md
 
-zplayer 移动端，基于 uni-app (Vue 3) 的影视浏览/播放应用。独立运行，通过 HTTP 调用 CMS 数据源 API，无需后端服务器。
-
-## 技术栈
-
-| 层 | 选型 |
-|----|------|
-| 框架 | uni-app (Vue 3 + Vite)，条件编译 `#ifdef H5` / `#ifdef APP-VUE` |
-| UI 库 | wot-design-uni (easycom 自动注册) |
-| 状态管理 | Pinia + pinia-plugin-persistedstate（所有 store 持久化） |
-| 视频播放 | yingbing-video（iframe 模式，内部封装 HLS.js / FLV.js） |
-| 列表分页 | z-paging（`fixed: false`，需显式计算高度） |
-| 样式 | SCSS + CSS 变量主题系统，UnoCSS |
-| 路由 | 文件路由 (`pages.config.ts`)，子包 `src/pages-sub/` |
-| 网络请求 | `src/api/http.ts` 封装 uni.request，H5 通过 `/__proxy/` Vite 中间件代理绕 CORS |
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## 命令
 
 ```bash
-pnpm dev          # H5 开发
-pnpm dev:app      # App 开发
-pnpm build:h5     # H5 构建
-pnpm lint         # ESLint
+pnpm dev          # H5 开发（等同于 pnpm dev:h5）
+pnpm dev:app      # App 开发（需 HBuilderX / Android SDK）
+pnpm build:h5     # H5 生产构建
+pnpm build:app    # App 构建
+pnpm lint         # ESLint 检查
 pnpm lint:fix     # ESLint 自动修复
-pnpm type-check   # TypeScript 类型检查
+pnpm type-check   # vue-tsc --noEmit
 ```
 
-## 项目结构
+项目未配置测试运行器，暂无测试。
+
+## 架构
+
+zplayer 是基于 uni-app (Vue 3 + Vite) 的移动端影视浏览/播放应用。无后端，所有数据通过 HTTP 调用外部 CMS 采集站 API 获取。
+
+### 数据流
 
 ```
-src/
-├── adapters/           # CMS 数据源适配器
-│   ├── types.ts        # ICmsAdapter 接口 + 数据类型
-│   ├── factory.ts      # 适配器工厂（根据 site.type 创建实例）
-│   ├── t0-xml.ts       # XML 采集站
-│   ├── t1-json.ts      # JSON 采集站
-│   ├── t3-appys-v2.ts  # AppYsV2
-│   ├── t4-drpys.ts     # Drpys
-│   ├── t4-drpyjs0.ts   # DrpyJs0
-│   ├── t4-catvod.ts    # Catvod
-│   └── t3-alist.ts     # Alist
-├── api/
-│   └── http.ts         # 请求封装 + H5 CORS 代理
-├── stores/
-│   ├── site.ts         # 数据源列表（含默认源）+ 当前选中
-│   ├── history.ts      # 播放历史（上限 500）
-│   ├── favorite.ts     # 收藏
-│   ├── player.ts       # 播放器设置（倍速、自动下一集）
-│   └── setting.ts      # 主题（dark/light）+ 主题色（8 种）
-├── composables/
-│   └── useTheme.ts     # 主题切换 composable
-├── components/
-│   ├── CustomTabbar.vue # 自定义底部导航
-│   ├── FilmCard.vue    # 影片卡片
-│   └── FilmGrid.vue    # 影片网格
-├── pages/              # 主包页面（TabBar）
-│   ├── index/          # 首页：分类 Tabs + 影片网格
-│   ├── favorites/      # 收藏/历史
-│   └── my/             # 我的：数据源管理 + 外观设置
-├── pages-sub/          # 子包页面
-│   ├── search/         # 搜索
-│   ├── detail/         # 影片详情
-│   ├── player/         # 播放器
-│   └── source-edit/    # 数据源编辑
-├── uni_modules/
-│   └── yingbing-video/ # 视频播放器插件
-└── App.vue             # 主题变量初始化（仅 script + style，无 template）
+Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS API
 ```
+
+- **`src/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。首次启动通过 `initDefaults()` 填充 19 个默认 JSON 采集站。`currentSite` 计算属性驱动全局数据加载。
+- **`src/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` 共 7 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
+- **`src/api/http.ts`** — 封装 `uni.request`。H5 环境自动为外部 URL 添加 `/__proxy/` 前缀，由 Vite dev server 中间件代理绕过 CORS。
+
+### Composables 层
+
+页面应通过 composables 访问适配器，而非直接调用：
+
+- **`useSource()`** — 返回 `currentAdapter`（基于当前选中站点计算的 computed）和 `getAdapter(siteId?)` 方法。
+- **`useFilm()`** — 基于 `useSource()` 的上层封装，暴露类型化的适配器方法。
+- **`useTheme()`** — 管理主题色选择弹窗状态 + 8 种预设颜色选项。
+
+### 布局系统
+
+页面通过 `definePage({ layout })` 宏声明所属布局：
+
+- **`tabbar.vue`** — 包裹 `<wd-config-provider>` + `<wd-tabbar>`（4 个 Tab：首页、收藏、直播、我的）。APP-PLUS 端调用 `uni.hideTabBar()` 隐藏原生 tabBar。通过 `getCurrentPages()` 路由在 `onShow` 时检测当前激活 Tab。
+- **`default.vue`** — 纯 `<slot />` 透传。
+
+两个布局均设置 `options: { addGlobalClass: true, virtualHost: true, styleIsolation: 'shared' }` 以确保 uni-app 样式兼容。
+
+### 路由
+
+- 主包页面在 `src/pages/`，子包在 `src/pages-sub/`，由 `@uni-helper/vite-plugin-uni-pages` 根据 `pages.config.ts` 自动生成路由。
+- 每个页面使用 `definePage()` 宏定义路由元信息（layout、navigationStyle、navigationBarTitleText）。
+- TabBar 页面声明 `layout: 'tabbar'` + `navigationStyle: 'custom'`（无原生导航栏）。
+- 子包页面通过 `uni.navigateTo({ url: '/pages-sub/.../index?params' })` 跳转。
+
+### Pinia Stores（全部持久化）
+
+| Store | 核心状态 | 说明 |
+|-------|---------|------|
+| `site` | `sites[]`, `currentSiteId` | `initDefaults()` 首次填充默认源；`Site.id` 为 UUID |
+| `history` | `history[]` | 上限 500 条。`episodeProgressMap` 按集存储进度。按 `(id, siteId, playFlag)` upsert |
+| `favorite` | `favorites[]` | 按 `(id, siteId)` 切换收藏 |
+| `player` | `defaultPlaybackRate`, `autoPlayNext`, `skipHeadSeconds`, `skipEndSeconds` | 播放器设置 |
+| `setting` | `themeColorValue` | 8 种预设主题色之一，驱动 `App.vue` 中的 CSS 变量更新 |
 
 ## 关键约定
 
 ### 条件编译
 
-代码中大量使用 uni-app 条件编译：
-- `<!-- #ifdef H5 -->` / `<!-- #endif -->` 模板中按平台区分
-- `// #ifdef H5` / `// #endif` JS 中按平台区分
-- H5 和 APP-VUE 的 yb-video 配置略有不同（H5 多 `render-type="web"`）
+uni-app 使用 `#ifdef` / `#endif` 进行平台条件编译：
+
+```js
+// #ifdef H5
+/* 仅 H5 */
+// #endif
+
+// #ifdef APP-VUE
+/* 仅 App */
+// #endif
+```
+
+模板中：`<!-- #ifdef H5 -->` … `<!-- #endif -->`。
+
+主要差异：
+- H5 的 yb-video 需要 `render-type="web"`。
+- H5 通过 `/__proxy/` 代理绕 CORS；APP 直接请求。
+- APP 需调用 `uni.hideTabBar()` 隐藏原生 tabBar 容器。
 
 ### 主题系统
 
-CSS 变量驱动，定义在 `App.vue` 的 `:root` 和 `applyThemeVars()` JS 中：
-- `--zy-bg`、`--zy-bg-card`、`--zy-bg-card-hover` — 背景
-- `--zy-text`、`--zy-text-secondary`、`--zy-text-dim` — 文字
-- `--zy-border`、`--zy-accent` — 边框和强调色
-- wot-design-uni 暗黑：需在 `document.documentElement` 上加 `wot-theme-dark` class
-- uni-app 的 `App.vue` **没有渲染 template**，主题切换必须通过 JS 操作 `document.documentElement.style.setProperty()`
+CSS 变量驱动。`App.vue` **没有 `<template>`**，只有 `<script setup>` + `<style>`。
 
-### 播放器 (yingbing-video)
+- `:root` / `page` 定义默认变量：`--zy-bg`、`--zy-text`、`--zy-accent`、`--zy-bg-card` 等。
+- `settingStore.themeColorValue` 的 watcher 调用 `syncAccentColor()`，在 `document.documentElement` 和所有 `<page>` 元素上设置 `--zy-accent`、`--wot-color-theme` 及其 RGB/dark 变体。
+- wot-design-uni 主题：设置 `--wot-color-theme` 和 `--wot-color-theme-rgb` 匹配强调色。tabbar 布局中 `wd-config-provider` 传入 `themeVars`。
 
-- 组件通过 iframe 加载内部 HTML 播放器
-- `type` 属性控制解码方式：`hls`（HLS.js）、`flv`（FLV.js）、`video`（原生 HTML5）、`auto`（自动检测）
-- **不要用 `v-if` 切换视频源**：会导致 iframe 内 video 元素叠加、音频残留。保持组件挂载，通过更新 `:src` 触发内部 `src` watcher 的 `unload() → reloadVideo()` 流程
-- `timeupdate` 事件直接发射 `number`（currentTime），不是对象
-- `loadedmetadata` 事件发射 `{ duration, videoWidth, videoHeight, type }`，type 为 `'video'`/`'audio'` 而非 `'init'`
+### 播放器（yingbing-video）
 
-### 首页 Tabs
+- 通过 iframe 加载内部 HTML 播放器，封装 HLS.js / FLV.js / 原生 HTML5。
+- `type` 属性：`hls` | `flv` | `video` | `auto`。播放页会先探测 URL 扩展名 + HEAD 请求 `content-type` 来判定类型，避免使用 `auto` 产生音频杂音。
+- **禁止用 `v-if` 切换视频源** — 会导致 iframe 内 video 元素叠加、音频残留。保持组件挂载，通过更新 `:src` 触发内部 watcher 的 `unload() → reloadVideo()` 流程。
+- HLS 流初始静音（`hlsMuted`），500ms 后取消静音，规避浏览器自动播放策略限制。
+- `timeupdate` 事件直接发射 `number`（currentTime），不是对象。
+- `loadedmetadata` 事件发射 `{ duration, videoWidth, videoHeight, type }`。
 
-- `wd-tabs` 配合 `swipeable` + `animated` 实现左右滑动切换分类
-- 每个 tab 独立数据：`tabDataMap`、`tabPagingRefs`、`tabLoadedMap`（按分类 ID 隔离）
-- z-paging 使用 `fixed: false`（内部滚动模式），需通过 `uni.createSelectorQuery()` 动态测量 header 高度，计算分页容器高度
+### z-paging 使用
 
-### 网络请求
+所有使用 z-paging 的页面均设置 `fixed: false`（内部滚动模式）。需要：
 
-- 所有请求走 `src/api/http.ts` 的 `http()` 函数
-- H5 环境下自动通过 Vite dev server 的 `/__proxy/` 中间件代理，绕过 CORS
-- APP 环境直接请求（无 CORS 限制）
+1. 通过 `uni.createSelectorQuery()` 测量 header 元素高度。
+2. 将 px 转换为 rpx 以保证不同屏幕宽度下视觉一致。
+3. 通过 `:paging-style="{ height: 'NNNNrpx' }"` 传入计算后高度。
 
 ### 自动导入
 
-通过 `unplugin-auto-import` + `vite-plugin-uni-components`：
-- Vue API（ref、computed、watch、onMounted 等）自动导入，无需手动 import
-- Pinia stores、composables、utils 自动导入
-- wot-design-uni 组件 easycom 自动注册
-- 自定义组件放在 `src/components/` 自动注册
+在 `vite.config.ts` 中通过 `unplugin-auto-import` 配置：
+
+- **Vue API**：`ref`、`computed`、`watch`、`onMounted`、`onUnmounted`、`onLoad`、`onShow`、`nextTick` 等 — 无需手动 import。
+- **VueUse**：所有 `@vueuse/core` 函数。
+- **Pinia**：`defineStore`、`storeToRefs`。
+- **uni-app**：`uni`、uni 生命周期钩子。
+- **wot-design-uni**：`useToast`、`useMessage`、`useNotify`。
+- **自动扫描目录**：`src/composables/`、`src/stores/`、`src/utils/`、`src/api/`。
+- **组件**：`src/components/` 自动注册（WotResolver + easycom）。
+
+### UnoCSS
+
+在 `uno.config.ts` 中使用 `presetUni` 配置。attributify 模式需 `uno-` 前缀（如 `<view uno-text-red />`）。启用 `transformerDirectives` + `transformerVariantGroup`。
+
+### FilmCard 图片渲染
+
+使用 CSS `background-image` 而非 uni-app `<image>`，强制走 webview 渲染路径，确保 APP-VUE 和 H5 行为一致（APP 端 `<image>` 走原生渲染，行为不同）。
+
+### 播放历史进度
+
+`HistoryItem.episodeProgressMap` 按集存储 `{ progress, duration }`。从详情页进入播放器时，通过 `historyEpIndex` 计算上次观看集数，显示"继续播放"按钮。播放器每 5 秒通过 `timeupdate` 保存进度，`onUnmounted` 时也会保存。
