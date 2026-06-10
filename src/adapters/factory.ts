@@ -7,6 +7,7 @@ import { T3AppYsV2Adapter } from './t3-appys-v2'
 import { T4CatvodAdapter } from './t4-catvod'
 import { T4DrpyJs0Adapter } from './t4-drpyjs0'
 import { T4DrpysAdapter } from './t4-drpys'
+import { BilibiliAdapter } from './bilibili'
 
 export function createAdapter(site: Site): ICmsAdapter {
   const ext = site.ext ? JSON.stringify(site.ext) : ''
@@ -25,6 +26,8 @@ export function createAdapter(site: Site): ICmsAdapter {
       return new T4DrpyJs0Adapter(site.url)
     case 't4-drpys':
       return new T4DrpysAdapter(site.url, { ext })
+    case 'bilibili':
+      return new BilibiliAdapter({ rid: site.ext?.rid })
     default:
       throw new Error(`Unsupported adapter type: ${site.type}`)
   }

@@ -1,0 +1,271 @@
+import type { IMusicAdapter, MusicSong } from './types'
+import { UA_PC } from './types'
+
+const KUWO_REFERER = 'http://www.kuwo.cn/'
+const KUWO_SEARCH_API = 'http://www.kuwo.cn/search/searchMusicBykeyWord'
+const KUWO_CONVERT_SIGN_API = 'https://mobi.kuwo.cn/mobi.s'
+const KUWO_ANTI_API = 'http://antiserver.kuwo.cn/anti.s'
+const KUWO_LYRIC_API = 'http://m.kuwo.cn/newh5/singles/songinfoandlrc'
+const KUWO_PLAY_API = 'http://www.kuwo.cn/api/v1/www/music/playUrl'
+const KUWO_BANG_API = 'http://kbangserver.kuwo.cn/ksong.s'
+
+function generateKwToken(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  let result = ''
+  for (let i = 0; i < 32; i++)
+    result += chars[Math.floor(Math.random() * chars.length)]
+  return result
+}
+
+function proxyUrl(url: string): string {
+  // #ifdef H5
+  return `/__proxy/${url}`
+  // #endif
+  // #ifndef H5
+  return url
+  // #endif
+}
+
+export class KuwoAdapter implements IMusicAdapter {
+  readonly source = 'kuwo'
+  private kwToken = generateKwToken()
+
+  getDisplayName(): string {
+    return '酷我音乐'
+  }
+
+  private buildHeaders(): Record<string, string> {
+    return {
+      'User-Agent': UA_PC,
+      'Referer': KUWO_REFERER,
+      'Cookie': `kw_token=${this.kwToken}`,
+      'csrf': this.kwToken,
+    }
+  }
+
+  private request<T>(url: string, opts?: { data?: any, header?: Record<string, string> }): Promise<T> {
+    return new Promise((resolve, reject) => {
+      uni.request({
+        url: proxyUrl(url),
+        method: 'GET',
+        data: opts?.data,
+        header: opts?.header,
+        success: (res) => {
+          if (res.statusCode >= 200 && res.statusCode < 300)
+            resolve(res.data as T)
+          else
+            reject(new Error(`HTTP ${res.statusCode}`))
+        },
+        fail: err => reject(err),
+      })
+    })
+  }
+
+  async search(keyword: string): Promise<MusicSong[]> {
+    const data = await this.request<any>(KUWO_SEARCH_API, {
+      data: {
+        all: keyword,
+        pn: 1,
+        rn: 30,
+        vipver: 1,
+        client: 'kt',
+        ft: 'music',
+        cluster: 0,
+        strategy: 2012,
+        encoding: 'utf8',
+        rformat: 'json',
+        mobi: 1,
+        issubtitle: 1,
+        show_copyright_off: 1,
+      },
+      header: this.buildHeaders(),
+    })
+
+    const songs = data?.data?.list || data?.list || data?.abslist
+    if (!Array.isArray(songs)) return []
+
+    return songs.map((s: any) => ({
+      id: String(s.MUSICRID?.replace('MUSIC_', '') || s.rid || ''),
+      title: s.SONGNAME || s.NAME || s.name || '',
+      artist: s.ARTIST || s.FARTIST || s.artist || '',
+      album: s.ALBUM || s.album || '',
+      cover: s.web_albumpic_short
+        ? `https://img2.kuwo.cn/star/albumcover/${s.web_albumpic_short}`
+        : (s.albumpic || s.hts_MVPIC || ''),
+      duration: Math.floor(s.DURATION || s.duration || 0),
+      source: 'kuwo',
+    }))
+  }
+
+  async getStreamUrl(songId: string): Promise<string> {
+    // Method 1: mobi convert_url_with_sign
+    const qualities = ['2000kflac', 'flac', '320kmp3', '128kmp3']
+    for (const br of qualities) {
+      try {
+        const url = await this.tryStreamViaSign(songId, br)
+        if (url) return url
+      }
+      catch {}
+    }
+
+    // Method 2: playUrl with Secret header
+    try {
+      const url = await this.tryStreamViaPlayUrl(songId)
+      if (url) return url
+    }
+    catch {}
+
+    // Method 3: antiserver
+    try {
+      const url = await this.tryStreamViaAnti(songId)
+      if (url) return url
+    }
+    catch {}
+
+    throw new Error('无法获取酷我播放地址')
+  }
+
+  private async tryStreamViaSign(rid: string, br: string): Promise<string | null> {
+    const randomId = `C_APK_guanwang_${Date.now()}${Math.floor(Math.random() * 1000000)}`
+    const data = await this.request<any>(KUWO_CONVERT_SIGN_API, {
+      data: {
+        f: 'web',
+        source: 'kwplayercar_ar_6.0.0.9_B_jiakong_vh.apk',
+        from: 'PC',
+        type: 'convert_url_with_sign',
+        br,
+        rid,
+        user: randomId,
+      },
+      header: {
+        'User-Agent': UA_PC,
+        'Referer': KUWO_REFERER,
+        'Cookie': `kw_token=${this.kwToken}`,
+      },
+    })
+    return data?.data?.url || data?.url || null
+  }
+
+  private async tryStreamViaPlayUrl(rid: string): Promise<string | null> {
+    const data = await this.request<any>(KUWO_PLAY_API, {
+      data: {
+        mid: rid,
+        type: 'music',
+        httpsStatus: 1,
+      },
+      header: {
+        'User-Agent': UA_PC,
+        'Referer': KUWO_REFERER,
+        'Cookie': 'kw_token=secret_token',
+        'Secret': 'kuwo_web_secret',
+      },
+    })
+    const url = data?.data?.url
+    return url ? url.replace(/^http:/, 'https:') : null
+  }
+
+  private async tryStreamViaAnti(rid: string): Promise<string | null> {
+    const data = await this.request<any>(KUWO_ANTI_API, {
+      data: {
+        format: 'mp3',
+        rid,
+        response: 'url',
+        type: 'convert_url3',
+      },
+      header: {
+        'User-Agent': UA_PC,
+        'Referer': 'http://www.kuwo.cn/',
+      },
+    })
+    if (typeof data === 'string' && data.startsWith('http'))
+      return data.replace(/^http:/, 'https:')
+    return null
+  }
+
+  async getLyrics(songId: string): Promise<string> {
+    try {
+      const data = await this.request<any>(KUWO_LYRIC_API, {
+        data: { musicId: songId, httpsStatus: 1 },
+        header: {
+          'User-Agent': UA_PC,
+          'Referer': 'http://m.kuwo.cn/',
+        },
+      })
+
+      const lrclist = data?.data?.lrclist
+      if (!Array.isArray(lrclist)) return ''
+
+      return lrclist
+        .map((item: any) => {
+          const secs = parseFloat(item.time || item.lineLyricTime || 0)
+          const m = Math.floor(secs / 60)
+          const s = Math.floor(secs) % 60
+          const ms = Math.floor((secs - Math.floor(secs)) * 100)
+          return `[${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}]${item.lineLyric}`
+        })
+        .join('\n')
+    }
+    catch {
+      return ''
+    }
+  }
+
+  async getSongById(id: string): Promise<MusicSong> {
+    try {
+      const data = await this.request<any>(KUWO_PLAY_API, {
+        data: { mid: id, type: 'music', httpsStatus: 1 },
+        header: this.buildHeaders(),
+      })
+      const d = data?.data
+      if (!d) return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'kuwo' }
+      return {
+        id: String(id),
+        title: d.name || d.songName || '',
+        artist: d.artist || '',
+        album: d.album || '',
+        cover: d.pic || d.albumpic || '',
+        duration: d.duration || 0,
+        source: 'kuwo',
+      }
+    }
+    catch {
+      return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'kuwo' }
+    }
+  }
+
+  async getHotSongs(limit = 30): Promise<MusicSong[]> {
+    try {
+      const data = await this.request<any>(KUWO_BANG_API, {
+        data: {
+          from: 'pc',
+          fmt: 'json',
+          pn: 0,
+          rn: limit,
+          type: 'bang',
+          data: 'content',
+          id: 93,
+          show_copyright_off: 0,
+          pcbtn: 1,
+        },
+        header: {
+          'User-Agent': UA_PC,
+          'Referer': KUWO_REFERER,
+        },
+      })
+      const list = data?.musiclist
+      if (!Array.isArray(list)) return []
+      return list.map((s: any) => ({
+        id: String(s.id || ''),
+        title: s.name || '',
+        artist: s.artist || '',
+        album: s.album || '',
+        cover: s.albumpic || s.pic || '',
+        duration: Math.floor(s.duration || 0),
+        source: 'kuwo',
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+}

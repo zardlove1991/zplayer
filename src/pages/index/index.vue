@@ -196,9 +196,14 @@ function reloadAll() {
   });
 }
 
-// Site changed → reload
+// Site changed (including type/url/ext) → reload
 watch(
-  () => siteStore.currentSiteId,
+  () => JSON.stringify({
+    id: siteStore.currentSiteId,
+    type: siteStore.currentSite?.type,
+    url: siteStore.currentSite?.url,
+    ext: siteStore.currentSite?.ext,
+  }),
   () => {
     reloadAll();
   },

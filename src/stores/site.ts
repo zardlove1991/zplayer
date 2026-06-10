@@ -5,7 +5,7 @@ export interface Site {
   id: string
   name: string
   url: string
-  type: 't0' | 't1' | 't3-alist' | 't3-appys-v2' | 't4-drpys' | 't4-drpyjs0' | 't4-catvod'
+  type: 't0' | 't1' | 't3-alist' | 't3-appys-v2' | 't4-drpys' | 't4-drpyjs0' | 't4-catvod' | 'bilibili'
   enabled: boolean
   ext?: Record<string, any>
 }

@@ -111,6 +111,7 @@ import { createAdapter } from '@/adapters/factory';
 import { useHistoryStore } from '@/stores/history';
 import { usePlayerStore } from '@/stores/player';
 import { useSiteStore } from '@/stores/site';
+import { proxyResourceUrl } from '@/api/http';
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
 
 const siteStore = useSiteStore();
@@ -217,8 +218,11 @@ async function resolveAndPlay(index: number, seek: number = 0) {
     const adapter = createAdapter(siteStore.currentSite);
     const results = await adapter.getPlayUrl(playFlag.value, urlPart);
     if (results.length) {
-      videoType.value = await detectVideoType(results[0].url);
-      playUrl.value = results[0].url;
+      const resolved = results[0];
+      // CDN requiring custom headers (e.g. Bilibili) needs proxy in H5
+      const finalUrl = resolved.header ? proxyResourceUrl(resolved.url) : resolved.url;
+      videoType.value = await detectVideoType(finalUrl);
+      playUrl.value = finalUrl;
       if (videoType.value === 'hls') hlsMuted.value = true;
     }
   } catch (e) {

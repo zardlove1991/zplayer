@@ -1,0 +1,470 @@
+<template>
+  <view class="live-player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
+    <!-- Video Area -->
+    <view class="player-area">
+      <view class="video-wrap">
+        <!-- #ifdef H5 -->
+        <yb-video
+          v-if="playUrl"
+          ref="videoRef"
+          :src="playUrl"
+          :title="channelName"
+          :type="videoType"
+          height="inherit"
+          render-type="web"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          @loadedmetadata="handleLoaded"
+        />
+        <!-- #endif -->
+        <!-- #ifdef APP-VUE -->
+        <yb-video
+          v-if="playUrl"
+          ref="videoRef"
+          :src="playUrl"
+          :title="channelName"
+          :type="videoType"
+          height="inherit"
+          render-type="renderjs"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          @loadedmetadata="handleLoaded"
+        />
+        <!-- #endif -->
+
+        <view v-if="loading" class="loading-mask">
+          <view class="loading-spinner" />
+          <text class="loading-text">加载中...</text>
+        </view>
+
+        <view class="back-btn" @tap="goBack">
+          <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
+        </view>
+
+        <view class="channel-btn" @tap="toggleDrawer">
+          <wd-icon name="list" size="20px" color="var(--zy-text)" />
+        </view>
+      </view>
+    </view>
+
+    <!-- Channel info bar -->
+    <view class="info-bar">
+      <view class="live-badge">
+        <view class="live-dot" />
+        <text class="live-text">直播</text>
+      </view>
+      <text class="info-name">{{ channelName }}</text>
+      <text v-if="routeIndex > 0" class="info-route">线路{{ routeIndex + 1 }}</text>
+    </view>
+
+    <!-- Route switcher (multi-route) -->
+    <view v-if="routes.length > 1" class="route-bar">
+      <scroll-view scroll-x class="route-scroll">
+        <view
+          v-for="(r, i) in routes"
+          :key="i"
+          class="route-chip"
+          :class="{ active: i === routeIndex }"
+          @tap="switchRoute(i)"
+        >
+          <text class="route-chip-text">线路{{ i + 1 }}</text>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- Right drawer: channel list -->
+    <wd-popup
+      v-model="drawerVisible"
+      position="right"
+      :style="{ width: '520rpx', height: '100%' }"
+      custom-style="border-radius: 0;"
+    >
+      <view class="drawer" :style="{ paddingTop: `${statusBarHeight}px` }">
+        <view class="drawer-header">
+          <text class="drawer-title">{{ channelGroup }}</text>
+          <view class="drawer-close" @tap="drawerVisible = false">
+            <wd-icon name="close" size="20px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+
+        <scroll-view scroll-y class="drawer-body">
+          <view
+            v-for="ch in channelsInGroup"
+            :key="ch.id"
+            class="drawer-channel"
+            :class="{ active: ch.id === channelId }"
+            @tap="switchChannel(ch)"
+          >
+            <view v-if="ch.id === channelId" class="drawer-playing-dot" />
+            <text class="drawer-channel-name">{{ ch.name }}</text>
+          </view>
+        </scroll-view>
+      </view>
+    </wd-popup>
+  </view>
+</template>
+
+<script setup lang="ts">
+import type { Channel, ChannelRoute } from '@/types/iptv'
+import { useChannelStore } from '@/stores/channel'
+import { usePlayerStore } from '@/stores/player'
+import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
+
+definePage({
+  style: {
+    navigationBarTitleText: '',
+    navigationStyle: 'custom',
+  },
+})
+
+const playerStore = usePlayerStore()
+const channelStore = useChannelStore()
+
+const statusBarHeight = ref(uni.getSystemInfoSync().statusBarHeight || 0)
+const channelName = ref('')
+const channelId = ref('')
+const channelGroup = ref('')
+const routes = ref<ChannelRoute[]>([])
+const routeIndex = ref(0)
+const playUrl = ref('')
+const videoType = ref('hls')
+const loading = ref(true)
+const hlsMuted = ref(false)
+const drawerVisible = ref(false)
+const videoRef = ref<any>(null)
+
+const channelsInGroup = computed(() => {
+  if (!channelGroup.value) return []
+  return channelStore.getChannelsByGroup(channelGroup.value)
+})
+
+onLoad((options: any) => {
+  channelName.value = decodeURIComponent(options.name || '')
+  channelId.value = decodeURIComponent(options.channelId || '')
+  channelGroup.value = decodeURIComponent(options.group || '')
+  try {
+    routes.value = JSON.parse(decodeURIComponent(options.routes || '[]'))
+  }
+  catch {
+    routes.value = [{ url: decodeURIComponent(options.url || '') }]
+  }
+  routeIndex.value = 0
+  startPlay()
+})
+
+function startPlay() {
+  const route = routes.value[routeIndex.value]
+  if (!route?.url) return
+
+  loading.value = true
+  hlsMuted.value = false
+  playUrl.value = ''
+
+  const url = route.url
+  if (url.includes('.m3u8') || url.includes('.m3u')) {
+    videoType.value = 'hls'
+    hlsMuted.value = true
+  }
+  else if (url.includes('.flv')) {
+    videoType.value = 'flv'
+  }
+  else if (/\.(?:mp4|webm|mkv)/.test(url)) {
+    videoType.value = 'video'
+  }
+  else {
+    videoType.value = 'hls'
+  }
+
+  nextTick(() => {
+    playUrl.value = url
+  })
+}
+
+function handleLoaded() {
+  loading.value = false
+  if (hlsMuted.value) {
+    setTimeout(() => { hlsMuted.value = false }, 500)
+  }
+}
+
+function switchRoute(index: number) {
+  if (index === routeIndex.value) return
+  routeIndex.value = index
+  startPlay()
+}
+
+function switchChannel(ch: Channel) {
+  if (ch.id === channelId.value) {
+    drawerVisible.value = false
+    return
+  }
+
+  channelName.value = ch.name
+  channelId.value = ch.id
+  channelGroup.value = ch.group
+  routes.value = ch.routes
+  routeIndex.value = 0
+  startPlay()
+  drawerVisible.value = false
+}
+
+function toggleDrawer() {
+  drawerVisible.value = !drawerVisible.value
+}
+
+function goBack() {
+  uni.navigateBack()
+}
+
+watch(
+  () => playerStore.defaultPlaybackRate,
+  (rate) => {
+    if (videoRef.value) videoRef.value.setVideo('playbackRate', rate)
+  },
+)
+</script>
+
+<style lang="scss" scoped>
+.live-player-page {
+  min-height: 100vh;
+  background: var(--zy-bg);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.player-area {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  background: #000;
+}
+
+.video-wrap {
+  position: absolute;
+  inset: 0;
+}
+
+.loading-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20rpx;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 5;
+}
+
+.loading-spinner {
+  width: 48rpx;
+  height: 48rpx;
+  border: 4rpx solid rgba(var(--zy-accent-rgb), 0.2);
+  border-top-color: var(--zy-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.loading-text {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.back-btn {
+  position: absolute;
+  top: 24rpx;
+  left: 24rpx;
+  width: 68rpx;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 50%;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(16px);
+  z-index: 10;
+}
+
+.channel-btn {
+  position: absolute;
+  top: 24rpx;
+  right: 24rpx;
+  width: 68rpx;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 50%;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(16px);
+  z-index: 10;
+}
+
+/* Info bar */
+.info-bar {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 32rpx;
+  background: var(--zy-bg);
+}
+
+.live-badge {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 4rpx 14rpx;
+  background: rgba(239, 68, 68, 0.1);
+  border-radius: 8rpx;
+}
+
+.live-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.live-text {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #ef4444;
+}
+
+.info-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-route {
+  font-size: 22rpx;
+  color: var(--zy-accent);
+  background: rgba(var(--zy-accent-rgb), 0.1);
+  padding: 4rpx 14rpx;
+  border-radius: 8rpx;
+}
+
+/* Route bar */
+.route-bar {
+  padding: 0 32rpx 16rpx;
+}
+
+.route-scroll {
+  white-space: nowrap;
+}
+
+.route-chip {
+  display: inline-flex;
+  padding: 12rpx 28rpx;
+  margin-right: 12rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 24rpx;
+
+  &.active {
+    background: rgba(var(--zy-accent-rgb), 0.12);
+    border-color: rgba(var(--zy-accent-rgb), 0.3);
+
+    .route-chip-text {
+      color: var(--zy-accent);
+      font-weight: 600;
+    }
+  }
+}
+
+.route-chip-text {
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+}
+
+/* Drawer */
+.drawer {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--zy-bg);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 32rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+}
+
+.drawer-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+}
+
+.drawer-close {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.drawer-body {
+  flex: 1;
+}
+
+.drawer-channel {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 24rpx 32rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &.active {
+    background: rgba(var(--zy-accent-rgb), 0.06);
+
+    .drawer-channel-name {
+      color: var(--zy-accent);
+      font-weight: 600;
+    }
+  }
+}
+
+.drawer-playing-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.drawer-channel-name {
+  font-size: 28rpx;
+  color: var(--zy-text);
+}
+</style>

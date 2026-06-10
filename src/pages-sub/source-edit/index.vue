@@ -19,6 +19,22 @@ const adapterTypes = [
   { label: 'T4 Catvod', value: 't4-catvod' },
   { label: 'T3 Alist', value: 't3-alist' },
   { label: 'T3 AppYsV2', value: 't3-appys-v2' },
+  { label: 'Bilibili', value: 'bilibili' },
+]
+
+const bilibiliPartitions = [
+  { label: '音乐', value: 3 },
+  { label: '番剧', value: 1 },
+  { label: '电视剧', value: 11 },
+  { label: '电影', value: 23 },
+  { label: '纪录片', value: 177 },
+  { label: '影视', value: 181 },
+  { label: '数码', value: 95 },
+  { label: '知识', value: 36 },
+  { label: '科技', value: 188 },
+  { label: '娱乐', value: 5 },
+  { label: '生活', value: 160 },
+  { label: '鬼畜', value: 119 },
 ]
 
 const editId = ref('')
@@ -27,9 +43,21 @@ const form = reactive({
   url: '',
   type: 't1' as Site['type'],
   enabled: true,
+  ext: {} as Record<string, any>,
 })
+const bilibiliRid = ref(3)
 
 const isEdit = computed(() => !!editId.value)
+
+watch([() => form.type, bilibiliRid], ([type, rid]) => {
+  if (type === 'bilibili') {
+    const label = bilibiliPartitions.find(p => p.value === rid)?.label || '音乐'
+    const autoName = `B站·${label}`
+    if (!form.name || form.name.startsWith('B站·')) {
+      form.name = autoName
+    }
+  }
+})
 
 // 粘贴导入
 const importText = ref('')
@@ -44,19 +72,26 @@ onLoad((options: any) => {
       form.url = site.url
       form.type = site.type
       form.enabled = site.enabled
+      form.ext = site.ext || {}
+      if (site.type === 'bilibili') bilibiliRid.value = site.ext?.rid || 3
     }
   }
 })
 
 function save() {
-  if (!form.name.trim() || !form.url.trim()) {
-    uni.showToast({ title: '请填写名称和地址', icon: 'none' })
+  if (!form.name.trim()) {
+    uni.showToast({ title: '请填写名称', icon: 'none' })
     return
   }
+  if (form.type !== 'bilibili' && !form.url.trim()) {
+    uni.showToast({ title: '请填写地址', icon: 'none' })
+    return
+  }
+  const ext = form.type === 'bilibili' ? { rid: bilibiliRid.value } : form.ext
   if (isEdit.value) {
-    siteStore.updateSite(editId.value, { ...form })
+    siteStore.updateSite(editId.value, { ...form, ext })
   } else {
-    siteStore.addSite({ id: `site_${Date.now()}`, ...form })
+    siteStore.addSite({ id: `site_${Date.now()}`, ...form, ext })
   }
   uni.showToast({ title: '已保存', icon: 'success' })
   setTimeout(() => uni.navigateBack(), 500)
@@ -100,7 +135,7 @@ function normalizeImport(raw: any): Site[] {
       type: (typeof s.type === 'number' ? desktopTypeMap[s.type] : s.type) || 't1',
       enabled: s.isActive ?? s.enabled ?? true,
     }))
-    .filter((s: Site) => s.name && s.url)
+    .filter((s: Site) => s.name && (s.url || s.type === 'bilibili'))
 }
 
 function handleImport(data: any) {
@@ -215,7 +250,7 @@ function goBack() {
         <text class="field-label">名称</text>
         <input class="field-input" v-model="form.name" placeholder="给数据源起个名" placeholder-class="field-placeholder" />
       </view>
-      <view class="field">
+      <view class="field" v-if="form.type !== 'bilibili'">
         <text class="field-label">API 地址</text>
         <input class="field-input" v-model="form.url" placeholder="http://..." placeholder-class="field-placeholder" />
       </view>
@@ -224,6 +259,15 @@ function goBack() {
         <wd-picker :columns="adapterTypes" v-model="form.type" label-key="label" value-key="value">
           <view class="field-picker">
             <text class="field-picker-text">{{ adapterTypes.find(t => t.value === form.type)?.label }}</text>
+            <wd-icon name="arrow-right" size="14px" color="var(--zy-text-secondary)" />
+          </view>
+        </wd-picker>
+      </view>
+      <view class="field" v-if="form.type === 'bilibili'">
+        <text class="field-label">B站分区</text>
+        <wd-picker :columns="bilibiliPartitions" v-model="bilibiliRid" label-key="label" value-key="value">
+          <view class="field-picker">
+            <text class="field-picker-text">{{ bilibiliPartitions.find(p => p.value === bilibiliRid)?.label || '音乐' }}</text>
             <wd-icon name="arrow-right" size="14px" color="var(--zy-text-secondary)" />
           </view>
         </wd-picker>

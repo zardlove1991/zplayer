@@ -51,7 +51,18 @@
         "navigationBarTitleText": "",
         "navigationStyle": "custom"
       }
+    },
+    // #ifdef H5
+    {
+      "path": "pages/music/index",
+      "type": "page",
+      "layout": "tabbar",
+      "style": {
+        "navigationBarTitleText": "",
+        "navigationStyle": "custom"
+      }
     }
+    // #endif
   ],
   "subPackages": [
     {
@@ -89,7 +100,28 @@
             "navigationBarTitleText": "",
             "navigationStyle": "custom"
           }
+        },
+        // #ifdef H5
+        {
+          "path": "live-player/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        // #endif
+        // #ifdef H5
+        {
+          "path": "music-player/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
         }
+        // #endif
       ]
     }
   ],
@@ -113,7 +145,12 @@
       },
       {
         "pagePath": "pages/my/index"
+      },
+      // #ifdef H5
+      {
+        "pagePath": "pages/music/index"
       }
+      // #endif
     ]
   }
 }

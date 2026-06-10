@@ -22,12 +22,18 @@ function corsProxyPlugin(): Plugin {
         }
 
         try {
+          const forwardHeaders: Record<string, string> = Object.fromEntries(
+            Object.entries(req.headers as Record<string, string>)
+              .filter(([k]) => !['host', 'connection', 'cookie', 'origin', 'referer', 'accept-encoding'].includes(k)),
+          )
+          // Bilibili CDN requires specific Referer and User-Agent
+          if (targetUrl.includes('bilivideo.com') || targetUrl.includes('akamaized.net')) {
+            forwardHeaders['Referer'] = 'https://www.bilibili.com'
+            forwardHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+          }
           const resp = await fetch(targetUrl, {
             method: req.method || 'GET',
-            headers: Object.fromEntries(
-              Object.entries(req.headers as Record<string, string>)
-                .filter(([k]) => !['host', 'connection', 'cookie', 'origin', 'referer', 'accept-encoding'].includes(k)),
-            ),
+            headers: forwardHeaders,
           })
           res.setHeader('Access-Control-Allow-Origin', '*')
           res.setHeader('Access-Control-Allow-Methods', '*')
