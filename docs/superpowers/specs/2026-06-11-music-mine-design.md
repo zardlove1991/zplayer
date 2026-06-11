@@ -103,8 +103,8 @@ function onSongTap(song: MusicSong, list: MusicSong[]) {
 - **封面**：`background-image: url(${song.cover})`（与音乐发现页一致，避免走 uni-app `<image>` 原生渲染）
 - **标题**：`song.title`
 - **副标题**：`${song.artist}${song.album ? ` · ${song.album}` : ''}`
-- **平台标签**：仅历史 Tab 显示（收藏 Tab 可选，本次不做以保持简洁）
-  - **时间戳**：`formatTime(song.playedAt)` 输出 `M/D HH:mm`
+- **平台标签**：两个 Tab 都显示，避免同名歌曲被误认（不同源同名实际是不同歌）
+- **时间戳**：仅"最近" Tab 显示，`formatTime(song.playedAt)` 输出 `M/D HH:mm`
 - **删除**：通过左滑（uni-app `movable-area` + `movable-view`）触发；点击列表项播放
 
 **注意**：根据 brainstorming 选择"多源平台标签 + 时间"方案，**两个 Tab 都显示平台标签**；收藏 Tab 不显示时间。
