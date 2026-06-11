@@ -31,6 +31,22 @@
 
     <view class="section">
       <view class="section-bar">
+        <text class="section-label">工具</text>
+      </view>
+      <view class="setting-row" @tap="goToNovel">
+        <view class="setting-label-icon">
+          <wd-icon name="note" size="18px" color="var(--zy-accent)" />
+          <text class="setting-label">小说阅读</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ novelBookCount ? `书架 ${novelBookCount} 本` : '发现 · 书架 · 历史' }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-bar">
         <text class="section-label">外观</text>
       </view>
       <view class="setting-row" @tap="openThemeColorPicker">
@@ -114,9 +130,12 @@ import { usePlayerStore } from '@/stores/player';
 import type { ThemeColorOption } from '@/stores/setting';
 import type { Site } from '@/stores/site';
 import { useSiteStore } from '@/stores/site';
+import { useNovelBookshelfStore } from '@/stores/novel-bookshelf';
 
 const siteStore = useSiteStore();
 const playerStore = usePlayerStore();
+const novelBookshelfStore = useNovelBookshelfStore();
+const novelBookCount = computed(() => novelBookshelfStore.bookCount);
 const {
   currentThemeColor,
   showThemeColorSheet,
@@ -129,6 +148,10 @@ const {
 function goToSourceEdit(site?: Site) {
   const params = site ? `?id=${site.id}` : '';
   uni.navigateTo({ url: `/pages-sub/source-edit/index${params}` });
+}
+
+function goToNovel() {
+  uni.navigateTo({ url: '/pages-sub/novel-home/index' });
 }
 
 function switchSite(id: string) {
@@ -281,6 +304,12 @@ function handleThemeColorSelect(option: ThemeColorOption) {
 .setting-label {
   font-size: 28rpx;
   color: var(--zy-text);
+}
+
+.setting-label-icon {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .setting-value {

@@ -12,6 +12,11 @@ type _LocationUrl =
   "/pages-sub/detail/index" |
   "/pages-sub/live-player/index" |
   "/pages-sub/music-player/index" |
+  "/pages-sub/novel-catalog/index" |
+  "/pages-sub/novel-detail/index" |
+  "/pages-sub/novel-home/index" |
+  "/pages-sub/novel-reader/index" |
+  "/pages-sub/novel-search/index" |
   "/pages-sub/player/index" |
   "/pages-sub/search/index" |
   "/pages-sub/source-edit/index";
