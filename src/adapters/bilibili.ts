@@ -1,76 +1,9 @@
-import md5 from 'md5'
 import { http } from '@/api/http'
 import { cleanDesc } from '@/utils'
+import { BILI_HEADERS, signedGet } from '@/utils/wbi-sign'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
-// --- WBI Signing Infrastructure ---
-
-const MIXIN_KEY_ENC_TAB = [
-  46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
-  27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
-  37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
-  22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
-]
-
-const BILI_HEADERS: Record<string, string> = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
-  'Referer': 'https://search.bilibili.com/',
-  'Origin': 'https://search.bilibili.com',
-}
-
-let cachedImgKey = ''
-let cachedSubKey = ''
-let keyTimestamp = 0
-
-function getMixinKey(imgKey: string, subKey: string): string {
-  const raw = imgKey + subKey
-  return MIXIN_KEY_ENC_TAB.slice(0, 32).map(i => raw[i]).join('')
-}
-
-function safeEncode(val: string | number): string {
-  const str = String(val).replace(/[!'()*]/g, '')
-  return encodeURIComponent(str)
-}
-
-function wbiSign(params: Record<string, string | number>, imgKey: string, subKey: string): Record<string, string | number> {
-  const mixinKey = getMixinKey(imgKey, subKey)
-  const wts = Math.floor(Date.now() / 1000)
-  const newParams: Record<string, string | number> = { ...params, wts }
-  const sortedKeys = Object.keys(newParams).sort()
-  const query = sortedKeys.map(k => `${safeEncode(k)}=${safeEncode(newParams[k])}`).join('&')
-  const w_rid = md5(query + mixinKey)
-  return { ...newParams, w_rid }
-}
-
-async function getWbiKeys() {
-  if (cachedImgKey && cachedSubKey && (Date.now() - keyTimestamp < 3600000)) {
-    return { imgKey: cachedImgKey, subKey: cachedSubKey }
-  }
-
-  const { data } = await http<any>({
-    url: 'https://api.bilibili.com/x/web-interface/nav',
-    headers: BILI_HEADERS,
-  })
-
-  const wbiImg = data?.data?.wbi_img
-  if (!wbiImg) throw new Error('WBI Key Fetch Failed')
-
-  const imgUrl: string = wbiImg.img_url
-  const subUrl: string = wbiImg.sub_url
-
-  cachedImgKey = imgUrl.substring(imgUrl.lastIndexOf('/') + 1, imgUrl.lastIndexOf('.'))
-  cachedSubKey = subUrl.substring(subUrl.lastIndexOf('/') + 1, subUrl.lastIndexOf('.'))
-  keyTimestamp = Date.now()
-
-  return { imgKey: cachedImgKey, subKey: cachedSubKey }
-}
-
-async function signedGet(baseUrl: string, params: Record<string, string | number>) {
-  const { imgKey, subKey } = await getWbiKeys()
-  const signed = wbiSign(params, imgKey, subKey)
-  const qs = Object.entries(signed).map(([k, v]) => `${k}=${v}`).join('&')
-  return http<any>({ url: `${baseUrl}?${qs}`, headers: BILI_HEADERS })
-}
+// WBI 签名实现已抽取到 src/utils/wbi-sign.ts，供视频与音乐适配器共享
 
 // --- Helpers ---
 

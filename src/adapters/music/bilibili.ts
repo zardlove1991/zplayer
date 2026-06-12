@@ -1,20 +1,9 @@
+import { http, type HttpResponse } from '@/api/http'
+import { BILI_HEADERS, signedGet } from '@/utils/wbi-sign'
 import type { IMusicAdapter, MusicSong } from './types'
-import { UA_PC } from './types'
 
-const BILIBILI_SEARCH_API = 'https://api.bilibili.com/x/web-interface/search/type'
 const BILIBILI_VIEW_API = 'https://api.bilibili.com/x/web-interface/view'
-const BILIBILI_PLAYURL_API = 'https://api.bilibili.com/x/player/playurl'
-const BILIBILI_SEARCH_REFERER = 'https://search.bilibili.com/'
 const BILIBILI_PLAY_REFERER = 'https://www.bilibili.com'
-
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
-}
 
 function stripHtmlTags(str: string): string {
   return str.replace(/<[^>]*>/g, '')
@@ -30,6 +19,24 @@ function parseDuration(duration: string): number {
   return 0
 }
 
+interface BiliVideoView {
+  bvid?: string
+  title?: string
+  pic?: string
+  duration?: number
+  owner?: { name?: string }
+  cid?: number
+  pages?: { cid: number }[]
+}
+
+interface BiliSearchResult {
+  bvid?: string
+  title?: string
+  author?: string
+  pic?: string
+  duration?: string
+}
+
 export class BilibiliAdapter implements IMusicAdapter {
   readonly source = 'bilibili'
 
@@ -37,42 +44,21 @@ export class BilibiliAdapter implements IMusicAdapter {
     return 'B站音乐'
   }
 
-  private request<T>(url: string, opts?: { data?: any, header?: Record<string, string> }): Promise<T> {
-    return new Promise((resolve, reject) => {
-      uni.request({
-        url: proxyUrl(url),
-        method: 'GET',
-        data: opts?.data,
-        header: opts?.header,
-        success: (res) => {
-          if (res.statusCode >= 200 && res.statusCode < 300)
-            resolve(res.data as T)
-          else
-            reject(new Error(`HTTP ${res.statusCode}`))
-        },
-        fail: err => reject(err),
-      })
-    })
-  }
-
   async search(keyword: string): Promise<MusicSong[]> {
-    const data = await this.request<any>(BILIBILI_SEARCH_API, {
-      data: {
+    const { data } = await signedGet<any>(
+      'https://api.bilibili.com/x/web-interface/wbi/search/type',
+      {
         keyword,
-        search_type: 1,
+        search_type: 'video', // B 站 type=video 端点支持音乐搜索（综合排序下音乐类目靠前）
         page: 1,
         page_size: 30,
       },
-      header: {
-        'User-Agent': UA_PC,
-        'Referer': BILIBILI_SEARCH_REFERER,
-      },
-    })
+    )
 
     const results = data?.data?.result
     if (!Array.isArray(results)) return []
 
-    return results.map((item: any) => {
+    return results.map((item: BiliSearchResult) => {
       let cover = item.pic || ''
       if (cover && !cover.startsWith('http'))
         cover = `https:${cover}`
@@ -92,18 +78,15 @@ export class BilibiliAdapter implements IMusicAdapter {
   async getStreamUrl(songId: string): Promise<string> {
     const cid = await this.getCid(songId)
 
-    const data = await this.request<any>(BILIBILI_PLAYURL_API, {
-      data: {
+    const { data } = await signedGet<any>(
+      'https://api.bilibili.com/x/player/wbi/playurl',
+      {
         bvid: songId,
         cid,
-        fnval: 16,
+        fnval: 16, // DASH 格式
         fourk: 1,
       },
-      header: {
-        'User-Agent': UA_PC,
-        'Referer': BILIBILI_PLAY_REFERER,
-      },
-    })
+    )
 
     const dash = data?.data?.dash
     if (!dash?.audio?.length)
@@ -118,12 +101,12 @@ export class BilibiliAdapter implements IMusicAdapter {
 
   async getSongById(id: string): Promise<MusicSong> {
     try {
-      const data = await this.request<any>(BILIBILI_VIEW_API, {
-        data: { bvid: id },
-        header: { 'User-Agent': UA_PC, 'Referer': BILIBILI_PLAY_REFERER },
+      const { data } = await http<any>({
+        url: `${BILIBILI_VIEW_API}?bvid=${id}`,
+        headers: BILI_HEADERS,
       })
 
-      const d = data?.data
+      const d: BiliVideoView | undefined = data?.data
       if (!d)
         return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'bilibili' }
 
@@ -147,11 +130,12 @@ export class BilibiliAdapter implements IMusicAdapter {
   }
 
   private async getCid(bvid: string): Promise<number> {
-    const data = await this.request<any>(BILIBILI_VIEW_API, {
-      data: { bvid },
-      header: { 'User-Agent': UA_PC, 'Referer': BILIBILI_PLAY_REFERER },
+    // view 端点本身不需要 wbi 签名（带 ?bvid= 是简单 GET），但需带通用 headers 走 proxy
+    const resp: HttpResponse<any> = await http<any>({
+      url: `${BILIBILI_VIEW_API}?bvid=${bvid}`,
+      headers: BILI_HEADERS,
     })
-    const cid = data?.data?.cid
+    const cid = resp.data?.data?.cid
     if (!cid)
       throw new Error(`无法获取视频 ${bvid} 的 cid`)
     return cid
