@@ -103,10 +103,7 @@ export class T1JsonAdapter implements ICmsAdapter {
 
   private async resolveShareUrl(shareUrl: string): Promise<string | null> {
     try {
-      const { data: html } = await http({
-        url: shareUrl,
-        responseType: 'text',
-      })
+      const { data: html } = await http({ url: shareUrl })
       const htmlStr = typeof html === 'string' ? html : JSON.stringify(html)
 
       // Extract `const url = "..."` or `var url = "..."` from page script

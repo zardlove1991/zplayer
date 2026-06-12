@@ -1,0 +1,59 @@
+/**
+ * 规则书源 Store
+ *
+ * 管理 JSON 规则书源：内置 + 用户导入。
+ * 持久化到 localStorage。
+ */
+import type { NovelSourceRule } from '@/adapters/novel/rule-types'
+import { builtInRules } from '@/adapters/novel/rules'
+
+export const useNovelSourceStore = defineStore('novel-source', () => {
+  /** 用户自定义规则（持久化） */
+  const customRules = ref<NovelSourceRule[]>([])
+
+  /** 所有规则 = 内置 + 用户自定义 */
+  const allRules = computed<NovelSourceRule[]>(() => [
+    ...builtInRules,
+    ...customRules.value,
+  ])
+
+  /** 规则总数 */
+  const ruleCount = computed(() => allRules.value.length)
+
+  /** 导入规则（JSON 字符串 → 解析 → 合并） */
+  function importRules(json: string): number {
+    const parsed = JSON.parse(json)
+    const rules: NovelSourceRule[] = Array.isArray(parsed) ? parsed : [parsed]
+    let added = 0
+    for (const rule of rules) {
+      if (!rule.name || !rule.origin) continue
+      if (customRules.value.some(r => r.origin === rule.origin)) continue
+      if (builtInRules.some(r => r.origin === rule.origin)) continue
+      customRules.value.push(rule)
+      added++
+    }
+    return added
+  }
+
+  /** 删除用户自定义规则 */
+  function removeRule(origin: string) {
+    const idx = customRules.value.findIndex(r => r.origin === origin)
+    if (idx > -1) customRules.value.splice(idx, 1)
+  }
+
+  /** 导出用户自定义规则 */
+  function exportRules(): string {
+    return JSON.stringify(customRules.value, null, 2)
+  }
+
+  return {
+    customRules,
+    allRules,
+    ruleCount,
+    importRules,
+    removeRule,
+    exportRules,
+  }
+}, {
+  persist: true,
+})

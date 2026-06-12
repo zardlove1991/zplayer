@@ -28,7 +28,36 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 
 - **`src/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。无默认数据源，用户首次使用需在「我的」页面手动添加或从 JSON 文件导入。`currentSite` 计算属性驱动全局数据加载。
 - **`src/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` 共 7 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
-- **`src/api/http.ts`** — 封装 `uni.request`。H5 环境自动为外部 URL 添加 `/__proxy/` 前缀，由 Vite dev server 中间件代理绕过 CORS。
+- **`src/api/http.ts`** — 封装 `uni.request`。导出三层 API：
+  - `HttpClient` 类：提供 `get<T>` / `post<T>` / `request<T>` 方法，适配器通过基类访问。
+  - `http<T>(opts)` 函数：兼容旧 API，供 video adapter / WBI sign 等非 music 模块使用。
+  - `proxyUrl(url)` / `proxyResourceUrl(url)`：H5 环境自动为外部 URL 添加 `/__proxy/` 前缀，由 Vite dev server 中间件代理绕过 CORS。所有适配器必须使用 `proxyUrl`（从 `@/api/http` 导入），不得自建本地副本。
+
+### Music 适配器
+
+音乐模块采用两层架构：
+
+- **`src/adapters/music/base.ts`** — `MusicAdapterBase` 抽象基类，提供 `protected http: HttpClient`（lazy 单例）和 `get<T>` / `post<T>` 便利方法。新适配器应继承此基类。
+- **`src/adapters/music/factory.ts`** — 注册中心，`getMusicAdapter(source)` 按源名取适配器。`getAllMusicPlatforms()` 返回源列表。
+- **已迁移到基类的适配器**：`jamendo`、`migu`、`qianqian`（通过 `this.http.get/post` 发请求）。
+- **未迁移的适配器**：`kugou`、`qq`、`kuwo`、`netease`（有自定义 `request` 方法直接调 `uni.request`，需显式 `import { proxyUrl } from '@/api/http'`）。`bilibili` 使用 WBI 签名 + `http()` 函数。
+
+### 小说模块
+
+独立的适配器系统，与视频/音乐模块解耦：
+
+- **`src/adapters/novel/types.ts`** — `INovelAdapter` 接口（所有方法可选，通过 `capabilities` 声明支持的能力）+ 排行榜类型（`Gender`、`RankKey`、`RankEntry`、`RankOptions`）。
+- **`src/adapters/novel/factory.ts`** — 注册中心。`getNovelAdapter(key)`、`getSearchableNovelAdapters()`、`getRankableNovelAdapters()` 等查询方法。规则书源通过 `ensureRuleAdapters()` 懒注册。
+- **`src/adapters/novel/utils.ts`** — 共享 HTML 解析工具（`fetchText`、`fetchJSON`、`stripTags`、`cleanText`、`decodeHTMLEntities`、`metaProperty`）。适配器应从此处导入，不要自建本地副本。
+- **`src/adapters/novel/rule-types.ts`** — `NovelSourceRule` 类型定义，复用 eReader 的 JSON schema（`SelectorRule`、`SearchRule`、`CatalogRule`、`ContentRule`）。
+- **`src/adapters/novel/sites/rule-based.ts`** — `RuleBasedAdapter` 类，用 cheerio 解释 JSON 规则，零代码添加书源。每个规则书源注册为独立的 adapter 实例。
+- **`src/adapters/novel/rules/`** — 内置规则 JSON 文件目录（`biqubao`、`dingdian`、`tangsanshu` 等）。用户自定义规则通过 `novel-source` store 管理。
+- **已注册适配器**：
+  - `biquge22`：搜索 + 详情 + 阅读（硬编码）
+  - `quarkrank`：仅排行榜（夸克小说榜）
+  - `RuleBasedAdapter` 实例：每个规则书源自动注册，capabilities 根据规则内容动态声明
+- **`src/composables/useNovel.ts`** — 页面层封装：`aggregatedSearch`（跨源搜索合并）、`getNovelBookDetail`、`getNovelChapterContent`。
+- **`src/composables/useNovelRanking.ts`** — 排行榜协调层：`loadRanking(gender, rank)` 拉榜 + 并发解析可读源（带 localStorage 7 天缓存 + 并发限流）。
 
 ### Composables 层
 
@@ -63,6 +92,10 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 | `favorite` | `favorites[]` | 按 `(id, siteId)` 切换收藏 |
 | `player` | `defaultPlaybackRate`, `autoPlayNext`, `skipHeadSeconds`, `skipEndSeconds` | 播放器设置 |
 | `setting` | `themeColorValue` | 8 种预设主题色之一，驱动 `App.vue` 中的 CSS 变量更新 |
+| `novel-bookshelf` | `books[]` | 书架：按 `(site, bookId)` 添加/移除 |
+| `novel-history` | `history[]` | 阅读历史：记录 `chapterIndex` / `chapterTitle` / `updatedAt` |
+| `novel-setting` | `fontSize`, `theme` | 阅读器设置：字号（`FONT_SIZE_OPTIONS`）+ 主题（`READER_THEMES`） |
+| `novel-source` | `customRules[]` | 规则书源：用户自定义 JSON 规则，与内置规则合并，支持导入/导出 |
 
 ## 关键约定
 

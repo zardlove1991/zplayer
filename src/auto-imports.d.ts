@@ -6,14 +6,18 @@
 // biome-ignore lint: disable
 export {}
 declare global {
+  const BILI_HEADERS: typeof import('./utils/wbi-sign')['BILI_HEADERS']
   const EffectScope: typeof import('vue')['EffectScope']
   const FONT_SIZE_OPTIONS: typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']
+  const HttpClient: typeof import('./api/http')['HttpClient']
+  const RANK_TABS: typeof import('./composables/useNovelRanking')['RANK_TABS']
   const READER_THEMES: typeof import('./stores/novel-setting')['READER_THEMES']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const aggregatedSearch: typeof import('./composables/useNovel')['aggregatedSearch']
   const asyncComputed: typeof import('@vueuse/core')['asyncComputed']
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
   const cleanDesc: typeof import('./utils/index')['cleanDesc']
+  const clearResolveCache: typeof import('./composables/useNovelRanking')['clearResolveCache']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
   const computedEager: typeof import('@vueuse/core')['computedEager']
@@ -43,21 +47,29 @@ declare global {
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const extendRef: typeof import('@vueuse/core')['extendRef']
+  const findActiveLyricIndex: typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']
+  const formatDateTime: typeof import('./utils/format-time')['formatDateTime']
+  const formatDuration: typeof import('./utils/format-time')['formatDuration']
+  const formatTime: typeof import('./utils/format-time')['formatTime']
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
   const getNovelBookDetail: typeof import('./composables/useNovel')['getNovelBookDetail']
   const getNovelChapterContent: typeof import('./composables/useNovel')['getNovelChapterContent']
+  const getWbiKeys: typeof import('./utils/wbi-sign')['getWbiKeys']
   const h: typeof import('vue')['h']
   const http: typeof import('./api/http')['http']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
+  const inspectResolveCache: typeof import('./composables/useNovelRanking')['inspectResolveCache']
   const isDefined: typeof import('@vueuse/core')['isDefined']
   const isProxy: typeof import('vue')['isProxy']
   const isReactive: typeof import('vue')['isReactive']
   const isReadonly: typeof import('vue')['isReadonly']
   const isRef: typeof import('vue')['isRef']
+  const loadRanking: typeof import('./composables/useNovelRanking')['loadRanking']
+  const localStorageResolveCache: typeof import('./utils/novel-resolve-cache')['localStorageResolveCache']
   const makeDestructurable: typeof import('@vueuse/core')['makeDestructurable']
   const mapActions: typeof import('pinia')['mapActions']
   const mapGetters: typeof import('pinia')['mapGetters']
@@ -110,11 +122,13 @@ declare global {
   const onUpdated: typeof import('vue')['onUpdated']
   const onWatcherCleanup: typeof import('vue')['onWatcherCleanup']
   const paginate: typeof import('./composables/novel-reader-engine')['paginate']
+  const parseLyrics: typeof import('./composables/useMusicLyrics')['parseLyrics']
   const parseTxtSource: typeof import('./utils/iptvParser')['parseTxtSource']
   const pausableWatch: typeof import('@vueuse/core')['pausableWatch']
   const provide: typeof import('vue')['provide']
   const provideLocal: typeof import('@vueuse/core')['provideLocal']
   const proxyResourceUrl: typeof import('./api/http')['proxyResourceUrl']
+  const proxyUrl: typeof import('./api/http')['proxyUrl']
   const reactify: typeof import('@vueuse/core')['reactify']
   const reactifyObject: typeof import('@vueuse/core')['reactifyObject']
   const reactive: typeof import('vue')['reactive']
@@ -133,11 +147,13 @@ declare global {
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const searchNovel: typeof import('./composables/useNovel')['searchNovel']
+  const searchOneSite: typeof import('./composables/useNovel')['searchOneSite']
   const setActivePinia: typeof import('pinia')['setActivePinia']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
   const shallowReactive: typeof import('vue')['shallowReactive']
   const shallowReadonly: typeof import('vue')['shallowReadonly']
   const shallowRef: typeof import('vue')['shallowRef']
+  const signedGet: typeof import('./utils/wbi-sign')['signedGet']
   const storeToRefs: typeof import('pinia')['storeToRefs']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
@@ -232,6 +248,7 @@ declare global {
   const useGamepad: typeof import('@vueuse/core')['useGamepad']
   const useGeolocation: typeof import('@vueuse/core')['useGeolocation']
   const useHistoryStore: typeof import('./stores/history')['useHistoryStore']
+  const useHttpClient: typeof import('./api/http')['useHttpClient']
   const useId: typeof import('vue')['useId']
   const useIdle: typeof import('@vueuse/core')['useIdle']
   const useImage: typeof import('@vueuse/core')['useImage']
@@ -267,6 +284,7 @@ declare global {
   const useNovelBookshelfStore: typeof import('./stores/novel-bookshelf')['useNovelBookshelfStore']
   const useNovelHistoryStore: typeof import('./stores/novel-history')['useNovelHistoryStore']
   const useNovelSettingStore: typeof import('./stores/novel-setting')['useNovelSettingStore']
+  const useNovelSourceStore: typeof import('./stores/novel-source')['useNovelSourceStore']
   const useNow: typeof import('@vueuse/core')['useNow']
   const useObjectUrl: typeof import('@vueuse/core')['useObjectUrl']
   const useOffsetPagination: typeof import('@vueuse/core')['useOffsetPagination']
@@ -309,6 +327,7 @@ declare global {
   const useSource: typeof import('./composables/useSource')['useSource']
   const useSpeechRecognition: typeof import('@vueuse/core')['useSpeechRecognition']
   const useSpeechSynthesis: typeof import('@vueuse/core')['useSpeechSynthesis']
+  const useStatusBar: typeof import('./composables/useStatusBar')['useStatusBar']
   const useStepper: typeof import('@vueuse/core')['useStepper']
   const useStorage: typeof import('@vueuse/core')['useStorage']
   const useStorageAsync: typeof import('@vueuse/core')['useStorageAsync']
@@ -365,6 +384,7 @@ declare global {
   const watchThrottled: typeof import('@vueuse/core')['watchThrottled']
   const watchTriggerable: typeof import('@vueuse/core')['watchTriggerable']
   const watchWithFilter: typeof import('@vueuse/core')['watchWithFilter']
+  const wbiSign: typeof import('./utils/wbi-sign')['wbiSign']
   const whenever: typeof import('@vueuse/core')['whenever']
 }
 // for type re-export
@@ -372,6 +392,9 @@ declare global {
   // @ts-ignore
   export type { Component, ComponentPublicInstance, ComputedRef, DirectiveBinding, ExtractDefaultPropTypes, ExtractPropTypes, ExtractPublicPropTypes, InjectionKey, PropType, Ref, MaybeRef, MaybeRefOrGetter, VNode, WritableComputedRef } from 'vue'
   import('vue')
+  // @ts-ignore
+  export type { HttpClient } from './api/http'
+  import('./api/http')
 }
 
 // for vue template auto import
@@ -379,8 +402,11 @@ import { UnwrapRef } from 'vue'
 declare module 'vue' {
   interface GlobalComponents {}
   interface ComponentCustomProperties {
+    readonly BILI_HEADERS: UnwrapRef<typeof import('./utils/wbi-sign')['BILI_HEADERS']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly FONT_SIZE_OPTIONS: UnwrapRef<typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']>
+    readonly HttpClient: UnwrapRef<typeof import('./api/http')['HttpClient']>
+    readonly RANK_TABS: UnwrapRef<typeof import('./composables/useNovelRanking')['RANK_TABS']>
     readonly READER_THEMES: UnwrapRef<typeof import('./stores/novel-setting')['READER_THEMES']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly aggregatedSearch: UnwrapRef<typeof import('./composables/useNovel')['aggregatedSearch']>
@@ -413,11 +439,16 @@ declare module 'vue' {
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
+    readonly findActiveLyricIndex: UnwrapRef<typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']>
+    readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
+    readonly formatDuration: UnwrapRef<typeof import('./utils/format-time')['formatDuration']>
+    readonly formatTime: UnwrapRef<typeof import('./utils/format-time')['formatTime']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly getNovelBookDetail: UnwrapRef<typeof import('./composables/useNovel')['getNovelBookDetail']>
     readonly getNovelChapterContent: UnwrapRef<typeof import('./composables/useNovel')['getNovelChapterContent']>
+    readonly getWbiKeys: UnwrapRef<typeof import('./utils/wbi-sign')['getWbiKeys']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
@@ -428,6 +459,8 @@ declare module 'vue' {
     readonly isReactive: UnwrapRef<typeof import('vue')['isReactive']>
     readonly isReadonly: UnwrapRef<typeof import('vue')['isReadonly']>
     readonly isRef: UnwrapRef<typeof import('vue')['isRef']>
+    readonly loadRanking: UnwrapRef<typeof import('./composables/useNovelRanking')['loadRanking']>
+    readonly localStorageResolveCache: UnwrapRef<typeof import('./utils/novel-resolve-cache')['localStorageResolveCache']>
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly mapActions: UnwrapRef<typeof import('pinia')['mapActions']>
     readonly mapGetters: UnwrapRef<typeof import('pinia')['mapGetters']>
@@ -479,11 +512,13 @@ declare module 'vue' {
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly paginate: UnwrapRef<typeof import('./composables/novel-reader-engine')['paginate']>
+    readonly parseLyrics: UnwrapRef<typeof import('./composables/useMusicLyrics')['parseLyrics']>
     readonly parseTxtSource: UnwrapRef<typeof import('./utils/iptvParser')['parseTxtSource']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
     readonly proxyResourceUrl: UnwrapRef<typeof import('./api/http')['proxyResourceUrl']>
+    readonly proxyUrl: UnwrapRef<typeof import('./api/http')['proxyUrl']>
     readonly reactify: UnwrapRef<typeof import('@vueuse/core')['reactify']>
     readonly reactifyObject: UnwrapRef<typeof import('@vueuse/core')['reactifyObject']>
     readonly reactive: UnwrapRef<typeof import('vue')['reactive']>
@@ -505,6 +540,7 @@ declare module 'vue' {
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
+    readonly signedGet: UnwrapRef<typeof import('./utils/wbi-sign')['signedGet']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
@@ -597,6 +633,7 @@ declare module 'vue' {
     readonly useGamepad: UnwrapRef<typeof import('@vueuse/core')['useGamepad']>
     readonly useGeolocation: UnwrapRef<typeof import('@vueuse/core')['useGeolocation']>
     readonly useHistoryStore: UnwrapRef<typeof import('./stores/history')['useHistoryStore']>
+    readonly useHttpClient: UnwrapRef<typeof import('./api/http')['useHttpClient']>
     readonly useId: UnwrapRef<typeof import('vue')['useId']>
     readonly useIdle: UnwrapRef<typeof import('@vueuse/core')['useIdle']>
     readonly useImage: UnwrapRef<typeof import('@vueuse/core')['useImage']>
@@ -632,6 +669,7 @@ declare module 'vue' {
     readonly useNovelBookshelfStore: UnwrapRef<typeof import('./stores/novel-bookshelf')['useNovelBookshelfStore']>
     readonly useNovelHistoryStore: UnwrapRef<typeof import('./stores/novel-history')['useNovelHistoryStore']>
     readonly useNovelSettingStore: UnwrapRef<typeof import('./stores/novel-setting')['useNovelSettingStore']>
+    readonly useNovelSourceStore: UnwrapRef<typeof import('./stores/novel-source')['useNovelSourceStore']>
     readonly useNow: UnwrapRef<typeof import('@vueuse/core')['useNow']>
     readonly useObjectUrl: UnwrapRef<typeof import('@vueuse/core')['useObjectUrl']>
     readonly useOffsetPagination: UnwrapRef<typeof import('@vueuse/core')['useOffsetPagination']>
@@ -670,6 +708,7 @@ declare module 'vue' {
     readonly useSource: UnwrapRef<typeof import('./composables/useSource')['useSource']>
     readonly useSpeechRecognition: UnwrapRef<typeof import('@vueuse/core')['useSpeechRecognition']>
     readonly useSpeechSynthesis: UnwrapRef<typeof import('@vueuse/core')['useSpeechSynthesis']>
+    readonly useStatusBar: UnwrapRef<typeof import('./composables/useStatusBar')['useStatusBar']>
     readonly useStepper: UnwrapRef<typeof import('@vueuse/core')['useStepper']>
     readonly useStorage: UnwrapRef<typeof import('@vueuse/core')['useStorage']>
     readonly useStorageAsync: UnwrapRef<typeof import('@vueuse/core')['useStorageAsync']>
@@ -725,6 +764,7 @@ declare module 'vue' {
     readonly watchThrottled: UnwrapRef<typeof import('@vueuse/core')['watchThrottled']>
     readonly watchTriggerable: UnwrapRef<typeof import('@vueuse/core')['watchTriggerable']>
     readonly watchWithFilter: UnwrapRef<typeof import('@vueuse/core')['watchWithFilter']>
+    readonly wbiSign: UnwrapRef<typeof import('./utils/wbi-sign')['wbiSign']>
     readonly whenever: UnwrapRef<typeof import('@vueuse/core')['whenever']>
   }
 }

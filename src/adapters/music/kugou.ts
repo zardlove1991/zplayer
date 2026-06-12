@@ -1,21 +1,13 @@
 import CryptoJS from 'crypto-js'
 import type { IMusicAdapter, MusicSong } from './types'
 import { UA_PC } from './types'
+import { proxyUrl } from '@/api/http'
 
 const KUGOU_REFERER = 'https://www.kugou.com/'
 const KUGOU_SEARCH_API = 'http://mobilecdn.kugou.com/api/v3/search/song'
 const KUGOU_PLAY_API = 'https://wwwapi.kugou.com/yy/index.php'
 const KUGOU_LYRIC_SEARCH_API = 'http://krcs.kugou.com/search'
 const KUGOU_LYRIC_DOWNLOAD_API = 'http://lyrics.kugou.com/download'
-
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
-}
 
 function base64Decode(str: string): string {
   return CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(str))

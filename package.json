@@ -27,6 +27,7 @@
     "@vueuse/core": "^11.0.3",
     "@vueuse/shared": "^11.3.0",
     "alova": "^3.3.4",
+    "cheerio": "^1.2.0",
     "crypto-js": "^4.2.0",
     "dayjs": "^1.11.21",
     "fast-xml-builder": "^1.0.0",

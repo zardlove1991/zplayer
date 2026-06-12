@@ -1,17 +1,9 @@
-import type { IMusicAdapter, MusicSong } from './types'
+import type { MusicSong } from './types'
+import { MusicAdapterBase } from './base'
 
 const JAMENDO_API_BASE = 'https://api.jamendo.com/v3.0'
 
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
-}
-
-export class JamendoAdapter implements IMusicAdapter {
+export class JamendoAdapter extends MusicAdapterBase {
   readonly source = 'jamendo'
   private readonly client_id = '919f9e65'
 
@@ -19,26 +11,9 @@ export class JamendoAdapter implements IMusicAdapter {
     return 'Jamendo'
   }
 
-  private request<T>(url: string, opts?: { data?: any }): Promise<T> {
-    return new Promise((resolve, reject) => {
-      uni.request({
-        url: proxyUrl(url),
-        method: 'GET',
-        data: opts?.data,
-        success: (res) => {
-          if (res.statusCode >= 200 && res.statusCode < 300)
-            resolve(res.data as T)
-          else
-            reject(new Error(`HTTP ${res.statusCode}`))
-        },
-        fail: err => reject(err),
-      })
-    })
-  }
-
   async search(keyword: string): Promise<MusicSong[]> {
-    const data = await this.request<any>(`${JAMENDO_API_BASE}/tracks`, {
-      data: {
+    const data = await this.get<any>(`${JAMENDO_API_BASE}/tracks`, {
+      params: {
         client_id: this.client_id,
         search: keyword,
         limit: 30,
@@ -53,8 +28,8 @@ export class JamendoAdapter implements IMusicAdapter {
   }
 
   async getStreamUrl(songId: string): Promise<string> {
-    const data = await this.request<any>(`${JAMENDO_API_BASE}/tracks`, {
-      data: {
+    const data = await this.get<any>(`${JAMENDO_API_BASE}/tracks`, {
+      params: {
         client_id: this.client_id,
         id: songId,
         include: 'musicinfo',
@@ -68,8 +43,8 @@ export class JamendoAdapter implements IMusicAdapter {
 
   async getLyrics(songId: string): Promise<string> {
     try {
-      const data = await this.request<any>(`${JAMENDO_API_BASE}/tracks/lyrics`, {
-        data: {
+      const data = await this.get<any>(`${JAMENDO_API_BASE}/tracks/lyrics`, {
+        params: {
           client_id: this.client_id,
           id: songId,
         },
@@ -83,8 +58,8 @@ export class JamendoAdapter implements IMusicAdapter {
 
   async getSongById(id: string): Promise<MusicSong> {
     try {
-      const data = await this.request<any>(`${JAMENDO_API_BASE}/tracks`, {
-        data: {
+      const data = await this.get<any>(`${JAMENDO_API_BASE}/tracks`, {
+        params: {
           client_id: this.client_id,
           id,
         },

@@ -82,7 +82,7 @@
     </view>
 
     <!-- Source Manager Popup -->
-    <wd-popup v-model="showSourcePopup" position="bottom" :safe-area-inset-bottom="true" z-index="500" custom-style="border-radius: 24rpx 24rpx 0 0; max-height: 80vh;">
+    <wd-popup v-model="showSourcePopup" position="bottom" :safe-area-inset-bottom="true" :z-index="500" custom-style="border-radius: 24rpx 24rpx 0 0; max-height: 80vh;">
       <view class="source-popup">
         <view class="source-popup-header">
           <text class="source-popup-title">直播源管理</text>

@@ -7,6 +7,8 @@ export interface NovelCapabilities {
   search: boolean
   detail: boolean
   read: boolean
+  /** 能拉取排行榜（如夸克小说榜、起点榜单等） */
+  rank: boolean
 }
 
 /** A single search result from a novel site. */
@@ -49,20 +51,60 @@ export interface NovelSiteDescriptor {
   capabilities: NovelCapabilities
 }
 
+// ─── 排行榜扩展（用于支持榜单能力的 adapter，如 quarkrank） ──
+
+/** 性别分类 */
+export type Gender = 'male' | 'female'
+
+/** 榜单类型 —— 由各 adapter 内部映射到自家的枚举 */
+export type RankKey = string
+
+/** 拉榜选项（gender/rank 由各 adapter 自行解释） */
+export interface RankOptions {
+  gender: Gender
+  rank: RankKey
+  /** 拉取前 N 条，默认 30 */
+  topN?: number
+}
+
 /**
- * The core interface every novel adapter must implement.
+ * 榜单原始条目（adapter 通用协议）
  *
- * Lifecycle:
- *   search(keyword) → NovelSearchResult[]
- *   getBookDetail(bookId) → NovelBook (with chapters[])
- *   getChapterContent(bookId, chapterId, chapterUrl?) → string (plain text)
+ * 不含可读的章节 URL —— adapter 自身可能没有"读到正文"的能力
+ * （如夸克只有深链）。上层（composable）负责把 title+author 关联到能读的源。
+ */
+export interface RankEntry {
+  /** 原始 ID（如夸克的 author/title 组合） */
+  id: string
+  title: string
+  author: string
+  coverUrl: string
+  description: string
+  category: string
+  status: string
+  score: string
+  tags: string[]
+  /** 适配器原始的详情/深链 —— 阅读入口由 composable 决定 */
+  sourceUrl: string
+}
+
+/**
+ * 适配器统一接口
+ *
+ * 所有方法都是可选的 —— adapter 只需要实现自己能力范围内的部分。
+ * `capabilities` 字段声明它实际支持哪些能力。
+ *
+ * 能力矩阵示例：
+ *   - biquge22:  search + detail + read
+ *   - quarkrank: rank only
  */
 export interface INovelAdapter {
   readonly key: string
   readonly name: string
   readonly capabilities: NovelCapabilities
 
-  search(keyword: string, page?: number): Promise<NovelSearchResult[]>
-  getBookDetail(bookId: string): Promise<NovelBook>
-  getChapterContent(bookId: string, chapterId: string, chapterUrl?: string): Promise<string>
+  search?(keyword: string, page?: number): Promise<NovelSearchResult[]>
+  getBookDetail?(bookId: string): Promise<NovelBook>
+  getChapterContent?(bookId: string, chapterId: string, chapterUrl?: string): Promise<string>
+  getRankings?(opts: RankOptions): Promise<RankEntry[]>
 }

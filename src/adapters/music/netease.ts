@@ -1,6 +1,7 @@
 import type { IMusicAdapter, MusicSong } from './types'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
+import { proxyUrl } from '@/api/http'
 
 const LINUX_API = 'http://music.163.com/api/linux/forward'
 const DOWNLOAD_WEAPI = 'http://music.163.com/weapi/song/enhance/player/url'
@@ -9,15 +10,6 @@ const LYRIC_API = 'https://music.163.com/weapi/song/lyric'
 const SONG_DETAIL_API = 'https://music.163.com/weapi/v1/song/detail'
 const PLAYLIST_DETAIL_API = 'https://music.163.com/weapi/v6/playlist/detail'
 const REFERER = 'http://music.163.com/'
-
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
-}
 
 function randomIP(): string {
   return `${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`

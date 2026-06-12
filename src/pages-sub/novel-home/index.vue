@@ -1,17 +1,24 @@
 <script setup lang="ts">
 /**
- * Novel Home Page
+ * 小说首页
  *
- * Three-tab layout: 发现 / 书架 / 历史
+ * 三 Tab 布局：发现 / 书架 / 历史
  *
- * 发现: Rankings by gender + category browsing
- * 书架: Grid of saved books with groups, pin, import/export
- * 历史: Reading history with swipe-to-delete
+ * 发现：男女频 × 4 榜单（热搜 / 好评 / 新书 / 完结），数据源夸克小说榜
+ *       每条 item 异步关联到可读源搜索结果，命中的可点击进入详情页
+ * 书架：保存的书籍网格，支持长按删除
+ * 历史：阅读历史
  */
-import type { NovelSearchResult } from '@/adapters/novel/types'
 import { useNovelBookshelfStore, type BookshelfItem } from '@/stores/novel-bookshelf'
 import { useNovelHistoryStore } from '@/stores/novel-history'
 import { proxyResourceUrl } from '@/api/http'
+import {
+  loadRanking,
+  RANK_TABS,
+  type RankBook,
+} from '@/composables/useNovelRanking'
+import { getSearchableNovelAdapters } from '@/adapters/novel/factory'
+import type { Gender, RankKey } from '@/adapters/novel/types'
 
 definePage({
   style: {
@@ -23,6 +30,9 @@ definePage({
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
+
+/** 第一个具备搜索能力的 adapter 名称（用于"未收录"提示） */
+const resolveSourceName = computed(() => getSearchableNovelAdapters()[0]?.name ?? '')
 
 // ─── Tab state ──────────────────────────────────────────────
 
@@ -42,43 +52,75 @@ function goBack() {
 // DISCOVER TAB
 // ═══════════════════════════════════════════════════════════
 
-const gender = ref<'male' | 'female'>('male')
+const gender = ref<Gender>('male')
+const currentRankKey = ref<RankKey>('hot')
 const rankingsLoading = ref(false)
 
-interface RankingItem {
-  id: string
-  title: string
-  books: NovelSearchResult[]
-}
-
-const rankingTabs = ref<{ name: string; key: string }[]>([
-  { name: '小说热搜', key: 'hot' },
-  { name: '好评榜', key: 'good' },
-  { name: '飙升榜', key: 'up' },
-  { name: '新书榜', key: 'new' },
-])
-const currentRankingTab = ref(0)
-const rankingData = ref<Record<string, Record<string, NovelSearchResult[]>>>({})
-
-async function loadRankings() {
-  // Rankings data source (zhuishushenqi) is no longer available.
-  // Will be replaced when a new ranking source is integrated.
-  rankingsLoading.value = false
-}
-
-const currentRankingBooks = computed(() => {
-  const key = rankingTabs.value[currentRankingTab.value]?.key
-  return rankingData.value[gender.value]?.[key] || []
+/**
+ * 榜单数据缓存：gender -> rank -> RankBook[]
+ * 按 (gender, rank) 维度拉取一次后即缓存，切换 Tab 不重新请求。
+ */
+const rankingData = ref<Record<Gender, Record<RankKey, RankBook[]>>>({
+  male: { hot: [], new: [], finish: [], good: [] },
+  female: { hot: [], new: [], finish: [], good: [] },
 })
 
-function goToDetail(result: NovelSearchResult) {
-  uni.navigateTo({
-    url: `/pages-sub/novel-detail/index?site=${result.site}&bookId=${encodeURIComponent(result.bookId)}`,
-  })
+/**
+ * 加载指定 (gender, rank) 榜单
+ *
+ * 优化：
+ *   - 已缓存的跳过
+ *   - 并发拉取榜单 + 解析可读源
+ *   - 解析过程中渐进式展示（rankedBooks 计算属性自动反映）
+ */
+async function loadOneRank(g: Gender, r: RankKey, force = false): Promise<void> {
+  if (!force && rankingData.value[g][r].length) return
+  rankingsLoading.value = true
+  try {
+    const list = await loadRanking(g, r, { topN: 30, resolveConcurrency: 4 })
+    rankingData.value[g][r] = list
+  }
+  catch (e: any) {
+    // 单个榜单失败不影响其他榜单，只提示一次
+    uni.showToast({ title: e?.message || '榜单加载失败', icon: 'none' })
+  }
+  finally {
+    rankingsLoading.value = false
+  }
 }
 
-function goToSearchWithKeyword(keyword: string) {
-  uni.navigateTo({ url: `/pages-sub/novel-search/index?keyword=${encodeURIComponent(keyword)}` })
+/** 切换 Tab / 性别时按需加载 */
+async function refreshCurrentRank(): Promise<void> {
+  await loadOneRank(gender.value, currentRankKey.value)
+}
+
+/** 当前展示的榜单（响应式） */
+const currentRankingBooks = computed<RankBook[]>(
+  () => rankingData.value[gender.value]?.[currentRankKey.value] || [],
+)
+
+/**
+ * 切到发现 Tab 时首次加载
+ */
+watch(currentTab, (tab) => {
+  if (tab === 'discover') refreshCurrentRank()
+})
+
+/** 切换男女频 / 榜单时按需加载 */
+watch([gender, currentRankKey], () => refreshCurrentRank())
+
+/** 点击榜单 item：有 resolved 走详情页，没 resolved 跳搜索 */
+function onRankItemClick(book: RankBook): void {
+  if (book.resolved) {
+    uni.navigateTo({
+      url: `/pages-sub/novel-detail/index?site=${book.resolved.site}&bookId=${encodeURIComponent(book.resolved.bookId)}`,
+    })
+  }
+  else {
+    // 未收录，跳搜索页用书名搜
+    const q = book.author ? `${book.title} ${book.author}` : book.title
+    uni.navigateTo({ url: `/pages-sub/novel-search/index?keyword=${encodeURIComponent(q)}` })
+  }
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -148,8 +190,8 @@ function importBookshelf() {
   uni.chooseFile({
     count: 1,
     extension: ['.json'],
-    success: (res) => {
-      // File reading on APP is limited; show placeholder
+    success: () => {
+      // APP 端文件读取受限，展示占位
       uni.showToast({ title: 'APP端导入开发中', icon: 'none' })
     },
   })
@@ -207,7 +249,8 @@ function clearAllHistory() {
 // ─── Lifecycle ──────────────────────────────────────────────
 
 onLoad(() => {
-  loadRankings()
+  // 默认加载男频热搜榜（其他榜单按需懒加载）
+  refreshCurrentRank()
 })
 </script>
 
@@ -265,11 +308,11 @@ onLoad(() => {
       <!-- Ranking tabs -->
       <view class="ranking-tabs">
         <view
-          v-for="(rt, ri) in rankingTabs"
+          v-for="rt in RANK_TABS"
           :key="rt.key"
           class="ranking-tab"
-          :class="{ active: currentRankingTab === ri }"
-          @tap="currentRankingTab = ri"
+          :class="{ active: currentRankKey === rt.key }"
+          @tap="currentRankKey = rt.key"
         >{{ rt.name }}</view>
       </view>
 
@@ -281,10 +324,11 @@ onLoad(() => {
       <!-- Ranking books -->
       <view v-else class="ranking-books">
         <view
-          v-for="(book, bi) in currentRankingBooks.slice(0, 20)"
-          :key="bi"
+          v-for="(book, bi) in currentRankingBooks"
+          :key="book.title + book.author"
           class="ranking-item"
-          @tap="goToDetail(book)"
+          :class="{ 'ranking-item-unresolved': !book.resolved }"
+          @tap="onRankItemClick(book)"
         >
           <view
             v-if="book.coverUrl"
@@ -292,12 +336,17 @@ onLoad(() => {
             :style="{ backgroundImage: `url(${proxyResourceUrl(book.coverUrl)})` }"
           />
           <view v-else class="rank-cover rank-cover-empty">
-            <text class="rank-index">{{ bi + 1 }}</text>
+            <text class="rank-index">{{ book.rankIndex || bi + 1 }}</text>
           </view>
           <view class="rank-info">
-            <text class="rank-title">{{ book.title }}</text>
-            <text class="rank-author">{{ book.author }}</text>
+            <view class="rank-title-row">
+              <text class="rank-title">{{ book.title }}</text>
+              <text v-if="book.status" class="rank-status">{{ book.status }}</text>
+              <text v-if="book.score && book.score !== '0'" class="rank-score">{{ book.score }}分</text>
+            </view>
+            <text class="rank-author">{{ book.author }} · {{ book.category }}</text>
             <text v-if="book.description" class="rank-desc">{{ book.description }}</text>
+            <text v-if="!book.resolved" class="rank-unresolved-hint">{{ resolveSourceName }}未收录 · 点击搜索</text>
           </view>
         </view>
         <view v-if="!currentRankingBooks.length && !rankingsLoading" class="empty-area">
@@ -547,6 +596,11 @@ onLoad(() => {
   border-bottom: 1rpx solid var(--zy-border);
 
   &:active { background: rgba(var(--wot-color-theme-rgb), 0.04); }
+
+  /* 未收录的 item —— 整体降透明度，提示用户点进去会跳搜索 */
+  &.ranking-item-unresolved {
+    opacity: 0.7;
+  }
 }
 
 .rank-cover {
@@ -579,6 +633,13 @@ onLoad(() => {
   min-width: 0;
 }
 
+.rank-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  overflow: hidden;
+}
+
 .rank-title {
   font-size: 30rpx;
   font-weight: 500;
@@ -586,6 +647,23 @@ onLoad(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.rank-status {
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  padding: 2rpx 8rpx;
+  border: 1rpx solid var(--zy-border);
+  border-radius: 6rpx;
+  flex-shrink: 0;
+}
+
+.rank-score {
+  font-size: 22rpx;
+  color: var(--zy-accent);
+  flex-shrink: 0;
 }
 
 .rank-author {
@@ -599,6 +677,12 @@ onLoad(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rank-unresolved-hint {
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+  font-style: italic;
 }
 
 /* Shelf */

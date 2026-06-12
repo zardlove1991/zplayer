@@ -7,10 +7,11 @@ type _LocationUrl =
   "/pages/index/index" |
   "/pages/favorites/index" |
   "/pages/live/index" |
-  "/pages/music/index" |
   "/pages/my/index" |
   "/pages-sub/detail/index" |
   "/pages-sub/live-player/index" |
+  "/pages-sub/music/index" |
+  "/pages-sub/music-mine/index" |
   "/pages-sub/music-player/index" |
   "/pages-sub/novel-catalog/index" |
   "/pages-sub/novel-detail/index" |
@@ -27,7 +28,7 @@ interface NavigateToOptions {
 interface RedirectToOptions extends NavigateToOptions {}
 
 interface SwitchTabOptions {
-  url: "/pages/index/index" | "/pages/favorites/index" | "/pages/music/index" | "/pages/live/index" | "/pages/my/index"
+  url: "/pages/index/index" | "/pages/favorites/index" | "/pages/live/index" | "/pages/my/index"
 }
 
 type ReLaunchOptions = NavigateToOptions | SwitchTabOptions;

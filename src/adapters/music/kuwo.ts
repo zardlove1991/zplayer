@@ -1,5 +1,6 @@
 import type { IMusicAdapter, MusicSong } from './types'
 import { UA_PC } from './types'
+import { proxyUrl } from '@/api/http'
 
 const KUWO_REFERER = 'http://www.kuwo.cn/'
 const KUWO_SEARCH_API = 'http://www.kuwo.cn/search/searchMusicBykeyWord'
@@ -15,15 +16,6 @@ function generateKwToken(): string {
   for (let i = 0; i < 32; i++)
     result += chars[Math.floor(Math.random() * chars.length)]
   return result
-}
-
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
 }
 
 export class KuwoAdapter implements IMusicAdapter {

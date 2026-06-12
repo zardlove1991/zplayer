@@ -1,6 +1,7 @@
 import CryptoJS from 'crypto-js'
 import type { IMusicAdapter, MusicSong } from './types'
 import { UA_PC } from './types'
+import { proxyUrl } from '@/api/http'
 
 const QQ_SEARCH_REFERER = 'http://m.y.qq.com'
 const QQ_DOWNLOAD_REFERER = 'http://y.qq.com'
@@ -8,15 +9,6 @@ const QQ_REFERER = 'https://y.qq.com/'
 const QQ_SEARCH_API = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp'
 const QQ_MUSICU_API = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
 const QQ_LYRIC_API = 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg'
-
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
-}
 
 function base64Decode(str: string): string {
   return CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(str))

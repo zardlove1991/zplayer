@@ -1,6 +1,7 @@
 import CryptoJS from 'crypto-js'
-import type { IMusicAdapter, MusicSong } from './types'
+import type { MusicSong } from './types'
 import { UA_PC } from './types'
+import { MusicAdapterBase } from './base'
 
 const QIANQIAN_APPID = 16073360
 const QIANQIAN_APPKEY = '04257a6c7168f0b6104acaf59b3f2cfc6bfe8a33b079872ed07e5fefc0c4b29b08b28688a26d40'
@@ -9,15 +10,6 @@ const QIANQIAN_REFERER = 'https://music.taihe.com/'
 const QIANQIAN_SEARCH_API = 'https://music.91q.com/v1/search'
 const QIANQIAN_TRACKLINK_API = 'https://music.91q.com/v1/song/tracklink'
 const QIANQIAN_LYRIC_API = 'https://music.91q.com/v1/song/lyric'
-
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
-}
 
 function parseDuration(duration: any): number {
   if (typeof duration === 'number')
@@ -43,29 +35,11 @@ function createSign(params: Record<string, string | number>): { sign: string, ti
   return { sign, timestamp }
 }
 
-export class QianqianAdapter implements IMusicAdapter {
+export class QianqianAdapter extends MusicAdapterBase {
   readonly source = 'qianqian'
 
   getDisplayName(): string {
     return '千千音乐'
-  }
-
-  private request<T>(url: string, opts?: { data?: any, header?: Record<string, string> }): Promise<T> {
-    return new Promise((resolve, reject) => {
-      uni.request({
-        url: proxyUrl(url),
-        method: 'GET',
-        data: opts?.data,
-        header: opts?.header,
-        success: (res) => {
-          if (res.statusCode >= 200 && res.statusCode < 300)
-            resolve(res.data as T)
-          else
-            reject(new Error(`HTTP ${res.statusCode}`))
-        },
-        fail: err => reject(err),
-      })
-    })
   }
 
   private signedParams(params: Record<string, string | number>): Record<string, string | number> {
@@ -74,9 +48,9 @@ export class QianqianAdapter implements IMusicAdapter {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
-    const data = await this.request<any>(QIANQIAN_SEARCH_API, {
-      data: this.signedParams({ word: keyword, type: 1, pageNo: 1, pageSize: 30 }),
-      header: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
+    const data = await this.get<any>(QIANQIAN_SEARCH_API, {
+      params: this.signedParams({ word: keyword, type: 1, pageNo: 1, pageSize: 30 }),
+      headers: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
     })
 
     const songs = data?.data?.typeTrack
@@ -96,9 +70,9 @@ export class QianqianAdapter implements IMusicAdapter {
   }
 
   async getStreamUrl(songId: string): Promise<string> {
-    const data = await this.request<any>(QIANQIAN_TRACKLINK_API, {
-      data: this.signedParams({ TSID: songId }),
-      header: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
+    const data = await this.get<any>(QIANQIAN_TRACKLINK_API, {
+      params: this.signedParams({ TSID: songId }),
+      headers: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
     })
 
     const d = data?.data
@@ -110,9 +84,9 @@ export class QianqianAdapter implements IMusicAdapter {
 
   async getLyrics(songId: string): Promise<string> {
     try {
-      const data = await this.request<any>(QIANQIAN_LYRIC_API, {
-        data: this.signedParams({ TSID: songId }),
-        header: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
+      const data = await this.get<any>(QIANQIAN_LYRIC_API, {
+        params: this.signedParams({ TSID: songId }),
+        headers: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
       })
 
       const d = data?.data
@@ -136,9 +110,9 @@ export class QianqianAdapter implements IMusicAdapter {
 
   async getSongById(id: string): Promise<MusicSong> {
     try {
-      const data = await this.request<any>(QIANQIAN_TRACKLINK_API, {
-        data: this.signedParams({ TSID: id }),
-        header: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
+      const data = await this.get<any>(QIANQIAN_TRACKLINK_API, {
+        params: this.signedParams({ TSID: id }),
+        headers: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
       })
 
       const d = data?.data

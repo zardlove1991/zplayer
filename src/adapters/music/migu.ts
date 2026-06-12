@@ -1,5 +1,6 @@
-import type { IMusicAdapter, MusicSong } from './types'
+import type { MusicSong } from './types'
 import { UA_MOBILE } from './types'
+import { MusicAdapterBase } from './base'
 
 const MIGU_REFERER = 'http://music.migu.cn/'
 const MIGU_SEARCH_API = 'http://pd.musicapp.migu.cn/MIGUM2.0/v1.0/content/search_all.do'
@@ -7,43 +8,16 @@ const MIGU_LISTEN_API = 'http://app.pd.nf.migu.cn/MIGUM2.0/v1.0/content/sub/list
 const MIGU_RESOURCE_API = 'http://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/resourceinfo.do'
 const MIGU_MAGIC_USER_ID = '15548614588710179085069'
 
-function proxyUrl(url: string): string {
-  // #ifdef H5
-  return `/__proxy/${url}`
-  // #endif
-  // #ifndef H5
-  return url
-  // #endif
-}
-
-export class MiguAdapter implements IMusicAdapter {
+export class MiguAdapter extends MusicAdapterBase {
   readonly source = 'migu'
 
   getDisplayName(): string {
     return '咪咕音乐'
   }
 
-  private request<T>(url: string, opts?: { data?: any, header?: Record<string, string> }): Promise<T> {
-    return new Promise((resolve, reject) => {
-      uni.request({
-        url: proxyUrl(url),
-        method: 'GET',
-        data: opts?.data,
-        header: opts?.header,
-        success: (res) => {
-          if (res.statusCode >= 200 && res.statusCode < 300)
-            resolve(res.data as T)
-          else
-            reject(new Error(`HTTP ${res.statusCode}`))
-        },
-        fail: err => reject(err),
-      })
-    })
-  }
-
   async search(keyword: string): Promise<MusicSong[]> {
-    const data = await this.request<any>(MIGU_SEARCH_API, {
-      data: {
+    const data = await this.get<any>(MIGU_SEARCH_API, {
+      params: {
         ua: 'Android_migu',
         version: '5.0.1',
         text: keyword,
@@ -53,7 +27,7 @@ export class MiguAdapter implements IMusicAdapter {
           song: 1, album: 0, singer: 0, tagSong: 0, mvSong: 0, songlist: 0, bestShow: 1,
         }),
       },
-      header: {
+      headers: {
         'User-Agent': UA_MOBILE,
         'Referer': MIGU_REFERER,
       },
@@ -93,8 +67,8 @@ export class MiguAdapter implements IMusicAdapter {
 
   private async tryListenUrl(contentId: string, resourceType: string, toneFlag: string): Promise<string | null> {
     try {
-      const data = await this.request<any>(MIGU_LISTEN_API, {
-        data: {
+      const data = await this.get<any>(MIGU_LISTEN_API, {
+        params: {
           toneFlag,
           netType: '00',
           userId: MIGU_MAGIC_USER_ID,
@@ -105,7 +79,7 @@ export class MiguAdapter implements IMusicAdapter {
           resourceType,
           channel: '0',
         },
-        header: {
+        headers: {
           'User-Agent': UA_MOBILE,
           'Referer': MIGU_REFERER,
         },
@@ -127,9 +101,9 @@ export class MiguAdapter implements IMusicAdapter {
       const contentId = songId.split('|')[0]
       if (!contentId) return ''
 
-      const data = await this.request<any>(MIGU_RESOURCE_API, {
-        data: { resourceId: contentId, resourceType: 2 },
-        header: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      const data = await this.get<any>(MIGU_RESOURCE_API, {
+        params: { resourceId: contentId, resourceType: 2 },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
       })
 
       const resources = data?.resource
@@ -139,8 +113,8 @@ export class MiguAdapter implements IMusicAdapter {
       if (!lrcUrl) return ''
       lrcUrl = lrcUrl.replace(/^http:/, 'https:')
 
-      const lyricData = await this.request<string>(lrcUrl, {
-        header: { 'User-Agent': UA_MOBILE, 'Referer': 'https://y.migu.cn/' },
+      const lyricData = await this.get<string>(lrcUrl, {
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': 'https://y.migu.cn/' },
       })
       return typeof lyricData === 'string' ? lyricData : ''
     }
@@ -152,9 +126,9 @@ export class MiguAdapter implements IMusicAdapter {
   async getSongById(id: string): Promise<MusicSong> {
     const contentId = id.split('|')[0] || id
     try {
-      const data = await this.request<any>('http://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/queryById.do', {
-        data: { resourceType: 2, contentId },
-        header: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      const data = await this.get<any>('http://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/queryById.do', {
+        params: { resourceType: 2, contentId },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
       })
 
       const item = data?.data?.resource || (Array.isArray(data?.resource) ? data.resource[0] : null)

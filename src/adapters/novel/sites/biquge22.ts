@@ -16,7 +16,7 @@
  *   Chapter content: <div id="content"> contains <p> tags
  */
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
-import { fetchText, stripTags, cleanText } from '../utils'
+import { fetchText, stripTags, cleanText, metaProperty } from '../utils'
 
 const BASE_URL = 'https://www.22biqu.com'
 
@@ -24,31 +24,6 @@ const BASE_URL = 'https://www.22biqu.com'
 // and uni.request may not follow redirects automatically.
 
 // ─── helpers ────────────────────────────────────────────────
-
-/** Extract <meta property="..."> content value from HTML */
-function metaProperty(html: string, property: string): string {
-  // Try property="X" content="Y" order
-  let re = new RegExp(`<meta[^>]*property=["']${property}["'][^>]*content=["']([^"']*)["']`, 'i')
-  let m = re.exec(html)
-  if (m) return decodeHTMLEntities(m[1])
-  // Try reversed attribute order
-  re = new RegExp(`<meta[^>]*content=["']([^"']*)["'][^>]*property=["']${property}["']`, 'i')
-  m = re.exec(html)
-  return m ? decodeHTMLEntities(m[1]) : ''
-}
-
-/** Decode common HTML entities */
-function decodeHTMLEntities(text: string): string {
-  if (!text) return ''
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-}
 
 /** Extract chapter links for a specific book by matching /{bookId}/NNNN.html pattern */
 function extractChapterLinks(html: string, bookId: string): Array<{ href: string, title: string }> {
@@ -125,7 +100,7 @@ function chapterURL(bookId: string, chapterHref: string): string {
 export class Biquge22Adapter implements INovelAdapter {
   readonly key = 'biquge22'
   readonly name = '笔趣阁'
-  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true }
+  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: false }
 
   async search(keyword: string, _page?: number): Promise<NovelSearchResult[]> {
     keyword = keyword?.trim()

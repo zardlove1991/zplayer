@@ -214,7 +214,7 @@ onLoad(() => {
       <!-- Hero -->
       <view class="hero">
         <view class="hero-body">
-          <image class="poster" :src="proxyResourceUrl(detail.pic)" mode="aspectFill" />
+          <image class="poster" :src="proxyResourceUrl(detail.pic || '')" mode="aspectFill" />
           <view class="hero-meta">
             <text class="title">{{ detail.name }}</text>
             <view class="meta-pills">
