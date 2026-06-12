@@ -1,11 +1,11 @@
 /**
  * 规则驱动书源适配器
  *
- * 解释 NovelSourceRule JSON 配置，用 cheerio 解析 HTML，
+ * 解释 NovelSourceRule JSON 配置，用 node-html-parser 解析 HTML，
  * 无需为每个书源写代码。
  */
-import * as cheerio from 'cheerio'
-import type { AnyNode } from 'domhandler'
+import { parse } from 'node-html-parser'
+import type { HTMLElement } from 'node-html-parser'
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import type { NovelSourceRule, SelectorRule } from '../rule-types'
 import { fetchText } from '../utils'
@@ -47,26 +47,26 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     if (!html) return []
 
-    const $ = cheerio.load(html)
+    const root = parse(html)
     const results: NovelSearchResult[] = []
 
-    $(rules.wrapContainer.selector).each((_, el) => {
+    const wrapEls = root.querySelectorAll(rules.wrapContainer.selector)
+    for (const el of wrapEls) {
       const info = rules.infomation
-      const $el = $(el)
 
-      const href = this.extractAttr($el, info.pathname, 'href')
-      if (!href) return
+      const href = this.extractAttr(el, info.pathname, 'href')
+      if (!href) continue
 
       results.push({
         site: this.key,
         bookId: this.resolvePath(href),
-        title: this.extractText($el, info.bookName),
-        author: this.extractText($el, info.author),
-        coverUrl: this.extractImage($el, info.image),
-        latestChapter: this.extractText($el, info.latestChapter),
+        title: this.extractText(el, info.bookName),
+        author: this.extractText(el, info.author),
+        coverUrl: this.extractImage(el, info.image),
+        latestChapter: this.extractText(el, info.latestChapter),
         url: this.resolvePath(href),
       })
-    })
+    }
 
     return results
   }
@@ -81,22 +81,22 @@ export class RuleBasedAdapter implements INovelAdapter {
     const html = await fetchText(url)
     if (!html) throw new Error(`${this.name}: 获取详情页失败`)
 
-    const $ = cheerio.load(html)
+    const root = parse(html)
 
     const info = rules.infomation
-    let coverUrl = info.image ? this.extractMetaOrEl($, info.image!) : ''
+    let coverUrl = info.image ? this.extractMetaOrEl(root, info.image!) : ''
     if (coverUrl && !coverUrl.startsWith('http')) coverUrl = `${this.rule.origin}${coverUrl}`
 
-    const chapters = await this.extractChapters($, url, rules)
+    const chapters = await this.extractChapters(root, url, rules)
 
     return {
       site: this.key,
       bookId,
-      title: info.bookName ? this.extractMetaOrEl($, info.bookName) : '未知书名',
-      author: info.author ? this.extractMetaOrEl($, info.author) : '未知作者',
-      description: info.description ? this.extractMetaOrEl($, info.description) : undefined,
+      title: info.bookName ? this.extractMetaOrEl(root, info.bookName) : '未知书名',
+      author: info.author ? this.extractMetaOrEl(root, info.author) : '未知作者',
+      description: info.description ? this.extractMetaOrEl(root, info.description) : undefined,
       coverUrl,
-      tags: info.categories ? [this.extractMetaOrEl($, info.categories)].filter(Boolean) : [],
+      tags: info.categories ? [this.extractMetaOrEl(root, info.categories)].filter(Boolean) : [],
       sourceUrl: url,
       chapters,
     }
@@ -150,44 +150,51 @@ export class RuleBasedAdapter implements INovelAdapter {
     })
   }
 
-  private extractText($parent: cheerio.Cheerio<AnyNode>, rule?: SelectorRule): string {
+  private extractText(parent: HTMLElement, rule?: SelectorRule): string {
     if (!rule) return ''
-    let $el = $parent.find(rule.selector)
-    if (rule.nthchild !== undefined && $el.length > rule.nthchild)
-      $el = $el.eq(rule.nthchild)
-    let text = $el.text()?.trim() || ''
+    let el = parent.querySelector(rule.selector)
+    if (rule.nthchild !== undefined) {
+      const all = parent.querySelectorAll(rule.selector)
+      if (all.length > rule.nthchild)
+        el = all[rule.nthchild]
+    }
+    let text = el?.textContent?.trim() || ''
     text = this.applyHandler(text, rule)
     return text
   }
 
-  private extractAttr($parent: cheerio.Cheerio<AnyNode>, rule: SelectorRule, attr: string): string {
-    let $el = $parent.find(rule.selector)
-    if (rule.nthchild !== undefined && $el.length > rule.nthchild)
-      $el = $el.eq(rule.nthchild)
-    let val = $el.attr(attr) || ''
+  private extractAttr(parent: HTMLElement, rule: SelectorRule, attr: string): string {
+    let el = parent.querySelector(rule.selector)
+    if (rule.nthchild !== undefined) {
+      const all = parent.querySelectorAll(rule.selector)
+      if (all.length > rule.nthchild)
+        el = all[rule.nthchild]
+    }
+    let val = el?.getAttribute(attr) || ''
     if (rule.subPath && val && !val.startsWith('http'))
       val = `${this.rule.origin}${val}`
     return val
   }
 
-  private extractImage($parent: cheerio.Cheerio<AnyNode>, rule?: SelectorRule): string {
+  private extractImage(parent: HTMLElement, rule?: SelectorRule): string {
     if (!rule) return ''
-    return this.extractAttr($parent, rule, rule.attr || 'src')
+    return this.extractAttr(parent, rule, rule.attr || 'src')
   }
 
-  private extractMetaOrEl($: cheerio.CheerioAPI, rule: SelectorRule): string {
-    const $el = $(rule.selector)
-    if ($el.length === 0) return ''
+  private extractMetaOrEl(root: HTMLElement, rule: SelectorRule): string {
+    const el = root.querySelector(rule.selector)
+    if (!el) return ''
 
     if (rule.type === 'element') {
-      let val = rule.attr ? ($el.attr(rule.attr) || '') : ($el.text() || '')
+      let val = rule.attr ? (el.getAttribute(rule.attr) || '') : (el.textContent || '')
       if (rule.subPath && val && !val.startsWith('http'))
         val = `${this.rule.origin}${val}`
       val = val.trim()
       return this.applyHandler(val, rule)
     }
 
-    let val = $el.attr('content') || $el.text() || ''
+    // meta 标签优先取 content 属性
+    let val = el.getAttribute('content') || el.textContent || ''
     if (rule.subPath && val && !val.startsWith('http'))
       val = `${this.rule.origin}${val}`
     val = val.trim()
@@ -208,7 +215,7 @@ export class RuleBasedAdapter implements INovelAdapter {
   }
 
   private async extractChapters(
-    $: cheerio.CheerioAPI,
+    root: HTMLElement,
     currentUrl: string,
     rules: NonNullable<NovelSourceRule['catalogs']>['rules'],
     collected: NovelChapter[] = [],
@@ -218,11 +225,11 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (depth >= 20) return collected
     const { wrapContainer, pagination, redirect } = rules
 
-    $(wrapContainer.selector).each((_i, el) => {
-      const $el = $(el)
-      const href = $el.attr('href') || ''
-      const title = $el.text()?.trim() || ''
-      if (!href || !title) return
+    const wrapEls = root.querySelectorAll(wrapContainer.selector)
+    for (const el of wrapEls) {
+      const href = el.getAttribute('href') || ''
+      const title = el.textContent?.trim() || ''
+      if (!href || !title) continue
 
       const fullUrl = redirect
         ? `${new URL(currentUrl).pathname}${href}`
@@ -235,33 +242,34 @@ export class RuleBasedAdapter implements INovelAdapter {
           url: fullUrl,
         })
       }
-    })
+    }
 
     if (redirect) {
-      const $redirect = $(redirect.selector)
-      const redirectHref = $redirect.attr('href')
+      const redirectEl = root.querySelector(redirect.selector)
+      const redirectHref = redirectEl?.getAttribute('href')
       if (redirectHref) {
         const nextUrl = `${this.rule.origin}${redirectHref}`
         const nextHtml = await fetchText(nextUrl)
         if (nextHtml) {
-          const next$ = cheerio.load(nextHtml)
-          return this.extractChapters(next$, nextUrl, rules, collected, depth + 1)
+          const nextRoot = parse(nextHtml)
+          return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
         }
       }
     }
 
     if (pagination) {
-      const $next = $(pagination.selector).last()
-      const nextPath = $next.attr('href')
-      const nextText = $next.text()?.trim()
+      const nextEls = root.querySelectorAll(pagination.selector)
+      const $next = nextEls[nextEls.length - 1]
+      const nextPath = $next?.getAttribute('href') || ''
+      const nextText = $next?.textContent?.trim() || ''
       if (nextPath && nextText === '下一页') {
         const nextUrl = pagination.fullpath
           ? `${this.rule.origin}${new URL(currentUrl).pathname}${nextPath}`
           : `${this.rule.origin}${nextPath}`
         const nextHtml = await fetchText(nextUrl)
         if (nextHtml) {
-          const next$ = cheerio.load(nextHtml)
-          return this.extractChapters(next$, nextUrl, rules, collected, depth + 1)
+          const nextRoot = parse(nextHtml)
+          return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
         }
       }
     }
@@ -279,25 +287,29 @@ export class RuleBasedAdapter implements INovelAdapter {
     const html = await fetchText(url)
     if (!html) throw new Error(`${this.name}: 获取正文失败`)
 
-    const $ = cheerio.load(html)
+    const root = parse(html)
     const { wrapContainer, pagination, lineBreak } = rules
     let text = ''
 
     if (lineBreak === 'br') {
-      const $container = $(wrapContainer.selector)
-      const modifiedHtml = $container.html()?.replace(/<br\s*\/?>/gi, '\n') || ''
-      text = cheerio.load(modifiedHtml).text()
+      const container = root.querySelector(wrapContainer.selector)
+      const innerHtml = container?.innerHTML || ''
+      // 将 <br> 替换为换行，然后提取纯文本
+      const modifiedHtml = innerHtml.replace(/<br\s*\/?>/gi, '\n')
+      text = parse(modifiedHtml).textContent || ''
     }
     else {
-      $(wrapContainer.selector).each((_, el) => {
-        text += `${$(el).text()}\n`
-      })
+      const els = root.querySelectorAll(wrapContainer.selector)
+      for (const el of els) {
+        text += `${el.textContent}\n`
+      }
     }
 
     if (pagination) {
-      const $next = $(pagination.selector).last()
-      const nextPath = $next.attr('href') || ''
-      const nextText = $next.text()?.trim()
+      const nextEls = root.querySelectorAll(pagination.selector)
+      const $next = nextEls[nextEls.length - 1]
+      const nextPath = $next?.getAttribute('href') || ''
+      const nextText = $next?.textContent?.trim() || ''
       if (nextPath.startsWith('/') && nextText === '下一页') {
         const nextUrl = `${this.rule.origin}${nextPath}`
         const nextContent = await this.extractContentRecursive(nextUrl, rules, depth + 1)

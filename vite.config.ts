@@ -88,19 +88,6 @@ export default async ({ mode }: { mode: string }) => {
     define: {
       __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
     },
-    // cheerio 1.x 依赖链中 htmlparser2/parse5 用 `entities/decode`、`entities/escape` 深导入。
-    // 当前 pnpm 解析到 entities@4（exports 不含这两个 specifier），esbuild 严格解析会失败。
-    // 1) alias 把深导入重定向到 v4 实际暴露的路径；
-    // 2) exclude 预打包让 cheerio 在运行时走 CJS 入口。
-    resolve: {
-      alias: [
-        { find: 'entities/decode', replacement: 'entities/lib/esm/decode.js' },
-        { find: 'entities/escape', replacement: 'entities/lib/esm/escape.js' },
-      ],
-    },
-    optimizeDeps: {
-      exclude: ['cheerio', 'parse5', 'htmlparser2'],
-    },
     plugins: [
       corsProxyPlugin(),
       inlineZPagingI18n(),
