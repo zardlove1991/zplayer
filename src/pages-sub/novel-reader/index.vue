@@ -13,8 +13,9 @@
  *   - Progress tracking
  */
 import { paginate, type Page, type Bookmark } from '@/composables/novel-reader-engine'
-import { getNovelBookDetail, getNovelChapterContent } from '@/composables/useNovel'
-import type { NovelBook } from '@/adapters/novel/types'
+import { aggregatedSearch, getNovelBookDetail, getNovelChapterContent, type MergedSearchResult } from '@/composables/useNovel'
+import { normalizeNovelKey } from '@/adapters/novel/match'
+import type { NovelBook, NovelSearchResult } from '@/adapters/novel/types'
 import { useNovelHistoryStore } from '@/stores/novel-history'
 import { useNovelBookshelfStore } from '@/stores/novel-bookshelf'
 import { useNovelSettingStore, type ReaderTheme, type TurnPageType } from '@/stores/novel-setting'
@@ -68,6 +69,77 @@ const PRELOAD_RANGE = 2
 const showMenu = ref(false)
 const showSettings = ref(false)
 const showSourceSwitch = ref(false)
+
+// ─── Source switching ──────────────────────────────────────
+
+const sourceResults = ref<MergedSearchResult | null>(null)
+const sourceSearching = ref(false)
+
+// 字符串归一化已迁移到 @/adapters/novel/match 的 normalizeNovelKey
+
+async function loadSources() {
+  if (sourceResults.value) return
+  sourceSearching.value = true
+  try {
+    const title = book.value?.title || ''
+    const author = book.value?.author || ''
+    const keyword = author ? `${title} ${author}` : title
+    const { results } = await aggregatedSearch(keyword)
+    sourceResults.value = results.find(r =>
+      normalizeNovelKey(r.title) === normalizeNovelKey(title) && normalizeNovelKey(r.author) === normalizeNovelKey(author),
+    ) || null
+  }
+  catch {}
+  finally {
+    sourceSearching.value = false
+  }
+}
+
+async function switchSource(newSite: string, newBookId: string) {
+  showSourceSwitch.value = false
+  showMenu.value = false
+
+  // 先保存当前阅读进度
+  saveProgress()
+
+  try {
+    uni.showLoading({ title: '切换中...' })
+    const newBook = await getNovelBookDetail(newSite, newBookId)
+    if (!newBook.chapters.length) {
+      uni.showToast({ title: '该源无章节', icon: 'none' })
+      return
+    }
+
+    // 按标题匹配当前章节
+    const currentTitle = book.value?.chapters[currentChapterIndex.value]?.title || ''
+    let targetIdx = newBook.chapters.findIndex(
+      c => normalizeNovelKey(c.title) === normalizeNovelKey(currentTitle),
+    )
+    if (targetIdx === -1) {
+      targetIdx = newBook.chapters.findIndex(
+        c => normalizeNovelKey(c.title).includes(normalizeNovelKey(currentTitle))
+          || normalizeNovelKey(currentTitle).includes(normalizeNovelKey(c.title)),
+      )
+    }
+    if (targetIdx === -1) targetIdx = 0
+
+    site.value = newSite
+    bookId.value = newBookId
+    book.value = newBook
+    chapterCache.clear()
+    await loadChapter(targetIdx, 0)
+  }
+  catch (e: any) {
+    uni.showToast({ title: e?.message || '切换失败', icon: 'none' })
+  }
+  finally {
+    uni.hideLoading()
+  }
+}
+
+watch(showSourceSwitch, (show) => {
+  if (show) loadSources()
+})
 
 // ─── Touch state ────────────────────────────────────────────
 
@@ -927,14 +999,38 @@ onUnload(() => {
       </view>
     </view>
 
-    <!-- ═══ Source switch placeholder ═══ -->
+    <!-- ═══ Source switch ═══ -->
     <wd-popup v-model="showSourceSwitch" position="center" :close-on-click-overlay="true" custom-style="border-radius: 24rpx; width: 80vw;">
       <view class="source-dialog" :style="{ backgroundColor: currentTheme.menuBg }">
         <text class="source-title" :style="{ color: currentTheme.menuText }">换源</text>
-        <view class="source-empty">
-          <text :style="{ color: currentTheme.text }">暂无其他书源</text>
-          <text class="source-hint" :style="{ color: currentTheme.text }">后续版本将支持多书源切换</text>
+
+        <view v-if="sourceSearching" class="source-loading">
+          <wd-loading />
+          <text :style="{ color: currentTheme.text, marginTop: '16rpx' }">搜索其他源...</text>
         </view>
+
+        <view v-else-if="sourceResults" class="source-list">
+          <view class="source-current">
+            <text :style="{ color: currentTheme.menuText }">当前：{{ sourceResults.preferredSite }}</text>
+          </view>
+          <view
+            v-for="src in sourceResults.sources"
+            :key="src.site + src.bookId"
+            class="source-item"
+            :class="{ 'source-item-active': src.site === site }"
+            @tap="src.site !== site && switchSource(src.site, src.bookId)"
+          >
+            <text :style="{ color: src.site === site ? '#e8a838' : currentTheme.menuText }">
+              {{ src.site }}
+            </text>
+            <text v-if="src.site === site" class="source-check">✓</text>
+          </view>
+        </view>
+
+        <view v-else class="source-empty">
+          <text :style="{ color: currentTheme.text }">未找到其他书源</text>
+        </view>
+
         <view class="source-footer">
           <view class="source-close-btn" @tap="showSourceSwitch = false">
             <text :style="{ color: currentTheme.menuText }">关闭</text>
@@ -1234,5 +1330,77 @@ onUnload(() => {
   border-radius: 40rpx;
   display: inline-block;
   font-size: 28rpx;
+}
+/* Source switch dialog */
+.source-dialog {
+  padding: 32rpx;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.source-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  margin-bottom: 24rpx;
+}
+
+.source-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 40rpx 0;
+}
+
+.source-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.source-current {
+  padding: 12rpx 0;
+  margin-bottom: 12rpx;
+  border-bottom: 1rpx solid rgba(128, 128, 128, 0.2);
+  font-size: 24rpx;
+}
+
+.source-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 16rpx;
+  border-bottom: 1rpx solid rgba(128, 128, 128, 0.1);
+  font-size: 28rpx;
+
+  &:active { opacity: 0.7; }
+}
+
+.source-item-active {
+  opacity: 0.7;
+}
+
+.source-check {
+  color: #e8a838;
+  font-size: 28rpx;
+}
+
+.source-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx 0;
+  font-size: 26rpx;
+}
+
+.source-footer {
+  margin-top: 24rpx;
+  display: flex;
+  justify-content: center;
+}
+
+.source-close-btn {
+  padding: 16rpx 48rpx;
+  border: 1rpx solid rgba(128, 128, 128, 0.3);
+  border-radius: 24rpx;
 }
 </style>

@@ -8,6 +8,7 @@
  *   - useNovelAdapter: get raw adapter for advanced usage (rankings, categories, etc.)
  */
 import { getAllNovelAdapters, getNovelAdapter } from '@/adapters/novel/factory'
+import { novelMergeKey } from '@/adapters/novel/match'
 import type { INovelAdapter, NovelBook, NovelSearchResult } from '@/adapters/novel/types'
 
 // ─── merged search result (for aggregated cross-site search) ────────
@@ -53,6 +54,7 @@ export async function aggregatedSearch(keyword: string): Promise<{
   // Search all adapters in parallel
   const settled = await Promise.allSettled(
     adapters.map(async (adapter) => {
+      if (!adapter.search) return { site: adapter.key, books: [] }
       const books = await adapter.search(keyword)
       return { site: adapter.key, books }
     }),
@@ -76,7 +78,7 @@ export async function aggregatedSearch(keyword: string): Promise<{
 
   for (const { site, books } of allResults) {
     for (const book of books) {
-      const mergeKey = `${normalize(book.title)}::${normalize(book.author)}`
+      const mergeKey = novelMergeKey(book.title, book.author)
       const existing = mergedMap.get(mergeKey)
       if (existing) {
         existing.sources.push(book)
@@ -116,7 +118,11 @@ export async function aggregatedSearch(keyword: string): Promise<{
  * Get book detail with chapter list from a specific site.
  */
 export async function getNovelBookDetail(site: string, bookId: string): Promise<NovelBook> {
-  return requireAdapter(site).getBookDetail(bookId)
+  const adapter = requireAdapter(site)
+  if (!adapter.getBookDetail) {
+    throw new Error(`站点 ${site} 不支持详情查询`)
+  }
+  return adapter.getBookDetail(bookId)
 }
 
 /**
@@ -124,7 +130,11 @@ export async function getNovelBookDetail(site: string, bookId: string): Promise<
  * Requires chapterUrl from the chapter list.
  */
 export async function getNovelChapterContent(site: string, bookId: string, chapterId: string, chapterUrl?: string): Promise<string> {
-  return requireAdapter(site).getChapterContent(bookId, chapterId, chapterUrl)
+  const adapter = requireAdapter(site)
+  if (!adapter.getChapterContent) {
+    throw new Error(`站点 ${site} 不支持章节阅读`)
+  }
+  return adapter.getChapterContent(bookId, chapterId, chapterUrl)
 }
 
 /**
@@ -135,8 +145,4 @@ export function useNovelAdapter(site = 'biquge22'): INovelAdapter {
 }
 
 // ─── helpers ────────────────────────────────────────────────
-
-/** Normalize string for merging: lowercase, trim, collapse whitespace */
-function normalize(s: string): string {
-  return (s || '').trim().toLowerCase().replace(/\s+/g, ' ')
-}
+// 字符串归一化与跨源合并键已迁移到 @/adapters/novel/match.ts
