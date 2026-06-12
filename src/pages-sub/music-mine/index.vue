@@ -7,9 +7,11 @@ import { useMusicFavoriteStore } from '@/stores/music-favorite'
 import { useMusicHistoryStore } from '@/stores/music-history'
 import { getAllMusicPlatforms } from '@/adapters/music/factory'
 import type { MusicSong } from '@/adapters/music/types'
+import { useMusic } from '@/composables/useMusic'
 
 const favStore = useMusicFavoriteStore()
 const historyStore = useMusicHistoryStore()
+const { playSong } = useMusic()
 
 const platformNameMap = new Map(
   getAllMusicPlatforms().map(p => [p.source, p.name]),
@@ -54,8 +56,10 @@ function goBack() {
 }
 
 function onTap(song: MusicSong) {
-  // Task 5 will replace with playSong + navigateTo
-  console.log('[mine] tap', song.title)
+  if (!currentList.value.length) return
+  // 把当前 Tab 完整列表作为 playlist 传入，支持上一首/下一首
+  playSong(song, currentList.value as MusicSong[])
+  uni.navigateTo({ url: '/pages-sub/music-player/index' })
 }
 function onDelete(song: MusicSong) {
   // Task 6 will replace with showModal + store.remove
