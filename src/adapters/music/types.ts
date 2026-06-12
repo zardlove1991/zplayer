@@ -7,6 +7,8 @@ export interface MusicSong {
   duration: number
   source: string
   fee?: number
+  /** 最近播放时间戳（毫秒），仅历史记录来源时有值 */
+  playedAt?: number
 }
 
 export interface MusicPlatform {

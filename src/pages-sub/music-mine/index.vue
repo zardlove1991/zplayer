@@ -58,7 +58,7 @@ function goBack() {
 function onTap(song: MusicSong) {
   if (!currentList.value.length) return
   // 把当前 Tab 完整列表作为 playlist 传入，支持上一首/下一首
-  playSong(song, currentList.value as MusicSong[])
+  playSong(song, currentList.value)
   uni.navigateTo({ url: '/pages-sub/music-player/index' })
 }
 function onDelete(song: MusicSong) {

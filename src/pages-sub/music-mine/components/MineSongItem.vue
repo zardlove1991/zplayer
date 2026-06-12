@@ -32,8 +32,8 @@ function onDelete() {
         <text class="song-sub">{{ song.artist }}{{ song.album ? ` · ${song.album}` : '' }}</text>
         <view class="song-meta">
           <text class="source-tag">{{ platformName }}</text>
-          <text v-if="showTime && (song as any).playedAt" class="time-tag">
-            {{ formatDateTime((song as any).playedAt) }}
+          <text v-if="showTime && song.playedAt" class="time-tag">
+            {{ formatDateTime(song.playedAt) }}
           </text>
         </view>
       </view>
