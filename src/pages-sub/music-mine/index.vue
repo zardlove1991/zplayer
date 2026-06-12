@@ -78,8 +78,14 @@ function onDelete(song: MusicSong) {
   })
 }
 function onClear() {
-  // Task 7 will replace with showModal + historyStore.clear
-  console.log('[mine] clear')
+  if (!historyStore.history.length) return
+  uni.showModal({
+    title: '确认清除',
+    content: `确定要清除全部 ${historyStore.history.length} 条播放记录吗？`,
+    success: (res) => {
+      if (res.confirm) historyStore.clear()
+    },
+  })
 }
 </script>
 
