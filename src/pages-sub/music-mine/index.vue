@@ -3,6 +3,21 @@ import MineTabBar from './components/MineTabBar.vue'
 import MineTopBar from './components/MineTopBar.vue'
 import MineSongItem from './components/MineSongItem.vue'
 
+import { useMusicFavoriteStore } from '@/stores/music-favorite'
+import { useMusicHistoryStore } from '@/stores/music-history'
+import { getAllMusicPlatforms } from '@/adapters/music/factory'
+import type { MusicSong } from '@/adapters/music/types'
+
+const favStore = useMusicFavoriteStore()
+const historyStore = useMusicHistoryStore()
+
+const platformNameMap = new Map(
+  getAllMusicPlatforms().map(p => [p.source, p.name]),
+)
+function getPlatformName(source: string): string {
+  return platformNameMap.get(source) || source
+}
+
 definePage({
   layout: 'default',
   style: {
@@ -21,8 +36,34 @@ const tabs = [
   { key: 'recent', label: '最近' },
 ]
 
+const favSongs = computed(() => favStore.favorites)
+const recentSongs = computed(() => historyStore.history)
+
+const isRecent = computed(() => activeTab.value === 'recent')
+const currentList = computed<MusicSong[]>(() =>
+  isRecent.value ? recentSongs.value : favSongs.value,
+)
+
+const isEmpty = computed(() => currentList.value.length === 0)
+const emptyText = computed(() =>
+  isRecent.value ? '暂无播放记录' : '暂无我喜欢',
+)
+
 function goBack() {
   uni.navigateBack({ delta: 1 })
+}
+
+function onTap(song: MusicSong) {
+  // Task 5 will replace with playSong + navigateTo
+  console.log('[mine] tap', song.title)
+}
+function onDelete(song: MusicSong) {
+  // Task 6 will replace with showModal + store.remove
+  console.log('[mine] delete', song.title)
+}
+function onClear() {
+  // Task 7 will replace with showModal + historyStore.clear
+  console.log('[mine] clear')
 }
 </script>
 
@@ -37,6 +78,30 @@ function goBack() {
     </view>
 
     <MineTabBar v-model="activeTab" :tabs="tabs" />
+
+    <MineTopBar
+      v-if="isRecent && !isEmpty"
+      :count="recentSongs.length"
+      :show-clear="true"
+      @clear="onClear"
+    />
+
+    <view v-if="isEmpty" class="empty-state">
+      <wd-icon name="note" size="48px" color="var(--zy-text-dim)" />
+      <text class="empty-text">{{ emptyText }}</text>
+    </view>
+
+    <view v-else class="song-list">
+      <MineSongItem
+        v-for="song in currentList"
+        :key="`${song.source}-${song.id}`"
+        :song="song"
+        :show-time="isRecent"
+        :platform-name="getPlatformName(song.source)"
+        @tap="onTap"
+        @delete="onDelete"
+      />
+    </view>
   </view>
 </template>
 
@@ -67,5 +132,22 @@ function goBack() {
   font-size: 36rpx;
   font-weight: 700;
   color: var(--zy-text);
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 200rpx 0;
+  gap: 20rpx;
+}
+
+.empty-text {
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+}
+
+.song-list {
+  padding: 0 0 32rpx;
 }
 </style>

@@ -1,14 +1,17 @@
 <template>
   <view class="home">
-    <view class="home-header">
+    <view class="home-header" :style="{ paddingTop: `${statusBarHeight + 12}px` }">
       <view class="brand">
         <text class="brand-name">zplayer</text>
         <view class="brand-tag">MOBILE</view>
       </view>
       <view class="header-actions">
-        <view v-if="siteStore.currentSite" class="source-pill" @tap="goToMy">
+        <view v-if="siteStore?.currentSite" class="source-pill" @tap="goToMy">
           <text class="source-pill-text">{{ siteStore.currentSite.name }}</text>
           <wd-icon name="arrow-down" size="12px" color="var(--zy-accent)" />
+        </view>
+        <view v-if="isMusicEnabled" class="icon-btn" @tap="goToMusic">
+          <wd-icon name="note" size="20px" color="var(--zy-text)" />
         </view>
         <view class="icon-btn" @tap="goToSearch">
           <wd-icon name="search" size="22px" color="var(--zy-text)" />
@@ -16,7 +19,7 @@
       </view>
     </view>
 
-    <template v-if="siteStore.currentSite">
+    <template v-if="siteStore?.currentSite">
       <wd-tabs
         v-model="activeCategory"
         sticky
@@ -100,6 +103,8 @@ import { useSiteStore } from '@/stores/site';
 
 const siteStore = useSiteStore();
 const settingStore = useSettingStore();
+const isMusicEnabled = !!(__MUSIC__);
+const { statusBarHeight } = useStatusBar();
 
 const REC_TAG = '__rec__';
 const categories = ref<CmsCategory[]>([{ id: REC_TAG, name: '推荐' }]);
@@ -137,6 +142,10 @@ const pagingStyle = reactive<{ height: string; backgroundColor: string }>({
 
 function goToSearch() {
   uni.navigateTo({ url: '/pages-sub/search/index' });
+}
+
+function goToMusic() {
+  if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
 }
 
 function goToMy() {
@@ -256,7 +265,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 60rpx 32rpx 16rpx;
+  padding: 12rpx 32rpx 16rpx;
   flex-shrink: 0;
 }
 

@@ -1,5 +1,12 @@
 import type { IMusicAdapter, MusicPlatform } from './types'
+import { BilibiliAdapter } from './bilibili'
+import { KugouAdapter } from './kugou'
 import { KuwoAdapter } from './kuwo'
+import { MiguAdapter } from './migu'
+import { NeteaseAdapter } from './netease'
+import { QianqianAdapter } from './qianqian'
+import { JamendoAdapter } from './jamendo'
+import { QqAdapter } from './qq'
 
 const adapters: Map<string, IMusicAdapter> = new Map()
 
@@ -8,6 +15,13 @@ function register(adapter: IMusicAdapter) {
 }
 
 register(new KuwoAdapter())
+register(new NeteaseAdapter())
+register(new JamendoAdapter())
+register(new KugouAdapter())
+register(new QqAdapter())
+register(new MiguAdapter())
+register(new BilibiliAdapter())
+register(new QianqianAdapter())
 
 export function getMusicAdapter(source: string): IMusicAdapter | undefined {
   return adapters.get(source)

@@ -21,7 +21,7 @@ const loading = ref(true)
 const activeFlagIndex = ref(0)
 const descExpanded = ref(false)
 const scrollIntoEp = ref('')
-const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
+const { statusBarHeight } = useStatusBar()
 
 const isFav = computed(() =>
   detail.value ? favoriteStore.isFavorite(detail.value.id, siteStore.currentSiteId) : false,

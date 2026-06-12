@@ -1,11 +1,12 @@
 <template>
-  <view v-if="musicStore.currentSong" class="mini-player" :class="{ collapsed: !isMusicTab }" :style="{ bottom: tabBarHeight + 'px' }" @tap="onTap">
-    <!-- Expanded state -->
-    <template v-if="!isMusicTab">
+  <view v-if="visible" class="mini-player" :class="{ collapsed: !showExpanded }" :style="{ bottom: miniPlayerBottom + 'px' }" @tap="onTap">
+    <!-- Collapsed: floating circle -->
+    <template v-if="!showExpanded">
       <view class="mini-collapsed" @tap="onTap">
         <view class="mini-collapsed-cover" :style="coverStyle" :class="{ spinning: musicStore.playing }" />
       </view>
     </template>
+    <!-- Expanded: full bar -->
     <template v-else>
       <view class="mini-progress-track">
         <view class="mini-progress-fill" :style="{ width: progressPct + '%' }" />
@@ -36,20 +37,31 @@ import { useMusic } from '@/composables/useMusic'
 
 const { musicStore, togglePlay, playSong } = useMusic()
 
-const tabBarHeight = ref(50)
-const isMusicTab = ref(true)
+const currentRoute = shallowRef('')
 
-onMounted(() => {
+const TABBAR_ROUTES = ['pages/index/index', 'pages/favorites/index', 'pages/live/index', 'pages/my/index']
+
+const visible = computed(() =>
+  musicStore.currentSong && currentRoute.value !== 'pages-sub/music-player/index',
+)
+
+const showExpanded = computed(() =>
+  currentRoute.value === 'pages-sub/music/index',
+)
+
+const miniPlayerBottom = computed(() => {
+  if (!TABBAR_ROUTES.includes(currentRoute.value)) return 0
   const sys = uni.getSystemInfoSync()
-  const safeBottom = sys.safeAreaInsets?.bottom || 0
-  tabBarHeight.value = 50 + safeBottom
+  return 50 + (sys.safeAreaInsets?.bottom || 0)
 })
 
-onShow(() => {
+function syncRoute() {
   const pages = getCurrentPages()
-  const route = pages[pages.length - 1]?.route || ''
-  isMusicTab.value = route.includes('pages/music')
-})
+  currentRoute.value = pages[pages.length - 1]?.route || ''
+}
+
+onMounted(syncRoute)
+onShow(syncRoute)
 
 const coverStyle = computed(() => {
   const cover = musicStore.currentSong?.cover
@@ -67,12 +79,7 @@ function playNext() {
 }
 
 function onTap() {
-  if (!isMusicTab.value) {
-    uni.switchTab({ url: '/pages/music/index' })
-  }
-  else {
-    uni.navigateTo({ url: '/pages-sub/music-player/index' })
-  }
+  uni.navigateTo({ url: '/pages-sub/music-player/index' })
 }
 </script>
 

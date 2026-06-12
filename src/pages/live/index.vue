@@ -145,7 +145,7 @@ definePage({
 const iptvStore = useIptvStore()
 const channelStore = useChannelStore()
 
-const statusBarHeight = ref(uni.getSystemInfoSync().statusBarHeight || 0)
+const { statusBarHeight } = useStatusBar()
 const loading = ref(false)
 const activeGroup = ref('')
 const playingChannelId = ref('')

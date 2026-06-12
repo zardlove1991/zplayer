@@ -1,0 +1,177 @@
+import type { IMusicAdapter, MusicSong } from './types'
+import { UA_PC } from './types'
+import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
+
+const LINUX_API = 'http://music.163.com/api/linux/forward'
+const DOWNLOAD_WEAPI = 'http://music.163.com/weapi/song/enhance/player/url'
+const DOWNLOAD_EAPI = 'https://interface3.music.163.com/eapi/song/enhance/player/url/v1'
+const LYRIC_API = 'https://music.163.com/weapi/song/lyric'
+const SONG_DETAIL_API = 'https://music.163.com/weapi/v1/song/detail'
+const PLAYLIST_DETAIL_API = 'https://music.163.com/weapi/v6/playlist/detail'
+const REFERER = 'http://music.163.com/'
+
+function proxyUrl(url: string): string {
+  // #ifdef H5
+  return `/__proxy/${url}`
+  // #endif
+  // #ifndef H5
+  return url
+  // #endif
+}
+
+function randomIP(): string {
+  return `${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`
+}
+
+export class NeteaseAdapter implements IMusicAdapter {
+  readonly source = 'netease'
+
+  getDisplayName(): string {
+    return '网易云音乐'
+  }
+
+  private buildHeaders(): Record<string, string> {
+    return {
+      'User-Agent': UA_PC,
+      'Referer': REFERER,
+      'X-Real-IP': randomIP(),
+      'X-Forwarded-For': randomIP(),
+    }
+  }
+
+  private postRequest<T>(url: string, body: string, headers: Record<string, string>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      uni.request({
+        url: proxyUrl(url),
+        method: 'POST',
+        data: body,
+        header: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+        success: (res) => {
+          if (res.statusCode >= 200 && res.statusCode < 300)
+            resolve(res.data as T)
+          else
+            reject(new Error(`HTTP ${res.statusCode}`))
+        },
+        fail: err => reject(err),
+      })
+    })
+  }
+
+  private parseSong(s: any): MusicSong {
+    return {
+      id: String(s.id),
+      title: s.name || '',
+      artist: s.ar?.map((a: any) => a.name).join(',') || '',
+      album: s.al?.name || '',
+      cover: s.al?.picUrl || '',
+      duration: Math.floor((s.dt || 0) / 1000),
+      source: 'netease',
+      fee: s.fee,
+    }
+  }
+
+  async search(keyword: string): Promise<MusicSong[]> {
+    const innerParams = {
+      method: 'POST',
+      url: 'http://music.163.com/api/cloudsearch/pc',
+      params: { s: keyword, type: 1, offset: 0, limit: 30 },
+    }
+    const eparams = encryptLinux(JSON.stringify(innerParams))
+    const body = `eparams=${encodeURIComponent(eparams)}`
+    const data = await this.postRequest<any>(LINUX_API, body, this.buildHeaders())
+    const songs = data?.result?.songs
+    if (!Array.isArray(songs)) return []
+    return songs.map((s: any) => this.parseSong(s))
+  }
+
+  async getStreamUrl(songId: string): Promise<string> {
+    const bitrates = [320000, 192000, 128000]
+    for (const br of bitrates) {
+      try {
+        const url = await this.getWeApiDownloadUrl(songId, br)
+        if (url) return url
+      }
+      catch {}
+    }
+
+    try {
+      const url = await this.getEAPIDownloadUrl(songId, 'standard')
+      if (url) return url
+    }
+    catch {}
+
+    throw new Error('无法获取播放地址')
+  }
+
+  private async getWeApiDownloadUrl(songId: string, br: number): Promise<string | null> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({ ids: [songId], br }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    const data = await this.postRequest<any>(DOWNLOAD_WEAPI, body, this.buildHeaders())
+    return data?.data?.[0]?.url || null
+  }
+
+  private async getEAPIDownloadUrl(songId: string, quality: string): Promise<string | null> {
+    const headerJson = '{"os":"pc","appver":"","osver":"","deviceId":"pyncm!","requestId":"12345678"}'
+    const payload = JSON.stringify({
+      ids: [Number.parseInt(songId, 10)],
+      level: quality,
+      encodeType: 'flac',
+      header: headerJson,
+    })
+    const eparams = encryptEApi(DOWNLOAD_EAPI, payload)
+    const body = `params=${encodeURIComponent(eparams)}`
+    try {
+      const data = await this.postRequest<any>(DOWNLOAD_EAPI, body, this.buildHeaders())
+      return data?.data?.[0]?.url || null
+    }
+    catch {
+      return null
+    }
+  }
+
+  async getLyrics(songId: string): Promise<string> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      csrf_token: '',
+      id: songId,
+      lv: -1,
+      tv: -1,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    try {
+      const data = await this.postRequest<any>(LYRIC_API, body, this.buildHeaders())
+      return data?.lrc?.lyric || ''
+    }
+    catch {
+      return ''
+    }
+  }
+
+  async getSongById(id: string): Promise<MusicSong> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({ ids: [id] }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    try {
+      const data = await this.postRequest<any>(SONG_DETAIL_API, body, this.buildHeaders())
+      const songs = data?.songs
+      if (songs?.[0]) return this.parseSong(songs[0])
+    }
+    catch {}
+    return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'netease' }
+  }
+
+  async getHotSongs(limit = 30): Promise<MusicSong[]> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      id: '3778678',
+      n: limit,
+      s: 0,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    try {
+      const data = await this.postRequest<any>(PLAYLIST_DETAIL_API, body, this.buildHeaders())
+      const tracks = data?.playlist?.tracks || data?.songs || []
+      return tracks.slice(0, limit).map((s: any) => this.parseSong(s))
+    }
+    catch {
+      return []
+    }
+  }
+}

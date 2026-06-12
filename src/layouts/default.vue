@@ -1,3 +1,7 @@
+<script lang="ts" setup>
+const isMusicEnabled = !!(__MUSIC__)
+</script>
+
 <script lang="ts">
 export default {
   options: {
@@ -10,4 +14,5 @@ export default {
 
 <template>
   <slot />
+  <MiniPlayer v-if="isMusicEnabled" />
 </template>

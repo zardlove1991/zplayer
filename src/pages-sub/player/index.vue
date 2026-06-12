@@ -135,7 +135,7 @@ const videoRef = ref<any>(null);
 const videoReady = ref(false);
 const hlsMuted = ref(false);
 // 状态栏高度：custom 导航栏模式下需要手动给 .player-page 顶部留出 status bar 空间
-const statusBarHeight = ref(uni.getSystemInfoSync().statusBarHeight || 0);
+const { statusBarHeight } = useStatusBar();
 let lastSaveTime = 0;
 
 async function detectVideoType(url: string): Promise<string> {

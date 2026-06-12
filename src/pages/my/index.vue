@@ -1,7 +1,6 @@
 <template>
   <view class="my-page">
-    <view class="my-header">
-      <text class="my-title">我的</text>
+    <view class="my-header" :style="{ paddingTop: `${statusBarHeight + 12}px` }">
     </view>
 
     <view class="section">
@@ -56,6 +55,19 @@
           <text class="setting-val-text">{{ currentThemeColor.name }}</text>
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
+      </view>
+    </view>
+
+    <view v-if="isMusicEnabled" class="section">
+      <view class="section-bar">
+        <text class="section-label">功能</text>
+      </view>
+      <view class="setting-row" @tap="goToMusic">
+        <view class="setting-label-with-icon">
+          <wd-icon name="note" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">音乐</text>
+        </view>
+        <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
       </view>
     </view>
 
@@ -136,6 +148,8 @@ const siteStore = useSiteStore();
 const playerStore = usePlayerStore();
 const novelBookshelfStore = useNovelBookshelfStore();
 const novelBookCount = computed(() => novelBookshelfStore.bookCount);
+const isMusicEnabled = !!(__MUSIC__);
+const { statusBarHeight } = useStatusBar();
 const {
   currentThemeColor,
   showThemeColorSheet,
@@ -152,6 +166,10 @@ function goToSourceEdit(site?: Site) {
 
 function goToNovel() {
   uni.navigateTo({ url: '/pages-sub/novel-home/index' });
+}
+
+function goToMusic() {
+  if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
 }
 
 function switchSite(id: string) {
@@ -187,7 +205,7 @@ function handleThemeColorSelect(option: ThemeColorOption) {
 }
 
 .my-header {
-  padding: 60rpx 32rpx 20rpx;
+  padding: 12rpx 32rpx 20rpx;
 }
 
 .my-title {
@@ -321,6 +339,12 @@ function handleThemeColorSelect(option: ThemeColorOption) {
 .setting-val-text {
   font-size: 26rpx;
   color: var(--zy-text-secondary);
+}
+
+.setting-label-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
 }
 
 .setting-val-dim {

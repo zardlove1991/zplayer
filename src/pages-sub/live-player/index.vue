@@ -126,7 +126,7 @@ definePage({
 const playerStore = usePlayerStore()
 const channelStore = useChannelStore()
 
-const statusBarHeight = ref(uni.getSystemInfoSync().statusBarHeight || 0)
+const { statusBarHeight } = useStatusBar()
 const channelName = ref('')
 const channelId = ref('')
 const channelGroup = ref('')

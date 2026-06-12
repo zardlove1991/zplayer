@@ -1,10 +1,59 @@
+<script setup lang="ts">
+import { useMusic } from '@/composables/useMusic'
+import { findActiveLyricIndex, parseLyrics } from '@/composables/useMusicLyrics'
+import { formatTime } from '@/utils/format-time'
+
+definePage({
+  layout: 'default',
+  style: {
+    navigationStyle: 'custom',
+    navigationBarTitleText: '',
+  },
+})
+
+const { musicStore, togglePlay, playSong, seekTo } = useMusic()
+const { statusBarHeight } = useStatusBar()
+
+const swiperCurrent = shallowRef(0)
+
+function onSwiperChange(e: any) {
+  swiperCurrent.value = e.detail.current
+}
+
+const coverStyle = computed(() => {
+  const cover = musicStore.currentSong?.cover
+  return cover ? { backgroundImage: `url(${cover})` } : {}
+})
+
+const parsedLyrics = computed(() => parseLyrics(musicStore.lyricText))
+
+const activeLyricIdx = computed(() => findActiveLyricIndex(parsedLyrics.value, musicStore.currentTime))
+
+const activeLyricId = computed(() => activeLyricIdx.value < 0 ? '' : `lyric-${activeLyricIdx.value}`)
+
+const swipeHintText = computed(() => swiperCurrent.value === 0 ? '左滑查看歌词' : '右滑返回封面')
+
+function onSliderChange(e: any) {
+  seekTo(e.detail.value)
+}
+
+function playNext() {
+  const song = musicStore.next()
+  if (song) playSong(song)
+}
+
+function playPrev() {
+  const song = musicStore.prev()
+  if (song) playSong(song)
+}
+
+function goBack() {
+  uni.navigateBack({ delta: 1 })
+}
+</script>
+
 <template>
   <view class="player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
-    <!-- Ambient glow -->
-    <view class="ambient-glow" :class="{ breathing: musicStore.playing }">
-      <view class="glow-orb" :style="coverStyle" />
-    </view>
-
     <!-- Header -->
     <view class="player-header">
       <view class="back-btn" @tap="goBack">
@@ -28,8 +77,20 @@
       <!-- Slide 1: Cover disc -->
       <swiper-item>
         <view class="cover-area">
-          <view class="cover-disc" :class="{ spinning: musicStore.playing }">
-            <view class="cover-inner" :style="coverStyle" />
+          <view class="disc-wrapper">
+            <view class="tonearm" :class="{ playing: musicStore.playing }">
+              <view class="tonearm-pivot" />
+              <view class="tonearm-arm" />
+              <view class="tonearm-head" />
+            </view>
+            <view class="cover-disc" :class="{ spinning: musicStore.playing }">
+              <view class="cover-inner" :style="coverStyle" />
+              <view class="disc-groove disc-groove-1" />
+              <view class="disc-groove disc-groove-2" />
+              <view class="disc-groove disc-groove-3" />
+              <view class="disc-label" />
+              <view class="disc-chase-light" :class="{ spinning: musicStore.playing }" />
+            </view>
           </view>
         </view>
       </swiper-item>
@@ -46,7 +107,7 @@
             :key="idx"
             :id="`lyric-${idx}`"
             class="lyric-line"
-            :class="{ active: isLyricLineActive(idx) }"
+            :class="{ active: idx === activeLyricIdx }"
           >
             <text class="lyric-text">{{ line.text }}</text>
           </view>
@@ -57,7 +118,7 @@
 
     <!-- Swipe hint -->
     <view class="swipe-hint">
-      <text class="swipe-hint-text">{{ swiperCurrent === 0 ? '左滑查看歌词' : '右滑返回封面' }}</text>
+      <text class="swipe-hint-text">{{ swipeHintText }}</text>
     </view>
 
     <!-- Progress -->
@@ -90,140 +151,15 @@
   </view>
 </template>
 
-<script setup lang="ts">
-import { useMusic } from '@/composables/useMusic'
-
-definePage({
-  layout: 'default',
-  style: {
-    navigationStyle: 'custom',
-    navigationBarTitleText: '',
-  },
-})
-
-const { musicStore, togglePlay, playSong, seekTo } = useMusic()
-
-const statusBarHeight = ref(uni.getSystemInfoSync().statusBarHeight || 0)
-const swiperCurrent = ref(0)
-
-function onSwiperChange(e: any) {
-  swiperCurrent.value = e.detail.current
-}
-
-const coverStyle = computed(() => {
-  const cover = musicStore.currentSong?.cover
-  return cover ? { backgroundImage: `url(${cover})` } : {}
-})
-
-interface LyricLine {
-  time: number
-  text: string
-}
-
-const parsedLyrics = computed<LyricLine[]>(() => {
-  const raw = musicStore.lyricText
-  if (!raw) return []
-  const lines: LyricLine[] = []
-  for (const line of raw.split('\n')) {
-    const match = line.match(/^\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/)
-    if (match) {
-      const time = Number(match[1]) * 60 + Number(match[2]) + Number(match[3]) / (match[3].length === 3 ? 1000 : 100)
-      lines.push({ time, text: match[4].trim() })
-    }
-  }
-  return lines
-})
-
-const activeLyricIdx = computed(() => {
-  const t = musicStore.currentTime
-  let idx = -1
-  for (let i = 0; i < parsedLyrics.value.length; i++) {
-    if (parsedLyrics.value[i].time <= t) idx = i
-    else break
-  }
-  return idx
-})
-
-const activeLyricId = computed(() => {
-  if (activeLyricIdx.value < 0) return ''
-  return `lyric-${activeLyricIdx.value}`
-})
-
-function isLyricLineActive(idx: number): boolean {
-  return idx === activeLyricIdx.value
-}
-
-function onSliderChange(e: any) {
-  seekTo(e.detail.value)
-}
-
-function playNext() {
-  const song = musicStore.next()
-  if (song) playSong(song)
-}
-
-function playPrev() {
-  const song = musicStore.prev()
-  if (song) playSong(song)
-}
-
-function goBack() {
-  uni.navigateBack({ delta: 1 })
-}
-
-function formatTime(secs: number): string {
-  if (!secs || secs <= 0) return '0:00'
-  const m = Math.floor(secs / 60)
-  const s = Math.floor(secs % 60)
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-</script>
-
 <style lang="scss" scoped>
 .player-page {
   height: 100vh;
   background: var(--zy-bg);
   display: flex;
   flex-direction: column;
-  position: relative;
-  overflow: hidden;
 }
 
-/* Ambient glow */
-.ambient-glow {
-  position: absolute;
-  top: 25%;
-  left: 50%;
-  width: 500rpx;
-  height: 500rpx;
-  margin-left: -250rpx;
-  opacity: 0.2;
-  pointer-events: none;
-  z-index: 0;
-
-  &.breathing {
-    animation: breathe 4s ease-in-out infinite;
-  }
-}
-
-.glow-orb {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background-size: cover;
-  background-position: center;
-  filter: blur(80rpx);
-}
-
-@keyframes breathe {
-  0%, 100% { opacity: 0.15; transform: scale(1); }
-  50% { opacity: 0.3; transform: scale(1.06); }
-}
-
-/* Header */
 .player-header {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -264,15 +200,11 @@ function formatTime(secs: number): string {
   white-space: nowrap;
 }
 
-/* Swiper: cover / lyrics */
 .swipe-area {
-  position: relative;
-  z-index: 1;
   flex: 1;
   min-height: 0;
 }
 
-/* Cover disc */
 .cover-area {
   height: 100%;
   display: flex;
@@ -280,18 +212,68 @@ function formatTime(secs: number): string {
   justify-content: center;
 }
 
-.cover-disc {
-  width: 440rpx;
-  height: 440rpx;
-  border-radius: 50%;
-  background: var(--zy-bg-card);
+.disc-wrapper {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow:
-    0 16rpx 48rpx rgba(0, 0, 0, 0.18),
-    0 0 100rpx rgba(0, 0, 0, 0.06);
-  border: 14rpx solid rgba(0, 0, 0, 0.03);
+}
+
+.tonearm {
+  position: absolute;
+  top: -20rpx;
+  right: 40rpx;
+  z-index: 2;
+  transform: rotate(-30deg);
+  transform-origin: 24rpx 24rpx;
+  transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+
+  &.playing {
+    transform: rotate(0deg);
+  }
+}
+
+.tonearm-pivot {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background: #555;
+  border: 4rpx solid #444;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.3);
+}
+
+.tonearm-arm {
+  position: absolute;
+  top: 40rpx;
+  left: 50%;
+  width: 8rpx;
+  height: 160rpx;
+  margin-left: -4rpx;
+  background: linear-gradient(to right, #888, #aaa, #888);
+  border-radius: 4rpx;
+}
+
+.tonearm-head {
+  position: absolute;
+  top: 194rpx;
+  left: 50%;
+  width: 16rpx;
+  height: 24rpx;
+  margin-left: -8rpx;
+  background: #666;
+  border-radius: 2rpx;
+}
+
+.cover-disc {
+  width: 400rpx;
+  height: 400rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle, #1a1a1a 0%, #111 30%, #0d0d0d 60%, #080808 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8rpx 32rpx rgba(0, 0, 0, 0.25);
+  position: relative;
   animation: spin 20s linear infinite;
   animation-play-state: paused;
 
@@ -301,12 +283,90 @@ function formatTime(secs: number): string {
 }
 
 .cover-inner {
-  width: 280rpx;
-  height: 280rpx;
+  width: 240rpx;
+  height: 240rpx;
   border-radius: 50%;
   background-size: cover;
   background-position: center;
-  background-color: var(--zy-bg-card-hover);
+  background-color: #333;
+  box-shadow: inset 0 0 16rpx rgba(0, 0, 0, 0.5);
+  z-index: 1;
+}
+
+.disc-groove {
+  position: absolute;
+  border-radius: 50%;
+  border: 1rpx solid rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+}
+
+.disc-groove-1 {
+  width: 300rpx;
+  height: 300rpx;
+  top: 50%;
+  left: 50%;
+  margin-top: -150rpx;
+  margin-left: -150rpx;
+}
+
+.disc-groove-2 {
+  width: 340rpx;
+  height: 340rpx;
+  top: 50%;
+  left: 50%;
+  margin-top: -170rpx;
+  margin-left: -170rpx;
+}
+
+.disc-groove-3 {
+  width: 370rpx;
+  height: 370rpx;
+  top: 50%;
+  left: 50%;
+  margin-top: -185rpx;
+  margin-left: -185rpx;
+}
+
+.disc-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24rpx;
+  height: 24rpx;
+  margin-top: -12rpx;
+  margin-left: -12rpx;
+  border-radius: 50%;
+  background: #2a2a2a;
+  border: 2rpx solid #444;
+  z-index: 2;
+}
+
+.disc-chase-light {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 200deg,
+    rgba(255, 255, 255, 0.06) 240deg,
+    rgba(255, 255, 255, 0.18) 300deg,
+    rgba(255, 255, 255, 0.06) 340deg,
+    transparent 360deg
+  );
+  animation: chase-spin 8s linear infinite;
+  animation-play-state: paused;
+  z-index: 3;
+  pointer-events: none;
+
+  &.spinning {
+    animation-play-state: running;
+  }
+}
+
+@keyframes chase-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 @keyframes spin {
@@ -314,7 +374,6 @@ function formatTime(secs: number): string {
   to { transform: rotate(360deg); }
 }
 
-/* Lyrics scroll */
 .lyrics-scroll {
   height: 100%;
 }
@@ -338,10 +397,10 @@ function formatTime(secs: number): string {
 }
 
 .lyric-line {
-  padding: 16rpx 48rpx;
+  padding: 14rpx 64rpx;
   text-align: center;
-  opacity: 0.35;
-  transition: opacity 0.4s;
+  opacity: 0.3;
+  transition: opacity 0.3s;
 
   &.active {
     opacity: 1;
@@ -349,21 +408,18 @@ function formatTime(secs: number): string {
 }
 
 .lyric-text {
-  font-size: 30rpx;
+  font-size: 28rpx;
   color: var(--zy-text);
   line-height: 1.6;
 }
 
 .lyric-line.active .lyric-text {
   color: var(--zy-accent);
-  font-size: 34rpx;
+  font-size: 32rpx;
   font-weight: 600;
 }
 
-/* Swipe hint */
 .swipe-hint {
-  position: relative;
-  z-index: 1;
   text-align: center;
   padding: 8rpx 0 4rpx;
 }
@@ -374,10 +430,7 @@ function formatTime(secs: number): string {
   opacity: 0.6;
 }
 
-/* Progress */
 .progress-area {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   padding: 0 48rpx;
@@ -396,10 +449,7 @@ function formatTime(secs: number): string {
   margin: 0 8rpx;
 }
 
-/* Controls */
 .controls-area {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;

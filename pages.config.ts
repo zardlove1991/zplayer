@@ -23,7 +23,6 @@ export default defineUniPages({
     list: [
       { pagePath: 'pages/index/index' },
       { pagePath: 'pages/favorites/index' },
-      { pagePath: 'pages/music/index' },
       { pagePath: 'pages/live/index' },
       { pagePath: 'pages/my/index' },
     ],

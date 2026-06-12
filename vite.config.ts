@@ -6,6 +6,7 @@ import UniHelperManifest from '@uni-helper/vite-plugin-uni-manifest'
 import UniHelperPages from '@uni-helper/vite-plugin-uni-pages'
 import AutoImport from 'unplugin-auto-import/vite'
 import { readFileSync } from 'node:fs'
+import { loadEnv } from 'vite'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
 
@@ -31,9 +32,16 @@ function corsProxyPlugin(): Plugin {
             forwardHeaders['Referer'] = 'https://www.bilibili.com'
             forwardHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
+          let reqBody: Buffer | undefined
+          if (req.method !== 'GET' && req.method !== 'HEAD') {
+            const chunks: Uint8Array[] = []
+            for await (const chunk of req) chunks.push(chunk)
+            reqBody = Buffer.concat(chunks)
+          }
           const resp = await fetch(targetUrl, {
             method: req.method || 'GET',
             headers: forwardHeaders,
+            body: reqBody as unknown as BodyInit,
           })
           res.setHeader('Access-Control-Allow-Origin', '*')
           res.setHeader('Access-Control-Allow-Methods', '*')
@@ -42,8 +50,8 @@ function corsProxyPlugin(): Plugin {
             if (!['content-encoding', 'content-length'].includes(k)) res.setHeader(k, v)
           })
           res.statusCode = resp.status
-          const body = await resp.arrayBuffer()
-          res.end(Buffer.from(body))
+          const respBody = await resp.arrayBuffer()
+          res.end(Buffer.from(respBody))
         }
         catch (e: any) {
           res.statusCode = 502
@@ -72,10 +80,14 @@ function inlineZPagingI18n(): Plugin {
   }
 }
 
-export default async () => {
+export default async ({ mode }: { mode: string }) => {
   const UnoCSS = (await import('unocss/vite')).default
+  const env = loadEnv(mode, process.cwd(), '')
 
   return defineConfig({
+    define: {
+      __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
+    },
     plugins: [
       corsProxyPlugin(),
       inlineZPagingI18n(),

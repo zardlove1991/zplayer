@@ -1,6 +1,6 @@
 <template>
   <view class="fav-page">
-    <view class="fav-header">
+    <view class="fav-header" :style="{ paddingTop: `${statusBarHeight + 12}px` }">
       <text class="fav-title">{{ activeTab === 0 ? '收藏' : '历史' }}</text>
       <view class="tab-switch">
         <view class="tab-btn" :class="{ active: activeTab === 0 }" @tap="activeTab = 0">
@@ -78,6 +78,7 @@ import { useSiteStore } from '@/stores/site';
 const siteStore = useSiteStore();
 const favoriteStore = useFavoriteStore();
 const historyStore = useHistoryStore();
+const { statusBarHeight } = useStatusBar();
 
 const activeTab = ref(0);
 
@@ -145,7 +146,7 @@ function clearAllHistory() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 60rpx 32rpx 20rpx;
+  padding: 12rpx 32rpx 20rpx;
 }
 
 .fav-title {
