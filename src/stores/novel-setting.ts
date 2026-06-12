@@ -1,0 +1,54 @@
+/**
+ * Novel reader settings store — reader display preferences.
+ *
+ * Follows the same pattern as stores/player.ts:
+ *   - Flat ref state for each setting
+ *   - persist: true
+ */
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+
+export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'green'
+export type TurnPageType = 'cover' | 'transition' | 'none'
+
+export const READER_THEMES: Array<{ value: ReaderTheme, label: string }> = [
+  { value: 'light', label: '默认' },
+  { value: 'sepia', label: '护眼' },
+  { value: 'dark', label: '夜间' },
+  { value: 'green', label: '羊皮纸' },
+]
+
+export const FONT_SIZE_OPTIONS = [14, 16, 18, 20, 22, 24, 28, 32]
+export const LINE_HEIGHT_OPTIONS = [1.5, 1.6, 1.8, 2.0, 2.2, 2.4]
+
+export const useNovelSettingStore = defineStore('novel-setting', () => {
+  // Reader display
+  const fontSize = ref(18)
+  const lineHeight = ref(1.8)
+  const readerTheme = ref<ReaderTheme>('light')
+  const turnPageType = ref<TurnPageType>('cover')
+
+  // Behavior
+  const autoLoadNext = ref(true)
+
+  // Search defaults
+  const lastSearchKeyword = ref('')
+
+  const currentFontSizeLabel = computed(() => `${fontSize.value}px`)
+  const currentLineHeightLabel = computed(() => `${lineHeight.value.toFixed(1)}`)
+  const currentThemeLabel = computed(() => READER_THEMES.find(t => t.value === readerTheme.value)?.label || '默认')
+
+  return {
+    fontSize,
+    lineHeight,
+    readerTheme,
+    turnPageType,
+    autoLoadNext,
+    lastSearchKeyword,
+    currentFontSizeLabel,
+    currentLineHeightLabel,
+    currentThemeLabel,
+  }
+}, {
+  persist: true,
+})

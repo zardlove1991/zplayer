@@ -1,0 +1,1238 @@
+<script setup lang="ts">
+/**
+ * Novel Reader Page
+ *
+ * Full-screen immersive reading experience with:
+ *   - Canvas-based text pagination (via renderjs bridge)
+ *   - Three page-turn animations (cover / transition / none)
+ *   - Touch gesture navigation (swipe + tap zones)
+ *   - Four reader themes (light / sepia / dark / green)
+ *   - Font size / line height adjustment
+ *   - Page-level bookmarks
+ *   - Auto-load next chapter
+ *   - Progress tracking
+ */
+import { paginate, type Page, type Bookmark } from '@/composables/novel-reader-engine'
+import { getNovelBookDetail, getNovelChapterContent } from '@/composables/useNovel'
+import type { NovelBook } from '@/adapters/novel/types'
+import { useNovelHistoryStore } from '@/stores/novel-history'
+import { useNovelBookshelfStore } from '@/stores/novel-bookshelf'
+import { useNovelSettingStore, type ReaderTheme, type TurnPageType } from '@/stores/novel-setting'
+
+definePage({
+  style: {
+    navigationBarTitleText: '',
+    navigationStyle: 'custom',
+  },
+})
+
+const historyStore = useNovelHistoryStore()
+const bookshelfStore = useNovelBookshelfStore()
+const settingStore = useNovelSettingStore()
+
+// ─── System info ────────────────────────────────────────────
+
+const sysInfo = uni.getSystemInfoSync()
+const statusBarHeight = sysInfo.statusBarHeight || 0
+const screenWidth = sysInfo.windowWidth || sysInfo.screenWidth || 375
+const screenHeight = sysInfo.windowHeight || sysInfo.screenHeight || 667
+
+// ─── Route params ───────────────────────────────────────────
+
+const site = ref('')
+const bookId = ref('')
+const startChapterIndex = ref(0)
+const startPageIndex = ref(0)
+
+// ─── Book data ──────────────────────────────────────────────
+
+const book = ref<NovelBook | null>(null)
+const loading = ref(true)
+const loadingChapter = ref(false)
+
+// ─── Chapter state ──────────────────────────────────────────
+
+const currentChapterIndex = ref(0)
+const chapterContent = ref('')
+const chapterPages = ref<Page[]>([])
+const currentPageIndex = ref(0)
+
+// ─── Preload cache ──────────────────────────────────────────
+
+const chapterCache = new Map<number, { content: string; pages: Page[] }>()
+const MAX_PERSIST_CHAPTERS = 20
+const PRELOAD_RANGE = 2
+
+// ─── UI state ───────────────────────────────────────────────
+
+const showMenu = ref(false)
+const showSettings = ref(false)
+const showSourceSwitch = ref(false)
+
+// ─── Touch state ────────────────────────────────────────────
+
+let touchStartX = 0
+let touchStartY = 0
+let touchDeltaX = 0
+let isSwiping = false
+
+// ─── Page animation ─────────────────────────────────────────
+
+const pageTransforms = ref([
+  { transform: '-100%', transition: '', zIndex: 1 }, // prev
+  { transform: '0', transition: '', zIndex: 2 }, // current
+  { transform: '100%', transition: '', zIndex: 3 }, // next
+])
+
+// ─── Bookmarks ──────────────────────────────────────────────
+
+const bookmarks = ref<Bookmark[]>([])
+
+function loadBookmarks() {
+  try {
+    const raw = uni.getStorageSync(getBookmarkKey())
+    if (raw) bookmarks.value = JSON.parse(raw)
+  }
+  catch {}
+}
+
+function saveBookmarks() {
+  uni.setStorageSync(getBookmarkKey(), JSON.stringify(bookmarks.value))
+}
+
+function toggleBookmark() {
+  if (!book.value) return
+  const idx = bookmarks.value.findIndex(
+    b => b.chapterIndex === currentChapterIndex.value && b.pageIndex === currentPageIndex.value,
+  )
+  if (idx > -1) {
+    bookmarks.value.splice(idx, 1)
+  }
+  else {
+    bookmarks.value.push({
+      chapterIndex: currentChapterIndex.value,
+      pageIndex: currentPageIndex.value,
+      title: book.value.chapters[currentChapterIndex.value]?.title || '',
+      time: new Date().toLocaleString(),
+    })
+  }
+  saveBookmarks()
+}
+
+const isBookmarked = computed(() =>
+  bookmarks.value.some(
+    b => b.chapterIndex === currentChapterIndex.value && b.pageIndex === currentPageIndex.value,
+  ),
+)
+
+function getBookmarkKey(): string {
+  return `__novel_marks_${site.value}_${bookId.value}`
+}
+
+// ─── Reader themes ──────────────────────────────────────────
+
+const THEMES: Record<ReaderTheme, { bg: string; text: string; menuBg: string; menuText: string; name: string }> = {
+  light: { bg: '#FFFFFF', text: '#333333', menuBg: '#F8F8F8', menuText: '#333333', name: '默认' },
+  sepia: { bg: '#F5EDDF', text: '#5B4636', menuBg: '#EDE5D5', menuText: '#5B4636', name: '护眼' },
+  dark: { bg: '#1A1A2E', text: '#B0B0B0', menuBg: '#16213E', menuText: '#B0B0B0', name: '夜间' },
+  green: { bg: '#CCE8CF', text: '#2B4C2B', menuBg: '#B5D6B8', menuText: '#2B4C2B', name: '羊皮纸' },
+}
+
+const currentTheme = computed(() => THEMES[settingStore.readerTheme])
+
+// ─── Book option for renderjs ───────────────────────────────
+
+const bookOption = computed(() => ({
+  fontSize: settingStore.fontSize,
+  lineHeight: settingStore.lineHeight,
+  titleSize: Math.round(settingStore.fontSize * 1.3),
+  lrPadding: 24,
+  topPadding: 12,
+  bottomPadding: 32,
+  infoHeight: 30,
+  pGap: settingStore.fontSize * 0.75,
+  fontFamily: 'PingFang SC, sans-serif',
+  indent: 2,
+}))
+
+// ─── Payload for renderjs ───────────────────────────────────
+
+let paginateId = 0
+
+const renderjsPayload = computed(() => {
+  if (!chapterContent.value) return {}
+  paginateId++
+  return {
+    id: paginateId,
+    data: {
+      content: chapterContent.value,
+      title: book.value?.chapters[currentChapterIndex.value]?.title || '',
+    },
+    options: {
+      pageWidth: screenWidth,
+      pageHeight: screenHeight,
+      statusBarHeight,
+      bookOption: bookOption.value,
+    },
+  }
+})
+
+// ─── H5 direct pagination (renderjs is APP-only) ────────────
+
+const isH5 = typeof window !== 'undefined' && typeof document !== 'undefined'
+
+function runPaginateDirect(content: string, title: string) {
+  if (!isH5) return
+  const opts = bookOption.value
+  const width = screenWidth - opts.lrPadding * 2
+  const height = screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight * 2
+
+  try {
+    const pages = paginate(content, {
+      width,
+      height,
+      fontSize: opts.fontSize,
+      lineHeight: opts.lineHeight,
+      title,
+      titleSize: opts.titleSize,
+      titleLineHeight: 1.5,
+      titleWeight: '500',
+      pGap: opts.pGap,
+      titleGap: opts.pGap,
+      fontFamily: opts.fontFamily || 'PingFang SC, sans-serif',
+      indent: opts.indent || 2,
+    })
+    chapterPages.value = pages
+    loadingChapter.value = false
+    chapterCache.set(currentChapterIndex.value, { content, pages })
+    preloadAdjacentChapters()
+  }
+  catch (e: any) {
+    console.error('[H5 paginate error]', e)
+    uni.showToast({ title: '排版失败', icon: 'none' })
+    loadingChapter.value = false
+  }
+}
+
+// ─── Renderjs callback (APP-only) ──────────────────────────
+
+function onPaginated(result: { id: number; pages: Page[]; error?: string }) {
+  if (result.id !== paginateId) return // stale result
+
+  if (result.error) {
+    uni.showToast({ title: '排版失败', icon: 'none' })
+    return
+  }
+
+  chapterPages.value = result.pages
+  loadingChapter.value = false
+
+  // Cache this chapter's pages
+  chapterCache.set(currentChapterIndex.value, {
+    content: chapterContent.value,
+    pages: result.pages,
+  })
+
+  // Trigger preloading of adjacent chapters
+  preloadAdjacentChapters()
+}
+
+// ─── Chapter loading ────────────────────────────────────────
+
+async function loadBook() {
+  const pages = getCurrentPages()
+  const current = pages[pages.length - 1] as any
+  const opts = current?.options || current?.$page?.options
+
+  site.value = opts?.site || ''
+  bookId.value = opts?.bookId || ''
+  startChapterIndex.value = Number(opts?.chapter || '0')
+  startPageIndex.value = Number(opts?.page || '0')
+
+  if (!site.value || !bookId.value) {
+    uni.showToast({ title: '参数错误', icon: 'none' })
+    return
+  }
+
+  loading.value = true
+  try {
+    book.value = await getNovelBookDetail(site.value, bookId.value)
+    loadBookmarks()
+    await loadChapter(startChapterIndex.value, startPageIndex.value)
+  }
+  catch (e: any) {
+    uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
+  }
+  finally {
+    loading.value = false
+  }
+}
+
+async function loadChapter(chapterIndex: number, pageIndex = 0) {
+  if (!book.value) return
+  const chapter = book.value.chapters[chapterIndex]
+  if (!chapter) return
+
+  currentChapterIndex.value = chapterIndex
+  loadingChapter.value = true
+
+  // Check cache
+  const cached = chapterCache.get(chapterIndex)
+  if (cached) {
+    chapterContent.value = cached.content
+    chapterPages.value = cached.pages
+    currentPageIndex.value = Math.min(pageIndex, cached.pages.length - 1)
+    loadingChapter.value = false
+    resetPageTransforms()
+    saveProgress()
+    return
+  }
+
+  try {
+    const content = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+    chapterContent.value = content
+    currentPageIndex.value = pageIndex
+
+    // #ifdef H5
+    // H5 does not support renderjs — paginate directly
+    runPaginateDirect(content, book.value?.chapters[chapterIndex]?.title || '')
+    // #endif
+    // Pages will be set by renderjs callback on APP
+  }
+  catch (e: any) {
+    uni.showToast({ title: e?.message || '加载章节失败', icon: 'none' })
+    loadingChapter.value = false
+  }
+}
+
+async function preloadAdjacentChapters() {
+  if (!book.value) return
+  const indices = []
+  for (let i = 1; i <= PRELOAD_RANGE; i++) {
+    if (currentChapterIndex.value + i < book.value.chapters.length) indices.push(currentChapterIndex.value + i)
+    if (currentChapterIndex.value - i >= 0) indices.push(currentChapterIndex.value - i)
+  }
+
+  for (const idx of indices) {
+    if (chapterCache.has(idx)) continue
+    const chapter = book.value.chapters[idx]
+    if (!chapter) continue
+
+    try {
+      const content = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+      // On H5, paginate directly for preload too
+      if (isH5) {
+        const opts = bookOption.value
+        const width = screenWidth - opts.lrPadding * 2
+        const height = screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight * 2
+        const pages = paginate(content, {
+          width, height,
+          fontSize: opts.fontSize,
+          lineHeight: opts.lineHeight,
+          title: chapter.title || '',
+          titleSize: opts.titleSize,
+          titleLineHeight: 1.5,
+          titleWeight: '500',
+          pGap: opts.pGap,
+          titleGap: opts.pGap,
+          fontFamily: opts.fontFamily || 'PingFang SC, sans-serif',
+          indent: opts.indent || 2,
+        })
+        chapterCache.set(idx, { content, pages })
+      }
+      else {
+        // APP: renderjs will paginate when the chapter is actually loaded
+        chapterCache.set(idx, { content, pages: [] })
+      }
+    }
+    catch {
+      // Silent fail for preload
+    }
+  }
+}
+
+// ─── Page navigation ────────────────────────────────────────
+
+function goNextPage() {
+  if (loadingChapter.value) return
+
+  if (currentPageIndex.value < chapterPages.value.length - 1) {
+    animateFlip('next')
+    currentPageIndex.value++
+    resetPageTransformsAfterDelay()
+    saveProgress()
+  }
+  else if (settingStore.autoLoadNext && book.value && currentChapterIndex.value < book.value.chapters.length - 1) {
+    // Last page of chapter → load next chapter
+    loadChapter(currentChapterIndex.value + 1, 0)
+  }
+}
+
+function goPrevPage() {
+  if (loadingChapter.value) return
+
+  if (currentPageIndex.value > 0) {
+    animateFlip('prev')
+    currentPageIndex.value--
+    resetPageTransformsAfterDelay()
+    saveProgress()
+  }
+  else if (book.value && currentChapterIndex.value > 0) {
+    // First page of chapter → load prev chapter (last page)
+    loadChapter(currentChapterIndex.value - 1)
+  }
+}
+
+function goNextChapter() {
+  if (!book.value || currentChapterIndex.value >= book.value.chapters.length - 1) return
+  loadChapter(currentChapterIndex.value + 1, 0)
+}
+
+function goPrevChapter() {
+  if (!book.value || currentChapterIndex.value <= 0) return
+  loadChapter(currentChapterIndex.value - 1)
+}
+
+// ─── Page flip animation ────────────────────────────────────
+
+const turnType = computed<TurnPageType>(() => settingStore.turnPageType)
+
+function setTurnType(type: TurnPageType) {
+  settingStore.turnPageType = type
+}
+
+function animateFlip(direction: 'next' | 'prev') {
+  const duration = '0.3s'
+
+  if (turnType.value === 'none') return
+
+  if (direction === 'next') {
+    if (turnType.value === 'cover') {
+      // Next page slides in from right
+      pageTransforms.value = [
+        { transform: '-100%', transition: '', zIndex: 1 },
+        { transform: '0', transition: `transform ${duration} ease`, zIndex: 1 },
+        { transform: '0', transition: `transform ${duration} ease`, zIndex: 2 },
+      ]
+    }
+    else {
+      // transition: both pages slide
+      pageTransforms.value = [
+        { transform: '-100%', transition: '', zIndex: 1 },
+        { transform: '-100%', transition: `transform ${duration} ease`, zIndex: 1 },
+        { transform: '0', transition: `transform ${duration} ease`, zIndex: 2 },
+      ]
+    }
+  }
+  else {
+    if (turnType.value === 'cover') {
+      // Current slides right to reveal prev
+      pageTransforms.value = [
+        { transform: '0', transition: `transform ${duration} ease`, zIndex: 2 },
+        { transform: '100%', transition: `transform ${duration} ease`, zIndex: 1 },
+        { transform: '100%', transition: '', zIndex: 1 },
+      ]
+    }
+    else {
+      pageTransforms.value = [
+        { transform: '0', transition: `transform ${duration} ease`, zIndex: 2 },
+        { transform: '0', transition: `transform ${duration} ease`, zIndex: 1 },
+        { transform: '100%', transition: '', zIndex: 1 },
+      ]
+    }
+  }
+}
+
+function resetPageTransforms() {
+  pageTransforms.value = [
+    { transform: '-100%', transition: '', zIndex: 1 },
+    { transform: '0', transition: '', zIndex: 2 },
+    { transform: '100%', transition: '', zIndex: 3 },
+  ]
+}
+
+function resetPageTransformsAfterDelay() {
+  setTimeout(resetPageTransforms, 350)
+}
+
+// ─── Touch handling ─────────────────────────────────────────
+
+function onTouchStart(e: TouchEvent) {
+  if (showMenu.value || showSettings.value) {
+    showMenu.value = false
+    showSettings.value = false
+    return
+  }
+
+  const touch = e.touches[0]
+  touchStartX = touch.clientX
+  touchStartY = touch.clientY
+  touchDeltaX = 0
+  isSwiping = false
+}
+
+function onTouchMove(e: TouchEvent) {
+  const touch = e.touches[0]
+  touchDeltaX = touch.clientX - touchStartX
+
+  if (Math.abs(touchDeltaX) > 10) {
+    isSwiping = true
+  }
+
+  // Real-time drag feedback
+  if (isSwiping && turnType.value !== 'none') {
+    const percent = (touchDeltaX / screenWidth) * 100
+    if (touchDeltaX < 0) {
+      // Dragging left (next page)
+      pageTransforms.value = [
+        { transform: '-100%', transition: 'none', zIndex: 1 },
+        { transform: '0', transition: 'none', zIndex: 1 },
+        { transform: `${percent}%`, transition: 'none', zIndex: 2 },
+      ]
+    }
+    else {
+      // Dragging right (prev page)
+      pageTransforms.value = [
+        { transform: `${-100 + percent}%`, transition: 'none', zIndex: 2 },
+        { transform: `${percent}%`, transition: 'none', zIndex: 1 },
+        { transform: '100%', transition: 'none', zIndex: 1 },
+      ]
+    }
+  }
+}
+
+function onTouchEnd() {
+  const threshold = screenWidth * 0.2
+
+  if (isSwiping) {
+    if (touchDeltaX < -threshold) {
+      goNextPage()
+    }
+    else if (touchDeltaX > threshold) {
+      goPrevPage()
+    }
+    else {
+      // Snap back
+      resetPageTransforms()
+    }
+  }
+  else {
+    // Tap — detect zone
+    const relX = touchStartX / screenWidth
+    if (relX > 0.3 && relX < 0.7) {
+      // Center tap → toggle menu
+      showMenu.value = !showMenu.value
+      showSettings.value = false
+    }
+    else if (relX <= 0.3) {
+      goPrevPage()
+    }
+    else {
+      goNextPage()
+    }
+  }
+
+  isSwiping = false
+  touchDeltaX = 0
+}
+
+// ─── Progress saving ────────────────────────────────────────
+
+function saveProgress() {
+  if (!book.value) return
+  historyStore.upsert({
+    site: book.value.site,
+    bookId: book.value.bookId,
+    title: book.value.title,
+    author: book.value.author,
+    description: book.value.description,
+    coverUrl: book.value.coverUrl,
+    latestChapter: book.value.chapters[book.value.chapters.length - 1]?.title,
+    sourceUrl: book.value.sourceUrl,
+    chapterId: book.value.chapters[currentChapterIndex.value]?.id || '',
+    chapterTitle: book.value.chapters[currentChapterIndex.value]?.title || '',
+    chapterIndex: currentChapterIndex.value,
+    totalChapters: book.value.chapters.length,
+  })
+}
+
+// ─── Menu actions ───────────────────────────────────────────
+
+function toggleMenu() {
+  showMenu.value = !showMenu.value
+  showSettings.value = false
+}
+
+function openSettings() {
+  showSettings.value = !showSettings.value
+}
+
+function goBack() {
+  saveProgress()
+  uni.navigateBack()
+}
+
+function goToCatalog() {
+  if (!book.value) return
+  const params = [
+    `site=${site.value}`,
+    `bookId=${encodeURIComponent(bookId.value)}`,
+    `chapter=${currentChapterIndex.value}`,
+    `page=${currentPageIndex.value}`,
+  ].join('&')
+  uni.navigateTo({ url: `/pages-sub/novel-catalog/index?${params}` })
+}
+
+function toggleShelf() {
+  if (!book.value) return
+  bookshelfStore.toggleBookmark({
+    site: book.value.site,
+    bookId: book.value.bookId,
+    title: book.value.title,
+    author: book.value.author,
+    description: book.value.description,
+    coverUrl: book.value.coverUrl,
+    latestChapter: book.value.chapters[book.value.chapters.length - 1]?.title,
+    sourceUrl: book.value.sourceUrl,
+  })
+}
+
+const isInShelf = computed(() =>
+  book.value ? bookshelfStore.isBookmarked(book.value.site, book.value.bookId) : false,
+)
+
+// ─── Display helpers ────────────────────────────────────────
+
+const chapterTitle = computed(() =>
+  book.value?.chapters[currentChapterIndex.value]?.title || '',
+)
+
+const pageInfo = computed(() => {
+  const total = chapterPages.value.length
+  if (!total) return ''
+  return `${currentPageIndex.value + 1}/${total}`
+})
+
+// ─── Font size control ──────────────────────────────────────
+
+function increaseFontSize() {
+  if (settingStore.fontSize < 32) {
+    settingStore.fontSize += 2
+    rePaginateCurrentChapter()
+  }
+}
+
+function decreaseFontSize() {
+  if (settingStore.fontSize > 14) {
+    settingStore.fontSize -= 2
+    rePaginateCurrentChapter()
+  }
+}
+
+function increaseLineHeight() {
+  const options = [1.5, 1.6, 1.8, 2.0, 2.2, 2.4]
+  const idx = options.indexOf(settingStore.lineHeight)
+  if (idx < options.length - 1) {
+    settingStore.lineHeight = options[idx + 1]
+    rePaginateCurrentChapter()
+  }
+}
+
+function decreaseLineHeight() {
+  const options = [1.5, 1.6, 1.8, 2.0, 2.2, 2.4]
+  const idx = options.indexOf(settingStore.lineHeight)
+  if (idx > 0) {
+    settingStore.lineHeight = options[idx - 1]
+    rePaginateCurrentChapter()
+  }
+}
+
+function setReaderTheme(theme: ReaderTheme) {
+  settingStore.readerTheme = theme
+}
+
+function rePaginateCurrentChapter() {
+  // Force re-pagination by clearing page cache and re-triggering renderjs
+  if (chapterCache.has(currentChapterIndex.value)) {
+    const cached = chapterCache.get(currentChapterIndex.value)!
+    cached.pages = [] // Force re-pagination
+  }
+  // Re-trigger by toggling content
+  const tmp = chapterContent.value
+  chapterContent.value = ''
+  nextTick(() => {
+    chapterContent.value = tmp
+  })
+}
+
+// ─── Listen for catalog page events ─────────────────────────
+
+onShow(() => {
+  // Check if catalog page set a target chapter
+  const targetChapter = uni.getStorageSync('__novel_catalog_target_chapter__')
+  if (targetChapter !== '' && targetChapter !== undefined) {
+    uni.removeStorageSync('__novel_catalog_target_chapter__')
+    const targetPage = uni.getStorageSync('__novel_catalog_target_page__') || 0
+    uni.removeStorageSync('__novel_catalog_target_page__')
+    loadChapter(Number(targetChapter), Number(targetPage))
+  }
+})
+
+// ─── Lifecycle ──────────────────────────────────────────────
+
+onLoad(() => {
+  loadBook()
+})
+
+onUnload(() => {
+  saveProgress()
+})
+</script>
+
+<template>
+  <view class="reader-page" :style="{ backgroundColor: currentTheme.bg }">
+    <!-- Renderjs bridge -->
+    <ReaderRenderjs :payload="renderjsPayload" @paginated="onPaginated" />
+
+    <!-- Loading overlay -->
+    <view v-if="loading || loadingChapter" class="loading-overlay" :style="{ backgroundColor: currentTheme.bg }">
+      <wd-loading />
+      <text class="loading-text" :style="{ color: currentTheme.text }">
+        {{ loading ? '加载中...' : '排版中...' }}
+      </text>
+    </view>
+
+    <!-- Content area -->
+    <view
+      class="content-area"
+      :style="{
+        paddingTop: statusBarHeight + 'px',
+        color: currentTheme.text,
+      }"
+      @touchstart="onTouchStart"
+      @touchmove.prevent="onTouchMove"
+      @touchend="onTouchEnd"
+    >
+      <!-- Three-page layout for flip animation -->
+      <view class="pages-container">
+        <!-- Previous page -->
+        <view
+          v-if="currentPageIndex > 0"
+          class="page-layer"
+          :style="{
+            transform: `translate3d(${pageTransforms[0].transform}, 0, 0)`,
+            transition: pageTransforms[0].transition,
+            zIndex: pageTransforms[0].zIndex,
+            backgroundColor: currentTheme.bg,
+          }"
+        >
+          <view class="page-inner">
+            <template v-for="(line, li) in chapterPages[currentPageIndex - 1]" :key="li">
+              <text
+                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
+                :style="{
+                  fontSize: line.isTitle ? bookOption.titleSize + 'px' : bookOption.fontSize + 'px',
+                  lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
+                  textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
+                  fontWeight: line.isTitle ? '500' : 'normal',
+                }"
+              >{{ line.text }}</text>
+            </template>
+          </view>
+        </view>
+
+        <!-- Current page -->
+        <view
+          class="page-layer page-current"
+          :style="{
+            transform: `translate3d(${pageTransforms[1].transform}, 0, 0)`,
+            transition: pageTransforms[1].transition,
+            zIndex: pageTransforms[1].zIndex,
+            backgroundColor: currentTheme.bg,
+          }"
+        >
+          <view class="page-inner">
+            <template v-for="(line, li) in chapterPages[currentPageIndex]" :key="li">
+              <text
+                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
+                :style="{
+                  fontSize: line.isTitle ? bookOption.titleSize + 'px' : bookOption.fontSize + 'px',
+                  lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
+                  textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
+                  fontWeight: line.isTitle ? '500' : 'normal',
+                }"
+              >{{ line.text }}</text>
+            </template>
+          </view>
+        </view>
+
+        <!-- Next page -->
+        <view
+          v-if="currentPageIndex < chapterPages.length - 1"
+          class="page-layer"
+          :style="{
+            transform: `translate3d(${pageTransforms[2].transform}, 0, 0)`,
+            transition: pageTransforms[2].transition,
+            zIndex: pageTransforms[2].zIndex,
+            backgroundColor: currentTheme.bg,
+          }"
+        >
+          <view class="page-inner">
+            <template v-for="(line, li) in chapterPages[currentPageIndex + 1]" :key="li">
+              <text
+                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
+                :style="{
+                  fontSize: line.isTitle ? bookOption.titleSize + 'px' : bookOption.fontSize + 'px',
+                  lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
+                  textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
+                  fontWeight: line.isTitle ? '500' : 'normal',
+                }"
+              >{{ line.text }}</text>
+            </template>
+          </view>
+        </view>
+      </view>
+
+      <!-- Bottom info bar (always visible) -->
+      <view class="info-bar" :style="{ color: currentTheme.text }">
+        <text class="info-chapter">{{ chapterTitle }}</text>
+        <text class="info-page">{{ pageInfo }}</text>
+      </view>
+    </view>
+
+    <!-- ═══ Top menu bar ═══ -->
+    <view
+      v-show="showMenu"
+      class="top-bar"
+      :style="{
+        paddingTop: statusBarHeight + 'px',
+        backgroundColor: currentTheme.menuBg,
+        color: currentTheme.menuText,
+      }"
+    >
+      <view class="top-bar-inner">
+        <view class="top-bar-left" @tap="goBack">
+          <wd-icon name="arrow-left" size="22px" :color="currentTheme.menuText" />
+        </view>
+        <text class="top-bar-title">{{ chapterTitle }}</text>
+        <view class="top-bar-right">
+          <view class="top-btn" @tap="toggleBookmark">
+            <text :style="{ color: isBookmarked ? '#e8a838' : currentTheme.menuText }">
+              {{ isBookmarked ? '★' : '☆' }}
+            </text>
+          </view>
+          <view class="top-btn" @tap="toggleShelf">
+            <text :style="{ color: isInShelf ? '#e8a838' : currentTheme.menuText }">
+              {{ isInShelf ? '★' : '+' }}
+            </text>
+          </view>
+          <view class="top-btn" @tap="showSourceSwitch = true">
+            <text :style="{ color: currentTheme.menuText }">换源</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- ═══ Bottom menu bar ═══ -->
+    <view
+      v-show="showMenu"
+      class="bottom-bar"
+      :style="{ backgroundColor: currentTheme.menuBg }"
+    >
+      <view class="bottom-bar-inner">
+        <view class="bottom-btn" @tap="goPrevChapter">
+          <wd-icon name="arrow-left" size="18px" :color="currentTheme.menuText" />
+          <text :style="{ color: currentTheme.menuText }">上一章</text>
+        </view>
+        <view class="bottom-btn" @tap="goToCatalog">
+          <wd-icon name="list" size="18px" :color="currentTheme.menuText" />
+          <text :style="{ color: currentTheme.menuText }">目录</text>
+        </view>
+        <view class="bottom-btn" @tap="openSettings">
+          <text class="settings-icon" :style="{ color: currentTheme.menuText }">Aa</text>
+          <text :style="{ color: currentTheme.menuText }">设置</text>
+        </view>
+        <view class="bottom-btn" @tap="goNextChapter">
+          <text :style="{ color: currentTheme.menuText }">下一章</text>
+          <wd-icon name="arrow-right" size="18px" :color="currentTheme.menuText" />
+        </view>
+      </view>
+    </view>
+
+    <!-- ═══ Settings panel ═══ -->
+    <view
+      v-show="showSettings"
+      class="settings-panel"
+      :style="{ backgroundColor: currentTheme.menuBg }"
+    >
+      <!-- Font size -->
+      <view class="setting-row">
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">字号</text>
+        <view class="setting-controls">
+          <view class="setting-btn" @tap="decreaseFontSize">
+            <text :style="{ color: currentTheme.menuText }">A-</text>
+          </view>
+          <text class="setting-value" :style="{ color: currentTheme.menuText }">{{ settingStore.fontSize }}</text>
+          <view class="setting-btn" @tap="increaseFontSize">
+            <text :style="{ color: currentTheme.menuText }">A+</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- Line height -->
+      <view class="setting-row">
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">行距</text>
+        <view class="setting-controls">
+          <view class="setting-btn" @tap="decreaseLineHeight">
+            <text :style="{ color: currentTheme.menuText }">-</text>
+          </view>
+          <text class="setting-value" :style="{ color: currentTheme.menuText }">{{ settingStore.lineHeight.toFixed(1) }}</text>
+          <view class="setting-btn" @tap="increaseLineHeight">
+            <text :style="{ color: currentTheme.menuText }">+</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- Theme -->
+      <view class="setting-row">
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">主题</text>
+        <view class="theme-swatches">
+          <view
+            v-for="(theme, key) in THEMES"
+            :key="key"
+            class="theme-swatch"
+            :class="{ active: settingStore.readerTheme === key }"
+            :style="{ backgroundColor: theme.bg }"
+            @tap="setReaderTheme(key as ReaderTheme)"
+          />
+        </view>
+      </view>
+
+      <!-- Turn type -->
+      <view class="setting-row">
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">翻页</text>
+        <view class="turn-options">
+          <text
+            v-for="t in ([{ value: 'cover', label: '覆盖' }, { value: 'transition', label: '平移' }, { value: 'none', label: '无' }])"
+            :key="t.value"
+            class="turn-option"
+            :class="{ active: turnType === t.value }"
+            :style="{
+              color: turnType === t.value ? currentTheme.bg : currentTheme.menuText,
+              backgroundColor: turnType === t.value ? currentTheme.menuText : 'transparent',
+            }"
+            @tap="setTurnType(t.value as TurnPageType)"
+          >{{ t.label }}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- ═══ Source switch placeholder ═══ -->
+    <wd-popup v-model="showSourceSwitch" position="center" :close-on-click-overlay="true" custom-style="border-radius: 24rpx; width: 80vw;">
+      <view class="source-dialog" :style="{ backgroundColor: currentTheme.menuBg }">
+        <text class="source-title" :style="{ color: currentTheme.menuText }">换源</text>
+        <view class="source-empty">
+          <text :style="{ color: currentTheme.text }">暂无其他书源</text>
+          <text class="source-hint" :style="{ color: currentTheme.text }">后续版本将支持多书源切换</text>
+        </view>
+        <view class="source-footer">
+          <view class="source-close-btn" @tap="showSourceSwitch = false">
+            <text :style="{ color: currentTheme.menuText }">关闭</text>
+          </view>
+        </view>
+      </view>
+    </wd-popup>
+  </view>
+</template>
+
+<style lang="scss" scoped>
+.reader-page {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+/* Loading */
+.loading-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20rpx;
+  z-index: 999;
+}
+
+.loading-text {
+  font-size: 26rpx;
+}
+
+/* Content area */
+.content-area {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Pages */
+.pages-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.page-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+
+.page-current {
+  z-index: 2;
+}
+
+.page-inner {
+  padding: 12px 24px 32px;
+  overflow: hidden;
+}
+
+.line {
+  display: block;
+  font-family: 'PingFang SC', sans-serif;
+  word-break: break-all;
+}
+
+.line-title {
+  margin-bottom: 12px;
+}
+
+.line-justify {
+  text-align: justify;
+}
+
+/* Bottom info bar */
+.info-bar {
+  position: absolute;
+  bottom: 32px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 20rpx;
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.info-chapter {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 16rpx;
+}
+
+.info-page {
+  flex-shrink: 0;
+}
+
+/* Top menu bar */
+.top-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  transition: transform 0.3s ease;
+}
+
+.top-bar-inner {
+  display: flex;
+  align-items: center;
+  padding: 12rpx 24rpx;
+  height: 88rpx;
+}
+
+.top-bar-left {
+  padding: 10rpx;
+}
+
+.top-bar-title {
+  flex: 1;
+  font-size: 28rpx;
+  font-weight: 500;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 16rpx;
+}
+
+.top-bar-right {
+  display: flex;
+  gap: 16rpx;
+}
+
+.top-btn {
+  padding: 10rpx 12rpx;
+  font-size: 26rpx;
+}
+
+/* Bottom menu bar */
+.bottom-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.bottom-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 20rpx 16rpx 28rpx;
+}
+
+.bottom-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  padding: 8rpx 20rpx;
+  font-size: 22rpx;
+}
+
+.settings-icon {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+/* Settings panel */
+.settings-panel {
+  position: fixed;
+  bottom: 160rpx;
+  left: 0;
+  right: 0;
+  z-index: 101;
+  padding: 32rpx 40rpx 40rpx;
+  padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 0;
+}
+
+.setting-label {
+  font-size: 28rpx;
+  width: 80rpx;
+}
+
+.setting-controls {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
+.setting-btn {
+  width: 64rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1rpx solid rgba(128, 128, 128, 0.3);
+  border-radius: 50%;
+  font-size: 28rpx;
+}
+
+.setting-value {
+  font-size: 28rpx;
+  min-width: 60rpx;
+  text-align: center;
+}
+
+.theme-swatches {
+  display: flex;
+  gap: 20rpx;
+}
+
+.theme-swatch {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(128, 128, 128, 0.3);
+
+  &.active {
+    border-color: #e8a838;
+    border-width: 4rpx;
+  }
+}
+
+.turn-options {
+  display: flex;
+  gap: 16rpx;
+}
+
+.turn-option {
+  padding: 10rpx 24rpx;
+  border-radius: 24rpx;
+  font-size: 24rpx;
+  border: 1rpx solid rgba(128, 128, 128, 0.3);
+}
+
+/* Source dialog */
+.source-dialog {
+  padding: 40rpx 32rpx;
+  border-radius: 24rpx;
+}
+
+.source-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  text-align: center;
+  margin-bottom: 32rpx;
+}
+
+.source-empty {
+  text-align: center;
+  padding: 40rpx 0;
+  font-size: 28rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.source-hint {
+  font-size: 24rpx;
+  opacity: 0.6;
+}
+
+.source-footer {
+  padding-top: 24rpx;
+  text-align: center;
+}
+
+.source-close-btn {
+  padding: 16rpx 60rpx;
+  border: 1rpx solid rgba(128, 128, 128, 0.3);
+  border-radius: 40rpx;
+  display: inline-block;
+  font-size: 28rpx;
+}
+</style>
