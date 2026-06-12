@@ -62,8 +62,20 @@ function onTap(song: MusicSong) {
   uni.navigateTo({ url: '/pages-sub/music-player/index' })
 }
 function onDelete(song: MusicSong) {
-  // Task 6 will replace with showModal + store.remove
-  console.log('[mine] delete', song.title)
+  const label = isRecent.value ? '从「最近播放」删除' : '从「我喜欢」移除'
+  uni.showModal({
+    title: '确认',
+    content: `${label}「${song.title}」？`,
+    success: (res) => {
+      if (!res.confirm) return
+      if (isRecent.value) {
+        historyStore.remove(song.id, song.source)
+      }
+      else {
+        favStore.remove(song.id, song.source)
+      }
+    },
+  })
 }
 function onClear() {
   // Task 7 will replace with showModal + historyStore.clear
