@@ -12,6 +12,8 @@
     "dev:app": "uni -p app",
     "build:h5": "uni build",
     "build:app": "uni build -p app",
+    "build:h5:no-default": "cross-env VITE_DEFAULT_SOURCES=false uni build",
+    "build:app:no-default": "cross-env VITE_DEFAULT_SOURCES=false uni build -p app",
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"
@@ -65,6 +67,7 @@
     "@uni-helper/vite-plugin-uni-manifest": "^0.2.12",
     "@uni-helper/vite-plugin-uni-pages": "^0.3.23",
     "@vue/tsconfig": "^0.5.1",
+    "cross-env": "^10.1.0",
     "sass": "1.78.0",
     "typescript": "~5.5.4",
     "unocss": "^0.62.3",

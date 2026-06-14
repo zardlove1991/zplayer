@@ -48,7 +48,7 @@ export default {
     paginate(newVal) {
       if (!newVal?.data?.content) return
 
-      const { pageWidth, pageHeight, statusBarHeight, bookOption } = newVal.options
+      const { pageWidth, pageHeight, statusBarHeight, measuredHeight, bookOption } = newVal.options
       this.pageWidth = pageWidth
       this.pageHeight = pageHeight
       this.statusBarHeight = statusBarHeight
@@ -58,12 +58,9 @@ export default {
       const opts = bookOption
 
       const width = pageWidth - opts.lrPadding * 2
-      const height =
-        pageHeight -
-        statusBarHeight -
-        opts.topPadding -
-        opts.bottomPadding -
-        opts.infoHeight * 2
+      // 优先用父组件实测的文字区高度，拿不到时再走静态估算
+      const height = measuredHeight
+        || (pageHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight)
 
       try {
         const pages = paginate(content, {

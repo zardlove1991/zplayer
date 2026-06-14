@@ -29,6 +29,19 @@
           <wd-icon name="close-fill" size="16px" color="var(--zy-text-dim)" />
         </view>
       </view>
+
+      <!-- 分类榜单 tab（浏览模式，固定酷我榜单） -->
+      <scroll-view v-if="!keyword" scroll-x class="bang-tabs" :show-scrollbar="false">
+        <view
+          v-for="tab in bangTabs"
+          :key="tab.id"
+          class="bang-tab"
+          :class="{ active: activeBangId === tab.id }"
+          @tap="onSelectBang(tab.id)"
+        >
+          <text>{{ tab.name }}</text>
+        </view>
+      </scroll-view>
     </view>
 
     <!-- Loading -->
@@ -56,6 +69,7 @@
             <view v-if="!keyword && idx < 3" class="song-rank" :class="`rank-${idx + 1}`">
               <text class="rank-num">{{ idx + 1 }}</text>
             </view>
+            <view v-if="song.vip" class="vip-badge">VIP</view>
           </view>
           <view class="song-info">
             <text class="song-title">{{ song.title }}</text>
@@ -138,6 +152,15 @@ const loading = ref(false)
 const showSourceSheet = ref(false)
 const headerHeight = shallowRef(0)
 
+// 分类榜单 tab（酷我榜单 id），浏览模式按分类拉取；source picker 仅用于搜索选源
+const bangTabs = [
+  { id: 16, name: '热歌' },
+  { id: 17, name: '新歌' },
+  { id: 93, name: '飙升' },
+  { id: 158, name: '抖音' },
+]
+const activeBangId = ref(16)
+
 const activePlatformName = computed(() => {
   return platforms.find(p => p.source === activeSource.value)?.name || ''
 })
@@ -159,7 +182,8 @@ async function loadHotSongs() {
   if (keyword.value.trim()) return
   loading.value = true
   try {
-    currentSongs.value = await getHotSongs(activeSource.value, 30)
+    // 浏览固定走酷我榜单，按当前分类拉取
+    currentSongs.value = await getHotSongs('kuwo', 30, activeBangId.value)
   }
   catch {
     currentSongs.value = []
@@ -167,6 +191,12 @@ async function loadHotSongs() {
   finally {
     loading.value = false
   }
+}
+
+function onSelectBang(id: number) {
+  if (activeBangId.value === id) return
+  activeBangId.value = id
+  loadHotSongs()
 }
 
 async function onSearch() {
@@ -195,8 +225,8 @@ function clearSearch() {
 function onSelectSource(source: string) {
   activeSource.value = source
   showSourceSheet.value = false
+  // 浏览模式固定酷我榜单，切源只影响后续搜索
   if (keyword.value.trim()) doSearch()
-  else loadHotSongs()
 }
 
 function onSongTap(song: MusicSong, idx: number) {
@@ -297,6 +327,30 @@ function onGoMine() {
   border: 1rpx solid var(--zy-border);
 }
 
+.bang-tabs {
+  white-space: nowrap;
+  padding: 0 24rpx 12rpx;
+}
+
+.bang-tab {
+  display: inline-block;
+  padding: 10rpx 28rpx;
+  margin-right: 16rpx;
+  font-size: 26rpx;
+  color: var(--zy-text-secondary);
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 32rpx;
+  transition: all 0.2s;
+
+  &.active {
+    color: #fff;
+    background: var(--zy-accent);
+    border-color: var(--zy-accent);
+    font-weight: 600;
+  }
+}
+
 .search-input {
   flex: 1;
   font-size: 28rpx;
@@ -375,6 +429,21 @@ function onGoMine() {
   background-position: center;
   flex-shrink: 0;
   position: relative;
+}
+
+.vip-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  padding: 2rpx 8rpx;
+  font-size: 18rpx;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1.4;
+  color: #4a3000;
+  background: linear-gradient(135deg, #ffe066, #f5c518);
+  border-bottom-right-radius: 10rpx;
 }
 
 .song-rank {

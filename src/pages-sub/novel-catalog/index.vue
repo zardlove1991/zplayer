@@ -159,17 +159,38 @@ function goBack() {
   uni.navigateBack()
 }
 
+/**
+ * 跳转到指定章节。
+ *
+ * 区分入口：
+ *   - 从阅读器打开本目录：存 target 后 navigateBack，阅读器 onShow 读 target 跳转（原设计）
+ *   - 从详情页等打开本目录：直接 navigateTo 阅读器（阅读器会用 site/bookId 自行拉取章节）
+ *
+ * 之前无条件 navigateBack，导致从详情页进目录选章后只是回到详情页、毫无反应。
+ */
+function jumpToChapter(chapterIndex: number, pageIndex: number) {
+  const pages = getCurrentPages()
+  const prev = pages[pages.length - 2] as any
+  const fromReader = !!prev?.route?.includes('novel-reader')
+
+  if (fromReader) {
+    uni.setStorageSync('__novel_catalog_target_chapter__', chapterIndex)
+    uni.setStorageSync('__novel_catalog_target_page__', pageIndex)
+    uni.navigateBack()
+  }
+  else {
+    uni.navigateTo({
+      url: `/pages-sub/novel-reader/index?site=${site.value}&bookId=${encodeURIComponent(bookId.value)}&chapter=${chapterIndex}&page=${pageIndex}`,
+    })
+  }
+}
+
 function toChapter(index: number) {
-  // Store target and go back to reader
-  uni.setStorageSync('__novel_catalog_target_chapter__', index)
-  uni.setStorageSync('__novel_catalog_target_page__', 0)
-  uni.navigateBack()
+  jumpToChapter(index, 0)
 }
 
 function toBookmarkPage(bm: Bookmark) {
-  uni.setStorageSync('__novel_catalog_target_chapter__', bm.chapterIndex)
-  uni.setStorageSync('__novel_catalog_target_page__', bm.pageIndex)
-  uni.navigateBack()
+  jumpToChapter(bm.chapterIndex, bm.pageIndex)
 }
 
 function deleteBookmark(index: number) {

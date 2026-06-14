@@ -256,20 +256,20 @@ function paragraphToLines(text: string, pIndex: number, maxChars: number, opts: 
   while (remaining) {
     lineNum++
     const isFirstLine = !isTitle && lineNum === 1
+    // 段落首行需预留 `indent` 个字符的宽度。可见的首行缩进由模板中的
+    // `pFirst` 标志通过 CSS `text-indent` 渲染，因此行文本就是纯正文内容，
+    // 不需要占位符（一旦 fitTextExact 重新从 `remaining` 切片，占位符反而
+    // 会破坏切片计算，导致首行被截掉开头的几个字符）。
     const available = isFirstLine ? maxChars - opts.indent : maxChars
-    let lineText = remaining.slice(0, available)
 
-    // Prepend indent placeholder for measurement
-    if (isFirstLine) {
-      lineText = BASE_CHAR.repeat(opts.indent) + lineText
-    }
-
+    let lineText: string
     if (!isTitle && remaining.length <= available) {
-      // Fits in one line
+      // 一行能放下
+      lineText = remaining
       remaining = ''
     }
     else {
-      // Precise measurement
+      // 精确测量——取出能放入容器宽度的最长切片
       lineText = fitTextExact(
         remaining,
         available,
@@ -277,12 +277,7 @@ function paragraphToLines(text: string, pIndex: number, maxChars: number, opts: 
         opts.fontFamily,
         isTitle ? opts.titleWeight : undefined,
       )
-      remaining = remaining.slice(isFirstLine ? lineText.length - opts.indent : lineText.length)
-    }
-
-    // Remove indent placeholder
-    if (isFirstLine) {
-      lineText = lineText.slice(opts.indent)
+      remaining = remaining.slice(lineText.length)
     }
 
     let canCenter = true

@@ -1,6 +1,6 @@
 import { getMusicAdapter } from '@/adapters/music/factory'
 import type { MusicSong } from '@/adapters/music/types'
-import { useMusicStore } from '@/stores/music'
+import { PLAY_MODE_LABEL, useMusicStore } from '@/stores/music'
 import { useMusicHistoryStore } from '@/stores/music-history'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
@@ -18,6 +18,165 @@ function proxyAudioUrl(url: string): string {
   // #endif
 }
 
+/**
+ * 统一的「加载并播放一首歌」入口。
+ *
+ * 手动点歌 / 手动上下曲 / 播放结束自动连播均经此路径，保证：
+ * - streamUrl 拉取 + audio 控制只有一份逻辑
+ * - store.pickNext 仅做指针/模式计算，不隐式触发 play 副作用
+ *
+ * 原源取不到播放地址（VIP / 版权 / 接口失效）时，自动跨源搜索同名歌曲兜底：
+ * - 命中后用新源的播放地址继续播，currentSong 保持原歌不变（只换播放地址 + 歌词源），
+ *   这样上一首/下一首与播放列表不会被换源打乱
+ * - toast 提示「已切换到 XX 源」
+ *
+ * 返回是否成功开始播放——失败时不会写入「最近播放」，避免污染历史。
+ */
+async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean> {
+  const store = useMusicStore()
+  store.play(song, list) // 切指针 + 重置进度/歌词
+
+  const audio = ensureAudio()
+  audio.stop()
+
+  // 1. 原源取播放地址
+  let streamUrl = ''
+  let lyricSong: MusicSong = song
+  const adapter = getMusicAdapter(song.source)
+  if (adapter) {
+    try {
+      const url = await adapter.getStreamUrl(song.id)
+      if (url) streamUrl = url
+    }
+    catch {}
+  }
+  else {
+    console.warn('[music] 原音乐源缺失，尝试跨源换源', { source: song.source, title: song.title })
+  }
+
+  // 2. 原源失败 → 跨源换源兜底
+  if (!streamUrl) {
+    const fallback = await tryCrossSource(song)
+    if (fallback) {
+      streamUrl = fallback.url
+      lyricSong = fallback.song
+      const name = getMusicAdapter(fallback.song.source)?.getDisplayName() || fallback.song.source
+      uni.showToast({ title: `已切换到${name}`, icon: 'none' })
+    }
+  }
+
+  // 3. 仍无地址 → 放弃
+  if (!streamUrl) {
+    store.setPlaying(false)
+    uni.showToast({ title: '无法获取播放地址', icon: 'none' })
+    return false
+  }
+
+  // 4. 播放（currentSong 保持原歌，只换播放地址）
+  const proxied = proxyAudioUrl(streamUrl)
+  store.setStreamUrl(proxied)
+  audio.src = proxied
+  audio.play()
+  // 只有成功拿到播放地址才写入最近播放
+  useMusicHistoryStore().add(song)
+
+  // 5. 歌词用实际播放源（原 VIP 歌的歌词多半也拿不到）
+  getMusicAdapter(lyricSong.source)?.getLyrics(lyricSong.id)
+    .then(lyric => store.setLyric(lyric))
+    .catch(() => {})
+
+  return true
+}
+
+/**
+ * 跨源换源：用「歌名 + 歌手」在其他源搜同名歌，返回第一个能拿到播放地址的。
+ * 返回值是「实际用来播放的同名歌」+ 流地址，供 loadAndPlay 接管播放与歌词。
+ */
+/**
+ * 换源优先级：华语流行场景按「曲库大小 × 免费可播率 × 音频质量」排定，
+ * 传统音乐源在前，B 站（视频提取音频，质量/匹配差）最后兜底。
+ * QQ 通常作为原源不在列；原源命中列表中某源时换源会自动跳过它。
+ */
+const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian', 'bilibili']
+
+async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: string } | null> {
+  if (!song.title) return null
+  const primaryArtist = (song.artist || '').split(/[,/，、&]/)[0].trim()
+  const keyword = primaryArtist ? `${song.title} ${primaryArtist}` : song.title
+
+  // 按优先级取候选源（排除原源），并发搜索；Promise.all 保持输入顺序，
+  // 故下方遍历仍是优先级顺序——即便低优先级源先返回也不会被抢先选中
+  const adapters = FALLBACK_PRIORITY
+    .map(src => getMusicAdapter(src))
+    .filter((ad): ad is NonNullable<typeof ad> => !!ad && ad.source !== song.source)
+
+  const searched = await Promise.all(
+    adapters.map(async (ad) => {
+      try {
+        return { adapter: ad, songs: await ad.search(keyword) }
+      }
+      catch {
+        return null
+      }
+    }),
+  )
+
+  // 按优先级顺序逐源匹配并取地址，第一个成功即返回
+  for (const r of searched) {
+    if (!r || !r.songs.length) continue
+    // B 站走宽松匹配（接受 UP 主自制/翻唱），其它源严格匹配
+    const match = matchSong(r.songs, song, r.adapter.source !== 'bilibili')
+    if (!match) continue
+    try {
+      const url = await r.adapter.getStreamUrl(match.id)
+      if (url)
+        return { song: { ...match }, url }
+    }
+    catch {}
+  }
+  return null
+}
+
+/**
+ * 同名歌匹配。
+ * - strict=true（默认，用于酷我/酷狗等传统源）：标题精确 + 主歌手吻合 + 时长接近三者齐过，
+ *   避免换到同名异曲或翻唱。
+ * - strict=false（B 站兜底）：仅标题精确即可，接受 UP 主自制/翻唱——B 站以 UGC 为主，
+ *   按原唱歌手过滤会全军覆没。
+ */
+function matchSong(candidates: MusicSong[], original: MusicSong, strict = true): MusicSong | undefined {
+  const ot = normalizeTitle(original.title)
+  if (!ot) return undefined
+  const primaryArtist = (original.artist || '').split(/[,/，、&]/)[0].trim().toLowerCase()
+
+  if (!strict) {
+    // B 站宽松：视频标题常带《》、UP 主描述、音质标注等，用「标题包含歌名」匹配；
+    // 优先标题或歌手也带原唱的，找不到再退到第一个含歌名的
+    const containsTitle = candidates.filter(c => normalizeTitle(c.title).includes(ot))
+    if (!containsTitle.length) return undefined
+    if (!primaryArtist) return containsTitle[0]
+    return containsTitle.find(c =>
+      normalizeTitle(c.title).includes(primaryArtist)
+      || (c.artist || '').toLowerCase().includes(primaryArtist),
+    ) || containsTitle[0]
+  }
+
+  // 严格：标题精确 + 主歌手 + 时长接近（任一方 duration 为 0 跳过时长校验）
+  const titleExact = candidates.filter(c => normalizeTitle(c.title) === ot)
+  if (!titleExact.length) return undefined
+  return titleExact.find((c) => {
+    if (primaryArtist && !(c.artist || '').toLowerCase().includes(primaryArtist)) return false
+    if (original.duration > 0 && c.duration > 0 && Math.abs(c.duration - original.duration) > 15)
+      return false
+    return true
+  })
+}
+
+/** 标题归一化：转小写并去掉括号备注（Live / Remix / 伴奏 等）以便跨源匹配 */
+function normalizeTitle(s: string): string {
+  return (s || '').trim().toLowerCase().replace(/\s*[(（].*$/, '').trim()
+}
+
 function ensureAudio(): UniApp.InnerAudioContext {
   if (!innerAudio) {
     innerAudio = uni.createInnerAudioContext()
@@ -27,18 +186,10 @@ function ensureAudio(): UniApp.InnerAudioContext {
     })
     innerAudio.onEnded(() => {
       store.setPlaying(false)
-      const nextSong = store.next()
-      if (nextSong) {
-        const adapter = getMusicAdapter(nextSong.source)
-        if (adapter) {
-          adapter.getStreamUrl(nextSong.id).then((url) => {
-            const proxied = proxyAudioUrl(url)
-            store.setStreamUrl(proxied)
-            innerAudio!.src = proxied
-            innerAudio!.play()
-          }).catch(() => {})
-        }
-      }
+      // 按当前播放模式选下一首（顺序 / 单曲循环 / 随机）；与手动下一首走同一 loadAndPlay
+      const nextSong = store.pickNext({ auto: true })
+      if (nextSong)
+        loadAndPlay(nextSong)
     })
     innerAudio.onError((err: any) => {
       store.setPlaying(false)
@@ -57,32 +208,19 @@ function ensureAudio(): UniApp.InnerAudioContext {
 export function useMusic() {
   const musicStore = useMusicStore()
 
-  async function playSong(song: MusicSong, list?: MusicSong[]) {
-    musicStore.play(song, list)
-    const historyStore = useMusicHistoryStore()
-    historyStore.add(song)
-    const adapter = getMusicAdapter(song.source)
-    if (!adapter) {
-      uni.showToast({ title: '不支持的音乐源', icon: 'none' })
-      return
-    }
+  /**
+   * 对外播放入口，委托模块级 loadAndPlay。
+   * 保留可选 list 参数，兼容搜索页/我的页「带队列播放」调用。
+   * 返回是否成功开始播放，调用方可据此决定是否跳转播放器。
+   */
+  async function playSong(song: MusicSong, list?: MusicSong[]): Promise<boolean> {
+    return loadAndPlay(song, list)
+  }
 
-    try {
-      const url = await adapter.getStreamUrl(song.id)
-      const proxied = proxyAudioUrl(url)
-      musicStore.setStreamUrl(proxied)
-      const audio = ensureAudio()
-      audio.stop()
-      audio.src = proxied
-      audio.play()
-    }
-    catch {
-      uni.showToast({ title: '无法获取播放地址', icon: 'none' })
-    }
-
-    adapter.getLyrics(song.id).then((lyric) => {
-      musicStore.setLyric(lyric)
-    }).catch(() => {})
+  /** 循环切换播放模式并 toast 提示当前模式 */
+  function cyclePlayMode() {
+    const mode = musicStore.cyclePlayMode()
+    uni.showToast({ title: PLAY_MODE_LABEL[mode], icon: 'none' })
   }
 
   function togglePlay() {
@@ -112,5 +250,6 @@ export function useMusic() {
     togglePlay,
     seekTo,
     search,
+    cyclePlayMode,
   }
 }

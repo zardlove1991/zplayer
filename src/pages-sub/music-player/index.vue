@@ -2,6 +2,7 @@
 import { useMusic } from '@/composables/useMusic'
 import { findActiveLyricIndex, parseLyrics } from '@/composables/useMusicLyrics'
 import { formatTime } from '@/utils/format-time'
+import type { PlayMode } from '@/stores/music'
 
 definePage({
   layout: 'default',
@@ -11,7 +12,7 @@ definePage({
   },
 })
 
-const { musicStore, togglePlay, playSong, seekTo } = useMusic()
+const { musicStore, togglePlay, playSong, seekTo, cyclePlayMode } = useMusic()
 const { statusBarHeight } = useStatusBar()
 
 const swiperCurrent = shallowRef(0)
@@ -33,12 +34,20 @@ const activeLyricId = computed(() => activeLyricIdx.value < 0 ? '' : `lyric-${ac
 
 const swipeHintText = computed(() => swiperCurrent.value === 0 ? '左滑查看歌词' : '右滑返回封面')
 
+/** 当前播放模式对应的图标名（wot 无 repeat/shuffle，用近义图标代指，配 toast 文字消除歧义） */
+const PLAY_MODE_ICON: Record<PlayMode, string> = {
+  'sequence': 'list',
+  'repeat-one': 'refresh',
+  'shuffle': 'transfer',
+}
+const playModeIcon = computed(() => PLAY_MODE_ICON[musicStore.playMode])
+
 function onSliderChange(e: any) {
   seekTo(e.detail.value)
 }
 
 function playNext() {
-  const song = musicStore.next()
+  const song = musicStore.pickNext({ auto: false })
   if (song) playSong(song)
 }
 
@@ -63,7 +72,9 @@ function goBack() {
         <text class="header-title">{{ musicStore.currentSong?.title || '未播放' }}</text>
         <text class="header-artist">{{ musicStore.currentSong?.artist || '' }}</text>
       </view>
-      <view style="width: 72rpx" />
+      <view class="mode-btn" @tap="cyclePlayMode">
+        <wd-icon :name="playModeIcon" size="22px" color="var(--zy-text)" />
+      </view>
     </view>
 
     <!-- Swipeable area: cover / lyrics -->
@@ -167,6 +178,14 @@ function goBack() {
 }
 
 .back-btn {
+  width: 72rpx;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mode-btn {
   width: 72rpx;
   height: 72rpx;
   display: flex;

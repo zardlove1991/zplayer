@@ -9,6 +9,7 @@ const KUWO_ANTI_API = 'http://antiserver.kuwo.cn/anti.s'
 const KUWO_LYRIC_API = 'http://m.kuwo.cn/newh5/singles/songinfoandlrc'
 const KUWO_PLAY_API = 'http://www.kuwo.cn/api/v1/www/music/playUrl'
 const KUWO_BANG_API = 'http://kbangserver.kuwo.cn/ksong.s'
+const KUWO_INFO_API = 'http://www.kuwo.cn/api/www/music/musicInfo'
 
 function generateKwToken(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
@@ -86,6 +87,7 @@ export class KuwoAdapter implements IMusicAdapter {
         : (s.albumpic || s.hts_MVPIC || ''),
       duration: Math.floor(s.DURATION || s.duration || 0),
       source: 'kuwo',
+      vip: s.payInfo?.feeType?.vip === 1,
     }))
   }
 
@@ -225,7 +227,8 @@ export class KuwoAdapter implements IMusicAdapter {
     }
   }
 
-  async getHotSongs(limit = 30): Promise<MusicSong[]> {
+  async getHotSongs(limit = 30, bangId = 93): Promise<MusicSong[]> {
+    let list: any[] = []
     try {
       const data = await this.request<any>(KUWO_BANG_API, {
         data: {
@@ -235,7 +238,7 @@ export class KuwoAdapter implements IMusicAdapter {
           rn: limit,
           type: 'bang',
           data: 'content',
-          id: 93,
+          id: bangId,
           show_copyright_off: 0,
           pcbtn: 1,
         },
@@ -244,20 +247,47 @@ export class KuwoAdapter implements IMusicAdapter {
           'Referer': KUWO_REFERER,
         },
       })
-      const list = data?.musiclist
-      if (!Array.isArray(list)) return []
-      return list.map((s: any) => ({
-        id: String(s.id || ''),
-        title: s.name || '',
-        artist: s.artist || '',
-        album: s.album || '',
-        cover: s.albumpic || s.pic || '',
-        duration: Math.floor(s.duration || 0),
-        source: 'kuwo',
-      }))
+      list = Array.isArray(data?.musiclist) ? data.musiclist : []
     }
     catch {
       return []
     }
+
+    // 酷我榜单接口的 musiclist 结构性不含封面字段，需逐首通过单曲信息接口补全
+    const songs: MusicSong[] = list.map((s: any) => ({
+      id: String(s.id || ''),
+      title: s.name || '',
+      artist: s.artist || '',
+      album: s.album || '',
+      cover: '',
+      duration: Math.floor(s.duration || 0),
+      source: 'kuwo',
+      vip: s.payInfo?.feeType?.vip === 1,
+    }))
+
+    // 并发补封面，限流避免触发风控；单首失败则保留空封面（不阻塞榜单展示）
+    const CONCURRENCY = 8
+    for (let i = 0; i < songs.length; i += CONCURRENCY) {
+      const batch = songs.slice(i, i + CONCURRENCY)
+      await Promise.all(batch.map(async (song) => {
+        try {
+          const cover = await this.fetchSongCover(song.id)
+          if (cover) song.cover = cover
+        }
+        catch {}
+      }))
+    }
+
+    return songs
+  }
+
+  /** 单曲封面：榜单接口不含封面字段，通过单曲信息接口补全 */
+  private async fetchSongCover(rid: string): Promise<string> {
+    const data = await this.request<any>(KUWO_INFO_API, {
+      data: { mid: rid, httpsStatus: 1 },
+      header: this.buildHeaders(),
+    })
+    const pic = data?.data?.pic || data?.data?.albumpic || ''
+    return pic ? pic.replace(/^http:/, 'https:') : ''
   }
 }

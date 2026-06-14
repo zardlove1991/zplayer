@@ -6,9 +6,15 @@
     <view class="section">
       <view class="section-bar">
         <text class="section-label">数据源</text>
-        <view class="add-btn" @tap="goToSourceEdit()">
-          <wd-icon name="add" size="18px" :color="currentThemeColor.primary" />
-          <text class="add-text">添加</text>
+        <view class="section-bar-actions">
+          <view class="add-btn" @tap="loadDefaults">
+            <wd-icon name="download" size="18px" :color="currentThemeColor.primary" />
+            <text class="add-text">默认</text>
+          </view>
+          <view class="add-btn" @tap="goToSourceEdit()">
+            <wd-icon name="add" size="18px" :color="currentThemeColor.primary" />
+            <text class="add-text">添加</text>
+          </view>
         </view>
       </view>
 
@@ -28,19 +34,26 @@
       </view>
     </view>
 
-    <view class="section">
+    <view v-if="isMusicEnabled || isNovelEnabled" class="section">
       <view class="section-bar">
-        <text class="section-label">工具</text>
+        <text class="section-label">功能</text>
       </view>
-      <view class="setting-row" @tap="goToNovel">
-        <view class="setting-label-icon">
-          <wd-icon name="note" size="18px" color="var(--zy-accent)" />
+      <view v-if="isNovelEnabled" class="setting-row" @tap="goToNovel">
+        <view class="setting-label-with-icon">
+          <wd-icon name="read" size="20px" color="var(--zy-accent)" />
           <text class="setting-label">小说阅读</text>
         </view>
         <view class="setting-value">
           <text class="setting-val-dim">{{ novelBookCount ? `书架 ${novelBookCount} 本` : '发现 · 书架 · 历史' }}</text>
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
+      </view>
+      <view v-if="isMusicEnabled" class="setting-row" @tap="goToMusic">
+        <view class="setting-label-with-icon">
+          <wd-icon name="sound" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">音乐</text>
+        </view>
+        <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
       </view>
     </view>
 
@@ -55,19 +68,6 @@
           <text class="setting-val-text">{{ currentThemeColor.name }}</text>
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
-      </view>
-    </view>
-
-    <view v-if="isMusicEnabled" class="section">
-      <view class="section-bar">
-        <text class="section-label">功能</text>
-      </view>
-      <view class="setting-row" @tap="goToMusic">
-        <view class="setting-label-with-icon">
-          <wd-icon name="note" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">音乐</text>
-        </view>
-        <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
       </view>
     </view>
 
@@ -93,6 +93,16 @@
       <view class="setting-row">
         <text class="setting-label">自动下一集</text>
         <wd-switch v-model="playerStore.autoPlayNext" size="22px" :active-color="currentThemeColor.primary" />
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="setting-row" @tap="onClearCache">
+        <text class="setting-label">清除缓存</text>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ cacheSize }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
       </view>
     </view>
 
@@ -143,12 +153,14 @@ import type { ThemeColorOption } from '@/stores/setting';
 import type { Site } from '@/stores/site';
 import { useSiteStore } from '@/stores/site';
 import { useNovelBookshelfStore } from '@/stores/novel-bookshelf';
+import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 
 const siteStore = useSiteStore();
 const playerStore = usePlayerStore();
 const novelBookshelfStore = useNovelBookshelfStore();
 const novelBookCount = computed(() => novelBookshelfStore.bookCount);
 const isMusicEnabled = !!(__MUSIC__);
+const isNovelEnabled = !!(__NOVEL__);
 const { statusBarHeight } = useStatusBar();
 const {
   currentThemeColor,
@@ -162,6 +174,14 @@ const {
 function goToSourceEdit(site?: Site) {
   const params = site ? `?id=${site.id}` : '';
   uni.navigateTo({ url: `/pages-sub/source-edit/index${params}` });
+}
+
+function loadDefaults() {
+  const { added } = siteStore.loadDefaultSites();
+  uni.showToast({
+    title: added > 0 ? `已导入 ${added} 个默认源` : '默认源已存在',
+    icon: 'none',
+  });
 }
 
 function goToNovel() {
@@ -197,6 +217,24 @@ const rateLabel = computed(
 function handleThemeColorSelect(option: ThemeColorOption) {
   selectThemeColor(option);
 }
+
+// 缓存管理：显示临时缓存大小，一键清除（不影响站点/收藏/历史等用户数据）
+const cacheSize = ref('计算中…');
+async function refreshCacheSize() {
+  cacheSize.value = formatBytes(await getCacheSize());
+}
+async function onClearCache() {
+  const { confirm } = await uni.showModal({
+    title: '清除缓存',
+    content: '将清除临时缓存（排行榜解析、搜索历史等），不影响站点、收藏、历史等数据。',
+    confirmText: '清除',
+  });
+  if (!confirm) return;
+  await clearCache();
+  await refreshCacheSize();
+  uni.showToast({ title: '缓存已清除', icon: 'none' });
+}
+onMounted(refreshCacheSize);
 </script>
 <style lang="scss" scoped>
 .my-page {
@@ -250,6 +288,12 @@ function handleThemeColorSelect(option: ThemeColorOption) {
 .add-text {
   font-size: 24rpx;
   color: var(--zy-accent);
+}
+
+.section-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .source-list {

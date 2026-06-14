@@ -47,6 +47,16 @@ const currentList = computed<MusicSong[]>(() =>
 )
 
 const isEmpty = computed(() => currentList.value.length === 0)
+
+// 左滑删除互斥：记录当前展开的 item key；切换 tab 自动收起
+const openKey = ref<string | null>(null)
+watch(activeTab, () => {
+  openKey.value = null
+})
+function onItemOpen(key: string | null) {
+  openKey.value = key
+}
+
 const emptyText = computed(() =>
   isRecent.value ? '暂无播放记录' : '暂无我喜欢',
 )
@@ -55,11 +65,13 @@ function goBack() {
   uni.navigateBack({ delta: 1 })
 }
 
-function onTap(song: MusicSong) {
+async function onTap(song: MusicSong) {
   if (!currentList.value.length) return
-  // 把当前 Tab 完整列表作为 playlist 传入，支持上一首/下一首
-  playSong(song, currentList.value)
-  uni.navigateTo({ url: '/pages-sub/music-player/index' })
+  // 把当前 Tab 完整列表作为 playlist 传入，支持上一首/下一首；
+  // 仅在成功取得播放地址时才跳转播放器，避免进入一个「无法播放」的空播放页
+  const ok = await playSong(song, currentList.value)
+  if (ok)
+    uni.navigateTo({ url: '/pages-sub/music-player/index' })
 }
 function onDelete(song: MusicSong) {
   const label = isRecent.value ? '从「最近播放」删除' : '从「我喜欢」移除'
@@ -117,11 +129,14 @@ function onClear() {
       <MineSongItem
         v-for="song in currentList"
         :key="`${song.source}-${song.id}`"
+        :item-key="`${song.source}-${song.id}`"
+        :open-key="openKey"
         :song="song"
         :show-time="isRecent"
         :platform-name="getPlatformName(song.source)"
-        @tap="onTap"
+        @play="onTap"
         @delete="onDelete"
+        @open="onItemOpen"
       />
     </view>
   </view>

@@ -32,26 +32,44 @@ function corsProxyPlugin(): Plugin {
             forwardHeaders['Referer'] = 'https://www.bilibili.com'
             forwardHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
+          // 夸克 biz.quark.cn 有反爬校验：注入 Referer/UA。注意 forwardHeaders 的 key
+          // 来自 Node 规范化后的小写 req.headers，这里用小写 key 直接覆盖浏览器 UA，
+          // 避免出现 'user-agent' 与 'User-Agent' 两个 key 被 fetch 合并成畸形 UA。
+          // （adapter 在 quarkrank.ts 里设的 Referer 会被上面的过滤名单丢掉，故由 proxy 补）
+          if (targetUrl.includes('quark.cn')) {
+            forwardHeaders['referer'] = 'https://vt.quark.cn/'
+            forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+          }
           let reqBody: Buffer | undefined
           if (req.method !== 'GET' && req.method !== 'HEAD') {
             const chunks: Uint8Array[] = []
             for await (const chunk of req) chunks.push(chunk)
             reqBody = Buffer.concat(chunks)
           }
-          const resp = await fetch(targetUrl, {
-            method: req.method || 'GET',
-            headers: forwardHeaders,
-            body: reqBody as unknown as BodyInit,
-          })
-          res.setHeader('Access-Control-Allow-Origin', '*')
-          res.setHeader('Access-Control-Allow-Methods', '*')
-          res.setHeader('Access-Control-Allow-Headers', '*')
-          resp.headers.forEach((v, k) => {
-            if (!['content-encoding', 'content-length'].includes(k)) res.setHeader(k, v)
-          })
-          res.statusCode = resp.status
-          const respBody = await resp.arrayBuffer()
-          res.end(Buffer.from(respBody))
+          // 12s 超时：目标慢响应/挂起时主动中断。比浏览器侧 uni.request 的 15s 超时更早
+          // 失败（返回 502），配合上游 adapter 的重试更快恢复，也避免 Node 端 fetch 长时间挂起
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), 12000)
+          try {
+            const resp = await fetch(targetUrl, {
+              method: req.method || 'GET',
+              headers: forwardHeaders,
+              body: reqBody as unknown as BodyInit,
+              signal: controller.signal,
+            })
+            res.setHeader('Access-Control-Allow-Origin', '*')
+            res.setHeader('Access-Control-Allow-Methods', '*')
+            res.setHeader('Access-Control-Allow-Headers', '*')
+            resp.headers.forEach((v, k) => {
+              if (!['content-encoding', 'content-length'].includes(k)) res.setHeader(k, v)
+            })
+            res.statusCode = resp.status
+            const respBody = await resp.arrayBuffer()
+            res.end(Buffer.from(respBody))
+          }
+          finally {
+            clearTimeout(timer)
+          }
         }
         catch (e: any) {
           res.statusCode = 502
@@ -87,6 +105,11 @@ export default async ({ mode }: { mode: string }) => {
   return defineConfig({
     define: {
       __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
+      __NOVEL__: JSON.stringify(env.VITE_BUILD !== 'video'),
+      // 是否内置默认视频源（src/stores/default-sites.json）。
+      // build:h5:no-default / build:app:no-default 时设 VITE_DEFAULT_SOURCES=false，
+      // 此处置 false：loadDefaultSites() 直接返回空，JSON 也会被 tree-shake 掉。
+      __INCLUDE_DEFAULT_SOURCES__: JSON.stringify(env.VITE_DEFAULT_SOURCES !== 'false'),
     },
     plugins: [
       corsProxyPlugin(),

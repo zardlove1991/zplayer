@@ -26,7 +26,7 @@ zplayer 是基于 uni-app (Vue 3 + Vite) 的通用 CMS 数据浏览客户端。�
 Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS API
 ```
 
-- **`src/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。无默认数据源，用户首次使用需在「我的」页面手动添加或从 JSON 文件导入。`currentSite` 计算属性驱动全局数据加载。
+- **`src/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。启动时 `sites` 为空，不自动注入默认源；内置默认视频源列表放在 `src/stores/default-sites.json`，用户可在「我的」页面点「默认」按钮调用 `loadDefaultSites()`（按 id 去重）按需导入。`currentSite` 计算属性驱动全局数据加载。
 - **`src/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` 共 7 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
 - **`src/api/http.ts`** — 封装 `uni.request`。导出三层 API：
   - `HttpClient` 类：提供 `get<T>` / `post<T>` / `request<T>` 方法，适配器通过基类访问。
@@ -39,7 +39,7 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 
 - **`src/adapters/music/base.ts`** — `MusicAdapterBase` 抽象基类，提供 `protected http: HttpClient`（lazy 单例）和 `get<T>` / `post<T>` 便利方法。新适配器应继承此基类。
 - **`src/adapters/music/factory.ts`** — 注册中心，`getMusicAdapter(source)` 按源名取适配器。`getAllMusicPlatforms()` 返回源列表。
-- **已迁移到基类的适配器**：`jamendo`、`migu`、`qianqian`（通过 `this.http.get/post` 发请求）。
+- **已迁移到基类的适配器**：`migu`、`qianqian`（通过 `this.http.get/post` 发请求）。
 - **未迁移的适配器**：`kugou`、`qq`、`kuwo`、`netease`（有自定义 `request` 方法直接调 `uni.request`，需显式 `import { proxyUrl } from '@/api/http'`）。`bilibili` 使用 WBI 签名 + `http()` 函数。
 
 ### 小说模块
@@ -87,7 +87,7 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 
 | Store | 核心状态 | 说明 |
 |-------|---------|------|
-| `site` | `sites[]`, `currentSiteId` | 无默认数据源，用户手动添加或 JSON 导入；`Site.id` 为自定义字符串 |
+| `site` | `sites[]`, `currentSiteId` | 启动为空；内置默认源在 `src/stores/default-sites.json`，经 `loadDefaultSites()` 按需去重导入；`Site.id` 为自定义字符串 |
 | `history` | `history[]` | 上限 500 条。`episodeProgressMap` 按集存储进度。按 `(id, siteId, playFlag)` upsert |
 | `favorite` | `favorites[]` | 按 `(id, siteId)` 切换收藏 |
 | `player` | `defaultPlaybackRate`, `autoPlayNext`, `skipHeadSeconds`, `skipEndSeconds` | 播放器设置 |

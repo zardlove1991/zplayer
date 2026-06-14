@@ -92,18 +92,53 @@ export class QuarkRankAdapter implements INovelAdapter {
       `cate=${encodeURIComponent('全部')}`,
     ].join('&')
 
-    const resp = await fetchJSON<QuarkRankResponse>(`${QUARK_API}?${qs}`, {
-      method: 'GET',
-      timeout: 15000,
-      headers: {
-        Referer: 'https://vt.quark.cn/',
-      },
+    const url = `${QUARK_API}?${qs}`
+
+    // 夸克 biz.quark.cn 有反爬/限流，偶发返回非 JSON（挑战页）或 status≠0。
+    // 这类瞬态失败重试一次基本都能恢复，全链路此前无任何重试，单次抖动即整体失败。
+    return withRetry(async () => {
+      const resp = await fetchJSON<QuarkRankResponse>(url, {
+        method: 'GET',
+        timeout: 15000,
+        headers: {
+          Referer: 'https://vt.quark.cn/',
+        },
+      })
+
+      // 防御非 JSON 响应（反爬 HTML 页）：此时 resp 为字符串，按瞬态错误抛出以触发重试
+      if (!resp || typeof resp !== 'object') {
+        throw new Error('夸克返回非 JSON（疑似反爬挑战）')
+      }
+
+      if (resp.status !== 0 || !resp.data?.item?.novel_list?.novel_item) {
+        throw new Error(`夸克榜单拉取失败：${resp.msg || resp.code || '未知错误'}`)
+      }
+
+      return resp.data.item.novel_list.novel_item.slice(0, topN).map(toRankEntry)
     })
-
-    if (resp.status !== 0 || !resp.data?.item?.novel_list?.novel_item) {
-      throw new Error(`夸克榜单拉取失败：${resp.msg || resp.code || '未知错误'}`)
-    }
-
-    return resp.data.item.novel_list.novel_item.slice(0, topN).map(toRankEntry)
   }
+}
+
+// ─── 重试工具 ───────────────────────────────────────────────
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+/**
+ * 简单重试：对瞬态失败（网络抖动 / 反爬挑战 / 5xx）退避重试。
+ * 非瞬态错误也会重试，但次数有限，最坏情况只是多等几次后抛出原始错误。
+ */
+async function withRetry<T>(fn: () => Promise<T>, retries = 2, baseDelay = 400): Promise<T> {
+  let lastErr: unknown
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn()
+    }
+    catch (e) {
+      lastErr = e
+      if (attempt < retries) await sleep(baseDelay * (attempt + 1))
+    }
+  }
+  throw lastErr
 }

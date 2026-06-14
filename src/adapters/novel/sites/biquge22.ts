@@ -25,15 +25,28 @@ const BASE_URL = 'https://www.22biqu.com'
 
 // ─── helpers ────────────────────────────────────────────────
 
-/** Extract chapter links for a specific book by matching /{bookId}/NNNN.html pattern */
+/**
+ * Extract chapter links for a specific book by matching /{bookId}/NNNN.html pattern.
+ *
+ * 只取"《书名》正文"标题之后的链接，排除页面顶部的"最新章节"区。
+ * 笔趣阁每本书页都有两块同为 <ul class="section-list"> 的列表，仅靠前面的
+ * <h2>《书名》正文</h2> 区分；不截取的话最新章节（倒序12条）会排在正文前面，
+ * 导致详情页目录预览展示成"最新章节"。
+ * 找不到"正文"标记时（如纯续章分页页）回退到整页。
+ */
 function extractChapterLinks(html: string, bookId: string): Array<{ href: string, title: string }> {
+  const bodyMark = html.match(/《[^》]*》正文/)
+  const region = bodyMark?.index !== undefined
+    ? html.slice(bodyMark.index + bodyMark[0].length)
+    : html
+
   const results: Array<{ href: string, title: string }> = []
   const seen = new Set<string>()
   // Match exactly: /biqu104969/12345678.html
   const escaped = bookId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const re = new RegExp(`<a[^>]*href=["'](\\/${escaped}\\/\\d+\\.html)["'][^>]*>([\\s\\S]*?)<\\/a>`, 'gi')
   let match: RegExpExecArray | null
-  while ((match = re.exec(html)) !== null) {
+  while ((match = re.exec(region)) !== null) {
     const href = match[1]
     const title = cleanText(stripTags(match[2]))
     if (href && title && !seen.has(href)) {

@@ -7,6 +7,8 @@ export interface MusicSong {
   duration: number
   source: string
   fee?: number
+  /** 是否 VIP / 付费歌曲（列表项左上角显示小标，换源时优先跳过） */
+  vip?: boolean
   /** 最近播放时间戳（毫秒），仅历史记录来源时有值 */
   playedAt?: number
 }

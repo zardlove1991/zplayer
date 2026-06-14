@@ -13,8 +13,9 @@
  *   - Progress tracking
  */
 import { paginate, type Page, type Bookmark } from '@/composables/novel-reader-engine'
-import { aggregatedSearch, getNovelBookDetail, getNovelChapterContent, type MergedSearchResult } from '@/composables/useNovel'
-import { normalizeNovelKey } from '@/adapters/novel/match'
+import { getNovelBookDetail, getNovelChapterContent, type MergedSearchResult } from '@/composables/useNovel'
+import { resolveBookSources } from '@/composables/useNovelRanking'
+import { normalizeNovelKey, novelMergeKey } from '@/adapters/novel/match'
 import type { NovelBook, NovelSearchResult } from '@/adapters/novel/types'
 import { useNovelHistoryStore } from '@/stores/novel-history'
 import { useNovelBookshelfStore } from '@/stores/novel-bookshelf'
@@ -83,13 +84,25 @@ async function loadSources() {
   try {
     const title = book.value?.title || ''
     const author = book.value?.author || ''
-    const keyword = author ? `${title} ${author}` : title
-    const { results } = await aggregatedSearch(keyword)
-    sourceResults.value = results.find(r =>
-      normalizeNovelKey(r.title) === normalizeNovelKey(title) && normalizeNovelKey(r.author) === normalizeNovelKey(author),
-    ) || null
+    // 复用排行榜的跨源解析：每个源先按"书名+作者"整串搜，落空再降级为纯书名搜
+    // （笔趣阁系站点按 "书名 作者" 整串搜基本返回空，旧实现只搜整串所以几乎拿不到结果）。
+    // 结果带 7 天 localStorage 缓存 + 打分排序。
+    const sources = await resolveBookSources(title, author)
+    sourceResults.value = sources.length
+      ? {
+          key: novelMergeKey(title, author),
+          title,
+          author,
+          preferredSite: sources[0].site,
+          primary: sources[0],
+          sources,
+          sourceCount: sources.length,
+        }
+      : null
   }
-  catch {}
+  catch {
+    sourceResults.value = null
+  }
   finally {
     sourceSearching.value = false
   }
@@ -205,9 +218,9 @@ function getBookmarkKey(): string {
 
 const THEMES: Record<ReaderTheme, { bg: string; text: string; menuBg: string; menuText: string; name: string }> = {
   light: { bg: '#FFFFFF', text: '#333333', menuBg: '#F8F8F8', menuText: '#333333', name: '默认' },
-  sepia: { bg: '#F5EDDF', text: '#5B4636', menuBg: '#EDE5D5', menuText: '#5B4636', name: '护眼' },
+  sepia: { bg: '#F5EDDF', text: '#5B4636', menuBg: '#EDE5D5', menuText: '#5B4636', name: '纸张' },
   dark: { bg: '#1A1A2E', text: '#B0B0B0', menuBg: '#16213E', menuText: '#B0B0B0', name: '夜间' },
-  green: { bg: '#CCE8CF', text: '#2B4C2B', menuBg: '#B5D6B8', menuText: '#2B4C2B', name: '羊皮纸' },
+  green: { bg: '#CCE8CF', text: '#2B4C2B', menuBg: '#B5D6B8', menuText: '#2B4C2B', name: '护眼' },
 }
 
 const currentTheme = computed(() => THEMES[settingStore.readerTheme])
@@ -231,6 +244,45 @@ const bookOption = computed(() => ({
 
 let paginateId = 0
 
+// 实测文字排版区高度：取 .info-bar 顶部位置，文字区 = info 栏顶部 − (状态栏 + 顶部留白)。
+// 用实测高度驱动分页，避免静态几何 / box-sizing 估算偏差导致每页底部留白过多。
+const measuredTextHeight = ref(0)
+
+function measureTextHeight(): Promise<void> {
+  return new Promise((resolve) => {
+    uni.createSelectorQuery()
+      .select('.info-bar')
+      .boundingClientRect()
+      .exec((res: any) => {
+        const info = res?.[0]
+        if (info && info.top > 0) {
+          const h = info.top - statusBarHeight - bookOption.value.topPadding
+          if (h > 0)
+            measuredTextHeight.value = h
+        }
+        resolve()
+      })
+  })
+}
+
+// TODO: 临时调试 —— 定位「铺不满」问题后删除
+const debugInfo = computed(() => {
+  const opts = bookOption.value
+  const fallback = screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight
+  const used = measuredTextHeight.value || fallback
+  const page = chapterPages.value[currentPageIndex.value] || []
+  const maxChars = page.reduce((m, l) => Math.max(m, l.text.length), 0)
+  return {
+    fontSize: opts.fontSize,
+    lineHeight: opts.lineHeight,
+    measured: measuredTextHeight.value,
+    fallback,
+    used,
+    pageLines: page.length,
+    maxChars,
+  }
+})
+
 const renderjsPayload = computed(() => {
   if (!chapterContent.value) return {}
   paginateId++
@@ -244,6 +296,7 @@ const renderjsPayload = computed(() => {
       pageWidth: screenWidth,
       pageHeight: screenHeight,
       statusBarHeight,
+      measuredHeight: measuredTextHeight.value,
       bookOption: bookOption.value,
     },
   }
@@ -257,7 +310,7 @@ function runPaginateDirect(content: string, title: string) {
   if (!isH5) return
   const opts = bookOption.value
   const width = screenWidth - opts.lrPadding * 2
-  const height = screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight * 2
+  const height = measuredTextHeight.value || (screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight)
 
   try {
     const pages = paginate(content, {
@@ -330,6 +383,7 @@ async function loadBook() {
   try {
     book.value = await getNovelBookDetail(site.value, bookId.value)
     loadBookmarks()
+    await measureTextHeight()
     await loadChapter(startChapterIndex.value, startPageIndex.value)
   }
   catch (e: any) {
@@ -396,7 +450,7 @@ async function preloadAdjacentChapters() {
       if (isH5) {
         const opts = bookOption.value
         const width = screenWidth - opts.lrPadding * 2
-        const height = screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight * 2
+        const height = measuredTextHeight.value || (screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight)
         const pages = paginate(content, {
           width, height,
           fontSize: opts.fontSize,
@@ -528,13 +582,16 @@ function resetPageTransformsAfterDelay() {
 }
 
 // ─── Touch handling ─────────────────────────────────────────
+// gestureStartedOnPanel 记录本次手势开始时是否已有面板（菜单/设置）打开。
+// 若是，这次手势只负责关闭面板（不翻页、不切换菜单），从而避免"在 onTouchStart
+// 里关闭、onTouchEnd 又用过期状态再次 toggle"的双重切换问题。
+// 注意：.content-area 没有绑定 @tap，所以 touchend 之后合成的 click 在这里落空，
+// 不会触发"幽灵点击"导致菜单刚打开就被关闭。
+
+let gestureStartedOnPanel = false
 
 function onTouchStart(e: TouchEvent) {
-  if (showMenu.value || showSettings.value) {
-    showMenu.value = false
-    showSettings.value = false
-    return
-  }
+  gestureStartedOnPanel = showMenu.value || showSettings.value
 
   const touch = e.touches[0]
   touchStartX = touch.clientX
@@ -544,6 +601,9 @@ function onTouchStart(e: TouchEvent) {
 }
 
 function onTouchMove(e: TouchEvent) {
+  // 面板打开时不做翻页拖拽反馈。
+  if (gestureStartedOnPanel) return
+
   const touch = e.touches[0]
   touchDeltaX = touch.clientX - touchStartX
 
@@ -574,6 +634,14 @@ function onTouchMove(e: TouchEvent) {
 }
 
 function onTouchEnd() {
+  // 手势开始时面板已打开，则本次手势只负责关闭面板。
+  if (gestureStartedOnPanel) {
+    gestureStartedOnPanel = false
+    showMenu.value = false
+    showSettings.value = false
+    return
+  }
+
   const threshold = screenWidth * 0.2
 
   if (isSwiping) {
@@ -765,6 +833,13 @@ onUnload(() => {
   <view class="reader-page" :style="{ backgroundColor: currentTheme.bg }">
     <!-- Renderjs bridge -->
     <ReaderRenderjs :payload="renderjsPayload" @paginated="onPaginated" />
+
+    <!-- TODO: 临时调试角标，定位「铺不满」后删除 -->
+    <view class="debug-badge" :style="{ top: (statusBarHeight + 8) + 'px' }">
+      <text>字号 {{ debugInfo.fontSize }} / 行距 {{ debugInfo.lineHeight }}</text>
+      <text>实测高度 {{ debugInfo.measured }} / 回退 {{ debugInfo.fallback }} / 实际用 {{ debugInfo.used }}</text>
+      <text>本页 {{ debugInfo.pageLines }} 行 · 每行最多 {{ debugInfo.maxChars }} 字</text>
+    </view>
 
     <!-- Loading overlay -->
     <view v-if="loading || loadingChapter" class="loading-overlay" :style="{ backgroundColor: currentTheme.bg }">
@@ -1049,6 +1124,25 @@ onUnload(() => {
   right: 0;
   bottom: 0;
   overflow: hidden;
+}
+
+/* TODO: 临时调试角标，定位「铺不满」后删除 */
+.debug-badge {
+  position: fixed;
+  left: 8px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8rpx 12rpx;
+  background: rgba(0, 0, 0, 0.72);
+  color: #00ff66;
+  font-size: 18rpx;
+  line-height: 1.4;
+  font-family: monospace;
+  border-radius: 8rpx;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 /* Loading */

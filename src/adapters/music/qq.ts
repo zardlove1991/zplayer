@@ -69,6 +69,7 @@ export class QqAdapter implements IMusicAdapter {
         : '',
       duration: Math.floor(s.interval || 0),
       source: 'qq',
+      vip: s.pay?.paypayplay === 1 || s.pay?.payplay === 1,
     }))
   }
 

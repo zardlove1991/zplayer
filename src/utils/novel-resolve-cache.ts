@@ -7,7 +7,8 @@
 import type { NovelSearchResult } from '@/adapters/novel/types'
 
 export interface ResolveCacheEntry {
-  result: NovelSearchResult | null
+  /** 所有命中的可读源候选（按打分排序）；空数组 = 搜过但无命中 */
+  result: NovelSearchResult[]
   cachedAt: number
 }
 
@@ -15,8 +16,8 @@ export interface ResolveCacheEntry {
 export interface ResolveCache {
   /** 读原始条目。undefined = 未命中。 */
   getEntry(key: string): ResolveCacheEntry | undefined
-  /** 写条目（自动盖 cachedAt）。null 也合法（"搜不到"也缓存）。 */
-  set(key: string, value: NovelSearchResult | null): void
+  /** 写条目（自动盖 cachedAt）。空数组也合法（"搜不到"也缓存）。 */
+  set(key: string, value: NovelSearchResult[]): void
   /** 清空（dev 用）。 */
   clear(): void
 }

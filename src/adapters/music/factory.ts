@@ -5,7 +5,6 @@ import { KuwoAdapter } from './kuwo'
 import { MiguAdapter } from './migu'
 import { NeteaseAdapter } from './netease'
 import { QianqianAdapter } from './qianqian'
-import { JamendoAdapter } from './jamendo'
 import { QqAdapter } from './qq'
 
 const adapters: Map<string, IMusicAdapter> = new Map()
@@ -16,7 +15,6 @@ function register(adapter: IMusicAdapter) {
 
 register(new KuwoAdapter())
 register(new NeteaseAdapter())
-register(new JamendoAdapter())
 register(new KugouAdapter())
 register(new QqAdapter())
 register(new MiguAdapter())
@@ -34,10 +32,10 @@ export function getAllMusicPlatforms(): MusicPlatform[] {
   }))
 }
 
-export async function getHotSongs(source: string, limit = 30) {
+export async function getHotSongs(source: string, limit = 30, bangId?: number) {
   const adapter = adapters.get(source)
   if (!adapter) return []
   if ('getHotSongs' in adapter && typeof (adapter as any).getHotSongs === 'function')
-    return (adapter as any).getHotSongs(limit)
+    return (adapter as any).getHotSongs(limit, bangId)
   return []
 }

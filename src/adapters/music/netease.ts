@@ -59,6 +59,8 @@ export class NeteaseAdapter implements IMusicAdapter {
       duration: Math.floor((s.dt || 0) / 1000),
       source: 'netease',
       fee: s.fee,
+      // fee: 0=免费 1=VIP 4=购买专辑 8=低音质免费
+      vip: s.fee === 1 || s.fee === 4,
     }
   }
 

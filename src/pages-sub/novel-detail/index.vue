@@ -2,11 +2,21 @@
 /**
  * Novel Book Detail Page
  *
- * Shows book info, description, chapter preview (first 10),
- * and bottom action bar (bookmark + continue/start reading).
+ * 显示书籍信息、简介、章节预览（前 10 章）、底部操作栏。
+ *
+ * 数据来源分层（"榜单发现 + 默认可读源 + 显式换源"）：
+ *   - 元数据（封面/简介/分数/状态/标签）：优先用榜单（夸克）透传的 RankEntry，
+ *     保证从榜单点进来的视觉连续；无透传时回退到当前源的 NovelBook。
+ *   - 章节列表 / 正文：来自当前选中的可读源。
+ *   - 换源：通过底部 action-sheet 在所有候选源间切换，切换后重新拉章节；
+ *     封面/简介保持不变（仍用榜单数据）。
+ *
+ * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
+ * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
 import { getNovelBookDetail } from '@/composables/useNovel'
-import type { NovelBook, NovelChapter } from '@/adapters/novel/types'
+import { getNovelAdapter } from '@/adapters/novel/factory'
+import type { NovelBook, NovelSearchResult } from '@/adapters/novel/types'
 import { proxyResourceUrl } from '@/api/http'
 import { useNovelBookshelfStore } from '@/stores/novel-bookshelf'
 import { useNovelHistoryStore } from '@/stores/novel-history'
@@ -18,6 +28,9 @@ definePage({
   },
 })
 
+/** 榜单 → 详情 透传用的临时 storage key（与 novel-home 写入对齐） */
+const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
+
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
 
@@ -26,9 +39,28 @@ const loading = ref(true)
 const expanded = ref(false)
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 
-// Route params
+// ─── 路由 / 透传状态 ─────────────────────────────────────────
+
 const site = ref('')
 const bookId = ref('')
+
+/** 榜单（夸克）透传的元数据；从别处进入时为 null */
+const rankEntry = ref<{
+  title?: string
+  author?: string
+  coverUrl?: string
+  description?: string
+  category?: string
+  status?: string
+  score?: string
+  tags?: string[]
+} | null>(null)
+
+/** 所有命中的可读源候选（来自榜单聚合解析）；从别处进入时为空 */
+const sources = ref<NovelSearchResult[]>([])
+
+/** 换源 sheet 显示状态 */
+const showSourceSheet = ref(false)
 
 const isBookmarked = computed(() =>
   book.value ? bookshelfStore.isBookmarked(book.value.site, book.value.bookId) : false,
@@ -46,16 +78,69 @@ const continueText = computed(() => {
   return '开始阅读'
 })
 
+/**
+ * 展示用书籍：封面/标题/作者/简介/标签优先用榜单（夸克）元数据，
+ * 章节列表仍来自当前源。保证视觉连续 —— 点进去不会"变样"。
+ */
+const displayBook = computed(() => {
+  const b = book.value
+  const e = rankEntry.value
+  if (!b) return null
+  return {
+    ...b,
+    title: e?.title || b.title,
+    author: e?.author || b.author,
+    coverUrl: e?.coverUrl || b.coverUrl,
+    description: e?.description || b.description,
+    tags: e?.tags?.length ? e.tags : b.tags,
+  }
+})
+
+/** 当前源的展示名（用于"来源" pill） */
+const currentSourceName = computed(() => getNovelAdapter(site.value)?.name || site.value || '')
+
+/** 换源 sheet 的 actions（当前源高亮） */
+const sourceActions = computed(() =>
+  sources.value.map(s => ({
+    name: getNovelAdapter(s.site)?.name || s.site,
+    color: s.site === site.value && s.bookId === bookId.value
+      ? 'var(--zy-accent)'
+      : 'var(--zy-text)',
+  })),
+)
+
+const previewChapters = computed(() => book.value?.chapters.slice(0, 10) || [])
+
 // ─── Data loading ───────────────────────────────────────────
+
+/** 读取榜单透传的 entry + sources（仅首次进入调用，消费后清除） */
+function loadRankEntry(): void {
+  try {
+    const raw = uni.getStorageSync(RANK_ENTRY_STORAGE_KEY)
+    if (!raw) return
+    const data = JSON.parse(raw)
+    rankEntry.value = data?.entry ?? null
+    sources.value = Array.isArray(data?.sources) ? data.sources : []
+    // 消费即清，避免从别处进入时误带上次榜单数据
+    uni.removeStorageSync(RANK_ENTRY_STORAGE_KEY)
+  }
+  catch {
+    // 解析失败忽略，回退到单源展示
+  }
+}
 
 function loadDetail() {
   const pages = getCurrentPages()
   const currentPage = pages[pages.length - 1] as any
   const opts = currentPage?.options || currentPage?.$page?.options
-  site.value = opts?.site || ''
-  bookId.value = opts?.bookId || ''
+  // 首次进入从 URL 读；换源时 site/bookId 已被 switchSource 设置，保留
+  if (!site.value) site.value = opts?.site || ''
+  if (!bookId.value) bookId.value = opts?.bookId || ''
 
-  if (!site.value || !bookId.value) return
+  if (!site.value || !bookId.value) {
+    loading.value = false
+    return
+  }
 
   loading.value = true
   getNovelBookDetail(site.value, bookId.value)
@@ -77,16 +162,18 @@ function goBack() {
 }
 
 function toggleBookmark() {
-  if (!book.value) return
+  const b = book.value
+  const d = displayBook.value
+  if (!b || !d) return
   bookshelfStore.toggleBookmark({
-    site: book.value.site,
-    bookId: book.value.bookId,
-    title: book.value.title,
-    author: book.value.author,
-    description: book.value.description,
-    coverUrl: book.value.coverUrl,
-    latestChapter: book.value.chapters?.[book.value.chapters.length - 1]?.title,
-    sourceUrl: book.value.sourceUrl,
+    site: b.site,
+    bookId: b.bookId,
+    title: d.title,
+    author: d.author,
+    description: d.description,
+    coverUrl: d.coverUrl,
+    latestChapter: b.chapters?.[b.chapters.length - 1]?.title,
+    sourceUrl: b.sourceUrl,
   })
 }
 
@@ -95,7 +182,6 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
   const idx = chapterIndex ?? lastReadInfo.value?.chapterIndex ?? 0
   const page = pageIndex ?? lastReadInfo.value?.chapterIndex === idx ? 0 : 0
 
-  // Save chapters to temp storage for catalog page
   uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
 
   uni.navigateTo({
@@ -105,7 +191,6 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
 
 function openCatalog() {
   if (!book.value) return
-  // Save chapters to temp storage
   uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
 
   const lastChapter = lastReadInfo.value?.chapterIndex ?? 0
@@ -118,9 +203,30 @@ function toggleExpand() {
   expanded.value = !expanded.value
 }
 
-const previewChapters = computed(() => book.value?.chapters.slice(0, 10) || [])
+// ─── 换源 ────────────────────────────────────────────────────
+
+function openSourceSheet() {
+  if (sources.value.length <= 1) return
+  showSourceSheet.value = true
+}
+
+function onSourceSelect({ index }: { index: number }) {
+  const src = sources.value[index]
+  if (src) switchSource(src)
+}
+
+/** 切换可读源：仅更新 site/bookId + 重拉章节，保留榜单元数据 */
+function switchSource(src: NovelSearchResult) {
+  showSourceSheet.value = false
+  if (src.site === site.value && src.bookId === bookId.value) return
+  site.value = src.site
+  bookId.value = src.bookId
+  book.value = null
+  loadDetail()
+}
 
 onLoad(() => {
+  loadRankEntry()
   loadDetail()
 })
 </script>
@@ -152,7 +258,7 @@ onLoad(() => {
       </view>
     </template>
 
-    <template v-else-if="book">
+    <template v-else-if="displayBook">
       <scroll-view
         scroll-y
         class="content-scroll"
@@ -162,31 +268,38 @@ onLoad(() => {
         <view class="hero">
           <view class="hero-body">
             <view
-              v-if="book.coverUrl"
+              v-if="displayBook.coverUrl"
               class="poster"
-              :style="{ backgroundImage: `url(${proxyResourceUrl(book.coverUrl)})` }"
+              :style="{ backgroundImage: `url(${proxyResourceUrl(displayBook.coverUrl)})` }"
             />
             <view v-else class="poster poster-placeholder">
               <wd-icon name="read" size="40px" color="var(--zy-text-dim)" />
             </view>
             <view class="hero-meta">
-              <text class="title">{{ book.title }}</text>
-              <text class="author">{{ book.author || '未知作者' }}</text>
+              <text class="title">{{ displayBook.title }}</text>
+              <text class="author">{{ displayBook.author || '未知作者' }}</text>
               <view class="meta-pills">
-                <text v-if="book.tags?.length" class="pill">{{ book.tags[0] }}</text>
-                <text class="pill dim">{{ book.chapters.length }} 章</text>
+                <text v-if="displayBook.tags?.length" class="pill">{{ displayBook.tags[0] }}</text>
+                <text v-if="rankEntry?.status" class="pill">{{ rankEntry.status }}</text>
+                <text v-if="rankEntry?.score && rankEntry.score !== '0'" class="pill">{{ rankEntry.score }}分</text>
+                <text class="pill dim">{{ displayBook.chapters.length }} 章</text>
+                <text
+                  v-if="sources.length > 1"
+                  class="pill pill-source"
+                  @tap.stop="openSourceSheet"
+                >来源 · {{ currentSourceName }} ›</text>
               </view>
             </view>
           </view>
         </view>
 
         <!-- Description -->
-        <view v-if="book.description" class="desc-section">
+        <view v-if="displayBook.description" class="desc-section">
           <text
             class="desc-text"
             :class="{ 'desc-collapsed': !expanded }"
-          >{{ book.description }}</text>
-          <view v-if="book.description.length > 100" class="expand-btn" @tap="toggleExpand">
+          >{{ displayBook.description }}</text>
+          <view v-if="displayBook.description.length > 100" class="expand-btn" @tap="toggleExpand">
             <text class="expand-text">{{ expanded ? '收起' : '展开' }}</text>
           </view>
         </view>
@@ -211,7 +324,7 @@ onLoad(() => {
             </view>
           </view>
           <view class="chapters-more" @tap="openCatalog">
-            <text class="chapters-more-text">查看完整目录 ({{ book.chapters.length }} 章)</text>
+            <text class="chapters-more-text">查看完整目录 ({{ displayBook.chapters.length }} 章)</text>
           </view>
         </view>
       </scroll-view>
@@ -225,6 +338,15 @@ onLoad(() => {
           <text>{{ continueText }}</text>
         </view>
       </view>
+
+      <!-- 换源 sheet -->
+      <wd-action-sheet
+        v-model="showSourceSheet"
+        :actions="sourceActions"
+        title="切换阅读来源"
+        cancel-text="取消"
+        @select="onSourceSelect"
+      />
     </template>
   </view>
 </template>
@@ -342,6 +464,10 @@ onLoad(() => {
     background: var(--zy-bg-card);
     border-color: var(--zy-border);
   }
+}
+
+.pill-source {
+  &:active { opacity: 0.6; }
 }
 
 /* Description */

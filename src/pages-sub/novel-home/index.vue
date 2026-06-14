@@ -17,7 +17,6 @@ import {
   RANK_TABS,
   type RankBook,
 } from '@/composables/useNovelRanking'
-import { getSearchableNovelAdapters } from '@/adapters/novel/factory'
 import type { Gender, RankKey } from '@/adapters/novel/types'
 
 definePage({
@@ -30,9 +29,6 @@ definePage({
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
-
-/** 第一个具备搜索能力的 adapter 名称（用于"未收录"提示） */
-const resolveSourceName = computed(() => getSearchableNovelAdapters()[0]?.name ?? '')
 
 // ─── Tab state ──────────────────────────────────────────────
 
@@ -109,11 +105,35 @@ watch(currentTab, (tab) => {
 /** 切换男女频 / 榜单时按需加载 */
 watch([gender, currentRankKey], () => refreshCurrentRank())
 
-/** 点击榜单 item：有 resolved 走详情页，没 resolved 跳搜索 */
+/** 榜单 → 详情 透传用的临时 storage key（与 novel-detail 读取对齐） */
+const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
+
+/**
+ * 点击榜单 item：
+ *   - 有可读源候选：把夸克元数据 + 所有候选源写入临时 storage，
+ *     跳详情页用默认（最优）源进入；详情页可"换源"
+ *   - 无候选：跳搜索页用书名搜
+ */
 function onRankItemClick(book: RankBook): void {
-  if (book.resolved) {
+  if (book.resolved && book.resolvedSources.length) {
+    uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
+      // 夸克的元数据（保证详情页视觉与榜单一致）
+      entry: {
+        title: book.title,
+        author: book.author,
+        coverUrl: book.coverUrl,
+        description: book.description,
+        category: book.category,
+        status: book.status,
+        score: book.score,
+        tags: book.tags,
+      },
+      // 所有可读源候选（按打分排序，第一项为默认源）
+      sources: book.resolvedSources,
+    }))
+    const def = book.resolved // 默认 = resolvedSources[0]
     uni.navigateTo({
-      url: `/pages-sub/novel-detail/index?site=${book.resolved.site}&bookId=${encodeURIComponent(book.resolved.bookId)}`,
+      url: `/pages-sub/novel-detail/index?site=${def.site}&bookId=${encodeURIComponent(def.bookId)}`,
     })
   }
   else {
@@ -346,7 +366,7 @@ onLoad(() => {
             </view>
             <text class="rank-author">{{ book.author }} · {{ book.category }}</text>
             <text v-if="book.description" class="rank-desc">{{ book.description }}</text>
-            <text v-if="!book.resolved" class="rank-unresolved-hint">{{ resolveSourceName }}未收录 · 点击搜索</text>
+            <text v-if="!book.resolved" class="rank-unresolved-hint">暂无在线源 · 点击搜索</text>
           </view>
         </view>
         <view v-if="!currentRankingBooks.length && !rankingsLoading" class="empty-area">

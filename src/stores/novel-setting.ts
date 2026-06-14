@@ -13,9 +13,9 @@ export type TurnPageType = 'cover' | 'transition' | 'none'
 
 export const READER_THEMES: Array<{ value: ReaderTheme, label: string }> = [
   { value: 'light', label: '默认' },
-  { value: 'sepia', label: '护眼' },
+  { value: 'sepia', label: '纸张' },
   { value: 'dark', label: '夜间' },
-  { value: 'green', label: '羊皮纸' },
+  { value: 'green', label: '护眼' },
 ]
 
 export const FONT_SIZE_OPTIONS = [14, 16, 18, 20, 22, 24, 28, 32]
@@ -25,7 +25,8 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
   // Reader display
   const fontSize = ref(18)
   const lineHeight = ref(1.8)
-  const readerTheme = ref<ReaderTheme>('light')
+  // 默认纸张黄（sepia：#F5EDDF 奶油纸色），护眼且接近实体书质感
+  const readerTheme = ref<ReaderTheme>('sepia')
   const turnPageType = ref<TurnPageType>('cover')
 
   // Behavior

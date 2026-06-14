@@ -38,12 +38,17 @@ export const useFavoriteStore = defineStore('favorite', () => {
     }
   }
 
+  function clearFavorites() {
+    favorites.value = []
+  }
+
   return {
     favorites,
     isFavorite,
     addFavorite,
     removeFavorite,
     toggleFavorite,
+    clearFavorites,
   }
 }, {
   persist: true,

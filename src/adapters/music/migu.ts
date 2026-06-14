@@ -151,13 +151,16 @@ export class MiguAdapter extends MusicAdapterBase {
 
     const candidates: { index: number, size: number }[] = []
     let duration = 0
+    let hasNonVipFormat = false
 
     for (let i = 0; i < rateFormats.length; i++) {
       const fmt = rateFormats[i]
       const size = Number.parseInt(fmt.androidSize || fmt.size || '0', 10)
       const isVip = (fmt.showTag || []).includes('vip')
-      if (!isVip)
+      if (!isVip) {
+        hasNonVipFormat = true
         candidates.push({ index: i, size })
+      }
 
       if (duration === 0 && size > 0 && fmt.formatType === 'PQ')
         duration = Math.floor((size * 8) / 128000)
@@ -208,6 +211,8 @@ export class MiguAdapter extends MusicAdapterBase {
       cover,
       duration,
       source: 'migu',
+      // 所有音质都标 vip 才算 vip 歌曲
+      vip: !hasNonVipFormat,
     }
   }
 

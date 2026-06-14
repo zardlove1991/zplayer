@@ -4,7 +4,7 @@
  * 职责（**只做这些**）：
  *   1. 选一个具备 rank 能力的 adapter
  *   2. 调 adapter.getRankings() 拿原始榜单条目
- *   3. 用具备 search 能力的 adapter 解析每条 item（title+author → 可读源）
+ *   3. 并发所有具备 search 能力的 adapter 解析每条 item（title+author → 可读源候选）
  *   4. 缓存解析结果（默认 localStorage 7 天，可通过 cache 选项注入）
  *   5. 并发限流（避免对解析源发起风暴请求）
  *
@@ -13,10 +13,10 @@
  *   - UI 展示
  *   - 路由跳转
  *
- * 换源：注册新 adapter 即可，composable 不需要改。
+ * 换源：榜单只负责"发现"，正文由详情页的换源入口决定默认源。
  */
 import { getNovelAdapter, getRankableNovelAdapters, getSearchableNovelAdapters } from '@/adapters/novel/factory'
-import { normalizeNovelKey, pickBestMatch } from '@/adapters/novel/match'
+import { normalizeNovelKey, novelMergeKey, pickBestMatch } from '@/adapters/novel/match'
 import { localStorageResolveCache, type ResolveCache } from '@/utils/novel-resolve-cache'
 import type { Gender, NovelSearchResult, RankEntry, RankKey, RankOptions } from '@/adapters/novel/types'
 
@@ -33,12 +33,15 @@ export const RANK_TABS: Array<{ key: RankKey, name: string }> = [
 /**
  * 经过协调层处理后的榜单条目：
  *   - 原始字段来自 rank adapter（如夸克）
- *   - resolved 由 search adapter 解析得到（命中的可读源）
+ *   - resolvedSources 为多源聚合命中的可读源候选（按打分排序）
+ *   - resolved 为最优候选（resolvedSources[0]），命中后可点击进入阅读
  */
 export interface RankBook extends RankEntry {
   rankIndex: number
-  /** 关联到的可读源搜索结果 —— 命中后可点击进入阅读 */
+  /** 默认（最优）可读源 —— 命中后可点击进入阅读 */
   resolved: NovelSearchResult | null
+  /** 所有命中的可读源候选 —— 详情页"换源"用，按打分排序 */
+  resolvedSources: NovelSearchResult[]
 }
 
 export interface LoadRankingOptions {
@@ -50,8 +53,6 @@ export interface LoadRankingOptions {
   skipResolve?: boolean
   /** 显式指定 rank adapter（默认取第一个具备 rank 能力的） */
   rankAdapterKey?: string
-  /** 显式指定解析用的 search adapter（默认取第一个具备 search 能力的） */
-  resolveAdapterKey?: string
   /** 注入缓存实现（默认 localStorage） */
   cache?: ResolveCache
 }
@@ -62,8 +63,9 @@ const CACHE_TTL = 7 * 24 * 60 * 60 * 1000 // 7 天
 
 const _defaultCache = localStorageResolveCache()
 
-function makeKey(adapterKey: string, title: string, author: string): string {
-  return `${adapterKey}::${normalizeNovelKey(title)}::${normalizeNovelKey(author)}`
+/** 缓存键按"书"维度 —— 跨源聚合结果统一缓存 */
+function makeKey(title: string, author: string): string {
+  return novelMergeKey(title, author)
 }
 
 // ─── 并发控制 ──────────────────────────────────────────────
@@ -86,57 +88,100 @@ async function parallelWithLimit<T, R>(
   return results
 }
 
-// ─── 单条解析（entry → 可读源搜索结果） ────────────────────
+// ─── 跨源候选打分 ──────────────────────────────────────────
 
-/** 把一条 RankEntry 解析为可读源的搜索结果（带缓存） */
-async function resolveOne(
-  entry: RankEntry,
-  resolveAdapterKey: string,
-  cache: ResolveCache,
-): Promise<NovelSearchResult | null> {
-  const key = makeKey(resolveAdapterKey, entry.title, entry.author)
+/**
+ * 给一个搜索候选打分，用于跨源排序选最优。
+ *   - 作者精确匹配权重最高（防同名书误选）
+ *   - 标题精确 > 包含
+ *   - 有封面/简介/最新章节小幅加分
+ */
+function scoreSource(r: NovelSearchResult, title: string, author: string): number {
+  let s = 0
+  const t = normalizeNovelKey(title)
+  const a = normalizeNovelKey(author)
+  if (normalizeNovelKey(r.author) === a) s += 10
+  if (normalizeNovelKey(r.title) === t) s += 5
+  else if (normalizeNovelKey(r.title).includes(t)) s += 1
+  if (r.coverUrl) s += 2
+  if (r.description) s += 1
+  if (r.latestChapter) s += 1
+  return s
+}
+
+// ─── 跨源解析（书名+作者 → 可读源候选列表） ────────────────
+
+/**
+ * 跨源解析：给定书名+作者，返回所有命中的可读源候选（带缓存 + 打分排序）。
+ *
+ * 并发所有 searchable adapter：每个源内部 pickBestMatch 选最佳候选——
+ * 先按"书名+作者"整串搜，笔趣阁系站点对整串基本返回空，故落空后降级为纯书名搜。
+ * 跨源去重后按打分排序。空数组 = 搜过但无任何源命中。
+ *
+ * 排行榜（resolveOneAggregated）与阅读页换源（novel-reader）共用此实现。
+ */
+export async function resolveBookSources(
+  title: string,
+  author: string,
+  cache: ResolveCache = _defaultCache,
+): Promise<NovelSearchResult[]> {
+  const key = makeKey(title, author)
   const cached = cache.getEntry(key)
-  if (cached !== undefined) {
-    // 命中：未过期直接返回
+  // 兼容旧版单值缓存（result 非数组视为未命中，触发重新搜索）
+  if (cached !== undefined && Array.isArray(cached.result)) {
     if (Date.now() - cached.cachedAt <= CACHE_TTL) return cached.result
-    // 过期：落到下面"实际搜索"路径，搜索成功后再 set 覆盖（不静默删除）
   }
 
-  const adapter = getNovelAdapter(resolveAdapterKey)
-  if (!adapter?.search) {
-    cache.set(key, null)
-    return null
-  }
+  const adapters = getSearchableNovelAdapters()
 
-  try {
-    // 搜索源对"书名+作者"完整查询命中率最高；先试完整字符串，失败再降级到仅书名。
-    const candidates = [
-      `${entry.title} ${entry.author}`.trim(),
-      entry.title,
-    ]
-    for (const q of candidates) {
-      if (!q) continue
-      const results = await adapter.search(q)
-      const match = pickBestMatch(results, entry.title, entry.author)
-      if (match) {
-        cache.set(key, match)
-        return match
+  const settled = await Promise.allSettled(
+    adapters.map(async (adapter) => {
+      if (!adapter.search) return null
+      // 候选查询：书名+作者 完整串优先，失败降级仅书名
+      const candidates = [`${title} ${author}`.trim(), title].filter(Boolean)
+      for (const q of candidates) {
+        try {
+          const results = await adapter.search(q)
+          const match = pickBestMatch(results, title, author)
+          if (match) return match
+        }
+        catch {
+          // 单源失败不影响其他源
+        }
       }
+      return null
+    }),
+  )
+
+  // 收集命中候选，跨源去重
+  const dedup = new Map<string, NovelSearchResult>()
+  for (const r of settled) {
+    if (r.status === 'fulfilled' && r.value) {
+      const k = novelMergeKey(r.value.title, r.value.author)
+      if (!dedup.has(k)) dedup.set(k, r.value)
     }
   }
-  catch {
-    // 网络错误或被限流 —— 不写缓存，下次进入会重试。
-    return null
-  }
 
-  cache.set(key, null)
-  return null
+  const sorted = Array.from(dedup.values()).sort(
+    (a, b) => scoreSource(b, title, author) - scoreSource(a, title, author),
+  )
+
+  cache.set(key, sorted)
+  return sorted
+}
+
+/** 排行榜专用：RankEntry → 可读源候选（委托给 resolveBookSources）。 */
+async function resolveOneAggregated(
+  entry: RankEntry,
+  cache: ResolveCache,
+): Promise<NovelSearchResult[]> {
+  return resolveBookSources(entry.title, entry.author, cache)
 }
 
 // ─── 公共 API：加载一个榜单 ────────────────────────────────
 
 /**
- * 加载一个榜单：rank adapter 拉数据 + search adapter 解析。
+ * 加载一个榜单：rank adapter 拉数据 + 多源聚合解析。
  *
  * @throws 当没有任何具备 rank 能力的 adapter 时
  */
@@ -150,7 +195,6 @@ export async function loadRanking(
     resolveConcurrency = 4,
     skipResolve = false,
     rankAdapterKey,
-    resolveAdapterKey,
   } = options
 
   // 1. 选择 rank adapter
@@ -169,22 +213,23 @@ export async function loadRanking(
     ...e,
     rankIndex: i + 1,
     resolved: null,
+    resolvedSources: [],
   }))
 
-  // 4. 并发解析（带缓存 + 并发限流）
+  // 4. 多源聚合解析（带缓存 + 并发限流）
   if (skipResolve) return mapped
 
-  const resolveKey = resolveAdapterKey ?? getSearchableNovelAdapters()[0]?.key
-  if (!resolveKey) return mapped // 没有解析源也能展示，只是不能跳详情
+  if (!getSearchableNovelAdapters().length) return mapped
 
   const cache = options.cache ?? _defaultCache
 
   const resolved = await parallelWithLimit(mapped, resolveConcurrency, entry =>
-    resolveOne(entry, resolveKey, cache),
+    resolveOneAggregated(entry, cache),
   )
 
   for (let i = 0; i < mapped.length; i++) {
-    mapped[i].resolved = resolved[i]
+    mapped[i].resolvedSources = resolved[i]
+    mapped[i].resolved = resolved[i][0] ?? null
   }
 
   return mapped

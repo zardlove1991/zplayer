@@ -13,19 +13,28 @@
     </view>
 
     <view v-if="activeTab === 0" class="fav-content">
+      <view v-if="favoriteStore.favorites.length" class="list-bar">
+        <text class="list-count">{{ favoriteStore.favorites.length }} 条收藏</text>
+        <text class="clear-link" @tap="clearAllFavorites">清空</text>
+      </view>
       <view v-if="favoriteStore.favorites.length" class="list">
-        <view
+        <SwipeRow
           v-for="item in favoriteStore.favorites"
           :key="`${item.id}-${item.siteId}`"
-          class="list-item"
-          @tap="goDetail(item.id, item.siteId)"
+          :item-key="`${item.id}-${item.siteId}`"
+          :open-key="openKey"
+          @press="goDetail(item.id, item.siteId)"
+          @delete="deleteFavorite(item)"
+          @open="onItemOpen"
         >
-          <image class="item-poster" :src="proxyResourceUrl(item.pic || '')" mode="aspectFill" lazy-load />
-          <view class="item-info">
-            <text class="item-name">{{ item.name }}</text>
-            <text v-if="item.type" class="item-sub">{{ item.type }}</text>
+          <view class="list-item">
+            <image class="item-poster" :src="proxyResourceUrl(item.pic || '')" mode="aspectFill" lazy-load />
+            <view class="item-info">
+              <text class="item-name">{{ item.name }}</text>
+              <text v-if="item.type" class="item-sub">{{ item.type }}</text>
+            </view>
           </view>
-        </view>
+        </SwipeRow>
       </view>
       <view v-else class="empty">
         <text class="empty-text">暂无收藏</text>
@@ -33,27 +42,32 @@
     </view>
 
     <view v-else class="fav-content">
-      <view v-if="historyStore.history.length" class="history-bar">
-        <text class="history-count">{{ historyStore.history.length }} 条记录</text>
-        <text class="clear-link" @tap="clearAllHistory">清除</text>
+      <view v-if="historyStore.history.length" class="list-bar">
+        <text class="list-count">{{ historyStore.history.length }} 条记录</text>
+        <text class="clear-link" @tap="clearAllHistory">清空</text>
       </view>
       <view v-if="historyStore.history.length" class="list">
-        <view
+        <SwipeRow
           v-for="item in historyStore.history"
           :key="`${item.id}-${item.siteId}-${item.playFlag}`"
-          class="list-item"
-          @tap="goPlay(item)"
+          :item-key="`${item.id}-${item.siteId}-${item.playFlag}`"
+          :open-key="openKey"
+          @press="goPlay(item)"
+          @delete="deleteHistory(item)"
+          @open="onItemOpen"
         >
-          <image class="item-poster" :src="proxyResourceUrl(item.pic || '')" mode="aspectFill" lazy-load />
-          <view class="item-info">
-            <text class="item-name">{{ item.name }}</text>
-            <text class="item-sub">{{ getSiteName(item.siteId) }} · {{ item.episodeName }}</text>
-            <view class="item-meta">
-              <text class="item-time">{{ formatTime(item.updatedAt) }}</text>
-              <text v-if="item.duration" class="item-progress">{{ formatProgress(item.progress, item.duration) }}</text>
+          <view class="list-item">
+            <image class="item-poster" :src="proxyResourceUrl(item.pic || '')" mode="aspectFill" lazy-load />
+            <view class="item-info">
+              <text class="item-name">{{ item.name }}</text>
+              <text class="item-sub">{{ getSiteName(item.siteId) }} · {{ item.episodeName }}</text>
+              <view class="item-meta">
+                <text class="item-time">{{ formatTime(item.updatedAt) }}</text>
+                <text v-if="item.duration" class="item-progress">{{ formatProgress(item.progress, item.duration) }}</text>
+              </view>
             </view>
           </view>
-        </view>
+        </SwipeRow>
       </view>
       <view v-else class="empty">
         <text class="empty-text">暂无播放记录</text>
@@ -70,10 +84,11 @@ definePage({
     navigationStyle: 'custom',
   },
 });
-import { useFavoriteStore } from '@/stores/favorite';
+import { useFavoriteStore, type FavoriteItem } from '@/stores/favorite';
 import type { HistoryItem } from '@/stores/history';
 import { useHistoryStore } from '@/stores/history';
 import { useSiteStore } from '@/stores/site';
+import SwipeRow from './components/SwipeRow.vue';
 
 const siteStore = useSiteStore();
 const favoriteStore = useFavoriteStore();
@@ -81,6 +96,13 @@ const historyStore = useHistoryStore();
 const { statusBarHeight } = useStatusBar();
 
 const activeTab = ref(0);
+
+// 左滑互斥：记录当前展开的 item key；切 tab 自动收起
+const openKey = ref<string | null>(null);
+watch(activeTab, () => { openKey.value = null });
+function onItemOpen(key: string | null) {
+  openKey.value = key;
+}
 
 function goDetail(id: string, siteId: string) {
   const prevSiteId = siteStore.currentSiteId;
@@ -128,12 +150,31 @@ function formatProgress(progress: number, duration: number) {
 
 function clearAllHistory() {
   uni.showModal({
-    title: '确认清除',
-    content: '确定要清除所有播放记录吗？',
+    title: '确认清空',
+    content: '确定要清空所有播放记录吗？',
     success: (res) => {
       if (res.confirm) historyStore.clearHistory();
     },
   });
+}
+
+function clearAllFavorites() {
+  if (!favoriteStore.favorites.length) return;
+  uni.showModal({
+    title: '确认清空',
+    content: '确定要清空所有收藏吗？',
+    success: (res) => {
+      if (res.confirm) favoriteStore.clearFavorites();
+    },
+  });
+}
+
+function deleteFavorite(item: FavoriteItem) {
+  favoriteStore.removeFavorite(item.id, item.siteId);
+}
+
+function deleteHistory(item: HistoryItem) {
+  historyStore.removeHistory(item.id, item.siteId);
 }
 </script>
 <style lang="scss" scoped>
@@ -186,13 +227,13 @@ function clearAllHistory() {
   padding: 12rpx 32rpx;
 }
 
-.history-bar {
+.list-bar {
   display: flex;
   justify-content: space-between;
   padding: 8rpx 0 16rpx;
 }
 
-.history-count {
+.list-count {
   font-size: 24rpx;
   color: var(--zy-text-dim);
 }
@@ -207,10 +248,6 @@ function clearAllHistory() {
   display: flex;
   gap: 24rpx;
   padding: 20rpx;
-  background: var(--zy-bg-card);
-  border-radius: 14rpx;
-  margin-bottom: 16rpx;
-  border: 1rpx solid var(--zy-border);
 }
 
 .item-poster {

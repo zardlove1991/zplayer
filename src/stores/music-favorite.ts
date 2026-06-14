@@ -9,6 +9,7 @@ export interface MusicFavoriteItem {
   cover: string
   duration: number
   source: string
+  vip?: boolean
   addedAt: number
 }
 
@@ -29,6 +30,7 @@ export const useMusicFavoriteStore = defineStore('music-favorite', () => {
       cover: song.cover,
       duration: song.duration,
       source: song.source,
+      vip: song.vip,
       addedAt: Date.now(),
     })
   }

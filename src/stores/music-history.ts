@@ -9,6 +9,7 @@ export interface MusicHistoryItem {
   cover: string
   duration: number
   source: string
+  vip?: boolean
   playedAt: number
 }
 
@@ -30,6 +31,7 @@ export const useMusicHistoryStore = defineStore('music-history', () => {
       cover: song.cover,
       duration: song.duration,
       source: song.source,
+      vip: song.vip,
       playedAt: Date.now(),
     })
     if (history.value.length > MAX_HISTORY)

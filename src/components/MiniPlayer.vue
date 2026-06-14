@@ -74,7 +74,7 @@ const progressPct = computed(() => {
 })
 
 function playNext() {
-  const nextSong = musicStore.next()
+  const nextSong = musicStore.pickNext({ auto: false })
   if (nextSong) playSong(nextSong)
 }
 

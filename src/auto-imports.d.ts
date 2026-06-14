@@ -10,6 +10,8 @@ declare global {
   const EffectScope: typeof import('vue')['EffectScope']
   const FONT_SIZE_OPTIONS: typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']
   const HttpClient: typeof import('./api/http')['HttpClient']
+  const PLAY_MODE_LABEL: typeof import('./stores/music')['PLAY_MODE_LABEL']
+  const PLAY_MODE_ORDER: typeof import('./stores/music')['PLAY_MODE_ORDER']
   const RANK_TABS: typeof import('./composables/useNovelRanking')['RANK_TABS']
   const READER_THEMES: typeof import('./stores/novel-setting')['READER_THEMES']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
@@ -143,6 +145,7 @@ declare global {
   const refManualReset: typeof import('@vueuse/core')['refManualReset']
   const refThrottled: typeof import('@vueuse/core')['refThrottled']
   const refWithControl: typeof import('@vueuse/core')['refWithControl']
+  const resolveBookSources: typeof import('./composables/useNovelRanking')['resolveBookSources']
   const resolveComponent: typeof import('vue')['resolveComponent']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
@@ -406,6 +409,8 @@ declare module 'vue' {
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly FONT_SIZE_OPTIONS: UnwrapRef<typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']>
     readonly HttpClient: UnwrapRef<typeof import('./api/http')['HttpClient']>
+    readonly PLAY_MODE_LABEL: UnwrapRef<typeof import('./stores/music')['PLAY_MODE_LABEL']>
+    readonly PLAY_MODE_ORDER: UnwrapRef<typeof import('./stores/music')['PLAY_MODE_ORDER']>
     readonly RANK_TABS: UnwrapRef<typeof import('./composables/useNovelRanking')['RANK_TABS']>
     readonly READER_THEMES: UnwrapRef<typeof import('./stores/novel-setting')['READER_THEMES']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
@@ -532,6 +537,7 @@ declare module 'vue' {
     readonly refDefault: UnwrapRef<typeof import('@vueuse/core')['refDefault']>
     readonly refThrottled: UnwrapRef<typeof import('@vueuse/core')['refThrottled']>
     readonly refWithControl: UnwrapRef<typeof import('@vueuse/core')['refWithControl']>
+    readonly resolveBookSources: UnwrapRef<typeof import('./composables/useNovelRanking')['resolveBookSources']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>

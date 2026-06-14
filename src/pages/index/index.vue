@@ -11,7 +11,7 @@
           <wd-icon name="arrow-down" size="12px" color="var(--zy-accent)" />
         </view>
         <view v-if="isMusicEnabled" class="icon-btn" @tap="goToMusic">
-          <wd-icon name="note" size="20px" color="var(--zy-text)" />
+          <wd-icon name="sound" size="20px" color="var(--zy-text)" />
         </view>
         <view class="icon-btn" @tap="goToSearch">
           <wd-icon name="search" size="22px" color="var(--zy-text)" />
@@ -218,10 +218,11 @@ watch(
   },
 );
 
-// 首次添加数据源后切回首页：watch 可能已触发但 z-paging 还没挂载，
-// onShow 兜底确保有数据源但没加载过时重新请求
+// 首次添加数据源 / 导入默认源后切回首页：watch 的 reload 可能因 z-paging 尚未挂载而落空。
+// 这里按「推荐 tab 是否真正成功加载过数据」判断（tabLoadedMap 仅在 queryList 拿到数据后置 true），
+// 比 categoriesLoaded 更准——避免「分类拉到了但列表请求失败/为空」被误判成已加载而跳过刷新。
 onShow(() => {
-  if (siteStore.currentSite && !categoriesLoaded.value) {
+  if (siteStore.currentSite && !tabLoadedMap[REC_TAG]) {
     nextTick(() => {
       tabPagingRefs[REC_TAG]?.reload();
     });
