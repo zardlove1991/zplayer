@@ -265,24 +265,6 @@ function measureTextHeight(): Promise<void> {
   })
 }
 
-// TODO: 临时调试 —— 定位「铺不满」问题后删除
-const debugInfo = computed(() => {
-  const opts = bookOption.value
-  const fallback = screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight
-  const used = measuredTextHeight.value || fallback
-  const page = chapterPages.value[currentPageIndex.value] || []
-  const maxChars = page.reduce((m, l) => Math.max(m, l.text.length), 0)
-  return {
-    fontSize: opts.fontSize,
-    lineHeight: opts.lineHeight,
-    measured: measuredTextHeight.value,
-    fallback,
-    used,
-    pageLines: page.length,
-    maxChars,
-  }
-})
-
 const renderjsPayload = computed(() => {
   if (!chapterContent.value) return {}
   paginateId++
@@ -320,7 +302,7 @@ function runPaginateDirect(content: string, title: string) {
       lineHeight: opts.lineHeight,
       title,
       titleSize: opts.titleSize,
-      titleLineHeight: 1.5,
+      titleLineHeight: opts.lineHeight * 1.1,
       titleWeight: '500',
       pGap: opts.pGap,
       titleGap: opts.pGap,
@@ -457,7 +439,7 @@ async function preloadAdjacentChapters() {
           lineHeight: opts.lineHeight,
           title: chapter.title || '',
           titleSize: opts.titleSize,
-          titleLineHeight: 1.5,
+          titleLineHeight: opts.lineHeight * 1.1,
           titleWeight: '500',
           pGap: opts.pGap,
           titleGap: opts.pGap,
@@ -714,6 +696,9 @@ function goBack() {
 
 function goToCatalog() {
   if (!book.value) return
+  // 目录页不自己拉章节，而是从该临时缓存读（读完即删），由打开方写入。
+  // 详情页有写、阅读器这里之前漏了 → 从阅读器进目录会是空的。
+  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
   const params = [
     `site=${site.value}`,
     `bookId=${encodeURIComponent(bookId.value)}`,
@@ -834,13 +819,6 @@ onUnload(() => {
     <!-- Renderjs bridge -->
     <ReaderRenderjs :payload="renderjsPayload" @paginated="onPaginated" />
 
-    <!-- TODO: 临时调试角标，定位「铺不满」后删除 -->
-    <view class="debug-badge" :style="{ top: (statusBarHeight + 8) + 'px' }">
-      <text>字号 {{ debugInfo.fontSize }} / 行距 {{ debugInfo.lineHeight }}</text>
-      <text>实测高度 {{ debugInfo.measured }} / 回退 {{ debugInfo.fallback }} / 实际用 {{ debugInfo.used }}</text>
-      <text>本页 {{ debugInfo.pageLines }} 行 · 每行最多 {{ debugInfo.maxChars }} 字</text>
-    </view>
-
     <!-- Loading overlay -->
     <view v-if="loading || loadingChapter" class="loading-overlay" :style="{ backgroundColor: currentTheme.bg }">
       <wd-loading />
@@ -882,6 +860,7 @@ onUnload(() => {
                   lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
                   textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
                   fontWeight: line.isTitle ? '500' : 'normal',
+                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? bookOption.pGap + 'px' : '0',
                 }"
               >{{ line.text }}</text>
             </template>
@@ -907,6 +886,7 @@ onUnload(() => {
                   lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
                   textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
                   fontWeight: line.isTitle ? '500' : 'normal',
+                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? bookOption.pGap + 'px' : '0',
                 }"
               >{{ line.text }}</text>
             </template>
@@ -933,6 +913,7 @@ onUnload(() => {
                   lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
                   textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
                   fontWeight: line.isTitle ? '500' : 'normal',
+                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? bookOption.pGap + 'px' : '0',
                 }"
               >{{ line.text }}</text>
             </template>
@@ -1124,25 +1105,6 @@ onUnload(() => {
   right: 0;
   bottom: 0;
   overflow: hidden;
-}
-
-/* TODO: 临时调试角标，定位「铺不满」后删除 */
-.debug-badge {
-  position: fixed;
-  left: 8px;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8rpx 12rpx;
-  background: rgba(0, 0, 0, 0.72);
-  color: #00ff66;
-  font-size: 18rpx;
-  line-height: 1.4;
-  font-family: monospace;
-  border-radius: 8rpx;
-  pointer-events: none;
-  white-space: nowrap;
 }
 
 /* Loading */

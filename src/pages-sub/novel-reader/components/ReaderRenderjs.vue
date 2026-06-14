@@ -70,7 +70,7 @@ export default {
           lineHeight: opts.lineHeight,
           title: title || '',
           titleSize: opts.titleSize,
-          titleLineHeight: 1.5,
+          titleLineHeight: opts.lineHeight * 1.1,
           titleWeight: '500',
           pGap: opts.pGap,
           titleGap: opts.pGap,
