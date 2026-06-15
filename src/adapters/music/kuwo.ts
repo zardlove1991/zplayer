@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong } from './types'
+import type { IMusicAdapter, MusicSong, MusicArtist } from './types'
 import { UA_PC } from './types'
 import { proxyUrl } from '@/api/http'
 
@@ -289,5 +289,31 @@ export class KuwoAdapter implements IMusicAdapter {
     })
     const pic = data?.data?.pic || data?.data?.albumpic || ''
     return pic ? pic.replace(/^http:/, 'https:') : ''
+  }
+
+  async getHotArtists(limit = 16): Promise<MusicArtist[]> {
+    try {
+      // 兜底：如果单端点不通，fallback 到从热歌榜取前 N 个歌手
+      const hotSongs = await this.getHotSongs(Math.max(limit * 3, 30), 93)
+      const seen = new Set<string>()
+      const artists: MusicArtist[] = []
+      for (const song of hotSongs) {
+        const id = song.artist
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        artists.push({
+          id,
+          name: id,
+          avatar: song.cover || '',
+          songCount: 0,
+          source: 'kuwo',
+        })
+        if (artists.length >= limit) break
+      }
+      return artists
+    }
+    catch {
+      return []
+    }
   }
 }
