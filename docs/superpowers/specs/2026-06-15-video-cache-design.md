@@ -185,6 +185,7 @@ export interface VideoCacheState {
 - 删单集：删目录 + 删 store 条目 + key 加入 `removedKeys`（带 7 天 TTL）
 - 清空全部：删 `m3u8/` 和 `html/` 两个根目录 + 清空 `store.entries` + 清空 `removedKeys`
 - 单条中途取消：删目录中**已下载的文件**（避免半残）+ 删 store 条目
+- `removedKeys` 7 天 TTL 清理时机：`reconcileOnBoot` 末尾过滤 `now - removedAt > 7d` 的条目
 - 所有删除动作**带二次确认**（参照 `music-mine` 已有的删除 UX 模式）
 - 「清空全部」二次确认文案需明确"将删除 X GiB 缓存"
 
@@ -561,7 +562,7 @@ async function reconcileOnBoot() {
 ### 7.3 「我的 → 视频缓存」页面
 
 - **路径**：`src/pages-sub/my-video-cache/index.vue`（参照 `music-mine` 的分包模式）
-- 顶部：总大小 / 软上限 / 警告条
+- 顶部：总大小 / 当前软上限（可点开设置：1 GiB / 2 GiB / 5 GiB / 自定义，wot Stepper 组件） / 警告条（仅当超限时显示）
 - 中间：列表（按 `lastAccessedAt` 倒序），每项显示：剧名 / 集名 / 大小 / 类型标签 / 状态 / 删除按钮
 - 底部：「清空全部」按钮（二次确认）
 
