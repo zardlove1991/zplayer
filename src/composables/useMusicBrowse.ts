@@ -12,7 +12,7 @@ const OFFICIAL_CHARTS = [
   { bangId: 3778678, name: '热歌榜' },
   { bangId: 2884035, name: '新歌榜' },
   { bangId: 19723756, name: '飙升榜' },
-  { bangId: 5215086867, name: '原创榜' },
+  { bangId: 2250011882, name: '说唱榜' },
 ]
 
 export interface TabData {
@@ -36,13 +36,16 @@ export function useMusicBrowse() {
       return { playlists, songs }
     }
     if (tab === 'charts') {
-      const charts = await Promise.all(
+      const results = await Promise.all(
         OFFICIAL_CHARTS.map(async (c) => {
           // bangId 字段名保留但实际是 netease playlist id（见 OFFICIAL_CHARTS 注释）
           const songs = await getHotSongs('netease', 3, c.bangId)
           return { bangId: c.bangId, name: c.name, songs }
         }),
       )
+      // 过滤掉空数据榜（如端点鉴权失败 / playlist id 失效），
+      // 避免 ChartCard 显示"暂无数据"占用 tab 空间误导用户
+      const charts = results.filter(c => c.songs.length > 0)
       return { charts }
     }
     if (tab === 'artists') {
