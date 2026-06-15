@@ -385,6 +385,10 @@ async function loadTabContent(tab) {
 - 点击历史项 → 自动填入并搜索
 - 长按历史项 → 删除该条
 
+### 热门搜索词
+
+硬编码常量数组 `HOT_SEARCH_KEYWORDS`，8-12 条中文搜索词（周杰伦 / 林俊杰 / 陈奕迅 / 薛之谦 / 邓紫棋 / 华语金曲 / 民谣 / 治愈系 / 健身 / 助眠 等）。位于 `pages-sub/music/search/index.vue` 模块顶部，与页面共同维护。
+
 ## 范围
 
 ### ✅ 本期
@@ -403,6 +407,14 @@ async function loadTabContent(tab) {
 - 其他源（kugou/qq/migu/qianqian）扩展
 - 字母索引跳歌手（v2 再说）
 - 用户登录 / 收藏同步
+
+## 样式约束
+
+**所有新建页面与组件的样式必须通过调用 `frontend-design` 技能生成**。不允许 LLM 直接拍脑袋写 SCSS / CSS。调用 `frontend-design` 时应明确传入：
+- 页面定位（主页 / 详情页 / 搜索页）
+- 目标用户与场景（中文音乐听众、手机端、NetEase 风）
+- 已确定的内容骨架（来自本 spec 的 mockup）
+- 复用约束（项目已有 `var(--zy-bg)` / `var(--zy-accent)` / `var(--zy-text)` 等 token；与 `music-player` / `music-mine` / `music-collection` 保持视觉一致）
 
 ## 不变
 
