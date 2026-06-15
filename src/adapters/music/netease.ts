@@ -14,6 +14,9 @@ const TOP_PLAYLISTS_LIMIT = 12
 const ARTIST_LIST_API = 'https://music.163.com/weapi/artist/list'
 const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
 const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
+
+/** NetEase 歌手分类：华语 / 欧美 / 日本 / 韩国 */
+const ARTIST_CATEGORIES = [1001, 1002, 1003, 1004]
 const REFERER = 'http://music.163.com/'
 
 function randomIP(): string {
@@ -209,13 +212,40 @@ export class NeteaseAdapter implements IMusicAdapter {
 
   /**
    * 热门歌手列表（歌手 tab 数据源）。
-   * 走 weapi/artist/list，categoryCode=1001 代表「华语」分类，
-   * initial=-1 表示不限首字母。该端点需 weapi 加密，附随机 X-Real-IP
-   * 降低被风控概率（navigate 一个真实 IP）。
+   *
+   * 策略：并发拉 华语/欧美/日本/韩国 4 个分类，每个分类 perCategory 个，
+   * 按 id dedupe 合并到 limit。跨分类是为了解决「单分类头部永远那批人」问题，
+   * 4 个分类下基本能凑出 limit 个不重复的歌手。
+   *
+   * 端点：weapi/artist/list，categoryCode 取 ARTIST_CATEGORIES 之一，
+   * initial=-1 不限首字母，total=true 返 total 字段。
    */
-  async getHotArtists(limit = 16): Promise<MusicArtist[]> {
+  async getHotArtists(limit = 30): Promise<MusicArtist[]> {
+    // 每分类多取 2 个补 dedupe 损耗
+    const perCategory = Math.ceil(limit / ARTIST_CATEGORIES.length) + 2
+    const lists = await Promise.all(
+      ARTIST_CATEGORIES.map(cat => this.fetchArtistsByCategory(cat, perCategory)),
+    )
+
+    // 按分类顺序合并去重（华语优先）
+    const seen = new Set<string>()
+    const merged: MusicArtist[] = []
+    for (const list of lists) {
+      for (const a of list) {
+        if (seen.has(a.id)) continue
+        seen.add(a.id)
+        merged.push(a)
+        if (merged.length >= limit) break
+      }
+      if (merged.length >= limit) break
+    }
+    return merged
+  }
+
+  /** 单分类拉取（私有，被 getHotArtists 复用） */
+  private async fetchArtistsByCategory(categoryCode: number, limit: number): Promise<MusicArtist[]> {
     const { params, encSecKey } = encryptWeApi(JSON.stringify({
-      categoryCode: 1001,
+      categoryCode,
       initial: -1,
       offset: 0,
       total: true,

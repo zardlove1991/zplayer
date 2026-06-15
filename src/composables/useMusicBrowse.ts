@@ -49,7 +49,9 @@ export function useMusicBrowse() {
       return { charts }
     }
     if (tab === 'artists') {
-      const artists = await getHotArtists('netease', 16)
+      // 30 个歌手 ≈ 4 列 × 7.5 行，比 16 个密度更高；limit 提升由 adapter 内部
+      // 跨 4 分类并发 + dedupe 实现
+      const artists = await getHotArtists('netease', 30)
       return { artists }
     }
     return {}
