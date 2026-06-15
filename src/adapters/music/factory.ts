@@ -47,14 +47,14 @@ export async function getHotPlaylists(source = 'netease', limit = 12) {
   catch { return [] }
 }
 
-export async function getHotArtists(source = 'kuwo', limit = 16) {
+export async function getHotArtists(source = 'netease', limit = 16) {
   const ad = adapters.get(source)
   if (!ad?.getHotArtists) return []
   try { return await ad.getHotArtists(limit) }
   catch { return [] }
 }
 
-export async function getArtistHotSongs(id: string, source = 'kuwo', limit = 30) {
+export async function getArtistHotSongs(id: string, source = 'netease', limit = 30) {
   const ad = adapters.get(source)
   if (!ad?.getArtistHotSongs) return []
   try { return await ad.getArtistHotSongs(id, limit) }

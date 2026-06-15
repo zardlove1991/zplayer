@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong, MusicPlaylist } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
 import { proxyUrl } from '@/api/http'
@@ -11,6 +11,8 @@ const SONG_DETAIL_API = 'https://music.163.com/weapi/v1/song/detail'
 const PLAYLIST_DETAIL_API = 'https://music.163.com/weapi/v6/playlist/detail'
 const TOP_PLAYLISTS_API = 'https://music.163.com/weapi/personalized/playlist'
 const TOP_PLAYLISTS_LIMIT = 12
+const ARTIST_LIST_API = 'https://music.163.com/weapi/artist/list'
+const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
 const REFERER = 'http://music.163.com/'
 
 function randomIP(): string {
@@ -187,6 +189,64 @@ export class NeteaseAdapter implements IMusicAdapter {
         trackCount: p.trackCount || 0,
         source: 'netease',
       }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * 热门歌手列表（歌手 tab 数据源）。
+   * 走 weapi/artist/list，categoryCode=1001 代表「华语」分类，
+   * initial=-1 表示不限首字母。该端点需 weapi 加密，附随机 X-Real-IP
+   * 降低被风控概率（navigate 一个真实 IP）。
+   */
+  async getHotArtists(limit = 16): Promise<MusicArtist[]> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      categoryCode: 1001,
+      initial: -1,
+      offset: 0,
+      total: true,
+      limit,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    try {
+      const data = await this.postRequest<any>(ARTIST_LIST_API, body, this.buildHeaders())
+      const list = data?.artists || []
+      return list.slice(0, limit).map((a: any) => ({
+        id: String(a.id || ''),
+        name: a.name || '',
+        // picUrl 是较高分辨率头像；img1v1Url 是 1:1 方形缩略图，缺失时兜底
+        avatar: a.picUrl || a.img1v1Url || '',
+        songCount: a.musicSize || 0,
+        albumCount: a.albumSize || 0,
+        source: 'netease',
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * 歌手热门歌曲（歌手详情页数据源）。
+   * 走 weapi/artist/songs，order=hot 按热度排序，work_type=1 仅返回歌曲。
+   * artistId 来自上方 getHotArtists 返回的 MusicArtist.id（NetEase 数字 ID）。
+   */
+  async getArtistHotSongs(artistId: string, limit = 30): Promise<MusicSong[]> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      id: artistId,
+      private_uid: '',
+      work_type: 1,
+      order: 'hot',
+      offset: 0,
+      limit,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    try {
+      const data = await this.postRequest<any>(ARTIST_SONGS_API, body, this.buildHeaders())
+      const songs = data?.songs || []
+      return songs.slice(0, limit).map((s: any) => this.parseSong(s))
     }
     catch {
       return []

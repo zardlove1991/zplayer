@@ -45,7 +45,7 @@ export function useMusicBrowse() {
       return { charts }
     }
     if (tab === 'artists') {
-      const artists = await getHotArtists('kuwo', 16)
+      const artists = await getHotArtists('netease', 16)
       return { artists }
     }
     return {}
@@ -75,7 +75,7 @@ export function useMusicBrowse() {
 
   /** 加载歌手详情 */
   async function loadArtistDetail(id: string): Promise<MusicSong[]> {
-    return getArtistHotSongs(id, 'kuwo', 30)
+    return getArtistHotSongs(id, 'netease', 30)
   }
 
   return {
