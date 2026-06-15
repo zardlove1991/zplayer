@@ -57,15 +57,12 @@ export function useMusicBrowse() {
     return getHotSongs('netease', 50, bangId)
   }
 
-  /** 加载歌单详情 */
+  /** 加载歌单详情。netease 走 getPlaylistSongs，kuwo 也走同名方法（同一 IMusicAdapter 接口） */
   async function loadPlaylistDetail(id: string): Promise<MusicSong[]> {
-    // netease 歌单走 netease.getPlaylistSongs；kuwo 走 kuwo.getPlaylistSongs
-    // 当前实现：优先调 netease（推荐 tab 的歌单都是 netease 的）
     const netease = getMusicAdapter('netease')
     if (netease?.getPlaylistSongs) {
       try {
-        // netease 接口仅定义 (id)，kuwo 扩展支持 (id, limit)，运行时按适配器签名转发
-        return await (netease.getPlaylistSongs as (id: string, limit?: number) => Promise<MusicSong[]>)(id, 100)
+        return await netease.getPlaylistSongs(id, 100)
       }
       catch {
         return []

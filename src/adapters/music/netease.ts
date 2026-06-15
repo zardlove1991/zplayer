@@ -199,6 +199,15 @@ export class NeteaseAdapter implements IMusicAdapter {
   }
 
   /**
+   * 单个歌单的歌曲列表（歌单详情页用）。
+   * 端点与 getHotSongs 相同（都是 /weapi/v6/playlist/detail），仅 playlistId 不同；
+   * 因此直接委托给 getHotSongs，避免重复 weapi 加密样板。
+   */
+  async getPlaylistSongs(id: string, limit = 100): Promise<MusicSong[]> {
+    return this.getHotSongs(limit, id)
+  }
+
+  /**
    * 热门歌手列表（歌手 tab 数据源）。
    * 走 weapi/artist/list，categoryCode=1001 代表「华语」分类，
    * initial=-1 表示不限首字母。该端点需 weapi 加密，附随机 X-Real-IP

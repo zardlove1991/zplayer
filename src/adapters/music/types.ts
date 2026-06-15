@@ -34,7 +34,7 @@ export interface IMusicAdapter {
   getLyrics(songId: string): Promise<string>
   getSongById(id: string): Promise<MusicSong>
   getRecommendedPlaylists?(): Promise<MusicPlaylist[]>
-  getPlaylistSongs?(id: string): Promise<MusicSong[]>
+  getPlaylistSongs?(id: string, limit?: number): Promise<MusicSong[]>
   /**
    * 拆合集为分P（B 站场景）。其他源无需实现。
    * 返回的每项 id 形如 "bvid:cid"，可直接传入 getStreamUrl。
