@@ -1,4 +1,4 @@
-import { getMusicAdapter } from '@/adapters/music/factory'
+import { getAllMusicPlatforms, getMusicAdapter } from '@/adapters/music/factory'
 import type { MusicSong } from '@/adapters/music/types'
 import { PLAY_MODE_LABEL, useMusicStore } from '@/stores/music'
 import { useMusicHistoryStore } from '@/stores/music-history'
@@ -256,12 +256,39 @@ export function useMusic() {
     return adapter.search(keyword)
   }
 
+  /**
+   * 跨源并发搜索：所有注册音乐源同时搜同一关键词，合并结果。
+   * 与模块内 tryCrossSource 语义不同——这里不播放、不换源，只是"想看所有源的结果"。
+   * 每源最多保留 20 条，避免某个返回极多的源把列表刷屏。
+   */
+  async function crossSourceSearch(keyword: string): Promise<MusicSong[]> {
+    const kw = keyword.trim()
+    if (!kw) return []
+    const PER_SOURCE_LIMIT = 20
+    const sources = getAllMusicPlatforms()
+    const results = await Promise.all(
+      sources.map(async (p) => {
+        const adapter = getMusicAdapter(p.source)
+        if (!adapter) return []
+        try {
+          const list = await adapter.search(kw)
+          return list.slice(0, PER_SOURCE_LIMIT)
+        }
+        catch {
+          return []
+        }
+      }),
+    )
+    return results.flat()
+  }
+
   return {
     musicStore,
     playSong,
     togglePlay,
     seekTo,
     search,
+    crossSourceSearch,
     cyclePlayMode,
   }
 }
