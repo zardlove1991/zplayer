@@ -8,12 +8,12 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  tap: [bangId: number, name: string]
+  select: [bangId: number, name: string]
 }>()
 </script>
 
 <template>
-  <view class="chart-card" @tap="emit('tap', bangId, name)">
+  <view class="chart-card" @tap="emit('select', bangId, name)">
     <view class="chart-cover" :style="songs[0]?.cover ? { backgroundImage: `url(${songs[0].cover})` } : {}" />
     <view class="chart-body">
       <text class="chart-name">{{ name }}</text>

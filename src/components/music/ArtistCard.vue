@@ -6,12 +6,12 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  tap: [artist: MusicArtist]
+  select: [artist: MusicArtist]
 }>()
 </script>
 
 <template>
-  <view class="artist-card" @tap="emit('tap', artist)">
+  <view class="artist-card" @tap="emit('select', artist)">
     <view class="artist-avatar" :style="artist.avatar ? { backgroundImage: `url(${artist.avatar})` } : {}">
       <text v-if="!artist.avatar" class="artist-avatar-fallback">{{ artist.name.slice(0, 1) }}</text>
     </view>

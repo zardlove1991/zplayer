@@ -138,7 +138,7 @@ onMounted(() => { loadTab('recommend') })
                       v-for="p in tabData.recommend.playlists"
                       :key="p.id"
                       :playlist="p"
-                      @tap="onPlaylistTap"
+                      @select="onPlaylistTap"
                     />
                   </view>
                 </scroll-view>
@@ -171,7 +171,7 @@ onMounted(() => { loadTab('recommend') })
                 :name="c.name"
                 :bang-id="c.bangId"
                 :songs="c.songs"
-                @tap="onChartTap"
+                @select="onChartTap"
               />
             </view>
             <view v-else class="state-text">暂无榜单数据</view>
@@ -186,7 +186,7 @@ onMounted(() => { loadTab('recommend') })
                 v-for="a in tabData.artists.artists"
                 :key="a.id"
                 :artist="a"
-                @tap="onArtistTap"
+                @select="onArtistTap"
               />
             </view>
             <view v-else class="state-text">暂无歌手数据</view>
