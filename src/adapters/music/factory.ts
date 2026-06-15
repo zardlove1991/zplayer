@@ -39,3 +39,24 @@ export async function getHotSongs(source: string, limit = 30, bangId?: number) {
     return (adapter as any).getHotSongs(limit, bangId)
   return []
 }
+
+export async function getHotPlaylists(source = 'netease', limit = 12) {
+  const ad = adapters.get(source)
+  if (!ad?.getHotPlaylists) return []
+  try { return await ad.getHotPlaylists(limit) }
+  catch { return [] }
+}
+
+export async function getHotArtists(source = 'kuwo', limit = 16) {
+  const ad = adapters.get(source)
+  if (!ad?.getHotArtists) return []
+  try { return await ad.getHotArtists(limit) }
+  catch { return [] }
+}
+
+export async function getArtistHotSongs(id: string, source = 'kuwo', limit = 30) {
+  const ad = adapters.get(source)
+  if (!ad?.getArtistHotSongs) return []
+  try { return await ad.getArtistHotSongs(id, limit) }
+  catch { return [] }
+}
