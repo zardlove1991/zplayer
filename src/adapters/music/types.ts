@@ -40,6 +40,12 @@ export interface IMusicAdapter {
    * 返回的每项 id 形如 "bvid:cid"，可直接传入 getStreamUrl。
    */
   getSongParts?(id: string): Promise<MusicSong[]>
+  /** 热门歌单列表（推荐 tab 用） */
+  getHotPlaylists?(limit: number): Promise<MusicPlaylist[]>
+  /** 热门歌手列表（歌手 tab 用） */
+  getHotArtists?(limit: number): Promise<MusicArtist[]>
+  /** 歌手热门歌曲（歌手详情页用） */
+  getArtistHotSongs?(id: string, limit: number): Promise<MusicSong[]>
 }
 
 export interface MusicPlaylist {
@@ -47,6 +53,16 @@ export interface MusicPlaylist {
   name: string
   cover: string
   trackCount: number
+  source: string
+}
+
+/** 歌手信息（歌手卡片 + 详情页用） */
+export interface MusicArtist {
+  id: string
+  name: string
+  avatar: string
+  songCount: number
+  albumCount?: number
   source: string
 }
 
