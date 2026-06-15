@@ -11,6 +11,14 @@ export interface MusicSong {
   vip?: boolean
   /** 最近播放时间戳（毫秒），仅历史记录来源时有值 */
   playedAt?: number
+  /**
+   * 是否为合集项（B 站场景：一个 BV 含 N 个分P 视为合集）。
+   * true 时 id = bvid（不含 cid），不可直接播放；需进入合集详情页拆出分P 后再播放。
+   * 单首场景（id = "bvid:cid" 或其他源 song id）此字段为 undefined。
+   */
+  isCollection?: boolean
+  /** 合集项包含的分P 数量（仅 B 站合集有；搜索结果阶段通常为 0，需进详情页后才有值） */
+  pageCount?: number
 }
 
 export interface MusicPlatform {
@@ -27,6 +35,11 @@ export interface IMusicAdapter {
   getSongById(id: string): Promise<MusicSong>
   getRecommendedPlaylists?(): Promise<MusicPlaylist[]>
   getPlaylistSongs?(id: string): Promise<MusicSong[]>
+  /**
+   * 拆合集为分P（B 站场景）。其他源无需实现。
+   * 返回的每项 id 形如 "bvid:cid"，可直接传入 getStreamUrl。
+   */
+  getSongParts?(id: string): Promise<MusicSong[]>
 }
 
 export interface MusicPlaylist {

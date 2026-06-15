@@ -17,6 +17,16 @@ const { statusBarHeight } = useStatusBar()
 
 const swiperCurrent = shallowRef(0)
 
+/**
+ * 拖动进度条时本地接管 slider 显示：
+ * audio.onTimeUpdate 会持续覆盖 store.currentTime，
+ * 导致拖动过程中滑块视觉上被"拽回"原位置。
+ * 松手后 isDragging=false，slider 重新跟随 store.currentTime。
+ */
+const isDragging = ref(false)
+const dragValue = ref(0)
+const sliderValue = computed(() => isDragging.value ? dragValue.value : musicStore.currentTime)
+
 function onSwiperChange(e: any) {
   swiperCurrent.value = e.detail.current
 }
@@ -42,8 +52,19 @@ const PLAY_MODE_ICON: Record<PlayMode, string> = {
 }
 const playModeIcon = computed(() => PLAY_MODE_ICON[musicStore.playMode])
 
+function onSliderChanging(e: any) {
+  isDragging.value = true
+  dragValue.value = e.detail.value
+}
+
 function onSliderChange(e: any) {
+  isDragging.value = false
   seekTo(e.detail.value)
+}
+
+function onLyricTap(idx: number) {
+  const line = parsedLyrics.value[idx]
+  if (line) seekTo(line.time)
 }
 
 function playNext() {
@@ -119,6 +140,7 @@ function goBack() {
             :id="`lyric-${idx}`"
             class="lyric-line"
             :class="{ active: idx === activeLyricIdx }"
+            @tap="onLyricTap(idx)"
           >
             <text class="lyric-text">{{ line.text }}</text>
           </view>
@@ -137,11 +159,12 @@ function goBack() {
       <text class="time-label">{{ formatTime(musicStore.currentTime) }}</text>
       <slider
         class="progress-slider"
-        :value="musicStore.currentTime"
+        :value="sliderValue"
         :max="musicStore.duration || 1"
         :block-size="14"
         active-color="var(--zy-accent)"
         background-color="var(--zy-border)"
+        @changing="onSliderChanging"
         @change="onSliderChange"
       />
       <text class="time-label">{{ formatTime(musicStore.duration) }}</text>

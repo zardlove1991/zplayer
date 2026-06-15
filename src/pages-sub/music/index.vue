@@ -73,7 +73,7 @@
           </view>
           <view class="song-info">
             <text class="song-title">{{ song.title }}</text>
-            <text class="song-artist">{{ song.artist }}{{ song.album ? ` · ${song.album}` : '' }}</text>
+            <text class="song-artist">{{ formatSongSubtitle(song) }}</text>
           </view>
           <view class="song-actions" @tap.stop>
             <view
@@ -230,6 +230,13 @@ function onSelectSource(source: string) {
 }
 
 function onSongTap(song: MusicSong, idx: number) {
+  // B 站合集项：跳详情页拆出分P 后再播放
+  if (song.isCollection) {
+    uni.navigateTo({
+      url: `/pages-sub/music-collection/index?bvid=${encodeURIComponent(song.id)}&title=${encodeURIComponent(song.title)}&artist=${encodeURIComponent(song.artist)}&cover=${encodeURIComponent(song.cover)}`,
+    })
+    return
+  }
   playSong(song, currentSongs.value)
 }
 
@@ -240,6 +247,19 @@ function onToggleFav(song: MusicSong) {
 function isActiveSong(song: MusicSong): boolean {
   const cur = musicStore.currentSong
   return cur?.id === song.id && cur?.source === song.source
+}
+
+/**
+ * 列表项副标题：B 站合集项标「合集」，其他源保留「歌手 · 专辑」格式。
+ */
+function formatSongSubtitle(song: MusicSong): string {
+  if (song.isCollection) {
+    return song.artist ? `${song.artist} · 合集` : '合集'
+  }
+  const parts: string[] = []
+  if (song.artist) parts.push(song.artist)
+  if (song.album) parts.push(song.album)
+  return parts.join(' · ')
 }
 
 onMounted(() => {

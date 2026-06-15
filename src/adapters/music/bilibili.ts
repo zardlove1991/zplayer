@@ -1,4 +1,4 @@
-import { http, type HttpResponse } from '@/api/http'
+import { http } from '@/api/http'
 import { BILI_HEADERS, signedGet } from '@/utils/wbi-sign'
 import type { IMusicAdapter, MusicSong } from './types'
 
@@ -26,7 +26,14 @@ interface BiliVideoView {
   duration?: number
   owner?: { name?: string }
   cid?: number
-  pages?: { cid: number }[]
+  pages?: BiliVideoPage[]
+}
+
+interface BiliVideoPage {
+  cid: number
+  page: number
+  part: string
+  duration: number
 }
 
 interface BiliSearchResult {
@@ -35,6 +42,19 @@ interface BiliSearchResult {
   author?: string
   pic?: string
   duration?: string
+}
+
+/**
+ * 拆 bvid/cid 复合 id（"BVxxx:12345" → {bvid, cid}）。
+ * 不含 ":" 的视为纯 bvid（合集项），cid 为 undefined。
+ */
+function parseSongId(songId: string): { bvid: string, cid?: number } {
+  const idx = songId.indexOf(':')
+  if (idx < 0) return { bvid: songId }
+  return {
+    bvid: songId.slice(0, idx),
+    cid: Number(songId.slice(idx + 1)) || undefined,
+  }
 }
 
 export class BilibiliAdapter implements IMusicAdapter {
@@ -63,6 +83,9 @@ export class BilibiliAdapter implements IMusicAdapter {
       if (cover && !cover.startsWith('http'))
         cover = `https:${cover}`
 
+      // B 站视频天然是「合集」（可能含多个分P），搜索阶段未拆 pages，
+      // 标记 isCollection=true 让列表项展示「合集」副标题 + 点击进入详情页拆出分P。
+      // pageCount 在搜索结果无值，进详情页调 view API 后才补全。
       return {
         id: item.bvid || '',
         title: stripHtmlTags(item.title || ''),
@@ -71,17 +94,21 @@ export class BilibiliAdapter implements IMusicAdapter {
         cover,
         duration: parseDuration(item.duration || ''),
         source: 'bilibili',
+        isCollection: true,
       }
     })
   }
 
   async getStreamUrl(songId: string): Promise<string> {
-    const cid = await this.getCid(songId)
+    const { bvid, cid: parsedCid } = parseSongId(songId)
+    // 合集项（id 无 cid 后缀）必须先经详情页拆出分P 后再传 "bvid:cid" 进来；
+    // 这里兜底用 view API 的首个 cid，但正常路径不应走到这一步。
+    const cid = parsedCid ?? await this.getFirstCid(bvid)
 
     const { data } = await signedGet<any>(
       'https://api.bilibili.com/x/player/wbi/playurl',
       {
-        bvid: songId,
+        bvid,
         cid,
         fnval: 16, // DASH 格式
         fourk: 1,
@@ -101,43 +128,78 @@ export class BilibiliAdapter implements IMusicAdapter {
 
   async getSongById(id: string): Promise<MusicSong> {
     try {
-      const { data } = await http<any>({
-        url: `${BILIBILI_VIEW_API}?bvid=${id}`,
-        headers: BILI_HEADERS,
-      })
+      const view = await this.fetchView(id)
+      if (!view)
+        return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'bilibili', isCollection: true }
 
-      const d: BiliVideoView | undefined = data?.data
-      if (!d)
-        return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'bilibili' }
-
-      let cover = d.pic || ''
-      if (cover && !cover.startsWith('http'))
-        cover = `https:${cover}`
-
+      const pageCount = view.pages?.length || 0
       return {
-        id: d.bvid || id,
-        title: d.title || '',
-        artist: d.owner?.name || '',
-        album: d.bvid || '',
-        cover,
-        duration: Math.floor(d.duration || 0),
+        id: view.bvid || id,
+        title: view.title || '',
+        artist: view.owner?.name || '',
+        album: view.bvid || '',
+        cover: this.normalizeCover(view.pic),
+        // 合集项：duration 取 P1 时长（比总时长更贴近"首首歌"的预期）
+        duration: pageCount > 0 ? (view.pages![0].duration || 0) : Math.floor(view.duration || 0),
         source: 'bilibili',
+        isCollection: true,
+        pageCount,
       }
     }
     catch {
-      return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'bilibili' }
+      return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'bilibili', isCollection: true }
     }
   }
 
-  private async getCid(bvid: string): Promise<number> {
-    // view 端点本身不需要 wbi 签名（带 ?bvid= 是简单 GET），但需带通用 headers 走 proxy
-    const resp: HttpResponse<any> = await http<any>({
-      url: `${BILIBILI_VIEW_API}?bvid=${bvid}`,
-      headers: BILI_HEADERS,
+  /**
+   * 拆合集为分P：拉 view API 取 pages，每项生成 MusicSong，
+   * id 形如 "bvid:cid"，可直接传给 getStreamUrl。
+   */
+  async getSongParts(id: string): Promise<MusicSong[]> {
+    const view = await this.fetchView(id)
+    if (!view?.pages?.length) return []
+    const bvid = view.bvid || id
+    const cover = this.normalizeCover(view.pic)
+    const artist = view.owner?.name || ''
+
+    return view.pages.map((p) => {
+      // part 通常是「歌名 (1)」这种带尾标的形式，做一次剥离便于列表展示
+      const rawPart = (p.part || `P${p.page}`).trim()
+      const title = rawPart.replace(/\s*\(\d+\)\s*$/, '')
+      return {
+        id: `${bvid}:${p.cid}`,
+        title,
+        artist,
+        album: view.title || bvid,
+        cover,
+        duration: p.duration || 0,
+        source: 'bilibili',
+      }
     })
-    const cid = resp.data?.data?.cid
-    if (!cid)
+  }
+
+  private normalizeCover(pic?: string): string {
+    if (!pic) return ''
+    return pic.startsWith('http') ? pic : `https:${pic}`
+  }
+
+  private async fetchView(bvid: string): Promise<BiliVideoView | null> {
+    try {
+      const { data } = await http<any>({
+        url: `${BILIBILI_VIEW_API}?bvid=${bvid}`,
+        headers: BILI_HEADERS,
+      })
+      return (data?.data as BiliVideoView) || null
+    }
+    catch {
+      return null
+    }
+  }
+
+  private async getFirstCid(bvid: string): Promise<number> {
+    const view = await this.fetchView(bvid)
+    if (!view?.cid)
       throw new Error(`无法获取视频 ${bvid} 的 cid`)
-    return cid
+    return view.cid
   }
 }

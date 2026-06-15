@@ -7,6 +7,7 @@
 export {}
 declare global {
   const BILI_HEADERS: typeof import('./utils/wbi-sign')['BILI_HEADERS']
+  const CACHE_STORAGE_KEYS: typeof import('./utils/cache')['CACHE_STORAGE_KEYS']
   const EffectScope: typeof import('vue')['EffectScope']
   const FONT_SIZE_OPTIONS: typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']
   const HttpClient: typeof import('./api/http')['HttpClient']
@@ -19,6 +20,7 @@ declare global {
   const asyncComputed: typeof import('@vueuse/core')['asyncComputed']
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
   const cleanDesc: typeof import('./utils/index')['cleanDesc']
+  const clearCache: typeof import('./utils/cache')['clearCache']
   const clearResolveCache: typeof import('./composables/useNovelRanking')['clearResolveCache']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
@@ -50,10 +52,12 @@ declare global {
   const effectScope: typeof import('vue')['effectScope']
   const extendRef: typeof import('@vueuse/core')['extendRef']
   const findActiveLyricIndex: typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']
+  const formatBytes: typeof import('./utils/cache')['formatBytes']
   const formatDateTime: typeof import('./utils/format-time')['formatDateTime']
   const formatDuration: typeof import('./utils/format-time')['formatDuration']
   const formatTime: typeof import('./utils/format-time')['formatTime']
   const getActivePinia: typeof import('pinia')['getActivePinia']
+  const getCacheSize: typeof import('./utils/cache')['getCacheSize']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
   const getNovelBookDetail: typeof import('./composables/useNovel')['getNovelBookDetail']
@@ -406,6 +410,7 @@ declare module 'vue' {
   interface GlobalComponents {}
   interface ComponentCustomProperties {
     readonly BILI_HEADERS: UnwrapRef<typeof import('./utils/wbi-sign')['BILI_HEADERS']>
+    readonly CACHE_STORAGE_KEYS: UnwrapRef<typeof import('./utils/cache')['CACHE_STORAGE_KEYS']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly FONT_SIZE_OPTIONS: UnwrapRef<typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']>
     readonly HttpClient: UnwrapRef<typeof import('./api/http')['HttpClient']>
@@ -418,6 +423,7 @@ declare module 'vue' {
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
     readonly cleanDesc: UnwrapRef<typeof import('./utils/index')['cleanDesc']>
+    readonly clearCache: UnwrapRef<typeof import('./utils/cache')['clearCache']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
     readonly computedEager: UnwrapRef<typeof import('@vueuse/core')['computedEager']>
@@ -445,10 +451,12 @@ declare module 'vue' {
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly findActiveLyricIndex: UnwrapRef<typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']>
+    readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
     readonly formatDuration: UnwrapRef<typeof import('./utils/format-time')['formatDuration']>
     readonly formatTime: UnwrapRef<typeof import('./utils/format-time')['formatTime']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
+    readonly getCacheSize: UnwrapRef<typeof import('./utils/cache')['getCacheSize']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly getNovelBookDetail: UnwrapRef<typeof import('./composables/useNovel')['getNovelBookDetail']>

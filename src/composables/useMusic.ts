@@ -33,6 +33,15 @@ function proxyAudioUrl(url: string): string {
  * 返回是否成功开始播放——失败时不会写入「最近播放」，避免污染历史。
  */
 async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean> {
+  // 合集项（B 站一个 BV 含多个分P）不可直接播放：
+  // 1. id 是 bvid，没有 cid → playurl 取不到正确音频
+  // 2. 标题/封面是合集级别，播放 UI 与实际播放内容不符
+  // 调用方应先进入合集详情页把分P 拆出来再传 id="bvid:cid" 进来。
+  if (song.isCollection) {
+    uni.showToast({ title: '请进入合集详情页选择分P', icon: 'none' })
+    return false
+  }
+
   const store = useMusicStore()
   store.play(song, list) // 切指针 + 重置进度/歌词
 
@@ -100,6 +109,9 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian', 'bilibili']
 
 async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: string } | null> {
+  // 合集项不参与跨源：合集标题太宽泛（如「周杰伦 100 首精选合集」），
+  // 跨源匹配无意义且会被错误换源到无关歌曲
+  if (song.isCollection) return null
   if (!song.title) return null
   const primaryArtist = (song.artist || '').split(/[,/，、&]/)[0].trim()
   const keyword = primaryArtist ? `${song.title} ${primaryArtist}` : song.title

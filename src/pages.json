@@ -115,6 +115,15 @@
           }
         },
         {
+          "path": "music-collection/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
           "path": "music-mine/index",
           "type": "page",
           "layout": "default",
