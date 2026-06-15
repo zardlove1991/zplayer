@@ -23,6 +23,7 @@ type _LocationUrl =
   "/pages-sub/search/index" |
   "/pages-sub/source-edit/index" |
   "/pages-sub/music/chart/index" |
+  "/pages-sub/music/playlist/index" |
   "/pages-sub/music/search/index";
 
 interface NavigateToOptions {
