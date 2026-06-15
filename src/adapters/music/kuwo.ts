@@ -319,7 +319,7 @@ export class KuwoAdapter implements IMusicAdapter {
 
   async getArtistHotSongs(artistId: string, limit = 30): Promise<MusicSong[]> {
     // 兜底：用热歌榜做"该歌手热门歌曲"的近似展示
-    // 因为酷我「按歌手筛选歌曲」端点需鉴权，简化实现 = 全榜歌曲中标题匹配的视为该歌手作品
+    // 因为酷我「按歌手筛选歌曲」端点需鉴权，简化实现 = 全榜歌曲中按歌手名字段匹配的视为该歌手作品
     try {
       const hotSongs = await this.getHotSongs(50, 93)
       const matched = hotSongs.filter(s => s.artist === artistId).slice(0, limit)
