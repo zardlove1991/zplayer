@@ -13,6 +13,7 @@ const TOP_PLAYLISTS_API = 'https://music.163.com/weapi/personalized/playlist'
 const TOP_PLAYLISTS_LIMIT = 12
 const ARTIST_LIST_API = 'https://music.163.com/weapi/artist/list'
 const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
+const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
 const REFERER = 'http://music.163.com/'
 
 function randomIP(): string {
@@ -230,26 +231,48 @@ export class NeteaseAdapter implements IMusicAdapter {
 
   /**
    * 歌手热门歌曲（歌手详情页数据源）。
-   * 走 weapi/artist/songs，order=hot 按热度排序，work_type=1 仅返回歌曲。
-   * artistId 来自上方 getHotArtists 返回的 MusicArtist.id（NetEase 数字 ID）。
+   * 走 weapi/artist/top/song（主）+ weapi/artist/songs（兜底）。
+   *
+   * why 双端点：weapi/artist/songs 对未登录请求经常返回 code: -460/301（需 cookie session），
+   * 而老的 weapi/artist/top/song 端点对公开歌手更宽松，命中率更高。任意一个返回
+   * 非 200 / 空数据时自动降级到下一个，全部失败返回 [] 让 UI 显示空态。
+   *
+   * artistId 来自 getHotArtists 返回的 MusicArtist.id（NetEase 数字 ID 字符串）。
    */
   async getArtistHotSongs(artistId: string, limit = 30): Promise<MusicSong[]> {
-    const { params, encSecKey } = encryptWeApi(JSON.stringify({
-      id: artistId,
-      private_uid: '',
-      work_type: 1,
-      order: 'hot',
-      offset: 0,
-      limit,
-    }))
-    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
-    try {
-      const data = await this.postRequest<any>(ARTIST_SONGS_API, body, this.buildHeaders())
-      const songs = data?.songs || []
-      return songs.slice(0, limit).map((s: any) => this.parseSong(s))
+    const attempts: { url: string, payload: Record<string, any> }[] = [
+      // 主：老端点，body 极简（仅 id + csrf_token），对未登录容忍度最高
+      {
+        url: ARTIST_TOP_SONG_API,
+        payload: { csrf_token: '', id: artistId },
+      },
+      // 兜底：新端点（带分页/排序），如主端点对部分歌手返回空时用
+      {
+        url: ARTIST_SONGS_API,
+        payload: {
+          csrf_token: '',
+          id: artistId,
+          work_type: 1,
+          order: 'hot',
+          offset: 0,
+          limit,
+        },
+      },
+    ]
+
+    for (const { url, payload } of attempts) {
+      try {
+        const { params, encSecKey } = encryptWeApi(JSON.stringify(payload))
+        const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+        const data = await this.postRequest<any>(url, body, this.buildHeaders())
+        if (data?.code === 200 && Array.isArray(data.songs) && data.songs.length) {
+          return data.songs.slice(0, limit).map((s: any) => this.parseSong(s))
+        }
+      }
+      catch {
+        // 继续尝试下一个端点
+      }
     }
-    catch {
-      return []
-    }
+    return []
   }
 }
