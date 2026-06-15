@@ -154,7 +154,7 @@ async function playPart(song: MusicSong) {
           <text class="part-index">{{ idx + 1 }}</text>
           <view class="part-info">
             <text class="part-title">{{ part.title }}</text>
-            <text class="part-meta">{{ part.duration ? formatDuration(part.duration) : '--:--' }}</text>
+            <text class="part-meta">{{ formatDuration(part.duration) }}</text>
           </view>
         </view>
       </view>

@@ -61,7 +61,7 @@ function onToggleFav() {
         />
       </view>
     </view>
-    <text class="song-duration">{{ song.duration ? formatDuration(song.duration) : '--:--' }}</text>
+    <text class="song-duration">{{ formatDuration(song.duration) }}</text>
   </view>
 </template>
 
