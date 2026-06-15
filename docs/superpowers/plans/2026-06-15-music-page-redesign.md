@@ -24,6 +24,10 @@
 - 调用 `vue-best-practices` 时传：本任务场景（主页 tab 切换 / 详情页数据加载 / 搜索历史 store 接入），让其返回「本场景下的写法清单」。
 - `definePage` 宏保留项目惯例（不用改成 Router config）。
 
+**Commit 约定**：
+- **所有 commit message 必须用中文**（subject + body 都用中文）。
+- 英文仅允许在专有名词（API 端点、第三方库名、commit type 标记 `feat:` / `fix:` / `docs:` 等保留英文）中使用。
+
 **说明**：项目未配置 vitest（`pnpm test` 不存在），按 spec 决定**不写单元测试**，每个任务以手动验证 + commit 结束。
 
 ---
