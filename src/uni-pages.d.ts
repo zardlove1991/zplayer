@@ -21,7 +21,8 @@ type _LocationUrl =
   "/pages-sub/novel-search/index" |
   "/pages-sub/player/index" |
   "/pages-sub/search/index" |
-  "/pages-sub/source-edit/index";
+  "/pages-sub/source-edit/index" |
+  "/pages-sub/music/search/index";
 
 interface NavigateToOptions {
   url: _LocationUrl;

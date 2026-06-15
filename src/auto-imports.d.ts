@@ -280,8 +280,10 @@ declare global {
   const useMouseInElement: typeof import('@vueuse/core')['useMouseInElement']
   const useMousePressed: typeof import('@vueuse/core')['useMousePressed']
   const useMusic: typeof import('./composables/useMusic')['useMusic']
+  const useMusicBrowse: typeof import('./composables/useMusicBrowse')['useMusicBrowse']
   const useMusicFavoriteStore: typeof import('./stores/music-favorite')['useMusicFavoriteStore']
   const useMusicHistoryStore: typeof import('./stores/music-history')['useMusicHistoryStore']
+  const useMusicSearchHistoryStore: typeof import('./stores/music-search-history')['useMusicSearchHistoryStore']
   const useMusicStore: typeof import('./stores/music')['useMusicStore']
   const useMutationObserver: typeof import('@vueuse/core')['useMutationObserver']
   const useNavigatorLanguage: typeof import('@vueuse/core')['useNavigatorLanguage']
@@ -672,8 +674,10 @@ declare module 'vue' {
     readonly useMouseInElement: UnwrapRef<typeof import('@vueuse/core')['useMouseInElement']>
     readonly useMousePressed: UnwrapRef<typeof import('@vueuse/core')['useMousePressed']>
     readonly useMusic: UnwrapRef<typeof import('./composables/useMusic')['useMusic']>
+    readonly useMusicBrowse: UnwrapRef<typeof import('./composables/useMusicBrowse')['useMusicBrowse']>
     readonly useMusicFavoriteStore: UnwrapRef<typeof import('./stores/music-favorite')['useMusicFavoriteStore']>
     readonly useMusicHistoryStore: UnwrapRef<typeof import('./stores/music-history')['useMusicHistoryStore']>
+    readonly useMusicSearchHistoryStore: UnwrapRef<typeof import('./stores/music-search-history')['useMusicSearchHistoryStore']>
     readonly useMusicStore: UnwrapRef<typeof import('./stores/music')['useMusicStore']>
     readonly useMutationObserver: UnwrapRef<typeof import('@vueuse/core')['useMutationObserver']>
     readonly useNavigatorLanguage: UnwrapRef<typeof import('@vueuse/core')['useNavigatorLanguage']>

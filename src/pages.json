@@ -180,6 +180,15 @@
             "navigationBarTitleText": "",
             "navigationStyle": "custom"
           }
+        },
+        {
+          "path": "music/search/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
         }
       ]
     }
