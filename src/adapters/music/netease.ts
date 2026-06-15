@@ -213,41 +213,44 @@ export class NeteaseAdapter implements IMusicAdapter {
   /**
    * 热门歌手列表（歌手 tab 数据源）。
    *
-   * 策略：并发拉 华语/欧美/日本/韩国 4 个分类，每个分类 perCategory 个，
-   * 按 id dedupe 合并到 limit。跨分类是为了解决「单分类头部永远那批人」问题，
-   * 4 个分类下基本能凑出 limit 个不重复的歌手。
+   * 双模式：
+   * - categoryCode 不传：跨 4 分类并发 + dedupe 混拉（不翻页，用于「全部」tab），
+   *   解决「单分类头部永远那批人」问题。
+   * - categoryCode 传入：单分类拉取，支持 offset 翻页（用于「华语/欧美/日本/韩国」二级 tab 滚动加载）。
    *
    * 端点：weapi/artist/list，categoryCode 取 ARTIST_CATEGORIES 之一，
    * initial=-1 不限首字母，total=true 返 total 字段。
    */
-  async getHotArtists(limit = 30): Promise<MusicArtist[]> {
-    // 每分类多取 2 个补 dedupe 损耗
-    const perCategory = Math.ceil(limit / ARTIST_CATEGORIES.length) + 2
-    const lists = await Promise.all(
-      ARTIST_CATEGORIES.map(cat => this.fetchArtistsByCategory(cat, perCategory)),
-    )
-
-    // 按分类顺序合并去重（华语优先）
-    const seen = new Set<string>()
-    const merged: MusicArtist[] = []
-    for (const list of lists) {
-      for (const a of list) {
-        if (seen.has(a.id)) continue
-        seen.add(a.id)
-        merged.push(a)
+  async getHotArtists(limit = 30, categoryCode?: number, offset = 0): Promise<MusicArtist[]> {
+    if (categoryCode === undefined) {
+      // 全部 tab：并发混拉，不翻页
+      const perCategory = Math.ceil(limit / ARTIST_CATEGORIES.length) + 2
+      const lists = await Promise.all(
+        ARTIST_CATEGORIES.map(cat => this.fetchArtistsByCategory(cat, perCategory, 0)),
+      )
+      const seen = new Set<string>()
+      const merged: MusicArtist[] = []
+      for (const list of lists) {
+        for (const a of list) {
+          if (seen.has(a.id)) continue
+          seen.add(a.id)
+          merged.push(a)
+          if (merged.length >= limit) break
+        }
         if (merged.length >= limit) break
       }
-      if (merged.length >= limit) break
+      return merged
     }
-    return merged
+    // 单分类 tab：单端点拉取（带 offset，可翻页）
+    return this.fetchArtistsByCategory(categoryCode, limit, offset)
   }
 
   /** 单分类拉取（私有，被 getHotArtists 复用） */
-  private async fetchArtistsByCategory(categoryCode: number, limit: number): Promise<MusicArtist[]> {
+  private async fetchArtistsByCategory(categoryCode: number, limit: number, offset: number): Promise<MusicArtist[]> {
     const { params, encSecKey } = encryptWeApi(JSON.stringify({
       categoryCode,
       initial: -1,
-      offset: 0,
+      offset,
       total: true,
       limit,
     }))

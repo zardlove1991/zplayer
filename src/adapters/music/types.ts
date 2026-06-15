@@ -42,8 +42,8 @@ export interface IMusicAdapter {
   getSongParts?(id: string): Promise<MusicSong[]>
   /** 热门歌单列表（推荐 tab 用） */
   getHotPlaylists?(limit: number): Promise<MusicPlaylist[]>
-  /** 热门歌手列表（歌手 tab 用） */
-  getHotArtists?(limit: number): Promise<MusicArtist[]>
+  /** 热门歌手列表（歌手 tab 用）。categoryCode 不传 = 跨分类混拉（不翻页），传 = 单分类可翻页 */
+  getHotArtists?(limit: number, categoryCode?: number, offset?: number): Promise<MusicArtist[]>
   /** 歌手热门歌曲（歌手详情页用）。name 为可选的歌手名，adapter 可用它走搜索端点绕过 weapi 鉴权 */
   getArtistHotSongs?(id: string, limit: number, name?: string): Promise<MusicSong[]>
 }

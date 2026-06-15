@@ -49,8 +49,7 @@ export function useMusicBrowse() {
       return { charts }
     }
     if (tab === 'artists') {
-      // 30 个歌手 ≈ 4 列 × 7.5 行，比 16 个密度更高；limit 提升由 adapter 内部
-      // 跨 4 分类并发 + dedupe 实现
+      // 全部 tab：跨 4 分类并发 + dedupe
       const artists = await getHotArtists('netease', 30)
       return { artists }
     }
@@ -60,6 +59,14 @@ export function useMusicBrowse() {
   /** 加载榜单详情（top 50）。bangId 实际为 netease playlist id */
   async function loadChartDetail(bangId: number): Promise<MusicSong[]> {
     return getHotSongs('netease', 50, bangId)
+  }
+
+  /**
+   * 加载歌手列表（歌手 tab 二级 tab + 滚动加载用）。
+   * categoryCode 不传 = 全部（混拉、不翻页）；传 = 单分类（可翻页，从 offset 开始）。
+   */
+  async function loadArtists(categoryCode: number | undefined, offset = 0): Promise<MusicArtist[]> {
+    return getHotArtists('netease', 30, categoryCode, offset)
   }
 
   /** 加载歌单详情。netease 走 getPlaylistSongs，kuwo 也走同名方法（同一 IMusicAdapter 接口） */
@@ -86,5 +93,6 @@ export function useMusicBrowse() {
     loadChartDetail,
     loadPlaylistDetail,
     loadArtistDetail,
+    loadArtists,
   }
 }

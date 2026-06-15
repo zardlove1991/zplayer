@@ -91,6 +91,90 @@ function onArtistTap(a: MusicArtist) {
   })
 }
 
+/* === 歌手 tab 二级分类 + 滚动加载 === */
+
+type ArtistCategory = 'all' | 1001 | 1002 | 1003 | 1004
+interface ArtistState {
+  artists: MusicArtist[]
+  hasMore: boolean
+  page: number // 已加载到的页码（0-based）
+  loaded: boolean // 首屏是否已加载
+}
+
+const ARTIST_CATEGORIES: { key: ArtistCategory, label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 1001, label: '华语' },
+  { key: 1002, label: '欧美' },
+  { key: 1003, label: '日本' },
+  { key: 1004, label: '韩国' },
+]
+const ARTIST_PAGE_SIZE = 30
+
+const activeArtistCategory = ref<ArtistCategory>('all')
+const artistState = ref<Record<ArtistCategory, ArtistState>>({
+  all: { artists: [], hasMore: false, page: 0, loaded: false },
+  1001: { artists: [], hasMore: true, page: 0, loaded: false },
+  1002: { artists: [], hasMore: true, page: 0, loaded: false },
+  1003: { artists: [], hasMore: true, page: 0, loaded: false },
+  1004: { artists: [], hasMore: true, page: 0, loaded: false },
+})
+const artistLoadingMore = ref(false)
+const currentArtistState = computed(() => artistState.value[activeArtistCategory.value])
+
+async function loadArtistCategory(cat: ArtistCategory) {
+  const state = artistState.value[cat]
+  if (state.loaded) return
+  tabLoading.value.artists = true
+  tabError.value.artists = false
+  try {
+    const categoryCode = cat === 'all' ? undefined : Number(cat)
+    const result = await browse.loadArtists(categoryCode, 0)
+    state.artists = result
+    state.page = 0
+    state.loaded = true
+    // 全部 tab 无翻页；具体分类当返回 < PAGE_SIZE 时也视为无更多
+    state.hasMore = categoryCode !== undefined && result.length >= ARTIST_PAGE_SIZE
+  }
+  catch {
+    tabError.value.artists = true
+  }
+  finally {
+    tabLoading.value.artists = false
+  }
+}
+
+async function loadMoreArtists() {
+  const cat = activeArtistCategory.value
+  const state = artistState.value[cat]
+  // 全部 tab 不翻页；或当前没数据 / 已在加载 / 已无更多 都跳过
+  if (cat === 'all' || !state.hasMore || artistLoadingMore.value || !state.loaded) return
+  artistLoadingMore.value = true
+  try {
+    const nextOffset = (state.page + 1) * ARTIST_PAGE_SIZE
+    const newArtists = await browse.loadArtists(Number(cat), nextOffset)
+    state.artists.push(...newArtists)
+    state.page++
+    if (newArtists.length < ARTIST_PAGE_SIZE) state.hasMore = false
+  }
+  catch {
+    // 滚动加载失败静默，用户可继续下拉触发
+  }
+  finally {
+    artistLoadingMore.value = false
+  }
+}
+
+function onArtistCategoryTap(cat: ArtistCategory) {
+  if (activeArtistCategory.value === cat) return
+  activeArtistCategory.value = cat
+  loadArtistCategory(cat)
+}
+
+function onTabScrollToLower() {
+  // 只有歌手 tab 才监听滚动到底
+  if (activeTab.value === 'artists') loadMoreArtists()
+}
+
 onMounted(() => { loadTab('recommend') })
 </script>
 
@@ -124,7 +208,7 @@ onMounted(() => { loadTab('recommend') })
       @change="onSwiperChange"
     >
       <swiper-item v-for="t in tabs" :key="t.key">
-        <scroll-view scroll-y class="tab-scroll">
+        <scroll-view scroll-y class="tab-scroll" :lower-threshold="80" @scrolltolower="onTabScrollToLower">
           <!-- 推荐 tab：横向歌单 + 纵向新歌 -->
           <view v-if="t.key === 'recommend'" class="tab-content">
             <view v-if="tabLoading.recommend && !tabData.recommend" class="state-text">加载中…</view>
@@ -177,19 +261,39 @@ onMounted(() => { loadTab('recommend') })
             <view v-else class="state-text">暂无榜单数据</view>
           </view>
 
-          <!-- 歌手 tab：4 列网格 -->
+          <!-- 歌手 tab：二级分类 + 4 列网格 + 滚动加载 -->
           <view v-else-if="t.key === 'artists'" class="tab-content">
-            <view v-if="tabLoading.artists && !tabData.artists" class="state-text">加载中…</view>
-            <view v-else-if="tabError.artists" class="state-text state-retry" @tap="loadTab('artists')">加载失败，点击重试</view>
-            <view v-else-if="tabData.artists?.artists?.length" class="artist-grid">
-              <ArtistCard
-                v-for="a in tabData.artists.artists"
-                :key="a.id"
-                :artist="a"
-                @select="onArtistTap"
-              />
-            </view>
-            <view v-else class="state-text">暂无歌手数据</view>
+            <!-- 二级分类 tab -->
+            <scroll-view scroll-x class="cat-tabs-scroll" :show-scrollbar="false">
+              <view class="cat-tabs">
+                <view
+                  v-for="cat in ARTIST_CATEGORIES"
+                  :key="cat.key"
+                  class="cat-tab"
+                  :class="{ active: activeArtistCategory === cat.key }"
+                  @tap="onArtistCategoryTap(cat.key)"
+                >
+                  <text class="cat-tab-text">{{ cat.label }}</text>
+                </view>
+              </view>
+            </scroll-view>
+
+            <!-- 内容 -->
+            <view v-if="tabLoading.artists && !currentArtistState.loaded" class="state-text">加载中…</view>
+            <view v-else-if="tabError.artists" class="state-text state-retry" @tap="onArtistCategoryTap(activeArtistCategory)">加载失败，点击重试</view>
+            <view v-else-if="!currentArtistState.artists.length" class="state-text">暂无歌手数据</view>
+            <template v-else>
+              <view class="artist-grid">
+                <ArtistCard
+                  v-for="a in currentArtistState.artists"
+                  :key="a.id"
+                  :artist="a"
+                  @select="onArtistTap"
+                />
+              </view>
+              <view v-if="artistLoadingMore" class="state-text state-inline">加载中…</view>
+              <view v-else-if="!currentArtistState.hasMore" class="state-end">- 没有更多了 -</view>
+            </template>
           </view>
         </scroll-view>
       </swiper-item>
@@ -339,6 +443,57 @@ onMounted(() => { loadTab('recommend') })
   grid-template-columns: repeat(4, 1fr);
   gap: 24rpx 8rpx;
   padding: 0 24rpx;
+}
+
+/* 歌手二级分类 tab */
+.cat-tabs-scroll {
+  white-space: nowrap;
+  padding: 0 24rpx 8rpx;
+}
+
+.cat-tabs {
+  display: inline-flex;
+  gap: 16rpx;
+  padding: 8rpx 0;
+}
+
+.cat-tab {
+  padding: 12rpx 28rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 32rpx;
+  transition: all 0.2s;
+
+  &:active { opacity: 0.7; }
+
+  &.active {
+    background: var(--zy-accent);
+    border-color: var(--zy-accent);
+
+    .cat-tab-text {
+      color: #fff;
+      font-weight: 600;
+    }
+  }
+}
+
+.cat-tab-text {
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+  white-space: nowrap;
+}
+
+/* 滚动加载 / 没有更多了 */
+.state-inline {
+  padding: 32rpx 0;
+}
+
+.state-end {
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+  padding: 32rpx 0 64rpx;
+  letter-spacing: 1rpx;
 }
 
 /* 状态文本 */
