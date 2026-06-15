@@ -234,16 +234,15 @@ function onLongPressHistory(kw: string) {
   padding: 8rpx 0 32rpx;
 }
 
-/* Section */
+/* Section：统一水平 padding，让标题/清空/chip 都在同一对齐线上 */
 .section {
-  padding: 32rpx 0 16rpx;
+  padding: 32rpx 32rpx 16rpx;
 }
 
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 32rpx;
   margin-bottom: 20rpx;
 }
 
@@ -252,6 +251,7 @@ function onLongPressHistory(kw: string) {
   font-weight: 700;
   color: var(--zy-text);
   letter-spacing: 0.5rpx;
+  display: block;
 }
 
 .clear-link {
@@ -274,7 +274,6 @@ function onLongPressHistory(kw: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 16rpx;
-  padding: 0 32rpx;
 }
 
 .chip {

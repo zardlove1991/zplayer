@@ -437,12 +437,12 @@ onMounted(() => { loadTab('recommend') })
   padding: 0 32rpx;
 }
 
-/* 歌手：4 列网格 */
+/* 歌手：3 列网格 */
 .artist-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 24rpx 8rpx;
-  padding: 0 24rpx;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24rpx 16rpx;
+  padding: 0 32rpx;
 }
 
 /* 歌手二级分类 tab */
