@@ -331,4 +331,34 @@ export class KuwoAdapter implements IMusicAdapter {
       return []
     }
   }
+
+  async getPlaylistSongs(playlistId: string, limit = 50): Promise<MusicSong[]> {
+    try {
+      const data = await this.request<any>('https://www.kuwo.cn/api/www/playlist/playListInfo', {
+        data: {
+          pid: playlistId,
+          pn: 0,
+          rn: limit,
+        },
+        header: {
+          'User-Agent': UA_PC,
+          'Referer': KUWO_REFERER,
+        },
+      })
+      const list = Array.isArray(data?.data?.musicList) ? data.data.musicList : []
+      return list.slice(0, limit).map((s: any) => ({
+        id: String(s.id || s.rid || ''),
+        title: s.name || '',
+        artist: s.artist || '',
+        album: s.album || '',
+        cover: s.pic || '',
+        duration: Math.floor(s.duration || 0),
+        source: 'kuwo',
+        vip: s.payInfo?.feeType?.vip === 1,
+      }))
+    }
+    catch {
+      return []
+    }
+  }
 }
