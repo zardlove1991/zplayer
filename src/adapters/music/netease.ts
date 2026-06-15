@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist } from './types'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
 import { proxyUrl } from '@/api/http'
@@ -9,6 +9,8 @@ const DOWNLOAD_EAPI = 'https://interface3.music.163.com/eapi/song/enhance/player
 const LYRIC_API = 'https://music.163.com/weapi/song/lyric'
 const SONG_DETAIL_API = 'https://music.163.com/weapi/v1/song/detail'
 const PLAYLIST_DETAIL_API = 'https://music.163.com/weapi/v6/playlist/detail'
+const TOP_PLAYLISTS_API = 'https://music.163.com/weapi/personalized/playlist'
+const TOP_PLAYLISTS_LIMIT = 12
 const REFERER = 'http://music.163.com/'
 
 function randomIP(): string {
@@ -163,6 +165,28 @@ export class NeteaseAdapter implements IMusicAdapter {
       const data = await this.postRequest<any>(PLAYLIST_DETAIL_API, body, this.buildHeaders())
       const tracks = data?.playlist?.tracks || data?.songs || []
       return tracks.slice(0, limit).map((s: any) => this.parseSong(s))
+    }
+    catch {
+      return []
+    }
+  }
+
+  async getHotPlaylists(limit = TOP_PLAYLISTS_LIMIT): Promise<MusicPlaylist[]> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      n: limit,
+      limit,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    try {
+      const data = await this.postRequest<any>(TOP_PLAYLISTS_API, body, this.buildHeaders())
+      const list = data?.result || []
+      return list.slice(0, limit).map((p: any) => ({
+        id: String(p.id || ''),
+        name: p.name || '',
+        cover: p.picUrl || '',
+        trackCount: p.trackCount || 0,
+        source: 'netease',
+      }))
     }
     catch {
       return []
