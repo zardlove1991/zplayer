@@ -182,6 +182,15 @@
           }
         },
         {
+          "path": "music/artist/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
           "path": "music/chart/index",
           "type": "page",
           "layout": "default",
