@@ -28,7 +28,7 @@ async function loadDetail() {
   loading.value = true
   error.value = false
   try {
-    songs.value = await browse.loadArtistDetail(id.value)
+    songs.value = await browse.loadArtistDetail(id.value, name.value)
   }
   catch {
     error.value = true

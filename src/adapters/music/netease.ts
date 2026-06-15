@@ -231,22 +231,33 @@ export class NeteaseAdapter implements IMusicAdapter {
 
   /**
    * 歌手热门歌曲（歌手详情页数据源）。
-   * 走 weapi/artist/top/song（主）+ weapi/artist/songs（兜底）。
    *
-   * why 双端点：weapi/artist/songs 对未登录请求经常返回 code: -460/301（需 cookie session），
-   * 而老的 weapi/artist/top/song 端点对公开歌手更宽松，命中率更高。任意一个返回
-   * 非 200 / 空数据时自动降级到下一个，全部失败返回 [] 让 UI 显示空态。
+   * 三段降级链：
+   * 1. 主：name 走 search (cloudsearch/pc) — 已知对未登录 session 友好；
+   *    在搜索结果里按歌手名过滤出本歌手的歌曲。该路径不依赖 weapi 鉴权，最稳定。
+   * 2. 兜 1：weapi/artist/top/song — 老端点，对部分公开歌手仍能命中。
+   * 3. 兜 2：weapi/artist/songs — 新端点（带 work_type/order）。
+   *
+   * why 优先搜索：v1/artist/songs 与 artist/top/song 对未登录会话返回 code: -460/301
+   * (NetEase 强校验 MUSIC_U cookie)；而 dev proxy 在 vite.config.ts 显式过滤 cookie
+   * 头不转发，所以即使用户浏览器带 cookie 也传不到 NetEase。search 端点最宽松。
    *
    * artistId 来自 getHotArtists 返回的 MusicArtist.id（NetEase 数字 ID 字符串）。
+   * name 为可选：没传则跳过搜索阶段直接进 weapi 端点链。
    */
-  async getArtistHotSongs(artistId: string, limit = 30): Promise<MusicSong[]> {
+  async getArtistHotSongs(artistId: string, limit = 30, name?: string): Promise<MusicSong[]> {
+    // 阶段 1：按歌手名搜索 + 过滤（最稳）
+    if (name) {
+      const matched = await this.searchArtistSongsByName(name, limit)
+      if (matched.length) return matched
+    }
+
+    // 阶段 2/3：weapi 端点降级链
     const attempts: { url: string, payload: Record<string, any> }[] = [
-      // 主：老端点，body 极简（仅 id + csrf_token），对未登录容忍度最高
       {
         url: ARTIST_TOP_SONG_API,
         payload: { csrf_token: '', id: artistId },
       },
-      // 兜底：新端点（带分页/排序），如主端点对部分歌手返回空时用
       {
         url: ARTIST_SONGS_API,
         payload: {
@@ -274,5 +285,28 @@ export class NeteaseAdapter implements IMusicAdapter {
       }
     }
     return []
+  }
+
+  /**
+   * 按歌手名搜歌曲，过滤出该歌手的作品。
+   * 搜索结果里 s.artist 形如 "周杰伦" 或 "周杰伦, 方文山"（多歌手），
+   * 按 split(',') 后逐项匹配，hit 任一即视为该歌手作品。
+   */
+  private async searchArtistSongsByName(name: string, limit: number): Promise<MusicSong[]> {
+    try {
+      const results = await this.search(name)
+      if (!results.length) return []
+      const needle = name.trim()
+      const matched = results.filter((s) => {
+        if (!s.artist) return false
+        if (s.artist === needle) return true
+        // 多歌手场景：split 后逐项匹配
+        return s.artist.split(/[,,]/).some(part => part.trim() === needle)
+      })
+      return matched.slice(0, limit)
+    }
+    catch {
+      return []
+    }
   }
 }

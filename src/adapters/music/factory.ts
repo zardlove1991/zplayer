@@ -54,9 +54,9 @@ export async function getHotArtists(source = 'netease', limit = 16) {
   catch { return [] }
 }
 
-export async function getArtistHotSongs(id: string, source = 'netease', limit = 30) {
+export async function getArtistHotSongs(id: string, source = 'netease', limit = 30, name?: string) {
   const ad = adapters.get(source)
   if (!ad?.getArtistHotSongs) return []
-  try { return await ad.getArtistHotSongs(id, limit) }
+  try { return await ad.getArtistHotSongs(id, limit, name) }
   catch { return [] }
 }

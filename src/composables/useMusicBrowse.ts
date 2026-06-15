@@ -73,9 +73,9 @@ export function useMusicBrowse() {
     return []
   }
 
-  /** 加载歌手详情 */
-  async function loadArtistDetail(id: string): Promise<MusicSong[]> {
-    return getArtistHotSongs(id, 'netease', 30)
+  /** 加载歌手详情。name 可选：传给 adapter 后端可走搜索端点绕过 weapi 鉴权 */
+  async function loadArtistDetail(id: string, name?: string): Promise<MusicSong[]> {
+    return getArtistHotSongs(id, 'netease', 30, name)
   }
 
   return {
