@@ -7,12 +7,12 @@ import {
 } from '@/adapters/music/factory'
 import type { MusicSong, MusicPlaylist, MusicArtist } from '@/adapters/music/types'
 
-/** 4 个官方榜的 bangId + 中文名 */
+/** 4 个官方榜：走 netease /weapi/v6/playlist/detail，bangId 字段实际为 netease playlist id */
 const OFFICIAL_CHARTS = [
-  { bangId: 16, name: '热歌榜' },
-  { bangId: 17, name: '新歌榜' },
-  { bangId: 93, name: '飙升榜' },
-  { bangId: 158, name: '抖音榜' },
+  { bangId: 3778678, name: '热歌榜' },
+  { bangId: 2884035, name: '新歌榜' },
+  { bangId: 19723756, name: '飙升榜' },
+  { bangId: 5215086867, name: '原创榜' },
 ]
 
 export interface TabData {
@@ -38,7 +38,8 @@ export function useMusicBrowse() {
     if (tab === 'charts') {
       const charts = await Promise.all(
         OFFICIAL_CHARTS.map(async (c) => {
-          const songs = await getHotSongs('kuwo', 3, c.bangId)
+          // bangId 字段名保留但实际是 netease playlist id（见 OFFICIAL_CHARTS 注释）
+          const songs = await getHotSongs('netease', 3, c.bangId)
           return { bangId: c.bangId, name: c.name, songs }
         }),
       )
@@ -51,9 +52,9 @@ export function useMusicBrowse() {
     return {}
   }
 
-  /** 加载榜单详情（top 50） */
+  /** 加载榜单详情（top 50）。bangId 实际为 netease playlist id */
   async function loadChartDetail(bangId: number): Promise<MusicSong[]> {
-    return getHotSongs('kuwo', 50, bangId)
+    return getHotSongs('netease', 50, bangId)
   }
 
   /** 加载歌单详情 */

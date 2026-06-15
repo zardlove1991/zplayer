@@ -157,9 +157,11 @@ export class NeteaseAdapter implements IMusicAdapter {
     return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'netease' }
   }
 
-  async getHotSongs(limit = 30): Promise<MusicSong[]> {
+  async getHotSongs(limit = 30, playlistId = '3778678'): Promise<MusicSong[]> {
+    // playlistId = NetEase 官方榜单/歌单的 playlist id。默认 3778678 = 云音乐热歌榜。
+    // 其他常用榜单：2884035(新歌榜) / 19723756(飙升榜) / 5215086867(原创榜)
     const { params, encSecKey } = encryptWeApi(JSON.stringify({
-      id: '3778678',
+      id: playlistId,
       n: limit,
       s: 0,
     }))
