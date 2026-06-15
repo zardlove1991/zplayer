@@ -41,6 +41,7 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 - **`src/adapters/music/factory.ts`** — 注册中心，`getMusicAdapter(source)` 按源名取适配器。`getAllMusicPlatforms()` 返回源列表。
 - **已迁移到基类的适配器**：`migu`、`qianqian`（通过 `this.http.get/post` 发请求）。
 - **未迁移的适配器**：`kugou`、`qq`、`kuwo`、`netease`（有自定义 `request` 方法直接调 `uni.request`，需显式 `import { proxyUrl } from '@/api/http'`）。`bilibili` 使用 WBI 签名 + `http()` 函数。
+- **2026-06-15 主页 3 tab 重构**：`netease` 实现了 `getHotPlaylists`（推荐 tab 歌单源）；`kuwo` 实现了 `getHotArtists` / `getArtistHotSongs` / `getPlaylistSongs`（歌手/榜单/歌单 tab 数据源，榜单数据从 bangId 拉取）。两个适配器都只暴露「能用的」方法，其他 adapter 暂不实现。
 
 ### 小说模块
 
@@ -66,6 +67,8 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 - **`useSource()`** — 返回 `currentAdapter`（基于当前选中站点计算的 computed）和 `getAdapter(siteId?)` 方法。
 - **`useFilm()`** — 基于 `useSource()` 的上层封装，暴露类型化的适配器方法。
 - **`useTheme()`** — 管理主题色选择弹窗状态 + 8 种预设颜色选项。
+- **`useMusicBrowse()`** — 音乐主页 3 tab + 3 个子详情页的数据加载入口；返回 `loadTabContent(tab)` / `loadChartDetail(bangId)` / `loadPlaylistDetail(id)` / `loadArtistDetail(id)`。每个方法内部对子请求失败做 try/catch 兜底，确保单点失败不阻塞整页。
+- **`useMusic().crossSourceSearch(keyword)`** — 跨所有注册音乐源并发搜索同一关键词，每源限 20 条，结果扁平合并。供音乐搜索页（`pages-sub/music/search/index`）使用。
 
 ### 布局系统
 
