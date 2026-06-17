@@ -44,9 +44,14 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 
   const store = useMusicStore()
   store.play(song, list) // 切指针 + 重置进度/歌词
+  isChangingSong = true // 切歌窗口开始：丢弃旧音频残留的 onTimeUpdate
 
+  // 销毁旧 InnerAudioContext 强制完全重置：stop + 换 src 在某些 APP 平台上
+  // 仍残留旧的 startTime / currentTime（特别是用户先拖动 seekTo 再切歌的场景），
+  // 导致新歌从上一次拖动位置开始播。直接 destroy + create 拿到干净实例绕开。
+  // H5 走 HTMLAudioElement 的 currentTime setter，不受此问题影响。
+  destroyAudio()
   const audio = ensureAudio()
-  audio.stop()
 
   // 1. 原源取播放地址
   let streamUrl = ''
@@ -76,6 +81,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 
   // 3. 仍无地址 → 放弃
   if (!streamUrl) {
+    isChangingSong = false // 取不到地址也要解锁，否则后续 onTimeUpdate 全被吞
     store.setPlaying(false)
     uni.showToast({ title: '无法获取播放地址', icon: 'none' })
     return false
@@ -84,8 +90,16 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   // 4. 播放（currentSong 保持原歌，只换播放地址）
   const proxied = proxyAudioUrl(streamUrl)
   store.setStreamUrl(proxied)
+  // #ifndef H5
+  // 必须在 audio.src 之前设 startTime：iOS AVAudioPlayer / Android MediaPlayer
+  // 的 uni-app 桥在 src 赋值时就锁定 startTime，src 之后赋的 startTime 会被忽略，
+  // 新歌会从上一次 seekTo 残留的偏移开始播（H5 走 currentTime setter 不受影响）。
+  // 参考 seekTo 里 startTime 设在 src 之前且能正常拖动——那个顺序才生效。
+  audio.startTime = 0
+  // #endif
   audio.src = proxied
   lastSrc = proxied
+  isChangingSong = false // 解锁切歌窗口，让新音频的 onTimeUpdate 正常写 currentTime
   audio.play()
   // 只有成功拿到播放地址才写入最近播放
   useMusicHistoryStore().add(song)
@@ -194,14 +208,26 @@ function normalizeTitle(s: string): string {
  *  不能直接用 audio.src：stop() 后某些版本 src 会被清空，stop+play 路径会丢地址 */
 let lastSrc = ''
 
+/** 切歌窗口标记。loadAndPlay 期间（store.play → 新 audio.play()）为 true，
+ *  旧音频残留的 onTimeUpdate 会被丢弃，避免把 currentTime 拉回旧歌的拖动位置
+ *  （再被 persist 写进 localStorage，造成"新歌在旧歌拖动位置"的假象）。
+ *  必须在 audio.play() 之前清回 false，让新音频的 onTimeUpdate 正常写 currentTime。 */
+let isChangingSong = false
+
 function ensureAudio(): UniApp.InnerAudioContext {
   if (!innerAudio) {
     innerAudio = uni.createInnerAudioContext()
     const store = useMusicStore()
     innerAudio.onTimeUpdate(() => {
+      // 切歌窗口内旧音频残留的 onTimeUpdate 直接丢弃（详见 isChangingSong 注释）
+      if (isChangingSong) return
       store.updateTime(innerAudio!.currentTime)
     })
     innerAudio.onEnded(() => {
+      // 切歌窗口内 audio.stop() 在某些平台会误触发 onEnded，
+      // 此时 currentSong 已经被 store.play 改成新歌，pickNext 会选到"新歌的下一首"，
+      // 导致嵌套 loadAndPlay，用户点 B 实际听到 C。守门直接忽略。
+      if (isChangingSong) return
       store.setPlaying(false)
       // 按当前播放模式选下一首（顺序 / 单曲循环 / 随机）；与手动下一首走同一 loadAndPlay
       const nextSong = store.pickNext({ auto: true })
@@ -209,6 +235,8 @@ function ensureAudio(): UniApp.InnerAudioContext {
         loadAndPlay(nextSong)
     })
     innerAudio.onError((err: any) => {
+      // 切歌窗口内 destroy 旧音频可能触发残留的 onError，吞掉避免误弹"播放失败"
+      if (isChangingSong) return
       store.setPlaying(false)
       console.error('[music] audio error', err)
       uni.showToast({ title: '播放失败', icon: 'none' })
@@ -226,6 +254,19 @@ function ensureAudio(): UniApp.InnerAudioContext {
     })
   }
   return innerAudio
+}
+
+/** 销毁当前 InnerAudioContext 实例。用于切歌时强制重置所有内部状态
+ *  （startTime / currentTime / 内部缓冲），绕开某些 APP 平台 stop + 换 src
+ *  仍残留旧值的问题。H5 走 HTMLAudioElement，currentTime 是真 setter，不受影响。 */
+function destroyAudio() {
+  if (innerAudio) {
+    try {
+      innerAudio.destroy()
+    }
+    catch {}
+    innerAudio = null
+  }
 }
 
 export function useMusic() {
