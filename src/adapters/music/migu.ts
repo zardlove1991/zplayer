@@ -1,11 +1,14 @@
-import type { MusicSong } from './types'
+import type { MusicSong, MusicPlaylist, MusicArtist } from './types'
 import { UA_MOBILE } from './types'
 import { MusicAdapterBase } from './base'
 
 const MIGU_REFERER = 'http://music.migu.cn/'
-const MIGU_SEARCH_API = 'http://pd.musicapp.migu.cn/MIGUM2.0/v1.0/content/search_all.do'
-const MIGU_LISTEN_API = 'http://app.pd.nf.migu.cn/MIGUM2.0/v1.0/content/sub/listenSong.do'
-const MIGU_RESOURCE_API = 'http://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/resourceinfo.do'
+const MIGU_SEARCH_API = 'https://pd.musicapp.migu.cn/MIGUM2.0/v1.0/content/search_all.do'
+const MIGU_LISTEN_API = 'https://app.pd.nf.migu.cn/MIGUM2.0/v1.0/content/sub/listenSong.do'
+const MIGU_RESOURCE_API = 'https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/resourceinfo.do'
+const MIGU_PLAYLIST_DETAIL_API = 'https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/listenPlaylist.do'
+/** 咪咕 web 前端推荐歌单端点（不走 MIGUM2.0 mobile 协议） */
+const MIGU_PLAYLIST_HOT_API = 'https://music.migu.cn/webfront/playlist/findAllPlayList.do'
 const MIGU_MAGIC_USER_ID = '15548614588710179085069'
 
 export class MiguAdapter extends MusicAdapterBase {
@@ -126,7 +129,7 @@ export class MiguAdapter extends MusicAdapterBase {
   async getSongById(id: string): Promise<MusicSong> {
     const contentId = id.split('|')[0] || id
     try {
-      const data = await this.get<any>('http://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/queryById.do', {
+      const data = await this.get<any>('https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/queryById.do', {
         params: { resourceType: 2, contentId },
         headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
       })
@@ -227,5 +230,218 @@ export class MiguAdapter extends MusicAdapterBase {
       if ((item.img || '').trim()) return item.img
     }
     return ''
+  }
+
+  /**
+   * Migu 推荐歌单：先用 web 前端 findAllPlayList 拿热门歌单，
+   * 失败兜底走 search_all.do songlist=1。
+   */
+  async getHotPlaylists(limit = 12): Promise<MusicPlaylist[]> {
+    // 主路径：web 前端 API
+    try {
+      const data = await this.get<any>(MIGU_PLAYLIST_HOT_API, {
+        params: {
+          type: 1,
+          pageNo: 1,
+          pageSize: limit,
+        },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      })
+
+      const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.playList) ? data.playList : [])
+      if (list.length) {
+        return list.slice(0, limit).map((p: any) => ({
+          id: String(p.id || p.playListId || p.playlistId || ''),
+          name: p.name || p.title || p.playListName || '',
+          cover: p.img || p.cover || p.image || '',
+          trackCount: p.musicNum || p.songCount || p.musicCount || 0,
+          source: 'migu',
+        }))
+      }
+    }
+    catch {
+      // 继续走兜底
+    }
+
+    // 兜底：search 端点搜「热门」+ songlist=1
+    try {
+      const data = await this.get<any>(MIGU_SEARCH_API, {
+        params: {
+          ua: 'Android_migu',
+          version: '5.0.1',
+          text: '热门',
+          pageNo: 1,
+          pageSize: limit,
+          searchSwitch: JSON.stringify({
+            song: 0, album: 0, singer: 0, tagSong: 0, mvSong: 0, songlist: 1, bestShow: 1,
+          }),
+        },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      })
+
+      const list = Array.isArray(data?.songlistResultData?.result) ? data.songlistResultData.result : []
+      return list.slice(0, limit).map((p: any) => ({
+        id: String(p.id || p.playListId || ''),
+        name: p.name || p.title || '',
+        cover: p.img || p.cover || '',
+        trackCount: p.musicNum || p.songCount || 0,
+        source: 'migu',
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * Migu 榜单/新歌：通过 search_all.do 搜「热歌榜 / 新歌榜」名拿回近似 top。
+   * bangId 不传 = 新歌速递（搜「新歌」），bangId='hot' = 搜「热歌榜」。
+   *
+   * 端点不严格对应「榜单 ID」，探测阶段先用此方案验证连通性，
+   * 后续如能拿到 migu chartId 再切到专有榜单端点。
+   */
+  async getHotSongs(limit = 30, bangId?: number | string): Promise<MusicSong[]> {
+    const text = typeof bangId === 'string' && bangId === 'hot' ? '热歌榜' : '新歌'
+    try {
+      const data = await this.get<any>(MIGU_SEARCH_API, {
+        params: {
+          ua: 'Android_migu',
+          version: '5.0.1',
+          text,
+          pageNo: 1,
+          pageSize: limit,
+          searchSwitch: JSON.stringify({
+            song: 1, album: 0, singer: 0, tagSong: 0, mvSong: 0, songlist: 0, bestShow: 1,
+          }),
+        },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      })
+
+      const songs = Array.isArray(data?.songResultData?.result) ? data.songResultData.result : []
+      const out: MusicSong[] = []
+      for (const item of songs) {
+        const song = this.convertItemToSong(item)
+        if (song) out.push(song)
+        if (out.length >= limit) break
+      }
+      return out
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * Migu 热门歌手：通过 search_all.do 搜歌手分类名（如「华语歌手」「欧美歌手」）。
+   * categoryCode 1001-1004 映射到 text。
+   * offset 暂用 pageNo 模拟（无原生分页接口）。
+   */
+  async getHotArtists(limit = 30, categoryCode?: number, offset = 0): Promise<MusicArtist[]> {
+    const map: Record<number, string> = {
+      1001: '华语歌手',
+      1002: '欧美歌手',
+      1003: '日本歌手',
+      1004: '韩国歌手',
+    }
+    const text = categoryCode !== undefined ? (map[categoryCode] || '歌手') : '歌手'
+    try {
+      const data = await this.get<any>(MIGU_SEARCH_API, {
+        params: {
+          ua: 'Android_migu',
+          version: '5.0.1',
+          text,
+          pageNo: Math.floor(offset / Math.max(limit, 1)) + 1,
+          pageSize: limit,
+          searchSwitch: JSON.stringify({
+            song: 0, album: 0, singer: 1, tagSong: 0, mvSong: 0, songlist: 0, bestShow: 1,
+          }),
+        },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      })
+
+      const list = Array.isArray(data?.singerResultData?.result) ? data.singerResultData.result : []
+      return list.slice(0, limit).map((a: any) => ({
+        id: String(a.id || a.singerId || ''),
+        name: a.name || a.singerName || '',
+        avatar: a.img || a.pic || '',
+        songCount: a.musicNum || a.songCount || 0,
+        albumCount: a.albumNum || 0,
+        source: 'migu',
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * Migu 歌手热门歌曲：按歌手名搜歌曲后过滤（与 kuwo/kugou 一致的兜底思路）。
+   * name 必传；id 可用作占位（migu 不依赖歌手 id 端点）。
+   */
+  async getArtistHotSongs(_id: string, limit = 30, name?: string): Promise<MusicSong[]> {
+    if (!name) return []
+    try {
+      const data = await this.get<any>(MIGU_SEARCH_API, {
+        params: {
+          ua: 'Android_migu',
+          version: '5.0.1',
+          text: name,
+          pageNo: 1,
+          pageSize: limit,
+          searchSwitch: JSON.stringify({
+            song: 1, album: 0, singer: 0, tagSong: 0, mvSong: 0, songlist: 0, bestShow: 1,
+          }),
+        },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      })
+
+      const songs = Array.isArray(data?.songResultData?.result) ? data.songResultData.result : []
+      const needle = name.trim()
+      const matched = songs.filter((s: any) => {
+        const singer = s.singers?.map((x: any) => x.name).join('') || s.singer || ''
+        return singer.includes(needle)
+      })
+      const out: MusicSong[] = []
+      for (const item of matched.slice(0, limit)) {
+        const song = this.convertItemToSong(item)
+        if (song) out.push(song)
+      }
+      return out
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * Migu 歌单详情：id 是 playlist id。
+   * 端点 listenPlaylist.do 拉歌单歌曲列表。
+   */
+  async getPlaylistSongs(id: string, limit = 100): Promise<MusicSong[]> {
+    try {
+      const data = await this.get<any>(MIGU_PLAYLIST_DETAIL_API, {
+        params: {
+          ua: 'Android_migu',
+          version: '5.0.1',
+          playListId: id,
+          pageNo: 1,
+          pageSize: limit,
+          type: 1,
+        },
+        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
+      })
+
+      const songs = Array.isArray(data?.data?.list) ? data.data.list : []
+      const out: MusicSong[] = []
+      for (const item of songs) {
+        const song = this.convertItemToSong(item)
+        if (song) out.push(song)
+        if (out.length >= limit) break
+      }
+      return out
+    }
+    catch {
+      return []
+    }
   }
 }

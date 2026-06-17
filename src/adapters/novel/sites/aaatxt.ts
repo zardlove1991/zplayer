@@ -4,16 +4,16 @@
  * 移植自 go-novel-dl/internal/site/aaatxt.go，DOM 解析用 node-html-parser。
  *
  * 站点结构（与笔趣阁 CMS 不同，是另一套表格模板）：
- *   搜索: GET  http://www.aaatxt.com/search.php?keyword={kw}&submit=
- *   书页: GET  http://www.aaatxt.com/shu/{id}.html         （含目录 #ml）
- *   章节: GET  http://www.aaatxt.com/yuedu/{cid}.html       （cid 形如 12345_67890）
+ *   搜索: GET  https://www.aaatxt.com/search.php?keyword={kw}&submit=
+ *   书页: GET  https://www.aaatxt.com/shu/{id}.html         （含目录 #ml）
+ *   章节: GET  https://www.aaatxt.com/yuedu/{cid}.html       （cid 形如 12345_67890）
  */
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
 import type { HTMLElement } from 'node-html-parser'
 import { fetchText, cleanText } from '../utils'
 
-const BASE_URL = 'http://www.aaatxt.com'
+const BASE_URL = 'https://www.aaatxt.com'
 
 const BOOK_RE = /\/shu\/(\d+)\.html/
 const CHAPTER_RE = /\/yuedu\/(\d+_\d+)\.html/

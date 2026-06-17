@@ -17,14 +17,33 @@ function randomString(size: number): string {
 
 function rsaEncrypt(text: string): string {
   const reversed = text.split('').reverse().join('')
-  const hexText = Array.from(new TextEncoder().encode(reversed))
-    .map(b => b.toString(16).padStart(2, '0'))
+  // 入参 secKey 是 randomString(16) 出的 ASCII 随机串，单字节 = charCodeAt，
+  // 不需要 TextEncoder/UTF-8（APP-PLUS 老 webview 没 TextEncoder，H5 Chrome 有）。
+  // ASCII 字符 UTF-8 编码后 byte 序列与 charCodeAt 完全一致。
+  const hexText = Array.from(reversed)
+    .map(c => c.charCodeAt(0).toString(16).padStart(2, '0'))
     .join('')
   const biText = BigInt(`0x${hexText}`)
   const biPub = BigInt(`0x${WE_API_PUB_KEY}`)
   const biMod = BigInt(`0x${WE_API_PUB_MODULUS}`)
-  const biRet = biText ** biPub % biMod
+  // 手写 modPow（square-and-multiply），避免 `biText ** biPub` 在 APP-PLUS webview（JSCore/老 V8）
+  // 上因大中间结果（2048+ bit）报 "Maximum call stack" 或 "BigInt too large"。
+  // 只做模乘，中间值始终 < biMod（256 bit），稳。
+  const biRet = modPow(biText, biPub, biMod)
   return biRet.toString(16).padStart(256, '0')
+}
+
+/** 平方-乘模幂：base^exp mod mod，全程不构造大于 mod 的中间值。 */
+function modPow(base: bigint, exp: bigint, mod: bigint): bigint {
+  let result = 1n
+  base = ((base % mod) + mod) % mod
+  let e = exp
+  while (e > 0n) {
+    if (e & 1n) result = (result * base) % mod
+    e >>= 1n
+    if (e > 0n) base = (base * base) % mod
+  }
+  return result
 }
 
 function aesEncryptECB(data: string, key: CryptoJS.lib.WordArray): string {
@@ -61,10 +80,16 @@ export function encryptWeApi(text: string): { params: string; encSecKey: string 
 }
 
 export function encryptEApi(urlPath: string, payload: string): string {
+  // APP 老 webview 可能没 URL 全局。string 处理兜底（我们只用到 eapi 端点的 pathname，
+  // 协议 + host 是固定的，从 urlPath 里第一个 '/' 之后切即可）
   try {
     urlPath = new URL(urlPath).pathname
   }
-  catch {}
+  catch {
+    const schemeEnd = urlPath.indexOf('//')
+    const pathStart = schemeEnd >= 0 ? urlPath.indexOf('/', schemeEnd + 2) : urlPath.indexOf('/')
+    if (pathStart >= 0) urlPath = urlPath.substring(pathStart)
+  }
   urlPath = urlPath.replace('/eapi/', '/api/')
   const text = `nobody${urlPath}use${payload}md5forencrypt`
   const digest = CryptoJS.MD5(text).toString()

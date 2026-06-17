@@ -35,8 +35,10 @@ export function getAllMusicPlatforms(): MusicPlatform[] {
 export async function getHotSongs(source: string, limit = 30, bangId?: number) {
   const adapter = adapters.get(source)
   if (!adapter) return []
-  if ('getHotSongs' in adapter && typeof (adapter as any).getHotSongs === 'function')
-    return (adapter as any).getHotSongs(limit, bangId)
+  if ('getHotSongs' in adapter && typeof (adapter as any).getHotSongs === 'function') {
+    try { return await (adapter as any).getHotSongs(limit, bangId) }
+    catch { return [] }
+  }
   return []
 }
 

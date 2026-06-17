@@ -12,7 +12,10 @@ export interface HttpResponse<T = any> {
   statusCode: number
 }
 
-const isH5 = typeof window !== 'undefined' && typeof document !== 'undefined'
+// 仅 H5 构建走代理；APP-PLUS 虽然在 webview 里跑（有 window/document），
+// 但 webview 内没有 Vite dev server 的 /__proxy/ 中间件，所以 APP 必须原样返回 URL。
+// process.env.UNI_PLATFORM 在构建时被 uni-app 替换为 'h5' | 'app' | 'mp-xxx' 等。
+const isH5 = process.env.UNI_PLATFORM === 'h5'
 
 /**
  * 把外部 URL 转成 /__proxy/ 前缀（H5 下绕 CORS），APP 端原样返回。

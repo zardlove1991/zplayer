@@ -19,8 +19,35 @@ const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
 const ARTIST_CATEGORIES = [1001, 1002, 1003, 1004]
 const REFERER = 'http://music.163.com/'
 
+/**
+ * 中国大陆三大运营商公网 IP 段（节选）。参考 go-music-dl utils/ip.go 的做法：
+ * 网易云 IP 信誉库会把全 0 / 127 / 255 这类假 IP 直接拒，必须用真实 ISP 段
+ * 才能让 X-Forwarded-For / X-Real-IP 伪装"看起来像普通国内用户"。
+ *
+ * 段内末段用 1-254 随机，避免末段 0（网络地址）/ 255（广播地址）。
+ */
+const CN_IP_RANGES: Array<[number, number, number]> = [
+  // 中国电信
+  [116, 255, 0], // 116.255.0.0/16
+  [218, 192, 0], // 218.192.0.0/16
+  [124, 232, 0], // 124.232.0.0/16
+  [183, 14, 0], // 183.14.0.0/16
+  [220, 170, 0], // 220.170.0.0/16
+  // 中国联通
+  [112, 96, 0], // 112.96.0.0/16
+  [113, 200, 0], // 113.200.0.0/16
+  [123, 138, 0], // 123.138.0.0/16
+  // 中国移动
+  [117, 136, 0], // 117.136.0.0/16
+  [120, 196, 0], // 120.196.0.0/16
+  [183, 207, 0], // 183.207.0.0/16
+  [111, 0, 0], // 111.0.0.0/16
+]
+
 function randomIP(): string {
-  return `${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`
+  const [a, b, c] = CN_IP_RANGES[Math.floor(Math.random() * CN_IP_RANGES.length)]
+  const d = Math.floor(Math.random() * 254) + 1
+  return `${a}.${b}.${c}.${d}`
 }
 
 export class NeteaseAdapter implements IMusicAdapter {
@@ -73,17 +100,22 @@ export class NeteaseAdapter implements IMusicAdapter {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
-    const innerParams = {
-      method: 'POST',
-      url: 'https://music.163.com/api/cloudsearch/pc',
-      params: { s: keyword, type: 1, offset: 0, limit: 30 },
+    try {
+      const innerParams = {
+        method: 'POST',
+        url: 'https://music.163.com/api/cloudsearch/pc',
+        params: { s: keyword, type: 1, offset: 0, limit: 30 },
+      }
+      const eparams = encryptLinux(JSON.stringify(innerParams))
+      const body = `eparams=${encodeURIComponent(eparams)}`
+      const data = await this.postRequest<any>(LINUX_API, body, this.buildHeaders())
+      const songs = data?.result?.songs
+      if (!Array.isArray(songs)) return []
+      return songs.map((s: any) => this.parseSong(s))
     }
-    const eparams = encryptLinux(JSON.stringify(innerParams))
-    const body = `eparams=${encodeURIComponent(eparams)}`
-    const data = await this.postRequest<any>(LINUX_API, body, this.buildHeaders())
-    const songs = data?.result?.songs
-    if (!Array.isArray(songs)) return []
-    return songs.map((s: any) => this.parseSong(s))
+    catch {
+      return []
+    }
   }
 
   async getStreamUrl(songId: string): Promise<string> {
@@ -163,14 +195,18 @@ export class NeteaseAdapter implements IMusicAdapter {
   async getHotSongs(limit = 30, playlistId = '3778678'): Promise<MusicSong[]> {
     // playlistId = NetEase 官方榜单/歌单的 playlist id。默认 3778678 = 云音乐热歌榜。
     // 其他常用榜单：2884035(新歌榜) / 19723756(飙升榜) / 5215086867(原创榜)
-    const { params, encSecKey } = encryptWeApi(JSON.stringify({
-      id: playlistId,
-      n: limit,
-      s: 0,
-    }))
-    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
     try {
+      const { params, encSecKey } = encryptWeApi(JSON.stringify({
+        id: playlistId,
+        n: limit,
+        s: 0,
+      }))
+      const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
       const data = await this.postRequest<any>(PLAYLIST_DETAIL_API, body, this.buildHeaders())
+      // netease 业务错误码（如 -460/-301 反爬）抛错让上层知道，不要静默吞
+      if (data && typeof data === 'object' && data.code !== undefined && data.code !== 200) {
+        throw new Error(`netease.getHotSongs code=${data.code} msg=${data.message || '?'} playlistId=${playlistId}`)
+      }
       const tracks = data?.playlist?.tracks || data?.songs || []
       return tracks.slice(0, limit).map((s: any) => this.parseSong(s))
     }
@@ -180,13 +216,16 @@ export class NeteaseAdapter implements IMusicAdapter {
   }
 
   async getHotPlaylists(limit = TOP_PLAYLISTS_LIMIT): Promise<MusicPlaylist[]> {
-    const { params, encSecKey } = encryptWeApi(JSON.stringify({
-      n: limit,
-      limit,
-    }))
-    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
     try {
+      const { params, encSecKey } = encryptWeApi(JSON.stringify({
+        n: limit,
+        limit,
+      }))
+      const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
       const data = await this.postRequest<any>(TOP_PLAYLISTS_API, body, this.buildHeaders())
+      if (data && typeof data === 'object' && data.code !== undefined && data.code !== 200) {
+        throw new Error(`netease.getHotPlaylists code=${data.code} msg=${data.message || '?'}`)
+      }
       const list = data?.result || []
       return list.slice(0, limit).map((p: any) => ({
         id: String(p.id || ''),

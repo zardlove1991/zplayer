@@ -85,6 +85,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   const proxied = proxyAudioUrl(streamUrl)
   store.setStreamUrl(proxied)
   audio.src = proxied
+  lastSrc = proxied
   audio.play()
   // 只有成功拿到播放地址才写入最近播放
   useMusicHistoryStore().add(song)
@@ -189,6 +190,10 @@ function normalizeTitle(s: string): string {
   return (s || '').trim().toLowerCase().replace(/\s*[(（].*$/, '').trim()
 }
 
+/** 上次播放时记录的 src，供 APP 端 seekTo (stop+play) 时复用。
+ *  不能直接用 audio.src：stop() 后某些版本 src 会被清空，stop+play 路径会丢地址 */
+let lastSrc = ''
+
 function ensureAudio(): UniApp.InnerAudioContext {
   if (!innerAudio) {
     innerAudio = uni.createInnerAudioContext()
@@ -208,7 +213,13 @@ function ensureAudio(): UniApp.InnerAudioContext {
       console.error('[music] audio error', err)
       uni.showToast({ title: '播放失败', icon: 'none' })
     })
-    innerAudio.onPlay(() => store.setPlaying(true))
+    innerAudio.onPlay(() => {
+      store.setPlaying(true)
+      // 播起来后清掉 startTime，避免影响下一次切歌（startTime 是 play() 时读取的一次性偏移）
+      // #ifndef H5
+      innerAudio!.startTime = 0
+      // #endif
+    })
     innerAudio.onPause(() => store.setPlaying(false))
     innerAudio.onCanplay(() => {
       store.updateDuration(innerAudio!.duration)
@@ -247,7 +258,25 @@ export function useMusic() {
   }
 
   function seekTo(seconds: number) {
-    ensureAudio().currentTime = seconds
+    const audio = ensureAudio()
+    if (!audio.src && !lastSrc) return
+    // #ifdef H5
+    // H5 走 HTMLAudioElement，currentTime 是真正的 setter，实时生效
+    audio.currentTime = seconds
+    // #endif
+    // #ifndef H5
+    // APP 端 InnerAudioContext 的 currentTime 是只读反馈（底层 AVAudioPlayer/MediaPlayer
+    // 没有"修改当前位置"属性，uni-app 没把 setter 桥到 seekTo），直接赋值是空操作。
+    // 官方推荐 seek 路径：stop → 设 startTime → play()。startTime 是 play() 时的初始偏移。
+    // - 播放中：stop + startTime + play，会从目标位置继续播
+    // - 暂停中：仅设 startTime，下一次 togglePlay → audio.play() 从该偏移起播
+    audio.startTime = seconds
+    if (musicStore.playing) {
+      audio.stop()
+      audio.src = lastSrc
+      audio.play()
+    }
+    // #endif
   }
 
   async function search(source: string, keyword: string): Promise<MusicSong[]> {

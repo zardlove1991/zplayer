@@ -1,5 +1,5 @@
 import CryptoJS from 'crypto-js'
-import type { IMusicAdapter, MusicSong } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
 import { UA_PC } from './types'
 import { proxyUrl } from '@/api/http'
 
@@ -9,6 +9,14 @@ const QQ_REFERER = 'https://y.qq.com/'
 const QQ_SEARCH_API = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp'
 const QQ_MUSICU_API = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
 const QQ_LYRIC_API = 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg'
+
+/** QQ 音乐常用榜单 topId（musicu.fcg 排行榜模块用） */
+const QQ_TOP_IDS: Record<string, number> = {
+  hot: 26, // 热歌榜
+  new: 27, // 新歌榜
+  rise: 4, // 飙升榜
+  rap: 19, // 说唱榜
+}
 
 function base64Decode(str: string): string {
   return CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(str))
@@ -205,6 +213,215 @@ export class QqAdapter implements IMusicAdapter {
     }
     catch {
       return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'qq' }
+    }
+  }
+
+  /**
+   * QQ 推荐歌单：用 musicu.fcg 的 playlist.PlayListCategory 拉 top N。
+   * 返回 playlist 形如 { dirid, dissid, dissname, logo, song_count, ... }。
+   */
+  async getHotPlaylists(limit = 12): Promise<MusicPlaylist[]> {
+    try {
+      const data = await this.request<any>(QQ_MUSICU_API, {
+        method: 'POST',
+        data: JSON.stringify({
+          comm: { ct: 19, cv: 1859, uin: '0' },
+          playlist: {
+            module: 'playlist.PlayListCategory',
+            method: 'GetPlaylistByPage',
+            param: {
+              page: 1,
+              pagesize: limit,
+              sortId: 1,
+              sortType: 1,
+              categoryId: 10000000,
+              type: -1,
+            },
+          },
+        }),
+        header: {
+          'User-Agent': UA_PC,
+          'Referer': QQ_REFERER,
+          'Content-Type': 'application/json',
+        },
+      })
+
+      const list = Array.isArray(data?.playlist?.data?.v_playlist) ? data.playlist.data.v_playlist : []
+      return list.slice(0, limit).map((p: any) => ({
+        id: String(p.dissid || p.tid || ''),
+        name: p.dissname || '',
+        cover: p.logo || p.imgurl || '',
+        trackCount: p.song_count || 0,
+        source: 'qq',
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * QQ 榜单：bangId 走字符串（'hot'/'new'/'rise'/'rap'），也兼容数字（直接当 topId）。
+   * 不传 bangId 时默认「热歌榜」topId=26。
+   */
+  async getHotSongs(limit = 30, bangId?: number | string): Promise<MusicSong[]> {
+    let topId = 26
+    if (typeof bangId === 'string' && QQ_TOP_IDS[bangId]) topId = QQ_TOP_IDS[bangId]
+    else if (typeof bangId === 'number') topId = bangId
+    try {
+      const data = await this.request<any>(QQ_MUSICU_API, {
+        method: 'POST',
+        data: JSON.stringify({
+          comm: { ct: 19, cv: 1859, uin: '0' },
+          toplist: {
+            module: 'musicTop.TopList',
+            method: 'GetDetail',
+            param: { topId, offset: 0, num: limit },
+          },
+        }),
+        header: {
+          'User-Agent': UA_PC,
+          'Referer': QQ_REFERER,
+          'Content-Type': 'application/json',
+        },
+      })
+
+      const songs = data?.toplist?.data?.songList || []
+      return songs.slice(0, limit).map((s: any) => ({
+        id: s.mid || String(s.id),
+        title: s.title || s.name || '',
+        artist: s.singer?.map((a: any) => a.name).join(',') || '',
+        album: s.album?.name || '',
+        cover: s.album?.mid
+          ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${s.album.mid}.jpg`
+          : '',
+        duration: Math.floor(s.interval || 0),
+        source: 'qq',
+        vip: s.pay?.payplay === 1,
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * QQ 热门歌手：categoryCode 缺省 = 全部，offset = 第几页起点（sin 参数）。
+   * area 映射：1=内地 2=港台 3=欧美 4=日本 5=韩国（与 netease 不同，注意区分）。
+   */
+  async getHotArtists(limit = 30, categoryCode?: number, offset = 0): Promise<MusicArtist[]> {
+    try {
+      const data = await this.request<any>(QQ_MUSICU_API, {
+        method: 'POST',
+        data: JSON.stringify({
+          comm: { ct: 19, cv: 1859, uin: '0' },
+          singerList: {
+            module: 'music.MusicinfoSingerListServer',
+            method: 'GetSingerList',
+            param: {
+              area: categoryCode ?? -100,
+              sex: -100,
+              genre: -100,
+              index: -1,
+              sin: offset,
+              cur_page: Math.floor(offset / Math.max(limit, 1)) + 1,
+            },
+          },
+        }),
+        header: {
+          'User-Agent': UA_PC,
+          'Referer': QQ_REFERER,
+          'Content-Type': 'application/json',
+        },
+      })
+
+      const list = data?.singerList?.data?.singerlist || []
+      return list.slice(0, limit).map((a: any) => ({
+        id: a.singer_mid || String(a.singer_id || ''),
+        name: a.singer_name || '',
+        avatar: a.singer_pic
+          ? a.singer_pic.replace('http://', 'https://').replace(/\/mid_/, '/300x300/')
+          : '',
+        songCount: a.song_num || 0,
+        albumCount: a.album_num || 0,
+        source: 'qq',
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * QQ 歌手热门歌曲：id 是 singer_mid。
+   * 端点 fcg_v8_singer_track_cp 返回该歌手全部歌曲（order=listen 按热度倒序）。
+   */
+  async getArtistHotSongs(id: string, limit = 30): Promise<MusicSong[]> {
+    try {
+      const data = await this.request<any>('https://c.y.qq.com/v8/fcg-bin/fcg_v8_singer_track_cp.fcg', {
+        data: {
+          singermid: id,
+          order: 'listen',
+          num: limit,
+          begin: 0,
+          songstatus: 1,
+        },
+        header: { 'User-Agent': UA_PC, 'Referer': QQ_REFERER },
+      })
+
+      const songs = data?.data?.tracklist || []
+      return songs.slice(0, limit).map((s: any) => ({
+        id: s.mid || String(s.id || s.songid),
+        title: s.title || s.name || '',
+        artist: s.singer?.map((a: any) => a.name).join(',') || '',
+        album: s.album?.name || '',
+        cover: s.album?.mid
+          ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${s.album.mid}.jpg`
+          : '',
+        duration: Math.floor(s.interval || 0),
+        source: 'qq',
+        vip: s.pay?.payplay === 1,
+      }))
+    }
+    catch {
+      return []
+    }
+  }
+
+  /**
+   * QQ 歌单详情：id 是 dissid（QQ 歌单 id）。
+   */
+  async getPlaylistSongs(id: string, limit = 100): Promise<MusicSong[]> {
+    try {
+      const data = await this.request<any>('https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg', {
+        data: {
+          type: 1,
+          json: 1,
+          utf8: 1,
+          onlysong: 0,
+          nosign: 1,
+          disstid: id,
+          format: 'json',
+        },
+        header: { 'User-Agent': UA_PC, 'Referer': QQ_REFERER },
+      })
+
+      const songs = data?.songlist || []
+      return songs.slice(0, limit).map((s: any) => ({
+        id: s.mid || String(s.id || s.songid),
+        title: s.title || s.name || '',
+        artist: s.singer?.map((a: any) => a.name).join(',') || '',
+        album: s.album?.name || '',
+        cover: s.album?.mid
+          ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${s.album.mid}.jpg`
+          : '',
+        duration: Math.floor(s.interval || 0),
+        source: 'qq',
+        vip: s.pay?.payplay === 1,
+      }))
+    }
+    catch {
+      return []
     }
   }
 }

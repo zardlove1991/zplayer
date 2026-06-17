@@ -48,7 +48,9 @@ async function playAll() {
 onLoad((options) => {
   const opts = (options || {}) as Record<string, string | undefined>
   bangId.value = Number(opts.bangId) || 0
-  name.value = opts.name || '榜单'
+  // APP 端 uni-app 不自动 decode queryString，H5 会自动 decode；
+  // decodeURIComponent 对已解码的明文是 no-op，统一调用兼容两端
+  name.value = decodeURIComponent(opts.name || '') || '榜单'
   loadDetail()
 })
 </script>

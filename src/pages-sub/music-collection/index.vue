@@ -34,13 +34,15 @@ onLoad((options) => {
     return
   }
   bvid.value = opts.bvid
+  // APP 端 uni-app 不自动 decode queryString，H5 会自动 decode；
+  // decodeURIComponent 对已解码的明文是 no-op，统一调用兼容两端
   // 列表已展示的信息立即填充
   collection.value = {
     id: opts.bvid,
-    title: opts.title || '',
-    artist: opts.artist || '',
+    title: decodeURIComponent(opts.title || ''),
+    artist: decodeURIComponent(opts.artist || ''),
     album: opts.bvid,
-    cover: opts.cover || '',
+    cover: decodeURIComponent(opts.cover || ''),
     duration: 0,
     source: 'bilibili',
     isCollection: true,
