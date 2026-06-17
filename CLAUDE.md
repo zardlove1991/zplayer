@@ -171,3 +171,24 @@ CSS 变量驱动。`App.vue` **没有 `<template>`**，只有 `<script setup>` +
 ### 播放历史进度
 
 `HistoryItem.episodeProgressMap` 按集存储 `{ progress, duration }`。从详情页进入播放器时，通过 `historyEpIndex` 计算上次观看集数，显示"继续播放"按钮。播放器每 5 秒通过 `timeupdate` 保存进度，`onUnmounted` 时也会保存。
+
+## 排查经验
+
+### APP 端 "H5 正常 / APP 失败" 类网络问题
+
+**最高频根因**：adapter 里残留 `http://` 明文端点。**先 grep 再下结论**。
+
+- iOS 默认开启 ATS（App Transport Security），Android 9+ (API 28+) 默认 `usesCleartextTraffic="false"`，**明文 HTTP 会被系统静默拦截**
+- 拦截错误被 `uni.request` 包装成模糊的 `errMsg: "request:fail"`，**没有具体原因**
+- H5 走 `vite.config.ts` 的 `/__proxy/` 中间件（Node 服务端转发，**不受 ATS / cleartext 限制**），所以同样 URL 在 H5 正常
+- `src/api/http.ts` 的 `proxyUrl()` 在 APP 端**原样返回 URL**（检测 `typeof window/document`，APP 端无这俩全局变量），不走代理
+
+**诊断顺序**：
+
+1. `grep -n "http://" src/adapters/**/*.ts` — 看端点是不是明文 HTTP
+   - 修复：全部改 `https://`（已验证网易 4/4 HTTPS 端点正常返回 200）
+   - 注意区分：Referer header 值是字符串（如 `REFERER = 'http://music.163.com/'`），**不要改**
+2. CORS 只影响浏览器，APP 端 `uni.request` 不做 CORS 检查
+3. 真要排查：`curl` 模拟 APP 端（无代理）调一次，看 status code + body
+
+**示例 case**（2026-06-17）：`src/adapters/music/netease.ts` 3 个端点用 `http://`（line 6/7/78），导致 netease tab 在 APP 端全部不可用。改 `https://` 后即修复。

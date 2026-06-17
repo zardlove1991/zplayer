@@ -3,8 +3,8 @@ import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
 import { proxyUrl } from '@/api/http'
 
-const LINUX_API = 'http://music.163.com/api/linux/forward'
-const DOWNLOAD_WEAPI = 'http://music.163.com/weapi/song/enhance/player/url'
+const LINUX_API = 'https://music.163.com/api/linux/forward'
+const DOWNLOAD_WEAPI = 'https://music.163.com/weapi/song/enhance/player/url'
 const DOWNLOAD_EAPI = 'https://interface3.music.163.com/eapi/song/enhance/player/url/v1'
 const LYRIC_API = 'https://music.163.com/weapi/song/lyric'
 const SONG_DETAIL_API = 'https://music.163.com/weapi/v1/song/detail'
@@ -75,7 +75,7 @@ export class NeteaseAdapter implements IMusicAdapter {
   async search(keyword: string): Promise<MusicSong[]> {
     const innerParams = {
       method: 'POST',
-      url: 'http://music.163.com/api/cloudsearch/pc',
+      url: 'https://music.163.com/api/cloudsearch/pc',
       params: { s: keyword, type: 1, offset: 0, limit: 30 },
     }
     const eparams = encryptLinux(JSON.stringify(innerParams))

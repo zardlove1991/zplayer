@@ -4,3 +4,4 @@ dist/
 .components.d.ts
 *.local
 .DS_Store
+.gstack/
