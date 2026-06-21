@@ -82,12 +82,12 @@ export default {
           id: newVal.id,
           pages,
         })
-      } catch (e) {
+      } catch (e: any) {
         console.error('[ReaderRenderjs] paginate error:', e)
         this.$ownerInstance.callMethod('onPaginated', {
           id: newVal.id,
           pages: [],
-          error: String(e),
+          error: String(e?.message || e),
         })
       }
     },

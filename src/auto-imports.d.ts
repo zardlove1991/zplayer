@@ -58,6 +58,7 @@ declare global {
   const formatTime: typeof import('./utils/format-time')['formatTime']
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCacheSize: typeof import('./utils/cache')['getCacheSize']
+  const getCharWidths: typeof import('./composables/novel-reader-engine')['getCharWidths']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
   const getNovelBookDetail: typeof import('./composables/useNovel')['getNovelBookDetail']
@@ -156,6 +157,7 @@ declare global {
   const searchNovel: typeof import('./composables/useNovel')['searchNovel']
   const searchOneSite: typeof import('./composables/useNovel')['searchOneSite']
   const setActivePinia: typeof import('pinia')['setActivePinia']
+  const setCharWidths: typeof import('./composables/novel-reader-engine')['setCharWidths']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
   const shallowReactive: typeof import('vue')['shallowReactive']
   const shallowReadonly: typeof import('vue')['shallowReadonly']
@@ -459,6 +461,7 @@ declare module 'vue' {
     readonly formatTime: UnwrapRef<typeof import('./utils/format-time')['formatTime']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCacheSize: UnwrapRef<typeof import('./utils/cache')['getCacheSize']>
+    readonly getCharWidths: UnwrapRef<typeof import('./composables/novel-reader-engine')['getCharWidths']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly getNovelBookDetail: UnwrapRef<typeof import('./composables/useNovel')['getNovelBookDetail']>
@@ -552,6 +555,7 @@ declare module 'vue' {
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
+    readonly setCharWidths: UnwrapRef<typeof import('./composables/novel-reader-engine')['setCharWidths']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
