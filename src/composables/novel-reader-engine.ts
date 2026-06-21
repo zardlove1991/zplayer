@@ -2,7 +2,9 @@
  * Novel Reader Pagination Engine
  *
  * Converts plain text content into paginated arrays for display.
- * Uses canvas measureText for precise character width calculation.
+ * Uses a character-category width table for character width calculation.
+ * The widths are pre-measured via `uni.createSelectorQuery` on the page,
+ * avoiding `canvas.measureText` (which is ~100ms/call for Chinese on APP renderjs webview).
  *
  * Adapted from eReader's readerLayout.ts with cleaner TypeScript types.
  *
@@ -102,23 +104,69 @@ const END_PUNCT_HEX = new Set([
   '2d', '2014', '5f', '7c', '5c', '2f',
 ])
 
-// ─── Canvas text measurement ────────────────────────────────
+// ─── Character width table ──────────────────────────────────
 
-let _canvas: HTMLCanvasElement | null = null
-let _ctx: CanvasRenderingContext2D | null = null
-
-function getCtx(): CanvasRenderingContext2D {
-  if (!_ctx) {
-    _canvas = document.createElement('canvas')
-    _ctx = _canvas.getContext('2d')!
-  }
-  return _ctx
+/** 字符宽度表（单位：px@10pt 字号）。每次 measureText 按字符类别查表求和。
+ *
+ *  替代方案来源：参考 yingbing-ReadPage (uni_modules/yingbing-ReadPage/components/yb-text-reader/computed.vue)
+ *  它使用 `uni.createSelectorQuery().boundingClientRect()` 测隐藏 text 元素的实际渲染宽度，
+ *  按字符类别（中文/小写英文/大写英文/数字/特殊/空格）查表求宽度。完全不走 canvas.measureText，
+ *  在 APP 端 webview 也没有性能问题（uni-app 原生 API 走 native text rendering）。
+ *
+ *  默认值是经验值（接近 CJK 等宽 + 英文半宽），如果父组件测了实际宽度会覆盖。 */
+interface CharWidths {
+  chinese: number  // 中文/全宽字符（CJK）
+  lower: number    // 小写英文
+  upper: number    // 大写英文
+  number: number   // 数字
+  space: number    // 空格
+  special: number  // 特殊字符（标点等）
+  other: number    // 其他
 }
 
-function measureText(text: string, fontSize: number, fontFamily: string, weight?: string | number): number {
-  const ctx = getCtx()
-  ctx.font = `${weight || 'normal'} ${fontSize}px ${fontFamily}`
-  return ctx.measureText(text).width
+const DEFAULT_CHAR_WIDTHS: CharWidths = {
+  chinese: 10,
+  lower: 5.5,
+  upper: 7,
+  number: 5.5,
+  space: 2.5,
+  special: 5,
+  other: 10,
+}
+
+let _charWidths: CharWidths = { ...DEFAULT_CHAR_WIDTHS }
+
+/** 父组件在页面挂载时通过 `uni.createSelectorQuery` 测出实际宽度后调用此函数覆盖默认值 */
+export function setCharWidths(widths: Partial<CharWidths>) {
+  _charWidths = { ..._charWidths, ...widths }
+}
+
+export function getCharWidths(): CharWidths {
+  return { ..._charWidths }
+}
+
+function getCharCategory(ch: string): keyof CharWidths {
+  if (/[一-龥　-〿＀-￯]/.test(ch)) return 'chinese'  // CJK + 全角标点
+  if (/[a-z]/.test(ch)) return 'lower'
+  if (/[A-Z]/.test(ch)) return 'upper'
+  if (/[0-9]/.test(ch)) return 'number'
+  if (/\s/.test(ch)) return 'space'
+  if (/[`!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~¡-¿]/.test(ch)) return 'special'
+  return 'other'
+}
+
+function charWidth(ch: string): number {
+  return _charWidths[getCharCategory(ch)]
+}
+
+function measureText(text: string, fontSize: number, _fontFamily?: string, _weight?: string | number): number {
+  // charWidth 单位是 @10pt，乘以 fontSize/10 缩放
+  // 累加所有字符的宽度（CJK 等宽字符近似准确，英文/数字按比例缩小）
+  let w = 0
+  for (let i = 0; i < text.length; i++) {
+    w += charWidth(text[i])
+  }
+  return w * (fontSize / 10)
 }
 
 // ─── Cache ──────────────────────────────────────────────────
@@ -320,6 +368,9 @@ function paragraphToLines(text: string, pIndex: number, maxChars: number, opts: 
 function fitTextToWidth(text: string, fontSize: number, fontFamily: string): string {
   const width = _cache.cWidth
   const textWidth = measureText(text, fontSize, fontFamily)
+
+  // 防御：measureText 异常返回 0 时避免无限递归（_charWidths 全 0 / getContext 失败等）
+  if (textWidth === 0 && text.length > 0) return text
 
   if (textWidth === width) return text
 

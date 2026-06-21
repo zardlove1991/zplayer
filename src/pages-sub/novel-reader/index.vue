@@ -12,7 +12,7 @@
  *   - Auto-load next chapter
  *   - Progress tracking
  */
-import { paginate, type Page, type Bookmark } from '@/composables/novel-reader-engine'
+import { paginate, setCharWidths, type Page, type Bookmark } from '@/composables/novel-reader-engine'
 import { getNovelBookDetail, getNovelChapterContent, type MergedSearchResult } from '@/composables/useNovel'
 import { resolveBookSources } from '@/composables/useNovelRanking'
 import { normalizeNovelKey, novelMergeKey } from '@/adapters/novel/match'
@@ -240,13 +240,39 @@ const bookOption = computed(() => ({
   indent: 2,
 }))
 
-// ─── Payload for renderjs ───────────────────────────────────
-
-let paginateId = 0
+// ─── Payload for renderjs (DEPRECATED: Plan C 不再用 renderjs) ──
+// Plan C：paginate 在父组件同步执行，不走 renderjs
 
 // 实测文字排版区高度：取 .info-bar 顶部位置，文字区 = info 栏顶部 − (状态栏 + 顶部留白)。
 // 用实测高度驱动分页，避免静态几何 / box-sizing 估算偏差导致每页底部留白过多。
 const measuredTextHeight = ref(0)
+
+// 实测各类字符的实际渲染宽度，替换 canvas.measureText（APP 端 webview canvas 中文测宽 100ms+/call）。
+// 通过 uni.createSelectorQuery 测隐藏 text 元素的实际渲染宽度，按字符类别查表求和。
+// 完全走 native text layout，不依赖 webview canvas。参考 yingbing-ReadPage/computed.vue。
+async function measureCharWidths(): Promise<void> {
+  const probeFontSize = 20 // probe 元素固定用 20pt，方便归一化到 @10pt
+  const queries = [
+    { sel: '.reader-char-probe-chinese', cat: 'chinese' },
+    { sel: '.reader-char-probe-lower', cat: 'lower' },
+    { sel: '.reader-char-probe-upper', cat: 'upper' },
+    { sel: '.reader-char-probe-number', cat: 'number' },
+    { sel: '.reader-char-probe-space', cat: 'space' },
+    { sel: '.reader-char-probe-special', cat: 'special' },
+  ]
+  const results = await Promise.all(queries.map(q => new Promise<number>(resolve => {
+    uni.createSelectorQuery()
+      .select(q.sel)
+      .boundingClientRect((data: any) => resolve(data?.width ?? 0))
+      .exec()
+  })))
+  // 只更新测到有效宽度的类别，没测到的保持 DEFAULT（不能全设 0，否则 measureText 返 0 死循环）
+  const widths: Record<string, number> = {}
+  queries.forEach((q, i) => {
+    if (results[i] > 0) widths[q.cat] = results[i] * 10 / probeFontSize
+  })
+  if (Object.keys(widths).length > 0) setCharWidths(widths)
+}
 
 function measureTextHeight(): Promise<void> {
   return new Promise((resolve) => {
@@ -265,31 +291,14 @@ function measureTextHeight(): Promise<void> {
   })
 }
 
-const renderjsPayload = computed(() => {
-  if (!chapterContent.value) return {}
-  paginateId++
-  return {
-    id: paginateId,
-    data: {
-      content: chapterContent.value,
-      title: book.value?.chapters[currentChapterIndex.value]?.title || '',
-    },
-    options: {
-      pageWidth: screenWidth,
-      pageHeight: screenHeight,
-      statusBarHeight,
-      measuredHeight: measuredTextHeight.value,
-      bookOption: bookOption.value,
-    },
-  }
-})
-
-// ─── H5 direct pagination (renderjs is APP-only) ────────────
+// ─── Pagination (Plan C: parent sync, no renderjs) ─────────
 
 const isH5 = typeof window !== 'undefined' && typeof document !== 'undefined'
 
 function runPaginateDirect(content: string, title: string) {
-  if (!isH5) return
+  // Plan C：父组件同步 paginate，不走 renderjs。Plan A/B 三个方案都失败，
+  // 渲染层回调链（renderjs -> $ownerInstance.callMethod -> emit -> parent）
+  // 在某些真机上不通。直接父组件同步调用最稳。
   const opts = bookOption.value
   const width = screenWidth - opts.lrPadding * 2
   const height = measuredTextHeight.value || (screenHeight - statusBarHeight - opts.topPadding - opts.bottomPadding - opts.infoHeight)
@@ -315,33 +324,9 @@ function runPaginateDirect(content: string, title: string) {
     preloadAdjacentChapters()
   }
   catch (e: any) {
-    console.error('[H5 paginate error]', e)
     uni.showToast({ title: '排版失败', icon: 'none' })
     loadingChapter.value = false
   }
-}
-
-// ─── Renderjs callback (APP-only) ──────────────────────────
-
-function onPaginated(result: { id: number; pages: Page[]; error?: string }) {
-  if (result.id !== paginateId) return // stale result
-
-  if (result.error) {
-    uni.showToast({ title: '排版失败', icon: 'none' })
-    return
-  }
-
-  chapterPages.value = result.pages
-  loadingChapter.value = false
-
-  // Cache this chapter's pages
-  chapterCache.set(currentChapterIndex.value, {
-    content: chapterContent.value,
-    pages: result.pages,
-  })
-
-  // Trigger preloading of adjacent chapters
-  preloadAdjacentChapters()
 }
 
 // ─── Chapter loading ────────────────────────────────────────
@@ -384,9 +369,12 @@ async function loadChapter(chapterIndex: number, pageIndex = 0) {
   currentChapterIndex.value = chapterIndex
   loadingChapter.value = true
 
-  // Check cache
+  // Check cache.
+  // APP 预加载分支只塞了 { content, pages: [] }，命中后页面会空白且
+  // currentPageIndex = -1（Math.min(pageIndex, -1)）。所以只有"内容+已排版页"
+  // 才算完整命中，pages=[] 视为半命中：复用 content，但仍要触发排版。
   const cached = chapterCache.get(chapterIndex)
-  if (cached) {
+  if (cached && cached.pages.length > 0) {
     chapterContent.value = cached.content
     chapterPages.value = cached.pages
     currentPageIndex.value = Math.min(pageIndex, cached.pages.length - 1)
@@ -395,17 +383,17 @@ async function loadChapter(chapterIndex: number, pageIndex = 0) {
     saveProgress()
     return
   }
+  // 预取过内容但还没排版（APP preload 分支），复用 content 跳过网络请求
+  const preloadedContent = cached?.content ?? null
 
   try {
-    const content = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+    const content = preloadedContent
+      ?? await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
     chapterContent.value = content
     currentPageIndex.value = pageIndex
 
-    // #ifdef H5
-    // H5 does not support renderjs — paginate directly
+    // Plan C：所有平台都同步 paginate，不再走 renderjs（renderjs 回调链在真机 APP 上不通）
     runPaginateDirect(content, book.value?.chapters[chapterIndex]?.title || '')
-    // #endif
-    // Pages will be set by renderjs callback on APP
   }
   catch (e: any) {
     uni.showToast({ title: e?.message || '加载章节失败', icon: 'none' })
@@ -809,6 +797,11 @@ onLoad(() => {
   loadBook()
 })
 
+onReady(() => {
+  // 页面渲染完成后测量字符宽度（probe 元素已挂载）
+  measureCharWidths()
+})
+
 onUnload(() => {
   saveProgress()
 })
@@ -816,8 +809,15 @@ onUnload(() => {
 
 <template>
   <view class="reader-page" :style="{ backgroundColor: currentTheme.bg }">
-    <!-- Renderjs bridge -->
-    <ReaderRenderjs :payload="renderjsPayload" @paginated="onPaginated" />
+    <!-- 字符宽度探针：uni.createSelectorQuery 测量这些隐藏 text 的实际渲染宽度 -->
+    <view class="reader-char-probes" :style="{ fontSize: '20px', fontFamily: bookOption.fontFamily, position: 'absolute', top: '-9999px', left: 0, visibility: 'hidden', whiteSpace: 'nowrap' }">
+      <text class="reader-char-probe-chinese">中</text>
+      <text class="reader-char-probe-lower">a</text>
+      <text class="reader-char-probe-upper">A</text>
+      <text class="reader-char-probe-number">9</text>
+      <text class="reader-char-probe-space">&nbsp;</text>
+      <text class="reader-char-probe-special">.</text>
+    </view>
 
     <!-- Loading overlay -->
     <view v-if="loading || loadingChapter" class="loading-overlay" :style="{ backgroundColor: currentTheme.bg }">
