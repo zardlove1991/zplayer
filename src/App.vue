@@ -5,7 +5,44 @@ import { useSiteStore } from '@/stores/site';
 onLaunch(() => {
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
   syncNativeTabBarStyle();
+  // 启动时核对 video-cache store vs 文件系统,异步执行不阻塞首屏
+  reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e));
 });
+
+// 视频缓存:启动时核对 store 索引 vs plus.io 沙盒,标记已不存在的目录为 corrupted
+async function reconcileVideoCacheOnBoot() {
+  // #ifdef APP-PLUS
+  const { useVideoCacheStore } = await import('@/stores/video-cache')
+  const store = useVideoCacheStore()
+  store.pruneRemovedKeys()
+
+  const declare = plus.io as any
+  if (!declare?.resolveLocalFileSystemURL) return
+
+  const checkDir = (path: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      declare.resolveLocalFileSystemURL(
+        path,
+        () => resolve(true),
+        () => resolve(false),
+      )
+    })
+
+  for (const entry of Object.values(store.entries)) {
+    const dir = entry.type === 'm3u8'
+      ? `_doc/zplayer-cache-video/m3u8/${entry.siteId}/${entry.videoId}/${entry.key}`
+      : `_doc/zplayer-cache-video/html/${entry.siteId}/${entry.videoId}/${entry.key}`
+    const exists = await checkDir(dir)
+    if (!exists && entry.status === 'completed') {
+      entry.status = 'corrupted'
+    }
+    else if (exists) {
+      entry.lastAccessedAt = Date.now()
+    }
+  }
+  store.updateQuotaWarning()
+  // #endif
+}
 
 const settingStore = useSettingStore();
 
