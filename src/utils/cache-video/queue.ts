@@ -122,14 +122,14 @@ class DownloadQueueImpl {
   }
 
   private async runOne(job: InternalJob): Promise<void> {
-    if (this.cancelledKeys.has(job.episodeKey) || job.status === 'cancelled') return
+    if (this.cancelledKeys.has(job.episodeKey)) return
     try {
       const bytes = await downloadOnce(job)
       job.status = 'done'
       job.onDone(bytes)
     }
     catch (err) {
-      if (this.cancelledKeys.has(job.episodeKey) || job.status === 'cancelled') return
+      if (this.cancelledKeys.has(job.episodeKey)) return
       if (job.retries < RETRY_DELAYS.length) {
         await sleep(RETRY_DELAYS[job.retries])
         job.retries++
