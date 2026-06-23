@@ -64,7 +64,14 @@
         <view class="info-body">
           <text class="info-title">{{ filmName }}</text>
           <text class="info-ep">{{ getEpisodeName(currentIndex) }}</text>
+          <text v-if="currentSource === 'cache'" class="info-source">本地缓存</text>
         </view>
+        <!-- #ifdef APP-PLUS -->
+        <view class="cache-btn" @tap="onCacheCurrent">
+          <wd-icon :name="cacheCurrentIcon" size="20px" :color="cacheCurrentColor" />
+          <text class="cache-btn-label">{{ cacheCurrentLabel }}</text>
+        </view>
+        <!-- #endif -->
       </view>
 
       <!-- Quick Nav -->
@@ -113,10 +120,18 @@ import { usePlayerStore } from '@/stores/player';
 import { useSiteStore } from '@/stores/site';
 import { proxyResourceUrl } from '@/api/http';
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
+import { useVideoCache } from '@/composables/useVideoCache';
+import { useVideoCacheStore } from '@/stores/video-cache';
+import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
+import { deriveEpisodeKey } from '@/utils/cache-video';
 
 const siteStore = useSiteStore();
 const historyStore = useHistoryStore();
 const playerStore = usePlayerStore();
+const cache = useVideoCache();
+const cacheStore = useVideoCacheStore();
+const cachedPlayer = useCachedVideoPlayer();
+const currentSource = ref<'cache' | 'online'>('online');
 
 const filmId = ref('');
 const filmName = ref('');
@@ -204,7 +219,16 @@ async function resolveAndPlay(index: number, seek: number = 0) {
 
   if (/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart)) {
     videoType.value = await detectVideoType(urlPart);
-    playUrl.value = urlPart;
+    // 补丁 #2:接入本地缓存 — 命中则用 file:// 路径,未命中用在线 URL
+    const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value });
+    const playSource = cachedPlayer.resolve(
+      siteStore.currentSiteId || '',
+      filmId.value,
+      epKey,
+      urlPart,
+    );
+    playUrl.value = playSource.url;
+    currentSource.value = playSource.source;
     if (videoType.value === 'hls') hlsMuted.value = true;
     return;
   }
@@ -222,7 +246,16 @@ async function resolveAndPlay(index: number, seek: number = 0) {
       // CDN requiring custom headers (e.g. Bilibili) needs proxy in H5
       const finalUrl = resolved.header ? proxyResourceUrl(resolved.url) : resolved.url;
       videoType.value = await detectVideoType(finalUrl);
-      playUrl.value = finalUrl;
+      // 补丁 #2:接入本地缓存 — 命中则用 file:// 路径,未命中用在线 URL
+      const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value });
+      const playSource = cachedPlayer.resolve(
+        siteStore.currentSiteId || '',
+        filmId.value,
+        epKey,
+        finalUrl,
+      );
+      playUrl.value = playSource.url;
+      currentSource.value = playSource.source;
       if (videoType.value === 'hls') hlsMuted.value = true;
     }
   } catch (e) {
@@ -334,6 +367,69 @@ watch(
     if (videoRef.value) videoRef.value.setVideo('playbackRate', rate);
   },
 );
+
+// 视频缓存:info-card 右上角按钮 + 缓存当前集
+function currentEpKey(): string {
+  return deriveEpisodeKey({ epIndex: currentIndex.value, playFlag: playFlag.value })
+}
+
+function cacheCurrentEntry() {
+  return cacheStore.lookup(siteStore.currentSiteId || '', filmId.value, currentEpKey())
+}
+
+const cacheCurrentIcon = computed(() => {
+  const e = cacheCurrentEntry()
+  if (!e) return 'download'
+  if (e.status === 'downloading') return 'refresh'
+  if (e.status === 'completed') return 'check'
+  return 'download'
+})
+
+const cacheCurrentColor = computed(() => {
+  const e = cacheCurrentEntry()
+  if (e?.status === 'completed' || e?.status === 'downloading') return 'var(--zy-accent)'
+  return 'var(--zy-text-secondary)'
+})
+
+const cacheCurrentLabel = computed(() => {
+  if (currentSource.value === 'cache') return '本地缓存播放'
+  const e = cacheCurrentEntry()
+  if (!e) return '缓存此集'
+  if (e.status === 'downloading') return '下载中…'
+  if (e.status === 'completed') return '已缓存'
+  return '缓存此集'
+})
+
+async function onCacheCurrent() {
+  const rawUrl = playUrls.value[currentIndex.value]
+  if (!rawUrl) return
+  if (!cache.isSupported()) {
+    uni.showToast({ title: '仅 APP 端支持', icon: 'none' })
+    return
+  }
+  const urlPart = rawUrl.includes('$') ? rawUrl.split('$').pop()! : rawUrl
+  let finalPlayUrl = urlPart
+  if (!/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart) && siteStore.currentSite) {
+    try {
+      const adapter = createAdapter(siteStore.currentSite)
+      const results = await adapter.getPlayUrl(playFlag.value, urlPart)
+      if (results.length) finalPlayUrl = results[0].url
+    } catch {
+      uni.showToast({ title: '获取链接失败', icon: 'none' })
+      return
+    }
+  }
+  const result = await cache.download({
+    siteId: siteStore.currentSiteId || '',
+    videoId: filmId.value,
+    videoName: filmName.value,
+    epIndex: currentIndex.value,
+    epName: getEpisodeName(currentIndex.value),
+    epKey: currentEpKey(),
+    playUrl: finalPlayUrl,
+  })
+  uni.showToast({ title: result.ok ? '已加入下载' : result.reason, icon: 'none' })
+}
 </script>
 <style lang="scss" scoped>
 .player-page {
@@ -444,6 +540,40 @@ watch(
   color: var(--zy-text);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-source {
+  font-size: 22rpx;
+  color: var(--zy-accent);
+  font-family: 'SF Mono', monospace;
+  letter-spacing: 0.5rpx;
+}
+
+/* Cache button (info-card right side) */
+.cache-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4rpx;
+  padding: 12rpx 16rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 12rpx;
+  flex-shrink: 0;
+  align-self: center;
+
+  &:active {
+    background: rgba(var(--zy-accent-rgb), 0.08);
+    border-color: rgba(var(--zy-accent-rgb), 0.2);
+  }
+}
+
+.cache-btn-label {
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  font-family: 'SF Mono', monospace;
   white-space: nowrap;
 }
 
