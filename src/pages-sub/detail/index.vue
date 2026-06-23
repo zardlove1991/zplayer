@@ -11,10 +11,15 @@ import { useFavoriteStore } from '@/stores/favorite'
 import { createAdapter } from '@/adapters/factory'
 import type { CmsVideoDetail } from '@/adapters/types'
 import { useHistoryStore } from '@/stores/history'
+import { useVideoCache } from '@/composables/useVideoCache'
+import { useVideoCacheStore } from '@/stores/video-cache'
+import { deriveEpisodeKey } from '@/utils/cache-video'
 
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
 const historyStore = useHistoryStore()
+const cache = useVideoCache()
+const cacheStore = useVideoCacheStore()
 
 const detail = ref<CmsVideoDetail | null>(null)
 const loading = ref(true)
@@ -152,6 +157,52 @@ function goBack() {
 onLoad(() => {
   loadDetail()
 })
+
+// 视频缓存(仅 APP 端)
+function epCacheKey(ep: { index: number }): string {
+  if (!detail.value) return ''
+  const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  return deriveEpisodeKey({ epIndex: ep.index, playFlag: flag })
+}
+
+function cacheEntryOf(ep: { index: number }) {
+  if (!detail.value) return undefined
+  return cacheStore.lookup(siteStore.currentSiteId || '', detail.value.id, epCacheKey(ep))
+}
+
+function cacheIconFor(ep: { index: number }): string {
+  const e = cacheEntryOf(ep)
+  if (!e) return 'download'
+  if (e.status === 'downloading') return 'refresh'
+  if (e.status === 'completed') return 'check'
+  return 'download'
+}
+
+function cacheColorFor(ep: { index: number }): string {
+  const e = cacheEntryOf(ep)
+  if (e?.status === 'completed') return 'var(--zy-accent)'
+  if (e?.status === 'downloading') return 'var(--zy-accent)'
+  return 'var(--zy-text-dim)'
+}
+
+async function onCacheEpisode(ep: { index: number; name: string; url: string }) {
+  if (!detail.value) return
+  if (!cache.isSupported()) {
+    uni.showToast({ title: '仅 APP 端支持', icon: 'none' })
+    return
+  }
+  const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  const result = await cache.download({
+    siteId: siteStore.currentSiteId || '',
+    videoId: detail.value.id,
+    videoName: detail.value.name || '',
+    epIndex: ep.index,
+    epName: ep.name || `第${ep.index + 1}集`,
+    epKey: deriveEpisodeKey({ epIndex: ep.index, playFlag: flag }),
+    playUrl: ep.url,
+  })
+  uni.showToast({ title: result.ok ? '已加入下载' : result.reason, icon: 'none' })
+}
 </script>
 
 <template>
@@ -290,6 +341,11 @@ onLoad(() => {
                 @tap="goPlay(ep.index)"
               >
                 <text class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</text>
+                <!-- #ifdef APP-PLUS -->
+                <view class="ep-cache" @tap.stop="onCacheEpisode(ep)">
+                  <wd-icon :name="cacheIconFor(ep)" size="16px" :color="cacheColorFor(ep)" />
+                </view>
+                <!-- #endif -->
               </view>
             </view>
           </scroll-view>
@@ -616,6 +672,23 @@ onLoad(() => {
   font-size: 24rpx;
   color: var(--zy-text);
   line-height: 1.3;
+}
+
+/* Cache badge (absolute, top-right) */
+.ep-cache {
+  position: absolute;
+  top: 4rpx;
+  right: 4rpx;
+  width: 36rpx;
+  height: 36rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8rpx;
+
+  &:active {
+    background: rgba(var(--zy-accent-rgb), 0.12);
+  }
 }
 
 /* Skeleton */
