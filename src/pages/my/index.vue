@@ -57,6 +57,24 @@
       </view>
     </view>
 
+    <!-- #ifdef APP-PLUS -->
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">数据</text>
+      </view>
+      <view class="setting-row" @tap="goToVideoCache">
+        <view class="setting-label-with-icon">
+          <wd-icon name="video" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">视频缓存</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ videoCacheSize }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+    <!-- #endif -->
+
     <view class="section">
       <view class="section-bar">
         <text class="section-label">外观</text>
@@ -235,6 +253,20 @@ async function onClearCache() {
   uni.showToast({ title: '缓存已清除', icon: 'none' });
 }
 onMounted(refreshCacheSize);
+
+// 视频缓存(仅 APP 端),动态 import 避免 H5 端构建时引用 plus.io
+const videoCacheSize = ref('--')
+function goToVideoCache() {
+  uni.navigateTo({ url: '/pages-sub/my-video-cache/index' })
+}
+onMounted(async () => {
+  // #ifdef APP-PLUS
+  const { useVideoCacheStore } = await import('@/stores/video-cache')
+  const { formatBytes } = await import('@/utils/cache')
+  const store = useVideoCacheStore()
+  videoCacheSize.value = formatBytes(store.totalBytes)
+  // #endif
+})
 </script>
 <style lang="scss" scoped>
 .my-page {
