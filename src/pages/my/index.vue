@@ -25,6 +25,11 @@
             <text class="source-name">{{ site.name }}</text>
             <text class="source-type">{{ site.type }}</text>
           </view>
+          <view
+            class="health-dot"
+            :class="dotClassFor(site.id, healthStore.results)"
+            @tap.stop="onDotTap(site)"
+          />
           <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" @tap.stop="goToSourceEdit(site)" />
         </view>
       </view>
@@ -33,6 +38,33 @@
         <text class="source-empty-text">暂无数据源</text>
       </view>
     </view>
+
+    <wd-action-sheet
+      v-model="dotPopoverVisible"
+      :title="dotPopoverContent ? `${dotPopoverContent.siteName} 健康状态` : '健康状态'"
+    >
+      <view v-if="dotPopoverContent" class="health-detail">
+        <view v-if="dotPopoverContent.status === 'healthy'" class="health-row health-ok">
+          <text class="health-status">健康</text>
+          <text class="health-metric">延迟 {{ dotPopoverContent.latencyMs }}ms · {{ dotPopoverContent.categoryCount }} 分类</text>
+        </view>
+        <view v-else-if="dotPopoverContent.status === 'unhealthy'" class="health-row health-bad">
+          <text class="health-status">检测失败</text>
+          <text class="health-error">{{ dotPopoverContent.error }}</text>
+        </view>
+        <view class="health-time">
+          检测于 {{ formatRelativeTime(dotPopoverContent.checkedAt) }}
+        </view>
+        <view class="health-actions" @tap="onRefreshFromPopover">
+          <wd-button size="small" plain :loading="healthStore.isSiteChecking(dotPopoverSiteId)">
+            重新检测
+          </wd-button>
+        </view>
+      </view>
+      <view v-else class="health-empty">
+        <text>未检测</text>
+      </view>
+    </wd-action-sheet>
 
     <view v-if="isMusicEnabled || isNovelEnabled" class="section">
       <view class="section-bar">
@@ -267,6 +299,45 @@ onMounted(async () => {
   videoCacheSize.value = formatBytes(store.totalBytes)
   // #endif
 })
+
+// 数据源健康色点 + 详情弹层
+import { useSiteHealthStore } from '@/stores/site-health'
+import { useSiteHealth } from '@/composables/useSiteHealth'
+import { dotClassFor, formatRelativeTime } from '@/utils/site-health'
+
+const healthStore = useSiteHealthStore()
+const { checkOne } = useSiteHealth()
+
+const dotPopoverVisible = ref(false)
+const dotPopoverSiteId = ref('')
+
+const dotPopoverContent = computed(() => {
+  if (!dotPopoverSiteId.value) return null
+  const r = healthStore.results[dotPopoverSiteId.value]
+  if (!r) return null
+  return {
+    siteName: siteStore.sites.find(s => s.id === dotPopoverSiteId.value)?.name ?? '',
+    status: r.status,
+    latencyMs: r.latencyMs,
+    categoryCount: r.categoryCount,
+    error: r.error,
+    checkedAt: r.checkedAt,
+  }
+})
+
+function onDotTap(site: { id: string, enabled: boolean }) {
+  if (!site.enabled) {
+    uni.showToast({ title: '此源已禁用，无需检测', icon: 'none' })
+    return
+  }
+  dotPopoverSiteId.value = site.id
+  dotPopoverVisible.value = true
+}
+
+async function onRefreshFromPopover() {
+  if (!dotPopoverSiteId.value) return
+  await checkOne(dotPopoverSiteId.value)
+}
 </script>
 <style lang="scss" scoped>
 .my-page {
@@ -468,5 +539,46 @@ onMounted(async () => {
 .theme-color-name {
   font-size: 28rpx;
   color: var(--zy-text);
+}
+
+.health-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  margin-right: 16rpx;
+  flex-shrink: 0;
+  transition: background-color 0.2s;
+}
+.dot-healthy { background: #4caf50; }
+.dot-unhealthy { background: #f44336; }
+.dot-unknown { background: var(--zy-text-dim); }
+
+.health-detail {
+  padding: 24rpx 32rpx 32rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.health-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+.health-status { font-size: 32rpx; font-weight: 600; }
+.health-ok .health-status { color: #4caf50; }
+.health-bad .health-status { color: #f44336; }
+.health-metric { font-size: 26rpx; color: var(--zy-text-secondary); }
+.health-error { font-size: 26rpx; color: var(--zy-text-secondary); word-break: break-all; }
+.health-time { font-size: 22rpx; color: var(--zy-text-dim); }
+.health-actions {
+  margin-top: 8rpx;
+  display: flex;
+  justify-content: center;
+}
+.health-empty {
+  padding: 60rpx 32rpx;
+  text-align: center;
+  color: var(--zy-text-dim);
+  font-size: 26rpx;
 }
 </style>
