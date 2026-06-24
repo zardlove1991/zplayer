@@ -289,6 +289,13 @@ export function useMusic() {
 
   function togglePlay() {
     const audio = ensureAudio()
+    // 冷启动/刷新恢复态：currentSong 已从 Pinia persist 恢复，但模块级 innerAudio
+    // 是新建实例（src 空），直接走 playSong 重新拉流并启动播放。
+    // 否则旧逻辑只会翻 store.playing，按钮变图标但没声音。
+    if (!audio.src && !lastSrc && musicStore.currentSong) {
+      playSong(musicStore.currentSong)
+      return
+    }
     if (audio.src) {
       if (musicStore.playing)
         audio.pause()

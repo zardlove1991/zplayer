@@ -8,7 +8,7 @@
  * 不清除：站点/历史/收藏/设置/书架等用户数据（pinia 持久化）、阅读书签（__novel_marks_*）。
  */
 
-/** 可安全清除的 storage key：排行榜解析缓存 + 页面间一次性传参 + 搜索历史。 */
+/** 可安全清除的 storage key。注意与各模块 STORAGE_KEY 保持同步。 */
 export const CACHE_STORAGE_KEYS = [
   '__novel_rank_resolve_cache__',
   '__novel_catalog_chapters__',
@@ -29,7 +29,7 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
-/** 估算 storage 缓存 key 的总字节数（UTF-16 近似，每字符 2B）。 */
+/** 估算 storage 缓存 key 的总字节数（近似值，JSON 序列化 + UTF-16 假设）。 */
 function getStorageCacheBytes(): number {
   let total = 0
   for (const key of CACHE_STORAGE_KEYS) {
@@ -69,7 +69,12 @@ export function getCacheSize(): Promise<number> {
     // #ifdef APP-PLUS
     const p = typeof plus !== 'undefined' ? (plus as any) : null
     if (p?.cache?.calculate) {
-      p.cache.calculate((size: number) => resolve((size || 0) + storageBytes))
+      // plus.cache.calculate 回调在部分 Android 版本上可能不触发，加超时兜底
+      const timer = setTimeout(() => resolve(storageBytes), 3000)
+      p.cache.calculate((size: number) => {
+        clearTimeout(timer)
+        resolve((size || 0) + storageBytes)
+      })
       return
     }
     // #endif
@@ -84,7 +89,12 @@ export function clearCache(): Promise<void> {
     // #ifdef APP-PLUS
     const p = typeof plus !== 'undefined' ? (plus as any) : null
     if (p?.cache?.clear) {
-      p.cache.clear(() => resolve())
+      // plus.cache.clear 回调在部分 Android 版本上可能不触发，加超时兜底
+      const timer = setTimeout(() => resolve(), 3000)
+      p.cache.clear(() => {
+        clearTimeout(timer)
+        resolve()
+      })
       return
     }
     // #endif

@@ -109,10 +109,13 @@ export function useVideoCache() {
   }
 
   async function downloadM3U8(input: DownloadInput): Promise<void> {
-    // 1. 抓源文本
-    const text = await fetchPlayText(input.playUrl)
-    const parsed = parseM3U8(text, input.playUrl)
-    if (!parsed.isVOD) throw new Error('直播流不支持缓存')
+    // 1. 抓源文本 —— master playlist 自动解析到 media playlist。
+    //    多数 CDN（如 vodcnd15）`index.m3u8` 是只含 #EXT-X-STREAM-INF 的「码率选择表」，
+    //    真正可缓存的是其中某个变体（media playlist）。这里选 BANDWIDTH 最大的变体
+    //    fetch 一次再 parse，把递归结果当 media playlist 继续走原流程。
+    //    缓存目录仍按原 input.playUrl 派生（epKey 不变），保证用户点播放时复用同一份缓存。
+    const parsed = await fetchMediaPlaylist(input.playUrl)
+
     if (parsed.segments.some(s => s.hasKey)) throw new Error('加密流不支持缓存')
     if (parsed.segments.length === 0 || parsed.segments.length > 5000) throw new Error('段数异常')
 
@@ -239,4 +242,41 @@ async function fetchPlayText(playUrl: string): Promise<string> {
   if (res.statusCode < 200 || res.statusCode >= 300) throw new Error(`HTTP ${res.statusCode}`)
   if (typeof res.data !== 'string') throw new Error('响应不是文本')
   return res.data
+}
+
+/** master → media playlist 解析的最大递归层数。
+ *  限制为 2 是因为正常 CDN 不会 master→master→media；超限多半是死循环或重定向环。 */
+const MASTER_RESOLVE_MAX_DEPTH = 2
+
+/**
+ * 抓 playUrl 并返回真正的 media playlist（已解析）。
+ *
+ * - 普通 media playlist：fetch + parseM3U8 后直接返回（允许 `#EXT-X-PLAYLIST-TYPE:VOD` 或 `#EXT-X-ENDLIST`）
+ * - master playlist：按 BANDWIDTH 选最大变体 fetch + parse；如返回的仍是 master 再解析一次（深度受限）
+ * - 其它：抛错由调用方处理
+ */
+async function fetchMediaPlaylist(playUrl: string, depth = 0): Promise<import('@/utils/cache-video').ParsedM3U8> {
+  const text = await fetchPlayText(playUrl)
+  let parsed = parseM3U8(text, playUrl)
+
+  if (parsed.isMaster) {
+    if (depth >= MASTER_RESOLVE_MAX_DEPTH) {
+      throw new Error('主播放列表嵌套过深，疑似死循环')
+    }
+    if (parsed.variants.length === 0) {
+      throw new Error('主播放列表无变体')
+    }
+    // 选 BANDWIDTH 最大的变体；同 bandwidth 时取第一个（按列出顺序）。BANDWIDTH 缺失时退到第一个变体。
+    const variants = [...parsed.variants]
+    const best = variants.sort((a, b) => (b.bandwidth ?? -1) - (a.bandwidth ?? -1))[0]
+    parsed = await fetchMediaPlaylist(best.uri, depth + 1)
+  }
+
+  // VOD 判定：EXT-X-ENDLIST 或 EXT-X-PLAYLIST-TYPE:VOD 都算；
+  // 否则按直播流拒绝（包含 EVENT —— event 流段数会随事件推进增长，缓存非稳定资源）
+  if (!parsed.isVOD) {
+    throw new Error('直播流不支持缓存')
+  }
+
+  return parsed
 }

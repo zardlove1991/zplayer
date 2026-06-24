@@ -30,7 +30,11 @@
             :class="dotClassFor(site.id, healthStore.results)"
             @tap.stop="onDotTap(site)"
           />
-          <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" @tap.stop="goToSourceEdit(site)" />
+          <!-- 箭头包一层 native view：wd-icon 是自定义组件，@tap.stop 只在 emit 树生效，
+               不能阻止原生 tap 冒泡到外层 source-row 导致误触发 switchSite -->
+          <view class="source-arrow" @tap.stop="goToSourceEdit(site)">
+            <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" />
+          </view>
         </view>
       </view>
 
@@ -432,6 +436,15 @@ async function onRefreshFromPopover() {
   display: flex;
   flex-direction: column;
   gap: 4rpx;
+}
+
+/* 右侧箭头点击区 —— 独立 native view 包 wd-icon 才能可靠 stopPropagation */
+.source-arrow {
+  padding: 8rpx 12rpx;
+  margin: -8rpx -12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .source-name {

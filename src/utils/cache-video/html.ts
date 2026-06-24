@@ -11,6 +11,7 @@
  */
 
 import { parse as parseHTML } from 'node-html-parser'
+import { resolveAbsoluteUrl } from './url'
 
 export type ResourceKind = 'script' | 'style' | 'image' | 'media' | 'iframe' | 'font' | 'other'
 export type ResourceAttr = 'src' | 'href' | 'srcset' | 'poster' | 'inline-url'
@@ -42,7 +43,8 @@ export function extractResourceRefs(html: string, baseUrl: string): ResourceRef[
     if (SKIP_SCHEMES.test(ref.rawUrl)) return
     if (ref.rawUrl.startsWith('#')) return
     try {
-      const abs = new URL(ref.rawUrl, baseUrl).toString()
+      // 用 resolveAbsoluteUrl 而非 `new URL()`：APP 老 webview 没有 URL 全局（详见 ./url.ts 注释）
+      const abs = resolveAbsoluteUrl(ref.rawUrl, baseUrl)
       if (seen.has(abs)) return
       seen.add(abs)
       refs.push({ ...ref, absoluteUrl: abs } as ResourceRef)

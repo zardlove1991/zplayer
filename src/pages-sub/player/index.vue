@@ -74,6 +74,22 @@
         <!-- #endif -->
       </view>
 
+      <!-- 缓存进度条：仅当前剧集在 downloading 时显示 -->
+      <view v-if="cacheProgress" class="cache-progress">
+        <view class="cache-progress-header">
+          <text class="cache-progress-label">下载中</text>
+          <text class="cache-progress-stats">
+            {{ cacheProgress.done }}/{{ cacheProgress.total }} · {{ cacheProgress.percent }}% · {{ formatBytes(cacheProgress.bytes) }}
+          </text>
+          <view class="cache-progress-cancel" @tap="onCacheCancel">
+            <wd-icon name="close" size="14px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+        <view class="cache-progress-bar">
+          <view class="cache-progress-fill" :style="{ width: `${cacheProgress.percent}%` }" />
+        </view>
+      </view>
+
       <!-- Quick Nav -->
       <view class="quick-nav">
         <view class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @tap="prevEpisode">
@@ -124,6 +140,7 @@ import { useVideoCache } from '@/composables/useVideoCache';
 import { useVideoCacheStore } from '@/stores/video-cache';
 import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
 import { deriveEpisodeKey } from '@/utils/cache-video';
+import { formatBytes } from '@/utils/cache';
 
 const siteStore = useSiteStore();
 const historyStore = useHistoryStore();
@@ -430,6 +447,30 @@ async function onCacheCurrent() {
   })
   uni.showToast({ title: result.ok ? '已加入下载' : result.reason, icon: 'none' })
 }
+
+// 实时进度：当前剧集 entry 处于 downloading 时显示，completed/partial/failed 隐藏
+// useVideoCache 在每个分片完成时直接 mutate entry 的 cachedBytes / downloadedSegments / segmentCount
+// （entries.value 内部 reactive proxy，computed 通过 cacheCurrentEntry() 自动 track 这些属性）
+const cacheProgress = computed(() => {
+  const e = cacheCurrentEntry()
+  if (!e || e.status !== 'downloading') return null
+  const total = e.segmentCount || 0
+  const done = e.downloadedSegments || 0
+  if (total === 0) return null
+  // 0~100 整数百分比。done 可能短暂超过 total（master playlist 解析前后 segmentCount 更新），
+  // Math.min 兜底防止进度条溢出
+  const percent = Math.min(100, Math.floor((done / total) * 100))
+  return {
+    percent,
+    done,
+    total,
+    bytes: e.cachedBytes,
+  }
+})
+
+function onCacheCancel() {
+  cache.cancel(siteStore.currentSiteId || '', filmId.value, currentEpKey())
+}
 </script>
 <style lang="scss" scoped>
 .player-page {
@@ -575,6 +616,49 @@ async function onCacheCurrent() {
   color: var(--zy-text-secondary);
   font-family: 'SF Mono', monospace;
   white-space: nowrap;
+}
+
+/* 缓存实时进度条：当前剧集在 downloading 时显示在 info-card 下方 */
+.cache-progress {
+  margin-bottom: 28rpx;
+  padding: 16rpx 20rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 12rpx;
+}
+.cache-progress-header {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 10rpx;
+}
+.cache-progress-label {
+  font-size: 22rpx;
+  color: var(--zy-accent);
+  font-weight: 600;
+  flex: 1;
+}
+.cache-progress-stats {
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+  font-family: 'SF Mono', monospace;
+}
+.cache-progress-cancel {
+  padding: 4rpx 8rpx;
+  margin-right: -8rpx;
+}
+.cache-progress-bar {
+  height: 6rpx;
+  background: var(--zy-border);
+  border-radius: 3rpx;
+  overflow: hidden;
+}
+.cache-progress-fill {
+  height: 100%;
+  background: var(--zy-accent);
+  border-radius: 3rpx;
+  // width 用 :style 动态绑定，CSS transition 让分片完成时的跳变更平滑
+  transition: width 0.3s ease;
 }
 
 .info-ep {

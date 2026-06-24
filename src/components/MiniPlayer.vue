@@ -16,8 +16,8 @@
           <view class="mini-cover" :style="coverStyle" :class="{ spinning: musicStore.playing }" />
         </view>
         <view class="mini-info">
-          <text class="mini-title">{{ musicStore.currentSong.title }}</text>
-          <text class="mini-artist">{{ musicStore.currentSong.artist }}</text>
+          <text class="mini-title">{{ musicStore.currentSong?.title }}</text>
+          <text class="mini-artist">{{ musicStore.currentSong?.artist }}</text>
         </view>
         <view class="mini-actions" @tap.stop>
           <view class="mini-btn" @tap.stop="togglePlay">
@@ -78,7 +78,13 @@ function playNext() {
   if (nextSong) playSong(nextSong)
 }
 
+// 快速连续点击 mini-player 会触发两次 navigateTo，把同一个 music-player 压栈两次。
+// 500ms 时间窗内的重复点击直接吞掉，等导航落定后再放行下一次。
+let lastNavAt = 0
 function onTap() {
+  const now = Date.now()
+  if (now - lastNavAt < 500) return
+  lastNavAt = now
   uni.navigateTo({ url: '/pages-sub/music-player/index' })
 }
 </script>
