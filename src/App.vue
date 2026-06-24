@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { useSettingStore } from '@/stores/setting';
 import { useSiteStore } from '@/stores/site';
+import { useSiteHealthStore } from '@/stores/site-health';
+import { useSiteHealth } from '@/composables/useSiteHealth';
+import { pruneOrphans } from '@/utils/site-health';
 
 onLaunch(() => {
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
   syncNativeTabBarStyle();
   // 启动时核对 video-cache store vs 文件系统,异步执行不阻塞首屏
   reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e));
+  // 启动时清理已删除源的孤儿健康记录,后台跑全量健康检测
+  const siteStore = useSiteStore();
+  const healthStore = useSiteHealthStore();
+  healthStore.results = pruneOrphans(healthStore.results, siteStore.sites.map(s => s.id));
+  useSiteHealth().checkAllInBackground().catch((e) => console.warn('[site-health] launch check failed:', e));
 });
 
 // 视频缓存:启动时核对 store 索引 vs plus.io 沙盒,标记已不存在的目录为 corrupted
