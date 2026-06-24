@@ -8,8 +8,43 @@ definePage({
 })
 import { useSiteStore } from '@/stores/site'
 import type { Site } from '@/stores/site'
+import { useSiteHealth } from '@/composables/useSiteHealth'
+import { summarizeTestResult } from '@/utils/site-health/format'
+import type { SiteHealth } from '@/types/site-health'
 
 const siteStore = useSiteStore()
+const { checkOneInline } = useSiteHealth()
+const testing = ref(false)
+const testResult = ref<SiteHealth | null>(null)
+
+function buildPreviewSite(): Site {
+  const ext = form.type === 'bilibili'
+    ? { rid: bilibiliRid.value }
+    : form.ext
+  return {
+    id: 'preview',
+    name: form.name || 'preview',
+    url: form.url,
+    type: form.type,
+    enabled: form.enabled,
+    ext,
+  }
+}
+
+async function onTestConnection() {
+  if (form.type !== 'bilibili' && !form.url.trim()) {
+    uni.showToast({ title: '请先填写地址', icon: 'none' })
+    return
+  }
+  testing.value = true
+  testResult.value = null
+  try {
+    testResult.value = await checkOneInline(buildPreviewSite())
+  }
+  finally {
+    testing.value = false
+  }
+}
 
 const adapterTypes = [
   { label: 'T1 JSON', value: 't1' },
@@ -272,6 +307,20 @@ function goBack() {
           </view>
         </wd-picker>
       </view>
+      <view class="field test-row">
+        <wd-button
+          size="small"
+          plain
+          :loading="testing"
+          :disabled="testing"
+          @tap="onTestConnection"
+        >
+          测试连接
+        </wd-button>
+        <text v-if="testResult" class="test-result" :class="`test-${testResult.status}`">
+          {{ summarizeTestResult(testResult) }}
+        </text>
+      </view>
     </view>
 
     <view class="actions">
@@ -477,4 +526,18 @@ function goBack() {
   font-weight: 600;
   color: var(--zy-bg);
 }
+
+.test-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 0 8rpx;
+}
+.test-result {
+  font-size: 24rpx;
+  flex: 1;
+  word-break: break-all;
+}
+.test-healthy { color: #4caf50; }
+.test-unhealthy { color: #f44336; }
 </style>
