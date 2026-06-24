@@ -3,7 +3,10 @@ import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
   test: {
-    include: ['src/utils/cache-video/__tests__/**/*.test.ts'],
+    include: [
+      'src/utils/cache-video/__tests__/**/*.test.ts',
+      'src/utils/site-health/__tests__/**/*.test.ts',
+    ],
     environment: 'node',
     globals: false,
     passWithNoTests: true,
