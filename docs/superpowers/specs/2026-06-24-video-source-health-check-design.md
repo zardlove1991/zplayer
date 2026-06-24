@@ -305,13 +305,15 @@ onLaunch(() => {
   // 1. 清理 store 里的孤儿（被删除源遗留的 entry）
   const siteStore = useSiteStore()
   const healthStore = useSiteHealthStore()
-  pruneOrphans(healthStore.results, siteStore.sites.map(s => s.id))
+  healthStore.results = pruneOrphans(healthStore.results, siteStore.sites.map(s => s.id))
 
   // 2. 异步执行健康检测，不阻塞首屏
   const { checkAllInBackground } = useSiteHealth()
   checkAllInBackground().catch((e) => console.warn('[site-health] launch check failed:', e))
 })
 ```
+
+> `pruneOrphans` 是纯函数：输入 `results: Record<string, SiteHealth>` + `validIds: string[]`，返回过滤后的新 Record（不 mutate 原对象）。App.vue 把结果赋回 `healthStore.results` 触发 Pinia reactivity。
 
 ---
 
