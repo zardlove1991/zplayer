@@ -14,6 +14,7 @@ type _LocationUrl =
   "/pages-sub/music-collection/index" |
   "/pages-sub/music-mine/index" |
   "/pages-sub/music-player/index" |
+  "/pages-sub/my-video-cache/index" |
   "/pages-sub/novel-catalog/index" |
   "/pages-sub/novel-detail/index" |
   "/pages-sub/novel-home/index" |

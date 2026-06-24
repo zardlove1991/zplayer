@@ -142,6 +142,15 @@
           }
         },
         {
+          "path": "my-video-cache/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "视频缓存",
+            "navigationStyle": "custom"
+          }
+        },
+        {
           "path": "novel-catalog/index",
           "type": "page",
           "style": {

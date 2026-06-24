@@ -207,7 +207,9 @@ declare global {
   const useBreakpoints: typeof import('@vueuse/core')['useBreakpoints']
   const useBroadcastChannel: typeof import('@vueuse/core')['useBroadcastChannel']
   const useBrowserLocation: typeof import('@vueuse/core')['useBrowserLocation']
+  const useCacheQuota: typeof import('./composables/useCacheQuota')['useCacheQuota']
   const useCached: typeof import('@vueuse/core')['useCached']
+  const useCachedVideoPlayer: typeof import('./composables/useCachedVideoPlayer')['useCachedVideoPlayer']
   const useChannelStore: typeof import('./stores/channel')['useChannelStore']
   const useClipboard: typeof import('@vueuse/core')['useClipboard']
   const useClipboardItems: typeof import('@vueuse/core')['useClipboardItems']
@@ -332,6 +334,8 @@ declare global {
   const useSessionStorage: typeof import('@vueuse/core')['useSessionStorage']
   const useSettingStore: typeof import('./stores/setting')['useSettingStore']
   const useShare: typeof import('@vueuse/core')['useShare']
+  const useSiteHealth: typeof import('./composables/useSiteHealth')['useSiteHealth']
+  const useSiteHealthStore: typeof import('./stores/site-health')['useSiteHealthStore']
   const useSiteStore: typeof import('./stores/site')['useSiteStore']
   const useSlots: typeof import('vue')['useSlots']
   const useSorted: typeof import('@vueuse/core')['useSorted']
@@ -371,6 +375,8 @@ declare global {
   const useVModel: typeof import('@vueuse/core')['useVModel']
   const useVModels: typeof import('@vueuse/core')['useVModels']
   const useVibrate: typeof import('@vueuse/core')['useVibrate']
+  const useVideoCache: typeof import('./composables/useVideoCache')['useVideoCache']
+  const useVideoCacheStore: typeof import('./stores/video-cache')['useVideoCacheStore']
   const useVirtualList: typeof import('@vueuse/core')['useVirtualList']
   const useWakeLock: typeof import('@vueuse/core')['useWakeLock']
   const useWebNotification: typeof import('@vueuse/core')['useWebNotification']
@@ -605,7 +611,9 @@ declare module 'vue' {
     readonly useBreakpoints: UnwrapRef<typeof import('@vueuse/core')['useBreakpoints']>
     readonly useBroadcastChannel: UnwrapRef<typeof import('@vueuse/core')['useBroadcastChannel']>
     readonly useBrowserLocation: UnwrapRef<typeof import('@vueuse/core')['useBrowserLocation']>
+    readonly useCacheQuota: UnwrapRef<typeof import('./composables/useCacheQuota')['useCacheQuota']>
     readonly useCached: UnwrapRef<typeof import('@vueuse/core')['useCached']>
+    readonly useCachedVideoPlayer: UnwrapRef<typeof import('./composables/useCachedVideoPlayer')['useCachedVideoPlayer']>
     readonly useChannelStore: UnwrapRef<typeof import('./stores/channel')['useChannelStore']>
     readonly useClipboard: UnwrapRef<typeof import('@vueuse/core')['useClipboard']>
     readonly useClipboardItems: UnwrapRef<typeof import('@vueuse/core')['useClipboardItems']>
@@ -724,6 +732,8 @@ declare module 'vue' {
     readonly useSessionStorage: UnwrapRef<typeof import('@vueuse/core')['useSessionStorage']>
     readonly useSettingStore: UnwrapRef<typeof import('./stores/setting')['useSettingStore']>
     readonly useShare: UnwrapRef<typeof import('@vueuse/core')['useShare']>
+    readonly useSiteHealth: UnwrapRef<typeof import('./composables/useSiteHealth')['useSiteHealth']>
+    readonly useSiteHealthStore: UnwrapRef<typeof import('./stores/site-health')['useSiteHealthStore']>
     readonly useSiteStore: UnwrapRef<typeof import('./stores/site')['useSiteStore']>
     readonly useSlots: UnwrapRef<typeof import('vue')['useSlots']>
     readonly useSorted: UnwrapRef<typeof import('@vueuse/core')['useSorted']>
@@ -762,6 +772,8 @@ declare module 'vue' {
     readonly useVModel: UnwrapRef<typeof import('@vueuse/core')['useVModel']>
     readonly useVModels: UnwrapRef<typeof import('@vueuse/core')['useVModels']>
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
+    readonly useVideoCache: UnwrapRef<typeof import('./composables/useVideoCache')['useVideoCache']>
+    readonly useVideoCacheStore: UnwrapRef<typeof import('./stores/video-cache')['useVideoCacheStore']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
     readonly useWakeLock: UnwrapRef<typeof import('@vueuse/core')['useWakeLock']>
     readonly useWebNotification: UnwrapRef<typeof import('@vueuse/core')['useWebNotification']>
