@@ -1,0 +1,76 @@
+{
+  "categories": [
+    { "id": "all", "name": "全部" },
+    { "id": "action", "name": "热血" },
+    { "id": "romance", "name": "恋爱" },
+    { "id": "fantasy", "name": "奇幻" },
+    { "id": "scifi", "name": "科幻" }
+  ],
+  "list": [
+    {
+      "id": "c1",
+      "name": "示例漫画 1：星河之旅",
+      "cover": "https://picsum.photos/seed/c1/300/450",
+      "author": "张三",
+      "tags": ["科幻", "冒险"],
+      "desc": "一段穿越星河的冒险旅程。",
+      "lastChapter": "第 12 话",
+      "updatedAt": 1719283200000,
+      "chapters": [
+        { "id": "c1-ch1", "title": "第 1 话 启程", "index": 0, "pageCount": 5 },
+        { "id": "c1-ch2", "title": "第 2 话 相遇", "index": 1, "pageCount": 4 },
+        { "id": "c1-ch3", "title": "第 3 话 决战", "index": 2, "pageCount": 6 }
+      ]
+    },
+    {
+      "id": "c2",
+      "name": "示例漫画 2：城市夜行者",
+      "cover": "https://picsum.photos/seed/c2/300/450",
+      "author": "李四",
+      "tags": ["都市", "悬疑"],
+      "desc": "深夜的城市，隐藏着什么秘密？",
+      "lastChapter": "第 5 话",
+      "updatedAt": 1719196800000,
+      "chapters": [
+        { "id": "c2-ch1", "title": "第 1 话 雨夜", "index": 0, "pageCount": 4 },
+        { "id": "c2-ch2", "title": "第 2 话 跟踪", "index": 1, "pageCount": 5 }
+      ]
+    }
+  ],
+  "chapterPages": {
+    "c1-ch1": [
+      "https://picsum.photos/seed/c1p1/800/1200",
+      "https://picsum.photos/seed/c1p2/800/1200",
+      "https://picsum.photos/seed/c1p3/800/1200",
+      "https://picsum.photos/seed/c1p4/800/1200",
+      "https://picsum.photos/seed/c1p5/800/1200"
+    ],
+    "c1-ch2": [
+      "https://picsum.photos/seed/c1ch2p1/800/1200",
+      "https://picsum.photos/seed/c1ch2p2/800/1200",
+      "https://picsum.photos/seed/c1ch2p3/800/1200",
+      "https://picsum.photos/seed/c1ch2p4/800/1200"
+    ],
+    "c1-ch3": [
+      "https://picsum.photos/seed/c1ch3p1/800/1200",
+      "https://picsum.photos/seed/c1ch3p2/800/1200",
+      "https://picsum.photos/seed/c1ch3p3/800/1200",
+      "https://picsum.photos/seed/c1ch3p4/800/1200",
+      "https://picsum.photos/seed/c1ch3p5/800/1200",
+      "https://picsum.photos/seed/c1ch3p6/800/1200"
+    ],
+    "c2-ch1": [
+      "https://picsum.photos/seed/c2p1/800/1200",
+      "https://picsum.photos/seed/c2p2/800/1200",
+      "https://picsum.photos/seed/c2p3/800/1200",
+      "https://picsum.photos/seed/c2p4/800/1200"
+    ],
+    "c2-ch2": [
+      "https://picsum.photos/seed/c2ch2p1/800/1200",
+      "https://picsum.photos/seed/c2ch2p2/800/1200",
+      "https://picsum.photos/seed/c2ch2p3/800/1200",
+      "https://picsum.photos/seed/c2ch2p4/800/1200",
+      "https://picsum.photos/seed/c2ch2p5/800/1200"
+    ]
+  }
+}
