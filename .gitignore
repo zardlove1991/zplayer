@@ -5,3 +5,5 @@ dist/
 *.local
 .DS_Store
 .gstack/
+haoyong-reader_2.9.9/
+haoyong-polymerize_1.5.0/
