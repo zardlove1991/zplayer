@@ -39,7 +39,7 @@ Android 默认禁止明文流量（Android 9+ / API 28+ `usesCleartextTraffic="f
   ...>
 ```
 
-4. 重新打包 APK，签名后安装到真机
+4. 重新打包 APK 并签名（推荐 `apktool b decoded/ → zipalign -v 4 unsigned.apk aligned.apk → apksigner sign --ks my-release-key.jks aligned.apk` 三步；或直接用 HBuilderX「运行 → 运行到 Android App 基座」让 IDE 帮你打包签名），安装到真机
 
 ### 3. 替代方案（不推荐生产）
 
