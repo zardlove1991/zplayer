@@ -74,11 +74,15 @@
           </view>
           <view class="channel-info">
             <text class="channel-name">{{ ch.name }}</text>
-            <template v-if="ch.tvgId && (() => { void nowTick; return epgStore.currentProgram(ch.tvgId) })()">
-              <text class="channel-now">{{ epgStore.currentProgram(ch.tvgId)?.title }}</text>
+            <template v-if="ch.tvgId && epgCurrent.get(ch.tvgId)">
+              <text class="channel-now">{{ epgCurrent.get(ch.tvgId)?.title }}</text>
               <view class="channel-progress">
-                <view class="channel-progress-bar"
-                  :style="{ width: (epgStore.progress(epgStore.currentProgram(ch.tvgId)) * 100) + '%' }" />
+                <!-- 用 key 在节目切换时强制重建（避免旧 width transition 到 0%） -->
+                <view
+                  :key="ch.tvgId + '-' + epgCurrent.get(ch.tvgId)?.start"
+                  class="channel-progress-bar"
+                  :style="{ width: (epgStore.progress(epgCurrent.get(ch.tvgId)) * 100) + '%' }"
+                />
               </view>
             </template>
           </view>
@@ -179,6 +183,12 @@ let epgTimer: ReturnType<typeof setInterval> | null = null
 const newName = ref('')
 const newUrl = ref('')
 const canAddSource = computed(() => newName.value.trim() && newUrl.value.trim())
+
+// 当前正在播的节目 Map（O(1) lookup，60s 跟随 nowTick 自动更新）
+const epgCurrent = computed(() => {
+  void nowTick.value // 显式读 nowTick 触发响应式
+  return epgStore.indexedByChannel()
+})
 
 const activeChannels = computed(() => {
   if (!activeGroup.value) return []
@@ -281,6 +291,7 @@ function playChannel(ch: Channel) {
     `channelId=${encodeURIComponent(ch.id)}`,
     `routes=${encodeURIComponent(JSON.stringify(ch.routes))}`,
     `group=${encodeURIComponent(ch.group)}`,
+    ...(ch.tvgId ? [`tvgId=${encodeURIComponent(ch.tvgId)}`] : []),
   ].join('&')
   uni.navigateTo({ url: `/pages-sub/live-player/index?${params}` })
 }
