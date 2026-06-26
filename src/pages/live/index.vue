@@ -72,7 +72,16 @@
           <view v-else class="channel-logo-placeholder">
             <text class="channel-logo-text">{{ ch.name.slice(0, 1) }}</text>
           </view>
-          <text class="channel-name">{{ ch.name }}</text>
+          <view class="channel-info">
+            <text class="channel-name">{{ ch.name }}</text>
+            <template v-if="ch.tvgId && (() => { void nowTick; return epgStore.currentProgram(ch.tvgId) })()">
+              <text class="channel-now">{{ epgStore.currentProgram(ch.tvgId)?.title }}</text>
+              <view class="channel-progress">
+                <view class="channel-progress-bar"
+                  :style="{ width: (epgStore.progress(epgStore.currentProgram(ch.tvgId)) * 100) + '%' }" />
+              </view>
+            </template>
+          </view>
           <text v-if="ch.routes.length > 1" class="channel-routes">{{ ch.routes.length }}线</text>
           <view v-if="playingChannelId === ch.id" class="playing-indicator">
             <view class="playing-dot" />
@@ -139,6 +148,7 @@
 import type { Channel } from '@/types/iptv'
 import { useIptvStore } from '@/stores/iptv'
 import { useChannelStore } from '@/stores/channel'
+import { useEpgStore } from '@/stores/epg'
 import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
 import { http, proxyResourceUrl } from '@/api/http'
 
@@ -152,6 +162,7 @@ definePage({
 
 const iptvStore = useIptvStore()
 const channelStore = useChannelStore()
+const epgStore = useEpgStore()
 
 const { statusBarHeight } = useStatusBar()
 const loading = ref(false)
@@ -160,6 +171,10 @@ const playingChannelId = ref('')
 const scrollIntoGroupId = ref('')
 const scrollIntoChannelId = ref('')
 const showSourcePopup = ref(false)
+
+// 每 60s 触发一次响应式更新（节目边界 / 进度前进）
+const nowTick = ref(Date.now())
+let epgTimer: ReturnType<typeof setInterval> | null = null
 
 const newName = ref('')
 const newUrl = ref('')
@@ -203,6 +218,10 @@ async function syncSource(sourceId: string) {
       activeGroup.value = channels[0].group
     }
     uni.showToast({ title: `已加载 ${channels.length} 个频道`, icon: 'none' })
+
+    if (epgUrl) {
+      epgStore.ensureLoaded(epgUrl).catch(() => { /* 静默 */ })
+    }
   }
   catch (e: any) {
     uni.showToast({ title: '加载失败', icon: 'none' })
@@ -264,6 +283,19 @@ function playChannel(ch: Channel) {
   uni.navigateTo({ url: `/pages-sub/live-player/index?${params}` })
 }
 
+onMounted(() => {
+  epgTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 60_000)
+})
+
+onUnmounted(() => {
+  if (epgTimer) {
+    clearInterval(epgTimer)
+    epgTimer = null
+  }
+})
+
 onShow(() => {
   if (iptvStore.currentSource && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
     syncSource(iptvStore.currentSourceId)
@@ -271,6 +303,8 @@ onShow(() => {
   else if (channelStore.groups.length && !activeGroup.value) {
     activeGroup.value = channelStore.groups[0]
   }
+  // 立即刷新一次（用户切回来时进度条不要等下一分钟）
+  nowTick.value = Date.now()
 })
 </script>
 
@@ -491,6 +525,39 @@ onShow(() => {
   font-size: 24rpx;
   font-weight: 600;
   color: var(--zy-accent);
+}
+
+.channel-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  overflow: hidden;
+}
+
+.channel-now {
+  font-size: 22rpx;
+  color: var(--zy-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.channel-progress {
+  width: 100%;
+  height: 4rpx;
+  background: var(--zy-border);
+  border-radius: 2rpx;
+  overflow: hidden;
+  margin-top: 2rpx;
+}
+
+.channel-progress-bar {
+  height: 100%;
+  background: var(--zy-accent);
+  transition: width 0.6s linear;
 }
 
 .channel-name {
