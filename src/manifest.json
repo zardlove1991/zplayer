@@ -36,7 +36,17 @@
           "<uses-permission android:name=\"android.permission.WRITE_SETTINGS\"/>"
         ]
       },
-      "ios": {},
+      "ios": {
+        "NSAppTransportSecurity": {
+          "NSExceptionDomains": {
+            "hlszymgsplive.miguvideo.com": {
+              "NSIncludesSubdomains": false,
+              "NSExceptionAllowsInsecureHTTPLoads": true,
+              "NSTemporaryExceptionMinimumTLSVersion": "TLSv1.0"
+            }
+          }
+        }
+      },
       "sdkConfigs": {},
       "icons": {
         "android": {
