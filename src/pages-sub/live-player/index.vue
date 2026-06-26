@@ -53,6 +53,68 @@
       </view>
     </view>
 
+    <!-- EPG Tab Switch -->
+    <view class="epg-tabs">
+      <view
+        class="epg-tab"
+        :class="{ active: activeTab === 'epg' }"
+        @tap="activeTab = 'epg'"
+      >
+        <text class="epg-tab-text">节目单</text>
+      </view>
+      <view
+        class="epg-tab"
+        :class="{ active: activeTab === 'channels' }"
+        @tap="activeTab = 'channels'"
+      >
+        <text class="epg-tab-text">频道列表</text>
+      </view>
+    </view>
+
+    <!-- EPG Panel -->
+    <scroll-view
+      v-if="activeTab === 'epg'"
+      scroll-y
+      class="epg-panel"
+      :scroll-into-view="currentProgramInList ? 'epg-current' : ''"
+    >
+      <view v-if="programList.length === 0" class="epg-empty">
+        <text class="epg-empty-text">{{ channelTvgId ? '暂无节目数据' : '当前频道无 EPG' }}</text>
+      </view>
+      <view
+        v-for="(p, idx) in programList"
+        v-else
+        :id="currentProgramInList && p.start === currentProgramInList.start ? 'epg-current' : ''"
+        :key="p.start"
+        class="epg-item"
+        :class="{ current: currentProgramInList && p.start === currentProgramInList.start }"
+      >
+        <view class="epg-time">
+          <text class="epg-time-text">{{ formatTime(p.start) }} - {{ formatTime(p.end) }}</text>
+        </view>
+        <view class="epg-title-wrap">
+          <text class="epg-title">{{ p.title }}</text>
+          <view
+            v-if="currentProgramInList && p.start === currentProgramInList.start"
+            class="epg-progress"
+          >
+            <view
+              class="epg-progress-bar"
+              :style="{ width: (epgStore.progress(p) * 100) + '%' }"
+            />
+          </view>
+        </view>
+        <view v-if="currentProgramInList && p.start === currentProgramInList.start" class="epg-now-badge">
+          <text class="epg-now-text">▶ 直播中</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <!-- Channel List Panel (placeholder, drawer is on right) -->
+    <view v-else class="epg-panel-placeholder">
+      <text class="epg-empty-text">频道列表见右侧抽屉</text>
+    </view>
+
     <!-- Channel info bar -->
     <view class="info-bar">
       <view class="live-badge">
@@ -113,6 +175,7 @@
 <script setup lang="ts">
 import type { Channel, ChannelRoute } from '@/types/iptv'
 import { useChannelStore } from '@/stores/channel'
+import { useEpgStore } from '@/stores/epg'
 import { usePlayerStore } from '@/stores/player'
 import { proxyResourceUrl } from '@/api/http'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
@@ -126,12 +189,24 @@ definePage({
 
 const playerStore = usePlayerStore()
 const channelStore = useChannelStore()
+const epgStore = useEpgStore()
 
 const { statusBarHeight } = useStatusBar()
 const channelName = ref('')
 const channelId = ref('')
+const channelTvgId = ref('')
 const channelGroup = ref('')
 const routes = ref<ChannelRoute[]>([])
+const activeTab = ref<'epg' | 'channels'>('epg')
+const programList = computed(() => {
+  if (!channelTvgId.value) return []
+  void Date.now() // 触发响应式跟随时间
+  return epgStore.programsOf(channelTvgId.value)
+})
+const currentProgramInList = computed(() => {
+  const now = Date.now()
+  return programList.value.find(p => p.start <= now && p.end > now)
+})
 const routeIndex = ref(0)
 const playUrl = ref('')
 const videoType = ref('hls')
@@ -156,6 +231,7 @@ onLoad((options: any) => {
     routes.value = [{ url: decodeURIComponent(options.url || '') }]
   }
   routeIndex.value = 0
+  channelTvgId.value = decodeURIComponent(options.tvgId || '')
   startPlay()
 })
 
@@ -186,6 +262,30 @@ function startPlay() {
     playUrl.value = url
   })
 }
+
+let playerTick: ReturnType<typeof setInterval> | null = null
+
+function formatTime(ts: number): string {
+  const d = new Date(ts)
+  const h = d.getHours().toString().padStart(2, '0')
+  const m = d.getMinutes().toString().padStart(2, '0')
+  return `${h}:${m}`
+}
+
+onMounted(() => {
+  // 60s 触发节目单响应式更新（进度前进 / 节目切换）
+  playerTick = setInterval(() => {
+    // 重新触发 computed（修改响应式依赖的 ref 之一）
+    activeTab.value = activeTab.value
+  }, 60_000)
+})
+
+onUnmounted(() => {
+  if (playerTick) {
+    clearInterval(playerTick)
+    playerTick = null
+  }
+})
 
 function handleLoaded() {
   loading.value = false
@@ -467,5 +567,133 @@ watch(
 .drawer-channel-name {
   font-size: 28rpx;
   color: var(--zy-text);
+}
+
+/* EPG Tab Switch */
+.epg-tabs {
+  display: flex;
+  background: var(--zy-bg-card);
+  border-bottom: 1rpx solid var(--zy-border);
+  flex-shrink: 0;
+}
+
+.epg-tab {
+  flex: 1;
+  padding: 24rpx 0;
+  text-align: center;
+  position: relative;
+
+  &.active {
+    .epg-tab-text {
+      color: var(--zy-accent);
+      font-weight: 600;
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      transform: translateX(-50%);
+      width: 60rpx;
+      height: 4rpx;
+      background: var(--zy-accent);
+      border-radius: 2rpx;
+    }
+  }
+}
+
+.epg-tab-text {
+  font-size: 28rpx;
+  color: var(--zy-text-secondary);
+}
+
+/* EPG Panel */
+.epg-panel {
+  flex: 1;
+  height: 100%;
+  padding: 16rpx 24rpx;
+}
+
+.epg-panel-placeholder {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.epg-empty {
+  padding: 80rpx 0;
+  text-align: center;
+}
+
+.epg-empty-text {
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+}
+
+.epg-item {
+  display: flex;
+  align-items: flex-start;
+  padding: 20rpx 16rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+  gap: 16rpx;
+
+  &.current {
+    background: rgba(var(--zy-accent-rgb), 0.06);
+    border-radius: 12rpx;
+  }
+}
+
+.epg-time {
+  width: 200rpx;
+  flex-shrink: 0;
+}
+
+.epg-time-text {
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+  font-family: monospace;
+}
+
+.epg-title-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.epg-title {
+  font-size: 28rpx;
+  color: var(--zy-text);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.epg-progress {
+  width: 100%;
+  height: 4rpx;
+  background: var(--zy-border);
+  border-radius: 2rpx;
+  overflow: hidden;
+}
+
+.epg-progress-bar {
+  height: 100%;
+  background: var(--zy-accent);
+  transition: width 0.6s linear;
+}
+
+.epg-now-badge {
+  flex-shrink: 0;
+}
+
+.epg-now-text {
+  font-size: 22rpx;
+  color: #ef4444;
+  font-weight: 600;
 }
 </style>
