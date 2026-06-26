@@ -48,6 +48,7 @@ declare global {
   const defineAsyncComponent: typeof import('vue')['defineAsyncComponent']
   const defineComponent: typeof import('vue')['defineComponent']
   const defineStore: typeof import('pinia')['defineStore']
+  const detectIptvFormat: typeof import('./utils/iptvParser')['detectIptvFormat']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const extendRef: typeof import('@vueuse/core')['extendRef']
@@ -130,7 +131,9 @@ declare global {
   const onWatcherCleanup: typeof import('vue')['onWatcherCleanup']
   const paginate: typeof import('./composables/novel-reader-engine')['paginate']
   const parseLyrics: typeof import('./composables/useMusicLyrics')['parseLyrics']
+  const parseM3uSource: typeof import('./utils/iptvParser')['parseM3uSource']
   const parseTxtSource: typeof import('./utils/iptvParser')['parseTxtSource']
+  const parseXmltv: typeof import('./utils/iptvParser')['parseXmltv']
   const pausableWatch: typeof import('@vueuse/core')['pausableWatch']
   const provide: typeof import('vue')['provide']
   const provideLocal: typeof import('@vueuse/core')['provideLocal']
@@ -457,6 +460,7 @@ declare module 'vue' {
     readonly defineAsyncComponent: UnwrapRef<typeof import('vue')['defineAsyncComponent']>
     readonly defineComponent: UnwrapRef<typeof import('vue')['defineComponent']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
+    readonly detectIptvFormat: UnwrapRef<typeof import('./utils/iptvParser')['detectIptvFormat']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
@@ -537,7 +541,9 @@ declare module 'vue' {
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly paginate: UnwrapRef<typeof import('./composables/novel-reader-engine')['paginate']>
     readonly parseLyrics: UnwrapRef<typeof import('./composables/useMusicLyrics')['parseLyrics']>
+    readonly parseM3uSource: UnwrapRef<typeof import('./utils/iptvParser')['parseM3uSource']>
     readonly parseTxtSource: UnwrapRef<typeof import('./utils/iptvParser')['parseTxtSource']>
+    readonly parseXmltv: UnwrapRef<typeof import('./utils/iptvParser')['parseXmltv']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>

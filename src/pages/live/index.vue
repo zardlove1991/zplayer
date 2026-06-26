@@ -66,8 +66,8 @@
           :class="{ playing: playingChannelId === ch.id }"
           @tap="playChannel(ch)"
         >
-          <view v-if="ch.routes[0]?.logo" class="channel-logo-wrap">
-            <image class="channel-logo" :src="proxyResourceUrl(ch.routes[0].logo)" mode="aspectFill" />
+          <view v-if="ch.logo || ch.routes[0]?.logo" class="channel-logo-wrap">
+            <image class="channel-logo" :src="proxyResourceUrl(ch.logo || ch.routes[0]?.logo || '')" mode="aspectFill" />
           </view>
           <view v-else class="channel-logo-placeholder">
             <text class="channel-logo-text">{{ ch.name.slice(0, 1) }}</text>
@@ -110,14 +110,22 @@
 
         <!-- Add new source -->
         <view class="add-source-form">
-          <view class="form-field">
-            <text class="form-label">名称</text>
-            <input v-model="newSource.name" class="form-input" placeholder="如：我的直播源" />
-          </view>
-          <view class="form-field">
-            <text class="form-label">地址</text>
-            <input v-model="newSource.url" class="form-input" placeholder="TXT 直播源 URL" />
-          </view>
+          <wd-input
+            v-model="newName"
+            label="名称"
+            label-width="80rpx"
+            placeholder="如：我的直播源"
+            clearable
+            :cursor-spacing="20"
+          />
+          <wd-input
+            v-model="newUrl"
+            label="地址"
+            label-width="80rpx"
+            placeholder="TXT 直播源 URL"
+            clearable
+            :cursor-spacing="20"
+          />
           <view class="form-submit" :class="{ disabled: !canAddSource }" @tap="addSource">
             <text class="form-submit-text">添加</text>
           </view>
@@ -131,7 +139,7 @@
 import type { Channel } from '@/types/iptv'
 import { useIptvStore } from '@/stores/iptv'
 import { useChannelStore } from '@/stores/channel'
-import { parseTxtSource } from '@/utils/iptvParser'
+import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
 import { http, proxyResourceUrl } from '@/api/http'
 
 definePage({
@@ -153,8 +161,9 @@ const scrollIntoGroupId = ref('')
 const scrollIntoChannelId = ref('')
 const showSourcePopup = ref(false)
 
-const newSource = reactive({ name: '', url: '' })
-const canAddSource = computed(() => newSource.name.trim() && newSource.url.trim())
+const newName = ref('')
+const newUrl = ref('')
+const canAddSource = computed(() => newName.value.trim() && newUrl.value.trim())
 
 const activeChannels = computed(() => {
   if (!activeGroup.value) return []
@@ -172,10 +181,23 @@ async function syncSource(sourceId: string) {
   loading.value = true
   try {
     const resp = await http<string>({ url: source.url })
-    const channels = parseTxtSource(resp.data, source.id)
+    const format = detectIptvFormat(resp.data)
+    let channels: Channel[]
+    let epgUrl: string | undefined
+    if (format === 'm3u') {
+      const parsed = parseM3uSource(resp.data, source.id)
+      channels = parsed.channels
+      epgUrl = parsed.epgUrl
+    }
+    else {
+      channels = parseTxtSource(resp.data, source.id)
+    }
     channelStore.removeChannelsBySource(source.id)
     channelStore.setChannels([...channelStore.channels.filter(c => c.iptvSourceId !== sourceId), ...channels])
-    iptvStore.updateSource(source.id, { lastSyncAt: Date.now() })
+    iptvStore.updateSource(source.id, {
+      lastSyncAt: Date.now(),
+      ...(epgUrl ? { epgUrl } : {}),
+    })
 
     if (channels.length) {
       activeGroup.value = channels[0].group
@@ -213,13 +235,13 @@ function addSource() {
   const id = `iptv_${Date.now()}`
   iptvStore.addSource({
     id,
-    name: newSource.name.trim(),
-    url: newSource.url.trim(),
+    name: newName.value.trim(),
+    url: newUrl.value.trim(),
     type: 'remote',
     enabled: true,
   })
-  newSource.name = ''
-  newSource.url = ''
+  newName.value = ''
+  newUrl.value = ''
   syncSource(id)
   showSourcePopup.value = false
 }

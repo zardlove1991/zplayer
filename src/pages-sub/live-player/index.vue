@@ -7,7 +7,7 @@
         <yb-video
           v-if="playUrl"
           ref="videoRef"
-          :src="playUrl"
+          :src="proxyResourceUrl(playUrl)"
           :title="channelName"
           :type="videoType"
           height="inherit"
@@ -114,6 +114,7 @@
 import type { Channel, ChannelRoute } from '@/types/iptv'
 import { useChannelStore } from '@/stores/channel'
 import { usePlayerStore } from '@/stores/player'
+import { proxyResourceUrl } from '@/api/http'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
 
 definePage({
