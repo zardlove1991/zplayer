@@ -232,6 +232,8 @@ async function syncSource(sourceId: string) {
 }
 
 function switchSource(sourceId: string) {
+  // 切源时清空旧 EPG，避免内存里残留上一个源的节目数据
+  epgStore.clear()
   iptvStore.setCurrentSource(sourceId)
   const hasChannels = channelStore.channels.some(c => c.iptvSourceId === sourceId)
   if (!hasChannels) {
