@@ -85,6 +85,43 @@ export const useEpgStore = defineStore('epg', () => {
     return programs.value.find(p => p.channelId === channelId && p.start > now)
   }
 
+  /**
+   * 当前正在播的节目 Map（O(1) lookup）。
+   * 每次调用重新构建 Map（500 频道 5000 节目 ~1ms，可接受）。
+   *
+   * 用法：在 computed 里调用，依赖 nowTick 实现 60s 自动更新。
+   */
+  function indexedByChannel(): Map<string, EpgProgram | undefined> {
+    const map = new Map<string, EpgProgram | undefined>()
+    const now = Date.now()
+    // 单次遍历取每个 channelId 的「正在播」节目
+    for (const p of programs.value) {
+      if (p.start <= now && p.end > now) {
+        const existing = map.get(p.channelId)
+        if (!existing || p.start > existing.start) {
+          map.set(p.channelId, p)
+        }
+      }
+    }
+    return map
+  }
+
+  /**
+   * 返回某频道某天的所有节目，按 start 升序。
+   *
+   * @param channelId - 频道 ID（XMLTV channel="" / m3u tvg-id）
+   * @param date - 默认今天（本地时区）
+   */
+  function programsOf(channelId: string, date?: Date): EpgProgram[] {
+    if (!channelId) return []
+    const d = date || new Date()
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    const dayEnd = dayStart + 24 * 60 * 60 * 1000
+    return programs.value
+      .filter(p => p.channelId === channelId && p.end > dayStart && p.start < dayEnd)
+      .sort((a, b) => a.start - b.start)
+  }
+
   function progress(program: EpgProgram | undefined): number {
     if (!program) return 0
     const now = Date.now()
@@ -110,6 +147,8 @@ export const useEpgStore = defineStore('epg', () => {
     currentProgram,
     nextProgram,
     progress,
+    indexedByChannel,
+    programsOf,
     clear,
   }
 })
