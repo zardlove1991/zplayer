@@ -82,10 +82,10 @@
         <text class="epg-empty-text">{{ channelTvgId ? '暂无节目数据' : '当前频道无 EPG' }}</text>
       </view>
       <view
-        v-for="(p, idx) in programList"
+        v-for="p in programList"
         v-else
         :id="currentProgramInList && p.start === currentProgramInList.start ? 'epg-current' : ''"
-        :key="p.start"
+        :key="p.start + '-' + p.end"
         class="epg-item"
         :class="{ current: currentProgramInList && p.start === currentProgramInList.start }"
       >
@@ -200,12 +200,12 @@ const routes = ref<ChannelRoute[]>([])
 const activeTab = ref<'epg' | 'channels'>('epg')
 const programList = computed(() => {
   if (!channelTvgId.value) return []
-  void Date.now() // 触发响应式跟随时间
+  void nowTick.value // 显式读 nowTick 触发响应式
   return epgStore.programsOf(channelTvgId.value)
 })
 const currentProgramInList = computed(() => {
-  const now = Date.now()
-  return programList.value.find(p => p.start <= now && p.end > now)
+  void nowTick.value
+  return programList.value.find(p => p.start <= Date.now() && p.end > Date.now())
 })
 const routeIndex = ref(0)
 const playUrl = ref('')
@@ -214,6 +214,8 @@ const loading = ref(true)
 const hlsMuted = ref(false)
 const drawerVisible = ref(false)
 const videoRef = ref<any>(null)
+// 每 60s 触发一次响应式更新（节目切换 / 进度前进）
+const nowTick = ref(Date.now())
 
 const channelsInGroup = computed(() => {
   if (!channelGroup.value) return []
@@ -275,8 +277,7 @@ function formatTime(ts: number): string {
 onMounted(() => {
   // 60s 触发节目单响应式更新（进度前进 / 节目切换）
   playerTick = setInterval(() => {
-    // 重新触发 computed（修改响应式依赖的 ref 之一）
-    activeTab.value = activeTab.value
+    nowTick.value = Date.now()
   }, 60_000)
 })
 
