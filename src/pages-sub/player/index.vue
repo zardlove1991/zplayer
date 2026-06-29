@@ -54,6 +54,11 @@
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
+        <!-- #ifdef APP-PLUS -->
+        <view class="cast-btn" :class="{ 'is-casting': isCasting }" @tap="dlna.openPanel()">
+          <wd-icon name="share" size="20px" :color="isCasting ? '#fff' : 'var(--zy-text)'" />
+        </view>
+        <!-- #endif -->
       </view>
     </view>
 
@@ -141,6 +146,7 @@ import { useVideoCacheStore } from '@/stores/video-cache';
 import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
 import { deriveEpisodeKey } from '@/utils/cache-video';
 import { formatBytes } from '@/utils/cache';
+import { useDlna, type CastMedia, type CastEpisodeItem } from '@/composables/useDlna';
 
 const siteStore = useSiteStore();
 const historyStore = useHistoryStore();
@@ -169,6 +175,15 @@ const hlsMuted = ref(false);
 // 状态栏高度：custom 导航栏模式下需要手动给 .player-page 顶部留出 status bar 空间
 const { statusBarHeight } = useStatusBar();
 let lastSaveTime = 0;
+
+const dlna = useDlna({
+  getMedia: buildCastMedia,
+  getEpisodes: getCastEpisodes,
+  getCurrentIndex: () => currentIndex.value,
+  onEpisodeChange: handleEpisodeChange,
+  onCastingChange: handleCastingChange,
+});
+const isCasting = dlna.casting;
 
 async function detectVideoType(url: string): Promise<string> {
   if (url.includes('.m3u8')) return 'hls';
@@ -361,6 +376,50 @@ function switchEpisode(index: number) {
   resolveAndPlay(index);
 }
 
+// —— 投屏数据适配 ——
+function videoTypeToMime(type: string): string {
+  if (type === 'hls') return 'application/vnd.apple.mpegurl';
+  if (type === 'flv') return 'video/x-flv';
+  return 'video/mp4';
+}
+
+function buildCastMedia(): CastMedia {
+  return {
+    url: playUrl.value,
+    title: `${filmName.value} · ${getEpisodeName(currentIndex.value)}`,
+    mimeType: videoTypeToMime(videoType.value),
+  };
+}
+
+function getCastEpisodes(): CastEpisodeItem[] {
+  return playUrls.value.map((_, i) => ({
+    title: getEpisodeName(i),
+    // 仅当前集带真实 URL；其他集留空 → 面板点击时派发 customAction 回传业务解析
+    url: i === currentIndex.value ? playUrl.value : '',
+    episodeIndex: i,
+  }));
+}
+
+// 面板内切集：切到目标集 + 解析真实 URL，返回新集 media 供投屏
+async function handleEpisodeChange(index: number): Promise<CastMedia> {
+  if (index !== currentIndex.value) {
+    saveProgress();
+    currentIndex.value = index;
+    videoReady.value = false;
+    await resolveAndPlay(index); // 等 playUrl 更新为新集真实地址
+  }
+  return buildCastMedia();
+}
+
+// 投屏期间本地播放器暂停（避免手机/电视两个声音），停止后恢复
+function handleCastingChange(casting: boolean) {
+  if (casting) {
+    videoRef.value?.pause?.();
+  } else {
+    videoRef.value?.play?.();
+  }
+}
+
 function goBack() {
   saveProgress();
   uni.navigateBack();
@@ -445,7 +504,23 @@ async function onCacheCurrent() {
     epKey: currentEpKey(),
     playUrl: finalPlayUrl,
   })
-  uni.showToast({ title: result.ok ? '已加入下载' : result.reason, icon: 'none' })
+  // [vcache-dbg] 诊断代码 — 定位「下载成功但列表找不到」根因，定位后删除本块(含标记)
+  if (result.ok) {
+    const dbgKeys = Object.keys(cacheStore.entries)
+    const dbgRaw = uni.getStorageSync('video-cache')
+    setTimeout(() => {
+      uni.showModal({
+        title: '诊断[1]下载后',
+        content: `内存entries: ${dbgKeys.length}条\nkeys: ${(dbgKeys.join(', ') || '(无)').slice(0, 120)}\nstorage: ${dbgRaw ? `有 ${String(dbgRaw).length}字符` : '空'}`,
+        showCancel: false,
+        confirmText: '知道了',
+      })
+    }, 200)
+  }
+  else {
+    uni.showToast({ title: result.reason, icon: 'none' })
+  }
+  // [vcache-dbg] end
 }
 
 // 实时进度：当前剧集 entry 处于 downloading 时显示，completed/partial/failed 隐藏
@@ -542,6 +617,39 @@ function onCacheCancel() {
   box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(16px);
   z-index: 10;
+}
+
+.cast-btn {
+  position: absolute;
+  top: 24rpx;
+  right: 24rpx;
+  width: 68rpx;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 50%;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(16px);
+  z-index: 10;
+}
+
+.cast-btn.is-casting {
+  background: var(--zy-accent);
+  border-color: var(--zy-accent);
+  animation: cast-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes cast-pulse {
+  0%,
+  100% {
+    box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08), 0 0 0 0 rgba(var(--zy-accent-rgb), 0.5);
+  }
+  50% {
+    box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08), 0 0 0 12rpx rgba(var(--zy-accent-rgb), 0);
+  }
 }
 
 /* Info Panel */

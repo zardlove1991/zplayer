@@ -17,7 +17,19 @@ function onRemoved() {
   store.updateQuotaWarning()
 }
 
-onShow(() => { store.updateQuotaWarning() })
+onShow(() => {
+  store.updateQuotaWarning()
+  // [vcache-dbg] 诊断代码 — 定位「列表找不到」根因，定位后删除本块(含标记)
+  const dbgKeys = Object.keys(store.entries)
+  const dbgRaw = uni.getStorageSync('video-cache')
+  uni.showModal({
+    title: '诊断[2]列表页',
+    content: `内存entries: ${dbgKeys.length}条\nkeys: ${(dbgKeys.join(', ') || '(无)').slice(0, 120)}\nstorage: ${dbgRaw ? `有 ${String(dbgRaw).length}字符` : '空'}`,
+    showCancel: false,
+    confirmText: '知道了',
+  })
+  // [vcache-dbg] end
+})
 </script>
 
 <template>
