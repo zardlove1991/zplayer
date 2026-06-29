@@ -66,13 +66,26 @@
           :class="{ playing: playingChannelId === ch.id }"
           @tap="playChannel(ch)"
         >
-          <view v-if="ch.routes[0]?.logo" class="channel-logo-wrap">
-            <image class="channel-logo" :src="proxyResourceUrl(ch.routes[0].logo)" mode="aspectFill" />
+          <view v-if="ch.logo || ch.routes[0]?.logo" class="channel-logo-wrap">
+            <image class="channel-logo" :src="proxyResourceUrl(ch.logo || ch.routes[0]?.logo || '')" mode="aspectFill" />
           </view>
           <view v-else class="channel-logo-placeholder">
             <text class="channel-logo-text">{{ ch.name.slice(0, 1) }}</text>
           </view>
-          <text class="channel-name">{{ ch.name }}</text>
+          <view class="channel-info">
+            <text class="channel-name">{{ ch.name }}</text>
+            <template v-if="ch.tvgId && epgCurrent.get(ch.tvgId)">
+              <text class="channel-now">{{ epgCurrent.get(ch.tvgId)?.title }}</text>
+              <view class="channel-progress">
+                <!-- 用 key 在节目切换时强制重建（避免旧 width transition 到 0%） -->
+                <view
+                  :key="ch.tvgId + '-' + epgCurrent.get(ch.tvgId)?.start"
+                  class="channel-progress-bar"
+                  :style="{ width: (epgStore.progress(epgCurrent.get(ch.tvgId)) * 100) + '%' }"
+                />
+              </view>
+            </template>
+          </view>
           <text v-if="ch.routes.length > 1" class="channel-routes">{{ ch.routes.length }}线</text>
           <view v-if="playingChannelId === ch.id" class="playing-indicator">
             <view class="playing-dot" />
@@ -110,14 +123,22 @@
 
         <!-- Add new source -->
         <view class="add-source-form">
-          <view class="form-field">
-            <text class="form-label">名称</text>
-            <input v-model="newSource.name" class="form-input" placeholder="如：我的直播源" />
-          </view>
-          <view class="form-field">
-            <text class="form-label">地址</text>
-            <input v-model="newSource.url" class="form-input" placeholder="TXT 直播源 URL" />
-          </view>
+          <wd-input
+            v-model="newName"
+            label="名称"
+            label-width="80rpx"
+            placeholder="如：我的直播源"
+            clearable
+            :cursor-spacing="20"
+          />
+          <wd-input
+            v-model="newUrl"
+            label="地址"
+            label-width="80rpx"
+            placeholder="TXT 直播源 URL"
+            clearable
+            :cursor-spacing="20"
+          />
           <view class="form-submit" :class="{ disabled: !canAddSource }" @tap="addSource">
             <text class="form-submit-text">添加</text>
           </view>
@@ -131,7 +152,8 @@
 import type { Channel } from '@/types/iptv'
 import { useIptvStore } from '@/stores/iptv'
 import { useChannelStore } from '@/stores/channel'
-import { parseTxtSource } from '@/utils/iptvParser'
+import { useEpgStore } from '@/stores/epg'
+import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
 import { http, proxyResourceUrl } from '@/api/http'
 
 definePage({
@@ -144,6 +166,7 @@ definePage({
 
 const iptvStore = useIptvStore()
 const channelStore = useChannelStore()
+const epgStore = useEpgStore()
 
 const { statusBarHeight } = useStatusBar()
 const loading = ref(false)
@@ -153,8 +176,19 @@ const scrollIntoGroupId = ref('')
 const scrollIntoChannelId = ref('')
 const showSourcePopup = ref(false)
 
-const newSource = reactive({ name: '', url: '' })
-const canAddSource = computed(() => newSource.name.trim() && newSource.url.trim())
+// 每 60s 触发一次响应式更新（节目边界 / 进度前进）
+const nowTick = ref(Date.now())
+let epgTimer: ReturnType<typeof setInterval> | null = null
+
+const newName = ref('')
+const newUrl = ref('')
+const canAddSource = computed(() => newName.value.trim() && newUrl.value.trim())
+
+// 当前正在播的节目 Map（O(1) lookup，60s 跟随 nowTick 自动更新）
+const epgCurrent = computed(() => {
+  void nowTick.value // 显式读 nowTick 触发响应式
+  return epgStore.indexedByChannel()
+})
 
 const activeChannels = computed(() => {
   if (!activeGroup.value) return []
@@ -172,15 +206,32 @@ async function syncSource(sourceId: string) {
   loading.value = true
   try {
     const resp = await http<string>({ url: source.url })
-    const channels = parseTxtSource(resp.data, source.id)
+    const format = detectIptvFormat(resp.data)
+    let channels: Channel[]
+    let epgUrl: string | undefined
+    if (format === 'm3u') {
+      const parsed = parseM3uSource(resp.data, source.id)
+      channels = parsed.channels
+      epgUrl = parsed.epgUrl
+    }
+    else {
+      channels = parseTxtSource(resp.data, source.id)
+    }
     channelStore.removeChannelsBySource(source.id)
     channelStore.setChannels([...channelStore.channels.filter(c => c.iptvSourceId !== sourceId), ...channels])
-    iptvStore.updateSource(source.id, { lastSyncAt: Date.now() })
+    iptvStore.updateSource(source.id, {
+      lastSyncAt: Date.now(),
+      ...(epgUrl ? { epgUrl } : {}),
+    })
 
     if (channels.length) {
       activeGroup.value = channels[0].group
     }
     uni.showToast({ title: `已加载 ${channels.length} 个频道`, icon: 'none' })
+
+    if (epgUrl) {
+      epgStore.ensureLoaded(epgUrl).catch(() => { /* 静默 */ })
+    }
   }
   catch (e: any) {
     uni.showToast({ title: '加载失败', icon: 'none' })
@@ -191,6 +242,8 @@ async function syncSource(sourceId: string) {
 }
 
 function switchSource(sourceId: string) {
+  // 切源时清空旧 EPG，避免内存里残留上一个源的节目数据
+  epgStore.clear()
   iptvStore.setCurrentSource(sourceId)
   const hasChannels = channelStore.channels.some(c => c.iptvSourceId === sourceId)
   if (!hasChannels) {
@@ -213,13 +266,13 @@ function addSource() {
   const id = `iptv_${Date.now()}`
   iptvStore.addSource({
     id,
-    name: newSource.name.trim(),
-    url: newSource.url.trim(),
+    name: newName.value.trim(),
+    url: newUrl.value.trim(),
     type: 'remote',
     enabled: true,
   })
-  newSource.name = ''
-  newSource.url = ''
+  newName.value = ''
+  newUrl.value = ''
   syncSource(id)
   showSourcePopup.value = false
 }
@@ -238,9 +291,23 @@ function playChannel(ch: Channel) {
     `channelId=${encodeURIComponent(ch.id)}`,
     `routes=${encodeURIComponent(JSON.stringify(ch.routes))}`,
     `group=${encodeURIComponent(ch.group)}`,
+    ...(ch.tvgId ? [`tvgId=${encodeURIComponent(ch.tvgId)}`] : []),
   ].join('&')
   uni.navigateTo({ url: `/pages-sub/live-player/index?${params}` })
 }
+
+onMounted(() => {
+  epgTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 60_000)
+})
+
+onUnmounted(() => {
+  if (epgTimer) {
+    clearInterval(epgTimer)
+    epgTimer = null
+  }
+})
 
 onShow(() => {
   if (iptvStore.currentSource && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
@@ -249,6 +316,8 @@ onShow(() => {
   else if (channelStore.groups.length && !activeGroup.value) {
     activeGroup.value = channelStore.groups[0]
   }
+  // 立即刷新一次（用户切回来时进度条不要等下一分钟）
+  nowTick.value = Date.now()
 })
 </script>
 
@@ -469,6 +538,39 @@ onShow(() => {
   font-size: 24rpx;
   font-weight: 600;
   color: var(--zy-accent);
+}
+
+.channel-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  overflow: hidden;
+}
+
+.channel-now {
+  font-size: 22rpx;
+  color: var(--zy-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.channel-progress {
+  width: 100%;
+  height: 4rpx;
+  background: var(--zy-border);
+  border-radius: 2rpx;
+  overflow: hidden;
+  margin-top: 2rpx;
+}
+
+.channel-progress-bar {
+  height: 100%;
+  background: var(--zy-accent);
+  transition: width 0.6s linear;
 }
 
 .channel-name {

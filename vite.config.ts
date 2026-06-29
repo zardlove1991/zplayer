@@ -65,6 +65,38 @@ function corsProxyPlugin(): Plugin {
             })
             res.statusCode = resp.status
             const respBody = await resp.arrayBuffer()
+            // m3u8/m3u 播放列表：把每行 URI（不是 # 开头的）解析为绝对 URL，
+            // 再包成 /__proxy/ 前缀。否则 yb-video 的 hls.js 在浏览器里直接 fetch
+            // 这些 .ts/.m3u8 子 URL 会撞 CORS（chrome/H5 不走 vite 代理）。
+            // 例：
+            //   #EXT-X-STREAM-INF:BANDWIDTH=...
+            //   01.m3u8?msisdn=...
+            // →
+            //   #EXT-X-STREAM-INF:BANDWIDTH=...
+            //   /__proxy/http%3A%2F%2Fhlszymgsplive.miguvideo.com%3A8080%2F...%2F01.m3u8%3Fmsisdn%3D...
+            const respContentType = resp.headers.get('content-type') || ''
+            if (/mpegurl|m3u8/i.test(respContentType)) {
+              const text = Buffer.from(respBody).toString('utf-8')
+              // base 必须用 m3u8 自己的 URL（fetch follow redirect 后的 response.url），
+              // 不是被代理的 targetUrl（channel URL）。否则相对路径会基于 channel 域名解析，
+              // 拼出 `http://192.168.9.101:1234/01.m3u8?...` 这种不存在的地址。
+              const baseUrl = resp.url || targetUrl
+              const rewritten = text.split('\n').map((line) => {
+                const trimmed = line.trim()
+                if (!trimmed || trimmed.startsWith('#')) return line
+                try {
+                  const absolute = new URL(trimmed, baseUrl).toString()
+                  return `/__proxy/${encodeURIComponent(absolute)}`
+                }
+                catch {
+                  return line
+                }
+              }).join('\n')
+              // 用文本类型覆盖透传的 m3u8 content-type，避免浏览器 charset 推断走偏
+              res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
+              res.end(rewritten)
+              return
+            }
             res.end(Buffer.from(respBody))
           }
           finally {
