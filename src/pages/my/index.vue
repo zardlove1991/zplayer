@@ -70,7 +70,7 @@
       </view>
     </wd-action-sheet>
 
-    <view v-if="isMusicEnabled || isNovelEnabled || isContentEnabled" class="section">
+    <view v-if="isMusicEnabled || isNovelEnabled" class="section">
       <view class="section-bar">
         <text class="section-label">功能</text>
       </view>
@@ -90,27 +90,6 @@
           <text class="setting-label">音乐</text>
         </view>
         <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-      </view>
-      <view v-if="isContentEnabled" class="setting-row" @tap="goToContent('comic')">
-        <view class="setting-label-with-icon">
-          <wd-icon name="book" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">漫画阅读</text>
-        </view>
-        <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" />
-      </view>
-      <view v-if="isContentEnabled" class="setting-row" @tap="goToContent('picture')">
-        <view class="setting-label-with-icon">
-          <wd-icon name="photo" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">图片浏览</text>
-        </view>
-        <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" />
-      </view>
-      <view v-if="isContentEnabled" class="setting-row" @tap="goToContent('article')">
-        <view class="setting-label-with-icon">
-          <wd-icon name="document" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">文章阅读</text>
-        </view>
-        <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" />
       </view>
     </view>
 
@@ -236,7 +215,6 @@ const novelBookshelfStore = useNovelBookshelfStore();
 const novelBookCount = computed(() => novelBookshelfStore.bookCount);
 const isMusicEnabled = !!(__MUSIC__);
 const isNovelEnabled = !!(__NOVEL__);
-const isContentEnabled = true;
 const { statusBarHeight } = useStatusBar();
 const {
   currentThemeColor,
@@ -266,10 +244,6 @@ function goToNovel() {
 
 function goToMusic() {
   if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
-}
-
-function goToContent(kind: 'comic' | 'picture' | 'article') {
-  uni.navigateTo({ url: `/pages-sub/content/home?kind=${kind}` })
 }
 
 function switchSite(id: string) {

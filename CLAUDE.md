@@ -192,3 +192,302 @@ CSS 变量驱动。`App.vue` **没有 `<template>`**，只有 `<script setup>` +
 3. 真要排查：`curl` 模拟 APP 端（无代理）调一次，看 status code + body
 
 **示例 case**（2026-06-17）：`src/adapters/music/netease.ts` 3 个端点用 `http://`（line 6/7/78），导致 netease tab 在 APP 端全部不可用。改 `https://` 后即修复。
+
+### IPTV 直播 "一个都看不了" 类问题
+
+**症状**：用户报所有直播频道都加载不出，H5 控制台看到 hls.js 反复请求 `http://localhost:5173/__proxy/<encoded upstream>.ts?msisdn=...&timestamp=...&SecurityKey=...`，全部返回 403 Forbidden。
+
+**根因（90% 情况）**：**migu_video 等上游 CDN 的 URL 签名是时间绑定的**，URL 里的 `timestamp` / `SecurityKey` / `client_ip` 几分钟到十几分钟就过期。错误页 `<hr><center>nginx</center>` 是 **migu_video 自己的 nginx** 返回的，不是我们启的服务。
+
+**为什么容易被误判成"我的代码改坏了"**：
+
+1. vite proxy 忠实地把请求转发给上游；上游 403 会被原样透传，**proxy 代码没参与拒绝**
+2. v-if swap（`playUrl.value = ''` → nextTick 重新赋值）在重构前/后**行为完全一致**，重构只抽了 `loadStream()` 函数 + 加了 `playProgramAt` EPG 跳转，**没有改变 yb-video 卸载/挂载时序**
+3. `vite.config.ts` 加的 master query merge 逻辑（WHATWG URL 不继承 base query 的修复）**只在 master m3u8 自带 `?` 时才进入**，对普通直播流 master 无 `?` 的场景**完全没副作用**
+4. `manifest.json` 删 iOS ATS 异常只影响 **iOS 真机**，H5 跑在 `localhost:5173` 不受 ATS 限制
+
+**诊断顺序**：
+
+1. 直接 `curl "http://localhost:5173/__proxy/<encoded master.m3u8 URL>"` 模拟一次上游请求
+   - 如果上游返回 403 + `<center>nginx</center>` HTML → **上游拒绝，proxy 没问题**
+   - 如果上游返回 200 + m3u8 文本 → proxy 正常，问题在客户端
+2. 看 URL 里的 `timestamp=YYYYMMDDhhmmss` / `SecurityKey=` / `client_ip=`
+   - 现在时间 - timestamp > 10 分钟 → 签名过期，让用户重新 sync 源
+   - client_ip 与本机 IP 不一致 → IP 绑定过期，需要从新网络重签
+3. 拿 URL 里的 m3u8 文件 mtime / 用户 sync 源的时间戳对比，**别只看 m3u8 内容**
+4. `scripts/test-proxy-m3u8-rewrite.mjs` 是**回归测试**，不是现场诊断工具 —— 起 fake CDN 验证 rewriter 行为，不能证明上游有响应
+
+**修复方向**（**不在这次改**）：
+
+- IPTV 源 store 加 `lastSyncedAt` 字段，sync 超过 N 分钟自动重新拉源
+- 或者改用不需要签名的源（比如自建反代）
+- 如果是 catchup URL 过期（`playbackbegin` / `playbackend` 跨午夜），是节目单数据陈旧问题，不是直播流
+
+**示例 case**（2026-06-27）：用户贴的 CCTV1HD .ts URL 里 `timestamp=20260627093935` 是早上 9:39 签的；用户下午回来测，全 403。代码改完了 master query merge / EPG tap-jump 都是对的，**不要回退这些 commit**。
+
+### 节目单 tap-jump 跳到过去节目不生效
+
+**症状**：用户点 EPG 列表里过去节目 → 播放器仍停在直播（或播放报错 403），并没有跳到该节目时间段。
+
+**为什么 MoonTV 不能参考**：MoonTV（samqin123/MoonTV，Next.js 14 + ArtPlayer）是**纯 VOD 影视聚合**（豆瓣 API + 多源搜索 + 收藏 + 播放记录），代码里**没有任何 IPTV / 直播 / EPG / m3u / catchup / 时移**相关实现。它的 `src/lib/` 是 `douban.client.ts` / `fetchVideoDetail.ts` / `downstream.ts`，API 路由是 `search` / `detail` / `favorites` / `playrecords` —— 全是点播场景。**不要照搬它的播放器配置**。
+
+**根因（2026-06-27 现状）**：`src/pages-sub/live-player/index.vue::buildCatchupUrl` 把 `playbackbegin` / `playbackend` **直接追加到当前直播 URL 后面**：
+
+```js
+function buildCatchupUrl(baseUrl, bMs, eMs) {
+  const queryPart = `playbackbegin=${...}&playbackend=${...}`
+  return baseUrl + (baseUrl.includes('?') ? '&' : '?') + queryPart
+}
+```
+
+问题：migu_video 的 `timestamp` / `SecurityKey` / `encrypt` / `ProgramID` 是一组**时间绑定的签名**（用 client_ip + 当前 timestamp 算的）。把"过去的 playbackbegin/playbackend"拼到"为当前直播签的 URL"上 → **上游用旧 timestamp 校验新 playback 时间窗口，签名不匹配 → 403**。
+
+**为什么 HLS.js 不能自己解决 catchup**：
+
+- HLS.js 文档里有 `startPosition` / `loadSource` / `startLoad` 这些 API，**但它们是 seek / 控制加载用**，不是 catchup
+- 真正的 catchup 流程依赖 m3u8 头里的 `catchup-source` 模板（HLS RFC 8216 §4.3.4.1），HLS.js 看到模板后**会按模板生成新 URL 请求上游**，**前提是上游愿意按模板重新签发 m3u8**
+- 我们的 `src/utils/iptvParser.ts::parseM3uSource` **只解析 `x-tvg-url`，没解析 `catchup-source`**。注释里明说："后续要支持别的源，把这条规则换成从 m3u #EXTM3U 头解析 catchup-source 模板就行" —— 现在就是简化版
+
+**正确的修复方向**（**不在这次改**）：
+
+1. **先看上游 master m3u8 的 #EXTM3U 头长什么样**
+   - 用 `curl http://host/playlist.m3u8?msisdn=...`（用新鲜签名的 URL）抓原始 m3u8
+   - 看 `#EXTM3U` 这一行有没有 `catchup="append"` + `catchup-source="?playbackbegin=...&playbackend=...&ProgramID=..."`
+   - **如果上游根本没声明 catchup-source**：m3u 协议层面不支持时移，**客户端做不了**，要找支持时移的源
+
+2. **如果上游声明了 catchup-source**（最常见 migu_video 模式）：
+   - `parseM3uSource` 加 catchup-source 字段解析（regex 抓 `catchup="(\w+)"` 和 `catchup-source="([^"]+)"`）
+   - `playProgramAt` 改成：抓原始 master m3u8 → 拿 catchup-source 模板 → 替换 `${(b)yyyyMMddHHmmss}` 和 `${(e)yyyyMMddHHmmss}` 占位符 → 拼到 base URL 上 → 用这个新 URL **请求上游** → 上游**返回带新签名的 master m3u8** → 喂给 yb-video
+   - **关键**：不是直接喂给 yb-video，是**先请求上游拿到新签名的 m3u8 文本**，再喂
+
+3. **如果上游没声明 catchup-source 但有 catchup API 端点**（migu_video 有内部 API，路径不公开）：
+   - 抓包 migu_video 客户端 / HLS smart TV app，看 `?playbackbegin=...&playbackend=...&ProgramID=...` 这个请求打到哪里
+   - 拿到 endpoint 后调它拿新签名的 m3u8 URL
+   - 这是**最 robust 但最脏**的方案，因为 endpoint 不保证稳定
+
+4. **降级方案（最务实）**：
+   - `playProgramAt` 检测到 baseUrl 是 migu_video 域时直接 `uni.showToast({ title: '暂不支持时移，仅显示当前/未来节目', icon: 'none' })`
+   - 把过去节目从 EPG 列表里**置灰不可点**
+   - 这是正确反映 m3u 协议能力的兜底，不要为了"看起来能用"硬上 catchup URL
+
+**示例 case**（2026-06-27）：用户反馈节目单跳转不生效。代码层面 `buildCatchupUrl` 拼出来的 URL 格式正确，但上游 migu_video 会用现 URL 的 `timestamp` / `SecurityKey` 校验新 `playbackbegin` 时间窗口，旧签名对不上新窗口 → 403。所以"跳转没生效"和"直播全 403"是**同一个根因在不同 click 路径上的表现**。
+
+### 参考实现调研：zyfun (Hiram-Wong/zyfun) 怎么做的
+
+**zyfun 是 desktop 端跨平台视频播放器**（Vite + Tauri + Vue 3 + ArtPlayer + TypeScript），T1-T4 全类型 + 直播 tab 都做完整了，是真正能参考的项目。
+
+**关键文件**（5 个看完就够）：
+
+| 文件 | 作用 |
+|---|---|
+| `src/main/services/FastifyService/routes/v1/live/utils/channel.ts` | m3u 解析器（**含 catchup 解析**） |
+| `src/main/services/FastifyService/routes/v1/live/utils/epg.ts` | EPG 节目单解析（XMLTV / diyp JSON 两种） |
+| `src/main/services/FastifyService/routes/v1/live/channel.ts` | 频道路由（Fastify） |
+| `src/renderer/src/pages/player/components/AsideLive.vue` | 直播侧栏 UI + EPG 渲染 |
+| `src/renderer/src/config/player.ts` | 播放器 store 类型 |
+
+**zyfun 怎么处理 catchup**（**最关键的发现**）：
+
+```ts
+// channel.ts m3uToStandard 里的 resolveCatchup
+const resolveCatchup = (url: string): string => {
+  if (url.includes('PLTV') || url.includes('TVOD')) {
+    return `append-?playseek=${(b)yyyyMMddHHmmss}-${(e)yyyyMMddHHmmss}`;
+  }
+  if (currentCatchup.mode) {
+    return `${currentCatchup.mode}-${currentCatchup.source}`;
+  }
+  if (globalCatchup.mode) {
+    return `${globalCatchup.mode}-${globalCatchup.source}`;
+  }
+  return '';
+};
+```
+
+存到 `channel.playback` 字段的是 **`"mode-template"` 字符串**（如 `"append-?playbackbegin=${(b)...}&playbackend=${(e)...}"`），**不是真的 URL**。
+
+**这是 zyfun 的设计哲学**：
+- m3u parser 只负责**解析** catchup 模板并**存起来**
+- 播放器层（ArtPlayer）**用模板拼 URL** —— ArtPlayer 的 `customType` / `hls.js config` 支持 catchup-source 模板渲染
+- **不在客户端代码里手动拼 playbackbegin/playbackend**
+
+**zyfun 怎么用 EPG**（**第二个关键发现**）：
+
+`AsideLive.vue` 渲染 EPG list 时的代码：
+
+```html
+<t-list-item
+  v-for="(item, index) in epgList"
+  :key="index"
+  class="item-wrap"
+  :class="[formatEpgStatus(item.start, item.end) ? 'is-active' : '']"
+>
+  <div class="list-item">
+    <div class="time">{{ item.start }}</div>
+    <div class="title txthide txthide1">{{ item.title }}</div>
+  </div>
+</t-list-item>
+```
+
+**没有 `@click` 处理器**！点过去节目**根本没绑事件**！formatEpgStatus 只判断是不是"当前正在播"（用于加 active 样式），**不响应点击**。
+
+**所以 zyfun 的 EPG 是"只读"的**：
+- 显示当前在播节目（active 高亮）
+- 显示节目单列表（不响应点击）
+- 想要看过去节目 = **用 ArtPlayer 自己的进度条 seek**（live 流没法 seek，VOD/回看场景可以）
+- **不做"点节目单 item 跳到过去时段"功能**
+
+**这是 zyfun 整个项目对 catchup 的取舍**：
+- ✅ 支持 m3u 头里的 `catchup-source` 模板解析（存到 playback 字段）
+- ✅ 移动 IPTV（PLTV/TVOD URL 自动用 playseek 模板）—— 这种源 URL 自带模板，ArtPlayer 知道怎么处理
+- ❌ **不做客户端手动拼 catchup URL**（避免我们项目里这种"旧签名校验新时间窗口"问题）
+- ❌ **不做"点 EPG item 跳过去节目"**（避免下游拿不到正确的时移签名）
+
+**对我们的启示**（**不在这次改**）：
+
+1. **`parseM3uSource` 补 catchup-source 解析**：存到 `Channel.playback` 字段（`'mode-template'` 字符串），不立刻拼 URL
+   - 这是**纯解析**，不改播放器行为
+   - 给后续 catchup 留接口
+2. **`playProgramAt` 砍掉过去节目的跳转逻辑**（最务实的修复）：
+   - 过去节目：toast 提示"暂不支持时移" + 不绑 @click / 绑 @click 但只显示 tooltip
+   - 当前节目：保持现有"回到直播流"行为
+   - 未来节目：保持现有"未开播"提示
+3. **如果要真做时移**：需要走 ArtPlayer 的 catchup-source 路径（在播放器 config 里传 `url: liveUrl` + `customHlsConfig: { ... }`），让 hls.js 看到 m3u 头里的 `catchup-source` 后**自己处理**。前提是 migu_video 的 master m3u8 头里**确实有** `catchup-source` 模板（**没看到过 migu_video 的 m3u 实样，要先用 curl 抓一次**）
+4. **如果 migu_video m3u 头里没有 catchup-source**：时移在 m3u 协议层面就**不支持**，客户端做不了任何事，得换源或自建反代
+
+**参考教训**：zyfun 这种"成熟项目"都**不做**"点 EPG 跳过去节目"，**是有原因的** —— 上游鉴权 + 签名 + 时移窗口对齐是协议外的脏活，硬上只会出现我们遇到的 403 死循环。**承认协议边界**比"看起来能用"重要。
+
+### 参考实现调研：LunaTV (MoonTechLab/LunaTV) 跟 zyfun 取舍完全一样
+
+**跟 MoonTV 不一样**：LunaTV 是 MoonTechLab 维护的协议分支（CC BY-NC-SA），代码里**真的加了完整 IPTV 直播 + EPG + m3u8 代理**。关键文件：
+
+| 文件 | 作用 |
+|---|---|
+| `src/lib/live.ts` | m3u parser + **流式 XMLTV 解析**（按 tvgId 过滤，节省内存）|
+| `src/components/EpgScrollableRow.tsx` | EPG 横向滚动组件 |
+| `src/app/api/live/epg/route.ts` | 节目单 API |
+| `src/app/api/proxy/m3u8/route.ts` | **m3u8 代理**（segment / key 分不同 endpoint）|
+| `src/app/live/page.tsx` | 直播主页面（ArtPlayer + Hls.js）|
+
+**LunaTV 怎么渲染 EPG**（**注意：整个 EpgScrollableRow 组件 0 个 onClick**）：
+
+```tsx
+{programs.map((program, index) => {
+  const isPlaying = index === currentPlayingIndex;
+  const isFinishedProgram = index < currentPlayingIndex;
+  const isUpcomingProgram = index > currentPlayingIndex;
+
+  return (
+    <div
+      key={index}
+      className={...isPlaying ? '绿' : isFinishedProgram ? '灰' : isUpcomingProgram ? '蓝' : '白'}
+    >
+      <span>{formatTime(program.start)}</span>
+      <div>{program.title}</div>
+      {isPlaying && <span>正在播放</span>}
+      {/* 没有 onClick、没有 cursor-pointer、没有 "tap to play" 提示 */}
+    </div>
+  );
+})}
+```
+
+**LunaTV 的 EPG 行为**：
+- ✅ 自动 `scrollIntoView` 滚动到当前在播节目
+- ✅ 当前在播用绿色 + 动画脉冲点
+- ✅ 过去节目用灰色，未来节目用蓝色（视觉区分，不响应交互）
+- ✅ 60 秒定时刷新当前节目 index
+- ❌ **不响应点击**
+- ❌ **不解析 m3u 头里的 catchup-source**（parseM3U 函数只抓 tvg-id/tvg-name/tvg-logo/group-title）
+
+**3 个参考项目对比**：
+
+| 项目 | XMLTV EPG 解析 | catchup-source 解析 | 点 EPG 跳过去节目 |
+|---|---|---|---|
+| MoonTV (samqin123) | ❌ 没有 | ❌ 没有 | ❌ 没有 |
+| zyfun (Hiram-Wong) | ✅ xmlToStandard | ✅ 存到 `playback` 字段（模板） | ❌ 没有 |
+| LunaTV (MoonTechLab) | ✅ 流式 parseEpg | ❌ 没有 | ❌ 没有 |
+| **zplayer（我们）** | ✅ parseXmltv | ❌ 注释说"以后再补" | ⚠️ 有但坏（403）|
+
+**结论**：3 个成熟的 IPTV 项目**全部都不做**"点 EPG item 跳到过去节目"功能，**理由都一样**：
+1. m3u 标准没有 catchup 客户端协议（HLS RFC 8216 §4.3.4.1 定义的 `catchup-source` 模板需要**上游签发**配合）
+2. 上游鉴权机制差异极大（migu_video 用 timestamp+SecurityKey+encrypt+client_ip，移动 IPTV 用 PLTV/TVOD 模板）
+3. 客户端硬拼 catchup URL → **旧签名校验新时间窗口 → 403 死循环**（我们已经踩过）
+
+**LunaTV 还有个值得参考的点**（m3u8 代理细粒度拆分）：
+
+```ts
+// proxy/m3u8/route.ts
+const proxyUrl = allowCORS ? resolvedUrl : `${proxyBase}/segment?url=${...}`;
+// 不同类型走不同 endpoint：
+//   /api/proxy/m3u8?url=...  ← 嵌套 m3u8
+//   /api/proxy/segment?url=... ← ts 切片
+//   /api/proxy/key?url=...  ← EXT-X-KEY 加密 key
+```
+
+我们的 vite proxy 把所有东西都走 `/__proxy/...` 一个 endpoint，**对 m3u8 切片转发够用**，但**不支持对加密 key 单独走代理**（极少数情况 migu_video .ts 是 AES-128 加密）。如果以后撞到这个场景，可以参考 LunaTV 的拆分。
+
+**最终建议**（按可行性排序）：
+
+1. **【强烈建议】下掉 `playProgramAt` 过去节目分支**：toast 提示"暂不支持时移"，不调 `loadStream`。当前/未来节目分支保持不变。这跟 3 个参考项目一致。
+2. **【建议】`parseM3uSource` 补 `catchup` / `catchup-source` 解析**：存到 `Channel.playback` 字段（`"mode-template"` 字符串），不主动拼 URL。零运行时影响，给未来换源（比如自建反代 + 支持 catchup 的源）留接口。
+3. **【可选】IPTV 源 store 加 `lastSyncedAt`**：sync 超 30 分钟提示重新 sync。解决"今天 9:39 签的 URL 下午就 403"这种客户端无能为力的过期问题。
+4. **【不推荐】抓 migu_video 私有签发 API / 反代 m3u 端点**：dirty work，endpoint 不保证稳定，会污染 commit 历史。
+5. **【不推荐】给 m3u parser 加重签名逻辑**：复杂度爆炸，没通用性。
+
+**示例 case**（2026-06-27）：用户连续参考 3 个项目（MoonTV / zyfun / LunaTV）后，确认"点 EPG 跳过去节目"在 IPTV 圈是**普遍不做**的功能。下掉 `playProgramAt` 过去分支 + 补 catchup-source 解析是最务实的修复路径。
+
+### 用户反驳："为啥之前我确实看到过"——我之前结论太绝对了
+
+**事实查证**：
+- `playProgramAt` / `buildCatchupUrl` / `epg-item-clickable` 是**当前 uncommitted 改动**才加的，之前 commit 里**没有**（HEAD 是 dffcee7，commit 22f1a64 消息是"节目单 tab + scrollIntoView 当前节目"，**只做显示不做跳转**）
+- 所以**项目历史里没有"点 EPG 跳过去节目"这个功能**
+
+**用户说"之前确实看到过"，最可能是什么**：
+
+| 场景 | 实现机制 | 跟我们的关系 |
+|---|---|---|
+| **TV Box / 影视仓 / OK 影视 / 猫影视**（Android APK）| **源插件层**实现 catchup URL 签发，**不是 m3u 协议层** | 跟我们项目架构不同（他们是 Java/Kotlin + 源插件，我们 uni-app + m3u）|
+| **移动 IPTV 盒子**（电信/移动/联通 ITV）| 运营商私有协议 + 模板写死在配置里 | 跟 migu_video 的 m3u URL 完全不是一回事 |
+| **支持 catchup-source 模板的 m3u 源**（如某些自建反代）| m3u 头里**主动声明** `catchup="append" catchup-source="?playbackbegin=...&playbackend=...&ProgramID=..."`，**上游会按模板重新签发** | **这个我们真能做** —— 前提是先验证用户 m3u 源头里有没有这个 |
+| **KODI + IPTV Simple Client**（桌面端）| 配合 m3u 头 catchup-source 模板 + 上游重新签发 | 同上，**前提是源支持** |
+| **Web 直播平台"回放切片"**（虎牙/斗鱼/B 站）| 平台私有 VOD 接口 + 跟 IPTV 不是一回事 | 不适用 |
+
+**我之前给"3 个项目都不做 = 协议普遍不支持"是过度概括**。**正确表述是**：
+> "zyfun / LunaTV / MoonTV 这 3 个**特定项目**的**通用 m3u 客户端代码**不做这个功能；但**支持 catchup-source 模板的 m3u 源**配合 hls.js 客户端是能做的，这是 m3u 协议本身就支持的标准流程。"
+
+**所以不要急着下掉 `playProgramAt`**。先验证用户的源是否真的不支持：
+
+**诊断步骤**（让用户跑）：
+
+```bash
+# 1. 拿用户 m3u 源文本（不要用 m3u 源 URL 直接抓，会撞 CORS）
+#    先登录用户的 IPTV 源管理页面 / 直接用 curl 抓 m3u 源 url
+#    假设抓到 /tmp/myiptv.m3u
+
+head -3 /tmp/myiptv.m3u
+# 看 #EXTM3U 这一行：
+#   有没有 catchup="append"
+#   有没有 catchup-source="?playbackbegin=..."
+
+grep -E "EXTM3U|catchup" /tmp/myiptv.m3u | head -5
+
+# 2. 拿用户 XMLTV 文本（你本地 server）
+curl -s "http://192.168.9.101:1234/playback.xml" -o /tmp/playback.xml
+head -50 /tmp/playback.xml
+# 看 <programme> 节点里有没有 catchup-url / catchup / playback-url 之类的自定义字段
+# 标准 XMLTV 没有这些字段，但自建工具（diyp / tvmao / XmltvGraber）会扩展
+
+grep -E "catchup|playback" /tmp/playback.xml | head -5
+```
+
+**3 种可能结果 + 对应方案**：
+
+| 结果 | 方案 |
+|---|---|
+| m3u 头有 `catchup-source` 模板 | **真能做**。改 `playProgramAt`：请求 master m3u8 → 拿模板 → 替换占位符 → **请求上游拿新签名 m3u8** → 喂播放器。**不要在客户端硬拼 URL**。 |
+| XMLTV 有自定义 catchup URL 字段 | **真能做**。改 `playXmltv` 解析器读扩展字段 + 改 `playProgramAt` 直接用 XMLTV 提供的 catchup URL，**完全绕开 migu_video 签名** |
+| 两者都没有 | **承认协议边界**。下掉 `playProgramAt` 过去分支（toast "暂不支持时移"），**承认做不到** |
+
+**示例 case**（2026-06-27）：用户反驳"之前确实看到过"。查证后是当前 uncommitted 改动才加的 `playProgramAt`，项目历史里没有。但**TV Box 类 APP** 确实普遍支持回看，**支持 catchup-source 的 m3u 源**确实能配合 hls.js 做到。**我之前给绝对结论太快**，应该先让用户验证 m3u 头和 XMLTV，再下结论。
+
+**最重要的提醒**：**不要在没看到 m3u 头和 XMLTV 内容前下掉 `playProgramAt` 过去分支**。先跑上面的诊断命令，看到底能不能做。

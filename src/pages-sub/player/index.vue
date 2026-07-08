@@ -5,9 +5,9 @@
       <view class="video-wrap">
         <!-- #ifdef H5 -->
         <yb-video
-          v-if="playUrl"
+          v-if="preparedSrc"
           ref="videoRef"
-          :src="playUrl"
+          :src="preparedSrc"
           :title="filmName"
           :type="videoType"
           :initial-time="seekTime"
@@ -19,6 +19,7 @@
           controls
           :playback-rate="playerStore.defaultPlaybackRate"
           :poster="filmPic"
+          :hls-config="hlsConfig"
           @loadedmetadata="handleLoaded"
           @timeupdate="handleTimeUpdate"
           @ended="handleEnded"
@@ -26,9 +27,9 @@
         <!-- #endif -->
         <!-- #ifdef APP-VUE -->
         <yb-video
-          v-if="playUrl"
+          v-if="preparedSrc"
           ref="videoRef"
-          :src="playUrl"
+          :src="preparedSrc"
           :title="filmName"
           :type="videoType"
           :initial-time="seekTime"
@@ -40,6 +41,7 @@
           controls
           :playback-rate="playerStore.defaultPlaybackRate"
           :poster="filmPic"
+          :hls-config="hlsConfig"
           @loadedmetadata="handleLoaded"
           @timeupdate="handleTimeUpdate"
           @ended="handleEnded"
@@ -54,11 +56,6 @@
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
-        <!-- #ifdef APP-PLUS -->
-        <view class="cast-btn" :class="{ 'is-casting': isCasting }" @tap="dlna.openPanel()">
-          <wd-icon name="share" size="20px" :color="isCasting ? '#fff' : 'var(--zy-text)'" />
-        </view>
-        <!-- #endif -->
       </view>
     </view>
 
@@ -139,14 +136,39 @@ import { createAdapter } from '@/adapters/factory';
 import { useHistoryStore } from '@/stores/history';
 import { usePlayerStore } from '@/stores/player';
 import { useSiteStore } from '@/stores/site';
-import { proxyResourceUrl } from '@/api/http';
+import { proxyResourceUrl, proxyUrl } from '@/api/http';
+import { stripM3u8Ads, defaultRewriteUri, decodeProxyUrl, isAdCdn, resolveRelativeUrl } from '@/utils/m3u8-ad-strip';
+
+/**
+ * 把 m3u8 工具函数挂到 window, 供 yb-video 同 webview 的子 iframe 调用。
+ *
+ * 注意: APP 走 `render-type="renderjs"`, renderjs 是独立 V8 isolate,
+ * 父页 window 与 renderjs 的 window 不是同一个对象 — 此函数对 APP 实际
+ * 是死代码。H5 走 `render-type="web"` 真 iframe 时, 同源 iframe 与
+ * 父页共享 window, 此时才有用。两侧都做 typeof 守卫, 避免在 worker
+ * / isolate 等无 window 上下文里炸。
+ *
+ * 仅挂一次 (幂等), 避免覆盖 hls.js 已经写入的 runtime 状态。
+ */
+function ensureM3u8ToolsShared() {
+  if (typeof window === 'undefined') return
+  const w = window as any
+  if (w.__zplayerM3u8Tools) return
+  w.__zplayerM3u8Tools = {
+    stripM3u8Ads,
+    defaultRewriteUri,
+    resolveRelativeUrl,
+    isAdCdn,
+    extractHostname,
+    proxyUrl,
+  }
+}
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
 import { useVideoCache } from '@/composables/useVideoCache';
 import { useVideoCacheStore } from '@/stores/video-cache';
 import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
 import { deriveEpisodeKey } from '@/utils/cache-video';
 import { formatBytes } from '@/utils/cache';
-import { useDlna, type CastMedia, type CastEpisodeItem } from '@/composables/useDlna';
 
 const siteStore = useSiteStore();
 const historyStore = useHistoryStore();
@@ -155,6 +177,344 @@ const cache = useVideoCache();
 const cacheStore = useVideoCacheStore();
 const cachedPlayer = useCachedVideoPlayer();
 const currentSource = ref<'cache' | 'online'>('online');
+
+/**
+ * m3u8 客户端 ad-strip — 仅 feifei / ffzy 系 CDN 跑 prep (去广告 + URI 重写)。
+ *
+ * 其他 CDN (.mp4 / .flv / blob: / file: / 非 feifei-ffzy 的 m3u8) 直接透传
+ * originalUrl 给 yb-video, 不做 fetch / strip。理由:
+ *   - vite.config.ts::rewriteM3U8Text 对非白名单域也是 no-op, H5 dev 行为一致
+ *   - 上游不一定稳定 (vip.ffzy / kuaichezy / 等小 CDN 经常换源), 走 prep
+ *     多一次 fetch / 中间环节, 万一 Referer / 鉴权漏了反而报错
+ *
+ * 链路 (仅 feifei/ffzy):
+ *   resolveAndPlay() 设 playUrl (proxyResourceUrl 后的 URL)
+ *     → watch(playUrl) 触发 prepareSrc()
+ *     → H5: fetch(proxyUrl(m3u8)) → 拿 m3u8 文本 → stripM3u8Ads → Blob URL
+ *     → APP: 不再走 _doc/m3u8/ 写文件 (2026-06-30 起, plus.io FileWriter.onwrite
+ *             在大 variant 文件上有 race condition, 5s 超时 fire 后整个 prep fail)
+ *     → APP 改用 yb-video :hls-config="hlsConfig" 注入 custom pLoader, hls.js
+ *             fetch playlist 时即时 stripM3u8Ads + URI rewrite, 零文件写入
+ *   yb-video :src = preparedSrc (APP: 直接是 upstream URL, H5: Blob URL)
+ */
+const preparedSrc = ref('')
+let currentBlobUrl = ''
+let variantBlobUrls: string[] = []
+
+// 共享工具到 window (H5 同源 iframe 可用; APP 走 renderjs 是死代码, 但
+// typeof 守卫确保不炸 — 见函数注释)
+ensureM3u8ToolsShared()
+
+// #ifdef APP-VUE
+/**
+ * 自定义 HLS.js pLoader 字符串类定义。
+ *
+ * yb-video iframe (video.html) 与 player page 同 webview, 共享 window globals。
+ * iframe 收到 hlsConfig 后, parseHlsConfig 用 (new Function(`return ${str}`))()
+ * 求值得到真正的 class, hls.js 在 playlist 请求时实例化并调用 load()。
+ *
+ * 行为:
+ *   - text responseType (master / variant) → fetch + stripM3u8Ads + URI rewrite
+ *   - 其他 responseType (fragment .ts / .aac) → super.load() 走默认 XHR loader
+ *   - abort() 转发到 AbortController (fetch) + super.abort() (XHR 清理)
+ *
+ * 解决 plus.io.FileWriter.onwrite 在大 variant 文件 (~107KB) 上的 race condition
+ * (2026-06-30 实测, _doc/m3u8/<hash>/v0_xxx.m3u8 写文件 5s 超时 fire, 整个 prep fail)。
+ * 此方案零文件写入, ad-strip 在 hls.js 请求 playlist 时即时跑。
+ *
+ * 字符串用 IIFE 包一层: 让辅助函数 encodeUtf16 与 class 共享闭包, 避免污染 iframe
+ * 全局 (Hls.DefaultConfig.loader / window.* 都不动)。
+ */
+const APP_PLOADER_STRING = `(function () {
+  function encodeUtf16(s) {
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(s).buffer
+    }
+    var buf = new ArrayBuffer(s.length * 2)
+    var view = new Uint16Array(buf)
+    for (var i = 0; i < s.length; i++) view[i] = s.charCodeAt(i)
+    return buf
+  }
+  return class extends Hls.DefaultConfig.loader {
+    constructor(config) {
+      super(config)
+      this._ac = null
+    }
+    load(context, config, callbacks) {
+      // renderjs 是独立 V8 isolate, 没有 window 全局; 用 globalThis 兜底
+      // 保证 webview / renderjs / worker 任意上下文都能拿到工具集。
+      var G = (typeof window !== 'undefined') ? window : globalThis
+      var T = G.__zplayerM3u8Tools
+      if (!T || context.responseType !== 'text') {
+        return super.load(context, config, callbacks)
+      }
+      var ac = (typeof AbortController !== 'undefined') ? new AbortController() : null
+      this._ac = ac
+      var proxyUrlFn = T.proxyUrl || function (u) { return u }
+      var fetchUrl = proxyUrlFn(context.url)
+      fetch(fetchUrl, ac ? { signal: ac.signal } : {})
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status)
+          return r.text()
+        })
+        .then(function (text) {
+          var hostname = T.extractHostname(context.url)
+          var stripped = T.stripM3u8Ads(text, {
+            baseUrl: context.url,
+            hostname: hostname,
+            rewriteUri: function (l) {
+              return T.defaultRewriteUri(l, context.url, proxyUrlFn)
+            },
+            logTag: 'app-pLoader',
+          })
+          return encodeUtf16(stripped)
+        })
+        .then(function (data) {
+          callbacks.onSuccess({ url: context.url, data: data }, context, null)
+        })
+        .catch(function (err) {
+          if (err && err.name === 'AbortError') return
+          callbacks.onError({
+            code: 0,
+            text: String((err && err.message) || err),
+          }, context, null)
+        })
+    }
+    abort() {
+      if (this._ac) { this._ac.abort(); this._ac = null }
+      super.abort()
+    }
+  }
+})()`
+// #endif
+
+/**
+ * yb-video :hls-config 绑定。APP 端传 custom pLoader, H5 端不需要 (H5 prep
+ * 已经在 player page 里 fetch + strip + Blob URL, hls.js 拿到的是 pre-stripped content)。
+ */
+const hlsConfig = computed(() => {
+  // #ifdef APP-VUE
+  return { pLoader: APP_PLOADER_STRING }
+  // #endif
+  // #ifndef APP-VUE
+  return {}
+  // #endif
+})
+
+function revokeAllBlobs() {
+  if (currentBlobUrl) {
+    try { URL.revokeObjectURL(currentBlobUrl) } catch (e) {}
+    currentBlobUrl = ''
+  }
+  for (const url of variantBlobUrls) {
+    try { URL.revokeObjectURL(url) } catch (e) {}
+  }
+  variantBlobUrls = []
+}
+
+/**
+ * 处理 master playlist: 递归抓每个 variant、strip、用 blob URL 替换 variant URL。
+ * 返回新的 master 文本 (variant URL 已替换为 blob URL)。
+ *
+ * 仅 H5 有效 (APP 端要走 file://, 路径不同)。feifei/ffzy 实际场景: master
+ * 通常列出 1080k/720k/480k 多个 variant, 真正的广告 segment 在 variant 里。
+ * 主条 strip (只处理 master) 摸不到 variant → ads 照播, 必须递归。
+ */
+async function stripMasterPlaylistH5(masterText: string, baseUrl: string): Promise<string> {
+  const lines = masterText.split('\n')
+
+  // 1. 找出所有 variant (lineIdx, url) 对。
+  //    master 结构: #EXT-X-STREAM-INF:BANDWIDTH=... \n variant_url \n
+  const variantPositions: Array<{ lineIdx: number; url: string }> = []
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim().startsWith('#EXT-X-STREAM-INF')) {
+      const nextLine = lines[i + 1]
+      if (nextLine !== undefined) {
+        const nextTrimmed = nextLine.trim()
+        if (nextTrimmed && !nextTrimmed.startsWith('#')) {
+          // 关键: 用 resolveRelativeUrl 替代 new URL(ref, base).toString(),
+          // 否则 variant m3u8 URL 会丢 base 的 query (ffzy 的 sign= 等鉴权),
+          // WHATWG 不继承 base query, 上游返回 403/401。
+          const url = resolveRelativeUrl(nextTrimmed, baseUrl)
+          variantPositions.push({ lineIdx: i + 1, url })
+          i++  // skip next iteration (variant URL 行已被处理)
+        }
+      }
+    }
+  }
+
+  // 2. 并发抓 + strip 每个 variant。失败 fallback 到 proxyUrl(variant)。
+  const variantResults = await Promise.all(variantPositions.map(async (vp) => {
+    try {
+      const resp = await fetch(proxyUrl(vp.url))
+      if (!resp.ok) throw new Error('HTTP ' + resp.status)
+      const text = await resp.text()
+      let hostname = ''
+      try { hostname = new URL(vp.url).hostname } catch {}
+      const stripped = stripM3u8Ads(text, {
+        baseUrl: vp.url,
+        hostname,
+        rewriteUri: (l) => defaultRewriteUri(l, vp.url, proxyUrl),
+        logTag: 'player ad-strip (variant)',
+      })
+      const blob = new Blob([stripped], { type: 'application/vnd.apple.mpegurl' })
+      const blobUrl = URL.createObjectURL(blob)
+      variantBlobUrls.push(blobUrl)  // 跟踪, onUnmounted 一并 revoke
+      return { lineIdx: vp.lineIdx, blobUrl, ok: true }
+    }
+    catch (e: any) {
+      uni.showToast({ title: `variant 抓失败: ${e?.message?.slice(0, 20) || e}`, icon: 'none', duration: 2500 })
+      return { lineIdx: vp.lineIdx, blobUrl: proxyUrl(vp.url), ok: false }
+    }
+  }))
+
+  // 3. 替换 master 中的 variant URL
+  const blobUrlMap = new Map(variantResults.map(r => [r.lineIdx, r.blobUrl]))
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    out.push(blobUrlMap.get(i) ?? lines[i])
+  }
+
+  const okCount = variantResults.filter(r => r.ok).length
+  if (variantResults.length > 0) {
+    uni.showToast({ title: `H5 stripped ${okCount}/${variantResults.length} variants`, icon: okCount > 0 ? 'success' : 'none', duration: 2500 })
+  }
+  return out.join('\n')
+}
+
+function isAdCdnHostname(url: string): boolean {
+  if (!url) return false
+  // 先尝试 new URL(), 失败时用正则兜底抓 hostname (处理 APP 拿到的奇怪 URL)
+  let hostname = ''
+  try { hostname = new URL(url).hostname } catch { /* fall through */ }
+  if (!hostname) {
+    const m = url.match(/^(?:https?:)?\/\/([^\/\?#:]+)/i)
+    if (m) hostname = m[1]
+  }
+  if (!hostname) return false
+  return isAdCdn(hostname)
+}
+
+async function prepareSrc(originalUrl: string) {
+  // 0. 入口检测 — 第一次 immediate:true 调用 originalUrl 是空, 跳过。
+  //    第二次 (resolveAndPlay 设置 playUrl 后) 才显示。
+  if (originalUrl) {
+    uni.showToast({ title: `prep: ${originalUrl.slice(0, 50)}`, icon: 'none', duration: 2000 })
+  }
+
+  // 1. 清旧 Blob (master + 所有 variant)
+  revokeAllBlobs()
+  preparedSrc.value = ''
+
+  if (!originalUrl) return
+
+  // 2. APP 端偶尔拿到 URL-encoded 字符串 (uni-app onLoad options / 一些 navigation
+  //    链路会二次编码), 直接 new URL() 会抛。先 decode 一次再处理。
+  //    H5 拿到的 /__proxy/<encoded> 是合法的相对路径, 不能动, 走 decodeProxyUrl。
+  let decodedUrl = originalUrl
+  try { decodedUrl = decodeURIComponent(originalUrl) } catch { /* 已经是 decoded, 保留 */ }
+
+  const upstreamUrl = decodedUrl.startsWith('/__proxy/')
+    ? decodeProxyUrl(decodedUrl)
+    : decodedUrl
+
+  // 3. **仅 feifei / ffzy 系 CDN 跑 prep**。其他资源 (.mp4 / .flv / blob: / file: /
+  //    非 feifei-ffzy 的 m3u8) 直接透传 originalUrl 给 yb-video。
+  if (!isAdCdnHostname(upstreamUrl)) {
+    let host = ''
+    try { host = new URL(upstreamUrl).hostname } catch { /* fall through */ }
+    if (!host) {
+      const m = upstreamUrl.match(/^(?:https?:)?\/\/([^\/\?#:]+)/i)
+      if (m) host = m[1]
+    }
+    uni.showToast({
+      title: `非ffzy: ${host || upstreamUrl.slice(0, 35)}`,
+      icon: 'none',
+      duration: 3000,
+    })
+    preparedSrc.value = originalUrl
+    return
+  }
+
+  // 4. 非 m3u8 (理论上 feifei / ffzy 只发 m3u8, 但兜底) → 透传
+  if (!/\.m3u8($|\?)/i.test(originalUrl)) {
+    uni.showToast({ title: `非m3u8: ${originalUrl.slice(0, 40)}`, icon: 'none', duration: 3000 })
+    preparedSrc.value = originalUrl
+    return
+  }
+
+  // 5. H5: fetch + strip + Blob URL
+  // #ifdef H5
+  try {
+    const fetchUrl = proxyUrl(upstreamUrl)
+    const resp = await fetch(fetchUrl)
+    if (!resp.ok) throw new Error('HTTP ' + resp.status)
+    const text = await resp.text()
+
+    let hostname = ''
+    try { hostname = new URL(upstreamUrl).hostname } catch (e) {}
+
+    // 检测 master playlist: feifei/ffzy 系典型 `mixed.m3u8` 是 master,
+    // 里面 #EXT-X-STREAM-INF 列多个 variant, 真正的广告 segment 在 variant 里。
+    // 主条 strip 摸不到 variant, 必须递归抓每个 variant → strip → blob URL。
+    let cleaned: string
+    if (/#EXT-X-STREAM-INF/m.test(text)) {
+      cleaned = await stripMasterPlaylistH5(text, upstreamUrl)
+    }
+    else {
+      cleaned = stripM3u8Ads(text, {
+        baseUrl: upstreamUrl,
+        hostname,
+        rewriteUri: (line) => defaultRewriteUri(line, upstreamUrl, proxyUrl),
+        logTag: 'player ad-strip (feifei/ffzy)',
+      })
+    }
+
+    const blob = new Blob([cleaned], { type: 'application/vnd.apple.mpegurl' })
+    currentBlobUrl = URL.createObjectURL(blob)
+    preparedSrc.value = currentBlobUrl
+  }
+  catch (e: any) {
+    uni.showToast({ title: `H5 prep 失败: ${e?.message?.slice(0, 20) || e}`, icon: 'none', duration: 2500 })
+    preparedSrc.value = originalUrl
+  }
+  // #endif
+
+  // 6. APP: 不再做 prep (2026-06-30 改)
+  //    旧方案: uni.request → stripM3u8Ads → plus.io 写 _doc/m3u8/<hash>/{master,v*}.m3u8
+  //      → plus.io.FileWriter.onwrite 在大 variant 文件 (~107KB, URI rewrite 后
+  //         段从相对展开为绝对) 上有 race condition, 5s 超时 fire, 整个 prep fail
+  //      → master.m3u8 引用不存在的 variant 文件 → hls.js 拿不到流 → 黑屏
+  //    新方案: 直接把 upstreamUrl 给 yb-video, custom pLoader (见 hlsConfig) 在 hls.js
+  //      请求 master/variant playlist 时即时 fetch + strip + URI rewrite, 零文件写入。
+  //    段请求 (.ts) responseType=arraybuffer → 走 super.load() 默认 XHR loader,
+  //      直接打上游 CDN (APP webview 无 CORS 限制), 不需要 prep。
+  // #ifdef APP-VUE
+  console.log('[m3u8][app pass-through]', upstreamUrl)
+  uni.showToast({ title: 'app pLoader 接管', icon: 'none', duration: 1500 })
+  preparedSrc.value = upstreamUrl
+  // #endif
+}
+
+/**
+ * 从 URL 字符串抽 hostname, 不依赖 URL 全局。
+ * APP 老 webview 缺 URL 全局, new URL(url).hostname 抛错被 catch 吞掉返回空串,
+ * 导致 stripM3u8Ads 走"非 ad-CDN"分支不做广告过滤(文件 3x 大)。字符串切兜底。
+ * 模式: scheme://authority/path → authority 部分 = userinfo@host:port
+ * 我们只取 host, 用 : 分隔去掉 port, 用 @ 去掉 userinfo。
+ *
+ * 通过 window.__zplayerM3u8Tools 暴露给 iframe (yb-video 内的 HLS.js pLoader)。
+ */
+function extractHostname(url: string): string {
+  if (!url) return ''
+  const m = url.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i)
+  if (!m) return ''
+  const authority = m[1]
+  const atIdx = authority.lastIndexOf('@')
+  const hostPart = atIdx >= 0 ? authority.slice(atIdx + 1) : authority
+  const colonIdx = hostPart.indexOf(':')
+  return colonIdx >= 0 ? hostPart.slice(0, colonIdx) : hostPart
+}
 
 const filmId = ref('');
 const filmName = ref('');
@@ -174,16 +534,18 @@ const videoReady = ref(false);
 const hlsMuted = ref(false);
 // 状态栏高度：custom 导航栏模式下需要手动给 .player-page 顶部留出 status bar 空间
 const { statusBarHeight } = useStatusBar();
-let lastSaveTime = 0;
 
-const dlna = useDlna({
-  getMedia: buildCastMedia,
-  getEpisodes: getCastEpisodes,
-  getCurrentIndex: () => currentIndex.value,
-  onEpisodeChange: handleEpisodeChange,
-  onCastingChange: handleCastingChange,
-});
-const isCasting = dlna.casting;
+// playUrl → preparedSrc 联动: feifei/ffzy 跑 prep, 其他透传 (见 prepareSrc 注释)
+// (注意: watch + onUnmounted 必须在 playUrl 声明之后, 避免 TDZ 报 ReferenceError)
+watch(() => playUrl.value, (newUrl) => {
+  prepareSrc(newUrl)
+}, { immediate: true })
+
+onUnmounted(() => {
+  revokeAllBlobs()
+})
+
+let lastSaveTime = 0;
 
 async function detectVideoType(url: string): Promise<string> {
   if (url.includes('.m3u8')) return 'hls';
@@ -259,7 +621,9 @@ async function resolveAndPlay(index: number, seek: number = 0) {
       epKey,
       urlPart,
     );
-    playUrl.value = playSource.url;
+    // H5 端走 /__proxy/(vite dev server 中间件),让 m3u8 改写器(含 ad-strip)+ URI 重写生效;
+    // APP 端 proxyResourceUrl 原样返回 URL(uni.request 不经 vite),零影响
+    playUrl.value = proxyResourceUrl(playSource.url);
     currentSource.value = playSource.source;
     if (videoType.value === 'hls') hlsMuted.value = true;
     return;
@@ -275,9 +639,11 @@ async function resolveAndPlay(index: number, seek: number = 0) {
     const results = await adapter.getPlayUrl(playFlag.value, urlPart);
     if (results.length) {
       const resolved = results[0];
-      // CDN requiring custom headers (e.g. Bilibili) needs proxy in H5
-      const finalUrl = resolved.header ? proxyResourceUrl(resolved.url) : resolved.url;
-      videoType.value = await detectVideoType(finalUrl);
+      // H5 端统一走 /__proxy/(vite dev server 中间件),让 m3u8 改写器(含 ad-strip)
+      // + 自定义 header(B 站等)统一通过 proxy 注入。APP 端 proxyResourceUrl 原样返回
+      const finalUrl = proxyResourceUrl(resolved.url);
+      // detectVideoType 内部会再包一层 /__proxy/ 做 HEAD 探测,必须传原始 URL 避免双重前缀
+      videoType.value = await detectVideoType(resolved.url);
       // 补丁 #2:接入本地缓存 — 命中则用 file:// 路径,未命中用在线 URL
       const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value });
       const playSource = cachedPlayer.resolve(
@@ -376,50 +742,6 @@ function switchEpisode(index: number) {
   resolveAndPlay(index);
 }
 
-// —— 投屏数据适配 ——
-function videoTypeToMime(type: string): string {
-  if (type === 'hls') return 'application/vnd.apple.mpegurl';
-  if (type === 'flv') return 'video/x-flv';
-  return 'video/mp4';
-}
-
-function buildCastMedia(): CastMedia {
-  return {
-    url: playUrl.value,
-    title: `${filmName.value} · ${getEpisodeName(currentIndex.value)}`,
-    mimeType: videoTypeToMime(videoType.value),
-  };
-}
-
-function getCastEpisodes(): CastEpisodeItem[] {
-  return playUrls.value.map((_, i) => ({
-    title: getEpisodeName(i),
-    // 仅当前集带真实 URL；其他集留空 → 面板点击时派发 customAction 回传业务解析
-    url: i === currentIndex.value ? playUrl.value : '',
-    episodeIndex: i,
-  }));
-}
-
-// 面板内切集：切到目标集 + 解析真实 URL，返回新集 media 供投屏
-async function handleEpisodeChange(index: number): Promise<CastMedia> {
-  if (index !== currentIndex.value) {
-    saveProgress();
-    currentIndex.value = index;
-    videoReady.value = false;
-    await resolveAndPlay(index); // 等 playUrl 更新为新集真实地址
-  }
-  return buildCastMedia();
-}
-
-// 投屏期间本地播放器暂停（避免手机/电视两个声音），停止后恢复
-function handleCastingChange(casting: boolean) {
-  if (casting) {
-    videoRef.value?.pause?.();
-  } else {
-    videoRef.value?.play?.();
-  }
-}
-
 function goBack() {
   saveProgress();
   uni.navigateBack();
@@ -502,25 +824,15 @@ async function onCacheCurrent() {
     epIndex: currentIndex.value,
     epName: getEpisodeName(currentIndex.value),
     epKey: currentEpKey(),
+    playFlag: playFlag.value,
     playUrl: finalPlayUrl,
   })
-  // [vcache-dbg] 诊断代码 — 定位「下载成功但列表找不到」根因，定位后删除本块(含标记)
   if (result.ok) {
-    const dbgKeys = Object.keys(cacheStore.entries)
-    const dbgRaw = uni.getStorageSync('video-cache')
-    setTimeout(() => {
-      uni.showModal({
-        title: '诊断[1]下载后',
-        content: `内存entries: ${dbgKeys.length}条\nkeys: ${(dbgKeys.join(', ') || '(无)').slice(0, 120)}\nstorage: ${dbgRaw ? `有 ${String(dbgRaw).length}字符` : '空'}`,
-        showCancel: false,
-        confirmText: '知道了',
-      })
-    }, 200)
+    uni.showToast({ title: '已加入下载', icon: 'success' })
   }
   else {
     uni.showToast({ title: result.reason, icon: 'none' })
   }
-  // [vcache-dbg] end
 }
 
 // 实时进度：当前剧集 entry 处于 downloading 时显示，completed/partial/failed 隐藏
@@ -617,39 +929,6 @@ function onCacheCancel() {
   box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(16px);
   z-index: 10;
-}
-
-.cast-btn {
-  position: absolute;
-  top: 24rpx;
-  right: 24rpx;
-  width: 68rpx;
-  height: 68rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1rpx solid var(--zy-border);
-  border-radius: 50%;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(16px);
-  z-index: 10;
-}
-
-.cast-btn.is-casting {
-  background: var(--zy-accent);
-  border-color: var(--zy-accent);
-  animation: cast-pulse 1.8s ease-in-out infinite;
-}
-
-@keyframes cast-pulse {
-  0%,
-  100% {
-    box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08), 0 0 0 0 rgba(var(--zy-accent-rgb), 0.5);
-  }
-  50% {
-    box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08), 0 0 0 12rpx rgba(var(--zy-accent-rgb), 0);
-  }
 }
 
 /* Info Panel */

@@ -86,8 +86,9 @@
         v-else
         :id="currentProgramInList && p.start === currentProgramInList.start ? 'epg-current' : ''"
         :key="p.start + '-' + p.end"
-        class="epg-item"
+        class="epg-item epg-item-clickable"
         :class="{ current: currentProgramInList && p.start === currentProgramInList.start }"
+        @tap="playProgramAt(p)"
       >
         <view class="epg-time">
           <text class="epg-time-text">{{ formatTime(p.start) }} - {{ formatTime(p.end) }}</text>
@@ -173,7 +174,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Channel, ChannelRoute } from '@/types/iptv'
+import type { Channel, ChannelRoute, EpgProgram } from '@/types/iptv'
 import { useChannelStore } from '@/stores/channel'
 import { useEpgStore } from '@/stores/epg'
 import { usePlayerStore } from '@/stores/player'
@@ -240,12 +241,19 @@ onLoad((options: any) => {
 function startPlay() {
   const route = routes.value[routeIndex.value]
   if (!route?.url) return
+  loadStream(route.url)
+}
 
+/**
+ * 切源核心：根据 URL 判定 videoType + 初始静音策略，再走 v-if swap
+ * 强制 yb-video 卸载再挂载（CLAUDE.md 警告过 v-if swap 会导致音频残留，但同
+ * URL 时 Vue ref 相等不 fire src watcher 是更麻烦的问题，权衡后保留 v-if swap）。
+ * playProgramAt 复用此函数处理 tap 跳转。
+ */
+function loadStream(url: string) {
   loading.value = true
   hlsMuted.value = false
-  playUrl.value = ''
 
-  const url = route.url
   if (url.includes('.m3u8') || url.includes('.m3u')) {
     videoType.value = 'hls'
     hlsMuted.value = true
@@ -258,11 +266,86 @@ function startPlay() {
   }
   else {
     videoType.value = 'hls'
+    hlsMuted.value = true
   }
 
+  // v-if swap：unmount → nextTick remount 强制 yb-video 重新拉流
+  playUrl.value = ''
   nextTick(() => {
     playUrl.value = url
   })
+}
+
+/**
+ * 把 UTC ms 转成北京时间 yyyyMMddHHmmss。
+ * migu_video 的 catchup-source 模板：?playbackbegin=${(b)yyyyMMddHHmmss}&playbackend=${(e)yyyyMMddHHmmss}
+ * `(b)/(e)` 期望和 m3u 同源时区的时间字符串。整套系统（playback.xml + m3u）
+ * 都用 +0800，所以这里把 parseXmltvTime 已减 8h 转出的 UTC ms 加回 8h，
+ * 再读 UTC 字段 = 还原 +0800 字符串。
+ */
+function formatCatchupTime(ms: number): string {
+  const d = new Date(ms + 8 * 60 * 60 * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`
+}
+
+/**
+ * migu_video 接口的 catchup-source 模板（本地 develop767/migu_video 镜像）：
+ *   catchup="append"
+ *   catchup-source="?playbackbegin=${(b)yyyyMMddHHmmss}&playbackend=${(e)yyyyMMddHHmmss}"
+ * 模板首字符是 `?`（migu_video 镜像）或 `&`（上游 develop202）—— 都按 "append
+ * to query string" 处理。后续要支持别的源，把这条规则换成从 m3u #EXTM3U 头
+ * 解析 catchup-source 模板就行。
+ *
+ * H5 端：proxy 用 `new URL(trimmed, baseUrl).toString()` 重写 variant，靠
+ * WHATWG URL 规范的 query 继承把 playbackbegin/playbackend 一路传到 .ts 段。
+ */
+function buildCatchupUrl(baseUrl: string, bMs: number, eMs: number): string {
+  const queryPart = `playbackbegin=${formatCatchupTime(bMs)}&playbackend=${formatCatchupTime(eMs)}`
+  const sep = baseUrl.includes('?') ? '&' : '?'
+  return baseUrl + sep + queryPart
+}
+
+/**
+ * 点节目单 item 跳播：
+ * - 当前节目（p.start <= now < p.end）：回到直播流
+ * - 未来节目（p.start > now）：toast 提示未开播
+ * - 过去节目（p.end <= now）：拼 catchup URL 喂给播放器
+ *
+ * 全部走 loadStream() 触发 v-if swap 强制重载（无论 URL 是否变化）。
+ */
+function playProgramAt(p: EpgProgram) {
+  const now = Date.now()
+  const route = routes.value[routeIndex.value]
+  if (!route?.url) {
+    uni.showToast({ title: '无可用线路', icon: 'none' })
+    return
+  }
+
+  let targetUrl: string
+  let toastText: string
+
+  if (p.start <= now && p.end > now) {
+    // 当前节目：回到直播流
+    targetUrl = route.url
+    toastText = '正在播放'
+  }
+  else if (p.start > now) {
+    uni.showToast({ title: '节目未开播，到点再看', icon: 'none' })
+    return
+  }
+  else {
+    // 过去节目：拼 catchup URL
+    targetUrl = buildCatchupUrl(route.url, p.start, p.end)
+    toastText = `跳转到：${p.title}`
+  }
+
+  // 调试日志：H5 DevTools console 看实际喂给播放器的 URL。
+  // 如果跳转没生效，先看这里确认 catchup URL 拼得对不对，
+  // 再去 Network 看 proxy 是否带 query 透传到 variant/segment。
+  console.log('[EPG] target URL:', targetUrl)
+  uni.showToast({ title: toastText, icon: 'none' })
+  loadStream(targetUrl)
 }
 
 let playerTick: ReturnType<typeof setInterval> | null = null
@@ -643,6 +726,15 @@ watch(
   &.current {
     background: rgba(var(--zy-accent-rgb), 0.06);
     border-radius: 12rpx;
+  }
+}
+
+.epg-item-clickable {
+  cursor: pointer;
+  transition: background 0.15s ease;
+
+  &:active {
+    background: rgba(var(--zy-accent-rgb), 0.12);
   }
 }
 

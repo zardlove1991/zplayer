@@ -47,6 +47,7 @@ type DownloadInput = {
   epIndex: number
   epName: string
   epKey: string
+  playFlag: string
   playUrl: string
 }
 
@@ -79,6 +80,8 @@ export function useVideoCache() {
       videoName: input.videoName,
       epIndex: input.epIndex,
       epName: input.epName,
+      playFlag: input.playFlag,
+      playUrl: input.playUrl,
       type: detected,
       status: 'downloading',
       totalBytes: 0,

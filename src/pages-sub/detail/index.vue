@@ -199,6 +199,7 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
     epIndex: ep.index,
     epName: ep.name || `第${ep.index + 1}集`,
     epKey: deriveEpisodeKey({ epIndex: ep.index, playFlag: flag }),
+    playFlag: flag,
     playUrl: ep.url,
   })
   uni.showToast({ title: result.ok ? '已加入下载' : result.reason, icon: 'none' })

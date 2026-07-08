@@ -14,6 +14,10 @@ export interface CachedEpisode {
   videoName: string
   epIndex: number
   epName: string
+  /** playFlag 值,用于列表页直接跳播放页时 derive adjacent epKey */
+  playFlag: string
+  /** 该集真实播放 URL,列表页 tap 直跳播放页兜底用 */
+  playUrl: string
   type: 'm3u8' | 'html'
   status: CacheStatus
   totalBytes: number

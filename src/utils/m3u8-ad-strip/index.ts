@@ -1,0 +1,360 @@
+/**
+ * m3u8 ad-strip + URI rewrite 工具
+ *
+ * 与 vite.config.ts::rewriteM3U8Text 算法保持一致(都是"两个 DISCONTINUITY
+ * 中间段 + 5 段白名单 + 60s 时长上限"),改这里记得改那边。
+ *
+ * 用于客户端 m3u8 预处理 (Plan C): 父组件拿到 m3u8 文本后, 调本函数去广告段 +
+ * 重写 URI, 把结果打包成 Blob URL (H5) 或本地文件 (APP) 喂给 hls.js。
+ *
+ * 优势: 算法在普通 .ts 文件里, IDE 提示 / linter / 单元测试全支持;
+ * 不再依赖 yb-video 内部的 `new Function('return ' + str)` 字符串解析,
+ * 避免"在字符串里写注释会踩 \n 拆注释"等坑。
+ *
+ * 不命中域 → 退化为纯 URI 重写, 行为与改动前一致(向后兼容)。
+ */
+
+// feifei / ffzy 系 CDN 用同一个广告注入器 (两个 #EXT-X-DISCONTINUITY 包夹一段
+// 广告, 实测 5 段 / ~20s)。命中白名单 → 启用 ad-strip; 不命中 → 退化为纯 URI
+// 重写 (行为与改动前一致)。
+//
+// feifei / ffzy 都用子串匹配 (而不是固定域): 实测域太多 ——
+//   feifei-kan.com / feifei-video.com / feifei-cdn.com / vod.feifei-xxx.com /
+//   ffzy-plays.com / ffzy-online2.com ... 未来还会加新域, 子串一劳永逸。
+const AD_CDN_RE = /feifei|ffzy/
+
+/** 已知广告注入器 CDN 域名白名单 */
+export function isAdCdn(hostname: string): boolean {
+  return AD_CDN_RE.test(hostname)
+}
+
+export interface StripOptions {
+  /** 原始 m3u8 的 URL, 用于解析相对路径 */
+  baseUrl: string
+  /** upstream 域名, 决定是否启用 ad-strip */
+  hostname: string
+  /**
+   * URI 重写函数, 一般:
+   *   - H5 走 /__proxy/ (proxyUrl(url))
+   *   - APP 原样返回 (proxyUrl 在 APP 端原样返回)
+   * 入参是 m3u8 里的一行 (可能是 segment URI / variant URI), 出参是喂给 hls.js 的 URL。
+   * 如果行不是 URI (空行 / #EXTM3U / #EXTINF / ...), 函数应原样返回。
+   */
+  rewriteUri: (line: string) => string
+  /** 调试日志 tag, 默认 'm3u8-ad-strip' */
+  logTag?: string
+}
+
+/**
+ * 把 m3u8 文本处理成"无广告段 + URI 已重写"的文本。
+ *
+ * 不会改输入参数, 返回新字符串。
+ */
+export function stripM3u8Ads(text: string, opts: StripOptions): string {
+  const { baseUrl, hostname, rewriteUri, logTag = 'm3u8-ad-strip' } = opts
+  const hitAdCdn = isAdCdn(hostname)
+  const lines = text.split('\n')
+
+  // 非白名单域: 不加载 ad 过滤逻辑, 纯 URI 重写
+  if (!hitAdCdn) return lines.map(rewriteUri).join('\n')
+
+  const out: string[] = []
+  let firstDiscSeen = false
+  let pendingAd = false
+  let adBuffer: string[] = []
+  let adDur = 0
+  let strippedTotal = 0
+
+  for (const line of lines) {
+    const trimmed = line.trim()
+
+    if (trimmed === '#EXT-X-DISCONTINUITY') {
+      if (!firstDiscSeen) {
+        // HLS VOD 起始标记, 保留
+        firstDiscSeen = true
+        out.push(line)
+        continue
+      }
+      if (!pendingAd) {
+        // 进入广告区 (第一个 disc 不输出, 缓存后续段)
+        pendingAd = true
+        adBuffer = []
+        adDur = 0
+      }
+      else {
+        // 退出广告区 (第二个 disc 也不输出)
+        const segCount = adBuffer.filter(l => l.trim() && !l.trim().startsWith('#')).length
+        if (segCount > 0 && segCount <= 10 && adDur <= 60) {
+          // 保险通过: 整段丢弃
+          strippedTotal += segCount
+        }
+        else {
+          // 保险失败 (段数超限 / 时长超限 / 0 段): 回滚, flush buffer
+          for (const l of adBuffer) out.push(l)
+        }
+        pendingAd = false
+        adBuffer = []
+      }
+      continue
+    }
+
+    if (pendingAd) {
+      adBuffer.push(line)
+      const m = trimmed.match(/^#EXTINF:([0-9.]+)/)
+      if (m) adDur += parseFloat(m[1])
+      continue
+    }
+
+    out.push(rewriteUri(line))
+  }
+
+  // 文末 pendingAd 仍为 true → 未配对 (异常), 整体回滚到无 ad 过滤版本
+  if (pendingAd) {
+    console.log(`[${logTag}] unpaired #EXT-X-DISCONTINUITY at end of ${baseUrl.split('/').pop()}, skipping strip`)
+    return lines.map(rewriteUri).join('\n')
+  }
+
+  if (strippedTotal > 0) {
+    const short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
+    console.log(`[${logTag}] removed ${strippedTotal} ad segments from ${short}`)
+  }
+
+  return out.join('\n')
+}
+
+/**
+ * 默认 URI 重写: 把相对路径解析为绝对 URL, 再过一遍 proxyUrl。
+ * 用于 H5 端 (H5 dev + H5 build 共用, 因为 proxyUrl 在 build 端原样返回)。
+ *
+ * 幂等: 已经是 /__proxy/ 形式 (vite 已经处理过) 直接返回, 避免重复嵌套。
+ *
+ * 用 resolveRelativeUrl 替代裸 new URL(ref, base) —— WHATWG 不继承 base query,
+ * 会丢 master 的鉴权参数 (如 ffzy 的 sign=), 导致 segment 请求 4xx。
+ */
+export function defaultRewriteUri(line: string, baseUrl: string, proxyUrlFn: (u: string) => string): string {
+  const trimmed = line.trim()
+  if (!trimmed || trimmed.startsWith('#')) return line
+  if (trimmed.startsWith('/__proxy/')) return trimmed
+  const absolute = resolveRelativeUrl(trimmed, baseUrl)
+  return proxyUrlFn(absolute)
+}
+
+/**
+ * 解析相对 URL, 保留 base URL 的 query string (WHATWG URL Parser 默认不继承)。
+ *
+ * 实际场景: HLS CDN 把鉴权 token (sign / expire / msisdn 等) 拼在 master m3u8 的
+ * query 上, variant m3u8 / segment .ts 在 master / variant 里写成相对路径,
+ * query 为空。WHATWG 规范下 `new URL(ref, base).toString()` 不继承 base 的 query
+ * (与 RFC 3986 §5.3 "reference 无 query 则继承 base query" 行为不同),
+ * 结果就是变体 / 分片 URL 干干净净, 鉴权参数静默丢失, 上游返回 4xx。
+ *
+ * 规则:
+ * - base 无 query → 原样返回 (没有需要继承的东西)
+ * - ref 自带 query → 合并 base 缺失的 key, base 优先 (避免覆盖 master 的 sign)
+ * - ref 无 query   → 继承 base 完整 query (鉴权 token)
+ *
+ * 实现注意: APP 老 webview 缺 `URL` / `URLSearchParams` 全局 (见
+ * [[cache-video-url-global-gap]] memory)。早期实现直接 `new URL()`, catch 块静默吞
+ * 错返回原 ref, uni.request 把相对路径当 file:// 处理 → "Expected URL scheme 'http' or
+ * 'https' but was 'file'" abort。本版 URL 全局优先 + 字符串降级 (resolveByString /
+ * mergeQueryStringsByString) 并存, 运行时按可用性选。
+ *
+ * 早期 vite.config.ts rewriteM3U8Text 也有 query 不继承的 bug, 直播节目单 tap-to-jump
+ * 时暴露 (variant URL 丢了 catchup 参数)。本次同步修复 player/index.vue 的 master
+ * 处理 + segment URI 改写。
+ *
+ * 见 [[vite-proxy-whatwg-query-no-inherit]] memory 验证 + 修法记录。
+ */
+export function resolveRelativeUrl(ref: string, baseUrl: string): string {
+  const trimmedRef = ref.trim()
+  if (!trimmedRef) return ref
+
+  // Step 1: 把 ref 解析为绝对 URL (URL 全局优先, 缺则走字符串拼接)
+  // APP 老 webview 缺 `URL` 全局, 直接 new URL() 会抛错被 catch 静默吞掉,
+  // 返回原 ref (相对路径), uni.request 当 file:// 处理就 abort。
+  // 见 [[cache-video-url-global-gap]] memory。
+  let absolute: string
+  if (typeof URL !== 'undefined') {
+    try {
+      absolute = new URL(trimmedRef, baseUrl).toString()
+    }
+    catch {
+      absolute = resolveByString(trimmedRef, baseUrl)
+    }
+  }
+  else {
+    absolute = resolveByString(trimmedRef, baseUrl)
+  }
+
+  // Step 2: 合并 query, master 优先 (修复 WHATWG 不继承 base query 的 bug)
+  const masterQsIdx = baseUrl.indexOf('?')
+  if (masterQsIdx === -1) return absolute
+
+  const masterQs = baseUrl.slice(masterQsIdx + 1).split('#')[0]
+  if (!masterQs) return absolute
+
+  // 从 absolute 拆出 path / query / hash 三段 (按 URL spec: path?query#hash)
+  // 因为后续要插入 master query, 必须保证 ?query 在 #hash 之前
+  const queryIdx = absolute.indexOf('?')
+  const hashIdx = absolute.indexOf('#')
+  let absolutePath: string
+  let variantQs: string
+  let absHash: string
+  if (queryIdx >= 0 && (hashIdx < 0 || queryIdx < hashIdx)) {
+    // query 在 hash 前 (或无 hash): path / ?query / 可选 #hash
+    absolutePath = absolute.slice(0, queryIdx)
+    if (hashIdx > queryIdx) {
+      variantQs = absolute.slice(queryIdx + 1, hashIdx)
+      absHash = absolute.slice(hashIdx)
+    }
+    else {
+      variantQs = absolute.slice(queryIdx + 1)
+      absHash = ''
+    }
+  }
+  else if (hashIdx >= 0) {
+    // 只有 hash 没有 query
+    absolutePath = absolute.slice(0, hashIdx)
+    variantQs = ''
+    absHash = absolute.slice(hashIdx)
+  }
+  else {
+    absolutePath = absolute
+    variantQs = ''
+    absHash = ''
+  }
+
+  // 合并 query (URLSearchParams 优先, 缺则走 Map 实现)
+  let qs: string
+  if (typeof URLSearchParams !== 'undefined') {
+    const merged = new URLSearchParams(masterQs)
+    if (variantQs) {
+      for (const [k, v] of new URLSearchParams(variantQs)) {
+        if (!merged.has(k)) merged.set(k, v)
+      }
+    }
+    qs = merged.toString()
+  }
+  else {
+    qs = mergeQueryStringsByString(masterQs, variantQs)
+  }
+
+  return qs ? `${absolutePath}?${qs}${absHash}` : `${absolutePath}${absHash}`
+}
+
+/**
+ * 字符串版 URL 解析, 不依赖 URL 全局。
+ * 模式抄自 cache-video/url.ts::resolveByString, 详见 [[cache-video-url-global-gap]] memory。
+ * 行为与 WHATWG URL 一致: 绝对 URL 直接返回, 协议相对继承 base protocol, 相对路径
+ * 基于 base 所在目录拼接,处理 `.` / `..`。
+ *
+ * 注意: 这里不复用 base 的 ?query#hash — 留给上层 resolveRelativeUrl 单独合并。
+ * (cache-video 那边的实现会把 base 的 suffix 一并返回, m3u8 这里需要重新控制 query。)
+ */
+function resolveByString(ref: string, baseUrl: string): string {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return ref
+
+  if (ref.startsWith('//')) {
+    const protoEnd = baseUrl.indexOf('://')
+    if (protoEnd >= 0) return baseUrl.slice(0, protoEnd + 1) + ref
+    return ref
+  }
+
+  const m = baseUrl.match(/^([a-z][a-z0-9+.-]*:)\/\/([^/?#]*)([^?#]*)(.*)$/i)
+  if (!m) return ref
+
+  const scheme = m[1]
+  const authority = m[2]
+  const basePath = m[3] || '/'
+
+  let path: string
+  if (ref.startsWith('/')) {
+    path = normalizePath(ref)
+  }
+  else {
+    const lastSlash = basePath.lastIndexOf('/')
+    const dir = lastSlash >= 0 ? basePath.slice(0, lastSlash + 1) : '/'
+    path = normalizePath(dir + ref)
+  }
+
+  return scheme + '//' + authority + path
+}
+
+function normalizePath(p: string): string {
+  const leading = p.startsWith('/') ? '/' : ''
+  const parts = p.split('/').filter(s => s.length > 0)
+  const stack: string[] = []
+  for (const seg of parts) {
+    if (seg === '.') continue
+    if (seg === '..') {
+      if (stack.length > 0 && stack[stack.length - 1] !== '..') stack.pop()
+      else if (!leading) stack.push('..')
+      continue
+    }
+    stack.push(seg)
+  }
+  return leading + stack.join('/')
+}
+
+/**
+ * 字符串版 query 合并 (master 优先), 不依赖 URLSearchParams。
+ * 用 Map 保持 key 顺序与 master 一致 (URLSearchParams 也保持插入顺序, 行为对齐)。
+ */
+function mergeQueryStringsByString(masterQs: string, variantQs: string): string {
+  const merged = new Map<string, string>()
+  for (const pair of masterQs.split('&')) {
+    if (!pair) continue
+    const eqIdx = pair.indexOf('=')
+    if (eqIdx === -1) {
+      merged.set(safeDecode(pair), '')
+    }
+    else {
+      merged.set(safeDecode(pair.slice(0, eqIdx)), safeDecode(pair.slice(eqIdx + 1)))
+    }
+  }
+  if (variantQs) {
+    for (const pair of variantQs.split('&')) {
+      if (!pair) continue
+      const eqIdx = pair.indexOf('=')
+      const k = eqIdx === -1 ? safeDecode(pair) : safeDecode(pair.slice(0, eqIdx))
+      if (!merged.has(k)) {
+        const v = eqIdx === -1 ? '' : safeDecode(pair.slice(eqIdx + 1))
+        merged.set(k, v)
+      }
+    }
+  }
+  return [...merged.entries()].map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+}
+
+function safeDecode(s: string): string {
+  try { return decodeURIComponent(s) } catch { return s }
+}
+
+/**
+ * 把 /__proxy/<encoded upstream> 反解出原始 upstream URL。
+ * H5 dev 时 upstream 经过 proxyResourceUrl 包了一层, 需要这步拿到真正的 hostname
+ * 给 isAdCdn 判定, 以及作为 baseUrl 给 defaultRewriteUri 解析相对路径。
+ */
+export function decodeProxyUrl(url: string): string {
+  if (!url.startsWith('/__proxy/')) return url
+  try {
+    return decodeURIComponent(url.slice('/__proxy/'.length))
+  }
+  catch {
+    return url
+  }
+}
+
+/**
+ * URL → 短 hash (用于 APP 端生成稳定的本地 m3u8 文件名)。
+ * 同一个 upstream URL 总是映射到同一个文件名, 重复 prep 自动覆盖, 不会无限增长 _doc/。
+ * 不要求密码学强度, 只是为了唯一性。
+ */
+export function hashUrl(url: string): string {
+  let h = 0
+  for (let i = 0; i < url.length; i++) {
+    h = ((h << 5) - h) + url.charCodeAt(i)
+    h |= 0
+  }
+  return Math.abs(h).toString(36).padStart(7, '0')
+}

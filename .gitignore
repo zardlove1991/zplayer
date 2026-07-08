@@ -5,8 +5,3 @@ dist/
 *.local
 .DS_Store
 .gstack/
-haoyong-reader_2.9.9/
-haoyong-polymerize_1.5.0/
-
-# 付费 UTS 投屏插件（授权绑定账号，不入公开仓库，需自行从 DCloud 市场安装）
-src/uni_modules/lizhao-cast-screen/
