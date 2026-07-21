@@ -209,9 +209,10 @@ ensureM3u8ToolsShared()
 /**
  * 自定义 HLS.js pLoader 字符串类定义。
  *
- * yb-video iframe (video.html) 与 player page 同 webview, 共享 window globals。
- * iframe 收到 hlsConfig 后, parseHlsConfig 用 (new Function(`return ${str}`))()
- * 求值得到真正的 class, hls.js 在 playlist 请求时实例化并调用 load()。
+ * yb-video 的 renderjs 模块与 player page 共享同一个 webview (renderjs 跑在
+ * webview 的 JS 上下文里, hls.js 也在这里)。renderjs 收到 hlsConfig 后,
+ * parseHlsConfig 用 (new Function(`return ${str}`))() 求值得到真正的 class,
+ * hls.js 在 playlist 请求时实例化并调用 load()。
  *
  * 行为:
  *   - text responseType (master / variant) → fetch + stripM3u8Ads + URI rewrite
@@ -222,67 +223,244 @@ ensureM3u8ToolsShared()
  * (2026-06-30 实测, _doc/m3u8/<hash>/v0_xxx.m3u8 写文件 5s 超时 fire, 整个 prep fail)。
  * 此方案零文件写入, ad-strip 在 hls.js 请求 playlist 时即时跑。
  *
- * 字符串用 IIFE 包一层: 让辅助函数 encodeUtf16 与 class 共享闭包, 避免污染 iframe
- * 全局 (Hls.DefaultConfig.loader / window.* 都不动)。
+ * === 必须自包含, 不能依赖 window.__zplayerM3u8Tools ===
+ * player page 的 <script setup> 跑在 uni-app 的"逻辑层"(JSCore/V8 isolate),
+ * 没有 window 全局; ensureM3u8ToolsShared() 在 APP 端 typeof window === 'undefined'
+ * 直接 return, 永远不会把工具挂到 webview 的 window 上。
+ * pLoader 字符串被 renderjs (new Function) 求值后在 webview 里跑, 它看到的
+ * window.__zplayerM3u8Tools 永远是 undefined → 走 super.load() → ad-strip 失效。
+ * 所以这里把 stripM3u8Ads / resolveRelativeUrl / defaultRewriteUri / isAdCdn /
+ * extractHostname 全部内联, pLoader 完全自给自足, 不读外部全局。
+ * (算法与 src/utils/m3u8-ad-strip/index.ts 保持一致, 改那边记得同步改这里。)
+ *
+ * === onSuccess 的 data 必须是 string, 不能是 ArrayBuffer ===
+ * 项目锁定 hls.js 0.7.6, playlist loadsuccess 直接 `e.data.indexOf("#EXTM3U")`,
+ * ArrayBuffer 没 indexOf → TypeError → .catch → onError → hls.js 静默回退默认
+ * XHR loader 拉到带广告的原 playlist → "视频能放但广告照播"。
+ * 直接传 string 即可 (见 [[app-ploader-hls-0-7-6-data-string]] memory)。
  */
 const APP_PLOADER_STRING = `(function () {
-  function encodeUtf16(s) {
-    if (typeof TextEncoder !== 'undefined') {
-      return new TextEncoder().encode(s).buffer
-    }
-    var buf = new ArrayBuffer(s.length * 2)
-    var view = new Uint16Array(buf)
-    for (var i = 0; i < s.length; i++) view[i] = s.charCodeAt(i)
-    return buf
+  function extractHostname(url) {
+    if (!url) return ''
+    var m = url.match(/^[a-z][a-z0-9+.-]*:\\/\\/([^/?#]*)/i)
+    if (!m) return ''
+    var authority = m[1]
+    var atIdx = authority.lastIndexOf('@')
+    var hostPart = atIdx >= 0 ? authority.slice(atIdx + 1) : authority
+    var colonIdx = hostPart.indexOf(':')
+    return colonIdx >= 0 ? hostPart.slice(0, colonIdx) : hostPart
   }
-  return class extends Hls.DefaultConfig.loader {
+  function isAdCdn(hostname) {
+    return /feifei|ffzy/.test(hostname)
+  }
+  // WHATWG URL Parser 不继承 base 的 query (与 RFC 3986 §5.3 不同),
+  // ffzy 系 master 的 sign= 等鉴权 token 在 variant m3u8 / segment 上必须显式合并。
+  // webview 有 URL / URLSearchParams 全局, 直接用, 不需要字符串降级。
+  function resolveRelativeUrl(ref, baseUrl) {
+    var trimmedRef = (ref || '').trim()
+    if (!trimmedRef) return ref
+    var absolute
+    try { absolute = new URL(trimmedRef, baseUrl).toString() }
+    catch (e) { return ref }
+    var masterQsIdx = baseUrl.indexOf('?')
+    if (masterQsIdx === -1) return absolute
+    var masterQs = baseUrl.slice(masterQsIdx + 1).split('#')[0]
+    if (!masterQs) return absolute
+    var queryIdx = absolute.indexOf('?')
+    var hashIdx = absolute.indexOf('#')
+    var absolutePath, variantQs, absHash
+    if (queryIdx >= 0 && (hashIdx < 0 || queryIdx < hashIdx)) {
+      absolutePath = absolute.slice(0, queryIdx)
+      if (hashIdx > queryIdx) { variantQs = absolute.slice(queryIdx + 1, hashIdx); absHash = absolute.slice(hashIdx) }
+      else { variantQs = absolute.slice(queryIdx + 1); absHash = '' }
+    } else if (hashIdx >= 0) {
+      absolutePath = absolute.slice(0, hashIdx); variantQs = ''; absHash = absolute.slice(hashIdx)
+    } else {
+      absolutePath = absolute; variantQs = ''; absHash = ''
+    }
+    var merged = new URLSearchParams(masterQs)
+    if (variantQs) {
+      new URLSearchParams(variantQs).forEach(function (v, k) {
+        if (!merged.has(k)) merged.set(k, v)
+      })
+    }
+    var qs = merged.toString()
+    return qs ? absolutePath + '?' + qs + absHash : absolutePath + absHash
+  }
+  // APP webview 不走 /__proxy/ (proxyUrl 在 APP 端原样返回), rewriteUri 只做绝对化。
+  function defaultRewriteUri(line, baseUrl) {
+    var t = (line || '').trim()
+    if (!t || t.charAt(0) === '#') return line
+    return resolveRelativeUrl(t, baseUrl)
+  }
+  function stripM3u8Ads(text, opts) {
+    var baseUrl = opts.baseUrl
+    var hostname = opts.hostname
+    var rewriteUri = opts.rewriteUri
+    var logTag = opts.logTag || 'm3u8-ad-strip'
+    if (!isAdCdn(hostname)) {
+      return text.split('\\n').map(rewriteUri).join('\\n')
+    }
+    var lines = text.split('\\n')
+    var out = []
+    var firstDiscSeen = false
+    var pendingAd = false
+    var adBuffer = []
+    var adDur = 0
+    var strippedTotal = 0
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i]
+      var trimmed = line.trim()
+      if (trimmed === '#EXT-X-DISCONTINUITY') {
+        if (!firstDiscSeen) { firstDiscSeen = true; out.push(line); continue }
+        if (!pendingAd) { pendingAd = true; adBuffer = []; adDur = 0 }
+        else {
+          var segCount = 0
+          for (var j = 0; j < adBuffer.length; j++) {
+            var b = adBuffer[j].trim()
+            if (b && b.charAt(0) !== '#') segCount++
+          }
+          if (segCount > 0 && segCount <= 10 && adDur <= 60) strippedTotal += segCount
+          else for (var k = 0; k < adBuffer.length; k++) out.push(adBuffer[k])
+          pendingAd = false; adBuffer = []
+        }
+        continue
+      }
+      if (pendingAd) {
+        adBuffer.push(line)
+        var em = trimmed.match(/^#EXTINF:([0-9.]+)/)
+        if (em) adDur += parseFloat(em[1])
+        continue
+      }
+      out.push(rewriteUri(line))
+    }
+    if (pendingAd) {
+      console.log('[' + logTag + '] unpaired #EXT-X-DISCONTINUITY at end of ' + baseUrl.split('/').pop() + ', skipping strip')
+      return lines.map(rewriteUri).join('\\n')
+    }
+    if (strippedTotal > 0) {
+      var short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
+      console.log('[' + logTag + '] removed ' + strippedTotal + ' ad segments from ' + short)
+    }
+    return out.join('\\n')
+  }
+  // hls.js 0.7.6 通过 new a.pLoader(a) / new a.loader(a) 实例化 loader, 实际
+  // 只调用实例的 load() / abort() 两个方法 (源码 grep loader.prototype 0 次, 无
+  // instanceof 检查), 所以不强制继承 Hls.DefaultConfig.loader。
+  //
+  // 写普通类: 完全避开 class extends Hls.DefaultConfig.loader 求值时 Hls 在
+  // renderjs new Function 作用域里的潜在 ReferenceError。fallback 用 default loader
+  // 实例化兜底非 playlist 请求 (.ts 段)。
+  var DefaultLoader = (typeof Hls !== 'undefined' && Hls.DefaultConfig && Hls.DefaultConfig.loader)
+    || (typeof window !== 'undefined' && window.Hls && window.Hls.DefaultConfig && window.Hls.DefaultConfig.loader)
+  return class {
     constructor(config) {
-      super(config)
-      this._ac = null
+      this._xhr = null
+      this._cfg = config
     }
     load(context, config, callbacks) {
-      // renderjs 是独立 V8 isolate, 没有 window 全局; 用 globalThis 兜底
-      // 保证 webview / renderjs / worker 任意上下文都能拿到工具集。
-      var G = (typeof window !== 'undefined') ? window : globalThis
-      var T = G.__zplayerM3u8Tools
-      if (!T || context.responseType !== 'text') {
-        return super.load(context, config, callbacks)
+      // hls.js 0.7.6 playlist load 时 context.responseType 是 "" (空字符串),
+      // 段请求 (.ts / .aac) 才是 "arraybuffer"。这里只把 arraybuffer (明确非文本)
+      // 当成段请求兜底, 其他 ('', 'text', undefined) 全部走 fetch + strip。
+      if (context.responseType === 'arraybuffer') {
+        console.log('[app-pLoader] non-playlist passthrough:', context.url)
+        if (DefaultLoader) {
+          var fb = new DefaultLoader(this._cfg || config)
+          fb.load(context, config, callbacks)
+          return
+        }
+        callbacks.onError({
+          code: 0,
+          text: 'app-pLoader: no default loader available for non-playlist',
+        }, {}, context)
+        return
       }
-      var ac = (typeof AbortController !== 'undefined') ? new AbortController() : null
-      this._ac = ac
-      var proxyUrlFn = T.proxyUrl || function (u) { return u }
-      var fetchUrl = proxyUrlFn(context.url)
-      fetch(fetchUrl, ac ? { signal: ac.signal } : {})
-        .then(function (r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status)
-          return r.text()
-        })
-        .then(function (text) {
-          var hostname = T.extractHostname(context.url)
-          var stripped = T.stripM3u8Ads(text, {
-            baseUrl: context.url,
-            hostname: hostname,
-            rewriteUri: function (l) {
-              return T.defaultRewriteUri(l, context.url, proxyUrlFn)
-            },
-            logTag: 'app-pLoader',
-          })
-          return encodeUtf16(stripped)
-        })
-        .then(function (data) {
-          callbacks.onSuccess({ url: context.url, data: data }, context, null)
-        })
-        .catch(function (err) {
-          if (err && err.name === 'AbortError') return
+      console.log('[app-pLoader] load playlist:', context.url)
+      var self = this
+      // 用 XHR 而不是 fetch: APP 老 webview (尤其 Android 5/6 系统 webview)
+      // 不一定有 fetch, fetch 不存在时调 fetch(url) 直接抛 ReferenceError,
+      // .catch → onError → hls.js startLoad() 重试同一个 pLoader → 死循环
+      // (用户日志表现为 "卡着不动")。XHR 是 APP webview 100% 可用的。
+      var xhr = new XMLHttpRequest()
+      self._xhr = xhr
+      try {
+        xhr.open('GET', context.url, true)
+        // responseType 必须 '' 或 'text' 才能拿到 responseText (string);
+        // hls.js 0.7.6 loadsuccess 直接 e.data.indexOf("#EXTM3U"),
+        // 必须 string (见 [[app-ploader-hls-0-7-6-data-string]])。
+        xhr.responseType = ''
+      } catch (openErr) {
+        console.log('[app-pLoader] xhr.open failed:', String(openErr && openErr.message || openErr))
+        callbacks.onError({
+          code: 0,
+          text: 'xhr.open failed: ' + String(openErr && openErr.message || openErr),
+        }, {}, context)
+        return
+      }
+      xhr.onload = function () {
+        if (xhr.readyState !== 4) return
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            var text = xhr.responseText
+            var hostname = extractHostname(context.url)
+            var stripped = stripM3u8Ads(text, {
+              baseUrl: context.url,
+              hostname: hostname,
+              rewriteUri: function (l) { return defaultRewriteUri(l, context.url) },
+              logTag: 'app-pLoader',
+            })
+            // hls.js 0.7.6 XhrLoader 调 callbacks.onSuccess(event, stats, context)
+            // (源码: callbacks.onSuccess(d,i,a)), loadsuccess 内部读 r.frag + a.type,
+            // 第三个参数必须是 loader context, 传 null 会抛 "Cannot read property
+            // 'frag' / 'type' of null"。
+            callbacks.onSuccess({ url: context.url, data: stripped }, {}, context)
+          } catch (parseErr) {
+            console.log('[app-pLoader] parse err:', String(parseErr && parseErr.message || parseErr))
+            callbacks.onError({
+              code: 0,
+              text: 'parse err: ' + String(parseErr && parseErr.message || parseErr),
+            }, {}, context)
+          }
+        } else {
+          console.log('[app-pLoader] HTTP', xhr.status, context.url)
           callbacks.onError({
-            code: 0,
-            text: String((err && err.message) || err),
-          }, context, null)
-        })
+            code: xhr.status || 0,
+            text: 'HTTP ' + xhr.status,
+          }, {}, context)
+        }
+      }
+      xhr.onerror = function () {
+        console.log('[app-pLoader] xhr onerror', context.url)
+        callbacks.onError({
+          code: 0,
+          text: 'xhr network error',
+        }, {}, context)
+      }
+      xhr.ontimeout = function () {
+        console.log('[app-pLoader] xhr ontimeout', context.url)
+        callbacks.onError({
+          code: 0,
+          text: 'xhr timeout',
+        }, {}, context)
+      }
+      try {
+        xhr.send()
+      } catch (sendErr) {
+        console.log('[app-pLoader] xhr.send failed:', String(sendErr && sendErr.message || sendErr))
+        callbacks.onError({
+          code: 0,
+          text: 'xhr.send failed: ' + String(sendErr && sendErr.message || sendErr),
+        }, {}, context)
+      }
     }
     abort() {
-      if (this._ac) { this._ac.abort(); this._ac = null }
-      super.abort()
+      if (this._xhr) {
+        try { this._xhr.abort() } catch (e) {}
+        this._xhr = null
+      }
+    }
+    destroy() {
+      this.abort()
     }
   }
 })()`
@@ -363,7 +541,7 @@ async function stripMasterPlaylistH5(masterText: string, baseUrl: string): Promi
       return { lineIdx: vp.lineIdx, blobUrl, ok: true }
     }
     catch (e: any) {
-      uni.showToast({ title: `variant 抓失败: ${e?.message?.slice(0, 20) || e}`, icon: 'none', duration: 2500 })
+      console.log('[player ad-strip][variant 抓失败]', e?.message || e)
       return { lineIdx: vp.lineIdx, blobUrl: proxyUrl(vp.url), ok: false }
     }
   }))
@@ -377,7 +555,7 @@ async function stripMasterPlaylistH5(masterText: string, baseUrl: string): Promi
 
   const okCount = variantResults.filter(r => r.ok).length
   if (variantResults.length > 0) {
-    uni.showToast({ title: `H5 stripped ${okCount}/${variantResults.length} variants`, icon: okCount > 0 ? 'success' : 'none', duration: 2500 })
+    console.log(`[player ad-strip][H5 stripped ${okCount}/${variantResults.length} variants]`)
   }
   return out.join('\n')
 }
@@ -399,7 +577,7 @@ async function prepareSrc(originalUrl: string) {
   // 0. 入口检测 — 第一次 immediate:true 调用 originalUrl 是空, 跳过。
   //    第二次 (resolveAndPlay 设置 playUrl 后) 才显示。
   if (originalUrl) {
-    uni.showToast({ title: `prep: ${originalUrl.slice(0, 50)}`, icon: 'none', duration: 2000 })
+    console.log('[m3u8][prep]', originalUrl)
   }
 
   // 1. 清旧 Blob (master + 所有 variant)
@@ -427,18 +605,14 @@ async function prepareSrc(originalUrl: string) {
       const m = upstreamUrl.match(/^(?:https?:)?\/\/([^\/\?#:]+)/i)
       if (m) host = m[1]
     }
-    uni.showToast({
-      title: `非ffzy: ${host || upstreamUrl.slice(0, 35)}`,
-      icon: 'none',
-      duration: 3000,
-    })
+    console.log('[m3u8][非ffzy]', host || upstreamUrl.slice(0, 35))
     preparedSrc.value = originalUrl
     return
   }
 
   // 4. 非 m3u8 (理论上 feifei / ffzy 只发 m3u8, 但兜底) → 透传
   if (!/\.m3u8($|\?)/i.test(originalUrl)) {
-    uni.showToast({ title: `非m3u8: ${originalUrl.slice(0, 40)}`, icon: 'none', duration: 3000 })
+    console.log('[m3u8][非m3u8]', originalUrl.slice(0, 40))
     preparedSrc.value = originalUrl
     return
   }
@@ -475,7 +649,7 @@ async function prepareSrc(originalUrl: string) {
     preparedSrc.value = currentBlobUrl
   }
   catch (e: any) {
-    uni.showToast({ title: `H5 prep 失败: ${e?.message?.slice(0, 20) || e}`, icon: 'none', duration: 2500 })
+    console.log('[player ad-strip][H5 prep 失败]', e?.message || e)
     preparedSrc.value = originalUrl
   }
   // #endif
@@ -491,7 +665,6 @@ async function prepareSrc(originalUrl: string) {
   //      直接打上游 CDN (APP webview 无 CORS 限制), 不需要 prep。
   // #ifdef APP-VUE
   console.log('[m3u8][app pass-through]', upstreamUrl)
-  uni.showToast({ title: 'app pLoader 接管', icon: 'none', duration: 1500 })
   preparedSrc.value = upstreamUrl
   // #endif
 }

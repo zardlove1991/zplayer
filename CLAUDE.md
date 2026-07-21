@@ -491,3 +491,71 @@ grep -E "catchup|playback" /tmp/playback.xml | head -5
 **示例 case**（2026-06-27）：用户反驳"之前确实看到过"。查证后是当前 uncommitted 改动才加的 `playProgramAt`，项目历史里没有。但**TV Box 类 APP** 确实普遍支持回看，**支持 catchup-source 的 m3u 源**确实能配合 hls.js 做到。**我之前给绝对结论太快**，应该先让用户验证 m3u 头和 XMLTV，再下结论。
 
 **最重要的提醒**：**不要在没看到 m3u 头和 XMLTV 内容前下掉 `playProgramAt` 过去分支**。先跑上面的诊断命令，看到底能不能做。
+
+### APP m3u8 ad-strip pLoader：5 个连锁 bug 叠加让广告永远过滤不掉（2026-07-21）
+
+**症状**：H5 端 feifei/ffzy 系 CDN 广告能过滤（playUrl 走 prep 路径：fetch + strip + Blob URL）。APP 端同样 URL 广告照播，且 console 只有 `[m3u8][app pass-through]` 一行，没有 `[app-pLoader]` 任何日志。
+
+**修复链路**：`src/pages-sub/player/index.vue::APP_PLOADER_STRING`（hls.js 0.7.6 custom pLoader，IIFE 字符串经 renderjs `new Function('return '+str)()` 求值后实例化）。
+
+**5 个 bug，按发现顺序**：
+
+1. **`window.__zplayerM3u8Tools` 永远拿不到**
+   - `<script setup>` 跑在 uni-app **逻辑层**（JSCore/V8 isolate，**无 `window`**），`ensureM3u8ToolsShared()` 在 APP 端 `typeof window === 'undefined'` 直接 return。
+   - pLoader 跑在 **renderjs webview**，读 `window.__zplayerM3u8Tools` 永远是 `undefined` → 走 `super.load()` 默认 XHR loader → ad-strip 失效。
+   - **修复**：把 `stripM3u8Ads` / `resolveRelativeUrl` / `defaultRewriteUri` / `isAdCdn` / `extractHostname` 全部内联进 IIFE 字符串，pLoader 完全自给自足。
+
+2. **`encodeUtf16` 返回 ArrayBuffer，hls.js 0.7.6 要 string**
+   - 0.7.6 `loadsuccess` 直接 `e.data.indexOf("#EXTM3U")` + `parseLevelPlaylist(string)`。ArrayBuffer 没 indexOf → TypeError → `.catch` → `onError` → `hls.js startLoad()` 重试 → 静默回退默认 XHR loader → 视频能放但广告照播。
+   - **修复**：`callbacks.onSuccess({ url, data: stripped }, ...)` 直接传 string，删 `encodeUtf16`。
+
+3. **`class extends Hls.DefaultConfig.loader` 在 renderjs `new Function` 作用域里 Hls 可能未定义**
+   - renderjs 是 ES Module（`type="module"`），`new Function('return ' + str)()` 创建的 classic 函数作用域对 `Hls` 裸标识符的解析跟 `window.Hls` 不一定一致（不同 JS 引擎 / webview 版本边界条件微妙）。如果 `Hls` 解析失败，parseHlsConfig throw 被 evalJS 链路吞掉，`config.pLoader` 一直是字符串 → hls.js 走 default loader。
+   - **修复**：grep hls.js 0.7.6 源码确认 loader 实例只被调用 `load()` + `abort()` 两个方法（`loader.prototype` 0 次，无 instanceof 检查）→ 改用普通 `class { ... }`，不继承。段请求（`responseType==='arraybuffer'`）走 `new DefaultLoader(cfg).load(...)` 兜底。
+
+4. **`responseType !== 'text'` 把所有 playlist 错认为段**
+   - 以为 playlist 是 `'text'`，实际 hls.js 0.7.6 给 playlist 传的 `responseType = ""`（空字符串），片段才是 `'arraybuffer'`。源码：`t.responseType = ""` 在 playlist load 路径。
+   - **症状**：pLoader 跑起来后日志全是 `[app-pLoader] non-playlist passthrough: .../index.m3u8` / `.../mixed.m3u8`，fetch 一次都不发起。
+   - **修复**：判断条件从 `!== 'text'` 改成 `=== 'arraybuffer'`，只把 arraybuffer 当段请求。
+
+5. **fetch 在 APP 老 webview 不存在 → 死循环卡住**
+   - H5 prep 用 `fetch` 是 OK 的（H5 真 Chrome），APP renderjs 的 webview（尤其 Android 5/6 系统 webview、国产 ROM 自带 webview）**不一定有 `fetch`**。`fetch(url)` 直接抛 ReferenceError → `.catch` → `onError` → `hls.js startLoad()` 重试同一个 pLoader → 死循环。
+   - **症状**：console 出现 `[app-pLoader] load playlist: <url>` 后卡着不动，无后续日志，无 error toast。
+   - **修复**：改用 **XMLHttpRequest**（APP webview 100% 有）。`xhr.open` / `xhr.send` 都包 try/catch，任何失败转 onError，绝不抛。
+
+6. **`callbacks.onSuccess(event, stats, context)` 第三个参数传 null → "type of null"**
+   - hls.js 0.7.6 `loadsuccess(e, t, r)` 第三参数是 loader context（`a = r.frag; this.loaders[a.type] = void 0`）。我之前传 `null` → `a = null.frag` → `a.type` 抛 "Cannot read property 'type' of null"。XhrLoader 调的也是 `callbacks.onSuccess(d, i, a)`。
+   - **症状**：`[app-pLoader] parse err: Cannot read property 'type' of null`。
+   - **修复**：所有 8 处 callback 调用改成 `(event, {}, context)`。stats 传空对象（hls.js 不强依赖字段），context 必传。
+
+7. **IIFE 字符串内注释里的反引号会把模板字面量提前闭合**
+   - 在 template literal 里写 `// hls.js 调 \`new a.pLoader(a)\`` 这种代码格式标记，反引号会闭合外层 template literal → 构建出来的字符串被截断 → parseHlsConfig 收到的是半截字符串 → 求值失败。
+   - **修复**：所有 IIFE 字符串内的注释去掉反引号。验证方法：`awk 'NR==242,/^\/\/ #endif/' 文件 | grep -c '\`'` 必须正好 2（开 + 闭）。
+
+**核心教训（这一类问题的通用排查顺序）**：
+
+1. **真机 console 必须加诊断日志**（`[app-pLoader] load playlist: <url>`），跑出 log 才能区分"pLoader 没实例化" vs "pLoader 跑起来了但行为不对"。本文 6 个 bug，前 4 个是"pLoader 没跑"，第 5 个是"跑了但卡死"，第 6 个是"跑了但 throw"，第 7 个是"IIFE 求值就失败"——每种症状对应不同修复点。
+2. **断言 simulator 能复现但不能盲信**。node 端 mock Hls + XHR 的测试通过 ≠ APP webview 实际行为（fetch 存在性、module/classic scope、`new Function` 闭包等都有差异）。**最后一道防线是真机 console 日志**，必须把所有分支都打日志。
+3. **hls.js 0.7.6 几个反直觉点必须查源码确认**：
+   - `loader` / `fLoader` / `pLoader` 三字段并存，pLoader 优先级最高，但只有它被定义时用。
+   - playlist load 用 `t.responseType = ""`，**不是** `'text'`。
+   - `callbacks.onSuccess(d, i, a)` 三参数是 `(event, stats, context)`，context 必传。
+   - hls.js 0.7.6 playlist data **必须是 string**（`e.data.indexOf("#EXTM3U")`），不能用 ArrayBuffer + TextDecoder（那是 1.x+ 路径）。
+
+**诊断命令**（下次再怀疑时跑）：
+
+```bash
+# 1. 确认 hls.js 版本 + 关键源码片段
+node -e "const s=require('fs').readFileSync('src/uni_modules/yingbing-video/static/html/js/hls.min.js','utf8'); console.log('version:', s.match(/\d+\.\d+\.\d+/)[0]); console.log('pLoader refs:', (s.match(/pLoader/g)||[]).length); console.log('DefaultConfig.loader prototype refs:', (s.match(/loader\.prototype/g)||[]).length);"
+
+# 2. 找 playlist load 路径里 responseType 实际值
+node -e "const s=require('fs').readFileSync('src/uni_modules/yingbing-video/static/html/js/hls.min.js','utf8'); const idx=s.indexOf('t.responseType'); console.log(s.slice(idx, idx+100));"
+
+# 3. 找 onSuccess 的真实调用签名
+node -e "const s=require('fs').readFileSync('src/uni_modules/yingbing-video/static/html/js/hls.min.js','utf8'); const idx=s.indexOf('callbacks.onSuccess(d'); console.log(s.slice(idx, idx+100));"
+
+# 4. 验证 IIFE 模板字面量内没有多余反引号
+awk 'NR==242,/^\/\/ #endif/' src/pages-sub/player/index.vue | grep -c '`'  # 必须正好 2
+```
+
+**示例 case**（2026-07-21）：用户报 APP 端 feifei/ffzy 广告过滤失效。最初的"修复"只调对了 string 类型 + 把工具函数内联，但漏了 5 个隐性 bug。每次修一个用户都同步一次真机验证（同步耗时 1-2 分钟），靠 console 日志精确定位下一个 bug。**如果一开始就把所有诊断日志加齐（`load playlist` / `non-playlist passthrough` / `parse err` / `xhr open failed` / `HTTP <status>` 等），可以一次把所有路径都验完，省 4-5 轮往返**。
