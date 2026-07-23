@@ -1,0 +1,260 @@
+/**
+ * m3u8 广告过滤 pLoader 字符串生成器（H5 + APP 双端统一）。
+ *
+ * 产出一段 IIFE 字符串, 经 yb-video 的 parseHlsConfig 用 new Function 求值后, 作为
+ * hls.js 的 custom pLoader。hls.js 请求 playlist (master/variant) 时实例化并调用 load(),
+ * 内部即时跑 stripM3u8Ads + URI 重写, 零文件写入。
+ *
+ * === 双端差异仅在一个 proxyPrefix 参数 ===
+ *   APP: proxyPrefix = ''            (webview 无 CORS, URL 原样直连 CDN)
+ *   H5:  proxyPrefix = '/__proxy/'   (iframe 必须 vite proxy 绕 CORS)
+ *
+ * === 必须自包含, 不能 import 也不能读外部全局 ===
+ * player page 的 <script setup> 跑在 uni-app 逻辑层 (JSCore/V8 isolate, 无 window);
+ * pLoader 字符串被 renderjs / iframe 的 new Function 求值后在 webview 里跑, 它看不到
+ * 父页 import 的任何模块。所以 stripM3u8Ads / resolveRelativeUrl 等工具全部内联,
+ * 算法与 src/utils/m3u8-ad-strip/index.ts 保持一致 (改那边记得同步改这里)。
+ *
+ * === 与 vite.config.ts::rewriteM3U8Text 的关系 (H5 dev 双重处理) ===
+ * H5 dev 时, 所有 m3u8 经 /__proxy/ 转发, vite proxy 的 rewriteM3U8Text 已经做了
+ * strip + URI 重写 (包 /__proxy/)。pLoader 拿到的是已处理文本, 必须幂等:
+ *   - stripM3u8Ads 算法本身幂等 (已 strip 的再过一次只剩首个 disc, 不触发广告逻辑 = no-op)
+ *   - defaultRewriteUri 加幂等守卫: URL 已是 PROXY_PREFIX 形式则原样返回, 避免双重前缀
+ * H5 build (无 dev server) 和 APP 是首次处理, pLoader 发挥完整作用。
+ *
+ * === onSuccess 的 data 必须是 string (hls.js 0.7.6) ===
+ * 项目锁定 hls.js 0.7.6, playlist loadsuccess 直接 e.data.indexOf("#EXTM3U"),
+ * ArrayBuffer 没 indexOf → TypeError → 静默回退默认 XHR loader → 广告照播。直接传
+ * xhr.responseText (string)。
+ *
+ * === onSuccess 第三参数必须是 loader context, 不能是 null ===
+ * hls.js 0.7.6 loadsuccess 读 r.frag + a.type, 传 null 抛 "Cannot read property
+ * 'type' of null"。所有 callback 调用第三参数传 context, stats 传空对象。
+ *
+ * 完整设计见 docs/PLAYER-ADSTRIP-UNIFY-SPEC.md。
+ */
+
+export function buildPLoaderString(proxyPrefix: string): string {
+  return `(function () {
+  var PROXY_PREFIX = ${JSON.stringify(proxyPrefix)}
+
+  function extractHostname(url) {
+    if (!url) return ''
+    var m = url.match(/^[a-z][a-z0-9+.-]*:\\/\\/([^/?#]*)/i)
+    if (!m) return ''
+    var authority = m[1]
+    var atIdx = authority.lastIndexOf('@')
+    var hostPart = atIdx >= 0 ? authority.slice(atIdx + 1) : authority
+    var colonIdx = hostPart.indexOf(':')
+    return colonIdx >= 0 ? hostPart.slice(0, colonIdx) : hostPart
+  }
+  function isAdCdn(hostname) {
+    // feifei / ffzy 用同一个广告注入器 (广告时长组合 4.87/3.33/6.37/1.73/3.33, 见 stripM3u8Ads)。
+    return /feifei|ffzy/.test(hostname)
+  }
+  // 还原 PROXY_PREFIX + encodeURIComponent 包裹, 拿真实 URL (判 ad-CDN + 做 baseUrl)。
+  // APP 端 PROXY_PREFIX='' 直接原样返回。
+  // 关键: H5 的 context.url 是 /__proxy/<encoded>, 必须先 realUrlOf 还原才能正确判域 +
+  // 解析相对路径 (否则相对路径基于 localhost:5173 解析, 拼出不存在的地址)。
+  function realUrlOf(url) {
+    if (!PROXY_PREFIX) return url
+    if (url.indexOf(PROXY_PREFIX) === 0) {
+      try { return decodeURIComponent(url.slice(PROXY_PREFIX.length)) } catch (e) { return url }
+    }
+    return url
+  }
+  // 真实 URL → PROXY_PREFIX 包裹; APP 端原样返回。
+  function proxyWrap(url) {
+    return PROXY_PREFIX ? PROXY_PREFIX + encodeURIComponent(url) : url
+  }
+  // WHATWG URL Parser 不继承 base 的 query (与 RFC 3986 §5.3 不同),
+  // ffzy 系 master 的 sign= 等鉴权 token 在 variant m3u8 / segment 上必须显式合并。
+  function resolveRelativeUrl(ref, baseUrl) {
+    var trimmedRef = (ref || '').trim()
+    if (!trimmedRef) return ref
+    var absolute
+    try { absolute = new URL(trimmedRef, baseUrl).toString() }
+    catch (e) { return ref }
+    var masterQsIdx = baseUrl.indexOf('?')
+    if (masterQsIdx === -1) return absolute
+    var masterQs = baseUrl.slice(masterQsIdx + 1).split('#')[0]
+    if (!masterQs) return absolute
+    var queryIdx = absolute.indexOf('?')
+    var hashIdx = absolute.indexOf('#')
+    var absolutePath, variantQs, absHash
+    if (queryIdx >= 0 && (hashIdx < 0 || queryIdx < hashIdx)) {
+      absolutePath = absolute.slice(0, queryIdx)
+      if (hashIdx > queryIdx) { variantQs = absolute.slice(queryIdx + 1, hashIdx); absHash = absolute.slice(hashIdx) }
+      else { variantQs = absolute.slice(queryIdx + 1); absHash = '' }
+    } else if (hashIdx >= 0) {
+      absolutePath = absolute.slice(0, hashIdx); variantQs = ''; absHash = absolute.slice(hashIdx)
+    } else {
+      absolutePath = absolute; variantQs = ''; absHash = ''
+    }
+    var merged = new URLSearchParams(masterQs)
+    if (variantQs) {
+      new URLSearchParams(variantQs).forEach(function (v, k) {
+        if (!merged.has(k)) merged.set(k, v)
+      })
+    }
+    var qs = merged.toString()
+    return qs ? absolutePath + '?' + qs + absHash : absolutePath + absHash
+  }
+  // URI 重写: 相对路径 → 绝对 → proxyWrap。
+  // 幂等守卫: H5 dev 时 vite proxy 已经把 URI 包成 PROXY_PREFIX 形式, 这里原样返回,
+  // 避免 resolveRelativeUrl + proxyWrap 造成双重前缀 (与 utils/index.ts::defaultRewriteUri 一致)。
+  function defaultRewriteUri(line, baseUrl) {
+    var t = (line || '').trim()
+    if (!t || t.charAt(0) === '#') return line
+    if (PROXY_PREFIX && t.indexOf(PROXY_PREFIX) === 0) return t
+    return proxyWrap(resolveRelativeUrl(t, baseUrl))
+  }
+  // stripM3u8Ads: 按广告时长组合 (4.87/3.33/6.37/1.73/3.33) 精确匹配 strip。
+  // ffzy 的 DISC 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告 —— DISC 配对会误删正常
+  // segment。广告还可能跨多个 DISC (注入器在广告中间插 DISC)。只能按时长模式匹配。
+  // 算法幂等: strip 掉的段不会再出现, 再过一次 no-op。H5 dev (vite proxy) + pLoader 双重安全。
+  function stripM3u8Ads(text, opts) {
+    var baseUrl = opts.baseUrl
+    var hostname = opts.hostname
+    var rewriteUri = opts.rewriteUri
+    var logTag = opts.logTag || 'm3u8-ad-strip'
+    var lines = text.split('\\n')
+    if (!isAdCdn(hostname)) {
+      return lines.map(rewriteUri).join('\\n')
+    }
+    // 广告注入器时长组合 (feifei/ffzy 实测: 4.87/3.33/6.37/1.73/3.33, ~20s)
+    var AD_PATTERN = [4.87, 3.33, 6.37, 1.73, 3.33]
+    var TOLERANCE = 0.15
+    // 找所有 EXTINF 行索引
+    var extinfIdx = []
+    for (var ei = 0; ei < lines.length; ei++) {
+      if (/^#EXTINF:/.test(lines[ei].trim())) extinfIdx.push(ei)
+    }
+    // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
+    var stripSet = {}
+    var strippedTotal = 0
+    for (var i = 0; i <= extinfIdx.length - AD_PATTERN.length; i++) {
+      var durs = []
+      for (var j = 0; j < AD_PATTERN.length; j++) {
+        var em = lines[extinfIdx[i + j]].trim().match(/^#EXTINF:([0-9.]+)/)
+        durs.push(em ? parseFloat(em[1]) : 999)
+      }
+      var match = true
+      for (var jj = 0; jj < AD_PATTERN.length; jj++) {
+        if (Math.abs(durs[jj] - AD_PATTERN[jj]) >= TOLERANCE) { match = false; break }
+      }
+      if (match) {
+        for (var k = 0; k < AD_PATTERN.length; k++) {
+          stripSet[extinfIdx[i + k]] = true       // EXTINF 行
+          stripSet[extinfIdx[i + k] + 1] = true   // segment URL 行 (HLS: EXTINF 紧跟 URL)
+        }
+        strippedTotal += AD_PATTERN.length
+        i += AD_PATTERN.length - 1  // 跳过已匹配, 避免重叠
+      }
+    }
+    var out = []
+    for (var oi = 0; oi < lines.length; oi++) {
+      if (stripSet[oi]) continue
+      out.push(rewriteUri(lines[oi]))
+    }
+    if (strippedTotal > 0) {
+      var short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
+      console.log('[' + logTag + '] removed ' + strippedTotal + ' ad segments from ' + short)
+    } else {
+      console.warn('[' + logTag + '] 0 segments matched AD_PATTERN on ' + hostname + ', possible pattern drift')
+    }
+    return out.join('\\n')
+  }
+  // hls.js 0.7.6 通过 new a.pLoader(a) 实例化 loader, 实际只调用 load() / abort()
+  // 两个方法 (源码 grep loader.prototype 0 次, 无 instanceof 检查), 不强制继承。
+  // 写普通 class, 避开 class extends Hls.DefaultConfig.loader 求值时 Hls 在 renderjs
+  // new Function 作用域里的潜在 ReferenceError。段请求兜底用 default loader 实例。
+  var DefaultLoader = (typeof Hls !== 'undefined' && Hls.DefaultConfig && Hls.DefaultConfig.loader)
+    || (typeof window !== 'undefined' && window.Hls && window.Hls.DefaultConfig && window.Hls.DefaultConfig.loader)
+  return class {
+    constructor(config) {
+      this._xhr = null
+      this._cfg = config
+    }
+    load(context, config, callbacks) {
+      // hls.js 0.7.6 playlist load 时 context.responseType 是 "" (空字符串),
+      // 段请求 (.ts / .aac) 才是 "arraybuffer"。只把 arraybuffer 当段请求兜底,
+      // 其他 ('', 'text', undefined) 全部走 fetch + strip。
+      if (context.responseType === 'arraybuffer') {
+        console.log('[pLoader] non-playlist passthrough:', context.url)
+        if (DefaultLoader) {
+          var fb = new DefaultLoader(this._cfg || config)
+          fb.load(context, config, callbacks)
+          return
+        }
+        callbacks.onError({ code: 0, text: 'pLoader: no default loader available for non-playlist' }, {}, context)
+        return
+      }
+      console.log('[pLoader] load playlist:', context.url)
+      var self = this
+      // 用 XHR 而不是 fetch: APP 老 webview 不一定有 fetch, fetch 抛 ReferenceError →
+      // .catch → onError → hls.js startLoad() 重试同一个 pLoader → 死循环。
+      // XHR 是 APP webview 100% 可用的; H5 iframe 也用 XHR (同源 /__proxy/ 访问)。
+      var xhr = new XMLHttpRequest()
+      self._xhr = xhr
+      try {
+        xhr.open('GET', context.url, true)
+        // responseType '' / 'text' 才能拿 responseText (string); hls.js 0.7.6 要 string。
+        xhr.responseType = ''
+      } catch (openErr) {
+        console.log('[pLoader] xhr.open failed:', String(openErr && openErr.message || openErr))
+        callbacks.onError({ code: 0, text: 'xhr.open failed: ' + String(openErr && openErr.message || openErr) }, {}, context)
+        return
+      }
+      xhr.onload = function () {
+        if (xhr.readyState !== 4) return
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            var text = xhr.responseText
+            var realUrl = realUrlOf(context.url)
+            var hostname = extractHostname(realUrl)
+            var stripped = stripM3u8Ads(text, {
+              baseUrl: realUrl,
+              hostname: hostname,
+              rewriteUri: function (l) { return defaultRewriteUri(l, realUrl) },
+              logTag: 'pLoader',
+            })
+            // hls.js 0.7.6 XhrLoader 调 callbacks.onSuccess(event, stats, context),
+            // loadsuccess 内部读 r.frag + a.type, 第三参数必须是 loader context, 传 null 抛错。
+            callbacks.onSuccess({ url: context.url, data: stripped }, {}, context)
+          } catch (parseErr) {
+            console.log('[pLoader] parse err:', String(parseErr && parseErr.message || parseErr))
+            callbacks.onError({ code: 0, text: 'parse err: ' + String(parseErr && parseErr.message || parseErr) }, {}, context)
+          }
+        } else {
+          console.log('[pLoader] HTTP', xhr.status, context.url)
+          callbacks.onError({ code: xhr.status || 0, text: 'HTTP ' + xhr.status }, {}, context)
+        }
+      }
+      xhr.onerror = function () {
+        console.log('[pLoader] xhr onerror', context.url)
+        callbacks.onError({ code: 0, text: 'xhr network error' }, {}, context)
+      }
+      xhr.ontimeout = function () {
+        console.log('[pLoader] xhr ontimeout', context.url)
+        callbacks.onError({ code: 0, text: 'xhr timeout' }, {}, context)
+      }
+      try {
+        xhr.send()
+      } catch (sendErr) {
+        console.log('[pLoader] xhr.send failed:', String(sendErr && sendErr.message || sendErr))
+        callbacks.onError({ code: 0, text: 'xhr.send failed: ' + String(sendErr && sendErr.message || sendErr) }, {}, context)
+      }
+    }
+    abort() {
+      if (this._xhr) {
+        try { this._xhr.abort() } catch (e) {}
+        this._xhr = null
+      }
+    }
+    destroy() {
+      this.abort()
+    }
+  }
+})()`
+}

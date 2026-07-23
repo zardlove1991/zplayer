@@ -18,7 +18,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "verify:ploader": "node scripts/verify-ploader-parity.mjs"
   },
   "dependencies": {
     "@alova/adapter-uniapp": "^2.0.14",
