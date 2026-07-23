@@ -33,6 +33,7 @@ import {
   ensureDir,
   writeTextFile,
   removeDirRecursively,
+  cacheRoot,
 } from '@/utils/cache-video'
 
 // #ifdef APP-PLUS
@@ -61,8 +62,36 @@ export function useVideoCache() {
     return false
   }
 
+  /**
+   * 申请写公共存储权限（Android）。缓存根现在落在 `/storage/emulated/0/zplayer/下载`，
+   * 需 WRITE_EXTERNAL_STORAGE + 传统存储模式（targetSdk≤29 默认开启）。
+   * 已授权直接过；iOS / 非 Android 无需权限直接放行。
+   */
+  async function ensureStoragePermission(): Promise<boolean> {
+    // #ifdef APP-PLUS
+    if (plus.os.name !== 'Android') return true
+    return new Promise<boolean>((resolve) => {
+      plus.android.requestPermissions(
+        ['android.permission.WRITE_EXTERNAL_STORAGE'],
+        (e: any) => resolve((e.granted?.length ?? 0) > 0),
+        () => resolve(false),
+      )
+    })
+    // #endif
+    // #ifndef APP-PLUS
+    return true
+    // #endif
+  }
+
   async function download(input: DownloadInput): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (!isSupported()) return { ok: false, reason: '当前平台不支持视频缓存' }
+
+    // 公共存储目录需先拿到写权限，否则 ensureDir 会失败。
+    if (!(await ensureStoragePermission())) return { ok: false, reason: '未授予存储权限，无法缓存到手机目录' }
+
+    // 磁盘严重不足时直接拒绝（阈值由 store.diskCriticalBytes 控制）。
+    const diskBlock = await store.checkDiskBeforeDownload()
+    if (diskBlock) return { ok: false, reason: diskBlock }
 
     const existing = store.lookup(input.siteId, input.videoId, input.epKey)
     if (existing && (existing.status === 'downloading' || existing.status === 'completed')) {
@@ -91,6 +120,7 @@ export function useVideoCache() {
       lastAccessedAt: Date.now(),
     })
 
+    console.log(`[cache-dl] 开始下载 ${input.siteId}::${input.videoId}::${input.epKey} type=${detected}`)
     try {
       if (detected === 'm3u8') {
         await downloadM3U8(input)
@@ -102,6 +132,7 @@ export function useVideoCache() {
       return { ok: true }
     }
     catch (err) {
+      console.log(`[cache-dl] download 异常: ${(err as Error).message}`)
       const e = store.lookup(input.siteId, input.videoId, input.epKey)
       if (e) {
         e.status = 'partial'
@@ -123,7 +154,7 @@ export function useVideoCache() {
     if (parsed.segments.length === 0 || parsed.segments.length > 5000) throw new Error('段数异常')
 
     // 2. 创建目录
-    const dir = episodeDir(input.siteId, input.videoId, input.epKey, 'm3u8')
+    const dir = episodeDir(input.videoName, input.videoId, input.epIndex, input.epName)
     await ensureDir(dir)
     await ensureDir(`${dir}/segments`)
 
@@ -132,7 +163,7 @@ export function useVideoCache() {
       episodeKey: input.epKey,
       items: parsed.segments.map(seg => ({
         url: seg.uri,
-        destPath: m3u8SegmentPath(input.siteId, input.videoId, input.epKey, seg.index),
+        destPath: m3u8SegmentPath(input.videoName, input.videoId, input.epIndex, input.epName, seg.index),
       })),
       onProgress: (done, total, cachedBytes) => {
         const e = store.lookup(input.siteId, input.videoId, input.epKey)
@@ -144,12 +175,20 @@ export function useVideoCache() {
       },
     })
 
-    // 4. 写本地清单
-    const manifest = rewriteM3U8(parsed, i => `segments/${String(i).padStart(5, '0')}.ts`)
-    await writeTextFile(m3u8LocalManifestPath(input.siteId, input.videoId, input.epKey), manifest)
+    // 4. 写本地清单 —— segment 路径用拼接名 "segments00002.ts"(不带中间 /)。
+    //    实际下载的 ts 文件因 plus.io Entry.moveTo 在 Android 公共路径 + segments 子目录
+    //    的边缘 bug, 没有落到 EP182/segments/ 子目录, 而是被平铺到 EP182/ 目录,
+    //    文件名变成 "segments" + "00002.ts" 拼接的 segments00002.ts
+    //    (同时留下一个空的 segments/ 文件夹 —— ensureDir 成功了但 moveTo 没按预期放进去)。
+    //    manifest 引用同样的拼接名(相对 EP182/), 才能匹配到实际平铺的 ts。
+    //    理想修复是 queue.ts 的 moveTo(parent, newName), 但 plus.io 这条 bug 跨平台边缘,
+    //    先用拼接名兜底, 不去碰 moveTo。
+    const manifest = rewriteM3U8(parsed, i => `segments${String(i).padStart(5, '0')}.ts`)
+    await writeTextFile(m3u8LocalManifestPath(input.videoName, input.videoId, input.epIndex, input.epName), manifest)
 
     // 5. 标完成
     const e = store.lookup(input.siteId, input.videoId, input.epKey)
+    console.log(`[cache-dl] downloadM3U8 全部完成, lookup命中=${!!e} 标 completed (共 ${parsed.segments.length} 段)`)
     if (e) {
       e.status = 'completed'
       e.downloadedSegments = parsed.segments.length
@@ -171,7 +210,7 @@ export function useVideoCache() {
     if (refs.length > 200) throw new Error('引用资源过多 (>200)')
 
     // 2. 创建目录
-    const dir = episodeDir(input.siteId, input.videoId, input.epKey, 'html')
+    const dir = episodeDir(input.videoName, input.videoId, input.epIndex, input.epName)
     await ensureDir(dir)
     await ensureDir(`${dir}/_assets`)
 
@@ -182,7 +221,7 @@ export function useVideoCache() {
       urlMap[ref.absoluteUrl] = resolveAssetRelativePath(hash)
       return {
         url: ref.absoluteUrl,
-        destPath: htmlAssetPath(input.siteId, input.videoId, input.epKey, hash),
+        destPath: htmlAssetPath(input.videoName, input.videoId, input.epIndex, input.epName, hash),
       }
     })
 
@@ -197,7 +236,7 @@ export function useVideoCache() {
 
     // 4. 改写并写 index.html
     const rewritten = rewriteHtmlRefs(res.data, urlMap, input.playUrl)
-    await writeTextFile(htmlLocalIndexPath(input.siteId, input.videoId, input.epKey), rewritten)
+    await writeTextFile(htmlLocalIndexPath(input.videoName, input.videoId, input.epIndex, input.epName), rewritten)
 
     // 5. 标完成
     const e = store.lookup(input.siteId, input.videoId, input.epKey)
@@ -215,14 +254,25 @@ export function useVideoCache() {
   function removeOne(siteId: string, videoId: string, epKey: string): void {
     downloadQueue.cancel(epKey)
     const entry = store.lookup(siteId, videoId, epKey)
-    const dir = episodeDir(siteId, videoId, epKey, entry?.type || 'm3u8')
+    if (!entry) return
+    const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
     removeDirRecursively(dir)
     store.remove(siteId, videoId, epKey)
   }
 
   function clearAll(): void {
-    removeDirRecursively('_doc/zplayer-cache-video')
+    removeDirRecursively(cacheRoot())
     store.clearAll()
+  }
+
+  /**
+   * 清理 v1 旧缓存目录。幂等：removeDirRecursively 对不存在的目录 no-op，
+   * 首次删掉后再调只是一次快速失败的 FS 查询，无需持久化标记。
+   */
+  function cleanupLegacyCache(): void {
+    if (!isSupported()) return
+    // ponytail: v1 旧根，删净后即恒 no-op；几个版本后可整体移除
+    removeDirRecursively('_doc/zplayer-cache-video')
   }
 
   return {
@@ -231,6 +281,7 @@ export function useVideoCache() {
     cancel,
     removeOne,
     clearAll,
+    cleanupLegacyCache,
   }
 }
 

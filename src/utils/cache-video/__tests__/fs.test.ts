@@ -65,7 +65,7 @@ describe('cache-video/fs writeTextFile timeout', () => {
     }
     vi.stubGlobal('plus', {
       io: {
-        resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb(fakeEntry),
+        resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb({ getFile: (_n: string, _o: any, cb: any) => cb(fakeEntry) }),
       },
     })
 
@@ -92,7 +92,7 @@ describe('cache-video/fs writeTextFile timeout', () => {
     }
     vi.stubGlobal('plus', {
       io: {
-        resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb(fakeEntry),
+        resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb({ getFile: (_n: string, _o: any, cb: any) => cb(fakeEntry) }),
       },
     })
 

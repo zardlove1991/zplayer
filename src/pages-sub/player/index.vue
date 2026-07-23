@@ -189,6 +189,10 @@ const filmId = ref('');
 const filmName = ref('');
 const filmPic = ref('');
 const playFlag = ref('');
+// 缓存归属站点：从缓存页进入时由路由带入（那条缓存记录当初存在哪个站点下），
+// 详情页进入时为空 → 回退全局 currentSiteId。缓存查找必须用它，否则全局选中站点
+// 与缓存记录站点不一致时会 lookup 落空 → 误播在线地址。
+const routeSiteId = ref('');
 const playUrls = ref<string[]>([]);
 const playUrlNames = ref<string[]>([]);
 const currentIndex = ref(0);
@@ -251,9 +255,12 @@ onLoad((options: any) => {
   filmName.value = decodeURIComponent(options.name || '');
   filmPic.value = decodeURIComponent(options.pic || '');
   playFlag.value = decodeURIComponent(options.flag || '');
+  routeSiteId.value = decodeURIComponent(options.siteId || '');
   currentIndex.value = Number(options.index || 0);
+  // urls: JSON.stringify(['集名$播放地址', ...]) 经 encodeURIComponent 传入
+  const rawUrls = options.urls || '';
   try {
-    const raw = JSON.parse(decodeURIComponent(options.urls || '[]'));
+    const raw = JSON.parse(decodeURIComponent(rawUrls || '[]'));
     playUrls.value = raw;
     playUrlNames.value = raw.map((u: string) => {
       const parts = u.split('$');
@@ -281,7 +288,8 @@ async function resolveAndPlay(index: number, seek: number = 0) {
   hasResumed.value = false;
   hlsMuted.value = false;
 
-  const rawUrl = playUrls.value[index];
+  // 单集跳转（缓存页只传 1 个 URL，但 index 用的是 epIndex）时 index 可能超界，fallback 到首条
+  const rawUrl = playUrls.value[index] || playUrls.value[0];
   if (!rawUrl) {
     loading.value = false;
     return;
@@ -293,8 +301,8 @@ async function resolveAndPlay(index: number, seek: number = 0) {
     videoType.value = await detectVideoType(urlPart);
     // 补丁 #2:接入本地缓存 — 命中则用 file:// 路径,未命中用在线 URL
     const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value });
-    const playSource = cachedPlayer.resolve(
-      siteStore.currentSiteId || '',
+    const playSource = await cachedPlayer.resolve(
+      cacheSiteId(),
       filmId.value,
       epKey,
       urlPart,
@@ -303,6 +311,7 @@ async function resolveAndPlay(index: number, seek: number = 0) {
     // APP 端 proxyResourceUrl 原样返回 URL(uni.request 不经 vite),零影响
     playUrl.value = proxyResourceUrl(playSource.url);
     currentSource.value = playSource.source;
+    console.log(`[cache-play] 直链分支 source=${playSource.source} type=${videoType.value} playUrl=${playUrl.value.slice(0, 160)}`)
     if (videoType.value === 'hls') hlsMuted.value = true;
     return;
   }
@@ -324,14 +333,15 @@ async function resolveAndPlay(index: number, seek: number = 0) {
       videoType.value = await detectVideoType(resolved.url);
       // 补丁 #2:接入本地缓存 — 命中则用 file:// 路径,未命中用在线 URL
       const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value });
-      const playSource = cachedPlayer.resolve(
-        siteStore.currentSiteId || '',
+      const playSource = await cachedPlayer.resolve(
+        cacheSiteId(),
         filmId.value,
         epKey,
         finalUrl,
       );
       playUrl.value = playSource.url;
       currentSource.value = playSource.source;
+      console.log(`[cache-play] adapter分支 source=${playSource.source} type=${videoType.value} playUrl=${playUrl.value.slice(0, 160)}`)
       if (videoType.value === 'hls') hlsMuted.value = true;
     }
   } catch (e) {
@@ -453,8 +463,13 @@ function currentEpKey(): string {
   return deriveEpisodeKey({ epIndex: currentIndex.value, playFlag: playFlag.value })
 }
 
+/** 缓存归属站点：优先路由带入的 siteId（缓存页进入），否则全局当前站点。 */
+function cacheSiteId(): string {
+  return routeSiteId.value || siteStore.currentSiteId || ''
+}
+
 function cacheCurrentEntry() {
-  return cacheStore.lookup(siteStore.currentSiteId || '', filmId.value, currentEpKey())
+  return cacheStore.lookup(cacheSiteId(), filmId.value, currentEpKey())
 }
 
 const cacheCurrentIcon = computed(() => {
@@ -500,7 +515,7 @@ async function onCacheCurrent() {
     }
   }
   const result = await cache.download({
-    siteId: siteStore.currentSiteId || '',
+    siteId: cacheSiteId(),
     videoId: filmId.value,
     videoName: filmName.value,
     epIndex: currentIndex.value,
@@ -538,7 +553,7 @@ const cacheProgress = computed(() => {
 })
 
 function onCacheCancel() {
-  cache.cancel(siteStore.currentSiteId || '', filmId.value, currentEpKey())
+  cache.cancel(cacheSiteId(), filmId.value, currentEpKey())
 }
 </script>
 <style lang="scss" scoped>

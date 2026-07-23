@@ -4,6 +4,7 @@ import { useSiteStore } from '@/stores/site';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { pruneOrphans } from '@/utils/site-health';
+import { episodeDir } from '@/utils/cache-video/paths';
 
 onLaunch(() => {
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
@@ -37,15 +38,18 @@ async function reconcileVideoCacheOnBoot() {
     })
 
   for (const entry of Object.values(store.entries)) {
-    const dir = entry.type === 'm3u8'
-      ? `_doc/zplayer-cache-video/m3u8/${entry.siteId}/${entry.videoId}/${entry.key}`
-      : `_doc/zplayer-cache-video/html/${entry.siteId}/${entry.videoId}/${entry.key}`
+    // v2 扁平路径：<cacheRoot>/<剧名 (hash)>/EP<NN>-<集名>（m3u8 / html 同目录，文件名不冲突）
+    const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
     const exists = await checkDir(dir)
-    if (!exists && entry.status === 'completed') {
-      entry.status = 'corrupted'
-    }
-    else if (exists) {
+    console.log(`[cache-reconcile] ${entry.key} exists=${exists} status=${entry.status} dir=${dir}`)
+    if (exists) {
+      // 文件在：修复之前 reconcile 用 v1 旧路径误标 corrupted 的 entry
+      if (entry.status === 'corrupted') entry.status = 'completed'
       entry.lastAccessedAt = Date.now()
+    }
+    else if (entry.status === 'completed') {
+      // 文件确实不在：completed 降级 corrupted
+      entry.status = 'corrupted'
     }
   }
   store.updateQuotaWarning()

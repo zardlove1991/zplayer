@@ -3,7 +3,11 @@ import type { CachedEpisode } from '@/stores/video-cache'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { formatBytes } from '@/utils/cache'
 
-const props = defineProps<{ entry: CachedEpisode }>()
+const props = defineProps<{
+  entry: CachedEpisode
+  /** 档案编号，由父组件按 lastAccessedAt 倒序派生 ARCH-NNNN。 */
+  archiveNo: string
+}>()
 const emit = defineEmits<{
   (e: 'removed'): void
   (e: 'play', payload: {
@@ -21,17 +25,17 @@ const { removeOne } = useVideoCache()
 const statusMeta = computed(() => {
   switch (props.entry.status) {
     case 'completed':
-      return { label: '已缓存', tone: 'ok' }
+      return { label: 'CACHED', tone: 'ok' }
     case 'downloading':
-      return { label: '下载中', tone: 'busy' }
+      return { label: 'SYNCING', tone: 'busy' }
     case 'partial':
-      return { label: '部分', tone: 'warn' }
+      return { label: 'PARTIAL', tone: 'warn' }
     case 'corrupted':
-      return { label: '已损坏', tone: 'err' }
+      return { label: 'CORRUPT', tone: 'err' }
     case 'failed':
-      return { label: '失败', tone: 'err' }
+      return { label: 'FAILED', tone: 'err' }
     default:
-      return { label: '', tone: 'idle' }
+      return { label: '·', tone: 'idle' }
   }
 })
 
@@ -46,12 +50,19 @@ const progressPct = computed(() => {
   return Math.min(100, Math.floor((done / segs) * 100))
 })
 
+/** 20 格 monospace 进度条，█ 实心 / ░ 空心。 */
+function asciiBar(pct: number): string {
+  const total = 20
+  const filled = Math.max(0, Math.min(total, Math.round((pct / 100) * total)))
+  return '█'.repeat(filled) + '░'.repeat(total - filled)
+}
+
 async function onRemove(e: any) {
   e?.stopPropagation?.()
   const { confirm } = await uni.showModal({
-    title: '删除缓存',
-    content: `将删除「${props.entry.videoName} · ${props.entry.epName}」的本地缓存`,
-    confirmText: '删除',
+    title: '确认删除',
+    content: `永久移除档案「${props.archiveNo} · ${props.entry.videoName} EP${String(props.entry.epIndex + 1).padStart(2, '0')}」的本地缓存`,
+    confirmText: '移除',
   })
   if (!confirm) return
   removeOne(props.entry.siteId, props.entry.videoId, props.entry.key)
@@ -60,7 +71,6 @@ async function onRemove(e: any) {
 
 function onTapRow() {
   if (!props.entry.playUrl) {
-    // 老条目（缓存早于 schema 升级）没有 playUrl 兜底 → 走详情页让 player 自动 resolve cache
     uni.navigateTo({
       url: `/pages-sub/detail/index?id=${encodeURIComponent(props.entry.videoId)}`,
     })
@@ -80,237 +90,280 @@ function onTapRow() {
 
 <template>
   <view
-    class="item"
+    class="card"
     :class="{ 'is-streaming': entry.status === 'downloading' }"
     @tap="onTapRow"
   >
-    <view class="item-body">
-      <view class="meta-top">
-        <text class="ep-index">EP{{ String(entry.epIndex + 1).padStart(2, '0') }}</text>
-        <view class="title-wrap">
-          <text class="title">{{ entry.videoName }}</text>
-          <text class="ep-name">{{ entry.epName }}</text>
-        </view>
+    <!-- 顶部：档案编号 + 状态徽章（typewriter 风 ASCII brackets） -->
+    <view class="card-head">
+      <text class="archive-no">{{ archiveNo }}</text>
+      <text class="status" :class="`status-${statusMeta.tone}`">[ {{ statusMeta.label }} ]</text>
+    </view>
+
+    <!-- 主体：标题 + 集次（横向对齐 editorial 排版） -->
+    <view class="card-body">
+      <view class="title-row">
+        <text class="title">{{ entry.videoName }}</text>
+        <text class="ep-tag">EP{{ String(entry.epIndex + 1).padStart(2, '0') }}</text>
+      </view>
+      <text v-if="entry.epName" class="ep-name">{{ entry.epName }}</text>
+    </view>
+
+    <!-- 底部：元数据 / 进度条 / 操作（分栏布局） -->
+    <view class="card-foot">
+      <view class="meta-row">
+        <text class="meta-key">TYPE</text>
+        <text class="meta-val">{{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}</text>
+        <text class="meta-sep">/</text>
+        <text class="meta-key">SIZE</text>
+        <text class="meta-val">{{ formatBytes(entry.cachedBytes) }}</text>
       </view>
 
-      <view class="meta-bottom">
-        <view class="status-pill" :class="`status-${statusMeta.tone}`">
-          <view class="status-dot" />
-          <text class="status-text">{{ statusMeta.label }}</text>
-        </view>
-        <text class="type-tag">{{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}</text>
-        <text class="size">{{ formatBytes(entry.cachedBytes) }}</text>
+      <!-- 下载中：ASCII 进度条 -->
+      <view v-if="entry.status === 'downloading' && progressPct !== null" class="progress">
+        <text class="progress-bar">[{{ asciiBar(progressPct) }}]</text>
+        <text class="progress-num">{{ progressPct }}%</text>
       </view>
 
-      <view v-if="entry.status === 'downloading' && progressPct !== null" class="progress-track">
-        <view class="progress-fill" :style="{ width: `${progressPct}%` }" />
+      <!-- 操作按钮 -->
+      <view class="actions">
+        <view
+          class="btn-play"
+          :class="{ 'is-ready': isPlayable }"
+          hover-class="btn-play-hover"
+          :hover-stay-time="80"
+        >
+          <text class="btn-play-text">▶ PLAY</text>
+        </view>
+        <view class="btn-remove" @tap.stop="onRemove" hover-class="btn-remove-hover" :hover-stay-time="80">
+          <text class="btn-remove-text">× REMOVE</text>
+        </view>
       </view>
     </view>
 
-    <view class="item-side">
-      <view class="play-btn" :class="{ 'is-ready': isPlayable }">
-        <text class="play-glyph">▶</text>
-      </view>
-      <view class="delete-btn" @tap.stop="onRemove" hover-class="delete-btn-hover" :hover-stay-time="80">
-        <text class="delete-text">删除</text>
-      </view>
-    </view>
+    <!-- 角标：左下 / 右下角"档案标签"小字（杂志 footer feel） -->
+    <text class="corner corner-bl">▮</text>
+    <text class="corner corner-br">▮</text>
   </view>
 </template>
 
 <style lang="scss" scoped>
-.item {
-  display: flex;
-  align-items: stretch;
-  gap: 24rpx;
-  padding: 28rpx 28rpx;
+.card {
+  position: relative;
+  padding: 32rpx 32rpx 28rpx;
   background: var(--zy-bg-card);
-  border-radius: 16rpx;
-  box-shadow: 0 4rpx 18rpx rgba(20, 20, 40, 0.04);
-  animation: itemIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  border-radius: 4rpx;
+  border: 1rpx solid var(--zy-border);
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  animation: cardIn 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: var(--row-delay, 0ms);
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  transition: border-color 200ms ease, transform 120ms ease;
 
   &:active {
-    transform: scale(0.985);
-    box-shadow: 0 2rpx 8rpx rgba(20, 20, 40, 0.06);
+    transform: scale(0.992);
+    border-color: var(--zy-accent);
   }
 }
-@keyframes itemIn {
-  from { opacity: 0; transform: translateY(10rpx); }
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(8rpx); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-.item-body {
-  flex: 1;
-  min-width: 0;
+/* ---------- Head：编号 + 状态 ---------- */
+.card-head {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 14rpx;
-}
-
-/* ---------- Meta top ---------- */
-.meta-top {
-  display: flex;
-  align-items: baseline;
-  gap: 18rpx;
-}
-.ep-index {
-  font-family: 'SF Mono', 'JetBrains Mono', monospace;
-  font-size: 22rpx;
-  font-weight: 600;
-  color: var(--zy-accent);
-  letter-spacing: 0.08em;
-  flex-shrink: 0;
-}
-.title-wrap {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-}
-.title {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: var(--zy-text);
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ep-name {
-  font-size: 24rpx;
-  color: var(--zy-text-secondary);
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ---------- Meta bottom ---------- */
-.meta-bottom {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-  flex-wrap: wrap;
-}
-
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 4rpx 12rpx 4rpx 10rpx;
-  border-radius: 999rpx;
-  background: var(--zy-bg-card-hover);
-}
-.status-dot {
-  width: 12rpx;
-  height: 12rpx;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--zy-text-dim);
-}
-.status-text {
-  font-size: 22rpx;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-.status-ok { color: var(--zy-accent); }
-.status-ok .status-dot { background: var(--zy-accent); }
-.status-busy { color: var(--zy-accent); }
-.status-busy .status-dot {
-  background: var(--zy-accent);
-  animation: dotPulse 1.6s ease-in-out infinite;
-}
-@keyframes dotPulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-.status-warn { color: #d97706; }
-.status-warn .status-dot { background: #f59e0b; }
-.status-err { color: #dc2626; }
-.status-err .status-dot { background: #ef4444; }
-
-.type-tag {
-  font-family: 'SF Mono', 'JetBrains Mono', monospace;
-  font-size: 20rpx;
-  font-weight: 600;
-  color: var(--zy-text-secondary);
-  letter-spacing: 0.05em;
-  padding: 4rpx 10rpx;
-  border: 1rpx solid var(--zy-border);
-  border-radius: 6rpx;
-}
-.size {
-  font-family: 'SF Mono', 'JetBrains Mono', monospace;
-  font-size: 22rpx;
-  font-weight: 500;
-  color: var(--zy-text-secondary);
-  font-variant-numeric: tabular-nums;
-  margin-left: auto;
-}
-
-/* ---------- Progress (downloading) ---------- */
-.progress-track {
-  height: 4rpx;
-  background: var(--zy-bg-card-hover);
-  border-radius: 2rpx;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  background: var(--zy-accent);
-  border-radius: 2rpx;
-  transition: width 320ms ease-out;
-}
-
-/* ---------- Side (play + delete) ---------- */
-.item-side {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
-  flex-shrink: 0;
-  padding-left: 4rpx;
 }
-.play-btn {
-  width: 80rpx;
-  height: 80rpx;
+.archive-no {
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+  font-size: 22rpx;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--zy-text-dim);
+}
+.status {
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+  font-size: 20rpx;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 4rpx 10rpx;
+  border: 1rpx solid currentColor;
+  border-radius: 2rpx;
+}
+.status-ok { color: var(--zy-accent); }
+.status-busy {
+  color: var(--zy-accent);
+  animation: statusPulse 1.6s ease-in-out infinite;
+}
+.status-warn { color: #d97706; }
+.status-err { color: #dc2626; }
+.status-idle { color: var(--zy-text-dim); }
+@keyframes statusPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* ---------- Body：标题 + 集次 ---------- */
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 8rpx 0 16rpx;
+  border-bottom: 1rpx dashed var(--zy-border);
+}
+.title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+}
+.title {
+  flex: 1;
+  font-family: Georgia, 'Songti SC', 'STSong', serif;
+  font-size: 36rpx;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ep-tag {
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+  font-size: 22rpx;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--zy-accent);
+  flex-shrink: 0;
+  padding: 4rpx 10rpx;
+  background: color-mix(in srgb, var(--zy-accent) 12%, transparent);
+  border-radius: 2rpx;
+}
+.ep-name {
+  font-family: 'PingFang SC', system-ui, sans-serif;
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 70%;
+}
+
+/* ---------- Foot：元数据 + 进度 + 操作 ---------- */
+.card-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.meta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8rpx;
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+  font-size: 20rpx;
+  letter-spacing: 0.06em;
+}
+.meta-key {
+  color: var(--zy-text-dim);
+  font-weight: 500;
+}
+.meta-val {
+  color: var(--zy-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.meta-sep {
+  color: var(--zy-border);
+  margin: 0 4rpx;
+}
+
+/* ---------- ASCII 进度条 ---------- */
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+}
+.progress-bar {
+  font-size: 22rpx;
+  letter-spacing: 0.02em;
+  color: var(--zy-accent);
+  font-weight: 700;
+  overflow: hidden;
+}
+.progress-num {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Actions ---------- */
+.actions {
+  display: flex;
+  align-items: stretch;
+  gap: 12rpx;
+  margin-top: 4rpx;
+}
+.btn-play {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: var(--zy-bg-card-hover);
+  padding: 14rpx 0;
+  border: 1rpx solid var(--zy-border);
+  border-radius: 2rpx;
+  background: transparent;
+  transition: all 180ms ease;
+}
+.btn-play.is-ready {
+  border-color: var(--zy-accent);
+  background: var(--zy-accent);
+}
+.btn-play-hover { opacity: 0.7; }
+.btn-play-text {
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+  font-size: 24rpx;
+  font-weight: 700;
+  letter-spacing: 0.12em;
   color: var(--zy-text-secondary);
-  transition: background 180ms ease, transform 120ms ease, color 180ms ease;
 }
-.play-btn.is-ready {
-  background: var(--zy-accent);
-  color: #fff;
-  box-shadow: 0 6rpx 20rpx rgba(16, 185, 129, 0.28);
+.btn-play.is-ready .btn-play-text { color: #fff; }
+
+.btn-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14rpx 24rpx;
+  border: 1rpx solid var(--zy-border);
+  border-radius: 2rpx;
+  transition: all 180ms ease;
 }
-.item.is-streaming .play-btn {
-  background: var(--zy-accent);
-  color: #fff;
-  box-shadow: 0 6rpx 20rpx rgba(16, 185, 129, 0.28);
+.btn-remove-hover {
+  border-color: #dc2626;
 }
-.play-glyph {
-  font-size: 28rpx;
-  margin-left: 4rpx; // 视觉居中三角
-}
-.delete-btn {
-  padding: 6rpx 4rpx;
-}
-.delete-btn-hover {
-  opacity: 0.5;
-}
-.delete-text {
+.btn-remove-text {
+  font-family: 'JetBrains Mono', 'SF Mono', monospace;
   font-size: 22rpx;
+  font-weight: 500;
+  letter-spacing: 0.1em;
   color: var(--zy-text-dim);
-  letter-spacing: 0.02em;
 }
+.btn-remove-hover .btn-remove-text { color: #dc2626; }
+
+/* ---------- Corner 装饰 ---------- */
+.corner {
+  position: absolute;
+  font-size: 18rpx;
+  color: var(--zy-border);
+  font-family: monospace;
+  line-height: 1;
+}
+.corner-bl { left: 12rpx; bottom: 6rpx; }
+.corner-br { right: 12rpx; bottom: 6rpx; }
 </style>
