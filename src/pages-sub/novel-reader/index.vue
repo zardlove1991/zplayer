@@ -686,7 +686,7 @@ function goToCatalog() {
   if (!book.value) return
   // 目录页不自己拉章节，而是从该临时缓存读（读完即删），由打开方写入。
   // 详情页有写、阅读器这里之前漏了 → 从阅读器进目录会是空的。
-  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
+  uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
   const params = [
     `site=${site.value}`,
     `bookId=${encodeURIComponent(bookId.value)}`,

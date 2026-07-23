@@ -249,7 +249,6 @@ function exportBookshelf() {
 // ═══════════════════════════════════════════════════════════
 
 function continueReading(item: any) {
-  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify([]))
   uni.navigateTo({
     url: `/pages-sub/novel-reader/index?site=${item.site}&bookId=${encodeURIComponent(item.bookId)}&chapter=${item.chapterIndex}`,
   })

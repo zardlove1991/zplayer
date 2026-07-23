@@ -2,8 +2,8 @@
 /**
  * Novel Catalog Page
  *
- * Displays full chapter list with virtual scrolling (batch render),
- * bookmark tab, and jump shortcuts (top / bottom / current position).
+ * 章节列表由 detail 页面后台预加载 full chapters 写入 storage (见 novel-detail/index.vue)。
+ * 渲染时直接展示 chapters 数组，不再做按需加载/分页/滚动触发。
  */
 import type { NovelChapter } from '@/adapters/novel/types'
 import type { Bookmark } from '@/composables/novel-reader-engine'
@@ -22,27 +22,18 @@ const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 const site = ref('')
 const bookId = ref('')
 const currentChapterIndex = ref(0)
-const currentPageIndex = ref(0)
 
-// Will be loaded from storage or route
+// 从 storage 读取 detail 页面预加载的完整 chapters
 const chapters = ref<NovelChapter[]>([])
 const bookmarks = ref<Bookmark[]>([])
 const currentTab = ref<'catalog' | 'bookmark'>('catalog')
-
-// 无限滚动: 首批 100 章, 滚到底部前加载下一批 (避免一次性渲染上千章导致卡顿)
-const visibleChapters = ref<NovelChapter[]>([])
-const batchSize = 100
-const loadedCount = ref(0)
-const scrollThreshold = 300 // rpx, 距底部小于此值时触发加载
-const isLoadingMore = ref(false)
-const hasMore = computed(() => loadedCount.value < chapters.length)
 
 // Scroll
 const scrollTop = ref(0)
 const oldScrollTop = ref(0)
 const animation = ref(false)
 
-// Jump state
+// Jump state (顶部 / 底部 / 当前章节 三向翻页)
 enum JumpType { DOWN = 'down', UP = 'up', NOW = 'now' }
 const jumpStatus = ref<JumpType>(JumpType.DOWN)
 
@@ -58,14 +49,28 @@ const jumpName = computed(() => {
 // ─── Load data ──────────────────────────────────────────────
 
 function loadFromStorage() {
-  // Load chapters from temp storage set by reader/detail page
-  const raw = uni.getStorageSync('__novel_catalog_chapters__')
-  if (raw) {
+  // 读 detail 页面预加载的完整 NovelBook (含完整 chapters)
+  const bookRaw = uni.getStorageSync('__novel_catalog_book__')
+  if (bookRaw) {
     try {
-      chapters.value = JSON.parse(raw)
+      const book = JSON.parse(bookRaw)
+      chapters.value = Array.isArray(book.chapters) ? book.chapters : []
     }
-    catch {}
-    uni.removeStorageSync('__novel_catalog_chapters__')
+    catch {
+      chapters.value = []
+    }
+    uni.removeStorageSync('__novel_catalog_book__')
+  }
+  else {
+    // 兼容旧版本: 旧 detail/reader 只存 chapters 数组
+    const raw = uni.getStorageSync('__novel_catalog_chapters__')
+    if (raw) {
+      try {
+        chapters.value = JSON.parse(raw)
+      }
+      catch {}
+      uni.removeStorageSync('__novel_catalog_chapters__')
+    }
   }
 
   // Load bookmarks
@@ -76,28 +81,6 @@ function loadFromStorage() {
     }
     catch {}
   }
-}
-
-// ─── 无限滚动: 分批加载 ─────────────────────────────────────
-
-/** 加载下一批章节 (滚到底部时触发) */
-function loadNextBatch() {
-  if (isLoadingMore.value || !hasMore.value) return
-  isLoadingMore.value = true
-  // setTimeout 让出主线程, 先渲染 loading 状态再加载
-  setTimeout(() => {
-    const nextEnd = Math.min(chapters.length, loadedCount.value + batchSize)
-    visibleChapters.value.push(...chapters.value.slice(loadedCount.value, nextEnd))
-    loadedCount.value = nextEnd
-    isLoadingMore.value = false
-    if (!hasMore.value) nextTick(() => initScrollPosition())
-  }, 0)
-}
-
-/** 初始加载首批 */
-function loadInitialBatch() {
-  visibleChapters.value = chapters.value.slice(0, batchSize)
-  loadedCount.value = visibleChapters.value.length
 }
 
 // ─── Scroll position ────────────────────────────────────────
@@ -133,11 +116,7 @@ function initScrollPosition() {
 
 function handleScroll(e: any) {
   oldScrollTop.value = e.detail.scrollTop
-  // 距底部小于阈值且还有未加载章节 → 加载下一批
-  const remainRpx = (chapters.length - loadedCount.value) * 55 // 每章约 55rpx
-  if (remainRpx < scrollThreshold && hasMore.value) {
-    loadNextBatch()
-  }
+  // 滚动到底时由 @scrolltolower 事件触发 loadNextChapterPage
 }
 
 function jump() {
@@ -217,21 +196,11 @@ onLoad((params: any) => {
   site.value = params?.site || ''
   bookId.value = params?.bookId || ''
   currentChapterIndex.value = Number(params?.chapter || 0)
-  currentPageIndex.value = Number(params?.page || 0)
 })
 
 onShow(() => {
   loadFromStorage()
   if (chapters.value.length) {
-    loadInitialBatch()
-    // 当前章节超出首批范围 → 加载到包含该章节的批次, 再滚动定位
-    if (currentChapterIndex.value >= loadedCount.value) {
-      while (loadedCount.value < chapters.length && loadedCount.value <= currentChapterIndex.value) {
-        const nextEnd = Math.min(chapters.length, loadedCount.value + batchSize)
-        visibleChapters.value.push(...chapters.value.slice(loadedCount.value, nextEnd))
-        loadedCount.value = nextEnd
-      }
-    }
     nextTick(() => initScrollPosition())
   }
 })
@@ -247,7 +216,7 @@ onShow(() => {
         </view>
         <text class="header-title">目录</text>
         <view class="header-right">
-          <text class="chapter-total">{{ hasMore ? `${loadedCount}/${chapters.length}` : `${chapters.length}` }} 章</text>
+          <text class="chapter-total">共 {{ chapters.length }} 章</text>
         </view>
       </view>
 
@@ -285,7 +254,7 @@ onShow(() => {
     >
       <view id="catalog_list" class="chapter-list">
         <view
-          v-for="(ch, i) in visibleChapters"
+          v-for="(ch, i) in chapters"
           :key="ch.id"
           class="chapter-item"
           :class="{ current: i === currentChapterIndex }"
@@ -295,11 +264,6 @@ onShow(() => {
             {{ ch.title }}
           </text>
         </view>
-        <!-- 底部 loading: 还有未加载章节时显示 -->
-        <view v-if="hasMore" class="scroll-loading">
-          <wd-loading size="16px" />
-          <text class="scroll-loading-text">加载更多 ({{ chapters.length - loadedCount }} 章未显示)</text>
-        </view>
       </view>
     </scroll-view>
 
@@ -308,7 +272,7 @@ onShow(() => {
       v-show="currentTab === 'bookmark'"
       scroll-y
       class="catalog-scroll"
-      :style="{ height: `calc(100vh - ${statusBarHeight}px - 200rpx)` }"
+      :style="{ height: `calc(100vh - ${statusBarHeight}px - 280rpx)` }"
     >
       <view class="bookmark-list">
         <view v-if="!bookmarks.length" class="empty-bookmarks">

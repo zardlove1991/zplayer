@@ -130,32 +130,17 @@ export class FsshuAdapter implements INovelAdapter {
     let coverUrl = metaProperty(firstHtml, 'og:image')
     if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
 
-    // 先解析首页章节 (首页 .book_list2 通常含 100+ 章)
+    // 仅解析首页章节；剩余分页由 detail 阶段调 preloadAllChapters 后台预加载
     const chapters = parseChaptersFromHtml(firstHtml)
 
-    // 首页章节 >= 30 → 跳过分页 (1 次请求快速返回, 用户感知秒开)
-    // 仅当首页章节稀少时才拉剩余分页
-    if (chapters.length < 30 && firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
+    // 检测是否有目录分页 (index_N.html)。fsshu 末尾的"跳到末页"链接
+    // 形如 index_99999.html，应排除（> 9999 视为异常值）
+    let maxPage = 1
+    if (firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
       const matches = firstHtml.match(/index_(\d+)\.html/g) || []
-      let maxPage = 0
       for (const pm of matches) {
         const n = Number(pm.match(/\d+/)?.[0] || 0)
-        if (n > maxPage) maxPage = n
-      }
-      if (maxPage > 1) {
-        // 并发限流: 无脑 Promise.all 会打爆源 API 限流 → 排队/超时
-        const pageNums = Array.from({ length: Math.min(maxPage - 1, 30) }, (_, i) => i + 2)
-        const rest = await parallelWithLimit(pageNums, 3, async (pageNum) =>
-          fetchText(`${firstUrl}index_${pageNum}.html`).catch(() => ''),
-        )
-        const seen = new Set(chapters.map(c => c.id))
-        for (const h of rest) {
-          if (h && h.includes('book_list2')) {
-            for (const ch of parseChaptersFromHtml(h)) {
-              if (!seen.has(ch.id)) { seen.add(ch.id); chapters.push(ch) }
-            }
-          }
-        }
+        if (n > maxPage && n < 9999) maxPage = n
       }
     }
 
@@ -169,7 +154,50 @@ export class FsshuAdapter implements INovelAdapter {
       tags: [],
       sourceUrl: firstUrl,
       chapters,
+      totalPages: maxPage,
     }
+  }
+
+  /**
+   * 后台并发预加载全部分页 (首页 + index_2..maxPage)。
+   * 用 parallelWithLimit 限流 3 并发，避免一次性 17 个请求打爆源站。
+   * 返回完整 chapters 列表（按 server 端顺序 = 倒序：最新章节在前）。
+   */
+  async preloadAllChapters(bookId: string): Promise<NovelChapter[]> {
+    bookId = bookId?.trim().replace(/^\//, '').replace(/\/$/, '')
+    if (!bookId) return []
+    const firstHtml = await fetchText(bookUrl(bookId)).catch(() => '')
+    if (!firstHtml) return []
+
+    const firstChapters = parseChaptersFromHtml(firstHtml)
+
+    let maxPage = 1
+    if (firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
+      const matches = firstHtml.match(/index_(\d+)\.html/g) || []
+      for (const pm of matches) {
+        const n = Number(pm.match(/\d+/)?.[0] || 0)
+        if (n > maxPage && n < 9999) maxPage = n
+      }
+    }
+    if (maxPage <= 1) return firstChapters
+
+    const pageNums = Array.from({ length: maxPage - 1 }, (_, i) => i + 2)
+    const rest = await parallelWithLimit(pageNums, 3, async (pageNum) => {
+      const html = await fetchText(`${bookUrl(bookId)}index_${pageNum}.html`).catch(() => '')
+      return html && html.includes('book_list2') ? parseChaptersFromHtml(html) : []
+    })
+
+    const seen = new Set(firstChapters.map(c => c.id))
+    const all = [...firstChapters]
+    for (const list of rest) {
+      for (const ch of list) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id)
+          all.push(ch)
+        }
+      }
+    }
+    return all
   }
 
   async getChapterContent(bookId: string, chapterId: string, chapterUrl?: string): Promise<string> {

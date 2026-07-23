@@ -9,7 +9,7 @@
  */
 import { getAllNovelAdapters, getNovelAdapter } from '@/adapters/novel/factory'
 import { novelMergeKey } from '@/adapters/novel/match'
-import type { INovelAdapter, NovelBook, NovelSearchResult } from '@/adapters/novel/types'
+import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '@/adapters/novel/types'
 
 // ─── merged search result (for aggregated cross-site search) ────────
 
@@ -135,6 +135,16 @@ export async function getNovelChapterContent(site: string, bookId: string, chapt
     throw new Error(`站点 ${site} 不支持章节阅读`)
   }
   return adapter.getChapterContent(bookId, chapterId, chapterUrl)
+}
+
+/**
+ * 后台并发预加载全部分页（detail 页面用）。适配器需实现 preloadAllChapters。
+ * 拉取失败 / 适配器不支持时返回空数组（catalog 仍显示首页）。
+ */
+export async function preloadNovelAllChapters(site: string, bookId: string): Promise<NovelChapter[]> {
+  const adapter = getNovelAdapter(site)
+  if (!adapter?.preloadAllChapters) return []
+  return adapter.preloadAllChapters(bookId)
 }
 
 /**

@@ -11,6 +11,7 @@
 /** 可安全清除的 storage key。注意与各模块 STORAGE_KEY 保持同步。 */
 export const CACHE_STORAGE_KEYS = [
   '__novel_rank_resolve_cache__',
+  '__novel_catalog_book__',
   '__novel_catalog_chapters__',
   '__novel_catalog_target_chapter__',
   '__novel_catalog_target_page__',

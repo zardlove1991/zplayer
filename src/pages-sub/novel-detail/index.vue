@@ -14,7 +14,7 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail } from '@/composables/useNovel'
+import { getNovelBookDetail, preloadNovelAllChapters } from '@/composables/useNovel'
 import { getNovelAdapter } from '@/adapters/novel/factory'
 import type { NovelBook, NovelSearchResult } from '@/adapters/novel/types'
 import { proxyResourceUrl } from '@/api/http'
@@ -158,6 +158,26 @@ function loadDetail() {
   getNovelBookDetail(site.value, bookId.value)
     .then((data) => {
       book.value = data
+      loading.value = false
+      // 服务端硬编码分页的源 (fsshu/biquge22) 首页只给 ~100 章;
+      // 后台并发预加载全部分页后, 写一次完整 storage,
+      // 下次进入 catalog 直接看到完整目录
+      if ((data.totalPages || 1) > 1) {
+        preloadNovelAllChapters(site.value, bookId.value)
+          .then((allChapters) => {
+            if (allChapters.length > (book.value?.chapters.length || 0)) {
+              const updated: NovelBook = {
+                ...book.value!,
+                chapters: allChapters,
+                totalPages: 1,
+              }
+              book.value = updated
+              // 同步更新 storage, 让 catalog 第二次进入时拿到完整版
+              uni.setStorageSync('__novel_catalog_book__', JSON.stringify(updated))
+            }
+          })
+          .catch(() => { /* prefetch 失败回退按需加载 */ })
+      }
     })
     .catch((e: any) => {
       uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
@@ -194,7 +214,7 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
   const idx = chapterIndex ?? lastReadInfo.value?.chapterIndex ?? 0
   const page = pageIndex ?? lastReadInfo.value?.chapterIndex === idx ? 0 : 0
 
-  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
+  uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
 
   uni.navigateTo({
     url: `/pages-sub/novel-reader/index?site=${site.value}&bookId=${encodeURIComponent(bookId.value)}&chapter=${idx}&page=${page}`,
@@ -203,7 +223,7 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
 
 function openCatalog() {
   if (!book.value) return
-  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
+  uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
 
   const lastChapter = lastReadInfo.value?.chapterIndex ?? 0
   uni.navigateTo({
