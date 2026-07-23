@@ -559,3 +559,30 @@ awk 'NR==242,/^\/\/ #endif/' src/pages-sub/player/index.vue | grep -c '`'  # 必
 ```
 
 **示例 case**（2026-07-21）：用户报 APP 端 feifei/ffzy 广告过滤失效。最初的"修复"只调对了 string 类型 + 把工具函数内联，但漏了 5 个隐性 bug。每次修一个用户都同步一次真机验证（同步耗时 1-2 分钟），靠 console 日志精确定位下一个 bug。**如果一开始就把所有诊断日志加齐（`load playlist` / `non-playlist passthrough` / `parse err` / `xhr open failed` / `HTTP <status>` 等），可以一次把所有路径都验完，省 4-5 轮往返**。
+
+### ffzy m3u8 广告误删正常 segment：DISC 是均匀分段不是成对广告（2026-07-23）
+
+**症状**：H5 ffzy 源改造（双端 pLoader 统一）后，`[vite proxy] removed 188/130/93 ad segments` 日志热闹，但视频变短（"干到片尾曲"）+ 快进 404 + removed 日志刷屏。
+
+**根因（反直觉）**：ffzy variant 的 `#EXT-X-DISCONTINUITY` 是**均匀分段标记**（每 ~5 段一个），**不是成对包夹广告**。CLAUDE.md 早期"成对 DISC 包夹广告"假设（见上例 + `vite.config.ts::rewriteM3U8Text` 旧注释）只适用 feifei-kan 系，ffzy 不适用。实测 52 个 DISC 的奇偶区间（算法认定的"广告区" vs "正常区"）段数/时长/3.333 占比完全无法区分（21% vs 19%），按奇偶配对 strip 误删一半正常 segment。
+
+**连环踩坑**（改造期间）：① unpaired 分支回滚全部（末尾孤立 DISC 导致全部白费）→ 改按条件处理末尾；② unpaired strip 连 `#EXT-X-ENDLIST` 一起删 → hls.js 失去 VOD 标记当 live 反复刷新 variant（removed 日志刷屏）→ ENDLIST 不入广告区；③ **DISC 配对模型本身错** → 改时长匹配。
+
+**最终修复**：放弃 DISC 配对，改用**时长模式匹配**。广告注入器时长组合 `4.87 / 3.33 / 6.37 / 1.73 / 3.33`（~20s，5 段）。扫描连续 5 段 EXTINF，时长匹配（容差 0.15s）才 strip（EXTINF + 紧跟 URL 行），DISC / ENDLIST / 正常 segment 全保留。三处一致：`utils/m3u8-ad-strip/index.ts::stripM3u8Ads` + `ploader-string.ts` + `vite.config.ts::rewriteM3U8Text`，`AD_PATTERN = [4.87, 3.33, 6.37, 1.73, 3.33]`，`isAdCdn = /feifei|ffzy/`。
+
+**关键教训**：
+1. 验证广告识别要看 **segment URL 域分布**（全相对 URL = 全同域 = 无外部广告注入）+ 实际播放确认，**不能只看 `removed N` 日志**——DISC 配对会"删得很热闹"但删的是正常 segment。
+2. 改算法后必须 **curl 真实 variant + node 跑算法看 segment 数变化 + ENDLIST/DISC 保留**，不能只 esbuild 语法验证。
+3. `#EXT-X-DISCONTINUITY` 语义因源而异：feifei-kan 是成对广告包夹，ffzy 是均匀分段。不能假设所有"广告注入器"源都用同一种 DISC 模式。
+
+**诊断命令**：
+
+```bash
+# curl variant 看 DISC 数量 (ffzy ~52 个均匀分段, feifei 成对广告)
+curl -s "<variant url>" -o /tmp/v.m3u8
+grep -c "#EXT-X-DISCONTINUITY" /tmp/v.m3u8
+# 找广告时长组合 4.87/3.33/6.37/1.73/3.33
+node -e 'const s=require("fs").readFileSync("/tmp/v.m3u8","utf-8").split("\n").filter(l=>/^#EXTINF:/.test(l.trim())).map(l=>parseFloat(l.trim().match(/#EXTINF:([0-9.]+)/)[1]));for(let i=0;i<=s.length-5;i++){const d=s.slice(i,i+5);if(Math.abs(d[0]-4.87)<.15&&Math.abs(d[2]-6.37)<.15)console.log("广告 seg#"+i+": "+d.join("/"))}'
+```
+
+**示例 case**（2026-07-23）：用户报改造后 ffzy 广告"删多了 + 快进 404"。curl variant 发现 52 个 DISC，奇偶区间段数分布几乎相同（都 5 段为主），证明 DISC 是分段不是广告。定位唯一真广告（seg#89-93，时长 4.87/3.33/6.37/1.73/3.33，6 分钟处）。改时长匹配后精确 strip 5 段，视频完整。详见 `docs/PLAYER-ADSTRIP-UNIFY-SPEC.md` §12 + memory `project-m3u8-adstrip-duration-pattern`。
