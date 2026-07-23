@@ -70,18 +70,18 @@ function makeKey(title: string, author: string): string {
 
 // ─── 并发控制 ──────────────────────────────────────────────
 
-/** 限制并发数的并行执行器 */
-async function parallelWithLimit<T, R>(
+/** 限制并发数的并行执行器 (纯函数, 跨模块复用) */
+export async function parallelWithLimit<T, R>(
   items: T[],
   limit: number,
-  worker: (item: T) => Promise<R>,
+  worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
   const results: R[] = new Array(items.length)
   let cursor = 0
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (cursor < items.length) {
       const i = cursor++
-      results[i] = await worker(items[i])
+      results[i] = await worker(items[i], i)
     }
   })
   await Promise.all(workers)
@@ -132,26 +132,27 @@ export async function resolveBookSources(
     if (Date.now() - cached.cachedAt <= CACHE_TTL) return cached.result
   }
 
-  const adapters = getSearchableNovelAdapters()
+  const adapters = getSearchableNovelAdapters().filter(a => a.search)
 
-  const settled = await Promise.allSettled(
-    adapters.map(async (adapter) => {
-      if (!adapter.search) return null
-      // 候选查询：书名+作者 完整串优先，失败降级仅书名
-      const candidates = [`${title} ${author}`.trim(), title].filter(Boolean)
-      for (const q of candidates) {
-        try {
-          const results = await adapter.search(q)
-          const match = pickBestMatch(results, title, author)
-          if (match) return match
-        }
-        catch {
-          // 单源失败不影响其他源
-        }
+  // 源并发限流 (P0): 避免 6 源无脑并发打爆 API 限流 → 排队/重试/超时
+  // 实测 2 并发即可跑满带宽, 且不被限流; 6 并发反而因排队更慢
+  const settledRaw = await parallelWithLimit(adapters, 2, async (adapter) => {
+    // 候选查询：书名+作者 完整串优先，失败降级仅书名
+    const candidates = [`${title} ${author}`.trim(), title].filter(Boolean)
+    for (const q of candidates) {
+      try {
+        const results = await adapter.search(q)
+        const match = pickBestMatch(results, title, author)
+        if (match) return match
       }
-      return null
-    }),
-  )
+      catch {
+        // 单源失败不影响其他源
+      }
+    }
+    return null
+  })
+
+  const settled = settledRaw.map(r => ({ status: 'fulfilled' as const, value: r }))
 
   // 收集命中候选，跨源去重
   const dedup = new Map<string, NovelSearchResult>()
@@ -233,4 +234,33 @@ export async function loadRanking(
   }
 
   return mapped
+}
+
+/**
+ * 仅拉榜单条目, 不解析 (供渐进展示: 先展示未解析榜单, 后台渐进解析)。
+ */
+export async function fetchRankingEntries(
+  gender: Gender,
+  rank: RankKey,
+  options: LoadRankingOptions = {},
+): Promise<RankBook[]> {
+  return loadRanking(gender, rank, { ...options, skipResolve: true })
+}
+
+/**
+ * 渐进式解析榜单: 并发限流解析。
+ *
+ * entry 与 rankingData 内的对象是同一引用 (rawBooks 赋值给 rankingData 后变 reactive),
+ * 修改 entry.resolvedSources 即触发 Vue 响应式更新 → UI 逐条显示"已关联", 无需额外回调。
+ */
+export async function resolveRankingProgressive(
+  books: RankBook[],
+  options: LoadRankingOptions = {},
+): Promise<void> {
+  const cache = options.cache ?? _defaultCache
+  await parallelWithLimit(books, options.resolveConcurrency ?? 4, async (entry) => {
+    const sources = await resolveOneAggregated(entry, cache)
+    entry.resolvedSources = sources
+    entry.resolved = sources[0] ?? null
+  })
 }

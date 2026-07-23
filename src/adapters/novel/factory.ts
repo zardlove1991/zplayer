@@ -7,8 +7,9 @@
  *   - 规则书源（JSON 配置驱动，内置 + 用户自定义）
  */
 import type { INovelAdapter, NovelSiteDescriptor } from './types'
-import { AaatxtAdapter } from './sites/aaatxt'
-import { Biquge22Adapter } from './sites/biquge22'
+// aaatxt (aaatxt.com) 与 22biqu (22biqu.com) 已失效 (HTTP 502, 2026-07-23 实测), 移除
+// import { AaatxtAdapter } from './sites/aaatxt'
+// import { Biquge22Adapter } from './sites/biquge22'
 import { Biquge345Adapter } from './sites/biquge345'
 import { FsshuAdapter } from './sites/fsshu'
 import { QuarkRankAdapter } from './sites/quarkrank'
@@ -24,8 +25,9 @@ function register(adapter: INovelAdapter): void {
   adapters.set(adapter.key, adapter)
 }
 
-register(new AaatxtAdapter())
-register(new Biquge22Adapter())
+// aaatxt / 22biqu 已失效 (502), 取消注册; 保留代码文件以备域名恢复时启用
+// register(new AaatxtAdapter())
+// register(new Biquge22Adapter())
 register(new Biquge345Adapter())
 register(new FsshuAdapter())
 register(new QuarkRankAdapter())

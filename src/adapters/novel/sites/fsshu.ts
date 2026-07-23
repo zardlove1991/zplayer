@@ -13,6 +13,7 @@
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
 import { fetchText, cleanText, metaProperty } from '../utils'
+import { parallelWithLimit } from '@/composables/useNovelRanking'
 
 const BASE_URL = 'https://www.fsshu.com'
 const PREFIX = 'biquge'
@@ -26,6 +27,24 @@ function absUrl(href: string): string {
   if (href.startsWith('http')) return href
   if (href.startsWith('//')) return `https:${href}`
   return `${BASE_URL}${href.startsWith('/') ? '' : '/'}${href}`
+}
+
+/** 从单页 HTML 解析章节列表 (.book_list2 下的 <a>) */
+function parseChaptersFromHtml(html: string): NovelChapter[] {
+  const chapters: NovelChapter[] = []
+  const seen = new Set<string>()
+  const root = parse(html)
+  for (const a of root.querySelectorAll('.book_list2 a')) {
+    const href = a.getAttribute('href') || ''
+    if (!href) continue
+    const cid = href.replace(/\.html$/, '').split('/').pop() || ''
+    if (!cid || seen.has(cid)) continue
+    const chTitle = cleanText(a.textContent || '')
+    if (!chTitle) continue
+    seen.add(cid)
+    chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
+  }
+  return chapters
 }
 
 /** innerHTML 里 <br>/</p>/</div> 转换行后取纯文本 */
@@ -105,9 +124,18 @@ export class FsshuAdapter implements INovelAdapter {
     const firstHtml = await fetchText(firstUrl)
     if (!firstHtml) throw new Error('fsshu: 获取详情页失败')
 
-    // 目录分页：首页含 book_list2 + index_N.html 才有分页
-    const pages = [firstHtml]
-    if (firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
+    const title = metaProperty(firstHtml, 'og:novel:book_name') || '未知书名'
+    const author = metaProperty(firstHtml, 'og:novel:author') || '未知作者'
+    const description = metaProperty(firstHtml, 'og:description')
+    let coverUrl = metaProperty(firstHtml, 'og:image')
+    if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
+
+    // 先解析首页章节 (首页 .book_list2 通常含 100+ 章)
+    const chapters = parseChaptersFromHtml(firstHtml)
+
+    // 首页章节 >= 30 → 跳过分页 (1 次请求快速返回, 用户感知秒开)
+    // 仅当首页章节稀少时才拉剩余分页
+    if (chapters.length < 30 && firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
       const matches = firstHtml.match(/index_(\d+)\.html/g) || []
       let maxPage = 0
       for (const pm of matches) {
@@ -115,37 +143,19 @@ export class FsshuAdapter implements INovelAdapter {
         if (n > maxPage) maxPage = n
       }
       if (maxPage > 1) {
-        const rest = await Promise.all(
-          Array.from({ length: Math.min(maxPage - 1, 30) }, (_, i) =>
-            fetchText(`${firstUrl}index_${i + 2}.html`).catch(() => ''),
-          ),
+        // 并发限流: 无脑 Promise.all 会打爆源 API 限流 → 排队/超时
+        const pageNums = Array.from({ length: Math.min(maxPage - 1, 30) }, (_, i) => i + 2)
+        const rest = await parallelWithLimit(pageNums, 3, async (pageNum) =>
+          fetchText(`${firstUrl}index_${pageNum}.html`).catch(() => ''),
         )
+        const seen = new Set(chapters.map(c => c.id))
         for (const h of rest) {
-          if (h && h.includes('book_list2')) pages.push(h)
+          if (h && h.includes('book_list2')) {
+            for (const ch of parseChaptersFromHtml(h)) {
+              if (!seen.has(ch.id)) { seen.add(ch.id); chapters.push(ch) }
+            }
+          }
         }
-      }
-    }
-
-    const title = metaProperty(firstHtml, 'og:novel:book_name') || '未知书名'
-    const author = metaProperty(firstHtml, 'og:novel:author') || '未知作者'
-    const description = metaProperty(firstHtml, 'og:description')
-    let coverUrl = metaProperty(firstHtml, 'og:image')
-    if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
-
-    // 章节：.book_list2 下的 <a>，cid = href 末段去 .html
-    const chapters: NovelChapter[] = []
-    const seen = new Set<string>()
-    for (const pageHtml of pages) {
-      const root = parse(pageHtml)
-      for (const a of root.querySelectorAll('.book_list2 a')) {
-        const href = a.getAttribute('href') || ''
-        if (!href) continue
-        const cid = href.replace(/\.html$/, '').split('/').pop() || ''
-        if (!cid || seen.has(cid)) continue
-        const chTitle = cleanText(a.textContent || '')
-        if (!chTitle) continue
-        seen.add(cid)
-        chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
       }
     }
 

@@ -82,17 +82,22 @@ const continueText = computed(() => {
  * 展示用书籍：封面/标题/作者/简介/标签优先用榜单（夸克）元数据，
  * 章节列表仍来自当前源。保证视觉连续 —— 点进去不会"变样"。
  */
+// 后台加载中 (有 rankEntry 透传但 book 还在加载) 标记 → 章节区显示 loading
+const chaptersLoading = computed(() => !loading.value && !book.value && !!rankEntry.value)
+
 const displayBook = computed(() => {
   const b = book.value
   const e = rankEntry.value
-  if (!b) return null
+  // 渐进展示: 有 rankEntry 时立即展示元数据 (封面/标题/简介), 章节后台加载
+  if (!b && !e) return null
+  const base: Partial<NovelBook> = b ? { ...b } : { site: site.value, bookId: bookId.value, chapters: [] }
   return {
-    ...b,
-    title: e?.title || b.title,
-    author: e?.author || b.author,
-    coverUrl: e?.coverUrl || b.coverUrl,
-    description: e?.description || b.description,
-    tags: e?.tags?.length ? e.tags : b.tags,
+    ...base,
+    title: e?.title || base.title || '',
+    author: e?.author || base.author || '',
+    coverUrl: e?.coverUrl || base.coverUrl || '',
+    description: e?.description || base.description || '',
+    tags: e?.tags?.length ? e.tags : (base.tags || []),
   }
 })
 
@@ -142,7 +147,14 @@ function loadDetail() {
     return
   }
 
-  loading.value = true
+  // 渐进展示 (配合首页 rankEntry 透传): 有透传元数据时立即展示 (封面/标题/简介),
+  // 后台加载章节列表; 无透传 (书架/历史/搜索进入) 保持 loading 到详情加载完
+  if (rankEntry.value) {
+    loading.value = false
+  } else {
+    loading.value = true
+  }
+
   getNovelBookDetail(site.value, bookId.value)
     .then((data) => {
       book.value = data
@@ -314,16 +326,23 @@ onLoad(() => {
             </view>
           </view>
           <view class="chapters-list">
-            <view
-              v-for="(ch, i) in previewChapters"
-              :key="ch.id"
-              class="chapter-item"
-              @tap="startReading(i, 0)"
-            >
-              <text class="chapter-name">{{ ch.title }}</text>
+            <!-- 后台加载章节时显示 loading -->
+            <view v-if="chaptersLoading" class="chapters-loading">
+              <wd-loading size="20px" />
+              <text class="chapters-loading-text">加载目录中…</text>
             </view>
+            <template v-else>
+              <view
+                v-for="(ch, i) in previewChapters"
+                :key="ch.id"
+                class="chapter-item"
+                @tap="startReading(i, 0)"
+              >
+                <text class="chapter-name">{{ ch.title }}</text>
+              </view>
+            </template>
           </view>
-          <view class="chapters-more" @tap="openCatalog">
+          <view v-if="!chaptersLoading" class="chapters-more" @tap="openCatalog">
             <text class="chapters-more-text">查看完整目录 ({{ displayBook.chapters.length }} 章)</text>
           </view>
         </view>
@@ -530,6 +549,16 @@ onLoad(() => {
   display: flex;
   flex-direction: column;
   gap: 4rpx;
+}
+
+.chapters-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  padding: 40rpx 0;
+  color: var(--zy-text-dim);
+  font-size: 24rpx;
 }
 
 .chapter-item {

@@ -29,12 +29,13 @@ const chapters = ref<NovelChapter[]>([])
 const bookmarks = ref<Bookmark[]>([])
 const currentTab = ref<'catalog' | 'bookmark'>('catalog')
 
-// Virtual scrolling
+// 无限滚动: 首批 100 章, 滚到底部前加载下一批 (避免一次性渲染上千章导致卡顿)
 const visibleChapters = ref<NovelChapter[]>([])
-const batchSize = 300
-const startIndex = ref(0)
-const endIndex = ref(batchSize)
-const isLoading = ref(false)
+const batchSize = 100
+const loadedCount = ref(0)
+const scrollThreshold = 300 // rpx, 距底部小于此值时触发加载
+const isLoadingMore = ref(false)
+const hasMore = computed(() => loadedCount.value < chapters.length)
 
 // Scroll
 const scrollTop = ref(0)
@@ -77,24 +78,26 @@ function loadFromStorage() {
   }
 }
 
-// ─── Async batch render ─────────────────────────────────────
+// ─── 无限滚动: 分批加载 ─────────────────────────────────────
 
-function asyncRenderChapters() {
-  isLoading.value = true
-  const batch = chapters.value.slice(startIndex.value, endIndex.value)
-  visibleChapters.value.push(...batch)
-  startIndex.value = endIndex.value
-  endIndex.value = Math.min(chapters.value.length, endIndex.value + batchSize)
+/** 加载下一批章节 (滚到底部时触发) */
+function loadNextBatch() {
+  if (isLoadingMore.value || !hasMore.value) return
+  isLoadingMore.value = true
+  // setTimeout 让出主线程, 先渲染 loading 状态再加载
+  setTimeout(() => {
+    const nextEnd = Math.min(chapters.length, loadedCount.value + batchSize)
+    visibleChapters.value.push(...chapters.value.slice(loadedCount.value, nextEnd))
+    loadedCount.value = nextEnd
+    isLoadingMore.value = false
+    if (!hasMore.value) nextTick(() => initScrollPosition())
+  }, 0)
+}
 
-  if (endIndex.value < chapters.value.length) {
-    setTimeout(asyncRenderChapters, 0)
-  }
-  else {
-    const last = chapters.value.slice(startIndex.value, endIndex.value)
-    visibleChapters.value.push(...last)
-    isLoading.value = false
-    nextTick(() => initScrollPosition())
-  }
+/** 初始加载首批 */
+function loadInitialBatch() {
+  visibleChapters.value = chapters.value.slice(0, batchSize)
+  loadedCount.value = visibleChapters.value.length
 }
 
 // ─── Scroll position ────────────────────────────────────────
@@ -130,6 +133,11 @@ function initScrollPosition() {
 
 function handleScroll(e: any) {
   oldScrollTop.value = e.detail.scrollTop
+  // 距底部小于阈值且还有未加载章节 → 加载下一批
+  const remainRpx = (chapters.length - loadedCount.value) * 55 // 每章约 55rpx
+  if (remainRpx < scrollThreshold && hasMore.value) {
+    loadNextBatch()
+  }
 }
 
 function jump() {
@@ -215,10 +223,16 @@ onLoad((params: any) => {
 onShow(() => {
   loadFromStorage()
   if (chapters.value.length) {
-    visibleChapters.value = []
-    startIndex.value = 0
-    endIndex.value = batchSize
-    asyncRenderChapters()
+    loadInitialBatch()
+    // 当前章节超出首批范围 → 加载到包含该章节的批次, 再滚动定位
+    if (currentChapterIndex.value >= loadedCount.value) {
+      while (loadedCount.value < chapters.length && loadedCount.value <= currentChapterIndex.value) {
+        const nextEnd = Math.min(chapters.length, loadedCount.value + batchSize)
+        visibleChapters.value.push(...chapters.value.slice(loadedCount.value, nextEnd))
+        loadedCount.value = nextEnd
+      }
+    }
+    nextTick(() => initScrollPosition())
   }
 })
 </script>
@@ -233,7 +247,7 @@ onShow(() => {
         </view>
         <text class="header-title">目录</text>
         <view class="header-right">
-          <text class="chapter-total">共 {{ chapters.length }} 章</text>
+          <text class="chapter-total">{{ hasMore ? `${loadedCount}/${chapters.length}` : `${chapters.length}` }} 章</text>
         </view>
       </view>
 
@@ -280,6 +294,11 @@ onShow(() => {
           <text class="chapter-name" :class="{ 'chapter-active': i === currentChapterIndex }">
             {{ ch.title }}
           </text>
+        </view>
+        <!-- 底部 loading: 还有未加载章节时显示 -->
+        <view v-if="hasMore" class="scroll-loading">
+          <wd-loading size="16px" />
+          <text class="scroll-loading-text">加载更多 ({{ chapters.length - loadedCount }} 章未显示)</text>
         </view>
       </view>
     </scroll-view>
@@ -424,6 +443,17 @@ onShow(() => {
 .chapter-active {
   color: var(--zy-accent);
   font-weight: 500;
+}
+
+/* 无限滚动底部 loading */
+.scroll-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  padding: 28rpx 0;
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
 }
 
 .current {
