@@ -201,27 +201,11 @@ export class Biquge22Adapter implements INovelAdapter {
     if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
     const category = metaProperty(firstPage, 'og:novel:category')
 
-    // Extract chapters from all index pages
+    // 仅解析首页章节；目录分页由上层按需调用 getMoreChapters 加载
     const maxPage = maxPageIndex(firstPage)
     const chapters = this.extractChaptersFromPage(firstPage, bookId)
 
-    // Fetch remaining pages in parallel
-    if (maxPage > 1) {
-      const pagePromises: Promise<string>[] = []
-      for (let p = 2; p <= maxPage; p++) {
-        pagePromises.push(
-          fetchText(`${bookURL(bookId)}index_${p}.html`).catch(() => ''),
-        )
-      }
-      const pages = await Promise.all(pagePromises)
-      for (const page of pages) {
-        if (page) {
-          chapters.push(...this.extractChaptersFromPage(page, bookId))
-        }
-      }
-    }
-
-    // Deduplicate chapters by href
+    // 去重 (首页自身可能因 vip/章节补丁有重复锚点)
     const seen = new Set<string>()
     const deduped: NovelChapter[] = []
     for (const ch of chapters) {
@@ -241,7 +225,43 @@ export class Biquge22Adapter implements INovelAdapter {
       tags: category ? [category] : [],
       sourceUrl: bookURL(bookId),
       chapters: deduped,
+      totalPages: maxPage,
     }
+  }
+
+  /**
+   * 后台并发预加载全部分页（首页 + index_2..maxPage）。
+   * 与 fsshu 同样限流 3 并发，返回完整 chapters 列表。
+   */
+  async preloadAllChapters(bookId: string): Promise<NovelChapter[]> {
+    bookId = bookId?.trim().replace(/^\//, '').replace(/\/$/, '')
+    if (!bookId) return []
+    const firstHtml = await fetchText(bookURL(bookId)).catch(() => '')
+    if (!firstHtml) return []
+
+    const firstChapters = this.extractChaptersFromPage(firstHtml, bookId)
+    const maxPage = maxPageIndex(firstHtml)
+    if (maxPage <= 1) return firstChapters
+
+    const { parallelWithLimit } = await import('@/composables/useNovelRanking')
+    const pageNums = Array.from({ length: maxPage - 1 }, (_, i) => i + 2)
+    const rest = await parallelWithLimit(pageNums, 3, async (pageNum) => {
+      const html = await fetchText(`${bookURL(bookId)}index_${pageNum}.html`).catch(() => '')
+      if (!html) return []
+      return this.extractChaptersFromPage(html, bookId)
+    })
+
+    const seen = new Set(firstChapters.map(c => c.id))
+    const all = [...firstChapters]
+    for (const list of rest) {
+      for (const ch of list) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id)
+          all.push(ch)
+        }
+      }
+    }
+    return all
   }
 
   async getChapterContent(bookId: string, _chapterId: string, chapterUrl?: string): Promise<string> {

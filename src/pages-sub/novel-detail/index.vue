@@ -14,7 +14,7 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail } from '@/composables/useNovel'
+import { getNovelBookDetail, preloadNovelAllChapters } from '@/composables/useNovel'
 import { getNovelAdapter } from '@/adapters/novel/factory'
 import type { NovelBook, NovelSearchResult } from '@/adapters/novel/types'
 import { proxyResourceUrl } from '@/api/http'
@@ -82,17 +82,22 @@ const continueText = computed(() => {
  * 展示用书籍：封面/标题/作者/简介/标签优先用榜单（夸克）元数据，
  * 章节列表仍来自当前源。保证视觉连续 —— 点进去不会"变样"。
  */
+// 后台加载中 (有 rankEntry 透传但 book 还在加载) 标记 → 章节区显示 loading
+const chaptersLoading = computed(() => !loading.value && !book.value && !!rankEntry.value)
+
 const displayBook = computed(() => {
   const b = book.value
   const e = rankEntry.value
-  if (!b) return null
+  // 渐进展示: 有 rankEntry 时立即展示元数据 (封面/标题/简介), 章节后台加载
+  if (!b && !e) return null
+  const base: Partial<NovelBook> = b ? { ...b } : { site: site.value, bookId: bookId.value, chapters: [] }
   return {
-    ...b,
-    title: e?.title || b.title,
-    author: e?.author || b.author,
-    coverUrl: e?.coverUrl || b.coverUrl,
-    description: e?.description || b.description,
-    tags: e?.tags?.length ? e.tags : b.tags,
+    ...base,
+    title: e?.title || base.title || '',
+    author: e?.author || base.author || '',
+    coverUrl: e?.coverUrl || base.coverUrl || '',
+    description: e?.description || base.description || '',
+    tags: e?.tags?.length ? e.tags : (base.tags || []),
   }
 })
 
@@ -142,10 +147,37 @@ function loadDetail() {
     return
   }
 
-  loading.value = true
+  // 渐进展示 (配合首页 rankEntry 透传): 有透传元数据时立即展示 (封面/标题/简介),
+  // 后台加载章节列表; 无透传 (书架/历史/搜索进入) 保持 loading 到详情加载完
+  if (rankEntry.value) {
+    loading.value = false
+  } else {
+    loading.value = true
+  }
+
   getNovelBookDetail(site.value, bookId.value)
     .then((data) => {
       book.value = data
+      loading.value = false
+      // 服务端硬编码分页的源 (fsshu/biquge22) 首页只给 ~100 章;
+      // 后台并发预加载全部分页后, 写一次完整 storage,
+      // 下次进入 catalog 直接看到完整目录
+      if ((data.totalPages || 1) > 1) {
+        preloadNovelAllChapters(site.value, bookId.value)
+          .then((allChapters) => {
+            if (allChapters.length > (book.value?.chapters.length || 0)) {
+              const updated: NovelBook = {
+                ...book.value!,
+                chapters: allChapters,
+                totalPages: 1,
+              }
+              book.value = updated
+              // 同步更新 storage, 让 catalog 第二次进入时拿到完整版
+              uni.setStorageSync('__novel_catalog_book__', JSON.stringify(updated))
+            }
+          })
+          .catch(() => { /* prefetch 失败回退按需加载 */ })
+      }
     })
     .catch((e: any) => {
       uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
@@ -182,7 +214,7 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
   const idx = chapterIndex ?? lastReadInfo.value?.chapterIndex ?? 0
   const page = pageIndex ?? lastReadInfo.value?.chapterIndex === idx ? 0 : 0
 
-  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
+  uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
 
   uni.navigateTo({
     url: `/pages-sub/novel-reader/index?site=${site.value}&bookId=${encodeURIComponent(bookId.value)}&chapter=${idx}&page=${page}`,
@@ -191,7 +223,7 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
 
 function openCatalog() {
   if (!book.value) return
-  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify(book.value.chapters))
+  uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
 
   const lastChapter = lastReadInfo.value?.chapterIndex ?? 0
   uni.navigateTo({
@@ -314,16 +346,23 @@ onLoad(() => {
             </view>
           </view>
           <view class="chapters-list">
-            <view
-              v-for="(ch, i) in previewChapters"
-              :key="ch.id"
-              class="chapter-item"
-              @tap="startReading(i, 0)"
-            >
-              <text class="chapter-name">{{ ch.title }}</text>
+            <!-- 后台加载章节时显示 loading -->
+            <view v-if="chaptersLoading" class="chapters-loading">
+              <wd-loading size="20px" />
+              <text class="chapters-loading-text">加载目录中…</text>
             </view>
+            <template v-else>
+              <view
+                v-for="(ch, i) in previewChapters"
+                :key="ch.id"
+                class="chapter-item"
+                @tap="startReading(i, 0)"
+              >
+                <text class="chapter-name">{{ ch.title }}</text>
+              </view>
+            </template>
           </view>
-          <view class="chapters-more" @tap="openCatalog">
+          <view v-if="!chaptersLoading" class="chapters-more" @tap="openCatalog">
             <text class="chapters-more-text">查看完整目录 ({{ displayBook.chapters.length }} 章)</text>
           </view>
         </view>
@@ -530,6 +569,16 @@ onLoad(() => {
   display: flex;
   flex-direction: column;
   gap: 4rpx;
+}
+
+.chapters-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  padding: 40rpx 0;
+  color: var(--zy-text-dim);
+  font-size: 24rpx;
 }
 
 .chapter-item {

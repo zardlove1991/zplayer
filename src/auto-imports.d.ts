@@ -48,6 +48,7 @@ declare global {
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const extendRef: typeof import('@vueuse/core')['extendRef']
+  const fetchRankingEntries: typeof import('./composables/useNovelRanking')['fetchRankingEntries']
   const findActiveLyricIndex: typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']
   const formatBytes: typeof import('./utils/cache')['formatBytes']
   const formatDateTime: typeof import('./utils/format-time')['formatDateTime']
@@ -124,11 +125,13 @@ declare global {
   const onUpdated: typeof import('vue')['onUpdated']
   const onWatcherCleanup: typeof import('vue')['onWatcherCleanup']
   const paginate: typeof import('./composables/novel-reader-engine')['paginate']
+  const parallelWithLimit: typeof import('./composables/useNovelRanking')['parallelWithLimit']
   const parseLyrics: typeof import('./composables/useMusicLyrics')['parseLyrics']
   const parseM3uSource: typeof import('./utils/iptvParser')['parseM3uSource']
   const parseTxtSource: typeof import('./utils/iptvParser')['parseTxtSource']
   const parseXmltv: typeof import('./utils/iptvParser')['parseXmltv']
   const pausableWatch: typeof import('@vueuse/core')['pausableWatch']
+  const preloadNovelAllChapters: typeof import('./composables/useNovel')['preloadNovelAllChapters']
   const provide: typeof import('vue')['provide']
   const provideLocal: typeof import('@vueuse/core')['provideLocal']
   const proxyResourceUrl: typeof import('./api/http')['proxyResourceUrl']
@@ -148,6 +151,7 @@ declare global {
   const refWithControl: typeof import('@vueuse/core')['refWithControl']
   const resolveBookSources: typeof import('./composables/useNovelRanking')['resolveBookSources']
   const resolveComponent: typeof import('vue')['resolveComponent']
+  const resolveRankingProgressive: typeof import('./composables/useNovelRanking')['resolveRankingProgressive']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const setActivePinia: typeof import('pinia')['setActivePinia']
@@ -450,6 +454,7 @@ declare module 'vue' {
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
+    readonly fetchRankingEntries: UnwrapRef<typeof import('./composables/useNovelRanking')['fetchRankingEntries']>
     readonly findActiveLyricIndex: UnwrapRef<typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']>
     readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
@@ -526,11 +531,13 @@ declare module 'vue' {
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly paginate: UnwrapRef<typeof import('./composables/novel-reader-engine')['paginate']>
+    readonly parallelWithLimit: UnwrapRef<typeof import('./composables/useNovelRanking')['parallelWithLimit']>
     readonly parseLyrics: UnwrapRef<typeof import('./composables/useMusicLyrics')['parseLyrics']>
     readonly parseM3uSource: UnwrapRef<typeof import('./utils/iptvParser')['parseM3uSource']>
     readonly parseTxtSource: UnwrapRef<typeof import('./utils/iptvParser')['parseTxtSource']>
     readonly parseXmltv: UnwrapRef<typeof import('./utils/iptvParser')['parseXmltv']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
+    readonly preloadNovelAllChapters: UnwrapRef<typeof import('./composables/useNovel')['preloadNovelAllChapters']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
     readonly proxyResourceUrl: UnwrapRef<typeof import('./api/http')['proxyResourceUrl']>
@@ -550,6 +557,7 @@ declare module 'vue' {
     readonly refWithControl: UnwrapRef<typeof import('@vueuse/core')['refWithControl']>
     readonly resolveBookSources: UnwrapRef<typeof import('./composables/useNovelRanking')['resolveBookSources']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
+    readonly resolveRankingProgressive: UnwrapRef<typeof import('./composables/useNovelRanking')['resolveRankingProgressive']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>

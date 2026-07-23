@@ -13,7 +13,8 @@ import { useNovelBookshelfStore, type BookshelfItem } from '@/stores/novel-books
 import { useNovelHistoryStore } from '@/stores/novel-history'
 import { proxyResourceUrl } from '@/api/http'
 import {
-  loadRanking,
+  fetchRankingEntries,
+  resolveRankingProgressive,
   RANK_TABS,
   type RankBook,
 } from '@/composables/useNovelRanking'
@@ -73,8 +74,13 @@ async function loadOneRank(g: Gender, r: RankKey, force = false): Promise<void> 
   if (!force && rankingData.value[g][r].length) return
   rankingsLoading.value = true
   try {
-    const list = await loadRanking(g, r, { topN: 30, resolveConcurrency: 4 })
-    rankingData.value[g][r] = list
+    // 1. 拉榜单 (不解析), 立即展示未解析列表 → 用户 1-2s 看到内容
+    const rawBooks = await fetchRankingEntries(g, r, { topN: 30 })
+    rankingData.value[g][r] = rawBooks
+    rankingsLoading.value = false  // 拉完立刻去掉 loading, 展示榜单
+
+    // 2. 后台渐进解析, Vue 响应式自动逐条更新 resolvedSources (不阻塞 UI)
+    await resolveRankingProgressive(rawBooks, { resolveConcurrency: 6 })
   }
   catch (e: any) {
     // 单个榜单失败不影响其他榜单，只提示一次
@@ -243,7 +249,6 @@ function exportBookshelf() {
 // ═══════════════════════════════════════════════════════════
 
 function continueReading(item: any) {
-  uni.setStorageSync('__novel_catalog_chapters__', JSON.stringify([]))
   uni.navigateTo({
     url: `/pages-sub/novel-reader/index?site=${item.site}&bookId=${encodeURIComponent(item.bookId)}&chapter=${item.chapterIndex}`,
   })

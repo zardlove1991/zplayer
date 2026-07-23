@@ -13,6 +13,7 @@
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
 import { fetchText, cleanText, metaProperty } from '../utils'
+import { parallelWithLimit } from '@/composables/useNovelRanking'
 
 const BASE_URL = 'https://www.fsshu.com'
 const PREFIX = 'biquge'
@@ -26,6 +27,24 @@ function absUrl(href: string): string {
   if (href.startsWith('http')) return href
   if (href.startsWith('//')) return `https:${href}`
   return `${BASE_URL}${href.startsWith('/') ? '' : '/'}${href}`
+}
+
+/** 从单页 HTML 解析章节列表 (.book_list2 下的 <a>) */
+function parseChaptersFromHtml(html: string): NovelChapter[] {
+  const chapters: NovelChapter[] = []
+  const seen = new Set<string>()
+  const root = parse(html)
+  for (const a of root.querySelectorAll('.book_list2 a')) {
+    const href = a.getAttribute('href') || ''
+    if (!href) continue
+    const cid = href.replace(/\.html$/, '').split('/').pop() || ''
+    if (!cid || seen.has(cid)) continue
+    const chTitle = cleanText(a.textContent || '')
+    if (!chTitle) continue
+    seen.add(cid)
+    chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
+  }
+  return chapters
 }
 
 /** innerHTML 里 <br>/</p>/</div> 转换行后取纯文本 */
@@ -105,47 +124,23 @@ export class FsshuAdapter implements INovelAdapter {
     const firstHtml = await fetchText(firstUrl)
     if (!firstHtml) throw new Error('fsshu: 获取详情页失败')
 
-    // 目录分页：首页含 book_list2 + index_N.html 才有分页
-    const pages = [firstHtml]
-    if (firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
-      const matches = firstHtml.match(/index_(\d+)\.html/g) || []
-      let maxPage = 0
-      for (const pm of matches) {
-        const n = Number(pm.match(/\d+/)?.[0] || 0)
-        if (n > maxPage) maxPage = n
-      }
-      if (maxPage > 1) {
-        const rest = await Promise.all(
-          Array.from({ length: Math.min(maxPage - 1, 30) }, (_, i) =>
-            fetchText(`${firstUrl}index_${i + 2}.html`).catch(() => ''),
-          ),
-        )
-        for (const h of rest) {
-          if (h && h.includes('book_list2')) pages.push(h)
-        }
-      }
-    }
-
     const title = metaProperty(firstHtml, 'og:novel:book_name') || '未知书名'
     const author = metaProperty(firstHtml, 'og:novel:author') || '未知作者'
     const description = metaProperty(firstHtml, 'og:description')
     let coverUrl = metaProperty(firstHtml, 'og:image')
     if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
 
-    // 章节：.book_list2 下的 <a>，cid = href 末段去 .html
-    const chapters: NovelChapter[] = []
-    const seen = new Set<string>()
-    for (const pageHtml of pages) {
-      const root = parse(pageHtml)
-      for (const a of root.querySelectorAll('.book_list2 a')) {
-        const href = a.getAttribute('href') || ''
-        if (!href) continue
-        const cid = href.replace(/\.html$/, '').split('/').pop() || ''
-        if (!cid || seen.has(cid)) continue
-        const chTitle = cleanText(a.textContent || '')
-        if (!chTitle) continue
-        seen.add(cid)
-        chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
+    // 仅解析首页章节；剩余分页由 detail 阶段调 preloadAllChapters 后台预加载
+    const chapters = parseChaptersFromHtml(firstHtml)
+
+    // 检测是否有目录分页 (index_N.html)。fsshu 末尾的"跳到末页"链接
+    // 形如 index_99999.html，应排除（> 9999 视为异常值）
+    let maxPage = 1
+    if (firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
+      const matches = firstHtml.match(/index_(\d+)\.html/g) || []
+      for (const pm of matches) {
+        const n = Number(pm.match(/\d+/)?.[0] || 0)
+        if (n > maxPage && n < 9999) maxPage = n
       }
     }
 
@@ -159,7 +154,50 @@ export class FsshuAdapter implements INovelAdapter {
       tags: [],
       sourceUrl: firstUrl,
       chapters,
+      totalPages: maxPage,
     }
+  }
+
+  /**
+   * 后台并发预加载全部分页 (首页 + index_2..maxPage)。
+   * 用 parallelWithLimit 限流 3 并发，避免一次性 17 个请求打爆源站。
+   * 返回完整 chapters 列表（按 server 端顺序 = 倒序：最新章节在前）。
+   */
+  async preloadAllChapters(bookId: string): Promise<NovelChapter[]> {
+    bookId = bookId?.trim().replace(/^\//, '').replace(/\/$/, '')
+    if (!bookId) return []
+    const firstHtml = await fetchText(bookUrl(bookId)).catch(() => '')
+    if (!firstHtml) return []
+
+    const firstChapters = parseChaptersFromHtml(firstHtml)
+
+    let maxPage = 1
+    if (firstHtml.includes('book_list2') && /index_\d+\.html/.test(firstHtml)) {
+      const matches = firstHtml.match(/index_(\d+)\.html/g) || []
+      for (const pm of matches) {
+        const n = Number(pm.match(/\d+/)?.[0] || 0)
+        if (n > maxPage && n < 9999) maxPage = n
+      }
+    }
+    if (maxPage <= 1) return firstChapters
+
+    const pageNums = Array.from({ length: maxPage - 1 }, (_, i) => i + 2)
+    const rest = await parallelWithLimit(pageNums, 3, async (pageNum) => {
+      const html = await fetchText(`${bookUrl(bookId)}index_${pageNum}.html`).catch(() => '')
+      return html && html.includes('book_list2') ? parseChaptersFromHtml(html) : []
+    })
+
+    const seen = new Set(firstChapters.map(c => c.id))
+    const all = [...firstChapters]
+    for (const list of rest) {
+      for (const ch of list) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id)
+          all.push(ch)
+        }
+      }
+    }
+    return all
   }
 
   async getChapterContent(bookId: string, chapterId: string, chapterUrl?: string): Promise<string> {

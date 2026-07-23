@@ -34,6 +34,11 @@ export interface NovelBook {
   tags?: string[]
   sourceUrl?: string
   chapters: NovelChapter[]
+  /**
+   * 服务端目录总页数 (adapter 解析首页时拿到 maxPage)。
+   * 详情页会基于此判断是否需要调 preloadAllChapters 后台预加载。
+   */
+  totalPages?: number
 }
 
 /** A chapter entry in the book's table of contents. */
@@ -105,6 +110,12 @@ export interface INovelAdapter {
 
   search?(keyword: string, page?: number): Promise<NovelSearchResult[]>
   getBookDetail?(bookId: string): Promise<NovelBook>
+  /**
+   * 后台并发预加载全部分页（仅服务端硬编码分页的源需要实现，如 fsshu/biquge22）。
+   * 应自行限流（如并发 3），返回完整 chapters 列表。
+   * 不支持时可省略。
+   */
+  preloadAllChapters?(bookId: string): Promise<NovelChapter[]>
   getChapterContent?(bookId: string, chapterId: string, chapterUrl?: string): Promise<string>
   getRankings?(opts: RankOptions): Promise<RankEntry[]>
 }

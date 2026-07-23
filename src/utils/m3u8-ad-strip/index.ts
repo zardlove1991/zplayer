@@ -21,6 +21,7 @@
 // feifei / ffzy 都用子串匹配 (而不是固定域): 实测域太多 ——
 //   feifei-kan.com / feifei-video.com / feifei-cdn.com / vod.feifei-xxx.com /
 //   ffzy-plays.com / ffzy-online2.com ... 未来还会加新域, 子串一劳永逸。
+// feifei / ffzy 用同一个广告注入器, 广告时长组合 4.87/3.33/6.37/1.73/3.33 (见 stripM3u8Ads)。
 const AD_CDN_RE = /feifei|ffzy/
 
 /** 已知广告注入器 CDN 域名白名单 */
@@ -52,71 +53,54 @@ export interface StripOptions {
  */
 export function stripM3u8Ads(text: string, opts: StripOptions): string {
   const { baseUrl, hostname, rewriteUri, logTag = 'm3u8-ad-strip' } = opts
-  const hitAdCdn = isAdCdn(hostname)
   const lines = text.split('\n')
 
-  // 非白名单域: 不加载 ad 过滤逻辑, 纯 URI 重写
-  if (!hitAdCdn) return lines.map(rewriteUri).join('\n')
+  // 非白名单域: 纯 URI 重写
+  if (!isAdCdn(hostname)) return lines.map(rewriteUri).join('\n')
 
-  const out: string[] = []
-  let firstDiscSeen = false
-  let pendingAd = false
-  let adBuffer: string[] = []
-  let adDur = 0
-  let strippedTotal = 0
+  // 广告注入器时长组合 (feifei/ffzy 实测: 4.87/3.33/6.37/1.73/3.33, ~20s)。
+  // ffzy 的 DISCONTINUITY 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告;
+  // 广告还可能跨多个 DISC (注入器在广告中间插 DISC 分段)。DISC 配对会误删正常
+  // segment, 必须按时长模式精确匹配 —— 时长组合是唯一可靠特征。
+  const AD_PATTERN = [4.87, 3.33, 6.37, 1.73, 3.33]
+  const TOLERANCE = 0.15
 
-  for (const line of lines) {
-    const trimmed = line.trim()
-
-    if (trimmed === '#EXT-X-DISCONTINUITY') {
-      if (!firstDiscSeen) {
-        // HLS VOD 起始标记, 保留
-        firstDiscSeen = true
-        out.push(line)
-        continue
-      }
-      if (!pendingAd) {
-        // 进入广告区 (第一个 disc 不输出, 缓存后续段)
-        pendingAd = true
-        adBuffer = []
-        adDur = 0
-      }
-      else {
-        // 退出广告区 (第二个 disc 也不输出)
-        const segCount = adBuffer.filter(l => l.trim() && !l.trim().startsWith('#')).length
-        if (segCount > 0 && segCount <= 10 && adDur <= 60) {
-          // 保险通过: 整段丢弃
-          strippedTotal += segCount
-        }
-        else {
-          // 保险失败 (段数超限 / 时长超限 / 0 段): 回滚, flush buffer
-          for (const l of adBuffer) out.push(l)
-        }
-        pendingAd = false
-        adBuffer = []
-      }
-      continue
-    }
-
-    if (pendingAd) {
-      adBuffer.push(line)
-      const m = trimmed.match(/^#EXTINF:([0-9.]+)/)
-      if (m) adDur += parseFloat(m[1])
-      continue
-    }
-
-    out.push(rewriteUri(line))
+  // 找所有 EXTINF 行索引
+  const extinfIdx: number[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (/^#EXTINF:/.test(lines[i].trim())) extinfIdx.push(i)
   }
 
-  // 文末 pendingAd 仍为 true → 未配对 (异常), 整体回滚到无 ad 过滤版本
-  if (pendingAd) {
-    console.log(`[${logTag}] unpaired #EXT-X-DISCONTINUITY at end of ${baseUrl.split('/').pop()}, skipping strip`)
-    return lines.map(rewriteUri).join('\n')
+  // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
+  const stripSet = new Set<number>()
+  let strippedTotal = 0
+  for (let i = 0; i <= extinfIdx.length - AD_PATTERN.length; i++) {
+    const durs: number[] = []
+    for (let j = 0; j < AD_PATTERN.length; j++) {
+      const m = lines[extinfIdx[i + j]].trim().match(/^#EXTINF:([0-9.]+)/)
+      durs.push(m ? parseFloat(m[1]) : 999)
+    }
+    if (AD_PATTERN.every((d, j) => Math.abs(durs[j] - d) < TOLERANCE)) {
+      for (let j = 0; j < AD_PATTERN.length; j++) {
+        stripSet.add(extinfIdx[i + j])      // EXTINF 行
+        stripSet.add(extinfIdx[i + j] + 1)  // segment URL 行 (HLS: EXTINF 紧跟 URL)
+      }
+      strippedTotal += AD_PATTERN.length
+      i += AD_PATTERN.length - 1  // 跳过已匹配, 避免重叠匹配
+    }
+  }
+
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (stripSet.has(i)) continue
+    out.push(rewriteUri(lines[i]))
   }
 
   if (strippedTotal > 0) {
     const short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
     console.log(`[${logTag}] removed ${strippedTotal} ad segments from ${short}`)
+  } else {
+    console.warn(`[${logTag}] 0 segments matched AD_PATTERN on ${hostname}, possible pattern drift — update AD_PATTERN if ads reappear`)
   }
 
   return out.join('\n')

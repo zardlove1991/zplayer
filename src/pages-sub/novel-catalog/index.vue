@@ -2,8 +2,8 @@
 /**
  * Novel Catalog Page
  *
- * Displays full chapter list with virtual scrolling (batch render),
- * bookmark tab, and jump shortcuts (top / bottom / current position).
+ * 章节列表由 detail 页面后台预加载 full chapters 写入 storage (见 novel-detail/index.vue)。
+ * 渲染时直接展示 chapters 数组，不再做按需加载/分页/滚动触发。
  */
 import type { NovelChapter } from '@/adapters/novel/types'
 import type { Bookmark } from '@/composables/novel-reader-engine'
@@ -22,26 +22,18 @@ const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 const site = ref('')
 const bookId = ref('')
 const currentChapterIndex = ref(0)
-const currentPageIndex = ref(0)
 
-// Will be loaded from storage or route
+// 从 storage 读取 detail 页面预加载的完整 chapters
 const chapters = ref<NovelChapter[]>([])
 const bookmarks = ref<Bookmark[]>([])
 const currentTab = ref<'catalog' | 'bookmark'>('catalog')
-
-// Virtual scrolling
-const visibleChapters = ref<NovelChapter[]>([])
-const batchSize = 300
-const startIndex = ref(0)
-const endIndex = ref(batchSize)
-const isLoading = ref(false)
 
 // Scroll
 const scrollTop = ref(0)
 const oldScrollTop = ref(0)
 const animation = ref(false)
 
-// Jump state
+// Jump state (顶部 / 底部 / 当前章节 三向翻页)
 enum JumpType { DOWN = 'down', UP = 'up', NOW = 'now' }
 const jumpStatus = ref<JumpType>(JumpType.DOWN)
 
@@ -57,14 +49,28 @@ const jumpName = computed(() => {
 // ─── Load data ──────────────────────────────────────────────
 
 function loadFromStorage() {
-  // Load chapters from temp storage set by reader/detail page
-  const raw = uni.getStorageSync('__novel_catalog_chapters__')
-  if (raw) {
+  // 读 detail 页面预加载的完整 NovelBook (含完整 chapters)
+  const bookRaw = uni.getStorageSync('__novel_catalog_book__')
+  if (bookRaw) {
     try {
-      chapters.value = JSON.parse(raw)
+      const book = JSON.parse(bookRaw)
+      chapters.value = Array.isArray(book.chapters) ? book.chapters : []
     }
-    catch {}
-    uni.removeStorageSync('__novel_catalog_chapters__')
+    catch {
+      chapters.value = []
+    }
+    uni.removeStorageSync('__novel_catalog_book__')
+  }
+  else {
+    // 兼容旧版本: 旧 detail/reader 只存 chapters 数组
+    const raw = uni.getStorageSync('__novel_catalog_chapters__')
+    if (raw) {
+      try {
+        chapters.value = JSON.parse(raw)
+      }
+      catch {}
+      uni.removeStorageSync('__novel_catalog_chapters__')
+    }
   }
 
   // Load bookmarks
@@ -74,26 +80,6 @@ function loadFromStorage() {
       bookmarks.value = JSON.parse(marks)
     }
     catch {}
-  }
-}
-
-// ─── Async batch render ─────────────────────────────────────
-
-function asyncRenderChapters() {
-  isLoading.value = true
-  const batch = chapters.value.slice(startIndex.value, endIndex.value)
-  visibleChapters.value.push(...batch)
-  startIndex.value = endIndex.value
-  endIndex.value = Math.min(chapters.value.length, endIndex.value + batchSize)
-
-  if (endIndex.value < chapters.value.length) {
-    setTimeout(asyncRenderChapters, 0)
-  }
-  else {
-    const last = chapters.value.slice(startIndex.value, endIndex.value)
-    visibleChapters.value.push(...last)
-    isLoading.value = false
-    nextTick(() => initScrollPosition())
   }
 }
 
@@ -130,6 +116,7 @@ function initScrollPosition() {
 
 function handleScroll(e: any) {
   oldScrollTop.value = e.detail.scrollTop
+  // 滚动到底时由 @scrolltolower 事件触发 loadNextChapterPage
 }
 
 function jump() {
@@ -209,16 +196,12 @@ onLoad((params: any) => {
   site.value = params?.site || ''
   bookId.value = params?.bookId || ''
   currentChapterIndex.value = Number(params?.chapter || 0)
-  currentPageIndex.value = Number(params?.page || 0)
 })
 
 onShow(() => {
   loadFromStorage()
   if (chapters.value.length) {
-    visibleChapters.value = []
-    startIndex.value = 0
-    endIndex.value = batchSize
-    asyncRenderChapters()
+    nextTick(() => initScrollPosition())
   }
 })
 </script>
@@ -271,7 +254,7 @@ onShow(() => {
     >
       <view id="catalog_list" class="chapter-list">
         <view
-          v-for="(ch, i) in visibleChapters"
+          v-for="(ch, i) in chapters"
           :key="ch.id"
           class="chapter-item"
           :class="{ current: i === currentChapterIndex }"
@@ -289,7 +272,7 @@ onShow(() => {
       v-show="currentTab === 'bookmark'"
       scroll-y
       class="catalog-scroll"
-      :style="{ height: `calc(100vh - ${statusBarHeight}px - 200rpx)` }"
+      :style="{ height: `calc(100vh - ${statusBarHeight}px - 280rpx)` }"
     >
       <view class="bookmark-list">
         <view v-if="!bookmarks.length" class="empty-bookmarks">
@@ -424,6 +407,17 @@ onShow(() => {
 .chapter-active {
   color: var(--zy-accent);
   font-weight: 500;
+}
+
+/* 无限滚动底部 loading */
+.scroll-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  padding: 28rpx 0;
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
 }
 
 .current {
