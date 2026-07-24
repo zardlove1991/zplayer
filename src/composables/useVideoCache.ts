@@ -275,6 +275,9 @@ export function useVideoCache() {
     removeDirRecursively('_doc/zplayer-cache-video')
   }
 
+  /** 全部缓存条目（数组），供列表页消费，避免页面直接摸 store。 */
+  const entries = computed(() => Object.values(store.entries))
+
   return {
     isSupported,
     download,
@@ -282,6 +285,7 @@ export function useVideoCache() {
     removeOne,
     clearAll,
     cleanupLegacyCache,
+    entries,
   }
 }
 

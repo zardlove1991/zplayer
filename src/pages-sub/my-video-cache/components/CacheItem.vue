@@ -5,8 +5,6 @@ import { formatBytes } from '@/utils/cache'
 
 const props = defineProps<{
   entry: CachedEpisode
-  /** 档案编号，由父组件按 lastAccessedAt 倒序派生 ARCH-NNNN。 */
-  archiveNo: string
 }>()
 const emit = defineEmits<{
   (e: 'removed'): void
@@ -25,17 +23,17 @@ const { removeOne } = useVideoCache()
 const statusMeta = computed(() => {
   switch (props.entry.status) {
     case 'completed':
-      return { label: 'CACHED', tone: 'ok' }
+      return { label: '已缓存', tone: 'ok' }
     case 'downloading':
-      return { label: 'SYNCING', tone: 'busy' }
+      return { label: '下载中', tone: 'busy' }
     case 'partial':
-      return { label: 'PARTIAL', tone: 'warn' }
+      return { label: '不完整', tone: 'warn' }
     case 'corrupted':
-      return { label: 'CORRUPT', tone: 'err' }
+      return { label: '已损坏', tone: 'err' }
     case 'failed':
-      return { label: 'FAILED', tone: 'err' }
+      return { label: '失败', tone: 'err' }
     default:
-      return { label: '·', tone: 'idle' }
+      return { label: '未知', tone: 'idle' }
   }
 })
 
@@ -50,19 +48,28 @@ const progressPct = computed(() => {
   return Math.min(100, Math.floor((done / segs) * 100))
 })
 
-/** 20 格 monospace 进度条，█ 实心 / ░ 空心。 */
-function asciiBar(pct: number): string {
-  const total = 20
-  const filled = Math.max(0, Math.min(total, Math.round((pct / 100) * total)))
-  return '█'.repeat(filled) + '░'.repeat(total - filled)
-}
+const epLabel = computed(() =>
+  `EP${String(props.entry.epIndex + 1).padStart(2, '0')}`,
+)
 
-async function onRemove(e: any) {
-  e?.stopPropagation?.()
+/** 基于 videoName 生成稳定色相，作为无封面时的缩略图画面。
+ *  同一部剧色相一致，不同剧区分明显。 */
+const thumbStyle = computed(() => {
+  let h = 0
+  for (const ch of props.entry.videoName) {
+    h = (h * 31 + ch.charCodeAt(0)) % 360
+  }
+  return {
+    background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))`,
+  }
+})
+
+async function onRemove() {
   const { confirm } = await uni.showModal({
-    title: '确认删除',
-    content: `永久移除档案「${props.archiveNo} · ${props.entry.videoName} EP${String(props.entry.epIndex + 1).padStart(2, '0')}」的本地缓存`,
-    confirmText: '移除',
+    title: '删除缓存',
+    content: `移除「${props.entry.videoName} ${epLabel.value}」的本地缓存？`,
+    confirmText: '删除',
+    confirmColor: '#ef4444',
   })
   if (!confirm) return
   removeOne(props.entry.siteId, props.entry.videoId, props.entry.key)
@@ -89,281 +96,284 @@ function onTapRow() {
 </script>
 
 <template>
-  <view
-    class="card"
-    :class="{ 'is-streaming': entry.status === 'downloading' }"
-    @tap="onTapRow"
-  >
-    <!-- 顶部：档案编号 + 状态徽章（typewriter 风 ASCII brackets） -->
-    <view class="card-head">
-      <text class="archive-no">{{ archiveNo }}</text>
-      <text class="status" :class="`status-${statusMeta.tone}`">[ {{ statusMeta.label }} ]</text>
+  <view class="card" hover-class="card-hover" :hover-stay-time="100" @tap="onTapRow">
+    <!-- 缩略图 -->
+    <view class="thumb" :style="thumbStyle">
+      <view class="thumb-shade" />
+      <!-- 右下：EP badge（替代时长） -->
+      <view class="ep-badge">
+        <text class="ep-badge-text">{{ epLabel }}</text>
+      </view>
+      <!-- 左上：下载中脉动圆点 -->
+      <view v-if="entry.status === 'downloading'" class="status-pulse" />
     </view>
 
-    <!-- 主体：标题 + 集次（横向对齐 editorial 排版） -->
-    <view class="card-body">
-      <view class="title-row">
-        <text class="title">{{ entry.videoName }}</text>
-        <text class="ep-tag">EP{{ String(entry.epIndex + 1).padStart(2, '0') }}</text>
-      </view>
+    <!-- 信息 -->
+    <view class="info">
+      <text class="title">{{ entry.videoName }}</text>
       <text v-if="entry.epName" class="ep-name">{{ entry.epName }}</text>
-    </view>
 
-    <!-- 底部：元数据 / 进度条 / 操作（分栏布局） -->
-    <view class="card-foot">
-      <view class="meta-row">
-        <text class="meta-key">TYPE</text>
-        <text class="meta-val">{{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}</text>
-        <text class="meta-sep">/</text>
-        <text class="meta-key">SIZE</text>
-        <text class="meta-val">{{ formatBytes(entry.cachedBytes) }}</text>
-      </view>
-
-      <!-- 下载中：ASCII 进度条 -->
-      <view v-if="entry.status === 'downloading' && progressPct !== null" class="progress">
-        <text class="progress-bar">[{{ asciiBar(progressPct) }}]</text>
-        <text class="progress-num">{{ progressPct }}%</text>
-      </view>
-
-      <!-- 操作按钮 -->
-      <view class="actions">
-        <view
-          class="btn-play"
-          :class="{ 'is-ready': isPlayable }"
-          hover-class="btn-play-hover"
-          :hover-stay-time="80"
+      <view class="meta">
+        <text class="meta-text">{{ formatBytes(entry.cachedBytes) }}</text>
+        <view class="meta-dot" />
+        <text class="meta-text">{{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}</text>
+        <wd-tag v-if="entry.status === 'completed'" type="success" plain custom-class="meta-tag">已缓存</wd-tag>
+        <wd-tag v-else-if="entry.status === 'partial'" type="warning" plain custom-class="meta-tag">不完整</wd-tag>
+        <wd-tag
+          v-else-if="entry.status === 'corrupted' || entry.status === 'failed'"
+          type="danger"
+          plain
+          custom-class="meta-tag"
         >
-          <text class="btn-play-text">▶ PLAY</text>
-        </view>
-        <view class="btn-remove" @tap.stop="onRemove" hover-class="btn-remove-hover" :hover-stay-time="80">
-          <text class="btn-remove-text">× REMOVE</text>
-        </view>
+          {{ statusMeta.label }}
+        </wd-tag>
+      </view>
+
+      <!-- 下载中进度条 -->
+      <view v-if="entry.status === 'downloading' && progressPct !== null" class="progress">
+        <wd-progress :percentage="progressPct" hide-text :stroke-width="8" />
+        <text class="progress-text">{{ progressPct }}%</text>
       </view>
     </view>
 
-    <!-- 角标：左下 / 右下角"档案标签"小字（杂志 footer feel） -->
-    <text class="corner corner-bl">▮</text>
-    <text class="corner corner-br">▮</text>
+    <!-- 操作按钮：纯 CSS 自画（胶囊播放 + 圆形删除），不依赖 wd-button/wd-icon -->
+    <view class="actions">
+      <view
+        v-if="isPlayable"
+        class="btn-play"
+        hover-class="btn-play-hover"
+        :hover-stay-time="80"
+        @tap.stop="onTapRow"
+      >
+        <view class="icon-play" />
+        <text class="btn-play-text">播放</text>
+      </view>
+      <view
+        class="btn-del"
+        hover-class="btn-del-hover"
+        :hover-stay-time="80"
+        @tap.stop="onRemove"
+      >
+        <view class="icon-del" />
+      </view>
+    </view>
   </view>
 </template>
 
 <style lang="scss" scoped>
 .card {
-  position: relative;
-  padding: 32rpx 32rpx 28rpx;
-  background: var(--zy-bg-card);
-  border-radius: 4rpx;
-  border: 1rpx solid var(--zy-border);
   display: flex;
-  flex-direction: column;
   gap: 24rpx;
+  padding: 24rpx;
+  background: var(--zy-bg-card);
+  border-radius: 28rpx;
+  border: 1rpx solid var(--zy-border);
+  box-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.02);
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1),
+              border-color 200ms ease;
   animation: cardIn 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: var(--row-delay, 0ms);
-  transition: border-color 200ms ease, transform 120ms ease;
-
-  &:active {
-    transform: scale(0.992);
-    border-color: var(--zy-accent);
-  }
+}
+.card-hover {
+  transform: translateY(-4rpx);
+  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.08);
+  border-color: color-mix(in srgb, var(--zy-accent) 30%, var(--zy-border));
 }
 @keyframes cardIn {
-  from { opacity: 0; transform: translateY(8rpx); }
+  from { opacity: 0; transform: translateY(20rpx); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ---------- Head：编号 + 状态 ---------- */
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
+/* ---------- 缩略图 ---------- */
+.thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 180rpx;
+  height: 120rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
+  align-self: center;
 }
-.archive-no {
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
-  font-size: 22rpx;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--zy-text-dim);
+.thumb-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, 0.25) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, transparent 30%);
+  pointer-events: none;
 }
-.status {
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+.ep-badge {
+  position: absolute;
+  bottom: 10rpx;
+  right: 10rpx;
+  padding: 4rpx 12rpx;
+  background: rgba(0, 0, 0, 0.65);
+  border-radius: 10rpx;
+}
+.ep-badge-text {
   font-size: 20rpx;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  padding: 4rpx 10rpx;
-  border: 1rpx solid currentColor;
-  border-radius: 2rpx;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
-.status-ok { color: var(--zy-accent); }
-.status-busy {
-  color: var(--zy-accent);
-  animation: statusPulse 1.6s ease-in-out infinite;
+.status-pulse {
+  position: absolute;
+  top: 10rpx;
+  left: 10rpx;
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
+  background: var(--zy-accent);
+  box-shadow: 0 0 0 4rpx color-mix(in srgb, var(--zy-accent) 30%, transparent);
+  animation: pulse 1.4s ease-in-out infinite;
 }
-.status-warn { color: #d97706; }
-.status-err { color: #dc2626; }
-.status-idle { color: var(--zy-text-dim); }
-@keyframes statusPulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.7); opacity: 0.6; }
 }
 
-/* ---------- Body：标题 + 集次 ---------- */
-.card-body {
+/* ---------- 信息 ---------- */
+.info {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  padding: 8rpx 0 16rpx;
-  border-bottom: 1rpx dashed var(--zy-border);
-}
-.title-row {
-  display: flex;
-  align-items: baseline;
-  gap: 16rpx;
+  gap: 8rpx;
 }
 .title {
-  flex: 1;
-  font-family: Georgia, 'Songti SC', 'STSong', serif;
-  font-size: 36rpx;
-  font-weight: 400;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  font-size: 28rpx;
+  font-weight: 600;
   color: var(--zy-text);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.ep-tag {
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
-  font-size: 22rpx;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--zy-accent);
-  flex-shrink: 0;
-  padding: 4rpx 10rpx;
-  background: color-mix(in srgb, var(--zy-accent) 12%, transparent);
-  border-radius: 2rpx;
 }
 .ep-name {
-  font-family: 'PingFang SC', system-ui, sans-serif;
-  font-size: 24rpx;
+  font-size: 22rpx;
   color: var(--zy-text-secondary);
-  letter-spacing: 0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 70%;
 }
 
-/* ---------- Foot：元数据 + 进度 + 操作 ---------- */
-.card-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-}
-.meta-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8rpx;
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
-  font-size: 20rpx;
-  letter-spacing: 0.06em;
-}
-.meta-key {
-  color: var(--zy-text-dim);
-  font-weight: 500;
-}
-.meta-val {
-  color: var(--zy-text);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.meta-sep {
-  color: var(--zy-border);
-  margin: 0 4rpx;
-}
-
-/* ---------- ASCII 进度条 ---------- */
-.progress {
+.meta {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+  gap: 10rpx;
+  flex-wrap: wrap;
 }
-.progress-bar {
+.meta-text {
   font-size: 22rpx;
-  letter-spacing: 0.02em;
-  color: var(--zy-accent);
-  font-weight: 700;
-  overflow: hidden;
-}
-.progress-num {
-  font-size: 22rpx;
-  font-weight: 700;
-  color: var(--zy-text);
+  color: var(--zy-text-dim);
   font-variant-numeric: tabular-nums;
 }
+.meta-dot {
+  width: 4rpx;
+  height: 4rpx;
+  background: var(--zy-border);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+/* wd-tag 透传样式：让标签在 meta 行里垂直居中 + 不额外撑高 */
+:deep(.meta-tag) {
+  vertical-align: middle;
+  margin-left: 4rpx;
+}
 
-/* ---------- Actions ---------- */
-.actions {
-  display: flex;
-  align-items: stretch;
-  gap: 12rpx;
+/* ---------- 进度 ---------- */
+.progress {
   margin-top: 4rpx;
 }
-.btn-play {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 14rpx 0;
-  border: 1rpx solid var(--zy-border);
-  border-radius: 2rpx;
-  background: transparent;
-  transition: all 180ms ease;
-}
-.btn-play.is-ready {
-  border-color: var(--zy-accent);
-  background: var(--zy-accent);
-}
-.btn-play-hover { opacity: 0.7; }
-.btn-play-text {
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
-  font-size: 24rpx;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--zy-text-secondary);
-}
-.btn-play.is-ready .btn-play-text { color: #fff; }
-
-.btn-remove {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 14rpx 24rpx;
-  border: 1rpx solid var(--zy-border);
-  border-radius: 2rpx;
-  transition: all 180ms ease;
-}
-.btn-remove-hover {
-  border-color: #dc2626;
-}
-.btn-remove-text {
-  font-family: 'JetBrains Mono', 'SF Mono', monospace;
+.progress-text {
+  display: block;
+  margin-top: 10rpx;
   font-size: 22rpx;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  color: var(--zy-text-dim);
+  font-weight: 600;
+  color: var(--zy-accent);
+  font-variant-numeric: tabular-nums;
 }
-.btn-remove-hover .btn-remove-text { color: #dc2626; }
 
-/* ---------- Corner 装饰 ---------- */
-.corner {
-  position: absolute;
-  font-size: 18rpx;
-  color: var(--zy-border);
-  font-family: monospace;
+/* ---------- 操作 ---------- */
+.actions {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 14rpx;
+  flex-shrink: 0;
+}
+
+/* 播放：accent 胶囊 + CSS 三角 + 文字 */
+.btn-play {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 14rpx 26rpx;
+  border-radius: 999rpx;
+  background: var(--zy-accent);
+  box-shadow: 0 6rpx 18rpx color-mix(in srgb, var(--zy-accent) 38%, transparent);
+  transition: transform 120ms ease, opacity 160ms ease, box-shadow 200ms ease;
+}
+.btn-play-hover {
+  transform: scale(0.95);
+  opacity: 0.9;
+  box-shadow: 0 3rpx 10rpx color-mix(in srgb, var(--zy-accent) 30%, transparent);
+}
+.icon-play {
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 9rpx 0 9rpx 14rpx;
+  border-color: transparent transparent transparent #fff;
+  margin-left: 4rpx;
+}
+.btn-play-text {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #fff;
   line-height: 1;
 }
-.corner-bl { left: 12rpx; bottom: 6rpx; }
-.corner-br { right: 12rpx; bottom: 6rpx; }
+
+/* 删除：圆形浅底 + CSS ×（hover 变红） */
+.btn-del {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: var(--zy-bg-card-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease, background 200ms ease;
+}
+.btn-del-hover {
+  transform: scale(0.92);
+  background: color-mix(in srgb, #ef4444 16%, transparent);
+}
+.icon-del {
+  position: relative;
+  width: 26rpx;
+  height: 26rpx;
+}
+.icon-del::before,
+.icon-del::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 3rpx;
+  border-radius: 2rpx;
+  background: var(--zy-text-secondary);
+  transition: background 200ms ease;
+}
+.icon-del::before { transform: translateY(-50%) rotate(45deg); }
+.icon-del::after { transform: translateY(-50%) rotate(-45deg); }
+.btn-del-hover .icon-del::before,
+.btn-del-hover .icon-del::after {
+  background: #ef4444;
+}
 </style>

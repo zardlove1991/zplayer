@@ -48,3 +48,11 @@ ADR 存放于 `docs/adr/`，记录「为什么不这么做」的 load-bearing �
 - **transport seam** = `HttpClient` + `MusicAdapterBase`，统一 music adapter 的网络传输。
 - **source-selection seam** = factory 的 `source` 参数 + browse 层的选源决策。
 - **video-session**（概念，未落地）= 视频源使用编排（分页/历史恢复/继续播放/兜底）的候选落点；当前 `useFilm` 为该概念的死代码壳。
+
+## 6. 视频缓存深化（2026-07-24）
+
+- **disk-probe module** = `utils/cache-video/disk.ts::readDiskInfo()`。把 Android `StatFs` / iOS `getMetadata` / H5 无能力 的平台差异集中到一个 deep module，store 不再内联磁盘 IO。
+- **quota composable** = `useCacheQuota`，把「缓存占比 / 磁盘余量 / 警告色调（percent / tone / labels）」沉到 composable；`QuotaBar` 只消费算好的值，不重复计算、不直接摸 store。
+- **移除 softLimit 概念链**：UI 取消「调整上限」后，store 的 `softLimitBytes / autoSoftLimit / effectiveSoftLimit / setSoftLimit / showLimitWarning` 全是死代码，整链删除。磁盘约束只留「磁盘总量（配额分母）+ `diskCriticalBytes`（200MB 硬阈值）」。
+- **访问路径统一**：页面经 `useVideoCache`（entries + 操作）+ `useCacheQuota`（配额 + 刷新）访问缓存，不直接 `useVideoCacheStore`（mock 测试夹具例外，临时）。
+- **未彻底项**：`store.refreshDiskInfo` 保留为 `readDiskInfo` 的 thin wrapper（store 仍是触发点，但 IO 逻辑在 utils）——彻底把触发移到 composable 收益边际，未做。

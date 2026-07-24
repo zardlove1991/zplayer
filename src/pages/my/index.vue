@@ -111,6 +111,25 @@
     </view>
     <!-- #endif -->
 
+    <!-- #ifdef H5 -->
+    <!-- 临时预览入口（仅 H5 + mock 开关开启），还原时删除本 section -->
+    <view v-if="videoCacheMockEnabled" class="section">
+      <view class="section-bar">
+        <text class="section-label">数据</text>
+      </view>
+      <view class="setting-row" @tap="goToVideoCache">
+        <view class="setting-label-with-icon">
+          <wd-icon name="video" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">视频缓存</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">预览</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+    <!-- #endif -->
+
     <view class="section">
       <view class="section-bar">
         <text class="section-label">外观</text>
@@ -202,6 +221,9 @@ definePage({
   },
 });
 import { useTheme } from '@/composables/useTheme';
+// #ifdef H5
+const videoCacheMockEnabled = import.meta.env.VITE_H5_MOCK_ENABLED === 'true';
+// #endif
 import { usePlayerStore } from '@/stores/player';
 import type { ThemeColorOption } from '@/stores/setting';
 import type { Site } from '@/stores/site';
