@@ -15,11 +15,13 @@
  */
 
 import { useVideoCacheStore } from '@/stores/video-cache'
+import type { EpisodeMeta } from '@/utils/cache-video/fs'
 import {
   detectCacheType,
   parseM3U8,
   rewriteM3U8,
   episodeDir,
+  showDir,
   m3u8LocalManifestPath,
   m3u8SegmentPath,
   htmlLocalIndexPath,
@@ -34,7 +36,13 @@ import {
   writeTextFile,
   removeDirRecursively,
   cacheRoot,
+  episodeCoverPath,
+  episodeMetaPath,
+  readEpisodeMeta,
+  writeEpisodeMeta,
+  downloadBinary,
 } from '@/utils/cache-video'
+import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -50,6 +58,8 @@ type DownloadInput = {
   epKey: string
   playFlag: string
   playUrl: string
+  /** CMS 源站封面 URL(外网)。download 时一并下到 episode/_cover.jpg,失败兜底不影响整集。 */
+  pic?: string
 }
 
 export function useVideoCache() {
@@ -111,6 +121,7 @@ export function useVideoCache() {
       epName: input.epName,
       playFlag: input.playFlag,
       playUrl: input.playUrl,
+      pic: input.pic,
       type: detected,
       status: 'downloading',
       totalBytes: 0,
@@ -136,6 +147,8 @@ export function useVideoCache() {
       const e = store.lookup(input.siteId, input.videoId, input.epKey)
       if (e) {
         e.status = 'partial'
+        // 区分用户取消 vs 网络中断：cancel() 已显式写 'user'，这里只覆盖未设置的（网络异常）
+        if (e.interruptReason !== 'user') e.interruptReason = 'network'
         e.error = (err as Error).message
       }
       return { ok: false, reason: (err as Error).message }
@@ -144,55 +157,113 @@ export function useVideoCache() {
 
   async function downloadM3U8(input: DownloadInput): Promise<void> {
     // 1. 抓源文本 —— master playlist 自动解析到 media playlist。
-    //    多数 CDN（如 vodcnd15）`index.m3u8` 是只含 #EXT-X-STREAM-INF 的「码率选择表」，
-    //    真正可缓存的是其中某个变体（media playlist）。这里选 BANDWIDTH 最大的变体
-    //    fetch 一次再 parse，把递归结果当 media playlist 继续走原流程。
-    //    缓存目录仍按原 input.playUrl 派生（epKey 不变），保证用户点播放时复用同一份缓存。
     const parsed = await fetchMediaPlaylist(input.playUrl)
 
     if (parsed.segments.some(s => s.hasKey)) throw new Error('加密流不支持缓存')
     if (parsed.segments.length === 0 || parsed.segments.length > 5000) throw new Error('段数异常')
 
-    // 2. 创建目录
     const dir = episodeDir(input.videoName, input.videoId, input.epIndex, input.epName)
+    const metaPath = episodeMetaPath(input.videoName, input.videoId, input.epIndex, input.epName)
     await ensureDir(dir)
     await ensureDir(`${dir}/segments`)
 
-    // 3. 入队分片(集级 race condition 由 enqueueEpisode 处理)
-    await enqueueEpisode({
-      episodeKey: input.epKey,
-      items: parsed.segments.map(seg => ({
-        url: seg.uri,
-        destPath: m3u8SegmentPath(input.videoName, input.videoId, input.epIndex, input.epName, seg.index),
-      })),
-      onProgress: (done, total, cachedBytes) => {
-        const e = store.lookup(input.siteId, input.videoId, input.epKey)
-        if (e) {
-          e.cachedBytes = cachedBytes
-          e.downloadedSegments = done
-          e.segmentCount = total
-        }
-      },
-    })
+    // 2. 写 _meta.json(status=downloading)——磁盘 source of truth,启动扫盘靠它重建 store。
+    //    在抓源/下段之前写,保证哪怕后续步骤崩溃,启动时也能识别这一集的身份。
+    const segmentUris = parsed.segments.map(s => s.uri)
+    const meta: EpisodeMeta = {
+      schemaVersion: EPISODE_META_SCHEMA_VERSION,
+      siteId: input.siteId,
+      videoId: input.videoId,
+      videoName: input.videoName,
+      epIndex: input.epIndex,
+      epName: input.epName,
+      playFlag: input.playFlag,
+      playUrl: input.playUrl,
+      pic: input.pic,
+      type: 'm3u8',
+      status: 'downloading',
+      segmentCount: parsed.segments.length,
+      downloadedSegments: 0,
+      segmentUris,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    await writeEpisodeMeta(metaPath, meta)
 
-    // 4. 写本地清单 —— segment 路径用拼接名 "segments00002.ts"(不带中间 /)。
-    //    实际下载的 ts 文件因 plus.io Entry.moveTo 在 Android 公共路径 + segments 子目录
-    //    的边缘 bug, 没有落到 EP182/segments/ 子目录, 而是被平铺到 EP182/ 目录,
-    //    文件名变成 "segments" + "00002.ts" 拼接的 segments00002.ts
-    //    (同时留下一个空的 segments/ 文件夹 —— ensureDir 成功了但 moveTo 没按预期放进去)。
-    //    manifest 引用同样的拼接名(相对 EP182/), 才能匹配到实际平铺的 ts。
-    //    理想修复是 queue.ts 的 moveTo(parent, newName), 但 plus.io 这条 bug 跨平台边缘,
-    //    先用拼接名兜底, 不去碰 moveTo。
+    // 3. 续下判定:对比新 m3u8 与 _meta.json 里的 segmentUris。
+    //    远端段数组如果变了(插广告/重编码),强行按数组下标续下会导致播放错位。
+    //    不一致 → 整个 episode 目录全删,从新 m3u8 重下。
+    const prevMeta = await readEpisodeMeta(metaPath)
+    let resume = false
+    if (prevMeta && prevMeta.segmentUris && prevMeta.segmentUris.length === parsed.segments.length) {
+      const same = parsed.segments.every((s, i) => s.uri === prevMeta.segmentUris![i])
+      if (same) resume = true
+    }
+    if (!resume && prevMeta && prevMeta.status !== 'downloading') {
+      // 只在原本非 downloading 状态(即之前下过部分)且段 URI 变了才删重下;
+      // 首次下载 prevMeta 是刚写的 downloading,不进这条
+      console.log(`[cache-dl] ${input.epKey} segmentUri 变化,删除旧目录全量重下`)
+      removeDirRecursively(dir)
+      await ensureDir(dir)
+      await ensureDir(`${dir}/segments`)
+      await writeEpisodeMeta(metaPath, meta)
+    }
+
+    // 4. 扫盘跳过已下段:扫描 segments/ 目录里实际存在的段文件。
+    const existing = await scanDownloadedSegments(dir)
+    const skipSet = new Set(existing)
+    const todo = parsed.segments.filter(seg => !skipSet.has(seg.index))
+    console.log(`[cache-dl] ${input.epKey} 总 ${parsed.segments.length} 段,已下 ${skipSet.size} 段,需下 ${todo.length} 段`)
+
+    // 5. 入队分片(集级 race condition 由 enqueueEpisode 处理)
+    if (todo.length > 0) {
+      await enqueueEpisode({
+        episodeKey: input.epKey,
+        items: todo.map(seg => ({
+          url: seg.uri,
+          destPath: m3u8SegmentPath(input.videoName, input.videoId, input.epIndex, input.epName, seg.index),
+        })),
+        onProgress: (done, total, cachedBytes) => {
+          const e = store.lookup(input.siteId, input.videoId, input.epKey)
+          if (e) {
+            e.cachedBytes = cachedBytes
+            e.downloadedSegments = skipSet.size + done
+            e.segmentCount = parsed.segments.length
+          }
+        },
+      })
+    }
+
+    // 6. 写本地清单(manifest.m3u8)供播放器 file:// 直接加载
     const manifest = rewriteM3U8(parsed, i => `segments${String(i).padStart(5, '0')}.ts`)
     await writeTextFile(m3u8LocalManifestPath(input.videoName, input.videoId, input.epIndex, input.epName), manifest)
 
-    // 5. 标完成
+    // 7. 封面下载(失败兜底,不抛错)
+    if (input.pic) {
+      try {
+        await downloadBinary(input.pic, episodeCoverPath(input.videoName, input.videoId, input.epIndex, input.epName))
+        console.log(`[cache-dl] ${input.epKey} 封面下载成功`)
+      }
+      catch (e) {
+        console.warn(`[cache-dl] ${input.epKey} 封面下载失败(不影响整集): ${(e as Error).message}`)
+      }
+    }
+
+    // 8. 更新 _meta.json status=completed + 标 store entry 完成
+    meta.status = 'completed'
+    meta.downloadedSegments = parsed.segments.length
+    meta.segmentCount = parsed.segments.length
+    meta.completedAt = Date.now()
+    meta.interruptReason = null
+    await writeEpisodeMeta(metaPath, meta)
+
     const e = store.lookup(input.siteId, input.videoId, input.epKey)
     console.log(`[cache-dl] downloadM3U8 全部完成, lookup命中=${!!e} 标 completed (共 ${parsed.segments.length} 段)`)
     if (e) {
       e.status = 'completed'
       e.downloadedSegments = parsed.segments.length
       e.segmentCount = parsed.segments.length
+      e.interruptReason = null
     }
   }
 
@@ -211,10 +282,30 @@ export function useVideoCache() {
 
     // 2. 创建目录
     const dir = episodeDir(input.videoName, input.videoId, input.epIndex, input.epName)
+    const metaPath = episodeMetaPath(input.videoName, input.videoId, input.epIndex, input.epName)
     await ensureDir(dir)
     await ensureDir(`${dir}/_assets`)
 
-    // 3. 入队资源抓取
+    // 3. 写 _meta.json(status=downloading)——磁盘 source of truth
+    const meta: EpisodeMeta = {
+      schemaVersion: EPISODE_META_SCHEMA_VERSION,
+      siteId: input.siteId,
+      videoId: input.videoId,
+      videoName: input.videoName,
+      epIndex: input.epIndex,
+      epName: input.epName,
+      playFlag: input.playFlag,
+      playUrl: input.playUrl,
+      pic: input.pic,
+      type: 'html',
+      status: 'downloading',
+      totalBytes: res.data.length,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    await writeEpisodeMeta(metaPath, meta)
+
+    // 4. 入队资源抓取
     const urlMap: Record<string, string> = {}
     const items = refs.map((ref) => {
       const hash = assetHashForUrl(ref.absoluteUrl)
@@ -234,21 +325,41 @@ export function useVideoCache() {
       },
     })
 
-    // 4. 改写并写 index.html
+    // 5. 改写并写 index.html
     const rewritten = rewriteHtmlRefs(res.data, urlMap, input.playUrl)
     await writeTextFile(htmlLocalIndexPath(input.videoName, input.videoId, input.epIndex, input.epName), rewritten)
 
-    // 5. 标完成
+    // 6. 封面下载(失败兜底,不抛错)
+    if (input.pic) {
+      try {
+        await downloadBinary(input.pic, episodeCoverPath(input.videoName, input.videoId, input.epIndex, input.epName))
+        console.log(`[cache-dl] ${input.epKey} 封面下载成功`)
+      }
+      catch (e) {
+        console.warn(`[cache-dl] ${input.epKey} 封面下载失败(不影响整集): ${(e as Error).message}`)
+      }
+    }
+
+    // 7. 更新 _meta.json status=completed + 标 store entry 完成
+    meta.status = 'completed'
+    meta.completedAt = Date.now()
+    meta.interruptReason = null
+    await writeEpisodeMeta(metaPath, meta)
+
     const e = store.lookup(input.siteId, input.videoId, input.epKey)
     if (e) {
       e.status = 'completed'
+      e.interruptReason = null
     }
   }
 
   function cancel(siteId: string, videoId: string, epKey: string): void {
     downloadQueue.cancel(epKey)
     const e = store.lookup(siteId, videoId, epKey)
-    if (e) e.status = 'partial'
+    if (e) {
+      e.status = 'partial'
+      e.interruptReason = 'user'
+    }
   }
 
   function removeOne(siteId: string, videoId: string, epKey: string): void {
@@ -258,6 +369,17 @@ export function useVideoCache() {
     const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
     removeDirRecursively(dir)
     store.remove(siteId, videoId, epKey)
+  }
+
+  /** 删整剧:cancel 所有下载 + 删整个剧目录(含所有集/线路)+ store entries。
+   *  同 (siteId, videoId) 的所有 entries 共享 showDir,一次删除搞定。 */
+  function removeShow(siteId: string, videoId: string): void {
+    const eps = store.lookupShow(siteId, videoId)
+    if (!eps.length) return
+    eps.forEach(e => downloadQueue.cancel(e.key))
+    const videoName = eps[0].videoName
+    removeDirRecursively(showDir(videoName, videoId))
+    store.removeShow(siteId, videoId)
   }
 
   function clearAll(): void {
@@ -278,15 +400,65 @@ export function useVideoCache() {
   /** 全部缓存条目（数组），供列表页消费，避免页面直接摸 store。 */
   const entries = computed(() => Object.values(store.entries))
 
+  /** 剧聚合列表(供缓存主页 ShowCard 用)。按 (siteId, videoId) 分组,
+   *  聚合集数/状态/字节,按 lastAccessedAt 降序。 */
+  const shows = computed<ShowAgg[]>(() => {
+    const map = new Map<string, ShowAgg>()
+    for (const e of entries.value) {
+      const k = `${e.siteId}::${e.videoId}`
+      let agg = map.get(k)
+      if (!agg) {
+        agg = {
+          siteId: e.siteId,
+          videoId: e.videoId,
+          videoName: e.videoName,
+          pic: e.pic,
+          totalEpisodes: 0,
+          completedEpisodes: 0,
+          downloadingEpisodes: 0,
+          partialEpisodes: 0,
+          totalBytes: 0,
+          lastAccessedAt: 0,
+        }
+        map.set(k, agg)
+      }
+      agg.totalEpisodes++
+      if (e.status === 'completed') agg.completedEpisodes++
+      else if (e.status === 'downloading') agg.downloadingEpisodes++
+      else if (e.status === 'partial') agg.partialEpisodes++
+      agg.totalBytes += e.cachedBytes
+      if (e.lastAccessedAt > agg.lastAccessedAt) agg.lastAccessedAt = e.lastAccessedAt
+    }
+    return Array.from(map.values()).sort((a, b) => b.lastAccessedAt - a.lastAccessedAt)
+  })
+
   return {
     isSupported,
     download,
     cancel,
     removeOne,
+    removeShow,
     clearAll,
     cleanupLegacyCache,
     entries,
+    shows,
   }
+}
+
+/** 剧聚合卡片数据。按 (siteId, videoId) 聚合 entries 得到。 */
+export interface ShowAgg {
+  siteId: string
+  videoId: string
+  videoName: string
+  pic?: string
+  /** 该剧已缓存的集数(所有状态合计) */
+  totalEpisodes: number
+  completedEpisodes: number
+  downloadingEpisodes: number
+  partialEpisodes: number
+  /** 该剧总占用字节(所有集 cachedBytes 之和) */
+  totalBytes: number
+  lastAccessedAt: number
 }
 
 /**
@@ -300,6 +472,52 @@ async function fetchPlayText(playUrl: string): Promise<string> {
   if (res.statusCode < 200 || res.statusCode >= 300) throw new Error(`HTTP ${res.statusCode}`)
   if (typeof res.data !== 'string') throw new Error('响应不是文本')
   return res.data
+}
+
+/** 单集 m3u8 续下 meta 已废弃 —— 改用 _meta.json(episodeMetaPath)统一存身份+续下字段。
+ *  旧代码 readEpisodeM3u8Meta / writeEpisodeM3u8Meta 已删除。 */
+
+/** 扫盘：返回已完成段 index 列表。
+ *  实现：读 segments/ 目录,匹配 segments00001.ts 文件名。
+ *  续下时跳过这些已下段,只下 todo 段。 */
+async function scanDownloadedSegments(dir: string): Promise<number[]> {
+  // #ifdef APP-PLUS
+  return new Promise((resolve) => {
+    plus.io.resolveLocalFileSystemURL(
+      `${dir}/segments`,
+      (dirEntry: any) => {
+        const reader = dirEntry.createReader()
+        const all: string[] = []
+        const readBatch = () => {
+          reader.readEntries(
+            (entries: any[]) => {
+              if (!entries.length) return resolve(parseSegmentIndices(all))
+              all.push(...entries.map((e: any) => e.name))
+              readBatch() // createReader 必须循环 readEntries 直到空（plus.io 一次性只返回一批）
+            },
+            () => resolve(parseSegmentIndices(all)),
+          )
+        }
+        readBatch()
+      },
+      () => resolve([]),
+    )
+  })
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve([])
+  // #endif
+}
+
+/** 段文件名 → index。匹配 segments00001.ts，partial 文件被过滤。 */
+function parseSegmentIndices(names: string[]): number[] {
+  const out: number[] = []
+  const re = /^segments(\d{5})\.ts$/
+  for (const n of names) {
+    const m = re.exec(n)
+    if (m) out.push(parseInt(m[1], 10))
+  }
+  return out
 }
 
 /** master → media playlist 解析的最大递归层数。

@@ -232,3 +232,206 @@ export function removeDirRecursively(path: string): void {
   )
   // #endif
 }
+
+/**
+ * 下载远程 URL 到指定路径（二进制）。用 uni.downloadFile + tempFilePath → moveTo。
+ *
+ * 与 m3u8 segment 下载同链路（queue.ts 已用 uni.downloadFile + Entry.moveTo），
+ * 经验证在 Android 公共路径下可靠。失败 → reject；调用方 try/catch 兜底。
+ */
+export function downloadBinary(url: string, destPath: string, timeoutMs = 15000): Promise<void> {
+  // #ifdef APP-PLUS
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const done = (err?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) reject(err)
+      else resolve()
+    }
+    const timer = setTimeout(() => done(new Error(`downloadBinary ${url} timeout after ${timeoutMs}ms`)), timeoutMs)
+
+    const dl = uni.downloadFile({
+      url,
+      success: (res: any) => {
+        if (res.statusCode !== 200) {
+          done(new Error(`HTTP ${res.statusCode}`))
+          return
+        }
+        const tmpPath = res.tempFilePath as string
+        const destParent = destPath.replace(/\/[^/]+$/, '')
+        const destName = destPath.split('/').pop() || ''
+        plus.io.resolveLocalFileSystemURL(
+          tmpPath,
+          (tmpEntry: any) => plus.io.resolveLocalFileSystemURL(
+            destParent,
+            (destDir: any) => tmpEntry.moveTo(
+              destDir,
+              destName,
+              () => done(),
+              (err: any) => done(new Error(`moveTo ${destName} failed: ${err.message || err}`)),
+            ),
+            (err: any) => done(new Error(`resolve dest dir ${destParent} failed: ${err.message || err}`)),
+          ),
+          (err: any) => done(new Error(`resolve tmp ${tmpPath} failed: ${err.message || err}`)),
+        )
+      },
+      fail: (err: any) => done(new Error(`download ${url} failed: ${err.message || err}`)),
+    })
+    if (dl && typeof dl.abort === 'function') {
+      // 让超时 abort（uni.downloadFile 在某些版本会忽略 setTimeout）
+    }
+  })
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve()
+  // #endif
+}
+
+/** 把逻辑路径转成 file:// URL（给 webview background-image 用）。 */
+export function toFileUrl(logicalPath: string): string {
+  // #ifdef APP-PLUS
+  // #endif
+  if (typeof plus !== 'undefined' && plus.io?.convertLocalFileSystemURL) {
+    try {
+      return plus.io.convertLocalFileSystemURL(logicalPath)
+    }
+    catch {
+      return logicalPath
+    }
+  }
+  return logicalPath
+}
+
+// ==================== _meta.json:磁盘 source of truth ====================
+
+/** _meta.json 内容。记录一条缓存的全部身份 + 续下信息。
+ *  启动扫盘读 _meta.json → 重建 store.entries,store 持久化只是缓存索引。 */
+export interface EpisodeMeta {
+  /** schema 版本,未来字段演进时用。当前 = EPISODE_META_SCHEMA_VERSION */
+  schemaVersion: number
+  // === 身份字段(从 store entry 镜像)===
+  siteId: string
+  videoId: string
+  videoName: string
+  epIndex: number
+  epName: string
+  playFlag: string
+  playUrl: string
+  /** CMS 源站封面 URL(外网),CacheItem 渲染时优先读本地 _cover.jpg,缺失走这个 */
+  pic?: string
+  type: 'm3u8' | 'html'
+  // === 续下字段 ===
+  status: 'downloading' | 'completed' | 'partial' | 'corrupted' | 'failed'
+  segmentCount?: number
+  downloadedSegments?: number
+  totalBytes?: number
+  /** m3u8 段 URI 列表(仅 type=m3u8)。续下时跟新 m3u8 对比,不一致全删重下。 */
+  segmentUris?: string[]
+  // === 时间戳 ===
+  startedAt: number
+  completedAt?: number
+  updatedAt: number
+  /** 中断原因(供 UI 文案):'user'=主动取消,'network'=网络中断,null=非中断 */
+  interruptReason?: 'user' | 'network' | null
+  error?: string
+}
+
+/** 读单个 episode 目录的 _meta.json。返回 null = 不存在或解析失败。 */
+export async function readEpisodeMeta(metaPath: string): Promise<EpisodeMeta | null> {
+  // #ifdef APP-PLUS
+  return new Promise((resolve) => {
+    plus.io.resolveLocalFileSystemURL(
+      metaPath,
+      (entry: any) => entry.file(
+        (file: any) => {
+          const reader = new plus.io.FileReader()
+          reader.onloadend = (e: any) => {
+            try {
+              resolve(JSON.parse(e.target.result))
+            }
+            catch {
+              resolve(null)
+            }
+          }
+          reader.onerror = () => resolve(null)
+          reader.readAsText(file, 'utf-8')
+        },
+        () => resolve(null),
+      ),
+      () => resolve(null),
+    )
+  })
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve(null)
+  // #endif
+}
+
+/** 写 _meta.json。用 writeTextFile(Android Java IO 直写,已验证可靠)。 */
+export async function writeEpisodeMeta(metaPath: string, meta: EpisodeMeta): Promise<void> {
+  meta.updatedAt = Date.now()
+  await writeTextFile(metaPath, JSON.stringify(meta)).catch((e) => {
+    console.warn(`[cache-meta] writeEpisodeMeta 失败: ${(e as Error).message}`)
+  })
+}
+
+/**
+ * 扫盘:遍历 cacheRoot 下所有 episode 目录的 _meta.json,返回成功解析的 meta 列表。
+ *
+ * 目录结构:cacheRoot/<剧名 (hash)>/EP##-集名/_meta.json
+ * 扫描策略:读 cacheRoot → 每个剧目录 → 每个 EP 目录 → 找 _meta.json。
+ * plus.io DirectoryReader.readEntries 一次只返回一批,必须循环读到空数组。
+ */
+export async function scanAllEpisodeMetas(cacheRootPath: string): Promise<EpisodeMeta[]> {
+  // #ifdef APP-PLUS
+  const readDir = (dirPath: string): Promise<any[]> =>
+    new Promise((resolve) => {
+      plus.io.resolveLocalFileSystemURL(
+        dirPath,
+        (dirEntry: any) => {
+          const reader = dirEntry.createReader()
+          const all: any[] = []
+          const readBatch = () => {
+            reader.readEntries(
+              (entries: any[]) => {
+                if (!entries.length) return resolve(all)
+                all.push(...entries)
+                readBatch()
+              },
+              () => resolve(all),
+            )
+          }
+          readBatch()
+        },
+        () => resolve([]),
+      )
+    })
+
+  const showDirs = await readDir(cacheRootPath)
+  const result: EpisodeMeta[] = []
+  for (const showDir of showDirs) {
+    if (!showDir.isDirectory) continue
+    const epDirs = await readDir(showDir.fullPath)
+    for (const epDir of epDirs) {
+      if (!epDir.isDirectory) continue
+      // EP 目录下找 _meta.json
+      const metaEntry = (await readDir(epDir.fullPath)).find(
+        (e: any) => e.isFile && e.name === '_meta.json',
+      )
+      if (!metaEntry) continue
+      const meta = await readEpisodeMeta(metaEntry.fullPath)
+      if (meta) {
+        // 附带 episodeDir 供重建时算路径
+        ;(meta as any)._episodeDir = epDir.fullPath
+        result.push(meta)
+      }
+    }
+  }
+  return result
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve([])
+  // #endif
+}

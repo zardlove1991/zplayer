@@ -23,6 +23,9 @@ export interface CachedEpisode {
   playFlag: string
   /** 该集真实播放 URL,列表页 tap 直跳播放页兜底用 */
   playUrl: string
+  /** CMS 源站给的封面图 URL（外网）。下载时一并缓存到本地 _cover.jpg,
+   *  CacheItem 渲染时优先用本地路径,缺失再走 proxyResourceUrl 实时拉。 */
+  pic?: string
   type: 'm3u8' | 'html'
   status: CacheStatus
   totalBytes: number
@@ -32,6 +35,10 @@ export interface CachedEpisode {
   startedAt: number
   updatedAt: number
   lastAccessedAt: number
+  /** 断点续下:区分中断原因(供 UI 文案)。null 表示非中断状态(下载中/已完成/不完整但没标中断)。
+   *  - 'user': 用户主动取消 → toast "已暂停,下次可继续"
+   *  - 'network': 网络/超时自动中断 → toast "网络中断,已暂停可续下" */
+  interruptReason?: 'user' | 'network' | null
   error?: string
 }
 
@@ -46,6 +53,9 @@ export interface VideoCacheState {
   /** 磁盘严重不足阈值（剩余 < 该值禁止下载）。 */
   diskCriticalBytes: number
   removedKeys: Array<{ key: string; removedAt: number }>
+  /** store 数据格式版本。低于 EPISODE_META_SCHEMA_VERSION 时启动扫盘重建 entries。
+   *  老用户持久化数据没这字段,默认 0,首次启动必扫盘。 */
+  schemaVersion: number
 }
 
 const REMOVED_KEY_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
@@ -64,6 +74,7 @@ export const useVideoCacheStore = defineStore('video-cache', () => {
   const diskTotalBytes = ref(0)
   const lastDiskCheckAt = ref(0)
   const diskCriticalBytes = ref(DISK_CRITICAL)
+  const schemaVersion = ref(0)
   const removedKeys = ref<Array<{ key: string; removedAt: number }>>([])
 
   function lookup(siteId: string, videoId: string, epKey: string): CachedEpisode | undefined {
@@ -80,6 +91,28 @@ export const useVideoCacheStore = defineStore('video-cache', () => {
     const k = makeKey(siteId, videoId, epKey)
     delete entries.value[k]
     removedKeys.value.push({ key: k, removedAt: Date.now() })
+  }
+
+  /** 删整剧所有 entries(按 siteId + videoId 匹配,跨所有 playFlag / 集数)。
+   *  返回被删的 entry 列表,调用方据此删磁盘目录。 */
+  function removeShow(siteId: string, videoId: string): CachedEpisode[] {
+    const removed: CachedEpisode[] = []
+    const now = Date.now()
+    for (const [k, e] of Object.entries(entries.value)) {
+      if (e.siteId === siteId && e.videoId === videoId) {
+        removed.push(e)
+        delete entries.value[k]
+        removedKeys.value.push({ key: k, removedAt: now })
+      }
+    }
+    return removed
+  }
+
+  /** 查整剧所有 entries(按 siteId + videoId 匹配)。供二级页 / 聚合展示用。 */
+  function lookupShow(siteId: string, videoId: string): CachedEpisode[] {
+    return Object.values(entries.value).filter(
+      e => e.siteId === siteId && e.videoId === videoId,
+    )
   }
 
   function clearAll(): void {
@@ -148,12 +181,15 @@ export const useVideoCacheStore = defineStore('video-cache', () => {
     diskTotalBytes,
     lastDiskCheckAt,
     diskCriticalBytes,
+    schemaVersion,
     removedKeys,
     totalBytes,
     diskLowWarning,
     lookup,
+    lookupShow,
     upsert,
     remove,
+    removeShow,
     clearAll,
     updateQuotaWarning,
     refreshDiskInfo,

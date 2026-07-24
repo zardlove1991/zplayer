@@ -1,0 +1,291 @@
+<script setup lang="ts">
+import type { ShowAgg } from '@/composables/useVideoCache'
+import { useVideoCache } from '@/composables/useVideoCache'
+import { formatStorageBytes } from '@/utils/cache'
+import { proxyResourceUrl } from '@/api/http'
+import { episodeCoverPath } from '@/utils/cache-video/paths'
+
+// #ifdef APP-PLUS
+declare const plus: any
+// #endif
+
+const props = defineProps<{
+  show: ShowAgg
+}>()
+const emit = defineEmits<{
+  (e: 'removed'): void
+}>()
+const { removeShow } = useVideoCache()
+
+/** 本地封面是否存在(优先用本地 _cover.jpg,缺失走在线 pic,都没有用渐变兜底)。 */
+const localCoverExists = ref<boolean | null>(null)
+
+onMounted(async () => {
+  // #ifdef APP-PLUS
+  // ShowCard 拿不到 epIndex/epName(聚合层),用第一集的目录探 _cover.jpg。
+  // 但聚合数据没存这些,这里直接用 entry 的首集路径 —— 实际上 pic 在线图已经够用,
+  // 本地探测留给单集 CacheItem。这里先用在线 pic + 渐变兜底。
+  // 后续若要支持本地封面,shows 聚合时要带 episodeDir 或 coverPath 字段。
+  localCoverExists.value = false
+  // #endif
+})
+
+/** 缩略图渲染:在线 pic → hsl 渐变兜底(跟 CacheItem 同款写法)。 */
+const thumbStyle = computed(() => {
+  if (props.show.pic) {
+    return { background: `url(${proxyResourceUrl(props.show.pic)}) center/cover no-repeat` }
+  }
+  let h = 0
+  for (const ch of props.show.videoName) {
+    h = (h * 31 + ch.charCodeAt(0)) % 360
+  }
+  return {
+    background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))`,
+  }
+})
+
+/** 整剧状态汇总:全部完成 → ok;有下载中 → busy;有未完成 → warn;全失败 → err。 */
+const statusMeta = computed(() => {
+  const s = props.show
+  if (s.downloadingEpisodes > 0) return { label: `${s.downloadingEpisodes} 集下载中`, tone: 'busy' }
+  if (s.completedEpisodes === s.totalEpisodes) return { label: '全部已缓存', tone: 'ok' }
+  if (s.partialEpisodes > 0) return { label: `${s.partialEpisodes} 集未完成`, tone: 'warn' }
+  return { label: '部分已缓存', tone: 'idle' }
+})
+
+const progressPct = computed(() => {
+  const total = props.show.totalEpisodes
+  if (!total) return 0
+  return Math.min(100, Math.round((props.show.completedEpisodes / total) * 100))
+})
+
+const progressColor = computed(() => {
+  if (statusMeta.value.tone === 'warn') return '#f59e0b'
+  if (statusMeta.value.tone === 'err') return '#ef4444'
+  return ''
+})
+
+function onTap() {
+  uni.navigateTo({
+    url: `/pages-sub/my-video-cache/show/index?siteId=${encodeURIComponent(props.show.siteId)}`
+      + `&videoId=${encodeURIComponent(props.show.videoId)}`
+      + `&videoName=${encodeURIComponent(props.show.videoName)}`,
+  })
+}
+
+async function onRemove() {
+  const { confirm } = await uni.showModal({
+    title: '删除整剧缓存',
+    content: `移除「${props.show.videoName}」的所有本地缓存(共 ${props.show.totalEpisodes} 集)?此操作不可撤销。`,
+    confirmText: '删除',
+    confirmColor: '#ef4444',
+  })
+  if (!confirm) return
+  removeShow(props.show.siteId, props.show.videoId)
+  emit('removed')
+}
+</script>
+
+<template>
+  <view class="card" hover-class="card-hover" :hover-stay-time="100" @tap="onTap">
+    <!-- 缩略图 -->
+    <view class="thumb" :style="thumbStyle">
+      <view class="thumb-shade" />
+      <!-- 右下:集数 badge -->
+      <view class="ep-badge">
+        <text class="ep-badge-text">{{ show.totalEpisodes }} 集</text>
+      </view>
+      <!-- 左上:下载中脉动圆点 -->
+      <view v-if="show.downloadingEpisodes > 0" class="status-pulse" />
+    </view>
+
+    <!-- 信息 -->
+    <view class="info">
+      <text class="title">{{ show.videoName }}</text>
+
+      <view class="meta">
+        <text class="meta-text">{{ formatStorageBytes(show.totalBytes) }}</text>
+        <view class="meta-dot" />
+        <text class="meta-text">{{ show.completedEpisodes }}/{{ show.totalEpisodes }} 集</text>
+      </view>
+
+      <!-- 进度条 -->
+      <wd-progress
+        :percentage="progressPct"
+        :color="progressColor"
+        hide-text
+        :stroke-width="8"
+        custom-class="show-progress"
+      />
+
+      <!-- 状态标签 -->
+      <view class="status-row">
+        <wd-tag
+          :type="statusMeta.tone === 'ok' ? 'success' : statusMeta.tone === 'warn' ? 'warning' : statusMeta.tone === 'busy' ? 'primary' : 'default'"
+          plain
+          size="small"
+        >
+          {{ statusMeta.label }}
+        </wd-tag>
+      </view>
+    </view>
+
+    <!-- 右侧操作 -->
+    <view class="actions">
+      <view class="btn-del" hover-class="btn-del-hover" :hover-stay-time="80" @tap.stop="onRemove">
+        <view class="icon-del" />
+      </view>
+    </view>
+  </view>
+</template>
+
+<style lang="scss" scoped>
+.card {
+  display: flex;
+  gap: 24rpx;
+  padding: 24rpx;
+  background: var(--zy-bg-card);
+  border-radius: 28rpx;
+  border: 1rpx solid var(--zy-border);
+  box-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.02);
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1),
+              border-color 200ms ease;
+  animation: cardIn 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--row-delay, 0ms);
+}
+.card-hover {
+  transform: translateY(-4rpx);
+  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.08);
+  border-color: color-mix(in srgb, var(--zy-accent) 30%, var(--zy-border));
+}
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(20rpx); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- 缩略图 ---------- */
+.thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 160rpx;
+  height: 220rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
+  align-self: center;
+  background-color: var(--zy-bg-card-hover);
+  background-size: cover;
+  background-position: center;
+}
+.thumb-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, 0.2) 100%);
+  pointer-events: none;
+}
+.ep-badge {
+  position: absolute;
+  bottom: 10rpx;
+  right: 10rpx;
+  padding: 4rpx 12rpx;
+  background: rgba(0, 0, 0, 0.65);
+  border-radius: 10rpx;
+}
+.ep-badge-text {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+.status-pulse {
+  position: absolute;
+  top: 10rpx;
+  left: 10rpx;
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
+  background: var(--zy-accent);
+  box-shadow: 0 0 0 4rpx color-mix(in srgb, var(--zy-accent) 30%, transparent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.7); opacity: 0.6; }
+}
+
+/* ---------- 信息 ---------- */
+.info {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+.title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  line-height: 1.3;
+  /* 最多 2 行 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.meta-text {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.meta-dot {
+  width: 6rpx;
+  height: 6rpx;
+  border-radius: 50%;
+  background: var(--zy-text-dim);
+  opacity: 0.5;
+}
+.status-row {
+  margin-top: 4rpx;
+}
+
+/* ---------- 操作 ---------- */
+.actions {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+.btn-del {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: var(--zy-bg-card-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 200ms ease;
+}
+.btn-del-hover {
+  background: color-mix(in srgb, #ef4444 16%, transparent);
+}
+.icon-del {
+  width: 24rpx;
+  height: 24rpx;
+  background: var(--zy-text-secondary);
+  -webkit-mask: radial-gradient(circle 4rpx at 50% 30%, #000 100%, transparent) ,
+                linear-gradient(#000, #000) center 8rpx / 4rpx 12rpx no-repeat;
+  clip-path: polygon(
+    30% 20%, 70% 20%, 80% 35%, 100% 35%, 100% 45%, 90% 45%, 90% 90%, 10% 90%, 10% 45%, 0 45%, 0 35%, 20% 35%
+  );
+}
+.btn-del-hover .icon-del {
+  background: #ef4444;
+}
+</style>

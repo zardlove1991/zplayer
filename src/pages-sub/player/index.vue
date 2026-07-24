@@ -523,6 +523,7 @@ async function onCacheCurrent() {
     epKey: currentEpKey(),
     playFlag: playFlag.value,
     playUrl: finalPlayUrl,
+    pic: filmPic.value,
   })
   if (result.ok) {
     uni.showToast({ title: '已加入下载', icon: 'success' })

@@ -4,7 +4,9 @@ import { useSiteStore } from '@/stores/site';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { pruneOrphans } from '@/utils/site-health';
-import { episodeDir } from '@/utils/cache-video/paths';
+import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey } from '@/utils/cache-video/paths';
+import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
+import type { CachedEpisode } from '@/stores/video-cache';
 
 onLaunch(() => {
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
@@ -18,7 +20,10 @@ onLaunch(() => {
   useSiteHealth().checkAllInBackground().catch((e) => console.warn('[site-health] launch check failed:', e));
 });
 
-// 视频缓存:启动时核对 store 索引 vs plus.io 沙盒,标记已不存在的目录为 corrupted
+// 视频缓存启动核对:
+// 1. store.schemaVersion < EPISODE_META_SCHEMA_VERSION → 扫盘读所有 _meta.json,从磁盘重建 entries
+//    (磁盘是 source of truth;store 持久化只是缓存索引。老用户首次升级必扫一次)
+// 2. schemaVersion 已对 → 跳过扫盘,仅按 store 现有 entries 核对目录存在性(快路径)
 async function reconcileVideoCacheOnBoot() {
   // #ifdef APP-PLUS
   const { useVideoCacheStore } = await import('@/stores/video-cache')
@@ -28,6 +33,47 @@ async function reconcileVideoCacheOnBoot() {
   const declare = plus.io as any
   if (!declare?.resolveLocalFileSystemURL) return
 
+  // === 慢路径:版本不对,扫盘重建 ===
+  if (store.schemaVersion < EPISODE_META_SCHEMA_VERSION) {
+    console.log(`[cache-reconcile] schemaVersion ${store.schemaVersion} < ${EPISODE_META_SCHEMA_VERSION}, 扫盘重建 entries`)
+    const metas = await scanAllEpisodeMetas(cacheRoot())
+    console.log(`[cache-reconcile] 扫到 ${metas.length} 条 _meta.json`)
+    const newEntries: Record<string, CachedEpisode> = {}
+    for (const meta of metas) {
+      // 用当前 deriveEpisodeKey 格式算 epKey(这是迁移的关键 —— 永远用最新格式)
+      const epKey = deriveEpisodeKey({ epIndex: meta.epIndex, playFlag: meta.playFlag })
+      const makeKey = `${meta.siteId}::${meta.videoId}::${epKey}`
+      newEntries[makeKey] = {
+        key: epKey,
+        siteId: meta.siteId,
+        videoId: meta.videoId,
+        videoName: meta.videoName,
+        epIndex: meta.epIndex,
+        epName: meta.epName,
+        playFlag: meta.playFlag,
+        playUrl: meta.playUrl,
+        pic: meta.pic,
+        type: meta.type,
+        status: meta.status,
+        totalBytes: meta.totalBytes ?? 0,
+        cachedBytes: meta.totalBytes ?? 0,
+        segmentCount: meta.segmentCount,
+        downloadedSegments: meta.downloadedSegments,
+        startedAt: meta.startedAt,
+        updatedAt: meta.updatedAt,
+        lastAccessedAt: meta.updatedAt,
+        interruptReason: meta.interruptReason ?? null,
+        error: meta.error,
+      }
+      console.log(`[cache-reconcile] 重建 ${makeKey} status=${meta.status}`)
+    }
+    store.entries = newEntries
+    store.schemaVersion = EPISODE_META_SCHEMA_VERSION
+    store.updateQuotaWarning()
+    return
+  }
+
+  // === 快路径:版本对,仅核对目录存在性 ===
   const checkDir = (path: string): Promise<boolean> =>
     new Promise((resolve) => {
       declare.resolveLocalFileSystemURL(
@@ -38,17 +84,13 @@ async function reconcileVideoCacheOnBoot() {
     })
 
   for (const entry of Object.values(store.entries)) {
-    // v2 扁平路径：<cacheRoot>/<剧名 (hash)>/EP<NN>-<集名>（m3u8 / html 同目录，文件名不冲突）
     const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
     const exists = await checkDir(dir)
-    console.log(`[cache-reconcile] ${entry.key} exists=${exists} status=${entry.status} dir=${dir}`)
     if (exists) {
-      // 文件在：修复之前 reconcile 用 v1 旧路径误标 corrupted 的 entry
       if (entry.status === 'corrupted') entry.status = 'completed'
       entry.lastAccessedAt = Date.now()
     }
     else if (entry.status === 'completed') {
-      // 文件确实不在：completed 降级 corrupted
       entry.status = 'corrupted'
     }
   }

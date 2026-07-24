@@ -74,10 +74,14 @@ describe('cache-video/paths', () => {
     expect(resolveAssetRelativePath('abc123')).toBe('./_assets/abc123')
   })
 
-  it('deriveEpisodeKey 优先级 episodeId > playFlag > epIndex', () => {
+  it('deriveEpisodeKey 优先级 episodeId > playFlag#epIndex', () => {
+    // episodeId 优先(CMS 源站唯一标识)
     expect(deriveEpisodeKey({ episodeId: 'ep-001', playFlag: 'pf', epIndex: 0 })).toBe('ep-001')
-    expect(deriveEpisodeKey({ episodeId: '', playFlag: 'flag-x', epIndex: 2 })).toBe('flag-x')
-    expect(deriveEpisodeKey({ episodeId: '', playFlag: '', epIndex: 7 })).toBe('7')
+    // 没有 episodeId → 必须拼 playFlag#epIndex 保证唯一
+    // 旧实现 'playFlag 单独当 key' 是致命 bug:同线路所有集数共享 epKey,
+    // 缓存第 92 集覆盖缓存第 1 集,lookup 永远拿到 EP92 的本地文件。
+    expect(deriveEpisodeKey({ episodeId: '', playFlag: 'flag-x', epIndex: 2 })).toBe('flag-x#2')
+    expect(deriveEpisodeKey({ episodeId: '', playFlag: '', epIndex: 7 })).toBe('#7')
   })
 
   it('sanitizeFilename 清理非法字符 + 兜底空名 + 截长 80', () => {

@@ -2,6 +2,12 @@
 import type { CachedEpisode } from '@/stores/video-cache'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { formatBytes } from '@/utils/cache'
+import { proxyResourceUrl } from '@/api/http'
+import { episodeCoverPath } from '@/utils/cache-video/paths'
+
+// #ifdef APP-PLUS
+declare const plus: any
+// #endif
 
 const props = defineProps<{
   entry: CachedEpisode
@@ -19,6 +25,22 @@ const emit = defineEmits<{
   }): void
 }>()
 const { removeOne } = useVideoCache()
+
+/** 本地封面是否存在。null=探测中/非APP，true=有本地 _cover.jpg，false=仅有 entry.pic(需在线拉) */
+const localCoverExists = ref<boolean | null>(null)
+
+onMounted(async () => {
+  // #ifdef APP-PLUS
+  const coverPath = episodeCoverPath(props.entry.videoName, props.entry.videoId, props.entry.epIndex, props.entry.epName)
+  localCoverExists.value = await new Promise<boolean>((resolve) => {
+    plus.io.resolveLocalFileSystemURL(
+      coverPath,
+      () => resolve(true),
+      () => resolve(false),
+    )
+  })
+  // #endif
+})
 
 const statusMeta = computed(() => {
   switch (props.entry.status) {
@@ -52,9 +74,20 @@ const epLabel = computed(() =>
   `EP${String(props.entry.epIndex + 1).padStart(2, '0')}`,
 )
 
-/** 基于 videoName 生成稳定色相，作为无封面时的缩略图画面。
- *  同一部剧色相一致，不同剧区分明显。 */
+/** 缩略图渲染：优先本地 _cover.jpg（download 时一并缓存,离线不裂图）→ entry.pic 在线拉 → hsl 渐变兜底。
+ *  参考 FilmCard.vue 写法:CSS background-image 强制走 webview 渲染,
+ *  APP-VUE / H5 行为一致;proxyResourceUrl 自动处理外网图 CORS。 */
 const thumbStyle = computed(() => {
+  if (localCoverExists.value === true) {
+    const localPath = episodeCoverPath(props.entry.videoName, props.entry.videoId, props.entry.epIndex, props.entry.epName)
+    // file:// 协议让 webview 直接读本地文件(Android 公共路径);
+    // iOS 沙盒路径 _doc/ 同样以 file:// 访问。APP-VUE 默认开启 webview-allow-file-access。
+    return { background: `url(file://${localPath}) center/cover no-repeat` }
+  }
+  if (props.entry.pic) {
+    return { background: `url(${proxyResourceUrl(props.entry.pic)}) center/cover no-repeat` }
+  }
+  // 兜底:基于 videoName 生成稳定色相,同一部剧色相一致
   let h = 0
   for (const ch of props.entry.videoName) {
     h = (h * 31 + ch.charCodeAt(0)) % 360

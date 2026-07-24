@@ -26,7 +26,8 @@ type _LocationUrl =
   "/pages-sub/music/artist/index" |
   "/pages-sub/music/chart/index" |
   "/pages-sub/music/playlist/index" |
-  "/pages-sub/music/search/index";
+  "/pages-sub/music/search/index" |
+  "/pages-sub/my-video-cache/show/index";
 
 interface NavigateToOptions {
   url: _LocationUrl;

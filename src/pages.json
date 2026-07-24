@@ -225,6 +225,15 @@
             "navigationStyle": "custom",
             "navigationBarTitleText": ""
           }
+        },
+        {
+          "path": "my-video-cache/show/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "剧集缓存",
+            "navigationStyle": "custom"
+          }
         }
       ]
     }

@@ -63,11 +63,14 @@ export type DeriveInput = {
   epIndex: number
 }
 
-/** 推导 episodeKey（用于 store key），不影响目录名。 */
+/** 推导 episodeKey（用于 store key），不影响目录名。
+ *  必须包含 epIndex —— 不同集数 cache 必须落到不同 entry。
+ *  旧实现 '优先用 playFlag 当 key' 是致命 bug:同一线路所有集数共享 epKey,
+ *  导致缓存第 92 集会覆盖缓存第 1 集,lookup 时永远拿到 EP92 的本地文件。
+ *  episodeId 来自 CMS 源站唯一标识,优先用它;没有就拼 `${playFlag}#${epIndex}`。 */
 export function deriveEpisodeKey(input: DeriveInput): string {
   if (input.episodeId && input.episodeId.length > 0) return input.episodeId
-  if (input.playFlag && input.playFlag.length > 0) return input.playFlag
-  return String(input.epIndex)
+  return `${input.playFlag || ''}#${input.epIndex}`
 }
 
 /** 单集目录：`<剧目录>/EP<两位>-<集名>` */
@@ -122,6 +125,36 @@ export function htmlAssetPath(
 ): string {
   return `${episodeDir(videoName, videoId, epIndex, epName)}/_assets/${hash}`
 }
+
+/** 单集封面本地路径（`_cover.jpg`）。download 时一并下载，
+ *  离线场景 CacheItem 优先读本地避免裂图。失败兜底走 proxyResourceUrl。 */
+export function episodeCoverPath(
+  videoName: string,
+  videoId: string,
+  epIndex: number,
+  epName: string,
+): string {
+  return `${episodeDir(videoName, videoId, epIndex, epName)}/_cover.jpg`
+}
+
+/** 单集元信息本地路径（`_meta.json`）—— 磁盘 source of truth。
+ *  记录身份字段(siteId/videoId/epIndex/playFlag)+ 续下字段(segmentUris/status)
+ *  + schemaVersion。启动时扫盘读 _meta.json 重建 store.entries,不依赖 store 持久化。
+ *  写入时机:download 开始(status=downloading)+ 完成(status=completed)。 */
+export function episodeMetaPath(
+  videoName: string,
+  videoId: string,
+  epIndex: number,
+  epName: string,
+): string {
+  return `${episodeDir(videoName, videoId, epIndex, epName)}/_meta.json`
+}
+
+/** _meta.json 文件名常量(扫盘时按此名匹配)。 */
+export const EPISODE_META_FILENAME = '_meta.json'
+
+/** 当前 _meta.json schema 版本。版本升级时启动扫盘会触发重建。 */
+export const EPISODE_META_SCHEMA_VERSION = 1
 
 /** URL → 8 字符 hash。稳定映射，相同 URL 必然相同 hash。 */
 export function assetHashForUrl(url: string): string {
