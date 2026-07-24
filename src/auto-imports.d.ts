@@ -53,6 +53,7 @@ declare global {
   const formatBytes: typeof import('./utils/cache')['formatBytes']
   const formatDateTime: typeof import('./utils/format-time')['formatDateTime']
   const formatDuration: typeof import('./utils/format-time')['formatDuration']
+  const formatStorageBytes: typeof import('./utils/cache')['formatStorageBytes']
   const formatTime: typeof import('./utils/format-time')['formatTime']
   const getActivePinia: typeof import('pinia')['getActivePinia']
   const getCacheSize: typeof import('./utils/cache')['getCacheSize']
@@ -459,6 +460,7 @@ declare module 'vue' {
     readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
     readonly formatDuration: UnwrapRef<typeof import('./utils/format-time')['formatDuration']>
+    readonly formatStorageBytes: UnwrapRef<typeof import('./utils/cache')['formatStorageBytes']>
     readonly formatTime: UnwrapRef<typeof import('./utils/format-time')['formatTime']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCacheSize: UnwrapRef<typeof import('./utils/cache')['getCacheSize']>

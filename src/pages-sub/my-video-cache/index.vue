@@ -117,7 +117,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="page" :style="{ paddingTop: `${statusBarHeight}px` }">
+  <view
+    class="page"
+    :style="{
+      paddingTop: `${statusBarHeight}px`,
+      backgroundColor: '#f5f5f5',
+    }"
+  >
     <!-- ========== 导航栏：返回 + 标题 + 占位（标题居中，对齐 music-mine 惯例） ========== -->
     <view class="nav-bar" :class="{ 'is-mounted': mounted }">
       <view class="back-btn" @tap="onBack">

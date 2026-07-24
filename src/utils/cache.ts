@@ -19,6 +19,24 @@ export const CACHE_STORAGE_KEYS = [
   '__novel_search_history__',
 ] as const
 
+/** 字节数 → 人类可读（B / KB / MB / GB）。磁盘 / 视频缓存场景专用。
+ *  用 SI 进制（1 GB = 1e9 bytes）跟手机系统设置对齐 —— Android StatFs 返回的是
+ *  GiB（1024 进制），直接 /1024^3 会跟用户感知的"剩余 20.7 GB"差 1-2 GB。 */
+export function formatStorageBytes(bytes: number): string {
+  if (!bytes || bytes <= 0)
+    return '0 B'
+  const KB = 1000
+  const MB = 1000 * 1000
+  const GB = 1000 * 1000 * 1000
+  if (bytes < KB)
+    return `${Math.ceil(bytes)} B`
+  if (bytes < MB)
+    return `${(bytes / KB).toFixed(1)} KB`
+  if (bytes < GB)
+    return `${(bytes / MB).toFixed(1)} MB`
+  return `${(bytes / GB).toFixed(2)} GB`
+}
+
 /** 字节数 → 人类可读（B / KB / MB）。 */
 export function formatBytes(bytes: number): string {
   if (bytes <= 0)

@@ -1,5 +1,5 @@
 import { useVideoCacheStore } from '@/stores/video-cache'
-import { formatBytes } from '@/utils/cache'
+import { formatBytes, formatStorageBytes } from '@/utils/cache'
 
 /**
  * 配额 composable —— 把「缓存占用量 / 磁盘容量 / 警告色调」的计算集中到此（deep module）。
@@ -11,11 +11,12 @@ export function useCacheQuota() {
   const store = useVideoCacheStore()
 
   const totalLabel = computed(() => formatBytes(store.totalBytes || 0))
+  /** 磁盘总量 / 剩余:走 GB/MB/KB 自适应(手机存储常见 100+ GB),formatBytes 仅到 MB 不够用。 */
   const diskTotalLabel = computed(() =>
-    store.diskTotalBytes > 0 ? formatBytes(store.diskTotalBytes) : '—',
+    store.diskTotalBytes > 0 ? formatStorageBytes(store.diskTotalBytes) : '—',
   )
   const diskFreeLabel = computed(() =>
-    store.diskFreeBytes > 0 ? formatBytes(store.diskFreeBytes) : '—',
+    store.diskFreeBytes > 0 ? formatStorageBytes(store.diskFreeBytes) : '—',
   )
   const totalEpCount = computed(() => Object.keys(store.entries).length)
 
