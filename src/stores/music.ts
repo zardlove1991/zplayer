@@ -83,6 +83,17 @@ export const useMusicStore = defineStore('music', () => {
     return nextMode
   }
 
+  /** 停止播放并清空当前歌曲/队列/进度，MiniPlayer 关闭按钮使用 */
+  function stop() {
+    currentSong.value = null
+    playlist.value = []
+    playing.value = false
+    currentTime.value = 0
+    duration.value = 0
+    streamUrl.value = ''
+    lyricText.value = ''
+  }
+
   /** 顺序下一首（仅指针，不触发播放副作用） */
   function next(): MusicSong | null {
     if (!currentSong.value || !playlist.value.length) return null
@@ -146,6 +157,7 @@ export const useMusicStore = defineStore('music', () => {
     next,
     prev,
     pickNext,
+    stop,
   }
 }, {
   persist: true,

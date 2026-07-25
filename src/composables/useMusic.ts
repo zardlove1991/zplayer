@@ -287,6 +287,14 @@ export function useMusic() {
     uni.showToast({ title: PLAY_MODE_LABEL[mode], icon: 'none' })
   }
 
+  /** 停止播放 + 销毁音频实例 + 清空 store（MiniPlayer 关闭按钮） */
+  function stopMusic() {
+    destroyAudio()
+    innerAudio = null
+    lastSrc = ''
+    musicStore.stop()
+  }
+
   function togglePlay() {
     const audio = ensureAudio()
     // 冷启动/刷新恢复态：currentSong 已从 Pinia persist 恢复，但模块级 innerAudio
@@ -362,6 +370,7 @@ export function useMusic() {
   return {
     musicStore,
     playSong,
+    stopMusic,
     togglePlay,
     seekTo,
     search,
