@@ -41,6 +41,7 @@ import {
   readEpisodeMeta,
   writeEpisodeMeta,
   downloadBinary,
+  patchEpisodeMeta,
 } from '@/utils/cache-video'
 import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
 
@@ -128,6 +129,26 @@ export function useVideoCache() {
         // 区分用户取消 vs 网络中断：cancel() 已显式写 'user'，这里只覆盖未设置的（网络异常）
         if (e.interruptReason !== 'user') e.interruptReason = 'network'
         e.error = (err as Error).message
+      }
+      // 同步写 _meta.json（决策 A 改法 B + 决策 E await）：read → patch → write。
+      // 写失败静默 fallback（决策 B，启动校准兜底）。
+      try {
+        const metaPath = episodeMetaPath(input.videoName, input.videoId, input.epIndex, input.epName)
+        let downloaded: number | undefined
+        if (e?.type === 'm3u8') {
+          const dir = episodeDir(input.videoName, input.videoId, input.epIndex, input.epName)
+          downloaded = (await scanDownloadedSegments(dir)).length
+        }
+        await patchEpisodeMeta(metaPath, {
+          status: 'partial',
+          interruptReason: e?.interruptReason ?? 'network',
+          error: (err as Error).message,
+          ...(downloaded !== undefined ? { downloadedSegments: downloaded } : {}),
+        })
+        console.log(`[cache-dl] catch 写盘 ${input.epKey} status=partial downloaded=${downloaded ?? 'n/a'}`)
+      }
+      catch (writeErr) {
+        console.warn(`[cache-dl] catch 写盘失败（启动校准兜底）: ${writeErr}`)
       }
       return { ok: false, reason: (err as Error).message }
     }
@@ -338,10 +359,14 @@ export function useVideoCache() {
   function cancel(siteId: string, videoId: string, epKey: string): void {
     downloadQueue.cancel(epKey)
     const e = store.lookup(siteId, videoId, epKey)
-    if (e) {
-      e.status = 'partial'
-      e.interruptReason = 'user'
-    }
+    if (!e) return
+    e.status = 'partial'
+    e.interruptReason = 'user'
+    // 决策 D：fire-and-forget 写盘。cancel 同步语义，UI 不等 IO；启动校准兜底。
+    const metaPath = episodeMetaPath(e.videoName, e.videoId, e.epIndex, e.epName)
+    patchEpisodeMeta(metaPath, { status: 'partial', interruptReason: 'user' })
+      .then(() => console.log(`[cache-dl] cancel 写盘 ${epKey}`))
+      .catch(err => console.warn(`[cache-dl] cancel 写盘失败（启动校准兜底）: ${err}`))
   }
 
   function removeOne(siteId: string, videoId: string, epKey: string): void {

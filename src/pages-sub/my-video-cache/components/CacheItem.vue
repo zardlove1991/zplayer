@@ -24,7 +24,7 @@ const emit = defineEmits<{
     playUrl: string
   }): void
 }>()
-const { removeOne } = useVideoCache()
+const { removeOne, download, cancel } = useVideoCache()
 
 /** 本地封面是否存在。null=探测中/非APP，true=有本地 _cover.jpg，false=仅有 entry.pic(需在线拉) */
 const localCoverExists = ref<boolean | null>(null)
@@ -109,6 +109,36 @@ async function onRemove() {
   emit('removed')
 }
 
+/** partial 状态:点继续下载,走 download() resume 逻辑(m3u8 跳过已下段) */
+async function onResume() {
+  // 立刻反馈(download 内部会把 store entry 标 'downloading',UI 切进度条 + 取消按钮)
+  const reasonText = props.entry.interruptReason === 'network'
+    ? '网络中断,继续下载中...'
+    : '继续下载中...'
+  uni.showToast({ title: reasonText, icon: 'none' })
+  const r = await download({
+    siteId: props.entry.siteId,
+    videoId: props.entry.videoId,
+    videoName: props.entry.videoName,
+    epIndex: props.entry.epIndex,
+    epName: props.entry.epName,
+    playFlag: props.entry.playFlag,
+    playUrl: props.entry.playUrl,
+    epKey: props.entry.key,
+    pic: props.entry.pic,
+  })
+  if (!r.ok) {
+    // 失败覆盖前面的"继续下载中..." toast,显示真实错误
+    uni.showToast({ title: r.reason, icon: 'none' })
+  }
+}
+
+/** downloading 状态:点取消,写 partial + interruptReason=user */
+function onCancel() {
+  cancel(props.entry.siteId, props.entry.videoId, props.entry.key)
+  uni.showToast({ title: '已暂停,可继续下载', icon: 'none' })
+}
+
 function onTapRow() {
   if (!props.entry.playUrl) {
     uni.navigateTo({
@@ -169,8 +199,20 @@ function onTapRow() {
       </view>
     </view>
 
-    <!-- 操作按钮：纯 CSS 自画（胶囊播放 + 圆形删除），不依赖 wd-button/wd-icon -->
+    <!-- 操作按钮:继续(partial)/ 播放(completed+partial)/ 取消(downloading)/ 删除(始终) -->
     <view class="actions">
+      <!-- partial:继续下载 -->
+      <view
+        v-if="entry.status === 'partial'"
+        class="btn-resume"
+        hover-class="btn-resume-hover"
+        :hover-stay-time="80"
+        @tap.stop="onResume"
+      >
+        <view class="icon-resume" />
+        <text class="btn-resume-text">继续</text>
+      </view>
+      <!-- completed/partial:播放 -->
       <view
         v-if="isPlayable"
         class="btn-play"
@@ -181,6 +223,17 @@ function onTapRow() {
         <view class="icon-play" />
         <text class="btn-play-text">播放</text>
       </view>
+      <!-- downloading:取消 -->
+      <view
+        v-if="entry.status === 'downloading'"
+        class="btn-cancel"
+        hover-class="btn-cancel-hover"
+        :hover-stay-time="80"
+        @tap.stop="onCancel"
+      >
+        <view class="icon-cancel" />
+      </view>
+      <!-- 删除(始终) -->
       <view
         class="btn-del"
         hover-class="btn-del-hover"
@@ -408,5 +461,69 @@ function onTapRow() {
 .btn-del-hover .icon-del::before,
 .btn-del-hover .icon-del::after {
   background: #ef4444;
+}
+
+/* ---------- 继续下载按钮(partial 状态,胶囊形,类 btn-play)---------- */
+.btn-resume {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 0 22rpx;
+  height: 56rpx;
+  border-radius: 28rpx;
+  background: color-mix(in srgb, var(--zy-accent) 12%, transparent);
+  border: 1rpx solid color-mix(in srgb, var(--zy-accent) 35%, transparent);
+}
+.btn-resume-hover {
+  background: color-mix(in srgb, var(--zy-accent) 20%, transparent);
+}
+.icon-resume {
+  width: 22rpx;
+  height: 22rpx;
+  border: 3rpx solid var(--zy-accent);
+  border-radius: 50%;
+  border-top-color: transparent;
+}
+.btn-resume-text {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--zy-accent);
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 取消按钮(downloading 状态,圆形,类 btn-del 但更柔和)---------- */
+.btn-cancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.06);
+}
+.btn-cancel-hover {
+  background: rgba(0, 0, 0, 0.1);
+}
+.icon-cancel {
+  position: relative;
+  width: 20rpx;
+  height: 20rpx;
+}
+.icon-cancel::before,
+.icon-cancel::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 3rpx;
+  background: var(--zy-text-secondary);
+  transform-origin: center;
+}
+.icon-cancel::before {
+  transform: translateY(-50%) rotate(45deg);
+}
+.icon-cancel::after {
+  transform: translateY(-50%) rotate(-45deg);
 }
 </style>

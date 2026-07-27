@@ -4,8 +4,10 @@ import { useSiteStore } from '@/stores/site';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { pruneOrphans } from '@/utils/site-health';
-import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey } from '@/utils/cache-video/paths';
+import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
+import { reconcileEntry, type ScanResult } from '@/utils/cache-video/reconcile';
+import { patchEpisodeMeta } from '@/utils/cache-video/persist';
 import type { CachedEpisode } from '@/stores/video-cache';
 
 onLaunch(() => {
@@ -20,10 +22,95 @@ onLaunch(() => {
   useSiteHealth().checkAllInBackground().catch((e) => console.warn('[site-health] launch check failed:', e));
 });
 
+/** 扫单个 entry 的 segments/ + manifest,返回 reconcileEntry 需要的 ScanResult。 */
+function scanEpisodeForReconcile(entry: CachedEpisode): Promise<ScanResult> {
+  // #ifdef APP-PLUS
+  const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
+  const manifestPath = m3u8LocalManifestPath(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
+  return Promise.all([
+    readSegmentIndices(`${dir}/segments`),
+    checkFileExists(manifestPath),
+  ]).then(([segmentIndices, manifestExists]) => ({ segmentIndices, manifestExists }))
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve({ segmentIndices: [], manifestExists: false })
+  // #endif
+}
+
+/** 扫 segments/ 目录,返回段 index 列表。 */
+function readSegmentIndices(segmentsDir: string): Promise<number[]> {
+  // #ifdef APP-PLUS
+  return new Promise((resolve) => {
+    plus.io.resolveLocalFileSystemURL(
+      segmentsDir,
+      (dirEntry: any) => {
+        const reader = dirEntry.createReader()
+        const all: string[] = []
+        const readBatch = () => {
+          reader.readEntries(
+            (entries: any[]) => {
+              if (!entries.length) {
+                resolve(parseSegmentIndices(all))
+                return
+              }
+              all.push(...entries.map((e: any) => e.name))
+              readBatch()
+            },
+            () => resolve([]),
+          )
+        }
+        readBatch()
+      },
+      () => resolve([]),
+    )
+  })
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve([])
+  // #endif
+}
+
+/** 检查文件是否存在(resolve boolean,不抛错)。 */
+function checkFileExists(path: string): Promise<boolean> {
+  // #ifdef APP-PLUS
+  return new Promise((resolve) => {
+    plus.io.resolveLocalFileSystemURL(path, () => resolve(true), () => resolve(false))
+  })
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve(false)
+  // #endif
+}
+
+/** 段文件名 → index。匹配 00000.ts(5 位零填充,无前缀,跟 m3u8SegmentPath 一致)。 */
+function parseSegmentIndices(names: string[]): number[] {
+  const out: number[] = []
+  const re = /^(\d{5})\.ts$/
+  for (const n of names) {
+    const m = re.exec(n)
+    if (m) out.push(parseInt(m[1], 10))
+  }
+  return out
+}
+
+/** 写校准后的 meta 到 _meta.json(失败 warn,不阻塞)。 */
+async function persistReconcileResult(entry: CachedEpisode, result: { meta: any | null, changed: boolean }) {
+  if (!result.changed || !result.meta) return
+  const metaPath = episodeMetaPath(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
+  try {
+    await patchEpisodeMeta(metaPath, result.meta)
+  }
+  catch (err) {
+    console.warn(`[cache-reconcile] 校准写盘失败 ${entry.key}: ${err}`)
+  }
+}
+
 // 视频缓存启动核对:
 // 1. store.schemaVersion < EPISODE_META_SCHEMA_VERSION → 扫盘读所有 _meta.json,从磁盘重建 entries
 //    (磁盘是 source of truth;store 持久化只是缓存索引。老用户首次升级必扫一次)
+//    2026-07-27: 每条 entry 再过一遍 reconcileEntry 校准真实状态(段数 + manifest + 孤儿 downloading)
 // 2. schemaVersion 已对 → 跳过扫盘,仅按 store 现有 entries 核对目录存在性(快路径)
+//    2026-07-27: 快路径也走 reconcileEntry,校准每条 entry 真实状态(段数 + manifest)
 async function reconcileVideoCacheOnBoot() {
   // #ifdef APP-PLUS
   const { useVideoCacheStore } = await import('@/stores/video-cache')
@@ -45,7 +132,7 @@ async function reconcileVideoCacheOnBoot() {
       // 用当前 deriveEpisodeKey 格式算 epKey(这是迁移的关键 —— 永远用最新格式)
       const epKey = deriveEpisodeKey({ epIndex: meta.epIndex, playFlag: meta.playFlag })
       const makeKey = `${meta.siteId}::${meta.videoId}::${epKey}`
-      newEntries[makeKey] = {
+      const entry: CachedEpisode = {
         key: epKey,
         siteId: meta.siteId,
         videoId: meta.videoId,
@@ -67,7 +154,16 @@ async function reconcileVideoCacheOnBoot() {
         interruptReason: meta.interruptReason ?? null,
         error: meta.error,
       }
-      console.log(`[cache-reconcile] 重建 ${makeKey} status=${meta.status}`)
+      // 启动校准:段文件是 source of truth,修正 _meta.json 卡在 downloading 的假死状态
+      const result = await reconcileEntry(entry, () => scanEpisodeForReconcile(entry))
+      await persistReconcileResult(entry, result)
+      if (result.changed) {
+        console.log(`[cache-reconcile] 校准 ${makeKey}: ${entry.status} → ${result.entry.status}`)
+      }
+      else {
+        console.log(`[cache-reconcile] 重建 ${makeKey} status=${meta.status}`)
+      }
+      newEntries[makeKey] = result.entry
     }
     store.entries = newEntries
     store.schemaVersion = EPISODE_META_SCHEMA_VERSION
@@ -88,13 +184,24 @@ async function reconcileVideoCacheOnBoot() {
   for (const entry of Object.values(store.entries)) {
     const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
     const exists = await checkDir(dir)
-    if (exists) {
-      if (entry.status === 'corrupted') entry.status = 'completed'
+    if (!exists) {
+      // 目录丢失:completed → corrupted(原逻辑保留)
+      if (entry.status === 'completed') entry.status = 'corrupted'
       entry.lastAccessedAt = Date.now()
+      continue
     }
-    else if (entry.status === 'completed') {
-      entry.status = 'corrupted'
+    // 目录存在:reconcileEntry 校准真实状态(段数 + manifest + 孤儿 downloading)
+    const result = await reconcileEntry(entry, () => scanEpisodeForReconcile(entry))
+    if (result.changed) {
+      await persistReconcileResult(entry, result)
+      console.log(`[cache-reconcile] 校准 ${entry.key}: ${entry.status} → ${result.entry.status} (段 ${result.entry.downloadedSegments ?? 0}/${entry.segmentCount ?? '?'})`)
+      // 更新 store entry 字段(pinia 响应式,UI 自动刷新)
+      entry.status = result.entry.status
+      entry.downloadedSegments = result.entry.downloadedSegments
+      entry.interruptReason = result.entry.interruptReason
+      entry.updatedAt = result.entry.updatedAt
     }
+    entry.lastAccessedAt = Date.now()
   }
   store.updateQuotaWarning()
   // #endif
