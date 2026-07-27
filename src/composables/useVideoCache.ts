@@ -42,6 +42,7 @@ import {
   writeEpisodeMeta,
   downloadBinary,
   patchEpisodeMeta,
+  filterAdsFromM3u8,
 } from '@/utils/cache-video'
 import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
 
@@ -548,7 +549,7 @@ const MASTER_RESOLVE_MAX_DEPTH = 2
  * - 其它：抛错由调用方处理
  */
 async function fetchMediaPlaylist(playUrl: string, depth = 0): Promise<import('@/utils/cache-video').ParsedM3U8> {
-  const text = await fetchPlayText(playUrl)
+  let text = await fetchPlayText(playUrl)
   let parsed = parseM3U8(text, playUrl)
 
   if (parsed.isMaster) {
@@ -562,6 +563,17 @@ async function fetchMediaPlaylist(playUrl: string, depth = 0): Promise<import('@
     const variants = [...parsed.variants]
     const best = variants.sort((a, b) => (b.bandwidth ?? -1) - (a.bandwidth ?? -1))[0]
     parsed = await fetchMediaPlaylist(best.uri, depth + 1)
+  }
+  else {
+    // leaf(media playlist):过滤广告段(feifei/ffzy)。非 ad-CDN 原样返回(filterAdsFromM3u8 内部降级)。
+    const filteredText = filterAdsFromM3u8(text, playUrl)
+    if (filteredText !== text) {
+      const before = (text.match(/#EXTINF:/g) || []).length
+      const after = (filteredText.match(/#EXTINF:/g) || []).length
+      console.log(`[cache-dl] 广告过滤: ${before} → ${after} 段(移除 ${before - after} 广告)`)
+      text = filteredText
+      parsed = parseM3U8(filteredText, playUrl)
+    }
   }
 
   // VOD 判定：EXT-X-ENDLIST 或 EXT-X-PLAYLIST-TYPE:VOD 都算；
