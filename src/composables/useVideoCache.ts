@@ -72,32 +72,8 @@ export function useVideoCache() {
     return false
   }
 
-  /**
-   * 申请写公共存储权限（Android）。缓存根现在落在 `/storage/emulated/0/zplayer/下载`，
-   * 需 WRITE_EXTERNAL_STORAGE + 传统存储模式（targetSdk≤29 默认开启）。
-   * 已授权直接过；iOS / 非 Android 无需权限直接放行。
-   */
-  async function ensureStoragePermission(): Promise<boolean> {
-    // #ifdef APP-PLUS
-    if (plus.os.name !== 'Android') return true
-    return new Promise<boolean>((resolve) => {
-      plus.android.requestPermissions(
-        ['android.permission.WRITE_EXTERNAL_STORAGE'],
-        (e: any) => resolve((e.granted?.length ?? 0) > 0),
-        () => resolve(false),
-      )
-    })
-    // #endif
-    // #ifndef APP-PLUS
-    return true
-    // #endif
-  }
-
   async function download(input: DownloadInput): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (!isSupported()) return { ok: false, reason: '当前平台不支持视频缓存' }
-
-    // 公共存储目录需先拿到写权限，否则 ensureDir 会失败。
-    if (!(await ensureStoragePermission())) return { ok: false, reason: '未授予存储权限，无法缓存到手机目录' }
 
     // 磁盘严重不足时直接拒绝（阈值由 store.diskCriticalBytes 控制）。
     const diskBlock = await store.checkDiskBeforeDownload()
@@ -109,6 +85,8 @@ export function useVideoCache() {
     }
 
     const detected = await detectCacheType(input.playUrl)
+    const urlPreview = input.playUrl.length > 100 ? `${input.playUrl.slice(0, 100)}...` : input.playUrl
+    console.log(`[cache-dl] detectCacheType → ${detected} (url=${urlPreview})`)
     if (detected === 'unsupported') return { ok: false, reason: '当前源不支持缓存' }
 
     // 创建占位 entry
@@ -235,7 +213,11 @@ export function useVideoCache() {
     }
 
     // 6. 写本地清单(manifest.m3u8)供播放器 file:// 直接加载
-    const manifest = rewriteM3U8(parsed, i => `segments${String(i).padStart(5, '0')}.ts`)
+    //    段引用必须用 `segments/00000.ts`(子目录 + 无前缀),跟 m3u8SegmentPath 落盘路径
+    //    完全一致 —— 之前用 `segments00000.ts`(无 / + 前缀)导致 HLS 播放器找不到段。
+    const manifest = rewriteM3U8(parsed, i => `segments/${String(i).padStart(5, '0')}.ts`)
+    const sampleSegRef = `segments/${String(parsed.segments[0]?.index ?? 0).padStart(5, '0')}.ts`
+    console.log(`[cache-dl] ${input.epKey} 写 manifest (段引用示例: ${sampleSegRef}, 共 ${parsed.segments.length} 段)`)
     await writeTextFile(m3u8LocalManifestPath(input.videoName, input.videoId, input.epIndex, input.epName), manifest)
 
     // 7. 封面下载(失败兜底,不抛错)
@@ -491,7 +473,11 @@ async function scanDownloadedSegments(dir: string): Promise<number[]> {
         const readBatch = () => {
           reader.readEntries(
             (entries: any[]) => {
-              if (!entries.length) return resolve(parseSegmentIndices(all))
+              if (!entries.length) {
+                const indices = parseSegmentIndices(all)
+                console.log(`[cache-dl] scanSegments ${dir}/segments 扫到 ${all.length} 文件,匹配 ${indices.length} 段: names=[${all.slice(0, 5).join(', ')}${all.length > 5 ? '...' : ''}]`)
+                return resolve(indices)
+              }
               all.push(...entries.map((e: any) => e.name))
               readBatch() // createReader 必须循环 readEntries 直到空（plus.io 一次性只返回一批）
             },
@@ -500,7 +486,10 @@ async function scanDownloadedSegments(dir: string): Promise<number[]> {
         }
         readBatch()
       },
-      () => resolve([]),
+      () => {
+        console.log(`[cache-dl] scanSegments ${dir}/segments 目录不存在或无法访问`)
+        resolve([])
+      },
     )
   })
   // #endif
@@ -512,7 +501,9 @@ async function scanDownloadedSegments(dir: string): Promise<number[]> {
 /** 段文件名 → index。匹配 segments00001.ts，partial 文件被过滤。 */
 function parseSegmentIndices(names: string[]): number[] {
   const out: number[] = []
-  const re = /^segments(\d{5})\.ts$/
+  // 段文件名格式 `00000.ts`(在 segments/ 子目录下,无前缀),跟 m3u8SegmentPath 一致。
+  // 之前用 `^segments(\d{5})\.ts$` 匹配 `segments00000.ts` 永远扫不到 → 续下失效。
+  const re = /^(\d{5})\.ts$/
   for (const n of names) {
     const m = re.exec(n)
     if (m) out.push(parseInt(m[1], 10))

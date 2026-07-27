@@ -21,18 +21,23 @@
 import md5 from 'md5'
 
 /**
- * 沙盒根目录。
- * - APP：公共第一层 `/storage/emulated/0/zplayer/下载`，文件管理器可见。
- *   需传统存储模式（manifest targetSdk≤29 默认开启）+ 运行时存储权限（download 前申请）。
- * - H5/小程序：仍返回 `_doc/...`，但 fs.ts 里 IO 全部 noop，不落盘。
+ * 沙盒根目录。统一走应用专属沙盒 `_doc/zplayer/下载`（无需任何存储权限）。
+ *
+ * - APP-PLUS：`_doc/` 是 dcloud 5+ runtime 别名，运行时映射到
+ *   `/storage/emulated/0/Android/data/<package>/files/...`。Android 10+
+ *   (targetSdk≥29) Scoped Storage 后，应用只能写自己的沙盒或申请
+ *   `MANAGE_EXTERNAL_STORAGE`；选沙盒 = 零权限、卸载自动清理、上架无障碍。
+ *   取舍：Android 11+ 用户用系统文件管理器访问 `/Android/data/<pkg>/` 受限，
+ *   但 zplayer 缓存是 HLS 分片（.ts + manifest.m3u8），用户拿到也打不开，
+ *   真正入口是 app 内的缓存列表页。
+ * - H5/小程序：fs.ts 里 IO 全部 noop，不落盘，路径仅作占位。
+ *
+ * 历史：曾尝试 `/storage/emulated/0/zplayer/下载`（根公共存储自定义子目录），
+ * 在 Android 10+ 上被 5+ runtime 拒绝（报 `mkdir zplayer failed: targetSdkVersion
+ * 设置>=29 后在 Android 10+ 系统设备不支持当前路径`），降级回沙盒方案。
  */
 export function cacheRoot(): string {
-  // #ifdef APP-PLUS
-  return '/storage/emulated/0/zplayer/下载'
-  // #endif
-  // #ifndef APP-PLUS
   return '_doc/zplayer/下载'
-  // #endif
 }
 
 /**

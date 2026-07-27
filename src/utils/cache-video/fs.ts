@@ -38,13 +38,19 @@ function resolveBaseAndSegs(path: string): { baseUrl: string; segs: string[] } {
 /** 确保目录存在(递归创建)。已存在则 resolve。 */
 export function ensureDir(path: string, timeoutMs = DEFAULT_MKDIR_TIMEOUT_MS): Promise<void> {
   // #ifdef APP-PLUS
+  console.log(`[cache-fs] ensureDir 入口: ${path}`)
   return new Promise((resolve, reject) => {
     const done = (err?: Error) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      if (err) reject(err)
-      else resolve()
+      if (err) {
+        console.warn(`[cache-fs] ensureDir 失败: ${path} → ${err.message}`)
+        reject(err)
+      }
+      else {
+        resolve()
+      }
     }
     let settled = false
     const timer = setTimeout(() => done(new Error(`ensureDir ${path} timeout after ${timeoutMs}ms`)), timeoutMs)
@@ -53,12 +59,16 @@ export function ensureDir(path: string, timeoutMs = DEFAULT_MKDIR_TIMEOUT_MS): P
       () => done(),
       () => {
         const { baseUrl, segs } = resolveBaseAndSegs(path)
+        console.log(`[cache-fs] ensureDir 整路径不存在,逐段建: baseUrl=${baseUrl} segs=[${segs.join(', ')}]`)
         plus.io.resolveLocalFileSystemURL(
           baseUrl,
           (root: any) => {
             let cur = root
             const next = (i: number) => {
-              if (i >= segs.length) return done()
+              if (i >= segs.length) {
+                console.log(`[cache-fs] ensureDir 完成: ${path}`)
+                return done()
+              }
               cur.getDirectory(
                 segs[i],
                 { create: true, exclusive: false },
@@ -185,28 +195,36 @@ function writeTextViaTempMove(destPath: string, content: string, timeoutMs: numb
  */
 function writeTextViaAndroidIO(path: string, content: string): Promise<void> {
   return new Promise((resolve, reject) => {
+    let absPath: string | undefined
     try {
       const File = plus.android.importClass('java.io.File')
       const FileOutputStream = plus.android.importClass('java.io.FileOutputStream')
       const OutputStreamWriter = plus.android.importClass('java.io.OutputStreamWriter')
-      const file = new File(path)
+      // java.io.File 不识别 dcloud 别名（_doc/ 等），必须先用 convertLocalFileSystemURL
+      // 转成绝对路径。否则 new File('_doc/...') 会落到 java 工作目录（通常 /），写不进沙盒。
+      absPath = plus.io.convertLocalFileSystemURL(path)
+      console.log(`[cache-fs] AndroidIO 路径转换: ${path} → ${absPath}`)
+      const file = new File(absPath)
       const parent = file.getParentFile()
       if (parent && !parent.exists()) parent.mkdirs()
       // OutputStreamWriter.close() 会 flush 并关闭底层 FileOutputStream，无需单独 fos.close()
-      const writer = new OutputStreamWriter(new FileOutputStream(path), 'UTF-8')
+      const writer = new OutputStreamWriter(new FileOutputStream(absPath), 'UTF-8')
       writer.write(content)
       writer.close()
-      console.log(`[cache-fs] AndroidIO write ok: ${path} (${content.length} chars)`)
+      console.log(`[cache-fs] AndroidIO write ok: ${absPath} (${content.length} chars)`)
       resolve()
     }
     catch (e) {
-      reject(new Error(`AndroidIO ${(e as Error).message || e}`))
+      const msg = (e as Error).message || String(e)
+      console.warn(`[cache-fs] AndroidIO 写失败: path=${path} absPath=${absPath ?? '(未转换)'} err=${msg}`)
+      reject(new Error(`AndroidIO ${msg}`))
     }
   })
 }
 
 /** 降级：plus.io FileWriter（onwrite race condition，仅 iOS / Java bridge 失败时兜底）。 */
 function writeTextViaPlusIO(path: string, content: string, timeoutMs: number): Promise<void> {
+  console.warn(`[cache-fs] 降级 plus.io FileWriter（Android Java bridge 失败）: ${path}`)
   if (path.charAt(0) === '/') return writeTextViaTempMove(path, content, timeoutMs)
   return writeTextDirect(path, content, timeoutMs)
 }
@@ -386,6 +404,7 @@ export async function writeEpisodeMeta(metaPath: string, meta: EpisodeMeta): Pro
  */
 export async function scanAllEpisodeMetas(cacheRootPath: string): Promise<EpisodeMeta[]> {
   // #ifdef APP-PLUS
+  console.log(`[cache-fs] 扫盘入口: cacheRoot=${cacheRootPath}`)
   const readDir = (dirPath: string): Promise<any[]> =>
     new Promise((resolve) => {
       plus.io.resolveLocalFileSystemURL(
@@ -405,30 +424,42 @@ export async function scanAllEpisodeMetas(cacheRootPath: string): Promise<Episod
           }
           readBatch()
         },
-        () => resolve([]),
+        (err: any) => {
+          console.warn(`[cache-fs] 扫盘 readDir 失败: ${dirPath} err=${err?.message || err}`)
+          resolve([])
+        },
       )
     })
 
   const showDirs = await readDir(cacheRootPath)
+  console.log(`[cache-fs] 扫盘: cacheRoot 下 ${showDirs.length} 个条目`)
   const result: EpisodeMeta[] = []
   for (const showDir of showDirs) {
     if (!showDir.isDirectory) continue
     const epDirs = await readDir(showDir.fullPath)
+    console.log(`[cache-fs] 扫盘: 剧 ${showDir.name} 下 ${epDirs.length} 个条目`)
     for (const epDir of epDirs) {
       if (!epDir.isDirectory) continue
       // EP 目录下找 _meta.json
       const metaEntry = (await readDir(epDir.fullPath)).find(
         (e: any) => e.isFile && e.name === '_meta.json',
       )
-      if (!metaEntry) continue
+      if (!metaEntry) {
+        console.warn(`[cache-fs] 扫盘: ${epDir.fullPath} 下未找到 _meta.json（跳过）`)
+        continue
+      }
       const meta = await readEpisodeMeta(metaEntry.fullPath)
       if (meta) {
         // 附带 episodeDir 供重建时算路径
         ;(meta as any)._episodeDir = epDir.fullPath
         result.push(meta)
       }
+      else {
+        console.warn(`[cache-fs] 扫盘: ${metaEntry.fullPath} 解析失败（跳过）`)
+      }
     }
   }
+  console.log(`[cache-fs] 扫盘完成: 共 ${result.length} 条有效 _meta.json`)
   return result
   // #endif
   // #ifndef APP-PLUS

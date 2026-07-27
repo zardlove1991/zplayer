@@ -33,6 +33,8 @@ async function reconcileVideoCacheOnBoot() {
   const declare = plus.io as any
   if (!declare?.resolveLocalFileSystemURL) return
 
+  console.log(`[cache-reconcile] boot: schemaVersion=${store.schemaVersion}/${EPISODE_META_SCHEMA_VERSION} cacheRoot=${cacheRoot()}`)
+
   // === 慢路径:版本不对,扫盘重建 ===
   if (store.schemaVersion < EPISODE_META_SCHEMA_VERSION) {
     console.log(`[cache-reconcile] schemaVersion ${store.schemaVersion} < ${EPISODE_META_SCHEMA_VERSION}, 扫盘重建 entries`)

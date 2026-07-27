@@ -17,47 +17,47 @@ import {
 const tag = (id: string) => md5(id).slice(0, 6)
 
 describe('cache-video/paths', () => {
-  it('cacheRoot 是公共第一层 zplayer/下载（APP 分支）', () => {
-    expect(cacheRoot()).toBe('/storage/emulated/0/zplayer/下载')
+  it('cacheRoot 是应用沙盒 zplayer/下载（_doc/ 别名，APP/H5 统一）', () => {
+    expect(cacheRoot()).toBe('_doc/zplayer/下载')
   })
 
   it('showDir 用剧名 + 6 位 hash 防同名剧冲突', () => {
     expect(showDir('天龙八部', 'vid-1'))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})`)
   })
 
   it('episodeDir 含 EP 编号 + 集名', () => {
     expect(episodeDir('天龙八部', 'vid-1', 0, '第一集'))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集`)
   })
 
   it('episodeDir 多集 epIndex 正确推进', () => {
     expect(episodeDir('天龙八部', 'vid-1', 1, '第二集'))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP02-第二集`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP02-第二集`)
     expect(episodeDir('天龙八部', 'vid-1', 9, '第十集'))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP10-第十集`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP10-第十集`)
   })
 
   it('m3u8LocalManifestPath 指向 manifest.m3u8', () => {
     expect(m3u8LocalManifestPath('天龙八部', 'vid-1', 0, '第一集'))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/manifest.m3u8`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/manifest.m3u8`)
   })
 
   it('m3u8SegmentPath 用 5 位零填充', () => {
     expect(m3u8SegmentPath('天龙八部', 'vid-1', 0, '第一集', 0))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/segments/00000.ts`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/segments/00000.ts`)
     expect(m3u8SegmentPath('天龙八部', 'vid-1', 0, '第一集', 42))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/segments/00042.ts`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/segments/00042.ts`)
   })
 
   it('htmlLocalIndexPath 指向 index.html（与 m3u8 同目录）', () => {
     expect(htmlLocalIndexPath('天龙八部', 'vid-1', 0, '第一集'))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/index.html`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/index.html`)
   })
 
   it('htmlAssetPath 在 _assets 下', () => {
     expect(htmlAssetPath('天龙八部', 'vid-1', 0, '第一集', 'abc12345'))
-      .toBe(`/storage/emulated/0/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/_assets/abc12345`)
+      .toBe(`_doc/zplayer/下载/天龙八部 (${tag('vid-1')})/EP01-第一集/_assets/abc12345`)
   })
 
   it('assetHashForUrl 稳定且唯一', () => {
