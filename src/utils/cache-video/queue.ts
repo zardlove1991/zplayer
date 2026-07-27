@@ -45,21 +45,42 @@ async function downloadOnce(job: InternalJob): Promise<number> {
       success: (res: any) => {
         if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
           // 移动到目标路径
-          const fs = plus.io.resolveLocalFileSystemURL(res.tempFilePath, (entry: any) => {
+          plus.io.resolveLocalFileSystemURL(res.tempFilePath, (entry: any) => {
             const parentPath = job.destPath.replace(/\/[^/]+$/, '')
-            plus.io.resolveLocalFileSystemURL(parentPath, (parent: any) => {
-              entry.moveTo(
-                parent,
-                job.destPath.split('/').pop(),
-                (newEntry: any) => {
-                  newEntry.getMetadata(
-                    (meta: any) => resolve(meta.size || 0),
-                    (err: any) => reject(new Error(`getMetadata failed: ${err.message || err}`)),
-                  )
-                },
-                (err: any) => reject(new Error(`moveTo failed: ${err.message || err}`)),
-              )
-            }, (err: any) => reject(new Error(`resolve parent failed: ${err.message || err}`)))
+            const parentName = parentPath.split('/').pop() || ''
+            const grandPath = parentPath.replace(/\/[^/]+$/, '')
+            const destName = job.destPath.split('/').pop() || ''
+            // 不直接 resolveLocalFileSystemURL(parentPath) —— 某些 5+ runtime 对不存在的
+            // 路径会返回最近的存在父目录的 entry(见 fs.ts::ensureDir 注释)。如果 segments/
+            // 子目录没建好,这里会拿到 EP 目录 entry,moveTo 就把文件移到 EP 目录层级(跟
+            // manifest.m3u8 同级),manifest 引用 `segments/00000.ts` 找不到 → 缓存播不了。
+            // 改成: 先 resolve 祖父目录(EP 目录,必然存在),再 getDirectory(create:true)
+            // 拿 segments/ 的 entry —— 不存在就建,存在就拿,语义明确,绕开 quirk。
+            plus.io.resolveLocalFileSystemURL(
+              grandPath,
+              (grand: any) => {
+                grand.getDirectory(
+                  parentName,
+                  { create: true, exclusive: false },
+                  (parent: any) => {
+                    console.log(`[cache-queue] moveTo parent.fullPath=${parent?.fullPath} dest=${destName}`)
+                    entry.moveTo(
+                      parent,
+                      destName,
+                      (newEntry: any) => {
+                        newEntry.getMetadata(
+                          (meta: any) => resolve(meta.size || 0),
+                          (err: any) => reject(new Error(`getMetadata failed: ${err.message || err}`)),
+                        )
+                      },
+                      (err: any) => reject(new Error(`moveTo failed: ${err.message || err}`)),
+                    )
+                  },
+                  (err: any) => reject(new Error(`getDirectory ${parentName} failed: ${err.message || err}`)),
+                )
+              },
+              (err: any) => reject(new Error(`resolve grand ${grandPath} failed: ${err.message || err}`)),
+            )
           }, (err: any) => reject(new Error(`resolveLocalFileSystemURL failed: ${err.message || err}`)))
         }
         else {
@@ -70,7 +91,14 @@ async function downloadOnce(job: InternalJob): Promise<number> {
     })
     // 任务可能被外部取消
     if (task && typeof (task as any).abort === 'function') {
-      job._abort = () => (task as any).abort()
+      job._abort = () => {
+        try { (task as any).abort() } catch { /* ignore */ }
+        // 兜底 reject:某些 5+ runtime 下 task.abort() 不触发 fail callback,
+        // runOne 会永远 await → active 卡在 MAX_CONCURRENCY,新 enqueue 的 job 永远 pending。
+        // 主动 reject 让 runOne 立即响应(cancelledKeys 已在 cancel 里 add,runOne catch 直接 return)。
+        // 重复 reject 不会出错(Promise 只能 settle 一次)。
+        reject(new Error('cancelled by abort'))
+      }
     }
   })
   // #endif
@@ -100,6 +128,17 @@ class DownloadQueueImpl {
     this.jobs = this.jobs.filter(j => j.episodeKey !== episodeKey)
   }
 
+  /**
+   * 清除某 episodeKey 的取消标记 —— 用户点"取消"后再次点"缓存",新 enqueue 的 job 不能
+   * 因为 cancelledKeys 还残留就被 runOne 第一行 `if (cancelledKeys.has(...)) return`
+   * 静默过滤掉(同时 'running' 状态吃 MAX_CONCURRENCY 槽位 → 后续真活儿的 job 永远等不到)。
+   *
+   * 修这条之前用户报"续下有日志但下载不触发",根因就是 cancelledKeys 泄漏。
+   */
+  clearCancellation(episodeKey: string): void {
+    this.cancelledKeys.delete(episodeKey)
+  }
+
   pause(): void { this.paused = true }
 
   resume(): void {
@@ -122,7 +161,10 @@ class DownloadQueueImpl {
   }
 
   private async runOne(job: InternalJob): Promise<void> {
-    if (this.cancelledKeys.has(job.episodeKey)) return
+    if (this.cancelledKeys.has(job.episodeKey)) {
+      console.warn(`[cache-queue] runOne 跳过已取消 job: ${job.episodeKey} (cancelledKeys 泄漏?clearCancellation 没调?)`)
+      return
+    }
     try {
       const bytes = await downloadOnce(job)
       job.status = 'done'

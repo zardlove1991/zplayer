@@ -35,7 +35,10 @@ export interface ReconcileResult {
  *   - 段数 = 总段数 + manifest 缺失 → partial(manifest 没写,播放会失败;用户点继续时 downloadM3U8 补写)
  *   - 0 < 段数 < 总段数 → partial + 校准 downloadedSegments
  *   - 段数 = 0 + 原 downloading → partial(孤儿降级,interruptReason 默认 network)
+ *   - segmentCount 未存(total=0) + 磁盘有段 → partial(用户强杀在 fetchMediaPlaylist 期间,
+ *     entry.segmentCount 还没设,持久化是 undefined;扫盘发现段已下,但 reconcile 不知道总段数)
  *   - 段数 = 0 + 原 failed/corrupted → 保留(changed=false)
+ *   - 任何剩下的 fallthrough(只要 status=downloading)→ partial(孤儿降级兜底;completed 已在上面处理)
  * - 已一致(completed 不变 / partial 段数已对)→ changed=false
  */
 export async function reconcileEntry(
@@ -74,6 +77,28 @@ export async function reconcileEntry(
     if (entry.status === 'partial' && (entry.downloadedSegments ?? 0) === downloaded) {
       return { entry, meta: null, changed: false }
     }
+    return buildResult(entry, {
+      status: 'partial',
+      downloadedSegments: downloaded,
+      interruptReason: entry.interruptReason ?? 'network',
+    })
+  }
+
+  // segmentCount 未持久化(total=0)但磁盘有段 —— 用户强杀在 fetchMediaPlaylist 期间,
+  // entry.segmentCount 还没设就被 persist 写入;扫盘发现段已下但 reconcile 不知道总段数。
+  // 三个 isPartialCase 都进不来,这里补一个孤儿降级分支。
+  if (total === 0 && downloaded > 0) {
+    return buildResult(entry, {
+      status: 'partial',
+      downloadedSegments: downloaded,
+      interruptReason: entry.interruptReason ?? 'network',
+    })
+  }
+
+  // 兜底:任何 fallthrough,只要 status=downloading 一定降级 partial(completed 已在上面
+  // line 59-64 走完,进不到这里;剩的就是真孤儿)—— 2026-07-27 用户反馈"强杀后卡片还显示
+  // 下载中,得手动点暂停再继续",说明某些边界 case 漏到了这里。
+  if (entry.status === 'downloading') {
     return buildResult(entry, {
       status: 'partial',
       downloadedSegments: downloaded,

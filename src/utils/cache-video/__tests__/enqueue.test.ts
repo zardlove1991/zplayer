@@ -24,6 +24,8 @@ const { fakeJobs, fakeQueue } = vi.hoisted(() => {
           if (j.episodeKey === key) j.status = 'cancelled'
         }
       },
+      // 真实 queue 的 clearCancellation 行为:删除 episodeKey 的取消标记(用于续下场景)。
+      clearCancellation: (_key: string) => {},
     },
   }
 })

@@ -18,6 +18,7 @@ declare const uni: any
  *  默认 5s/10s,失败 reject 暴露真实错误,调用方把它翻成 'partial' 状态。 */
 const DEFAULT_WRITE_TIMEOUT_MS = 5000
 const DEFAULT_MKDIR_TIMEOUT_MS = 10000
+const DEFAULT_READ_TIMEOUT_MS = 5000
 
 // #ifdef APP-PLUS
 /**
@@ -35,7 +36,21 @@ function resolveBaseAndSegs(path: string): { baseUrl: string; segs: string[] } {
 }
 // #endif
 
-/** 确保目录存在(递归创建)。已存在则 resolve。 */
+/**
+ * 确保目录存在(递归创建)。已存在则 resolve。
+ *
+ * 关键: 不依赖 plus.io.resolveLocalFileSystemURL 的"存在性检查"来短路 —— 某些 5+ runtime
+ * 版本对**不存在的路径**不调 failure 回调,而是返回"最近的存在的父目录"的 entry。如果用
+ * 这种 quirk 判断存在性,ensureDir(`${dir}/segments`) 会以为 segments/ 已存在直接 resolve,
+ * 但实际上拿到的是 EP 目录的 entry,segments/ 子目录**根本没被创建**。后续 queue.ts 的
+ * resolveLocalFileSystemURL(parentPath) 同样 quirk 拿到 EP 目录 entry 当 parent,moveTo
+ * 就把 .ts 文件移到了 EP 目录层级(跟 manifest.m3u8 同级),而不是 segments/ 下 —— manifest
+ * 引用 `segments/00000.ts` 找不到 → 缓存视频播不了。
+ *
+ * 修复: 总是用 getDirectory({create:true, exclusive:false}) 递归走一遍。getDirectory 对已
+ * 存在目录是幂等的(返回现有 entry),对不存在的会创建,完全不依赖 resolveLocalFileSystemURL
+ * 的存在性语义,绕开 quirk。
+ */
 export function ensureDir(path: string, timeoutMs = DEFAULT_MKDIR_TIMEOUT_MS): Promise<void> {
   // #ifdef APP-PLUS
   console.log(`[cache-fs] ensureDir 入口: ${path}`)
@@ -54,33 +69,27 @@ export function ensureDir(path: string, timeoutMs = DEFAULT_MKDIR_TIMEOUT_MS): P
     }
     let settled = false
     const timer = setTimeout(() => done(new Error(`ensureDir ${path} timeout after ${timeoutMs}ms`)), timeoutMs)
+    const { baseUrl, segs } = resolveBaseAndSegs(path)
+    console.log(`[cache-fs] ensureDir 递归建: baseUrl=${baseUrl} segs=[${segs.join(', ')}]`)
     plus.io.resolveLocalFileSystemURL(
-      path,
-      () => done(),
-      () => {
-        const { baseUrl, segs } = resolveBaseAndSegs(path)
-        console.log(`[cache-fs] ensureDir 整路径不存在,逐段建: baseUrl=${baseUrl} segs=[${segs.join(', ')}]`)
-        plus.io.resolveLocalFileSystemURL(
-          baseUrl,
-          (root: any) => {
-            let cur = root
-            const next = (i: number) => {
-              if (i >= segs.length) {
-                console.log(`[cache-fs] ensureDir 完成: ${path}`)
-                return done()
-              }
-              cur.getDirectory(
-                segs[i],
-                { create: true, exclusive: false },
-                (dir: any) => { cur = dir; next(i + 1) },
-                (err: any) => done(new Error(`mkdir ${segs[i]} failed: ${err.message || err}`)),
-              )
-            }
-            next(0)
-          },
-          (err: any) => done(new Error(`resolve base ${baseUrl} failed: ${err.message || err}`)),
-        )
+      baseUrl,
+      (root: any) => {
+        let cur = root
+        const next = (i: number) => {
+          if (i >= segs.length) {
+            console.log(`[cache-fs] ensureDir 完成: ${path} (末段 entry.fullPath=${cur?.fullPath})`)
+            return done()
+          }
+          cur.getDirectory(
+            segs[i],
+            { create: true, exclusive: false },
+            (dir: any) => { cur = dir; next(i + 1) },
+            (err: any) => done(new Error(`mkdir ${segs[i]} failed: ${err.message || err}`)),
+          )
+        }
+        next(0)
       },
+      (err: any) => done(new Error(`resolve base ${baseUrl} failed: ${err.message || err}`)),
     )
   })
   // #endif
@@ -228,6 +237,103 @@ function writeTextViaPlusIO(path: string, content: string, timeoutMs: number): P
   if (path.charAt(0) === '/') return writeTextViaTempMove(path, content, timeoutMs)
   return writeTextDirect(path, content, timeoutMs)
 }
+
+/**
+ * 读文本文件。Android 走 Java IO(同 writeTextFile 的对称实现),iOS / bridge 失败降级
+ * plus.io FileReader(带 timeout)。
+ *
+ * 为什么不用纯 plus.io.FileReader: onloadend 在 APP webview 有跟 FileWriter.onwrite 同款
+ * race condition(见 [[app-m3u8-ploader-7-bugs]]),实测读 _meta.json 偶发不回调 →
+ * downloadM3U8 卡在 readEpisodeMeta → 续下流程死后,下载进度条不更新。Java IO 同步读、
+ * 无回调链,完全绕开。
+ */
+export function readTextFile(path: string, timeoutMs = DEFAULT_READ_TIMEOUT_MS): Promise<string | null> {
+  // #ifdef APP-PLUS
+  if (plus.os && plus.os.name === 'Android') {
+    return readTextViaAndroidIO(path).catch((javaErr) => {
+      console.warn(`[cache-fs] Android Java IO 读失败，降级 plus.io FileReader: ${javaErr.message}`)
+      return readTextViaPlusIO(path, timeoutMs)
+    })
+  }
+  return readTextViaPlusIO(path, timeoutMs)
+  // #endif
+  return Promise.resolve(null)
+}
+
+/**
+ * 用 plus.android bridge 调 java.io.BufferedReader 读文件(同步、无回调链)。
+ * 与 useCachedVideoPlayer.ts 读 manifest.m3u8 同款 bridge,已验证可靠。
+ *
+ * 注意: readLine() 会去掉换行符,这里用 \n 重新拼接 —— JSON.parse 对换行空白不敏感,
+ * 不影响解析。_meta.json 经 JSON.stringify(meta) 写入是单行,readLine 一次读完。
+ */
+function readTextViaAndroidIO(path: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    let absPath: string | undefined
+    try {
+      const File = plus.android.importClass('java.io.File')
+      const FileInputStream = plus.android.importClass('java.io.FileInputStream')
+      const InputStreamReader = plus.android.importClass('java.io.InputStreamReader')
+      const BufferedReader = plus.android.importClass('java.io.BufferedReader')
+      // convertLocalFileSystemURL 只对相对路径(_doc/、_www/ 等)做映射,对已是绝对路径
+      // (scanAllEpisodeMetas 传进来的 metaEntry.fullPath 形如 /storage/emulated/0/...)
+      // 不做处理直接用,避免被错误地再拼一次前缀。
+      absPath = path.charAt(0) === '/' ? path : plus.io.convertLocalFileSystemURL(path)
+      const file = new File(absPath)
+      if (!file.exists()) {
+        console.log(`[cache-fs] AndroidIO read 文件不存在: ${absPath}`)
+        return resolve(null)
+      }
+      const reader = new BufferedReader(new InputStreamReader(new FileInputStream(absPath), 'UTF-8'))
+      const lines: string[] = []
+      let line = reader.readLine()
+      while (line !== null) {
+        lines.push(String(line))
+        line = reader.readLine()
+      }
+      reader.close()
+      const content = lines.join('\n')
+      console.log(`[cache-fs] AndroidIO read ok: ${absPath} (${content.length} chars)`)
+      resolve(content)
+    }
+    catch (e) {
+      const msg = (e as Error).message || String(e)
+      console.warn(`[cache-fs] AndroidIO 读失败: path=${path} absPath=${absPath ?? '(未转换)'} err=${msg}`)
+      resolve(null)
+    }
+  })
+}
+
+/** 降级：plus.io FileReader（onloadend race condition，仅 iOS / Java bridge 失败时兜底）。 */
+function readTextViaPlusIO(path: string, timeoutMs: number): Promise<string | null> {
+  console.warn(`[cache-fs] 降级 plus.io FileReader: ${path}`)
+  return new Promise((resolve) => {
+    let settled = false
+    const done = (v: string | null) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(v)
+    }
+    const timer = setTimeout(() => {
+      console.warn(`[cache-fs] readTextFile ${path} timeout after ${timeoutMs}ms`)
+      done(null)
+    }, timeoutMs)
+    plus.io.resolveLocalFileSystemURL(
+      path,
+      (entry: any) => entry.file(
+        (file: any) => {
+          const reader = new plus.io.FileReader()
+          reader.onloadend = (e: any) => done(typeof e.target.result === 'string' ? e.target.result : null)
+          reader.onerror = () => done(null)
+          reader.readAsText(file, 'utf-8')
+        },
+        () => done(null),
+      ),
+      () => done(null),
+    )
+  })
+}
 // #endif
 
 /**
@@ -359,28 +465,15 @@ export interface EpisodeMeta {
 /** 读单个 episode 目录的 _meta.json。返回 null = 不存在或解析失败。 */
 export async function readEpisodeMeta(metaPath: string): Promise<EpisodeMeta | null> {
   // #ifdef APP-PLUS
-  return new Promise((resolve) => {
-    plus.io.resolveLocalFileSystemURL(
-      metaPath,
-      (entry: any) => entry.file(
-        (file: any) => {
-          const reader = new plus.io.FileReader()
-          reader.onloadend = (e: any) => {
-            try {
-              resolve(JSON.parse(e.target.result))
-            }
-            catch {
-              resolve(null)
-            }
-          }
-          reader.onerror = () => resolve(null)
-          reader.readAsText(file, 'utf-8')
-        },
-        () => resolve(null),
-      ),
-      () => resolve(null),
-    )
-  })
+  const content = await readTextFile(metaPath)
+  if (!content) return null
+  try {
+    return JSON.parse(content)
+  }
+  catch (e) {
+    console.warn(`[cache-meta] readEpisodeMeta JSON 解析失败: ${(e as Error).message}`)
+    return null
+  }
   // #endif
   // #ifndef APP-PLUS
   return Promise.resolve(null)

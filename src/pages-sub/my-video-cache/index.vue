@@ -178,8 +178,9 @@ onShow(() => {
 }
 
 /* ---------- Storage slot ---------- */
+/* 头部压扁后 40rpx 的下边距显得过空,收到 28rpx */
 .storage-slot {
-  margin-bottom: 40rpx;
+  margin-bottom: 28rpx;
   opacity: 0;
   transform: translateY(12rpx);
   transition: opacity 560ms 100ms cubic-bezier(0.22, 1, 0.36, 1),

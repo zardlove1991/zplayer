@@ -45,6 +45,7 @@ import {
   filterAdsFromM3u8,
 } from '@/utils/cache-video'
 import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
+import { ensureShowCover } from '@/utils/cache-video/cover'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -91,7 +92,13 @@ export function useVideoCache() {
     console.log(`[cache-dl] detectCacheType → ${detected} (url=${urlPreview})`)
     if (detected === 'unsupported') return { ok: false, reason: '当前源不支持缓存' }
 
-    // 创建占位 entry
+    // 创建占位 entry —— 续下场景必须保留 partial 状态下已有的累计字段,
+    // 否则 store.upsert 的覆盖式赋值(entries.value[k] = entry)会把它们清零:
+    //   1) cachedBytes=0 → 后续 downloadM3U8 / downloadHtml 的 resumeBaseBytes 从 0 算,
+    //      卡片"视频大小"从 0 重新累加(2026-07-27 用户反馈断点续下时大小从 0 开始)。
+    //   2) downloadedSegments / segmentCount 被清 → 进度条闪回到 0/N(扫盘后 onProgress
+    //      会用真实扫盘结果覆盖,所以传不传不影响最终态,但传更直观)
+    //   3) startedAt 被改写 → "已开始下载"计时器错误重置,排序时间错乱
     store.upsert({
       key: input.epKey,
       siteId: input.siteId,
@@ -104,9 +111,11 @@ export function useVideoCache() {
       pic: input.pic,
       type: detected,
       status: 'downloading',
-      totalBytes: 0,
-      cachedBytes: 0,
-      startedAt: Date.now(),
+      totalBytes: existing?.totalBytes ?? 0,
+      cachedBytes: existing?.cachedBytes ?? 0,
+      downloadedSegments: existing?.downloadedSegments,
+      segmentCount: existing?.segmentCount,
+      startedAt: existing?.startedAt ?? Date.now(),
       updatedAt: Date.now(),
       lastAccessedAt: Date.now(),
     })
@@ -156,16 +165,25 @@ export function useVideoCache() {
   }
 
   async function downloadM3U8(input: DownloadInput): Promise<void> {
+    console.log(`[cache-dl] downloadM3U8 入口: ${input.epKey} pic=${input.pic ? '有' : '空'}`)
     // 1. 抓源文本 —— master playlist 自动解析到 media playlist。
     const parsed = await fetchMediaPlaylist(input.playUrl)
 
     if (parsed.segments.some(s => s.hasKey)) throw new Error('加密流不支持缓存')
     if (parsed.segments.length === 0 || parsed.segments.length > 5000) throw new Error('段数异常')
 
+    // 提前同步 segmentCount 到 store entry,让 UI 进度条立刻显示 "0/N" 而不是等首段下完。
+    // 否则在 ensureDir / readEpisodeMeta / scanDownloadedSegments 这几步(可能慢/卡顿),
+    // cacheProgress computed 因 total=0 返回 null,进度条不出现。
+    const e0 = store.lookup(input.siteId, input.videoId, input.epKey)
+    if (e0) e0.segmentCount = parsed.segments.length
+
     const dir = episodeDir(input.videoName, input.videoId, input.epIndex, input.epName)
     const metaPath = episodeMetaPath(input.videoName, input.videoId, input.epIndex, input.epName)
+    console.log(`[cache-dl] ${input.epKey} ensureDir start`)
     await ensureDir(dir)
     await ensureDir(`${dir}/segments`)
+    console.log(`[cache-dl] ${input.epKey} ensureDir done`)
 
     // 2. 写 _meta.json(status=downloading)——磁盘 source of truth,启动扫盘靠它重建 store。
     //    在抓源/下段之前写,保证哪怕后续步骤崩溃,启动时也能识别这一集的身份。
@@ -193,7 +211,9 @@ export function useVideoCache() {
     // 3. 续下判定:对比新 m3u8 与 _meta.json 里的 segmentUris。
     //    远端段数组如果变了(插广告/重编码),强行按数组下标续下会导致播放错位。
     //    不一致 → 整个 episode 目录全删,从新 m3u8 重下。
+    console.log(`[cache-dl] ${input.epKey} readEpisodeMeta start`)
     const prevMeta = await readEpisodeMeta(metaPath)
+    console.log(`[cache-dl] ${input.epKey} readEpisodeMeta done: ${prevMeta ? `status=${prevMeta.status} segUris=${prevMeta.segmentUris?.length ?? 0}` : 'null'}`)
     let resume = false
     if (prevMeta && prevMeta.segmentUris && prevMeta.segmentUris.length === parsed.segments.length) {
       const same = parsed.segments.every((s, i) => s.uri === prevMeta.segmentUris![i])
@@ -210,13 +230,28 @@ export function useVideoCache() {
     }
 
     // 4. 扫盘跳过已下段:扫描 segments/ 目录里实际存在的段文件。
+    console.log(`[cache-dl] ${input.epKey} scanSegments start`)
     const existing = await scanDownloadedSegments(dir)
     const skipSet = new Set(existing)
     const todo = parsed.segments.filter(seg => !skipSet.has(seg.index))
     console.log(`[cache-dl] ${input.epKey} 总 ${parsed.segments.length} 段,已下 ${skipSet.size} 段,需下 ${todo.length} 段`)
 
+    // 触发封面下载(并行,不阻塞视频分片下载) —— 封面图就 1 张,比 N 段分片快得多,
+    // 跟分片下载同时进行,等视频下完时封面大概率已落盘。完成后用 coverPromise 兜底 await,
+    // 确保 coverPromise resolve 时才算整集完成(失败 swallow,不阻塞 status=completed 写入)。
+    console.log(`[cache-dl] ${input.epKey} 启动封面下载(并行,pic=${input.pic ? '有' : '空'})`)
+    const coverPromise = ensureShowCover(input.siteId, input.videoId, input.videoName, input.pic)
+      .catch((coverErr) => {
+        console.warn(`[cache-cover] ${input.epKey} ensureShowCover 异常(不影响整集): ${(coverErr as Error).message}`)
+      })
+
     // 5. 入队分片(集级 race condition 由 enqueueEpisode 处理)
     if (todo.length > 0) {
+      // 续下场景: entry.cachedBytes 是上一会话下完的累计字节(可能来自 store 持久化或启动扫盘
+      // 重建)。enqueueEpisode 的 onProgress 给的 cachedBytes 只累加本次入队 job 的字节(从 0
+      // 起),直接覆盖会把上次会话的字节清零 → 卡片上"视频大小"从 0 重新算。必须把初始快照
+      // 加上本次累计,保证断断续续下完的总字节数连续累计。
+      const resumeBaseBytes = store.lookup(input.siteId, input.videoId, input.epKey)?.cachedBytes ?? 0
       await enqueueEpisode({
         episodeKey: input.epKey,
         items: todo.map(seg => ({
@@ -226,7 +261,7 @@ export function useVideoCache() {
         onProgress: (done, total, cachedBytes) => {
           const e = store.lookup(input.siteId, input.videoId, input.epKey)
           if (e) {
-            e.cachedBytes = cachedBytes
+            e.cachedBytes = resumeBaseBytes + cachedBytes
             e.downloadedSegments = skipSet.size + done
             e.segmentCount = parsed.segments.length
           }
@@ -242,16 +277,9 @@ export function useVideoCache() {
     console.log(`[cache-dl] ${input.epKey} 写 manifest (段引用示例: ${sampleSegRef}, 共 ${parsed.segments.length} 段)`)
     await writeTextFile(m3u8LocalManifestPath(input.videoName, input.videoId, input.epIndex, input.epName), manifest)
 
-    // 7. 封面下载(失败兜底,不抛错)
-    if (input.pic) {
-      try {
-        await downloadBinary(input.pic, episodeCoverPath(input.videoName, input.videoId, input.epIndex, input.epName))
-        console.log(`[cache-dl] ${input.epKey} 封面下载成功`)
-      }
-      catch (e) {
-        console.warn(`[cache-dl] ${input.epKey} 封面下载失败(不影响整集): ${(e as Error).message}`)
-      }
-    }
+    // 7. 等封面下载完成(并行已启动,这里只是兜底 await —— 视频分片下完时封面大概率已落盘)
+    console.log(`[cache-dl] ${input.epKey} 进入第 7 步:等待 coverPromise 完成`)
+    await coverPromise
 
     // 8. 更新 _meta.json status=completed + 标 store entry 完成
     meta.status = 'completed'
@@ -320,6 +348,12 @@ export function useVideoCache() {
       }
     })
 
+    // 触发封面下载(并行,不阻塞视频资源抓取)
+    const coverPromise = ensureShowCover(input.siteId, input.videoId, input.videoName, input.pic)
+      .catch((coverErr) => {
+        console.warn(`[cache-cover] ${input.epKey} ensureShowCover 异常(不影响整集): ${(coverErr as Error).message}`)
+      })
+
     await enqueueEpisode({
       episodeKey: input.epKey,
       items,
@@ -333,16 +367,8 @@ export function useVideoCache() {
     const rewritten = rewriteHtmlRefs(res.data, urlMap, input.playUrl)
     await writeTextFile(htmlLocalIndexPath(input.videoName, input.videoId, input.epIndex, input.epName), rewritten)
 
-    // 6. 封面下载(失败兜底,不抛错)
-    if (input.pic) {
-      try {
-        await downloadBinary(input.pic, episodeCoverPath(input.videoName, input.videoId, input.epIndex, input.epName))
-        console.log(`[cache-dl] ${input.epKey} 封面下载成功`)
-      }
-      catch (e) {
-        console.warn(`[cache-dl] ${input.epKey} 封面下载失败(不影响整集): ${(e as Error).message}`)
-      }
-    }
+    // 6. 等封面下载完成(并行已启动,这里只是兜底 await)
+    await coverPromise
 
     // 7. 更新 _meta.json status=completed + 标 store entry 完成
     meta.status = 'completed'
@@ -377,6 +403,34 @@ export function useVideoCache() {
     const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
     removeDirRecursively(dir)
     store.remove(siteId, videoId, epKey)
+  }
+
+  /** 批量续下整剧所有 partial 状态 entries —— ShowCard "继续"按钮专用。
+   *  背景:用户强杀 APP 后,reconcile 把每条 entry 降级为 partial,ShowCard 显示
+   *  "X 集未完成"。让用户不用进详情页逐条点继续,在 ShowCard 上一次性续下整剧。
+   *  download() 内部走 downloadQueue 并发控制(N 个 job 自动分批),不阻塞调用方。
+   *  @returns 各 entry 的 ok/reason 数组(便于 UI 显示"已续下 N 集 / 失败 M 集") */
+  async function resumeShow(siteId: string, videoId: string): Promise<Array<{ key: string; ok: boolean; reason?: string }>> {
+    const eps = store.lookupShow(siteId, videoId).filter(e => e.status === 'partial')
+    console.log(`[cache-resume-show] ${siteId}::${videoId} 批量续下 ${eps.length} 集`)
+    const results: Array<{ key: string; ok: boolean; reason?: string }> = []
+    // 并发触发 —— downloadQueue 内部 MAX_CONCURRENCY 自动限流,不需这里 await each
+    const promises = eps.map(async (ep) => {
+      const r = await download({
+        siteId: ep.siteId,
+        videoId: ep.videoId,
+        videoName: ep.videoName,
+        epIndex: ep.epIndex,
+        epName: ep.epName,
+        epKey: ep.key,
+        playFlag: ep.playFlag,
+        playUrl: ep.playUrl,
+        pic: ep.pic,
+      })
+      results.push({ key: ep.key, ok: r.ok, reason: r.ok ? undefined : r.reason })
+    })
+    await Promise.all(promises)
+    return results
   }
 
   /** 删整剧:cancel 所有下载 + 删整个剧目录(含所有集/线路)+ store entries。
@@ -446,6 +500,7 @@ export function useVideoCache() {
     cancel,
     removeOne,
     removeShow,
+    resumeShow,
     clearAll,
     cleanupLegacyCache,
     entries,
@@ -486,42 +541,112 @@ async function fetchPlayText(playUrl: string): Promise<string> {
  *  旧代码 readEpisodeM3u8Meta / writeEpisodeM3u8Meta 已删除。 */
 
 /** 扫盘：返回已完成段 index 列表。
- *  实现：读 segments/ 目录,匹配 segments00001.ts 文件名。
- *  续下时跳过这些已下段,只下 todo 段。 */
-async function scanDownloadedSegments(dir: string): Promise<number[]> {
+ *  实现：读 segments/ 目录,匹配 00001.ts 文件名。
+ *  续下时跳过这些已下段,只下 todo 段。
+ *
+ *  Android 走 java.io.File.list() 同步列目录 —— plus.io.DirectoryReader.readEntries() 在
+ *  5+ runtime 上两个 bug(实测 2026-07-27):
+ *    1) 空目录 / 不存在路径有时永不回调,timeout 兜底白白等 10s
+ *    2) 有时反复返回同一批 entries 不返回 [],readBatch 死循环刷屏
+ *  java.io.File.list() 同步、无回调链、HTML5 FileSystem API quirk 全部绕开,实测稳。
+ *  iOS 没 Java bridge,降级 plus.io.DirectoryReader,但加 seen-tracking + MAX_ITERATIONS
+ *  防死循环。
+ */
+async function scanDownloadedSegments(dir: string, timeoutMs = 10000): Promise<number[]> {
   // #ifdef APP-PLUS
-  return new Promise((resolve) => {
+  const segDirPath = `${dir}/segments`
+  if (plus.os && plus.os.name === 'Android') {
+    const names = (await listDirViaAndroidIO(segDirPath)) || []
+    const indices = parseSegmentIndices(names)
+    console.log(`[cache-dl] scanSegments (JavaIO) ${segDirPath} 扫到 ${names.length} 文件,匹配 ${indices.length} 段: names=[${names.slice(0, 5).join(', ')}${names.length > 5 ? '...' : ''}]`)
+    return indices
+  }
+  // iOS 兜底：plus.io.DirectoryReader + seen-tracking 防 readEntries 死循环
+  return new Promise<number[]>((resolve) => {
+    let settled = false
+    const finish = (v: number[]) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(v)
+    }
+    const timer = setTimeout(() => {
+      console.warn(`[cache-dl] scanSegments (iOS fallback) ${segDirPath} timeout after ${timeoutMs}ms,当作空目录`)
+      finish([])
+    }, timeoutMs)
     plus.io.resolveLocalFileSystemURL(
-      `${dir}/segments`,
-      (dirEntry: any) => {
-        const reader = dirEntry.createReader()
+      segDirPath,
+      (segEntry: any) => {
+        const reader = segEntry.createReader()
         const all: string[] = []
+        const seen = new Set<string>()
+        let iterations = 0
+        const MAX_ITERATIONS = 100
         const readBatch = () => {
+          if (++iterations > MAX_ITERATIONS) {
+            console.warn(`[cache-dl] scanSegments (iOS fallback) 超过 ${MAX_ITERATIONS} 次迭代,终止`)
+            return finish(parseSegmentIndices(all))
+          }
           reader.readEntries(
             (entries: any[]) => {
-              if (!entries.length) {
-                const indices = parseSegmentIndices(all)
-                console.log(`[cache-dl] scanSegments ${dir}/segments 扫到 ${all.length} 文件,匹配 ${indices.length} 段: names=[${all.slice(0, 5).join(', ')}${all.length > 5 ? '...' : ''}]`)
-                return resolve(indices)
+              let newCount = 0
+              for (const e of entries) {
+                const name = e.name
+                if (!seen.has(name)) {
+                  seen.add(name)
+                  all.push(name)
+                  newCount++
+                }
               }
-              all.push(...entries.map((e: any) => e.name))
-              readBatch() // createReader 必须循环 readEntries 直到空（plus.io 一次性只返回一批）
+              // plus.io quirk: 同一目录扫完应该返回 [],但实际反复返回同一批 → 用 newCount
+              // 检测:这批没新条目就视为扫完。Spec-compliant 路径靠 entries.length === 0 触发。
+              if (!entries.length || newCount === 0) {
+                const indices = parseSegmentIndices(all)
+                console.log(`[cache-dl] scanSegments (iOS fallback) ${segDirPath} 扫到 ${all.length} 文件,匹配 ${indices.length} 段 (iter=${iterations})`)
+                return finish(indices)
+              }
+              readBatch()
             },
-            () => resolve(parseSegmentIndices(all)),
+            (err: any) => {
+              console.warn(`[cache-dl] scanSegments (iOS fallback) readEntries err: ${err?.message || err}`)
+              finish(parseSegmentIndices(all))
+            },
           )
         }
         readBatch()
       },
-      () => {
-        console.log(`[cache-dl] scanSegments ${dir}/segments 目录不存在或无法访问`)
-        resolve([])
-      },
+      () => finish([]),
     )
   })
   // #endif
   // #ifndef APP-PLUS
   return Promise.resolve([])
   // #endif
+}
+
+/**
+ * Android 同步列目录 —— 用 plus.android bridge 调 java.io.File.list(),无回调链,绕开
+ * plus.io.DirectoryReader 的 hang / 死循环 quirk(2026-07-27 实测 readEntries 反复返回
+ * 同一批 entries 不返回 [],readBatch 死循环刷屏)。
+ *
+ * 失败返回 null,调用方降级 plus.io。绝对路径(以 / 开头)直接用,不走 convertLocalFileSystemURL
+ * (后者只对 _doc/ 等相对路径映射,绝对路径可能再拼一次前缀)。
+ */
+function listDirViaAndroidIO(dirPath: string): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    try {
+      const File = plus.android.importClass('java.io.File')
+      const absPath = dirPath.charAt(0) === '/' ? dirPath : plus.io.convertLocalFileSystemURL(dirPath)
+      const dir = new File(absPath)
+      if (!dir.exists() || !dir.isDirectory()) return resolve([])
+      const names = dir.list()
+      resolve(names || [])
+    }
+    catch (e) {
+      console.warn(`[cache-dl] listDirViaAndroidIO 失败: ${(e as Error).message}`)
+      resolve(null)
+    }
+  })
 }
 
 /** 段文件名 → index。匹配 segments00001.ts，partial 文件被过滤。 */

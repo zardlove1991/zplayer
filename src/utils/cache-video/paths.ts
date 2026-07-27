@@ -131,8 +131,17 @@ export function htmlAssetPath(
   return `${episodeDir(videoName, videoId, epIndex, epName)}/_assets/${hash}`
 }
 
-/** 单集封面本地路径（`_cover.jpg`）。download 时一并下载，
- *  离线场景 CacheItem 优先读本地避免裂图。失败兜底走 proxyResourceUrl。 */
+/** 整剧封面本地路径（`<showDir>/_cover.jpg`）。
+ *  download 时一并下载到剧级目录,一剧一张,所有集共用 —— 同一剧不同集
+ *  用同一个 pic URL,不该每集各下一遍。失败兜底走 entry.pic 在线拉。 */
+export function showCoverPath(videoName: string, videoId: string): string {
+  return `${showDir(videoName, videoId)}/_cover.jpg`
+}
+
+/** 单集封面本地路径(已弃用)。
+ *  历史:早期下载时把封面落到 EP##/_cover.jpg,导致一剧下 N 集下 N 次同一张图。
+ *  现有调用方已迁移到 showCoverPath;保留导出仅为极少数旧调用位/迁移期回退。
+ *  后续版本可整体删除。 */
 export function episodeCoverPath(
   videoName: string,
   videoId: string,

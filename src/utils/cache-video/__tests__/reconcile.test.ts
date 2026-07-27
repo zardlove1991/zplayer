@@ -109,4 +109,42 @@ describe('cache-video/reconcile reconcileEntry', () => {
 
     expect(result.changed).toBe(false)
   })
+
+  it('孤儿 downloading + segmentCount 未持久化(total=0) + 磁盘有段 → partial 降级', async () => {
+    // 场景:用户强杀在 fetchMediaPlaylist() 网络请求期间,entry.segmentCount 还没设就被
+    // pinia persist 写入(undefined → total=0)。下次启动扫盘发现段已下,reconcile 必须降级。
+    const entry = makeEntry({ status: 'downloading', segmentCount: undefined })
+    const scanFn = vi.fn().mockResolvedValue({ segmentIndices: [0, 1, 2, 3, 4], manifestExists: false })
+
+    const result = await reconcileEntry(entry, scanFn)
+
+    expect(result.changed).toBe(true)
+    expect(result.entry.status).toBe('partial')
+    expect(result.entry.downloadedSegments).toBe(5)
+    expect(result.entry.interruptReason).toBe('network')
+  })
+
+  it('孤儿 downloading + 任何 fallthrough → 降级 partial(兜底分支)', async () => {
+    // 兜底:即使上面的 case 没覆盖到,只要 status='downloading' 就要降级 partial。
+    // 模拟一个奇怪的组合:total=0, downloaded=0, manifest 存在(理论上 completed 已处理但
+    // 任何边界 case 走漏到 fallthrough 都不应该保留 'downloading')。
+    const entry = makeEntry({ status: 'downloading', segmentCount: 0, downloadedSegments: 0 })
+    const scanFn = vi.fn().mockResolvedValue({ segmentIndices: [], manifestExists: true })
+
+    const result = await reconcileEntry(entry, scanFn)
+
+    expect(result.changed).toBe(true)
+    expect(result.entry.status).toBe('partial')
+  })
+
+  it('fallthrough 兜底不误伤 failed/corrupted', async () => {
+    // failed/corrupted 不应被降级 partial —— 用户主动标记的失败状态保留。
+    const entry = makeEntry({ status: 'failed', segmentCount: 10 })
+    const scanFn = vi.fn().mockResolvedValue({ segmentIndices: [], manifestExists: false })
+
+    const result = await reconcileEntry(entry, scanFn)
+
+    expect(result.changed).toBe(false)
+    expect(result.entry.status).toBe('failed')
+  })
 })

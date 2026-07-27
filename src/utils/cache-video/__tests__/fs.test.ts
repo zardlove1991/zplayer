@@ -121,13 +121,19 @@ describe('cache-video/fs ensureDir timeout', () => {
     expect(elapsed).toBeLessThan(800)
   })
 
-  it('resolves when path already exists (first okCb fires immediately)', async () => {
+  it('resolves when getDirectory recursively succeeds (path created or already exists)', async () => {
+    // 新 ensureDir 不再短路在"存在性检查"——某些 5+ runtime 对不存在的路径会返回最近的存在
+    // 父目录 entry 而不是 failure,导致 segments/ 子目录被跳过没建。改成总是 getDirectory
+    // 递归建,幂等可靠。这里 mock root entry 支持链式 getDirectory,验证流程能跑通。
+    const makeDir = (): any => ({
+      getDirectory: (_name: string, _opts: any, okCb: any) => okCb(makeDir()),
+    })
     vi.stubGlobal('plus', {
       io: {
-        resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb({}),
+        resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb(makeDir()),
       },
     })
     const { ensureDir } = await import('../fs')
-    await expect(ensureDir('_doc/exists', 1000)).resolves.toBeUndefined()
+    await expect(ensureDir('_doc/exists/sub/deep', 1000)).resolves.toBeUndefined()
   })
 })

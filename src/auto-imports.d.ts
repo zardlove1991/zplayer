@@ -45,6 +45,7 @@ declare global {
   const defineComponent: typeof import('vue')['defineComponent']
   const defineStore: typeof import('pinia')['defineStore']
   const detectIptvFormat: typeof import('./utils/iptvParser')['detectIptvFormat']
+  const downloadShowCover: typeof import('./composables/useVideoCache')['downloadShowCover']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const extendRef: typeof import('@vueuse/core')['extendRef']

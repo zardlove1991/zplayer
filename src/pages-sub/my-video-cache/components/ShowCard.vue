@@ -3,7 +3,7 @@ import type { ShowAgg } from '@/composables/useVideoCache'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { formatStorageBytes } from '@/utils/cache'
 import { proxyResourceUrl } from '@/api/http'
-import { episodeCoverPath } from '@/utils/cache-video/paths'
+import { showCoverPath } from '@/utils/cache-video/paths'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -22,16 +22,25 @@ const localCoverExists = ref<boolean | null>(null)
 
 onMounted(async () => {
   // #ifdef APP-PLUS
-  // ShowCard 拿不到 epIndex/epName(聚合层),用第一集的目录探 _cover.jpg。
-  // 但聚合数据没存这些,这里直接用 entry 的首集路径 —— 实际上 pic 在线图已经够用,
-  // 本地探测留给单集 CacheItem。这里先用在线 pic + 渐变兜底。
-  // 后续若要支持本地封面,shows 聚合时要带 episodeDir 或 coverPath 字段。
-  localCoverExists.value = false
+  // 封面是剧级资源(<showDir>/_cover.jpg),(videoName, videoId) 就够定位,
+  // 不需要 epIndex/epName —— 这正是聚合层 ShowCard 能用的关键。
+  const coverPath = showCoverPath(props.show.videoName, props.show.videoId)
+  localCoverExists.value = await new Promise<boolean>((resolve) => {
+    plus.io.resolveLocalFileSystemURL(
+      coverPath,
+      () => resolve(true),
+      () => resolve(false),
+    )
+  })
   // #endif
 })
 
-/** 缩略图渲染:在线 pic → hsl 渐变兜底(跟 CacheItem 同款写法)。 */
+/** 缩略图渲染：优先本地 _cover.jpg（剧级,所有集共用）→ 在线 pic → hsl 渐变兜底。 */
 const thumbStyle = computed(() => {
+  if (localCoverExists.value === true) {
+    const localPath = showCoverPath(props.show.videoName, props.show.videoId)
+    return { background: `url(file://${localPath}) center/cover no-repeat` }
+  }
   if (props.show.pic) {
     return { background: `url(${proxyResourceUrl(props.show.pic)}) center/cover no-repeat` }
   }

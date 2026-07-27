@@ -48,6 +48,11 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
     return { cachedBytes: 0, done: 0, total: 0 }
   }
 
+  // 关键: 用户取消后再次下载(续下场景),cancelledKeys 还残留着 episodeKey 会让
+  // runOne 第一行静默过滤掉新 job + 'running' 状态吃 MAX_CONCURRENCY 槽位 → 下载不触发。
+  downloadQueue.clearCancellation(episodeKey)
+  console.log(`[cache-queue] enqueueEpisode ${episodeKey} 入队 ${items.length} 个 job`)
+
   return new Promise<EnqueueResult>((resolve, reject) => {
     let cachedBytes = 0
     let done = 0
