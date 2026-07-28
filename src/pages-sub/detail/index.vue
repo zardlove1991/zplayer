@@ -11,7 +11,7 @@ import { useFavoriteStore } from '@/stores/favorite'
 import { createAdapter } from '@/adapters/factory'
 import type { CmsVideoDetail } from '@/adapters/types'
 import { useHistoryStore } from '@/stores/history'
-import { useVideoCache } from '@/composables/useVideoCache'
+import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/cache-video'
 
@@ -34,7 +34,7 @@ const selectedEps = ref<Set<number>>(new Set())   // ep.index 集合
 
 function enterBatch() {
   batchMode.value = true
-  selectedEps.value = new Set(episodes.value.map(e => e.index))   // 默认全选
+  selectedEps.value = new Set()   // 默认空选(用户点底部「全选」再勾上)
 }
 function toggleEp(index: number) {
   // 重新赋值新 Set 触发 ref 更新(避免 ref<Set> mutation 响应式边界争议)
@@ -43,8 +43,13 @@ function toggleEp(index: number) {
   else next.add(index)
   selectedEps.value = next
 }
-function selectAll() {
-  selectedEps.value = new Set(episodes.value.map(e => e.index))
+function toggleSelectAll() {
+  // toggle 行为:已全选就取消全选,未全选就全选
+  if (selectedEps.value.size === episodes.value.length) {
+    selectedEps.value = new Set()
+  } else {
+    selectedEps.value = new Set(episodes.value.map(e => e.index))
+  }
 }
 function exitBatch() {
   batchMode.value = false
@@ -108,8 +113,8 @@ function playCta() {
 
 watch(activeFlagIndex, () => {
   if (batchMode.value) {
-    // 批量模式切线路:selectedEps 重新全选新线路(否则旧 index 错位指向不同集)
-    selectedEps.value = new Set(episodes.value.map(e => e.index))
+    // 批量模式切线路:清空选择(新线路集数/语义不同,旧 index 集合无意义)
+    selectedEps.value = new Set()
     return
   }
   scrollIntoEp.value = ''
@@ -215,6 +220,31 @@ function cacheColorFor(ep: { index: number }): string {
   return 'var(--zy-text-dim)'
 }
 
+/**
+ * 解析 ep.url 为真实可缓存播放流。
+ *
+ * 详情页 playUrls[flag][i] 是 CMS 详情页/章节页 html 链接,不是 m3u8 流。
+ * 走 detectCacheType 会命中 text/html → downloadHtml 路径。
+ * 必须先调 adapter.getPlayUrl(playFlag, urlPart) 拿真实 m3u8 流地址,
+ * 跟播放页 onCacheCurrent (src/pages-sub/player/index.vue:498) 逻辑对齐。
+ *
+ * 直链 m3u8/mp4/flv/mkv/webm 跳过解析,直接返回。
+ * 解析失败兜底原 URL,detectCacheType 探测不通过会在 download() 内返回 unsupported。
+ */
+async function resolvePlayUrl(playFlag: string, urlPart: string): Promise<string> {
+  if (/\.(?:m3u8|mp4|flv|mkv|webm)/i.test(urlPart)) return urlPart
+  if (!siteStore.currentSite) return urlPart
+  try {
+    const adapter = createAdapter(siteStore.currentSite)
+    const results = await adapter.getPlayUrl(playFlag, urlPart)
+    if (results.length) return results[0].url
+  }
+  catch (e) {
+    console.warn(`[detail-cache] resolvePlayUrl 失败(flag=${playFlag} url=${urlPart.slice(0, 80)}): ${(e as Error).message}`)
+  }
+  return urlPart
+}
+
 async function onCacheEpisode(ep: { index: number; name: string; url: string }) {
   if (!detail.value) return
   if (!cache.isSupported()) {
@@ -222,6 +252,7 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
     return
   }
   const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  const finalPlayUrl = await resolvePlayUrl(flag, ep.url)
   const result = await cache.download({
     siteId: siteStore.currentSiteId || '',
     videoId: detail.value.id,
@@ -230,10 +261,16 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
     epName: ep.name || `第${ep.index + 1}集`,
     epKey: deriveEpisodeKey({ epIndex: ep.index, playFlag: flag }),
     playFlag: flag,
-    playUrl: ep.url,
+    playUrl: finalPlayUrl,
     pic: detail.value.pic,
   })
-  uni.showToast({ title: result.ok ? '已加入下载' : result.reason, icon: 'none' })
+  if (result.ok) {
+    uni.showToast({ title: '已加入下载', icon: 'none' })
+  }
+  else if (result.reason !== CANCELLED_REASON) {
+    // 用户主动取消/流量保护暂停不 toast——那边已给过反馈
+    uni.showToast({ title: result.reason, icon: 'none' })
+  }
 }
 
 async function onDownloadSelected() {
@@ -260,7 +297,18 @@ async function onDownloadSelected() {
   }
 
   const flag = detail.value.playFlags[activeFlagIndex.value] || ''
-  const inputs = selected.map(ep => ({
+
+  // 并发解析所有选中集的真实 m3u8 流 URL。
+  // ep.url 是详情页 html 链接,必须先调 adapter.getPlayUrl 解析为 m3u8 流,
+  // 否则 detectCacheType 命中 text/html → 走 downloadHtml 路径(下载下来的是 html 页面,不能播)。
+  uni.showLoading({ title: '解析链接...' })
+  const resolved = await Promise.all(selected.map(async (ep) => {
+    const finalPlayUrl = await resolvePlayUrl(flag, ep.url)
+    return { ep, finalPlayUrl }
+  }))
+  uni.hideLoading()
+
+  const inputs = resolved.map(({ ep, finalPlayUrl }) => ({
     siteId: siteStore.currentSiteId || '',
     videoId: detail.value!.id,
     videoName: detail.value!.name || '',
@@ -268,7 +316,7 @@ async function onDownloadSelected() {
     epName: ep.name || `第${ep.index + 1}集`,
     epKey: deriveEpisodeKey({ epIndex: ep.index, playFlag: flag }),
     playFlag: flag,
-    playUrl: ep.url,
+    playUrl: finalPlayUrl,
     pic: detail.value!.pic,
   }))
 
@@ -281,10 +329,22 @@ async function onDownloadSelected() {
   })
   const ok = results.filter(r => r.ok).length
   const fail = results.length - ok
-  uni.showToast({
-    title: fail ? `已下载 ${ok} 集,失败 ${fail} 集` : `已加入下载 ${ok} 集`,
-    icon: 'none',
-  })
+
+  // 用户中途取消(ShowCard「取消下载」)/ 流量保护暂停:那边已经给过反馈,这里静默,
+  // 否则会弹出 queue 内部的英文 'cancelled' 或误导性的"失败 N 集"。
+  if (results.some(r => r.reason === CANCELLED_REASON)) return
+
+  // 全部失败时(典型场景: 无网络、源全部不可达),用首个 reason 当主提示,
+  // 避免"已下载 0 集,失败 N 集"这种数字式提示让用户摸不着头脑。
+  if (ok === 0 && results[0]?.reason) {
+    uni.showToast({ title: results[0].reason, icon: 'none' })
+  }
+  else {
+    uni.showToast({
+      title: fail ? `已下载 ${ok} 集,失败 ${fail} 集` : `已加入下载 ${ok} 集`,
+      icon: 'none',
+    })
+  }
 }
 </script>
 
@@ -453,7 +513,7 @@ async function onDownloadSelected() {
     <!-- 批量下载操作栏 -->
     <!-- #ifdef APP-PLUS -->
     <view v-if="batchMode" class="batch-bar">
-      <view class="batch-bar-btn" @tap="selectAll">全选</view>
+      <view class="batch-bar-btn" @tap="toggleSelectAll">全选</view>
       <view class="batch-bar-spacer" />
       <view
         class="batch-bar-primary"

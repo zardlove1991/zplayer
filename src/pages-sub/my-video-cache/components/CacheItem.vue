@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { CachedEpisode } from '@/stores/video-cache'
-import { useVideoCache } from '@/composables/useVideoCache'
+import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { formatBytes } from '@/utils/cache'
 import { proxyResourceUrl } from '@/api/http'
 import { showCoverPath } from '@/utils/cache-video/paths'
+import { toFileUrl } from '@/utils/cache-video/fs'
+import { checkShowCoverExists } from '@/utils/cache-video/cover'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -29,18 +31,23 @@ const { removeOne, download, cancel } = useVideoCache()
 /** 本地封面是否存在。null=探测中/非APP，true=有本地 _cover.jpg，false=仅有 entry.pic(需在线拉) */
 const localCoverExists = ref<boolean | null>(null)
 
-onMounted(async () => {
+/** 探一次本地 _cover.jpg。checkShowCoverExists 已修 5+ runtime quirk 误判
+ *  (entry.isFile && nameMatches 二次验证),直接复用。 */
+async function probeLocalCover() {
   // #ifdef APP-PLUS
-  // 封面是剧级资源(<showDir>/_cover.jpg),所有集共用 —— 不用 epIndex/epName 定位。
   const coverPath = showCoverPath(props.entry.videoName, props.entry.videoId)
-  localCoverExists.value = await new Promise<boolean>((resolve) => {
-    plus.io.resolveLocalFileSystemURL(
-      coverPath,
-      () => resolve(true),
-      () => resolve(false),
-    )
-  })
+  localCoverExists.value = await checkShowCoverExists(coverPath)
   // #endif
+}
+
+onMounted(() => {
+  void probeLocalCover()
+})
+
+/** 从缓存主页/详情页回退时重新探一次 —— 后台 downloadM3U8 可能在 onMounted 之后
+ *  才补齐封面,onShow 触发刷新让"本地优先"在用户回到列表时立刻生效。 */
+onShow(() => {
+  void probeLocalCover()
 })
 
 const statusMeta = computed(() => {
@@ -73,33 +80,57 @@ const progressPct = computed(() => {
   return Math.min(100, Math.floor((done / segs) * 100))
 })
 
+/** 实时下载速率字符串(由 entry.recentSpeedBps EMA 平滑)。状态非 downloading 或
+ *  速率太低(< 100 B/s,基本等于卡住)时不显示,避免视觉噪音。 */
+const speedLabel = computed(() => {
+  if (props.entry.status !== 'downloading') return ''
+  const bps = props.entry.recentSpeedBps
+  if (!bps || bps < 100) return ''
+  if (bps >= 1024 * 1024) return `${(bps / 1024 / 1024).toFixed(2)} MB/s`
+  if (bps >= 1024) return `${(bps / 1024).toFixed(1)} KB/s`
+  return `${Math.round(bps)} B/s`
+})
+
 const epLabel = computed(() =>
   `EP${String(props.entry.epIndex + 1).padStart(2, '0')}`,
 )
 
-/** 缩略图渲染：优先本地 _cover.jpg（download 时一并缓存,离线不裂图）→ entry.pic 在线拉 → hsl 渐变兜底。
- *  参考 FilmCard.vue 写法:CSS background-image 强制走 webview 渲染,
- *  APP-VUE / H5 行为一致;proxyResourceUrl 自动处理外网图 CORS。
- *  封面是剧级资源(<showDir>/_cover.jpg),所有集共用同一张本地图。 */
-const thumbStyle = computed(() => {
-  if (localCoverExists.value === true) {
-    const localPath = showCoverPath(props.entry.videoName, props.entry.videoId)
-    // file:// 协议让 webview 直接读本地文件(Android 公共路径);
-    // iOS 沙盒路径 _doc/ 同样以 file:// 访问。APP-VUE 默认开启 webview-allow-file-access。
-    return { background: `url(file://${localPath}) center/cover no-repeat` }
-  }
-  if (props.entry.pic) {
-    return { background: `url(${proxyResourceUrl(props.entry.pic)}) center/cover no-repeat` }
-  }
-  // 兜底:基于 videoName 生成稳定色相,同一部剧色相一致
+/** 缩略图渲染:用 <image> 标签而不是 CSS background-image。
+ *
+ * 原因:webview 加载 file:///storage/emulated/0/... 在 Android 6+ scope storage 被系统
+ * 静默拦截,表现为背景空白。改用 <image> 标签,APP 端走原生 image view,file:// 加载稳定,
+ * 且 onerror 事件可降级到下一档(背景图方案 CSS 失败无法 onerror)。
+ *
+ * 三层降级:
+ *  - ① <image> 本地 file:// _cover.jpg (localCoverExists === true)
+ *  - ② <image> 在线 proxyResourceUrl(pic) (本地无/失败,onerror 触发 onlineCoverFailed)
+ *  - ③ <view> hsl 渐变 (online 也失败/无 pic) */
+const localCoverFailed = ref(false)
+const onlineCoverFailed = ref(false)
+
+const localCoverUrl = computed(() => {
+  if (localCoverExists.value !== true) return ''
+  return toFileUrl(showCoverPath(props.entry.videoName, props.entry.videoId))
+})
+const onlineCoverUrl = computed(() => {
+  return props.entry.pic ? proxyResourceUrl(props.entry.pic) : ''
+})
+const fallbackStyle = computed(() => {
   let h = 0
   for (const ch of props.entry.videoName) {
     h = (h * 31 + ch.charCodeAt(0)) % 360
   }
-  return {
-    background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))`,
-  }
+  return { background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))` }
 })
+
+function onLocalCoverError() {
+  console.warn(`[thumb] CacheItem 本地封面加载失败,降级到 online: ${localCoverUrl.value}`)
+  localCoverFailed.value = true
+}
+function onOnlineCoverError() {
+  console.warn(`[thumb] CacheItem 在线封面加载失败,降级到渐变: ${onlineCoverUrl.value}`)
+  onlineCoverFailed.value = true
+}
 
 async function onRemove() {
   const { confirm } = await uni.showModal({
@@ -136,8 +167,8 @@ async function onResume() {
   if (r.ok) {
     uni.showToast({ title: '继续下载中...', icon: 'none' })
   }
-  else if (r.reason !== '用户已取消') {
-    // scope A 取消（reason='用户已取消'）不 toast——用户主动操作，提示多余
+  else if (r.reason !== CANCELLED_REASON) {
+    // scope A 取消（reason=CANCELLED_REASON）不 toast——用户主动操作，提示多余
     uni.showToast({ title: r.reason, icon: 'none' })
   }
 }
@@ -174,7 +205,25 @@ function onTapRow() {
   <view class="card" hover-class="card-hover" :hover-stay-time="100" @tap="onTapRow">
     <!-- 上半：缩略图 + 信息（不再与按钮抢横向空间） -->
     <view class="body">
-      <view class="thumb" :style="thumbStyle">
+      <view class="thumb">
+        <!-- ① 本地 file:// 封面 —— APP 端走原生 image view -->
+        <image
+          v-if="localCoverExists === true && !localCoverFailed"
+          :src="localCoverUrl"
+          class="thumb-img"
+          mode="aspectFill"
+          @error="onLocalCoverError"
+        />
+        <!-- ② 在线 pic -->
+        <image
+          v-else-if="!onlineCoverFailed && onlineCoverUrl"
+          :src="onlineCoverUrl"
+          class="thumb-img"
+          mode="aspectFill"
+          @error="onOnlineCoverError"
+        />
+        <!-- ③ hsl 渐变兜底 -->
+        <view v-else class="thumb-img" :style="fallbackStyle" />
         <view class="thumb-shade" />
         <!-- 右下：EP badge（替代时长） -->
         <view class="ep-badge">
@@ -190,6 +239,7 @@ function onTapRow() {
 
         <view class="meta">
           <text class="meta-text">{{ formatBytes(entry.cachedBytes) }}</text>
+          <text v-if="speedLabel" class="meta-text meta-speed">· {{ speedLabel }}</text>
           <view class="meta-dot" />
           <text class="meta-text">{{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}</text>
           <wd-tag v-if="entry.status === 'completed'" type="success" plain custom-class="meta-tag">已缓存</wd-tag>
@@ -318,6 +368,12 @@ function onTapRow() {
     linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, transparent 30%);
   pointer-events: none;
 }
+.thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 .ep-badge {
   position: absolute;
   bottom: 10rpx;
@@ -386,6 +442,11 @@ function onTapRow() {
   font-size: 22rpx;
   color: var(--zy-text-dim);
   font-variant-numeric: tabular-nums;
+}
+/* 速率文本:跟字节数同行,accent 色让"在动"的状态更显眼 */
+.meta-speed {
+  color: var(--zy-accent);
+  font-weight: 600;
 }
 .meta-dot {
   width: 4rpx;

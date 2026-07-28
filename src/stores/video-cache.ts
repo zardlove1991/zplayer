@@ -42,6 +42,13 @@ export interface CachedEpisode {
    *  - 'wifi': scope B 触发——下载中 WiFi→移动网络切换，pauseAllForWifi 自动暂停 */
   interruptReason?: 'user' | 'network' | 'wifi' | null
   error?: string
+  /** 速率采样(EMA 平滑后的瞬时字节/秒)。onProgress 每段完成时更新,CacheItem 用来显示
+   *  当前下载速率。completed/partial/queued/failed 等非下载中状态为 undefined。 */
+  recentSpeedBps?: number
+  /** 上次速率采样的时间戳(ms)。配合 lastSpeedTickBytes 算瞬时速率。 */
+  lastSpeedTickAt?: number
+  /** 上次速率采样时的 cachedBytes 快照。dt >= 0.3s 才重新算,避免抖动。 */
+  lastSpeedTickBytes?: number
 }
 
 export interface VideoCacheState {
@@ -117,6 +124,21 @@ export const useVideoCacheStore = defineStore('video-cache', () => {
     )
   }
 
+  /**
+   * 查所有缓存 entries(供启动 reconcile / scope B pauseAllForWifi / 缓存列表页消费)。
+   *
+   * 必须在 store 内部用 `entries.value` 拿 record(闭包直接 ref),不要在外部用
+   * `Object.values(store.entries)` 或 `store.entries.value` —— Pinia 2.3.1 +
+   * persistedstate 3.2.1 组合下,外部访问 store.entries 的 ref/unwrapped 行为微妙,
+   * `.value` 在某些上下文会拿到 undefined(2026-07-28 用户报"Cannot convert
+   * undefined or null to object"真因之一)。把这个集中到 store 函数里就绕开了。
+   */
+  function lookupAll(): CachedEpisode[] {
+    const v = entries.value
+    if (!v || typeof v !== 'object') return []
+    return Object.values(v)
+  }
+
   function clearAll(): void {
     entries.value = {}
     removedKeys.value = []
@@ -189,6 +211,7 @@ export const useVideoCacheStore = defineStore('video-cache', () => {
     diskLowWarning,
     lookup,
     lookupShow,
+    lookupAll,
     upsert,
     remove,
     removeShow,

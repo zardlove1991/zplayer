@@ -15,6 +15,7 @@
  */
 
 import { useVideoCacheStore } from '@/stores/video-cache'
+import type { CachedEpisode } from '@/stores/video-cache'
 import { useSettingStore } from '@/stores/setting'
 import type { EpisodeMeta } from '@/utils/cache-video/fs'
 import {
@@ -95,16 +96,39 @@ export function useVideoCache() {
     return confirm
   }
 
+  /**
+   * 入口网络 guard:`networkType === 'none'` 直接 reject 避免穿透到 HEAD 失败 →
+   * "当前源不支持缓存" 误导文案。返回 ok=true 继续走,ok=false 带 reason 让调用方
+   * 直接 toast。
+   *
+   * - 移动网络(4g/5g)不归这里管,scope A 的 ensureWifiConfirmed 单独走流量保护弹窗
+   * - unknown 视作通(让 HEAD 自己报错,避免误伤网络探测偶发抖动)
+   */
+  async function networkGuard(): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const networkType = await getCurrentNetworkType()
+    if (networkType === 'none') {
+      return { ok: false, reason: '无网络,请检查网络后重试' }
+    }
+    return { ok: true }
+  }
+
   async function download(
     input: DownloadInput,
-    opts?: { skipWifiCheck?: boolean },
+    opts?: { skipWifiCheck?: boolean; skipNetworkCheck?: boolean },
   ): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (!isSupported()) return { ok: false, reason: '当前平台不支持视频缓存' }
+
+    // === 入口网络 guard: 完全无网络早 fail,避免穿透到 HEAD 失败 → "当前源不支持缓存" 误导 ===
+    // 批量场景 skipNetworkCheck:true 跳过,由 batchDownload 入口兜一次(避免每集重复探测)
+    if (!opts?.skipNetworkCheck) {
+      const net = await networkGuard()
+      if (!net.ok) return net
+    }
 
     // === scope A: WiFi-only 流量保护(批量场景 skipWifiCheck:true 跳过,由入口 ensureWifiConfirmed 兜一次) ===
     if (!opts?.skipWifiCheck) {
       if (!await ensureWifiConfirmed()) {
-        return { ok: false, reason: '用户已取消' }
+        return { ok: false, reason: CANCELLED_REASON }
       }
     }
     // 防御性 resume(scope B 用 cancel 不清 queue.paused,但 pause 粘性会让 tick 不拉 job → 卡死)
@@ -193,7 +217,10 @@ export function useVideoCache() {
       catch (writeErr) {
         console.warn(`[cache-dl] catch 写盘失败（启动校准兜底）: ${writeErr}`)
       }
-      return { ok: false, reason: (err as Error).message }
+      // 主动中断(cancel() 写 interruptReason='user',流量保护写 'wifi';queue 抛的是英文
+      // 'cancelled')→ 归一成 CANCELLED_REASON,UI 层见到它就静默,不把内部错误文案 toast 出来。
+      const aborted = e?.interruptReason === 'user' || e?.interruptReason === 'wifi'
+      return { ok: false, reason: aborted ? CANCELLED_REASON : (err as Error).message }
     }
   }
 
@@ -297,6 +324,9 @@ export function useVideoCache() {
             e.cachedBytes = resumeBaseBytes + cachedBytes
             e.downloadedSegments = skipSet.size + done
             e.segmentCount = parsed.segments.length
+            // 速率采样(EMA):dt 至少 0.3s 才算瞬时速率,避免段频次抖动;
+            // α=0.4 让最近 1-2 秒的权重更高,响应延时不卡。
+            sampleRateBps(e)
           }
         },
       })
@@ -441,7 +471,7 @@ export function useVideoCache() {
    * - App.vue onNetworkStatusChange 监听器调用此函数，不直接摸 store
    */
   function pauseAllForWifi(): void {
-    const downloading = Object.values(store.entries).filter(e => e.status === 'downloading')
+    const downloading = store.lookupAll().filter(e => e.status === 'downloading')
     console.log(`[wifi-only] pauseAllForWifi: downloading entries=${downloading.length}`)
     if (downloading.length === 0) return
     for (const e of downloading) {
@@ -457,7 +487,7 @@ export function useVideoCache() {
 
   /** 该剧是否正在批量下载(详情页/ShowCard 重复发起检查用)。 */
   function isBatchRunning(siteId: string, videoId: string): boolean {
-    return batchStates.has(showKeyOf(siteId, videoId))
+    return batchStates.value.has(showKeyOf(siteId, videoId))
   }
 
   /**
@@ -474,6 +504,13 @@ export function useVideoCache() {
   ): Promise<Array<{ key: string; ok: boolean; reason?: string }>> {
     const concurrency = Math.min(opts.concurrency ?? 3, inputs.length || 1)
     console.log(`[batch] 开始 showKey=${opts.showKey} inputs=${inputs.length} concurrency=${concurrency} skipWifiCheck=${opts.skipWifiCheck}`)
+
+    // 入口网络 guard: 一次探测覆盖整批,避免每集 download 重复调 uni.getNetworkType
+    const net = await networkGuard()
+    if (!net.ok) {
+      console.warn(`[batch] 入口网络检查失败: ${net.reason}`)
+      return inputs.map(i => ({ key: i.epKey, ok: false, reason: net.reason }))
+    }
 
     // ① 预创建 queued(仅对 store 里不存在的集)
     for (const input of inputs) {
@@ -504,8 +541,10 @@ export function useVideoCache() {
     // ② controller
     const ctrl: BatchController = {
       cancelled: false,
+      cancelReason: null,
       cancel: (reason: 'user' | 'wifi' = 'user') => {
         ctrl.cancelled = true
+        ctrl.cancelReason = reason
         console.log(`[batch] ctrl.cancel reason=${reason} inputs=${inputs.length}`)
         for (const input of inputs) {
           const e = store.lookup(input.siteId, input.videoId, input.epKey)
@@ -531,8 +570,8 @@ export function useVideoCache() {
         }
       },
     }
-    batchStates.set(opts.showKey, ctrl)
-    console.log(`[batch] 注册 controller showKey=${opts.showKey}(当前共 ${batchStates.size} 个批量)`)
+    batchStates.value.set(opts.showKey, ctrl)
+    console.log(`[batch] 注册 controller showKey=${opts.showKey}(当前共 ${batchStates.value.size} 个批量)`)
 
     // ③ worker pool
     const results: Array<{ key: string; ok: boolean; reason?: string }> = []
@@ -548,7 +587,7 @@ export function useVideoCache() {
           results.push({ key: input.epKey, ok: true, reason: '已在缓存中' })
           continue
         }
-        const r = await download(input, { skipWifiCheck: opts.skipWifiCheck })
+        const r = await download(input, { skipNetworkCheck: true, skipWifiCheck: opts.skipWifiCheck })
         console.log(`[batch] 集完成 epKey=${input.epKey} ok=${r.ok}${r.ok ? '' : ` reason=${r.reason}`}`)
         results.push({ key: input.epKey, ok: r.ok, reason: r.ok ? undefined : r.reason })
         // 磁盘不足 → 停整批(后续集也会失败,无谓重试)
@@ -560,7 +599,17 @@ export function useVideoCache() {
     }
     await Promise.all(Array.from({ length: concurrency }, () => worker()))
 
-    batchStates.delete(opts.showKey)
+    batchStates.value.delete(opts.showKey)
+
+    // 被取消(用户点「取消下载」/ 流量保护)时,in-flight 集会带着 queue 抛的英文
+    // 'cancelled' / 'cancelled by abort' 返回 —— 归一成 CANCELLED_REASON,调用方据此静默,
+    // 不把内部错误文案 toast 给用户。
+    if (ctrl.cancelReason) {
+      for (const r of results) {
+        if (!r.ok) r.reason = CANCELLED_REASON
+      }
+    }
+
     const okCount = results.filter(r => r.ok).length
     const failCount = results.length - okCount
     console.log(`[batch] 完成 showKey=${opts.showKey} ok=${okCount} 失败=${failCount} cancelled=${ctrl.cancelled}`)
@@ -570,15 +619,15 @@ export function useVideoCache() {
   /** ShowCard「取消下载」调。 */
   function cancelBatch(siteId: string, videoId: string, reason: 'user' | 'wifi' = 'user'): void {
     const key = showKeyOf(siteId, videoId)
-    const ctrl = batchStates.get(key)
+    const ctrl = batchStates.value.get(key)
     console.log(`[batch] cancelBatch showKey=${key} reason=${reason} found=${!!ctrl}`)
     ctrl?.cancel(reason)
   }
 
   /** scope B 触发时调:停所有批量(worker + queued)。downloading 交给 pauseAllForWifi 统一标 wifi。 */
   function cancelAllBatches(reason: 'user' | 'wifi' = 'user'): void {
-    console.log(`[batch] cancelAllBatches reason=${reason} 共 ${batchStates.size} 个批量`)
-    for (const ctrl of batchStates.values()) {
+    console.log(`[batch] cancelAllBatches reason=${reason} 共 ${batchStates.value.size} 个批量)`)
+    for (const ctrl of batchStates.value.values()) {
       ctrl.cancel(reason)
     }
   }
@@ -654,7 +703,7 @@ export function useVideoCache() {
   }
 
   /** 全部缓存条目（数组），供列表页消费，避免页面直接摸 store。 */
-  const entries = computed(() => Object.values(store.entries))
+  const entries = computed(() => store.lookupAll())
 
   /** 剧聚合列表(供缓存主页 ShowCard 用)。按 (siteId, videoId) 分组,
    *  聚合集数/状态/字节,按 lastAccessedAt 降序。 */
@@ -730,19 +779,61 @@ export interface ShowAgg {
 /** per-show 批量任务控制器。 */
 interface BatchController {
   cancelled: boolean
+  /** 取消来源;null=未被取消(或因磁盘不足自停)。用于把结果 reason 归一成 CANCELLED_REASON */
+  cancelReason: 'user' | 'wifi' | null
   cancel: (reason?: 'user' | 'wifi') => void
 }
+
+/**
+ * 「用户主动取消」的统一 reason 文案 —— UI 层约定:见到这个 reason 就**不 toast**
+ * (用户自己点的取消,ShowCard/CacheItem 已给过反馈,再弹一次是噪音)。
+ *
+ * 必须归一:queue.cancel 抛的是 `new Error('cancelled')`,原样透到 toast 会显示
+ * 英文 "cancelled"(2026-07-29 用户反馈"取消批量下载会有提示 cancelled 出来")。
+ */
+export const CANCELLED_REASON = '用户已取消'
 
 /**
  * per-show 批量任务控制器。showKey = `${siteId}::${videoId}`
  * ⚠️ 必须是模块级(useVideoCache 函数体外):App.vue / detail / ShowCard 各自调
  * useVideoCache() 拿到不同函数实例,但 batchStates 跨调用共享,才能让 cancelAllBatches
  * (App.vue 调)操作到 batchDownload(detail 注册)的 controller。
+ *
+ * 必须是 ref<Map>,不是普通 Map:ShowCard 的 `hasActiveBatch = computed(() => isBatchRunning(...))`
+ * 依赖 track batchStates 的 .has()。普通 Map 的 set/delete 不会触发 reactive 依赖,
+ * computed 缓存会"卡死"在首次求值状态 —— batchStates 空时打开页面 → 按钮永远不显示;
+ * batchStates 非空时打开页面 → 按钮永远显示。前者坑最致命(2026-07-28 用户报"批量取消按钮都
+ * 不见了")。改 ref<Map> 后所有 .value.set/.delete/.has 都触发响应式,computed 正确重算。
  */
-const batchStates = new Map<string, BatchController>()
+const batchStates = ref(new Map<string, BatchController>())
 
 function showKeyOf(siteId: string, videoId: string): string {
   return `${siteId}::${videoId}`
+}
+
+/**
+ * 速率采样(EMA 平滑)。
+ *
+ * 每次 onProgress 调一次。dt 至少 0.3s 才重新算瞬时速率 —— 段下载频率 100-500ms 不等,
+ * 短窗口内 cachedBytes delta 太小会产生抖动尖刺(几百 KB/s 跳到几 MB/s)。
+ * α=0.4 让最近 1-2 秒权重更高(EMA 半衰期 ~1.4s),既能反映真实网络波动,也不会闪。
+ *
+ * entry 字段会被 reactive 化,CacheItem.vue 直接读 `entry.recentSpeedBps` 渲染。
+ * 下载完成/失败时不需要清零,CacheItem 只在 status='downloading' 时显示。
+ */
+function sampleRateBps(entry: CachedEpisode): void {
+  const now = Date.now()
+  const prevAt = entry.lastSpeedTickAt ?? 0
+  const prevBytes = entry.lastSpeedTickBytes ?? entry.cachedBytes
+  const dt = (now - prevAt) / 1000
+  if (dt < 0.3) return
+  const instant = (entry.cachedBytes - prevBytes) / dt
+  if (!Number.isFinite(instant) || instant < 0) return
+  entry.recentSpeedBps = entry.recentSpeedBps == null
+    ? instant
+    : entry.recentSpeedBps * 0.6 + instant * 0.4
+  entry.lastSpeedTickAt = now
+  entry.lastSpeedTickBytes = entry.cachedBytes
 }
 
 /**

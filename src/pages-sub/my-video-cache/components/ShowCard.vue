@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { ShowAgg } from '@/composables/useVideoCache'
-import { useVideoCache } from '@/composables/useVideoCache'
+import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { formatStorageBytes } from '@/utils/cache'
 import { proxyResourceUrl } from '@/api/http'
 import { showCoverPath } from '@/utils/cache-video/paths'
+import { toFileUrl } from '@/utils/cache-video/fs'
+import { checkShowCoverExists } from '@/utils/cache-video/cover'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -20,38 +22,64 @@ const { removeShow, cancelBatch, resumeShow, isBatchRunning, ensureWifiConfirmed
 /** 本地封面是否存在(优先用本地 _cover.jpg,缺失走在线 pic,都没有用渐变兜底)。 */
 const localCoverExists = ref<boolean | null>(null)
 
-onMounted(async () => {
+/** 探一次本地 _cover.jpg 是否存在。用 checkShowCoverExists 的 isFile + nameMatches 二次验证,
+ *  防止 5+ runtime quirk 把"剧目录存在但 _cover.jpg 不存在"误判为有(返回祖父 entry)。 */
+async function probeLocalCover() {
   // #ifdef APP-PLUS
-  // 封面是剧级资源(<showDir>/_cover.jpg),(videoName, videoId) 就够定位,
-  // 不需要 epIndex/epName —— 这正是聚合层 ShowCard 能用的关键。
   const coverPath = showCoverPath(props.show.videoName, props.show.videoId)
-  localCoverExists.value = await new Promise<boolean>((resolve) => {
-    plus.io.resolveLocalFileSystemURL(
-      coverPath,
-      () => resolve(true),
-      () => resolve(false),
-    )
-  })
+  localCoverExists.value = await checkShowCoverExists(coverPath)
   // #endif
+}
+
+onMounted(() => {
+  void probeLocalCover()
 })
 
-/** 缩略图渲染：优先本地 _cover.jpg（剧级,所有集共用）→ 在线 pic → hsl 渐变兜底。 */
-const thumbStyle = computed(() => {
-  if (localCoverExists.value === true) {
-    const localPath = showCoverPath(props.show.videoName, props.show.videoId)
-    return { background: `url(file://${localPath}) center/cover no-repeat` }
-  }
-  if (props.show.pic) {
-    return { background: `url(${proxyResourceUrl(props.show.pic)}) center/cover no-repeat` }
-  }
+/** 从详情页回退到缓存主页时(用户离线看缓存列表场景)重新探一次 —— 后台
+ *  downloadM3U8 可能在 onMounted 之后才补齐封面,onShow 触发刷新。 */
+onShow(() => {
+  void probeLocalCover()
+})
+
+/** 缩略图渲染:用 <image> 标签而不是 CSS background-image。
+ *
+ * 原本用 background-image 是 CLAUDE.md 提到"FilmCard 强制走 webview 渲染,APP-VUE/H5 行为一致"
+ * —— 但 webview 加载 file:///storage/emulated/0/... 在 Android 6+ scope storage 被系统静默拦截,
+ * 表现为背景空白(无错误日志)。改用 <image> 标签后:
+ *  - APP 端走原生 image view,不受 webview 限制,file:// 加载稳定
+ *  - H5 端走 webview img 元素,本身没 file:// 受限(走 http)
+ *  - onerror 事件可降级到下一档,行为可控(背景图方案 CSS 失败无法 onerror)
+ *
+ * 三层降级:
+ *  - ① <image> 本地 file:// _cover.jpg (localCoverExists === true)
+ *  - ② <image> 在线 proxyResourceUrl(pic) (本地无/失败,onerror 触发 onlineCoverFailed)
+ *  - ③ <view> hsl 渐变 (online 也失败/无 pic) */
+const localCoverFailed = ref(false)
+const onlineCoverFailed = ref(false)
+
+const localCoverUrl = computed(() => {
+  if (localCoverExists.value !== true) return ''
+  return toFileUrl(showCoverPath(props.show.videoName, props.show.videoId))
+})
+const onlineCoverUrl = computed(() => {
+  return props.show.pic ? proxyResourceUrl(props.show.pic) : ''
+})
+const fallbackStyle = computed(() => {
   let h = 0
   for (const ch of props.show.videoName) {
     h = (h * 31 + ch.charCodeAt(0)) % 360
   }
-  return {
-    background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))`,
-  }
+  return { background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))` }
 })
+
+function onLocalCoverError() {
+  console.warn(`[thumb] ShowCard 本地封面加载失败,降级到 online: ${localCoverUrl.value}`)
+  localCoverFailed.value = true
+}
+function onOnlineCoverError() {
+  console.warn(`[thumb] ShowCard 在线封面加载失败,降级到渐变: ${onlineCoverUrl.value}`)
+  onlineCoverFailed.value = true
+}
 
 /** 整剧状态汇总:全部完成 → ok;有下载中/排队 → busy;有未完成 → warn;全失败 → err。 */
 const statusMeta = computed(() => {
@@ -95,9 +123,17 @@ async function onRemove() {
   emit('removed')
 }
 
-/** 该剧有正在跑的批量任务(下载中 or 排队) → 显示「取消下载」。 */
+/**
+ * 该剧有正在跑的批量任务 → 显示「取消下载」。
+ *
+ * 数据源必须是 `isBatchRunning`(查 `batchStates`),不能是 `downloadEpisodes + queuedEpisodes`:
+ * batchDownload 完成时 `batchStates.delete(showKey)` 同步执行,UI 立刻收口;
+ * 但 store.entries 的 'downloading' 状态可能残留(跨页并发单集缓存在跑 / 崩溃后 persist 残留),
+ * 用 entries 状态会让已完成批次误显示「取消下载」按钮,点了 cancelBatch 找不到 ctrl →
+ * found=false。2026-07-28 用户报「取消批量下载失败」的真因。
+ */
 const hasActiveBatch = computed(() =>
-  props.show.downloadingEpisodes > 0 || props.show.queuedEpisodes > 0,
+  isBatchRunning(props.show.siteId, props.show.videoId),
 )
 
 /** 该剧仅剩 partial(无活跃批量) → 显示「继续下载」。与 hasActiveBatch 互斥。 */
@@ -120,14 +156,45 @@ async function onResumeShow() {
   if (!await ensureWifiConfirmed()) return
   const results = await resumeShow(props.show.siteId, props.show.videoId)
   const ok = results.filter(r => r.ok).length
-  uni.showToast({ title: ok ? `已续下 ${ok} 集` : '没有需要续下的集', icon: 'none' })
+
+  // 用户中途点「取消下载」/ 流量保护暂停:那边已 toast 过,这里静默(否则会弹内部英文 'cancelled')
+  if (results.some(r => r.reason === CANCELLED_REASON)) return
+
+  // 全部失败时(典型: 无网络、源全部不可达)用首个 reason,避免"没有需要续下的集"误导
+  if (ok > 0) {
+    uni.showToast({ title: `已续下 ${ok} 集`, icon: 'none' })
+  }
+  else if (results[0]?.reason) {
+    uni.showToast({ title: results[0].reason, icon: 'none' })
+  }
+  else {
+    uni.showToast({ title: '没有需要续下的集', icon: 'none' })
+  }
 }
 </script>
 
 <template>
   <view class="card" hover-class="card-hover" :hover-stay-time="100" @tap="onTap">
     <!-- 缩略图 -->
-    <view class="thumb" :style="thumbStyle">
+    <view class="thumb">
+      <!-- ① 本地 file:// 封面 —— APP 端走原生 image view,webview 拦截 file:// 的限制不适用 -->
+      <image
+        v-if="localCoverExists === true && !localCoverFailed"
+        :src="localCoverUrl"
+        class="thumb-img"
+        mode="aspectFill"
+        @error="onLocalCoverError"
+      />
+      <!-- ② 在线 pic —— 本地无/失败,onerror 降级 -->
+      <image
+        v-else-if="!onlineCoverFailed && onlineCoverUrl"
+        :src="onlineCoverUrl"
+        class="thumb-img"
+        mode="aspectFill"
+        @error="onOnlineCoverError"
+      />
+      <!-- ③ hsl 渐变兜底 -->
+      <view v-else class="thumb-img" :style="fallbackStyle" />
       <view class="thumb-shade" />
       <!-- 右下:集数 badge -->
       <view class="ep-badge">
@@ -220,6 +287,12 @@ async function onResumeShow() {
   background-color: var(--zy-bg-card-hover);
   background-size: cover;
   background-position: center;
+}
+.thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .thumb-shade {
   position: absolute;

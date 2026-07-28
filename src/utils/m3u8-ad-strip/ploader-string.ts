@@ -49,8 +49,9 @@ export function buildPLoaderString(proxyPrefix: string): string {
     return colonIdx >= 0 ? hostPart.slice(0, colonIdx) : hostPart
   }
   function isAdCdn(hostname) {
-    // feifei / ffzy 用同一个广告注入器 (广告时长组合 4.87/3.33/6.37/1.73/3.33, 见 stripM3u8Ads)。
-    return /feifei|ffzy/.test(hostname)
+    // feifei / ffzy (5 段时长模式 4.87/3.33/6.37/1.73/3.33) + 量子资源系列
+    // (cdnlzXX / lz-cdnN 多个域, 共享动态 run-length 检测), 见 stripM3u8Ads :: AD_PATTERNS[1]。
+    return /feifei|ffzy|cdnlz|lz-cdn/.test(hostname)
   }
   // 还原 PROXY_PREFIX + encodeURIComponent 包裹, 拿真实 URL (判 ad-CDN + 做 baseUrl)。
   // APP 端 PROXY_PREFIX='' 直接原样返回。
@@ -109,9 +110,11 @@ export function buildPLoaderString(proxyPrefix: string): string {
     if (PROXY_PREFIX && t.indexOf(PROXY_PREFIX) === 0) return t
     return proxyWrap(resolveRelativeUrl(t, baseUrl))
   }
-  // stripM3u8Ads: 按广告时长组合 (4.87/3.33/6.37/1.73/3.33) 精确匹配 strip。
-  // ffzy 的 DISC 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告 —— DISC 配对会误删正常
-  // segment。广告还可能跨多个 DISC (注入器在广告中间插 DISC)。只能按时长模式匹配。
+  // stripM3u8Ads: 按广告时长模式精确匹配 strip。两个 pattern:
+//   1. feifei/ffzy 5 段 [4.87,3.33,6.37,1.73,3.33] 容差 0.15
+//   2. cdnlz22 量子资源 6 段精确 [4,4,4,4,4,4] 容差 0.01
+// ffzy 的 DISC 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告 —— DISC 配对会误删正常
+  // segment。只能按时长模式匹配。
   // 算法幂等: strip 掉的段不会再出现, 再过一次 no-op。H5 dev (vite proxy) + pLoader 双重安全。
   function stripM3u8Ads(text, opts) {
     var baseUrl = opts.baseUrl
@@ -122,35 +125,72 @@ export function buildPLoaderString(proxyPrefix: string): string {
     if (!isAdCdn(hostname)) {
       return lines.map(rewriteUri).join('\\n')
     }
-    // 广告注入器时长组合 (feifei/ffzy 实测: 4.87/3.33/6.37/1.73/3.33, ~20s)
-    var AD_PATTERN = [4.87, 3.33, 6.37, 1.73, 3.33]
-    var TOLERANCE = 0.15
+    // 广告注入器时长模式 (与 index.ts::AD_PATTERNS 保持一致, 改那边同步改这里)
+    // AD_PATTERNS[1] (量子资源) 是动态 run-length 模式, 不在此数组里硬编码,
+    // 在主循环后单独处理 (见下方 detectQuantumAdBlocks 段)。
+    var AD_PATTERNS = [
+      { pattern: [4.87, 3.33, 6.37, 1.73, 3.33], tolerance: 0.15 }
+    ]
     // 找所有 EXTINF 行索引
     var extinfIdx = []
     for (var ei = 0; ei < lines.length; ei++) {
       if (/^#EXTINF:/.test(lines[ei].trim())) extinfIdx.push(ei)
     }
+    // 预解析每个 EXTINF 的 dur (避免在主循环里反复 regex)
+    var extinfDurs = []
+    for (var di = 0; di < extinfIdx.length; di++) {
+      var dm = lines[extinfIdx[di]].trim().match(/^#EXTINF:([0-9.]+)/)
+      extinfDurs.push(dm ? parseFloat(dm[1]) : 999)
+    }
     // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
     var stripSet = {}
     var strippedTotal = 0
-    for (var i = 0; i <= extinfIdx.length - AD_PATTERN.length; i++) {
-      var durs = []
-      for (var j = 0; j < AD_PATTERN.length; j++) {
-        var em = lines[extinfIdx[i + j]].trim().match(/^#EXTINF:([0-9.]+)/)
-        durs.push(em ? parseFloat(em[1]) : 999)
-      }
-      var match = true
-      for (var jj = 0; jj < AD_PATTERN.length; jj++) {
-        if (Math.abs(durs[jj] - AD_PATTERN[jj]) >= TOLERANCE) { match = false; break }
-      }
-      if (match) {
-        for (var k = 0; k < AD_PATTERN.length; k++) {
-          stripSet[extinfIdx[i + k]] = true       // EXTINF 行
-          stripSet[extinfIdx[i + k] + 1] = true   // segment URL 行 (HLS: EXTINF 紧跟 URL)
+    for (var pi = 0; pi < AD_PATTERNS.length; pi++) {
+      var pat = AD_PATTERNS[pi].pattern
+      var TOL = AD_PATTERNS[pi].tolerance
+      for (var i = 0; i <= extinfIdx.length - pat.length; i++) {
+        if (stripSet[extinfIdx[i]]) continue  // 已 strip, 跳过
+        var durs = []
+        for (var j = 0; j < pat.length; j++) {
+          durs.push(extinfDurs[i + j])
         }
-        strippedTotal += AD_PATTERN.length
-        i += AD_PATTERN.length - 1  // 跳过已匹配, 避免重叠
+        var match = true
+        for (var jj = 0; jj < pat.length; jj++) {
+          if (Math.abs(durs[jj] - pat[jj]) >= TOL) { match = false; break }
+        }
+        if (match) {
+          for (var k = 0; k < pat.length; k++) {
+            stripSet[extinfIdx[i + k]] = true       // EXTINF 行
+            stripSet[extinfIdx[i + k] + 1] = true   // segment URL 行 (HLS: EXTINF 紧跟 URL)
+          }
+          strippedTotal += pat.length
+          i += pat.length - 1  // 跳过已匹配, 避免重叠
+        }
       }
+    }
+    // 量子资源广告块: 动态 run-length 检测。
+    // 找连续 ≥ AD_RUN_MIN_LENGTH 段精确 4.000s 的 run, 若其后紧邻 ≤ 4.000s 的 transition 段
+    // → 整个 run + transition 段都是广告。
+    var AD_RUN_MIN_LENGTH = 5
+    var AD_DUR_TOLERANCE = 0.01
+    var AD_TRANSITION_MAX = 4.000 + AD_DUR_TOLERANCE
+    var qi = 0
+    while (qi < extinfIdx.length) {
+      if (Math.abs(extinfDurs[qi] - 4.000) >= AD_DUR_TOLERANCE) { qi++; continue }
+      var qj = qi
+      while (qj < extinfIdx.length && Math.abs(extinfDurs[qj] - 4.000) < AD_DUR_TOLERANCE) qj++
+      var runLen = qj - qi
+      if (runLen < AD_RUN_MIN_LENGTH) { qi = qj; continue }
+      var hasTransition = qj < extinfIdx.length && extinfDurs[qj] <= AD_TRANSITION_MAX
+      if (!hasTransition) { qi = qj; continue }
+      for (var k = qi; k <= qj; k++) {
+        if (!stripSet[extinfIdx[k]]) {
+          stripSet[extinfIdx[k]] = true
+          stripSet[extinfIdx[k] + 1] = true
+          strippedTotal += 1
+        }
+      }
+      qi = qj + 1
     }
     var out = []
     for (var oi = 0; oi < lines.length; oi++) {
@@ -161,7 +201,7 @@ export function buildPLoaderString(proxyPrefix: string): string {
       var short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
       console.log('[' + logTag + '] removed ' + strippedTotal + ' ad segments from ' + short)
     } else {
-      console.warn('[' + logTag + '] 0 segments matched AD_PATTERN on ' + hostname + ', possible pattern drift')
+      console.warn('[' + logTag + '] 0 segments matched AD_PATTERNS on ' + hostname + ', possible pattern drift')
     }
     return out.join('\\n')
   }

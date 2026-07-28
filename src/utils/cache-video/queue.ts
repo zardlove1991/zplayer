@@ -111,9 +111,21 @@ class DownloadQueueImpl {
   private active = 0
   private paused = false
   private cancelledKeys = new Set<string>()
+  /**
+   * 按入队顺序记录在飞的 episodeKey (保插入顺序,不去重)。tick() 跨集轮转 pick pending,
+   * 避免集 N 一次入队 1000 段时把 MAX_CONCURRENCY(=2) 槽位全吃掉、后续集 0 段轮到的
+   * 集间饿死。修这条之前批量 2 集仅先入队那集会下,后入队的集永远 pending (2026-07-28
+   * 「只能下载一集」根因)。单集场景 keys.length=1,== FIFO,行为不变。
+   */
+  private pendingEpisodeKeys: string[] = []
+  /** tick 轮转游标。pickNextJob 命中后推进到下一个 episodeKey,保证下次从下一个集拿。 */
+  private nextPickIndex = 0
 
   enqueue(job: DownloadJob): void {
     this.jobs.push({ ...job, retries: 0, status: 'pending' })
+    if (!this.pendingEpisodeKeys.includes(job.episodeKey)) {
+      this.pendingEpisodeKeys.push(job.episodeKey)
+    }
     this.tick()
   }
 
@@ -137,6 +149,13 @@ class DownloadQueueImpl {
       }
     }
     this.jobs = this.jobs.filter(j => j.episodeKey !== episodeKey)
+    this.pendingEpisodeKeys = this.pendingEpisodeKeys.filter(k => k !== episodeKey)
+    // 防止 nextPickIndex 越界:被取消的集若是游标指向的那一个,游标原地推进一步。
+    if (this.pendingEpisodeKeys.length > 0) {
+      this.nextPickIndex = this.nextPickIndex % this.pendingEpisodeKeys.length
+    } else {
+      this.nextPickIndex = 0
+    }
   }
 
   /**
@@ -157,10 +176,35 @@ class DownloadQueueImpl {
     this.tick()
   }
 
+  /**
+   * 跨集轮转挑下一个 pending job。
+   *
+   * 逻辑:从上次的 nextPickIndex 起,顺时针扫 pendingEpisodeKeys 里**未被取消**的集,
+   * 第一个还有 pending job 的集 wins,nextPickIndex 推进到下一集。
+   * 这样 MAX_CONCURRENCY=2 跑 2 集批量时,2 路并发自然分给 2 集各 1 段,
+   * 集 0 完成一段就让集 0 立刻拿到下一段,而不是饿死集 1。
+   * 单集场景 keys.length=1,只挑自己,等价 FIFO。
+   */
+  private pickNextJob(): InternalJob | undefined {
+    const keys = this.pendingEpisodeKeys.filter(k => !this.cancelledKeys.has(k))
+    if (keys.length === 0) return undefined
+    for (let i = 0; i < keys.length; i++) {
+      const idx = (this.nextPickIndex + i) % keys.length
+      const key = keys[idx]
+      const job = this.jobs.find(j => j.episodeKey === key && j.status === 'pending')
+      if (job) {
+        // 命中后,游标推到下一个集。下次 tick 从 key+1 开始挑,实现 round-robin。
+        this.nextPickIndex = (idx + 1) % keys.length
+        return job
+      }
+    }
+    return undefined
+  }
+
   private async tick(): Promise<void> {
     if (this.paused) return
     while (this.active < MAX_CONCURRENCY) {
-      const job = this.jobs.find(j => j.status === 'pending')
+      const job = this.pickNextJob()
       if (!job) return
       job.status = 'running'
       this.active++

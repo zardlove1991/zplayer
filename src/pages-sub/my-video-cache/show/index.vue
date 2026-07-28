@@ -5,6 +5,9 @@ import CacheItem from '../components/CacheItem.vue'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useCacheQuota } from '@/composables/useCacheQuota'
 import { proxyResourceUrl } from '@/api/http'
+import { showCoverPath } from '@/utils/cache-video/paths'
+import { toFileUrl } from '@/utils/cache-video/fs'
+import { checkShowCoverExists } from '@/utils/cache-video/cover'
 
 definePage({
   layout: 'default',
@@ -57,18 +60,47 @@ const completedCount = computed(() =>
 /** 剧封面:取该剧任意一集的 pic(所有集共享同一剧封面)。 */
 const pic = computed(() => episodes.value.find(e => e.pic)?.pic || '')
 
-const thumbStyle = computed(() => {
-  if (pic.value) {
-    return { background: `url(${proxyResourceUrl(pic.value)}) center/cover no-repeat` }
-  }
+/** 缩略图渲染:用 <image> 标签而不是 CSS background-image。
+ *
+ * 原因:webview 加载 file:///storage/emulated/0/... 在 Android 6+ scope storage 被系统
+ * 静默拦截,表现为背景空白(无错误日志)。改用 <image> 标签后 APP 端走原生 image view,
+ * file:// 加载稳定,且 onerror 事件可降级到下一档。详见 CacheItem.vue 注释。
+ *
+ * 三层降级:① 本地 file:// _cover.jpg  ② 在线 pic  ③ hsl 渐变 */
+const localCoverExists = ref<boolean | null>(null)
+const localCoverFailed = ref(false)
+const onlineCoverFailed = ref(false)
+
+const localCoverUrl = computed(() => {
+  if (localCoverExists.value !== true) return ''
+  if (!videoName.value || !videoId.value) return ''
+  return toFileUrl(showCoverPath(videoName.value, videoId.value))
+})
+const onlineCoverUrl = computed(() => pic.value ? proxyResourceUrl(pic.value) : '')
+const fallbackStyle = computed(() => {
   let h = 0
   for (const ch of videoName.value) {
     h = (h * 31 + ch.charCodeAt(0)) % 360
   }
-  return {
-    background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))`,
-  }
+  return { background: `linear-gradient(135deg, hsl(${h} 58% 55%), hsl(${(h + 40) % 360} 62% 45%))` }
 })
+
+async function probeLocalCover() {
+  // #ifdef APP-PLUS
+  if (!videoName.value || !videoId.value) return
+  const coverPath = showCoverPath(videoName.value, videoId.value)
+  localCoverExists.value = await checkShowCoverExists(coverPath)
+  // #endif
+}
+
+function onLocalCoverError() {
+  console.warn(`[thumb] show 本地封面加载失败,降级到 online: ${localCoverUrl.value}`)
+  localCoverFailed.value = true
+}
+function onOnlineCoverError() {
+  console.warn(`[thumb] show 在线封面加载失败,降级到渐变: ${onlineCoverUrl.value}`)
+  onlineCoverFailed.value = true
+}
 
 const progressPct = computed(() => {
   if (!totalCount.value) return 0
@@ -83,10 +115,12 @@ onMounted(() => {
       ? requestAnimationFrame
       : cb => setTimeout(cb, 16)
   raf(() => { mounted.value = true })
+  void probeLocalCover()
 })
 
 onShow(() => {
   void refreshDiskInfo()
+  void probeLocalCover()
 })
 
 function onBack() {
@@ -162,7 +196,22 @@ function formatBytes(bytes: number): string {
     <view class="app">
       <!-- 剧头部:封面 + 标题 + 聚合信息 + 清空按钮 -->
       <view class="show-header" :class="{ 'is-mounted': mounted }">
-        <view class="header-thumb" :style="thumbStyle">
+        <view class="header-thumb">
+          <image
+            v-if="localCoverExists === true && !localCoverFailed"
+            :src="localCoverUrl"
+            class="header-thumb-img"
+            mode="aspectFill"
+            @error="onLocalCoverError"
+          />
+          <image
+            v-else-if="!onlineCoverFailed && onlineCoverUrl"
+            :src="onlineCoverUrl"
+            class="header-thumb-img"
+            mode="aspectFill"
+            @error="onOnlineCoverError"
+          />
+          <view v-else class="header-thumb-img" :style="fallbackStyle" />
           <view class="thumb-shade" />
         </view>
         <view class="header-info">
@@ -295,6 +344,12 @@ function formatBytes(bytes: number): string {
   background-color: var(--zy-bg-card-hover);
   background-size: cover;
   background-position: center;
+}
+.header-thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .thumb-shade {
   position: absolute;

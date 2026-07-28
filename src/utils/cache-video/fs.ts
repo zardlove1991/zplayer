@@ -413,19 +413,26 @@ export function downloadBinary(url: string, destPath: string, timeoutMs = 15000)
   // #endif
 }
 
-/** 把逻辑路径转成 file:// URL（给 webview background-image 用）。 */
+/** 把逻辑路径转成 file:// URL（给 webview background-image 用）。
+ *
+ * 兜底:某些 5+ runtime 版本 convertLocalFileSystemURL 返回值不带 file:// 前缀
+ * (返回裸绝对路径 /storage/... 或原始 _doc/... 相对路径),这种值直接喂给
+ * CSS url() webview 不识别为本地文件 → 背景空白。统一补上 file:// 前缀。 */
 export function toFileUrl(logicalPath: string): string {
   // #ifdef APP-PLUS
   // #endif
   if (typeof plus !== 'undefined' && plus.io?.convertLocalFileSystemURL) {
     try {
-      return plus.io.convertLocalFileSystemURL(logicalPath)
+      const converted = plus.io.convertLocalFileSystemURL(logicalPath)
+      if (!converted) return `file://${logicalPath}`
+      if (converted.startsWith('file://')) return converted
+      return `file://${converted}`
     }
     catch {
-      return logicalPath
+      return `file://${logicalPath}`
     }
   }
-  return logicalPath
+  return `file://${logicalPath}`
 }
 
 // ==================== _meta.json:磁盘 source of truth ====================

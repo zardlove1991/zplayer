@@ -79,31 +79,70 @@ function scanEpisodeForReconcile(entry: CachedEpisode): Promise<ScanResult> {
   // #endif
 }
 
-/** 扫 segments/ 目录,返回段 index 列表。 */
+/**
+ * 扫 segments/ 目录,返回段 index 列表。
+ *
+ * 必须有 timeout + seen-tracking + MAX_ITERATIONS 兜底,跟 cache-video/queue.ts::listDirViaAndroidIO
+ * 一样的 5+ runtime bug 实测(2026-07-28):
+ *   1) 空目录 / 不存在路径有时永不回调,timeout 兜底白白等 10s
+ *   2) 有时反复返回同一批 entries 不返回 [],readBatch 死循环
+ *
+ * 没这两层兜底的话,reconcile 会卡死, 强杀 APP 后重启 CacheItem 状态永远停留在 'downloading',
+ * 用户看到的"卡片状态没更新"真因之一。
+ */
 function readSegmentIndices(segmentsDir: string): Promise<number[]> {
   // #ifdef APP-PLUS
   return new Promise((resolve) => {
+    let settled = false
+    const finish = (v: number[]) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(v)
+    }
+    const TIMEOUT_MS = 10000
+    const timer = setTimeout(() => {
+      console.warn(`[cache-reconcile] readSegmentIndices ${segmentsDir} timeout after ${TIMEOUT_MS}ms, 当作空目录`)
+      finish([])
+    }, TIMEOUT_MS)
+
     plus.io.resolveLocalFileSystemURL(
       segmentsDir,
       (dirEntry: any) => {
         const reader = dirEntry.createReader()
         const all: string[] = []
+        const seen = new Set<string>()
+        let iterations = 0
+        const MAX_ITERATIONS = 100
         const readBatch = () => {
+          if (++iterations > MAX_ITERATIONS) {
+            console.warn(`[cache-reconcile] readSegmentIndices 超过 ${MAX_ITERATIONS} 次迭代, 终止`)
+            return finish(parseSegmentIndices(all))
+          }
           reader.readEntries(
             (entries: any[]) => {
-              if (!entries.length) {
-                resolve(parseSegmentIndices(all))
-                return
+              let newCount = 0
+              for (const e of entries) {
+                const name = e.name
+                if (!seen.has(name)) {
+                  seen.add(name)
+                  all.push(name)
+                  newCount++
+                }
               }
-              all.push(...entries.map((e: any) => e.name))
+              // 5+ runtime quirk: 同一目录扫完应该返回 [],但实际反复返回同一批 → 用 newCount
+              // 检测:这批没新条目就视为扫完。Spec-compliant 路径靠 entries.length === 0 触发。
+              if (!entries.length || newCount === 0) {
+                return finish(parseSegmentIndices(all))
+              }
               readBatch()
             },
-            () => resolve([]),
+            () => finish([]),
           )
         }
         readBatch()
       },
-      () => resolve([]),
+      () => finish([]),
     )
   })
   // #endif
@@ -223,7 +262,7 @@ async function reconcileVideoCacheOnBoot() {
       )
     })
 
-  for (const entry of Object.values(store.entries)) {
+  for (const entry of store.lookupAll()) {
     const dir = episodeDir(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
     const exists = await checkDir(dir)
     if (!exists) {

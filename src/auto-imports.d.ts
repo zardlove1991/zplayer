@@ -8,6 +8,7 @@ export {}
 declare global {
   const BILI_HEADERS: typeof import('./utils/wbi-sign')['BILI_HEADERS']
   const CACHE_STORAGE_KEYS: typeof import('./utils/cache')['CACHE_STORAGE_KEYS']
+  const CANCELLED_REASON: typeof import('./composables/useVideoCache')['CANCELLED_REASON']
   const EffectScope: typeof import('vue')['EffectScope']
   const FONT_SIZE_OPTIONS: typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']
   const HttpClient: typeof import('./api/http')['HttpClient']
@@ -45,7 +46,6 @@ declare global {
   const defineComponent: typeof import('vue')['defineComponent']
   const defineStore: typeof import('pinia')['defineStore']
   const detectIptvFormat: typeof import('./utils/iptvParser')['detectIptvFormat']
-  const downloadShowCover: typeof import('./composables/useVideoCache')['downloadShowCover']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const extendRef: typeof import('@vueuse/core')['extendRef']
@@ -417,6 +417,7 @@ declare module 'vue' {
   interface ComponentCustomProperties {
     readonly BILI_HEADERS: UnwrapRef<typeof import('./utils/wbi-sign')['BILI_HEADERS']>
     readonly CACHE_STORAGE_KEYS: UnwrapRef<typeof import('./utils/cache')['CACHE_STORAGE_KEYS']>
+    readonly CANCELLED_REASON: UnwrapRef<typeof import('./composables/useVideoCache')['CANCELLED_REASON']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly FONT_SIZE_OPTIONS: UnwrapRef<typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']>
     readonly HttpClient: UnwrapRef<typeof import('./api/http')['HttpClient']>

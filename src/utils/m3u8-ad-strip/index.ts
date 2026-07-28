@@ -14,15 +14,20 @@
  * 不命中域 → 退化为纯 URI 重写, 行为与改动前一致(向后兼容)。
  */
 
-// feifei / ffzy 系 CDN 用同一个广告注入器 (两个 #EXT-X-DISCONTINUITY 包夹一段
-// 广告, 实测 5 段 / ~20s)。命中白名单 → 启用 ad-strip; 不命中 → 退化为纯 URI
-// 重写 (行为与改动前一致)。
+// 广告注入器 CDN 白名单 (子串匹配, 不限固定域): 命中启用 ad-strip, 不命中退化为
+// 纯 URI 重写 (向后兼容)。
 //
-// feifei / ffzy 都用子串匹配 (而不是固定域): 实测域太多 ——
-//   feifei-kan.com / feifei-video.com / feifei-cdn.com / vod.feifei-xxx.com /
-//   ffzy-plays.com / ffzy-online2.com ... 未来还会加新域, 子串一劳永逸。
-// feifei / ffzy 用同一个广告注入器, 广告时长组合 4.87/3.33/6.37/1.73/3.33 (见 stripM3u8Ads)。
-const AD_CDN_RE = /feifei|ffzy/
+// 历史:
+//   feifei / ffzy: feifei-kan.com / feifei-video.com / feifei-cdn.com / vod.feifei-xxx.com
+//   / ffzy-plays.com / ffzy-online2.com ... —— 广告注入器时长组合 4.87/3.33/6.37/1.73/3.33。
+//   量子资源系列 (cdnlz / lz-cdn / ...): v.cdnlz22.com / vip1.lz-cdn1.com 等多个
+//   域, 共享同一个参数化广告注入器 (实测两个域: v.cdnlz22.com 的 URL 编号脱离主序列
+//   30654286..., vip1.lz-cdn1.com 编号连续 aef2af8bab8000XXX, 算法统一靠"≥5 段连续
+//   4.000s + 后紧邻 ≤4s transition"判定, 见 AD_PATTERNS[1])。
+//
+// 子串策略: 用 `cdnlz` (匹配 cdnlz22 / cdnlzXX) 和 `lz-cdn` (匹配 lz-cdn1 / lz-cdn2
+// ...) 两个 token 覆盖已知量子资源域族。未来加新域只需往正则里加 token。
+const AD_CDN_RE = /feifei|ffzy|cdnlz|lz-cdn/
 
 /** 已知广告注入器 CDN 域名白名单 */
 export function isAdCdn(hostname: string): boolean {
@@ -58,12 +63,32 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   // 非白名单域: 纯 URI 重写
   if (!isAdCdn(hostname)) return lines.map(rewriteUri).join('\n')
 
-  // 广告注入器时长组合 (feifei/ffzy 实测: 4.87/3.33/6.37/1.73/3.33, ~20s)。
-  // ffzy 的 DISCONTINUITY 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告;
-  // 广告还可能跨多个 DISC (注入器在广告中间插 DISC 分段)。DISC 配对会误删正常
-  // segment, 必须按时长模式精确匹配 —— 时长组合是唯一可靠特征。
-  const AD_PATTERN = [4.87, 3.33, 6.37, 1.73, 3.33]
-  const TOLERANCE = 0.15
+  // 广告注入器时长模式 (按广告注入器特征逐个枚举, 时长组合是唯一可靠特征)。
+  //
+  // AD_PATTERNS[0]: feifei / ffzy (共享一个注入器) —— 实测 4.87/3.33/6.37/1.73/3.33, ~20s。
+  //   ffzy 的 DISCONTINUITY 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告;
+  //   广告还可能跨多个 DISC (注入器在广告中间插 DISC 分段)。DISC 配对会误删正常
+  //   segment, 必须按时长模式精确匹配。
+  //
+  // AD_PATTERNS[1] (量子资源, 参数化广告注入器): 硬编码长度不可靠 —— v.cdnlz22.com
+  //   实测 6 段, vip1.lz-cdn1.com 实测 5/6/7/8/14/17/50 段都出现。所以改用"run-length
+  //   检测 + transition 段吞尾": 找连续 ≥ 5 段精确 4.000s, 若其后紧邻 ≤ 4.000s 的
+  //   transition 段 → 整个 run + transition 都是广告。
+  //
+  //   量子资源广告段特征 (实测两个域):
+  //     - 时长固定 4.000s (注入器切 4s 一段)
+  //     - run 长度 ≥ 5 (6/7/8/14/17/50)
+  //     - run 后必有 1 段 ≤ 4.000s 的 transition (实测 1.32/2.00/3.04 等)
+  //     - v.cdnlz22.com 的 URL 编号脱离主序列 (30654286), vip1.lz-cdn1.com 编号
+  //       连续 (aef2af8bab8000XXX) —— URL 不能作为判广告信号, 必须纯靠时长。
+  //   正常段连续 4.000s run 实测最长 4 (实测 vip1.lz-cdn1: seg#27-29 3 段、seg#70-73
+  //   4 段, 都不会触发 ≥ 5 阈值)。
+  const AD_PATTERNS: { pattern: number[], tolerance: number }[] = [
+    { pattern: [4.87, 3.33, 6.37, 1.73, 3.33], tolerance: 0.15 },
+    // AD_PATTERNS[1] 是动态 run-length 模式, 不在此数组里硬编码, 在主循环中单独处理
+    // (见 detectQuantumAdBlocks)。pattern 数组仅占位, length 字段在 detectQuantumAdBlocks
+    // 里用 AD_RUN_MIN_LENGTH 替代。
+  ]
 
   // 找所有 EXTINF 行索引
   const extinfIdx: number[] = []
@@ -71,23 +96,76 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
     if (/^#EXTINF:/.test(lines[i].trim())) extinfIdx.push(i)
   }
 
+  // 解析每个 EXTINF 的 dur (避免在主循环里反复 regex)
+  const extinfDurs: number[] = []
+  for (const idx of extinfIdx) {
+    const m = lines[idx].trim().match(/^#EXTINF:([0-9.]+)/)
+    extinfDurs.push(m ? parseFloat(m[1]) : 999)
+  }
+
   // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
+  // 对每个 PATTERN 各扫一遍: PATTERN 1 (feifei/ffzy 5 段) 容差 0.15。AD_PATTERNS[1] (量子资源)
+  // 改用 detectQuantumAdBlocks 动态 run-length 检测。stripSet 去重防重叠匹配。
   const stripSet = new Set<number>()
   let strippedTotal = 0
-  for (let i = 0; i <= extinfIdx.length - AD_PATTERN.length; i++) {
-    const durs: number[] = []
-    for (let j = 0; j < AD_PATTERN.length; j++) {
-      const m = lines[extinfIdx[i + j]].trim().match(/^#EXTINF:([0-9.]+)/)
-      durs.push(m ? parseFloat(m[1]) : 999)
-    }
-    if (AD_PATTERN.every((d, j) => Math.abs(durs[j] - d) < TOLERANCE)) {
-      for (let j = 0; j < AD_PATTERN.length; j++) {
-        stripSet.add(extinfIdx[i + j])      // EXTINF 行
-        stripSet.add(extinfIdx[i + j] + 1)  // segment URL 行 (HLS: EXTINF 紧跟 URL)
+  for (let patIdx = 0; patIdx < AD_PATTERNS.length; patIdx++) {
+    const { pattern, tolerance } = AD_PATTERNS[patIdx]
+    for (let i = 0; i <= extinfIdx.length - pattern.length; i++) {
+      if (stripSet.has(extinfIdx[i])) continue
+      const durs: number[] = []
+      for (let j = 0; j < pattern.length; j++) {
+        durs.push(extinfDurs[i + j])
       }
-      strippedTotal += AD_PATTERN.length
-      i += AD_PATTERN.length - 1  // 跳过已匹配, 避免重叠匹配
+      if (pattern.every((d, j) => Math.abs(durs[j] - d) < tolerance)) {
+        const endIdx = i + pattern.length - 1
+        for (let j = 0; j < pattern.length; j++) {
+          stripSet.add(extinfIdx[i + j])
+          stripSet.add(extinfIdx[i + j] + 1)
+        }
+        strippedTotal += pattern.length
+        i += pattern.length - 1
+      }
     }
+  }
+
+  // AD_PATTERNS[1] 量子资源广告块: 动态 run-length 检测。
+  // 找连续 ≥ AD_RUN_MIN_LENGTH 段精确 4.000s 的 run, 若其后紧邻 ≤ 4.000s 的 transition 段
+  // → 整个 run + transition 段都是广告。详细边界条件见 AD_PATTERNS[1] 注释。
+  const AD_RUN_MIN_LENGTH = 5
+  const AD_DUR_TOLERANCE = 0.01
+  const AD_TRANSITION_MAX = 4.000 + AD_DUR_TOLERANCE  // 4.01
+  let i = 0
+  while (i < extinfIdx.length) {
+    // 找连续 dur=4.000 (容差 0.01) 的 run
+    if (Math.abs(extinfDurs[i] - 4.000) >= AD_DUR_TOLERANCE) {
+      i++
+      continue
+    }
+    let j = i
+    while (j < extinfIdx.length && Math.abs(extinfDurs[j] - 4.000) < AD_DUR_TOLERANCE) j++
+    const runLen = j - i
+    // run 太短 (正常段) → 跳过
+    if (runLen < AD_RUN_MIN_LENGTH) {
+      i = j
+      continue
+    }
+    // 检查 run 后紧邻 transition 段 (≤ 4.01)
+    const hasTransition = j < extinfIdx.length && extinfDurs[j] <= AD_TRANSITION_MAX
+    if (!hasTransition) {
+      // 没有 transition 段, 可能是巧合连续 4.000s (例 seg#85-89 后跟 7.64), 不 strip
+      i = j
+      continue
+    }
+    // 整个 run + transition 段都是广告
+    for (let k = i; k <= j; k++) {
+      // 已 strip 的不重复加 (去重)
+      if (!stripSet.has(extinfIdx[k])) {
+        stripSet.add(extinfIdx[k])
+        stripSet.add(extinfIdx[k] + 1)
+        strippedTotal += 1
+      }
+    }
+    i = j + 1
   }
 
   const out: string[] = []
@@ -100,7 +178,7 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
     const short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
     console.log(`[${logTag}] removed ${strippedTotal} ad segments from ${short}`)
   } else {
-    console.warn(`[${logTag}] 0 segments matched AD_PATTERN on ${hostname}, possible pattern drift — update AD_PATTERN if ads reappear`)
+    console.warn(`[${logTag}] 0 segments matched AD_PATTERNS on ${hostname}, possible pattern drift — update AD_PATTERNS if ads reappear`)
   }
 
   return out.join('\n')

@@ -139,7 +139,7 @@ import { useSiteStore } from '@/stores/site';
 import { proxyResourceUrl, proxyUrl } from '@/api/http';
 import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string';
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
-import { useVideoCache } from '@/composables/useVideoCache';
+import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache';
 import { useVideoCacheStore } from '@/stores/video-cache';
 import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
 import { deriveEpisodeKey } from '@/utils/cache-video';
@@ -528,7 +528,7 @@ async function onCacheCurrent() {
   if (result.ok) {
     uni.showToast({ title: '已加入下载', icon: 'success' })
   }
-  else if (result.reason !== '用户已取消') {
+  else if (result.reason !== CANCELLED_REASON) {
     // scope A 取消不 toast——用户主动操作
     uni.showToast({ title: result.reason, icon: 'none' })
   }
