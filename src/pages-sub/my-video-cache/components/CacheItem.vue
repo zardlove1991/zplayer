@@ -49,6 +49,8 @@ const statusMeta = computed(() => {
       return { label: '已缓存', tone: 'ok' }
     case 'downloading':
       return { label: '下载中', tone: 'busy' }
+    case 'queued':
+      return { label: '排队中', tone: 'busy' }
     case 'partial':
       return { label: '不完整', tone: 'warn' }
     case 'corrupted':
@@ -120,7 +122,6 @@ async function onResume() {
   if (props.entry.status === 'downloading') {
     cancel(props.entry.siteId, props.entry.videoId, props.entry.key)
   }
-  uni.showToast({ title: '继续下载中...', icon: 'none' })
   const r = await download({
     siteId: props.entry.siteId,
     videoId: props.entry.videoId,
@@ -132,7 +133,11 @@ async function onResume() {
     epKey: props.entry.key,
     pic: props.entry.pic,
   })
-  if (!r.ok) {
+  if (r.ok) {
+    uni.showToast({ title: '继续下载中...', icon: 'none' })
+  }
+  else if (r.reason !== '用户已取消') {
+    // scope A 取消（reason='用户已取消'）不 toast——用户主动操作，提示多余
     uni.showToast({ title: r.reason, icon: 'none' })
   }
 }
@@ -144,6 +149,9 @@ function onPause() {
 }
 
 function onTapRow() {
+  // queued entry 的 playUrl 非空(batchDownload 预创建时传入真实 ep.url),
+  // 但集尚未下载 —— 放行会 emit('play') 跳播放页播未下载的集(消耗流量/失败)。
+  if (props.entry.status === 'queued') return
   if (!props.entry.playUrl) {
     uni.navigateTo({
       url: `/pages-sub/detail/index?id=${encodeURIComponent(props.entry.videoId)}`,
@@ -173,7 +181,7 @@ function onTapRow() {
           <text class="ep-badge-text">{{ epLabel }}</text>
         </view>
         <!-- 左上：下载中脉动圆点 -->
-        <view v-if="entry.status === 'downloading'" class="status-pulse" />
+        <view v-if="entry.status === 'downloading' || entry.status === 'queued'" class="status-pulse" />
       </view>
 
       <view class="info">
@@ -186,6 +194,7 @@ function onTapRow() {
           <text class="meta-text">{{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}</text>
           <wd-tag v-if="entry.status === 'completed'" type="success" plain custom-class="meta-tag">已缓存</wd-tag>
           <wd-tag v-else-if="entry.status === 'partial'" type="warning" plain custom-class="meta-tag">不完整</wd-tag>
+          <wd-tag v-else-if="entry.status === 'queued'" type="primary" plain custom-class="meta-tag">排队中</wd-tag>
           <wd-tag
             v-else-if="entry.status === 'corrupted' || entry.status === 'failed'"
             type="danger"
@@ -208,7 +217,7 @@ function onTapRow() {
 
     <!-- 下半：独立操作行。删除靠左（破坏性操作与主操作拉开距离）,
          继续 / 暂停 / 播放 靠右成组 —— 横向空间充裕,不再挤压标题 -->
-    <view class="foot">
+    <view v-if="entry.status !== 'queued'" class="foot">
       <view
         class="btn-del"
         hover-class="btn-del-hover"

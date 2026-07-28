@@ -108,6 +108,14 @@
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
       </view>
+      <view class="setting-row">
+        <text class="setting-label">仅 WiFi 下载</text>
+        <wd-switch
+          v-model="settingStore.wifiOnlyDownload"
+          size="22px"
+          :active-color="currentThemeColor.primary"
+        />
+      </view>
     </view>
     <!-- #endif -->
 
@@ -225,6 +233,7 @@ import { useTheme } from '@/composables/useTheme';
 const videoCacheMockEnabled = import.meta.env.VITE_H5_MOCK_ENABLED === 'true';
 // #endif
 import { usePlayerStore } from '@/stores/player';
+import { useSettingStore } from '@/stores/setting';
 import type { ThemeColorOption } from '@/stores/setting';
 import type { Site } from '@/stores/site';
 import { useSiteStore } from '@/stores/site';
@@ -233,6 +242,7 @@ import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 
 const siteStore = useSiteStore();
 const playerStore = usePlayerStore();
+const settingStore = useSettingStore();
 const novelBookshelfStore = useNovelBookshelfStore();
 const novelBookCount = computed(() => novelBookshelfStore.bookCount);
 const isMusicEnabled = !!(__MUSIC__);

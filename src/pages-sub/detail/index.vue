@@ -28,6 +28,31 @@ const descExpanded = ref(false)
 const scrollIntoEp = ref('')
 const { statusBarHeight } = useStatusBar()
 
+// 批量下载多选状态
+const batchMode = ref(false)
+const selectedEps = ref<Set<number>>(new Set())   // ep.index 集合
+
+function enterBatch() {
+  batchMode.value = true
+  selectedEps.value = new Set(episodes.value.map(e => e.index))   // 默认全选
+}
+function toggleEp(index: number) {
+  // 重新赋值新 Set 触发 ref 更新(避免 ref<Set> mutation 响应式边界争议)
+  const next = new Set(selectedEps.value)
+  if (next.has(index)) next.delete(index)
+  else next.add(index)
+  selectedEps.value = next
+}
+function selectAll() {
+  selectedEps.value = new Set(episodes.value.map(e => e.index))
+}
+function exitBatch() {
+  batchMode.value = false
+  selectedEps.value = new Set()
+}
+
+const selectedCount = computed(() => selectedEps.value.size)
+
 const isFav = computed(() =>
   detail.value ? favoriteStore.isFavorite(detail.value.id, siteStore.currentSiteId) : false,
 )
@@ -82,6 +107,11 @@ function playCta() {
 }
 
 watch(activeFlagIndex, () => {
+  if (batchMode.value) {
+    // 批量模式切线路:selectedEps 重新全选新线路(否则旧 index 错位指向不同集)
+    selectedEps.value = new Set(episodes.value.map(e => e.index))
+    return
+  }
   scrollIntoEp.value = ''
   if (historyEpIndex.value >= 0) {
     nextTick(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` })
@@ -173,7 +203,7 @@ function cacheEntryOf(ep: { index: number }) {
 function cacheIconFor(ep: { index: number }): string {
   const e = cacheEntryOf(ep)
   if (!e) return 'download'
-  if (e.status === 'downloading') return 'refresh'
+  if (e.status === 'downloading' || e.status === 'queued') return 'refresh'
   if (e.status === 'completed') return 'check'
   return 'download'
 }
@@ -181,7 +211,7 @@ function cacheIconFor(ep: { index: number }): string {
 function cacheColorFor(ep: { index: number }): string {
   const e = cacheEntryOf(ep)
   if (e?.status === 'completed') return 'var(--zy-accent)'
-  if (e?.status === 'downloading') return 'var(--zy-accent)'
+  if (e?.status === 'downloading' || e?.status === 'queued') return 'var(--zy-accent)'
   return 'var(--zy-text-dim)'
 }
 
@@ -204,6 +234,57 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
     pic: detail.value.pic,
   })
   uni.showToast({ title: result.ok ? '已加入下载' : result.reason, icon: 'none' })
+}
+
+async function onDownloadSelected() {
+  if (!detail.value) return
+  const selected = episodes.value.filter(e => selectedEps.value.has(e.index))
+  if (!selected.length) return
+
+  // 重复发起检查
+  if (cache.isBatchRunning(siteStore.currentSiteId || '', detail.value.id)) {
+    uni.showToast({ title: '该剧正在批量下载', icon: 'none' })
+    return
+  }
+  // scope A 一次确认
+  if (!await cache.ensureWifiConfirmed()) return
+  // 数量软阈值提示
+  if (selected.length > 20) {
+    const { confirm } = await uni.showModal({
+      title: '批量下载',
+      content: `已选 ${selected.length} 集,预计占用较多存储空间,确认下载?`,
+      confirmText: '继续',
+      cancelText: '取消',
+    })
+    if (!confirm) return
+  }
+
+  const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  const inputs = selected.map(ep => ({
+    siteId: siteStore.currentSiteId || '',
+    videoId: detail.value!.id,
+    videoName: detail.value!.name || '',
+    epIndex: ep.index,
+    epName: ep.name || `第${ep.index + 1}集`,
+    epKey: deriveEpisodeKey({ epIndex: ep.index, playFlag: flag }),
+    playFlag: flag,
+    playUrl: ep.url,
+    pic: detail.value!.pic,
+  }))
+
+  exitBatch()   // 退出多选模式,下载后台跑(useVideoCache 单例不随页面销毁)
+
+  const results = await cache.batchDownload(inputs, {
+    concurrency: 3,
+    skipWifiCheck: true,
+    showKey: `${siteStore.currentSiteId || ''}::${detail.value.id}`,
+  })
+  const ok = results.filter(r => r.ok).length
+  const fail = results.length - ok
+  uni.showToast({
+    title: fail ? `已下载 ${ok} 集,失败 ${fail} 集` : `已加入下载 ${ok} 集`,
+    icon: 'none',
+  })
 }
 </script>
 
@@ -330,7 +411,13 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
         <view class="eps">
           <view class="eps-header">
             <text class="eps-title">选集</text>
-            <text class="eps-count">{{ episodes.length }} 集</text>
+            <view class="eps-header-right">
+              <!-- #ifdef APP-PLUS -->
+              <text v-if="!batchMode" class="eps-batch-btn" @tap="enterBatch">批量下载</text>
+              <text v-else class="eps-count">已选 {{ selectedCount }} 集</text>
+              <!-- #endif -->
+            </view>
+            <text v-if="!batchMode" class="eps-count">{{ episodes.length }} 集</text>
           </view>
           <scroll-view scroll-y class="eps-scroll" :scroll-into-view="scrollIntoEp" scroll-with-animation>
             <view class="eps-grid">
@@ -339,12 +426,20 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
                 :key="ep.index"
                 :id="`ep-${ep.index}`"
                 class="ep"
-                :class="{ history: ep.index === historyEpIndex }"
-                @tap="goPlay(ep.index)"
+                :class="{
+                  history: !batchMode && ep.index === historyEpIndex,
+                  selected: batchMode && selectedEps.has(ep.index),
+                }"
+                @tap="batchMode ? toggleEp(ep.index) : goPlay(ep.index)"
               >
                 <text class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</text>
+                <!-- 选中勾(仅批量模式) -->
+                <view v-if="batchMode" class="ep-check" :class="{ checked: selectedEps.has(ep.index) }">
+                  <wd-icon v-if="selectedEps.has(ep.index)" name="check" size="14px" color="#fff" />
+                </view>
+                <!-- 单集缓存图标(仅非批量模式) -->
                 <!-- #ifdef APP-PLUS -->
-                <view class="ep-cache" @tap.stop="onCacheEpisode(ep)">
+                <view v-if="!batchMode" class="ep-cache" @tap.stop="onCacheEpisode(ep)">
                   <wd-icon :name="cacheIconFor(ep)" size="16px" :color="cacheColorFor(ep)" />
                 </view>
                 <!-- #endif -->
@@ -354,6 +449,22 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
         </view>
       </view>
     </template>
+
+    <!-- 批量下载操作栏 -->
+    <!-- #ifdef APP-PLUS -->
+    <view v-if="batchMode" class="batch-bar">
+      <view class="batch-bar-btn" @tap="selectAll">全选</view>
+      <view class="batch-bar-spacer" />
+      <view
+        class="batch-bar-primary"
+        :class="{ disabled: !selectedCount }"
+        @tap="onDownloadSelected"
+      >
+        下载已选 {{ selectedCount }} 集
+      </view>
+      <view class="batch-bar-btn" @tap="exitBatch">取消</view>
+    </view>
+    <!-- #endif -->
   </view>
 </template>
 
@@ -691,6 +802,77 @@ async function onCacheEpisode(ep: { index: number; name: string; url: string }) 
   &:active {
     background: rgba(var(--zy-accent-rgb), 0.12);
   }
+}
+
+.eps-header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+}
+.eps-batch-btn {
+  font-size: 24rpx;
+  color: var(--zy-accent);
+  padding: 6rpx 16rpx;
+  border: 1rpx solid color-mix(in srgb, var(--zy-accent) 40%, transparent);
+  border-radius: 24rpx;
+}
+
+/* ep 选中态 */
+.ep.selected {
+  border-color: var(--zy-accent);
+  background: color-mix(in srgb, var(--zy-accent) 12%, transparent);
+}
+.ep-check {
+  position: absolute;
+  top: 4rpx;
+  right: 4rpx;
+  width: 32rpx;
+  height: 32rpx;
+  border-radius: 50%;
+  border: 2rpx solid var(--zy-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--zy-bg);
+}
+.ep-check.checked {
+  background: var(--zy-accent);
+  border-color: var(--zy-accent);
+}
+
+/* 批量操作栏 */
+.batch-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 16rpx 32rpx calc(env(safe-area-inset-bottom) + 16rpx);
+  background: var(--zy-bg-card);
+  border-top: 1rpx solid var(--zy-border);
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  z-index: 50;
+}
+.batch-bar-btn {
+  font-size: 26rpx;
+  color: var(--zy-text-secondary);
+  padding: 12rpx 8rpx;
+}
+.batch-bar-spacer {
+  flex: 1;
+}
+.batch-bar-primary {
+  flex-shrink: 0;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--zy-bg);
+  background: linear-gradient(135deg, var(--zy-accent) 0%, var(--zy-accent-dark) 100%);
+  padding: 18rpx 36rpx;
+  border-radius: 999rpx;
+}
+.batch-bar-primary.disabled {
+  opacity: 0.4;
 }
 
 /* Skeleton */

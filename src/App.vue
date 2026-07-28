@@ -9,6 +9,11 @@ import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
 import { reconcileEntry, type ScanResult } from '@/utils/cache-video/reconcile';
 import { patchEpisodeMeta } from '@/utils/cache-video/persist';
 import type { CachedEpisode } from '@/stores/video-cache';
+import { isNonMetered, isMetered } from '@/utils/cache-video/network';
+import { useVideoCache } from '@/composables/useVideoCache';
+
+/** scope B 网络切换追踪：null = 尚未初始化（避免启动瞬间误触发）。 */
+let prevNetworkType: string | null = null;
 
 onLaunch(() => {
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
@@ -20,6 +25,43 @@ onLaunch(() => {
   const healthStore = useSiteHealthStore();
   healthStore.results = pruneOrphans(healthStore.results, siteStore.sites.map(s => s.id));
   useSiteHealth().checkAllInBackground().catch((e) => console.warn('[site-health] launch check failed:', e));
+
+  // === scope B: WiFi-only 下载中切换保护（仅 APP，H5 无缓存不监听） ===
+  // #ifdef APP-PLUS
+  // 启动时初始化 prevNetworkType（onNetworkStatusChange 只在变化时回调，启动时先拿当前值）
+  uni.getNetworkType({
+    success: (res: { networkType: string }) => {
+      prevNetworkType = res.networkType || 'unknown';
+      console.log(`[wifi-only] onLaunch: 初始网络=${prevNetworkType}`);
+    },
+    fail: () => { prevNetworkType = 'unknown'; console.log('[wifi-only] onLaunch: getNetworkType fail, prevNetworkType=unknown'); },
+  });
+  uni.onNetworkStatusChange((res: { networkType: string }) => {
+    const curr = res.networkType || 'unknown';
+    try {
+      const settingStore = useSettingStore();
+      const shouldTrigger =
+        prevNetworkType !== null
+        && settingStore.wifiOnlyDownload
+        && isNonMetered(prevNetworkType)
+        && isMetered(curr);
+      console.log(`[wifi-only] scope B: 网络 ${prevNetworkType}→${curr}, 开关=${settingStore.wifiOnlyDownload}, 触发=${shouldTrigger}`);
+      if (shouldTrigger) {
+        // 先停所有批量(worker + queued),再 pauseAllForWifi 处理 downloading
+        // 顺序重要:先 cancelAllBatches 停 worker,防 pauseAllForWifi cancel 后 worker 又取新集
+        console.log(`[wifi-only] scope B: WiFi→移动 切换, 调 cancelAllBatches + pauseAllForWifi`);
+        useVideoCache().cancelAllBatches('wifi');
+        useVideoCache().pauseAllForWifi();
+        uni.showToast({ title: '已切换到移动网络，下载已暂停', icon: 'none' });
+      }
+    }
+    catch (err) {
+      console.warn('[wifi-only] onNetworkStatusChange 处理异常:', err);
+    }
+    // 无论是否触发 pause，都更新 prevNetworkType
+    prevNetworkType = curr;
+  });
+  // #endif
 });
 
 /** 扫单个 entry 的 segments/ + manifest,返回 reconcileEntry 需要的 ScanResult。 */
@@ -187,6 +229,13 @@ async function reconcileVideoCacheOnBoot() {
     if (!exists) {
       // 目录丢失:completed → corrupted(原逻辑保留)
       if (entry.status === 'completed') entry.status = 'corrupted'
+      // queued 无目录(没下任何东西,download 未 ensureDir)→ 移除强杀残留
+      // 避免强杀后 queued entry 变僵尸(显示"排队中"但永远不动)
+      else if (entry.status === 'queued') {
+        console.log(`[cache-reconcile] 清理僵尸 queued entry: ${entry.key}`)
+        store.remove(entry.siteId, entry.videoId, entry.key)
+        continue
+      }
       entry.lastAccessedAt = Date.now()
       continue
     }

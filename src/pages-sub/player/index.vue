@@ -528,7 +528,8 @@ async function onCacheCurrent() {
   if (result.ok) {
     uni.showToast({ title: '已加入下载', icon: 'success' })
   }
-  else {
+  else if (result.reason !== '用户已取消') {
+    // scope A 取消不 toast——用户主动操作
     uni.showToast({ title: result.reason, icon: 'none' })
   }
 }

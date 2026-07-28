@@ -65,6 +65,7 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
       cancelled = true
       // 立即取消整集所有 pending/running job,避免后续 onDone 误判"全部完成"
       downloadQueue.cancel(episodeKey)
+      console.warn(`[cache-queue] enqueueEpisode reject episodeKey=${episodeKey} err=${err.message}`)
       reject(err)
     }
 
@@ -72,6 +73,7 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
       // 在 cancel/出错前已触发过 resolve 时,这里就不再 resolve
       if (cancelled) return
       if (done === items.length) {
+        console.log(`[cache-queue] enqueueEpisode resolve episodeKey=${episodeKey} done=${done}/${items.length}`)
         resolve({ cachedBytes, done, total: items.length })
       }
     }

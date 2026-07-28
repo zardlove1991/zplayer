@@ -15,6 +15,7 @@
  */
 
 import { useVideoCacheStore } from '@/stores/video-cache'
+import { useSettingStore } from '@/stores/setting'
 import type { EpisodeMeta } from '@/utils/cache-video/fs'
 import {
   detectCacheType,
@@ -46,6 +47,7 @@ import {
 } from '@/utils/cache-video'
 import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
 import { ensureShowCover } from '@/utils/cache-video/cover'
+import { isMetered, getCurrentNetworkType } from '@/utils/cache-video/network'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -75,8 +77,39 @@ export function useVideoCache() {
     return false
   }
 
-  async function download(input: DownloadInput): Promise<{ ok: true } | { ok: false; reason: string }> {
+  /**
+   * scope A 流量保护一次确认。返回 true=允许下载(WiFi / 开关 OFF / 移动网络已确认);
+   * false=用户取消。批量入口(详情页 / ShowCard)调一次,之后逐集 download 走 skipWifiCheck。
+   */
+  async function ensureWifiConfirmed(): Promise<boolean> {
+    const settingStore = useSettingStore()
+    if (!settingStore.wifiOnlyDownload) return true
+    const networkType = await getCurrentNetworkType()
+    if (!isMetered(networkType)) return true
+    const { confirm } = await uni.showModal({
+      title: '当前使用移动网络',
+      content: '下载将消耗较多流量,是否继续?',
+      confirmText: '继续下载',
+      cancelText: '取消',
+    })
+    return confirm
+  }
+
+  async function download(
+    input: DownloadInput,
+    opts?: { skipWifiCheck?: boolean },
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (!isSupported()) return { ok: false, reason: '当前平台不支持视频缓存' }
+
+    // === scope A: WiFi-only 流量保护(批量场景 skipWifiCheck:true 跳过,由入口 ensureWifiConfirmed 兜一次) ===
+    if (!opts?.skipWifiCheck) {
+      if (!await ensureWifiConfirmed()) {
+        return { ok: false, reason: '用户已取消' }
+      }
+    }
+    // 防御性 resume(scope B 用 cancel 不清 queue.paused,但 pause 粘性会让 tick 不拉 job → 卡死)
+    downloadQueue.resume()
+    // === scope A 结束 ===
 
     // 磁盘严重不足时直接拒绝（阈值由 store.diskCriticalBytes 控制）。
     const diskBlock = await store.checkDiskBeforeDownload()
@@ -396,6 +429,160 @@ export function useVideoCache() {
       .catch(err => console.warn(`[cache-dl] cancel 写盘失败（启动校准兜底）: ${err}`))
   }
 
+  /**
+   * scope B 触发时调用：取消所有下载 + 标记 entries。
+   * - 只在有 downloading entries 时执行（避免无谓 cancel）
+   * - 用 cancel（非 pause）：清 queue 里该 ep 的 pending/running job + 设 cancelledKeys。
+   *   若只 pause 不清 job，续下时 resume() 会拉起旧 pending job + 新 enqueueEpisode 又入队
+   *   → 重复下载同段 + 两个 downloadM3U8 async 竞争。cancel 跟 onPause 一致，
+   *   续下时 enqueueEpisode 内部 clearCancellation 清标记后干净入队。
+   * - 代价：在途 running 分片被 abort（浪费半个分片），可接受。
+   * - downloading entries → partial + interruptReason='wifi' + 写 _meta.json（fire-and-forget）
+   * - App.vue onNetworkStatusChange 监听器调用此函数，不直接摸 store
+   */
+  function pauseAllForWifi(): void {
+    const downloading = Object.values(store.entries).filter(e => e.status === 'downloading')
+    console.log(`[wifi-only] pauseAllForWifi: downloading entries=${downloading.length}`)
+    if (downloading.length === 0) return
+    for (const e of downloading) {
+      console.log(`[wifi-only] pauseAllForWifi: cancel+标wifi epKey=${e.key} (cachedBytes=${e.cachedBytes}/${e.totalBytes})`)
+      downloadQueue.cancel(e.key)
+      e.status = 'partial'
+      e.interruptReason = 'wifi'
+      const metaPath = episodeMetaPath(e.videoName, e.videoId, e.epIndex, e.epName)
+      patchEpisodeMeta(metaPath, { status: 'partial', interruptReason: 'wifi' })
+        .catch(err => console.warn(`[wifi-only] 写盘失败 ${e.key}:`, err))
+    }
+  }
+
+  /** 该剧是否正在批量下载(详情页/ShowCard 重复发起检查用)。 */
+  function isBatchRunning(siteId: string, videoId: string): boolean {
+    return batchStates.has(showKeyOf(siteId, videoId))
+  }
+
+  /**
+   * 批量下载 worker pool。
+   * - 预创建 queued entry(新集),让 ShowCard 即时反馈"已选 N 集下载中"
+   * - 集级 concurrency 并发(默认 3);段级仍走 downloadQueue(全局 2,3 集分摊)
+   * - download({skipWifiCheck:true}) 复用现有 early-return / upsert(保留续下)/ catch
+   * - 磁盘不足 → 停整批;单集其他失败 → 该集 partial,继续
+   * - 返回各集 ok/reason;同时记入 batchStates 供 scope B / ShowCard 取消
+   */
+  async function batchDownload(
+    inputs: DownloadInput[],
+    opts: { concurrency?: number; skipWifiCheck?: boolean; showKey: string },
+  ): Promise<Array<{ key: string; ok: boolean; reason?: string }>> {
+    const concurrency = Math.min(opts.concurrency ?? 3, inputs.length || 1)
+    console.log(`[batch] 开始 showKey=${opts.showKey} inputs=${inputs.length} concurrency=${concurrency} skipWifiCheck=${opts.skipWifiCheck}`)
+
+    // ① 预创建 queued(仅对 store 里不存在的集)
+    for (const input of inputs) {
+      const existing = store.lookup(input.siteId, input.videoId, input.epKey)
+      if (!existing) {
+        store.upsert({
+          key: input.epKey,
+          siteId: input.siteId,
+          videoId: input.videoId,
+          videoName: input.videoName,
+          epIndex: input.epIndex,
+          epName: input.epName,
+          playFlag: input.playFlag,
+          playUrl: input.playUrl,
+          pic: input.pic,
+          type: 'm3u8', // 占位;download() 的 detectCacheType 会覆盖真实 type。queued 阶段 UI 只读 status
+          status: 'queued',
+          totalBytes: 0,
+          cachedBytes: 0,
+          startedAt: Date.now(),
+          updatedAt: Date.now(),
+          lastAccessedAt: Date.now(),
+        })
+        console.log(`[batch] 预创建 queued epKey=${input.epKey}`)
+      }
+    }
+
+    // ② controller
+    const ctrl: BatchController = {
+      cancelled: false,
+      cancel: (reason: 'user' | 'wifi' = 'user') => {
+        ctrl.cancelled = true
+        console.log(`[batch] ctrl.cancel reason=${reason} inputs=${inputs.length}`)
+        for (const input of inputs) {
+          const e = store.lookup(input.siteId, input.videoId, input.epKey)
+          if (!e) continue
+          console.log(`[batch] cancel 处理 epKey=${input.epKey} status=${e?.status}(reason=${reason})`)
+          if (e.status === 'downloading') {
+            if (reason === 'user') {
+              // 用户取消:中断当前集段下载 + 标 partial+user
+              // reason='wifi' 时 downloading 交给 pauseAllForWifi 统一处理(避免 interruptReason 冲突),这里跳过
+              downloadQueue.cancel(e.key)
+              e.status = 'partial'
+              e.interruptReason = 'user'
+              const metaPath = episodeMetaPath(e.videoName, e.videoId, e.epIndex, e.epName)
+              patchEpisodeMeta(metaPath, { status: 'partial', interruptReason: 'user' })
+                .catch((err: any) => console.warn(`[batch] cancel 写盘失败 ${e.key}:`, err))
+            }
+          }
+          else if (e.status === 'queued') {
+            // 排队的没下任何东西,直接移除
+            store.remove(e.siteId, e.videoId, e.key)
+          }
+          // completed / partial 不动
+        }
+      },
+    }
+    batchStates.set(opts.showKey, ctrl)
+    console.log(`[batch] 注册 controller showKey=${opts.showKey}(当前共 ${batchStates.size} 个批量)`)
+
+    // ③ worker pool
+    const results: Array<{ key: string; ok: boolean; reason?: string }> = []
+    let idx = 0
+    async function worker() {
+      while (!ctrl.cancelled && idx < inputs.length) {
+        const input = inputs[idx++]
+        console.log(`[batch] worker 取集 epKey=${input.epKey} idx=${idx - 1}/${inputs.length}`)
+        // 已缓存集(之前单集下过 / 别处在下)→ 幂等跳过,不计失败(避免 toast「失败 N 集」误导)
+        const existing = store.lookup(input.siteId, input.videoId, input.epKey)
+        if (existing && (existing.status === 'downloading' || existing.status === 'completed')) {
+          console.log(`[batch] worker 跳过已缓存 epKey=${input.epKey} status=${existing!.status}`)
+          results.push({ key: input.epKey, ok: true, reason: '已在缓存中' })
+          continue
+        }
+        const r = await download(input, { skipWifiCheck: opts.skipWifiCheck })
+        console.log(`[batch] 集完成 epKey=${input.epKey} ok=${r.ok}${r.ok ? '' : ` reason=${r.reason}`}`)
+        results.push({ key: input.epKey, ok: r.ok, reason: r.ok ? undefined : r.reason })
+        // 磁盘不足 → 停整批(后续集也会失败,无谓重试)
+        if (!r.ok && r.reason && r.reason.includes('磁盘')) {
+          console.warn(`[batch] 磁盘不足,停整批 epKey=${input.epKey} reason=${r.reason}`)
+          ctrl.cancelled = true
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: concurrency }, () => worker()))
+
+    batchStates.delete(opts.showKey)
+    const okCount = results.filter(r => r.ok).length
+    const failCount = results.length - okCount
+    console.log(`[batch] 完成 showKey=${opts.showKey} ok=${okCount} 失败=${failCount} cancelled=${ctrl.cancelled}`)
+    return results
+  }
+
+  /** ShowCard「取消下载」调。 */
+  function cancelBatch(siteId: string, videoId: string, reason: 'user' | 'wifi' = 'user'): void {
+    const key = showKeyOf(siteId, videoId)
+    const ctrl = batchStates.get(key)
+    console.log(`[batch] cancelBatch showKey=${key} reason=${reason} found=${!!ctrl}`)
+    ctrl?.cancel(reason)
+  }
+
+  /** scope B 触发时调:停所有批量(worker + queued)。downloading 交给 pauseAllForWifi 统一标 wifi。 */
+  function cancelAllBatches(reason: 'user' | 'wifi' = 'user'): void {
+    console.log(`[batch] cancelAllBatches reason=${reason} 共 ${batchStates.size} 个批量`)
+    for (const ctrl of batchStates.values()) {
+      ctrl.cancel(reason)
+    }
+  }
+
   function removeOne(siteId: string, videoId: string, epKey: string): void {
     downloadQueue.cancel(epKey)
     const entry = store.lookup(siteId, videoId, epKey)
@@ -405,37 +592,44 @@ export function useVideoCache() {
     store.remove(siteId, videoId, epKey)
   }
 
-  /** 批量续下整剧所有 partial 状态 entries —— ShowCard "继续"按钮专用。
-   *  背景:用户强杀 APP 后,reconcile 把每条 entry 降级为 partial,ShowCard 显示
-   *  "X 集未完成"。让用户不用进详情页逐条点继续,在 ShowCard 上一次性续下整剧。
-   *  download() 内部走 downloadQueue 并发控制(N 个 job 自动分批),不阻塞调用方。
-   *  @returns 各 entry 的 ok/reason 数组(便于 UI 显示"已续下 N 集 / 失败 M 集") */
-  async function resumeShow(siteId: string, videoId: string): Promise<Array<{ key: string; ok: boolean; reason?: string }>> {
+  /**
+   * 批量续下整剧所有 partial 状态 entries —— ShowCard「继续下载」按钮专用。
+   * 改用 batchDownload(集级 3 并发),与详情页批量下载体验一致。
+   * @returns 各 entry 的 ok/reason 数组(便于 UI 显示"已续下 N 集 / 失败 M 集")
+   */
+  async function resumeShow(
+    siteId: string,
+    videoId: string,
+  ): Promise<Array<{ key: string; ok: boolean; reason?: string }>> {
     const eps = store.lookupShow(siteId, videoId).filter(e => e.status === 'partial')
     console.log(`[cache-resume-show] ${siteId}::${videoId} 批量续下 ${eps.length} 集`)
-    const results: Array<{ key: string; ok: boolean; reason?: string }> = []
-    // 并发触发 —— downloadQueue 内部 MAX_CONCURRENCY 自动限流,不需这里 await each
-    const promises = eps.map(async (ep) => {
-      const r = await download({
-        siteId: ep.siteId,
-        videoId: ep.videoId,
-        videoName: ep.videoName,
-        epIndex: ep.epIndex,
-        epName: ep.epName,
-        epKey: ep.key,
-        playFlag: ep.playFlag,
-        playUrl: ep.playUrl,
-        pic: ep.pic,
-      })
-      results.push({ key: ep.key, ok: r.ok, reason: r.ok ? undefined : r.reason })
+    if (!eps.length) return []
+    const inputs: DownloadInput[] = eps.map(ep => ({
+      siteId: ep.siteId,
+      videoId: ep.videoId,
+      videoName: ep.videoName,
+      epIndex: ep.epIndex,
+      epName: ep.epName,
+      epKey: ep.key,
+      playFlag: ep.playFlag,
+      playUrl: ep.playUrl,
+      pic: ep.pic,
+    }))
+    // 续下不走 scope A(由 ShowCard 入口 ensureWifiConfirmed 兜一次);集级 3 并发
+    return batchDownload(inputs, {
+      concurrency: 3,
+      skipWifiCheck: true,
+      showKey: showKeyOf(siteId, videoId),
     })
-    await Promise.all(promises)
-    return results
   }
 
   /** 删整剧:cancel 所有下载 + 删整个剧目录(含所有集/线路)+ store entries。
    *  同 (siteId, videoId) 的所有 entries 共享 showDir,一次删除搞定。 */
   function removeShow(siteId: string, videoId: string): void {
+    // 若该剧有批量在跑,先停 worker + 清 queued,否则 worker 会继续取 inputs 新集 →
+    // download → ensureDir 重建刚删的目录,删剧后部分集又出现。
+    cancelBatch(siteId, videoId, 'user')
+    console.log(`[batch] removeShow 触发 cancelBatch ${siteId}::${videoId}`)
     const eps = store.lookupShow(siteId, videoId)
     if (!eps.length) return
     eps.forEach(e => downloadQueue.cancel(e.key))
@@ -479,6 +673,7 @@ export function useVideoCache() {
           completedEpisodes: 0,
           downloadingEpisodes: 0,
           partialEpisodes: 0,
+          queuedEpisodes: 0,
           totalBytes: 0,
           lastAccessedAt: 0,
         }
@@ -488,6 +683,7 @@ export function useVideoCache() {
       if (e.status === 'completed') agg.completedEpisodes++
       else if (e.status === 'downloading') agg.downloadingEpisodes++
       else if (e.status === 'partial') agg.partialEpisodes++
+      else if (e.status === 'queued') agg.queuedEpisodes++
       agg.totalBytes += e.cachedBytes
       if (e.lastAccessedAt > agg.lastAccessedAt) agg.lastAccessedAt = e.lastAccessedAt
     }
@@ -501,10 +697,16 @@ export function useVideoCache() {
     removeOne,
     removeShow,
     resumeShow,
+    pauseAllForWifi,
     clearAll,
     cleanupLegacyCache,
     entries,
     shows,
+    batchDownload,
+    cancelBatch,
+    cancelAllBatches,
+    isBatchRunning,
+    ensureWifiConfirmed,
   }
 }
 
@@ -519,9 +721,28 @@ export interface ShowAgg {
   completedEpisodes: number
   downloadingEpisodes: number
   partialEpisodes: number
+  queuedEpisodes: number
   /** 该剧总占用字节(所有集 cachedBytes 之和) */
   totalBytes: number
   lastAccessedAt: number
+}
+
+/** per-show 批量任务控制器。 */
+interface BatchController {
+  cancelled: boolean
+  cancel: (reason?: 'user' | 'wifi') => void
+}
+
+/**
+ * per-show 批量任务控制器。showKey = `${siteId}::${videoId}`
+ * ⚠️ 必须是模块级(useVideoCache 函数体外):App.vue / detail / ShowCard 各自调
+ * useVideoCache() 拿到不同函数实例,但 batchStates 跨调用共享,才能让 cancelAllBatches
+ * (App.vue 调)操作到 batchDownload(detail 注册)的 controller。
+ */
+const batchStates = new Map<string, BatchController>()
+
+function showKeyOf(siteId: string, videoId: string): string {
+  return `${siteId}::${videoId}`
 }
 
 /**

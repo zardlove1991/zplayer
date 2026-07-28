@@ -11,6 +11,7 @@ export type CacheStatus =
   | 'partial'
   | 'corrupted'
   | 'failed'
+  | 'queued'
 
 export interface CachedEpisode {
   key: string
@@ -37,8 +38,9 @@ export interface CachedEpisode {
   lastAccessedAt: number
   /** 断点续下:区分中断原因(供 UI 文案)。null 表示非中断状态(下载中/已完成/不完整但没标中断)。
    *  - 'user': 用户主动取消 → toast "已暂停,下次可继续"
-   *  - 'network': 网络/超时自动中断 → toast "网络中断,已暂停可续下" */
-  interruptReason?: 'user' | 'network' | null
+   *  - 'network': 网络/超时自动中断 → toast "网络中断,已暂停可续下"
+   *  - 'wifi': scope B 触发——下载中 WiFi→移动网络切换，pauseAllForWifi 自动暂停 */
+  interruptReason?: 'user' | 'network' | 'wifi' | null
   error?: string
 }
 

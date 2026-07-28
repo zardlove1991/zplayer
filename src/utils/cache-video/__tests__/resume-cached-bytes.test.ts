@@ -25,6 +25,8 @@ const stubUni = {
   }),
   downloadFile: vi.fn((opts: any) => opts.success?.({ statusCode: 200, tempFilePath: '/tmp/x' })),
   getFileSystemManager: vi.fn(),
+  // scope A: getCurrentNetworkType 调用 —— 返回 wifi 绕过弹窗（本测试不验证流量保护逻辑）
+  getNetworkType: vi.fn((opts: any) => opts.success?.({ networkType: 'wifi' })),
   hideTabBar: vi.fn(),
   showModal: vi.fn(),
   showToast: vi.fn(),
@@ -32,7 +34,16 @@ const stubUni = {
   navigateBack: vi.fn(),
 }
 ;(globalThis as any).uni = stubUni
-;(globalThis as any).plus = { io: { resolveLocalFileSystemURL: vi.fn(), convertLocalFileSystemURL: vi.fn() } }
+// plus.io.resolveLocalFileSystemURL 必须调 fail callback —— useVideoCache 内部的
+// scanDownloadedSegments（iOS fallback 分支）会调它；空 vi.fn 不触发 callback 会让
+// Promise hang 10s（其内部 timeout 兜底），超过 vitest 默认 5s → 测试假性 timeout。
+// 调 fail 走"目录不存在"分支立即 resolve([])。
+;(globalThis as any).plus = {
+  io: {
+    resolveLocalFileSystemURL: vi.fn((_path: string, _success: any, fail: any) => fail?.(new Error('not found'))),
+    convertLocalFileSystemURL: vi.fn((p: string) => p),
+  },
+}
 
 import { setActivePinia, createPinia } from 'pinia'
 
@@ -78,6 +89,8 @@ vi.mock('@/utils/cache-video', async () => {
       enqueue: vi.fn(),
       cancel: vi.fn(),
       clearCancellation: vi.fn(),
+      pause: vi.fn(),
+      resume: vi.fn(),
     },
   }
 })

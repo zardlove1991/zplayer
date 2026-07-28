@@ -119,10 +119,21 @@ class DownloadQueueImpl {
 
   cancel(episodeKey: string): void {
     this.cancelledKeys.add(episodeKey)
+    const matchCount = this.jobs.filter(j => j.episodeKey === episodeKey).length
+    console.log(`[cache-queue] cancel episodeKey=${episodeKey} jobs=${matchCount}`)
     for (const j of this.jobs) {
       if (j.episodeKey === episodeKey) {
-        if (j.status === 'running' && j._abort) j._abort()
+        const wasRunning = j.status === 'running'
+        if (wasRunning && j._abort) j._abort()
         j.status = 'cancelled'
+        // 所有 jobs(running + pending)都调 onError,让等待的 enqueueEpisode Promise settle。
+        // runOne catch 因 cancelledKeys.has 早返回不调 onError;且 batch 多集 + MAX_CONCURRENCY(=2)
+        // < 集数时,该集 jobs 可能全 pending(没轮到 run),只对 wasRunning 调会漏掉这些集 →
+        // enqueueEpisode 永不 settle → worker 卡死 → batchStates 泄漏 → isBatchRunning 永远 true。
+        // enqueueEpisode.finishError 有 idempotent 守卫(if cancelled||firstError return),多次 onError 只 settle 一次。
+        console.log(`[cache-queue] cancel 调 onError epKey=${j.episodeKey} wasRunning=${wasRunning}`)
+        try { j.onError(new Error('cancelled')) }
+        catch { /* onError 已被调过则忽略 */ }
       }
     }
     this.jobs = this.jobs.filter(j => j.episodeKey !== episodeKey)

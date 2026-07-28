@@ -15,7 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'removed'): void
 }>()
-const { removeShow } = useVideoCache()
+const { removeShow, cancelBatch, resumeShow, isBatchRunning, ensureWifiConfirmed } = useVideoCache()
 
 /** 本地封面是否存在(优先用本地 _cover.jpg,缺失走在线 pic,都没有用渐变兜底)。 */
 const localCoverExists = ref<boolean | null>(null)
@@ -53,10 +53,11 @@ const thumbStyle = computed(() => {
   }
 })
 
-/** 整剧状态汇总:全部完成 → ok;有下载中 → busy;有未完成 → warn;全失败 → err。 */
+/** 整剧状态汇总:全部完成 → ok;有下载中/排队 → busy;有未完成 → warn;全失败 → err。 */
 const statusMeta = computed(() => {
   const s = props.show
   if (s.downloadingEpisodes > 0) return { label: `${s.downloadingEpisodes} 集下载中`, tone: 'busy' }
+  if (s.queuedEpisodes > 0) return { label: `${s.queuedEpisodes} 集排队中`, tone: 'busy' }
   if (s.completedEpisodes === s.totalEpisodes) return { label: '全部已缓存', tone: 'ok' }
   if (s.partialEpisodes > 0) return { label: `${s.partialEpisodes} 集未完成`, tone: 'warn' }
   return { label: '部分已缓存', tone: 'idle' }
@@ -93,6 +94,34 @@ async function onRemove() {
   removeShow(props.show.siteId, props.show.videoId)
   emit('removed')
 }
+
+/** 该剧有正在跑的批量任务(下载中 or 排队) → 显示「取消下载」。 */
+const hasActiveBatch = computed(() =>
+  props.show.downloadingEpisodes > 0 || props.show.queuedEpisodes > 0,
+)
+
+/** 该剧仅剩 partial(无活跃批量) → 显示「继续下载」。与 hasActiveBatch 互斥。 */
+const hasPartialOnly = computed(() =>
+  !hasActiveBatch.value && props.show.partialEpisodes > 0,
+)
+
+/** 取消整剧批量:downloading → partial,queued 移除,completed 保留。 */
+async function onCancelBatch() {
+  cancelBatch(props.show.siteId, props.show.videoId, 'user')
+  uni.showToast({ title: '已取消下载', icon: 'none' })
+}
+
+/** 继续下载整剧所有 partial 集(改用 batchDownload 集级 3 并发)。 */
+async function onResumeShow() {
+  if (isBatchRunning(props.show.siteId, props.show.videoId)) {
+    uni.showToast({ title: '该剧正在批量下载', icon: 'none' })
+    return
+  }
+  if (!await ensureWifiConfirmed()) return
+  const results = await resumeShow(props.show.siteId, props.show.videoId)
+  const ok = results.filter(r => r.ok).length
+  uni.showToast({ title: ok ? `已续下 ${ok} 集` : '没有需要续下的集', icon: 'none' })
+}
 </script>
 
 <template>
@@ -104,8 +133,8 @@ async function onRemove() {
       <view class="ep-badge">
         <text class="ep-badge-text">{{ show.totalEpisodes }} 集</text>
       </view>
-      <!-- 左上:下载中脉动圆点 -->
-      <view v-if="show.downloadingEpisodes > 0" class="status-pulse" />
+      <!-- 左上:下载中/排队中脉动圆点(busky tone 与 statusMeta 一致) -->
+      <view v-if="show.downloadingEpisodes > 0 || show.queuedEpisodes > 0" class="status-pulse" />
     </view>
 
     <!-- 信息 -->
@@ -141,6 +170,12 @@ async function onRemove() {
 
     <!-- 右侧操作 -->
     <view class="actions">
+      <view v-if="hasActiveBatch" class="btn-action btn-cancel" @tap.stop="onCancelBatch">
+        <wd-icon name="close-circle" size="20px" color="#ef4444" />
+      </view>
+      <view v-else-if="hasPartialOnly" class="btn-action btn-resume" @tap.stop="onResumeShow">
+        <wd-icon name="download" size="20px" color="var(--zy-accent)" />
+      </view>
       <view class="btn-del" hover-class="btn-del-hover" :hover-stay-time="80" @tap.stop="onRemove">
         <view class="icon-del" />
       </view>
@@ -270,6 +305,16 @@ async function onRemove() {
   display: flex;
   flex-direction: column;
   gap: 12rpx;
+}
+.btn-action {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: var(--zy-bg-card-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 200ms ease;
 }
 .btn-del {
   width: 64rpx;
