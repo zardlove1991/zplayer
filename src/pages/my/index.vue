@@ -52,6 +52,18 @@
           <text class="health-status">健康</text>
           <text class="health-metric">延迟 {{ dotPopoverContent.latencyMs }}ms · {{ dotPopoverContent.categoryCount }} 分类</text>
         </view>
+        <view v-else-if="dotPopoverContent.status === 'degraded'" class="health-row health-warn">
+          <text class="health-status">部分能力异常</text>
+          <view v-if="dotPopoverContent.capabilities" class="health-caps">
+            <text class="cap-item" :class="dotPopoverContent.capabilities.list === 'fail' ? 'cap-fail' : 'cap-ok'">
+              列表 {{ dotPopoverContent.capabilities.list === 'fail' ? '✗' : '✓' }}
+            </text>
+            <text class="cap-item" :class="dotPopoverContent.capabilities.search === 'fail' ? 'cap-fail' : 'cap-ok'">
+              搜索 {{ dotPopoverContent.capabilities.search === 'fail' ? '✗' : '✓' }}
+            </text>
+          </view>
+          <text v-if="dotPopoverContent.error" class="health-error">{{ dotPopoverContent.error }}</text>
+        </view>
         <view v-else-if="dotPopoverContent.status === 'unhealthy'" class="health-row health-bad">
           <text class="health-status">检测失败</text>
           <text class="health-error">{{ dotPopoverContent.error }}</text>
@@ -357,6 +369,7 @@ const dotPopoverContent = computed(() => {
     latencyMs: r.latencyMs,
     categoryCount: r.categoryCount,
     error: r.error,
+    capabilities: r.capabilities,
     checkedAt: r.checkedAt,
   }
 })
@@ -595,6 +608,7 @@ async function onRefreshFromPopover() {
   transition: background-color 0.2s;
 }
 .dot-healthy { background: #4caf50; }
+.dot-degraded { background: #ffa726; }
 .dot-unhealthy { background: #f44336; }
 .dot-unknown { background: var(--zy-text-dim); }
 
@@ -611,7 +625,12 @@ async function onRefreshFromPopover() {
 }
 .health-status { font-size: 32rpx; font-weight: 600; }
 .health-ok .health-status { color: #4caf50; }
+.health-warn .health-status { color: #ffa726; }
 .health-bad .health-status { color: #f44336; }
+.health-caps { display: flex; gap: 24rpx; }
+.cap-item { font-size: 26rpx; }
+.cap-ok { color: #4caf50; }
+.cap-fail { color: #f44336; }
 .health-metric { font-size: 26rpx; color: var(--zy-text-secondary); }
 .health-error { font-size: 26rpx; color: var(--zy-text-secondary); word-break: break-all; }
 .health-time { font-size: 22rpx; color: var(--zy-text-dim); }

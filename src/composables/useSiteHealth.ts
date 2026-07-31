@@ -2,7 +2,7 @@ import { useSiteStore } from '@/stores/site'
 import { useSiteHealthStore } from '@/stores/site-health'
 import { createAdapter } from '@/adapters/factory'
 import type { Site } from '@/stores/site'
-import type { SiteHealth } from '@/types/site-health'
+import type { HealthStatus, SiteHealth } from '@/types/site-health'
 
 const CONCURRENCY = 2
 
@@ -12,28 +12,68 @@ export function useSiteHealth() {
 
   /**
    * 跑一次检测。无 store 写入版本返回纯结果。
-   * 错误不抛出 —— 统一降级为 unhealthy。
+   * P1 能力级粒度：测 list + search 两能力，独立 try/catch，
+   * 全 ok=healthy / 全 fail=unhealthy / 部分=degraded
+   * （见 docs/SITE-HEALTH-CAPABILITIES-SPEC.md）
    */
   async function runCheck(site: Site): Promise<SiteHealth> {
     const t0 = Date.now()
+    const capabilities: NonNullable<SiteHealth['capabilities']> = {}
+    const errors: string[] = []
+    let categoryCount: number | undefined
+
+    let adapter: ReturnType<typeof createAdapter> | undefined
     try {
-      const adapter = createAdapter(site)
-      const cats = await adapter.getCategories()
-      return {
-        siteId: site.id,
-        status: 'healthy',
-        latencyMs: Date.now() - t0,
-        categoryCount: cats.length,
-        checkedAt: Date.now(),
-      }
+      adapter = createAdapter(site)
     }
     catch (err) {
-      return {
-        siteId: site.id,
-        status: 'unhealthy',
-        error: (err as Error).message || String(err),
-        checkedAt: Date.now(),
+      // adapter 都建不出来 → 两个能力都测不了
+      capabilities.list = 'fail'
+      capabilities.search = 'fail'
+      errors.push(`adapter: ${(err as Error).message}`)
+    }
+
+    if (adapter) {
+      // 能力 1: list（getCategories + getVideoList 真联网，解决 bilibili 假健康）
+      try {
+        const cats = await adapter.getCategories()
+        categoryCount = cats.length
+        if (cats.length > 0)
+          await adapter.getVideoList(cats[0].id, 1)
+        capabilities.list = 'ok'
       }
+      catch (err) {
+        capabilities.list = 'fail'
+        errors.push(`list: ${(err as Error).message}`)
+      }
+
+      // 能力 2: search（固定关键词「测试」，1 页；空结果也算 ok）
+      try {
+        await adapter.search('测试', 1)
+        capabilities.search = 'ok'
+      }
+      catch (err) {
+        capabilities.search = 'fail'
+        errors.push(`search: ${(err as Error).message}`)
+      }
+    }
+
+    // 算 status：全 ok=healthy，全 fail=unhealthy，部分=degraded
+    const values = Object.values(capabilities)
+    const failCount = values.filter(s => s === 'fail').length
+    const status: HealthStatus
+      = failCount === 0 ? 'healthy'
+        : failCount === values.length ? 'unhealthy'
+          : 'degraded'
+
+    return {
+      siteId: site.id,
+      status,
+      latencyMs: Date.now() - t0,
+      categoryCount,
+      error: errors.length > 0 ? errors.join(' | ') : undefined,
+      capabilities,
+      checkedAt: Date.now(),
     }
   }
 

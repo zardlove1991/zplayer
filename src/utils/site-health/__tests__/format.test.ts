@@ -57,6 +57,11 @@ describe('site-health/format::dotClassFor', () => {
     expect(dotClassFor('s1', { s1: r })).toBe('dot-unhealthy')
   })
 
+  it('returns degraded for fresh degraded record', () => {
+    const r = makeHealth({ status: 'degraded', capabilities: { list: 'ok', search: 'fail' } })
+    expect(dotClassFor('s1', { s1: r })).toBe('dot-degraded')
+  })
+
   it('returns unknown when stale regardless of status', () => {
     const r = makeHealth({ status: 'healthy', checkedAt: Date.now() - 2 * HOUR })
     expect(dotClassFor('s1', { s1: r })).toBe('dot-unknown')
@@ -95,6 +100,16 @@ describe('site-health/format::summarizeTestResult', () => {
   it('formats unhealthy result with error message', () => {
     const r = makeHealth({ status: 'unhealthy', error: 'request:fail' })
     expect(summarizeTestResult(r)).toBe('失败: request:fail')
+  })
+
+  it('formats degraded result with failed search capability', () => {
+    const r = makeHealth({ status: 'degraded', capabilities: { list: 'ok', search: 'fail' } })
+    expect(summarizeTestResult(r)).toBe('部分异常 (search)')
+  })
+
+  it('formats degraded result with failed list capability', () => {
+    const r = makeHealth({ status: 'degraded', capabilities: { list: 'fail', search: 'ok' } })
+    expect(summarizeTestResult(r)).toBe('部分异常 (list)')
   })
 })
 

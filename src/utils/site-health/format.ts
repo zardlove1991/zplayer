@@ -25,11 +25,13 @@ export function isStale(siteId: string, results: Record<string, SiteHealth>): bo
 export function dotClassFor(
   siteId: string,
   results: Record<string, SiteHealth>,
-): 'dot-healthy' | 'dot-unhealthy' | 'dot-unknown' {
+): 'dot-healthy' | 'dot-degraded' | 'dot-unhealthy' | 'dot-unknown' {
   const r = results[siteId]
   if (!r) return 'dot-unknown'
   if (Date.now() - r.checkedAt > STALE_MS) return 'dot-unknown'
-  return r.status === 'healthy' ? 'dot-healthy' : 'dot-unhealthy'
+  if (r.status === 'healthy') return 'dot-healthy'
+  if (r.status === 'degraded') return 'dot-degraded'
+  return 'dot-unhealthy'
 }
 
 /**
@@ -50,6 +52,12 @@ export function summarizeTestResult(r: SiteHealth): string {
   if (r.status === 'healthy') {
     const countPart = r.categoryCount === 0 ? '无分类数据' : `${r.categoryCount} 分类`
     return `健康 (${r.latencyMs ?? 0}ms · ${countPart})`
+  }
+  if (r.status === 'degraded') {
+    const fails = r.capabilities
+      ? Object.entries(r.capabilities).filter(([, s]) => s === 'fail').map(([k]) => k)
+      : []
+    return `部分异常 (${fails.join('/') || '未知'})`
   }
   if (r.status === 'unhealthy') {
     return `失败: ${r.error ?? '未知错误'}`
