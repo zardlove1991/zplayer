@@ -3,7 +3,6 @@
     <view class="home-header" :style="{ paddingTop: `${statusBarHeight + 12}px` }">
       <view class="brand">
         <text class="brand-name">zplayer</text>
-        <view class="brand-tag">MOBILE</view>
       </view>
       <view class="header-actions">
         <view v-if="siteStore?.currentSite" class="source-pill" @tap="goToMy">
@@ -266,7 +265,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12rpx 32rpx 16rpx;
+  padding: 16rpx 32rpx 20rpx;
   flex-shrink: 0;
 }
 
@@ -277,22 +276,10 @@ onMounted(() => {
 }
 
 .brand-name {
-  font-size: 44rpx;
-  font-weight: 800;
-  color: var(--zy-text);
-  letter-spacing: -0.5px;
-}
-
-.brand-tag {
-  font-size: 16rpx;
+  font-size: 48rpx;
   font-weight: 700;
-  color: var(--zy-accent);
-  letter-spacing: 2px;
-  padding: 4rpx 12rpx;
-  border: 1rpx solid var(--zy-accent);
-  border-radius: 6rpx;
-  line-height: 1;
-  opacity: 0.7;
+  color: var(--zy-text);
+  letter-spacing: -0.6px;
 }
 
 .header-actions {
