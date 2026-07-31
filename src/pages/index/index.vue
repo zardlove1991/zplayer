@@ -13,7 +13,7 @@
           <wd-icon name="sound" size="20px" color="var(--zy-text)" />
         </view>
         <view class="icon-btn" @tap="goToSearch">
-          <wd-icon name="search" size="22px" color="var(--zy-text)" />
+          <wd-icon name="search" size="20px" color="var(--zy-text)" />
         </view>
       </view>
     </view>
@@ -315,7 +315,8 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: var(--zy-border);
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
 }
 
 /* Film Grid */
