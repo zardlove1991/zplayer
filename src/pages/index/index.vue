@@ -292,14 +292,15 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 6rpx;
-  padding: 8rpx 20rpx;
-  border-radius: 24rpx;
-  border: 1rpx solid var(--zy-border);
-  background: color-mix(in srgb, var(--zy-accent) 10%, transparent);
+  padding: 10rpx 24rpx;
+  border-radius: 28rpx;
+  border: 1rpx solid color-mix(in srgb, var(--zy-accent) 25%, transparent);
+  background: color-mix(in srgb, var(--zy-accent) 6%, transparent);
 }
 
 .source-pill-text {
   font-size: 22rpx;
+  font-weight: 500;
   color: var(--zy-accent);
   max-width: 140rpx;
   overflow: hidden;
