@@ -12,7 +12,12 @@ function parseVideoItem(item: any) {
     .replace(/<em class="keyword">/g, '')
     .replace(/<\/em>/g, '')
 
-  const pubdate = item.pubdate || item.created || item.ctime || 0
+  let pubdate = item.pubdate || item.created || item.ctime || 0
+  // ranking/region 的 create 是 "YYYY-MM-DD HH:MM" 字符串（东八区），转秒级时间戳复用下面逻辑
+  if (!pubdate && typeof item.create === 'string' && item.create) {
+    const ms = Date.parse(`${item.create.replace(' ', 'T')}:00+08:00`)
+    if (!Number.isNaN(ms)) pubdate = Math.floor(ms / 1000)
+  }
 
   return {
     id: item.bvid || '',
@@ -93,18 +98,26 @@ export class BilibiliAdapter implements ICmsAdapter {
   }
 
   async getVideoList(tid: string, page: number): Promise<CmsVideoList> {
-    const { data } = await signedGet(
-      'https://api.bilibili.com/x/web-interface/dynamic/region',
-      { rid: Number(tid) || this.rid, pn: page, ps: 20 },
-    )
+    // 老接口 /x/web-interface/dynamic/region 已被 b 站下线（所有 rid 返回 code:-404「啥都木有」，
+    // 无论是否带 wbi 签名）。改用 /x/web-interface/ranking/region：分区近 7 天热门视频，
+    // code:0，无需 wbi 签名。代价是固定榜单（每分区约 11 条，pn 不生效）。
+    // 注：top/feed/web/region 这类 feed 流接口需 Cookie/buvid3 风控，裸 wbi 签名被挡返回 HTML，
+    // 后续要恢复「最新视频流 + 分页」语义需引入 Cookie 池。
+    if (page > 1)
+      return { page, pageCount: 1, total: 0, list: [] }
 
-    const items = data?.data?.archives || data?.data?.list || []
+    const { data } = await http<any>({
+      url: `https://api.bilibili.com/x/web-interface/ranking/region?rid=${Number(tid) || this.rid}&day=7`,
+      headers: BILI_HEADERS,
+    })
+
+    const items = (data?.data as any[]) || []
     const list = items.map(parseVideoItem).filter((v: any) => v.id)
 
     return {
-      page,
-      pageCount: Math.ceil((data?.data?.page?.total || list.length) / 20) || 1,
-      total: data?.data?.page?.total || list.length,
+      page: 1,
+      pageCount: 1,
+      total: list.length,
       list,
     }
   }

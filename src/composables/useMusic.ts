@@ -8,9 +8,11 @@ let innerAudio: UniApp.InnerAudioContext | null = null
 function proxyAudioUrl(url: string): string {
   // #ifdef H5
   if (url.startsWith('http://') || url.startsWith('https://')) {
-    // Audio stream also needs proxy to bypass CORS in H5
+    // Audio stream also needs proxy to bypass CORS in H5.
+    // 与 http.ts 的 proxyUrl 保持一致：encodeURIComponent 编码，
+    // 否则 URL 里的 ?&# 等字符会被浏览器/proxy 当成 query 或截断。
     if (!url.includes('localhost') && !url.includes('127.0.0.1'))
-      return `/__proxy/${url}`
+      return `/__proxy/${encodeURIComponent(url)}`
   }
   // #endif
   // #ifndef H5

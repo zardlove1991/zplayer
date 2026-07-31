@@ -40,8 +40,14 @@ function corsProxyPlugin(): Plugin {
             Object.entries(req.headers as Record<string, string>)
               .filter(([k]) => !['host', 'connection', 'cookie', 'origin', 'referer', 'accept-encoding'].includes(k)),
           )
-          // Bilibili CDN requires specific Referer and User-Agent
-          if (targetUrl.includes('bilivideo.com') || targetUrl.includes('akamaized.net')) {
+          // Bilibili UGC 音视频流 CDN 强校验 Referer，缺则 403。
+          // CDN 域名极分散（bilivideo.com/.cn、mcdn.bilivideo.cn、mountaintoys.cn、akamaized.net
+          // 等各种第三方边缘节点），靠域名白名单永远列不全；改用 path 特征 /upgcxcode/
+          // （b 站 UGC 流专属路径，多年稳定）做主判定，bilivideo.* / akamaized 兜底。
+          if (targetUrl.includes('/upgcxcode/')
+            || targetUrl.includes('bilivideo.com')
+            || targetUrl.includes('bilivideo.cn')
+            || targetUrl.includes('akamaized.net')) {
             forwardHeaders['Referer'] = 'https://www.bilibili.com'
             forwardHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
