@@ -30,7 +30,7 @@ function goDetail(id: string) {
 .film-card {
   display: flex;
   flex-direction: column;
-  border-radius: 12rpx;
+  border-radius: 16rpx;
   overflow: hidden;
   background: var(--zy-bg-card);
   transition: transform 0.15s;
@@ -88,7 +88,7 @@ function goDetail(id: string) {
 }
 
 .info {
-  padding: 10rpx 12rpx 14rpx;
+  padding: 12rpx 14rpx 16rpx;
 }
 
 .name {
@@ -99,7 +99,7 @@ function goDetail(id: string) {
   font-size: 24rpx;
   font-weight: 500;
   color: var(--zy-text);
-  line-height: 1.35;
+  line-height: 1.4;
 }
 </style>
 

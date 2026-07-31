@@ -323,8 +323,8 @@ onMounted(() => {
 .film-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 16rpx;
-  padding: 16rpx 28rpx;
+  gap: 20rpx;
+  padding: 20rpx 28rpx;
 }
 
 /* Skeleton */
@@ -338,7 +338,7 @@ onMounted(() => {
 .skeleton-card {
   display: flex;
   flex-direction: column;
-  border-radius: 12rpx;
+  border-radius: 16rpx;
   overflow: hidden;
   background: var(--zy-bg-card);
 }
@@ -385,15 +385,6 @@ onMounted(() => {
 .empty-icon-wrap {
   position: relative;
   margin-bottom: 32rpx;
-
-  &::after {
-    content: '';
-    position: absolute;
-    inset: -20rpx;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--zy-accent) 15%, transparent);
-    filter: blur(20rpx);
-  }
 }
 
 .empty-title {
@@ -411,7 +402,7 @@ onMounted(() => {
 
 .empty-action {
   padding: 20rpx 64rpx;
-  background: var(--zy-accent);
+  background: var(--zy-accent-darker);
   border-radius: 48rpx;
 }
 
