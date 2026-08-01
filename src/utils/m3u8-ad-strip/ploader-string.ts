@@ -126,10 +126,11 @@ export function buildPLoaderString(proxyPrefix: string): string {
       return lines.map(rewriteUri).join('\\n')
     }
     // 广告注入器时长模式 (与 index.ts::AD_PATTERNS 保持一致, 改那边同步改这里)
+    // 匹配只用前 3 段签名 (4.87/3.33/6.37), 实际 strip 整块 blockLen=5 段 (ffzy 广告块 ~5 段)。
     // AD_PATTERNS[1] (量子资源) 是动态 run-length 模式, 不在此数组里硬编码,
     // 在主循环后单独处理 (见下方 detectQuantumAdBlocks 段)。
     var AD_PATTERNS = [
-      { pattern: [4.87, 3.33, 6.37, 1.73, 3.33], tolerance: 0.15 }
+      { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 }
     ]
     // 找所有 EXTINF 行索引
     var extinfIdx = []
@@ -148,6 +149,7 @@ export function buildPLoaderString(proxyPrefix: string): string {
     for (var pi = 0; pi < AD_PATTERNS.length; pi++) {
       var pat = AD_PATTERNS[pi].pattern
       var TOL = AD_PATTERNS[pi].tolerance
+      var BLK = AD_PATTERNS[pi].blockLen
       for (var i = 0; i <= extinfIdx.length - pat.length; i++) {
         if (stripSet[extinfIdx[i]]) continue  // 已 strip, 跳过
         var durs = []
@@ -159,12 +161,14 @@ export function buildPLoaderString(proxyPrefix: string): string {
           if (Math.abs(durs[jj] - pat[jj]) >= TOL) { match = false; break }
         }
         if (match) {
-          for (var k = 0; k < pat.length; k++) {
-            stripSet[extinfIdx[i + k]] = true       // EXTINF 行
-            stripSet[extinfIdx[i + k] + 1] = true   // segment URL 行 (HLS: EXTINF 紧跟 URL)
+          // 命中签名: strip 整个广告块 (BLK 段), 不只是 pat.length 段
+          var endK = Math.min(i + BLK, extinfIdx.length)
+          for (var k = i; k < endK; k++) {
+            stripSet[extinfIdx[k]] = true       // EXTINF 行
+            stripSet[extinfIdx[k] + 1] = true   // segment URL 行 (HLS: EXTINF 紧跟 URL)
           }
-          strippedTotal += pat.length
-          i += pat.length - 1  // 跳过已匹配, 避免重叠
+          strippedTotal += (endK - i)
+          i = endK - 1  // 跳过已 strip, 避免重叠
         }
       }
     }
@@ -202,6 +206,33 @@ export function buildPLoaderString(proxyPrefix: string): string {
       console.log('[' + logTag + '] removed ' + strippedTotal + ' ad segments from ' + short)
     } else {
       console.warn('[' + logTag + '] 0 segments matched AD_PATTERNS on ' + hostname + ', possible pattern drift')
+      // 白名单域 0 命中现场留档 (pLoader 跑在 webview 看不到父页 uni, 只能裸 localStorage,
+      // 见 utils/index.ts::recordStripMiss 注释。失败静默吞, 留档绝不影响播放)。
+      // 注意: 本块在 IIFE 字符串内 (外层 template literal), 不能用反引号 (会闭合外层),
+      // 不能 import, 一切自包含。
+      if (isAdCdn(hostname)) {
+        try {
+          var entry = {
+            t: Date.now(),
+            baseUrl: baseUrl.slice(0, 256),
+            hostname: hostname,
+            durs: extinfDurs.slice(0, 400)
+          }
+          var key = '__m3u8_strip_miss_log__'
+          var log = []
+          if (typeof localStorage !== 'undefined') {
+            try {
+              var raw = localStorage.getItem(key)
+              if (raw) log = JSON.parse(raw) || []
+            } catch (e) {}
+            log.unshift(entry)
+            if (log.length > 20) log = log.slice(0, 20)
+            try { localStorage.setItem(key, JSON.stringify(log)) } catch (e2) {}
+          }
+        } catch (e3) {
+          // 留档尽力而为, 任何意外都不影响播放
+        }
+      }
     }
     return out.join('\\n')
   }

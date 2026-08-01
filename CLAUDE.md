@@ -586,3 +586,63 @@ node -e 'const s=require("fs").readFileSync("/tmp/v.m3u8","utf-8").split("\n").f
 ```
 
 **示例 case**（2026-07-23）：用户报改造后 ffzy 广告"删多了 + 快进 404"。curl variant 发现 52 个 DISC，奇偶区间段数分布几乎相同（都 5 段为主），证明 DISC 是分段不是广告。定位唯一真广告（seg#89-93，时长 4.87/3.33/6.37/1.73/3.33，6 分钟处）。改时长匹配后精确 strip 5 段，视频完整。详见 `docs/PLAYER-ADSTRIP-UNIFY-SPEC.md` §12 + memory `project-m3u8-adstrip-duration-pattern`。
+
+### ffzy 广告块尾部跨域漂移：前 3 段签名稳、后 2 段漂，只用前 3 段做判据（2026-08-01）
+
+**症状**：用户贴 `vip.ffzy-play9.com` 某剧 `mixed.m3u8`，报"广告过滤完全失效 / 广告去多了"。直觉怀疑是 commit `227b1b9`（2026-07-29 量子资源适配）改坏了 ffzy 的过滤逻辑。
+
+**真因（不是 commit 改坏了）**：这条 URL 广告块 seg#89–93 实测时长 `4.867/3.333/6.367/2.100/2.967`。前 3 段与上面 2026-07-23 记录的旧 pattern `[4.87,3.33,6.37,1.73,3.33]` **完全一致**，但**第 4/5 段漂移**：旧 `1.73/3.33` → 新 `2.10/2.97`，差 0.36 > 容差 0.15 → 旧 5 段 `pattern.every(... < tolerance)` 直接 0 命中 → 广告照播。
+
+**为什么不是 commit `227b1b9` 回归**（`git show 227b1b9 -- src/utils/m3u8-ad-strip/index.ts` 验过）：
+- 那次 diff **纯新增**了量子资源的 `run-length + transition` 动态检测段（放在 ffzy `AD_PATTERNS[0]` 扫描之后独立跑），对 ffzy pattern `[4.87,3.33,6.37,1.73,3.33]` 一字没改。
+- `ploader-string.ts` 同样只新增、不动旧块。
+- 在这条 URL 上把 `227b1b9^`（旧）和 `227b1b9`（新）的 ffzy 算法都跑一遍，**两版 0 命中结果完全相同**。是这个具体源的尾部恰好漂到 pattern 外了，看起来像"刚改完就失效"。
+
+**DISC 语义又变了**（本例跟 2026-07-23 相反）：这条 URL 全文件只有 3 个 DISC，seg#88 后、seg#93 后正好包夹广告块 seg#89–93 → **本例 DISC 是成对包夹广告**。但仍然**不能靠 DISC 配对**判广告——不同 ffzy 源 DISC 语义不同（feifei-kan 成对包夹 / ffzy 此处均匀分段 / 这里又成对），按时长模式匹配仍是唯一可移植判据。
+
+**修复**：把"是否广告"的判据从"5 段全中"改成"**前 3 段签名命中**（`4.87/3.33/6.37`，跨 ffzy 域稳定）+ 命中后 strip 整块 5 段"。`blockLen` 与"是否命中"分离：
+
+```ts
+// src/utils/m3u8-ad-strip/index.ts :: AD_PATTERNS[0]
+const AD_PATTERNS = [
+  // 匹配只用前 3 段时长签名, 实际 strip 整块 blockLen=5 段 (ffzy 广告块 ~5 段 / ~20s)
+  { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 },
+]
+// 主循环: 命中后 end = Math.min(i + blockLen, extinfIdx.length), strip [i, end), i = end - 1
+```
+
+**三处必须同步改**（CLAUDE.md 反复强调的约定）：
+- `src/utils/m3u8-ad-strip/index.ts` —— pattern + 主循环 + 注释
+- `src/utils/m3u8-ad-strip/ploader-string.ts` —— IIFE 内联副本（不 import index.ts，hls.js pLoader 跑在 renderjs webview 看不到父模块），算法必须手抄一致
+- `vite.config.ts::rewriteM3U8Text` —— **不需要改**，它 `import { stripM3u8Ads }` 复用 index.ts
+
+**验证流程**（改完必跑）：
+1. curl 你那条 variant → 确认拿到的 m3u8 是真广告源
+2. node 跑算法：`extinf 274 → 269`（删正好 5 段）、`DISC 3 全保留`、`ENDLIST 保留`、总时长 `1097s → 1078s`（-19.6s ≈ 一个广告块）
+3. `npx tsx` eval `buildPLoaderString('/__proxy/')` IIFE + 桩 XHR：日志 `[pLoader] removed 5 ad segments from mixed.m3u8` + `extinf 269 / DISC 3 / ENDLIST true`
+4. **只看 `removed N` 日志不够**——DISC 配对误删也会"删得很热闹"但删的是正常 segment。必须对 ts URL 域分布 + 实际播放确认。
+
+**诊断命令**（贴新 ffzy 域失效时跑）：
+
+```bash
+# 1. curl variant 拿真 m3u8
+curl -s "<variant url>" -o /tmp/v.m3u8
+# 2. 看广告块前 3 段签名是不是仍是 4.87/3.33/6.37；后 2 段漂到哪
+node -e 'const s=require("fs").readFileSync("/tmp/v.m3u8","utf-8").split("\n").filter(l=>/^#EXTINF:/.test(l.trim())).map(l=>parseFloat(l.trim().match(/#EXTINF:([0-9.]+)/)[1]));for(let i=0;i<=s.length-5;i++){const d=s.slice(i,i+5);if(Math.abs(d[0]-4.87)<.15&&Math.abs(d[1]-3.33)<.15&&Math.abs(d[2]-6.37)<.15)console.log("广告候选 seg#"+i+": "+d.map(x=>+x.toFixed(3)).join("/"))}'
+# 3. 直接调 stripM3u8Ads 看 strip 数
+node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{const t=require("fs").readFileSync("/tmp/v.m3u8","utf-8");const o=stripM3u8Ads(t,{baseUrl:"https://vip.ffzy-play9.com/x/mixed.m3u8",hostname:"vip.ffzy-play9.com",rewriteUri:l=>l});console.log("extinf", (t.match(/^#EXTINF:/gm)||[]).length, "->", (o.match(/^#EXTINF:/gm)||[]).length, "DISC", (o.match(/#EXT-X-DISCONTINUITY/g)||[]).length, "ENDLIST", /#EXT-X-ENDLIST/.test(o))})'
+```
+
+**示例 case**（2026-08-01）：用户贴 `vip.ffzy-play9.com/20230104/32915_2fb357b7/2000k/hls/mixed.m3u8?sign=...`，报广告过滤失效 + 怀疑量子 commit。curl 发现广告块 seg#89–93 时长 `4.867/3.333/6.367/2.100/2.967`：前 3 段与老 pattern 一致、后 2 段从 `1.73/3.33` 漂到 `2.10/2.97`（差 0.36 > 容差），老 5 段 pattern 0 命中。改"前 3 段签名 + blockLen=5 strip 整块"后，命中 seg#89、strip 正好 5 段、DISC 3 全保留、ENDLIST 保留、总时长 -19.6s。详见 memory `ffzy-ad-tail-drift`。
+
+**关键教训**：
+1. ffzy 广告注入器**跨域不共享尾部时长**——前 3 段（4.87/3.33/6.37）是注入器固有的切片结构特征稳定，第 4/5 段是内容相关时长会漂。判据只用前 3 段，尾部靠 `blockLen` 吞整块。
+2. 一遇 ffzy 某域"过滤失效"先 `git show` 怀疑的 commit 看到底改没改 ffzy pattern，再 curl variant 看尾部漂到哪——别先怀疑代码、先怀疑数据。
+3. 三处一致性（`index.ts` + `ploader-string.ts` + vite 复用）是硬约定，改一处漏另一处必出双端行为不一致的 phantom bug。
+
+**会复发 + 预防（2026-08-01 补）**：尾部漂移会持续发生（注入器会按地区/时段换广告素材，尾部时长跟着变），但**算法层已免疫**——判据只认前 3 段 bumper，不再依赖会漂的尾部。再加两道防线防"再次失效时排查跑空"：
+
+1. **回归样例双向锁死**（`scripts/verify-ploader-parity.mjs`）：旧尾部 `1.73/3.33` + play9 实测漂移尾部 `2.10/2.97` 两个样本都进回归，将来改算法时若任一尾部失配 → 一致性脚本立刻 fail（`pnpm` 无脚本别名，直接 `node scripts/verify-ploader-parity.mjs` 跑）。还有一条"漂移尾部 + 跨 DISC"样例防 `blockLen` 越界 `end=` 兜底回归。
+
+2. **0-命中现场留档**（`index.ts::recordStripMiss` + `ploader-string.ts` IIFE 内同名逻辑）：白名单域跑出 0 段 = 大概率又漂了。自动把 `{baseUrl, hostname, extinfDurs}` 环形存 20 条进 storage（`utils/index.ts` 走 `uni.setStorageSync`、pLoader 走裸 `localStorage` 因为 webview 看不到 `uni`）。下次同源失效直接 `readStripMissLog()` 看哪几段时长变了，不用等用户贴 URL。失败一律 `try/catch` 静默——留档是诊断辅助，绝不影响播放。
+   - 注意 ploader-string 的留档块**全用字符串拼接、零反引号**（IIFE 在外层 template literal 内，反引号会闭合外层，见上面 7-bug #6 坑），且不能 import（webview 看不见父模块），一切自包含。

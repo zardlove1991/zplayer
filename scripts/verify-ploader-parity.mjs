@@ -54,26 +54,43 @@ function ploaderStrip(text, hostname) {
 
 const seg = t => (t.match(/^[^\s#].*\.ts/gm) || []).length
 
-// 广告组合 4.87/3.33/6.37/1.73/3.33 (CLAUDE.md 实测的广告注入器时长)
-const AD = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXTINF:1.733,\nseg-ad4.ts\n#EXTINF:3.333,\nseg-ad5.ts\n'
+// 广告前 3 段签名 4.87/3.33/6.37 跨 ffzy 域稳定 (注入器固有的 bumper 结构),
+// 后 2 段是真正会换的广告素材 → 漂。所以判据只用前 3 段, blockLen=5 吞整块。
+// 两个尾部样本同时进回归, 锁定"尾部漂移不影响命中"。
+// 旧尾部 (1.73/3.33): CLAUDE.md 2026-07-23 记录的样本
+const AD_OLD_TAIL = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXTINF:1.733,\nseg-ad4.ts\n#EXTINF:3.333,\nseg-ad5.ts\n'
+// 漂移尾部 (2.10/2.97): vip.ffzy-play9.com 实测 2026-08-01, seg#89-93
+const AD_DRIFT_TAIL = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXTINF:2.100,\nseg-ad4.ts\n#EXTINF:2.967,\nseg-ad5.ts\n'
 
 const samples = [
   {
-    name: 'ffzy 含广告 (应 strip 5)',
+    name: 'ffzy 含广告 旧尾部 1.73/3.33 (应 strip 5)',
     hostname: 'vip.ffzy-plays.com',
-    text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD + '#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_OLD_TAIL + '#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 5,
   },
   {
-    name: 'feifei 含广告 (应 strip 5, 跨 DISC)',
+    name: 'ffzy 含广告 漂移尾部 2.10/2.97 (应 strip 5, play9 实测)',
+    hostname: 'vip.ffzy-play9.com',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_DRIFT_TAIL + '#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 5,
+  },
+  {
+    name: 'feifei 含广告 旧尾部 (应 strip 5, 跨 DISC)',
     hostname: 'feifei-kan.com',
     text: '#EXTM3U\n#EXT-X-DISCONTINUITY\n#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:1.733,\nseg-ad4.ts\n#EXTINF:3.333,\nseg-ad5.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg1.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 5,
   },
   {
+    name: 'ffzy 漂移尾部 跨 DISC (应 strip 5, 防 endIdx 越界)',
+    hostname: 'vip.ffzy-play9.com',
+    text: '#EXTM3U\n#EXT-X-DISCONTINUITY\n#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2.100,\nseg-ad4.ts\n#EXTINF:2.967,\nseg-ad5.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg1.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 5,
+  },
+  {
     name: '非 ad-CDN (应 strip 0, 不 warn)',
     hostname: 'example.com',
-    text: '#EXTM3U\n' + AD + '#EXT-X-ENDLIST\n',
+    text: '#EXTM3U\n' + AD_OLD_TAIL + '#EXT-X-ENDLIST\n',
     expectStrip: 0,
   },
   {

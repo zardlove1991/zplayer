@@ -1,8 +1,12 @@
 /**
  * m3u8 ad-strip + URI rewrite 工具
  *
- * 与 vite.config.ts::rewriteM3U8Text 算法保持一致(都是"两个 DISCONTINUITY
- * 中间段 + 5 段白名单 + 60s 时长上限"),改这里记得改那边。
+ * 与 vite.config.ts::rewriteM3U8Text (经 import 复用本函数) + ploader-string.ts
+ * (内联算法副本, 改这里记得同步改) 算法保持一致。
+ *
+ * 匹配策略: 广告块前三段时长签名 (4.87/3.33/6.37, ffzy 系跨域稳定) 命中后 strip 整个
+ * 广告块 (blockLen 段)。尾部时长会漂移 (1.73/3.33 vs 2.10/2.97), 不作为判据。
+ * 量子资源系列改用 run-length + transition 动态检测 (见 AD_PATTERNS[1])。
  *
  * 用于客户端 m3u8 预处理 (Plan C): 父组件拿到 m3u8 文本后, 调本函数去广告段 +
  * 重写 URI, 把结果打包成 Blob URL (H5) 或本地文件 (APP) 喂给 hls.js。
@@ -65,10 +69,13 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
 
   // 广告注入器时长模式 (按广告注入器特征逐个枚举, 时长组合是唯一可靠特征)。
   //
-  // AD_PATTERNS[0]: feifei / ffzy (共享一个注入器) —— 实测 4.87/3.33/6.37/1.73/3.33, ~20s。
-  //   ffzy 的 DISCONTINUITY 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告;
-  //   广告还可能跨多个 DISC (注入器在广告中间插 DISC 分段)。DISC 配对会误删正常
-  //   segment, 必须按时长模式精确匹配。
+  // AD_PATTERNS[0]: feifei / ffzy (共享一个注入器) —— 广告块 ~20s, 前三段签名
+  //   4.87/3.33/6.37 跨多个 ffzy 域稳定 (feifei-kan.com / ffzy-play9.com ...);
+  //   第四/五段时长会漂移 —— 早期实测 1.73/3.33, 同一 vip.ffzy-play9.com 的另一剧实测
+  //   2.10/2.97 (2026-08-01). 故只用前三段做"是否广告"判定, 实际 strip 的块长度由
+  //   blockLen (5) 单独给, 与 ffzy "~5 段一个 DISC 段" 的分段粒度一致。
+  //   ffzy 的 DISCONTINUITY 是均匀分段标记, 不是成对包夹广告; 广告可能跨多个 DISC
+  //   (注入器在广告中间插 DISC 分段)。DISC 配对会误删正常 segment, 必须按时长模式精确匹配。
   //
   // AD_PATTERNS[1] (量子资源, 参数化广告注入器): 硬编码长度不可靠 —— v.cdnlz22.com
   //   实测 6 段, vip1.lz-cdn1.com 实测 5/6/7/8/14/17/50 段都出现。所以改用"run-length
@@ -83,8 +90,10 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   //       连续 (aef2af8bab8000XXX) —— URL 不能作为判广告信号, 必须纯靠时长。
   //   正常段连续 4.000s run 实测最长 4 (实测 vip1.lz-cdn1: seg#27-29 3 段、seg#70-73
   //   4 段, 都不会触发 ≥ 5 阈值)。
-  const AD_PATTERNS: { pattern: number[], tolerance: number }[] = [
-    { pattern: [4.87, 3.33, 6.37, 1.73, 3.33], tolerance: 0.15 },
+  const AD_PATTERNS: { pattern: number[], tolerance: number, blockLen: number }[] = [
+    // 匹配只用前 3 段时长签名 (4.87/3.33/6.37), 实际 strip 整块 blockLen=5 段
+    // (ffzy 广告块固定 ~5 段 / ~20s)。blockLen >= pattern.length 必须成立。
+    { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 },
     // AD_PATTERNS[1] 是动态 run-length 模式, 不在此数组里硬编码, 在主循环中单独处理
     // (见 detectQuantumAdBlocks)。pattern 数组仅占位, length 字段在 detectQuantumAdBlocks
     // 里用 AD_RUN_MIN_LENGTH 替代。
@@ -104,12 +113,13 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   }
 
   // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
-  // 对每个 PATTERN 各扫一遍: PATTERN 1 (feifei/ffzy 5 段) 容差 0.15。AD_PATTERNS[1] (量子资源)
-  // 改用 detectQuantumAdBlocks 动态 run-length 检测。stripSet 去重防重叠匹配。
+  // 对每个 PATTERN 各扫一遍: PATTERN[0] (feifei/ffzy 前 3 段签名) 容差 0.15, strip 整块 blockLen 段
+  // (ffzy 广告块 ~5 段)。AD_PATTERNS[1] (量子资源) 改用 detectQuantumAdBlocks 动态 run-length 检测。
+  // stripSet 去重防重叠匹配。blockLen 不可越界: 超过剩余段数则只 strip 到末尾 (extinfIdx 末段无 URL 表象)。
   const stripSet = new Set<number>()
   let strippedTotal = 0
   for (let patIdx = 0; patIdx < AD_PATTERNS.length; patIdx++) {
-    const { pattern, tolerance } = AD_PATTERNS[patIdx]
+    const { pattern, tolerance, blockLen } = AD_PATTERNS[patIdx]
     for (let i = 0; i <= extinfIdx.length - pattern.length; i++) {
       if (stripSet.has(extinfIdx[i])) continue
       const durs: number[] = []
@@ -117,13 +127,14 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
         durs.push(extinfDurs[i + j])
       }
       if (pattern.every((d, j) => Math.abs(durs[j] - d) < tolerance)) {
-        const endIdx = i + pattern.length - 1
-        for (let j = 0; j < pattern.length; j++) {
-          stripSet.add(extinfIdx[i + j])
-          stripSet.add(extinfIdx[i + j] + 1)
+        // 命中签名: strip 整个广告块 (blockLen 段), 不只是 pattern.length 段
+        const end = Math.min(i + blockLen, extinfIdx.length)
+        for (let k = i; k < end; k++) {
+          stripSet.add(extinfIdx[k])
+          stripSet.add(extinfIdx[k] + 1)
         }
-        strippedTotal += pattern.length
-        i += pattern.length - 1
+        strippedTotal += (end - i)
+        i = end - 1  // 跳过已 strip, 避免重叠匹配
       }
     }
   }
@@ -179,9 +190,78 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
     console.log(`[${logTag}] removed ${strippedTotal} ad segments from ${short}`)
   } else {
     console.warn(`[${logTag}] 0 segments matched AD_PATTERNS on ${hostname}, possible pattern drift — update AD_PATTERNS if ads reappear`)
+    // 白名单域 0 命中 = 大概率又是尾部漂移了 (见 memory ffzy-ad-tail-drift)。把现场
+    // (baseUrl + hostname + extinf 时长列表) 环形存进 storage, 下次离线复现不用再依赖
+    // 用户贴 URL。非白名单域本来就 0 命中 (走纯 URI 重写), 留档无意义, 跳过。
+    if (isAdCdn(hostname)) {
+      recordStripMiss(baseUrl, hostname, extinfDurs)
+    }
   }
 
   return out.join('\n')
+}
+
+/**
+ * 白名单域 0 命中现场留档: 存 baseUrl + hostname + extinf 时长列表 (不存全文, 几 KB 够诊断),
+ * 环形保留最近 20 条。下次遇到同源失效直接离线看哪几段时长变了, 不用等用户贴 URL。
+ *
+ * 用 uni.getStorageSync/setStorageSync (跨 H5/APP), 失败静默吞 —— 留档是诊断辅助,
+ * 绝不能抛错影响播放。key 与 utils/cache.ts::CACHE_STORAGE_KEYS 体系独立 (诊断专用)。
+ */
+const STRIP_MISS_KEY = '__m3u8_strip_miss_log__'
+const STRIP_MISS_MAX = 20
+
+function recordStripMiss(baseUrl: string, hostname: string, extinfDurs: number[]): void {
+  try {
+    const entry = {
+      t: Date.now(),
+      baseUrl: baseUrl.slice(0, 256),
+      hostname,
+      durs: extinfDurs.slice(0, 400), // 上限防超长 m3u8 撑爆 storage
+    }
+    let log: any[] = []
+    try {
+      const raw = uni.getStorageSync(STRIP_MISS_KEY)
+      if (Array.isArray(raw)) log = raw
+    }
+    catch {
+      // 读失败当空 log
+    }
+    log.unshift(entry)
+    if (log.length > STRIP_MISS_MAX) log = log.slice(0, STRIP_MISS_MAX)
+    try {
+      uni.setStorageSync(STRIP_MISS_KEY, log)
+    }
+    catch {
+      // 写失败 (storage 满 / 权限) 忽略, 留档本就是尽力而为
+    }
+  }
+  catch {
+    // 任何意外都不影响播放主流程
+  }
+}
+
+/**
+ * 读 0-命中现场日志 (诊断页 / 排查时用)。返回最近 N 条, 新的在前面。
+ */
+export function readStripMissLog(): any[] {
+  try {
+    const raw = uni.getStorageSync(STRIP_MISS_KEY)
+    return Array.isArray(raw) ? raw : []
+  }
+  catch {
+    return []
+  }
+}
+
+/** 清空现场日志。 */
+export function clearStripMissLog(): void {
+  try {
+    uni.removeStorageSync(STRIP_MISS_KEY)
+  }
+  catch {
+    // 忽略
+  }
 }
 
 /**
