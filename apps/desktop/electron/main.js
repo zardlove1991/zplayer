@@ -71,9 +71,17 @@ function setupCorsBypass() {
     callback({ requestHeaders: headers })
   })
 
-  // 入站响应：注入 CORS 头，让 renderer fetch 不被拦截
+  // 入站响应：注入 CORS 头，让 renderer fetch 不被拦截。
+  // 必须先按大小写不敏感删掉上游已有的 CORS 头再注入单一值——
+  // 否则上游自带 Access-Control-Allow-Origin 时两个键并存，浏览器收到
+  // '*, *, *' 多值 → 直接 CORS 拒绝（"multiple values, but only one is allowed"）。
   session.defaultSession.webRequest.onHeadersReceived(filter, (details, callback) => {
     const responseHeaders = details.responseHeaders || {}
+    for (const key of Object.keys(responseHeaders)) {
+      if (key.toLowerCase().startsWith('access-control-')) {
+        delete responseHeaders[key]
+      }
+    }
     responseHeaders['access-control-allow-origin'] = ['*']
     responseHeaders['access-control-allow-methods'] = ['*']
     responseHeaders['access-control-allow-headers'] = ['*']

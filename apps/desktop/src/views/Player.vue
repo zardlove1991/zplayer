@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Hls from 'hls.js'
+import { NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
+import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@/stores/history'
 import { usePlayerStore } from '@/stores/player'
 import { useSiteStore } from '@/stores/site'
@@ -17,6 +19,7 @@ import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
 const adStripLoader = createAdStripLoader()
 
 const route = useRoute()
+const router = useRouter()
 const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
@@ -264,6 +267,17 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
 <template>
   <div class="player-page -no-drag">
     <div class="player-layout">
+      <!-- 面包屑：首页 / 片名（回详情）/ 当前集 -->
+      <n-breadcrumb class="breadcrumb">
+        <n-breadcrumb-item @click="router.push('/')">
+          <n-icon :component="Home" /> 首页
+        </n-breadcrumb-item>
+        <n-breadcrumb-item v-if="filmId" @click="router.push(`/detail/${filmId}`)">
+          <n-icon :component="Videocam" /> {{ filmName || '详情' }}
+        </n-breadcrumb-item>
+        <n-breadcrumb-item>{{ getEpisodeName(currentIndex) }}</n-breadcrumb-item>
+      </n-breadcrumb>
+
       <!-- 播放器：video 始终渲染（v-if 会延迟挂载导致 initPlayer 找不到 ref → 死锁转圈） -->
       <div class="dp-wrap">
         <video ref="videoEl" class="video-el" controls playsinline preload="auto"></video>
@@ -328,6 +342,10 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
 <style scoped>
 .player-page { padding: 24px; }
 .player-layout { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+/* 面包屑 */
+.breadcrumb { margin-bottom: 0; }
+.breadcrumb :deep(.n-breadcrumb-item__link) { cursor: pointer; }
 
 /* 播放器容器：相对定位 + 覆盖层绝对定位 */
 .dp-wrap {

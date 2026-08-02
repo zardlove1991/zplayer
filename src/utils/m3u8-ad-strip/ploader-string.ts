@@ -110,11 +110,12 @@ export function buildPLoaderString(proxyPrefix: string): string {
     if (PROXY_PREFIX && t.indexOf(PROXY_PREFIX) === 0) return t
     return proxyWrap(resolveRelativeUrl(t, baseUrl))
   }
-  // stripM3u8Ads: 按广告时长模式精确匹配 strip。两个 pattern:
-//   1. feifei/ffzy 5 段 [4.87,3.33,6.37,1.73,3.33] 容差 0.15
-//   2. cdnlz22 量子资源 6 段精确 [4,4,4,4,4,4] 容差 0.01
+  // stripM3u8Ads: 按广告时长模式精确匹配 strip。三个 pattern:
+//   1. feifei/ffzy 5 段 [4.87,3.33,6.37] 前 3 段签名 + blockLen=5, 容差 0.15
+//   2. ffzy-online6 系 4 段 [6.96,3.76,2.80] 前 3 段签名 + blockLen=4, 容差 0.15
+//   3. cdnlz22 量子资源动态 run-length (不硬编码, 主循环后单独处理)
 // ffzy 的 DISC 是均匀分段标记 (每 ~5 段一个), 不是成对包夹广告 —— DISC 配对会误删正常
-  // segment。只能按时长模式匹配。
+  // segment。只能按时长模式匹配。ffzy-online6 的 DISC 才是成对包夹 (4 段广告块)。
   // 算法幂等: strip 掉的段不会再出现, 再过一次 no-op。H5 dev (vite proxy) + pLoader 双重安全。
   function stripM3u8Ads(text, opts) {
     var baseUrl = opts.baseUrl
@@ -126,11 +127,14 @@ export function buildPLoaderString(proxyPrefix: string): string {
       return lines.map(rewriteUri).join('\\n')
     }
     // 广告注入器时长模式 (与 index.ts::AD_PATTERNS 保持一致, 改那边同步改这里)
-    // 匹配只用前 3 段签名 (4.87/3.33/6.37), 实际 strip 整块 blockLen=5 段 (ffzy 广告块 ~5 段)。
-    // AD_PATTERNS[1] (量子资源) 是动态 run-length 模式, 不在此数组里硬编码,
+    // 匹配只用前 3 段签名, 实际 strip 整块 blockLen 段:
+    //   [0] feifei/ffzy: 4.87/3.33/6.37, blockLen=5 (广告块 ~5 段 / ~20s)
+    //   [1] ffzy-online6 系: 6.96/3.76/2.80, blockLen=4 (4 段块 ~17.4s, DISC 成对包夹)
+    // 量子资源 (cdnlz / lz-cdn) 是动态 run-length 模式, 不在此数组里硬编码,
     // 在主循环后单独处理 (见下方 detectQuantumAdBlocks 段)。
     var AD_PATTERNS = [
-      { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 }
+      { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 },
+      { pattern: [6.96, 3.76, 2.80], tolerance: 0.15, blockLen: 4 }
     ]
     // 找所有 EXTINF 行索引
     var extinfIdx = []

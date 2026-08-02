@@ -61,6 +61,9 @@ const seg = t => (t.match(/^[^\s#].*\.ts/gm) || []).length
 const AD_OLD_TAIL = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXTINF:1.733,\nseg-ad4.ts\n#EXTINF:3.333,\nseg-ad5.ts\n'
 // 漂移尾部 (2.10/2.97): vip.ffzy-play9.com 实测 2026-08-01, seg#89-93
 const AD_DRIFT_TAIL = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXTINF:2.100,\nseg-ad4.ts\n#EXTINF:2.967,\nseg-ad5.ts\n'
+// ffzy-online6 系 4 段广告块: super.ffzy-online6.com 实测 2026-08-02 (seg#419-422 / #1428-1431
+// 两个相同块, DISC 成对包夹, 前 3 段签名 6.96/3.76/2.80, blockLen=4)
+const AD_ONLINE6 = '#EXTINF:6.960,\nseg-ad1.ts\n#EXTINF:3.760,\nseg-ad2.ts\n#EXTINF:2.800,\nseg-ad3.ts\n#EXTINF:3.840,\nseg-ad4.ts\n'
 
 const samples = [
   {
@@ -74,6 +77,12 @@ const samples = [
     hostname: 'vip.ffzy-play9.com',
     text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_DRIFT_TAIL + '#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 5,
+  },
+  {
+    name: 'ffzy-online6 4 段广告块 (应 strip 4, online6 实测)',
+    hostname: 'super.ffzy-online6.com',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_ONLINE6 + '#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 4,
   },
   {
     name: 'feifei 含广告 旧尾部 (应 strip 5, 跨 DISC)',

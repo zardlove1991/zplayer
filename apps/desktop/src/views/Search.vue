@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NInput, NSpin, NEmpty } from 'naive-ui'
+import { NInput, NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
 import { useFilm } from '@/composables/useFilm'
 import { useSource } from '@/composables/useSource'
+
+defineOptions({ name: 'Search' })
 
 const router = useRouter()
 const route = useRoute()
@@ -19,24 +21,22 @@ const currentPage = ref(1)
 const hasMore = ref(true)
 const loadingMore = ref(false)
 
-async function doSearch(page = 1) {
+// 骨架屏占位数量（对齐 Home：auto-fill 网格，多出的在滚动容器内）
+const SKELETON_COUNT = 12
+
+async function doSearch(page = 1, append = false) {
   const q = keyword.value.trim()
   if (!q || !currentAdapter.value) return
-  if (page === 1) {
-    loading.value = true
-    searched.value = true
-    results.value = []
-  } else {
-    loadingMore.value = true
-  }
+  if (append) loadingMore.value = true
+  else { loading.value = true; searched.value = true; results.value = [] }
   try {
     const res = await search(q, page)
     if (res) {
       const list = res.list || []
-      if (page === 1) {
-        results.value = list
-      } else {
+      if (append) {
         results.value = [...results.value, ...list]
+      } else {
+        results.value = list
       }
       currentPage.value = res.page || page
       // 判断是否还有更多
@@ -45,11 +45,23 @@ async function doSearch(page = 1) {
       hasMore.value = false
     }
   } catch {
-    if (page === 1) results.value = []
+    if (!append) results.value = []
     hasMore.value = false
   } finally {
     loading.value = false
     loadingMore.value = false
+  }
+}
+
+// 无限滚动加载下一页（naive-ui NInfiniteScroll 的 @load 需返回 Promise）
+async function handleLoad() {
+  if (!hasMore.value) return Promise.reject()
+  if (loading.value) return Promise.resolve()
+  try {
+    await doSearch(currentPage.value + 1, true)
+    return hasMore.value ? Promise.resolve() : Promise.reject()
+  } catch (e) {
+    return Promise.reject()
   }
 }
 
@@ -58,28 +70,14 @@ function handleSearch() {
   if (q) router.replace({ path: '/search', query: { q } })
 }
 
-function loadMore() {
-  if (!loadingMore.value && hasMore.value) {
-    doSearch(currentPage.value + 1)
-  }
-}
-
-// 滚动到底部自动加载
-function onScroll(e: Event) {
-  const el = e.target as HTMLElement
-  if (el.scrollHeight - el.scrollTop - el.clientHeight < 100) {
-    loadMore()
-  }
-}
-
 watch(() => route.query.q, (q) => {
   if (q) { keyword.value = q as string; doSearch(1) }
 }, { immediate: true })
 </script>
 
 <template>
-  <div class="search -no-drag">
-    <div class="search-box">
+  <div class="search -no-drag h-full flex flex-col overflow-hidden">
+    <div class="search-box flex-shrink-0">
       <n-input
         v-model:value="keyword"
         placeholder="输入关键词搜索"
@@ -96,23 +94,41 @@ watch(() => route.query.q, (q) => {
     <div v-if="!currentAdapter" class="empty-tip">请先添加 CMS 源</div>
 
     <template v-else>
-      <div v-if="loading" class="flex justify-center py-10"><n-spin /></div>
+      <!-- 首屏骨架屏 -->
+      <div v-if="loading" class="scroll-area">
+        <div class="skeleton-grid">
+          <div v-for="i in SKELETON_COUNT" :key="i" class="skeleton-card">
+            <n-skeleton animated height="0" :sharp="false" style="padding-bottom: 150%;" class="skeleton-img" />
+            <n-skeleton animated text :repeat="2" class="skeleton-text" />
+          </div>
+        </div>
+      </div>
 
-      <template v-else-if="searched && results.length === 0">
-        <n-empty description="无搜索结果" class="mt-16">
-          <template #description>
-            <span style="color: var(--text-muted);">未找到「{{ keyword }}」相关影片</span>
-          </template>
-        </n-empty>
-      </template>
+      <!-- 空结果 -->
+      <n-empty v-else-if="searched && results.length === 0" class="mt-16">
+        <template #description>
+          <span style="color: var(--text-muted);">未找到「{{ keyword }}」相关影片</span>
+        </template>
+      </n-empty>
 
-      <div v-else-if="results.length > 0" class="results-area" @scroll="onScroll">
+      <!-- 无限滚动结果网格（n-infinite-scroll 内部自带滚动容器） -->
+      <n-infinite-scroll
+        v-else-if="results.length > 0"
+        class="scroll-area"
+        :distance="300"
+        @load="handleLoad"
+      >
         <div class="poster-grid">
           <VideoCard v-for="film in results" :key="`${film.id}_${film.name}`" :film="film" />
         </div>
-        <div v-if="loadingMore" class="load-more"><n-spin size="small" /></div>
-        <div v-else-if="!hasMore && results.length > 0" class="load-more">— 已经到底了 —</div>
-      </div>
+
+        <!-- 加载更多骨架屏 -->
+        <template #loading>
+          <div class="loading-more">
+            <n-skeleton v-for="i in SKELETON_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
+          </div>
+        </template>
+      </n-infinite-scroll>
 
       <div v-else class="empty-tip">输入关键词开始搜索</div>
     </template>
@@ -120,14 +136,57 @@ watch(() => route.query.q, (q) => {
 </template>
 
 <style scoped>
-.search { padding: 24px; height: 100%; display: flex; flex-direction: column; }
+.search { padding: 24px; }
 .search-box { margin-bottom: 20px; flex-shrink: 0; }
 .search-input { max-width: 560px; }
 .empty-tip { text-align: center; padding: 60px 0; font-size: 13px; color: var(--text-muted); }
 
-.results-area { flex: 1; overflow-y: auto; padding-right: 4px; }
-.poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 16px; }
-.load-more { text-align: center; padding: 20px 0; font-size: 12px; color: var(--text-muted); }
+/* === 滚动区（n-infinite-scroll 内部自带 NxScrollbar，只需撑满剩余高度） === */
+.scroll-area {
+  flex: 1;
+  min-height: 0;
+}
+
+/* === 海报网格（auto-fill 自适应，对齐 Home） === */
+.poster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 16px;
+}
+
+/* === 骨架屏（对齐 Home） === */
+.skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 16px;
+}
+.skeleton-card {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+.skeleton-img {
+  display: block;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.06);
+}
+.skeleton-text {
+  padding: 10px 12px 12px;
+}
+.skeleton-card :deep(.n-skeleton) {
+  background: rgba(255, 255, 255, 0.06);
+}
+.loading-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+  padding-bottom: 8px;
+}
+.loading-more :deep(.n-skeleton) {
+  background: rgba(255, 255, 255, 0.06);
+}
 
 .flex { display: flex; }
 .justify-center { justify-content: center; }

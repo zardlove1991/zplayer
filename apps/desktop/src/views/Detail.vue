@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NSpin, NEmpty } from 'naive-ui'
+import { NSpin, NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
+import { Home } from '@vicons/ionicons5'
 import { useFilm } from '@/composables/useFilm'
 import { useSiteStore } from '@/stores/site'
 import { useFavoriteStore } from '@/stores/favorite'
@@ -137,6 +138,14 @@ onMounted(loadDetail)
     <n-empty v-else-if="error || !detail" :description="error || '无数据'" class="mt-24" />
 
     <div v-else class="detail-content">
+      <!-- 面包屑 -->
+      <n-breadcrumb class="breadcrumb">
+        <n-breadcrumb-item @click="router.push('/')">
+          <n-icon :component="Home" /> 首页
+        </n-breadcrumb-item>
+        <n-breadcrumb-item>{{ detail.name }}</n-breadcrumb-item>
+      </n-breadcrumb>
+
       <!-- Hero -->
       <div class="hero">
         <div class="hero-body">
@@ -235,6 +244,10 @@ onMounted(loadDetail)
 .detail { padding: 24px; }
 .mt-24 { margin-top: 96px; }
 .detail-content { max-width: 1000px; margin: 0 auto; }
+
+/* 面包屑 */
+.breadcrumb { margin-bottom: 16px; }
+.breadcrumb :deep(.n-breadcrumb-item__link) { cursor: pointer; }
 
 /* Hero */
 .hero { margin-bottom: 16px; }

@@ -6,6 +6,19 @@ import { showToast } from '../uni-shim/ui'
 
 const siteStore = useSiteStore()
 
+// 类型 → 颜色/标签 映射（通道卡视觉）
+const TYPE_META: Record<string, { label: string, color: string }> = {
+  't0': { label: 'XML', color: '#38bdf8' },
+  't1': { label: 'JSON', color: '#34d399' },
+  't3-alist': { label: 'Alist', color: '#f59e0b' },
+  't3-appys-v2': { label: 'AppYS', color: '#a78bfa' },
+  't4-catvod': { label: 'CatVod', color: '#f472b6' },
+  't4-drpys': { label: 'DrpyS', color: '#22d3ee' },
+  't4-drpyjs0': { label: 'DrpyJS', color: '#2dd4bf' },
+  'bilibili': { label: 'B站', color: '#fb7185' },
+}
+const typeMeta = (t: string) => TYPE_META[t] || { label: t, color: 'var(--text-muted)' }
+
 // === 弹窗状态 ===
 const showAddModal = ref(false)
 const editingId = ref<string | null>(null)
@@ -227,7 +240,7 @@ const sites = computed(() => siteStore.sites)
     <div class="page-head">
       <div>
         <h1 class="page-title font-display">源管理</h1>
-        <p class="page-sub">管理你的 CMS 数据源</p>
+        <p class="page-sub">管理你的 CMS 数据通道</p>
       </div>
       <div class="flex gap-2">
         <button class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">导入默认</button>
@@ -245,22 +258,38 @@ const sites = computed(() => siteStore.sites)
       </template>
     </n-empty>
 
-    <!-- 源列表 -->
-    <div v-else class="card-list">
-      <div v-for="site in sites" :key="site.id" class="data-card">
-        <ns-switch :value="site.enabled" @update:value="toggleSite(site)" class="card-switch" />
-        <div class="card-body">
-          <div class="card-name-row">
+    <!-- 通道卡片网格 -->
+    <div v-else class="card-grid">
+      <div
+        v-for="(site, idx) in sites"
+        :key="site.id"
+        class="data-card"
+        :class="{ 'is-off': !site.enabled, 'is-current': site.id === siteStore.currentSiteId }"
+        :style="{ '--i': idx }"
+      >
+        <span class="type-bar" :style="{ background: typeMeta(site.type).color }"></span>
+
+        <div class="card-head">
+          <div class="card-title-row">
             <span class="card-name">{{ site.name }}</span>
+            <span class="type-badge" :style="{ color: typeMeta(site.type).color, borderColor: `color-mix(in srgb, ${typeMeta(site.type).color} 40%, transparent)`, background: `color-mix(in srgb, ${typeMeta(site.type).color} 12%, transparent)` }">
+              {{ typeMeta(site.type).label }}
+            </span>
             <span v-if="site.id === siteStore.currentSiteId" class="card-tag">当前</span>
           </div>
-          <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区' : site.url }}</div>
-          <div class="card-type">类型 · {{ site.type }}</div>
+          <ns-switch :value="site.enabled" @update:value="toggleSite(site)" size="small" class="card-switch" />
         </div>
-        <div class="card-actions">
-          <n-button size="small" tertiary :disabled="site.id === siteStore.currentSiteId" @click="setCurrent(site.id)">设为当前</n-button>
-          <n-button size="small" tertiary @click="openEdit(site)">编辑</n-button>
-          <n-button size="small" type="error" tertiary @click="removeSite(site.id)">删除</n-button>
+
+        <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区 · ' + (site.ext?.rid || '音乐') : site.url }}</div>
+
+        <div class="card-foot">
+          <span class="status-dot" :class="{ on: site.enabled }"></span>
+          <span class="status-text">{{ site.enabled ? '已启用' : '已停用' }}</span>
+          <div class="card-actions">
+            <n-button size="tiny" secondary :disabled="site.id === siteStore.currentSiteId" @click="setCurrent(site.id)">设为当前</n-button>
+            <n-button size="tiny" secondary @click="openEdit(site)">编辑</n-button>
+            <n-button size="tiny" type="error" secondary @click="removeSite(site.id)">删除</n-button>
+          </div>
         </div>
       </div>
     </div>
@@ -315,31 +344,117 @@ const sites = computed(() => siteStore.sites)
 
 <style scoped>
 .sources { padding: 24px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
-.page-title { font-size: 20px; font-weight: 700; color: var(--text-primary); margin: 0; letter-spacing: -0.02em; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 20px; }
+.page-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0; letter-spacing: -0.02em; }
 .page-sub { font-size: 12px; color: var(--text-muted); margin: 2px 0 0; }
 .mt-16 { margin-top: 64px; }
 
-.card-list { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+/* === 通道卡片网格 === */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+
 .data-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 14px;
+  background: linear-gradient(160deg, var(--bg-surface) 0%, var(--bg-elevated) 100%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  transition: transform 0.25s, box-shadow 0.25s, border-color 0.25s, opacity 0.25s;
+  animation: cardIn 0.4s ease both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.data-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  border-color: var(--border-hover);
+}
+.data-card.is-current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-glow), 0 6px 20px rgba(0,0,0,0.35);
+}
+.data-card.is-off { opacity: 0.62; }
+.data-card.is-off:hover { opacity: 0.85; }
+
+/* 左侧类型色条 */
+.type-bar {
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: 3px;
+  border-radius: 3px 0 0 3px;
+}
+
+/* 卡片头部 */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.card-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.type-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid;
+}
+.card-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.card-switch { flex-shrink: 0; }
+
+.card-url {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 4px;
+  border-left: 2px solid var(--border);
+}
+
+/* 卡片底部：状态 + 操作 */
+.card-foot {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
-.data-card:hover { border-color: var(--border-hover); box-shadow: var(--shadow-sm); }
-.card-switch { flex-shrink: 0; }
-.card-body { flex: 1; min-width: 0; }
-.card-name-row { display: flex; align-items: center; gap: 8px; }
-.card-name { font-size: 13px; font-weight: 500; color: var(--text-primary); }
-.card-tag { font-size: 10px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #fff; }
-.card-url { font-size: 11px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-type { font-size: 10px; color: var(--text-muted); margin-top: 2px; opacity: 0.6; }
-.card-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.status-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--text-disabled);
+  flex-shrink: 0;
+}
+.status-dot.on {
+  background: var(--success);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--success) 60%, transparent);
+  animation: pulse 2s ease infinite;
+}
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 4px color-mix(in srgb, var(--success) 40%, transparent); }
+  50% { box-shadow: 0 0 10px color-mix(in srgb, var(--success) 70%, transparent); }
+}
+.status-text { font-size: 11px; color: var(--text-muted); }
+.card-actions { margin-left: auto; display: flex; gap: 6px; flex-shrink: 0; }
 
 /* Form */
 .form-content { display: flex; flex-direction: column; gap: 14px; padding-top: 8px; }

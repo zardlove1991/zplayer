@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterView } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider, darkTheme } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -11,6 +11,10 @@ import { useThemeColor } from './composables/useThemeColor'
 import { useSettingStore } from '@/stores/setting'
 
 useThemeColor()
+
+const route = useRoute()
+// 底部播放栏 Home 页隐藏（未来音乐模块再启用）；其余页面保留
+const showPlayerBar = computed(() => route.name !== 'Home')
 
 const settingStore = useSettingStore()
 const currentTheme = computed(() => darkTheme)
@@ -96,8 +100,8 @@ const themeOverrides = computed(() => {
                 </RouterView>
               </div>
 
-              <!-- 底部播放栏 -->
-              <footer class="player-bar"><FooterPlayer /></footer>
+              <!-- 底部播放栏（Home 页隐藏，其余页保留） -->
+              <footer v-if="showPlayerBar" class="player-bar"><FooterPlayer /></footer>
             </div>
           </div>
 

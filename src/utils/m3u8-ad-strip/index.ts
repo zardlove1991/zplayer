@@ -4,9 +4,11 @@
  * 与 vite.config.ts::rewriteM3U8Text (经 import 复用本函数) + ploader-string.ts
  * (内联算法副本, 改这里记得同步改) 算法保持一致。
  *
- * 匹配策略: 广告块前三段时长签名 (4.87/3.33/6.37, ffzy 系跨域稳定) 命中后 strip 整个
- * 广告块 (blockLen 段)。尾部时长会漂移 (1.73/3.33 vs 2.10/2.97), 不作为判据。
- * 量子资源系列改用 run-length + transition 动态检测 (见 AD_PATTERNS[1])。
+ * 匹配策略: 按时长签名匹配广告块, 命中后 strip 整个块 (blockLen 段)。尾部时长会漂移,
+ * 不作为判据, 判据只用块前 3 段稳定签名:
+ *   - feifei/ffzy 5 段块: 4.87/3.33/6.37 (ffzy 系跨域稳定)
+ *   - ffzy-online6 系 4 段块: 6.96/3.76/2.80 (DISC 成对包夹, ~17.4s, 2026-08-02 实测)
+ * 量子资源系列改用 run-length + transition 动态检测 (见主循环后 detectQuantumAdBlocks)。
  *
  * 用于客户端 m3u8 预处理 (Plan C): 父组件拿到 m3u8 文本后, 调本函数去广告段 +
  * 重写 URI, 把结果打包成 Blob URL (H5) 或本地文件 (APP) 喂给 hls.js。
@@ -77,26 +79,26 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   //   ffzy 的 DISCONTINUITY 是均匀分段标记, 不是成对包夹广告; 广告可能跨多个 DISC
   //   (注入器在广告中间插 DISC 分段)。DISC 配对会误删正常 segment, 必须按时长模式精确匹配。
   //
-  // AD_PATTERNS[1] (量子资源, 参数化广告注入器): 硬编码长度不可靠 —— v.cdnlz22.com
-  //   实测 6 段, vip1.lz-cdn1.com 实测 5/6/7/8/14/17/50 段都出现。所以改用"run-length
-  //   检测 + transition 段吞尾": 找连续 ≥ 5 段精确 4.000s, 若其后紧邻 ≤ 4.000s 的
-  //   transition 段 → 整个 run + transition 都是广告。
+  // AD_PATTERNS[1]: ffzy-online6 系 4 段广告块 (DISC 成对包夹, ~17.4s) —— 实测
+  //   super.ffzy-online6.com (2026-08-02): 整文件 9 个 DISC, 只有两个 4 段小 run
+  //   (seg#419-422 与 seg#1428-1431) 是广告, 时长序列完全相同 6.96/3.76/2.80/3.84,
+  //   内容段全部围绕 ~4.17s 主时长。签名 6.96/3.76/2.80 在全文件只命中这两个位置
+  //   (1842 段 0 误报)。跟 ffzy[0] 一样只用前 3 段签名 + blockLen=4 strip 整块,
+  //   尾部段漂移不影响命中。
   //
-  //   量子资源广告段特征 (实测两个域):
-  //     - 时长固定 4.000s (注入器切 4s 一段)
-  //     - run 长度 ≥ 5 (6/7/8/14/17/50)
-  //     - run 后必有 1 段 ≤ 4.000s 的 transition (实测 1.32/2.00/3.04 等)
-  //     - v.cdnlz22.com 的 URL 编号脱离主序列 (30654286), vip1.lz-cdn1.com 编号
-  //       连续 (aef2af8bab8000XXX) —— URL 不能作为判广告信号, 必须纯靠时长。
-  //   正常段连续 4.000s run 实测最长 4 (实测 vip1.lz-cdn1: seg#27-29 3 段、seg#70-73
-  //   4 段, 都不会触发 ≥ 5 阈值)。
+  // 量子资源 (AD_CDN_RE 里 cdnlz / lz-cdn, 参数化广告注入器): 硬编码长度不可靠 ——
+  //   v.cdnlz22.com 实测 6 段, vip1.lz-cdn1.com 实测 5/6/7/8/14/17/50 段都出现。
+  //   改用"run-length 检测 + transition 段吞尾" (见主循环后 detectQuantumAdBlocks):
+  //   找连续 ≥ 5 段精确 4.000s, 若其后紧邻 ≤ 4.000s 的 transition 段 → 整个 run +
+  //   transition 都是广告。特征: 时长固定 4.000s; run 后必有 1 段 ≤ 4.000s transition;
+  //   URL 编号是否连续不能作为判据 (v.cdnlz22.com 脱离主序列 / vip1.lz-cdn1.com 连续),
+  //   必须纯靠时长。正常段连续 4.000s run 实测最长 4, 不会触发 ≥ 5 阈值。
   const AD_PATTERNS: { pattern: number[], tolerance: number, blockLen: number }[] = [
     // 匹配只用前 3 段时长签名 (4.87/3.33/6.37), 实际 strip 整块 blockLen=5 段
     // (ffzy 广告块固定 ~5 段 / ~20s)。blockLen >= pattern.length 必须成立。
     { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 },
-    // AD_PATTERNS[1] 是动态 run-length 模式, 不在此数组里硬编码, 在主循环中单独处理
-    // (见 detectQuantumAdBlocks)。pattern 数组仅占位, length 字段在 detectQuantumAdBlocks
-    // 里用 AD_RUN_MIN_LENGTH 替代。
+    // ffzy-online6 4 段广告块: 前 3 段签名 6.96/3.76/2.80, strip 整块 blockLen=4 段
+    { pattern: [6.96, 3.76, 2.80], tolerance: 0.15, blockLen: 4 },
   ]
 
   // 找所有 EXTINF 行索引
@@ -113,9 +115,10 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   }
 
   // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
-  // 对每个 PATTERN 各扫一遍: PATTERN[0] (feifei/ffzy 前 3 段签名) 容差 0.15, strip 整块 blockLen 段
-  // (ffzy 广告块 ~5 段)。AD_PATTERNS[1] (量子资源) 改用 detectQuantumAdBlocks 动态 run-length 检测。
-  // stripSet 去重防重叠匹配。blockLen 不可越界: 超过剩余段数则只 strip 到末尾 (extinfIdx 末段无 URL 表象)。
+  // 对每个 AD_PATTERNS 条目各扫一遍: 命中时长签名则 strip 整块 blockLen 段。
+  // 量子资源 (cdnlz / lz-cdn, 参数化注入器) 时长不固定, 不能硬编码 pattern, 主循环后
+  // 单独走 detectQuantumAdBlocks 动态 run-length 检测。
+  // stripSet 去重防重叠匹配。blockLen 不可越界: 超过剩余段数则只 strip 到末尾。
   const stripSet = new Set<number>()
   let strippedTotal = 0
   for (let patIdx = 0; patIdx < AD_PATTERNS.length; patIdx++) {
@@ -139,9 +142,9 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
     }
   }
 
-  // AD_PATTERNS[1] 量子资源广告块: 动态 run-length 检测。
+  // 量子资源广告块 (cdnlz / lz-cdn): 动态 run-length 检测。
   // 找连续 ≥ AD_RUN_MIN_LENGTH 段精确 4.000s 的 run, 若其后紧邻 ≤ 4.000s 的 transition 段
-  // → 整个 run + transition 段都是广告。详细边界条件见 AD_PATTERNS[1] 注释。
+  // → 整个 run + transition 段都是广告。详细边界条件见 AD_PATTERNS 上方注释。
   const AD_RUN_MIN_LENGTH = 5
   const AD_DUR_TOLERANCE = 0.01
   const AD_TRANSITION_MAX = 4.000 + AD_DUR_TOLERANCE  // 4.01

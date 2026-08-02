@@ -105,6 +105,10 @@ function corsProxyPlugin(): Plugin {
               const rewritten = rewriteM3U8Text(text, baseUrl, hostname)
               // 用文本类型覆盖透传的 m3u8 content-type，避免浏览器 charset 推断走偏
               res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
+              // 覆盖透传的 cache-control：上游常回 max-age 很大（如 2592000 = 30 天），
+              // 浏览器会把带广告的旧播放列表缓存住，广告过滤修好后也一直命中缓存看不到
+              // 效果。播放列表必须每次重新请求 + 重新过滤，故强制 no-store。
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
               res.end(rewritten)
               return
             }

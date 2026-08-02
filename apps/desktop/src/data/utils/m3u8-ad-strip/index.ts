@@ -50,9 +50,13 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
 
   // AD_PATTERNS[0]: feifei/ffzy —— 匹配只用前 3 段时长签名 (4.87/3.33/6.37, 跨域稳定),
   // 实际 strip 整块 blockLen=5 段 (广告块 ~5 段 / ~20s)。尾部时长会漂移 (1.73/3.33 vs
-  // 2.10/2.97), 不作为判据。见主项目 index.ts AD_PATTERNS 注释。
+  // 2.10/2.97), 不作为判据。
+  // AD_PATTERNS[1]: ffzy-online6 系 4 段广告块 (DISC 成对包夹, ~17.4s) —— 前 3 段签名
+  // 6.96/3.76/2.80, blockLen=4 (2026-08-02 实测 super.ffzy-online6.com)。
+  // 见主项目 index.ts AD_PATTERNS 注释。
   const AD_PATTERNS: { pattern: number[], tolerance: number, blockLen: number }[] = [
     { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 },
+    { pattern: [6.96, 3.76, 2.80], tolerance: 0.15, blockLen: 4 },
   ]
 
   const extinfIdx: number[] = []

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { RouterLink, useRouter } from 'vue-router'
+import { computed } from 'vue'
+import { NDropdown } from 'naive-ui'
 import { useSiteStore } from '@/stores/site'
 import { onMounted, onUnmounted } from 'vue'
 
@@ -20,6 +22,21 @@ const navItems = [
   { path: '/sources', icon: '⊞', label: '源管理' },
   { path: '/settings', icon: '⚙', label: '设置' },
 ]
+
+// 换源下拉：所有已启用的源；当前源 disabled 标记
+const siteOptions = computed(() =>
+  siteStore.sites
+    .filter(s => s.enabled)
+    .map(s => ({
+      label: s.name,
+      key: s.id,
+      disabled: s.id === siteStore.currentSiteId,
+    })),
+)
+
+function handleSiteSelect(key: string | number) {
+  siteStore.setCurrentSite(String(key))
+}
 </script>
 
 <template>
@@ -38,16 +55,22 @@ const navItems = [
       </RouterLink>
     </nav>
 
-    <!-- 当前源 -->
+    <!-- 当前源 / 换源 -->
     <div class="source-footer">
-      <div v-if="siteStore.currentSite" class="source-card">
-        <span class="source-dot"></span>
-        <span class="source-name">{{ siteStore.currentSite.name }}</span>
-      </div>
-      <div v-else class="source-card source-card--add" @click="router.push('/sources')">
+      <!-- 无源：引导添加 -->
+      <div v-if="!siteStore.currentSite" class="source-card source-card--add" @click="router.push('/sources')">
         <span class="source-add">+</span>
         <span class="source-name source-name--add">添加 CMS 源</span>
       </div>
+
+      <!-- 有源：hover 弹出换源下拉 -->
+      <n-dropdown v-else trigger="hover" :options="siteOptions" placement="top" @select="handleSiteSelect">
+        <div class="source-card source-card--switch">
+          <span class="source-dot"></span>
+          <span class="source-name">{{ siteStore.currentSite.name }}</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" class="source-chevron"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+      </n-dropdown>
     </div>
   </aside>
 </template>
@@ -152,6 +175,9 @@ const navItems = [
 }
 .source-card--add { cursor: pointer; transition: border-color 0.15s; }
 .source-card--add:hover { border-color: var(--accent); }
+.source-card--switch { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.source-card--switch:hover { border-color: var(--accent); background: var(--bg-hover); }
+.source-chevron { color: var(--text-muted); flex-shrink: 0; }
 .source-dot {
   width: 6px; height: 6px;
   border-radius: 50%;
@@ -173,6 +199,8 @@ const navItems = [
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
 }
-.source-name--add { color: var(--accent); }
+.source-name--add { color: var(--accent); flex: none; }
 </style>

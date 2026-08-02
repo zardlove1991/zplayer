@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { NSpin, NEmpty, NTabs, NTabPane } from 'naive-ui'
+import { NEmpty, NTabs, NTabPane, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
 import { useSource } from '@/composables/useSource'
 import { useFilm } from '@/composables/useFilm'
 import { useSiteStore } from '@/stores/site'
+
+defineOptions({ name: 'Home' })
 
 const REC_TAG = '__rec__'
 
@@ -17,12 +19,17 @@ const categories = ref<{ id: string, name: string }[]>([{ id: REC_TAG, name: '�
 const activeCategory = ref(REC_TAG)
 const videoList = ref<any[]>([])
 const loadingCategories = ref(false)
-const loadingList = ref(false)
+const loadingList = ref(true)
 const currentPage = ref(1)
 const pageCount = ref(1)
 const errorMsg = ref('')
 
-const currentSiteName = computed(() => siteStore.currentSite?.name || '')
+// 骨架屏占位：固定 12 个（auto-fill 网格按宽度自动排布，多出的在滚动容器内）
+const SKELETON_COUNT = 12
+
+const hasMore = computed(() => currentPage.value < pageCount.value)
+
+const currentTid = computed(() => activeCategory.value === REC_TAG ? '' : activeCategory.value)
 
 async function loadCategories() {
   if (!currentAdapter.value) { categories.value = [{ id: REC_TAG, name: '推荐' }]; activeCategory.value = REC_TAG; return }
@@ -30,14 +37,9 @@ async function loadCategories() {
   errorMsg.value = ''
   try {
     const cats = await getCategories() || []
-    // 推荐 tab 始终在最前面，后面追加 API 返回的分类
+    // 推荐 tab 始终在最前面，后面追加 API 返回的分类；默认保持推荐选中
     categories.value = [{ id: REC_TAG, name: '推荐' }, ...cats]
-    // 有真实分类时，自动选中第一个真实分类（推荐 tab 用空 tid 很多源不支持）
-    if (cats.length > 0) {
-      activeCategory.value = cats[0].id
-    } else {
-      activeCategory.value = REC_TAG
-    }
+    activeCategory.value = REC_TAG
     console.log('[home] categories loaded:', cats.length, 'active:', activeCategory.value)
   } catch (e: any) {
     // 分类加载失败也保留推荐 tab
@@ -45,19 +47,15 @@ async function loadCategories() {
     activeCategory.value = REC_TAG
     console.error('[home] loadCategories error:', e)
   } finally { loadingCategories.value = false }
-  // 分类加载完触发一次视频 loadVideoList(1)
 }
 
-async function loadVideoList(page = 1) {
+// 首次加载 / 切 tab：替换列表
+async function loadFirstPage() {
   if (!currentAdapter.value || !activeCategory.value) { videoList.value = []; return }
   loadingList.value = true
   errorMsg.value = ''
   try {
-    // 推荐 tab 用空 tid 加载全部视频
-    const tid = activeCategory.value === REC_TAG ? '' : activeCategory.value
-    console.log('[home] loadVideoList tid=', JSON.stringify(tid), 'page=', page)
-    const res = await getVideoList(tid, page)
-    console.log('[home] loadVideoList res:', res ? `list=${res.list?.length}, page=${res.page}, pageCount=${res.pageCount}` : 'null')
+    const res = await getVideoList(currentTid.value, 1)
     if (res) {
       videoList.value = res.list || []
       pageCount.value = res.pageCount || 1
@@ -70,9 +68,35 @@ async function loadVideoList(page = 1) {
   } finally { loadingList.value = false }
 }
 
-watch(activeCategory, () => loadVideoList(1))
-watch(currentAdapter, () => loadCategories())
-onMounted(() => loadCategories())
+// 无限滚动加载下一页（naive-ui NInfiniteScroll 的 @load 需返回 Promise）
+async function handleLoad() {
+  if (!hasMore.value) return Promise.reject()
+  if (loadingList.value) return Promise.resolve()
+  try {
+    const next = currentPage.value + 1
+    const res = await getVideoList(currentTid.value, next)
+    if (res) {
+      videoList.value = [...videoList.value, ...(res.list || [])]
+      pageCount.value = res.pageCount || 1
+      currentPage.value = res.page || 1
+    }
+    return Promise.resolve()
+  } catch (e) {
+    console.error('[home] loadMore error:', e)
+    return Promise.reject()
+  }
+}
+
+watch(activeCategory, () => loadFirstPage())
+// 换源：强制重载分类 + 刷新首页列表（activeCategory 可能仍是 REC_TAG，watch 不触发，需显式 loadFirstPage）
+watch(currentAdapter, () => {
+  loadCategories()
+  loadFirstPage()
+})
+onMounted(() => {
+  loadCategories()
+  loadFirstPage()
+})
 
 function goSources() {
   window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: '/sources' }))
@@ -80,16 +104,7 @@ function goSources() {
 </script>
 
 <template>
-  <div class="home -no-drag">
-    <!-- 顶部欢迎区 -->
-    <div class="home-hero">
-      <div class="hero-text">
-        <h1 class="hero-title font-display">{{ currentSiteName ? `探索「${currentSiteName}」` : 'ZPlayer' }}</h1>
-        <p class="hero-sub">{{ currentSiteName ? '浏览 CMS 源中的视频内容' : '添加 CMS 源，开始探索视频内容' }}</p>
-      </div>
-      <button v-if="!currentAdapter" class="btn-primary" @click="goSources">添加 CMS 源</button>
-    </div>
-
+  <div class="home -no-drag h-full flex flex-col overflow-hidden">
     <!-- 未配置源 -->
     <n-empty v-if="!currentAdapter" description="暂无 CMS 源，请先添加" class="mt-24">
       <template #extra>
@@ -98,26 +113,47 @@ function goSources() {
     </n-empty>
 
     <template v-else>
-      <!-- 错误提示 -->
-      <div v-if="errorMsg" class="error-banner">{{ errorMsg }}</div>
-
       <!-- 分类 tabs -->
-      <div v-if="loadingCategories" class="flex justify-center py-10"><n-spin /></div>
-      <div v-else class="category-bar">
+      <div class="category-bar flex-shrink-0">
         <n-tabs v-model:value="activeCategory" type="bar" animated size="small">
           <n-tab-pane v-for="cat in categories" :key="cat.id" :name="cat.id" :tab="cat.name" />
         </n-tabs>
       </div>
 
-      <!-- 海报网格 -->
-      <div v-if="loadingList" class="flex justify-center py-10"><n-spin /></div>
-      <div v-else class="poster-grid">
-        <VideoCard v-for="film in videoList" :key="film.id" :film="film" />
+      <!-- 错误提示 -->
+      <div v-if="errorMsg" class="error-banner flex-shrink-0">{{ errorMsg }}</div>
+
+      <!-- 首屏骨架屏 -->
+      <div v-if="loadingList" class="scroll-area">
+        <div class="skeleton-grid">
+          <div v-for="i in SKELETON_COUNT" :key="i" class="skeleton-card">
+            <n-skeleton animated height="0" :sharp="false" style="padding-bottom: 150%;" class="skeleton-img" />
+            <n-skeleton animated text :repeat="2" class="skeleton-text" />
+          </div>
+        </div>
       </div>
 
-      <div v-if="pageCount > 1" class="page-hint">
-        第 {{ currentPage }} / {{ pageCount }} 页
-      </div>
+      <!-- 空结果 -->
+      <n-empty v-else-if="!videoList.length" description="暂无内容" class="mt-24" />
+
+      <!-- 无限滚动海报网格（n-infinite-scroll 内部自带滚动容器） -->
+      <n-infinite-scroll
+        v-else
+        class="scroll-area"
+        :distance="300"
+        @load="handleLoad"
+      >
+        <div class="poster-grid">
+          <VideoCard v-for="film in videoList" :key="film.id" :film="film" />
+        </div>
+
+        <!-- 加载更多骨架屏 -->
+        <template #loading>
+          <div class="loading-more">
+            <n-skeleton v-for="i in SKELETON_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
+          </div>
+        </template>
+      </n-infinite-scroll>
     </template>
   </div>
 </template>
@@ -125,55 +161,64 @@ function goSources() {
 <style scoped>
 .home {
   padding: 20px 24px;
-  min-height: 100%;
 }
 
-/* === 顶部欢迎区 === */
-.home-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20px;
-  padding: 16px 20px;
-  background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-elevated) 100%);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.hero-title {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-  letter-spacing: -0.02em;
-}
-.hero-sub {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin: 3px 0 0;
-}
-
-/* === 分类 bar === */
+/* === 分类 bar（sticky 钉在顶部，滚动时内容从下方穿过） === */
 .category-bar {
-  margin-bottom: 16px;
   position: sticky;
   top: 0;
-  z-index: 5;
-  background: var(--bg-base);
+  z-index: 20;
+  margin-bottom: 14px;
   padding: 4px 0;
+  background: var(--bg-base);
+  flex-shrink: 0;
 }
 
-/* === 海报网格 === */
+/* === 滚动区（n-infinite-scroll 内部自带 NxScrollbar，只需撑满剩余高度） === */
+.scroll-area {
+  flex: 1;
+  min-height: 0;
+}
+
+/* === 海报网格（auto-fill 自适应：列宽 ≥170px，窗口多宽铺几列，充分利用宽度） === */
 .poster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 16px;
 }
 
-.page-hint {
-  text-align: center;
-  padding: 24px 0;
-  font-size: 12px;
-  color: var(--text-muted);
+/* === 骨架屏 === */
+.skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 16px;
+}
+.skeleton-card {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+.skeleton-img {
+  display: block;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.06);
+}
+.skeleton-text {
+  padding: 10px 12px 12px;
+}
+.skeleton-card :deep(.n-skeleton) {
+  background: rgba(255, 255, 255, 0.06);
+}
+.loading-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+  padding-bottom: 8px;
+}
+.loading-more :deep(.n-skeleton) {
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .mt-24 { margin-top: 96px; }
