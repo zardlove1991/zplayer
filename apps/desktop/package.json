@@ -1,0 +1,86 @@
+{
+  "name": "zplayer-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "zplayer 桌面端 (Electron + Vue 3 + Vite + Tailwind v4 + Naive UI)",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:win": "cross-env VITE_PLATFORM=win vite build && electron-builder --win --x64",
+    "build:mac": "cross-env VITE_PLATFORM=mac vite build && electron-builder --mac --x64 && electron-builder --mac --arm64",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@vicons/ionicons5": "^0.13.0",
+    "dplayer": "^1.27.1",
+    "md5": "^2.3.0",
+    "naive-ui": "^2.44.1",
+    "pinia": "^2.3.1",
+    "vue": "^3.5.11",
+    "vue-router": "^4.5.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.2.2",
+    "@types/md5": "^2.3.6",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "@vitejs/plugin-vue-jsx": "^4.1.1",
+    "cross-env": "^10.1.0",
+    "electron": "^40.0.0",
+    "electron-builder": "^26.4.0",
+    "postcss": "^8.5.8",
+    "tailwindcss": "^4.2.2",
+    "vite": "^6.0.0",
+    "vite-plugin-electron": "^0.29.0",
+    "vite-plugin-electron-renderer": "^0.14.6"
+  },
+  "build": {
+    "appId": "com.zplayer.app",
+    "productName": "ZPlayer",
+    "icon": "build/icon.png",
+    "compression": "maximum",
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "extraResources": [],
+    "electronDownload": {
+      "mirror": "https://npmmirror.com/mirrors/electron/"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ZPlayer"
+    }
+  }
+}

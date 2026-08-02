@@ -1,0 +1,389 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NSpin, NEmpty } from 'naive-ui'
+import { useFilm } from '@/composables/useFilm'
+import { useSiteStore } from '@/stores/site'
+import { useFavoriteStore } from '@/stores/favorite'
+import { useHistoryStore } from '@/stores/history'
+import { proxyResourceUrl } from '@/api/http'
+import type { CmsVideoDetail } from '@/adapters/types'
+
+const route = useRoute()
+const router = useRouter()
+const { getVideoDetail } = useFilm()
+const siteStore = useSiteStore()
+const favoriteStore = useFavoriteStore()
+const historyStore = useHistoryStore()
+
+const loading = ref(true)
+const detail = ref<CmsVideoDetail | null>(null)
+const error = ref('')
+const activeFlagIndex = ref(0)
+const descExpanded = ref(false)
+const scrollIntoEp = ref('')
+
+const videoId = computed(() => route.params.id as string)
+
+// 当前线路的集数
+const episodes = computed(() => {
+  if (!detail.value) return []
+  const urls = detail.value.playUrls[activeFlagIndex.value] || []
+  return urls.map((raw, i) => {
+    const parts = raw.split('$')
+    return { index: i, name: parts.length > 1 ? parts[0] : `第${i + 1}集`, url: parts.length > 1 ? parts[1] : raw }
+  })
+})
+
+// 历史进度集数
+const historyEpIndex = computed(() => {
+  if (!detail.value) return -1
+  const flag = detail.value.playFlags[activeFlagIndex.value]
+  const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId && h.playFlag === flag)
+  return hist?.episodeIndex ?? -1
+})
+
+const ctaLabel = computed(() => {
+  if (historyEpIndex.value < 0 || historyEpIndex.value >= episodes.value.length) return '立即播放'
+  const ep = episodes.value[historyEpIndex.value]
+  return `继续播放 ${ep.name || `第${ep.index + 1}集`}`
+})
+
+// 收藏状态
+const isFav = computed(() => detail.value ? favoriteStore.isFavorite(detail.value.id, siteStore.currentSiteId) : false)
+
+const shortDesc = computed(() => {
+  const d = detail.value?.desc || ''
+  if (!d || descExpanded.value) return d
+  return d.length > 80 ? d.slice(0, 80) + '...' : d
+})
+
+async function loadDetail() {
+  loading.value = true
+  error.value = ''
+  try {
+    const id = videoId.value
+    if (!id || !siteStore.currentSite) { error.value = '缺少参数或源'; return }
+    detail.value = await getVideoDetail(id)
+    if (detail.value) {
+      // 自动定位到历史线路
+      const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId)
+      if (hist) {
+        const flagIdx = detail.value.playFlags.indexOf(hist.playFlag)
+        if (flagIdx !== -1) activeFlagIndex.value = flagIdx
+      }
+    }
+  } catch (e: any) {
+    error.value = e.message || '加载失败'
+  } finally {
+    loading.value = false
+    if (historyEpIndex.value >= 0) {
+      setTimeout(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` }, 150)
+    }
+  }
+}
+
+// 切换线路时滚动到历史集
+watch(activeFlagIndex, () => {
+  scrollIntoEp.value = ''
+  if (historyEpIndex.value >= 0) {
+    nextTick(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` })
+  }
+})
+
+function goPlay(episodeIndex: number) {
+  if (!detail.value) return
+  const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  const urls = JSON.stringify(detail.value.playUrls[activeFlagIndex.value] || [])
+  router.push({
+    path: '/player',
+    query: {
+      id: detail.value.id,
+      name: encodeURIComponent(detail.value.name),
+      pic: encodeURIComponent(detail.value.pic || ''),
+      flag: encodeURIComponent(flag),
+      index: String(episodeIndex),
+      urls: encodeURIComponent(urls),
+    },
+  })
+}
+
+function playCta() {
+  if (historyEpIndex.value >= 0 && historyEpIndex.value < episodes.value.length) {
+    goPlay(historyEpIndex.value)
+  } else {
+    goPlay(0)
+  }
+}
+
+function toggleFavorite() {
+  if (!detail.value) return
+  favoriteStore.toggleFavorite({
+    id: detail.value.id,
+    name: detail.value.name,
+    pic: detail.value.pic,
+    type: detail.value.type,
+    siteId: siteStore.currentSiteId,
+    addedAt: Date.now(),
+  })
+}
+
+onMounted(loadDetail)
+</script>
+
+<template>
+  <div class="detail -no-drag">
+    <n-spin v-if="loading" size="large" class="mt-24" />
+    <n-empty v-else-if="error || !detail" :description="error || '无数据'" class="mt-24" />
+
+    <div v-else class="detail-content">
+      <!-- Hero -->
+      <div class="hero">
+        <div class="hero-body">
+          <div class="poster" :style="detail.pic ? { backgroundImage: `url(${proxyResourceUrl(detail.pic)})` } : {}">
+            <div v-if="!detail.pic" class="poster-empty">🎬</div>
+          </div>
+          <div class="hero-meta">
+            <div class="title-row">
+              <h1 class="detail-title font-display">{{ detail.name }}</h1>
+              <button class="fav-btn" :class="{ 'is-fav': isFav }" @click="toggleFavorite" :title="isFav ? '取消收藏' : '收藏'">
+                <span v-if="isFav">★</span>
+                <span v-else>☆</span>
+              </button>
+            </div>
+            <div class="meta-pills">
+              <span v-if="detail.type" class="pill">{{ detail.type }}</span>
+              <span v-if="detail.year" class="pill">{{ detail.year }}</span>
+              <span v-if="detail.area" class="pill">{{ detail.area }}</span>
+              <span v-if="detail.last" class="pill dim">{{ detail.last }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Play CTA -->
+      <div v-if="episodes.length" class="cta-bar">
+        <button class="play-cta" @click="playCta">
+          <svg width="20" height="20" viewBox="0 0 20 20"><path d="M6 4l10 6-10 6V4z" fill="currentColor"/></svg>
+          <span class="cta-text">{{ ctaLabel }}</span>
+          <span class="cta-sub">共 {{ episodes.length }} 集</span>
+        </button>
+      </div>
+
+      <!-- Content -->
+      <div class="content">
+        <!-- Description -->
+        <div v-if="detail.desc" class="section">
+          <p class="desc">{{ shortDesc }}</p>
+          <button v-if="detail.desc.length > 80" class="desc-toggle" @click="descExpanded = !descExpanded">
+            {{ descExpanded ? '收起' : '展开' }}
+          </button>
+        </div>
+
+        <!-- Credits -->
+        <div v-if="detail.director || detail.actor" class="credits">
+          <div v-if="detail.director" class="credit-row">
+            <span class="credit-label">导演</span>
+            <span class="credit-value">{{ detail.director }}</span>
+          </div>
+          <div v-if="detail.actor" class="credit-row">
+            <span class="credit-label">演员</span>
+            <span class="credit-value">{{ detail.actor }}</span>
+          </div>
+        </div>
+
+        <!-- Flags (线路切换) -->
+        <div v-if="detail.playFlags.length > 1" class="flag-row">
+          <div class="flag-scroll">
+            <button
+              v-for="(flag, i) in detail.playFlags"
+              :key="i"
+              class="flag"
+              :class="{ active: i === activeFlagIndex }"
+              @click="activeFlagIndex = i"
+            >
+              {{ flag }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Episodes -->
+        <div class="eps">
+          <div class="eps-header">
+            <span class="eps-title font-display">选集</span>
+            <span class="eps-count">{{ episodes.length }} 集</span>
+          </div>
+          <div class="eps-grid" ref="epsGrid">
+            <div
+              v-for="ep in episodes"
+              :key="ep.index"
+              :id="`ep-${ep.index}`"
+              class="ep"
+              :class="{ history: ep.index === historyEpIndex }"
+              @click="goPlay(ep.index)"
+            >
+              <span class="ep-name">{{ ep.name }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.detail { padding: 24px; }
+.mt-24 { margin-top: 96px; }
+.detail-content { max-width: 1000px; margin: 0 auto; }
+
+/* Hero */
+.hero { margin-bottom: 16px; }
+.hero-body { display: flex; gap: 20px; align-items: flex-end; }
+.poster {
+  width: 160px;
+  height: 224px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-elevated);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.poster-empty { font-size: 36px; opacity: 0.15; }
+.hero-meta { flex: 1; display: flex; flex-direction: column; gap: 12px; padding-bottom: 4px; }
+.title-row { display: flex; align-items: center; gap: 12px; }
+.detail-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0; letter-spacing: -0.02em; line-height: 1.2; flex: 1; }
+.fav-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 18px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.fav-btn:hover { border-color: var(--accent); color: var(--accent); }
+.fav-btn.is-fav {
+  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 2px 10px var(--accent-glow);
+}
+
+.meta-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  background: var(--accent-bg);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.pill.dim { color: var(--text-secondary); background: var(--bg-elevated); border-color: var(--border); }
+
+/* CTA */
+.cta-bar { margin-bottom: 20px; }
+.play-cta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px 24px;
+  border-radius: var(--radius-md);
+  border: none;
+  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
+  box-shadow: 0 4px 16px var(--accent-glow);
+}
+.play-cta:hover { transform: scale(0.99); box-shadow: 0 6px 20px var(--accent-glow); }
+.play-cta:active { transform: scale(0.97); }
+.cta-text { font-size: 16px; font-weight: 700; }
+.cta-sub { font-size: 12px; opacity: 0.7; margin-left: auto; }
+
+/* Content */
+.content { display: flex; flex-direction: column; gap: 20px; }
+.section { margin-bottom: 0; }
+.desc { font-size: 13px; color: var(--text-secondary); line-height: 1.8; margin: 0; }
+.desc-toggle {
+  font-size: 12px;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px 0;
+  margin-top: 4px;
+}
+
+.credits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.credit-row { display: flex; gap: 12px; }
+.credit-label { font-size: 12px; color: var(--text-muted); flex-shrink: 0; width: 36px; }
+.credit-value { font-size: 12px; color: var(--text-primary); flex: 1; line-height: 1.5; }
+
+/* Flags */
+.flag-row { overflow-x: auto; }
+.flag-scroll { display: flex; gap: 8px; padding-bottom: 4px; }
+.flag {
+  flex-shrink: 0;
+  padding: 8px 20px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.flag.active {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+
+/* Episodes */
+.eps-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+.eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.eps-count { font-size: 12px; color: var(--text-muted); }
+.eps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.ep {
+  padding: 10px 8px;
+  text-align: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.ep:hover { border-color: var(--accent); background: var(--accent-bg); }
+.ep.history { border-left: 3px solid var(--accent); background: var(--accent-bg); }
+.ep.history .ep-name { color: var(--accent); }
+.ep-name { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>

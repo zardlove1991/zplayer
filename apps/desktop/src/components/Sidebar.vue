@@ -1,0 +1,178 @@
+<script setup lang="ts">
+import { RouterLink, useRouter } from 'vue-router'
+import { useSiteStore } from '@/stores/site'
+import { onMounted, onUnmounted } from 'vue'
+
+const siteStore = useSiteStore()
+const router = useRouter()
+
+function onNav(e: Event) {
+  const url = (e as CustomEvent).detail
+  if (typeof url === 'string' && url) router.push(url)
+}
+onMounted(() => window.addEventListener('zplayer-nav', onNav))
+onUnmounted(() => window.removeEventListener('zplayer-nav', onNav))
+
+const navItems = [
+  { path: '/', icon: '⌂', label: '首页' },
+  { path: '/search', icon: '⌕', label: '搜索' },
+  { path: '/favorites', icon: '♥', label: '收藏' },
+  { path: '/sources', icon: '⊞', label: '源管理' },
+  { path: '/settings', icon: '⚙', label: '设置' },
+]
+</script>
+
+<template>
+  <aside class="sidebar -no-drag">
+    <!-- 品牌 -->
+    <div class="brand">
+      <span class="brand-mark">Z</span>
+      <span class="brand-name font-display">ZPlayer</span>
+    </div>
+
+    <!-- 导航 -->
+    <nav class="nav">
+      <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
+        <span class="nav-icon">{{ item.icon }}</span>
+        <span class="nav-label">{{ item.label }}</span>
+      </RouterLink>
+    </nav>
+
+    <!-- 当前源 -->
+    <div class="source-footer">
+      <div v-if="siteStore.currentSite" class="source-card">
+        <span class="source-dot"></span>
+        <span class="source-name">{{ siteStore.currentSite.name }}</span>
+      </div>
+      <div v-else class="source-card source-card--add" @click="router.push('/sources')">
+        <span class="source-add">+</span>
+        <span class="source-name source-name--add">添加 CMS 源</span>
+      </div>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.sidebar {
+  width: 210px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+  padding: 14px 10px;
+}
+
+/* === 品牌 === */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 18px;
+}
+.brand-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 16px;
+  box-shadow: 0 2px 10px var(--accent-glow);
+}
+.brand-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+/* === 导航 === */
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: all 0.15s;
+  position: relative;
+}
+.nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.nav-item.router-link-active {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.nav-item.router-link-active::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 50%;
+  transform: translateY(-50%);
+  width: 3px; height: 18px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.nav-icon {
+  width: 18px;
+  text-align: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.nav-label { flex: 1; }
+
+/* === 当前源 === */
+.source-footer {
+  margin-top: auto;
+  padding-top: 12px;
+}
+.source-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: default;
+}
+.source-card--add { cursor: pointer; transition: border-color 0.15s; }
+.source-card--add:hover { border-color: var(--accent); }
+.source-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.source-add {
+  width: 16px; height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.source-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.source-name--add { color: var(--accent); }
+</style>
