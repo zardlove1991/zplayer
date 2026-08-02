@@ -6,43 +6,68 @@ import { useSource } from '@/composables/useSource'
 import { useFilm } from '@/composables/useFilm'
 import { useSiteStore } from '@/stores/site'
 
+const REC_TAG = '__rec__'
+
 const siteStore = useSiteStore()
 const { currentAdapter } = useSource()
 const { getCategories, getVideoList } = useFilm()
 
-const categories = ref<{ id: string, name: string }[]>([])
-const activeCategory = ref('')
+// 默认始终有"推荐" tab（对齐 H5 逻辑：推荐 tab 用空 tid 加载全部视频）
+const categories = ref<{ id: string, name: string }[]>([{ id: REC_TAG, name: '推荐' }])
+const activeCategory = ref(REC_TAG)
 const videoList = ref<any[]>([])
 const loadingCategories = ref(false)
 const loadingList = ref(false)
 const currentPage = ref(1)
 const pageCount = ref(1)
+const errorMsg = ref('')
 
 const currentSiteName = computed(() => siteStore.currentSite?.name || '')
 
 async function loadCategories() {
-  if (!currentAdapter.value) { categories.value = []; return }
+  if (!currentAdapter.value) { categories.value = [{ id: REC_TAG, name: '推荐' }]; activeCategory.value = REC_TAG; return }
   loadingCategories.value = true
+  errorMsg.value = ''
   try {
     const cats = await getCategories() || []
-    categories.value = cats
-    if (cats.length > 0 && !cats.find(c => c.id === activeCategory.value)) {
+    // 推荐 tab 始终在最前面，后面追加 API 返回的分类
+    categories.value = [{ id: REC_TAG, name: '推荐' }, ...cats]
+    // 有真实分类时，自动选中第一个真实分类（推荐 tab 用空 tid 很多源不支持）
+    if (cats.length > 0) {
       activeCategory.value = cats[0].id
+    } else {
+      activeCategory.value = REC_TAG
     }
-  } catch { categories.value = [] } finally { loadingCategories.value = false }
+    console.log('[home] categories loaded:', cats.length, 'active:', activeCategory.value)
+  } catch (e: any) {
+    // 分类加载失败也保留推荐 tab
+    categories.value = [{ id: REC_TAG, name: '推荐' }]
+    activeCategory.value = REC_TAG
+    console.error('[home] loadCategories error:', e)
+  } finally { loadingCategories.value = false }
+  // 分类加载完触发一次视频 loadVideoList(1)
 }
 
 async function loadVideoList(page = 1) {
   if (!currentAdapter.value || !activeCategory.value) { videoList.value = []; return }
   loadingList.value = true
+  errorMsg.value = ''
   try {
-    const res = await getVideoList(activeCategory.value, page)
+    // 推荐 tab 用空 tid 加载全部视频
+    const tid = activeCategory.value === REC_TAG ? '' : activeCategory.value
+    console.log('[home] loadVideoList tid=', JSON.stringify(tid), 'page=', page)
+    const res = await getVideoList(tid, page)
+    console.log('[home] loadVideoList res:', res ? `list=${res.list?.length}, page=${res.page}, pageCount=${res.pageCount}` : 'null')
     if (res) {
       videoList.value = res.list || []
       pageCount.value = res.pageCount || 1
       currentPage.value = res.page || 1
     }
-  } catch { videoList.value = [] } finally { loadingList.value = false }
+  } catch (e: any) {
+    videoList.value = []
+    errorMsg.value = `加载影片失败: ${e.message || '未知错误'}`
+    console.error('[home] loadVideoList error:', e)
+  } finally { loadingList.value = false }
 }
 
 watch(activeCategory, () => loadVideoList(1))
@@ -73,9 +98,12 @@ function goSources() {
     </n-empty>
 
     <template v-else>
+      <!-- 错误提示 -->
+      <div v-if="errorMsg" class="error-banner">{{ errorMsg }}</div>
+
       <!-- 分类 tabs -->
       <div v-if="loadingCategories" class="flex justify-center py-10"><n-spin /></div>
-      <div v-else-if="categories.length > 0" class="category-bar">
+      <div v-else class="category-bar">
         <n-tabs v-model:value="activeCategory" type="bar" animated size="small">
           <n-tab-pane v-for="cat in categories" :key="cat.id" :name="cat.id" :tab="cat.name" />
         </n-tabs>
@@ -149,4 +177,14 @@ function goSources() {
 }
 
 .mt-24 { margin-top: 96px; }
+
+.error-banner {
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  font-size: 12px;
+}
 </style>

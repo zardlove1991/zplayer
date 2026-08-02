@@ -1,0 +1,10 @@
+const fs = require('fs')
+const s = fs.readFileSync('node_modules/hls.js/dist/hls.min.js', 'utf8')
+const m = s.match(/responseType/g)
+console.log('responseType occurrences:', m ? m.length : 0)
+const i = s.indexOf("responseType=''")
+console.log("empty string responseType at:", i)
+if (i >= 0) console.log('ctx:', s.slice(i - 120, i + 80))
+// 找 playListLoader 或 playlist 请求设置 responseType
+const j = s.indexOf('PlaylistLoader')
+console.log('PlaylistLoader refs:', (s.match(/PlaylistLoader/g) || []).length)

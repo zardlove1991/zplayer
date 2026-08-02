@@ -11,7 +11,7 @@ import SettingsView from '../views/Settings.vue'
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
   { path: '/detail/:id', name: 'Detail', component: DetailView, meta: { title: '详情' } },
-  { path: '/player/:id', name: 'Player', component: PlayerView, meta: { title: '播放' } },
+  { path: '/player', name: 'Player', component: PlayerView, meta: { title: '播放' } },
   { path: '/search', name: 'Search', component: SearchView, meta: { keepAlive: true, title: '搜索' } },
   { path: '/sources', name: 'Sources', component: SourcesView, meta: { keepAlive: true, title: '源管理' } },
   { path: '/favorites', name: 'Favorites', component: FavoritesView, meta: { keepAlive: true, title: '收藏' } },

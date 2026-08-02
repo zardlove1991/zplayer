@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import DPlayer from 'dplayer'
-import { NSpin, NEmpty } from 'naive-ui'
+import Hls from 'hls.js'
 import { useHistoryStore } from '@/stores/history'
 import { usePlayerStore } from '@/stores/player'
 import { useSiteStore } from '@/stores/site'
 import { proxyResourceUrl } from '@/api/http'
 import { useFilm } from '@/composables/useFilm'
+import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
+
+// 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
+// 直接 new Hls({ pLoader }) 传入——与 H5 yb-video 内部做法一致（H5 传 buildPLoaderString
+// 字符串，经 yb-video 内部 new Hls(config)；桌面端 Electron 无 renderjs 限制，直接传类实例）。
+// 不再走 DPlayer pluginOptions：DPlayer 1.27.1 浅合并会丢弃 pluginOptions.hls.pLoader，
+// 导致 pLoader 从未实例化、广告过滤完全失效。
+const adStripLoader = createAdStripLoader()
 
 const route = useRoute()
 const historyStore = useHistoryStore()
@@ -30,9 +37,8 @@ const hasResumed = ref(false)
 const loading = ref(true)
 const error = ref('')
 const showEpisodes = ref(false)
-const dp = ref<DPlayer | null>(null)
-const playerContainer = ref<HTMLDivElement | null>(null)
-const currentPlayUrl = ref('')
+const videoEl = ref<HTMLVideoElement | null>(null)
+let hls: Hls | null = null
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
@@ -74,10 +80,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   saveProgress()
-  if (dp.value) {
-    dp.value.destroy()
-    dp.value = null
-  }
+  destroyPlayer()
 })
 
 // === 解析播放地址 ===
@@ -97,7 +100,7 @@ async function resolveAndPlay(index: number, seek = 0) {
       const results = await getPlayUrl(playFlag.value, url)
       url = results?.[0]?.url || url
     }
-    currentPlayUrl.value = proxyResourceUrl(url)
+    // 等容器渲染完成（含首帧 onMounted 时的首次渲染）
     await nextTick()
     initPlayer(url, seek)
   } catch (e: any) {
@@ -106,84 +109,110 @@ async function resolveAndPlay(index: number, seek = 0) {
   }
 }
 
-// === 初始化 DPlayer ===
-function initPlayer(url: string, seek = 0) {
-  if (!playerContainer.value) return
-  if (dp.value) {
-    dp.value.destroy()
-    dp.value = null
+// === 初始化播放（hls.js 直接驱动 <video>，pLoader 即时过滤广告） ===
+function initPlayer(url: string, seek = 0, retry = 0) {
+  const video = videoEl.value
+  if (!video) {
+    // 容器尚未挂载（理论上不会，因为模板无条件渲染了）；最多重试 3 次
+    if (retry < 3) {
+      setTimeout(() => initPlayer(url, seek, retry + 1), 50)
+    } else {
+      error.value = '播放器初始化失败'
+      loading.value = false
+    }
+    return
   }
+  destroyPlayer()
+  console.log('[player] initPlayer url=', url.slice(0, 120))
 
-  const dpInstance = new DPlayer({
-    container: playerContainer.value,
-    autoplay: true,
-    theme: '#10b981',
-    lang: 'zh-cn',
-    screenshot: false,
-    hotkey: true,
-    preload: 'auto',
-    volume: 0.8,
-    playbackSpeed: [0.5, 0.75, 1, 1.25, 1.5, 2],
-    video: {
-      url,
-      pic: filmPic.value || undefined,
-      type: getVideoType(url),
-      customType: {
-        hls: (video: HTMLVideoElement, _player: DPlayer) => {
-          // DPlayer 内置 hls.js 支持，type=hls 即可
-        },
-      },
-    },
-  })
-
-  dpInstance.on('loadedmetadata', () => {
+  // 原生 <video> 事件（m3u8 / 直链通用）
+  video.onloadedmetadata = () => {
     loading.value = false
     // 恢复进度
-    if (seek > 0) {
-      dpInstance.seek(seek)
+    if (seek > 0 && Number.isFinite(video.duration)) {
+      video.currentTime = seek
     }
     // 播放速率
-    dpInstance.speed(playerStore.defaultPlaybackRate)
-  })
-
-  dpInstance.on('timeupdate', () => {
-    const time = dpInstance.video.currentTime
+    video.playbackRate = playerStore.defaultPlaybackRate
+  }
+  video.ontimeupdate = () => {
+    const time = video.currentTime
     if (time <= 0) return
-
     // 等待 seek 完成
     if (seekTime.value > 0 && !hasResumed.value) {
       if (time >= seekTime.value * 0.5) hasResumed.value = true
       return
     }
-
     // 每 5s 保存进度
     const now = Date.now()
     if (now - lastSaveTime < 5000) return
     lastSaveTime = now
-    persistProgress(time, dpInstance.video.duration || 0)
-  })
-
-  dpInstance.on('ended', () => {
+    persistProgress(time, video.duration || 0)
+  }
+  video.onended = () => {
     saveProgress()
     if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
       switchEpisode(currentIndex.value + 1)
     }
-  })
-
-  dpInstance.on('error', () => {
+  }
+  video.onerror = () => {
     error.value = '播放出错'
     loading.value = false
-  })
+  }
 
-  dp.value = dpInstance
-  loading.value = false
+  if (url.includes('.m3u8') || url.includes('.mpd')) {
+    // HLS / DASH：hls.js 直驱（pLoader 即时 strip 广告）
+    if (!Hls.isSupported()) {
+      error.value = '当前环境不支持 HLS 播放'
+      loading.value = false
+      return
+    }
+    const instance = new Hls({
+      pLoader: adStripLoader,
+      // Electron 完整 Chromium，允许自动播放：先静音启动，装好流后再出声
+      autoStartLoad: true,
+    })
+    hls = instance
+    instance.on(Hls.Events.MANIFEST_PARSED, () => {
+      video.muted = true
+      video.play().catch(() => {})
+      // 500ms 后取消静音（参考 H5 yb-video 的 hlsMuted 策略，规避自动播放限制）
+      setTimeout(() => { video.muted = false }, 500)
+    })
+    instance.on(Hls.Events.ERROR, (_e, data) => {
+      if (data.fatal) {
+        error.value = '播放出错'
+        loading.value = false
+      }
+    })
+    instance.loadSource(url)
+    instance.attachMedia(video)
+  } else if (/\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)) {
+    // 直链：原生播放
+    video.src = url
+    video.muted = true
+    video.play().catch(() => {})
+    setTimeout(() => { video.muted = false }, 500)
+  } else {
+    error.value = '暂不支持此播放格式'
+    loading.value = false
+  }
 }
 
-function getVideoType(url: string): string {
-  if (url.includes('.m3u8')) return 'hls'
-  if (url.includes('.flv')) return 'flv'
-  if (/\.(?:mp4|webm|mkv|ogg)/.test(url)) return 'auto'
-  return 'auto'
+function destroyPlayer() {
+  if (hls) {
+    try { hls.destroy() } catch {}
+    hls = null
+  }
+  const video = videoEl.value
+  if (video) {
+    video.removeAttribute('src')
+    video.load()
+    video.onloadedmetadata = null
+    video.ontimeupdate = null
+    video.onended = null
+    video.onerror = null
+  }
 }
 
 // === 进度保存 ===
@@ -207,9 +236,10 @@ function persistProgress(time: number, duration: number) {
 }
 
 function saveProgress() {
-  if (!dp.value) return
-  const time = dp.value.video.currentTime || 0
-  const duration = dp.value.video.duration || 0
+  const video = videoEl.value
+  if (!video) return
+  const time = video.currentTime || 0
+  const duration = video.duration || 0
   if (time > 0) persistProgress(time, duration)
 }
 
@@ -227,60 +257,68 @@ function toggleEpisodes() { showEpisodes.value = !showEpisodes.value }
 
 // === 播放速率同步 ===
 watch(() => playerStore.defaultPlaybackRate, (rate) => {
-  if (dp.value) dp.value.speed(rate)
+  if (videoEl.value) videoEl.value.playbackRate = rate
 })
 </script>
 
 <template>
   <div class="player-page -no-drag">
-    <n-spin v-if="loading" size="large" class="mt-24" />
-    <n-empty v-else-if="error" :description="error" class="mt-24" />
+    <div class="player-layout">
+      <!-- 播放器：video 始终渲染（v-if 会延迟挂载导致 initPlayer 找不到 ref → 死锁转圈） -->
+      <div class="dp-wrap">
+        <video ref="videoEl" class="video-el" controls playsinline preload="auto"></video>
 
-    <div v-else class="player-layout">
-      <!-- 左侧播放器 -->
-      <div class="player-main">
-        <div ref="playerContainer" class="dp-container"></div>
-
-        <!-- 信息卡 -->
-        <div class="info-card">
-          <div class="info-poster" :style="filmPic ? { backgroundImage: `url(${proxyResourceUrl(filmPic)})` } : {}">
-            <div v-if="!filmPic" class="info-poster-empty">🎬</div>
-          </div>
-          <div class="info-body">
-            <div class="info-title font-display">{{ filmName }}</div>
-            <div class="info-ep">{{ getEpisodeName(currentIndex) }}</div>
-          </div>
+        <!-- 加载覆盖层 -->
+        <div v-if="loading" class="loading-mask">
+          <div class="loading-spinner"></div>
+          <div class="loading-text">加载中...</div>
         </div>
 
-        <!-- 快捷导航 -->
-        <div class="quick-nav">
-          <button class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @click="prevEpisode">
-            <svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
-            <span>上一集</span>
-          </button>
-          <button class="nav-item center" @click="toggleEpisodes">
-            <span class="nav-label-main">{{ showEpisodes ? '收起' : '选集' }}</span>
-            <span class="nav-count">{{ currentIndex + 1 }}/{{ playUrls.length }}</span>
-          </button>
-          <button class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 }" @click="nextEpisode">
-            <span>下一集</span>
-            <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
-          </button>
+        <!-- 错误覆盖层 -->
+        <div v-else-if="error" class="error-mask">
+          <div class="error-text">{{ error }}</div>
         </div>
+      </div>
 
-        <!-- 选集列表 -->
-        <div v-if="showEpisodes" class="ep-list">
-          <div class="ep-grid">
-            <button
-              v-for="ep in episodes"
-              :key="ep.index"
-              class="ep"
-              :class="{ active: ep.index === currentIndex }"
-              @click="switchEpisode(ep.index)"
-            >
-              {{ ep.name || `第${ep.index + 1}集` }}
-            </button>
-          </div>
+      <!-- 信息卡 -->
+      <div class="info-card">
+        <div class="info-poster" :style="filmPic ? { backgroundImage: `url(${proxyResourceUrl(filmPic)})` } : {}">
+          <div v-if="!filmPic" class="info-poster-empty">🎬</div>
+        </div>
+        <div class="info-body">
+          <div class="info-title font-display">{{ filmName || '加载中...' }}</div>
+          <div class="info-ep">{{ getEpisodeName(currentIndex) }}</div>
+        </div>
+      </div>
+
+      <!-- 快捷导航 -->
+      <div class="quick-nav">
+        <button class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @click="prevEpisode">
+          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+          <span>上一集</span>
+        </button>
+        <button class="nav-item center" @click="toggleEpisodes">
+          <span class="nav-label-main">{{ showEpisodes ? '收起' : '选集' }}</span>
+          <span class="nav-count">{{ currentIndex + 1 }}/{{ playUrls.length }}</span>
+        </button>
+        <button class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 }" @click="nextEpisode">
+          <span>下一集</span>
+          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <!-- 选集列表 -->
+      <div v-if="showEpisodes" class="ep-list">
+        <div class="ep-grid">
+          <button
+            v-for="ep in episodes"
+            :key="ep.index"
+            class="ep"
+            :class="{ active: ep.index === currentIndex }"
+            @click="switchEpisode(ep.index)"
+          >
+            {{ ep.name || `第${ep.index + 1}集` }}
+          </button>
         </div>
       </div>
     </div>
@@ -289,18 +327,58 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
 
 <style scoped>
 .player-page { padding: 24px; }
-.mt-24 { margin-top: 96px; }
-.player-layout { max-width: 1100px; margin: 0 auto; }
-.player-main { display: flex; flex-direction: column; gap: 16px; }
+.player-layout { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 
-.dp-container {
+/* 播放器容器：相对定位 + 覆盖层绝对定位 */
+.dp-wrap {
+  position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
   border-radius: var(--radius-lg);
   overflow: hidden;
   background: #000;
   box-shadow: var(--shadow-lg);
 }
+.video-el {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+/* 加载覆盖层 */
+.loading-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 10;
+}
+.loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(255,255,255,0.15);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-text { font-size: 13px; color: rgba(255,255,255,0.6); }
+
+/* 错误覆盖层 */
+.error-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 10;
+}
+.error-text { font-size: 14px; color: var(--danger); }
 
 /* 信息卡 */
 .info-card {

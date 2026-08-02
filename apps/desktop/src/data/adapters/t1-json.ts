@@ -23,18 +23,34 @@ export class T1JsonAdapter implements ICmsAdapter {
       resp = data
     }
 
-    const rawClassList = Array.isArray(resp?.class) ? resp.class : []
-    return rawClassList
-      .map((item: any) => ({
-        id: String(item.type_id ?? '').trim(),
-        name: item.type_name?.toString().trim() ?? '',
-      }))
-      .filter((item: any, index: number, self: any[]) =>
-        item.id
-        && item.name
-        && !this.excludedCategories.includes(item.name)
-        && self.findIndex(other => other.id === item.id) === index,
-      )
+    // 标准格式：{ class: [{ type_id, type_name }] }
+    if (Array.isArray(resp?.class)) {
+      return resp.class
+        .map((item: any) => ({
+          id: String(item.type_id ?? '').trim(),
+          name: item.type_name?.toString().trim() ?? '',
+        }))
+        .filter((item: any, index: number, self: any[]) =>
+          item.id
+          && item.name
+          && !this.excludedCategories.includes(item.name)
+          && self.findIndex(other => other.id === item.id) === index,
+        )
+    }
+
+    // 兼容：某些源不支持 ac=class，返回 { list: [{ type_id, type_name }] } 视频列表格式
+    // 从视频列表提取去重分类
+    if (Array.isArray(resp?.list)) {
+      const catMap = new Map<string, string>()
+      for (const v of resp.list) {
+        const id = String(v.type_id ?? '').trim()
+        const name = (v.type_name ?? '').toString().trim()
+        if (id && name && !catMap.has(id)) catMap.set(id, name)
+      }
+      return Array.from(catMap.entries()).map(([id, name]) => ({ id, name }))
+    }
+
+    return []
   }
 
   async getVideoList(tid: string, page: number, filters?: Record<string, any>): Promise<CmsVideoList> {
@@ -103,7 +119,15 @@ export class T1JsonAdapter implements ICmsAdapter {
 
   private async resolveShareUrl(shareUrl: string): Promise<string | null> {
     try {
-      const { data: html } = await http({ url: shareUrl })
+      // 分享页按 Accept 头区分返回内容：不带 text/html 时 nginx 返回空 body，
+      // 带浏览器 Accept + UA 才返回含 const url = "..." 的完整页面。
+      const { data: html } = await http({
+        url: shareUrl,
+        headers: {
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        },
+      })
       const htmlStr = typeof html === 'string' ? html : JSON.stringify(html)
 
       // Extract `const url = "..."` or `var url = "..."` from page script

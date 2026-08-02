@@ -56,7 +56,19 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     if (contentType.includes('application/json')) {
       data = await resp.json()
     } else {
-      data = await resp.text()
+      // 很多 CMS API 返回 JSON 但 content-type 是 text/html 或缺失（对齐 H5 uni.request
+      // 默认 dataType:'json' 的行为）。先拿文本，若形似 JSON 则手动解析。
+      const text = await resp.text()
+      const trimmed = text.trim()
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          data = JSON.parse(trimmed)
+        } catch {
+          data = text
+        }
+      } else {
+        data = text
+      }
     }
     return { data, statusCode: resp.status }
   } catch (e: any) {
