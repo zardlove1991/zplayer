@@ -10,7 +10,8 @@
  * (H5 走 vite proxy 用 m3u8-strip 包不受影响, 难发现)。本脚本兜底。
  *
  * 用法: pnpm --filter @zplayer/mobile verify:ploader (mobile script 指 ../../scripts/...)
- * 脚本内部 chdir 到 workspace 根, entryPoints 用根相对路径, 不依赖调用方 cwd。
+ * 用 import.meta.url 推导 workspace 根 (脚本在 <root>/scripts/), entryPoints join(root, ...) 拼绝对路径,
+ * 不依赖调用方 cwd (esbuild 对无 ./ 前缀的 entryPoints 字符串当 bare specifier 走 node resolution, 必须绝对路径)。
  */
 import { build } from 'esbuild'
 import { pathToFileURL, fileURLToPath } from 'node:url'

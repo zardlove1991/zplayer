@@ -1238,3 +1238,17 @@ Task 3 Step 8 `pnpm dev:h5` 报错：`Failed to resolve "@zplayer/m3u8-strip". T
 **对 Task 4-6 的影响**：`@zplayer/shared` 若被 `vite.config.ts` import 会触发同样问题。但 shared 由应用代码（src/）import，不是 config import，不受影响。Task 4-6 应用代码 `import ... from '@zplayer/shared/*'` 走 vite serve，正常。
 
 **备选方案（未采纳）**：mobile 加 `"type": "module"`（让 config bundle 输出 ESM），但 uni-app CLI 可能假设 CJS，风险大；相对路径源码 import 对构建配置零风险。
+
+### Gap 9: Task 3 搬 __tests__ 后 mobile vitest.config 残留 dead include + m3u8-strip test 覆盖（已修复）
+
+Task 3 Step 2 把 `__tests__/index.test.ts` 搬到 `packages/m3u8-strip/src/__tests__/`，但：
+1. `apps/mobile/vitest.config.ts` 的 include 残留 `'src/utils/m3u8-ad-strip/__tests__/**/*.test.ts'`，目录搬走后匹配 **0 个文件**（dead include，靠 `passWithNoTests: true` 不报错，但 m3u8-strip 的 test 没人跑）
+2. m3u8-strip 包的 `index.test.ts`（stripM3u8Ads 函数单元 test，17 个 case）失去 test runner 覆盖
+
+**修复**：
+- mobile `vitest.config.ts` 删 `src/utils/m3u8-ad-strip/__tests__` 那条 dead include（保留 cache-video + site-health 两条）
+- m3u8-strip 的 test 通过 `pnpm --filter @zplayer/m3u8-strip test` 独立跑（package.json `test` script = `vitest run`，vitest 默认 config 找 `src/__tests__/**/*.test.ts`，无需自己加 vitest.config）
+
+验证：`pnpm --filter @zplayer/m3u8-strip test` → **17 tests passed**。
+
+**教训**：搬公共模块的 `__tests__` 时，同步处理各 package 的 test include 配置 + 验证新包 test 能独立跑，避免 test 变孤儿（regression 保护丢失）。Task 3 review 时发现（commit b42a83f 之后）。
