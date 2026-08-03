@@ -1183,3 +1183,13 @@ Task 2 Step 8 `pnpm dev:h5` 验证时，esbuild 预构建报 ERROR：`No matchin
 **清理**：Task 2 Step 8 从 `apps/mobile/package.json` 的 dependencies 删 `fast-xml-builder` + `xml-naming`，`pnpm install` 后 dev server 稳定。
 
 **Task 1 复核教训**：迁移类 commit（`git mv`）后应 grep 验证所有 dependencies 都有 src 引用，避免误加 dead dependency 混进 lockfile。
+
+### Gap 5: 根 package.json desktop filter 名假设错（已修正）
+
+plan Task 2 Step 2 的根 `package.json` 用 `--filter=zplayer`（假设 desktop package name = `zplayer`）。**实际 desktop name = `zplayer-desktop`**（`apps/desktop/package.json` line 2）。
+
+影响 `dev:desktop` / `build:win` / `build:mac` 三个 script（3 处 `--filter=zplayer`）。Task 2 阶段不阻塞（desktop 没圈进 workspace，script 不调用），但 Task 7 圈进 desktop 后这三个 script 会失败（turbo 找不到名为 `zplayer` 的包）。
+
+**修正**：根 `package.json` 3 处 `--filter=zplayer"` → `--filter=zplayer-desktop"`（Task 2 review 时发现，follow-up commit 修正）。
+
+> 命名不一致遗留：mobile `@zplayer/mobile` vs desktop `zplayer-desktop`（无 `@zplayer/` 前缀）。统一命名超出 Phase 1 范围，不动；若后续统一改 desktop name，根 package.json 的 filter 跟着改。
