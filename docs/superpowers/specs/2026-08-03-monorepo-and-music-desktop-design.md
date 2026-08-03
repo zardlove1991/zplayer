@@ -108,7 +108,7 @@ packages:
 
 ```json
 {
-  "name": "zplayer",
+  "name": "zplayer-monorepo",
   "private": true,
   "scripts": {
     "build": "turbo run build",
@@ -125,10 +125,11 @@ packages:
     "test": "turbo run test",
     "typecheck": "turbo run typecheck"
   },
+  "engines": { "node": ">=20" },
   "devDependencies": {
     "turbo": "^2.4.4"
   },
-  "packageManager": "pnpm@9.0.0"
+  "packageManager": "pnpm@9.9.0"
 }
 ```
 
@@ -139,10 +140,10 @@ packages:
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**", "dist-electron/**"] },
-    "build:h5": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
-    "build:app": { "dependsOn": ["^build"], "outputs": ["unpackage/**"] },
-    "build:win": { "dependsOn": ["^build"], "outputs": ["release/**"] },
-    "build:mac": { "dependsOn": ["^build"], "outputs": ["release/**"] },
+    "build:h5": { "outputs": ["dist/**"] },
+    "build:app": { "outputs": ["unpackage/**"] },
+    "build:win": { "outputs": ["release/**"] },
+    "build:mac": { "outputs": ["release/**"] },
     "dev": { "cache": false, "persistent": true },
     "dev:app": { "cache": false, "persistent": true },
     "lint": {},
@@ -152,7 +153,7 @@ packages:
 }
 ```
 
-> **审核修订**：`test` / `typecheck` 的 `dependsOn: ["^build"]` 在 dev 免 build 模式下（§7.4，包 `main` 指向 `src/`）可能多余——因 shared/m3u8-strip 不需要预 build 就能被消费。保留 `^build` 是为了 `pnpm typecheck` / `pnpm test` 时强制产 `dist/` 供 vue-tsc / vitest 消费（这两个工具不一定能直接读 TS 源码包）。plan 阶段验证后可移除。
+> **审核修订 R2**：`build:h5` / `build:app` / `build:win` / `build:mac` **去掉 `^build`**——shared/m3u8-strip 的 `main` 指 `src/`（§7.4 JIT），mobile/desktop 的 vite/uni build 直接消费 TS 源码，不需预 build 产 dist（产了也没人消费，dead code）。保留 `typecheck` / `test` 的 `^build` 因 vue-tsc / vitest 对 workspace TS 源码包的支持待验证（plan 阶段确认后可进一步简化）。`build`（shared 自身）保留 `^build` 因 shared 依赖 m3u8-strip。
 
 ### 4.4 `packages/shared/package.json`（多入口 exports）
 
@@ -171,13 +172,13 @@ packages:
     "./video": { "import": { "types": "./src/video/index.ts", "default": "./src/video/index.ts" }, "types": "./src/video/index.ts" },
     "./music": { "import": { "types": "./src/music/index.ts", "default": "./src/music/index.ts" }, "types": "./src/music/index.ts" }
   },
-  "dependencies": { "@zplayer/m3u8-strip": "workspace:*", "pinia": "^2.3.1", "md5": "^2.3.0" },
+  "dependencies": { "@zplayer/m3u8-strip": "workspace:*", "pinia": "^2.3.1", "md5": "^2.3.0", "crypto-js": "^4.2.0" },
   "peerDependencies": { "vue": "^3.5.0" },
-  "devDependencies": { "typescript": "^5.9.2", "vue": "^3.5.0", "@types/md5": "^2.3.6" }
+  "devDependencies": { "typescript": "^5.9.2", "vue": "^3.5.0", "@types/md5": "^2.3.6", "@types/crypto-js": "^4.2.2" }
 }
 ```
 
-> **审核修订**：`main`/`exports` 指向 `src/*.ts` 而非 `dist/`，dev 免 build（详见 §7.4）。`md5` 供 `wbi-sign`（进 `shared/core`，video/music bilibili 共用）。`@zplayer/m3u8-strip` 作为 workspace 依赖。
+> **审核修订 R2**：`main`/`exports` 指向 `src/*.ts` 而非 `dist/`，dev 免 build（详见 §7.4）。`md5` 供 `wbi-sign`（进 `shared/core`，video/music bilibili 共用）；`crypto-js` 供 netease 加密（`encryptLinux/WeApi/EApi`，随 netease adapter 进 `shared/music`）。`@zplayer/m3u8-strip` 作为 workspace 依赖。**`index.ts` 入口（`.` exports）只 re-export `core`**，video/music 用子路径 import（`@zplayer/shared/video`）避免全量引入、利于 tree-shaking。
 
 ### 4.5 `packages/m3u8-strip/package.json`（纯算法零依赖，独立包）
 
@@ -198,6 +199,31 @@ packages:
 ```
 
 > **审核新增**：抽独立包是为了解决 mobile `vite.config.ts` **构建时**（Node 上下文）import m3u8 算法的依赖时序问题（§7.4）。`main` 指向 `src/index.ts`，vite + Node esbuild 直接消费 TS 源码，dev 免预 build。
+
+### 4.6 `apps/mobile/package.json`（保持 `uni` CLI，**审核 R2 新增**）
+
+mobile 用 **`uni` CLI（`@dcloudio/uni-cli`）驱动构建，不是直接 `vite`**——审核 mobile 根 `package.json` scripts 确认（`"dev": "uni"` / `"build:h5": "uni build"` / `"build:app": "uni build -p app"`）。turbo 只编排（调 mobile 的 scripts），不替换命令；`vite.config.ts` 由 uni CLI 内部加载。
+
+```json
+{
+  "name": "@zplayer/mobile",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "packageManager": "pnpm@9.9.0",
+  "scripts": {
+    "dev": "uni",
+    "dev:app": "uni -p app",
+    "build:h5": "uni build",
+    "build:app": "uni build -p app",
+    "type-check": "vue-tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest",
+    "verify:ploader": "node scripts/verify-ploader-parity.mjs"
+  }
+}
+```
+
+> `dependencies` / `devDependencies` 从现状根 `package.json` **原样搬入**（含 `@dcloudio/*` 全家桶、`vue ^3.5.11`、`pinia`、`md5`、`crypto-js`、`alova`、`vue-tsc`、`vitest` 等），再补 `"@zplayer/shared": "workspace:*"` + `"@zplayer/m3u8-strip": "workspace:*"`。
 
 ## 5. Shared 包边界
 
@@ -366,6 +392,7 @@ declare global {
 - mobile adapter/store/composable 进 shared 包时，把 `from '@/api/http'` 改成 `from '@zplayer/shared/core'`（**这是主要改动**——`uni.showToast(...)` 等其余 `uni.*` 调用原样保留）
 - **不再承诺"mobile 代码零改动"**（原 spec 此承诺错误，因 http import 路径必须改）；但改动是机械的 grep 替换，不涉及业务逻辑
 - desktop 删掉 `data/` 目录改为 `import from '@zplayer/shared'`，main.js 多 `setPlatformHttp()` + `window.uni = createUniGlobal()` 两行
+- **类型注解迁移**（审核 R2）：`HttpClient` 改名 `UniHttpClient`（实现类）后，`base.ts` 的 `protected http: HttpClient` 类型注解要改成 `import type { HttpClient } from '@zplayer/shared/core'`（接口）；`auto-imports.d.ts` 会随 mobile vite 启动重新生成（扫到 `UniHttpClient`），无需手动维护
 
 ## 7. Mobile 迁移到 `apps/mobile/`
 
@@ -374,7 +401,9 @@ declare global {
 | 移到 `apps/mobile/` | 留根目录 |
 |---|---|
 | `src/` `manifest.config.ts` `pages.config.ts` `vite.config.ts` `uno.config.ts` `tsconfig.json` `index.html` `package.json`（改名 `@zplayer/mobile`，加 `@zplayer/shared: workspace:*`）`.npmrc` `.nvmrc` `vitest.config.ts` | `apps/` `packages/` `pnpm-workspace.yaml` `turbo.json` 根 `package.json` `tsconfig.base.json` `CLAUDE.md` `CONTEXT.md` `docs/` `scripts/` `check.cjs` |
-| `unpackage/`（构建产物，建议 gitignore 后重建） | `android-sdk/`（太大，建议独立 .gitignore 或移出仓库） |
+| `unpackage/`（**区分**：`unpackage/res/icons/` 是源资源 → `git mv` 跟踪；`unpackage/dist/` 是构建产物 → gitignore 后重建。`manifest.config.ts` 引用 `unpackage/res/icons/*` 作应用图标，注释明说路径相对项目根，必须跟着移） | `android-sdk/`（太大，建议独立 .gitignore 或移出仓库） |
+
+> **commit 策略（审核 R2 新增）**：迁移分两步 commit——① 纯 `git mv`（不改文件内容），让 git 识别 rename 保留历史；② 改 import 路径等后续修改。避免"移动 + 改内容"混在一个 commit 导致 git 不识别 rename（变 delete + add，历史断裂）。
 
 ### 7.2 HBuilderX 兼容性
 
@@ -492,7 +521,7 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 | # | 风险 | 影响 | 验证方式 |
 |---|---|---|---|
 | 1 | HBuilderX 不识别 `apps/mobile/` | mobile 真机调试 / 云打包失效 | 迁移后 HBuilderX 打开新目录，跑一次真机调试 + 云打包 |
-| 2 | pnpm 符号链接破坏 uni-app APP 端编译 | `pnpm dev:app` / APP 打包失败 | `node_modules/.pnpm` 符号链接 HBuilderX 编译器可能不识别；验证 `pnpm dev:app` + 真机安装包 |
+| 2 | ~~pnpm 符号链接破坏 uni-app APP 端编译~~（**审核 R2：风险降低**） | `pnpm dev:app` / APP 打包 | mobile `.npmrc` 已是 `shamefully-hoist=true`，依赖扁平化到根 node_modules，uni CLI / HBuilderX 能直接找到依赖，符号链接问题大幅缓解；仍需验证 `pnpm dev:app` + 真机安装包 |
 | 3 | `pinia-plugin-persistedstate` 跨包存储介质差异 | 收藏/历史跨端串数据或丢失 | shared store `persist: true` 在两端各写各的（mobile uni storage / desktop localStorage），验证收藏/历史跨端独立正常 |
 | 4 | `unplugin-auto-import` 不扫 `packages/shared/src` | shared 包导出的 ref/computed 等不自动注入 | shared 包内容必须显式 `import from '@zplayer/shared'`（mobile `vite.config.ts` auto-import dirs 保留扫描留本地的文件，不扩展到 shared 包） |
 | 5 | `setPlatformHttp()` 注入时序 | adapter 在注入前被调用 → throw | adapter 只在方法调用时用 http（不在 module load 时）；`setPlatformHttp()` 在 main.ts 顶部、任何 store/adapter 使用前执行 |
@@ -501,15 +530,22 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 | 8 | **`proxyUrl` 依赖 `process.env.UNI_PLATFORM` 在 shared 包失效** | mobile H5 不走代理撞 CORS 全挂 | `proxyUrl`/`proxyResourceUrl` 实现留各端本地（§6.3），shared/core 只定义接口；验证 mobile H5 端请求走 `/__proxy/` |
 | 9 | turbo 缓存 + uni-app 产物路径 | build 缓存命中错误产物 | `outputs` 精确声明：mobile `dist/` `unpackage/`，desktop `dist/` `dist-electron/` `release/` |
 | 10 | **mobile `vite.config.ts` 构建时 import m3u8-strip** | dev 模式 m3u8-strip 未 build → mobile dev 起不来 | m3u8-strip 包 `main` 指向 `src/index.ts`（§4.5 / §7.4），vite + Node esbuild 直接消费 TS 源码，免预 build；验证 `pnpm dev:h5` 启动 |
-| 11 | **shared 包 vue peerDependency vs uni-app 内置 vue 版本** | mobile 端 vue 版本冲突 | 确认 mobile 根 `package.json` 是否直接依赖 vue（uni-app 5+ 通常直接依赖）；shared `peerDependencies.vue` 版本范围覆盖 mobile 的 vue 版本；验证 mobile H5 + APP vue 运行时正常 |
+| 11 | **shared 包 vue peerDependency 与 mobile vue 版本**（**审核 R2：已确认不冲突**） | mobile 端 vue 版本冲突 | mobile 根 `package.json` 已直接依赖 `vue ^3.5.11`（非 uni-app 内置），shared `peerDependencies.vue: ^3.5.0` 覆盖；pnpm 解析 mobile 的 vue 满足 shared peerDep，无冲突 |
+| 12 | **workspace 根依赖版本冲突**（**审核 R2 新增**） | `shamefully-hoist=true` 下 mobile + desktop 依赖混合到根 node_modules，同名包主版本不同时冲突 | **pinia 主版本冲突**：mobile `pinia ^2.3.1` + `pinia-plugin-persistedstate ^3.2.1` vs desktop `pinia ^3.0.4` + `pinia-plugin-persistedstate ^3.2.3`。迁移时统一（建议 mobile 升 pinia ^3，pinia 3 有 store 兼容性变化需验证）；`pnpm install` 后确认无 peerDep warning |
+| 13 | **alova 使用范围未确认**（**审核 R2 新增**） | 若 mobile composable 层用 alova 发请求且要进 shared，shared 需依赖 alova + `@alova/adapter-uniapp`（platform 耦合，desktop 端无 uniapp adapter） | plan 阶段 grep `from 'alova` / `useRequest` / `usePagination` 确认使用范围；若仅页面层用（不进 shared）则无影响；若 composable 层用，需为 alova 抽 platform 注入或留 mobile 本地 |
 
 ## 11. 验收清单（最终）
 
-- [ ] `pnpm install` 在仓库根成功，4 个包（mobile / desktop / shared / m3u8-strip）互相解析为 `workspace:*`
+- [ ] `pnpm install` 在仓库根成功，4 个包（mobile / desktop / shared / m3u8-strip）互相解析为 `workspace:*`，**无 peerDep warning**（pinia 版本统一后，风险 #12）
 - [ ] `pnpm dev:h5` mobile H5 启动，视频 + 音乐功能全过（验证 `proxyUrl` 走 `/__proxy/` 正常）
 - [ ] `pnpm dev:app` + HBuilderX 真机调试 mobile，视频 + 音乐功能全过（含 APP 端 m3u8 广告过滤，`ploader-string.ts` 防漂测试通过）
 - [ ] `pnpm dev:desktop` desktop 启动，视频功能全过（零回归）+ 音乐 7 源搜索/播放/收藏/历史可用
 - [ ] `pnpm build:shared` 产 `packages/shared/dist/`（仅供类型校验，dev 不依赖）
 - [ ] `pnpm build:h5` / `pnpm build:win` / `pnpm build:mac` 全部成功
 - [ ] 仓库内**没有任何"从主项目复制"的副本代码**（`apps/desktop/src/data/` 已删除）
-- [ ] CLAUDE.md 更新：`m3u8-ad-strip` 算法源统一到 `@zplayer/m3u8-strip` 包；`ploader-string.ts` 手抄副本保留（协议限制，由 `verify-ploader-parity.mjs` 防漂）；`proxyUrl` 实现留各端本地（`process.env.UNI_PLATFORM` 依赖）
+- [ ] **alova 使用范围确认**（风险 #13）：grep 后明确 shared 包是否需要依赖 alova
+- [ ] **CLAUDE.md 全面更新**（审核 R2：不只是 m3u8/proxyUrl）：
+  - "命令"章节：`pnpm dev` 等改为 workspace 根 turbo 命令；说明 mobile 在 `apps/mobile/`、desktop 在 `apps/desktop/`
+  - "架构"章节：数据流图加 `@zplayer/shared` 包；说明 mobile 不再在仓库根
+  - "排查经验"章节：`src/api/http.ts` → `apps/mobile/src/api/http.ts` + `packages/shared/src/core/http.ts`；m3u8 三处一致性约定更新（算法源统一 m3u8-strip 包；ploader-string.ts 手抄副本由 verify-ploader-parity.mjs 防漂；proxyUrl 实现留各端本地）
+  - "Music 适配器"等章节：路径 `src/adapters/music/` → `packages/shared/src/music/adapters/`
