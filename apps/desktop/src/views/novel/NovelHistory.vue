@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { useRouter } from 'vue-router'
+import { NEmpty, NButton, NPopconfirm } from 'naive-ui'
+import { useNovelHistoryStore } from '@zplayer/shared/novel'
+
+const router = useRouter()
+const historyStore = useNovelHistoryStore()
+
+function continueRead(item: any) {
+  router.push({ path: '/novel/reader', query: { site: item.site, bookId: item.bookId, chapterId: item.chapterId } })
+}
+
+function openDetail(item: any) {
+  router.push({ path: '/novel/detail', query: { site: item.site, bookId: item.bookId } })
+}
+</script>
+
+<template>
+  <div class="page">
+    <header class="page-header">
+      <h1 class="page-title">阅读历史</h1>
+      <n-button v-if="historyStore.history.length" size="small" @click="historyStore.clearHistory()">清空</n-button>
+    </header>
+
+    <n-empty v-if="!historyStore.history.length" description="暂无阅读历史" class="empty" />
+    <div v-else class="history-list">
+      <div v-for="h in historyStore.history" :key="h.id" class="history-item">
+        <img v-if="h.coverUrl" :src="h.coverUrl" class="history-cover" />
+        <div class="history-info" @click="openDetail(h)">
+          <div class="history-title">{{ h.title }}</div>
+          <div class="history-author">{{ h.author }}</div>
+          <div class="history-chapter">读到：{{ h.chapterTitle }}</div>
+        </div>
+        <div class="history-actions">
+          <n-button size="small" type="primary" @click="continueRead(h)">继续阅读</n-button>
+          <n-popconfirm @positive-click="historyStore.removeHistory(h.site, h.bookId)">
+            <template #trigger>
+              <n-button size="small">删除</n-button>
+            </template>
+            删除这条历史？
+          </n-popconfirm>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.page { padding: 24px 32px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
+.empty { padding: 80px 0; }
+.history-list { display: flex; flex-direction: column; gap: 12px; }
+.history-item {
+  display: flex; gap: 14px; align-items: center; padding: 12px;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md);
+}
+.history-cover { width: 56px; height: 76px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+.history-info { flex: 1; min-width: 0; cursor: pointer; }
+.history-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.history-author { font-size: 13px; color: var(--text-muted); }
+.history-chapter { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+.history-actions { display: flex; gap: 8px; flex-shrink: 0; }
+</style>
