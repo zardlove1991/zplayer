@@ -102,6 +102,9 @@ export class QuarkRankAdapter implements INovelAdapter {
         timeout: 15000,
         headers: {
           Referer: 'https://vt.quark.cn/',
+          // 夸克 biz.quark.cn 反爬看 UA，desktop 默认 UA (Electron Chromium) 偶发被拦；
+          // mobile H5 走 vite proxy 同样需要这个 UA。带 Chrome 标识通过率更高。
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
         },
       })
 
