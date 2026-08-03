@@ -1,21 +1,18 @@
-import { http } from '@/api/http'
-import { cleanDesc } from '@/utils'
+import { http } from '@zplayer/shared/core'
+import { cleanDesc } from '@zplayer/shared/core'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
-function buildUrl(base: string, path: string): string {
-  const origin = base.replace(/\/+$/, '')
-  return `${origin}${path}`
-}
-
-export class T4CatvodAdapter implements ICmsAdapter {
+export class T4DrpysAdapter implements ICmsAdapter {
   private api: string
+  private ext: string
 
-  constructor(url: string) {
+  constructor(url: string, options?: { ext?: string }) {
     this.api = url
+    this.ext = options?.ext || ''
   }
 
   async getCategories(): Promise<CmsCategory[]> {
-    const { data: resp } = await http({ url: buildUrl(this.api, '/home'), method: 'POST', data: {} })
+    const { data: resp } = await http({ url: this.api, params: { extend: this.ext, filter: true } })
 
     const rawClassList = Array.isArray(resp?.class) ? resp.class : []
     return rawClassList
@@ -30,9 +27,14 @@ export class T4CatvodAdapter implements ICmsAdapter {
 
   async getVideoList(tid: string, page: number, filters?: Record<string, any>): Promise<CmsVideoList> {
     const { data: resp } = await http({
-      url: buildUrl(this.api, '/category'),
-      method: 'POST',
-      data: { id: tid, page, filters: filters || {} },
+      url: this.api,
+      params: {
+        ac: 'videolist',
+        t: tid,
+        pg: page,
+        extend: this.ext,
+        ...(filters || {}),
+      },
     })
 
     return this.parseList(resp, page)
@@ -40,9 +42,8 @@ export class T4CatvodAdapter implements ICmsAdapter {
 
   async getVideoDetail(id: string): Promise<CmsVideoDetail> {
     const { data: resp } = await http({
-      url: buildUrl(this.api, '/detail'),
-      method: 'POST',
-      data: { id },
+      url: this.api,
+      params: { ac: 'detail', ids: id, extend: this.ext },
     })
 
     const rawList = Array.isArray(resp?.list) ? resp.list : []
@@ -69,24 +70,20 @@ export class T4CatvodAdapter implements ICmsAdapter {
 
   async getPlayUrl(playFlag: string, playUrl: string): Promise<CmsPlayUrl[]> {
     const { data: resp } = await http({
-      url: buildUrl(this.api, '/play'),
-      method: 'POST',
-      data: { flag: playFlag, id: playUrl },
+      url: this.api,
+      params: { extend: this.ext, flag: playFlag, play: playUrl },
     })
 
-    const url = resp?.url?.startsWith('js2p')
-      ? (resp.url.match(/\/proxy\/[^/]+\/([^/]+)/) || [])?.[1] || ''
-      : resp?.url || ''
-
+    const url = (Array.isArray(resp?.url) && resp.url.length > 0 ? resp.url[1] : resp?.url) || ''
     const headers = resp?.header || resp?.headers || {}
+
     return [{ url, header: headers }]
   }
 
   async search(keyword: string, page: number): Promise<CmsVideoList> {
     const { data: resp } = await http({
-      url: buildUrl(this.api, '/search'),
-      method: 'POST',
-      data: { wd: keyword, pg: page },
+      url: this.api,
+      params: { extend: this.ext, wd: keyword, pg: page },
     })
 
     return this.parseList(resp, page)

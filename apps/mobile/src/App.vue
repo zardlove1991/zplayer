@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useSettingStore } from '@/stores/setting';
-import { useSiteStore } from '@/stores/site';
+import { useSettingStore } from '@zplayer/shared/video';
+import { useSiteStore } from '@zplayer/shared/video';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { pruneOrphans } from '@/utils/site-health';

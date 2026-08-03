@@ -84,10 +84,10 @@ definePage({
     navigationStyle: 'custom',
   },
 });
-import { useFavoriteStore, type FavoriteItem } from '@/stores/favorite';
-import type { HistoryItem } from '@/stores/history';
-import { useHistoryStore } from '@/stores/history';
-import { useSiteStore } from '@/stores/site';
+import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video';
+import type { HistoryItem } from '@zplayer/shared/video';
+import { useHistoryStore } from '@zplayer/shared/video';
+import { useSiteStore } from '@zplayer/shared/video';
 import SwipeRow from './components/SwipeRow.vue';
 
 const siteStore = useSiteStore();

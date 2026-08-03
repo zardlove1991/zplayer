@@ -132,10 +132,10 @@ definePage({
     navigationStyle: 'custom',
   },
 });
-import { createAdapter } from '@/adapters/factory';
-import { useHistoryStore } from '@/stores/history';
-import { usePlayerStore } from '@/stores/player';
-import { useSiteStore } from '@/stores/site';
+import { createAdapter } from '@zplayer/shared/video';
+import { useHistoryStore } from '@zplayer/shared/video';
+import { usePlayerStore } from '@zplayer/shared/video';
+import { useSiteStore } from '@zplayer/shared/video';
 import { proxyResourceUrl, proxyUrl } from '@/api/http';
 import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string';
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';

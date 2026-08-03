@@ -6,11 +6,11 @@ definePage({
     navigationStyle: 'custom',
   },
 })
-import { useSiteStore } from '@/stores/site'
-import { useFavoriteStore } from '@/stores/favorite'
-import { createAdapter } from '@/adapters/factory'
-import type { CmsVideoDetail } from '@/adapters/types'
-import { useHistoryStore } from '@/stores/history'
+import { useSiteStore } from '@zplayer/shared/video'
+import { useFavoriteStore } from '@zplayer/shared/video'
+import { createAdapter } from '@zplayer/shared/video'
+import type { CmsVideoDetail } from '@zplayer/shared/video'
+import { useHistoryStore } from '@zplayer/shared/video'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/cache-video'

@@ -1,22 +1,10 @@
-export function formatDuration(secs: number): string {
-  if (!secs) return '--' + ':--'
-  const m = Math.floor(secs / 60)
-  const s = Math.floor(secs % 60)
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
-export function formatTime(secs: number): string {
-  if (!secs || secs <= 0) return '0:00'
-  return formatDuration(secs)
-}
-
-/**
- * 将 Unix 时间戳（毫秒）格式化为 M/D HH:mm
- * 用于显示"最近播放"等历史时间
- */
-export function formatDateTime(ts: number): string {
-  if (!ts || ts <= 0) return ''
-  const d = new Date(ts)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
+// apps/mobile/src/utils/format-time.ts
+// Shim: format-time 已搬到 @zplayer/shared/core（monorepo Task 6）。3 个 music 页面
+// （music-player / music-mine/MineSongItem / music-collection，Phase 2 才搬）仍 import
+// @/utils/format-time，通过此 shim 委托到 shared/core。
+//
+// 只 re-export format-time 的 3 个 public（formatDuration/formatTime/formatDateTime），不用 export *：
+// export * 会带出 shared/core/http.ts 的 proxyUrl/http 等，跟 mobile @/api/http 同名冲突
+// （unplugin-auto-import Duplicated imports 警告，同 Task 4 Gap 12 模式）。
+// Phase 2 搬 music 页面后删此文件。
+export { formatDuration, formatTime, formatDateTime } from '@zplayer/shared/core'

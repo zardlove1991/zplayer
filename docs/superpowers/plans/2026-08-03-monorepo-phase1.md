@@ -1301,3 +1301,42 @@ Task 4 commit `bd5a1e3` 误把 turbo 本地缓存（`.turbo/cache/*` + `packages
 - `git rm --cached -r .turbo/ packages/shared/.turbo/`（从 git 删，本地保留缓存）
 
 **教训**：搭 monorepo 骨架（Task 2）时 `.gitignore` 要同步加 `.turbo/`（turbo 缓存）。Task 2 的 `.gitignore` 检查时漏了（只有 node_modules/dist/.auto-imports.d.ts/.components.d.ts 等）。
+
+### Gap 14: BSD sed BRE 不支持 `\|` 交替，plan sed 改用 ERE（已修正）
+
+plan Task 6 Step 3/6 的 sed 用 `\(site\|history\|...\)`（BRE 交替）。但 macOS BSD sed 默认 BRE **不支持 `\|` 交替**（字面匹配），导致 `@/stores/site` + `@/adapters/types|factory` 没改（只 `@/api/http` + `@/utils*` 无交替的改了）。
+
+**修复**：改用 ERE（`sed -E`）+ `(site|history|...)` + `#` 分隔符（避免 ERE 的 `|` 跟 sed 分隔符 `|` 冲突）：
+```bash
+sed -i '' -E "s#from '@/stores/(site|history|favorite|player|setting)'#from '@zplayer/shared/video'#g" ...
+```
+
+**教训**：macOS BSD sed 跟 GNU sed 行为差异大。BRE `\|` 在 BSD 不支持，要用 `-E`（ERE）。跨平台 sed 脚本优先 ERE。
+
+### Gap 15: stores persist 选项需 pinia-plugin-persistedstate module augmentation（已修正）
+
+5 个 video store（site/history/favorite/player/setting）用 `persist` 选项（pinia-plugin-persistedstate）。mobile 时 main.ts `import { createPersistedState } from 'pinia-plugin-persistedstate'` 触发 module augmentation（让 persist 成为 DefineSetupStoreOptions 合法属性）。
+
+shared 包没 main.ts，stores 用 persist 但没文件 import pinia-plugin-persistedstate → tsc 不加载 augmentation → `persist does not exist in DefineSetupStoreOptions` 错误（5 个 store）。
+
+**修复**：
+- shared `package.json` `dependencies` 加 `pinia-plugin-persistedstate: ^3.2.1`
+- shared `src/global.d.ts` 加 `import 'pinia-plugin-persistedstate'`（side-effect 触发 tsc 加载 augmentation）
+
+**教训**：pinia plugin 的 module augmentation 靠"某文件 import 该 plugin"触发。包内 stores 用 plugin 增强的选项时，包内必须有文件 import plugin（否则 tsc 不识别）。main.ts 注入 plugin 是运行时，编译时类型增强要单独 import。
+
+### Gap 16: site.ts import ./default-sites.json，json 没搬（已修正）
+
+site.ts import `./default-sites.json`（内置默认视频源）。git mv site.ts 时没搬 json → `Cannot find module './default-sites.json'`。
+
+**修复**：`git mv apps/mobile/src/stores/default-sites.json → packages/shared/src/video/stores/default-sites.json`（跟 site.ts 同目录）。grep 确认只 site.ts 用。
+
+**教训**：搬 store 时，store import 的本地资源（json 等）要一起搬。git mv 单文件容易漏配套资源。
+
+### Gap 17: site.ts 用 __INCLUDE_DEFAULT_SOURCES__ 构建时常量（已修正）
+
+site.ts 用 `__INCLUDE_DEFAULT_SOURCES__`（mobile vite define 构建时常量，控制是否内置默认源）。shared tsc 不识别 → `Cannot find name '__INCLUDE_DEFAULT_SOURCES__'`。
+
+**修复**：shared `src/global.d.ts` 加 `declare global { const __INCLUDE_DEFAULT_SOURCES__: boolean }`（因 global.d.ts 加 import 变 module，用 declare global 保持常量全局可见）。tsc 编译时识别类型，运行时值由 mobile/desktop vite define 注入。desktop Task 7 配置 vite define。
+
+**教训**：构建时常量（vite define）跨包使用时，包内要 declare 类型（tsc 编译）。各端 vite define 注入运行时值。

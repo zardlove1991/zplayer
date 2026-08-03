@@ -1,5 +1,5 @@
-import { http } from '@/api/http'
-import { cleanDesc } from '@/utils'
+import { http } from '@zplayer/shared/core'
+import { cleanDesc } from '@zplayer/shared/core'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 import { XMLParser } from 'fast-xml-parser'
 

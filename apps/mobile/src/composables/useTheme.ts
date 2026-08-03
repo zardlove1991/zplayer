@@ -1,5 +1,5 @@
-import type { ThemeColorOption } from '@/stores/setting';
-import { themeColorOptions, useSettingStore } from '@/stores/setting';
+import type { ThemeColorOption } from '@zplayer/shared/video';
+import { themeColorOptions, useSettingStore } from '@zplayer/shared/video';
 
 export function useTheme() {
   const settingStore = useSettingStore();

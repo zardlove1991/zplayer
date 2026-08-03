@@ -1,6 +1,6 @@
-import { http } from '@/api/http'
-import { cleanDesc } from '@/utils'
-import { BILI_HEADERS, signedGet } from '@/utils/wbi-sign'
+import { http } from '@zplayer/shared/core'
+import { cleanDesc } from '@zplayer/shared/core'
+import { BILI_HEADERS, signedGet } from '@zplayer/shared/core'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 // WBI 签名实现已抽取到 src/utils/wbi-sign.ts，供视频与音乐适配器共享

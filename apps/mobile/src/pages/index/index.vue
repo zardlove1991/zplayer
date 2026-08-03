@@ -95,10 +95,10 @@ definePage({
     navigationStyle: 'custom',
   },
 });
-import { createAdapter } from '@/adapters/factory';
-import type { CmsCategory, CmsVideo } from '@/adapters/types';
-import { useSettingStore } from '@/stores/setting';
-import { useSiteStore } from '@/stores/site';
+import { createAdapter } from '@zplayer/shared/video';
+import type { CmsCategory, CmsVideo } from '@zplayer/shared/video';
+import { useSettingStore } from '@zplayer/shared/video';
+import { useSiteStore } from '@zplayer/shared/video';
 
 const siteStore = useSiteStore();
 const settingStore = useSettingStore();

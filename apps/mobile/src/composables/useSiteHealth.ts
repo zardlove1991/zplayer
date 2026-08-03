@@ -1,7 +1,7 @@
-import { useSiteStore } from '@/stores/site'
+import { useSiteStore } from '@zplayer/shared/video'
 import { useSiteHealthStore } from '@/stores/site-health'
-import { createAdapter } from '@/adapters/factory'
-import type { Site } from '@/stores/site'
+import { createAdapter } from '@zplayer/shared/video'
+import type { Site } from '@zplayer/shared/video'
 import type { HealthStatus, SiteHealth } from '@/types/site-health'
 
 const CONCURRENCY = 2

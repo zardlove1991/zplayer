@@ -1,18 +1,16 @@
-import { http } from '@/api/http'
-import { cleanDesc } from '@/utils'
+import { http } from '@zplayer/shared/core'
+import { cleanDesc } from '@zplayer/shared/core'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
-export class T4DrpysAdapter implements ICmsAdapter {
+export class T4DrpyJs0Adapter implements ICmsAdapter {
   private api: string
-  private ext: string
 
-  constructor(url: string, options?: { ext?: string }) {
+  constructor(url: string) {
     this.api = url
-    this.ext = options?.ext || ''
   }
 
   async getCategories(): Promise<CmsCategory[]> {
-    const { data: resp } = await http({ url: this.api, params: { extend: this.ext, filter: true } })
+    const { data: resp } = await http({ url: this.api })
 
     const rawClassList = Array.isArray(resp?.class) ? resp.class : []
     return rawClassList
@@ -28,13 +26,7 @@ export class T4DrpysAdapter implements ICmsAdapter {
   async getVideoList(tid: string, page: number, filters?: Record<string, any>): Promise<CmsVideoList> {
     const { data: resp } = await http({
       url: this.api,
-      params: {
-        ac: 'videolist',
-        t: tid,
-        pg: page,
-        extend: this.ext,
-        ...(filters || {}),
-      },
+      params: { ac: 'videolist', t: tid, pg: page, f: JSON.stringify(filters || {}) },
     })
 
     return this.parseList(resp, page)
@@ -43,7 +35,7 @@ export class T4DrpysAdapter implements ICmsAdapter {
   async getVideoDetail(id: string): Promise<CmsVideoDetail> {
     const { data: resp } = await http({
       url: this.api,
-      params: { ac: 'detail', ids: id, extend: this.ext },
+      params: { ac: 'detail', ids: id },
     })
 
     const rawList = Array.isArray(resp?.list) ? resp.list : []
@@ -69,21 +61,15 @@ export class T4DrpysAdapter implements ICmsAdapter {
   }
 
   async getPlayUrl(playFlag: string, playUrl: string): Promise<CmsPlayUrl[]> {
-    const { data: resp } = await http({
-      url: this.api,
-      params: { extend: this.ext, flag: playFlag, play: playUrl },
-    })
-
-    const url = (Array.isArray(resp?.url) && resp.url.length > 0 ? resp.url[1] : resp?.url) || ''
-    const headers = resp?.header || resp?.headers || {}
-
-    return [{ url, header: headers }]
+    const url = `${new URL(this.api).origin}/web/302redirect`
+    const { data: resp } = await http({ url, params: { url: playUrl } })
+    return [{ url: resp?.url || playUrl }]
   }
 
   async search(keyword: string, page: number): Promise<CmsVideoList> {
     const { data: resp } = await http({
       url: this.api,
-      params: { extend: this.ext, wd: keyword, pg: page },
+      params: { ac: 'detail', wd: keyword, pg: page },
     })
 
     return this.parseList(resp, page)
@@ -108,8 +94,8 @@ export class T4DrpysAdapter implements ICmsAdapter {
 
     return {
       page: Number(resp?.page) || fallbackPage,
-      pageCount: Number(resp?.pagecount) || (list.length ? 1 : 0),
-      total: Number(resp?.total) || list.length,
+      pageCount: Number(resp?.pagecount) || 0,
+      total: Number(resp?.total) || 0,
       list,
     }
   }

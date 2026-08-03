@@ -177,7 +177,7 @@
 import type { Channel, ChannelRoute, EpgProgram } from '@/types/iptv'
 import { useChannelStore } from '@/stores/channel'
 import { useEpgStore } from '@/stores/epg'
-import { usePlayerStore } from '@/stores/player'
+import { usePlayerStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
 

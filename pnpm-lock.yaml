@@ -195,6 +195,15 @@ importers:
       md5:
         specifier: ^2.3.0
         version: 2.3.0
+      pinia:
+        specifier: ^3.0.4
+        version: 3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
+      pinia-plugin-persistedstate:
+        specifier: ^3.2.1
+        version: 3.2.3(pinia@3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)))
+      vue:
+        specifier: ^3.5.0
+        version: 3.5.40(typescript@5.5.4)
     devDependencies:
       '@types/md5':
         specifier: ^2.3.6

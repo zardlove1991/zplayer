@@ -1,4 +1,4 @@
-import { http } from '@/api/http'
+import { http } from '@zplayer/shared/core'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 export class T3AlistAdapter implements ICmsAdapter {

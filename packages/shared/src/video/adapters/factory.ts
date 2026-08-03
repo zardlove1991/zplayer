@@ -1,4 +1,4 @@
-import type { Site } from '@/stores/site'
+import type { Site } from '@zplayer/shared/video'
 import type { ICmsAdapter } from './types'
 import { T0XmlAdapter } from './t0-xml'
 import { T1JsonAdapter } from './t1-json'

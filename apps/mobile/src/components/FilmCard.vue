@@ -16,7 +16,7 @@
   </view>
 </template>
 <script setup lang="ts">
-import type { CmsVideo } from '@/adapters/types';
+import type { CmsVideo } from '@zplayer/shared/video';
 
 defineProps<{
   film: CmsVideo;

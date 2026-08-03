@@ -6,9 +6,9 @@ definePage({
     navigationStyle: 'custom',
   },
 })
-import { useSiteStore } from '@/stores/site'
-import { createAdapter } from '@/adapters/factory'
-import type { CmsVideo } from '@/adapters/types'
+import { useSiteStore } from '@zplayer/shared/video'
+import { createAdapter } from '@zplayer/shared/video'
+import type { CmsVideo } from '@zplayer/shared/video'
 
 const siteStore = useSiteStore()
 

@@ -16,7 +16,7 @@
 
 import { useVideoCacheStore } from '@/stores/video-cache'
 import type { CachedEpisode } from '@/stores/video-cache'
-import { useSettingStore } from '@/stores/setting'
+import { useSettingStore } from '@zplayer/shared/video'
 import type { EpisodeMeta } from '@/utils/cache-video/fs'
 import {
   detectCacheType,

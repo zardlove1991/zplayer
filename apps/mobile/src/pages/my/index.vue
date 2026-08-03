@@ -244,11 +244,11 @@ import { useTheme } from '@/composables/useTheme';
 // #ifdef H5
 const videoCacheMockEnabled = import.meta.env.VITE_H5_MOCK_ENABLED === 'true';
 // #endif
-import { usePlayerStore } from '@/stores/player';
-import { useSettingStore } from '@/stores/setting';
-import type { ThemeColorOption } from '@/stores/setting';
-import type { Site } from '@/stores/site';
-import { useSiteStore } from '@/stores/site';
+import { usePlayerStore } from '@zplayer/shared/video';
+import { useSettingStore } from '@zplayer/shared/video';
+import type { ThemeColorOption } from '@zplayer/shared/video';
+import type { Site } from '@zplayer/shared/video';
+import { useSiteStore } from '@zplayer/shared/video';
 import { useNovelBookshelfStore } from '@/stores/novel-bookshelf';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 

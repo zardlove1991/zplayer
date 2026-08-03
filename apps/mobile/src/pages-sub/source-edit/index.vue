@@ -6,8 +6,8 @@ definePage({
     navigationStyle: 'custom',
   },
 })
-import { useSiteStore } from '@/stores/site'
-import type { Site } from '@/stores/site'
+import { useSiteStore } from '@zplayer/shared/video'
+import type { Site } from '@zplayer/shared/video'
 import { useSiteHealth } from '@/composables/useSiteHealth'
 import { summarizeTestResult } from '@/utils/site-health/format'
 import type { SiteHealth } from '@/types/site-health'

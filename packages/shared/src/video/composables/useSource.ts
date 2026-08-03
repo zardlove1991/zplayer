@@ -1,6 +1,6 @@
-import { useSiteStore } from '@/stores/site'
-import { createAdapter } from '@/adapters/factory'
-import type { ICmsAdapter } from '@/adapters/types'
+import { useSiteStore } from '@zplayer/shared/video'
+import { createAdapter } from '@zplayer/shared/video'
+import type { ICmsAdapter } from '@zplayer/shared/video'
 import { computed } from 'vue'
 
 export function useSource() {
