@@ -4,40 +4,67 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 命令
 
+Monorepo（Turborepo + pnpm workspace，**从根目录跑**）：
+
 ```bash
-pnpm dev          # H5 开发（等同于 pnpm dev:h5）
+pnpm dev          # H5 开发（turbo run dev --filter=@zplayer/mobile）
 pnpm dev:app      # App 开发（需 HBuilderX / Android SDK）
+pnpm dev:desktop  # Desktop 开发（Electron，需真机看 GUI）
 pnpm build:h5     # H5 生产构建
 pnpm build:app    # App 构建
-pnpm lint         # ESLint 检查
+pnpm build:shared # 构建 @zplayer/shared（产 dist/，仅供类型校验；mobile/desktop 用 src 免预 build）
+pnpm build:win    # Windows 安装包（electron-builder）
+pnpm build:mac    # macOS dmg（electron-builder）
+pnpm lint         # ESLint 检查（turbo run lint）
 pnpm lint:fix     # ESLint 自动修复
-pnpm type-check   # vue-tsc --noEmit
+pnpm type-check   # vue-tsc --noEmit（turbo run typecheck）
+pnpm test         # Vitest（turbo run test）
 ```
 
-项目未配置测试运行器，暂无测试。
+单包命令：
+
+```bash
+pnpm --filter @zplayer/mobile verify:ploader  # m3u8 三处一致性防漂测试（ploader-string vs @zplayer/m3u8-strip）
+pnpm --filter @zplayer/m3u8-strip test        # m3u8-strip 单元测试（17 cases）
+```
+
+测试：mobile vitest（cache-video + site-health）+ m3u8-strip vitest（17 cases）。cover.test.ts 7 用例预先失败（mock fs 不全，memory `project-cover-test-preexisting-fail`）。
 
 ## 架构
 
-zplayer 是基于 uni-app (Vue 3 + Vite) 的通用 CMS 数据浏览客户端。无后端，无预置数据源，用户自行添加 CMS API 地址后通过 HTTP 获取数据。
+zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
+
+- **`apps/mobile/`**（uni-app Vue 3 + Vite，H5/APP）— 移动端。源码在 `apps/mobile/src/`。
+- **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
+- **`packages/shared/`**（mobile + desktop 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
+- **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
+
+无后端，无预置数据源，用户自行添加 CMS API 地址后通过 HTTP 获取数据。
 
 ### 数据流
 
 ```
-Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS API
+Site（Pinia store, @zplayer/shared/video）
+  → createAdapter(site) → ICmsAdapter
+  → HttpClient（@zplayer/shared/core 接口）
+  → setPlatformHttp 注入的实现（mobile UniHttpClient / desktop FetchHttpClient）
+  → CMS API
 ```
 
-- **`src/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。启动时 `sites` 为空，不自动注入默认源；内置默认视频源列表放在 `src/stores/default-sites.json`，用户可在「我的」页面点「默认」按钮调用 `loadDefaultSites()`（按 id 去重）按需导入。`currentSite` 计算属性驱动全局数据加载。
-- **`src/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` 共 7 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
-- **`src/api/http.ts`** — 封装 `uni.request`。导出三层 API：
-  - `HttpClient` 类：提供 `get<T>` / `post<T>` / `request<T>` 方法，适配器通过基类访问。
-  - `http<T>(opts)` 函数：兼容旧 API，供 video adapter / WBI sign 等非 music 模块使用。
-  - `proxyUrl(url)` / `proxyResourceUrl(url)`：H5 环境自动为外部 URL 添加 `/__proxy/` 前缀，由 Vite dev server 中间件代理绕过 CORS。所有适配器必须使用 `proxyUrl`（从 `@/api/http` 导入），不得自建本地副本。
+- **`packages/shared/src/video/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。启动时 `sites` 为空，不自动注入默认源；内置默认视频源列表放在 `packages/shared/src/video/stores/default-sites.json`，用户可在「我的」页面点「默认」按钮调用 `loadDefaultSites()`（按 id 去重）按需导入。`currentSite` 计算属性驱动全局数据加载。是否内置默认源由构建时常量 `__INCLUDE_DEFAULT_SOURCES__`（vite define）控制。
+- **`packages/shared/src/video/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` + `bilibili` 共 8 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
+- **`packages/shared/src/core/http.ts`** — `HttpClient` **接口** + `setPlatformHttp(impl)` 注入点 + 兼容旧 API（`useHttpClient`/`http`/`proxyUrl`/`proxyResourceUrl`）。adapter 进 shared 后不改业务逻辑，通过注入的 impl 访问各端传输层。
+- **`apps/mobile/src/api/http.ts`** — mobile 端 HttpClient 实现：`UniHttpClient`（`uni.request` 包装，implements shared 接口）+ `proxyUrl`（H5 走 `/__proxy/` 代理绕 CORS，APP 原样返回）。`apps/mobile/src/main.ts` 模块顶层调 `setPlatformHttp({ client: new UniHttpClient(), proxyUrl, proxyResourceUrl })` 注入。
+- **`apps/desktop/src/api/http.ts`** — desktop 端 HttpClient 实现：`FetchHttpClient`（fetch 包装，Electron 完整 Chromium 无 CORS/ATS 直连）+ `proxyUrl`（原样返回）。`apps/desktop/src/main.js` 模块顶层调 `setPlatformHttp(...)` 注入。
+- 所有适配器必须用 `proxyUrl`（从 `@zplayer/shared/core` 或各端 `@/api/http` re-export 导入），不得自建本地副本。
 
 ### Music 适配器
 
+> **Phase 2 待搬**：music 模块暂留 `apps/mobile/src/adapters/music/`，Phase 2 将迁至 `packages/shared/src/music/`（mobile + desktop 共享）。当前 `base.ts` 的 `HttpClient` 类型已从 `@zplayer/shared/core` import（接口），`useHttpClient` 走 shared 注入点。
+
 音乐模块采用两层架构：
 
-- **`src/adapters/music/base.ts`** — `MusicAdapterBase` 抽象基类，提供 `protected http: HttpClient`（lazy 单例）和 `get<T>` / `post<T>` 便利方法。新适配器应继承此基类。
+- **`apps/mobile/src/adapters/music/base.ts`** — `MusicAdapterBase` 抽象基类，提供 `protected http: HttpClient`（`@zplayer/shared/core` 接口，`useHttpClient` 走 shared 注入点）和 `get<T>` / `post<T>` 便利方法。新适配器应继承此基类。
 - **`src/adapters/music/factory.ts`** — 注册中心，`getMusicAdapter(source)` 按源名取适配器。`getAllMusicPlatforms()` 返回源列表。
 - **已迁移到基类的适配器**：`migu`、`qianqian`（通过 `this.http.get/post` 发请求）。
 - **未迁移的适配器**：`kugou`、`qq`、`kuwo`、`netease`（有自定义 `request` 方法直接调 `uni.request`，需显式 `import { proxyUrl } from '@/api/http'`）。`bilibili` 使用 WBI 签名 + `http()` 函数。
@@ -64,8 +91,8 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 
 页面应通过 composables 访问适配器，而非直接调用：
 
-- **`useSource()`** — 返回 `currentAdapter`（基于当前选中站点计算的 computed）和 `getAdapter(siteId?)` 方法。
-- **`useFilm()`** — 基于 `useSource()` 的上层封装，暴露类型化的适配器方法。
+- **`useSource()`**（`packages/shared/src/video/composables/useSource.ts`）— 返回 `currentAdapter`（基于当前选中站点计算的 computed）和 `getAdapter(siteId?)` 方法。
+- **`useFilm()`**（`packages/shared/src/video/composables/useFilm.ts`）— 基于 `useSource()` 的上层封装，暴露类型化的适配器方法。
 - **`useTheme()`** — 管理主题色选择弹窗状态 + 8 种预设颜色选项。
 - **`useMusicBrowse()`** — 音乐主页 3 tab + 3 个子详情页的数据加载入口；返回 `loadTabContent(tab)` / `loadChartDetail(bangId)` / `loadPlaylistDetail(id)` / `loadArtistDetail(id)`。每个方法内部对子请求失败做 try/catch 兜底，确保单点失败不阻塞整页。
 - **`useMusic().crossSourceSearch(keyword)`** — 跨所有注册音乐源并发搜索同一关键词，每源限 20 条，结果扁平合并。供音乐搜索页（`pages-sub/music/search/index`）使用。
@@ -88,9 +115,11 @@ Site（Pinia store）→ createAdapter(site) → ICmsAdapter → http() → CMS 
 
 ### Pinia Stores（全部持久化）
 
+> video 相关 store（`site`/`history`/`favorite`/`player`/`setting`）在 `packages/shared/src/video/stores/`（mobile + desktop 共享）；其余（`novel-*`/`music-*`/`epg`/`iptv`/`channel`/`mini-player`/`site-health`/`video-cache`）在 `apps/mobile/src/stores/`。
+
 | Store | 核心状态 | 说明 |
 |-------|---------|------|
-| `site` | `sites[]`, `currentSiteId` | 启动为空；内置默认源在 `src/stores/default-sites.json`，经 `loadDefaultSites()` 按需去重导入；`Site.id` 为自定义字符串 |
+| `site` | `sites[]`, `currentSiteId` | `packages/shared/src/video/stores/site.ts`；启动为空；内置默认源在 `packages/shared/src/video/stores/default-sites.json`，经 `loadDefaultSites()` 按需去重导入；`Site.id` 为自定义字符串 |
 | `history` | `history[]` | 上限 500 条。`episodeProgressMap` 按集存储进度。按 `(id, siteId, playFlag)` upsert |
 | `favorite` | `favorites[]` | 按 `(id, siteId)` 切换收藏 |
 | `player` | `defaultPlaybackRate`, `autoPlayNext`, `skipHeadSeconds`, `skipEndSeconds` | 播放器设置 |
@@ -181,7 +210,7 @@ CSS 变量驱动。`App.vue` **没有 `<template>`**，只有 `<script setup>` +
 - iOS 默认开启 ATS（App Transport Security），Android 9+ (API 28+) 默认 `usesCleartextTraffic="false"`，**明文 HTTP 会被系统静默拦截**
 - 拦截错误被 `uni.request` 包装成模糊的 `errMsg: "request:fail"`，**没有具体原因**
 - H5 走 `vite.config.ts` 的 `/__proxy/` 中间件（Node 服务端转发，**不受 ATS / cleartext 限制**），所以同样 URL 在 H5 正常
-- `src/api/http.ts` 的 `proxyUrl()` 在 APP 端**原样返回 URL**（检测 `typeof window/document`，APP 端无这俩全局变量），不走代理
+- `apps/mobile/src/api/http.ts` 的 `proxyUrl()` 在 APP 端**原样返回 URL**（检测 `process.env.UNI_PLATFORM !== 'h5'`，APP 端不走 `/__proxy/`），不走代理
 
 **诊断顺序**：
 
@@ -611,10 +640,12 @@ const AD_PATTERNS = [
 // 主循环: 命中后 end = Math.min(i + blockLen, extinfIdx.length), strip [i, end), i = end - 1
 ```
 
-**三处必须同步改**（CLAUDE.md 反复强调的约定）：
-- `src/utils/m3u8-ad-strip/index.ts` —— pattern + 主循环 + 注释
-- `src/utils/m3u8-ad-strip/ploader-string.ts` —— IIFE 内联副本（不 import index.ts，hls.js pLoader 跑在 renderjs webview 看不到父模块），算法必须手抄一致
-- `vite.config.ts::rewriteM3U8Text` —— **不需要改**，它 `import { stripM3u8Ads }` 复用 index.ts
+**三处必须同步改**（CLAUDE.md 反复强调的约定，monorepo 后路径）：
+- `packages/m3u8-strip/src/index.ts`（`@zplayer/m3u8-strip` 包，算法真相源）—— pattern + 主循环 + 注释
+- `apps/mobile/src/utils/m3u8-ad-strip/ploader-string.ts` —— IIFE 内联副本（不 import 包，hls.js pLoader 跑在 renderjs webview 看不到父模块），算法必须手抄一致
+- `apps/mobile/vite.config.ts::rewriteM3U8Text` —— **不需要改**，它 `import { stripM3u8Ads } from '../../packages/m3u8-strip/src'`（相对路径源码，绕过 externalize-deps ESM 冲突，Task 3 Gap 8）复用算法源
+- `apps/desktop/src/utils/m3u8-ad-strip/ad-strip-loader.ts` —— desktop hls.js custom loader，`import { stripM3u8Ads } from '@zplayer/m3u8-strip'`（应用代码走 vite serve，Task 7）
+- 防漂：`scripts/verify-ploader-parity.mjs`（`pnpm --filter @zplayer/mobile verify:ploader`）回归样例锁死
 
 **验证流程**（改完必跑）：
 1. curl 你那条 variant → 确认拿到的 m3u8 是真广告源
