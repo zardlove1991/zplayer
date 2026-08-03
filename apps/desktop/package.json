@@ -10,7 +10,8 @@
     "build": "vite build",
     "build:win": "cross-env VITE_PLATFORM=win vite build && electron-builder --win --x64",
     "build:mac": "cross-env VITE_PLATFORM=mac vite build && electron-builder --mac --x64 && electron-builder --mac --arm64",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "@vicons/ionicons5": "^0.13.0",
@@ -37,7 +38,8 @@
     "tailwindcss": "^4.2.2",
     "vite": "^6.0.0",
     "vite-plugin-electron": "^0.29.0",
-    "vite-plugin-electron-renderer": "^0.14.6"
+    "vite-plugin-electron-renderer": "^0.14.6",
+    "vitest": "^2.1.9"
   },
   "build": {
     "appId": "com.zplayer.app",

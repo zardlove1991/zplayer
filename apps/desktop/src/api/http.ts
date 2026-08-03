@@ -29,15 +29,33 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   try {
     const isPost = (options.method || 'GET') === 'POST'
     const headers: Record<string, string> = { ...(options.headers || {}) }
-    if (isPost && options.data && !headers['Content-Type']) {
+    // 请求 Content-Type（区分大小写：接受 Content-Type 和 content-type）；响应头解析在下方 const contentType
+    const reqContentType = headers['Content-Type'] || headers['content-type'] || ''
+    if (isPost && options.data && !reqContentType) {
       headers['Content-Type'] = 'application/json'
+    }
+
+    let body: string | undefined
+    if (isPost && options.data !== undefined && options.data !== null) {
+      if (typeof options.data === 'string') {
+        body = options.data
+      }
+      else if ((headers['Content-Type'] || '').toLowerCase().includes('application/x-www-form-urlencoded')) {
+        // 规则书源 POST form 搜索（dingdian / biquge345）。uni.request 会自动序列化，
+        // 这里显式 URLSearchParams，否则对象会被 JSON.stringify 成错误 body。
+        body = new URLSearchParams(options.data as Record<string, string>).toString()
+      }
+      else {
+        body = JSON.stringify(options.data)
+      }
     }
 
     const resp = await fetch(url, {
       method: isPost ? 'POST' : 'GET',
       headers,
-      body: isPost ? (typeof options.data === 'string' ? options.data : JSON.stringify(options.data)) : undefined,
+      body,
       signal: controller.signal,
+      credentials: options.credentials || 'same-origin',
     })
 
     const contentType = resp.headers.get('content-type') || ''
