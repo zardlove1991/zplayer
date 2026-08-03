@@ -1384,3 +1384,22 @@ Task 7 后 `pnpm dev:h5` 报 `Package subpath './dist/pinia.mjs' is not defined 
 1. 依赖升级（pinia 2→3）可能暴露下游工具（vite）的 exports 解析 bug。升级后真机验证（dev:h5）必跑，不能只靠编译。
 2. Task 5/6 dev:h5 通过是 `.vite/deps` 缓存假阳性（缓存掩盖运行时 exports 问题）。删 `.vite/deps` 重启才能暴露。
 3. `pnpm patch` 交互式非交互难驱动，`npm pack` + 手动 diff 是可靠替代。
+
+### Gap 22: music factory top-level new adapter 加载顺序（ESM import 链早于 setPlatformHttp，已修复）
+
+Task 5 后 dev:h5 跑报 `PlatformHttp 未注入` at `new MiguAdapter → MusicAdapterBase.useHttpClient`（factory.ts:20）。
+
+**根因**：music `factory.ts` top-level `register(new XxxAdapter())`（line 16-22，7 个 adapter 模块加载时实例化）。每个 new 调 MusicAdapterBase 构造 → `useHttpClient` → `impl()`。但 factory 在 ESM import 链中加载（App.vue 依赖链含 useMusic/useMusicBrowse → factory），**早于** main.ts 的 `setPlatformHttp` 模块代码（ESM spec：import 在模块代码前执行）→ `_impl` 仍 null → 抛错。
+
+Task 5 dev:h5 没暴露：首页不触发 music factory registerAll（vite tree-shake 或加载顺序碰巧没在 setPlatformHttp 前加载 factory）。
+
+**修复**：music factory 改 lazy 注册（`registerAll()` 首次 get 时调，此时 setPlatformHttp 已执行）。所有 export 函数（getMusicAdapter/getAllMusicPlatforms/getHot*/getArtistHotSongs）registerAll。
+
+**novel factory 也 top-level new 但不需改**：novel adapter 构造**不调 useHttpClient**（用 fetchText/fetchJSON from `utils.ts`，action 运行时调 http）。novel factory top-level new 构造不抛。
+
+**video factory 无 top-level new**：`createAdapter(site)` 函数（运行时传 site 实例化），OK。
+
+**教训**：
+1. 依赖注入（setPlatformHttp）+ ESM 加载顺序：模块 top-level 代码（factory 的 `new`）在 main.ts 模块代码（setPlatformHttp）前执行（import 链）。factory 应 lazy（运行时实例化），不能 top-level new 注入依赖的 adapter。
+2. Task 5 改 base.ts `useHttpClient` 从本地 lazy 单例 → shared 注入后，music factory top-level new 成为定时炸弹。Task 5 review 应 grep factory top-level new。
+3. 验证 dev:h5 只看首页不够（首页不触发 music factory），要测各 tab（音乐/小说）才暴露 factory 加载顺序问题。
