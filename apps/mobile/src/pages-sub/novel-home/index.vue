@@ -9,16 +9,18 @@
  * 书架：保存的书籍网格，支持长按删除
  * 历史：阅读历史
  */
-import { useNovelBookshelfStore, type BookshelfItem } from '@/stores/novel-bookshelf'
-import { useNovelHistoryStore } from '@/stores/novel-history'
 import { proxyResourceUrl } from '@/api/http'
 import {
+  useNovelBookshelfStore, type BookshelfItem,
+  useNovelHistoryStore,
   fetchRankingEntries,
   resolveRankingProgressive,
   RANK_TABS,
   type RankBook,
-} from '@/composables/useNovelRanking'
-import type { Gender, RankKey } from '@/adapters/novel/types'
+  type Gender, type RankKey,
+} from '@zplayer/shared/novel'
+
+import { uniResolveCache } from '@/utils/novel-resolve-cache'
 
 definePage({
   style: {
@@ -80,7 +82,7 @@ async function loadOneRank(g: Gender, r: RankKey, force = false): Promise<void> 
     rankingsLoading.value = false  // 拉完立刻去掉 loading, 展示榜单
 
     // 2. 后台渐进解析, Vue 响应式自动逐条更新 resolvedSources (不阻塞 UI)
-    await resolveRankingProgressive(rawBooks, { resolveConcurrency: 6 })
+    await resolveRankingProgressive(rawBooks, { resolveConcurrency: 6, cache: uniResolveCache() })
   }
   catch (e: any) {
     // 单个榜单失败不影响其他榜单，只提示一次

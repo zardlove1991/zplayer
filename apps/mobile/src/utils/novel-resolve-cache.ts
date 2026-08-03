@@ -1,31 +1,12 @@
 /**
- * 排行榜解析结果缓存
- *
- * 仅提供存储抽象 —— TTL 策略由调用方（composable）决定。
- * 实现：localStorage-backed，键值对序列化。
+ * mobile 端排行榜解析缓存 —— uni storage 实现。
+ * shared 的 localStorageResolveCache 在 APP-JSCore 无 localStorage，mobile 必须走 uni。
  */
-import type { NovelSearchResult } from '@/adapters/novel/types'
-
-export interface ResolveCacheEntry {
-  /** 所有命中的可读源候选（按打分排序）；空数组 = 搜过但无命中 */
-  result: NovelSearchResult[]
-  cachedAt: number
-}
-
-/** 存储抽象。不含 TTL —— 调用方用 cachedAt 自己判断。 */
-export interface ResolveCache {
-  /** 读原始条目。undefined = 未命中。 */
-  getEntry(key: string): ResolveCacheEntry | undefined
-  /** 写条目（自动盖 cachedAt）。空数组也合法（"搜不到"也缓存）。 */
-  set(key: string, value: NovelSearchResult[]): void
-  /** 清空（dev 用）。 */
-  clear(): void
-}
+import type { NovelSearchResult, ResolveCache, ResolveCacheEntry } from '@zplayer/shared/novel'
 
 const STORAGE_KEY = '__novel_rank_resolve_cache__'
 
-/** localStorage 实现。键策略 = 调用方构造。 */
-export function localStorageResolveCache(): ResolveCache {
+export function uniResolveCache(): ResolveCache {
   function load(): Record<string, ResolveCacheEntry> {
     try {
       const raw = uni.getStorageSync(STORAGE_KEY)
@@ -47,7 +28,7 @@ export function localStorageResolveCache(): ResolveCache {
     getEntry(key) {
       return load()[key]
     },
-    set(key, value) {
+    set(key, value: NovelSearchResult[]) {
       const map = load()
       map[key] = { result: value, cachedAt: Date.now() }
       save(map)

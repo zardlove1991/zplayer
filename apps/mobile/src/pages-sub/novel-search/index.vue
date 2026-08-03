@@ -7,8 +7,8 @@
  *   - Hot search words (追书神器 API)
  *   - Result cards with cover, author, description, multi-source badges
  */
-import { aggregatedSearch } from '@/composables/useNovel'
-import type { MergedSearchResult } from '@/composables/useNovel'
+import { aggregatedSearch } from '@zplayer/shared/novel'
+import type { MergedSearchResult } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 
 definePage({

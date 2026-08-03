@@ -5,8 +5,8 @@
  * 章节列表由 detail 页面后台预加载 full chapters 写入 storage (见 novel-detail/index.vue)。
  * 渲染时直接展示 chapters 数组，不再做按需加载/分页/滚动触发。
  */
-import type { NovelChapter } from '@/adapters/novel/types'
-import type { Bookmark } from '@/composables/novel-reader-engine'
+import type { NovelChapter } from '@zplayer/shared/novel'
+import type { Bookmark } from '@zplayer/shared/novel'
 
 definePage({
   style: {

@@ -14,12 +14,10 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail, preloadNovelAllChapters } from '@/composables/useNovel'
-import { getNovelAdapter } from '@/adapters/novel/factory'
-import type { NovelBook, NovelSearchResult } from '@/adapters/novel/types'
+import { getNovelBookDetail, preloadNovelAllChapters, getNovelAdapter } from '@zplayer/shared/novel'
+import type { NovelBook, NovelSearchResult } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
-import { useNovelBookshelfStore } from '@/stores/novel-bookshelf'
-import { useNovelHistoryStore } from '@/stores/novel-history'
+import { useNovelBookshelfStore, useNovelHistoryStore } from '@zplayer/shared/novel'
 
 definePage({
   style: {

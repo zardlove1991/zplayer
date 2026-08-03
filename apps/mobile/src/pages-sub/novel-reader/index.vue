@@ -12,14 +12,16 @@
  *   - Auto-load next chapter
  *   - Progress tracking
  */
-import { paginate, setCharWidths, type Page, type Bookmark } from '@/composables/novel-reader-engine'
-import { getNovelBookDetail, getNovelChapterContent, type MergedSearchResult } from '@/composables/useNovel'
-import { resolveBookSources } from '@/composables/useNovelRanking'
-import { normalizeNovelKey, novelMergeKey } from '@/adapters/novel/match'
-import type { NovelBook, NovelSearchResult } from '@/adapters/novel/types'
-import { useNovelHistoryStore } from '@/stores/novel-history'
-import { useNovelBookshelfStore } from '@/stores/novel-bookshelf'
-import { useNovelSettingStore, type ReaderTheme, type TurnPageType } from '@/stores/novel-setting'
+import {
+  paginate, setCharWidths, type Page, type Bookmark,
+  getNovelBookDetail, getNovelChapterContent, type MergedSearchResult,
+  resolveBookSources,
+  normalizeNovelKey, novelMergeKey,
+  type NovelBook, type NovelSearchResult,
+  useNovelHistoryStore, useNovelBookshelfStore,
+  useNovelSettingStore, type ReaderTheme, type TurnPageType,
+} from '@zplayer/shared/novel'
+import { uniResolveCache } from '@/utils/novel-resolve-cache'
 
 definePage({
   style: {
@@ -76,7 +78,7 @@ const showSourceSwitch = ref(false)
 const sourceResults = ref<MergedSearchResult | null>(null)
 const sourceSearching = ref(false)
 
-// 字符串归一化已迁移到 @/adapters/novel/match 的 normalizeNovelKey
+// 字符串归一化已迁移到 @zplayer/shared/novel 的 normalizeNovelKey
 
 async function loadSources() {
   if (sourceResults.value) return
@@ -87,7 +89,7 @@ async function loadSources() {
     // 复用排行榜的跨源解析：每个源先按"书名+作者"整串搜，落空再降级为纯书名搜
     // （笔趣阁系站点按 "书名 作者" 整串搜基本返回空，旧实现只搜整串所以几乎拿不到结果）。
     // 结果带 7 天 localStorage 缓存 + 打分排序。
-    const sources = await resolveBookSources(title, author)
+    const sources = await resolveBookSources(title, author, uniResolveCache())
     sourceResults.value = sources.length
       ? {
           key: novelMergeKey(title, author),

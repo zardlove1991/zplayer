@@ -183,6 +183,7 @@ declare global {
   const tryOnMounted: typeof import('@vueuse/core')['tryOnMounted']
   const tryOnScopeDispose: typeof import('@vueuse/core')['tryOnScopeDispose']
   const tryOnUnmounted: typeof import('@vueuse/core')['tryOnUnmounted']
+  const uniResolveCache: typeof import('./utils/novel-resolve-cache')['uniResolveCache']
   const unref: typeof import('vue')['unref']
   const unrefElement: typeof import('@vueuse/core')['unrefElement']
   const until: typeof import('@vueuse/core')['until']
@@ -420,12 +421,8 @@ declare module 'vue' {
     readonly CACHE_STORAGE_KEYS: UnwrapRef<typeof import('./utils/cache')['CACHE_STORAGE_KEYS']>
     readonly CANCELLED_REASON: UnwrapRef<typeof import('./composables/useVideoCache')['CANCELLED_REASON']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
-    readonly FONT_SIZE_OPTIONS: UnwrapRef<typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']>
-    readonly RANK_TABS: UnwrapRef<typeof import('./composables/useNovelRanking')['RANK_TABS']>
-    readonly READER_THEMES: UnwrapRef<typeof import('./stores/novel-setting')['READER_THEMES']>
     readonly UniHttpClient: UnwrapRef<typeof import('./api/http')['UniHttpClient']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
-    readonly aggregatedSearch: UnwrapRef<typeof import('./composables/useNovel')['aggregatedSearch']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
     readonly clearCache: UnwrapRef<typeof import('./utils/cache')['clearCache']>
@@ -456,7 +453,6 @@ declare module 'vue' {
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
-    readonly fetchRankingEntries: UnwrapRef<typeof import('./composables/useNovelRanking')['fetchRankingEntries']>
     readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
     readonly formatDuration: UnwrapRef<typeof import('./utils/format-time')['formatDuration']>
@@ -464,11 +460,8 @@ declare module 'vue' {
     readonly formatTime: UnwrapRef<typeof import('./utils/format-time')['formatTime']>
     readonly getActivePinia: UnwrapRef<typeof import('pinia')['getActivePinia']>
     readonly getCacheSize: UnwrapRef<typeof import('./utils/cache')['getCacheSize']>
-    readonly getCharWidths: UnwrapRef<typeof import('./composables/novel-reader-engine')['getCharWidths']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
-    readonly getNovelBookDetail: UnwrapRef<typeof import('./composables/useNovel')['getNovelBookDetail']>
-    readonly getNovelChapterContent: UnwrapRef<typeof import('./composables/useNovel')['getNovelChapterContent']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
@@ -479,8 +472,6 @@ declare module 'vue' {
     readonly isReactive: UnwrapRef<typeof import('vue')['isReactive']>
     readonly isReadonly: UnwrapRef<typeof import('vue')['isReadonly']>
     readonly isRef: UnwrapRef<typeof import('vue')['isRef']>
-    readonly loadRanking: UnwrapRef<typeof import('./composables/useNovelRanking')['loadRanking']>
-    readonly localStorageResolveCache: UnwrapRef<typeof import('./utils/novel-resolve-cache')['localStorageResolveCache']>
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly mapActions: UnwrapRef<typeof import('pinia')['mapActions']>
     readonly mapGetters: UnwrapRef<typeof import('pinia')['mapGetters']>
@@ -531,13 +522,10 @@ declare module 'vue' {
     readonly onUnmounted: UnwrapRef<typeof import('vue')['onUnmounted']>
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
-    readonly paginate: UnwrapRef<typeof import('./composables/novel-reader-engine')['paginate']>
-    readonly parallelWithLimit: UnwrapRef<typeof import('./composables/useNovelRanking')['parallelWithLimit']>
     readonly parseM3uSource: UnwrapRef<typeof import('./utils/iptvParser')['parseM3uSource']>
     readonly parseTxtSource: UnwrapRef<typeof import('./utils/iptvParser')['parseTxtSource']>
     readonly parseXmltv: UnwrapRef<typeof import('./utils/iptvParser')['parseXmltv']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
-    readonly preloadNovelAllChapters: UnwrapRef<typeof import('./composables/useNovel')['preloadNovelAllChapters']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
     readonly proxyResourceUrl: UnwrapRef<typeof import('./api/http')['proxyResourceUrl']>
@@ -555,13 +543,10 @@ declare module 'vue' {
     readonly refDefault: UnwrapRef<typeof import('@vueuse/core')['refDefault']>
     readonly refThrottled: UnwrapRef<typeof import('@vueuse/core')['refThrottled']>
     readonly refWithControl: UnwrapRef<typeof import('@vueuse/core')['refWithControl']>
-    readonly resolveBookSources: UnwrapRef<typeof import('./composables/useNovelRanking')['resolveBookSources']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
-    readonly resolveRankingProgressive: UnwrapRef<typeof import('./composables/useNovelRanking')['resolveRankingProgressive']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
-    readonly setCharWidths: UnwrapRef<typeof import('./composables/novel-reader-engine')['setCharWidths']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
@@ -583,6 +568,7 @@ declare module 'vue' {
     readonly tryOnMounted: UnwrapRef<typeof import('@vueuse/core')['tryOnMounted']>
     readonly tryOnScopeDispose: UnwrapRef<typeof import('@vueuse/core')['tryOnScopeDispose']>
     readonly tryOnUnmounted: UnwrapRef<typeof import('@vueuse/core')['tryOnUnmounted']>
+    readonly uniResolveCache: UnwrapRef<typeof import('./utils/novel-resolve-cache')['uniResolveCache']>
     readonly unref: UnwrapRef<typeof import('vue')['unref']>
     readonly unrefElement: UnwrapRef<typeof import('@vueuse/core')['unrefElement']>
     readonly until: UnwrapRef<typeof import('@vueuse/core')['until']>
@@ -687,11 +673,6 @@ declare module 'vue' {
     readonly useNavigatorLanguage: UnwrapRef<typeof import('@vueuse/core')['useNavigatorLanguage']>
     readonly useNetwork: UnwrapRef<typeof import('@vueuse/core')['useNetwork']>
     readonly useNotify: UnwrapRef<typeof import('wot-design-uni')['useNotify']>
-    readonly useNovelAdapter: UnwrapRef<typeof import('./composables/useNovel')['useNovelAdapter']>
-    readonly useNovelBookshelfStore: UnwrapRef<typeof import('./stores/novel-bookshelf')['useNovelBookshelfStore']>
-    readonly useNovelHistoryStore: UnwrapRef<typeof import('./stores/novel-history')['useNovelHistoryStore']>
-    readonly useNovelSettingStore: UnwrapRef<typeof import('./stores/novel-setting')['useNovelSettingStore']>
-    readonly useNovelSourceStore: UnwrapRef<typeof import('./stores/novel-source')['useNovelSourceStore']>
     readonly useNow: UnwrapRef<typeof import('@vueuse/core')['useNow']>
     readonly useObjectUrl: UnwrapRef<typeof import('@vueuse/core')['useObjectUrl']>
     readonly useOffsetPagination: UnwrapRef<typeof import('@vueuse/core')['useOffsetPagination']>

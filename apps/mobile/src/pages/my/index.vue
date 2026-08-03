@@ -249,7 +249,7 @@ import { useSettingStore } from '@zplayer/shared/video';
 import type { ThemeColorOption } from '@zplayer/shared/video';
 import type { Site } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
-import { useNovelBookshelfStore } from '@/stores/novel-bookshelf';
+import { useNovelBookshelfStore } from '@zplayer/shared/novel';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 
 const siteStore = useSiteStore();
