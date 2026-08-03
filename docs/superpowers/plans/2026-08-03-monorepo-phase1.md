@@ -1,0 +1,1042 @@
+# Monorepo 改造 Phase 1 实施计划（架构落地 + 视频模块进 shared）
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 把 zplayer 改造为 Turborepo + pnpm workspace monorepo，mobile (uni-app) 与 desktop (Electron) 共享 `@zplayer/shared` + `@zplayer/m3u8-strip` 两个包，视频业务代码只此一份；mobile + desktop 视频功能零回归。
+
+**Architecture:** `apps/mobile`（uni-app，`uni` CLI 驱动）+ `apps/desktop`（Electron，vite）+ `packages/shared`（adapter/store/composable，`main` 指 src 免预 build）+ `packages/m3u8-strip`（纯算法零依赖）。Platform 差异用 `setPlatformHttp()` 注入（HttpClient transport + proxyUrl），其余 `uni.*` 走 desktop 的 `window.uni` 全局 shim。
+
+**Tech Stack:** pnpm workspace 9.9.0 / Turborepo 2.4.4 / uni-app (`uni` CLI) / Vite 5 / Electron 40 / Vue 3.5 / Pinia 3 / TypeScript 5.5
+
+**Spec:** `docs/superpowers/specs/2026-08-03-monorepo-and-music-desktop-design.md`
+**分支:** `refactor/monorepo`（已切）
+
+---
+
+## 前置探索结论（plan 阶段确认，覆盖 spec 部分表述）
+
+1. **alova 无实际使用**（grep 确认只出现在 generated `auto-imports.d.ts`）→ spec 风险 #13 **解除**，shared 不依赖 alova；mobile `vite.config.ts` auto-import 的 `alova/client` 可保留（无害）或后续清理
+2. **`unpackage/` 只有 `res/`（源资源 icons），无 `dist/`**（构建产物未提交）→ spec §7.1 简化：`unpackage/` 整体 `git mv`，不需区分源/产物
+3. **pinia 主版本冲突**（mobile `^2.3.1` vs desktop `^3.0.4`）→ 决策：**mobile 升 `^3.0.4`**（pinia 3 对 setup store 破坏性小；`pinia-plugin-persistedstate ^3` 兼容 pinia 2/3）；shared 用 `pinia ^3.0.4`
+4. **视频模块文件清单**（进 shared/video）：
+   - adapters（10）：`bilibili/factory/t0-xml/t1-json/t3-alist/t3-appys-v2/t4-catvod/t4-drpyjs0/t4-drpys/types.ts`
+   - stores（5）：`site/history/favorite/player/setting.ts`
+   - composables（2）：`useFilm/useSource.ts`
+   - core：`utils/wbi-sign.ts`（进 shared/core）
+
+---
+
+## Task 1: mobile 迁移到 `apps/mobile/`（纯 git mv）
+
+**Files:**
+- Move: 根目录 mobile 全部文件 → `apps/mobile/`
+
+- [ ] **Step 1: 创建 `apps/mobile/` 并迁移源码与配置**
+
+```bash
+mkdir -p apps/mobile
+git mv src apps/mobile/src
+git mv manifest.config.ts apps/mobile/
+git mv pages.config.ts apps/mobile/
+git mv vite.config.ts apps/mobile/
+git mv uno.config.ts apps/mobile/
+git mv tsconfig.json apps/mobile/
+git mv index.html apps/mobile/
+git mv vitest.config.ts apps/mobile/
+git mv unpackage apps/mobile/
+git mv .npmrc apps/mobile/
+git mv .nvmrc apps/mobile/
+```
+
+- [ ] **Step 2: 迁移 package.json（改名）**
+
+根 `package.json` 现在还是 mobile 的（name `zplayer`）。先把它移到 `apps/mobile/` 再改名：
+
+```bash
+git mv package.json apps/mobile/package.json
+```
+
+- [ ] **Step 3: 修改 `apps/mobile/package.json` name + 加 workspace deps 占位**
+
+打开 `apps/mobile/package.json`，改：
+- `"name": "zplayer"` → `"name": "@zplayer/mobile"`
+- `dependencies` 末尾加（在 `z-paging` 后）：`"@zplayer/shared": "workspace:*", "@zplayer/m3u8-strip": "workspace:*"`
+- `dependencies` 里 `"pinia": "^2.3.1"` → `"pinia": "^3.0.4"`（统一版本）
+
+> **注意**：此时 `@zplayer/shared` / `@zplayer/m3u8-strip` 包还不存在，`pnpm install` 会失败——**这一步先不跑 `pnpm install`**，占位 deps 在 Task 3/4 创建包后才能解析。
+
+- [ ] **Step 4: 创建 mobile `turbo.json`（package config，声明 dev/build task 类型）**
+
+`apps/mobile/turbo.json`：
+
+```json
+{
+  "extends": ["//"],
+  "tasks": {
+    "build:h5": { "outputs": ["dist/**"] },
+    "build:app": { "outputs": ["unpackage/**"] },
+    "dev": { "cache": false, "persistent": true },
+    "dev:app": { "cache": false, "persistent": true }
+  }
+}
+```
+
+- [ ] **Step 5: commit（纯移动 + 改名，保留 git 历史）**
+
+```bash
+git add -A
+git status  # 确认是大量 rename
+git commit -m "refactor(monorepo): mobile 迁移到 apps/mobile/（纯移动，保留历史）"
+```
+
+> **验证 git 识别 rename**：`git show --stat HEAD | grep "=>"` 应显示 `src/xxx => apps/mobile/src/xxx` 形式的 rename，而非 delete + add。
+
+---
+
+## Task 2: workspace 骨架 + 根 package.json
+
+**Files:**
+- Create: `pnpm-workspace.yaml` / `turbo.json` / `tsconfig.base.json`
+- Create: 根 `package.json`（新）
+
+- [ ] **Step 1: 创建 `pnpm-workspace.yaml`**
+
+```yaml
+packages:
+  - "apps/*"
+  - "packages/*"
+```
+
+- [ ] **Step 2: 创建根 `package.json`（workspace 根）**
+
+```json
+{
+  "name": "zplayer-monorepo",
+  "private": true,
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --filter=@zplayer/mobile",
+    "dev:h5": "turbo run dev --filter=@zplayer/mobile",
+    "dev:app": "turbo run dev:app --filter=@zplayer/mobile",
+    "dev:desktop": "turbo run dev --filter=zplayer",
+    "build:shared": "turbo run build --filter=@zplayer/shared",
+    "build:h5": "turbo run build:h5 --filter=@zplayer/mobile",
+    "build:app": "turbo run build:app --filter=@zplayer/mobile",
+    "build:win": "turbo run build:win --filter=zplayer",
+    "build:mac": "turbo run build:mac --filter=zplayer",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": {
+    "turbo": "^2.4.4"
+  },
+  "packageManager": "pnpm@9.9.0"
+}
+```
+
+- [ ] **Step 3: 创建根 `turbo.json`**
+
+```json
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", "dist-electron/**"] },
+    "build:h5": { "outputs": ["dist/**"] },
+    "build:app": { "outputs": ["unpackage/**"] },
+    "build:win": { "outputs": ["release/**"] },
+    "build:mac": { "outputs": ["release/**"] },
+    "dev": { "cache": false, "persistent": true },
+    "dev:app": { "cache": false, "persistent": true },
+    "lint": {},
+    "test": { "dependsOn": ["^build"], "outputs": ["coverage/**"] },
+    "typecheck": { "dependsOn": ["^build"] }
+  }
+}
+```
+
+- [ ] **Step 4: 创建 `tsconfig.base.json`**
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "lib": ["ES2020", "DOM"]
+  }
+}
+```
+
+- [ ] **Step 5: 修改 `apps/mobile/tsconfig.json` 继承 base**
+
+打开 `apps/mobile/tsconfig.json`，在 `compilerOptions` 同级加 `"extends": "../../tsconfig.base.json"`，删除与 base 重复的字段（target/module/moduleResolution/strict 等），保留 mobile 特有的（`paths: { "@/*": ["src/*"] }` / `types` / `include` / `exclude`）。
+
+> 完整内容 plan 执行时对照原文件调整，关键保留：`"paths": { "@/*": ["src/*"] }`、`"types": ["@dcloudio/types", "@uni-helper/uni-types"]`、`"include": ["src/**/*.ts", "src/**/*.vue"]`。
+
+- [ ] **Step 6: 创建 packages/ 目录占位**
+
+```bash
+mkdir -p packages
+```
+
+> 此时 `packages/` 为空，`pnpm-workspace.yaml` 的 `packages/*` glob 匹配 0 个包，不影响 install。
+
+- [ ] **Step 7: pnpm install 验证（预期失败：@zplayer/shared 不存在）**
+
+```bash
+pnpm install
+```
+
+**预期**：失败，提示 `@zplayer/shared` / `@zplayer/m3u8-strip` 不满足（apps/mobile/package.json 声明了 workspace:* 但包不存在）。
+
+> **临时处理**：先注释掉 `apps/mobile/package.json` 里的两条 workspace deps（`"@zplayer/shared"` / `"@zplayer/m3u8-strip"`），Task 3/4 创建包后再恢复。重新 `pnpm install` 应成功。
+
+- [ ] **Step 8: pnpm dev:h5 验证 mobile 在 workspace 下能跑**
+
+```bash
+pnpm install  # 注释 workspace deps 后应成功
+pnpm dev:h5
+```
+
+**预期**：mobile H5 dev server 启动，浏览器打开能看到首页。**此步验证 mobile 在 apps/mobile/ 位置 + workspace 下功能正常**（关键里程碑）。
+
+- [ ] **Step 9: commit**
+
+```bash
+git add -A
+git commit -m "refactor(monorepo): 搭建 workspace 骨架（pnpm-workspace/turbo/tsconfig.base/根 package.json）"
+```
+
+---
+
+## Task 3: 创建 `packages/m3u8-strip` + mobile vite.config.ts 改 import
+
+**Files:**
+- Create: `packages/m3u8-strip/{package.json, tsconfig.json, src/index.ts}`
+- Move: `apps/mobile/src/utils/m3u8-ad-strip/index.ts` + `__tests__/` → `packages/m3u8-strip/src/`
+- Modify: `apps/mobile/vite.config.ts`（import 路径）
+- Modify: `apps/mobile/package.json`（恢复 workspace dep）
+
+- [ ] **Step 1: 创建 `packages/m3u8-strip` 目录结构**
+
+```bash
+mkdir -p packages/m3u8-strip/src
+```
+
+- [ ] **Step 2: 搬算法源码**
+
+```bash
+git mv apps/mobile/src/utils/m3u8-ad-strip/index.ts packages/m3u8-strip/src/index.ts
+git mv apps/mobile/src/utils/m3u8-ad-strip/__tests__ packages/m3u8-strip/src/__tests__
+```
+
+> **保留** `apps/mobile/src/utils/m3u8-ad-strip/ploader-string.ts`（APP pLoader IIFE 副本，留 mobile，协议限制，CLAUDE.md 约定不变）。`ploader-string.ts` 内部是手抄算法的 IIFE 字符串，**不 import m3u8-strip 包**（renderjs webview 看不到父模块），由 `scripts/verify-ploader-parity.mjs` 防漂。
+
+- [ ] **Step 3: 修改 `packages/m3u8-strip/src/index.ts` 的内部 import（如有）**
+
+检查搬过去的 `index.ts` 是否 import 了同目录其他文件（如 `./ad-strip-loader`）。现状 `m3u8-ad-strip/` 只有 `index.ts` + `ploader-string.ts`（保留）+ `__tests__`，`index.ts` 自包含，无需改。
+
+- [ ] **Step 4: 创建 `packages/m3u8-strip/package.json`**
+
+```json
+{
+  "name": "@zplayer/m3u8-strip",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "exports": {
+    ".": {
+      "import": { "types": "./src/index.ts", "default": "./src/index.ts" },
+      "types": "./src/index.ts"
+    }
+  },
+  "devDependencies": { "typescript": "^5.5.4", "vitest": "^2.1.9" }
+}
+```
+
+- [ ] **Step 5: 创建 `packages/m3u8-strip/tsconfig.json`**
+
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "declaration": true,
+    "outDir": "./dist",
+    "rootDir": "./src"
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
+```
+
+- [ ] **Step 6: 恢复 `apps/mobile/package.json` 的 `@zplayer/m3u8-strip` dep**
+
+取消 Task 2 Step 7 注释的 `"@zplayer/m3u8-strip": "workspace:*"`（`@zplayer/shared` 暂保持注释，Task 4 恢复）。
+
+- [ ] **Step 7: 修改 `apps/mobile/vite.config.ts` import 路径**
+
+`apps/mobile/vite.config.ts:12`：
+
+```ts
+// 改前
+import { stripM3u8Ads, defaultRewriteUri } from './src/utils/m3u8-ad-strip'
+// 改后
+import { stripM3u8Ads, defaultRewriteUri } from '@zplayer/m3u8-strip'
+```
+
+- [ ] **Step 8: pnpm install + 验证**
+
+```bash
+pnpm install
+pnpm dev:h5
+```
+
+**预期**：install 成功（m3u8-strip 包已存在）；dev server 启动。**关键验证**：H5 端播放一个 feifei/ffzy 源视频，控制台看到 `[vite proxy] removed N ad segments` 日志（确认 corsProxyPlugin 的 stripM3u8Ads 从 m3u8-strip 包正常工作）。
+
+- [ ] **Step 9: commit**
+
+```bash
+git add -A
+git commit -m "refactor(monorepo): 抽 @zplayer/m3u8-strip 纯算法包，mobile vite.config.ts 改 import"
+```
+
+---
+
+## Task 4: 创建 `packages/shared` 骨架 + core（types/http/wbi-sign）
+
+**Files:**
+- Create: `packages/shared/{package.json, tsconfig.json, src/index.ts, src/core/{index.ts, types.ts, http.ts, wbi-sign.ts}}`
+- Move: `apps/mobile/src/utils/wbi-sign.ts` → `packages/shared/src/core/wbi-sign.ts`
+- Modify: `apps/mobile/package.json`（恢复 shared dep）
+
+- [ ] **Step 1: 创建 `packages/shared` 目录结构**
+
+```bash
+mkdir -p packages/shared/src/core
+```
+
+- [ ] **Step 2: 搬 wbi-sign.ts 到 shared/core**
+
+```bash
+git mv apps/mobile/src/utils/wbi-sign.ts packages/shared/src/core/wbi-sign.ts
+```
+
+- [ ] **Step 3: 创建 `packages/shared/src/core/types.ts`（接口定义）**
+
+```ts
+// packages/shared/src/core/types.ts
+export interface HttpRequestOptions {
+  url: string
+  method?: 'GET' | 'POST'
+  params?: Record<string, any>
+  data?: any
+  headers?: Record<string, string>
+  timeout?: number
+}
+
+export interface HttpResponse<T = any> {
+  data: T
+  statusCode: number
+}
+
+// HttpClient 是接口（现状 mobile src/api/http.ts 的 class 是实现之一）
+// 各端实现：mobile UniHttpClient (uni.request) / desktop FetchHttpClient (fetch)
+export interface HttpClient {
+  get<T = any>(url: string, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T>
+  post<T = any>(url: string, data?: any, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T>
+  request<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>>
+}
+
+// proxyUrl / proxyResourceUrl 独立于 HttpClient（现状是顶层函数）
+// mobile 依赖 process.env.UNI_PLATFORM，desktop 原样返回
+export interface PlatformHttp {
+  client: HttpClient
+  proxyUrl(url: string): string
+  proxyResourceUrl(url: string): string
+}
+```
+
+- [ ] **Step 4: 创建 `packages/shared/src/core/http.ts`（注入点 + 兼容旧 API）**
+
+```ts
+// packages/shared/src/core/http.ts
+import type { HttpClient, HttpRequestOptions, HttpResponse, PlatformHttp } from './types'
+
+let _impl: PlatformHttp | null = null
+
+export function setPlatformHttp(impl: PlatformHttp): void {
+  _impl = impl
+}
+
+function impl(): PlatformHttp {
+  if (!_impl) {
+    throw new Error('PlatformHttp 未注入，请在 main.ts 启动时调 setPlatformHttp()')
+  }
+  return _impl
+}
+
+// 兼容旧签名，adapter 进 shared 后不改业务逻辑
+export function useHttpClient(): HttpClient {
+  return impl().client
+}
+
+export function http<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
+  return impl().client.request<T>(options)
+}
+
+export function proxyUrl(url: string): string {
+  return impl().proxyUrl(url)
+}
+
+export function proxyResourceUrl(url: string): string {
+  return impl().proxyResourceUrl(url)
+}
+```
+
+- [ ] **Step 5: 创建 `packages/shared/src/core/index.ts`**
+
+```ts
+// packages/shared/src/core/index.ts
+export * from './types'
+export * from './http'
+export * from './wbi-sign'
+```
+
+- [ ] **Step 6: 创建 `packages/shared/src/index.ts`（顶层入口，只 re-export core）**
+
+```ts
+// packages/shared/src/index.ts
+export * from './core'
+```
+
+> video/music 用子路径 import（`@zplayer/shared/video`），顶层 `.` 只导 core，避免全量引入。
+
+- [ ] **Step 7: 创建 `packages/shared/package.json`**
+
+```json
+{
+  "name": "@zplayer/shared",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "exports": {
+    ".": {
+      "import": { "types": "./src/index.ts", "default": "./src/index.ts" },
+      "types": "./src/index.ts"
+    },
+    "./core": {
+      "import": { "types": "./src/core/index.ts", "default": "./src/core/index.ts" },
+      "types": "./src/core/index.ts"
+    }
+  },
+  "dependencies": {
+    "@zplayer/m3u8-strip": "workspace:*",
+    "pinia": "^3.0.4",
+    "md5": "^2.3.0",
+    "crypto-js": "^4.2.0"
+  },
+  "peerDependencies": { "vue": "^3.5.0" },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "vue": "^3.5.11",
+    "@types/md5": "^2.3.6",
+    "@types/crypto-js": "^4.2.2",
+    "vitest": "^2.1.9"
+  }
+}
+```
+
+> **注**：`./video` / `./music` exports 在 Task 6 / Phase 2 加（现在 video/music 内容还没进包）。
+
+- [ ] **Step 8: 创建 `packages/shared/tsconfig.json`**
+
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "declaration": true,
+    "outDir": "./dist",
+    "rootDir": "./src"
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
+```
+
+- [ ] **Step 9: 恢复 `apps/mobile/package.json` 的 `@zplayer/shared` dep**
+
+取消 Task 2 Step 7 注释的 `"@zplayer/shared": "workspace:*"`。
+
+- [ ] **Step 10: pnpm install + build:shared 验证**
+
+```bash
+pnpm install
+pnpm build:shared
+```
+
+**预期**：install 成功；`packages/shared/dist/` 产出 `core/{types,http,wbi-sign,index}.d.ts + .js` + `index.d.ts + .js`。
+
+- [ ] **Step 11: commit**
+
+```bash
+git add -A
+git commit -m "refactor(monorepo): 创建 @zplayer/shared 包骨架 + core（types/http 注入点/wbi-sign）"
+```
+
+---
+
+## Task 5: mobile HttpClient 改造 + setPlatformHttp 注入
+
+**Files:**
+- Modify: `apps/mobile/src/api/http.ts`（HttpClient 改名 UniHttpClient + implements 接口）
+- Modify: `apps/mobile/src/main.ts`（注入 PlatformHttp）
+- Modify: `apps/mobile/src/adapters/music/base.ts`（http 类型注解）
+
+- [ ] **Step 1: 改造 `apps/mobile/src/api/http.ts`**
+
+现状 `HttpClient` 是 class（line 49-101），`proxyUrl`/`proxyResourceUrl` 是顶层函数（line 24/36），`useHttpClient` 是 lazy 单例工厂（line 107-110），`http<T>` 兼容函数（line 116-118）。
+
+改造：
+1. `HttpClient` class 改名 `UniHttpClient`，加 `implements HttpClient`（从 `@zplayer/shared/core` import 接口）
+2. `proxyUrl`/`proxyResourceUrl` 顶层函数**保留不变**（依赖 `process.env.UNI_PLATFORM`）
+3. 删掉本地的 `useHttpClient` lazy 单例（改由 shared 的 `setPlatformHttp` 注入），但保留 `http<T>` / `proxyUrl` / `proxyResourceUrl` 的 re-export（供未迁移的代码继续用 `@/api/http`）
+
+改后文件关键部分：
+
+```ts
+// apps/mobile/src/api/http.ts
+import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+
+export type { HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+
+const isH5 = process.env.UNI_PLATFORM === 'h5'
+
+export function proxyUrl(url: string): string {
+  if (isH5 && url.startsWith('http')) {
+    return `/__proxy/${encodeURIComponent(url)}`
+  }
+  return url
+}
+
+export function proxyResourceUrl(url: string): string {
+  return url ? proxyUrl(url) : ''
+}
+
+// 原 HttpClient class 改名 UniHttpClient，implements shared 接口
+export class UniHttpClient implements HttpClient {
+  async get<T = any>(url: string, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T> {
+    const res = await this.request<T>({ url, method: 'GET', ...opts })
+    return res.data
+  }
+  async post<T = any>(url: string, data?: any, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T> {
+    const res = await this.request<T>({ url, method: 'POST', data, ...opts })
+    return res.data
+  }
+  async request<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
+    // body 不变（现有 uni.request 包装逻辑）
+    return new Promise((resolve, reject) => {
+      let url = options.url
+      if (options.params) {
+        const qs = Object.entries(options.params)
+          .filter(([, v]) => v !== undefined && v !== null && v !== '')
+          .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+          .join('&')
+        if (qs) url += (url.includes('?') ? '&' : '?') + qs
+      }
+      uni.request({
+        url: proxyUrl(url),
+        method: options.method || 'GET',
+        data: options.data,
+        header: options.headers,
+        timeout: options.timeout || 15000,
+        success: (res) => resolve({ data: res.data as T, statusCode: res.statusCode }),
+        fail: (err) => reject(new Error(err.errMsg || 'Request failed')),
+      })
+    })
+  }
+}
+```
+
+> 删掉原文件的 `useHttpClient` lazy 单例（line 106-110）和 `http<T>` 函数（line 116-118）——这些由 shared 包提供。但 mobile 现有代码可能有 `import { useHttpClient, http } from '@/api/http'`，这些会在 Task 6 改成 `from '@zplayer/shared/core'`。Task 5 阶段先保留兼容 re-export，避免编译断裂：
+
+在文件末尾加：
+```ts
+// 兼容 re-export（Task 6 迁移完后可删）
+export { useHttpClient, http } from '@zplayer/shared/core'
+```
+
+- [ ] **Step 2: 改造 `apps/mobile/src/main.ts` 加注入**
+
+找到 `apps/mobile/src/main.ts`（uni-app 入口），在 `createApp` / `createPinia` 之后、`app.mount` 之前加：
+
+```ts
+import { setPlatformHttp } from '@zplayer/shared/core'
+import { UniHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
+
+// 在 app.mount() 之前
+setPlatformHttp({
+  client: new UniHttpClient(),
+  proxyUrl,
+  proxyResourceUrl,
+})
+```
+
+> 精确插入位置执行时对照 main.ts 现有结构（`createSSRApp` 工厂内部 or 顶层）。关键：在任何 store/adapter 调用 http 之前执行（main.ts 顶部最稳）。
+
+- [ ] **Step 3: 改 `apps/mobile/src/adapters/music/base.ts` 类型注解**
+
+`base.ts:1` `import { HttpClient, useHttpClient } from '@/api/http'` → 改为：
+
+```ts
+import type { HttpClient } from '@zplayer/shared/core'
+import { UniHttpClient } from '@/api/http'
+```
+
+`base.ts` 的 `protected http: HttpClient` 类型注解不变（现在 HttpClient 是 shared 接口）。构造函数 `this.http = http ?? useHttpClient()` 要改（useHttpClient 现在从 shared 来）：
+
+```ts
+import { useHttpClient } from '@zplayer/shared/core'
+// 构造函数内
+this.http = http ?? useHttpClient()
+```
+
+> 但此时 shared 的 `useHttpClient` 依赖 `setPlatformHttp` 已执行（Step 2 确保）。`http ?? useHttpClient()` 中 `http` 参数类型是 `HttpClient`（接口），传 `UniHttpClient` 实例兼容。
+
+- [ ] **Step 4: 验证 mobile 现有功能不变**
+
+```bash
+pnpm dev:h5
+```
+
+**预期**：H5 启动正常。**关键验证**：
+- 首页加载视频列表（验证 adapter http 走注入的 UniHttpClient）
+- 播放一个视频（验证 proxyUrl 走 `/__proxy/`，H5 不撞 CORS）
+- 进"我的"页面（验证 store 正常）
+- 音乐 tab（验证 MusicAdapterBase 注入正常）
+
+- [ ] **Step 5: commit**
+
+```bash
+git add -A
+git commit -m "refactor(monorepo): mobile HttpClient 改名 UniHttpClient + setPlatformHttp 注入"
+```
+
+---
+
+## Task 6: 视频模块进 `packages/shared/video`
+
+**Files:**
+- Move: `apps/mobile/src/adapters/{bilibili,factory,t0-xml,t1-json,t3-alist,t3-appys-v2,t4-catvod,t4-drpyjs0,t4-drpys,types}.ts` → `packages/shared/src/video/adapters/`
+- Move: `apps/mobile/src/stores/{site,history,favorite,player,setting}.ts` → `packages/shared/src/video/stores/`
+- Move: `apps/mobile/src/composables/{useFilm,useSource}.ts` → `packages/shared/src/video/composables/`
+- Modify: 搬过去的文件 import 路径（`@/api/http` → `@zplayer/shared/core`）
+- Modify: mobile 全局 import（`@/adapters/*` `@/stores/*` `@/composables/*` → `@zplayer/shared/video`）
+- Create: `packages/shared/src/video/index.ts` + 更新 `package.json` exports
+
+- [ ] **Step 1: 创建 video 子目录 + 搬 adapter**
+
+```bash
+mkdir -p packages/shared/src/video/{adapters,stores,composables}
+cd packages/shared/src/video
+
+# 搬 10 个视频 adapter
+for f in bilibili factory t0-xml t1-json t3-alist t3-appys-v2 t4-catvod t4-drpyjs0 t4-drpys types; do
+  git mv ../../../../apps/mobile/src/adapters/$f.ts adapters/$f.ts
+done
+```
+
+- [ ] **Step 2: 搬视频 stores + composables**
+
+```bash
+# stores（5）
+for f in site history favorite player setting; do
+  git mv ../../../../apps/mobile/src/stores/$f.ts stores/$f.ts
+done
+# composables（2）
+for f in useFilm useSource; do
+  git mv ../../../../apps/mobile/src/composables/$f.ts composables/$f.ts
+done
+```
+
+- [ ] **Step 3: 改搬过去的文件 import 路径**
+
+搬到 shared 的文件里，所有 `from '@/api/http'` → `from '@zplayer/shared/core'`：
+
+```bash
+# 在 packages/shared/src/video/ 下
+grep -rln "from '@/api/http'" .
+# 对每个匹配文件，替换
+find . -name "*.ts" -exec sed -i '' "s|from '@/api/http'|from '@zplayer/shared/core'|g" {} +
+```
+
+> **注意 macOS sed 语法**（`sed -i ''`）。执行后 `grep -rln "@/api/http" packages/shared/src/video/` 应无输出。
+>
+> **adapter 内部相对 import**：如 `factory.ts` 的 `import { t0Xml } from './t0-xml'` 不变（同目录结构跟着搬）。`types.ts` 的 import 不变。
+
+- [ ] **Step 4: 创建 `packages/shared/src/video/index.ts`（barrel export）**
+
+```ts
+// packages/shared/src/video/index.ts
+export * from './adapters/factory'
+export * from './adapters/types'
+export * from './stores/site'
+export * from './stores/history'
+export * from './stores/favorite'
+export * from './stores/player'
+export * from './stores/setting'
+export * from './composables/useFilm'
+export * from './composables/useSource'
+```
+
+> 具体 export 列表执行时对照各文件实际 `export`（避免 export 冲突，必要时改名或用 `export { x as videoX }`）。
+
+- [ ] **Step 5: 更新 `packages/shared/package.json` 加 `./video` exports**
+
+在 `exports` 字段加：
+
+```json
+    "./video": {
+      "import": { "types": "./src/video/index.ts", "default": "./src/video/index.ts" },
+      "types": "./src/video/index.ts"
+    }
+```
+
+- [ ] **Step 6: 改 mobile 全局 import**
+
+mobile 代码里所有引用视频模块的地方，改成从 shared 包 import：
+
+```bash
+# 找出所有引用
+cd apps/mobile
+grep -rln "from '@/adapters/\(factory\|bilibili\|t0-xml\|t1-json\|t3-\|t4-\|types\)'" src
+grep -rln "from '@/stores/\(site\|history\|favorite\|player\|setting\)'" src
+grep -rln "from '@/composables/\(useFilm\|useSource\)'" src
+```
+
+对每个匹配文件，按规则替换：
+- `from '@/adapters/factory'` → `from '@zplayer/shared/video'`
+- `from '@/adapters/types'` → `from '@zplayer/shared/video'`
+- `from '@/stores/site'` → `from '@zplayer/shared/video'`（site/history/favorite/player/setting 同理）
+- `from '@/composables/useFilm'` → `from '@zplayer/shared/video'`（useSource 同理）
+
+> **auto-import 兼容**：mobile `vite.config.ts` 的 `unplugin-auto-import` dirs 仍含 `src/composables` `src/stores`（扫留 mobile 的文件）。**进 shared 的 useFilm/useSource/site/... 不再自动注入**，调用方必须显式 import（grep 确认无遗漏）。
+
+- [ ] **Step 7: pnpm install + build:shared 验证**
+
+```bash
+cd ../..  # 回 workspace 根
+pnpm install
+pnpm build:shared
+```
+
+**预期**：build 成功，`packages/shared/dist/video/` 产出。
+
+- [ ] **Step 8: pnpm dev:h5 验证 mobile 视频功能**
+
+```bash
+pnpm dev:h5
+```
+
+**关键验证**（视频功能零回归）：
+- 首页加载视频列表（adapter factory + site store）
+- 进详情页（detail adapter）
+- 播放视频（player + history store）
+- 收藏/取消收藏（favorite store）
+- 设置页（setting store）
+- 搜索（search adapter）
+- 源管理页（Sources.vue → site store）
+
+- [ ] **Step 9: commit**
+
+```bash
+git add -A
+git commit -m "refactor(monorepo): 视频模块（10 adapter + 5 store + 2 composable）进 @zplayer/shared/video"
+```
+
+---
+
+## Task 7: desktop 删 `data/` + 改 import shared + uni-global
+
+**Files:**
+- Delete: `apps/desktop/src/data/`（整个目录）
+- Modify: `apps/desktop/src/api/http.ts`（FetchHttpClient implements 接口）
+- Create: `apps/desktop/src/uni-global.ts`（createUniGlobal）
+- Modify: `apps/desktop/src/main.js`（setPlatformHttp + window.uni）
+- Modify: `apps/desktop/src/**`（import `@/data/*` → `@zplayer/shared/*`）
+- Modify: `apps/desktop/package.json`（加 `@zplayer/shared` workspace dep）
+
+- [ ] **Step 1: `apps/desktop/package.json` 加 workspace dep + 统一 pinia**
+
+`dependencies` 加：
+
+```json
+    "@zplayer/shared": "workspace:*",
+    "@zplayer/m3u8-strip": "workspace:*",
+```
+
+> desktop 现状 pinia `^3.0.4` 已对齐，无需改。
+
+- [ ] **Step 2: 改造 `apps/desktop/src/api/http.ts`**
+
+现状 `FetchHttpClient` class（line 81-93）+ `useHttpClient` lazy 单例（line 95-99）+ `http<T>` 函数（line 106-108）+ `proxyUrl`/`proxyResourceUrl`（line 110-116，原样返回）。
+
+改造：
+1. `FetchHttpClient` 加 `implements HttpClient`（从 shared import 接口）
+2. 删本地 `useHttpClient` / `http`（改由 shared 提供）
+3. `proxyUrl`/`proxyResourceUrl` 保留（desktop 原样返回）
+
+```ts
+// apps/desktop/src/api/http.ts
+import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+
+export type { HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+
+// fetchRequest 函数不变（line 24-79 现有实现）
+
+export class FetchHttpClient implements HttpClient {
+  async get<T = any>(url: string, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T> {
+    return (await fetchRequest<T>({ url, method: 'GET', ...opts })).data
+  }
+  async post<T = any>(url: string, data?: any, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T> {
+    return (await fetchRequest<T>({ url, method: 'POST', data, ...opts })).data
+  }
+  async request<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
+    return fetchRequest<T>(options)
+  }
+}
+
+// proxyUrl/proxyResourceUrl 保留（desktop 原样返回，Electron 用 session.webRequest 绕 CORS）
+export function proxyUrl(url: string): string {
+  return url
+}
+export function proxyResourceUrl(url: string): string {
+  return url || ''
+}
+
+// 兼容 re-export（迁移期间 desktop 代码可能还 import { http, useHttpClient } from '@/api/http'）
+export { useHttpClient, http } from '@zplayer/shared/core'
+```
+
+> 删掉原文件 `useHttpClient` lazy 单例（line 95-99）和本地 `http<T>`（line 106-108）。
+
+- [ ] **Step 3: 创建 `apps/desktop/src/uni-global.ts`**
+
+```ts
+// apps/desktop/src/uni-global.ts
+import * as ui from './uni-shim/ui'
+import * as nav from './uni-shim/nav'
+import * as storage from './uni-shim/storage'
+
+export function createUniGlobal() {
+  return {
+    showToast: ui.showToast,
+    showModal: ui.showModal,
+    showActionSheet: ui.showActionSheet,
+    navigateTo: nav.navigateTo,
+    navigateBack: nav.navigateBack,
+    switchTab: nav.switchTab,
+    reLaunch: nav.reLaunch,
+    getStorageSync: storage.getStorageSync,
+    setStorageSync: storage.setStorageSync,
+    removeStorageSync: storage.removeStorageSync,
+  }
+}
+
+declare global {
+  interface Window {
+    uni: ReturnType<typeof createUniGlobal>
+  }
+}
+```
+
+- [ ] **Step 4: 改造 `apps/desktop/src/main.js` 加注入**
+
+`apps/desktop/src/main.js` 现状（line 1-24）。在 `const app = createApp(App)` 后、`app.mount` 前加：
+
+```js
+import { setPlatformHttp } from '@zplayer/shared/core'
+import { FetchHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
+import { createUniGlobal } from './uni-global'
+
+// 在 app.mount('#app') 之前
+setPlatformHttp({
+  client: new FetchHttpClient(),
+  proxyUrl,
+  proxyResourceUrl,
+})
+window.uni = createUniGlobal()
+```
+
+- [ ] **Step 5: 改 desktop 全局 import 路径（`@/data/*` → `@zplayer/shared/*`）**
+
+```bash
+cd apps/desktop
+grep -rln "from '@/data/" src
+```
+
+替换规则：
+- `from '@/data/adapters/factory'` → `from '@zplayer/shared/video'`
+- `from '@/data/adapters/types'` → `from '@zplayer/shared/video'`
+- `from '@/data/stores/site'` → `from '@zplayer/shared/video'`（site/history/favorite/player/setting 同理）
+- `from '@/data/composables/useFilm'` → `from '@zplayer/shared/video'`（useSource 同理）
+- `from '@/data/api/http'` → `from '@zplayer/shared/core'`（http/proxyUrl/proxyResourceUrl/useHttpClient）
+- `from '@/data/utils/wbi-sign'` → `from '@zplayer/shared/core'`
+
+```bash
+find src -name "*.vue" -o -name "*.ts" -o -name "*.js" | xargs sed -i '' \
+  -e "s|from '@/data/adapters/factory'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/data/adapters/types'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/data/stores/\(site\|history\|favorite\|player\|setting\)'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/data/composables/\(useFilm\|useSource\)'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/data/api/http'|from '@zplayer/shared/core'|g" \
+  -e "s|from '@/data/utils/wbi-sign'|from '@zplayer/shared/core'|g"
+```
+
+> 执行后 `grep -rln "@/data/" src` 应无输出（除非有 `@/data/utils/m3u8-ad-strip` 之类，下一步处理）。
+
+- [ ] **Step 6: 删除 `apps/desktop/src/data/`（整个目录）**
+
+```bash
+git rm -r apps/desktop/src/data
+```
+
+> **删除前确认**：`grep -rln "@/data/" apps/desktop/src` 应无输出（所有 import 已迁移）。`data/utils/m3u8-ad-strip/` 在 desktop 是 video prep 路径用的——检查 desktop 是否 import 它。现状 desktop 用 prep 路径（fetch + strip + Blob），可能 import `@/data/utils/m3u8-ad-strip`。若有，改 import `@zplayer/m3u8-strip`（跟 mobile vite.config.ts 一样）。
+
+```bash
+grep -rn "m3u8-ad-strip" apps/desktop/src
+# 若有匹配，改成 from '@zplayer/m3u8-strip'
+```
+
+- [ ] **Step 7: pnpm install + dev:desktop 验证**
+
+```bash
+cd ../..  # 回 workspace 根
+pnpm install
+pnpm dev:desktop
+```
+
+**关键验证**（desktop 视频功能零回归）：
+- Home 首页加载视频列表
+- Detail 详情页
+- Player 播放（验证 FetchHttpClient + proxyUrl 原样返回 + Electron CORS bypass 正常）
+- Search 搜索
+- Sources 源管理（增删改 + 测试连接）
+- Favorites 收藏
+- Settings 设置
+
+- [ ] **Step 8: commit**
+
+```bash
+git add -A
+git commit -m "refactor(monorepo): desktop 删 data/ 副本，改 import @zplayer/shared + uni-global 注入"
+```
+
+---
+
+## Task 8: 最终验证 + CLAUDE.md 更新
+
+**Files:**
+- Modify: `CLAUDE.md`（命令/架构/排查/路径章节）
+
+- [ ] **Step 1: 全量回归验证**
+
+```bash
+pnpm install
+pnpm dev:h5      # mobile H5：视频功能全过
+pnpm dev:app     # mobile APP 真机：视频 + m3u8 广告过滤（feifei/ffzy 源）
+pnpm dev:desktop # desktop：视频功能零回归
+pnpm build:shared
+pnpm build:h5
+```
+
+**Phase 1 验收清单**（对照 spec §11）：
+- [ ] `pnpm install` 成功，4 个包互相解析为 `workspace:*`，**无 peerDep warning**（pinia 统一后）
+- [ ] mobile H5 视频功能全过（验证 proxyUrl 走 `/__proxy/`）
+- [ ] mobile APP 真机视频 + m3u8 广告过滤正常（`ploader-string.ts` 防漂测试 `pnpm --filter @zplayer/mobile verify:ploader`）
+- [ ] desktop 视频功能零回归
+- [ ] `pnpm build:shared` 产 `packages/shared/dist/`
+- [ ] `pnpm build:h5` 成功
+- [ ] `apps/desktop/src/data/` 已删除，仓库内无复制副本代码
+
+- [ ] **Step 2: 更新 `CLAUDE.md`（结构性更新）**
+
+按 spec §11 要求，更新以下章节：
+
+**"命令"章节**：
+```
+pnpm dev          # H5 开发（workspace 根，turbo run dev --filter=@zplayer/mobile）
+pnpm dev:app      # App 开发
+pnpm dev:desktop  # Desktop 开发（Electron）
+pnpm build:h5     # H5 生产构建
+pnpm build:app    # App 构建
+pnpm build:shared # 构建 @zplayer/shared 包（产 dist/，仅供类型校验）
+pnpm build:win    # Windows 安装包
+pnpm build:mac    # macOS dmg
+pnpm lint / type-check / test  # turbo 编排
+```
+
+**"架构"章节**：数据流图更新为：
+```
+Site（Pinia store, @zplayer/shared/video）
+  → createAdapter(site) → ICmsAdapter → HttpClient（@zplayer/shared/core 接口）
+  → setPlatformHttp 注入的实现（mobile UniHttpClient / desktop FetchHttpClient）
+  → CMS API
+```
+说明 mobile 在 `apps/mobile/`、desktop 在 `apps/desktop/`、共享业务在 `packages/shared/`。
+
+**"排查经验"章节**：
+- `src/api/http.ts` 路径改为 `apps/mobile/src/api/http.ts`（mobile 实现）+ `packages/shared/src/core/http.ts`（接口 + 注入）
+- "三处一致性"约定更新：算法源统一到 `@zplayer/m3u8-strip` 包；`ploader-string.ts` 手抄副本留 `apps/mobile/src/utils/m3u8-ad-strip/`（协议限制，由 `scripts/verify-ploader-parity.mjs` 防漂）；`proxyUrl` 实现留各端本地（mobile 依赖 `process.env.UNI_PLATFORM`，desktop 原样返回）
+
+**"Music 适配器"等章节**：路径 `src/adapters/music/` 暂保留（Phase 2 才搬），但加注"Phase 2 将迁至 `packages/shared/src/music/`"。
+
+- [ ] **Step 3: commit CLAUDE.md**
+
+```bash
+git add CLAUDE.md
+git commit -m "docs(monorepo): 更新 CLAUDE.md 命令/架构/排查章节，反映 monorepo 结构"
+```
+
+- [ ] **Step 4: Phase 1 完成，准备 Phase 2**
+
+Phase 1 验收通过后，分支 `refactor/monorepo` 可合并 main（或继续在上面做 Phase 2）。Phase 2（音乐补齐 desktop）的 plan 待 Phase 1 验收后另出。
+
+---
+
+## Self-Review（plan 写完后自查）
+
+**Spec 覆盖检查**：
+- spec §4 仓库结构 → Task 1-4 ✓
+- spec §5 边界 → Task 6（视频进 shared）✓
+- spec §6 platform 策略 → Task 4（接口）+ Task 5（mobile 注入）+ Task 7（desktop 注入）✓
+- spec §7 mobile 迁移 → Task 1 + Task 2 ✓
+- spec §7.4 dev JIT → Task 3/4（包 main 指 src）✓
+- spec §9 Phase 1 Step 1.1-1.5 → Task 1-7 ✓
+- spec §10 风险 #1-#13 → 验证步骤覆盖（HBuilderX Task 1、pinia Task 2/3、ploader Task 3、proxyUrl Task 5/7）✓
+- spec §11 验收 → Task 8 ✓
+
+**待 plan 执行时确认的细节**（非 placeholder，是执行时对照现状的灵活点）：
+- `apps/mobile/tsconfig.json` 继承 base 后保留哪些字段（Task 2 Step 5）
+- `apps/mobile/src/main.ts` 的精确注入位置（Task 5 Step 2，对照 createSSRApp 结构）
+- `packages/shared/src/video/index.ts` 的 export 列表（Task 6 Step 4，对照各文件实际 export）
+- desktop 是否 import `@/data/utils/m3u8-ad-strip`（Task 7 Step 6，grep 确认）
