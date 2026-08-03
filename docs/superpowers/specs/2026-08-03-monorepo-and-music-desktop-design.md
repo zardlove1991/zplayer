@@ -1,8 +1,10 @@
 # Monorepo 架构改造 + 音乐模块补齐 desktop
 
 **日期**：2026-08-03
-**状态**：spec（待 review → 出实施 plan）
+**状态**：spec（已审核修订 → 待用户 review → 出实施 plan）
 **参考项目**：`/Users/songyu/wlsk/singer-memorial`（`@zplayer/shared` + `apps/desktop` + `apps/mobile` + `apps/backend` 的 Turborepo monorepo）
+
+> **审核修订记录**（2026-08-03）：对照 mobile `src/api/http.ts` / `vite.config.ts` / `adapters/music/*` 真实代码，修正 3 处假设错误（HttpClient 是 class 不是 interface、proxyUrl 依赖 process.env.UNI_PLATFORM、vite.config.ts 构建时依赖）+ 4 处设计不严谨（auto-import 扫描、wbi-sign 归属、dev 模式、三处一致性验收）。详见各节"审核修订"标注。
 
 ---
 
@@ -30,7 +32,7 @@ Desktop 相对 mobile 还缺 4 大模块：**音乐 / 小说 / IPTV 直播 / 视
 
 - monorepo 骨架搭建（workspace + turbo + 共享 tsconfig）
 - mobile 迁移到 `apps/mobile/`
-- 创建 `packages/shared`，一期填充 **core + video + music**
+- 创建 `packages/shared`（一期填充 **core + video + music**）+ `packages/m3u8-strip`（纯算法独立包）
 - desktop 删除 `data/` 目录，改为 `import from '@zplayer/shared'`
 - desktop 新建 7 个音乐 view + FooterPlayer 扩展
 
@@ -80,16 +82,19 @@ zplayer/
 │   └── desktop/                 # ← 现在的 apps/desktop/（结构基本不动，删 data/）
 │       └── package.json         # name: "zplayer"（保持，跟参考项目一致）
 └── packages/
-    └── shared/                  # @zplayer/shared
-        ├── src/
-        │   ├── core/            # platform 接口 + types + http 注入点 + uni-global 类型
-        │   ├── video/           # 视频 adapter + store + composable + utils
-        │   └── music/           # 音乐 adapter + store + composable（一期补齐）
-        ├── tsconfig.json        # 继承 base，declaration: true，outDir: dist
-        └── package.json         # build: tsc，多入口 exports
+    ├── shared/                  # @zplayer/shared
+    │   ├── src/
+    │   │   ├── core/            # platform 接口 + types + http 注入点 + wbi-sign（video/music bilibili 共用）
+    │   │   ├── video/           # 视频 adapter + store + composable（m3u8 算法用 @zplayer/m3u8-strip 包）
+    │   │   └── music/           # 音乐 adapter + store + composable（一期补齐）
+    │   ├── tsconfig.json        # 继承 base，declaration: true，outDir: dist
+    │   └── package.json         # build: tsc，多入口 exports
+    └── m3u8-strip/              # @zplayer/m3u8-strip（纯算法零依赖）
+        ├── src/                 # stripM3u8Ads / defaultRewriteUri / AD_PATTERNS（从 mobile src/utils/m3u8-ad-strip/index.ts 搬入）
+        └── package.json         # 供 vite.config.ts 构建时 + shared/video 共用，dev 免 build（见 §7.4）
 ```
 
-**YAGNI**：`novel/` `iptv/` `cache/` 目录等后续 spec 补齐时再建，一期不预创建空目录。
+**YAGNI**：`shared/src/novel|iptv|cache/` 等后续 spec 补齐时再建，一期不预创建空目录。
 
 ### 4.1 `pnpm-workspace.yaml`
 
@@ -147,7 +152,9 @@ packages:
 }
 ```
 
-### 4.4 `packages/shared/package.json`（多入口 exports，tsc 编译）
+> **审核修订**：`test` / `typecheck` 的 `dependsOn: ["^build"]` 在 dev 免 build 模式下（§7.4，包 `main` 指向 `src/`）可能多余——因 shared/m3u8-strip 不需要预 build 就能被消费。保留 `^build` 是为了 `pnpm typecheck` / `pnpm test` 时强制产 `dist/` 供 vue-tsc / vitest 消费（这两个工具不一定能直接读 TS 源码包）。plan 阶段验证后可移除。
+
+### 4.4 `packages/shared/package.json`（多入口 exports）
 
 ```json
 {
@@ -155,30 +162,58 @@ packages:
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
   "scripts": { "build": "tsc" },
   "exports": {
-    ".": { "import": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }, "types": "./dist/index.d.ts" },
-    "./core": { "import": { "types": "./dist/core/index.d.ts", "default": "./dist/core/index.js" }, "types": "./dist/core/index.d.ts" },
-    "./video": { "import": { "types": "./dist/video/index.d.ts", "default": "./dist/video/index.js" }, "types": "./dist/video/index.d.ts" },
-    "./music": { "import": { "types": "./dist/music/index.d.ts", "default": "./dist/music/index.js" }, "types": "./dist/music/index.d.ts" }
+    ".": { "import": { "types": "./src/index.ts", "default": "./src/index.ts" }, "types": "./src/index.ts" },
+    "./core": { "import": { "types": "./src/core/index.ts", "default": "./src/core/index.ts" }, "types": "./src/core/index.ts" },
+    "./video": { "import": { "types": "./src/video/index.ts", "default": "./src/video/index.ts" }, "types": "./src/video/index.ts" },
+    "./music": { "import": { "types": "./src/music/index.ts", "default": "./src/music/index.ts" }, "types": "./src/music/index.ts" }
   },
-  "dependencies": { "pinia": "^2.3.1", "md5": "^2.3.0" },
+  "dependencies": { "@zplayer/m3u8-strip": "workspace:*", "pinia": "^2.3.1", "md5": "^2.3.0" },
   "peerDependencies": { "vue": "^3.5.0" },
   "devDependencies": { "typescript": "^5.9.2", "vue": "^3.5.0", "@types/md5": "^2.3.6" }
 }
 ```
 
+> **审核修订**：`main`/`exports` 指向 `src/*.ts` 而非 `dist/`，dev 免 build（详见 §7.4）。`md5` 供 `wbi-sign`（进 `shared/core`，video/music bilibili 共用）。`@zplayer/m3u8-strip` 作为 workspace 依赖。
+
+### 4.5 `packages/m3u8-strip/package.json`（纯算法零依赖，独立包）
+
+```json
+{
+  "name": "@zplayer/m3u8-strip",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": { "build": "tsc" },
+  "exports": {
+    ".": { "import": { "types": "./src/index.ts", "default": "./src/index.ts" }, "types": "./src/index.ts" }
+  },
+  "devDependencies": { "typescript": "^5.9.2" }
+}
+```
+
+> **审核新增**：抽独立包是为了解决 mobile `vite.config.ts` **构建时**（Node 上下文）import m3u8 算法的依赖时序问题（§7.4）。`main` 指向 `src/index.ts`，vite + Node esbuild 直接消费 TS 源码，dev 免预 build。
+
 ## 5. Shared 包边界
 
-### 5.1 进 `@zplayer/shared`
+### 5.1 进 shared 包 / m3u8-strip 包
+
+**`@zplayer/shared`**：
 
 - `adapters/`（video/music 的全部 adapter + factory）
 - `stores/`（site/history/favorite/player/setting/music 系列）
 - `composables/`（useFilm/useSource/useMusic 系列）
-- `utils/`（m3u8-ad-strip / wbi-sign / 纯逻辑工具）
+- `utils/wbi-sign`（**放 `shared/core`**，审核确认 video bilibili + music bilibili 共用，grep 验证 `src/adapters/bilibili.ts` + `src/adapters/music/bilibili.ts` 都 import）
 - `types/`（共享类型）
+
+**`@zplayer/m3u8-strip`**（独立纯算法包）：
+
+- `m3u8-ad-strip/index.ts` 的算法（`stripM3u8Ads` / `defaultRewriteUri` / `AD_PATTERNS`）—— 纯函数零依赖，供 vite.config.ts 构建时 + shared/video 复用
 
 ### 5.2 留各端
 
@@ -187,41 +222,29 @@ packages:
 - `router/`（mobile 用 uni-pages，desktop 用 vue-router）
 - `App.vue` / `main.ts`（入口）
 - `uni_modules/` / `electron/`（端独有）
-- **`api/http.ts` 传输层实现**（mobile `uni.request` / desktop `fetch`）—— 只接口进 shared
+- **`api/http.ts` 传输层实现**（mobile `uni.request` / desktop `fetch`）—— 只接口进 shared/core
+- **`proxyUrl` / `proxyResourceUrl` 实现**（mobile 依赖 `process.env.UNI_PLATFORM`，shared 包 tsc 编译无此变量，必须留各端本地）—— 只接口进 shared/core（审核修订，详见 §6）
+- **`m3u8-ad-strip/ploader-string.ts`**（APP pLoader IIFE 副本）—— 留 `apps/mobile/src/`，只 mobile APP 端用；它是"手抄算法成字符串"的副本（renderjs webview 看不到父模块），由 `scripts/verify-ploader-parity.mjs` 防漂移（**协议限制，monorepo 无法消除**，见风险 #6）
 
-## 6. Platform 策略（方案 C）
+## 6. Platform 策略（方案 C，对照 mobile `src/api/http.ts` 真实形态设计）
 
-Shared 包代码会遇到 4 类 platform 差异，处理方式不同：
+> **关键事实**（审核 mobile `src/api/http.ts` 确认，非凭设计直觉）：
+> 1. `HttpClient` 是**具体 class**（`get` / `post` / `request` 三个方法），不是 interface
+> 2. `proxyUrl` / `proxyResourceUrl` 是**独立顶层函数**（line 24 / 36），不是 `HttpClient` 的方法
+> 3. mobile `proxyUrl` 依赖 `process.env.UNI_PLATFORM === 'h5'`（line 18，uni-app 编译时注入）—— shared 包用 tsc 编译**没有此变量**，原样进 shared 会恒为 false → mobile H5 不走 `/__proxy/` → **撞 CORS 全挂**
+
+结论：**shared/core 只定义接口 + 注入机制，实现全部留各端本地**。
+
+Shared 包代码会遇到 4 类 platform 差异：
 
 | API 类别 | 处理方式 | 理由 |
 |---|---|---|
-| **`http`（HttpClient）** | **依赖注入** | class 需实例化，注入比全局干净；两端实现已对齐签名 |
-| **`uni.showToast` / `showModal` / `navigateTo` / `getStorageSync`** | **全局 `window.uni` shim** | 简单函数调用，全局 shim 改动最小；mobile 代码原样进 shared 零改动 |
-| **`uni.createSelectorQuery`（z-paging 测量）** | 不进 shared | 只在 mobile 页面层用，desktop 不用 z-paging |
-| **`uni.hideTabBar` / `setTabBarItem`** | 不进 shared | 端独有逻辑，desktop 无原生 tabBar |
+| **`http`（HttpClient transport）** | **接口 + 注入** | `HttpClient` 是 class 需实例化；两端实现已对齐 `get/post/request` 签名 |
+| **`proxyUrl` / `proxyResourceUrl`** | **接口 + 注入**（独立于 HttpClient） | mobile 依赖 `process.env.UNI_PLATFORM`，必须留本地；现状是独立函数不是 HttpClient 方法 |
+| **`uni.showToast` / `showModal` / `navigateTo` / `getStorageSync`** | **全局 `window.uni` shim** | 简单函数调用；mobile 的 `uni` 由 uni-app 注入，desktop 组装 `window.uni` |
+| **`uni.createSelectorQuery` / `hideTabBar` / `setTabBarItem`** | 不进 shared | 端独有，desktop 不用 |
 
-### 6.1 `core/http.ts`（注入点）
-
-```ts
-// packages/shared/src/core/http.ts
-import type { HttpClient, HttpRequestOptions, HttpResponse } from './types'
-
-let _client: HttpClient | null = null
-
-export function setHttpClient(c: HttpClient) { _client = c }
-
-export function useHttpClient(): HttpClient {
-  if (!_client) throw new Error('HttpClient 未注入，请在 main.ts 启动时调 setHttpClient()')
-  return _client
-}
-
-// 兼容旧签名，adapter 不用改
-export const http = <T>(o: HttpRequestOptions): Promise<HttpResponse<T>> => useHttpClient().request<T>(o)
-export const proxyUrl = (u: string): string => useHttpClient().proxyUrl(u)
-export const proxyResourceUrl = (u: string): string => useHttpClient().proxyResourceUrl(u)
-```
-
-### 6.2 `HttpClient` 接口（含 platform-specific 的 `proxyUrl`）
+### 6.1 `shared/core/types.ts`（接口定义，对照现状）
 
 ```ts
 // packages/shared/src/core/types.ts
@@ -235,33 +258,80 @@ export interface HttpRequestOptions {
 }
 export interface HttpResponse<T = any> { data: T; statusCode: number }
 
+// 对照 mobile src/api/http.ts:49 的 HttpClient class —— 只抽接口，实现留各端
 export interface HttpClient {
   get<T = any>(url: string, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T>
   post<T = any>(url: string, data?: any, opts?: { params?: Record<string, any>; headers?: Record<string, string>; timeout?: number }): Promise<T>
   request<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>>
-  // platform-specific：mobile H5 加 /__proxy/ 前缀，APP/desktop 原样返回
+}
+
+// proxyUrl / proxyResourceUrl 是独立函数（现状如此），单独抽接口
+export interface PlatformHttp {
+  client: HttpClient
   proxyUrl(url: string): string
   proxyResourceUrl(url: string): string
 }
 ```
 
-### 6.3 各端启动注入
+### 6.2 `shared/core/http.ts`（注入点 + 兼容旧 API）
 
 ```ts
-// apps/mobile/src/main.ts
-import { setHttpClient } from '@zplayer/shared/core'
-import { UniHttpClient } from './api/http'  // 本地实现（uni.request）
-setHttpClient(new UniHttpClient())
+// packages/shared/src/core/http.ts
+import type { HttpClient, HttpRequestOptions, HttpResponse, PlatformHttp } from './types'
+
+let _impl: PlatformHttp | null = null
+
+export function setPlatformHttp(impl: PlatformHttp) { _impl = impl }
+
+function impl(): PlatformHttp {
+  if (!_impl) throw new Error('PlatformHttp 未注入，请在 main.ts 启动时调 setPlatformHttp()')
+  return _impl
+}
+
+// 兼容旧签名，adapter 不用改业务逻辑
+export function useHttpClient(): HttpClient { return impl().client }
+export const http = <T>(o: HttpRequestOptions): Promise<HttpResponse<T>> => impl().client.request<T>(o)
+export const proxyUrl = (u: string): string => impl().proxyUrl(u)
+export const proxyResourceUrl = (u: string): string => impl().proxyResourceUrl(u)
 ```
 
-```js
-// apps/desktop/src/main.js
-import { setHttpClient } from '@zplayer/shared/core'
-import { FetchHttpClient } from './api/http'  // 本地实现（fetch）
-import { createUniGlobal } from './uni-global'
-setHttpClient(new FetchHttpClient())
-window.uni = createUniGlobal()  // 组装现有 uni-shim 成全局对象
+### 6.3 各端实现（**留本地**，对照现状改造）
+
+```ts
+// apps/mobile/src/api/http.ts —— 保留 process.env.UNI_PLATFORM（关键！）
+const isH5 = process.env.UNI_PLATFORM === 'h5'
+export function proxyUrl(url: string): string {
+  return isH5 && url.startsWith('http') ? `/__proxy/${encodeURIComponent(url)}` : url
+}
+export function proxyResourceUrl(url: string): string {
+  return url ? proxyUrl(url) : ''
+}
+// 现有 HttpClient class 改名 UniHttpClient，实现 shared/core 的 HttpClient 接口，body 不变
+export class UniHttpClient implements HttpClient { /* get/post/request 走 uni.request */ }
 ```
+
+```ts
+// apps/desktop/src/api/http.ts —— 保留 fetch
+export class FetchHttpClient implements HttpClient { /* 现有 fetch 实现，签名对齐 */ }
+```
+
+```ts
+// apps/mobile/src/main.ts（启动注入）
+import { setPlatformHttp } from '@zplayer/shared/core'
+import { UniHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
+setPlatformHttp({ client: new UniHttpClient(), proxyUrl, proxyResourceUrl })
+```
+
+```ts
+// apps/desktop/src/main.js（启动注入）
+import { setPlatformHttp } from '@zplayer/shared/core'
+import { FetchHttpClient } from './api/http'
+import { createUniGlobal } from './uni-global'
+setPlatformHttp({ client: new FetchHttpClient(), proxyUrl: (u) => u, proxyResourceUrl: (u) => u || '' })
+window.uni = createUniGlobal()
+```
+
+> **审核修订**：mobile 的 `HttpClient` class 改名 `UniHttpClient`（实现 `shared/core` 的 `HttpClient` 接口），`proxyUrl`/`proxyResourceUrl` 保持顶层函数不变。shared 包的 adapter `import { http, proxyUrl, proxyResourceUrl } from '@zplayer/shared/core'`，运行时委托到注入的实现。
 
 ### 6.4 Desktop `createUniGlobal()`（包装现有 uni-shim）
 
@@ -291,7 +361,11 @@ declare global {
 }
 ```
 
-**关键效果**：mobile 的 adapter/store/composable 代码进 shared 包**零改动**（继续 `uni.showToast(...)` / `import { http } from '@zplayer/shared/core'`），desktop 删掉 `data/` 目录改为从 `@zplayer/shared` import。
+### 6.5 关键效果（修正版）
+
+- mobile adapter/store/composable 进 shared 包时，把 `from '@/api/http'` 改成 `from '@zplayer/shared/core'`（**这是主要改动**——`uni.showToast(...)` 等其余 `uni.*` 调用原样保留）
+- **不再承诺"mobile 代码零改动"**（原 spec 此承诺错误，因 http import 路径必须改）；但改动是机械的 grep 替换，不涉及业务逻辑
+- desktop 删掉 `data/` 目录改为 `import from '@zplayer/shared'`，main.js 多 `setPlatformHttp()` + `window.uni = createUniGlobal()` 两行
 
 ## 7. Mobile 迁移到 `apps/mobile/`
 
@@ -311,9 +385,27 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 ### 7.3 `apps/mobile/vite.config.ts` 调整
 
 - `@/` 别名仍指向 `src/`（移动后相对 `apps/mobile/src/`，无需改）
-- `unplugin-auto-import` 扫描目录：**只去掉已搬到 shared 的子目录**（如 `src/adapters/`），保留 mobile 独有的 composable/store（`useStatusBar` / `useTheme` / `usePinchZoom` / `site-health` / `mini-player` 等）。**shared 包导出的 `ref`/`computed` 等不自动注入**——shared 包内容必须显式 `import from '@zplayer/shared'`（详见风险 #4）
-- `@uni-helper/vite-plugin-uni-pages` 扫描 `src/pages/` 不变
-- 新增：Vite optimizeDeps include `@zplayer/shared`（确保 dev 模式能解析 workspace 包）
+- `unplugin-auto-import` 扫描目录（**现状 `dirs: ['src/composables', 'src/stores', 'src/utils', 'src/api']`**，vite.config.ts:195）**全部保留**——这 4 个目录都是"部分进 shared、部分留 mobile"，扫描会自动只扫留 mobile 的文件。**进 shared 的代码在 mobile 用时必须显式 `import from '@zplayer/shared'`**，不能依赖 auto-import（详见风险 #4）
+- `@uni-helper/vite-plugin-uni-pages` 扫描 `src/pages/` 不变（`pages.config.ts` 的 `tabBar.list` 用相对 `pages/` 的路径，移动后无需改）
+- `corsProxyPlugin` / `rewriteM3U8Text` 的 `import { stripM3u8Ads } from './src/utils/m3u8-ad-strip'`（vite.config.ts:12）→ `from '@zplayer/m3u8-strip'`（见 §7.4 构建时依赖）
+- 新增：Vite optimizeDeps include `@zplayer/shared` + `@zplayer/m3u8-strip`
+- `auto-imports.d.ts` / `components.d.ts` 路径保持 `src/`（移动后重新生成）
+
+### 7.4 dev 模式：JIT 消费源码（免预 build）
+
+> **审核新增**：解决两个 dev 体验问题。
+
+**问题**：`@zplayer/shared` 和 `@zplayer/m3u8-strip` 若用 `tsc` 编译到 `dist/`，dev 模式下改 shared 包源码要手动 rebuild，体验差；且 mobile `vite.config.ts` 构建时（Node 上下文）import m3u8-strip，若 m3u8-strip 未 build 则 mobile dev 起不来（风险 #10）。
+
+**方案**：两个包的 `package.json` 的 `main`/`exports` **直接指向 `src/index.ts`**（不是 `dist/`，见 §4.4 / §4.5）：
+
+- **vite**（mobile/desktop renderer）：原生支持消费 `.ts` 源码，dev 模式直接读 `src/`，改源码即时生效，免预 build
+- **mobile `vite.config.ts`**（Node 上下文）：Node + esbuild 能跑 TS，`import from '@zplayer/m3u8-strip'` 解析到 `src/index.ts` 可直接执行
+- **production build**：各端 vite build 时自动把 shared/m3u8-strip 的 TS 编译进产物，不需要包预 build
+
+> `scripts.build: tsc` 保留，仅供 `pnpm build:shared` 单独校验类型 / 产 `dist/` 给非 vite 消费者（如纯 Node 脚本）用。日常 dev 不依赖它。
+
+> desktop electron main 进程（`electron/main.js`）现状不 import shared 包，无构建时依赖问题。若未来 main 进程要 import shared，需确认 vite-plugin-electron 能处理 TS 源码包。
 
 ## 8. 音乐模块补齐 desktop
 
@@ -321,9 +413,16 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 
 | 层 | 来源（mobile） | 去向（shared） | 工作量 |
 |---|---|---|---|
-| adapter | `src/adapters/music/`（base + factory + migu/qianqian/kugou/qq/kuwo/netease/bilibili） | `packages/shared/src/music/adapters/` | 中 — kugou/qq/kuwo/netease 的自定义 `request`（直接调 `uni.request`）改成 `useHttpClient()`；bilibili 的 WBI sign + `http()` 改成从 `@zplayer/shared/core` import |
+| adapter | `src/adapters/music/`（base + factory + migu/qianqian/kugou/qq/kuwo/netease/bilibili） | `packages/shared/src/music/adapters/` | **中-高**（见下方注释） |
 | stores | `music.ts` / `music-favorite.ts` / `music-history.ts` / `music-search-history.ts` / `mini-player.ts` | `packages/shared/src/music/stores/` | 小 |
 | composables | `useMusic.ts` / `useMusicBrowse.ts` / `useMusicLyrics.ts` | `packages/shared/src/music/composables/` | 小 |
+
+> **adapter 改造工作量注释**（审核 netease.ts 头部确认，plan 阶段逐个读完整代码再精确评估）：
+> - **migu / qianqian**：已用 `MusicAdapterBase`（`this.http.get/post`，base.ts 确认），改 `import { HttpClient } from '@zplayer/shared/core'` 即可，**工作量小**
+> - **kugou / qq / kuwo / netease**：有自定义 `request` 直接调 `uni.request`（CLAUDE.md 记录），且 netease 涉及加密请求体（`encryptLinux` / `encryptWeApi` / `encryptEApi`，netease.ts:3-4 确认）。改造时**保留加密逻辑，只换 transport 层**为 `useHttpClient()`，**工作量中**
+> - **bilibili**：WBI sign（`wbi-sign.ts` 进 `shared/core`）+ `http()` 函数，改成从 `@zplayer/shared/core` import，**工作量小**
+> - **`netease-crypto.ts` 等加密辅助文件**随 netease adapter 一起进 `shared/music/adapters/`
+> - **factory 注册 key 冲突**：`src/adapters/bilibili.ts`（视频）和 `src/adapters/music/bilibili.ts`（音乐）同名，进 shared 后 factory 注册 key 要区分（`bilibili` vs `music:bilibili`）
 
 ### 8.2 Mobile 音乐功能改 import 验证
 
@@ -361,11 +460,11 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 
 | Step | 内容 | 验收 |
 |---|---|---|
-| 1.1 | 搭 workspace 骨架（`pnpm-workspace.yaml` / `turbo.json` / 根 `package.json` / `tsconfig.base.json`） | `pnpm install` 成功，`pnpm -r ls` 列出 3 个包 |
+| 1.1 | 搭 workspace 骨架（`pnpm-workspace.yaml` / `turbo.json` / 根 `package.json` / `tsconfig.base.json`） | `pnpm install` 成功，4 个包互相解析为 `workspace:*` |
 | 1.2 | mobile 迁移到 `apps/mobile/` + `git mv` 全部配置文件 | HBuilderX 打开新目录正常 + `pnpm dev:h5` 启动正常 |
-| 1.3 | 创建 `packages/shared` 骨架（`core/http.ts` 注入点 + `core/types.ts` + `tsconfig.json` + `package.json` exports） | `pnpm build:shared` 产 `dist/` |
-| 1.4 | **视频模块进 shared**（adapter + store + composable + utils 搬入，处理 http 注入） | mobile 视频功能改 import 后验证不变 |
-| 1.5 | desktop 删除 `data/` 目录，改 import `@zplayer/shared/video` + `@zplayer/shared/core`，main.js 注入 FetchHttpClient + createUniGlobal | desktop 视频功能完全不变（Home/Detail/Player/Search/Sources/Favorites/Settings 全过） |
+| 1.3 | 创建 `packages/m3u8-strip`（从 mobile `src/utils/m3u8-ad-strip/index.ts` 搬入算法）+ `packages/shared` 骨架（`core/types.ts` + `core/http.ts` 注入点 + `core/wbi-sign.ts` + `tsconfig.json` + `package.json` exports） | mobile `vite.config.ts` 改 import `@zplayer/m3u8-strip` 后 dev 正常（验证 §7.4 构建时依赖） |
+| 1.4 | **视频模块进 shared**（adapter + store + composable 搬入；`from '@/api/http'` → `from '@zplayer/shared/core'`；mobile `HttpClient` 改名 `UniHttpClient` + main.ts 注入） | mobile 视频功能改 import 后验证不变（含 H5 `/__proxy/` 走代理） |
+| 1.5 | desktop 删除 `data/` 目录，改 import `@zplayer/shared/video` + `@zplayer/shared/core`，main.js 注入 `setPlatformHttp` + `createUniGlobal` | desktop 视频功能完全不变（Home/Detail/Player/Search/Sources/Favorites/Settings 全过） |
 
 **Phase 1 验收**：mobile + desktop 视频功能零回归，视频业务代码只此一份。
 
@@ -373,7 +472,7 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 
 | Step | 内容 | 验收 |
 |---|---|---|
-| 2.1 | music 业务层进 shared（adapter + stores + composables），处理 4 个 adapter 自定义 request → `useHttpClient()` | `pnpm build:shared` 通过 |
+| 2.1 | music 业务层进 shared（adapter + stores + composables），处理 4 个 adapter 自定义 request → `useHttpClient()`（保留加密逻辑） | `pnpm build:shared` 通过 |
 | 2.2 | mobile 音乐功能改 import `@zplayer/shared/music`，验证不变 | mobile 音乐主页 3 tab / 搜索 / 播放器 / 收藏 / 历史全过 |
 | 2.3 | desktop 新建 7 个音乐 view（naive-ui）+ 路由 + Sidebar 入口 | desktop 7 个页面可访问、数据加载正常 |
 | 2.4 | desktop FooterPlayer 扩展支持音乐播放 + MusicPlayer 全屏 | 跨 7 源搜索/播放/收藏/历史可用 |
@@ -395,20 +494,22 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 | 1 | HBuilderX 不识别 `apps/mobile/` | mobile 真机调试 / 云打包失效 | 迁移后 HBuilderX 打开新目录，跑一次真机调试 + 云打包 |
 | 2 | pnpm 符号链接破坏 uni-app APP 端编译 | `pnpm dev:app` / APP 打包失败 | `node_modules/.pnpm` 符号链接 HBuilderX 编译器可能不识别；验证 `pnpm dev:app` + 真机安装包 |
 | 3 | `pinia-plugin-persistedstate` 跨包存储介质差异 | 收藏/历史跨端串数据或丢失 | shared store `persist: true` 在两端各写各的（mobile uni storage / desktop localStorage），验证收藏/历史跨端独立正常 |
-| 4 | `unplugin-auto-import` 不扫 `packages/shared/src` | shared 包导出的 ref/computed 等不自动注入 | shared 包内容必须显式 `import from '@zplayer/shared'`；或扩展 mobile `vite.config.ts` auto-import dirs 加 `../../packages/shared/src` |
-| 5 | http 注入时序 | adapter 在 `setHttpClient()` 前被调用 → throw | adapter 只在方法调用时用 http（不在 module load 时）；`setHttpClient()` 在 main.ts 顶部、任何 store/adapter 使用前执行 |
-| 6 | m3u8-ad-strip 三处一致性破坏 | mobile APP 端 pLoader 广告过滤失效 | `ploader-string.ts` 的 IIFE 字符串进 shared 包后，验证 mobile APP 端 feifei/ffzy 广告过滤仍正常（按 CLAUDE.md 诊断命令 curl variant + node 跑算法） |
+| 4 | `unplugin-auto-import` 不扫 `packages/shared/src` | shared 包导出的 ref/computed 等不自动注入 | shared 包内容必须显式 `import from '@zplayer/shared'`（mobile `vite.config.ts` auto-import dirs 保留扫描留本地的文件，不扩展到 shared 包） |
+| 5 | `setPlatformHttp()` 注入时序 | adapter 在注入前被调用 → throw | adapter 只在方法调用时用 http（不在 module load 时）；`setPlatformHttp()` 在 main.ts 顶部、任何 store/adapter 使用前执行 |
+| 6 | **ploader-string.ts IIFE 手抄副本防漂**（协议限制，monorepo 无法消除） | mobile APP 端 pLoader 广告过滤失效 | `ploader-string.ts` 留 `apps/mobile/src/`（不进 shared），算法源在 `@zplayer/m3u8-strip`；由 `scripts/verify-ploader-parity.mjs` 回归锁死（CLAUDE.md 已有约定，不变） |
 | 7 | vite 路径别名 `@/` 失效 | mobile H5 dev 启动失败 | mobile `vite.config.ts` 的 `@/` → `src/`，移动后仍相对 `apps/mobile/src/`；验证 H5 dev 正常 |
-| 8 | `proxyUrl` 行为差异 | mobile H5 不走代理撞 CORS | mobile 的 `UniHttpClient.proxyUrl` 保留 H5 加 `/__proxy/` 逻辑；desktop `FetchHttpClient.proxyUrl` 原样返回（Electron 用 session.webRequest 绕 CORS） |
+| 8 | **`proxyUrl` 依赖 `process.env.UNI_PLATFORM` 在 shared 包失效** | mobile H5 不走代理撞 CORS 全挂 | `proxyUrl`/`proxyResourceUrl` 实现留各端本地（§6.3），shared/core 只定义接口；验证 mobile H5 端请求走 `/__proxy/` |
 | 9 | turbo 缓存 + uni-app 产物路径 | build 缓存命中错误产物 | `outputs` 精确声明：mobile `dist/` `unpackage/`，desktop `dist/` `dist-electron/` `release/` |
+| 10 | **mobile `vite.config.ts` 构建时 import m3u8-strip** | dev 模式 m3u8-strip 未 build → mobile dev 起不来 | m3u8-strip 包 `main` 指向 `src/index.ts`（§4.5 / §7.4），vite + Node esbuild 直接消费 TS 源码，免预 build；验证 `pnpm dev:h5` 启动 |
+| 11 | **shared 包 vue peerDependency vs uni-app 内置 vue 版本** | mobile 端 vue 版本冲突 | 确认 mobile 根 `package.json` 是否直接依赖 vue（uni-app 5+ 通常直接依赖）；shared `peerDependencies.vue` 版本范围覆盖 mobile 的 vue 版本；验证 mobile H5 + APP vue 运行时正常 |
 
 ## 11. 验收清单（最终）
 
-- [ ] `pnpm install` 在仓库根成功，3 个包互相解析为 `workspace:*`
-- [ ] `pnpm dev:h5` mobile H5 启动，视频 + 音乐功能全过
-- [ ] `pnpm dev:app` + HBuilderX 真机调试 mobile，视频 + 音乐功能全过（含 APP 端 m3u8 广告过滤）
+- [ ] `pnpm install` 在仓库根成功，4 个包（mobile / desktop / shared / m3u8-strip）互相解析为 `workspace:*`
+- [ ] `pnpm dev:h5` mobile H5 启动，视频 + 音乐功能全过（验证 `proxyUrl` 走 `/__proxy/` 正常）
+- [ ] `pnpm dev:app` + HBuilderX 真机调试 mobile，视频 + 音乐功能全过（含 APP 端 m3u8 广告过滤，`ploader-string.ts` 防漂测试通过）
 - [ ] `pnpm dev:desktop` desktop 启动，视频功能全过（零回归）+ 音乐 7 源搜索/播放/收藏/历史可用
-- [ ] `pnpm build:shared` 产 `packages/shared/dist/`
+- [ ] `pnpm build:shared` 产 `packages/shared/dist/`（仅供类型校验，dev 不依赖）
 - [ ] `pnpm build:h5` / `pnpm build:win` / `pnpm build:mac` 全部成功
 - [ ] 仓库内**没有任何"从主项目复制"的副本代码**（`apps/desktop/src/data/` 已删除）
-- [ ] CLAUDE.md 更新：移除"三处/双端一致性手工同步"相关约定，改为"shared 包单一来源"
+- [ ] CLAUDE.md 更新：`m3u8-ad-strip` 算法源统一到 `@zplayer/m3u8-strip` 包；`ploader-string.ts` 手抄副本保留（协议限制，由 `verify-ploader-parity.mjs` 防漂）；`proxyUrl` 实现留各端本地（`process.env.UNI_PLATFORM` 依赖）
