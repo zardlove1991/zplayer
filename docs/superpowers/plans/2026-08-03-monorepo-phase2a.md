@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 把 music 业务层（11 adapter + 5 store + 3 composable）从 `apps/mobile/src/adapters/music/` + `stores/music*` + `composables/useMusic*` 迁到 `packages/shared/src/music/`，mobile 改 import `@zplayer/shared/music`，mobile 音乐功能零回归。desktop music view（Phase 2b）待后续 plan。
+**Goal:** 把 music 业务层（11 adapter + 5 store + 1 composable useMusicLyrics）从 `apps/mobile/src/adapters/music/` + `stores/music*` 迁到 `packages/shared/src/music/`，mobile 改 import `@zplayer/shared/music`，mobile 音乐功能零回归。**`useMusic` + `useMusicBrowse` 留 mobile**（用 `uni.showToast` + `uni.createInnerAudioContext`，Phase 2a 决策）。desktop music view（Phase 2b）待后续 plan。
 
 **Architecture:** `packages/shared/src/music/{adapters,stores,composables}`（mobile + desktop 共享）。adapter 分两类改造：MusicAdapterBase 子类（migu/qianqian）只搬位置；自定义 `uni.request` 的 4 adapter（kugou/kuwo/qq/netease）改 `useHttpClient()`（保留 netease 加密）。shared/core 的 setPlatformHttp 注入（Phase 1 已就绪）。
 
@@ -55,13 +55,16 @@ mkdir -p packages/shared/src/music/{adapters,stores,composables}
 
 > pinia / pinia-plugin-persistedstate / md5 deps 已在 Phase 1 Task 6 加（music store 用 pinia，netease-crypto 可能用 crypto-js —— Step 3 确认）。
 
-- [ ] **Step 3: 确认 netease-crypto 依赖**
+- [ ] **Step 3: 加 netease-crypto 依赖（crypto-js）**
+
+`netease-crypto.ts:1 import CryptoJS from 'crypto-js'`（grep 确认）。`shared/package.json` 加依赖：
 
 ```bash
-grep -nE "^import" packages/shared/src/music/adapters/netease-crypto.ts 2>/dev/null || grep -nE "^import" apps/mobile/src/adapters/music/netease-crypto.ts
+cd packages/shared
+pnpm add crypto-js@^4.2.0
 ```
 
-若 netease-crypto 用 crypto-js，`packages/shared/package.json` dependencies 加 `"crypto-js": "^4.2.0"`（Phase 1 Task 4 Gap 11 延后到 Phase 2 加）。
+> Phase 1 Task 4 Gap 11 延后到 Phase 2 加（之前 music 不在 shared）。现在 netease 进 shared，crypto-js 必须随之进。
 
 - [ ] **Step 4: commit**
 
@@ -235,17 +238,62 @@ private async postRequest<T>(url: string, body: string, headers: Record<string, 
 
 > 关键：`useHttpClient().request()` 返回 `HttpResponse<T>`（data + statusCode），UniHttpClient 内部调 proxyUrl（H5 走 /__proxy/）。netease 不再显式 proxyUrl。保留 `encryptLinux/encryptWeApi/encryptEApi` 加密 + `buildHeaders`（X-Real-IP 伪装）逻辑不变。
 
-- [ ] **Step 4: 改造 kugou/kuwo/qq 的 request（同 netease 模式）**
+- [ ] **Step 4a: 改造 kugou + kuwo（GET only → useHttpClient.get）**
 
-每个 adapter grep `uni.request` 找 request 函数，按 netease 模式改：
+`kugou.ts:44` + `kuwo.ts:41` 都是 `uni.request({ url: proxyUrl(url), method: 'GET', data: opts?.data, ... })`（GET only）。
 
-```bash
-grep -nE "uni\.request" packages/shared/src/music/adapters/{kugou,kuwo,qq}.ts
+改前模式（kugou/kuwo 通用）：
+```ts
+import { proxyUrl } from '@/api/http'
+// ... 改 from '@zplayer/shared/core'
+private getRequest<T>(url: string, opts?: { params?, headers? }): Promise<T> {
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: proxyUrl(url),
+      method: 'GET',
+      data: opts?.data,
+      header: opts?.headers,
+      success: res => { if (res.statusCode >= 200 && res.statusCode < 300) resolve(res.data as T); else reject(new Error(`HTTP ${res.statusCode}`)) },
+      fail: reject,
+    })
+  })
+}
 ```
 
-每个 `uni.request({ url: proxyUrl(url), ... success/fail })` 改 `useHttpClient().request({ url, ... })`（同 Step 3 模式）。`proxyUrl` import 删（UniHttpClient 内部）。
+改后（kugou + kuwo 各 1 个 request 函数）：
+```ts
+import { useHttpClient } from '@zplayer/shared/core'  // 删 proxyUrl
+// proxyUrl 删（UniHttpClient 内部处理）
+private async getRequest<T>(url: string, opts?: { params?: Record<string, any>; headers?: Record<string, string> }): Promise<T> {
+  return useHttpClient().get<T>(url, { params: opts?.params, headers: opts?.headers })
+}
+```
 
-> 每个 adapter 的 request 函数签名略异（GET/POST + params/data + headers），保留原签名 + 加密/签名逻辑，只换 transport（uni.request → useHttpClient）。
+> kugou/kuwo 用 `useHttpClient().get`（params 自动拼 query string，UniHttpClient 内部 proxyUrl）。原始 request 的 `data: opts?.data` 在 GET 时是 query params，迁移到 `get` 的 `params`（语义对齐）。
+
+- [ ] **Step 4b: 改造 qq（dynamic method → useHttpClient.request）**
+
+`qq.ts:34` 是 `uni.request({ url: proxyUrl(url), method: (opts?.method || 'GET') as any, data: opts?.data, ... })`（method 可变，POST/GET 都有）。
+
+改后：
+```ts
+import { useHttpClient } from '@zplayer/shared/core'
+private async qqRequest<T>(url: string, opts: { method?: 'GET' | 'POST'; params?: Record<string, any>; data?: any; headers?: Record<string, string> }): Promise<T> {
+  const res = await useHttpClient().request<T>({
+    url,
+    method: opts.method || 'GET',
+    params: opts.params,   // GET query
+    data: opts.data,        // POST body
+    headers: opts.headers,
+  })
+  if (res.statusCode >= 200 && res.statusCode < 300) return res.data
+  throw new Error(`HTTP ${res.statusCode}`)
+}
+```
+
+> qq adapter 内部调 `qqRequest` 时按 method 传 `'GET'` / `'POST'`。`useHttpClient().request` 支持 `params`（GET query）+ `data`（POST body）+ method，UniHttpClient 内部按 method 路由。
+
+- [ ] **Step 4c: 改造 netease 的 postRequest（POST only → useHttpClient.request）**
 
 - [ ] **Step 5: 验证无残留 uni.request + proxyUrl 显式调用**
 
@@ -307,11 +355,12 @@ git commit -m "refactor(monorepo): Phase 2a Task 6 搬 music factory 到 shared/
 
 ---
 
-## Task 7: 搬 5 music store + 3 composable
+## Task 7: 搬 5 music store + 1 composable（useMusicLyrics 纯函数进 shared；useMusic + useMusicBrowse 用 uni 留 mobile）
 
 **Files:**
 - Move: `apps/mobile/src/stores/{music,music-favorite,music-history,music-search-history,mini-player}.ts` → `packages/shared/src/music/stores/`
-- Move: `apps/mobile/src/composables/{useMusic,useMusicBrowse,useMusicLyrics}.ts` → `packages/shared/src/music/composables/`
+- Move: `apps/mobile/src/composables/useMusicLyrics.ts` → `packages/shared/src/music/composables/`
+- **留 mobile（不搬）**: `apps/mobile/src/composables/{useMusic,useMusicBrowse}.ts`（用 `uni.showToast` + `uni.createInnerAudioContext`，搬 shared 后编译报 `Cannot find name 'uni'`）
 
 - [ ] **Step 1: 搬 5 store**
 
@@ -321,18 +370,17 @@ for f in music music-favorite music-history music-search-history mini-player; do
 done
 ```
 
-- [ ] **Step 2: 搬 3 composable**
+- [ ] **Step 2: 搬 1 composable（useMusicLyrics 纯函数；useMusic + useMusicBrowse 留 mobile）**
 
 ```bash
-for f in useMusic useMusicBrowse useMusicLyrics; do
-  git mv apps/mobile/src/composables/$f.ts packages/shared/src/music/composables/$f.ts
-done
+git mv apps/mobile/src/composables/useMusicLyrics.ts packages/shared/src/music/composables/useMusicLyrics.ts
+# useMusic + useMusicBrowse 留 mobile（用 uni.showToast / uni.createInnerAudioContext）
+ls apps/mobile/src/composables/useMusic*  # 确认 useMusic.ts + useMusicBrowse.ts 仍在 mobile
 ```
 
-- [ ] **Step 3: 改 store/composable 的 @/* import → @zplayer/shared/music**
+- [ ] **Step 3: 改 store + useMusicLyrics 的 @/* import → @zplayer/shared/music**
 
 ```bash
-# store/composable 用 @/adapters/music/factory 或 @/stores/music* 互引用
 find packages/shared/src/music/{stores,composables} -name "*.ts" -exec sed -i '' \
   -e "s|from '@/adapters/music/factory'|from '@zplayer/shared/music'|g" \
   -e "s|from '@/adapters/music/types'|from '@zplayer/shared/music'|g" \
@@ -341,11 +389,11 @@ find packages/shared/src/music/{stores,composables} -name "*.ts" -exec sed -i ''
   -e "s|from '@/stores/music-history'|from '@zplayer/shared/music'|g" \
   -e "s|from '@/stores/music-search-history'|from '@zplayer/shared/music'|g" \
   -e "s|from '@/stores/mini-player'|from '@zplayer/shared/music'|g" \
-  -e "s|from '@/composables/useMusic'|from '@zplayer/shared/music'|g" \
-  -e "s|from '@/composables/useMusicBrowse'|from '@zplayer/shared/music'|g" \
   -e "s|from '@/composables/useMusicLyrics'|from '@zplayer/shared/music'|g" \
   {} +
 ```
+
+> useMusic + useMusicBrowse 留 mobile（Step 2 不删），不参与 import 改写。
 
 - [ ] **Step 4: 确认 store/composable 不用 uni.*（grep）**
 
@@ -365,7 +413,7 @@ grep -rnE "from '@/" packages/shared/src/music/ && echo "⚠️ 有残留" || ec
 
 ```bash
 git add -A
-git commit -m "refactor(monorepo): Phase 2a Task 7 搬 music 5 store + 3 composable 到 shared/music"
+git commit -m "refactor(monorepo): Phase 2a Task 7 搬 music 5 store + useMusicLyrics 到 shared/music"
 ```
 
 ---
@@ -387,7 +435,9 @@ grep -rhE "^export (function|const|class|interface|type) " packages/shared/src/m
 
 ```ts
 // packages/shared/src/music/index.ts
-// music 模块 barrel: 11 adapter + 5 store + 3 composable。mobile/desktop 共享音乐业务。
+// music 模块 barrel: 11 adapter + 5 store + 1 composable(useMusicLyrics)。
+// useMusic + useMusicBrowse 留 mobile（用 uni，Phase 2a 决策）。
+// mobile/desktop 共享音乐业务（不含 music 页面 + 用 uni 的 composable）。
 export * from './adapters/factory'
 export * from './adapters/types'
 export * from './stores/music'
@@ -395,8 +445,6 @@ export * from './stores/music-favorite'
 export * from './stores/music-history'
 export * from './stores/music-search-history'
 export * from './stores/mini-player'
-export * from './composables/useMusic'
-export * from './composables/useMusicBrowse'
 export * from './composables/useMusicLyrics'
 ```
 
