@@ -1,7 +1,6 @@
 import CryptoJS from 'crypto-js'
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
+import { useHttpClient } from '@zplayer/shared/core'import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
 import { UA_PC } from './types'
-import { proxyUrl } from '@/api/http'
 
 const KUGOU_REFERER = 'https://www.kugou.com/'
 const KUGOU_SEARCH_API = 'https://mobilecdn.kugou.com/api/v3/search/song'
@@ -39,22 +38,8 @@ export class KugouAdapter implements IMusicAdapter {
     return '酷狗音乐'
   }
 
-  private request<T>(url: string, opts?: { data?: any, header?: Record<string, string> }): Promise<T> {
-    return new Promise((resolve, reject) => {
-      uni.request({
-        url: proxyUrl(url),
-        method: 'GET',
-        data: opts?.data,
-        header: opts?.header,
-        success: (res) => {
-          if (res.statusCode >= 200 && res.statusCode < 300)
-            resolve(res.data as T)
-          else
-            reject(new Error(`HTTP ${res.statusCode}`))
-        },
-        fail: err => reject(err),
-      })
-    })
+  private async request<T>(url: string, opts?: { data?: any, header?: Record<string, string> }): Promise<T> {
+    return useHttpClient().get<T>(url, { params: opts?.data as Record<string, any> | undefined, headers: opts?.header })
   }
 
   async search(keyword: string): Promise<MusicSong[]> {

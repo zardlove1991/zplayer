@@ -1,7 +1,6 @@
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
-import { UA_PC } from './types'
+import { useHttpClient } from '@zplayer/shared/core'import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
-import { proxyUrl } from '@/api/http'
 
 const LINUX_API = 'https://music.163.com/api/linux/forward'
 const DOWNLOAD_WEAPI = 'https://music.163.com/weapi/song/enhance/player/url'
@@ -66,22 +65,15 @@ export class NeteaseAdapter implements IMusicAdapter {
     }
   }
 
-  private postRequest<T>(url: string, body: string, headers: Record<string, string>): Promise<T> {
-    return new Promise((resolve, reject) => {
-      uni.request({
-        url: proxyUrl(url),
-        method: 'POST',
-        data: body,
-        header: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
-        success: (res) => {
-          if (res.statusCode >= 200 && res.statusCode < 300)
-            resolve(res.data as T)
-          else
-            reject(new Error(`HTTP ${res.statusCode}`))
-        },
-        fail: err => reject(err),
-      })
+  private async postRequest<T>(url: string, body: string, headers: Record<string, string>): Promise<T> {
+    const res = await useHttpClient().request<T>({
+      url,
+      method: 'POST',
+      data: body,
+      headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
     })
+    if (res.statusCode >= 200 && res.statusCode < 300) return res.data
+    throw new Error(`HTTP ${res.statusCode}`)
   }
 
   private parseSong(s: any): MusicSong {

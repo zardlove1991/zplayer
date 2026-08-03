@@ -1,5 +1,5 @@
-import { http } from '@/api/http'
-import { BILI_HEADERS, signedGet } from '@/utils/wbi-sign'
+import { http } from '@zplayer/shared/core'
+import { BILI_HEADERS, signedGet } from '@zplayer/shared/core'
 import type { IMusicAdapter, MusicSong } from './types'
 
 const BILIBILI_VIEW_API = 'https://api.bilibili.com/x/web-interface/view'
