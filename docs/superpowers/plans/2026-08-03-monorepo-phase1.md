@@ -705,9 +705,11 @@ for f in useFilm useSource; do
 done
 ```
 
-- [ ] **Step 2.5: 搬通用工具到 shared/core（adapter 依赖）**
+- [ ] **Step 2.5: 搬通用工具到 shared/core + format-time shim**
 
-grep 确认 video adapter 用了 mobile `src/utils/index.ts`（cleanDesc 等）+ `src/utils/format-time.ts`。这些纯函数工具进 shared/core：
+grep 确认（第四轮审核）：
+- `src/utils/index.ts`（cleanDesc）**只被 7 个 video adapter 用** → 搬 shared/core，mobile 无残留依赖，安全
+- `src/utils/format-time.ts` 被 video adapter **+ 3 个音乐页面**（`music-player` / `music-mine/components/MineSongItem` / `music-collection`，Phase 2 才搬）用 → 搬 shared/core + **mobile 原位建 shim**
 
 ```bash
 git mv apps/mobile/src/utils/index.ts packages/shared/src/core/utils.ts
@@ -721,6 +723,15 @@ git mv apps/mobile/src/utils/format-time.ts packages/shared/src/core/format-time
 > export * from './utils'
 > export * from './format-time'
 > ```
+
+**建 format-time shim**（跟 Task 4 wbi-sign shim 同模式，保持音乐页面编译连续到 Phase 2）：
+
+```ts
+// apps/mobile/src/utils/format-time.ts（新建 shim，Phase 2 搬音乐页面后删）
+export * from '@zplayer/shared/core'
+```
+
+> 3 个音乐页面的 `@/utils/format-time` 通过 shim 委托到 shared/core。**utils/index.ts 不需要 shim**（只视频用，已全搬走）。
 
 - [ ] **Step 3: 改搬过去的文件所有 `@/*` import（不只 @/api/http）**
 
@@ -778,25 +789,29 @@ export * from './composables/useSource'
     }
 ```
 
-- [ ] **Step 6: 改 mobile 全局 import**
+- [ ] **Step 6: 改 mobile 全局 import（sed 批量）**
 
-mobile 代码里所有引用视频模块的地方，改成从 shared 包 import：
+第四轮 grep 确认 mobile 留下模块（15+ 文件，含 App.vue / useTheme / useSiteHealth / useVideoCache / factory.ts / 各页面）广泛依赖视频模块。用 sed 批量重写：
 
 ```bash
-# 找出所有引用
 cd apps/mobile
-grep -rln "from '@/adapters/\(factory\|bilibili\|t0-xml\|t1-json\|t3-\|t4-\|types\)'" src
-grep -rln "from '@/stores/\(site\|history\|favorite\|player\|setting\)'" src
-grep -rln "from '@/composables/\(useFilm\|useSource\)'" src
+
+# 批量替换（覆盖 src/ 下所有 .ts/.vue）
+find src -type f \( -name "*.ts" -o -name "*.vue" \) | xargs sed -i '' \
+  -e "s|from '@/adapters/factory'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/adapters/types'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/stores/\(site\|history\|favorite\|player\|setting\)'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/composables/\(useFilm\|useSource\)'|from '@zplayer/shared/video'|g"
+
+# 验证无残留（视频模块的 @/* import）
+grep -rln "from '@/adapters/\(factory\|types\)'" src  # 应无输出
+grep -rln "from '@/stores/\(site\|history\|favorite\|player\|setting\)'" src  # 应无输出
+grep -rln "from '@/composables/\(useFilm\|useSource\)'" src  # 应无输出
 ```
 
-对每个匹配文件，按规则替换：
-- `from '@/adapters/factory'` → `from '@zplayer/shared/video'`
-- `from '@/adapters/types'` → `from '@zplayer/shared/video'`
-- `from '@/stores/site'` → `from '@zplayer/shared/video'`（site/history/favorite/player/setting 同理）
-- `from '@/composables/useFilm'` → `from '@zplayer/shared/video'`（useSource 同理）
-
-> **auto-import 兼容**：mobile `vite.config.ts` 的 `unplugin-auto-import` dirs 仍含 `src/composables` `src/stores`（扫留 mobile 的文件）。**进 shared 的 useFilm/useSource/site/... 不再自动注入**，调用方必须显式 import（grep 确认无遗漏）。
+> **注意**：sed 全局覆盖 src/，无需手动逐文件（factory.ts import `@/stores/site` 等跨模块引用也覆盖）。
+>
+> **auto-import 兼容**：mobile `vite.config.ts` 的 `unplugin-auto-import` dirs 仍含 `src/composables` `src/stores`（扫留 mobile 的文件）。**进 shared 的 useFilm/useSource/site/... 不再自动注入**，调用方必须显式 import（上面 sed 已覆盖显式 import）。但若有代码依赖 auto-import（没写 import 直接用 `useFilm()`），sed 替换不到 → 需手动补 import。验证：`grep -rln "useFilm\|useSource" src` 看是否有无 import 的使用，手动补 `import { useFilm } from '@zplayer/shared/video'`。
 
 - [ ] **Step 7: pnpm install + build:shared 验证**
 

@@ -531,7 +531,7 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 | 9 | turbo 缓存 + uni-app 产物路径 | build 缓存命中错误产物 | `outputs` 精确声明：mobile `dist/` `unpackage/`，desktop `dist/` `dist-electron/` `release/` |
 | 10 | **mobile `vite.config.ts` 构建时 import m3u8-strip** | dev 模式 m3u8-strip 未 build → mobile dev 起不来 | m3u8-strip 包 `main` 指向 `src/index.ts`（§4.5 / §7.4），vite + Node esbuild 直接消费 TS 源码，免预 build；验证 `pnpm dev:h5` 启动 |
 | 11 | **shared 包 vue peerDependency 与 mobile vue 版本**（**审核 R2：已确认不冲突**） | mobile 端 vue 版本冲突 | mobile 根 `package.json` 已直接依赖 `vue ^3.5.11`（非 uni-app 内置），shared `peerDependencies.vue: ^3.5.0` 覆盖；pnpm 解析 mobile 的 vue 满足 shared peerDep，无冲突 |
-| 12 | **workspace 根依赖版本冲突**（**审核 R2 新增**） | `shamefully-hoist=true` 下 mobile + desktop 依赖混合到根 node_modules，同名包主版本不同时冲突 | **pinia 主版本冲突**：mobile `pinia ^2.3.1` + `pinia-plugin-persistedstate ^3.2.1` vs desktop `pinia ^3.0.4` + `pinia-plugin-persistedstate ^3.2.3`。迁移时统一（建议 mobile 升 pinia ^3，pinia 3 有 store 兼容性变化需验证）；`pnpm install` 后确认无 peerDep warning |
+| 12 | **workspace 根依赖版本冲突**（**审核 R2 新增**） | `shamefully-hoist=true` 下 mobile + desktop 依赖混合到根 node_modules，同名包主版本不同时冲突 | **pinia 主版本冲突**：mobile `pinia ^2.3.1` vs desktop `pinia ^3.0.4`。决策：mobile 升 ^3.0.4（plan Task 1 Step 3）。**第四轮确认 mobile stores 全用 setup store**（`defineStore('xxx', () => {...})` Composition API），pinia 3 对 setup store 几乎无 breaking（主要移除 Vue 2 支持 + options API helpers 改动），升级风险低；`pnpm install` 后确认无 peerDep warning |
 | 13 | ~~alova 使用范围未确认~~（**plan 阶段已解除**） | — | grep 确认 alova 只出现在 generated `auto-imports.d.ts`，**无实际代码使用**。shared 不依赖 alova。mobile `vite.config.ts` auto-import 的 `alova/client` 可保留（无害）或后续清理 |
 
 ## 11. 验收清单（最终）
