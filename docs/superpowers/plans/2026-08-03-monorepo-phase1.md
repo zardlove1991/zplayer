@@ -44,9 +44,12 @@ git mv tsconfig.json apps/mobile/
 git mv index.html apps/mobile/
 git mv vitest.config.ts apps/mobile/
 git mv unpackage apps/mobile/
+git mv .env apps/mobile/.env
 ```
 
 > **`.npmrc` / `.nvmrc` 留根不动**：`.npmrc`（`shamefully-hoist=true`）是 **workspace 级**配置，pnpm 从 workspace 根读；移到 apps/mobile/ 会让根失去 hoisting 配置，uni-app APP 端编译可能受影响。`.nvmrc`（node 版本）同理留根。
+>
+> **`.env` 移 `apps/mobile/`**（turborepo 约束：根 `.env` 是反模式——package 级环境变量应跟 package 走，避免 workspace 其他包误读）。mobile 的 vite 从 package root 读 `.env`，移后仍能解析。
 ```
 
 - [ ] **Step 2: 迁移 package.json（改名）**
