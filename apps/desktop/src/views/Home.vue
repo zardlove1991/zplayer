@@ -2,9 +2,9 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { NEmpty, NTabs, NTabPane, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
-import { useSource } from '@/composables/useSource'
-import { useFilm } from '@/composables/useFilm'
-import { useSiteStore } from '@/stores/site'
+import { useSource } from '@zplayer/shared/video'
+import { useFilm } from '@zplayer/shared/video'
+import { useSiteStore } from '@zplayer/shared/video'
 
 defineOptions({ name: 'Home' })
 

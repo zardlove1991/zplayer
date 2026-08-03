@@ -8,7 +8,7 @@ import SearchInput from './components/SearchInput.vue'
 import WindowControls from './components/WindowControls.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
-import { useSettingStore } from '@/stores/setting'
+import { useSettingStore } from '@zplayer/shared/video'
 
 useThemeColor()
 

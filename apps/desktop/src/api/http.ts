@@ -1,25 +1,14 @@
-/**
- * 桌面端 HttpClient：用 fetch 重写传输层（替代主项目 src/api/http.ts 的 uni.request）。
- *
- * 放在 src/data/api 仅为了让 `@/api/http` 别名（@ → src/data）自然解析到此文件，
- * 与主项目 adapters 内 `import { http } from '@/api/http'` 路径保持一致。
- *
- * 桌面端 Electron 是完整 Chromium，无 CORS/ATS 限制，所有请求直连，无需 /__proxy/。
- */
+// apps/desktop/src/api/http.ts
+// desktop 端 HTTP 实现：FetchHttpClient（fetch 包装）。Electron 完整 Chromium，无 CORS/ATS，所有请求直连。
+// 接口 + 注入点在 @zplayer/shared/core。main.js 调 setPlatformHttp 注入此实现。
+//
+// desktop 代码 import @/api/http（Task 7 @ alias 改 src/），通过下方兼容 re-export 保持编译连续。
 
-export interface HttpRequestOptions {
-  url: string
-  method?: 'GET' | 'POST'
-  params?: Record<string, any>
-  data?: any
-  headers?: Record<string, string>
-  timeout?: number
-}
+import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
 
-export interface HttpResponse<T = any> {
-  data: T
-  statusCode: number
-}
+// 兼容 re-export：desktop 代码继续 from '@/api/http' 取这些
+export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+export { useHttpClient, http } from '@zplayer/shared/core'
 
 async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
   let url = options.url
@@ -78,7 +67,12 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   }
 }
 
-export class HttpClient {
+/**
+ * FetchHttpClient：desktop 端 HttpClient 实现（fetch 包装）。
+ * 实现 @zplayer/shared/core 的 HttpClient 接口；main.js 通过 setPlatformHttp 注入实例。
+ * Electron 完整 Chromium，无 CORS/ATS，所有请求直连，无需 /__proxy/。
+ */
+export class FetchHttpClient implements HttpClient {
   async get<T = any>(url: string, opts?: { params?: Record<string, any>, headers?: Record<string, string>, timeout?: number }): Promise<T> {
     return (await fetchRequest<T>({ url, method: 'GET', ...opts })).data
   }
@@ -92,21 +86,7 @@ export class HttpClient {
   }
 }
 
-let _instance: HttpClient | null = null
-export function useHttpClient(): HttpClient {
-  if (!_instance) _instance = new HttpClient()
-  return _instance
-}
-
-/**
- * 兼容旧 API：video adapter / WBI sign 工具继续用 http<T>(opts)。
- * 新代码应直接用 HttpClient（get<T> / post<T>）。
- * 对齐主项目 src/api/http.ts line 116。
- */
-export function http<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
-  return useHttpClient().request<T>(options)
-}
-
+// proxyUrl/proxyResourceUrl：desktop 原样返回（Electron session.webRequest 绕 CORS，无需 /__proxy/）
 export function proxyUrl(url: string): string {
   return url
 }

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NButton } from 'naive-ui'
-import { useSettingStore, themeColorOptions } from '@/stores/setting'
-import { usePlayerStore } from '@/stores/player'
-import { useHistoryStore } from '@/stores/history'
+import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
+import { usePlayerStore } from '@zplayer/shared/video'
+import { useHistoryStore } from '@zplayer/shared/video'
 import { useThemeColor } from '../composables/useThemeColor'
 import SettingsNav from '../components/SettingsNav.vue'
 

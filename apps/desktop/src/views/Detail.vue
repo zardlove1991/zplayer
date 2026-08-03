@@ -3,12 +3,12 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NSpin, NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
 import { Home } from '@vicons/ionicons5'
-import { useFilm } from '@/composables/useFilm'
-import { useSiteStore } from '@/stores/site'
-import { useFavoriteStore } from '@/stores/favorite'
-import { useHistoryStore } from '@/stores/history'
+import { useFilm } from '@zplayer/shared/video'
+import { useSiteStore } from '@zplayer/shared/video'
+import { useFavoriteStore } from '@zplayer/shared/video'
+import { useHistoryStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
-import type { CmsVideoDetail } from '@/adapters/types'
+import type { CmsVideoDetail } from '@zplayer/shared/video'
 
 const route = useRoute()
 const router = useRouter()

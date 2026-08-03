@@ -3,8 +3,8 @@ import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NInput, NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
-import { useFilm } from '@/composables/useFilm'
-import { useSource } from '@/composables/useSource'
+import { useFilm } from '@zplayer/shared/video'
+import { useSource } from '@zplayer/shared/video'
 
 defineOptions({ name: 'Search' })
 

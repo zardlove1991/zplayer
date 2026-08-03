@@ -2,9 +2,9 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NModal, NButton } from 'naive-ui'
-import { useFavoriteStore, type FavoriteItem } from '@/stores/favorite'
-import { useHistoryStore, type HistoryItem } from '@/stores/history'
-import { useSiteStore } from '@/stores/site'
+import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video'
+import { useHistoryStore, type HistoryItem } from '@zplayer/shared/video'
+import { useSiteStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 
 defineOptions({ name: 'Favorites' })

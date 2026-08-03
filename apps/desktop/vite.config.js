@@ -55,10 +55,12 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      // @/ 指向数据层目录。
-      // - adapters 内部 @/stores/site、@/utils、@/utils/wbi-sign → src/data/...
-      // - @/api/http → src/data/api/http.ts（fetch 改写的桌面 shim，替代主项目 uni.request 版）
-      '@': path.resolve(__dirname, 'src/data'),
+      // @/ 指向 src/（Task 7 monorepo: data/ 视频副本删除，改用 @zplayer/shared/*）。
+      // - @/api/http → src/api/http.ts（FetchHttpClient, Task 7 改造）
+      // - @/uni-shim/* → src/uni-shim/（nav/ui/storage）
+      // - @/utils/m3u8-ad-strip/ad-strip-loader → src/utils/m3u8-ad-strip/（desktop 特有 hls.js loader）
+      // - 其余（@/adapters|stores|composables|utils）已改 @zplayer/shared/*，不依赖 @ alias
+      '@': path.resolve(__dirname, 'src'),
     },
   },
   define: {

@@ -40,6 +40,19 @@ export function isAdCdn(hostname: string): boolean {
   return AD_CDN_RE.test(hostname)
 }
 
+/** 从 URL 提取 hostname（处理 userinfo@ + port）。失败返回空串。
+ *  调用方（ad-strip-loader / ad-filter 等）用它从 m3u8 URL 算 hostname 传给 stripM3u8Ads。 */
+export function extractHostname(url: string): string {
+  if (!url) return ''
+  const m = url.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i)
+  if (!m) return ''
+  const authority = m[1]
+  const atIdx = authority.lastIndexOf('@')
+  const hostPart = atIdx >= 0 ? authority.slice(atIdx + 1) : authority
+  const colonIdx = hostPart.indexOf(':')
+  return colonIdx >= 0 ? hostPart.slice(0, colonIdx) : hostPart
+}
+
 export interface StripOptions {
   /** 原始 m3u8 的 URL, 用于解析相对路径 */
   baseUrl: string

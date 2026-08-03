@@ -1,5 +1,5 @@
 import { watch } from 'vue'
-import { useSettingStore } from '@/stores/setting'
+import { useSettingStore } from '@zplayer/shared/video'
 
 /**
  * 主题色 → CSS 变量注入。

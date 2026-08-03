@@ -2,7 +2,7 @@
 import { RouterLink, useRouter } from 'vue-router'
 import { computed } from 'vue'
 import { NDropdown } from 'naive-ui'
-import { useSiteStore } from '@/stores/site'
+import { useSiteStore } from '@zplayer/shared/video'
 import { onMounted, onUnmounted } from 'vue'
 
 const siteStore = useSiteStore()

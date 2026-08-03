@@ -18,7 +18,7 @@
  */
 
 import Hls from 'hls.js'
-import { stripM3u8Ads, defaultRewriteUri, extractHostname } from './index'
+import { stripM3u8Ads, defaultRewriteUri, extractHostname } from '@zplayer/m3u8-strip'
 
 /**
  * 构造完整 LoadStats 结构 (与 hls.js 1.x 内部 new LoadStats() 一致)。

@@ -1340,3 +1340,27 @@ site.ts 用 `__INCLUDE_DEFAULT_SOURCES__`（mobile vite define 构建时常量�
 **修复**：shared `src/global.d.ts` 加 `declare global { const __INCLUDE_DEFAULT_SOURCES__: boolean }`（因 global.d.ts 加 import 变 module，用 declare global 保持常量全局可见）。tsc 编译时识别类型，运行时值由 mobile/desktop vite define 注入。desktop Task 7 配置 vite define。
 
 **教训**：构建时常量（vite define）跨包使用时，包内要 declare 类型（tsc 编译）。各端 vite define 注入运行时值。
+
+### Gap 18: @zplayer/m3u8-strip 加 extractHostname export（Task 7 desktop 用，已修正）
+
+desktop ad-strip-loader（hls.js custom loader，desktop 特有）import `{ stripM3u8Ads, defaultRewriteUri, extractHostname }` from './index'（desktop data 副本 index.ts）。Task 7 删 data/ 后，extractHostname 找不到（@zplayer/m3u8-strip 没 export extractHostname，连 internal 都没有；Task 3 抽包时 mobile 自己用 local extractHostname 副本，没搬进包）。
+
+**修复**：`@zplayer/m3u8-strip/src/index.ts` 加 `extractHostname` export（从 desktop data index.ts 复制实现，处理 userinfo@ + port）。extractHostname 是通用工具（从 URL 提取 hostname 传给 stripM3u8Ads），适合 m3u8-strip 包。
+
+**教训**：抽公共算法包时（Task 3），grep 所有调用方用的 export（含 extractHostname 这种"调用方用但 mobile 自带 local 副本"的），全部搬进包。Task 7 desktop 用才暴露 Task 3 的遗漏。
+
+### Gap 19: electron postinstall 卡 GitHub（workspace 圈入 desktop，已修正）
+
+Task 7 改 pnpm-workspace.yaml 改回 `apps/*`（圈 desktop）。pnpm install 触发 electron postinstall（`node install.js`）从 GitHub CDN 下载 electron 二进制（国内卡死，Task 2 Gap 3 同坑）。即使 apps/desktop/node_modules/electron/dist/ 已装（desktop 独立 install 时），workspace 模式下 electron 在 .pnpm store 重装，postinstall 重新下载。
+
+**修复**：`.npmrc` 加 `electron_mirror=https://npmmirror.com/mirrors/electron/` + install 时 env `ELECTRON_MIRROR` 双保险（@electron/get 读 .npmrc + env）。重装 21.6s 成功（从 npmmirror 下载，不卡）。
+
+**教训**：workspace 圈入含 electron 的 package 时，必须配 electron_mirror（Task 2 已踩，Task 7 复发）。.npmrc electron_mirror 持久（未来 install 都用）。
+
+### Gap 20: desktop 复用现有 uni-shim，不新建 uni-global from scratch（已修正）
+
+plan Task 7 Step 3 假设 desktop 从头建 uni-global.ts。实际 desktop **已有完整 uni-shim/**（nav.ts/ui.ts/storage.ts，commit 73a50f8 引入）：nav（navigateTo 走 vue-router）+ ui（showToast/showModal 走 naive-ui emitter）+ storage（localStorage）。
+
+**修复**：复用现有 uni-shim，新建 src/uni-global.ts 只做组合（`createUniGlobal()` 把 uni-shim 的 nav/ui/storage 函数组装成 uni 对象）+ `declare global { Window.uni }`。main.js `setRouter(router)` 后 `window.uni = createUniGlobal()`。
+
+**教训**：改造前 grep 现有架构，复用已有 shim，不重复造。plan 假设"从头建"，实际 desktop 已有。

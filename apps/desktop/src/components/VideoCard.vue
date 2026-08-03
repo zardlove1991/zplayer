@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import type { CmsVideo } from '@/adapters/types'
+import type { CmsVideo } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 
 defineProps<{ film: CmsVideo }>()

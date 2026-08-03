@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip } from 'naive-ui'
-import { useSiteStore, type Site } from '@/stores/site'
+import { useSiteStore, type Site } from '@zplayer/shared/video'
 import { showToast } from '../uni-shim/ui'
 
 const siteStore = useSiteStore()
