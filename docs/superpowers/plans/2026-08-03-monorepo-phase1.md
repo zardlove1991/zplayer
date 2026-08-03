@@ -1193,3 +1193,48 @@ plan Task 2 Step 2 的根 `package.json` 用 `--filter=zplayer`（假设 desktop
 **修正**：根 `package.json` 3 处 `--filter=zplayer"` → `--filter=zplayer-desktop"`（Task 2 review 时发现，follow-up commit 修正）。
 
 > 命名不一致遗留：mobile `@zplayer/mobile` vs desktop `zplayer-desktop`（无 `@zplayer/` 前缀）。统一命名超出 Phase 1 范围，不动；若后续统一改 desktop name，根 package.json 的 filter 跟着改。
+
+### Gap 6: scripts/verify-ploader-parity.mjs 路径在 Task 1 后整体断 + Step 7.5 不完整（已修复）
+
+plan Task 3 Step 7.5 只说改 `verify-ploader-parity.mjs` line 24 entryPoints 到 `packages/m3u8-strip/src/index.ts`，"line 25 不改"。但实际 Task 1 把 mobile 移到 `apps/mobile/` 后，脚本路径**整体断了**：
+
+1. **脚本位置**：`scripts/` 在 workspace 根，但 mobile `package.json` 的 `verify:ploader` script 是 `node scripts/verify-ploader-parity.mjs`，从 `apps/mobile/` 跑找不到 `scripts/`（相对 `apps/mobile/` 不存在）。
+2. **entryPoints line 25**：`src/utils/m3u8-ad-strip/ploader-string.ts` 相对 cwd，无论从根还是 mobile 跑都不对（Task 1 后 ploader-string.ts 在 `apps/mobile/src/utils/...`）。
+3. **esbuild entryPoints 解析陷阱**：entryPoints 不带 `./` 前缀的字符串（如 `packages/m3u8-strip/src/index.ts`）被 esbuild 当 **bare specifier**（包名）走 node resolution，去 node_modules 找 `packages` 包 → `Could not resolve`。
+
+**修复**：
+- `scripts/verify-ploader-parity.mjs`：用 `root = resolve(dirname(fileURLToPath(import.meta.url)), '..')` 推导 workspace 根（脚本在 `<root>/scripts/`）；entryPoints 用 `join(root, ...)` 拼绝对路径（避免 bare specifier 歧义）：`join(root, 'packages/m3u8-strip/src/index.ts')` + `join(root, 'apps/mobile/src/utils/m3u8-ad-strip/ploader-string.ts')`；注释更新反映 monorepo 结构。
+- `apps/mobile/package.json` `verify:ploader` script：`node scripts/...` → `node ../../scripts/verify-ploader-parity.mjs`（相对 mobile 到根 `scripts/`）。
+
+验证：`pnpm --filter @zplayer/mobile verify:ploader` → 7 个样本 all passed（utils vs ploader 一致）。
+
+**Task 1 复核教训（同 Gap 4）**：迁移类 commit 后，`scripts/` 的相对路径 + 各 package.json 的 script 路径都要跟着改，不能只移动代码。
+
+### Gap 7: Step 7 漏了 ad-filter.ts 引用（已补）
+
+plan Task 3 Step 7 只列了 `apps/mobile/vite.config.ts` 的 import 要改。实际 grep 发现 `apps/mobile/src/utils/cache-video/ad-filter.ts:7` 也 `import { stripM3u8Ads } from '@/utils/m3u8-ad-strip'`（缓存下载场景的广告过滤）。
+
+**修复**：ad-filter.ts 的 import 同步改成 `from '@zplayer/m3u8-strip'`。
+
+**教训**：搬公共模块后 grep 所有引用方，不能只改 plan 列出的（plan 可能漏）。
+
+### Gap 8: vite.config.ts import workspace ESM-only 包触发 externalize-deps 失败（已修复）
+
+Task 3 Step 8 `pnpm dev:h5` 报错：`Failed to resolve "@zplayer/m3u8-strip". This package is ESM only but it was tried to load by require`（`[plugin externalize-deps]`）。
+
+**根因**：vite 加载 `vite.config.ts` 时用 esbuild bundle config 文件，`externalize-deps` plugin 把 bare specifier（`@zplayer/m3u8-strip`）外部化（不打进 bundle），然后 Node 加载 bundle 时 require 外部依赖。但：
+- mobile `package.json` 无 `"type": "module"` → vite config bundle 输出 **CJS**
+- `@zplayer/m3u8-strip` 是 `"type": "module"`（ESM only）
+- CJS bundle require ESM-only 包 → Node 拒绝（"ESM only but tried to load by require"）
+
+**修复**：`vite.config.ts` 的 import 改相对路径源码 `from '../../packages/m3u8-strip/src'`：
+- 相对路径 import **不**被 externalize-deps 外部化 → stripM3u8Ads 直接打进 config bundle
+- Node 加载 bundle 时不再 require `@zplayer/m3u8-strip` → 绕过 ESM/CJS 冲突
+
+**关键区别（构建配置 vs 应用代码）**：
+- **vite.config.ts（构建配置）**：vite 用 esbuild bundle + Node 加载，对 ESM/externalize 敏感 → 用相对路径源码 import
+- **应用代码（src/ad-filter.ts）**：vite serve 时走 optimizeDeps + rollup，能处理 workspace 包 .ts 源码 → 用 `@zplayer/m3u8-strip` 包 import（保持不变）
+
+**对 Task 4-6 的影响**：`@zplayer/shared` 若被 `vite.config.ts` import 会触发同样问题。但 shared 由应用代码（src/）import，不是 config import，不受影响。Task 4-6 应用代码 `import ... from '@zplayer/shared/*'` 走 vite serve，正常。
+
+**备选方案（未采纳）**：mobile 加 `"type": "module"`（让 config bundle 输出 ESM），但 uni-app CLI 可能假设 CJS，风险大；相对路径源码 import 对构建配置零风险。

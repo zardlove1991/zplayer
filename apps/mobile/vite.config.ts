@@ -9,12 +9,15 @@ import { readFileSync } from 'node:fs'
 import { loadEnv } from 'vite'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
-import { stripM3u8Ads, defaultRewriteUri } from './src/utils/m3u8-ad-strip'
+import { stripM3u8Ads, defaultRewriteUri } from '../../packages/m3u8-strip/src'
 
 /**
- * m3u8 文本改写 (H5 dev 兜底): 调用 utils/m3u8-ad-strip 的 stripM3u8Ads 做广告过滤 + URI 重写。
+ * m3u8 文本改写 (H5 dev 兜底): 调用 packages/m3u8-strip 的 stripM3u8Ads 做广告过滤 + URI 重写。
  *
- * 算法真相源在 src/utils/m3u8-ad-strip/index.ts (时长模式匹配 + query merge), 这里只传
+ * 这里用相对路径源码 import 而非 '@zplayer/m3u8-strip' 包: vite 加载 vite.config.ts 时 esbuild externalize-deps
+ * 外部化 bare specifier, mobile 无 type:module → CJS config bundle → require ESM-only 包失败 (Task 3 Gap 8)。
+ * 相对路径 import 不外部化, stripM3u8Ads 直接打进 config bundle。应用代码 (ad-filter.ts) 走 vite serve 用包。
+ * 算法真相源在 packages/m3u8-strip/src/index.ts (时长模式匹配 + query merge), 这里只传
  * vite proxy 特有的 rewriteUri (包 /__proxy/)。APP/H5 build 走 ploader-string.ts (pLoader),
  * 三者算法一致, 由 scripts/verify-ploader-parity.mjs 防漂移。
  */

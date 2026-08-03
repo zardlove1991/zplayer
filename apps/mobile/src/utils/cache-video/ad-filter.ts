@@ -4,7 +4,7 @@
  * 下载场景的 rewriteUri 是 identity(段 URI 原样保留,parseM3U8 后续用 baseUrl 解析相对路径)。
  * 详见 docs/superpowers/plans/2026-07-27-cache-ad-filter.md。
  */
-import { stripM3u8Ads } from '@/utils/m3u8-ad-strip'
+import { stripM3u8Ads } from '@zplayer/m3u8-strip'
 
 /** 从 URL 提取 hostname。用正则避免 APP 老 webview 缺 URL 全局。失败返回空串。 */
 function extractHostname(url: string): string {

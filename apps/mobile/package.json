@@ -19,7 +19,7 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest",
     "test:run": "vitest run",
-    "verify:ploader": "node scripts/verify-ploader-parity.mjs"
+    "verify:ploader": "node ../../scripts/verify-ploader-parity.mjs"
   },
   "dependencies": {
     "@alova/adapter-uniapp": "^2.0.14",
@@ -31,6 +31,7 @@
     "@vue/devtools-api": "^6.6.4",
     "@vueuse/core": "^11.0.3",
     "@vueuse/shared": "^11.3.0",
+    "@zplayer/m3u8-strip": "workspace:*",
     "alova": "^3.3.4",
     "crypto-js": "^4.2.0",
     "dayjs": "^1.11.21",

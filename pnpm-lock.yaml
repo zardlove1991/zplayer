@@ -41,6 +41,9 @@ importers:
       '@vueuse/shared':
         specifier: ^11.3.0
         version: 11.3.0(vue@3.5.40(typescript@5.5.4))
+      '@zplayer/m3u8-strip':
+        specifier: workspace:*
+        version: link:../../packages/m3u8-strip
       alova:
         specifier: ^3.3.4
         version: 3.5.3
@@ -174,6 +177,15 @@ importers:
       vue-tsc:
         specifier: ^2.0.28
         version: 2.2.12(typescript@5.5.4)
+
+  packages/m3u8-strip:
+    devDependencies:
+      typescript:
+        specifier: ^5.5.4
+        version: 5.5.4
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@26.1.2)(jsdom@16.7.0)(sass@1.78.0)(terser@5.49.0)
 
 packages:
 

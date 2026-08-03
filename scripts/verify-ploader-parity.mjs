@@ -3,26 +3,31 @@
  * verify-ploader-parity.mjs
  *
  * 验证 ploader-string.ts (APP/H5 build 的 pLoader) 的 stripM3u8Ads 和
- * utils/m3u8-ad-strip/index.ts (算法真相源) 输出一致, 防止手抄漂移。
+ * packages/m3u8-strip/src/index.ts (@zplayer/m3u8-strip 包, 算法真相源) 输出一致, 防止手抄漂移。
  *
  * ploader-string 是字符串 IIFE (renderjs/iframe new Function eval), 不能 import,
- * 必须从 utils 抄一份算法。改 utils 忘改 ploader-string → APP 端静默失效
- * (H5 走 vite proxy 用 utils 不受影响, 难发现)。本脚本兜底。
+ * 必须从 m3u8-strip 抄一份算法。改 m3u8-strip 忘改 ploader-string → APP 端静默失效
+ * (H5 走 vite proxy 用 m3u8-strip 包不受影响, 难发现)。本脚本兜底。
  *
- * 用法: pnpm verify:ploader
+ * 用法: pnpm --filter @zplayer/mobile verify:ploader (mobile script 指 ../../scripts/...)
+ * 脚本内部 chdir 到 workspace 根, entryPoints 用根相对路径, 不依赖调用方 cwd。
  */
 import { build } from 'esbuild'
-import { pathToFileURL } from 'node:url'
+import { pathToFileURL, fileURLToPath } from 'node:url'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, dirname } from 'node:path'
+
+// workspace 根 (脚本在 <root>/scripts/, dirname(import.meta.url) 的 '..' = <root>)
+// entryPoints 用 join(root, ...) 拼绝对路径, 避免 esbuild 把无 ./ 前缀的字符串当 bare specifier 走 node resolution
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const tmp = mkdtempSync(join(tmpdir(), 'ploader-verify-'))
 
-// 编译 utils + ploader-string 到临时 mjs (esbuild bundle, 消除 TS 类型)
+// 编译 m3u8-strip 算法源 + ploader-string 到临时 mjs (esbuild bundle, 消除 TS 类型)
 await Promise.all([
-  build({ entryPoints: ['src/utils/m3u8-ad-strip/index.ts'], bundle: true, format: 'esm', outfile: join(tmp, 'utils.mjs') }),
-  build({ entryPoints: ['src/utils/m3u8-ad-strip/ploader-string.ts'], bundle: true, format: 'esm', outfile: join(tmp, 'ploader.mjs') }),
+  build({ entryPoints: [join(root, 'packages/m3u8-strip/src/index.ts')], bundle: true, format: 'esm', outfile: join(tmp, 'utils.mjs') }),
+  build({ entryPoints: [join(root, 'apps/mobile/src/utils/m3u8-ad-strip/ploader-string.ts')], bundle: true, format: 'esm', outfile: join(tmp, 'ploader.mjs') }),
 ])
 
 const { stripM3u8Ads } = await import(pathToFileURL(join(tmp, 'utils.mjs')).href)
@@ -110,7 +115,7 @@ const samples = [
   },
 ]
 
-console.log('=== ploader-string vs utils 一致性验证 ===\n')
+console.log('=== ploader-string vs m3u8-strip 一致性验证 ===\n')
 let fail = 0
 for (const s of samples) {
   const baseUrl = `https://${s.hostname}/x.m3u8`
