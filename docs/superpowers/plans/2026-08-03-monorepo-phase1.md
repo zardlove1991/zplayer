@@ -1364,3 +1364,23 @@ plan Task 7 Step 3 假设 desktop 从头建 uni-global.ts。实际 desktop **已
 **修复**：复用现有 uni-shim，新建 src/uni-global.ts 只做组合（`createUniGlobal()` 把 uni-shim 的 nav/ui/storage 函数组装成 uni 对象）+ `declare global { Window.uni }`。main.js `setRouter(router)` 后 `window.uni = createUniGlobal()`。
 
 **教训**：改造前 grep 现有架构，复用已有 shim，不重复造。plan 假设"从头建"，实际 desktop 已有。
+
+### Gap 21: pinia 3 exports 严格 + vite import-analysis 兼容（pnpm patch 持久化，已修复）
+
+Task 7 后 `pnpm dev:h5` 报 `Package subpath './dist/pinia.mjs' is not defined by "exports" in pinia/package.json`（多处：main.ts/stores/*/@zplayer_shared_video 预构建）。
+
+**根因**：pinia 3.0.4 的 exports 只定义 `.`（主入口）+ `./package.json`，无 `./dist/*` subpath。vite 5.4.21 的 `import-analysis` 运行时把 `pinia` 解析重写到 `pinia/dist/pinia.mjs`，触发 Node ESM subpath 检查失败（pinia 2 exports 宽松不报，pinia 3 严格报错）。Task 5/6 dev:h5 通过是 `.vite/deps` 缓存碰巧预构建了 pinia，Task 7 install（圈 desktop）后缓存失效暴露。
+
+**尝试 optimizeDeps include pinia**（失败）：触发 esbuild `entry point pinia cannot be marked as external`（uni-app vite 链路 + esbuild external 冲突）。
+
+**修复**：pinia `package.json` exports 加 `"./dist/*": "./dist/*"` 通配（让 subpath 检查通过；实际加载走 `.` 主入口的 `import` 条件，通配值不重要）。
+- `pnpm patch pinia@3.0.4` 交互式 prompt 非交互难驱动 → 用 `npm pack pinia@3.0.4` + 手动 `diff` 生成 `patches/pinia@3.0.4.patch`
+- root `package.json` 加 `pnpm.patchedDependencies["pinia@3.0.4"] = "patches/pinia@3.0.4.patch"`
+- `pnpm install` 应用 patch（pinia exports 含 `./dist/*`）
+
+验证：dev:h5 ready + pinia exports 错误 0 + 首页 200 + STABLE。
+
+**教训**：
+1. 依赖升级（pinia 2→3）可能暴露下游工具（vite）的 exports 解析 bug。升级后真机验证（dev:h5）必跑，不能只靠编译。
+2. Task 5/6 dev:h5 通过是 `.vite/deps` 缓存假阳性（缓存掩盖运行时 exports 问题）。删 `.vite/deps` 重启才能暴露。
+3. `pnpm patch` 交互式非交互难驱动，`npm pack` + 手动 diff 是可靠替代。

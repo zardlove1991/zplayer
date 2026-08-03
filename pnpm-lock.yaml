@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  pinia@3.0.4:
+    hash: 7nxknmnimojsdkj7if5qffk5li
+    path: patches/pinia@3.0.4.patch
+
 importers:
 
   .:
@@ -37,10 +42,10 @@ importers:
         version: 2.44.1(vue@3.5.40(typescript@5.9.2))
       pinia:
         specifier: ^3.0.4
-        version: 3.0.4(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2))
+        version: 3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2))
       pinia-plugin-persistedstate:
         specifier: ^3.2.3
-        version: 3.2.3(pinia@3.0.4(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2)))
+        version: 3.2.3(pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2)))
       vue:
         specifier: ^3.5.11
         version: 3.5.40(typescript@5.9.2)
@@ -149,10 +154,10 @@ importers:
         version: 1.6.2
       pinia:
         specifier: ^3.0.4
-        version: 3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
+        version: 3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
       pinia-plugin-persistedstate:
         specifier: ^3.2.1
-        version: 3.2.3(pinia@3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)))
+        version: 3.2.3(pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)))
       strnum:
         specifier: ^2.1.2
         version: 2.4.1
@@ -270,10 +275,10 @@ importers:
         version: 2.3.0
       pinia:
         specifier: ^3.0.4
-        version: 3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
+        version: 3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
       pinia-plugin-persistedstate:
         specifier: ^3.2.1
-        version: 3.2.3(pinia@3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)))
+        version: 3.2.3(pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)))
       vue:
         specifier: ^3.5.0
         version: 3.5.40(typescript@5.5.4)
@@ -13846,22 +13851,22 @@ snapshots:
 
   pify@2.3.0: {}
 
-  pinia-plugin-persistedstate@3.2.3(pinia@3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))):
+  pinia-plugin-persistedstate@3.2.3(pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))):
     dependencies:
-      pinia: 3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
+      pinia: 3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
 
-  pinia-plugin-persistedstate@3.2.3(pinia@3.0.4(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2))):
+  pinia-plugin-persistedstate@3.2.3(pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2))):
     dependencies:
-      pinia: 3.0.4(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2))
+      pinia: 3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2))
 
-  pinia@3.0.4(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)):
+  pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)):
     dependencies:
       '@vue/devtools-api': 7.7.10
       vue: 3.5.40(typescript@5.5.4)
     optionalDependencies:
       typescript: 5.5.4
 
-  pinia@3.0.4(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2)):
+  pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2)):
     dependencies:
       '@vue/devtools-api': 7.7.10
       vue: 3.5.40(typescript@5.9.2)

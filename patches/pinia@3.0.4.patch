@@ -1,0 +1,19 @@
+--- a/package.json
++++ b/package.json
+@@ -26,7 +26,8 @@
+       "import": "./dist/pinia.mjs",
+       "require": "./index.cjs"
+     },
+-    "./package.json": "./package.json"
++    "./package.json": "./package.json",
++    "./dist/*": "./dist/*"
+   },
+   "sideEffects": false,
+   "author": {
+@@ -91,4 +92,4 @@
+     "test:dts": "tsc -p ./test-dts/tsconfig.json",
+     "test": "pnpm run build && pnpm run build:dts && pnpm test:dts"
+   }
+-}
+\ No newline at end of file
++}
