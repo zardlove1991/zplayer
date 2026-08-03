@@ -7,15 +7,12 @@
  *   - 规则书源（JSON 配置驱动，内置 + 用户自定义）
  */
 import type { INovelAdapter, NovelSiteDescriptor } from './types'
-// aaatxt (aaatxt.com) 与 22biqu (22biqu.com) 已失效 (HTTP 502, 2026-07-23 实测), 移除
-// import { AaatxtAdapter } from './sites/aaatxt'
-// import { Biquge22Adapter } from './sites/biquge22'
 import { Biquge345Adapter } from './sites/biquge345'
 import { FsshuAdapter } from './sites/fsshu'
 import { QuarkRankAdapter } from './sites/quarkrank'
 import { RuleBasedAdapter } from './sites/rule-based'
 import { builtInRules } from './rules'
-import type { NovelSourceRule } from './rule-types'
+import { useNovelSourceStore } from '../stores/novel-source'
 
 // ─── adapter registry ──────────────────────────────────────
 
@@ -26,8 +23,6 @@ function register(adapter: INovelAdapter): void {
 }
 
 // aaatxt / 22biqu 已失效 (502), 取消注册; 保留代码文件以备域名恢复时启用
-// register(new AaatxtAdapter())
-// register(new Biquge22Adapter())
 register(new Biquge345Adapter())
 register(new FsshuAdapter())
 register(new QuarkRankAdapter())
@@ -51,20 +46,16 @@ function ensureRuleAdapters(): void {
     catch {}
   }
 
-  // 用户自定义规则：直接从 storage 读取，不依赖 store 初始化
+  // 用户自定义规则：从 novel-source store 读（Pinia 持久化），不直接碰 storage
   try {
-    const raw = uni.getStorageSync('novel-source')
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      const customRules: NovelSourceRule[] = parsed?.customRules || []
-      for (const rule of customRules) {
-        try {
-          const adapter = new RuleBasedAdapter(rule)
-          if (!adapters.has(adapter.key))
-            register(adapter)
-        }
-        catch {}
+    const customRules = useNovelSourceStore().customRules
+    for (const rule of customRules) {
+      try {
+        const adapter = new RuleBasedAdapter(rule)
+        if (!adapters.has(adapter.key))
+          register(adapter)
       }
+      catch {}
     }
   }
   catch {}

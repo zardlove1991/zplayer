@@ -9,7 +9,7 @@
  * Adapted from eReader's readerLayout.ts with cleaner TypeScript types.
  *
  * Usage:
- *   import { paginate } from '@/composables/novel-reader-engine'
+ *   import { paginate } from '../composables/novel-reader-engine'
  *   const pages = paginate(content, { width: 360, height: 640, fontSize: 16, ... })
  */
 

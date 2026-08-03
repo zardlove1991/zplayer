@@ -1,7 +1,7 @@
 /**
  * Shared utilities for novel adapters that need HTML parsing.
  */
-import { http } from '@/api/http'
+import { http } from '@zplayer/shared/core'
 
 // ─── HTTP helpers ──────────────────────────────────────────
 

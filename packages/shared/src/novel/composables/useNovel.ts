@@ -7,9 +7,9 @@
  *   - getNovelChapterContent: fetch chapter text from a specific site
  *   - useNovelAdapter: get raw adapter for advanced usage (rankings, categories, etc.)
  */
-import { getAllNovelAdapters, getNovelAdapter } from '@/adapters/novel/factory'
-import { novelMergeKey } from '@/adapters/novel/match'
-import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '@/adapters/novel/types'
+import { getAllNovelAdapters, getNovelAdapter, getSearchableNovelAdapters } from '../adapters/factory'
+import { novelMergeKey } from '../adapters/match'
+import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
 
 // ─── merged search result (for aggregated cross-site search) ────────
 
@@ -147,12 +147,12 @@ export async function preloadNovelAllChapters(site: string, bookId: string): Pro
   return adapter.preloadAllChapters(bookId)
 }
 
-/**
- * Get the raw adapter by site key for advanced usage (rankings, categories, etc).
- */
-export function useNovelAdapter(site = 'biquge22'): INovelAdapter {
-  return requireAdapter(site)
+/** 取 raw adapter。默认取第一个已注册的 search-capable adapter（不再指向已下线的 biquge22）。 */
+export function useNovelAdapter(site?: string): INovelAdapter {
+  const key = site ?? getSearchableNovelAdapters()[0]?.key
+  if (!key) throw new Error('没有可用的小说适配器')
+  return requireAdapter(key)
 }
 
 // ─── helpers ────────────────────────────────────────────────
-// 字符串归一化与跨源合并键已迁移到 @/adapters/novel/match.ts
+// 字符串归一化与跨源合并键已迁移到 ../adapters/match

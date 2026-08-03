@@ -15,10 +15,11 @@
  *
  * 换源：榜单只负责"发现"，正文由详情页的换源入口决定默认源。
  */
-import { getNovelAdapter, getRankableNovelAdapters, getSearchableNovelAdapters } from '@/adapters/novel/factory'
-import { normalizeNovelKey, novelMergeKey, pickBestMatch } from '@/adapters/novel/match'
-import { localStorageResolveCache, type ResolveCache } from '@/utils/novel-resolve-cache'
-import type { Gender, NovelSearchResult, RankEntry, RankKey, RankOptions } from '@/adapters/novel/types'
+import { getNovelAdapter, getRankableNovelAdapters, getSearchableNovelAdapters } from '../adapters/factory'
+import { normalizeNovelKey, novelMergeKey, pickBestMatch } from '../adapters/match'
+import { localStorageResolveCache, type ResolveCache } from '../utils/novel-resolve-cache'
+import type { Gender, NovelSearchResult, RankEntry, RankKey, RankOptions } from '../adapters/types'
+import { parallelWithLimit } from '../utils/concurrency'
 
 // ─── 公共类型 ────────────────────────────────────────────────
 
@@ -69,24 +70,7 @@ function makeKey(title: string, author: string): string {
 }
 
 // ─── 并发控制 ──────────────────────────────────────────────
-
-/** 限制并发数的并行执行器 (纯函数, 跨模块复用) */
-export async function parallelWithLimit<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length)
-  let cursor = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const i = cursor++
-      results[i] = await worker(items[i], i)
-    }
-  })
-  await Promise.all(workers)
-  return results
-}
+// parallelWithLimit 已迁移到 ../utils/concurrency，跨模块复用避免重复实现
 
 // ─── 跨源候选打分 ──────────────────────────────────────────
 
@@ -139,9 +123,11 @@ export async function resolveBookSources(
   const settledRaw = await parallelWithLimit(adapters, 2, async (adapter) => {
     // 候选查询：书名+作者 完整串优先，失败降级仅书名
     const candidates = [`${title} ${author}`.trim(), title].filter(Boolean)
+    const search = adapter.search
+    if (!search) return null
     for (const q of candidates) {
       try {
-        const results = await adapter.search(q)
+        const results = await search(q)
         const match = pickBestMatch(results, title, author)
         if (match) return match
       }
@@ -155,10 +141,12 @@ export async function resolveBookSources(
   const settled = settledRaw.map(r => ({ status: 'fulfilled' as const, value: r }))
 
   // 收集命中候选，跨源去重
+  // 按 (site, bookId) 去重而非 (title, author)：同一本书在同一源的搜索结果应只保留一条，
+  // 但不同源对"同一本书"的命名/作者写法可能有差异，必须保留多源候选。
   const dedup = new Map<string, NovelSearchResult>()
   for (const r of settled) {
     if (r.status === 'fulfilled' && r.value) {
-      const k = novelMergeKey(r.value.title, r.value.author)
+      const k = `${r.value.site}:${r.value.bookId}`
       if (!dedup.has(k)) dedup.set(k, r.value)
     }
   }

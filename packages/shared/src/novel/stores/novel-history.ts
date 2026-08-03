@@ -13,6 +13,8 @@ import { ref, computed } from 'vue'
 export interface ChapterProgress {
   /** Reading progress as a fraction 0-1 within the chapter (for scroll position) */
   progress: number
+  /** 桌面阅读器滚动位置（px）。移动端无此字段，向后兼容。 */
+  scrollTop?: number
 }
 
 export interface NovelHistoryItem {
@@ -73,8 +75,8 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
         chapterProgressMap: mergedMap,
       }
       // Always record current chapter progress
-      if (item.chapterId) {
-        entry.chapterProgressMap[item.chapterId] = item.chapterProgressMap?.[item.chapterId] ?? { progress: 0 }
+      if (item.chapterId && !entry.chapterProgressMap[item.chapterId]) {
+        entry.chapterProgressMap[item.chapterId] = { progress: 0 }
       }
       history.value.unshift(entry)
     }
@@ -108,12 +110,12 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
   }
 
   /** Save chapter scroll progress. */
-  function saveChapterProgress(site: string, bookId: string, chapterId: string, progress: number): void {
+  function saveChapterProgress(site: string, bookId: string, chapterId: string, progress: number, scrollTop?: number): void {
     const id = makeId(site, bookId)
     const item = history.value.find(h => h.id === id)
     if (!item)
       return
-    item.chapterProgressMap[chapterId] = { progress }
+    item.chapterProgressMap[chapterId] = { progress, scrollTop }
     item.updatedAt = Date.now()
   }
 
@@ -124,6 +126,15 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     if (!item)
       return 0
     return item.chapterProgressMap[chapterId]?.progress ?? 0
+  }
+
+  /** Get chapter scroll position. Returns 0 if not found. */
+  function getChapterScrollTop(site: string, bookId: string, chapterId: string): number {
+    const id = makeId(site, bookId)
+    const item = history.value.find(h => h.id === id)
+    if (!item)
+      return 0
+    return item.chapterProgressMap[chapterId]?.scrollTop ?? 0
   }
 
   function removeHistory(site: string, bookId: string): void {
@@ -142,6 +153,7 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     getLastChapter,
     saveChapterProgress,
     getChapterProgress,
+    getChapterScrollTop,
     removeHistory,
     clearHistory,
   }

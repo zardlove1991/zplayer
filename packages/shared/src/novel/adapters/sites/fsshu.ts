@@ -13,7 +13,7 @@
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
 import { fetchText, cleanText, metaProperty } from '../utils'
-import { parallelWithLimit } from '@/composables/useNovelRanking'
+import { parallelWithLimit } from '../../utils/concurrency'
 
 const BASE_URL = 'https://www.fsshu.com'
 const PREFIX = 'biquge'

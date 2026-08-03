@@ -25,4 +25,8 @@ describe('parallelWithLimit', () => {
   it('空数组返回空', async () => {
     expect(await parallelWithLimit([], 3, async x => x)).toEqual([])
   })
+
+  it('limit<=0 抛错（避免静默返回稀疏数组）', async () => {
+    await expect(parallelWithLimit([1, 2], 0, async x => x)).rejects.toThrow()
+  })
 })

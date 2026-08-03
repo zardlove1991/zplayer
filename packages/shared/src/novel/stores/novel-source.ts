@@ -4,8 +4,10 @@
  * 管理 JSON 规则书源：内置 + 用户导入。
  * 持久化到 localStorage。
  */
-import type { NovelSourceRule } from '@/adapters/novel/rule-types'
-import { builtInRules } from '@/adapters/novel/rules'
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import type { NovelSourceRule } from '../adapters/rule-types'
+import { builtInRules } from '../adapters/rules'
 
 export const useNovelSourceStore = defineStore('novel-source', () => {
   /** 用户自定义规则（持久化） */

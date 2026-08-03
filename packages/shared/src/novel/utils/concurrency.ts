@@ -4,6 +4,7 @@ export async function parallelWithLimit<T, R>(
   limit: number,
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
+  if (limit < 1) throw new RangeError('limit must be ≥ 1')
   const results: R[] = new Array(items.length)
   let cursor = 0
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
