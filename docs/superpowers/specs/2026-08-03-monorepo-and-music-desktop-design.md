@@ -172,7 +172,7 @@ packages:
     "./video": { "import": { "types": "./src/video/index.ts", "default": "./src/video/index.ts" }, "types": "./src/video/index.ts" },
     "./music": { "import": { "types": "./src/music/index.ts", "default": "./src/music/index.ts" }, "types": "./src/music/index.ts" }
   },
-  "dependencies": { "@zplayer/m3u8-strip": "workspace:*", "pinia": "^2.3.1", "md5": "^2.3.0", "crypto-js": "^4.2.0" },
+  "dependencies": { "@zplayer/m3u8-strip": "workspace:*", "pinia": "^3.0.4", "md5": "^2.3.0", "crypto-js": "^4.2.0" },
   "peerDependencies": { "vue": "^3.5.0" },
   "devDependencies": { "typescript": "^5.9.2", "vue": "^3.5.0", "@types/md5": "^2.3.6", "@types/crypto-js": "^4.2.2" }
 }
@@ -401,7 +401,7 @@ declare global {
 | 移到 `apps/mobile/` | 留根目录 |
 |---|---|
 | `src/` `manifest.config.ts` `pages.config.ts` `vite.config.ts` `uno.config.ts` `tsconfig.json` `index.html` `package.json`（改名 `@zplayer/mobile`，加 `@zplayer/shared: workspace:*`）`.npmrc` `.nvmrc` `vitest.config.ts` | `apps/` `packages/` `pnpm-workspace.yaml` `turbo.json` 根 `package.json` `tsconfig.base.json` `CLAUDE.md` `CONTEXT.md` `docs/` `scripts/` `check.cjs` |
-| `unpackage/`（**区分**：`unpackage/res/icons/` 是源资源 → `git mv` 跟踪；`unpackage/dist/` 是构建产物 → gitignore 后重建。`manifest.config.ts` 引用 `unpackage/res/icons/*` 作应用图标，注释明说路径相对项目根，必须跟着移） | `android-sdk/`（太大，建议独立 .gitignore 或移出仓库） |
+| `unpackage/`（plan 阶段确认只有 `res/`（源资源 icons），无 `dist/`（构建产物未提交）→ 整体 `git mv`。`manifest.config.ts` 引用 `unpackage/res/icons/*` 作应用图标，路径相对项目根，跟着移即可） | `android-sdk/`（太大，建议独立 .gitignore 或移出仓库） |
 
 > **commit 策略（审核 R2 新增）**：迁移分两步 commit——① 纯 `git mv`（不改文件内容），让 git 识别 rename 保留历史；② 改 import 路径等后续修改。避免"移动 + 改内容"混在一个 commit 导致 git 不识别 rename（变 delete + add，历史断裂）。
 
@@ -532,7 +532,7 @@ HBuilderX 靠目录里的 `manifest.json` 识别项目。迁移后**关闭旧项
 | 10 | **mobile `vite.config.ts` 构建时 import m3u8-strip** | dev 模式 m3u8-strip 未 build → mobile dev 起不来 | m3u8-strip 包 `main` 指向 `src/index.ts`（§4.5 / §7.4），vite + Node esbuild 直接消费 TS 源码，免预 build；验证 `pnpm dev:h5` 启动 |
 | 11 | **shared 包 vue peerDependency 与 mobile vue 版本**（**审核 R2：已确认不冲突**） | mobile 端 vue 版本冲突 | mobile 根 `package.json` 已直接依赖 `vue ^3.5.11`（非 uni-app 内置），shared `peerDependencies.vue: ^3.5.0` 覆盖；pnpm 解析 mobile 的 vue 满足 shared peerDep，无冲突 |
 | 12 | **workspace 根依赖版本冲突**（**审核 R2 新增**） | `shamefully-hoist=true` 下 mobile + desktop 依赖混合到根 node_modules，同名包主版本不同时冲突 | **pinia 主版本冲突**：mobile `pinia ^2.3.1` + `pinia-plugin-persistedstate ^3.2.1` vs desktop `pinia ^3.0.4` + `pinia-plugin-persistedstate ^3.2.3`。迁移时统一（建议 mobile 升 pinia ^3，pinia 3 有 store 兼容性变化需验证）；`pnpm install` 后确认无 peerDep warning |
-| 13 | **alova 使用范围未确认**（**审核 R2 新增**） | 若 mobile composable 层用 alova 发请求且要进 shared，shared 需依赖 alova + `@alova/adapter-uniapp`（platform 耦合，desktop 端无 uniapp adapter） | plan 阶段 grep `from 'alova` / `useRequest` / `usePagination` 确认使用范围；若仅页面层用（不进 shared）则无影响；若 composable 层用，需为 alova 抽 platform 注入或留 mobile 本地 |
+| 13 | ~~alova 使用范围未确认~~（**plan 阶段已解除**） | — | grep 确认 alova 只出现在 generated `auto-imports.d.ts`，**无实际代码使用**。shared 不依赖 alova。mobile `vite.config.ts` auto-import 的 `alova/client` 可保留（无害）或后续清理 |
 
 ## 11. 验收清单（最终）
 

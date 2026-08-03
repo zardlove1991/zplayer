@@ -44,8 +44,9 @@ git mv tsconfig.json apps/mobile/
 git mv index.html apps/mobile/
 git mv vitest.config.ts apps/mobile/
 git mv unpackage apps/mobile/
-git mv .npmrc apps/mobile/
-git mv .nvmrc apps/mobile/
+```
+
+> **`.npmrc` / `.nvmrc` 留根不动**：`.npmrc`（`shamefully-hoist=true`）是 **workspace 级**配置，pnpm 从 workspace 根读；移到 apps/mobile/ 会让根失去 hoisting 配置，uni-app APP 端编译可能受影响。`.nvmrc`（node 版本）同理留根。
 ```
 
 - [ ] **Step 2: 迁移 package.json（改名）**
@@ -60,10 +61,10 @@ git mv package.json apps/mobile/package.json
 
 打开 `apps/mobile/package.json`，改：
 - `"name": "zplayer"` → `"name": "@zplayer/mobile"`
-- `dependencies` 末尾加（在 `z-paging` 后）：`"@zplayer/shared": "workspace:*", "@zplayer/m3u8-strip": "workspace:*"`
-- `dependencies` 里 `"pinia": "^2.3.1"` → `"pinia": "^3.0.4"`（统一版本）
+- `dependencies` 里 `"pinia": "^2.3.1"` → `"pinia": "^3.0.4"`（统一版本，spec 风险 #12）
+- `"pinia-plugin-persistedstate": "^3.2.1"` 保留（兼容 pinia 2/3）
 
-> **注意**：此时 `@zplayer/shared` / `@zplayer/m3u8-strip` 包还不存在，`pnpm install` 会失败——**这一步先不跑 `pnpm install`**，占位 deps 在 Task 3/4 创建包后才能解析。
+> **不加 workspace deps**：`@zplayer/shared` / `@zplayer/m3u8-strip` 在 Task 3/4 创建包后才加（避免此步 mobile 引用不存在的包）。pinia 升级此时也不验证（Task 2 install 后才确认无 peerDep warning）。
 
 - [ ] **Step 4: 创建 mobile `turbo.json`（package config，声明 dev/build task 类型）**
 
@@ -189,15 +190,13 @@ mkdir -p packages
 
 > 此时 `packages/` 为空，`pnpm-workspace.yaml` 的 `packages/*` glob 匹配 0 个包，不影响 install。
 
-- [ ] **Step 7: pnpm install 验证（预期失败：@zplayer/shared 不存在）**
+- [ ] **Step 7: pnpm install 验证**
 
 ```bash
 pnpm install
 ```
 
-**预期**：失败，提示 `@zplayer/shared` / `@zplayer/m3u8-strip` 不满足（apps/mobile/package.json 声明了 workspace:* 但包不存在）。
-
-> **临时处理**：先注释掉 `apps/mobile/package.json` 里的两条 workspace deps（`"@zplayer/shared"` / `"@zplayer/m3u8-strip"`），Task 3/4 创建包后再恢复。重新 `pnpm install` 应成功。
+**预期**：成功。turbo 安装到根 devDependencies；mobile 依赖正常解析（Task 1 没加 workspace deps，不影响）。**无 peerDep warning**（pinia 已统一 ^3.0.4）。
 
 - [ ] **Step 8: pnpm dev:h5 验证 mobile 在 workspace 下能跑**
 
@@ -283,9 +282,9 @@ git mv apps/mobile/src/utils/m3u8-ad-strip/__tests__ packages/m3u8-strip/src/__t
 }
 ```
 
-- [ ] **Step 6: 恢复 `apps/mobile/package.json` 的 `@zplayer/m3u8-strip` dep**
+- [ ] **Step 6: 加 `apps/mobile/package.json` 的 `@zplayer/m3u8-strip` dep**
 
-取消 Task 2 Step 7 注释的 `"@zplayer/m3u8-strip": "workspace:*"`（`@zplayer/shared` 暂保持注释，Task 4 恢复）。
+`apps/mobile/package.json` 的 `dependencies` 加 `"@zplayer/m3u8-strip": "workspace:*"`（Task 1 没加，这是第一次加；`@zplayer/shared` 待 Task 4 加）。
 
 - [ ] **Step 7: 修改 `apps/mobile/vite.config.ts` import 路径**
 
@@ -297,6 +296,20 @@ import { stripM3u8Ads, defaultRewriteUri } from './src/utils/m3u8-ad-strip'
 // 改后
 import { stripM3u8Ads, defaultRewriteUri } from '@zplayer/m3u8-strip'
 ```
+
+- [ ] **Step 7.5: 更新 `scripts/verify-ploader-parity.mjs` 的 entryPoints 路径**
+
+脚本 line 24 硬编码 `src/utils/m3u8-ad-strip/index.ts`，Step 2 把 index.ts 搬到 m3u8-strip 包后路径断（Task 8 `pnpm verify:ploader` 会失败）。改：
+
+```js
+// scripts/verify-ploader-parity.mjs line 24
+// 改前
+build({ entryPoints: ['src/utils/m3u8-ad-strip/index.ts'], bundle: true, format: 'esm', outfile: join(tmp, 'utils.mjs') }),
+// 改后
+build({ entryPoints: ['packages/m3u8-strip/src/index.ts'], bundle: true, format: 'esm', outfile: join(tmp, 'utils.mjs') }),
+```
+
+> line 25 的 `src/utils/m3u8-ad-strip/ploader-string.ts` **不改**（ploader-string.ts 留 mobile）。
 
 - [ ] **Step 8: pnpm install + 验证**
 
@@ -334,6 +347,17 @@ mkdir -p packages/shared/src/core
 ```bash
 git mv apps/mobile/src/utils/wbi-sign.ts packages/shared/src/core/wbi-sign.ts
 ```
+
+- [ ] **Step 2.5: 在 mobile 原位建 `wbi-sign` re-export shim（关键：保持 mobile 编译连续）**
+
+Step 2 搬走 wbi-sign 后，mobile 的 `src/adapters/bilibili.ts`（视频，Task 6 才搬）+ `src/adapters/music/bilibili.ts`（音乐，Phase 2 才搬）的 `import { ... } from '@/utils/wbi-sign'` 会断 → Task 5 的 `pnpm dev:h5` 验证失败。建 shim 委托：
+
+```ts
+// apps/mobile/src/utils/wbi-sign.ts（新建 shim，Phase 2 搬音乐 bilibili 后删）
+export * from '@zplayer/shared/core'
+```
+
+> git mv 走了原文件，这个 shim 是新建。mobile 现有 import `@/utils/wbi-sign` 通过 shim 委托到 shared/core。**此 shim 保留到 Phase 2**（音乐 bilibili 也搬走后才能删）。
 
 - [ ] **Step 3: 创建 `packages/shared/src/core/types.ts`（接口定义）**
 
@@ -483,9 +507,9 @@ export * from './core'
 }
 ```
 
-- [ ] **Step 9: 恢复 `apps/mobile/package.json` 的 `@zplayer/shared` dep**
+- [ ] **Step 9: 加 `apps/mobile/package.json` 的 `@zplayer/shared` dep**
 
-取消 Task 2 Step 7 注释的 `"@zplayer/shared": "workspace:*"`。
+`apps/mobile/package.json` 的 `dependencies` 加 `"@zplayer/shared": "workspace:*"`（Task 1 没加，第一次加）。
 
 - [ ] **Step 10: pnpm install + build:shared 验证**
 
@@ -582,8 +606,11 @@ export class UniHttpClient implements HttpClient {
 在文件末尾加：
 ```ts
 // 兼容 re-export（Task 6 迁移完后可删）
+export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
 export { useHttpClient, http } from '@zplayer/shared/core'
 ```
+
+> **HttpClient 类型 re-export 关键**：mobile 有 `import type { HttpClient } from '@/api/http'`（base.ts + 其他 adapter）。改名 UniHttpClient 后 HttpClient 不再导出，type import 会断。通过 `export type { HttpClient }` 让 mobile 未迁移代码继续用旧路径。
 
 - [ ] **Step 2: 改造 `apps/mobile/src/main.ts` 加注入**
 
@@ -678,20 +705,50 @@ for f in useFilm useSource; do
 done
 ```
 
-- [ ] **Step 3: 改搬过去的文件 import 路径**
+- [ ] **Step 2.5: 搬通用工具到 shared/core（adapter 依赖）**
 
-搬到 shared 的文件里，所有 `from '@/api/http'` → `from '@zplayer/shared/core'`：
+grep 确认 video adapter 用了 mobile `src/utils/index.ts`（cleanDesc 等）+ `src/utils/format-time.ts`。这些纯函数工具进 shared/core：
 
 ```bash
-# 在 packages/shared/src/video/ 下
-grep -rln "from '@/api/http'" .
-# 对每个匹配文件，替换
-find . -name "*.ts" -exec sed -i '' "s|from '@/api/http'|from '@zplayer/shared/core'|g" {} +
+git mv apps/mobile/src/utils/index.ts packages/shared/src/core/utils.ts
+git mv apps/mobile/src/utils/format-time.ts packages/shared/src/core/format-time.ts
 ```
 
-> **注意 macOS sed 语法**（`sed -i ''`）。执行后 `grep -rln "@/api/http" packages/shared/src/video/` 应无输出。
+> `src/utils/cache.ts`（视频缓存用，Phase 3）+ `iptvParser.ts`（IPTV 独有）+ `novel-resolve-cache.ts`（小说独有）**留 mobile**。
 >
-> **adapter 内部相对 import**：如 `factory.ts` 的 `import { t0Xml } from './t0-xml'` 不变（同目录结构跟着搬）。`types.ts` 的 import 不变。
+> 更新 `packages/shared/src/core/index.ts` 加：
+> ```ts
+> export * from './utils'
+> export * from './format-time'
+> ```
+
+- [ ] **Step 3: 改搬过去的文件所有 `@/*` import（不只 @/api/http）**
+
+grep 确认 video 模块用了多种 `@/*`（factory.ts 用 `@/stores/site`，bilibili.ts 用 `@/api/http` + `@/utils` + `@/utils/wbi-sign`）。搬到 shared 后这些全不解析（shared 包无 `@/` 别名）。**全量重写**：
+
+```bash
+cd packages/shared/src/video
+
+# @/api/http → shared/core
+find . -name "*.ts" -exec sed -i '' "s|from '@/api/http'|from '@zplayer/shared/core'|g" {} +
+# @/utils/wbi-sign → shared/core
+find . -name "*.ts" -exec sed -i '' "s|from '@/utils/wbi-sign'|from '@zplayer/shared/core'|g" {} +
+# @/utils（index.ts 的 cleanDesc 等，已搬 core/utils.ts）→ shared/core
+find . -name "*.ts" -exec sed -i '' "s|from '@/utils'|from '@zplayer/shared/core'|g" {} +
+# @/utils/format-time → shared/core
+find . -name "*.ts" -exec sed -i '' "s|from '@/utils/format-time'|from '@zplayer/shared/core'|g" {} +
+# @/stores/site|history|favorite|player|setting → shared/video（同包 barrel）
+find . -name "*.ts" -exec sed -i '' "s|from '@/stores/\(site\|history\|favorite\|player\|setting\)'|from '@zplayer/shared/video'|g" {} +
+# @/adapters/types|factory → shared/video
+find . -name "*.ts" -exec sed -i '' "s|from '@/adapters/\(types\|factory\)'|from '@zplayer/shared/video'|g" {} +
+
+# 验证无残留 @/*
+grep -rln "from '@/" .  # 应无输出
+```
+
+> **注意 macOS sed 语法**（`sed -i ''`）。
+> **adapter 内部相对 import**：如 `factory.ts` 的 `import { t0Xml } from './t0-xml'` 不变（同目录结构跟着搬）。
+> **music/ 下的 adapter 不动**（Phase 2），它们的 `@/utils/wbi-sign` 通过 Task 4 的 shim 继续 work。
 
 - [ ] **Step 4: 创建 `packages/shared/src/video/index.ts`（barrel export）**
 
@@ -887,32 +944,34 @@ setPlatformHttp({
 window.uni = createUniGlobal()
 ```
 
-- [ ] **Step 5: 改 desktop 全局 import 路径（`@/data/*` → `@zplayer/shared/*`）**
+- [ ] **Step 5: 改 desktop 全局 import 路径（`@/*` → `@zplayer/shared/*`）**
+
+> **关键**：desktop `vite.config.js:61` 的 `'@': path.resolve(__dirname, 'src/data')`——`@/` 指向 `src/data/`。所以 desktop 代码 import 形如 `@/stores/site`（**不是** `@/data/stores/site'`）。
 
 ```bash
 cd apps/desktop
-grep -rln "from '@/data/" src
+grep -rln "from '@/" src
 ```
 
 替换规则：
-- `from '@/data/adapters/factory'` → `from '@zplayer/shared/video'`
-- `from '@/data/adapters/types'` → `from '@zplayer/shared/video'`
-- `from '@/data/stores/site'` → `from '@zplayer/shared/video'`（site/history/favorite/player/setting 同理）
-- `from '@/data/composables/useFilm'` → `from '@zplayer/shared/video'`（useSource 同理）
-- `from '@/data/api/http'` → `from '@zplayer/shared/core'`（http/proxyUrl/proxyResourceUrl/useHttpClient）
-- `from '@/data/utils/wbi-sign'` → `from '@zplayer/shared/core'`
+- `from '@/adapters/factory'` → `from '@zplayer/shared/video'`
+- `from '@/adapters/types'` → `from '@zplayer/shared/video'`
+- `from '@/stores/site|history|favorite|player|setting'` → `from '@zplayer/shared/video'`
+- `from '@/composables/useFilm|useSource'` → `from '@zplayer/shared/video'`
+- `from '@/api/http'` → `from '@zplayer/shared/core'`
+- `from '@/utils/wbi-sign'` → `from '@zplayer/shared/core'`
 
 ```bash
-find src -name "*.vue" -o -name "*.ts" -o -name "*.js" | xargs sed -i '' \
-  -e "s|from '@/data/adapters/factory'|from '@zplayer/shared/video'|g" \
-  -e "s|from '@/data/adapters/types'|from '@zplayer/shared/video'|g" \
-  -e "s|from '@/data/stores/\(site\|history\|favorite\|player\|setting\)'|from '@zplayer/shared/video'|g" \
-  -e "s|from '@/data/composables/\(useFilm\|useSource\)'|from '@zplayer/shared/video'|g" \
-  -e "s|from '@/data/api/http'|from '@zplayer/shared/core'|g" \
-  -e "s|from '@/data/utils/wbi-sign'|from '@zplayer/shared/core'|g"
+find src -type f \( -name "*.vue" -o -name "*.ts" -o -name "*.js" \) | xargs sed -i '' \
+  -e "s|from '@/adapters/factory'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/adapters/types'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/stores/\(site\|history\|favorite\|player\|setting\)'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/composables/\(useFilm\|useSource\)'|from '@zplayer/shared/video'|g" \
+  -e "s|from '@/api/http'|from '@zplayer/shared/core'|g" \
+  -e "s|from '@/utils/wbi-sign'|from '@zplayer/shared/core'|g"
 ```
 
-> 执行后 `grep -rln "@/data/" src` 应无输出（除非有 `@/data/utils/m3u8-ad-strip` 之类，下一步处理）。
+> 执行后 `grep -rln "from '@/" src` 应无输出（除非有 `@/utils/m3u8-ad-strip` 之类，下一步处理）。
 
 - [ ] **Step 6: 删除 `apps/desktop/src/data/`（整个目录）**
 
