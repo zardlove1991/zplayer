@@ -1,16 +1,15 @@
-export interface HttpRequestOptions {
-  url: string
-  method?: 'GET' | 'POST'
-  params?: Record<string, any>
-  data?: any
-  headers?: Record<string, string>
-  timeout?: number
-}
+// apps/mobile/src/api/http.ts
+// mobile 端 HTTP 实现：UniHttpClient（uni.request 包装）+ proxyUrl/proxyResourceUrl（/__proxy/ 代理）。
+// 接口 + 注入点在 @zplayer/shared/core（跨端抽象）。main.ts 调 setPlatformHttp 注入此实现。
+//
+// 26 个文件 import @/api/http（adapter/stores/pages），通过下方兼容 re-export 保持它们的 import 不变
+// （Task 6 搬 video 到 shared 后，video adapter 改 import @zplayer/shared/*，其余仍走 @/api/http）。
 
-export interface HttpResponse<T = any> {
-  data: T
-  statusCode: number
-}
+import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+
+// 兼容 re-export：未迁移代码继续 from '@/api/http' 取这些（Task 5 阶段保持 26 个引用方编译）
+export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+export { useHttpClient, http } from '@zplayer/shared/core'
 
 // 仅 H5 构建走代理；APP-PLUS 虽然在 webview 里跑（有 window/document），
 // 但 webview 内没有 Vite dev server 的 /__proxy/ 中间件，所以 APP 必须原样返回 URL。
@@ -39,14 +38,10 @@ export function proxyResourceUrl(url: string): string {
 }
 
 /**
- * HttpClient：统一的网络传输模块（接口在 base 端，实现集中在一处）。
- *
- * 设计的 seam：
- * - 7 个 music adapter 通过基类拿到 protected http: HttpClient
- * - 老的 http<T>(opts) 函数保留，供 video adapter / WBI sign 等非 music 模块使用
- * - 未来加 retry / mock / metrics 时只需改这一处
+ * UniHttpClient：mobile 端 HttpClient 实现（uni.request 包装）。
+ * 实现 @zplayer/shared/core 的 HttpClient 接口；main.ts 通过 setPlatformHttp 注入实例。
  */
-export class HttpClient {
+export class UniHttpClient implements HttpClient {
   /**
    * GET 请求。params 自动拼成 query string，忽略 undefined/null/''。
    */
@@ -98,21 +93,4 @@ export class HttpClient {
       })
     })
   }
-}
-
-/**
- * 工厂：lazy 单例。adapter 内部通过 base class 访问；测试可通过 override 替换。
- */
-let _defaultClient: HttpClient | null = null
-export function useHttpClient(): HttpClient {
-  if (!_defaultClient) _defaultClient = new HttpClient()
-  return _defaultClient
-}
-
-/**
- * 兼容旧 API：video adapter / WBI sign 工具继续用 http<T>(opts)。
- * 新代码应直接用 HttpClient（get<T> / post<T>）。
- */
-export function http<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
-  return useHttpClient().request<T>(options)
 }

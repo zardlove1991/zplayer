@@ -16,6 +16,7 @@ declare global {
   const PLAY_MODE_ORDER: typeof import('./stores/music')['PLAY_MODE_ORDER']
   const RANK_TABS: typeof import('./composables/useNovelRanking')['RANK_TABS']
   const READER_THEMES: typeof import('./stores/novel-setting')['READER_THEMES']
+  const UniHttpClient: typeof import('./api/http')['UniHttpClient']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const aggregatedSearch: typeof import('./composables/useNovel')['aggregatedSearch']
   const asyncComputed: typeof import('@vueuse/core')['asyncComputed']
@@ -407,7 +408,7 @@ declare global {
   export type { Component, ComponentPublicInstance, ComputedRef, DirectiveBinding, ExtractDefaultPropTypes, ExtractPropTypes, ExtractPublicPropTypes, InjectionKey, PropType, Ref, MaybeRef, MaybeRefOrGetter, VNode, WritableComputedRef } from 'vue'
   import('vue')
   // @ts-ignore
-  export type { HttpClient } from './api/http'
+  export type { UniHttpClient } from './api/http'
   import('./api/http')
 }
 
@@ -421,11 +422,11 @@ declare module 'vue' {
     readonly CANCELLED_REASON: UnwrapRef<typeof import('./composables/useVideoCache')['CANCELLED_REASON']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly FONT_SIZE_OPTIONS: UnwrapRef<typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']>
-    readonly HttpClient: UnwrapRef<typeof import('./api/http')['HttpClient']>
     readonly PLAY_MODE_LABEL: UnwrapRef<typeof import('./stores/music')['PLAY_MODE_LABEL']>
     readonly PLAY_MODE_ORDER: UnwrapRef<typeof import('./stores/music')['PLAY_MODE_ORDER']>
     readonly RANK_TABS: UnwrapRef<typeof import('./composables/useNovelRanking')['RANK_TABS']>
     readonly READER_THEMES: UnwrapRef<typeof import('./stores/novel-setting')['READER_THEMES']>
+    readonly UniHttpClient: UnwrapRef<typeof import('./api/http')['UniHttpClient']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly aggregatedSearch: UnwrapRef<typeof import('./composables/useNovel')['aggregatedSearch']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
