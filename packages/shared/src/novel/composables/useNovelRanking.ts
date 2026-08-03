@@ -194,8 +194,15 @@ export async function loadRanking(
     throw new Error(`adapter "${rankKey}" 不支持 getRankings`)
   }
 
-  // 2. 拉榜单
-  const entries = await rankAdapter.getRankings({ gender, rank, topN } satisfies RankOptions)
+  // 2. 拉榜单 — 上游瞬态失败（反爬挑战/网络抖动）兜底返回空
+  let entries: RankEntry[]
+  try {
+    entries = await rankAdapter.getRankings({ gender, rank, topN } satisfies RankOptions)
+  }
+  catch (e) {
+    console.warn('[loadRanking] 拉榜单失败:', (e as Error)?.message || e)
+    return []
+  }
 
   // 3. 映射为 RankBook 形状
   const mapped: RankBook[] = entries.map((e, i) => ({
@@ -247,8 +254,13 @@ export async function resolveRankingProgressive(
 ): Promise<void> {
   const cache = options.cache ?? _defaultCache
   await parallelWithLimit(books, options.resolveConcurrency ?? 4, async (entry) => {
-    const sources = await resolveOneAggregated(entry, cache)
-    entry.resolvedSources = sources
-    entry.resolved = sources[0] ?? null
+    try {
+      const sources = await resolveOneAggregated(entry, cache)
+      entry.resolvedSources = sources
+      entry.resolved = sources[0] ?? null
+    }
+    catch (e) {
+      console.warn('[resolveRankingProgressive] 单条解析失败:', (e as Error)?.message || e)
+    }
   })
 }

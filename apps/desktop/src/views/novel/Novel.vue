@@ -22,6 +22,9 @@ async function load() {
     books.value = raw
     resolveRankingProgressive(raw, { resolveConcurrency: 6 }).catch(() => {})
   }
+  catch (e) {
+    console.warn('[Novel] 榜单加载失败:', e)
+  }
   finally {
     loading.value = false
   }
