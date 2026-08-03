@@ -100,7 +100,7 @@ const themeOverrides = computed(() => {
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Music', 'MusicSearch', 'MusicMine']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </RouterView>

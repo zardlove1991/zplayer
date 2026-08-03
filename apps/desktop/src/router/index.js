@@ -13,6 +13,13 @@ import MusicMineView from '../views/music/MusicMine.vue'
 import PlaylistDetailView from '../views/music/PlaylistDetail.vue'
 import ArtistDetailView from '../views/music/ArtistDetail.vue'
 import ChartDetailView from '../views/music/ChartDetail.vue'
+import NovelView from '../views/novel/Novel.vue'
+import NovelSearchView from '../views/novel/NovelSearch.vue'
+import NovelShelfView from '../views/novel/NovelShelf.vue'
+import NovelHistoryView from '../views/novel/NovelHistory.vue'
+import NovelDetailView from '../views/novel/NovelDetail.vue'
+import NovelCatalogView from '../views/novel/NovelCatalog.vue'
+import NovelReaderView from '../views/novel/NovelReader.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
@@ -29,6 +36,14 @@ const routes = [
   { path: '/music/playlist', name: 'MusicPlaylistDetail', component: PlaylistDetailView, meta: { title: '歌单详情' } },
   { path: '/music/artist', name: 'MusicArtistDetail', component: ArtistDetailView, meta: { title: '歌手详情' } },
   { path: '/music/chart', name: 'MusicChartDetail', component: ChartDetailView, meta: { title: '榜单详情' } },
+  // 小说模块
+  { path: '/novel', name: 'Novel', component: NovelView, meta: { keepAlive: true, title: '小说' } },
+  { path: '/novel/search', name: 'NovelSearch', component: NovelSearchView, meta: { keepAlive: true, title: '小说搜索' } },
+  { path: '/novel/shelf', name: 'NovelShelf', component: NovelShelfView, meta: { keepAlive: true, title: '书架' } },
+  { path: '/novel/history', name: 'NovelHistory', component: NovelHistoryView, meta: { keepAlive: true, title: '阅读历史' } },
+  { path: '/novel/detail', name: 'NovelDetail', component: NovelDetailView, meta: { title: '小说详情' } },
+  { path: '/novel/catalog', name: 'NovelCatalog', component: NovelCatalogView, meta: { title: '小说目录' } },
+  { path: '/novel/reader', name: 'NovelReader', component: NovelReaderView, meta: { title: '阅读' } },
 ]
 
 const scrollPositions = new Map()
