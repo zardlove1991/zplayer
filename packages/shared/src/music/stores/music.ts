@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { MusicSong } from '@/adapters/music/types'
+import type { MusicSong } from '@zplayer/shared/music'
 
 export interface MusicPlayState {
   currentSong: MusicSong | null
