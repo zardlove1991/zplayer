@@ -37,13 +37,21 @@
         "default": "./src/music/index.ts"
       },
       "types": "./src/music/index.ts"
+    },
+    "./novel": {
+      "import": {
+        "types": "./src/novel/index.ts",
+        "default": "./src/novel/index.ts"
+      },
+      "types": "./src/novel/index.ts"
     }
   },
   "dependencies": {
     "md5": "^2.3.0",
     "pinia": "^3.0.4",
     "pinia-plugin-persistedstate": "^3.2.1",
-    "crypto-js": "^4.2.0"
+    "crypto-js": "^4.2.0",
+    "node-html-parser": "^7.1.0"
   },
   "peerDependencies": {
     "vue": "^3.5.0"
