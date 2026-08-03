@@ -159,6 +159,7 @@ declare global {
   const setActivePinia: typeof import('pinia')['setActivePinia']
   const setCharWidths: typeof import('./composables/novel-reader-engine')['setCharWidths']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
+  const setPlatformHttp: typeof import('../../../packages/shared/src/core/http')['setPlatformHttp']
   const shallowReactive: typeof import('vue')['shallowReactive']
   const shallowReadonly: typeof import('vue')['shallowReadonly']
   const shallowRef: typeof import('vue')['shallowRef']

@@ -44,6 +44,9 @@ importers:
       '@zplayer/m3u8-strip':
         specifier: workspace:*
         version: link:../../packages/m3u8-strip
+      '@zplayer/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       alova:
         specifier: ^3.3.4
         version: 3.5.3
@@ -180,6 +183,22 @@ importers:
 
   packages/m3u8-strip:
     devDependencies:
+      typescript:
+        specifier: ^5.5.4
+        version: 5.5.4
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@26.1.2)(jsdom@16.7.0)(sass@1.78.0)(terser@5.49.0)
+
+  packages/shared:
+    dependencies:
+      md5:
+        specifier: ^2.3.0
+        version: 2.3.0
+    devDependencies:
+      '@types/md5':
+        specifier: ^2.3.6
+        version: 2.3.6
       typescript:
         specifier: ^5.5.4
         version: 5.5.4

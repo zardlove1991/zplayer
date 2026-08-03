@@ -1252,3 +1252,40 @@ Task 3 Step 2 把 `__tests__/index.test.ts` 搬到 `packages/m3u8-strip/src/__te
 验证：`pnpm --filter @zplayer/m3u8-strip test` → **17 tests passed**。
 
 **教训**：搬公共模块的 `__tests__` 时，同步处理各 package 的 test include 配置 + 验证新包 test 能独立跑，避免 test 变孤儿（regression 保护丢失）。Task 3 review 时发现（commit b42a83f 之后）。
+
+### Gap 10: wbi-sign.ts import @/api/http，搬 shared/core 后改 ./http（已修正）
+
+plan Task 4 Step 2 只说"git mv wbi-sign.ts 到 shared/core"，没提 wbi-sign.ts 的内部 import 处理。实际 wbi-sign.ts line 2: `import { http } from '@/api/http'`（mobile 本地路径，发请求拉 WBI public key）。搬到 shared/core 后 shared 包无 `@/` 别名 → import 不解析。
+
+**修复**：wbi-sign.ts 的 `import { http } from '@/api/http'` → `from './http'`（shared/core/http.ts 的注入点 http 函数，Task 4 Step 4 创建）。
+
+**执行顺序调整**：plan Step 2（搬 wbi-sign）先，Step 3-4（建 types/http）后。实际调整为先建 types.ts + http.ts，再搬 wbi-sign + 改 import，让 import 立即解析（避免中间断裂）。
+
+**过渡期**：Task 4 后 wbi-sign 的 http 调用运行时依赖 `setPlatformHttp` 已注入（Task 5 mobile main.ts 注入）。Task 4 阶段 bilibili adapter 编译通过但运行时 http 未注入（首页不调 bilibili，dev:h5 启动 OK；Task 5 注入后 bilibili 正常）。
+
+### Gap 11: shared package.json 精简到 core 实际依赖（已修正）
+
+plan Task 4 Step 7 的 shared `package.json` 列了 `pinia`/`md5`/`crypto-js`/`@zplayer/m3u8-strip` + `vue` peer。但 Task 4 shared/core 实际只用 **md5**（wbi-sign 用）：
+- `pinia`：Task 6 stores 才用 → 延后 Task 6 加
+- `@zplayer/m3u8-strip`：shared 不用（是 mobile `vite.config.ts` + `ad-filter.ts` 用）→ 不加
+- `crypto-js`：Phase 2 music adapter 才用 → 延后 Phase 2 加
+- `vue` peer：core 不用 vue → 不加（Task 6 stores 用 pinia 时加 vue peer）
+
+**修复**：Task 4 shared `package.json` `dependencies` 只 `md5`；`devDependencies` typescript + `@types/md5` + vitest。Task 6 加 pinia +（视情况）vue peer；Phase 2 加 crypto-js。
+
+**教训**：包 dependencies 应反映当前实际依赖，提前列用不到的 dep 会误导（看起来 shared 依赖 pinia/m3u8-strip，实际 core 不用）。
+
+### Gap 12: wbi-sign shim export * 导致 auto-import Duplicated imports 警告（已修正）
+
+Task 4 Step 2.5 的 wbi-sign shim 用 `export * from '@zplayer/shared/core'`。但 `unplugin-auto-import`（`vite.config.ts:198` `dirs` 含 `src/utils` + `src/api`）扫 shim 时展开 `export *`，带出 `shared/core/http.ts` 的 `proxyUrl`/`http`/`useHttpClient`/`proxyResourceUrl`，跟 mobile `src/api/http.ts` 同名 export 冲突 → dev:h5 启动报 4 个 "Duplicated imports ... ignored" 警告。
+
+功能无害（shared 的被 ignored，mobile 的 used），但警告烦人 + 误导（看起来 shared 跟 mobile 冲突）。
+
+**修复**：shim 改精确 re-export wbi-sign 的 4 个 public（`BILI_HEADERS`/`wbiSign`/`getWbiKeys`/`signedGet`），不带 `shared/core` 的 http/types：
+```ts
+export { BILI_HEADERS, wbiSign, getWbiKeys, signedGet } from '@zplayer/shared/core'
+```
+
+验证：dev:h5 启动 Duplicated imports 警告消失。
+
+**教训**：shim `export *` 在 auto-import 环境下容易带出多余 export 跟其他模块冲突。shim 应精确 re-export 实际需要的命名（grep 引用方确认 bilibili adapter 只 import `BILI_HEADERS` + `signedGet`，shim 导出 wbi-sign 全部 4 个 public 留余量）。Task 6 的 format-time shim（同模式）也要注意。
