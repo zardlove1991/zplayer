@@ -95,7 +95,7 @@ export function createAdStripLoader(): typeof Hls.DefaultConfig.loader | undefin
             const stripped = stripM3u8Ads(text, {
               baseUrl: realUrl,
               hostname,
-              rewriteUri: (l: string) => defaultRewriteUri(l, realUrl),
+              rewriteUri: (l: string) => defaultRewriteUri(l, realUrl, (u: string) => u),
               logTag: 'desktop-ad-strip',
             })
             // onSuccess 签名: (response, stats, context, networkDetails) —— stats 必须完整

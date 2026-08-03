@@ -7,7 +7,6 @@ import { useMusicFavoriteStore } from '@zplayer/shared/music'
 import { useMusicHistoryStore } from '@zplayer/shared/music'
 import { getAllMusicPlatforms } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
-import { useMusic } from '@zplayer/shared/music'
 
 const favStore = useMusicFavoriteStore()
 const historyStore = useMusicHistoryStore()

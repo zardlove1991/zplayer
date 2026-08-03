@@ -31,13 +31,7 @@ async function loadPlaylists() {
 async function loadHotSongs() {
   if (hotSongs.value.length) return
   loadingSongs.value = true
-  try {
-    const sources = ['kuwo']
-    for (const src of sources) {
-      const songs = await getHotSongs(src, 30, 93)
-      if (songs.length) { hotSongs.value = songs; break }
-    }
-  }
+  try { hotSongs.value = await getHotSongs('netease', 30) }
   catch { hotSongs.value = [] }
   finally { loadingSongs.value = false }
 }

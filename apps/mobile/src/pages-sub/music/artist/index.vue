@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import SongItem from '@/components/music/SongItem.vue'
-import { useMusicBrowse } from '@zplayer/shared/music'
-import { useMusic } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
 
 definePage({

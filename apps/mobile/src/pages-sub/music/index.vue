@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMusicBrowse, type TabData } from '@zplayer/shared/music'
+import type { TabData } from '@/composables/useMusicBrowse'
 import SongItem from '@/components/music/SongItem.vue'
 import PlaylistCard from '@/components/music/PlaylistCard.vue'
 import ChartCard from '@/components/music/ChartCard.vue'

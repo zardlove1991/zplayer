@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useMusic } from '@zplayer/shared/music'
 import { findActiveLyricIndex, parseLyrics } from '@zplayer/shared/music'
 import { formatTime } from '@/utils/format-time'
 import type { PlayMode } from '@zplayer/shared/music'

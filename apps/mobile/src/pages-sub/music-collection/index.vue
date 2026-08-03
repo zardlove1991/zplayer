@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { getMusicAdapter } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
-import { useMusic } from '@zplayer/shared/music'
 import { formatDuration } from '@/utils/format-time'
 
 definePage({
