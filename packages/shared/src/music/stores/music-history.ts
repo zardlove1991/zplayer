@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
 
 export interface MusicHistoryItem {
@@ -21,7 +22,7 @@ export const useMusicHistoryStore = defineStore('music-history', () => {
   function add(song: MusicSong) {
     // Remove existing entry for same song+source
     history.value = history.value.filter(
-      h => !(h.id === song.id && h.source === song.source),
+      (h: MusicHistoryItem) => !(h.id === song.id && h.source === song.source),
     )
     history.value.unshift({
       id: song.id,
@@ -39,7 +40,7 @@ export const useMusicHistoryStore = defineStore('music-history', () => {
   }
 
   function remove(id: string, source: string) {
-    history.value = history.value.filter(h => !(h.id === id && h.source === source))
+    history.value = history.value.filter((h: MusicHistoryItem) => !(h.id === id && h.source === source))
   }
 
   function clear() {

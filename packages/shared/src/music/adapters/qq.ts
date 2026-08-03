@@ -1,5 +1,6 @@
 import CryptoJS from 'crypto-js'
-import { useHttpClient } from '@zplayer/shared/core'import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
+import { useHttpClient } from '@zplayer/shared/core'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
 import { UA_PC } from './types'
 
 const QQ_SEARCH_REFERER = 'http://m.y.qq.com'

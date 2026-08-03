@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { ref, shallowRef } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
 
 export interface MusicPlayState {
@@ -97,7 +98,7 @@ export const useMusicStore = defineStore('music', () => {
   /** 顺序下一首（仅指针，不触发播放副作用） */
   function next(): MusicSong | null {
     if (!currentSong.value || !playlist.value.length) return null
-    const idx = playlist.value.findIndex(s => s.id === currentSong.value!.id && s.source === currentSong.value!.source)
+    const idx = playlist.value.findIndex((s: MusicSong) => s.id === currentSong.value!.id && s.source === currentSong.value!.source)
     if (idx < 0 || idx >= playlist.value.length - 1) return null
     return playlist.value[idx + 1]
   }
@@ -105,7 +106,7 @@ export const useMusicStore = defineStore('music', () => {
   /** 顺序上一首（仅指针，不触发播放副作用） */
   function prev(): MusicSong | null {
     if (!currentSong.value || !playlist.value.length) return null
-    const idx = playlist.value.findIndex(s => s.id === currentSong.value!.id && s.source === currentSong.value!.source)
+    const idx = playlist.value.findIndex((s: MusicSong) => s.id === currentSong.value!.id && s.source === currentSong.value!.source)
     if (idx <= 0) return null
     return playlist.value[idx - 1]
   }

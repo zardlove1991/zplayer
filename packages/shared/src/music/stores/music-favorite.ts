@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
 
 export interface MusicFavoriteItem {
@@ -17,7 +18,7 @@ export const useMusicFavoriteStore = defineStore('music-favorite', () => {
   const favorites = ref<MusicFavoriteItem[]>([])
 
   function isFavorite(id: string, source: string): boolean {
-    return favorites.value.some(f => f.id === id && f.source === source)
+    return favorites.value.some((f: MusicFavoriteItem) => f.id === id && f.source === source)
   }
 
   function add(song: MusicSong) {
@@ -36,7 +37,7 @@ export const useMusicFavoriteStore = defineStore('music-favorite', () => {
   }
 
   function remove(id: string, source: string) {
-    favorites.value = favorites.value.filter(f => !(f.id === id && f.source === source))
+    favorites.value = favorites.value.filter((f: MusicFavoriteItem) => !(f.id === id && f.source === source))
   }
 
   function toggle(song: MusicSong) {

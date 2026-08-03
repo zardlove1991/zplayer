@@ -417,13 +417,10 @@ import { UnwrapRef } from 'vue'
 declare module 'vue' {
   interface GlobalComponents {}
   interface ComponentCustomProperties {
-    readonly BILI_HEADERS: UnwrapRef<typeof import('./utils/wbi-sign')['BILI_HEADERS']>
     readonly CACHE_STORAGE_KEYS: UnwrapRef<typeof import('./utils/cache')['CACHE_STORAGE_KEYS']>
     readonly CANCELLED_REASON: UnwrapRef<typeof import('./composables/useVideoCache')['CANCELLED_REASON']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly FONT_SIZE_OPTIONS: UnwrapRef<typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']>
-    readonly PLAY_MODE_LABEL: UnwrapRef<typeof import('./stores/music')['PLAY_MODE_LABEL']>
-    readonly PLAY_MODE_ORDER: UnwrapRef<typeof import('./stores/music')['PLAY_MODE_ORDER']>
     readonly RANK_TABS: UnwrapRef<typeof import('./composables/useNovelRanking')['RANK_TABS']>
     readonly READER_THEMES: UnwrapRef<typeof import('./stores/novel-setting')['READER_THEMES']>
     readonly UniHttpClient: UnwrapRef<typeof import('./api/http')['UniHttpClient']>
@@ -460,7 +457,6 @@ declare module 'vue' {
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly fetchRankingEntries: UnwrapRef<typeof import('./composables/useNovelRanking')['fetchRankingEntries']>
-    readonly findActiveLyricIndex: UnwrapRef<typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']>
     readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
     readonly formatDuration: UnwrapRef<typeof import('./utils/format-time')['formatDuration']>
@@ -473,7 +469,6 @@ declare module 'vue' {
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly getNovelBookDetail: UnwrapRef<typeof import('./composables/useNovel')['getNovelBookDetail']>
     readonly getNovelChapterContent: UnwrapRef<typeof import('./composables/useNovel')['getNovelChapterContent']>
-    readonly getWbiKeys: UnwrapRef<typeof import('./utils/wbi-sign')['getWbiKeys']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
@@ -538,7 +533,6 @@ declare module 'vue' {
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly paginate: UnwrapRef<typeof import('./composables/novel-reader-engine')['paginate']>
     readonly parallelWithLimit: UnwrapRef<typeof import('./composables/useNovelRanking')['parallelWithLimit']>
-    readonly parseLyrics: UnwrapRef<typeof import('./composables/useMusicLyrics')['parseLyrics']>
     readonly parseM3uSource: UnwrapRef<typeof import('./utils/iptvParser')['parseM3uSource']>
     readonly parseTxtSource: UnwrapRef<typeof import('./utils/iptvParser')['parseTxtSource']>
     readonly parseXmltv: UnwrapRef<typeof import('./utils/iptvParser')['parseXmltv']>
@@ -572,7 +566,6 @@ declare module 'vue' {
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
-    readonly signedGet: UnwrapRef<typeof import('./utils/wbi-sign')['signedGet']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
@@ -683,7 +676,6 @@ declare module 'vue' {
     readonly useMemoize: UnwrapRef<typeof import('@vueuse/core')['useMemoize']>
     readonly useMemory: UnwrapRef<typeof import('@vueuse/core')['useMemory']>
     readonly useMessage: UnwrapRef<typeof import('wot-design-uni')['useMessage']>
-    readonly useMiniPlayerStore: UnwrapRef<typeof import('./stores/mini-player')['useMiniPlayerStore']>
     readonly useModel: UnwrapRef<typeof import('vue')['useModel']>
     readonly useMounted: UnwrapRef<typeof import('@vueuse/core')['useMounted']>
     readonly useMouse: UnwrapRef<typeof import('@vueuse/core')['useMouse']>
@@ -691,10 +683,6 @@ declare module 'vue' {
     readonly useMousePressed: UnwrapRef<typeof import('@vueuse/core')['useMousePressed']>
     readonly useMusic: UnwrapRef<typeof import('./composables/useMusic')['useMusic']>
     readonly useMusicBrowse: UnwrapRef<typeof import('./composables/useMusicBrowse')['useMusicBrowse']>
-    readonly useMusicFavoriteStore: UnwrapRef<typeof import('./stores/music-favorite')['useMusicFavoriteStore']>
-    readonly useMusicHistoryStore: UnwrapRef<typeof import('./stores/music-history')['useMusicHistoryStore']>
-    readonly useMusicSearchHistoryStore: UnwrapRef<typeof import('./stores/music-search-history')['useMusicSearchHistoryStore']>
-    readonly useMusicStore: UnwrapRef<typeof import('./stores/music')['useMusicStore']>
     readonly useMutationObserver: UnwrapRef<typeof import('@vueuse/core')['useMutationObserver']>
     readonly useNavigatorLanguage: UnwrapRef<typeof import('@vueuse/core')['useNavigatorLanguage']>
     readonly useNetwork: UnwrapRef<typeof import('@vueuse/core')['useNetwork']>
@@ -799,7 +787,6 @@ declare module 'vue' {
     readonly watchThrottled: UnwrapRef<typeof import('@vueuse/core')['watchThrottled']>
     readonly watchTriggerable: UnwrapRef<typeof import('@vueuse/core')['watchTriggerable']>
     readonly watchWithFilter: UnwrapRef<typeof import('@vueuse/core')['watchWithFilter']>
-    readonly wbiSign: UnwrapRef<typeof import('./utils/wbi-sign')['wbiSign']>
     readonly whenever: UnwrapRef<typeof import('@vueuse/core')['whenever']>
   }
 }

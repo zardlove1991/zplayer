@@ -1,5 +1,6 @@
 import CryptoJS from 'crypto-js'
-import { useHttpClient } from '@zplayer/shared/core'import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
+import { useHttpClient } from '@zplayer/shared/core'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
 import { UA_PC } from './types'
 
 const KUGOU_REFERER = 'https://www.kugou.com/'

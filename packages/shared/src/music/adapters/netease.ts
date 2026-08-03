@@ -1,5 +1,6 @@
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
-import { useHttpClient } from '@zplayer/shared/core'import { UA_PC } from './types'
+import { useHttpClient } from '@zplayer/shared/core'
+import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
 
 const LINUX_API = 'https://music.163.com/api/linux/forward'
