@@ -1289,3 +1289,15 @@ export { BILI_HEADERS, wbiSign, getWbiKeys, signedGet } from '@zplayer/shared/co
 验证：dev:h5 启动 Duplicated imports 警告消失。
 
 **教训**：shim `export *` 在 auto-import 环境下容易带出多余 export 跟其他模块冲突。shim 应精确 re-export 实际需要的命名（grep 引用方确认 bilibili adapter 只 import `BILI_HEADERS` + `signedGet`，shim 导出 wbi-sign 全部 4 个 public 留余量）。Task 6 的 format-time shim（同模式）也要注意。
+
+### Gap 13: turbo 缓存误 commit + .gitignore 漏 .turbo/（已修正）
+
+Task 4 commit `bd5a1e3` 误把 turbo 本地缓存（`.turbo/cache/*` + `packages/shared/.turbo/turbo-build.log`）commit 进 git。turbo 缓存每次 build 会改，污染 git。
+
+**根因**：根 `.gitignore`（Task 2 搭 workspace 骨架时建的）没 `.turbo/`。turbo 文档明确推荐 `.gitignore` 加 `.turbo/`。Task 2 没加，Task 4 `build:shared` 触发缓存生成，暴露遗漏。
+
+**修复**：
+- `.gitignore` 加 `.turbo/`
+- `git rm --cached -r .turbo/ packages/shared/.turbo/`（从 git 删，本地保留缓存）
+
+**教训**：搭 monorepo 骨架（Task 2）时 `.gitignore` 要同步加 `.turbo/`（turbo 缓存）。Task 2 的 `.gitignore` 检查时漏了（只有 node_modules/dist/.auto-imports.d.ts/.components.d.ts 等）。
