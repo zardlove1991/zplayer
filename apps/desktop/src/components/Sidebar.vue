@@ -23,6 +23,12 @@ const navItems = [
   { path: '/settings', icon: '⚙', label: '设置' },
 ]
 
+const musicNavItems = [
+  { path: '/music', icon: '♪', label: '音乐库' },
+  { path: '/music/search', icon: '⌕', label: '音乐搜索' },
+  { path: '/music/mine', icon: '♫', label: '我的音乐' },
+]
+
 // 换源下拉：所有已启用的源；当前源 disabled 标记
 const siteOptions = computed(() =>
   siteStore.sites
@@ -50,6 +56,15 @@ function handleSiteSelect(key: string | number) {
     <!-- 导航 -->
     <nav class="nav">
       <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
+        <span class="nav-icon">{{ item.icon }}</span>
+        <span class="nav-label">{{ item.label }}</span>
+      </RouterLink>
+    </nav>
+
+    <!-- 音乐导航 -->
+    <div class="nav-group-label">音乐</div>
+    <nav class="nav">
+      <RouterLink v-for="item in musicNavItems" :key="item.path" :to="item.path" class="nav-item">
         <span class="nav-icon">{{ item.icon }}</span>
         <span class="nav-label">{{ item.label }}</span>
       </RouterLink>
@@ -157,6 +172,12 @@ function handleSiteSelect(key: string | number) {
   flex-shrink: 0;
 }
 .nav-label { flex: 1; }
+
+.nav-group-label {
+  font-size: 11px; font-weight: 600; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 18px 12px 6px;
+}
 
 /* === 当前源 === */
 .source-footer {

@@ -7,6 +7,12 @@ import SearchView from '../views/Search.vue'
 import SourcesView from '../views/Sources.vue'
 import FavoritesView from '../views/Favorites.vue'
 import SettingsView from '../views/Settings.vue'
+import MusicView from '../views/music/Music.vue'
+import MusicSearchView from '../views/music/MusicSearch.vue'
+import MusicMineView from '../views/music/MusicMine.vue'
+import PlaylistDetailView from '../views/music/PlaylistDetail.vue'
+import ArtistDetailView from '../views/music/ArtistDetail.vue'
+import ChartDetailView from '../views/music/ChartDetail.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
@@ -16,6 +22,13 @@ const routes = [
   { path: '/sources', name: 'Sources', component: SourcesView, meta: { keepAlive: true, title: '源管理' } },
   { path: '/favorites', name: 'Favorites', component: FavoritesView, meta: { keepAlive: true, title: '收藏' } },
   { path: '/settings', name: 'Settings', component: SettingsView, meta: { keepAlive: true, title: '设置' } },
+  // 音乐模块
+  { path: '/music', name: 'Music', component: MusicView, meta: { keepAlive: true, title: '音乐库' } },
+  { path: '/music/search', name: 'MusicSearch', component: MusicSearchView, meta: { keepAlive: true, title: '音乐搜索' } },
+  { path: '/music/mine', name: 'MusicMine', component: MusicMineView, meta: { keepAlive: true, title: '我的音乐' } },
+  { path: '/music/playlist', name: 'MusicPlaylistDetail', component: PlaylistDetailView, meta: { title: '歌单详情' } },
+  { path: '/music/artist', name: 'MusicArtistDetail', component: ArtistDetailView, meta: { title: '歌手详情' } },
+  { path: '/music/chart', name: 'MusicChartDetail', component: ChartDetailView, meta: { title: '榜单详情' } },
 ]
 
 const scrollPositions = new Map()

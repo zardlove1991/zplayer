@@ -29,6 +29,12 @@ export const BILI_HEADERS: Record<string, string> = {
   'Origin': 'https://search.bilibili.com',
 }
 
+// WBI key 拉取（/nav）不能带 Origin（GET 请求上非标准，触发 WAF），Referer 用主站
+const BILI_NAV_HEADERS: Record<string, string> = {
+  'User-Agent': BILI_HEADERS['User-Agent'],
+  'Referer': 'https://www.bilibili.com/',
+}
+
 let cachedImgKey = ''
 let cachedSubKey = ''
 let keyTimestamp = 0
@@ -72,7 +78,7 @@ export async function getWbiKeys(): Promise<{ imgKey: string; subKey: string }> 
 
   const { data } = await http<any>({
     url: 'https://api.bilibili.com/x/web-interface/nav',
-    headers: BILI_HEADERS,
+    headers: BILI_NAV_HEADERS,
   })
 
   const wbiImg = data?.data?.wbi_img

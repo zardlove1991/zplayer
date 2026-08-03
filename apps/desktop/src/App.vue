@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider, darkTheme } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
@@ -7,14 +7,20 @@ import ToastHost from './components/ToastHost.vue'
 import SearchInput from './components/SearchInput.vue'
 import WindowControls from './components/WindowControls.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
+import MusicPlayer from './components/music/MusicPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
 import { useSettingStore } from '@zplayer/shared/video'
+import { useMusicStore } from '@zplayer/shared/music'
 
 useThemeColor()
 
 const route = useRoute()
-// 底部播放栏 Home 页隐藏（未来音乐模块再启用）；其余页面保留
-const showPlayerBar = computed(() => route.name !== 'Home')
+const musicStore = useMusicStore()
+const musicPlayerShow = ref(false)
+
+const showPlayerBar = computed(() =>
+  route.name !== 'Home' || !!musicStore.currentSong,
+)
 
 const settingStore = useSettingStore()
 const currentTheme = computed(() => darkTheme)
@@ -94,18 +100,19 @@ const themeOverrides = computed(() => {
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Music', 'MusicSearch', 'MusicMine']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </RouterView>
               </div>
 
-              <!-- 底部播放栏（Home 页隐藏，其余页保留） -->
-              <footer v-if="showPlayerBar" class="player-bar"><FooterPlayer /></footer>
+              <!-- 底部播放栏 -->
+              <footer v-if="showPlayerBar" class="player-bar"><FooterPlayer @expand="musicPlayerShow = true" /></footer>
             </div>
           </div>
 
           <ToastHost />
+          <MusicPlayer v-model:show="musicPlayerShow" />
         </n-notification-provider>
       </n-dialog-provider>
     </n-message-provider>
