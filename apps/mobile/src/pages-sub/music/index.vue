@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useMusicBrowse, type TabData } from '@/composables/useMusicBrowse'
+import { useMusicBrowse, type TabData } from '@zplayer/shared/music'
 import SongItem from '@/components/music/SongItem.vue'
 import PlaylistCard from '@/components/music/PlaylistCard.vue'
 import ChartCard from '@/components/music/ChartCard.vue'
 import ArtistCard from '@/components/music/ArtistCard.vue'
-import type { MusicPlaylist, MusicArtist } from '@/adapters/music/types'
+import type { MusicPlaylist, MusicArtist } from '@zplayer/shared/music'
 
 definePage({
   layout: 'default',

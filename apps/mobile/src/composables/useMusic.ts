@@ -1,7 +1,7 @@
-import { getAllMusicPlatforms, getMusicAdapter } from '@/adapters/music/factory'
-import type { MusicSong } from '@/adapters/music/types'
-import { PLAY_MODE_LABEL, useMusicStore } from '@/stores/music'
-import { useMusicHistoryStore } from '@/stores/music-history'
+import { getAllMusicPlatforms, getMusicAdapter } from '@zplayer/shared/music'
+import type { MusicSong } from '@zplayer/shared/music'
+import { PLAY_MODE_LABEL, useMusicStore } from '@zplayer/shared/music'
+import { useMusicHistoryStore } from '@zplayer/shared/music'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
 

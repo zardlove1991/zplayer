@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MusicArtist } from '@/adapters/music/types'
+import type { MusicArtist } from '@zplayer/shared/music'
 
 defineProps<{
   artist: MusicArtist

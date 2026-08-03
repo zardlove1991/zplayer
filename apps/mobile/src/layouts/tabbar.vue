@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { useTheme } from '@/composables/useTheme'
-import { useMusicStore } from '@/stores/music'
+import { useMusicStore } from '@zplayer/shared/music'
 
 const { themeVars } = useTheme()
 const musicStore = useMusicStore()

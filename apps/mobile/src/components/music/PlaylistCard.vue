@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MusicPlaylist } from '@/adapters/music/types'
+import type { MusicPlaylist } from '@zplayer/shared/music'
 
 const props = defineProps<{
   playlist: MusicPlaylist

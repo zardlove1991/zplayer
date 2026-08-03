@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import SongItem from '@/components/music/SongItem.vue'
-import { useMusicSearchHistoryStore } from '@/stores/music-search-history'
-import { useMusic } from '@/composables/useMusic'
-import type { MusicSong } from '@/adapters/music/types'
+import { useMusicSearchHistoryStore } from '@zplayer/shared/music'
+import { useMusic } from '@zplayer/shared/music'
+import type { MusicSong } from '@zplayer/shared/music'
 
 definePage({
   layout: 'default',

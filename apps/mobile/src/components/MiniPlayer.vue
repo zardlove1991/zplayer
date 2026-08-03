@@ -23,8 +23,8 @@
 </template>
 
 <script setup lang="ts">
-import { useMusic } from '@/composables/useMusic'
-import { useMiniPlayerStore } from '@/stores/mini-player'
+import { useMusic } from '@zplayer/shared/music'
+import { useMiniPlayerStore } from '@zplayer/shared/music'
 
 const { musicStore, togglePlay, stopMusic } = useMusic()
 const miniPlayerStore = useMiniPlayerStore()

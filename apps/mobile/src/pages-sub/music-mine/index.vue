@@ -3,11 +3,11 @@ import MineTabBar from './components/MineTabBar.vue'
 import MineTopBar from './components/MineTopBar.vue'
 import MineSongItem from './components/MineSongItem.vue'
 
-import { useMusicFavoriteStore } from '@/stores/music-favorite'
-import { useMusicHistoryStore } from '@/stores/music-history'
-import { getAllMusicPlatforms } from '@/adapters/music/factory'
-import type { MusicSong } from '@/adapters/music/types'
-import { useMusic } from '@/composables/useMusic'
+import { useMusicFavoriteStore } from '@zplayer/shared/music'
+import { useMusicHistoryStore } from '@zplayer/shared/music'
+import { getAllMusicPlatforms } from '@zplayer/shared/music'
+import type { MusicSong } from '@zplayer/shared/music'
+import { useMusic } from '@zplayer/shared/music'
 
 const favStore = useMusicFavoriteStore()
 const historyStore = useMusicHistoryStore()
