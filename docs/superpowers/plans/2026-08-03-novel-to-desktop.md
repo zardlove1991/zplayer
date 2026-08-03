@@ -82,6 +82,8 @@
 ```
 - `dependencies` 加 `"node-html-parser": "^7.1.0"`（对齐 mobile 的版本）
 
+随后 `pnpm install` 更新 lockfile 并链接新依赖（node-html-parser 已在 workspace store 里，仅更新 pnpm-lock.yaml）。
+
 - [ ] **Step 2: 写 concurrency.ts**
 
 ```ts
@@ -511,17 +513,99 @@ export function useNovelAdapter(site?: string): INovelAdapter {
 ```
 `return { ... }` 加 `getChapterScrollTop`。
 
-- [ ] **Step 9: 检查剩余 `@/` 引用**
+**顺带修一个真 bug**：`upsert` 的 merge 分支里，打开章节会把该章进度无条件重置为 `{ progress: 0 }`（`item.chapterProgressMap?.[item.chapterId] ?? { progress: 0 }` 在未传 map 时为 0），导致 `saveChapterProgress` 存的进度被冲掉。改成仅当该章无记录时才补默认：
+```diff
+-      if (item.chapterId) {
+-        entry.chapterProgressMap[item.chapterId] = item.chapterProgressMap?.[item.chapterId] ?? { progress: 0 }
+-      }
++      if (item.chapterId && !entry.chapterProgressMap[item.chapterId]) {
++        entry.chapterProgressMap[item.chapterId] = { progress: 0 }
++      }
+```
+
+- [ ] **Step 9: 写 match + 分页测试**
+
+`packages/shared/src/novel/adapters/match.test.ts`：
+```ts
+import { describe, it, expect } from 'vitest'
+import { normalizeNovelKey, pickBestMatch, novelMergeKey } from './match'
+import type { NovelSearchResult } from './types'
+
+const mk = (o: Partial<NovelSearchResult>): NovelSearchResult => ({
+  site: 'x', bookId: '1', title: '', author: '', ...o,
+})
+
+describe('normalizeNovelKey', () => {
+  it('trim + lowercase + 折叠空白', () => {
+    expect(normalizeNovelKey('  斗破 苍穹  ')).toBe('斗破 苍穹')
+    expect(normalizeNovelKey('Harry Potter')).toBe('harry potter')
+    expect(normalizeNovelKey(null)).toBe('')
+  })
+})
+
+describe('novelMergeKey', () => {
+  it('跨源合并键', () => {
+    expect(novelMergeKey('斗破苍穹', '天蚕土豆')).toBe('斗破苍穹::天蚕土豆')
+  })
+})
+
+describe('pickBestMatch', () => {
+  const cands = [
+    mk({ title: '斗破苍穹', author: '天蚕土豆' }),
+    mk({ title: '斗破苍穹之无上神域', author: '天蚕土豆' }),
+    mk({ title: '凡人修仙传', author: '忘语' }),
+  ]
+  it('4 级优先级：精确双匹配优先', () => {
+    const r = pickBestMatch(cands, '斗破苍穹', '天蚕土豆')
+    expect(r?.title).toBe('斗破苍穹')
+  })
+  it('标题包含 + 作者精确其次', () => {
+    const r = pickBestMatch(cands, '斗破', '天蚕土豆')
+    expect(r?.title).toBe('斗破苍穹')
+  })
+  it('无匹配返回 null', () => {
+    expect(pickBestMatch(cands, '不存在', '谁')).toBeNull()
+  })
+})
+```
+
+`packages/shared/src/novel/composables/novel-reader-engine.test.ts`：
+```ts
+import { describe, it, expect } from 'vitest'
+import { paginate } from './novel-reader-engine'
+
+describe('paginate smoke', () => {
+  it('标题 + 短内容生成单页，首行是标题', () => {
+    const pages = paginate('第一章 风起\n　　大漠黄沙，一骑绝尘。', {
+      width: 360,
+      height: 640,
+      fontSize: 16,
+      title: '第一章 风起',
+      titleSize: 18,
+    })
+    expect(pages.length).toBeGreaterThanOrEqual(1)
+    expect(pages[0][0]?.isTitle).toBe(true)
+  })
+
+  it('空内容返回空页', () => {
+    expect(paginate('', { width: 360, height: 640, fontSize: 16, title: '', titleSize: 16 })).toEqual([])
+  })
+})
+```
+
+- [ ] **Step 10: 检查剩余 `@/` 引用**
 
 Run: `grep -rn "@/api/http\|@/adapters\|@/composables\|@/stores\|@/utils" packages/shared/src/novel`
 Expected: 无输出（全部改完）。
 
-- [ ] **Step 10: 跑测试 + type-check**
+- [ ] **Step 11: 跑测试 + 单包 type-check**
 
-Run: `pnpm --filter @zplayer/shared test && pnpm type-check`
-Expected: 测试 PASS；type-check 若报 shared 缺 import/类型错误，逐个修（仿 c393974 的 Task 10 修复清单：合并行、缺 Vue import、implicit any）。
+Run: `pnpm --filter @zplayer/shared test && pnpm build:shared`
+Expected: 测试 PASS（含新增 match + paginate）；`pnpm build:shared`（= tsc）校验 shared 类型，报错则逐个修（仿 c393974 的 Task 10 修复清单：合并行、缺 Vue import、implicit any）。
 
-- [ ] **Step 11: Commit**
+> 注意：此刻 mobile 是**有意的中间 broken 态**——页面 import 还指着已删的 `@/stores/novel-*`。对齐 Phase 2a Task 7→9 先例：mobile 的 import 更新（Task 4）在下一步 commit 做，全量 `pnpm type-check` 的 gate 在 Task 4 / Task 8。
+
+- [ ] **Step 12: Commit**
 
 ```bash
 git add -A packages/shared/src/novel apps/mobile/src
@@ -535,6 +619,7 @@ git commit -m "refactor(monorepo): novel adapters/rules/composables/stores 进 @
 **Files:**
 - Modify: `apps/desktop/src/api/http.ts`
 - Modify: `apps/desktop/package.json`（加 vitest）
+- Create: `apps/desktop/vitest.config.ts`（隔离 electron 插件）
 - Test: `apps/desktop/src/api/http.test.ts`
 
 - [ ] **Step 1: 修 http.ts body 编码**
@@ -580,77 +665,70 @@ git commit -m "refactor(monorepo): novel adapters/rules/composables/stores 进 @
 - `scripts` 加 `"test": "vitest run"`
 - `devDependencies` 加 `"vitest": "^2.1.9"`（对齐 shared 版本）
 
-- [ ] **Step 3: 写 http 编码测试**
+随后 `pnpm install` 更新 lockfile。
+
+- [ ] **Step 3: 建 vitest.config.ts（避开 electron 插件）**
+
+`apps/desktop/vitest.config.ts`：
+```ts
+// vitest 优先读 vitest.config.ts，不加载含 vite-plugin-electron 的 vite.config.js，
+// 否则测试会触发 electron main/preload 构建导致挂起。
+import { defineConfig } from 'vitest/config'
+import { fileURLToPath } from 'node:url'
+
+export default defineConfig({
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
+  test: { environment: 'node' },
+})
+```
+
+- [ ] **Step 4: 写 http 编码测试**
 
 `apps/desktop/src/api/http.test.ts`：
 ```ts
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { FetchHttpClient } from './http'
 
-// 用全局 fetch 桩验证 body 编码，不走真实网络
-function stubFetch(fn: (url: string, init: RequestInit) => Promise<any>) {
-  const orig = globalThis.fetch
-  globalThis.fetch = fn as any
-  return () => { globalThis.fetch = orig }
-}
+afterEach(() => vi.restoreAllMocks())
 
-describe('FetchHttpClient form-urlencoded', () => {
-  it('application/x-www-form-urlencoded 时序列化对象', async () => {
-    const restore = stubFetch(async (url, init) => ({
-      status: 200,
-      headers: new Headers({ 'content-type': 'text/plain' }),
-      json: async () => ({}),
-      text: async () => '',
-    }))
-    try {
-      const client = new FetchHttpClient()
-      let sentBody = ''
-      restore()
-      stubFetch(async (url, init) => {
-        sentBody = String(init.body)
-        return { status: 200, headers: new Headers(), json: async () => ({}), text: async () => '' }
-      })
-      await client.post('https://x/s.php', { submit: '', type: 'articlename', s: '斗破苍穹' }, {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      })
-      expect(sentBody).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
-    }
-    finally {
-      restore()
-    }
+describe('FetchHttpClient body 编码', () => {
+  it('application/x-www-form-urlencoded 时用 URLSearchParams 序列化', async () => {
+    let sentBody = ''
+    globalThis.fetch = vi.fn(async (url, init) => {
+      sentBody = String(init.body)
+      return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), json: async () => ({}), text: async () => '' } as unknown as Response
+    })
+    const client = new FetchHttpClient()
+    await client.post('https://x/s.php', { submit: '', type: 'articlename', s: '斗破苍穹' }, {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    })
+    expect(sentBody).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
   })
 
   it('默认 JSON 序列化不受影响', async () => {
-    const restore = stubFetch(async (url, init) => ({
-      status: 200, headers: new Headers(), json: async () => ({}), text: async () => '',
-    }))
-    try {
-      const client = new FetchHttpClient()
-      let sentBody = ''
-      restore()
-      stubFetch(async (url, init) => {
-        sentBody = String(init.body)
-        return { status: 200, headers: new Headers(), json: async () => ({}), text: async () => '' }
-      })
-      await client.post('https://x/api', { a: 1 })
-      expect(sentBody).toBe('{"a":1}')
-    }
-    finally {
-      restore()
-    }
+    let sentBody = ''
+    globalThis.fetch = vi.fn(async (url, init) => {
+      sentBody = String(init.body)
+      return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), json: async () => ({}), text: async () => '' } as unknown as Response
+    })
+    const client = new FetchHttpClient()
+    await client.post('https://x/api', { a: 1 })
+    expect(sentBody).toBe('{"a":1}')
   })
 })
 ```
 
-- [ ] **Step 4: 跑测试**
+- [ ] **Step 5: 跑测试**
 
 Run: `pnpm --filter @zplayer/desktop test`
 Expected: 2 个 case PASS
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add apps/desktop/src/api/http.ts apps/desktop/src/api/http.test.ts apps/desktop/package.json pnpm-lock.yaml
+git add apps/desktop/src/api/http.ts apps/desktop/src/api/http.test.ts apps/desktop/vitest.config.ts apps/desktop/package.json pnpm-lock.yaml
 git commit -m "feat(desktop): FetchHttpClient 支持 form-urlencoded POST（规则书源搜索）"
 ```
 
@@ -760,7 +838,11 @@ novel-reader 的（多行）：
 
 - [ ] **Step 3: novel-home 缓存注入**
 
-`apps/mobile/src/pages-sub/novel-home/index.vue` line 83：
+`apps/mobile/src/pages-sub/novel-home/index.vue`：先 grep 出所有 `loadRanking(` / `resolveRankingProgressive(` 调用点，逐个加 `cache: uniResolveCache()`：
+```bash
+grep -n "loadRanking(\|resolveRankingProgressive(" apps/mobile/src/pages-sub/novel-home/index.vue
+```
+示例（line 83 附近）：
 ```diff
 -    await resolveRankingProgressive(rawBooks, { resolveConcurrency: 6 })
 +    await resolveRankingProgressive(rawBooks, { resolveConcurrency: 6, cache: uniResolveCache() })
@@ -814,7 +896,7 @@ git commit -m "refactor(monorepo): mobile novel 改 import @zplayer/shared/novel
  * 详情/目录/阅读器共享的章节列表内存缓存。
  * 解决 mobile 的"detail 预加载全书目，但 reader 只 refetch 首页"碎片化问题。
  */
-import type { NovelBook } from '@zplayer/shared/novel'
+import { getNovelBookDetail, preloadNovelAllChapters, type NovelBook } from '@zplayer/shared/novel'
 
 const cache = new Map<string, { book: NovelBook, ts: number }>()
 const TTL = 30 * 60 * 1000
@@ -834,7 +916,6 @@ export async function loadBook(site: string, bookId: string): Promise<NovelBook>
   const cached = getCachedBook(site, bookId)
   if (cached) return cached
 
-  const { getNovelBookDetail, preloadNovelAllChapters } = await import('@zplayer/shared/novel')
   let book = await getNovelBookDetail(site, bookId)
   if (book.totalPages && book.totalPages > 1) {
     const all = await preloadNovelAllChapters(site, bookId)
@@ -1693,6 +1774,9 @@ export function useNovelReader(site: string, bookId: string) {
       const idx = book.value.chapters.findIndex(c => c.id === chapterId)
       if (idx === -1) throw new Error('章节不存在')
       chapter.value = book.value.chapters[idx]
+      // 在 upsert 之前读 savedScrollTop（upsert 会移动 history 数组，不影响 map，
+      // 但 reader 恢复滚动必须在每次进入该章时拿到正确值）
+      const savedScrollTop = scrollTop || historyStore.getChapterScrollTop(site, bookId, chapterId)
       content.value = await getNovelChapterContent(site, bookId, chapterId, chapter.value.url)
       historyStore.upsert({
         site,
@@ -1709,7 +1793,7 @@ export function useNovelReader(site: string, bookId: string) {
       })
       await nextTick()
       if (container.value) {
-        container.value.scrollTop = scrollTop || historyStore.getChapterScrollTop(site, bookId, chapterId)
+        container.value.scrollTop = savedScrollTop
       }
     }
     catch (e: any) {
@@ -1756,7 +1840,7 @@ export function useNovelReader(site: string, bookId: string) {
 
 ```vue
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NSelect, NSpin, NEmpty, NDropdown, NPopover, useMessage } from 'naive-ui'
 import {
@@ -1775,7 +1859,8 @@ const bookId = String(route.query.bookId || '')
 const initialChapter = String(route.query.chapterId || '')
 
 const reader = useNovelReader(site, bookId)
-const { container } = reader
+// 解构出顶层 ref，模板才能自动解包（reader 是普通对象，不解构则 reader.chapter.title 是 undefined）
+const { loading, chapter, content, error, container, openChapter, onScroll, prevChapter, nextChapter, splitParagraphs } = reader
 
 const showBookmarks = ref(false)
 const paragraphs = computed(() => reader.splitParagraphs(reader.content.value))
@@ -1790,8 +1875,8 @@ const THEME_CSS: Record<string, { bg: string, fg: string }> = {
 const themeCss = computed(() => THEME_CSS[settingStore.readerTheme] || THEME_CSS.dark)
 
 function keyHandler(e: KeyboardEvent) {
-  if (e.key === 'ArrowLeft') reader.prevChapter()
-  if (e.key === 'ArrowRight') reader.nextChapter()
+  if (e.key === 'ArrowLeft') prevChapter()
+  if (e.key === 'ArrowRight') nextChapter()
   if (e.key === ' ') {
     e.preventDefault()
     const el = container.value
@@ -1805,14 +1890,14 @@ function onScroll() {
 
 function addBookmark() {
   const el = container.value
-  if (!el || !reader.chapter.value) return
+  if (!el || !chapter.value) return
   const mid = el.scrollTop + el.clientHeight / 2
   const paras = paragraphs.value
   const pidx = paras.length ? Math.max(0, Math.min(paras.length - 1, Math.floor((mid / (el.scrollHeight || 1)) * paras.length))) : 0
   bookmarkStore.addBookmark({
     site, bookId,
-    chapterId: reader.chapter.value.id,
-    chapterTitle: reader.chapter.value.title,
+    chapterId: chapter.value.id,
+    chapterTitle: chapter.value.title,
     paragraphIndex: pidx,
     excerpt: paras[pidx]?.slice(0, 20) || '',
   })
@@ -1835,8 +1920,8 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
   <div class="reader">
     <header class="reader-toolbar">
       <div class="reader-tools">
-        <n-button size="tiny" @click="reader.prevChapter()">上一章</n-button>
-        <n-button size="tiny" @click="reader.nextChapter()">下一章</n-button>
+        <n-button size="tiny" @click="prevChapter()">上一章</n-button>
+        <n-button size="tiny" @click="nextChapter()">下一章</n-button>
         <n-select v-model:value="settingStore.fontSize" :options="FONT_SIZE_OPTIONS.map(f => ({ label: `${f}px`, value: f }))" size="tiny" class="tool-select" />
         <n-select v-model:value="settingStore.lineHeight" :options="LINE_HEIGHT_OPTIONS.map(l => ({ label: `${l.toFixed(1)}`, value: l }))" size="tiny" class="tool-select" />
         <n-select v-model:value="settingStore.readerTheme" :options="READER_THEMES.map(t => ({ label: t.label, value: t.value }))" size="tiny" class="tool-select" />
@@ -1859,12 +1944,12 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
           </div>
         </n-popover>
       </div>
-      <div class="reader-chapter-title">{{ reader.chapter?.title }}</div>
+      <div class="reader-chapter-title">{{ chapter?.title }}</div>
     </header>
 
     <div class="reader-body">
-      <n-spin :show="reader.loading.value">
-        <n-empty v-if="reader.error.value" :description="reader.error.value" />
+      <n-spin :show="loading">
+        <n-empty v-if="error" :description="error" />
         <div
           ref="container"
           class="reader-content"
@@ -1876,7 +1961,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
           }"
           @scroll.passive="onScroll"
         >
-          <h1 class="reader-title">{{ reader.chapter?.title }}</h1>
+          <h1 class="reader-title">{{ chapter?.title }}</h1>
           <p
             v-for="(p, i) in paragraphs"
             :key="i"
