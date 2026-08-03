@@ -1,0 +1,24 @@
+{
+  "name": "zplayer-monorepo",
+  "private": true,
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --filter=@zplayer/mobile",
+    "dev:h5": "turbo run dev --filter=@zplayer/mobile",
+    "dev:app": "turbo run dev:app --filter=@zplayer/mobile",
+    "dev:desktop": "turbo run dev --filter=zplayer",
+    "build:shared": "turbo run build --filter=@zplayer/shared",
+    "build:h5": "turbo run build:h5 --filter=@zplayer/mobile",
+    "build:app": "turbo run build:app --filter=@zplayer/mobile",
+    "build:win": "turbo run build:win --filter=zplayer",
+    "build:mac": "turbo run build:mac --filter=zplayer",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": {
+    "turbo": "^2.4.4"
+  },
+  "packageManager": "pnpm@9.9.0"
+}

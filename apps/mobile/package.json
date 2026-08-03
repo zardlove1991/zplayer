@@ -34,7 +34,6 @@
     "alova": "^3.3.4",
     "crypto-js": "^4.2.0",
     "dayjs": "^1.11.21",
-    "fast-xml-builder": "^1.0.0",
     "fast-xml-parser": "^5.8.0",
     "flv.js": "^1.6.2",
     "hls.js": "^1.6.16",
@@ -47,7 +46,6 @@
     "vue": "^3.5.11",
     "vue-demi": "^0.14.10",
     "wot-design-uni": "^1.11.1",
-    "xml-naming": "^0.1.0",
     "z-paging": "^2.8.8"
   },
   "devDependencies": {

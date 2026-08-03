@@ -1,0 +1,3 @@
+packages:
+  - "apps/mobile"  # Task 2-6 阶段只圈 mobile（desktop 未改造，圈进来会装 electron 卡死 + pinia 冲突）；Task 7 改造完改回 "apps/*"
+  - "packages/*"

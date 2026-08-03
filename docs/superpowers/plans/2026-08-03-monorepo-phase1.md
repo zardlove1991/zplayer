@@ -1117,3 +1117,69 @@ Phase 1 验收通过后，分支 `refactor/monorepo` 可合并 main（或继续�
 - `apps/mobile/src/main.ts` 的精确注入位置（Task 5 Step 2，对照 createSSRApp 结构）
 - `packages/shared/src/video/index.ts` 的 export 列表（Task 6 Step 4，对照各文件实际 export）
 - desktop 是否 import `@/data/utils/m3u8-ad-strip`（Task 7 Step 6，grep 确认）
+
+---
+
+## 执行时发现的 plan gap（Task 2 执行时记录，2026-08-03）
+
+### Gap 1: Step 5 mobile tsconfig extends 冲突（已修正）
+
+plan Step 5 假设 `apps/mobile/tsconfig.json` 平铺无 extends，指示"在 compilerOptions 同级加 `extends: ../../tsconfig.base.json`，删除与 base 重复的字段"。
+
+**实际现状**：mobile tsconfig 已 `extends: "@vue/tsconfig/tsconfig.json"`。@vue/tsconfig 提供 Vue 编译必需的配置（base 里没有）：
+- `jsx: preserve` + `jsxImportSource: vue`（SFC `<script setup>` 编译依赖）
+- `verbatimModuleSyntax: true`（`<script setup>` 宏依赖）
+- `noEmit` / `noImplicitThis` / `useDefineForClassFields`
+
+若按 plan 字面改成单 `extends: base` → 丢失上述 → Vue 编译 break（很可能就是上次 session 卡住的地方）。
+
+**修正方案**（TS 5.0+ extends 数组）：
+```json
+{ "extends": ["@vue/tsconfig/tsconfig.json", "../../tsconfig.base.json"], ... }
+```
+base 在数组后位 → 覆盖 @vue/tsconfig 同名值；冲突项仅 `target`（ESNext→ES2020），但 `noEmit: true` + `lib: ESNext` 下对 type-check 无影响。mobile 的 `lib`/`paths`/`types`/`sourceMap`/`vueCompilerOptions`/`include` 全保留（mobile 的 `lib: [ESNext, DOM, DOM.Iterable]` 覆盖 base 的 `[ES2020, DOM]`，符合 mobile 现状）。
+
+### Gap 2: 前置结论 #1 "alova 无实际使用" 判断有误（待 Task 8 复核）
+
+plan line 18 前置结论："alova 无实际使用（grep 确认只出现在 generated auto-imports.d.ts）→ 风险 #13 解除"。
+
+**实际**：`apps/mobile/package.json` dependencies 含 3 个 alova 包是真实依赖（install 会装）：
+- `@alova/adapter-uniapp: ^2.0.14`
+- `@alova/shared: ^1.3.2`
+- `alova: ^3.3.4`
+
+plan 的 grep 结论可能只搜了 src/ 没搜 package.json，或漏判 `auto-imports.d.ts` 是 vite.config.ts 配了 alova auto-import 生成的（意味着间接使用）。
+
+**影响**：不阻塞 Task 2 install（alova 包正常装）。但"风险 #13 解除"前提有误 —— Task 8 需复核：若 video adapter / composable 实际用了 alova，shared 包 dependencies 要加 alova，且 desktop 侧也要装。Task 6 搬 video 时 grep `from 'alova` / `@alova` 确认。
+
+### Gap 3: pnpm-workspace.yaml `apps/*` 圈入未改造的 desktop 导致 install 卡死（已修正）
+
+plan Task 2 Step 1 的 `pnpm-workspace.yaml` 用 `apps/*` glob。但 `apps/desktop/` 已存在并 tracked（commit `73a50f8` 早于 monorepo plan）。workspace 一圈，pnpm install 装桌面端全部依赖，其中 `electron ^40.0.0` 的 postinstall `node install.js` 从 **GitHub CDN 下载 Electron 二进制**（macOS ~90MB+），国内网络下挂 10+ 分钟无进展 —— **就是上次 session 卡住、不得不重启的根因**。
+
+附带问题：desktop pinia 还是 `^2.3.1`（mobile Task 1 已升 `^3.0.4`），workspace 下会触发 peerDep 冲突 warning（plan 风险 #12 只覆盖 mobile 侧，没覆盖 desktop）。
+
+**修正**：Task 2-6 阶段 `pnpm-workspace.yaml` 只 glob `apps/mobile`：
+```yaml
+packages:
+  - "apps/mobile"  # Task 7 改造完改回 "apps/*"
+  - "packages/*"
+```
+Task 7 desktop 改造（pinia 升 3 + 加 `@zplayer/shared` dep + 改 import + uni-global 注入）完成后再改回 `apps/*`。
+
+**附带清理**：删陈旧根 `pnpm-lock.yaml`（mobile 在根目录时的单仓 lockfile，`importers: { .: ... }` 无 `apps/mobile` importer，workspace 下必须重生成）。
+
+**Task 7 前置补丁**（Task 7 Step 1 之前加一步）：把 `pnpm-workspace.yaml` 改回 `apps/*`，否则 desktop 不进 workspace，turbo 不识别 `--filter=zplayer`。
+
+### Gap 4: Task 1 误加 fast-xml-builder + xml-naming dead dependency（已清理）
+
+Task 2 Step 8 `pnpm dev:h5` 验证时，esbuild 预构建报 ERROR：`No matching export in "xml-naming/src/index.js" for import "createValidator"`（`fast-xml-builder` import `xml-naming` 的 `createValidator`，但 `xml-naming@0.1.0` 没这个 export）。该 ERROR 让 vite dev server 虽 `ready in 2059ms` 但最终 `exit 1` 退出，dev server 不稳定。
+
+**根因**：Task 1 commit `d08ac37` 同时往 `apps/mobile/package.json` 加了 `fast-xml-builder: ^1.0.0` + `xml-naming: ^0.1.0`，但：
+- `grep -rln fast-xml-builder apps/mobile`（含 vite.config / auto-imports / .d.ts）**零引用**
+- mobile 真正用的是 `fast-xml-parser: ^5.8.0`（在 `src/adapters/t0-xml.ts`，XML **解析**器），跟 `fast-xml-builder`（XML **构建**器）是完全不同的包
+- 旧 `pnpm-lock.yaml` 锁的也是 `xml-naming@0.1.0`，**不是删 lockfile 引入的回归**，是 Task 1 起就存在的 dead dependency
+- 推测：Task 1 想加 `fast-xml-parser` 时手滑连 `fast-xml-builder` + 其依赖 `xml-naming` 一起加了
+
+**清理**：Task 2 Step 8 从 `apps/mobile/package.json` 的 dependencies 删 `fast-xml-builder` + `xml-naming`，`pnpm install` 后 dev server 稳定。
+
+**Task 1 复核教训**：迁移类 commit（`git mv`）后应 grep 验证所有 dependencies 都有 src 引用，避免误加 dead dependency 混进 lockfile。
