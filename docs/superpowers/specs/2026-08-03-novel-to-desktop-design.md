@@ -32,9 +32,9 @@ apps/mobile/src/composables/      →   + index.ts barrel                ←   a
 
 | 层 | 内容 | 依赖 |
 |---|---|---|
-| `@zplayer/shared/novel` | 4 site adapter + 2 rules + types/match/rule-types/utils + 5 stores + 4 composables/纯函数 | `node-html-parser`、`pinia`、`vue`、`@zplayer/shared/core` |
+| `@zplayer/shared/novel` | 4 site adapter + factory + 2 rules + types/match/rule-types/utils + 5 stores + 4 composables/纯函数 | `node-html-parser`、`pinia`、`vue`、`@zplayer/shared/core` |
 | `apps/mobile` | 5 个页面（改 import 路径） | `@zplayer/shared/novel` |
-| `apps/desktop` | 6 个 Naive UI views + reader composable + 书卡组件 | `@zplayer/shared/novel` + Naive UI |
+| `apps/desktop` | 7 个 Naive UI views + reader composable + 书卡组件 | `@zplayer/shared/novel` + Naive UI |
 
 **shared 不包含**：uni 组件、uni lifecycle、rpx、条件编译、renderjs、临时 localStorage IPC。
 
@@ -62,11 +62,17 @@ apps/mobile/src/composables/      →   + index.ts barrel                ←   a
 
 ## 3. Adapters + Composables 搬迁清单
 
-**搬到 shared（10 个）**：`types.ts`、`rule-types.ts`、`match.ts`、`utils.ts`、`rules/dingdian.ts`、`rules/index.ts`、`sites/rule-based.ts`、`sites/fsshu.ts`、`sites/biquge345.ts`、`sites/quarkrank.ts`
+**搬到 shared（11 个）**：`types.ts`、`rule-types.ts`、`match.ts`、`utils.ts`、`factory.ts`、`rules/dingdian.ts`、`rules/index.ts`、`sites/rule-based.ts`、`sites/fsshu.ts`、`sites/biquge345.ts`、`sites/quarkrank.ts`
 
-**不搬（2 个）**：`sites/aaatxt.ts`（502 disabled）、`sites/biquge22.ts`（502 disabled + 依赖旧 coupling）。留 mobile 源文件。
+**factory.ts 迁移处理**：
+- 剥离 `aaatxt` / `biquge22` 注册（已 disabled，断引用风险）
+- 读取自定义规则从 `uni.getStorageSync('novel-source')` 改为直接 import `useNovelSourceStore`（shared 内 Pinia store，避开 desktop storage shim 的 JSON 双重解析问题）
+
+**不搬（2 个，删除）**：`sites/aaatxt.ts`（502 disabled）、`sites/biquge22.ts`（502 disabled + 依赖旧 coupling）。factory 剥离注册后成为无引用死代码，删除（git 历史可恢复）。
 
 **搬到 shared composables（4 个）**：`useNovel.ts`、`useNovelRanking.ts`（含 3 项修复）、`novel-reader-engine.ts`、`utils/novel-resolve-cache.ts`
+
+**`novel-resolve-cache.ts` 存储抽象**：当前用 `uni.getStorageSync`，shared 不能依赖 uni。改为：shared 只保留 `ResolveCache` 接口 + `localStorageResolveCache`（desktop/H5 用）；mobile 页面调用 `loadRanking` 时经已有的 `LoadRankingOptions.cache` 注入 uni 后端缓存（该注入点已存在）。
 
 **新增 shared 工具**：`utils/concurrency.ts`（`parallelWithLimit`）
 
@@ -74,7 +80,7 @@ apps/mobile/src/composables/      →   + index.ts barrel                ←   a
 
 ## 4. Desktop UI 结构
 
-6 个 views（`views/novel/`）：
+7 个 views（`views/novel/`）：
 
 | 路由 | 组件 | 说明 |
 |---|---|---|
@@ -142,11 +148,11 @@ if (contentType === 'application/x-www-form-urlencoded') {
 
 | 步骤 | 内容 |
 |---|---|
-| 1. 建 shared/novel 骨架 | 搬 adapters + composables + stores + `utils/concurrency.ts` + barrel + exports |
-| 2. desktop 依赖 | package.json 加 `node-html-parser`；`FetchHttpClient` 加 form 支持 |
-| 3. mobile 改 import | novel 5 页面 + composables 改走 `@zplayer/shared/novel`；删 mobile 源文件 |
-| 4. desktop views | 写 6 个 novel views + useNovelReader + 书卡组件 |
-| 5. shell 集成 | router 6 条 + Sidebar 分组 + KeepAlive + App.vue |
+| 1. 建 shared/novel 骨架 | 搬 adapters（含 factory，剥离 aaatxt/biquge22）+ composables + stores + `utils/concurrency.ts` + barrel + exports |
+| 2. shared 依赖 | `packages/shared/package.json` 加 `node-html-parser`（parser 用 shared 里，desktop 无需直接依赖）；desktop `FetchHttpClient` 加 form 支持 |
+| 3. mobile 改 import | novel 5 页面 + composables 改走 `@zplayer/shared/novel`；删 mobile 源文件 + aaatxt/biquge22 |
+| 4. desktop views | 写 7 个 novel views + useNovelReader + 书卡组件 |
+| 5. shell 集成 | router 7 条 + Sidebar 分组 + KeepAlive + App.vue |
 | 6. bug 修复 | useNovelAdapter 默认值 + resolveBookSources 去重键 |
 | 7. 收尾验证 | 修 Task 10 类问题 + type-check + build:shared + desktop dev 跑通 + vitest |
 
@@ -159,7 +165,9 @@ if (contentType === 'application/x-www-form-urlencoded') {
 3. **Q5** `useNovelAdapter()` 默认 `biquge22`（已 disabled）→ 改第一个 search-capable
 4. **Q8** `parallelWithLimit` 静态循环依赖 → 抽到 `utils/concurrency.ts`
 5. **Q9** `novel-source` 需显式 vue import（shared 无 auto-import）
-6. mobile 5 页面保留，desktop 6 views 全新实现
+6. mobile 5 页面保留，desktop 7 views 全新实现
+7. `factory.ts` 剥离 disabled 的 aaatxt/biquge22 注册 + 改读 useNovelSourceStore
+8. `novel-resolve-cache` 存储注入（LoadRankingOptions.cache）
 
 ---
 
