@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NSelect, NSpin, NEmpty, NPopover, useMessage } from 'naive-ui'
 import {
   useNovelBookmarkStore, useNovelSettingStore, READER_THEMES, FONT_SIZE_OPTIONS, LINE_HEIGHT_OPTIONS,
+  type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { useNovelReader } from '../../composables/useNovelReader'
 
@@ -17,10 +18,13 @@ const site = String(route.query.site || '')
 const bookId = String(route.query.bookId || '')
 const initialChapter = String(route.query.chapterId || '')
 const initialPidx = Number(route.query.pidx ?? -1)
+const routeTitle = String(route.query.title || '')
+const routeAuthor = String(route.query.author || '')
+const hint: BookLookupHint | undefined = routeTitle ? { title: routeTitle, author: routeAuthor } : undefined
 
 // 解构出顶层 ref，模板才能自动解包（reader 是普通对象，不解构则 reader.chapter.title 是 undefined）
-const reader = useNovelReader(site, bookId)
-const { loading, chapter, content, error, container, openChapter, onScroll, prevChapter, nextChapter, splitParagraphs } = reader
+const reader = useNovelReader(site, bookId, hint)
+const { loading, chapter, content, error, container, openChapter, onScroll, prevChapter, nextChapter, splitParagraphs, originalSite, originalBookId } = reader
 
 const showBookmarks = ref(false)
 const paragraphs = computed(() => splitParagraphs(content.value))
@@ -53,7 +57,7 @@ function addBookmark() {
   const paras = paragraphs.value
   const pidx = paras.length ? Math.max(0, Math.min(paras.length - 1, Math.floor((mid / (el.scrollHeight || 1)) * paras.length))) : 0
   bookmarkStore.addBookmark({
-    site, bookId,
+    site: originalSite, bookId: originalBookId,
     chapterId: chapter.value.id,
     chapterTitle: chapter.value.title,
     paragraphIndex: pidx,
@@ -63,7 +67,7 @@ function addBookmark() {
 }
 
 function jumpToBookmark(b: any) {
-  router.push({ path: '/novel/reader', query: { site, bookId, chapterId: b.chapterId, pidx: b.paragraphIndex } })
+  router.push({ path: '/novel/reader', query: { site: originalSite, bookId: originalBookId, chapterId: b.chapterId, pidx: b.paragraphIndex } })
   showBookmarks.value = false
 }
 
@@ -98,11 +102,11 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
         <n-button size="tiny" @click="addBookmark">加书签</n-button>
         <n-popover v-model:show="showBookmarks" trigger="click" placement="bottom">
           <template #trigger>
-            <n-button size="tiny">书签（{{ bookmarkStore.bookmarksOfBook(site, bookId).length }}）</n-button>
+            <n-button size="tiny">书签（{{ bookmarkStore.bookmarksOfBook(originalSite, originalBookId).length }}）</n-button>
           </template>
           <div class="bookmark-list">
             <div
-              v-for="b in bookmarkStore.bookmarksOfBook(site, bookId)"
+              v-for="b in bookmarkStore.bookmarksOfBook(originalSite, originalBookId)"
               :key="`${b.chapterId}:${b.paragraphIndex}`"
               class="bookmark-item"
               @click="jumpToBookmark(b)"
@@ -110,7 +114,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
               <div class="bookmark-chapter">{{ b.chapterTitle }}</div>
               <div class="bookmark-excerpt">{{ b.excerpt }}…</div>
             </div>
-            <div v-if="!bookmarkStore.bookmarksOfBook(site, bookId).length" class="bookmark-empty">暂无书签</div>
+            <div v-if="!bookmarkStore.bookmarksOfBook(originalSite, originalBookId).length" class="bookmark-empty">暂无书签</div>
           </div>
         </n-popover>
       </div>

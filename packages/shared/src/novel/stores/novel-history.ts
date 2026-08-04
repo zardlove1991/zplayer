@@ -142,6 +142,65 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     history.value = history.value.filter(h => h.id !== id)
   }
 
+  /**
+   * 用户主动换源后，把 history 记录从旧 key (oldSite:oldBookId) 迁移到新 key。
+   * 保留 chapterProgressMap，只改 site / bookId / title / author 字段。
+   * 如果新 key 已有记录则合并 chapterProgressMap（新值覆盖旧值）。
+   */
+  function migrateRecord(
+    oldSite: string,
+    oldBookId: string,
+    newSite: string,
+    newBookId: string,
+    meta: { title: string, author: string },
+  ): void {
+    const oldId = makeId(oldSite, oldBookId)
+    const oldItem = history.value.find(h => h.id === oldId)
+    if (!oldItem) return // 幂等：旧记录不存在，不创建新 key
+
+    const newId = makeId(newSite, newBookId)
+    const newExisting = history.value.find(h => h.id === newId)
+
+    // 浅合并 chapterProgressMap（新值覆盖旧值同 key）
+    const mergedMap = newExisting
+      ? { ...newExisting.chapterProgressMap, ...oldItem.chapterProgressMap }
+      : { ...oldItem.chapterProgressMap }
+
+    // 删旧记录
+    history.value = history.value.filter(h => h.id !== oldId)
+
+    // upsert 到新 key
+    if (newExisting) {
+      // 已存在：合并 progress map + 改 meta，移到最前
+      history.value = history.value.filter(h => h.id !== newId)
+      history.value.unshift({
+        ...newExisting,
+        title: meta.title,
+        author: meta.author,
+        chapterProgressMap: mergedMap,
+        updatedAt: Date.now(),
+      })
+    }
+    else {
+      // 不存在：新建记录
+      history.value.unshift({
+        ...oldItem,
+        id: newId,
+        site: newSite,
+        bookId: newBookId,
+        title: meta.title,
+        author: meta.author,
+        chapterProgressMap: mergedMap,
+        updatedAt: Date.now(),
+      })
+    }
+
+    // Cap length
+    if (history.value.length > MAX_HISTORY) {
+      history.value.splice(MAX_HISTORY)
+    }
+  }
+
   function clearHistory(): void {
     history.value = []
   }
@@ -155,6 +214,7 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     getChapterProgress,
     getChapterScrollTop,
     removeHistory,
+    migrateRecord,
     clearHistory,
   }
 }, {

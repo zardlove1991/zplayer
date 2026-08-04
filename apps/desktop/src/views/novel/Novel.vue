@@ -33,7 +33,7 @@ async function load() {
 function openBook(book: RankBook) {
   const r = book.resolved
   if (r) {
-    router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId } })
+    router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
   }
 }
 

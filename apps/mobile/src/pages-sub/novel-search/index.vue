@@ -101,6 +101,8 @@ function goDetail(result: MergedSearchResult) {
   const params = [
     `site=${result.preferredSite}`,
     `bookId=${encodeURIComponent(result.primary.bookId)}`,
+    `title=${encodeURIComponent(result.title || '')}`,
+    `author=${encodeURIComponent(result.author || '')}`,
   ].join('&')
   uni.navigateTo({ url: `/pages-sub/novel-detail/index?${params}` })
 }

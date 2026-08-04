@@ -2,14 +2,16 @@
  * Novel composable — wraps novel adapters for page consumption.
  *
  * Provides:
+ *   - lookupBook: fetch book with cross-source fallback (new, replaces getNovelBookDetail for entry points)
+ *   - getNovelBookDetail: fetch book detail from a specific site (legacy, no fallback)
  *   - aggregatedSearch: search across all registered adapters, merge by title+author
- *   - getNovelBookDetail: fetch book detail with chapter list from a specific site
  *   - getNovelChapterContent: fetch chapter text from a specific site
  *   - useNovelAdapter: get raw adapter for advanced usage (rankings, categories, etc.)
  */
 import { getAllNovelAdapters, getNovelAdapter, getSearchableNovelAdapters } from '../adapters/factory'
 import { novelMergeKey } from '../adapters/match'
 import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
+import { resolveBookSources } from './useNovelRanking'
 
 // ─── merged search result (for aggregated cross-site search) ────────
 
@@ -31,15 +33,105 @@ export interface MergedSearchResult {
   sourceCount: number
 }
 
+// ─── lookupBook types（小说换源兜底） ─────────────────────
+
+/** lookupBook 返回值 */
+export interface BookLookupResult {
+  /** 实际抓到的 book（章节列表是 resolvedSite 的） */
+  book: NovelBook
+  /** 原请求 site（URL query 里的，用于 store 比对） */
+  requestedSite: string
+  /** 实际命中 site（== requestedSite 表示没换源） */
+  resolvedSite: string
+  /** 是否发生过换源（组件按需 toast） */
+  switched: boolean
+}
+
+/** lookupBook 所需的 hint —— 来自 URL query 的 title/author */
+export interface BookLookupHint {
+  title: string
+  author: string
+}
+
 // ─── adapter lookup ─────────────────────────────────────────
 
+/** 测试注入：覆盖 adapter 查找（Set 前为 undefined，走生产路径）。ESM export let 只读，用 setter 改。 */
+export let __adapterMapOverride: Map<string, INovelAdapter> | undefined
+export let __resolveSourcesOverride: ((title: string, author: string) => Promise<NovelSearchResult[]>) | undefined
+
+export function __setTestAdapters(
+  map: Map<string, INovelAdapter>,
+  resolveSources?: (title: string, author: string) => Promise<NovelSearchResult[]>,
+): void {
+  __adapterMapOverride = map
+  __resolveSourcesOverride = resolveSources
+}
+
 function requireAdapter(site: string): INovelAdapter {
-  const adapter = getNovelAdapter(site)
+  const adapter = __adapterMapOverride?.get(site) ?? getNovelAdapter(site)
   if (!adapter) throw new Error(`未找到站点适配器: ${site}`)
   return adapter
 }
 
 // ─── public API ─────────────────────────────────────────────
+
+/**
+ * 带 fallback 的取书：先试原 site，失败时按 title+author 跨源搜索等价书。
+ *
+ * 失败链路：
+ *   - 原 site 抛错 + 无 hint → 直接 throw（上层走全失败兜底）
+ *   - 原 site 抛错 + 有 hint + fallback 全 0 命中 → throw
+ *   - 原 site 抛错 + 有 hint + fallback ≥1 命中 → 返回 switched=true
+ *
+ * 快乐路径（原 site 成功）不做额外缓存（mobile 无此需求；desktop 在调用层包 novel-book-cache）。
+ *
+ * 不做的事：
+ *   - 不缓存"原 site 不健康"
+ *   - 不重试原 site（adapter 内 withRetry 已处理）
+ *   - 不做章节级 fallback（章节 ID 跨源不通用）
+ */
+export async function lookupBook(
+  site: string,
+  bookId: string,
+  hint?: BookLookupHint,
+): Promise<BookLookupResult> {
+  // 1. 先试原 site（快乐路径）
+  try {
+    const adapter = requireAdapter(site)
+    if (!adapter.getBookDetail) throw new Error(`站点 ${site} 不支持详情查询`)
+    const book = await adapter.getBookDetail(bookId)
+    return { book, requestedSite: site, resolvedSite: site, switched: false }
+  }
+  catch (e) {
+    if (!hint) throw e // 无 hint 直接抛，上层走全失败兜底
+  }
+
+  // 2. 原 site 失败 + 有 hint → 调用 resolveBookSources 跨源搜索
+  //    resolveBookSources 内部：并发搜索 → pickBestMatch → 去重排序 → 7 天缓存
+  const resolve = __resolveSourcesOverride ?? resolveBookSources
+  const sources = await resolve(hint.title, hint.author)
+  // 排除原 site（避免同源重试）
+  const fallbackSources = sources.filter(s => s.site !== site)
+
+  if (!fallbackSources.length) {
+    throw new Error(`所有源均不可用：${site} 失败，fallback 0 命中`)
+  }
+
+  // 3. 取第一个候选拉详情
+  const best = fallbackSources[0]
+  const adapter = requireAdapter(best.site)
+  if (!adapter.getBookDetail) {
+    throw new Error(`fallback 源 ${best.site} 不支持详情查询`)
+  }
+  const book = await adapter.getBookDetail(best.bookId)
+
+  return {
+    book,
+    requestedSite: site,
+    resolvedSite: best.site,
+    switched: true,
+  }
+}
 
 /**
  * Search across all registered novel adapters and merge results by (title, author).
@@ -147,7 +239,7 @@ export async function preloadNovelAllChapters(site: string, bookId: string): Pro
   return adapter.preloadAllChapters(bookId)
 }
 
-/** 取 raw adapter。默认取第一个已注册的 search-capable adapter（不再指向已下线的 biquge22）。 */
+/** 取 raw adapter。默认取第一个已注册的 search-capable adapter。 */
 export function useNovelAdapter(site?: string): INovelAdapter {
   const key = site ?? getSearchableNovelAdapters()[0]?.key
   if (!key) throw new Error('没有可用的小说适配器')

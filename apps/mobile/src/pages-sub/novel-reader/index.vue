@@ -14,10 +14,10 @@
  */
 import {
   paginate, setCharWidths, type Page, type Bookmark,
-  getNovelBookDetail, getNovelChapterContent, type MergedSearchResult,
+  getNovelBookDetail, lookupBook, getNovelChapterContent, type MergedSearchResult,
   resolveBookSources,
   normalizeNovelKey, novelMergeKey,
-  type NovelBook, type NovelSearchResult,
+  type NovelBook, type NovelSearchResult, type BookLookupHint,
   useNovelHistoryStore, useNovelBookshelfStore,
   useNovelSettingStore, type ReaderTheme, type TurnPageType,
 } from '@zplayer/shared/novel'
@@ -45,8 +45,13 @@ const screenHeight = sysInfo.windowHeight || sysInfo.screenHeight || 667
 
 const site = ref('')
 const bookId = ref('')
+/** 原路由参数快照（store 比对/写入用，换源后 site/bookId ref 会变但 store key 不变） */
+const routeOptsSite = ref('')
+const routeOptsBookId = ref('')
 const startChapterIndex = ref(0)
 const startPageIndex = ref(0)
+/** hint 用于 lookupBook fallback */
+const routeHint = ref<BookLookupHint | undefined>(undefined)
 
 // ─── Book data ──────────────────────────────────────────────
 
@@ -119,11 +124,22 @@ async function switchSource(newSite: string, newBookId: string) {
 
   try {
     uni.showLoading({ title: '切换中...' })
+    // 用户主动换源不走 fallback
     const newBook = await getNovelBookDetail(newSite, newBookId)
     if (!newBook.chapters.length) {
       uni.showToast({ title: '该源无章节', icon: 'none' })
       return
     }
+
+    // 迁移 history 记录：旧 key → 新 key
+    historyStore.migrateRecord(
+      routeOptsSite.value, routeOptsBookId.value,
+      newSite, newBookId,
+      { title: newBook.title, author: newBook.author },
+    )
+    // 更新 routeOpts 同步到新源（此后 store 写新 key）
+    routeOptsSite.value = newSite
+    routeOptsBookId.value = newBookId
 
     // 按标题匹配当前章节
     const currentTitle = book.value?.chapters[currentChapterIndex.value]?.title || ''
@@ -213,7 +229,7 @@ const isBookmarked = computed(() =>
 )
 
 function getBookmarkKey(): string {
-  return `__novel_marks_${site.value}_${bookId.value}`
+  return `__novel_marks_${routeOptsSite.value}_${routeOptsBookId.value}`
 }
 
 // ─── Reader themes ──────────────────────────────────────────
@@ -340,8 +356,15 @@ async function loadBook() {
 
   site.value = opts?.site || ''
   bookId.value = opts?.bookId || ''
+  // 快照原路由参数（换源后 site/bookId ref 会变，store 比对/写入必须用原值）
+  routeOptsSite.value = site.value
+  routeOptsBookId.value = bookId.value
   startChapterIndex.value = Number(opts?.chapter || '0')
   startPageIndex.value = Number(opts?.page || '0')
+
+  const hintTitle = opts?.title ? decodeURIComponent(String(opts.title)) : ''
+  const hintAuthor = opts?.author ? decodeURIComponent(String(opts.author)) : ''
+  routeHint.value = hintTitle ? { title: hintTitle, author: hintAuthor } : undefined
 
   if (!site.value || !bookId.value) {
     uni.showToast({ title: '参数错误', icon: 'none' })
@@ -350,10 +373,24 @@ async function loadBook() {
 
   loading.value = true
   try {
-    book.value = await getNovelBookDetail(site.value, bookId.value)
+    const { book: data, switched } = await lookupBook(site.value, bookId.value, routeHint.value)
+    book.value = data
+    if (switched) {
+      uni.showToast({ title: '原源不可用，已自动换源', icon: 'none' })
+      site.value = data.site
+      bookId.value = data.bookId
+    }
     loadBookmarks()
     await measureTextHeight()
-    await loadChapter(startChapterIndex.value, startPageIndex.value)
+    // 章节进度：优先用 store（routeOpts key），换源后可能越界 → 兜底最后一章
+    const last = historyStore.getLastChapter(routeOptsSite.value, routeOptsBookId.value)
+    let targetChapter = startChapterIndex.value
+    if (last) {
+      targetChapter = last.chapterIndex >= data.chapters.length
+        ? Math.max(0, data.chapters.length - 1)
+        : last.chapterIndex
+    }
+    await loadChapter(targetChapter, startPageIndex.value)
   }
   catch (e: any) {
     uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
@@ -652,9 +689,10 @@ function onTouchEnd() {
 
 function saveProgress() {
   if (!book.value) return
+  // 使用原路由 key 写 store（自动 fallback 换源后 store key 不变）
   historyStore.upsert({
-    site: book.value.site,
-    bookId: book.value.bookId,
+    site: routeOptsSite.value,
+    bookId: routeOptsBookId.value,
     title: book.value.title,
     author: book.value.author,
     description: book.value.description,
@@ -686,23 +724,24 @@ function goBack() {
 
 function goToCatalog() {
   if (!book.value) return
-  // 目录页不自己拉章节，而是从该临时缓存读（读完即删），由打开方写入。
-  // 详情页有写、阅读器这里之前漏了 → 从阅读器进目录会是空的。
   uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
   const params = [
     `site=${site.value}`,
     `bookId=${encodeURIComponent(bookId.value)}`,
     `chapter=${currentChapterIndex.value}`,
     `page=${currentPageIndex.value}`,
+    `title=${encodeURIComponent(book.value.title || '')}`,
+    `author=${encodeURIComponent(book.value.author || '')}`,
   ].join('&')
   uni.navigateTo({ url: `/pages-sub/novel-catalog/index?${params}` })
 }
 
 function toggleShelf() {
   if (!book.value) return
+  // 使用原路由 key 写 store
   bookshelfStore.toggleBookmark({
-    site: book.value.site,
-    bookId: book.value.bookId,
+    site: routeOptsSite.value,
+    bookId: routeOptsBookId.value,
     title: book.value.title,
     author: book.value.author,
     description: book.value.description,
@@ -713,7 +752,7 @@ function toggleShelf() {
 }
 
 const isInShelf = computed(() =>
-  book.value ? bookshelfStore.isBookmarked(book.value.site, book.value.bookId) : false,
+  bookshelfStore.isBookmarked(routeOptsSite.value, routeOptsBookId.value),
 )
 
 // ─── Display helpers ────────────────────────────────────────

@@ -3,8 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NSpin, NButton, NDropdown, NEmpty, useMessage } from 'naive-ui'
 import {
-  getNovelAdapter, resolveBookSources, useNovelBookshelfStore, useNovelHistoryStore,
-  type NovelBook,
+  getNovelAdapter, resolveBookSources, lookupBook, useNovelBookshelfStore, useNovelHistoryStore,
+  type NovelBook, type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { loadBook } from '../../composables/novel-book-cache'
 
@@ -14,21 +14,36 @@ const message = useMessage()
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
 
-const site = String(route.query.site || '')
-const bookId = String(route.query.bookId || '')
+// 原路由参数（不变，store 比对用）
+const routeSite = String(route.query.site || '')
+const routeBookId = String(route.query.bookId || '')
+const routeTitle = String(route.query.title || '')
+const routeAuthor = String(route.query.author || '')
+
+// 当前源（可随换源变化，章节抓取用）
+const currentSite = ref(routeSite)
+const currentBookId = ref(routeBookId)
 
 const book = ref<NovelBook | null>(null)
 const loading = ref(true)
 const sourceOptions = ref<Array<{ label: string, key: string }>>([])
-const currentSite = ref(site)
+const fallbackTitle = ref(routeTitle)
 
 async function load() {
   loading.value = true
   try {
-    book.value = await loadBook(currentSite.value, bookId)
+    const hint: BookLookupHint | undefined = routeTitle ? { title: routeTitle, author: routeAuthor } : undefined
+    const { book: data, switched, resolvedSite } = await lookupBook(currentSite.value, currentBookId.value, hint)
+    book.value = data
+    if (switched) {
+      message.info(`原源不可用，已从 ${getNovelAdapter(resolvedSite)?.name || resolvedSite} 打开`)
+      currentSite.value = data.site
+      currentBookId.value = data.bookId
+    }
   }
   catch (e: any) {
     message.error(`加载详情失败：${e?.message || e}`)
+    if (routeTitle && !fallbackTitle.value) fallbackTitle.value = routeTitle
   }
   finally {
     loading.value = false
@@ -48,16 +63,27 @@ async function refreshSources() {
 
 function onSwitchSource(key: string | number) {
   currentSite.value = String(key)
-  load()
+  // 用户主动换源不走 fallback——直接用 loadBook (缓存的 getNovelBookDetail)
+  loading.value = true
+  loadBook(currentSite.value, currentBookId.value)
+    .then((data) => {
+      book.value = data
+      loading.value = false
+    })
+    .catch((e: any) => {
+      message.error(`换源失败：${e?.message || e}`)
+      loading.value = false
+    })
 }
 
-const isShelf = computed(() => bookshelfStore.isBookmarked(currentSite.value, bookId))
+// store 比对用原路由 key
+const isShelf = computed(() => bookshelfStore.isBookmarked(routeSite, routeBookId))
 
 function toggleShelf() {
   if (!book.value) return
   bookshelfStore.toggleBookmark({
-    site: currentSite.value,
-    bookId,
+    site: routeSite,
+    bookId: routeBookId,
     title: book.value.title,
     author: book.value.author,
     description: book.value.description,
@@ -68,13 +94,20 @@ function toggleShelf() {
 }
 
 function openCatalog() {
-  router.push({ path: '/novel/catalog', query: { site: currentSite.value, bookId } })
+  router.push({ path: '/novel/catalog', query: { site: currentSite.value, bookId: currentBookId.value } })
 }
 
 function startRead(chapterId = '') {
-  const target = chapterId || historyStore.getLastChapter(currentSite.value, bookId)?.chapterId || book.value?.chapters[0]?.id || ''
-  router.push({ path: '/novel/reader', query: { site: currentSite.value, bookId, chapterId: target } })
+  const target = chapterId || historyStore.getLastChapter(routeSite, routeBookId)?.chapterId || book.value?.chapters[0]?.id || ''
+  const b = book.value
+  router.push({ path: '/novel/reader', query: { site: routeSite, bookId: routeBookId, chapterId: target, title: b?.title || '', author: b?.author || '' } })
 }
+
+function goToFallbackSearch() {
+  router.push({ path: '/novel/search', query: { q: fallbackTitle.value } })
+}
+
+const showFallback = computed(() => !loading.value && !book.value && !!fallbackTitle.value)
 
 onMounted(async () => {
   await load()
@@ -85,7 +118,12 @@ onMounted(async () => {
 <template>
   <div class="page">
     <n-spin :show="loading">
-      <n-empty v-if="!book && !loading" description="加载失败" />
+      <n-empty v-if="!book && !loading && !showFallback" description="加载失败" />
+      <!-- 全失败兜底 -->
+      <div v-if="showFallback" class="fallback">
+        <n-empty description="《{{ fallbackTitle }}》暂时无法加载" />
+        <n-button type="primary" @click="goToFallbackSearch">在其他源搜索</n-button>
+      </div>
       <div v-else-if="book" class="detail">
         <div class="detail-head">
           <img v-if="book.coverUrl" :src="book.coverUrl" class="detail-cover" />

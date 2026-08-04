@@ -13,8 +13,8 @@ const sourceStore = useNovelSourceStore()
 const showImport = ref(false)
 const importText = ref('')
 
-function openBook(site: string, bookId: string) {
-  router.push({ path: '/novel/detail', query: { site, bookId } })
+function openBook(item: any) {
+  router.push({ path: '/novel/detail', query: { site: item.site, bookId: item.bookId, title: item.title || '', author: item.author || '' } })
 }
 
 function removeBook(item: any) {
@@ -58,7 +58,7 @@ function doImport() {
         v-for="b in bookshelfStore.books"
         :key="b.id"
         class="shelf-item"
-        @click="openBook(b.site, b.bookId)"
+        @click="openBook(b)"
       >
         <NovelCard :cover-url="b.coverUrl" :title="b.title" :author="b.author" :latest-chapter="b.latestChapter" />
         <button class="shelf-remove" @click.stop="removeBook(b)">✕</button>

@@ -46,7 +46,7 @@ async function doSearch(kw?: string) {
 function openBook(r: MergedSearchResult) {
   const site = r.preferredSite
   const bookId = r.primary.bookId
-  router.push({ path: '/novel/detail', query: { site, bookId } })
+  router.push({ path: '/novel/detail', query: { site, bookId, title: r.title || '', author: r.author || '' } })
 }
 
 onMounted(() => {

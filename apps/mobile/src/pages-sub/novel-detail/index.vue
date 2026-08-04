@@ -14,8 +14,8 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail, preloadNovelAllChapters, getNovelAdapter } from '@zplayer/shared/novel'
-import type { NovelBook, NovelSearchResult } from '@zplayer/shared/novel'
+import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter } from '@zplayer/shared/novel'
+import type { NovelBook, NovelSearchResult, BookLookupHint } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 import { useNovelBookshelfStore, useNovelHistoryStore } from '@zplayer/shared/novel'
 
@@ -42,6 +42,10 @@ const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 const site = ref('')
 const bookId = ref('')
 
+/** 原路由参数快照（store 比对用，换源后 site/bookId ref 会变但 store key 不变） */
+const routeOptsSite = ref('')
+const routeOptsBookId = ref('')
+
 /** 榜单（夸克）透传的元数据；从别处进入时为 null */
 const rankEntry = ref<{
   title?: string
@@ -61,12 +65,12 @@ const sources = ref<NovelSearchResult[]>([])
 const showSourceSheet = ref(false)
 
 const isBookmarked = computed(() =>
-  book.value ? bookshelfStore.isBookmarked(book.value.site, book.value.bookId) : false,
+  bookshelfStore.isBookmarked(routeOptsSite.value, routeOptsBookId.value),
 )
 
 const lastReadInfo = computed(() => {
-  if (!book.value) return null
-  return historyStore.getLastChapter(book.value.site, book.value.bookId)
+  if (!routeOptsSite.value || !routeOptsBookId.value) return null
+  return historyStore.getLastChapter(routeOptsSite.value, routeOptsBookId.value)
 })
 
 const continueText = computed(() => {
@@ -102,11 +106,11 @@ const displayBook = computed(() => {
 /** 当前源的展示名（用于"来源" pill） */
 const currentSourceName = computed(() => getNovelAdapter(site.value)?.name || site.value || '')
 
-/** 换源 sheet 的 actions（当前源高亮） */
+/** 换源 sheet 的 actions（当前源高亮，用 routeOpts 比对） */
 const sourceActions = computed(() =>
   sources.value.map(s => ({
     name: getNovelAdapter(s.site)?.name || s.site,
-    color: s.site === site.value && s.bookId === bookId.value
+    color: s.site === routeOptsSite.value && s.bookId === routeOptsBookId.value
       ? 'var(--zy-accent)'
       : 'var(--zy-text)',
   })),
@@ -132,6 +136,17 @@ function loadRankEntry(): void {
   }
 }
 
+/** 全失败兜底：书名用于跳搜索 */
+const fallbackTitle = ref('')
+
+/** 全失败状态：无 book + 无 rankEntry + 不再 loading */
+const showFallback = computed(() => !loading.value && !book.value && !rankEntry.value && !!fallbackTitle.value)
+
+function goToFallbackSearch() {
+  const q = fallbackTitle.value
+  uni.navigateTo({ url: `/pages-sub/novel-search/index?keyword=${encodeURIComponent(q)}` })
+}
+
 function loadDetail() {
   const pages = getCurrentPages()
   const currentPage = pages[pages.length - 1] as any
@@ -139,24 +154,41 @@ function loadDetail() {
   // 首次进入从 URL 读；换源时 site/bookId 已被 switchSource 设置，保留
   if (!site.value) site.value = opts?.site || ''
   if (!bookId.value) bookId.value = opts?.bookId || ''
+  // 快照原路由参数（换源后 site/bookId ref 会变，但 store 比对必须用原值）
+  if (!routeOptsSite.value) routeOptsSite.value = site.value
+  if (!routeOptsBookId.value) routeOptsBookId.value = bookId.value
 
   if (!site.value || !bookId.value) {
     loading.value = false
     return
   }
 
+  // hint：URL query 里 title/author，没有则 fallback 链路开不了
+  const hintTitle = opts?.title ? decodeURIComponent(String(opts.title)) : ''
+  const hintAuthor = opts?.author ? decodeURIComponent(String(opts.author)) : ''
+  const hint: BookLookupHint | undefined = hintTitle
+    ? { title: hintTitle, author: hintAuthor }
+    : undefined
+  if (hintTitle && !fallbackTitle.value) fallbackTitle.value = hintTitle
+
   // 渐进展示 (配合首页 rankEntry 透传): 有透传元数据时立即展示 (封面/标题/简介),
   // 后台加载章节列表; 无透传 (书架/历史/搜索进入) 保持 loading 到详情加载完
   if (rankEntry.value) {
     loading.value = false
-  } else {
+  }
+  else {
     loading.value = true
   }
 
-  getNovelBookDetail(site.value, bookId.value)
-    .then((data) => {
+  lookupBook(site.value, bookId.value, hint)
+    .then(({ book: data, switched, resolvedSite }) => {
       book.value = data
       loading.value = false
+      if (switched) {
+        uni.showToast({ title: `原源不可用，已从 ${getNovelAdapter(resolvedSite)?.name || resolvedSite} 打开`, icon: 'none' })
+        site.value = data.site
+        bookId.value = data.bookId
+      }
       // 服务端硬编码分页的源 (fsshu/biquge22) 首页只给 ~100 章;
       // 后台并发预加载全部分页后, 写一次完整 storage,
       // 下次进入 catalog 直接看到完整目录
@@ -179,6 +211,8 @@ function loadDetail() {
     })
     .catch((e: any) => {
       uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
+      // 全失败兜底：标记 fallbackTitle 用于显示搜索按钮
+      if (hintTitle && !fallbackTitle.value) fallbackTitle.value = hintTitle
     })
     .finally(() => {
       loading.value = false
@@ -195,9 +229,10 @@ function toggleBookmark() {
   const b = book.value
   const d = displayBook.value
   if (!b || !d) return
+  // 使用原路由 key（routeOpts）写 store，保证换源后书架 key 一致
   bookshelfStore.toggleBookmark({
-    site: b.site,
-    bookId: b.bookId,
+    site: routeOptsSite.value || b.site,
+    bookId: routeOptsBookId.value || b.bookId,
     title: d.title,
     author: d.author,
     description: d.description,
@@ -211,11 +246,16 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
   if (!book.value) return
   const idx = chapterIndex ?? lastReadInfo.value?.chapterIndex ?? 0
   const page = pageIndex ?? lastReadInfo.value?.chapterIndex === idx ? 0 : 0
+  const b = book.value
+  const d = displayBook.value
 
   uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
 
+  // 用原路由 key 传参（reader 侧也用原 key 查历史进度），同时带 hint 给 reader fallback
+  const siteParam = routeOptsSite.value || b.site
+  const bookIdParam = routeOptsBookId.value || b.bookId
   uni.navigateTo({
-    url: `/pages-sub/novel-reader/index?site=${site.value}&bookId=${encodeURIComponent(bookId.value)}&chapter=${idx}&page=${page}`,
+    url: `/pages-sub/novel-reader/index?site=${siteParam}&bookId=${encodeURIComponent(bookIdParam)}&chapter=${idx}&page=${page}&title=${encodeURIComponent(d?.title || '')}&author=${encodeURIComponent(d?.author || '')}`,
   })
 }
 
@@ -224,8 +264,10 @@ function openCatalog() {
   uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
 
   const lastChapter = lastReadInfo.value?.chapterIndex ?? 0
+  const b = book.value
+  const d = displayBook.value
   uni.navigateTo({
-    url: `/pages-sub/novel-catalog/index?site=${site.value}&bookId=${encodeURIComponent(bookId.value)}&chapter=${lastChapter}`,
+    url: `/pages-sub/novel-catalog/index?site=${site.value}&bookId=${encodeURIComponent(bookId.value)}&chapter=${lastChapter}&title=${encodeURIComponent(d?.title || '')}&author=${encodeURIComponent(d?.author || '')}`,
   })
 }
 
@@ -245,14 +287,31 @@ function onSourceSelect({ index }: { index: number }) {
   if (src) switchSource(src)
 }
 
-/** 切换可读源：仅更新 site/bookId + 重拉章节，保留榜单元数据 */
+/** 切换可读源：仅更新 site/bookId + 重拉章节，保留榜单元数据。routeOpts 不变。 */
 function switchSource(src: NovelSearchResult) {
   showSourceSheet.value = false
   if (src.site === site.value && src.bookId === bookId.value) return
   site.value = src.site
   bookId.value = src.bookId
   book.value = null
-  loadDetail()
+  // 用户主动换源不走 fallback，直接用 getNovelBookDetail
+  loadDetailDirect()
+}
+
+/** 用户主动换源时直接用 getNovelBookDetail，不走 lookupBook fallback */
+function loadDetailDirect() {
+  if (!site.value || !bookId.value) return
+  loading.value = true
+
+  getNovelBookDetail(site.value, bookId.value)
+    .then((data) => {
+      book.value = data
+      loading.value = false
+    })
+    .catch((e: any) => {
+      uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
+      loading.value = false
+    })
 }
 
 onLoad(() => {
@@ -385,6 +444,16 @@ onLoad(() => {
         @select="onSourceSelect"
       />
     </template>
+
+    <!-- 全失败兜底：来源挂了 + fallback 无命中 -->
+    <view v-if="showFallback" class="fallback-section">
+      <wd-icon name="info-circle" size="48px" color="var(--zy-text-dim)" />
+      <text class="fallback-text">《{{ fallbackTitle }}》暂时无法加载</text>
+      <text class="fallback-hint">当前源可能已失效，试试在其他源搜索</text>
+      <view class="fallback-btn" @tap="goToFallbackSearch">
+        <text class="fallback-btn-text">在其他源搜索</text>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -681,5 +750,39 @@ onLoad(() => {
 @keyframes skel-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
+}
+
+/* Fallback */
+.fallback-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20rpx;
+  padding: 120rpx 48rpx;
+}
+
+.fallback-text {
+  font-size: 30rpx;
+  color: var(--zy-text);
+  font-weight: 600;
+}
+
+.fallback-hint {
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+  text-align: center;
+}
+
+.fallback-btn {
+  margin-top: 20rpx;
+  padding: 20rpx 60rpx;
+  background: var(--zy-accent);
+  border-radius: 40rpx;
+}
+
+.fallback-btn-text {
+  font-size: 28rpx;
+  color: #fff;
+  font-weight: 500;
 }
 </style>

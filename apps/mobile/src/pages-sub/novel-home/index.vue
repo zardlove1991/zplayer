@@ -141,7 +141,7 @@ function onRankItemClick(book: RankBook): void {
     }))
     const def = book.resolved // 默认 = resolvedSources[0]
     uni.navigateTo({
-      url: `/pages-sub/novel-detail/index?site=${def.site}&bookId=${encodeURIComponent(def.bookId)}`,
+      url: `/pages-sub/novel-detail/index?site=${def.site}&bookId=${encodeURIComponent(def.bookId)}&title=${encodeURIComponent(book.title || '')}&author=${encodeURIComponent(book.author || '')}`,
     })
   }
   else {
@@ -164,7 +164,7 @@ const shelfList = computed(() => {
 
 function goToBookDetail(item: BookshelfItem) {
   uni.navigateTo({
-    url: `/pages-sub/novel-detail/index?site=${item.site}&bookId=${encodeURIComponent(item.bookId)}`,
+    url: `/pages-sub/novel-detail/index?site=${item.site}&bookId=${encodeURIComponent(item.bookId)}&title=${encodeURIComponent(item.title || '')}&author=${encodeURIComponent(item.author || '')}`,
   })
 }
 
@@ -252,7 +252,7 @@ function exportBookshelf() {
 
 function continueReading(item: any) {
   uni.navigateTo({
-    url: `/pages-sub/novel-reader/index?site=${item.site}&bookId=${encodeURIComponent(item.bookId)}&chapter=${item.chapterIndex}`,
+    url: `/pages-sub/novel-reader/index?site=${item.site}&bookId=${encodeURIComponent(item.bookId)}&chapter=${item.chapterIndex}&title=${encodeURIComponent(item.title || '')}&author=${encodeURIComponent(item.author || '')}`,
   })
 }
 

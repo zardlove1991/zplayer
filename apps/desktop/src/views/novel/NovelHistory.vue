@@ -7,11 +7,11 @@ const router = useRouter()
 const historyStore = useNovelHistoryStore()
 
 function continueRead(item: any) {
-  router.push({ path: '/novel/reader', query: { site: item.site, bookId: item.bookId, chapterId: item.chapterId } })
+  router.push({ path: '/novel/reader', query: { site: item.site, bookId: item.bookId, chapterId: item.chapterId, title: item.title || '', author: item.author || '' } })
 }
 
 function openDetail(item: any) {
-  router.push({ path: '/novel/detail', query: { site: item.site, bookId: item.bookId } })
+  router.push({ path: '/novel/detail', query: { site: item.site, bookId: item.bookId, title: item.title || '', author: item.author || '' } })
 }
 </script>
 

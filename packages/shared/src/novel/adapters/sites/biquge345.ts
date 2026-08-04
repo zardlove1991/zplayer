@@ -1,34 +1,29 @@
 /**
- * 笔趣阁345 (biquge345.com) novel adapter — pure HTML crawling.
+ * 笔趣阁 (biquga.com) novel adapter — HTML crawling.
  *
- * 移植自 go-novel-dl/internal/site/biquge345.go，DOM 解析用 node-html-parser
- * （Go 用 golang.org/x/net/html，选择器口径一致）。
+ * biquga.com 与 biquge345 模板完全不同：
+ *   书页: https://www.biquga.com/{cid}_{bid}/
+ *   章节: https://www.biquga.com/{cid}_{bid}/{ch}.html
+ *   章节分页: https://www.biquga.com/{cid}_{bid}/{ch}_{page}.html
+ *   目录: https://www.biquga.com/{cid}_{bid}/index_{page}.html
+ *   搜索: POST /search.html (s=keyword)，基本不可用（多数查询返回"未找到"），故关闭
+ *   正文: `<script>document.writeln(qsbs.bb('base64'))` 混淆，需解码拼接
  *
- * 站点结构：
- *   搜索: POST https://www.biquge345.com/s.php  { type=articlename, s=keyword }
- *   书页: https://www.biquge345.com/book/{id}/        （含目录）
- *   章节: https://www.biquge345.com/chapter/{bookId}/{cid}.html
+ * 替代已挂的 biquge345，同作为笔趣阁系备用源。
  */
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
 import { fetchText, cleanText } from '../utils'
 
-const BASE_URL = 'https://www.biquge345.com'
+const BASE_URL = 'https://www.biquga.com'
 
-const BOOK_RE = /\/book\/(\d+)\/?$/
-const CHAPTER_RE = /\/chapter\/(\d+)\/(\d+)\.html/
+// bookId 格式：{cid}_{bid}，如 "15_15556"
+const BOOK_ID_RE = /^\d+_\d+$/
 
-/** 取元素 innerHTML，把 <br>/</p> 转成换行后再提取纯文本（保留段落分行） */
-function textWithBreaks(el: { innerHTML?: string } | null): string {
-  if (!el) return ''
-  const html = (el.innerHTML || '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n')
-    .replace(/<\/div>/gi, '\n')
-  return parse(html).textContent || ''
+function bookPath(bookId: string): string {
+  return `/${bookId}/`
 }
 
-/** 规范化为绝对 URL */
 function absUrl(href: string): string {
   if (!href) return ''
   if (href.startsWith('http')) return href
@@ -36,84 +31,60 @@ function absUrl(href: string): string {
   return `${BASE_URL}${href.startsWith('/') ? '' : '/'}${href}`
 }
 
-export class Biquge345Adapter implements INovelAdapter {
-  readonly key = 'biquge345'
-  readonly name = '笔趣阁345'
-  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: false }
+/** base64 -> UTF-8 字符串（跨平台：H5 + APP + Electron） */
+function b64Utf8(b64: string): string {
+  const binary = atob(b64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(bytes)
+  // fallback: 手动 UTF-8 解码（uni-app APP webview 可能没有 TextDecoder）
+  let r = '', i = 0
+  while (i < bytes.length) {
+    const b0 = bytes[i++]
+    let cp: number
+    if (b0 < 0x80) { cp = b0 }
+    else if ((b0 & 0xe0) === 0xc0) { cp = ((b0 & 0x1f) << 6) | (bytes[i++] & 0x3f) }
+    else if ((b0 & 0xf0) === 0xe0) { cp = ((b0 & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f) }
+    else { cp = ((b0 & 0x07) << 18) | ((bytes[i++] & 0x3f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f) }
+    r += String.fromCodePoint(cp)
+  }
+  return r
+}
 
-  async search(keyword: string): Promise<NovelSearchResult[]> {
-    keyword = keyword?.trim()
-    if (!keyword) return []
+export class BiqugaAdapter implements INovelAdapter {
+  readonly key = 'biquga'
+  readonly name = '笔趣阁'
+  // biquga 的 /search.html 几乎总是返回"未找到"，不作为搜索源
+  readonly capabilities: NovelCapabilities = { search: false, detail: true, read: true, rank: false }
 
-    // POST 表单搜索；uni.request 按 Content-Type 自动序列化 data
-    const html = await fetchText(`${BASE_URL}/s.php`, {
-      method: 'POST',
-      data: { type: 'articlename', s: keyword },
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    })
-    if (!html) return []
-
-    const root = parse(html)
-    const results: NovelSearchResult[] = []
-    const seen = new Set<string>()
-
-    // <ul class="search"><li>... 跳过 <li class="fen">（分页/分隔项）
-    for (const li of root.querySelectorAll('ul.search li')) {
-      if (li.classList.contains('fen')) continue
-      const a = li.querySelector('.name a')
-      if (!a) continue
-      const href = a.getAttribute('href') || ''
-      const m = href.match(BOOK_RE)
-      if (!m) continue
-      const bookId = m[1]
-      if (seen.has(bookId)) continue
-      seen.add(bookId)
-
-      results.push({
-        site: this.key,
-        bookId,
-        title: cleanText(a.textContent || ''),
-        author: cleanText(li.querySelector('.zuo a')?.textContent || ''),
-        coverUrl: '',
-        latestChapter: cleanText(li.querySelector('.jie a')?.textContent || ''),
-        url: `${BASE_URL}/book/${bookId}/`,
-      })
-    }
-    return results
+  async search(_keyword: string): Promise<NovelSearchResult[]> {
+    return []
   }
 
   async getBookDetail(bookId: string): Promise<NovelBook> {
     bookId = bookId?.trim().replace(/^\//, '').replace(/\/$/, '')
-    if (!bookId) throw new Error('biquge345: bookId is required')
+    if (!bookId || !BOOK_ID_RE.test(bookId)) throw new Error('biquga: bookId 格式需为 {cid}_{bid}')
 
-    const url = `${BASE_URL}/book/${bookId}/`
+    const url = `${BASE_URL}${bookPath(bookId)}`
     const html = await fetchText(url)
-    if (!html) throw new Error('biquge345: 获取详情页失败')
+    if (!html) throw new Error('biquga: 获取详情页失败')
 
     const root = parse(html)
 
-    const title = cleanText(root.querySelector('.right_border h1')?.textContent || '') || '未知书名'
-    const author = cleanText(root.querySelector('.x1 a')?.textContent || '') || '未知作者'
-    const description = cleanText(root.querySelector('.x3')?.textContent || '')
+    // 标题/作者/简介/封面/分类 从 og: meta 提取
+    const title = cleanText(root.querySelector('meta[property="og:title"]')?.getAttribute('content') || '')
+      || cleanText(root.querySelector('meta[property="og:novel:book_name"]')?.getAttribute('content') || '')
+      || '未知书名'
+    const author = cleanText(root.querySelector('meta[property="og:novel:author"]')?.getAttribute('content') || '')
+      || '未知作者'
+    const description = cleanText(root.querySelector('meta[property="og:description"]')?.getAttribute('content') || '')
+    const category = cleanText(root.querySelector('meta[property="og:novel:category"]')?.getAttribute('content') || '')
 
-    let coverUrl = root.querySelector('.zhutu img')?.getAttribute('src') || ''
-    if (coverUrl && !coverUrl.startsWith('http'))
-      coverUrl = coverUrl.startsWith('//') ? `https:${coverUrl}` : `${BASE_URL}${coverUrl}`
+    let coverUrl = root.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''
+    if (coverUrl && coverUrl.startsWith('/')) coverUrl = `${BASE_URL}${coverUrl}`
 
-    // 目录内联在书页 .info 容器里；按 /chapter/{bookId}/{cid}.html 过滤章节链接
-    const chapters: NovelChapter[] = []
-    const seen = new Set<string>()
-    for (const a of root.querySelectorAll('.info a')) {
-      const href = a.getAttribute('href') || ''
-      const m = href.match(CHAPTER_RE)
-      if (!m || m[1] !== bookId) continue
-      const cid = m[2]
-      if (seen.has(cid)) continue
-      const chTitle = cleanText(a.textContent || '')
-      if (!chTitle) continue
-      seen.add(cid)
-      chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
-    }
+    // 目录：从各分页抓取（index_1.html, index_2.html, ...）
+    const chapters = await this.fetchAllChapters(bookId, html)
 
     return {
       site: this.key,
@@ -122,29 +93,110 @@ export class Biquge345Adapter implements INovelAdapter {
       author,
       description,
       coverUrl,
-      tags: [],
+      tags: category ? [category] : [],
       sourceUrl: url,
       chapters,
+      totalPages: 1,
     }
   }
 
+  /** 后台预加载所有目录分页 */
+  async preloadAllChapters(bookId: string): Promise<NovelChapter[]> {
+    const url = `${BASE_URL}${bookPath(bookId)}`
+    const html = await fetchText(url)
+    if (!html) return []
+    return this.fetchAllChapters(bookId, html)
+  }
+
+  private async fetchAllChapters(bookId: string, firstPageHtml: string): Promise<NovelChapter[]> {
+    const chapters: NovelChapter[] = []
+    const seen = new Set<string>()
+
+    // 解析首页目录
+    const root = parse(firstPageHtml)
+    const maxPage = this.extractMaxIndexPage(root)
+
+    // 抓所有分页
+    for (let p = 1; p <= maxPage; p++) {
+      const pageHtml = p === 1 ? firstPageHtml : await fetchText(`${BASE_URL}/${bookId}/index_${p}.html`)
+      if (!pageHtml) break
+
+      const pageRoot = p === 1 ? root : parse(pageHtml)
+      // 章节链接：/{cid}_{bid}/{num}.html
+      const chapterRe = new RegExp(`/${bookId.replace(/\//g, '\\/')}/(\\d+)\\.html$`)
+
+      for (const a of pageRoot.querySelectorAll('a')) {
+        const href = a.getAttribute('href') || ''
+        const m = href.match(chapterRe)
+        if (!m) continue
+        const cid = m[1]
+        if (seen.has(cid)) continue
+        const chTitle = cleanText(a.textContent || '')
+        if (!chTitle) continue
+        seen.add(cid)
+        chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
+      }
+
+      if (p < maxPage) {
+        // 透传限流：每页间隔 100ms
+        await new Promise(r => setTimeout(r, 100))
+      }
+    }
+
+    return chapters
+  }
+
+  private extractMaxIndexPage(root: ReturnType<typeof parse>): number {
+    let max = 1
+    for (const a of root.querySelectorAll('a')) {
+      const href = a.getAttribute('href') || ''
+      const m = href.match(/index_(\d+)\.html$/)
+      if (m) {
+        const n = Number(m[1])
+        if (n > max) max = n
+      }
+    }
+    return max
+  }
+
   async getChapterContent(_bookId: string, _chapterId: string, chapterUrl?: string): Promise<string> {
-    if (!chapterUrl) throw new Error('biquge345: chapter URL is required')
+    if (!chapterUrl) throw new Error('biquga: chapter URL is required')
 
     const html = await fetchText(chapterUrl)
-    if (!html) throw new Error('biquge345: 获取章节失败')
+    if (!html) throw new Error('biquga: 获取章节失败')
 
+    // 内容在 script 里：document.writeln(qsbs.bb('base64'))
     const root = parse(html)
-    const txt = root.querySelector('#txt')
-    if (!txt) throw new Error('biquge345: 正文容器 #txt 未找到')
+    const scripts = root.querySelectorAll('script')
+    const parts: string[] = []
 
-    // cleanLooseTexts：换行切分、去空行；isBiquge345Ad：空行 / 含 biquge345 / 笔趣阁小说网
-    const lines = textWithBreaks(txt)
+    for (const s of scripts) {
+      const text = s.textContent || ''
+      // 匹配 qsbs.bb('...') 调用，提取 base64 字符串
+      const matches = text.matchAll(/qsbs\.bb\('([^']*)'\)/g)
+      for (const m of matches) {
+        try {
+          const decoded = b64Utf8(m[1])
+          // qsbs.bb 解码结果是 HTML（含 <p> 标签），提取纯文本
+          const textContent = parse(decoded).textContent || ''
+          if (textContent.trim()) parts.push(textContent.trim())
+        }
+        catch {
+          // 解码失败，跳过
+        }
+      }
+    }
+
+    if (!parts.length) throw new Error('biquga: 章节内容为空')
+
+    // 按空行分段，过滤广告行
+    const lines = parts.join('\n')
       .split('\n')
       .map(l => l.trim())
-      .filter(l => !!l && !/biquge345|笔趣阁小说网/.test(l))
+      .filter(l => !!l && !/biquga|笔趣阁小说网|请收藏.*本站/.test(l))
 
-    if (!lines.length) throw new Error('biquge345: 章节内容为空')
+      
+    if (!lines.length) throw new Error('biquga: 章节内容为空')
     return lines.join('\n')
   }
 }
