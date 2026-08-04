@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { NEmpty, NTabs, NTabPane, NSkeleton, NInfiniteScroll } from 'naive-ui'
+import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
+import PageHeader from '../components/PageHeader.vue'
+import MusicTabs from '../components/music/MusicTabs.vue'
 import { useSource } from '@zplayer/shared/video'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -30,6 +32,9 @@ const SKELETON_COUNT = 12
 const hasMore = computed(() => currentPage.value < pageCount.value)
 
 const currentTid = computed(() => activeCategory.value === REC_TAG ? '' : activeCategory.value)
+const categoryTabs = computed(() =>
+  categories.value.map(c => ({ key: c.id, label: c.name })),
+)
 
 async function loadCategories() {
   if (!currentAdapter.value) { categories.value = [{ id: REC_TAG, name: '推荐' }]; activeCategory.value = REC_TAG; return }
@@ -105,19 +110,28 @@ function goSources() {
 
 <template>
   <div class="home -no-drag h-full flex flex-col overflow-hidden">
-    <!-- 未配置源 -->
-    <n-empty v-if="!currentAdapter" description="暂无 CMS 源，请先添加" class="mt-24">
-      <template #extra>
-        <button class="btn-primary" @click="goSources">前往源管理</button>
+    <PageHeader kicker="影视中心" title="首页" description="聚合多源影片，按分类快速浏览">
+      <template #side>
+        <span class="source-badge">
+          <span class="source-dot"></span>
+          {{ siteStore.currentSite?.name || '未选择源' }}
+        </span>
       </template>
-    </n-empty>
+    </PageHeader>
+
+    <!-- 未配置源 -->
+    <div v-if="!currentAdapter" class="empty-wrap">
+      <n-empty description="暂无 CMS 源，请先添加">
+        <template #extra>
+          <button class="btn-primary" @click="goSources">前往源管理</button>
+        </template>
+      </n-empty>
+    </div>
 
     <template v-else>
       <!-- 分类 tabs -->
       <div class="category-bar flex-shrink-0">
-        <n-tabs v-model:value="activeCategory" type="bar" animated size="small">
-          <n-tab-pane v-for="cat in categories" :key="cat.id" :name="cat.id" :tab="cat.name" />
-        </n-tabs>
+        <MusicTabs :tabs="categoryTabs" v-model="activeCategory" />
       </div>
 
       <!-- 错误提示 -->
@@ -134,7 +148,7 @@ function goSources() {
       </div>
 
       <!-- 空结果 -->
-      <n-empty v-else-if="!videoList.length" description="暂无内容" class="mt-24" />
+      <n-empty v-else-if="!videoList.length" description="暂无内容" />
 
       <!-- 无限滚动海报网格（n-infinite-scroll 内部自带滚动容器） -->
       <n-infinite-scroll
@@ -160,7 +174,40 @@ function goSources() {
 
 <style scoped>
 .home {
-  padding: 20px 24px;
+  padding: 24px 28px 32px;
+}
+
+/* === 当前源 badge === */
+.source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  max-width: 260px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.source-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+  flex-shrink: 0;
+}
+
+.empty-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* === 分类 bar（sticky 钉在顶部，滚动时内容从下方穿过） === */
@@ -220,8 +267,6 @@ function goSources() {
 .loading-more :deep(.n-skeleton) {
   background: rgba(255, 255, 255, 0.06);
 }
-
-.mt-24 { margin-top: 96px; }
 
 .error-banner {
   padding: 10px 16px;

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { NIcon } from 'naive-ui'
+import { FilmOutline } from '@vicons/ionicons5'
 import type { CmsVideo } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 
@@ -17,7 +19,7 @@ function goDetail(id: string) { router.push({ path: `/detail/${id}` }) }
         :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
       >
         <div v-if="!film.pic" class="poster-empty">
-          <span class="empty-icon">🎬</span>
+          <n-icon :size="30" class="empty-icon"><FilmOutline /></n-icon>
         </div>
         <!-- hover 遮罩 + 播放按钮 -->
         <div class="poster-overlay">
@@ -82,7 +84,7 @@ function goDetail(id: string) { router.push({ path: `/detail/${id}` }) }
   justify-content: center;
   background: var(--bg-elevated);
 }
-.empty-icon { font-size: 28px; opacity: 0.2; }
+.empty-icon { opacity: 0.2; color: var(--text-secondary); }
 
 .poster-overlay {
   position: absolute;

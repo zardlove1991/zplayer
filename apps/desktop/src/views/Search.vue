@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NInput, NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
+import { NInput, NEmpty, NSkeleton, NInfiniteScroll, NIcon } from 'naive-ui'
+import { SearchOutline } from '@vicons/ionicons5'
 import VideoCard from '../components/VideoCard.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useFilm } from '@zplayer/shared/video'
 import { useSource } from '@zplayer/shared/video'
+import { useSiteStore } from '@zplayer/shared/video'
 
 defineOptions({ name: 'Search' })
 
@@ -12,6 +15,7 @@ const router = useRouter()
 const route = useRoute()
 const { search } = useFilm()
 const { currentAdapter } = useSource()
+const siteStore = useSiteStore()
 
 const keyword = ref('')
 const results = ref<any[]>([])
@@ -77,6 +81,16 @@ watch(() => route.query.q, (q) => {
 
 <template>
   <div class="search -no-drag h-full flex flex-col overflow-hidden">
+    <PageHeader kicker="影视搜索" title="搜索" description="跨源检索影片与剧集">
+      <template #side>
+        <span v-if="siteStore.currentSite" class="source-badge">
+          <span class="source-dot"></span>
+          {{ siteStore.currentSite.name }}
+        </span>
+        <span v-if="searched && results.length" class="result-count">{{ results.length }} 个结果</span>
+      </template>
+    </PageHeader>
+
     <div class="search-box flex-shrink-0">
       <n-input
         v-model:value="keyword"
@@ -87,7 +101,7 @@ watch(() => route.query.q, (q) => {
         size="large"
         class="search-input"
       >
-        <template #prefix><span>⌕</span></template>
+        <template #prefix><n-icon><SearchOutline /></n-icon></template>
       </n-input>
     </div>
 
@@ -136,10 +150,45 @@ watch(() => route.query.q, (q) => {
 </template>
 
 <style scoped>
-.search { padding: 24px; }
+.search { padding: 24px 28px 32px; }
 .search-box { margin-bottom: 20px; flex-shrink: 0; }
 .search-input { max-width: 560px; }
 .empty-tip { text-align: center; padding: 60px 0; font-size: 13px; color: var(--text-muted); }
+
+/* === 头部 badge === */
+.source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  max-width: 260px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.source-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+  flex-shrink: 0;
+}
+.result-count {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 
 /* === 滚动区（n-infinite-scroll 内部自带 NxScrollbar，只需撑满剩余高度） === */
 .scroll-area {

@@ -10,6 +10,28 @@ import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shar
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
 export { useHttpClient, http } from '@zplayer/shared/core'
 
+// 受限域名清单：渲染层 web fetch 在这些域名上有问题（夸克反爬 Origin 校验、笔趣阁系国内 DNS 污染），
+// 改委托主进程 Node fetch（ipcMain.handle 'zplayer:fetch'，见 main.js）。
+// 其他域名继续走渲染层 web fetch —— 保留 session cookie / DevTools 网络面板可见 / HTTP 连接复用。
+// 新增受限源在此扩展即可（pattern 匹配 hostname）。
+const IPC_HOST_PATTERNS = [
+  /(^|\.)quark\.cn$/,
+  /(^|\.)biquge1\.com$/,
+  /(^|\.)zdzn\.net$/,
+  /(^|\.)fsshu\.net$/,
+  /(^|\.)tangsanshu\.com$/,
+]
+
+function shouldUseIpc(url: string): boolean {
+  try {
+    const host = new URL(url).hostname
+    return IPC_HOST_PATTERNS.some(p => p.test(host))
+  }
+  catch {
+    return false
+  }
+}
+
 async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
   let url = options.url
   if (options.params) {
@@ -22,65 +44,71 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     }
   }
 
+  const isPost = (options.method || 'GET') === 'POST'
+  const headers: Record<string, string> = { ...(options.headers || {}) }
+  // 请求 Content-Type（区分大小写：接受 Content-Type 和 content-type）；响应头解析在下方 const contentType
+  const reqContentType = headers['Content-Type'] || headers['content-type'] || ''
+  if (isPost && options.data && !reqContentType) {
+    headers['Content-Type'] = 'application/json'
+  }
+
+  let body: string | undefined
+  if (isPost && options.data !== undefined && options.data !== null) {
+    if (typeof options.data === 'string') {
+      body = options.data
+    }
+    else if ((headers['Content-Type'] || '').toLowerCase().includes('application/x-www-form-urlencoded')) {
+      // 规则书源 POST form 搜索（dingdian / biquge345）。uni.request 会自动序列化，
+      // 这里显式 URLSearchParams，否则对象会被 JSON.stringify 成错误 body。
+      body = new URLSearchParams(options.data as Record<string, string>).toString()
+    }
+    else {
+      body = JSON.stringify(options.data)
+    }
+  }
+
+  // 受限域名 → 委托主进程 Node fetch：绕渲染层 forbidden header（Origin/Referer）+ 国内 DNS 污染。
+  // window.electronAPI.invoke 走 preload contextBridge 透传到 ipcMain.handle('zplayer:fetch')。
+  if (shouldUseIpc(url)) {
+    const result = await window.electronAPI.invoke('zplayer:fetch', {
+      url,
+      method: isPost ? 'POST' : 'GET',
+      headers,
+      body,
+      timeout: options.timeout || 12000,
+    })
+    return { data: result.data as T, statusCode: result.statusCode }
+  }
+
+  // 其他域名 → 渲染层 web fetch：cookie 自带、DevTools 网络面板可见、HTTP 连接复用。
   const controller = new AbortController()
-  const timeoutMs = options.timeout || 12000
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-
+  const timer = setTimeout(() => controller.abort(), options.timeout || 12000)
   try {
-    const isPost = (options.method || 'GET') === 'POST'
-    const headers: Record<string, string> = { ...(options.headers || {}) }
-    // 请求 Content-Type（区分大小写：接受 Content-Type 和 content-type）；响应头解析在下方 const contentType
-    const reqContentType = headers['Content-Type'] || headers['content-type'] || ''
-    if (isPost && options.data && !reqContentType) {
-      headers['Content-Type'] = 'application/json'
-    }
-
-    let body: string | undefined
-    if (isPost && options.data !== undefined && options.data !== null) {
-      if (typeof options.data === 'string') {
-        body = options.data
-      }
-      else if ((headers['Content-Type'] || '').toLowerCase().includes('application/x-www-form-urlencoded')) {
-        // 规则书源 POST form 搜索（dingdian / biquge345）。uni.request 会自动序列化，
-        // 这里显式 URLSearchParams，否则对象会被 JSON.stringify 成错误 body。
-        body = new URLSearchParams(options.data as Record<string, string>).toString()
-      }
-      else {
-        body = JSON.stringify(options.data)
-      }
-    }
-
     const resp = await fetch(url, {
       method: isPost ? 'POST' : 'GET',
       headers,
       body,
       signal: controller.signal,
-      credentials: options.credentials || 'same-origin',
     })
-
     const contentType = resp.headers.get('content-type') || ''
     let data: any
     if (contentType.includes('application/json')) {
       data = await resp.json()
-    } else {
-      // 很多 CMS API 返回 JSON 但 content-type 是 text/html 或缺失（对齐 H5 uni.request
-      // 默认 dataType:'json' 的行为）。先拿文本，若形似 JSON 则手动解析。
+    }
+    else {
       const text = await resp.text()
       const trimmed = text.trim()
       if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-        try {
-          data = JSON.parse(trimmed)
-        } catch {
-          data = text
-        }
-      } else {
+        try { data = JSON.parse(trimmed) }
+        catch { data = text }
+      }
+      else {
         data = text
       }
     }
-    return { data, statusCode: resp.status }
-  } catch (e: any) {
-    throw new Error(e.name === 'AbortError' ? 'Request timeout' : (e.message || 'Request failed'))
-  } finally {
+    return { data: data as T, statusCode: resp.status }
+  }
+  finally {
     clearTimeout(timer)
   }
 }

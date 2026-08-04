@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NSpin, NEmpty, useMessage, NButton } from 'naive-ui'
 import { useNovelHistoryStore, type NovelBook, type NovelChapter } from '@zplayer/shared/novel'
@@ -33,9 +33,7 @@ function openChapter(c: NovelChapter) {
   router.push({ path: '/novel/reader', query: { site, bookId, chapterId: c.id } })
 }
 
-function currentChapterId(): string {
-  return historyStore.getLastChapter(site, bookId)?.chapterId || ''
-}
+const currentChapterId = computed(() => historyStore.getLastChapter(site, bookId)?.chapterId || '')
 
 const listEl = ref<HTMLElement | null>(null)
 function scrollToTop() {
@@ -64,7 +62,7 @@ onMounted(load)
           v-for="(c, i) in book.chapters"
           :key="c.id"
           class="catalog-item"
-          :class="{ 'catalog-item--current': c.id === currentChapterId() }"
+          :class="{ 'catalog-item--current': c.id === currentChapterId }"
           @click="openChapter(c)"
         >
           <span class="catalog-index">{{ i + 1 }}</span>

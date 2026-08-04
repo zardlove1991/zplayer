@@ -1,30 +1,46 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { FetchHttpClient } from './http'
 
-afterEach(() => vi.restoreAllMocks())
+// http.ts 现在按域名分流：受限域名（夸克/笔趣阁系，见 IPC_HOST_PATTERNS）走 IPC 委托主进程 Node fetch，
+// 其他域名走渲染层 web fetch。vitest node 环境无 window/fetch，stub 出来并 mock 两条路径，
+// 断言各自被调用 + body 序列化（两条路径共用序列化逻辑）。
+beforeEach(() => {
+  ;(globalThis as any).window = globalThis
+  ;(globalThis as any).electronAPI = {
+    invoke: vi.fn(async () => ({ statusCode: 200, data: {} })),
+  }
+  ;(globalThis as any).fetch = vi.fn(async () => ({
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => ({}),
+    text: async () => '',
+  }))
+})
 
 describe('FetchHttpClient body 编码', () => {
-  it('application/x-www-form-urlencoded 时用 URLSearchParams 序列化', async () => {
-    let sentBody = ''
-    globalThis.fetch = vi.fn(async (url, init) => {
-      sentBody = String(init.body)
-      return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), json: async () => ({}), text: async () => '' } as unknown as Response
-    })
+  it('受限域名（biquge1）走 IPC + URLSearchParams', async () => {
     const client = new FetchHttpClient()
-    await client.post('https://x/s.php', { submit: '', type: 'articlename', s: '斗破苍穹' }, {
+    await client.post('https://www.biquge1.com/search.php', { submit: '', type: 'articlename', s: '斗破苍穹' }, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     })
-    expect(sentBody).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
+    const invokeCalls = (globalThis as any).electronAPI.invoke.mock.calls
+    const fetchCalls = (globalThis as any).fetch.mock.calls
+    expect(invokeCalls.length).toBe(1)
+    expect(fetchCalls.length).toBe(0)
+    expect(invokeCalls[0][0]).toBe('zplayer:fetch')
+    expect(invokeCalls[0][1].body).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
   })
 
-  it('默认 JSON 序列化不受影响', async () => {
-    let sentBody = ''
-    globalThis.fetch = vi.fn(async (url, init) => {
-      sentBody = String(init.body)
-      return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), json: async () => ({}), text: async () => '' } as unknown as Response
-    })
+  it('非受限域名走渲染层 web fetch + JSON', async () => {
     const client = new FetchHttpClient()
-    await client.post('https://x/api', { a: 1 })
-    expect(sentBody).toBe('{"a":1}')
+    await client.post('https://api.example.com/x', { a: 1 })
+    const invokeCalls = (globalThis as any).electronAPI.invoke.mock.calls
+    const fetchCalls = (globalThis as any).fetch.mock.calls
+    expect(invokeCalls.length).toBe(0)
+    expect(fetchCalls.length).toBe(1)
+    const [, init] = fetchCalls[0]
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"a":1}')
   })
 })
+

@@ -66,6 +66,19 @@ function setupCorsBypass() {
     if (url.includes('quark.cn')) {
       headers['Referer'] = 'https://vt.quark.cn/'
       headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+      // Chromium 跨域 fetch 强制带 Origin (localhost / file://)，夸克 Origin 白名单校验失败 → 302 跳 err.taobao.com。
+      // 删掉 Origin 让服务端当作非浏览器请求（与 curl / Node fetch 行为一致）。
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === 'origin') delete headers[k]
+      }
+    }
+    // 笔趣阁类源（biquge1.com / zdzn.net）会按 Referer 抽风，强制设桌面 UA + 站点自身 Referer
+    else if (url.includes('biquge1.com') || url.includes('zdzn.net')) {
+      headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+      try {
+        const u = new URL(url)
+        headers['Referer'] = `${u.protocol}//${u.hostname}/`
+      } catch {}
     }
 
     callback({ requestHeaders: headers })
@@ -88,6 +101,56 @@ function setupCorsBypass() {
     callback({ responseHeaders })
   })
 }
+
+// ========== IPC：HTTP fetch ==========
+// 渲染层 fetch 受 Chromium 限制：forbidden header（Origin/Referer/Cookie 被强制改写）、
+// 自动 Sec-Fetch-* 头、DNS 走系统 resolver（被国内 DNS 污染的域名如 biquge345 解析到 0.0.0.0）。
+// 委托主进程 Node fetch 一次性解决：Node fetch 无这些限制，可任意设 header，DNS 也可后续按需切 DoH。
+// mobile 端 vite proxy 是同样的"渲染层委托 Node 端"模式，这里架构对齐。
+ipcMain.handle('zplayer:fetch', async (_event, opts) => {
+  const { url, method = 'GET', headers = {}, body, timeout = 12000 } = opts || {}
+  // 补默认 UA + Referer（Node fetch 不受 Chromium 限制，但完全无头容易触发反爬）
+  const reqHeaders = { ...headers }
+  if (!Object.keys(reqHeaders).some(k => /^User-Agent$/i.test(k))) {
+    reqHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+  }
+  try {
+    const u = new URL(url)
+    if (!Object.keys(reqHeaders).some(k => /^Referer$/i.test(k)) && (u.hostname.includes('biquge1.com') || u.hostname.includes('zdzn.net'))) {
+      reqHeaders['Referer'] = `${u.protocol}//${u.hostname}/`
+    }
+  } catch {}
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  try {
+    const resp = await fetch(url, {
+      method,
+      headers: reqHeaders,
+      body: body ?? undefined,
+      signal: controller.signal,
+      redirect: 'follow',
+    })
+    const contentType = resp.headers.get('content-type') || ''
+    let data
+    if (contentType.includes('application/json')) {
+      data = await resp.json()
+    } else {
+      const text = await resp.text()
+      const trimmed = text.trim()
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try { data = JSON.parse(trimmed) } catch { data = text }
+      } else {
+        data = text
+      }
+    }
+    return { statusCode: resp.status, data }
+  } catch (e) {
+    const msg = e?.name === 'AbortError' ? 'Request timeout' : (e?.message || 'Request failed')
+    throw new Error(msg)
+  } finally {
+    clearTimeout(timer)
+  }
+})
 
 // ========== IPC：窗口控制 ==========
 

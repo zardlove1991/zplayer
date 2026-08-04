@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
-import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip } from 'naive-ui'
+import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
+import { AddOutline, RefreshOutline, FolderOpenOutline } from '@vicons/ionicons5'
+import PageHeader from '../components/PageHeader.vue'
 import { useSiteStore, type Site } from '@zplayer/shared/video'
 import { showToast } from '../uni-shim/ui'
 
@@ -232,20 +234,41 @@ function confirmPasteImport() {
 }
 
 const sites = computed(() => siteStore.sites)
+const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 </script>
 
 <template>
   <div class="sources -no-drag">
-    <!-- Header -->
-    <div class="page-head">
-      <div>
-        <h1 class="page-title font-display">源管理</h1>
-        <p class="page-sub">管理你的 CMS 数据通道</p>
+    <PageHeader kicker="数据通道" title="源管理" description="管理你的 CMS 数据通道">
+      <template #side>
+        <button class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">
+          <n-icon :size="15"><RefreshOutline /></n-icon>
+          导入默认
+        </button>
+        <button class="btn-ghost" @click="showImportModal = true">
+          <n-icon :size="15"><FolderOpenOutline /></n-icon>
+          JSON 导入
+        </button>
+        <button class="btn-primary" @click="openAdd">
+          <n-icon :size="15"><AddOutline /></n-icon>
+          添加源
+        </button>
+      </template>
+    </PageHeader>
+
+    <!-- 统计概览 -->
+    <div v-if="sites.length" class="source-stats">
+      <div class="stat-item">
+        <span class="stat-value">{{ sites.length }}</span>
+        <span class="stat-label">数据源</span>
       </div>
-      <div class="flex gap-2">
-        <button class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">导入默认</button>
-        <button class="btn-ghost" @click="showImportModal = true">JSON 导入</button>
-        <button class="btn-primary" @click="openAdd">添加源</button>
+      <div class="stat-item">
+        <span class="stat-value">{{ enabledCount }}</span>
+        <span class="stat-label">已启用</span>
+      </div>
+      <div class="stat-item stat-item--name">
+        <span class="stat-value stat-value--name">{{ siteStore.currentSite?.name || '未设置' }}</span>
+        <span class="stat-label">当前使用</span>
       </div>
     </div>
 
@@ -277,7 +300,7 @@ const sites = computed(() => siteStore.sites)
             </span>
             <span v-if="site.id === siteStore.currentSiteId" class="card-tag">当前</span>
           </div>
-          <ns-switch :value="site.enabled" @update:value="toggleSite(site)" size="small" class="card-switch" />
+          <n-switch :value="site.enabled" @update:value="toggleSite(site)" size="small" class="card-switch" />
         </div>
 
         <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区 · ' + (site.ext?.rid || '音乐') : site.url }}</div>
@@ -330,7 +353,8 @@ const sites = computed(() => siteStore.sites)
         <div class="import-row">
           <label class="btn-ghost import-btn">
             <input type="file" accept=".json,application/json" @change="handleFileImport" class="file-input" />
-            📁 从文件导入
+            <n-icon :size="15"><FolderOpenOutline /></n-icon>
+            从文件导入
           </label>
         </div>
         <div class="form-field">
@@ -343,11 +367,49 @@ const sites = computed(() => siteStore.sites)
 </template>
 
 <style scoped>
-.sources { padding: 24px; }
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 20px; }
-.page-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0; letter-spacing: -0.02em; }
-.page-sub { font-size: 12px; color: var(--text-muted); margin: 2px 0 0; }
+.sources { padding: 24px 28px 32px; }
 .mt-16 { margin-top: 64px; }
+
+/* === 统计概览 === */
+.source-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.stat-item--name {
+  align-items: flex-start;
+}
+.stat-value {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.stat-value--name {
+  font-size: 14px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
 
 /* === 通道卡片网格 === */
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }

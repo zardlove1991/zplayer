@@ -2,12 +2,14 @@
  * Novel adapter registry.
  *
  * 已注册：
- *   - 笔趣阁 (22biqu.com):  搜索 + 详情 + 章节
+ *   - 笔趣阁 (biquge1.com):  搜索 + 详情 + 章节（主适配器，替代已挂的 biquge345）
+ *   - 笔趣阁 ZD (zdzn.net):  仅详情 + 章节（备用，搜索被反爬）
  *   - 夸克小说榜 (quarkrank): 仅排行榜
  *   - 规则书源（JSON 配置驱动，内置 + 用户自定义）
  */
 import type { INovelAdapter, NovelSiteDescriptor } from './types'
-import { Biquge345Adapter } from './sites/biquge345'
+import { Biquge1Adapter } from './sites/biquge1'
+import { ZdznAdapter } from './sites/zdzn'
 import { FsshuAdapter } from './sites/fsshu'
 import { QuarkRankAdapter } from './sites/quarkrank'
 import { RuleBasedAdapter } from './sites/rule-based'
@@ -22,8 +24,12 @@ function register(adapter: INovelAdapter): void {
   adapters.set(adapter.key, adapter)
 }
 
-// aaatxt / 22biqu 已失效 (502), 取消注册; 保留代码文件以备域名恢复时启用
-register(new Biquge345Adapter())
+// biquge345 / aaatxt / 22biqu 已失效 (Cloudflare CDN IP 被 GFW 间歇封锁 + DNS 污染)，
+// 适配器文件保留以备域名恢复时启用。
+// biquge1.com (2026-08) 是干净的杰奇 CMS 皮肤站，结构同 fsshu，完整替代 biquge345。
+// zdzn.net 同为备用，搜索被反爬 (/api/search 要 JS 混淆字段)，仅做详情/阅读。
+register(new Biquge1Adapter())
+register(new ZdznAdapter())
 register(new FsshuAdapter())
 register(new QuarkRankAdapter())
 

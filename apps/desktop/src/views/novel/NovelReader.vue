@@ -16,6 +16,7 @@ const settingStore = useNovelSettingStore()
 const site = String(route.query.site || '')
 const bookId = String(route.query.bookId || '')
 const initialChapter = String(route.query.chapterId || '')
+const initialPidx = Number(route.query.pidx ?? -1)
 
 // 解构出顶层 ref，模板才能自动解包（reader 是普通对象，不解构则 reader.chapter.title 是 undefined）
 const reader = useNovelReader(site, bookId)
@@ -34,6 +35,8 @@ const THEME_CSS: Record<string, { bg: string, fg: string }> = {
 const themeCss = computed(() => THEME_CSS[settingStore.readerTheme] || THEME_CSS.dark)
 
 function keyHandler(e: KeyboardEvent) {
+  const t = e.target as HTMLElement | null
+  if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return
   if (e.key === 'ArrowLeft') prevChapter()
   if (e.key === 'ArrowRight') nextChapter()
   if (e.key === ' ') {
@@ -60,13 +63,25 @@ function addBookmark() {
 }
 
 function jumpToBookmark(b: any) {
-  router.push({ path: '/novel/reader', query: { site, bookId, chapterId: b.chapterId } })
+  router.push({ path: '/novel/reader', query: { site, bookId, chapterId: b.chapterId, pidx: b.paragraphIndex } })
   showBookmarks.value = false
 }
 
 onMounted(() => {
   window.addEventListener('keydown', keyHandler)
-  openChapter(initialChapter)
+  openChapter(initialChapter).then(() => {
+    if (initialPidx < 0) return
+    requestAnimationFrame(() => {
+      const el = container.value
+      const target = el?.querySelector(`[data-pidx="${initialPidx}"]`) as HTMLElement | null
+      if (el && target) {
+        // reader-content 未设 position:relative，offsetTop 相对 body 不准；用相对视口差量更稳
+        const elRect = el.getBoundingClientRect()
+        const targetRect = target.getBoundingClientRect()
+        el.scrollTop += targetRect.top - elRect.top - el.clientHeight / 3
+      }
+    })
+  })
 })
 onUnmounted(() => window.removeEventListener('keydown', keyHandler))
 </script>

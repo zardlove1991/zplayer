@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { NInput, NIcon, NSpin, NEmpty } from 'naive-ui'
+import { NInput, NIcon } from 'naive-ui'
 import { SearchOutline } from '@vicons/ionicons5'
-import { getAllMusicPlatforms, getMusicAdapter, type MusicSong } from '@zplayer/shared/music'
+import { getAllMusicPlatforms, getMusicAdapter, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
-import SongItem from '@/components/music/SongItem.vue'
+import MusicSongList from '@/components/music/MusicSongList.vue'
 
 const player = useMusicPlayer()
+const favoriteStore = useMusicFavoriteStore()
 const keyword = ref('')
 const results = ref<MusicSong[]>([])
 const loading = ref(false)
@@ -54,40 +55,82 @@ function onInput() {
 function playSong(song: MusicSong) {
   player.playSong(song)
 }
+
+function toggleFavorite(song: MusicSong) {
+  favoriteStore.toggle(song)
+}
 </script>
 
 <template>
   <div class="search-page">
-    <h1 class="page-title">音乐搜索</h1>
+    <header class="search-header">
+      <div class="search-header-copy">
+        <p class="search-kicker">跨平台搜索</p>
+        <h1 class="page-title">音乐搜索</h1>
+        <p class="search-desc">一次搜索，聚合多个音乐平台</p>
+      </div>
+      <span v-if="results.length" class="result-count">{{ results.length }} 个结果</span>
+    </header>
     <n-input
       v-model:value="keyword"
-      placeholder="搜索歌曲..."
+      placeholder="搜索歌曲、歌手、专辑"
       size="large"
       round
       clearable
+      class="search-input"
       @input="onInput"
       @keyup.enter="doSearch"
     >
       <template #prefix><n-icon><SearchOutline /></n-icon></template>
     </n-input>
-    <div class="search-result">
-      <n-spin :show="loading">
-        <div v-if="results.length" class="song-list">
-          <SongItem
-            v-for="(s, i) in results" :key="`${s.source}:${s.id}`"
-            :song="s" :index="i + 1" show-cover
-            @play="playSong"
-          />
-        </div>
-        <n-empty v-else-if="!loading && keyword" description="未找到结果" style="margin-top: 60px" />
-      </n-spin>
-    </div>
+    <MusicSongList
+      :songs="results"
+      :loading="loading"
+      :empty-text="keyword.trim() ? '未找到结果' : '输入关键词开始搜索'"
+      @play="playSong"
+      @toggle-favorite="toggleFavorite"
+    />
   </div>
 </template>
 
 <style scoped>
-.search-page { padding: 24px; max-width: 800px; }
-.page-title { font-size: 22px; font-weight: 600; margin-bottom: 16px; }
-.search-result { margin-top: 20px; }
-.song-list { display: flex; flex-direction: column; gap: 2px; }
+.search-page { padding: 24px 28px 32px; }
+.search-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.search-kicker {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.page-title {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+.search-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.result-count {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.search-input { max-width: 640px; margin-bottom: 20px; }
 </style>

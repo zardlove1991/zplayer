@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NSpin, NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
+import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton } from 'naive-ui'
 import { Home } from '@vicons/ionicons5'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -134,7 +134,49 @@ onMounted(loadDetail)
 
 <template>
   <div class="detail -no-drag">
-    <n-spin v-if="loading" size="large" class="mt-24" />
+    <!-- 详情骨架屏：与真实布局同构，避免加载转圈 -->
+    <div v-if="loading" class="detail-skeleton" role="status" aria-label="正在加载详情">
+      <div class="sk-breadcrumb">
+        <n-skeleton animated :sharp="false" class="sk-crumb" />
+        <n-skeleton animated :sharp="false" class="sk-crumb sk-crumb--long" />
+      </div>
+
+      <div class="sk-hero">
+        <n-skeleton animated :sharp="false" class="sk-poster" />
+        <div class="sk-hero-meta">
+          <div class="sk-title-row">
+            <n-skeleton animated :sharp="false" class="sk-title" />
+            <n-skeleton animated :sharp="false" circle class="sk-fav" />
+          </div>
+          <div class="sk-pills">
+            <n-skeleton v-for="i in 3" :key="i" animated :sharp="false" class="sk-pill" />
+          </div>
+        </div>
+      </div>
+
+      <n-skeleton animated :sharp="false" class="sk-cta" />
+
+      <div class="sk-desc">
+        <n-skeleton animated text :repeat="3" />
+      </div>
+
+      <div class="sk-credits">
+        <n-skeleton animated text :repeat="2" />
+      </div>
+
+      <div class="sk-flags">
+        <n-skeleton v-for="i in 3" :key="i" animated :sharp="false" class="sk-flag" />
+      </div>
+
+      <div class="sk-eps-head">
+        <n-skeleton animated :sharp="false" class="sk-eps-title" />
+        <n-skeleton animated :sharp="false" class="sk-eps-count" />
+      </div>
+      <div class="sk-eps">
+        <n-skeleton v-for="i in 12" :key="i" animated :sharp="false" class="sk-ep" />
+      </div>
+    </div>
+
     <n-empty v-else-if="error || !detail" :description="error || '无数据'" class="mt-24" />
 
     <div v-else class="detail-content">
@@ -244,6 +286,63 @@ onMounted(loadDetail)
 .detail { padding: 24px; }
 .mt-24 { margin-top: 96px; }
 .detail-content { max-width: 1000px; margin: 0 auto; }
+
+/* 详情骨架屏 */
+.detail-skeleton {
+  max-width: 1000px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.detail-skeleton :deep(.n-skeleton) {
+  background: rgba(255, 255, 255, 0.06);
+}
+.sk-breadcrumb { display: flex; align-items: center; gap: 10px; }
+.sk-crumb { width: 64px; height: 18px; border-radius: 6px; }
+.sk-crumb--long { width: 150px; }
+.sk-hero { display: flex; gap: 20px; align-items: flex-end; }
+.sk-poster {
+  width: 160px;
+  height: 224px;
+  border-radius: var(--radius-lg);
+  flex-shrink: 0;
+}
+.sk-hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+.sk-title-row { display: flex; align-items: center; gap: 12px; }
+.sk-title { width: min(55%, 320px); height: 28px; border-radius: 8px; }
+.sk-fav { width: 36px; height: 36px; flex-shrink: 0; }
+.sk-pills { display: flex; gap: 8px; }
+.sk-pill { width: 56px; height: 22px; border-radius: 999px; }
+.sk-cta { width: 100%; height: 54px; border-radius: var(--radius-md); }
+.sk-desc { display: flex; flex-direction: column; gap: 8px; }
+.sk-credits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.sk-flags { display: flex; gap: 8px; }
+.sk-flag { width: 80px; height: 32px; border-radius: 999px; }
+.sk-eps-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.sk-eps-title { width: 80px; height: 20px; border-radius: 6px; }
+.sk-eps-count { width: 48px; height: 14px; border-radius: 5px; }
+.sk-eps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.sk-ep { height: 38px; border-radius: var(--radius-sm); }
 
 /* 面包屑 */
 .breadcrumb { margin-bottom: 16px; }

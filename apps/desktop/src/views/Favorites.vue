@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NModal, NButton } from 'naive-ui'
+import { NEmpty, NModal, NIcon } from 'naive-ui'
+import { FilmOutline, TrashOutline } from '@vicons/ionicons5'
+import PageHeader from '../components/PageHeader.vue'
+import MusicTabs from '../components/music/MusicTabs.vue'
 import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video'
 import { useHistoryStore, type HistoryItem } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -14,10 +17,23 @@ const favoriteStore = useFavoriteStore()
 const historyStore = useHistoryStore()
 const siteStore = useSiteStore()
 
-const activeTab = ref(0) // 0=收藏, 1=历史
+const activeTab = ref<'favorites' | 'history'>('favorites')
 const showClearModal = ref(false)
 
-const tabs = ['收藏', '历史']
+const tabs = computed(() => [
+  { key: 'favorites', label: '收藏', count: favoriteStore.favorites.length },
+  { key: 'history', label: '历史', count: historyStore.history.length },
+])
+
+const headerTitle = computed(() => activeTab.value === 'favorites' ? '收藏' : '历史')
+const headerDesc = computed(() =>
+  activeTab.value === 'favorites'
+    ? '收藏的电影与剧集，随时回来'
+    : '最近看过的内容，接着看',
+)
+const activeItems = computed(() =>
+  activeTab.value === 'favorites' ? favoriteStore.favorites : historyStore.history,
+)
 
 // 当前选中的站点（收藏/历史可能属于不同站点）
 function switchSite(siteId: string) {
@@ -74,47 +90,33 @@ function clearAllHistory() {
 }
 
 function confirmClear() {
-  if (activeTab.value === 0) favoriteStore.clearFavorites()
+  if (activeTab.value === 'favorites') favoriteStore.clearFavorites()
   else historyStore.clearHistory()
   showClearModal.value = false
 }
 
 function deleteFavorite(item: FavoriteItem) { favoriteStore.removeFavorite(item.id, item.siteId) }
 function deleteHistory(item: HistoryItem) { historyStore.removeHistory(item.id, item.siteId) }
-
-// 切 tab 重置
-watch(activeTab, () => {})
 </script>
 
 <template>
   <div class="favorites -no-drag">
-    <!-- Header -->
-    <div class="page-head">
-      <div class="page-title-wrap">
-        <h1 class="page-title font-display">{{ activeTab === 0 ? '我的片库' : '观看足迹' }}</h1>
-        <p class="page-sub">{{ activeTab === 0 ? '收藏的电影与剧集' : '最近看过的内容，接着看' }}</p>
-      </div>
-      <div class="tab-switch">
-        <button
-          v-for="(tab, i) in tabs"
-          :key="i"
-          class="tab-btn"
-          :class="{ active: activeTab === i }"
-          @click="activeTab = i"
-        >
-          {{ tab }}
+    <PageHeader kicker="我的片库" :title="headerTitle" :description="headerDesc">
+      <template #side>
+        <button v-if="activeItems.length" class="btn-ghost clear-btn" @click="activeTab === 'favorites' ? clearAllFavorites() : clearAllHistory()">
+          <n-icon :size="15"><TrashOutline /></n-icon>
+          清空
         </button>
-      </div>
+      </template>
+    </PageHeader>
+
+    <div class="page-toolbar">
+      <MusicTabs :tabs="tabs" v-model="activeTab" />
     </div>
 
     <!-- 收藏 -->
-    <div v-if="activeTab === 0" class="tab-content">
-      <div v-if="favoriteStore.favorites.length" class="list-bar">
-        <span class="list-count">{{ favoriteStore.favorites.length }} 部收藏</span>
-        <button class="clear-link" @click="clearAllFavorites">清空</button>
-      </div>
-
-      <n-empty v-if="favoriteStore.favorites.length === 0" description="暂无收藏" class="mt-16">
+    <section v-if="activeTab === 'favorites'" class="tab-content">
+      <n-empty v-if="favoriteStore.favorites.length === 0" description="暂无收藏" class="tab-empty">
         <template #extra>
           <button class="btn-primary" @click="router.push('/')">去首页看看</button>
         </template>
@@ -130,12 +132,12 @@ watch(activeTab, () => {})
         >
           <div class="poster-wrap" :style="item.pic ? { backgroundImage: `url(${proxyResourceUrl(item.pic)})` } : {}">
             <div v-if="!item.pic" class="poster-empty">
-              <span class="empty-glyph">◫</span>
+              <n-icon :size="30" class="empty-glyph"><FilmOutline /></n-icon>
               <span class="empty-title">{{ item.name }}</span>
             </div>
             <div class="poster-shade"></div>
             <button class="card-delete" @click.stop="deleteFavorite(item)" title="移除">
-              <svg width="14" height="14" viewBox="0 0 14 14"><path d="M4 4l6 6M10 4l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <n-icon :size="14"><TrashOutline /></n-icon>
             </button>
           </div>
           <div class="card-meta">
@@ -144,16 +146,11 @@ watch(activeTab, () => {})
           </div>
         </div>
       </div>
-    </div>
+    </section>
 
     <!-- 历史 -->
-    <div v-else class="tab-content">
-      <div v-if="historyStore.history.length" class="list-bar">
-        <span class="list-count">{{ historyStore.history.length }} 条记录</span>
-        <button class="clear-link" @click="clearAllHistory">清空</button>
-      </div>
-
-      <n-empty v-if="historyStore.history.length === 0" description="暂无播放记录" class="mt-16" />
+    <section v-else class="tab-content">
+      <n-empty v-if="historyStore.history.length === 0" description="暂无播放记录" class="tab-empty" />
 
       <div v-else class="poster-grid">
         <div
@@ -169,12 +166,12 @@ watch(activeTab, () => {})
               <div class="poster-progress-dot" :style="{ left: `${item.duration ? (item.progress / item.duration) * 100 : 0}%` }"></div>
             </div>
             <div v-if="!item.pic" class="poster-empty">
-              <span class="empty-glyph">◫</span>
+              <n-icon :size="30" class="empty-glyph"><FilmOutline /></n-icon>
               <span class="empty-title">{{ item.name }}</span>
             </div>
             <div class="poster-shade"></div>
             <button class="card-delete" @click.stop="deleteHistory(item)" title="移除">
-              <svg width="14" height="14" viewBox="0 0 14 14"><path d="M4 4l6 6M10 4l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <n-icon :size="14"><TrashOutline /></n-icon>
             </button>
           </div>
           <div class="card-meta">
@@ -187,62 +184,31 @@ watch(activeTab, () => {})
           </div>
         </div>
       </div>
-    </div>
+    </section>
 
     <!-- 清空确认 -->
-    <n-modal v-model:show="showClearModal" preset="dialog" :title="`清空${tabs[activeTab]}`" positive-text="确认清空" negative-text="取消" @positive-click="confirmClear" @negative-click="showClearModal = false">
-      <p style="color: var(--text-secondary); margin: 0;">确定要清空所有{{ tabs[activeTab] }}记录吗？此操作不可恢复。</p>
+    <n-modal v-model:show="showClearModal" preset="dialog" :title="`清空${headerTitle}`" positive-text="确认清空" negative-text="取消" @positive-click="confirmClear" @negative-click="showClearModal = false">
+      <p style="color: var(--text-secondary); margin: 0;">确定要清空所有{{ headerTitle }}记录吗？此操作不可恢复。</p>
     </n-modal>
   </div>
 </template>
 
 <style scoped>
-.favorites { padding: 24px; }
+.favorites { padding: 24px 28px 32px; }
 
-/* === 头部 === */
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 20px;
+/* === 标签栏 === */
+.page-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 4px 0 14px;
+  background: var(--bg-base);
 }
-.page-title-wrap { display: flex; flex-direction: column; gap: 2px; }
-.page-title {
-  font-size: 24px;
-  font-weight: 800;
-  color: var(--text-primary);
-  margin: 0;
-  letter-spacing: -0.02em;
-}
-.page-sub { font-size: 12px; color: var(--text-muted); margin: 0; }
-.tab-switch {
-  display: inline-flex;
-  background: var(--bg-elevated);
-  border-radius: 999px;
-  padding: 3px;
-  border: 1px solid var(--border);
-}
-.tab-btn {
-  padding: 8px 24px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-.tab-btn.active { background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 2px 10px var(--accent-glow); }
-
-.tab-content { animation: fadeIn 0.25s; }
+.tab-content { margin-top: 4px; animation: fadeIn 0.25s; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
-.list-bar { display: flex; justify-content: space-between; padding: 4px 0 14px; }
-.list-count { font-size: 12px; color: var(--text-muted); }
-.clear-link { font-size: 12px; color: var(--accent); background: none; border: none; cursor: pointer; opacity: 0.8; transition: opacity 0.15s; }
-.clear-link:hover { opacity: 1; }
-.mt-16 { margin-top: 64px; }
+.clear-btn { color: var(--text-secondary); }
+.tab-empty { padding: 64px 0; }
 
 /* === 海报网格（auto-fill 自适应，对齐首页） === */
 .poster-grid {
@@ -303,7 +269,7 @@ watch(activeTab, () => {})
     radial-gradient(circle at 30% 20%, var(--bg-hover) 0%, transparent 55%),
     var(--bg-elevated);
 }
-.empty-glyph { font-size: 34px; opacity: 0.25; color: var(--text-secondary); }
+.empty-glyph { opacity: 0.25; color: var(--text-secondary); }
 .empty-title {
   font-size: 11px;
   color: var(--text-muted);
