@@ -86,6 +86,8 @@ export interface NovelSourceRule {
   name: string
   /** 站点根 URL */
   origin: string
+  /** 站点编码（默认 utf-8）。GBK 站点的 POST 搜索和响应解码需要此字段 */
+  charset?: 'utf-8' | 'gbk'
   /** 搜索规则（不提供则 capabilities.search = false） */
   search?: SearchRule
   /** 目录规则（不提供则 capabilities.detail = false） */

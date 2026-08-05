@@ -19,6 +19,7 @@ import { getNovelAdapter, getRankableNovelAdapters, getSearchableNovelAdapters }
 import { normalizeNovelKey, novelMergeKey, pickBestMatch } from '../adapters/match'
 import { localStorageResolveCache, type ResolveCache } from '../utils/novel-resolve-cache'
 import type { Gender, NovelSearchResult, RankEntry, RankKey, RankOptions } from '../adapters/types'
+import type { INovelAdapter } from '../adapters/types'
 import { parallelWithLimit } from '../utils/concurrency'
 
 // ─── 公共类型 ────────────────────────────────────────────────
@@ -167,10 +168,30 @@ async function resolveOneAggregated(
   return resolveBookSources(entry.title, entry.author, cache)
 }
 
-// ─── 公共 API：加载一个榜单 ────────────────────────────────
+/**
+ * 拉取榜单：取第一个具备 rank 能力的 adapter。
+ * biquge1 是唯一榜单源（同源：榜单→详情→阅读一条龙），无 fallback。
+ */
+async function raceRankings(
+  adapters: INovelAdapter[],
+  opts: RankOptions,
+): Promise<{ adapter: INovelAdapter, entries: RankEntry[] } | null> {
+  const adapter = adapters.find(a => a.getRankings)
+  if (!adapter?.getRankings) return null
+  try {
+    const entries = await adapter.getRankings(opts)
+    return entries.length ? { adapter, entries } : null
+  }
+  catch (e) {
+    console.warn(`[novel] 榜单 ${adapter.key} 失败:`, (e as Error)?.message || e)
+    return null
+  }
+}
+ 
+ // ─── 公共 API：加载一个榜单 ────────────────────────────────
 
 /**
- * 加载一个榜单：rank adapter 拉数据 + 多源聚合解析。
+ * 加载一个榜单：rank adapter 并发竞速拉数据 + 多源聚合解析。
  *
  * @throws 当没有任何具备 rank 能力的 adapter 时
  */
@@ -186,23 +207,29 @@ export async function loadRanking(
     rankAdapterKey,
   } = options
 
-  // 1. 选择 rank adapter
-  const rankKey = rankAdapterKey ?? getRankableNovelAdapters()[0]?.key
-  if (!rankKey) throw new Error('没有可用的排行榜 adapter')
-  const rankAdapter = getNovelAdapter(rankKey)
-  if (!rankAdapter?.getRankings) {
-    throw new Error(`adapter "${rankKey}" 不支持 getRankings`)
-  }
-
-  // 2. 拉榜单 — 上游瞬态失败（反爬挑战/网络抖动）兜底返回空
-  let entries: RankEntry[]
-  try {
-    entries = await rankAdapter.getRankings({ gender, rank, topN } satisfies RankOptions)
-  }
-  catch (e) {
-    console.warn('[loadRanking] 拉榜单失败:', (e as Error)?.message || e)
-    return []
-  }
+   const rankAdapters = getRankableNovelAdapters()
+   if (!rankAdapters.length) throw new Error('没有可用的排行榜 adapter')
+ 
+   const opts = { gender, rank, topN } satisfies RankOptions
+ 
+   // 1. 并发竞速拉榜单（指定 adapter 时只跑那一个）
+   let result: { adapter: INovelAdapter, entries: RankEntry[] } | null
+ 
+   if (rankAdapterKey) {
+     const adapter = rankAdapters.find(a => a.key === rankAdapterKey)
+     if (!adapter?.getRankings) {
+       throw new Error(`adapter "${rankAdapterKey}" 不支持 getRankings`)
+     }
+     const entries = await adapter.getRankings(opts)
+     result = entries.length ? { adapter, entries } : null
+   }
+   else {
+     result = await raceRankings(rankAdapters, opts)
+   }
+ 
+   if (!result) return []
+   const { adapter, entries } = result
+   console.log(`[novel] loadRanking: ${adapter.key} 胜出, ${entries.length} 条`)
 
   // 3. 映射为 RankBook 形状
   const mapped: RankBook[] = entries.map((e, i) => ({
@@ -212,7 +239,23 @@ export async function loadRanking(
     resolvedSources: [],
   }))
 
-  // 4. 多源聚合解析（带缓存 + 并发限流）
+  // 2. 同源快路径：rank adapter 支持 detail+read → 跳过跨源解析
+  if (adapter.capabilities.detail && adapter.capabilities.read) {
+    for (const item of mapped) {
+      const entry = entries[item.rankIndex - 1]
+      item.resolved = {
+        site: adapter.key,
+        bookId: entry.id,
+        title: entry.title,
+        author: entry.author,
+        url: entry.sourceUrl,
+      }
+      item.resolvedSources = [item.resolved]
+    }
+    return mapped
+  }
+ 
+  // 3. 跨源解析路径（夸克等纯 rank adapter）
   if (skipResolve) return mapped
 
   if (!getSearchableNovelAdapters().length) return mapped
@@ -254,6 +297,8 @@ export async function resolveRankingProgressive(
 ): Promise<void> {
   const cache = options.cache ?? _defaultCache
   await parallelWithLimit(books, options.resolveConcurrency ?? 4, async (entry) => {
+    // 同源已 resolved 的不需要跨源解析
+    if (entry.resolved && entry.resolvedSources.length) return
     try {
       const sources = await resolveOneAggregated(entry, cache)
       entry.resolvedSources = sources

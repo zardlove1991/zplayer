@@ -25,8 +25,8 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
   // Reader display
   const fontSize = ref(18)
   const lineHeight = ref(1.8)
-  // 默认纸张黄（sepia：#F5EDDF 奶油纸色），护眼且接近实体书质感
-  const readerTheme = ref<ReaderTheme>('sepia')
+  // 默认夜间模式：与 app 深色基调一致（#0c0e12），阅读时不与整体风格割裂
+  const readerTheme = ref<ReaderTheme>('dark')
   const turnPageType = ref<TurnPageType>('cover')
 
   // Behavior

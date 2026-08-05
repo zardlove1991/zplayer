@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import path from 'path'
+import fs from 'fs'
 import electron from 'vite-plugin-electron'
 
 // https://vitejs.dev/config/
@@ -27,39 +28,14 @@ export default defineConfig({
           },
         },
       },
-      {
-        // Preload scripts - CommonJS 格式
-        entry: 'electron/preload.js',
-        onstart(options) {
-          options.reload()
-        },
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-            lib: {
-              entry: 'electron/preload.js',
-              formats: ['cjs'],
-              fileName: () => 'preload.js',
-            },
-            rollupOptions: {
-              external: ['electron'],
-              output: {
-                entryFileNames: 'preload.js',
-                format: 'cjs',
-              },
-            },
-          },
-        },
-      },
     ]),
+    // vite-plugin-electron 0.29.x 会把 preload 编译成 ESM（import 语法）并追加乱码，
+    // 但 Electron sandbox 预加载脚本必须用 CJS。这里直接复制源文件（已是 CJS）。
+    copyPreloadPlugin(),
   ],
   resolve: {
     alias: {
       // @/ 指向 src/（Task 7 monorepo: data/ 视频副本删除，改用 @zplayer/shared/*）。
-      // - @/api/http → src/api/http.ts（FetchHttpClient, Task 7 改造）
-      // - @/uni-shim/* → src/uni-shim/（nav/ui/storage）
-      // - @/utils/m3u8-ad-strip/ad-strip-loader → src/utils/m3u8-ad-strip/（desktop 特有 hls.js loader）
-      // - 其余（@/adapters|stores|composables|utils）已改 @zplayer/shared/*，不依赖 @ alias
       '@': path.resolve(__dirname, 'src'),
     },
   },
@@ -72,3 +48,29 @@ export default defineConfig({
     strictPort: true,
   },
 })
+
+// 直接复制 electron/preload.js → dist-electron/preload.js，不做任何编译。
+// vite-plugin-electron 0.29.x 输出 ESM + 乱码，Electron sandbox 无法加载。
+function copyPreloadPlugin() {
+  const src = path.resolve(__dirname, 'electron/preload.cjs')
+  const dest = path.resolve(__dirname, 'dist-electron/preload.cjs')
+  const copy = () => {
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.copyFileSync(src, dest)
+    console.log('[copy-preload] preload.cjs copied to dist-electron/')
+  }
+  return {
+    name: 'copy-preload',
+    configResolved() {
+      copy()
+    },
+    configureServer(server) {
+      server.watcher.on('change', (file) => {
+        if (path.resolve(file) === src) {
+          copy()
+          server.ws.send({ type: 'full-reload' })
+        }
+      })
+    },
+  }
+}

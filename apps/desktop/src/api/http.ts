@@ -20,6 +20,8 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)zdzn\.net$/,
   /(^|\.)fsshu\.net$/,
   /(^|\.)tangsanshu\.com$/,
+  /(^|\.)dingdian911\.com$/,
+  /(^|\.)biquwu\.cc$/,
 ]
 
 function shouldUseIpc(url: string): boolean {
@@ -70,6 +72,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   // 受限域名 → 委托主进程 Node fetch：绕渲染层 forbidden header（Origin/Referer）+ 国内 DNS 污染。
   // window.electronAPI.invoke 走 preload contextBridge 透传到 ipcMain.handle('zplayer:fetch')。
   if (shouldUseIpc(url)) {
+    console.log(`[ipc-fetch] ${options.method || 'GET'} ${url.substring(0, 120)}`)
     const result = await window.electronAPI.invoke('zplayer:fetch', {
       url,
       method: isPost ? 'POST' : 'GET',
@@ -77,6 +80,8 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
       body,
       timeout: options.timeout || 12000,
     })
+    const size = typeof result.data === 'string' ? result.data.length : JSON.stringify(result.data).length
+    console.log(`[ipc-fetch] → ${result.statusCode} ${size}b ${url.substring(0, 80)}`)
     return { data: result.data as T, statusCode: result.statusCode }
   }
 

@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NSelect, NSpin, NEmpty, NPopover, useMessage } from 'naive-ui'
+import { NButton, NSelect, NSpin, NEmpty, NPopover, NIcon, useMessage } from 'naive-ui'
+import {
+  ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline,
+  BookmarkOutline, BookmarkSharp, TextOutline,
+} from '@vicons/ionicons5'
 import {
   useNovelBookmarkStore, useNovelSettingStore, READER_THEMES, FONT_SIZE_OPTIONS, LINE_HEIGHT_OPTIONS,
   type BookLookupHint,
@@ -22,21 +26,33 @@ const routeTitle = String(route.query.title || '')
 const routeAuthor = String(route.query.author || '')
 const hint: BookLookupHint | undefined = routeTitle ? { title: routeTitle, author: routeAuthor } : undefined
 
-// 解构出顶层 ref，模板才能自动解包（reader 是普通对象，不解构则 reader.chapter.title 是 undefined）
 const reader = useNovelReader(site, bookId, hint)
 const { loading, chapter, content, error, container, openChapter, onScroll, prevChapter, nextChapter, splitParagraphs, originalSite, originalBookId } = reader
 
 const showBookmarks = ref(false)
+const showSettings = ref(false)
 const paragraphs = computed(() => splitParagraphs(content.value))
+const scrollProgress = ref(0)
 
-// 主题 → CSS 变量（桌面端渲染用，仿 mobile READER_THEMES 调色板）
 const THEME_CSS: Record<string, { bg: string, fg: string }> = {
   light: { bg: '#ffffff', fg: '#333333' },
   sepia: { bg: '#f5eddf', fg: '#3a3630' },
-  dark: { bg: '#16161a', fg: '#c9c9cf' },
+  dark: { bg: '#111418', fg: '#c4c8d0' },
   green: { bg: '#c9e8c9', fg: '#1f3d1f' },
 }
 const themeCss = computed(() => THEME_CSS[settingStore.readerTheme] || THEME_CSS.dark)
+
+function updateProgress() {
+  const el = container.value
+  if (!el) return
+  const max = el.scrollHeight - el.clientHeight
+  scrollProgress.value = max > 0 ? Math.min(1, el.scrollTop / max) : 0
+}
+
+function handleScroll() {
+  onScroll()
+  updateProgress()
+}
 
 function keyHandler(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null
@@ -58,10 +74,8 @@ function addBookmark() {
   const pidx = paras.length ? Math.max(0, Math.min(paras.length - 1, Math.floor((mid / (el.scrollHeight || 1)) * paras.length))) : 0
   bookmarkStore.addBookmark({
     site: originalSite, bookId: originalBookId,
-    chapterId: chapter.value.id,
-    chapterTitle: chapter.value.title,
-    paragraphIndex: pidx,
-    excerpt: paras[pidx]?.slice(0, 20) || '',
+    chapterId: chapter.value.id, chapterTitle: chapter.value.title,
+    paragraphIndex: pidx, excerpt: paras[pidx]?.slice(0, 20) || '',
   })
   message.success('已加书签')
 }
@@ -71,6 +85,19 @@ function jumpToBookmark(b: any) {
   showBookmarks.value = false
 }
 
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push('/novel')
+}
+
+const bookmarkCount = computed(() => bookmarkStore.bookmarksOfBook(originalSite, originalBookId).length)
+
+watch(() => chapter.value?.id, () => {
+  scrollProgress.value = 0
+  const el = container.value
+  if (el) el.scrollTop = 0
+})
+
 onMounted(() => {
   window.addEventListener('keydown', keyHandler)
   openChapter(initialChapter).then(() => {
@@ -79,7 +106,6 @@ onMounted(() => {
       const el = container.value
       const target = el?.querySelector(`[data-pidx="${initialPidx}"]`) as HTMLElement | null
       if (el && target) {
-        // reader-content 未设 position:relative，offsetTop 相对 body 不准；用相对视口差量更稳
         const elRect = el.getBoundingClientRect()
         const targetRect = target.getBoundingClientRect()
         el.scrollTop += targetRect.top - elRect.top - el.clientHeight / 3
@@ -91,18 +117,22 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
 </script>
 
 <template>
-  <div class="reader">
-    <header class="reader-toolbar">
-      <div class="reader-tools">
-        <n-button size="tiny" @click="prevChapter()">上一章</n-button>
-        <n-button size="tiny" @click="nextChapter()">下一章</n-button>
-        <n-select v-model:value="settingStore.fontSize" :options="FONT_SIZE_OPTIONS.map(f => ({ label: `${f}px`, value: f }))" size="tiny" class="tool-select" />
-        <n-select v-model:value="settingStore.lineHeight" :options="LINE_HEIGHT_OPTIONS.map(l => ({ label: `${l.toFixed(1)}`, value: l }))" size="tiny" class="tool-select" />
-        <n-select v-model:value="settingStore.readerTheme" :options="READER_THEMES.map(t => ({ label: t.label, value: t.value }))" size="tiny" class="tool-select" />
-        <n-button size="tiny" @click="addBookmark">加书签</n-button>
-        <n-popover v-model:show="showBookmarks" trigger="click" placement="bottom">
+  <div class="reader" :style="{ background: themeCss.bg }">
+    <!-- 顶部工具栏 -->
+    <header class="reader-topbar">
+      <div class="topbar-left">
+        <button class="topbar-btn" @click="goBack">
+          <n-icon :component="ArrowBackOutline" size="20" />
+        </button>
+        <div class="topbar-title">{{ routeTitle || chapter?.title }}</div>
+      </div>
+      <div class="topbar-right">
+        <n-popover v-model:show="showBookmarks" trigger="click" placement="bottom-end">
           <template #trigger>
-            <n-button size="tiny">书签（{{ bookmarkStore.bookmarksOfBook(originalSite, originalBookId).length }}）</n-button>
+            <button class="topbar-btn">
+              <n-icon :component="bookmarkCount ? BookmarkSharp : BookmarkOutline" size="18" />
+              <span v-if="bookmarkCount" class="btn-count">{{ bookmarkCount }}</span>
+            </button>
           </template>
           <div class="bookmark-list">
             <div
@@ -112,18 +142,23 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
               @click="jumpToBookmark(b)"
             >
               <div class="bookmark-chapter">{{ b.chapterTitle }}</div>
-              <div class="bookmark-excerpt">{{ b.excerpt }}…</div>
+              <div class="bookmark-excerpt">{{ b.excerpt }}</div>
             </div>
-            <div v-if="!bookmarkStore.bookmarksOfBook(originalSite, originalBookId).length" class="bookmark-empty">暂无书签</div>
+            <div v-if="!bookmarkCount" class="bookmark-empty">暂无书签</div>
           </div>
         </n-popover>
       </div>
-      <div class="reader-chapter-title">{{ chapter?.title }}</div>
     </header>
 
+    <!-- 进度条 -->
+    <div class="progress-track">
+      <div class="progress-fill" :style="{ width: `${scrollProgress * 100}%` }" />
+    </div>
+
+    <!-- 正文区域 -->
     <div class="reader-body">
       <n-spin :show="loading">
-        <n-empty v-if="error" :description="error" />
+        <n-empty v-if="error" :description="error" class="reader-error" />
         <div
           ref="container"
           class="reader-content"
@@ -133,41 +168,184 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
             fontSize: `${settingStore.fontSize}px`,
             lineHeight: settingStore.lineHeight,
           }"
-          @scroll.passive="onScroll"
+          @scroll.passive="handleScroll"
         >
-          <h1 class="reader-title">{{ chapter?.title }}</h1>
-          <p
-            v-for="(p, i) in paragraphs"
-            :key="i"
-            class="reader-para"
-            :data-pidx="i"
-          >{{ p }}</p>
+          <h1 class="chapter-title">{{ chapter?.title }}</h1>
+          <p v-for="(p, i) in paragraphs" :key="i" class="reader-para" :data-pidx="i">{{ p }}</p>
+
+          <!-- 章节底部导航 -->
+          <div v-if="!loading && !error" class="chapter-nav">
+            <button class="nav-chapter-btn" @click="prevChapter()">
+              <n-icon :component="ChevronBackOutline" size="16" />
+              上一章
+            </button>
+            <button class="nav-chapter-btn nav-chapter-btn--primary" @click="nextChapter()">
+              下一章
+              <n-icon :component="ChevronForwardOutline" size="16" />
+            </button>
+          </div>
         </div>
       </n-spin>
+    </div>
+
+    <!-- 底部浮动工具栏 -->
+    <div class="reader-dock">
+      <button class="dock-btn" :disabled="loading" @click="prevChapter()">
+        <n-icon :component="ChevronBackOutline" size="20" />
+      </button>
+      <n-popover trigger="click" placement="top">
+        <template #trigger>
+          <button class="dock-btn" @click="addBookmark">
+            <n-icon :component="BookmarkOutline" size="20" />
+          </button>
+        </template>
+        <span>点击加书签</span>
+      </n-popover>
+      <n-popover v-model:show="showSettings" trigger="click" placement="top">
+        <template #trigger>
+          <button class="dock-btn dock-btn--center">
+            <n-icon :component="TextOutline" size="20" />
+          </button>
+        </template>
+        <div class="settings-panel">
+          <div class="setting-row">
+            <span class="setting-label">字号</span>
+            <n-select
+              v-model:value="settingStore.fontSize"
+              :options="FONT_SIZE_OPTIONS.map(f => ({ label: `${f}px`, value: f }))"
+              size="small"
+              style="width: 100px"
+            />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">行距</span>
+            <n-select
+              v-model:value="settingStore.lineHeight"
+              :options="LINE_HEIGHT_OPTIONS.map(l => ({ label: l.toFixed(1), value: l }))"
+              size="small"
+              style="width: 100px"
+            />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">主题</span>
+            <n-select
+              v-model:value="settingStore.readerTheme"
+              :options="READER_THEMES.map(t => ({ label: t.label, value: t.value }))"
+              size="small"
+              style="width: 100px"
+            />
+          </div>
+        </div>
+      </n-popover>
+      <span class="dock-progress">{{ Math.round(scrollProgress * 100) }}%</span>
+      <button class="dock-btn" :disabled="loading" @click="nextChapter()">
+        <n-icon :component="ChevronForwardOutline" size="20" />
+      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.reader { display: flex; flex-direction: column; height: 100%; }
-.reader-toolbar {
-  display: flex; align-items: center; gap: 12px; padding: 10px 24px;
-  border-bottom: 1px solid var(--border); background: var(--bg-surface);
+.reader { display: flex; flex-direction: column; height: 100%; position: relative; }
+
+/* ── 顶部栏 ── */
+.reader-topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 20px; flex-shrink: 0;
+  border-bottom: 1px solid rgba(255,255,255,0.04);
 }
-.reader-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tool-select { width: 90px; }
-.reader-chapter-title { margin-left: auto; font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.topbar-btn {
+  position: relative;
+  width: 34px; height: 34px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; border: none;
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
+}
+.topbar-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-count {
+  position: absolute; top: 2px; right: 2px;
+  font-size: 10px; min-width: 14px; height: 14px;
+  border-radius: 7px; background: var(--accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; padding: 0 3px;
+}
+.topbar-title {
+  font-size: 14px; color: var(--text-secondary); font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── 进度条 ── */
+.progress-track { height: 2px; background: rgba(255,255,255,0.04); flex-shrink: 0; }
+.progress-fill {
+  height: 100%; background: var(--accent);
+  transition: width 0.1s linear; border-radius: 0 1px 1px 0;
+}
+
+/* ── 正文 ── */
 .reader-body { flex: 1; min-height: 0; }
 .reader-content {
-  height: 100%; overflow-y: auto; padding: 40px 15%;
+  height: 100%; overflow-y: auto; padding: 48px 0 120px;
   font-family: 'Georgia', 'PingFang SC', 'Microsoft YaHei', serif;
 }
-.reader-title { font-size: 1.4em; text-align: center; margin-bottom: 1.2em; }
-.reader-para { margin: 0 0 1em; text-indent: 2em; }
-.bookmark-list { max-height: 300px; overflow-y: auto; width: 260px; }
-.bookmark-item { padding: 8px; border-radius: 6px; cursor: pointer; }
+.reader-content > * { max-width: 680px; margin-left: auto; margin-right: auto; padding-left: 48px; padding-right: 48px; }
+.chapter-title {
+  font-size: 1.4em; font-weight: 700; text-align: center;
+  margin-bottom: 1.8em; opacity: 0.9;
+}
+.reader-para { margin: 0 0 1em; text-indent: 2em; word-break: break-word; }
+.reader-error { padding: 80px 0; }
+
+/* ── 章节底部导航 ── */
+.chapter-nav {
+  display: flex; gap: 12px; justify-content: center;
+  padding: 48px 48px 32px;
+}
+.nav-chapter-btn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 10px 24px; border-radius: var(--radius-md);
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--text-secondary); font-size: 14px; cursor: pointer; transition: all 0.15s;
+}
+.nav-chapter-btn:hover { color: var(--text-primary); border-color: var(--border-hover); }
+.nav-chapter-btn--primary {
+  background: var(--accent-bg); color: var(--accent); border-color: transparent;
+}
+.nav-chapter-btn--primary:hover { background: var(--accent); color: #fff; }
+
+/* ── 底部浮动 Dock ── */
+.reader-dock {
+  display: flex; align-items: center; gap: 4px;
+  padding: 8px 16px; flex-shrink: 0;
+  border-top: 1px solid rgba(255,255,255,0.04);
+}
+.dock-btn {
+  width: 38px; height: 38px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; border: none;
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
+}
+.dock-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.dock-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.dock-btn--center {
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  margin: 0 8px;
+}
+.dock-progress {
+  flex: 1; text-align: center; font-size: 13px;
+  color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
+
+/* ── 书签列表 ── */
+.bookmark-list { max-height: 320px; overflow-y: auto; width: 260px; }
+.bookmark-item { padding: 10px; border-radius: var(--radius-sm); cursor: pointer; }
 .bookmark-item:hover { background: var(--bg-hover); }
-.bookmark-chapter { font-size: 13px; color: var(--text-primary); }
+.bookmark-chapter { font-size: 13px; color: var(--text-primary); margin-bottom: 2px; }
 .bookmark-excerpt { font-size: 12px; color: var(--text-muted); }
-.bookmark-empty { padding: 12px; font-size: 12px; color: var(--text-muted); }
+.bookmark-empty { padding: 16px; font-size: 13px; color: var(--text-muted); text-align: center; }
+
+/* ── 设置面板 ── */
+.settings-panel { display: flex; flex-direction: column; gap: 12px; padding: 4px; }
+.setting-row { display: flex; align-items: center; gap: 12px; }
+.setting-label { font-size: 13px; color: var(--text-secondary); min-width: 32px; }
 </style>

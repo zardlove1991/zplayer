@@ -18,12 +18,14 @@ async function load() {
   loading.value = true
   books.value = []
   try {
+    console.log('[Novel] loadRanking 开始:', gender.value, activeRank.value)
     const raw = await fetchRankingEntries(gender.value, activeRank.value, { topN: 30 })
+    console.log('[Novel] loadRanking 结果:', raw.length, '条')
     books.value = raw
     resolveRankingProgressive(raw, { resolveConcurrency: 6 }).catch(() => {})
   }
   catch (e) {
-    console.warn('[Novel] 榜单加载失败:', e)
+    console.error('[Novel] 榜单加载失败:', e)
   }
   finally {
     loading.value = false

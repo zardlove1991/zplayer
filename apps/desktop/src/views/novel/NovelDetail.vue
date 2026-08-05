@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NSpin, NButton, NDropdown, NEmpty, useMessage } from 'naive-ui'
+import { NSpin, NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
+import {
+  ArrowBackOutline, BookOutline, AddOutline, GridOutline,
+  SwapHorizontalOutline, PlayCircleOutline,
+} from '@vicons/ionicons5'
 import {
   getNovelAdapter, resolveBookSources, lookupBook, useNovelBookshelfStore, useNovelHistoryStore,
   type NovelBook, type BookLookupHint,
@@ -14,13 +18,11 @@ const message = useMessage()
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
 
-// 原路由参数（不变，store 比对用）
 const routeSite = String(route.query.site || '')
 const routeBookId = String(route.query.bookId || '')
 const routeTitle = String(route.query.title || '')
 const routeAuthor = String(route.query.author || '')
 
-// 当前源（可随换源变化，章节抓取用）
 const currentSite = ref(routeSite)
 const currentBookId = ref(routeBookId)
 
@@ -28,6 +30,7 @@ const book = ref<NovelBook | null>(null)
 const loading = ref(true)
 const sourceOptions = ref<Array<{ label: string, key: string }>>([])
 const fallbackTitle = ref(routeTitle)
+const descExpanded = ref(false)
 
 async function load() {
   loading.value = true
@@ -63,7 +66,6 @@ async function refreshSources() {
 
 function onSwitchSource(key: string | number) {
   currentSite.value = String(key)
-  // 用户主动换源不走 fallback——直接用 loadBook (缓存的 getNovelBookDetail)
   loading.value = true
   loadBook(currentSite.value, currentBookId.value)
     .then((data) => {
@@ -76,7 +78,6 @@ function onSwitchSource(key: string | number) {
     })
 }
 
-// store 比对用原路由 key
 const isShelf = computed(() => bookshelfStore.isBookmarked(routeSite, routeBookId))
 
 function toggleShelf() {
@@ -103,11 +104,17 @@ function startRead(chapterId = '') {
   router.push({ path: '/novel/reader', query: { site: routeSite, bookId: routeBookId, chapterId: target, title: b?.title || '', author: b?.author || '' } })
 }
 
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push('/novel')
+}
+
 function goToFallbackSearch() {
   router.push({ path: '/novel/search', query: { q: fallbackTitle.value } })
 }
 
 const showFallback = computed(() => !loading.value && !book.value && !!fallbackTitle.value)
+const lastReadChapter = computed(() => historyStore.getLastChapter(routeSite, routeBookId))
 
 onMounted(async () => {
   await load()
@@ -116,47 +123,97 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page">
+  <div class="detail-page">
+    <div class="nav-bar">
+      <button class="nav-back" @click="goBack">
+        <n-icon :component="ArrowBackOutline" size="20" />
+      </button>
+    </div>
+
     <n-spin :show="loading">
-      <n-empty v-if="!book && !loading && !showFallback" description="加载失败" />
-      <!-- 全失败兜底 -->
-      <div v-if="showFallback" class="fallback">
-        <n-empty description="《{{ fallbackTitle }}》暂时无法加载" />
-        <n-button type="primary" @click="goToFallbackSearch">在其他源搜索</n-button>
+      <div v-if="showFallback" class="error-state">
+        <n-empty :description="`《${fallbackTitle}》暂时无法加载`" />
+        <n-button type="primary" size="small" @click="goToFallbackSearch">在其他源搜索</n-button>
       </div>
+      <n-empty v-else-if="!book && !loading" description="加载失败" />
+
       <div v-else-if="book" class="detail">
-        <div class="detail-head">
-          <img v-if="book.coverUrl" :src="book.coverUrl" class="detail-cover" />
-          <div class="detail-info">
-            <h1 class="detail-title">{{ book.title }}</h1>
-            <div class="detail-author">作者：{{ book.author }}</div>
-            <div v-if="book.tags?.length" class="detail-tags">
-              <span v-for="t in book.tags" :key="t" class="detail-tag">{{ t }}</span>
+        <!-- 封面 Hero -->
+        <div class="hero">
+          <div class="hero-bg" :style="book.coverUrl ? { backgroundImage: `url(${book.coverUrl})` } : {}" />
+          <div class="hero-overlay" />
+          <div class="hero-content">
+            <div class="hero-cover">
+              <img v-if="book.coverUrl" :src="book.coverUrl" :alt="book.title" />
+              <div v-else class="hero-cover-ph">
+                <span>{{ book.title?.[0] || '书' }}</span>
+              </div>
             </div>
-            <div class="detail-actions">
-              <n-button type="primary" @click="startRead()">开始 / 继续阅读</n-button>
-              <n-button @click="toggleShelf">{{ isShelf ? '移出书架' : '加入书架' }}</n-button>
-              <n-button @click="openCatalog">目录</n-button>
-              <n-dropdown :options="sourceOptions" @select="onSwitchSource">
-                <n-button>换源（{{ getNovelAdapter(currentSite)?.name || currentSite }}）</n-button>
-              </n-dropdown>
+            <div class="hero-info">
+              <h1 class="hero-title">{{ book.title }}</h1>
+              <div class="hero-author">{{ book.author || '未知作者' }}</div>
+              <div class="hero-meta">
+                <span v-if="book.tags?.length" class="meta-badge">{{ book.tags[0] }}</span>
+                <span class="meta-chapter-count">{{ book.chapters.length }} 章</span>
+              </div>
+              <div class="hero-actions">
+                <n-button type="primary" size="medium" @click="startRead()">
+                  <template #icon><n-icon :component="PlayCircleOutline" /></template>
+                  {{ lastReadChapter ? '继续阅读' : '开始阅读' }}
+                </n-button>
+                <n-button size="medium" :type="isShelf ? 'default' : 'primary'" :secondary="isShelf" @click="toggleShelf">
+                  <template #icon><n-icon :component="isShelf ? BookOutline : AddOutline" /></template>
+                  {{ isShelf ? '已在书架' : '加入书架' }}
+                </n-button>
+              </div>
             </div>
           </div>
         </div>
-        <p v-if="book.description" class="detail-desc">{{ book.description }}</p>
-        <div class="detail-chapters">
-          <h2 class="detail-section">章节（前 {{ Math.min(book.chapters.length, 10) }} 章）</h2>
-          <div class="chapter-list">
+
+        <!-- 操作栏 -->
+        <div class="action-bar">
+          <button class="action-btn" @click="openCatalog">
+            <n-icon :component="GridOutline" size="18" />
+            <span>目录</span>
+          </button>
+          <n-dropdown :options="sourceOptions" trigger="click" @select="onSwitchSource">
+            <button class="action-btn">
+              <n-icon :component="SwapHorizontalOutline" size="18" />
+              <span>{{ getNovelAdapter(currentSite)?.name || currentSite }}</span>
+            </button>
+          </n-dropdown>
+        </div>
+
+        <!-- 简介 -->
+        <div v-if="book.description" class="desc-section">
+          <div class="desc-text" :class="{ 'desc-collapsed': !descExpanded }">
+            {{ book.description }}
+          </div>
+          <button v-if="book.description.length > 120" class="desc-toggle" @click="descExpanded = !descExpanded">
+            {{ descExpanded ? '收起' : '展开全部' }}
+          </button>
+        </div>
+
+        <!-- 章节预览 -->
+        <div class="chapters-section">
+          <div class="section-header">
+            <h2 class="section-title">章节</h2>
+            <span class="section-count">{{ book.chapters.length }} 章</span>
+          </div>
+          <div class="chapter-grid">
             <button
-              v-for="c in book.chapters.slice(0, 10)"
+              v-for="c in book.chapters.slice(0, 12)"
               :key="c.id"
-              class="chapter-item"
+              class="chapter-cell"
+              :class="{ 'chapter-cell--current': c.id === lastReadChapter?.chapterId }"
               @click="startRead(c.id)"
             >
-              {{ c.title }}
+              <span class="chapter-cell-text">{{ c.title }}</span>
             </button>
           </div>
-          <n-button v-if="book.chapters.length > 10" class="chapter-more" @click="openCatalog">查看全部 {{ book.chapters.length }} 章</n-button>
+          <button v-if="book.chapters.length > 12" class="view-all" @click="openCatalog">
+            查看全部 {{ book.chapters.length }} 章
+          </button>
         </div>
       </div>
     </n-spin>
@@ -164,27 +221,99 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.page { padding: 24px 32px; }
-.detail-head { display: flex; gap: 24px; }
-.detail-cover { width: 150px; height: 210px; object-fit: cover; border-radius: 10px; flex-shrink: 0; }
-.detail-info { min-width: 0; flex: 1; }
-.detail-title { font-family: var(--font-display); font-size: 26px; font-weight: 800; color: var(--text-primary); }
-.detail-author { font-size: 14px; color: var(--text-muted); margin: 6px 0; }
-.detail-tags { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
-.detail-tag { font-size: 12px; padding: 2px 10px; border-radius: 4px; background: var(--accent-bg); color: var(--accent); }
-.detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.detail-desc {
-  margin-top: 24px; font-size: 14px; line-height: 1.7; color: var(--text-secondary);
-  white-space: pre-line;
+.detail-page { position: relative; min-height: 100%; padding-bottom: 40px; }
+
+.nav-bar { padding: 16px 24px 0; }
+.nav-back {
+  width: 36px; height: 36px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
 }
-.detail-chapters { margin-top: 28px; }
-.detail-section { font-size: 16px; font-weight: 700; color: var(--text-primary); margin-bottom: 12px; }
-.chapter-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
-.chapter-item {
-  padding: 8px 12px; text-align: left; font-size: 13px; color: var(--text-secondary);
-  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+.nav-back:hover { color: var(--text-primary); border-color: var(--border-hover); }
+
+.hero {
+  position: relative; overflow: hidden;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  margin: 8px 24px 0;
+}
+.hero-bg {
+  position: absolute; inset: 0;
+  background-size: cover; background-position: center 30%;
+  filter: blur(40px) brightness(0.4); transform: scale(1.3);
+}
+.hero-overlay {
+  position: absolute; inset: 0;
+  background: linear-gradient(to bottom,
+    rgba(12,14,18,0.7) 0%, rgba(12,14,18,0.85) 60%, rgba(12,14,18,0.95) 100%);
+}
+.hero-content {
+  position: relative; z-index: 1;
+  display: flex; gap: 28px; padding: 48px 32px 32px;
+}
+.hero-cover {
+  width: 130px; height: 182px; flex-shrink: 0;
+  border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-lg);
+}
+.hero-cover img { width: 100%; height: 100%; object-fit: cover; }
+.hero-cover-ph {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--bg-elevated), var(--bg-hover));
+  font-size: 42px; font-weight: 800; color: var(--accent); font-family: var(--font-display);
+}
+.hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+.hero-title {
+  font-family: var(--font-display); font-size: 28px; font-weight: 800; line-height: 1.2;
+  color: var(--text-primary); margin-bottom: 8px;
+}
+.hero-author { font-size: 14px; color: var(--text-secondary); margin-bottom: 12px; }
+.hero-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+.meta-badge {
+  font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  background: var(--accent-bg); color: var(--accent); font-weight: 500;
+}
+.meta-chapter-count { font-size: 13px; color: var(--text-muted); }
+.hero-actions { display: flex; gap: 10px; }
+
+.action-bar { display: flex; align-items: center; gap: 12px; padding: 20px 56px 0; }
+.action-btn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: var(--radius-md);
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--text-secondary); font-size: 13px; cursor: pointer; transition: all 0.15s;
+}
+.action-btn:hover { color: var(--text-primary); border-color: var(--border-hover); background: var(--bg-hover); }
+
+.desc-section { padding: 20px 56px 0; }
+.desc-text { font-size: 14px; line-height: 1.75; color: var(--text-secondary); white-space: pre-line; }
+.desc-collapsed { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.desc-toggle {
+  margin-top: 6px; font-size: 13px; color: var(--accent);
+  background: none; border: none; cursor: pointer; padding: 0;
+}
+.desc-toggle:hover { text-decoration: underline; }
+
+.chapters-section { padding: 28px 56px 0; }
+.section-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; }
+.section-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.section-count { font-size: 13px; color: var(--text-muted); }
+.chapter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+.chapter-cell {
+  padding: 10px 14px; text-align: left; font-size: 13px;
+  color: var(--text-secondary); background: transparent;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  cursor: pointer; transition: all 0.12s;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.chapter-item:hover { color: var(--accent); border-color: var(--accent); }
-.chapter-more { margin-top: 14px; }
+.chapter-cell:hover { background: var(--bg-elevated); color: var(--text-primary); }
+.chapter-cell--current { background: var(--accent-bg); color: var(--accent); border-color: rgba(255,255,255,0.06); }
+.chapter-cell-text { pointer-events: none; }
+.view-all {
+  margin-top: 16px; font-size: 13px; color: var(--accent);
+  background: none; border: none; cursor: pointer;
+}
+.view-all:hover { text-decoration: underline; }
+
+.error-state { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 80px 0; }
 </style>

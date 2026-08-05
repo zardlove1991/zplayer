@@ -2,16 +2,14 @@
  * Novel adapter registry.
  *
  * 已注册：
- *   - 笔趣阁 (biquge1.com):  搜索 + 详情 + 章节（主适配器，替代已挂的 biquge345）
+ *   - 笔趣阁 (biquge1.com):  搜索 + 详情 + 章节 + 排行榜（主适配器）
  *   - 笔趣阁 ZD (zdzn.net):  仅详情 + 章节（备用，搜索被反爬）
- *   - 夸克小说榜 (quarkrank): 仅排行榜
  *   - 规则书源（JSON 配置驱动，内置 + 用户自定义）
  */
 import type { INovelAdapter, NovelSiteDescriptor } from './types'
 import { Biquge1Adapter } from './sites/biquge1'
 import { ZdznAdapter } from './sites/zdzn'
 import { FsshuAdapter } from './sites/fsshu'
-import { QuarkRankAdapter } from './sites/quarkrank'
 import { RuleBasedAdapter } from './sites/rule-based'
 import { builtInRules } from './rules'
 import { useNovelSourceStore } from '../stores/novel-source'
@@ -31,7 +29,6 @@ function register(adapter: INovelAdapter): void {
 register(new Biquge1Adapter())
 register(new ZdznAdapter())
 register(new FsshuAdapter())
-register(new QuarkRankAdapter())
 
 // ─── 规则书源懒注册 ─────────────────────────────────────────
 

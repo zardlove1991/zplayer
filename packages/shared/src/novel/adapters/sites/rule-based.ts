@@ -138,15 +138,19 @@ export class RuleBasedAdapter implements INovelAdapter {
     for (const [k, v] of Object.entries(query)) {
       data[k] = typeof v === 'string' ? v : v.type === 'query' ? keyword : String(Date.now())
     }
-    // uni.request 会根据 Content-Type 自动序列化 data，不要手动编码
+    const headers: Record<string, string> = {
+      'Content-Type': this.rule.search!.queryType === 'FormData'
+        ? 'application/x-www-form-urlencoded'
+        : 'application/json',
+    }
+    // GBK 源：通过自定义头提示主进程 iconv-lite 重编码 POST body
+    if (this.rule.charset === 'gbk') {
+      headers['X-Target-Charset'] = 'gbk'
+    }
     return fetchText(url, {
       method: 'POST',
       data,
-      headers: {
-        'Content-Type': this.rule.search!.queryType === 'FormData'
-          ? 'application/x-www-form-urlencoded'
-          : 'application/json',
-      },
+      headers,
     })
   }
 
@@ -187,16 +191,14 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     if (rule.type === 'element') {
       let val = rule.attr ? (el.getAttribute(rule.attr) || '') : (el.textContent || '')
-      if (rule.subPath && val && !val.startsWith('http'))
-        val = `${this.rule.origin}${val}`
+      val = this.resolveUrl(val, rule.subPath)
       val = val.trim()
       return this.applyHandler(val, rule)
     }
 
     // meta 标签优先取 content 属性
     let val = el.getAttribute('content') || el.textContent || ''
-    if (rule.subPath && val && !val.startsWith('http'))
-      val = `${this.rule.origin}${val}`
+    val = this.resolveUrl(val, rule.subPath)
     val = val.trim()
     return this.applyHandler(val, rule)
   }
@@ -211,7 +213,17 @@ export class RuleBasedAdapter implements INovelAdapter {
   private resolvePath(href: string): string {
     if (!href) return ''
     if (href.startsWith('http')) return href
+    if (href.startsWith('//')) return `https:${href}`
     return `${this.rule.origin}${href.startsWith('/') ? '' : '/'}${href}`
+  }
+
+  /** 统一 URL 拼接：处理绝对 URL、协议相对 URL (//host/...)、站内相对路径 */
+  private resolveUrl(val: string, subPath?: boolean): string {
+    if (!val || !subPath) return val
+    if (val.startsWith('http')) return val
+    // 协议相对 URL（//www.fsshu.com/...）：镜像站 OG meta 常出现跨域 URL
+    if (val.startsWith('//')) return `https:${val}`
+    return `${this.rule.origin}${val.startsWith('/') ? '' : '/'}${val}`
   }
 
   private async extractChapters(

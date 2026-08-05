@@ -143,11 +143,19 @@ export async function aggregatedSearch(keyword: string): Promise<{
   const adapters = getAllNovelAdapters().filter(a => a.capabilities.search)
   const warnings: Record<string, string> = {}
 
+  // 每个源设 8s 超时，避免单个慢源阻塞整个搜索
+  const SOURCE_TIMEOUT = 8000
+
   // Search all adapters in parallel
   const settled = await Promise.allSettled(
     adapters.map(async (adapter) => {
       if (!adapter.search) return { site: adapter.key, books: [] }
-      const books = await adapter.search(keyword)
+      const books = await Promise.race([
+        adapter.search(keyword),
+        new Promise<NovelSearchResult[]>((_, reject) =>
+          setTimeout(() => reject(new Error('搜索超时')), SOURCE_TIMEOUT),
+        ),
+      ])
       return { site: adapter.key, books }
     }),
   )

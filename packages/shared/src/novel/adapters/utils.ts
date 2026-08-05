@@ -10,20 +10,51 @@ export interface FetchOptions {
   headers?: Record<string, string>
   data?: any
   timeout?: number
+  /** 最大重试次数（默认 2），仅对网络错误重试 */
+  retries?: number
+}
+
+/** 判断错误是否值得重试（网络超时、DNS 失败、连接重置等瞬态错误） */
+function isRetryableError(e: unknown): boolean {
+  const msg = (e as Error)?.message || ''
+  return /timeout|ENOTFOUND|ECONNRESET|ECONNREFUSED|EAI_AGAIN|fetch failed|aborted|network|socket hang up/i.test(msg)
+}
+
+/** 延时工具 */
+function sleep(ms: number): Promise<void> {
+  return new Promise(r => setTimeout(r, ms))
 }
 
 /** Fetch a page and return its text content. */
 export async function fetchText(url: string, options?: FetchOptions): Promise<string> {
-  const resp = await http<string>({
-    url,
-    method: options?.method || 'GET',
-    headers: options?.headers,
-    data: options?.data,
-    timeout: options?.timeout || 15000,
-  })
-  if (typeof resp.data === 'string')
-    return resp.data
-  return String(resp.data)
+  const maxRetries = options?.retries ?? 2
+  let lastError: unknown
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const resp = await http<string>({
+        url,
+        method: options?.method || 'GET',
+        headers: options?.headers,
+        data: options?.data,
+        timeout: options?.timeout || 15000,
+      })
+      if (typeof resp.data === 'string')
+        return resp.data
+      return String(resp.data)
+    }
+    catch (e) {
+      lastError = e
+      // 最后一次尝试或不可重试的错误 → 直接抛
+      if (attempt >= maxRetries || !isRetryableError(e))
+        throw e
+      // 指数退避：500ms → 1000ms → 2000ms
+      const delay = 500 * 2 ** attempt
+      await sleep(delay)
+    }
+  }
+
+  throw lastError
 }
 
 /** Fetch JSON from a URL. */

@@ -89,6 +89,8 @@ export interface RankEntry {
   status: string
   score: string
   tags: string[]
+  /** 最新章节名（可选，部分源提供） */
+  latestChapter?: string
   /** 适配器原始的详情/深链 —— 阅读入口由 composable 决定 */
   sourceUrl: string
 }

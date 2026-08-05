@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { createRequire } from 'module'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // vite-plugin-electron 在 dev 时注入 VITE_DEV_SERVER_URL；production 走 dist/index.html
@@ -21,7 +22,8 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js'),
+      // .cjs 确保以 CommonJS 加载（package.json type:module + sandbox:true 要求 CJS）
+      preload: path.join(__dirname, 'preload.cjs'),
     },
   })
 
@@ -114,28 +116,76 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
   if (!Object.keys(reqHeaders).some(k => /^User-Agent$/i.test(k))) {
     reqHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
   }
+
+  // GBK POST 请求体编码：渲染层无法 GBK 编码（TextEncoder 仅 UTF-8），
+  // 主进程用 iconv-lite 将 form body 从 UTF-8 重编码为目标 charset
+  const targetCharset = reqHeaders['X-Target-Charset'] || reqHeaders['x-target-charset']
+  let sendBody = body
+  if (targetCharset && body) {
+    delete reqHeaders['X-Target-Charset']
+    delete reqHeaders['x-target-charset']
+    try {
+      const _require = createRequire(import.meta.url)
+      const iconv = _require('iconv-lite')
+      const params = new URLSearchParams(body)
+      const parts = []
+      for (const [key, value] of params.entries()) {
+        const bytes = iconv.encode(value, targetCharset)
+        const encoded = Array.from(bytes).map(b => '%' + b.toString(16).toUpperCase().padStart(2, '0')).join('')
+        parts.push(`${encodeURIComponent(key)}=${encoded}`)
+      }
+      sendBody = parts.join('&')
+    } catch {
+      // iconv-lite 不可用时降级为 UTF-8（GBK 站可能搜不到结果，但不崩溃）
+    }
+  }
+
   try {
     const u = new URL(url)
     if (!Object.keys(reqHeaders).some(k => /^Referer$/i.test(k)) && (u.hostname.includes('biquge1.com') || u.hostname.includes('zdzn.net'))) {
       reqHeaders['Referer'] = `${u.protocol}//${u.hostname}/`
     }
   } catch {}
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeout)
-  try {
+ const controller = new AbortController()
+ const timer = setTimeout(() => controller.abort(), timeout)
+ try {
     const resp = await fetch(url, {
-      method,
-      headers: reqHeaders,
-      body: body ?? undefined,
-      signal: controller.signal,
-      redirect: 'follow',
-    })
-    const contentType = resp.headers.get('content-type') || ''
+     method,
+     headers: reqHeaders,
+     body: sendBody ?? undefined,
+     signal: controller.signal,
+     redirect: 'follow',
+   })
+   const contentType = resp.headers.get('content-type') || ''
+
+    // 响应解码：Node fetch resp.text() 仅按 Content-Type charset 解码，
+    // 大量中文站不返回 charset 头或声明 GBK。取原始 buffer → 检测 charset → 正确解码。
+    const buffer = Buffer.from(await resp.arrayBuffer())
+    let charset = 'utf-8'
+    const ctMatch = /charset=["']?([^\s;"'>]+)/i.exec(contentType)
+    if (ctMatch) charset = ctMatch[1]
+    if (!ctMatch || charset.toLowerCase() === 'utf-8' || charset.toLowerCase() === 'utf8') {
+      // Content-Type 无 charset 或声明 UTF-8 → 检查 HTML meta 标签
+      const head = buffer.subarray(0, 2048).toString('latin1')
+      const metaMatch = /<meta[^>]+charset=["']?([^"'\s;>]+)/i.exec(head)
+      if (metaMatch && metaMatch[1].toLowerCase() !== 'utf-8' && metaMatch[1].toLowerCase() !== 'utf8') {
+        charset = metaMatch[1]
+      }
+    }
+
     let data
     if (contentType.includes('application/json')) {
-      data = await resp.json()
+      try { data = JSON.parse(buffer.toString('utf-8')) }
+      catch { data = buffer.toString('utf-8') }
     } else {
-      const text = await resp.text()
+      let text
+      if (charset.toLowerCase() === 'utf-8' || charset.toLowerCase() === 'utf8') {
+        text = buffer.toString('utf-8')
+      } else {
+        // Node 内建 TextDecoder 支持 GBK（需 full-ICU，Node 23+ 默认含）
+        try { text = new TextDecoder(charset).decode(buffer) }
+        catch { text = buffer.toString('utf-8') }
+      }
       const trimmed = text.trim()
       if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
         try { data = JSON.parse(trimmed) } catch { data = text }
@@ -145,8 +195,9 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
     }
     return { statusCode: resp.status, data }
   } catch (e) {
-    const msg = e?.name === 'AbortError' ? 'Request timeout' : (e?.message || 'Request failed')
-    throw new Error(msg)
+   const msg = e?.name === 'AbortError' ? 'Request timeout' : (e?.message || 'Request failed')
+    console.error(`[ipc-fetch] ERROR ${method} ${url.substring(0, 100)}: ${msg}`)
+   throw new Error(msg)
   } finally {
     clearTimeout(timer)
   }

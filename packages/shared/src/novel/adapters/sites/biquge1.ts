@@ -7,9 +7,9 @@
  * 站点结构：
  *   搜索: GET  https://www.biquge1.com/search.php?q={keyword}&p=1
  *   书页: GET  https://www.biquge1.com/{cid}/{bid}/            （含目录）
- *   章节: GET  https://www.biquge1.com/{cid}/{bid}/{ch}.html   （正文 <article class="font_max">）
+*   章节: GET  https://www.biquge1.com/{cid}/{bid}/{ch}.html   （正文 <article class="font_max">）
  */
-import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
+import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
 import { parse } from 'node-html-parser'
 import { fetchText, cleanText } from '../utils'
 
@@ -38,7 +38,7 @@ function textWithBreaks(el: { innerHTML?: string } | null): string {
 export class Biquge1Adapter implements INovelAdapter {
   readonly key = 'biquge1'
   readonly name = '笔趣阁'
-  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: false }
+  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: true }
 
   async search(keyword: string): Promise<NovelSearchResult[]> {
     keyword = keyword?.trim()
@@ -155,7 +155,127 @@ export class Biquge1Adapter implements INovelAdapter {
       .map(l => l.trim())
       .filter(l => !!l && !/biquge1|笔趣阁小说网/.test(l))
 
-    if (!lines.length) throw new Error('biquge1: 章节内容为空')
-    return lines.join('\n')
+   if (!lines.length) throw new Error('biquge1: 章节内容为空')
+   return lines.join('\n')
+ }
+
+
+  // ─── 同源排行榜 ───────────────────────────────────────────
+  // 策略：优先 /top/ 排行页（30 条），失败则用首页推荐兜底。
+  // 同源数据：榜单来自 biquge1，阅读也在 biquge1，无需跨源解析。
+  async getRankings(opts: RankOptions): Promise<RankEntry[]> {
+    const { rank, topN = 30 } = opts
+
+    const periodMap: Record<string, string> = {
+      hot: 'all',
+      good: 'month',
+      new: 'week',
+    }
+
+    const rankPages: string[] = []
+    if (rank === 'finish') {
+      rankPages.push(`${BASE_URL}/full/`)
+    }
+    else {
+      const period = periodMap[rank] || periodMap.hot
+      rankPages.push(`${BASE_URL}/top/${period}_0_1.html`)
+    }
+
+    const rankHtmls = await Promise.all(rankPages.map(async (p) => {
+      try { return await fetchText(p) }
+      catch (e) {
+        console.warn(`[biquge1] 排行页失败 ${p}:`, (e as Error)?.message || e)
+        return ''
+      }
+    }))
+
+    const rankEntries = parseRankList(rankHtmls.filter(Boolean).join('\n'), topN)
+    if (rankEntries.length >= 5) return rankEntries
+
+    // 排行页失败或数据太少时，用首页推荐兜底
+    console.warn('[biquge1] 排行页数据不足，回退首页推荐')
+    const homeHtml = await fetchText(BASE_URL).catch((e) => {
+      console.warn('[biquge1] 首页也失败:', (e as Error)?.message || e)
+      return ''
+    })
+    const homeEntries = parseRankList(homeHtml, topN)
+    return homeEntries.length ? homeEntries : rankEntries
   }
+}
+
+// ─── biquge1 排行页解析 ─────────────────────────────────────
+
+/**
+ * 解析 biquge1 排行/完本页。
+ *
+ * 每本书结构：
+ *   <dl>
+ *     <dt><a href="/cid/bid/"><img src="封面" alt="书名"></a></dt>
+ *     <dd><h3><a href="/cid/bid/">[分类]书名</a></h3></dd>
+ *     <dd class="book_other">作者：<span><a>作者名</a></span></dd>
+ *     <dd class="book_other">状态：完本/连载</dd>
+ *     <dd class="book_other">最新章节：<a>章节名</a></dd>
+ *   </dl>
+ */
+function parseRankList(html: string, topN: number): RankEntry[] {
+  const root = parse(html)
+  const entries: RankEntry[] = []
+  const seen = new Set<string>()
+
+  for (const dl of root.querySelectorAll('dl')) {
+    if (!dl.querySelector('dt')) continue
+
+    const linkEl = dl.querySelector('dt a') || dl.querySelector('h3 a')
+    const href = linkEl?.getAttribute('href') || ''
+    const m = href.match(BOOK_RE)
+    if (!m) continue
+    const bookId = `${m[1]}/${m[2]}`
+    if (seen.has(bookId)) continue
+    seen.add(bookId)
+
+    // 封面图
+    const img = dl.querySelector('dt img')
+    let coverUrl = img?.getAttribute('src') || ''
+    if (coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
+    else if (coverUrl && !coverUrl.startsWith('http')) coverUrl = absUrl(coverUrl)
+
+    // 标题（去掉 [分类] 前缀）
+    const titleLink = dl.querySelector('h3 a') || linkEl
+    let title = cleanText(titleLink?.textContent || img?.getAttribute('alt') || '')
+    const catMatch = title.match(/^\[(.+?)\]/)
+    title = title.replace(/^\[.+?\]/, '')
+    if (!title || title.length < 2) continue
+
+    // 作者、状态、最新章节
+    let author = ''
+    let status = ''
+    let latest = ''
+    for (const dd of dl.querySelectorAll('dd.book_other')) {
+      const t = cleanText(dd.textContent || '')
+      if (t.startsWith('作者：'))
+        author = cleanText(dd.querySelector('span a')?.textContent || dd.querySelector('span')?.textContent || t.replace(/^作者：/, ''))
+      else if (t.startsWith('状态：'))
+        status = t.replace(/^状态：/, '').trim()
+      else if (t.startsWith('最新章节：'))
+        latest = cleanText(dd.querySelector('a')?.textContent || '')
+    }
+
+    entries.push({
+      id: bookId,
+      title,
+      author,
+      coverUrl,
+      description: '',
+      category: catMatch ? catMatch[1] : '',
+      status,
+      score: '',
+      tags: [],
+      latestChapter: latest,
+      sourceUrl: absUrl(href),
+    })
+
+    if (entries.length >= topN) break
+  }
+
+  return entries
 }
