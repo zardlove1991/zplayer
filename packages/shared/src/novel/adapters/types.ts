@@ -8,7 +8,9 @@ export interface NovelCapabilities {
   detail: boolean
   read: boolean
   /** 能拉取排行榜（如夸克小说榜、起点榜单等） */
-  rank: boolean
+ rank: boolean
+ /** 能按分类浏览书籍（如笔趣阁分类列表） */
+ category: boolean
 }
 
 /** A single search result from a novel site. */
@@ -119,5 +121,36 @@ export interface INovelAdapter {
    */
   preloadAllChapters?(bookId: string): Promise<NovelChapter[]>
   getChapterContent?(bookId: string, chapterId: string, chapterUrl?: string): Promise<string>
-  getRankings?(opts: RankOptions): Promise<RankEntry[]>
+ getRankings?(opts: RankOptions): Promise<RankEntry[]>
+
+  /**
+   * 按分类拉取书籍列表（分页）。
+   * @param categoryId  分类 ID（adapter 自行解释，如 biquge1 的 list1~list8）
+   * @param page        页码（从 1 开始）
+   * @param topN        每页条数（adapter 可忽略，使用站点默认）
+   */
+ getCategoryBooks?(categoryId: string, page: number, topN?: number): Promise<CategoryResult>
+}
+
+// ─── 分类浏览扩展 ──────────────────────────────────────────
+
+/** 分类书籍条目（复用 RankEntry 结构，category 固定为当前分类名） */
+export type CategoryEntry = RankEntry
+
+/** 分类浏览结果 */
+export interface CategoryResult {
+ /** 当前页书籍列表 */
+ books: CategoryEntry[]
+ /** 总页数（站点分页总数） */
+ totalPages: number
+ /** 当前页码 */
+ page: number
+}
+
+/** 分类描述符（供 UI 展示分类选择器） */
+export interface NovelCategory {
+ /** adapter 内部使用的分类 ID（如 "list1"） */
+ id: string
+ /** 分类显示名（如 "玄幻"） */
+ name: string
 }

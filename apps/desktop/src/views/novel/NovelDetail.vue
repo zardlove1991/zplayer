@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NSpin, NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
+import { NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
 import {
   ArrowBackOutline, BookOutline, AddOutline, GridOutline,
   SwapHorizontalOutline, PlayCircleOutline,
@@ -130,12 +130,54 @@ onMounted(async () => {
       </button>
     </div>
 
-    <n-spin :show="loading">
+    <template v-if="loading">
+      <!-- Skeleton Hero -->
+      <div class="hero">
+        <div class="hero-content">
+          <div class="nv-skel hero-cover" style="border-radius: var(--radius-lg);" />
+          <div class="hero-info">
+            <div class="nv-skel nv-skel-title" style="width: 40%; margin-bottom: 12px;" />
+            <div class="nv-skel nv-skel-text" style="width: 25%; margin-bottom: 20px;" />
+            <div style="display: flex; gap: 8px; margin-bottom: 24px;">
+              <div class="nv-skel nv-skel-text" style="width: 60px; border-radius: 999px;" />
+              <div class="nv-skel nv-skel-text" style="width: 80px; border-radius: 999px;" />
+            </div>
+            <div style="display: flex; gap: 12px;">
+              <div class="nv-skel" style="width: 120px; height: 34px; border-radius: var(--radius-md);" />
+              <div class="nv-skel" style="width: 120px; height: 34px; border-radius: var(--radius-md);" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Skeleton Action bar -->
+      <div class="action-bar">
+        <div class="nv-skel nv-skel-text" style="width: 70px;" />
+        <div class="nv-skel nv-skel-text" style="width: 90px;" />
+      </div>
+      <!-- Skeleton Description -->
+      <div class="desc-section">
+        <div class="nv-skel nv-skel-text" style="width: 100%; margin-bottom: 8px;" />
+        <div class="nv-skel nv-skel-text" style="width: 95%; margin-bottom: 8px;" />
+        <div class="nv-skel nv-skel-text" style="width: 70%;" />
+      </div>
+      <!-- Skeleton Chapters -->
+      <div class="chapters-section">
+        <div class="section-header">
+          <div class="nv-skel nv-skel-title" style="width: 60px;" />
+          <div class="nv-skel nv-skel-text" style="width: 50px;" />
+        </div>
+        <div class="chapter-grid">
+          <div v-for="i in 12" :key="'sk' + i" class="nv-skel chapter-cell" style="height: 38px;" />
+        </div>
+      </div>
+    </template>
+
+    <template v-else>
       <div v-if="showFallback" class="error-state">
         <n-empty :description="`《${fallbackTitle}》暂时无法加载`" />
         <n-button type="primary" size="small" @click="goToFallbackSearch">在其他源搜索</n-button>
       </div>
-      <n-empty v-else-if="!book && !loading" description="加载失败" />
+      <n-empty v-else-if="!book" description="加载失败" />
 
       <div v-else-if="book" class="detail">
         <!-- 封面 Hero -->
@@ -216,7 +258,7 @@ onMounted(async () => {
           </button>
         </div>
       </div>
-    </n-spin>
+    </template>
   </div>
 </template>
 

@@ -6,6 +6,7 @@ import { usePlayerStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { useThemeColor } from '../composables/useThemeColor'
 import SettingsNav from '../components/SettingsNav.vue'
+import WallpaperSettings from '../components/WallpaperSettings.vue'
 
 defineOptions({ name: 'Settings' })
 
@@ -49,6 +50,12 @@ function clearHistory() { historyStore.clearHistory() }
           </div>
           <div class="set-hint">当前：{{ themeOptions.find(c => c.value === current)?.name }}</div>
         </section>
+      </div>
+
+      <!-- 壁纸 -->
+      <div v-else-if="activeSection === 'wallpaper'" class="settings-panel">
+        <h2 class="panel-title font-display">壁纸</h2>
+        <WallpaperSettings />
       </div>
 
       <!-- 播放 -->

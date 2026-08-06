@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NSelect, NSpin, NEmpty, NPopover, NIcon, useMessage } from 'naive-ui'
+import { NButton, NSelect, NEmpty, NPopover, NIcon, useMessage } from 'naive-ui'
 import {
   ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline,
   BookmarkOutline, BookmarkSharp, TextOutline,
@@ -34,11 +34,11 @@ const showSettings = ref(false)
 const paragraphs = computed(() => splitParagraphs(content.value))
 const scrollProgress = ref(0)
 
-const THEME_CSS: Record<string, { bg: string, fg: string }> = {
-  light: { bg: '#ffffff', fg: '#333333' },
-  sepia: { bg: '#f5eddf', fg: '#3a3630' },
-  dark: { bg: '#111418', fg: '#c4c8d0' },
-  green: { bg: '#c9e8c9', fg: '#1f3d1f' },
+const THEME_CSS: Record<string, { bg: string, fg: string, skel: string }> = {
+  light: { bg: '#ffffff', fg: '#333333', skel: 'rgba(0,0,0,0.08)' },
+  sepia: { bg: '#f5eddf', fg: '#3a3630', skel: 'rgba(58,54,48,0.1)' },
+  dark: { bg: '#111418', fg: '#c4c8d0', skel: 'rgba(255,255,255,0.08)' },
+  green: { bg: '#c9e8c9', fg: '#1f3d1f', skel: 'rgba(31,61,31,0.1)' },
 }
 const themeCss = computed(() => THEME_CSS[settingStore.readerTheme] || THEME_CSS.dark)
 
@@ -157,35 +157,48 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
 
     <!-- 正文区域 -->
     <div class="reader-body">
-      <n-spin :show="loading">
-        <n-empty v-if="error" :description="error" class="reader-error" />
+      <n-empty v-if="error" :description="error" class="reader-error" />
+      <!-- Skeleton -->
+      <div
+        v-else-if="loading"
+        class="reader-content"
+        :style="{ background: themeCss.bg, fontSize: `${settingStore.fontSize}px`, lineHeight: settingStore.lineHeight }"
+      >
+        <div class="nv-skel nv-skel-title" :style="{ width: '50%', height: '24px', marginBottom: '24px', background: themeCss.skel }" />
         <div
-          ref="container"
-          class="reader-content"
-          :style="{
-            background: themeCss.bg,
-            color: themeCss.fg,
-            fontSize: `${settingStore.fontSize}px`,
-            lineHeight: settingStore.lineHeight,
-          }"
-          @scroll.passive="handleScroll"
-        >
-          <h1 class="chapter-title">{{ chapter?.title }}</h1>
-          <p v-for="(p, i) in paragraphs" :key="i" class="reader-para" :data-pidx="i">{{ p }}</p>
+          v-for="i in 12"
+          :key="'sk' + i"
+          class="nv-skel"
+          :style="{ width: (88 + (i % 4) * 3) + '%', height: `${settingStore.fontSize}px`, marginBottom: `${settingStore.fontSize * 0.6}px`, background: themeCss.skel }"
+        />
+      </div>
+      <div
+        v-else
+        ref="container"
+        class="reader-content"
+        :style="{
+          background: themeCss.bg,
+          color: themeCss.fg,
+          fontSize: `${settingStore.fontSize}px`,
+          lineHeight: settingStore.lineHeight,
+        }"
+        @scroll.passive="handleScroll"
+      >
+        <h1 class="chapter-title">{{ chapter?.title }}</h1>
+        <p v-for="(p, i) in paragraphs" :key="i" class="reader-para" :data-pidx="i">{{ p }}</p>
 
-          <!-- 章节底部导航 -->
-          <div v-if="!loading && !error" class="chapter-nav">
-            <button class="nav-chapter-btn" @click="prevChapter()">
-              <n-icon :component="ChevronBackOutline" size="16" />
-              上一章
-            </button>
-            <button class="nav-chapter-btn nav-chapter-btn--primary" @click="nextChapter()">
-              下一章
-              <n-icon :component="ChevronForwardOutline" size="16" />
-            </button>
-          </div>
+        <!-- 章节底部导航 -->
+        <div class="chapter-nav">
+          <button class="nav-chapter-btn" @click="prevChapter()">
+            <n-icon :component="ChevronBackOutline" size="16" />
+            上一章
+          </button>
+          <button class="nav-chapter-btn nav-chapter-btn--primary" @click="nextChapter()">
+            下一章
+            <n-icon :component="ChevronForwardOutline" size="16" />
+          </button>
         </div>
-      </n-spin>
+      </div>
     </div>
 
     <!-- 底部浮动工具栏 -->

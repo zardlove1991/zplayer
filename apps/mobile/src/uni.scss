@@ -20,3 +20,15 @@ page {
   font-family: -apple-system, 'SF Pro Display', 'PingFang SC', 'Noto Sans SC', sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+
+/* ─── Novel Skeleton ─── */
+@keyframes nv-skel-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.nv-skel {
+  background: linear-gradient(90deg, rgba(128,128,128,0.08) 25%, rgba(128,128,128,0.16) 50%, rgba(128,128,128,0.08) 75%);
+  background-size: 200% 100%;
+  animation: nv-skel-shimmer 1.4s ease-in-out infinite;
+  border-radius: 8rpx;
+}

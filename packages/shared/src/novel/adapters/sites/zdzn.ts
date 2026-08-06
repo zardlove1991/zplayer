@@ -28,7 +28,7 @@ function absUrl(href: string): string {
 export class ZdznAdapter implements INovelAdapter {
   readonly key = 'zdzn'
   readonly name = '笔趣阁 ZD'
-  readonly capabilities: NovelCapabilities = { search: false, detail: true, read: true, rank: false }
+  readonly capabilities: NovelCapabilities = { search: false, detail: true, read: true, rank: false, category: false }
 
   // 不实现 search：站点 /api/search 要 JS 生成的 30+ 混淆字段 + 3s 限速，
   // 桌面端 Node 环境复现不了。搜索走 biquge1，详情/阅读走 zdzn 兜底。

@@ -55,7 +55,7 @@ export class BiqugaAdapter implements INovelAdapter {
   readonly key = 'biquga'
   readonly name = '笔趣阁'
   // biquga 的 /search.html 几乎总是返回"未找到"，不作为搜索源
-  readonly capabilities: NovelCapabilities = { search: false, detail: true, read: true, rank: false }
+  readonly capabilities: NovelCapabilities = { search: false, detail: true, read: true, rank: false, category: false }
 
   async search(_keyword: string): Promise<NovelSearchResult[]> {
     return []

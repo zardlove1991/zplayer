@@ -31,7 +31,7 @@ function mkBook(overrides: Partial<NovelBook> & { site: string, bookId: string }
 function mkAdapter(overrides: Partial<INovelAdapter> & { key: string }): INovelAdapter {
   return {
     name: overrides.key,
-    capabilities: overrides.capabilities ?? { search: true, detail: true, read: true, rank: false },
+    capabilities: overrides.capabilities ?? { search: true, detail: true, read: true, rank: false, category: false },
     ...overrides,
   } as INovelAdapter
 }
@@ -154,7 +154,7 @@ describe('lookupBook', () => {
     })
     const noDetailAdapter = mkAdapter({
       key: 'fsshu',
-      capabilities: { search: true, detail: false, read: true, rank: false },
+      capabilities: { search: true, detail: false, read: true, rank: false, category: false },
       getBookDetail: undefined,
     })
     const map = new Map([['biquge1', failingAdapter], ['fsshu', noDetailAdapter as any]])

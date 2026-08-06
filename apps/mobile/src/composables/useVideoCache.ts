@@ -266,14 +266,14 @@ export function useVideoCache() {
       startedAt: Date.now(),
       updatedAt: Date.now(),
     }
-    await writeEpisodeMeta(metaPath, meta)
-
     // 3. 续下判定:对比新 m3u8 与 _meta.json 里的 segmentUris。
     //    远端段数组如果变了(插广告/重编码),强行按数组下标续下会导致播放错位。
     //    不一致 → 整个 episode 目录全删,从新 m3u8 重下。
+    //    顺序：先读旧 meta 做判定，再写新 meta。先写后读会读到刚写入的自己 → resume 恒 true。
     console.log(`[cache-dl] ${input.epKey} readEpisodeMeta start`)
     const prevMeta = await readEpisodeMeta(metaPath)
     console.log(`[cache-dl] ${input.epKey} readEpisodeMeta done: ${prevMeta ? `status=${prevMeta.status} segUris=${prevMeta.segmentUris?.length ?? 0}` : 'null'}`)
+    await writeEpisodeMeta(metaPath, meta)
     let resume = false
     if (prevMeta && prevMeta.segmentUris && prevMeta.segmentUris.length === parsed.segments.length) {
       const same = parsed.segments.every((s, i) => s.uri === prevMeta.segmentUris![i])

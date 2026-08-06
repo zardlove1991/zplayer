@@ -144,14 +144,21 @@ onLoad(() => {
       </view>
     </view>
 
-    <!-- Loading -->
-    <view v-if="loading" class="loading-state">
-      <wd-loading />
-      <text class="loading-text">正在搜索...</text>
+    <!-- Skeleton -->
+    <view v-if="loading" class="results-list" style="padding: 24rpx;">
+      <view v-for="i in 5" :key="'sk' + i" class="result-card" style="opacity: 0.8;">
+        <view class="nv-skel result-cover" />
+        <view class="result-info">
+          <view class="nv-skel" style="width: 50%; height: 32rpx; margin-bottom: 12rpx;" />
+          <view class="nv-skel" style="width: 30%; height: 24rpx; margin-bottom: 16rpx;" />
+          <view class="nv-skel" style="width: 90%; height: 24rpx; margin-bottom: 8rpx;" />
+          <view class="nv-skel" style="width: 70%; height: 24rpx;" />
+        </view>
+      </view>
     </view>
 
-    <!-- Results -->
-    <scroll-view v-else-if="results.length" scroll-y class="results-scroll">
+   <!-- Results -->
+   <scroll-view v-else-if="results.length" scroll-y class="results-scroll">
       <view class="results-list">
         <view
           v-for="item in results"
@@ -269,21 +276,6 @@ onLoad(() => {
 
 .search-input-wrap {
   flex: 1;
-}
-
-/* Loading */
-.loading-state {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 20rpx;
-}
-
-.loading-text {
-  font-size: 26rpx;
-  color: var(--zy-text-dim);
 }
 
 /* Results */

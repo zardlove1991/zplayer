@@ -4,6 +4,7 @@ import { useSiteStore } from '@zplayer/shared/video';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { pruneOrphans } from '@/utils/site-health';
+import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel';
 import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
 import { reconcileEntry, type ScanResult } from '@/utils/cache-video/reconcile';
@@ -25,6 +26,11 @@ onLaunch(() => {
   const healthStore = useSiteHealthStore();
   healthStore.results = pruneOrphans(healthStore.results, siteStore.sites.map(s => s.id));
   useSiteHealth().checkAllInBackground().catch((e) => console.warn('[site-health] launch check failed:', e));
+
+  // 小说书源健康检测：清理孤儿 + 后台全量检测
+  const novelHealthStore = useNovelSourceHealthStore();
+  novelHealthStore.results = pruneNovelHealthOrphans(novelHealthStore.results, getAllNovelAdapters().map(a => a.key));
+  useNovelSourceHealth().checkAllInBackground().catch((e) => console.warn('[novel-health] launch check failed:', e));
 
   // === scope B: WiFi-only 下载中切换保护（仅 APP，H5 无缓存不监听） ===
   // #ifdef APP-PLUS

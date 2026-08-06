@@ -9,11 +9,23 @@
  *   书页: GET  https://www.biquge1.com/{cid}/{bid}/            （含目录）
 *   章节: GET  https://www.biquge1.com/{cid}/{bid}/{ch}.html   （正文 <article class="font_max">）
  */
-import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
+import type { CategoryResult, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
 import { parse } from 'node-html-parser'
 import { fetchText, cleanText } from '../utils'
 
 const BASE_URL = 'https://www.biquge1.com'
+
+// 笔趣阁 8 大分类（list1~list8），对应导航栏
+export const BIQUEGE1_CATEGORIES: NovelCategory[] = [
+  { id: 'list1', name: '玄幻' },
+  { id: 'list2', name: '武侠' },
+  { id: 'list3', name: '都市' },
+  { id: 'list4', name: '历史' },
+  { id: 'list5', name: '网游' },
+  { id: 'list6', name: '科幻' },
+  { id: 'list7', name: '言情' },
+  { id: 'list8', name: '其他' },
+]
 
 // 详情页 href 形如 /43/43715/、章节 href 形如 /43/43715/711353.html
 const BOOK_RE = /\/(\d+)\/(\d+)\/?$/
@@ -38,7 +50,7 @@ function textWithBreaks(el: { innerHTML?: string } | null): string {
 export class Biquge1Adapter implements INovelAdapter {
   readonly key = 'biquge1'
   readonly name = '笔趣阁'
-  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: true }
+  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: true, category: true }
 
   async search(keyword: string): Promise<NovelSearchResult[]> {
     keyword = keyword?.trim()
@@ -200,6 +212,34 @@ export class Biquge1Adapter implements INovelAdapter {
     })
     const homeEntries = parseRankList(homeHtml, topN)
     return homeEntries.length ? homeEntries : rankEntries
+  }
+
+  // ─── 分类浏览 ─────────────────────────────────────────────
+  async getCategoryBooks(categoryId: string, page = 1): Promise<CategoryResult> {
+    // 分类列表页 URL: /listN/ 或 /listN/page.html
+    const url = page <= 1
+      ? `${BASE_URL}/${categoryId}/`
+      : `${BASE_URL}/${categoryId}/${page}.html`
+
+    const html = await fetchText(url)
+    if (!html) throw new Error(`biquge1: 获取分类页失败 ${categoryId} p${page}`)
+
+    const root = parse(html)
+
+    // 解析总页数：分页器 <ul class="pagination"> 内 <a class="page-link">1/855</a>
+    let totalPages = 1
+    const pageText = root.querySelector('.pagination .page-item.disabled .page-link')?.textContent || ''
+    const m = pageText.match(/(\d+)\s*\/\s*(\d+)/)
+    if (m) totalPages = Number.parseInt(m[2], 10) || 1
+
+    // 解析书籍列表（结构同排行页 <dl>）
+    const categoryName = BIQUEGE1_CATEGORIES.find(c => c.id === categoryId)?.name || ''
+    const books = parseRankList(html, 999).map(b => ({
+      ...b,
+      category: b.category || categoryName,
+    }))
+
+    return { books, totalPages, page }
   }
 }
 

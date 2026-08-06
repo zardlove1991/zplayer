@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NSpin, NRadioGroup, NRadioButton } from 'naive-ui'
-import { RANK_TABS, fetchRankingEntries, resolveRankingProgressive, type RankBook } from '@zplayer/shared/novel'
+import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton } from 'naive-ui'
+import {
+  RANK_TABS, fetchRankingEntries, resolveRankingProgressive, type RankBook,
+  useNovelSourceHealthStore, useNovelSourceHealth,
+  novelDotClassFor, novelFormatRelativeTime, summarizeNovelHealth,
+  getAllNovelAdapters,
+  loadCategoryBooks, NOVEL_CATEGORIES, type CategoryBook,
+} from '@zplayer/shared/novel'
 import type { Gender, RankKey } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 
@@ -39,7 +45,73 @@ function openBook(book: RankBook) {
   }
 }
 
+// ─── 分类模式 ──────────────────────────────────────────────
+const mode = ref<'rank' | 'category'>('rank')
+const activeCategory = ref(NOVEL_CATEGORIES[0].id)
+const catPage = ref(1)
+const catTotalPages = ref(1)
+const catBooks = ref<CategoryBook[]>([])
+const catLoading = ref(false)
+const catAllLoaded = ref(false)
+
+async function loadCategory(append = false) {
+  catLoading.value = true
+  if (!append) catBooks.value = []
+  try {
+    const { books, totalPages } = await loadCategoryBooks(activeCategory.value, catPage.value, { topN: 20 })
+    catTotalPages.value = totalPages
+    if (append) {
+      catBooks.value.push(...books)
+    } else {
+      catBooks.value = books
+    }
+    catAllLoaded.value = catPage.value >= totalPages
+  }
+  catch (e) {
+    console.error('[Novel] 分类加载失败:', e)
+  }
+  finally {
+    catLoading.value = false
+  }
+}
+
+function selectCategory(catId: string) {
+  if (catId === activeCategory.value && mode.value === 'category') return
+  activeCategory.value = catId
+  mode.value = 'category'
+  catPage.value = 1
+  catAllLoaded.value = false
+  loadCategory()
+}
+
+function switchMode(m: 'rank' | 'category') {
+  mode.value = m
+  if (m === 'category' && !catBooks.value.length) loadCategory()
+}
+
+function loadMoreCategory() {
+  if (catLoading.value || catAllLoaded.value) return
+  catPage.value++
+  loadCategory(true)
+}
+
+function openCategoryBook(book: CategoryBook) {
+  const r = book.resolved
+  if (r) {
+    router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
+  }
+}
+
 onMounted(load)
+
+// 书源健康检测
+const healthStore = useNovelSourceHealthStore()
+const { checkOne } = useNovelSourceHealth()
+const allAdapters = getAllNovelAdapters()
+
+function onHealthDotClick(siteId: string) {
+  checkOne(siteId)
+}
 </script>
 
 <template>
@@ -47,14 +119,19 @@ onMounted(load)
     <header class="page-header">
       <h1 class="page-title">小说</h1>
       <div class="page-actions">
-        <n-radio-group v-model:value="gender" size="small" @update:value="load">
+        <n-radio-group v-model:value="mode" size="small" @update:value="switchMode">
+          <n-radio-button value="rank">榜单</n-radio-button>
+          <n-radio-button value="category">分类</n-radio-button>
+        </n-radio-group>
+        <n-radio-group v-if="mode === 'rank'" v-model:value="gender" size="small" @update:value="load">
           <n-radio-button value="male">男频</n-radio-button>
           <n-radio-button value="female">女频</n-radio-button>
         </n-radio-group>
       </div>
     </header>
 
-    <div class="rank-tabs">
+    <!-- 榜单模式 tabs -->
+    <div v-if="mode === 'rank'" class="rank-tabs">
       <button
         v-for="t in rankTabs"
         :key="t.key"
@@ -66,23 +143,112 @@ onMounted(load)
       </button>
     </div>
 
-    <n-spin :show="loading">
-      <div v-if="!books.length && !loading" class="empty">
-        <n-empty description="暂无榜单数据" />
-      </div>
-      <div v-else class="book-grid">
-        <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)">
-          <span class="book-rank">{{ b.rankIndex }}</span>
-          <NovelCard
-            :cover-url="b.coverUrl"
-            :title="b.title"
-            :author="b.author"
-            :latest-chapter="b.resolved?.latestChapter"
-          />
-          <span class="book-status">{{ b.resolved ? '已关联' : '解析中…' }}</span>
+    <!-- 分类模式 tabs -->
+    <div v-else class="rank-tabs">
+      <button
+        v-for="c in NOVEL_CATEGORIES"
+        :key="c.id"
+        class="rank-tab"
+        :class="{ 'rank-tab--active': c.id === activeCategory }"
+        @click="selectCategory(c.id)"
+      >
+        {{ c.name }}
+      </button>
+    </div>
+
+    <!-- 书源健康状态 -->
+    <div class="source-health-bar">
+        <n-popover
+          v-for="adapter in allAdapters"
+          :key="adapter.key"
+          trigger="hover"
+          placement="bottom"
+        >
+          <template #trigger>
+            <div class="source-health-pill" @click="onHealthDotClick(adapter.key)">
+              <span class="health-dot" :class="novelDotClassFor(adapter.key, healthStore.results)" />
+              <span class="source-health-name">{{ adapter.name }}</span>
+            </div>
+          </template>
+          <div class="health-tooltip">
+            <template v-if="healthStore.results[adapter.key]">
+              <div class="tt-status">{{ summarizeNovelHealth(healthStore.results[adapter.key]) }}</div>
+              <div class="tt-time">检测于 {{ novelFormatRelativeTime(healthStore.results[adapter.key].checkedAt) }}</div>
+            </template>
+            <div v-else class="tt-unknown">未检测</div>
+            <n-button
+              size="tiny"
+              :loading="healthStore.isSiteChecking(adapter.key)"
+              @click="checkOne(adapter.key)"
+            >重新检测</n-button>
+          </div>
+        </n-popover>
+   </div>
+
+    <!-- 榜单模式 -->
+    <template v-if="mode === 'rank'">
+      <div v-if="loading" class="book-grid">
+        <div v-for="i in 12" :key="'sk' + i" class="book-item">
+          <span class="book-rank">{{ i }}</span>
+          <div class="nv-card-skel">
+            <div class="nv-skel nv-card-skel__cover" />
+            <div class="nv-skel nv-skel-text nv-card-skel__line" />
+            <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+            <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+          </div>
+          <span class="book-status">&nbsp;</span>
         </div>
       </div>
-    </n-spin>
+      <template v-else>
+        <div v-if="!books.length" class="empty">
+          <n-empty description="暂无榜单数据" />
+        </div>
+        <div v-else class="book-grid">
+          <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)">
+            <span class="book-rank">{{ b.rankIndex }}</span>
+            <NovelCard
+              :cover-url="b.coverUrl"
+              :title="b.title"
+              :author="b.author"
+              :latest-chapter="b.resolved?.latestChapter"
+            />
+            <span class="book-status">{{ b.resolved ? '已关联' : '解析中…' }}</span>
+          </div>
+        </div>
+      </template>
+    </template>
+
+    <!-- 分类模式 -->
+    <template v-else>
+      <div v-if="catLoading && !catBooks.length" class="book-grid">
+        <div v-for="i in 12" :key="'csk' + i" class="book-item">
+          <div class="nv-card-skel">
+            <div class="nv-skel nv-card-skel__cover" />
+            <div class="nv-skel nv-skel-text nv-card-skel__line" />
+            <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+          </div>
+        </div>
+      </div>
+      <template v-else>
+        <div v-if="!catBooks.length" class="empty">
+          <n-empty description="该分类暂无书籍" />
+        </div>
+        <div v-else class="book-grid">
+          <div v-for="(b, i) in catBooks" :key="'cat' + i" class="book-item" @click="openCategoryBook(b)">
+            <NovelCard
+              :cover-url="b.coverUrl"
+              :title="b.title"
+              :author="b.author"
+              :latest-chapter="b.latestChapter"
+            />
+            <span class="book-status">{{ b.status }}</span>
+          </div>
+        </div>
+        <div v-if="!catAllLoaded && catBooks.length" class="load-more">
+          <n-button :loading="catLoading" @click="loadMoreCategory">加载更多</n-button>
+        </div>
+      </template>
+    </template>
   </div>
 </template>
 
@@ -113,4 +279,41 @@ onMounted(load)
   background: rgba(0,0,0,0.55); color: #fff;
 }
 .empty { padding: 80px 0; }
+.page-actions { display: flex; align-items: center; gap: 12px; }
+.load-more { display: flex; justify-content: center; padding: 24px 0; }
+</style>
+
+<style scoped>
+.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+.source-health-pill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 12px; border-radius: 999px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  cursor: pointer; transition: all 0.15s;
+}
+.source-health-pill:hover { border-color: var(--border-hover); }
+.health-dot { width: 8px; height: 8px; border-radius: 50%; background: #ccc; flex-shrink: 0; }
+.source-health-name { font-size: 12px; color: var(--text-secondary); }
+.health-tooltip { display: flex; flex-direction: column; gap: 6px; max-width: 220px; }
+.tt-status { font-size: 13px; color: var(--text-primary); }
+.tt-time { font-size: 12px; color: var(--text-muted); }
+.tt-unknown { font-size: 13px; color: var(--text-muted); }
+
+/* 色点状态 */
+:deep(.dot-healthy) { background: #4caf50 !important; }
+:deep(.dot-degraded) { background: #ffa726 !important; }
+:deep(.dot-unhealthy) { background: #f44336 !important; }
+:deep(.dot-unknown) { background: #ccc !important; }
+
+/* Skeleton card */
+.nv-card-skel {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.nv-card-skel__cover { aspect-ratio: 3 / 4; border-radius: 0; }
+.nv-card-skel__line { margin: 6px 10px 0; }
+.nv-card-skel__line--short { width: 50%; }
 </style>

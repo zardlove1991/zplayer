@@ -99,3 +99,9 @@ export function getRankableNovelAdapters(): INovelAdapter[] {
   ensureRuleAdapters()
   return getAllNovelAdapters().filter(a => a.capabilities.rank)
 }
+
+/** Get only adapters that support category browsing. */
+export function getCategoryNovelAdapters(): INovelAdapter[] {
+  ensureRuleAdapters()
+  return getAllNovelAdapters().filter(a => a.capabilities.category)
+}

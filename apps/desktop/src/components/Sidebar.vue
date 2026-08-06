@@ -19,6 +19,7 @@ const navItems = [
   { path: '/', icon: '⌂', label: '首页' },
   { path: '/search', icon: '⌕', label: '搜索' },
   { path: '/favorites', icon: '♥', label: '收藏' },
+  { path: '/cache', icon: '⬇', label: '缓存' },
   { path: '/sources', icon: '⊞', label: '源管理' },
   { path: '/settings', icon: '⚙', label: '设置' },
 ]

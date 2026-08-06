@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { onMounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider, darkTheme } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
@@ -9,10 +10,14 @@ import WindowControls from './components/WindowControls.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
+import { useWallpaper } from './composables/useWallpaper'
 import { useSettingStore } from '@zplayer/shared/video'
 import { useMusicStore } from '@zplayer/shared/music'
+import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
+import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
 
 useThemeColor()
+const { layerStyle, maskStyle } = useWallpaper()
 
 const route = useRoute()
 const musicStore = useMusicStore()
@@ -76,6 +81,16 @@ const themeOverrides = computed(() => {
     Spin: { textColor: 'var(--text-secondary)' },
   }
 })
+
+onMounted(() => {
+  // 视频缓存：启动时核对 store 与文件系统，异步执行不阻塞首屏
+  reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e))
+
+  // 小说书源健康检测：清理孤儿 + 后台全量检测
+  const novelHealthStore = useNovelSourceHealthStore()
+  novelHealthStore.results = pruneNovelHealthOrphans(novelHealthStore.results, getAllNovelAdapters().map(a => a.key))
+  useNovelSourceHealth().checkAllInBackground().catch((e) => console.warn('[novel-health] launch check failed:', e))
+})
 </script>
 
 <template>
@@ -84,6 +99,11 @@ const themeOverrides = computed(() => {
       <n-dialog-provider>
         <n-notification-provider>
           <!-- 整个应用：左右分栏 -->
+          <div class="app-shell">
+            <!-- 壁纸层（最底层） -->
+            <div class="wallpaper-layer" :style="layerStyle"></div>
+            <div class="wallpaper-mask" :style="maskStyle"></div>
+
           <div class="app-layout">
             <!-- 左侧边栏 -->
             <Sidebar />
@@ -100,7 +120,7 @@ const themeOverrides = computed(() => {
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </RouterView>
@@ -109,6 +129,7 @@ const themeOverrides = computed(() => {
               <!-- 底部播放栏 -->
               <footer v-if="showPlayerBar" class="player-bar"><FooterPlayer @expand="musicPlayerShow = true" /></footer>
             </div>
+          </div>
           </div>
 
           <ToastHost />
@@ -120,10 +141,36 @@ const themeOverrides = computed(() => {
 </template>
 
 <style scoped>
-.app-layout {
-  display: flex;
+.app-shell {
+  position: relative;
   width: 100vw;
   height: 100vh;
+  overflow: hidden;
+}
+
+.wallpaper-layer {
+  position: absolute;
+  inset: -20px;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.wallpaper-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.app-layout {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   background: var(--bg-base);
   color: var(--text-primary);

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { NIcon } from 'naive-ui'
 import { ColorPaletteOutline, PlayOutline, FolderOpenOutline, InformationCircleOutline } from '@vicons/ionicons5'
+import { ImagesOutline } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
 const emit = defineEmits(['update:modelValue'])
 
 const navItems = [
   { id: 'appearance', label: '外观', icon: ColorPaletteOutline },
+  { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },
   { id: 'playback', label: '播放', icon: PlayOutline },
   { id: 'data', label: '数据', icon: FolderOpenOutline },
   { id: 'about', label: '关于', icon: InformationCircleOutline },

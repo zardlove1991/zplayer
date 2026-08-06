@@ -26,6 +26,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       detail: !!rule.catalogs,
       read: !!rule.content,
       rank: false,
+      category: false,
     }
   }
 

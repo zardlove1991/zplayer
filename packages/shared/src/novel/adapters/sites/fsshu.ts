@@ -65,7 +65,7 @@ function isAdLine(line: string): boolean {
 export class FsshuAdapter implements INovelAdapter {
   readonly key = 'fsshu'
   readonly name = '笔趣阁'
-  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: false }
+  readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: false, category: false }
 
   async search(keyword: string): Promise<NovelSearchResult[]> {
     keyword = keyword?.trim()

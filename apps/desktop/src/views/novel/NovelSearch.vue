@@ -67,14 +67,27 @@ onMounted(() => {
       </div>
     </header>
 
-    <div v-if="history.length && !results.length" class="history">
-      <div class="history-label">搜索历史</div>
-      <div class="history-tags">
-        <button v-for="h in history" :key="h" class="history-tag" @click="doSearch(h)">{{ h }}</button>
+   <div v-if="history.length && !results.length" class="history">
+     <div class="history-label">搜索历史</div>
+     <div class="history-tags">
+       <button v-for="h in history" :key="h" class="history-tag" @click="doSearch(h)">{{ h }}</button>
+     </div>
+   </div>
+
+    <!-- Skeleton -->
+    <div v-if="loading" class="result-list">
+      <div v-for="i in 5" :key="'sk' + i" class="result-item" style="cursor: default;">
+        <div class="nv-skel result-cover" />
+        <div class="result-info">
+          <div class="nv-skel nv-skel-title" style="width: 40%; margin-bottom: 8px;" />
+          <div class="nv-skel nv-skel-text" style="width: 25%; margin-bottom: 12px;" />
+          <div class="nv-skel nv-skel-text" style="width: 100%; margin-bottom: 4px;" />
+          <div class="nv-skel nv-skel-text" style="width: 80%;" />
+        </div>
       </div>
     </div>
 
-    <n-empty v-if="!loading && !results.length" description="搜索小说以开始" class="empty" />
+    <n-empty v-else-if="!results.length" description="搜索小说以开始" class="empty" />
     <div v-else class="result-list">
       <div v-for="r in results" :key="r.key" class="result-item" @click="openBook(r)">
         <img v-if="r.coverUrl" :src="r.coverUrl" class="result-cover" />

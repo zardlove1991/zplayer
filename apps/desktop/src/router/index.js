@@ -7,6 +7,7 @@ import SearchView from '../views/Search.vue'
 import SourcesView from '../views/Sources.vue'
 import FavoritesView from '../views/Favorites.vue'
 import SettingsView from '../views/Settings.vue'
+import CacheView from '../views/Cache.vue'
 import MusicView from '../views/music/Music.vue'
 import MusicSearchView from '../views/music/MusicSearch.vue'
 import MusicMineView from '../views/music/MusicMine.vue'
@@ -29,6 +30,7 @@ const routes = [
   { path: '/sources', name: 'Sources', component: SourcesView, meta: { keepAlive: true, title: '源管理' } },
   { path: '/favorites', name: 'Favorites', component: FavoritesView, meta: { keepAlive: true, title: '收藏' } },
   { path: '/settings', name: 'Settings', component: SettingsView, meta: { keepAlive: true, title: '设置' } },
+  { path: '/cache', name: 'Cache', component: CacheView, meta: { keepAlive: true, title: '缓存' } },
   // 音乐模块
   { path: '/music', name: 'Music', component: MusicView, meta: { keepAlive: true, title: '音乐库' } },
   { path: '/music/search', name: 'MusicSearch', component: MusicSearchView, meta: { keepAlive: true, title: '音乐搜索' } },

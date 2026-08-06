@@ -87,6 +87,21 @@ h1, h2, h3, h4, h5, h6 {
   position: relative;
 }
 
+/* ============================================
+ * 壁纸模式：开启后 --bg-* 切换为半透明，
+ * 面板自然透出底层壁纸，形成毛玻璃质感。
+ * ============================================ */
+html[data-wallpaper="on"] {
+  --bg-base: rgba(12, 14, 18, 0.55);
+  --bg-surface: rgba(20, 23, 28, 0.68);
+  --bg-elevated: rgba(27, 31, 38, 0.75);
+  --bg-hover: rgba(34, 39, 47, 0.75);
+  --bg-active: rgba(42, 48, 56, 0.8);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(255, 255, 255, 0.14);
+  --border-active: rgba(255, 255, 255, 0.2);
+}
+
 /* === 滚动条（精致细线） === */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -159,9 +174,23 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+ *, *::before, *::after {
+   animation-duration: 0.01ms !important;
+   animation-iteration-count: 1 !important;
+   transition-duration: 0.01ms !important;
+ }
 }
+
+/* ─── Novel Skeleton ─── */
+@keyframes nv-skel-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.nv-skel {
+  background: linear-gradient(90deg, var(--bg-hover) 25%, var(--bg-active) 50%, var(--bg-hover) 75%);
+  background-size: 200% 100%;
+  animation: nv-skel-shimmer 1.4s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+.nv-skel-text { height: 14px; border-radius: var(--radius-sm); }
+.nv-skel-title { height: 20px; border-radius: var(--radius-sm); }

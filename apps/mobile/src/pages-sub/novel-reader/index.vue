@@ -234,11 +234,11 @@ function getBookmarkKey(): string {
 
 // ─── Reader themes ──────────────────────────────────────────
 
-const THEMES: Record<ReaderTheme, { bg: string; text: string; menuBg: string; menuText: string; name: string }> = {
-  light: { bg: '#FFFFFF', text: '#333333', menuBg: '#F8F8F8', menuText: '#333333', name: '默认' },
-  sepia: { bg: '#F5EDDF', text: '#5B4636', menuBg: '#EDE5D5', menuText: '#5B4636', name: '纸张' },
-  dark: { bg: '#1A1A2E', text: '#B0B0B0', menuBg: '#16213E', menuText: '#B0B0B0', name: '夜间' },
-  green: { bg: '#CCE8CF', text: '#2B4C2B', menuBg: '#B5D6B8', menuText: '#2B4C2B', name: '护眼' },
+const THEMES: Record<ReaderTheme, { bg: string; text: string; menuBg: string; menuText: string; name: string; skel: string }> = {
+  light: { bg: '#FFFFFF', text: '#333333', menuBg: '#F8F8F8', menuText: '#333333', name: '默认', skel: 'rgba(0,0,0,0.08)' },
+  sepia: { bg: '#F5EDDF', text: '#5B4636', menuBg: '#EDE5D5', menuText: '#5B4636', name: '纸张', skel: 'rgba(91,70,54,0.1)' },
+  dark: { bg: '#1A1A2E', text: '#B0B0B0', menuBg: '#16213E', menuText: '#B0B0B0', name: '夜间', skel: 'rgba(255,255,255,0.08)' },
+  green: { bg: '#CCE8CF', text: '#2B4C2B', menuBg: '#B5D6B8', menuText: '#2B4C2B', name: '护眼', skel: 'rgba(43,76,43,0.1)' },
 }
 
 const currentTheme = computed(() => THEMES[settingStore.readerTheme])
@@ -860,12 +860,29 @@ onUnload(() => {
       <text class="reader-char-probe-special">.</text>
     </view>
 
-    <!-- Loading overlay -->
-    <view v-if="loading || loadingChapter" class="loading-overlay" :style="{ backgroundColor: currentTheme.bg }">
-      <wd-loading />
-      <text class="loading-text" :style="{ color: currentTheme.text }">
-        {{ loading ? '加载中...' : '排版中...' }}
-      </text>
+    <!-- Skeleton overlay -->
+    <view
+      v-if="loading || loadingChapter"
+      class="loading-overlay"
+      :style="{
+        backgroundColor: currentTheme.bg,
+        paddingTop: statusBarHeight + 'px',
+      }"
+    >
+      <view style="padding: 48rpx 32rpx;">
+        <view class="nv-skel" :style="{ width: '50%', height: '40rpx', marginBottom: '48rpx', background: currentTheme.skel }" />
+        <view
+          v-for="i in 14"
+          :key="'sk' + i"
+          class="nv-skel"
+          :style="{
+            width: (85 + (i % 4) * 4) + '%',
+            height: '32rpx',
+            marginBottom: '24rpx',
+            background: currentTheme.skel,
+          }"
+        />
+      </view>
     </view>
 
     <!-- Content area -->
@@ -1101,9 +1118,11 @@ onUnload(() => {
       <view class="source-dialog" :style="{ backgroundColor: currentTheme.menuBg }">
         <text class="source-title" :style="{ color: currentTheme.menuText }">换源</text>
 
-        <view v-if="sourceSearching" class="source-loading">
-          <wd-loading />
-          <text :style="{ color: currentTheme.text, marginTop: '16rpx' }">搜索其他源...</text>
+        <view v-if="sourceSearching" style="padding: 16rpx 0;">
+          <view v-for="i in 3" :key="'sk' + i" style="display: flex; align-items: center; gap: 16rpx; padding: 20rpx 0;">
+            <view class="nv-skel" :style="{ width: '48rpx', height: '48rpx', borderRadius: '50%', background: currentTheme.skel }" />
+            <view class="nv-skel" :style="{ width: (40 + i * 15) + '%', height: '28rpx', background: currentTheme.skel }" />
+          </view>
         </view>
 
         <view v-else-if="sourceResults" class="source-list">
@@ -1163,9 +1182,6 @@ onUnload(() => {
   z-index: 999;
 }
 
-.loading-text {
-  font-size: 26rpx;
-}
 
 /* Content area */
 .content-area {
@@ -1442,12 +1458,6 @@ onUnload(() => {
   margin-bottom: 24rpx;
 }
 
-.source-loading {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 40rpx 0;
-}
 
 .source-list {
   flex: 1;

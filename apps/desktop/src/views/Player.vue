@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Hls from 'hls.js'
-import { NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
+import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -10,6 +10,9 @@ import { useSiteStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 import { useFilm } from '@zplayer/shared/video'
 import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
+import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
+import { useVideoCacheStore } from '@/stores/video-cache'
+import { deriveEpisodeKey, fileExists, m3u8LocalManifestPath, toFileUrl } from '@/utils/video-cache'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 直接 new Hls({ pLoader }) 传入——与 H5 yb-video 内部做法一致（H5 传 buildPLoaderString
@@ -24,6 +27,11 @@ const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
 const { getPlayUrl } = useFilm()
+const message = useMessage()
+const cache = useVideoCache()
+const cacheStore = useVideoCacheStore()
+const currentSource = ref<'cache' | 'online'>('online')
+const cacheBusy = ref(false)
 
 // === 路由参数 ===
 const filmId = ref('')
@@ -51,6 +59,98 @@ const episodes = computed(() => playUrls.value.map((raw, i) => {
 
 function getEpisodeName(index: number): string {
   return playUrlNames.value[index] || episodes.value[index]?.name || `第${index + 1}集`
+}
+
+// === 视频缓存（当前集） ===
+function currentEpKey(): string {
+  return deriveEpisodeKey({ epIndex: currentIndex.value, playFlag: playFlag.value })
+}
+
+function cacheSiteId(): string {
+  return siteStore.currentSiteId || ''
+}
+
+function cacheCurrentEntry() {
+  return cacheStore.lookup(cacheSiteId(), filmId.value, currentEpKey())
+}
+
+const cacheCurrent = computed(() => cacheCurrentEntry())
+
+const cacheCurrentLabel = computed(() => {
+  if (currentSource.value === 'cache') return '本地缓存播放'
+  const e = cacheCurrent.value
+  if (!e) return '缓存此集'
+  if (e.status === 'downloading') return '下载中，点击暂停'
+  if (e.status === 'completed') return '已缓存'
+  if (e.status === 'partial') return '未完成，点击继续'
+  return '缓存此集'
+})
+
+const cacheProgress = computed(() => {
+  const e = cacheCurrent.value
+  if (!e || e.status !== 'downloading') return null
+  const total = e.segmentCount || 0
+  const done = e.downloadedSegments || 0
+  if (total === 0) return null
+  return {
+    percent: Math.min(100, Math.floor((done / total) * 100)),
+    done,
+    total,
+    bytes: e.cachedBytes,
+  }
+})
+
+function formatBytes(n: number): string {
+  if (!n) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  let i = 0
+  let v = n
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+}
+
+async function onCacheCurrent() {
+  const rawUrl = playUrls.value[currentIndex.value]
+  if (!rawUrl || cacheBusy.value) return
+  const entry = cacheCurrent.value
+  if (entry?.status === 'downloading') {
+    cache.cancel(cacheSiteId(), filmId.value, currentEpKey())
+    message.info('已暂停下载，可稍后继续')
+    return
+  }
+  if (entry?.status === 'completed') {
+    message.info('该集已缓存')
+    return
+  }
+
+  cacheBusy.value = true
+  try {
+    const urlPart = rawUrl.includes('$') ? rawUrl.split('$').pop()! : rawUrl
+    let finalPlayUrl = urlPart
+    if (!/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart) && siteStore.currentSite) {
+      const results = await getPlayUrl(playFlag.value, urlPart)
+      if (results.length) finalPlayUrl = results[0].url
+    }
+    const result = await cache.download({
+      siteId: cacheSiteId(),
+      videoId: filmId.value,
+      videoName: filmName.value,
+      epIndex: currentIndex.value,
+      epName: getEpisodeName(currentIndex.value),
+      epKey: currentEpKey(),
+      playFlag: playFlag.value,
+      playUrl: finalPlayUrl,
+      pic: filmPic.value,
+    })
+    if (result.ok) message.success('已加入下载')
+    else if (result.reason !== CANCELLED_REASON) message.error(result.reason)
+  }
+  finally {
+    cacheBusy.value = false
+  }
 }
 
 // === 初始化 ===
@@ -103,9 +203,24 @@ async function resolveAndPlay(index: number, seek = 0) {
       const results = await getPlayUrl(playFlag.value, url)
       url = results?.[0]?.url || url
     }
+    // 本地缓存优先：completed/partial 且有 manifest → zplayer-cache:// 直接播放
+    let finalUrl = url
+    currentSource.value = 'online'
+    const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value })
+    const entry = cacheStore.lookup(cacheSiteId(), filmId.value, epKey)
+    if (entry && (entry.status === 'completed' || entry.status === 'partial') && entry.type === 'm3u8') {
+      const localPath = m3u8LocalManifestPath(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
+      const exists = await fileExists(localPath)
+      if (exists) {
+        finalUrl = toFileUrl(localPath)
+        currentSource.value = 'cache'
+        cacheStore.touchAccess(cacheSiteId(), filmId.value, epKey)
+        console.log('[cache-play] 命中本地缓存:', finalUrl)
+      }
+    }
     // 等容器渲染完成（含首帧 onMounted 时的首次渲染）
     await nextTick()
-    initPlayer(url, seek)
+    initPlayer(finalUrl, seek)
   } catch (e: any) {
     error.value = e.message || '解析失败'
     loading.value = false
@@ -305,6 +420,25 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
         </div>
       </div>
 
+      <!-- 缓存当前集 -->
+      <div class="cache-row">
+        <button
+          class="cache-btn"
+          :class="{ active: currentSource === 'cache' }"
+          :disabled="cacheBusy"
+          @click="onCacheCurrent"
+        >
+          <span class="cache-icon">
+            {{ currentSource === 'cache' ? '✓' : (cacheCurrent?.status === 'downloading' || cacheCurrent?.status === 'queued' ? '…' : '⬇') }}
+          </span>
+          <span>{{ cacheCurrentLabel }}</span>
+        </button>
+        <div v-if="cacheProgress" class="cache-progress">
+          <div class="cache-progress-fill" :style="{ width: `${cacheProgress.percent}%` }"></div>
+          <span class="cache-progress-text">{{ cacheProgress.done }}/{{ cacheProgress.total }} · {{ formatBytes(cacheProgress.bytes) }}</span>
+        </div>
+      </div>
+
       <!-- 快捷导航 -->
       <div class="quick-nav">
         <button class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @click="prevEpisode">
@@ -423,6 +557,69 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
 .info-body { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .info-title { font-size: 16px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .info-ep { font-size: 12px; color: var(--accent); font-weight: 500; }
+
+/* 缓存当前集 */
+.cache-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.cache-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.cache-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.cache-btn.active {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.cache-btn:disabled { opacity: 0.6; cursor: default; }
+.cache-icon {
+  width: 16px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1;
+}
+.cache-progress {
+  flex: 1;
+  height: 20px;
+  position: relative;
+  background: var(--bg-elevated);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.cache-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-pressed));
+  transition: width 0.3s ease;
+}
+.cache-progress-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
 
 /* 快捷导航 */
 .quick-nav { display: flex; gap: 10px; }

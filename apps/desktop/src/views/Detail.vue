@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton } from 'naive-ui'
+import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton, useMessage } from 'naive-ui'
 import { Home } from '@vicons/ionicons5'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -9,13 +9,19 @@ import { useFavoriteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
+import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
+import { useVideoCacheStore } from '@/stores/video-cache'
+import { deriveEpisodeKey } from '@/utils/video-cache'
 
 const route = useRoute()
 const router = useRouter()
-const { getVideoDetail } = useFilm()
+const { getVideoDetail, getPlayUrl } = useFilm()
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
 const historyStore = useHistoryStore()
+const message = useMessage()
+const cache = useVideoCache()
+const cacheStore = useVideoCacheStore()
 
 const loading = ref(true)
 const detail = ref<CmsVideoDetail | null>(null)
@@ -23,6 +29,7 @@ const error = ref('')
 const activeFlagIndex = ref(0)
 const descExpanded = ref(false)
 const scrollIntoEp = ref('')
+const cachingAll = ref(false)
 
 const videoId = computed(() => route.params.id as string)
 
@@ -127,6 +134,123 @@ function toggleFavorite() {
     siteId: siteStore.currentSiteId,
     addedAt: Date.now(),
   })
+}
+
+// === 视频缓存 ===
+function epCacheKey(ep: { index: number }): string {
+  if (!detail.value) return ''
+  const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  return deriveEpisodeKey({ epIndex: ep.index, playFlag: flag })
+}
+
+function cacheEntryOf(ep: { index: number }) {
+  if (!detail.value) return undefined
+  return cacheStore.lookup(siteStore.currentSiteId || '', detail.value.id, epCacheKey(ep))
+}
+
+function cacheMetaFor(ep: { index: number }) {
+  const e = cacheEntryOf(ep)
+  if (!e) return { icon: '⬇', cls: '', title: '缓存此集' }
+  switch (e.status) {
+    case 'completed':
+      return { icon: '✓', cls: 'done', title: '已缓存' }
+    case 'downloading':
+      return { icon: '…', cls: 'busy', title: '下载中，点击暂停' }
+    case 'queued':
+      return { icon: '…', cls: 'busy', title: '排队中' }
+    case 'partial':
+      return { icon: '↻', cls: 'partial', title: '未完成，点击继续' }
+    default:
+      return { icon: '⬇', cls: '', title: '缓存此集' }
+  }
+}
+
+async function resolvePlayUrl(playFlag: string, urlPart: string): Promise<string> {
+  if (/\.(?:m3u8|mp4|flv|mkv|webm)/i.test(urlPart)) return urlPart
+  if (!siteStore.currentSite) return urlPart
+  try {
+    const results = await getPlayUrl(playFlag, urlPart)
+    if (results.length) return results[0].url
+  }
+  catch (e) {
+    console.warn(`[detail-cache] resolvePlayUrl 失败: ${(e as Error).message}`)
+  }
+  return urlPart
+}
+
+async function onCacheEpisode(ep: { index: number; name: string; url: string }) {
+  if (!detail.value) return
+  const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  const siteId = siteStore.currentSiteId || ''
+  const entry = cacheEntryOf(ep)
+  if (entry?.status === 'downloading') {
+    cache.cancel(siteId, detail.value.id, epCacheKey(ep))
+    message.info('已暂停下载，可稍后继续')
+    return
+  }
+  if (entry?.status === 'completed') {
+    message.info('该集已缓存')
+    return
+  }
+
+  const finalPlayUrl = await resolvePlayUrl(flag, ep.url)
+  const result = await cache.download({
+    siteId,
+    videoId: detail.value.id,
+    videoName: detail.value.name || '',
+    epIndex: ep.index,
+    epName: ep.name || `第${ep.index + 1}集`,
+    epKey: deriveEpisodeKey({ epIndex: ep.index, playFlag: flag }),
+    playFlag: flag,
+    playUrl: finalPlayUrl,
+    pic: detail.value.pic,
+  })
+  if (result.ok) {
+    message.success('已加入下载')
+  }
+  else if (result.reason !== CANCELLED_REASON) {
+    message.error(result.reason)
+  }
+}
+
+async function onCacheAll() {
+  if (!detail.value || cachingAll.value) return
+  const siteId = siteStore.currentSiteId || ''
+  if (cache.isBatchRunning(siteId, detail.value.id)) {
+    message.info('该剧正在批量下载')
+    return
+  }
+  if (episodes.value.length > 20 && !window.confirm(`共 ${episodes.value.length} 集，预计占用较多存储空间，确认下载？`)) return
+
+  cachingAll.value = true
+  try {
+    const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+    const resolved = await Promise.all(episodes.value.map(async (ep) => {
+      const finalPlayUrl = await resolvePlayUrl(flag, ep.url)
+      return { ep, finalPlayUrl }
+    }))
+    const inputs = resolved.map(({ ep, finalPlayUrl }) => ({
+      siteId,
+      videoId: detail.value!.id,
+      videoName: detail.value!.name || '',
+      epIndex: ep.index,
+      epName: ep.name || `第${ep.index + 1}集`,
+      epKey: deriveEpisodeKey({ epIndex: ep.index, playFlag: flag }),
+      playFlag: flag,
+      playUrl: finalPlayUrl,
+      pic: detail.value!.pic,
+    }))
+    const results = await cache.batchDownload(inputs, {
+      showKey: `${siteId}::${detail.value!.id}`,
+    })
+    const ok = results.filter(r => r.ok).length
+    if (ok > 0) message.success(`已开始下载 ${ok} 集`)
+    const fail = results.length - ok
+    if (fail > 0) message.warning(`${fail} 集暂不支持缓存`)
+  }
+  finally {
+    cachingAll.value = false
+  }
 }
 
 onMounted(loadDetail)
@@ -262,7 +386,16 @@ onMounted(loadDetail)
         <div class="eps">
           <div class="eps-header">
             <span class="eps-title font-display">选集</span>
-            <span class="eps-count">{{ episodes.length }} 集</span>
+            <div class="eps-actions">
+              <span class="eps-count">{{ episodes.length }} 集</span>
+              <button
+                class="cache-all-btn"
+                :disabled="cachingAll || !episodes.length"
+                @click="onCacheAll"
+              >
+                {{ cachingAll ? '解析中...' : '缓存全部' }}
+              </button>
+            </div>
           </div>
           <div class="eps-grid" ref="epsGrid">
             <div
@@ -274,6 +407,14 @@ onMounted(loadDetail)
               @click="goPlay(ep.index)"
             >
               <span class="ep-name">{{ ep.name }}</span>
+              <button
+                class="ep-cache"
+                :class="cacheMetaFor(ep).cls"
+                :title="cacheMetaFor(ep).title"
+                @click.stop="onCacheEpisode(ep)"
+              >
+                {{ cacheMetaFor(ep).icon }}
+              </button>
             </div>
           </div>
         </div>
@@ -474,9 +615,22 @@ onMounted(loadDetail)
 }
 
 /* Episodes */
-.eps-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+.eps-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .eps-count { font-size: 12px; color: var(--text-muted); }
+.eps-actions { display: flex; align-items: center; gap: 12px; }
+.cache-all-btn {
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.cache-all-btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-bg); }
+.cache-all-btn:disabled { opacity: 0.5; cursor: default; }
 .eps-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -486,6 +640,7 @@ onMounted(loadDetail)
   padding-right: 4px;
 }
 .ep {
+  position: relative;
   padding: 10px 8px;
   text-align: center;
   border-radius: var(--radius-sm);
@@ -498,4 +653,28 @@ onMounted(loadDetail)
 .ep.history { border-left: 3px solid var(--accent); background: var(--accent-bg); }
 .ep.history .ep-name { color: var(--accent); }
 .ep-name { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-cache {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.15s;
+  opacity: 0;
+}
+.ep:hover .ep-cache, .ep-cache:focus-visible { opacity: 1; }
+.ep-cache:hover { border-color: var(--accent); color: var(--accent); }
+.ep-cache.done { color: var(--accent); background: var(--accent-bg); border-color: transparent; }
+.ep-cache.busy { color: #38bdf8; background: rgba(56, 189, 248, 0.12); border-color: transparent; }
+.ep-cache.partial { color: #f59e0b; background: rgba(245, 158, 11, 0.12); border-color: transparent; }
 </style>

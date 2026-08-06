@@ -12,7 +12,7 @@
  * biquge1 是当前唯一书源（榜单→详情→阅读一条龙同源）。
  */
 import { proxyResourceUrl } from '@/api/http'
-import {
+ import {
   useNovelBookshelfStore, type BookshelfItem,
   useNovelHistoryStore,
   fetchRankingEntries,
@@ -20,9 +20,21 @@ import {
   RANK_TABS,
   type RankBook,
   type Gender, type RankKey,
+  loadCategoryBooks,
+  NOVEL_CATEGORIES,
+  type CategoryBook,
+ } from '@zplayer/shared/novel'
+import {
+  useNovelSourceHealthStore,
+  useNovelSourceHealth,
+  novelDotClassFor,
+  novelFormatRelativeTime,
+  summarizeNovelHealth,
+  getAllNovelAdapters,
+  type NovelSourceHealth,
 } from '@zplayer/shared/novel'
 
-import { uniResolveCache } from '@/utils/novel-resolve-cache'
+ import { uniResolveCache } from '@/utils/novel-resolve-cache'
 
 definePage({
   style: {
@@ -37,7 +49,7 @@ const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 
 // ─── Tab state ──────────────────────────────────────────────
 
-const currentTab = ref<'discover' | 'shelf' | 'history'>('discover')
+const currentTab = ref<'discover' | 'category' | 'shelf' | 'history'>('discover')
 
 // ─── Search shortcut ────────────────────────────────────────
 
@@ -127,19 +139,15 @@ const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
  */
 function onRankItemClick(book: RankBook): void {
   if (book.resolved && book.resolvedSources.length) {
-   uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
-     // 榜单元数据（保证详情页视觉与榜单一致）
-     // 榜单元数据（保证详情页视觉与榜单一致）
-        title: book.title,
-        author: book.author,
-        coverUrl: book.coverUrl,
-        description: book.description,
-        category: book.category,
-        status: book.status,
-        score: book.score,
-        tags: book.tags,
-      },
-      // 所有可读源候选（按打分排序，第一项为默认源）
+    uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
+      title: book.title,
+      author: book.author,
+      coverUrl: book.coverUrl,
+      description: book.description,
+      category: book.category,
+      status: book.status,
+      score: book.score,
+      tags: book.tags,
       sources: book.resolvedSources,
     }))
     const def = book.resolved // 默认 = resolvedSources[0]
@@ -276,12 +284,121 @@ function clearAllHistory() {
   })
 }
 
+// ═══════════════════════════════════════════════════════════
+// CATEGORY TAB
+// ═══════════════════════════════════════════════════════════
+
+const currentCategoryId = ref(NOVEL_CATEGORIES[0].id)
+const categoryPage = ref(1)
+const categoryBooks = ref<CategoryBook[]>([])
+const categoryTotalPages = ref(1)
+const categoryLoading = ref(false)
+
+/**
+ * 加载分类书籍（指定分类 + 页码）。
+ * 切换分类时重置到第 1 页；翻页时追加到列表。
+ */
+async function loadCategory(append = false): Promise<void> {
+  categoryLoading.value = true
+  try {
+    const { books, totalPages } = await loadCategoryBooks(
+      currentCategoryId.value,
+      categoryPage.value,
+      { resolveConcurrency: 6, cache: uniResolveCache() },
+    )
+    if (append) {
+      categoryBooks.value.push(...books)
+    }
+    else {
+      categoryBooks.value = books
+    }
+    categoryTotalPages.value = totalPages
+  }
+  catch (e: any) {
+    uni.showToast({ title: e?.message || '分类加载失败', icon: 'none' })
+  }
+  finally {
+    categoryLoading.value = false
+  }
+}
+
+/** 切换分类 */
+function onCategoryTap(catId: string): void {
+  if (catId === currentCategoryId.value) return
+  currentCategoryId.value = catId
+  categoryPage.value = 1
+  loadCategory()
+}
+
+/** 加载下一页 */
+function loadMoreCategory(): void {
+  if (categoryPage.value >= categoryTotalPages.value || categoryLoading.value) return
+  categoryPage.value++
+  loadCategory(true)
+}
+
+/** 点击分类书籍 → 进入详情（同榜单逻辑） */
+function onCategoryBookClick(book: CategoryBook): void {
+  if (book.resolved && book.resolvedSources.length) {
+    uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
+      title: book.title,
+      author: book.author,
+      coverUrl: book.coverUrl,
+      description: book.description,
+      category: book.category,
+      status: book.status,
+      score: book.score,
+      tags: book.tags,
+      sources: book.resolvedSources,
+    }))
+    const def = book.resolved
+    uni.navigateTo({
+      url: `/pages-sub/novel-detail/index?site=${def.site}&bookId=${encodeURIComponent(def.bookId)}&title=${encodeURIComponent(book.title || '')}&author=${encodeURIComponent(book.author || '')}`,
+    })
+  }
+  else {
+    const q = book.author ? `${book.title} ${book.author}` : book.title
+    uni.navigateTo({ url: `/pages-sub/novel-search/index?keyword=${encodeURIComponent(q)}` })
+  }
+}
+
 // ─── Lifecycle ──────────────────────────────────────────────
 
 onLoad(() => {
   // 默认加载男频热搜榜（其他榜单按需懒加载）
   refreshCurrentRank()
+  // 预加载分类首页
+  loadCategory()
 })
+
+// ─── 书源健康检测 ──────────────────────────────────────────
+
+const healthStore = useNovelSourceHealthStore()
+const { checkOne } = useNovelSourceHealth()
+const allAdapters = getAllNovelAdapters()
+
+const healthSheetVisible = ref(false)
+const healthSheetSiteId = ref('')
+
+const healthSheetTitle = computed(() => {
+  const adapter = allAdapters.find(a => a.key === healthSheetSiteId.value)
+  return adapter ? `${adapter.name} 健康状态` : '书源健康状态'
+})
+
+const healthSheetContent = computed<NovelSourceHealth | null>(() => {
+  if (!healthSheetSiteId.value) return null
+  return healthStore.results[healthSheetSiteId.value] || null
+})
+
+function onHealthDotTap(siteId: string) {
+  healthSheetSiteId.value = siteId
+  healthSheetVisible.value = true
+}
+
+async function onRefreshHealth() {
+  if (!healthSheetSiteId.value) return
+  await checkOne(healthSheetSiteId.value)
+}
 </script>
 
 <template>
@@ -303,6 +420,7 @@ onLoad(() => {
         <view
           v-for="tab in ([
             { key: 'discover', label: '发现' },
+            { key: 'category', label: '分类' },
             { key: 'shelf', label: '书架' },
             { key: 'history', label: '历史' },
           ] as const)"
@@ -343,12 +461,33 @@ onLoad(() => {
           class="ranking-tab"
           :class="{ active: currentRankKey === rt.key }"
           @tap="currentRankKey = rt.key"
-        >{{ rt.name }}</view>
+       >{{ rt.name }}</view>
       </view>
 
-      <!-- Loading -->
-      <view v-if="rankingsLoading" class="loading-area">
-        <wd-loading />
+      <!-- 书源健康状态 -->
+      <view class="source-health-bar">
+        <view
+          v-for="adapter in allAdapters"
+          :key="adapter.key"
+          class="source-health-pill"
+          @tap="onHealthDotTap(adapter.key)"
+        >
+          <view class="health-dot" :class="novelDotClassFor(adapter.key, healthStore.results)" />
+          <text class="source-health-name">{{ adapter.name }}</text>
+        </view>
+      </view>
+
+      <!-- Skeleton -->
+      <view v-if="rankingsLoading" class="ranking-books">
+        <view v-for="i in 8" :key="'sk' + i" class="ranking-item" style="opacity: 0.8;">
+          <view class="nv-skel rank-cover" />
+          <view class="rank-info">
+            <view class="nv-skel" style="width: 55%; height: 32rpx; margin-bottom: 12rpx;" />
+            <view class="nv-skel" style="width: 35%; height: 24rpx; margin-bottom: 16rpx;" />
+            <view class="nv-skel" style="width: 90%; height: 24rpx; margin-bottom: 8rpx;" />
+            <view class="nv-skel" style="width: 70%; height: 24rpx;" />
+          </view>
+        </view>
       </view>
 
       <!-- Ranking books -->
@@ -382,6 +521,77 @@ onLoad(() => {
         <view v-if="!currentRankingBooks.length && !rankingsLoading" class="empty-area">
           <text class="empty-text">暂无排行榜数据</text>
         </view>
+      </view>
+    </scroll-view>
+
+    <!-- ═══ CATEGORY TAB ═══ -->
+    <scroll-view v-show="currentTab === 'category'" scroll-y class="tab-content" @scrolltolower="loadMoreCategory">
+      <!-- Category selector -->
+      <scroll-view scroll-x class="category-bar" :show-scrollbar="false">
+        <view
+          v-for="cat in NOVEL_CATEGORIES"
+          :key="cat.id"
+          class="category-btn"
+          :class="{ active: currentCategoryId === cat.id }"
+          @tap="onCategoryTap(cat.id)"
+        >{{ cat.name }}</view>
+      </scroll-view>
+
+      <!-- Category books -->
+      <view class="ranking-books">
+        <view
+          v-for="book in categoryBooks"
+          :key="book.title + book.author"
+          class="ranking-item"
+          :class="{ 'ranking-item-unresolved': !book.resolved }"
+          @tap="onCategoryBookClick(book)"
+        >
+          <view
+            v-if="book.coverUrl"
+            class="rank-cover"
+            :style="{ backgroundImage: `url(${proxyResourceUrl(book.coverUrl)})` }"
+          />
+          <view v-else class="rank-cover rank-cover-empty">
+            <wd-icon name="read" size="20px" color="var(--zy-text-dim)" />
+          </view>
+          <view class="rank-info">
+            <view class="rank-title-row">
+              <text class="rank-title">{{ book.title }}</text>
+              <text v-if="book.status" class="rank-status">{{ book.status }}</text>
+            </view>
+            <text class="rank-author">{{ book.author }}</text>
+            <text v-if="book.latestChapter" class="rank-desc">{{ book.latestChapter }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- Loading skeleton -->
+      <view v-if="categoryLoading" class="ranking-books">
+        <view v-for="i in 6" :key="'csk' + i" class="ranking-item" style="opacity: 0.8;">
+          <view class="nv-skel rank-cover" />
+          <view class="rank-info">
+            <view class="nv-skel" style="width: 55%; height: 32rpx; margin-bottom: 12rpx;" />
+            <view class="nv-skel" style="width: 35%; height: 24rpx; margin-bottom: 16rpx;" />
+            <view class="nv-skel" style="width: 90%; height: 24rpx;" />
+          </view>
+        </view>
+      </view>
+
+      <!-- Load more -->
+      <view
+        v-if="categoryBooks.length && categoryPage < categoryTotalPages && !categoryLoading"
+        class="load-more"
+        @tap="loadMoreCategory"
+      >
+        <text class="load-more-text">加载更多 ({{ categoryPage }}/{{ categoryTotalPages }})</text>
+      </view>
+      <view v-if="categoryBooks.length && categoryPage >= categoryTotalPages" class="load-more">
+        <text class="load-more-text no-more">没有更多了</text>
+      </view>
+
+      <!-- Empty -->
+      <view v-if="!categoryBooks.length && !categoryLoading" class="empty-area">
+        <text class="empty-text">该分类暂无书籍</text>
       </view>
     </scroll-view>
 
@@ -470,6 +680,43 @@ onLoad(() => {
         <text class="empty-text">暂无阅读历史</text>
       </view>
     </scroll-view>
+
+    <!-- 书源健康详情 -->
+    <wd-action-sheet v-model="healthSheetVisible" :title="healthSheetTitle">
+      <view v-if="healthSheetContent" class="health-detail">
+        <view v-if="healthSheetContent.status === 'healthy'" class="health-row health-ok">
+          <text class="health-status">健康</text>
+          <text class="health-metric">{{ summarizeNovelHealth(healthSheetContent) }}</text>
+        </view>
+        <view v-else-if="healthSheetContent.status === 'degraded'" class="health-row health-warn">
+          <text class="health-status">部分能力异常</text>
+          <view v-if="healthSheetContent.capabilities" class="health-caps">
+            <text class="cap-item" :class="healthSheetContent.capabilities.connect === 'fail' ? 'cap-fail' : 'cap-ok'">
+              连通 {{ healthSheetContent.capabilities.connect === 'fail' ? '✗' : '✓' }}
+            </text>
+            <text v-if="healthSheetContent.capabilities.search" class="cap-item" :class="healthSheetContent.capabilities.search === 'fail' ? 'cap-fail' : 'cap-ok'">
+              搜索 {{ healthSheetContent.capabilities.search === 'fail' ? '✗' : '✓' }}
+            </text>
+          </view>
+          <text v-if="healthSheetContent.error" class="health-error">{{ healthSheetContent.error }}</text>
+        </view>
+        <view v-else-if="healthSheetContent.status === 'unhealthy'" class="health-row health-bad">
+          <text class="health-status">检测失败</text>
+          <text class="health-error">{{ healthSheetContent.error }}</text>
+        </view>
+        <view class="health-time">
+          检测于 {{ novelFormatRelativeTime(healthSheetContent.checkedAt) }}
+        </view>
+        <view class="health-actions" @tap="onRefreshHealth">
+          <wd-button size="small" plain :loading="healthStore.isSiteChecking(healthSheetSiteId)">
+            重新检测
+          </wd-button>
+        </view>
+      </view>
+      <view v-else class="health-empty">
+        <text>未检测</text>
+      </view>
+    </wd-action-sheet>
   </view>
 </template>
 
@@ -608,11 +855,6 @@ onLoad(() => {
   }
 }
 
-.loading-area {
-  padding: 80rpx 0;
-  display: flex;
-  justify-content: center;
-}
 
 /* Ranking items */
 .ranking-books {
@@ -892,3 +1134,131 @@ onLoad(() => {
   opacity: 0.6;
 }
 </style>
+
+/* Category selector */
+.category-bar {
+  display: flex;
+  white-space: nowrap;
+  padding: 20rpx 24rpx 12rpx;
+  gap: 20rpx;
+}
+
+.category-btn {
+  display: inline-block;
+  font-size: 26rpx;
+  color: var(--zy-text-secondary);
+  padding: 10rpx 28rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 28rpx;
+  flex-shrink: 0;
+
+  &.active {
+    color: #fff;
+    background: var(--zy-accent);
+    border-color: var(--zy-accent);
+    font-weight: 500;
+  }
+}
+
+/* Load more */
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding: 32rpx 0;
+}
+
+.load-more-text {
+  font-size: 24rpx;
+  color: var(--zy-accent);
+}
+
+.load-more-text.no-more {
+  color: var(--zy-text-dim);
+}
+
+/* 书源健康状态 */
+.source-health-bar {
+  display: flex;
+  gap: 12rpx;
+  padding: 12rpx 24rpx;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.source-health-pill {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 6rpx 14rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 999rpx;
+  flex-shrink: 0;
+
+  &:active { opacity: 0.7; }
+}
+
+.health-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #ccc;
+}
+
+.source-health-name {
+  font-size: 22rpx;
+  color: var(--zy-text-secondary);
+}
+
+/* 健康详情弹层 */
+.health-detail {
+  padding: 24rpx 32rpx 40rpx;
+}
+
+.health-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 16rpx 0;
+}
+
+.health-ok .health-status { color: #4caf50; font-size: 28rpx; font-weight: 600; }
+.health-ok .health-metric { font-size: 24rpx; color: var(--zy-text-secondary); }
+.health-warn .health-status { color: #ffa726; font-size: 28rpx; font-weight: 600; }
+.health-warn .health-error { font-size: 22rpx; color: var(--zy-text-dim); }
+.health-bad .health-status { color: #f44336; font-size: 28rpx; font-weight: 600; }
+.health-bad .health-error { font-size: 22rpx; color: var(--zy-text-dim); }
+
+.health-caps {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 4rpx;
+}
+
+.cap-item { font-size: 24rpx; }
+.cap-ok { color: #4caf50; }
+.cap-fail { color: #f44336; }
+
+.health-time {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  margin-top: 8rpx;
+}
+
+.health-actions {
+  margin-top: 16rpx;
+}
+
+.health-empty {
+  padding: 40rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+}
+
+/* 健康色点 */
+.dot-healthy { background: #4caf50 !important; }
+.dot-degraded { background: #ffa726 !important; }
+.dot-unhealthy { background: #f44336 !important; }
+.dot-unknown { background: #ccc !important; }

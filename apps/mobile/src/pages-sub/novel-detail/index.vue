@@ -334,15 +334,34 @@ onLoad(() => {
       </view>
     </view>
 
-    <!-- Loading -->
+    <!-- Skeleton -->
     <template v-if="loading">
       <view class="hero">
         <view class="hero-body">
-          <view class="skel skel-poster" />
+          <view class="nv-skel skel-poster" />
           <view class="hero-meta">
-            <view class="skel skel-title" />
-            <view class="skel skel-line w60" />
+            <view class="nv-skel" style="width: 50%; height: 40rpx; margin-bottom: 16rpx;" />
+            <view class="nv-skel" style="width: 30%; height: 28rpx; margin-bottom: 20rpx;" />
+            <view style="display: flex; gap: 12rpx;">
+              <view class="nv-skel" style="width: 80rpx; height: 36rpx; border-radius: 8rpx;" />
+              <view class="nv-skel" style="width: 100rpx; height: 36rpx; border-radius: 8rpx;" />
+            </view>
           </view>
+        </view>
+      </view>
+      <view style="padding: 24rpx; display: flex; gap: 24rpx;">
+        <view class="nv-skel" style="flex: 1; height: 80rpx; border-radius: 16rpx;" />
+        <view class="nv-skel" style="flex: 1; height: 80rpx; border-radius: 16rpx;" />
+      </view>
+      <view style="padding: 0 24rpx;">
+        <view class="nv-skel" style="width: 100%; height: 28rpx; margin-bottom: 16rpx;" />
+        <view class="nv-skel" style="width: 90%; height: 28rpx; margin-bottom: 16rpx;" />
+        <view class="nv-skel" style="width: 60%; height: 28rpx;" />
+      </view>
+      <view style="padding: 32rpx 24rpx 0;">
+        <view class="nv-skel" style="width: 120rpx; height: 32rpx; margin-bottom: 24rpx;" />
+        <view style="display: flex; flex-direction: column; gap: 20rpx;">
+          <view v-for="i in 6" :key="'sk' + i" class="nv-skel" :style="{ width: (50 + (i * 11) % 40) + '%', height: '32rpx' }" />
         </view>
       </view>
     </template>
@@ -403,10 +422,11 @@ onLoad(() => {
             </view>
           </view>
           <view class="chapters-list">
-            <!-- 后台加载章节时显示 loading -->
-            <view v-if="chaptersLoading" class="chapters-loading">
-              <wd-loading size="20px" />
-              <text class="chapters-loading-text">加载目录中…</text>
+            <!-- 后台加载章节时显示骨架 -->
+            <view v-if="chaptersLoading" style="display: flex; flex-direction: column; gap: 20rpx;">
+              <view v-for="i in 6" :key="'sk' + i" class="chapter-item">
+                <view class="nv-skel" :style="{ width: (50 + (i * 11) % 40) + '%', height: '28rpx' }" />
+              </view>
             </view>
             <template v-else>
               <view
@@ -722,14 +742,6 @@ onLoad(() => {
 }
 
 /* Skeleton */
-.skel {
-  background: var(--zy-border);
-  border-radius: 8rpx;
-  height: 28rpx;
-  width: 100%;
-  animation: skel-pulse 1.5s ease-in-out infinite;
-}
-
 .skel-poster {
   width: 200rpx;
   height: 280rpx;
@@ -737,20 +749,6 @@ onLoad(() => {
   flex-shrink: 0;
 }
 
-.skel-title {
-  width: 60%;
-  height: 44rpx;
-}
-
-.skel-line {
-  margin-bottom: 16rpx;
-  &.w60 { width: 60%; }
-}
-
-@keyframes skel-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
 
 /* Fallback */
 .fallback-section {

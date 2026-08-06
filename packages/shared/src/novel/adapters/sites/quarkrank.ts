@@ -78,6 +78,7 @@ export class QuarkRankAdapter implements INovelAdapter {
     detail: false,
     read: false,
     rank: true,
+    category: false,
   }
 
   async getRankings(opts: RankOptions): Promise<RankEntry[]> {

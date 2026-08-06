@@ -22,6 +22,9 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)tangsanshu\.com$/,
   /(^|\.)dingdian911\.com$/,
   /(^|\.)biquwu\.cc$/,
+  /(^|\.)xbiquge\.la$/,
+  /(^|\.)biquwx\.la$/,
+  /(^|\.)bqg\d+\.com$/,
 ]
 
 function shouldUseIpc(url: string): boolean {

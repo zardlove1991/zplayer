@@ -1,7 +1,26 @@
-import { app, BrowserWindow, ipcMain, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron'
+import fs from 'fs'
+import fsp from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
+import { pipeline } from 'stream/promises'
+import { Readable, Transform } from 'stream'
+
+// 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
+// 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'zplayer-cache',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      bypassCSP: true,
+    },
+  },
+])
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // vite-plugin-electron 在 dev 时注入 VITE_DEV_SERVER_URL；production 走 dist/index.html
@@ -74,13 +93,22 @@ function setupCorsBypass() {
         if (k.toLowerCase() === 'origin') delete headers[k]
       }
     }
-    // 笔趣阁类源（biquge1.com / zdzn.net）会按 Referer 抽风，强制设桌面 UA + 站点自身 Referer
-    else if (url.includes('biquge1.com') || url.includes('zdzn.net')) {
-      headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
-      try {
-        const u = new URL(url)
-        headers['Referer'] = `${u.protocol}//${u.hostname}/`
-      } catch {}
+   // 笔趣阁类源（biquge1.com / zdzn.net）会按 Referer 抽风，强制设桌面 UA + 站点自身 Referer
+   else if (url.includes('biquge1.com') || url.includes('zdzn.net')) {
+     headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+     try {
+       const u = new URL(url)
+       headers['Referer'] = `${u.protocol}//${u.hostname}/`
+     } catch {}
+   }
+
+    // 壁纸 API 域名：lolicon / dmoe / imgapi 等校验 Referer，Electron 渲染层 localhost Referer → 403。
+    // 在此统一删除 Referer，覆盖 fetch + CSS background-image 两种加载路径。
+    const wallpaperHosts = ['api.lolicon.app', 'www.dmoe.cc', 'imgapi.cn', 'image.baidu.com', '.sinaimg.cn', '.zhimg.com', '.hdslb.com', '.duitang.com']
+    if (wallpaperHosts.some(h => url.includes(h))) {
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === 'referer' || k.toLowerCase() === 'origin') delete headers[k]
+      }
     }
 
     callback({ requestHeaders: headers })
@@ -104,6 +132,32 @@ function setupCorsBypass() {
   })
 }
 
+// 主进程 fetch 请求头构建：复用 setupCorsBypass 里 webRequest 的 Referer/UA 注入规则。
+// zplayer:fetch 与缓存下载走 Node fetch，绕过 webRequest，必须在此对齐，
+// 否则 B站/夸克等验 Referer 的源在缓存下载时 403（在线播放正常）。
+function buildResourceHeaders(url, extra) {
+  const headers = Object.assign({}, extra || {})
+  if (!Object.keys(headers).some(k => /^User-Agent$/i.test(k))) {
+    headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+  }
+  try {
+    const u = new URL(url)
+    const host = u.hostname
+    if (!Object.keys(headers).some(k => /^Referer$/i.test(k))) {
+      if (host.includes('bilivideo') || host.includes('bilivideo.cn') || host.includes('akamaized.net') || url.includes('/upgcxcode/')) {
+        headers['Referer'] = 'https://www.bilibili.com'
+      }
+      else if (host.includes('quark.cn')) {
+        headers['Referer'] = 'https://vt.quark.cn/'
+      }
+      else {
+        headers['Referer'] = `${u.protocol}//${host}/`
+      }
+    }
+  } catch {}
+  return headers
+}
+
 // ========== IPC：HTTP fetch ==========
 // 渲染层 fetch 受 Chromium 限制：forbidden header（Origin/Referer/Cookie 被强制改写）、
 // 自动 Sec-Fetch-* 头、DNS 走系统 resolver（被国内 DNS 污染的域名如 biquge345 解析到 0.0.0.0）。
@@ -111,11 +165,9 @@ function setupCorsBypass() {
 // mobile 端 vite proxy 是同样的"渲染层委托 Node 端"模式，这里架构对齐。
 ipcMain.handle('zplayer:fetch', async (_event, opts) => {
   const { url, method = 'GET', headers = {}, body, timeout = 12000 } = opts || {}
-  // 补默认 UA + Referer（Node fetch 不受 Chromium 限制，但完全无头容易触发反爬）
-  const reqHeaders = { ...headers }
-  if (!Object.keys(reqHeaders).some(k => /^User-Agent$/i.test(k))) {
-    reqHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
-  }
+  // 补默认 UA + 按源注入 Referer（B站/夸克等验 Referer 的源，在线播放走 webRequest，
+  // 缓存下载/主进程 fetch 绕过 webRequest，必须在此对齐）
+  const reqHeaders = buildResourceHeaders(url, headers)
 
   // GBK POST 请求体编码：渲染层无法 GBK 编码（TextEncoder 仅 UTF-8），
   // 主进程用 iconv-lite 将 form body 从 UTF-8 重编码为目标 charset
@@ -139,13 +191,6 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
       // iconv-lite 不可用时降级为 UTF-8（GBK 站可能搜不到结果，但不崩溃）
     }
   }
-
-  try {
-    const u = new URL(url)
-    if (!Object.keys(reqHeaders).some(k => /^Referer$/i.test(k)) && (u.hostname.includes('biquge1.com') || u.hostname.includes('zdzn.net'))) {
-      reqHeaders['Referer'] = `${u.protocol}//${u.hostname}/`
-    }
-  } catch {}
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
@@ -204,7 +249,227 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
   }
 })
 
+// ========== IPC：视频缓存（zplayer-cache）==========
+// 渲染层无 Node fs 权限，全部文件 IO / 下载 / 磁盘信息走这里。
+// 路径统一是相对 <userData>/zplayer-cache 的逻辑路径（renderer 的 paths.ts 生成），
+// 主进程拼绝对路径并做目录穿越校验。
+function cacheRootDir() {
+  return path.join(app.getPath('userData'), 'zplayer-cache')
+}
+
+function resolveCachePath(logicalPath) {
+  const raw = String(logicalPath || '')
+  const root = cacheRootDir()
+  const joined = path.isAbsolute(raw) ? raw : path.resolve(root, raw)
+  const rel = path.relative(root, joined)
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error(`非法缓存路径: ${raw}`)
+  }
+  return joined
+}
+
+async function ensureCacheParent(abs) {
+  await fsp.mkdir(path.dirname(abs), { recursive: true })
+}
+
+// 进行中的下载 token → AbortController，renderer cancel 时中止。
+const activeDownloads = new Map()
+
+async function downloadWithFetch(url, destAbs, token, timeoutMs) {
+  const controller = new AbortController()
+  activeDownloads.set(token, controller)
+  const tmp = `${destAbs}.part`
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const headers = buildResourceHeaders(url)
+    const resp = await fetch(url, {
+      headers,
+      signal: controller.signal,
+      redirect: 'follow',
+    })
+    if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`)
+
+    let bytes = 0
+    const counter = new Transform({
+      transform(chunk, _enc, cb) {
+        bytes += chunk.length
+        cb(null, chunk)
+      },
+    })
+    await pipeline(Readable.fromWeb(resp.body), counter, fs.createWriteStream(tmp))
+    await fsp.rename(tmp, destAbs)
+    return bytes
+  }
+  catch (e) {
+    await fsp.rm(tmp, { force: true }).catch(() => {})
+    throw e
+  }
+  finally {
+    clearTimeout(timer)
+    activeDownloads.delete(token)
+  }
+}
+
+ipcMain.handle('zplayer-cache:ensure-dir', async (_e, { path: p }) => {
+  await fsp.mkdir(resolveCachePath(p), { recursive: true })
+})
+
+ipcMain.handle('zplayer-cache:write-text', async (_e, { path: p, content }) => {
+  const abs = resolveCachePath(p)
+  await ensureCacheParent(abs)
+  await fsp.writeFile(abs, String(content ?? ''), 'utf8')
+})
+
+ipcMain.handle('zplayer-cache:read-text', async (_e, { path: p }) => {
+  try {
+    return await fsp.readFile(resolveCachePath(p), 'utf8')
+  }
+  catch {
+    return null
+  }
+})
+
+ipcMain.handle('zplayer-cache:exists', async (_e, { path: p }) => {
+  try {
+    await fsp.stat(resolveCachePath(p))
+    return true
+  }
+  catch {
+    return false
+  }
+})
+
+ipcMain.handle('zplayer-cache:list-dir', async (_e, { path: p }) => {
+  try {
+    const entries = await fsp.readdir(resolveCachePath(p), { withFileTypes: true })
+    return entries.map(e => e.name)
+  }
+  catch {
+    return []
+  }
+})
+
+ipcMain.handle('zplayer-cache:remove-dir', async (_e, { path: p }) => {
+  await fsp.rm(resolveCachePath(p), { recursive: true, force: true })
+})
+
+ipcMain.handle('zplayer-cache:download', async (_e, opts) => {
+  const { url, path: p, timeout = 30000, token = '' } = opts || {}
+  if (!url || typeof url !== 'string') throw new Error('缺少下载 URL')
+  const abs = resolveCachePath(p)
+  await ensureCacheParent(abs)
+  return downloadWithFetch(url, abs, token || `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`, timeout)
+})
+
+ipcMain.handle('zplayer-cache:cancel-download', (_e, { token }) => {
+  const ctrl = activeDownloads.get(token)
+  if (ctrl) {
+    ctrl.abort()
+    activeDownloads.delete(token)
+  }
+})
+
+ipcMain.handle('zplayer-cache:disk-info', async () => {
+  try {
+    const root = cacheRootDir()
+    await fsp.mkdir(root, { recursive: true })
+    const stats = await fsp.statfs(root)
+    return {
+      total: stats.blocks * stats.bsize,
+      free: stats.bavail * stats.bsize,
+    }
+  }
+  catch {
+    return { total: 0, free: 0 }
+  }
+})
+
+ipcMain.handle('zplayer-cache:scan-metas', async (_e, { path: p }) => {
+  const root = resolveCachePath(p || 'zplayer-cache')
+  const out = []
+  async function walk(dir) {
+    let names
+    try {
+      names = await fsp.readdir(dir, { withFileTypes: true })
+    }
+    catch {
+      return
+    }
+    for (const ent of names) {
+      const full = path.join(dir, ent.name)
+      if (ent.isDirectory()) {
+        await walk(full)
+      }
+      else if (ent.isFile() && ent.name === '_meta.json') {
+        try {
+          out.push(JSON.parse(await fsp.readFile(full, 'utf8')))
+        }
+        catch {}
+      }
+    }
+  }
+  await walk(root)
+  return out
+})
+
 // ========== IPC：窗口控制 ==========
+
+// ========== IPC：壁纸下载 ==========
+// 走 Chromium 原生下载：复用渲染层 session（命中上方 onBeforeSendHeaders 的
+// Referer/Origin 清理），且已加载的缩略图命中浏览器缓存时能存下所见那张原图。
+function safeFileName(name) {
+  return String(name || 'wallpaper').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 80) || 'wallpaper'
+}
+
+function extFromUrl(url) {
+  try {
+    const m = /\.([a-z0-9]{2,5})$/i.exec(new URL(url).pathname)
+    return m ? `.${m[1].toLowerCase()}` : '.jpg'
+  } catch {
+    return '.jpg'
+  }
+}
+
+ipcMain.handle('wallpaper-download', async (event, opts) => {
+  const { url, title = 'wallpaper' } = opts || {}
+  if (!url || typeof url !== 'string') throw new Error('缺少图片 URL')
+
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: '保存壁纸',
+    defaultPath: path.join(app.getPath('pictures'), `${safeFileName(title)}-${Date.now()}${extFromUrl(url)}`),
+    filters: [
+      { name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'avif'] },
+    ],
+  })
+  if (canceled || !filePath) return { canceled: true }
+
+  const ses = event.sender.session
+  const targetUrl = new URL(url).href
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(new Error('下载超时'))
+    }, 60000)
+
+    const onWillDownload = (_e, item) => {
+      if (item.getURL() !== targetUrl) return
+      cleanup()
+      item.setSavePath(filePath)
+      item.once('done', (_ev, state) => {
+        if (state === 'completed') resolve({ canceled: false, filePath })
+        else reject(new Error(state === 'cancelled' ? '下载已取消' : '下载失败'))
+      })
+    }
+
+    function cleanup() {
+      clearTimeout(timer)
+      ses.removeListener('will-download', onWillDownload)
+    }
+
+    ses.on('will-download', onWillDownload)
+    event.sender.downloadURL(targetUrl)
+  })
+})
 
 ipcMain.on('window-minimize', () => {
   mainWindow?.minimize()
@@ -227,10 +492,90 @@ ipcMain.handle('window-is-maximized', () => {
   return mainWindow?.isMaximized() || false
 })
 
+// ========== zplayer-cache:// 协议 ==========
+// 把本地缓存文件以流式 Response 提供给渲染层，支持 Range（HLS 分段 / 视频 seek）。
+const CACHE_MIME = {
+  '.m3u8': 'application/vnd.apple.mpegurl',
+  '.ts': 'video/mp2t',
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+}
+
+function mimeFromPath(p) {
+  return CACHE_MIME[path.extname(p).toLowerCase()] || 'application/octet-stream'
+}
+
+async function handleCacheProtocol(request) {
+  try {
+    const url = new URL(request.url)
+    if (url.hostname !== 'local') return new Response('Not found', { status: 404 })
+    const logical = decodeURIComponent(url.pathname).replace(/^\/+/, '')
+    const abs = resolveCachePath(logical)
+    const stat = await fsp.stat(abs)
+    if (!stat.isFile()) return new Response('Not found', { status: 404 })
+
+    const headers = {
+      'content-type': mimeFromPath(abs),
+      'accept-ranges': 'bytes',
+      'access-control-allow-origin': '*',
+    }
+    const range = request.headers.get('range')
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range)
+      if (m) {
+        let start, end
+        if (m[1]) {
+          start = parseInt(m[1], 10)
+          end = m[2] ? Math.min(parseInt(m[2], 10), stat.size - 1) : stat.size - 1
+        }
+        else if (m[2]) {
+          // suffix range: bytes=-N → 取最后 N 字节（之前误返回前 N 字节）
+          const len = parseInt(m[2], 10)
+          start = Math.max(0, stat.size - len)
+          end = stat.size - 1
+        }
+        else {
+          start = 0
+          end = stat.size - 1
+        }
+        if (start >= 0 && start < stat.size && start <= end) {
+          headers['content-range'] = `bytes ${start}-${end}/${stat.size}`
+          headers['content-length'] = String(end - start + 1)
+          return new Response(
+            Readable.toWeb(fs.createReadStream(abs, { start, end })),
+            { status: 206, headers },
+          )
+        }
+      }
+    }
+
+    headers['content-length'] = String(stat.size)
+    return new Response(Readable.toWeb(fs.createReadStream(abs)), { status: 200, headers })
+  }
+  catch {
+    return new Response('Not found', { status: 404 })
+  }
+}
+
 // ========== 应用生命周期 ==========
 
 app.on('ready', () => {
   setupCorsBypass()
+  protocol.handle('zplayer-cache', handleCacheProtocol)
   createWindow()
 })
 

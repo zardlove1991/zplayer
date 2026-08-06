@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NSpin, NEmpty, useMessage, NButton } from 'naive-ui'
+import { NEmpty, useMessage, NButton } from 'naive-ui'
 import { useNovelHistoryStore, type NovelBook, type NovelChapter } from '@zplayer/shared/novel'
 import { loadBook } from '../../composables/novel-book-cache'
 
@@ -55,21 +55,27 @@ onMounted(load)
         <n-button v-if="book?.chapters.length" size="small" @click="scrollToBottom">底部</n-button>
       </div>
     </header>
-    <n-spin :show="loading">
-      <n-empty v-if="!book && !loading" description="目录加载失败" />
-      <div v-else-if="book" ref="listEl" class="catalog">
-        <button
-          v-for="(c, i) in book.chapters"
-          :key="c.id"
-          class="catalog-item"
-          :class="{ 'catalog-item--current': c.id === currentChapterId }"
-          @click="openChapter(c)"
-        >
-          <span class="catalog-index">{{ i + 1 }}</span>
-          <span class="catalog-title">{{ c.title }}</span>
-        </button>
+    <!-- Skeleton -->
+    <div v-if="loading" class="catalog">
+      <div v-for="i in 20" :key="'sk' + i" class="catalog-item" style="cursor: default;">
+        <span class="catalog-index">{{ i }}</span>
+        <div class="nv-skel nv-skel-text" :style="{ width: (50 + (i * 7) % 40) + '%' }" />
       </div>
-    </n-spin>
+    </div>
+
+    <n-empty v-else-if="!book" description="目录加载失败" />
+    <div v-else-if="book" ref="listEl" class="catalog">
+      <button
+        v-for="(c, i) in book.chapters"
+        :key="c.id"
+        class="catalog-item"
+        :class="{ 'catalog-item--current': c.id === currentChapterId }"
+        @click="openChapter(c)"
+      >
+        <span class="catalog-index">{{ i + 1 }}</span>
+        <span class="catalog-title">{{ c.title }}</span>
+      </button>
+    </div>
   </div>
 </template>
 
