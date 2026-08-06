@@ -4,10 +4,12 @@
  *
  * 三 Tab 布局：发现 / 书架 / 历史
  *
- * 发现：男女频 × 4 榜单（热搜 / 好评 / 新书 / 完结），数据源夸克小说榜
+ * 发现：男女频 × 4 榜单（热搜 / 好评 / 新书 / 完结），数据源 biquge1（笔趣阁）
  *       每条 item 异步关联到可读源搜索结果，命中的可点击进入详情页
  * 书架：保存的书籍网格，支持长按删除
  * 历史：阅读历史
+ *
+ * biquge1 是当前唯一书源（榜单→详情→阅读一条龙同源）。
  */
 import { proxyResourceUrl } from '@/api/http'
 import {
@@ -117,16 +119,17 @@ watch([gender, currentRankKey], () => refreshCurrentRank())
 const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
 
 /**
- * 点击榜单 item：
- *   - 有可读源候选：把夸克元数据 + 所有候选源写入临时 storage，
+* 点击榜单 item：
+ *   - 有可读源候选：把榜单元数据 + 所有候选源写入临时 storage，
+ *   - 有可读源候选：把榜单元数据 + 所有候选源写入临时 storage，
  *     跳详情页用默认（最优）源进入；详情页可"换源"
  *   - 无候选：跳搜索页用书名搜
  */
 function onRankItemClick(book: RankBook): void {
   if (book.resolved && book.resolvedSources.length) {
-    uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
-      // 夸克的元数据（保证详情页视觉与榜单一致）
-      entry: {
+   uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
+     // 榜单元数据（保证详情页视觉与榜单一致）
+     // 榜单元数据（保证详情页视觉与榜单一致）
         title: book.title,
         author: book.author,
         coverUrl: book.coverUrl,

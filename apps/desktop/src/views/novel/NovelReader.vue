@@ -193,14 +193,9 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
       <button class="dock-btn" :disabled="loading" @click="prevChapter()">
         <n-icon :component="ChevronBackOutline" size="20" />
       </button>
-      <n-popover trigger="click" placement="top">
-        <template #trigger>
-          <button class="dock-btn" @click="addBookmark">
-            <n-icon :component="BookmarkOutline" size="20" />
-          </button>
-        </template>
-        <span>点击加书签</span>
-      </n-popover>
+      <button class="dock-btn" @click="addBookmark">
+        <n-icon :component="bookmarkCount ? BookmarkSharp : BookmarkOutline" size="20" />
+      </button>
       <n-popover v-model:show="showSettings" trigger="click" placement="top">
         <template #trigger>
           <button class="dock-btn dock-btn--center">

@@ -146,17 +146,18 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
       reqHeaders['Referer'] = `${u.protocol}//${u.hostname}/`
     }
   } catch {}
- const controller = new AbortController()
- const timer = setTimeout(() => controller.abort(), timeout)
- try {
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  try {
     const resp = await fetch(url, {
-     method,
-     headers: reqHeaders,
-     body: sendBody ?? undefined,
-     signal: controller.signal,
-     redirect: 'follow',
-   })
-   const contentType = resp.headers.get('content-type') || ''
+      method,
+      headers: reqHeaders,
+      body: sendBody ?? undefined,
+      signal: controller.signal,
+      redirect: 'follow',
+    })
+    const contentType = resp.headers.get('content-type') || ''
 
     // 响应解码：Node fetch resp.text() 仅按 Content-Type charset 解码，
     // 大量中文站不返回 charset 头或声明 GBK。取原始 buffer → 检测 charset → 正确解码。
@@ -195,9 +196,9 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
     }
     return { statusCode: resp.status, data }
   } catch (e) {
-   const msg = e?.name === 'AbortError' ? 'Request timeout' : (e?.message || 'Request failed')
+    const msg = e?.name === 'AbortError' ? 'Request timeout' : (e?.message || 'Request failed')
     console.error(`[ipc-fetch] ERROR ${method} ${url.substring(0, 100)}: ${msg}`)
-   throw new Error(msg)
+    throw new Error(msg)
   } finally {
     clearTimeout(timer)
   }
