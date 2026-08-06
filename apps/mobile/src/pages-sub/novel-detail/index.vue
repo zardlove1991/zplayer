@@ -96,7 +96,7 @@ const displayBook = computed(() => {
   return {
     ...base,
     title: e?.title || base.title || '',
-    author: e?.author || base.author || '',
+    author: e?.author || base.author || routeAuthorHint.value || '',
     coverUrl: e?.coverUrl || base.coverUrl || '',
     description: e?.description || base.description || '',
     tags: e?.tags?.length ? e.tags : (base.tags || []),
@@ -139,6 +139,9 @@ function loadRankEntry(): void {
 /** 全失败兜底：书名用于跳搜索 */
 const fallbackTitle = ref('')
 
+/** URL query 透传的作者（源站解析失败时兜底展示，避免详情作者变「未知作者」） */
+const routeAuthorHint = ref('')
+
 /** 全失败状态：无 book + 无 rankEntry + 不再 loading */
 const showFallback = computed(() => !loading.value && !book.value && !rankEntry.value && !!fallbackTitle.value)
 
@@ -166,6 +169,7 @@ function loadDetail() {
   // hint：URL query 里 title/author，没有则 fallback 链路开不了
   const hintTitle = opts?.title ? decodeURIComponent(String(opts.title)) : ''
   const hintAuthor = opts?.author ? decodeURIComponent(String(opts.author)) : ''
+  if (hintAuthor && !routeAuthorHint.value) routeAuthorHint.value = hintAuthor
   const hint: BookLookupHint | undefined = hintTitle
     ? { title: hintTitle, author: hintAuthor }
     : undefined

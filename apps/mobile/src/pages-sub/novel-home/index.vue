@@ -577,14 +577,8 @@ async function onRefreshHealth() {
         </view>
       </view>
 
-      <!-- Load more -->
-      <view
-        v-if="categoryBooks.length && categoryPage < categoryTotalPages && !categoryLoading"
-        class="load-more"
-        @tap="loadMoreCategory"
-      >
-        <text class="load-more-text">加载更多 ({{ categoryPage }}/{{ categoryTotalPages }})</text>
-      </view>
+      <!-- 滚动到底自动加载（scroll-view @scrolltolower），无需点击按钮 -->
+
       <view v-if="categoryBooks.length && categoryPage >= categoryTotalPages" class="load-more">
         <text class="load-more-text no-more">没有更多了</text>
       </view>
@@ -627,6 +621,7 @@ async function onRefreshHealth() {
             <wd-icon name="read" size="32px" color="var(--zy-text-dim)" />
           </view>
           <text class="shelf-title">{{ item.title }}</text>
+          <text class="shelf-author">{{ item.author || '未知作者' }}</text>
           <text v-if="item.latestChapter" class="shelf-latest">{{ item.latestChapter }}</text>
         </view>
       </view>
@@ -662,6 +657,7 @@ async function onRefreshHealth() {
             </view>
             <view class="history-info">
               <text class="history-title">{{ item.title }}</text>
+              <text class="history-author">{{ item.author || '未知作者' }}</text>
               <text class="history-chapter">读到：{{ item.chapterTitle }}</text>
               <text class="history-time">{{ new Date(item.updatedAt).toLocaleDateString() }}</text>
             </view>
@@ -1019,6 +1015,14 @@ async function onRefreshHealth() {
   white-space: nowrap;
 }
 
+.shelf-author {
+  font-size: 18rpx;
+  color: var(--zy-text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .shelf-latest {
   font-size: 18rpx;
   color: var(--zy-text-dim);
@@ -1088,6 +1092,11 @@ async function onRefreshHealth() {
   font-size: 28rpx;
   color: var(--zy-text);
   font-weight: 500;
+}
+
+.history-author {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
 }
 
 .history-chapter {

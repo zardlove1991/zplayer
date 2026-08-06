@@ -13,7 +13,7 @@
  */
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
-import { fetchText, cleanText } from '../utils'
+import { fetchText, cleanText, sanitizeDescription } from '../utils'
 
 const BASE_URL = 'https://www.biquga.com'
 
@@ -77,7 +77,7 @@ export class BiqugaAdapter implements INovelAdapter {
       || '未知书名'
     const author = cleanText(root.querySelector('meta[property="og:novel:author"]')?.getAttribute('content') || '')
       || '未知作者'
-    const description = cleanText(root.querySelector('meta[property="og:description"]')?.getAttribute('content') || '')
+    const description = sanitizeDescription(root.querySelector('meta[property="og:description"]')?.getAttribute('content') || '')
     const category = cleanText(root.querySelector('meta[property="og:novel:category"]')?.getAttribute('content') || '')
 
     let coverUrl = root.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''

@@ -41,6 +41,11 @@ export interface NovelBook {
    * 详情页会基于此判断是否需要调 preloadAllChapters 后台预加载。
    */
   totalPages?: number
+  /**
+   * 服务端总章节数（可选；部分源页面头部有"共 N 章"文案）。
+   * 目录页/详情页展示总数用，无需翻页抓取。
+   */
+  totalChapters?: number
 }
 
 /** A chapter entry in the book's table of contents. */
@@ -49,6 +54,14 @@ export interface NovelChapter {
   title: string
   url?: string
   volume?: string
+}
+
+/** 章内分页的某一页内容（章内分页源用，如 biquge1 长章拆成多页）。 */
+export interface ChapterPage {
+  /** 该页正文（纯文本，按 \n 换行） */
+  content: string
+  /** 本章总页数（章内分页源 >1，普通源 =1） */
+  totalPages: number
 }
 
 /** Descriptor for UI display (site list / channel picker). */
@@ -120,7 +133,21 @@ export interface INovelAdapter {
    * 不支持时可省略。
    */
   preloadAllChapters?(bookId: string): Promise<NovelChapter[]>
+  /**
+   * 拉取目录某一页的章节列表（目录页 UI 分页用，如 biquge1/fsshu 的 index_N.html）。
+   * @param bookId 书籍 ID
+   * @param page   页码（从 1 开始）
+   */
+  getCatalogPage?(bookId: string, page: number): Promise<NovelChapter[]>
   getChapterContent?(bookId: string, chapterId: string, chapterUrl?: string): Promise<string>
+  /**
+   * 拉取章内分页的某一页（章内分页源用，如 biquge1 长章拆成 N 页）。
+   * 阅读器先取第 1 页渲染，滚到底再懒加载后续页，避免一次性抓取/渲染整章卡顿。
+   * 不支持的源可省略（此时走 getChapterContent 一次性返回整章）。
+   * @param chapterUrl 章节 URL（第 1 页）
+   * @param page       页码（从 1 开始）
+   */
+  getChapterPage?(chapterUrl: string, page: number): Promise<ChapterPage>
  getRankings?(opts: RankOptions): Promise<RankEntry[]>
 
   /**

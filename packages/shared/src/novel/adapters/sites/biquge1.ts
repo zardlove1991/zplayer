@@ -10,8 +10,10 @@
 *   章节: GET  https://www.biquge1.com/{cid}/{bid}/{ch}.html   （正文 <article class="font_max">）
  */
 import type { CategoryResult, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
+import type { ChapterPage } from '../types'
 import { parse } from 'node-html-parser'
-import { fetchText, cleanText } from '../utils'
+import { fetchText, cleanText, sanitizeDescription } from '../utils'
+import { parallelWithLimit } from '../../utils/concurrency'
 
 const BASE_URL = 'https://www.biquge1.com'
 
@@ -45,6 +47,93 @@ function textWithBreaks(el: { innerHTML?: string } | null): string {
     .replace(/<\/p>/gi, '\n')
     .replace(/<\/div>/gi, '\n')
   return parse(html).textContent || ''
+}
+
+/**
+ * 从章节页 HTML 提取正文行（article.font_max），过滤站名水印 + 「第(N/M)页」分页标记。
+ * 多页长章每页正文都走这个函数。
+ */
+function extractArticleLines(html: string): string[] {
+  if (!html) return []
+  const root = parse(html)
+  const article = root.querySelector('article.font_max') || root.querySelector('article')
+  if (!article) return []
+  return textWithBreaks(article)
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => !!l && !/biquge1|笔趣阁/.test(l) && !/第\s*\(\s*\d+\s*\/\s*\d+\s*\)\s*页/.test(l))
+}
+
+/** 从单页 HTML 解析章节列表（目录内联在 .book_list2 ul.row li） */
+function parseChaptersFromHtml(html: string): NovelChapter[] {
+  const chapters: NovelChapter[] = []
+  const seen = new Set<string>()
+  const root = parse(html)
+  for (const a of root.querySelectorAll('.book_list2 ul.row li a')) {
+    const href = a.getAttribute('href') || ''
+    const m = href.match(CHAPTER_RE)
+    if (!m) continue
+    const cid = m[3]
+    if (seen.has(cid)) continue
+    const chTitle = cleanText(a.textContent || '')
+    if (!chTitle) continue
+    seen.add(cid)
+    chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
+  }
+  return chapters
+}
+
+/** 目录分页检测结果 */
+interface CatalogPagination {
+  /** 总页数（>=1） */
+  maxPage: number
+  /** 根据页码生成目录分页 URL（maxPage <= 1 时为空函数） */
+  pageUrl: (page: number) => string
+}
+
+/**
+ * 检测 biquge1 目录分页（同 fsshu 的杰奇 CMS：每页 ~100 章，index_N.html）。
+ * 总页数优先取分页器文案 "1/N"（.pagination .page-item.disabled .page-link），
+ * 再回退扫描 index_N.html 链接（排除 index_99999 这类"跳到末页"异常值）。
+ */
+function detectCatalogPagination(bookId: string, html: string): CatalogPagination {
+  const bookPath = `/${bookId.replace(/^\/+|\/+$/g, '')}`
+  const root = parse(html)
+
+  // 1) 分页器文案 "1/N"（与分类列表页同一个 Bootstrap 分页组件）
+  let maxFromText = 1
+  const pageText = root.querySelector('.pagination .page-item.disabled .page-link')?.textContent || ''
+  const textMatch = pageText.match(/(\d+)\s*\/\s*(\d+)/)
+  if (textMatch) maxFromText = Number.parseInt(textMatch[2], 10) || 1
+
+  // 2) 分页链接 index_N.html（优先 .pagination 内，回退全文档扫描）
+  const indexHrefs: string[] = []
+  const paginationEl = root.querySelector('.pagination')
+  const paginationAnchors = paginationEl ? paginationEl.querySelectorAll('a') : []
+  for (const a of paginationAnchors) {
+    const href = a.getAttribute('href') || ''
+    if (/index_\d+\.html$/.test(href)) indexHrefs.push(href)
+  }
+  if (!indexHrefs.length) {
+    for (const m of html.matchAll(/index_(\d+)\.html/g)) {
+      if (Number(m[1]) > 1 && Number(m[1]) < 9999) indexHrefs.push(m[0])
+    }
+  }
+
+  let maxFromHrefs = 1
+  for (const href of indexHrefs) {
+    const m = href.match(/index_(\d+)\.html$/)
+    if (m) maxFromHrefs = Math.max(maxFromHrefs, Number(m[1]))
+  }
+
+  const maxPage = Math.max(maxFromText, maxFromHrefs)
+  if (maxPage <= 1) return { maxPage: 1, pageUrl: () => '' }
+
+  const base = `${BASE_URL}${bookPath}/`
+  return {
+    maxPage: Math.min(maxPage, 9998),
+    pageUrl: (page: number) => `${base}index_${page}.html`,
+  }
 }
 
 export class Biquge1Adapter implements INovelAdapter {
@@ -117,25 +206,29 @@ export class Biquge1Adapter implements INovelAdapter {
       || '未知书名'
     const author = cleanText(root.querySelector('dd.book_other span a')?.textContent || '')
       || '未知作者'
-    const description = cleanText(root.querySelector('#intro_pc')?.textContent || root.querySelector('#intro_m')?.textContent || '')
+    const description = sanitizeDescription(root.querySelector('#intro_pc')?.textContent || root.querySelector('#intro_m')?.textContent || '')
 
-    let coverUrl = root.querySelector('.book img')?.getAttribute('src') || ''
+    // 封面优先 og:image（最稳），回退详情页内联封面图。
+    // 注意真实 DOM 是 <div class="row book_info">，class 为 book_info 而非 book，
+    // 旧选择器 .book img 匹配不到 → 封面丢失。
+    const ogImg = root.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''
+    const elImg = root.querySelector('.book_info img, .book img, img.img-thumbnail')?.getAttribute('src') || ''
+    let coverUrl = ogImg || elImg
     if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
     else if (coverUrl && !coverUrl.startsWith('http')) coverUrl = `${BASE_URL}${coverUrl.startsWith('/') ? '' : '/'}${coverUrl}`
 
-    // 目录内联在 .book_list2 ul.row li
-    const chapters: NovelChapter[] = []
-    const seen = new Set<string>()
-    for (const a of root.querySelectorAll('.book_list2 ul.row li a')) {
-      const href = a.getAttribute('href') || ''
-      const m = href.match(CHAPTER_RE)
-      if (!m) continue
-      const cid = m[3]
-      if (seen.has(cid)) continue
-      const chTitle = cleanText(a.textContent || '')
-      if (!chTitle) continue
-      seen.add(cid)
-      chapters.push({ id: cid, title: chTitle, url: absUrl(href) })
+    // 仅解析首页章节；剩余分页由目录页 getCatalogPage / 阅读器 preloadAllChapters 按需获取
+    const chapters = parseChaptersFromHtml(html)
+    const { maxPage } = detectCatalogPagination(bookId, html)
+
+    // 页面头部有"共 N 章"文案（如"章节列表，第1章~100章/共1057章"），用于展示总数
+    let totalChapters: number | undefined
+    for (const h2 of root.querySelectorAll('h2')) {
+      const totalMatch = (h2.textContent || '').match(/共(\d+)章/)
+      if (totalMatch) {
+        totalChapters = Number(totalMatch[1]) || undefined
+        break
+      }
     }
 
     return {
@@ -148,28 +241,104 @@ export class Biquge1Adapter implements INovelAdapter {
       tags: [],
       sourceUrl: url,
       chapters,
+      totalPages: maxPage,
+      totalChapters,
     }
+  }
+
+  /**
+   * 后台并发预加载全部分页 (首页 + index_2..maxPage)。
+   * 限流 3 并发，避免一次性十几页请求打爆源站。
+   * 返回完整 chapters 列表（按 server 端顺序 = 倒序：最新章节在前）。
+   */
+  async preloadAllChapters(bookId: string): Promise<NovelChapter[]> {
+    bookId = bookId?.trim().replace(/^\/+|\/+$/g, '')
+    if (!bookId) return []
+
+    const url = `${BASE_URL}/${bookId}/`
+    const html = await fetchText(url).catch(() => '')
+    if (!html) return []
+
+    const firstChapters = parseChaptersFromHtml(html)
+    const { maxPage, pageUrl } = detectCatalogPagination(bookId, html)
+    if (maxPage <= 1) return firstChapters
+
+    const pageNums = Array.from({ length: maxPage - 1 }, (_, i) => i + 2)
+    const rest = await parallelWithLimit(pageNums, 3, async (pageNum) => {
+      const pageHtml = await fetchText(pageUrl(pageNum)).catch(() => '')
+      return pageHtml ? parseChaptersFromHtml(pageHtml) : []
+    })
+
+    const seen = new Set(firstChapters.map(c => c.id))
+    const all = [...firstChapters]
+    for (const list of rest) {
+      for (const ch of list) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id)
+          all.push(ch)
+        }
+      }
+    }
+    return all
+  }
+
+  /**
+   * 拉取目录某一页章节（index_N.html，第 1 页即详情页内联目录）。
+   * 目录页 UI 分页用，避免一次性全量返回。
+   */
+  async getCatalogPage(bookId: string, page: number): Promise<NovelChapter[]> {
+    bookId = bookId?.trim().replace(/^\/+|\/+$/g, '')
+    if (!bookId || page < 1) return []
+    const url = page <= 1
+      ? `${BASE_URL}/${bookId}/`
+      : `${BASE_URL}/${bookId}/index_${page}.html`
+    const html = await fetchText(url).catch(() => '')
+    return html ? parseChaptersFromHtml(html) : []
   }
 
   async getChapterContent(_bookId: string, _chapterId: string, chapterUrl?: string): Promise<string> {
     if (!chapterUrl) throw new Error('biquge1: chapter URL is required')
 
+    // biquge1 长章分页：第(1/M)页 ~ 第(M/M)页，子页 URL = base.html -> base_2.html ... base_M.html。
+    // 先从原始 HTML 解析总页数（extractArticleLines 会过滤掉分页标记），再依次抓剩余页拼接。
     const html = await fetchText(chapterUrl)
     if (!html) throw new Error('biquge1: 获取章节失败')
 
-    // 正文在 <article class="font_max">，纯文本按 <br> 换行
-    const root = parse(html)
-    const article = root.querySelector('article.font_max') || root.querySelector('article')
-    if (!article) throw new Error('biquge1: 正文 <article> 未找到')
+    // 总页数 M 取自首页正文末尾「第(1/M)页」标记；无标记视为单页。
+    let totalPages = 1
+    const pageMatch = html.match(/第\s*\(\s*1\s*\/\s*(\d+)\s*\)\s*页/)
+    if (pageMatch) totalPages = Math.min(Number(pageMatch[1]) || 1, 30)
 
-    const lines = textWithBreaks(article)
-      .split('\n')
-      .map(l => l.trim())
-      .filter(l => !!l && !/biquge1|笔趣阁小说网/.test(l))
+    const allLines = [...extractArticleLines(html)]
+    if (totalPages > 1) {
+      const base = chapterUrl.replace(/\.html$/, '')
+      for (let n = 2; n <= totalPages; n++) {
+        const pageHtml = await fetchText(`${base}_${n}.html`).catch(() => '')
+        if (!pageHtml) break
+        allLines.push(...extractArticleLines(pageHtml))
+      }
+    }
 
-   if (!lines.length) throw new Error('biquge1: 章节内容为空')
-   return lines.join('\n')
- }
+    if (!allLines.length) throw new Error('biquge1: 章节内容为空')
+    return allLines.join('\n')
+  }
+
+  /**
+   * 章内分页懒加载：返回某一页正文 + 本章总页数。
+   * 阅读器先取第 1 页渲染，滚到底再加载后续页（base_2.html … base_M.html）。
+   * 第 1 页直接抓 chapterUrl；第 n 页（n≥2）抓 base_n.html。
+   */
+  async getChapterPage(chapterUrl: string, page: number): Promise<ChapterPage> {
+    if (!chapterUrl) throw new Error('biquge1: chapter URL is required')
+    const url = page <= 1 ? chapterUrl : `${chapterUrl.replace(/\.html$/, '')}_${page}.html`
+    const html = await fetchText(url)
+    if (!html) throw new Error('biquge1: 获取章节失败')
+    // 总页数 M 取自正文「第(N/M)页」分母；任意页都能解析到
+    let totalPages = 1
+    const m = html.match(/第\s*\(\s*\d+\s*\/\s*(\d+)\s*\)\s*页/)
+    if (m) totalPages = Math.min(Number(m[1]) || 1, 30)
+    return { content: extractArticleLines(html).join('\n'), totalPages }
+  }
 
 
   // ─── 同源排行榜 ───────────────────────────────────────────

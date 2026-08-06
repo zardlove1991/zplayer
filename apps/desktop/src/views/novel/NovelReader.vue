@@ -27,7 +27,7 @@ const routeAuthor = String(route.query.author || '')
 const hint: BookLookupHint | undefined = routeTitle ? { title: routeTitle, author: routeAuthor } : undefined
 
 const reader = useNovelReader(site, bookId, hint)
-const { loading, chapter, content, error, container, openChapter, onScroll, prevChapter, nextChapter, splitParagraphs, originalSite, originalBookId } = reader
+const { loading, chapter, content, error, container, openChapter, onScroll, loadNextChapterPage, prevChapter, nextChapter, splitParagraphs, loadingMore, originalSite, originalBookId } = reader
 
 const showBookmarks = ref(false)
 const showSettings = ref(false)
@@ -164,13 +164,15 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
         class="reader-content"
         :style="{ background: themeCss.bg, fontSize: `${settingStore.fontSize}px`, lineHeight: settingStore.lineHeight }"
       >
-        <div class="nv-skel nv-skel-title" :style="{ width: '50%', height: '24px', marginBottom: '24px', background: themeCss.skel }" />
-        <div
-          v-for="i in 12"
-          :key="'sk' + i"
-          class="nv-skel"
-          :style="{ width: (88 + (i % 4) * 3) + '%', height: `${settingStore.fontSize}px`, marginBottom: `${settingStore.fontSize * 0.6}px`, background: themeCss.skel }"
-        />
+        <div class="reader-inner">
+          <div class="nv-skel nv-skel-title" :style="{ width: '50%', height: '24px', marginBottom: '24px', background: themeCss.skel }" />
+          <div
+            v-for="i in 12"
+            :key="'sk' + i"
+            class="nv-skel"
+            :style="{ width: (88 + (i % 4) * 3) + '%', height: `${settingStore.fontSize}px`, marginBottom: `${settingStore.fontSize * 0.6}px`, background: themeCss.skel }"
+          />
+        </div>
       </div>
       <div
         v-else
@@ -184,19 +186,24 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
         }"
         @scroll.passive="handleScroll"
       >
-        <h1 class="chapter-title">{{ chapter?.title }}</h1>
-        <p v-for="(p, i) in paragraphs" :key="i" class="reader-para" :data-pidx="i">{{ p }}</p>
+        <div class="reader-inner">
+          <h1 class="chapter-title">{{ chapter?.title }}</h1>
+          <p v-for="(p, i) in paragraphs" :key="i" class="reader-para" :data-pidx="i">{{ p }}</p>
 
-        <!-- 章节底部导航 -->
-        <div class="chapter-nav">
-          <button class="nav-chapter-btn" @click="prevChapter()">
-            <n-icon :component="ChevronBackOutline" size="16" />
+          <!-- 章内分页：接近底部时懒加载下一页 -->
+          <div v-if="loadingMore" class="reader-loading-more">加载下一页…</div>
+
+          <!-- 章节底部导航 -->
+          <div class="chapter-nav">
+            <button class="nav-chapter-btn" @click="prevChapter()">
+              <n-icon :component="ChevronBackOutline" size="16" />
             上一章
-          </button>
-          <button class="nav-chapter-btn nav-chapter-btn--primary" @click="nextChapter()">
+            </button>
+            <button class="nav-chapter-btn nav-chapter-btn--primary" @click="nextChapter()">
             下一章
-            <n-icon :component="ChevronForwardOutline" size="16" />
-          </button>
+              <n-icon :component="ChevronForwardOutline" size="16" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -293,13 +300,26 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
 /* ── 正文 ── */
 .reader-body { flex: 1; min-height: 0; }
 .reader-content {
-  height: 100%; overflow-y: auto; padding: 48px 0 120px;
+  height: 100%; overflow-y: auto;
   font-family: 'Georgia', 'PingFang SC', 'Microsoft YaHei', serif;
 }
-.reader-content > * { max-width: 680px; margin-left: auto; margin-right: auto; padding-left: 48px; padding-right: 48px; }
+.reader-inner {
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 48px 48px 64px;
+}
+.reader-inner::before,
+.reader-inner::after {
+  content: '';
+  margin: auto;
+}
 .chapter-title {
   font-size: 1.4em; font-weight: 700; text-align: center;
-  margin-bottom: 1.8em; opacity: 0.9;
+  margin: 0 0 1.8em; opacity: 0.9;
 }
 .reader-para { margin: 0 0 1em; text-indent: 2em; word-break: break-word; }
 .reader-error { padding: 80px 0; }
@@ -307,7 +327,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
 /* ── 章节底部导航 ── */
 .chapter-nav {
   display: flex; gap: 12px; justify-content: center;
-  padding: 48px 48px 32px;
+  padding: 40px 0 0;
 }
 .nav-chapter-btn {
   display: flex; align-items: center; gap: 6px;
@@ -351,6 +371,9 @@ onUnmounted(() => window.removeEventListener('keydown', keyHandler))
 .bookmark-chapter { font-size: 13px; color: var(--text-primary); margin-bottom: 2px; }
 .bookmark-excerpt { font-size: 12px; color: var(--text-muted); }
 .bookmark-empty { padding: 16px; font-size: 13px; color: var(--text-muted); text-align: center; }
+
+/* ── 章内分页加载 ── */
+.reader-loading-more { padding: 20px 0; text-align: center; font-size: 14px; color: var(--text-muted); }
 
 /* ── 设置面板 ── */
 .settings-panel { display: flex; flex-direction: column; gap: 12px; padding: 4px; }

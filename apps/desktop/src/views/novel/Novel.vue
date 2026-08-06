@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton } from 'naive-ui'
+import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton, NInfiniteScroll } from 'naive-ui'
 import {
   RANK_TABS, fetchRankingEntries, resolveRankingProgressive, type RankBook,
   useNovelSourceHealthStore, useNovelSourceHealth,
@@ -54,7 +54,7 @@ const catBooks = ref<CategoryBook[]>([])
 const catLoading = ref(false)
 const catAllLoaded = ref(false)
 
-async function loadCategory(append = false) {
+async function loadCategory(append = false): Promise<boolean> {
   catLoading.value = true
   if (!append) catBooks.value = []
   try {
@@ -66,9 +66,11 @@ async function loadCategory(append = false) {
       catBooks.value = books
     }
     catAllLoaded.value = catPage.value >= totalPages
+    return true
   }
   catch (e) {
     console.error('[Novel] 分类加载失败:', e)
+    return false
   }
   finally {
     catLoading.value = false
@@ -89,10 +91,15 @@ function switchMode(m: 'rank' | 'category') {
   if (m === 'category' && !catBooks.value.length) loadCategory()
 }
 
-function loadMoreCategory() {
-  if (catLoading.value || catAllLoaded.value) return
-  catPage.value++
-  loadCategory(true)
+// 无限滚动加载下一页（与视频首页一致）：n-infinite-scroll 的 @load 需返回 Promise
+async function handleCategoryLoad() {
+  if (catAllLoaded.value) return
+  if (catLoading.value) return
+  const next = catPage.value + 1
+  catPage.value = next
+  const ok = await loadCategory(true)
+  // 失败回退页码，滚动再次触发时可重试同一页
+  if (!ok) catPage.value = next - 1
 }
 
 function openCategoryBook(book: CategoryBook) {
@@ -187,32 +194,36 @@ function onHealthDotClick(siteId: string) {
 
     <!-- 榜单模式 -->
     <template v-if="mode === 'rank'">
-      <div v-if="loading" class="book-grid">
-        <div v-for="i in 12" :key="'sk' + i" class="book-item">
-          <span class="book-rank">{{ i }}</span>
-          <div class="nv-card-skel">
-            <div class="nv-skel nv-card-skel__cover" />
-            <div class="nv-skel nv-skel-text nv-card-skel__line" />
-            <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
-            <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+      <div v-if="loading" class="scroll-area">
+        <div class="book-grid">
+          <div v-for="i in 12" :key="'sk' + i" class="book-item">
+            <span class="book-rank">{{ i }}</span>
+            <div class="nv-card-skel">
+              <div class="nv-skel nv-card-skel__cover" />
+              <div class="nv-skel nv-skel-text nv-card-skel__line" />
+              <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+              <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+            </div>
+            <span class="book-status">&nbsp;</span>
           </div>
-          <span class="book-status">&nbsp;</span>
         </div>
       </div>
       <template v-else>
-        <div v-if="!books.length" class="empty">
-          <n-empty description="暂无榜单数据" />
-        </div>
-        <div v-else class="book-grid">
-          <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)">
-            <span class="book-rank">{{ b.rankIndex }}</span>
-            <NovelCard
-              :cover-url="b.coverUrl"
-              :title="b.title"
-              :author="b.author"
-              :latest-chapter="b.resolved?.latestChapter"
-            />
-            <span class="book-status">{{ b.resolved ? '已关联' : '解析中…' }}</span>
+        <div class="scroll-area">
+          <div v-if="!books.length" class="empty">
+            <n-empty description="暂无榜单数据" />
+          </div>
+          <div v-else class="book-grid">
+            <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)">
+              <span class="book-rank">{{ b.rankIndex }}</span>
+              <NovelCard
+                :cover-url="b.coverUrl"
+                :title="b.title"
+                :author="b.author"
+                :latest-chapter="b.resolved?.latestChapter"
+              />
+              <span class="book-status">{{ b.resolved ? '已关联' : '解析中…' }}</span>
+            </div>
           </div>
         </div>
       </template>
@@ -220,12 +231,14 @@ function onHealthDotClick(siteId: string) {
 
     <!-- 分类模式 -->
     <template v-else>
-      <div v-if="catLoading && !catBooks.length" class="book-grid">
-        <div v-for="i in 12" :key="'csk' + i" class="book-item">
-          <div class="nv-card-skel">
-            <div class="nv-skel nv-card-skel__cover" />
-            <div class="nv-skel nv-skel-text nv-card-skel__line" />
-            <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+      <div v-if="catLoading && !catBooks.length" class="scroll-area">
+        <div class="book-grid">
+          <div v-for="i in 12" :key="'csk' + i" class="book-item">
+            <div class="nv-card-skel">
+              <div class="nv-skel nv-card-skel__cover" />
+              <div class="nv-skel nv-skel-text nv-card-skel__line" />
+              <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+            </div>
           </div>
         </div>
       </div>
@@ -233,30 +246,42 @@ function onHealthDotClick(siteId: string) {
         <div v-if="!catBooks.length" class="empty">
           <n-empty description="该分类暂无书籍" />
         </div>
-        <div v-else class="book-grid">
-          <div v-for="(b, i) in catBooks" :key="'cat' + i" class="book-item" @click="openCategoryBook(b)">
-            <NovelCard
-              :cover-url="b.coverUrl"
-              :title="b.title"
-              :author="b.author"
-              :latest-chapter="b.latestChapter"
-            />
-            <span class="book-status">{{ b.status }}</span>
+        <!-- 无限滚动加载更多（与视频首页一致） -->
+        <n-infinite-scroll v-else class="scroll-area" :distance="300" @load="handleCategoryLoad">
+          <div class="book-grid">
+            <div v-for="(b, i) in catBooks" :key="'cat' + i" class="book-item" @click="openCategoryBook(b)">
+              <NovelCard
+                :cover-url="b.coverUrl"
+                :title="b.title"
+                :author="b.author"
+                :latest-chapter="b.latestChapter"
+              />
+              <span class="book-status">{{ b.status }}</span>
+            </div>
           </div>
-        </div>
-        <div v-if="!catAllLoaded && catBooks.length" class="load-more">
-          <n-button :loading="catLoading" @click="loadMoreCategory">加载更多</n-button>
-        </div>
+          <!-- 加载更多骨架 -->
+          <template #loading>
+            <div class="loading-more">
+              <div v-for="i in 12" :key="'clm' + i" class="book-item">
+                <div class="nv-card-skel">
+                  <div class="nv-skel nv-card-skel__cover" />
+                  <div class="nv-skel nv-skel-text nv-card-skel__line" />
+                  <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
+                </div>
+              </div>
+            </div>
+          </template>
+        </n-infinite-scroll>
       </template>
     </template>
   </div>
 </template>
 
 <style scoped>
-.page { padding: 24px 32px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.page { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 24px 32px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; flex-shrink: 0; }
 .page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
-.rank-tabs { display: flex; gap: 6px; margin-bottom: 20px; }
+.rank-tabs { display: flex; gap: 6px; margin-bottom: 20px; flex-shrink: 0; }
 .rank-tab {
   padding: 6px 16px; border-radius: 999px; font-size: 13px;
   background: var(--bg-elevated); color: var(--text-secondary);
@@ -280,11 +305,12 @@ function onHealthDotClick(siteId: string) {
 }
 .empty { padding: 80px 0; }
 .page-actions { display: flex; align-items: center; gap: 12px; }
-.load-more { display: flex; justify-content: center; padding: 24px 0; }
+.scroll-area { flex: 1; min-height: 0; overflow-y: auto; }
+.loading-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; padding: 18px 0 8px; }
 </style>
 
 <style scoped>
-.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; flex-shrink: 0; }
 .source-health-pill {
   display: flex; align-items: center; gap: 6px;
   padding: 4px 12px; border-radius: 999px;

@@ -1,0 +1,679 @@
+# AGENTS.md
+
+This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+
+## 命令
+
+Monorepo（Turborepo + pnpm workspace，**从根目录跑**）：
+
+```bash
+pnpm dev          # H5 开发（turbo run dev --filter=@zplayer/mobile）
+pnpm dev:app      # App 开发（需 HBuilderX / Android SDK）
+pnpm dev:desktop  # Desktop 开发（Electron，需真机看 GUI）
+pnpm build:h5     # H5 生产构建
+pnpm build:app    # App 构建
+pnpm build:shared # 构建 @zplayer/shared（产 dist/，仅供类型校验；mobile/desktop 用 src 免预 build）
+pnpm build:win    # Windows 安装包（electron-builder）
+pnpm build:mac    # macOS dmg（electron-builder）
+pnpm lint         # ESLint 检查（turbo run lint）
+pnpm lint:fix     # ESLint 自动修复
+pnpm type-check   # vue-tsc --noEmit（turbo run typecheck）
+pnpm test         # Vitest（turbo run test）
+```
+
+单包命令：
+
+```bash
+pnpm --filter @zplayer/mobile verify:ploader  # m3u8 三处一致性防漂测试（ploader-string vs @zplayer/m3u8-strip）
+pnpm --filter @zplayer/m3u8-strip test        # m3u8-strip 单元测试（17 cases）
+```
+
+测试：mobile vitest（cache-video + site-health）+ m3u8-strip vitest（17 cases）。cover.test.ts 7 用例预先失败（mock fs 不全，memory `project-cover-test-preexisting-fail`）。
+
+## 架构
+
+zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
+
+- **`apps/mobile/`**（uni-app Vue 3 + Vite，H5/APP）— 移动端。源码在 `apps/mobile/src/`。
+- **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
+- **`packages/shared/`**（mobile + desktop 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
+- **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
+
+无后端，无预置数据源，用户自行添加 CMS API 地址后通过 HTTP 获取数据。
+
+### 数据流
+
+```
+Site（Pinia store, @zplayer/shared/video）
+  → createAdapter(site) → ICmsAdapter
+  → HttpClient（@zplayer/shared/core 接口）
+  → setPlatformHttp 注入的实现（mobile UniHttpClient / desktop FetchHttpClient）
+  → CMS API
+```
+
+- **`packages/shared/src/video/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。启动时 `sites` 为空，不自动注入默认源；内置默认视频源列表放在 `packages/shared/src/video/stores/default-sites.json`，用户可在「我的」页面点「默认」按钮调用 `loadDefaultSites()`（按 id 去重）按需导入。`currentSite` 计算属性驱动全局数据加载。是否内置默认源由构建时常量 `__INCLUDE_DEFAULT_SOURCES__`（vite define）控制。
+- **`packages/shared/src/video/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` + `bilibili` 共 8 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
+- **`packages/shared/src/core/http.ts`** — `HttpClient` **接口** + `setPlatformHttp(impl)` 注入点 + 兼容旧 API（`useHttpClient`/`http`/`proxyUrl`/`proxyResourceUrl`）。adapter 进 shared 后不改业务逻辑，通过注入的 impl 访问各端传输层。
+- **`apps/mobile/src/api/http.ts`** — mobile 端 HttpClient 实现：`UniHttpClient`（`uni.request` 包装，implements shared 接口）+ `proxyUrl`（H5 走 `/__proxy/` 代理绕 CORS，APP 原样返回）。`apps/mobile/src/main.ts` 模块顶层调 `setPlatformHttp({ client: new UniHttpClient(), proxyUrl, proxyResourceUrl })` 注入。
+- **`apps/desktop/src/api/http.ts`** — desktop 端 HttpClient 实现：`FetchHttpClient`（fetch 包装，Electron 完整 Chromium 无 CORS/ATS 直连）+ `proxyUrl`（原样返回）。`apps/desktop/src/main.js` 模块顶层调 `setPlatformHttp(...)` 注入。
+- 所有适配器必须用 `proxyUrl`（从 `@zplayer/shared/core` 或各端 `@/api/http` re-export 导入），不得自建本地副本。
+
+### Music 适配器
+
+> **Phase 2 待搬**：music 模块暂留 `apps/mobile/src/adapters/music/`，Phase 2 将迁至 `packages/shared/src/music/`（mobile + desktop 共享）。当前 `base.ts` 的 `HttpClient` 类型已从 `@zplayer/shared/core` import（接口），`useHttpClient` 走 shared 注入点。
+
+音乐模块采用两层架构：
+
+- **`apps/mobile/src/adapters/music/base.ts`** — `MusicAdapterBase` 抽象基类，提供 `protected http: HttpClient`（`@zplayer/shared/core` 接口，`useHttpClient` 走 shared 注入点）和 `get<T>` / `post<T>` 便利方法。新适配器应继承此基类。
+- **`src/adapters/music/factory.ts`** — 注册中心，`getMusicAdapter(source)` 按源名取适配器。`getAllMusicPlatforms()` 返回源列表。
+- **已迁移到基类的适配器**：`migu`、`qianqian`（通过 `this.http.get/post` 发请求）。
+- **未迁移的适配器**：`kugou`、`qq`、`kuwo`、`netease`（有自定义 `request` 方法直接调 `uni.request`，需显式 `import { proxyUrl } from '@/api/http'`）。`bilibili` 使用 WBI 签名 + `http()` 函数。
+- **2026-06-15 主页 3 tab 重构**：`netease` 实现了 `getHotPlaylists`（推荐 tab 歌单源）；`kuwo` 实现了 `getHotArtists` / `getArtistHotSongs` / `getPlaylistSongs`（歌手/榜单/歌单 tab 数据源，榜单数据从 bangId 拉取）。两个适配器都只暴露「能用的」方法，其他 adapter 暂不实现。
+
+### 小说模块
+
+独立的适配器系统，与视频/音乐模块解耦：
+
+- **`src/adapters/novel/types.ts`** — `INovelAdapter` 接口（所有方法可选，通过 `capabilities` 声明支持的能力）+ 排行榜类型（`Gender`、`RankKey`、`RankEntry`、`RankOptions`）。
+- **`src/adapters/novel/factory.ts`** — 注册中心。`getNovelAdapter(key)`、`getSearchableNovelAdapters()`、`getRankableNovelAdapters()` 等查询方法。规则书源通过 `ensureRuleAdapters()` 懒注册。
+- **`src/adapters/novel/utils.ts`** — 共享 HTML 解析工具（`fetchText`、`fetchJSON`、`stripTags`、`cleanText`、`decodeHTMLEntities`、`metaProperty`）。适配器应从此处导入，不要自建本地副本。
+- **`src/adapters/novel/rule-types.ts`** — `NovelSourceRule` 类型定义，复用 eReader 的 JSON schema（`SelectorRule`、`SearchRule`、`CatalogRule`、`ContentRule`）。
+- **`src/adapters/novel/sites/rule-based.ts`** — `RuleBasedAdapter` 类，用 cheerio 解释 JSON 规则，零代码添加书源。每个规则书源注册为独立的 adapter 实例。
+- **`src/adapters/novel/rules/`** — 内置规则 JSON 文件目录（`biqubao`、`dingdian`、`tangsanshu` 等）。用户自定义规则通过 `novel-source` store 管理。
+- **已注册适配器**：
+  - `biquge22`：搜索 + 详情 + 阅读（硬编码）
+  - `quarkrank`：仅排行榜（夸克小说榜）
+  - `RuleBasedAdapter` 实例：每个规则书源自动注册，capabilities 根据规则内容动态声明
+- **`src/composables/useNovel.ts`** — 页面层封装：`aggregatedSearch`（跨源搜索合并）、`getNovelBookDetail`、`getNovelChapterContent`。
+- **`src/composables/useNovelRanking.ts`** — 排行榜协调层：`loadRanking(gender, rank)` 拉榜 + 并发解析可读源（带 localStorage 7 天缓存 + 并发限流）。
+
+### Composables 层
+
+页面应通过 composables 访问适配器，而非直接调用：
+
+- **`useSource()`**（`packages/shared/src/video/composables/useSource.ts`）— 返回 `currentAdapter`（基于当前选中站点计算的 computed）和 `getAdapter(siteId?)` 方法。
+- **`useFilm()`**（`packages/shared/src/video/composables/useFilm.ts`）— 基于 `useSource()` 的上层封装，暴露类型化的适配器方法。
+- **`useTheme()`** — 管理主题色选择弹窗状态 + 8 种预设颜色选项。
+- **`useMusicBrowse()`** — 音乐主页 3 tab + 3 个子详情页的数据加载入口；返回 `loadTabContent(tab)` / `loadChartDetail(bangId)` / `loadPlaylistDetail(id)` / `loadArtistDetail(id)`。每个方法内部对子请求失败做 try/catch 兜底，确保单点失败不阻塞整页。
+- **`useMusic().crossSourceSearch(keyword)`** — 跨所有注册音乐源并发搜索同一关键词，每源限 20 条，结果扁平合并。供音乐搜索页（`pages-sub/music/search/index`）使用。
+
+### 布局系统
+
+页面通过 `definePage({ layout })` 宏声明所属布局：
+
+- **`tabbar.vue`** — 包裹 `<wd-config-provider>` + `<wd-tabbar>`（4 个 Tab：首页、收藏、直播、我的）。APP-PLUS 端调用 `uni.hideTabBar()` 隐藏原生 tabBar。通过 `getCurrentPages()` 路由在 `onShow` 时检测当前激活 Tab。
+- **`default.vue`** — 纯 `<slot />` 透传。
+
+两个布局均设置 `options: { addGlobalClass: true, virtualHost: true, styleIsolation: 'shared' }` 以确保 uni-app 样式兼容。
+
+### 路由
+
+- 主包页面在 `src/pages/`，子包在 `src/pages-sub/`，由 `@uni-helper/vite-plugin-uni-pages` 根据 `pages.config.ts` 自动生成路由。
+- 每个页面使用 `definePage()` 宏定义路由元信息（layout、navigationStyle、navigationBarTitleText）。
+- TabBar 页面声明 `layout: 'tabbar'` + `navigationStyle: 'custom'`（无原生导航栏）。
+- 子包页面通过 `uni.navigateTo({ url: '/pages-sub/.../index?params' })` 跳转。
+
+### Pinia Stores（全部持久化）
+
+> video 相关 store（`site`/`history`/`favorite`/`player`/`setting`）在 `packages/shared/src/video/stores/`（mobile + desktop 共享）；其余（`novel-*`/`music-*`/`epg`/`iptv`/`channel`/`mini-player`/`site-health`/`video-cache`）在 `apps/mobile/src/stores/`。
+
+| Store | 核心状态 | 说明 |
+|-------|---------|------|
+| `site` | `sites[]`, `currentSiteId` | `packages/shared/src/video/stores/site.ts`；启动为空；内置默认源在 `packages/shared/src/video/stores/default-sites.json`，经 `loadDefaultSites()` 按需去重导入；`Site.id` 为自定义字符串 |
+| `history` | `history[]` | 上限 500 条。`episodeProgressMap` 按集存储进度。按 `(id, siteId, playFlag)` upsert |
+| `favorite` | `favorites[]` | 按 `(id, siteId)` 切换收藏 |
+| `player` | `defaultPlaybackRate`, `autoPlayNext`, `skipHeadSeconds`, `skipEndSeconds` | 播放器设置 |
+| `setting` | `themeColorValue` | 8 种预设主题色之一，驱动 `App.vue` 中的 CSS 变量更新 |
+| `novel-bookshelf` | `books[]` | 书架：按 `(site, bookId)` 添加/移除 |
+| `novel-history` | `history[]` | 阅读历史：记录 `chapterIndex` / `chapterTitle` / `updatedAt` |
+| `novel-setting` | `fontSize`, `theme` | 阅读器设置：字号（`FONT_SIZE_OPTIONS`）+ 主题（`READER_THEMES`） |
+| `novel-source` | `customRules[]` | 规则书源：用户自定义 JSON 规则，与内置规则合并，支持导入/导出 |
+
+## 关键约定
+
+### 条件编译
+
+uni-app 使用 `#ifdef` / `#endif` 进行平台条件编译：
+
+```js
+// #ifdef H5
+/* 仅 H5 */
+// #endif
+
+// #ifdef APP-VUE
+/* 仅 App */
+// #endif
+```
+
+模板中：`<!-- #ifdef H5 -->` … `<!-- #endif -->`。
+
+主要差异：
+- H5 的 yb-video 需要 `render-type="web"`。
+- H5 通过 `/__proxy/` 代理绕 CORS；APP 直接请求。
+- APP 需调用 `uni.hideTabBar()` 隐藏原生 tabBar 容器。
+
+### 主题系统
+
+CSS 变量驱动。`App.vue` **没有 `<template>`**，只有 `<script setup>` + `<style>`。
+
+- `:root` / `page` 定义默认变量：`--zy-bg`、`--zy-text`、`--zy-accent`、`--zy-bg-card` 等。
+- `settingStore.themeColorValue` 的 watcher 调用 `syncAccentColor()`，在 `document.documentElement` 和所有 `<page>` 元素上设置 `--zy-accent`、`--wot-color-theme` 及其 RGB/dark 变体。
+- wot-design-uni 主题：设置 `--wot-color-theme` 和 `--wot-color-theme-rgb` 匹配强调色。tabbar 布局中 `wd-config-provider` 传入 `themeVars`。
+
+### 播放器（yingbing-video）
+
+- 通过 iframe 加载内部 HTML 播放器，封装 HLS.js / FLV.js / 原生 HTML5。
+- `type` 属性：`hls` | `flv` | `video` | `auto`。播放页会先探测 URL 扩展名 + HEAD 请求 `content-type` 来判定类型，避免使用 `auto` 产生音频杂音。
+- **禁止用 `v-if` 切换视频源** — 会导致 iframe 内 video 元素叠加、音频残留。保持组件挂载，通过更新 `:src` 触发内部 watcher 的 `unload() → reloadVideo()` 流程。
+- HLS 流初始静音（`hlsMuted`），500ms 后取消静音，规避浏览器自动播放策略限制。
+- `timeupdate` 事件直接发射 `number`（currentTime），不是对象。
+- `loadedmetadata` 事件发射 `{ duration, videoWidth, videoHeight, type }`。
+
+### z-paging 使用
+
+所有使用 z-paging 的页面均设置 `fixed: false`（内部滚动模式）。需要：
+
+1. 通过 `uni.createSelectorQuery()` 测量 header 元素高度。
+2. 将 px 转换为 rpx 以保证不同屏幕宽度下视觉一致。
+3. 通过 `:paging-style="{ height: 'NNNNrpx' }"` 传入计算后高度。
+
+### 自动导入
+
+在 `vite.config.ts` 中通过 `unplugin-auto-import` 配置：
+
+- **Vue API**：`ref`、`computed`、`watch`、`onMounted`、`onUnmounted`、`onLoad`、`onShow`、`nextTick` 等 — 无需手动 import。
+- **VueUse**：所有 `@vueuse/core` 函数。
+- **Pinia**：`defineStore`、`storeToRefs`。
+- **uni-app**：`uni`、uni 生命周期钩子。
+- **wot-design-uni**：`useToast`、`useMessage`、`useNotify`。
+- **自动扫描目录**：`src/composables/`、`src/stores/`、`src/utils/`、`src/api/`。
+- **组件**：`src/components/` 自动注册（WotResolver + easycom）。
+
+### UnoCSS
+
+在 `uno.config.ts` 中使用 `presetUni` 配置。attributify 模式需 `uno-` 前缀（如 `<view uno-text-red />`）。启用 `transformerDirectives` + `transformerVariantGroup`。
+
+### FilmCard 图片渲染
+
+使用 CSS `background-image` 而非 uni-app `<image>`，强制走 webview 渲染路径，确保 APP-VUE 和 H5 行为一致（APP 端 `<image>` 走原生渲染，行为不同）。
+
+### 播放历史进度
+
+`HistoryItem.episodeProgressMap` 按集存储 `{ progress, duration }`。从详情页进入播放器时，通过 `historyEpIndex` 计算上次观看集数，显示"继续播放"按钮。播放器每 5 秒通过 `timeupdate` 保存进度，`onUnmounted` 时也会保存。
+
+## 排查经验
+
+### APP 端 "H5 正常 / APP 失败" 类网络问题
+
+**最高频根因**：adapter 里残留 `http://` 明文端点。**先 grep 再下结论**。
+
+- iOS 默认开启 ATS（App Transport Security），Android 9+ (API 28+) 默认 `usesCleartextTraffic="false"`，**明文 HTTP 会被系统静默拦截**
+- 拦截错误被 `uni.request` 包装成模糊的 `errMsg: "request:fail"`，**没有具体原因**
+- H5 走 `vite.config.ts` 的 `/__proxy/` 中间件（Node 服务端转发，**不受 ATS / cleartext 限制**），所以同样 URL 在 H5 正常
+- `apps/mobile/src/api/http.ts` 的 `proxyUrl()` 在 APP 端**原样返回 URL**（检测 `process.env.UNI_PLATFORM !== 'h5'`，APP 端不走 `/__proxy/`），不走代理
+
+**诊断顺序**：
+
+1. `grep -n "http://" src/adapters/**/*.ts` — 看端点是不是明文 HTTP
+   - 修复：全部改 `https://`（已验证网易 4/4 HTTPS 端点正常返回 200）
+   - 注意区分：Referer header 值是字符串（如 `REFERER = 'http://music.163.com/'`），**不要改**
+2. CORS 只影响浏览器，APP 端 `uni.request` 不做 CORS 检查
+3. 真要排查：`curl` 模拟 APP 端（无代理）调一次，看 status code + body
+
+**示例 case**（2026-06-17）：`src/adapters/music/netease.ts` 3 个端点用 `http://`（line 6/7/78），导致 netease tab 在 APP 端全部不可用。改 `https://` 后即修复。
+
+### IPTV 直播 "一个都看不了" 类问题
+
+**症状**：用户报所有直播频道都加载不出，H5 控制台看到 hls.js 反复请求 `http://localhost:5173/__proxy/<encoded upstream>.ts?msisdn=...&timestamp=...&SecurityKey=...`，全部返回 403 Forbidden。
+
+**根因（90% 情况）**：**migu_video 等上游 CDN 的 URL 签名是时间绑定的**，URL 里的 `timestamp` / `SecurityKey` / `client_ip` 几分钟到十几分钟就过期。错误页 `<hr><center>nginx</center>` 是 **migu_video 自己的 nginx** 返回的，不是我们启的服务。
+
+**为什么容易被误判成"我的代码改坏了"**：
+
+1. vite proxy 忠实地把请求转发给上游；上游 403 会被原样透传，**proxy 代码没参与拒绝**
+2. v-if swap（`playUrl.value = ''` → nextTick 重新赋值）在重构前/后**行为完全一致**，重构只抽了 `loadStream()` 函数 + 加了 `playProgramAt` EPG 跳转，**没有改变 yb-video 卸载/挂载时序**
+3. `vite.config.ts` 加的 master query merge 逻辑（WHATWG URL 不继承 base query 的修复）**只在 master m3u8 自带 `?` 时才进入**，对普通直播流 master 无 `?` 的场景**完全没副作用**
+4. `manifest.json` 删 iOS ATS 异常只影响 **iOS 真机**，H5 跑在 `localhost:5173` 不受 ATS 限制
+
+**诊断顺序**：
+
+1. 直接 `curl "http://localhost:5173/__proxy/<encoded master.m3u8 URL>"` 模拟一次上游请求
+   - 如果上游返回 403 + `<center>nginx</center>` HTML → **上游拒绝，proxy 没问题**
+   - 如果上游返回 200 + m3u8 文本 → proxy 正常，问题在客户端
+2. 看 URL 里的 `timestamp=YYYYMMDDhhmmss` / `SecurityKey=` / `client_ip=`
+   - 现在时间 - timestamp > 10 分钟 → 签名过期，让用户重新 sync 源
+   - client_ip 与本机 IP 不一致 → IP 绑定过期，需要从新网络重签
+3. 拿 URL 里的 m3u8 文件 mtime / 用户 sync 源的时间戳对比，**别只看 m3u8 内容**
+4. `scripts/test-proxy-m3u8-rewrite.mjs` 是**回归测试**，不是现场诊断工具 —— 起 fake CDN 验证 rewriter 行为，不能证明上游有响应
+
+**修复方向**（**不在这次改**）：
+
+- IPTV 源 store 加 `lastSyncedAt` 字段，sync 超过 N 分钟自动重新拉源
+- 或者改用不需要签名的源（比如自建反代）
+- 如果是 catchup URL 过期（`playbackbegin` / `playbackend` 跨午夜），是节目单数据陈旧问题，不是直播流
+
+**示例 case**（2026-06-27）：用户贴的 CCTV1HD .ts URL 里 `timestamp=20260627093935` 是早上 9:39 签的；用户下午回来测，全 403。代码改完了 master query merge / EPG tap-jump 都是对的，**不要回退这些 commit**。
+
+### 节目单 tap-jump 跳到过去节目不生效
+
+**症状**：用户点 EPG 列表里过去节目 → 播放器仍停在直播（或播放报错 403），并没有跳到该节目时间段。
+
+**为什么 MoonTV 不能参考**：MoonTV（samqin123/MoonTV，Next.js 14 + ArtPlayer）是**纯 VOD 影视聚合**（豆瓣 API + 多源搜索 + 收藏 + 播放记录），代码里**没有任何 IPTV / 直播 / EPG / m3u / catchup / 时移**相关实现。它的 `src/lib/` 是 `douban.client.ts` / `fetchVideoDetail.ts` / `downstream.ts`，API 路由是 `search` / `detail` / `favorites` / `playrecords` —— 全是点播场景。**不要照搬它的播放器配置**。
+
+**根因（2026-06-27 现状）**：`src/pages-sub/live-player/index.vue::buildCatchupUrl` 把 `playbackbegin` / `playbackend` **直接追加到当前直播 URL 后面**：
+
+```js
+function buildCatchupUrl(baseUrl, bMs, eMs) {
+  const queryPart = `playbackbegin=${...}&playbackend=${...}`
+  return baseUrl + (baseUrl.includes('?') ? '&' : '?') + queryPart
+}
+```
+
+问题：migu_video 的 `timestamp` / `SecurityKey` / `encrypt` / `ProgramID` 是一组**时间绑定的签名**（用 client_ip + 当前 timestamp 算的）。把"过去的 playbackbegin/playbackend"拼到"为当前直播签的 URL"上 → **上游用旧 timestamp 校验新 playback 时间窗口，签名不匹配 → 403**。
+
+**为什么 HLS.js 不能自己解决 catchup**：
+
+- HLS.js 文档里有 `startPosition` / `loadSource` / `startLoad` 这些 API，**但它们是 seek / 控制加载用**，不是 catchup
+- 真正的 catchup 流程依赖 m3u8 头里的 `catchup-source` 模板（HLS RFC 8216 §4.3.4.1），HLS.js 看到模板后**会按模板生成新 URL 请求上游**，**前提是上游愿意按模板重新签发 m3u8**
+- 我们的 `src/utils/iptvParser.ts::parseM3uSource` **只解析 `x-tvg-url`，没解析 `catchup-source`**。注释里明说："后续要支持别的源，把这条规则换成从 m3u #EXTM3U 头解析 catchup-source 模板就行" —— 现在就是简化版
+
+**正确的修复方向**（**不在这次改**）：
+
+1. **先看上游 master m3u8 的 #EXTM3U 头长什么样**
+   - 用 `curl http://host/playlist.m3u8?msisdn=...`（用新鲜签名的 URL）抓原始 m3u8
+   - 看 `#EXTM3U` 这一行有没有 `catchup="append"` + `catchup-source="?playbackbegin=...&playbackend=...&ProgramID=..."`
+   - **如果上游根本没声明 catchup-source**：m3u 协议层面不支持时移，**客户端做不了**，要找支持时移的源
+
+2. **如果上游声明了 catchup-source**（最常见 migu_video 模式）：
+   - `parseM3uSource` 加 catchup-source 字段解析（regex 抓 `catchup="(\w+)"` 和 `catchup-source="([^"]+)"`）
+   - `playProgramAt` 改成：抓原始 master m3u8 → 拿 catchup-source 模板 → 替换 `${(b)yyyyMMddHHmmss}` 和 `${(e)yyyyMMddHHmmss}` 占位符 → 拼到 base URL 上 → 用这个新 URL **请求上游** → 上游**返回带新签名的 master m3u8** → 喂给 yb-video
+   - **关键**：不是直接喂给 yb-video，是**先请求上游拿到新签名的 m3u8 文本**，再喂
+
+3. **如果上游没声明 catchup-source 但有 catchup API 端点**（migu_video 有内部 API，路径不公开）：
+   - 抓包 migu_video 客户端 / HLS smart TV app，看 `?playbackbegin=...&playbackend=...&ProgramID=...` 这个请求打到哪里
+   - 拿到 endpoint 后调它拿新签名的 m3u8 URL
+   - 这是**最 robust 但最脏**的方案，因为 endpoint 不保证稳定
+
+4. **降级方案（最务实）**：
+   - `playProgramAt` 检测到 baseUrl 是 migu_video 域时直接 `uni.showToast({ title: '暂不支持时移，仅显示当前/未来节目', icon: 'none' })`
+   - 把过去节目从 EPG 列表里**置灰不可点**
+   - 这是正确反映 m3u 协议能力的兜底，不要为了"看起来能用"硬上 catchup URL
+
+**示例 case**（2026-06-27）：用户反馈节目单跳转不生效。代码层面 `buildCatchupUrl` 拼出来的 URL 格式正确，但上游 migu_video 会用现 URL 的 `timestamp` / `SecurityKey` 校验新 `playbackbegin` 时间窗口，旧签名对不上新窗口 → 403。所以"跳转没生效"和"直播全 403"是**同一个根因在不同 click 路径上的表现**。
+
+### 参考实现调研：zyfun (Hiram-Wong/zyfun) 怎么做的
+
+**zyfun 是 desktop 端跨平台视频播放器**（Vite + Tauri + Vue 3 + ArtPlayer + TypeScript），T1-T4 全类型 + 直播 tab 都做完整了，是真正能参考的项目。
+
+**关键文件**（5 个看完就够）：
+
+| 文件 | 作用 |
+|---|---|
+| `src/main/services/FastifyService/routes/v1/live/utils/channel.ts` | m3u 解析器（**含 catchup 解析**） |
+| `src/main/services/FastifyService/routes/v1/live/utils/epg.ts` | EPG 节目单解析（XMLTV / diyp JSON 两种） |
+| `src/main/services/FastifyService/routes/v1/live/channel.ts` | 频道路由（Fastify） |
+| `src/renderer/src/pages/player/components/AsideLive.vue` | 直播侧栏 UI + EPG 渲染 |
+| `src/renderer/src/config/player.ts` | 播放器 store 类型 |
+
+**zyfun 怎么处理 catchup**（**最关键的发现**）：
+
+```ts
+// channel.ts m3uToStandard 里的 resolveCatchup
+const resolveCatchup = (url: string): string => {
+  if (url.includes('PLTV') || url.includes('TVOD')) {
+    return `append-?playseek=${(b)yyyyMMddHHmmss}-${(e)yyyyMMddHHmmss}`;
+  }
+  if (currentCatchup.mode) {
+    return `${currentCatchup.mode}-${currentCatchup.source}`;
+  }
+  if (globalCatchup.mode) {
+    return `${globalCatchup.mode}-${globalCatchup.source}`;
+  }
+  return '';
+};
+```
+
+存到 `channel.playback` 字段的是 **`"mode-template"` 字符串**（如 `"append-?playbackbegin=${(b)...}&playbackend=${(e)...}"`），**不是真的 URL**。
+
+**这是 zyfun 的设计哲学**：
+- m3u parser 只负责**解析** catchup 模板并**存起来**
+- 播放器层（ArtPlayer）**用模板拼 URL** —— ArtPlayer 的 `customType` / `hls.js config` 支持 catchup-source 模板渲染
+- **不在客户端代码里手动拼 playbackbegin/playbackend**
+
+**zyfun 怎么用 EPG**（**第二个关键发现**）：
+
+`AsideLive.vue` 渲染 EPG list 时的代码：
+
+```html
+<t-list-item
+  v-for="(item, index) in epgList"
+  :key="index"
+  class="item-wrap"
+  :class="[formatEpgStatus(item.start, item.end) ? 'is-active' : '']"
+>
+  <div class="list-item">
+    <div class="time">{{ item.start }}</div>
+    <div class="title txthide txthide1">{{ item.title }}</div>
+  </div>
+</t-list-item>
+```
+
+**没有 `@click` 处理器**！点过去节目**根本没绑事件**！formatEpgStatus 只判断是不是"当前正在播"（用于加 active 样式），**不响应点击**。
+
+**所以 zyfun 的 EPG 是"只读"的**：
+- 显示当前在播节目（active 高亮）
+- 显示节目单列表（不响应点击）
+- 想要看过去节目 = **用 ArtPlayer 自己的进度条 seek**（live 流没法 seek，VOD/回看场景可以）
+- **不做"点节目单 item 跳到过去时段"功能**
+
+**这是 zyfun 整个项目对 catchup 的取舍**：
+- ✅ 支持 m3u 头里的 `catchup-source` 模板解析（存到 playback 字段）
+- ✅ 移动 IPTV（PLTV/TVOD URL 自动用 playseek 模板）—— 这种源 URL 自带模板，ArtPlayer 知道怎么处理
+- ❌ **不做客户端手动拼 catchup URL**（避免我们项目里这种"旧签名校验新时间窗口"问题）
+- ❌ **不做"点 EPG item 跳过去节目"**（避免下游拿不到正确的时移签名）
+
+**对我们的启示**（**不在这次改**）：
+
+1. **`parseM3uSource` 补 catchup-source 解析**：存到 `Channel.playback` 字段（`'mode-template'` 字符串），不立刻拼 URL
+   - 这是**纯解析**，不改播放器行为
+   - 给后续 catchup 留接口
+2. **`playProgramAt` 砍掉过去节目的跳转逻辑**（最务实的修复）：
+   - 过去节目：toast 提示"暂不支持时移" + 不绑 @click / 绑 @click 但只显示 tooltip
+   - 当前节目：保持现有"回到直播流"行为
+   - 未来节目：保持现有"未开播"提示
+3. **如果要真做时移**：需要走 ArtPlayer 的 catchup-source 路径（在播放器 config 里传 `url: liveUrl` + `customHlsConfig: { ... }`），让 hls.js 看到 m3u 头里的 `catchup-source` 后**自己处理**。前提是 migu_video 的 master m3u8 头里**确实有** `catchup-source` 模板（**没看到过 migu_video 的 m3u 实样，要先用 curl 抓一次**）
+4. **如果 migu_video m3u 头里没有 catchup-source**：时移在 m3u 协议层面就**不支持**，客户端做不了任何事，得换源或自建反代
+
+**参考教训**：zyfun 这种"成熟项目"都**不做**"点 EPG 跳过去节目"，**是有原因的** —— 上游鉴权 + 签名 + 时移窗口对齐是协议外的脏活，硬上只会出现我们遇到的 403 死循环。**承认协议边界**比"看起来能用"重要。
+
+### 参考实现调研：LunaTV (MoonTechLab/LunaTV) 跟 zyfun 取舍完全一样
+
+**跟 MoonTV 不一样**：LunaTV 是 MoonTechLab 维护的协议分支（CC BY-NC-SA），代码里**真的加了完整 IPTV 直播 + EPG + m3u8 代理**。关键文件：
+
+| 文件 | 作用 |
+|---|---|
+| `src/lib/live.ts` | m3u parser + **流式 XMLTV 解析**（按 tvgId 过滤，节省内存）|
+| `src/components/EpgScrollableRow.tsx` | EPG 横向滚动组件 |
+| `src/app/api/live/epg/route.ts` | 节目单 API |
+| `src/app/api/proxy/m3u8/route.ts` | **m3u8 代理**（segment / key 分不同 endpoint）|
+| `src/app/live/page.tsx` | 直播主页面（ArtPlayer + Hls.js）|
+
+**LunaTV 怎么渲染 EPG**（**注意：整个 EpgScrollableRow 组件 0 个 onClick**）：
+
+```tsx
+{programs.map((program, index) => {
+  const isPlaying = index === currentPlayingIndex;
+  const isFinishedProgram = index < currentPlayingIndex;
+  const isUpcomingProgram = index > currentPlayingIndex;
+
+  return (
+    <div
+      key={index}
+      className={...isPlaying ? '绿' : isFinishedProgram ? '灰' : isUpcomingProgram ? '蓝' : '白'}
+    >
+      <span>{formatTime(program.start)}</span>
+      <div>{program.title}</div>
+      {isPlaying && <span>正在播放</span>}
+      {/* 没有 onClick、没有 cursor-pointer、没有 "tap to play" 提示 */}
+    </div>
+  );
+})}
+```
+
+**LunaTV 的 EPG 行为**：
+- ✅ 自动 `scrollIntoView` 滚动到当前在播节目
+- ✅ 当前在播用绿色 + 动画脉冲点
+- ✅ 过去节目用灰色，未来节目用蓝色（视觉区分，不响应交互）
+- ✅ 60 秒定时刷新当前节目 index
+- ❌ **不响应点击**
+- ❌ **不解析 m3u 头里的 catchup-source**（parseM3U 函数只抓 tvg-id/tvg-name/tvg-logo/group-title）
+
+**3 个参考项目对比**：
+
+| 项目 | XMLTV EPG 解析 | catchup-source 解析 | 点 EPG 跳过去节目 |
+|---|---|---|---|
+| MoonTV (samqin123) | ❌ 没有 | ❌ 没有 | ❌ 没有 |
+| zyfun (Hiram-Wong) | ✅ xmlToStandard | ✅ 存到 `playback` 字段（模板） | ❌ 没有 |
+| LunaTV (MoonTechLab) | ✅ 流式 parseEpg | ❌ 没有 | ❌ 没有 |
+| **zplayer（我们）** | ✅ parseXmltv | ❌ 注释说"以后再补" | ⚠️ 有但坏（403）|
+
+**结论**：3 个成熟的 IPTV 项目**全部都不做**"点 EPG item 跳到过去节目"功能，**理由都一样**：
+1. m3u 标准没有 catchup 客户端协议（HLS RFC 8216 §4.3.4.1 定义的 `catchup-source` 模板需要**上游签发**配合）
+2. 上游鉴权机制差异极大（migu_video 用 timestamp+SecurityKey+encrypt+client_ip，移动 IPTV 用 PLTV/TVOD 模板）
+3. 客户端硬拼 catchup URL → **旧签名校验新时间窗口 → 403 死循环**（我们已经踩过）
+
+**LunaTV 还有个值得参考的点**（m3u8 代理细粒度拆分）：
+
+```ts
+// proxy/m3u8/route.ts
+const proxyUrl = allowCORS ? resolvedUrl : `${proxyBase}/segment?url=${...}`;
+// 不同类型走不同 endpoint：
+//   /api/proxy/m3u8?url=...  ← 嵌套 m3u8
+//   /api/proxy/segment?url=... ← ts 切片
+//   /api/proxy/key?url=...  ← EXT-X-KEY 加密 key
+```
+
+我们的 vite proxy 把所有东西都走 `/__proxy/...` 一个 endpoint，**对 m3u8 切片转发够用**，但**不支持对加密 key 单独走代理**（极少数情况 migu_video .ts 是 AES-128 加密）。如果以后撞到这个场景，可以参考 LunaTV 的拆分。
+
+**最终建议**（按可行性排序）：
+
+1. **【强烈建议】下掉 `playProgramAt` 过去节目分支**：toast 提示"暂不支持时移"，不调 `loadStream`。当前/未来节目分支保持不变。这跟 3 个参考项目一致。
+2. **【建议】`parseM3uSource` 补 `catchup` / `catchup-source` 解析**：存到 `Channel.playback` 字段（`"mode-template"` 字符串），不主动拼 URL。零运行时影响，给未来换源（比如自建反代 + 支持 catchup 的源）留接口。
+3. **【可选】IPTV 源 store 加 `lastSyncedAt`**：sync 超 30 分钟提示重新 sync。解决"今天 9:39 签的 URL 下午就 403"这种客户端无能为力的过期问题。
+4. **【不推荐】抓 migu_video 私有签发 API / 反代 m3u 端点**：dirty work，endpoint 不保证稳定，会污染 commit 历史。
+5. **【不推荐】给 m3u parser 加重签名逻辑**：复杂度爆炸，没通用性。
+
+**示例 case**（2026-06-27）：用户连续参考 3 个项目（MoonTV / zyfun / LunaTV）后，确认"点 EPG 跳过去节目"在 IPTV 圈是**普遍不做**的功能。下掉 `playProgramAt` 过去分支 + 补 catchup-source 解析是最务实的修复路径。
+
+### 用户反驳："为啥之前我确实看到过"——我之前结论太绝对了
+
+**事实查证**：
+- `playProgramAt` / `buildCatchupUrl` / `epg-item-clickable` 是**当前 uncommitted 改动**才加的，之前 commit 里**没有**（HEAD 是 dffcee7，commit 22f1a64 消息是"节目单 tab + scrollIntoView 当前节目"，**只做显示不做跳转**）
+- 所以**项目历史里没有"点 EPG 跳过去节目"这个功能**
+
+**用户说"之前确实看到过"，最可能是什么**：
+
+| 场景 | 实现机制 | 跟我们的关系 |
+|---|---|---|
+| **TV Box / 影视仓 / OK 影视 / 猫影视**（Android APK）| **源插件层**实现 catchup URL 签发，**不是 m3u 协议层** | 跟我们项目架构不同（他们是 Java/Kotlin + 源插件，我们 uni-app + m3u）|
+| **移动 IPTV 盒子**（电信/移动/联通 ITV）| 运营商私有协议 + 模板写死在配置里 | 跟 migu_video 的 m3u URL 完全不是一回事 |
+| **支持 catchup-source 模板的 m3u 源**（如某些自建反代）| m3u 头里**主动声明** `catchup="append" catchup-source="?playbackbegin=...&playbackend=...&ProgramID=..."`，**上游会按模板重新签发** | **这个我们真能做** —— 前提是先验证用户 m3u 源头里有没有这个 |
+| **KODI + IPTV Simple Client**（桌面端）| 配合 m3u 头 catchup-source 模板 + 上游重新签发 | 同上，**前提是源支持** |
+| **Web 直播平台"回放切片"**（虎牙/斗鱼/B 站）| 平台私有 VOD 接口 + 跟 IPTV 不是一回事 | 不适用 |
+
+**我之前给"3 个项目都不做 = 协议普遍不支持"是过度概括**。**正确表述是**：
+> "zyfun / LunaTV / MoonTV 这 3 个**特定项目**的**通用 m3u 客户端代码**不做这个功能；但**支持 catchup-source 模板的 m3u 源**配合 hls.js 客户端是能做的，这是 m3u 协议本身就支持的标准流程。"
+
+**所以不要急着下掉 `playProgramAt`**。先验证用户的源是否真的不支持：
+
+**诊断步骤**（让用户跑）：
+
+```bash
+# 1. 拿用户 m3u 源文本（不要用 m3u 源 URL 直接抓，会撞 CORS）
+#    先登录用户的 IPTV 源管理页面 / 直接用 curl 抓 m3u 源 url
+#    假设抓到 /tmp/myiptv.m3u
+
+head -3 /tmp/myiptv.m3u
+# 看 #EXTM3U 这一行：
+#   有没有 catchup="append"
+#   有没有 catchup-source="?playbackbegin=..."
+
+grep -E "EXTM3U|catchup" /tmp/myiptv.m3u | head -5
+
+# 2. 拿用户 XMLTV 文本（你本地 server）
+curl -s "http://192.168.9.101:1234/playback.xml" -o /tmp/playback.xml
+head -50 /tmp/playback.xml
+# 看 <programme> 节点里有没有 catchup-url / catchup / playback-url 之类的自定义字段
+# 标准 XMLTV 没有这些字段，但自建工具（diyp / tvmao / XmltvGraber）会扩展
+
+grep -E "catchup|playback" /tmp/playback.xml | head -5
+```
+
+**3 种可能结果 + 对应方案**：
+
+| 结果 | 方案 |
+|---|---|
+| m3u 头有 `catchup-source` 模板 | **真能做**。改 `playProgramAt`：请求 master m3u8 → 拿模板 → 替换占位符 → **请求上游拿新签名 m3u8** → 喂播放器。**不要在客户端硬拼 URL**。 |
+| XMLTV 有自定义 catchup URL 字段 | **真能做**。改 `playXmltv` 解析器读扩展字段 + 改 `playProgramAt` 直接用 XMLTV 提供的 catchup URL，**完全绕开 migu_video 签名** |
+| 两者都没有 | **承认协议边界**。下掉 `playProgramAt` 过去分支（toast "暂不支持时移"），**承认做不到** |
+
+**示例 case**（2026-06-27）：用户反驳"之前确实看到过"。查证后是当前 uncommitted 改动才加的 `playProgramAt`，项目历史里没有。但**TV Box 类 APP** 确实普遍支持回看，**支持 catchup-source 的 m3u 源**确实能配合 hls.js 做到。**我之前给绝对结论太快**，应该先让用户验证 m3u 头和 XMLTV，再下结论。
+
+**最重要的提醒**：**不要在没看到 m3u 头和 XMLTV 内容前下掉 `playProgramAt` 过去分支**。先跑上面的诊断命令，看到底能不能做。
+
+### APP m3u8 ad-strip pLoader：5 个连锁 bug 叠加让广告永远过滤不掉（2026-07-21）
+
+**症状**：H5 端 feifei/ffzy 系 CDN 广告能过滤（playUrl 走 prep 路径：fetch + strip + Blob URL）。APP 端同样 URL 广告照播，且 console 只有 `[m3u8][app pass-through]` 一行，没有 `[app-pLoader]` 任何日志。
+
+**修复链路**：`src/pages-sub/player/index.vue::APP_PLOADER_STRING`（hls.js 0.7.6 custom pLoader，IIFE 字符串经 renderjs `new Function('return '+str)()` 求值后实例化）。
+
+**5 个 bug，按发现顺序**：
+
+1. **`window.__zplayerM3u8Tools` 永远拿不到**
+   - `<script setup>` 跑在 uni-app **逻辑层**（JSCore/V8 isolate，**无 `window`**），`ensureM3u8ToolsShared()` 在 APP 端 `typeof window === 'undefined'` 直接 return。
+   - pLoader 跑在 **renderjs webview**，读 `window.__zplayerM3u8Tools` 永远是 `undefined` → 走 `super.load()` 默认 XHR loader → ad-strip 失效。
+   - **修复**：把 `stripM3u8Ads` / `resolveRelativeUrl` / `defaultRewriteUri` / `isAdCdn` / `extractHostname` 全部内联进 IIFE 字符串，pLoader 完全自给自足。
+
+2. **`encodeUtf16` 返回 ArrayBuffer，hls.js 0.7.6 要 string**
+   - 0.7.6 `loadsuccess` 直接 `e.data.indexOf("#EXTM3U")` + `parseLevelPlaylist(string)`。ArrayBuffer 没 indexOf → TypeError → `.catch` → `onError` → `hls.js startLoad()` 重试 → 静默回退默认 XHR loader → 视频能放但广告照播。
+   - **修复**：`callbacks.onSuccess({ url, data: stripped }, ...)` 直接传 string，删 `encodeUtf16`。
+
+3. **`class extends Hls.DefaultConfig.loader` 在 renderjs `new Function` 作用域里 Hls 可能未定义**
+   - renderjs 是 ES Module（`type="module"`），`new Function('return ' + str)()` 创建的 classic 函数作用域对 `Hls` 裸标识符的解析跟 `window.Hls` 不一定一致（不同 JS 引擎 / webview 版本边界条件微妙）。如果 `Hls` 解析失败，parseHlsConfig throw 被 evalJS 链路吞掉，`config.pLoader` 一直是字符串 → hls.js 走 default loader。
+   - **修复**：grep hls.js 0.7.6 源码确认 loader 实例只被调用 `load()` + `abort()` 两个方法（`loader.prototype` 0 次，无 instanceof 检查）→ 改用普通 `class { ... }`，不继承。段请求（`responseType==='arraybuffer'`）走 `new DefaultLoader(cfg).load(...)` 兜底。
+
+4. **`responseType !== 'text'` 把所有 playlist 错认为段**
+   - 以为 playlist 是 `'text'`，实际 hls.js 0.7.6 给 playlist 传的 `responseType = ""`（空字符串），片段才是 `'arraybuffer'`。源码：`t.responseType = ""` 在 playlist load 路径。
+   - **症状**：pLoader 跑起来后日志全是 `[app-pLoader] non-playlist passthrough: .../index.m3u8` / `.../mixed.m3u8`，fetch 一次都不发起。
+   - **修复**：判断条件从 `!== 'text'` 改成 `=== 'arraybuffer'`，只把 arraybuffer 当段请求。
+
+5. **fetch 在 APP 老 webview 不存在 → 死循环卡住**
+   - H5 prep 用 `fetch` 是 OK 的（H5 真 Chrome），APP renderjs 的 webview（尤其 Android 5/6 系统 webview、国产 ROM 自带 webview）**不一定有 `fetch`**。`fetch(url)` 直接抛 ReferenceError → `.catch` → `onError` → `hls.js startLoad()` 重试同一个 pLoader → 死循环。
+   - **症状**：console 出现 `[app-pLoader] load playlist: <url>` 后卡着不动，无后续日志，无 error toast。
+   - **修复**：改用 **XMLHttpRequest**（APP webview 100% 有）。`xhr.open` / `xhr.send` 都包 try/catch，任何失败转 onError，绝不抛。
+
+6. **`callbacks.onSuccess(event, stats, context)` 第三个参数传 null → "type of null"**
+   - hls.js 0.7.6 `loadsuccess(e, t, r)` 第三参数是 loader context（`a = r.frag; this.loaders[a.type] = void 0`）。我之前传 `null` → `a = null.frag` → `a.type` 抛 "Cannot read property 'type' of null"。XhrLoader 调的也是 `callbacks.onSuccess(d, i, a)`。
+   - **症状**：`[app-pLoader] parse err: Cannot read property 'type' of null`。
+   - **修复**：所有 8 处 callback 调用改成 `(event, {}, context)`。stats 传空对象（hls.js 不强依赖字段），context 必传。
+
+7. **IIFE 字符串内注释里的反引号会把模板字面量提前闭合**
+   - 在 template literal 里写 `// hls.js 调 \`new a.pLoader(a)\`` 这种代码格式标记，反引号会闭合外层 template literal → 构建出来的字符串被截断 → parseHlsConfig 收到的是半截字符串 → 求值失败。
+   - **修复**：所有 IIFE 字符串内的注释去掉反引号。验证方法：`awk 'NR==242,/^\/\/ #endif/' 文件 | grep -c '\`'` 必须正好 2（开 + 闭）。
+
+**核心教训（这一类问题的通用排查顺序）**：
+
+1. **真机 console 必须加诊断日志**（`[app-pLoader] load playlist: <url>`），跑出 log 才能区分"pLoader 没实例化" vs "pLoader 跑起来了但行为不对"。本文 6 个 bug，前 4 个是"pLoader 没跑"，第 5 个是"跑了但卡死"，第 6 个是"跑了但 throw"，第 7 个是"IIFE 求值就失败"——每种症状对应不同修复点。
+2. **断言 simulator 能复现但不能盲信**。node 端 mock Hls + XHR 的测试通过 ≠ APP webview 实际行为（fetch 存在性、module/classic scope、`new Function` 闭包等都有差异）。**最后一道防线是真机 console 日志**，必须把所有分支都打日志。
+3. **hls.js 0.7.6 几个反直觉点必须查源码确认**：
+   - `loader` / `fLoader` / `pLoader` 三字段并存，pLoader 优先级最高，但只有它被定义时用。
+   - playlist load 用 `t.responseType = ""`，**不是** `'text'`。
+   - `callbacks.onSuccess(d, i, a)` 三参数是 `(event, stats, context)`，context 必传。
+   - hls.js 0.7.6 playlist data **必须是 string**（`e.data.indexOf("#EXTM3U")`），不能用 ArrayBuffer + TextDecoder（那是 1.x+ 路径）。
+
+**诊断命令**（下次再怀疑时跑）：
+
+```bash
+# 1. 确认 hls.js 版本 + 关键源码片段
+node -e "const s=require('fs').readFileSync('src/uni_modules/yingbing-video/static/html/js/hls.min.js','utf8'); console.log('version:', s.match(/\d+\.\d+\.\d+/)[0]); console.log('pLoader refs:', (s.match(/pLoader/g)||[]).length); console.log('DefaultConfig.loader prototype refs:', (s.match(/loader\.prototype/g)||[]).length);"
+
+# 2. 找 playlist load 路径里 responseType 实际值
+node -e "const s=require('fs').readFileSync('src/uni_modules/yingbing-video/static/html/js/hls.min.js','utf8'); const idx=s.indexOf('t.responseType'); console.log(s.slice(idx, idx+100));"
+
+# 3. 找 onSuccess 的真实调用签名
+node -e "const s=require('fs').readFileSync('src/uni_modules/yingbing-video/static/html/js/hls.min.js','utf8'); const idx=s.indexOf('callbacks.onSuccess(d'); console.log(s.slice(idx, idx+100));"
+
+# 4. 验证 IIFE 模板字面量内没有多余反引号
+awk 'NR==242,/^\/\/ #endif/' src/pages-sub/player/index.vue | grep -c '`'  # 必须正好 2
+```
+
+**示例 case**（2026-07-21）：用户报 APP 端 feifei/ffzy 广告过滤失效。最初的"修复"只调对了 string 类型 + 把工具函数内联，但漏了 5 个隐性 bug。每次修一个用户都同步一次真机验证（同步耗时 1-2 分钟），靠 console 日志精确定位下一个 bug。**如果一开始就把所有诊断日志加齐（`load playlist` / `non-playlist passthrough` / `parse err` / `xhr open failed` / `HTTP <status>` 等），可以一次把所有路径都验完，省 4-5 轮往返**。
+
+### ffzy m3u8 广告误删正常 segment：DISC 是均匀分段不是成对广告（2026-07-23）
+
+**症状**：H5 ffzy 源改造（双端 pLoader 统一）后，`[vite proxy] removed 188/130/93 ad segments` 日志热闹，但视频变短（"干到片尾曲"）+ 快进 404 + removed 日志刷屏。
+
+**根因（反直觉）**：ffzy variant 的 `#EXT-X-DISCONTINUITY` 是**均匀分段标记**（每 ~5 段一个），**不是成对包夹广告**。AGENTS.md 早期"成对 DISC 包夹广告"假设（见上例 + `vite.config.ts::rewriteM3U8Text` 旧注释）只适用 feifei-kan 系，ffzy 不适用。实测 52 个 DISC 的奇偶区间（算法认定的"广告区" vs "正常区"）段数/时长/3.333 占比完全无法区分（21% vs 19%），按奇偶配对 strip 误删一半正常 segment。
+
+**连环踩坑**（改造期间）：① unpaired 分支回滚全部（末尾孤立 DISC 导致全部白费）→ 改按条件处理末尾；② unpaired strip 连 `#EXT-X-ENDLIST` 一起删 → hls.js 失去 VOD 标记当 live 反复刷新 variant（removed 日志刷屏）→ ENDLIST 不入广告区；③ **DISC 配对模型本身错** → 改时长匹配。
+
+**最终修复**：放弃 DISC 配对，改用**时长模式匹配**。广告注入器时长组合 `4.87 / 3.33 / 6.37 / 1.73 / 3.33`（~20s，5 段）。扫描连续 5 段 EXTINF，时长匹配（容差 0.15s）才 strip（EXTINF + 紧跟 URL 行），DISC / ENDLIST / 正常 segment 全保留。三处一致：`utils/m3u8-ad-strip/index.ts::stripM3u8Ads` + `ploader-string.ts` + `vite.config.ts::rewriteM3U8Text`，`AD_PATTERN = [4.87, 3.33, 6.37, 1.73, 3.33]`，`isAdCdn = /feifei|ffzy/`。
+
+**关键教训**：
+1. 验证广告识别要看 **segment URL 域分布**（全相对 URL = 全同域 = 无外部广告注入）+ 实际播放确认，**不能只看 `removed N` 日志**——DISC 配对会"删得很热闹"但删的是正常 segment。
+2. 改算法后必须 **curl 真实 variant + node 跑算法看 segment 数变化 + ENDLIST/DISC 保留**，不能只 esbuild 语法验证。
+3. `#EXT-X-DISCONTINUITY` 语义因源而异：feifei-kan 是成对广告包夹，ffzy 是均匀分段。不能假设所有"广告注入器"源都用同一种 DISC 模式。
+
+**诊断命令**：
+
+```bash
+# curl variant 看 DISC 数量 (ffzy ~52 个均匀分段, feifei 成对广告)
+curl -s "<variant url>" -o /tmp/v.m3u8
+grep -c "#EXT-X-DISCONTINUITY" /tmp/v.m3u8
+# 找广告时长组合 4.87/3.33/6.37/1.73/3.33
+node -e 'const s=require("fs").readFileSync("/tmp/v.m3u8","utf-8").split("\n").filter(l=>/^#EXTINF:/.test(l.trim())).map(l=>parseFloat(l.trim().match(/#EXTINF:([0-9.]+)/)[1]));for(let i=0;i<=s.length-5;i++){const d=s.slice(i,i+5);if(Math.abs(d[0]-4.87)<.15&&Math.abs(d[2]-6.37)<.15)console.log("广告 seg#"+i+": "+d.join("/"))}'
+```
+
+**示例 case**（2026-07-23）：用户报改造后 ffzy 广告"删多了 + 快进 404"。curl variant 发现 52 个 DISC，奇偶区间段数分布几乎相同（都 5 段为主），证明 DISC 是分段不是广告。定位唯一真广告（seg#89-93，时长 4.87/3.33/6.37/1.73/3.33，6 分钟处）。改时长匹配后精确 strip 5 段，视频完整。详见 `docs/PLAYER-ADSTRIP-UNIFY-SPEC.md` §12 + memory `project-m3u8-adstrip-duration-pattern`。
+
+### ffzy 广告块尾部跨域漂移：前 3 段签名稳、后 2 段漂，只用前 3 段做判据（2026-08-01）
+
+**症状**：用户贴 `vip.ffzy-play9.com` 某剧 `mixed.m3u8`，报"广告过滤完全失效 / 广告去多了"。直觉怀疑是 commit `227b1b9`（2026-07-29 量子资源适配）改坏了 ffzy 的过滤逻辑。
+
+**真因（不是 commit 改坏了）**：这条 URL 广告块 seg#89–93 实测时长 `4.867/3.333/6.367/2.100/2.967`。前 3 段与上面 2026-07-23 记录的旧 pattern `[4.87,3.33,6.37,1.73,3.33]` **完全一致**，但**第 4/5 段漂移**：旧 `1.73/3.33` → 新 `2.10/2.97`，差 0.36 > 容差 0.15 → 旧 5 段 `pattern.every(... < tolerance)` 直接 0 命中 → 广告照播。
+
+**为什么不是 commit `227b1b9` 回归**（`git show 227b1b9 -- src/utils/m3u8-ad-strip/index.ts` 验过）：
+- 那次 diff **纯新增**了量子资源的 `run-length + transition` 动态检测段（放在 ffzy `AD_PATTERNS[0]` 扫描之后独立跑），对 ffzy pattern `[4.87,3.33,6.37,1.73,3.33]` 一字没改。
+- `ploader-string.ts` 同样只新增、不动旧块。
+- 在这条 URL 上把 `227b1b9^`（旧）和 `227b1b9`（新）的 ffzy 算法都跑一遍，**两版 0 命中结果完全相同**。是这个具体源的尾部恰好漂到 pattern 外了，看起来像"刚改完就失效"。
+
+**DISC 语义又变了**（本例跟 2026-07-23 相反）：这条 URL 全文件只有 3 个 DISC，seg#88 后、seg#93 后正好包夹广告块 seg#89–93 → **本例 DISC 是成对包夹广告**。但仍然**不能靠 DISC 配对**判广告——不同 ffzy 源 DISC 语义不同（feifei-kan 成对包夹 / ffzy 此处均匀分段 / 这里又成对），按时长模式匹配仍是唯一可移植判据。
+
+**修复**：把"是否广告"的判据从"5 段全中"改成"**前 3 段签名命中**（`4.87/3.33/6.37`，跨 ffzy 域稳定）+ 命中后 strip 整块 5 段"。`blockLen` 与"是否命中"分离：
+
+```ts
+// src/utils/m3u8-ad-strip/index.ts :: AD_PATTERNS[0]
+const AD_PATTERNS = [
+  // 匹配只用前 3 段时长签名, 实际 strip 整块 blockLen=5 段 (ffzy 广告块 ~5 段 / ~20s)
+  { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 },
+]
+// 主循环: 命中后 end = Math.min(i + blockLen, extinfIdx.length), strip [i, end), i = end - 1
+```
+
+**三处必须同步改**（AGENTS.md 反复强调的约定，monorepo 后路径）：
+- `packages/m3u8-strip/src/index.ts`（`@zplayer/m3u8-strip` 包，算法真相源）—— pattern + 主循环 + 注释
+- `apps/mobile/src/utils/m3u8-ad-strip/ploader-string.ts` —— IIFE 内联副本（不 import 包，hls.js pLoader 跑在 renderjs webview 看不到父模块），算法必须手抄一致
+- `apps/mobile/vite.config.ts::rewriteM3U8Text` —— **不需要改**，它 `import { stripM3u8Ads } from '../../packages/m3u8-strip/src'`（相对路径源码，绕过 externalize-deps ESM 冲突，Task 3 Gap 8）复用算法源
+- `apps/desktop/src/utils/m3u8-ad-strip/ad-strip-loader.ts` —— desktop hls.js custom loader，`import { stripM3u8Ads } from '@zplayer/m3u8-strip'`（应用代码走 vite serve，Task 7）
+- 防漂：`scripts/verify-ploader-parity.mjs`（`pnpm --filter @zplayer/mobile verify:ploader`）回归样例锁死
+
+**验证流程**（改完必跑）：
+1. curl 你那条 variant → 确认拿到的 m3u8 是真广告源
+2. node 跑算法：`extinf 274 → 269`（删正好 5 段）、`DISC 3 全保留`、`ENDLIST 保留`、总时长 `1097s → 1078s`（-19.6s ≈ 一个广告块）
+3. `npx tsx` eval `buildPLoaderString('/__proxy/')` IIFE + 桩 XHR：日志 `[pLoader] removed 5 ad segments from mixed.m3u8` + `extinf 269 / DISC 3 / ENDLIST true`
+4. **只看 `removed N` 日志不够**——DISC 配对误删也会"删得很热闹"但删的是正常 segment。必须对 ts URL 域分布 + 实际播放确认。
+
+**诊断命令**（贴新 ffzy 域失效时跑）：
+
+```bash
+# 1. curl variant 拿真 m3u8
+curl -s "<variant url>" -o /tmp/v.m3u8
+# 2. 看广告块前 3 段签名是不是仍是 4.87/3.33/6.37；后 2 段漂到哪
+node -e 'const s=require("fs").readFileSync("/tmp/v.m3u8","utf-8").split("\n").filter(l=>/^#EXTINF:/.test(l.trim())).map(l=>parseFloat(l.trim().match(/#EXTINF:([0-9.]+)/)[1]));for(let i=0;i<=s.length-5;i++){const d=s.slice(i,i+5);if(Math.abs(d[0]-4.87)<.15&&Math.abs(d[1]-3.33)<.15&&Math.abs(d[2]-6.37)<.15)console.log("广告候选 seg#"+i+": "+d.map(x=>+x.toFixed(3)).join("/"))}'
+# 3. 直接调 stripM3u8Ads 看 strip 数
+node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{const t=require("fs").readFileSync("/tmp/v.m3u8","utf-8");const o=stripM3u8Ads(t,{baseUrl:"https://vip.ffzy-play9.com/x/mixed.m3u8",hostname:"vip.ffzy-play9.com",rewriteUri:l=>l});console.log("extinf", (t.match(/^#EXTINF:/gm)||[]).length, "->", (o.match(/^#EXTINF:/gm)||[]).length, "DISC", (o.match(/#EXT-X-DISCONTINUITY/g)||[]).length, "ENDLIST", /#EXT-X-ENDLIST/.test(o))})'
+```
+
+**示例 case**（2026-08-01）：用户贴 `vip.ffzy-play9.com/20230104/32915_2fb357b7/2000k/hls/mixed.m3u8?sign=...`，报广告过滤失效 + 怀疑量子 commit。curl 发现广告块 seg#89–93 时长 `4.867/3.333/6.367/2.100/2.967`：前 3 段与老 pattern 一致、后 2 段从 `1.73/3.33` 漂到 `2.10/2.97`（差 0.36 > 容差），老 5 段 pattern 0 命中。改"前 3 段签名 + blockLen=5 strip 整块"后，命中 seg#89、strip 正好 5 段、DISC 3 全保留、ENDLIST 保留、总时长 -19.6s。详见 memory `ffzy-ad-tail-drift`。
+
+**关键教训**：
+1. ffzy 广告注入器**跨域不共享尾部时长**——前 3 段（4.87/3.33/6.37）是注入器固有的切片结构特征稳定，第 4/5 段是内容相关时长会漂。判据只用前 3 段，尾部靠 `blockLen` 吞整块。
+2. 一遇 ffzy 某域"过滤失效"先 `git show` 怀疑的 commit 看到底改没改 ffzy pattern，再 curl variant 看尾部漂到哪——别先怀疑代码、先怀疑数据。
+3. 三处一致性（`index.ts` + `ploader-string.ts` + vite 复用）是硬约定，改一处漏另一处必出双端行为不一致的 phantom bug。
+
+**会复发 + 预防（2026-08-01 补）**：尾部漂移会持续发生（注入器会按地区/时段换广告素材，尾部时长跟着变），但**算法层已免疫**——判据只认前 3 段 bumper，不再依赖会漂的尾部。再加两道防线防"再次失效时排查跑空"：
+
+1. **回归样例双向锁死**（`scripts/verify-ploader-parity.mjs`）：旧尾部 `1.73/3.33` + play9 实测漂移尾部 `2.10/2.97` 两个样本都进回归，将来改算法时若任一尾部失配 → 一致性脚本立刻 fail（`pnpm` 无脚本别名，直接 `node scripts/verify-ploader-parity.mjs` 跑）。还有一条"漂移尾部 + 跨 DISC"样例防 `blockLen` 越界 `end=` 兜底回归。
+
+2. **0-命中现场留档**（`index.ts::recordStripMiss` + `ploader-string.ts` IIFE 内同名逻辑）：白名单域跑出 0 段 = 大概率又漂了。自动把 `{baseUrl, hostname, extinfDurs}` 环形存 20 条进 storage（`utils/index.ts` 走 `uni.setStorageSync`、pLoader 走裸 `localStorage` 因为 webview 看不到 `uni`）。下次同源失效直接 `readStripMissLog()` 看哪几段时长变了，不用等用户贴 URL。失败一律 `try/catch` 静默——留档是诊断辅助，绝不影响播放。
+   - 注意 ploader-string 的留档块**全用字符串拼接、零反引号**（IIFE 在外层 template literal 内，反引号会闭合外层，见上面 7-bug #6 坑），且不能 import（webview 看不见父模块），一切自包含。

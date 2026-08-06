@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NEmpty, useMessage, NButton } from 'naive-ui'
-import { useNovelHistoryStore, type NovelBook, type NovelChapter } from '@zplayer/shared/novel'
-import { loadBook } from '../../composables/novel-book-cache'
+import { NEmpty, useMessage, NButton, NPagination } from 'naive-ui'
+import { useNovelHistoryStore, getNovelBookDetail, getNovelCatalogPage, type NovelBook, type NovelChapter } from '@zplayer/shared/novel'
 
 const route = useRoute()
 const router = useRouter()
@@ -15,17 +14,45 @@ const bookId = String(route.query.bookId || '')
 
 const book = ref<NovelBook | null>(null)
 const loading = ref(true)
+const loadingPage = ref(false)
+const currentPage = ref(1)
+const totalPages = ref(1)
 
 async function load() {
   loading.value = true
   try {
-    book.value = await loadBook(site, bookId)
+    // 只取第一页 + 总页数，目录按页拉取，避免一次性返回全书目导致页面卡顿
+    const data = await getNovelBookDetail(site, bookId)
+    book.value = data
+    totalPages.value = Math.max(1, data.totalPages || 1)
+    currentPage.value = 1
   }
   catch (e: any) {
     message.error(`目录加载失败：${e?.message || e}`)
   }
   finally {
     loading.value = false
+  }
+}
+
+async function gotoPage(page: number) {
+  if (!book.value || page < 1 || page > totalPages.value || page === currentPage.value) return
+  loadingPage.value = true
+  try {
+    const chapters = await getNovelCatalogPage(site, bookId, page)
+    if (!chapters.length) {
+      message.error('该源暂不支持目录分页')
+      return
+    }
+    book.value = { ...book.value, chapters }
+    currentPage.value = page
+    scrollToTop()
+  }
+  catch (e: any) {
+    message.error(`目录加载失败：${e?.message || e}`)
+  }
+  finally {
+    loadingPage.value = false
   }
 }
 
@@ -49,7 +76,10 @@ onMounted(load)
 <template>
   <div class="page">
     <header class="page-header">
-      <h1 class="page-title">{{ book?.title || '目录' }}</h1>
+      <div class="page-title-wrap">
+        <h1 class="page-title">{{ book?.title || '目录' }}</h1>
+        <span v-if="book?.totalChapters" class="catalog-count">共 {{ book.totalChapters }} 章</span>
+      </div>
       <div class="page-actions">
         <n-button v-if="book?.chapters.length" size="small" @click="scrollToTop">顶部</n-button>
         <n-button v-if="book?.chapters.length" size="small" @click="scrollToBottom">底部</n-button>
@@ -72,9 +102,19 @@ onMounted(load)
         :class="{ 'catalog-item--current': c.id === currentChapterId }"
         @click="openChapter(c)"
       >
-        <span class="catalog-index">{{ i + 1 }}</span>
+        <span class="catalog-index">{{ (currentPage - 1) * 100 + i + 1 }}</span>
         <span class="catalog-title">{{ c.title }}</span>
       </button>
+    </div>
+
+    <div v-if="book && totalPages > 1" class="pager">
+      <n-pagination
+        :page="currentPage"
+        :page-count="totalPages"
+        :show-quick-jumper="true"
+        :disabled="loadingPage"
+        @update:page="gotoPage"
+      />
     </div>
   </div>
 </template>
@@ -82,9 +122,12 @@ onMounted(load)
 <style scoped>
 .page { padding: 24px 32px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.page-title-wrap { display: flex; align-items: baseline; gap: 10px; }
 .page-actions { display: flex; gap: 8px; }
 .page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
-.catalog { display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 220px); overflow-y: auto; }
+.catalog-count { font-size: 13px; color: var(--text-muted); }
+.pager { display: flex; justify-content: center; margin-top: 16px; }
+.catalog { display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 280px); overflow-y: auto; }
 .catalog-item {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px;
   background: var(--bg-elevated); border: 1px solid transparent; border-radius: 6px;

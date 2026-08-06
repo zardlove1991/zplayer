@@ -8,7 +8,7 @@ import { parse } from 'node-html-parser'
 import type { HTMLElement } from 'node-html-parser'
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import type { NovelSourceRule, SelectorRule } from '../rule-types'
-import { fetchText } from '../utils'
+import { fetchText, sanitizeDescription } from '../utils'
 
 export class RuleBasedAdapter implements INovelAdapter {
   readonly key: string
@@ -95,7 +95,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       bookId,
       title: info.bookName ? this.extractMetaOrEl(root, info.bookName) : '未知书名',
       author: info.author ? this.extractMetaOrEl(root, info.author) : '未知作者',
-      description: info.description ? this.extractMetaOrEl(root, info.description) : undefined,
+      description: info.description ? sanitizeDescription(this.extractMetaOrEl(root, info.description)) : undefined,
       coverUrl,
       tags: info.categories ? [this.extractMetaOrEl(root, info.categories)].filter(Boolean) : [],
       sourceUrl: url,

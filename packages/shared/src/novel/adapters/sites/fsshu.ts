@@ -12,7 +12,7 @@
  */
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
-import { fetchText, cleanText, metaProperty } from '../utils'
+import { fetchText, cleanText, metaProperty, sanitizeDescription } from '../utils'
 import { parallelWithLimit } from '../../utils/concurrency'
 
 const BASE_URL = 'https://www.fsshu.com'
@@ -126,7 +126,7 @@ export class FsshuAdapter implements INovelAdapter {
 
     const title = metaProperty(firstHtml, 'og:novel:book_name') || '未知书名'
     const author = metaProperty(firstHtml, 'og:novel:author') || '未知作者'
-    const description = metaProperty(firstHtml, 'og:description')
+    const description = sanitizeDescription(metaProperty(firstHtml, 'og:description'))
     let coverUrl = metaProperty(firstHtml, 'og:image')
     if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`
 
@@ -198,6 +198,18 @@ export class FsshuAdapter implements INovelAdapter {
       }
     }
     return all
+  }
+
+  /**
+   * 拉取目录某一页章节（index_N.html，第 1 页即书页内联目录）。
+   * 目录页 UI 分页用，避免一次性全量返回。
+   */
+  async getCatalogPage(bookId: string, page: number): Promise<NovelChapter[]> {
+    bookId = bookId?.trim().replace(/^\/+|\/+$/g, '')
+    if (!bookId || page < 1) return []
+    const url = page <= 1 ? bookUrl(bookId) : `${bookUrl(bookId)}index_${page}.html`
+    const html = await fetchText(url).catch(() => '')
+    return html && html.includes('book_list2') ? parseChaptersFromHtml(html) : []
   }
 
   async getChapterContent(bookId: string, chapterId: string, chapterUrl?: string): Promise<string> {

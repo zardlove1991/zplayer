@@ -11,6 +11,7 @@
 import { getAllNovelAdapters, getNovelAdapter, getSearchableNovelAdapters } from '../adapters/factory'
 import { novelMergeKey } from '../adapters/match'
 import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
+import type { ChapterPage } from '../adapters/types'
 import { resolveBookSources } from './useNovelRanking'
 
 // ─── merged search result (for aggregated cross-site search) ────────
@@ -245,6 +246,26 @@ export async function preloadNovelAllChapters(site: string, bookId: string): Pro
   const adapter = getNovelAdapter(site)
   if (!adapter?.preloadAllChapters) return []
   return adapter.preloadAllChapters(bookId)
+}
+
+/**
+ * 拉取目录某一页章节（服务端分页源用，目录页 UI 分页）。
+ * 适配器不支持 / 失败时返回空数组。
+ */
+export async function getNovelCatalogPage(site: string, bookId: string, page: number): Promise<NovelChapter[]> {
+  const adapter = getNovelAdapter(site)
+  if (!adapter?.getCatalogPage) return []
+  return adapter.getCatalogPage(bookId, page)
+}
+
+/**
+ * 拉取章内分页某一页（章内分页源懒加载用，如 biquge1 长章分多页）。
+ * 返回 { content, totalPages }；适配器不支持分页时返回 null（调用方走 getNovelChapterContent 整章）。
+ */
+export async function getNovelChapterPage(site: string, chapterUrl: string, page: number): Promise<ChapterPage | null> {
+  const adapter = getNovelAdapter(site)
+  if (!adapter?.getChapterPage) return null
+  return adapter.getChapterPage(chapterUrl, page)
 }
 
 /** 取 raw adapter。默认取第一个已注册的 search-capable adapter。 */

@@ -28,7 +28,7 @@ function openDetail(item: any) {
         <img v-if="h.coverUrl" :src="h.coverUrl" class="history-cover" />
         <div class="history-info" @click="openDetail(h)">
           <div class="history-title">{{ h.title }}</div>
-          <div class="history-author">{{ h.author }}</div>
+          <div class="history-author">{{ h.author || '未知作者' }}</div>
           <div class="history-chapter">读到：{{ h.chapterTitle }}</div>
         </div>
         <div class="history-actions">

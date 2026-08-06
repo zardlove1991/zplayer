@@ -11,7 +11,7 @@
  */
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import { parse } from 'node-html-parser'
-import { fetchText, cleanText } from '../utils'
+import { fetchText, cleanText, sanitizeDescription } from '../utils'
 
 const BASE_URL = 'https://www.zdzn.net'
 
@@ -52,12 +52,12 @@ export class ZdznAdapter implements INovelAdapter {
 
     const author = (() => {
       const m = html.match(/<meta[^>]*property=["']og:novel:author["'][^>]*content=["']([^"']*)["']/i)
-      return m ? cleanText(m[1]) : ''
+      return m ? sanitizeDescription(m[1]) : ''
     })() || '未知作者'
 
     const description = (() => {
       const m = html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']*)["']/i)
-      return m ? cleanText(m[1]) : ''
+      return m ? sanitizeDescription(m[1]) : ''
     })()
 
     let coverUrl = (() => {

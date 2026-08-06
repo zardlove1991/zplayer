@@ -97,6 +97,12 @@ export function cleanText(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
+/** 清洗小说简介：剥离残留 HTML 标签（如误入正文的 <meta>/<img> 片段）并折叠空白。 */
+export function sanitizeDescription(text: string): string {
+  // 先解码实体（&lt;meta…&gt; → <meta…>）再剥标签，兼容「转义形式」和「真实标签」两种残留
+  return cleanText(stripTags(decodeHTMLEntities(text)))
+}
+
 /** Decode common HTML entities. */
 export function decodeHTMLEntities(text: string): string {
   if (!text)

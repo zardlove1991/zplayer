@@ -7,10 +7,10 @@ import {
   SwapHorizontalOutline, PlayCircleOutline,
 } from '@vicons/ionicons5'
 import {
-  getNovelAdapter, resolveBookSources, lookupBook, useNovelBookshelfStore, useNovelHistoryStore,
+  getNovelAdapter, resolveBookSources, lookupBook, getNovelBookDetail,
+  useNovelBookshelfStore, useNovelHistoryStore,
   type NovelBook, type BookLookupHint,
 } from '@zplayer/shared/novel'
-import { loadBook } from '../../composables/novel-book-cache'
 
 const route = useRoute()
 const router = useRouter()
@@ -43,6 +43,8 @@ async function load() {
       currentSite.value = data.site
       currentBookId.value = data.bookId
     }
+    // 分页源 (biquge1/fsshu) 详情页只展示第一页章节，完整目录由目录页分页拉取，
+    // 避免一次性全量返回造成页面卡顿
   }
   catch (e: any) {
     message.error(`加载详情失败：${e?.message || e}`)
@@ -67,7 +69,7 @@ async function refreshSources() {
 function onSwitchSource(key: string | number) {
   currentSite.value = String(key)
   loading.value = true
-  loadBook(currentSite.value, currentBookId.value)
+  getNovelBookDetail(currentSite.value, currentBookId.value)
     .then((data) => {
       book.value = data
       loading.value = false
@@ -193,10 +195,10 @@ onMounted(async () => {
             </div>
             <div class="hero-info">
               <h1 class="hero-title">{{ book.title }}</h1>
-              <div class="hero-author">{{ book.author || '未知作者' }}</div>
+              <div class="hero-author">{{ book.author || routeAuthor || '未知作者' }}</div>
               <div class="hero-meta">
                 <span v-if="book.tags?.length" class="meta-badge">{{ book.tags[0] }}</span>
-                <span class="meta-chapter-count">{{ book.chapters.length }} 章</span>
+                <span class="meta-chapter-count">{{ book.totalChapters || book.chapters.length }} 章</span>
               </div>
               <div class="hero-actions">
                 <n-button type="primary" size="medium" @click="startRead()">
@@ -240,7 +242,7 @@ onMounted(async () => {
         <div class="chapters-section">
           <div class="section-header">
             <h2 class="section-title">章节</h2>
-            <span class="section-count">{{ book.chapters.length }} 章</span>
+            <span class="section-count">{{ book.totalChapters || book.chapters.length }} 章</span>
           </div>
           <div class="chapter-grid">
             <button
@@ -254,7 +256,7 @@ onMounted(async () => {
             </button>
           </div>
           <button v-if="book.chapters.length > 12" class="view-all" @click="openCatalog">
-            查看全部 {{ book.chapters.length }} 章
+            查看全部 {{ book.totalChapters || book.chapters.length }} 章
           </button>
         </div>
       </div>

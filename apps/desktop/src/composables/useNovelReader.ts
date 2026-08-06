@@ -8,7 +8,7 @@
  */
 import { ref, nextTick } from 'vue'
 import {
-  getNovelChapterContent, lookupBook, getNovelBookDetail,
+  getNovelChapterContent, getNovelChapterPage, lookupBook, getNovelBookDetail, preloadNovelAllChapters,
   useNovelHistoryStore, useNovelSettingStore,
   type NovelBook, type NovelChapter, type BookLookupHint,
 } from '@zplayer/shared/novel'
@@ -32,6 +32,10 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
   const content = ref('')
   const loading = ref(false)
   const error = ref('')
+  // 章内分页（章内分页源用，如 biquge1 长章拆成多页）
+  const chapterTotalPages = ref(1)
+  const loadedPages = ref(1)
+  const loadingMore = ref(false)
 
   const container = ref<HTMLElement | null>(null)
 
@@ -53,6 +57,14 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
             currentSite.value = data.site
             currentBookId.value = data.bookId
           }
+          // 分页源 (biquge1/fsshu) 首页只有 ~100 章，预加载全部分页，
+          // 否则旧章节 findIndex 失败、prev/next 到 100 章就断
+          if ((data.totalPages || 1) > 1) {
+            const all = await preloadNovelAllChapters(data.site, data.bookId).catch(() => [])
+            if (all.length > book.value!.chapters.length) {
+              book.value = { ...book.value!, chapters: all }
+            }
+          }
           bookFirstLoaded = true
         }
         else {
@@ -65,7 +77,18 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       chapter.value = book.value.chapters[idx]
       // 在 upsert 之前读 savedScrollTop（避免被重置覆盖）
       const savedScrollTop = scrollTop || historyStore.getChapterScrollTop(originalSite, originalBookId, chapterId)
-      content.value = await getNovelChapterContent(currentSite.value, currentBookId.value, chapterId, chapter.value.url)
+      // 章内分页：优先取第 1 页（懒加载后续页），不支持时分页的源一次性拿整章
+      loadedPages.value = 1
+      chapterTotalPages.value = 1
+      const chapterUrl = chapter.value.url
+      const firstPage = chapterUrl ? await getNovelChapterPage(currentSite.value, chapterUrl, 1) : null
+      if (firstPage) {
+        content.value = firstPage.content
+        chapterTotalPages.value = firstPage.totalPages
+      }
+      else {
+        content.value = await getNovelChapterContent(currentSite.value, currentBookId.value, chapterId, chapterUrl)
+      }
       // 使用原路由 key 写 store
       historyStore.upsert({
         site: originalSite,
@@ -104,6 +127,31 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       const progress = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
       historyStore.saveChapterProgress(originalSite, originalBookId, chapter.value.id, progress, el.scrollTop)
     }, 500)
+
+    // 章内分页：接近底部时懒加载下一页
+    const el = container.value
+    if (el && !loadingMore.value && loadedPages.value < chapterTotalPages.value
+      && el.scrollTop + el.clientHeight >= el.scrollHeight - 150) {
+      loadNextChapterPage()
+    }
+  }
+
+  /** 章内分页懒加载：抓取下一页正文追加到 content */
+  async function loadNextChapterPage() {
+    if (!chapter.value?.url || loadingMore.value || loadedPages.value >= chapterTotalPages.value) return
+    loadingMore.value = true
+    try {
+      const next = loadedPages.value + 1
+      const page = await getNovelChapterPage(currentSite.value, chapter.value.url, next)
+      if (page?.content) {
+        content.value = content.value ? `${content.value}\n${page.content}` : page.content
+        loadedPages.value = next
+      }
+    }
+    catch { /* 静默：单页失败不影响已加载内容 */ }
+    finally {
+      loadingMore.value = false
+    }
   }
 
   async function prevChapter() {
@@ -122,13 +170,19 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
   async function switchSource(newSite: string, newBookId: string) {
     const newBook = await getNovelBookDetail(newSite, newBookId)
     if (!newBook.chapters?.length) throw new Error('该源无章节')
+    // 分页源首页只有 ~100 章，换源后同样预加载全部分页
+    let chapters = newBook.chapters
+    if ((newBook.totalPages || 1) > 1) {
+      const all = await preloadNovelAllChapters(newSite, newBookId).catch(() => [])
+      if (all.length > newBook.chapters.length) chapters = all
+    }
     // 迁移 history
     historyStore.migrateRecord(originalSite, originalBookId, newSite, newBookId, {
       title: newBook.title, author: newBook.author,
     })
     currentSite.value = newSite
     currentBookId.value = newBookId
-    book.value = newBook
+    book.value = { ...newBook, chapters }
   }
 
   /** 调用方在换源后同步内部变量（如果需要直接改而不走 switchSource） */
@@ -139,7 +193,8 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
 
   return {
     book, chapter, content, loading, error, container,
-    splitParagraphs, openChapter, onScroll, prevChapter, nextChapter, settingStore,
+    splitParagraphs, openChapter, onScroll, loadNextChapterPage, prevChapter, nextChapter, settingStore,
+    chapterTotalPages, loadedPages, loadingMore,
     originalSite, originalBookId, currentSite, currentBookId,
     switchSource, updateSource,
   }
