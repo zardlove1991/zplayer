@@ -5,12 +5,18 @@ import { NButton, NEmpty } from 'naive-ui'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { useVideoCache } from '@/composables/useVideoCache'
 import CacheShowCard from '@/components/CacheShowCard.vue'
+import { openCachePath } from '@/utils/video-cache/fs'
 
 defineOptions({ name: 'Cache' })
 
 const router = useRouter()
 const store = useVideoCacheStore()
 const { shows, cleanupLegacyCache } = useVideoCache()
+
+async function openCacheFolder() {
+  const err = await openCachePath('zplayer-cache')
+  if (err) console.warn('[cache] openCachePath:', err)
+}
 
 const sortedShows = computed(() =>
   shows.value.slice().sort((a, b) => b.lastAccessedAt - a.lastAccessedAt),
@@ -57,7 +63,10 @@ onMounted(() => {
         <h2 class="page-title font-display">视频缓存</h2>
         <p class="page-sub">已下载的视频可直接离线播放，缓存管理页支持继续下载与删除</p>
       </div>
-      <n-button v-if="totalCount" size="small" @click="router.push('/')">去下载</n-button>
+      <div class="cache-header-actions">
+        <n-button v-if="totalCount" size="small" quaternary @click="openCacheFolder">打开目录</n-button>
+        <n-button v-if="totalCount" size="small" @click="router.push('/')">去下载</n-button>
+      </div>
     </div>
 
     <!-- 存储概览 -->
@@ -140,6 +149,11 @@ onMounted(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+}
+.cache-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .page-title {
   margin: 0;

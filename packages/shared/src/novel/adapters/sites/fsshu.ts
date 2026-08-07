@@ -125,7 +125,7 @@ export class FsshuAdapter implements INovelAdapter {
     if (!firstHtml) throw new Error('fsshu: 获取详情页失败')
 
     const title = metaProperty(firstHtml, 'og:novel:book_name') || '未知书名'
-    const author = metaProperty(firstHtml, 'og:novel:author') || '未知作者'
+    const author = metaProperty(firstHtml, 'og:novel:author') || ''
     const description = sanitizeDescription(metaProperty(firstHtml, 'og:description'))
     let coverUrl = metaProperty(firstHtml, 'og:image')
     if (coverUrl && coverUrl.startsWith('//')) coverUrl = `https:${coverUrl}`

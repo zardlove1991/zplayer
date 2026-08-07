@@ -44,6 +44,7 @@ const CACHE_CHANNELS = {
   cancelDownload: 'zplayer-cache:cancel-download',
   diskInfo: 'zplayer-cache:disk-info',
   scanMetas: 'zplayer-cache:scan-metas',
+  openPath: 'zplayer-cache:open-path',
 } as const
 
 function invoke<T = any>(channel: string, data?: any): Promise<T> {
@@ -98,6 +99,11 @@ export function cancelDownload(token: string): Promise<void> {
 
 export function readDiskInfoIpc(): Promise<{ total: number; free: number }> {
   return invoke<{ total: number; free: number }>(CACHE_CHANNELS.diskInfo)
+}
+
+/** 打开缓存目录到系统文件管理器。返回错误字符串（成功时为空）。 */
+export function openCachePath(logicalPath: string): Promise<string> {
+  return invoke<string>(CACHE_CHANNELS.openPath, { path: logicalPath })
 }
 
 /** 逻辑路径 → 播放器可用的 zplayer-cache:// URL（主进程 protocol.handle 读文件）。 */

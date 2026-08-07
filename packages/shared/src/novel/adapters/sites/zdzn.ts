@@ -53,7 +53,7 @@ export class ZdznAdapter implements INovelAdapter {
     const author = (() => {
       const m = html.match(/<meta[^>]*property=["']og:novel:author["'][^>]*content=["']([^"']*)["']/i)
       return m ? sanitizeDescription(m[1]) : ''
-    })() || '未知作者'
+    })() || ''
 
     const description = (() => {
       const m = html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']*)["']/i)

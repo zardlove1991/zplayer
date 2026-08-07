@@ -88,7 +88,7 @@ function toggleShelf() {
     site: routeSite,
     bookId: routeBookId,
     title: book.value.title,
-    author: book.value.author,
+    author: book.value.author || routeAuthor,
     description: book.value.description,
     coverUrl: book.value.coverUrl,
     latestChapter: book.value.latestChapter,
@@ -103,7 +103,7 @@ function openCatalog() {
 function startRead(chapterId = '') {
   const target = chapterId || historyStore.getLastChapter(routeSite, routeBookId)?.chapterId || book.value?.chapters[0]?.id || ''
   const b = book.value
-  router.push({ path: '/novel/reader', query: { site: routeSite, bookId: routeBookId, chapterId: target, title: b?.title || '', author: b?.author || '' } })
+  router.push({ path: '/novel/reader', query: { site: routeSite, bookId: routeBookId, chapterId: target, title: b?.title || '', author: b?.author || routeAuthor } })
 }
 
 function goBack() {

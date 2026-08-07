@@ -126,7 +126,8 @@ function loadRankEntry(): void {
     const raw = uni.getStorageSync(RANK_ENTRY_STORAGE_KEY)
     if (!raw) return
     const data = JSON.parse(raw)
-    rankEntry.value = data?.entry ?? null
+    // data 是扁平结构 { title, author, coverUrl, description, ... sources }
+    rankEntry.value = data ?? null
     sources.value = Array.isArray(data?.sources) ? data.sources : []
     // 消费即清，避免从别处进入时误带上次榜单数据
     uni.removeStorageSync(RANK_ENTRY_STORAGE_KEY)

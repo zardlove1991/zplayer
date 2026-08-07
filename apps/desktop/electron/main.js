@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron'
+import { shell } from 'electron'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
@@ -271,6 +272,14 @@ function resolveCachePath(logicalPath) {
 async function ensureCacheParent(abs) {
   await fsp.mkdir(path.dirname(abs), { recursive: true })
 }
+
+// 打开缓存目录到系统文件管理器。logicalPath 为相对 cacheRoot 的逻辑路径。
+ipcMain.handle('zplayer-cache:open-path', async (_e, { path: p }) => {
+  const abs = resolveCachePath(p)
+  await fsp.mkdir(abs, { recursive: true }).catch(() => {})
+  const result = await shell.openPath(abs)
+  return result || ''
+})
 
 // 进行中的下载 token → AbortController，renderer cancel 时中止。
 const activeDownloads = new Map()

@@ -205,7 +205,7 @@ export class Biquge1Adapter implements INovelAdapter {
       || cleanText(root.querySelector('.title')?.textContent || '')
       || '未知书名'
     const author = cleanText(root.querySelector('dd.book_other span a')?.textContent || '')
-      || '未知作者'
+
     const description = sanitizeDescription(root.querySelector('#intro_pc')?.textContent || root.querySelector('#intro_m')?.textContent || '')
 
     // 封面优先 og:image（最稳），回退详情页内联封面图。

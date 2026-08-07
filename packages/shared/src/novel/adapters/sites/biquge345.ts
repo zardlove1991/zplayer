@@ -76,7 +76,7 @@ export class BiqugaAdapter implements INovelAdapter {
       || cleanText(root.querySelector('meta[property="og:novel:book_name"]')?.getAttribute('content') || '')
       || '未知书名'
     const author = cleanText(root.querySelector('meta[property="og:novel:author"]')?.getAttribute('content') || '')
-      || '未知作者'
+
     const description = sanitizeDescription(root.querySelector('meta[property="og:description"]')?.getAttribute('content') || '')
     const category = cleanText(root.querySelector('meta[property="og:novel:category"]')?.getAttribute('content') || '')
 

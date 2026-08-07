@@ -92,14 +92,19 @@ function switchMode(m: 'rank' | 'category') {
 }
 
 // 无限滚动加载下一页（与视频首页一致）：n-infinite-scroll 的 @load 需返回 Promise
+// resolve = 加载完成可继续；reject = 无更多或失败
 async function handleCategoryLoad() {
-  if (catAllLoaded.value) return
-  if (catLoading.value) return
+  if (catAllLoaded.value) return Promise.reject()
+  if (catLoading.value) return Promise.resolve()
   const next = catPage.value + 1
   catPage.value = next
   const ok = await loadCategory(true)
   // 失败回退页码，滚动再次触发时可重试同一页
-  if (!ok) catPage.value = next - 1
+  if (!ok) {
+    catPage.value = next - 1
+    return Promise.reject()
+  }
+  return Promise.resolve()
 }
 
 function openCategoryBook(book: CategoryBook) {
@@ -247,7 +252,7 @@ function onHealthDotClick(siteId: string) {
           <n-empty description="该分类暂无书籍" />
         </div>
         <!-- 无限滚动加载更多（与视频首页一致） -->
-        <n-infinite-scroll v-else class="scroll-area" :distance="300" @load="handleCategoryLoad">
+        <n-infinite-scroll v-else class="nv-scroll-area" :distance="300" @load="handleCategoryLoad">
           <div class="book-grid">
             <div v-for="(b, i) in catBooks" :key="'cat' + i" class="book-item" @click="openCategoryBook(b)">
               <NovelCard
@@ -306,6 +311,7 @@ function onHealthDotClick(siteId: string) {
 .empty { padding: 80px 0; }
 .page-actions { display: flex; align-items: center; gap: 12px; }
 .scroll-area { flex: 1; min-height: 0; overflow-y: auto; }
+.nv-scroll-area { flex: 1; min-height: 0; }
 .loading-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; padding: 18px 0 8px; }
 </style>
 

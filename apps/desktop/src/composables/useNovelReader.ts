@@ -94,7 +94,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
         site: originalSite,
         bookId: originalBookId,
         title: book.value.title,
-        author: book.value.author,
+        author: book.value.author || hint?.author || '',
         coverUrl: book.value.coverUrl,
         latestChapter: book.value.latestChapter,
         sourceUrl: book.value.sourceUrl,
@@ -103,6 +103,9 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
         chapterIndex: idx,
         totalChapters: book.value.chapters.length,
       })
+      // 必须先关闭 loading，v-else 的 ref="container" 才会渲染，
+      // 否则 container.value 为 null，scrollTop 恢复静默失败
+      loading.value = false
       await nextTick()
       if (container.value) {
         container.value.scrollTop = savedScrollTop

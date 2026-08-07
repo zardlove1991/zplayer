@@ -94,7 +94,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       site: this.key,
       bookId,
       title: info.bookName ? this.extractMetaOrEl(root, info.bookName) : '未知书名',
-      author: info.author ? this.extractMetaOrEl(root, info.author) : '未知作者',
+      author: info.author ? this.extractMetaOrEl(root, info.author) : '',
       description: info.description ? sanitizeDescription(this.extractMetaOrEl(root, info.description)) : undefined,
       coverUrl,
       tags: info.categories ? [this.extractMetaOrEl(root, info.categories)].filter(Boolean) : [],

@@ -1142,7 +1142,6 @@ async function onRefreshHealth() {
   color: var(--zy-text-dim);
   opacity: 0.6;
 }
-</style>
 
 /* Category selector */
 .category-bar {
@@ -1271,3 +1270,4 @@ async function onRefreshHealth() {
 .dot-degraded { background: #ffa726 !important; }
 .dot-unhealthy { background: #f44336 !important; }
 .dot-unknown { background: #ccc !important; }
+</style>

@@ -6,8 +6,9 @@ import type { ShowAgg } from '@/composables/useVideoCache'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useSiteStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
-import { showCoverPath } from '@/utils/video-cache/paths'
-import { toFileUrl } from '@/utils/video-cache/fs'
+import { showDir, showCoverPath } from '@/utils/video-cache/paths'
+import { toFileUrl, openCachePath } from '@/utils/video-cache/fs'
+import { useVideoCacheStore } from '@/stores/video-cache'
 
 const props = defineProps<{
   show: ShowAgg
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 const router = useRouter()
 const message = useMessage()
 const siteStore = useSiteStore()
+const cacheStore = useVideoCacheStore()
 const { removeShow, resumeShow, cancelBatch, isBatchRunning } = useVideoCache()
 
 const localCoverFailed = ref(false)
@@ -96,6 +98,40 @@ function openDetail() {
   router.push(`/detail/${encodeURIComponent(props.show.videoId)}`)
 }
 
+/** 从缓存列表直接跳播放页。用缓存 entry 的 playUrl 构建 playUrls，
+ *  数组下标 = epIndex，保证 Player 的 cache lookup（deriveEpisodeKey）能命中。 */
+function playCachedShow() {
+  const eps = cacheStore.lookupShow(props.show.siteId, props.show.videoId)
+  if (!eps.length) return
+  const playFlag = eps[0].playFlag
+  const maxIndex = Math.max(...eps.map(e => e.epIndex))
+  const arr = new Array(maxIndex + 1).fill('')
+  for (const e of eps) {
+    arr[e.epIndex] = `${e.epName}$${e.playUrl}`
+  }
+  const firstCompleted = eps.find(e => e.status === 'completed')
+  const startIndex = firstCompleted?.epIndex ?? eps[0].epIndex
+  if (siteStore.currentSiteId !== props.show.siteId) {
+    siteStore.setCurrentSite(props.show.siteId)
+  }
+  router.push({
+    path: '/player',
+    query: {
+      id: props.show.videoId,
+      name: encodeURIComponent(props.show.videoName),
+      pic: encodeURIComponent(props.show.pic || ''),
+      flag: encodeURIComponent(playFlag),
+      index: String(startIndex),
+      urls: encodeURIComponent(JSON.stringify(arr)),
+    },
+  })
+}
+
+async function openShowFolder() {
+  const err = await openCachePath(showDir(props.show.videoName, props.show.videoId))
+  if (err) message.error(`无法打开目录: ${err}`)
+}
+
 function formatBytes(n: number): string {
   if (!n) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB']
@@ -149,7 +185,9 @@ function formatBytes(n: number): string {
       </div>
 
       <div class="cache-actions">
+        <n-button v-if="show.completedEpisodes > 0" size="small" type="primary" @click="playCachedShow">播放</n-button>
         <n-button size="small" @click="openDetail">详情</n-button>
+        <n-button size="small" quaternary @click="openShowFolder">打开目录</n-button>
         <n-button v-if="canResume && !busy" size="small" type="primary" @click="onResume">继续下载</n-button>
         <n-button v-if="busy" size="small" type="warning" ghost @click="onCancel">暂停</n-button>
         <n-button size="small" type="error" ghost @click="onRemove">删除</n-button>
