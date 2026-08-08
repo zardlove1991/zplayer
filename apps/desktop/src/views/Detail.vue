@@ -450,16 +450,22 @@ onMounted(loadDetail)
           </div>
           <div v-if="!selectedTmdbWorks" class="tmdb-works-empty">加载中…</div>
           <div v-else-if="!selectedTmdbWorks.length" class="tmdb-works-empty">暂无作品</div>
-          <div v-else class="tmdb-works-list">
+          <div v-else class="tmdb-works-grid">
             <button
               v-for="w in selectedTmdbWorks"
               :key="w.mediaType + '-' + w.id"
-              class="tmdb-work"
+              class="tmdb-work-card"
               @click="searchActor(w.title)"
             >
+              <span class="tmdb-work-poster">
+                <img v-if="w.posterUrl" class="tmdb-work-poster-img" :src="w.posterUrl" alt="" loading="lazy" />
+                <span v-else class="tmdb-work-poster-empty">🎬</span>
+              </span>
               <span class="tmdb-work-title">{{ w.title }}</span>
-              <span v-if="w.year" class="tmdb-work-year">{{ w.year }}</span>
-              <span v-if="w.character" class="tmdb-work-char"> · {{ w.character }}</span>
+              <span class="tmdb-work-meta">
+                <span v-if="w.year" class="tmdb-work-year">{{ w.year }}</span>
+                <span v-if="w.character" class="tmdb-work-char">{{ w.character }}</span>
+              </span>
             </button>
           </div>
         </div>
@@ -880,26 +886,71 @@ onMounted(loadDetail)
   text-align: center;
   padding: 8px 0;
 }
-.tmdb-works-list {
+.tmdb-works-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+.tmdb-work-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-.tmdb-work {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-surface);
+  align-items: stretch;
+  padding: 0;
+  border: none;
+  background: none;
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s;
 }
-.tmdb-work:hover { background: var(--bg-elevated); }
-.tmdb-work-title { flex: 1; min-width: 0; font-size: 13px; color: var(--text-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tmdb-work-year { font-size: 12px; color: var(--text-secondary); flex-shrink: 0; }
-.tmdb-work-char { font-size: 12px; color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 160px; }
+.tmdb-work-poster {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+.tmdb-work-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.tmdb-work-poster-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 28px;
+}
+.tmdb-work-title {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.tmdb-work-meta {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tmdb-work-year {
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.tmdb-work-char {
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 </style>

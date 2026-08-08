@@ -33,6 +33,8 @@ export interface TmdbCreditItem {
   title: string
   year: string
   character: string
+  /** w342 海报 URL（无海报为空串） */
+  posterUrl: string
 }
 
 export interface TmdbCastMember {
@@ -102,6 +104,7 @@ interface TmdbRawCredit {
   first_air_date?: string
   character?: string
   popularity?: number
+  poster_path?: string
 }
 
 interface TmdbRawPersonCredits {
@@ -458,6 +461,7 @@ export async function tmdbGetPersonCredits(
       title,
       year: (c.release_date || c.first_air_date || '').slice(0, 4),
       character: c.character || '',
+      posterUrl: c.poster_path ? proxyUrl(`${IMG_BASE}/w342${c.poster_path}`) : '',
     })
     if (out.length >= limit)
       break

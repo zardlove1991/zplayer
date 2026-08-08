@@ -536,18 +536,27 @@ async function onDownloadSelected() {
           </view>
           <view v-if="!selectedTmdbActor.works" class="tmdb-works-empty">加载中…</view>
           <view v-else-if="!selectedTmdbActor.works.length" class="tmdb-works-empty">暂无作品</view>
-          <view v-else class="tmdb-works-list">
+          <scroll-view scroll-x class="tmdb-works-scroll" :show-scrollbar="false">
             <view
               v-for="w in selectedTmdbActor.works"
               :key="w.mediaType + '-' + w.id"
-              class="tmdb-work"
+              class="tmdb-work-card"
               @tap="searchActor(w.title)"
             >
+              <view
+                class="tmdb-work-poster"
+                :class="{ 'tmdb-work-poster-empty': !w.posterUrl }"
+                :style="w.posterUrl ? { backgroundImage: `url(${w.posterUrl})` } : {}"
+              >
+                <text v-if="!w.posterUrl" class="tmdb-work-poster-placeholder">🎬</text>
+              </view>
               <text class="tmdb-work-title">{{ w.title }}</text>
-              <text v-if="w.year" class="tmdb-work-year">{{ w.year }}</text>
-              <text v-if="w.character" class="tmdb-work-char"> · {{ w.character }}</text>
+              <view class="tmdb-work-meta">
+                <text v-if="w.year" class="tmdb-work-year">{{ w.year }}</text>
+                <text v-if="w.character" class="tmdb-work-char">{{ w.character }}</text>
+              </view>
             </view>
-          </view>
+          </scroll-view>
         </view>
 
                 <view v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
@@ -1233,42 +1242,63 @@ async function onDownloadSelected() {
   padding: 16rpx 0;
   text-align: center;
 }
-.tmdb-works-list {
-  display: flex;
-  flex-direction: column;
+.tmdb-works-scroll {
+  white-space: nowrap;
 }
-.tmdb-work {
+.tmdb-work-card {
+  display: inline-flex;
+  flex-direction: column;
+  width: 190rpx;
+  margin-right: 16rpx;
+  vertical-align: top;
+}
+.tmdb-work-card:last-child {
+  margin-right: 0;
+}
+.tmdb-work-poster {
+  width: 190rpx;
+  height: 285rpx;
+  border-radius: 12rpx;
+  background: var(--zy-bg) center/cover no-repeat;
+  border: 1rpx solid var(--zy-border);
+  overflow: hidden;
+}
+.tmdb-work-poster-empty {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding: 14rpx 16rpx;
-  margin-bottom: 8rpx;
-  background: var(--zy-bg);
-  border: 1rpx solid var(--zy-border);
-  border-radius: 12rpx;
+  justify-content: center;
 }
-.tmdb-work:active {
-  background: var(--zy-bg-card);
+.tmdb-work-poster-placeholder {
+  font-size: 56rpx;
 }
 .tmdb-work-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 26rpx;
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  line-height: 1.35;
   color: var(--zy-text);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+}
+.tmdb-work-meta {
+  margin-top: 4rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
 }
 .tmdb-work-year {
-  font-size: 22rpx;
+  font-size: 21rpx;
   color: var(--zy-text-dim);
+  flex-shrink: 0;
 }
 .tmdb-work-char {
-  font-size: 22rpx;
+  font-size: 21rpx;
   color: var(--zy-text-dim);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  max-width: 220rpx;
+  min-width: 0;
 }
 </style>
