@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onMounted } from 'vue'
+import { watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider, darkTheme } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
@@ -12,6 +13,8 @@ import MusicPlayer from './components/music/MusicPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
 import { useWallpaper } from './composables/useWallpaper'
 import { useSettingStore } from '@zplayer/shared/video'
+import { usePlayerStore } from '@zplayer/shared/video'
+import { useNovelSettingStore } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
@@ -107,13 +110,34 @@ onMounted(async () => {
   novelHealthStore.results = pruneNovelHealthOrphans(novelHealthStore.results, getAllNovelAdapters().map(a => a.key))
   useNovelSourceHealth().checkAllInBackground().catch((e) => console.warn('[novel-health] launch check failed:', e))
 })
+
+// 标量偏好变更后自动同步（播放器设置、主题、小说阅读器设置）
+const _playerStore = usePlayerStore()
+const _novelSetting = useNovelSettingStore()
+watch(
+  () => [
+    _playerStore.defaultPlaybackRate,
+    _playerStore.autoPlayNext,
+    _playerStore.skipHeadSeconds,
+    _playerStore.skipEndSeconds,
+    settingStore.themeColorValue,
+    settingStore.wifiOnlyDownload,
+    settingStore.preferCache,
+    _novelSetting.fontSize,
+    _novelSetting.lineHeight,
+    _novelSetting.readerTheme,
+    _novelSetting.turnPageType,
+    _novelSetting.autoLoadNext,
+  ],
+  () => scheduleDataSync(),
+)
 </script>
 
 <template>
-  <n-config-provider :theme="currentTheme" :theme-overrides="themeOverrides">
-    <n-message-provider>
-      <n-dialog-provider>
-        <n-notification-provider>
+<n-config-provider :theme="currentTheme" :theme-overrides="themeOverrides">
+  <n-message-provider>
+    <n-dialog-provider>
+      <n-notification-provider>
           <!-- 整个应用：左右分栏 -->
           <div class="app-shell">
             <!-- 壁纸层（最底层） -->

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useSettingStore } from '@zplayer/shared/video';
+import { usePlayerStore } from '@zplayer/shared/video';
+import { useNovelSettingStore } from '@zplayer/shared/novel';
 import { useSiteStore } from '@zplayer/shared/video';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
@@ -363,6 +365,27 @@ watch(
     syncNativeTabBarStyle();
   },
   { immediate: true },
+);
+
+// 标量偏好变更后自动同步（播放器设置、主题、WiFi下载、小说阅读器设置）
+const _playerStore = usePlayerStore();
+const _novelSetting = useNovelSettingStore();
+watch(
+  () => [
+    _playerStore.defaultPlaybackRate,
+    _playerStore.autoPlayNext,
+    _playerStore.skipHeadSeconds,
+    _playerStore.skipEndSeconds,
+    settingStore.themeColorValue,
+    settingStore.wifiOnlyDownload,
+    settingStore.preferCache,
+    _novelSetting.fontSize,
+    _novelSetting.lineHeight,
+    _novelSetting.readerTheme,
+    _novelSetting.turnPageType,
+    _novelSetting.autoLoadNext,
+  ],
+  () => scheduleDataSync(),
 );
 </script>
 <!-- eslint-disable vue-scoped-css/enforce-style-type -->
