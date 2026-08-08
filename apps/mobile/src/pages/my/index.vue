@@ -82,7 +82,7 @@
       </view>
     </wd-action-sheet>
 
-    <view v-if="isMusicEnabled || isNovelEnabled" class="section">
+    <view v-if="isMusicEnabled || isNovelEnabled || isComicEnabled" class="section">
       <view class="section-bar">
         <text class="section-label">功能</text>
       </view>
@@ -93,6 +93,16 @@
         </view>
         <view class="setting-value">
           <text class="setting-val-dim">{{ novelBookCount ? `书架 ${novelBookCount} 本` : '发现 · 书架 · 历史' }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view v-if="isComicEnabled" class="setting-row" @tap="goToComic">
+        <view class="setting-label-with-icon">
+          <wd-icon name="photo" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">漫画阅读</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ comicBookCount ? `书架 ${comicBookCount} 本` : '发现 · 书架 · 历史' }}</text>
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
       </view>
@@ -164,9 +174,44 @@
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
       </view>
+      <view class="setting-row" @tap="goToTMDBConfig">
+        <view class="setting-label-with-icon">
+          <wd-icon name="video1" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">TMDB 配置</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ tmdbStatusText }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
     </view>
 
-    <view class="section">
+        <view class="section">
+      <view class="section-bar">
+        <text class="section-label">AI</text>
+      </view>
+      <view class="setting-row" @tap="goToAIChat">
+        <view class="setting-label-with-icon">
+          <wd-icon name="info-circle" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">AI 对话</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ aiStatusText }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view class="setting-row" @tap="goToAIConfig">
+        <view class="setting-label-with-icon">
+          <wd-icon name="setting" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">AI 配置</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ aiModelText }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+<view class="section">
       <view class="section-bar">
         <text class="section-label">外观</text>
       </view>
@@ -298,6 +343,8 @@ import type { ThemeModeOption } from '@zplayer/shared/video';
 import type { Site } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
 import { useNovelBookshelfStore } from '@zplayer/shared/novel';
+import { useComicBookshelfStore } from '@zplayer/shared/comic';
+import { useAiStore } from '@zplayer/shared/ai';
 import { scheduleDataSync } from '@/utils/webdav';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 
@@ -306,8 +353,11 @@ const playerStore = usePlayerStore();
 const settingStore = useSettingStore();
 const novelBookshelfStore = useNovelBookshelfStore();
 const novelBookCount = computed(() => novelBookshelfStore.bookCount);
+const comicBookshelfStore = useComicBookshelfStore();
+const comicBookCount = computed(() => comicBookshelfStore.bookCount);
 const isMusicEnabled = !!(__MUSIC__);
 const isNovelEnabled = !!(__NOVEL__);
+const isComicEnabled = !!(__COMIC__);
 const { statusBarHeight } = useStatusBar();
 const {
   currentThemeColor,
@@ -343,6 +393,10 @@ function goToNovel() {
   uni.navigateTo({ url: '/pages-sub/novel-home/index' });
 }
 
+function goToComic() {
+  uni.navigateTo({ url: '/pages-sub/comic-home/index' });
+}
+
 function goToMusic() {
   if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
 }
@@ -354,6 +408,30 @@ function goToWebDAVConfig() {
 const webdavStatusText = computed(() =>
   settingStore.webdavConfig.url ? '已配置' : '未配置',
 );
+
+function goToTMDBConfig() {
+  uni.navigateTo({ url: '/pages-sub/tmdb-config/index' });
+}
+
+const tmdbStatusText = computed(() =>
+  settingStore.tmdbApiKey ? '已配置' : '未配置',
+);
+
+const aiStore = useAiStore();
+const aiStatusText = computed(() =>
+  aiStore.isConfigured ? `${aiStore.model} 已配置` : '未配置',
+);
+const aiModelText = computed(() =>
+  aiStore.preset ? aiStore.preset.name : aiStore.model || '未配置',
+);
+
+function goToAIChat() {
+  uni.navigateTo({ url: '/pages-sub/ai-chat/index' });
+}
+
+function goToAIConfig() {
+  uni.navigateTo({ url: '/pages-sub/ai-config/index' });
+}
 
 function switchSite(id: string) {
   siteStore.setCurrentSite(id);

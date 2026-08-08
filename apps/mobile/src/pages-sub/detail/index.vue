@@ -8,13 +8,15 @@ definePage({
 })
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
-import { createAdapter } from '@zplayer/shared/video'
+import { createAdapter, splitCreditNames } from '@zplayer/shared/video'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/cache-video'
+import { useSettingStore, useTmdbEnrich } from '@zplayer/shared/video'
+import type { TmdbCastMember } from '@zplayer/shared/video'
 
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
@@ -89,6 +91,36 @@ const shortDesc = computed(() => {
   return d.length > 80 ? d.slice(0, 80) + '...' : d
 })
 
+const scoreText = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  if (d.doubanScore) return `豆瓣 ${d.doubanScore}`
+  if (d.score) return `评分 ${d.score}`
+  return ''
+})
+
+const actorList = computed(() => splitCreditNames(detail.value?.actor || ''))
+
+// ---- TMDB 详情增强（Key 留空时全部静默降级） ----
+const settingStore = useSettingStore()
+const {
+  cast: tmdbCast,
+  vote: tmdbVote,
+  state: tmdbState,
+  refresh: refreshTmdb,
+} = useTmdbEnrich(() => detail.value)
+const selectedTmdbActor = ref<TmdbCastMember | null>(null)
+const tmdbScoreText = computed(() => (tmdbVote.value ? `TMDB ${tmdbVote.value.toFixed(1)}` : ''))
+
+function openTmdbActor(actor: TmdbCastMember) {
+  selectedTmdbActor.value = actor
+}
+
+
+function searchActor(name: string) {
+  uni.navigateTo({ url: `/pages-sub/search/index?keyword=${encodeURIComponent(name)}` })
+}
+
 const historyEpIndex = computed(() => {
   if (!detail.value) return -1
   const flag = detail.value.playFlags[activeFlagIndex.value]
@@ -143,6 +175,7 @@ async function loadDetail() {
         if (flagIdx !== -1) activeFlagIndex.value = flagIdx
       }
     }
+    refreshTmdb()
   } catch (e) {
     console.error('Failed to load detail:', e)
     uni.showToast({ title: '加载失败', icon: 'none' })
@@ -413,6 +446,13 @@ async function onDownloadSelected() {
           <image class="poster" :src="proxyResourceUrl(detail.pic || '')" mode="aspectFill" />
           <view class="hero-meta">
             <text class="title">{{ detail.name }}</text>
+            <view class="score-row" v-if="scoreText || tmdbScoreText">
+              <template v-if="scoreText">
+              <text class="score-star">★</text>
+              <text class="score-text">{{ scoreText }}</text>
+              </template>
+              <text v-if="tmdbScoreText" class="tmdb-score">{{ tmdbScoreText }}</text>
+            </view>
             <view class="meta-pills">
               <text class="pill" v-if="detail.type">{{ detail.type }}</text>
               <text class="pill" v-if="detail.year">{{ detail.year }}</text>
@@ -450,8 +490,29 @@ async function onDownloadSelected() {
           </view>
           <view class="credit-row" v-if="detail.actor">
             <text class="credit-label">演员</text>
-            <text class="credit-value">{{ detail.actor }}</text>
+            <view class="actor-chips">
+              <text
+                v-for="actor in actorList"
+                :key="actor"
+                class="actor-chip"
+                @tap="searchActor(actor)"
+              >{{ actor }}</text>
+            </view>
           </view>
+        </view>
+
+
+        <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
+        <view v-if="tmdbCast.length" class="tmdb-cast">
+          <text class="tmdb-cast-title">演员照片 · TMDB</text>
+          <scroll-view scroll-x class="tmdb-cast-scroll" :show-scrollbar="false">
+            <view class="tmdb-cast-item" v-for="a in tmdbCast" :key="a.id" @tap="openTmdbActor(a)">
+              <image v-if="a.photoUrl" class="tmdb-cast-photo" :src="a.photoUrl" mode="aspectFill" />
+              <view v-else class="tmdb-cast-photo tmdb-cast-photo-empty">🎭</view>
+              <text class="tmdb-cast-name">{{ a.name }}</text>
+              <text v-if="a.character" class="tmdb-cast-char">{{ a.character }}</text>
+            </view>
+          </scroll-view>
         </view>
 
         <!-- Flags -->
@@ -527,6 +588,26 @@ async function onDownloadSelected() {
       <view class="batch-bar-btn" @tap="exitBatch">取消</view>
     </view>
     <!-- #endif -->
+
+    <!-- TMDB 演员简介弹层 -->
+    <view v-if="selectedTmdbActor" class="tmdb-modal" @tap.self="selectedTmdbActor = null">
+      <view class="tmdb-modal-card">
+        <image
+          v-if="selectedTmdbActor.photoUrl"
+          class="tmdb-modal-photo"
+          :src="selectedTmdbActor.photoUrl.replace('w185', 'w342')"
+          mode="aspectFill"
+        />
+        <view v-else class="tmdb-modal-photo tmdb-modal-photo-empty">🎭</view>
+        <text class="tmdb-modal-name">{{ selectedTmdbActor.name }}</text>
+        <text v-if="selectedTmdbActor.character" class="tmdb-modal-char">{{ selectedTmdbActor.character }}</text>
+        <text class="tmdb-modal-bio">{{ selectedTmdbActor.bio || '暂无简介' }}</text>
+        <view class="tmdb-modal-actions">
+          <wd-button plain size="small" @click="searchActor(selectedTmdbActor.name)">站内搜索</wd-button>
+          <wd-button type="primary" size="small" @click="selectedTmdbActor = null">关闭</wd-button>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -642,6 +723,25 @@ async function onDownloadSelected() {
   letter-spacing: -0.5rpx;
 }
 
+.score-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.score-star {
+  font-size: 28rpx;
+  line-height: 1;
+  color: #f7a93b;
+}
+
+.score-text {
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 1;
+  color: #f7a93b;
+}
+
 .meta-pills {
   display: flex;
   gap: 10rpx;
@@ -754,6 +854,23 @@ async function onDownloadSelected() {
   color: var(--zy-text);
   flex: 1;
   line-height: 1.5;
+}
+
+.actor-chips {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.actor-chip {
+  font-size: 24rpx;
+  color: var(--zy-accent);
+  background: color-mix(in srgb, var(--zy-accent) 10%, transparent);
+  border: 1rpx solid color-mix(in srgb, var(--zy-accent) 25%, transparent);
+  border-radius: 999rpx;
+  padding: 8rpx 22rpx;
+  line-height: 1.4;
 }
 
 /* Flags */
@@ -998,5 +1115,123 @@ async function onDownloadSelected() {
 .skel-ep {
   height: 64rpx;
   border-radius: 12rpx;
+}
+/* ---- TMDB 详情增强 ---- */
+.tmdb-score {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: var(--zy-accent);
+  margin-left: 12rpx;
+}
+.tmdb-cast {
+  margin-top: 28rpx;
+}
+.tmdb-cast-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  margin-bottom: 16rpx;
+}
+.tmdb-cast-scroll {
+  white-space: nowrap;
+}
+.tmdb-cast-item {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  width: 136rpx;
+  margin-right: 20rpx;
+  vertical-align: top;
+}
+.tmdb-cast-photo {
+  width: 136rpx;
+  height: 184rpx;
+  border-radius: 12rpx;
+  background: var(--zy-bg-card);
+}
+.tmdb-cast-photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 56rpx;
+}
+.tmdb-cast-name {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: var(--zy-text);
+  max-width: 136rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tmdb-cast-char {
+  margin-top: 2rpx;
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+  max-width: 136rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tmdb-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx;
+}
+.tmdb-modal-card {
+  width: 100%;
+  max-height: 78vh;
+  overflow-y: auto;
+  background: var(--zy-bg-card);
+  border-radius: 20rpx;
+  padding: 32rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tmdb-modal-photo {
+  width: 240rpx;
+  height: 320rpx;
+  border-radius: 16rpx;
+  background: var(--zy-bg);
+}
+.tmdb-modal-photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 96rpx;
+}
+.tmdb-modal-name {
+  margin-top: 20rpx;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+}
+.tmdb-modal-char {
+  margin-top: 6rpx;
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+}
+.tmdb-modal-bio {
+  margin-top: 16rpx;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: var(--zy-text-secondary);
+  width: 100%;
+}
+.tmdb-modal-actions {
+  margin-top: 28rpx;
+  display: flex;
+  gap: 20rpx;
+  width: 100%;
+}
+.tmdb-modal-actions :deep(.wd-button) {
+  flex: 1;
 }
 </style>

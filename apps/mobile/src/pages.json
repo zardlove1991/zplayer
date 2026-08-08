@@ -98,6 +98,56 @@
         },
         // #endif
         {
+          "path": "ai-chat/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "AI 助手",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "ai-config/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "AI 配置",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "comic-detail/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "comic-home/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "comic-reader/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "comic-search/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
           "path": "live-player/index",
           "type": "page",
           "style": {
@@ -187,6 +237,15 @@
           "type": "page",
           "style": {
             "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "tmdb-config/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "TMDB 配置",
             "navigationStyle": "custom"
           }
         },

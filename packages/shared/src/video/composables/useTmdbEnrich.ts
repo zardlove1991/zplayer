@@ -1,0 +1,86 @@
+﻿// packages/shared/src/video/composables/useTmdbEnrich.ts
+// 详情页 TMDB 增强协调层：搜索影视 → 拉 cast → 匹配本地演员 → 前几名补简介。
+// 无 Key / 未命中 / 请求失败都静默降级（不影响详情页主流程）。
+
+import { ref } from 'vue'
+import {
+  matchTmdbCast,
+  tmdbGetCredits,
+  tmdbGetPerson,
+  tmdbSearch,
+  type TmdbCastMember,
+} from '../tmdb'
+import { splitCreditNames } from '../adapters/types'
+import { useSettingStore } from '../stores/setting'
+
+export type TmdbEnrichState = 'idle' | 'loading' | 'done' | 'error'
+
+export interface TmdbEnrichSource {
+  name?: string
+  year?: string
+  type?: string
+  actor?: string
+}
+
+export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined) {
+  const settingStore = useSettingStore()
+  const state = ref<TmdbEnrichState>('idle')
+  const cast = ref<TmdbCastMember[]>([])
+  const vote = ref<number | null>(null)
+  const errorMsg = ref('')
+  let runId = 0
+
+  async function refresh() {
+    const apiKey = (settingStore.tmdbApiKey || '').trim()
+    const d = source()
+    const id = ++runId
+    if (!apiKey || !d?.name) {
+      state.value = 'idle'
+      cast.value = []
+      vote.value = null
+      return
+    }
+    state.value = 'loading'
+    try {
+      const hit = await tmdbSearch(apiKey, d.name, d.year, d.type)
+      if (id !== runId)
+        return
+      if (!hit) {
+        state.value = 'done'
+        cast.value = []
+        vote.value = null
+        return
+      }
+      vote.value = hit.voteAverage || null
+      const credits = await tmdbGetCredits(apiKey, hit.mediaType, hit.id)
+      if (id !== runId)
+        return
+      const matched = matchTmdbCast(splitCreditNames(d.actor), credits)
+      cast.value = matched
+      state.value = 'done'
+
+      // 前 3 名并发补简介（失败不影响列表）
+      const top = matched.slice(0, 3)
+      if (top.length) {
+        const bios = await Promise.all(
+          top.map(c => tmdbGetPerson(apiKey, c.id).catch(() => null)),
+        )
+        if (id !== runId)
+          return
+        bios.forEach((bio, i) => {
+          if (bio && cast.value[i])
+            Object.assign(cast.value[i], bio)
+        })
+      }
+    }
+    catch (e: any) {
+      if (id !== runId)
+        return
+      state.value = 'error'
+      errorMsg.value = e?.message || 'TMDB 加载失败'
+      console.warn('[tmdb] enrich failed:', e)
+    }
+  }
+
+  return { state, cast, vote, errorMsg, refresh }
+}
