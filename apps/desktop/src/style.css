@@ -26,12 +26,12 @@
   --border-hover: rgba(255, 255, 255, 0.12);
   --border-active: rgba(255, 255, 255, 0.18);
 
-  /* === 动态主题色（默认 green oklch，由 JS 注入） === */
-  --accent: oklch(62% 0.15 155);
-  --accent-hover: oklch(68% 0.15 155);
-  --accent-pressed: oklch(55% 0.15 155);
-  --accent-glow: oklch(62% 0.15 155 / 0.35);
-  --accent-bg: oklch(62% 0.15 155 / 0.12);
+  /* === 动态主题色（默认 green，由 JS 按所选颜色注入） === */
+  --accent: #10b981;
+  --accent-hover: color-mix(in oklab, #10b981 92%, white);
+  --accent-pressed: color-mix(in oklab, #10b981 88%, black);
+  --accent-glow: color-mix(in oklab, #10b981 35%, transparent);
+  --accent-bg: color-mix(in oklab, #10b981 12%, transparent);
 
   /* === 语义色 === */
   --danger: #ef4444;
