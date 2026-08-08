@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { onMounted } from 'vue'
 import { watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
-import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider, darkTheme } from 'naive-ui'
+import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
 import ToastHost from './components/ToastHost.vue'
 import SearchInput from './components/SearchInput.vue'
@@ -11,8 +11,9 @@ import WindowControls from './components/WindowControls.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
+import { useThemeMode } from './composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
-import { useSettingStore } from '@zplayer/shared/video'
+import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useNovelSettingStore } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
@@ -33,10 +34,10 @@ const showPlayerBar = computed(() =>
 )
 
 const settingStore = useSettingStore()
-const currentTheme = computed(() => darkTheme)
+const { isDark, currentTheme } = useThemeMode()
 
 const primaryHex = computed(() =>
-  settingStore.themeColorOptions?.find(c => c.value === settingStore.themeColorValue)?.primary || '#10b981',
+  themeColorOptions.find(c => c.value === settingStore.themeColorValue)?.primary || '#10b981',
 )
 
 const themeOverrides = computed(() => {
@@ -87,6 +88,15 @@ const themeOverrides = computed(() => {
   }
 })
 
+// 深浅色模式：<html data-theme> 驱动 style.css 里的 --bg-*/--text-* 变量
+watch(
+  isDark,
+  (dark) => {
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+  },
+  { immediate: true },
+)
+
 onMounted(async () => {
   // 先恢复 userData 里持久化的 WebDAV 配置（清空 localStorage 后仍可自动同步）
   const savedWebDAV = await loadPersistedWebDAVConfig()
@@ -121,6 +131,7 @@ watch(
     _playerStore.skipHeadSeconds,
     _playerStore.skipEndSeconds,
     settingStore.themeColorValue,
+    settingStore.themeMode,
     settingStore.wifiOnlyDownload,
     settingStore.preferCache,
     _novelSetting.fontSize,
@@ -160,7 +171,7 @@ watch(
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicSearch', 'ComicShelf', 'ComicHistory']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </RouterView>

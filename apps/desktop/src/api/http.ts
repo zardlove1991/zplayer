@@ -31,6 +31,8 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)xbiquge\.la$/,
   /(^|\.)biquwx\.la$/,
   /(^|\.)bqg\d+\.com$/,
+  // 拷贝漫画 API：主进程 Node fetch 补 UA/Referer，避免渲染层 fetch 差异。
+  /(^|\.)2024manga\.com$/,
 ]
 
 function shouldUseIpc(url: string): boolean {

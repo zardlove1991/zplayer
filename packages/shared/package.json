@@ -38,6 +38,13 @@
       },
       "types": "./src/music/index.ts"
     },
+    "./comic": {
+      "import": {
+        "types": "./src/comic/index.ts",
+        "default": "./src/comic/index.ts"
+      },
+      "types": "./src/comic/index.ts"
+    },
     "./novel": {
       "import": {
         "types": "./src/novel/index.ts",

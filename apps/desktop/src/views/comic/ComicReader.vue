@@ -1,0 +1,293 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NIcon, NEmpty } from 'naive-ui'
+import { ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline, SunnyOutline, MoonOutline } from '@vicons/ionicons5'
+import { useComicReader, type ComicReaderHint } from '../../composables/useComicReader'
+
+const route = useRoute()
+const router = useRouter()
+
+const site = String(route.query.site || '')
+const bookId = String(route.query.bookId || '')
+const chapterId = String(route.query.chapterId || '')
+const routeTitle = String(route.query.title || '')
+const routeAuthors = String(route.query.authors || '')
+
+const hint: ComicReaderHint | undefined = routeTitle || routeAuthors
+  ? { title: routeTitle, authors: routeAuthors ? routeAuthors.split(' / ') : undefined }
+  : undefined
+
+const reader = useComicReader(site, bookId, hint)
+const { chapter, pages, loading, error, container, scrollProgress, openChapter, onScroll, prevChapter, nextChapter, hasPrev, hasNext, settingStore } = reader
+
+const zoomed = ref(false)
+const zoomSrc = ref('')
+
+const progressStyle = computed(() => ({ width: `${(scrollProgress.value * 100).toFixed(2)}%` }))
+const isLight = computed(() => settingStore.readerBackground === 'light')
+
+function toggleBackground() {
+  settingStore.readerBackground = isLight.value ? 'dark' : 'light'
+}
+
+function openZoom(url: string) {
+  zoomSrc.value = url
+  zoomed.value = true
+}
+
+function closeZoom() {
+  zoomed.value = false
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && zoomed.value) closeZoom()
+}
+
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push('/comic')
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  if (chapterId) openChapter(chapterId)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+})
+</script>
+
+<template>
+  <div class="reader" :class="{ 'reader--light': isLight }">
+    <!-- 顶栏 -->
+    <header class="reader-topbar">
+      <div class="topbar-left">
+        <button class="topbar-btn" @click="goBack">
+          <n-icon :component="ArrowBackOutline" size="20" />
+        </button>
+        <div class="topbar-title">{{ routeTitle || '漫画阅读' }}</div>
+      </div>
+      <div class="topbar-right">
+        <button class="topbar-btn topbar-btn--text" :disabled="!hasPrev" @click="prevChapter">
+          <n-icon :component="ChevronBackOutline" size="16" />
+          上一话
+        </button>
+        <button class="topbar-btn topbar-btn--text" :disabled="!hasNext" @click="nextChapter">
+          下一话
+          <n-icon :component="ChevronForwardOutline" size="16" />
+        </button>
+        <button
+          class="topbar-btn"
+          :title="isLight ? '切换为夜间' : '切换为日间'"
+          @click="toggleBackground"
+        >
+          <n-icon :component="isLight ? MoonOutline : SunnyOutline" size="18" />
+        </button>
+      </div>
+    </header>
+
+    <!-- 进度条 -->
+    <div class="progress-track">
+      <div class="progress-fill" :style="progressStyle" />
+    </div>
+
+    <!-- 正文 -->
+    <div class="reader-body">
+      <div
+        ref="container"
+        class="reader-content"
+        @scroll="onScroll"
+      >
+        <div v-if="loading" class="reader-loading">
+          <div v-for="i in 4" :key="'sk' + i" class="comic-skel" />
+        </div>
+
+        <n-empty v-else-if="error" :description="error" class="reader-error" />
+
+        <div v-else-if="pages.length" class="page-list">
+          <h2 class="chapter-title">{{ chapter?.title }}</h2>
+          <img
+            v-for="p in pages"
+            :key="p.index"
+            :src="p.url"
+            class="comic-page"
+            :alt="`第 ${p.index + 1} 页`"
+            loading="lazy"
+            @click="openZoom(p.url)"
+          />
+          <div class="chapter-nav">
+            <button class="nav-chapter-btn" :disabled="!hasPrev" @click="prevChapter">
+              上一话
+            </button>
+            <button class="nav-chapter-btn nav-chapter-btn--primary" :disabled="!hasNext" @click="nextChapter">
+              下一话
+            </button>
+          </div>
+        </div>
+
+        <n-empty v-else description="章节内容为空" class="reader-error" />
+      </div>
+    </div>
+
+    <!-- 点击放大遮罩 -->
+    <teleport to="body">
+      <div v-if="zoomed" class="zoom-overlay" @click="closeZoom">
+        <img :src="zoomSrc" class="zoom-image" @click.stop />
+        <span class="zoom-hint">点击任意位置关闭（Esc）</span>
+      </div>
+    </teleport>
+  </div>
+</template>
+
+<style scoped>
+.reader {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+  background: var(--bg-surface);
+}
+
+/* ── 顶栏 ── */
+.reader-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  flex-shrink: 0;
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+}
+.topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.topbar-btn {
+  position: relative;
+  height: 34px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.topbar-btn--text { padding: 0 10px; }
+.topbar-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.topbar-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.topbar-title {
+  font-size: 14px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 进度条 ── */
+.progress-track { height: 2px; background: rgba(255,255,255,0.04); flex-shrink: 0; }
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.1s linear;
+  border-radius: 0 1px 1px 0;
+}
+
+/* ── 正文 ── */
+.reader-body { flex: 1; min-height: 0; }
+.reader-content { height: 100%; overflow-y: auto; }
+.page-list {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 24px 48px;
+}
+.chapter-title {
+  font-size: 1.3em;
+  font-weight: 700;
+  text-align: center;
+  margin: 0 0 24px;
+  color: var(--text-primary);
+}
+.comic-page {
+  display: block;
+  width: 100%;
+  margin: 0 0 12px;
+  border-radius: 4px;
+  cursor: zoom-in;
+  background: var(--bg-elevated);
+}
+.reader-loading { max-width: 720px; margin: 0 auto; padding: 24px; }
+.comic-skel { aspect-ratio: 2 / 3; border-radius: 4px; background: var(--bg-elevated); margin-bottom: 12px; }
+.reader-error { padding: 80px 0; }
+
+/* ── 章节底部导航 ── */
+.chapter-nav {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  padding: 32px 0 0;
+}
+.nav-chapter-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 24px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.nav-chapter-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-hover); }
+.nav-chapter-btn--primary { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+.nav-chapter-btn--primary:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.nav-chapter-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* ── 放大遮罩 ── */
+.zoom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0,0,0,0.94);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-out;
+}
+.zoom-image {
+  max-width: 96vw;
+  max-height: 94vh;
+  object-fit: contain;
+  border-radius: 4px;
+  cursor: default;
+}
+.zoom-hint {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: rgba(255,255,255,0.5);
+}
+
+/* ── 日间模式覆盖 ── */
+.reader--light { background: #f5f5f4; }
+.reader--light .reader-topbar { border-bottom: 1px solid rgba(0,0,0,0.08); }
+.reader--light .topbar-btn { color: #555; }
+.reader--light .topbar-btn:hover:not(:disabled) { background: rgba(0,0,0,0.06); color: #111; }
+.reader--light .topbar-title { color: #333; }
+.reader--light .progress-track { background: rgba(0,0,0,0.08); }
+.reader--light .chapter-title { color: #1a1a1a; }
+.reader--light .comic-page { background: #e8e8e6; }
+.reader--light .comic-skel { background: #e8e8e6; }
+.reader--light .nav-chapter-btn { background: #fff; border-color: rgba(0,0,0,0.1); color: #444; }
+.reader--light .nav-chapter-btn:hover:not(:disabled) { color: #111; border-color: rgba(0,0,0,0.25); }
+.reader--light .nav-chapter-btn--primary { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+.reader--light .nav-chapter-btn--primary:hover:not(:disabled) { background: var(--accent); color: #fff; }
+</style>

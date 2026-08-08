@@ -32,6 +32,12 @@ const musicNavItems = [
   { path: '/music/mine', icon: '♫', label: '我的音乐' },
 ]
 
+const comicNavItems = [
+  { path: '/comic', icon: '📚', label: '漫画库' },
+  { path: '/comic/search', icon: '🔍', label: '漫画搜索' },
+  { path: '/comic/shelf', icon: '🗃️', label: '书架' },
+  { path: '/comic/history', icon: '🕘', label: '阅读历史' },
+]
 const novelNavItems = [
   { path: '/novel', icon: '书', label: '小说库' },
   { path: '/novel/search', icon: '⌕', label: '小说搜索' },
@@ -80,6 +86,14 @@ function handleSiteSelect(key: string | number) {
       </RouterLink>
     </nav>
 
+    <!-- 漫画导航 -->
+    <div class="nav-group-label">漫画</div>
+    <nav class="nav">
+      <RouterLink v-for="item in comicNavItems" :key="item.path" :to="item.path" class="nav-item">
+        <span class="nav-icon">{{ item.icon }}</span>
+        <span class="nav-label">{{ item.label }}</span>
+      </RouterLink>
+    </nav>
     <!-- 小说导航 -->
     <div class="nav-group-label">小说</div>
     <nav class="nav">

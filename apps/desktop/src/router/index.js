@@ -22,6 +22,12 @@ import NovelHistoryView from '../views/novel/NovelHistory.vue'
 import NovelDetailView from '../views/novel/NovelDetail.vue'
 import NovelCatalogView from '../views/novel/NovelCatalog.vue'
 import NovelReaderView from '../views/novel/NovelReader.vue'
+import ComicView from '../views/comic/Comic.vue'
+import ComicSearchView from '../views/comic/ComicSearch.vue'
+import ComicShelfView from '../views/comic/ComicShelf.vue'
+import ComicHistoryView from '../views/comic/ComicHistory.vue'
+import ComicDetailView from '../views/comic/ComicDetail.vue'
+import ComicReaderView from '../views/comic/ComicReader.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
@@ -48,6 +54,13 @@ const routes = [
   { path: '/novel/detail', name: 'NovelDetail', component: NovelDetailView, meta: { title: '小说详情' } },
   { path: '/novel/catalog', name: 'NovelCatalog', component: NovelCatalogView, meta: { title: '小说目录' } },
   { path: '/novel/reader', name: 'NovelReader', component: NovelReaderView, meta: { title: '阅读' } },
+  // 漫画模块
+  { path: '/comic', name: 'Comic', component: ComicView, meta: { keepAlive: true, title: '漫画' } },
+  { path: '/comic/search', name: 'ComicSearch', component: ComicSearchView, meta: { keepAlive: true, title: '漫画搜索' } },
+  { path: '/comic/shelf', name: 'ComicShelf', component: ComicShelfView, meta: { keepAlive: true, title: '漫画书架' } },
+  { path: '/comic/history', name: 'ComicHistory', component: ComicHistoryView, meta: { keepAlive: true, title: '漫画历史' } },
+  { path: '/comic/detail', name: 'ComicDetail', component: ComicDetailView, meta: { title: '漫画详情' } },
+  { path: '/comic/reader', name: 'ComicReader', component: ComicReaderView, meta: { title: '漫画阅读' } },
 ]
 
 const scrollPositions = new Map()

@@ -1,0 +1,312 @@
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  NButton, NTabs, NTab, NEmpty, NIcon, NSpin, useMessage,
+} from 'naive-ui'
+import { ArrowBackOutline, BookOutline, AddOutline, CheckmarkOutline, PlayCircleOutline } from '@vicons/ionicons5'
+import {
+  getComicBookDetail, getComicChapters,
+  useComicBookshelfStore, useComicHistoryStore,
+  type ComicBook, type ComicChapter,
+} from '@zplayer/shared/comic'
+import { scheduleDataSync } from '@/utils/webdav'
+
+const route = useRoute()
+const router = useRouter()
+const message = useMessage()
+const bookshelfStore = useComicBookshelfStore()
+const historyStore = useComicHistoryStore()
+
+const site = String(route.query.site || '')
+const bookId = String(route.query.bookId || '')
+const routeTitle = String(route.query.title || '')
+const routeAuthors = String(route.query.authors || '')
+
+const book = ref<ComicBook | null>(null)
+const loading = ref(true)
+const activeGroupId = ref('')
+const chapters = ref<ComicChapter[]>([])
+const loadingChapters = ref(false)
+const chapterPage = ref(1)
+
+const groups = computed(() => {
+  const g = book.value?.groups || []
+  return g.length ? g : [{ id: 'default', name: '默认', chapterCount: 0 }]
+})
+
+const activeGroup = computed(() => groups.value.find(g => g.id === activeGroupId.value) || groups.value[0])
+const canLoadMore = computed(() => {
+  const count = activeGroup.value?.chapterCount ?? 0
+  return count > chapters.value.length
+})
+const isShelf = computed(() => bookshelfStore.isBookmarked(site, bookId))
+const lastReadChapterId = computed(() => historyStore.getLastChapter(site, bookId)?.chapterId || '')
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await getComicBookDetail(site, bookId)
+    book.value = data
+    const first = groups.value[0]
+    if (first && !activeGroupId.value) activeGroupId.value = first.id
+    await loadChapters()
+  }
+  catch (e: any) {
+    message.error(`加载漫画详情失败：${e?.message || e}`)
+  }
+  finally {
+    loading.value = false
+  }
+}
+
+async function loadChapters(append = false) {
+  if (!activeGroupId.value) return
+  loadingChapters.value = true
+  try {
+    const page = append ? chapterPage.value + 1 : 1
+    const list = await getComicChapters(site, bookId, activeGroupId.value, page)
+    if (append) chapters.value.push(...list)
+    else chapters.value = list
+    chapterPage.value = page
+  }
+  catch (e) {
+    console.error('[Comic] 章节加载失败:', e)
+    if (!append) chapters.value = []
+  }
+  finally {
+    loadingChapters.value = false
+  }
+}
+
+function onGroupChange(key: string | number) {
+  activeGroupId.value = String(key)
+  chapters.value = []
+  chapterPage.value = 1
+  loadChapters()
+}
+
+function goReader(chapterId: string) {
+  const b = book.value
+  router.push({
+    path: '/comic/reader',
+    query: {
+      site,
+      bookId,
+      chapterId,
+      title: b?.title || routeTitle,
+      authors: b?.authors?.join(' / ') || routeAuthors,
+      groupId: activeGroupId.value,
+    },
+  })
+}
+
+async function startRead() {
+  const last = historyStore.getLastChapter(site, bookId)
+  if (last?.chapterId) {
+    goReader(last.chapterId)
+    return
+  }
+  if (!chapters.value.length) await loadChapters()
+  const first = chapters.value[0]
+  if (first) goReader(first.id)
+  else message.warning('暂无章节')
+}
+
+function toggleShelf() {
+  if (!book.value) return
+  bookshelfStore.toggleBookmark({
+    site,
+    bookId,
+    title: book.value.title,
+    authors: book.value.authors,
+    description: book.value.description,
+    coverUrl: book.value.coverUrl,
+    lastChapter: book.value.lastChapter,
+    sourceUrl: book.value.sourceUrl,
+  })
+  scheduleDataSync()
+}
+
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push('/comic')
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="detail-page">
+    <div class="nav-bar">
+      <button class="nav-back" @click="goBack">
+        <n-icon :component="ArrowBackOutline" size="20" />
+      </button>
+    </div>
+
+    <template v-if="loading">
+      <div class="hero">
+        <div class="hero-content">
+          <div class="nv-skel hero-cover" style="border-radius: var(--radius-lg);" />
+          <div class="hero-info">
+            <div class="nv-skel nv-skel-title" style="width: 45%; margin-bottom: 12px;" />
+            <div class="nv-skel nv-skel-text" style="width: 25%; margin-bottom: 16px;" />
+            <div class="nv-skel nv-skel-text" style="width: 100%; margin-bottom: 6px;" />
+            <div class="nv-skel nv-skel-text" style="width: 70%;" />
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="book">
+      <div class="hero">
+        <div class="hero-bg" :style="book.coverUrl ? { backgroundImage: `url(${book.coverUrl})` } : {}" />
+        <div class="hero-overlay" />
+        <div class="hero-content">
+          <div class="hero-cover">
+            <img v-if="book.coverUrl" :src="book.coverUrl" :alt="book.title" />
+            <div v-else class="hero-cover-ph">漫</div>
+          </div>
+          <div class="hero-info">
+            <h1 class="hero-title">{{ book.title }}</h1>
+            <div class="hero-author">{{ book.authors?.join(' / ') || '未知作者' }}</div>
+            <div class="hero-meta">
+              <span v-if="book.status" class="meta-badge">{{ book.status }}</span>
+              <span v-if="book.region" class="meta-badge">{{ book.region }}</span>
+              <span v-for="t in book.tags" :key="t" class="meta-badge meta-badge--tag">{{ t }}</span>
+            </div>
+            <div class="hero-actions">
+              <n-button type="primary" @click="startRead">
+                <template #icon><n-icon :component="PlayCircleOutline" /></template>
+                开始阅读
+              </n-button>
+              <n-button @click="toggleShelf">
+                <template #icon><n-icon :component="isShelf ? CheckmarkOutline : AddOutline" /></template>
+                {{ isShelf ? '已在书架' : '加入书架' }}
+              </n-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="book.description" class="desc-section">
+        <p class="desc-text">{{ book.description }}</p>
+      </div>
+
+      <div class="chapters-section">
+        <div class="section-header">
+          <h2 class="section-title">章节</h2>
+          <span class="section-count">{{ chapters.length }} / {{ activeGroup?.chapterCount || 0 }} 话</span>
+        </div>
+        <n-tabs v-if="groups.length > 1" type="line" :value="activeGroupId" @update:value="onGroupChange">
+          <n-tab v-for="g in groups" :key="g.id" :name="g.id" :label="g.name" />
+        </n-tabs>
+
+        <n-spin :show="loadingChapters">
+          <template v-if="chapters.length">
+            <div class="chapter-grid">
+              <button
+                v-for="c in chapters"
+                :key="c.id"
+                class="chapter-cell"
+                :class="{ 'chapter-cell--current': c.id === lastReadChapterId }"
+                @click="goReader(c.id)"
+              >
+                <span class="chapter-cell-text">{{ c.title }}</span>
+              </button>
+            </div>
+            <button v-if="canLoadMore" class="load-more" :disabled="loadingChapters" @click="loadChapters(true)">
+              加载更多章节
+            </button>
+          </template>
+          <n-empty v-else-if="!loadingChapters" description="暂无章节" class="empty" />
+        </n-spin>
+      </div>
+    </template>
+
+    <n-empty v-else description="加载失败" class="empty" />
+  </div>
+</template>
+
+<style scoped>
+.detail-page { position: relative; min-height: 100%; padding-bottom: 40px; }
+
+.nav-bar { padding: 16px 24px 0; }
+.nav-back {
+  width: 36px; height: 36px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
+}
+.nav-back:hover { color: var(--text-primary); border-color: var(--border-hover); }
+
+.hero {
+  position: relative; overflow: hidden;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  margin: 8px 24px 0;
+}
+.hero-bg {
+  position: absolute; inset: 0;
+  background-size: cover; background-position: center 30%;
+  filter: blur(40px) brightness(0.4); transform: scale(1.3);
+}
+.hero-overlay {
+  position: absolute; inset: 0;
+  background: linear-gradient(to bottom,
+    rgba(12,14,18,0.7) 0%, rgba(12,14,18,0.85) 60%, rgba(12,14,18,0.95) 100%);
+}
+.hero-content {
+  position: relative; z-index: 1;
+  display: flex; gap: 28px; padding: 48px 32px 32px;
+}
+.hero-cover {
+  width: 150px; height: 225px; flex-shrink: 0;
+  border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-lg);
+}
+.hero-cover img { width: 100%; height: 100%; object-fit: cover; }
+.hero-cover-ph {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--bg-elevated), var(--bg-hover));
+  font-size: 42px; font-weight: 800; color: var(--accent); font-family: var(--font-display);
+}
+.hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+.hero-title {
+  font-family: var(--font-display); font-size: 28px; font-weight: 800; line-height: 1.2;
+  color: var(--text-primary); margin-bottom: 8px;
+}
+.hero-author { font-size: 14px; color: var(--text-secondary); margin-bottom: 12px; }
+.hero-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+.meta-badge {
+  font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  background: var(--accent-bg); color: var(--accent); font-weight: 500;
+}
+.meta-badge--tag { background: var(--bg-elevated); color: var(--text-secondary); }
+.hero-actions { display: flex; gap: 10px; }
+
+.desc-section { padding: 20px 56px 0; }
+.desc-text { font-size: 14px; line-height: 1.75; color: var(--text-secondary); white-space: pre-line; }
+
+.chapters-section { padding: 24px 56px 0; }
+.section-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; }
+.section-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.section-count { font-size: 13px; color: var(--text-muted); }
+.chapter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.chapter-cell {
+  padding: 10px 14px; text-align: left; font-size: 13px;
+  color: var(--text-secondary); background: transparent;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  cursor: pointer; transition: all 0.12s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chapter-cell:hover { background: var(--bg-elevated); color: var(--text-primary); }
+.chapter-cell--current { background: var(--accent-bg); color: var(--accent); border-color: rgba(255,255,255,0.06); }
+.chapter-cell-text { pointer-events: none; }
+.load-more {
+  margin-top: 16px; font-size: 13px; color: var(--accent);
+  background: none; border: none; cursor: pointer;
+}
+.load-more:hover { text-decoration: underline; }
+.load-more:disabled { opacity: 0.4; cursor: not-allowed; }
+.empty { padding: 40px 0; }
+</style>
