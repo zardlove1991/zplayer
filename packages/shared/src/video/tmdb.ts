@@ -38,6 +38,8 @@ export interface TmdbCastMember {
   bio?: string
   birthday?: string
   placeOfBirth?: string
+  /** 命中的本地演员名（CMS 中文名），站内搜索优先使用 */
+  localName?: string
 }
 
 export interface TmdbSearchResult {
@@ -123,16 +125,21 @@ function tmdbNameVariants(raw: string): string[] {
  */
 export function matchTmdbCast(localNames: string[], cast: TmdbCastMember[]): TmdbCastMember[] {
   const locals = localNames
-    .map(n => tmdbNormName(n))
-    .filter(n => n.length > 0)
+    .map(n => ({ raw: n, norm: tmdbNormName(n) }))
+    .filter(x => x.norm.length > 0)
   if (!locals.length)
     return cast.slice(0, 12)
-  const hit = cast.filter((c) => {
-    const variants = tmdbNameVariants(c.name)
-    if (!variants.length)
-      return false
-    return variants.some(nc => locals.includes(nc) || locals.some(l => l.length >= 2 && (nc.includes(l) || l.includes(nc))))
-  })
+  const hit = cast
+    .map((c): TmdbCastMember | null => {
+      const variants = tmdbNameVariants(c.name)
+      if (!variants.length)
+        return null
+      const local = locals.find(l => variants.some(nc => l.norm === nc || (l.norm.length >= 2 && (nc.includes(l.norm) || l.norm.includes(nc)))))
+      if (!local)
+        return null
+      return { ...c, localName: local.raw }
+    })
+    .filter((x): x is TmdbCastMember => x !== null)
   if (hit.length)
     return hit
   return cast.slice(0, 12)

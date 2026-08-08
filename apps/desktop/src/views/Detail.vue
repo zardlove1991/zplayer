@@ -498,7 +498,7 @@ onMounted(loadDetail)
           <p v-if="selectedTmdbActor?.character" class="tmdb-modal-char">饰演 {{ selectedTmdbActor.character }}</p>
           <p class="tmdb-modal-bio">{{ selectedTmdbActor?.bio || '暂无简介' }}</p>
           <div class="tmdb-modal-actions">
-            <n-button size="small" @click="searchActor(selectedTmdbActor?.name || '')">站内搜索</n-button>
+            <n-button size="small" @click="searchActor(selectedTmdbActor?.localName || selectedTmdbActor?.name || '')">站内搜索</n-button>
             <n-button size="small" type="primary" @click="selectedTmdbActor = null">关闭</n-button>
           </div>
         </div>

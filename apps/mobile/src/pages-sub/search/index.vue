@@ -44,6 +44,28 @@ function onSearch() {
 function goBack() {
   uni.navigateBack()
 }
+
+let pendingKeyword = ''
+
+onLoad((options) => {
+  const q = options?.keyword
+  if (q) {
+    keyword.value = q
+    pendingKeyword = q
+  }
+})
+
+// z-paging 挂载完成后才触发首次搜索（onLoad 里 nextTick 可能太早，导致带参数跳转不自动搜索）
+onReady(() => {
+  if (!pendingKeyword)
+    return
+  const q = pendingKeyword
+  pendingKeyword = ''
+  setTimeout(() => {
+    if (keyword.value === q && pagingRef.value)
+      pagingRef.value.reload()
+  }, 50)
+})
 </script>
 
 <template>

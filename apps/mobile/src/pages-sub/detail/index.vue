@@ -608,7 +608,7 @@ async function onDownloadSelected() {
         <text v-if="selectedTmdbActor.character" class="tmdb-modal-char">{{ selectedTmdbActor.character }}</text>
         <text class="tmdb-modal-bio">{{ selectedTmdbActor.bio || '暂无简介' }}</text>
         <view class="tmdb-modal-actions">
-          <wd-button plain size="small" @click="searchActor(selectedTmdbActor.name)">站内搜索</wd-button>
+          <wd-button plain size="small" @click="searchActor(selectedTmdbActor.localName || selectedTmdbActor.name)">站内搜索</wd-button>
           <wd-button type="primary" size="small" @click="selectedTmdbActor = null">关闭</wd-button>
         </view>
       </view>

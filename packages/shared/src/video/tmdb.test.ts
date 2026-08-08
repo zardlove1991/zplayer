@@ -75,6 +75,14 @@ describe('matchTmdbCast', () => {
     expect(hit.map(c => c.id)).toEqual([1, 2, 3, 4])
   })
 
+  it('命中时附带本地中文名 localName，供站内搜索使用', () => {
+    const hit = matchTmdbCast(['张译'], cast)
+    expect(hit[0].id).toBe(1)
+    expect(hit[0].localName).toBe('张译')
+    const noHit = matchTmdbCast(['不存在的人'], cast)
+    expect(noHit[0].localName).toBeUndefined()
+  })
+
   it('部分匹配只返回命中的', () => {
     const hit = matchTmdbCast(['张译', '路人甲'], cast)
     expect(hit.map(c => c.id)).toEqual([1])
