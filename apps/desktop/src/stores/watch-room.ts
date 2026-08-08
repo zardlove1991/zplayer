@@ -215,6 +215,14 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
       }
     })
 
+    // 房主离开后服务端会把房主转移给最早加入的成员
+    sock.on('room:owner-changed', (data: { ownerId: string; ownerName: string }) => {
+      if (!currentRoom.value) return
+      currentRoom.value = { ...currentRoom.value, ownerId: data.ownerId, ownerName: data.ownerName }
+      isOwner.value = data.ownerId === sock.id
+      members.value = members.value.map((m) => ({ ...m, isOwner: m.id === data.ownerId }))
+    })
+
     sock.on('room:deleted', () => {
       clearLocalRoomState()
       clearStoredRoomInfo()

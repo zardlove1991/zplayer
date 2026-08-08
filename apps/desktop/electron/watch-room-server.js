@@ -78,7 +78,7 @@ class WatchRoomServer {
 
           this.rooms.set(roomId, room)
           this.members.set(roomId, new Map([[userId, member]]))
-          this.socketToRoom.set(socket.id, { roomId, userId, userName: data.userName, isOwner: true })
+          this.socketToRoom.set(socket.id, { roomId, userId, userName, isOwner: true })
           socket.join(roomId)
           callback({ success: true, room })
         }
@@ -132,7 +132,7 @@ class WatchRoomServer {
           socket.to(roomId).emit('room:member-joined', member)
 
           const members = Array.from(roomMembers?.values() || [])
-          callback({ success: true, room, members })
+          callback({ success: true, room: this.sanitizeRoom(room), members })
         }
         catch (error) {
           console.error('[WatchRoom] Error joining room:', error)
@@ -145,7 +145,9 @@ class WatchRoomServer {
 
       // 获取房间列表（只返回公开房间）
       socket.on('room:list', (callback) => {
-        const publicRooms = Array.from(this.rooms.values()).filter((room) => room.isPublic)
+        const publicRooms = Array.from(this.rooms.values())
+          .filter((room) => room.isPublic)
+          .map((room) => this.sanitizeRoom(room))
         callback(publicRooms)
       })
 
@@ -165,7 +167,7 @@ class WatchRoomServer {
       // 播放进度跳转（任意成员）
       socket.on('play:seek', (currentTime) => {
         const roomInfo = this.socketToRoom.get(socket.id)
-        if (!roomInfo) return
+        if (!roomInfo || typeof currentTime !== 'number' || !Number.isFinite(currentTime)) return
         socket.to(roomInfo.roomId).emit('play:seek', currentTime)
       })
 
@@ -286,6 +288,21 @@ class WatchRoomServer {
       const room = this.rooms.get(roomId)
       if (room) {
         room.memberCount = roomMembers.size
+        if (isOwner && roomMembers.size > 0) {
+          // 房主离开：转移给最早加入的成员，避免房间无主
+          const nextOwner = Array.from(roomMembers.values())[0]
+          nextOwner.isOwner = true
+          roomMembers.set(nextOwner.id, nextOwner)
+          room.ownerId = nextOwner.id
+          room.ownerName = nextOwner.name
+          room.lastOwnerHeartbeat = Date.now()
+          const nextOwnerInfo = this.socketToRoom.get(nextOwner.id)
+          if (nextOwnerInfo) nextOwnerInfo.isOwner = true
+          this.io.to(roomId).emit('room:owner-changed', {
+            ownerId: nextOwner.id,
+            ownerName: nextOwner.name,
+          })
+        }
         this.rooms.set(roomId, room)
       }
       socket.to(roomId).emit('room:member-left', userId)
@@ -324,6 +341,24 @@ class WatchRoomServer {
         }
       })
     }, 10_000)
+  }
+
+  /** 对外返回的房间对象：剔除 ownerToken / 真实密码 / 内部心跳时间戳，防止权限泄漏 */
+  sanitizeRoom(room) {
+    if (!room) return null
+    return {
+      id: room.id,
+      name: room.name,
+      description: room.description,
+      password: room.password ? '********' : undefined,
+      isPublic: room.isPublic,
+      roomType: room.roomType,
+      ownerId: room.ownerId,
+      ownerName: room.ownerName,
+      memberCount: room.memberCount,
+      currentState: room.currentState,
+      createdAt: room.createdAt,
+    }
   }
 
   generateRoomId() {

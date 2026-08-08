@@ -136,6 +136,7 @@ class WatchRoomSocketManager {
       this.socket = null
     }
     this.connectionPromise = null
+    this.config = null
   }
 
   getSocket(): WatchRoomSocket | null {
@@ -188,9 +189,11 @@ class WatchRoomSocketManager {
       if (!this.socket?.connected) return
       const now = Date.now()
       if (now - this.lastHeartbeatResponse > 15_000) {
-        console.warn('[WatchRoom] Heartbeat timeout, waiting for auto-reconnect')
-        // 不主动断开，交给 Socket.IO 自动重连；重置时间戳避免重复告警
+        console.warn('[WatchRoom] Heartbeat timeout, forcing reconnect')
+        // 主动关闭底层传输，触发 Socket.IO 自动重连（reconnection: true）；
+        // 仅等待的话，服务器假死但 TCP 未断时永远不会触发重连
         this.lastHeartbeatResponse = now
+        this.socket?.io.engine.close()
       }
     }, 3000)
   }

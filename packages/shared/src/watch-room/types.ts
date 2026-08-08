@@ -73,6 +73,7 @@ export interface ServerToClientEvents {
   'room:list': (rooms: Room[]) => void
   'room:member-joined': (member: Member) => void
   'room:member-left': (userId: string) => void
+  'room:owner-changed': (data: { ownerId: string; ownerName: string }) => void
   'room:deleted': () => void
   'play:update': (state: PlayState) => void
   'play:seek': (currentTime: number) => void
