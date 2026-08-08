@@ -107,6 +107,24 @@ describe('fetchLyricsWithFallback', () => {
     await fetchLyricsWithFallback(song, true)
     expect(vi.mocked(qq.search)).toHaveBeenCalledTimes(2)
   })
+  it('原源空 + 兜底命中：第二次调用仍返回兜底歌词（负缓存不遮挡）', async () => {
+    clearLyricCache()
+    const netease = fakeAdapter('netease', '')
+    const qq = fakeAdapter('qq', '[00:00.00]QQ歌词', [
+      mk({ id: 'qq1', title: '晴天', artist: '周杰伦', duration: 260, source: 'qq' }),
+    ])
+    mockGetMusicAdapter.mockImplementation((src) => {
+      if (src === 'netease') return netease
+      if (src === 'qq') return qq
+      return fakeAdapter(src)
+    })
+    const song = mk({ id: '1', title: '晴天', artist: '周杰伦', source: 'netease', duration: 270 })
+    expect(await fetchLyricsWithFallback(song)).toContain('QQ歌词')
+    expect(await fetchLyricsWithFallback(song)).toContain('QQ歌词')
+    // 兜底结果走 fallbackKey 缓存，不重复搜索；原源负缓存避免重复打原源接口
+    expect(vi.mocked(qq.search)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(netease.getLyrics)).toHaveBeenCalledTimes(1)
+  })
 
   it('无标题/合集项不跨源搜索', async () => {
     clearLyricCache()

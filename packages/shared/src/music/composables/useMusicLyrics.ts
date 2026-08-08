@@ -82,20 +82,28 @@ export async function fetchLyricsWithFallback(song: MusicSong | null | undefined
 
   // 1. 原源直取（含缓存）
   const primaryKey = `src:${song.source}:${song.id}`
+  // 原源正结果缓存命中直接返回；负缓存（''）标记跳过原源请求但不 return——
+  // 否则「原源空 + 兜底命中」时第二次调用会被负缓存挡住，兜底歌词丢失（显示「暂无歌词」）
+  let primarySkipped = false
   if (!force) {
     const cachedPrimary = lyricCacheGet(primaryKey)
-    if (cachedPrimary !== undefined) return cachedPrimary
+    if (cachedPrimary !== undefined) {
+      if (cachedPrimary !== '') return cachedPrimary
+      primarySkipped = true
+    }
   }
 
   let lrc = ''
-  try {
-    lrc = (await getMusicAdapter(song.source)?.getLyrics(song.id)) || ''
+  if (!primarySkipped) {
+    try {
+      lrc = (await getMusicAdapter(song.source)?.getLyrics(song.id)) || ''
+    }
+    catch {
+      lrc = ''
+    }
+    lyricCacheSet(primaryKey, lrc)
+    if (lrc.trim()) return lrc
   }
-  catch {
-    lrc = ''
-  }
-  lyricCacheSet(primaryKey, lrc)
-  if (lrc.trim()) return lrc
 
   // 合集项/无标题不适合跨源搜索（标题太宽泛，命中无意义）
   if (song.isCollection || !song.title) return ''
