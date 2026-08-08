@@ -69,64 +69,70 @@ function handleSiteSelect(key: string | number) {
       <span class="brand-name font-display">ZPlayer</span>
     </div>
 
-    <!-- 导航 -->
-    <nav class="nav">
-      <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
-        <span class="nav-icon">{{ item.icon }}</span>
-        <span class="nav-label">{{ item.label }}</span>
-      </RouterLink>
-    </nav>
+    <!-- 可滚动导航区：窗口过矮时内部滚动，底部设置/换源固定 -->
+    <div class="sidebar-scroll">
+      <!-- 导航 -->
+      <nav class="nav">
+        <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
+          <span class="nav-icon">{{ item.icon }}</span>
+          <span class="nav-label">{{ item.label }}</span>
+        </RouterLink>
+      </nav>
 
-    <!-- 音乐导航 -->
-    <div class="nav-group-label">音乐</div>
-    <nav class="nav">
-      <RouterLink v-for="item in musicNavItems" :key="item.path" :to="item.path" class="nav-item">
-        <span class="nav-icon">{{ item.icon }}</span>
-        <span class="nav-label">{{ item.label }}</span>
-      </RouterLink>
-    </nav>
+      <!-- 音乐导航 -->
+      <div class="nav-group-label">音乐</div>
+      <nav class="nav">
+        <RouterLink v-for="item in musicNavItems" :key="item.path" :to="item.path" class="nav-item">
+          <span class="nav-icon">{{ item.icon }}</span>
+          <span class="nav-label">{{ item.label }}</span>
+        </RouterLink>
+      </nav>
 
-    <!-- 漫画导航 -->
-    <div class="nav-group-label">漫画</div>
-    <nav class="nav">
-      <RouterLink v-for="item in comicNavItems" :key="item.path" :to="item.path" class="nav-item">
-        <span class="nav-icon">{{ item.icon }}</span>
-        <span class="nav-label">{{ item.label }}</span>
-      </RouterLink>
-    </nav>
-    <!-- 小说导航 -->
-    <div class="nav-group-label">小说</div>
-    <nav class="nav">
-      <RouterLink v-for="item in novelNavItems" :key="item.path" :to="item.path" class="nav-item">
-        <span class="nav-icon">{{ item.icon }}</span>
-        <span class="nav-label">{{ item.label }}</span>
-      </RouterLink>
-    </nav>
+      <!-- 漫画导航 -->
+      <div class="nav-group-label">漫画</div>
+      <nav class="nav">
+        <RouterLink v-for="item in comicNavItems" :key="item.path" :to="item.path" class="nav-item">
+          <span class="nav-icon">{{ item.icon }}</span>
+          <span class="nav-label">{{ item.label }}</span>
+        </RouterLink>
+      </nav>
 
-    <!-- 设置（固定底部） -->
-    <div class="settings-bottom">
-      <RouterLink to="/settings" class="nav-item">
-        <span class="nav-icon">⚙</span>
-        <span class="nav-label">设置</span>
-      </RouterLink>
+      <!-- 小说导航 -->
+      <div class="nav-group-label">小说</div>
+      <nav class="nav">
+        <RouterLink v-for="item in novelNavItems" :key="item.path" :to="item.path" class="nav-item">
+          <span class="nav-icon">{{ item.icon }}</span>
+          <span class="nav-label">{{ item.label }}</span>
+        </RouterLink>
+      </nav>
     </div>
 
-    <!-- 当前源 / 换源 -->
-    <div class="source-footer">
-      <!-- 无源：引导添加 -->
-      <div v-if="!siteStore.currentSite" class="source-card source-card--add" @click="router.push('/sources')">
-        <span class="source-add">+</span>
-        <span class="source-name source-name--add">添加 CMS 源</span>
+    <!-- 固定底部：设置 + 当前源/换源 -->
+    <div class="sidebar-footer">
+      <div class="settings-bottom">
+        <RouterLink to="/settings" class="nav-item">
+          <span class="nav-icon">⚙</span>
+          <span class="nav-label">设置</span>
+        </RouterLink>
       </div>
 
-      <!-- 有源：hover 弹出换源下拉 -->
-      <n-dropdown v-else trigger="hover" :options="siteOptions" placement="top" @select="handleSiteSelect">
-        <div class="source-card source-card--switch">
-          <span class="source-dot"></span>
-          <span class="source-name">{{ siteStore.currentSite.name }}</span>
-          <svg width="12" height="12" viewBox="0 0 16 16" class="source-chevron"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <!-- 当前源 / 换源 -->
+      <div class="source-footer">
+        <!-- 无源：引导添加 -->
+        <div v-if="!siteStore.currentSite" class="source-card source-card--add" @click="router.push('/sources')">
+          <span class="source-add">+</span>
+          <span class="source-name source-name--add">添加 CMS 源</span>
         </div>
-      </n-dropdown>
+
+        <!-- 有源：hover 弹出换源下拉 -->
+        <n-dropdown v-else trigger="hover" :options="siteOptions" placement="top" @select="handleSiteSelect">
+          <div class="source-card source-card--switch">
+            <span class="source-dot"></span>
+            <span class="source-name">{{ siteStore.currentSite.name }}</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" class="source-chevron"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </n-dropdown>
+      </div>
     </div>
   </aside>
 </template>
@@ -137,9 +143,23 @@ function handleSiteSelect(key: string | number) {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  min-height: 0;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
   padding: 14px 10px;
+}
+
+/* === 滚动导航区：窗口过矮时内部滚动，底部设置/换源固定 === */
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* === 固定底部：设置 + 当前源 === */
+.sidebar-footer {
+  flex-shrink: 0;
 }
 
 /* === 品牌 === */
@@ -226,7 +246,6 @@ function handleSiteSelect(key: string | number) {
 
 /* === 当前源 === */
 .settings-bottom {
-  margin-top: auto;
   padding-top: 8px;
 }
 .source-footer {
