@@ -37,6 +37,20 @@ const coverStyle = computed(() => {
 
 const parsedLyrics = computed(() => parseLyrics(musicStore.lyricText))
 
+/** 全屏打开时歌词为空 → 自动多源获取（走 10 分钟缓存；手动点击才 force） */
+const lyricLoading = ref(false)
+onShow(() => {
+  if (!parsedLyrics.value.length && musicStore.currentSong) {
+    lyricLoading.value = true
+    refreshLyrics().finally(() => { lyricLoading.value = false })
+  }
+})
+
+function onRetryLyrics() {
+  if (lyricLoading.value) return
+  refreshLyrics(true)
+}
+
 const activeLyricIdx = computed(() => findActiveLyricIndex(parsedLyrics.value, musicStore.currentTime))
 
 const activeLyricId = computed(() => activeLyricIdx.value < 0 ? '' : `lyric-${activeLyricIdx.value}`)
@@ -130,9 +144,9 @@ function goBack() {
       <swiper-item>
         <scroll-view scroll-y class="lyrics-scroll" :scroll-into-view="activeLyricId" scroll-with-animation>
           <view class="lyrics-pad-top" />
-          <view v-if="!parsedLyrics.length" class="lyrics-empty" @tap="refreshLyrics">
-            <text class="lyrics-empty-text">暂无歌词</text>
-            <text class="lyrics-retry-text">点击重新获取</text>
+          <view v-if="!parsedLyrics.length" class="lyrics-empty" @tap="onRetryLyrics">
+            <text class="lyrics-empty-text">{{ lyricLoading ? '正在获取歌词…' : '暂无歌词' }}</text>
+            <text v-if="!lyricLoading" class="lyrics-retry-text">点击重新获取</text>
           </view>
           <view
             v-for="(line, idx) in parsedLyrics"

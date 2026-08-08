@@ -63,6 +63,28 @@ function lyricCacheSet(key: string, lrc: string): void {
 /** 清空歌词缓存（测试 / 手动重试时使用）。 */
 export function clearLyricCache(): void {
   lyricCache.clear()
+  lyricInFlight.clear()
+}
+
+// 进行中的歌词请求（按 source:id 去重，避免并发重复搜索）
+const lyricInFlight = new Map<string, Promise<string>>()
+
+/**
+ * 多源歌词获取（带跨源兜底）——对外入口。
+ *
+ * 同一首歌的并发调用共享同一个进行中的请求（in-flight 去重），
+ * 避免「播放中自动获取」与「全屏打开自动获取」同时触发重复搜索。
+ */
+export function fetchLyricsWithFallback(song: MusicSong | null | undefined, force = false): Promise<string> {
+  if (!song) return Promise.resolve('')
+  const key = `${song.source}:${song.id}`
+  const pending = lyricInFlight.get(key)
+  if (pending) return pending
+  const p = doFetchLyrics(song, force).finally(() => {
+    lyricInFlight.delete(key)
+  })
+  lyricInFlight.set(key, p)
+  return p
 }
 
 /**
@@ -77,8 +99,7 @@ export function clearLyricCache(): void {
  * 结果带 10 分钟 TTL 缓存：同一首歌重复播放不会重复打搜索接口。
  * force=true 时跳过缓存直接重新拉取（「点击重新获取」手动重试用）。
  */
-export async function fetchLyricsWithFallback(song: MusicSong | null | undefined, force = false): Promise<string> {
-  if (!song) return ''
+async function doFetchLyrics(song: MusicSong, force: boolean): Promise<string> {
 
   // 1. 原源直取（含缓存）
   const primaryKey = `src:${song.source}:${song.id}`

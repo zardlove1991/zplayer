@@ -126,6 +126,22 @@ describe('fetchLyricsWithFallback', () => {
     expect(vi.mocked(netease.getLyrics)).toHaveBeenCalledTimes(1)
   })
 
+  it('in-flight 去重：并发调用共享同一个请求，只打一次接口', async () => {
+    clearLyricCache()
+    let resolveLyric!: (v: string) => void
+    const gate = new Promise<string>((r) => { resolveLyric = r })
+    const netease = fakeAdapter('netease')
+    vi.mocked(netease.getLyrics).mockReturnValue(gate)
+    mockGetMusicAdapter.mockReturnValue(netease)
+    const song = mk({ id: '1', title: '晴天', artist: '周杰伦' })
+    const p1 = fetchLyricsWithFallback(song)
+    const p2 = fetchLyricsWithFallback(song)
+    resolveLyric('[00:01.00]x')
+    expect(await p1).toContain('x')
+    expect(await p2).toContain('x')
+    expect(vi.mocked(netease.getLyrics)).toHaveBeenCalledTimes(1)
+  })
+
   it('无标题/合集项不跨源搜索', async () => {
     clearLyricCache()
     const ad = fakeAdapter('netease', '')

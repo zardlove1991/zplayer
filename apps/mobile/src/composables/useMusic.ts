@@ -331,12 +331,16 @@ export function useMusic() {
     return results.flat()
   }
 
-  /** 重新拉取当前歌曲歌词（多源兜底），全屏播放器空态手动重试用 */
-  async function refreshLyrics(): Promise<void> {
+  /**
+   * 重新拉取当前歌曲歌词（多源兜底）。
+   * force=true 跳过缓存（手动「点击重新获取」用）；
+   * 默认 false 走 10 分钟缓存（全屏打开自动获取用，避免重复打搜索接口）。
+   */
+  async function refreshLyrics(force = false): Promise<void> {
     const song = musicStore.currentSong
     if (!song) return
     try {
-      const lyric = await fetchLyricsWithFallback(song, true)
+      const lyric = await fetchLyricsWithFallback(song, force)
       musicStore.setLyric(lyric)
     }
     catch {}

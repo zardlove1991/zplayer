@@ -19,6 +19,7 @@ const progressRef = ref<HTMLElement | null>(null)
 const isDragging = ref(false)
 const albumColor = ref('#c8a87c')
 const coverVisible = ref(false)
+const lyricLoading = ref(false)
 
 // ── 计算属性 ──
 const isFav = computed(() => {
@@ -40,9 +41,18 @@ const progressPct = computed(() =>
 
 // ── 歌词空态手动重试（多源兜底后仍无歌词时点击再试）──
 function retryLyrics() {
+  if (lyricLoading.value) return
   const s = musicStore.currentSong
   if (s) player.loadLyrics(s)
 }
+
+// ── 全屏打开时歌词为空 → 自动多源获取（走 10 分钟缓存；手动点击才 force）──
+watch(show, (v) => {
+  if (v && !lyrics.value.length && musicStore.currentSong) {
+    lyricLoading.value = true
+    player.loadLyrics(musicStore.currentSong, false).finally(() => { lyricLoading.value = false })
+  }
+}, { immediate: true })
 
 // ── 封面取色 ──
 function extractColor(url: string) {
@@ -179,8 +189,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
             <!-- 歌词 -->
             <div class="room-lyric-box" ref="lyricsRef">
-              <div v-if="!lyrics.length" class="room-lyric-empty" :class="{ clickable: hasSong }" @click="retryLyrics">
-                {{ hasSong ? '暂无歌词 · 点击重新获取' : '' }}
+              <div v-if="!lyrics.length" class="room-lyric-empty" :class="{ clickable: hasSong && !lyricLoading }" @click="retryLyrics">
+                {{ hasSong ? (lyricLoading ? '正在获取歌词…' : '暂无歌词 · 点击重新获取') : '' }}
               </div>
               <p
                 v-for="(line, i) in lyrics"

@@ -193,9 +193,9 @@ function createPlayer() {
     }
   }
 
-  async function loadLyrics(song: MusicSong) {
+  async function loadLyrics(song: MusicSong, force = true) {
     try {
-      const lyric = await fetchLyricsWithFallback(song, true)
+      const lyric = await fetchLyricsWithFallback(song, force)
       musicStore.lyricText = lyric
     }
     catch {
