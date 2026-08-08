@@ -32,7 +32,7 @@ function isValidPlayState(state) {
   return state && typeof state === 'object'
     && state.type === 'play'
     && typeof state.url === 'string' && state.url.length > 0 && state.url.length <= MAX_STATE_URL
-    && typeof state.currentTime === 'number' && Number.isFinite(state.currentTime)
+    && typeof state.currentTime === 'number' && Number.isFinite(state.currentTime) && state.currentTime >= 0
     && typeof state.videoId === 'string' && state.videoId.length <= 512
     && typeof state.videoName === 'string' && state.videoName.length <= 512
     && typeof state.source === 'string' && state.source.length <= 256
@@ -70,6 +70,7 @@ class WatchRoomServer {
 
       // 创建房间
       socket.on('room:create', (data, callback) => {
+        callback = typeof callback === 'function' ? callback : () => {}
         try {
           data = data && typeof data === 'object' ? data : {}
           const name = typeof data.name === 'string' ? data.name.trim() : ''
@@ -82,7 +83,9 @@ class WatchRoomServer {
           const isPublic = data.isPublic !== false
           const roomId = this.generateRoomId()
           const userId = socket.id
-          const ownerToken = this.generateRoomId()
+          const ownerToken = this.generateOwnerToken()
+          // 一个 socket 只允许在一个房间：创建前先离开旧房间，避免成员残留与双房广播
+          this.handleLeaveRoom(socket)
 
           const room = {
             id: roomId,
@@ -121,6 +124,7 @@ class WatchRoomServer {
 
       // 加入房间（带 ownerToken 可夺回房主）
       socket.on('room:join', (data, callback) => {
+        callback = typeof callback === 'function' ? callback : () => {}
         try {
           data = data && typeof data === 'object' ? data : {}
           const roomId = typeof data.roomId === 'string' ? data.roomId : ''
@@ -134,10 +138,15 @@ class WatchRoomServer {
             return callback({ success: false, error: '密码错误' })
           }
 
+          // 一个 socket 只允许在一个房间：加入前先离开旧房间（加入自身所在房间除外），
+          // 避免成员残留与双房广播
+          if (this.socketToRoom.get(socket.id)?.roomId !== roomId) this.handleLeaveRoom(socket)
+
           const userId = socket.id
           let isOwner = false
           if (ownerToken && ownerToken === room.ownerToken) {
             isOwner = true
+            room.ownerName = userName
             room.ownerId = userId
             room.lastOwnerHeartbeat = Date.now()
             this.rooms.set(roomId, room)
@@ -176,7 +185,14 @@ class WatchRoomServer {
           socket.to(roomId).emit('room:member-joined', member)
 
           const members = Array.from(roomMembers?.values() || [])
-          callback({ success: true, room: this.sanitizeRoom(room), members })
+          // 夺回房主时须把 ownerToken 返回给本人（否则客户端断线后无法再次夺回），
+          // 对其他成员仍走 sanitizeRoom 剔除
+          const sanitized = this.sanitizeRoom(room)
+          callback({
+            success: true,
+            room: isOwner ? { ...sanitized, ownerToken: room.ownerToken } : sanitized,
+            members,
+          })
         }
         catch (error) {
           console.error('[WatchRoom] Error joining room:', error)
@@ -189,6 +205,7 @@ class WatchRoomServer {
 
       // 获取房间列表（只返回公开房间）
       socket.on('room:list', (callback) => {
+        callback = typeof callback === 'function' ? callback : () => {}
         const publicRooms = Array.from(this.rooms.values())
           .filter((room) => room.isPublic)
           .map((room) => this.sanitizeRoom(room))
@@ -211,7 +228,8 @@ class WatchRoomServer {
       // 播放进度跳转（任意成员）
       socket.on('play:seek', (currentTime) => {
         const roomInfo = this.socketToRoom.get(socket.id)
-        if (!roomInfo || typeof currentTime !== 'number' || !Number.isFinite(currentTime)) return
+        if (!roomInfo || typeof currentTime !== 'number' || !Number.isFinite(currentTime)
+          || currentTime < 0 || currentTime > 24 * 60 * 60) return
         socket.to(roomInfo.roomId).emit('play:seek', currentTime)
       })
 
@@ -410,6 +428,11 @@ class WatchRoomServer {
 
   generateRoomId() {
     return Math.random().toString(36).substring(2, 8).toUpperCase()
+  }
+
+  /** 房主夺回凭证：需足够长且不可预测，避免被暴力猜测（房间号 6 位仅便于口头传播） */
+  generateOwnerToken() {
+    return crypto.randomBytes(16).toString('hex')
   }
 
   generateMessageId() {

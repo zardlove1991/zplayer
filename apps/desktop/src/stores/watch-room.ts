@@ -181,6 +181,10 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
   }
 
   function disconnect() {
+    if (rejoinTimer) {
+      clearTimeout(rejoinTimer)
+      rejoinTimer = null
+    }
     try {
       const sock = getSocket()
       if (sock?.connected) sock.emit('room:leave')
@@ -268,11 +272,14 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
   }
 
   // === 自动重进 ===
+  let rejoinTimer: ReturnType<typeof setTimeout> | null = null
   function scheduleRejoin(sock: WatchRoomSocket) {
     const info = getStoredRoomInfo()
     if (!info) return
-    // 等待连接稳定后 rejoin（300ms，参考 moon-tv-plus）
-    setTimeout(() => {
+    // 连接抖动时多次触发只保留最后一次，避免重复 join 广播
+    if (rejoinTimer) clearTimeout(rejoinTimer)
+    rejoinTimer = setTimeout(() => {
+      rejoinTimer = null
       if (!sock.connected) return
       sock.emit('room:join', {
         roomId: info.roomId,
@@ -284,6 +291,16 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
           currentRoom.value = res.room
           members.value = res.members
           isOwner.value = res.room.ownerId === sock.id
+          // 重进成功刷新本地存储：夺回房主后 ownerToken 需持久化，否则下次断线无法夺回
+          storeRoomInfo({
+            roomId: info.roomId,
+            roomName: info.roomName,
+            isOwner: isOwner.value,
+            userName: info.userName,
+            password: info.password,
+            ownerToken: isOwner.value ? res.room.ownerToken : undefined,
+            timestamp: Date.now(),
+          })
         }
         else {
           // 房间已不存在 / 密码失效：清理本地残留状态，避免显示"幻影房间"
@@ -376,6 +393,10 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
   }
 
   function leaveRoom() {
+    if (rejoinTimer) {
+      clearTimeout(rejoinTimer)
+      rejoinTimer = null
+    }
     const sock = getSocket()
     try {
       if (sock?.connected) sock.emit('room:leave')
@@ -431,7 +452,13 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
     const sock = getSocket()
     if (!sock?.connected) return
     sock.emit('state:clear', (res) => {
-      if (!res?.success) lastError.value = res?.error || '清除失败'
+      if (res?.success) {
+        // 服务端只广播给其他成员，房主本地需同步清空
+        if (currentRoom.value) currentRoom.value = { ...currentRoom.value, currentState: null }
+      }
+      else {
+        lastError.value = res?.error || '清除失败'
+      }
     })
   }
 
