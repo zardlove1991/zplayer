@@ -92,7 +92,7 @@ export function parseDoubanComments(raw: DoubanRawInterests): DoubanCommentsResu
     total,
     start,
     count,
-    hasMore: total > 0 ? start + comments.length < total : comments.length >= count,
+    hasMore: total > 0 ? start + count < total : comments.length >= count,
     comments,
   }
 }

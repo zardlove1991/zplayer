@@ -359,42 +359,56 @@ const doubanCommentsLoading = ref(false)
 const doubanCommentsError = ref('')
 const doubanCommentsStarted = ref(false)
 const doubanCommentsDone = ref(false)
+/** 下一页 start：用 raw start+count 而非已加载条数，避免空评论被过滤后翻页错位/重复 */
+const doubanCommentsNextStart = ref(0)
+/** 请求序号：详情切换后丢弃过期响应，避免旧评论覆盖新详情 */
+let doubanCommentsSeq = 0
 
 async function loadDoubanComments() {
   const id = doubanCommentsId.value
   if (!id || doubanCommentsLoading.value) return
+  const seq = ++doubanCommentsSeq
   doubanCommentsLoading.value = true
   doubanCommentsError.value = ''
   try {
-    const start = doubanComments.value.length
-    const res = await doubanGetComments(id, start, 20)
+    const res = await doubanGetComments(id, doubanCommentsNextStart.value, 20)
+    if (seq !== doubanCommentsSeq) return // 已切换详情，丢弃过期响应
     if (!res) throw new Error('豆瓣短评接口返回异常')
-    doubanComments.value = start === 0 ? res.comments : [...doubanComments.value, ...res.comments]
+    doubanComments.value = [...doubanComments.value, ...res.comments]
     doubanCommentsTotal.value = res.total
+    doubanCommentsNextStart.value = res.start + res.count
     if (!res.hasMore || !res.comments.length) doubanCommentsDone.value = true
   }
   catch (e: any) {
+    if (seq !== doubanCommentsSeq) return
     doubanCommentsError.value = e?.message || '豆瓣短评加载失败'
   }
   finally {
-    doubanCommentsLoading.value = false
+    if (seq === doubanCommentsSeq) doubanCommentsLoading.value = false
   }
 }
 
 function startDoubanComments() {
   doubanCommentsStarted.value = true
   doubanCommentsDone.value = false
+  doubanCommentsError.value = ''
   loadDoubanComments()
 }
 
+function markDoubanAvatarBroken(c: DoubanComment) {
+  c.user.avatar = ''
+}
+
 watch(doubanCommentsId, () => {
+  doubanCommentsSeq++
   doubanCommentsStarted.value = false
   doubanCommentsDone.value = false
+  doubanCommentsLoading.value = false
   doubanComments.value = []
   doubanCommentsTotal.value = 0
   doubanCommentsError.value = ''
+  doubanCommentsNextStart.value = 0
 })
-
 onMounted(() => {
   loadDetail()
   nextTick(bindCastWheel)
@@ -605,7 +619,7 @@ onBeforeUnmount(unbindCastWheel)
             </div>
             <div class="douban-comments-list">
               <div v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
-                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="c.user.avatar" alt="" loading="lazy" />
+                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="c.user.avatar" alt="" loading="lazy" @error="markDoubanAvatarBroken(c)" />
                 <span v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</span>
                 <div class="douban-comment-main">
                   <div class="douban-comment-head">
@@ -623,6 +637,7 @@ onBeforeUnmount(unbindCastWheel)
                 </div>
               </div>
             </div>
+            <div v-if="doubanCommentsDone && !doubanComments.length" class="douban-comments-empty">暂无短评</div>
             <div v-if="doubanCommentsError" class="douban-comments-error">
               <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
             </div>
@@ -1177,5 +1192,6 @@ onBeforeUnmount(unbindCastWheel)
 .douban-comment-foot { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-muted, #888); }
 .douban-comments-error { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 0; }
 .douban-comments-error-text { font-size: 12px; color: #c66; }
+.douban-comments-empty { padding: 12px 0; text-align: center; font-size: 12px; color: var(--text-muted, #888); }
 
 </style>

@@ -44,7 +44,8 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)themoviedb\.org$/,
   // 豆瓣移动端 API（m.douban.com rexxar）：渲染层 web fetch 不能设置 Referer（forbidden header），
   // API 校验 Referer 缺失直接 400；走主进程 Node fetch（zplayer:fetch）带 Referer 请求。
-  // 头像图床 doubanio.com 一并走主进程，避免渲染层 fetch 差异。
+  // 头像图床 doubanio.com 由 <img> 经 Chromium 直连加载（不走 HttpClient/IPC），
+  // 此 pattern 仅覆盖极少数经 HttpClient 请求的 doubanio 资源，一并带 Referer 兜底。
   /(^|\.)douban\.com$/,
   /(^|\.)doubanio\.com$/,
   /^localhost$/,
