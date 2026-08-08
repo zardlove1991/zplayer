@@ -40,19 +40,28 @@ class WatchRoomServer {
       // 创建房间
       socket.on('room:create', (data, callback) => {
         try {
+          data = data && typeof data === 'object' ? data : {}
+          const name = typeof data.name === 'string' ? data.name.trim() : ''
+          if (!name || name.length > 50) {
+            return callback({ success: false, error: '房间名称需为 1-50 个字符' })
+          }
+          const userName = typeof data.userName === 'string' && data.userName.trim() ? data.userName.trim() : '匿名用户'
+          const description = typeof data.description === 'string' ? data.description : ''
+          const password = typeof data.password === 'string' && data.password ? data.password : undefined
+          const isPublic = data.isPublic !== false
           const roomId = this.generateRoomId()
           const userId = socket.id
           const ownerToken = this.generateRoomId()
 
           const room = {
             id: roomId,
-            name: data.name,
-            description: data.description,
-            password: data.password,
-            isPublic: data.isPublic,
-            roomType: data.roomType || 'sync',
+            name,
+            description,
+            password,
+            isPublic,
+            roomType: 'sync',
             ownerId: userId,
-            ownerName: data.userName,
+            ownerName: userName,
             ownerToken,
             memberCount: 1,
             currentState: null,
@@ -62,7 +71,7 @@ class WatchRoomServer {
 
           const member = {
             id: userId,
-            name: data.userName,
+            name: userName,
             isOwner: true,
             lastHeartbeat: Date.now(),
           }
@@ -82,24 +91,30 @@ class WatchRoomServer {
       // 加入房间（带 ownerToken 可夺回房主）
       socket.on('room:join', (data, callback) => {
         try {
-          const room = this.rooms.get(data.roomId)
+          data = data && typeof data === 'object' ? data : {}
+          const roomId = typeof data.roomId === 'string' ? data.roomId : ''
+          if (!roomId) return callback({ success: false, error: '房间号无效' })
+          const userName = typeof data.userName === 'string' && data.userName.trim() ? data.userName.trim() : '匿名用户'
+          const password = typeof data.password === 'string' ? data.password : undefined
+          const ownerToken = typeof data.ownerToken === 'string' ? data.ownerToken : undefined
+          const room = this.rooms.get(roomId)
           if (!room) return callback({ success: false, error: '房间不存在' })
-          if (room.password && room.password !== data.password) {
+          if (room.password && room.password !== password) {
             return callback({ success: false, error: '密码错误' })
           }
 
           const userId = socket.id
           let isOwner = false
-          if (data.ownerToken && data.ownerToken === room.ownerToken) {
+          if (ownerToken && ownerToken === room.ownerToken) {
             isOwner = true
             room.ownerId = userId
             room.lastOwnerHeartbeat = Date.now()
-            this.rooms.set(data.roomId, room)
+            this.rooms.set(roomId, room)
           }
 
-          const member = { id: userId, name: data.userName, isOwner, lastHeartbeat: Date.now() }
+          const member = { id: userId, name: userName, isOwner, lastHeartbeat: Date.now() }
 
-          const roomMembers = this.members.get(data.roomId)
+          const roomMembers = this.members.get(roomId)
           if (roomMembers) {
             if (isOwner) {
               // 老房主 socket 已断，直接移除旧 owner 成员
@@ -109,12 +124,12 @@ class WatchRoomServer {
             }
             roomMembers.set(userId, member)
             room.memberCount = roomMembers.size
-            this.rooms.set(data.roomId, room)
+            this.rooms.set(roomId, room)
           }
 
-          this.socketToRoom.set(socket.id, { roomId: data.roomId, userId, userName: data.userName, isOwner })
-          socket.join(data.roomId)
-          socket.to(data.roomId).emit('room:member-joined', member)
+          this.socketToRoom.set(socket.id, { roomId, userId, userName, isOwner })
+          socket.join(roomId)
+          socket.to(roomId).emit('room:member-joined', member)
 
           const members = Array.from(roomMembers?.values() || [])
           callback({ success: true, room, members })
@@ -138,6 +153,7 @@ class WatchRoomServer {
       socket.on('play:update', (state) => {
         const roomInfo = this.socketToRoom.get(socket.id)
         if (!roomInfo || !roomInfo.isOwner) return
+        if (!state || typeof state !== 'object' || state.type !== 'play') return
         const room = this.rooms.get(roomInfo.roomId)
         if (room) {
           room.currentState = state
@@ -170,6 +186,7 @@ class WatchRoomServer {
       socket.on('play:change', (state) => {
         const roomInfo = this.socketToRoom.get(socket.id)
         if (!roomInfo || !roomInfo.isOwner) return
+        if (!state || typeof state !== 'object' || state.type !== 'play') return
         const room = this.rooms.get(roomInfo.roomId)
         if (room) {
           room.currentState = state
@@ -182,6 +199,7 @@ class WatchRoomServer {
       socket.on('live:change', (state) => {
         const roomInfo = this.socketToRoom.get(socket.id)
         if (!roomInfo || !roomInfo.isOwner) return
+        if (!state || typeof state !== 'object' || state.type !== 'live') return
         const room = this.rooms.get(roomInfo.roomId)
         if (room) {
           room.currentState = state
@@ -194,12 +212,16 @@ class WatchRoomServer {
       socket.on('chat:message', (data) => {
         const roomInfo = this.socketToRoom.get(socket.id)
         if (!roomInfo) return
+        data = data && typeof data === 'object' ? data : {}
+        const content = typeof data.content === 'string' ? data.content.trim() : ''
+        if (!content || content.length > 500) return
+        const type = data.type === 'emoji' ? 'emoji' : 'text'
         const message = {
           id: this.generateMessageId(),
           userId: roomInfo.userId,
           userName: roomInfo.userName,
-          content: data.content,
-          type: data.type,
+          content,
+          type,
           timestamp: Date.now(),
         }
         this.io.to(roomInfo.roomId).emit('chat:message', message)
@@ -275,6 +297,14 @@ class WatchRoomServer {
 
   deleteRoom(roomId) {
     this.io.to(roomId).emit('room:deleted')
+    // 清理该房间所有 socket 的房间映射，避免成员残留"在房间内"状态
+    for (const [socketId, info] of this.socketToRoom.entries()) {
+      if (info.roomId === roomId) {
+        this.socketToRoom.delete(socketId)
+        const sock = this.io.sockets.sockets.get(socketId)
+        if (sock) sock.leave(roomId)
+      }
+    }
     this.rooms.delete(roomId)
     this.members.delete(roomId)
   }
@@ -377,13 +407,12 @@ export async function startWatchRoomServer(options = {}) {
   if (options.authKey) saveAuthKey(authKey)
 
   const host = lan ? '0.0.0.0' : '127.0.0.1'
-  httpServer = createServer()
-  const server = httpServer
-  io = new SocketIOServer(server, {
+  const server = createServer()
+  const nextIo = new SocketIOServer(server, {
     cors: { origin: true, credentials: true },
   })
-  roomServer = new WatchRoomServer(io, authKey)
 
+  // 先 listen 成功再挂载业务逻辑，避免端口占用等失败时残留半启动状态
   await new Promise((resolve, reject) => {
     const onError = (err) => {
       server.removeListener('listening', onListening)
@@ -398,6 +427,9 @@ export async function startWatchRoomServer(options = {}) {
     server.listen(port, host)
   })
 
+  httpServer = server
+  io = nextIo
+  roomServer = new WatchRoomServer(io, authKey)
   currentOptions = { port, lan, authKey, host }
   return getWatchRoomServerInfo()
 }

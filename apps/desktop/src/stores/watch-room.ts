@@ -154,6 +154,14 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
           lastError.value = '请填写外部服务器地址'
           return false
         }
+        if (!/^https?:\/\//i.test(url)) {
+          lastError.value = '外部服务器地址需以 http:// 或 https:// 开头'
+          return false
+        }
+        if (!authKey) {
+          lastError.value = '请填写外部服务器 AUTH_KEY'
+          return false
+        }
       }
 
       const sock = await watchRoomSocketManager.connect({ url, authKey })
@@ -182,11 +190,7 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
     socket.value = null
     boundSocket = null
     connected.value = false
-    currentRoom.value = null
-    members.value = []
-    chatMessages.value = []
-    roomList.value = []
-    isOwner.value = false
+    clearLocalRoomState()
   }
 
   // === 事件绑定 ===
@@ -198,11 +202,17 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
     sock.on('room:member-joined', (member: Member) => {
       if (currentRoom.value && !members.value.some((m) => m.id === member.id)) {
         members.value = [...members.value, member]
+        currentRoom.value = { ...currentRoom.value, memberCount: members.value.length }
       }
     })
 
     sock.on('room:member-left', (userId: string) => {
+      if (!currentRoom.value) return
+      const before = members.value.length
       members.value = members.value.filter((m) => m.id !== userId)
+      if (before !== members.value.length) {
+        currentRoom.value = { ...currentRoom.value, memberCount: members.value.length }
+      }
     })
 
     sock.on('room:deleted', () => {
@@ -227,6 +237,7 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
     })
 
     sock.on('chat:message', (message: ChatMessage) => {
+      if (!currentRoom.value) return
       chatMessages.value = [...chatMessages.value, message]
     })
 

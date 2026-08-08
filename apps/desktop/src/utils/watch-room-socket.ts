@@ -24,8 +24,15 @@ class WatchRoomSocketManager {
   private visibilityHandler: (() => void) | null = null
   private reconnectFailedCallback: (() => void) | null = null
   private reconnectSuccessCallback: (() => void) | null = null
+  // 记录 pending 连接监听器，避免多次 connect 重复注册（once 也会堆积）
+  private pendingConnectHandler: (() => void) | null = null
+  private pendingConnectErrorHandler: ((error: Error) => void) | null = null
 
   async connect(config: WatchRoomConnectionConfig): Promise<WatchRoomSocket> {
+    // 目标服务器 / 鉴权发生变化时重建 socket，避免复用旧服务器的连接
+    if (this.socket && this.config && (this.config.url !== config.url || this.config.authKey !== config.authKey)) {
+      this.disconnect()
+    }
     if (this.socket?.connected) return this.socket
     if (this.connectionPromise) return this.connectionPromise
 
@@ -36,16 +43,7 @@ class WatchRoomSocketManager {
           this.connectionPromise = null
           reject(new Error('Socket connection timeout'))
         }, 10_000)
-        this.socket!.once('connect', () => {
-          clearTimeout(timeout)
-          this.connectionPromise = null
-          resolve(this.socket!)
-        })
-        this.socket!.once('connect_error', (error) => {
-          clearTimeout(timeout)
-          this.connectionPromise = null
-          reject(error)
-        })
+        this.registerPendingConnectionHandlers(resolve, reject, timeout)
         if (!this.socket!.connected) this.socket!.connect()
       })
       return this.connectionPromise
@@ -73,19 +71,49 @@ class WatchRoomSocketManager {
         reject(new Error('Socket not initialized'))
         return
       }
-      this.socket.once('connect', () => {
-        this.connectionPromise = null
-        resolve(this.socket!)
-      })
-      this.socket.once('connect_error', (error) => {
-        this.connectionPromise = null
-        reject(error)
-      })
+      this.registerPendingConnectionHandlers(resolve, reject)
     })
     return this.connectionPromise
   }
 
+  /** 注册 pending connect / connect_error 监听（先清理旧监听，防止多次 connect 后堆叠） */
+  private registerPendingConnectionHandlers(
+    resolve: (socket: WatchRoomSocket) => void,
+    reject: (error: Error) => void,
+    timeout?: ReturnType<typeof setTimeout>,
+  ) {
+    this.clearPendingConnectionHandlers()
+    const socket = this.socket
+    if (!socket) return
+    this.pendingConnectHandler = () => {
+      if (timeout) clearTimeout(timeout)
+      this.connectionPromise = null
+      this.pendingConnectHandler = null
+      this.pendingConnectErrorHandler = null
+      resolve(socket)
+    }
+    this.pendingConnectErrorHandler = (error: Error) => {
+      if (timeout) clearTimeout(timeout)
+      this.connectionPromise = null
+      this.pendingConnectHandler = null
+      this.pendingConnectErrorHandler = null
+      reject(error)
+    }
+    socket.once('connect', this.pendingConnectHandler)
+    socket.once('connect_error', this.pendingConnectErrorHandler)
+  }
+
+  private clearPendingConnectionHandlers() {
+    if (this.socket) {
+      if (this.pendingConnectHandler) this.socket.off('connect', this.pendingConnectHandler)
+      if (this.pendingConnectErrorHandler) this.socket.off('connect_error', this.pendingConnectErrorHandler)
+    }
+    this.pendingConnectHandler = null
+    this.pendingConnectErrorHandler = null
+  }
+
   disconnect() {
+    this.clearPendingConnectionHandlers()
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval)
       this.heartbeatInterval = null
@@ -128,6 +156,10 @@ class WatchRoomSocketManager {
 
   private setupEventListeners() {
     if (!this.socket) return
+    // 服务端每次 heartbeat 都会回 heartbeat:pong，用于更新超时检测时间戳
+    this.socket.on('heartbeat:pong', () => {
+      this.lastHeartbeatResponse = Date.now()
+    })
     this.socket.io.on('reconnect_attempt', () => {
       // eslint-disable-next-line no-console
       console.log('[WatchRoom] Reconnect attempt')
