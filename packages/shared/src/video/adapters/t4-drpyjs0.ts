@@ -1,5 +1,6 @@
 import { http } from '@zplayer/shared/core'
 import { cleanDesc } from '@zplayer/shared/core'
+import { normalizeScore, normalizeDoubanId } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 export class T4DrpyJs0Adapter implements ICmsAdapter {
@@ -55,6 +56,9 @@ export class T4DrpyJs0Adapter implements ICmsAdapter {
       director: v.vod_director ?? '',
       desc: cleanDesc(v.vod_blurb ?? v.vod_content ?? ''),
       last: v.vod_remarks ?? '',
+      score: normalizeScore(v.vod_score),
+      doubanScore: normalizeScore(v.vod_douban_score),
+      doubanId: normalizeDoubanId(v.vod_douban_id ?? v.doubanId),
       playFlags,
       playUrls,
     }
@@ -89,6 +93,9 @@ export class T4DrpyJs0Adapter implements ICmsAdapter {
         director: '',
         desc: cleanDesc(v.vod_blurb ?? ''),
         last: v.vod_remarks ?? '',
+        score: normalizeScore(v.vod_score),
+        doubanScore: normalizeScore(v.vod_douban_score),
+        doubanId: normalizeDoubanId(v.vod_douban_id ?? v.doubanId),
       }))
       .filter((v: any) => v.id)
 

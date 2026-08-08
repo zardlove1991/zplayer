@@ -19,6 +19,8 @@ export interface CmsVideo {
   score?: string
   /** 豆瓣评分（CMS vod_douban_score） */
   doubanScore?: string
+  /** 豆瓣条目 ID（CMS vod_douban_id），用于拉取豆瓣短评 */
+  doubanId?: string
   /** 英文名/原名（CMS vod_en），TMDB 中文搜索无结果时兜底 */
   originName?: string
 }
@@ -54,6 +56,12 @@ export interface CmsFilterItem {
   values: { n: string, v: string }[]
 }
 
+export function normalizeDoubanId(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined
+  const s = String(raw).trim()
+  if (!s || /^0+$/.test(s)) return undefined
+  return s
+}
 export function normalizeScore(raw: unknown): string {
   if (raw === undefined || raw === null) return ''
   const s = String(raw).trim()

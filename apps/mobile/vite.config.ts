@@ -127,6 +127,13 @@ function corsProxyPlugin(): Plugin {
             forwardHeaders['referer'] = 'https://vt.quark.cn/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
+          // 豆瓣移动端 API（m.douban.com rexxar interests）校验 Referer，缺失直接 400：
+          // 代理补 referer + UA（小写 key 覆盖浏览器默认，避免双 key 冲突）。
+          // （shared douban.ts 里设的 Referer 会被上面的过滤名单丢掉，故由 proxy 补）
+          if (targetUrl.includes('m.douban.com')) {
+            forwardHeaders['referer'] = 'https://m.douban.com/'
+            forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+          }
           let reqBody: Buffer | undefined
           if (req.method !== 'GET' && req.method !== 'HEAD') {
             const chunks: Uint8Array[] = []

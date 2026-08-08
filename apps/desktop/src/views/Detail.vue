@@ -3,14 +3,14 @@ import { ref, computed, onMounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton, NModal, NButton, useMessage } from 'naive-ui'
 import { Home, ArrowBackOutline } from '@vicons/ionicons5'
-import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle } from '@zplayer/shared/video'
+import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
-import type { TmdbCastMember, TmdbCreditItem } from '@zplayer/shared/video'
+import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/video-cache'
@@ -351,6 +351,50 @@ async function onCacheAll() {
   }
 }
 
+// ---- 豆瓣短评（CMS 未带 doubanId 或请求失败时静默隐藏，不影响主流程） ----
+const doubanCommentsId = computed(() => detail.value?.doubanId || '')
+const doubanComments = ref<DoubanComment[]>([])
+const doubanCommentsTotal = ref(0)
+const doubanCommentsLoading = ref(false)
+const doubanCommentsError = ref('')
+const doubanCommentsStarted = ref(false)
+const doubanCommentsDone = ref(false)
+
+async function loadDoubanComments() {
+  const id = doubanCommentsId.value
+  if (!id || doubanCommentsLoading.value) return
+  doubanCommentsLoading.value = true
+  doubanCommentsError.value = ''
+  try {
+    const start = doubanComments.value.length
+    const res = await doubanGetComments(id, start, 20)
+    if (!res) throw new Error('豆瓣短评接口返回异常')
+    doubanComments.value = start === 0 ? res.comments : [...doubanComments.value, ...res.comments]
+    doubanCommentsTotal.value = res.total
+    if (!res.hasMore || !res.comments.length) doubanCommentsDone.value = true
+  }
+  catch (e: any) {
+    doubanCommentsError.value = e?.message || '豆瓣短评加载失败'
+  }
+  finally {
+    doubanCommentsLoading.value = false
+  }
+}
+
+function startDoubanComments() {
+  doubanCommentsStarted.value = true
+  doubanCommentsDone.value = false
+  loadDoubanComments()
+}
+
+watch(doubanCommentsId, () => {
+  doubanCommentsStarted.value = false
+  doubanCommentsDone.value = false
+  doubanComments.value = []
+  doubanCommentsTotal.value = 0
+  doubanCommentsError.value = ''
+})
+
 onMounted(() => {
   loadDetail()
   nextTick(bindCastWheel)
@@ -538,6 +582,56 @@ onBeforeUnmount(unbindCastWheel)
 
                 <div v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
           <span class="tmdb-error-text">{{ tmdbError }}</span>
+        </div>
+
+        <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
+        <div v-if="doubanCommentsId" class="douban-comments">
+          <h3 class="douban-comments-title font-display">豆瓣短评</h3>
+
+          <div v-if="!doubanCommentsStarted" class="douban-comments-entry">
+            <button class="douban-load-btn" @click="startDoubanComments">查看豆瓣短评</button>
+          </div>
+
+          <div v-else-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</div>
+
+          <div v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
+            <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
+            <button class="douban-load-btn" @click="startDoubanComments">重试</button>
+          </div>
+
+          <template v-else>
+            <div v-if="doubanCommentsTotal" class="douban-comments-total">
+              {{ doubanCommentsTotal > doubanComments.length ? `共 ${doubanCommentsTotal} 条短评` : `已加载 ${doubanComments.length} 条短评` }}
+            </div>
+            <div class="douban-comments-list">
+              <div v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
+                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="c.user.avatar" alt="" loading="lazy" />
+                <span v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</span>
+                <div class="douban-comment-main">
+                  <div class="douban-comment-head">
+                    <span class="douban-comment-name">{{ c.user.name || '豆瓣用户' }}</span>
+                    <span v-if="c.rating" class="douban-comment-stars">
+                      <span class="douban-comment-stars-on">{{ '★'.repeat(c.rating) }}</span><span class="douban-comment-stars-off">{{ '★'.repeat(5 - c.rating) }}</span>
+                    </span>
+                    <span v-if="c.ipLocation" class="douban-comment-ip">{{ c.ipLocation }}</span>
+                  </div>
+                  <p class="douban-comment-content">{{ c.content }}</p>
+                  <div class="douban-comment-foot">
+                    <span v-if="c.createTime" class="douban-comment-time">{{ c.createTime }}</span>
+                    <span v-if="c.votes" class="douban-comment-votes">👍 {{ c.votes }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="doubanCommentsError" class="douban-comments-error">
+              <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
+            </div>
+            <div v-if="!doubanCommentsDone" class="douban-comments-more">
+              <button class="douban-load-btn" :disabled="doubanCommentsLoading" @click="loadDoubanComments">
+                {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
+              </button>
+            </div>
+          </template>
         </div>
 
         <!-- Flags (线路切换) -->
@@ -1028,4 +1122,60 @@ onBeforeUnmount(unbindCastWheel)
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* 豆瓣短评 */
+.douban-comments { margin-top: 20px; }
+.douban-comments-title { margin: 0 0 12px; font-size: 16px; }
+.douban-comments-entry,
+.douban-comments-loading,
+.douban-comments-more {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+.douban-load-btn {
+  border: 1px solid var(--border-color, #ddd);
+  background: var(--bg-card, #f7f7f7);
+  color: var(--text-primary, #333);
+  border-radius: 8px;
+  padding: 6px 18px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.douban-load-btn:hover { opacity: 0.85; }
+.douban-load-btn:disabled { opacity: 0.5; cursor: default; }
+.douban-comments-total { font-size: 12px; color: var(--text-muted, #888); margin-bottom: 10px; }
+.douban-comments-list { display: flex; flex-direction: column; gap: 12px; }
+.douban-comment {
+  display: flex;
+  gap: 10px;
+  background: var(--bg-card, #f7f7f7);
+  border-radius: 10px;
+  padding: 12px;
+}
+.douban-comment-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #eee;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: #888;
+}
+.douban-comment-main { flex: 1; min-width: 0; }
+.douban-comment-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.douban-comment-name { font-size: 13px; font-weight: 600; color: var(--text-primary, #333); }
+.douban-comment-stars { font-size: 12px; letter-spacing: 1px; }
+.douban-comment-stars-on { color: #f99b01; }
+.douban-comment-stars-off { color: #e0e0e0; }
+.douban-comment-ip { font-size: 11px; color: var(--text-muted, #888); }
+.douban-comment-content { margin: 6px 0 8px; font-size: 13px; line-height: 1.6; color: var(--text-primary, #333); word-break: break-word; white-space: pre-wrap; }
+.douban-comment-foot { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-muted, #888); }
+.douban-comments-error { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 0; }
+.douban-comments-error-text { font-size: 12px; color: #c66; }
+
 </style>

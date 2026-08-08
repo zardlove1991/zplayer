@@ -1,6 +1,6 @@
 import { http } from '@zplayer/shared/core'
 import { cleanDesc } from '@zplayer/shared/core'
-import { normalizeScore } from './types'
+import { normalizeScore, normalizeDoubanId } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 export class T1JsonAdapter implements ICmsAdapter {
@@ -72,6 +72,7 @@ export class T1JsonAdapter implements ICmsAdapter {
       last: v.vod_remarks ?? '',
       score: normalizeScore(v.vod_score),
       doubanScore: normalizeScore(v.vod_douban_score),
+      doubanId: normalizeDoubanId(v.vod_douban_id ?? v.doubanId),
       originName: v.vod_en ?? '',
       playFlags,
       playUrls,
@@ -155,6 +156,7 @@ export class T1JsonAdapter implements ICmsAdapter {
         last: v.vod_remarks ?? '',
         score: normalizeScore(v.vod_score),
         doubanScore: normalizeScore(v.vod_douban_score),
+        doubanId: normalizeDoubanId(v.vod_douban_id ?? v.doubanId),
         originName: v.vod_en ?? '',
       }))
       .filter((v: any) => v.id)

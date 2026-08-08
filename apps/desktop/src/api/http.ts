@@ -42,6 +42,11 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)bigmodel\.cn$/,
   // TMDB API：国内直连被墙（连接超时），走主进程 zplayer:fetch（main.js 自动走本地代理）
   /(^|\.)themoviedb\.org$/,
+  // 豆瓣移动端 API（m.douban.com rexxar）：渲染层 web fetch 不能设置 Referer（forbidden header），
+  // API 校验 Referer 缺失直接 400；走主进程 Node fetch（zplayer:fetch）带 Referer 请求。
+  // 头像图床 doubanio.com 一并走主进程，避免渲染层 fetch 差异。
+  /(^|\.)douban\.com$/,
+  /(^|\.)doubanio\.com$/,
   /^localhost$/,
   /^127\.0\.0\.1$/,
 ]

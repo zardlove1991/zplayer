@@ -15,8 +15,8 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/cache-video'
-import { useSettingStore, useTmdbEnrich, matchLocalVideoByTitle } from '@zplayer/shared/video'
-import type { TmdbCastMember, TmdbCreditItem } from '@zplayer/shared/video'
+import { useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
+import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
 
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
@@ -252,6 +252,50 @@ function toggleFavorite() {
 function goBack() {
   uni.navigateBack()
 }
+
+// ---- 豆瓣短评（CMS 未带 doubanId 或请求失败时静默隐藏，不影响主流程） ----
+const doubanCommentsId = computed(() => detail.value?.doubanId || '')
+const doubanComments = ref<DoubanComment[]>([])
+const doubanCommentsTotal = ref(0)
+const doubanCommentsLoading = ref(false)
+const doubanCommentsError = ref('')
+const doubanCommentsStarted = ref(false)
+const doubanCommentsDone = ref(false)
+
+async function loadDoubanComments() {
+  const id = doubanCommentsId.value
+  if (!id || doubanCommentsLoading.value) return
+  doubanCommentsLoading.value = true
+  doubanCommentsError.value = ''
+  try {
+    const start = doubanComments.value.length
+    const res = await doubanGetComments(id, start, 20)
+    if (!res) throw new Error('豆瓣短评接口返回异常')
+    doubanComments.value = start === 0 ? res.comments : [...doubanComments.value, ...res.comments]
+    doubanCommentsTotal.value = res.total
+    if (!res.hasMore || !res.comments.length) doubanCommentsDone.value = true
+  }
+  catch (e: any) {
+    doubanCommentsError.value = e?.message || '豆瓣短评加载失败'
+  }
+  finally {
+    doubanCommentsLoading.value = false
+  }
+}
+
+function startDoubanComments() {
+  doubanCommentsStarted.value = true
+  doubanCommentsDone.value = false
+  loadDoubanComments()
+}
+
+watch(doubanCommentsId, () => {
+  doubanCommentsStarted.value = false
+  doubanCommentsDone.value = false
+  doubanComments.value = []
+  doubanCommentsTotal.value = 0
+  doubanCommentsError.value = ''
+})
 
 onLoad(() => {
   loadDetail()
@@ -583,6 +627,56 @@ async function onDownloadSelected() {
 
                 <view v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
           <text class="tmdb-error-text">{{ tmdbError }}</text>
+        </view>
+
+        <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
+        <view v-if="doubanCommentsId" class="douban-comments">
+          <text class="tmdb-cast-title">豆瓣短评</text>
+
+          <view v-if="!doubanCommentsStarted" class="douban-comments-entry">
+            <view class="douban-load-btn" @tap="startDoubanComments">查看豆瓣短评</view>
+          </view>
+
+          <view v-else-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</view>
+
+          <view v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
+            <text class="douban-comments-error-text">{{ doubanCommentsError }}</text>
+            <view class="douban-load-btn" @tap="startDoubanComments">重试</view>
+          </view>
+
+          <block v-else>
+            <view v-if="doubanCommentsTotal" class="douban-comments-total">
+              {{ doubanCommentsTotal > doubanComments.length ? `共 ${doubanCommentsTotal} 条短评` : `已加载 ${doubanComments.length} 条短评` }}
+            </view>
+            <view class="douban-comments-list">
+              <view v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
+                <image v-if="c.user.avatar" class="douban-comment-avatar" :src="c.user.avatar" mode="aspectFill" />
+                <view v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</view>
+                <view class="douban-comment-main">
+                  <view class="douban-comment-head">
+                    <text class="douban-comment-name">{{ c.user.name || '豆瓣用户' }}</text>
+                    <text v-if="c.rating" class="douban-comment-stars">
+                      <text class="douban-comment-stars-on">{{ '★'.repeat(c.rating) }}</text><text class="douban-comment-stars-off">{{ '★'.repeat(5 - c.rating) }}</text>
+                    </text>
+                    <text v-if="c.ipLocation" class="douban-comment-ip">{{ c.ipLocation }}</text>
+                  </view>
+                  <text class="douban-comment-content">{{ c.content }}</text>
+                  <view class="douban-comment-foot">
+                    <text v-if="c.createTime" class="douban-comment-time">{{ c.createTime }}</text>
+                    <text v-if="c.votes" class="douban-comment-votes">👍 {{ c.votes }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+            <view v-if="doubanCommentsError" class="douban-comments-error">
+              <text class="douban-comments-error-text">{{ doubanCommentsError }}</text>
+            </view>
+            <view v-if="!doubanCommentsDone" class="douban-comments-more">
+              <view class="douban-load-btn" :class="{ disabled: doubanCommentsLoading }" @tap="loadDoubanComments">
+                {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
+              </view>
+            </view>
+          </block>
         </view>
 
         <!-- Flags -->
@@ -1323,4 +1417,115 @@ async function onDownloadSelected() {
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* 豆瓣短评 */
+.douban-comments {
+  margin-top: 28rpx;
+}
+.douban-comments-entry,
+.douban-comments-loading,
+.douban-comments-more {
+  display: flex;
+  justify-content: center;
+  padding: 12rpx 0;
+}
+.douban-load-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10rpx 36rpx;
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  color: var(--zy-accent, #3a7afe);
+  background: color-mix(in srgb, var(--zy-accent, #3a7afe) 12%, transparent);
+}
+.douban-load-btn.disabled {
+  opacity: 0.5;
+}
+.douban-comments-total {
+  font-size: 24rpx;
+  color: #999;
+  margin-bottom: 16rpx;
+}
+.douban-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.douban-comment {
+  display: flex;
+  gap: 14rpx;
+  background: var(--zy-bg-card);
+  border-radius: 16rpx;
+  padding: 20rpx;
+}
+.douban-comment-avatar {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #eee;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  color: #888;
+  overflow: hidden;
+}
+.douban-comment-main {
+  flex: 1;
+  min-width: 0;
+}
+.douban-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+.douban-comment-name {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+}
+.douban-comment-stars {
+  font-size: 24rpx;
+  line-height: 1;
+}
+.douban-comment-stars-on {
+  color: #f99b01;
+}
+.douban-comment-stars-off {
+  color: #e0e0e0;
+}
+.douban-comment-ip {
+  font-size: 22rpx;
+  color: #999;
+}
+.douban-comment-content {
+  display: block;
+  margin: 10rpx 0 12rpx;
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: var(--zy-text);
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.douban-comment-foot {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  font-size: 22rpx;
+  color: #999;
+}
+.douban-comments-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16rpx;
+  padding: 10rpx 0;
+}
+.douban-comments-error-text {
+  font-size: 24rpx;
+  color: #c66;
+}
+
 </style>
