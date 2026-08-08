@@ -6,7 +6,7 @@
  *   - 不需要先拉全书目录，prev/next 直接用章节响应里的 prevId/nextId
  *   - 不维护 chapterIndex / totalChapters（API 不提供），history 里记 0
  */
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, onScopeDispose } from 'vue'
 import {
   getComicChapterContent,
   useComicHistoryStore,
@@ -36,10 +36,13 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
   const hasNext = computed(() => !!chapter.value?.nextId)
 
   async function openChapter(chapterId: string, scrollTop?: number) {
+    const seq = ++loadSeq
+    cancelSaveTimer()
     loading.value = true
     error.value = ''
     try {
       const data = await getComicChapterContent(site, bookId, chapterId)
+      if (seq !== loadSeq) return
       chapter.value = data.chapter
       pages.value = data.pages
       // 先读 savedScrollTop 再 upsert，避免被重置覆盖
@@ -65,6 +68,7 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
       }
     }
     catch (e: any) {
+      if (seq !== loadSeq) return
       error.value = e?.message || '加载失败'
       loading.value = false
     }
@@ -77,17 +81,29 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
     scrollProgress.value = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
   }
 
-  /** 滚动时更新进度条 + debounce 500ms 保存进度 */
+  // 章节加载序号：快速连点 prev/next 时丢弃过期请求，避免旧章节覆盖新章节
+  let loadSeq = 0
   let saveTimer: ReturnType<typeof setTimeout> | null = null
+  function cancelSaveTimer() {
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+  }
+  onScopeDispose(cancelSaveTimer)
+
+  /** 滚动时更新进度条 + debounce 500ms 保存进度（闭包捕获章节 id，防跨章串写） */
   function onScroll() {
     updateProgress()
     if (saveTimer) clearTimeout(saveTimer)
+    const chapterId = chapter.value?.id
+    if (!chapterId) return
     saveTimer = setTimeout(() => {
       const el = container.value
-      if (!el || !chapter.value) return
+      if (!el) return
       const maxScroll = el.scrollHeight - el.clientHeight
       const progress = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
-      historyStore.saveChapterProgress(site, bookId, chapter.value.id, progress, el.scrollTop)
+      historyStore.saveChapterProgress(site, bookId, chapterId, progress, el.scrollTop)
     }, 500)
   }
 

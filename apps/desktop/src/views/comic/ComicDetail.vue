@@ -70,8 +70,9 @@ async function loadChapters(append = false) {
     else chapters.value = list
     chapterPage.value = page
   }
-  catch (e) {
+  catch (e: any) {
     console.error('[Comic] 章节加载失败:', e)
+    message.error(`加载章节失败：${e?.message || e}`)
     if (!append) chapters.value = []
   }
   finally {

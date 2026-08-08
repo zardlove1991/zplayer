@@ -28,6 +28,11 @@ import { useMusicFavoriteStore } from '../music/stores/music-favorite'
 import { useMusicHistoryStore } from '../music/stores/music-history'
 import { useMusicSearchHistoryStore } from '../music/stores/music-search-history'
 
+// comic stores
+import { useComicBookshelfStore } from '../comic/stores/comic-bookshelf'
+import { useComicHistoryStore } from '../comic/stores/comic-history'
+import { useComicSettingStore } from '../comic/stores/comic-setting'
+
 import type { WebDAVConfig } from '../core/webdav'
 import type { SyncTransport } from './transport'
 import { SYNC_FILENAME } from './transport'
@@ -76,6 +81,8 @@ const ITEM_KEYS: Record<string, (item: any) => string> = {
   'novel-bookmark': b => `${b.site}:${b.bookId}:${b.chapterId}:${b.paragraphIndex}`,
   'music-favorite': f => `${f.id}:${f.source}`,
   'music-history': h => `${h.id}:${h.source}`,
+  'comic-bookshelf': b => b.id,
+  'comic-history': h => h.id,
 }
 
 const ITEM_TS: Record<string, (item: any) => number> = {
@@ -87,6 +94,8 @@ const ITEM_TS: Record<string, (item: any) => number> = {
   'novel-bookmark': b => b.createdAt || 0,
   'music-favorite': f => f.addedAt || 0,
   'music-history': h => h.playedAt || 0,
+  'comic-bookshelf': b => b.addedAt || 0,
+  'comic-history': h => h.updatedAt || 0,
 }
 
 const SITE_KEY = (s: any) => s.id
@@ -105,6 +114,8 @@ function collectCollectionItems(): Record<string, Record<string, number>> {
   const musicFavorite = useMusicFavoriteStore()
   const musicHistory = useMusicHistoryStore()
   const search = useMusicSearchHistoryStore()
+  const comicShelf = useComicBookshelfStore()
+  const comicHistory = useComicHistoryStore()
 
   const out: Record<string, Record<string, number>> = {}
   const put = (store: string, key: string, ts: number) => {
@@ -121,6 +132,8 @@ function collectCollectionItems(): Record<string, Record<string, number>> {
   for (const b of bookmark.bookmarks) put('novel-bookmark', ITEM_KEYS['novel-bookmark'](b), ITEM_TS['novel-bookmark'](b))
   for (const f of musicFavorite.favorites) put('music-favorite', ITEM_KEYS['music-favorite'](f), ITEM_TS['music-favorite'](f))
   for (const h of musicHistory.history) put('music-history', ITEM_KEYS['music-history'](h), ITEM_TS['music-history'](h))
+  for (const b of comicShelf.books) put('comic-bookshelf', ITEM_KEYS['comic-bookshelf'](b), ITEM_TS['comic-bookshelf'](b))
+  for (const h of comicHistory.history) put('comic-history', ITEM_KEYS['comic-history'](h), ITEM_TS['comic-history'](h))
 
   // 搜索历史是字符串数组：用"上次见到的时间"做 LWW，删除后重新出现视为新添加。
   const seen = { ...(syncStore.lastSyncedKeys['music-search-history'] || {}) }
@@ -150,6 +163,9 @@ function exportStores(): SyncStores {
   const musicFavorite = useMusicFavoriteStore()
   const musicHistory = useMusicHistoryStore()
   const musicSearchHistory = useMusicSearchHistoryStore()
+  const comicBookshelf = useComicBookshelfStore()
+  const comicHistory = useComicHistoryStore()
+  const comicSetting = useComicSettingStore()
 
   return {
     site: { sites: site.sites, currentSiteId: site.currentSiteId },
@@ -166,6 +182,7 @@ function exportStores(): SyncStores {
       themeColorValue: setting.themeColorValue,
       wifiOnlyDownload: setting.wifiOnlyDownload,
       preferCache: setting.preferCache,
+      tmdbApiKey: setting.tmdbApiKey,
     },
     'novel-bookshelf': { books: novelBookshelf.books },
     'novel-history': { history: novelHistory.history },
@@ -181,6 +198,12 @@ function exportStores(): SyncStores {
     'music-favorite': { favorites: musicFavorite.favorites },
     'music-history': { history: musicHistory.history },
     'music-search-history': { history: musicSearchHistory.history },
+    'comic-bookshelf': { books: comicBookshelf.books },
+    'comic-history': { history: comicHistory.history },
+    'comic-setting': {
+      readerBackground: comicSetting.readerBackground,
+      lastSearchKeyword: comicSetting.lastSearchKeyword,
+    },
   }
 }
 
@@ -204,6 +227,7 @@ function setScalarRecord(store: string, field: string, value: any, ts: number): 
 }
 
 function exportScalarTs(): Record<string, Record<string, number>> {
+  const cs = useComicSettingStore()
   const player = usePlayerStore()
   const setting = useSettingStore()
   const ns = useNovelSettingStore()
@@ -218,6 +242,7 @@ function exportScalarTs(): Record<string, Record<string, number>> {
       themeColorValue: scalarTsFor('setting', 'themeColorValue', setting.themeColorValue),
       wifiOnlyDownload: scalarTsFor('setting', 'wifiOnlyDownload', setting.wifiOnlyDownload),
       preferCache: scalarTsFor('setting', 'preferCache', setting.preferCache),
+      tmdbApiKey: scalarTsFor('setting', 'tmdbApiKey', setting.tmdbApiKey),
     },
     'novel-setting': {
       fontSize: scalarTsFor('novel-setting', 'fontSize', ns.fontSize),
@@ -226,10 +251,15 @@ function exportScalarTs(): Record<string, Record<string, number>> {
       turnPageType: scalarTsFor('novel-setting', 'turnPageType', ns.turnPageType),
       autoLoadNext: scalarTsFor('novel-setting', 'autoLoadNext', ns.autoLoadNext),
     },
+    'comic-setting': {
+      readerBackground: scalarTsFor('comic-setting', 'readerBackground', cs.readerBackground),
+      lastSearchKeyword: scalarTsFor('comic-setting', 'lastSearchKeyword', cs.lastSearchKeyword),
+    },
   }
 }
 
 function recordSyncedScalars(): void {
+  const cs = useComicSettingStore()
   const player = usePlayerStore()
   const setting = useSettingStore()
   const ns = useNovelSettingStore()
@@ -245,11 +275,14 @@ function recordSyncedScalars(): void {
   put('setting', 'themeColorValue', setting.themeColorValue)
   put('setting', 'wifiOnlyDownload', setting.wifiOnlyDownload)
   put('setting', 'preferCache', setting.preferCache)
+  put('setting', 'tmdbApiKey', setting.tmdbApiKey)
   put('novel-setting', 'fontSize', ns.fontSize)
   put('novel-setting', 'lineHeight', ns.lineHeight)
   put('novel-setting', 'readerTheme', ns.readerTheme)
   put('novel-setting', 'turnPageType', ns.turnPageType)
   put('novel-setting', 'autoLoadNext', ns.autoLoadNext)
+  put('comic-setting', 'readerBackground', cs.readerBackground)
+  put('comic-setting', 'lastSearchKeyword', cs.lastSearchKeyword)
   useSyncStore().lastSyncedScalars = records
 }
 
@@ -499,6 +532,42 @@ function mergeRemoteStores(
     stats.added += Math.max(0, sh.history.length - before)
   }
 
+  // 漫画书架
+  if (remote['comic-bookshelf']) {
+    const shelf = useComicBookshelfStore()
+    const before = shelf.books.length
+    shelf.books = mergeCollection(shelf.books, remote['comic-bookshelf'].books, {
+      key: ITEM_KEYS['comic-bookshelf'],
+      timestamp: ITEM_TS['comic-bookshelf'],
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['comic-bookshelf'], remoteDeleted?.['comic-bookshelf'])
+    shelf.books = filterCollectionTombstones(shelf.books, tombstones, ITEM_KEYS['comic-bookshelf'], ITEM_TS['comic-bookshelf'])
+    syncStore.tombstones['comic-bookshelf'] = tombstones
+    stats.added += Math.max(0, shelf.books.length - before)
+  }
+
+  // 漫画历史（chapterProgressMap 并集）
+  if (remote['comic-history']) {
+    const hist = useComicHistoryStore()
+    const before = hist.history.length
+    hist.history = mergeCollection(hist.history, remote['comic-history'].history, {
+      key: ITEM_KEYS['comic-history'],
+      timestamp: ITEM_TS['comic-history'],
+      mergeMaps: (base, mergee) => ({
+        ...base,
+        chapterProgressMap: mergeMaps(
+          base.chapterProgressMap || {},
+          mergee.chapterProgressMap || {},
+        ),
+      }),
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['comic-history'], remoteDeleted?.['comic-history'])
+    hist.history = filterCollectionTombstones(hist.history, tombstones, ITEM_KEYS['comic-history'], ITEM_TS['comic-history'])
+    syncStore.tombstones['comic-history'] = tombstones
+    hist.history.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    stats.added += Math.max(0, hist.history.length - before)
+  }
+
   // 标量偏好：字段级 LWW
   if (remote.player) {
     const player = usePlayerStore()
@@ -533,6 +602,7 @@ function mergeRemoteStores(
     field('themeColorValue', remote.setting.themeColorValue, v => setting.themeColorValue = v, () => setting.themeColorValue)
     field('wifiOnlyDownload', remote.setting.wifiOnlyDownload, v => setting.wifiOnlyDownload = v, () => setting.wifiOnlyDownload)
     field('preferCache', remote.setting.preferCache, v => setting.preferCache = v, () => setting.preferCache)
+    field('tmdbApiKey', remote.setting.tmdbApiKey, v => setting.tmdbApiKey = v, () => setting.tmdbApiKey)
   }
 
   if (remote['novel-setting']) {
@@ -552,6 +622,22 @@ function mergeRemoteStores(
     field('readerTheme', remote['novel-setting'].readerTheme, v => ns.readerTheme = v, () => ns.readerTheme)
     field('turnPageType', remote['novel-setting'].turnPageType, v => ns.turnPageType = v, () => ns.turnPageType)
     field('autoLoadNext', remote['novel-setting'].autoLoadNext, v => ns.autoLoadNext = v, () => ns.autoLoadNext)
+  }
+
+  if (remote['comic-setting']) {
+    const cs = useComicSettingStore()
+    const field = (name: string, value: any, set: (v: any) => void, get: () => any) => {
+      if (value == null) return
+      const localTs = scalarTsFor('comic-setting', name, get())
+      if (remoteTsFor('comic-setting', name) > localTs) {
+        set(value)
+        setScalarRecord('comic-setting', name, value, remoteTsFor('comic-setting', name))
+      } else {
+        setScalarRecord('comic-setting', name, get(), localTs)
+      }
+    }
+    field('readerBackground', remote['comic-setting'].readerBackground, v => cs.readerBackground = v, () => cs.readerBackground)
+    field('lastSearchKeyword', remote['comic-setting'].lastSearchKeyword, v => cs.lastSearchKeyword = v, () => cs.lastSearchKeyword)
   }
 
   return stats
@@ -589,10 +675,13 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   useMusicFavoriteStore().favorites = [...(remote.stores['music-favorite']?.favorites || [])]
   useMusicHistoryStore().history = [...(remote.stores['music-history']?.history || [])]
   useMusicSearchHistoryStore().history = [...(remote.stores['music-search-history']?.history || [])]
+  useComicBookshelfStore().books = [...(remote.stores['comic-bookshelf']?.books || [])]
+  useComicHistoryStore().history = [...(remote.stores['comic-history']?.history || [])]
 
   const player = usePlayerStore()
   const setting = useSettingStore()
   const ns = useNovelSettingStore()
+  const cs = useComicSettingStore()
   if (remote.stores.player?.defaultPlaybackRate != null) player.defaultPlaybackRate = remote.stores.player.defaultPlaybackRate
   if (remote.stores.player?.autoPlayNext != null) player.autoPlayNext = remote.stores.player.autoPlayNext
   if (remote.stores.player?.skipHeadSeconds != null) player.skipHeadSeconds = remote.stores.player.skipHeadSeconds
@@ -600,11 +689,14 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   if (remote.stores.setting?.themeColorValue) setting.themeColorValue = remote.stores.setting.themeColorValue
   if (remote.stores.setting?.wifiOnlyDownload != null) setting.wifiOnlyDownload = remote.stores.setting.wifiOnlyDownload
   if (remote.stores.setting?.preferCache != null) setting.preferCache = remote.stores.setting.preferCache
+  if (remote.stores.setting?.tmdbApiKey != null) setting.tmdbApiKey = remote.stores.setting.tmdbApiKey
   if (remote.stores['novel-setting']?.fontSize) ns.fontSize = remote.stores['novel-setting'].fontSize
   if (remote.stores['novel-setting']?.lineHeight) ns.lineHeight = remote.stores['novel-setting'].lineHeight
   if (remote.stores['novel-setting']?.readerTheme) ns.readerTheme = remote.stores['novel-setting'].readerTheme
   if (remote.stores['novel-setting']?.turnPageType) ns.turnPageType = remote.stores['novel-setting'].turnPageType
   if (remote.stores['novel-setting']?.autoLoadNext != null) ns.autoLoadNext = remote.stores['novel-setting'].autoLoadNext
+  if (remote.stores['comic-setting']?.readerBackground) cs.readerBackground = remote.stores['comic-setting'].readerBackground
+  if (remote.stores['comic-setting']?.lastSearchKeyword != null) cs.lastSearchKeyword = remote.stores['comic-setting'].lastSearchKeyword
 
   // 恢复场景以远程为权威：只用远程墓碑过滤，清掉本地墓碑状态
   const syncStore = useSyncStore()
@@ -627,6 +719,8 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   useNovelBookmarkStore().bookmarks = filterCollectionTombstones(useNovelBookmarkStore().bookmarks, t('novel-bookmark'), ITEM_KEYS['novel-bookmark'], ITEM_TS['novel-bookmark'])
   useMusicFavoriteStore().favorites = filterCollectionTombstones(useMusicFavoriteStore().favorites, t('music-favorite'), ITEM_KEYS['music-favorite'], ITEM_TS['music-favorite'])
   useMusicHistoryStore().history = filterCollectionTombstones(useMusicHistoryStore().history, t('music-history'), ITEM_KEYS['music-history'], ITEM_TS['music-history'])
+  useComicBookshelfStore().books = filterCollectionTombstones(useComicBookshelfStore().books, t('comic-bookshelf'), ITEM_KEYS['comic-bookshelf'], ITEM_TS['comic-bookshelf'])
+  useComicHistoryStore().history = filterCollectionTombstones(useComicHistoryStore().history, t('comic-history'), ITEM_KEYS['comic-history'], ITEM_TS['comic-history'])
   const seen = { ...(syncStore.lastSyncedKeys['music-search-history'] || {}) }
   for (const kw of useMusicSearchHistoryStore().history) {
     if (seen[kw] == null) seen[kw] = Date.now()

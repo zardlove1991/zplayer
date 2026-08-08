@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NInput, NEmpty } from 'naive-ui'
 import { searchComic, useComicSettingStore, type ComicListItem } from '@zplayer/shared/comic'
@@ -63,6 +63,15 @@ function openComic(item: ComicListItem) {
     },
   })
 }
+
+// KeepAlive 缓存后 route.query.q 变化不会重新触发 setup/onMounted，需显式监听
+watch(() => route.query.q, (q) => {
+  const value = Array.isArray(q) ? q[0] : q
+  if (value) {
+    keyword.value = value
+    doSearch(value)
+  }
+})
 
 onMounted(() => {
   loadHistory()

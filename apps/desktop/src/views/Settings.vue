@@ -16,6 +16,9 @@ import {
   useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, useMusicSearchHistoryStore,
   PLAY_MODE_ORDER, PLAY_MODE_LABEL,
 } from '@zplayer/shared/music'
+import {
+  useComicSettingStore, useComicBookshelfStore, useComicHistoryStore, COMIC_READER_BACKGROUNDS,
+} from '@zplayer/shared/comic'
 import { useThemeColor } from '../composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -40,6 +43,9 @@ const musicStore = useMusicStore()
 const musicFavorite = useMusicFavoriteStore()
 const musicHistory = useMusicHistoryStore()
 const musicSearchHistory = useMusicSearchHistoryStore()
+const comicSetting = useComicSettingStore()
+const comicBookshelf = useComicBookshelfStore()
+const comicHistory = useComicHistoryStore()
 const cacheStore = useVideoCacheStore()
 const { clearAll: clearAllCache } = useVideoCache()
 useThemeColor()
@@ -205,6 +211,18 @@ function clearMusicSearchHistory() {
   musicSearchHistory.clear()
   scheduleDataSync()
   message.success('已清除音乐搜索历史')
+}
+
+// === 漫画数据清理 ===
+function clearComicBookshelf() {
+  comicBookshelf.clearAll()
+  scheduleDataSync()
+  message.success('已清空漫画书架')
+}
+function clearComicHistory() {
+  comicHistory.clearHistory()
+  scheduleDataSync()
+  message.success('已清除漫画阅读历史')
 }
 
 function formatBytes(n: number): string {
@@ -586,6 +604,47 @@ function formatBytes(n: number): string {
           <div class="set-row">
             <span class="set-text">{{ novelHistory.history.length }} 条记录</span>
             <n-button size="small" type="error" ghost :disabled="!novelHistory.history.length" @click="clearNovelHistory">清除</n-button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ 漫画阅读设置 ============ -->
+      <div v-else-if="activeSection === 'comic'" class="settings-panel">
+        <h2 class="panel-title font-display">漫画阅读设置</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">背景</h3>
+          <div class="rate-row">
+            <n-button
+              v-for="b in COMIC_READER_BACKGROUNDS"
+              :key="b.value"
+              size="small"
+              :type="comicSetting.readerBackground === b.value ? 'primary' : 'default'"
+              @click="comicSetting.readerBackground = b.value"
+            >
+              {{ b.label }}
+            </n-button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ 漫画数据管理 ============ -->
+      <div v-else-if="activeSection === 'comic-data'" class="settings-panel">
+        <h2 class="panel-title font-display">漫画数据管理</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">书架</h3>
+          <div class="set-row">
+            <span class="set-text">{{ comicBookshelf.books.length }} 本漫画</span>
+            <n-button size="small" type="error" ghost :disabled="!comicBookshelf.books.length" @click="clearComicBookshelf">清空</n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">阅读历史</h3>
+          <div class="set-row">
+            <span class="set-text">{{ comicHistory.history.length }} 条记录</span>
+            <n-button size="small" type="error" ghost :disabled="!comicHistory.history.length" @click="clearComicHistory">清除</n-button>
           </div>
         </section>
       </div>

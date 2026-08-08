@@ -44,6 +44,13 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
+    label: '漫画',
+    items: [
+      { id: 'comic', label: '阅读设置', icon: BookOutline },
+      { id: 'comic-data', label: '数据管理', icon: FolderOpenOutline },
+    ],
+  },
+  {
     label: '其他',
     items: [
       { id: 'about', label: '关于', icon: InformationCircleOutline },

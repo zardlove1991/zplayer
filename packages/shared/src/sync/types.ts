@@ -31,6 +31,9 @@ export interface SyncStores {
   'music-favorite'?: { favorites: any[] }
   'music-history'?: { history: any[] }
   'music-search-history'?: { history: string[] }
+  'comic-bookshelf'?: { books: any[] }
+  'comic-history'?: { history: any[] }
+  'comic-setting'?: Record<string, any>
   [key: string]: any
 }
 

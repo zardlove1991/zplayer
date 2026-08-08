@@ -3,7 +3,7 @@
  *
  * 提供：
  *   - searchComic / getComicBookDetail / getComicChapters / getComicChapterContent / getComicHome
- *   - 列表类方法失败返回空（不阻塞整页）；详情/正文抛错带中文文案（页面 toast）
+ *   - 列表类方法失败返回空（不阻塞整页）；详情/章节/正文抛错带中文文案（页面 toast）
  */
 import { getComicAdapter } from '../adapters/factory'
 import type {
@@ -46,13 +46,12 @@ export async function getComicChapters(
   page = 1,
 ): Promise<ComicChapter[]> {
   const adapter = getComicAdapter(site)
-  if (!adapter?.getChapters) return []
+  if (!adapter?.getChapters) throw new Error(`站点 ${site} 不支持漫画目录`)
   try {
     return await adapter.getChapters(bookId, groupId, page)
   }
   catch (e: any) {
-    console.warn(`[comic] chapters failed (${site}/${bookId}/${groupId}):`, e)
-    return []
+    throw new Error(`加载漫画章节失败：${e?.message || e}`)
   }
 }
 
