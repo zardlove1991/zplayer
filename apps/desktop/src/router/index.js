@@ -28,6 +28,7 @@ import ComicShelfView from '../views/comic/ComicShelf.vue'
 import ComicHistoryView from '../views/comic/ComicHistory.vue'
 import ComicDetailView from '../views/comic/ComicDetail.vue'
 import ComicReaderView from '../views/comic/ComicReader.vue'
+import WatchRoomView from '../views/watch-room/WatchRoom.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
@@ -61,6 +62,7 @@ const routes = [
   { path: '/comic/history', name: 'ComicHistory', component: ComicHistoryView, meta: { keepAlive: true, title: '漫画历史' } },
   { path: '/comic/detail', name: 'ComicDetail', component: ComicDetailView, meta: { title: '漫画详情' } },
   { path: '/comic/reader', name: 'ComicReader', component: ComicReaderView, meta: { title: '漫画阅读' } },
+  { path: '/watch-room', name: 'WatchRoom', component: WatchRoomView, meta: { keepAlive: true, title: '观影室' } },
 ]
 
 const scrollPositions = new Map()

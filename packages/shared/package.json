@@ -65,6 +65,13 @@
         "default": "./src/sync/index.ts"
       },
       "types": "./src/sync/index.ts"
+    },
+    "./watch-room": {
+      "import": {
+        "types": "./src/watch-room/index.ts",
+        "default": "./src/watch-room/index.ts"
+      },
+      "types": "./src/watch-room/index.ts"
     }
   },
   "dependencies": {

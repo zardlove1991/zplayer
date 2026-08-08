@@ -1,0 +1,436 @@
+// ========== 观影室内嵌 Socket.IO 服务器（Electron 主进程） ==========
+// 移植自 SzeMeng76/watch-room-server 的 WatchRoomServer（MVP：房间 + 点播同步 +
+// 直播切台同步 + 聊天 + 心跳清理；去掉 screen / music / voice 等非 MVP 能力）。
+// 协议与参考仓库保持一致：握手 auth.token 鉴权；play:update / play:change /
+// live:change / state:clear 仅房主；play:seek / play:play / play:pause /
+// chat:message / heartbeat 任意成员。房主心跳超 30s 清空播放状态，超 5min 删房。
+import { createServer } from 'http'
+import os from 'os'
+import crypto from 'crypto'
+import fs from 'fs'
+import path from 'path'
+import { app } from 'electron'
+import { Server as SocketIOServer } from 'socket.io'
+
+const CLEAR_STATE_TIMEOUT = 30 * 1000
+const DELETE_ROOM_TIMEOUT = 5 * 60 * 1000
+
+class WatchRoomServer {
+  constructor(io, authKey) {
+    this.io = io
+    this.authKey = authKey || ''
+    this.rooms = new Map()
+    this.members = new Map()
+    this.socketToRoom = new Map()
+    this.cleanupInterval = null
+    this.setupEventHandlers()
+    this.startCleanupTimer()
+  }
+
+  setupEventHandlers() {
+    this.io.on('connection', (socket) => {
+      // 鉴权：握手 auth.token 必须等于 AUTH_KEY
+      const auth = socket.handshake.auth || {}
+      if (!auth.token || auth.token !== this.authKey) {
+        socket.emit('error', 'Unauthorized')
+        socket.disconnect(true)
+        return
+      }
+
+      // 创建房间
+      socket.on('room:create', (data, callback) => {
+        try {
+          const roomId = this.generateRoomId()
+          const userId = socket.id
+          const ownerToken = this.generateRoomId()
+
+          const room = {
+            id: roomId,
+            name: data.name,
+            description: data.description,
+            password: data.password,
+            isPublic: data.isPublic,
+            roomType: data.roomType || 'sync',
+            ownerId: userId,
+            ownerName: data.userName,
+            ownerToken,
+            memberCount: 1,
+            currentState: null,
+            createdAt: Date.now(),
+            lastOwnerHeartbeat: Date.now(),
+          }
+
+          const member = {
+            id: userId,
+            name: data.userName,
+            isOwner: true,
+            lastHeartbeat: Date.now(),
+          }
+
+          this.rooms.set(roomId, room)
+          this.members.set(roomId, new Map([[userId, member]]))
+          this.socketToRoom.set(socket.id, { roomId, userId, userName: data.userName, isOwner: true })
+          socket.join(roomId)
+          callback({ success: true, room })
+        }
+        catch (error) {
+          console.error('[WatchRoom] Error creating room:', error)
+          callback({ success: false, error: '创建房间失败' })
+        }
+      })
+
+      // 加入房间（带 ownerToken 可夺回房主）
+      socket.on('room:join', (data, callback) => {
+        try {
+          const room = this.rooms.get(data.roomId)
+          if (!room) return callback({ success: false, error: '房间不存在' })
+          if (room.password && room.password !== data.password) {
+            return callback({ success: false, error: '密码错误' })
+          }
+
+          const userId = socket.id
+          let isOwner = false
+          if (data.ownerToken && data.ownerToken === room.ownerToken) {
+            isOwner = true
+            room.ownerId = userId
+            room.lastOwnerHeartbeat = Date.now()
+            this.rooms.set(data.roomId, room)
+          }
+
+          const member = { id: userId, name: data.userName, isOwner, lastHeartbeat: Date.now() }
+
+          const roomMembers = this.members.get(data.roomId)
+          if (roomMembers) {
+            if (isOwner) {
+              // 老房主 socket 已断，直接移除旧 owner 成员
+              Array.from(roomMembers.entries()).forEach(([memberId, existingMember]) => {
+                if (existingMember.isOwner && memberId !== userId) roomMembers.delete(memberId)
+              })
+            }
+            roomMembers.set(userId, member)
+            room.memberCount = roomMembers.size
+            this.rooms.set(data.roomId, room)
+          }
+
+          this.socketToRoom.set(socket.id, { roomId: data.roomId, userId, userName: data.userName, isOwner })
+          socket.join(data.roomId)
+          socket.to(data.roomId).emit('room:member-joined', member)
+
+          const members = Array.from(roomMembers?.values() || [])
+          callback({ success: true, room, members })
+        }
+        catch (error) {
+          console.error('[WatchRoom] Error joining room:', error)
+          callback({ success: false, error: '加入房间失败' })
+        }
+      })
+
+      // 离开房间
+      socket.on('room:leave', () => this.handleLeaveRoom(socket))
+
+      // 获取房间列表（只返回公开房间）
+      socket.on('room:list', (callback) => {
+        const publicRooms = Array.from(this.rooms.values()).filter((room) => room.isPublic)
+        callback(publicRooms)
+      })
+
+      // 播放状态更新（仅房主）
+      socket.on('play:update', (state) => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo || !roomInfo.isOwner) return
+        const room = this.rooms.get(roomInfo.roomId)
+        if (room) {
+          room.currentState = state
+          this.rooms.set(roomInfo.roomId, room)
+          socket.to(roomInfo.roomId).emit('play:update', state)
+        }
+      })
+
+      // 播放进度跳转（任意成员）
+      socket.on('play:seek', (currentTime) => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo) return
+        socket.to(roomInfo.roomId).emit('play:seek', currentTime)
+      })
+
+      // 播放 / 暂停（任意成员）
+      socket.on('play:play', () => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo) return
+        socket.to(roomInfo.roomId).emit('play:play')
+      })
+
+      socket.on('play:pause', () => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo) return
+        socket.to(roomInfo.roomId).emit('play:pause')
+      })
+
+      // 切换视频 / 集数（仅房主）
+      socket.on('play:change', (state) => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo || !roomInfo.isOwner) return
+        const room = this.rooms.get(roomInfo.roomId)
+        if (room) {
+          room.currentState = state
+          this.rooms.set(roomInfo.roomId, room)
+          socket.to(roomInfo.roomId).emit('play:change', state)
+        }
+      })
+
+      // 切换直播频道（仅房主）
+      socket.on('live:change', (state) => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo || !roomInfo.isOwner) return
+        const room = this.rooms.get(roomInfo.roomId)
+        if (room) {
+          room.currentState = state
+          this.rooms.set(roomInfo.roomId, room)
+          socket.to(roomInfo.roomId).emit('live:change', state)
+        }
+      })
+
+      // 聊天消息（任意成员）
+      socket.on('chat:message', (data) => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo) return
+        const message = {
+          id: this.generateMessageId(),
+          userId: roomInfo.userId,
+          userName: roomInfo.userName,
+          content: data.content,
+          type: data.type,
+          timestamp: Date.now(),
+        }
+        this.io.to(roomInfo.roomId).emit('chat:message', message)
+      })
+
+      // 清除房间播放状态（仅房主）
+      socket.on('state:clear', (callback) => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo) {
+          callback?.({ success: false, error: 'Not in a room' })
+          return
+        }
+        if (!roomInfo.isOwner) {
+          callback?.({ success: false, error: 'Not owner' })
+          return
+        }
+        const room = this.rooms.get(roomInfo.roomId)
+        if (room) {
+          room.currentState = null
+          this.rooms.set(roomInfo.roomId, room)
+          socket.to(roomInfo.roomId).emit('state:cleared')
+          callback?.({ success: true })
+        }
+        else {
+          callback?.({ success: false, error: 'Room not found' })
+        }
+      })
+
+      // 心跳：更新成员/房主时间戳，刷新状态清理计时
+      socket.on('heartbeat', () => {
+        const roomInfo = this.socketToRoom.get(socket.id)
+        if (!roomInfo) return
+        const roomMembers = this.members.get(roomInfo.roomId)
+        const member = roomMembers?.get(roomInfo.userId)
+        if (member) {
+          member.lastHeartbeat = Date.now()
+          roomMembers?.set(roomInfo.userId, member)
+        }
+        if (roomInfo.isOwner) {
+          const room = this.rooms.get(roomInfo.roomId)
+          if (room) {
+            room.lastOwnerHeartbeat = Date.now()
+            this.rooms.set(roomInfo.roomId, room)
+          }
+        }
+        socket.emit('heartbeat:pong', { timestamp: Date.now() })
+      })
+
+      // 断开连接
+      socket.on('disconnect', () => this.handleLeaveRoom(socket))
+    })
+  }
+
+  handleLeaveRoom(socket) {
+    const roomInfo = this.socketToRoom.get(socket.id)
+    if (!roomInfo) return
+
+    const { roomId, userId, isOwner } = roomInfo
+    const roomMembers = this.members.get(roomId)
+    if (roomMembers) {
+      roomMembers.delete(userId)
+      const room = this.rooms.get(roomId)
+      if (room) {
+        room.memberCount = roomMembers.size
+        this.rooms.set(roomId, room)
+      }
+      socket.to(roomId).emit('room:member-left', userId)
+      if (roomMembers.size === 0) this.deleteRoom(roomId)
+    }
+    socket.leave(roomId)
+    this.socketToRoom.delete(socket.id)
+  }
+
+  deleteRoom(roomId) {
+    this.io.to(roomId).emit('room:deleted')
+    this.rooms.delete(roomId)
+    this.members.delete(roomId)
+  }
+
+  startCleanupTimer() {
+    this.cleanupInterval = setInterval(() => {
+      const now = Date.now()
+      this.rooms.forEach((room, roomId) => {
+        const timeSinceHeartbeat = now - room.lastOwnerHeartbeat
+        if (timeSinceHeartbeat > CLEAR_STATE_TIMEOUT && room.currentState !== null) {
+          room.currentState = null
+          this.rooms.set(roomId, room)
+          this.io.to(roomId).emit('state:cleared')
+        }
+        if (timeSinceHeartbeat > DELETE_ROOM_TIMEOUT) {
+          this.deleteRoom(roomId)
+        }
+      })
+    }, 10_000)
+  }
+
+  generateRoomId() {
+    return Math.random().toString(36).substring(2, 8).toUpperCase()
+  }
+
+  generateMessageId() {
+    return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
+  }
+
+  destroy() {
+    if (this.cleanupInterval) clearInterval(this.cleanupInterval)
+  }
+
+  getStats() {
+    return {
+      totalRooms: this.rooms.size,
+      totalMembers: Array.from(this.members.values()).reduce((sum, m) => sum + m.size, 0),
+      rooms: Array.from(this.rooms.values()).map((room) => ({
+        id: room.id,
+        name: room.name,
+        memberCount: room.memberCount,
+        isPublic: room.isPublic,
+        hasPassword: !!room.password,
+        createdAt: room.createdAt,
+      })),
+    }
+  }
+}
+
+// ========== 模块级服务器管理 ==========
+
+let httpServer = null
+let io = null
+let roomServer = null
+let currentOptions = null
+
+function configFile() {
+  return path.join(app.getPath('userData'), 'watch-room.json')
+}
+
+function loadAuthKey() {
+  try {
+    const raw = fs.readFileSync(configFile(), 'utf8')
+    const data = JSON.parse(raw)
+    if (data && typeof data.authKey === 'string' && data.authKey.length >= 16) return data.authKey
+  }
+  catch { /* 首次启动无配置 */ }
+  return null
+}
+
+function saveAuthKey(authKey) {
+  try {
+    fs.mkdirSync(path.dirname(configFile()), { recursive: true })
+    fs.writeFileSync(configFile(), JSON.stringify({ authKey }), 'utf8')
+  }
+  catch (e) {
+    console.error('[WatchRoom] save auth key failed:', e)
+  }
+}
+
+function getLanUrls(port) {
+  const urls = []
+  const interfaces = os.networkInterfaces()
+  for (const name of Object.keys(interfaces)) {
+    for (const net of interfaces[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        urls.push(`http://${net.address}:${port}`)
+      }
+    }
+  }
+  return urls
+}
+
+export async function startWatchRoomServer(options = {}) {
+  if (roomServer) return getWatchRoomServerInfo()
+
+  const port = Number(options.port) || 4101
+  const lan = !!options.lan
+  let authKey = options.authKey || loadAuthKey() || crypto.randomBytes(16).toString('hex')
+  if (options.authKey) saveAuthKey(authKey)
+
+  const host = lan ? '0.0.0.0' : '127.0.0.1'
+  httpServer = createServer()
+  const server = httpServer
+  io = new SocketIOServer(server, {
+    cors: { origin: true, credentials: true },
+  })
+  roomServer = new WatchRoomServer(io, authKey)
+
+  await new Promise((resolve, reject) => {
+    const onError = (err) => {
+      server.removeListener('listening', onListening)
+      reject(err)
+    }
+    const onListening = () => {
+      server.removeListener('error', onError)
+      resolve()
+    }
+    server.once('error', onError)
+    server.once('listening', onListening)
+    server.listen(port, host)
+  })
+
+  currentOptions = { port, lan, authKey, host }
+  return getWatchRoomServerInfo()
+}
+
+export async function stopWatchRoomServer() {
+  if (roomServer) {
+    roomServer.destroy()
+    roomServer = null
+  }
+  if (io) {
+    io.close()
+    io = null
+  }
+  if (httpServer) {
+    try { httpServer.close() } catch {}
+    httpServer = null
+  }
+  currentOptions = null
+}
+
+export function getWatchRoomServerInfo() {
+  if (!roomServer || !currentOptions) {
+    return { running: false, port: 0, host: '', url: '', authKey: '', lanUrls: [], stats: null }
+  }
+  const { port, host, lan, authKey } = currentOptions
+  const url = lan ? getLanUrls(port)[0] || `http://127.0.0.1:${port}` : `http://127.0.0.1:${port}`
+  return {
+    running: true,
+    port,
+    host,
+    url,
+    authKey,
+    lanUrls: lan ? getLanUrls(port) : [],
+    stats: roomServer.getStats(),
+  }
+}

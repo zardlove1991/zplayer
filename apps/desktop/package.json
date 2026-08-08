@@ -24,7 +24,9 @@
     "pinia": "^3.0.4",
     "pinia-plugin-persistedstate": "^3.2.3",
     "vue": "^3.5.11",
-    "vue-router": "^4.5.1"
+    "vue-router": "^4.5.1",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.2",

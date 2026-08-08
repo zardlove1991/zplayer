@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import { pipeline } from 'stream/promises'
 import { Readable, Transform } from 'stream'
+import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } from './watch-room-server.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
 // 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
@@ -651,6 +652,21 @@ async function handleCacheProtocol(request) {
   }
 }
 
+// ========== 观影室 Socket.IO 服务器 IPC ==========
+ipcMain.handle('watch-room:server:start', async (_event, options) => {
+  try {
+    return await startWatchRoomServer(options || {})
+  }
+  catch (err) {
+    return { running: false, error: err && err.message ? err.message : String(err) }
+  }
+})
+ipcMain.handle('watch-room:server:stop', async () => {
+  await stopWatchRoomServer()
+  return getWatchRoomServerInfo()
+})
+ipcMain.handle('watch-room:server:status', () => getWatchRoomServerInfo())
+
 // ========== 应用生命周期 ==========
 
 app.on('ready', () => {
@@ -663,6 +679,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+app.on('before-quit', () => {
+  stopWatchRoomServer()
 })
 
 app.on('activate', () => {

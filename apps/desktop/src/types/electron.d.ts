@@ -1,6 +1,8 @@
 // apps/desktop/src/types/electron.d.ts
 // preload 暴露的 window.electronAPI 类型（contextBridge 注入到渲染进程）。
 
+import type { EmbeddedServerInfo } from '@zplayer/shared/watch-room'
+
 export {}
 
 declare global {
@@ -21,6 +23,10 @@ declare global {
     send: (channel: string, data: any) => void
     on: (channel: string, func: (...args: any[]) => void) => void
     invoke: (channel: string, data: any) => Promise<any>
+    // 观影室（Watch Room）内嵌服务器
+    startWatchRoomServer: (config: { port: number; lan: boolean }) => Promise<EmbeddedServerInfo>
+    stopWatchRoomServer: () => Promise<EmbeddedServerInfo | null>
+    getWatchRoomServerStatus: () => Promise<EmbeddedServerInfo | null>
   }
 
   interface Window {

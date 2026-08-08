@@ -15,6 +15,8 @@ import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey, fileExists, m3u8LocalManifestPath, toFileUrl } from '@/utils/video-cache'
+import { usePlaySync } from '@/composables/usePlaySync'
+import type { PlayState } from '@zplayer/shared/watch-room'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 直接 new Hls({ pLoader }) 传入——与 H5 yb-video 内部做法一致（H5 传 buildPLoaderString
@@ -45,6 +47,7 @@ const playUrls = ref<string[]>([])
 const playUrlNames = ref<string[]>([])
 const currentIndex = ref(0)
 const seekTime = ref(0)
+const currentPlayUrl = ref('')
 const hasResumed = ref(false)
 
 // === 播放器状态 ===
@@ -53,6 +56,7 @@ const error = ref('')
 const showEpisodes = ref(false)
 const videoEl = ref<HTMLVideoElement | null>(null)
 let hls: Hls | null = null
+const playerReady = ref(true)
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
@@ -207,6 +211,8 @@ async function resolveAndPlay(index: number, seek = 0) {
       const results = await getPlayUrl(playFlag.value, url)
       url = results?.[0]?.url || url
     }
+    // 观影室广播用在线 URL（本地缓存命中时房员仍可播放）
+    currentPlayUrl.value = url
     // 本地缓存优先：completed/partial 且有 manifest → zplayer-cache:// 直接播放
     let finalUrl = url
     currentSource.value = 'online'
@@ -377,9 +383,37 @@ function prevEpisode() { if (currentIndex.value > 0) switchEpisode(currentIndex.
 function nextEpisode() { if (currentIndex.value < playUrls.value.length - 1) switchEpisode(currentIndex.value + 1) }
 function toggleEpisodes() { showEpisodes.value = !showEpisodes.value }
 
+// === 观影室远程切集（房员跟随房主） ===
+function handleRemoteChange(state: PlayState) {
+  if (!state.url) return
+  const label = state.videoName || filmName.value || '视频'
+  const epLabel = state.episode ? ` 第${state.episode}集` : ''
+  message.info(`房主切到：${label}${epLabel}`)
+  // 直接播放房主 URL，不跳路由 / 不走本地 playUrls
+  initPlayer(state.url, state.currentTime || 0)
+  // 尝试更新选集显示（URL 匹配本地列表时）
+  const idx = episodes.value.findIndex(e => e.url === state.url)
+  if (idx >= 0) currentIndex.value = idx
+  else if (state.episode && state.episode >= 1) {
+    currentIndex.value = Math.min(state.episode - 1, Math.max(playUrls.value.length - 1, 0))
+  }
+}
+
 // === 播放速率同步 ===
 watch(() => playerStore.defaultPlaybackRate, (rate) => {
   if (videoEl.value) videoEl.value.playbackRate = rate
+})
+
+// === 观影室同步（房主广播 / 房员跟随） ===
+const { shouldDisableControls: syncDisableControls } = usePlaySync({
+  videoEl,
+  videoId: filmId,
+  videoName: filmName,
+  currentEpisode: currentIndex,
+  currentSource,
+  videoUrl: currentPlayUrl,
+  playerReady,
+  onRemoteChange: (state) => handleRemoteChange(state),
 })
 </script>
 
@@ -445,15 +479,15 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
 
       <!-- 快捷导航 -->
       <div class="quick-nav">
-        <button class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @click="prevEpisode">
+        <button class="nav-item prev" :class="{ disabled: currentIndex === 0 || syncDisableControls }" @click="prevEpisode">
           <svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
           <span>上一集</span>
         </button>
-        <button class="nav-item center" @click="toggleEpisodes">
+        <button class="nav-item center" :class="{ disabled: syncDisableControls }" @click="toggleEpisodes">
           <span class="nav-label-main">{{ showEpisodes ? '收起' : '选集' }}</span>
           <span class="nav-count">{{ currentIndex + 1 }}/{{ playUrls.length }}</span>
         </button>
-        <button class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 }" @click="nextEpisode">
+        <button class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 || syncDisableControls }" @click="nextEpisode">
           <span>下一集</span>
           <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
         </button>
@@ -466,7 +500,7 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
             v-for="ep in episodes"
             :key="ep.index"
             class="ep"
-            :class="{ active: ep.index === currentIndex }"
+            :class="{ active: ep.index === currentIndex, disabled: syncDisableControls }" :disabled="syncDisableControls"
             @click="switchEpisode(ep.index)"
           >
             {{ ep.name || `第${ep.index + 1}集` }}
@@ -667,7 +701,8 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ep:hover { border-color: var(--accent); color: var(--accent); }
+.ep:hover:not(.disabled) { border-color: var(--accent); color: var(--accent); }
+.ep.disabled { opacity: 0.35; pointer-events: none; }
 .ep.active {
   background: var(--accent-bg);
   border-color: var(--accent);

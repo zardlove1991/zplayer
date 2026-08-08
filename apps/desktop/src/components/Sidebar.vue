@@ -23,6 +23,7 @@ const navItems = [
   { path: '/search', icon: '⌕', label: '搜索' },
   { path: '/favorites', icon: '♥', label: '收藏' },
   { path: '/cache', icon: '⬇', label: '缓存' },
+  { path: '/watch-room', icon: '👥', label: '观影室' },
   { path: '/sources', icon: '⊞', label: '源管理' },
 ]
 
