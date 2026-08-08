@@ -425,7 +425,7 @@ export class MiguAdapter extends MusicAdapterBase {
           matched.push(song)
         }
       }
-      if (page.songs.length < PAGE || (total > 0 && pageNo * PAGE >= total)) {
+      if (total > 0 && pageNo * PAGE >= total) {
         hasMore = false
         break
       }

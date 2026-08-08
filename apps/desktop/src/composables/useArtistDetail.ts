@@ -1,6 +1,9 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { getMusicAdapter, type MusicSong } from '@zplayer/shared/music'
 
+/** 单次从 adapter 拉取的批量上限（覆盖绝大多数歌手） */
+const FETCH_BATCH = 500
+/** 前端展示每页条数 */
 const PAGE_SIZE = 50
 
 export interface ArtistDetailParams {
@@ -15,9 +18,12 @@ export function useArtistDetail() {
   const artistId = shallowRef('')
   const artistName = shallowRef('')
   const artistAvatar = shallowRef('')
-  const songs = ref<MusicSong[]>([])
-  const nextOffset = ref<number | undefined>(undefined)
-  const total = ref<number | undefined>(undefined)
+  /** adapter 返回的全量歌曲（上限 FETCH_BATCH） */
+  const allSongs = ref<MusicSong[]>([])
+  /** adapter 声明的总数（用于「还有更多」提示） */
+  const adapterTotal = shallowRef<number | undefined>(undefined)
+  /** adapter 表示还有更多歌曲未加载 */
+  const hasMore = shallowRef(false)
   const page = shallowRef(1)
   const loading = shallowRef(false)
   const keyword = shallowRef('')
@@ -25,16 +31,37 @@ export function useArtistDetail() {
 
   const sourceName = computed(() => getMusicAdapter(source.value)?.getDisplayName() || source.value)
 
+  /** 关键词过滤后的全量歌曲 */
   const filteredSongs = computed(() => {
     const kw = keyword.value.trim().toLowerCase()
-    if (!kw) return songs.value
-    return songs.value.filter(song =>
+    if (!kw) return allSongs.value
+    return allSongs.value.filter(song =>
       (song.title || '').toLowerCase().includes(kw)
       || (song.artist || '').toLowerCase().includes(kw)
       || (song.album || '').toLowerCase().includes(kw),
     )
   })
 
+  /** 实际歌曲总数（allSongs 已全量加载时最准确） */
+  const total = computed(() => {
+    if (!hasMore.value) return filteredSongs.value.length
+    const at = adapterTotal.value
+    return at && at > allSongs.value.length ? at : allSongs.value.length
+  })
+
+  /** 分页页数——基于实际已加载的歌曲，保证不会出现空页 */
+  const pageCount = computed(() => Math.max(1, Math.ceil(filteredSongs.value.length / PAGE_SIZE)))
+
+  /** 当前页的歌曲切片 */
+  const pageSongs = computed(() => {
+    const start = (page.value - 1) * PAGE_SIZE
+    return filteredSongs.value.slice(start, start + PAGE_SIZE)
+  })
+
+  const hasPrev = computed(() => page.value > 1)
+  const hasNext = computed(() => page.value < pageCount.value)
+
+  /** 专辑分组（基于全量过滤歌曲，不限于当前页） */
   const albumGroups = computed(() => {
     const map = new Map<string, MusicSong[]>()
     for (const song of filteredSongs.value) {
@@ -59,68 +86,12 @@ export function useArtistDetail() {
   })))
 
   const tabs = computed(() => [
-    {
-      key: 'list',
-      label: '歌曲',
-      count: total.value && total.value > 0 ? total.value : filteredSongs.value.length,
-    },
+    { key: 'list', label: '歌曲', count: total.value },
     { key: 'albums', label: '按专辑', count: albumGroups.value.length },
   ])
 
-  const pageCount = computed(() => {
-    const t = total.value
-    if (t && t > 0) return Math.max(1, Math.ceil(t / PAGE_SIZE))
-    if (nextOffset.value !== undefined) return page.value + 1
-    return page.value
-  })
-
-  const hasPrev = computed(() => page.value > 1)
-  const hasNext = computed(() => page.value < pageCount.value)
-
-  async function loadPage(p: number) {
-    if (loading.value) return
-    const adapter = getMusicAdapter(source.value)
-    if (!adapter) return
-    loading.value = true
-    try {
-      if (adapter.getArtistSongs) {
-        const offset = (p - 1) * PAGE_SIZE
-        const data = await adapter.getArtistSongs(
-          artistId.value,
-          artistName.value || undefined,
-          offset,
-          PAGE_SIZE,
-        )
-        // 页码越界：保留上一页数据，并把总数收敛到真实页数
-        if (p > 1 && !data?.songs.length && !data?.nextOffset) {
-          total.value = Math.min(total.value ?? Number.POSITIVE_INFINITY, (p - 1) * PAGE_SIZE)
-          return
-        }
-        songs.value = data?.songs || []
-        nextOffset.value = data?.nextOffset
-        total.value = data?.total ?? total.value
-        page.value = p
-      }
-      else if (adapter.getArtistHotSongs && p === 1) {
-        songs.value = await adapter.getArtistHotSongs(
-          artistId.value,
-          PAGE_SIZE,
-          artistName.value || undefined,
-        )
-        nextOffset.value = undefined
-        total.value = undefined
-        page.value = 1
-      }
-    }
-    catch {
-      songs.value = []
-      nextOffset.value = undefined
-      total.value = undefined
-    }
-    finally {
-      loading.value = false
-    }
-  }
+  // 关键词变化时回到第 1 页
+  watch(keyword, () => { page.value = 1 })
 
   async function load(params: ArtistDetailParams) {
     const { source: src, id } = params
@@ -130,24 +101,35 @@ export function useArtistDetail() {
     artistName.value = params.name || ''
     artistAvatar.value = params.avatar || ''
     page.value = 1
-    total.value = undefined
-    nextOffset.value = undefined
-    songs.value = []
+    allSongs.value = []
+    adapterTotal.value = undefined
+    hasMore.value = false
     keyword.value = ''
-    await loadPage(1)
+    loading.value = true
+    try {
+      const adapter = getMusicAdapter(src)
+      if (adapter?.getArtistSongs) {
+        const data = await adapter.getArtistSongs(id, params.name || undefined, 0, FETCH_BATCH)
+        allSongs.value = data?.songs || []
+        hasMore.value = data?.nextOffset !== undefined
+        adapterTotal.value = data?.total
+      }
+      else if (adapter?.getArtistHotSongs) {
+        allSongs.value = await adapter.getArtistHotSongs(id, FETCH_BATCH, params.name || undefined)
+      }
+    }
+    catch {
+      allSongs.value = []
+    }
+    finally {
+      loading.value = false
+    }
   }
 
-  async function goPage(p: number) {
-    if (p < 1 || p === page.value || loading.value) return
-    await loadPage(p)
-  }
-
-  async function prevPage() {
-    if (hasPrev.value) await loadPage(page.value - 1)
-  }
-
-  async function nextPage() {
-    if (hasNext.value) await loadPage(page.value + 1)
+  /** 前端分页——瞬间切换，无网络请求 */
+  function goPage(p: number) {
+    if (p < 1 || p > pageCount.value || loading.value) return
+    page.value = p
   }
 
   return {
@@ -156,22 +138,22 @@ export function useArtistDetail() {
     artistName,
     artistAvatar,
     sourceName,
-    songs,
+    allSongs,
+    filteredSongs,
+    pageSongs,
     loading,
     page,
     pageCount,
     total,
+    hasMore,
     hasPrev,
     hasNext,
     keyword,
     viewMode,
-    filteredSongs,
     albumGroups,
     albumCards,
     tabs,
     load,
     goPage,
-    prevPage,
-    nextPage,
   }
 }

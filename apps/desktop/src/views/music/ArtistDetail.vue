@@ -25,15 +25,16 @@ const {
   artistAvatar,
   source,
   sourceName,
-  songs,
+  allSongs,
+  filteredSongs,
+  pageSongs,
   loading,
   page,
   pageCount,
   total,
-  hasNext,
+  hasMore,
   keyword,
   viewMode,
-  filteredSongs,
   albumCards,
   tabs,
   load,
@@ -60,7 +61,7 @@ function onViewModeChange(key: string) {
 
 function openAlbum(album: { name: string }) {
   const albumName = album.name
-  const groupSongs = songs.value.filter(song =>
+  const groupSongs = allSongs.value.filter(song =>
     ((song.album || '').trim() || '未知专辑') === albumName,
   )
   if (!groupSongs.length) return
@@ -92,10 +93,10 @@ watch(
   <div class="detail-page">
     <MusicDetailHeader
       :title="artistName || '歌手详情'"
-      :count="songs.length"
+      :count="total"
       :loading="loading"
       :avatar="artistAvatar"
-      :subtitle="loading ? '加载中…' : (total ? `${sourceName} · 共 ${total} 首 · 第 ${page}/${pageCount} 页` : `${sourceName} · 第 ${page} 页 · ${songs.length} 首`)"
+      :subtitle="loading ? '加载中…' : `${sourceName} · 共 ${total} 首${hasMore ? '+' : ''} · 第 ${page}/${pageCount} 页`"
       @back="router.back()"
       @play-all="playAll"
     />
@@ -117,9 +118,19 @@ watch(
       />
     </div>
 
+    <!-- 顶部分页条 -->
+    <div v-if="pageCount > 1" class="pagination-row">
+      <MusicPagination
+        :page="page"
+        :page-count="pageCount"
+        :loading="loading"
+        @change="goPage"
+      />
+    </div>
+
     <section v-if="viewMode === 'list'" class="tab-pane">
       <MusicSongList
-        :songs="filteredSongs"
+        :songs="pageSongs"
         :loading="loading"
         :empty-text="keyword.trim() ? '没有匹配的歌曲' : '暂无歌曲'"
         @play="playSong"
@@ -128,7 +139,7 @@ watch(
     </section>
 
     <section v-else class="tab-pane album-pane">
-      <template v-if="loading && !songs.length">
+      <template v-if="loading && !allSongs.length">
         <div class="album-grid">
           <div v-for="i in 8" :key="i" class="album-skeleton">
             <div class="album-skeleton-cover">
@@ -154,15 +165,6 @@ watch(
         class="song-empty"
       />
     </section>
-
-    <div v-if="pageCount > 1 || hasNext" class="pagination-wrap">
-      <MusicPagination
-        :page="page"
-        :page-count="pageCount"
-        :loading="loading"
-        @change="goPage"
-      />
-    </div>
   </div>
 </template>
 
@@ -183,6 +185,12 @@ watch(
 .artist-search {
   flex: 1 1 280px;
   max-width: 460px;
+}
+
+.pagination-row {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0;
 }
 
 .tab-pane {
@@ -218,11 +226,5 @@ watch(
 
 .song-empty {
   padding: 48px 0;
-}
-
-.pagination-wrap {
-  display: flex;
-  justify-content: center;
-  padding: 8px 0 2px;
 }
 </style>

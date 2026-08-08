@@ -393,7 +393,9 @@ export class NeteaseAdapter implements IMusicAdapter {
         }
       }
       rawOffset += page.songs.length
-      if (page.songs.length < PAGE || (total > 0 && rawOffset >= total)) {
+      // 网易云 API 实际返回条数可能少于请求的 PAGE（如请求100只返回~50），
+      // 不能用 page.songs.length < PAGE 判断是否还有更多；改为只看 total 和空结果。
+      if (total > 0 && rawOffset >= total) {
         hasMore = false
         break
       }
