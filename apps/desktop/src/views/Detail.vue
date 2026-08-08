@@ -83,6 +83,8 @@ const settingStore = useSettingStore()
 const {
   cast: tmdbCast,
   vote: tmdbVote,
+  state: tmdbState,
+  errorMsg: tmdbError,
   refresh: tmdbRefresh,
 } = useTmdbEnrich(() => detail.value)
 const selectedTmdbActor = ref<TmdbCastMember | null>(null)
@@ -429,6 +431,10 @@ onMounted(loadDetail)
               <span v-if="a.character" class="tmdb-cast-char">{{ a.character }}</span>
             </button>
           </div>
+        </div>
+
+                <div v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
+          <span class="tmdb-error-text">{{ tmdbError }}</span>
         </div>
 
         <!-- Flags (线路切换) -->
@@ -778,6 +784,8 @@ onMounted(loadDetail)
 .tmdb-score { color: var(--zy-accent); font-size: 13px; font-weight: 600; }
 .tmdb-cast { margin-top: 20px; }
 .tmdb-cast-title { margin: 0 0 12px; font-size: 16px; }
+.tmdb-error { margin-top: 12px; }
+.tmdb-error-text { font-size: 12px; color: #999; }
 .tmdb-cast-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
 .tmdb-cast-item {
   display: flex;

@@ -142,7 +142,7 @@ export async function tmdbSearch(
       include_adult: 'false',
       page: 1,
     },
-    timeout: 10000,
+    timeout: 30000,
   })
   const list = (res.data?.results || []).filter(
     (r): r is TmdbRawResult & { media_type: 'movie' | 'tv' } =>
@@ -200,7 +200,7 @@ export async function tmdbGetCredits(
     url: proxyUrl(`${API_BASE}/${mediaType}/${id}/credits`),
     method: 'GET',
     params: { api_key: apiKey, language: LANG },
-    timeout: 10000,
+    timeout: 30000,
   })
   return (res.data?.cast || [])
     .map((c, i) => ({
@@ -223,7 +223,7 @@ export async function tmdbGetPerson(
     url: proxyUrl(`${API_BASE}/person/${personId}`),
     method: 'GET',
     params: { api_key: apiKey, language: LANG },
-    timeout: 10000,
+    timeout: 30000,
   })
   return {
     bio: res.data?.biography || '',

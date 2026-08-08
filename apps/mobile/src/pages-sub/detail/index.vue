@@ -107,6 +107,7 @@ const {
   cast: tmdbCast,
   vote: tmdbVote,
   state: tmdbState,
+  errorMsg: tmdbError,
   refresh: refreshTmdb,
 } = useTmdbEnrich(() => detail.value)
 const selectedTmdbActor = ref<TmdbCastMember | null>(null)
@@ -513,6 +514,10 @@ async function onDownloadSelected() {
               <text v-if="a.character" class="tmdb-cast-char">{{ a.character }}</text>
             </view>
           </scroll-view>
+        </view>
+
+                <view v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
+          <text class="tmdb-error-text">{{ tmdbError }}</text>
         </view>
 
         <!-- Flags -->
@@ -1132,6 +1137,13 @@ async function onDownloadSelected() {
   font-weight: 600;
   color: var(--zy-text);
   margin-bottom: 16rpx;
+}
+.tmdb-error {
+  margin-top: 16rpx;
+}
+.tmdb-error-text {
+  font-size: 24rpx;
+  color: #999;
 }
 .tmdb-cast-scroll {
   white-space: nowrap;

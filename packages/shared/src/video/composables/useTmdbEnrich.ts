@@ -86,7 +86,9 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
       if (id !== runId)
         return
       state.value = 'error'
-      errorMsg.value = e?.message || 'TMDB 加载失败'
+      errorMsg.value = e?.name === 'AbortError'
+        ? 'TMDB 请求超时（网络较慢或被拦截），请检查网络/代理后重试'
+        : (e?.message || 'TMDB 加载失败')
       console.warn('[tmdb] enrich failed:', e)
     }
   }
