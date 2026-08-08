@@ -15,6 +15,12 @@ export interface CmsVideo {
   desc?: string
   last?: string
   note?: string
+  /** 站点评分（CMS vod_score） */
+  score?: string
+  /** 豆瓣评分（CMS vod_douban_score） */
+  doubanScore?: string
+  /** 英文名/原名（CMS vod_en），TMDB 中文搜索无结果时兜底 */
+  originName?: string
 }
 
 export interface CmsVideoList {
@@ -46,4 +52,26 @@ export interface CmsFilterItem {
   key: string
   name: string
   values: { n: string, v: string }[]
+}
+
+export function normalizeScore(raw: unknown): string {
+  if (raw === undefined || raw === null) return ''
+  const s = String(raw).trim()
+  if (!s || /^0(\.0+)?$/.test(s)) return ''
+  return s
+}
+
+/** 把 actor / director 等逗号分隔的人名拆成去重数组（兼容中文逗号、顿号、斜杠、分号）。 */
+export function splitCreditNames(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return []
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const part of String(raw).split(/[,，、/；;]/)) {
+    const name = part.trim()
+    if (name && !seen.has(name)) {
+      seen.add(name)
+      names.push(name)
+    }
+  }
+  return names
 }

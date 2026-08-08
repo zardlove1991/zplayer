@@ -1,5 +1,6 @@
 import { http } from '@zplayer/shared/core'
 import { cleanDesc } from '@zplayer/shared/core'
+import { normalizeScore } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 const lienName: Record<string, string> = {
@@ -79,6 +80,9 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
         director: '',
         desc: cleanDesc(v.vod_blurb || v.vod_content || ''),
         last: v.vod_remarks ?? '',
+        score: normalizeScore(v.vod_score),
+        doubanScore: normalizeScore(v.vod_douban_score),
+        originName: v.vod_en ?? '',
       }))
 
     const total = Number(rawTotal) || 0
@@ -135,6 +139,9 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
       director: v.vod_director ?? '',
       desc: cleanDesc(v.vod_blurb ?? v.vod_content ?? ''),
       last: v.vod_remarks ?? '',
+      score: normalizeScore(v.vod_score),
+      doubanScore: normalizeScore(v.vod_douban_score),
+      originName: v.vod_en ?? '',
       playFlags,
       playUrls,
     }
@@ -166,6 +173,9 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
         director: '',
         desc: cleanDesc(v.vod_blurb || v.vod_content || ''),
         last: v.vod_remarks ?? '',
+        score: normalizeScore(v.vod_score),
+        doubanScore: normalizeScore(v.vod_douban_score),
+        originName: v.vod_en ?? '',
       }))
       .filter((v: any) => v.id)
 

@@ -1,5 +1,6 @@
 import { http } from '@zplayer/shared/core'
 import { cleanDesc } from '@zplayer/shared/core'
+import { normalizeScore } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 import { XMLParser } from 'fast-xml-parser'
 
@@ -85,6 +86,9 @@ export class T0XmlAdapter implements ICmsAdapter {
       director: v.director ?? '',
       desc: cleanDesc(v.vod_blurb ?? v.des ?? ''),
       last: v.note ?? '',
+      score: normalizeScore(v.score ?? v.vod_score),
+      doubanScore: normalizeScore(v.doubanScore ?? v.vod_douban_score),
+      originName: v.en ?? v.vod_en ?? '',
       playFlags,
       playUrls,
     }
@@ -140,6 +144,9 @@ export class T0XmlAdapter implements ICmsAdapter {
         director: '',
         desc: cleanDesc(v.desc ?? v.vod_blurb ?? ''),
         last: (v.note ?? v.vod_remarks ?? ''),
+        score: normalizeScore(v.score ?? v.vod_score),
+        doubanScore: normalizeScore(v.doubanScore ?? v.vod_douban_score),
+        originName: v.en ?? v.vod_en ?? '',
       }))
       .filter((v: any) => v.id)
 

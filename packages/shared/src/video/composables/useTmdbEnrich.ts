@@ -21,6 +21,8 @@ export interface TmdbEnrichSource {
   year?: string
   type?: string
   actor?: string
+  /** CMS 英文名/原名（vod_en），TMDB 中文搜索无结果时的兜底关键词 */
+  originName?: string
 }
 
 export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined) {
@@ -51,7 +53,7 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
     }
     state.value = 'loading'
     try {
-      const hit = await tmdbSearch(apiKey, d.name, d.year, d.type)
+      const hit = await tmdbSearch(apiKey, d.name, d.year, d.type, d.originName)
       if (id !== runId)
         return
       if (!hit) {

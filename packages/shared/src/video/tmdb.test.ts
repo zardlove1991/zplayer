@@ -1,6 +1,6 @@
-﻿// packages/shared/src/video/tmdb.test.ts
-import { describe, expect, it } from 'vitest'
-import { isTmdbApiKey, matchTmdbCast, tmdbMediaTypeOf, tmdbNormName, type TmdbCastMember } from './tmdb'
+// packages/shared/src/video/tmdb.test.ts
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanTmdbKeyword, isTmdbApiKey, matchTmdbCast, tmdbKeywordCandidates, tmdbMediaTypeOf, tmdbNormName, tmdbSearch, type TmdbCastMember } from './tmdb'
 
 function castMember(partial: Partial<TmdbCastMember> & { id: number; name: string }): TmdbCastMember {
   return {
@@ -78,5 +78,131 @@ describe('matchTmdbCast', () => {
   it('部分匹配只返回命中的', () => {
     const hit = matchTmdbCast(['张译', '路人甲'], cast)
     expect(hit.map(c => c.id)).toEqual([1])
+  })
+})
+
+// ---------- 搜索增强（多轮候选 + 语言回退） ----------
+const mocks = vi.hoisted(() => ({
+  http: vi.fn(),
+  proxyUrl: vi.fn((u: string) => u),
+}))
+
+vi.mock('../core', () => ({
+  http: mocks.http,
+  proxyUrl: mocks.proxyUrl,
+}))
+
+function movieResult(id: number, title: string, date: string) {
+  return { id, media_type: 'movie', title, release_date: date, vote_average: 0 }
+}
+
+function tvResult(id: number, name: string, date: string) {
+  return { id, media_type: 'tv', name, first_air_date: date, vote_average: 0 }
+}
+
+/** 让 http mock 按 (query, language) 返回 TMDB results。 */
+function mockSearch(handler: (query: string, language: string) => any[]) {
+  mocks.http.mockImplementation(async ({ params }: any) => ({
+    data: { results: handler(params.query, params.language) },
+    statusCode: 200,
+  }))
+}
+
+describe('cleanTmdbKeyword', () => {
+  it('剔除全集/更新至X集/高清/国语等 CMS 噪声', () => {
+    expect(cleanTmdbKeyword('夏色之云掀起恋爱与风暴 更新至06集 高清')).toBe('夏色之云掀起恋爱与风暴')
+    expect(cleanTmdbKeyword('三体 第一季 全集 国语')).toBe('三体')
+    expect(cleanTmdbKeyword('谍影重重5 1080P')).toBe('谍影重重5')
+  })
+
+  it('无噪声时原样返回并整理空格', () => {
+    expect(cleanTmdbKeyword('  夏色之云掀起恋爱与风暴  ')).toBe('夏色之云掀起恋爱与风暴')
+  })
+})
+
+describe('tmdbKeywordCandidates', () => {
+  it('无英文名/无分隔符时只有清理后的原名', () => {
+    expect(tmdbKeywordCandidates('夏色之云掀起恋爱与风暴 高清')).toEqual(['夏色之云掀起恋爱与风暴'])
+  })
+
+  it('有英文名时按「中文名 → 英文名」排序', () => {
+    expect(tmdbKeywordCandidates('夏色之云掀起恋爱与风暴', 'Your Summer, My Storm')).toEqual([
+      '夏色之云掀起恋爱与风暴',
+      'Your Summer, My Storm',
+    ])
+  })
+
+  it('中文冒号/顿号拆分出主标题片段', () => {
+    expect(tmdbKeywordCandidates('夏色之云：掀起恋爱与风暴')).toEqual([
+      '夏色之云：掀起恋爱与风暴',
+      '夏色之云',
+    ])
+    expect(tmdbKeywordCandidates('你的名字。')).toEqual(['你的名字。'])
+  })
+
+  it('英文名与中文名重复时去重', () => {
+    expect(tmdbKeywordCandidates('Your Summer, My Storm', 'Your Summer, My Storm')).toEqual(['Your Summer, My Storm'])
+  })
+})
+
+describe('tmdbSearch 多轮搜索', () => {
+  beforeEach(() => {
+    mocks.http.mockReset()
+    mocks.proxyUrl.mockImplementation((u: string) => u)
+  })
+
+  it('zh 空结果时回退 en-US 命中（新番只有英文索引）', async () => {
+    mockSearch((query, lang) => (lang === 'zh-CN' ? [] : [tvResult(323563, 'Your Summer, My Storm', '2026-07-11')]))
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '夏色之云掀起恋爱与风暴')
+    expect(r?.id).toBe(323563)
+    expect(r?.title).toBe('Your Summer, My Storm')
+  })
+
+  it('英文名（vod_en）候选兜底命中', async () => {
+    mockSearch((query) => (query === 'Your Summer, My Storm' ? [tvResult(323563, 'Your Summer, My Storm', '2026-07-11')] : []))
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '夏色之云掀起恋爱与风暴', null, null, 'Your Summer, My Storm')
+    expect(r?.id).toBe(323563)
+  })
+
+  it('中文精确命中时只发一次请求（提前停止）', async () => {
+    mockSearch((query) => (query === '肖申克的救赎' ? [movieResult(1, '肖申克的救赎', '1994-10-14')] : []))
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '肖申克的救赎')
+    expect(r?.id).toBe(1)
+    expect(mocks.http).toHaveBeenCalledTimes(1)
+  })
+
+  it('zh/en 两轮结果按 id 去重后取最优', async () => {
+    mockSearch((query, lang) => (query === '夏色之云掀起恋爱与风暴' && lang === 'zh-CN'
+      ? [movieResult(1, 'A', '2020-01-01')]
+      : [movieResult(1, 'A', '2020-01-01'), movieResult(2, 'B', '2020-01-01')]))
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '夏色之云掀起恋爱与风暴')
+    expect(mocks.http).toHaveBeenCalledTimes(2)
+    expect(r?.id).toBe(1)
+  })
+
+  it('拆分候选弱匹配（「夏色之云」→「夏色奇迹」）被丢弃，返回 null', async () => {
+    mockSearch((query) => (query === '夏色之云' ? [tvResult(46040, '夏色奇迹', '2012-04-06')] : []))
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '夏色之云：掀起恋爱与风暴')
+    expect(r).toBeNull()
+  })
+
+  it('拆分候选强匹配（片名包含片段）可命中', async () => {
+    mockSearch((query) => (query === '你的名字' ? [movieResult(372058, '你的名字。', '2016-08-26')] : []))
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '你的名字：剧场版')
+    expect(r?.id).toBe(372058)
+  })
+
+  it('同年份同标题按年份加权选最优', async () => {
+    mockSearch((query, lang) => (lang === 'zh-CN'
+      ? [movieResult(1, '三体', '2023-01-15'), movieResult(2, '三体', '2025-01-01')]
+      : []))
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '三体', '2023')
+    expect(r?.id).toBe(1)
+  })
+
+  it('所有轮次都空时返回 null', async () => {
+    mockSearch(() => [])
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '完全不存在的片名')
+    expect(r).toBeNull()
   })
 })
