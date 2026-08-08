@@ -1,5 +1,5 @@
 import { watch } from 'vue'
-import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
 import type { MusicSong, PlayMode } from '@zplayer/shared/music'
 import { useAudioEngine } from './useAudioEngine'
 import { showToast } from '@/uni-shim/ui'
@@ -9,39 +9,10 @@ let instance: ReturnType<typeof createPlayer> | null = null
 
 const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian', 'bilibili']
 
-function normalizeTitle(s: string): string {
-  return (s || '').trim().toLowerCase().replace(/\s*[(（].*$/, '').trim()
-}
-
-function matchSong(candidates: MusicSong[], original: MusicSong, strict = true): MusicSong | undefined {
-  const ot = normalizeTitle(original.title)
-  if (!ot) return undefined
-  const primaryArtist = (original.artist || '').split(/[,/，、&]/)[0].trim().toLowerCase()
-
-  if (!strict) {
-    const containsTitle = candidates.filter(c => normalizeTitle(c.title).includes(ot))
-    if (!containsTitle.length) return undefined
-    if (!primaryArtist) return containsTitle[0]
-    return containsTitle.find(c =>
-      normalizeTitle(c.title).includes(primaryArtist)
-      || (c.artist || '').toLowerCase().includes(primaryArtist),
-    ) || containsTitle[0]
-  }
-
-  const titleExact = candidates.filter(c => normalizeTitle(c.title) === ot)
-  if (!titleExact.length) return undefined
-  return titleExact.find((c) => {
-    if (primaryArtist && !(c.artist || '').toLowerCase().includes(primaryArtist)) return false
-    if (original.duration > 0 && c.duration > 0 && Math.abs(c.duration - original.duration) > 15) return false
-    return true
-  })
-}
-
 async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: string } | null> {
   if (song.isCollection) return null
   if (!song.title) return null
-  const primaryArtist = (song.artist || '').split(/[,/，、&]/)[0].trim()
-  const keyword = primaryArtist ? `${song.title} ${primaryArtist}` : song.title
+  const keyword = buildSearchKeyword(song)
 
   const adapters = FALLBACK_PRIORITY
     .map(src => getMusicAdapter(src))
@@ -149,8 +120,8 @@ function createPlayer() {
       musicStore.setPlaying(false)
     }
 
-    // 5. 歌词用实际播放源
-    getMusicAdapter(lyricSong.source)?.getLyrics(lyricSong.id)
+    // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
+    fetchLyricsWithFallback(lyricSong)
       .then(lyric => musicStore.lyricText = lyric)
       .catch(() => {})
   }
@@ -224,11 +195,8 @@ function createPlayer() {
 
   async function loadLyrics(song: MusicSong) {
     try {
-      const adapter = getMusicAdapter(song.source)
-      if (adapter?.getLyrics) {
-        const raw = await adapter.getLyrics(song.id)
-        musicStore.lyricText = raw
-      }
+      const lyric = await fetchLyricsWithFallback(song, true)
+      musicStore.lyricText = lyric
     }
     catch {
       musicStore.lyricText = ''

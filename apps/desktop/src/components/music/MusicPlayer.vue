@@ -38,6 +38,12 @@ const progressPct = computed(() =>
   musicStore.duration ? (musicStore.currentTime / musicStore.duration) * 100 : 0,
 )
 
+// ── 歌词空态手动重试（多源兜底后仍无歌词时点击再试）──
+function retryLyrics() {
+  const s = musicStore.currentSong
+  if (s) player.loadLyrics(s)
+}
+
 // ── 封面取色 ──
 function extractColor(url: string) {
   const img = new Image()
@@ -173,8 +179,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
             <!-- 歌词 -->
             <div class="room-lyric-box" ref="lyricsRef">
-              <div v-if="!lyrics.length" class="room-lyric-empty">
-                {{ hasSong ? '·  纯 器 乐  ·' : '' }}
+              <div v-if="!lyrics.length" class="room-lyric-empty" :class="{ clickable: hasSong }" @click="retryLyrics">
+                {{ hasSong ? '暂无歌词 · 点击重新获取' : '' }}
               </div>
               <p
                 v-for="(line, i) in lyrics"
@@ -361,6 +367,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .room-lyric-box::-webkit-scrollbar { display: none; }
 .room-lyric-empty { text-align: center; font-size: 14px; opacity: 0.2; letter-spacing: 0.2em; padding: 40px 0; }
+.room-lyric-empty.clickable { cursor: pointer; opacity: 0.45; }
+.room-lyric-empty.clickable:hover { opacity: 0.8; color: var(--zy-accent, #e8b46a); }
 .room-lyric-line {
   font-size: clamp(14px, 1.7vh, 17px); line-height: 2.5; padding: 0 12px; margin: 0;
   color: rgba(255,255,255,0.2);

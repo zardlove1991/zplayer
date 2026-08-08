@@ -1,4 +1,4 @@
-import { getAllMusicPlatforms, getMusicAdapter } from '@zplayer/shared/music'
+import { getAllMusicPlatforms, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
 import { PLAY_MODE_LABEL, useMusicStore } from '@zplayer/shared/music'
 import { useMusicHistoryStore } from '@zplayer/shared/music'
@@ -108,8 +108,8 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   useMusicHistoryStore().add(song)
   scheduleDataSync()
 
-  // 5. 歌词用实际播放源（原 VIP 歌的歌词多半也拿不到）
-  getMusicAdapter(lyricSong.source)?.getLyrics(lyricSong.id)
+  // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
+  fetchLyricsWithFallback(lyricSong)
     .then(lyric => store.setLyric(lyric))
     .catch(() => {})
 
@@ -132,8 +132,7 @@ async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: 
   // 跨源匹配无意义且会被错误换源到无关歌曲
   if (song.isCollection) return null
   if (!song.title) return null
-  const primaryArtist = (song.artist || '').split(/[,/，、&]/)[0].trim()
-  const keyword = primaryArtist ? `${song.title} ${primaryArtist}` : song.title
+  const keyword = buildSearchKeyword(song)
 
   // 按优先级取候选源（排除原源），并发搜索；Promise.all 保持输入顺序，
   // 故下方遍历仍是优先级顺序——即便低优先级源先返回也不会被抢先选中
@@ -168,45 +167,6 @@ async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: 
   return null
 }
 
-/**
- * 同名歌匹配。
- * - strict=true（默认，用于酷我/酷狗等传统源）：标题精确 + 主歌手吻合 + 时长接近三者齐过，
- *   避免换到同名异曲或翻唱。
- * - strict=false（B 站兜底）：仅标题精确即可，接受 UP 主自制/翻唱——B 站以 UGC 为主，
- *   按原唱歌手过滤会全军覆没。
- */
-function matchSong(candidates: MusicSong[], original: MusicSong, strict = true): MusicSong | undefined {
-  const ot = normalizeTitle(original.title)
-  if (!ot) return undefined
-  const primaryArtist = (original.artist || '').split(/[,/，、&]/)[0].trim().toLowerCase()
-
-  if (!strict) {
-    // B 站宽松：视频标题常带《》、UP 主描述、音质标注等，用「标题包含歌名」匹配；
-    // 优先标题或歌手也带原唱的，找不到再退到第一个含歌名的
-    const containsTitle = candidates.filter(c => normalizeTitle(c.title).includes(ot))
-    if (!containsTitle.length) return undefined
-    if (!primaryArtist) return containsTitle[0]
-    return containsTitle.find(c =>
-      normalizeTitle(c.title).includes(primaryArtist)
-      || (c.artist || '').toLowerCase().includes(primaryArtist),
-    ) || containsTitle[0]
-  }
-
-  // 严格：标题精确 + 主歌手 + 时长接近（任一方 duration 为 0 跳过时长校验）
-  const titleExact = candidates.filter(c => normalizeTitle(c.title) === ot)
-  if (!titleExact.length) return undefined
-  return titleExact.find((c) => {
-    if (primaryArtist && !(c.artist || '').toLowerCase().includes(primaryArtist)) return false
-    if (original.duration > 0 && c.duration > 0 && Math.abs(c.duration - original.duration) > 15)
-      return false
-    return true
-  })
-}
-
-/** 标题归一化：转小写并去掉括号备注（Live / Remix / 伴奏 等）以便跨源匹配 */
-function normalizeTitle(s: string): string {
-  return (s || '').trim().toLowerCase().replace(/\s*[(（].*$/, '').trim()
-}
 
 /** 上次播放时记录的 src，供 APP 端 seekTo (stop+play) 时复用。
  *  不能直接用 audio.src：stop() 后某些版本 src 会被清空，stop+play 路径会丢地址 */
@@ -371,6 +331,17 @@ export function useMusic() {
     return results.flat()
   }
 
+  /** 重新拉取当前歌曲歌词（多源兜底），全屏播放器空态手动重试用 */
+  async function refreshLyrics(): Promise<void> {
+    const song = musicStore.currentSong
+    if (!song) return
+    try {
+      const lyric = await fetchLyricsWithFallback(song, true)
+      musicStore.setLyric(lyric)
+    }
+    catch {}
+  }
+
   return {
     musicStore,
     playSong,
@@ -380,5 +351,6 @@ export function useMusic() {
     search,
     crossSourceSearch,
     cyclePlayMode,
+    refreshLyrics,
   }
 }

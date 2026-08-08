@@ -11,7 +11,7 @@ definePage({
   },
 })
 
-const { musicStore, togglePlay, playSong, seekTo, cyclePlayMode } = useMusic()
+const { musicStore, togglePlay, playSong, seekTo, cyclePlayMode, refreshLyrics } = useMusic()
 const { statusBarHeight } = useStatusBar()
 
 const swiperCurrent = shallowRef(0)
@@ -130,8 +130,9 @@ function goBack() {
       <swiper-item>
         <scroll-view scroll-y class="lyrics-scroll" :scroll-into-view="activeLyricId" scroll-with-animation>
           <view class="lyrics-pad-top" />
-          <view v-if="!parsedLyrics.length" class="lyrics-empty">
+          <view v-if="!parsedLyrics.length" class="lyrics-empty" @tap="refreshLyrics">
             <text class="lyrics-empty-text">暂无歌词</text>
+            <text class="lyrics-retry-text">点击重新获取</text>
           </view>
           <view
             v-for="(line, idx) in parsedLyrics"
@@ -435,6 +436,14 @@ function goBack() {
 .lyrics-empty-text {
   font-size: 26rpx;
   color: var(--zy-text-dim);
+}
+
+.lyrics-retry-text {
+  display: block;
+  font-size: 24rpx;
+  color: var(--zy-accent);
+  margin-top: 12rpx;
+  opacity: 0.8;
 }
 
 .lyric-line {
