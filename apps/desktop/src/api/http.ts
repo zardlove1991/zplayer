@@ -33,6 +33,17 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)bqg\d+\.com$/,
   // 拷贝漫画 API：主进程 Node fetch 补 UA/Referer，避免渲染层 fetch 差异。
   /(^|\.)2024manga\.com$/,
+  // LLM / AI 服务：opencode.ai 等 OpenAI 兼容端点的 CORS preflight 返回非 2xx，
+  // 渲染层 fetch 直接 net::ERR_FAILED。走主进程 Node fetch（zplayer:fetch）彻底绕开 CORS。
+  /(^|\.)opencode\.ai$/,
+  /(^|\.)deepseek\.com$/,
+  /(^|\.)moonshot\.cn$/,
+  /(^|\.)aliyuncs\.com$/,
+  /(^|\.)bigmodel\.cn$/,
+  // TMDB API：国内直连被墙（连接超时），走主进程 zplayer:fetch（main.js 自动走本地代理）
+  /(^|\.)themoviedb\.org$/,
+  /^localhost$/,
+  /^127\.0\.0\.1$/,
 ]
 
 function shouldUseIpc(url: string): boolean {

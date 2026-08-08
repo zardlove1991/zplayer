@@ -6,6 +6,7 @@ import UniHelperManifest from '@uni-helper/vite-plugin-uni-manifest'
 import UniHelperPages from '@uni-helper/vite-plugin-uni-pages'
 import AutoImport from 'unplugin-auto-import/vite'
 import { readFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { loadEnv } from 'vite'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
@@ -24,6 +25,70 @@ import { stripM3u8Ads, defaultRewriteUri } from '../../packages/m3u8-strip/src'
 function rewriteM3U8Text(text: string, baseUrl: string, hostname: string): string {
   const rewriteUri = (line: string) => defaultRewriteUri(line, baseUrl, (u) => `/__proxy/${encodeURIComponent(u)}`)
   return stripM3u8Ads(text, { baseUrl, hostname, rewriteUri, logTag: 'vite proxy ad-strip' })
+}
+
+// TMDB：国内直连被墙（连接超时），若本机有本地 HTTP 代理（Clash 等，端口与 desktop main.js TMDB_PROXY_PORTS 一致）
+// 则 /__proxy/ 转发时走代理。探测用 CONNECT 握手验证端口确实能代理访问 TMDB。
+const TMDB_PROXY_PORTS = [7890, 7897, 10809, 2080, 33210, 20171, 8889]
+let tmdbProxyPort: number | null = null
+let tmdbProxyProbePromise: Promise<number | null> | null = null
+
+function isTmdbHost(url: string): boolean {
+  try {
+    return /(^|\.)themoviedb\.org$/i.test(new URL(url).hostname)
+  }
+  catch {
+    return false
+  }
+}
+
+function probeTmdbProxy(): Promise<number | null> {
+  if (tmdbProxyPort !== null)
+    return Promise.resolve(tmdbProxyPort)
+  if (tmdbProxyProbePromise)
+    return tmdbProxyProbePromise
+  tmdbProxyProbePromise = (async () => {
+    for (const port of TMDB_PROXY_PORTS) {
+      const ok = await new Promise<boolean>((resolve) => {
+        const sock = connect({ host: '127.0.0.1', port, timeout: 1500 })
+        let settled = false
+        const done = (v: boolean) => {
+          if (!settled) {
+            settled = true
+            sock.destroy()
+            resolve(v)
+          }
+        }
+        sock.once('connect', () => {
+          sock.write('CONNECT api.themoviedb.org:443 HTTP/1.1\r\nHost: api.themoviedb.org:443\r\n\r\n')
+        })
+        sock.once('data', (buf) => done(/^HTTP\/1\.[01] 200/i.test(buf.toString('latin1'))))
+        sock.once('error', () => done(false))
+        sock.once('timeout', () => done(false))
+        sock.once('close', () => done(false))
+      })
+      if (ok) {
+        tmdbProxyPort = port
+        break
+      }
+    }
+    return tmdbProxyPort
+  })().finally(() => { tmdbProxyProbePromise = null })
+  return tmdbProxyProbePromise
+}
+
+// undici 动态 import：config bundle 为 CJS，静态 import ESM-only 包会失败（见文件头注释）
+async function tmdbProxyDispatcher(): Promise<any> {
+  const port = await probeTmdbProxy()
+  if (port === null)
+    return undefined
+  try {
+    const { ProxyAgent } = await import('undici')
+    return new ProxyAgent(`http://127.0.0.1:${port}`)
+  }
+  catch {
+    return undefined
+  }
 }
 
 function corsProxyPlugin(): Plugin {
@@ -68,16 +133,23 @@ function corsProxyPlugin(): Plugin {
             for await (const chunk of req) chunks.push(chunk)
             reqBody = Buffer.concat(chunks)
           }
-          // 12s 超时：目标慢响应/挂起时主动中断。比浏览器侧 uni.request 的 15s 超时更早
-          // 失败（返回 502），配合上游 adapter 的重试更快恢复，也避免 Node 端 fetch 长时间挂起
+          // 默认 12s 超时：目标慢响应/挂起时主动中断。比浏览器侧 uni.request 的 15s 超时更早
+          // 失败（返回 502），配合上游 adapter 的重试更快恢复，也避免 Node 端 fetch 长时间挂起。
+          // LLM 聊天 API（OpenCode Go / DeepSeek 等）非流式响应可能超过 12s，放宽到 120s。
+          const LLM_PROXY_TIMEOUT_MS = 120000
+          const isLLMHost = /opencode\.ai|deepseek\.com|moonshot\.cn|dashscope\.aliyuncs\.com|bigmodel\.cn|localhost:11434/i.test(targetUrl)
+          const proxyTimeout = isLLMHost ? LLM_PROXY_TIMEOUT_MS : 12000
           const controller = new AbortController()
-          const timer = setTimeout(() => controller.abort(), 12000)
+          const timer = setTimeout(() => controller.abort(), proxyTimeout)
           try {
+            // TMDB 目标：探测到本地代理时走代理（与 desktop main.js 同逻辑）
+            const tmdbDisp = isTmdbHost(targetUrl) ? await tmdbProxyDispatcher() : undefined
             const resp = await fetch(targetUrl, {
               method: req.method || 'GET',
               headers: forwardHeaders,
               body: reqBody as unknown as BodyInit,
               signal: controller.signal,
+              ...(tmdbDisp ? { dispatcher: tmdbDisp } : {}),
             })
             res.setHeader('Access-Control-Allow-Origin', '*')
             res.setHeader('Access-Control-Allow-Methods', '*')
@@ -163,6 +235,7 @@ export default async ({ mode }: { mode: string }) => {
     define: {
       __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
       __NOVEL__: JSON.stringify(env.VITE_BUILD !== 'video'),
+      __COMIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
       // 是否内置默认视频源（src/stores/default-sites.json）。
       // build:h5:no-default / build:app:no-default 时设 VITE_DEFAULT_SOURCES=false，
       // 此处置 false：loadDefaultSites() 直接返回空，JSON 也会被 tree-shake 掉。

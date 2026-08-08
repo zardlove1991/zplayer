@@ -55,9 +55,10 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
       if (id !== runId)
         return
       if (!hit) {
-        state.value = 'done'
+        state.value = 'error'
         cast.value = []
         vote.value = null
+        errorMsg.value = 'TMDB 未收录该片（搜索无结果，可尝试用原名/英文名）'
         return
       }
       vote.value = hit.voteAverage || null

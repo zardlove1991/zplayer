@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu, Tray, nativeImage, screen } from 'electron'
 import { shell } from 'electron'
 import fs from 'fs'
 import fsp from 'fs/promises'
@@ -58,6 +58,15 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
+  // 主窗口关闭但桌面宠物仍在运行 → 提示常驻托盘
+  mainWindow.on('close', () => {
+    if (!isQuitting && tray) {
+      try {
+        tray.displayBalloon({ title: 'ZPlayer', content: '主窗口已关闭，Z宝 仍在桌面待命，可从托盘重新打开' })
+      }
+      catch {}
+    }
+  })
 
   // 最大化/还原状态同步到渲染进程
   mainWindow.on('maximize', () => {
@@ -113,7 +122,7 @@ function setupCorsBypass() {
 
     // 壁纸 API 域名：lolicon / dmoe / imgapi 等校验 Referer，Electron 渲染层 localhost Referer → 403。
     // 在此统一删除 Referer，覆盖 fetch + CSS background-image 两种加载路径。
-    const wallpaperHosts = ['api.lolicon.app', 'www.dmoe.cc', 'imgapi.cn', 'image.baidu.com', '.sinaimg.cn', '.zhimg.com', '.hdslb.com', '.duitang.com']
+    const wallpaperHosts = ['api.lolicon.app', 'www.dmoe.cc', 'imgapi.cn', 'image.baidu.com', '.sinaimg.cn', '.zhimg.com', '.hdslb.com', '.duitang.com', '.bdstatic.com', '.bing.net', '.doubanio.com', '.csdnimg.cn', '.qpic.cn', '.gtimg.cn', '.126.net', '.aliyuncs.com']
     if (wallpaperHosts.some(h => url.includes(h))) {
       for (const k of Object.keys(headers)) {
         if (k.toLowerCase() === 'referer' || k.toLowerCase() === 'origin') delete headers[k]
@@ -191,6 +200,79 @@ function getRelaxedDispatcher() {
   return _relaxedDispatcher
 }
 
+// ========== TMDB 本地代理支持 ==========
+// 国内直连 api.themoviedb.org / image.tmdb.org 被墙（TCP 连接超时），用户通常开着
+// Clash 等代理软件但系统代理未启用（ProxyEnable=0），Chromium / Node fetch 都不会自动走。
+// 这里自动探测常见本地 HTTP 代理端口，命中后：
+//   - zplayer:fetch（Node undici）→ ProxyAgent 走代理（API 请求）
+//   - 渲染层 <img>（Chromium）→ session PAC 仅对 themoviedb.org 走代理（演员照片）
+// 探测用 CONNECT 握手验证：端口必须能代理访问 api.themoviedb.org:443 才算可用。
+const TMDB_PROXY_PORTS = [7890, 7897, 10809, 2080, 33210, 20171, 8889]
+let _tmdbProxy = null // { port, at }
+let _tmdbProxyProbe = null
+
+function tmdbProxyProbe() {
+  if (_tmdbProxy && Date.now() - _tmdbProxy.at < 60000)
+    return _tmdbProxy
+  if (_tmdbProxyProbe)
+    return _tmdbProxyProbe
+  _tmdbProxyProbe = (async () => {
+    const { connect } = await import('node:net')
+    for (const port of TMDB_PROXY_PORTS) {
+      const ok = await new Promise((resolve) => {
+        const sock = connect({ host: '127.0.0.1', port, timeout: 1500 })
+        let settled = false
+        const done = (v) => {
+          if (!settled) { settled = true; sock.destroy(); resolve(v) }
+        }
+        sock.once('connect', () => {
+          sock.write('CONNECT api.themoviedb.org:443 HTTP/1.1\r\nHost: api.themoviedb.org:443\r\n\r\n')
+        })
+        sock.once('data', (buf) => done(/^HTTP\/1\.[01] 200/i.test(buf.toString('latin1'))))
+        sock.once('error', () => done(false))
+        sock.once('timeout', () => done(false))
+        sock.once('close', () => done(false))
+      })
+      if (ok) {
+        _tmdbProxy = { port, at: Date.now() }
+        break
+      }
+    }
+    return _tmdbProxy
+  })().finally(() => { _tmdbProxyProbe = null })
+  return _tmdbProxyProbe
+}
+
+function isTmdbHost(hostname) {
+  return /(^|\.)themoviedb\.org$/i.test(hostname || '')
+}
+
+const { ProxyAgent: UndiciProxyAgent } = _rq('undici')
+let _tmdbProxyAgent = null
+function getTmdbProxyAgent(port) {
+  if (!_tmdbProxyAgent)
+    _tmdbProxyAgent = new UndiciProxyAgent(`http://127.0.0.1:${port}`)
+  return _tmdbProxyAgent
+}
+
+/** 渲染层演员照片（<img>）走 Chromium，用 session PAC 仅对 themoviedb.org 走代理，其余保持直连。 */
+async function applyTmdbSessionProxy() {
+  const proxy = await tmdbProxyProbe()
+  if (!proxy)
+    return
+  const pac = `function FindProxyForURL(url, host) {
+  if (/\\.themoviedb\\.org$/.test(host)) return 'PROXY 127.0.0.1:${proxy.port}';
+  return 'DIRECT';
+}`
+  try {
+    await session.defaultSession.setProxy({ mode: 'pac_script', pacScript: pac })
+    console.log(`[tmdb-proxy] session PAC -> PROXY 127.0.0.1:${proxy.port} (themoviedb.org only)`)
+  }
+  catch (e) {
+    console.warn('[tmdb-proxy] setProxy failed:', e?.message || e)
+  }
+}
+
 // ========== IPC：HTTP fetch ==========
 // 渲染层 fetch 受 Chromium 限制：forbidden header（Origin/Referer/Cookie 被强制改写）、
 // 自动 Sec-Fetch-* 头、DNS 走系统 resolver（被国内 DNS 污染的域名如 biquge345 解析到 0.0.0.0）。
@@ -233,11 +315,28 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
  // 窗口内并发的其他请求（kuwo/migu/bilibili 等正规证书域名）不受实质影响。
  const relaxCert = shouldRelaxCert(url)
 
+  // TMDB：国内直连被墙（连接超时），探测到本地 HTTP 代理（Clash 等）就走代理；
+  // 命中代理时顺带异步给渲染层 <img> 设 session PAC（image.tmdb.org 图片走同一代理）。
+  let dispatcher
+  if (relaxCert) {
+    dispatcher = getRelaxedDispatcher()
+  }
+  else {
+    const hostname = (() => { try { return new URL(url).hostname } catch { return '' } })()
+    if (isTmdbHost(hostname)) {
+      const proxy = await tmdbProxyProbe()
+      if (proxy) {
+        dispatcher = getTmdbProxyAgent(proxy.port)
+        applyTmdbSessionProxy().catch(() => {})
+      }
+    }
+  }
+
   try {
     const resp = await fetch(url, {
       method,
       headers: reqHeaders,
-      ...(relaxCert ? { dispatcher: getRelaxedDispatcher() } : {}),
+      ...(dispatcher ? { dispatcher } : {}),
       body: sendBody ?? undefined,
       signal: controller.signal,
       redirect: 'follow',
@@ -652,12 +751,184 @@ async function handleCacheProtocol(request) {
   }
 }
 
+// ========== 桌面宠物（AI 助手悬浮窗） ==========
+// Z宝：透明无边框、置顶、跳过任务栏的独立小窗，常驻桌面。
+// 即使主窗口关闭，宠物窗口仍保持运行（应用常驻托盘，托盘菜单可退出）。
+let petWindow = null
+let tray = null
+let isQuitting = false
+
+function petStateFile() {
+  return path.join(app.getPath('userData'), 'pet-state.json')
+}
+
+async function loadPetState() {
+  try {
+    const raw = await fsp.readFile(petStateFile(), 'utf8')
+    const s = JSON.parse(raw)
+    if (s && typeof s.x === 'number' && typeof s.y === 'number') {
+      return { x: s.x, y: s.y }
+    }
+  }
+  catch {}
+  return null
+}
+
+function savePetState() {
+  if (!petWindow || petWindow.isDestroyed()) return
+  const [x, y] = petWindow.getPosition()
+  fsp.writeFile(petStateFile(), JSON.stringify({ x, y }), 'utf8').catch(() => {})
+}
+
+function defaultPetPosition(width, height) {
+  const wa = screen.getPrimaryDisplay().workArea
+  return {
+    x: wa.x + wa.width - width - 28,
+    y: wa.y + wa.height - height - 28,
+  }
+}
+
+async function createPetWindow() {
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.show()
+    petWindow.focus()
+    return
+  }
+  const W = 200
+  const H = 220
+  const saved = await loadPetState()
+  const pos = saved || defaultPetPosition(W, H)
+
+  petWindow = new BrowserWindow({
+    x: pos.x,
+    y: pos.y,
+    width: W,
+    height: H,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    fullscreenable: false,
+    maximizable: false,
+    minimizable: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+
+  petWindow.setAlwaysOnTop(true, 'floating')
+  petWindow.setSkipTaskbar(true)
+  if (process.platform === 'darwin') {
+    petWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
+
+  if (isDev) {
+    petWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}/pet.html`)
+  }
+  else {
+    petWindow.loadFile(path.join(__dirname, '../dist/pet.html'))
+  }
+
+  petWindow.on('moved', () => savePetState())
+  petWindow.on('closed', () => {
+    petWindow = null
+  })
+}
+
+function togglePetWindow() {
+  if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
+    petWindow.hide()
+    return false
+  }
+  createPetWindow()
+  return true
+}
+
+// 托盘图标（内嵌 32x32 PNG：蓝底白色 Z）
+const TRAY_ICON_B64 = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAIFSURBVFhH1ZexTsMwEIY7MnZk5BFYwClL+wiMjEhdOjIyMnZj5BGqTowIaitj1ImlEmOXSkhdWGjttGqNzilWfLYTpyQDv/RNvvrO58td3Wr9V12+rSIy4b082KZWXcTfpxHlA8LES8SELCAhbH1PYn6G9zhK3Vi2CeMPhHLucFYIYeIJAsd7BgvSGlHxhTeuAgRO6PoG710qQvntMaf2AVnEPrwC5+YGqRyvZCUlMzuIDksfsS9LqqKtk9cTgILyAfaplVW6687rCwAOd/WanmPfSpAi/IMgplu5yHtfbWUf2xikz9i3Or2d+hA2Msk7l3s5nmIbGysL0DywUTn21fhSj4EeYQQAHQwblTFcms4X89Sy8ULFp3YO3c4yKKE/35velxvLpgx9DTBY8GIhs53pvLTo3OgO2aHiGi96wRUvd3KIbUKh4i67f8oH1qITXHRhFe9Dt2dIBV508aeicwBfXhYATD2HQZ46ig4DM0cFoFqww0BTU9FhoPgPHyLUgZhjgwx874EqyRB03W4sT3QA/jnQTADWPICmYBs1FwB8+kYAIIgKGzbEO/at5M9CvThP/6vjpmI41hR0KWJihH9YE4lR+T6BUQNBgPM29lUo6NWOjSoDaQ86uUuHNh3jTUMglH8UFlwVHUb2KOR/I7wfdZ9vQurtAA9QeDPmmfBe1VT/ADC76LPgP6q9AAAAAElFTkSuQmCC'
+
+function createTray() {
+  if (tray) return
+  const icon = nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`)
+  tray = new Tray(icon)
+  tray.setToolTip('ZPlayer · Z宝 AI 助手')
+  tray.setContextMenu(Menu.buildFromTemplate([
+    {
+      label: '显示主窗口',
+      click: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.show()
+          mainWindow.focus()
+        }
+        else {
+          createWindow()
+        }
+      },
+    },
+    {
+      label: '显示 / 隐藏桌面宠物',
+      click: () => togglePetWindow(),
+    },
+    { type: 'separator' },
+    {
+      label: '退出 ZPlayer',
+      click: () => app.quit(),
+    },
+  ]))
+  tray.on('double-click', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  })
+}
+
+// ========== 桌面宠物 IPC ==========
+ipcMain.handle('pet-window:toggle', () => togglePetWindow())
+ipcMain.handle('pet-window:hide', () => {
+  if (petWindow && !petWindow.isDestroyed()) petWindow.hide()
+})
+ipcMain.handle('pet-window:show', () => createPetWindow())
+ipcMain.handle('pet-window:set-size', (_event, size) => {
+  if (!petWindow || petWindow.isDestroyed()) return
+  const w = Math.max(180, Math.round((size && size.width) || 200))
+  const h = Math.max(200, Math.round((size && size.height) || 220))
+  petWindow.setSize(w, h, false)
+  // 展开聊天时窗口可能超出屏幕（宠物默认贴右下角），拉回工作区内保证完整可见
+  const [x, y] = petWindow.getPosition()
+  const wa = screen.getDisplayNearestPoint({ x: x + w / 2, y: y + h / 2 }).workArea
+  const nx = Math.min(Math.max(x, wa.x), wa.x + wa.width - w)
+  const ny = Math.min(Math.max(y, wa.y), wa.y + wa.height - h)
+  if (nx !== x || ny !== y) petWindow.setPosition(nx, ny)
+  savePetState()
+})
+ipcMain.handle('pet-window:move-by', (_event, delta) => {
+  if (!petWindow || petWindow.isDestroyed()) return
+  const [x, y] = petWindow.getPosition()
+  petWindow.setPosition(x + Math.round((delta && delta.dx) || 0), y + Math.round((delta && delta.dy) || 0))
+  savePetState()
+})
+ipcMain.handle('pet-window:open-main', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show()
+    mainWindow.focus()
+  }
+  else {
+    createWindow()
+  }
+})
+ipcMain.handle('app:quit', () => app.quit())
+// ========== 应用生命周期 ==========
+
 // ========== 观影室 Socket.IO 服务器 IPC ==========
 ipcMain.handle('watch-room:server:start', async (_event, options) => {
   try {
     return await startWatchRoomServer(options || {})
-  }
-  catch (err) {
+  } catch (err) {
     return { running: false, error: err && err.message ? err.message : String(err) }
   }
 })
@@ -666,22 +937,25 @@ ipcMain.handle('watch-room:server:stop', async () => {
   return getWatchRoomServerInfo()
 })
 ipcMain.handle('watch-room:server:status', () => getWatchRoomServerInfo())
-
-// ========== 应用生命周期 ==========
-
 app.on('ready', () => {
   setupCorsBypass()
+  // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
+  applyTmdbSessionProxy().catch(() => {})
   protocol.handle('zplayer-cache', handleCacheProtocol)
   createWindow()
+  createPetWindow()
+  createTray()
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  // 桌面宠物常驻：主窗口关闭时应用不退出（托盘菜单可退出）
+  if (process.platform !== 'darwin' && (!petWindow || petWindow.isDestroyed())) {
     app.quit()
   }
 })
 
 app.on('before-quit', () => {
+  isQuitting = true
   stopWatchRoomServer()
 })
 

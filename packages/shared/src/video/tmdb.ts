@@ -208,7 +208,7 @@ export async function tmdbGetCredits(
       name: c.name || '',
       character: c.character || '',
       profilePath: c.profile_path || null,
-      photoUrl: c.profile_path ? `${IMG_BASE}/w185${c.profile_path}` : '',
+      photoUrl: c.profile_path ? proxyUrl(`${IMG_BASE}/w185${c.profile_path}`) : '',
       order: c.order ?? i,
     }))
     .filter(c => c.id && c.name)
