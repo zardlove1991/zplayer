@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NInput, NEmpty } from 'naive-ui'
-import { getComicHome, type ComicListItem } from '@zplayer/shared/comic'
+import { NButton, NInput, NEmpty, NPopover } from 'naive-ui'
+import {
+  getComicHome,
+  useComicSourceHealthStore,
+  useComicSourceHealth,
+  getAllComicAdapters,
+  comicDotClassFor,
+  comicFormatRelativeTime,
+  summarizeComicHealth,
+  type ComicListItem,
+} from '@zplayer/shared/comic'
 import ComicCard from '../../components/comic/ComicCard.vue'
 
 const router = useRouter()
@@ -44,6 +53,15 @@ function openComic(item: ComicListItem) {
   })
 }
 
+// 漫画源健康检测
+const healthStore = useComicSourceHealthStore()
+const { checkOne } = useComicSourceHealth()
+const allAdapters = getAllComicAdapters()
+
+function onHealthDotClick(siteId: string) {
+  checkOne(siteId)
+}
+
 onMounted(load)
 </script>
 
@@ -61,6 +79,35 @@ onMounted(load)
         <n-button type="primary" @click="doSearch">搜索</n-button>
       </div>
     </header>
+
+    <!-- 漫画源健康状态 -->
+    <div class="source-health-bar">
+      <n-popover
+        v-for="adapter in allAdapters"
+        :key="adapter.key"
+        trigger="hover"
+        placement="bottom"
+      >
+        <template #trigger>
+          <div class="source-health-pill" @click="onHealthDotClick(adapter.key)">
+            <span class="health-dot" :class="comicDotClassFor(adapter.key, healthStore.results)" />
+            <span class="source-health-name">{{ adapter.name }}</span>
+          </div>
+        </template>
+        <div class="health-tooltip">
+          <template v-if="healthStore.results[adapter.key]">
+            <div class="tt-status">{{ summarizeComicHealth(healthStore.results[adapter.key]) }}</div>
+            <div class="tt-time">检测于 {{ comicFormatRelativeTime(healthStore.results[adapter.key].checkedAt) }}</div>
+          </template>
+          <div v-else class="tt-unknown">未检测</div>
+          <n-button
+            size="tiny"
+            :loading="healthStore.isSiteChecking(adapter.key)"
+            @click="checkOne(adapter.key)"
+          >重新检测</n-button>
+        </div>
+      </n-popover>
+    </div>
 
     <template v-if="loading">
       <div v-for="i in 2" :key="'sec' + i" class="section">
@@ -113,9 +160,32 @@ onMounted(load)
 
 <style scoped>
 .page { padding: 24px 32px; }
-.page-header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
+.page-header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
 .page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
 .search-box { display: flex; gap: 8px; max-width: 480px; }
+
+/* 漫画源健康状态 */
+.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; flex-shrink: 0; }
+.source-health-pill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 12px; border-radius: 999px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  cursor: pointer; transition: all 0.15s;
+}
+.source-health-pill:hover { border-color: var(--border-hover); }
+.health-dot { width: 8px; height: 8px; border-radius: 50%; background: #ccc; flex-shrink: 0; }
+.source-health-name { font-size: 12px; color: var(--text-secondary); }
+.health-tooltip { display: flex; flex-direction: column; gap: 6px; max-width: 220px; }
+.tt-status { font-size: 13px; color: var(--text-primary); }
+.tt-time { font-size: 12px; color: var(--text-muted); }
+.tt-unknown { font-size: 13px; color: var(--text-muted); }
+
+/* 色点状态 */
+:deep(.dot-healthy) { background: #4caf50 !important; }
+:deep(.dot-degraded) { background: #ffa726 !important; }
+:deep(.dot-unhealthy) { background: #f44336 !important; }
+:deep(.dot-unknown) { background: #ccc !important; }
+
 .section { margin-bottom: 28px; }
 .section-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; }
 .section-title { font-family: var(--font-display); font-size: 17px; font-weight: 700; color: var(--text-primary); }

@@ -18,6 +18,7 @@ import { usePlayerStore } from '@zplayer/shared/video'
 import { useNovelSettingStore } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
+import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
 import { autoSyncOnLaunch } from '@zplayer/shared/sync'
 import { createWebDAVTransport, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
@@ -119,6 +120,10 @@ onMounted(async () => {
   const novelHealthStore = useNovelSourceHealthStore()
   novelHealthStore.results = pruneNovelHealthOrphans(novelHealthStore.results, getAllNovelAdapters().map(a => a.key))
   useNovelSourceHealth().checkAllInBackground().catch((e) => console.warn('[novel-health] launch check failed:', e))
+  // 漫画源健康检测：清理孤儿 + 后台全量检测
+  const comicHealthStore = useComicSourceHealthStore()
+  comicHealthStore.results = pruneComicHealthOrphans(comicHealthStore.results, getAllComicAdapters().map(a => a.key))
+  useComicSourceHealth().checkAllInBackground().catch((e) => console.warn('[comic-health] launch check failed:', e))
 })
 
 // 标量偏好变更后自动同步（播放器设置、主题、小说阅读器设置）
