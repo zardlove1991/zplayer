@@ -178,6 +178,14 @@
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
       </view>
+
+      <view class="setting-row" @tap="openThemeModePicker">
+        <text class="setting-label">深色模式</text>
+        <view class="setting-value">
+          <text class="setting-val-text">{{ themeModeName }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
     </view>
 
     <view class="section">
@@ -246,6 +254,29 @@
       <wd-gap :height="50" />
     </wd-action-sheet>
 
+    <!-- Theme Mode Picker ActionSheet -->
+    <wd-action-sheet
+      v-model="showThemeModeSheet"
+      title="选择深色模式"
+      :close-on-click-action="true"
+      @cancel="closeThemeModePicker"
+    >
+      <view class="theme-picker-list">
+        <view
+          v-for="option in themeModeOptions"
+          :key="option.value"
+          class="theme-picker-item"
+          @tap="handleThemeModeSelect(option)"
+        >
+          <view class="theme-picker-left">
+            <text class="theme-color-name">{{ option.name }}</text>
+          </view>
+          <wd-icon v-if="themeMode === option.value" name="check" :color="currentThemeColor.primary" size="20px" />
+        </view>
+      </view>
+      <wd-gap :height="50" />
+    </wd-action-sheet>
+
   </view>
 </template>
 <script setup lang="ts">
@@ -263,6 +294,7 @@ const videoCacheMockEnabled = import.meta.env.VITE_H5_MOCK_ENABLED === 'true';
 import { usePlayerStore } from '@zplayer/shared/video';
 import { useSettingStore } from '@zplayer/shared/video';
 import type { ThemeColorOption } from '@zplayer/shared/video';
+import type { ThemeModeOption } from '@zplayer/shared/video';
 import type { Site } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
 import { useNovelBookshelfStore } from '@zplayer/shared/novel';
@@ -279,11 +311,18 @@ const isNovelEnabled = !!(__NOVEL__);
 const { statusBarHeight } = useStatusBar();
 const {
   currentThemeColor,
+  theme,
+  themeMode,
+  themeModeOptions,
   showThemeColorSheet,
+  showThemeModeSheet,
   themeColorOptions,
   openThemeColorPicker,
   closeThemeColorPicker,
   selectThemeColor,
+  openThemeModePicker,
+  closeThemeModePicker,
+  selectThemeMode,
 } = useTheme();
 
 function goToSourceEdit(site?: Site) {
@@ -341,6 +380,14 @@ const rateLabel = computed(
 
 function handleThemeColorSelect(option: ThemeColorOption) {
   selectThemeColor(option);
+}
+
+const themeModeName = computed(
+  () => themeModeOptions.find((o) => o.value === themeMode.value)?.name || '跟随系统',
+);
+
+function handleThemeModeSelect(option: ThemeModeOption) {
+  selectThemeMode(option.value);
 }
 
 // 缓存管理：显示临时缓存大小，一键清除（不影响站点/收藏/历史等用户数据）

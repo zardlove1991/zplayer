@@ -55,6 +55,46 @@
   --radius-xl: 20px;
 }
 
+/* ============================================
+ * 浅色模式：html[data-theme="light"] 时覆盖整套变量
+ * ============================================ */
+html[data-theme="light"] {
+  /* === 浅色基底 === */
+  --bg-base: #f5f6f8;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #eef1f5;
+  --bg-active: #e3e7ed;
+
+  /* === 文字 === */
+  --text-primary: #1a1d23;
+  --text-secondary: #57606f;
+  --text-muted: #8a93a2;
+  --text-disabled: #b8bfc9;
+
+  /* === 边框 === */
+  --border: rgba(15, 23, 42, 0.08);
+  --border-hover: rgba(15, 23, 42, 0.14);
+  --border-active: rgba(15, 23, 42, 0.2);
+
+  /* === 阴影（浅色下更浅） === */
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 8px 32px rgba(15, 23, 42, 0.14);
+}
+
+/* 壁纸模式 + 浅色：半透明面板用浅色玻璃质感 */
+html[data-theme="light"][data-wallpaper="on"] {
+  --bg-base: rgba(245, 246, 248, 0.6);
+  --bg-surface: rgba(255, 255, 255, 0.72);
+  --bg-elevated: rgba(255, 255, 255, 0.8);
+  --bg-hover: rgba(238, 241, 245, 0.8);
+  --bg-active: rgba(227, 231, 237, 0.85);
+  --border: rgba(15, 23, 42, 0.1);
+  --border-hover: rgba(15, 23, 42, 0.16);
+  --border-active: rgba(15, 23, 42, 0.22);
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 
 html, body {

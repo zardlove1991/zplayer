@@ -136,7 +136,7 @@ function px2rpx(px: number) {
 
 const pagingStyle = reactive<{ height: string; backgroundColor: string }>({
   height: `${px2rpx(sysInfo.windowHeight)}rpx`,
-  backgroundColor: '#f5f5f5',
+  backgroundColor: 'var(--zy-bg)',
 });
 
 function goToSearch() {

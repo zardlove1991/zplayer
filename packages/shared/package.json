@@ -31,6 +31,13 @@
       },
       "types": "./src/video/index.ts"
     },
+    "./wallpaper": {
+      "import": {
+        "types": "./src/wallpaper/index.ts",
+        "default": "./src/wallpaper/index.ts"
+      },
+      "types": "./src/wallpaper/index.ts"
+    },
     "./music": {
       "import": {
         "types": "./src/music/index.ts",

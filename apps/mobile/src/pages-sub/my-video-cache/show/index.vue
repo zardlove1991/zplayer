@@ -181,7 +181,7 @@ function formatBytes(bytes: number): string {
     class="page"
     :style="{
       paddingTop: `${statusBarHeight}px`,
-      backgroundColor: '#f5f5f5',
+      backgroundColor: 'var(--zy-bg)',
     }"
   >
     <!-- 导航栏 -->

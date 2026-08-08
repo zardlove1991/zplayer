@@ -1,5 +1,5 @@
 import { watch } from 'vue'
-import { useSettingStore } from '@zplayer/shared/video'
+import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
 
 /**
  * 主题色 → CSS 变量注入。
@@ -22,7 +22,7 @@ export function useThemeColor() {
   }
 
   function apply(value: string) {
-    const opt = settingStore.themeColorOptions?.find(c => c.value === value)
+    const opt = themeColorOptions.find(c => c.value === value)
     const hex = opt?.primary || '#10b981'
     const o = hexToOklch(hex)
     const root = document.documentElement

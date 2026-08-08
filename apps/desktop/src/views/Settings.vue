@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import { NButton, NSwitch, NSlider, useMessage } from 'naive-ui'
 import { NInput } from 'naive-ui'
-import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
+import { useSettingStore, themeColorOptions, themeModeOptions } from '@zplayer/shared/video'
+import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
@@ -130,6 +131,9 @@ const themeOptions = computed(() => themeColorOptions)
 const current = computed(() => settingStore.themeColorValue)
 function setTheme(value: string) { settingStore.setThemeColor(value) }
 
+const themeMode = computed(() => settingStore.themeMode)
+function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
+
 // === 视频搜索历史（Search.vue 存在 localStorage） ===
 const VIDEO_SEARCH_HISTORY_KEY = 'zplayer:search-history'
 function clearVideoSearchHistory() {
@@ -238,6 +242,20 @@ function formatBytes(n: number): string {
             ></div>
           </div>
           <div class="set-hint">当前：{{ themeOptions.find(c => c.value === current)?.name }}</div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">显示模式</h3>
+          <div class="rate-row">
+            <n-button
+              v-for="opt in themeModeOptions"
+              :key="opt.value"
+              size="small"
+              :type="themeMode === opt.value ? 'primary' : 'default'"
+              @click="setThemeMode(opt.value)"
+            >{{ opt.name }}</n-button>
+          </div>
+          <div class="set-hint">「跟随系统」将根据操作系统的深浅色自动切换</div>
         </section>
 
         <section class="setting-section">

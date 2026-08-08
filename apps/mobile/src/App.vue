@@ -5,6 +5,7 @@ import { useNovelSettingStore } from '@zplayer/shared/novel';
 import { useSiteStore } from '@zplayer/shared/video';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
+import { useTheme } from '@/composables/useTheme';
 import { pruneOrphans } from '@/utils/site-health';
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel';
 import { autoSyncOnLaunch } from '@zplayer/shared/sync';
@@ -326,6 +327,7 @@ async function reconcileVideoCacheOnBoot() {
 }
 
 const settingStore = useSettingStore();
+const { theme } = useTheme();
 
 // 把当前主题色注入 :root CSS 变量
 // 主题色变量只设 :root，<page> 通过 CSS 继承自动生效
@@ -347,15 +349,26 @@ function syncAccentColor() {
   root.style.setProperty('--wot-color-theme-rgb', rgb)
 }
 
-// 原生 tabBar 背景锁定为页面背景色 #f5f5f5，避免出现"白色横条"
-function syncNativeTabBarStyle() {
+// 原生 tabBar 背景跟随主题（浅色 #f5f5f5 / 深色 #141414），避免出现"白色横条"
+function syncNativeTabBarStyle(isDark = theme.value === 'dark') {
   // #ifdef APP-VUE
   try {
-    uni.setTabBarStyle({ backgroundColor: '#f5f5f5' });
+    uni.setTabBarStyle({ backgroundColor: isDark ? '#141414' : '#f5f5f5' });
   } catch {
     // tabBar 尚未就绪时静默忽略，下一次 watch 触发会再尝试
   }
   // #endif
+}
+
+// 深色模式同步：
+// - <html data-theme> 驱动 App.vue 里 --zy-* 暗色变量（含 page / uni-page-body 覆盖）
+// - <html class="wot-theme-dark"> 让所有 wd 组件（含 teleport 到 body 的弹层）匹配 wot-design-uni 暗色样式
+function syncThemeMode() {
+  const isDark = theme.value === 'dark';
+  const root = document.documentElement;
+  root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  root.classList.toggle('wot-theme-dark', isDark);
+  syncNativeTabBarStyle(isDark);
 }
 
 watch(
@@ -363,6 +376,14 @@ watch(
   () => {
     syncAccentColor();
     syncNativeTabBarStyle();
+  },
+  { immediate: true },
+);
+
+watch(
+  theme,
+  () => {
+    syncThemeMode();
   },
   { immediate: true },
 );
@@ -377,6 +398,7 @@ watch(
     _playerStore.skipHeadSeconds,
     _playerStore.skipEndSeconds,
     settingStore.themeColorValue,
+    settingStore.themeMode,
     settingStore.wifiOnlyDownload,
     settingStore.preferCache,
     _novelSetting.fontSize,
@@ -417,5 +439,32 @@ page {
   --zy-accent-darker: rgb(10, 111, 77);
   --wot-color-theme: #10b981;
   --wot-color-theme-rgb: 16, 185, 129;
+}
+
+/* 深色模式：html[data-theme='dark'] 时覆盖 --zy-* 静态变量。
+   page 选择器在 H5 被编译为 uni-page-body、APP 端原生命中，
+   静态变量也直接写在 page/uni-page-body 上，需要一并覆盖 */
+:root[data-theme='dark'],
+:root[data-theme='dark'] page,
+:root[data-theme='dark'] uni-page-body {
+  --zy-bg: #141414;
+  --zy-bg-rgb: 20, 20, 20;
+  --zy-bg-card: #1e1e1e;
+  --zy-bg-card-hover: #262626;
+  --zy-text: #f0f0f2;
+  --zy-text-secondary: #9aa0a8;
+  --zy-text-dim: #707070;
+  --zy-border: rgba(255, 255, 255, 0.08);
+}
+
+/* 覆盖 uni.scss 的 page/body 硬编码深色背景与文字（--z-bg: #0d0d12 / --z-text: #f0ece4），
+   让页面底色跟随 --zy-bg / --zy-text 随 data-theme 在浅色/深色间切换。
+   用 :root[data-theme] 前缀提升优先级，压过 uni.scss 注入到各组件 scoped 样式里的
+   uni-page-body[data-v-xxx]（0,1,1）规则 */
+:root[data-theme] uni-page-body,
+:root[data-theme] page,
+:root[data-theme] body {
+  background-color: var(--zy-bg);
+  color: var(--zy-text);
 }
 </style>

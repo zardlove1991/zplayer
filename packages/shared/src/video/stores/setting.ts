@@ -19,29 +19,27 @@ export const themeColorOptions: ThemeColorOption[] = [
   { name: '青碧色', value: 'teal', primary: '#14b8a6' },
 ];
 
-export interface WallpaperPreset {
-  key: string;
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export interface ThemeModeOption {
+  value: ThemeMode;
   name: string;
-  thumb: string;
-  url: string;
 }
 
-/** 精选壁纸预设（Picsum 风景图，按 ID 固定，加载稳定） */
-export const wallpaperPresets: WallpaperPreset[] = [
-  { key: 'wp-mountain', name: '群山湖泊', thumb: 'https://picsum.photos/id/1018/280/170', url: 'https://picsum.photos/id/1018/1920/1080' },
-  { key: 'wp-gorge', name: '峡谷河流', thumb: 'https://picsum.photos/id/1015/280/170', url: 'https://picsum.photos/id/1015/1920/1080' },
-  { key: 'wp-stream', name: '溪流山林', thumb: 'https://picsum.photos/id/1036/280/170', url: 'https://picsum.photos/id/1036/1920/1080' },
-  { key: 'wp-forest', name: '茂密森林', thumb: 'https://picsum.photos/id/1019/280/170', url: 'https://picsum.photos/id/1019/1920/1080' },
-  { key: 'wp-falls', name: '壮丽瀑布', thumb: 'https://picsum.photos/id/1039/280/170', url: 'https://picsum.photos/id/1039/1920/1080' },
-  { key: 'wp-mist', name: '云雾缭绕', thumb: 'https://picsum.photos/id/1041/280/170', url: 'https://picsum.photos/id/1041/1920/1080' },
-  { key: 'wp-coast', name: '海岸线', thumb: 'https://picsum.photos/id/1044/280/170', url: 'https://picsum.photos/id/1044/1920/1080' },
-  { key: 'wp-clouds', name: '云海群山', thumb: 'https://picsum.photos/id/1037/280/170', url: 'https://picsum.photos/id/1037/1920/1080' },
+export const themeModeOptions: ThemeModeOption[] = [
+  { value: 'system', name: '跟随系统' },
+  { value: 'light', name: '浅色' },
+  { value: 'dark', name: '深色' },
 ];
+
+export { wallpaperPresets, type WallpaperPreset } from '../../wallpaper/presets';
 
 export const useSettingStore = defineStore(
   'setting',
   () => {
     const themeColorValue = ref('green');
+    /** 外观模式：浅色 / 深色 / 跟随系统（默认跟随系统）。 */
+    const themeMode = ref<ThemeMode>('system');
 
     // === 壁纸 ===
     const wallpaperUrl = ref('');
@@ -56,12 +54,19 @@ export const useSettingStore = defineStore(
     /** WebDAV 配置（极空间 NAS 等）。用于跨端数据同步（store 快照上传/下载）。persist 自动跨会话保留。 */
     const webdavConfig = ref<WebDAVConfig>({ ...DEFAULT_WEBDAV_CONFIG });
 
+    /** TMDB API Key（详情增强：演员照片/简介用）。留空则不启用。 */
+    const tmdbApiKey = ref('')
+
     const currentThemeColor = computed(
       () => themeColorOptions.find((c) => c.value === themeColorValue.value) || themeColorOptions[0],
     );
 
     function setThemeColor(value: string) {
       themeColorValue.value = value;
+    }
+
+    function setThemeMode(value: ThemeMode) {
+      themeMode.value = value;
     }
 
     function setWallpaper(url: string) {
@@ -74,14 +79,17 @@ export const useSettingStore = defineStore(
 
     return {
       themeColorValue,
+      themeMode,
       wallpaperUrl,
       wallpaperBlur,
       wallpaperMask,
       wifiOnlyDownload,
       preferCache,
       webdavConfig,
+      tmdbApiKey,
       currentThemeColor,
       setThemeColor,
+      setThemeMode,
       setWallpaper,
       clearWallpaper,
     };

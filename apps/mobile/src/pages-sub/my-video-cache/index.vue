@@ -62,7 +62,7 @@ onShow(() => {
     class="page"
     :style="{
       paddingTop: `${statusBarHeight}px`,
-      backgroundColor: '#f5f5f5',
+      backgroundColor: 'var(--zy-bg)',
     }"
   >
     <!-- ========== 导航栏：返回 + 标题 + 占位（标题居中，对齐 music-mine 惯例） ========== -->

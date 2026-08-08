@@ -2,7 +2,7 @@
 import { useTheme } from '@/composables/useTheme'
 import { useMusicStore } from '@zplayer/shared/music'
 
-const { themeVars } = useTheme()
+const { theme, themeVars } = useTheme()
 const musicStore = useMusicStore()
 const isMusicEnabled = !!(__MUSIC__)
 
@@ -54,7 +54,7 @@ export default {
 </script>
 
 <template>
-  <wd-config-provider :theme-vars="themeVars">
+  <wd-config-provider :theme="theme" :theme-vars="themeVars">
     <slot />
     <MiniPlayer v-if="isMusicEnabled" />
     <wd-tabbar

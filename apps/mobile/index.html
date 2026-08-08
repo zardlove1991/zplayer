@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0" />
     <title>zplayer</title>
+    <script>
+      try {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)')
+        document.documentElement.setAttribute('data-theme', mq.matches ? 'dark' : 'light')
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light')
+      }
+    </script>
     <!--preload-links-->
     <!--app-context-->
   </head>
