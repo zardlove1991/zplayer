@@ -115,6 +115,10 @@ const selectedTmdbActor = ref<TmdbCastMember | null>(null)
 const tmdbScoreText = computed(() => (tmdbVote.value ? `TMDB ${tmdbVote.value.toFixed(1)}` : ''))
 
 function openTmdbActor(actor: TmdbCastMember) {
+  if (selectedTmdbActor.value?.id === actor.id) {
+    selectedTmdbActor.value = null
+    return
+  }
   selectedTmdbActor.value = actor
   loadWorks(actor)
 }
@@ -509,13 +513,41 @@ async function onDownloadSelected() {
         <view v-if="tmdbCast.length" class="tmdb-cast">
           <text class="tmdb-cast-title">演员照片 · TMDB</text>
           <scroll-view scroll-x class="tmdb-cast-scroll" :show-scrollbar="false">
-            <view class="tmdb-cast-item" v-for="a in tmdbCast" :key="a.id" @tap="openTmdbActor(a)">
+            <view
+              class="tmdb-cast-item"
+              :class="{ active: selectedTmdbActor?.id === a.id }"
+              v-for="a in tmdbCast"
+              :key="a.id"
+              @tap="openTmdbActor(a)"
+            >
               <image v-if="a.photoUrl" class="tmdb-cast-photo" :src="a.photoUrl" mode="aspectFill" />
               <view v-else class="tmdb-cast-photo tmdb-cast-photo-empty">🎭</view>
               <text class="tmdb-cast-name">{{ a.name }}</text>
               <text v-if="a.character" class="tmdb-cast-char">{{ a.character }}</text>
             </view>
           </scroll-view>
+        </view>
+
+        <!-- TMDB 演员作品（点击演员卡片内联展开，不弹窗） -->
+        <view v-if="selectedTmdbActor" class="tmdb-works-panel">
+          <view class="tmdb-works-panel-head">
+            <text class="tmdb-works-panel-name">{{ selectedTmdbActor.name }} 的作品</text>
+            <text class="tmdb-works-panel-close" @tap="selectedTmdbActor = null">收起</text>
+          </view>
+          <view v-if="!selectedTmdbActor.works" class="tmdb-works-empty">加载中…</view>
+          <view v-else-if="!selectedTmdbActor.works.length" class="tmdb-works-empty">暂无作品</view>
+          <view v-else class="tmdb-works-list">
+            <view
+              v-for="w in selectedTmdbActor.works"
+              :key="w.mediaType + '-' + w.id"
+              class="tmdb-work"
+              @tap="searchActor(w.title)"
+            >
+              <text class="tmdb-work-title">{{ w.title }}</text>
+              <text v-if="w.year" class="tmdb-work-year">{{ w.year }}</text>
+              <text v-if="w.character" class="tmdb-work-char"> · {{ w.character }}</text>
+            </view>
+          </view>
         </view>
 
                 <view v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
@@ -595,43 +627,6 @@ async function onDownloadSelected() {
       <view class="batch-bar-btn" @tap="exitBatch">取消</view>
     </view>
     <!-- #endif -->
-
-    <!-- TMDB 演员简介弹层 -->
-    <view v-if="selectedTmdbActor" class="tmdb-modal" @tap.self="selectedTmdbActor = null">
-      <view class="tmdb-modal-card">
-        <image
-          v-if="selectedTmdbActor.photoUrl"
-          class="tmdb-modal-photo"
-          :src="selectedTmdbActor.photoUrl.replace('w185', 'w342')"
-          mode="aspectFill"
-        />
-        <view v-else class="tmdb-modal-photo tmdb-modal-photo-empty">🎭</view>
-        <text class="tmdb-modal-name">{{ selectedTmdbActor.name }}</text>
-        <text v-if="selectedTmdbActor.character" class="tmdb-modal-char">{{ selectedTmdbActor.character }}</text>
-        <text class="tmdb-modal-bio">{{ selectedTmdbActor.bio || '暂无简介' }}</text>
-        <view class="tmdb-modal-works">
-          <text class="tmdb-modal-works-title">TA 的作品</text>
-          <view v-if="!selectedTmdbActor.works" class="tmdb-modal-works-empty">加载中…</view>
-          <view v-else-if="!selectedTmdbActor.works.length" class="tmdb-modal-works-empty">暂无作品</view>
-          <view v-else class="tmdb-modal-works-list">
-            <view
-              v-for="w in selectedTmdbActor.works"
-              :key="w.mediaType + '-' + w.id"
-              class="tmdb-modal-work"
-              @tap="searchActor(w.title)"
-            >
-              <text class="tmdb-modal-work-title">{{ w.title }}</text>
-              <text v-if="w.year" class="tmdb-modal-work-year">{{ w.year }}</text>
-              <text v-if="w.character" class="tmdb-modal-work-char"> · {{ w.character }}</text>
-            </view>
-          </view>
-        </view>
-        <view class="tmdb-modal-actions">
-          <wd-button plain size="small" @click="searchActor(selectedTmdbActor.localName || selectedTmdbActor.name)">站内搜索</wd-button>
-          <wd-button type="primary" size="small" @click="selectedTmdbActor = null">关闭</wd-button>
-        </view>
-      </view>
-    </view>
   </view>
 </template>
 
@@ -1205,87 +1200,44 @@ async function onDownloadSelected() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tmdb-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48rpx;
+/* TMDB 演员作品（内联展开） */
+.tmdb-cast-item.active .tmdb-cast-photo {
+  box-shadow: 0 0 0 3rpx var(--zy-accent);
 }
-.tmdb-modal-card {
-  width: 100%;
-  max-height: 78vh;
-  overflow-y: auto;
-  background: var(--zy-bg-card);
-  border-radius: 20rpx;
-  padding: 32rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.tmdb-modal-photo {
-  width: 240rpx;
-  height: 320rpx;
-  border-radius: 16rpx;
-  background: var(--zy-bg);
-}
-.tmdb-modal-photo-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 96rpx;
-}
-.tmdb-modal-name {
+.tmdb-works-panel {
   margin-top: 20rpx;
-  font-size: 34rpx;
-  font-weight: 700;
-  color: var(--zy-text);
+  padding: 20rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 16rpx;
 }
-.tmdb-modal-char {
-  margin-top: 6rpx;
-  font-size: 26rpx;
-  color: var(--zy-text-dim);
-}
-.tmdb-modal-bio {
-  margin-top: 16rpx;
-  font-size: 26rpx;
-  line-height: 1.7;
-  color: var(--zy-text-secondary);
-  width: 100%;
-}
-.tmdb-modal-actions {
-  margin-top: 28rpx;
+.tmdb-works-panel-head {
   display: flex;
-  gap: 20rpx;
-  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
 }
-.tmdb-modal-actions :deep(.wd-button) {
-  flex: 1;
-}
-.tmdb-modal-works {
-  margin-top: 24rpx;
-  width: 100%;
-}
-.tmdb-modal-works-title {
+.tmdb-works-panel-name {
   font-size: 28rpx;
   font-weight: 600;
   color: var(--zy-text);
-  margin-bottom: 12rpx;
 }
-.tmdb-modal-works-empty {
+.tmdb-works-panel-close {
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+  padding: 4rpx 12rpx;
+}
+.tmdb-works-empty {
   font-size: 24rpx;
   color: var(--zy-text-dim);
   padding: 16rpx 0;
   text-align: center;
 }
-.tmdb-modal-works-list {
-  max-height: 420rpx;
-  overflow-y: auto;
+.tmdb-works-list {
+  display: flex;
+  flex-direction: column;
 }
-.tmdb-modal-work {
+.tmdb-work {
   display: flex;
   align-items: center;
   gap: 12rpx;
@@ -1295,10 +1247,10 @@ async function onDownloadSelected() {
   border: 1rpx solid var(--zy-border);
   border-radius: 12rpx;
 }
-.tmdb-modal-work:active {
+.tmdb-work:active {
   background: var(--zy-bg-card);
 }
-.tmdb-modal-work-title {
+.tmdb-work-title {
   flex: 1;
   min-width: 0;
   font-size: 26rpx;
@@ -1307,11 +1259,11 @@ async function onDownloadSelected() {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tmdb-modal-work-year {
+.tmdb-work-year {
   font-size: 22rpx;
   color: var(--zy-text-dim);
 }
-.tmdb-modal-work-char {
+.tmdb-work-char {
   font-size: 22rpx;
   color: var(--zy-text-dim);
   overflow: hidden;
