@@ -27,6 +27,14 @@ export function isTmdbApiKey(key: string): boolean {
   return /^[0-9a-f]{32}$/i.test((key || '').trim())
 }
 
+export interface TmdbCreditItem {
+  id: number
+  mediaType: 'movie' | 'tv'
+  title: string
+  year: string
+  character: string
+}
+
 export interface TmdbCastMember {
   id: number
   name: string
@@ -40,6 +48,8 @@ export interface TmdbCastMember {
   placeOfBirth?: string
   /** 命中的本地演员名（CMS 中文名），站内搜索优先使用 */
   localName?: string
+  /** 该演员的影视作品（combined_credits，点开弹层时懒加载） */
+  works?: TmdbCreditItem[]
 }
 
 export interface TmdbSearchResult {
@@ -81,6 +91,22 @@ interface TmdbRawPerson {
   biography?: string
   birthday?: string
   place_of_birth?: string
+}
+
+interface TmdbRawCredit {
+  id?: number
+  media_type?: string
+  title?: string
+  name?: string
+  release_date?: string
+  first_air_date?: string
+  character?: string
+  popularity?: number
+}
+
+interface TmdbRawPersonCredits {
+  cast?: TmdbRawCredit[]
+  crew?: TmdbRawCredit[]
 }
 
 /** 根据 CMS 的 type 字段粗判媒体类型（无法判断返回 null，交给搜索打分）。 */
@@ -399,4 +425,42 @@ export async function tmdbGetPerson(
     birthday: res.data?.birthday || '',
     placeOfBirth: res.data?.place_of_birth || '',
   }
+}
+/** 拉取演员的影视作品（combined_credits，cast + crew 合并，按热度排序去重）。 */
+export async function tmdbGetPersonCredits(
+  apiKey: string,
+  personId: number,
+  limit = 12,
+): Promise<TmdbCreditItem[]> {
+  const res = await http<TmdbRawPersonCredits>({
+    url: proxyUrl(`${API_BASE}/person/${personId}/combined_credits`),
+    method: 'GET',
+    params: { api_key: apiKey, language: LANG },
+    timeout: 30000,
+  })
+  const seen = new Set<string>()
+  const out: TmdbCreditItem[] = []
+  const list = [...(res.data?.cast || []), ...(res.data?.crew || [])]
+    .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+  for (const c of list) {
+    if (c.media_type !== 'movie' && c.media_type !== 'tv')
+      continue
+    const title = c.title || c.name || ''
+    if (!title || !c.id)
+      continue
+    const key = `${c.id}:${c.media_type}`
+    if (seen.has(key))
+      continue
+    seen.add(key)
+    out.push({
+      id: c.id,
+      mediaType: c.media_type,
+      title,
+      year: (c.release_date || c.first_air_date || '').slice(0, 4),
+      character: c.character || '',
+    })
+    if (out.length >= limit)
+      break
+  }
+  return out
 }

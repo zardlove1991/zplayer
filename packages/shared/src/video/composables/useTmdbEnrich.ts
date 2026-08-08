@@ -8,6 +8,7 @@ import {
   matchTmdbCast,
   tmdbGetCredits,
   tmdbGetPerson,
+  tmdbGetPersonCredits,
   tmdbSearch,
   type TmdbCastMember,
 } from '../tmdb'
@@ -32,6 +33,8 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
   const vote = ref<number | null>(null)
   const errorMsg = ref('')
   let runId = 0
+  const worksLoading = ref(false)
+  let worksRunId = 0
 
   async function refresh() {
     const apiKey = (settingStore.tmdbApiKey || '').trim()
@@ -96,5 +99,32 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
     }
   }
 
-  return { state, cast, vote, errorMsg, refresh }
+  /** 懒加载某演员的影视作品（combined_credits），已加载过则跳过；失败置空数组避免重复请求。 */
+  async function loadWorks(actor: TmdbCastMember) {
+    const apiKey = (settingStore.tmdbApiKey || '').trim()
+    if (!actor?.id || !apiKey || !isTmdbApiKey(apiKey))
+      return
+    if (actor.works)
+      return
+    const id = ++worksRunId
+    worksLoading.value = true
+    try {
+      const works = await tmdbGetPersonCredits(apiKey, actor.id)
+      if (id !== worksRunId)
+        return
+      actor.works = works
+    }
+    catch (e: any) {
+      if (id !== worksRunId)
+        return
+      actor.works = []
+      console.warn('[tmdb] load works failed:', e)
+    }
+    finally {
+      if (id === worksRunId)
+        worksLoading.value = false
+    }
+  }
+
+  return { state, cast, vote, errorMsg, refresh, loadWorks, worksLoading }
 }

@@ -1,6 +1,6 @@
 // packages/shared/src/video/tmdb.test.ts
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanTmdbKeyword, isTmdbApiKey, matchTmdbCast, tmdbKeywordCandidates, tmdbMediaTypeOf, tmdbNormName, tmdbSearch, type TmdbCastMember } from './tmdb'
+import { cleanTmdbKeyword, isTmdbApiKey, matchTmdbCast, tmdbKeywordCandidates, tmdbMediaTypeOf, tmdbNormName, tmdbGetPersonCredits, tmdbSearch, type TmdbCastMember } from './tmdb'
 
 function castMember(partial: Partial<TmdbCastMember> & { id: number; name: string }): TmdbCastMember {
   return {
@@ -212,5 +212,51 @@ describe('tmdbSearch 多轮搜索', () => {
     mockSearch(() => [])
     const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '完全不存在的片名')
     expect(r).toBeNull()
+  })
+})
+
+describe('tmdbGetPersonCredits', () => {
+  beforeEach(() => {
+    mocks.http.mockReset()
+    mocks.proxyUrl.mockImplementation((u: string) => u)
+  })
+
+  it('cast+crew 合并、按热度排序、按 (id, mediaType) 去重、过滤非影视/无标题', async () => {
+    mocks.http.mockImplementation(async () => ({
+      data: {
+        cast: [
+          { id: 1, media_type: 'movie', title: 'A', release_date: '2020-01-01', character: '角色A', popularity: 5 },
+          { id: 2, media_type: 'tv', name: 'B', first_air_date: '2021-05-05', character: '角色B', popularity: 10 },
+          { id: 1, media_type: 'movie', title: 'A', release_date: '2020-01-01', character: '角色A2', popularity: 3 },
+          { id: 3, media_type: 'person', title: 'X', popularity: 100 },
+          { id: 4, media_type: 'movie', title: '', popularity: 1 },
+        ],
+        crew: [
+          { id: 5, media_type: 'movie', title: 'C', release_date: '2019-03-03', popularity: 7 },
+        ],
+      },
+      statusCode: 200,
+    }))
+    const works = await tmdbGetPersonCredits('9f5027096aa3bbd372c4bc57132190c5', 123)
+    expect(works.map(w => w.title)).toEqual(['B', 'C', 'A'])
+    expect(works[0].year).toBe('2021')
+    expect(works[0].character).toBe('角色B')
+    expect(works[0].mediaType).toBe('tv')
+    expect(works).toHaveLength(3)
+  })
+
+  it('limit 截断', async () => {
+    mocks.http.mockImplementation(async () => ({
+      data: {
+        cast: [
+          { id: 1, media_type: 'movie', title: 'A', release_date: '2020-01-01', popularity: 1 },
+          { id: 2, media_type: 'movie', title: 'B', release_date: '2020-01-01', popularity: 2 },
+          { id: 3, media_type: 'movie', title: 'C', release_date: '2020-01-01', popularity: 3 },
+        ],
+      },
+      statusCode: 200,
+    }))
+    const works = await tmdbGetPersonCredits('9f5027096aa3bbd372c4bc57132190c5', 123, 2)
+    expect(works.map(w => w.title)).toEqual(['C', 'B'])
   })
 })

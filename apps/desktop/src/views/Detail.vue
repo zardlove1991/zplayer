@@ -86,8 +86,10 @@ const {
   state: tmdbState,
   errorMsg: tmdbError,
   refresh: tmdbRefresh,
+  loadWorks,
 } = useTmdbEnrich(() => detail.value)
 const selectedTmdbActor = ref<TmdbCastMember | null>(null)
+const selectedTmdbWorks = computed(() => selectedTmdbActor.value?.works)
 const tmdbScoreText = computed(() => (tmdbVote.value ? `TMDB ${tmdbVote.value.toFixed(1)}` : ''))
 const tmdbModalShow = computed({
   get: () => !!selectedTmdbActor.value,
@@ -95,6 +97,7 @@ const tmdbModalShow = computed({
 })
 function openTmdbActor(actor: TmdbCastMember) {
   selectedTmdbActor.value = actor
+  loadWorks(actor)
 }
 
 
@@ -497,6 +500,23 @@ onMounted(loadDetail)
         <div class="tmdb-modal-info">
           <p v-if="selectedTmdbActor?.character" class="tmdb-modal-char">饰演 {{ selectedTmdbActor.character }}</p>
           <p class="tmdb-modal-bio">{{ selectedTmdbActor?.bio || '暂无简介' }}</p>
+          <div class="tmdb-modal-works">
+            <div class="tmdb-modal-works-title">TA 的作品</div>
+            <div v-if="!selectedTmdbWorks" class="tmdb-modal-works-empty">加载中…</div>
+            <div v-else-if="!selectedTmdbWorks.length" class="tmdb-modal-works-empty">暂无作品</div>
+            <div v-else class="tmdb-modal-works-list">
+              <button
+                v-for="w in selectedTmdbWorks"
+                :key="w.mediaType + '-' + w.id"
+                class="tmdb-modal-work"
+                @click="searchActor(w.title)"
+              >
+                <span class="tmdb-modal-work-title">{{ w.title }}</span>
+                <span v-if="w.year" class="tmdb-modal-work-year">{{ w.year }}</span>
+                <span v-if="w.character" class="tmdb-modal-work-char"> · {{ w.character }}</span>
+              </button>
+            </div>
+          </div>
           <div class="tmdb-modal-actions">
             <n-button size="small" @click="searchActor(selectedTmdbActor?.localName || selectedTmdbActor?.name || '')">站内搜索</n-button>
             <n-button size="small" type="primary" @click="selectedTmdbActor = null">关闭</n-button>
@@ -842,4 +862,25 @@ onMounted(loadDetail)
 .tmdb-modal-char { margin: 0; font-size: 13px; color: #888; }
 .tmdb-modal-bio { margin: 0; font-size: 13px; line-height: 1.7; color: #555; white-space: pre-wrap; }
 .tmdb-modal-actions { display: flex; gap: 10px; margin-top: auto; }
+.tmdb-modal-works { margin-top: 12px; }
+.tmdb-modal-works-title { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 8px; }
+.tmdb-modal-works-empty { font-size: 12px; color: var(--text-secondary); text-align: center; padding: 8px 0; }
+.tmdb-modal-works-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.tmdb-modal-work {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s;
+}
+.tmdb-modal-work:hover { background: var(--bg-elevated); }
+.tmdb-modal-work-title { flex: 1; min-width: 0; font-size: 13px; color: var(--text-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tmdb-modal-work-year { font-size: 12px; color: var(--text-secondary); flex-shrink: 0; }
+.tmdb-modal-work-char { font-size: 12px; color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 160px; }
 </style>
