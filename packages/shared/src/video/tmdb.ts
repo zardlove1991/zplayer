@@ -9,6 +9,11 @@ const API_BASE = 'https://api.themoviedb.org/3'
 const IMG_BASE = 'https://image.tmdb.org/t/p'
 const LANG = 'zh-CN'
 
+/** TMDB v3 API Key 为 32 位十六进制（不区分大小写）。用于拦截误粘贴的非法内容。 */
+export function isTmdbApiKey(key: string): boolean {
+  return /^[0-9a-f]{32}$/i.test((key || '').trim())
+}
+
 export interface TmdbCastMember {
   id: number
   name: string

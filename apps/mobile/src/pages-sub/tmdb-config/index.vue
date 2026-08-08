@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useSettingStore } from '@zplayer/shared/video'
+import { isTmdbApiKey, useSettingStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
@@ -13,7 +13,12 @@ const { statusBarHeight } = useStatusBar()
 const apiKey = ref(settingStore.tmdbApiKey)
 
 function onSave() {
-  settingStore.tmdbApiKey = apiKey.value.trim()
+  const key = apiKey.value.trim()
+  if (key && !isTmdbApiKey(key)) {
+    uni.showToast({ title: 'Key 格式不正确（应为 32 位十六进制）', icon: 'none' })
+    return
+  }
+  settingStore.tmdbApiKey = key
   scheduleDataSync()
   uni.showToast({ title: '已保存', icon: 'success' })
   setTimeout(() => uni.navigateBack(), 500)

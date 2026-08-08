@@ -1,6 +1,6 @@
 ﻿// packages/shared/src/video/tmdb.test.ts
 import { describe, expect, it } from 'vitest'
-import { matchTmdbCast, tmdbMediaTypeOf, tmdbNormName, type TmdbCastMember } from './tmdb'
+import { isTmdbApiKey, matchTmdbCast, tmdbMediaTypeOf, tmdbNormName, type TmdbCastMember } from './tmdb'
 
 function castMember(partial: Partial<TmdbCastMember> & { id: number; name: string }): TmdbCastMember {
   return {
@@ -11,6 +11,21 @@ function castMember(partial: Partial<TmdbCastMember> & { id: number; name: strin
     ...partial,
   }
 }
+
+describe('isTmdbApiKey', () => {
+  it('接受 32 位十六进制 Key', () => {
+    expect(isTmdbApiKey('9f5027096aa3bbd372c4bc57132190c5')).toBe(true)
+    expect(isTmdbApiKey('9F5027096AA3BBD372C4BC57132190C5')).toBe(true)
+  })
+
+  it('拒绝空串/长度不足/非十六进制/误粘贴的报错文本', () => {
+    expect(isTmdbApiKey('')).toBe(false)
+    expect(isTmdbApiKey('  ')).toBe(false)
+    expect(isTmdbApiKey('9f5027096aa3bbd372c4bc57132190c')).toBe(false)
+    expect(isTmdbApiKey('9f5027096aa3bbd372c4bc57132190c5zz')).toBe(false)
+    expect(isTmdbApiKey('http.ts:103 POST https://opencode.ai/zen/go/v1/chat/completions net::ERR_FAILED')).toBe(false)
+  })
+})
 
 describe('tmdbMediaTypeOf', () => {
   it('识别电影/剧集/综艺', () => {

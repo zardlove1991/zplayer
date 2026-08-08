@@ -4,6 +4,7 @@
 
 import { ref } from 'vue'
 import {
+  isTmdbApiKey,
   matchTmdbCast,
   tmdbGetCredits,
   tmdbGetPerson,
@@ -34,10 +35,18 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
     const apiKey = (settingStore.tmdbApiKey || '').trim()
     const d = source()
     const id = ++runId
-    if (!apiKey || !d?.name) {
+    if (!d?.name) {
       state.value = 'idle'
       cast.value = []
       vote.value = null
+      return
+    }
+    if (!apiKey || !isTmdbApiKey(apiKey)) {
+      state.value = 'idle'
+      cast.value = []
+      vote.value = null
+      if (apiKey)
+        console.warn('[tmdb] 忽略无效 API Key（应为 32 位十六进制）：', apiKey)
       return
     }
     state.value = 'loading'
