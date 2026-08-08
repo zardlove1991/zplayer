@@ -34,6 +34,7 @@ async function doSearch(kw?: string) {
   if (!word) return
   keyword.value = word
   historyStore.add(word)
+  scheduleDataSync()
   loading.value = true
   try {
     results.value = await crossSourceSearch(word)
