@@ -7,6 +7,7 @@ import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
+import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
@@ -134,6 +135,7 @@ function toggleFavorite() {
     siteId: siteStore.currentSiteId,
     addedAt: Date.now(),
   })
+  scheduleDataSync()
 }
 
 // === 视频缓存 ===

@@ -5,6 +5,7 @@ import { AddOutline, RefreshOutline, FolderOpenOutline } from '@vicons/ionicons5
 import PageHeader from '../components/PageHeader.vue'
 import { useSiteStore, type Site } from '@zplayer/shared/video'
 import { showToast } from '../uni-shim/ui'
+import { scheduleDataSync } from '@/utils/webdav'
 
 const siteStore = useSiteStore()
 
@@ -128,6 +129,7 @@ async function saveSite() {
       siteStore.addSite({ id: `site_${Date.now()}`, ...form, ext })
       showToast({ title: '已添加' })
     }
+    scheduleDataSync()
     closeModal()
   } finally { adding.value = false }
 }
@@ -135,21 +137,25 @@ async function saveSite() {
 function removeSite(id: string) {
   siteStore.removeSite(id)
   showToast({ title: '已删除' })
+  scheduleDataSync()
 }
 
 function toggleSite(site: Site) {
   siteStore.updateSite(site.id, { enabled: !site.enabled })
+  scheduleDataSync()
 }
 
 function setCurrent(id: string) {
   siteStore.setCurrentSite(id)
   showToast({ title: '已切换当前源' })
+  scheduleDataSync()
 }
 
 async function loadDefaults() {
   loadingDefaults.value = true
   try {
     const { added, skipped } = siteStore.loadDefaultSites()
+    scheduleDataSync()
     showToast({ title: added > 0 ? `已导入 ${added} 个默认源` : '所有默认源已存在' })
   } catch { showToast({ title: '导入失败' }) } finally { loadingDefaults.value = false }
 }
@@ -220,6 +226,7 @@ function handleImport(data: any) {
   const sites = normalizeImport(data)
   if (sites.length === 0) { showToast({ title: '未找到有效数据源' }); return }
   siteStore.importSites(sites)
+  scheduleDataSync()
   showToast({ title: `导入 ${sites.length} 个` })
   showImportModal.value = false
   importText.value = ''

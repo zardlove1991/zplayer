@@ -6,9 +6,13 @@ withDefaults(defineProps<{
   title: string
   count?: number
   loading?: boolean
+  avatar?: string
+  subtitle?: string
 }>(), {
   count: 0,
   loading: false,
+  avatar: '',
+  subtitle: '',
 })
 
 const emit = defineEmits<{ back: []; playAll: [] }>()
@@ -20,9 +24,10 @@ const emit = defineEmits<{ back: []; playAll: [] }>()
       <n-icon size="16"><ArrowBackOutline /></n-icon>
       <span>返回</span>
     </button>
+    <img v-if="avatar" class="detail-avatar" :src="avatar" :alt="title" />
     <div class="detail-heading">
       <h1 class="detail-title">{{ title }}</h1>
-      <p class="detail-sub">{{ loading ? '加载中…' : `${count} 首歌曲` }}</p>
+      <p class="detail-sub">{{ subtitle || (loading ? '加载中…' : `${count} 首歌曲`) }}</p>
     </div>
     <n-button v-if="count > 0 && !loading" type="primary" class="play-all" @click="emit('playAll')">
       <template #icon><n-icon><PlayCircleOutline /></n-icon></template>
@@ -70,6 +75,15 @@ const emit = defineEmits<{ back: []; playAll: [] }>()
   color: var(--text-primary);
   border-color: var(--border-hover);
   background: var(--bg-hover);
+}
+.detail-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
 }
 .detail-heading { min-width: 0; }
 .detail-title {

@@ -32,6 +32,8 @@ export const useMusicStore = defineStore('music', () => {
   const streamUrl = ref('')
   const lyricText = ref('')
   const playMode = ref<PlayMode>('sequence')
+  /** 默认音量（0~1），由 useAudioEngine 双向同步。persist 跨会话保留。 */
+  const volume = ref(1)
 
   /**
    * 切换当前歌曲并重置播放状态（指针 + 进度/歌词清零）。
@@ -145,8 +147,9 @@ export const useMusicStore = defineStore('music', () => {
     duration,
     streamUrl,
     lyricText,
-    playMode,
-    play,
+   playMode,
+   volume,
+   play,
     togglePlay,
     setPlaying,
     updateTime,

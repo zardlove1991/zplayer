@@ -8,6 +8,7 @@ import MusicTabs from '../components/music/MusicTabs.vue'
 import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video'
 import { useHistoryStore, type HistoryItem } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
+import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
 
 defineOptions({ name: 'Favorites' })
@@ -92,11 +93,18 @@ function clearAllHistory() {
 function confirmClear() {
   if (activeTab.value === 'favorites') favoriteStore.clearFavorites()
   else historyStore.clearHistory()
+  scheduleDataSync()
   showClearModal.value = false
 }
 
-function deleteFavorite(item: FavoriteItem) { favoriteStore.removeFavorite(item.id, item.siteId) }
-function deleteHistory(item: HistoryItem) { historyStore.removeHistory(item.id, item.siteId) }
+function deleteFavorite(item: FavoriteItem) {
+  favoriteStore.removeFavorite(item.id, item.siteId)
+  scheduleDataSync()
+}
+function deleteHistory(item: HistoryItem) {
+  historyStore.removeHistory(item.id, item.siteId)
+  scheduleDataSync()
+}
 </script>
 
 <template>

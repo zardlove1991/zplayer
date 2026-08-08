@@ -191,6 +191,15 @@
           }
         },
         {
+          "path": "webdav-config/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "WebDAV 同步",
+            "navigationStyle": "custom"
+          }
+        },
+        {
           "path": "music/artist/index",
           "type": "page",
           "layout": "default",

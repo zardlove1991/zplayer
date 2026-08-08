@@ -1,7 +1,9 @@
+import { watch } from 'vue'
 import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter } from '@zplayer/shared/music'
 import type { MusicSong, PlayMode } from '@zplayer/shared/music'
 import { useAudioEngine } from './useAudioEngine'
 import { showToast } from '@/uni-shim/ui'
+import { scheduleDataSync } from '@/utils/webdav'
 
 let instance: ReturnType<typeof createPlayer> | null = null
 
@@ -45,24 +47,35 @@ async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: 
     .map(src => getMusicAdapter(src))
     .filter((ad): ad is NonNullable<typeof ad> => !!ad && ad.source !== song.source)
 
-  const searched = await Promise.all(
-    adapters.map(async (ad) => {
-      try { return { adapter: ad, songs: await ad.search(keyword) } }
-      catch { return null }
-    }),
-  )
+  if (!adapters.length) return null
 
-  for (const r of searched) {
-    if (!r || !r.songs.length) continue
-    const match = matchSong(r.songs, song, r.adapter.source !== 'bilibili')
-    if (!match) continue
-    try {
-      const url = await r.adapter.getStreamUrl(match.id)
-      if (url) return { song: { ...match }, url }
+  // 竞速模式：所有源同时发起搜索，任一源率先匹配成功 + 拿到播放地址即返回。
+  // 不再用 Promise.all 等最慢的源（可能 timeout 12s），大幅减少用户感知的卡顿。
+  return new Promise((resolve) => {
+    let remaining = adapters.length
+    let resolved = false
+    const done = () => { if (!resolved && --remaining === 0) resolve(null) }
+
+    for (const ad of adapters) {
+      ad.search(keyword)
+        .then(async (songs) => {
+          if (resolved) return
+          if (!songs.length) { done(); return }
+          const match = matchSong(songs, song, ad.source !== 'bilibili')
+          if (!match) { done(); return }
+          try {
+            const url = await ad.getStreamUrl(match.id)
+            if (url && !resolved) {
+              resolved = true
+              resolve({ song: { ...match }, url })
+            }
+          }
+          catch {}
+          done()
+        })
+        .catch(done)
     }
-    catch {}
-  }
-  return null
+  })
 }
 
 function createPlayer() {
@@ -74,6 +87,16 @@ function createPlayer() {
     onEnded: () => handleEnded(),
     onTimeUpdate: (time) => musicStore.updateTime(time),
   })
+
+  // 时长同步：audio loadedmetadata 后 engine.duration 更新，同步到 store 供进度条百分比计算
+  watch(() => engine.duration.value, (d) => {
+    if (d > 0) musicStore.updateDuration(d)
+  })
+
+  // 音量持久化：store ↔ engine 双向同步
+  engine.setVolume(musicStore.volume)
+  watch(() => musicStore.volume, (v) => engine.setVolume(v))
+  watch(() => engine.volume.value, (v) => { if (Math.abs(v - musicStore.volume) > 0.01) musicStore.volume = v })
 
   async function playSong(song: MusicSong, list?: MusicSong[]) {
     if (song.isCollection) {
@@ -119,6 +142,7 @@ function createPlayer() {
       await engine.loadAudio(streamUrl)
       await engine.play()
       historyStore.add(song)
+      scheduleDataSync()
     }
     catch (e: any) {
       showToast({ title: `播放失败: ${e.message || '未知错误'}`, icon: 'error' })

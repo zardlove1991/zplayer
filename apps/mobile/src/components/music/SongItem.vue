@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MusicSong } from '@zplayer/shared/music'
 import { useMusicFavoriteStore } from '@zplayer/shared/music'
+import { scheduleDataSync } from '@/utils/webdav'
 
 const props = defineProps<{
   song: MusicSong
@@ -37,6 +38,7 @@ async function onTap() {
 
 function onToggleFav() {
   musicFavStore.toggle(props.song)
+  scheduleDataSync()
 }
 </script>
 

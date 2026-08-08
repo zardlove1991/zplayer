@@ -5,6 +5,7 @@ import MineSongItem from './components/MineSongItem.vue'
 
 import { useMusicFavoriteStore } from '@zplayer/shared/music'
 import { useMusicHistoryStore } from '@zplayer/shared/music'
+import { scheduleDataSync } from '@/utils/webdav'
 import { getAllMusicPlatforms } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
 
@@ -85,6 +86,7 @@ function onDelete(song: MusicSong) {
       else {
         favStore.remove(song.id, song.source)
       }
+      scheduleDataSync()
     },
   })
 }
@@ -94,7 +96,10 @@ function onClear() {
     title: '确认清除',
     content: `确定要清除全部 ${historyStore.history.length} 条播放记录吗？`,
     success: (res) => {
-      if (res.confirm) historyStore.clear()
+      if (res.confirm) {
+        historyStore.clear()
+        scheduleDataSync()
+      }
     },
   })
 }

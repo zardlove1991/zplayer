@@ -88,6 +88,7 @@ import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video';
 import type { HistoryItem } from '@zplayer/shared/video';
 import { useHistoryStore } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
+import { scheduleDataSync } from '@/utils/webdav';
 import SwipeRow from './components/SwipeRow.vue';
 
 const siteStore = useSiteStore();
@@ -153,7 +154,10 @@ function clearAllHistory() {
     title: '确认清空',
     content: '确定要清空所有播放记录吗？',
     success: (res) => {
-      if (res.confirm) historyStore.clearHistory();
+      if (res.confirm) {
+        historyStore.clearHistory();
+        scheduleDataSync();
+      }
     },
   });
 }
@@ -164,17 +168,22 @@ function clearAllFavorites() {
     title: '确认清空',
     content: '确定要清空所有收藏吗？',
     success: (res) => {
-      if (res.confirm) favoriteStore.clearFavorites();
+      if (res.confirm) {
+        favoriteStore.clearFavorites();
+        scheduleDataSync();
+      }
     },
   });
 }
 
 function deleteFavorite(item: FavoriteItem) {
   favoriteStore.removeFavorite(item.id, item.siteId);
+  scheduleDataSync();
 }
 
 function deleteHistory(item: HistoryItem) {
   historyStore.removeHistory(item.id, item.siteId);
+  scheduleDataSync();
 }
 </script>
 <style lang="scss" scoped>

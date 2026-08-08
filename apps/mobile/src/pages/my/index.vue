@@ -148,7 +148,23 @@
         </view>
       </view>
     </view>
-    <!-- #endif -->
+   <!-- #endif -->
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">同步</text>
+      </view>
+      <view class="setting-row" @tap="goToWebDAVConfig">
+        <view class="setting-label-with-icon">
+          <wd-icon name="cloud" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">WebDAV 同步</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ webdavStatusText }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
 
     <view class="section">
       <view class="section-bar">
@@ -250,6 +266,7 @@ import type { ThemeColorOption } from '@zplayer/shared/video';
 import type { Site } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
 import { useNovelBookshelfStore } from '@zplayer/shared/novel';
+import { scheduleDataSync } from '@/utils/webdav';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 
 const siteStore = useSiteStore();
@@ -276,6 +293,7 @@ function goToSourceEdit(site?: Site) {
 
 function loadDefaults() {
   const { added } = siteStore.loadDefaultSites();
+  scheduleDataSync();
   uni.showToast({
     title: added > 0 ? `已导入 ${added} 个默认源` : '默认源已存在',
     icon: 'none',
@@ -290,8 +308,17 @@ function goToMusic() {
   if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
 }
 
+function goToWebDAVConfig() {
+  uni.navigateTo({ url: '/pages-sub/webdav-config/index' });
+}
+
+const webdavStatusText = computed(() =>
+  settingStore.webdavConfig.url ? '已配置' : '未配置',
+);
+
 function switchSite(id: string) {
   siteStore.setCurrentSite(id);
+  scheduleDataSync();
   uni.switchTab({ url: '/pages/index/index' });
 }
 

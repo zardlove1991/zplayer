@@ -103,8 +103,9 @@ export async function signedGet<T = any>(
 ): Promise<{ data: T; statusCode: number }> {
   const { imgKey, subKey } = await getWbiKeys()
   const signed = wbiSign(params, imgKey, subKey)
+  // URL 编码必须与 wbiSign 内 safeEncode 一致，否则 w_rid 校验不通过
   const qs = Object.entries(signed)
-    .map(([k, v]) => `${k}=${v}`)
+    .map(([k, v]) => `${safeEncode(k)}=${safeEncode(v)}`)
     .join('&')
   return http<T>({
     url: `${baseUrl}?${qs}`,

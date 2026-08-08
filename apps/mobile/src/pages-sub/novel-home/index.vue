@@ -12,6 +12,7 @@
  * biquge1 是当前唯一书源（榜单→详情→阅读一条龙同源）。
  */
 import { proxyResourceUrl } from '@/api/http'
+import { scheduleDataSync } from '@/utils/webdav'
  import {
   useNovelBookshelfStore, type BookshelfItem,
   useNovelHistoryStore,
@@ -184,7 +185,10 @@ function removeBook(item: BookshelfItem) {
     title: '提示',
     content: `确定将《${item.title}》从书架移除？`,
     success: (res) => {
-      if (res.confirm) bookshelfStore.removeBook(item.site, item.bookId)
+      if (res.confirm) {
+        bookshelfStore.removeBook(item.site, item.bookId)
+        scheduleDataSync()
+      }
     },
   })
 }
@@ -216,6 +220,7 @@ function importBookshelf() {
           }
         })
         uni.showToast({ title: `导入 ${data.length} 本书`, icon: 'success' })
+        scheduleDataSync()
       }
     }
     catch {
@@ -271,6 +276,7 @@ function deleteHistory(index: number) {
   const item = historyStore.history[index]
   if (item) {
     historyStore.removeHistory(item.site, item.bookId)
+    scheduleDataSync()
   }
 }
 
@@ -279,7 +285,10 @@ function clearAllHistory() {
     title: '提示',
     content: '确定清空所有阅读历史？',
     success: (res) => {
-      if (res.confirm) historyStore.clearHistory()
+      if (res.confirm) {
+        historyStore.clearHistory()
+        scheduleDataSync()
+      }
     },
   })
 }

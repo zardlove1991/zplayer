@@ -11,6 +11,7 @@ import {
   type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { useNovelReader } from '../../composables/useNovelReader'
+import { scheduleDataSync } from '@/utils/webdav'
 
 const route = useRoute()
 const router = useRouter()
@@ -78,6 +79,7 @@ function addBookmark() {
     paragraphIndex: pidx, excerpt: paras[pidx]?.slice(0, 20) || '',
   })
   message.success('已加书签')
+  scheduleDataSync()
 }
 
 function jumpToBookmark(b: any) {
@@ -113,7 +115,10 @@ onMounted(() => {
     })
   })
 })
-onUnmounted(() => window.removeEventListener('keydown', keyHandler))
+onUnmounted(() => {
+  window.removeEventListener('keydown', keyHandler)
+  scheduleDataSync()
+})
 </script>
 
 <template>

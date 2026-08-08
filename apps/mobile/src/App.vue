@@ -5,6 +5,8 @@ import { useSiteHealthStore } from '@/stores/site-health';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { pruneOrphans } from '@/utils/site-health';
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel';
+import { autoSyncOnLaunch } from '@zplayer/shared/sync';
+import { createWebDAVTransport } from '@/utils/webdav';
 import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
 import { reconcileEntry, type ScanResult } from '@/utils/cache-video/reconcile';
@@ -19,6 +21,26 @@ let prevNetworkType: string | null = null;
 onLaunch(() => {
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
   syncNativeTabBarStyle();
+  // 恢复 native storage 里的 WebDAV 配置（APP 端清 webview 缓存后仍可自动同步）
+  try {
+    const saved = uni.getStorageSync('zplayer-webdav-config');
+    const settingStore = useSettingStore();
+    if (saved && typeof saved === 'object' && saved.url && !settingStore.webdavConfig.url) {
+      settingStore.webdavConfig = saved;
+    }
+  } catch {
+    // 读取失败不阻塞启动
+  }
+  // 数据同步：已配置 WebDAV 时启动自动拉取合并一次（失败静默，不阻塞首屏）
+  autoSyncOnLaunch(createWebDAVTransport());
+  // H5 端：切回标签页/窗口时再拉取一次远端变更（如另一端删除的历史/收藏），避免要等重启或手动同步
+  // #ifdef H5
+  const syncOnVisible = () => {
+    if (document.visibilityState === 'visible') autoSyncOnLaunch(createWebDAVTransport());
+  };
+  document.addEventListener('visibilitychange', syncOnVisible);
+  window.addEventListener('focus', syncOnVisible);
+  // #endif
   // 启动时核对 video-cache store vs 文件系统,异步执行不阻塞首屏
   reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e));
   // 启动时清理已删除源的孤儿健康记录,后台跑全量健康检测

@@ -15,6 +15,8 @@ import { useSettingStore } from '@zplayer/shared/video'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
+import { autoSyncOnLaunch } from '@zplayer/shared/sync'
+import { createWebDAVTransport, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 
 useThemeColor()
 const { layerStyle, maskStyle } = useWallpaper()
@@ -82,7 +84,21 @@ const themeOverrides = computed(() => {
   }
 })
 
-onMounted(() => {
+onMounted(async () => {
+  // 先恢复 userData 里持久化的 WebDAV 配置（清空 localStorage 后仍可自动同步）
+  const savedWebDAV = await loadPersistedWebDAVConfig()
+  if (savedWebDAV) settingStore.webdavConfig = savedWebDAV
+
+  // 数据同步：已配置 WebDAV 时启动自动拉取合并一次（失败静默，不阻塞首屏）
+  autoSyncOnLaunch(createWebDAVTransport())
+
+  // 切回窗口时拉取远端变更（如另一端删除的历史/收藏），防抖合并，避免要等重启或手动同步
+  const syncOnVisible = () => {
+    if (document.visibilityState === 'visible') scheduleDataSync()
+  }
+  window.addEventListener('focus', syncOnVisible)
+  document.addEventListener('visibilitychange', syncOnVisible)
+
   // 视频缓存：启动时核对 store 与文件系统，异步执行不阻塞首屏
   reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e))
 

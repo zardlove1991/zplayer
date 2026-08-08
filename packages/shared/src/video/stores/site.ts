@@ -9,6 +9,8 @@ export interface Site {
   type: 't0' | 't1' | 't3-alist' | 't3-appys-v2' | 't4-drpys' | 't4-drpyjs0' | 't4-catvod' | 'bilibili'
   enabled: boolean
   ext?: Record<string, any>
+  /** 最后修改时间（同步 LWW 用）。新增/编辑时自动写入。 */
+  updatedAt?: number
 }
 
 export const useSiteStore = defineStore('site', () => {
@@ -28,7 +30,7 @@ export const useSiteStore = defineStore('site', () => {
   }
 
   function addSite(site: Site) {
-    sites.value.push(site)
+    sites.value.push({ ...site, updatedAt: site.updatedAt || Date.now() })
     if (sites.value.length === 1) {
       currentSiteId.value = site.id
     }
@@ -48,13 +50,14 @@ export const useSiteStore = defineStore('site', () => {
     const site = sites.value.find(s => s.id === id)
     if (site) {
       Object.assign(site, data)
+      site.updatedAt = Date.now()
     }
   }
 
   function importSites(data: Site[]) {
     for (const site of data) {
       if (!sites.value.find(s => s.id === site.id)) {
-        sites.value.push(site)
+        sites.value.push({ ...site, updatedAt: site.updatedAt || Date.now() })
       }
     }
     if (!currentSiteId.value && sites.value.length > 0) {
@@ -78,7 +81,7 @@ export const useSiteStore = defineStore('site', () => {
         skipped++
       }
       else {
-        sites.value.push({ ...site })
+        sites.value.push({ ...site, updatedAt: site.updatedAt || Date.now() })
         added++
       }
     }
@@ -86,6 +89,11 @@ export const useSiteStore = defineStore('site', () => {
       currentSiteId.value = sites.value[0].id
     }
     return { added, skipped }
+  }
+
+  function clearSites() {
+    sites.value.splice(0)
+    currentSiteId.value = ''
   }
 
   return {
@@ -99,6 +107,7 @@ export const useSiteStore = defineStore('site', () => {
     updateSite,
     importSites,
     loadDefaultSites,
+    clearSites,
   }
 }, {
   persist: true,

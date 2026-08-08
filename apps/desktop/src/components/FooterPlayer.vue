@@ -24,6 +24,17 @@ const progressPercent = computed(() => {
   return (musicStore.currentTime / musicStore.duration) * 100
 })
 
+// 拖拽状态：拖拽中用本地值驱动 slider，避免 setInterval 100ms 刷新导致滑块回弹
+const isDragging = ref(false)
+const dragValue = ref(0)
+const sliderValue = computed(() => isDragging.value ? dragValue.value : progressPercent.value)
+
+function handleProgressChange(v: number) {
+  if (isDragging.value) dragValue.value = v
+  const time = (v / 100) * musicStore.duration
+  player.seekTo(time)
+}
+
 function fmtTime(s: number): string {
   if (!s || s <= 0) return '0:00'
   const m = Math.floor(s / 60)
@@ -36,10 +47,6 @@ const modeIcon = computed(() => {
   return m[musicStore.playMode] || ListOutline
 })
 
-function handleProgressChange(v: number) {
-  const time = (v / 100) * musicStore.duration
-  player.seekTo(time)
-}
 
 const isMuted = computed(() => player.engine.volume.value === 0)
 let lastVolume = 1
@@ -87,15 +94,17 @@ function toggleMute() {
 
     <!-- 进度 + 时间 -->
     <div class="fp-progress">
-      <span class="fp-time">{{ fmtTime(musicStore.currentTime) }}</span>
-      <n-slider
-        class="fp-slider"
-        :value="progressPercent"
-        :tooltip="false"
-        :disabled="!hasCurrent"
-        @update:value="handleProgressChange"
-        :style="{ width: '120px' }"
-      />
+     <span class="fp-time">{{ fmtTime(musicStore.currentTime) }}</span>
+    <n-slider
+      class="fp-slider"
+      :value="sliderValue"
+      :tooltip="false"
+      :disabled="!hasCurrent"
+      @update:value="handleProgressChange"
+      @dragstart="isDragging = true"
+      @dragend="isDragging = false"
+      :style="{ width: '120px' }"
+    />
       <span class="fp-time">{{ fmtTime(musicStore.duration) }}</span>
     </div>
 

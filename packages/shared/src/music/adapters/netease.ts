@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
@@ -93,21 +93,29 @@ export class NeteaseAdapter implements IMusicAdapter {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
+    const page = await this.searchPage(keyword, 0, 30)
+    return page.songs
+  }
+
+  /** 云搜索分页（歌手详情分页与 search 共用） */
+  private async searchPage(keyword: string, offset: number, limit: number): Promise<{ songs: MusicSong[], total: number }> {
     try {
       const innerParams = {
         method: 'POST',
         url: 'https://music.163.com/api/cloudsearch/pc',
-        params: { s: keyword, type: 1, offset: 0, limit: 30 },
+        params: { s: keyword, type: 1, offset, limit },
       }
       const eparams = encryptLinux(JSON.stringify(innerParams))
       const body = `eparams=${encodeURIComponent(eparams)}`
       const data = await this.postRequest<any>(LINUX_API, body, this.buildHeaders())
-      const songs = data?.result?.songs
-      if (!Array.isArray(songs)) return []
-      return songs.map((s: any) => this.parseSong(s))
+      const result = data?.result
+      return {
+        songs: Array.isArray(result?.songs) ? result.songs.map((s: any) => this.parseSong(s)) : [],
+        total: Number(result?.songCount || 0),
+      }
     }
     catch {
-      return []
+      return { songs: [], total: 0 }
     }
   }
 
@@ -322,67 +330,119 @@ export class NeteaseAdapter implements IMusicAdapter {
    * name 为可选：没传则跳过搜索阶段直接进 weapi 端点链。
    */
   async getArtistHotSongs(artistId: string, limit = 30, name?: string): Promise<MusicSong[]> {
-    // 阶段 1：按歌手名搜索 + 过滤（最稳）
-    if (name) {
-      const matched = await this.searchArtistSongsByName(name, limit)
-      if (matched.length) return matched
-    }
-
-    // 阶段 2/3：weapi 端点降级链
-    const attempts: { url: string, payload: Record<string, any> }[] = [
-      {
-        url: ARTIST_TOP_SONG_API,
-        payload: { csrf_token: '', id: artistId },
-      },
-      {
-        url: ARTIST_SONGS_API,
-        payload: {
-          csrf_token: '',
-          id: artistId,
-          work_type: 1,
-          order: 'hot',
-          offset: 0,
-          limit,
-        },
-      },
-    ]
-
-    for (const { url, payload } of attempts) {
-      try {
-        const { params, encSecKey } = encryptWeApi(JSON.stringify(payload))
-        const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
-        const data = await this.postRequest<any>(url, body, this.buildHeaders())
-        if (data?.code === 200 && Array.isArray(data.songs) && data.songs.length) {
-          return data.songs.slice(0, limit).map((s: any) => this.parseSong(s))
-        }
-      }
-      catch {
-        // 继续尝试下一个端点
-      }
-    }
-    return []
+    const page = await this.getArtistSongs(artistId, name, 0, limit)
+    return page.songs
   }
 
   /**
-   * 按歌手名搜歌曲，过滤出该歌手的作品。
-   * 搜索结果里 s.artist 形如 "周杰伦" 或 "周杰伦, 方文山"（多歌手），
-   * 按 split(',') 后逐项匹配，hit 任一即视为该歌手作品。
+   * 歌手歌曲分页（歌手详情页「加载更多」用）。
+   *
+   * 优先走 name 搜索路径（对未登录 session 友好），搜索排空后降级到
+   * weapi/artist/top/song 与 weapi/artist/songs。nextOffset 是已消费的
+   * 原始搜索游标，undefined 表示没有更多。
    */
-  private async searchArtistSongsByName(name: string, limit: number): Promise<MusicSong[]> {
+  async getArtistSongs(artistId: string, name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage> {
+    if (name?.trim()) {
+      const page = await this.searchArtistSongsByName(name, limit, offset)
+      if (page.songs.length || offset > 0 || page.nextOffset !== undefined)
+        return page
+    }
+
+    if (offset === 0) {
+      const top = await this.tryArtistTopSongs(artistId, limit)
+      if (top.songs.length) return top
+    }
+    return this.tryArtistSongsWeApi(artistId, offset, limit)
+  }
+
+  /**
+   * 按歌手名搜索多页并过滤出该歌手的作品。
+   * 搜索结果里 s.artist 形如 "周杰伦" 或 "周杰伦, 方文山"（多歌手），
+   * split 后逐项匹配，命中任一即视为该歌手作品。
+   * offset 是「已消费的命中条数」，分页时每页重新从头扫描，保证页码语义一致。
+   */
+  private async searchArtistSongsByName(name: string, limit: number, offset = 0): Promise<ArtistSongPage> {
+    const needle = name.trim()
+    if (!needle) return { songs: [] }
+    const PAGE = 100
+    const MAX_RAW_PAGES = 40
+    const matched: MusicSong[] = []
+    let rawOffset = 0
+    let skip = offset
+    let total = 0
+    let hasMore = true
+    let fetchedPages = 0
+
+    while (matched.length < limit && fetchedPages < MAX_RAW_PAGES) {
+      const page = await this.searchPage(name, rawOffset, PAGE)
+      total = page.total
+      if (!page.songs.length) {
+        hasMore = false
+        break
+      }
+      fetchedPages++
+      for (const song of page.songs) {
+        if (matched.length >= limit) break
+        if (!song.artist) continue
+        if (song.artist === needle || song.artist.split(/[,，]/).some(part => part.trim() === needle)) {
+          if (skip > 0) {
+            skip--
+            continue
+          }
+          matched.push(song)
+        }
+      }
+      rawOffset += page.songs.length
+      if (page.songs.length < PAGE || (total > 0 && rawOffset >= total)) {
+        hasMore = false
+        break
+      }
+    }
+
+    if (fetchedPages >= MAX_RAW_PAGES && matched.length < limit)
+      hasMore = false
+
+    return {
+      songs: matched,
+      nextOffset: hasMore ? offset + matched.length : undefined,
+      total,
+    }
+  }
+
+  private async tryArtistTopSongs(artistId: string, limit: number): Promise<ArtistSongPage> {
     try {
-      const results = await this.search(name)
-      if (!results.length) return []
-      const needle = name.trim()
-      const matched = results.filter((s) => {
-        if (!s.artist) return false
-        if (s.artist === needle) return true
-        // 多歌手场景：split 后逐项匹配
-        return s.artist.split(/[,,]/).some(part => part.trim() === needle)
-      })
-      return matched.slice(0, limit)
+      const { params, encSecKey } = encryptWeApi(JSON.stringify({ csrf_token: '', id: artistId }))
+      const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+      const data = await this.postRequest<any>(ARTIST_TOP_SONG_API, body, this.buildHeaders())
+      if (data?.code === 200 && Array.isArray(data.songs) && data.songs.length) {
+        const songs = data.songs.slice(0, limit).map((s: any) => this.parseSong(s))
+        return { songs, total: songs.length }
+      }
     }
-    catch {
-      return []
+    catch {}
+    return { songs: [] }
+  }
+
+  private async tryArtistSongsWeApi(artistId: string, offset: number, limit: number): Promise<ArtistSongPage> {
+    try {
+      const { params, encSecKey } = encryptWeApi(JSON.stringify({
+        csrf_token: '',
+        id: artistId,
+        work_type: 1,
+        order: 'hot',
+        offset,
+        limit,
+      }))
+      const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+      const data = await this.postRequest<any>(ARTIST_SONGS_API, body, this.buildHeaders())
+      if (data?.code === 200 && Array.isArray(data.songs)) {
+        const songs = data.songs.slice(0, limit).map((s: any) => this.parseSong(s))
+        const total = Number(data.total || 0)
+        const hasMore = total > 0 ? offset + songs.length < total : songs.length >= limit
+        return { songs, nextOffset: hasMore ? offset + songs.length : undefined, total }
+      }
     }
+    catch {}
+    return { songs: [] }
   }
 }

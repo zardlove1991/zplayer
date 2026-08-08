@@ -1,5 +1,5 @@
 [
-  { "id": "cee28b66-5bc6-4523-873b-a5f680ced375", "name": "非凡资源", "url": "http://23.225.142.42/api.php/provide/vod/", "type": "t1", "enabled": true },
+  { "id": "cee28b66-5bc6-4523-873b-a5f680ced375", "name": "非凡资源", "url": "http://www.ffzy.tv/api.php/provide/vod/", "type": "t1", "enabled": true },
   { "id": "dab5d7cc-cb2a-4aef-8a49-366ab77920ba", "name": "快车资源", "url": "https://caiji.kuaichezy.org/api.php/provide/vod/?ac=list", "type": "t1", "enabled": true },
   { "id": "bade40b9-4f77-4d5e-ae16-f60029d564c4", "name": "无尽资源", "url": "https://api.wujinapi.me/api.php/provide/vod/", "type": "t1", "enabled": true },
   { "id": "24ee923c-99b9-4a3d-97d4-0ce3ddeedc19", "name": "天空影院", "url": "https://subocj.com/api.php/provide/vod/at/json", "type": "t1", "enabled": true },

@@ -8,6 +8,7 @@ import {
   type MusicSong, type MusicPlaylist, type MusicArtist,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { scheduleDataSync } from '@/utils/webdav'
 import MusicTabs from '@/components/music/MusicTabs.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 
@@ -67,6 +68,7 @@ function playSong(song: MusicSong) {
 
 function toggleFavorite(song: MusicSong) {
   favoriteStore.toggle(song)
+  scheduleDataSync()
 }
 
 function sourceName(source: string): string {
@@ -151,7 +153,7 @@ onMounted(() => loadPlaylists())
           v-for="item in artists"
           :key="item.id"
           class="music-card music-card--artist"
-          :to="{ name: 'MusicArtistDetail', query: { source: item.source, id: item.id } }"
+          :to="{ name: 'MusicArtistDetail', query: { source: item.source, id: item.id, name: item.name, avatar: item.avatar } }"
         >
           <div class="card-cover card-cover--round">
             <img v-if="item.avatar" :src="item.avatar" loading="lazy" :alt="item.name" />

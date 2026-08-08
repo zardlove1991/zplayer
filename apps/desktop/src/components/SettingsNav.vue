@@ -1,17 +1,54 @@
 <script setup lang="ts">
+import { computed, h } from 'vue'
 import { NIcon } from 'naive-ui'
-import { ColorPaletteOutline, PlayOutline, FolderOpenOutline, InformationCircleOutline } from '@vicons/ionicons5'
-import { ImagesOutline } from '@vicons/ionicons5'
+import {
+  ColorPaletteOutline, ImagesOutline, PlayCircleOutline,
+  MusicalNotesOutline, BookOutline, InformationCircleOutline,
+  FilmOutline, FolderOpenOutline, SettingsOutline,
+  CloudUploadOutline,
+} from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
 const emit = defineEmits(['update:modelValue'])
 
-const navItems = [
-  { id: 'appearance', label: '外观', icon: ColorPaletteOutline },
-  { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },
-  { id: 'playback', label: '播放', icon: PlayOutline },
-  { id: 'data', label: '数据', icon: FolderOpenOutline },
-  { id: 'about', label: '关于', icon: InformationCircleOutline },
+interface NavEntry { id: string; label: string; icon: any }
+interface NavGroup { label: string; items: NavEntry[] }
+
+const navGroups: NavGroup[] = [
+  {
+    label: '通用',
+    items: [
+      { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline },
+      { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },
+      { id: 'sync', label: '数据同步', icon: CloudUploadOutline },
+    ],
+  },
+  {
+    label: '视频',
+    items: [
+      { id: 'playback', label: '播放设置', icon: PlayCircleOutline },
+      { id: 'video-data', label: '数据管理', icon: FilmOutline },
+    ],
+  },
+  {
+    label: '音乐',
+    items: [
+      { id: 'music', label: '播放与数据', icon: MusicalNotesOutline },
+    ],
+  },
+  {
+    label: '小说',
+    items: [
+      { id: 'novel', label: '阅读设置', icon: BookOutline },
+      { id: 'novel-data', label: '数据管理', icon: FolderOpenOutline },
+    ],
+  },
+  {
+    label: '其他',
+    items: [
+      { id: 'about', label: '关于', icon: InformationCircleOutline },
+    ],
+  },
 ]
 
 function select(id: string) {
@@ -21,15 +58,18 @@ function select(id: string) {
 
 <template>
   <nav class="settings-nav">
-    <div
-      v-for="item in navItems"
-      :key="item.id"
-      class="nav-item"
-      :class="{ active: modelValue === item.id }"
-      @click="select(item.id)"
-    >
-      <n-icon size="18"><component :is="item.icon" /></n-icon>
-      <span class="nav-label">{{ item.label }}</span>
+    <div v-for="group in navGroups" :key="group.label" class="nav-group">
+      <p class="nav-group-label">{{ group.label }}</p>
+      <div
+        v-for="item in group.items"
+        :key="item.id"
+        class="nav-item"
+        :class="{ active: modelValue === item.id }"
+        @click="select(item.id)"
+      >
+        <n-icon size="17"><component :is="item.icon" /></n-icon>
+        <span class="nav-label">{{ item.label }}</span>
+      </div>
     </div>
   </nav>
 </template>
@@ -38,24 +78,34 @@ function select(id: string) {
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  gap: 14px;
+  padding: 8px 6px;
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-group-label {
+  margin: 0 0 4px 10px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
 }
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 10px;
+  padding: 9px 12px;
   border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-secondary);
-  transition: all 0.2s;
+  transition: all 0.15s;
 }
 .nav-item:hover {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
   color: var(--text-primary);
 }
 .nav-item.active {

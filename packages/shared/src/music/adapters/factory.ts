@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicPlatform } from './types'
+import type { IMusicAdapter, MusicPlatform, ArtistSongPage } from './types'
 import { BilibiliAdapter } from './bilibili'
 import { KugouAdapter } from './kugou'
 import { KuwoAdapter } from './kuwo'
@@ -75,4 +75,12 @@ export async function getArtistHotSongs(id: string, source = 'netease', limit = 
   if (!ad?.getArtistHotSongs) return []
   try { return await ad.getArtistHotSongs(id, limit, name) }
   catch { return [] }
+}
+
+export async function getArtistSongs(id: string, source = 'netease', name?: string, offset = 0, limit = 50): Promise<ArtistSongPage | undefined> {
+  registerAll()
+  const ad = adapters.get(source)
+  if (!ad?.getArtistSongs) return undefined
+  try { return await ad.getArtistSongs(id, name, offset, limit) }
+  catch { return { songs: [], nextOffset: undefined } }
 }

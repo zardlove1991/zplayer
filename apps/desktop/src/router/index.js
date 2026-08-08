@@ -13,6 +13,7 @@ import MusicSearchView from '../views/music/MusicSearch.vue'
 import MusicMineView from '../views/music/MusicMine.vue'
 import PlaylistDetailView from '../views/music/PlaylistDetail.vue'
 import ArtistDetailView from '../views/music/ArtistDetail.vue'
+import AlbumDetailView from '../views/music/AlbumDetail.vue'
 import ChartDetailView from '../views/music/ChartDetail.vue'
 import NovelView from '../views/novel/Novel.vue'
 import NovelSearchView from '../views/novel/NovelSearch.vue'
@@ -37,6 +38,7 @@ const routes = [
   { path: '/music/mine', name: 'MusicMine', component: MusicMineView, meta: { keepAlive: true, title: '我的音乐' } },
   { path: '/music/playlist', name: 'MusicPlaylistDetail', component: PlaylistDetailView, meta: { title: '歌单详情' } },
   { path: '/music/artist', name: 'MusicArtistDetail', component: ArtistDetailView, meta: { title: '歌手详情' } },
+  { path: '/music/album', name: 'MusicAlbumDetail', component: AlbumDetailView, meta: { title: '专辑详情' } },
   { path: '/music/chart', name: 'MusicChartDetail', component: ChartDetailView, meta: { title: '榜单详情' } },
   // 小说模块
   { path: '/novel', name: 'Novel', component: NovelView, meta: { keepAlive: true, title: '小说' } },

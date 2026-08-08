@@ -11,6 +11,7 @@ import {
   useNovelBookshelfStore, useNovelHistoryStore,
   type NovelBook, type BookLookupHint,
 } from '@zplayer/shared/novel'
+import { scheduleDataSync } from '@/utils/webdav'
 
 const route = useRoute()
 const router = useRouter()
@@ -94,6 +95,7 @@ function toggleShelf() {
     latestChapter: book.value.latestChapter,
     sourceUrl: book.value.sourceUrl,
   })
+  scheduleDataSync()
 }
 
 function openCatalog() {

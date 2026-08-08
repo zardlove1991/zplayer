@@ -136,6 +136,7 @@ import { createAdapter } from '@zplayer/shared/video';
 import { useHistoryStore } from '@zplayer/shared/video';
 import { usePlayerStore } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
+import { scheduleDataSync } from '@/utils/webdav';
 import { proxyResourceUrl, proxyUrl } from '@/api/http';
 import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string';
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
@@ -279,6 +280,7 @@ onLoad((options: any) => {
 onUnmounted(() => {
   clearUnmuteTimer();
   saveProgress();
+  scheduleDataSync();
 });
 
 async function resolveAndPlay(index: number, seek: number = 0) {

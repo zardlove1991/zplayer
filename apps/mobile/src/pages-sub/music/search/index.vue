@@ -2,6 +2,7 @@
 import SongItem from '@/components/music/SongItem.vue'
 import { useMusicSearchHistoryStore } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
+import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
   layout: 'default',
@@ -62,14 +63,24 @@ function onClearHistory() {
   uni.showModal({
     title: '确认',
     content: '清空全部搜索历史？',
-    success: (r) => { if (r.confirm) historyStore.clear() },
+    success: (r) => {
+      if (r.confirm) {
+        historyStore.clear()
+        scheduleDataSync()
+      }
+    },
   })
 }
 
 function onLongPressHistory(kw: string) {
   uni.showActionSheet({
     itemList: ['删除'],
-    success: (r) => { if (r.tapIndex === 0) historyStore.remove(kw) },
+    success: (r) => {
+      if (r.tapIndex === 0) {
+        historyStore.remove(kw)
+        scheduleDataSync()
+      }
+    },
   })
 }
 </script>

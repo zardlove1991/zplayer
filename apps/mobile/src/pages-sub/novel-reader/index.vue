@@ -22,6 +22,7 @@ import {
   useNovelSettingStore, type ReaderTheme, type TurnPageType,
 } from '@zplayer/shared/novel'
 import { uniResolveCache } from '@/utils/novel-resolve-cache'
+import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
   style: {
@@ -749,6 +750,7 @@ function toggleShelf() {
     latestChapter: book.value.chapters[book.value.chapters.length - 1]?.title,
     sourceUrl: book.value.sourceUrl,
   })
+  scheduleDataSync()
 }
 
 const isInShelf = computed(() =>
@@ -845,6 +847,7 @@ onReady(() => {
 
 onUnload(() => {
   saveProgress()
+  scheduleDataSync()
 })
 </script>
 

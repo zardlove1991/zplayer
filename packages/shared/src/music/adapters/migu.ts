@@ -1,4 +1,4 @@
-import type { MusicSong, MusicPlaylist, MusicArtist } from './types'
+import type { MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
 import { UA_MOBILE } from './types'
 import { MusicAdapterBase } from './base'
 
@@ -19,13 +19,18 @@ export class MiguAdapter extends MusicAdapterBase {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
+    const page = await this.searchPage(keyword, 1, 30)
+    return page.songs
+  }
+
+  private async searchPage(keyword: string, pageNo: number, pageSize: number): Promise<{ songs: MusicSong[], total: number }> {
     const data = await this.get<any>(MIGU_SEARCH_API, {
       params: {
         ua: 'Android_migu',
         version: '5.0.1',
         text: keyword,
-        pageNo: 1,
-        pageSize: 30,
+        pageNo,
+        pageSize,
         searchSwitch: JSON.stringify({
           song: 1, album: 0, singer: 0, tagSong: 0, mvSong: 0, songlist: 0, bestShow: 1,
         }),
@@ -36,15 +41,17 @@ export class MiguAdapter extends MusicAdapterBase {
       },
     })
 
-    const songs = data?.songResultData?.result
-    if (!Array.isArray(songs)) return []
-
+    const raw = data?.songResultData
+    const list = Array.isArray(raw?.result) ? raw.result : []
     const results: MusicSong[] = []
-    for (const item of songs) {
+    for (const item of list) {
       const song = this.convertItemToSong(item)
       if (song) results.push(song)
     }
-    return results
+    return {
+      songs: results,
+      total: Number(raw?.totalCount || raw?.resultcount || 0),
+    }
   }
 
   async getStreamUrl(songId: string): Promise<string> {
@@ -379,38 +386,56 @@ export class MiguAdapter extends MusicAdapterBase {
    * name 必传；id 可用作占位（migu 不依赖歌手 id 端点）。
    */
   async getArtistHotSongs(_id: string, limit = 30, name?: string): Promise<MusicSong[]> {
-    if (!name) return []
-    try {
-      const data = await this.get<any>(MIGU_SEARCH_API, {
-        params: {
-          ua: 'Android_migu',
-          version: '5.0.1',
-          text: name,
-          pageNo: 1,
-          pageSize: limit,
-          searchSwitch: JSON.stringify({
-            song: 1, album: 0, singer: 0, tagSong: 0, mvSong: 0, songlist: 0, bestShow: 1,
-          }),
-        },
-        headers: { 'User-Agent': UA_MOBILE, 'Referer': MIGU_REFERER },
-      })
+    const page = await this.getArtistSongs(_id, name, 0, limit)
+    return page.songs
+  }
 
-      const songs = Array.isArray(data?.songResultData?.result) ? data.songResultData.result : []
-      const needle = name.trim()
-      const matched = songs.filter((s: any) => {
-        const singer = s.singers?.map((x: any) => x.name).join('') || s.singer || ''
-        return singer.includes(needle)
-      })
-      const out: MusicSong[] = []
-      for (const item of matched.slice(0, limit)) {
-        const song = this.convertItemToSong(item)
-        if (song) out.push(song)
+  /**
+   * 咪咕歌手歌曲分页：按歌手名搜索多页并过滤。
+   * offset 是「已消费的命中条数」，每页从头扫描，保证页码语义一致。
+   */
+  async getArtistSongs(_id: string, name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage> {
+    if (!name) return { songs: [] }
+    const needle = name.trim()
+    const PAGE = 30
+    const MAX_PAGES = 40
+    const matched: MusicSong[] = []
+    let pageNo = 1
+    let skip = offset
+    let total = 0
+    let hasMore = true
+    let fetchedPages = 0
+
+    while (matched.length < limit && fetchedPages < MAX_PAGES) {
+      const page = await this.searchPage(needle, pageNo, PAGE)
+      total = page.total
+      if (!page.songs.length) {
+        hasMore = false
+        break
       }
-      return out
+      fetchedPages++
+      for (const song of page.songs) {
+        if (matched.length >= limit) break
+        const singers = (song.artist || '').split(/[,，]/).map(part => part.trim())
+        if (song.artist?.includes(needle) || singers.includes(needle)) {
+          if (skip > 0) {
+            skip--
+            continue
+          }
+          matched.push(song)
+        }
+      }
+      if (page.songs.length < PAGE || (total > 0 && pageNo * PAGE >= total)) {
+        hasMore = false
+        break
+      }
+      pageNo++
     }
-    catch {
-      return []
-    }
+
+    if (fetchedPages >= MAX_PAGES && matched.length < limit)
+      hasMore = false
+
+    return { songs: matched, nextOffset: hasMore ? offset + matched.length : undefined, total }
   }
 
   /**

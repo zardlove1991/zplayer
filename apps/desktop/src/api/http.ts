@@ -16,6 +16,12 @@ export { useHttpClient, http } from '@zplayer/shared/core'
 // 新增受限源在此扩展即可（pattern 匹配 hostname）。
 const IPC_HOST_PATTERNS = [
   /(^|\.)quark\.cn$/,
+  // B站 API：Chromium fetch 把 Origin 强制改写成 localhost，B站 WAF 对 /nav 返回 403。
+  // 走 IPC（Node fetch）不注入 Origin，nav 端点即可正常返回 WBI keys。
+  /(^|\.)api\.bilibili\.com$/,
+  // 酷狗移动端 API（mobilecdn/m/trackercdn/wwwapi.kugou.com）证书 CN/SAN 与域名不匹配，
+  // Chromium 渲染层 fetch 强制 TLS 校验 → ERR_CERT_COMMON_NAME_INVALID。走 IPC 在主进程处理。
+  /(^|\.)kugou\.com$/,
   /(^|\.)biquge1\.com$/,
   /(^|\.)zdzn\.net$/,
   /(^|\.)fsshu\.net$/,

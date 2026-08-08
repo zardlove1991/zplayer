@@ -18,6 +18,7 @@ import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapte
 import type { NovelBook, NovelSearchResult, BookLookupHint } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 import { useNovelBookshelfStore, useNovelHistoryStore } from '@zplayer/shared/novel'
+import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
   style: {
@@ -245,6 +246,7 @@ function toggleBookmark() {
     latestChapter: b.chapters?.[b.chapters.length - 1]?.title,
     sourceUrl: b.sourceUrl,
   })
+  scheduleDataSync()
 }
 
 function startReading(chapterIndex?: number, pageIndex?: number) {

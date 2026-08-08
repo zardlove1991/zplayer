@@ -21,6 +21,8 @@ declare global {
   const aggregatedSearch: typeof import('./composables/useNovel')['aggregatedSearch']
   const asyncComputed: typeof import('@vueuse/core')['asyncComputed']
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
+  const basicAuth: typeof import('./utils/webdav')['basicAuth']
+  const buildWebDAVUrl: typeof import('./utils/webdav')['buildWebDAVUrl']
   const cleanDesc: typeof import('./utils/index')['cleanDesc']
   const clearCache: typeof import('./utils/cache')['clearCache']
   const computed: typeof import('vue')['computed']
@@ -40,6 +42,7 @@ declare global {
   const createSharedComposable: typeof import('@vueuse/core')['createSharedComposable']
   const createTemplatePromise: typeof import('@vueuse/core')['createTemplatePromise']
   const createUnrefFn: typeof import('@vueuse/core')['createUnrefFn']
+  const createWebDAVTransport: typeof import('./utils/webdav')['createWebDAVTransport']
   const customRef: typeof import('vue')['customRef']
   const debouncedRef: typeof import('@vueuse/core')['debouncedRef']
   const debouncedWatch: typeof import('@vueuse/core')['debouncedWatch']
@@ -49,6 +52,7 @@ declare global {
   const detectIptvFormat: typeof import('./utils/iptvParser')['detectIptvFormat']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
+  const ensureWebDAVDir: typeof import('./utils/webdav')['ensureWebDAVDir']
   const extendRef: typeof import('@vueuse/core')['extendRef']
   const fetchRankingEntries: typeof import('./composables/useNovelRanking')['fetchRankingEntries']
   const findActiveLyricIndex: typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']
@@ -65,6 +69,7 @@ declare global {
   const getNovelBookDetail: typeof import('./composables/useNovel')['getNovelBookDetail']
   const getNovelChapterContent: typeof import('./composables/useNovel')['getNovelChapterContent']
   const getWbiKeys: typeof import('./utils/wbi-sign')['getWbiKeys']
+  const getWebDAVText: typeof import('./utils/webdav')['getWebDAVText']
   const h: typeof import('vue')['h']
   const http: typeof import('./api/http')['http']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
@@ -139,6 +144,7 @@ declare global {
   const provideLocal: typeof import('@vueuse/core')['provideLocal']
   const proxyResourceUrl: typeof import('./api/http')['proxyResourceUrl']
   const proxyUrl: typeof import('./api/http')['proxyUrl']
+  const putWebDAVText: typeof import('./utils/webdav')['putWebDAVText']
   const reactify: typeof import('@vueuse/core')['reactify']
   const reactifyObject: typeof import('@vueuse/core')['reactifyObject']
   const reactive: typeof import('vue')['reactive']
@@ -157,6 +163,7 @@ declare global {
   const resolveRankingProgressive: typeof import('./composables/useNovelRanking')['resolveRankingProgressive']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
+  const scheduleDataSync: typeof import('./utils/webdav')['scheduleDataSync']
   const setActivePinia: typeof import('pinia')['setActivePinia']
   const setCharWidths: typeof import('./composables/novel-reader-engine')['setCharWidths']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
@@ -169,6 +176,7 @@ declare global {
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
   const templateRef: typeof import('@vueuse/core')['templateRef']
+  const testWebDAV: typeof import('./utils/webdav')['testWebDAV']
   const themeColorOptions: typeof import('./stores/setting')['themeColorOptions']
   const throttledRef: typeof import('@vueuse/core')['throttledRef']
   const throttledWatch: typeof import('@vueuse/core')['throttledWatch']
@@ -425,6 +433,8 @@ declare module 'vue' {
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
+    readonly basicAuth: UnwrapRef<typeof import('./utils/webdav')['basicAuth']>
+    readonly buildWebDAVUrl: UnwrapRef<typeof import('./utils/webdav')['buildWebDAVUrl']>
     readonly clearCache: UnwrapRef<typeof import('./utils/cache')['clearCache']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
@@ -443,6 +453,7 @@ declare module 'vue' {
     readonly createSharedComposable: UnwrapRef<typeof import('@vueuse/core')['createSharedComposable']>
     readonly createTemplatePromise: UnwrapRef<typeof import('@vueuse/core')['createTemplatePromise']>
     readonly createUnrefFn: UnwrapRef<typeof import('@vueuse/core')['createUnrefFn']>
+    readonly createWebDAVTransport: UnwrapRef<typeof import('./utils/webdav')['createWebDAVTransport']>
     readonly customRef: UnwrapRef<typeof import('vue')['customRef']>
     readonly debouncedRef: UnwrapRef<typeof import('@vueuse/core')['debouncedRef']>
     readonly debouncedWatch: UnwrapRef<typeof import('@vueuse/core')['debouncedWatch']>
@@ -452,6 +463,7 @@ declare module 'vue' {
     readonly detectIptvFormat: UnwrapRef<typeof import('./utils/iptvParser')['detectIptvFormat']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
+    readonly ensureWebDAVDir: UnwrapRef<typeof import('./utils/webdav')['ensureWebDAVDir']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
@@ -462,6 +474,7 @@ declare module 'vue' {
     readonly getCacheSize: UnwrapRef<typeof import('./utils/cache')['getCacheSize']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
+    readonly getWebDAVText: UnwrapRef<typeof import('./utils/webdav')['getWebDAVText']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
@@ -530,6 +543,7 @@ declare module 'vue' {
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
     readonly proxyResourceUrl: UnwrapRef<typeof import('./api/http')['proxyResourceUrl']>
     readonly proxyUrl: UnwrapRef<typeof import('./api/http')['proxyUrl']>
+    readonly putWebDAVText: UnwrapRef<typeof import('./utils/webdav')['putWebDAVText']>
     readonly reactify: UnwrapRef<typeof import('@vueuse/core')['reactify']>
     readonly reactifyObject: UnwrapRef<typeof import('@vueuse/core')['reactifyObject']>
     readonly reactive: UnwrapRef<typeof import('vue')['reactive']>
@@ -546,6 +560,7 @@ declare module 'vue' {
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
+    readonly scheduleDataSync: UnwrapRef<typeof import('./utils/webdav')['scheduleDataSync']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
@@ -555,6 +570,7 @@ declare module 'vue' {
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
     readonly templateRef: UnwrapRef<typeof import('@vueuse/core')['templateRef']>
+    readonly testWebDAV: UnwrapRef<typeof import('./utils/webdav')['testWebDAV']>
     readonly throttledRef: UnwrapRef<typeof import('@vueuse/core')['throttledRef']>
     readonly throttledWatch: UnwrapRef<typeof import('@vueuse/core')['throttledWatch']>
     readonly toRaw: UnwrapRef<typeof import('vue')['toRaw']>

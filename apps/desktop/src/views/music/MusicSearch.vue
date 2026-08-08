@@ -4,6 +4,7 @@ import { NInput, NIcon } from 'naive-ui'
 import { SearchOutline } from '@vicons/ionicons5'
 import { getAllMusicPlatforms, getMusicAdapter, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { scheduleDataSync } from '@/utils/webdav'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 
 const player = useMusicPlayer()
@@ -58,6 +59,7 @@ function playSong(song: MusicSong) {
 
 function toggleFavorite(song: MusicSong) {
   favoriteStore.toggle(song)
+  scheduleDataSync()
 }
 </script>
 

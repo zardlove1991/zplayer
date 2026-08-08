@@ -8,6 +8,9 @@ import { onMounted, onUnmounted } from 'vue'
 const siteStore = useSiteStore()
 const router = useRouter()
 
+// macOS 原生红绿灯按钮在左上角，需要给品牌区留出避让空间
+const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
+
 function onNav(e: Event) {
   const url = (e as CustomEvent).detail
   if (typeof url === 'string' && url) router.push(url)
@@ -21,7 +24,6 @@ const navItems = [
   { path: '/favorites', icon: '♥', label: '收藏' },
   { path: '/cache', icon: '⬇', label: '缓存' },
   { path: '/sources', icon: '⊞', label: '源管理' },
-  { path: '/settings', icon: '⚙', label: '设置' },
 ]
 
 const musicNavItems = [
@@ -56,7 +58,7 @@ function handleSiteSelect(key: string | number) {
 <template>
   <aside class="sidebar -no-drag">
     <!-- 品牌 -->
-    <div class="brand">
+    <div class="brand" :class="{ 'brand--mac': isMac }">
       <span class="brand-mark">Z</span>
       <span class="brand-name font-display">ZPlayer</span>
     </div>
@@ -86,6 +88,14 @@ function handleSiteSelect(key: string | number) {
         <span class="nav-label">{{ item.label }}</span>
       </RouterLink>
     </nav>
+
+    <!-- 设置（固定底部） -->
+    <div class="settings-bottom">
+      <RouterLink to="/settings" class="nav-item">
+        <span class="nav-icon">⚙</span>
+        <span class="nav-label">设置</span>
+      </RouterLink>
+    </div>
 
     <!-- 当前源 / 换源 -->
     <div class="source-footer">
@@ -124,6 +134,10 @@ function handleSiteSelect(key: string | number) {
   align-items: center;
   gap: 10px;
   padding: 4px 8px 18px;
+}
+/* macOS 红绿灯按钮在左上角，品牌区下移避让 */
+.brand--mac {
+  padding-top: 36px;
 }
 .brand-mark {
   display: flex;
@@ -197,8 +211,11 @@ function handleSiteSelect(key: string | number) {
 }
 
 /* === 当前源 === */
-.source-footer {
+.settings-bottom {
   margin-top: auto;
+  padding-top: 8px;
+}
+.source-footer {
   padding-top: 12px;
 }
 .source-card {

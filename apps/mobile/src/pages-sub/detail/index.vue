@@ -11,6 +11,7 @@ import { useFavoriteStore } from '@zplayer/shared/video'
 import { createAdapter } from '@zplayer/shared/video'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
+import { scheduleDataSync } from '@/utils/webdav'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/cache-video'
@@ -183,6 +184,7 @@ function toggleFavorite() {
     siteId: siteStore.currentSiteId,
     addedAt: Date.now(),
   })
+  scheduleDataSync()
 }
 
 function goBack() {

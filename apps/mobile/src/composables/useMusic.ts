@@ -2,6 +2,7 @@ import { getAllMusicPlatforms, getMusicAdapter } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
 import { PLAY_MODE_LABEL, useMusicStore } from '@zplayer/shared/music'
 import { useMusicHistoryStore } from '@zplayer/shared/music'
+import { scheduleDataSync } from '@/utils/webdav'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
 
@@ -105,6 +106,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   audio.play()
   // 只有成功拿到播放地址才写入最近播放
   useMusicHistoryStore().add(song)
+  scheduleDataSync()
 
   // 5. 歌词用实际播放源（原 VIP 歌的歌词多半也拿不到）
   getMusicAdapter(lyricSong.source)?.getLyrics(lyricSong.id)

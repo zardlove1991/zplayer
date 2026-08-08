@@ -4,6 +4,7 @@ import { NButton, NIcon, NPopconfirm } from 'naive-ui'
 import { TrashOutline } from '@vicons/ionicons5'
 import { useMusicFavoriteStore, useMusicHistoryStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { scheduleDataSync } from '@/utils/webdav'
 import MusicTabs from '@/components/music/MusicTabs.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 
@@ -28,14 +29,17 @@ function playSong(song: MusicSong) {
 
 function toggleFavorite(song: MusicSong) {
   favoriteStore.toggle(song)
+  scheduleDataSync()
 }
 
 function clearFavorites() {
   favoriteStore.favorites = []
+  scheduleDataSync()
 }
 
 function clearHistory() {
   historyStore.history = []
+  scheduleDataSync()
 }
 </script>
 

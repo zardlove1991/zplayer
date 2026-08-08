@@ -44,6 +44,13 @@
         "default": "./src/novel/index.ts"
       },
       "types": "./src/novel/index.ts"
+    },
+    "./sync": {
+      "import": {
+        "types": "./src/sync/index.ts",
+        "default": "./src/sync/index.ts"
+      },
+      "types": "./src/sync/index.ts"
     }
   },
   "dependencies": {

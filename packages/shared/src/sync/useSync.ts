@@ -1,0 +1,833 @@
+// useSync —— 数据同步编排层。
+// 编排流程：pull（下载远程快照）→ merge（合并到本地 store）→ push（上传合并后的快照）。
+// 各端注入自己的 SyncTransport（mobile: uni.request, desktop: fetch），shared 不依赖具体实现。
+//
+// v2 快照新增字段：
+//   deleted  —— 各 store 的删除墓碑（key → deletedAt），让"清空/删除"能跨端传播，
+//               而不是被远程旧快照复活。
+//   scalarTs —— 各标量偏好自己的更新时间，做字段级 LWW，避免旧远程值覆盖新本地修改。
+
+import { computed } from 'vue'
+
+// video stores
+import { useSiteStore } from '../video/stores/site'
+import { useFavoriteStore } from '../video/stores/favorite'
+import { useHistoryStore } from '../video/stores/history'
+import { usePlayerStore } from '../video/stores/player'
+import { useSettingStore } from '../video/stores/setting'
+
+// novel stores
+import { useNovelBookshelfStore } from '../novel/stores/novel-bookshelf'
+import { useNovelHistoryStore } from '../novel/stores/novel-history'
+import { useNovelSourceStore } from '../novel/stores/novel-source'
+import { useNovelBookmarkStore } from '../novel/stores/novel-bookmark'
+import { useNovelSettingStore } from '../novel/stores/novel-setting'
+
+// music stores
+import { useMusicFavoriteStore } from '../music/stores/music-favorite'
+import { useMusicHistoryStore } from '../music/stores/music-history'
+import { useMusicSearchHistoryStore } from '../music/stores/music-search-history'
+
+import type { WebDAVConfig } from '../core/webdav'
+import type { SyncTransport } from './transport'
+import { SYNC_FILENAME } from './transport'
+import { useSyncStore } from './store'
+import { encryptSnapshot, decryptRemoteContent } from './crypto'
+import {
+  mergeCollection,
+  mergeStringArray,
+  mergeMaps,
+  mergeTombstones,
+  filterCollectionTombstones,
+  filterStringTombstones,
+} from './merge'
+import type { SyncSnapshot, SyncStores, MergeStats, SyncResult } from './types'
+
+const SCHEMA_VERSION = 2
+const LEGACY_SCHEMA_VERSION = 1
+
+function isSupportedVersion(v: number | undefined): boolean {
+  return v === SCHEMA_VERSION || v === LEGACY_SCHEMA_VERSION
+}
+
+// ---- Device ID（持久化在 localStorage，跨会话稳定）----
+function getDeviceId(): string {
+  const KEY = 'zplayer-device-id'
+  let id = ''
+  try {
+    id = localStorage.getItem(KEY) || ''
+    if (!id) {
+      id = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      localStorage.setItem(KEY, id)
+    }
+  } catch {
+    id = `dev-${Date.now().toString(36)}`
+  }
+  return id
+}
+
+// ---- 集合 key / 时间戳约定（用于 LWW + 墓碑）----
+const ITEM_KEYS: Record<string, (item: any) => string> = {
+  favorite: f => `${f.id}:${f.siteId}`,
+  history: h => `${h.id}:${h.siteId}:${h.playFlag}`,
+  'novel-bookshelf': b => b.id,
+  'novel-history': h => h.id,
+  'novel-source': r => r.origin,
+  'novel-bookmark': b => `${b.site}:${b.bookId}:${b.chapterId}:${b.paragraphIndex}`,
+  'music-favorite': f => `${f.id}:${f.source}`,
+  'music-history': h => `${h.id}:${h.source}`,
+}
+
+const ITEM_TS: Record<string, (item: any) => number> = {
+  favorite: f => f.addedAt || 0,
+  history: h => h.updatedAt || 0,
+  'novel-bookshelf': b => b.addedAt || 0,
+  'novel-history': h => h.updatedAt || 0,
+  'novel-source': r => r.updatedAt || 0,
+  'novel-bookmark': b => b.createdAt || 0,
+  'music-favorite': f => f.addedAt || 0,
+  'music-history': h => h.playedAt || 0,
+}
+
+const SITE_KEY = (s: any) => s.id
+const SITE_TS = (s: any) => s.updatedAt || 0
+
+/** 汇总当前各集合的 key → 时间戳，供墓碑推导和同步状态记录。 */
+function collectCollectionItems(): Record<string, Record<string, number>> {
+  const syncStore = useSyncStore()
+  const site = useSiteStore()
+  const favorite = useFavoriteStore()
+  const history = useHistoryStore()
+  const shelf = useNovelBookshelfStore()
+  const novelHistory = useNovelHistoryStore()
+  const novelSource = useNovelSourceStore()
+  const bookmark = useNovelBookmarkStore()
+  const musicFavorite = useMusicFavoriteStore()
+  const musicHistory = useMusicHistoryStore()
+  const search = useMusicSearchHistoryStore()
+
+  const out: Record<string, Record<string, number>> = {}
+  const put = (store: string, key: string, ts: number) => {
+    out[store] = out[store] || {}
+    out[store][key] = Math.max(out[store][key] || 0, ts)
+  }
+
+  for (const s of site.sites) put('site', SITE_KEY(s), SITE_TS(s))
+  for (const f of favorite.favorites) put('favorite', ITEM_KEYS.favorite(f), ITEM_TS.favorite(f))
+  for (const h of history.history) put('history', ITEM_KEYS.history(h), ITEM_TS.history(h))
+  for (const b of shelf.books) put('novel-bookshelf', ITEM_KEYS['novel-bookshelf'](b), ITEM_TS['novel-bookshelf'](b))
+  for (const h of novelHistory.history) put('novel-history', ITEM_KEYS['novel-history'](h), ITEM_TS['novel-history'](h))
+  for (const r of novelSource.customRules) put('novel-source', ITEM_KEYS['novel-source'](r), ITEM_TS['novel-source'](r))
+  for (const b of bookmark.bookmarks) put('novel-bookmark', ITEM_KEYS['novel-bookmark'](b), ITEM_TS['novel-bookmark'](b))
+  for (const f of musicFavorite.favorites) put('music-favorite', ITEM_KEYS['music-favorite'](f), ITEM_TS['music-favorite'](f))
+  for (const h of musicHistory.history) put('music-history', ITEM_KEYS['music-history'](h), ITEM_TS['music-history'](h))
+
+  // 搜索历史是字符串数组：用"上次见到的时间"做 LWW，删除后重新出现视为新添加。
+  const seen = { ...(syncStore.lastSyncedKeys['music-search-history'] || {}) }
+  const searchTombstones = syncStore.tombstones['music-search-history'] || {}
+  out['music-search-history'] = out['music-search-history'] || {}
+  for (const kw of search.history) {
+    let ts = seen[kw]
+    if (ts == null) ts = Date.now()
+    if (searchTombstones[kw] != null) ts = Date.now()
+    out['music-search-history'][kw] = Math.max(out['music-search-history'][kw] || 0, ts)
+  }
+  return out
+}
+
+// ---- 快照导出：从各 store 读取状态 → SyncStores ----
+function exportStores(): SyncStores {
+  const site = useSiteStore()
+  const favorite = useFavoriteStore()
+  const history = useHistoryStore()
+  const player = usePlayerStore()
+  const setting = useSettingStore()
+  const novelBookshelf = useNovelBookshelfStore()
+  const novelHistory = useNovelHistoryStore()
+  const novelSource = useNovelSourceStore()
+  const novelBookmark = useNovelBookmarkStore()
+  const novelSetting = useNovelSettingStore()
+  const musicFavorite = useMusicFavoriteStore()
+  const musicHistory = useMusicHistoryStore()
+  const musicSearchHistory = useMusicSearchHistoryStore()
+
+  return {
+    site: { sites: site.sites, currentSiteId: site.currentSiteId },
+    favorite: { favorites: favorite.favorites },
+    history: { history: history.history },
+    player: {
+      defaultPlaybackRate: player.defaultPlaybackRate,
+      autoPlayNext: player.autoPlayNext,
+      skipHeadSeconds: player.skipHeadSeconds,
+      skipEndSeconds: player.skipEndSeconds,
+    },
+    // setting 只同步偏好，不同步 webdavConfig（设备连接信息）和 wallpaper（设备特定）
+    setting: {
+      themeColorValue: setting.themeColorValue,
+      wifiOnlyDownload: setting.wifiOnlyDownload,
+      preferCache: setting.preferCache,
+    },
+    'novel-bookshelf': { books: novelBookshelf.books },
+    'novel-history': { history: novelHistory.history },
+    'novel-source': { customRules: novelSource.customRules },
+    'novel-bookmark': { bookmarks: novelBookmark.bookmarks },
+    'novel-setting': {
+      fontSize: novelSetting.fontSize,
+      lineHeight: novelSetting.lineHeight,
+      readerTheme: novelSetting.readerTheme,
+      turnPageType: novelSetting.turnPageType,
+      autoLoadNext: novelSetting.autoLoadNext,
+    },
+    'music-favorite': { favorites: musicFavorite.favorites },
+    'music-history': { history: musicHistory.history },
+    'music-search-history': { history: musicSearchHistory.history },
+  }
+}
+
+// ---- 标量字段 LWW：每个字段记录 value + 最后更新时间 ----
+function scalarTsFor(store: string, field: string, current: any): number {
+  const prev = useSyncStore().lastSyncedScalars[store]?.[field]
+  if (!prev) return 0
+  if (prev.value !== current) return Date.now()
+  return prev.ts || 0
+}
+
+function setScalarRecord(store: string, field: string, value: any, ts: number): void {
+  const syncStore = useSyncStore()
+  syncStore.lastSyncedScalars = {
+    ...syncStore.lastSyncedScalars,
+    [store]: {
+      ...(syncStore.lastSyncedScalars[store] || {}),
+      [field]: { value, ts },
+    },
+  }
+}
+
+function exportScalarTs(): Record<string, Record<string, number>> {
+  const player = usePlayerStore()
+  const setting = useSettingStore()
+  const ns = useNovelSettingStore()
+  return {
+    player: {
+      defaultPlaybackRate: scalarTsFor('player', 'defaultPlaybackRate', player.defaultPlaybackRate),
+      autoPlayNext: scalarTsFor('player', 'autoPlayNext', player.autoPlayNext),
+      skipHeadSeconds: scalarTsFor('player', 'skipHeadSeconds', player.skipHeadSeconds),
+      skipEndSeconds: scalarTsFor('player', 'skipEndSeconds', player.skipEndSeconds),
+    },
+    setting: {
+      themeColorValue: scalarTsFor('setting', 'themeColorValue', setting.themeColorValue),
+      wifiOnlyDownload: scalarTsFor('setting', 'wifiOnlyDownload', setting.wifiOnlyDownload),
+      preferCache: scalarTsFor('setting', 'preferCache', setting.preferCache),
+    },
+    'novel-setting': {
+      fontSize: scalarTsFor('novel-setting', 'fontSize', ns.fontSize),
+      lineHeight: scalarTsFor('novel-setting', 'lineHeight', ns.lineHeight),
+      readerTheme: scalarTsFor('novel-setting', 'readerTheme', ns.readerTheme),
+      turnPageType: scalarTsFor('novel-setting', 'turnPageType', ns.turnPageType),
+      autoLoadNext: scalarTsFor('novel-setting', 'autoLoadNext', ns.autoLoadNext),
+    },
+  }
+}
+
+function recordSyncedScalars(): void {
+  const player = usePlayerStore()
+  const setting = useSettingStore()
+  const ns = useNovelSettingStore()
+  const records: Record<string, Record<string, { value: any; ts: number }>> = {}
+  const put = (store: string, field: string, value: any) => {
+    records[store] = records[store] || {}
+    records[store][field] = { value, ts: scalarTsFor(store, field, value) }
+  }
+  put('player', 'defaultPlaybackRate', player.defaultPlaybackRate)
+  put('player', 'autoPlayNext', player.autoPlayNext)
+  put('player', 'skipHeadSeconds', player.skipHeadSeconds)
+  put('player', 'skipEndSeconds', player.skipEndSeconds)
+  put('setting', 'themeColorValue', setting.themeColorValue)
+  put('setting', 'wifiOnlyDownload', setting.wifiOnlyDownload)
+  put('setting', 'preferCache', setting.preferCache)
+  put('novel-setting', 'fontSize', ns.fontSize)
+  put('novel-setting', 'lineHeight', ns.lineHeight)
+  put('novel-setting', 'readerTheme', ns.readerTheme)
+  put('novel-setting', 'turnPageType', ns.turnPageType)
+  put('novel-setting', 'autoLoadNext', ns.autoLoadNext)
+  useSyncStore().lastSyncedScalars = records
+}
+
+/**
+ * 推导本次需要传播的删除墓碑。
+ * 必须在 pull 之前调用：否则远程旧条目会先被合并回本地，本地 key 又"存在"了，
+ * 删除操作就会被掩盖，清空/删除依然无法跨端同步。
+ */
+function derivePendingTombstones(): void {
+  const syncStore = useSyncStore()
+  const localKeys = collectCollectionItems()
+  const deleted: Record<string, Record<string, number>> = {}
+
+  // 上次同步见过、现在本地不存在的 key → 生成本次删除墓碑
+  for (const [store, keys] of Object.entries(syncStore.lastSyncedKeys || {})) {
+    for (const key of Object.keys(keys)) {
+      if (!localKeys[store]?.[key]) {
+        const existing = syncStore.tombstones[store]?.[key]
+        deleted[store] = deleted[store] || {}
+        // 已有墓碑（上次上传失败或远端删除传播而来）保留原时间戳；
+        // 只有本地新删除才用当前时间，避免把远端墓碑越刷越新。
+        deleted[store][key] = existing != null
+          ? Math.max(deleted[store][key] || 0, existing)
+          : Date.now()
+      }
+    }
+  }
+  // 保留之前生成的墓碑（上次上传失败等场景）
+  for (const [store, keys] of Object.entries(syncStore.tombstones || {})) {
+    for (const [key, ts] of Object.entries(keys)) {
+      if (!localKeys[store]?.[key]) {
+        deleted[store] = deleted[store] || {}
+        deleted[store][key] = Math.max(deleted[store][key] || 0, ts)
+      }
+    }
+  }
+  // 本地仍存在的 key 不需要墓碑（重新添加 = 撤销删除）
+  for (const [store, keys] of Object.entries(localKeys)) {
+    if (!deleted[store]) continue
+    for (const key of Object.keys(keys)) delete deleted[store][key]
+  }
+  syncStore.tombstones = deleted
+}
+
+/** 导出前的快照组装：先推导墓碑，再生成 stores + 标量时间戳。 */
+function prepareSnapshotStores(): {
+  stores: SyncStores
+  deleted: Record<string, Record<string, number>>
+  scalarTs: Record<string, Record<string, number>>
+} {
+  const syncStore = useSyncStore()
+  derivePendingTombstones()
+  return { stores: exportStores(), deleted: syncStore.tombstones, scalarTs: exportScalarTs() }
+}
+
+// ---- 快照合并：把远程 SyncStores merge 到本地 store ----
+function mergeRemoteStores(
+  remote: SyncStores,
+  legacyExportedAt: number,
+  remoteDeleted?: Record<string, Record<string, number>>,
+  remoteScalarTs?: Record<string, Record<string, number>>,
+): MergeStats {
+  const stats: MergeStats = { added: 0, updated: 0, unchanged: 0 }
+  const syncStore = useSyncStore()
+  const remoteTsFor = (store: string, field: string): number =>
+    remoteScalarTs?.[store]?.[field] ?? legacyExportedAt
+
+  // 视频站点：按 id 去重 + updatedAt LWW + 墓碑
+  if (remote.site) {
+    const site = useSiteStore()
+    let updated = 0
+    for (const r of remote.site.sites || []) {
+      const local = site.sites.find(s => s.id === r.id)
+      if (local) {
+        if ((r.updatedAt || 0) > (local.updatedAt || 0)) {
+          Object.assign(local, r)
+          updated++
+        }
+      } else {
+        site.sites.push({ ...r, updatedAt: r.updatedAt || 0 })
+        stats.added++
+      }
+    }
+    stats.updated += updated
+    const tombstones = mergeTombstones(syncStore.tombstones.site, remoteDeleted?.site)
+    site.sites = filterCollectionTombstones(site.sites, tombstones, SITE_KEY, SITE_TS)
+    syncStore.tombstones.site = tombstones
+
+    // 当前源失效（本地清空/被删除）时恢复远程记录，旧快照回退第一个启用源
+    if (!site.currentSiteId || !site.sites.some(s => s.id === site.currentSiteId)) {
+      const remoteId = remote.site.currentSiteId
+      site.currentSiteId =
+        (remoteId && site.sites.some(s => s.id === remoteId) ? remoteId : null)
+        ?? site.enabledSites[0]?.id
+        ?? site.sites[0]?.id
+        ?? ''
+    }
+  }
+
+  // 视频收藏
+  if (remote.favorite) {
+    const fav = useFavoriteStore()
+    const before = fav.favorites.length
+    fav.favorites = mergeCollection(fav.favorites, remote.favorite.favorites, {
+      key: ITEM_KEYS.favorite,
+      timestamp: ITEM_TS.favorite,
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones.favorite, remoteDeleted?.favorite)
+    fav.favorites = filterCollectionTombstones(fav.favorites, tombstones, ITEM_KEYS.favorite, ITEM_TS.favorite)
+    syncStore.tombstones.favorite = tombstones
+    stats.added += Math.max(0, fav.favorites.length - before)
+  }
+
+  // 视频历史（episodeProgressMap 并集）
+  if (remote.history) {
+    const history = useHistoryStore()
+    const before = history.history.length
+    history.history = mergeCollection(history.history, remote.history.history, {
+      key: ITEM_KEYS.history,
+      timestamp: ITEM_TS.history,
+      mergeMaps: (base, mergee) => ({
+        ...base,
+        episodeProgressMap: mergeMaps(
+          base.episodeProgressMap || {},
+          mergee.episodeProgressMap || {},
+        ),
+      }),
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones.history, remoteDeleted?.history)
+    history.history = filterCollectionTombstones(history.history, tombstones, ITEM_KEYS.history, ITEM_TS.history)
+    syncStore.tombstones.history = tombstones
+    history.history.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    stats.added += Math.max(0, history.history.length - before)
+  }
+
+  // 小说书架
+  if (remote['novel-bookshelf']) {
+    const shelf = useNovelBookshelfStore()
+    const before = shelf.books.length
+    shelf.books = mergeCollection(shelf.books, remote['novel-bookshelf'].books, {
+      key: ITEM_KEYS['novel-bookshelf'],
+      timestamp: ITEM_TS['novel-bookshelf'],
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['novel-bookshelf'], remoteDeleted?.['novel-bookshelf'])
+    shelf.books = filterCollectionTombstones(shelf.books, tombstones, ITEM_KEYS['novel-bookshelf'], ITEM_TS['novel-bookshelf'])
+    syncStore.tombstones['novel-bookshelf'] = tombstones
+    stats.added += Math.max(0, shelf.books.length - before)
+  }
+
+  // 小说历史（chapterProgressMap 并集）
+  if (remote['novel-history']) {
+    const hist = useNovelHistoryStore()
+    const before = hist.history.length
+    hist.history = mergeCollection(hist.history, remote['novel-history'].history, {
+      key: ITEM_KEYS['novel-history'],
+      timestamp: ITEM_TS['novel-history'],
+      mergeMaps: (base, mergee) => ({
+        ...base,
+        chapterProgressMap: mergeMaps(
+          base.chapterProgressMap || {},
+          mergee.chapterProgressMap || {},
+        ),
+      }),
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['novel-history'], remoteDeleted?.['novel-history'])
+    hist.history = filterCollectionTombstones(hist.history, tombstones, ITEM_KEYS['novel-history'], ITEM_TS['novel-history'])
+    syncStore.tombstones['novel-history'] = tombstones
+    hist.history.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    stats.added += Math.max(0, hist.history.length - before)
+  }
+
+  // 小说书源规则（origin 去重 + updatedAt LWW + 墓碑）
+  if (remote['novel-source']) {
+    const src = useNovelSourceStore()
+    let updated = 0
+    for (const rule of remote['novel-source'].customRules || []) {
+      const existing = src.customRules.find(r => r.origin === rule.origin)
+      if (!existing) {
+        src.customRules.push({ ...rule, updatedAt: rule.updatedAt || 0 })
+        stats.added++
+      } else if ((rule.updatedAt || 0) > (existing.updatedAt || 0)) {
+        Object.assign(existing, rule)
+        updated++
+      }
+    }
+    stats.updated += updated
+    const tombstones = mergeTombstones(syncStore.tombstones['novel-source'], remoteDeleted?.['novel-source'])
+    src.customRules = filterCollectionTombstones(src.customRules, tombstones, ITEM_KEYS['novel-source'], ITEM_TS['novel-source'])
+    syncStore.tombstones['novel-source'] = tombstones
+  }
+
+  // 小说书签
+  if (remote['novel-bookmark']) {
+    const bm = useNovelBookmarkStore()
+    const before = bm.bookmarks.length
+    bm.bookmarks = mergeCollection(bm.bookmarks, remote['novel-bookmark'].bookmarks, {
+      key: ITEM_KEYS['novel-bookmark'],
+      timestamp: ITEM_TS['novel-bookmark'],
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['novel-bookmark'], remoteDeleted?.['novel-bookmark'])
+    bm.bookmarks = filterCollectionTombstones(bm.bookmarks, tombstones, ITEM_KEYS['novel-bookmark'], ITEM_TS['novel-bookmark'])
+    syncStore.tombstones['novel-bookmark'] = tombstones
+    stats.added += Math.max(0, bm.bookmarks.length - before)
+  }
+
+  // 音乐收藏
+  if (remote['music-favorite']) {
+    const fav = useMusicFavoriteStore()
+    const before = fav.favorites.length
+    fav.favorites = mergeCollection(fav.favorites, remote['music-favorite'].favorites, {
+      key: ITEM_KEYS['music-favorite'],
+      timestamp: ITEM_TS['music-favorite'],
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['music-favorite'], remoteDeleted?.['music-favorite'])
+    fav.favorites = filterCollectionTombstones(fav.favorites, tombstones, ITEM_KEYS['music-favorite'], ITEM_TS['music-favorite'])
+    syncStore.tombstones['music-favorite'] = tombstones
+    stats.added += Math.max(0, fav.favorites.length - before)
+  }
+
+  // 音乐历史
+  if (remote['music-history']) {
+    const hist = useMusicHistoryStore()
+    const before = hist.history.length
+    hist.history = mergeCollection(hist.history, remote['music-history'].history, {
+      key: ITEM_KEYS['music-history'],
+      timestamp: ITEM_TS['music-history'],
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['music-history'], remoteDeleted?.['music-history'])
+    hist.history = filterCollectionTombstones(hist.history, tombstones, ITEM_KEYS['music-history'], ITEM_TS['music-history'])
+    syncStore.tombstones['music-history'] = tombstones
+    hist.history.sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
+    stats.added += Math.max(0, hist.history.length - before)
+  }
+
+  // 音乐搜索历史（字符串数组）
+  if (remote['music-search-history']) {
+    const sh = useMusicSearchHistoryStore()
+    const before = sh.history.length
+    sh.history = mergeStringArray(sh.history, remote['music-search-history'].history, 10)
+    const tombstones = mergeTombstones(syncStore.tombstones['music-search-history'], remoteDeleted?.['music-search-history'])
+    const seen = { ...(syncStore.lastSyncedKeys['music-search-history'] || {}) }
+    for (const kw of sh.history) {
+      if (seen[kw] == null) seen[kw] = Date.now()
+    }
+    sh.history = filterStringTombstones(sh.history, tombstones, seen)
+    syncStore.tombstones['music-search-history'] = tombstones
+    stats.added += Math.max(0, sh.history.length - before)
+  }
+
+  // 标量偏好：字段级 LWW
+  if (remote.player) {
+    const player = usePlayerStore()
+    const field = (name: string, value: any, set: (v: any) => void, get: () => any) => {
+      if (value == null) return
+      const localTs = scalarTsFor('player', name, get())
+      if (remoteTsFor('player', name) > localTs) {
+        set(value)
+        setScalarRecord('player', name, value, remoteTsFor('player', name))
+      } else {
+        setScalarRecord('player', name, get(), localTs)
+      }
+    }
+    field('defaultPlaybackRate', remote.player.defaultPlaybackRate, v => player.defaultPlaybackRate = v, () => player.defaultPlaybackRate)
+    field('autoPlayNext', remote.player.autoPlayNext, v => player.autoPlayNext = v, () => player.autoPlayNext)
+    field('skipHeadSeconds', remote.player.skipHeadSeconds, v => player.skipHeadSeconds = v, () => player.skipHeadSeconds)
+    field('skipEndSeconds', remote.player.skipEndSeconds, v => player.skipEndSeconds = v, () => player.skipEndSeconds)
+  }
+
+  if (remote.setting) {
+    const setting = useSettingStore()
+    const field = (name: string, value: any, set: (v: any) => void, get: () => any) => {
+      if (value == null) return
+      const localTs = scalarTsFor('setting', name, get())
+      if (remoteTsFor('setting', name) > localTs) {
+        set(value)
+        setScalarRecord('setting', name, value, remoteTsFor('setting', name))
+      } else {
+        setScalarRecord('setting', name, get(), localTs)
+      }
+    }
+    field('themeColorValue', remote.setting.themeColorValue, v => setting.themeColorValue = v, () => setting.themeColorValue)
+    field('wifiOnlyDownload', remote.setting.wifiOnlyDownload, v => setting.wifiOnlyDownload = v, () => setting.wifiOnlyDownload)
+    field('preferCache', remote.setting.preferCache, v => setting.preferCache = v, () => setting.preferCache)
+  }
+
+  if (remote['novel-setting']) {
+    const ns = useNovelSettingStore()
+    const field = (name: string, value: any, set: (v: any) => void, get: () => any) => {
+      if (value == null) return
+      const localTs = scalarTsFor('novel-setting', name, get())
+      if (remoteTsFor('novel-setting', name) > localTs) {
+        set(value)
+        setScalarRecord('novel-setting', name, value, remoteTsFor('novel-setting', name))
+      } else {
+        setScalarRecord('novel-setting', name, get(), localTs)
+      }
+    }
+    field('fontSize', remote['novel-setting'].fontSize, v => ns.fontSize = v, () => ns.fontSize)
+    field('lineHeight', remote['novel-setting'].lineHeight, v => ns.lineHeight = v, () => ns.lineHeight)
+    field('readerTheme', remote['novel-setting'].readerTheme, v => ns.readerTheme = v, () => ns.readerTheme)
+    field('turnPageType', remote['novel-setting'].turnPageType, v => ns.turnPageType = v, () => ns.turnPageType)
+    field('autoLoadNext', remote['novel-setting'].autoLoadNext, v => ns.autoLoadNext = v, () => ns.autoLoadNext)
+  }
+
+  return stats
+}
+
+/** 解析并校验远程快照（兼容 v1）。 */
+function parseSnapshot(raw: string): SyncSnapshot {
+  let remote: SyncSnapshot
+  try {
+    remote = JSON.parse(raw) as SyncSnapshot
+  } catch {
+    throw new Error('远程数据已损坏，无法解析')
+  }
+  if (!isSupportedVersion(remote.version)) {
+    throw new Error(`快照版本不兼容（期望 v${SCHEMA_VERSION} 或 v${LEGACY_SCHEMA_VERSION}，实际 v${remote.version ?? '?'}）`)
+  }
+  if (!remote.stores) throw new Error('快照格式无效')
+  return remote
+}
+
+/** 「仅下载」：远程为权威，整组替换本地集合 + 标量。 */
+function applyRemoteReplace(remote: SyncSnapshot): void {
+  const deleted = remote.deleted || {}
+
+  const site = useSiteStore()
+  site.sites = (remote.stores.site?.sites || []).map(s => ({ ...s }))
+  const remoteSiteId = remote.stores.site?.currentSiteId
+
+  useFavoriteStore().favorites = [...(remote.stores.favorite?.favorites || [])]
+  useHistoryStore().history = [...(remote.stores.history?.history || [])]
+  useNovelBookshelfStore().books = [...(remote.stores['novel-bookshelf']?.books || [])]
+  useNovelHistoryStore().history = [...(remote.stores['novel-history']?.history || [])]
+  useNovelSourceStore().customRules = [...(remote.stores['novel-source']?.customRules || [])]
+  useNovelBookmarkStore().bookmarks = [...(remote.stores['novel-bookmark']?.bookmarks || [])]
+  useMusicFavoriteStore().favorites = [...(remote.stores['music-favorite']?.favorites || [])]
+  useMusicHistoryStore().history = [...(remote.stores['music-history']?.history || [])]
+  useMusicSearchHistoryStore().history = [...(remote.stores['music-search-history']?.history || [])]
+
+  const player = usePlayerStore()
+  const setting = useSettingStore()
+  const ns = useNovelSettingStore()
+  if (remote.stores.player?.defaultPlaybackRate != null) player.defaultPlaybackRate = remote.stores.player.defaultPlaybackRate
+  if (remote.stores.player?.autoPlayNext != null) player.autoPlayNext = remote.stores.player.autoPlayNext
+  if (remote.stores.player?.skipHeadSeconds != null) player.skipHeadSeconds = remote.stores.player.skipHeadSeconds
+  if (remote.stores.player?.skipEndSeconds != null) player.skipEndSeconds = remote.stores.player.skipEndSeconds
+  if (remote.stores.setting?.themeColorValue) setting.themeColorValue = remote.stores.setting.themeColorValue
+  if (remote.stores.setting?.wifiOnlyDownload != null) setting.wifiOnlyDownload = remote.stores.setting.wifiOnlyDownload
+  if (remote.stores.setting?.preferCache != null) setting.preferCache = remote.stores.setting.preferCache
+  if (remote.stores['novel-setting']?.fontSize) ns.fontSize = remote.stores['novel-setting'].fontSize
+  if (remote.stores['novel-setting']?.lineHeight) ns.lineHeight = remote.stores['novel-setting'].lineHeight
+  if (remote.stores['novel-setting']?.readerTheme) ns.readerTheme = remote.stores['novel-setting'].readerTheme
+  if (remote.stores['novel-setting']?.turnPageType) ns.turnPageType = remote.stores['novel-setting'].turnPageType
+  if (remote.stores['novel-setting']?.autoLoadNext != null) ns.autoLoadNext = remote.stores['novel-setting'].autoLoadNext
+
+  // 恢复场景以远程为权威：只用远程墓碑过滤，清掉本地墓碑状态
+  const syncStore = useSyncStore()
+  syncStore.tombstones = JSON.parse(JSON.stringify(deleted))
+  const t = (store: string) => syncStore.tombstones[store]
+  site.sites = filterCollectionTombstones(site.sites, t('site'), SITE_KEY, SITE_TS)
+  // 当前站点在墓碑过滤后回填：优先远程记录，其次第一个启用源，避免悬空导致首页无数据
+  if (!site.currentSiteId || !site.sites.some(s => s.id === site.currentSiteId)) {
+    site.currentSiteId =
+      (remoteSiteId && site.sites.some(s => s.id === remoteSiteId) ? remoteSiteId : null)
+      ?? site.enabledSites[0]?.id
+      ?? site.sites[0]?.id
+      ?? ''
+  }
+  useFavoriteStore().favorites = filterCollectionTombstones(useFavoriteStore().favorites, t('favorite'), ITEM_KEYS.favorite, ITEM_TS.favorite)
+  useHistoryStore().history = filterCollectionTombstones(useHistoryStore().history, t('history'), ITEM_KEYS.history, ITEM_TS.history)
+  useNovelBookshelfStore().books = filterCollectionTombstones(useNovelBookshelfStore().books, t('novel-bookshelf'), ITEM_KEYS['novel-bookshelf'], ITEM_TS['novel-bookshelf'])
+  useNovelHistoryStore().history = filterCollectionTombstones(useNovelHistoryStore().history, t('novel-history'), ITEM_KEYS['novel-history'], ITEM_TS['novel-history'])
+  useNovelSourceStore().customRules = filterCollectionTombstones(useNovelSourceStore().customRules, t('novel-source'), ITEM_KEYS['novel-source'], ITEM_TS['novel-source'])
+  useNovelBookmarkStore().bookmarks = filterCollectionTombstones(useNovelBookmarkStore().bookmarks, t('novel-bookmark'), ITEM_KEYS['novel-bookmark'], ITEM_TS['novel-bookmark'])
+  useMusicFavoriteStore().favorites = filterCollectionTombstones(useMusicFavoriteStore().favorites, t('music-favorite'), ITEM_KEYS['music-favorite'], ITEM_TS['music-favorite'])
+  useMusicHistoryStore().history = filterCollectionTombstones(useMusicHistoryStore().history, t('music-history'), ITEM_KEYS['music-history'], ITEM_TS['music-history'])
+  const seen = { ...(syncStore.lastSyncedKeys['music-search-history'] || {}) }
+  for (const kw of useMusicSearchHistoryStore().history) {
+    if (seen[kw] == null) seen[kw] = Date.now()
+  }
+  useMusicSearchHistoryStore().history = filterStringTombstones(useMusicSearchHistoryStore().history, t('music-search-history'), seen)
+
+  recordSyncedState()
+}
+
+/** 成功同步/上传后，记录当前状态作为下一次墓碑推导的基准。 */
+function recordSyncedState(): void {
+  const syncStore = useSyncStore()
+  const localKeys = collectCollectionItems()
+  syncStore.lastSyncedKeys = localKeys
+  for (const [store, keys] of Object.entries(localKeys)) {
+    const t = syncStore.tombstones[store]
+    if (!t) continue
+    for (const key of Object.keys(keys)) delete t[key]
+  }
+  recordSyncedScalars()
+}
+
+// ---- useSync composable ----
+
+export function useSync(transport: SyncTransport) {
+  const settingStore = useSettingStore()
+  const syncStore = useSyncStore()
+
+  const config = computed<WebDAVConfig>(() => settingStore.webdavConfig)
+  const isConfigured = computed(() => !!config.value.url)
+
+  /** 上传：把本地 store 快照推到 WebDAV。 */
+  async function push(): Promise<void> {
+    if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+
+    const { stores, deleted, scalarTs } = prepareSnapshotStores()
+    const snapshot: SyncSnapshot = {
+      version: SCHEMA_VERSION,
+      deviceId: getDeviceId(),
+      exportedAt: Date.now(),
+      stores,
+      deleted,
+      scalarTs,
+    }
+
+    const password = config.value.syncPassword?.trim()
+    const content = password
+      ? await encryptSnapshot(password, JSON.stringify(snapshot))
+      : JSON.stringify(snapshot)
+
+    await transport.ensureDir(config.value)
+    await transport.upload(config.value, SYNC_FILENAME, content)
+  }
+
+  /** 下载 + 合并：从 WebDAV 拉远程快照，merge 到本地 store。 */
+  async function pull(): Promise<MergeStats> {
+    if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+
+    const raw = await transport.download(config.value, SYNC_FILENAME)
+    if (!raw) return { added: 0, updated: 0, unchanged: 0 }
+
+    const plain = await decryptRemoteContent(config.value.syncPassword?.trim(), raw)
+    const remote = parseSnapshot(plain)
+    // 必须在合并前先推导本地的待传播墓碑：否则本地新删除会被远程旧条目先合并回来。
+    derivePendingTombstones()
+    return mergeRemoteStores(remote.stores, remote.exportedAt || 0, remote.deleted, remote.scalarTs)
+  }
+
+  /** 双向同步：先 pull 合并远程数据，再把合并后的本地状态 push 回去。 */
+  async function sync(): Promise<SyncResult> {
+    return enqueueSync(async () => {
+      if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+
+      syncStore.startSync()
+      try {
+        const pulled = await pull()
+        await push()
+        recordSyncedState()
+        syncStore.finishSync()
+
+        const parts: string[] = []
+        if (pulled.added > 0) parts.push(`新增 ${pulled.added}`)
+        if (pulled.updated > 0) parts.push(`更新 ${pulled.updated}`)
+        const message = parts.length ? `同步完成：${parts.join('，')}` : '同步完成，无新数据'
+
+        return { pulled, pushed: true, message }
+      } catch (err) {
+        syncStore.failSync((err as Error).message)
+        throw err
+      }
+    })
+  }
+
+  /** 仅上传（覆盖远程，不合并）。用于首次推送或强制覆盖场景。 */
+  async function forcePush(): Promise<void> {
+    return enqueueSync(async () => {
+      if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+      syncStore.startSync()
+      try {
+        await push()
+        recordSyncedState()
+        syncStore.finishSync()
+      } catch (err) {
+        syncStore.failSync((err as Error).message)
+        throw err
+      }
+    })
+  }
+
+  /** 仅下载（远程为权威，整体恢复本地数据）。 */
+  async function forcePull(): Promise<void> {
+    return enqueueSync(async () => {
+      if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+      syncStore.startSync()
+      try {
+        const raw = await transport.download(config.value, SYNC_FILENAME)
+        if (!raw) throw new Error('远程没有快照，无法恢复')
+        const plain = await decryptRemoteContent(config.value.syncPassword?.trim(), raw)
+        const remote = parseSnapshot(plain)
+        applyRemoteReplace(remote)
+        syncStore.finishSync()
+      } catch (err) {
+        syncStore.failSync((err as Error).message)
+        throw err
+      }
+    })
+  }
+
+  return {
+    config,
+    isConfigured,
+    syncing: computed(() => syncStore.syncing),
+    lastSyncedAt: computed(() => syncStore.lastSyncedAt),
+    error: computed(() => syncStore.error),
+    sync,
+    forcePush,
+    forcePull,
+    testConnection: () => transport.testConnection(config.value),
+  }
+}
+
+/**
+ * 启动时自动同步：已配置 WebDAV 且当前无同步任务时，后台执行一次双向同步
+ * （先拉远程合并到本地，再推合并结果）。失败只记 console 日志，不阻塞首屏。
+ * 本地数据被清空（历史/收藏/站点等）后重启，远程快照会据此恢复到本机。
+ */
+export async function autoSyncOnLaunch(transport: SyncTransport): Promise<void> {
+  const sync = useSync(transport)
+  if (!sync.isConfigured.value || sync.syncing.value) return
+  try {
+    await sync.sync()
+  } catch (err) {
+    console.warn('[sync] 启动自动同步失败:', (err as Error).message)
+  }
+}
+
+// ---- 所有同步路径共用一条串行队列（启动/手动/延迟不会并发写远程）----
+let syncQueue: Promise<unknown> = Promise.resolve()
+
+function enqueueSync<T>(task: () => Promise<T>): Promise<T> {
+  const run = syncQueue.then(task, task)
+  syncQueue = run.catch(() => {})
+  return run
+}
+
+// ---- 关键操作触发的延迟同步（防抖 + 串行，避免高频操作刷爆 WebDAV）----
+let syncTimer: ReturnType<typeof setTimeout> | null = null
+let syncRunning = false
+let syncQueued = false
+
+async function runScheduledSync(transport: SyncTransport): Promise<void> {
+  if (syncRunning) {
+    // 同步还在跑：结束后自动补跑一次，避免本次变更被覆盖
+    syncQueued = true
+    return
+  }
+  syncRunning = true
+  try {
+    await useSync(transport).sync()
+  }
+  catch (err) {
+    console.warn('[sync] 变更同步失败:', (err as Error).message)
+  }
+  finally {
+    syncRunning = false
+    if (syncQueued) {
+      syncQueued = false
+      void runScheduledSync(transport)
+    }
+  }
+}
+
+/**
+ * 关键操作（收藏、退出播放页、清空数据等）后的延迟上传：
+ * 防抖 delay ms 合并连续操作，串行执行双向同步（先拉合并再推），失败静默。
+ */
+export function scheduleSync(transport: SyncTransport, delay = 3000): void {
+  if (!useSync(transport).isConfigured.value) return
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => {
+    syncTimer = null
+    void runScheduledSync(transport)
+  }, delay)
+}

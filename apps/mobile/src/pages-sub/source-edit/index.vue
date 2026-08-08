@@ -10,6 +10,7 @@ import { useSiteStore } from '@zplayer/shared/video'
 import type { Site } from '@zplayer/shared/video'
 import { useSiteHealth } from '@/composables/useSiteHealth'
 import { summarizeTestResult } from '@/utils/site-health/format'
+import { scheduleDataSync } from '@/utils/webdav'
 import type { SiteHealth } from '@/types/site-health'
 
 const siteStore = useSiteStore()
@@ -128,6 +129,7 @@ function save() {
   } else {
     siteStore.addSite({ id: `site_${Date.now()}`, ...form, ext })
   }
+  scheduleDataSync()
   uni.showToast({ title: '已保存', icon: 'success' })
   setTimeout(() => uni.navigateBack(), 500)
 }
@@ -140,6 +142,7 @@ function remove() {
     success: (res) => {
       if (res.confirm) {
         siteStore.removeSite(editId.value)
+        scheduleDataSync()
         uni.navigateBack()
       }
     },
@@ -180,6 +183,7 @@ function handleImport(data: any) {
     return
   }
   siteStore.importSites(sites)
+  scheduleDataSync()
   uni.showToast({ title: `导入 ${sites.length} 个`, icon: 'success' })
   setTimeout(() => uni.navigateBack(), 500)
 }

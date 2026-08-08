@@ -46,6 +46,8 @@ export interface IMusicAdapter {
   getHotArtists?(limit: number, categoryCode?: number, offset?: number): Promise<MusicArtist[]>
   /** 歌手热门歌曲（歌手详情页用）。name 为可选的歌手名，adapter 可用它走搜索端点绕过 weapi 鉴权 */
   getArtistHotSongs?(id: string, limit: number, name?: string): Promise<MusicSong[]>
+  /** 歌手歌曲分页（歌手详情页「加载更多」用）。offset 由各源自定义游标语义（一般 = 已消费条数） */
+  getArtistSongs?(id: string, name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage>
 }
 
 export interface MusicPlaylist {
@@ -64,6 +66,13 @@ export interface MusicArtist {
   songCount: number
   albumCount?: number
   source: string
+}
+
+/** 歌手歌曲分页结果；nextOffset 为空表示没有更多 */
+export interface ArtistSongPage {
+  songs: MusicSong[]
+  nextOffset?: number
+  total?: number
 }
 
 export const HOT_TAG = '__hot__'

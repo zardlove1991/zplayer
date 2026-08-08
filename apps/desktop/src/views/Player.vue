@@ -7,6 +7,8 @@ import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
+import { useSettingStore } from '@zplayer/shared/video'
+import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
 import { useFilm } from '@zplayer/shared/video'
 import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
@@ -26,6 +28,7 @@ const router = useRouter()
 const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
+const settingStore = useSettingStore()
 const { getPlayUrl } = useFilm()
 const message = useMessage()
 const cache = useVideoCache()
@@ -183,6 +186,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   saveProgress()
+  scheduleDataSync()
   destroyPlayer()
 })
 
@@ -208,7 +212,7 @@ async function resolveAndPlay(index: number, seek = 0) {
     currentSource.value = 'online'
     const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value })
     const entry = cacheStore.lookup(cacheSiteId(), filmId.value, epKey)
-    if (entry && (entry.status === 'completed' || entry.status === 'partial') && entry.type === 'm3u8') {
+    if (settingStore.preferCache && entry && (entry.status === 'completed' || entry.status === 'partial') && entry.type === 'm3u8') {
       const localPath = m3u8LocalManifestPath(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
       const exists = await fileExists(localPath)
       if (exists) {

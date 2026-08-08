@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { NEmpty, NButton, NModal, NInput, useMessage } from 'naive-ui'
 import { useNovelBookshelfStore, useNovelSourceStore } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
+import { scheduleDataSync } from '@/utils/webdav'
 
 const router = useRouter()
 const message = useMessage()
@@ -19,6 +20,7 @@ function openBook(item: any) {
 
 function removeBook(item: any) {
   bookshelfStore.removeBook(item.site, item.bookId)
+  scheduleDataSync()
 }
 
 function exportRules() {
@@ -33,6 +35,7 @@ function doImport() {
     const n = sourceStore.importRules(importText.value)
     if (n > 0) message.success(`导入 ${n} 条规则`)
     else message.warning('无新规则（已存在或格式不符）')
+    scheduleDataSync()
   }
   catch {
     message.error('JSON 解析失败')

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import { DEFAULT_WEBDAV_CONFIG, type WebDAVConfig } from '../../core/webdav';
 
 export interface ThemeColorOption {
   name: string;
@@ -49,6 +50,11 @@ export const useSettingStore = defineStore(
 
     /** 仅 WiFi 下载开关（默认 ON）。ON 时：非 WiFi 点下载弹窗确认；下载中 WiFi→移动切换自动暂停。 */
     const wifiOnlyDownload = ref(true);
+    /** 视频播放优先本地缓存（默认 ON）。OFF 时始终走在线流。 */
+    const preferCache = ref(true);
+
+    /** WebDAV 配置（极空间 NAS 等）。用于跨端数据同步（store 快照上传/下载）。persist 自动跨会话保留。 */
+    const webdavConfig = ref<WebDAVConfig>({ ...DEFAULT_WEBDAV_CONFIG });
 
     const currentThemeColor = computed(
       () => themeColorOptions.find((c) => c.value === themeColorValue.value) || themeColorOptions[0],
@@ -72,6 +78,8 @@ export const useSettingStore = defineStore(
       wallpaperBlur,
       wallpaperMask,
       wifiOnlyDownload,
+      preferCache,
+      webdavConfig,
       currentThemeColor,
       setThemeColor,
       setWallpaper,

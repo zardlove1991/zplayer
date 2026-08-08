@@ -1,27 +1,216 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton } from 'naive-ui'
+import { NButton, NSwitch, NSlider, useMessage } from 'naive-ui'
+import { NInput } from 'naive-ui'
 import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
+import { useFavoriteStore } from '@zplayer/shared/video'
+import { useSiteStore } from '@zplayer/shared/video'
+import {
+  useNovelSettingStore, READER_THEMES, FONT_SIZE_OPTIONS, LINE_HEIGHT_OPTIONS,
+  useNovelBookshelfStore, useNovelHistoryStore, useNovelSourceStore,
+} from '@zplayer/shared/novel'
+import {
+  useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, useMusicSearchHistoryStore,
+  PLAY_MODE_ORDER, PLAY_MODE_LABEL,
+} from '@zplayer/shared/music'
 import { useThemeColor } from '../composables/useThemeColor'
+import { useVideoCache } from '@/composables/useVideoCache'
+import { useVideoCacheStore } from '@/stores/video-cache'
+import { useSync } from '@zplayer/shared/sync'
+import { createWebDAVTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import SettingsNav from '../components/SettingsNav.vue'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
 
 defineOptions({ name: 'Settings' })
 
+const message = useMessage()
 const settingStore = useSettingStore()
 const playerStore = usePlayerStore()
 const historyStore = useHistoryStore()
+const favoriteStore = useFavoriteStore()
+const siteStore = useSiteStore()
+const novelSetting = useNovelSettingStore()
+const novelBookshelf = useNovelBookshelfStore()
+const novelHistory = useNovelHistoryStore()
+const novelSource = useNovelSourceStore()
+const musicStore = useMusicStore()
+const musicFavorite = useMusicFavoriteStore()
+const musicHistory = useMusicHistoryStore()
+const musicSearchHistory = useMusicSearchHistoryStore()
+const cacheStore = useVideoCacheStore()
+const { clearAll: clearAllCache } = useVideoCache()
 useThemeColor()
+
+// === WebDAV 数据同步 ===
+const sync = useSync(createWebDAVTransport())
+
+const webdavUrl = ref(settingStore.webdavConfig.url)
+const webdavUsername = ref(settingStore.webdavConfig.username)
+const webdavPassword = ref(settingStore.webdavConfig.password)
+const webdavSyncPassword = ref(settingStore.webdavConfig.syncPassword || '')
+const webdavRemotePath = ref(settingStore.webdavConfig.remotePath || '/zplayer-sync')
+const testingConnection = ref(false)
+
+async function saveWebDAVConfig() {
+  const config = {
+    url: webdavUrl.value.trim().replace(/\/+$/, ''),
+    username: webdavUsername.value,
+    password: webdavPassword.value,
+    syncPassword: webdavSyncPassword.value,
+    remotePath: (webdavRemotePath.value || '/zplayer-sync').replace(/\/+$/, ''),
+  }
+  settingStore.webdavConfig = config
+  try {
+    await persistWebDAVConfig(config)
+  } catch (err) {
+    console.warn('[sync] webdav config persist failed:', err)
+  }
+  message.success('WebDAV 配置已保存')
+}
+
+async function testWebDAV() {
+  testingConnection.value = true
+  try {
+    await rawTestWebDAV({
+      url: webdavUrl.value.trim().replace(/\/+$/, ''),
+      username: webdavUsername.value,
+      password: webdavPassword.value,
+      syncPassword: webdavSyncPassword.value,
+      remotePath: (webdavRemotePath.value || '/zplayer-sync').replace(/\/+$/, ''),
+    })
+    message.success('连接成功')
+  } catch (err) {
+    message.error(`连接失败：${(err as Error).message}`)
+  } finally {
+    testingConnection.value = false
+  }
+}
+
+async function doSync() {
+  try {
+    const result = await sync.sync()
+    message.success(result.message)
+  } catch (err) {
+    message.error(`同步失败：${(err as Error).message}`)
+  }
+}
+
+async function doForcePush() {
+  try {
+    await sync.forcePush()
+    message.success('上传成功')
+  } catch (err) {
+    message.error(`上传失败：${(err as Error).message}`)
+  }
+}
+
+async function doForcePull() {
+  try {
+    await sync.forcePull()
+    message.success('下载成功')
+  } catch (err) {
+    message.error(`下载失败：${(err as Error).message}`)
+  }
+}
+
+const lastSyncText = computed(() => {
+  if (!sync.lastSyncedAt.value) return '从未同步'
+  const diff = Date.now() - sync.lastSyncedAt.value
+  if (diff < 60000) return '刚刚'
+  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
+  return `${Math.floor(diff / 86400000)} 天前`
+})
 
 const activeSection = ref('appearance')
 
 const themeOptions = computed(() => themeColorOptions)
 const current = computed(() => settingStore.themeColorValue)
-
 function setTheme(value: string) { settingStore.setThemeColor(value) }
-function clearHistory() { historyStore.clearHistory() }
+
+// === 视频搜索历史（Search.vue 存在 localStorage） ===
+const VIDEO_SEARCH_HISTORY_KEY = 'zplayer:search-history'
+function clearVideoSearchHistory() {
+  localStorage.removeItem(VIDEO_SEARCH_HISTORY_KEY)
+  message.success('已清除视频搜索历史')
+}
+
+// === 视频源管理 ===
+function restoreDefaultSites() {
+  const { added, skipped } = siteStore.loadDefaultSites()
+  scheduleDataSync()
+  if (added > 0) message.success(`已导入 ${added} 个默认源${skipped ? `，跳过 ${skipped} 个已存在` : ''}`)
+  else message.info(`没有新源可导入${skipped ? `（${skipped} 个已存在）` : ''}`)
+}
+function clearAllSites() {
+  siteStore.clearSites()
+  scheduleDataSync()
+  message.success('已清除全部视频源')
+}
+
+// === 视频数据清理 ===
+const cacheEntryCount = computed(() => cacheStore.lookupAll().length)
+function clearVideoHistory() {
+  historyStore.clearHistory()
+  scheduleDataSync()
+  message.success('已清除播放历史')
+}
+function clearVideoFavorites() {
+  favoriteStore.clearFavorites()
+  scheduleDataSync()
+  message.success('已清除全部收藏')
+}
+function clearVideoCache() {
+  clearAllCache()
+  message.success('已清除全部视频缓存')
+}
+
+// === 小说书源规则管理 ===
+function clearNovelCustomRules() {
+  novelSource.clearCustomRules()
+  scheduleDataSync()
+  message.success('已清除全部自定义书源')
+}
+
+// === 小说数据清理 ===
+function clearNovelBookshelf() {
+  novelBookshelf.clearAll()
+  scheduleDataSync()
+  message.success('已清空书架')
+}
+function clearNovelHistory() {
+  novelHistory.clearHistory()
+  scheduleDataSync()
+  message.success('已清除小说历史')
+}
+
+// === 音乐数据清理 ===
+function clearMusicFavorites() {
+  musicFavorite.clear()
+  scheduleDataSync()
+  message.success('已清除音乐收藏')
+}
+function clearMusicHistory() {
+  musicHistory.clear()
+  scheduleDataSync()
+  message.success('已清除音乐播放历史')
+}
+function clearMusicSearchHistory() {
+  musicSearchHistory.clear()
+  scheduleDataSync()
+  message.success('已清除音乐搜索历史')
+}
+
+function formatBytes(n: number): string {
+  if (!n) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  let i = 0
+  let v = n
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
+  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+}
 </script>
 
 <template>
@@ -31,9 +220,9 @@ function clearHistory() { historyStore.clearHistory() }
     </aside>
 
     <main class="settings-main">
-      <!-- 外观 -->
+      <!-- ============ 外观主题 ============ -->
       <div v-if="activeSection === 'appearance'" class="settings-panel">
-        <h2 class="panel-title font-display">外观</h2>
+        <h2 class="panel-title font-display">外观主题</h2>
 
         <section class="setting-section">
           <h3 class="section-title">主题色</h3>
@@ -50,35 +239,120 @@ function clearHistory() { historyStore.clearHistory() }
           </div>
           <div class="set-hint">当前：{{ themeOptions.find(c => c.value === current)?.name }}</div>
         </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">壁纸效果</h3>
+          <div class="set-row">
+            <span class="set-text">背景暗度</span>
+            <div class="slider-wrap">
+              <n-slider v-model:value="settingStore.wallpaperMask" :min="0" :max="0.9" :step="0.05" style="width: 160px;" />
+              <span class="set-val">{{ Math.round(settingStore.wallpaperMask * 100) }}%</span>
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text">背景模糊</span>
+            <div class="slider-wrap">
+              <n-slider v-model:value="settingStore.wallpaperBlur" :min="0" :max="20" :step="1" style="width: 160px;" />
+              <span class="set-val">{{ settingStore.wallpaperBlur }}px</span>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <!-- 壁纸 -->
+      <!-- ============ 壁纸 ============ -->
       <div v-else-if="activeSection === 'wallpaper'" class="settings-panel">
         <h2 class="panel-title font-display">壁纸</h2>
         <WallpaperSettings />
       </div>
 
-      <!-- 播放 -->
-      <div v-else-if="activeSection === 'playback'" class="settings-panel">
-        <h2 class="panel-title font-display">播放</h2>
+      <!-- ============ 数据同步 ============ -->
+      <div v-else-if="activeSection === 'sync'" class="settings-panel">
+        <h2 class="panel-title font-display">数据同步</h2>
 
         <section class="setting-section">
-          <h3 class="section-title">行为</h3>
+          <h3 class="section-title">WebDAV 配置</h3>
+          <div class="webdav-form">
+            <div class="form-row">
+              <label class="form-label">WebDAV 地址</label>
+              <n-input v-model:value="webdavUrl" placeholder="http://192.168.x.x:5212" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">账号</label>
+              <n-input v-model:value="webdavUsername" placeholder="WebDAV 账号" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">密码</label>
+              <n-input v-model:value="webdavPassword" type="password" show-password-on="click" placeholder="WebDAV 密码" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">同步密码（可选）</label>
+              <n-input v-model:value="webdavSyncPassword" type="password" show-password-on="click" placeholder="用于加密同步快照" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">远程目录</label>
+              <n-input v-model:value="webdavRemotePath" placeholder="/zplayer-sync" />
+            </div>
+            <div class="form-actions">
+              <n-button :loading="testingConnection" @click="testWebDAV">测试连接</n-button>
+              <n-button type="primary" @click="saveWebDAVConfig">保存配置</n-button>
+            </div>
+          </div>
+          <div class="set-hint">坚果云填 https://dav.jianguoyun.com/dav + 目录 /zplayer-sync；极空间地址如 http://内网IP:端口 + 目录 /dav/zplayer-sync</div>
+          <div class="set-hint">同步密码会用 AES-256 加密上传的快照，服务商只能看到密文；忘记后远程数据无法找回。留空则按明文同步。</div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">同步操作</h3>
+          <div class="set-row">
+            <span class="set-text">上次同步</span>
+            <span class="set-val">{{ sync.syncing.value ? '同步中…' : lastSyncText }}</span>
+          </div>
+          <div class="sync-actions">
+            <n-button type="primary" :loading="sync.syncing.value" :disabled="!webdavUrl" @click="doSync">
+              双向同步
+            </n-button>
+            <n-button :loading="sync.syncing.value" :disabled="!webdavUrl" @click="doForcePush">
+              仅上传
+            </n-button>
+            <n-button :loading="sync.syncing.value" :disabled="!webdavUrl" @click="doForcePull">
+              仅下载
+            </n-button>
+          </div>
+          <div class="set-hint">双向同步先合并远程数据到本地，再上传合并后的结果。首次使用建议先在一端「仅上传」，另一端「仅下载」。</div>
+        </section>
+      </div>
+
+      <!-- ============ 视频播放设置 ============ -->
+      <div v-else-if="activeSection === 'playback'" class="settings-panel">
+        <h2 class="panel-title font-display">播放设置</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">播放行为</h3>
           <div class="set-row">
             <span class="set-text">自动播放下一集</span>
-            <ns-switch v-model:value="playerStore.autoPlayNext" />
+            <n-switch v-model:value="playerStore.autoPlayNext" />
+          </div>
+          <div class="set-row">
+            <span class="set-text">优先播放本地缓存</span>
+            <n-switch v-model:value="settingStore.preferCache" />
           </div>
         </section>
 
         <section class="setting-section">
-          <h3 class="section-title">跳过</h3>
+          <h3 class="section-title">跳过片头片尾</h3>
           <div class="set-row">
             <span class="set-text">跳过片头</span>
-            <span class="set-val">{{ playerStore.skipHeadSeconds }}s</span>
+            <div class="slider-wrap">
+              <n-slider v-model:value="playerStore.skipHeadSeconds" :min="0" :max="180" :step="5" style="width: 160px;" />
+              <span class="set-val">{{ playerStore.skipHeadSeconds }}s</span>
+            </div>
           </div>
           <div class="set-row">
             <span class="set-text">跳过片尾</span>
-            <span class="set-val">{{ playerStore.skipEndSeconds }}s</span>
+            <div class="slider-wrap">
+              <n-slider v-model:value="playerStore.skipEndSeconds" :min="0" :max="180" :step="5" style="width: 160px;" />
+              <span class="set-val">{{ playerStore.skipEndSeconds }}s</span>
+            </div>
           </div>
         </section>
 
@@ -98,20 +372,207 @@ function clearHistory() { historyStore.clearHistory() }
         </section>
       </div>
 
-      <!-- 数据 -->
-      <div v-else-if="activeSection === 'data'" class="settings-panel">
-        <h2 class="panel-title font-display">数据</h2>
+      <!-- ============ 视频数据管理 ============ -->
+      <div v-else-if="activeSection === 'video-data'" class="settings-panel">
+        <h2 class="panel-title font-display">视频数据管理</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">视频源</h3>
+          <div class="set-row">
+            <span class="set-text">{{ siteStore.sites.length }} 个视频源</span>
+            <div class="row-right">
+              <n-button size="small" @click="restoreDefaultSites">导入默认源</n-button>
+              <n-button size="small" type="error" ghost :disabled="!siteStore.sites.length" @click="clearAllSites">全部清除</n-button>
+            </div>
+          </div>
+        </section>
 
         <section class="setting-section">
           <h3 class="section-title">播放历史</h3>
           <div class="set-row">
-            <span class="set-text">共 {{ historyStore.history.length }} 条记录</span>
-            <n-button size="small" type="error" ghost @click="clearHistory">清除</n-button>
+            <span class="set-text">{{ historyStore.history.length }} 条记录</span>
+            <n-button size="small" type="error" ghost :disabled="!historyStore.history.length" @click="clearVideoHistory">清除</n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">收藏</h3>
+          <div class="set-row">
+            <span class="set-text">{{ favoriteStore.favorites.length }} 部影片</span>
+            <n-button size="small" type="error" ghost :disabled="!favoriteStore.favorites.length" @click="clearVideoFavorites">清除</n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">搜索历史</h3>
+          <div class="set-row">
+            <span class="set-text">关键词搜索记录</span>
+            <n-button size="small" type="error" ghost @click="clearVideoSearchHistory">清除</n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">视频缓存</h3>
+          <div class="set-row">
+            <span class="set-text">{{ cacheEntryCount }} 集 · {{ formatBytes(cacheStore.totalBytes) }}</span>
+            <n-button size="small" type="error" ghost :disabled="!cacheEntryCount" @click="clearVideoCache">清除全部</n-button>
           </div>
         </section>
       </div>
 
-      <!-- 关于 -->
+      <!-- ============ 音乐 ============ -->
+      <div v-else-if="activeSection === 'music'" class="settings-panel">
+        <h2 class="panel-title font-display">音乐</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">默认播放模式</h3>
+          <div class="rate-row">
+            <n-button
+              v-for="mode in PLAY_MODE_ORDER"
+              :key="mode"
+              size="small"
+              :type="musicStore.playMode === mode ? 'primary' : 'default'"
+              @click="musicStore.playMode = mode"
+            >
+              {{ PLAY_MODE_LABEL[mode] }}
+            </n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">默认音量</h3>
+          <div class="set-row">
+            <span class="set-text">下次启动时记住音量</span>
+            <div class="slider-wrap">
+              <n-slider v-model:value="musicStore.volume" :min="0" :max="1" :step="0.01" style="width: 160px;" />
+              <span class="set-val">{{ Math.round(musicStore.volume * 100) }}%</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">数据管理</h3>
+          <div class="set-row">
+            <span class="set-text">收藏歌曲</span>
+            <div class="row-right">
+              <span class="set-val">{{ musicFavorite.favorites.length }} 首</span>
+              <n-button size="small" type="error" ghost :disabled="!musicFavorite.favorites.length" @click="clearMusicFavorites">清除</n-button>
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text">播放历史</span>
+            <div class="row-right">
+              <span class="set-val">{{ musicHistory.history.length }} 首</span>
+              <n-button size="small" type="error" ghost :disabled="!musicHistory.history.length" @click="clearMusicHistory">清除</n-button>
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text">搜索历史</span>
+            <div class="row-right">
+              <span class="set-val">{{ musicSearchHistory.history.length }} 条</span>
+              <n-button size="small" type="error" ghost :disabled="!musicSearchHistory.history.length" @click="clearMusicSearchHistory">清除</n-button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ 小说阅读设置 ============ -->
+      <div v-else-if="activeSection === 'novel'" class="settings-panel">
+        <h2 class="panel-title font-display">阅读设置</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">字号</h3>
+          <div class="rate-row">
+            <n-button
+              v-for="size in FONT_SIZE_OPTIONS"
+              :key="size"
+              size="small"
+              :type="novelSetting.fontSize === size ? 'primary' : 'default'"
+              @click="novelSetting.fontSize = size"
+            >
+              {{ size }}
+            </n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">行距</h3>
+          <div class="rate-row">
+            <n-button
+              v-for="lh in LINE_HEIGHT_OPTIONS"
+              :key="lh"
+              size="small"
+              :type="novelSetting.lineHeight === lh ? 'primary' : 'default'"
+              @click="novelSetting.lineHeight = lh"
+            >
+              {{ lh.toFixed(1) }}
+            </n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">阅读主题</h3>
+          <div class="rate-row">
+            <n-button
+              v-for="t in READER_THEMES"
+              :key="t.value"
+              size="small"
+              :type="novelSetting.readerTheme === t.value ? 'primary' : 'default'"
+              @click="novelSetting.readerTheme = t.value"
+            >
+              {{ t.label }}
+            </n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">翻页方式</h3>
+          <div class="rate-row">
+            <n-button size="small" :type="novelSetting.turnPageType === 'cover' ? 'primary' : 'default'" @click="novelSetting.turnPageType = 'cover'">覆盖</n-button>
+            <n-button size="small" :type="novelSetting.turnPageType === 'transition' ? 'primary' : 'default'" @click="novelSetting.turnPageType = 'transition'">滑动</n-button>
+            <n-button size="small" :type="novelSetting.turnPageType === 'none' ? 'primary' : 'default'" @click="novelSetting.turnPageType = 'none'">无动画</n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">行为</h3>
+          <div class="set-row">
+            <span class="set-text">自动加载下一章</span>
+            <n-switch v-model:value="novelSetting.autoLoadNext" />
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ 小说数据管理 ============ -->
+      <div v-else-if="activeSection === 'novel-data'" class="settings-panel">
+        <h2 class="panel-title font-display">小说数据管理</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">自定义书源</h3>
+          <div class="set-row">
+            <span class="set-text">{{ novelSource.customRules.length }} 个自定义规则</span>
+            <n-button size="small" type="error" ghost :disabled="!novelSource.customRules.length" @click="clearNovelCustomRules">全部清除</n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">书架</h3>
+          <div class="set-row">
+            <span class="set-text">{{ novelBookshelf.books.length }} 本书</span>
+            <n-button size="small" type="error" ghost :disabled="!novelBookshelf.books.length" @click="clearNovelBookshelf">清空</n-button>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">阅读历史</h3>
+          <div class="set-row">
+            <span class="set-text">{{ novelHistory.history.length }} 条记录</span>
+            <n-button size="small" type="error" ghost :disabled="!novelHistory.history.length" @click="clearNovelHistory">清除</n-button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ 关于 ============ -->
       <div v-else class="settings-panel">
         <h2 class="panel-title font-display">关于</h2>
 
@@ -135,7 +596,7 @@ function clearHistory() { historyStore.clearHistory() }
   height: 100%;
 }
 
-.settings-sidebar { width: 200px; flex-shrink: 0; }
+.settings-sidebar { width: 196px; flex-shrink: 0; }
 
 .settings-main {
   flex: 1;
@@ -143,11 +604,11 @@ function clearHistory() { historyStore.clearHistory() }
   overflow-y: auto;
 }
 
-.settings-panel { padding: 4px 8px; }
+.settings-panel { padding: 4px 8px; max-width: 680px; }
 .panel-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0 0 28px; letter-spacing: -0.02em; }
 
 .setting-section { margin-bottom: 32px; }
-.section-title { font-size: 15px; font-weight: 600; color: var(--text-secondary); margin: 0 0 14px; letter-spacing: -0.01em; }
+.section-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); margin: 0 0 14px; }
 
 .set-row {
   display: flex;
@@ -157,8 +618,11 @@ function clearHistory() { historyStore.clearHistory() }
   border-bottom: 1px solid var(--border);
 }
 .set-text { font-size: 13px; color: var(--text-primary); }
-.set-val { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
+.set-val { font-size: 13px; color: var(--text-secondary); font-weight: 500; font-variant-numeric: tabular-nums; }
 .set-hint { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+
+.slider-wrap { display: flex; align-items: center; gap: 12px; }
+.row-right { display: flex; align-items: center; gap: 12px; }
 
 .swatch-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatch {
@@ -202,4 +666,10 @@ function clearHistory() { historyStore.clearHistory() }
 }
 .about-name { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .about-ver { font-size: 12px; color: var(--text-muted); }
+
+.webdav-form { display: flex; flex-direction: column; gap: 14px; }
+.form-row { display: flex; flex-direction: column; gap: 6px; }
+.form-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+.form-actions { display: flex; gap: 12px; margin-top: 4px; }
+.sync-actions { display: flex; gap: 12px; margin-top: 12px; }
 </style>

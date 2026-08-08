@@ -14,6 +14,9 @@ declare global {
     getNetEaseCookie: () => Promise<string>
     setNetEaseCookie: (value: string) => Promise<{ ok: boolean, length: number }>
     clearNetEaseCookie: () => Promise<{ ok: boolean }>
+    // WebDAV 同步配置持久化（userData 文件，清缓存不丢）
+    getWebDAVConfig: () => Promise<Record<string, any> | null>
+    setWebDAVConfig: (config: Record<string, any>) => Promise<void>
     // 通用 IPC 透传
     send: (channel: string, data: any) => void
     on: (channel: string, func: (...args: any[]) => void) => void

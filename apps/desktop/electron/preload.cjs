@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('window-maximized-change', handler)
   },
 
+  // WebDAV 同步配置持久化（userData 文件，清缓存不丢）
+  getWebDAVConfig: () => ipcRenderer.invoke('zplayer:webdav-config:get'),
+  setWebDAVConfig: (config) => ipcRenderer.invoke('zplayer:webdav-config:set', config),
+
   // 通用 IPC 通道（透传，供未来扩展）
   send: (channel, data) => ipcRenderer.send(channel, data),
   on: (channel, func) => ipcRenderer.on(channel, (event, ...args) => func(...args)),

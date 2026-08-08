@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router'
 import { NEmpty, NButton, NPopconfirm } from 'naive-ui'
 import { useNovelHistoryStore } from '@zplayer/shared/novel'
+import { scheduleDataSync } from '@/utils/webdav'
 
 const router = useRouter()
 const historyStore = useNovelHistoryStore()
@@ -13,13 +14,23 @@ function continueRead(item: any) {
 function openDetail(item: any) {
   router.push({ path: '/novel/detail', query: { site: item.site, bookId: item.bookId, title: item.title || '', author: item.author || '' } })
 }
+
+function clearHistory() {
+  historyStore.clearHistory()
+  scheduleDataSync()
+}
+
+function removeHistory(item: any) {
+  historyStore.removeHistory(item.site, item.bookId)
+  scheduleDataSync()
+}
 </script>
 
 <template>
   <div class="page">
     <header class="page-header">
       <h1 class="page-title">阅读历史</h1>
-      <n-button v-if="historyStore.history.length" size="small" @click="historyStore.clearHistory()">清空</n-button>
+      <n-button v-if="historyStore.history.length" size="small" @click="clearHistory">清空</n-button>
     </header>
 
     <n-empty v-if="!historyStore.history.length" description="暂无阅读历史" class="empty" />
@@ -33,7 +44,7 @@ function openDetail(item: any) {
         </div>
         <div class="history-actions">
           <n-button size="small" type="primary" @click="continueRead(h)">继续阅读</n-button>
-          <n-popconfirm @positive-click="historyStore.removeHistory(h.site, h.bookId)">
+          <n-popconfirm @positive-click="removeHistory(h)">
             <template #trigger>
               <n-button size="small">删除</n-button>
             </template>

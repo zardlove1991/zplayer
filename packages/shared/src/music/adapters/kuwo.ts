@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong, MusicArtist } from './types'
+import type { IMusicAdapter, MusicSong, MusicArtist, ArtistSongPage } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
 
@@ -10,6 +10,7 @@ const KUWO_LYRIC_API = 'https://m.kuwo.cn/newh5/singles/songinfoandlrc'
 const KUWO_PLAY_API = 'https://www.kuwo.cn/api/v1/www/music/playUrl'
 const KUWO_BANG_API = 'https://kbangserver.kuwo.cn/ksong.s'
 const KUWO_INFO_API = 'https://www.kuwo.cn/api/www/music/musicInfo'
+const KUWO_ARTIST_MUSIC_API = 'https://www.kuwo.cn/api/www/artist/artistMusic'
 
 function generateKwToken(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
@@ -304,17 +305,50 @@ export class KuwoAdapter implements IMusicAdapter {
   }
 
   async getArtistHotSongs(artistId: string, limit = 30, _name?: string): Promise<MusicSong[]> {
-    // 兜底：用热歌榜做"该歌手热门歌曲"的近似展示
-    // 因为酷我「按歌手筛选歌曲」端点需鉴权，简化实现 = 全榜歌曲中按歌手名字段匹配的视为该歌手作品
+    const page = await this.getArtistSongs(artistId, _name, 0, limit)
+    return page.songs
+  }
+
+  /**
+   * 酷我歌手歌曲分页：artistMusic 端点支持 pn/rn 翻页。
+   * 失败时首屏降级为热歌榜按歌手名匹配的近似展示。
+   */
+  async getArtistSongs(artistId: string, _name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage> {
     try {
-      const hotSongs = await this.getHotSongs(50, 93)
-      const matched = hotSongs.filter(s => s.artist === artistId).slice(0, limit)
-      if (matched.length) return matched
-      // 若热歌榜无匹配，回退到返回热歌前 N 首（仍可播放，UI 上提示非该歌手作品）
-      return hotSongs.slice(0, limit)
+      const pn = Math.floor(offset / Math.max(limit, 1)) + 1
+      const data = await this.request<any>(KUWO_ARTIST_MUSIC_API, {
+        data: { artistid: artistId, pn, rn: limit },
+        header: this.buildHeaders(),
+      })
+      const list = Array.isArray(data?.data?.list) ? data.data.list : []
+      const total = Number(data?.data?.total || 0)
+      const songs = list.slice(0, limit).map((s: any) => ({
+        id: String(s.rid || s.id || ''),
+        title: s.name || s.songname || '',
+        artist: s.artist || s.artistName || '',
+        album: s.album || s.albumName || '',
+        cover: String(s.pic || s.albumpic || '').replace(/^http:/, 'https:'),
+        duration: Math.floor(s.duration || 0),
+        source: 'kuwo',
+        vip: s.payInfo?.feeType?.vip === 1,
+      }))
+      const fetched = offset + songs.length
+      const hasMore = total > 0 ? fetched < total : songs.length >= limit
+      return { songs, nextOffset: hasMore ? fetched : undefined, total }
     }
     catch {
-      return []
+      if (offset > 0) return { songs: [] }
+      try {
+        // 兜底：用热歌榜做"该歌手热门歌曲"的近似展示。
+        // 酷我「按歌手筛选歌曲」端点不稳时，全榜歌曲中按歌手名字段匹配。
+        const hotSongs = await this.getHotSongs(50, 93)
+        const matched = hotSongs.filter(s => s.artist === artistId).slice(0, limit)
+        const fallback = matched.length ? matched : hotSongs.slice(0, limit)
+        return { songs: fallback, total: fallback.length }
+      }
+      catch {
+        return { songs: [] }
+      }
     }
   }
 

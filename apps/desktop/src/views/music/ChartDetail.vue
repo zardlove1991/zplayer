@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getHotSongs, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { scheduleDataSync } from '@/utils/webdav'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import MusicDetailHeader from '@/components/music/MusicDetailHeader.vue'
 
@@ -34,6 +35,7 @@ function playSong(song: MusicSong) {
 
 function toggleFavorite(song: MusicSong) {
   favoriteStore.toggle(song)
+  scheduleDataSync()
 }
 
 onMounted(() => load())

@@ -1,6 +1,6 @@
 import CryptoJS from 'crypto-js'
 import { useHttpClient } from '@zplayer/shared/core'
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
 import { UA_PC } from './types'
 
 const QQ_SEARCH_REFERER = 'http://m.y.qq.com'
@@ -9,6 +9,7 @@ const QQ_REFERER = 'https://y.qq.com/'
 const QQ_SEARCH_API = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp'
 const QQ_MUSICU_API = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
 const QQ_LYRIC_API = 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg'
+const QQ_SINGER_TRACK_API = 'https://c.y.qq.com/v8/fcg-bin/fcg_v8_singer_track_cp.fcg'
 
 /** QQ 音乐常用榜单 topId（musicu.fcg 排行榜模块用） */
 const QQ_TOP_IDS: Record<string, number> = {
@@ -352,20 +353,29 @@ export class QqAdapter implements IMusicAdapter {
    * 端点 fcg_v8_singer_track_cp 返回该歌手全部歌曲（order=listen 按热度倒序）。
    */
   async getArtistHotSongs(id: string, limit = 30): Promise<MusicSong[]> {
+    const page = await this.getArtistSongs(id, undefined, 0, limit)
+    return page.songs
+  }
+
+  /**
+   * QQ 歌手歌曲分页：begin/num 直接对应 offset/limit。
+   */
+  async getArtistSongs(id: string, _name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage> {
     try {
-      const data = await this.request<any>('https://c.y.qq.com/v8/fcg-bin/fcg_v8_singer_track_cp.fcg', {
+      const data = await this.request<any>(QQ_SINGER_TRACK_API, {
         data: {
           singermid: id,
           order: 'listen',
           num: limit,
-          begin: 0,
+          begin: offset,
           songstatus: 1,
         },
         header: { 'User-Agent': UA_PC, 'Referer': QQ_REFERER },
       })
 
-      const songs = data?.data?.tracklist || []
-      return songs.slice(0, limit).map((s: any) => ({
+      const list = data?.data?.tracklist || []
+      const total = Number(data?.data?.total || data?.data?.totalnum || 0)
+      const songs = list.slice(0, limit).map((s: any) => ({
         id: s.mid || String(s.id || s.songid),
         title: s.title || s.name || '',
         artist: s.singer?.map((a: any) => a.name).join(',') || '',
@@ -377,9 +387,12 @@ export class QqAdapter implements IMusicAdapter {
         source: 'qq',
         vip: s.pay?.payplay === 1,
       }))
+      const fetched = offset + songs.length
+      const hasMore = total > 0 ? fetched < total : songs.length >= limit
+      return { songs, nextOffset: hasMore ? fetched : undefined, total }
     }
     catch {
-      return []
+      return { songs: [] }
     }
   }
 

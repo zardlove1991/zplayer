@@ -1,0 +1,230 @@
+// apps/desktop/src/utils/webdav.ts
+// desktop 端 WebDAV 客户端 + SyncTransport 实现。
+// 优先走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制）；
+// electronAPI 不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
+
+import type { WebDAVConfig } from '@zplayer/shared/core'
+import { scheduleSync, type SyncTransport } from '@zplayer/shared/sync'
+
+/** UTF-8 安全 base64（btoa 只接受 Latin-1，中文账号/密码会抛错）。 */
+function utf8ToBase64(str: string): string {
+  const bytes = new TextEncoder().encode(str)
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin)
+}
+
+/** Basic Auth header。 */
+export function basicAuth(config: WebDAVConfig): string {
+  return `Basic ${utf8ToBase64(`${config.username}:${config.password}`)}`
+}
+
+/** 拼完整请求 URL：base + remotePath（中文不编码）+ encodeURIComponent(filename)。 */
+export function buildWebDAVUrl(config: WebDAVConfig, filename: string): string {
+  return `${config.url}${config.remotePath}/${encodeURIComponent(filename)}`
+}
+
+interface RawResponse {
+  statusCode: number
+  data: any
+}
+
+/**
+ * WebDAV 请求统一入口。
+ * Electron 桌面端走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制；
+ * 否则坚果云等 WebDAV 服务会拒绝渲染层 Chromium 的 OPTIONS 预检）。
+ * electronAPI 不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
+ */
+async function webdavRequest(opts: {
+  url: string
+  method: string
+  headers: Record<string, string>
+  body?: string
+  timeout?: number
+}): Promise<RawResponse> {
+  const api = (window as any).electronAPI
+  if (api?.invoke) {
+    return (await api.invoke('zplayer:fetch', {
+      url: opts.url,
+      method: opts.method,
+      headers: opts.headers,
+      body: opts.body,
+      timeout: opts.timeout || 12000,
+    })) as RawResponse
+  }
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), opts.timeout || 12000)
+  try {
+    const resp = await fetch(opts.url, {
+      method: opts.method,
+      headers: opts.headers,
+      body: opts.body,
+      signal: controller.signal,
+    })
+    const contentType = resp.headers.get('content-type') || ''
+    const data = contentType.includes('application/json')
+      ? await resp.json()
+      : await resp.text()
+    return { statusCode: resp.status, data }
+  }
+  finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 测试 WebDAV 连接（OPTIONS）。成功 true，失败抛 Error。
+ */
+export async function testWebDAV(config: WebDAVConfig): Promise<boolean> {
+  if (!config.url) throw new Error('请填写 WebDAV 地址')
+
+  const target = `${config.url}${config.remotePath}`
+  let resp: RawResponse
+  try {
+    resp = await webdavRequest({
+      url: target,
+      method: 'OPTIONS',
+      headers: { Authorization: basicAuth(config) },
+      timeout: 10000,
+    })
+  } catch (err) {
+    throw new Error(`无法连接：${(err as Error).message}`)
+  }
+
+  if (resp.statusCode >= 200 && resp.statusCode < 300) return true
+  if (resp.statusCode === 401) throw new Error('账号或密码错误')
+  if (resp.statusCode === 403) throw new Error('无访问权限')
+  throw new Error(`连接失败 HTTP ${resp.statusCode}`)
+}
+
+/** PUT 上传文本（JSON 快照）。成功 true，失败抛 Error。 */
+export async function putWebDAVText(
+  config: WebDAVConfig,
+  filename: string,
+  content: string,
+): Promise<boolean> {
+  let resp: RawResponse
+  try {
+    resp = await webdavRequest({
+      url: buildWebDAVUrl(config, filename),
+      method: 'PUT',
+      headers: {
+        Authorization: basicAuth(config),
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: content,
+      timeout: 15000,
+    })
+  } catch (err) {
+    throw new Error(`上传请求失败：${(err as Error).message}`)
+  }
+
+  if (resp.statusCode === 200 || resp.statusCode === 201 || resp.statusCode === 204) return true
+  if (resp.statusCode === 401) throw new Error('账号或密码错误')
+  if (resp.statusCode === 403) throw new Error('无写入权限')
+  throw new Error(`上传失败 HTTP ${resp.statusCode}`)
+}
+
+/** GET 下载文本（JSON 快照）。返回文件内容字符串，文件不存在返回 null。 */
+export async function getWebDAVText(
+  config: WebDAVConfig,
+  filename: string,
+): Promise<string | null> {
+  let resp: RawResponse
+  try {
+    resp = await webdavRequest({
+      url: buildWebDAVUrl(config, filename),
+      method: 'GET',
+      headers: { Authorization: basicAuth(config) },
+      timeout: 15000,
+    })
+  } catch (err) {
+    // 网络/超时/DNS 错误不能当成"远程没有文件"，否则双向同步会用本地快照覆盖远程。
+    throw new Error(`下载请求失败：${(err as Error).message}`)
+  }
+
+  if (resp.statusCode === 200) return typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)
+  if (resp.statusCode === 404) return null
+  if (resp.statusCode === 401) throw new Error('账号或密码错误')
+  throw new Error(`下载失败 HTTP ${resp.statusCode}`)
+}
+
+/** MKCOL 创建远程目录（幂等：已存在时 405 视作成功）。 */
+export async function ensureWebDAVDir(config: WebDAVConfig): Promise<void> {
+  const target = `${config.url}${config.remotePath}`
+  let resp: RawResponse
+  try {
+    resp = await webdavRequest({
+      url: target,
+      method: 'MKCOL',
+      headers: { Authorization: basicAuth(config) },
+      timeout: 10000,
+    })
+  } catch (err) {
+    throw new Error(`创建远程目录失败：${(err as Error).message}`)
+  }
+  if (resp.statusCode === 201 || resp.statusCode === 405) return
+  if (resp.statusCode === 401) throw new Error('账号或密码错误')
+  // 其他非致命错误不抛出，让后续 PUT 自己报错
+}
+
+/** 创建 desktop 端 SyncTransport 实现，适配 shared/sync 的 useSync。 */
+export function createWebDAVTransport(): SyncTransport {
+  return {
+    testConnection: (config: WebDAVConfig) => testWebDAV(config),
+    upload: async (config: WebDAVConfig, filename: string, content: string) => {
+      await putWebDAVText(config, filename, content)
+    },
+    download: (config: WebDAVConfig, filename: string) => getWebDAVText(config, filename),
+    ensureDir: (config: WebDAVConfig) => ensureWebDAVDir(config),
+  }
+}
+
+/** 关键操作后的延迟同步入口：防抖合并 + 串行双向同步（见 shared useSync.scheduleSync）。 */
+export function scheduleDataSync(): void {
+  scheduleSync(createWebDAVTransport())
+}
+
+const SYNC_CONFIG_FALLBACK_KEY = 'zplayer:webdav-config'
+
+/**
+ * 把 WebDAV 配置写入主进程 userData 文件（不随 localStorage 清空丢失）。
+ * 清空站点数据/应用缓存后，启动时仍可据此自动同步恢复。
+ */
+export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
+  const api = (window as any).electronAPI
+  if (api?.invoke) {
+    await api.invoke('zplayer:webdav-config:set', config)
+    return
+  }
+  // 非 Electron 环境（纯浏览器调试）降级 localStorage
+  try {
+    localStorage.setItem(SYNC_CONFIG_FALLBACK_KEY, JSON.stringify(config))
+  }
+  catch {
+    // 隐私模式等场景忽略
+  }
+}
+
+/** 从 userData 文件读取持久化 WebDAV 配置（无则 null）。 */
+export async function loadPersistedWebDAVConfig(): Promise<WebDAVConfig | null> {
+  const api = (window as any).electronAPI
+  if (api?.invoke) {
+    try {
+      const saved = await api.invoke('zplayer:webdav-config:get')
+      return saved && saved.url ? saved as WebDAVConfig : null
+    }
+    catch {
+      return null
+    }
+  }
+  try {
+    const raw = localStorage.getItem(SYNC_CONFIG_FALLBACK_KEY)
+    const parsed = raw ? JSON.parse(raw) as WebDAVConfig : null
+    return parsed?.url ? parsed : null
+  }
+  catch {
+    return null
+  }
+}

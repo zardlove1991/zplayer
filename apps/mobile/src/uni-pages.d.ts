@@ -23,6 +23,7 @@ type _LocationUrl =
   "/pages-sub/player/index" |
   "/pages-sub/search/index" |
   "/pages-sub/source-edit/index" |
+  "/pages-sub/webdav-config/index" |
   "/pages-sub/music/artist/index" |
   "/pages-sub/music/chart/index" |
   "/pages-sub/music/playlist/index" |

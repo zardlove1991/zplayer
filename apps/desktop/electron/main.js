@@ -84,6 +84,13 @@ function setupCorsBypass() {
       headers['Referer'] = 'https://www.bilibili.com'
       headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
     }
+    // B站 WBI key 拉取（/nav）：Chromium 跨域 fetch 强制注入 Origin（localhost / file://），
+    // B站 WAF 对 GET /nav 带 Origin 返回 403（与 quark.cn 同理）。删掉 Origin 让请求像 Node fetch / curl。
+    if (url.includes('api.bilibili.com/x/web-interface/nav')) {
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === 'origin') delete headers[k]
+      }
+    }
     // 夸克反爬
     if (url.includes('quark.cn')) {
       headers['Referer'] = 'https://vt.quark.cn/'
@@ -159,6 +166,30 @@ function buildResourceHeaders(url, extra) {
   return headers
 }
 
+// CDN 证书域名不匹配的已知域名（酷狗 mobilecdn/m.kugou.com 等 → CN=*.cdn.myqcloud.com）。
+// Chromium 渲染层 fetch + Node fetch 都会拒绝。走 IPC 时在此临时关闭 TLS 校验。
+const CERT_RELAXED_HOST_PATTERNS = [
+  /(^|\.)kugou\.com$/,
+]
+
+function shouldRelaxCert(url) {
+  try {
+    return CERT_RELAXED_HOST_PATTERNS.some(p => p.test(new URL(url).hostname))
+  } catch {
+    return false
+  }
+}
+
+// per-request TLS relaxation via undici dispatcher（无全局 env 竞态）
+const _rq = createRequire(import.meta.url)
+const { Agent: UndiciAgent } = _rq('undici')
+let _relaxedDispatcher = null
+function getRelaxedDispatcher() {
+  if (!_relaxedDispatcher)
+    _relaxedDispatcher = new UndiciAgent({ connect: { rejectUnauthorized: false } })
+  return _relaxedDispatcher
+}
+
 // ========== IPC：HTTP fetch ==========
 // 渲染层 fetch 受 Chromium 限制：forbidden header（Origin/Referer/Cookie 被强制改写）、
 // 自动 Sec-Fetch-* 头、DNS 走系统 resolver（被国内 DNS 污染的域名如 biquge345 解析到 0.0.0.0）。
@@ -195,10 +226,17 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
+
+ // 酷狗等 CDN 证书域名不匹配（CN=*.cdn.myqcloud.com 套在 mobilecdn.kugou.com 上），
+ // Node fetch 同样拒绝。对已知问题域名临时关闭 TLS 校验，fetch 完成后立即恢复。
+ // 窗口内并发的其他请求（kuwo/migu/bilibili 等正规证书域名）不受实质影响。
+ const relaxCert = shouldRelaxCert(url)
+
   try {
     const resp = await fetch(url, {
       method,
       headers: reqHeaders,
+      ...(relaxCert ? { dispatcher: getRelaxedDispatcher() } : {}),
       body: sendBody ?? undefined,
       signal: controller.signal,
       redirect: 'follow',
@@ -247,6 +285,39 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
     throw new Error(msg)
   } finally {
     clearTimeout(timer)
+  }
+})
+
+// ========== IPC：WebDAV 同步配置持久化 ==========
+// 同步连接信息（地址/账号/密码）不随渲染层 localStorage 清空丢失：
+// 存到 userData/webdav-sync-config.json，清缓存后启动仍能自动恢复。
+function webdavConfigFile() {
+  return path.join(app.getPath('userData'), 'webdav-sync-config.json')
+}
+
+ipcMain.handle('zplayer:webdav-config:get', async () => {
+  try {
+    const raw = await fsp.readFile(webdavConfigFile(), 'utf8')
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  }
+  catch {
+    return null
+  }
+})
+
+ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
+  const file = webdavConfigFile()
+  try {
+    if (!config || !config.url) {
+      await fsp.rm(file, { force: true })
+      return
+    }
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, JSON.stringify(config, null, 2), 'utf8')
+  }
+  catch (err) {
+    console.error('[main] webdav config persist failed:', err)
   }
 })
 

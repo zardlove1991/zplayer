@@ -280,7 +280,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-top {
   position: relative; z-index: 3;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 16px 28px; flex-shrink: 0;
+  padding: clamp(10px, 2vh, 20px) clamp(20px, 3vw, 40px); flex-shrink: 0;
 }
 .room-back {
   width: 36px; height: 36px; border-radius: 50%;
@@ -298,9 +298,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 /* ── 主体：封面 + 歌词 ── */
 .room-body {
   position: relative; z-index: 2;
-  flex: 1; display: flex; align-items: center;
-  padding: 0 48px; min-height: 0; overflow: hidden;
-  gap: 72px;
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  width: 100%; max-width: 1100px; margin: 0 auto;
+  padding: 0 clamp(24px, 4vw, 64px);
+  min-height: 0; overflow: hidden;
+  gap: clamp(32px, 5vw, 80px);
 }
 
 /* ── 封面舞台 ── */
@@ -321,7 +323,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     0 0 80px -20px var(--glow, #c8a87c);
 }
 .room-cover-frame {
-  width: 300px; height: 300px; border-radius: 12px; overflow: hidden;
+  width: clamp(200px, 42vh, 360px); aspect-ratio: 1;
+  border-radius: 12px; overflow: hidden;
   background: #14141a;
   opacity: 0; transition: opacity 0.6s ease;
 }
@@ -332,24 +335,26 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 
 /* ── 歌曲元信息 ── */
-.room-song-meta { margin-bottom: 40px; }
+.room-song-meta { margin-bottom: clamp(20px, 4vh, 44px); }
 .room-title {
-  font-size: 28px; font-weight: 400; line-height: 1.3; margin: 0;
+  font-size: clamp(20px, 2.6vh, 30px); font-weight: 400; line-height: 1.3; margin: 0;
   letter-spacing: 0.01em;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 400px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
   transition: color 0.4s;
 }
-.room-title.empty { color: rgba(255,255,255,0.2); font-size: 22px; }
+.room-title.empty { color: rgba(255,255,255,0.2); }
 .room-artist {
-  margin: 8px 0 0; font-size: 14px; opacity: 0.4; font-weight: 300;
+  margin: 8px 0 0; font-size: clamp(12px, 1.4vh, 15px); opacity: 0.4; font-weight: 300;
   font-family: -apple-system, system-ui, sans-serif;
   letter-spacing: 0.04em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* ── 歌词 ── */
-.room-lyric-col { flex: 1; min-width: 0; }
+.room-lyric-col { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
 .room-lyric-box {
-  max-height: 340px; overflow-y: auto; scroll-behavior: smooth;
+  flex: 1; min-height: 0;
+  overflow-y: auto; scroll-behavior: smooth;
   mask-image: linear-gradient(180deg, transparent 0%, black 8%, black 92%, transparent 100%);
   -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 8%, black 92%, transparent 100%);
   padding: 20px 0;
@@ -357,7 +362,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-lyric-box::-webkit-scrollbar { display: none; }
 .room-lyric-empty { text-align: center; font-size: 14px; opacity: 0.2; letter-spacing: 0.2em; padding: 40px 0; }
 .room-lyric-line {
-  font-size: 16px; line-height: 2.5; padding: 0 12px; margin: 0;
+  font-size: clamp(14px, 1.7vh, 17px); line-height: 2.5; padding: 0 12px; margin: 0;
   color: rgba(255,255,255,0.2);
   cursor: pointer; border-radius: 4px;
   transition: all 0.45s ease;
@@ -374,14 +379,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 /* ── 底部控制 ── */
 .room-ctrl {
   position: relative; z-index: 3;
-  flex-shrink: 0; padding: 0 40px 36px;
+  flex-shrink: 0;
+  padding: 0 clamp(20px, 4vw, 48px) clamp(20px, 4vh, 40px);
   background: linear-gradient(180deg, transparent, rgba(0,0,0,0.3));
 }
 
 /* 进度条 */
 .room-progress-row {
   display: flex; align-items: center; gap: 14px;
-  max-width: 560px; margin: 0 auto 24px;
+  max-width: 560px; margin: 0 auto clamp(16px, 2.5vh, 28px);
 }
 .room-time {
   font-size: 11px; opacity: 0.3; font-variant-numeric: tabular-nums; letter-spacing: 0.06em;

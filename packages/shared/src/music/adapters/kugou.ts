@@ -1,6 +1,6 @@
 import CryptoJS from 'crypto-js'
 import { useHttpClient } from '@zplayer/shared/core'
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
 import { UA_PC } from './types'
 
 const KUGOU_REFERER = 'https://www.kugou.com/'
@@ -44,11 +44,16 @@ export class KugouAdapter implements IMusicAdapter {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
+    const page = await this.searchPage(keyword, 1, 30)
+    return page.songs
+  }
+
+  private async searchPage(keyword: string, page: number, pagesize: number): Promise<{ songs: MusicSong[], total: number }> {
     const data = await this.request<any>(KUGOU_SEARCH_API, {
       data: {
         keyword,
-        page: 1,
-        pagesize: 30,
+        page,
+        pagesize,
         showtype: 1,
         api_ver: 1,
         area_code: 1,
@@ -65,17 +70,18 @@ export class KugouAdapter implements IMusicAdapter {
     })
 
     const songs = data?.data?.info
-    if (!Array.isArray(songs)) return []
-
-    return songs.map((s: any) => ({
-      id: s.hash || '',
-      title: s.songname || s.filename || '',
-      artist: s.singername || '',
-      album: s.album_name || '',
-      cover: s.album_id ? `https://imgess.kugou.com/album/${s.album_id}.jpg` : '',
-      duration: Math.floor(s.duration || 0),
-      source: 'kugou',
-    }))
+    return {
+      songs: Array.isArray(songs) ? songs.map((s: any) => ({
+        id: s.hash || '',
+        title: s.songname || s.filename || '',
+        artist: s.singername || '',
+        album: s.album_name || '',
+        cover: s.album_id ? `https://imgess.kugou.com/album/${s.album_id}.jpg` : '',
+        duration: Math.floor(s.duration || 0),
+        source: 'kugou',
+      })) : [],
+      total: Number(data?.data?.total || data?.data?.totalcount || 0),
+    }
   }
 
   async getStreamUrl(songId: string): Promise<string> {
@@ -334,8 +340,8 @@ export class KugouAdapter implements IMusicAdapter {
   async getArtistHotSongs(_id: string, limit = 30, name?: string): Promise<MusicSong[]> {
     if (!name) return []
     try {
-      const matched = await this.searchArtistSongsByName(name, limit)
-      if (matched.length) return matched
+      const page = await this.getArtistSongs(_id, name, 0, limit)
+      if (page.songs.length) return page.songs
       // 兜底：返回热歌榜 top limit
       return await this.getHotSongs(limit, KUGOU_RANK_IDS.hot)
     }
@@ -344,16 +350,52 @@ export class KugouAdapter implements IMusicAdapter {
     }
   }
 
-  private async searchArtistSongsByName(name: string, limit: number): Promise<MusicSong[]> {
-    try {
-      const results = await this.search(name)
-      if (!results.length) return []
-      const needle = name.trim()
-      return results.filter(s => s.artist === needle || s.artist.split(/[,/]/).some(p => p.trim() === needle)).slice(0, limit)
+  /**
+   * 酷狗歌手歌曲分页：按歌手名搜索多页并过滤。
+   * offset 是「已消费的命中条数」，每页从头扫描，保证页码语义一致。
+   */
+  async getArtistSongs(_id: string, name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage> {
+    if (!name) return { songs: [] }
+    const needle = name.trim()
+    const PAGE = 30
+    const MAX_PAGES = 40
+    const matched: MusicSong[] = []
+    let pageNo = 1
+    let skip = offset
+    let total = 0
+    let hasMore = true
+    let fetchedPages = 0
+
+    while (matched.length < limit && fetchedPages < MAX_PAGES) {
+      const page = await this.searchPage(needle, pageNo, PAGE)
+      total = page.total
+      if (!page.songs.length) {
+        hasMore = false
+        break
+      }
+      fetchedPages++
+      for (const song of page.songs) {
+        if (matched.length >= limit) break
+        const parts = (song.artist || '').split(/[,/]/).map(part => part.trim())
+        if (song.artist === needle || parts.includes(needle)) {
+          if (skip > 0) {
+            skip--
+            continue
+          }
+          matched.push(song)
+        }
+      }
+      if (page.songs.length < PAGE || (total > 0 && pageNo * PAGE >= total)) {
+        hasMore = false
+        break
+      }
+      pageNo++
     }
-    catch {
-      return []
-    }
+
+    if (fetchedPages >= MAX_PAGES && matched.length < limit)
+      hasMore = false
+
+    return { songs: matched, nextOffset: hasMore ? offset + matched.length : undefined, total }
   }
 
   /**

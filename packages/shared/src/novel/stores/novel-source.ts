@@ -31,7 +31,7 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
       if (!rule.name || !rule.origin) continue
       if (customRules.value.some(r => r.origin === rule.origin)) continue
       if (builtInRules.some(r => r.origin === rule.origin)) continue
-      customRules.value.push(rule)
+      customRules.value.push({ ...rule, updatedAt: rule.updatedAt || Date.now() })
       added++
     }
     return added
@@ -48,6 +48,11 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
     return JSON.stringify(customRules.value, null, 2)
   }
 
+  /** 清除全部用户自定义规则 */
+  function clearCustomRules() {
+    customRules.value.splice(0)
+  }
+
   return {
     customRules,
     allRules,
@@ -55,6 +60,7 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
     importRules,
     removeRule,
     exportRules,
+    clearCustomRules,
   }
 }, {
   persist: true,
