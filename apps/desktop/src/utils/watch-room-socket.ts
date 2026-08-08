@@ -60,6 +60,7 @@ class WatchRoomSocketManager {
       extraHeaders: config.authKey ? { Authorization: `Bearer ${config.authKey}` } : undefined,
     })
 
+    this.lastHeartbeatResponse = Date.now()
     this.setupEventListeners()
     this.startHeartbeat()
     this.startHeartbeatTimeoutCheck()
@@ -157,6 +158,10 @@ class WatchRoomSocketManager {
 
   private setupEventListeners() {
     if (!this.socket) return
+    // 首次连接 / 自动重连成功后重置心跳超时基准，避免用模块加载时的旧时间戳误判超时
+    this.socket.on('connect', () => {
+      this.lastHeartbeatResponse = Date.now()
+    })
     // 服务端每次 heartbeat 都会回 heartbeat:pong，用于更新超时检测时间戳
     this.socket.on('heartbeat:pong', () => {
       this.lastHeartbeatResponse = Date.now()

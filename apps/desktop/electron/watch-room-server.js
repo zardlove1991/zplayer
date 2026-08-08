@@ -14,6 +14,37 @@ import { Server as SocketIOServer } from 'socket.io'
 
 const CLEAR_STATE_TIMEOUT = 30 * 1000
 const DELETE_ROOM_TIMEOUT = 5 * 60 * 1000
+const MAX_USER_NAME = 50
+const MAX_DESCRIPTION = 200
+const MAX_STATE_URL = 8192
+
+function cleanUserName(raw) {
+  const name = typeof raw === 'string' ? raw.trim() : ''
+  if (!name) return '匿名用户'
+  return name.length > MAX_USER_NAME ? name.slice(0, MAX_USER_NAME) : name
+}
+
+function cleanDescription(raw) {
+  return typeof raw === 'string' ? raw.slice(0, MAX_DESCRIPTION) : ''
+}
+
+function isValidPlayState(state) {
+  return state && typeof state === 'object'
+    && state.type === 'play'
+    && typeof state.url === 'string' && state.url.length > 0 && state.url.length <= MAX_STATE_URL
+    && typeof state.currentTime === 'number' && Number.isFinite(state.currentTime)
+    && typeof state.videoId === 'string' && state.videoId.length <= 512
+    && typeof state.videoName === 'string' && state.videoName.length <= 512
+    && typeof state.source === 'string' && state.source.length <= 256
+}
+
+function isValidLiveState(state) {
+  return state && typeof state === 'object'
+    && state.type === 'live'
+    && typeof state.channelId === 'string' && state.channelId.length <= 512
+    && typeof state.channelName === 'string' && state.channelName.length <= 512
+    && typeof state.channelUrl === 'string' && state.channelUrl.length > 0 && state.channelUrl.length <= MAX_STATE_URL
+}
 
 class WatchRoomServer {
   constructor(io, authKey) {
@@ -45,8 +76,8 @@ class WatchRoomServer {
           if (!name || name.length > 50) {
             return callback({ success: false, error: '房间名称需为 1-50 个字符' })
           }
-          const userName = typeof data.userName === 'string' && data.userName.trim() ? data.userName.trim() : '匿名用户'
-          const description = typeof data.description === 'string' ? data.description : ''
+          const userName = cleanUserName(data.userName)
+          const description = cleanDescription(data.description)
           const password = typeof data.password === 'string' && data.password ? data.password : undefined
           const isPublic = data.isPublic !== false
           const roomId = this.generateRoomId()
@@ -94,7 +125,7 @@ class WatchRoomServer {
           data = data && typeof data === 'object' ? data : {}
           const roomId = typeof data.roomId === 'string' ? data.roomId : ''
           if (!roomId) return callback({ success: false, error: '房间号无效' })
-          const userName = typeof data.userName === 'string' && data.userName.trim() ? data.userName.trim() : '匿名用户'
+          const userName = cleanUserName(data.userName)
           const password = typeof data.password === 'string' ? data.password : undefined
           const ownerToken = typeof data.ownerToken === 'string' ? data.ownerToken : undefined
           const room = this.rooms.get(roomId)
@@ -119,7 +150,20 @@ class WatchRoomServer {
             if (isOwner) {
               // 老房主 socket 已断，直接移除旧 owner 成员
               Array.from(roomMembers.entries()).forEach(([memberId, existingMember]) => {
-                if (existingMember.isOwner && memberId !== userId) roomMembers.delete(memberId)
+                if (existingMember.isOwner && memberId !== userId) {
+                  roomMembers.delete(memberId)
+                  // 若旧房主 socket 尚未触发 disconnect（断线重连竞态），同步清理其
+                  // socketToRoom 映射并踢出 socket.io room，避免旧 socket 残留房主权限、
+                  // 或旧 disconnect 事件再次触发房主转移（双重转移）
+                  const staleInfo = this.socketToRoom.get(memberId)
+                  if (staleInfo && staleInfo.roomId === roomId) {
+                    this.socketToRoom.delete(memberId)
+                    const staleSocket = this.io.sockets.sockets.get(memberId)
+                    if (staleSocket) staleSocket.leave(roomId)
+                  }
+                  // 通知其余成员旧房主已移出（旧实现依赖其 disconnect 补发，可能永远不到）
+                  this.io.to(roomId).emit('room:member-left', memberId)
+                }
               })
             }
             roomMembers.set(userId, member)
@@ -155,7 +199,7 @@ class WatchRoomServer {
       socket.on('play:update', (state) => {
         const roomInfo = this.socketToRoom.get(socket.id)
         if (!roomInfo || !roomInfo.isOwner) return
-        if (!state || typeof state !== 'object' || state.type !== 'play') return
+        if (!isValidPlayState(state)) return
         const room = this.rooms.get(roomInfo.roomId)
         if (room) {
           room.currentState = state
@@ -188,7 +232,7 @@ class WatchRoomServer {
       socket.on('play:change', (state) => {
         const roomInfo = this.socketToRoom.get(socket.id)
         if (!roomInfo || !roomInfo.isOwner) return
-        if (!state || typeof state !== 'object' || state.type !== 'play') return
+        if (!isValidPlayState(state)) return
         const room = this.rooms.get(roomInfo.roomId)
         if (room) {
           room.currentState = state
@@ -201,7 +245,7 @@ class WatchRoomServer {
       socket.on('live:change', (state) => {
         const roomInfo = this.socketToRoom.get(socket.id)
         if (!roomInfo || !roomInfo.isOwner) return
-        if (!state || typeof state !== 'object' || state.type !== 'live') return
+        if (!isValidLiveState(state)) return
         const room = this.rooms.get(roomInfo.roomId)
         if (room) {
           room.currentState = state
@@ -255,20 +299,23 @@ class WatchRoomServer {
       // 心跳：更新成员/房主时间戳，刷新状态清理计时
       socket.on('heartbeat', () => {
         const roomInfo = this.socketToRoom.get(socket.id)
-        if (!roomInfo) return
-        const roomMembers = this.members.get(roomInfo.roomId)
-        const member = roomMembers?.get(roomInfo.userId)
-        if (member) {
-          member.lastHeartbeat = Date.now()
-          roomMembers?.set(roomInfo.userId, member)
-        }
-        if (roomInfo.isOwner) {
-          const room = this.rooms.get(roomInfo.roomId)
-          if (room) {
-            room.lastOwnerHeartbeat = Date.now()
-            this.rooms.set(roomInfo.roomId, room)
+        if (roomInfo) {
+          const roomMembers = this.members.get(roomInfo.roomId)
+          const member = roomMembers?.get(roomInfo.userId)
+          if (member) {
+            member.lastHeartbeat = Date.now()
+            roomMembers?.set(roomInfo.userId, member)
+          }
+          if (roomInfo.isOwner) {
+            const room = this.rooms.get(roomInfo.roomId)
+            if (room) {
+              room.lastOwnerHeartbeat = Date.now()
+              this.rooms.set(roomInfo.roomId, room)
+            }
           }
         }
+        // 无论是否在房间都回 pong：客户端以 pong 作为连接活性基准，
+        // 仅浏览房间列表（未入房）的 socket 也必须收到 pong，否则会被误判心跳超时强制重连
         socket.emit('heartbeat:pong', { timestamp: Date.now() })
       })
 

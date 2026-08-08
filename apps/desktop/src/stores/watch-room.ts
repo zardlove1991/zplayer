@@ -246,7 +246,7 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
 
     sock.on('chat:message', (message: ChatMessage) => {
       if (!currentRoom.value) return
-      chatMessages.value = [...chatMessages.value, message]
+      chatMessages.value = [...chatMessages.value, message].slice(-500)
     })
 
     sock.on('state:cleared', () => {
@@ -286,7 +286,9 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
           isOwner.value = res.room.ownerId === sock.id
         }
         else {
+          // 房间已不存在 / 密码失效：清理本地残留状态，避免显示"幻影房间"
           clearStoredRoomInfo()
+          clearLocalRoomState()
         }
       })
     }, 300)
