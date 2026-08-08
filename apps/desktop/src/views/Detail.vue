@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton, NModal, NButton, useMessage } from 'naive-ui'
-import { Home } from '@vicons/ionicons5'
+import { Home, ArrowBackOutline } from '@vicons/ionicons5'
 import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
@@ -122,6 +122,43 @@ function searchActor(name: string) {
   router.push({ path: '/search', query: { q: name } })
 }
 
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push('/')
+}
+
+// 鼠标滚轮横向滚动 TMDB 演员列表（参考首页分类栏）
+const tmdbCastScrollRef = ref<HTMLElement | null>(null)
+let castWheelBound = false
+
+function onCastWheel(e: WheelEvent) {
+  if (e.ctrlKey || e.metaKey) return
+  const el = tmdbCastScrollRef.value
+  if (!el) return
+  const maxLeft = el.scrollWidth - el.clientWidth
+  if (maxLeft <= 0) return
+  e.preventDefault()
+  const delta = e.deltaY || e.deltaX
+  if (!delta) return
+  const nextLeft = Math.min(Math.max(el.scrollLeft + delta, 0), maxLeft)
+  if (nextLeft !== el.scrollLeft) el.scrollLeft = nextLeft
+}
+
+function bindCastWheel() {
+  const el = tmdbCastScrollRef.value
+  if (!el || castWheelBound) return
+  el.addEventListener('wheel', onCastWheel, { passive: false })
+  castWheelBound = true
+}
+
+function unbindCastWheel() {
+  const el = tmdbCastScrollRef.value
+  if (el && castWheelBound) {
+    el.removeEventListener('wheel', onCastWheel)
+    castWheelBound = false
+  }
+}
+
 async function loadDetail() {
   loading.value = true
   error.value = ''
@@ -149,6 +186,9 @@ async function loadDetail() {
 }
 
 // 切换线路时滚动到历史集
+// TMDB cast 渲染后绑定滚轮横向滚动（异步加载）
+watch(tmdbCast, () => nextTick(bindCastWheel), { flush: 'post' })
+
 watch(activeFlagIndex, () => {
   scrollIntoEp.value = ''
   if (historyEpIndex.value >= 0) {
@@ -311,7 +351,11 @@ async function onCacheAll() {
   }
 }
 
-onMounted(loadDetail)
+onMounted(() => {
+  loadDetail()
+  nextTick(bindCastWheel)
+})
+onBeforeUnmount(unbindCastWheel)
 </script>
 
 <template>
@@ -362,13 +406,18 @@ onMounted(loadDetail)
     <n-empty v-else-if="error || !detail" :description="error || '无数据'" class="mt-24" />
 
     <div v-else class="detail-content">
-      <!-- 面包屑 -->
-      <n-breadcrumb class="breadcrumb">
+      <!-- 返回上一级 + 面包屑 -->
+      <div class="detail-topbar">
+        <button class="nav-back" @click="goBack" title="返回上一级">
+          <n-icon :component="ArrowBackOutline" size="20" />
+        </button>
+        <n-breadcrumb class="breadcrumb">
         <n-breadcrumb-item @click="router.push('/')">
           <n-icon :component="Home" /> 首页
         </n-breadcrumb-item>
         <n-breadcrumb-item>{{ detail.name }}</n-breadcrumb-item>
-      </n-breadcrumb>
+        </n-breadcrumb>
+      </div>
 
       <!-- Hero -->
       <div class="hero">
@@ -443,7 +492,7 @@ onMounted(loadDetail)
         <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
         <div v-if="tmdbCast.length" class="tmdb-cast">
           <h3 class="tmdb-cast-title font-display">演员照片 · TMDB</h3>
-          <div class="tmdb-cast-scroll">
+          <div ref="tmdbCastScrollRef" class="tmdb-cast-scroll">
             <button
               v-for="a in tmdbCast"
               :key="a.id"
@@ -610,6 +659,15 @@ onMounted(loadDetail)
 .sk-ep { height: 38px; border-radius: var(--radius-sm); }
 
 /* 面包屑 */
+.detail-topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.detail-topbar .breadcrumb { margin-bottom: 0; }
+.nav-back {
+  width: 36px; height: 36px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
+}
+.nav-back:hover { color: var(--text-primary); border-color: var(--border-hover); }
 .breadcrumb { margin-bottom: 16px; }
 .breadcrumb :deep(.n-breadcrumb-item__link) { cursor: pointer; }
 
