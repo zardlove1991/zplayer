@@ -227,6 +227,14 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
       members.value = members.value.map((m) => ({ ...m, isOwner: m.id === data.ownerId }))
     })
 
+    // 房主转移后服务端私有下发新 ownerToken：持久化，保证新房主断线重连后仍可夺回房主
+    sock.on('room:owner-token', (token: string) => {
+      if (!token || !currentRoom.value) return
+      const info = getStoredRoomInfo()
+      if (!info || info.roomId !== currentRoom.value.id) return
+      storeRoomInfo({ ...info, ownerToken: token, isOwner: true, timestamp: Date.now() })
+    })
+
     sock.on('room:deleted', () => {
       clearLocalRoomState()
       clearStoredRoomInfo()
@@ -281,6 +289,8 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
     rejoinTimer = setTimeout(() => {
       rejoinTimer = null
       if (!sock.connected) return
+      // 若用户已加入其他房间（手动 join/create），跳过自动重进，避免被拉回旧房间
+      if (currentRoom.value && currentRoom.value.id !== info.roomId) return
       sock.emit('room:join', {
         roomId: info.roomId,
         password: info.password,

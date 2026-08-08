@@ -74,6 +74,8 @@ export interface ServerToClientEvents {
   'room:member-joined': (member: Member) => void
   'room:member-left': (userId: string) => void
   'room:owner-changed': (data: { ownerId: string; ownerName: string }) => void
+  /** 房主转移后服务端私有下发给新房主本人的夺回凭证（不出现在广播中） */
+  'room:owner-token': (token: string) => void
   'room:deleted': () => void
   'play:update': (state: PlayState) => void
   'play:seek': (currentTime: number) => void

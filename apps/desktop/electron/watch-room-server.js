@@ -361,8 +361,13 @@ class WatchRoomServer {
           room.ownerId = nextOwner.id
           room.ownerName = nextOwner.name
           room.lastOwnerHeartbeat = Date.now()
+          // 房主转移：把当前 ownerToken 私有下发给新房主本人（不进广播），
+          // 保证新房主断线重连后仍可夺回房主，避免房间进入"无主"状态；
+          // 不重新签发 token，保留旧房主网络抖动快速重连时夺回房主的语义
           const nextOwnerInfo = this.socketToRoom.get(nextOwner.id)
           if (nextOwnerInfo) nextOwnerInfo.isOwner = true
+          const nextOwnerSocket = this.io.sockets.sockets.get(nextOwner.id)
+          if (nextOwnerSocket) nextOwnerSocket.emit('room:owner-token', room.ownerToken)
           this.io.to(roomId).emit('room:owner-changed', {
             ownerId: nextOwner.id,
             ownerName: nextOwner.name,
