@@ -3,21 +3,21 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton, NModal, NButton, useMessage } from 'naive-ui'
 import { Home } from '@vicons/ionicons5'
-import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich } from '@zplayer/shared/video'
+import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
-import type { TmdbCastMember } from '@zplayer/shared/video'
+import type { TmdbCastMember, TmdbCreditItem } from '@zplayer/shared/video'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/video-cache'
 
 const route = useRoute()
 const router = useRouter()
-const { getVideoDetail, getPlayUrl } = useFilm()
+const { getVideoDetail, getPlayUrl, search } = useFilm()
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
 const historyStore = useHistoryStore()
@@ -100,6 +100,23 @@ function openTmdbActor(actor: TmdbCastMember) {
   loadWorks(actor)
 }
 
+
+async function openWork(w: TmdbCreditItem) {
+  let hit: { id: string; name: string } | null = null
+  try {
+    const res = await search(w.title, 1)
+    hit = matchLocalVideoByTitle(w.title, w.year, res?.list || [])
+  }
+  catch {
+    hit = null
+  }
+  if (hit) {
+    router.push({ path: `/detail/${encodeURIComponent(hit.id)}` })
+  }
+  else {
+    searchActor(w.title)
+  }
+}
 
 function searchActor(name: string) {
   router.push({ path: '/search', query: { q: name } })
@@ -455,7 +472,7 @@ onMounted(loadDetail)
               v-for="w in selectedTmdbWorks"
               :key="w.mediaType + '-' + w.id"
               class="tmdb-work-card"
-              @click="searchActor(w.title)"
+              @click="openWork(w)"
             >
               <span class="tmdb-work-poster">
                 <img v-if="w.posterUrl" class="tmdb-work-poster-img" :src="w.posterUrl" alt="" loading="lazy" />

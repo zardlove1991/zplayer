@@ -15,8 +15,8 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/cache-video'
-import { useSettingStore, useTmdbEnrich } from '@zplayer/shared/video'
-import type { TmdbCastMember } from '@zplayer/shared/video'
+import { useSettingStore, useTmdbEnrich, matchLocalVideoByTitle } from '@zplayer/shared/video'
+import type { TmdbCastMember, TmdbCreditItem } from '@zplayer/shared/video'
 
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
@@ -123,6 +123,28 @@ function openTmdbActor(actor: TmdbCastMember) {
   loadWorks(actor)
 }
 
+
+async function openWork(w: TmdbCreditItem) {
+  const adapter = createAdapter(siteStore.currentSite)
+  if (!adapter) {
+    searchActor(w.title)
+    return
+  }
+  let hit: { id: string; name: string } | null = null
+  try {
+    const res = await adapter.search(w.title, 1)
+    hit = matchLocalVideoByTitle(w.title, w.year, res?.list || [])
+  }
+  catch {
+    hit = null
+  }
+  if (hit) {
+    uni.navigateTo({ url: `/pages-sub/detail/index?id=${encodeURIComponent(hit.id)}` })
+  }
+  else {
+    searchActor(w.title)
+  }
+}
 
 function searchActor(name: string) {
   uni.navigateTo({ url: `/pages-sub/search/index?keyword=${encodeURIComponent(name)}` })
@@ -541,7 +563,7 @@ async function onDownloadSelected() {
               v-for="w in selectedTmdbActor.works"
               :key="w.mediaType + '-' + w.id"
               class="tmdb-work-card"
-              @tap="searchActor(w.title)"
+              @tap="openWork(w)"
             >
               <view
                 class="tmdb-work-poster"

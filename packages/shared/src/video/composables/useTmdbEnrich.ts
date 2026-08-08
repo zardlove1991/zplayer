@@ -10,6 +10,8 @@ import {
   tmdbGetPerson,
   tmdbGetPersonCredits,
   tmdbSearch,
+  cleanTmdbKeyword,
+  tmdbNormName,
   type TmdbCastMember,
 } from '../tmdb'
 import { splitCreditNames } from '../adapters/types'
@@ -127,4 +129,61 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
   }
 
   return { state, cast, vote, errorMsg, refresh, loadWorks, worksLoading }
+}
+
+export interface LocalVideoMatch {
+  id: string
+  name: string
+}
+
+/**
+ * 用 TMDB 作品标题在站内搜索结果里找最匹配的本地影片，命中则详情页可直接跳转。
+ * - 片名归一化精确相等：100 分；双向包含（长度 >= 2）：70 分
+ * - originName（vod_en）精确命中：65 分；包含命中：40 分
+ * - originName 精确命中额外 +15；年份一致额外 +15
+ * - 总分 >= 80 视为命中，否则返回 null（调用方降级为普通站内搜索）
+ */
+export function matchLocalVideoByTitle(
+  title: string,
+  year: string,
+  list: Array<{ id: string; name: string; year?: string; originName?: string }>,
+): LocalVideoMatch | null {
+  const target = tmdbNormName(cleanTmdbKeyword(title))
+  if (!target || !list?.length)
+    return null
+  let best: { id: string; name: string; score: number } | null = null
+  for (const v of list) {
+    if (!v?.id || !v.name)
+      continue
+    const nameNorm = tmdbNormName(cleanTmdbKeyword(v.name))
+    const originNorm = v.originName ? tmdbNormName(v.originName) : ''
+    if (!nameNorm && !originNorm)
+      continue
+    let score = 0
+    if (nameNorm === target) {
+      score = 100
+    }
+    else if (nameNorm.length >= 2 && (nameNorm.includes(target) || target.includes(nameNorm))) {
+      score = 70
+    }
+    else if (originNorm === target) {
+      score = 65
+    }
+    else if (originNorm.length >= 2 && (originNorm.includes(target) || target.includes(originNorm))) {
+      score = 40
+    }
+    if (score <= 0)
+      continue
+    if (originNorm && originNorm === target)
+      score += 15
+    else if (originNorm && originNorm.length >= 2 && (originNorm.includes(target) || target.includes(originNorm)))
+      score += 10
+    if (year && v.year && year.trim() === v.year.trim())
+      score += 15
+    if (!best || score > best.score)
+      best = { id: v.id, name: v.name, score }
+  }
+  if (!best || best.score < 80)
+    return null
+  return { id: best.id, name: best.name }
 }
