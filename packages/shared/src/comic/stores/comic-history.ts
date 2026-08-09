@@ -66,6 +66,14 @@ export const useComicHistoryStore = defineStore('comic-history', () => {
         ...existing,
         ...item,
         id,
+        // 元数据防御性合并：调用方可能只传部分字段（如 mobile reader 无封面/目录序号），
+        // 避免 undefined / 0 覆盖已有值导致跨端历史封面、最新章节信息丢失。
+        title: item.title || existing.title,
+        authors: item.authors ?? existing.authors,
+        coverUrl: item.coverUrl ?? existing.coverUrl,
+        lastChapter: item.lastChapter ?? existing.lastChapter,
+        chapterIndex: item.chapterIndex || existing.chapterIndex,
+        totalChapters: item.totalChapters || existing.totalChapters,
         chapterProgressMap: mergedMap,
         updatedAt: Date.now(),
       })

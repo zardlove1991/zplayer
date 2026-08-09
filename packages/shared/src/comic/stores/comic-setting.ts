@@ -1,5 +1,5 @@
 /**
- * Comic reader settings store — 阅读器显示偏好。
+ * Comic reader settings store — 阅读器显示偏好 + 当前漫画源。
  *
  * 沿用 novel-setting 模式：
  *   - 扁平 ref 状态
@@ -7,6 +7,7 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { DEFAULT_COMIC_SITE } from '../adapters/factory'
 
 export type ComicReaderBackground = 'dark' | 'light'
 
@@ -20,6 +21,8 @@ export const useComicSettingStore = defineStore('comic-setting', () => {
   const readerBackground = ref<ComicReaderBackground>('dark')
   // 搜索页默认关键词
   const lastSearchKeyword = ref('')
+  // 当前漫画源（同族镜像间切换，首页/搜索/排行共用）
+  const currentSite = ref(DEFAULT_COMIC_SITE)
 
   const currentReaderBackgroundLabel = computed(
     () => COMIC_READER_BACKGROUNDS.find(b => b.value === readerBackground.value)?.label || '夜间',
@@ -28,6 +31,7 @@ export const useComicSettingStore = defineStore('comic-setting', () => {
   return {
     readerBackground,
     lastSearchKeyword,
+    currentSite,
     currentReaderBackgroundLabel,
   }
 }, {

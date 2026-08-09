@@ -2,28 +2,39 @@
  * Comic composable — 包装 comic adapter 供页面消费。
  *
  * 提供：
- *   - searchComic / getComicBookDetail / getComicChapters / getComicChapterContent / getComicHome
+ *   - searchComic / getComicBookDetail / getComicChapters / getComicChapterContent / getComicHome / getComicRanking
  *   - 列表类方法失败返回空（不阻塞整页）；详情/章节/正文抛错带中文文案（页面 toast）
+ *
+ * 默认源：不传 site 时取 comic-setting store 的 currentSite（用户可切同族镜像），
+ * 兜底 DEFAULT_COMIC_SITE（copymanga）。
  */
-import { getComicAdapter } from '../adapters/factory'
+import { getComicAdapter, DEFAULT_COMIC_SITE } from '../adapters/factory'
+import { useComicSettingStore } from '../stores/comic-setting'
 import type {
   ComicBook, ComicChapter, ComicChapterContent, ComicHomeResult, ComicListItem,
 } from '../adapters/types'
 
-export const DEFAULT_COMIC_SITE = 'copymanga'
+/**
+ * 解析实际使用源：显式 site 优先；否则用设置里的 currentSite；
+ * 若配置的 key 已不存在（如源被移除），回退默认源。
+ */
+function resolveComicSite(site?: string): string {
+  const preferred = site || useComicSettingStore().currentSite || DEFAULT_COMIC_SITE
+  return getComicAdapter(preferred) ? preferred : DEFAULT_COMIC_SITE
+}
 
 export async function searchComic(
   keyword: string,
   page = 1,
-  site = DEFAULT_COMIC_SITE,
+  site?: string,
 ): Promise<ComicListItem[]> {
-  const adapter = getComicAdapter(site)
+  const adapter = getComicAdapter(resolveComicSite(site))
   if (!adapter?.search) return []
   try {
     return await adapter.search(keyword, page)
   }
   catch (e: any) {
-    console.warn(`[comic] search failed (${site}):`, e)
+    console.warn(`[comic] search failed (${adapter.key}):`, e)
     return []
   }
 }
@@ -70,15 +81,27 @@ export async function getComicChapterContent(
   }
 }
 
-export async function getComicHome(site = DEFAULT_COMIC_SITE): Promise<ComicHomeResult> {
+export async function getComicRanking(page = 1, site?: string): Promise<ComicListItem[]> {
+  const adapter = getComicAdapter(resolveComicSite(site))
+  if (!adapter?.getRanking) return []
+  try {
+    return await adapter.getRanking(page)
+  }
+  catch (e: any) {
+    console.warn(`[comic] ranking failed (${adapter.key}):`, e)
+    return []
+  }
+}
+
+export async function getComicHome(site?: string): Promise<ComicHomeResult> {
   const empty: ComicHomeResult = { weeklyFree: [], weeklyUpdates: [] }
-  const adapter = getComicAdapter(site)
+  const adapter = getComicAdapter(resolveComicSite(site))
   if (!adapter?.getHome) return empty
   try {
     return await adapter.getHome()
   }
   catch (e: any) {
-    console.warn(`[comic] home failed (${site}):`, e)
+    console.warn(`[comic] home failed (${adapter.key}):`, e)
     return empty
   }
 }
