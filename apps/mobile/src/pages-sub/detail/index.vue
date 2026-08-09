@@ -255,6 +255,25 @@ function goBack() {
 
 // ---- 豆瓣短评（CMS 未带 doubanId 或请求失败时静默隐藏，不影响主流程） ----
 const doubanCommentsId = computed(() => detail.value?.doubanId || '')
+// ---- 演员 / 短评 tab ----
+const detailTab = ref<'cast' | 'douban'>('cast')
+const hasDoubanId = computed(() => Boolean(doubanCommentsId.value))
+const hasCast = computed(() => tmdbCast.value.length > 0)
+const detailTabItems = computed<{ key: 'cast' | 'douban'; label: string }[]>(() => {
+  const items: { key: 'cast' | 'douban'; label: string }[] = []
+  if (hasCast.value) items.push({ key: 'cast', label: '演员' })
+  if (hasDoubanId.value) items.push({ key: 'douban', label: '短评' })
+  return items
+})
+const showTabs = computed(() => detailTabItems.value.length > 0)
+watch([hasCast, hasDoubanId], ([hasC, hasD]) => {
+  if (detailTab.value === 'cast' && !hasC && hasD) detailTab.value = 'douban'
+  else if (detailTab.value === 'douban' && !hasD && hasC) detailTab.value = 'cast'
+}, { immediate: true })
+
+function switchDetailTab(key: 'cast' | 'douban') {
+  detailTab.value = key
+}
 const doubanComments = ref<DoubanComment[]>([])
 const doubanCommentsTotal = ref(0)
 const doubanCommentsLoading = ref(false)
@@ -588,8 +607,18 @@ async function onDownloadSelected() {
         </view>
 
 
+        <!-- 演员 / 短评 tab -->
+        <view v-if="showTabs" class="detail-tabs">
+          <text
+            v-for="t in detailTabItems"
+            :key="t.key"
+            class="detail-tab"
+            :class="{ active: detailTab === t.key }"
+            @tap="switchDetailTab(t.key)"
+          >{{ t.label }}</text>
+        </view>
         <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
-        <view v-if="tmdbCast.length" class="tmdb-cast">
+        <view v-if="tmdbCast.length" v-show="detailTab === 'cast'" class="tmdb-cast">
           <text class="tmdb-cast-title">演员照片 · TMDB</text>
           <scroll-view scroll-x class="tmdb-cast-scroll" :show-scrollbar="false">
             <view
@@ -608,7 +637,7 @@ async function onDownloadSelected() {
         </view>
 
         <!-- TMDB 演员作品（点击演员卡片内联展开，不弹窗） -->
-        <view v-if="selectedTmdbActor" class="tmdb-works-panel">
+        <view v-if="selectedTmdbActor" v-show="detailTab === 'cast'" class="tmdb-works-panel">
           <view class="tmdb-works-panel-head">
             <text class="tmdb-works-panel-name">{{ selectedTmdbActor.name }} 的作品</text>
             <text class="tmdb-works-panel-close" @tap="selectedTmdbActor = null">收起</text>
@@ -638,12 +667,12 @@ async function onDownloadSelected() {
           </scroll-view>
         </view>
 
-                <view v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
+                <view v-if="tmdbState === 'error' && tmdbError" v-show="detailTab === 'cast'" class="tmdb-error">
           <text class="tmdb-error-text">{{ tmdbError }}</text>
         </view>
 
         <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
-        <view v-if="doubanCommentsId" class="douban-comments">
+        <view v-if="doubanCommentsId" v-show="detailTab === 'douban'" class="douban-comments">
           <text class="tmdb-cast-title">豆瓣短评</text>
 
           <view v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</view>
@@ -1278,8 +1307,25 @@ async function onDownloadSelected() {
   color: var(--zy-accent);
   margin-left: 12rpx;
 }
-.tmdb-cast {
+.detail-tabs {
+  display: flex;
+  gap: 16rpx;
   margin-top: 28rpx;
+  margin-bottom: 16rpx;
+  border-bottom: 1px solid var(--zy-border);
+  padding-bottom: 8rpx;
+}
+.detail-tab {
+  font-size: 28rpx;
+  color: var(--zy-text-dim);
+  padding: 4rpx 16rpx;
+}
+.detail-tab.active {
+  color: var(--zy-accent);
+  font-weight: 600;
+}
+.tmdb-cast {
+  margin-top: 0;
 }
 .tmdb-cast-title {
   display: block;
@@ -1430,7 +1476,7 @@ async function onDownloadSelected() {
 }
 /* 豆瓣短评 */
 .douban-comments {
-  margin-top: 28rpx;
+  margin-top: 0;
 }
 .douban-comments-loading,
 .douban-comments-more {

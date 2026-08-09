@@ -353,6 +353,25 @@ async function onCacheAll() {
 
 // ---- 豆瓣短评（CMS 未带 doubanId 或请求失败时静默隐藏，不影响主流程） ----
 const doubanCommentsId = computed(() => detail.value?.doubanId || '')
+// ---- 演员 / 短评 tab ----
+const detailTab = ref<'cast' | 'douban'>('cast')
+const hasDoubanId = computed(() => Boolean(doubanCommentsId.value))
+const hasCast = computed(() => tmdbCast.value.length > 0)
+const detailTabItems = computed<{ key: 'cast' | 'douban'; label: string }[]>(() => {
+  const items: { key: 'cast' | 'douban'; label: string }[] = []
+  if (hasCast.value) items.push({ key: 'cast', label: '演员' })
+  if (hasDoubanId.value) items.push({ key: 'douban', label: '短评' })
+  return items
+})
+const showTabs = computed(() => detailTabItems.value.length > 0)
+watch([hasCast, hasDoubanId], ([hasC, hasD]) => {
+  if (detailTab.value === 'cast' && !hasC && hasD) detailTab.value = 'douban'
+  else if (detailTab.value === 'douban' && !hasD && hasC) detailTab.value = 'cast'
+}, { immediate: true })
+
+function switchDetailTab(key: 'cast' | 'douban') {
+  detailTab.value = key
+}
 const doubanComments = ref<DoubanComment[]>([])
 const doubanCommentsTotal = ref(0)
 const doubanCommentsLoading = ref(false)
@@ -546,8 +565,18 @@ onBeforeUnmount(unbindCastWheel)
         </div>
 
 
+        <!-- 演员 / 短评 tab -->
+        <nav v-if="showTabs" class="detail-tabs">
+          <button
+            v-for="t in detailTabItems"
+            :key="t.key"
+            class="detail-tab"
+            :class="{ active: detailTab === t.key }"
+            @click="switchDetailTab(t.key)"
+          >{{ t.label }}</button>
+        </nav>
         <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
-        <div v-if="tmdbCast.length" class="tmdb-cast">
+        <div v-if="tmdbCast.length" v-show="detailTab === 'cast'" class="tmdb-cast">
           <h3 class="tmdb-cast-title font-display">演员照片 · TMDB</h3>
           <div ref="tmdbCastScrollRef" class="tmdb-cast-scroll">
             <button
@@ -566,7 +595,7 @@ onBeforeUnmount(unbindCastWheel)
         </div>
 
         <!-- TMDB 演员作品（点击演员卡片内联展开，不弹窗） -->
-        <div v-if="selectedTmdbActor" class="tmdb-works-panel">
+        <div v-if="selectedTmdbActor" v-show="detailTab === 'cast'" class="tmdb-works-panel">
           <div class="tmdb-works-panel-head">
             <span class="tmdb-works-panel-name">{{ selectedTmdbActor.name }} 的作品</span>
             <button class="tmdb-works-panel-close" @click="selectedTmdbActor = null">收起</button>
@@ -593,12 +622,12 @@ onBeforeUnmount(unbindCastWheel)
           </div>
         </div>
 
-                <div v-if="tmdbState === 'error' && tmdbError" class="tmdb-error">
+                <div v-if="tmdbState === 'error' && tmdbError" v-show="detailTab === 'cast'" class="tmdb-error">
           <span class="tmdb-error-text">{{ tmdbError }}</span>
         </div>
 
         <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
-        <div v-if="doubanCommentsId" class="douban-comments">
+        <div v-if="doubanCommentsId" v-show="detailTab === 'douban'" class="douban-comments">
           <h3 class="douban-comments-title font-display">豆瓣短评</h3>
 
           <div v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</div>
@@ -984,7 +1013,30 @@ onBeforeUnmount(unbindCastWheel)
 .ep-cache.partial { color: #f59e0b; background: rgba(245, 158, 11, 0.12); border-color: transparent; }
 /* ---- TMDB 详情增强 ---- */
 .tmdb-score { color: var(--zy-accent); font-size: 13px; font-weight: 600; }
-.tmdb-cast { margin-top: 20px; }
+.detail-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.detail-tab {
+  border: none;
+  background: none;
+  padding: 6px 14px;
+  font-size: 14px;
+  color: var(--text-primary);
+  border-radius: 8px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.detail-tab.active {
+  opacity: 1;
+  color: var(--zy-accent);
+  background: var(--bg-hover);
+}
+.tmdb-cast { margin-top: 0; }
 .tmdb-cast-title { margin: 0 0 12px; font-size: 16px; }
 .tmdb-error { margin-top: 12px; }
 .tmdb-error-text { font-size: 12px; color: #999; }
@@ -1133,7 +1185,7 @@ onBeforeUnmount(unbindCastWheel)
   min-width: 0;
 }
 /* 豆瓣短评 */
-.douban-comments { margin-top: 20px; }
+.douban-comments { margin-top: 0; }
 .douban-comments-title { margin: 0 0 12px; font-size: 16px; }
 .douban-comments-loading,
 .douban-comments-more {
