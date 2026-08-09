@@ -266,12 +266,17 @@ const detailTabItems = computed<{ key: 'cast' | 'douban'; label: string }[]>(() 
   return items
 })
 const showTabs = computed(() => detailTabItems.value.length > 0)
+// 用户手动切过 tab 后不再自动纠正，避免 TMDB 异步加载完成时抢回选中项
+let userSwitchedTab = false
 watch([hasCast, hasDoubanId], ([hasC, hasD]) => {
-  if (detailTab.value === 'cast' && !hasC && hasD) detailTab.value = 'douban'
-  else if (detailTab.value === 'douban' && !hasD && hasC) detailTab.value = 'cast'
+  if (userSwitchedTab) return
+  // 有演员时默认停在演员 tab；没有演员但有豆瓣短评时切到短评
+  if (hasC) detailTab.value = 'cast'
+  else if (hasD) detailTab.value = 'douban'
 }, { immediate: true })
 
 function switchDetailTab(key: 'cast' | 'douban') {
+  userSwitchedTab = true
   detailTab.value = key
 }
 const doubanComments = ref<DoubanComment[]>([])
