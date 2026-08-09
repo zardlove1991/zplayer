@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NButton, NModal, NInput, useMessage } from 'naive-ui'
-import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRelativeTime } from '@zplayer/shared/novel'
+import { NEmpty, NButton, NModal, NInput, useMessage, useDialog } from 'naive-ui'
+import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRecordTime } from '@zplayer/shared/novel'
 import type { NovelExportRecord } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { scheduleDataSync } from '@/utils/webdav'
 
 const router = useRouter()
 const message = useMessage()
+const dialog = useDialog()
 const bookshelfStore = useNovelBookshelfStore()
 const sourceStore = useNovelSourceStore()
 const exportStore = useNovelExportStore()
@@ -48,8 +49,17 @@ function removeExport(record: NovelExportRecord) {
 }
 
 function clearExports() {
-  exportStore.clearRecords()
-  message.success('已清空导出记录')
+  if (!exportStore.count) return
+  dialog.warning({
+    title: '清空导出记录',
+    content: '确定删除全部 ' + exportStore.count + ' 条导出记录吗？（不会删除已导出的文件）',
+    positiveText: '清空',
+    negativeText: '取消',
+    onPositiveClick: () => {
+      exportStore.clearRecords()
+      message.success('已清空导出记录')
+    },
+  })
 }
 
 function formatBytes(bytes: number): string {
@@ -141,7 +151,7 @@ function doImport() {
                 <span class="export-item-title">{{ record.title }}</span>
                 <span class="export-kind">{{ exportKindLabels[record.kind] }}</span>
               </div>
-              <div class="export-item-meta">{{ record.sourceName }} · {{ novelFormatRelativeTime(record.createdAt) }}</div>
+              <div class="export-item-meta">{{ record.sourceName }} · {{ novelFormatRecordTime(record.createdAt) }}</div>
               <div class="export-item-file">{{ record.fileName }}（{{ formatBytes(record.bytes) }}）· 成功 {{ record.chapterExported }}/{{ record.chapterTotal }}{{ record.chapterFailed ? '，失败 ' + record.chapterFailed : '' }}</div>
               <div v-if="record.savedPath" class="export-item-path">{{ record.savedPath }}</div>
               <div v-if="record.note" class="export-item-note">{{ record.note }}</div>

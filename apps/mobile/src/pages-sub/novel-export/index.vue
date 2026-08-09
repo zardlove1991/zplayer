@@ -6,7 +6,7 @@
  *   - 书名 / 来源 / 时间 / 文件名 / 保存路径 / 大小 / 章节成功失败
  *   - 支持复制路径、删除单条、清空全部
  */
-import { useNovelExportStore, novelFormatRelativeTime } from '@zplayer/shared/novel'
+import { useNovelExportStore, novelFormatRecordTime } from '@zplayer/shared/novel'
 import type { NovelExportRecord } from '@zplayer/shared/novel'
 
 definePage({
@@ -94,7 +94,7 @@ function goBack() {
               <text class="record-title">{{ record.title }}</text>
               <text class="record-kind">{{ kindLabels[record.kind] }}</text>
             </view>
-            <text class="record-meta">{{ record.sourceName }} 路 {{ novelFormatRelativeTime(record.createdAt) }}</text>
+            <text class="record-meta">{{ record.sourceName }} 路 {{ novelFormatRecordTime(record.createdAt) }}</text>
             <text class="record-file">{{ record.fileName }}（{{ formatBytes(record.bytes) }}）</text>
             <text v-if="record.savedPath" class="record-path">{{ record.savedPath }}</text>
             <view class="record-chapters">

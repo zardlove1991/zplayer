@@ -42,6 +42,21 @@ export function novelFormatRelativeTime(checkedAt: number): string {
   return '过期'
 }
 
+/** 导出记录专用相对时间：1 分钟内「刚刚」，之后按分钟/小时/天，超过 7 天显示具体日期。 */
+export function novelFormatRecordTime(ts: number): string {
+  const delta = Date.now() - ts
+  const MIN = 60 * 1000
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+  if (delta < MIN) return '刚刚'
+  if (delta < HOUR) return Math.floor(delta / MIN) + ' 分钟前'
+  if (delta < DAY) return Math.floor(delta / HOUR) + ' 小时前'
+  if (delta < 7 * DAY) return Math.floor(delta / DAY) + ' 天前'
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+}
+
 /** 健康检测摘要文案。 */
 export function summarizeNovelHealth(r: NovelSourceHealth): string {
   if (r.status === 'healthy') {
