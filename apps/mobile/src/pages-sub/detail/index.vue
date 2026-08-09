@@ -259,13 +259,10 @@ const doubanCommentsId = computed(() => detail.value?.doubanId || '')
 const detailTab = ref<'cast' | 'douban'>('cast')
 const hasDoubanId = computed(() => Boolean(doubanCommentsId.value))
 const hasCast = computed(() => tmdbCast.value.length > 0)
-const detailTabItems = computed<{ key: 'cast' | 'douban'; label: string }[]>(() => {
-  const items: { key: 'cast' | 'douban'; label: string }[] = []
-  if (hasCast.value) items.push({ key: 'cast', label: '演员' })
-  if (hasDoubanId.value) items.push({ key: 'douban', label: '短评' })
-  return items
-})
-const showTabs = computed(() => detailTabItems.value.length > 0)
+const detailTabItems = [
+  { key: 'cast', label: '演员' },
+  { key: 'douban', label: '短评' },
+] as const
 // 用户手动切过 tab 后不再自动纠正，避免 TMDB 异步加载完成时抢回选中项
 let userSwitchedTab = false
 watch([hasCast, hasDoubanId], ([hasC, hasD]) => {
@@ -613,7 +610,7 @@ async function onDownloadSelected() {
 
 
         <!-- 演员 / 短评 tab -->
-        <view v-if="showTabs" class="detail-tabs">
+        <view class="detail-tabs">
           <text
             v-for="t in detailTabItems"
             :key="t.key"
@@ -623,9 +620,12 @@ async function onDownloadSelected() {
           >{{ t.label }}</text>
         </view>
         <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
-        <view v-if="tmdbCast.length" v-show="detailTab === 'cast'" class="tmdb-cast">
+        <view v-show="detailTab === 'cast'" class="tmdb-cast">
           <text class="tmdb-cast-title">演员照片 · TMDB</text>
-          <scroll-view scroll-x class="tmdb-cast-scroll" :show-scrollbar="false">
+          <view v-if="tmdbState === 'loading'" class="tmdb-cast-empty">加载中…</view>
+          <view v-else-if="tmdbState === 'error' && tmdbError" class="tmdb-cast-empty">{{ tmdbError }}</view>
+          <view v-else-if="!tmdbCast.length" class="tmdb-cast-empty">暂无演员信息</view>
+          <scroll-view v-else scroll-x class="tmdb-cast-scroll" :show-scrollbar="false">
             <view
               class="tmdb-cast-item"
               :class="{ active: selectedTmdbActor?.id === a.id }"
@@ -672,13 +672,11 @@ async function onDownloadSelected() {
           </scroll-view>
         </view>
 
-                <view v-if="tmdbState === 'error' && tmdbError" v-show="detailTab === 'cast'" class="tmdb-error">
-          <text class="tmdb-error-text">{{ tmdbError }}</text>
-        </view>
-
         <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
-        <view v-if="doubanCommentsId" v-show="detailTab === 'douban'" class="douban-comments">
+        <view v-show="detailTab === 'douban'" class="douban-comments">
           <text class="tmdb-cast-title">豆瓣短评</text>
+          <view v-if="!doubanCommentsId" class="douban-comments-empty">暂无短评</view>
+          <block v-else>
 
           <view v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</view>
 
@@ -721,6 +719,7 @@ async function onDownloadSelected() {
                 {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
               </view>
             </view>
+          </block>
           </block>
         </view>
 
@@ -1331,6 +1330,12 @@ async function onDownloadSelected() {
 }
 .tmdb-cast {
   margin-top: 0;
+}
+.tmdb-cast-empty {
+  padding: 32rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
 }
 .tmdb-cast-title {
   display: block;

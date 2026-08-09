@@ -357,13 +357,10 @@ const doubanCommentsId = computed(() => detail.value?.doubanId || '')
 const detailTab = ref<'cast' | 'douban'>('cast')
 const hasDoubanId = computed(() => Boolean(doubanCommentsId.value))
 const hasCast = computed(() => tmdbCast.value.length > 0)
-const detailTabItems = computed<{ key: 'cast' | 'douban'; label: string }[]>(() => {
-  const items: { key: 'cast' | 'douban'; label: string }[] = []
-  if (hasCast.value) items.push({ key: 'cast', label: '演员' })
-  if (hasDoubanId.value) items.push({ key: 'douban', label: '短评' })
-  return items
-})
-const showTabs = computed(() => detailTabItems.value.length > 0)
+const detailTabItems = [
+  { key: 'cast', label: '演员' },
+  { key: 'douban', label: '短评' },
+] as const
 // 用户手动切过 tab 后不再自动纠正，避免 TMDB 异步加载完成时抢回选中项
 let userSwitchedTab = false
 watch([hasCast, hasDoubanId], ([hasC, hasD]) => {
@@ -571,7 +568,7 @@ onBeforeUnmount(unbindCastWheel)
 
 
         <!-- 演员 / 短评 tab -->
-        <nav v-if="showTabs" class="detail-tabs">
+        <nav class="detail-tabs">
           <button
             v-for="t in detailTabItems"
             :key="t.key"
@@ -581,9 +578,12 @@ onBeforeUnmount(unbindCastWheel)
           >{{ t.label }}</button>
         </nav>
         <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
-        <div v-if="tmdbCast.length" v-show="detailTab === 'cast'" class="tmdb-cast">
+        <div v-show="detailTab === 'cast'" class="tmdb-cast">
           <h3 class="tmdb-cast-title font-display">演员照片 · TMDB</h3>
-          <div ref="tmdbCastScrollRef" class="tmdb-cast-scroll">
+          <div v-if="tmdbState === 'loading'" class="tmdb-cast-empty">加载中…</div>
+          <div v-else-if="tmdbState === 'error' && tmdbError" class="tmdb-cast-empty">{{ tmdbError }}</div>
+          <div v-else-if="!tmdbCast.length" class="tmdb-cast-empty">暂无演员信息</div>
+          <div v-else ref="tmdbCastScrollRef" class="tmdb-cast-scroll">
             <button
               v-for="a in tmdbCast"
               :key="a.id"
@@ -627,13 +627,11 @@ onBeforeUnmount(unbindCastWheel)
           </div>
         </div>
 
-                <div v-if="tmdbState === 'error' && tmdbError" v-show="detailTab === 'cast'" class="tmdb-error">
-          <span class="tmdb-error-text">{{ tmdbError }}</span>
-        </div>
-
         <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
-        <div v-if="doubanCommentsId" v-show="detailTab === 'douban'" class="douban-comments">
+        <div v-show="detailTab === 'douban'" class="douban-comments">
           <h3 class="douban-comments-title font-display">豆瓣短评</h3>
+          <div v-if="!doubanCommentsId" class="douban-comments-empty">暂无短评</div>
+          <template v-else>
 
           <div v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</div>
 
@@ -675,6 +673,7 @@ onBeforeUnmount(unbindCastWheel)
                 {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
               </button>
             </div>
+          </template>
           </template>
         </div>
 
@@ -1042,6 +1041,12 @@ onBeforeUnmount(unbindCastWheel)
   background: var(--bg-hover);
 }
 .tmdb-cast { margin-top: 0; }
+.tmdb-cast-empty {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
 .tmdb-cast-title { margin: 0 0 12px; font-size: 16px; }
 .tmdb-error { margin-top: 12px; }
 .tmdb-error-text { font-size: 12px; color: #999; }
