@@ -120,9 +120,16 @@ function setupCorsBypass() {
      } catch {}
    }
 
+    // 豆瓣图床 doubanio.com（用户头像）反盗链：Referer 必须是豆瓣域名，否则 418 (I'm a teapot)。
+    // 与壁纸源相反——不能删 Referer，必须替换成豆瓣域名。
+    if (url.includes('doubanio.com')) {
+      headers['Referer'] = 'https://www.douban.com/'
+      headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+    }
+
     // 壁纸 API 域名：lolicon / dmoe / imgapi 等校验 Referer，Electron 渲染层 localhost Referer → 403。
     // 在此统一删除 Referer，覆盖 fetch + CSS background-image 两种加载路径。
-    const wallpaperHosts = ['api.lolicon.app', 'www.dmoe.cc', 'imgapi.cn', 'image.baidu.com', '.sinaimg.cn', '.zhimg.com', '.hdslb.com', '.duitang.com', '.bdstatic.com', '.bing.net', '.doubanio.com', '.csdnimg.cn', '.qpic.cn', '.gtimg.cn', '.126.net', '.aliyuncs.com']
+    const wallpaperHosts = ['api.lolicon.app', 'www.dmoe.cc', 'imgapi.cn', 'image.baidu.com', '.sinaimg.cn', '.zhimg.com', '.hdslb.com', '.duitang.com', '.bdstatic.com', '.bing.net', '.csdnimg.cn', '.qpic.cn', '.gtimg.cn', '.126.net', '.aliyuncs.com']
     if (wallpaperHosts.some(h => url.includes(h))) {
       for (const k of Object.keys(headers)) {
         if (k.toLowerCase() === 'referer' || k.toLowerCase() === 'origin') delete headers[k]
@@ -167,6 +174,9 @@ function buildResourceHeaders(url, extra) {
       }
       else if (host.includes('quark.cn')) {
         headers['Referer'] = 'https://vt.quark.cn/'
+      }
+      else if (host.includes('doubanio.com')) {
+        headers['Referer'] = 'https://www.douban.com/'
       }
       else {
         headers['Referer'] = `${u.protocol}//${host}/`

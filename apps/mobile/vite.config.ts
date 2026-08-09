@@ -134,6 +134,11 @@ function corsProxyPlugin(): Plugin {
             forwardHeaders['referer'] = 'https://m.douban.com/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
+          // 豆瓣图床 doubanio.com（用户头像）反盗链：Referer 必须是豆瓣域名，否则 418 (I'm a teapot)。
+          if (targetUrl.includes('doubanio.com')) {
+            forwardHeaders['referer'] = 'https://www.douban.com/'
+            forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+          }
           let reqBody: Buffer | undefined
           if (req.method !== 'GET' && req.method !== 'HEAD') {
             const chunks: Uint8Array[] = []

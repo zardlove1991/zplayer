@@ -259,7 +259,6 @@ const doubanComments = ref<DoubanComment[]>([])
 const doubanCommentsTotal = ref(0)
 const doubanCommentsLoading = ref(false)
 const doubanCommentsError = ref('')
-const doubanCommentsStarted = ref(false)
 const doubanCommentsDone = ref(false)
 /** 下一页 start：用 raw start+count 而非已加载条数，避免空评论被过滤后翻页错位/重复 */
 const doubanCommentsNextStart = ref(0)
@@ -291,7 +290,6 @@ async function loadDoubanComments() {
 }
 
 function startDoubanComments() {
-  doubanCommentsStarted.value = true
   doubanCommentsDone.value = false
   doubanCommentsError.value = ''
   loadDoubanComments()
@@ -303,13 +301,14 @@ function markDoubanAvatarBroken(c: DoubanComment) {
 
 watch(doubanCommentsId, () => {
   doubanCommentsSeq++
-  doubanCommentsStarted.value = false
   doubanCommentsDone.value = false
   doubanCommentsLoading.value = false
   doubanComments.value = []
   doubanCommentsTotal.value = 0
   doubanCommentsError.value = ''
   doubanCommentsNextStart.value = 0
+  // 详情加载后自动拉取短评（与 TMDB 演员一致，无需手动点击）
+  if (doubanCommentsId.value) startDoubanComments()
 })
 onLoad(() => {
   loadDetail()
@@ -647,11 +646,7 @@ async function onDownloadSelected() {
         <view v-if="doubanCommentsId" class="douban-comments">
           <text class="tmdb-cast-title">豆瓣短评</text>
 
-          <view v-if="!doubanCommentsStarted" class="douban-comments-entry">
-            <view class="douban-load-btn" @tap="startDoubanComments">查看豆瓣短评</view>
-          </view>
-
-          <view v-else-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</view>
+          <view v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</view>
 
           <view v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
             <text class="douban-comments-error-text">{{ doubanCommentsError }}</text>
@@ -664,7 +659,7 @@ async function onDownloadSelected() {
             </view>
             <view class="douban-comments-list">
               <view v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
-                <image v-if="c.user.avatar" class="douban-comment-avatar" :src="c.user.avatar" mode="aspectFill" @error="markDoubanAvatarBroken(c)" />
+                <image v-if="c.user.avatar" class="douban-comment-avatar" :src="proxyResourceUrl(c.user.avatar)" mode="aspectFill" @error="markDoubanAvatarBroken(c)" />
                 <view v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</view>
                 <view class="douban-comment-main">
                   <view class="douban-comment-head">
@@ -1437,7 +1432,6 @@ async function onDownloadSelected() {
 .douban-comments {
   margin-top: 28rpx;
 }
-.douban-comments-entry,
 .douban-comments-loading,
 .douban-comments-more {
   display: flex;

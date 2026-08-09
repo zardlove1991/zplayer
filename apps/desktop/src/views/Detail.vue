@@ -357,7 +357,6 @@ const doubanComments = ref<DoubanComment[]>([])
 const doubanCommentsTotal = ref(0)
 const doubanCommentsLoading = ref(false)
 const doubanCommentsError = ref('')
-const doubanCommentsStarted = ref(false)
 const doubanCommentsDone = ref(false)
 /** 下一页 start：用 raw start+count 而非已加载条数，避免空评论被过滤后翻页错位/重复 */
 const doubanCommentsNextStart = ref(0)
@@ -389,7 +388,6 @@ async function loadDoubanComments() {
 }
 
 function startDoubanComments() {
-  doubanCommentsStarted.value = true
   doubanCommentsDone.value = false
   doubanCommentsError.value = ''
   loadDoubanComments()
@@ -401,13 +399,14 @@ function markDoubanAvatarBroken(c: DoubanComment) {
 
 watch(doubanCommentsId, () => {
   doubanCommentsSeq++
-  doubanCommentsStarted.value = false
   doubanCommentsDone.value = false
   doubanCommentsLoading.value = false
   doubanComments.value = []
   doubanCommentsTotal.value = 0
   doubanCommentsError.value = ''
   doubanCommentsNextStart.value = 0
+  // 详情加载后自动拉取短评（与 TMDB 演员一致，无需手动点击）
+  if (doubanCommentsId.value) startDoubanComments()
 })
 onMounted(() => {
   loadDetail()
@@ -602,11 +601,7 @@ onBeforeUnmount(unbindCastWheel)
         <div v-if="doubanCommentsId" class="douban-comments">
           <h3 class="douban-comments-title font-display">豆瓣短评</h3>
 
-          <div v-if="!doubanCommentsStarted" class="douban-comments-entry">
-            <button class="douban-load-btn" @click="startDoubanComments">查看豆瓣短评</button>
-          </div>
-
-          <div v-else-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</div>
+          <div v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</div>
 
           <div v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
             <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
@@ -619,7 +614,7 @@ onBeforeUnmount(unbindCastWheel)
             </div>
             <div class="douban-comments-list">
               <div v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
-                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="c.user.avatar" alt="" loading="lazy" @error="markDoubanAvatarBroken(c)" />
+                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="proxyResourceUrl(c.user.avatar)" alt="" loading="lazy" @error="markDoubanAvatarBroken(c)" />
                 <span v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</span>
                 <div class="douban-comment-main">
                   <div class="douban-comment-head">
@@ -1011,7 +1006,7 @@ onBeforeUnmount(unbindCastWheel)
   height: 128px;
   object-fit: cover;
   border-radius: 10px;
-  background: var(--bg-card, #f5f5f5);
+  background: var(--bg-elevated);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1140,7 +1135,6 @@ onBeforeUnmount(unbindCastWheel)
 /* 豆瓣短评 */
 .douban-comments { margin-top: 20px; }
 .douban-comments-title { margin: 0 0 12px; font-size: 16px; }
-.douban-comments-entry,
 .douban-comments-loading,
 .douban-comments-more {
   display: flex;
@@ -1148,9 +1142,9 @@ onBeforeUnmount(unbindCastWheel)
   padding: 8px 0;
 }
 .douban-load-btn {
-  border: 1px solid var(--border-color, #ddd);
-  background: var(--bg-card, #f7f7f7);
-  color: var(--text-primary, #333);
+  border: 1px solid var(--border);
+  background: var(--bg-hover);
+  color: var(--text-primary);
   border-radius: 8px;
   padding: 6px 18px;
   font-size: 13px;
@@ -1164,7 +1158,7 @@ onBeforeUnmount(unbindCastWheel)
 .douban-comment {
   display: flex;
   gap: 10px;
-  background: var(--bg-card, #f7f7f7);
+  background: var(--bg-elevated);
   border-radius: 10px;
   padding: 12px;
 }
