@@ -249,6 +249,14 @@
           }
         },
         {
+          "path": "novel-export/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
           "path": "tmdb-config/index",
           "type": "page",
           "layout": "default",

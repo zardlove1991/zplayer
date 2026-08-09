@@ -2,7 +2,8 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NButton, NModal, NInput, useMessage } from 'naive-ui'
-import { useNovelBookshelfStore, useNovelSourceStore, parseImportRules, syncCustomRuleAdapters } from '@zplayer/shared/novel'
+import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRelativeTime } from '@zplayer/shared/novel'
+import type { NovelExportRecord } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -10,8 +11,10 @@ const router = useRouter()
 const message = useMessage()
 const bookshelfStore = useNovelBookshelfStore()
 const sourceStore = useNovelSourceStore()
+const exportStore = useNovelExportStore()
 
 const showImport = ref(false)
+const showExport = ref(false)
 const importText = ref('')
 
 function openBook(item: any) {
@@ -28,6 +31,38 @@ function exportRules() {
   navigator.clipboard.writeText(text).then(() => {
     message.success('规则已复制到剪贴板')
   })
+}
+
+function copyExportPath(record: NovelExportRecord) {
+  if (!record.savedPath) {
+    message.warning('该记录没有保存路径')
+    return
+  }
+  navigator.clipboard.writeText(record.savedPath).then(() => {
+    message.success('路径已复制到剪贴板')
+  })
+}
+
+function removeExport(record: NovelExportRecord) {
+  exportStore.removeRecord(record.id)
+}
+
+function clearExports() {
+  exportStore.clearRecords()
+  message.success('已清空导出记录')
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return '0 B'
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+}
+
+const exportKindLabels: Record<NovelExportRecord['kind'], string> = {
+  h5: 'H5 下载',
+  app: 'App 文档',
+  desktop: '桌面另存',
 }
 
 function doImport() {
@@ -56,6 +91,7 @@ function doImport() {
       <div class="page-actions">
         <n-button size="small" @click="exportRules">导出规则</n-button>
         <n-button size="small" @click="showImport = true">导入规则</n-button>
+        <n-button size="small" @click="showExport = true">导出记录</n-button>
       </div>
     </header>
 
@@ -88,6 +124,36 @@ function doImport() {
         </div>
       </div>
     </n-modal>
+
+    <n-modal v-model:show="showExport">
+      <div class="export-modal">
+        <div class="export-modal-head">
+          <h3 class="export-title">导出记录（{{ exportStore.count }}）</h3>
+          <n-button v-if="exportStore.count" size="tiny" quaternary type="error" @click="clearExports">清空</n-button>
+        </div>
+        <div v-if="!exportStore.sortedRecords.length" class="export-empty">
+          <n-empty description="还没有导出记录，去书籍详情页导出 TXT" />
+        </div>
+        <div v-else class="export-list">
+          <div v-for="record in exportStore.sortedRecords" :key="record.id" class="export-item">
+            <div class="export-item-main">
+              <div class="export-item-title-row">
+                <span class="export-item-title">{{ record.title }}</span>
+                <span class="export-kind">{{ exportKindLabels[record.kind] }}</span>
+              </div>
+              <div class="export-item-meta">{{ record.sourceName }} · {{ novelFormatRelativeTime(record.createdAt) }}</div>
+              <div class="export-item-file">{{ record.fileName }}（{{ formatBytes(record.bytes) }}）· 成功 {{ record.chapterExported }}/{{ record.chapterTotal }}{{ record.chapterFailed ? '，失败 ' + record.chapterFailed : '' }}</div>
+              <div v-if="record.savedPath" class="export-item-path">{{ record.savedPath }}</div>
+              <div v-if="record.note" class="export-item-note">{{ record.note }}</div>
+            </div>
+            <div class="export-item-actions">
+              <n-button v-if="record.savedPath" size="tiny" @click="copyExportPath(record)">复制路径</n-button>
+              <n-button size="tiny" type="error" quaternary @click="removeExport(record)">删除</n-button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </n-modal>
   </div>
 </template>
 
@@ -110,4 +176,19 @@ function doImport() {
 .import-title { font-size: 16px; font-weight: 700; color: var(--text-primary); margin-bottom: 12px; }
 .import-hint { font-size: 12px; color: var(--text-secondary); margin: -4px 0 12px; }
 .import-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.export-modal { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px; max-width: 640px; width: 100%; max-height: 70vh; display: flex; flex-direction: column; }
+.export-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.export-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.export-empty { padding: 40px 0; }
+.export-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.export-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.export-item-main { flex: 1; min-width: 0; }
+.export-item-title-row { display: flex; align-items: center; gap: 8px; }
+.export-item-title { font-size: 14px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-kind { font-size: 11px; color: var(--accent); background: var(--accent-bg); border-radius: 4px; padding: 1px 6px; flex-shrink: 0; }
+.export-item-meta { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.export-item-file { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.export-item-path { font-size: 11px; color: var(--text-muted); margin-top: 4px; word-break: break-all; }
+.export-item-note { font-size: 11px; color: var(--accent); margin-top: 4px; }
+.export-item-actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
 </style>

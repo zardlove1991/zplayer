@@ -12,6 +12,7 @@ export * from './stores/novel-bookshelf'
 export * from './stores/novel-history'
 export * from './stores/novel-setting'
 export * from './stores/novel-source'
+export * from './stores/novel-export'
 export * from './stores/novel-bookmark'
 export * from './stores/novel-source-health'
 

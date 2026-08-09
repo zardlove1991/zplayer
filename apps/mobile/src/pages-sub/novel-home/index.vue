@@ -62,6 +62,10 @@ function goToSourceMgr() {
   uni.navigateTo({ url: '/pages-sub/novel-source/index' })
 }
 
+function goToExportRecords() {
+  uni.navigateTo({ url: '/pages-sub/novel-export/index' })
+}
+
 function goBack() {
   uni.navigateBack()
 }
@@ -616,6 +620,10 @@ async function onRefreshHealth() {
         <view class="shelf-action-btn" @tap="exportBookshelf">
           <wd-icon name="download" size="16px" color="var(--zy-accent)" />
           <text class="shelf-action-text">导出</text>
+        </view>
+        <view class="shelf-action-btn" @tap="goToExportRecords">
+          <wd-icon name="list" size="16px" color="var(--zy-accent)" />
+          <text class="shelf-action-text">导出记录</text>
         </view>
       </view>
 

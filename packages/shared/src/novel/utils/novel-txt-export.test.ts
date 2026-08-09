@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { exportNovelToTxt, sanitizeFileName } from './novel-txt-export'
+import { exportNovelToTxt, sanitizeFileName, utf8ByteLength } from './novel-txt-export'
 import type { INovelAdapter, NovelBook, NovelChapter } from '../adapters/types'
 
 function makeChapter(id: string, title: string, content: string): NovelChapter {
@@ -228,3 +228,21 @@ describe('sanitizeFileName', () => {
     expect(sanitizeFileName('测试:第1章?📖')).toBe('测试第1章📖')
   })
 })
+
+describe('utf8ByteLength', () => {
+  it('ASCII / 中文 / 表情分别按 1/3/4 字节计算', () => {
+    expect(utf8ByteLength('abc')).toBe(3)
+    expect(utf8ByteLength('中文')).toBe(6)
+    expect(utf8ByteLength('a中')).toBe(4)
+    expect(utf8ByteLength('😀')).toBe(4) // 补充平面字符（代理对）
+    expect(utf8ByteLength('')).toBe(0)
+  })
+
+  it('与 TextEncoder 结果一致', () => {
+    const samples = ['hello world', '中文测试', '混合 mixed 123', 'emoji 😀🎉 测试']
+    for (const s of samples) {
+      expect(utf8ByteLength(s)).toBe(new TextEncoder().encode(s).length)
+    }
+  })
+})
+

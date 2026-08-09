@@ -60,6 +60,20 @@ export function sanitizeFileName(name: string): string {
   return cleaned || 'novel'
 }
 
+/** 计算字符串按 UTF-8 编码后的字节数（导出文件实际大小，H5/APP/desktop 通用，无需 TextEncoder） */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i)!
+    if (code > 0xffff) i++ // 代理对（补充平面字符）占 4 字节
+    if (code <= 0x7f) bytes += 1
+    else if (code <= 0x7ff) bytes += 2
+    else if (code <= 0xffff) bytes += 3
+    else bytes += 4
+  }
+  return bytes
+}
+
 function assertNotAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('已取消')
 }

@@ -14,11 +14,11 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter, exportNovelToTxt, sanitizeFileName } from '@zplayer/shared/novel'
+import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter, exportNovelToTxt, sanitizeFileName, utf8ByteLength } from '@zplayer/shared/novel'
 import type { NovelBook, NovelSearchResult, BookLookupHint } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 import { saveNovelTxt } from '@/utils/novel-export'
-import { useNovelBookshelfStore, useNovelHistoryStore } from '@zplayer/shared/novel'
+import { useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
@@ -33,6 +33,7 @@ const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
 
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
+const exportStore = useNovelExportStore()
 
 const book = ref<NovelBook | null>(null)
 const loading = ref(true)
@@ -317,6 +318,23 @@ async function exportNovel() {
     const title = displayBook.value?.title || b.title || 'novel'
     const fileName = sanitizeFileName(title) + '.txt'
     const saved = await saveNovelTxt(result.text, fileName)
+    // 写导出记录（参考视频缓存：用户可在「导出记录」页查看/复制路径/删除）
+    exportStore.addRecord({
+      site: site.value,
+      sourceName: getNovelAdapter(site.value)?.name || site.value,
+      bookId: bookId.value,
+      title: displayBook.value?.title || b.title || '未知书名',
+      author: displayBook.value?.author || b.author || '',
+      kind: saved.kind,
+      fileName,
+      savedPath: saved.savedPath,
+      bytes: utf8ByteLength(result.text),
+      chars: result.text.length,
+      chapterTotal: chapters.length,
+      chapterExported: result.exported,
+      chapterFailed: result.failed,
+      note: saved.kind === 'h5' ? '已触发浏览器下载，文件在浏览器默认下载目录' : undefined,
+    })
     if (saved.kind === 'app') {
       uni.showModal({
         title: '导出完成',

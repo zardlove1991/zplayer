@@ -9,7 +9,7 @@ import {
 import {
   getNovelAdapter, resolveBookSources, lookupBook, getNovelBookDetail,
   preloadNovelAllChapters, exportNovelToTxt, sanitizeFileName,
-  useNovelBookshelfStore, useNovelHistoryStore,
+  useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore, utf8ByteLength,
   type NovelBook, type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -19,6 +19,7 @@ const router = useRouter()
 const message = useMessage()
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
+const exportStore = useNovelExportStore()
 
 const routeSite = String(route.query.site || '')
 const routeBookId = String(route.query.bookId || '')
@@ -165,6 +166,21 @@ async function exportNovel() {
       const res = await window.electronAPI.saveNovelTxt({ defaultName: fileName, text: result.text })
       if (!res.canceled) {
         message.success((result.failed ? '导出完成（' + result.failed + ' 章失败）：' : '导出完成：') + res.filePath)
+        exportStore.addRecord({
+          site: currentSite.value,
+          sourceName: getNovelAdapter(currentSite.value)?.name || currentSite.value,
+          bookId: currentBookId.value,
+          title: b.title || '未知书名',
+          author: b.author || '',
+          kind: 'desktop',
+          fileName,
+          savedPath: res.filePath,
+          bytes: utf8ByteLength(result.text),
+          chars: result.text.length,
+          chapterTotal: chapters.length,
+          chapterExported: result.exported,
+          chapterFailed: result.failed,
+        })
       }
     }
     else {
@@ -179,6 +195,21 @@ async function exportNovel() {
       a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 2000)
       message.success(result.failed ? '导出完成（' + result.failed + ' 章失败）' : '导出完成')
+      exportStore.addRecord({
+        site: currentSite.value,
+        sourceName: getNovelAdapter(currentSite.value)?.name || currentSite.value,
+        bookId: currentBookId.value,
+        title: b.title || '未知书名',
+        author: b.author || '',
+        kind: 'h5',
+        fileName,
+        bytes: utf8ByteLength(result.text),
+        chars: result.text.length,
+        chapterTotal: chapters.length,
+        chapterExported: result.exported,
+        chapterFailed: result.failed,
+        note: '已触发浏览器下载，文件在浏览器默认下载目录',
+      })
     }
   }
   catch (e: any) {
