@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NButton, NSwitch, NSlider, useMessage } from 'naive-ui'
-import { NInput } from 'naive-ui'
+import { NInput, NSelect } from 'naive-ui'
 import { useSettingStore, themeColorOptions, themeModeOptions } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -23,6 +23,7 @@ import { useThemeColor } from '../composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { useSync } from '@zplayer/shared/sync'
+import { useAiStore, AI_PRESETS } from '@zplayer/shared/ai'
 import { createWebDAVTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import SettingsNav from '../components/SettingsNav.vue'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
@@ -59,6 +60,24 @@ const webdavPassword = ref(settingStore.webdavConfig.password)
 const webdavSyncPassword = ref(settingStore.webdavConfig.syncPassword || '')
 const webdavRemotePath = ref(settingStore.webdavConfig.remotePath || '/zplayer-sync')
 const testingConnection = ref(false)
+const aiStore = useAiStore()
+const aiPresetId = ref(aiStore.presetId)
+const aiBaseURL = ref(aiStore.baseURL)
+const aiModel = ref(aiStore.model)
+const aiApiKey = ref(aiStore.apiKey)
+
+function onSelectAIPreset(id: string) {
+  aiStore.applyPreset(id)
+  aiPresetId.value = id
+  aiBaseURL.value = aiStore.baseURL
+  aiModel.value = aiStore.model
+}
+
+function saveAIConfig() {
+  aiStore.setConfig({ baseURL: aiBaseURL.value, model: aiModel.value, apiKey: aiApiKey.value })
+  message.success('AI 配置已保存')
+}
+
 
 async function saveWebDAVConfig() {
   const config = {
@@ -355,6 +374,48 @@ function formatBytes(n: number): string {
             </n-button>
           </div>
           <div class="set-hint">双向同步先合并远程数据到本地，再上传合并后的结果。首次使用建议先在一端「仅上传」，另一端「仅下载」。</div>
+        </section>
+      </div>
+
+
+      <!-- ============ AI 助手 ============ -->
+      <div v-else-if="activeSection === 'ai'" class="settings-panel">
+        <h2 class="panel-title font-display">AI 助手</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">服务商</h3>
+          <div class="set-row">
+            <span class="set-text">选择预设（可手动修改下方地址与模型）</span>
+            <n-select
+              :value="aiPresetId"
+              :options="AI_PRESETS.map(p => ({ label: p.name, value: p.id }))"
+              style="width: 220px"
+              @update:value="onSelectAIPreset"
+            />
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">接口配置</h3>
+          <div class="webdav-form">
+            <div class="form-row">
+              <label class="form-label">接口地址（baseURL）</label>
+              <n-input v-model:value="aiBaseURL" placeholder="https://opencode.ai/zen/go/v1" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">模型 ID</label>
+              <n-input v-model:value="aiModel" placeholder="deepseek-v4-flash" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">API Key</label>
+              <n-input v-model:value="aiApiKey" type="password" show-password-on="click" placeholder="sk-..." />
+            </div>
+            <div class="form-actions">
+              <n-button type="primary" @click="saveAIConfig">保存配置</n-button>
+            </div>
+          </div>
+          <div class="set-hint">OpenCode Go 套餐：在 https://opencode.ai/auth 获取 Key，模型 deepseek-v4-flash，套餐内计费。</div>
+          <div class="set-hint">本地 Ollama（http://localhost:11434/v1）可留空 Key。</div>
         </section>
       </div>
 
