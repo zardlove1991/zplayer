@@ -13,9 +13,11 @@
  */
 import { proxyResourceUrl } from '@/api/http'
 import { scheduleDataSync } from '@/utils/webdav'
+import { saveNovelTxt, saveNovelEpub, saveNovelHtml, type NovelTxtSaveResult } from '@/utils/novel-export'
  import {
   useNovelBookshelfStore, type BookshelfItem,
   useNovelHistoryStore,
+  useNovelExportStore,
   fetchRankingEntries,
   resolveRankingProgressive,
   RANK_TABS,
@@ -24,6 +26,14 @@ import { scheduleDataSync } from '@/utils/webdav'
   loadCategoryBooks,
   NOVEL_CATEGORIES,
   type CategoryBook,
+  getNovelBookDetail,
+  getNovelAdapter,
+  preloadNovelAllChapters,
+  exportNovelToTxt,
+  exportNovelToEpub,
+  exportNovelToHtml,
+  sanitizeFileName,
+  type NovelBook,
  } from '@zplayer/shared/novel'
 import {
   useNovelSourceHealthStore,
@@ -271,6 +281,224 @@ function exportBookshelf() {
 }
 
 // ═══════════════════════════════════════════════════════════
+// ─── Shelf batch export ─────────────────────────────────────
+
+const exportStore = useNovelExportStore()
+/** 批量导出：是否处于多选模式 */
+const shelfSelecting = ref(false)
+/** 多选模式选中的书架 item id（id = `${site}:${bookId}`） */
+const shelfSelected = ref<string[]>([])
+const shelfExporting = ref(false)
+const shelfExportDone = ref(0)
+/** 批量导出 AbortController；页面卸载时中止，避免离开后仍在后台抓正文 */
+let shelfExportAbort: AbortController | null = null
+
+const shelfSelectedItems = computed<BookshelfItem[]>(() => {
+  const set = new Set(shelfSelected.value)
+  return shelfList.value.filter(b => set.has(b.id))
+})
+
+function isShelfSelected(item: BookshelfItem): boolean {
+  return shelfSelected.value.includes(item.id)
+}
+
+function toggleShelfSelect(item: BookshelfItem): void {
+  const idx = shelfSelected.value.indexOf(item.id)
+  if (idx >= 0) shelfSelected.value.splice(idx, 1)
+  else shelfSelected.value.push(item.id)
+}
+
+function enterShelfSelect(): void {
+  shelfSelecting.value = true
+}
+
+function exitShelfSelect(): void {
+  shelfSelecting.value = false
+  shelfSelected.value = []
+}
+
+function selectAllShelf(): void {
+  shelfSelected.value = shelfList.value.map(b => b.id)
+}
+
+function removeSelectedBooks(): void {
+  if (!shelfSelected.value.length) return
+  const n = shelfSelected.value.length
+  uni.showModal({
+    title: '批量删除',
+    content: `确定将选中的 ${n} 本书从书架移除？`,
+    success: (res) => {
+      if (!res.confirm) return
+      for (const item of shelfSelectedItems.value) {
+        bookshelfStore.removeBook(item.site, item.bookId)
+      }
+      scheduleDataSync()
+      exitShelfSelect()
+      uni.showToast({ title: `已移除 ${n} 本书`, icon: 'success' })
+    },
+  })
+}
+
+function startBatchExport(): void {
+  if (shelfExporting.value) return
+  const items = shelfSelectedItems.value
+  if (!items.length) {
+    uni.showToast({ title: '请先选择书籍', icon: 'none' })
+    return
+  }
+  uni.showActionSheet({
+    itemList: ['TXT 纯文本', 'TXT(GBK)', 'EPUB 电子书', 'HTML 网页'],
+    success: (res) => {
+      const act = [
+        { format: 'txt', encoding: 'utf-8' },
+        { format: 'txt', encoding: 'gbk' },
+        { format: 'epub' },
+        { format: 'html' },
+      ][res.tapIndex] as { format: 'txt' | 'epub' | 'html'; encoding?: 'utf-8' | 'gbk' }
+      if (act) batchExport(items, act.format, act.encoding)
+    },
+  })
+}
+
+/**
+ * 单本导出（书架批量用）：先拉完整目录（分页源 preload），再抓正文落盘，
+ * 成功写一条导出记录；返回失败原因（不中断整批）。
+ */
+async function exportShelfBook(
+  item: BookshelfItem,
+  format: 'txt' | 'epub' | 'html',
+  controller: AbortController,
+  encoding: 'utf-8' | 'gbk' = 'utf-8',
+): Promise<{ ok: boolean; error?: string }> {
+  const adapter = getNovelAdapter(item.site)
+  if (!adapter?.getChapterContent) {
+    return { ok: false, error: '书源不支持导出正文' }
+  }
+  let book: NovelBook
+  try {
+    book = await getNovelBookDetail(item.site, item.bookId)
+  }
+  catch (e: any) {
+    return { ok: false, error: '获取目录失败：' + (e?.message || e) }
+  }
+  // 分页源详情页只给首页 ~100 章，先补齐完整目录再导出
+  let chapters = book.chapters
+  if ((book.totalPages || 1) > 1) {
+    try {
+      const all = await preloadNovelAllChapters(item.site, item.bookId)
+      if (all.length > chapters.length) chapters = all
+    }
+    catch { /* 预加载失败时用现有目录导出 */ }
+  }
+  if (controller.signal.aborted) return { ok: false, error: '已取消' }
+  if (!chapters.length) return { ok: false, error: '暂无章节可导出' }
+  const fetchOptions = {
+    concurrency: 3,
+    signal: controller.signal,
+  }
+  const title = book.title || item.title || '未知书名'
+  let saved: NovelTxtSaveResult
+  let fileName: string
+  let bytes: number
+  let chars: number
+  let exported: number
+  let failed: number
+  if (format === 'epub') {
+    const result = await exportNovelToEpub(adapter, { ...book, chapters }, fetchOptions)
+    fileName = result.fileName
+    saved = await saveNovelEpub(result.bytes, fileName)
+    bytes = result.bytes.length
+    chars = result.chars
+    exported = result.exported
+    failed = result.failed
+  }
+  else if (format === 'html') {
+    const result = await exportNovelToHtml(adapter, { ...book, chapters }, fetchOptions)
+    fileName = result.fileName
+    saved = await saveNovelHtml(result.bytes, fileName)
+    bytes = result.bytes.length
+    chars = result.chars
+    exported = result.exported
+    failed = result.failed
+  }
+  else {
+    const result = await exportNovelToTxt(adapter, { ...book, chapters }, { ...fetchOptions, encoding })
+    fileName = sanitizeFileName(title) + '.txt'
+    saved = await saveNovelTxt(result.text, fileName, encoding)
+    bytes = result.bytes.length
+    chars = result.text.length
+    exported = result.exported
+    failed = result.failed
+  }
+  exportStore.addRecord({
+    site: item.site,
+    sourceName: adapter.name,
+    bookId: item.bookId,
+    title,
+    author: book.author || item.author || '',
+    kind: saved.kind,
+    format,
+    encoding: format === 'txt' ? encoding : undefined,
+    fileName,
+    savedPath: saved.savedPath,
+    bytes,
+    chars,
+    chapterTotal: chapters.length,
+    chapterExported: exported,
+    chapterFailed: failed,
+    note: saved.kind === 'h5' ? '已触发浏览器下载，文件在浏览器默认下载目录' : undefined,
+  })
+  return { ok: true }
+}
+
+/** 逐本批量导出（TXT / EPUB），每本一条导出记录，失败不中断整批。 */
+async function batchExport(items: BookshelfItem[], format: 'txt' | 'epub' | 'html', encoding: 'utf-8' | 'gbk' = 'utf-8'): Promise<void> {
+  if (shelfExporting.value) return
+  const controller = new AbortController()
+  shelfExportAbort = controller
+  shelfExporting.value = true
+  shelfExportDone.value = 0
+  const failedBooks: Array<{ title: string; error: string }> = []
+  try {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!
+      if (controller.signal.aborted) break
+      uni.showLoading({ title: `正在导出 ${i + 1}/${items.length}：${item.title}`, mask: true })
+      const r = await exportShelfBook(item, format, controller, encoding)
+      if (controller.signal.aborted) break
+      if (!r.ok) failedBooks.push({ title: item.title, error: r.error || '导出失败' })
+      shelfExportDone.value = i + 1
+    }
+    uni.hideLoading()
+    const okCount = shelfExportDone.value - failedBooks.length
+    if (controller.signal.aborted) {
+      uni.showToast({ title: '已取消', icon: 'none' })
+    }
+    else if (failedBooks.length) {
+      const first = failedBooks[0]!
+      uni.showModal({
+        title: '批量导出完成',
+        content: `成功 ${okCount} 本，失败 ${failedBooks.length} 本` + `\n如：《${first.title}》${first.error}`,
+        showCancel: false,
+      })
+    }
+    else {
+      uni.showToast({ title: `已导出 ${okCount} 本`, icon: 'success' })
+    }
+    exitShelfSelect()
+  }
+  catch (e: any) {
+    if (controller.signal.aborted) return
+    uni.hideLoading()
+    uni.showToast({ title: e?.message || '批量导出失败', icon: 'none' })
+  }
+  finally {
+    shelfExporting.value = false
+    if (shelfExportAbort === controller) shelfExportAbort = null
+    uni.hideLoading()
+  }
+}
+
 // HISTORY TAB
 // ═══════════════════════════════════════════════════════════
 
@@ -386,6 +614,10 @@ onLoad(() => {
   refreshCurrentRank()
   // 预加载分类首页
   loadCategory()
+})
+
+onUnmounted(() => {
+  shelfExportAbort?.abort()
 })
 
 // ─── 书源健康检测 ──────────────────────────────────────────
@@ -612,14 +844,29 @@ async function onRefreshHealth() {
     <!-- ═══ SHELF TAB ═══ -->
     <scroll-view v-show="currentTab === 'shelf'" scroll-y class="tab-content">
       <!-- Shelf actions -->
-      <view class="shelf-actions">
+      <view v-if="shelfSelecting" class="shelf-select-bar">
+        <view class="shelf-select-info">
+          <text class="shelf-select-count">已选 {{ shelfSelected.length }} 本</text>
+          <text class="shelf-select-cancel" @tap="exitShelfSelect">取消</text>
+        </view>
+        <view class="shelf-select-actions">
+          <view class="shelf-select-btn" @tap="selectAllShelf">全选</view>
+          <view class="shelf-select-btn" @tap="removeSelectedBooks">删除</view>
+          <view class="shelf-select-btn shelf-select-btn-primary" @tap="startBatchExport">导出</view>
+        </view>
+      </view>
+      <view v-else class="shelf-actions">
         <view class="shelf-action-btn" @tap="importBookshelf">
           <wd-icon name="upload" size="16px" color="var(--zy-accent)" />
           <text class="shelf-action-text">导入</text>
         </view>
         <view class="shelf-action-btn" @tap="exportBookshelf">
           <wd-icon name="download" size="16px" color="var(--zy-accent)" />
-          <text class="shelf-action-text">导出</text>
+          <text class="shelf-action-text">导出书架</text>
+        </view>
+        <view v-if="shelfList.length" class="shelf-action-btn" @tap="enterShelfSelect">
+          <wd-icon name="download" size="16px" color="var(--zy-accent)" />
+          <text class="shelf-action-text">批量导出</text>
         </view>
         <view class="shelf-action-btn" @tap="goToExportRecords">
           <wd-icon name="list" size="16px" color="var(--zy-accent)" />
@@ -633,7 +880,8 @@ async function onRefreshHealth() {
           v-for="item in shelfList"
           :key="item.id"
           class="shelf-item"
-          @tap="goToBookDetail(item)"
+          :class="{ 'shelf-item-selected': shelfSelecting && isShelfSelected(item) }"
+          @tap="shelfSelecting ? toggleShelfSelect(item) : goToBookDetail(item)"
           @longpress="removeBook(item)"
         >
           <view
@@ -643,6 +891,9 @@ async function onRefreshHealth() {
           />
           <view v-else class="shelf-cover shelf-cover-empty">
             <wd-icon name="read" size="32px" color="var(--zy-text-dim)" />
+          </view>
+          <view v-if="shelfSelecting" class="shelf-check" :class="{ checked: isShelfSelected(item) }">
+            <wd-icon v-if="isShelfSelected(item)" name="check" size="12px" color="#ffffff" />
           </view>
           <text class="shelf-title">{{ item.title }}</text>
           <text class="shelf-author">{{ item.author || '未知作者' }}</text>
@@ -1062,6 +1313,80 @@ async function onRefreshHealth() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Shelf batch select */
+.shelf-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 36rpx;
+}
+
+.shelf-select-info {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.shelf-select-count {
+  font-size: 24rpx;
+  color: var(--zy-text);
+  font-weight: 500;
+}
+
+.shelf-select-cancel {
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+}
+
+.shelf-select-actions {
+  display: flex;
+  gap: 16rpx;
+  align-items: center;
+}
+
+.shelf-select-btn {
+  padding: 8rpx 24rpx;
+  border: 1rpx solid var(--zy-border);
+  border-radius: 24rpx;
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+}
+
+.shelf-select-btn-primary {
+  border-color: var(--zy-accent);
+  color: var(--zy-accent);
+  background: rgba(var(--wot-color-theme-rgb), 0.08);
+}
+
+.shelf-item {
+  position: relative;
+}
+
+.shelf-item-selected .shelf-cover {
+  border: 4rpx solid var(--zy-accent);
+  box-sizing: border-box;
+}
+
+.shelf-check {
+  position: absolute;
+  top: 8rpx;
+  right: 8rpx;
+  z-index: 2;
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  border: 2rpx solid rgba(255, 255, 255, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shelf-check.checked {
+  background: var(--zy-accent);
+  border-color: var(--zy-accent);
 }
 
 /* History */

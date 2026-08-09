@@ -19,7 +19,8 @@ import {
   normalizeNovelKey, novelMergeKey,
   type NovelBook, type NovelSearchResult, type BookLookupHint,
   useNovelHistoryStore, useNovelBookshelfStore,
-  useNovelSettingStore, useNovelTts, type ReaderTheme, type TurnPageType, type NovelTtsEngineName,
+  useNovelSettingStore, useNovelTts, convertChinese, CHAR_SET_OPTIONS,
+  type ReaderTheme, type TurnPageType, type NovelTtsEngineName,
 } from '@zplayer/shared/novel'
 import { uniResolveCache } from '@/utils/novel-resolve-cache'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -400,6 +401,11 @@ function measureTextHeight(): Promise<void> {
 
 const isH5 = typeof window !== 'undefined' && typeof document !== 'undefined'
 
+/** 按阅读字符集设置转换正文（简体/繁体） */
+function toDisplayContent(raw: string): string {
+  return convertChinese(raw, settingStore.charSet)
+}
+
 function runPaginateDirect(content: string, title: string) {
   // Plan C：父组件同步 paginate，不走 renderjs。Plan A/B 三个方案都失败，
   // 渲染层回调链（renderjs -> $ownerInstance.callMethod -> emit -> parent）
@@ -513,8 +519,8 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
   const preloadedContent = cached?.content ?? null
 
   try {
-    const content = preloadedContent
-      ?? await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+    const content = toDisplayContent(preloadedContent
+      ?? await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url))
     chapterContent.value = content
     currentPageIndex.value = pageIndex
 
@@ -543,7 +549,7 @@ async function preloadAdjacentChapters() {
     if (!chapter) continue
 
     try {
-      const content = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+      const content = toDisplayContent(await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url))
       // On H5, paginate directly for preload too
       if (isH5) {
         const opts = bookOption.value
@@ -909,6 +915,13 @@ function rePaginateCurrentChapter() {
   })
 }
 
+// ─── 简繁切换：清空排版缓存并重新加载当前章节 ─────────────────
+watch(() => settingStore.charSet, () => {
+  if (!book.value || loadingChapter.value) return
+  chapterCache.clear()
+  loadChapter(currentChapterIndex.value, 0)
+})
+
 // ─── Listen for catalog page events ─────────────────────────
 
 onShow(() => {
@@ -1234,6 +1247,24 @@ onUnload(() => {
             }"
             @tap="setTurnType(t.value as TurnPageType)"
           >{{ t.label }}</text>
+        </view>
+      </view>
+
+      <!-- Character set -->
+      <view class="setting-row">
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">简繁</text>
+        <view class="turn-options">
+          <text
+            v-for="c in CHAR_SET_OPTIONS"
+            :key="c.value"
+            class="turn-option"
+            :class="{ active: settingStore.charSet === c.value }"
+            :style="{
+              color: settingStore.charSet === c.value ? currentTheme.bg : currentTheme.menuText,
+              backgroundColor: settingStore.charSet === c.value ? currentTheme.menuText : 'transparent',
+            }"
+            @tap="settingStore.charSet = c.value"
+          >{{ c.label }}</text>
         </view>
       </view>
     </view>

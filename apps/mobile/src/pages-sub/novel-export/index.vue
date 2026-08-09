@@ -6,7 +6,7 @@
  *   - 书名 / 来源 / 时间 / 文件名 / 保存路径 / 大小 / 章节成功失败
  *   - 支持复制路径、删除单条、清空全部
  */
-import { useNovelExportStore, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, formatNovelExportBytes } from '@zplayer/shared/novel'
+import { useNovelExportStore, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, NOVEL_EXPORT_FORMAT_LABELS, formatNovelExportBytes } from '@zplayer/shared/novel'
 import type { NovelExportRecord } from '@zplayer/shared/novel'
 
 definePage({
@@ -80,6 +80,7 @@ function goBack() {
           <view class="record-main">
             <view class="record-title-row">
               <text class="record-title">{{ record.title }}</text>
+              <text class="record-kind">{{ NOVEL_EXPORT_FORMAT_LABELS[record.format || 'txt'] }}{{ record.encoding === 'gbk' ? '(GBK)' : '' }}</text>
               <text class="record-kind">{{ NOVEL_EXPORT_KIND_LABELS[record.kind] }}</text>
             </view>
             <text class="record-meta">{{ record.sourceName }} 路 {{ novelFormatRecordTime(record.createdAt) }}</text>
@@ -104,7 +105,7 @@ function goBack() {
 
       <view v-else class="empty-area">
         <text class="empty-text">还没有导出记录</text>
-        <text class="empty-sub">在书籍详情页导出 TXT 后会记录在这里</text>
+        <text class="empty-sub">在书籍详情页导出 TXT / EPUB / HTML 后会记录在这里</text>
       </view>
     </view>
   </view>

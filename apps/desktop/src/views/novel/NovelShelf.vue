@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NButton, NModal, NInput, useMessage, useDialog } from 'naive-ui'
-import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, formatNovelExportBytes } from '@zplayer/shared/novel'
+import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, NOVEL_EXPORT_FORMAT_LABELS, formatNovelExportBytes } from '@zplayer/shared/novel'
 import type { NovelExportRecord } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -129,14 +129,14 @@ function doImport() {
           <n-button v-if="exportStore.count" size="tiny" quaternary type="error" @click="clearExports">清空</n-button>
         </div>
         <div v-if="!exportStore.sortedRecords.length" class="export-empty">
-          <n-empty description="还没有导出记录，去书籍详情页导出 TXT" />
+          <n-empty description="还没有导出记录，去书籍详情页导出 TXT / EPUB / HTML" />
         </div>
         <div v-else class="export-list">
           <div v-for="record in exportStore.sortedRecords" :key="record.id" class="export-item">
             <div class="export-item-main">
               <div class="export-item-title-row">
                 <span class="export-item-title">{{ record.title }}</span>
-                <span class="export-kind">{{ NOVEL_EXPORT_KIND_LABELS[record.kind] }}</span>
+                <span class="export-kind">{{ NOVEL_EXPORT_FORMAT_LABELS[record.format || 'txt'] }}{{ record.encoding === 'gbk' ? '(GBK)' : '' }} · {{ NOVEL_EXPORT_KIND_LABELS[record.kind] }}</span>
               </div>
               <div class="export-item-meta">{{ record.sourceName }} · {{ novelFormatRecordTime(record.createdAt) }}</div>
               <div class="export-item-file">{{ record.fileName }}（{{ formatNovelExportBytes(record.bytes) }}）· 成功 {{ record.chapterExported }}/{{ record.chapterTotal }}{{ record.chapterFailed ? '，失败 ' + record.chapterFailed : '' }}</div>

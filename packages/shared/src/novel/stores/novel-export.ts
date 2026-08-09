@@ -1,5 +1,5 @@
 /**
- * 小说 TXT 导出记录 Store（参考视频缓存 video-cache 的持久化列表模式）
+ * 小说导出记录 Store（TXT / EPUB，参考视频缓存 video-cache 的持久化列表模式）
  *
  * 每次导出成功后写入一条记录，包含：文件名、保存位置（APP 文档目录 / 桌面绝对路径 / H5 浏览器下载）、
  * 文件大小、章节成功/失败数、来源与时间。用户可在「导出记录」页查看/复制路径/删除。
@@ -9,6 +9,12 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 
 export type NovelExportKind = 'h5' | 'app' | 'desktop'
+
+/** 导出文件格式：txt = 纯文本；epub = EPUB 电子书；html = 单文件网页（so-novel 三格式之一） */
+export type NovelExportFormat = 'txt' | 'epub' | 'html'
+
+/** TXT 导出编码（so-novel #231，兼容旧设备阅读器） */
+export type NovelExportEncoding = 'utf-8' | 'gbk'
 
 export interface NovelExportRecord {
   id: string
@@ -21,13 +27,17 @@ export interface NovelExportRecord {
   author?: string
   /** 导出落点：h5 = 浏览器下载；app = App 文档目录；desktop = 桌面另存为 */
   kind: NovelExportKind
-  /** 文件名（含 .txt） */
+  /** 导出文件格式（旧记录无此字段，视为 txt） */
+  format?: NovelExportFormat
+  /** TXT 导出编码（仅 format=txt 有意义；旧记录视为 utf-8） */
+  encoding?: NovelExportEncoding
+  /** 文件名（含扩展名，如 .txt / .epub） */
   fileName: string
   /** 保存路径：APP 为 _doc/novels/...，desktop 为绝对路径，H5 为空 */
   savedPath?: string
-  /** TXT 文本 UTF-8 字节数 */
+  /** 文件大小字节数（TXT 为 UTF-8 文本字节，EPUB 为 zip 文件字节） */
   bytes: number
-  /** TXT 字符数 */
+  /** 导出正文字符数（TXT / EPUB 通用） */
   chars: number
   chapterTotal: number
   chapterExported: number
@@ -39,6 +49,13 @@ export interface NovelExportRecord {
 
 /** 最多保留的记录数，超出自动丢弃最旧 */
 export const NOVEL_EXPORT_MAX_RECORDS = 100
+
+/** 导出格式显示名（mobile / desktop 共用） */
+export const NOVEL_EXPORT_FORMAT_LABELS: Record<NovelExportFormat, string> = {
+  txt: 'TXT',
+  epub: 'EPUB',
+  html: 'HTML',
+}
 
 export const useNovelExportStore = defineStore('novel-export', () => {
   const records = ref<NovelExportRecord[]>([])

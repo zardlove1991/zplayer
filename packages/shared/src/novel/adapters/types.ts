@@ -34,6 +34,10 @@ export interface NovelBook {
   description?: string
   coverUrl?: string
   tags?: string[]
+  /** 最新章节名（可选，部分规则源解析详情页提供） */
+  latestChapter?: string
+  /** 最新章节链接（可选，规则源 latestChapterUrl 解析 href） */
+  latestChapterUrl?: string
   sourceUrl?: string
   chapters: NovelChapter[]
   /**

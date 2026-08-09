@@ -19,6 +19,10 @@ declare global {
     // WebDAV 同步配置持久化（userData 文件，清缓存不丢）
     getWebDAVConfig: () => Promise<Record<string, any> | null>
     setWebDAVConfig: (config: Record<string, any>) => Promise<void>
+    // 小说导出 TXT（保存对话框 + 写文件）
+    saveNovelTxt: (opts: { defaultName?: string; text: string; encoding?: 'utf-8' | 'gbk'; base64?: string }) => Promise<{ canceled: boolean; filePath?: string }>
+    saveNovelHtml: (opts: { defaultName?: string; base64: string }) => Promise<{ canceled: boolean; filePath?: string }>
+    saveNovelEpub: (opts: { defaultName?: string; base64: string }) => Promise<{ canceled: boolean; filePath?: string }>
     // AI SSE 流式请求（主进程 Node fetch 转发）
     streamFetch: (
       options: { url: string; method: string; headers: Record<string, string>; body?: string; timeout?: number },

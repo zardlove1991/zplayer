@@ -283,10 +283,10 @@ function onHealthDotClick(siteId: string) {
 </template>
 
 <style scoped>
-.page { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 24px 32px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; flex-shrink: 0; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
-.rank-tabs { display: flex; gap: 6px; margin-bottom: 20px; flex-shrink: 0; }
+.page { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-shrink: 0; }
+.page-title { font-family: var(--font-display); font-size: 20px; font-weight: 800; color: var(--text-primary); }
+.rank-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-shrink: 0; }
 .rank-tab {
   padding: 6px 16px; border-radius: 999px; font-size: 13px;
   background: var(--bg-elevated); color: var(--text-secondary);
@@ -294,7 +294,7 @@ function onHealthDotClick(siteId: string) {
 }
 .rank-tab:hover { color: var(--text-primary); border-color: var(--accent); }
 .rank-tab--active { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
-.book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; }
+.book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
 .book-item { position: relative; }
 .book-rank {
   position: absolute; top: -6px; left: -6px; z-index: 1;
@@ -312,11 +312,11 @@ function onHealthDotClick(siteId: string) {
 .page-actions { display: flex; align-items: center; gap: 12px; }
 .scroll-area { flex: 1; min-height: 0; overflow-y: auto; }
 .nv-scroll-area { flex: 1; min-height: 0; }
-.loading-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; padding: 18px 0 8px; }
+.loading-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; padding: 12px 0 8px; }
 </style>
 
 <style scoped>
-.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; flex-shrink: 0; }
+.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; flex-shrink: 0; }
 .source-health-pill {
   display: flex; align-items: center; gap: 6px;
   padding: 4px 12px; border-radius: 999px;

@@ -6,9 +6,9 @@
  *   - auto fallback：首次 openChapter 调 lookupBook(site, bookId, hint)，切换后更新内部 ref
  *   - 用户主动换源：调 getNovelBookDetail（不走 fallback）+ historyStore.migrateRecord
  */
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, watch } from 'vue'
 import {
-  getNovelChapterContent, getNovelChapterPage, lookupBook, getNovelBookDetail, preloadNovelAllChapters, splitParagraphs,
+  getNovelChapterContent, getNovelChapterPage, lookupBook, getNovelBookDetail, preloadNovelAllChapters, splitParagraphs, convertChinese,
   useNovelHistoryStore, useNovelSettingStore,
   type NovelBook, type NovelChapter, type BookLookupHint,
 } from '@zplayer/shared/novel'
@@ -38,6 +38,11 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
   const loadingMore = ref(false)
 
   const container = ref<HTMLElement | null>(null)
+
+  /** 按阅读字符集设置转换正文（简体/繁体） */
+  function toDisplayContent(raw: string): string {
+    return convertChinese(raw, settingStore.charSet)
+  }
 
   async function openChapter(chapterId: string, scrollTop = 0) {
     loading.value = true
@@ -78,11 +83,11 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       const chapterUrl = chapter.value.url
       const firstPage = chapterUrl ? await getNovelChapterPage(currentSite.value, chapterUrl, 1) : null
       if (firstPage) {
-        content.value = firstPage.content
+        content.value = toDisplayContent(firstPage.content)
         chapterTotalPages.value = firstPage.totalPages
       }
       else {
-        content.value = await getNovelChapterContent(currentSite.value, currentBookId.value, chapterId, chapterUrl)
+        content.value = toDisplayContent(await getNovelChapterContent(currentSite.value, currentBookId.value, chapterId, chapterUrl))
       }
       // 使用原路由 key 写 store
       historyStore.upsert({
@@ -142,7 +147,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       const next = loadedPages.value + 1
       const page = await getNovelChapterPage(currentSite.value, chapter.value.url, next)
       if (page?.content) {
-        content.value = content.value ? `${content.value}\n${page.content}` : page.content
+        content.value = content.value ? `${content.value}\n${toDisplayContent(page.content)}` : toDisplayContent(page.content)
         loadedPages.value = next
       }
     }
@@ -182,6 +187,13 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
     currentBookId.value = newBookId
     book.value = { ...newBook, chapters }
   }
+
+  // 简繁切换：重新加载当前章节（openChapter 会从 history 恢复滚动位置）
+  watch(() => settingStore.charSet, () => {
+    if (book.value && chapter.value && !loading.value) {
+      openChapter(chapter.value.id)
+    }
+  })
 
   /** 调用方在换源后同步内部变量（如果需要直接改而不走 switchSource） */
   function updateSource(newSite: string, newBookId: string) {

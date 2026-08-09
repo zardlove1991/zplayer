@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { exportNovelToTxt, sanitizeFileName, utf8ByteLength } from './novel-txt-export'
+import { exportNovelToTxt, sanitizeFileName, utf8ByteLength, encodeNovelText, encodeUtf8 } from './novel-txt-export'
 import type { INovelAdapter, NovelBook, NovelChapter } from '../adapters/types'
 
 function makeChapter(id: string, title: string, content: string): NovelChapter {
@@ -226,6 +226,58 @@ describe('sanitizeFileName', () => {
   })
   it('保留中文与 emoji，去掉非法字符', () => {
     expect(sanitizeFileName('测试:第1章?📖')).toBe('测试第1章📖')
+  })
+})
+
+describe('encodeNovelText', () => {
+  it('utf-8 编码与 encodeUtf8 一致', () => {
+    const samples = ['hello world', '中文测试', '混合 mixed 123', 'emoji 🎉📚 测试']
+    for (const t of samples) {
+      expect(Array.from(encodeNovelText(t, 'utf-8'))).toEqual(Array.from(encodeUtf8(t)))
+    }
+  })
+
+  it('gbk 中文按双字节编码，ASCII 单字节', () => {
+    const bytes = encodeNovelText('中文abc', 'gbk')
+    // 中文 GBK 双字节（首字节 0x81-0xfe），ASCII 单字节
+    expect(bytes.length).toBe(4 + 3)
+    expect(bytes[0]).toBeGreaterThan(0x80)
+    expect(bytes[1]).toBeGreaterThan(0x3f)
+    expect(bytes[4]).toBe(0x61)
+  })
+
+  it('gbk 换行保留 0x0a，无法表示字符替换为 ?', () => {
+    const bytes = encodeNovelText('a\nb', 'gbk')
+    expect(Array.from(bytes)).toEqual([0x61, 0x0a, 0x62])
+    // emoji 不在 GBK 中 → 0x3f
+    const withEmoji = encodeNovelText('a🎉b', 'gbk')
+    expect(Array.from(withEmoji)).toEqual([0x61, 0x3f, 0x62])
+  })
+
+  it('gbk 编码结果可被 TextDecoder(gbk) 还原', () => {
+    const dec = new TextDecoder('gbk')
+    const text = '第一章 风起于青萍之末，测试 GBK 编码。'
+    const bytes = encodeNovelText(text, 'gbk')
+    expect(dec.decode(bytes)).toBe(text)
+  })
+})
+
+describe('exportNovelToTxt encoding', () => {
+  it('返回 bytes 与 encoding，默认 utf-8', async () => {
+    const adapter = makeAdapter({ c1: '正文一', c2: '正文二', c3: '正文三' })
+    const res = await exportNovelToTxt(adapter, book)
+    expect(res.encoding).toBe('utf-8')
+    expect(res.bytes).toBeInstanceOf(Uint8Array)
+    expect(res.bytes.length).toBe(utf8ByteLength(res.text))
+  })
+
+  it('gbk 时 bytes 为 GBK 字节数', async () => {
+    const adapter = makeAdapter({ c1: '正文一', c2: '正文二', c3: '正文三' })
+    const res = await exportNovelToTxt(adapter, book, { encoding: 'gbk' })
+    expect(res.encoding).toBe('gbk')
+    const dec = new TextDecoder('gbk')
+    // 导出的完整文本（含头部信息）可被 GBK 解码还原
+    expect(dec.decode(res.bytes)).toBe(res.text)
   })
 })
 

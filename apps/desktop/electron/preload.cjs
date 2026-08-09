@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getWebDAVConfig: () => ipcRenderer.invoke('zplayer:webdav-config:get'),
   setWebDAVConfig: (config) => ipcRenderer.invoke('zplayer:webdav-config:set', config),
 
+  // 小说导出 TXT（主进程 showSaveDialog + 写文件）
+  saveNovelTxt: (opts) => ipcRenderer.invoke('zplayer-novel:save-txt', opts),
+  saveNovelHtml: (opts) => ipcRenderer.invoke('zplayer-novel:save-html', opts),
+  saveNovelEpub: (opts) => ipcRenderer.invoke('zplayer-novel:save-epub', opts),
+
   // AI SSE 流式请求（主进程 Node fetch 转发，chunk 事件增量回传渲染层）
   streamFetch: (options, callbacks) => {
     const requestId = Math.random().toString(36).slice(2)

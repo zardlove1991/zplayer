@@ -79,6 +79,24 @@ function createWindow() {
   })
 }
 
+// 确保主窗口存在且页面加载完成（桌面宠物复用主窗口搜索 / 路由时使用）
+function ensureMainWindow() {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 15000)
+    const done = () => {
+      clearTimeout(timer)
+      resolve(mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (!mainWindow.webContents.isLoading()) { done(); return }
+      mainWindow.webContents.once('did-finish-load', done)
+      return
+    }
+    createWindow()
+    mainWindow.webContents.once('did-finish-load', done)
+  })
+}
+
 // ========== CORS 绕过 ==========
 // H5 端用 Vite /__proxy/ 中间件绕 CORS；桌面端 Chromium 同样有 CORS 限制，
 // 用 session.webRequest 给所有响应注入 Access-Control-Allow-Origin，
@@ -815,7 +833,21 @@ ipcMain.handle('wallpaper-download', async (event, opts) => {
 // ========== IPC：小说导出 TXT ==========
 // 渲染层抓完全本后经此保存：主进程弹「另存为」对话框并写 UTF-8（带 BOM，Windows 记事本不乱码）。
 ipcMain.handle('zplayer-novel:save-txt', async (_event, opts) => {
-  const { defaultName = 'novel.txt', text } = opts || {}
+  const { defaultName = 'novel.txt', text, encoding = 'utf-8', base64 } = opts || {}
+  if (encoding === 'gbk') {
+    // GBK 由渲染层 encodeNovelText 生成字节（Base64），主进程直接写二进制，不能带 UTF-8 BOM
+    if (typeof base64 !== 'string' || !base64) throw new Error('缺少导出数据')
+    const buf = Buffer.from(base64, 'base64')
+    if (!buf.length) throw new Error('导出数据为空')
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: '导出小说为 TXT(GBK)',
+      defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.txt$/i, '')) + '.txt'),
+      filters: [{ name: 'TXT 文本', extensions: ['txt'] }],
+    })
+    if (canceled || !filePath) return { canceled: true }
+    await fsp.writeFile(filePath, buf)
+    return { canceled: false, filePath }
+  }
   if (typeof text !== 'string' || !text) throw new Error('缺少导出文本')
 
   const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
@@ -826,6 +858,44 @@ ipcMain.handle('zplayer-novel:save-txt', async (_event, opts) => {
   if (canceled || !filePath) return { canceled: true }
 
   await fsp.writeFile(filePath, '\ufeff' + text, 'utf8')
+  return { canceled: false, filePath }
+})
+// ========== IPC：小说导出 EPUB ==========
+// 渲染层抓完正文生成 EPUB（stored zip）后以 Base64 传主进程，另存为对话框 + 写二进制。
+ipcMain.handle('zplayer-novel:save-epub', async (_event, opts) => {
+  const { defaultName = 'novel.epub', base64 } = opts || {}
+  if (typeof base64 !== 'string' || !base64) throw new Error('缺少导出数据')
+  const buf = Buffer.from(base64, 'base64')
+  if (!buf.length) throw new Error('导出数据为空')
+
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: '导出小说为 EPUB',
+    defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.epub$/i, '')) + '.epub'),
+    filters: [{ name: 'EPUB 电子书', extensions: ['epub'] }],
+  })
+  if (canceled || !filePath) return { canceled: true }
+
+  await fsp.writeFile(filePath, buf)
+  return { canceled: false, filePath }
+})
+
+
+// ========== IPC：小说导出 HTML ==========
+// so-novel 三格式之一：单文件网页，走 EPUB 同款二进制通道（Base64 传主进程写盘）。
+ipcMain.handle('zplayer-novel:save-html', async (_event, opts) => {
+  const { defaultName = 'novel.html', base64 } = opts || {}
+  if (typeof base64 !== 'string' || !base64) throw new Error('缺少导出数据')
+  const buf = Buffer.from(base64, 'base64')
+  if (!buf.length) throw new Error('导出数据为空')
+
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: '导出小说为 HTML',
+    defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.html$/i, '')) + '.html'),
+    filters: [{ name: 'HTML 网页', extensions: ['html'] }],
+  })
+  if (canceled || !filePath) return { canceled: true }
+
+  await fsp.writeFile(filePath, buf)
   return { canceled: false, filePath }
 })
 
@@ -1090,13 +1160,145 @@ ipcMain.handle('pet-window:move-by', (_event, delta) => {
   petWindow.setPosition(x + Math.round((delta && delta.dx) || 0), y + Math.round((delta && delta.dy) || 0))
   savePetState()
 })
-ipcMain.handle('pet-window:open-main', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show()
-    mainWindow.focus()
+ipcMain.handle('pet-window:open-main', async () => {
+  const win = await ensureMainWindow()
+  if (win) {
+    win.show()
+    win.focus()
   }
-  else {
-    createWindow()
+})
+
+// 桌面宠物桥：在 mainWindow 渲染进程执行 window.__petBridge（搜索 / 打开详情）
+ipcMain.handle('pet-window:search-movie', async (_event, keyword) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return []
+    const kw = String(keyword || '').trim()
+    if (!kw) return []
+    const js = 'window.__petBridge ? window.__petBridge.searchMovie(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
+    const result = await win.webContents.executeJavaScript(js, true)
+    if (result && result.__error) return []
+    return Array.isArray(result) ? result : []
+  }
+  catch (err) {
+    console.warn('[main] pet search-movie failed:', err)
+    return []
+  }
+})
+ipcMain.handle('pet-window:open-detail', async (_event, payload) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return
+    win.show()
+    win.focus()
+    const id = payload && (payload.id || payload)
+    if (!id) return
+    await win.webContents.executeJavaScript(
+      'window.__petBridge ? window.__petBridge.openDetail(' + JSON.stringify(String(id)) + ') : null',
+      true,
+    )
+  }
+  catch (err) {
+    console.warn('[main] pet open-detail failed:', err)
+  }
+})
+
+// 桌面宠物桥：在主窗口渲染进程执行 window.__petBridge（小说 / 漫画 / 音乐搜索 + 详情跳转 + 直接播放）
+ipcMain.handle('pet-window:search-novel', async (_event, keyword) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return []
+    const kw = String(keyword || '').trim()
+    if (!kw) return []
+    const js = 'window.__petBridge ? window.__petBridge.searchNovel(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
+    const result = await win.webContents.executeJavaScript(js, true)
+    if (result && result.__error) return []
+    return Array.isArray(result) ? result : []
+  }
+  catch (err) {
+    console.warn('[main] pet search-novel failed:', err)
+    return []
+  }
+})
+ipcMain.handle('pet-window:search-comic', async (_event, keyword) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return []
+    const kw = String(keyword || '').trim()
+    if (!kw) return []
+    const js = 'window.__petBridge ? window.__petBridge.searchComic(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
+    const result = await win.webContents.executeJavaScript(js, true)
+    if (result && result.__error) return []
+    return Array.isArray(result) ? result : []
+  }
+  catch (err) {
+    console.warn('[main] pet search-comic failed:', err)
+    return []
+  }
+})
+ipcMain.handle('pet-window:search-music', async (_event, keyword) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return []
+    const kw = String(keyword || '').trim()
+    if (!kw) return []
+    const js = 'window.__petBridge ? window.__petBridge.searchMusic(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
+    const result = await win.webContents.executeJavaScript(js, true)
+    if (result && result.__error) return []
+    return Array.isArray(result) ? result : []
+  }
+  catch (err) {
+    console.warn('[main] pet search-music failed:', err)
+    return []
+  }
+})
+ipcMain.handle('pet-window:open-novel-detail', async (_event, payload) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return
+    win.show()
+    win.focus()
+    if (!payload || !payload.site || !payload.bookId) return
+    await win.webContents.executeJavaScript(
+      'window.__petBridge ? window.__petBridge.openNovelDetail(' + JSON.stringify(payload) + ') : null',
+      true,
+    )
+  }
+  catch (err) {
+    console.warn('[main] pet open-novel-detail failed:', err)
+  }
+})
+ipcMain.handle('pet-window:open-comic-detail', async (_event, payload) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return
+    win.show()
+    win.focus()
+    if (!payload || !payload.site || !payload.bookId) return
+    await win.webContents.executeJavaScript(
+      'window.__petBridge ? window.__petBridge.openComicDetail(' + JSON.stringify(payload) + ') : null',
+      true,
+    )
+  }
+  catch (err) {
+    console.warn('[main] pet open-comic-detail failed:', err)
+  }
+})
+ipcMain.handle('pet-window:play-music', async (_event, song) => {
+  try {
+    const win = await ensureMainWindow()
+    if (!win) return false
+    win.show()
+    win.focus()
+    if (!song || !song.id) return false
+    const js = 'window.__petBridge ? window.__petBridge.playMusic(' + JSON.stringify(song) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
+    const result = await win.webContents.executeJavaScript(js, true)
+    if (result && result.__error) return false
+    return result === true
+  }
+  catch (err) {
+    console.warn('[main] pet play-music failed:', err)
+    return false
   }
 })
 ipcMain.handle('app:quit', () => app.quit())

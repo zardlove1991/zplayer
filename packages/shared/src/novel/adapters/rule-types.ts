@@ -67,6 +67,8 @@ export interface CatalogRule {
       image?: SelectorRule
       categories?: SelectorRule
       latestChapter?: SelectorRule
+      /** 最新章链接（so-novel book.latestChapterUrl），取 href 属性 */
+      latestChapterUrl?: SelectorRule
       latestUpdateTime?: SelectorRule
       description?: SelectorRule
     }

@@ -7,7 +7,9 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import type { ChineseCharSet } from '../utils/chinese-convert'
 
+export type { ChineseCharSet } from '../utils/chinese-convert'
 export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'green'
 export type TurnPageType = 'cover' | 'transition' | 'none'
 export type NovelTtsEngineName = 'web-speech' | 'edge'
@@ -22,6 +24,12 @@ export const READER_THEMES: Array<{ value: ReaderTheme, label: string }> = [
 export const FONT_SIZE_OPTIONS = [14, 16, 18, 20, 22, 24, 28, 32]
 export const LINE_HEIGHT_OPTIONS = [1.5, 1.6, 1.8, 2.0, 2.2, 2.4]
 
+/** 阅读字符集选项：简体 / 繁体 */
+export const CHAR_SET_OPTIONS: Array<{ value: ChineseCharSet, label: string }> = [
+  { value: 'simp', label: '简体' },
+  { value: 'trad', label: '繁体' },
+]
+
 export const useNovelSettingStore = defineStore('novel-setting', () => {
   // Reader display
   const fontSize = ref(18)
@@ -29,6 +37,8 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
   // 默认夜间模式：与 app 深色基调一致（#0c0e12），阅读时不与整体风格割裂
   const readerTheme = ref<ReaderTheme>('dark')
   const turnPageType = ref<TurnPageType>('cover')
+  // 阅读字符集：simp 简体 / trad 繁体（渲染正文时实时转换）
+  const charSet = ref<ChineseCharSet>('simp')
 
   // Behavior
   const autoLoadNext = ref(true)
@@ -44,12 +54,14 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
   const currentFontSizeLabel = computed(() => `${fontSize.value}px`)
   const currentLineHeightLabel = computed(() => `${lineHeight.value.toFixed(1)}`)
   const currentThemeLabel = computed(() => READER_THEMES.find(t => t.value === readerTheme.value)?.label || '默认')
+  const currentCharSetLabel = computed(() => CHAR_SET_OPTIONS.find(o => o.value === charSet.value)?.label || '简体')
 
   return {
     fontSize,
     lineHeight,
     readerTheme,
     turnPageType,
+    charSet,
     autoLoadNext,
     ttsRate,
     ttsVoiceId,
@@ -58,6 +70,7 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
     currentFontSizeLabel,
     currentLineHeightLabel,
     currentThemeLabel,
+    currentCharSetLabel,
   }
 }, {
   persist: true,

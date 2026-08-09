@@ -268,7 +268,12 @@ export function convertSoNovelRule(input: SoNovelRule): NovelSourceRule {
       else info.categories = { selector: META.category }
       if (b.latestChapter) info.latestChapter = toSelector(b.latestChapter)
       else info.latestChapter = { selector: META.latestChapter }
-      if (b.lastUpdateTime) info.latestUpdateTime = toSelector(b.lastUpdateTime)
+      // so-novel book.latestChapterUrl 单独声明最新章链接（通常为 @href）；若未声明，
+      // 且 latestChapter 本身带 @href，则复用同一选择器取链接
+      const latestChapterUrlSel = toSelector(b.latestChapterUrl) || (b.latestChapter?.includes('@href') ? toSelector(b.latestChapter) : undefined)
+      if (latestChapterUrlSel) {
+        info.latestChapterUrl = { ...latestChapterUrlSel, type: 'element', attr: 'href', subPath: true }
+      }
       else info.latestUpdateTime = { selector: META.lastUpdateTime }
       if (b.coverUrl) {
         const cover = toSelector(b.coverUrl)!

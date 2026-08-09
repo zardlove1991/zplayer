@@ -130,6 +130,11 @@ export class RuleBasedAdapter implements INovelAdapter {
     let coverUrl = root && info.image ? this.extractMetaOrEl(root, info.image) : ''
     if (coverUrl && !coverUrl.startsWith('http')) coverUrl = `${this.rule.origin}${coverUrl}`
 
+    // 最新章：文本取标题，latestChapterUrl 取 href 并统一拼成绝对 URL
+    const latestChapter = root && info.latestChapter ? this.extractMetaOrEl(root, info.latestChapter) : ''
+    let latestChapterUrl = root && info.latestChapterUrl ? this.extractMetaOrEl(root, info.latestChapterUrl) : ''
+    if (latestChapterUrl) latestChapterUrl = this.resolvePath(latestChapterUrl)
+
     return {
       site: this.key,
       bookId,
@@ -141,6 +146,8 @@ export class RuleBasedAdapter implements INovelAdapter {
       coverUrl,
       tags: root && info.categories ? [this.extractMetaOrEl(root, info.categories)].filter(Boolean) : [],
       sourceUrl: infoUrl || tocUrl,
+      latestChapter: latestChapter || undefined,
+      latestChapterUrl: latestChapterUrl || undefined,
       chapters,
     }
   }

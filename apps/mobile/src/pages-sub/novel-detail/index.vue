@@ -14,10 +14,10 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter, exportNovelToTxt, sanitizeFileName, utf8ByteLength } from '@zplayer/shared/novel'
+import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName } from '@zplayer/shared/novel'
 import type { NovelBook, NovelSearchResult, BookLookupHint } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
-import { saveNovelTxt } from '@/utils/novel-export'
+import { saveNovelTxt, saveNovelEpub, saveNovelHtml, type NovelTxtSaveResult } from '@/utils/novel-export'
 import { useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -39,6 +39,15 @@ const book = ref<NovelBook | null>(null)
 const loading = ref(true)
 const expanded = ref(false)
 const exporting = ref(false)
+/** 导出格式选择 sheet */
+const showExportSheet = ref(false)
+/** 导出选项（TXT 支持 UTF-8 / GBK，GBK 兼容旧设备阅读器，参考 so-novel #231） */
+const exportActions: Array<{ name: string; format: 'txt' | 'epub' | 'html'; encoding?: 'utf-8' | 'gbk' }> = [
+  { name: 'TXT 纯文本', format: 'txt', encoding: 'utf-8' },
+  { name: 'TXT(GBK)', format: 'txt', encoding: 'gbk' },
+  { name: 'EPUB 电子书', format: 'epub' },
+  { name: 'HTML 网页', format: 'html' },
+]
 /** 导出进行中的 AbortController；页面卸载时中止，避免离开后仍在后台抓正文 */
 let exportAbort: AbortController | null = null
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
@@ -273,6 +282,21 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
 
 async function exportNovel() {
   if (exporting.value || !book.value) return
+  if (!getNovelAdapter(site.value)?.getChapterContent) {
+    uni.showToast({ title: '当前源不支持导出正文', icon: 'none' })
+    return
+  }
+  showExportSheet.value = true
+}
+
+function onExportSelect({ index }: { index: number }) {
+  showExportSheet.value = false
+  const act = exportActions[index]
+  if (act) exportNovelAs(act.format, act.encoding)
+}
+
+async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' | 'gbk' = 'utf-8') {
+  if (exporting.value || !book.value) return
   const adapter = getNovelAdapter(site.value)
   if (!adapter?.getChapterContent) {
     uni.showToast({ title: '当前源不支持导出正文', icon: 'none' })
@@ -302,50 +326,86 @@ async function exportNovel() {
       uni.showToast({ title: '该书暂无章节可导出', icon: 'none' })
       return
     }
-    uni.showLoading({ title: '正在导出 0/' + chapters.length, mask: true })
-    const result = await exportNovelToTxt(adapter, { ...b, chapters }, {
+    const fetchOptions = {
       concurrency: 3,
       signal: controller.signal,
-      onProgress: (done, total) => {
+      onProgress: (done: number, total: number) => {
         const now = Date.now()
         // 节流：500ms 内最多刷新一次；最后一章强制刷新，保证进度到位
         if (now - lastProgressAt < 500 && done < total) return
         lastProgressAt = now
         uni.showLoading({ title: '正在导出 ' + done + '/' + total, mask: true })
       },
-    })
-    uni.hideLoading()
-    const title = displayBook.value?.title || b.title || 'novel'
-    const fileName = sanitizeFileName(title) + '.txt'
-    const saved = await saveNovelTxt(result.text, fileName)
-    // 写导出记录（参考视频缓存：用户可在「导出记录」页查看/复制路径/删除）
-    exportStore.addRecord({
+    }
+    uni.showLoading({ title: '正在导出 0/' + chapters.length, mask: true })
+    const title = displayBook.value?.title || b.title || '未知书名'
+    const recordBase = {
       site: site.value,
       sourceName: getNovelAdapter(site.value)?.name || site.value,
       bookId: bookId.value,
-      title: displayBook.value?.title || b.title || '未知书名',
+      title,
       author: displayBook.value?.author || b.author || '',
+      chapterTotal: chapters.length,
+    }
+    let fileName: string
+    let saved: NovelTxtSaveResult
+    let bytes: number
+    let chars: number
+    let exported: number
+    let failed: number
+    if (format === 'epub') {
+      const result = await exportNovelToEpub(adapter, { ...b, chapters }, fetchOptions)
+      fileName = result.fileName
+      saved = await saveNovelEpub(result.bytes, fileName)
+      bytes = result.bytes.length
+      chars = result.chars
+      exported = result.exported
+      failed = result.failed
+    }
+    else if (format === 'html') {
+      const result = await exportNovelToHtml(adapter, { ...b, chapters }, fetchOptions)
+      fileName = result.fileName
+      saved = await saveNovelHtml(result.bytes, fileName)
+      bytes = result.bytes.length
+      chars = result.chars
+      exported = result.exported
+      failed = result.failed
+    }
+    else {
+      const result = await exportNovelToTxt(adapter, { ...b, chapters }, { ...fetchOptions, encoding })
+      fileName = sanitizeFileName(title) + '.txt'
+      saved = await saveNovelTxt(result.text, fileName, encoding)
+      bytes = result.bytes.length
+      chars = result.text.length
+      exported = result.exported
+      failed = result.failed
+    }
+    uni.hideLoading()
+    // 写导出记录（参考视频缓存：用户可在「导出记录」页查看/复制路径/删除）
+    exportStore.addRecord({
+      ...recordBase,
       kind: saved.kind,
+      format,
+      encoding: format === 'txt' ? encoding : undefined,
       fileName,
       savedPath: saved.savedPath,
-      bytes: utf8ByteLength(result.text),
-      chars: result.text.length,
-      chapterTotal: chapters.length,
-      chapterExported: result.exported,
-      chapterFailed: result.failed,
+      bytes,
+      chars,
+      chapterExported: exported,
+      chapterFailed: failed,
       note: saved.kind === 'h5' ? '已触发浏览器下载，文件在浏览器默认下载目录' : undefined,
     })
     if (saved.kind === 'app') {
       uni.showModal({
         title: '导出完成',
         content: '已保存到 App 文档目录 novels/' + fileName
-          + (result.failed ? '\n（' + result.failed + ' 章抓取失败）' : ''),
+          + (failed ? '\n（' + failed + ' 章抓取失败）' : ''),
         showCancel: false,
       })
     }
     else {
       uni.showToast({
-        title: result.failed ? '导出完成，' + result.failed + ' 章失败' : '导出完成',
+        title: failed ? '导出完成，' + failed + ' 章失败' : '导出完成',
         icon: 'success',
       })
     }
@@ -361,7 +421,6 @@ async function exportNovel() {
     uni.hideLoading()
   }
 }
-
 function openCatalog() {
   if (!book.value) return
   uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
@@ -560,7 +619,7 @@ onUnload(() => {
           <text :class="isBookmarked ? 'action-fav-active' : ''">{{ isBookmarked ? '已收藏' : '加入书架' }}</text>
         </view>
         <view class="action-btn action-secondary" @tap="exportNovel">
-          <text>{{ exporting ? '导出中…' : '导出TXT' }}</text>
+          <text>{{ exporting ? '导出中…' : '导出' }}</text>
         </view>
         <view class="action-btn action-primary" @tap="startReading()">
           <text>{{ continueText }}</text>
@@ -574,6 +633,15 @@ onUnload(() => {
         title="切换阅读来源"
         cancel-text="取消"
         @select="onSourceSelect"
+      />
+
+      <!-- 导出格式选择 -->
+      <wd-action-sheet
+        v-model="showExportSheet"
+        :actions="exportActions.map(a => ({ name: a.name, color: 'var(--zy-text)' }))"
+        title="选择导出格式"
+        cancel-text="取消"
+        @select="onExportSelect"
       />
     </template>
 

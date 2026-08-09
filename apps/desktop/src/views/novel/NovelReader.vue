@@ -8,7 +8,7 @@ import {
   HeadsetOutline,
 } from '@vicons/ionicons5'
 import {
-  useNovelBookmarkStore, useNovelSettingStore, READER_THEMES, FONT_SIZE_OPTIONS, LINE_HEIGHT_OPTIONS,
+  useNovelBookmarkStore, useNovelSettingStore, READER_THEMES, FONT_SIZE_OPTIONS, LINE_HEIGHT_OPTIONS, CHAR_SET_OPTIONS,
   useNovelTtsGlobal,
   type BookLookupHint,
 } from '@zplayer/shared/novel'
@@ -360,6 +360,15 @@ onUnmounted(() => {
             <n-select
               v-model:value="settingStore.readerTheme"
               :options="READER_THEMES.map(t => ({ label: t.label, value: t.value }))"
+              size="small"
+              style="width: 100px"
+            />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">简繁</span>
+            <n-select
+              v-model:value="settingStore.charSet"
+              :options="CHAR_SET_OPTIONS.map(c => ({ label: c.label, value: c.value }))"
               size="small"
               style="width: 100px"
             />

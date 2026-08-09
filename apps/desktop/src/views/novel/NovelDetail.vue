@@ -8,8 +8,8 @@ import {
 } from '@vicons/ionicons5'
 import {
   getNovelAdapter, resolveBookSources, lookupBook, getNovelBookDetail,
-  preloadNovelAllChapters, exportNovelToTxt, sanitizeFileName,
-  useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore, utf8ByteLength,
+  preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName, bytesToBase64,
+  useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   type NovelBook, type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -35,6 +35,13 @@ const sourceOptions = ref<Array<{ label: string, key: string }>>([])
 const fallbackTitle = ref(routeTitle)
 const descExpanded = ref(false)
 const exporting = ref(false)
+const showExportMenu = ref(false)
+const exportFormatOptions = [
+  { label: 'TXT 纯文本', key: 'txt' },
+  { label: 'TXT(GBK)', key: 'txt-gbk' },
+  { label: 'EPUB 电子书', key: 'epub' },
+  { label: 'HTML 网页', key: 'html' },
+]
 /** 导出进行中的 AbortController；组件卸载时中止，避免离开后仍在后台抓正文 */
 let exportAbort: AbortController | null = null
 
@@ -115,6 +122,15 @@ function startRead(chapterId = '') {
 
 async function exportNovel() {
   if (exporting.value || !book.value) return
+  if (!getNovelAdapter(currentSite.value)?.getChapterContent) {
+    message.warning('当前源不支持导出正文')
+    return
+  }
+  showExportMenu.value = true
+}
+
+async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
+  if (exporting.value || !book.value) return
   const adapter = getNovelAdapter(currentSite.value)
   if (!adapter?.getChapterContent) {
     message.warning('当前源不支持导出正文')
@@ -147,10 +163,10 @@ async function exportNovel() {
       return
     }
     loadingMsg = message.loading('正在导出 0/' + chapters.length, { duration: 0 })
-    const result = await exportNovelToTxt(adapter, { ...b, chapters }, {
+    const fetchOptions = {
       concurrency: 3,
       signal: controller.signal,
-      onProgress: (done, total) => {
+      onProgress: (done: number, total: number) => {
         const now = Date.now()
         // 节流：500ms 内最多刷新一次；最后一章强制刷新，保证进度到位
         if (now - lastProgressAt < 500 && done < total) return
@@ -158,59 +174,96 @@ async function exportNovel() {
         loadingMsg?.destroy()
         loadingMsg = message.loading('正在导出 ' + done + '/' + total, { duration: 0 })
       },
-    })
-    loadingMsg?.destroy()
-    loadingMsg = null
-    const fileName = sanitizeFileName(b.title || 'novel') + '.txt'
-    if (window.electronAPI?.saveNovelTxt) {
-      const res = await window.electronAPI.saveNovelTxt({ defaultName: fileName, text: result.text })
-      if (!res.canceled) {
-        message.success((result.failed ? '导出完成（' + result.failed + ' 章失败）：' : '导出完成：') + res.filePath)
-        exportStore.addRecord({
-          site: currentSite.value,
-          sourceName: getNovelAdapter(currentSite.value)?.name || currentSite.value,
-          bookId: currentBookId.value,
-          title: b.title || '未知书名',
-          author: b.author || '',
-          kind: 'desktop',
-          fileName,
-          savedPath: res.filePath,
-          bytes: utf8ByteLength(result.text),
-          chars: result.text.length,
-          chapterTotal: chapters.length,
-          chapterExported: result.exported,
-          chapterFailed: result.failed,
-        })
+    }
+    const title = b.title || '未知书名'
+    // 导出格式：txt / txt-gbk 都算 TXT，只是编码不同；epub / html 为二进制单文件
+    const encoding: 'utf-8' | 'gbk' = format === 'txt-gbk' ? 'gbk' : 'utf-8'
+    const recordFormat: 'txt' | 'epub' | 'html' = format === 'html' ? 'html' : format === 'epub' ? 'epub' : 'txt'
+    let fileName: string
+    let bytes: number
+    let chars: number
+    let exported: number
+    let failed: number
+    let save: () => Promise<{ canceled: boolean; filePath?: string }>
+    if (format === 'epub') {
+      const result = await exportNovelToEpub(adapter, { ...b, chapters }, fetchOptions)
+      fileName = result.fileName
+      bytes = result.bytes.length
+      chars = result.chars
+      exported = result.exported
+      failed = result.failed
+      save = async () => {
+        if (window.electronAPI?.saveNovelEpub) {
+          return window.electronAPI.saveNovelEpub({ defaultName: fileName, base64: bytesToBase64(result.bytes) })
+        }
+        // 非 Electron 环境降级为浏览器下载
+        triggerBrowserDownload(new Blob([result.bytes], { type: 'application/epub+zip' }), fileName)
+        return { canceled: false }
+      }
+    }
+    else if (format === 'html') {
+      const result = await exportNovelToHtml(adapter, { ...b, chapters }, fetchOptions)
+      fileName = result.fileName
+      bytes = result.bytes.length
+      chars = result.chars
+      exported = result.exported
+      failed = result.failed
+      save = async () => {
+        if (window.electronAPI?.saveNovelHtml) {
+          return window.electronAPI.saveNovelHtml({ defaultName: fileName, base64: bytesToBase64(result.bytes) })
+        }
+        triggerBrowserDownload(new Blob([result.bytes], { type: 'text/html;charset=utf-8' }), fileName)
+        return { canceled: false }
       }
     }
     else {
-      // 非 Electron 环境降级为浏览器下载（带 UTF-8 BOM）
-      const blob = new Blob(['\ufeff' + result.text], { type: 'text/plain;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = fileName
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 2000)
-      message.success(result.failed ? '导出完成（' + result.failed + ' 章失败）' : '导出完成')
-      exportStore.addRecord({
-        site: currentSite.value,
-        sourceName: getNovelAdapter(currentSite.value)?.name || currentSite.value,
-        bookId: currentBookId.value,
-        title: b.title || '未知书名',
-        author: b.author || '',
-        kind: 'h5',
-        fileName,
-        bytes: utf8ByteLength(result.text),
-        chars: result.text.length,
-        chapterTotal: chapters.length,
-        chapterExported: result.exported,
-        chapterFailed: result.failed,
-        note: '已触发浏览器下载，文件在浏览器默认下载目录',
-      })
+      const result = await exportNovelToTxt(adapter, { ...b, chapters }, { ...fetchOptions, encoding })
+      fileName = sanitizeFileName(title) + '.txt'
+      bytes = result.bytes.length
+      chars = result.text.length
+      exported = result.exported
+      failed = result.failed
+      save = async () => {
+        if (window.electronAPI?.saveNovelTxt) {
+          return window.electronAPI.saveNovelTxt({
+            defaultName: fileName,
+            text: result.text,
+            encoding,
+            base64: bytesToBase64(result.bytes),
+          })
+        }
+        // 非 Electron 环境降级为浏览器下载（UTF-8 带 BOM；GBK 直接写字节）
+        triggerBrowserDownload(
+          encoding === 'gbk'
+            ? new Blob([result.bytes], { type: 'text/plain;charset=gbk' })
+            : new Blob(['\ufeff' + result.text], { type: 'text/plain;charset=utf-8' }),
+          fileName,
+        )
+        return { canceled: false }
+      }
     }
+    const res = await save()
+    if (res.canceled) return
+    const isElectron = !!window.electronAPI?.saveNovelTxt
+    message.success((failed ? '导出完成（' + failed + ' 章失败）：' : '导出完成：') + (res.filePath || '已触发浏览器下载'))
+    exportStore.addRecord({
+      site: currentSite.value,
+      sourceName: getNovelAdapter(currentSite.value)?.name || currentSite.value,
+      bookId: currentBookId.value,
+      title,
+      author: b.author || '',
+      kind: isElectron ? 'desktop' : 'h5',
+      format: recordFormat,
+      encoding: recordFormat === 'txt' ? encoding : undefined,
+      fileName,
+      savedPath: res.filePath,
+      bytes,
+      chars,
+      chapterTotal: chapters.length,
+      chapterExported: exported,
+      chapterFailed: failed,
+      note: isElectron ? undefined : '已触发浏览器下载，文件在浏览器默认下载目录',
+    })
   }
   catch (e: any) {
     if (controller.signal.aborted) return
@@ -221,6 +274,22 @@ async function exportNovel() {
     exporting.value = false
     if (exportAbort === controller) exportAbort = null
   }
+}
+
+/** 非 Electron 环境降级：Blob + <a download> 浏览器下载 */
+function triggerBrowserDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+function onExportSelect(key: string | number) {
+  showExportMenu.value = false
+  exportNovelAs(String(key) as 'txt' | 'txt-gbk' | 'epub' | 'html')
 }
 
 function goBack() {
@@ -342,10 +411,12 @@ onUnmounted(() => {
             <n-icon :component="GridOutline" size="18" />
             <span>目录</span>
           </button>
-          <button class="action-btn" :disabled="exporting" @click="exportNovel">
-            <n-icon :component="DownloadOutline" size="18" />
-            <span>{{ exporting ? '导出中…' : '导出TXT' }}</span>
-          </button>
+          <n-dropdown :options="exportFormatOptions" trigger="click" @select="onExportSelect">
+            <button class="action-btn" :disabled="exporting">
+              <n-icon :component="DownloadOutline" size="18" />
+              <span>{{ exporting ? '导出中…' : '导出' }}</span>
+            </button>
+          </n-dropdown>
           <n-dropdown :options="sourceOptions" trigger="click" @select="onSwitchSource">
             <button class="action-btn">
               <n-icon :component="SwapHorizontalOutline" size="18" />
