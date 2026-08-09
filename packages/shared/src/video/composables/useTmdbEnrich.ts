@@ -17,6 +17,11 @@ import {
 import { splitCreditNames } from '../adapters/types'
 import { useSettingStore } from '../stores/setting'
 
+/** Overall enrichment safety net (ms): TMDB is non-critical, fail fast so the detail page never spins forever. */
+const TMDB_ENRICH_TIMEOUT = 30_000
+/** Per-works request safety net (ms): actor works popup should never hang either. */
+const TMDB_WORKS_TIMEOUT = 15_000
+
 export type TmdbEnrichState = 'idle' | 'loading' | 'done' | 'error'
 
 export interface TmdbEnrichSource {
@@ -57,6 +62,16 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
       return
     }
     state.value = 'loading'
+    // Overall safety net: fail fast instead of an endless spinner
+    const overallTimer = setTimeout(() => {
+      if (id !== runId)
+        return
+      runId++
+      state.value = 'error'
+      cast.value = []
+      vote.value = null
+      errorMsg.value = 'TMDB 请求超时（网络较慢或被拦截），请检查网络/代理后重试'
+    }, TMDB_ENRICH_TIMEOUT)
     try {
       const hit = await tmdbSearch(apiKey, d.name, d.year, d.type, d.originName)
       if (id !== runId)
@@ -99,6 +114,9 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
         : (e?.message || 'TMDB 加载失败')
       console.warn('[tmdb] enrich failed:', e)
     }
+    finally {
+      clearTimeout(overallTimer)
+    }
   }
 
   /** 懒加载某演员的影视作品（combined_credits），已加载过则跳过；失败置空数组避免重复请求。 */
@@ -110,6 +128,14 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
       return
     const id = ++worksRunId
     worksLoading.value = true
+    // Safety net: never hang the works popup
+    const worksTimer = setTimeout(() => {
+      if (id !== worksRunId)
+        return
+      worksRunId++
+      actor.works = []
+      worksLoading.value = false
+    }, TMDB_WORKS_TIMEOUT)
     try {
       const works = await tmdbGetPersonCredits(apiKey, actor.id)
       if (id !== worksRunId)
@@ -125,6 +151,7 @@ export function useTmdbEnrich(source: () => TmdbEnrichSource | null | undefined)
     finally {
       if (id === worksRunId)
         worksLoading.value = false
+      clearTimeout(worksTimer)
     }
   }
 

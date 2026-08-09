@@ -19,6 +19,8 @@ const SEARCH_LANGS = ['zh-CN', 'en-US'] as const
 const LANG = 'zh-CN'
 /** 单次搜索请求数上限，避免详情页等待过久。 */
 const MAX_SEARCH_REQUESTS = 4
+/** Single TMDB request timeout: enrichment only (non-critical); fail fast so the detail page loading state never hangs. */
+const TMDB_REQUEST_TIMEOUT = 10000
 /** 候选优先级加分：clean 中文名 40 / 英文原名 25 / 主标题片段 15，保证精确匹配优先于低优先级候选。 */
 const CANDIDATE_PRIO_BONUS = [40, 25, 15]
 
@@ -286,7 +288,7 @@ async function tmdbSearchOnce(
       include_adult: 'false',
       page: 1,
     },
-    timeout: 30000,
+    timeout: TMDB_REQUEST_TIMEOUT,
   })
   return (res.data?.results || []).filter(
     (r): r is TmdbRawResult & { media_type: 'movie' | 'tv' } =>
@@ -398,7 +400,7 @@ export async function tmdbGetCredits(
     url: proxyUrl(`${API_BASE}/${mediaType}/${id}/credits`),
     method: 'GET',
     params: { api_key: apiKey, language: LANG },
-    timeout: 30000,
+    timeout: TMDB_REQUEST_TIMEOUT,
   })
   return (res.data?.cast || [])
     .map((c, i) => ({
@@ -421,7 +423,7 @@ export async function tmdbGetPerson(
     url: proxyUrl(`${API_BASE}/person/${personId}`),
     method: 'GET',
     params: { api_key: apiKey, language: LANG },
-    timeout: 30000,
+    timeout: TMDB_REQUEST_TIMEOUT,
   })
   return {
     bio: res.data?.biography || '',
@@ -439,7 +441,7 @@ export async function tmdbGetPersonCredits(
     url: proxyUrl(`${API_BASE}/person/${personId}/combined_credits`),
     method: 'GET',
     params: { api_key: apiKey, language: LANG },
-    timeout: 30000,
+    timeout: TMDB_REQUEST_TIMEOUT,
   })
   const seen = new Set<string>()
   const out: TmdbCreditItem[] = []
