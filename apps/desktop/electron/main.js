@@ -4,6 +4,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'module'
 import { pipeline } from 'stream/promises'
 import { Readable, Transform } from 'stream'
@@ -218,7 +219,58 @@ function getRelaxedDispatcher() {
 //   - 渲染层 <img>（Chromium）→ session PAC 仅对 themoviedb.org 走代理（演员照片）
 // 探测用 CONNECT 握手验证：端口必须能代理访问 api.themoviedb.org:443 才算可用。
 const TMDB_PROXY_PORTS = [7890, 7897, 10809, 2080, 33210, 20171, 8889]
-let _tmdbProxy = null // { port, at }
+// 收集 TMDB 代理候选：固定常见端口 + 环境变量(HTTPS_PROXY 等) + Windows 系统代理。
+// 返回 [{ host, port }]，探测时按序 CONNECT 验证 api.themoviedb.org:443，命中即用。
+function tmdbProxyCandidates() {
+  const list = TMDB_PROXY_PORTS.map((port) => ({ host: '127.0.0.1', port }))
+  const seen = new Set(list.map((c) => `${c.host}:${c.port}`))
+  const push = (host, port) => {
+    if (!host || !Number.isInteger(port) || port <= 0 || port > 65535)
+      return
+    const key = `${host}:${port}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      list.push({ host, port })
+    }
+  }
+  // 环境变量代理（Clash Verge / 系统脚本常导出 HTTPS_PROXY）
+  for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+    const v = (process.env[k] || '').trim()
+    if (!v)
+      continue
+    try {
+      const u = /^[a-z]+:\/\//i.test(v) ? new URL(v) : new URL(`http://${v}`)
+      if (u.protocol === 'http:' || u.protocol === 'https:')
+        push(u.hostname, Number(u.port) || 80)
+    }
+    catch { /* 忽略无效代理地址 */ }
+  }
+  // Windows 系统代理（代理软件开了“系统代理”开关时 ProxyEnable=1）
+  if (process.platform === 'win32') {
+    try {
+      const base = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
+      const en = execFileSync('reg', ['query', base, '/v', 'ProxyEnable'], { encoding: 'utf8', timeout: 2000 })
+      if (/0x1/i.test(en)) {
+        const sv = execFileSync('reg', ['query', base, '/v', 'ProxyServer'], { encoding: 'utf8', timeout: 2000 })
+        const m = sv.match(/ProxyServer\s+REG_SZ\s+(\S+)/i)
+        if (m) {
+          for (const part of m[1].split(';')) {
+            if (!part || part.includes('='))
+              continue
+            const idx = part.lastIndexOf(':')
+            if (idx > 0)
+              push(part.slice(0, idx), Number(part.slice(idx + 1)))
+            else
+              push(part, 80)
+          }
+        }
+      }
+    }
+    catch { /* reg 不可用时静默 */ }
+  }
+  return list
+}
+let _tmdbProxy = null // { host, port, at }
 let _tmdbProxyProbe = null
 
 function tmdbProxyProbe() {
@@ -228,9 +280,9 @@ function tmdbProxyProbe() {
     return _tmdbProxyProbe
   _tmdbProxyProbe = (async () => {
     const { connect } = await import('node:net')
-    for (const port of TMDB_PROXY_PORTS) {
+    for (const cand of tmdbProxyCandidates()) {
       const ok = await new Promise((resolve) => {
-        const sock = connect({ host: '127.0.0.1', port, timeout: 1500 })
+        const sock = connect({ host: cand.host, port: cand.port, timeout: 1500 })
         let settled = false
         const done = (v) => {
           if (!settled) { settled = true; sock.destroy(); resolve(v) }
@@ -244,7 +296,7 @@ function tmdbProxyProbe() {
         sock.once('close', () => done(false))
       })
       if (ok) {
-        _tmdbProxy = { port, at: Date.now() }
+        _tmdbProxy = { host: cand.host, port: cand.port, at: Date.now() }
         break
       }
     }
@@ -259,9 +311,9 @@ function isTmdbHost(hostname) {
 
 const { ProxyAgent: UndiciProxyAgent } = _rq('undici')
 let _tmdbProxyAgent = null
-function getTmdbProxyAgent(port) {
+function getTmdbProxyAgent(host, port) {
   if (!_tmdbProxyAgent)
-    _tmdbProxyAgent = new UndiciProxyAgent(`http://127.0.0.1:${port}`)
+    _tmdbProxyAgent = new UndiciProxyAgent(`http://${host}:${port}`)
   return _tmdbProxyAgent
 }
 
@@ -271,12 +323,12 @@ async function applyTmdbSessionProxy() {
   if (!proxy)
     return
   const pac = `function FindProxyForURL(url, host) {
-  if (/\\.themoviedb\\.org$/.test(host)) return 'PROXY 127.0.0.1:${proxy.port}';
+  if (/\\.themoviedb\\.org$/.test(host)) return 'PROXY ${proxy.host}:${proxy.port}';
   return 'DIRECT';
 }`
   try {
     await session.defaultSession.setProxy({ mode: 'pac_script', pacScript: pac })
-    console.log(`[tmdb-proxy] session PAC -> PROXY 127.0.0.1:${proxy.port} (themoviedb.org only)`)
+    console.log(`[tmdb-proxy] session PAC -> PROXY ${proxy.host}:${proxy.port} (themoviedb.org only)`)
   }
   catch (e) {
     console.warn('[tmdb-proxy] setProxy failed:', e?.message || e)
@@ -336,7 +388,7 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
     if (isTmdbHost(hostname)) {
       const proxy = await tmdbProxyProbe()
       if (proxy) {
-        dispatcher = getTmdbProxyAgent(proxy.port)
+        dispatcher = getTmdbProxyAgent(proxy.host, proxy.port)
         applyTmdbSessionProxy().catch(() => {})
       }
     }

@@ -7,6 +7,7 @@ import UniHelperPages from '@uni-helper/vite-plugin-uni-pages'
 import AutoImport from 'unplugin-auto-import/vite'
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
+import { execFileSync } from 'node:child_process'
 import { loadEnv } from 'vite'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
@@ -30,8 +31,61 @@ function rewriteM3U8Text(text: string, baseUrl: string, hostname: string): strin
 // TMDB：国内直连被墙（连接超时），若本机有本地 HTTP 代理（Clash 等，端口与 desktop main.js TMDB_PROXY_PORTS 一致）
 // 则 /__proxy/ 转发时走代理。探测用 CONNECT 握手验证端口确实能代理访问 TMDB。
 const TMDB_PROXY_PORTS = [7890, 7897, 10809, 2080, 33210, 20171, 8889]
-let tmdbProxyPort: number | null = null
-let tmdbProxyProbePromise: Promise<number | null> | null = null
+interface TmdbProxyCandidate {
+  host: string
+  port: number
+}
+
+// 收集 TMDB 代理候选：固定常见端口 + 环境变量 + Windows 系统代理（与 desktop main.js 同逻辑）。
+function tmdbProxyCandidates(): TmdbProxyCandidate[] {
+  const list: TmdbProxyCandidate[] = TMDB_PROXY_PORTS.map((port) => ({ host: '127.0.0.1', port }))
+  const seen = new Set(list.map((c) => `${c.host}:${c.port}`))
+  const push = (host: string, port: number) => {
+    if (!host || !Number.isInteger(port) || port <= 0 || port > 65535)
+      return
+    const key = `${host}:${port}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      list.push({ host, port })
+    }
+  }
+  for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+    const v = (process.env[k] || '').trim()
+    if (!v)
+      continue
+    try {
+      const u = /^[a-z]+:\/\//i.test(v) ? new URL(v) : new URL(`http://${v}`)
+      if (u.protocol === 'http:' || u.protocol === 'https:')
+        push(u.hostname, Number(u.port) || 80)
+    }
+    catch { /* 忽略无效代理地址 */ }
+  }
+  if (process.platform === 'win32') {
+    try {
+      const base = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
+      const en = execFileSync('reg', ['query', base, '/v', 'ProxyEnable'], { encoding: 'utf8', timeout: 2000 })
+      if (/0x1/i.test(en)) {
+        const sv = execFileSync('reg', ['query', base, '/v', 'ProxyServer'], { encoding: 'utf8', timeout: 2000 })
+        const m = sv.match(/ProxyServer\s+REG_SZ\s+(\S+)/i)
+        if (m) {
+          for (const part of m[1].split(';')) {
+            if (!part || part.includes('='))
+              continue
+            const idx = part.lastIndexOf(':')
+            if (idx > 0)
+              push(part.slice(0, idx), Number(part.slice(idx + 1)))
+            else
+              push(part, 80)
+          }
+        }
+      }
+    }
+    catch { /* reg 不可用时静默 */ }
+  }
+  return list
+}
+let tmdbProxyCfg: { host: string; port: number } | null = null
+let tmdbProxyProbePromise: Promise<{ host: string; port: number } | null> | null = null
 
 function isTmdbHost(url: string): boolean {
   try {
@@ -42,15 +96,15 @@ function isTmdbHost(url: string): boolean {
   }
 }
 
-function probeTmdbProxy(): Promise<number | null> {
-  if (tmdbProxyPort !== null)
-    return Promise.resolve(tmdbProxyPort)
+function probeTmdbProxy(): Promise<{ host: string; port: number } | null> {
+  if (tmdbProxyCfg !== null)
+    return Promise.resolve(tmdbProxyCfg)
   if (tmdbProxyProbePromise)
     return tmdbProxyProbePromise
   tmdbProxyProbePromise = (async () => {
-    for (const port of TMDB_PROXY_PORTS) {
+    for (const cand of tmdbProxyCandidates()) {
       const ok = await new Promise<boolean>((resolve) => {
-        const sock = connect({ host: '127.0.0.1', port, timeout: 1500 })
+        const sock = connect({ host: cand.host, port: cand.port, timeout: 1500 })
         let settled = false
         const done = (v: boolean) => {
           if (!settled) {
@@ -68,23 +122,23 @@ function probeTmdbProxy(): Promise<number | null> {
         sock.once('close', () => done(false))
       })
       if (ok) {
-        tmdbProxyPort = port
+        tmdbProxyCfg = { host: cand.host, port: cand.port }
         break
       }
     }
-    return tmdbProxyPort
+    return tmdbProxyCfg
   })().finally(() => { tmdbProxyProbePromise = null })
   return tmdbProxyProbePromise
 }
 
 // undici 动态 import：config bundle 为 CJS，静态 import ESM-only 包会失败（见文件头注释）
 async function tmdbProxyDispatcher(): Promise<any> {
-  const port = await probeTmdbProxy()
-  if (port === null)
+  const cfg = await probeTmdbProxy()
+  if (cfg === null)
     return undefined
   try {
     const { ProxyAgent } = await import('undici')
-    return new ProxyAgent(`http://127.0.0.1:${port}`)
+    return new ProxyAgent(`http://${cfg.host}:${cfg.port}`)
   }
   catch {
     return undefined
