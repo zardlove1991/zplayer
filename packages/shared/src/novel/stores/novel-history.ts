@@ -15,6 +15,8 @@ export interface ChapterProgress {
   progress: number
   /** 桌面阅读器滚动位置（px）。移动端无此字段，向后兼容。 */
   scrollTop?: number
+  /** 听书（TTS）段落位置，与阅读滚动进度隔离。 */
+  ttsParagraphIndex?: number
 }
 
 export interface NovelHistoryItem {
@@ -137,6 +139,24 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     return item.chapterProgressMap[chapterId]?.scrollTop ?? 0
   }
 
+  /** 保存听书（TTS）段落位置。 */
+  function saveTtsParagraph(site: string, bookId: string, chapterId: string, index: number): void {
+    const id = makeId(site, bookId)
+    const item = history.value.find(h => h.id === id)
+    if (!item) return
+    const cur = item.chapterProgressMap[chapterId] || { progress: 0 }
+    item.chapterProgressMap[chapterId] = { ...cur, ttsParagraphIndex: index }
+    item.updatedAt = Date.now()
+  }
+
+  /** 获取听书（TTS）段落位置，无记录返回 -1。 */
+  function getTtsParagraph(site: string, bookId: string, chapterId: string): number {
+    const id = makeId(site, bookId)
+    const item = history.value.find(h => h.id === id)
+    if (!item) return -1
+    return item.chapterProgressMap[chapterId]?.ttsParagraphIndex ?? -1
+  }
+
   function removeHistory(site: string, bookId: string): void {
     const id = makeId(site, bookId)
     history.value = history.value.filter(h => h.id !== id)
@@ -213,6 +233,8 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     saveChapterProgress,
     getChapterProgress,
     getChapterScrollTop,
+    saveTtsParagraph,
+    getTtsParagraph,
     removeHistory,
     migrateRecord,
     clearHistory,

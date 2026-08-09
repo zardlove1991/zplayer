@@ -7,6 +7,7 @@
  *   - 规则书源（JSON 配置驱动，内置 + 用户自定义）
  */
 import type { INovelAdapter, NovelSiteDescriptor } from './types'
+import type { NovelSourceRule } from './rule-types'
 import { Biquge1Adapter } from './sites/biquge1'
 import { ZdznAdapter } from './sites/zdzn'
 import { FsshuAdapter } from './sites/fsshu'
@@ -33,38 +34,83 @@ register(new FsshuAdapter())
 // ─── 规则书源懒注册 ─────────────────────────────────────────
 
 let _ruleRegistered = false
+/** Keys of registered user-defined rule adapters (removed when the rule is deleted). */
+const _customRuleKeys = new Set<string>()
 
-function ensureRuleAdapters(): void {
-  if (_ruleRegistered) return
-  _ruleRegistered = true
+function ruleKeyFromOrigin(origin: string): string {
+  return origin
+    .replace(/^https?:\/\//, '')
+    .replace(/[./]/g, '_')
+    .replace(/_+$/, '')
+}
 
-  // 内置规则
-  for (const rule of builtInRules) {
-    try {
-      const adapter = new RuleBasedAdapter(rule)
-      // 跳过与硬编码 adapter（biquge22 等）同 key 的规则
-      if (!adapters.has(adapter.key))
-        register(adapter)
+function registerCustomRule(rule: NovelSourceRule): void {
+  try {
+    const adapter = new RuleBasedAdapter(rule)
+    if (!adapters.has(adapter.key)) {
+      register(adapter)
+      _customRuleKeys.add(adapter.key)
     }
-    catch {}
+  }
+  catch {}
+}
+
+/**
+ * Re-register custom rules after import/remove so changes take effect immediately.
+ * Called on every registry access; idempotent.
+ */
+export function syncCustomRuleAdapters(): void {
+  let customRules: NovelSourceRule[]
+  try {
+    customRules = useNovelSourceStore().customRules
+  }
+  catch {
+    // Pinia not ready (e.g. pure Node test env) - skip
+    return
   }
 
-  // 用户自定义规则：从 novel-source store 读（Pinia 持久化），不直接碰 storage
-  try {
-    const customRules = useNovelSourceStore().customRules
-    for (const rule of customRules) {
+  // Unregister rules that no longer exist in the store
+  const activeKeys = new Set(customRules.map(r => ruleKeyFromOrigin(r.origin)))
+  for (const key of _customRuleKeys) {
+    if (!activeKeys.has(key)) {
+      adapters.delete(key)
+      _customRuleKeys.delete(key)
+    }
+  }
+
+  // Register new rules (idempotent)
+  for (const rule of customRules) {
+    const key = ruleKeyFromOrigin(rule.origin)
+    if (!adapters.has(key)) {
+      registerCustomRule(rule)
+    }
+    else {
+      _customRuleKeys.add(key)
+    }
+  }
+}
+
+function ensureRuleAdapters(): void {
+  if (!_ruleRegistered) {
+    _ruleRegistered = true
+
+    // Built-in rules
+    for (const rule of builtInRules) {
       try {
         const adapter = new RuleBasedAdapter(rule)
+        // Skip rules whose key collides with a hardcoded adapter
         if (!adapters.has(adapter.key))
           register(adapter)
       }
       catch {}
     }
   }
-  catch {}
+
+  // Always sync custom rules so imports/deletions apply without a restart
+  syncCustomRuleAdapters()
 }
 
-// ─── public helpers ────────────────────────────────────────
+// --- public helpers ────────────────────────────────────────
 
 /** Get an adapter by its key, or undefined if not registered. */
 export function getNovelAdapter(key: string): INovelAdapter | undefined {

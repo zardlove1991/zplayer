@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NSelect, NEmpty, NPopover, NIcon, useMessage } from 'naive-ui'
 import {
   ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline,
   BookmarkOutline, BookmarkSharp, TextOutline,
+  HeadsetOutline,
 } from '@vicons/ionicons5'
 import {
   useNovelBookmarkStore, useNovelSettingStore, READER_THEMES, FONT_SIZE_OPTIONS, LINE_HEIGHT_OPTIONS,
+  useNovelTtsGlobal,
   type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { useNovelReader } from '../../composables/useNovelReader'
+import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
 
 const route = useRoute()
@@ -35,6 +38,88 @@ const showSettings = ref(false)
 const paragraphs = computed(() => splitParagraphs(content.value))
 const scrollProgress = ref(0)
 
+const musicPlayer = useMusicPlayer()
+const tts = useNovelTtsGlobal()
+const { isPlaying: ttsPlaying, isPaused: ttsPaused, currentParagraph: ttsParagraph, totalParagraphs: ttsTotal } = tts
+const ttsMode = computed(() => tts.isActive.value)
+
+function registerTtsContext() {
+  tts.setContext({
+    content,
+    getProgressKey: () => (chapter.value ? { site: originalSite, bookId: originalBookId, chapterId: chapter.value.id } : null),
+    onChapterEnd: handleChapterEnd,
+    onError: (msg) => message.error(`听书失败：${msg}`),
+    getMeta: () => (chapter.value ? {
+      bookTitle: reader.book.value?.title || routeTitle || '听书',
+      chapterTitle: chapter.value.title,
+    } : null),
+    getReaderRoute: () => (chapter.value ? { site: originalSite, bookId: originalBookId, chapterId: chapter.value.id } : null),
+  })
+}
+
+async function handleChapterEnd() {
+  if (loading.value) return
+  const chapters = reader.book.value?.chapters || []
+  const idx = chapter.value ? chapters.findIndex(c => c.id === chapter.value!.id) : -1
+  if (!chapters.length || idx >= chapters.length - 1) {
+    message.info('已是最后一章')
+    tts.stop()
+    return
+  }
+  try {
+    await nextChapter()
+  }
+  catch (err) {
+    // 兜底：openChapter 内部通常吞错，这里防止未捕获 rejection 导致听书静默停止
+    message.error(`自动翻章失败：${err instanceof Error ? err.message : String(err)}`)
+    tts.stop()
+    return
+  }
+  // openChapter 失败时只写 error.value（不抛错）：此时章节/正文未真正更新，
+  // 若继续 play() 会拿旧章节文本按新章节 key 记进度，必须停下等用户手动翻章
+  if (error.value) {
+    message.error(`自动翻章失败：${error.value}`)
+    tts.stop()
+    return
+  }
+  tts.play()
+}
+
+async function navigateChapter(fn: () => Promise<void>) {
+  const wasListening = ttsPlaying.value || ttsPaused.value
+  tts.stop()
+  try {
+    await fn()
+  }
+  finally {
+    // 无论翻章成功/失败都恢复播放：成功则从新章保存的听书进度续听；
+    // 失败则正文未变，但 stop() 已把 currentParagraph 重置为 -1，
+    // play() 会按旧章 key 读回已保存的段落进度继续。
+    if (wasListening) tts.play()
+  }
+}
+
+function toggleTts() {
+  if (ttsMode.value) {
+    tts.stop()
+  }
+  else {
+    registerTtsContext()
+    // 互斥：开始听书前暂停音乐（不停止，切回可继续）
+    if (musicPlayer.musicStore.playing) {
+      musicPlayer.engine.pause()
+      musicPlayer.musicStore.setPlaying(false)
+    }
+    tts.play()
+  }
+}
+
+function onParagraphClick(i: number) {
+  if (!ttsMode.value) return
+  tts.playFrom(i)
+}
+
+
 const THEME_CSS: Record<string, { bg: string, fg: string, skel: string }> = {
   light: { bg: '#ffffff', fg: '#333333', skel: 'rgba(0,0,0,0.08)' },
   sepia: { bg: '#f5eddf', fg: '#3a3630', skel: 'rgba(58,54,48,0.1)' },
@@ -58,8 +143,8 @@ function handleScroll() {
 function keyHandler(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null
   if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return
-  if (e.key === 'ArrowLeft') prevChapter()
-  if (e.key === 'ArrowRight') nextChapter()
+  if (e.key === 'ArrowLeft') navigateChapter(prevChapter)
+  if (e.key === 'ArrowRight') navigateChapter(nextChapter)
   if (e.key === ' ') {
     e.preventDefault()
     const el = container.value
@@ -100,7 +185,17 @@ watch(() => chapter.value?.id, () => {
   if (el) el.scrollTop = 0
 })
 
+watch(ttsParagraph, (pidx) => {
+  if (!ttsMode.value || pidx < 0) return
+  nextTick(() => {
+    const el = container.value
+    const target = el?.querySelector(`[data-pidx="${pidx}"]`) as HTMLElement | null
+    if (el && target) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  })
+})
+
 onMounted(() => {
+  registerTtsContext()
   window.addEventListener('keydown', keyHandler)
   openChapter(initialChapter).then(() => {
     if (initialPidx < 0) return
@@ -132,6 +227,14 @@ onUnmounted(() => {
         <div class="topbar-title">{{ routeTitle || chapter?.title }}</div>
       </div>
       <div class="topbar-right">
+        <button
+          class="topbar-btn"
+          :class="{ 'topbar-btn--active': ttsMode }"
+          :title="ttsMode ? '关闭听书' : '听书'"
+          @click="toggleTts"
+        >
+          <n-icon :component="HeadsetOutline" size="18" />
+        </button>
         <n-popover v-model:show="showBookmarks" trigger="click" placement="bottom-end">
           <template #trigger>
             <button class="topbar-btn">
@@ -193,18 +296,25 @@ onUnmounted(() => {
       >
         <div class="reader-inner">
           <h1 class="chapter-title">{{ chapter?.title }}</h1>
-          <p v-for="(p, i) in paragraphs" :key="i" class="reader-para" :data-pidx="i">{{ p }}</p>
+          <p
+            v-for="(p, i) in paragraphs"
+            :key="i"
+            class="reader-para"
+            :class="{ 'reader-para--tts': ttsMode && i === ttsParagraph }"
+            :data-pidx="i"
+            @click="onParagraphClick(i)"
+          >{{ p }}</p>
 
           <!-- 章内分页：接近底部时懒加载下一页 -->
           <div v-if="loadingMore" class="reader-loading-more">加载下一页…</div>
 
           <!-- 章节底部导航 -->
           <div class="chapter-nav">
-            <button class="nav-chapter-btn" @click="prevChapter()">
+            <button class="nav-chapter-btn" @click="navigateChapter(prevChapter)">
               <n-icon :component="ChevronBackOutline" size="16" />
             上一章
             </button>
-            <button class="nav-chapter-btn nav-chapter-btn--primary" @click="nextChapter()">
+            <button class="nav-chapter-btn nav-chapter-btn--primary" @click="navigateChapter(nextChapter)">
             下一章
               <n-icon :component="ChevronForwardOutline" size="16" />
             </button>
@@ -213,9 +323,8 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 底部浮动工具栏 -->
     <div class="reader-dock">
-      <button class="dock-btn" :disabled="loading" @click="prevChapter()">
+      <button class="dock-btn" :disabled="loading" @click="navigateChapter(prevChapter)">
         <n-icon :component="ChevronBackOutline" size="20" />
       </button>
       <button class="dock-btn" @click="addBookmark">
@@ -258,7 +367,7 @@ onUnmounted(() => {
         </div>
       </n-popover>
       <span class="dock-progress">{{ Math.round(scrollProgress * 100) }}%</span>
-      <button class="dock-btn" :disabled="loading" @click="nextChapter()">
+      <button class="dock-btn" :disabled="loading" @click="navigateChapter(nextChapter)">
         <n-icon :component="ChevronForwardOutline" size="20" />
       </button>
     </div>
@@ -384,4 +493,14 @@ onUnmounted(() => {
 .settings-panel { display: flex; flex-direction: column; gap: 12px; padding: 4px; }
 .setting-row { display: flex; align-items: center; gap: 12px; }
 .setting-label { font-size: 13px; color: var(--text-secondary); min-width: 32px; }
+
+/* 听书高亮：当前朗读段落 */
+.reader-para--tts {
+  background: var(--accent-bg);
+  border-radius: 4px;
+  color: var(--accent) !important;
+}
+
+/* 顶栏听书入口激活态 */
+.topbar-btn--active { background: var(--accent-bg); color: var(--accent); }
 </style>

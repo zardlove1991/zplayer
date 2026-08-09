@@ -3,19 +3,31 @@
  *
  * 解释 NovelSourceRule JSON 配置，用 node-html-parser 解析 HTML，
  * 无需为每个书源写代码。
+ *
+ * 能力对齐 so-novel 规则引擎（移植自 freeok/so-novel main.json）：
+ *   - 搜索：POST/GET + cookies（{k: v, ...} 或原始 Cookie 字符串）
+ *   - 目录：urlTemplate + idRegex（so-novel book.url / toc.url）、
+ *           select/option 下拉分页一次性抓取、"下一页"按钮递归
+ *   - 正文：filterTxt（作用于原始 HTML 串）→ filterTag（CSS 删元素）
+ *           → paragraphTag / paragraphTagClosed 段落归一 → 剥标签成纯文本，
+ *           qsbs base64 解码、章内分页 nextPage 拼接
  */
 import { parse } from 'node-html-parser'
 import type { HTMLElement } from 'node-html-parser'
 import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
 import type { NovelSourceRule, SelectorRule } from '../rule-types'
 import { fetchText, sanitizeDescription } from '../utils'
+import { applyFilterTxt, decodeQsbsBase64, normalizeParagraphHtml, stripScriptStyle } from '../text-utils'
 
 export class RuleBasedAdapter implements INovelAdapter {
   readonly key: string
   readonly name: string
   readonly capabilities: NovelCapabilities
+  /** 规则 origin（保真协议，可能为 http://） */
+  readonly origin: string
 
   constructor(private rule: NovelSourceRule) {
+    this.origin = rule.origin
     this.key = rule.origin
       .replace(/^https?:\/\//, '')
       .replace(/[./]/g, '_')
@@ -35,15 +47,16 @@ export class RuleBasedAdapter implements INovelAdapter {
   async search(keyword: string): Promise<NovelSearchResult[]> {
     if (!this.rule.search) return []
 
-    const { pathname, method, query, rules } = this.rule.search
+    const { pathname, method, query, rules, cookies } = this.rule.search
     const url = this.buildUrl(pathname, query, keyword)
+    const headers = cookies ? { Cookie: this.parseCookies(cookies) } : undefined
 
     let html: string
     if (method === 'post') {
-      html = await this.fetchPost(url, query, keyword)
+      html = await this.fetchPost(url, query, keyword, headers)
     }
     else {
-      html = await fetchText(url)
+      html = await fetchText(url, { headers })
     }
 
     if (!html) return []
@@ -77,28 +90,57 @@ export class RuleBasedAdapter implements INovelAdapter {
   async getBookDetail(bookId: string): Promise<NovelBook> {
     if (!this.rule.catalogs) throw new Error(`${this.name}: 不支持详情查询`)
 
-    const { rules } = this.rule.catalogs
-    const url = bookId.startsWith('http') ? bookId : `${this.rule.origin}${bookId}`
-    const html = await fetchText(url)
-    if (!html) throw new Error(`${this.name}: 获取详情页失败`)
+    const { rules, urlTemplate, idRegex } = this.rule.catalogs
 
-    const root = parse(html)
+    // 详情页 URL：bookId 是完整 URL 直接用；否则尝试按目录模板拼
+    const detailUrl = bookId.startsWith('http')
+      ? bookId
+      : urlTemplate
+        ? ''
+        : this.resolvePath(bookId)
 
+    // 目录页 URL：有 urlTemplate 时用 idRegex 抽 id 后替换 %s
+    const tocUrl = urlTemplate
+      ? urlTemplate.replace('%s', this.extractBookId(bookId, idRegex))
+      : detailUrl
+
+    const infoUrl = detailUrl || tocUrl
+
+    // 并行抓详情页 + 目录页；单页失败不阻塞整体
+    const [detailHtml, tocHtml] = await Promise.all([
+      infoUrl ? fetchText(infoUrl).catch(() => '') : Promise.resolve(''),
+      tocUrl !== infoUrl ? fetchText(tocUrl).catch(() => '') : Promise.resolve(''),
+    ])
+
+    if (!detailHtml && !tocHtml) throw new Error(`${this.name}: 获取详情页失败`)
+
+    const infoRoot = detailHtml ? parse(detailHtml) : null
+    const tocRoot = tocHtml ? parse(tocHtml) : infoRoot
+
+    // 目录优先从目录页提；目录页为空时回退详情页（部分站点详情页即目录页）
+    let chapters: NovelChapter[] = []
+    if (tocRoot) chapters = await this.extractChapters(tocRoot, tocUrl, rules)
+    if (chapters.length === 0 && tocRoot !== infoRoot && infoRoot) {
+      chapters = await this.extractChapters(infoRoot, infoUrl, rules)
+    }
+
+    const root = infoRoot ?? tocRoot
     const info = rules.infomation
-    let coverUrl = info.image ? this.extractMetaOrEl(root, info.image!) : ''
-    if (coverUrl && !coverUrl.startsWith('http')) coverUrl = `${this.rule.origin}${coverUrl}`
 
-    const chapters = await this.extractChapters(root, url, rules)
+    let coverUrl = root && info.image ? this.extractMetaOrEl(root, info.image) : ''
+    if (coverUrl && !coverUrl.startsWith('http')) coverUrl = `${this.rule.origin}${coverUrl}`
 
     return {
       site: this.key,
       bookId,
-      title: info.bookName ? this.extractMetaOrEl(root, info.bookName) : '未知书名',
-      author: info.author ? this.extractMetaOrEl(root, info.author) : '',
-      description: info.description ? sanitizeDescription(this.extractMetaOrEl(root, info.description)) : undefined,
+      title: root && info.bookName ? this.extractMetaOrEl(root, info.bookName) : '未知书名',
+      author: root && info.author ? this.extractMetaOrEl(root, info.author) : '',
+      description: root && info.description
+        ? sanitizeDescription(this.extractMetaOrEl(root, info.description))
+        : undefined,
       coverUrl,
-      tags: info.categories ? [this.extractMetaOrEl(root, info.categories)].filter(Boolean) : [],
-      sourceUrl: url,
+      tags: root && info.categories ? [this.extractMetaOrEl(root, info.categories)].filter(Boolean) : [],
+      sourceUrl: infoUrl || tocUrl,
       chapters,
     }
   }
@@ -109,7 +151,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (!this.rule.content) throw new Error(`${this.name}: 不支持阅读`)
     if (!chapterUrl) throw new Error(`${this.name}: chapter URL is required`)
 
-    return this.extractContentRecursive(chapterUrl, this.rule.content.rules)
+    return this.extractContentRecursive(chapterUrl, this.rule.content.rules, 0, new Set())
   }
 
   // ─── Private helpers ───────────────────────────────────────
@@ -134,6 +176,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     url: string,
     query: Record<string, string | { type: string }>,
     keyword: string,
+    extraHeaders?: Record<string, string>,
   ): Promise<string> {
     const data: Record<string, string> = {}
     for (const [k, v] of Object.entries(query)) {
@@ -143,6 +186,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       'Content-Type': this.rule.search!.queryType === 'FormData'
         ? 'application/x-www-form-urlencoded'
         : 'application/json',
+      ...extraHeaders,
     }
     // GBK 源：通过自定义头提示主进程 iconv-lite 重编码 POST body
     if (this.rule.charset === 'gbk') {
@@ -153,6 +197,61 @@ export class RuleBasedAdapter implements INovelAdapter {
       data,
       headers,
     })
+  }
+
+  /**
+   * 解析 so-novel 风格 cookies：
+   *   "{k1: v1, k2: v2}" → "k1=v1; k2=v2"
+   *   "k1=''; k2=v2"（原始 Cookie 串）→ 去引号原样返回
+   */
+  private parseCookies(cookies: string): string {
+    const s = cookies.trim()
+    if (s.startsWith('{') && s.endsWith('}')) {
+      return s.slice(1, -1)
+        .split(',')
+        .map(pair => {
+          const idx = pair.indexOf(':')
+          if (idx < 0) return pair.trim()
+          const k = pair.slice(0, idx).trim()
+          let v = pair.slice(idx + 1).trim()
+          v = v.replace(/^['"]|['"]$/g, '')
+          return `${k}=${v}`
+        })
+        .join('; ')
+    }
+    return s.replace(/['"]/g, '')
+  }
+
+  /** 从完整 book URL / bookId 提取目录模板用的 id */
+  private extractBookId(bookId: string, idRegex?: string): string {
+    if (idRegex) {
+      try {
+        const m = new RegExp(idRegex).exec(bookId)
+        if (m?.[1]) return m[1]
+      }
+      catch { /* 非法正则回退 */ }
+    }
+    if (bookId.startsWith('http')) {
+      const seg = bookId.replace(/\/+$/, '').split('/').pop() || ''
+      if (seg) {
+        try { return decodeURIComponent(seg) }
+        catch { return seg }
+      }
+    }
+    return bookId
+  }
+
+  /** 相对 URL 解析：绝对 URL / 协议相对 // / 站内相对路径（相对 currentUrl 解析） */
+  private resolveUrlRelative(href: string, currentUrl: string): string {
+    if (!href) return ''
+    if (/^https?:\/\//i.test(href)) return href
+    if (href.startsWith('//')) return `https:${href}`
+    try {
+      return new URL(href, currentUrl).href
+    }
+    catch {
+      return this.resolvePath(href)
+    }
   }
 
   private extractText(parent: HTMLElement, rule?: SelectorRule): string {
@@ -227,6 +326,8 @@ export class RuleBasedAdapter implements INovelAdapter {
     return `${this.rule.origin}${val.startsWith('/') ? '' : '/'}${val}`
   }
 
+  // ─── 目录 ──────────────────────────────────────────────────
+
   private async extractChapters(
     root: HTMLElement,
     currentUrl: string,
@@ -238,15 +339,76 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (depth >= 20) return collected
     const { wrapContainer, pagination, redirect } = rules
 
-    const wrapEls = root.querySelectorAll(wrapContainer.selector)
+    this.collectChapterLinks(root, wrapContainer.selector, currentUrl, collected)
+
+    if (redirect) {
+      const redirectEl = root.querySelector(redirect.selector)
+      const redirectHref = redirectEl?.getAttribute('href')
+      if (redirectHref) {
+        const nextUrl = this.resolveUrlRelative(redirectHref, currentUrl)
+        const nextHtml = await fetchText(nextUrl).catch(() => '')
+        if (nextHtml) {
+          const nextRoot = parse(nextHtml)
+          return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
+        }
+      }
+    }
+
+    if (pagination) {
+      const els = root.querySelectorAll(pagination.selector)
+
+      // select/option 模式：option 有 value 属性 → 一次性收集全部分页 URL
+      const options = els.filter(el => el.getAttribute('value') !== null)
+      if (options.length > 0) {
+        const pageUrls = options
+          .map(el => el.getAttribute('href') || el.getAttribute('value') || '')
+          .filter(Boolean)
+          .map(p => this.resolveUrlRelative(p, currentUrl))
+        const all = [currentUrl, ...pageUrls]
+        const unique = [...new Set(all)].filter(u => u !== currentUrl)
+        if (unique.length > 0) {
+          const pages = await this.fetchPages(unique, 4)
+          for (const page of pages) {
+            this.collectChapterLinks(page.root, wrapContainer.selector, page.url, collected)
+          }
+          return collected
+        }
+      }
+
+      // "下一页"按钮递归模式
+      const $next = els[els.length - 1]
+      const nextPath = $next?.getAttribute('href') || ''
+      const nextText = $next?.textContent?.trim() || ''
+      if (nextPath && /下一页|下页/.test(nextText)) {
+        const nextUrl = pagination.fullpath
+          ? `${this.rule.origin}${new URL(currentUrl).pathname}${nextPath}`
+          : this.resolveUrlRelative(nextPath, currentUrl)
+        if (nextUrl !== currentUrl) {
+          const nextHtml = await fetchText(nextUrl).catch(() => '')
+          if (nextHtml) {
+            const nextRoot = parse(nextHtml)
+            return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
+          }
+        }
+      }
+    }
+
+    return collected
+  }
+
+  private collectChapterLinks(
+    root: HTMLElement,
+    selector: string,
+    currentUrl: string,
+    collected: NovelChapter[],
+  ): void {
+    const wrapEls = root.querySelectorAll(selector)
     for (const el of wrapEls) {
       const href = el.getAttribute('href') || ''
       const title = el.textContent?.trim() || ''
       if (!href || !title) continue
 
-      const fullUrl = redirect
-        ? `${new URL(currentUrl).pathname}${href}`
-        : this.resolvePath(href)
+      const fullUrl = this.resolveUrlRelative(href, currentUrl)
 
       if (!collected.some(c => c.url === fullUrl)) {
         collected.push({
@@ -256,82 +418,117 @@ export class RuleBasedAdapter implements INovelAdapter {
         })
       }
     }
-
-    if (redirect) {
-      const redirectEl = root.querySelector(redirect.selector)
-      const redirectHref = redirectEl?.getAttribute('href')
-      if (redirectHref) {
-        const nextUrl = `${this.rule.origin}${redirectHref}`
-        const nextHtml = await fetchText(nextUrl)
-        if (nextHtml) {
-          const nextRoot = parse(nextHtml)
-          return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
-        }
-      }
-    }
-
-    if (pagination) {
-      const nextEls = root.querySelectorAll(pagination.selector)
-      const $next = nextEls[nextEls.length - 1]
-      const nextPath = $next?.getAttribute('href') || ''
-      const nextText = $next?.textContent?.trim() || ''
-      if (nextPath && nextText === '下一页') {
-        const nextUrl = pagination.fullpath
-          ? `${this.rule.origin}${new URL(currentUrl).pathname}${nextPath}`
-          : `${this.rule.origin}${nextPath}`
-        const nextHtml = await fetchText(nextUrl)
-        if (nextHtml) {
-          const nextRoot = parse(nextHtml)
-          return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
-        }
-      }
-    }
-
-    return collected
   }
+
+  /** 并发抓取多个页面（单页失败不抛错），保持输入顺序 */
+  private async fetchPages(
+    urls: string[],
+    concurrency = 4,
+  ): Promise<Array<{ url: string; root: HTMLElement }>> {
+    const results: Array<{ url: string; root: HTMLElement } | undefined> = []
+    let i = 0
+    const workers = Array.from({ length: Math.min(concurrency, urls.length) }, async () => {
+      while (i < urls.length) {
+        const idx = i++
+        const url = urls[idx]
+        try {
+          const html = await fetchText(url)
+          results[idx] = html ? { url, root: parse(html) } : undefined
+        }
+        catch {
+          results[idx] = undefined
+        }
+      }
+    })
+    await Promise.all(workers)
+    return results.filter((r): r is { url: string; root: HTMLElement } => !!r)
+  }
+
+  // ─── 正文 ──────────────────────────────────────────────────
 
   private async extractContentRecursive(
     url: string,
     rules: NonNullable<NovelSourceRule['content']>['rules'],
     depth = 0,
+    seen: Set<string> = new Set(),
   ): Promise<string> {
     // 防止无限递归（最多 10 页拼接）
-    if (depth >= 10) return ''
-    const html = await fetchText(url)
-    if (!html) throw new Error(`${this.name}: 获取正文失败`)
+    if (depth >= 10 || seen.has(url)) return ''
+    seen.add(url)
+
+    let html: string
+    try {
+      html = await fetchText(url)
+    }
+    catch {
+      if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)
+      return ''
+    }
+    if (!html) {
+      if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)
+      return ''
+    }
 
     const root = parse(html)
-    const { wrapContainer, pagination, lineBreak } = rules
-    let text = ''
+    const {
+      wrapContainer,
+      pagination,
+      lineBreak,
+      paragraphTag,
+      paragraphTagClosed,
+      filterTxt,
+      filterTag,
+    } = rules
 
-    if (lineBreak === 'br') {
-      const container = root.querySelector(wrapContainer.selector)
-      const innerHtml = container?.innerHTML || ''
-      // 将 <br> 替换为换行，然后提取纯文本
-      const modifiedHtml = innerHtml.replace(/<br\s*\/?>/gi, '\n')
-      text = parse(modifiedHtml).textContent || ''
+    // 1. 取容器原始 HTML（多元素拼接，与 so-novel els.html() 语义一致）
+    const els = root.querySelectorAll(wrapContainer.selector)
+    let raw = els.length > 0
+      ? els.map(el => el.innerHTML || '').join('')
+      : root.querySelector(wrapContainer.selector)?.innerHTML || ''
+
+    // 2. qsbs base64 解码（燃文/顶点正文）
+    if (raw && (this.rule.content?.handler?.decodeQsbsBase64 || raw.includes('qsbs.bb'))) {
+      raw = decodeQsbsBase64(raw)
     }
-    else {
-      const els = root.querySelectorAll(wrapContainer.selector)
-      for (const el of els) {
-        text += `${el.textContent}\n`
+
+    // 3. filterTxt：正则作用于含标签的原始 HTML 串（与 so-novel 一致）
+    raw = applyFilterTxt(raw, filterTxt)
+
+    // 4. filterTag：CSS 选择器删除元素
+    if (raw && filterTag) {
+      try {
+        const froot = parse(raw)
+        froot.querySelectorAll(filterTag).forEach(el => el.remove())
+        raw = froot.innerHTML || raw
+      }
+      catch { /* 非法选择器忽略 */ }
+    }
+
+    // 4.5 剥残余 script/style：node-html-parser 的 textContent 会把脚本代码当作文本返回
+    if (raw)
+      raw = stripScriptStyle(raw)
+
+    // 5. 段落归一化：paragraphTag > paragraphTagClosed > br
+    let text = raw ? normalizeParagraphHtml(raw, { paragraphTag, paragraphTagClosed, lineBreak }) : ''
+
+    // 6. 剥标签成纯文本
+    if (text) {
+      const tRoot = parse(text)
+      text = tRoot.textContent || ''
+      text = text.replace(/\u00a0/g, ' ').replace(/&nbsp;/gi, ' ')
+    }
+
+    // 7. 章内分页拼接
+    if (pagination && text) {
+      const nextUrl = this.resolveContentNextUrl(root, pagination.selector, url)
+      if (nextUrl && !this.isContentLastPage(root, pagination.selector, nextUrl)) {
+        const nextContent = await this.extractContentRecursive(nextUrl, rules, depth + 1, seen)
+        if (nextContent) text += `\n${nextContent}`
       }
     }
 
-    if (pagination) {
-      const nextEls = root.querySelectorAll(pagination.selector)
-      const $next = nextEls[nextEls.length - 1]
-      const nextPath = $next?.getAttribute('href') || ''
-      const nextText = $next?.textContent?.trim() || ''
-      if (nextPath.startsWith('/') && nextText === '下一页') {
-        const nextUrl = `${this.rule.origin}${nextPath}`
-        const nextContent = await this.extractContentRecursive(nextUrl, rules, depth + 1)
-        text += nextContent
-      }
-    }
-
-    text = text.replace(/\n\s*\n/g, '\n')
-    const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean)
+    // 8. 清理空白 + 兼容旧 handler.replace 删行
+    const lines = text.split(/\n/).map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean)
 
     if (this.rule.content?.handler?.replace) {
       for (const r of this.rule.content.handler.replace) {
@@ -341,5 +538,30 @@ export class RuleBasedAdapter implements INovelAdapter {
     }
 
     return lines.join('\n')
+  }
+
+  /** 找章内"下一页"链接：从后往前跳过"上一页/上一章"，href 非空且不等于当前页 */
+  private resolveContentNextUrl(root: HTMLElement, selector: string, currentUrl: string): string {
+    const els = root.querySelectorAll(selector)
+    for (let i = els.length - 1; i >= 0; i--) {
+      const el = els[i]
+      const href = el.getAttribute('href') || el.getAttribute('value') || ''
+      const text = el.textContent?.trim() || ''
+      if (!href) continue
+      if (/(上一页|上一章|上章|prev)/i.test(text)) continue
+      const nextUrl = this.resolveUrlRelative(href, currentUrl)
+      if (nextUrl && nextUrl !== currentUrl) return nextUrl
+    }
+    return ''
+  }
+
+  /**
+   * 判断分页是否已到最后一页（对齐 so-novel ChapterParser.isLastPage 通用规则）：
+   * nextUrl 不以 "[-_]\d.html" 结尾 && 链接文本含 下一章/没有了/书末页/>> → 是最后一页
+   */
+  private isContentLastPage(root: HTMLElement, selector: string, nextUrl: string): boolean {
+    const els = root.querySelectorAll(selector)
+    const text = els.map(el => el.textContent?.trim() || '').join(' ')
+    return !/[-_]\d\.html$/i.test(nextUrl) && /(下一章|没有了|书末页|>>)/.test(text)
   }
 }

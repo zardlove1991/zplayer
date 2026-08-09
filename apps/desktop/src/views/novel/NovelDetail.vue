@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
 import {
   ArrowBackOutline, BookOutline, AddOutline, GridOutline,
-  SwapHorizontalOutline, PlayCircleOutline,
+  SwapHorizontalOutline, PlayCircleOutline, DownloadOutline,
 } from '@vicons/ionicons5'
 import {
   getNovelAdapter, resolveBookSources, lookupBook, getNovelBookDetail,
+  preloadNovelAllChapters, exportNovelToTxt, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore,
   type NovelBook, type BookLookupHint,
 } from '@zplayer/shared/novel'
@@ -32,6 +33,9 @@ const loading = ref(true)
 const sourceOptions = ref<Array<{ label: string, key: string }>>([])
 const fallbackTitle = ref(routeTitle)
 const descExpanded = ref(false)
+const exporting = ref(false)
+/** 导出进行中的 AbortController；组件卸载时中止，避免离开后仍在后台抓正文 */
+let exportAbort: AbortController | null = null
 
 async function load() {
   loading.value = true
@@ -108,6 +112,86 @@ function startRead(chapterId = '') {
   router.push({ path: '/novel/reader', query: { site: routeSite, bookId: routeBookId, chapterId: target, title: b?.title || '', author: b?.author || routeAuthor } })
 }
 
+async function exportNovel() {
+  if (exporting.value || !book.value) return
+  const adapter = getNovelAdapter(currentSite.value)
+  if (!adapter?.getChapterContent) {
+    message.warning('当前源不支持导出正文')
+    return
+  }
+  const b = book.value
+  const controller = new AbortController()
+  exportAbort = controller
+  exporting.value = true
+  // 分页源（fsshu/biquge22 等）详情页只给首页 ~100 章，先补齐完整目录再导出
+  let chapters = b.chapters
+  let loadingMsg: ReturnType<typeof message.loading> | null = null
+  let lastProgressAt = 0
+  try {
+    if ((b.totalPages || 1) > 1) {
+      loadingMsg = message.loading('正在准备目录…', { duration: 0 })
+      try {
+        const all = await preloadNovelAllChapters(currentSite.value, currentBookId.value)
+        if (all.length > chapters.length) chapters = all
+      }
+      catch { /* 预加载失败时用现有目录导出 */ }
+      finally {
+        loadingMsg?.destroy()
+        loadingMsg = null
+      }
+    }
+    if (controller.signal.aborted) return
+    if (!chapters.length) {
+      message.warning('该书暂无章节可导出')
+      return
+    }
+    loadingMsg = message.loading('正在导出 0/' + chapters.length, { duration: 0 })
+    const result = await exportNovelToTxt(adapter, { ...b, chapters }, {
+      concurrency: 3,
+      signal: controller.signal,
+      onProgress: (done, total) => {
+        const now = Date.now()
+        // 节流：500ms 内最多刷新一次；最后一章强制刷新，保证进度到位
+        if (now - lastProgressAt < 500 && done < total) return
+        lastProgressAt = now
+        loadingMsg?.destroy()
+        loadingMsg = message.loading('正在导出 ' + done + '/' + total, { duration: 0 })
+      },
+    })
+    loadingMsg?.destroy()
+    loadingMsg = null
+    const fileName = sanitizeFileName(b.title || 'novel') + '.txt'
+    if (window.electronAPI?.saveNovelTxt) {
+      const res = await window.electronAPI.saveNovelTxt({ defaultName: fileName, text: result.text })
+      if (!res.canceled) {
+        message.success((result.failed ? '导出完成（' + result.failed + ' 章失败）：' : '导出完成：') + res.filePath)
+      }
+    }
+    else {
+      // 非 Electron 环境降级为浏览器下载（带 UTF-8 BOM）
+      const blob = new Blob(['\ufeff' + result.text], { type: 'text/plain;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+      message.success(result.failed ? '导出完成（' + result.failed + ' 章失败）' : '导出完成')
+    }
+  }
+  catch (e: any) {
+    if (controller.signal.aborted) return
+    message.error('导出失败：' + (e?.message || e))
+  }
+  finally {
+    loadingMsg?.destroy()
+    exporting.value = false
+    if (exportAbort === controller) exportAbort = null
+  }
+}
+
 function goBack() {
   if (window.history.length > 1) router.back()
   else router.push('/novel')
@@ -123,6 +207,11 @@ const lastReadChapter = computed(() => historyStore.getLastChapter(routeSite, ro
 onMounted(async () => {
   await load()
   if (book.value) refreshSources()
+})
+
+onUnmounted(() => {
+  exportAbort?.abort()
+  exportAbort = null
 })
 </script>
 
@@ -221,6 +310,10 @@ onMounted(async () => {
           <button class="action-btn" @click="openCatalog">
             <n-icon :component="GridOutline" size="18" />
             <span>目录</span>
+          </button>
+          <button class="action-btn" :disabled="exporting" @click="exportNovel">
+            <n-icon :component="DownloadOutline" size="18" />
+            <span>{{ exporting ? '导出中…' : '导出TXT' }}</span>
           </button>
           <n-dropdown :options="sourceOptions" trigger="click" @select="onSwitchSource">
             <button class="action-btn">

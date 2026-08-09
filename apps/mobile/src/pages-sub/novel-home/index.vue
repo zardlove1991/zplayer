@@ -58,6 +58,10 @@ function goToSearch() {
   uni.navigateTo({ url: '/pages-sub/novel-search/index' })
 }
 
+function goToSourceMgr() {
+  uni.navigateTo({ url: '/pages-sub/novel-source/index' })
+}
+
 function goBack() {
   uni.navigateBack()
 }
@@ -422,6 +426,9 @@ async function onRefreshHealth() {
           <wd-icon name="search" size="16px" color="var(--zy-text-dim)" />
           <text class="search-placeholder">搜索小说...</text>
         </view>
+        <view class="source-mgr-btn" @tap="goToSourceMgr">
+          <wd-icon name="setting" size="20px" color="var(--zy-text-dim)" />
+        </view>
       </view>
 
       <!-- Tab bar -->
@@ -749,6 +756,15 @@ async function onRefreshHealth() {
 }
 
 .back-btn {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.source-mgr-btn {
   width: 56rpx;
   height: 56rpx;
   display: flex;

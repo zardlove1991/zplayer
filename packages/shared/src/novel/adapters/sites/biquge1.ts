@@ -138,6 +138,7 @@ function detectCatalogPagination(bookId: string, html: string): CatalogPaginatio
 
 export class Biquge1Adapter implements INovelAdapter {
   readonly key = 'biquge1'
+  readonly origin = BASE_URL
   readonly name = '笔趣阁'
   readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: true, category: true }
 

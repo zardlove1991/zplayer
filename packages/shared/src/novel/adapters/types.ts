@@ -124,6 +124,8 @@ export interface INovelAdapter {
   readonly key: string
   readonly name: string
   readonly capabilities: NovelCapabilities
+  /** 站点根 URL（含协议，如 http://www.yeudusk.com）。健康检测用它做连通性探测，须保真协议。 */
+  readonly origin?: string
 
   search?(keyword: string, page?: number): Promise<NovelSearchResult[]>
   getBookDetail?(bookId: string): Promise<NovelBook>

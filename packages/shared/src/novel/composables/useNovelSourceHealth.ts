@@ -120,8 +120,10 @@ export function useNovelSourceHealth() {
  * 硬编码适配器有 BASE_URL 常量；规则适配器的 origin 在 rule 上。
  */
 function getAdapterOrigin(adapter: INovelAdapter): string {
-  // RuleBasedAdapter 的 key 是 origin 转换来的 (www_biquwu_cc 格式)
-  // 反推 origin
+  // 优先：适配器真实 origin（规则源保真 http/https 协议，明文 HTTP 源不能被强制升级成 https）
+  if (adapter.origin) return adapter.origin
+
+  // 兜底：无 origin 字段的老适配器从 key 反推（默认 https，老适配器均为 https 源）
   const key = adapter.key
   if (key.includes('_')) {
     // www_biquwu_cc → https://www.biquwu.cc

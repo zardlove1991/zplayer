@@ -8,7 +8,7 @@
  */
 import { ref, nextTick } from 'vue'
 import {
-  getNovelChapterContent, getNovelChapterPage, lookupBook, getNovelBookDetail, preloadNovelAllChapters,
+  getNovelChapterContent, getNovelChapterPage, lookupBook, getNovelBookDetail, preloadNovelAllChapters, splitParagraphs,
   useNovelHistoryStore, useNovelSettingStore,
   type NovelBook, type NovelChapter, type BookLookupHint,
 } from '@zplayer/shared/novel'
@@ -38,11 +38,6 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
   const loadingMore = ref(false)
 
   const container = ref<HTMLElement | null>(null)
-
-  /** 章节正文 → 段落数组（按空行分段） */
-  function splitParagraphs(text: string): string[] {
-    return text.split(/\r?\n+/).map(s => s.trim()).filter(Boolean)
-  }
 
   async function openChapter(chapterId: string, scrollTop = 0) {
     loading.value = true

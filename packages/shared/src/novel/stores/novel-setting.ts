@@ -10,6 +10,7 @@ import { ref, computed } from 'vue'
 
 export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'green'
 export type TurnPageType = 'cover' | 'transition' | 'none'
+export type NovelTtsEngineName = 'web-speech' | 'edge'
 
 export const READER_THEMES: Array<{ value: ReaderTheme, label: string }> = [
   { value: 'light', label: '默认' },
@@ -32,6 +33,11 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
   // Behavior
   const autoLoadNext = ref(true)
 
+  // 听书（TTS）：语速 + 语音（id 为引擎语音 id，Web Speech 用 voice.name）
+  const ttsRate = ref(1)
+  const ttsVoiceId = ref('')
+  const ttsEngine = ref<NovelTtsEngineName>('edge')
+
   // Search defaults
   const lastSearchKeyword = ref('')
 
@@ -45,6 +51,9 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
     readerTheme,
     turnPageType,
     autoLoadNext,
+    ttsRate,
+    ttsVoiceId,
+    ttsEngine,
     lastSearchKeyword,
     currentFontSizeLabel,
     currentLineHeightLabel,

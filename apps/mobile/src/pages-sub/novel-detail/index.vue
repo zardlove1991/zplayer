@@ -14,9 +14,10 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter } from '@zplayer/shared/novel'
+import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter, exportNovelToTxt, sanitizeFileName } from '@zplayer/shared/novel'
 import type { NovelBook, NovelSearchResult, BookLookupHint } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
+import { saveNovelTxt } from '@/utils/novel-export'
 import { useNovelBookshelfStore, useNovelHistoryStore } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -36,6 +37,9 @@ const historyStore = useNovelHistoryStore()
 const book = ref<NovelBook | null>(null)
 const loading = ref(true)
 const expanded = ref(false)
+const exporting = ref(false)
+/** 导出进行中的 AbortController；页面卸载时中止，避免离开后仍在后台抓正文 */
+let exportAbort: AbortController | null = null
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 
 // ─── 路由 / 透传状态 ─────────────────────────────────────────
@@ -266,6 +270,80 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
   })
 }
 
+async function exportNovel() {
+  if (exporting.value || !book.value) return
+  const adapter = getNovelAdapter(site.value)
+  if (!adapter?.getChapterContent) {
+    uni.showToast({ title: '当前源不支持导出正文', icon: 'none' })
+    return
+  }
+  const b = book.value
+  const controller = new AbortController()
+  exportAbort = controller
+  exporting.value = true
+  // 分页源（fsshu/biquge22 等）详情页只给首页 ~100 章，先补齐完整目录再导出
+  let chapters = b.chapters
+  let lastProgressAt = 0
+  try {
+    if ((b.totalPages || 1) > 1) {
+      uni.showLoading({ title: '正在准备目录…', mask: true })
+      try {
+        const all = await preloadNovelAllChapters(site.value, bookId.value)
+        if (all.length > chapters.length) chapters = all
+      }
+      catch { /* 预加载失败时用现有目录导出 */ }
+      finally {
+        uni.hideLoading()
+      }
+    }
+    if (controller.signal.aborted) return
+    if (!chapters.length) {
+      uni.showToast({ title: '该书暂无章节可导出', icon: 'none' })
+      return
+    }
+    uni.showLoading({ title: '正在导出 0/' + chapters.length, mask: true })
+    const result = await exportNovelToTxt(adapter, { ...b, chapters }, {
+      concurrency: 3,
+      signal: controller.signal,
+      onProgress: (done, total) => {
+        const now = Date.now()
+        // 节流：500ms 内最多刷新一次；最后一章强制刷新，保证进度到位
+        if (now - lastProgressAt < 500 && done < total) return
+        lastProgressAt = now
+        uni.showLoading({ title: '正在导出 ' + done + '/' + total, mask: true })
+      },
+    })
+    uni.hideLoading()
+    const title = displayBook.value?.title || b.title || 'novel'
+    const fileName = sanitizeFileName(title) + '.txt'
+    const saved = await saveNovelTxt(result.text, fileName)
+    if (saved.kind === 'app') {
+      uni.showModal({
+        title: '导出完成',
+        content: '已保存到 App 文档目录 novels/' + fileName
+          + (result.failed ? '\n（' + result.failed + ' 章抓取失败）' : ''),
+        showCancel: false,
+      })
+    }
+    else {
+      uni.showToast({
+        title: result.failed ? '导出完成，' + result.failed + ' 章失败' : '导出完成',
+        icon: 'success',
+      })
+    }
+  }
+  catch (e: any) {
+    if (controller.signal.aborted) return
+    uni.hideLoading()
+    uni.showToast({ title: e?.message || '导出失败', icon: 'none' })
+  }
+  finally {
+    exporting.value = false
+    if (exportAbort === controller) exportAbort = null
+    uni.hideLoading()
+  }
+}
+
 function openCatalog() {
   if (!book.value) return
   uni.setStorageSync('__novel_catalog_book__', JSON.stringify(book.value))
@@ -324,6 +402,12 @@ function loadDetailDirect() {
 onLoad(() => {
   loadRankEntry()
   loadDetail()
+})
+
+onUnload(() => {
+  exportAbort?.abort()
+  exportAbort = null
+  uni.hideLoading()
 })
 </script>
 
@@ -397,7 +481,7 @@ onLoad(() => {
                 <text v-if="displayBook.tags?.length" class="pill">{{ displayBook.tags[0] }}</text>
                 <text v-if="rankEntry?.status" class="pill">{{ rankEntry.status }}</text>
                 <text v-if="rankEntry?.score && rankEntry.score !== '0'" class="pill">{{ rankEntry.score }}分</text>
-                <text class="pill dim">{{ displayBook.chapters.length }} 章</text>
+                <text class="pill dim">{{ displayBook.chapters?.length ?? 0 }} 章</text>
                 <text
                   v-if="sources.length > 1"
                   class="pill pill-source"
@@ -447,7 +531,7 @@ onLoad(() => {
             </template>
           </view>
           <view v-if="!chaptersLoading" class="chapters-more" @tap="openCatalog">
-            <text class="chapters-more-text">查看完整目录 ({{ displayBook.chapters.length }} 章)</text>
+            <text class="chapters-more-text">查看完整目录 ({{ displayBook.chapters?.length ?? 0 }} 章)</text>
           </view>
         </view>
       </scroll-view>
@@ -456,6 +540,9 @@ onLoad(() => {
       <view class="action-bar">
         <view class="action-btn action-secondary" @tap="toggleBookmark">
           <text :class="isBookmarked ? 'action-fav-active' : ''">{{ isBookmarked ? '已收藏' : '加入书架' }}</text>
+        </view>
+        <view class="action-btn action-secondary" @tap="exportNovel">
+          <text>{{ exporting ? '导出中…' : '导出TXT' }}</text>
         </view>
         <view class="action-btn action-primary" @tap="startReading()">
           <text>{{ continueText }}</text>

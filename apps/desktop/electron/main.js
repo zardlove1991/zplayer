@@ -9,6 +9,7 @@ import { createRequire } from 'module'
 import { pipeline } from 'stream/promises'
 import { Readable, Transform } from 'stream'
 import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } from './watch-room-server.js'
+import { synthesizeEdgeTts } from './tts-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
 // 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
@@ -450,6 +451,35 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
   }
 })
 
+// ========== IPC：Edge TTS 在线合成（听书） ==========
+// Electron renderer 的浏览器 WebSocket 无法自定义 Origin/User-Agent，而 Edge TTS 服务器
+// 对 WS 握手做 Origin/UA 白名单校验（仅 chrome-extension Origin + Edg UA 组合放行 101，其余 403），
+// 因此浏览器直连必失败。改由主进程 Node tls 直连（tts-service.js，零依赖），音频 base64 经 IPC 回传。
+// 每个合成会话登记 AbortController，renderer 可经 zplayer:tts:abort 主动取消（stop/换段）。
+const pendingTtsSessions = new Map()
+
+ipcMain.handle('zplayer:tts:synthesize', async (_event, opts) => {
+  const { requestId } = opts || {}
+  const controller = new AbortController()
+  if (requestId) pendingTtsSessions.set(requestId, controller)
+  try {
+    return await synthesizeEdgeTts(opts || {}, { signal: controller.signal, timeoutMs: 30_000 })
+  }
+  catch (err) {
+    // 服务本身不抛错（全部收敛为 { ok:false }），此处兜底防 IPC 层意外异常
+    return { ok: false, error: err && err.message ? err.message : String(err), retryable: false }
+  }
+  finally {
+    if (requestId) pendingTtsSessions.delete(requestId)
+  }
+})
+
+ipcMain.on('zplayer:tts:abort', (_event, requestId) => {
+  const controller = pendingTtsSessions.get(requestId)
+  if (controller) controller.abort()
+  pendingTtsSessions.delete(requestId)
+})
+
 // ========== IPC：WebDAV 同步配置持久化 ==========
 // 同步连接信息（地址/账号/密码）不随渲染层 localStorage 清空丢失：
 // 存到 userData/webdav-sync-config.json，清缓存后启动仍能自动恢复。
@@ -711,6 +741,23 @@ ipcMain.handle('wallpaper-download', async (event, opts) => {
     ses.on('will-download', onWillDownload)
     event.sender.downloadURL(targetUrl)
   })
+})
+
+// ========== IPC：小说导出 TXT ==========
+// 渲染层抓完全本后经此保存：主进程弹「另存为」对话框并写 UTF-8（带 BOM，Windows 记事本不乱码）。
+ipcMain.handle('zplayer-novel:save-txt', async (_event, opts) => {
+  const { defaultName = 'novel.txt', text } = opts || {}
+  if (typeof text !== 'string' || !text) throw new Error('缺少导出文本')
+
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: '导出小说为 TXT',
+    defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.txt$/i, '')) + '.txt'),
+    filters: [{ name: 'TXT 文本', extensions: ['txt'] }],
+  })
+  if (canceled || !filePath) return { canceled: true }
+
+  await fsp.writeFile(filePath, '\ufeff' + text, 'utf8')
+  return { canceled: false, filePath }
 })
 
 ipcMain.on('window-minimize', () => {

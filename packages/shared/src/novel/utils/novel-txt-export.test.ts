@@ -1,0 +1,230 @@
+import { describe, it, expect, vi } from 'vitest'
+import { exportNovelToTxt, sanitizeFileName } from './novel-txt-export'
+import type { INovelAdapter, NovelBook, NovelChapter } from '../adapters/types'
+
+function makeChapter(id: string, title: string, content: string): NovelChapter {
+  return { id, title, url: `https://example.com/chapter/${id}.html` }
+}
+
+function makeAdapter(contents: Record<string, string | Error>, delay = 0): INovelAdapter {
+  return {
+    key: 'test',
+    name: '测试书源',
+    capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+    async getChapterContent(_bookId: string, chapterId: string): Promise<string> {
+      if (delay) await new Promise(res => setTimeout(res, delay))
+      const v = contents[chapterId]
+      if (v instanceof Error) throw v
+      if (v === undefined) throw new Error('未知章节')
+      return v
+    },
+  }
+}
+
+const book: NovelBook = {
+  site: 'test',
+  bookId: 'book-1',
+  title: '测试之书',
+  author: '作者甲',
+  chapters: [
+    makeChapter('c1', '第一章', '第一段\n\n第二段'),
+    makeChapter('c2', '第二章', '第二段内容'),
+    makeChapter('c3', '第三章', '第三段内容'),
+  ],
+}
+
+describe('exportNovelToTxt', () => {
+  it('成功导出全部章节，输出含书名/作者/来源/章节标题与正文', async () => {
+    const adapter = makeAdapter({
+      c1: '第一段\n\n第二段',
+      c2: '第二段内容',
+      c3: '第三段内容',
+    })
+    const res = await exportNovelToTxt(adapter, book)
+    expect(res.exported).toBe(3)
+    expect(res.failed).toBe(0)
+    expect(res.text).toContain('测试之书')
+    expect(res.text).toContain('作者：作者甲')
+    expect(res.text).toContain('来源：测试书源')
+    expect(res.text).toContain('第一章')
+    expect(res.text).toContain('第一段')
+    expect(res.text).toContain('第二段内容')
+    expect(res.text).toContain('第三章')
+    // 章节顺序保持目录顺序
+    const i1 = res.text.indexOf('第一章')
+    const i2 = res.text.indexOf('第二章')
+    const i3 = res.text.indexOf('第三章')
+    expect(i1).toBeGreaterThan(-1)
+    expect(i2).toBeGreaterThan(i1)
+    expect(i3).toBeGreaterThan(i2)
+  })
+
+  it('单章失败不中断，输出占位并在结果返回明细', async () => {
+    const adapter = makeAdapter({
+      c1: '第一段',
+      c2: new Error('网络错误'),
+      c3: '第三段内容',
+    })
+    const res = await exportNovelToTxt(adapter, book)
+    expect(res.exported).toBe(2)
+    expect(res.failed).toBe(1)
+    expect(res.failedChapters).toHaveLength(1)
+    expect(res.failedChapters[0].title).toBe('第二章')
+    expect(res.failedChapters[0].error).toContain('网络错误')
+    expect(res.text).toContain('【本章抓取失败】')
+  })
+
+  it('并发数不超过 concurrency 上限', async () => {
+    let active = 0
+    let maxActive = 0
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(_b, chapterId) {
+        active++
+        maxActive = Math.max(maxActive, active)
+        await new Promise(res => setTimeout(res, 20))
+        active--
+        return `内容-${chapterId}`
+      },
+    }
+    await exportNovelToTxt(adapter, book, { concurrency: 2 })
+    expect(maxActive).toBeLessThanOrEqual(2)
+  })
+
+  it('onProgress 按成功章数上报', async () => {
+    const adapter = makeAdapter({ c1: 'a', c2: 'b', c3: 'c' })
+    const progress = vi.fn()
+    await exportNovelToTxt(adapter, book, { onProgress: progress })
+    expect(progress).toHaveBeenCalledTimes(3)
+    expect(progress.mock.calls[2]?.[0]).toBe(3)
+    expect(progress.mock.calls[2]?.[1]).toBe(3)
+  })
+
+  it('onChapter 每章回调一次，可用于流式写文件', async () => {
+    const adapter = makeAdapter({ c1: 'a', c2: 'b', c3: 'c' })
+    const onChapter = vi.fn()
+    await exportNovelToTxt(adapter, book, { onChapter })
+    expect(onChapter).toHaveBeenCalledTimes(3)
+    expect(onChapter.mock.calls[0]?.[0]?.id).toBe('c1')
+  })
+
+  it('失败后重试成功（retries）', async () => {
+    let calls = 0
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(_b, chapterId) {
+        calls++
+        if (chapterId === 'c2' && calls === 1) throw new Error('第一次失败')
+        return 'ok'
+      },
+    }
+    const res = await exportNovelToTxt(adapter, book, { retries: 1 })
+    expect(res.failed).toBe(0)
+    expect(res.exported).toBe(3)
+  })
+
+  it('AbortSignal 中止时抛错', async () => {
+    const controller = new AbortController()
+    const adapter = makeAdapter({ c1: 'a', c2: 'b', c3: 'c' }, 30)
+    controller.abort()
+    await expect(exportNovelToTxt(adapter, book, { signal: controller.signal })).rejects.toThrow('已取消')
+  })
+
+  it('adapter 无 getChapterContent 时抛错', async () => {
+    const adapter: INovelAdapter = {
+      key: 'no-read',
+      name: '只排行榜',
+      capabilities: { search: false, detail: false, read: false, rank: true, category: false },
+    }
+    await expect(exportNovelToTxt(adapter, book)).rejects.toThrow('不支持导出')
+  })
+
+  it('无章节时抛错', async () => {
+    const adapter = makeAdapter({})
+    await expect(exportNovelToTxt(adapter, { ...book, chapters: [] })).rejects.toThrow('没有可导出的章节')
+  })
+
+  it('单章超时计入失败且不中断整本导出', async () => {
+    const adapter = makeAdapter({ c1: 'a', c2: 'b', c3: 'c' }, 80)
+    const res = await exportNovelToTxt(adapter, book, { chapterTimeout: 20, concurrency: 1 })
+    expect(res.failed).toBe(3)
+    expect(res.failedChapters[0]?.error).toContain('章节抓取超时')
+    expect(res.text).toContain('【本章抓取失败】')
+  })
+
+  it('导出中途 abort 立即抛「已取消」', async () => {
+    const controller = new AbortController()
+    const adapter = makeAdapter({ c1: 'a', c2: 'b', c3: 'c' }, 1000)
+    const p = exportNovelToTxt(adapter, book, { signal: controller.signal, chapterTimeout: 5000, concurrency: 1 })
+    await new Promise(res => setTimeout(res, 20))
+    controller.abort()
+    await expect(p).rejects.toThrow('已取消')
+  })
+
+  it('getChapterContent 透传 chapter.url', async () => {
+    const urls: string[] = []
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(_b, _c, url) {
+        urls.push(url || '')
+        return 'ok'
+      },
+    }
+    await exportNovelToTxt(adapter, book, { concurrency: 1 })
+    expect(urls).toEqual(book.chapters.map(c => c.url))
+  })
+
+  it('onProgress 在失败时也上报但 done 不增加', async () => {
+    const adapter = makeAdapter({ c1: 'a', c2: new Error('网络错误'), c3: 'c' })
+    const progress = vi.fn()
+    await exportNovelToTxt(adapter, book, { concurrency: 1, onProgress: progress })
+    expect(progress).toHaveBeenCalledTimes(3)
+    // c1 成功(1/3) → c2 失败(1/3) → c3 成功(2/3)
+    expect(progress.mock.calls[0]?.[0]).toBe(1)
+    expect(progress.mock.calls[1]?.[0]).toBe(1)
+    expect(progress.mock.calls[2]?.[0]).toBe(2)
+  })
+
+  it('concurrency 超过上限时被夹到 8', async () => {
+    let active = 0
+    let maxActive = 0
+    const chapters = Array.from({ length: 20 }, (_, i) => makeChapter('c' + i, '第' + i + '章', '内容' + i))
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(_b, chapterId) {
+        active++
+        maxActive = Math.max(maxActive, active)
+        await new Promise(res => setTimeout(res, 5))
+        active--
+        return '内容-' + chapterId
+      },
+    }
+    await exportNovelToTxt(adapter, { ...book, chapters }, { concurrency: 99 })
+    expect(maxActive).toBeLessThanOrEqual(8)
+    expect(maxActive).toBeGreaterThan(1)
+  })
+})
+
+describe('sanitizeFileName', () => {
+  it('去掉 Windows/Unix 非法字符', () => {
+    expect(sanitizeFileName('a/b\\c:d*e?f"g<h>i|j')).toBe('abcdefghij')
+  })
+  it('去除首尾空白并压缩连续空格', () => {
+    expect(sanitizeFileName('  我的  小说  ')).toBe('我的 小说')
+  })
+  it('空值回退 novel', () => {
+    expect(sanitizeFileName('')).toBe('novel')
+    expect(sanitizeFileName('  ')).toBe('novel')
+  })
+  it('保留中文与 emoji，去掉非法字符', () => {
+    expect(sanitizeFileName('测试:第1章?📖')).toBe('测试第1章📖')
+  })
+})

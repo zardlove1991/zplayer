@@ -3,7 +3,6 @@ import type { NovelSourceRule } from '../rule-types'
 const rule: NovelSourceRule = {
   name: '顶点小说',
   origin: 'https://www.dingdian911.com',
-  charset: 'gbk',
   search: {
     pathname: '/s.php',
     method: 'post',

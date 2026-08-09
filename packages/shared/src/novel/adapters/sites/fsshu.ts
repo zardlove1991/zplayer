@@ -64,6 +64,7 @@ function isAdLine(line: string): boolean {
 
 export class FsshuAdapter implements INovelAdapter {
   readonly key = 'fsshu'
+  readonly origin = BASE_URL
   readonly name = '笔趣阁'
   readonly capabilities: NovelCapabilities = { search: true, detail: true, read: true, rank: false, category: false }
 

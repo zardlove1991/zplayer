@@ -26,6 +26,7 @@ type _LocationUrl =
   "/pages-sub/novel-home/index" |
   "/pages-sub/novel-reader/index" |
   "/pages-sub/novel-search/index" |
+  "/pages-sub/novel-source/index" |
   "/pages-sub/player/index" |
   "/pages-sub/search/index" |
   "/pages-sub/source-edit/index" |

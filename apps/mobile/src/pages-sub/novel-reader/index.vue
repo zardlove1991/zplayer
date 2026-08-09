@@ -19,7 +19,7 @@ import {
   normalizeNovelKey, novelMergeKey,
   type NovelBook, type NovelSearchResult, type BookLookupHint,
   useNovelHistoryStore, useNovelBookshelfStore,
-  useNovelSettingStore, type ReaderTheme, type TurnPageType,
+  useNovelSettingStore, useNovelTts, type ReaderTheme, type TurnPageType, type NovelTtsEngineName,
 } from '@zplayer/shared/novel'
 import { uniResolveCache } from '@/utils/novel-resolve-cache'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -79,6 +79,89 @@ const showMenu = ref(false)
 const showSettings = ref(false)
 const showSourceSwitch = ref(false)
 
+// ─── TTS (听书) ─────────────────────────────────────────────
+
+const ttsMode = ref(false)
+const TTS_RATES = [0.75, 1, 1.25, 1.5, 2]
+const tts = useNovelTts({
+  content: chapterContent,
+  getProgressKey: () => (book.value
+    ? {
+        site: routeOptsSite.value,
+        bookId: routeOptsBookId.value,
+        chapterId: book.value.chapters[currentChapterIndex.value]?.id || '',
+      }
+    : null),
+  onChapterEnd: handleChapterEnd,
+  onError: (msg) => uni.showToast({ title: '听书失败：' + msg, icon: 'none' }),
+})
+const {
+  isPlaying: ttsPlaying,
+  isPaused: ttsPaused,
+  currentParagraph: ttsParagraph,
+  totalParagraphs: ttsTotal,
+  rate: ttsRate,
+  engineName: ttsEngineName,
+} = tts
+
+function toggleTts() {
+  if (ttsMode.value) {
+    tts.stop()
+    ttsMode.value = false
+  }
+  else {
+    ttsMode.value = true
+    tts.play()
+  }
+}
+
+function cycleRate() {
+  const idx = TTS_RATES.indexOf(ttsRate.value)
+  tts.setRate(TTS_RATES[(idx + 1) % TTS_RATES.length])
+}
+
+function toggleEngine() {
+  const next: NovelTtsEngineName = ttsEngineName.value === 'edge' ? 'web-speech' : 'edge'
+  tts.switchEngine(next)
+  uni.showToast({ title: next === 'edge' ? '已切换为在线语音' : '已切换为本地语音', icon: 'none' })
+}
+
+async function handleChapterEnd() {
+  if (!book.value || currentChapterIndex.value >= book.value.chapters.length - 1) {
+    uni.showToast({ title: '已是最后一章', icon: 'none' })
+    ttsMode.value = false
+    return
+  }
+  const ok = await loadChapter(currentChapterIndex.value + 1, 0)
+  if (!ok) {
+    uni.showToast({ title: '自动翻章失败，请手动翻章', icon: 'none' })
+    ttsMode.value = false
+    return
+  }
+  tts.play()
+}
+
+async function navigateChapter(fn: () => Promise<boolean>) {
+  const wasListening = ttsPlaying.value || ttsPaused.value
+  tts.stop()
+  try {
+    const ok = await fn()
+    // 翻章成功才续播：mobile loadChapter 失败时 currentChapterIndex 已前移，
+    // 若仍 play() 会用新章 key 读旧正文，进度会记错章节。
+    if (wasListening && ok) tts.play()
+  }
+  catch {
+    // loadChapter / switchSource 内部已吞错提示，这里防止未捕获 rejection
+  }
+}
+
+function playFromCurrentPage() {
+  if (!ttsMode.value) return
+  const page = chapterPages.value[currentPageIndex.value]
+  if (!page || !page.length) return
+  tts.playFrom(page[0].pIndex)
+}
+
 // ─── Source switching ──────────────────────────────────────
 
 const sourceResults = ref<MergedSearchResult | null>(null)
@@ -120,53 +203,56 @@ async function switchSource(newSite: string, newBookId: string) {
   showSourceSwitch.value = false
   showMenu.value = false
 
-  // 先保存当前阅读进度
-  saveProgress()
+  await navigateChapter(async () => {
+    // 先保存当前阅读进度
+    saveProgress()
 
-  try {
-    uni.showLoading({ title: '切换中...' })
-    // 用户主动换源不走 fallback
-    const newBook = await getNovelBookDetail(newSite, newBookId)
-    if (!newBook.chapters.length) {
-      uni.showToast({ title: '该源无章节', icon: 'none' })
-      return
-    }
+    try {
+      uni.showLoading({ title: '切换中...' })
+      // 用户主动换源不走 fallback
+      const newBook = await getNovelBookDetail(newSite, newBookId)
+      if (!newBook.chapters.length) {
+        uni.showToast({ title: '该源无章节', icon: 'none' })
+        return false
+      }
 
-    // 迁移 history 记录：旧 key → 新 key
-    historyStore.migrateRecord(
-      routeOptsSite.value, routeOptsBookId.value,
-      newSite, newBookId,
-      { title: newBook.title, author: newBook.author },
-    )
-    // 更新 routeOpts 同步到新源（此后 store 写新 key）
-    routeOptsSite.value = newSite
-    routeOptsBookId.value = newBookId
-
-    // 按标题匹配当前章节
-    const currentTitle = book.value?.chapters[currentChapterIndex.value]?.title || ''
-    let targetIdx = newBook.chapters.findIndex(
-      c => normalizeNovelKey(c.title) === normalizeNovelKey(currentTitle),
-    )
-    if (targetIdx === -1) {
-      targetIdx = newBook.chapters.findIndex(
-        c => normalizeNovelKey(c.title).includes(normalizeNovelKey(currentTitle))
-          || normalizeNovelKey(currentTitle).includes(normalizeNovelKey(c.title)),
+      // 迁移 history 记录：旧 key → 新 key
+      historyStore.migrateRecord(
+        routeOptsSite.value, routeOptsBookId.value,
+        newSite, newBookId,
+        { title: newBook.title, author: newBook.author },
       )
-    }
-    if (targetIdx === -1) targetIdx = 0
+      // 更新 routeOpts 同步到新源（此后 store 写新 key）
+      routeOptsSite.value = newSite
+      routeOptsBookId.value = newBookId
 
-    site.value = newSite
-    bookId.value = newBookId
-    book.value = newBook
-    chapterCache.clear()
-    await loadChapter(targetIdx, 0)
-  }
-  catch (e: any) {
-    uni.showToast({ title: e?.message || '切换失败', icon: 'none' })
-  }
-  finally {
-    uni.hideLoading()
-  }
+      // 按标题匹配当前章节
+      const currentTitle = book.value?.chapters[currentChapterIndex.value]?.title || ''
+      let targetIdx = newBook.chapters.findIndex(
+        c => normalizeNovelKey(c.title) === normalizeNovelKey(currentTitle),
+      )
+      if (targetIdx === -1) {
+        targetIdx = newBook.chapters.findIndex(
+          c => normalizeNovelKey(c.title).includes(normalizeNovelKey(currentTitle))
+            || normalizeNovelKey(currentTitle).includes(normalizeNovelKey(c.title)),
+        )
+      }
+      if (targetIdx === -1) targetIdx = 0
+
+      site.value = newSite
+      bookId.value = newBookId
+      book.value = newBook
+      chapterCache.clear()
+      return await loadChapter(targetIdx, 0)
+    }
+    catch (e: any) {
+      uni.showToast({ title: e?.message || '切换失败', icon: 'none' })
+      return false
+    }
+    finally {
+      uni.hideLoading()
+    }
+  })
 }
 
 watch(showSourceSwitch, (show) => {
@@ -401,10 +487,10 @@ async function loadBook() {
   }
 }
 
-async function loadChapter(chapterIndex: number, pageIndex = 0) {
-  if (!book.value) return
+async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean> {
+  if (!book.value) return false
   const chapter = book.value.chapters[chapterIndex]
-  if (!chapter) return
+  if (!chapter) return false
 
   currentChapterIndex.value = chapterIndex
   loadingChapter.value = true
@@ -421,7 +507,7 @@ async function loadChapter(chapterIndex: number, pageIndex = 0) {
     loadingChapter.value = false
     resetPageTransforms()
     saveProgress()
-    return
+    return true
   }
   // 预取过内容但还没排版（APP preload 分支），复用 content 跳过网络请求
   const preloadedContent = cached?.content ?? null
@@ -438,7 +524,9 @@ async function loadChapter(chapterIndex: number, pageIndex = 0) {
   catch (e: any) {
     uni.showToast({ title: e?.message || '加载章节失败', icon: 'none' })
     loadingChapter.value = false
+    return false
   }
+  return true
 }
 
 async function preloadAdjacentChapters() {
@@ -521,12 +609,12 @@ function goPrevPage() {
 
 function goNextChapter() {
   if (!book.value || currentChapterIndex.value >= book.value.chapters.length - 1) return
-  loadChapter(currentChapterIndex.value + 1, 0)
+  navigateChapter(() => loadChapter(currentChapterIndex.value + 1, 0))
 }
 
 function goPrevChapter() {
   if (!book.value || currentChapterIndex.value <= 0) return
-  loadChapter(currentChapterIndex.value - 1)
+  navigateChapter(() => loadChapter(currentChapterIndex.value - 1))
 }
 
 // ─── Page flip animation ────────────────────────────────────
@@ -830,7 +918,7 @@ onShow(() => {
     uni.removeStorageSync('__novel_catalog_target_chapter__')
     const targetPage = uni.getStorageSync('__novel_catalog_target_page__') || 0
     uni.removeStorageSync('__novel_catalog_target_page__')
-    loadChapter(Number(targetChapter), Number(targetPage))
+    navigateChapter(() => loadChapter(Number(targetChapter), Number(targetPage)))
   }
 })
 
@@ -846,6 +934,8 @@ onReady(() => {
 })
 
 onUnload(() => {
+  tts.stop()
+  ttsMode.value = false
   saveProgress()
   scheduleDataSync()
 })
@@ -982,8 +1072,8 @@ onUnload(() => {
         </view>
       </view>
 
-      <!-- Bottom info bar (always visible) -->
-      <view class="info-bar" :style="{ color: currentTheme.text }">
+      <!-- Bottom info bar (hidden while listening) -->
+      <view v-if="!ttsMode" class="info-bar" :style="{ color: currentTheme.text }">
         <text class="info-chapter">{{ chapterTitle }}</text>
         <text class="info-page">{{ pageInfo }}</text>
       </view>
@@ -1018,6 +1108,9 @@ onUnload(() => {
           <view class="top-btn" @tap="showSourceSwitch = true">
             <text :style="{ color: currentTheme.menuText }">换源</text>
           </view>
+          <view class="top-btn" @tap="toggleTts">
+            <text :style="{ color: ttsMode ? '#e8a838' : currentTheme.menuText }">听书</text>
+          </view>
         </view>
       </view>
     </view>
@@ -1046,6 +1139,35 @@ onUnload(() => {
           <wd-icon name="arrow-right" size="18px" :color="currentTheme.menuText" />
         </view>
       </view>
+    </view>
+
+    <!-- ═══ TTS dock ═══ -->
+    <view
+      v-if="ttsMode && !showSettings"
+      class="tts-dock"
+      :style="{
+        bottom: showMenu ? '150rpx' : '24rpx',
+        backgroundColor: currentTheme.menuBg,
+      }"
+    >
+      <view class="tts-dock-btn tts-dock-btn--primary" @tap="tts.toggle()">
+        <text :style="{ color: currentTheme.menuText }">{{ ttsPlaying && !ttsPaused ? '暂停' : '播放' }}</text>
+      </view>
+      <view class="tts-dock-btn" @tap="tts.stop()">
+        <text :style="{ color: currentTheme.menuText }">停止</text>
+      </view>
+      <view class="tts-dock-btn" @tap="cycleRate">
+        <text :style="{ color: currentTheme.menuText }">{{ String(ttsRate).replace(/\.?0+$/, '') }}x</text>
+      </view>
+      <view class="tts-dock-btn" @tap="toggleEngine">
+        <text :style="{ color: currentTheme.menuText }">{{ ttsEngineName === 'edge' ? '在线' : '本地' }}</text>
+      </view>
+      <view class="tts-dock-btn" @tap="playFromCurrentPage">
+        <text :style="{ color: currentTheme.menuText }">本页</text>
+      </view>
+      <text class="tts-dock-progress" :style="{ color: currentTheme.menuText }">
+        {{ ttsParagraph >= 0 ? ttsParagraph + 1 : 0 }} / {{ ttsTotal }}
+      </text>
     </view>
 
     <!-- ═══ Settings panel ═══ -->
@@ -1406,6 +1528,40 @@ onUnload(() => {
   border-radius: 24rpx;
   font-size: 24rpx;
   border: 1rpx solid rgba(128, 128, 128, 0.3);
+}
+
+/* TTS dock */
+.tts-dock {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  z-index: 102;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 999rpx;
+  box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.25);
+}
+
+.tts-dock-btn {
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  border: 1rpx solid rgba(128, 128, 128, 0.3);
+  white-space: nowrap;
+}
+
+.tts-dock-btn--primary {
+  border-color: #e8a838;
+}
+
+.tts-dock-progress {
+  flex: 1;
+  text-align: right;
+  font-size: 22rpx;
+  opacity: 0.7;
+  white-space: nowrap;
 }
 
 /* Source dialog */

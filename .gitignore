@@ -7,3 +7,10 @@ dist/
 .DS_Store
 .gstack/
 uni_modules/
+
+# build/runtime cache & local artifacts
+.pnpm-store/
+.volta/
+*.m3u
+.claude/
+.codex/

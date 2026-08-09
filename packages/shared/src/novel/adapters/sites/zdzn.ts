@@ -27,6 +27,7 @@ function absUrl(href: string): string {
 
 export class ZdznAdapter implements INovelAdapter {
   readonly key = 'zdzn'
+  readonly origin = BASE_URL
   readonly name = '笔趣阁 ZD'
   readonly capabilities: NovelCapabilities = { search: false, detail: true, read: true, rank: false, category: false }
 

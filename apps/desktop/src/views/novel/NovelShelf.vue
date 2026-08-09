@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NButton, NModal, NInput, useMessage } from 'naive-ui'
-import { useNovelBookshelfStore, useNovelSourceStore } from '@zplayer/shared/novel'
+import { useNovelBookshelfStore, useNovelSourceStore, parseImportRules, syncCustomRuleAdapters } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -32,8 +32,12 @@ function exportRules() {
 
 function doImport() {
   try {
-    const n = sourceStore.importRules(importText.value)
-    if (n > 0) message.success(`导入 ${n} 条规则`)
+    const rules = parseImportRules(importText.value)
+    const n = sourceStore.importRules(JSON.stringify(rules))
+    if (n > 0) {
+      syncCustomRuleAdapters()
+      message.success(`导入 ${n} 条规则`)
+    }
     else message.warning('无新规则（已存在或格式不符）')
     scheduleDataSync()
   }
@@ -71,6 +75,7 @@ function doImport() {
     <n-modal v-model:show="showImport">
       <div class="import-modal">
         <h3 class="import-title">导入规则书源（JSON）</h3>
+        <p class="import-hint">支持 zplayer 规则与 so-novel 规则 JSON（自动识别转换）</p>
         <n-input
           v-model:value="importText"
           type="textarea"
@@ -103,5 +108,6 @@ function doImport() {
 }
 .import-modal { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px; max-width: 520px; width: 100%; }
 .import-title { font-size: 16px; font-weight: 700; color: var(--text-primary); margin-bottom: 12px; }
+.import-hint { font-size: 12px; color: var(--text-secondary); margin: -4px 0 12px; }
 .import-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 </style>
