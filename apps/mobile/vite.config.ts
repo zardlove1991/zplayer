@@ -7,6 +7,7 @@ import UniHelperPages from '@uni-helper/vite-plugin-uni-pages'
 import AutoImport from 'unplugin-auto-import/vite'
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
+import { Readable } from 'node:stream'
 import { execFileSync } from 'node:child_process'
 import { loadEnv } from 'vite'
 import type { Plugin } from 'vite'
@@ -224,8 +225,9 @@ function corsProxyPlugin(): Plugin {
               if (!['content-encoding', 'content-length'].includes(k)) res.setHeader(k, v)
             })
             res.statusCode = resp.status
-            const respBody = await resp.arrayBuffer()
-            // m3u8/m3u 播放列表：把每行 URI（不是 # 开头的）解析为绝对 URL，
+            const respContentType = resp.headers.get('content-type') || ''
+            // m3u8/m3u 播放列表：需要整包读取做 URI 重写，其余响应（含 SSE text/event-stream）
+            // 直接流式透传 —— LLM 聊天必须增量回传，整包 arrayBuffer 会等到上游全部生成完才发。
             // 再包成 /__proxy/ 前缀。否则 yb-video 的 hls.js 在浏览器里直接 fetch
             // 这些 .ts/.m3u8 子 URL 会撞 CORS（chrome/H5 不走 vite 代理）。
             // 例：
@@ -234,8 +236,8 @@ function corsProxyPlugin(): Plugin {
             // →
             //   #EXT-X-STREAM-INF:BANDWIDTH=...
             //   /__proxy/http%3A%2F%2Fhlszymgsplive.miguvideo.com%3A8080%2F...%2F01.m3u8%3Fmsisdn%3D...
-            const respContentType = resp.headers.get('content-type') || ''
             if (/mpegurl|m3u8/i.test(respContentType)) {
+              const respBody = await resp.arrayBuffer()
               const text = Buffer.from(respBody).toString('utf-8')
               // base 必须用 m3u8 自己的 URL（fetch follow redirect 后的 response.url），
               // 不是被代理的 targetUrl（channel URL）。否则相对路径会基于 channel 域名解析，
@@ -253,7 +255,15 @@ function corsProxyPlugin(): Plugin {
               res.end(rewritten)
               return
             }
-            res.end(Buffer.from(respBody))
+            // 其余响应（JSON、SSE）流式透传，不缓冲 —— browser fetch ReadableStream 才能增量收到
+            res.setHeader('Cache-Control', resp.headers.get('cache-control') || 'no-cache')
+            if (resp.body) {
+              const nodeStream = Readable.fromWeb(resp.body as any)
+              nodeStream.pipe(res)
+            }
+            else {
+              res.end()
+            }
           }
           finally {
             clearTimeout(timer)

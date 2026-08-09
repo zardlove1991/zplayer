@@ -24,6 +24,13 @@
       },
       "types": "./src/core/index.ts"
     },
+    "./ai": {
+      "import": {
+        "types": "./src/ai/index.ts",
+        "default": "./src/ai/index.ts"
+      },
+      "types": "./src/ai/index.ts"
+    },
     "./video": {
       "import": {
         "types": "./src/video/index.ts",

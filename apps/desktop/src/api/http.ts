@@ -4,7 +4,14 @@
 //
 // desktop 代码 import @/api/http（Task 7 @ alias 改 src/），通过下方兼容 re-export 保持编译连续。
 
-import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+import type {
+  HttpClient,
+  HttpRequestOptions,
+  HttpResponse,
+  HttpStreamHandlers,
+  HttpStreamRequest,
+  HttpStreamRequestOptions,
+} from '@zplayer/shared/core'
 
 // 兼容 re-export：desktop 代码继续 from '@/api/http' 取这些
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
@@ -172,4 +179,111 @@ export function proxyUrl(url: string): string {
 
 export function proxyResourceUrl(url: string): string {
   return url || ''
+}
+/**
+ * 流式请求传输层（AI SSE 用）：受限域名走主进程 Node fetch 流式转发（IPC），
+ * 其余域名走渲染层 web fetch（Electron 完整 Chromium，session.webRequest 已注入 CORS 头）。
+ * 未实现（IPC 不可用）时返回 undefined → shared/ai 自动降级为非流式。
+ */
+export function streamRequest(
+  options: HttpStreamRequestOptions,
+  handlers: HttpStreamHandlers,
+): HttpStreamRequest | undefined {
+  const url = proxyUrl(options.url)
+  const headers: Record<string, string> = { ...(options.headers || {}) }
+  const body = typeof options.data === 'string' ? options.data : JSON.stringify(options.data)
+  const timeout = options.timeout ?? 120000
+
+  if (shouldUseIpc(url)) {
+    return ipcStreamRequest(url, headers, body, timeout, handlers)
+  }
+  return webStreamRequest(url, headers, body, timeout, options.signal, handlers)
+}
+
+function webStreamRequest(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  timeout: number,
+  signal: AbortSignal | undefined,
+  handlers: HttpStreamHandlers,
+): HttpStreamRequest {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  let stopped = false
+
+  ;(async () => {
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers,
+        body,
+        signal: controller.signal,
+      })
+      if (resp.status < 200 || resp.status >= 300) {
+        const text = await resp.text().catch(() => '')
+        let message = `AI 请求失败（HTTP ${resp.status}）`
+        try {
+          const parsed = JSON.parse(text)
+          const errMessage = parsed?.error?.message || parsed?.message
+          if (typeof errMessage === 'string' && errMessage) message = errMessage
+        }
+        catch {
+          if (text) message = `${message}：${text.slice(0, 200)}`
+        }
+        handlers.onError(new Error(message))
+        return
+      }
+      const reader = resp.body?.getReader()
+      if (!reader) {
+        handlers.onError(new Error('当前环境不支持流式响应'))
+        return
+      }
+      const decoder = new TextDecoder()
+      while (!stopped) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value && value.byteLength > 0) {
+          handlers.onChunk(decoder.decode(value, { stream: true }))
+        }
+      }
+      if (stopped) return
+      const tail = decoder.decode()
+      if (tail) handlers.onChunk(tail)
+      handlers.onDone()
+    }
+    catch (err) {
+      if (!stopped) {
+        handlers.onError(err instanceof Error ? err : new Error('AI 流式请求失败'))
+      }
+    }
+    finally {
+      clearTimeout(timer)
+    }
+  })()
+
+  return {
+    abort() {
+      stopped = true
+      controller.abort()
+    },
+  }
+}
+
+function ipcStreamRequest(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  timeout: number,
+  handlers: HttpStreamHandlers,
+): HttpStreamRequest {
+  const stop = window.electronAPI.streamFetch(
+    { url, method: 'POST', headers, body, timeout },
+    {
+      onChunk: (chunk: string) => handlers.onChunk(chunk),
+      onDone: () => handlers.onDone(),
+      onError: (err: Error) => handlers.onError(err),
+    },
+  )
+  return { abort: () => stop() }
 }

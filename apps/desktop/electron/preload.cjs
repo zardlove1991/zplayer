@@ -19,6 +19,44 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getWebDAVConfig: () => ipcRenderer.invoke('zplayer:webdav-config:get'),
   setWebDAVConfig: (config) => ipcRenderer.invoke('zplayer:webdav-config:set', config),
 
+  // AI SSE 流式请求（主进程 Node fetch 转发，chunk 事件增量回传渲染层）
+  streamFetch: (options, callbacks) => {
+    const requestId = Math.random().toString(36).slice(2)
+    let stopped = false
+    const cleanup = () => {
+      ipcRenderer.removeListener('zplayer:fetch-stream:chunk', onChunk)
+      ipcRenderer.removeListener('zplayer:fetch-stream:end', onEnd)
+      ipcRenderer.removeListener('zplayer:fetch-stream:error', onError)
+    }
+    const onChunk = (_event, payload) => {
+      if (payload.requestId !== requestId || stopped) return
+      callbacks.onChunk(payload.chunk)
+    }
+    const onEnd = (_event, payload) => {
+      if (payload.requestId !== requestId || stopped) return
+      stopped = true
+      cleanup()
+      callbacks.onDone()
+    }
+    const onError = (_event, payload) => {
+      if (payload.requestId !== requestId || stopped) return
+      stopped = true
+      cleanup()
+      const err = new Error((payload.error && payload.error.message) || 'AI 流式请求失败')
+      if (payload.error && payload.error.status) err.statusCode = payload.error.status
+      callbacks.onError(err)
+    }
+    ipcRenderer.on('zplayer:fetch-stream:chunk', onChunk)
+    ipcRenderer.on('zplayer:fetch-stream:end', onEnd)
+    ipcRenderer.on('zplayer:fetch-stream:error', onError)
+    ipcRenderer.send('zplayer:fetch-stream:start', { requestId, options })
+    return () => {
+      if (stopped) return
+      stopped = true
+      cleanup()
+      ipcRenderer.send('zplayer:fetch-stream:abort', { requestId })
+    }
+  },
   // 通用 IPC 通道（透传，供未来扩展）
   send: (channel, data) => ipcRenderer.send(channel, data),
   on: (channel, func) => ipcRenderer.on(channel, (event, ...args) => func(...args)),

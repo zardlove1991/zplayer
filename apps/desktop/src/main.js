@@ -2,7 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 import { setPlatformHttp } from '@zplayer/shared/core'
-import { FetchHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
+import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
 import { createUniGlobal } from './uni-global'
 import './style.css'
 import App from './App.vue'
@@ -18,6 +18,7 @@ setPlatformHttp({
   client: new FetchHttpClient(),
   proxyUrl,
   proxyResourceUrl,
+  streamRequest,
 })
 
 const app = createApp(App)

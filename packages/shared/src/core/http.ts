@@ -11,6 +11,11 @@ export function setPlatformHttp(impl: PlatformHttp): void {
   _impl = impl
 }
 
+/** 读取注入的 PlatformHttp（未注入返回 null，供流式等可选能力做降级判断）。 */
+export function getPlatformHttp(): PlatformHttp | null {
+  return _impl
+}
+
 function impl(): PlatformHttp {
   if (!_impl) {
     throw new Error('PlatformHttp 未注入，请在 main.ts 启动时调 setPlatformHttp()')

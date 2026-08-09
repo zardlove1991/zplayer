@@ -23,10 +23,40 @@ export interface HttpClient {
   request<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>>
 }
 
+/** 流式请求参数（OpenAI SSE 等场景）。 */
+export interface HttpStreamRequestOptions {
+  url: string
+  method?: 'GET' | 'POST'
+  data?: any
+  headers?: Record<string, string>
+  timeout?: number
+  /** 中断信号（用户停止时触发） */
+  signal?: AbortSignal
+}
+
+/** 流式请求回调。onChunk 交付原始响应文本片段（可能跨行，由调用方自行按行解析）。 */
+export interface HttpStreamHandlers {
+  onChunk: (chunk: string) => void
+  /** 正常结束（HTTP 2xx 且响应读完） */
+  onDone: () => void
+  /** 出错 / 中断 / 非 2xx */
+  onError: (err: Error) => void
+}
+
+/** 流式请求句柄，用于主动中断。 */
+export interface HttpStreamRequest {
+  abort(): void
+}
+
 // proxyUrl / proxyResourceUrl 独立于 HttpClient（现状是顶层函数）。
 // mobile 依赖 process.env.UNI_PLATFORM（H5 走 /__proxy/ 代理绕 CORS），desktop 原样返回（Electron session.webRequest 绕 CORS）。
 export interface PlatformHttp {
   client: HttpClient
   proxyUrl(url: string): string
   proxyResourceUrl(url: string): string
+  /**
+   * 可选的流式传输层。AI 聊天 SSE 等需要增量读响应体时使用；
+   * 未实现时上层（shared/ai）自动降级为非流式一次性返回。
+   */
+  streamRequest?(options: HttpStreamRequestOptions, handlers: HttpStreamHandlers): HttpStreamRequest | undefined
 }

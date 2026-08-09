@@ -5,7 +5,14 @@
 // 26 个文件 import @/api/http（adapter/stores/pages），通过下方兼容 re-export 保持它们的 import 不变
 // （Task 6 搬 video 到 shared 后，video adapter 改 import @zplayer/shared/*，其余仍走 @/api/http）。
 
-import type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
+import type {
+  HttpClient,
+  HttpRequestOptions,
+  HttpResponse,
+  HttpStreamHandlers,
+  HttpStreamRequest,
+  HttpStreamRequestOptions,
+} from '@zplayer/shared/core'
 
 // 兼容 re-export：未迁移代码继续 from '@/api/http' 取这些（Task 5 阶段保持 26 个引用方编译）
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
@@ -36,6 +43,175 @@ export function proxyResourceUrl(url: string): string {
   if (!url) return ''
   return proxyUrl(url)
 }
+
+// #ifdef APP-PLUS
+declare const plus: any
+// #endif
+
+/**
+ * 流式请求传输层（AI SSE 用）：按平台选择实现。
+ * - H5：fetch + ReadableStream，浏览器原生增量
+ * - APP-PLUS：plus.net.XMLHttpRequest（原生网络，绕 CORS），onprogress 增量读 responseText
+ * - 其他平台：返回 undefined → shared/ai 自动降级为非流式
+ */
+export function streamRequest(
+  options: HttpStreamRequestOptions,
+  handlers: HttpStreamHandlers,
+): HttpStreamRequest | undefined {
+  const url = proxyUrl(options.url)
+  const headers: Record<string, string> = { ...(options.headers || {}) }
+  const body = typeof options.data === 'string' ? options.data : JSON.stringify(options.data)
+  const timeout = options.timeout ?? 120000
+
+  // #ifdef H5
+  return h5StreamRequest(url, headers, body, timeout, options.signal, handlers)
+  // #endif
+
+  // #ifdef APP-PLUS
+  return appStreamRequest(url, headers, body, timeout, handlers)
+  // #endif
+
+  return undefined
+}
+
+// #ifdef H5
+function h5StreamRequest(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  timeout: number,
+  signal: AbortSignal | undefined,
+  handlers: HttpStreamHandlers,
+): HttpStreamRequest {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  let stopped = false
+
+  ;(async () => {
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers,
+        body,
+        signal: controller.signal,
+      })
+      if (resp.status < 200 || resp.status >= 300) {
+        const text = await resp.text().catch(() => '')
+        let message = `AI 请求失败（HTTP ${resp.status}）`
+        try {
+          const parsed = JSON.parse(text)
+          const errMessage = parsed?.error?.message || parsed?.message
+          if (typeof errMessage === 'string' && errMessage) message = errMessage
+        }
+        catch {
+          if (text) message = `${message}：${text.slice(0, 200)}`
+        }
+        handlers.onError(new Error(message))
+        return
+      }
+      const reader = resp.body?.getReader()
+      if (!reader) {
+        handlers.onError(new Error('当前环境不支持流式响应'))
+        return
+      }
+      const decoder = new TextDecoder()
+      while (!stopped) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value && value.byteLength > 0) {
+          handlers.onChunk(decoder.decode(value, { stream: true }))
+        }
+      }
+      if (stopped) return
+      const tail = decoder.decode()
+      if (tail) handlers.onChunk(tail)
+      handlers.onDone()
+    }
+    catch (err) {
+      if (!stopped) {
+        handlers.onError(err instanceof Error ? err : new Error('AI 流式请求失败'))
+      }
+    }
+    finally {
+      clearTimeout(timer)
+    }
+  })()
+
+  return {
+    abort() {
+      stopped = true
+      controller.abort()
+    },
+  }
+}
+// #endif
+
+// #ifdef APP-PLUS
+function appStreamRequest(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  timeout: number,
+  handlers: HttpStreamHandlers,
+): HttpStreamRequest {
+  const xhr = new plus.net.XMLHttpRequest()
+  let lastLength = 0
+  let finished = false
+
+  xhr.open('POST', url)
+  for (const [key, value] of Object.entries(headers)) {
+    xhr.setRequestHeader(key, value)
+  }
+  xhr.timeout = timeout
+
+  xhr.onprogress = () => {
+    if (finished) return
+    const text = xhr.responseText || ''
+    if (text.length > lastLength) {
+      handlers.onChunk(text.slice(lastLength))
+      lastLength = text.length
+    }
+  }
+
+  xhr.onreadystatechange = () => {
+    if (xhr.readyState !== 4 || finished) return
+    finished = true
+    const status = xhr.status || 0
+    if (status >= 200 && status < 300) {
+      const text = xhr.responseText || ''
+      if (text.length > lastLength) {
+        handlers.onChunk(text.slice(lastLength))
+        lastLength = text.length
+      }
+      handlers.onDone()
+    }
+    else {
+      handlers.onError(new Error(`AI 请求失败（HTTP ${status}）`))
+    }
+  }
+
+  xhr.ontimeout = () => {
+    if (finished) return
+    finished = true
+    handlers.onError(new Error('AI 请求超时'))
+  }
+
+  xhr.onerror = () => {
+    if (finished) return
+    finished = true
+    handlers.onError(new Error('AI 流式请求失败'))
+  }
+
+  xhr.send(body)
+
+  return {
+    abort() {
+      finished = true
+      xhr.abort()
+    },
+  }
+}
+// #endif
 
 /**
  * UniHttpClient：mobile 端 HttpClient 实现（uni.request 包装）。

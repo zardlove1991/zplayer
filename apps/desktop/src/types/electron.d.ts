@@ -19,6 +19,11 @@ declare global {
     // WebDAV 同步配置持久化（userData 文件，清缓存不丢）
     getWebDAVConfig: () => Promise<Record<string, any> | null>
     setWebDAVConfig: (config: Record<string, any>) => Promise<void>
+    // AI SSE 流式请求（主进程 Node fetch 转发）
+    streamFetch: (
+      options: { url: string; method: string; headers: Record<string, string>; body?: string; timeout?: number },
+      callbacks: { onChunk: (chunk: string) => void; onDone: () => void; onError: (err: Error) => void },
+    ) => () => void
     // 通用 IPC 透传
     send: (channel: string, data: any) => void
     on: (channel: string, func: (...args: any[]) => void) => void

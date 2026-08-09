@@ -451,6 +451,75 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
   }
 })
 
+// ========== IPC：HTTP 流式 fetch（AI SSE） ==========
+// 受限域名（opencode.ai 等 OpenAI 兼容端点）CORS preflight 返回非 2xx，渲染层 fetch 直接失败；
+// 这里在主进程用 Node fetch 流式转发 SSE 文本，chunk 经事件通道增量回传渲染层。
+const streamFetchRequests = new Map()
+
+ipcMain.on('zplayer:fetch-stream:start', (event, payload) => {
+  const { requestId, options } = payload || {}
+  if (!requestId) return
+  const { url, method = 'POST', headers = {}, body, timeout = 120000 } = options || {}
+  const controller = new AbortController()
+  streamFetchRequests.set(requestId, controller)
+  const sender = event.sender
+  const send = (channel, data) => {
+    if (!sender.isDestroyed()) sender.send(channel, data)
+  }
+  const timer = setTimeout(() => controller.abort(), timeout)
+
+  ;(async () => {
+    try {
+      const resp = await fetch(url, {
+        method,
+        headers: buildResourceHeaders(url, headers),
+        body: body ?? undefined,
+        signal: controller.signal,
+        redirect: 'follow',
+      })
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => '')
+        send('zplayer:fetch-stream:error', {
+          requestId,
+          error: { message: `AI 请求失败（HTTP ${resp.status}）`, status: resp.status, body: text.slice(0, 500) },
+        })
+        return
+      }
+      const reader = resp.body?.getReader()
+      if (!reader) {
+        send('zplayer:fetch-stream:error', { requestId, error: { message: '当前环境不支持流式响应' } })
+        return
+      }
+      const decoder = new TextDecoder()
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value && value.byteLength > 0) {
+          send('zplayer:fetch-stream:chunk', { requestId, chunk: decoder.decode(value, { stream: true }) })
+        }
+      }
+      const tail = decoder.decode()
+      if (tail) send('zplayer:fetch-stream:chunk', { requestId, chunk: tail })
+      send('zplayer:fetch-stream:end', { requestId, ok: true })
+    }
+    catch (e) {
+      const aborted = controller.signal.aborted
+      send('zplayer:fetch-stream:error', {
+        requestId,
+        error: { message: aborted ? '已取消' : (e?.message || 'AI 流式请求失败'), aborted },
+      })
+    }
+    finally {
+      clearTimeout(timer)
+      streamFetchRequests.delete(requestId)
+    }
+  })()
+})
+
+ipcMain.on('zplayer:fetch-stream:abort', (_event, payload) => {
+  const controller = payload && streamFetchRequests.get(payload.requestId)
+  if (controller) controller.abort()
+})
 // ========== IPC：Edge TTS 在线合成（听书） ==========
 // Electron renderer 的浏览器 WebSocket 无法自定义 Origin/User-Agent，而 Edge TTS 服务器
 // 对 WS 握手做 Origin/UA 白名单校验（仅 chrome-extension Origin + Edg UA 组合放行 101，其余 403），
