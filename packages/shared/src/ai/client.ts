@@ -192,7 +192,13 @@ export function chatCompletionStream(
           const delta = parsed?.choices?.[0]?.delta?.content
           if (typeof delta === 'string' && delta) {
             content += delta
-            options.onDelta(delta)
+            try {
+              options.onDelta(delta)
+            }
+            catch (err) {
+              fail(err)
+              return
+            }
           }
           if (typeof parsed?.model === 'string' && !model) model = parsed.model
         }
@@ -241,6 +247,12 @@ export function chatCompletionStream(
     }
     catch (err) {
       fail(err)
+      return
+    }
+
+    // 平台 transport 存在但返回 undefined（如小程序端未实现）-> 主动失败，避免 Promise 永不 settle
+    if (!req) {
+      fail(new AiError('当前平台不支持流式请求'))
       return
     }
 

@@ -261,6 +261,19 @@ describe('chatCompletionStream', () => {
     expect(deltas).toEqual(['降级回答'])
     expect(result.content).toBe('降级回答')
   })
+
+  it('streamRequest 存在但返回 undefined 时抛 AiError（当前平台不支持流式请求）', async () => {
+    setPlatformHttp({
+      client: fake,
+      proxyUrl: (u: string) => u,
+      proxyResourceUrl: (u: string) => u,
+      streamRequest: () => undefined,
+    })
+
+    await expect(
+      chatCompletionStream(cfg, [{ role: 'user', content: 'hi' }], { onDelta: () => {} }),
+    ).rejects.toMatchObject({ name: 'AiError', message: '当前平台不支持流式请求' })
+  })
 })
 
 describe('useAiStore 会话历史', () => {

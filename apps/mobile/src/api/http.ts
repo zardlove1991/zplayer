@@ -52,7 +52,7 @@ declare const plus: any
  * 流式请求传输层（AI SSE 用）：按平台选择实现。
  * - H5：fetch + ReadableStream，浏览器原生增量
  * - APP-PLUS：plus.net.XMLHttpRequest（原生网络，绕 CORS），onprogress 增量读 responseText
- * - 其他平台：返回 undefined → shared/ai 自动降级为非流式
+ * - 其他平台：返回 undefined → shared/ai 抛错提示「当前平台不支持流式请求」
  */
 export function streamRequest(
   options: HttpStreamRequestOptions,
