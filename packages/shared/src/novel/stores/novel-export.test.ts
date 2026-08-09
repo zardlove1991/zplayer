@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useNovelExportStore, NOVEL_EXPORT_MAX_RECORDS, type NovelExportRecord } from './novel-export'
+import { useNovelExportStore, NOVEL_EXPORT_MAX_RECORDS, NOVEL_EXPORT_KIND_LABELS, formatNovelExportBytes, type NovelExportRecord } from './novel-export'
 
 function makeInput(over: Partial<NovelExportRecord> = {}) {
   return {
@@ -69,5 +69,20 @@ describe('novel-export store', () => {
     expect(s.sortedRecords[0].title).toBe(`书${NOVEL_EXPORT_MAX_RECORDS + 4}`)
     // 最旧被丢弃
     expect(s.sortedRecords.some(r => r.title === '书0')).toBe(false)
+  })
+})
+
+describe('NOVEL_EXPORT_KIND_LABELS / formatNovelExportBytes', () => {
+  it('三种导出落点都有显示名', () => {
+    expect(NOVEL_EXPORT_KIND_LABELS.h5).toBe('H5 下载')
+    expect(NOVEL_EXPORT_KIND_LABELS.app).toBe('App 文档')
+    expect(NOVEL_EXPORT_KIND_LABELS.desktop).toBe('桌面另存')
+  })
+
+  it('文件大小格式化', () => {
+    expect(formatNovelExportBytes(0)).toBe('0 B')
+    expect(formatNovelExportBytes(512)).toBe('512 B')
+    expect(formatNovelExportBytes(2048)).toBe('2.0 KB')
+    expect(formatNovelExportBytes(3 * 1024 * 1024)).toBe('3.00 MB')
   })
 })

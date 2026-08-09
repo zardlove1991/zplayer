@@ -82,3 +82,18 @@ export const useNovelExportStore = defineStore('novel-export', () => {
 }, {
   persist: true,
 })
+
+/** 导出落点显示名（mobile / desktop 共用，避免两端重复维护） */
+export const NOVEL_EXPORT_KIND_LABELS: Record<NovelExportKind, string> = {
+  h5: 'H5 下载',
+  app: 'App 文档',
+  desktop: '桌面另存',
+}
+
+/** 文件大小人性化显示（mobile / desktop 共用） */
+export function formatNovelExportBytes(bytes: number): string {
+  if (!bytes) return '0 B'
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+}

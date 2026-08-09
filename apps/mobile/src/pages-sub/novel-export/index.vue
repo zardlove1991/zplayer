@@ -6,7 +6,7 @@
  *   - 书名 / 来源 / 时间 / 文件名 / 保存路径 / 大小 / 章节成功失败
  *   - 支持复制路径、删除单条、清空全部
  */
-import { useNovelExportStore, novelFormatRecordTime } from '@zplayer/shared/novel'
+import { useNovelExportStore, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, formatNovelExportBytes } from '@zplayer/shared/novel'
 import type { NovelExportRecord } from '@zplayer/shared/novel'
 
 definePage({
@@ -19,19 +19,6 @@ definePage({
 const exportStore = useNovelExportStore()
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 
-const kindLabels: Record<NovelExportRecord['kind'], string> = {
-  h5: 'H5 下载',
-  app: 'App 文档',
-  desktop: '桌面另存',
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes) return '0 B'
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
-  return (bytes / 1024 / 1024).toFixed(2) + ' MB'
-}
-
 function copyPath(record: NovelExportRecord) {
   if (!record.savedPath) {
     uni.showToast({ title: '该记录没有保存路径', icon: 'none' })
@@ -40,6 +27,7 @@ function copyPath(record: NovelExportRecord) {
   uni.setClipboardData({
     data: record.savedPath,
     success: () => uni.showToast({ title: '路径已复制', icon: 'success' }),
+    fail: () => uni.showToast({ title: '复制失败，请手动复制', icon: 'none' }),
   })
 }
 
@@ -92,10 +80,10 @@ function goBack() {
           <view class="record-main">
             <view class="record-title-row">
               <text class="record-title">{{ record.title }}</text>
-              <text class="record-kind">{{ kindLabels[record.kind] }}</text>
+              <text class="record-kind">{{ NOVEL_EXPORT_KIND_LABELS[record.kind] }}</text>
             </view>
             <text class="record-meta">{{ record.sourceName }} 路 {{ novelFormatRecordTime(record.createdAt) }}</text>
-            <text class="record-file">{{ record.fileName }}（{{ formatBytes(record.bytes) }}）</text>
+            <text class="record-file">{{ record.fileName }}（{{ formatNovelExportBytes(record.bytes) }}）</text>
             <text v-if="record.savedPath" class="record-path">{{ record.savedPath }}</text>
             <view class="record-chapters">
               <text class="record-chapter-ok">成功 {{ record.chapterExported }}/{{ record.chapterTotal }}</text>
