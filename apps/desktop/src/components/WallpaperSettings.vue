@@ -2,7 +2,13 @@
 import { ref, computed, onMounted } from 'vue'
 import { NIcon, useMessage } from 'naive-ui'
 import { DownloadOutline } from '@vicons/ionicons5'
-import { useSettingStore, wallpaperPresets } from '@zplayer/shared/video'
+import { useSettingStore } from '@zplayer/shared/video'
+import {
+  getWallpaperCategories,
+  getWallpaperProvider,
+  type WallpaperCategory,
+  type WallpaperItem,
+} from '@zplayer/shared/wallpaper'
 
 const settingStore = useSettingStore()
 const message = useMessage()
@@ -14,44 +20,58 @@ const previewStyle = computed(() =>
   hasWallpaper.value ? { backgroundImage: `url("${currentUrl.value}")` } : {},
 )
 
-// === 壁纸分类 ===
-interface WpItem { url: string; thumb: string; title: string }
+// === 分类（Provider 驱动，可插拔） ===
+const categories = ref<WallpaperCategory[]>([
+  ...getWallpaperCategories(),
+  // 自定义不是 Provider，组件内特殊处理
+  { key: 'custom', name: '自定义', searchable: false, refreshable: false },
+])
 
-const categories = [
-  { key: 'bing', name: '必应每日' },
-  { key: 'scenery', name: '风景精选' },
-  { key: 'acg', name: '二次元' },
-  { key: 'cosplay', name: 'Cosplay' },
-  { key: 'beauty', name: '美女写真' },
-  { key: 'sakai', name: '坂井泉水' },
-  { key: 'custom', name: '自定义' },
-] as const
+const activeKey = ref<string>('bing')
+const activeCategory = computed(() => categories.value.find(c => c.key === activeKey.value))
+const canSearch = computed(() => !!activeCategory.value?.searchable)
+const canRefresh = computed(() => !!activeCategory.value?.refreshable)
 
-type CatKey = (typeof categories)[number]['key']
-
-const activeKey = ref<CatKey>('bing')
-const items = ref<WpItem[]>([])
+const items = ref<WallpaperItem[]>([])
 const loading = ref(false)
 const error = ref(false)
-const canRefresh = computed(() => !['scenery', 'custom'].includes(activeKey.value))
-const categoryCache = new Map<CatKey, WpItem[]>()
 const downloadingUrl = ref<string | null>(null)
 
-const scenicItems: WpItem[] = wallpaperPresets.map(p => ({ url: p.url, thumb: p.thumb, title: p.name }))
+// 关键词搜索（searchable provider 显示搜索框）
+const keyword = ref('')
+const searchInput = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 
-async function switchCategory(key: CatKey) {
+// 缓存：key = providerKey + '::' + keyword
+const categoryCache = new Map<string, WallpaperItem[]>()
+
+function cacheKey(key: string, kw: string) {
+  return `${key}::${kw}`
+}
+
+async function switchCategory(key: string) {
+  if (searchTimer) clearTimeout(searchTimer)
   activeKey.value = key
   error.value = false
-  if (key === 'scenery') {
-    items.value = scenicItems
-    return
-  }
+  const cat = categories.value.find(c => c.key === key)
+  keyword.value = cat?.defaultKeyword || ''
+  searchInput.value = keyword.value
   if (key === 'custom') {
     items.value = []
     return
   }
-  const cached = categoryCache.get(key)
-  if (cached) {
+  await loadActive(false)
+}
+
+async function loadActive(force: boolean) {
+  const provider = getWallpaperProvider(activeKey.value)
+  if (!provider) {
+    items.value = []
+    return
+  }
+  const ck = cacheKey(activeKey.value, keyword.value.trim())
+  const cached = categoryCache.get(ck)
+  if (!force && cached) {
     items.value = cached
     return
   }
@@ -59,13 +79,15 @@ async function switchCategory(key: CatKey) {
 }
 
 async function refreshCat() {
-  if (activeKey.value === 'scenery' || activeKey.value === 'custom') return
+  const provider = getWallpaperProvider(activeKey.value)
+  if (!provider || activeKey.value === 'custom') return
   loading.value = true
   error.value = false
   try {
-    items.value = await loadActive()
-    if (items.value.length > 0) {
-      categoryCache.set(activeKey.value, items.value)
+    const list = await provider.fetch(keyword.value.trim())
+    items.value = list
+    if (list.length > 0) {
+      categoryCache.set(cacheKey(activeKey.value, keyword.value.trim()), list)
     } else {
       error.value = true
     }
@@ -78,115 +100,19 @@ async function refreshCat() {
   }
 }
 
-async function loadActive(): Promise<WpItem[]> {
-  switch (activeKey.value) {
-    case 'bing': return loadBing()
-    case 'acg': return loadAcg()
-    case 'cosplay': return loadLolicon({ r18: false, tag: 'Cosplay' })
-    case 'beauty': return Promise.resolve(loadBeautySync())
-    case 'sakai': return loadSakai()
-    default: return []
-  }
+// 搜索框输入防抖（400ms），回车/点按钮立即搜索
+function onSearchInput() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    keyword.value = searchInput.value.trim()
+    void loadActive(true)
+  }, 400)
 }
 
-// 必应每日
-async function loadBing(): Promise<WpItem[]> {
-  const res = await fetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN', { referrerPolicy: 'no-referrer' })
-  const data = await res.json()
-  const base = 'https://cn.bing.com'
-  return (data.images || []).map((img: any) => ({
-    title: (img.copyright || '').split('(')[0]?.trim() || img.title || '必应每日',
-    url: base + img.url,
-    // Bing 缩略图 URL 后缀格式：urlbase 不能用 &w=400&h=240（已废弃→404），
-    // 必须用 _WIDTHxHEIGHT.jpg&rf=LaDigue_WIDTHxHEIGHT.jpg&pid=hp 格式
-    thumb: `${base}${img.urlbase}_800x480.jpg&rf=LaDigue_800x480.jpg&pid=hp`,
-  }))
-}
-
-// Lolicon 二次元 / Cosplay
-interface LoliconOpts { r18?: boolean; tag?: string }
-async function loadLolicon(opts: LoliconOpts = {}): Promise<WpItem[]> {
-  const params = new URLSearchParams({ r18: opts.r18 ? '1' : '0', num: '12', size: 'original' })
-  if (opts.tag) params.set('tag', opts.tag)
-  // Referer 在 electron/main.js onBeforeSendHeaders 统一删除；no-referrer 作为渲染层双保险
-  const res = await fetch(`https://api.lolicon.app/setu/v2?${params.toString()}`, { referrerPolicy: 'no-referrer' })
-  if (!res.ok) throw new Error(`API 返回 ${res.status}`)
-  const data = await res.json()
-  if (data.error) throw new Error(data.error)
-  if (!data.data || data.data.length === 0) throw new Error('暂无符合条件的图片')
-  return data.data.map((item: any) => ({
-    url: item.urls.original || item.urls.regular,
-    thumb: item.urls.regular || item.urls.original,
-    title: item.title || 'ACG',
-  }))
-}
-
-// dmoe.cc 二次元补充（返回 JSON，imgurl 字段）
-async function loadDmoe(count: number): Promise<WpItem[]> {
-  const tasks = Array.from({ length: count }, () => fetchDmoe())
-  const results = await Promise.allSettled(tasks)
-  const list: WpItem[] = []
-  for (const r of results) {
-    if (r.status === 'fulfilled' && r.value) list.push(r.value)
-  }
-  return list
-}
-
-async function fetchDmoe(): Promise<WpItem | null> {
-  const res = await fetch('https://www.dmoe.cc/random.php?return=json', { referrerPolicy: 'no-referrer' })
-  if (!res.ok) return null
-  const data = await res.json()
-  if (!data.imgurl) return null
-  return { url: data.imgurl, thumb: data.imgurl, title: 'ACG' }
-}
-
-// 二次元 — Lolicon 主力 + dmoe.cc 补充，合并去重取前 12
-async function loadAcg(): Promise<WpItem[]> {
-  const results = await Promise.allSettled([
-    loadLolicon({ r18: false }),
-    loadDmoe(6),
-  ])
-  let list: WpItem[] = []
-  for (const r of results) {
-    if (r.status === 'fulfilled') list.push(...r.value)
-  }
-  const seen = new Set<string>()
-  list = list.filter(wp => {
-    if (seen.has(wp.url)) return false
-    seen.add(wp.url)
-    return true
-  })
-  return list.slice(0, 12)
-}
-
-// 美女写真 — imgapi.cn 直出图片，每个 URL 随机返回不同图片
-function loadBeautySync(): WpItem[] {
-  return Array.from({ length: 12 }, () => {
-    const id = Math.random().toString(36).slice(2, 10)
-    const url = `https://imgapi.cn/api.php?zd=meinv&so=meinv&_=${id}`
-    return { url, thumb: url, title: '美女' }
-  })
-}
-
-// 坂井泉水 — Bing 图片搜索壁纸尺寸，解析 HTML 中的 murl 原图直链
-async function loadSakai(): Promise<WpItem[]> {
-  const q = encodeURIComponent('坂井泉水')
-  const res = await fetch(
-    `https://cn.bing.com/images/async?q=${q}&first=0&count=24&qft=+filterui:imagesize-wallpaper&mmasync=1`,
-    { referrerPolicy: 'no-referrer' },
-  )
-  if (!res.ok) throw new Error(`Bing 搜索返回 ${res.status}`)
-  const html = await res.text()
-  const urls: string[] = []
-  const re = /murl&quot;:&quot;(.*?)&quot;/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(html)) && urls.length < 12) {
-    const raw = m[1].replace(/&amp;/g, '&').replace(/\\u0026/g, '&')
-    const url = raw.replace(/^http:\/\//, 'https://')
-    if (url.startsWith('https://') && !urls.includes(url)) urls.push(url)
-  }
-  if (urls.length === 0) throw new Error('未搜索到坂井泉水图片')
-  return urls.map(url => ({ url, thumb: url, title: '坂井泉水' }))
+function onSearchNow() {
+  if (searchTimer) clearTimeout(searchTimer)
+  keyword.value = searchInput.value.trim()
+  void loadActive(true)
 }
 
 onMounted(() => { void switchCategory('bing') })
@@ -210,7 +136,7 @@ function applyWallpaper(url: string) {
 }
 
 // ── 下载到本地（Electron IPC） ──
-async function downloadWallpaper(wp: WpItem) {
+async function downloadWallpaper(wp: WallpaperItem) {
   if (downloadingUrl.value) return
   downloadingUrl.value = wp.url
   try {
@@ -279,6 +205,18 @@ function onMaskChange(v: number | number[]) {
           :disabled="loading"
           @click="refreshCat"
         >再来一批</button>
+      </div>
+
+      <!-- 关键词搜索（可搜索分类） -->
+      <div v-if="canSearch" class="wp-search-row">
+        <input
+          v-model="searchInput"
+          class="wp-input"
+          :placeholder="activeCategory?.searchHint || '输入关键词搜索，留空为随机'"
+          @input="onSearchInput"
+          @keydown.enter="onSearchNow"
+        />
+        <n-button size="small" type="primary" ghost :disabled="loading" @click="onSearchNow">搜索</n-button>
       </div>
     </section>
 
@@ -406,6 +344,15 @@ function onMaskChange(v: number | number[]) {
 }
 .cat-refresh:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .cat-refresh:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 关键词搜索 */
+.wp-search-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  align-items: center;
+}
+.wp-search-row .wp-input { flex: 1; }
 
 /* 壁纸网格 */
 .wp-grid {

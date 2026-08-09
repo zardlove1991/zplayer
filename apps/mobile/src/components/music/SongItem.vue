@@ -1,27 +1,93 @@
 <script setup lang="ts">
 import type { MusicSong } from '@zplayer/shared/music'
-import { useMusicFavoriteStore } from '@zplayer/shared/music'
+import { useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   song: MusicSong
   /** 0=不显示序号（默认），1-50=显示排名 */
   index?: number
   /** 列表上下文：点击后跳转播放器时传入 playlist 切歌 */
   playlist?: MusicSong[]
-}>()
+  /** 是否显示「加入歌单」入口（合集项自动隐藏） */
+  showPlaylistActions?: boolean
+  /** 歌单详情模式：显示「移出歌单」按钮并隐藏「加入歌单」 */
+  removable?: boolean
+}>(), {
+  showPlaylistActions: true,
+  removable: false,
+})
 
 const emit = defineEmits<{
   /** 单击：父级可拦截做自定义行为（如榜单页可能拦截） */
   tap: [song: MusicSong]
+  /** 歌单详情页「移出歌单」 */
+  remove: [song: MusicSong]
 }>()
 
 const musicFavStore = useMusicFavoriteStore()
+const playlistStore = useMusicPlaylistStore()
 const { playSong } = useMusic()
 
 const showIndex = computed(() => props.index && props.index > 0)
 const isFav = computed(() => musicFavStore.isFavorite(props.song.id, props.song.source))
 const isPodium = computed(() => props.index && props.index <= 3)
+
+// 加入歌单：半屏选择器 + 新建歌单弹层
+const showPicker = ref(false)
+const showCreate = ref(false)
+const newName = ref('')
+
+const showAddBtn = computed(() => props.showPlaylistActions && !props.song.isCollection && !props.removable)
+
+function isInPlaylist(id: string): boolean {
+  return playlistStore.hasSong(id, props.song.id, props.song.source)
+}
+
+function addToPlaylist(id: string) {
+  const pl = playlistStore.getPlaylist(id)
+  if (!pl) return
+  const result = playlistStore.addSong(id, props.song)
+  if (result === 'exists') uni.showToast({ title: `已在歌单「${pl.name}」中`, icon: 'none' })
+  else if (result === 'full') uni.showToast({ title: `歌单「${pl.name}」已满`, icon: 'none' })
+  else {
+    uni.showToast({ title: `已加入歌单「${pl.name}」`, icon: 'success' })
+    scheduleDataSync()
+  }
+  showPicker.value = false
+}
+
+function openCreate() {
+  newName.value = ''
+  showCreate.value = true
+}
+
+function createAndAdd() {
+  const name = newName.value.trim()
+  if (!name) {
+    uni.showToast({ title: '请输入歌单名称', icon: 'none' })
+    return
+  }
+  const id = playlistStore.create(name)
+  if (!id) {
+    uni.showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'none' })
+    showCreate.value = false
+    return
+  }
+  const pl = playlistStore.getPlaylist(id)!
+  playlistStore.addSong(id, props.song)
+  showCreate.value = false
+  showPicker.value = false
+  uni.showToast({ title: `已加入歌单「${pl.name}」`, icon: 'success' })
+  scheduleDataSync()
+}
+
+function formatDuration(s: number): string {
+  if (!s || s <= 0) return '--:--'
+  const m = Math.floor(s / 60)
+  const sec = Math.floor(s % 60)
+  return `${m}:${String(sec).padStart(2, '0')}`
+}
 
 async function onTap() {
   if (props.song.isCollection) {
@@ -55,6 +121,12 @@ function onToggleFav() {
       <text class="song-artist">{{ song.artist || '未知歌手' }}</text>
     </view>
     <view class="song-actions" @tap.stop>
+      <view v-if="showAddBtn" class="song-action-btn" @tap.stop="showPicker = true">
+        <wd-icon name="add" size="18px" color="var(--zy-text-dim)" />
+      </view>
+      <view v-if="removable" class="song-action-btn" @tap.stop="emit('remove', song)">
+        <wd-icon name="delete" size="18px" color="var(--zy-text-dim)" />
+      </view>
       <view class="song-action-btn" @tap.stop="onToggleFav">
         <wd-icon
           :name="isFav ? 'star-fill' : 'star'"
@@ -64,6 +136,58 @@ function onToggleFav() {
       </view>
     </view>
     <text class="song-duration">{{ formatDuration(song.duration) }}</text>
+
+    <!-- 加入歌单：半屏选择器 -->
+    <view v-if="showPicker" class="picker-mask" @tap="showPicker = false">
+      <view class="picker-sheet" @tap.stop>
+        <view class="picker-header">
+          <text class="picker-title">加入歌单</text>
+          <view class="picker-close" @tap="showPicker = false">
+            <wd-icon name="close" size="18px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+        <scroll-view scroll-y class="picker-list">
+          <view
+            v-for="pl in playlistStore.playlists"
+            :key="pl.id"
+            class="picker-item"
+            :class="{ checked: isInPlaylist(pl.id) }"
+            @tap="!isInPlaylist(pl.id) && addToPlaylist(pl.id)"
+          >
+            <view class="picker-item-cover" :style="pl.songs[0]?.cover ? { backgroundImage: `url(${pl.songs[0].cover})` } : {}" />
+            <text class="picker-item-name">{{ pl.name }}</text>
+            <text class="picker-item-count">{{ pl.songs.length }} 首</text>
+            <text v-if="isInPlaylist(pl.id)" class="picker-item-check">已添加</text>
+          </view>
+          <view v-if="!playlistStore.playlists.length" class="picker-empty">
+            <text class="picker-empty-text">还没有歌单，先新建一个吧</text>
+          </view>
+        </scroll-view>
+        <view class="picker-footer" @tap="openCreate">
+          <wd-icon name="add" size="18px" color="var(--zy-accent)" />
+          <text class="picker-footer-text">新建歌单并加入</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 新建歌单弹层 -->
+    <view v-if="showCreate" class="picker-mask" @tap="showCreate = false">
+      <view class="create-sheet" @tap.stop>
+        <text class="create-title">新建歌单</text>
+        <input
+          v-model="newName"
+          class="create-input"
+          placeholder="输入歌单名称"
+          :maxlength="30"
+          confirm-type="done"
+          @confirm="createAndAdd"
+        />
+        <view class="create-actions">
+          <view class="create-btn cancel" @tap="showCreate = false">取消</view>
+          <view class="create-btn ok" @tap="createAndAdd">创建并加入</view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -173,5 +297,178 @@ function onToggleFav() {
   min-width: 64rpx;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* 半屏选择器 / 新建弹层 */
+.picker-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.picker-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 72vh;
+  background: var(--zy-bg-card);
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 24rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
+}
+
+.picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.picker-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+}
+
+.picker-close {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.picker-list {
+  max-height: 52vh;
+}
+
+.picker-item {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 16rpx 8rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:active { background: var(--zy-bg-card-hover); }
+
+  &.checked { opacity: 0.55; }
+}
+
+.picker-item-cover {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 10rpx;
+  background-color: var(--zy-bg);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+
+.picker-item-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-item-count {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  flex-shrink: 0;
+}
+
+.picker-item-check {
+  font-size: 22rpx;
+  color: var(--zy-accent);
+  flex-shrink: 0;
+}
+
+.picker-empty {
+  padding: 48rpx 0;
+  text-align: center;
+}
+
+.picker-empty-text {
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+}
+
+.picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  margin-top: 16rpx;
+  padding: 20rpx 0 4rpx;
+  border-top: 1rpx solid var(--zy-border);
+
+  &:active { opacity: 0.6; }
+}
+
+.picker-footer-text {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--zy-accent);
+}
+
+/* 新建歌单输入弹层 */
+.create-sheet {
+  background: var(--zy-bg-card);
+  border-radius: 24rpx;
+  padding: 32rpx;
+  margin: 0 48rpx calc(30vh + env(safe-area-inset-bottom));
+}
+
+.create-title {
+  display: block;
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  margin-bottom: 24rpx;
+}
+
+.create-input {
+  height: 80rpx;
+  padding: 0 24rpx;
+  border-radius: 12rpx;
+  background: var(--zy-bg);
+  border: 1rpx solid var(--zy-border);
+  font-size: 28rpx;
+  color: var(--zy-text);
+}
+
+.create-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 28rpx;
+}
+
+.create-btn {
+  flex: 1;
+  height: 80rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+
+  &.cancel {
+    color: var(--zy-text-secondary);
+    background: var(--zy-bg);
+  }
+
+  &.ok {
+    color: #fff;
+    background: var(--zy-accent);
+    font-weight: 600;
+  }
+
+  &:active { opacity: 0.7; }
 }
 </style>

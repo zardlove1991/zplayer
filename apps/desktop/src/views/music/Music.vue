@@ -82,8 +82,10 @@ onMounted(() => loadPlaylists())
   <div class="music-page">
     <header class="music-header">
       <div class="music-header-copy">
-        <p class="music-kicker">音乐中心</p>
+        <span class="music-kicker">音乐中心</span>
+        <span class="music-sep">/</span>
         <h1 class="page-title">音乐库</h1>
+        <span class="music-sep music-sep-dot">·</span>
         <p class="music-desc">聚合多平台热门歌单、榜单金曲与宝藏歌手</p>
       </div>
       <div class="music-header-badges">
@@ -172,34 +174,51 @@ onMounted(() => loadPlaylists())
 </template>
 
 <style scoped>
-.music-page { padding: 24px 28px 32px; }
+.music-page { padding: 18px 24px 26px; }
 
 /* === 页面头部 === */
 .music-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding-bottom: 18px;
+  gap: 14px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 18px;
+  margin-bottom: 12px;
+}
+.music-header-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .music-kicker {
-  margin: 0 0 6px;
-  font-size: 11px;
+  flex-shrink: 0;
+  font-size: 10px;
   font-weight: 700;
   color: var(--accent);
   text-transform: uppercase;
 }
+.music-sep {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .page-title {
-  margin: 0 0 6px;
-  font-size: 26px;
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: 0;
 }
 .music-desc {
   margin: 0;
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 .music-header-badges { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -227,17 +246,17 @@ onMounted(() => loadPlaylists())
   position: sticky;
   top: 0;
   z-index: 10;
-  padding: 4px 0 14px;
+  padding: 2px 0 10px;
   background: var(--bg-base);
 }
-.tab-pane { margin-top: 18px; }
+.tab-pane { margin-top: 12px; }
 .tab-empty { padding: 56px 0; }
 
 /* === 卡片网格 === */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
 }
 .music-card {
   display: block;
@@ -315,7 +334,7 @@ onMounted(() => loadPlaylists())
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-height: 2.9em;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.45;
   color: var(--text-primary);

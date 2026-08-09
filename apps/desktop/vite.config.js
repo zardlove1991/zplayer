@@ -42,6 +42,15 @@ export default defineConfig({
   define: {
     __INCLUDE_DEFAULT_SOURCES__: JSON.stringify(process.env.VITE_DEFAULT_SOURCES !== 'false'),
   },
+  build: {
+    // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        pet: path.resolve(__dirname, 'pet.html'),
+      },
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: 2000,

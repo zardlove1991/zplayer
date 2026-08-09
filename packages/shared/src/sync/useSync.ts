@@ -27,6 +27,7 @@ import { useNovelSettingStore } from '../novel/stores/novel-setting'
 import { useMusicFavoriteStore } from '../music/stores/music-favorite'
 import { useMusicHistoryStore } from '../music/stores/music-history'
 import { useMusicSearchHistoryStore } from '../music/stores/music-search-history'
+import { useMusicPlaylistStore, MAX_SONGS_PER_PLAYLIST } from '../music/stores/music-playlist'
 
 // comic stores
 import { useComicBookshelfStore } from '../comic/stores/comic-bookshelf'
@@ -47,6 +48,7 @@ import {
   filterStringTombstones,
 } from './merge'
 import type { SyncSnapshot, SyncStores, MergeStats, SyncResult } from './types'
+import type { MusicSong } from '../music/adapters/types'
 
 const SCHEMA_VERSION = 2
 const LEGACY_SCHEMA_VERSION = 1
@@ -81,6 +83,7 @@ const ITEM_KEYS: Record<string, (item: any) => string> = {
   'novel-bookmark': b => `${b.site}:${b.bookId}:${b.chapterId}:${b.paragraphIndex}`,
   'music-favorite': f => `${f.id}:${f.source}`,
   'music-history': h => `${h.id}:${h.source}`,
+  'music-playlist': p => p.id,
   'comic-bookshelf': b => b.id,
   'comic-history': h => h.id,
 }
@@ -94,12 +97,24 @@ const ITEM_TS: Record<string, (item: any) => number> = {
   'novel-bookmark': b => b.createdAt || 0,
   'music-favorite': f => f.addedAt || 0,
   'music-history': h => h.playedAt || 0,
+  'music-playlist': p => p.updatedAt || p.createdAt || 0,
   'comic-bookshelf': b => b.addedAt || 0,
   'comic-history': h => h.updatedAt || 0,
 }
 
 const SITE_KEY = (s: any) => s.id
 const SITE_TS = (s: any) => s.updatedAt || 0
+
+/** 合并两个歌单的歌曲快照：按 (id, source) 去重做并集，超出上限截断。 */
+function mergePlaylistSongs(base: MusicSong[], mergee: MusicSong[]): MusicSong[] {
+  const seen = new Set<string>()
+  const out: MusicSong[] = []
+  for (const s of [...(base || []), ...(mergee || [])]) {
+    const k = `${s.id}:${s.source}`
+    if (!seen.has(k)) { seen.add(k); out.push(s) }
+  }
+  return out.slice(0, MAX_SONGS_PER_PLAYLIST)
+}
 
 /** 汇总当前各集合的 key → 时间戳，供墓碑推导和同步状态记录。 */
 function collectCollectionItems(): Record<string, Record<string, number>> {
@@ -113,6 +128,7 @@ function collectCollectionItems(): Record<string, Record<string, number>> {
   const bookmark = useNovelBookmarkStore()
   const musicFavorite = useMusicFavoriteStore()
   const musicHistory = useMusicHistoryStore()
+  const musicPlaylist = useMusicPlaylistStore()
   const search = useMusicSearchHistoryStore()
   const comicShelf = useComicBookshelfStore()
   const comicHistory = useComicHistoryStore()
@@ -132,6 +148,7 @@ function collectCollectionItems(): Record<string, Record<string, number>> {
   for (const b of bookmark.bookmarks) put('novel-bookmark', ITEM_KEYS['novel-bookmark'](b), ITEM_TS['novel-bookmark'](b))
   for (const f of musicFavorite.favorites) put('music-favorite', ITEM_KEYS['music-favorite'](f), ITEM_TS['music-favorite'](f))
   for (const h of musicHistory.history) put('music-history', ITEM_KEYS['music-history'](h), ITEM_TS['music-history'](h))
+  for (const p of musicPlaylist.playlists) put('music-playlist', ITEM_KEYS['music-playlist'](p), ITEM_TS['music-playlist'](p))
   for (const b of comicShelf.books) put('comic-bookshelf', ITEM_KEYS['comic-bookshelf'](b), ITEM_TS['comic-bookshelf'](b))
   for (const h of comicHistory.history) put('comic-history', ITEM_KEYS['comic-history'](h), ITEM_TS['comic-history'](h))
 
@@ -162,6 +179,7 @@ function exportStores(): SyncStores {
   const novelSetting = useNovelSettingStore()
   const musicFavorite = useMusicFavoriteStore()
   const musicHistory = useMusicHistoryStore()
+  const musicPlaylist = useMusicPlaylistStore()
   const musicSearchHistory = useMusicSearchHistoryStore()
   const comicBookshelf = useComicBookshelfStore()
   const comicHistory = useComicHistoryStore()
@@ -197,6 +215,7 @@ function exportStores(): SyncStores {
     },
     'music-favorite': { favorites: musicFavorite.favorites },
     'music-history': { history: musicHistory.history },
+    'music-playlist': { playlists: musicPlaylist.playlists },
     'music-search-history': { history: musicSearchHistory.history },
     'comic-bookshelf': { books: comicBookshelf.books },
     'comic-history': { history: comicHistory.history },
@@ -517,6 +536,25 @@ function mergeRemoteStores(
     stats.added += Math.max(0, hist.history.length - before)
   }
 
+  // 用户歌单（歌单级 LWW：名字/封面按 updatedAt 取新，歌曲按 (id, source) 并集）
+  if (remote['music-playlist']) {
+    const pl = useMusicPlaylistStore()
+    const before = pl.playlists.length
+    pl.playlists = mergeCollection(pl.playlists, remote['music-playlist'].playlists, {
+      key: ITEM_KEYS['music-playlist'],
+      timestamp: ITEM_TS['music-playlist'],
+      mergeMaps: (base, mergee) => ({
+        ...base,
+        songs: mergePlaylistSongs(base.songs, mergee.songs),
+        updatedAt: Math.max(base.updatedAt || 0, mergee.updatedAt || 0),
+      }),
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['music-playlist'], remoteDeleted?.['music-playlist'])
+    pl.playlists = filterCollectionTombstones(pl.playlists, tombstones, ITEM_KEYS['music-playlist'], ITEM_TS['music-playlist'])
+    syncStore.tombstones['music-playlist'] = tombstones
+    stats.added += Math.max(0, pl.playlists.length - before)
+  }
+
   // 音乐搜索历史（字符串数组）
   if (remote['music-search-history']) {
     const sh = useMusicSearchHistoryStore()
@@ -674,6 +712,7 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   useNovelBookmarkStore().bookmarks = [...(remote.stores['novel-bookmark']?.bookmarks || [])]
   useMusicFavoriteStore().favorites = [...(remote.stores['music-favorite']?.favorites || [])]
   useMusicHistoryStore().history = [...(remote.stores['music-history']?.history || [])]
+  useMusicPlaylistStore().playlists = [...(remote.stores['music-playlist']?.playlists || [])]
   useMusicSearchHistoryStore().history = [...(remote.stores['music-search-history']?.history || [])]
   useComicBookshelfStore().books = [...(remote.stores['comic-bookshelf']?.books || [])]
   useComicHistoryStore().history = [...(remote.stores['comic-history']?.history || [])]
@@ -719,6 +758,7 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   useNovelBookmarkStore().bookmarks = filterCollectionTombstones(useNovelBookmarkStore().bookmarks, t('novel-bookmark'), ITEM_KEYS['novel-bookmark'], ITEM_TS['novel-bookmark'])
   useMusicFavoriteStore().favorites = filterCollectionTombstones(useMusicFavoriteStore().favorites, t('music-favorite'), ITEM_KEYS['music-favorite'], ITEM_TS['music-favorite'])
   useMusicHistoryStore().history = filterCollectionTombstones(useMusicHistoryStore().history, t('music-history'), ITEM_KEYS['music-history'], ITEM_TS['music-history'])
+  useMusicPlaylistStore().playlists = filterCollectionTombstones(useMusicPlaylistStore().playlists, t('music-playlist'), ITEM_KEYS['music-playlist'], ITEM_TS['music-playlist'])
   useComicBookshelfStore().books = filterCollectionTombstones(useComicBookshelfStore().books, t('comic-bookshelf'), ITEM_KEYS['comic-bookshelf'], ITEM_TS['comic-bookshelf'])
   useComicHistoryStore().history = filterCollectionTombstones(useComicHistoryStore().history, t('comic-history'), ITEM_KEYS['comic-history'], ITEM_TS['comic-history'])
   const seen = { ...(syncStore.lastSyncedKeys['music-search-history'] || {}) }

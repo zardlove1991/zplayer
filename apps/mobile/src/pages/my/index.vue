@@ -82,6 +82,22 @@
       </view>
     </wd-action-sheet>
 
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">工具</text>
+      </view>
+      <view class="setting-row" @tap="goToWeather">
+        <view class="setting-label-with-icon">
+          <wd-icon name="cloud" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">天气预报</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">7 天 · 24 小时 · 生活指数</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+
     <view v-if="isMusicEnabled || isNovelEnabled || isComicEnabled" class="section">
       <view class="section-bar">
         <text class="section-label">功能</text>
@@ -395,6 +411,9 @@ function goToNovel() {
 
 function goToComic() {
   uni.navigateTo({ url: '/pages-sub/comic-home/index' });
+}
+function goToWeather() {
+  uni.navigateTo({ url: '/pages-sub/weather/index' });
 }
 
 function goToMusic() {

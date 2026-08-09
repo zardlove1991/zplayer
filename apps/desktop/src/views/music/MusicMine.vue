@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton, NIcon, NPopconfirm } from 'naive-ui'
-import { TrashOutline } from '@vicons/ionicons5'
-import { useMusicFavoriteStore, useMusicHistoryStore, type MusicSong } from '@zplayer/shared/music'
+import { useRouter } from 'vue-router'
+import { NButton, NIcon, NPopconfirm, NModal, NInput } from 'naive-ui'
+import {
+  PlayOutline, AddOutline, CreateOutline, TrashOutline, MusicalNotesOutline,
+} from '@vicons/ionicons5'
+import {
+  useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS,
+  type MusicSong, type MusicPlaylistItem,
+} from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
+import { showToast } from '@/uni-shim/ui'
 import MusicTabs from '@/components/music/MusicTabs.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 
+const router = useRouter()
 const favoriteStore = useMusicFavoriteStore()
 const historyStore = useMusicHistoryStore()
+const playlistStore = useMusicPlaylistStore()
 const player = useMusicPlayer()
 
 const activeTab = ref('favorites')
@@ -20,7 +29,14 @@ const historySongs = computed<MusicSong[]>(() => historyStore.history.map(h => (
 const mineTabs = computed(() => [
   { key: 'favorites', label: '收藏', count: favoriteSongs.value.length },
   { key: 'history', label: '历史', count: historySongs.value.length },
+  { key: 'playlists', label: '歌单', count: playlistStore.playlists.length },
 ])
+
+const showCreate = ref(false)
+const createName = ref('')
+const showRename = ref(false)
+const renameId = ref('')
+const renameName = ref('')
 
 function playSong(song: MusicSong) {
   const list = activeTab.value === 'favorites' ? favoriteSongs.value : historySongs.value
@@ -41,15 +57,77 @@ function clearHistory() {
   historyStore.history = []
   scheduleDataSync()
 }
+
+function openPlaylist(pl: MusicPlaylistItem) {
+  router.push({ path: '/music/my-playlist', query: { id: pl.id } })
+}
+
+function playAll(pl: MusicPlaylistItem) {
+  if (pl.songs.length) player.playSong(pl.songs[0], pl.songs)
+}
+
+function submitCreate() {
+  if (!createName.value.trim()) {
+    showToast({ title: '请输入歌单名称', icon: 'warning' })
+    return
+  }
+  const id = playlistStore.create(createName.value)
+  if (!id) {
+    showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'warning' })
+    showCreate.value = false
+    return
+  }
+  createName.value = ''
+  showCreate.value = false
+  scheduleDataSync()
+}
+
+function openRename(pl: MusicPlaylistItem) {
+  renameId.value = pl.id
+  renameName.value = pl.name
+  showRename.value = true
+}
+
+function submitRename() {
+  if (!renameName.value.trim()) {
+    showToast({ title: '歌单名称不能为空', icon: 'warning' })
+    return
+  }
+  if (renameId.value) {
+    playlistStore.rename(renameId.value, renameName.value)
+    scheduleDataSync()
+  }
+  renameId.value = ''
+  renameName.value = ''
+  showRename.value = false
+}
+
+function removePlaylist(id: string) {
+  playlistStore.remove(id)
+  scheduleDataSync()
+}
+
+function coverOf(pl: MusicPlaylistItem): string {
+  return pl.songs[0]?.cover || pl.cover || ''
+}
+
+function formatUpdated(ts: number): string {
+  if (!ts) return ''
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
 </script>
 
 <template>
   <div class="mine-page">
     <header class="mine-header">
       <div class="mine-header-copy">
-        <p class="mine-kicker">个人中心</p>
+        <span class="mine-kicker">个人中心</span>
+        <span class="mine-sep">/</span>
         <h1 class="page-title">我的音乐</h1>
-        <p class="mine-desc">收藏与收听历史，都在这里</p>
+        <span class="mine-sep mine-sep-dot">·</span>
+        <p class="mine-desc">收藏、收听历史与自建歌单，都在这里</p>
       </div>
       <div class="mine-stats">
         <div class="stat-chip">
@@ -59,6 +137,10 @@ function clearHistory() {
         <div class="stat-chip">
           <strong>{{ historySongs.length }}</strong>
           <span>历史</span>
+        </div>
+        <div class="stat-chip">
+          <strong>{{ playlistStore.playlists.length }}</strong>
+          <span>歌单</span>
         </div>
       </div>
     </header>
@@ -106,6 +188,65 @@ function clearHistory() {
         @toggle-favorite="toggleFavorite"
       />
     </section>
+
+    <section v-show="activeTab === 'playlists'" class="mine-pane">
+      <div class="pane-toolbar">
+        <span class="pane-label">我的歌单</span>
+        <n-button size="small" type="primary" secondary @click="showCreate = true">
+          <template #icon><n-icon><AddOutline /></n-icon></template>
+          新建歌单
+        </n-button>
+      </div>
+      <div v-if="playlistStore.playlists.length" class="card-grid">
+        <div
+          v-for="pl in playlistStore.playlists"
+          :key="pl.id"
+          class="music-card"
+          tabindex="0"
+          @click="openPlaylist(pl)"
+          @keyup.enter="openPlaylist(pl)"
+        >
+          <div class="card-cover">
+            <img v-if="coverOf(pl)" :src="coverOf(pl)" loading="lazy" :alt="pl.name" />
+            <div v-else class="card-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
+            <span class="card-play" role="button" title="播放全部" @click.stop="playAll(pl)"><n-icon size="18"><PlayOutline /></n-icon></span>
+            <div class="card-actions" @click.stop>
+              <n-button quaternary circle size="small" title="重命名" aria-label="重命名" @click="openRename(pl)">
+                <template #icon><n-icon><CreateOutline /></n-icon></template>
+              </n-button>
+              <n-popconfirm @positive-click="removePlaylist(pl.id)">
+                <template #trigger>
+                  <n-button quaternary circle size="small" type="error" title="删除歌单" aria-label="删除歌单">
+                    <template #icon><n-icon><TrashOutline /></n-icon></template>
+                  </n-button>
+                </template>
+                确定删除歌单「{{ pl.name }}」？歌曲不会被删除
+              </n-popconfirm>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="card-title">{{ pl.name }}</div>
+            <div class="card-meta">{{ pl.songs.length }} 首 · 更新于 {{ formatUpdated(pl.updatedAt) }}</div>
+          </div>
+        </div>
+      </div>
+      <n-empty v-else description="暂无歌单，点击「新建歌单」创建" class="tab-empty">
+        <template #extra>
+          <n-button size="small" type="primary" @click="showCreate = true">
+            <template #icon><n-icon><AddOutline /></n-icon></template>
+            新建歌单
+          </n-button>
+        </template>
+      </n-empty>
+    </section>
+
+    <n-modal v-model:show="showCreate" preset="dialog" title="新建歌单" positive-text="创建" negative-text="取消" @positive-click="submitCreate" @negative-click="showCreate = false">
+      <n-input v-model:value="createName" placeholder="输入歌单名称" maxlength="30" clearable autofocus @keyup.enter="submitCreate" />
+    </n-modal>
+
+    <n-modal v-model:show="showRename" preset="dialog" title="重命名歌单" positive-text="保存" negative-text="取消" @positive-click="submitRename" @negative-click="showRename = false">
+      <n-input v-model:value="renameName" placeholder="输入新名称" maxlength="30" clearable autofocus @keyup.enter="submitRename" />
+    </n-modal>
   </div>
 </template>
 
@@ -113,29 +254,46 @@ function clearHistory() {
 .mine-page { padding: 24px 28px 32px; }
 .mine-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding-bottom: 18px;
+  gap: 16px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 18px;
+  margin-bottom: 12px;
+}
+.mine-header-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .mine-kicker {
-  margin: 0 0 6px;
-  font-size: 11px;
+  flex-shrink: 0;
+  font-size: 10px;
   font-weight: 700;
   color: var(--accent);
   text-transform: uppercase;
 }
+.mine-sep {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .page-title {
-  margin: 0 0 6px;
-  font-size: 26px;
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: 0;
 }
 .mine-desc {
   margin: 0;
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 .mine-stats { display: flex; gap: 10px; flex-shrink: 0; }
@@ -175,4 +333,123 @@ function clearHistory() {
 }
 .pane-clear { color: var(--text-muted); }
 .pane-clear:hover { color: var(--danger); }
+
+/* 歌单卡片网格（与 Music.vue 视觉一致） */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 20px;
+}
+.music-card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  outline: none;
+  transition: transform 0.18s;
+}
+.music-card:hover { transform: translateY(-2px); }
+.music-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.card-cover {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.card-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s;
+}
+.music-card:hover .card-cover img { transform: scale(1.05); }
+.card-cover-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-muted);
+  background: linear-gradient(145deg, var(--bg-elevated), var(--bg-active));
+}
+.card-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.55) 100%);
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.music-card:hover .card-cover::after,
+.music-card:focus-visible .card-cover::after { opacity: 1; }
+.card-play {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.18s, transform 0.18s;
+}
+.music-card:hover .card-play,
+.music-card:focus-visible .card-play {
+  opacity: 1;
+  transform: translateY(0);
+}
+.card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.18s, transform 0.18s;
+}
+.music-card:hover .card-actions,
+.music-card:focus-visible .card-actions {
+  opacity: 1;
+  transform: translateY(0);
+}
+.card-actions :deep(.n-button) {
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+.card-actions :deep(.n-button:hover) {
+  background: rgba(0, 0, 0, 0.75);
+}
+.card-body { padding: 10px 2px 0; }
+.card-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.9em;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.card-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-empty { padding: 56px 0; }
 </style>

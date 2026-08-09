@@ -74,6 +74,7 @@ function onTabTap(tab: TabKey, idx: number) {
 
 function goBack() { uni.navigateBack({ delta: 1 }) }
 function onGoSearch() { uni.navigateTo({ url: '/pages-sub/music/search/index' }) }
+function onGoMine() { uni.navigateTo({ url: '/pages-sub/music-mine/index' }) }
 
 function onPlaylistTap(p: MusicPlaylist) {
   uni.navigateTo({
@@ -195,6 +196,9 @@ onMounted(() => { loadTab('recommend') })
           <text class="tab-text">{{ t.label }}</text>
           <view class="tab-indicator" />
         </view>
+      </view>
+      <view class="mine-btn" @tap="onGoMine">
+        <wd-icon name="user" size="20px" color="var(--zy-text)" />
       </view>
       <view class="search-btn" @tap="onGoSearch">
         <wd-icon name="search" size="20px" color="var(--zy-text)" />
@@ -320,6 +324,7 @@ onMounted(() => { loadTab('recommend') })
 }
 
 .back-btn,
+.mine-btn,
 .search-btn {
   width: 64rpx;
   height: 64rpx;

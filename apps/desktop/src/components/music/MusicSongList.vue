@@ -9,15 +9,20 @@ withDefaults(defineProps<{
   loading?: boolean
   emptyText?: string
   showHeader?: boolean
+  showPlaylistActions?: boolean
+  removeable?: boolean
 }>(), {
   loading: false,
   emptyText: '暂无歌曲',
   showHeader: true,
+  showPlaylistActions: true,
+  removeable: false,
 })
 
 const emit = defineEmits<{
   play: [song: MusicSong]
   toggleFavorite: [song: MusicSong]
+  removeFromPlaylist: [song: MusicSong]
 }>()
 
 const musicStore = useMusicStore()
@@ -56,8 +61,11 @@ function isFavorite(song: MusicSong): boolean {
         show-cover
         :active="isActive(s)"
         :is-favorite="isFavorite(s)"
+        :show-playlist-actions="showPlaylistActions"
+        :removeable="removeable"
         @play="emit('play', $event)"
         @toggle-favorite="emit('toggleFavorite', $event)"
+        @remove-from-playlist="emit('removeFromPlaylist', $event)"
       />
     </div>
     <n-empty v-else :description="emptyText" class="song-empty" />
@@ -73,7 +81,7 @@ function isFavorite(song: MusicSong): boolean {
 }
 .song-panel-head {
   display: grid;
-  grid-template-columns: 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px 100px;
+  grid-template-columns: 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px minmax(130px, auto);
   column-gap: 14px;
   align-items: center;
   padding: 10px 16px;
@@ -87,7 +95,7 @@ function isFavorite(song: MusicSong): boolean {
 }
 .sp-col--actions { text-align: right; }
 .song-list {
-  --song-grid: 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px 100px;
+  --song-grid: 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px minmax(130px, auto);
 }
 .song-empty { padding: 48px 0; }
 .song-skeleton { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; }
@@ -100,10 +108,10 @@ function isFavorite(song: MusicSong): boolean {
 
 @media (max-width: 1024px) {
   .song-panel-head {
-    grid-template-columns: 32px 46px minmax(0, 1fr) 52px 100px;
+    grid-template-columns: 32px 46px minmax(0, 1fr) 52px minmax(130px, auto);
   }
   .song-list {
-    --song-grid: 32px 46px minmax(0, 1fr) 52px 100px;
+    --song-grid: 32px 46px minmax(0, 1fr) 52px minmax(130px, auto);
   }
   .sp-col--album { display: none; }
 }

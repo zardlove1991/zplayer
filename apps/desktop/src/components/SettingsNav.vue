@@ -6,6 +6,8 @@ import {
   MusicalNotesOutline, BookOutline, InformationCircleOutline,
   FilmOutline, FolderOpenOutline, SettingsOutline,
   CloudUploadOutline,
+  KeyOutline,
+  SparklesOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -21,12 +23,14 @@ const navGroups: NavGroup[] = [
       { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline },
       { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },
       { id: 'sync', label: '数据同步', icon: CloudUploadOutline },
+      { id: 'ai', label: 'AI 助手', icon: SparklesOutline },
     ],
   },
   {
     label: '视频',
     items: [
       { id: 'playback', label: '播放设置', icon: PlayCircleOutline },
+      { id: 'tmdb', label: 'TMDB 配置', icon: KeyOutline },
       { id: 'video-data', label: '数据管理', icon: FilmOutline },
     ],
   },
@@ -41,13 +45,6 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'novel', label: '阅读设置', icon: BookOutline },
       { id: 'novel-data', label: '数据管理', icon: FolderOpenOutline },
-    ],
-  },
-  {
-    label: '漫画',
-    items: [
-      { id: 'comic', label: '阅读设置', icon: BookOutline },
-      { id: 'comic-data', label: '数据管理', icon: FolderOpenOutline },
     ],
   },
   {

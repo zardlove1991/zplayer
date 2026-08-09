@@ -23,6 +23,7 @@ declare global {
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
   const basicAuth: typeof import('./utils/webdav')['basicAuth']
   const buildWebDAVUrl: typeof import('./utils/webdav')['buildWebDAVUrl']
+  const bytesToBase64: typeof import('./utils/novel-export')['bytesToBase64']
   const cleanDesc: typeof import('./utils/index')['cleanDesc']
   const clearCache: typeof import('./utils/cache')['clearCache']
   const computed: typeof import('vue')['computed']
@@ -163,6 +164,8 @@ declare global {
   const resolveRankingProgressive: typeof import('./composables/useNovelRanking')['resolveRankingProgressive']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
+  const saveNovelEpub: typeof import('./utils/novel-export')['saveNovelEpub']
+  const saveNovelTxt: typeof import('./utils/novel-export')['saveNovelTxt']
   const scheduleDataSync: typeof import('./utils/webdav')['scheduleDataSync']
   const setActivePinia: typeof import('pinia')['setActivePinia']
   const setCharWidths: typeof import('./composables/novel-reader-engine')['setCharWidths']
@@ -227,6 +230,7 @@ declare global {
   const useClipboardItems: typeof import('@vueuse/core')['useClipboardItems']
   const useCloned: typeof import('@vueuse/core')['useCloned']
   const useColorMode: typeof import('@vueuse/core')['useColorMode']
+  const useComicReader: typeof import('./composables/useComicReader')['useComicReader']
   const useConfirmDialog: typeof import('@vueuse/core')['useConfirmDialog']
   const useCounter: typeof import('@vueuse/core')['useCounter']
   const useCssModule: typeof import('vue')['useCssModule']
@@ -281,6 +285,8 @@ declare global {
   const useIptvStore: typeof import('./stores/iptv')['useIptvStore']
   const useKeyModifier: typeof import('@vueuse/core')['useKeyModifier']
   const useLastChanged: typeof import('@vueuse/core')['useLastChanged']
+  const useLiveHealth: typeof import('./composables/useLiveHealth')['useLiveHealth']
+  const useLiveHealthStore: typeof import('./stores/live-health')['useLiveHealthStore']
   const useLocalStorage: typeof import('@vueuse/core')['useLocalStorage']
   const useMagicKeys: typeof import('@vueuse/core')['useMagicKeys']
   const useManualRefHistory: typeof import('@vueuse/core')['useManualRefHistory']
@@ -436,6 +442,7 @@ declare module 'vue' {
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
     readonly basicAuth: UnwrapRef<typeof import('./utils/webdav')['basicAuth']>
     readonly buildWebDAVUrl: UnwrapRef<typeof import('./utils/webdav')['buildWebDAVUrl']>
+    readonly bytesToBase64: UnwrapRef<typeof import('./utils/novel-export')['bytesToBase64']>
     readonly clearCache: UnwrapRef<typeof import('./utils/cache')['clearCache']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
@@ -561,6 +568,8 @@ declare module 'vue' {
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
+    readonly saveNovelEpub: UnwrapRef<typeof import('./utils/novel-export')['saveNovelEpub']>
+    readonly saveNovelTxt: UnwrapRef<typeof import('./utils/novel-export')['saveNovelTxt']>
     readonly scheduleDataSync: UnwrapRef<typeof import('./utils/webdav')['scheduleDataSync']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
@@ -621,6 +630,7 @@ declare module 'vue' {
     readonly useClipboardItems: UnwrapRef<typeof import('@vueuse/core')['useClipboardItems']>
     readonly useCloned: UnwrapRef<typeof import('@vueuse/core')['useCloned']>
     readonly useColorMode: UnwrapRef<typeof import('@vueuse/core')['useColorMode']>
+    readonly useComicReader: UnwrapRef<typeof import('./composables/useComicReader')['useComicReader']>
     readonly useConfirmDialog: UnwrapRef<typeof import('@vueuse/core')['useConfirmDialog']>
     readonly useCounter: UnwrapRef<typeof import('@vueuse/core')['useCounter']>
     readonly useCssModule: UnwrapRef<typeof import('vue')['useCssModule']>
@@ -672,6 +682,8 @@ declare module 'vue' {
     readonly useIptvStore: UnwrapRef<typeof import('./stores/iptv')['useIptvStore']>
     readonly useKeyModifier: UnwrapRef<typeof import('@vueuse/core')['useKeyModifier']>
     readonly useLastChanged: UnwrapRef<typeof import('@vueuse/core')['useLastChanged']>
+    readonly useLiveHealth: UnwrapRef<typeof import('./composables/useLiveHealth')['useLiveHealth']>
+    readonly useLiveHealthStore: UnwrapRef<typeof import('./stores/live-health')['useLiveHealthStore']>
     readonly useLocalStorage: UnwrapRef<typeof import('@vueuse/core')['useLocalStorage']>
     readonly useMagicKeys: UnwrapRef<typeof import('@vueuse/core')['useMagicKeys']>
     readonly useManualRefHistory: UnwrapRef<typeof import('@vueuse/core')['useManualRefHistory']>

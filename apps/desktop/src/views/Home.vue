@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -97,10 +97,51 @@ watch(activeCategory, () => loadFirstPage())
 watch(currentAdapter, () => {
   loadCategories()
   loadFirstPage()
+  nextTick(bindCategoryWheel)
 })
 onMounted(() => {
   loadCategories()
   loadFirstPage()
+  nextTick(bindCategoryWheel)
+})
+
+// Desktop: translate vertical wheel to horizontal scroll while hovering the category tab bar
+const categoryBarRef = ref<HTMLElement | null>(null)
+let tabsScroller: HTMLElement | null = null
+
+function onCategoryWheel(e: WheelEvent) {
+  // Keep ctrl/meta + wheel (browser zoom) intact
+  if (e.ctrlKey || e.metaKey) return
+  const el = tabsScroller
+  if (!el) return
+  // While hovering the tab bar: block page vertical scroll, use the wheel for horizontal scrolling only
+  e.preventDefault()
+  const maxLeft = el.scrollWidth - el.clientWidth
+  if (maxLeft <= 0) return
+  const delta = e.deltaY || e.deltaX
+  if (!delta) return
+  const nextLeft = Math.min(Math.max(el.scrollLeft + delta, 0), maxLeft)
+  if (nextLeft === el.scrollLeft) return
+  el.scrollLeft = nextLeft
+}
+
+function bindCategoryWheel() {
+  const bar = categoryBarRef.value
+  if (!bar) return
+  unbindCategoryWheel()
+  tabsScroller = bar.querySelector<HTMLElement>('[role="tablist"]')
+  if (tabsScroller) {
+    bar.addEventListener('wheel', onCategoryWheel, { passive: false })
+  }
+}
+
+function unbindCategoryWheel() {
+  categoryBarRef.value?.removeEventListener('wheel', onCategoryWheel)
+  tabsScroller = null
+}
+
+onBeforeUnmount(() => {
+  unbindCategoryWheel()
 })
 
 function goSources() {
@@ -130,7 +171,7 @@ function goSources() {
 
     <template v-else>
       <!-- 分类 tabs -->
-      <div class="category-bar flex-shrink-0">
+      <div ref="categoryBarRef" class="category-bar flex-shrink-0">
         <MusicTabs :tabs="categoryTabs" v-model="activeCategory" />
       </div>
 
@@ -174,7 +215,7 @@ function goSources() {
 
 <style scoped>
 .home {
-  padding: 24px 28px 32px;
+  padding: 18px 24px 26px;
 }
 
 /* === 当前源 badge === */
@@ -215,8 +256,8 @@ function goSources() {
   position: sticky;
   top: 0;
   z-index: 20;
-  margin-bottom: 14px;
-  padding: 4px 0;
+  margin-bottom: 10px;
+  padding: 2px 0;
   background: var(--bg-base);
   flex-shrink: 0;
 }
@@ -230,15 +271,15 @@ function goSources() {
 /* === 海报网格（auto-fill 自适应：列宽 ≥170px，窗口多宽铺几列，充分利用宽度） === */
 .poster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
 }
 
 /* === 骨架屏 === */
 .skeleton-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
 }
 .skeleton-card {
   border-radius: var(--radius-lg);
@@ -259,9 +300,9 @@ function goSources() {
 }
 .loading-more {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 16px;
-  margin-top: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
   padding-bottom: 8px;
 }
 .loading-more :deep(.n-skeleton) {

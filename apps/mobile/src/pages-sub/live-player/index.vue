@@ -87,7 +87,11 @@
         :id="currentProgramInList && p.start === currentProgramInList.start ? 'epg-current' : ''"
         :key="p.start + '-' + p.end"
         class="epg-item epg-item-clickable"
-        :class="{ current: currentProgramInList && p.start === currentProgramInList.start }"
+        :class="{
+          current: currentProgramInList && p.start === currentProgramInList.start,
+          past: p.end <= Date.now() && !(currentProgramInList && p.start === currentProgramInList.start),
+          future: p.start > Date.now(),
+        }"
         @tap="playProgramAt(p)"
       >
         <view class="epg-time">
@@ -277,42 +281,16 @@ function loadStream(url: string) {
 }
 
 /**
- * 把 UTC ms 转成北京时间 yyyyMMddHHmmss。
- * migu_video 的 catchup-source 模板：?playbackbegin=${(b)yyyyMMddHHmmss}&playbackend=${(e)yyyyMMddHHmmss}
- * `(b)/(e)` 期望和 m3u 同源时区的时间字符串。整套系统（playback.xml + m3u）
- * 都用 +0800，所以这里把 parseXmltvTime 已减 8h 转出的 UTC ms 加回 8h，
- * 再读 UTC 字段 = 还原 +0800 字符串。
- */
-function formatCatchupTime(ms: number): string {
-  const d = new Date(ms + 8 * 60 * 60 * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`
-}
-
-/**
- * migu_video 接口的 catchup-source 模板（本地 develop767/migu_video 镜像）：
- *   catchup="append"
- *   catchup-source="?playbackbegin=${(b)yyyyMMddHHmmss}&playbackend=${(e)yyyyMMddHHmmss}"
- * 模板首字符是 `?`（migu_video 镜像）或 `&`（上游 develop202）—— 都按 "append
- * to query string" 处理。后续要支持别的源，把这条规则换成从 m3u #EXTM3U 头
- * 解析 catchup-source 模板就行。
- *
- * H5 端：proxy 用 `new URL(trimmed, baseUrl).toString()` 重写 variant，靠
- * WHATWG URL 规范的 query 继承把 playbackbegin/playbackend 一路传到 .ts 段。
- */
-function buildCatchupUrl(baseUrl: string, bMs: number, eMs: number): string {
-  const queryPart = `playbackbegin=${formatCatchupTime(bMs)}&playbackend=${formatCatchupTime(eMs)}`
-  const sep = baseUrl.includes('?') ? '&' : '?'
-  return baseUrl + sep + queryPart
-}
-
-/**
  * 点节目单 item 跳播：
  * - 当前节目（p.start <= now < p.end）：回到直播流
  * - 未来节目（p.start > now）：toast 提示未开播
- * - 过去节目（p.end <= now）：拼 catchup URL 喂给播放器
+ * - 过去节目（p.end <= now）：不支持时移，toast 提示（与桌面端一致）
  *
- * 全部走 loadStream() 触发 v-if swap 强制重载（无论 URL 是否变化）。
+ * 历史背景：migu_video 等上游 URL 签名是时间绑定的（timestamp / SecurityKey /
+ * client_ip），把过去的 playbackbegin/playbackend 拼到为当前直播签的 URL 上，
+ * 上游会用旧签名校验新时间窗口 → 403（详见 AGENTS.md「节目单 tap-jump 跳到
+ * 过去节目不生效」）。zyfun / LunaTV 等参考实现都不做客户端拼 catchup URL，
+ * 这里与桌面端保持同一行为：过去节目点击仅提示，不发起请求。
  */
 function playProgramAt(p: EpgProgram) {
   const now = Date.now()
@@ -322,30 +300,18 @@ function playProgramAt(p: EpgProgram) {
     return
   }
 
-  let targetUrl: string
-  let toastText: string
-
   if (p.start <= now && p.end > now) {
     // 当前节目：回到直播流
-    targetUrl = route.url
-    toastText = '正在播放'
+    uni.showToast({ title: '正在播放', icon: 'none' })
+    loadStream(route.url)
+    return
   }
-  else if (p.start > now) {
+  if (p.start > now) {
     uni.showToast({ title: '节目未开播，到点再看', icon: 'none' })
     return
   }
-  else {
-    // 过去节目：拼 catchup URL
-    targetUrl = buildCatchupUrl(route.url, p.start, p.end)
-    toastText = `跳转到：${p.title}`
-  }
-
-  // 调试日志：H5 DevTools console 看实际喂给播放器的 URL。
-  // 如果跳转没生效，先看这里确认 catchup URL 拼得对不对，
-  // 再去 Network 看 proxy 是否带 query 透传到 variant/segment。
-  console.log('[EPG] target URL:', targetUrl)
-  uni.showToast({ title: toastText, icon: 'none' })
-  loadStream(targetUrl)
+  // 过去节目：上游签名时间绑定，不做时移（与桌面端一致）
+  uni.showToast({ title: '暂不支持时移，仅支持当前/未来节目', icon: 'none' })
 }
 
 let playerTick: ReturnType<typeof setInterval> | null = null
@@ -395,6 +361,7 @@ function switchChannel(ch: Channel) {
   channelGroup.value = ch.group
   routes.value = ch.routes
   routeIndex.value = 0
+  channelTvgId.value = ch.tvgId || ''
   startPlay()
   drawerVisible.value = false
 }
@@ -726,6 +693,14 @@ watch(
   &.current {
     background: rgba(var(--zy-accent-rgb), 0.06);
     border-radius: 12rpx;
+  }
+
+  &.past {
+    opacity: 0.55;
+
+    .epg-title {
+      color: var(--zy-text-dim);
+    }
   }
 }
 

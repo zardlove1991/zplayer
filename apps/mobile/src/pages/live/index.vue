@@ -19,8 +19,13 @@
       </view>
       <text class="empty-title">还没有直播源</text>
       <text class="empty-desc">添加 IPTV 直播源开始看电视</text>
-      <view class="empty-action" @tap="openSourceManager">
-        <text class="empty-action-text">添加直播源</text>
+      <view class="empty-actions">
+        <view class="empty-action primary" @tap="restoreDefaults">
+          <text class="empty-action-text">一键添加默认源</text>
+        </view>
+        <view class="empty-action" @tap="openSourceManager">
+          <text class="empty-action-text">手动添加</text>
+        </view>
       </view>
     </view>
 
@@ -104,12 +109,33 @@
           </view>
         </view>
 
+        <!-- Source toolbar -->
+        <view class="source-toolbar">
+          <view class="source-toolbar-btn" :class="{ disabled: checkingAll }" @tap="runAllChecks">
+            <wd-icon name="refresh" size="16px" color="var(--zy-accent)" />
+            <text class="source-toolbar-text">{{ checkingAll ? '检测中...' : '全部检测' }}</text>
+          </view>
+          <view class="source-toolbar-btn" @tap="restoreDefaults">
+            <wd-icon name="download" size="16px" color="var(--zy-accent)" />
+            <text class="source-toolbar-text">恢复默认源</text>
+          </view>
+        </view>
+
         <!-- Existing sources -->
         <view v-for="src in iptvStore.sources" :key="src.id" class="source-row">
           <view class="source-indicator" :class="{ on: src.id === iptvStore.currentSourceId }" />
+          <view
+            class="health-dot"
+            :class="dotClassFor(src.id, liveHealthStore.results)"
+            @tap.stop="onDotTap(src)"
+          />
           <view class="source-info" @tap="switchSource(src.id)">
             <text class="source-name">{{ src.name }}</text>
             <text class="source-url">{{ src.url }}</text>
+            <text class="source-meta">
+              {{ formatSyncTime(src.lastSyncAt) }} · {{ channelCountOf(src.id) }} 频道
+              <template v-if="src.id === iptvStore.currentSourceId"> · 当前</template>
+            </text>
           </view>
           <view class="source-actions">
             <view class="source-action-btn" @tap="syncSource(src.id)">
@@ -145,15 +171,58 @@
         </view>
       </view>
     </wd-popup>
-  </view>
-</template>
+
+    <!-- 直播源健康检测详情 -->
+    <wd-action-sheet
+      v-model="liveHealthVisible"
+      :title="liveHealthContent ? `${liveHealthContent.sourceName} 健康状态` : '健康状态'"
+    >
+      <view v-if="liveHealthContent" class="health-detail">
+        <view v-if="liveHealthContent.status === 'healthy'" class="health-row health-ok">
+          <text class="health-status">健康</text>
+          <text class="health-metric">延迟 {{ liveHealthContent.latencyMs }}ms · {{ liveHealthContent.channelCount ?? '--' }} 频道</text>
+        </view>
+        <view v-else-if="liveHealthContent.status === 'degraded'" class="health-row health-warn">
+          <text class="health-status">部分能力异常</text>
+          <view v-if="liveHealthContent.capabilities" class="health-caps">
+            <text class="cap-item" :class="liveHealthContent.capabilities.list === 'fail' ? 'cap-fail' : 'cap-ok'">
+              列表 {{ liveHealthContent.capabilities.list === 'fail' ? '✗' : '✓' }}
+            </text>
+            <text class="cap-item" :class="liveHealthContent.capabilities.stream === 'fail' ? 'cap-fail' : 'cap-ok'">
+              播放 {{ liveHealthContent.capabilities.stream === 'fail' ? '✗' : '✓' }}
+            </text>
+          </view>
+          <text v-if="liveHealthContent.error" class="health-error">{{ liveHealthContent.error }}</text>
+        </view>
+        <view v-else-if="liveHealthContent.status === 'unhealthy'" class="health-row health-bad">
+          <text class="health-status">检测失败</text>
+          <text class="health-error">{{ liveHealthContent.error }}</text>
+        </view>
+        <view class="health-time">
+          检测于 {{ formatRelativeTime(liveHealthContent.checkedAt) }}
+        </view>
+        <view class="health-actions">
+          <wd-button size="small" plain :loading="liveHealthStore.isSourceChecking(liveHealthDotSourceId)" @tap="onRefreshFromPopover">
+            重新检测
+          </wd-button>
+        </view>
+      </view>
+      <view v-else class="health-empty">
+        <text>尚未检测</text>
+      </view>
+    </wd-action-sheet>
+  </view></template>
 
 <script setup lang="ts">
 import type { Channel } from '@/types/iptv'
+import type { LiveHealth } from '@/types/live-health'
 import { useIptvStore } from '@/stores/iptv'
 import { useChannelStore } from '@/stores/channel'
 import { useEpgStore } from '@/stores/epg'
+import { useLiveHealthStore } from '@/stores/live-health'
 import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
+import { useLiveHealth } from '@/composables/useLiveHealth'
+import { dotClassFor, formatRelativeTime } from '@/utils/live-health/format'
 import { http, proxyResourceUrl } from '@/api/http'
 
 definePage({
@@ -167,6 +236,8 @@ definePage({
 const iptvStore = useIptvStore()
 const channelStore = useChannelStore()
 const epgStore = useEpgStore()
+const liveHealthStore = useLiveHealthStore()
+const { checkOne, checkAllInBackground } = useLiveHealth()
 
 const { statusBarHeight } = useStatusBar()
 const loading = ref(false)
@@ -175,6 +246,27 @@ const playingChannelId = ref('')
 const scrollIntoGroupId = ref('')
 const scrollIntoChannelId = ref('')
 const showSourcePopup = ref(false)
+
+// 直播源健康检测详情（色点 → action sheet）
+const liveHealthVisible = ref(false)
+const liveHealthDotSourceId = ref('')
+
+const liveHealthContent = computed(() => {
+  if (!liveHealthDotSourceId.value) return null
+  const r = liveHealthStore.results[liveHealthDotSourceId.value]
+  if (!r) return null
+  return {
+    sourceName: iptvStore.sources.find(s => s.id === liveHealthDotSourceId.value)?.name ?? '',
+    status: r.status,
+    latencyMs: r.latencyMs,
+    channelCount: r.channelCount,
+    error: r.error,
+    capabilities: r.capabilities,
+    checkedAt: r.checkedAt,
+  }
+})
+
+const checkingAll = computed(() => Object.keys(liveHealthStore.isChecking).length > 0)
 
 // 每 60s 触发一次响应式更新（节目边界 / 进度前进）
 const nowTick = ref(Date.now())
@@ -217,7 +309,6 @@ async function syncSource(sourceId: string) {
     else {
       channels = parseTxtSource(resp.data, source.id)
     }
-    channelStore.removeChannelsBySource(source.id)
     channelStore.setChannels([...channelStore.channels.filter(c => c.iptvSourceId !== sourceId), ...channels])
     iptvStore.updateSource(source.id, {
       lastSyncAt: Date.now(),
@@ -259,6 +350,10 @@ function switchSource(sourceId: string) {
 function deleteSource(sourceId: string) {
   iptvStore.removeSource(sourceId)
   channelStore.removeChannelsBySource(sourceId)
+  // 删除的恰是当前分组时，回退到第一个分组
+  if (!channelStore.groups.includes(activeGroup.value)) {
+    activeGroup.value = channelStore.groups[0] || ''
+  }
 }
 
 function addSource() {
@@ -277,6 +372,60 @@ function addSource() {
   showSourcePopup.value = false
 }
 
+function channelCountOf(sourceId: string): number {
+  return channelStore.channels.filter(c => c.iptvSourceId === sourceId).length
+}
+
+function formatSyncTime(ts?: number): string {
+  if (!ts) return '未同步'
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** 首次启动：无源时导入内置默认源并同步；随后后台健康检测（fire-and-forget） */
+function ensureDefaultAndSync() {
+  const added = iptvStore.loadDefaultSources()
+  if (added > 0 && iptvStore.currentSourceId) {
+    syncSource(iptvStore.currentSourceId)
+  }
+  checkAllInBackground()
+}
+
+/** 源管理弹窗「恢复默认源」：按 id 去重补回内置源 */
+function restoreDefaults() {
+  const added = iptvStore.loadDefaultSources(true)
+  if (added === 0) {
+    uni.showToast({ title: '默认源已存在', icon: 'none' })
+    return
+  }
+  uni.showToast({ title: `已恢复 ${added} 个默认源`, icon: 'none' })
+  if (iptvStore.currentSourceId
+    && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
+    syncSource(iptvStore.currentSourceId)
+  }
+}
+
+/** 源管理弹窗「全部检测」 */
+function runAllChecks() {
+  checkAllInBackground()
+  uni.showToast({ title: '正在后台检测全部直播源...', icon: 'none' })
+}
+
+/** 点色点查看健康详情（action sheet） */
+function onDotTap(src: { id: string, enabled: boolean }) {
+  if (!src.enabled) {
+    uni.showToast({ title: '此源已禁用，无需检测', icon: 'none' })
+    return
+  }
+  liveHealthDotSourceId.value = src.id
+  liveHealthVisible.value = true
+}
+
+async function onRefreshFromPopover() {
+  if (!liveHealthDotSourceId.value) return
+  await checkOne(liveHealthDotSourceId.value)
+}
 function openSourceManager() {
   showSourcePopup.value = true
 }
@@ -300,6 +449,8 @@ onMounted(() => {
   epgTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 60_000)
+  // 首次启动无源时自动导入内置默认源并同步；随后后台健康检测
+  ensureDefaultAndSync()
 })
 
 onUnmounted(() => {
@@ -403,16 +554,32 @@ onShow(() => {
   margin-bottom: 40rpx;
 }
 
+.empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
 .empty-action {
-  padding: 20rpx 64rpx;
-  background: var(--zy-accent);
+  padding: 20rpx 48rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
   border-radius: 48rpx;
+
+  &.primary {
+    background: var(--zy-accent);
+    border-color: var(--zy-accent);
+
+    .empty-action-text {
+      color: var(--zy-bg);
+    }
+  }
 }
 
 .empty-action-text {
   font-size: 28rpx;
   font-weight: 600;
-  color: var(--zy-bg);
+  color: var(--zy-accent);
 }
 
 .loading-spinner {
@@ -638,6 +805,33 @@ onShow(() => {
   justify-content: center;
 }
 
+/* Source toolbar */
+.source-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 8rpx;
+}
+
+.source-toolbar-btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 12rpx 24rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 24rpx;
+
+  &.disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+}
+
+.source-toolbar-text {
+  font-size: 24rpx;
+  color: var(--zy-accent);
+}
 .source-row {
   display: flex;
   align-items: center;
@@ -680,6 +874,28 @@ onShow(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.source-meta {
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 健康检测色点（对齐视频模块 site-health） */
+.health-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  margin-right: 8rpx;
+  flex-shrink: 0;
+  transition: background-color 0.2s;
+}
+.dot-healthy { background: #4caf50; }
+.dot-degraded { background: #ffa726; }
+.dot-unhealthy { background: #f44336; }
+.dot-unknown { background: var(--zy-text-dim); }
+
 
 .source-actions {
   display: flex;
@@ -741,5 +957,40 @@ onShow(() => {
   font-size: 28rpx;
   font-weight: 600;
   color: var(--zy-bg);
+}
+
+/* 健康检测详情（action sheet） */
+.health-detail {
+  padding: 24rpx 32rpx 32rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.health-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+.health-status { font-size: 32rpx; font-weight: 600; }
+.health-ok .health-status { color: #4caf50; }
+.health-warn .health-status { color: #ffa726; }
+.health-bad .health-status { color: #f44336; }
+.health-caps { display: flex; gap: 24rpx; }
+.cap-item { font-size: 26rpx; }
+.cap-ok { color: #4caf50; }
+.cap-fail { color: #f44336; }
+.health-metric { font-size: 26rpx; color: var(--zy-text-secondary); }
+.health-error { font-size: 26rpx; color: var(--zy-text-secondary); word-break: break-all; }
+.health-time { font-size: 22rpx; color: var(--zy-text-dim); }
+.health-actions {
+  margin-top: 8rpx;
+  display: flex;
+  justify-content: center;
+}
+.health-empty {
+  padding: 60rpx 32rpx;
+  text-align: center;
+  color: var(--zy-text-dim);
+  font-size: 26rpx;
 }
 </style>

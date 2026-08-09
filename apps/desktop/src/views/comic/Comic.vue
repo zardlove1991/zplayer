@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NInput, NEmpty, NPopover } from 'naive-ui'
+import { NButton, NInput, NEmpty, NPopover, NSelect } from 'naive-ui'
 import {
   getComicHome,
   useComicSourceHealthStore,
   useComicSourceHealth,
   getAllComicAdapters,
+  useComicSettingStore,
   comicDotClassFor,
   comicFormatRelativeTime,
   summarizeComicHealth,
@@ -58,6 +59,21 @@ const healthStore = useComicSourceHealthStore()
 const { checkOne } = useComicSourceHealth()
 const allAdapters = getAllComicAdapters()
 
+// 漫画源切换（同族镜像：copymanga / rela1-3）
+const comicSettingStore = useComicSettingStore()
+const siteOptions = computed(() =>
+  allAdapters.map(a => ({ label: a.name, value: a.key })),
+)
+
+function onSiteChange(key: string) {
+  if (!key) return
+  if (key !== comicSettingStore.currentSite) {
+    comicSettingStore.currentSite = key
+  }
+  load()
+  checkOne(key)
+}
+
 function onHealthDotClick(siteId: string) {
   checkOne(siteId)
 }
@@ -75,6 +91,13 @@ onMounted(load)
           placeholder="搜索漫画…"
           clearable
           @keyup.enter="doSearch"
+        />
+        <n-select
+          :value="comicSettingStore.currentSite"
+          :options="siteOptions"
+          size="small"
+          style="width: 150px; flex-shrink: 0;"
+          @update:value="onSiteChange"
         />
         <n-button type="primary" @click="doSearch">搜索</n-button>
       </div>
@@ -111,7 +134,7 @@ onMounted(load)
 
     <template v-if="loading">
       <div v-for="i in 2" :key="'sec' + i" class="section">
-        <div class="nv-skel nv-skel-title" style="width: 160px; margin-bottom: 14px;" />
+        <div class="nv-skel nv-skel-title" style="width: 160px; margin-bottom: 10px;" />
         <div class="comic-grid">
           <div v-for="j in 10" :key="'sk' + i + '-' + j" class="comic-skel" />
         </div>
@@ -159,13 +182,13 @@ onMounted(load)
 </template>
 
 <style scoped>
-.page { padding: 24px 32px; }
-.page-header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
-.search-box { display: flex; gap: 8px; max-width: 480px; }
+.page { padding: 18px 24px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.page-title { font-family: var(--font-display); font-size: 18px; font-weight: 800; color: var(--text-primary); margin: 0; flex-shrink: 0; }
+.search-box { display: flex; gap: 8px; max-width: 480px; flex-shrink: 0; }
 
 /* 漫画源健康状态 */
-.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; flex-shrink: 0; }
+.source-health-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; flex-shrink: 0; }
 .source-health-pill {
   display: flex; align-items: center; gap: 6px;
   padding: 4px 12px; border-radius: 999px;
@@ -186,12 +209,12 @@ onMounted(load)
 :deep(.dot-unhealthy) { background: #f44336 !important; }
 :deep(.dot-unknown) { background: #ccc !important; }
 
-.section { margin-bottom: 28px; }
-.section-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; }
+.section { margin-bottom: 20px; }
+.section-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
 .section-title { font-family: var(--font-display); font-size: 17px; font-weight: 700; color: var(--text-primary); }
 .section-count { font-size: 12px; color: var(--text-muted); }
 .empty { padding: 40px 0; }
-.comic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; }
+.comic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
 .comic-item { cursor: pointer; }
 .comic-skel { aspect-ratio: 2 / 3; border-radius: var(--radius-md); background: var(--bg-elevated); }
 </style>

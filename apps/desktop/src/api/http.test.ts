@@ -31,6 +31,16 @@ describe('FetchHttpClient body 编码', () => {
     expect(invokeCalls[0][1].body).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
   })
 
+  it('腾讯天气（wis.qq.com）走 IPC 绕 Origin 校验', async () => {
+    const client = new FetchHttpClient()
+    await client.get('https://wis.qq.com/weather/common?source=xw&province=北京&city=北京')
+    const invokeCalls = (globalThis as any).electronAPI.invoke.mock.calls
+    const fetchCalls = (globalThis as any).fetch.mock.calls
+    expect(invokeCalls.length).toBe(1)
+    expect(fetchCalls.length).toBe(0)
+    expect(invokeCalls[0][0]).toBe('zplayer:fetch')
+  })
+
   it('非受限域名走渲染层 web fetch + JSON', async () => {
     const client = new FetchHttpClient()
     await client.post('https://api.example.com/x', { a: 1 })

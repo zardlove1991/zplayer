@@ -4,7 +4,7 @@ import { getMusicAdapter, type MusicSong } from '@zplayer/shared/music'
 /** 单次从 adapter 拉取的批量上限（覆盖绝大多数歌手） */
 const FETCH_BATCH = 500
 /** 前端展示每页条数 */
-const PAGE_SIZE = 50
+const PAGE_SIZE = 10
 
 export interface ArtistDetailParams {
   source: string
@@ -109,10 +109,25 @@ export function useArtistDetail() {
     try {
       const adapter = getMusicAdapter(src)
       if (adapter?.getArtistSongs) {
-        const data = await adapter.getArtistSongs(id, params.name || undefined, 0, FETCH_BATCH)
-        allSongs.value = data?.songs || []
-        hasMore.value = data?.nextOffset !== undefined
-        adapterTotal.value = data?.total
+        // Walk pages until the batch cap is reached or the adapter reports no more.
+        const songs: MusicSong[] = []
+        let offset = 0
+        let more = false
+        let total: number | undefined
+        while (songs.length < FETCH_BATCH) {
+          const data = await adapter.getArtistSongs(id, params.name || undefined, offset, FETCH_BATCH)
+          const batch = data?.songs || []
+          if (!batch.length) break
+          songs.push(...batch)
+          total = data?.total
+          if (data?.nextOffset === undefined) { more = false; break }
+          more = true
+          if (data.nextOffset <= offset) break // cursor did not advance, avoid infinite loop
+          offset = data.nextOffset
+        }
+        allSongs.value = songs
+        hasMore.value = more
+        adapterTotal.value = total
       }
       else if (adapter?.getArtistHotSongs) {
         allSongs.value = await adapter.getArtistHotSongs(id, FETCH_BATCH, params.name || undefined)

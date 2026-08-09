@@ -10,6 +10,7 @@ export * from './stores/music'
 export * from './stores/music-favorite'
 export * from './stores/music-history'
 export * from './stores/music-search-history'
+export * from './stores/music-playlist'
 export * from './stores/mini-player'
 
 export * from './composables/useMusicLyrics'

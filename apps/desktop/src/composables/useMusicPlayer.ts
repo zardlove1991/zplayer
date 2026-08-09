@@ -4,6 +4,7 @@ import type { MusicSong, PlayMode } from '@zplayer/shared/music'
 import { useAudioEngine } from './useAudioEngine'
 import { showToast } from '@/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 
 let instance: ReturnType<typeof createPlayer> | null = null
 
@@ -53,6 +54,7 @@ function createPlayer() {
   const musicStore = useMusicStore()
   const favoriteStore = useMusicFavoriteStore()
   const historyStore = useMusicHistoryStore()
+  const tts = useNovelTtsGlobal()
 
   const engine = useAudioEngine({
     onEnded: () => handleEnded(),
@@ -75,6 +77,8 @@ function createPlayer() {
       return
     }
 
+    // 互斥：开始音乐前暂停听书（不停止，切回可继续）
+    if (tts.isActive.value) tts.pause()
     musicStore.play(song, list)
 
     // 1. 原源取播放地址
@@ -133,6 +137,7 @@ function createPlayer() {
       musicStore.setPlaying(false)
     }
     else {
+      if (tts.isActive.value) tts.pause()
       engine.play()
       musicStore.setPlaying(true)
     }

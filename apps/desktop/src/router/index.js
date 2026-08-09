@@ -11,6 +11,7 @@ import CacheView from '../views/Cache.vue'
 import MusicView from '../views/music/Music.vue'
 import MusicSearchView from '../views/music/MusicSearch.vue'
 import MusicMineView from '../views/music/MusicMine.vue'
+import MusicMyPlaylistView from '../views/music/MusicMyPlaylist.vue'
 import PlaylistDetailView from '../views/music/PlaylistDetail.vue'
 import ArtistDetailView from '../views/music/ArtistDetail.vue'
 import AlbumDetailView from '../views/music/AlbumDetail.vue'
@@ -28,7 +29,10 @@ import ComicShelfView from '../views/comic/ComicShelf.vue'
 import ComicHistoryView from '../views/comic/ComicHistory.vue'
 import ComicDetailView from '../views/comic/ComicDetail.vue'
 import ComicReaderView from '../views/comic/ComicReader.vue'
+import LiveView from '../views/live/Live.vue'
+import LivePlayerView from '../views/live/LivePlayer.vue'
 import WatchRoomView from '../views/watch-room/WatchRoom.vue'
+import WeatherView from '../views/weather/Weather.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
@@ -43,6 +47,7 @@ const routes = [
   { path: '/music', name: 'Music', component: MusicView, meta: { keepAlive: true, title: '音乐库' } },
   { path: '/music/search', name: 'MusicSearch', component: MusicSearchView, meta: { keepAlive: true, title: '音乐搜索' } },
   { path: '/music/mine', name: 'MusicMine', component: MusicMineView, meta: { keepAlive: true, title: '我的音乐' } },
+  { path: '/music/my-playlist', name: 'MusicMyPlaylist', component: MusicMyPlaylistView, meta: { title: '我的歌单' } },
   { path: '/music/playlist', name: 'MusicPlaylistDetail', component: PlaylistDetailView, meta: { title: '歌单详情' } },
   { path: '/music/artist', name: 'MusicArtistDetail', component: ArtistDetailView, meta: { title: '歌手详情' } },
   { path: '/music/album', name: 'MusicAlbumDetail', component: AlbumDetailView, meta: { title: '专辑详情' } },
@@ -62,7 +67,11 @@ const routes = [
   { path: '/comic/history', name: 'ComicHistory', component: ComicHistoryView, meta: { keepAlive: true, title: '漫画历史' } },
   { path: '/comic/detail', name: 'ComicDetail', component: ComicDetailView, meta: { title: '漫画详情' } },
   { path: '/comic/reader', name: 'ComicReader', component: ComicReaderView, meta: { title: '漫画阅读' } },
+  // 直播模块
+  { path: '/live', name: 'Live', component: LiveView, meta: { keepAlive: true, title: '直播' } },
   { path: '/watch-room', name: 'WatchRoom', component: WatchRoomView, meta: { keepAlive: true, title: '观影室' } },
+  { path: '/weather', name: 'Weather', component: WeatherView, meta: { keepAlive: true, title: '天气预报' } },
+  { path: '/live/player', name: 'LivePlayer', component: LivePlayerView, meta: { title: '直播播放' } },
 ]
 
 const scrollPositions = new Map()

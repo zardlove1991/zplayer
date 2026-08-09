@@ -26,6 +26,10 @@ const IPC_HOST_PATTERNS = [
   // B站 API：Chromium fetch 把 Origin 强制改写成 localhost，B站 WAF 对 /nav 返回 403。
   // 走 IPC（Node fetch）不注入 Origin，nav 端点即可正常返回 WBI keys。
   /(^|\.)api\.bilibili\.com$/,
+
+  // 腾讯天气 wis.qq.com：WAF 拒绝任何带 Origin 的请求（实测 Origin: localhost / null 均 403，
+  // 不带 Origin 200）。渲染层 web fetch 自动带 Origin → 走主进程 Node fetch 不注入 Origin。
+  /(^|\.)wis\.qq\.com$/,
   // 酷狗移动端 API（mobilecdn/m/trackercdn/wwwapi.kugou.com）证书 CN/SAN 与域名不匹配，
   // Chromium 渲染层 fetch 强制 TLS 校验 → ERR_CERT_COMMON_NAME_INVALID。走 IPC 在主进程处理。
   /(^|\.)kugou\.com$/,
@@ -38,6 +42,11 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)xbiquge\.la$/,
   /(^|\.)biquwx\.la$/,
   /(^|\.)bqg\d+\.com$/,
+  // 明文 HTTP 小说源（so-novel 移植：ujxsw/xbiquwk/yeudusk）：https 证书无效（ERR_CERT_*），
+  // 只能走 http。主进程 Node fetch 直连 http 无 TLS/mixed-content 问题，并自动补 UA/Referer。
+  /(^|\.)ujxsw\.org$/,
+  /(^|\.)xbiquwk\.com$/,
+  /(^|\.)yeudusk\.com$/,
   // 拷贝漫画 API：主进程 Node fetch 补 UA/Referer，避免渲染层 fetch 差异。
   /(^|\.)2024manga\.com$/,
   // LLM / AI 服务：opencode.ai 等 OpenAI 兼容端点的 CORS preflight 返回非 2xx，
@@ -55,6 +64,12 @@ const IPC_HOST_PATTERNS = [
   // 此 pattern 仅覆盖极少数经 HttpClient 请求的 doubanio 资源，一并带 Referer 兜底。
   /(^|\.)douban\.com$/,
   /(^|\.)doubanio\.com$/,
+  // 音乐 API：网易云/QQ 的 CORS preflight 返回非 2xx（浏览器 POST + 自定义头直接 ERR_FAILED），
+  // 且浏览器会丢弃 Referer（forbidden header），QQ client_search_cp 校验 Referer 否则 400。
+  // 走主进程 Node fetch 可带 Referer/UA 并彻底绕开 CORS。
+  /(^|\.)music\.163\.com$/,
+  /(^|\.)c\.y\.qq\.com$/,
+  /(^|\.)u\.y\.qq\.com$/,
   /^localhost$/,
   /^127\.0\.0\.1$/,
 ]

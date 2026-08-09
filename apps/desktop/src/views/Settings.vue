@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { NButton, NSwitch, NSlider, useMessage } from 'naive-ui'
 import { NInput, NSelect } from 'naive-ui'
-import { useSettingStore, themeColorOptions, themeModeOptions } from '@zplayer/shared/video'
+import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
@@ -16,9 +16,6 @@ import {
   useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, useMusicSearchHistoryStore,
   PLAY_MODE_ORDER, PLAY_MODE_LABEL,
 } from '@zplayer/shared/music'
-import {
-  useComicSettingStore, useComicBookshelfStore, useComicHistoryStore, COMIC_READER_BACKGROUNDS,
-} from '@zplayer/shared/comic'
 import { useThemeColor } from '../composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -44,9 +41,6 @@ const musicStore = useMusicStore()
 const musicFavorite = useMusicFavoriteStore()
 const musicHistory = useMusicHistoryStore()
 const musicSearchHistory = useMusicSearchHistoryStore()
-const comicSetting = useComicSettingStore()
-const comicBookshelf = useComicBookshelfStore()
-const comicHistory = useComicHistoryStore()
 const cacheStore = useVideoCacheStore()
 const { clearAll: clearAllCache } = useVideoCache()
 useThemeColor()
@@ -60,6 +54,19 @@ const webdavPassword = ref(settingStore.webdavConfig.password)
 const webdavSyncPassword = ref(settingStore.webdavConfig.syncPassword || '')
 const webdavRemotePath = ref(settingStore.webdavConfig.remotePath || '/zplayer-sync')
 const testingConnection = ref(false)
+
+const tmdbKey = ref(settingStore.tmdbApiKey)
+
+function saveTMDBConfig() {
+  const key = tmdbKey.value.trim()
+  if (key && !isTmdbApiKey(key)) {
+    message.error('Key 格式不正确（应为 32 位十六进制）')
+    return
+  }
+  settingStore.tmdbApiKey = key
+  message.success('TMDB 配置已保存')
+}
+
 const aiStore = useAiStore()
 const aiPresetId = ref(aiStore.presetId)
 const aiBaseURL = ref(aiStore.baseURL)
@@ -68,7 +75,6 @@ const aiApiKey = ref(aiStore.apiKey)
 
 function onSelectAIPreset(id: string) {
   aiStore.applyPreset(id)
-  aiPresetId.value = id
   aiBaseURL.value = aiStore.baseURL
   aiModel.value = aiStore.model
 }
@@ -77,7 +83,6 @@ function saveAIConfig() {
   aiStore.setConfig({ baseURL: aiBaseURL.value, model: aiModel.value, apiKey: aiApiKey.value })
   message.success('AI 配置已保存')
 }
-
 
 async function saveWebDAVConfig() {
   const config = {
@@ -232,18 +237,6 @@ function clearMusicSearchHistory() {
   message.success('已清除音乐搜索历史')
 }
 
-// === 漫画数据清理 ===
-function clearComicBookshelf() {
-  comicBookshelf.clearAll()
-  scheduleDataSync()
-  message.success('已清空漫画书架')
-}
-function clearComicHistory() {
-  comicHistory.clearHistory()
-  scheduleDataSync()
-  message.success('已清除漫画阅读历史')
-}
-
 function formatBytes(n: number): string {
   if (!n) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB']
@@ -377,45 +370,23 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
-
-      <!-- ============ AI 助手 ============ -->
-      <div v-else-if="activeSection === 'ai'" class="settings-panel">
-        <h2 class="panel-title font-display">AI 助手</h2>
-
-        <section class="setting-section">
-          <h3 class="section-title">服务商</h3>
-          <div class="set-row">
-            <span class="set-text">选择预设（可手动修改下方地址与模型）</span>
-            <n-select
-              :value="aiPresetId"
-              :options="AI_PRESETS.map(p => ({ label: p.name, value: p.id }))"
-              style="width: 220px"
-              @update:value="onSelectAIPreset"
-            />
-          </div>
-        </section>
+      <!-- ============ TMDB 配置 ============ -->
+      <div v-else-if="activeSection === 'tmdb'" class="settings-panel">
+        <h2 class="panel-title font-display">TMDB 配置</h2>
 
         <section class="setting-section">
-          <h3 class="section-title">接口配置</h3>
+          <h3 class="section-title">TMDB API Key</h3>
           <div class="webdav-form">
             <div class="form-row">
-              <label class="form-label">接口地址（baseURL）</label>
-              <n-input v-model:value="aiBaseURL" placeholder="https://opencode.ai/zen/go/v1" />
-            </div>
-            <div class="form-row">
-              <label class="form-label">模型 ID</label>
-              <n-input v-model:value="aiModel" placeholder="deepseek-v4-flash" />
-            </div>
-            <div class="form-row">
               <label class="form-label">API Key</label>
-              <n-input v-model:value="aiApiKey" type="password" show-password-on="click" placeholder="sk-..." />
+              <n-input v-model:value="tmdbKey" type="password" show-password-on="click" placeholder="请输入 TMDB API Key" />
             </div>
             <div class="form-actions">
-              <n-button type="primary" @click="saveAIConfig">保存配置</n-button>
+              <n-button type="primary" @click="saveTMDBConfig">保存配置</n-button>
             </div>
           </div>
-          <div class="set-hint">OpenCode Go 套餐：在 https://opencode.ai/auth 获取 Key，模型 deepseek-v4-flash，套餐内计费。</div>
-          <div class="set-hint">本地 Ollama（http://localhost:11434/v1）可留空 Key。</div>
+          <div class="set-hint">TMDB（The Movie Database）用于视频详情页的演员照片与简介增强。Key 留空则不启用该功能。</div>
+          <div class="set-hint">获取方式：登录 https://www.themoviedb.org/ → 设置 → API → 创建 API Key。</div>
         </section>
       </div>
 
@@ -669,48 +640,47 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
-      <!-- ============ 漫画阅读设置 ============ -->
-      <div v-else-if="activeSection === 'comic'" class="settings-panel">
-        <h2 class="panel-title font-display">漫画阅读设置</h2>
+            <!-- ============ AI 助手 ============ -->
+      <div v-else-if="activeSection === 'ai'" class="settings-panel">
+        <h2 class="panel-title font-display">AI 助手</h2>
 
         <section class="setting-section">
-          <h3 class="section-title">背景</h3>
-          <div class="rate-row">
-            <n-button
-              v-for="b in COMIC_READER_BACKGROUNDS"
-              :key="b.value"
-              size="small"
-              :type="comicSetting.readerBackground === b.value ? 'primary' : 'default'"
-              @click="comicSetting.readerBackground = b.value"
-            >
-              {{ b.label }}
-            </n-button>
+          <h3 class="section-title">服务商</h3>
+          <div class="set-row">
+            <span class="set-text">选择预设（可手动修改下方地址与模型）</span>
+            <n-select
+              :value="aiPresetId"
+              :options="AI_PRESETS.map(p => ({ label: p.name, value: p.id }))"
+              style="width: 220px"
+              @update:value="onSelectAIPreset"
+            />
           </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">接口配置</h3>
+          <div class="webdav-form">
+            <div class="form-row">
+              <label class="form-label">接口地址（baseURL）</label>
+              <n-input v-model:value="aiBaseURL" placeholder="https://opencode.ai/zen/go/v1" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">模型 ID</label>
+              <n-input v-model:value="aiModel" placeholder="deepseek-v4-flash" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">API Key</label>
+              <n-input v-model:value="aiApiKey" type="password" show-password-on="click" placeholder="sk-..." />
+            </div>
+            <div class="form-actions">
+              <n-button type="primary" @click="saveAIConfig">保存配置</n-button>
+            </div>
+          </div>
+          <div class="set-hint">OpenCode Go 套餐：在 https://opencode.ai/auth 获取 Key，模型 deepseek-v4-flash，套餐内计费。</div>
+          <div class="set-hint">本地 Ollama（http://localhost:11434/v1）可留空 Key。</div>
         </section>
       </div>
-
-      <!-- ============ 漫画数据管理 ============ -->
-      <div v-else-if="activeSection === 'comic-data'" class="settings-panel">
-        <h2 class="panel-title font-display">漫画数据管理</h2>
-
-        <section class="setting-section">
-          <h3 class="section-title">书架</h3>
-          <div class="set-row">
-            <span class="set-text">{{ comicBookshelf.books.length }} 本漫画</span>
-            <n-button size="small" type="error" ghost :disabled="!comicBookshelf.books.length" @click="clearComicBookshelf">清空</n-button>
-          </div>
-        </section>
-
-        <section class="setting-section">
-          <h3 class="section-title">阅读历史</h3>
-          <div class="set-row">
-            <span class="set-text">{{ comicHistory.history.length }} 条记录</span>
-            <n-button size="small" type="error" ghost :disabled="!comicHistory.history.length" @click="clearComicHistory">清除</n-button>
-          </div>
-        </section>
-      </div>
-
-      <!-- ============ 关于 ============ -->
+<!-- ============ 关于 ============ -->
       <div v-else class="settings-panel">
         <h2 class="panel-title font-display">关于</h2>
 

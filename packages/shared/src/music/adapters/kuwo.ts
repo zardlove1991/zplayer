@@ -23,6 +23,8 @@ function generateKwToken(): string {
 export class KuwoAdapter implements IMusicAdapter {
   readonly source = 'kuwo'
   private kwToken = generateKwToken()
+  /** 按歌手名搜索的歌曲缓存（key=歌手名），避免「加载更多」重复翻页 */
+  private artistSearchCache = new Map<string, MusicSong[]>()
 
   getDisplayName(): string {
     return '酷我音乐'
@@ -39,6 +41,22 @@ export class KuwoAdapter implements IMusicAdapter {
 
   private async request<T>(url: string, opts?: { data?: any, header?: Record<string, string> }): Promise<T> {
     return useHttpClient().get<T>(url, { params: opts?.data as Record<string, any> | undefined, headers: opts?.header })
+  }
+
+  /** 搜索接口返回结构（大写字段）→ MusicSong */
+  private mapSearchResult(s: any): MusicSong {
+    return {
+      id: String(s.MUSICRID?.replace('MUSIC_', '') || s.rid || s.id || ''),
+      title: s.SONGNAME || s.NAME || s.name || '',
+      artist: s.ARTIST || s.FARTIST || s.artist || '',
+      album: s.ALBUM || s.album || '',
+      cover: s.web_albumpic_short
+        ? `https://img2.kuwo.cn/star/albumcover/${s.web_albumpic_short}`
+        : (s.albumpic || s.hts_MVPIC || ''),
+      duration: Math.floor(s.DURATION || s.duration || 0),
+      source: 'kuwo',
+      vip: s.payInfo?.feeType?.vip === 1,
+    }
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
@@ -64,18 +82,7 @@ export class KuwoAdapter implements IMusicAdapter {
     const songs = data?.data?.list || data?.list || data?.abslist
     if (!Array.isArray(songs)) return []
 
-    return songs.map((s: any) => ({
-      id: String(s.MUSICRID?.replace('MUSIC_', '') || s.rid || ''),
-      title: s.SONGNAME || s.NAME || s.name || '',
-      artist: s.ARTIST || s.FARTIST || s.artist || '',
-      album: s.ALBUM || s.album || '',
-      cover: s.web_albumpic_short
-        ? `https://img2.kuwo.cn/star/albumcover/${s.web_albumpic_short}`
-        : (s.albumpic || s.hts_MVPIC || ''),
-      duration: Math.floor(s.DURATION || s.duration || 0),
-      source: 'kuwo',
-      vip: s.payInfo?.feeType?.vip === 1,
-    }))
+    return songs.map((s: any) => this.mapSearchResult(s))
   }
 
   async getStreamUrl(songId: string): Promise<string> {
@@ -310,45 +317,144 @@ export class KuwoAdapter implements IMusicAdapter {
   }
 
   /**
-   * 酷我歌手歌曲分页：artistMusic 端点支持 pn/rn 翻页。
-   * 失败时首屏降级为热歌榜按歌手名匹配的近似展示。
+   * 酷我歌手歌曲分页：
+   * 1. 优先走官方 artistMusic 端点（单页上限 50，内部循环填满 limit）；
+   * 2. 该端点鉴权失败/返回空时，降级走搜索端点按歌手名捞歌（更稳，可翻到数百首）；
+   * 3. 兜底用热歌榜按歌手名匹配的近似展示。
    */
   async getArtistSongs(artistId: string, _name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage> {
+    const PAGE = 50
+    const MAX_PAGES = 20
+    const songs: MusicSong[] = []
+    let total = 0
+    let pn = Math.floor(offset / PAGE) + 1
+    let need = Math.max(limit, 1)
+    let fetchedPages = 0
+
     try {
-      const pn = Math.floor(offset / Math.max(limit, 1)) + 1
-      const data = await this.request<any>(KUWO_ARTIST_MUSIC_API, {
-        data: { artistid: artistId, pn, rn: limit },
-        header: this.buildHeaders(),
-      })
-      const list = Array.isArray(data?.data?.list) ? data.data.list : []
-      const total = Number(data?.data?.total || 0)
-      const songs = list.slice(0, limit).map((s: any) => ({
-        id: String(s.rid || s.id || ''),
-        title: s.name || s.songname || '',
-        artist: s.artist || s.artistName || '',
-        album: s.album || s.albumName || '',
-        cover: String(s.pic || s.albumpic || '').replace(/^http:/, 'https:'),
-        duration: Math.floor(s.duration || 0),
-        source: 'kuwo',
-        vip: s.payInfo?.feeType?.vip === 1,
-      }))
+      while (need > 0 && fetchedPages < MAX_PAGES) {
+        const data = await this.request<any>(KUWO_ARTIST_MUSIC_API, {
+          data: { artistid: artistId, pn, rn: PAGE },
+          header: this.buildHeaders(),
+        })
+        const list = Array.isArray(data?.data?.list) ? data.data.list : []
+        total = Number(data?.data?.total || 0)
+        if (!list.length) break
+        fetchedPages++
+        const skipInPage = Math.max(0, offset - (pn - 1) * PAGE)
+        for (let i = skipInPage; i < list.length && need > 0; i++) {
+          songs.push(this.mapArtistMusicSong(list[i]))
+          need--
+        }
+        if (total > 0 && pn * PAGE >= total) break
+        pn++
+      }
+    }
+    catch {
+      songs.length = 0
+      total = 0
+    }
+
+    if (songs.length) {
       const fetched = offset + songs.length
       const hasMore = total > 0 ? fetched < total : songs.length >= limit
       return { songs, nextOffset: hasMore ? fetched : undefined, total }
     }
+
+    // artistMusic 失效 → 搜索端点按歌手名捞歌（绕过鉴权）
+    const name = (_name || artistId).trim()
+    if (name) {
+      const viaSearch = await this.getArtistSongsViaSearch(name, offset, limit)
+      if (viaSearch.songs.length) return viaSearch
+    }
+
+    // 最后兜底：热歌榜近似展示
+    try {
+      const hotSongs = await this.getHotSongs(50, 93)
+      const matched = hotSongs.filter(s => s.artist === artistId).slice(0, limit)
+      const fallback = matched.length ? matched : hotSongs.slice(0, limit)
+      return { songs: fallback, total: fallback.length }
+    }
     catch {
-      if (offset > 0) return { songs: [] }
-      try {
-        // 兜底：用热歌榜做"该歌手热门歌曲"的近似展示。
-        // 酷我「按歌手筛选歌曲」端点不稳时，全榜歌曲中按歌手名字段匹配。
-        const hotSongs = await this.getHotSongs(50, 93)
-        const matched = hotSongs.filter(s => s.artist === artistId).slice(0, limit)
-        const fallback = matched.length ? matched : hotSongs.slice(0, limit)
-        return { songs: fallback, total: fallback.length }
+      return { songs: [] }
+    }
+  }
+
+  /** artistMusic 单曲结构 → MusicSong */
+  private mapArtistMusicSong(s: any): MusicSong {
+    return {
+      id: String(s.rid || s.id || ''),
+      title: s.name || s.songname || '',
+      artist: s.artist || s.artistName || '',
+      album: s.album || s.albumName || '',
+      cover: String(s.pic || s.albumpic || '').replace(/^http:/, 'https:'),
+      duration: Math.floor(s.duration || 0),
+      source: 'kuwo',
+      vip: s.payInfo?.feeType?.vip === 1,
+    }
+  }
+
+  /**
+   * 搜索端点按歌手名捞歌：rn 上限 100，翻页收集候选后按歌手名过滤，
+   * 返回 [offset, offset+limit) 窗口，与「加载更多」协议兼容。
+   */
+  private async getArtistSongsViaSearch(artistName: string, offset: number, limit: number): Promise<ArtistSongPage> {
+    const SEARCH_PAGE = 100
+    const MAX_SEARCH_PAGES = 10
+    const cached = this.artistSearchCache.get(artistName)
+    const matched: MusicSong[] = cached ? [...cached] : []
+    const nameLower = artistName.trim().toLowerCase()
+    let total = 0
+    try {
+      if (!cached) {
+        for (let pn = 1; pn <= MAX_SEARCH_PAGES; pn++) {
+          const data = await this.request<any>(KUWO_SEARCH_API, {
+            data: {
+              all: artistName,
+              pn,
+              rn: SEARCH_PAGE,
+              vipver: 1,
+              client: 'kt',
+              ft: 'music',
+              cluster: 0,
+              strategy: 2012,
+              encoding: 'utf8',
+              rformat: 'json',
+              mobi: 1,
+              issubtitle: 1,
+              show_copyright_off: 1,
+            },
+            header: this.buildHeaders(),
+          })
+          const list = Array.isArray(data?.abslist) ? data.abslist : []
+          total = Number(data?.TOTAL || data?.total || 0)
+          if (!list.length) break
+          for (const s of list) {
+            const artist = String(s.ARTIST || s.FARTIST || s.artist || '')
+            if (nameLower && !artist.toLowerCase().includes(nameLower)) continue
+            const song = this.mapSearchResult(s)
+            if (song.id && !matched.some(x => x.id === song.id)) matched.push(song)
+          }
+          // 第一次全量扫完，缓存后续窗口直接用缓存
+          if (total > 0 && pn * SEARCH_PAGE >= total) break
+        }
+        if (this.artistSearchCache.size >= 20) {
+          const first = this.artistSearchCache.keys().next().value
+          if (first !== undefined) this.artistSearchCache.delete(first)
+        }
+        this.artistSearchCache.set(artistName, [...matched])
       }
-      catch {
-        return { songs: [] }
-      }
+    }
+    catch {
+      // 保留已收集部分
+    }
+
+    const window = matched.slice(offset, offset + Math.max(limit, 1))
+    const fetched = offset + window.length
+    return {
+      songs: window,
+      nextOffset: fetched < matched.length ? fetched : undefined,
+      total: matched.length || total,
     }
   }
 

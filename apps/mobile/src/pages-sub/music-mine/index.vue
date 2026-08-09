@@ -3,14 +3,14 @@ import MineTabBar from './components/MineTabBar.vue'
 import MineTopBar from './components/MineTopBar.vue'
 import MineSongItem from './components/MineSongItem.vue'
 
-import { useMusicFavoriteStore } from '@zplayer/shared/music'
-import { useMusicHistoryStore } from '@zplayer/shared/music'
+import { useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 import { getAllMusicPlatforms } from '@zplayer/shared/music'
-import type { MusicSong } from '@zplayer/shared/music'
+import type { MusicSong, MusicPlaylistItem } from '@zplayer/shared/music'
 
 const favStore = useMusicFavoriteStore()
 const historyStore = useMusicHistoryStore()
+const playlistStore = useMusicPlaylistStore()
 const { playSong } = useMusic()
 
 const platformNameMap = new Map(
@@ -31,17 +31,20 @@ definePage({
 const { statusBarHeight } = useStatusBar()
 
 // 应用 reactivity.md 原则：基本类型用 shallowRef
-const activeTab = shallowRef<'fav' | 'recent'>('fav')
+const activeTab = shallowRef<'fav' | 'recent' | 'playlists'>('fav')
 
 const tabs = [
   { key: 'fav', label: '我喜欢' },
   { key: 'recent', label: '最近' },
+  { key: 'playlists', label: '歌单' },
 ]
 
 const favSongs = computed(() => favStore.favorites)
 const recentSongs = computed(() => historyStore.history)
+const playlists = computed(() => playlistStore.playlists)
 
 const isRecent = computed(() => activeTab.value === 'recent')
+const isPlaylists = computed(() => activeTab.value === 'playlists')
 const currentList = computed<MusicSong[]>(() =>
   isRecent.value ? recentSongs.value : favSongs.value,
 )
@@ -103,6 +106,84 @@ function onClear() {
     },
   })
 }
+
+/* === 歌单 tab === */
+
+function coverOf(pl: MusicPlaylistItem): string {
+  return pl.songs[0]?.cover || pl.cover || ''
+}
+
+function formatUpdated(ts: number): string {
+  if (!ts) return ''
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function onOpenPlaylist(pl: MusicPlaylistItem) {
+  uni.navigateTo({
+    url: `/pages-sub/music-my-playlist/index?id=${encodeURIComponent(pl.id)}`,
+  })
+}
+
+// 新建 / 重命名歌单共用一个底部弹层
+const showSheet = ref(false)
+const sheetMode = ref<'create' | 'rename'>('create')
+const sheetName = ref('')
+const renameId = ref('')
+
+function openCreate() {
+  sheetMode.value = 'create'
+  sheetName.value = ''
+  showSheet.value = true
+}
+
+function openRename(pl: MusicPlaylistItem) {
+  sheetMode.value = 'rename'
+  renameId.value = pl.id
+  sheetName.value = pl.name
+  showSheet.value = true
+}
+
+function closeSheet() {
+  showSheet.value = false
+}
+
+function submitSheet() {
+  const name = sheetName.value.trim()
+  if (!name) {
+    uni.showToast({ title: '请输入歌单名称', icon: 'none' })
+    return
+  }
+  if (sheetMode.value === 'rename') {
+    if (renameId.value) {
+      playlistStore.rename(renameId.value, name)
+      scheduleDataSync()
+    }
+  }
+  else {
+    const id = playlistStore.create(name)
+    if (!id) {
+      uni.showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'none' })
+      showSheet.value = false
+      return
+    }
+    scheduleDataSync()
+  }
+  showSheet.value = false
+}
+
+function onDeletePlaylist(pl: MusicPlaylistItem) {
+  uni.showModal({
+    title: '删除歌单',
+    content: `确定删除歌单「${pl.name}」？此操作不可恢复`,
+    success: (res) => {
+      if (!res.confirm) return
+      playlistStore.remove(pl.id)
+      scheduleDataSync()
+    },
+  })
+}
 </script>
 
 <template>
@@ -117,31 +198,99 @@ function onClear() {
 
     <MineTabBar v-model="activeTab" :tabs="tabs" />
 
-    <MineTopBar
-      v-if="isRecent && !isEmpty"
-      :count="recentSongs.length"
-      :show-clear="true"
-      @clear="onClear"
-    />
+    <!-- 歌单 tab -->
+    <template v-if="isPlaylists">
+      <view class="pl-toolbar">
+        <text class="pl-count">共 {{ playlists.length }} 个歌单</text>
+        <view class="pl-create-btn" @tap="openCreate">
+          <wd-icon name="add" size="18px" color="var(--zy-accent)" />
+          <text class="pl-create-text">新建歌单</text>
+        </view>
+      </view>
 
-    <view v-if="isEmpty" class="empty-state">
-      <wd-icon name="note" size="48px" color="var(--zy-text-dim)" />
-      <text class="empty-text">{{ emptyText }}</text>
-    </view>
+      <view v-if="playlists.length" class="pl-list">
+        <view
+          v-for="pl in playlists"
+          :key="pl.id"
+          class="pl-card"
+          @tap="onOpenPlaylist(pl)"
+        >
+          <view
+            class="pl-cover"
+            :style="coverOf(pl) ? { backgroundImage: `url(${coverOf(pl)})` } : {}"
+          >
+            <view v-if="!coverOf(pl)" class="pl-cover-empty">
+              <wd-icon name="note" size="26px" color="var(--zy-text-dim)" />
+            </view>
+          </view>
+          <view class="pl-info">
+            <text class="pl-name">{{ pl.name }}</text>
+            <text class="pl-meta">{{ pl.songs.length }} 首 · {{ formatUpdated(pl.updatedAt) }}</text>
+          </view>
+          <view class="pl-actions" @tap.stop>
+            <view class="pl-action-btn" @tap.stop="openRename(pl)">
+              <wd-icon name="edit" size="18px" color="var(--zy-text-dim)" />
+            </view>
+            <view class="pl-action-btn" @tap.stop="onDeletePlaylist(pl)">
+              <wd-icon name="delete" size="18px" color="var(--zy-text-dim)" />
+            </view>
+          </view>
+        </view>
+      </view>
 
-    <view v-else class="song-list">
-      <MineSongItem
-        v-for="song in currentList"
-        :key="`${song.source}-${song.id}`"
-        :item-key="`${song.source}-${song.id}`"
-        :open-key="openKey"
-        :song="song"
-        :show-time="isRecent"
-        :platform-name="getPlatformName(song.source)"
-        @play="onTap"
-        @delete="onDelete"
-        @open="onItemOpen"
+      <view v-else class="empty-state">
+        <wd-icon name="note" size="48px" color="var(--zy-text-dim)" />
+        <text class="empty-text">暂无歌单，点右上角新建一个吧</text>
+      </view>
+    </template>
+
+    <!-- 我喜欢 / 最近 -->
+    <template v-else>
+      <MineTopBar
+        v-if="isRecent && !isEmpty"
+        :count="recentSongs.length"
+        :show-clear="true"
+        @clear="onClear"
       />
+
+      <view v-if="isEmpty" class="empty-state">
+        <wd-icon name="note" size="48px" color="var(--zy-text-dim)" />
+        <text class="empty-text">{{ emptyText }}</text>
+      </view>
+
+      <view v-else class="song-list">
+        <MineSongItem
+          v-for="song in currentList"
+          :key="`${song.source}-${song.id}`"
+          :item-key="`${song.source}-${song.id}`"
+          :open-key="openKey"
+          :song="song"
+          :show-time="isRecent"
+          :platform-name="getPlatformName(song.source)"
+          @play="onTap"
+          @delete="onDelete"
+          @open="onItemOpen"
+        />
+      </view>
+    </template>
+
+    <!-- 新建 / 重命名歌单弹层 -->
+    <view v-if="showSheet" class="sheet-mask" @tap="closeSheet">
+      <view class="sheet" @tap.stop>
+        <text class="sheet-title">{{ sheetMode === 'rename' ? '重命名歌单' : '新建歌单' }}</text>
+        <input
+          v-model="sheetName"
+          class="sheet-input"
+          placeholder="输入歌单名称"
+          :maxlength="30"
+          confirm-type="done"
+          @confirm="submitSheet"
+        />
+        <view class="sheet-actions">
+          <view class="sheet-btn cancel" @tap="closeSheet">取消</view>
+          <view class="sheet-btn ok" @tap="submitSheet">{{ sheetMode === 'rename' ? '保存' : '创建' }}</view>
+        </view>
+      </view>
     </view>
   </view>
 </template>
@@ -190,5 +339,177 @@ function onClear() {
 
 .song-list {
   padding: 0 0 32rpx;
+}
+
+/* 歌单 tab */
+.pl-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8rpx 32rpx 20rpx;
+}
+
+.pl-count {
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+}
+
+.pl-create-btn {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 10rpx 24rpx;
+  border-radius: 32rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+
+  &:active { opacity: 0.6; }
+}
+
+.pl-create-text {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--zy-accent);
+}
+
+.pl-list {
+  padding: 0 32rpx 40rpx;
+}
+
+.pl-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 20rpx;
+  margin-bottom: 20rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 20rpx;
+
+  &:active { background: var(--zy-bg-card-hover); }
+}
+
+.pl-cover {
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 14rpx;
+  background-color: var(--zy-bg);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.pl-cover-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pl-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.pl-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pl-meta {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pl-action-btn {
+  width: 60rpx;
+  height: 60rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+
+  &:active { opacity: 0.5; }
+}
+
+/* 新建 / 重命名弹层 */
+.sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.sheet {
+  background: var(--zy-bg-card);
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+}
+
+.sheet-title {
+  display: block;
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  margin-bottom: 24rpx;
+}
+
+.sheet-input {
+  height: 80rpx;
+  padding: 0 24rpx;
+  border-radius: 12rpx;
+  background: var(--zy-bg);
+  border: 1rpx solid var(--zy-border);
+  font-size: 28rpx;
+  color: var(--zy-text);
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 28rpx;
+}
+
+.sheet-btn {
+  flex: 1;
+  height: 80rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+
+  &.cancel {
+    color: var(--zy-text-secondary);
+    background: var(--zy-bg);
+  }
+
+  &.ok {
+    color: #fff;
+    background: var(--zy-accent);
+    font-weight: 600;
+  }
+
+  &:active { opacity: 0.7; }
 }
 </style>

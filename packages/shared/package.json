@@ -73,6 +73,13 @@
       },
       "types": "./src/sync/index.ts"
     },
+    "./weather": {
+      "import": {
+        "types": "./src/weather/index.ts",
+        "default": "./src/weather/index.ts"
+      },
+      "types": "./src/weather/index.ts"
+    },
     "./watch-room": {
       "import": {
         "types": "./src/watch-room/index.ts",

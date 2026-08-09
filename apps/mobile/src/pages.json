@@ -132,6 +132,14 @@
           }
         },
         {
+          "path": "comic-ranking/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
           "path": "comic-reader/index",
           "type": "page",
           "style": {
@@ -141,6 +149,14 @@
         },
         {
           "path": "comic-search/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "comic-shelf/index",
           "type": "page",
           "style": {
             "navigationBarTitleText": "",
@@ -183,6 +199,15 @@
           }
         },
         {
+          "path": "music-my-playlist/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
           "path": "music-player/index",
           "type": "page",
           "layout": "default",
@@ -210,6 +235,14 @@
         },
         {
           "path": "novel-detail/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "novel-export/index",
           "type": "page",
           "style": {
             "navigationBarTitleText": "",
@@ -249,19 +282,20 @@
           }
         },
         {
-          "path": "novel-export/index",
-          "type": "page",
-          "style": {
-            "navigationBarTitleText": "",
-            "navigationStyle": "custom"
-          }
-        },
-        {
           "path": "tmdb-config/index",
           "type": "page",
           "layout": "default",
           "style": {
             "navigationBarTitleText": "TMDB 配置",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "weather/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "天气预报",
             "navigationStyle": "custom"
           }
         },

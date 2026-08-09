@@ -6,6 +6,7 @@ export default defineConfig({
     include: [
       'src/utils/cache-video/__tests__/**/*.test.ts',
       'src/utils/site-health/__tests__/**/*.test.ts',
+      'src/utils/live-health/__tests__/**/*.test.ts',
     ],
     environment: 'node',
     globals: false,

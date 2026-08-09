@@ -1,0 +1,530 @@
+// apps/desktop/src/pet/main.js
+// Z宝 · AI 助手桌面宠物：透明悬浮窗内的独立渲染逻辑（vanilla JS，无 Vue 依赖）。
+// - 配置从主窗口 Pinia 持久化的 localStorage('ai') 读取，同源共享。
+// - AI 请求走主进程 Node fetch（window.electronAPI.invoke('zplayer:fetch')），彻底绕开 CORS。
+// - 内容推荐：解析 AI 回复里的「类型：《名称》」（电影 / 小说 / 漫画 / 音乐），经主进程桥
+//   复用主窗口对应模块的 search 接口，结果以卡片形式展示在聊天记录里，点击进详情 / 播放音乐。
+const $ = (id) => document.getElementById(id)
+
+const PET_DEFAULT = {
+  baseURL: 'https://opencode.ai/zen/go/v1',
+  model: 'deepseek-v4-flash',
+  apiKey: '',
+}
+const MSG_KEY = 'zplayer-ai-pet-messages'
+const COLLAPSED = { width: 200, height: 220 }
+const EXPANDED = { width: 380, height: 560 }
+
+const body = document.body
+const listEl = $('chatList')
+const inputEl = $('chatInput')
+const btnSend = $('btnSend')
+const metaEl = $('chatMeta')
+const hintEl = $('chatHint')
+
+let config = loadConfig()
+let messages = loadMessages()
+let thinking = false
+let chatOpen = false
+let hintTimer = null
+
+/* ---------- 配置 / 消息持久化 ---------- */
+
+function loadConfig() {
+  try {
+    const raw = localStorage.getItem('ai')
+    if (raw) {
+      const s = JSON.parse(raw)
+      const baseURL = String(s.baseURL || '').trim()
+      const model = String(s.model || '').trim()
+      if (baseURL && model) {
+        return { baseURL, model, apiKey: String(s.apiKey || '').trim() }
+      }
+    }
+  }
+  catch (err) {
+    console.warn('[pet] load ai config failed:', err)
+  }
+  return { ...PET_DEFAULT }
+}
+
+function loadMessages() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MSG_KEY) || '[]')
+    if (Array.isArray(arr)) {
+      return arr.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    }
+  }
+  catch {}
+  return []
+}
+
+function saveMessages() {
+  try {
+    localStorage.setItem(MSG_KEY, JSON.stringify(messages.slice(-50)))
+  }
+  catch {}
+}
+
+/* ---------- 内容推荐（电影 / 小说 / 漫画 / 音乐） ---------- */
+
+// 从 AI 回复里提取「类型：《名称》」推荐行，兼容旧格式（裸《片名》按电影处理），去重，最多 12 条
+function extractRecommendations(text) {
+  const recs = []
+  const re = /(?:^|\n)\s*[*#\-–—>\s]*(电影|小说|漫画|音乐)[：:]\s*《([^《》\n]+)》\s*([^\n]*)/g
+  let m
+  while ((m = re.exec(text))) {
+    recs.push({ type: m[1], title: m[2].trim(), hint: m[3].trim().replace(/^[*\s]+|[*\s]+$/g, '') })
+  }
+  if (recs.length) return recs.slice(0, 12)
+  // 旧格式兜底：没有类型标记时，裸《片名》按电影处理
+  return extractMovieTitles(text).map((title) => ({ type: '电影', title, hint: '' }))
+}
+
+// 从 AI 回复里提取裸《片名》，去重，最多 4 部
+function extractMovieTitles(text) {
+  const titles = []
+  const re = /《([^《》\n]+)》/g
+  let m
+  while ((m = re.exec(text))) {
+    const t = m[1].trim()
+    if (t && !titles.includes(t)) titles.push(t)
+  }
+  return titles.slice(0, 4)
+}
+
+// 每条推荐用主窗口对应模块的 search 接口搜索，取第一个匹配结果挂到消息上
+async function attachRecommendations(msg) {
+  const recs = extractRecommendations(msg.content)
+  if (!recs.length) return
+  const settled = await Promise.all(recs.map(async (rec) => {
+    try {
+      const api = {
+        电影: 'pet-window:search-movie',
+        小说: 'pet-window:search-novel',
+        漫画: 'pet-window:search-comic',
+        音乐: 'pet-window:search-music',
+      }[rec.type]
+      if (!api) return null
+      const kw = rec.type === '音乐' && rec.hint ? `${rec.title} ${rec.hint}` : rec.title
+      const arr = await window.electronAPI.invoke(api, kw)
+      if (!Array.isArray(arr) || !arr.length) return null
+      return { kind: rec.type, item: arr[0] }
+    }
+    catch (err) {
+      console.warn('[pet] search failed:', rec.type, rec.title, err)
+      return null
+    }
+  }))
+  msg.movies = []
+  msg.novels = []
+  msg.comics = []
+  msg.musics = []
+  for (const r of settled) {
+    if (!r) continue
+    if (r.kind === '电影') msg.movies.push(r.item)
+    else if (r.kind === '小说') msg.novels.push(r.item)
+    else if (r.kind === '漫画') msg.comics.push(r.item)
+    else if (r.kind === '音乐') msg.musics.push(r.item)
+  }
+}
+
+/* ---------- 渲染 ---------- */
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function scrollBottom() {
+  listEl.scrollTop = listEl.scrollHeight
+}
+
+/* ---------- 卡片 ---------- */
+
+function makePoster(url, fallbackEmoji) {
+  const poster = document.createElement('div')
+  poster.className = 'mc-poster'
+  if (url) {
+    const img = document.createElement('img')
+    img.src = url
+    img.loading = 'lazy'
+    img.onerror = () => { poster.innerHTML = `<span class="mc-fallback">${fallbackEmoji}</span>` }
+    poster.appendChild(img)
+  }
+  else {
+    poster.innerHTML = `<span class="mc-fallback">${fallbackEmoji}</span>`
+  }
+  return poster
+}
+
+function makeTypeBadge(poster, label) {
+  const badge = document.createElement('span')
+  badge.className = 'mc-type'
+  badge.textContent = label
+  poster.appendChild(badge)
+}
+
+function makeInfo(nameText, metaParts, tipText) {
+  const info = document.createElement('div')
+  info.className = 'mc-info'
+  const name = document.createElement('div')
+  name.className = 'mc-name'
+  name.textContent = nameText
+  const meta = document.createElement('div')
+  meta.className = 'mc-meta'
+  for (const part of metaParts) {
+    if (!part || !part.text) continue
+    const s = document.createElement('span')
+    if (part.cls) s.className = part.cls
+    s.textContent = part.text
+    meta.appendChild(s)
+  }
+  const tip = document.createElement('span')
+  tip.className = 'mc-tip'
+  tip.textContent = tipText
+  info.appendChild(name)
+  info.appendChild(meta)
+  info.appendChild(tip)
+  return info
+}
+
+function createMovieCard(movie) {
+  const card = document.createElement('div')
+  card.className = 'media-card'
+  card.title = '点击在主窗口打开详情'
+
+  const poster = makePoster(movie.pic, '🎬')
+  if (movie.score) {
+    const badge = document.createElement('span')
+    badge.className = 'mc-badge'
+    badge.textContent = movie.score
+    poster.appendChild(badge)
+  }
+
+  const metaParts = []
+  if (movie.score) metaParts.push({ text: movie.score, cls: 'mc-score' })
+  if (movie.year) metaParts.push({ text: movie.year })
+  const info = makeInfo(movie.name || '未知片名', metaParts, '点击看详情 →')
+
+  card.appendChild(poster)
+  card.appendChild(info)
+  card.addEventListener('click', () => {
+    window.electronAPI.invoke('pet-window:open-detail', { id: movie.id })
+    toggleChat(false)
+  })
+  return card
+}
+
+function createNovelCard(item) {
+  const card = document.createElement('div')
+  card.className = 'media-card'
+  card.title = '点击在主窗口打开小说详情'
+
+  const poster = makePoster(item.cover, '📖')
+  makeTypeBadge(poster, '小说')
+
+  const metaParts = [{ text: item.author || '未知作者' }]
+  if (item.sourceCount) metaParts.push({ text: item.sourceCount + ' 源', cls: 'mc-score' })
+  const info = makeInfo(item.title || '未知书名', metaParts, '点击看详情 →')
+
+  card.appendChild(poster)
+  card.appendChild(info)
+  card.addEventListener('click', () => {
+    window.electronAPI.invoke('pet-window:open-novel-detail', {
+      site: item.site,
+      bookId: item.bookId,
+      title: item.title,
+      author: item.author,
+    })
+    toggleChat(false)
+  })
+  return card
+}
+
+function createComicCard(item) {
+  const card = document.createElement('div')
+  card.className = 'media-card'
+  card.title = '点击在主窗口打开漫画详情'
+
+  const poster = makePoster(item.cover, '📚')
+  makeTypeBadge(poster, '漫画')
+
+  const metaParts = [{ text: item.authors || '未知作者' }]
+  if (item.lastChapter) metaParts.push({ text: item.lastChapter })
+  const info = makeInfo(item.title || '未知漫画', metaParts, '点击看详情 →')
+
+  card.appendChild(poster)
+  card.appendChild(info)
+  card.addEventListener('click', () => {
+    window.electronAPI.invoke('pet-window:open-comic-detail', {
+      site: item.site,
+      bookId: item.bookId,
+      title: item.title,
+      authors: item.authors,
+    })
+    toggleChat(false)
+  })
+  return card
+}
+
+function createMusicCard(song) {
+  const card = document.createElement('div')
+  card.className = 'media-card media-card--music'
+  card.title = '点击在主窗口播放这首歌'
+
+  const poster = makePoster(song.cover, '🎵')
+  poster.classList.add('mc-poster--square')
+  const play = document.createElement('span')
+  play.className = 'mc-play'
+  play.textContent = '▶'
+  poster.appendChild(play)
+
+  const metaParts = [{ text: song.artist || '未知歌手' }]
+  if (song.source) metaParts.push({ text: song.source, cls: 'mc-source' })
+  const info = makeInfo(song.title || '未知歌曲', metaParts, '点击播放 →')
+
+  card.appendChild(poster)
+  card.appendChild(info)
+  card.addEventListener('click', () => {
+    window.electronAPI.invoke('pet-window:play-music', song)
+    toggleChat(false)
+  })
+  return card
+}
+
+
+function render() {
+  listEl.innerHTML = ''
+  if (messages.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'chat-empty'
+    empty.innerHTML = '<span class="empty-emoji">🤖✨</span>你好呀，我是 Z宝<br>有什么想聊的，点下面输入框问我～'
+    listEl.appendChild(empty)
+    return
+  }
+  for (const m of messages) {
+    const row = document.createElement('div')
+    row.className = 'msg ' + (m.role === 'user' ? 'msg-user' : 'msg-ai')
+    const bubble = document.createElement('div')
+    bubble.className = 'bubble'
+    bubble.textContent = m.content
+    row.appendChild(bubble)
+    const appendMediaRow = (className, cards) => {
+      if (!cards.length) return
+      const wrap = document.createElement('div')
+      wrap.className = className
+      for (const c of cards) wrap.appendChild(c)
+      row.appendChild(wrap)
+    }
+    appendMediaRow('media-row', (m.movies || []).map(createMovieCard))
+    appendMediaRow('media-row', (m.novels || []).map(createNovelCard))
+    appendMediaRow('media-row', (m.comics || []).map(createComicCard))
+    appendMediaRow('music-row', (m.musics || []).map(createMusicCard))
+    listEl.appendChild(row)
+  }
+  if (thinking) {
+    const row = document.createElement('div')
+    row.className = 'msg msg-ai'
+    const bubble = document.createElement('div')
+    bubble.className = 'bubble thinking'
+    bubble.innerHTML = '<i></i><i></i><i></i>'
+    row.appendChild(bubble)
+    listEl.appendChild(row)
+  }
+  scrollBottom()
+}
+
+function updateMeta() {
+  const local = /localhost|127\.0\.0\.1/i.test(config.baseURL)
+  const ok = config.baseURL && config.model && (config.apiKey || local)
+  metaEl.textContent = `${config.model || '未配置模型'} · ${ok ? '已就绪' : '未配置'}`
+  if (!ok && !local) flashHint('尚未填写 API Key，请打开主窗口「设置 → AI 助手」')
+}
+
+function flashHint(text) {
+  hintEl.textContent = text
+  hintEl.classList.add('show')
+  clearTimeout(hintTimer)
+  hintTimer = setTimeout(() => hintEl.classList.remove('show'), 4000)
+}
+
+function setThinking(v) {
+  thinking = v
+  body.classList.toggle('pet--thinking', v)
+  btnSend.disabled = v
+  render()
+}
+
+/* ---------- 聊天 ---------- */
+
+const SYSTEM_HINT = '你是 Z宝，ZPlayer 桌面播放器的 AI 助手。回答简洁友好；推荐电影 / 小说 / 漫画 / 音乐时，请每行一个，用「类型：《名称》」格式（音乐可附歌手），例如：\n电影：《流浪地球2》\n小说：《三体》\n漫画：《海贼王》\n音乐：《晴天》周杰伦\n这样 Z宝 就能搜索并展示可点击的卡片。'
+
+async function send() {
+  const text = inputEl.value.trim()
+  if (!text || thinking) return
+
+  config = loadConfig()
+  const local = /localhost|127\.0\.0\.1/i.test(config.baseURL)
+  if (!config.baseURL || !config.model) {
+    flashHint('请先在主窗口「设置 → AI 助手」填写服务地址和模型')
+    return
+  }
+  if (!config.apiKey && !local) {
+    flashHint('尚未填写 API Key，请打开主窗口「设置 → AI 助手」')
+    return
+  }
+
+  messages.push({ role: 'user', content: text })
+  inputEl.value = ''
+  saveMessages()
+  setThinking(true)
+
+  try {
+    const res = await window.electronAPI.invoke('zplayer:fetch', {
+      url: config.baseURL.replace(/\/+$/, '') + '/chat/completions',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [{ role: 'system', content: SYSTEM_HINT }, ...messages.slice(-30).map(({ role, content }) => ({ role, content }))],
+        stream: false,
+        temperature: 0.7,
+      }),
+      timeout: 120000,
+    })
+
+    if (!res || res.statusCode < 200 || res.statusCode >= 300) {
+      throw new Error(extractError(res && res.data) || `HTTP ${res && res.statusCode}`)
+    }
+    const content = res.data && res.data.choices && res.data.choices[0]
+      && res.data.choices[0].message && res.data.choices[0].message.content
+    if (typeof content !== 'string') throw new Error('返回内容格式异常')
+
+    const msg = { role: 'assistant', content }
+    messages.push(msg)
+    // 错误提示不做推荐解析；正常回复才尝试按「类型：《名称》」搜索对应模块
+    if (!/^⚠️/.test(content)) {
+      await attachRecommendations(msg)
+    }
+  }
+  catch (err) {
+    const msg = err && err.message ? err.message : '请求失败，请检查网络或配置'
+    messages.push({ role: 'assistant', content: '⚠️ ' + msg })
+  }
+  finally {
+    saveMessages()
+    setThinking(false)
+  }
+}
+
+function extractError(data) {
+  if (data && typeof data === 'object') {
+    if (typeof data.error === 'string') return data.error
+    if (data.error && typeof data.error.message === 'string') return data.error.message
+    if (typeof data.message === 'string') return data.message
+  }
+  return ''
+}
+
+/* ---------- 窗口展开 / 收起 ---------- */
+
+async function toggleChat(force) {
+  chatOpen = force !== undefined ? force : !chatOpen
+  body.classList.toggle('chat-open', chatOpen)
+  body.classList.toggle('menu-open', false)
+  const size = chatOpen ? EXPANDED : COLLAPSED
+  await window.electronAPI.invoke('pet-window:set-size', size)
+  if (chatOpen) {
+    config = loadConfig()
+    updateMeta()
+    setTimeout(() => inputEl.focus(), 260)
+  }
+}
+
+/* ---------- 点 Z宝 开聊 / 拖拽移动 ---------- */
+
+const petSvg = $('petSvg')
+let dragState = null
+
+petSvg.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return
+  dragState = { startX: e.screenX, startY: e.screenY, moved: false }
+  try { petSvg.setPointerCapture(e.pointerId) } catch {}
+})
+
+petSvg.addEventListener('pointermove', (e) => {
+  if (!dragState) return
+  const dx = e.screenX - dragState.startX
+  const dy = e.screenY - dragState.startY
+  if (!dragState.moved && Math.hypot(dx, dy) > 4) {
+    dragState.moved = true
+  }
+  if (dragState.moved) {
+    window.electronAPI.invoke('pet-window:move-by', { dx, dy })
+    dragState.startX = e.screenX
+    dragState.startY = e.screenY
+  }
+})
+
+function endDrag() {
+  if (!dragState) return
+  const wasClick = !dragState.moved
+  dragState = null
+  // 点 Z宝 = 弹出对话框（始终打开；收起用聊天面板右上角 ✕）
+  if (wasClick) toggleChat(true)
+}
+petSvg.addEventListener('pointerup', endDrag)
+petSvg.addEventListener('pointercancel', endDrag)
+
+/* ---------- 事件绑定 ---------- */
+
+$('btnChat').addEventListener('click', () => toggleChat())
+$('btnClose').addEventListener('click', () => toggleChat(false))
+$('btnSend').addEventListener('click', send)
+$('btnHide').addEventListener('click', () => window.electronAPI.invoke('pet-window:hide'))
+inputEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault()
+    send()
+  }
+})
+
+$('btnClear').addEventListener('click', () => {
+  messages = []
+  saveMessages()
+  render()
+  flashHint('对话已清空')
+})
+
+const menuEl = $('menu')
+$('btnMenu').addEventListener('click', (e) => {
+  e.stopPropagation()
+  body.classList.toggle('menu-open')
+})
+document.addEventListener('click', () => body.classList.remove('menu-open'))
+menuEl.addEventListener('click', (e) => {
+  const act = e.target.closest('button') && e.target.closest('button').dataset.act
+  if (!act) return
+  body.classList.remove('menu-open')
+  if (act === 'main') window.electronAPI.invoke('pet-window:open-main')
+  else if (act === 'chat') toggleChat(true)
+  else if (act === 'hide') window.electronAPI.invoke('pet-window:hide')
+  else if (act === 'quit') window.electronAPI.invoke('app:quit')
+})
+
+/* 主窗口设置变化后同步配置（每次展开聊天时已刷新，这里兜底） */
+window.addEventListener('storage', (e) => {
+  if (e.key === 'ai') config = loadConfig()
+})
+
+/* ---------- 启动 ---------- */
+
+updateMeta()
+render()

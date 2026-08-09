@@ -59,9 +59,10 @@ onMounted(() => {
 <template>
   <div class="cache-page -no-drag">
     <div class="cache-header">
-      <div>
+      <div class="cache-header-copy">
         <h2 class="page-title font-display">视频缓存</h2>
-        <p class="page-sub">已下载的视频可直接离线播放，缓存管理页支持继续下载与删除</p>
+        <span class="cache-sep">/</span>
+        <span class="cache-desc">已下载的视频可直接离线播放，缓存管理页支持继续下载与删除</span>
       </div>
       <div class="cache-header-actions">
         <n-button v-if="totalCount" size="small" quaternary @click="openCacheFolder">打开目录</n-button>
@@ -146,9 +147,17 @@ onMounted(() => {
 
 .cache-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+.cache-header-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .cache-header-actions {
   display: flex;
@@ -157,14 +166,21 @@ onMounted(() => {
 }
 .page-title {
   margin: 0;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 800;
   color: var(--text-primary);
+  flex-shrink: 0;
 }
-.page-sub {
-  margin: 6px 0 0;
-  font-size: 12px;
+.cache-sep {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.cache-desc {
+  font-size: 13px;
   color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 存储概览 */

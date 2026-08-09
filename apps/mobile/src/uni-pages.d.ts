@@ -12,26 +12,30 @@ type _LocationUrl =
   "/pages-sub/ai-config/index" |
   "/pages-sub/comic-detail/index" |
   "/pages-sub/comic-home/index" |
+  "/pages-sub/comic-ranking/index" |
   "/pages-sub/comic-reader/index" |
   "/pages-sub/comic-search/index" |
+  "/pages-sub/comic-shelf/index" |
   "/pages-sub/detail/index" |
   "/pages-sub/live-player/index" |
   "/pages-sub/music/index" |
   "/pages-sub/music-collection/index" |
   "/pages-sub/music-mine/index" |
+  "/pages-sub/music-my-playlist/index" |
   "/pages-sub/music-player/index" |
   "/pages-sub/my-video-cache/index" |
   "/pages-sub/novel-catalog/index" |
   "/pages-sub/novel-detail/index" |
+  "/pages-sub/novel-export/index" |
   "/pages-sub/novel-home/index" |
   "/pages-sub/novel-reader/index" |
   "/pages-sub/novel-search/index" |
   "/pages-sub/novel-source/index" |
-  "/pages-sub/novel-export/index" |
   "/pages-sub/player/index" |
   "/pages-sub/search/index" |
   "/pages-sub/source-edit/index" |
   "/pages-sub/tmdb-config/index" |
+  "/pages-sub/weather/index" |
   "/pages-sub/webdav-config/index" |
   "/pages-sub/music/artist/index" |
   "/pages-sub/music/chart/index" |

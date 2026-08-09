@@ -19,32 +19,51 @@ onMounted(() => window.addEventListener('zplayer-nav', onNav))
 onUnmounted(() => window.removeEventListener('zplayer-nav', onNav))
 
 const navItems = [
-  { path: '/', icon: '⌂', label: '首页' },
-  { path: '/search', icon: '⌕', label: '搜索' },
-  { path: '/favorites', icon: '♥', label: '收藏' },
-  { path: '/cache', icon: '⬇', label: '缓存' },
-  { path: '/watch-room', icon: '👥', label: '观影室' },
-  { path: '/sources', icon: '⊞', label: '源管理' },
+  { path: '/', icon: 'home', label: '首页' },
+  { path: '/search', icon: 'search', label: '搜索' },
+  { path: '/favorites', icon: 'star', label: '收藏' },
+  { path: '/cache', icon: 'download', label: '缓存' },
+  { path: '/live', icon: 'live', label: '直播' },
+  { path: '/watch-room', icon: 'users', label: '观影室' },
+  { path: '/sources', icon: 'database', label: '源管理' },
 ]
 
 const musicNavItems = [
-  { path: '/music', icon: '♪', label: '音乐库' },
-  { path: '/music/search', icon: '⌕', label: '音乐搜索' },
-  { path: '/music/mine', icon: '♫', label: '我的音乐' },
+  { path: '/music', icon: 'music', label: '音乐库' },
+  { path: '/music/search', icon: 'search', label: '音乐搜索' },
+  { path: '/music/mine', icon: 'heart', label: '我的音乐' },
 ]
 
 const comicNavItems = [
-  { path: '/comic', icon: '📚', label: '漫画库' },
-  { path: '/comic/search', icon: '🔍', label: '漫画搜索' },
-  { path: '/comic/shelf', icon: '🗃️', label: '书架' },
-  { path: '/comic/history', icon: '🕘', label: '阅读历史' },
+  { path: '/comic', icon: 'book-open', label: '漫画库' },
+  { path: '/comic/search', icon: 'search', label: '漫画搜索' },
+  { path: '/comic/shelf', icon: 'library', label: '书架' },
+  { path: '/comic/history', icon: 'clock', label: '阅读历史' },
 ]
 const novelNavItems = [
-  { path: '/novel', icon: '书', label: '小说库' },
-  { path: '/novel/search', icon: '⌕', label: '小说搜索' },
-  { path: '/novel/shelf', icon: '≣', label: '书架' },
-  { path: '/novel/history', icon: '↺', label: '阅读历史' },
+  { path: '/novel', icon: 'book', label: '小说库' },
+  { path: '/novel/search', icon: 'search', label: '小说搜索' },
+  { path: '/novel/shelf', icon: 'library', label: '书架' },
+  { path: '/novel/history', icon: 'clock', label: '阅读历史' },
 ]
+
+// 线性图标（Lucide 风格）：stroke=currentColor 随主题色变化
+const icons: Record<string, string> = {
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  live: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M10 7.75a.75.75 0 0 1 1.142-.638l3.664 2.249a.75.75 0 0 1 0 1.278l-3.664 2.25a.75.75 0 0 1-1.142-.64z"/><path d="M12 17v4"/><path d="M8 21h8"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  'book-open': '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  library: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+}
 
 // 换源下拉：所有已启用的源；当前源 disabled 标记
 const siteOptions = computed(() =>
@@ -75,7 +94,7 @@ function handleSiteSelect(key: string | number) {
       <!-- 导航 -->
       <nav class="nav">
         <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
-          <span class="nav-icon">{{ item.icon }}</span>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
       </nav>
@@ -84,7 +103,7 @@ function handleSiteSelect(key: string | number) {
       <div class="nav-group-label">音乐</div>
       <nav class="nav">
         <RouterLink v-for="item in musicNavItems" :key="item.path" :to="item.path" class="nav-item">
-          <span class="nav-icon">{{ item.icon }}</span>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
       </nav>
@@ -93,7 +112,7 @@ function handleSiteSelect(key: string | number) {
       <div class="nav-group-label">漫画</div>
       <nav class="nav">
         <RouterLink v-for="item in comicNavItems" :key="item.path" :to="item.path" class="nav-item">
-          <span class="nav-icon">{{ item.icon }}</span>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
       </nav>
@@ -102,7 +121,7 @@ function handleSiteSelect(key: string | number) {
       <div class="nav-group-label">小说</div>
       <nav class="nav">
         <RouterLink v-for="item in novelNavItems" :key="item.path" :to="item.path" class="nav-item">
-          <span class="nav-icon">{{ item.icon }}</span>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
       </nav>
@@ -112,7 +131,7 @@ function handleSiteSelect(key: string | number) {
     <div class="sidebar-footer">
       <div class="settings-bottom">
         <RouterLink to="/settings" class="nav-item">
-          <span class="nav-icon">⚙</span>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons.settings"></svg>
           <span class="nav-label">设置</span>
         </RouterLink>
       </div>
@@ -232,9 +251,8 @@ function handleSiteSelect(key: string | number) {
   background: var(--accent);
 }
 .nav-icon {
-  width: 18px;
-  text-align: center;
-  font-size: 15px;
+  width: 17px;
+  height: 17px;
   flex-shrink: 0;
 }
 .nav-label { flex: 1; }

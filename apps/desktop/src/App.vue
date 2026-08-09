@@ -8,6 +8,7 @@ import Sidebar from './components/Sidebar.vue'
 import ToastHost from './components/ToastHost.vue'
 import SearchInput from './components/SearchInput.vue'
 import WindowControls from './components/WindowControls.vue'
+import TopBarWeather from './components/TopBarWeather.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
@@ -15,7 +16,7 @@ import { useThemeMode } from './composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
 import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
-import { useNovelSettingStore } from '@zplayer/shared/novel'
+import { useNovelSettingStore, useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
@@ -29,9 +30,10 @@ const { layerStyle, maskStyle } = useWallpaper()
 const route = useRoute()
 const musicStore = useMusicStore()
 const musicPlayerShow = ref(false)
+const tts = useNovelTtsGlobal()
 
 const showPlayerBar = computed(() =>
-  route.name !== 'Home' || !!musicStore.currentSong,
+  route.name !== 'Home' || !!musicStore.currentSong || tts.isActive.value || tts.hasSession.value,
 )
 
 const settingStore = useSettingStore()
@@ -170,13 +172,13 @@ watch(
               <header class="top-bar -drag">
                 <div class="tb-spacer"></div>
                 <div class="tb-search"><SearchInput /></div>
-                <div class="tb-controls -no-drag"><WindowControls /></div>
+                <div class="tb-controls -no-drag"><TopBarWeather /><WindowControls /></div>
               </header>
 
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicSearch', 'ComicShelf', 'ComicHistory']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicSearch', 'ComicShelf', 'ComicHistory', 'Weather']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </RouterView>

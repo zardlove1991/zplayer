@@ -2,6 +2,11 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 import { setPlatformHttp } from '@zplayer/shared/core'
+import { useFilm } from '@zplayer/shared/video'
+import { aggregatedSearch } from '@zplayer/shared/novel'
+import { searchComic } from '@zplayer/shared/comic'
+import { getAllMusicPlatforms, getMusicAdapter } from '@zplayer/shared/music'
+import { useMusicPlayer } from './composables/useMusicPlayer'
 import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
 import { createUniGlobal } from './uni-global'
 import './style.css'
@@ -36,3 +41,150 @@ setRouter(router)
 window.uni = createUniGlobal()
 
 app.mount('#app')
+
+// Z宝 桌面宠物桥：pet 窗口经主进程 executeJavaScript 调用这里，
+// 复用主窗口的 Pinia site store / shared adapter 搜索当前站点，并跳转详情。
+window.__petBridge = {
+  async searchMovie(keyword) {
+    try {
+      const kw = String(keyword || '').trim()
+      if (!kw) return []
+      const { search } = useFilm()
+      const res = await search(kw, 1)
+      const list = (res && res.list) || []
+      return list.slice(0, 3).map((item) => ({
+        id: item.id,
+        name: item.name,
+        pic: item.pic,
+        year: item.year || '',
+        area: item.area || '',
+        score: item.score || item.doubanScore || '',
+        desc: item.desc || '',
+      }))
+    }
+    catch (err) {
+      console.warn('[petBridge] searchMovie failed:', err)
+      return []
+    }
+  },
+  async searchNovel(keyword) {
+    try {
+      const kw = String(keyword || '').trim()
+      if (!kw) return []
+      const { results } = await aggregatedSearch(kw)
+      return results.slice(0, 3).map((r) => ({
+        site: r.preferredSite,
+        bookId: r.primary.bookId,
+        title: r.title,
+        author: r.author,
+        cover: r.coverUrl || '',
+        desc: r.description || '',
+        sourceCount: r.sourceCount,
+      }))
+    }
+    catch (err) {
+      console.warn('[petBridge] searchNovel failed:', err)
+      return []
+    }
+  },
+  async searchComic(keyword) {
+    try {
+      const kw = String(keyword || '').trim()
+      if (!kw) return []
+      const list = await searchComic(kw)
+      return list.slice(0, 3).map((item) => ({
+        site: item.site,
+        bookId: item.bookId,
+        title: item.title,
+        cover: item.coverUrl || '',
+        authors: (item.authors || []).join(' / '),
+        lastChapter: item.lastChapter || '',
+      }))
+    }
+    catch (err) {
+      console.warn('[petBridge] searchComic failed:', err)
+      return []
+    }
+  },
+  async searchMusic(keyword) {
+    try {
+      const kw = String(keyword || '').trim()
+      if (!kw) return []
+      const platforms = getAllMusicPlatforms()
+      const all = await Promise.allSettled(platforms.map(async (p) => {
+        try {
+          const adapter = getMusicAdapter(p.source)
+          if (!adapter) return []
+          return await adapter.search(kw)
+        }
+        catch {
+          return []
+        }
+      }))
+      const seen = new Set()
+      const merged = []
+      for (const r of all) {
+        if (r.status !== 'fulfilled') continue
+        for (const s of r.value) {
+          const key = `${s.source}:${s.id}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          merged.push(s)
+        }
+      }
+      return merged.slice(0, 3).map((s) => ({
+        id: s.id,
+        source: s.source,
+        title: s.title,
+        artist: s.artist,
+        album: s.album || '',
+        cover: s.cover || '',
+        duration: s.duration || 0,
+        vip: !!s.vip,
+      }))
+    }
+    catch (err) {
+      console.warn('[petBridge] searchMusic failed:', err)
+      return []
+    }
+  },
+  openDetail(id) {
+    if (!id) return
+    router.push({ path: '/detail/' + encodeURIComponent(String(id)) })
+  },
+  openNovelDetail(payload) {
+    if (!payload || !payload.site || !payload.bookId) return
+    router.push({
+      path: '/novel/detail',
+      query: {
+        site: payload.site,
+        bookId: payload.bookId,
+        title: payload.title || '',
+        author: payload.author || '',
+      },
+    })
+  },
+  openComicDetail(payload) {
+    if (!payload || !payload.site || !payload.bookId) return
+    router.push({
+      path: '/comic/detail',
+      query: {
+        site: payload.site,
+        bookId: payload.bookId,
+        title: payload.title || '',
+        authors: payload.authors || '',
+      },
+    })
+  },
+  async playMusic(song) {
+    try {
+      if (!song || !song.id) return false
+      await useMusicPlayer().playSong(song)
+      return true
+    }
+    catch (err) {
+      console.warn('[petBridge] playMusic failed:', err)
+      return false
+    }
+  },
+}

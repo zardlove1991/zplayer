@@ -1,30 +1,96 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
-import { NButton, NIcon, NTag } from 'naive-ui'
-import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline } from '@vicons/ionicons5'
+import { NButton, NIcon, NTag, NDropdown, NModal, NInput } from 'naive-ui'
+import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline, AddCircleOutline, TrashOutline } from '@vicons/ionicons5'
+import { useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
+import { scheduleDataSync } from '@/utils/webdav'
+import { showToast } from '@/uni-shim/ui'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   song: MusicSong
   index?: number
   showCover?: boolean
   isFavorite?: boolean
   active?: boolean
+  showPlaylistActions?: boolean
+  removeable?: boolean
 }>(), {
   showCover: true,
   isFavorite: false,
   active: false,
+  showPlaylistActions: true,
+  removeable: false,
 })
 
 const emit = defineEmits<{
   play: [song: MusicSong]
   toggleFavorite: [song: MusicSong]
+  removeFromPlaylist: [song: MusicSong]
 }>()
+
+const playlistStore = useMusicPlaylistStore()
+
+const showCreate = ref(false)
+const newName = ref('')
+
+type PlaylistOption = { label: string, key: string } | { type: 'divider', key: string }
+
+const playlistOptions = computed<PlaylistOption[]>(() => {
+  const options: PlaylistOption[] = playlistStore.playlists.map(p => ({
+    label: `${p.name} · ${p.songs.length} 首`,
+    key: `pl:${p.id}`,
+  }))
+  if (options.length) options.push({ type: 'divider', key: 'pl-divider' })
+  options.push({ label: '＋ 新建歌单并加入', key: '__new__' })
+  return options
+})
 
 function fmtDuration(s: number): string {
   if (!s || s <= 0) return '--:--'
   const m = Math.floor(s / 60)
   const sec = Math.floor(s % 60)
   return `${m}:${String(sec).padStart(2, '0')}`
+}
+
+function handlePlaylistSelect(key: string | number) {
+  if (key === '__new__') {
+    newName.value = ''
+    showCreate.value = true
+    return
+  }
+  addToPlaylist(String(key).slice(3))
+}
+
+function addToPlaylist(id: string) {
+  const pl = playlistStore.getPlaylist(id)
+  if (!pl) return
+  const result = playlistStore.addSong(id, props.song)
+  if (result === 'exists') showToast({ title: `已在歌单「${pl.name}」中`, icon: 'warning' })
+  else if (result === 'full') showToast({ title: `歌单「${pl.name}」已满`, icon: 'warning' })
+  else {
+    showToast({ title: `已加入歌单「${pl.name}」`, icon: 'success' })
+    scheduleDataSync()
+  }
+}
+
+function createAndAdd() {
+  const name = newName.value.trim()
+  if (!name) {
+    showToast({ title: '请输入歌单名称', icon: 'warning' })
+    return
+  }
+  const id = playlistStore.create(name)
+  if (!id) {
+    showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'warning' })
+    showCreate.value = false
+    return
+  }
+  const pl = playlistStore.getPlaylist(id)!
+  playlistStore.addSong(id, props.song)
+  showCreate.value = false
+  showToast({ title: `已加入歌单「${pl.name}」`, icon: 'success' })
+  scheduleDataSync()
 }
 </script>
 
@@ -49,6 +115,11 @@ function fmtDuration(s: number): string {
       <n-button quaternary circle size="small" @click="emit('play', song)" title="播放" aria-label="播放">
         <template #icon><n-icon><PlayOutline /></n-icon></template>
       </n-button>
+      <n-dropdown v-if="showPlaylistActions && !song.isCollection" trigger="click" :options="playlistOptions" @select="handlePlaylistSelect">
+        <n-button quaternary circle size="small" title="加入歌单" aria-label="加入歌单">
+          <template #icon><n-icon><AddCircleOutline /></n-icon></template>
+        </n-button>
+      </n-dropdown>
       <n-button
         quaternary circle size="small"
         @click="emit('toggleFavorite', song)"
@@ -61,14 +132,37 @@ function fmtDuration(s: number): string {
           </n-icon>
         </template>
       </n-button>
+      <n-button
+        v-if="removeable"
+        quaternary circle size="small"
+        @click="emit('removeFromPlaylist', song)"
+        title="移出歌单"
+        aria-label="移出歌单"
+      >
+        <template #icon><n-icon><TrashOutline /></n-icon></template>
+      </n-button>
     </div>
+
+    <n-modal v-model:show="showCreate" :mask-closable="true" preset="dialog" title="新建歌单并加入" positive-text="创建并加入" negative-text="取消" @positive-click="createAndAdd" @negative-click="showCreate = false">
+      <div class="create-playlist-form">
+        <n-input
+          v-model:value="newName"
+          placeholder="输入歌单名称"
+          maxlength="30"
+          clearable
+          autofocus
+          @keyup.enter="createAndAdd"
+        />
+        <p class="create-playlist-hint">创建后歌曲「{{ song.title || '未知歌曲' }}」将加入新歌单</p>
+      </div>
+    </n-modal>
   </div>
 </template>
 
 <style scoped>
 .song-item {
   display: grid;
-  grid-template-columns: var(--song-grid, 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px 100px);
+  grid-template-columns: var(--song-grid, 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px minmax(130px, auto));
   column-gap: 14px;
   align-items: center;
   padding: 7px 16px;
@@ -121,6 +215,16 @@ function fmtDuration(s: number): string {
 .si-album { min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .si-duration { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
 .si-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+
+.create-playlist-form { margin-top: 4px; }
+.create-playlist-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 @media (max-width: 1024px) {
   .si-album { display: none; }

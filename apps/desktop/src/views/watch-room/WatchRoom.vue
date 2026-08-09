@@ -170,9 +170,10 @@ function formatTime(ts: number): string {
 <template>
   <div class="watch-room-page">
     <div class="page-header">
-      <div>
+      <div class="page-header-copy">
         <h1 class="page-title font-display">观影室</h1>
-        <p class="page-sub">创建房间邀请好友一起看片 / 看直播，支持点播与直播同步 + 聊天</p>
+        <span class="page-sep">/</span>
+        <span class="page-desc">创建房间邀请好友一起看片 / 看直播，支持点播与直播同步 + 聊天</span>
       </div>
       <div class="status-badge" :class="store.connected ? 'connected' : ''">
         <span class="status-dot" />
@@ -372,13 +373,28 @@ function formatTime(ts: number): string {
 
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 20px;
 }
-.page-title { font-size: 24px; font-weight: 700; color: var(--text-primary); margin: 0; }
-.page-sub { font-size: 13px; color: var(--text-muted); margin: 6px 0 0; }
+.page-header-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.page-title { font-size: 18px; font-weight: 700; color: var(--text-primary); margin: 0; flex-shrink: 0; }
+.page-sep { color: var(--text-muted); flex-shrink: 0; }
+.page-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .status-badge {
   display: inline-flex;

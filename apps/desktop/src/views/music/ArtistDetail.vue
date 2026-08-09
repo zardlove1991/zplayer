@@ -118,16 +118,6 @@ watch(
       />
     </div>
 
-    <!-- 顶部分页条 -->
-    <div v-if="pageCount > 1" class="pagination-row">
-      <MusicPagination
-        :page="page"
-        :page-count="pageCount"
-        :loading="loading"
-        @change="goPage"
-      />
-    </div>
-
     <section v-if="viewMode === 'list'" class="tab-pane">
       <MusicSongList
         :songs="pageSongs"
@@ -136,6 +126,15 @@ watch(
         @play="playSong"
         @toggle-favorite="toggleFavorite"
       />
+      <!-- 底部分页条（右对齐） -->
+      <div v-if="pageCount > 1" class="pagination-row">
+        <MusicPagination
+          :page="page"
+          :page-count="pageCount"
+          :loading="loading"
+          @change="goPage"
+        />
+      </div>
     </section>
 
     <section v-else class="tab-pane album-pane">
@@ -189,8 +188,9 @@ watch(
 
 .pagination-row {
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   padding: 2px 0;
+  margin-top: 18px;
 }
 
 .tab-pane {
@@ -227,4 +227,5 @@ watch(
 .song-empty {
   padding: 48px 0;
 }
+
 </style>

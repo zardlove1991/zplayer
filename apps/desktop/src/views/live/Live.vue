@@ -1,0 +1,782 @@
+<script setup lang="ts">
+import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { NButton, NEmpty, NIcon, NInput, NModal, NPopover, NSpin, useMessage } from 'naive-ui'
+import { Add, PulseOutline, Refresh, TrashOutline, TvOutline } from '@vicons/ionicons5'
+import type { Channel } from '@/types/iptv'
+import type { LiveHealth } from '@/types/live-health'
+import { useIptvStore } from '@/stores/iptv'
+import { useChannelStore } from '@/stores/channel'
+import { useEpgStore } from '@/stores/epg'
+import { useLiveHealthStore } from '@/stores/live-health'
+import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
+import { http, proxyResourceUrl } from '@/api/http'
+import { useLiveHealth } from '@/composables/useLiveHealth'
+import { dotClassFor, formatRelativeTime, summarizeTestResult } from '@/utils/live-health/format'
+
+const router = useRouter()
+const iptvStore = useIptvStore()
+const channelStore = useChannelStore()
+const epgStore = useEpgStore()
+const liveHealthStore = useLiveHealthStore()
+const { checkOne, checkAllInBackground } = useLiveHealth()
+const message = useMessage()
+
+const loading = ref(false)
+const activeGroup = ref('')
+const playingChannelId = ref('')
+const showSourcePopup = ref(false)
+
+// 每 60s 触发一次响应式更新（节目边界 / 进度前进）
+const nowTick = ref(Date.now())
+let epgTimer: ReturnType<typeof setInterval> | null = null
+
+const newName = ref('')
+const newUrl = ref('')
+const canAddSource = computed(() => newName.value.trim() !== '' && newUrl.value.trim() !== '')
+
+// 当前正在播的节目 Map（O(1) lookup，60s 跟随 nowTick 自动更新）
+const epgCurrent = computed(() => {
+  void nowTick.value // 显式读 nowTick 触发响应式
+  return epgStore.indexedByChannel()
+})
+
+const activeChannels = computed(() => {
+  if (!activeGroup.value) return []
+  return channelStore.getChannelsByGroup(activeGroup.value)
+})
+
+function channelCountOf(sourceId: string): number {
+  return channelStore.channels.filter(c => c.iptvSourceId === sourceId).length
+}
+
+function selectGroup(g: string) {
+  activeGroup.value = g
+}
+
+async function syncSource(sourceId: string) {
+  const source = iptvStore.sources.find(s => s.id === sourceId)
+  if (!source) return
+
+  loading.value = true
+  try {
+    const resp = await http<string>({ url: source.url })
+    const format = detectIptvFormat(resp.data)
+    let channels: Channel[]
+    let epgUrl: string | undefined
+    if (format === 'm3u') {
+      const parsed = parseM3uSource(resp.data, source.id)
+      channels = parsed.channels
+      epgUrl = parsed.epgUrl
+    }
+    else {
+      channels = parseTxtSource(resp.data, source.id)
+    }
+    channelStore.setChannels([
+      ...channelStore.channels.filter(c => c.iptvSourceId !== sourceId),
+      ...channels,
+    ])
+    iptvStore.updateSource(source.id, {
+      lastSyncAt: Date.now(),
+      ...(epgUrl ? { epgUrl } : {}),
+    })
+
+    if (channels.length) {
+      activeGroup.value = channels[0].group
+    }
+    message.success(`已加载 ${channels.length} 个频道`)
+
+    if (epgUrl) {
+      epgStore.ensureLoaded(epgUrl).catch(() => { /* 静默 */ })
+    }
+  }
+  catch {
+    message.error('加载失败，请检查地址')
+  }
+  finally {
+    loading.value = false
+  }
+}
+
+function switchSource(sourceId: string) {
+  // 切源时清空旧 EPG，避免内存里残留上一个源的节目数据
+  epgStore.clear()
+  iptvStore.setCurrentSource(sourceId)
+  const hasChannels = channelStore.channels.some(c => c.iptvSourceId === sourceId)
+  if (!hasChannels) {
+    syncSource(sourceId)
+  }
+  else {
+    const groups = channelStore.groups
+    if (groups.length) activeGroup.value = groups[0]
+  }
+  showSourcePopup.value = false
+}
+
+function deleteSource(sourceId: string) {
+  iptvStore.removeSource(sourceId)
+  channelStore.removeChannelsBySource(sourceId)
+  // 删除的恰是当前分组时，回退到第一个分组
+  if (!channelStore.groups.includes(activeGroup.value)) {
+    activeGroup.value = channelStore.groups[0] || ''
+  }
+}
+
+function addSource() {
+  if (!canAddSource.value) return
+  const id = `iptv_${Date.now()}`
+  iptvStore.addSource({
+    id,
+    name: newName.value.trim(),
+    url: newUrl.value.trim(),
+    type: 'remote',
+    enabled: true,
+  })
+  newName.value = ''
+  newUrl.value = ''
+  syncSource(id)
+  showSourcePopup.value = false
+}
+
+function openSourceManager() {
+  showSourcePopup.value = true
+}
+
+function formatSyncTime(ts?: number): string {
+  if (!ts) return '未同步'
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** 源健康检测详情 */
+function healthOf(sourceId: string): LiveHealth | undefined {
+  return liveHealthStore.results[sourceId]
+}
+
+function statusClassOf(sourceId: string): string {
+  const r = liveHealthStore.results[sourceId]
+  if (!r) return ''
+  if (r.status === 'healthy') return 'status-ok'
+  if (r.status === 'degraded') return 'status-warn'
+  return 'status-bad'
+}
+
+const checkingAll = computed(() => Object.keys(liveHealthStore.isChecking).length > 0)
+
+/** 首次启动：无源时导入内置默认源并同步；随后后台健康检测（fire-and-forget） */
+function ensureDefaultAndSync() {
+  const added = iptvStore.loadDefaultSources()
+  if (added > 0 && iptvStore.currentSourceId) {
+    syncSource(iptvStore.currentSourceId)
+  }
+  checkAllInBackground()
+}
+
+/** 源管理弹窗「恢复默认源」：按 id 去重补回内置源 */
+function restoreDefaults() {
+  const added = iptvStore.loadDefaultSources(true)
+  if (added === 0) {
+    message.info('默认源已存在')
+    return
+  }
+  message.success('已恢复 ' + added + ' 个默认源')
+  if (iptvStore.currentSourceId
+    && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
+    syncSource(iptvStore.currentSourceId)
+  }
+}
+
+/** 源管理弹窗「全部检测」 */
+function runAllChecks() {
+  checkAllInBackground()
+  message.info('正在后台检测全部直播源...')
+}
+function playChannel(ch: Channel) {
+  playingChannelId.value = ch.id
+  const url = ch.routes[0]?.url || ''
+  router.push({
+    name: 'LivePlayer',
+    query: {
+      name: ch.name,
+      url,
+      channelId: ch.id,
+      routes: JSON.stringify(ch.routes),
+      group: ch.group,
+      ...(ch.tvgId ? { tvgId: ch.tvgId } : {}),
+    },
+  })
+}
+
+onMounted(() => {
+  epgTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 60_000)
+  // 首次启动无源时自动导入内置默认源并同步；随后后台健康检测
+  ensureDefaultAndSync()
+})
+
+onUnmounted(() => {
+  if (epgTimer) {
+    clearInterval(epgTimer)
+    epgTimer = null
+  }
+})
+
+onActivated(() => {
+  if (iptvStore.currentSource && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
+    syncSource(iptvStore.currentSourceId)
+  }
+  else if (channelStore.groups.length && !activeGroup.value) {
+    activeGroup.value = channelStore.groups[0]
+  }
+  // 立即刷新一次（用户切回来时进度条不要等下一分钟）
+  nowTick.value = Date.now()
+})
+</script>
+
+<template>
+  <div class="live-page">
+    <!-- Header -->
+    <header class="live-header">
+      <div class="live-header-copy">
+        <span class="live-kicker">直播中心</span>
+        <span class="live-sep">/</span>
+        <h1 class="page-title">直播</h1>
+        <span class="live-sep live-sep-dot">·</span>
+        <p class="live-desc">IPTV / m3u / TXT 直播源聚合</p>
+      </div>
+      <div class="live-header-actions">
+        <span class="live-badge"><span class="live-dot"></span>直播</span>
+        <n-button size="small" type="primary" @click="openSourceManager">
+          <template #icon><n-icon><Add /></n-icon></template>
+          添加源
+        </n-button>
+        <n-button
+          size="small"
+          quaternary
+          :loading="loading"
+          :disabled="!iptvStore.currentSourceId"
+          @click="iptvStore.currentSourceId && syncSource(iptvStore.currentSourceId)"
+        >
+          <template #icon><n-icon><Refresh /></n-icon></template>
+          刷新
+        </n-button>
+      </div>
+    </header>
+
+    <!-- Empty: no source -->
+    <div v-if="!iptvStore.sources.length" class="live-empty">
+      <n-icon size="64" :component="TvOutline" />
+      <p class="empty-title">还没有直播源</p>
+      <p class="empty-desc">添加 IPTV 直播源开始看电视</p>
+      <div class="empty-actions">
+        <n-button type="primary" @click="restoreDefaults">一键添加默认源</n-button>
+        <n-button quaternary @click="openSourceManager">手动添加</n-button>
+      </div>
+    </div>
+
+    <!-- Empty: no channels loaded -->
+    <div v-else-if="!channelStore.channels.length && !loading" class="live-empty">
+      <n-icon size="48" :component="TvOutline" />
+      <p class="empty-title">暂无频道</p>
+      <p class="empty-desc">点击右上角「刷新」同步直播源</p>
+    </div>
+
+    <!-- Loading -->
+    <div v-else-if="loading" class="live-loading">
+      <n-spin size="large" />
+      <p class="loading-text">正在加载频道...</p>
+    </div>
+
+    <!-- Dual-column layout: left groups + right channels -->
+    <div v-else class="live-body">
+      <!-- Left: group sidebar -->
+      <div class="group-sidebar">
+        <button
+          v-for="g in channelStore.groups"
+          :key="g"
+          class="group-item"
+          :class="{ active: activeGroup === g }"
+          @click="selectGroup(g)"
+        >
+          <span class="group-name">{{ g }}</span>
+          <span class="group-count">{{ channelStore.getChannelsByGroup(g).length }}</span>
+        </button>
+      </div>
+
+      <!-- Right: channel list -->
+      <div class="channel-panel">
+        <div
+          v-for="ch in activeChannels"
+          :key="ch.id"
+          class="channel-item"
+          :class="{ playing: playingChannelId === ch.id }"
+          @click="playChannel(ch)"
+        >
+          <div v-if="ch.logo || ch.routes[0]?.logo" class="channel-logo-wrap">
+            <img class="channel-logo" :src="proxyResourceUrl(ch.logo || ch.routes[0]?.logo || '')" alt="" loading="lazy" />
+          </div>
+          <div v-else class="channel-logo-placeholder">
+            <span class="channel-logo-text">{{ ch.name.slice(0, 1) }}</span>
+          </div>
+          <div class="channel-info">
+            <span class="channel-name">{{ ch.name }}</span>
+            <template v-if="ch.tvgId && epgCurrent.get(ch.tvgId)">
+              <span class="channel-now">{{ epgCurrent.get(ch.tvgId)?.title }}</span>
+              <div class="channel-progress">
+                <!-- 用 key 在节目切换时强制重建（避免旧 width transition 回到 0%） -->
+                <div
+                  :key="ch.tvgId + '-' + epgCurrent.get(ch.tvgId)?.start"
+                  class="channel-progress-bar"
+                  :style="{ width: (epgStore.progress(epgCurrent.get(ch.tvgId)) * 100) + '%' }"
+                />
+              </div>
+            </template>
+          </div>
+          <span v-if="ch.routes.length > 1" class="channel-routes">{{ ch.routes.length }}线</span>
+          <span v-if="playingChannelId === ch.id" class="playing-indicator"><span class="playing-dot" /></span>
+        </div>
+        <n-empty v-if="!activeChannels.length" description="该分组暂无频道" class="group-empty" />
+      </div>
+    </div>
+
+    <!-- Source Manager Modal -->
+    <n-modal
+      v-model:show="showSourcePopup"
+      preset="card"
+      title="直播源管理"
+      :style="{ width: '560px' }"
+      :bordered="false"
+      size="small"
+    >
+      <div class="source-toolbar">
+        <n-button size="tiny" quaternary :loading="checkingAll" @click="runAllChecks">
+          <template #icon><n-icon><PulseOutline /></n-icon></template>
+          全部检测
+        </n-button>
+        <n-button size="tiny" quaternary @click="restoreDefaults">恢复默认源</n-button>
+      </div>
+      <div class="source-list">
+        <div v-for="src in iptvStore.sources" :key="src.id" class="source-row">
+          <span class="source-indicator" :class="{ on: src.id === iptvStore.currentSourceId }" />
+          <n-popover trigger="click" placement="right">
+            <template #trigger>
+              <span class="health-dot-wrap" title="健康状态，点击查看详情">
+                <span class="health-dot" :class="dotClassFor(src.id, liveHealthStore.results)" />
+              </span>
+            </template>
+            <div class="health-pop">
+              <template v-if="healthOf(src.id)">
+                <div class="health-status" :class="statusClassOf(src.id)">
+                  {{ summarizeTestResult(healthOf(src.id)!) }}
+                </div>
+                <div v-if="healthOf(src.id)?.error" class="health-error">{{ healthOf(src.id)?.error }}</div>
+                <div class="health-time">检测于 {{ formatRelativeTime(healthOf(src.id)!.checkedAt) }}</div>
+              </template>
+              <div v-else class="health-empty-text">尚未检测</div>
+              <n-button
+                size="tiny"
+                type="primary"
+                quaternary
+                :loading="liveHealthStore.isSourceChecking(src.id)"
+                @click="checkOne(src.id)"
+              >
+                重新检测
+              </n-button>
+            </div>
+          </n-popover>
+          <div class="source-info" @click="switchSource(src.id)">
+            <span class="source-name">{{ src.name }}</span>
+            <span class="source-url">{{ src.url }}</span>
+            <span class="source-meta">
+              {{ formatSyncTime(src.lastSyncAt) }} · {{ channelCountOf(src.id) }} 频道
+              <template v-if="src.id === iptvStore.currentSourceId"> · 当前</template>
+            </span>
+          </div>
+          <div class="source-actions">
+            <n-button
+              size="tiny"
+              quaternary
+              circle
+              :loading="liveHealthStore.isSourceChecking(src.id)"
+              :disabled="liveHealthStore.isSourceChecking(src.id)"
+              title="健康检测"
+              @click="checkOne(src.id)"
+            >
+              <template #icon><n-icon><PulseOutline /></n-icon></template>
+            </n-button>
+            <n-button
+              size="tiny"
+              quaternary
+              circle
+              :loading="loading && src.id === iptvStore.currentSourceId"
+              :disabled="loading"
+              title="刷新"
+              @click="syncSource(src.id)"
+            >
+              <template #icon><n-icon><Refresh /></n-icon></template>
+            </n-button>
+            <n-button size="tiny" quaternary circle type="error" title="删除" @click="deleteSource(src.id)">
+              <template #icon><n-icon><TrashOutline /></n-icon></template>
+            </n-button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Add new source -->
+      <div class="add-source-form">
+        <div class="form-row">
+          <n-input v-model:value="newName" placeholder="名称，如：我的直播源" />
+          <n-input v-model:value="newUrl" placeholder="TXT / m3u 直播源 URL" />
+          <n-button type="primary" :disabled="!canAddSource" @click="addSource">添加</n-button>
+        </div>
+      </div>
+    </n-modal>
+  </div>
+</template>
+
+<style scoped>
+.live-page {
+  height: calc(100vh - 48px - 64px);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 24px 26px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* === 页面头部 === */
+.live-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+.live-header-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.live-kicker {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.live-sep {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.page-title {
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+.live-desc {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.live-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+/* === 空态 / 加载 === */
+.live-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+}
+.empty-title { margin: 8px 0 0; font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.empty-desc { margin: 0 0 8px; font-size: 12px; color: var(--text-muted); }
+
+.live-loading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 0;
+}
+.loading-text { margin: 0; font-size: 12px; color: var(--text-secondary); }
+
+/* === 双栏布局 === */
+.live-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 14px;
+}
+.group-sidebar {
+  width: 170px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.group-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: none;
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.group-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.group-item.active {
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-left-color: var(--accent);
+}
+.group-item.active .group-name { font-weight: 600; }
+.group-count { font-size: 10px; color: var(--text-muted); }
+.group-item.active .group-count { color: var(--accent); }
+
+.channel-panel {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.channel-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.12s;
+  position: relative;
+}
+.channel-item:last-child { border-bottom: none; }
+.channel-item:hover { background: var(--bg-hover); }
+.channel-item.playing { background: var(--accent-bg); }
+
+.channel-logo-wrap {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+.channel-logo { width: 100%; height: 100%; object-fit: cover; }
+.channel-logo-placeholder {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-bg);
+  flex-shrink: 0;
+}
+.channel-logo-text { font-size: 15px; font-weight: 700; color: var(--accent); }
+
+.channel-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+.channel-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.channel-now {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.channel-progress {
+  width: 100%;
+  height: 3px;
+  background: var(--bg-elevated);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.channel-progress-bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.6s linear;
+}
+
+.channel-routes {
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.playing-indicator { flex-shrink: 0; width: 12px; display: flex; align-items: center; justify-content: center; }
+.playing-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.8); }
+}
+.group-empty { padding: 32px 0; }
+
+/* === 源管理弹窗 === */
+.source-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.source-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.source-row:last-child { border-bottom: none; }
+.source-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+.source-indicator.on {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+.source-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+.source-name { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.source-url {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.source-meta { font-size: 10px; color: var(--text-muted); }
+.source-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.add-source-form {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.form-row { display: flex; gap: 8px; }
+.form-row .n-input { flex: 1; }
+/* === 直播源健康检测 === */
+.source-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.health-dot-wrap {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  padding: 2px;
+}
+.health-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.dot-healthy { background: #4caf50; box-shadow: 0 0 6px rgba(76, 175, 80, 0.5); }
+.dot-degraded { background: #ffa726; }
+.dot-unhealthy { background: #f44336; }
+.dot-unknown { background: var(--text-muted); opacity: 0.5; }
+.health-pop { max-width: 340px; font-size: 12px; line-height: 1.6; }
+.health-status { font-weight: 600; }
+.status-ok { color: #4caf50; }
+.status-warn { color: #ffa726; }
+.status-bad { color: #f44336; }
+.health-error {
+  color: var(--text-secondary);
+  word-break: break-all;
+  white-space: pre-wrap;
+  margin-top: 4px;
+}
+.health-time { color: var(--text-muted); margin: 4px 0 8px; }
+.health-empty-text { color: var(--text-muted); margin-bottom: 8px; }
+.empty-actions { display: flex; gap: 10px; align-items: center; }
+</style>

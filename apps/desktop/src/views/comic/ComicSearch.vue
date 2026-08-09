@@ -115,9 +115,9 @@ onMounted(() => {
 
 <style scoped>
 .page { padding: 24px 32px; }
-.page-header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
-.search-box { display: flex; gap: 8px; max-width: 560px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.page-title { font-family: var(--font-display); font-size: 18px; font-weight: 800; color: var(--text-primary); margin: 0; flex-shrink: 0; }
+.search-box { display: flex; gap: 8px; max-width: 560px; flex-shrink: 0; }
 .history-label { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
 .history-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .history-tag {

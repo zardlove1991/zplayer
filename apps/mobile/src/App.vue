@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { useSettingStore } from '@zplayer/shared/video';
 import { usePlayerStore } from '@zplayer/shared/video';
 import { useNovelSettingStore } from '@zplayer/shared/novel';
@@ -8,6 +8,7 @@ import { useSiteHealth } from '@/composables/useSiteHealth';
 import { useTheme } from '@/composables/useTheme';
 import { pruneOrphans } from '@/utils/site-health';
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel';
+import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic';
 import { autoSyncOnLaunch } from '@zplayer/shared/sync';
 import { createWebDAVTransport } from '@/utils/webdav';
 import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
@@ -56,6 +57,11 @@ onLaunch(() => {
   const novelHealthStore = useNovelSourceHealthStore();
   novelHealthStore.results = pruneNovelHealthOrphans(novelHealthStore.results, getAllNovelAdapters().map(a => a.key));
   useNovelSourceHealth().checkAllInBackground().catch((e) => console.warn('[novel-health] launch check failed:', e));
+
+  // 漫画源健康检测：清理孤儿 + 后台全量检测
+  const comicHealthStore = useComicSourceHealthStore();
+  comicHealthStore.results = pruneComicHealthOrphans(comicHealthStore.results, getAllComicAdapters().map(a => a.key));
+  useComicSourceHealth().checkAllInBackground().catch((e) => console.warn('[comic-health] launch check failed:', e));
 
   // === scope B: WiFi-only 下载中切换保护（仅 APP，H5 无缓存不监听） ===
   // #ifdef APP-PLUS

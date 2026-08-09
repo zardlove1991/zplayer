@@ -67,8 +67,10 @@ function toggleFavorite(song: MusicSong) {
   <div class="search-page">
     <header class="search-header">
       <div class="search-header-copy">
-        <p class="search-kicker">跨平台搜索</p>
+        <span class="search-kicker">跨平台搜索</span>
+        <span class="search-sep">/</span>
         <h1 class="page-title">音乐搜索</h1>
+        <span class="search-sep search-sep-dot">·</span>
         <p class="search-desc">一次搜索，聚合多个音乐平台</p>
       </div>
       <span v-if="results.length" class="result-count">{{ results.length }} 个结果</span>
@@ -99,29 +101,46 @@ function toggleFavorite(song: MusicSong) {
 .search-page { padding: 24px 28px 32px; }
 .search-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding-bottom: 18px;
+  gap: 16px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
+  margin-bottom: 14px;
+}
+.search-header-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .search-kicker {
-  margin: 0 0 6px;
-  font-size: 11px;
+  flex-shrink: 0;
+  font-size: 10px;
   font-weight: 700;
   color: var(--accent);
   text-transform: uppercase;
 }
+.search-sep {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .page-title {
-  margin: 0 0 6px;
-  font-size: 26px;
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: 0;
 }
 .search-desc {
   margin: 0;
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 .result-count {
