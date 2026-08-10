@@ -31,8 +31,11 @@ function register(adapter: IComicAdapter): void {
 function registerAll(): void {
   if (initialized) return
   initialized = true
-  register(new CopyMangaAdapter())
-  for (const adapter of createRelaAdapters()) register(adapter)
+  // 空壳模式（默认 __INCLUDE_DEFAULT_SOURCES__=false）：不注册内置漫画源，漫画源由聚合插件/用户规则提供
+  if (__INCLUDE_DEFAULT_SOURCES__) {
+    register(new CopyMangaAdapter())
+    for (const adapter of createRelaAdapters()) register(adapter)
+  }
 }
 
 // ──── 规则漫画源懒注册 ────

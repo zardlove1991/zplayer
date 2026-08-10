@@ -37,6 +37,12 @@ const weeklyFree = ref<ComicListItem[]>([])
 const weeklyUpdates = ref<ComicListItem[]>([])
 
 async function load() {
+  // 空壳模式且无任何漫画源：引导先导入聚合插件
+  if (!__INCLUDE_DEFAULT_SOURCES__ && !getAllComicAdapters().length) {
+    uni.showToast({ title: '暂无漫画源，请先通过「聚合插件」导入', icon: 'none' })
+    loading.value = false
+    return
+  }
   loading.value = true
   try {
     const home = await getComicHome()

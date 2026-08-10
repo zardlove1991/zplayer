@@ -107,6 +107,11 @@ const rankingData = ref<Record<Gender, Record<RankKey, RankBook[]>>>({
  */
 async function loadOneRank(g: Gender, r: RankKey, force = false): Promise<void> {
   if (!force && rankingData.value[g][r].length) return
+  // 空壳模式且无任何书源：引导先导入聚合插件
+  if (!__INCLUDE_DEFAULT_SOURCES__ && !getAllNovelAdapters().length) {
+    uni.showToast({ title: '暂无书源，请先通过「聚合插件」导入', icon: 'none' })
+    return
+  }
   rankingsLoading.value = true
   try {
     // 1. 拉榜单 (不解析), 立即展示未解析列表 → 用户 1-2s 看到内容

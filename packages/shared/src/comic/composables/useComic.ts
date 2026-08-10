@@ -8,7 +8,7 @@
  * 默认源：不传 site 时取 comic-setting store 的 currentSite（用户可切同族镜像），
  * 兜底 DEFAULT_COMIC_SITE（copymanga）。
  */
-import { getComicAdapter, DEFAULT_COMIC_SITE } from '../adapters/factory'
+import { getComicAdapter, getAllComicAdapters, DEFAULT_COMIC_SITE } from '../adapters/factory'
 import { useComicSettingStore } from '../stores/comic-setting'
 import type {
   ComicBook, ComicChapter, ComicChapterContent, ComicHomeResult, ComicListItem,
@@ -20,7 +20,9 @@ import type {
  */
 function resolveComicSite(site?: string): string {
   const preferred = site || useComicSettingStore().currentSite || DEFAULT_COMIC_SITE
-  return getComicAdapter(preferred) ? preferred : DEFAULT_COMIC_SITE
+  if (getComicAdapter(preferred)) return preferred
+  // 空壳/源被移除：回退到当前注册表第一个可用源（如聚合插件导入的规则源）
+  return getAllComicAdapters()[0]?.key ?? preferred
 }
 
 export async function searchComic(

@@ -27,9 +27,12 @@ function register(adapter: INovelAdapter): void {
 // 适配器文件保留以备域名恢复时启用。
 // biquge1.com (2026-08) 是干净的杰奇 CMS 皮肤站，结构同 fsshu，完整替代 biquge345。
 // zdzn.net 同为备用，搜索被反爬 (/api/search 要 JS 混淆字段)，仅做详情/阅读。
-register(new Biquge1Adapter())
-register(new ZdznAdapter())
-register(new FsshuAdapter())
+// 空壳模式（默认 __INCLUDE_DEFAULT_SOURCES__=false）：不注册内置小说源，书源由聚合插件/用户规则提供
+if (__INCLUDE_DEFAULT_SOURCES__) {
+  register(new Biquge1Adapter())
+  register(new ZdznAdapter())
+  register(new FsshuAdapter())
+}
 
 // ─── 规则书源懒注册 ─────────────────────────────────────────
 
