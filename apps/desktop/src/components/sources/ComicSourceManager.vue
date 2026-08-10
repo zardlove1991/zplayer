@@ -6,6 +6,7 @@ import { useComicSourceStore, getAllComicSites, DEFAULT_COMIC_SITE, type ComicSi
 
 const comicSource = useComicSourceStore()
 const message = useMessage()
+const includeDefaults = __INCLUDE_DEFAULT_SOURCES__
 
 /** 规则源 key = origin 清洗（与 shared RuleBasedComicAdapter 保持一致） */
 function ruleKeyFromOrigin(origin: string): string {
@@ -104,7 +105,7 @@ function clearRules() {
     <div class="sm-header">
       <div class="sm-stats">
         <span class="sm-stat"><b>{{ stats.hardcoded }}</b> 内置适配器</span>
-        <span class="sm-stat"><b>{{ stats.builtin }}</b> 内置规则</span>
+        <span v-if="includeDefaults" class="sm-stat"><b>{{ stats.builtin }}</b> 内置规则</span>
         <span class="sm-stat"><b>{{ stats.custom }}</b> 自定义</span>
         <span class="sm-stat sm-stat--total">共 {{ sites.length }} 个注册漫画源</span>
       </div>
@@ -124,7 +125,7 @@ function clearRules() {
       </div>
     </div>
 
-    <div class="set-hint">漫画源由聚合插件导入或手动添加；内置源随应用打包（拷贝漫画 copymanga + 热辣镜像），自定义规则保存在本地（可导出备份/同步）。</div>
+    <div class="set-hint">{{ includeDefaults ? '漫画源由聚合插件导入或手动添加；内置源随应用打包（拷贝漫画 copymanga + 热辣镜像），自定义规则保存在本地（可导出备份/同步）。' : '漫画源由聚合插件导入或手动添加；内置硬编码源随应用打包（copymanga + rela 镜像），内置规则默认关闭（空壳版由聚合插件注入），自定义规则保存在本地（可导出备份/同步）。' }}</div>
 
     <!-- 漫画源列表 -->
     <div v-if="sites.length" class="sm-list">

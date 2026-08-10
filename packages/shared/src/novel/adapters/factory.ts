@@ -94,15 +94,17 @@ function ensureRuleAdapters(): void {
   if (!_ruleRegistered) {
     _ruleRegistered = true
 
-    // Built-in rules
-    for (const rule of builtInRules) {
-      try {
-        const adapter = new RuleBasedAdapter(rule)
-        // Skip rules whose key collides with a hardcoded adapter
-        if (!adapters.has(adapter.key))
-          register(adapter)
+    // Built-in rules（VITE_DEFAULT_SOURCES=false 时为空壳，不注入内置规则）
+    if (__INCLUDE_DEFAULT_SOURCES__) {
+      for (const rule of builtInRules) {
+        try {
+          const adapter = new RuleBasedAdapter(rule)
+          // Skip rules whose key collides with a hardcoded adapter
+          if (!adapters.has(adapter.key))
+            register(adapter)
+        }
+        catch {}
       }
-      catch {}
     }
   }
 

@@ -39,6 +39,7 @@ const playerStore = usePlayerStore()
 const historyStore = useHistoryStore()
 const favoriteStore = useFavoriteStore()
 const siteStore = useSiteStore()
+const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__
 const novelSetting = useNovelSettingStore()
 const novelBookshelf = useNovelBookshelfStore()
 const novelHistory = useNovelHistoryStore()
@@ -281,6 +282,10 @@ function clearVideoSearchHistory() {
 
 // === 视频源管理 ===
 function restoreDefaultSites() {
+  if (!includeDefaultSources) {
+    message.info('内置源已关闭，请通过「聚合插件」导入资源')
+    return
+  }
   const { added, skipped } = siteStore.loadDefaultSites()
   scheduleDataSync()
   if (added > 0) message.success(`已导入 ${added} 个默认源${skipped ? `，跳过 ${skipped} 个已存在` : ''}`)
@@ -563,7 +568,8 @@ function formatBytes(n: number): string {
           <div class="set-row">
             <span class="set-text">{{ siteStore.sites.length }} 个视频源</span>
             <div class="row-right">
-              <n-button size="small" @click="restoreDefaultSites">导入默认源</n-button>
+              <n-button v-if="includeDefaultSources" size="small" @click="restoreDefaultSites">导入默认源</n-button>
+              <n-button v-else size="small" @click="activeSection = 'aggregate-plugin'">去聚合插件</n-button>
               <n-button size="small" type="error" ghost :disabled="!siteStore.sites.length" @click="clearAllSites">全部清除</n-button>
             </div>
           </div>

@@ -313,9 +313,9 @@ export default async ({ mode }: { mode: string }) => {
       __NOVEL__: JSON.stringify(env.VITE_BUILD !== 'video'),
       __COMIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
       // 是否内置默认视频源（src/stores/default-sites.json）。
-      // build:h5:no-default / build:app:no-default 时设 VITE_DEFAULT_SOURCES=false，
-      // 此处置 false：loadDefaultSites() 直接返回空，JSON 也会被 tree-shake 掉。
-      __INCLUDE_DEFAULT_SOURCES__: JSON.stringify(env.VITE_DEFAULT_SOURCES !== 'false'),
+      // 默认空壳：App 一次安装不含任何内置源，资源全部由聚合插件导入。
+      // 开发/内测需要内置源时设 VITE_DEFAULT_SOURCES=true（loadDefaultSites() 才会返回数据）。
+      __INCLUDE_DEFAULT_SOURCES__: JSON.stringify(env.VITE_DEFAULT_SOURCES === 'true'),
     },
     plugins: [
       corsProxyPlugin(),

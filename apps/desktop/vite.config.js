@@ -40,7 +40,9 @@ export default defineConfig({
     },
   },
   define: {
-    __INCLUDE_DEFAULT_SOURCES__: JSON.stringify(process.env.VITE_DEFAULT_SOURCES !== 'false'),
+    // 默认空壳：App 一次安装不含任何内置源，资源全部由聚合插件导入。
+    // 开发/内测需要内置源时设 VITE_DEFAULT_SOURCES=true。
+    __INCLUDE_DEFAULT_SOURCES__: JSON.stringify(process.env.VITE_DEFAULT_SOURCES === 'true'),
   },
   build: {
     // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）

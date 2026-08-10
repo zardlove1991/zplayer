@@ -13,4 +13,8 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  define: {
+    // 测试环境默认开启内置源：builtInRules / default-sites 相关用例依赖它
+    __INCLUDE_DEFAULT_SOURCES__: 'true',
+  },
 })

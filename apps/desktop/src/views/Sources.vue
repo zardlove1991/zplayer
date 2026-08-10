@@ -11,6 +11,9 @@ withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const siteStore = useSiteStore()
 
+/** 构建期开关：false 时 App 为空壳，不内置默认源（资源由聚合插件导入） */
+const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__
+
 // 类型 → 颜色/标签 映射（通道卡视觉）
 const TYPE_META: Record<string, { label: string, color: string }> = {
   't0': { label: 'XML', color: '#38bdf8' },
@@ -154,6 +157,10 @@ function setCurrent(id: string) {
 }
 
 async function loadDefaults() {
+  if (!includeDefaultSources) {
+    showToast({ title: '内置源已关闭，请通过「设置 → 聚合插件」导入资源' })
+    return
+  }
   loadingDefaults.value = true
   try {
     const { added, skipped } = siteStore.loadDefaultSites()
@@ -251,7 +258,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <template v-if="!embedded">
     <PageHeader kicker="数据通道" title="源管理" description="管理你的 CMS 数据通道">
       <template #side>
-        <button class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">
+        <button v-if="includeDefaultSources" class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">
           <n-icon :size="15"><RefreshOutline /></n-icon>
           导入默认
         </button>
@@ -286,9 +293,10 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <n-empty v-if="sites.length === 0" description="暂无源，点击上方按钮添加" class="mt-16">
       <template #extra>
         <div class="flex gap-2">
-          <button class="btn-ghost" @click="loadDefaults">导入默认源</button>
+          <button v-if="includeDefaultSources" class="btn-ghost" @click="loadDefaults">导入默认源</button>
           <button class="btn-primary" @click="openAdd">手动添加</button>
         </div>
+        <div v-if="!includeDefaultSources" class="default-hint">内置源已关闭：请通过「设置 → 聚合插件」加载资源</div>
       </template>
     </n-empty>
 
@@ -545,4 +553,5 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 
 .flex { display: flex; }
 .gap-2 { gap: 8px; }
+.default-hint { margin-top: 10px; font-size: 12px; color: var(--text-muted); }
 </style>

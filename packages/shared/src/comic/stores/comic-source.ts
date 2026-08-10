@@ -10,13 +10,16 @@ import { ref, computed } from 'vue'
 import type { ComicSourceRule } from '../adapters/rule-types'
 import { builtInRules } from '../adapters/rules'
 
+/** 构建期开关：VITE_DEFAULT_SOURCES=false 时内置规则不注入（App 空壳，由聚合插件导入）。 */
+const BUILTIN_RULES: ComicSourceRule[] = __INCLUDE_DEFAULT_SOURCES__ ? builtInRules : []
+
 export const useComicSourceStore = defineStore('comic-source', () => {
   /** 用户自定义规则（持久化） */
   const customRules = ref<ComicSourceRule[]>([])
 
   /** 所有规则 = 内置 + 用户自定义 */
   const allRules = computed<ComicSourceRule[]>(() => [
-    ...builtInRules,
+    ...BUILTIN_RULES,
     ...customRules.value,
   ])
 
@@ -31,7 +34,7 @@ export const useComicSourceStore = defineStore('comic-source', () => {
     for (const rule of rules) {
       if (!rule.name || !rule.origin) continue
       if (customRules.value.some(r => r.origin === rule.origin)) continue
-      if (builtInRules.some(r => r.origin === rule.origin)) continue
+      if (BUILTIN_RULES.some(r => r.origin === rule.origin)) continue
       customRules.value.push({ ...rule, updatedAt: rule.updatedAt || Date.now() })
       added++
     }

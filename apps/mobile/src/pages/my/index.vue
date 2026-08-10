@@ -7,7 +7,7 @@
       <view class="section-bar">
         <text class="section-label">数据源</text>
         <view class="section-bar-actions">
-          <view class="add-btn" @tap="loadDefaults">
+          <view v-if="includeDefaultSources" class="add-btn" @tap="loadDefaults">
             <wd-icon name="download" size="18px" :color="currentThemeColor.primary" />
             <text class="add-text">默认</text>
           </view>
@@ -39,7 +39,7 @@
       </view>
 
       <view v-else class="source-empty">
-        <text class="source-empty-text">暂无数据源</text>
+        <text class="source-empty-text">{{ includeDefaultSources ? '暂无数据源' : '暂无数据源，请通过「聚合插件」导入' }}</text>
       </view>
     </view>
 
@@ -382,6 +382,8 @@ import { scheduleDataSync } from '@/utils/webdav';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 
 const siteStore = useSiteStore();
+/** 构建期开关：false 时 App 为空壳，不内置默认源（资源由聚合插件导入） */
+const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__;
 const playerStore = usePlayerStore();
 const settingStore = useSettingStore();
 const novelBookshelfStore = useNovelBookshelfStore();
@@ -414,6 +416,10 @@ function goToSourceEdit(site?: Site) {
 }
 
 function loadDefaults() {
+  if (!includeDefaultSources) {
+    uni.showToast({ title: '内置源已关闭，请通过「聚合插件」导入资源', icon: 'none' });
+    return;
+  }
   const { added } = siteStore.loadDefaultSites();
   scheduleDataSync();
   uni.showToast({
