@@ -4,6 +4,8 @@
 // - AI 请求走主进程 Node fetch（window.electronAPI.invoke('zplayer:fetch')），彻底绕开 CORS。
 // - 内容推荐：解析 AI 回复里的「类型：《名称》」（电影 / 小说 / 漫画 / 音乐），经主进程桥
 //   复用主窗口对应模块的 search 接口，结果以卡片形式展示在聊天记录里，点击进详情 / 播放音乐。
+import { parseWeatherRaw, classifyWeather, getGreeting, buildSystemHint, suggestPrompts } from './weather-logic'
+
 const $ = (id) => document.getElementById(id)
 
 const PET_DEFAULT = {
@@ -213,6 +215,7 @@ function createMovieCard(movie) {
   card.appendChild(poster)
   card.appendChild(info)
   card.addEventListener('click', () => {
+    blinkOnce()
     window.electronAPI.invoke('pet-window:open-detail', { id: movie.id })
     toggleChat(false)
   })
@@ -234,6 +237,7 @@ function createNovelCard(item) {
   card.appendChild(poster)
   card.appendChild(info)
   card.addEventListener('click', () => {
+    blinkOnce()
     window.electronAPI.invoke('pet-window:open-novel-detail', {
       site: item.site,
       bookId: item.bookId,
@@ -260,6 +264,7 @@ function createComicCard(item) {
   card.appendChild(poster)
   card.appendChild(info)
   card.addEventListener('click', () => {
+    blinkOnce()
     window.electronAPI.invoke('pet-window:open-comic-detail', {
       site: item.site,
       bookId: item.bookId,
@@ -280,7 +285,6 @@ function createMusicCard(song) {
   poster.classList.add('mc-poster--square')
   const play = document.createElement('span')
   play.className = 'mc-play'
-  play.textContent = '▶'
   poster.appendChild(play)
 
   const metaParts = [{ text: song.artist || '未知歌手' }]
@@ -290,6 +294,7 @@ function createMusicCard(song) {
   card.appendChild(poster)
   card.appendChild(info)
   card.addEventListener('click', () => {
+    blinkOnce()
     window.electronAPI.invoke('pet-window:play-music', song)
     toggleChat(false)
   })
@@ -301,8 +306,25 @@ function render() {
   listEl.innerHTML = ''
   if (messages.length === 0) {
     const empty = document.createElement('div')
-    empty.className = 'chat-empty'
-    empty.innerHTML = '<span class="empty-emoji">🤖✨</span>你好呀，我是 Z宝<br>有什么想聊的，点下面输入框问我～'
+    empty.className = 'chat-empty msg--greeting'
+    empty.innerHTML = `
+      <div class="empty-avatar">🤖</div>
+      <div class="empty-greeting">${getGreeting(currentWeather, currentScene)}</div>
+      <div class="empty-sub">点下面快捷问法，或直接输入</div>
+    `
+    const chipsWrap = document.createElement('div')
+    chipsWrap.className = 'prompt-chips'
+    for (const p of suggestPrompts(currentScene)) {
+      const chip = document.createElement('button')
+      chip.className = 'prompt-chip'
+      chip.innerHTML = `<span class="pc-icon">${p.icon}</span><span>${p.text}</span>`
+      chip.addEventListener('click', () => {
+        inputEl.value = p.text
+        send()
+      })
+      chipsWrap.appendChild(chip)
+    }
+    empty.appendChild(chipsWrap)
     listEl.appendChild(empty)
     return
   }
@@ -361,8 +383,6 @@ function setThinking(v) {
 
 /* ---------- 聊天 ---------- */
 
-const SYSTEM_HINT = '你是 Z宝，ZPlayer 桌面播放器的 AI 助手。回答简洁友好；推荐电影 / 小说 / 漫画 / 音乐时，请每行一个，用「类型：《名称》」格式（音乐可附歌手），例如：\n电影：《流浪地球2》\n小说：《三体》\n漫画：《海贼王》\n音乐：《晴天》周杰伦\n这样 Z宝 就能搜索并展示可点击的卡片。'
-
 async function send() {
   const text = inputEl.value.trim()
   if (!text || thinking) return
@@ -382,6 +402,7 @@ async function send() {
   inputEl.value = ''
   saveMessages()
   setThinking(true)
+  blinkOnce()
 
   try {
     const res = await window.electronAPI.invoke('zplayer:fetch', {
@@ -393,7 +414,7 @@ async function send() {
       },
       body: JSON.stringify({
         model: config.model,
-        messages: [{ role: 'system', content: SYSTEM_HINT }, ...messages.slice(-30).map(({ role, content }) => ({ role, content }))],
+        messages: [{ role: 'system', content: buildSystemHint(currentWeather) }, ...messages.slice(-30).map(({ role, content }) => ({ role, content }))],
         stream: false,
         temperature: 0.7,
       }),
@@ -409,6 +430,7 @@ async function send() {
 
     const msg = { role: 'assistant', content }
     messages.push(msg)
+    reactHappy()
     // 错误提示不做推荐解析；正常回复才尝试按「类型：《名称》」搜索对应模块
     if (!/^⚠️/.test(content)) {
       await attachRecommendations(msg)
@@ -433,6 +455,39 @@ function extractError(data) {
   return ''
 }
 
+/* ---------- 天气联动 ---------- */
+
+let currentWeather = null
+let currentScene = 'unknown'
+
+// 从 localStorage.weather 读天气快照（pinia persist 跨窗口共享），按分类应用情绪 + 配饰 class
+function refreshWeather() {
+  const raw = localStorage.getItem('weather')
+  currentWeather = parseWeatherRaw(raw)
+  const cls = classifyWeather(currentWeather)
+  currentScene = cls.scene
+  // 情绪 class（互斥）
+  document.body.classList.remove('pet--idle', 'pet--happy', 'pet--mellow', 'pet--alert')
+  document.body.classList.add('pet--' + cls.emotion)
+  // 配饰 class（预警独占，其他互斥）
+  document.body.classList.remove('acc-umbrella', 'acc-scarf', 'acc-shades', 'acc-mask', 'acc-alert')
+  if (cls.accessory) document.body.classList.add('acc-' + cls.accessory)
+}
+
+/* ---------- 响应式微表情 ---------- */
+
+// 一次性眨眼（发送消息 / 点击卡片触发）
+function blinkOnce() {
+  body.classList.add('pet--blink-once')
+  setTimeout(() => body.classList.remove('pet--blink-once'), 220)
+}
+
+// 收到 AI 回复时的 0.5s 嘴角上扬 + 眯眼
+function reactHappy() {
+  body.classList.add('pet--react-happy')
+  setTimeout(() => body.classList.remove('pet--react-happy'), 500)
+}
+
 /* ---------- 窗口展开 / 收起 ---------- */
 
 async function toggleChat(force) {
@@ -442,7 +497,10 @@ async function toggleChat(force) {
   const size = chatOpen ? EXPANDED : COLLAPSED
   await window.electronAPI.invoke('pet-window:set-size', size)
   if (chatOpen) {
+    const bubble = document.getElementById('hiBubble')
+    if (bubble) { bubble.remove(); body.classList.remove('pet--entering') }
     config = loadConfig()
+    refreshWeather()
     updateMeta()
     setTimeout(() => inputEl.focus(), 260)
   }
@@ -485,10 +543,8 @@ petSvg.addEventListener('pointercancel', endDrag)
 
 /* ---------- 事件绑定 ---------- */
 
-$('btnChat').addEventListener('click', () => toggleChat())
 $('btnClose').addEventListener('click', () => toggleChat(false))
 $('btnSend').addEventListener('click', send)
-$('btnHide').addEventListener('click', () => window.electronAPI.invoke('pet-window:hide'))
 inputEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing) {
     e.preventDefault()
@@ -504,11 +560,33 @@ $('btnClear').addEventListener('click', () => {
 })
 
 const menuEl = $('menu')
-$('btnMenu').addEventListener('click', (e) => {
-  e.stopPropagation()
-  body.classList.toggle('menu-open')
+
+// 右键菜单边界感知定位：右/下溢出窗口时自动向左/上展开，避免被透明窗口边缘裁切
+function positionMenu(x, y) {
+  // display:none 时 getBoundingClientRect 返回 0，需临时显示来测量尺寸
+  body.classList.add('menu-open')
+  menuEl.style.visibility = 'hidden'
+  const { width, height } = menuEl.getBoundingClientRect()
+  menuEl.style.visibility = ''
+  const ww = window.innerWidth
+  const wh = window.innerHeight
+  menuEl.style.left = (x + width + 8 > ww ? Math.max(8, x - width - 8) : x) + 'px'
+  menuEl.style.top = (y + height + 8 > wh ? Math.max(8, y - height - 8) : y) + 'px'
+}
+
+// 右键 = 上下文菜单，定位到光标处
+petSvg.addEventListener('contextmenu', (e) => {
+  e.preventDefault()
+  positionMenu(e.clientX, e.clientY)
 })
 document.addEventListener('click', () => body.classList.remove('menu-open'))
+document.addEventListener('contextmenu', (e) => {
+  // petSvg 自己的 contextmenu 已处理；其他区域的右键也阻止默认菜单
+  if (!e.target.closest('#petSvg')) {
+    e.preventDefault()
+    positionMenu(e.clientX, e.clientY)
+  }
+})
 menuEl.addEventListener('click', (e) => {
   const act = e.target.closest('button') && e.target.closest('button').dataset.act
   if (!act) return
@@ -519,6 +597,17 @@ menuEl.addEventListener('click', (e) => {
   else if (act === 'quit') window.electronAPI.invoke('app:quit')
 })
 
+/* 浮动快捷按钮（复用 data-act 分发）*/
+$('petActions').addEventListener('click', (e) => {
+  e.stopPropagation()
+  const btn = e.target.closest('button')
+  if (!btn) return
+  const act = btn.dataset.act
+  if (act === 'main') window.electronAPI.invoke('pet-window:open-main')
+  else if (act === 'chat') toggleChat(true)
+  else if (act === 'hide') window.electronAPI.invoke('pet-window:hide')
+})
+
 /* 主窗口设置变化后同步配置（每次展开聊天时已刷新，这里兜底） */
 window.addEventListener('storage', (e) => {
   if (e.key === 'ai') config = loadConfig()
@@ -526,5 +615,17 @@ window.addEventListener('storage', (e) => {
 
 /* ---------- 启动 ---------- */
 
+refreshWeather()
 updateMeta()
 render()
+
+// 入场动画（同一会话只播一次）
+if (!sessionStorage.getItem('zplayer-pet-entered')) {
+  body.classList.add('pet--entering')
+  sessionStorage.setItem('zplayer-pet-entered', '1')
+  setTimeout(() => {
+    body.classList.remove('pet--entering')
+    const bubble = document.getElementById('hiBubble')
+    if (bubble) bubble.remove()
+  }, 2700)
+}

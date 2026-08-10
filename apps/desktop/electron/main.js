@@ -1036,10 +1036,12 @@ function defaultPetPosition(width, height) {
   }
 }
 
-async function createPetWindow() {
+async function createPetWindow({ show = true } = {}) {
   if (petWindow && !petWindow.isDestroyed()) {
-    petWindow.show()
-    petWindow.focus()
+    if (show) {
+      petWindow.show()
+      petWindow.focus()
+    }
     return
   }
   const W = 200
@@ -1061,6 +1063,7 @@ async function createPetWindow() {
     fullscreenable: false,
     maximizable: false,
     minimizable: false,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -1082,6 +1085,13 @@ async function createPetWindow() {
   }
 
   petWindow.on('moved', () => savePetState())
+
+  if (show) {
+    petWindow.once('ready-to-show', () => {
+      if (petWindow && !petWindow.isDestroyed()) petWindow.show()
+    })
+  }
+
   petWindow.on('closed', () => {
     petWindow = null
   })

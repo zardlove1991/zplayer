@@ -12,6 +12,7 @@ import { createUniGlobal } from './uni-global'
 import './style.css'
 import App from './App.vue'
 import router from './router'
+import { useSettingStore } from '@zplayer/shared/video'
 
 // Naive UI + 图标
 import NaiveUi from 'naive-ui'
@@ -41,6 +42,15 @@ setRouter(router)
 window.uni = createUniGlobal()
 
 app.mount('#app')
+
+// 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）
+{
+  const s = useSettingStore()
+  if (s.petEnabled) {
+    const api = (window).electronAPI
+    if (api?.invoke) api.invoke('pet-window:show')
+  }
+}
 
 // Z宝 桌面宠物桥：pet 窗口经主进程 executeJavaScript 调用这里，
 // 复用主窗口的 Pinia site store / shared adapter 搜索当前站点，并跳转详情。
