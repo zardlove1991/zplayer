@@ -1,4 +1,5 @@
 import type { IMusicAdapter, MusicPlatform, ArtistSongPage, SearchResult, MusicSong } from './types'
+import { BUILTIN_MUSIC_SOURCES } from './types'
 import { BilibiliAdapter } from './bilibili'
 import { KugouAdapter } from './kugou'
 import { KuwoAdapter } from './kuwo'
@@ -6,9 +7,13 @@ import { MiguAdapter } from './migu'
 import { NeteaseAdapter } from './netease'
 import { QianqianAdapter } from './qianqian'
 import { QqAdapter } from './qq'
+import { useMusicPluginStore } from '../pluginEngine/pluginStore'
 
 const adapters: Map<string, IMusicAdapter> = new Map()
 let initialized = false
+let builtinRegistered = false // 新增：追踪内置 adapter 是否已注册
+// O(1) 查找用 Set，避免 resetFactory() 热路径上的 O(n*m) 线性扫描
+const builtinSourceSet = new Set<string>(BUILTIN_MUSIC_SOURCES)
 
 function register(adapter: IMusicAdapter) {
   adapters.set(adapter.source, adapter)
@@ -20,13 +25,53 @@ function register(adapter: IMusicAdapter) {
 function registerAll() {
   if (initialized) return
   initialized = true
-  register(new KuwoAdapter())
-  register(new NeteaseAdapter())
-  register(new KugouAdapter())
-  register(new QqAdapter())
-  register(new MiguAdapter())
-  register(new BilibiliAdapter())
-  register(new QianqianAdapter())
+  registerBuiltInAndPlugins()
+}
+
+function registerBuiltInAndPlugins() {
+  // 内置 adapter：只注册一次（builtinRegistered 防止重复 new）
+  if (!builtinRegistered) {
+    builtinRegistered = true
+    register(new KuwoAdapter())
+    register(new NeteaseAdapter())
+    register(new KugouAdapter())
+    register(new QqAdapter())
+    register(new MiguAdapter())
+    register(new BilibiliAdapter())
+    register(new QianqianAdapter())
+  }
+
+  // 插件-based adapter（从 pluginStore 读取已安装并启用的插件）
+  // 内置 adapter 优先，同名 source 的插件不覆盖（用户可禁用内置后手动启用插件）
+  try {
+    const pluginStore = useMusicPluginStore()
+    const pluginAdapters = pluginStore.getAllAdapters()
+    for (const adapter of pluginAdapters) {
+      if (!adapters.has(adapter.source)) {
+        register(adapter)
+      }
+    }
+  } catch {
+    // pluginStore 未初始化时跳过（Pinia 未安装等）
+  }
+}
+
+/**
+ * 重置 factory 并重新注册所有 adapter。
+ * 当插件安装/卸载/启用/禁用时调用，确保新插件立即可用。
+ *
+ * 优化：内置 adapter 只在首次注册时创建实例，后续重注册跳过。
+ */
+export function resetFactory() {
+  // 只清空插件 adapter，保留内置 adapter
+  for (const [source, adapter] of adapters.entries()) {
+    if (!builtinSourceSet.has(source)) {
+      adapters.delete(source)
+    }
+  }
+  // 重置 initialized 标志，触发重新注册插件
+  initialized = false
+  registerAll()
 }
 
 export function getMusicAdapter(source: string): IMusicAdapter | undefined {

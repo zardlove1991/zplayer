@@ -3,7 +3,8 @@
 
 export interface HttpRequestOptions {
   url: string
-  method?: 'GET' | 'POST'
+  /** 任意 HTTP method（GET/POST/PUT/DELETE/HEAD…）。底层 uni.request / fetch 均支持。 */
+  method?: string
   params?: Record<string, any>
   data?: any
   headers?: Record<string, string>

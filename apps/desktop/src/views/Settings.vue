@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton, NSwitch, NSlider, useMessage } from 'naive-ui'
-import { NInput, NSelect } from 'naive-ui'
+import { NButton, NSwitch, NSlider, useMessage, NModal, NTabs, NTabPane, NEmpty } from 'naive-ui'
+import { NInput, NSelect, NIcon } from 'naive-ui'
+import { ExtensionPuzzleOutline, AddOutline, CloudDownloadOutline, TrashOutline, ShareOutline } from '@vicons/ionicons5'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -16,6 +17,7 @@ import {
   useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, useMusicSearchHistoryStore,
   PLAY_MODE_ORDER, PLAY_MODE_LABEL,
 } from '@zplayer/shared/music'
+import { useMusicPluginStore } from '@zplayer/shared/music'
 import { useThemeColor } from '../composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -41,6 +43,136 @@ const musicStore = useMusicStore()
 const musicFavorite = useMusicFavoriteStore()
 const musicHistory = useMusicHistoryStore()
 const musicSearchHistory = useMusicSearchHistoryStore()
+const pluginStore = useMusicPluginStore()
+
+// === 插件管理 ===
+const showInstallModal = ref(false)
+const installTab = ref<'url' | 'paste'>('url')
+const installUrl = ref('')
+const pasteCode = ref('')
+const installing = ref(false)
+const installError = ref('')
+
+// 订阅源
+const showSubscribeModal = ref(false)
+const subscribeUrl = ref('')
+const subscribing = ref(false)
+const subscribeError = ref('')
+
+const officialSubscribeUrl = 'https://raw.gitcode.com/maotoumao/MusicFreePlugins/raw/master/plugins.json'
+
+function openInstallModal() {
+  showInstallModal.value = true
+  installUrl.value = ''
+  pasteCode.value = ''
+  installError.value = ''
+  installTab.value = 'url'
+}
+
+function closeInstallModal() {
+  showInstallModal.value = false
+}
+
+async function doInstallFromUrl() {
+  if (!installUrl.value.trim()) {
+    installError.value = '请输入插件 URL'
+    return
+  }
+  installing.value = true
+  installError.value = ''
+  try {
+    const res = await fetch(installUrl.value.trim())
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const code = await res.text()
+    await pluginStore.installPlugin(code, installUrl.value.trim())
+    closeInstallModal()
+    message.success('插件安装成功')
+  } catch (e: any) {
+    installError.value = e?.message || '安装失败'
+  } finally {
+    installing.value = false
+  }
+}
+
+async function doInstallFromPaste() {
+  if (!pasteCode.value.trim()) {
+    installError.value = '请输入插件代码'
+    return
+  }
+  installError.value = ''
+  try {
+    await pluginStore.installPlugin(pasteCode.value.trim(), `pasted:${Date.now()}`)
+    closeInstallModal()
+    message.success('插件安装成功')
+  } catch (e: any) {
+    installError.value = e?.message || '安装失败'
+  }
+}
+
+function togglePlugin(hash: string, enabled: boolean) {
+  pluginStore.setPluginEnabled(hash, enabled)
+}
+
+function deletePlugin(hash: string) {
+  pluginStore.uninstallPlugin(hash)
+  message.success('插件已删除')
+}
+
+function exportPlugin(hash: string) {
+  const json = pluginStore.exportPlugin(hash)
+  if (!json) return
+  navigator.clipboard.writeText(json).then(() => {
+    message.success('已复制到剪贴板')
+  }).catch(() => {
+    message.error('复制失败')
+  })
+}
+
+function formatStorage(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function openSubscribeModal() {
+  showSubscribeModal.value = true
+  subscribeUrl.value = ''
+  subscribeError.value = ''
+}
+
+async function doSubscribe() {
+  const url = subscribeUrl.value.trim() || officialSubscribeUrl
+  subscribing.value = true
+  subscribeError.value = ''
+  try {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = await res.json()
+    const plugins = data?.plugins
+    if (!Array.isArray(plugins)) throw new Error('订阅源格式错误')
+
+    let successCount = 0
+    let failCount = 0
+    for (const item of plugins) {
+      if (!item.url) continue
+      try {
+        const r = await fetch(item.url)
+        if (!r.ok) { failCount++; continue }
+        const code = await r.text()
+        await pluginStore.installPlugin(code, item.url)
+        successCount++
+      } catch {
+        failCount++
+      }
+    }
+    message.success(`安装完成：${successCount} 成功${failCount ? `, ${failCount} 失败` : ''}`)
+    showSubscribeModal.value = false
+  } catch (e: any) {
+    subscribeError.value = e?.message || '订阅失败'
+  } finally {
+    subscribing.value = false
+  }
+}
 const cacheStore = useVideoCacheStore()
 const { clearAll: clearAllCache } = useVideoCache()
 useThemeColor()
@@ -550,6 +682,49 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
+      <!-- ============ 音乐插件 ============ -->
+      <div v-else-if="activeSection === 'music-plugin'" class="settings-panel">
+        <h2 class="panel-title font-display">音乐插件</h2>
+
+        <section class="setting-section">
+          <div class="set-row">
+            <span class="set-text">已安装 {{ pluginStore.plugins.length }} 个插件 · 占用 {{ formatStorage(pluginStore.storageUsage) }}</span>
+            <div class="row-right">
+              <n-button size="small" @click="openSubscribeModal">
+                <template #icon><n-icon><CloudDownloadOutline /></n-icon></template>
+                订阅源
+              </n-button>
+              <n-button size="small" type="primary" @click="openInstallModal">
+                <template #icon><n-icon><AddOutline /></n-icon></template>
+                安装插件
+              </n-button>
+            </div>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">已安装插件</h3>
+          <div v-if="pluginStore.sortedPlugins.length" class="plugin-list">
+            <div v-for="plugin in pluginStore.sortedPlugins" :key="plugin.hash" class="plugin-row">
+              <div class="plugin-info">
+                <span class="plugin-name">{{ plugin.platform }}</span>
+                <span class="plugin-meta">v{{ plugin.version || '0.0.0' }}<template v-if="plugin.path.startsWith('http')"> · {{ plugin.path }}</template></span>
+              </div>
+              <div class="plugin-actions">
+                <n-switch :value="plugin.enabled" size="small" @update:value="(v) => togglePlugin(plugin.hash, v)" />
+                <n-button size="tiny" quaternary circle @click="exportPlugin(plugin.hash)">
+                  <template #icon><n-icon><ShareOutline /></n-icon></template>
+                </n-button>
+                <n-button size="tiny" quaternary circle type="error" @click="deletePlugin(plugin.hash)">
+                  <template #icon><n-icon><TrashOutline /></n-icon></template>
+                </n-button>
+              </div>
+            </div>
+          </div>
+          <n-empty v-else description="暂无插件，点击上方按钮安装" size="small" style="padding: 24px 0;" />
+        </section>
+      </div>
+
       <!-- ============ 小说阅读设置 ============ -->
       <div v-else-if="activeSection === 'novel'" class="settings-panel">
         <h2 class="panel-title font-display">阅读设置</h2>
@@ -709,8 +884,48 @@ function formatBytes(n: number): string {
       </div>
     </main>
   </div>
-</template>
 
+
+  <!-- 安装弹窗 -->
+  <n-modal v-model:show="showInstallModal" preset="dialog" title="安装插件" style="width: 500px;">
+    <div class="install-form">
+      <n-tabs v-model:value="installTab" size="small" type="line">
+        <n-tab-pane name="url" tab="从 URL 安装">
+          <div style="padding-top: 16px;">
+            <n-input v-model:value="installUrl" placeholder="输入插件 .js 文件 URL" class="install-input" />
+          </div>
+        </n-tab-pane>
+        <n-tab-pane name="paste" tab="粘贴代码">
+          <div style="padding-top: 16px;">
+            <n-input v-model:value="pasteCode" type="textarea" placeholder="粘贴插件 JavaScript 代码" class="install-textarea" />
+          </div>
+        </n-tab-pane>
+      </n-tabs>
+      <div v-if="installError" class="install-error">{{ installError }}</div>
+      <div style="display: flex; gap: 12px; margin-top: 8px;">
+        <n-button style="flex: 1;" @click="closeInstallModal">取消</n-button>
+        <n-button style="flex: 1;" type="primary" :loading="installing" @click="installTab === 'url' ? doInstallFromUrl() : doInstallFromPaste()">
+          安装
+        </n-button>
+      </div>
+    </div>
+  </n-modal>
+
+  <!-- 订阅源弹窗 -->
+  <n-modal v-model:show="showSubscribeModal" preset="dialog" title="订阅插件源" style="width: 500px;">
+    <div class="install-form">
+      <n-input v-model:value="subscribeUrl" placeholder="订阅源 URL（留空使用官方源）" class="install-input" />
+      <div class="subscribe-hint">官方源：{{ officialSubscribeUrl }}</div>
+      <div v-if="subscribeError" class="install-error">{{ subscribeError }}</div>
+      <div style="display: flex; gap: 12px; margin-top: 8px;">
+        <n-button style="flex: 1;" @click="showSubscribeModal = false">取消</n-button>
+        <n-button style="flex: 1;" type="primary" :loading="subscribing" @click="doSubscribe">
+          订阅并安装全部
+        </n-button>
+      </div>
+    </div>
+  </n-modal>
+</template>
 <style scoped>
 .settings-page {
   display: flex;
@@ -795,4 +1010,71 @@ function formatBytes(n: number): string {
 .form-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
 .form-actions { display: flex; gap: 12px; margin-top: 4px; }
 .sync-actions { display: flex; gap: 12px; margin-top: 12px; }
+
+/* 插件管理 */
+.plugin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.plugin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.plugin-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.plugin-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.plugin-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: 16px;
+}
+
+/* 安装弹窗 */
+.install-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.install-input {
+  width: 100%;
+}
+.install-textarea {
+  width: 100%;
+  min-height: 200px;
+  font-family: monospace;
+  font-size: 12px;
+}
+.install-error {
+  color: var(--error, #e5484d);
+  font-size: 12px;
+}
+.subscribe-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
 </style>

@@ -105,5 +105,14 @@ export interface ArtistSongPage {
 
 export const HOT_TAG = '__hot__'
 
+/**
+ * 内置（非插件）音乐源列表。单一真相源：
+ * - factory.ts 注册内置 adapter 时用
+ * - factory.ts resetFactory() 判定哪些 source 保留时用
+ * - pluginStore.ts 安装插件时防与内置源重名用
+ * 新增内置源时只需同步更新这里。
+ */
+export const BUILTIN_MUSIC_SOURCES = ['netease', 'kuwo', 'kugou', 'qq', 'migu', 'bilibili', 'qianqian'] as const
+
 export const UA_PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
 export const UA_MOBILE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 9_1 like Mac OS X) AppleWebKit/601.1.46 (KHTML, like Gecko) Version/9.0 Mobile/13B143 Safari/601.1'

@@ -1,0 +1,268 @@
+/**
+ * pluginStore — Pinia store for managing music plugin lifecycle.
+ *
+ * Manages:
+ * - Plugin installation (from source code string)
+ * - Enable / disable / uninstall
+ * - Ordering
+ * - User variables per plugin
+ * - Persistence (localStorage via Pinia persist)
+ */
+
+import { defineStore } from 'pinia'
+import { mountPlugin, mountPluginSync, type MountedPlugin } from './sandbox'
+import { MusicFreeAdapter } from './MusicFreeAdapter'
+import { resetFactory } from '../adapters/factory'
+import { BUILTIN_MUSIC_SOURCES } from '../adapters/types'
+
+export interface StoredPlugin {
+  /** Unique hash (SHA-256 of source) */
+  hash: string
+  /** Platform name */
+  platform: string
+  /** Display name */
+  name: string
+  /** Source code (stored for re-mount) */
+  code: string
+  /** File path / URL identifier */
+  path: string
+  /** Plugin version */
+  version?: string
+  /** Enabled? */
+  enabled: boolean
+  /** Sort order (lower = higher) */
+  order: number
+  /** User-configurable variables */
+  userVariables: Record<string, string>
+}
+
+export interface PluginMeta {
+  platform: string
+  hash: string
+  enabled: boolean
+  order: number
+  userVariables: Record<string, string>
+}
+
+/**
+ * Estimate localStorage usage (approximate).
+ * Returns bytes used by this store's persisted data.
+ */
+function estimateStorageUsage(plugins: StoredPlugin[]): number {
+  try {
+    const data = JSON.stringify(plugins)
+    return new Blob([data]).size
+  } catch {
+    return 0
+  }
+}
+
+export const useMusicPluginStore = defineStore('musicPlugin', {
+  state: () => ({
+    plugins: [] as StoredPlugin[],
+  }),
+
+  getters: {
+    /** Get all enabled plugins, sorted by order */
+    enabledPlugins(state): StoredPlugin[] {
+      return state.plugins
+        .filter(p => p.enabled)
+        .sort((a, b) => a.order - b.order)
+    },
+
+    /** Get all plugins (including disabled), sorted by order */
+    sortedPlugins(state): StoredPlugin[] {
+      return [...state.plugins].sort((a, b) => a.order - b.order)
+    },
+
+    /** Check if a plugin with given hash already exists */
+    isInstalled(state) {
+      return (hash: string) => state.plugins.some(p => p.hash === hash)
+    },
+
+    /** Check if a platform name is already used */
+    isPlatformExists(state) {
+      return (platform: string) => state.plugins.some(p => p.platform === platform)
+    },
+
+    /** Estimated storage usage in bytes */
+    storageUsage(): number {
+      return estimateStorageUsage(this.plugins)
+    },
+  },
+
+  actions: {
+    /**
+     * Install a plugin from its source code.
+     * Returns the installed plugin, or throws if invalid.
+     */
+    async installPlugin(code: string, path: string): Promise<StoredPlugin> {
+      // 预检查：估算存储容量，防止超限（localStorage 通常 5-10MB 限制）
+      const estimatedSize = new Blob([code]).size + this.storageUsage
+      const STORAGE_LIMIT = 4 * 1024 * 1024 // 4MB 预留（部分浏览器限制更低）
+      if (estimatedSize > STORAGE_LIMIT) {
+        const currentMB = (this.storageUsage / (1024 * 1024)).toFixed(2)
+        const neededMB = (estimatedSize / (1024 * 1024)).toFixed(2)
+        throw new Error(`存储空间不足（当前 ${currentMB}MB，需 ${neededMB}MB，上限 4MB）。请删除部分插件后重试。`)
+      }
+
+      const mounted = await mountPlugin(code, path)
+
+      // Check for duplicate hash
+      if (this.plugins.some(p => p.hash === mounted.hash)) {
+        throw new Error(`插件已安装：${mounted.platform}`)
+      }
+
+      // Check for duplicate platform name（包含内置源检查）
+      if ((BUILTIN_MUSIC_SOURCES as readonly string[]).includes(mounted.platform.toLowerCase())) {
+        throw new Error(`平台名 "${mounted.platform}" 与内置源冲突，请在插件中使用不同名称`)
+      }
+      if (this.plugins.some(p => p.platform === mounted.platform)) {
+        throw new Error(`平台名 "${mounted.platform}" 已被其他插件占用`)
+      }
+
+      const stored: StoredPlugin = {
+        hash: mounted.hash,
+        platform: mounted.platform,
+        name: mounted.platform,
+        code,
+        path,
+        version: mounted.version,
+        enabled: true,
+        order: this.plugins.length,
+        userVariables: {},
+      }
+
+      this.plugins.push(stored)
+
+      // 重新注册 factory，使新插件立即可用
+      try {
+        resetFactory()
+      } catch {
+        // factory 未初始化时跳过
+      }
+
+      return stored
+    },
+
+    /**
+     * Uninstall a plugin by hash.
+     */
+    uninstallPlugin(hash: string): void {
+      const idx = this.plugins.findIndex(p => p.hash === hash)
+      if (idx !== -1) {
+        this.plugins.splice(idx, 1)
+        // 重新注册 factory
+        try {
+          resetFactory()
+        } catch {
+          // factory 未初始化时跳过
+        }
+      }
+    },
+
+    /**
+     * Enable or disable a plugin.
+     */
+    setPluginEnabled(hash: string, enabled: boolean): void {
+      const plugin = this.plugins.find(p => p.hash === hash)
+      if (plugin) {
+        plugin.enabled = enabled
+        // 重新注册 factory
+        try {
+          resetFactory()
+        } catch {
+          // factory 未初始化时跳过
+        }
+      }
+    },
+
+    /**
+     * Update plugin order (pass array of hashes in desired order).
+     */
+    setPluginOrder(hashes: string[]): void {
+      hashes.forEach((hash, idx) => {
+        const plugin = this.plugins.find(p => p.hash === hash)
+        if (plugin) {
+          plugin.order = idx
+        }
+      })
+    },
+
+    /**
+     * Set user variables for a plugin.
+     */
+    setUserVariables(hash: string, variables: Record<string, string>): void {
+      const plugin = this.plugins.find(p => p.hash === hash)
+      if (plugin) {
+        plugin.userVariables = { ...variables }
+      }
+    },
+
+    /**
+     * Get a MusicFreeAdapter for a plugin by hash.
+     * Returns null if not found or disabled.
+     */
+    getAdapter(hash: string): MusicFreeAdapter | null {
+      const stored = this.plugins.find(p => p.hash === hash)
+      if (!stored || !stored.enabled) return null
+
+      try {
+        const mounted = mountPluginSync(stored.code, stored.path)
+        return new MusicFreeAdapter(mounted, stored.userVariables)
+      } catch (err) {
+        console.warn(`[music-plugin] adapter 挂载失败: ${stored.platform}`, err)
+        return null
+      }
+    },
+
+    /**
+     * Get all enabled adapters.
+     */
+    getAllAdapters(): MusicFreeAdapter[] {
+      return this.enabledPlugins
+        .map(p => {
+          try {
+            const mounted = mountPluginSync(p.code, p.path)
+            return new MusicFreeAdapter(mounted, p.userVariables)
+          } catch (err) {
+            // 单个插件挂载失败不阻塞其他插件，但必须留日志便于诊断
+            console.warn(`[music-plugin] 插件挂载失败，已跳过: ${p.platform}`, err)
+            return null
+          }
+        })
+        .filter((a): a is MusicFreeAdapter => a !== null)
+    },
+
+    /**
+     * Export plugin as JSON (for backup / sharing).
+     */
+    exportPlugin(hash: string): string | null {
+      const plugin = this.plugins.find(p => p.hash === hash)
+      if (!plugin) return null
+      return JSON.stringify({
+        platform: plugin.platform,
+        version: plugin.version,
+        code: plugin.code,
+      }, null, 2)
+    },
+
+    /**
+     * Import plugin from exported JSON.
+     */
+    async importPlugin(json: string): Promise<StoredPlugin | null> {
+      try {
+        const data = JSON.parse(json)
+        if (!data.code || !data.platform) return null
+        return await this.installPlugin(data.code, `imported:${data.platform}`)
+      } catch {
+        return null
+      }
+    },
+  },
+
+  persist: {
+    key: 'zplayer-music-plugins',
+    storage: localStorage,
+  },
+})

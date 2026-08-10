@@ -8,6 +8,7 @@ import {
   CloudUploadOutline,
   KeyOutline,
   SparklesOutline,
+  ExtensionPuzzleOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -38,6 +39,7 @@ const navGroups: NavGroup[] = [
     label: '音乐',
     items: [
       { id: 'music', label: '播放与数据', icon: MusicalNotesOutline },
+      { id: 'music-plugin', label: '音乐插件', icon: ExtensionPuzzleOutline },
     ],
   },
   {

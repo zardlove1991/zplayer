@@ -129,6 +129,13 @@
         </view>
         <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
       </view>
+      <view v-if="isMusicEnabled" class="setting-row" @tap="goToMusicPlugin">
+        <view class="setting-label-with-icon">
+          <wd-icon name="folder" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">音乐插件</text>
+        </view>
+        <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+      </view>
     </view>
 
     <!-- #ifdef APP-PLUS -->
@@ -418,6 +425,10 @@ function goToWeather() {
 
 function goToMusic() {
   if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
+}
+
+function goToMusicPlugin() {
+  if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music-plugin/index' });
 }
 
 function goToWebDAVConfig() {

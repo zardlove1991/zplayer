@@ -15,3 +15,6 @@ export * from './stores/mini-player'
 
 export * from './composables/useMusicLyrics'
 export * from './match'
+
+// 音乐插件引擎（MusicFree 兼容插件运行时）
+export * from './pluginEngine'
