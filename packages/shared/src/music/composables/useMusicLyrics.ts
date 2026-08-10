@@ -1,5 +1,6 @@
 import { getMusicAdapter } from '../adapters/factory'
 import type { MusicSong } from '../adapters/types'
+import type { LyricData } from '../adapters/types'
 import { buildSearchKeyword, matchSong, normalizeTitle, primaryArtistOf } from '../match'
 
 export interface LyricLine {
@@ -36,7 +37,7 @@ export const LYRIC_FALLBACK_PRIORITY = ['netease', 'qq', 'kuwo', 'kugou', 'migu'
 
 /** 歌词结果缓存：避免同一首歌反复触发跨源搜索（TTL 10 分钟，容量上限 200）。 */
 interface LyricCacheEntry {
-  lrc: string
+  lrc: LyricData
   ts: number
 }
 
@@ -44,7 +45,7 @@ const lyricCache = new Map<string, LyricCacheEntry>()
 const LYRIC_CACHE_TTL = 10 * 60 * 1000
 const LYRIC_CACHE_MAX = 200
 
-function lyricCacheGet(key: string): string | undefined {
+function lyricCacheGet(key: string): LyricData | undefined {
   const entry = lyricCache.get(key)
   if (!entry) return undefined
   if (Date.now() - entry.ts > LYRIC_CACHE_TTL) {
@@ -54,7 +55,7 @@ function lyricCacheGet(key: string): string | undefined {
   return entry.lrc
 }
 
-function lyricCacheSet(key: string, lrc: string): void {
+function lyricCacheSet(key: string, lrc: LyricData): void {
   if (lyricCache.size >= LYRIC_CACHE_MAX)
     lyricCache.delete(lyricCache.keys().next().value as string)
   lyricCache.set(key, { lrc, ts: Date.now() })
@@ -67,7 +68,7 @@ export function clearLyricCache(): void {
 }
 
 // 进行中的歌词请求（按 source:id 去重，避免并发重复搜索）
-const lyricInFlight = new Map<string, Promise<string>>()
+const lyricInFlight = new Map<string, Promise<LyricData>>()
 
 /**
  * 多源歌词获取（带跨源兜底）——对外入口。
@@ -75,8 +76,8 @@ const lyricInFlight = new Map<string, Promise<string>>()
  * 同一首歌的并发调用共享同一个进行中的请求（in-flight 去重），
  * 避免「播放中自动获取」与「全屏打开自动获取」同时触发重复搜索。
  */
-export function fetchLyricsWithFallback(song: MusicSong | null | undefined, force = false): Promise<string> {
-  if (!song) return Promise.resolve('')
+export function fetchLyricsWithFallback(song: MusicSong | null | undefined, force = false): Promise<LyricData> {
+  if (!song) return Promise.resolve({ rawLrc: '' })
   const key = `${song.source}:${song.id}`
   const pending = lyricInFlight.get(key)
   if (pending) return pending
@@ -99,7 +100,7 @@ export function fetchLyricsWithFallback(song: MusicSong | null | undefined, forc
  * 结果带 10 分钟 TTL 缓存：同一首歌重复播放不会重复打搜索接口。
  * force=true 时跳过缓存直接重新拉取（「点击重新获取」手动重试用）。
  */
-async function doFetchLyrics(song: MusicSong, force: boolean): Promise<string> {
+async function doFetchLyrics(song: MusicSong, force: boolean): Promise<LyricData> {
 
   // 1. 原源直取（含缓存）
   const primaryKey = `src:${song.source}:${song.id}`
@@ -109,25 +110,25 @@ async function doFetchLyrics(song: MusicSong, force: boolean): Promise<string> {
   if (!force) {
     const cachedPrimary = lyricCacheGet(primaryKey)
     if (cachedPrimary !== undefined) {
-      if (cachedPrimary !== '') return cachedPrimary
+      if (cachedPrimary.rawLrc) return cachedPrimary
       primarySkipped = true
     }
   }
 
-  let lrc = ''
+  let lrc: LyricData = { rawLrc: '' }
   if (!primarySkipped) {
     try {
-      lrc = (await getMusicAdapter(song.source)?.getLyrics(song.id)) || ''
+      lrc = await getMusicAdapter(song.source)?.getLyrics(song.id) || { rawLrc: '' }
     }
     catch {
-      lrc = ''
+      lrc = { rawLrc: '' }
     }
     lyricCacheSet(primaryKey, lrc)
-    if (lrc.trim()) return lrc
+    if (lrc.rawLrc.trim()) return lrc
   }
 
   // 合集项/无标题不适合跨源搜索（标题太宽泛，命中无意义）
-  if (song.isCollection || !song.title) return ''
+  if (song.isCollection || !song.title) return { rawLrc: '' }
 
   // 2. 跨源兜底（含缓存）
   const primaryArtist = primaryArtistOf(song)
@@ -138,7 +139,7 @@ async function doFetchLyrics(song: MusicSong, force: boolean): Promise<string> {
   }
 
   const keyword = buildSearchKeyword(song)
-  if (!keyword) return ''
+  if (!keyword) return { rawLrc: '' }
 
   // 按优先级取候选源（排除原源），并发搜索；Promise.all 保持输入顺序，
   // 故下方遍历仍是优先级顺序——即便低优先级源先返回也不会被抢先选中
@@ -163,8 +164,8 @@ async function doFetchLyrics(song: MusicSong, force: boolean): Promise<string> {
     const match = matchSong(r.songs, song, true)
     if (!match) continue
     try {
-      const text = (await r.adapter.getLyrics(match.id)) || ''
-      if (text.trim()) {
+      const text = await r.adapter.getLyrics(match.id)
+      if (text.rawLrc.trim()) {
         lyricCacheSet(fallbackKey, text)
         return text
       }
@@ -173,6 +174,6 @@ async function doFetchLyrics(song: MusicSong, force: boolean): Promise<string> {
   }
 
   // 全失败：缓存空结果，10 分钟内不重复搜索（force 时下次重试可绕过）
-  lyricCacheSet(fallbackKey, '')
-  return ''
+  lyricCacheSet(fallbackKey, { rawLrc: '' })
+  return { rawLrc: '' }
 }

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { NEmpty } from 'naive-ui'
-import { getMusicAdapter, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
+import { getAlbumSongs, getMusicAdapter, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicAlbumStore } from '@/stores/music-album'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -10,20 +10,38 @@ import MusicSongList from '@/components/music/MusicSongList.vue'
 import MusicDetailHeader from '@/components/music/MusicDetailHeader.vue'
 
 const router = useRouter()
+const route = useRoute()
 const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
 const albumStore = useMusicAlbumStore()
 
-const cover = computed(() => albumStore.songs[0]?.cover || '')
-const sourceName = computed(() => getMusicAdapter(albumStore.source)?.getDisplayName() || albumStore.source)
+const loading = ref(false)
+const apiSongs = ref<MusicSong[]>([])
+
+// 优先用 albumStore（歌手详情页传来的预加载数据），否则从 API 拉
+const songs = computed<MusicSong[]>(() => albumStore.songs.length ? albumStore.songs : apiSongs.value)
+const cover = computed(() => songs.value[0]?.cover || '')
+const sourceName = computed(() => getMusicAdapter(albumStore.source)?.getDisplayName() || (route.query.source as string) || '')
+
+onMounted(async () => {
+  // 已有预加载数据 → 不重新拉
+  if (albumStore.songs.length) return
+  const source = route.query.source as string
+  const id = route.query.id as string
+  if (!source || !id) return
+  loading.value = true
+  try { apiSongs.value = await getAlbumSongs(source, id, 100) }
+  catch { apiSongs.value = [] }
+  finally { loading.value = false }
+})
 
 function playAll() {
-  if (albumStore.songs.length)
-    player.playSong(albumStore.songs[0], albumStore.songs)
+  if (songs.value.length)
+    player.playSong(songs.value[0], songs.value)
 }
 
 function playSong(song: MusicSong) {
-  player.playSong(song, albumStore.songs)
+  player.playSong(song, songs.value)
 }
 
 function toggleFavorite(song: MusicSong) {
@@ -36,7 +54,7 @@ function toggleFavorite(song: MusicSong) {
   <div class="detail-page">
     <MusicDetailHeader
       :title="albumStore.name || '专辑详情'"
-      :count="albumStore.songs.length"
+      :count="songs.length"
       :avatar="cover"
       :subtitle="`${albumStore.artistName || '未知歌手'} · ${sourceName}`"
       @back="router.back()"
@@ -44,7 +62,7 @@ function toggleFavorite(song: MusicSong) {
     />
     <MusicSongList
       v-if="albumStore.songs.length"
-      :songs="albumStore.songs"
+      :songs="songs"
       empty-text="暂无专辑歌曲"
       @play="playSong"
       @toggle-favorite="toggleFavorite"

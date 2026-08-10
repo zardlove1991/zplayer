@@ -1,10 +1,17 @@
-import { getAllMusicPlatforms, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
+import { ref } from 'vue'
+import { getAllMusicPlatforms, getMusicAdapter, crossSourceSearchPage, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
 import { PLAY_MODE_LABEL, useMusicStore } from '@zplayer/shared/music'
 import { useMusicHistoryStore } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
+/** 模块级睡眠定时器状态（跨 useMusic 实例共享） */
+const sleepAfterCurrent = ref(false)
+let sleepTimerId: ReturnType<typeof setTimeout> | null = null
+const sleepRemaining = ref(0)
+/** 倍速状态（ref → 让模板 computed 可追踪） */
+const currentRate = ref(1)
 
 function proxyAudioUrl(url: string): string {
   // #ifdef H5
@@ -62,7 +69,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   const adapter = getMusicAdapter(song.source)
   if (adapter) {
     try {
-      const url = await adapter.getStreamUrl(song.id)
+      const url = await adapter.getStreamUrl(song.id, store.preferredQuality)
       if (url) streamUrl = url
     }
     catch {}
@@ -73,7 +80,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 
   // 2. 原源失败 → 跨源换源兜底
   if (!streamUrl) {
-    const fallback = await tryCrossSource(song)
+    const fallback = await tryCrossSource(song, store.preferredQuality)
     if (fallback) {
       streamUrl = fallback.url
       lyricSong = fallback.song
@@ -110,7 +117,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 
   // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
   fetchLyricsWithFallback(lyricSong)
-    .then(lyric => store.setLyric(lyric))
+    .then(lyric => store.setLyric(lyric.rawLrc, lyric.translation))
     .catch(() => {})
 
   return true
@@ -127,7 +134,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
  */
 const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian', 'bilibili']
 
-async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: string } | null> {
+async function tryCrossSource(song: MusicSong, quality: import('@zplayer/shared/music').MusicQuality): Promise<{ song: MusicSong, url: string } | null> {
   // 合集项不参与跨源：合集标题太宽泛（如「周杰伦 100 首精选合集」），
   // 跨源匹配无意义且会被错误换源到无关歌曲
   if (song.isCollection) return null
@@ -158,7 +165,7 @@ async function tryCrossSource(song: MusicSong): Promise<{ song: MusicSong, url: 
     const match = matchSong(r.songs, song, r.adapter.source !== 'bilibili')
     if (!match) continue
     try {
-      const url = await r.adapter.getStreamUrl(match.id)
+      const url = await r.adapter.getStreamUrl(match.id, quality)
       if (url)
         return { song: { ...match }, url }
     }
@@ -193,6 +200,19 @@ function ensureAudio(): UniApp.InnerAudioContext {
       // 导致嵌套 loadAndPlay，用户点 B 实际听到 C。守门直接忽略。
       if (isChangingSong) return
       store.setPlaying(false)
+      // 睡眠定时器「播完本曲」→ 停止播放，不连播下一首
+      if (sleepAfterCurrent.value) {
+        sleepAfterCurrent.value = false
+        store.stop()
+        return
+      }
+      // 分钟定时器到期 → 停止
+      if (sleepRemaining.value <= 0 && sleepTimerId !== null) {
+        clearTimeout(sleepTimerId)
+        sleepTimerId = null
+        store.stop()
+        return
+      }
       // 按当前播放模式选下一首（顺序 / 单曲循环 / 随机）；与手动下一首走同一 loadAndPlay
       const nextSong = store.pickNext({ auto: true })
       if (nextSong)
@@ -211,6 +231,8 @@ function ensureAudio(): UniApp.InnerAudioContext {
       // #ifndef H5
       innerAudio!.startTime = 0
       // #endif
+      // 恢复倍速：destroyAudio 后新建的 context 默认 1x，需要重新应用用户设定的倍速
+      innerAudio!.playbackRate = currentRate.value
     })
     innerAudio.onPause(() => store.setPlaying(false))
     innerAudio.onCanplay(() => {
@@ -258,6 +280,58 @@ export function useMusic() {
     lastSrc = ''
     musicStore.stop()
   }
+
+ /** 播放倍速：0.75/1/1.25/1.5/2 循环 */
+ const MUSIC_RATES = [0.75, 1, 1.25, 1.5, 2]
+ function cycleMusicRate() {
+   const audio = ensureAudio()
+    let idx = MUSIC_RATES.indexOf(currentRate.value)
+    if (idx < 0) idx = 1
+    const rate = MUSIC_RATES[(idx + 1) % MUSIC_RATES.length]
+    audio.playbackRate = rate
+    currentRate.value = rate
+    uni.showToast({ title: rate + 'x', icon: 'none' })
+ }
+
+ /** 当前倍速标签 */
+ function getMusicRate(): number {
+    return currentRate.value
+ }
+
+  /**
+   * 睡眠定时器
+   * minutes = 0 → 取消
+   * minutes = -1 → 播完本曲后停
+   * minutes > 0 → N 分钟后停
+   */
+ function setSleepTimer(minutes: number) {
+   // 清旧
+   if (sleepTimerId) { clearTimeout(sleepTimerId); sleepTimerId = null }
+    sleepAfterCurrent.value = false
+    sleepRemaining.value = 0
+
+   if (minutes === -1) {
+      sleepAfterCurrent.value = true
+      uni.showToast({ title: '播完本曲后停止', icon: 'none' })
+    }
+    else if (minutes > 0) {
+      sleepRemaining.value = minutes
+      sleepTimerId = setTimeout(() => {
+        const audio = innerAudio
+        if (audio) { audio.stop(); musicStore.setPlaying(false) }
+        sleepTimerId = null
+        sleepRemaining.value = 0
+      }, minutes * 60 * 1000)
+      uni.showToast({ title: `${minutes}分钟后停止`, icon: 'none' })
+    }
+  }
+
+ /** 当前睡眠定时器状态（供 UI 显示） */
+ function getSleepState(): { active: boolean, mode: 'after-song' | 'timer' | 'off', remaining: number } {
+    if (sleepAfterCurrent.value) return { active: true, mode: 'after-song', remaining: 0 }
+    if (sleepTimerId) return { active: true, mode: 'timer', remaining: sleepRemaining.value }
+   return { active: false, mode: 'off', remaining: 0 }
+ }
 
   function togglePlay() {
     const audio = ensureAudio()
@@ -332,6 +406,13 @@ export function useMusic() {
   }
 
   /**
+   * 跨源搜索分页：「加载更多」用。委托 shared 层 crossSourceSearchPage。
+   */
+  async function loadMore(keyword: string, page: number) {
+    return crossSourceSearchPage(keyword, page)
+  }
+
+  /**
    * 重新拉取当前歌曲歌词（多源兜底）。
    * force=true 跳过缓存（手动「点击重新获取」用）；
    * 默认 false 走 10 分钟缓存（全屏打开自动获取用，避免重复打搜索接口）。
@@ -341,7 +422,7 @@ export function useMusic() {
     if (!song) return
     try {
       const lyric = await fetchLyricsWithFallback(song, force)
-      musicStore.setLyric(lyric)
+      musicStore.setLyric(lyric.rawLrc, lyric.translation)
     }
     catch {}
   }
@@ -354,7 +435,12 @@ export function useMusic() {
     seekTo,
     search,
     crossSourceSearch,
+    loadMore,
     cyclePlayMode,
     refreshLyrics,
+    cycleMusicRate,
+    getMusicRate,
+    setSleepTimer,
+    getSleepState,
   }
 }

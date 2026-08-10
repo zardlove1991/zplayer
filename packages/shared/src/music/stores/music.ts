@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
+import type { MusicQuality } from '../adapters/types'
+export type { MusicQuality }
+export { QUALITY_LABEL } from '../adapters/types'
 
 export interface MusicPlayState {
   currentSong: MusicSong | null
@@ -31,9 +34,19 @@ export const useMusicStore = defineStore('music', () => {
   const duration = ref(0)
   const streamUrl = ref('')
   const lyricText = ref('')
+  /** 歌词翻译（网易云 tlyric / QQ 音乐 trans），无翻译时为空字符串 */
+  const lyricTranslation = ref('')
+  /** 用户偏好音质，驱动 adapter.getStreamUrl 选档 */
+  const preferredQuality = ref<MusicQuality>('standard')
+  /** 重启后恢复播放进度（秒），播放成功后 seek 到此位置 */
+  const resumePosition = ref(0)
   const playMode = ref<PlayMode>('sequence')
   /** 默认音量（0~1），由 useAudioEngine 双向同步。persist 跨会话保留。 */
   const volume = ref(1)
+  /** 全屏播放器歌词字号（px），用户可调。默认 16。 */
+  const lyricFontSize = ref(16)
+  /** 歌词时间偏移（秒），正=延后显示，负=提前显示。默认 0。 */
+  const lyricOffset = ref(0)
 
   /**
    * 切换当前歌曲并重置播放状态（指针 + 进度/歌词清零）。
@@ -46,6 +59,8 @@ export const useMusicStore = defineStore('music', () => {
     currentTime.value = 0
     duration.value = 0
     lyricText.value = ''
+    lyricTranslation.value = ''
+    resumePosition.value = 0
     if (list)
       playlist.value = list
   }
@@ -70,12 +85,30 @@ export const useMusicStore = defineStore('music', () => {
     streamUrl.value = url
   }
 
-  function setLyric(text: string) {
+  function setLyric(text: string, translation?: string) {
     lyricText.value = text
+    lyricTranslation.value = translation || ''
   }
 
   function setPlayMode(mode: PlayMode) {
     playMode.value = mode
+  }
+
+  function setPreferredQuality(q: MusicQuality) {
+    preferredQuality.value = q
+  }
+
+  function setLyricFontSize(size: number) {
+    lyricFontSize.value = Math.max(12, Math.min(32, size))
+  }
+
+  function setLyricOffset(offset: number) {
+    lyricOffset.value = Math.max(-10, Math.min(10, Math.round(offset * 10) / 10))
+  }
+
+  /** 保存重启后需要恢复的进度位置 */
+  function setResumePosition(pos: number) {
+    resumePosition.value = pos
   }
 
   /** 循环切换到下一个播放模式，返回新模式 */
@@ -95,6 +128,8 @@ export const useMusicStore = defineStore('music', () => {
     duration.value = 0
     streamUrl.value = ''
     lyricText.value = ''
+    lyricTranslation.value = ''
+    resumePosition.value = 0
   }
 
   /** 顺序下一首（仅指针，不触发播放副作用） */
@@ -147,8 +182,13 @@ export const useMusicStore = defineStore('music', () => {
     duration,
     streamUrl,
     lyricText,
+    lyricTranslation,
+   preferredQuality,
+   resumePosition,
    playMode,
    volume,
+   lyricFontSize,
+    lyricOffset,
    play,
     togglePlay,
     setPlaying,
@@ -156,7 +196,11 @@ export const useMusicStore = defineStore('music', () => {
     updateDuration,
     setStreamUrl,
     setLyric,
-    setPlayMode,
+   setPlayMode,
+   setPreferredQuality,
+   setLyricFontSize,
+    setLyricOffset,
+   setResumePosition,
     cyclePlayMode,
     next,
     prev,

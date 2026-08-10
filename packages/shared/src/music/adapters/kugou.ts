@@ -1,6 +1,7 @@
 import CryptoJS from 'crypto-js'
 import { useHttpClient } from '@zplayer/shared/core'
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
+import type { MusicQuality, LyricData, SearchResult } from './types'
 import { UA_PC } from './types'
 
 const KUGOU_REFERER = 'https://www.kugou.com/'
@@ -44,11 +45,20 @@ export class KugouAdapter implements IMusicAdapter {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
-    const page = await this.searchPage(keyword, 1, 30)
+    const page = await this.fetchSearchPage(keyword, 1, 30)
     return page.songs
   }
 
-  private async searchPage(keyword: string, page: number, pagesize: number): Promise<{ songs: MusicSong[], total: number }> {
+  async searchPage(keyword: string, page: number): Promise<SearchResult> {
+    const pagesize = 30
+    const result = await this.fetchSearchPage(keyword, page, pagesize)
+    return {
+      songs: result.songs,
+      isEnd: page * pagesize >= result.total || !result.songs.length,
+    }
+  }
+
+  private async fetchSearchPage(keyword: string, page: number, pagesize: number): Promise<{ songs: MusicSong[], total: number }> {
     const data = await this.request<any>(KUGOU_SEARCH_API, {
       data: {
         keyword,
@@ -84,11 +94,19 @@ export class KugouAdapter implements IMusicAdapter {
     }
   }
 
-  async getStreamUrl(songId: string): Promise<string> {
+  /** 用户音质 → 酷狗 mobile playInfo url 字段优先顺序 */
+  private static readonly QUALITY_URL_FIELDS: Record<MusicQuality, string[]> = {
+    low: ['url', 'urlHQ', 'urlSQ'],
+    standard: ['urlHQ', 'url', 'urlSQ'],
+    high: ['urlSQ', 'urlHQ', 'url'],
+    super: ['urlSQ', 'urlHQ', 'url'],
+  }
+
+  async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
     const hash = songId
 
     try {
-      const url = await this.getStreamUrlViaMobile(hash)
+      const url = await this.getStreamUrlViaMobile(hash, quality)
       if (url) return url
     }
     catch {}
@@ -108,14 +126,17 @@ export class KugouAdapter implements IMusicAdapter {
     throw new Error('无法获取酷狗播放地址')
   }
 
-  private async getStreamUrlViaMobile(hash: string): Promise<string | null> {
+  private async getStreamUrlViaMobile(hash: string, quality: MusicQuality = 'standard'): Promise<string | null> {
     const data = await this.request<any>('https://m.kugou.com/app/i/getSongInfo.php', {
       data: { cmd: 'playInfo', hash, from: 'mkugou' },
       header: { 'User-Agent': 'IPhone-8990-searchSong' },
     })
-    const url = data?.urlHQ || data?.url || data?.urlSQ
-    if (typeof url === 'string' && url.startsWith('http'))
-      return url.replace(/^http:/, 'https:')
+    const fields = KugouAdapter.QUALITY_URL_FIELDS[quality]
+    for (const field of fields) {
+      const url = data?.[field]
+      if (typeof url === 'string' && url.startsWith('http'))
+        return url.replace(/^http:/, 'https:')
+    }
     return null
   }
 
@@ -184,14 +205,14 @@ export class KugouAdapter implements IMusicAdapter {
     return data?.data?.play_url || null
   }
 
-  async getLyrics(songId: string): Promise<string> {
+  async getLyrics(songId: string): Promise<LyricData> {
     try {
       const searchRes = await this.request<any>(KUGOU_LYRIC_SEARCH_API, {
         data: { ver: 1, man: 'yes', client: 'mobi', keyword: '%20-%20', hash: songId },
       })
 
       const candidates = searchRes?.candidates
-      if (!candidates?.length) return ''
+      if (!candidates?.length) return { rawLrc: '' }
 
       const { id, accesskey } = candidates[0]
       const downloadRes = await this.request<any>(KUGOU_LYRIC_DOWNLOAD_API, {
@@ -199,12 +220,12 @@ export class KugouAdapter implements IMusicAdapter {
       })
 
       const content = downloadRes?.content
-      if (!content) return ''
+      if (!content) return { rawLrc: '' }
 
-      return base64Decode(content)
+      return { rawLrc: base64Decode(content) }
     }
     catch {
-      return ''
+      return { rawLrc: '' }
     }
   }
 
@@ -367,7 +388,7 @@ export class KugouAdapter implements IMusicAdapter {
     let fetchedPages = 0
 
     while (matched.length < limit && fetchedPages < MAX_PAGES) {
-      const page = await this.searchPage(needle, pageNo, PAGE)
+      const page = await this.fetchSearchPage(needle, pageNo, PAGE)
       total = page.total
       if (!page.songs.length) {
         hasMore = false

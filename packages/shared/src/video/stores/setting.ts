@@ -57,8 +57,11 @@ export const useSettingStore = defineStore(
     /** TMDB API Key（详情增强：演员照片/简介用）。留空则不启用。 */
     const tmdbApiKey = ref('')
 
+    /** 桌面宠物（AI 助手悬浮窗）开关。默认开启。 */
+    const petEnabled = ref(true)
+
     const currentThemeColor = computed(
-      () => themeColorOptions.find((c) => c.value === themeColorValue.value) || themeColorOptions[0],
+     () => themeColorOptions.find((c) => c.value === themeColorValue.value) || themeColorOptions[0],
     );
 
     function setThemeColor(value: string) {
@@ -87,6 +90,7 @@ export const useSettingStore = defineStore(
       preferCache,
       webdavConfig,
       tmdbApiKey,
+      petEnabled,
       currentThemeColor,
       setThemeColor,
       setThemeMode,

@@ -1,6 +1,6 @@
 import { http } from '@zplayer/shared/core'
 import { BILI_HEADERS, signedGet } from '@zplayer/shared/core'
-import type { IMusicAdapter, MusicSong } from './types'
+import type { IMusicAdapter, MusicSong, MusicQuality, LyricData, SearchResult } from './types'
 
 const BILIBILI_VIEW_API = 'https://api.bilibili.com/x/web-interface/view'
 const BILIBILI_PLAY_REFERER = 'https://www.bilibili.com'
@@ -82,24 +82,51 @@ export class BilibiliAdapter implements IMusicAdapter {
       let cover = item.pic || ''
       if (cover && !cover.startsWith('http'))
         cover = `https:${cover}`
-
-      // B 站视频天然是「合集」（可能含多个分P），搜索阶段未拆 pages，
-      // 标记 isCollection=true 让列表项展示「合集」副标题 + 点击进入详情页拆出分P。
-      // pageCount 在搜索结果无值，进详情页调 view API 后才补全。
-      return {
-        id: item.bvid || '',
-        title: stripHtmlTags(item.title || ''),
-        artist: item.author || '',
-        album: item.bvid || '',
-        cover,
-        duration: parseDuration(item.duration || ''),
-        source: 'bilibili',
-        isCollection: true,
-      }
+      return this.parseSearchItem(item, cover)
     })
   }
 
-  async getStreamUrl(songId: string): Promise<string> {
+  async searchPage(keyword: string, page: number): Promise<SearchResult> {
+    const page_size = 30
+    const { data } = await signedGet<any>(
+      'https://api.bilibili.com/x/web-interface/wbi/search/type',
+      {
+        keyword,
+        search_type: 'video',
+        page,
+        page_size,
+      },
+    )
+
+    const results = data?.data?.result
+    if (!Array.isArray(results)) return { songs: [], isEnd: true }
+    const total = Number(data?.data?.page?.count || 0)
+    const songs = results.map((item: BiliSearchResult) => {
+      let cover = item.pic || ''
+      if (cover && !cover.startsWith('http'))
+        cover = `https:${cover}`
+      return this.parseSearchItem(item, cover)
+    })
+    return {
+      songs,
+      isEnd: total > 0 ? page * page_size >= total : songs.length < page_size,
+    }
+  }
+
+  private parseSearchItem(item: BiliSearchResult, cover: string): MusicSong {
+    return {
+      id: item.bvid || '',
+      title: stripHtmlTags(item.title || ''),
+      artist: item.author || '',
+      album: item.bvid || '',
+      cover,
+      duration: parseDuration(item.duration || ''),
+      source: 'bilibili',
+      isCollection: true,
+    }
+  }
+
+  async getStreamUrl(songId: string, _quality?: MusicQuality): Promise<string> {
     const { bvid, cid: parsedCid } = parseSongId(songId)
     // 合集项（id 无 cid 后缀）必须先经详情页拆出分P 后再传 "bvid:cid" 进来；
     // 这里兜底用 view API 的首个 cid，但正常路径不应走到这一步。
@@ -122,8 +149,8 @@ export class BilibiliAdapter implements IMusicAdapter {
     return dash.audio[0].baseUrl
   }
 
-  async getLyrics(_songId: string): Promise<string> {
-    return ''
+  async getLyrics(_songId: string): Promise<LyricData> {
+    return { rawLrc: '' }
   }
 
   async getSongById(id: string): Promise<MusicSong> {

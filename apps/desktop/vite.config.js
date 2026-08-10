@@ -46,9 +46,10 @@ export default defineConfig({
     // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）
     rollupOptions: {
       input: {
-        main: path.resolve(__dirname, 'index.html'),
-        pet: path.resolve(__dirname, 'pet.html'),
-      },
+      main: path.resolve(__dirname, 'index.html'),
+      pet: path.resolve(__dirname, 'pet.html'),
+        lyric: path.resolve(__dirname, 'lyric.html'),
+    },
     },
   },
   server: {

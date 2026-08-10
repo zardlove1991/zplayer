@@ -13,12 +13,14 @@ definePage({
 })
 
 const historyStore = useMusicSearchHistoryStore()
-const { crossSourceSearch } = useMusic()
+const { loadMore } = useMusic()
 const { statusBarHeight } = useStatusBar()
 
 const keyword = ref('')
 const results = ref<MusicSong[]>([])
 const loading = ref(false)
+const hasMore = ref(false)
+let currentPage = 1
 
 /** 兜底热门词：与项目目标用户（华语听众）匹配，命中搜索无结果时引导用户 */
 const HOT_KEYWORDS = [
@@ -36,12 +38,53 @@ async function doSearch(kw?: string) {
   historyStore.add(word)
   scheduleDataSync()
   loading.value = true
+  currentPage = 1
   try {
-    results.value = await crossSourceSearch(word)
+    const res = await loadMore(word, currentPage)
+    results.value = res.songs
+    hasMore.value = !res.isEnd
   }
   finally {
     loading.value = false
   }
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
+
+
+async function loadMoreResults() {
+  const word = keyword.value.trim()
+  if (!word || loading.value || !hasMore.value) return
+  loading.value = true
+  currentPage++
+  try {
+    const res = await loadMore(word, currentPage)
+    const seen = new Set(results.value.map(s => s.source + ':' + s.id))
+    for (const s of res.songs) {
+      const key = s.source + ':' + s.id
+      if (!seen.has(key)) { seen.add(key); results.value.push(s) }
+    }
+    hasMore.value = !res.isEnd
+  }
+  finally { loading.value = false }
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 function onInput(e: { detail: { value: string } }) {
@@ -52,12 +95,32 @@ function onInput(e: { detail: { value: string } }) {
     loading.value = false
   }
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 function onConfirm() { doSearch() }
 
 function onClearKeyword() {
   keyword.value = ''
   results.value = []
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 function onClearHistory() {
@@ -72,6 +135,16 @@ function onClearHistory() {
     },
   })
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 function onLongPressHistory(kw: string) {
   uni.showActionSheet({
@@ -83,6 +156,16 @@ function onLongPressHistory(kw: string) {
       }
     },
   })
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 </script>
 
@@ -119,6 +202,9 @@ function onLongPressHistory(kw: string) {
           :song="song"
           :playlist="results"
         />
+      </view>
+      <view v-if="hasMore && results.length && !loading" class="load-more" @tap="loadMoreResults">
+        <text class="load-more-text">加载更多</text>
       </view>
     </scroll-view>
 
@@ -170,6 +256,16 @@ function onLongPressHistory(kw: string) {
   background: var(--zy-bg);
   overflow: hidden;
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 .search-header {
   flex-shrink: 0;
@@ -178,6 +274,16 @@ function onLongPressHistory(kw: string) {
   gap: 16rpx;
   padding: 12rpx 24rpx 16rpx;
   background: var(--zy-bg);
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 .back-btn {
@@ -189,6 +295,16 @@ function onLongPressHistory(kw: string) {
   flex-shrink: 0;
 
   &:active { opacity: 0.6; }
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 .search-input-wrap {
@@ -207,6 +323,16 @@ function onLongPressHistory(kw: string) {
     border-color: var(--zy-accent);
   }
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 .search-input {
   flex: 1;
@@ -215,10 +341,30 @@ function onLongPressHistory(kw: string) {
   background: transparent;
   height: 100%;
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 .search-placeholder {
   color: var(--zy-text-dim);
   font-size: 28rpx;
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 .clear-btn {
@@ -232,6 +378,16 @@ function onLongPressHistory(kw: string) {
 
   &:active { opacity: 0.6; }
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 /* 滚动区域 */
 .results-scroll,
@@ -240,14 +396,44 @@ function onLongPressHistory(kw: string) {
   min-height: 0;
   width: 100%;
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 .results-list {
   padding: 8rpx 0 32rpx;
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 /* Section：统一水平 padding，让标题/清空/chip 都在同一对齐线上 */
 .section {
   padding: 32rpx 32rpx 16rpx;
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 .section-head {
@@ -256,6 +442,16 @@ function onLongPressHistory(kw: string) {
   justify-content: space-between;
   margin-bottom: 20rpx;
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 .section-title {
   font-size: 32rpx;
@@ -263,6 +459,16 @@ function onLongPressHistory(kw: string) {
   color: var(--zy-text);
   letter-spacing: 0.5rpx;
   display: block;
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 .clear-link {
@@ -274,10 +480,30 @@ function onLongPressHistory(kw: string) {
 
   &:active { opacity: 0.6; }
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 .clear-link-text {
   font-size: 24rpx;
   color: var(--zy-text-dim);
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 /* Chip 网格：换行布局 */
@@ -285,6 +511,16 @@ function onLongPressHistory(kw: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 16rpx;
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 .chip {
@@ -301,6 +537,16 @@ function onLongPressHistory(kw: string) {
     transform: scale(0.97);
   }
 }
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
+}
 
 .chip-text {
   font-size: 26rpx;
@@ -309,6 +555,16 @@ function onLongPressHistory(kw: string) {
   max-width: 320rpx;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 
 /* 状态文本 */
@@ -320,5 +576,15 @@ function onLongPressHistory(kw: string) {
   font-size: 26rpx;
   color: var(--zy-text-dim);
   letter-spacing: 0.5rpx;
+}
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx 0;
+}
+.load-more-text {
+  font-size: 26rpx;
+  color: var(--zy-accent);
 }
 </style>

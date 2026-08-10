@@ -1,4 +1,5 @@
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
+import type { MusicQuality, LyricData, SearchResult } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
@@ -14,6 +15,7 @@ const TOP_PLAYLISTS_LIMIT = 12
 const ARTIST_LIST_API = 'https://music.163.com/weapi/artist/list'
 const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
 const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
+const ALBUM_DETAIL_API = 'https://music.163.com/weapi/v1/album/detail'
 
 /** NetEase 歌手分类：华语 / 欧美 / 日本 / 韩国 */
 const ARTIST_CATEGORIES = [1001, 1002, 1003, 1004]
@@ -93,12 +95,22 @@ export class NeteaseAdapter implements IMusicAdapter {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
-    const page = await this.searchPage(keyword, 0, 30)
+    const page = await this.fetchSearchPage(keyword, 0, 30)
     return page.songs
   }
 
+  async searchPage(keyword: string, page: number): Promise<SearchResult> {
+    const limit = 30
+    const offset = (page - 1) * limit
+    const result = await this.fetchSearchPage(keyword, offset, limit)
+    return {
+      songs: result.songs,
+      isEnd: offset + result.songs.length >= result.total || !result.songs.length,
+    }
+  }
+
   /** 云搜索分页（歌手详情分页与 search 共用） */
-  private async searchPage(keyword: string, offset: number, limit: number): Promise<{ songs: MusicSong[], total: number }> {
+  private async fetchSearchPage(keyword: string, offset: number, limit: number): Promise<{ songs: MusicSong[], total: number }> {
     try {
       const innerParams = {
         method: 'POST',
@@ -119,8 +131,32 @@ export class NeteaseAdapter implements IMusicAdapter {
     }
   }
 
-  async getStreamUrl(songId: string): Promise<string> {
-    const bitrates = [320000, 192000, 128000]
+  /** 用户音质偏好 → 网易云 eapi level 名称 */
+  private static readonly QUALITY_LEVEL: Record<MusicQuality, string> = {
+    low: 'standard',
+    standard: 'exhigh',
+    high: 'lossless',
+    super: 'hires',
+  }
+
+  /** 音质 → weapi 降级 bitrate 起始值（eapi 失效时用） */
+  private static readonly QUALITY_BITRATE: Record<MusicQuality, number[]> = {
+    low: [128000, 192000, 320000],
+    standard: [320000, 192000, 128000],
+    high: [320000, 192000, 128000],
+    super: [320000, 192000, 128000],
+  }
+
+  async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
+    const level = NeteaseAdapter.QUALITY_LEVEL[quality]
+    const bitrates = NeteaseAdapter.QUALITY_BITRATE[quality]
+    // eapi 按用户偏好音质请求
+    try {
+      const url = await this.getEAPIDownloadUrl(songId, level)
+      if (url) return url
+    }
+    catch {}
+    // weapi 降级链
     for (const br of bitrates) {
       try {
         const url = await this.getWeApiDownloadUrl(songId, br)
@@ -128,13 +164,6 @@ export class NeteaseAdapter implements IMusicAdapter {
       }
       catch {}
     }
-
-    try {
-      const url = await this.getEAPIDownloadUrl(songId, 'standard')
-      if (url) return url
-    }
-    catch {}
-
     throw new Error('无法获取播放地址')
   }
 
@@ -164,7 +193,7 @@ export class NeteaseAdapter implements IMusicAdapter {
     }
   }
 
-  async getLyrics(songId: string): Promise<string> {
+  async getLyrics(songId: string): Promise<LyricData> {
     const { params, encSecKey } = encryptWeApi(JSON.stringify({
       csrf_token: '',
       id: songId,
@@ -174,10 +203,12 @@ export class NeteaseAdapter implements IMusicAdapter {
     const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
     try {
       const data = await this.postRequest<any>(LYRIC_API, body, this.buildHeaders())
-      return data?.lrc?.lyric || ''
+      const rawLrc = data?.lrc?.lyric || ''
+      const translation = data?.tlyric?.lyric || ''
+      return { rawLrc, translation: translation || undefined }
     }
     catch {
-      return ''
+      return { rawLrc: '' }
     }
   }
 
@@ -248,6 +279,23 @@ export class NeteaseAdapter implements IMusicAdapter {
    */
   async getPlaylistSongs(id: string, limit = 100): Promise<MusicSong[]> {
     return this.getHotSongs(limit, id)
+  }
+
+  /**
+   * 专辑歌曲列表（专辑详情页用）。
+   * 端点：weapi/v1/album/detail，返回 album.songs。
+   */
+  async getAlbumSongs(id: string, limit = 100): Promise<MusicSong[]> {
+    try {
+      const { params, encSecKey } = encryptWeApi(JSON.stringify({ id }))
+      const body = 'params=' + encodeURIComponent(params) + '&encSecKey=' + encodeURIComponent(encSecKey)
+      const data = await this.postRequest<any>(ALBUM_DETAIL_API, body, this.buildHeaders())
+      const songs = data?.album?.songs || data?.songs || []
+      return songs.slice(0, limit).map((s: any) => this.parseSong(s))
+    }
+    catch {
+      return []
+    }
   }
 
   /**
@@ -374,7 +422,7 @@ export class NeteaseAdapter implements IMusicAdapter {
     let fetchedPages = 0
 
     while (matched.length < limit && fetchedPages < MAX_RAW_PAGES) {
-      const page = await this.searchPage(name, rawOffset, PAGE)
+      const page = await this.fetchSearchPage(name, rawOffset, PAGE)
       total = page.total
       if (!page.songs.length) {
         hasMore = false

@@ -1,4 +1,5 @@
 import type { MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
+import type { MusicQuality, LyricData, SearchResult } from './types'
 import { UA_MOBILE } from './types'
 import { MusicAdapterBase } from './base'
 
@@ -19,11 +20,20 @@ export class MiguAdapter extends MusicAdapterBase {
   }
 
   async search(keyword: string): Promise<MusicSong[]> {
-    const page = await this.searchPage(keyword, 1, 30)
+    const page = await this.fetchSearchPage(keyword, 1, 30)
     return page.songs
   }
 
-  private async searchPage(keyword: string, pageNo: number, pageSize: number): Promise<{ songs: MusicSong[], total: number }> {
+  async searchPage(keyword: string, page: number): Promise<SearchResult> {
+    const pageSize = 30
+    const result = await this.fetchSearchPage(keyword, page, pageSize)
+    return {
+      songs: result.songs,
+      isEnd: page * pageSize >= result.total || !result.songs.length,
+    }
+  }
+
+  private async fetchSearchPage(keyword: string, pageNo: number, pageSize: number): Promise<{ songs: MusicSong[], total: number }> {
     const data = await this.get<any>(MIGU_SEARCH_API, {
       params: {
         ua: 'Android_migu',
@@ -54,7 +64,15 @@ export class MiguAdapter extends MusicAdapterBase {
     }
   }
 
-  async getStreamUrl(songId: string): Promise<string> {
+  /** 用户音质 → 咪咕 toneFlag 优先顺序（从高到低排列） */
+  private static readonly QUALITY_TONE: Record<MusicQuality, string[]> = {
+    low: ['PQ', 'HQ', 'SQ'],
+    standard: ['HQ', 'PQ', 'SQ'],
+    high: ['SQ', 'HQ', 'PQ'],
+    super: ['SQ', 'HQ', 'PQ'],
+  }
+
+  async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
     const parts = songId.split('|')
     if (parts.length < 3)
       throw new Error('咪咕歌曲ID格式错误')
@@ -63,7 +81,10 @@ export class MiguAdapter extends MusicAdapterBase {
     const resourceType = parts[1]
     const formatType = parts[2]
 
-    const formats = [formatType, 'HQ', 'PQ', 'SQ']
+    const preferred = MiguAdapter.QUALITY_TONE[quality]
+    // 原始 formatType 放首位（歌曲自带的默认音质），再按用户偏好补齐
+    const seen = new Set([formatType])
+    const formats = [formatType, ...preferred.filter(f => !seen.has(f) && seen.add(f))]
     for (const fmt of formats) {
       try {
         const url = await this.tryListenUrl(contentId, resourceType, fmt)
@@ -106,10 +127,10 @@ export class MiguAdapter extends MusicAdapterBase {
     return null
   }
 
-  async getLyrics(songId: string): Promise<string> {
+  async getLyrics(songId: string): Promise<LyricData> {
     try {
       const contentId = songId.split('|')[0]
-      if (!contentId) return ''
+      if (!contentId) return { rawLrc: '' }
 
       const data = await this.get<any>(MIGU_RESOURCE_API, {
         params: { resourceId: contentId, resourceType: 2 },
@@ -117,19 +138,20 @@ export class MiguAdapter extends MusicAdapterBase {
       })
 
       const resources = data?.resource
-      if (!resources?.length) return ''
+      if (!resources?.length) return { rawLrc: '' }
 
       let lrcUrl = resources[0]?.lrcUrl || resources[0]?.lyricUrl || ''
-      if (!lrcUrl) return ''
+      if (!lrcUrl) return { rawLrc: '' }
       lrcUrl = lrcUrl.replace(/^http:/, 'https:')
 
       const lyricData = await this.get<string>(lrcUrl, {
         headers: { 'User-Agent': UA_MOBILE, 'Referer': 'https://y.migu.cn/' },
       })
-      return typeof lyricData === 'string' ? lyricData : ''
+      const rawLrc = typeof lyricData === 'string' ? lyricData : ''
+      return { rawLrc }
     }
     catch {
-      return ''
+      return { rawLrc: '' }
     }
   }
 
@@ -407,7 +429,7 @@ export class MiguAdapter extends MusicAdapterBase {
     let fetchedPages = 0
 
     while (matched.length < limit && fetchedPages < MAX_PAGES) {
-      const page = await this.searchPage(needle, pageNo, PAGE)
+      const page = await this.fetchSearchPage(needle, pageNo, PAGE)
       total = page.total
       if (!page.songs.length) {
         hasMore = false

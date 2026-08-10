@@ -3,13 +3,15 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NIcon, NPopconfirm, NModal, NInput } from 'naive-ui'
 import {
-  PlayOutline, AddOutline, CreateOutline, TrashOutline, MusicalNotesOutline,
+  PlayOutline, AddOutline, CreateOutline, TrashOutline, MusicalNotesOutline, DownloadOutline, CloudDownloadOutline,
 } from '@vicons/ionicons5'
 import {
   useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS,
   type MusicSong, type MusicPlaylistItem,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useMusicDownloadStore } from '@/stores/music-download'
+import { removeDownloadedSong } from '@/utils/music-download'
 import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@/uni-shim/ui'
 import MusicTabs from '@/components/music/MusicTabs.vue'
@@ -19,17 +21,20 @@ const router = useRouter()
 const favoriteStore = useMusicFavoriteStore()
 const historyStore = useMusicHistoryStore()
 const playlistStore = useMusicPlaylistStore()
+const downloadStore = useMusicDownloadStore()
 const player = useMusicPlayer()
 
 const activeTab = ref('favorites')
 
 const favoriteSongs = computed<MusicSong[]>(() => favoriteStore.favorites.map(f => ({ ...f })))
 const historySongs = computed<MusicSong[]>(() => historyStore.history.map(h => ({ ...h })))
+const downloadedSongs = computed<MusicSong[]>(() => downloadStore.downloadedSongs.map(d => ({ ...d.song })))
 
 const mineTabs = computed(() => [
   { key: 'favorites', label: '收藏', count: favoriteSongs.value.length },
   { key: 'history', label: '历史', count: historySongs.value.length },
   { key: 'playlists', label: '歌单', count: playlistStore.playlists.length },
+  { key: 'downloads', label: '下载', count: downloadedSongs.value.length },
 ])
 
 const showCreate = ref(false)
@@ -39,8 +44,26 @@ const renameId = ref('')
 const renameName = ref('')
 
 function playSong(song: MusicSong) {
-  const list = activeTab.value === 'favorites' ? favoriteSongs.value : historySongs.value
-  player.playSong(song, list)
+  if (activeTab.value === 'favorites') return player.playSong(song, favoriteSongs.value)
+  if (activeTab.value === 'history') return player.playSong(song, historySongs.value)
+  if (activeTab.value === 'downloads') return player.playSong(song, downloadedSongs.value)
+  player.playSong(song)
+}
+
+function playDownloaded(song: MusicSong) {
+  player.playSong(song, downloadedSongs.value)
+}
+
+async function deleteDownload(song: MusicSong) {
+  await removeDownloadedSong(song)
+  showToast({ title: '已删除本地文件', icon: 'info' })
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 function toggleFavorite(song: MusicSong) {
@@ -80,6 +103,38 @@ function submitCreate() {
   createName.value = ''
   showCreate.value = false
   scheduleDataSync()
+}
+
+function importPlaylist() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = '.json'
+  input.onchange = () => {
+    const file = input.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result as string)
+        if (data.type !== 'zplayer-music-playlist' || !Array.isArray(data.songs)) {
+          showToast({ title: '不是有效的歌单文件', icon: 'error' })
+          return
+        }
+        const id = playlistStore.create(data.name || file.name.replace(/\.zplayer-playlist\.json$/, ''), data.songs)
+        if (!id) {
+          showToast({ title: '歌单数量已达上限', icon: 'warning' })
+          return
+        }
+        showToast({ title: `已导入歌单「${data.name || '导入歌单'}」`, icon: 'success' })
+        scheduleDataSync()
+      }
+      catch {
+        showToast({ title: '解析失败，文件格式不正确', icon: 'error' })
+      }
+    }
+    reader.readAsText(file)
+  }
+  input.click()
 }
 
 function openRename(pl: MusicPlaylistItem) {
@@ -162,6 +217,7 @@ function formatUpdated(ts: number): string {
       </div>
       <MusicSongList
         :songs="favoriteSongs"
+        sortable
         empty-text="暂无收藏"
         @play="playSong"
         @toggle-favorite="toggleFavorite"
@@ -183,6 +239,7 @@ function formatUpdated(ts: number): string {
       </div>
       <MusicSongList
         :songs="historySongs"
+        sortable
         empty-text="暂无历史"
         @play="playSong"
         @toggle-favorite="toggleFavorite"
@@ -195,6 +252,10 @@ function formatUpdated(ts: number): string {
         <n-button size="small" type="primary" secondary @click="showCreate = true">
           <template #icon><n-icon><AddOutline /></n-icon></template>
           新建歌单
+        </n-button>
+        <n-button size="small" @click="importPlaylist">
+          <template #icon><n-icon><CloudDownloadOutline /></n-icon></template>
+          导入歌单
         </n-button>
       </div>
       <div v-if="playlistStore.playlists.length" class="card-grid">
@@ -238,6 +299,42 @@ function formatUpdated(ts: number): string {
           </n-button>
         </template>
       </n-empty>
+    </section>
+
+    <!-- 已下载 -->
+    <section v-show="activeTab === 'downloads'" class="mine-pane">
+      <div class="pane-toolbar">
+        <span class="pane-label">本地下载<span v-if="downloadStore.totalDownloadedBytes" class="pane-label-meta"> · {{ formatBytes(downloadStore.totalDownloadedBytes) }}</span></span>
+      </div>
+      <div v-if="downloadedSongs.length" class="download-list">
+        <div
+          v-for="song in downloadedSongs"
+          :key="`${song.source}:${song.id}`"
+          class="download-item"
+          @dblclick="playDownloaded(song)"
+        >
+          <div class="dl-cover">
+            <img v-if="song.cover" :src="song.cover" loading="lazy" :alt="song.title" />
+            <div v-else class="dl-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
+            <span class="dl-play" @click.stop="playDownloaded(song)"><n-icon size="16"><PlayOutline /></n-icon></span>
+          </div>
+          <div class="dl-meta">
+            <div class="dl-title">{{ song.title || '未知歌曲' }}</div>
+            <div class="dl-sub">{{ song.artist || '未知歌手' }} · {{ song.source }}</div>
+          </div>
+          <span class="dl-size">{{ formatBytes(downloadStore.getDownloaded(song)?.fileSize || 0) }}</span>
+          <n-button
+            quaternary circle size="small"
+            type="error"
+            @click.stop="deleteDownload(song)"
+            title="删除本地文件"
+            aria-label="删除本地文件"
+          >
+            <template #icon><n-icon><TrashOutline /></n-icon></template>
+          </n-button>
+        </div>
+      </div>
+      <n-empty v-else description="暂无下载，在歌曲列表中点击下载按钮即可离线收听" class="tab-empty" />
     </section>
 
     <n-modal v-model:show="showCreate" preset="dialog" title="新建歌单" positive-text="创建" negative-text="取消" @positive-click="submitCreate" @negative-click="showCreate = false">
@@ -452,4 +549,68 @@ function formatUpdated(ts: number): string {
   text-overflow: ellipsis;
 }
 .tab-empty { padding: 56px 0; }
+
+/* === 下载列表 === */
+.pane-label-meta { color: var(--text-muted); font-weight: 400; }
+.download-list { display: flex; flex-direction: column; gap: 4px; }
+.download-item {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto 32px;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+.download-item:hover { background: var(--bg-hover); }
+.dl-cover {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+.dl-cover img { width: 100%; height: 100%; object-fit: cover; }
+.dl-cover-empty {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-muted);
+  background: linear-gradient(145deg, var(--bg-elevated), var(--bg-active));
+}
+.dl-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.download-item:hover .dl-play { opacity: 1; }
+.dl-meta { min-width: 0; }
+.dl-title {
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dl-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dl-size {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 </style>

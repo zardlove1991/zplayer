@@ -2,8 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { NEmpty, NSkeleton, NIcon } from 'naive-ui'
 import { PlayOutline, MusicalNotesOutline } from '@vicons/ionicons5'
+import { RouterLink } from 'vue-router'
 import {
-  getHotPlaylists, getHotSongs, getHotArtists, getMusicAdapter,
+  getHotPlaylists, getHotSongs, getHotArtists, getMusicAdapter, getTopLists,
   useMusicFavoriteStore,
   type MusicSong, type MusicPlaylist, type MusicArtist,
 } from '@zplayer/shared/music'
@@ -19,9 +20,9 @@ const activeTab = ref('playlists')
 // 推荐歌单
 const playlists = ref<MusicPlaylist[]>([])
 const loadingPlaylists = ref(false)
-// 榜单
-const hotSongs = ref<MusicSong[]>([])
-const loadingSongs = ref(false)
+// 榜单列表
+const topCharts = ref<MusicPlaylist[]>([])
+const loadingCharts = ref(false)
 // 歌手
 const artists = ref<MusicArtist[]>([])
 const loadingArtists = ref(false)
@@ -34,12 +35,12 @@ async function loadPlaylists() {
   finally { loadingPlaylists.value = false }
 }
 
-async function loadHotSongs() {
-  if (hotSongs.value.length) return
-  loadingSongs.value = true
-  try { hotSongs.value = await getHotSongs('netease', 30) }
-  catch { hotSongs.value = [] }
-  finally { loadingSongs.value = false }
+async function loadTopCharts() {
+  if (topCharts.value.length) return
+  loadingCharts.value = true
+  try { topCharts.value = await getTopLists('netease') }
+  catch { topCharts.value = [] }
+  finally { loadingCharts.value = false }
 }
 
 async function loadArtists() {
@@ -52,13 +53,13 @@ async function loadArtists() {
 
 const libraryTabs = computed(() => [
   { key: 'playlists', label: '推荐歌单', count: playlists.value.length },
-  { key: 'songs', label: '热门歌曲', count: hotSongs.value.length },
+  { key: 'charts', label: '热门榜单', count: topCharts.value.length },
   { key: 'artists', label: '热门歌手', count: artists.value.length },
 ])
 
 function handleTabChange(tab: string) {
   if (tab === 'playlists') loadPlaylists()
-  else if (tab === 'songs') loadHotSongs()
+  else if (tab === 'charts') loadTopCharts()
   else if (tab === 'artists') loadArtists()
 }
 
@@ -75,7 +76,7 @@ function sourceName(source: string): string {
   return getMusicAdapter(source)?.getDisplayName() || source
 }
 
-onMounted(() => loadPlaylists())
+onMounted(() => { loadPlaylists(); loadTopCharts() })
 </script>
 
 <template>
@@ -129,15 +130,36 @@ onMounted(() => loadPlaylists())
       <n-empty v-else description="暂无推荐歌单" class="tab-empty" />
     </section>
 
-    <!-- 热门歌曲 -->
-    <section v-show="activeTab === 'songs'" class="tab-pane">
-      <MusicSongList
-        :songs="hotSongs"
-        :loading="loadingSongs"
-        empty-text="暂无热门歌曲"
-        @play="playSong"
-        @toggle-favorite="toggleFavorite"
-      />
+    <!-- 热门榜单 -->
+    <section v-show="activeTab === 'charts'" class="tab-pane">
+      <template v-if="loadingCharts && !topCharts.length">
+        <div class="card-grid">
+          <div v-for="i in 10" :key="i" class="skeleton-card">
+            <n-skeleton animated height="0" :sharp="false" class="sk-cover" />
+            <n-skeleton animated text class="sk-line" />
+            <n-skeleton animated text class="sk-line sk-line--short" />
+          </div>
+        </div>
+      </template>
+      <div v-else-if="topCharts.length" class="card-grid">
+        <RouterLink
+          v-for="item in topCharts"
+          :key="item.id"
+          class="music-card"
+          :to="{ name: 'MusicChartDetail', query: { source: item.source || 'netease', id: item.id, name: item.name } }"
+        >
+          <div class="card-cover">
+            <img v-if="item.cover" :src="item.cover" loading="lazy" :alt="item.name" />
+            <div v-else class="card-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
+            <span class="card-play"><n-icon size="18"><PlayOutline /></n-icon></span>
+          </div>
+          <div class="card-body">
+            <div class="card-title">{{ item.name }}</div>
+            <div class="card-meta">{{ item.trackCount || 0 }} 首 · {{ sourceName(item.source) }}</div>
+          </div>
+        </RouterLink>
+      </div>
+      <n-empty v-else description="暂无榜单" class="tab-empty" />
     </section>
 
     <!-- 热门歌手 -->

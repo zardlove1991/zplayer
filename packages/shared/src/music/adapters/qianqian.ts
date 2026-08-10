@@ -1,5 +1,5 @@
 import CryptoJS from 'crypto-js'
-import type { MusicSong } from './types'
+import type { MusicSong, MusicQuality, LyricData, SearchResult } from './types'
 import { UA_PC } from './types'
 import { MusicAdapterBase } from './base'
 
@@ -56,7 +56,27 @@ export class QianqianAdapter extends MusicAdapterBase {
     const songs = data?.data?.typeTrack
     if (!Array.isArray(songs)) return []
 
-    return songs.map((s: any) => ({
+    return songs.map((s: any) => this.parseSearchSong(s))
+  }
+
+  async searchPage(keyword: string, page: number): Promise<SearchResult> {
+    const pageSize = 30
+    const data = await this.get<any>(QIANQIAN_SEARCH_API, {
+      params: this.signedParams({ word: keyword, type: 1, pageNo: page, pageSize }),
+      headers: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
+    })
+
+    const songs = data?.data?.typeTrack
+    if (!Array.isArray(songs)) return { songs: [], isEnd: true }
+    const total = Number(data?.data?.total || 0)
+    return {
+      songs: songs.map((s: any) => this.parseSearchSong(s)),
+      isEnd: total > 0 ? page * pageSize >= total : songs.length < pageSize,
+    }
+  }
+
+  private parseSearchSong(s: any): MusicSong {
+    return {
       id: String(s.TSID || s.id || ''),
       title: s.title || '',
       artist: Array.isArray(s.artist)
@@ -66,10 +86,10 @@ export class QianqianAdapter extends MusicAdapterBase {
       cover: s.pic || s.albumPic || '',
       duration: parseDuration(s.duration),
       source: 'qianqian',
-    }))
+    }
   }
 
-  async getStreamUrl(songId: string): Promise<string> {
+  async getStreamUrl(songId: string, _quality?: MusicQuality): Promise<string> {
     const data = await this.get<any>(QIANQIAN_TRACKLINK_API, {
       params: this.signedParams({ TSID: songId }),
       headers: { 'User-Agent': UA_PC, 'Referer': QIANQIAN_REFERER },
@@ -82,7 +102,7 @@ export class QianqianAdapter extends MusicAdapterBase {
     throw new Error('无法获取千千音乐播放地址')
   }
 
-  async getLyrics(songId: string): Promise<string> {
+  async getLyrics(songId: string): Promise<LyricData> {
     try {
       const data = await this.get<any>(QIANQIAN_LYRIC_API, {
         params: this.signedParams({ TSID: songId }),
@@ -90,21 +110,22 @@ export class QianqianAdapter extends MusicAdapterBase {
       })
 
       const d = data?.data
-      if (d?.lrcContent) return d.lrcContent
+      if (d?.lrcContent) return { rawLrc: d.lrcContent }
 
       if (Array.isArray(d?.lrclist)) {
-        return d.lrclist.map((item: any) => {
+        const rawLrc = d.lrclist.map((item: any) => {
           const secs = parseFloat(item.time || 0)
           const m = Math.floor(secs / 60)
           const s = Math.floor(secs) % 60
           const ms = Math.floor((secs - Math.floor(secs)) * 100)
           return `[${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}]${item.lineLyric || ''}`
         }).join('\n')
+        return { rawLrc }
       }
-      return ''
+      return { rawLrc: '' }
     }
     catch {
-      return ''
+      return { rawLrc: '' }
     }
   }
 

@@ -1,60 +1,100 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { NInput, NIcon } from 'naive-ui'
-import { SearchOutline } from '@vicons/ionicons5'
-import { getAllMusicPlatforms, getMusicAdapter, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
+import { ref, computed } from 'vue'
+import { NInput, NIcon, NButton, NTag } from 'naive-ui'
+import { SearchOutline, CloseOutline } from '@vicons/ionicons5'
+import {
+  crossSourceSearchPage, useMusicFavoriteStore, useMusicSearchHistoryStore,
+  getMusicAdapter, type MusicSong,
+} from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 
 const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
+const searchHistory = useMusicSearchHistoryStore()
 const keyword = ref('')
 const results = ref<MusicSong[]>([])
 const loading = ref(false)
+const hasMore = ref(false)
+let currentPage = 1
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
-async function doSearch() {
-  const kw = keyword.value.trim()
-  if (!kw) { results.value = []; return }
+// P1-2: 筛选
+const activeSourceFilter = ref<string>('all')
+const hideVip = ref(false)
+const sourceFilters = computed(() => {
+  const sources = new Set(results.value.map(s => s.source))
+  const list = [{ key: 'all', label: '全部', count: results.value.length }]
+  for (const src of sources) {
+    list.push({ key: src, label: getMusicAdapter(src)?.getDisplayName() || src, count: results.value.filter(s => s.source === src).length })
+  }
+  return list
+})
+const filteredResults = computed(() => {
+  let list = results.value
+  if (activeSourceFilter.value !== 'all')
+    list = list.filter(s => s.source === activeSourceFilter.value)
+  if (hideVip.value)
+    list = list.filter(s => !s.vip)
+  return list
+})
+
+async function doSearch(kwOverride?: string) {
+  const kw = (kwOverride ?? keyword.value).trim()
+  if (kwOverride) keyword.value = kwOverride
+  if (!kw) { results.value = []; hasMore.value = false; return }
 
   loading.value = true
+  currentPage = 1
+  activeSourceFilter.value = 'all'
+  hideVip.value = false
   try {
-    const platforms = getAllMusicPlatforms()
-    const all = await Promise.allSettled(
-      platforms.map(async (p) => {
-        try {
-          const adapter = getMusicAdapter(p.source)
-          if (!adapter) return []
-          return await adapter.search(kw)
-        }
-        catch { return [] }
-      }),
-    )
-    const seen = new Set<string>()
-    const merged: MusicSong[] = []
-    for (const r of all) {
-      if (r.status !== 'fulfilled') continue
-      for (const s of r.value) {
-        const key = `${s.source}:${s.id}`
-        if (seen.has(key)) continue
-        seen.add(key)
-        merged.push(s)
-      }
-    }
-    results.value = merged
+    const res = await crossSourceSearchPage(kw, currentPage)
+    results.value = res.songs
+    hasMore.value = !res.isEnd
   }
-  catch { results.value = [] }
+  catch { results.value = []; hasMore.value = false }
+  finally { loading.value = false }
+
+  // P0-1: 记录搜索历史
+  if (results.value.length) searchHistory.add(kw)
+}
+
+async function loadMore() {
+  const kw = keyword.value.trim()
+  if (!kw || loading.value || !hasMore.value) return
+  loading.value = true
+  currentPage++
+  try {
+    const res = await crossSourceSearchPage(kw, currentPage)
+    const seen = new Set(results.value.map(s => `${s.source}:${s.id}`))
+    for (const s of res.songs) {
+      const key = `${s.source}:${s.id}`
+      if (!seen.has(key)) { seen.add(key); results.value.push(s) }
+    }
+    hasMore.value = !res.isEnd
+  }
+  catch { /* 保留已有结果 */ }
   finally { loading.value = false }
 }
 
 function onInput() {
   if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(doSearch, 400)
+  debounceTimer = setTimeout(() => doSearch(), 400)
+}
+
+function searchHistoryItem(kw: string) {
+  keyword.value = kw
+  doSearch(kw)
+}
+
+function removeHistoryItem(kw: string) {
+  searchHistory.remove(kw)
 }
 
 function playSong(song: MusicSong) {
-  player.playSong(song)
+  player.playSong(song, filteredResults.value)
 }
 
 function toggleFavorite(song: MusicSong) {
@@ -83,17 +123,58 @@ function toggleFavorite(song: MusicSong) {
       clearable
       class="search-input"
       @input="onInput"
-      @keyup.enter="doSearch"
+      @keyup.enter="doSearch()"
     >
       <template #prefix><n-icon><SearchOutline /></n-icon></template>
     </n-input>
+
+    <!-- P0-1: 搜索历史 -->
+    <div v-if="!results.length && searchHistory.history.length" class="search-history">
+      <span class="history-label">搜索历史</span>
+      <div class="history-tags">
+        <n-tag
+          v-for="kw in searchHistory.history"
+          :key="kw"
+          size="small"
+          round
+          checkable
+          class="history-tag"
+          @click="searchHistoryItem(kw)"
+        >
+          {{ kw }}
+          <n-icon size="12" class="history-close" @click.stop="removeHistoryItem(kw)"><CloseOutline /></n-icon>
+        </n-tag>
+      </div>
+    </div>
+
+    <!-- P1-2: 筛选 chip -->
+    <div v-if="results.length" class="filter-bar">
+      <div class="source-filters">
+        <button
+          v-for="f in sourceFilters"
+          :key="f.key"
+          class="filter-chip"
+          :class="{ active: activeSourceFilter === f.key }"
+          @click="activeSourceFilter = f.key"
+        >{{ f.label }} <span class="filter-count">{{ f.count }}</span></button>
+      </div>
+      <button class="filter-chip" :class="{ active: hideVip }" @click="hideVip = !hideVip">
+        隐藏 VIP
+      </button>
+    </div>
+
     <MusicSongList
-      :songs="results"
+      :songs="filteredResults"
       :loading="loading"
       :empty-text="keyword.trim() ? '未找到结果' : '输入关键词开始搜索'"
       @play="playSong"
       @toggle-favorite="toggleFavorite"
     />
+    <div v-if="hasMore && results.length" class="load-more-row">
+      <n-button :loading="loading" @click="loadMore" secondary>
+        加载更多
+      </n-button>
+    </div>
   </div>
 </template>
 
@@ -153,5 +234,27 @@ function toggleFavorite(song: MusicSong) {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.search-input { max-width: 640px; margin-bottom: 20px; }
+.search-input { max-width: 640px; margin-bottom: 16px; }
+
+/* 搜索历史 */
+.search-history { max-width: 640px; margin-bottom: 20px; }
+.history-label { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; display: block; }
+.history-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.history-tag { cursor: pointer; }
+.history-close { margin-left: 4px; opacity: 0.4; transition: opacity 0.12s; }
+.history-close:hover { opacity: 1; }
+
+/* 筛选 chip */
+.filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.source-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.filter-chip {
+  background: none; border: 1px solid var(--border); cursor: pointer;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px;
+  color: var(--text-muted); transition: all 0.12s; white-space: nowrap;
+}
+.filter-chip:hover { border-color: var(--border-hover); color: var(--text-primary); }
+.filter-chip.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+.filter-count { opacity: 0.6; font-variant-numeric: tabular-nums; }
+
+.load-more-row { display: flex; justify-content: center; padding: 20px 0; }
 </style>

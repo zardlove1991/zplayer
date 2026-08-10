@@ -1,6 +1,7 @@
 import CryptoJS from 'crypto-js'
 import { useHttpClient } from '@zplayer/shared/core'
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
+import type { MusicQuality, LyricData, SearchResult } from './types'
 import { UA_PC } from './types'
 
 const QQ_SEARCH_REFERER = 'http://m.y.qq.com'
@@ -63,7 +64,38 @@ export class QqAdapter implements IMusicAdapter {
     const songs = data?.data?.song?.list
     if (!Array.isArray(songs)) return []
 
-    return songs.map((s: any) => ({
+    return songs.map((s: any) => this.parseSearchSong(s))
+  }
+
+  async searchPage(keyword: string, page: number): Promise<SearchResult> {
+    const n = 30
+    const data = await this.request<any>(QQ_SEARCH_API, {
+      data: {
+        w: keyword,
+        format: 'json',
+        p: page,
+        n,
+        cr: 1,
+        g_tk: 5381,
+        t: 0,
+      },
+      header: {
+        'User-Agent': UA_PC,
+        'Referer': QQ_SEARCH_REFERER,
+      },
+    })
+
+    const songs = data?.data?.song?.list
+    if (!Array.isArray(songs)) return { songs: [], isEnd: true }
+    const total = Number(data?.data?.song?.total_song_num || data?.data?.song?.total || 0)
+    return {
+      songs: songs.map((s: any) => this.parseSearchSong(s)),
+      isEnd: total > 0 ? page * n >= total : songs.length < n,
+    }
+  }
+
+  private parseSearchSong(s: any): MusicSong {
+    return {
       id: s.songmid || String(s.songid),
       title: s.songname || '',
       artist: s.singer?.map((a: any) => a.name).join(',') || '',
@@ -74,17 +106,22 @@ export class QqAdapter implements IMusicAdapter {
       duration: Math.floor(s.interval || 0),
       source: 'qq',
       vip: s.pay?.paypayplay === 1 || s.pay?.payplay === 1,
-    }))
+    }
   }
 
-  async getStreamUrl(songId: string): Promise<string> {
+  /** 用户音质 → QQ 音乐文件名前缀 */
+  private static readonly QUALITY_PREFIX: Record<MusicQuality, Array<{ prefix: string, ext: string }>> = {
+    low: [{ prefix: 'C400', ext: 'm4a' }, { prefix: 'M500', ext: 'mp3' }],
+    standard: [{ prefix: 'M500', ext: 'mp3' }, { prefix: 'M800', ext: 'mp3' }],
+    high: [{ prefix: 'RS01', ext: 'flac' }, { prefix: 'M800', ext: 'mp3' }],
+    super: [{ prefix: 'RS01', ext: 'flac' }, { prefix: 'M800', ext: 'mp3' }],
+  }
+
+  async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
     const songmid = songId
     const guid = String(Math.floor(Math.random() * 9000000000) + 1000000000)
 
-    const qualityChain = [
-      { prefix: 'M800', ext: 'mp3' },
-      { prefix: 'M500', ext: 'mp3' },
-    ]
+    const qualityChain = QqAdapter.QUALITY_PREFIX[quality]
 
     const filenames: string[] = []
     const songmids: string[] = []
@@ -147,7 +184,7 @@ export class QqAdapter implements IMusicAdapter {
     throw new Error('无法获取QQ音乐播放地址，该歌曲可能需要 VIP 或受版权保护')
   }
 
-  async getLyrics(songId: string): Promise<string> {
+  async getLyrics(songId: string): Promise<LyricData> {
     try {
       const data = await this.request<any>(QQ_LYRIC_API, {
         data: {
@@ -167,11 +204,12 @@ export class QqAdapter implements IMusicAdapter {
       })
 
       const lyricBase64 = data?.lyric
-      if (!lyricBase64) return ''
-      return base64Decode(lyricBase64)
+      const rawLrc = lyricBase64 ? base64Decode(lyricBase64) : ''
+      const translation = data?.trans ? base64Decode(data.trans) : undefined
+      return { rawLrc, translation: translation || undefined }
     }
     catch {
-      return ''
+      return { rawLrc: '' }
     }
   }
 
@@ -393,6 +431,48 @@ export class QqAdapter implements IMusicAdapter {
     }
     catch {
       return { songs: [] }
+    }
+  }
+
+  /**
+   * QQ 专辑歌曲：id 是 album mid（midmid）。
+   * 端点：musicu.fcg album.song.GetData，按 albummid 拉取专辑内歌曲。
+   */
+  async getAlbumSongs(id: string, limit = 100): Promise<MusicSong[]> {
+    try {
+      const data = await this.request<any>(QQ_MUSICU_API, {
+        method: 'POST',
+        data: JSON.stringify({
+          comm: { ct: 19, cv: 1859, uin: '0' },
+          req: {
+            module: 'music.musichallAlbum.AlbumSongList',
+            method: 'GetSongList',
+            param: { albumMid: id, songBegin: 0, songNum: limit, order: 2 },
+          },
+        }),
+        header: {
+          'User-Agent': UA_PC,
+          'Referer': QQ_REFERER,
+          'Content-Type': 'application/json',
+        },
+      })
+
+      const list = data?.req?.data?.songList || data?.req?.data?.songlist || []
+      return list.slice(0, limit).map((s: any) => ({
+        id: s.mid || s.songmid || String(s.id || ''),
+        title: s.title || s.songname || '',
+        artist: s.singer?.map((a: any) => a.name).join(',') || '',
+        album: s.album?.name || '',
+        cover: s.album?.mid
+          ? 'https://y.gtimg.cn/music/photo_new/T002R300x300M000' + s.album.mid + '.jpg'
+          : '',
+        duration: Math.floor(s.interval || 0),
+        source: 'qq',
+        vip: s.pay?.payplay === 1,
+      }))
+    }
+    catch {
+      return []
     }
   }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon, NButton, NSlider, NPopover, NSelect } from 'naive-ui'
 import {
@@ -7,18 +7,75 @@ import {
   ShuffleOutline, RepeatOutline, ListOutline,
   VolumeHighOutline, VolumeMuteOutline, ChevronUpOutline,
   StopOutline, HeadsetOutline, CloseOutline,
+  List as QueueIcon, MoonOutline,
+  DesktopOutline,
 } from '@vicons/ionicons5'
-import { useMusicStore, PLAY_MODE_LABEL, type PlayMode } from '@zplayer/shared/music'
+import { useMusicStore, PLAY_MODE_LABEL, QUALITY_LABEL, type PlayMode, type MusicQuality } from '@zplayer/shared/music'
 import { useNovelTtsGlobal, type NovelTtsEngineName } from '@zplayer/shared/novel'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useMusicShortcuts } from '@/composables/useMusicShortcuts'
+import { useMusicRate } from '@/composables/useMusicRate'
 
 const musicStore = useMusicStore()
 const player = useMusicPlayer()
 const router = useRouter()
 
+// P0-4: 键盘快捷键（全局，一次注册）
+useMusicShortcuts(() => player)
+
 const emit = defineEmits<{ expand: [] }>()
 
+// P0-1: 播放倍速
+const { rateLabel, cycleMusicRate } = useMusicRate()
+
+// P0-2: 播放队列
+const showQueue = ref(false)
+function playFromQueue(idx: number) {
+  const song = musicStore.playlist[idx]
+  if (song) player.playSong(song, musicStore.playlist)
+}
+
+// P1-1: 桌面歌词窗口
+const desktopLyricOn = ref(false)
+async function toggleDesktopLyric() {
+  const api = (window as any).electronAPI
+  if (!api?.invoke) return
+  desktopLyricOn.value = await api.invoke('lyric-window:toggle')
+  player.desktopLyric?.syncVisibility?.()
+}
+
+// P0-5: 睡眠定时器
+const sleepRemaining = ref(0)
+let sleepTimer: ReturnType<typeof setInterval> | null = null
+const SLEEP_OPTIONS = [0, 15, 30, 45, 60, -1]
+const sleepLabel = computed(() => {
+  if (sleepRemaining.value === -1) return '本曲后'
+  if (sleepRemaining.value > 0) return sleepRemaining.value + 'min'
+  return ''
+})
+function setSleepTimer(minutes: number) {
+  if (sleepTimer) { clearInterval(sleepTimer); sleepTimer = null }
+  sleepRemaining.value = minutes
+  // P0-5: "播完本曲"模式 → 通过 player composable 的 flag 让 handleEnded 拦截
+  player.setSleepAfterCurrent(minutes === -1)
+  if (minutes > 0) {
+    sleepTimer = setInterval(() => {
+      sleepRemaining.value--
+      if (sleepRemaining.value <= 0) {
+        player.engine.stop()
+        musicStore.setPlaying(false)
+        if (sleepTimer) { clearInterval(sleepTimer); sleepTimer = null }
+      }
+    }, 60000)
+  }
+}
+
 // ── 音乐模式 ──
+const qualityOptions = Object.entries(QUALITY_LABEL).map(([value, label]) => ({ value, label }))
+const qualityValue = computed({
+  get: () => musicStore.preferredQuality,
+  set: (v: MusicQuality) => musicStore.setPreferredQuality(v),
+})
 const hasCurrent = computed(() => !!musicStore.currentSong)
 const isPlaying = computed(() => musicStore.playing)
 const currentName = computed(() => musicStore.currentSong?.title || '')
@@ -231,6 +288,56 @@ function jumpToReader() {
       </div>
 
       <div class="fp-right">
+        <n-select
+          v-model:value="qualityValue"
+          :options="qualityOptions"
+          size="tiny"
+          class="fp-quality"
+          :title="'音质'"
+        />
+        <button class="fp-rate-btn" :class="{ active: player.engine.playbackRate.value !== 1 }" @click="cycleMusicRate" title="播放倍速">
+          {{ rateLabel }}
+        </button>
+        <n-popover trigger="click" placement="top">
+          <template #trigger>
+            <n-button quaternary circle size="small" :class="{ 'fp-active': sleepRemaining !== 0 }" :title="'睡眠定时器'">
+              <template #icon><n-icon size="16"><MoonOutline /></n-icon></template>
+            </n-button>
+          </template>
+          <div class="sleep-menu">
+            <div class="sleep-menu-title">睡眠定时器{{ sleepLabel ? ' · ' + sleepLabel : '' }}</div>
+            <button v-for="opt in SLEEP_OPTIONS" :key="opt" class="sleep-opt" :class="{ active: sleepRemaining === opt }" @click="setSleepTimer(opt)">
+              {{ opt === 0 ? '关闭' : opt === -1 ? '播完本曲' : opt + ' 分钟' }}
+            </button>
+          </div>
+        </n-popover>
+        <n-popover trigger="click" placement="top" :width="320" v-model:show="showQueue">
+        <n-button quaternary circle size="small" :class="{ 'fp-active': desktopLyricOn }" @click="toggleDesktopLyric" title="桌面歌词">
+          <template #icon><n-icon size="16"><DesktopOutline /></n-icon></template>
+        </n-button>
+        <template #trigger>
+            <n-button quaternary circle size="small" :title="'播放队列 · ' + musicStore.playlist.length + ' 首'">
+              <template #icon><n-icon size="16"><QueueIcon /></n-icon></template>
+            </n-button>
+          </template>
+          <div class="queue-panel">
+            <div class="queue-header">播放队列 · {{ musicStore.playlist.length }} 首</div>
+            <div class="queue-list">
+              <div
+                v-for="(song, idx) in musicStore.playlist"
+                :key="`${song.source}:${song.id}`"
+                class="queue-item"
+                :class="{ active: song.id === musicStore.currentSong?.id && song.source === musicStore.currentSong?.source }"
+                @click="playFromQueue(idx)"
+              >
+                <span class="queue-idx">{{ idx + 1 }}</span>
+                <span class="queue-title">{{ song.title }}</span>
+                <span class="queue-artist">{{ song.artist }}</span>
+              </div>
+              <div v-if="!musicStore.playlist.length" class="queue-empty">队列为空</div>
+            </div>
+          </div>
+        </n-popover>
         <n-popover trigger="click" placement="top">
           <template #trigger>
             <n-button quaternary circle size="small">
@@ -276,6 +383,46 @@ function jumpToReader() {
 .fp-progress { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .fp-time { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 38px; }
 .fp-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.fp-quality { width: 68px; }
+.fp-rate-btn {
+  background: none; border: none; cursor: pointer;
+  font-size: 11px; font-variant-numeric: tabular-nums;
+  color: var(--text-muted); padding: 2px 6px; border-radius: 4px;
+  transition: color 0.14s, background 0.14s; white-space: nowrap;
+  min-width: 30px;
+}
+.fp-rate-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.fp-rate-btn.active { color: var(--accent); font-weight: 600; }
+.fp-active :deep(.n-icon) { color: var(--accent); }
+
+/* 队列面板 */
+.queue-panel { max-height: 360px; display: flex; flex-direction: column; }
+.queue-header { font-size: 13px; font-weight: 600; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.queue-list { overflow-y: auto; }
+.queue-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: 6px; cursor: pointer;
+  transition: background 0.12s;
+}
+.queue-item:hover { background: var(--bg-hover); }
+.queue-item.active { background: var(--accent-bg); }
+.queue-item.active .queue-title { color: var(--accent); }
+.queue-idx { width: 22px; text-align: center; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.queue-title { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue-artist { font-size: 11px; color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
+.queue-empty { padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px; }
+
+/* 睡眠定时器菜单 */
+.sleep-menu { display: flex; flex-direction: column; gap: 2px; min-width: 140px; }
+.sleep-menu-title { font-size: 12px; font-weight: 600; color: var(--text-muted); padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
+.sleep-opt {
+  background: none; border: none; cursor: pointer;
+  text-align: left; padding: 6px 10px; border-radius: 6px;
+  font-size: 13px; color: var(--text-primary);
+  transition: background 0.12s;
+}
+.sleep-opt:hover { background: var(--bg-hover); }
+.sleep-opt.active { color: var(--accent); font-weight: 600; }
 
 /* ── 听书模式 ── */
 .fp-progress--tts { flex: 1; min-width: 120px; max-width: 340px; justify-content: center; }

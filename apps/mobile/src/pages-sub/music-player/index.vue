@@ -11,8 +11,63 @@ definePage({
   },
 })
 
-const { musicStore, togglePlay, playSong, seekTo, cyclePlayMode, refreshLyrics } = useMusic()
+const { musicStore, togglePlay, playSong, seekTo, cyclePlayMode, refreshLyrics, cycleMusicRate, getMusicRate, setSleepTimer, getSleepState } = useMusic()
 const { statusBarHeight } = useStatusBar()
+
+// 播放倍速标签
+const rateLabel = computed(() => {
+  const r = getMusicRate()
+  return String(r).replace(/\.?0+$/, '') + 'x'
+})
+
+// 睡眠定时器
+const sleepOpts = [0, 15, 30, 45, 60, -1]
+const sleepLabel = computed(() => {
+  const s = getSleepState()
+  if (s.mode === 'after-song') return '本曲后'
+  if (s.mode === 'timer') return s.remaining + 'min'
+  return ''
+})
+function onSleepTap() {
+  uni.showActionSheet({
+    itemList: sleepOpts
+      .filter(o => o !== 0)
+      .map(o => o === -1 ? '播完本曲' : `${o} 分钟`),
+    success: (r) => {
+      const opt = sleepOpts.filter(o => o !== 0)[r.tapIndex]
+      setSleepTimer(opt)
+    },
+  })
+}
+function onSleepLongPress() {
+  setSleepTimer(0)
+  uni.showToast({ title: '已取消', icon: 'none' })
+}
+
+// ── 歌词翻译：解析翻译 LRC，按时间戳匹配 ──
+const translationLines = computed(() => parseLyrics(musicStore.lyricTranslation))
+const hasTranslation = computed(() => translationLines.value.length > 0)
+const translationMap = computed(() => {
+  const m = new Map<number, string>()
+  for (const line of translationLines.value) {
+    m.set(Math.round(line.time), line.text)
+  }
+  return m
+})
+function getTranslation(time: number): string | undefined {
+  const exact = translationMap.value.get(Math.round(time))
+  if (exact) return exact
+  // 容差 1 秒：翻译时间轴可能和原版有微小偏差
+  for (const line of translationLines.value) {
+    if (Math.abs(line.time - time) <= 1) return line.text
+  }
+  return undefined
+}
+
+// ── 歌词字号：CSS 变量驱动 ──
+const lyricFsStyle = computed(() => ({
+  '--lyric-fs': musicStore.lyricFontSize + 'px',
+}))
 
 const swiperCurrent = shallowRef(0)
 
@@ -51,7 +106,7 @@ function onRetryLyrics() {
   refreshLyrics(true)
 }
 
-const activeLyricIdx = computed(() => findActiveLyricIndex(parsedLyrics.value, musicStore.currentTime))
+const activeLyricIdx = computed(() => findActiveLyricIndex(parsedLyrics.value, musicStore.currentTime + musicStore.lyricOffset))
 
 const activeLyricId = computed(() => activeLyricIdx.value < 0 ? '' : `lyric-${activeLyricIdx.value}`)
 
@@ -96,20 +151,20 @@ function goBack() {
 </script>
 
 <template>
-  <view class="player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
-    <!-- Header -->
-    <view class="player-header">
-      <view class="back-btn" @tap="goBack">
-        <wd-icon name="arrow-down" size="22px" color="var(--zy-text)" />
-      </view>
-      <view class="header-center">
-        <text class="header-title">{{ musicStore.currentSong?.title || '未播放' }}</text>
-        <text class="header-artist">{{ musicStore.currentSong?.artist || '' }}</text>
-      </view>
-      <view class="mode-btn" @tap="cyclePlayMode">
-        <wd-icon :name="playModeIcon" size="22px" color="var(--zy-text)" />
-      </view>
-    </view>
+  <view class="player-page" :style="[lyricFsStyle, { paddingTop: `${statusBarHeight}px` }]">
+   <!-- Header -->
+   <view class="player-header">
+     <view class="back-btn" @tap="goBack">
+       <wd-icon name="arrow-down" size="22px" color="var(--zy-text)" />
+     </view>
+     <view class="header-center">
+       <text class="header-title">{{ musicStore.currentSong?.title || '未播放' }}</text>
+       <text class="header-artist">{{ musicStore.currentSong?.artist || '' }}</text>
+     </view>
+     <view class="mode-btn" @tap="cyclePlayMode">
+       <wd-icon :name="playModeIcon" size="22px" color="var(--zy-text)" />
+     </view>
+   </view>
 
     <!-- Swipeable area: cover / lyrics -->
     <swiper
@@ -154,21 +209,37 @@ function goBack() {
             :id="`lyric-${idx}`"
             class="lyric-line"
             :class="{ active: idx === activeLyricIdx }"
-            @tap="onLyricTap(idx)"
-          >
-            <text class="lyric-text">{{ line.text }}</text>
-          </view>
+           @tap="onLyricTap(idx)"
+         >
+           <text class="lyric-text">{{ line.text }}</text>
+            <text v-if="hasTranslation && getTranslation(line.time)" class="lyric-translation">{{ getTranslation(line.time) }}</text>
+         </view>
           <view class="lyrics-pad-bottom" />
         </scroll-view>
       </swiper-item>
     </swiper>
 
-    <!-- Swipe hint -->
-    <view class="swipe-hint">
-      <text class="swipe-hint-text">{{ swipeHintText }}</text>
+   <!-- Swipe hint -->
+   <view class="swipe-hint">
+     <text class="swipe-hint-text">{{ swipeHintText }}</text>
+   </view>
+
+    <!-- Lyric controls (font size + time offset, only on lyrics view) -->
+    <view v-if="swiperCurrent === 1" class="lyric-controls">
+      <view class="lyric-ctrl-group">
+        <text class="lyric-ctrl-label">字号</text>
+        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)"><text class="lyric-ctrl-btn-text">A-</text></view>
+        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize + 1)"><text class="lyric-ctrl-btn-text">A+</text></view>
+      </view>
+      <view class="lyric-ctrl-group">
+        <text class="lyric-ctrl-label">偏移</text>
+        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)"><text class="lyric-ctrl-btn-text">-</text></view>
+        <text class="lyric-offset-val" :class="{ show: musicStore.lyricOffset !== 0 }">{{ musicStore.lyricOffset > 0 ? '+' : '' }}{{ musicStore.lyricOffset }}s</text>
+        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset + 0.5)"><text class="lyric-ctrl-btn-text">+</text></view>
+      </view>
     </view>
 
-    <!-- Progress -->
+   <!-- Progress -->
     <view class="progress-area">
       <text class="time-label">{{ formatTime(musicStore.currentTime) }}</text>
       <slider
@@ -184,8 +255,11 @@ function goBack() {
       <text class="time-label">{{ formatTime(musicStore.duration) }}</text>
     </view>
 
-    <!-- Controls -->
-    <view class="controls-area">
+   <!-- Controls -->
+   <view class="controls-area">
+      <view class="ctrl-side-btn" @tap="cycleMusicRate">
+        <text class="ctrl-side-text" :class="{ active: getMusicRate() !== 1 }">{{ rateLabel }}</text>
+      </view>
       <view class="ctrl-btn" @tap="playPrev">
         <wd-icon name="previous" size="26px" color="var(--zy-text)" />
       </view>
@@ -195,7 +269,10 @@ function goBack() {
       <view class="ctrl-btn" @tap="playNext">
         <wd-icon name="next" size="26px" color="var(--zy-text)" />
       </view>
-    </view>
+      <view class="ctrl-side-btn" @tap="onSleepTap" @longpress="onSleepLongPress">
+        <text class="ctrl-side-text" :class="{ active: sleepLabel }">{{ sleepLabel || '定时' }}</text>
+      </view>
+   </view>
   </view>
 </template>
 
@@ -472,15 +549,72 @@ function goBack() {
 }
 
 .lyric-text {
-  font-size: 28rpx;
+  font-size: calc(var(--lyric-fs, 16px) * 1.75);
   color: var(--zy-text);
   line-height: 1.6;
 }
 
+.lyric-translation {
+  display: block;
+  font-size: calc(var(--lyric-fs, 16px) * 1.25);
+  color: var(--zy-text-secondary);
+  margin-top: 6rpx;
+  opacity: 0.85;
+}
+
 .lyric-line.active .lyric-text {
   color: var(--zy-accent);
-  font-size: 32rpx;
+  font-size: calc(var(--lyric-fs, 16px) * 2);
   font-weight: 600;
+}
+
+.lyric-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32rpx;
+  padding: 4rpx 32rpx;
+}
+
+.lyric-ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.lyric-ctrl-label {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  margin-right: 4rpx;
+}
+
+.lyric-ctrl-btn {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 50%;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  &:active { opacity: 0.6; }
+}
+
+.lyric-ctrl-btn-text {
+  font-size: 22rpx;
+  color: var(--zy-text);
+}
+
+.lyric-offset-val {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  min-width: 60rpx;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.2s;
+
+  &.show { opacity: 1; }
 }
 
 .swipe-hint {
@@ -527,6 +661,25 @@ function goBack() {
   align-items: center;
   justify-content: center;
   margin: 0 32rpx;
+}
+
+.ctrl-side-btn {
+  width: 72rpx;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ctrl-side-text {
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
+  font-variant-numeric: tabular-nums;
+
+  &.active {
+    color: var(--zy-accent);
+    font-weight: 600;
+  }
 }
 
 .play-main {

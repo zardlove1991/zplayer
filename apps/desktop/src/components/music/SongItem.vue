@@ -3,8 +3,12 @@ import { computed, ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
 import { NButton, NIcon, NTag, NDropdown, NModal, NInput } from 'naive-ui'
 import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline, AddCircleOutline, TrashOutline } from '@vicons/ionicons5'
+import { DownloadOutline, CheckmarkCircle, CloudDownloadOutline, CloseCircle } from '@vicons/ionicons5'
 import { useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useMusicDownloadStore } from '@/stores/music-download'
+import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
+import { useMusicStore } from '@zplayer/shared/music'
 import { showToast } from '@/uni-shim/ui'
 
 const props = withDefaults(defineProps<{
@@ -30,6 +34,8 @@ const emit = defineEmits<{
 }>()
 
 const playlistStore = useMusicPlaylistStore()
+const downloadStore = useMusicDownloadStore()
+const musicStore = useMusicStore()
 
 const showCreate = ref(false)
 const newName = ref('')
@@ -45,6 +51,24 @@ const playlistOptions = computed<PlaylistOption[]>(() => {
   options.push({ label: '＋ 新建歌单并加入', key: '__new__' })
   return options
 })
+
+const isDownloaded = computed(() => downloadStore.isDownloaded(props.song))
+const activeDownload = computed(() => downloadStore.getActive(props.song))
+const downloadProgress = computed(() => {
+  const a = activeDownload.value
+  if (!a) return 0
+  return Math.round(a.progress * 100)
+})
+
+async function handleDownload() {
+  if (props.song.isCollection) return
+  await downloadSong(props.song, musicStore.preferredQuality)
+}
+
+async function handleRemoveDownload() {
+  await removeDownloadedSong(props.song)
+  showToast({ title: '已删除本地文件', icon: 'info' })
+}
 
 function fmtDuration(s: number): string {
   if (!s || s <= 0) return '--:--'
@@ -141,6 +165,38 @@ function createAndAdd() {
       >
         <template #icon><n-icon><TrashOutline /></n-icon></template>
       </n-button>
+      <template v-if="!song.isCollection">
+        <span v-if="activeDownload && activeDownload.status === 'downloading'" class="si-download-progress" :title="`下载中 ${downloadProgress}%`">
+          {{ downloadProgress }}%
+        </span>
+        <n-button
+          v-else-if="activeDownload && activeDownload.status === 'failed'"
+          quaternary circle size="small"
+          @click="handleDownload"
+          title="下载失败，点击重试"
+          aria-label="重试下载"
+        >
+          <template #icon><n-icon color="var(--danger)"><CloudDownloadOutline /></n-icon></template>
+        </n-button>
+        <n-button
+          v-else-if="!isDownloaded"
+          quaternary circle size="small"
+          @click="handleDownload"
+          title="下载"
+          aria-label="下载"
+        >
+          <template #icon><n-icon><DownloadOutline /></n-icon></template>
+        </n-button>
+        <n-button
+          v-else
+          quaternary circle size="small"
+          @click="handleRemoveDownload"
+          title="已下载，点击删除本地文件"
+          aria-label="删除下载"
+        >
+          <template #icon><n-icon color="var(--accent)"><CheckmarkCircle /></n-icon></template>
+        </n-button>
+      </template>
     </div>
 
     <n-modal v-model:show="showCreate" :mask-closable="true" preset="dialog" title="新建歌单并加入" positive-text="创建并加入" negative-text="取消" @positive-click="createAndAdd" @negative-click="showCreate = false">
@@ -215,6 +271,13 @@ function createAndAdd() {
 .si-album { min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .si-duration { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
 .si-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.si-download-progress {
+  font-size: 11px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  min-width: 36px;
+  text-align: center;
+}
 
 .create-playlist-form { margin-top: 4px; }
 .create-playlist-hint {

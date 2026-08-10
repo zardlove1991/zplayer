@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import { computed, watch, ref, onMounted, onUnmounted } from 'vue'
-import { NIcon, NButton } from 'naive-ui'
+import { NIcon, NButton, NModal, NInput } from 'naive-ui'
 import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
-  Heart, HeartOutline, ChevronDownOutline,
+  Heart, HeartOutline, ChevronDownOutline, DownloadOutline, CheckmarkCircle, CloudDownloadOutline,
 } from '@vicons/ionicons5'
-import { useMusicStore, useMusicFavoriteStore, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, type PlayMode, type LyricLine } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
+import { NSelect } from 'naive-ui'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useMusicRate } from '@/composables/useMusicRate'
+import { useMusicDownloadStore } from '@/stores/music-download'
+import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
+import { showToast } from '@/uni-shim/ui'
 
 const show = defineModel<boolean>('show', { default: false })
 const musicStore = useMusicStore()
 const favoriteStore = useMusicFavoriteStore()
 const player = useMusicPlayer()
+const downloadStore = useMusicDownloadStore()
 
 const lyricsRef = ref<HTMLElement | null>(null)
 const progressRef = ref<HTMLElement | null>(null)
@@ -27,9 +33,72 @@ const isFav = computed(() => {
   return s ? favoriteStore.isFavorite(s.id, s.source) : false
 })
 const lyrics = computed<LyricLine[]>(() => parseLyrics(musicStore.lyricText))
-const activeIdx = computed(() => findActiveLyricIndex(lyrics.value, musicStore.currentTime))
+const translationLines = computed<LyricLine[]>(() => parseLyrics(musicStore.lyricTranslation))
+const hasTranslation = computed(() => translationLines.value.length > 0)
+
+/** 按时间戳查找翻译：歌词时间 + 1.5s 窗口内匹配翻译行 */
+const translationMap = computed<Map<number, string>>(() => {
+  const map = new Map<number, string>()
+  for (const line of translationLines.value) {
+    map.set(Math.round(line.time), line.text)
+  }
+  return map
+})
+
+function getTranslation(time: number): string {
+  // 精确匹配 ±0.5s 窗口
+  for (let dt = 0; dt <= 500; dt += 100) {
+    const t1 = Math.round((time + dt / 1000) * 10) / 10
+    const exact = translationMap.value.get(Math.round(t1))
+    if (exact) return exact
+  }
+  // 退化为最近的前一条翻译
+  let best = ''
+  let bestTime = -1
+  for (const line of translationLines.value) {
+    if (line.time <= time + 0.5 && line.time > bestTime) {
+      bestTime = line.time
+      best = line.text
+    }
+  }
+  return best
+}
+const activeIdx = computed(() => findActiveLyricIndex(lyrics.value, musicStore.currentTime + musicStore.lyricOffset))
 const coverSrc = computed(() => musicStore.currentSong?.cover || '')
 const hasSong = computed(() => !!musicStore.currentSong)
+
+// 下载状态
+const currentDownload = computed(() => {
+  const song = musicStore.currentSong
+  if (!song) return null
+  return downloadStore.getActive(song) || null
+})
+const isCurrentDownloaded = computed(() => {
+  const song = musicStore.currentSong
+  if (!song) return false
+  return downloadStore.isDownloaded(song)
+})
+const downloadProgress = computed(() => {
+  const a = currentDownload.value
+  if (!a) return 0
+  return Math.round(a.progress * 100)
+})
+
+async function handleDownloadCurrent() {
+  const song = musicStore.currentSong
+  if (!song) return
+  await downloadSong(song, musicStore.preferredQuality)
+}
+
+async function handleRemoveDownloadCurrent() {
+  const song = musicStore.currentSong
+  if (!song) return
+  await removeDownloadedSong(song)
+  showToast({ title: '已删除本地文件', icon: 'info' })
+}
+
+// 播放倍速
+const { rateLabel, cycleMusicRate } = useMusicRate()
 
 const modeIcon = computed(() => {
   const m: Record<PlayMode, any> = { sequence: ListOutline, 'repeat-one': RepeatOutline, shuffle: ShuffleOutline }
@@ -38,6 +107,74 @@ const modeIcon = computed(() => {
 const progressPct = computed(() =>
   musicStore.duration ? (musicStore.currentTime / musicStore.duration) * 100 : 0,
 )
+
+// ── 歌词手动搜索 ──
+const showLyricSearch = ref(false)
+const lyricSearchKeyword = ref('')
+const lyricSearchResults = ref<Array<{ source: string, song: MusicSong, loading: boolean }>>([])
+const lyricSearching = ref(false)
+
+function openLyricSearch() {
+  if (!musicStore.currentSong) return
+  // 预填当前歌名 + 歌手
+  const song = musicStore.currentSong
+  const artist = (song.artist || '').split(/[,/，、&]/)[0].trim()
+  lyricSearchKeyword.value = artist ? `${song.title} ${artist}` : song.title
+  lyricSearchResults.value = []
+  showLyricSearch.value = true
+  doLyricSearch()
+}
+
+async function doLyricSearch() {
+  const kw = lyricSearchKeyword.value.trim()
+  if (!kw) { lyricSearchResults.value = []; return }
+  lyricSearching.value = true
+  try {
+    const adapters = LYRIC_FALLBACK_PRIORITY
+      .map(src => getMusicAdapter(src))
+      .filter((ad): ad is NonNullable<typeof ad> => !!ad)
+    const results: Array<{ source: string, song: MusicSong, loading: boolean }> = []
+    for (const ad of adapters) {
+      try {
+        const songs = await ad.search(kw)
+        for (const s of songs.slice(0, 3))
+          results.push({ source: ad.source, song: s, loading: false })
+      } catch {}
+    }
+    lyricSearchResults.value = results
+  } catch {
+    lyricSearchResults.value = []
+  } finally {
+    lyricSearching.value = false
+  }
+}
+
+async function applyLyricFromSource(item: { source: string, song: MusicSong, loading: boolean }) {
+  const ad = getMusicAdapter(item.source)
+  if (!ad) return
+  item.loading = true
+  try {
+    const lyric = await ad.getLyrics(item.song.id)
+    if (lyric.rawLrc) {
+      musicStore.setLyric(lyric.rawLrc, lyric.translation)
+      showLyricSearch.value = false
+    }
+  } catch {}
+  finally { item.loading = false }
+}
+
+let _lyricDebounce: ReturnType<typeof setTimeout> | null = null
+function onLyricSearchInput() {
+  if (_lyricDebounce) clearTimeout(_lyricDebounce)
+  _lyricDebounce = setTimeout(doLyricSearch, 500)
+}
+
+// ── 音质选择 ──
+const qualityOptions = Object.entries(QUALITY_LABEL).map(([value, label]) => ({ value, label }))
+const qualityValue = computed({
+  get: () => musicStore.preferredQuality,
+  set: (v: MusicQuality) => musicStore.setPreferredQuality(v),
+})
 
 // ── 歌词空态手动重试（多源兜底后仍无歌词时点击再试）──
 function retryLyrics() {
@@ -142,7 +279,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <Teleport to="body">
     <Transition name="room">
-      <div v-if="show" class="room">
+      <div v-if="show" class="room" :style="{ '--lyric-fs': musicStore.lyricFontSize + 'px' }">
         <!-- 深空背景 + 缓慢呼吸光 -->
         <div class="room-sky" />
         <div
@@ -155,7 +292,55 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <button class="room-back" @click="show = false" aria-label="关闭">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
-          <span class="room-source" v-if="hasSong">{{ musicStore.currentSong?.source?.toUpperCase() }}</span>
+          <div class="room-top-mid" v-if="hasSong">
+            <n-select
+              v-model:value="qualityValue"
+              :options="qualityOptions"
+              size="tiny"
+              class="room-quality-select"
+              :title="'音质'"
+            />
+            <span class="room-source">{{ musicStore.currentSong?.source?.toUpperCase() }}</span>
+            <button
+              class="room-rate-btn"
+              :class="{ active: player.engine.playbackRate.value !== 1 }"
+              @click="cycleMusicRate"
+              title="播放倍速"
+            >{{ rateLabel }}</button>
+            <button
+              v-if="currentDownload && currentDownload.status === 'downloading'"
+              class="room-download-btn downloading"
+              :title="`下载中 ${downloadProgress}%`"
+            >{{ downloadProgress }}%</button>
+            <button
+              v-else-if="currentDownload && currentDownload.status === 'failed'"
+              class="room-download-btn failed"
+              @click="handleDownloadCurrent"
+              title="下载失败，点击重试"
+            ><n-icon size="16"><CloudDownloadOutline /></n-icon></button>
+            <button
+              v-else-if="!isCurrentDownloaded"
+              class="room-download-btn"
+              @click="handleDownloadCurrent"
+              title="下载"
+            ><n-icon size="16"><DownloadOutline /></n-icon></button>
+            <button
+              v-else
+              class="room-download-btn done"
+              @click="handleRemoveDownloadCurrent"
+              title="已下载，点击删除本地文件"
+           ><n-icon size="16"><CheckmarkCircle /></n-icon></button>
+            <!-- 歌词字号 -->
+            <span class="room-font-controls">
+              <button class="room-font-btn" @click="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)" title="歌词字号-">A-</button>
+              <button class="room-font-btn" @click="musicStore.setLyricFontSize(musicStore.lyricFontSize + 1)" title="歌词字号+">A+</button>
+            </span>
+            <span class="room-font-controls">
+              <button class="room-font-btn" @click="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)" title="歌词提前 0.5s">−</button>
+              <span class="room-offset-val" :class="{ show: musicStore.lyricOffset !== 0 }">{{ musicStore.lyricOffset > 0 ? '+' : '' }}{{ musicStore.lyricOffset }}s</span>
+              <button class="room-font-btn" @click="musicStore.setLyricOffset(musicStore.lyricOffset + 0.5)" title="歌词延后 0.5s">+</button>
+            </span>
+          </div>
           <div style="width:36px" />
         </header>
 
@@ -189,18 +374,27 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
             <!-- 歌词 -->
             <div class="room-lyric-box" ref="lyricsRef">
-              <div v-if="!lyrics.length" class="room-lyric-empty" :class="{ clickable: hasSong && !lyricLoading }" @click="retryLyrics">
-                {{ hasSong ? (lyricLoading ? '正在获取歌词…' : '暂无歌词 · 点击重新获取') : '' }}
+              <div v-if="!lyrics.length" class="room-lyric-empty">
+                <span v-if="hasSong && lyricLoading">正在获取歌词…</span>
+                <template v-else-if="hasSong">
+                  <span class="room-lyric-empty-main clickable" @click="retryLyrics">暂无歌词 · 点击重新获取</span>
+                  <span class="room-lyric-empty-sub clickable" @click="openLyricSearch">手动搜索歌词</span>
+                </template>
               </div>
-              <p
+              <div
                 v-for="(line, i) in lyrics"
                 :key="i"
-                class="room-lyric-line"
+                class="room-lyric-item"
                 :class="{ on: i === activeIdx }"
                 @click="player.seekTo(line.time)"
               >
-                {{ line.text }}
-              </p>
+                <p class="room-lyric-line" :class="{ on: i === activeIdx }">{{ line.text }}</p>
+                <p
+                  v-if="hasTranslation && getTranslation(line.time)"
+                  class="room-lyric-trans"
+                  :class="{ on: i === activeIdx }"
+                >{{ getTranslation(line.time) }}</p>
+              </div>
             </div>
           </section>
         </main>
@@ -250,6 +444,36 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       </div>
     </Transition>
   </Teleport>
+
+  <!-- 歌词手动搜索弹窗 -->
+  <n-modal v-model:show="showLyricSearch" preset="card" title="搜索歌词" :style="{ maxWidth: '560px' }" class="lyric-search-modal">
+    <n-input
+      v-model:value="lyricSearchKeyword"
+      placeholder="输入歌曲名 + 歌手"
+      clearable
+      class="lyric-search-input"
+      @input="onLyricSearchInput"
+      @keyup.enter="doLyricSearch"
+    />
+    <div class="lyric-search-results">
+      <div v-if="lyricSearching" class="lyric-search-hint">搜索中…</div>
+      <div v-else-if="!lyricSearchResults.length" class="lyric-search-hint">暂无结果</div>
+      <div
+        v-for="(item, i) in lyricSearchResults"
+        :key="i"
+        class="lyric-search-item"
+        :class="{ loading: item.loading }"
+        @click="applyLyricFromSource(item)"
+      >
+        <div class="lyric-search-item-meta">
+          <span class="lyric-search-item-title">{{ item.song.title }}</span>
+          <span class="lyric-search-item-sub">{{ item.song.artist }} · {{ item.source }}</span>
+        </div>
+        <span v-if="item.loading" class="lyric-search-item-loading">获取中…</span>
+        <span v-else class="lyric-search-item-action">使用</span>
+      </div>
+    </div>
+  </n-modal>
 </template>
 
 <style scoped>
@@ -306,10 +530,48 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   transition: all 0.25s;
 }
 .room-back:hover { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); }
+.room-top-mid { display: flex; align-items: center; gap: 10px; }
+.room-quality-select { width: 72px; }
+.room-quality-select :deep(.n-base-selection) { --n-border: 1px solid rgba(255,255,255,0.1) !important; }
 .room-source {
   font-size: 10px; letter-spacing: 0.2em; opacity: 0.35; font-weight: 500;
   font-family: -apple-system, system-ui, sans-serif;
 }
+.room-download-btn {
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: none; cursor: pointer;
+  color: rgba(255, 255, 255, 0.5);
+  transition: color 0.15s, opacity 0.15s;
+  padding: 4px;
+  min-width: 28px;
+}
+.room-download-btn:hover { color: rgba(255, 255, 255, 0.9); }
+.room-download-btn.downloading {
+  font-size: 11px; font-variant-numeric: tabular-nums; cursor: default;
+  color: var(--accent, #c8a87c);
+}
+.room-download-btn.failed { color: rgba(255, 100, 100, 0.7); }
+.room-download-btn.done { color: var(--accent, #c8a87c); }
+.room-rate-btn {
+  background: none; border: none; cursor: pointer;
+  font-size: 11px; font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.5); padding: 2px 6px;
+  transition: color 0.15s; white-space: nowrap;
+}
+.room-rate-btn:hover { color: rgba(255, 255, 255, 0.9); }
+.room-rate-btn.active { color: var(--accent, #c8a87c); font-weight: 600; }
+.room-font-controls { display: flex; gap: 2px; }
+.room-font-btn {
+  background: none; border: none; cursor: pointer;
+  font-size: 11px; color: rgba(255, 255, 255, 0.4);
+  padding: 2px 4px; transition: color 0.15s;
+}
+.room-font-btn:hover { color: rgba(255, 255, 255, 0.9); }
+.room-offset-val {
+  font-size: 10px; color: rgba(255, 255, 255, 0.3);
+  min-width: 30px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.room-offset-val.show { color: var(--accent, #c8a87c); }
 
 /* ── 主体：封面 + 歌词 ── */
 .room-body {
@@ -378,16 +640,43 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-lyric-box::-webkit-scrollbar { display: none; }
 .room-lyric-empty { text-align: center; font-size: 14px; opacity: 0.2; letter-spacing: 0.2em; padding: 40px 0; }
 .room-lyric-empty.clickable { cursor: pointer; opacity: 0.45; }
+.room-lyric-empty-main { display: block; cursor: pointer; opacity: 0.45; }
+.room-lyric-empty-main:hover { opacity: 0.8; }
+.room-lyric-empty-sub { display: block; margin-top: 8px; font-size: 11px; opacity: 0.3; cursor: pointer; }
+.room-lyric-empty-sub:hover { opacity: 0.6; }
+.lyric-search-input { margin-bottom: 16px; }
+.lyric-search-results { max-height: 320px; overflow-y: auto; }
+.lyric-search-hint { text-align: center; color: var(--text-muted); padding: 24px 0; font-size: 13px; }
+.lyric-search-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; border-radius: 8px; cursor: pointer; transition: background 0.15s;
+}
+.lyric-search-item:hover { background: var(--bg-hover); }
+.lyric-search-item.loading { opacity: 0.5; pointer-events: none; }
+.lyric-search-item-meta { min-width: 0; }
+.lyric-search-item-title { display: block; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyric-search-item-sub { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.lyric-search-item-action { font-size: 13px; color: var(--accent); flex-shrink: 0; }
+.lyric-search-item-loading { font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
 .room-lyric-empty.clickable:hover { opacity: 0.8; color: var(--zy-accent, #e8b46a); }
 .room-lyric-line {
-  font-size: clamp(14px, 1.7vh, 17px); line-height: 2.5; padding: 0 12px; margin: 0;
+  font-size: var(--lyric-fs, 16px); line-height: 2.5; padding: 0 12px; margin: 0;
   color: rgba(255,255,255,0.2);
   cursor: pointer; border-radius: 4px;
   transition: all 0.45s ease;
   font-family: -apple-system, 'Noto Sans SC', system-ui, sans-serif;
   font-weight: 300;
 }
+.room-lyric-item { cursor: pointer; padding: 2px 12px; border-radius: 4px; transition: all 0.45s ease; }
 .room-lyric-line:hover { color: rgba(255,255,255,0.4); }
+.room-lyric-trans {
+  font-size: calc(var(--lyric-fs, 16px) * 0.75); line-height: 1.8; margin: 0;
+  color: rgba(255,255,255,0.12);
+  font-family: -apple-system, 'Noto Sans SC', system-ui, sans-serif;
+  font-weight: 300;
+  transition: all 0.45s ease;
+}
+.room-lyric-trans.on { color: rgba(255,255,255,0.5); }
 .room-lyric-line.on {
   color: #fff;
   font-weight: 500;

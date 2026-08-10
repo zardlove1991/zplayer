@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NIcon, NModal, NInput, NEmpty, NPopconfirm } from 'naive-ui'
-import { ArrowBackOutline, CreateOutline, TrashOutline, DownloadOutline } from '@vicons/ionicons5'
+import { ArrowBackOutline, CreateOutline, TrashOutline, DownloadOutline, CloudDownloadOutline } from '@vicons/ionicons5'
 import { useMusicPlaylistStore, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -91,6 +91,29 @@ function importFromFavorites() {
   }
 }
 
+function exportPlaylist() {
+  const pl = playlist.value
+  if (!pl || !songs.value.length) {
+    showToast({ title: '歌单为空，无法导出', icon: 'warning' })
+    return
+  }
+  const data = JSON.stringify({
+    type: 'zplayer-music-playlist',
+    version: 1,
+    name: pl.name,
+    songs: songs.value,
+    exportedAt: Date.now(),
+  }, null, 2)
+  const blob = new Blob([data], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${pl.name}.zplayer-playlist.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  showToast({ title: '已导出歌单', icon: 'success' })
+}
+
 function goBack() {
   if (window.history.length > 1) router.back()
   else router.replace('/music/mine')
@@ -118,6 +141,10 @@ function goBack() {
           <template #icon><n-icon><DownloadOutline /></n-icon></template>
           从收藏导入
         </n-button>
+        <n-button size="small" @click="exportPlaylist">
+          <template #icon><n-icon><CloudDownloadOutline /></n-icon></template>
+          导出歌单
+        </n-button>
         <n-popconfirm v-if="songs.length" @positive-click="clearPlaylist">
           <template #trigger>
             <n-button size="small" type="warning" secondary>
@@ -140,6 +167,7 @@ function goBack() {
 
       <MusicSongList
         :songs="songs"
+        sortable
         empty-text="歌单还是空的，去音乐库或搜索页把喜欢的歌加进来"
         removeable
         @play="playSong"

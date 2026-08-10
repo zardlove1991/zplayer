@@ -84,6 +84,12 @@ function saveAIConfig() {
   message.success('AI 配置已保存')
 }
 
+function onTogglePet(enabled: boolean) {
+  const api = (window as any).electronAPI
+  if (!api?.invoke) return
+  api.invoke(enabled ? 'pet-window:show' : 'pet-window:hide')
+}
+
 async function saveWebDAVConfig() {
   const config = {
     url: webdavUrl.value.trim().replace(/\/+$/, ''),
@@ -640,9 +646,18 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
-            <!-- ============ AI 助手 ============ -->
+      <!-- ============ AI 助手 ============ -->
       <div v-else-if="activeSection === 'ai'" class="settings-panel">
         <h2 class="panel-title font-display">AI 助手</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">桌面宠物</h3>
+          <div class="set-row">
+            <span class="set-text">启用 Z宝 桌面宠物</span>
+            <n-switch v-model:value="settingStore.petEnabled" @update:value="onTogglePet" />
+          </div>
+          <div class="set-hint">关闭后桌面上不再显示 Z宝 悬浮窗，可在托盘菜单或此处重新开启。</div>
+        </section>
 
         <section class="setting-section">
           <h3 class="section-title">服务商</h3>

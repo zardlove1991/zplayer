@@ -26,23 +26,51 @@ export interface MusicPlatform {
   name: string
 }
 
+/** 搜索分页结果：isEnd=true 表示没有更多 */
+export interface SearchResult {
+  songs: MusicSong[]
+  isEnd: boolean
+}
+
+/** 音质档位：low(128k) / standard(320k) / high(无损) / super(Hi-Res) */
+export type MusicQuality = 'low' | 'standard' | 'high' | 'super'
+
+export const QUALITY_LABEL: Record<MusicQuality, string> = {
+  low: '标准',
+  standard: '高品',
+  high: '无损',
+  super: 'Hi-Res',
+}
+
+/** 歌词数据：原文 + 可选翻译 */
+export interface LyricData {
+  rawLrc: string
+  translation?: string
+}
+
 export interface IMusicAdapter {
   readonly source: string
   getDisplayName(): string
   search(keyword: string): Promise<MusicSong[]>
-  getStreamUrl(songId: string): Promise<string>
-  getLyrics(songId: string): Promise<string>
+  /** 搜索分页（page 从 1 开始）。不实现的 adapter 回退到 search() 单页。 */
+  searchPage?(keyword: string, page: number): Promise<SearchResult>
+  getStreamUrl(songId: string, quality?: MusicQuality): Promise<string>
+  getLyrics(songId: string): Promise<LyricData>
   getSongById(id: string): Promise<MusicSong>
   getRecommendedPlaylists?(): Promise<MusicPlaylist[]>
   getPlaylistSongs?(id: string, limit?: number): Promise<MusicSong[]>
+  /** 专辑歌曲列表（专辑详情页用） */
+  getAlbumSongs?(id: string, limit?: number): Promise<MusicSong[]>
   /**
    * 拆合集为分P（B 站场景）。其他源无需实现。
    * 返回的每项 id 形如 "bvid:cid"，可直接传入 getStreamUrl。
    */
   getSongParts?(id: string): Promise<MusicSong[]>
   /** 热门歌单列表（推荐 tab 用） */
-  getHotPlaylists?(limit: number): Promise<MusicPlaylist[]>
-  /** 热门歌手列表（歌手 tab 用）。categoryCode 不传 = 跨分类混拉（不翻页），传 = 单分类可翻页 */
+ getHotPlaylists?(limit: number): Promise<MusicPlaylist[]>
+ /** 榜单列表（首页榜单 tab 用）。返回可用榜单，点击进 ChartDetail 看具体歌曲 */
+ getTopLists?(): Promise<MusicPlaylist[]>
+ /** 热门歌手列表（歌手 tab 用）。categoryCode 不传 = 跨分类混拉（不翻页），传 = 单分类可翻页 */
   getHotArtists?(limit: number, categoryCode?: number, offset?: number): Promise<MusicArtist[]>
   /** 歌手热门歌曲（歌手详情页用）。name 为可选的歌手名，adapter 可用它走搜索端点绕过 weapi 鉴权 */
   getArtistHotSongs?(id: string, limit: number, name?: string): Promise<MusicSong[]>

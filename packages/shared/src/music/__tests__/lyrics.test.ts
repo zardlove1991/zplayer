@@ -12,6 +12,7 @@ import {
   findActiveLyricIndex,
 } from '../composables/useMusicLyrics'
 import type { MusicSong, IMusicAdapter } from '../adapters/types'
+import type { LyricData } from '../adapters/types'
 
 const mockGetMusicAdapter = vi.mocked(getMusicAdapter)
 
@@ -19,13 +20,14 @@ const mk = (o: Partial<MusicSong>): MusicSong => ({
   id: '1', title: '', artist: '', album: '', cover: '', duration: 0, source: 'netease', ...o,
 })
 
-function fakeAdapter(source: string, lyrics = '', songs: MusicSong[] = []): IMusicAdapter {
+function fakeAdapter(source: string, lyrics: string | LyricData = '', songs: MusicSong[] = []): IMusicAdapter {
+  const lyricData: LyricData = typeof lyrics === 'string' ? { rawLrc: lyrics } : lyrics
   return {
     source,
     getDisplayName: vi.fn(() => source),
     search: vi.fn().mockResolvedValue(songs),
     getStreamUrl: vi.fn().mockResolvedValue(''),
-    getLyrics: vi.fn().mockResolvedValue(lyrics),
+    getLyrics: vi.fn().mockResolvedValue(lyricData),
     getSongById: vi.fn().mockResolvedValue(mk({ id: source })),
   }
 }
@@ -54,7 +56,7 @@ describe('fetchLyricsWithFallback', () => {
     const ad = fakeAdapter('netease', '[00:01.00]hello')
     mockGetMusicAdapter.mockReturnValue(ad)
     const lrc = await fetchLyricsWithFallback(mk({ id: '1', title: '晴天', artist: '周杰伦' }))
-    expect(lrc).toContain('hello')
+    expect(lrc.rawLrc).toContain('hello')
     expect(vi.mocked(ad.getLyrics)).toHaveBeenCalledWith('1')
     expect(vi.mocked(ad.search)).not.toHaveBeenCalled()
   })
@@ -71,7 +73,7 @@ describe('fetchLyricsWithFallback', () => {
       return fakeAdapter(src)
     })
     const lrc = await fetchLyricsWithFallback(mk({ id: '1', title: '晴天', artist: '周杰伦', source: 'netease', duration: 270 }))
-    expect(lrc).toContain('QQ歌词')
+    expect(lrc.rawLrc).toContain('QQ歌词')
     expect(vi.mocked(qq.search)).toHaveBeenCalledWith('晴天 周杰伦')
     expect(vi.mocked(qq.getLyrics)).toHaveBeenCalledWith('qq1')
     expect(vi.mocked(netease.search)).not.toHaveBeenCalled()
@@ -81,7 +83,7 @@ describe('fetchLyricsWithFallback', () => {
     clearLyricCache()
     mockGetMusicAdapter.mockImplementation(src => fakeAdapter(src))
     const lrc = await fetchLyricsWithFallback(mk({ id: '1', title: '晴天', artist: '周杰伦' }))
-    expect(lrc).toBe('')
+    expect(lrc.rawLrc).toBe('')
   })
 
   it('缓存：同一首歌重复调用不重复打接口', async () => {
@@ -119,8 +121,8 @@ describe('fetchLyricsWithFallback', () => {
       return fakeAdapter(src)
     })
     const song = mk({ id: '1', title: '晴天', artist: '周杰伦', source: 'netease', duration: 270 })
-    expect(await fetchLyricsWithFallback(song)).toContain('QQ歌词')
-    expect(await fetchLyricsWithFallback(song)).toContain('QQ歌词')
+    expect((await fetchLyricsWithFallback(song)).rawLrc).toContain('QQ歌词')
+    expect((await fetchLyricsWithFallback(song)).rawLrc).toContain('QQ歌词')
     // 兜底结果走 fallbackKey 缓存，不重复搜索；原源负缓存避免重复打原源接口
     expect(vi.mocked(qq.search)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(netease.getLyrics)).toHaveBeenCalledTimes(1)
@@ -128,17 +130,17 @@ describe('fetchLyricsWithFallback', () => {
 
   it('in-flight 去重：并发调用共享同一个请求，只打一次接口', async () => {
     clearLyricCache()
-    let resolveLyric!: (v: string) => void
-    const gate = new Promise<string>((r) => { resolveLyric = r })
+    let resolveLyric!: (v: LyricData) => void
+    const gate = new Promise<LyricData>((r) => { resolveLyric = r })
     const netease = fakeAdapter('netease')
     vi.mocked(netease.getLyrics).mockReturnValue(gate)
     mockGetMusicAdapter.mockReturnValue(netease)
     const song = mk({ id: '1', title: '晴天', artist: '周杰伦' })
     const p1 = fetchLyricsWithFallback(song)
     const p2 = fetchLyricsWithFallback(song)
-    resolveLyric('[00:01.00]x')
-    expect(await p1).toContain('x')
-    expect(await p2).toContain('x')
+    resolveLyric({ rawLrc: '[00:01.00]x' })
+    expect((await p1).rawLrc).toContain('x')
+    expect((await p2).rawLrc).toContain('x')
     expect(vi.mocked(netease.getLyrics)).toHaveBeenCalledTimes(1)
   })
 
@@ -146,8 +148,8 @@ describe('fetchLyricsWithFallback', () => {
     clearLyricCache()
     const ad = fakeAdapter('netease', '')
     mockGetMusicAdapter.mockReturnValue(ad)
-    expect(await fetchLyricsWithFallback(mk({ id: '1', title: '', artist: '周杰伦' }))).toBe('')
-    expect(await fetchLyricsWithFallback(mk({ id: '1', title: '合集', artist: '', isCollection: true }))).toBe('')
+    expect((await fetchLyricsWithFallback(mk({ id: '1', title: '', artist: '周杰伦' }))).rawLrc).toBe('')
+    expect((await fetchLyricsWithFallback(mk({ id: '1', title: '合集', artist: '', isCollection: true }))).rawLrc).toBe('')
     expect(vi.mocked(ad.search)).not.toHaveBeenCalled()
   })
 })

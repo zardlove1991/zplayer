@@ -1,4 +1,5 @@
 import type { IMusicAdapter, MusicSong, MusicArtist, ArtistSongPage } from './types'
+import type { MusicQuality, LyricData, SearchResult } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
 
@@ -85,9 +86,46 @@ export class KuwoAdapter implements IMusicAdapter {
     return songs.map((s: any) => this.mapSearchResult(s))
   }
 
-  async getStreamUrl(songId: string): Promise<string> {
-    // Method 1: mobi convert_url_with_sign
-    const qualities = ['2000kflac', 'flac', '320kmp3', '128kmp3']
+  async searchPage(keyword: string, page: number): Promise<SearchResult> {
+    const rn = 30
+    const data = await this.request<any>(KUWO_SEARCH_API, {
+      data: {
+        all: keyword,
+        pn: page,
+        rn,
+        vipver: 1,
+        client: 'kt',
+        ft: 'music',
+        cluster: 0,
+        strategy: 2012,
+        encoding: 'utf8',
+        rformat: 'json',
+        mobi: 1,
+        issubtitle: 1,
+        show_copyright_off: 1,
+      },
+      header: this.buildHeaders(),
+    })
+
+    const songs = data?.data?.list || data?.list || data?.abslist
+    if (!Array.isArray(songs)) return { songs: [], isEnd: true }
+    const total = Number(data?.data?.total || data?.data?.TOTAL || data?.total || data?.TOTAL || 0)
+    return {
+      songs: songs.map((s: any) => this.mapSearchResult(s)),
+      isEnd: total > 0 ? page * rn >= total : songs.length < rn,
+    }
+  }
+
+  /** 用户音质 → 酷我 br 字符串（从高到低排列，按用户偏好选起始档） */
+  private static readonly QUALITY_BR: Record<MusicQuality, string[]> = {
+    low: ['128kmp3', '320kmp3', 'flac'],
+    standard: ['320kmp3', '128kmp3', 'flac'],
+    high: ['flac', '320kmp3', '128kmp3'],
+    super: ['2000kflac', 'flac', '320kmp3'],
+  }
+
+  async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
+    const qualities = KuwoAdapter.QUALITY_BR[quality]
     for (const br of qualities) {
       try {
         const url = await this.tryStreamViaSign(songId, br)
@@ -170,7 +208,7 @@ export class KuwoAdapter implements IMusicAdapter {
     return null
   }
 
-  async getLyrics(songId: string): Promise<string> {
+  async getLyrics(songId: string): Promise<LyricData> {
     try {
       const data = await this.request<any>(KUWO_LYRIC_API, {
         data: { musicId: songId, httpsStatus: 1 },
@@ -181,9 +219,9 @@ export class KuwoAdapter implements IMusicAdapter {
       })
 
       const lrclist = data?.data?.lrclist
-      if (!Array.isArray(lrclist)) return ''
+      if (!Array.isArray(lrclist)) return { rawLrc: '' }
 
-      return lrclist
+      const rawLrc = lrclist
         .map((item: any) => {
           const secs = parseFloat(item.time || item.lineLyricTime || 0)
           const m = Math.floor(secs / 60)
@@ -192,9 +230,10 @@ export class KuwoAdapter implements IMusicAdapter {
           return `[${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}]${item.lineLyric}`
         })
         .join('\n')
+      return { rawLrc }
     }
     catch {
-      return ''
+      return { rawLrc: '' }
     }
   }
 
