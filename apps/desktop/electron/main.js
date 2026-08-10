@@ -1312,6 +1312,89 @@ ipcMain.handle('pet-window:play-music', async (_event, song) => {
   }
 })
 ipcMain.handle('app:quit', () => app.quit())
+
+// ========== 桌面歌词窗口 ==========
+let lyricWindow = null
+
+function createLyricWindow() {
+  if (lyricWindow && !lyricWindow.isDestroyed()) {
+    lyricWindow.show()
+    lyricWindow.focus()
+    return
+  }
+  const W = 800
+  const H = 100
+  const { screen } = require('electron')
+  const display = screen.getPrimaryDisplay()
+  const x = Math.round((display.workAreaSize.width - W) / 2)
+  const y = Math.round(display.workAreaSize.height - H - 60)
+
+  lyricWindow = new BrowserWindow({
+    x, y,
+    width: W,
+    height: H,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    fullscreenable: false,
+    maximizable: false,
+    minimizable: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+
+  lyricWindow.setAlwaysOnTop(true, 'floating')
+  lyricWindow.setSkipTaskbar(true)
+  if (process.platform === 'darwin') {
+    lyricWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
+
+  if (isDev) {
+    lyricWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}/lyric.html`)
+  }
+  else {
+    lyricWindow.loadFile(path.join(__dirname, '../dist/lyric.html'))
+  }
+
+  lyricWindow.once('ready-to-show', () => {
+    if (lyricWindow && !lyricWindow.isDestroyed()) lyricWindow.show()
+  })
+
+  lyricWindow.on('closed', () => { lyricWindow = null })
+}
+
+function hideLyricWindow() {
+  if (lyricWindow && !lyricWindow.isDestroyed()) lyricWindow.hide()
+}
+
+function toggleLyricWindow() {
+  if (lyricWindow && !lyricWindow.isDestroyed() && lyricWindow.isVisible()) {
+    lyricWindow.hide()
+    return false
+  }
+  createLyricWindow()
+  return true
+}
+
+ipcMain.handle('lyric-window:toggle', () => toggleLyricWindow())
+ipcMain.handle('lyric-window:show', () => createLyricWindow())
+ipcMain.handle('lyric-window:hide', () => hideLyricWindow())
+ipcMain.handle('lyric-window:is-visible', () => {
+  return !!(lyricWindow && !lyricWindow.isDestroyed() && lyricWindow.isVisible())
+})
+ipcMain.handle('lyric-window:send-lyric', (_e, data) => {
+  if (lyricWindow && !lyricWindow.isDestroyed() && lyricWindow.webContents) {
+    lyricWindow.webContents.send('lyric:update', data)
+  }
+})
+
 // ========== 应用生命周期 ==========
 
 // ========== 观影室 Socket.IO 服务器 IPC ==========
