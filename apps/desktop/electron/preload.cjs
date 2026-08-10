@@ -62,8 +62,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.send('zplayer:fetch-stream:abort', { requestId })
     }
   },
-  // 通用 IPC 通道（透传，供未来扩展）
-  send: (channel, data) => ipcRenderer.send(channel, data),
-  on: (channel, func) => ipcRenderer.on(channel, (event, ...args) => func(...args)),
-  invoke: (channel, data) => ipcRenderer.invoke(channel, data),
+ // 通用 IPC 通道（透传，供未来扩展）
+ send: (channel, data) => ipcRenderer.send(channel, data),
+ // on 返回 cleanup 函数，避免匿名 wrapper 无法 removeListener
+ on: (channel, func) => {
+    const handler = (event, ...args) => func(...args)
+    ipcRenderer.on(channel, handler)
+    return () => ipcRenderer.removeListener(channel, handler)
+  },
+  removeListener: (channel, func) => ipcRenderer.removeListener(channel, func),
+ invoke: (channel, data) => ipcRenderer.invoke(channel, data),
 })
