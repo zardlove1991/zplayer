@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
 import {
   ArrowBackOutline, BookOutline, AddOutline, GridOutline,
-  SwapHorizontalOutline, PlayCircleOutline, DownloadOutline,
+  SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline,
 } from '@vicons/ionicons5'
 import {
   getNovelAdapter, resolveBookSources, lookupBook, getNovelBookDetail,
@@ -13,6 +13,7 @@ import {
   type NovelBook, type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
+import { downloadNovelBook, type DownloadBookResult } from '@/utils/novel-cache'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,6 +36,7 @@ const sourceOptions = ref<Array<{ label: string, key: string }>>([])
 const fallbackTitle = ref(routeTitle)
 const descExpanded = ref(false)
 const exporting = ref(false)
+const downloadingBook = ref<{ done: number, total: number, failed: number } | null>(null)
 const showExportMenu = ref(false)
 const exportFormatOptions = [
   { label: 'TXT 纯文本', key: 'txt' },
@@ -127,6 +129,63 @@ async function exportNovel() {
     return
   }
   showExportMenu.value = true
+}
+
+async function downloadBook() {
+  if (downloadingBook.value || !book.value) return
+  const adapter = getNovelAdapter(currentSite.value)
+  if (!adapter?.getChapterContent && !adapter?.getChapterPage) {
+    message.warning('当前源不支持缓存正文')
+    return
+  }
+  const b = book.value
+  // 分页源详情页只给首页 ~100 章，先补齐完整目录再缓存
+  let chapters = b.chapters
+  let loadingMsg: ReturnType<typeof message.loading> | null = null
+  try {
+    if ((b.totalPages || 1) > 1) {
+      loadingMsg = message.loading('正在准备目录…', { duration: 0 })
+      try {
+        const all = await preloadNovelAllChapters(currentSite.value, currentBookId.value)
+        if (all.length > chapters.length) chapters = all
+      }
+      catch { /* 预加载失败时用现有目录缓存 */ }
+      finally {
+        loadingMsg?.destroy()
+        loadingMsg = null
+      }
+    }
+    if (!chapters.length) {
+      message.warning('该书暂无章节可缓存')
+      return
+    }
+    downloadingBook.value = { done: 0, total: chapters.length, failed: 0 }
+    const result: DownloadBookResult = await downloadNovelBook({
+      site: currentSite.value,
+      bookId: currentBookId.value,
+      bookTitle: b.title || '未知书名',
+      author: b.author,
+      coverUrl: b.coverUrl,
+      chapters,
+      catalog: { ...b, chapters },
+      onProgress: (done, total, failed) => {
+        downloadingBook.value = { done, total, failed }
+      },
+    })
+    if (result.canceled) return
+    if (result.failed > 0) {
+      message.warning(`缓存完成：${result.downloaded} 章成功 / ${result.failed} 章失败`)
+    }
+    else {
+      message.success(`缓存完成：共 ${result.downloaded + result.skipped} 章`)
+    }
+  }
+  catch (e: any) {
+    message.error(`缓存失败：${e?.message || e}`)
+  }
+  finally {
+    downloadingBook.value = null
+  }
 }
 
 async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
@@ -410,6 +469,10 @@ onUnmounted(() => {
           <button class="action-btn" @click="openCatalog">
             <n-icon :component="GridOutline" size="18" />
             <span>目录</span>
+          </button>
+          <button class="action-btn" :disabled="downloadingBook !== null" @click="downloadBook">
+            <n-icon :component="SaveOutline" size="18" />
+            <span>{{ downloadingBook ? `缓存中 ${downloadingBook.done}/${downloadingBook.total}` : '缓存全书' }}</span>
           </button>
           <n-dropdown :options="exportFormatOptions" trigger="click" @select="onExportSelect">
             <button class="action-btn" :disabled="exporting">

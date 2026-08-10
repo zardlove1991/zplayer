@@ -9,6 +9,8 @@ import {
   KeyOutline,
   SparklesOutline,
   ExtensionPuzzleOutline,
+  DownloadOutline,
+  ServerOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -19,11 +21,19 @@ interface NavGroup { label: string; items: NavEntry[] }
 
 const navGroups: NavGroup[] = [
   {
+    label: '资源',
+    items: [
+      { id: 'sources', label: '源管理', icon: ServerOutline },
+    ],
+  },
+
+  {
     label: '通用',
     items: [
       { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline },
       { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },
       { id: 'sync', label: '数据同步', icon: CloudUploadOutline },
+      { id: 'aggregate-plugin', label: '聚合插件', icon: ExtensionPuzzleOutline },
       { id: 'ai', label: 'AI 助手', icon: SparklesOutline },
     ],
   },
@@ -47,6 +57,12 @@ const navGroups: NavGroup[] = [
     items: [
       { id: 'novel', label: '阅读设置', icon: BookOutline },
       { id: 'novel-data', label: '数据管理', icon: FolderOpenOutline },
+    ],
+  },
+  {
+    label: '缓存',
+    items: [
+      { id: 'cache', label: '缓存管理', icon: DownloadOutline },
     ],
   },
   {

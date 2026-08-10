@@ -173,4 +173,29 @@ describe('Plugin Runtime', () => {
       // If no throw, URL building works
     })
   })
+
+  describe('Axios .default interop (official tsc-compiled plugins)', () => {
+    it('should make axios.default.get work inside a mounted plugin', async () => {
+      // Official MusicFree plugins are compiled by tsc and call
+      // `axios.default.get/post` instead of `axios.get/post`. The sandbox must
+      // set `.default` on the axios shim (a function) or these calls throw
+      // "Cannot read properties of undefined (reading 'get')".
+      const code = `
+        module.exports = {
+          platform: 'axiosdefault',
+          version: '1.0.0',
+          async search() {
+            const axios = require('axios')
+            const res = await axios.default.get('https://example.com/api', { params: { q: 'hello' } })
+            return [{ id: String(res.data), title: 't', artist: 'a', duration: 0, album: '' }]
+          },
+        }
+      `
+      const plugin = mountPluginSync(code, 'axios-default.js')
+      expect(typeof plugin.raw.search).toBe('function')
+      const results = await plugin.raw.search('hello')
+      expect(Array.isArray(results)).toBe(true)
+      expect(results[0].id).toBe('mock-get-response')
+    })
+  })
 })

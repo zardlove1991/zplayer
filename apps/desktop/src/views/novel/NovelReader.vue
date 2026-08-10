@@ -5,7 +5,7 @@ import { NButton, NSelect, NEmpty, NPopover, NIcon, useMessage } from 'naive-ui'
 import {
   ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline,
   BookmarkOutline, BookmarkSharp, TextOutline,
-  HeadsetOutline,
+  HeadsetOutline, CloudDownloadOutline,
 } from '@vicons/ionicons5'
 import {
   useNovelBookmarkStore, useNovelSettingStore, READER_THEMES, FONT_SIZE_OPTIONS, LINE_HEIGHT_OPTIONS, CHAR_SET_OPTIONS,
@@ -13,6 +13,7 @@ import {
   type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { useNovelReader } from '../../composables/useNovelReader'
+import { cacheNovelChapter, isNovelChapterCached } from '@/utils/novel-cache'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -35,6 +36,8 @@ const { loading, chapter, content, error, container, openChapter, onScroll, load
 
 const showBookmarks = ref(false)
 const showSettings = ref(false)
+const caching = ref(false)
+const isCached = computed(() => (chapter.value ? isNovelChapterCached(originalSite, originalBookId, chapter.value.id) : false))
 const paragraphs = computed(() => splitParagraphs(content.value))
 const scrollProgress = ref(0)
 
@@ -83,6 +86,34 @@ async function handleChapterEnd() {
     return
   }
   tts.play()
+}
+
+async function cacheCurrentChapter() {
+  if (!chapter.value || caching.value || loading.value) return
+  caching.value = true
+  try {
+    const result = await cacheNovelChapter({
+      site: originalSite,
+      bookId: originalBookId,
+      bookTitle: reader.book.value?.title || routeTitle,
+      author: routeAuthor || reader.book.value?.author,
+      coverUrl: reader.book.value?.coverUrl,
+      chapter: chapter.value,
+      catalog: reader.book.value ?? undefined,
+    })
+    if (result.status === 'cached') {
+      message.info('本章已缓存')
+    }
+    else if (result.status === 'downloaded') {
+      message.success('本章已缓存到本地')
+    }
+    else {
+      message.error(`缓存失败：${result.error || '未知错误'}`)
+    }
+  }
+  finally {
+    caching.value = false
+  }
 }
 
 async function navigateChapter(fn: () => Promise<void>) {
@@ -234,6 +265,15 @@ onUnmounted(() => {
           @click="toggleTts"
         >
           <n-icon :component="HeadsetOutline" size="18" />
+        </button>
+        <button
+          class="topbar-btn"
+          :class="{ 'topbar-btn--active': isCached }"
+          :title="isCached ? '本章已缓存' : (caching ? '缓存中…' : '缓存本章')"
+          :disabled="caching || loading || !chapter"
+          @click="cacheCurrentChapter"
+        >
+          <n-icon :component="CloudDownloadOutline" size="18" />
         </button>
         <n-popover v-model:show="showBookmarks" trigger="click" placement="bottom-end">
           <template #trigger>

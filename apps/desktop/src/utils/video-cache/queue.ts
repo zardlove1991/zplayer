@@ -16,6 +16,14 @@ export interface DownloadJob {
   destPath: string
   onDone: (bytes: number) => void
   onError: (err: Error) => void
+  /** 单文件超时（毫秒）。不传时用队列默认 TIMEOUT_MS。 */
+  timeoutMs?: number
+  /** 自定义执行体（可选）。提供时优先于默认 downloadBinary。
+   *  ctx.token 与队列取消 / 进度事件联动，自定义实现需用它。 */
+  run?: (ctx: { token: string }) => Promise<number>
+  /** 显式 token（可选）。不传时队列自动生成 dl-N。
+   *  音乐等需要预知 token 关联主进程进度事件的场景可传入。 */
+  token?: string
 }
 
 interface InternalJob extends DownloadJob {
@@ -33,7 +41,8 @@ function sleep(ms: number) {
 }
 
 async function downloadOnce(job: InternalJob): Promise<number> {
-  return downloadBinary(job.url, job.destPath, TIMEOUT_MS, job.token)
+  if (job.run) return job.run({ token: job.token })
+  return downloadBinary(job.url, job.destPath, job.timeoutMs ?? TIMEOUT_MS, job.token)
 }
 
 class DownloadQueueImpl {
@@ -46,7 +55,7 @@ class DownloadQueueImpl {
   private tokenSeq = 0
 
   enqueue(job: DownloadJob): void {
-    this.jobs.push({ ...job, retries: 0, status: 'pending', token: `dl-${++this.tokenSeq}` })
+    this.jobs.push({ ...job, retries: 0, status: 'pending', token: job.token || `dl-${++this.tokenSeq}` })
     if (!this.pendingEpisodeKeys.includes(job.episodeKey)) {
       this.pendingEpisodeKeys.push(job.episodeKey)
     }

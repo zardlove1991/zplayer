@@ -217,6 +217,14 @@
           }
         },
         {
+          "path": "music-plugin/index",
+          "type": "page",
+          "style": {
+            "navigationBarTitleText": "音乐插件",
+            "navigationStyle": "custom"
+          }
+        },
+        {
           "path": "my-video-cache/index",
           "type": "page",
           "layout": "default",

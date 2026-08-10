@@ -63,8 +63,10 @@ function createRequire(options: PluginSandboxOptions = {}): (name: string) => an
 
     const pkg = packages[name]
     if (pkg) {
-      // Mirror MusicFree: pkg.default = pkg for interop
-      if (typeof pkg === 'object' && pkg.default === undefined) {
+      // Mirror MusicFree: pkg.default = pkg for interop. Official plugins are
+      // compiled by tsc and call axios.default.get/post, so set .default on
+      // function packages too, not just objects.
+      if (pkg.default === undefined && (typeof pkg === 'object' || typeof pkg === 'function')) {
         pkg.default = pkg
       }
       return pkg

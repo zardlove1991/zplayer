@@ -22,10 +22,8 @@ const navItems = [
   { path: '/', icon: 'home', label: '首页' },
   { path: '/search', icon: 'search', label: '搜索' },
   { path: '/favorites', icon: 'star', label: '收藏' },
-  { path: '/cache', icon: 'download', label: '缓存' },
   { path: '/live', icon: 'live', label: '直播' },
   { path: '/watch-room', icon: 'users', label: '观影室' },
-  { path: '/sources', icon: 'database', label: '源管理' },
 ]
 
 const musicNavItems = [
@@ -52,7 +50,6 @@ const icons: Record<string, string> = {
   home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
-  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   live: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M10 7.75a.75.75 0 0 1 1.142-.638l3.664 2.249a.75.75 0 0 1 0 1.278l-3.664 2.25a.75.75 0 0 1-1.142-.64z"/><path d="M12 17v4"/><path d="M8 21h8"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
@@ -139,7 +136,7 @@ function handleSiteSelect(key: string | number) {
       <!-- 当前源 / 换源 -->
       <div class="source-footer">
         <!-- 无源：引导添加 -->
-        <div v-if="!siteStore.currentSite" class="source-card source-card--add" @click="router.push('/sources')">
+        <div v-if="!siteStore.currentSite" class="source-card source-card--add" @click="router.push('/settings?section=sources')">
           <span class="source-add">+</span>
           <span class="source-name source-name--add">添加 CMS 源</span>
         </div>

@@ -197,6 +197,16 @@
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
       </view>
+      <view class="setting-row" @tap="goToAggregatePlugin">
+        <view class="setting-label-with-icon">
+          <wd-icon name="cloud-download" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">聚合插件</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ aggregatePluginStatusText }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
       <view class="setting-row" @tap="goToTMDBConfig">
         <view class="setting-label-with-icon">
           <wd-icon name="video1" size="20px" color="var(--zy-accent)" />
@@ -438,6 +448,15 @@ function goToWebDAVConfig() {
 const webdavStatusText = computed(() =>
   settingStore.webdavConfig.url ? '已配置' : '未配置',
 );
+
+const aggregatePluginStatusText = computed(() => {
+  if (!settingStore.aggregatePlugin.enabled) return '未启用';
+  return settingStore.aggregatePlugin.lastStats || '已启用';
+});
+
+function goToAggregatePlugin() {
+  uni.navigateTo({ url: '/pages-sub/aggregate-plugin/index' });
+}
 
 function goToTMDBConfig() {
   uni.navigateTo({ url: '/pages-sub/tmdb-config/index' });

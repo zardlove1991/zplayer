@@ -42,7 +42,7 @@ export function sanitizeFilename(name: string): string {
 }
 
 /** 6 位 hash 后缀，防同名剧冲突（剧"天龙八部"在多站都存在）。 */
-function shortTag(videoId: string): string {
+export function shortTag(videoId: string): string {
   if (!videoId) return '______'
   return md5(videoId).slice(0, 6)
 }

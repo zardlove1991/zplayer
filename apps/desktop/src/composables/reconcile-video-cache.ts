@@ -66,6 +66,10 @@ export async function reconcileVideoCacheOnBoot(): Promise<void> {
     console.log(`[cache-reconcile] 扫到 ${metas.length} 条 _meta.json`)
     const newEntries: Record<string, CachedEpisode> = {}
     for (const meta of metas) {
+      // 全局缓存统一后，scan-metas 会扫到 music/novel/comic 的 _meta.json，
+      // 视频 reconcile 只处理视频（旧 meta 无 mediaType 视为 video）。
+      if ((meta as any).mediaType && (meta as any).mediaType !== 'video') continue
+
       const epKey = deriveEpisodeKey({ epIndex: meta.epIndex, playFlag: meta.playFlag })
       const makeKey = `${meta.siteId}::${meta.videoId}::${epKey}`
       const entry: CachedEpisode = {

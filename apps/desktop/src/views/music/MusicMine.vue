@@ -16,6 +16,7 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@/uni-shim/ui'
 import MusicTabs from '@/components/music/MusicTabs.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 
 const router = useRouter()
 const favoriteStore = useMusicFavoriteStore()
@@ -268,7 +269,7 @@ function formatUpdated(ts: number): string {
           @keyup.enter="openPlaylist(pl)"
         >
           <div class="card-cover">
-            <img v-if="coverOf(pl)" :src="coverOf(pl)" loading="lazy" :alt="pl.name" />
+            <img v-if="coverOf(pl)" :src="resolveImageSrc(coverOf(pl))" loading="lazy" :alt="pl.name" />
             <div v-else class="card-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
             <span class="card-play" role="button" title="播放全部" @click.stop="playAll(pl)"><n-icon size="18"><PlayOutline /></n-icon></span>
             <div class="card-actions" @click.stop>
@@ -314,7 +315,7 @@ function formatUpdated(ts: number): string {
           @dblclick="playDownloaded(song)"
         >
           <div class="dl-cover">
-            <img v-if="song.cover" :src="song.cover" loading="lazy" :alt="song.title" />
+            <img v-if="song.cover" :src="resolveImageSrc(song.cover)" loading="lazy" :alt="song.title" />
             <div v-else class="dl-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
             <span class="dl-play" @click.stop="playDownloaded(song)"><n-icon size="16"><PlayOutline /></n-icon></span>
           </div>

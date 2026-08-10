@@ -16,7 +16,6 @@ import { useVideoCacheStore } from '@/stores/video-cache'
 import type { CachedEpisode } from '@/stores/video-cache'
 import {
   assetHashForUrl,
-  cacheRoot,
   detectCacheType,
   downloadQueue,
   enqueueEpisode,
@@ -623,10 +622,14 @@ export function useVideoCache() {
     store.removeShow(siteId, videoId)
   }
 
-  function clearAll(): void {
+  /** 清空视频缓存 —— 只删视频 show 目录，不动 music/novel/comic 等其他类型。 */
+  async function clearAll(): Promise<void> {
     cancelAllBatches()
-    for (const e of store.lookupAll()) downloadQueue.cancel(e.key)
-    removeDirRecursively(cacheRoot())
+    const all = store.lookupAll()
+    for (const e of all) downloadQueue.cancel(e.key)
+    const dirs = new Set<string>()
+    for (const e of all) dirs.add(showDir(e.videoName, e.videoId))
+    await Promise.all(Array.from(dirs).map(dir => removeDirRecursively(dir)))
     store.clearAll()
   }
 

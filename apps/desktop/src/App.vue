@@ -21,8 +21,12 @@ import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
+import { migrateMusicLayout } from './utils/music-download'
+import { useMusicDownloadStore } from './stores/music-download'
+import { useNovelCacheStore } from './stores/novel-cache'
 import { autoSyncOnLaunch } from '@zplayer/shared/sync'
 import { createWebDAVTransport, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
+import { loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
 
 useThemeColor()
 const { layerStyle, maskStyle } = useWallpaper()
@@ -108,6 +112,11 @@ onMounted(async () => {
   // 数据同步：已配置 WebDAV 时启动自动拉取合并一次（失败静默，不阻塞首屏）
   autoSyncOnLaunch(createWebDAVTransport())
 
+  // 聚合插件：启用且已配置 WebDAV 时，启动自动拉取一次（失败静默，不阻塞首屏）
+  if (settingStore.aggregatePlugin.enabled && settingStore.webdavConfig.url) {
+    loadAggregatePluginFromWebDAV().catch((e) => console.warn('[aggregate-plugin] launch load failed:', e))
+  }
+
   // 切回窗口时拉取远端变更（如另一端删除的历史/收藏），防抖合并，避免要等重启或手动同步
   const syncOnVisible = () => {
     if (document.visibilityState === 'visible') scheduleDataSync()
@@ -117,6 +126,15 @@ onMounted(async () => {
 
   // 视频缓存：启动时核对 store 与文件系统，异步执行不阻塞首屏
   reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e))
+
+  // 音乐缓存：先迁移旧布局再扫盘重建（磁盘 _meta.json 是 source of truth）
+  const musicDownloadStore = useMusicDownloadStore()
+  migrateMusicLayout()
+    .then(() => musicDownloadStore.reconcile())
+    .catch((e) => console.warn('[music-cache] reconcile failed:', e))
+
+  // 小说缓存：启动时扫盘重建索引（磁盘 _meta.json 是 source of truth）
+  useNovelCacheStore().reconcile().catch((e: unknown) => console.warn('[novel-cache] reconcile failed:', e))
 
   // 小说书源健康检测：清理孤儿 + 后台全量检测
   const novelHealthStore = useNovelSourceHealthStore()

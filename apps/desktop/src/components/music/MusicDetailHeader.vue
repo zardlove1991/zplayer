@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { NButton, NIcon } from 'naive-ui'
 import { ArrowBackOutline, PlayCircleOutline } from '@vicons/ionicons5'
+import { useFetchImage } from '@/composables/useFetchImage'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   title: string
   count?: number
   loading?: boolean
@@ -16,6 +17,7 @@ withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{ back: []; playAll: [] }>()
+const { src: avatarSrc } = useFetchImage(() => props.avatar)
 </script>
 
 <template>
@@ -24,7 +26,7 @@ const emit = defineEmits<{ back: []; playAll: [] }>()
       <n-icon size="16"><ArrowBackOutline /></n-icon>
       <span>返回</span>
     </button>
-    <img v-if="avatar" class="detail-avatar" :src="avatar" :alt="title" />
+    <img v-if="avatarSrc" class="detail-avatar" :src="avatarSrc" :alt="title" />
     <div class="detail-heading">
       <h1 class="detail-title">{{ title }}</h1>
       <p class="detail-sub">{{ subtitle || (loading ? '加载中…' : `${count} 首歌曲`) }}</p>

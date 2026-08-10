@@ -1,0 +1,69 @@
+/**
+ * zplayer 聚合插件入口（M1）
+ *
+ * 构建为单个 CJS bundle（dist/index.js），上传到坚果云 WebDAV。
+ * App 端拉取后用插件沙箱（mountPluginSync）执行，读取 sources 分发到各分类 store。
+ *
+ * 导出格式（与 MusicFree 插件沙箱兼容，必须有 platform 字段）：
+ *   module.exports = {
+ *     platform: 'zplayer-aggregate',
+ *     id: 'zplayer-aggregate',
+ *     name: 'zplayer 聚合源',
+ *     version: '0.1.0',
+ *     sources: { novel, comic, video, music }
+ *   }
+ *
+ * M2 扩展：sources.music 为 MusicFree 兼容插件代码字符串数组，App 端逐条 installPlugin。
+ */
+import { builtInRules as novelRules } from '../../shared/src/novel/adapters/rules'
+import { builtInRules as comicRules } from '../../shared/src/comic/adapters/rules'
+import defaultSitesData from '../../shared/src/video/stores/default-sites.json'
+import type { NovelSourceRule } from '../../shared/src/novel/adapters/rule-types'
+import type { ComicSourceRule } from '../../shared/src/comic/adapters/rule-types'
+import type { Site } from '../../shared/src/video/stores/site'
+import { musicPlugins } from './.music-plugins.generated'
+
+/** M2：内嵌的音乐插件（MusicFree 兼容，code 为完整插件 JS） */
+export interface AggregateMusicSource {
+  platform: string
+  name?: string
+  version?: string
+  /** 插件源码（可含 require('crypto-js') 等，App 沙箱执行） */
+  code: string
+}
+
+/** 聚合插件清单 */
+export interface AggregatePluginManifest {
+  /** 固定标识，App 端 loader 只认这个 */
+  platform: 'zplayer-aggregate'
+  id: string
+  name: string
+  version: string
+  description?: string
+  sources: {
+    /** 规则小说源（JSON 可序列化） */
+    novel: NovelSourceRule[]
+    /** 规则漫画源（JSON 可序列化） */
+    comic: ComicSourceRule[]
+    /** CMS 视频站点 */
+    video: Site[]
+    /** M2：内嵌音乐插件 */
+    music: AggregateMusicSource[]
+  }
+}
+
+const manifest: AggregatePluginManifest = {
+  platform: 'zplayer-aggregate',
+  id: 'zplayer-aggregate',
+  name: 'zplayer 聚合源',
+  version: '0.1.0',
+  description: 'zplayer 内置小说/漫画/视频/音乐源聚合包，由 @zplayer/aggregate-plugin 构建',
+  sources: {
+    novel: novelRules,
+    comic: comicRules,
+    video: defaultSitesData as Site[],
+    music: musicPlugins,
+  },
+}
+
+export default manifest

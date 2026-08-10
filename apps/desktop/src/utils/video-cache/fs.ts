@@ -40,6 +40,7 @@ const CACHE_CHANNELS = {
   exists: 'zplayer-cache:exists',
   listDir: 'zplayer-cache:list-dir',
   removeDir: 'zplayer-cache:remove-dir',
+  move: 'zplayer-cache:move',
   download: 'zplayer-cache:download',
   cancelDownload: 'zplayer-cache:cancel-download',
   diskInfo: 'zplayer-cache:disk-info',
@@ -77,6 +78,11 @@ export function listDir(path: string): Promise<string[]> {
 /** 递归删除目录（幂等：不存在也 resolve）。 */
 export function removeDirRecursively(path: string): Promise<void> {
   return invoke(CACHE_CHANNELS.removeDir, { path })
+}
+
+/** Move a file/dir from one cache path to another (main process tries rename, falls back to copy+rm). */
+export function moveFile(fromPath: string, toPath: string): Promise<void> {
+  return invoke(CACHE_CHANNELS.move, { from: fromPath, to: toPath })
 }
 
 /**

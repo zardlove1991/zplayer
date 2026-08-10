@@ -124,7 +124,8 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
       const stored: StoredPlugin = {
         hash: mounted.hash,
         platform: mounted.platform,
-        name: mounted.platform,
+        // 优先用插件自带 name（如「QQ音乐(聚合)」），否则回退 platform
+                name: mounted.raw?.name || mounted.platform,
         code,
         path,
         version: mounted.version,

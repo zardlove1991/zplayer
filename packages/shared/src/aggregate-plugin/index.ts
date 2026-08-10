@@ -1,0 +1,194 @@
+﻿/**
+ * zplayer 聚合插件加载器（移动端 / 桌面端共用）。
+ *
+ * 插件本体是 packages/aggregate-plugin 构建出的单个 JS（platform: 'zplayer-aggregate'），
+ * 上传到坚果云 WebDAV 后，两端共用同一份文件。
+ *
+ * 本模块只做「拉取 → 沙箱解析 → 分发到各 store」的公共逻辑；
+ * 唯一平台差异是 WebDAV 文本下载（移动端 uni.request / H5 代理，桌面端 electronAPI fetch），
+ * 由各端传入自己的 getWebDAVText 实现。
+ */
+import { useSettingStore, useSiteStore } from '../video'
+import { useNovelSourceStore } from '../novel'
+import { useComicSourceStore } from '../comic'
+import { useMusicPluginStore, mountPlugin, mountPluginSync } from '../music'
+import type { WebDAVConfig } from '../core'
+
+export const AGGREGATE_PLUGIN_PLATFORM = 'zplayer-aggregate'
+export const DEFAULT_AGGREGATE_FILENAME = 'zplayer-aggregate.js'
+
+/** 与 packages/aggregate-plugin 导出的清单结构一致（运行时类型） */
+export interface AggregatePluginManifest {
+  platform: string
+  id?: string
+  name?: string
+  version?: string
+  sources?: {
+    novel?: unknown[]
+    comic?: unknown[]
+    video?: unknown[]
+    music?: Array<{ platform: string; name?: string; version?: string; code: string }>
+  }
+}
+
+export interface AggregatePluginStats {
+  novel: number
+  comic: number
+  video: number
+  music: number
+}
+
+export interface AggregatePluginLoadResult {
+  manifest: { id: string; name: string; version: string }
+  /** 清单里的源数量 */
+  total: AggregatePluginStats
+  /** 实际新增到本地 store 的数量 */
+  added: AggregatePluginStats
+  /** 已存在/安装失败跳过数量 */
+  skipped: AggregatePluginStats
+}
+
+/** 各端 WebDAV 文本下载函数签名（文件不存在返回 null）。 */
+export type WebDAVTextGetter = (config: WebDAVConfig, filename: string) => Promise<string | null>
+
+function emptyStats(): AggregatePluginStats {
+  return { novel: 0, comic: 0, video: 0, music: 0 }
+}
+
+/**
+ * 沙箱执行插件代码并校验为聚合清单。
+ * 复用 MusicFree 插件沙箱（Function + module.exports），只读不注册为音乐平台。
+ */
+export function parseAggregatePlugin(code: string, path: string): AggregatePluginManifest {
+  const mounted = mountPluginSync(code, path)
+  const raw = mounted.raw as AggregatePluginManifest
+  if (raw?.platform !== AGGREGATE_PLUGIN_PLATFORM) {
+    throw new Error(`聚合插件 platform 校验失败（期望 ${AGGREGATE_PLUGIN_PLATFORM}，实际 ${raw?.platform ?? '无'}）`)
+  }
+  if (!raw.sources || typeof raw.sources !== 'object') {
+    throw new Error('聚合插件缺少 sources 字段')
+  }
+  return raw
+}
+
+/**
+ * 把清单资源分发到各 store（按各自去重规则）：
+ * - novel/comic：importRules（按 origin 去重）
+ * - video：importSites（按 id 去重）
+ * - music：逐个 installPlugin（按 hash/platform 去重，失败跳过）
+ */
+export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promise<AggregatePluginLoadResult> {
+  const novelStore = useNovelSourceStore()
+  const comicStore = useComicSourceStore()
+  const siteStore = useSiteStore()
+  const musicStore = useMusicPluginStore()
+
+  const novelSources = Array.isArray(raw.sources?.novel) ? raw.sources.novel : []
+  const comicSources = Array.isArray(raw.sources?.comic) ? raw.sources.comic : []
+  const videoSources = Array.isArray(raw.sources?.video) ? raw.sources.video : []
+  const musicSources = Array.isArray(raw.sources?.music) ? raw.sources.music : []
+
+  const result: AggregatePluginLoadResult = {
+    manifest: { id: raw.id ?? '', name: raw.name ?? '聚合插件', version: raw.version ?? '' },
+    total: {
+      novel: novelSources.length,
+      comic: comicSources.length,
+      video: videoSources.length,
+      music: musicSources.length,
+    },
+    added: emptyStats(),
+    skipped: emptyStats(),
+  }
+
+  // 小说规则（按 origin 去重）
+  try {
+    result.added.novel = novelStore.importRules(JSON.stringify(novelSources))
+    result.skipped.novel = Math.max(0, novelSources.length - result.added.novel)
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] novel import failed:', e)
+  }
+
+  // 漫画规则（按 origin 去重）
+  try {
+    result.added.comic = comicStore.importRules(JSON.stringify(comicSources))
+    result.skipped.comic = Math.max(0, comicSources.length - result.added.comic)
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] comic import failed:', e)
+  }
+
+  // 视频站点（按 id 去重）
+  try {
+    const before = siteStore.sites.length
+    siteStore.importSites(videoSources as any)
+    const after = siteStore.sites.length
+    result.added.video = Math.max(0, after - before)
+    result.skipped.video = Math.max(0, videoSources.length - result.added.video)
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] video import failed:', e)
+  }
+
+  // 内嵌音乐插件（MusicFree 兼容），逐个安装，单个失败不阻塞整体。
+  // 已安装同 platform 插件时：hash 相同视为已存在（跳过），hash 不同则卸载旧版再安装（支持聚合插件升级）。
+  for (const item of musicSources) {
+    if (!item?.code || !item?.platform) {
+      result.skipped.music++
+      continue
+    }
+    try {
+      const existing = musicStore.plugins.find(p => p.platform === item.platform)
+      if (existing) {
+        const mounted = await mountPlugin(item.code, `aggregate:${item.platform}`)
+        if (mounted.hash === existing.hash) {
+          result.skipped.music++
+          continue
+        }
+        musicStore.uninstallPlugin(existing.hash)
+      }
+      await musicStore.installPlugin(item.code, `aggregate:${item.platform}`)
+      result.added.music++
+    }
+    catch (e) {
+      result.skipped.music++
+      console.warn(`[aggregate-plugin] music plugin ${item.platform} install skipped:`, e)
+    }
+  }
+
+  return result
+}
+
+/** 从 WebDAV 拉取聚合插件并分发，返回统计。文件不存在/校验失败抛 Error。 */
+export async function loadAggregatePlugin(
+  getWebDAVText: WebDAVTextGetter,
+  config: WebDAVConfig,
+  filename: string = DEFAULT_AGGREGATE_FILENAME,
+): Promise<AggregatePluginLoadResult> {
+  if (!config?.url) {
+    throw new Error('未配置 WebDAV，请先到「数据同步」填写地址')
+  }
+  const code = await getWebDAVText(config, filename)
+  if (code == null) {
+    throw new Error(`远端文件 ${filename} 不存在，请先构建并上传聚合插件`)
+  }
+  const raw = parseAggregatePlugin(code, `webdav:${filename}`)
+  const result = await applyAggregatePlugin(raw)
+
+  // 持久化加载结果摘要
+  const settingStore = useSettingStore()
+  const added = result.added
+  settingStore.updateAggregatePlugin({
+    lastLoadedAt: Date.now(),
+    lastStats: `小说 ${added.novel} / 漫画 ${added.comic} / 视频 ${added.video} / 音乐 ${added.music}`,
+  })
+  return result
+}
+
+/** 按当前设置（WebDAV 配置 + 聚合插件设置）拉取并导入，供页面/启动钩子调用。 */
+export async function loadAggregatePluginFromWebDAV(
+  getWebDAVText: WebDAVTextGetter,
+): Promise<AggregatePluginLoadResult> {
+  const settingStore = useSettingStore()
+  return loadAggregatePlugin(getWebDAVText, settingStore.webdavConfig, settingStore.aggregatePlugin.filename)
+}

@@ -360,7 +360,7 @@ async function applyTmdbSessionProxy() {
 // 委托主进程 Node fetch 一次性解决：Node fetch 无这些限制，可任意设 header，DNS 也可后续按需切 DoH。
 // mobile 端 vite proxy 是同样的"渲染层委托 Node 端"模式，这里架构对齐。
 ipcMain.handle('zplayer:fetch', async (_event, opts) => {
-  const { url, method = 'GET', headers = {}, body, timeout = 12000 } = opts || {}
+  const { url, method = 'GET', headers = {}, body, timeout = 12000, responseType } = opts || {}
   // 补默认 UA + 按源注入 Referer（B站/夸克等验 Referer 的源，在线播放走 webRequest，
   // 缓存下载/主进程 fetch 绕过 webRequest，必须在此对齐）
   const reqHeaders = buildResourceHeaders(url, headers)
@@ -423,6 +423,13 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
       redirect: 'follow',
     })
     const contentType = resp.headers.get('content-type') || ''
+
+    // 图片等二进制资源（封面图等）：响应体原样返回 base64 + content-type，
+    // 渲染层转 data URL 展示（避免 Chromium <img> 直连撞 DNS/证书/防盗链）。
+    if (responseType === 'arraybuffer') {
+      const buffer = Buffer.from(await resp.arrayBuffer())
+      return { statusCode: resp.status, data: buffer.toString('base64'), contentType }
+    }
 
     // 响应解码：Node fetch resp.text() 仅按 Content-Type charset 解码，
     // 大量中文站不返回 charset 头或声明 GBK。取原始 buffer → 检测 charset → 正确解码。
@@ -710,6 +717,19 @@ ipcMain.handle('zplayer-cache:list-dir', async (_e, { path: p }) => {
 
 ipcMain.handle('zplayer-cache:remove-dir', async (_e, { path: p }) => {
   await fsp.rm(resolveCachePath(p), { recursive: true, force: true })
+})
+
+ipcMain.handle('zplayer-cache:move', async (_e, { from, to }) => {
+  const fromAbs = resolveCachePath(from)
+  const toAbs = resolveCachePath(to)
+  await ensureCacheParent(toAbs)
+  try {
+    await fsp.rename(fromAbs, toAbs)
+  }
+  catch {
+    await fsp.cp(fromAbs, toAbs, { recursive: true, force: true })
+    await fsp.rm(fromAbs, { recursive: true, force: true })
+  }
 })
 
 ipcMain.handle('zplayer-cache:download', async (_e, opts) => {

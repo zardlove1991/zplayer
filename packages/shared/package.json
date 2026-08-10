@@ -86,6 +86,13 @@
         "default": "./src/watch-room/index.ts"
       },
       "types": "./src/watch-room/index.ts"
+    },
+    "./aggregate-plugin": {
+      "import": {
+        "types": "./src/aggregate-plugin/index.ts",
+        "default": "./src/aggregate-plugin/index.ts"
+      },
+      "types": "./src/aggregate-plugin/index.ts"
     }
   },
   "dependencies": {

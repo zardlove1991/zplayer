@@ -86,7 +86,7 @@ export class KugouAdapter implements IMusicAdapter {
         title: s.songname || s.filename || '',
         artist: s.singername || '',
         album: s.album_name || '',
-        cover: s.album_id ? `https://imgess.kugou.com/album/${s.album_id}.jpg` : '',
+        cover: s.album_id ? `https://imge.kugou.com/album/${s.album_id}.jpg` : '',
         duration: Math.floor(s.duration || 0),
         source: 'kugou',
       })) : [],
@@ -305,7 +305,7 @@ export class KugouAdapter implements IMusicAdapter {
         title: s.filename?.split(' - ').slice(1).join(' - ') || s.songname || '',
         artist: s.singername || '',
         album: s.album_name || '',
-        cover: s.album_id ? `https://imgess.kugou.com/album/${s.album_id}.jpg` : '',
+        cover: s.album_id ? `https://imge.kugou.com/album/${s.album_id}.jpg` : '',
         duration: Math.floor(s.duration || 0),
         source: 'kugou',
       }))
@@ -436,7 +436,7 @@ export class KugouAdapter implements IMusicAdapter {
         title: s.filename?.split(' - ').slice(1).join(' - ') || s.songname || '',
         artist: s.singername || '',
         album: s.album_name || '',
-        cover: s.album_id ? `https://imgess.kugou.com/album/${s.album_id}.jpg` : '',
+        cover: s.album_id ? `https://imge.kugou.com/album/${s.album_id}.jpg` : '',
         duration: Math.floor(s.duration || 0),
         source: 'kugou',
       }))

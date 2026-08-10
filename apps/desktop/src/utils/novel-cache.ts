@@ -1,0 +1,393 @@
+/**
+ * 小说缓存 —— 章节级离线缓存（Phase 2）。
+ *
+ * 磁盘结构（每章一个目录 + content.txt + _meta.json；缓存全书时额外写 book.json 目录）：
+ *
+ *   zplayer-cache/novel/<书名> (<6位hash>)/
+ *       ├── book.json                        ← 详情 + 完整目录（缓存全书时写入，离线打开用）
+ *       └── <章节名>/
+ *           ├── content.txt                  ← 完整章正文（章内分页源已拼接全部页）
+ *           └── _meta.json                   ← NovelCacheMeta，mediaType: 'novel'
+ *
+ * 读穿/写穿：
+ *   - useNovelReader.openChapter 先读本地 content.txt，命中即离线渲染
+ *   - 网络加载成功后异步写盘（写穿）；批量下载走通用 downloadQueue（全局并发 2）
+ *
+ * 批量下载容错：单章失败不中断整本，失败章节记录到结果，全部结束后汇总。
+ */
+
+import { getNovelChapterContent, getNovelChapterPage } from '@zplayer/shared/novel'
+import type { NovelBook, NovelChapter } from '@zplayer/shared/novel'
+import { downloadQueue } from './video-cache/queue'
+import {
+  ensureDir,
+  fileExists,
+  listDir,
+  readTextFile,
+  removeDirRecursively,
+  writeTextFile,
+} from './video-cache/fs'
+import {
+  NOVEL_CACHE_ROOT,
+  novelBookDir,
+  novelChapterContentPath,
+  novelChapterDir,
+  novelChapterMetaPath,
+  shortTag,
+} from './cache/paths'
+import { CACHE_META_SCHEMA_VERSION } from './cache/types'
+import type { NovelCacheMeta } from './cache/types'
+import { useNovelCacheStore } from '@/stores/novel-cache'
+
+/** 章内分页源单章最大页数保护（防止上游异常 totalPages 导致死循环）。 */
+const MAX_CHAPTER_PAGES = 500
+
+// ─── 取正文 ───────────────────────────────────────────────
+
+/**
+ * 拉取完整章正文。
+ * 优先走章内分页接口（拼接全部页），不支持分页的源走整章接口。
+ */
+export async function fetchNovelChapterText(
+  site: string,
+  bookId: string,
+  chapter: NovelChapter,
+): Promise<string> {
+  if (chapter.url) {
+    const first = await getNovelChapterPage(site, chapter.url, 1).catch(() => null)
+    if (first) {
+      const parts = [first.content || '']
+      const total = Math.min(Math.max(1, first.totalPages || 1), MAX_CHAPTER_PAGES)
+      for (let i = 2; i <= total; i++) {
+        const page = await getNovelChapterPage(site, chapter.url, i)
+        if (page?.content) parts.push(page.content)
+        else throw new Error(`第 ${i} 页获取失败`)
+      }
+      return parts.join('\n')
+    }
+  }
+  return getNovelChapterContent(site, bookId, chapter.id, chapter.url)
+}
+
+// ─── 写盘 / 读盘 ──────────────────────────────────────────
+
+function textBytes(text: string): number {
+  return new TextEncoder().encode(text).length
+}
+
+/** 构建章节 _meta.json（章节是缓存单元，title=章节名，subtitle=书名）。 */
+function buildNovelChapterMeta(params: {
+  site: string
+  bookId: string
+  bookTitle: string
+  author?: string
+  coverUrl?: string
+  chapter: NovelChapter
+  content: string
+  lastAccessedAt?: number
+}): NovelCacheMeta {
+  const now = Date.now()
+  return {
+    mediaType: 'novel',
+    schemaVersion: CACHE_META_SCHEMA_VERSION,
+    status: 'completed',
+    title: params.chapter.title || '未知章节',
+    subtitle: params.bookTitle,
+    coverUrl: params.coverUrl,
+    bytes: textBytes(params.content),
+    startedAt: now,
+    completedAt: now,
+    updatedAt: now,
+    lastAccessedAt: params.lastAccessedAt ?? now,
+    site: params.site,
+    bookId: params.bookId,
+    chapterId: params.chapter.id,
+    author: params.author,
+    chapterCount: 1,
+  }
+}
+
+/** 写入一章到磁盘并更新 store（幂等覆盖）。 */
+export async function saveNovelChapter(params: {
+  site: string
+  bookId: string
+  bookTitle: string
+  author?: string
+  coverUrl?: string
+  chapter: NovelChapter
+  content: string
+  lastAccessedAt?: number
+}): Promise<void> {
+  const { site, bookId, bookTitle, chapter, content } = params
+  const dir = novelChapterDir(site, bookId, bookTitle, chapter.title)
+  const meta = buildNovelChapterMeta(params)
+  await ensureDir(dir)
+  // 先写正文，meta 是“已完成”标记，最后写（避免半成品被 reconcile 扫成已缓存）
+  await writeTextFile(novelChapterContentPath(site, bookId, bookTitle, chapter.title), content)
+  await writeTextFile(novelChapterMetaPath(site, bookId, bookTitle, chapter.title), JSON.stringify(meta, null, 2))
+  useNovelCacheStore().upsertChapter(meta)
+}
+
+/** 读本地章节正文（未缓存返回 null）。命中时异步刷新 lastAccessedAt。 */
+export async function readNovelChapterContent(
+  site: string,
+  bookId: string,
+  bookTitle: string,
+  chapter: NovelChapter,
+): Promise<string | null> {
+  const text = await readTextFile(novelChapterContentPath(site, bookId, bookTitle, chapter.title))
+  if (text == null) return null
+
+  const store = useNovelCacheStore()
+  store.touchChapter(site, bookId, chapter.id)
+  // 刷新磁盘 meta 的访问时间（失败静默，不影响阅读）
+  const metaPath = novelChapterMetaPath(site, bookId, bookTitle, chapter.title)
+  const metaContent = await readTextFile(metaPath).catch(() => null)
+  if (metaContent) {
+    try {
+      const meta = JSON.parse(metaContent) as NovelCacheMeta
+      meta.lastAccessedAt = Date.now()
+      meta.updatedAt = Date.now()
+      await writeTextFile(metaPath, JSON.stringify(meta, null, 2)).catch(() => {})
+    }
+    catch { /* 忽略损坏 meta */ }
+  }
+  return text
+}
+
+// ─── 书目录（book.json，离线打开用） ───────────────────────
+
+/** 按 site+bookId 定位书目录（title 未知时扫根目录匹配 hash 后缀）。 */
+export async function findNovelBookDir(
+  site: string,
+  bookId: string,
+  title?: string,
+): Promise<string | null> {
+  if (title) return novelBookDir(site, bookId, title)
+  const tag = shortTag(`${site}:${bookId}`)
+  try {
+    const names = await listDir(NOVEL_CACHE_ROOT)
+    const hit = names.find(n => n.endsWith(`(${tag})`))
+    return hit ? `${NOVEL_CACHE_ROOT}/${hit}` : null
+  }
+  catch {
+    return null
+  }
+}
+
+/** 写书目录（详情 + 章节列表），缓存全书时调用。 */
+export async function saveNovelBookCatalog(book: NovelBook): Promise<void> {
+  try {
+    const dir = novelBookDir(book.site, book.bookId, book.title)
+    await ensureDir(dir)
+    await writeTextFile(`${dir}/book.json`, JSON.stringify(book, null, 2))
+  }
+  catch (e) {
+    console.warn('[novel-cache] saveNovelBookCatalog failed:', e)
+  }
+}
+
+/** 读书目录（离线打开阅读器用）。未找到返回 null。 */
+export async function readNovelBookCatalog(
+  site: string,
+  bookId: string,
+  title?: string,
+): Promise<NovelBook | null> {
+  const dir = await findNovelBookDir(site, bookId, title)
+  if (!dir) return null
+  const text = await readTextFile(`${dir}/book.json`)
+  if (!text) return null
+  try {
+    return JSON.parse(text) as NovelBook
+  }
+  catch {
+    return null
+  }
+}
+
+// ─── 单章缓存（阅读器“缓存本章”） ─────────────────────────
+
+export interface CacheChapterResult {
+  status: 'cached' | 'downloaded' | 'error'
+  error?: string
+}
+
+/**
+ * 缓存单个章节（已缓存则跳过）。
+ * catalog 可选：传入时顺带写 book.json，保证单章缓存后也能离线打开目录。
+ */
+export async function cacheNovelChapter(params: {
+  site: string
+  bookId: string
+  bookTitle: string
+  author?: string
+  coverUrl?: string
+  chapter: NovelChapter
+  catalog?: NovelBook
+}): Promise<CacheChapterResult> {
+  const { site, bookId, chapter } = params
+  const store = useNovelCacheStore()
+  if (store.isChapterCached(site, bookId, chapter.id)) {
+    return { status: 'cached' }
+  }
+  try {
+    const content = await fetchNovelChapterText(site, bookId, chapter)
+    if (!content.trim()) throw new Error('章节正文为空')
+    await saveNovelChapter({ ...params, content })
+    if (params.catalog) await saveNovelBookCatalog(params.catalog)
+    return { status: 'downloaded' }
+  }
+  catch (e) {
+    return { status: 'error', error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+// ─── 批量缓存（详情页“缓存全书”） ─────────────────────────
+
+export interface DownloadBookOptions {
+  site: string
+  bookId: string
+  bookTitle: string
+  author?: string
+  coverUrl?: string
+  chapters: NovelChapter[]
+  /** 完整目录（可选）：缓存开始前写入 book.json，保证离线可打开目录。 */
+  catalog?: NovelBook
+  /** 每完成一章触发（用于进度 UI）。 */
+  onProgress?: (done: number, total: number, failed: number) => void
+}
+
+export interface DownloadBookResult {
+  downloaded: number
+  skipped: number
+  failed: number
+  total: number
+  canceled: boolean
+  failedChapters: Array<{ title: string, error: string }>
+}
+
+/**
+ * 批量缓存整本书。
+ *
+ * 每章一个独立队列 job（episodeKey = novel:<site>:<bookId>，支持整本取消），
+ * 单章失败只计入 failed，不中断其他章节。
+ */
+export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBookResult> {
+  const store = useNovelCacheStore()
+  const { site, bookId, bookTitle, chapters } = opts
+  const episodeKey = `novel:${site}:${bookId}`
+  // 续下入口清除上次取消标记（与视频 useVideoCache 同约定，防取消后重下同书被 cancelledKeys 静默丢弃）
+  downloadQueue.clearCancellation(episodeKey)
+  const activeKey = store.startBookDownload({ site, bookId, title: bookTitle }, chapters.length)
+  // 先写目录（异步），离线打开 book.json 不依赖下载完成
+  if (opts.catalog) void saveNovelBookCatalog(opts.catalog)
+
+  return new Promise<DownloadBookResult>((resolve) => {
+    let downloaded = 0
+    let skipped = 0
+    let failed = 0
+    let finished = 0
+    let canceled = false
+    const failedChapters: Array<{ title: string, error: string }> = []
+    const total = chapters.length
+
+    const report = () => {
+      opts.onProgress?.(downloaded, total, failed)
+      store.updateBookProgress(activeKey, downloaded, failed)
+    }
+
+    const maybeFinish = () => {
+      if (finished !== total || canceled) return
+      store.finishBookDownload(activeKey, failed > 0 ? 'failed' : 'completed')
+      resolve({ downloaded, skipped, failed, total, canceled: false, failedChapters })
+    }
+
+    for (const chapter of chapters) {
+      if (store.isChapterCached(site, bookId, chapter.id)) {
+        skipped++
+        finished++
+        continue
+      }
+      downloadQueue.enqueue({
+        episodeKey,
+        url: chapter.url || '',
+        destPath: novelChapterContentPath(site, bookId, bookTitle, chapter.title),
+        // run 走 HTTP 抓正文（非主进程二进制下载），token 仅用于队列取消联动
+        run: async () => {
+          const content = await fetchNovelChapterText(site, bookId, chapter)
+          // cancel guard: discard fetch result after cancel (prevents resurrecting deleted cache)
+          if (canceled) return 0
+          if (!content.trim()) throw new Error('章节正文为空')
+          await saveNovelChapter({
+            site,
+            bookId,
+            bookTitle,
+            author: opts.author,
+            coverUrl: opts.coverUrl,
+            chapter,
+            content,
+          })
+          return textBytes(content)
+        },
+        onDone: () => {
+          if (canceled) return
+          downloaded++
+          finished++
+          report()
+          maybeFinish()
+        },
+        onError: (err) => {
+          if (canceled) return
+          if (err.message === 'cancelled') {
+            canceled = true
+            store.finishBookDownload(activeKey, 'cancelled')
+            resolve({ downloaded, skipped, failed, total, canceled: true, failedChapters })
+            return
+          }
+          failed++
+          failedChapters.push({ title: chapter.title, error: err.message })
+          finished++
+          report()
+          maybeFinish()
+        },
+      })
+    }
+
+    // 全部章节已缓存/空目录时直接收尾
+    maybeFinish()
+  })
+}
+
+/** 取消整本书的批量缓存（正在运行的章节抓取会在返回后被丢弃）。 */
+export function cancelNovelBookDownload(site: string, bookId: string): void {
+  const store = useNovelCacheStore()
+  downloadQueue.cancel(`novel:${site}:${bookId}`)
+  store.finishBookDownload(store.makeBookKey(site, bookId), 'cancelled')
+}
+
+// ─── 删除 / 清理 ──────────────────────────────────────────
+
+/** 删除整本书的本地缓存（目录 + store 索引）。 */
+export async function removeNovelBook(site: string, bookId: string, title?: string): Promise<void> {
+  cancelNovelBookDownload(site, bookId)
+  const dir = await findNovelBookDir(site, bookId, title)
+  if (dir) await removeDirRecursively(dir).catch(() => {})
+  useNovelCacheStore().removeBook(site, bookId)
+}
+
+/** 清空全部小说缓存。 */
+export async function clearNovelCache(): Promise<void> {
+  const store = useNovelCacheStore()
+  for (const dl of store.activeBooks) {
+    downloadQueue.cancel(`novel:${dl.site}:${dl.bookId}`)
+  }
+  await removeDirRecursively(NOVEL_CACHE_ROOT).catch(() => {})
+  store.clear()
+}
+
+/** 检查某章是否已缓存（供 UI 展示）。 */
+export function isNovelChapterCached(site: string, bookId: string, chapterId: string): boolean {
+  return useNovelCacheStore().isChapterCached(site, bookId, chapterId)
+}
+
+export { NOVEL_CACHE_ROOT }

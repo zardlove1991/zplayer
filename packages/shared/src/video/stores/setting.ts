@@ -34,6 +34,24 @@ export const themeModeOptions: ThemeModeOption[] = [
 
 export { wallpaperPresets, type WallpaperPreset } from '../../wallpaper/presets';
 
+/** 聚合插件配置（M1）：App 启动自动拉取 WebDAV 上的聚合 JS（小说/漫画/视频/音乐）并分发资源。 */
+export interface AggregatePluginConfig {
+  /** 启动自动拉取开关 */
+  enabled: boolean
+  /** 远端文件名（放在 WebDAV remotePath 下） */
+  filename: string
+  /** 上次成功加载时间戳 */
+  lastLoadedAt: number
+  /** 上次加载结果摘要（如 "novel 12 / comic 1 / video 19 / music 0"） */
+  lastStats: string
+}
+
+export const DEFAULT_AGGREGATE_PLUGIN_CONFIG: AggregatePluginConfig = {
+  enabled: false,
+  filename: 'zplayer-aggregate.js',
+  lastLoadedAt: 0,
+  lastStats: '',
+}
 export const useSettingStore = defineStore(
   'setting',
   () => {
@@ -53,6 +71,13 @@ export const useSettingStore = defineStore(
 
     /** WebDAV 配置（极空间 NAS 等）。用于跨端数据同步（store 快照上传/下载）。persist 自动跨会话保留。 */
     const webdavConfig = ref<WebDAVConfig>({ ...DEFAULT_WEBDAV_CONFIG });
+
+    /** 聚合插件设置（M1） */
+    const aggregatePlugin = ref<AggregatePluginConfig>({ ...DEFAULT_AGGREGATE_PLUGIN_CONFIG });
+
+    function updateAggregatePlugin(patch: Partial<AggregatePluginConfig>) {
+      aggregatePlugin.value = { ...aggregatePlugin.value, ...patch };
+    }
 
     /** TMDB API Key（详情增强：演员照片/简介用）。留空则不启用。 */
     const tmdbApiKey = ref('')
@@ -89,6 +114,8 @@ export const useSettingStore = defineStore(
       wifiOnlyDownload,
       preferCache,
       webdavConfig,
+      aggregatePlugin,
+      updateAggregatePlugin,
       tmdbApiKey,
       petEnabled,
       currentThemeColor,

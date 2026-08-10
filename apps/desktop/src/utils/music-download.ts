@@ -1,30 +1,39 @@
-import md5 from 'md5'
+/**
+ * 音乐下载 —— 基于全局缓存统一布局（utils/cache）。
+ *
+ * 磁盘结构（每首歌一个目录 + _meta.json）：
+ *
+ *   zplayer-cache/music/<歌手>/<歌名> (<6位hash>)/
+ *       ├── song.<ext>
+ *       └── _meta.json          ← MusicCacheMeta，mediaType: 'music'
+ *
+ * 下载走通用 downloadQueue（utils/video-cache/queue），与视频共用并发槽位；
+ * 通过显式 token 关联主进程进度事件（与视频模块同一套 IPC）。
+ */
+
 import type { MusicSong, MusicQuality } from '@zplayer/shared/music'
 import { getMusicAdapter } from '@zplayer/shared/music'
 import {
-  downloadBinary,
   ensureDir,
-  removeDirRecursively,
   fileExists,
+  listDir,
+  moveFile,
+  readTextFile,
+  removeDirRecursively,
   toFileUrl,
   writeTextFile,
 } from './video-cache/fs'
+import { enqueueEpisode } from './video-cache/enqueue'
+import {
+  MUSIC_CACHE_ROOT,
+  musicSongDir,
+  musicSongFilePath,
+  musicSongMetaPath,
+} from './cache/paths'
+import { CACHE_META_SCHEMA_VERSION } from './cache/types'
+import type { MusicCacheMeta } from './cache/types'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { showToast } from '@/uni-shim/ui'
-
-const MUSIC_CACHE_ROOT = 'zplayer-cache/music'
-
-function sanitize(name: string): string {
-  const trimmed = (name || '').trim()
-  if (!trimmed) return 'unknown'
-  return trimmed.replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_').slice(0, 60)
-}
-
-/** 6 位 hash 后缀防同名冲突 */
-function shortTag(id: string): string {
-  if (!id) return '000000'
-  return md5(id).slice(0, 6)
-}
 
 /** 从流 URL 猜测文件扩展名 */
 function guessExtension(url: string, source: string): string {
@@ -39,25 +48,41 @@ function guessExtension(url: string, source: string): string {
   return 'mp3'
 }
 
-/** 生成歌曲本地逻辑路径：zplayer-cache/music/<artist>/<title> (<hash>).<ext> */
-export function songLocalPath(song: MusicSong, ext = 'mp3'): string {
-  const artist = sanitize(song.artist || '未知歌手')
-  const title = sanitize(song.title || '未知歌曲')
-  const tag = shortTag(song.id)
-  return `${MUSIC_CACHE_ROOT}/${artist}/${title} (${tag}).${ext}`
-}
-
-/** 歌曲元数据本地路径 */
-function songMetaPath(song: MusicSong): string {
-  const artist = sanitize(song.artist || '未知歌手')
-  const title = sanitize(song.title || '未知歌曲')
-  const tag = shortTag(song.id)
-  return `${MUSIC_CACHE_ROOT}/${artist}/${title} (${tag}).meta.json`
+/** 构建单曲 _meta.json 内容（磁盘 source of truth）。 */
+function buildMusicMeta(params: {
+  song: MusicSong
+  quality: MusicQuality
+  filePath: string
+  bytes: number
+  streamSource: string
+}): MusicCacheMeta {
+  const { song, quality, filePath, bytes, streamSource } = params
+  const now = Date.now()
+  return {
+    mediaType: 'music',
+    schemaVersion: CACHE_META_SCHEMA_VERSION,
+    status: 'completed',
+    title: song.title || '未知歌曲',
+    subtitle: song.artist,
+    coverUrl: song.cover,
+    bytes,
+    startedAt: now,
+    completedAt: now,
+    updatedAt: now,
+    source: song.source,
+    songId: song.id,
+    artist: song.artist,
+    album: song.album,
+    duration: song.duration,
+    quality,
+    filePath,
+    streamSource,
+  }
 }
 
 /**
  * 下载一首歌曲到本地。
- * 流程：adapter.getStreamUrl → downloadBinary → 保存 meta.json → 更新 store
+ * 流程：adapter.getStreamUrl → enqueueEpisode（通用队列）→ 写 _meta.json → 更新 store
  */
 export async function downloadSong(
   song: MusicSong,
@@ -84,9 +109,9 @@ export async function downloadSong(
   const entry = store.startDownload(song)
   const key = entry.key
 
- // P0: 下载进度 — 用唯一 token 关联主进程进度事件
- const dlToken = `music-${key}-${Date.now()}`
- const api = (window as any).electronAPI
+  // P0: 下载进度 — 用唯一 token 关联主进程进度事件
+  const dlToken = `music-${key}-${Date.now()}`
+  const api = (window as any).electronAPI
   let offProgress: (() => void) | null = null
   const progressHandler = (payload: { token: string, received: number, total: number }) => {
     if (payload.token !== dlToken) return
@@ -122,64 +147,69 @@ export async function downloadSong(
       return
     }
 
-    // 2. 下载到本地
+    // 2. 计算路径 + 确保目录存在
     const ext = guessExtension(streamUrl, effectiveSong.source)
-    const localPath = songLocalPath(song, ext)
+    const localPath = musicSongFilePath(song, ext)
+    await ensureDir(musicSongDir(song))
 
-    // 确保目录存在
-    const dir = localPath.substring(0, localPath.lastIndexOf('/'))
-    await ensureDir(dir)
+    // 3. 入队下载（与视频共用并发槽位，显式 token 关联进度事件）
+    const { cachedBytes } = await enqueueEpisode({
+      episodeKey: `music:${key}`,
+      items: [{ url: streamUrl, destPath: localPath }],
+      token: dlToken,
+      // 单曲可能几十 MB（flac），主进程超时是固定时长而非空闲超时，给足 120s
+      timeoutMs: 120_000,
+    })
 
-    // 用 effectiveSong 的 source + id 去下载，但元数据用原 song
-    // （用户看到的是原 song 信息）
-    const bytes = await downloadBinary(streamUrl, localPath, 60000, dlToken)
-
-    if (bytes <= 0) {
+    if (cachedBytes <= 0) {
       store.failDownload(key, '下载文件为空')
-      await removeDirRecursively(localPath).catch(() => {})
+      await removeDirRecursively(musicSongDir(song)).catch(() => {})
       showToast({ title: '下载失败：文件为空', icon: 'error' })
       return
     }
 
-    // 3. 写元数据 JSON
-    const meta = {
-      source: song.source,
-      songId: song.id,
-      title: song.title,
-      artist: song.artist,
-      album: song.album,
-      cover: song.cover,
-      duration: song.duration,
+    // 4. 写 _meta.json
+    const meta = buildMusicMeta({
+      song,
       quality,
-      downloadedAt: Date.now(),
-      fileSize: bytes,
+      filePath: localPath,
+      bytes: cachedBytes,
       streamSource: effectiveSong.source,
-    }
-    await writeTextFile(songMetaPath(song), JSON.stringify(meta, null, 2)).catch(() => {})
+    })
+    await writeTextFile(musicSongMetaPath(song), JSON.stringify(meta, null, 2)).catch(() => {})
 
-    // 4. 更新 store
-    store.completeDownload(song, localPath, bytes, quality)
+    // 5. 更新 store
+    store.completeDownload(song, localPath, cachedBytes, quality)
     showToast({ title: '下载完成', icon: 'success' })
   } catch (e: any) {
+    // 失败清理残留目录（幂等）
+    await removeDirRecursively(musicSongDir(song)).catch(() => {})
     store.failDownload(key, e.message || '下载失败')
     showToast({ title: `下载失败: ${e.message || '未知错误'}`, icon: 'error' })
- } finally {
-   // 清理进度事件监听
+  } finally {
+    // 清理进度事件监听
     offProgress?.()
- }
+  }
 }
 
-/** 删除已下载的歌曲文件 + 元数据 */
+/** 删除已下载的歌曲目录（含音频 + _meta.json） */
 export async function removeDownloadedSong(song: MusicSong): Promise<void> {
   const store = useMusicDownloadStore()
   const entry = store.getDownloaded(song)
   if (!entry) return
 
-  // 删音频文件
-  await removeDirRecursively(entry.localPath).catch(() => {})
-  // 删元数据
-  await removeDirRecursively(songMetaPath(song)).catch(() => {})
-  // 更新 store
+  // 新布局：整目录删除（音频 + _meta.json）
+  const newDir = musicSongDir(song)
+  await removeDirRecursively(newDir).catch(() => {})
+
+  // 兜底：store 记录的路径不在新目录内（旧平铺布局 / 迁移前残留），
+  // 把旧音频文件 + sidecar 一并清掉，避免磁盘孤儿。
+  const slash = entry.localPath.lastIndexOf('/')
+  const parent = slash >= 0 ? entry.localPath.slice(0, slash) : ''
+  if (parent !== newDir) {
+    await removeDirRecursively(entry.localPath).catch(() => {})
+    await removeDirRecursively(`${entry.localPath}.meta.json`).catch(() => {})
+  }
   store.removeDownload(song)
 }
 
@@ -200,6 +230,117 @@ export async function isLocalFileIntact(song: MusicSong): Promise<boolean> {
     return await fileExists(entry.localPath)
   } catch {
     return false
+  }
+}
+
+/**
+ * 迁移旧版音乐缓存布局（v0）到全局统一布局（v1）。
+ *
+ * 旧布局：zplayer-cache/music/<歌手>/<歌名> (<6位hash>).<ext>
+ *         + 同名 .meta.json sidecar（无 mediaType）
+ * 新布局：zplayer-cache/music/<歌手>/<歌名> (<6位hash>)/song.<ext> + _meta.json
+ *
+ * 幂等：目标 _meta.json 已存在则跳过；无匹配音频的 sidecar 跳过。
+ * 全程 try/catch 兜底，失败不阻塞启动。
+ */
+export async function migrateMusicLayout(): Promise<void> {
+  try {
+    const artistDirs = await listDir(MUSIC_CACHE_ROOT)
+    for (const artistDir of artistDirs) {
+      const artistPath = `${MUSIC_CACHE_ROOT}/${artistDir}`
+      let names: string[]
+      try {
+        names = await listDir(artistPath)
+      } catch {
+        continue
+      }
+      const handledBases = new Set<string>()
+      for (const name of names) {
+        if (!name.endsWith('.meta.json')) continue
+        const base = name.slice(0, -'.meta.json'.length)
+        // 先标记再处理：单个文件失败只跳过它，不中断整批迁移
+        if (handledBases.has(base)) continue
+        handledBases.add(base)
+
+        try {
+          const oldMetaPath = `${artistPath}/${name}`
+          let oldMeta: any
+          try {
+            oldMeta = JSON.parse((await readTextFile(oldMetaPath)) || 'null')
+          } catch {
+            oldMeta = null
+          }
+          if (!oldMeta || !oldMeta.songId) continue
+
+          // 在旧目录里找同 base 的音频文件（.mp3/.flac/.m4a 等）
+          const audioName = names.find(n => n.startsWith(`${base}.`) && !n.endsWith('.meta.json'))
+          if (!audioName) continue
+
+          const song = {
+            id: oldMeta.songId,
+            source: oldMeta.source || 'unknown',
+            title: oldMeta.title || '未知歌曲',
+            artist: oldMeta.artist || '未知歌手',
+            album: oldMeta.album,
+            cover: oldMeta.cover,
+            duration: oldMeta.duration,
+          } as MusicSong
+
+          const newDir = musicSongDir(song)
+          const newMetaPath = musicSongMetaPath(song)
+          // 幂等：目标已迁移过则跳过
+          if (await fileExists(newMetaPath)) continue
+
+          const extMatch = /\.([a-z0-9]+)$/i.exec(audioName)
+          const ext = extMatch ? extMatch[1].toLowerCase() : 'mp3'
+          const newSongFile = musicSongFilePath(song, ext)
+
+          await ensureDir(newDir)
+          // 自愈：上次迁移可能已移动音频但 meta 写入失败（幂等重跑）
+          if (!(await fileExists(newSongFile))) {
+            await moveFile(`${artistPath}/${audioName}`, newSongFile)
+          }
+
+          const now = Date.now()
+          const newMeta: MusicCacheMeta = {
+            mediaType: 'music',
+            schemaVersion: CACHE_META_SCHEMA_VERSION,
+            status: 'completed',
+            title: oldMeta.title || song.title,
+            subtitle: oldMeta.artist,
+            coverUrl: oldMeta.cover,
+            bytes: oldMeta.fileSize ?? 0,
+            startedAt: oldMeta.downloadedAt ?? now,
+            completedAt: oldMeta.downloadedAt ?? now,
+            updatedAt: now,
+            source: oldMeta.source || song.source,
+            songId: song.id,
+            artist: oldMeta.artist,
+            album: oldMeta.album,
+            duration: oldMeta.duration,
+            quality: oldMeta.quality || 'standard',
+            filePath: newSongFile,
+            streamSource: oldMeta.streamSource,
+          }
+          await writeTextFile(newMetaPath, JSON.stringify(newMeta, null, 2)).catch(() => {})
+          // 删除旧 sidecar
+          await removeDirRecursively(oldMetaPath).catch(() => {})
+          console.log(`[music-cache] migrate ${oldMetaPath} -> ${newDir}`)
+        } catch (e) {
+          console.warn(`[music-cache] migrate ${name} failed: `, e)
+        }
+      }
+
+      // 歌手目录已空则删除
+      try {
+        const rest = await listDir(artistPath)
+        if (rest.length === 0) {
+          await removeDirRecursively(artistPath).catch(() => {})
+        }
+      } catch { /* 目录可能已被并发删除 */ }
+    }
+  } catch (e) {
+    console.warn('[music-cache] migrateMusicLayout failed:', e)
   }
 }
 

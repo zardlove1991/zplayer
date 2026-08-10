@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { NEmpty, NSkeleton, NIcon } from 'naive-ui'
 import { PlayOutline, MusicalNotesOutline } from '@vicons/ionicons5'
 import { RouterLink } from 'vue-router'
@@ -12,6 +12,7 @@ import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
 import MusicTabs from '@/components/music/MusicTabs.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 
 const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
@@ -23,9 +24,100 @@ const loadingPlaylists = ref(false)
 // 榜单列表
 const topCharts = ref<MusicPlaylist[]>([])
 const loadingCharts = ref(false)
-// 歌手
-const artists = ref<MusicArtist[]>([])
-const loadingArtists = ref(false)
+// 歌手：二级分类 + 滚动加载（对齐移动端：全部不翻页，具体分类按 offset 翻页）
+type ArtistCategory = 'all' | 1001 | 1002 | 1003 | 1004
+interface ArtistState {
+  artists: MusicArtist[]
+  hasMore: boolean
+  page: number // 已加载到的页码（0-based）
+  loaded: boolean // 首屏是否已加载
+  loading: boolean // 首屏加载中（按分类隔离，避免快速切换时全局 flag 提前复位）
+  loadingMore: boolean // 翻页加载中（按分类隔离，避免跨分类互相阻塞）
+}
+
+const ARTIST_CATEGORIES: { key: ArtistCategory, label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 1001, label: '华语' },
+  { key: 1002, label: '欧美' },
+  { key: 1003, label: '日本' },
+  { key: 1004, label: '韩国' },
+]
+const ARTIST_PAGE_SIZE = 30
+
+const activeArtistCategory = ref<ArtistCategory>('all')
+const artistState = ref<Record<ArtistCategory, ArtistState>>({
+  all: { artists: [], hasMore: false, page: 0, loaded: false, loading: false, loadingMore: false },
+  1001: { artists: [], hasMore: true, page: 0, loaded: false, loading: false, loadingMore: false },
+  1002: { artists: [], hasMore: true, page: 0, loaded: false, loading: false, loadingMore: false },
+  1003: { artists: [], hasMore: true, page: 0, loaded: false, loading: false, loadingMore: false },
+  1004: { artists: [], hasMore: true, page: 0, loaded: false, loading: false, loadingMore: false },
+})
+const currentArtistState = computed(() => artistState.value[activeArtistCategory.value])
+
+async function loadArtistCategory(cat: ArtistCategory) {
+  const state = artistState.value[cat]
+  if (state.loaded || state.loading) return
+  state.loading = true
+  try {
+    const categoryCode = cat === 'all' ? undefined : Number(cat)
+    const result = await getHotArtists('netease', ARTIST_PAGE_SIZE, categoryCode, 0)
+    state.artists = result
+    state.page = 0
+    state.loaded = true
+    // 全部 tab 无翻页；具体分类返回不足一页视为没有更多
+    state.hasMore = categoryCode !== undefined && result.length >= ARTIST_PAGE_SIZE
+    // 首屏不足一屏 / 切分类时停留在页面底部：等 DOM 更新后哨兵仍在视口内就继续自动翻页
+    await nextTick()
+    if (activeArtistCategory.value === cat && state.hasMore && isArtistSentinelVisible()) {
+      void loadMoreArtists()
+    }
+  }
+  catch { state.artists = [] }
+  finally { state.loading = false }
+}
+
+async function loadMoreArtists() {
+  const cat = activeArtistCategory.value
+  const state = artistState.value[cat]
+  // 全部 tab 不翻页；或当前没数据 / 已在加载 / 已无更多 都跳过
+  if (cat === 'all' || !state.hasMore || state.loadingMore || !state.loaded) return
+  state.loadingMore = true
+  let ok = false
+  try {
+    const nextOffset = (state.page + 1) * ARTIST_PAGE_SIZE
+    const newArtists = await getHotArtists('netease', ARTIST_PAGE_SIZE, Number(cat), nextOffset)
+    state.artists.push(...newArtists)
+    state.page++
+    if (newArtists.length < ARTIST_PAGE_SIZE) state.hasMore = false
+    ok = true
+  }
+  catch { /* 滚动加载失败静默，继续滚动可重试 */ }
+  finally {
+    state.loadingMore = false
+    // 只有本次成功且哨兵仍在视口内才继续自动翻页；失败不自动重试，避免断网请求风暴
+    if (ok && activeArtistCategory.value === cat && state.hasMore) {
+      await nextTick()
+      if (!state.loadingMore && isArtistSentinelVisible()) void loadMoreArtists()
+    }
+  }
+}
+
+function onArtistCategoryTap(cat: ArtistCategory) {
+  if (activeArtistCategory.value === cat) return
+  activeArtistCategory.value = cat
+  loadArtistCategory(cat)
+}
+
+// 整页滚动加载：观察歌手列表底部哨兵，进入视口即加载更多
+const artistSentinelRef = ref<HTMLElement | null>(null)
+let artistObserver: IntersectionObserver | null = null
+
+function isArtistSentinelVisible(): boolean {
+  const el = artistSentinelRef.value
+  if (!el || !el.isConnected) return false
+  const rect = el.getBoundingClientRect()
+  return rect.top <= window.innerHeight + 300 && rect.bottom >= 0
+}
 
 async function loadPlaylists() {
   if (playlists.value.length) return
@@ -43,24 +135,16 @@ async function loadTopCharts() {
   finally { loadingCharts.value = false }
 }
 
-async function loadArtists() {
-  if (artists.value.length) return
-  loadingArtists.value = true
-  try { artists.value = await getHotArtists(undefined, 30) }
-  catch { artists.value = [] }
-  finally { loadingArtists.value = false }
-}
-
 const libraryTabs = computed(() => [
   { key: 'playlists', label: '推荐歌单', count: playlists.value.length },
   { key: 'charts', label: '热门榜单', count: topCharts.value.length },
-  { key: 'artists', label: '热门歌手', count: artists.value.length },
+  { key: 'artists', label: '热门歌手', count: currentArtistState.value.artists.length },
 ])
 
 function handleTabChange(tab: string) {
   if (tab === 'playlists') loadPlaylists()
   else if (tab === 'charts') loadTopCharts()
-  else if (tab === 'artists') loadArtists()
+  else if (tab === 'artists') loadArtistCategory(activeArtistCategory.value)
 }
 
 function playSong(song: MusicSong) {
@@ -76,7 +160,15 @@ function sourceName(source: string): string {
   return getMusicAdapter(source)?.getDisplayName() || source
 }
 
-onMounted(() => { loadPlaylists(); loadTopCharts() })
+onMounted(() => {
+  loadPlaylists(); loadTopCharts()
+  artistObserver = new IntersectionObserver((entries) => {
+    if (entries.some(e => e.isIntersecting)) loadMoreArtists()
+  }, { root: null, rootMargin: '300px 0px' })
+  if (artistSentinelRef.value) artistObserver.observe(artistSentinelRef.value)
+})
+
+onBeforeUnmount(() => { artistObserver?.disconnect() })
 </script>
 
 <template>
@@ -117,7 +209,7 @@ onMounted(() => { loadPlaylists(); loadTopCharts() })
           :to="{ name: 'MusicPlaylistDetail', query: { source: item.source || 'netease', id: item.id } }"
         >
           <div class="card-cover">
-            <img v-if="item.cover" :src="item.cover" loading="lazy" :alt="item.name" />
+            <img v-if="item.cover" :src="resolveImageSrc(item.cover)" loading="lazy" decoding="async" :alt="item.name" />
             <div v-else class="card-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
             <span class="card-play"><n-icon size="18"><PlayOutline /></n-icon></span>
           </div>
@@ -149,7 +241,7 @@ onMounted(() => { loadPlaylists(); loadTopCharts() })
           :to="{ name: 'MusicChartDetail', query: { source: item.source || 'netease', id: item.id, name: item.name } }"
         >
           <div class="card-cover">
-            <img v-if="item.cover" :src="item.cover" loading="lazy" :alt="item.name" />
+            <img v-if="item.cover" :src="resolveImageSrc(item.cover)" loading="lazy" decoding="async" :alt="item.name" />
             <div v-else class="card-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
             <span class="card-play"><n-icon size="18"><PlayOutline /></n-icon></span>
           </div>
@@ -164,7 +256,19 @@ onMounted(() => { loadPlaylists(); loadTopCharts() })
 
     <!-- 热门歌手 -->
     <section v-show="activeTab === 'artists'" class="tab-pane">
-      <template v-if="loadingArtists && !artists.length">
+      <div class="artist-cats">
+        <button
+          v-for="cat in ARTIST_CATEGORIES"
+          :key="cat.key"
+          class="artist-cat"
+          :class="{ active: activeArtistCategory === cat.key }"
+          type="button"
+          @click="onArtistCategoryTap(cat.key)"
+        >
+          {{ cat.label }}
+        </button>
+      </div>
+      <template v-if="currentArtistState.loading && !currentArtistState.artists.length">
         <div class="card-grid">
           <div v-for="i in 10" :key="i" class="skeleton-card skeleton-card--artist">
             <n-skeleton animated height="0" :sharp="false" circle class="sk-avatar" />
@@ -172,15 +276,15 @@ onMounted(() => { loadPlaylists(); loadTopCharts() })
           </div>
         </div>
       </template>
-      <div v-else-if="artists.length" class="card-grid">
+      <div v-else-if="currentArtistState.artists.length" class="card-grid">
         <RouterLink
-          v-for="item in artists"
+          v-for="item in currentArtistState.artists"
           :key="item.id"
           class="music-card music-card--artist"
           :to="{ name: 'MusicArtistDetail', query: { source: item.source, id: item.id, name: item.name, avatar: item.avatar } }"
         >
           <div class="card-cover card-cover--round">
-            <img v-if="item.avatar" :src="item.avatar" loading="lazy" :alt="item.name" />
+            <img v-if="item.avatar" :src="resolveImageSrc(item.avatar)" loading="lazy" decoding="async" :alt="item.name" />
             <div v-else class="card-cover-empty card-cover-empty--round"><n-icon><MusicalNotesOutline /></n-icon></div>
             <span class="card-play"><n-icon size="18"><PlayOutline /></n-icon></span>
           </div>
@@ -191,6 +295,11 @@ onMounted(() => { loadPlaylists(); loadTopCharts() })
         </RouterLink>
       </div>
       <n-empty v-else description="暂无热门歌手" class="tab-empty" />
+      <div v-if="activeArtistCategory !== 'all'" class="artist-foot">
+        <span v-if="currentArtistState.loadingMore" class="artist-tip">加载中…</span>
+        <span v-else-if="!currentArtistState.hasMore && currentArtistState.loaded && currentArtistState.artists.length" class="artist-tip">没有更多了</span>
+      </div>
+      <div ref="artistSentinelRef" class="artist-sentinel" aria-hidden="true"></div>
     </section>
   </div>
 </template>
@@ -274,6 +383,42 @@ onMounted(() => { loadPlaylists(); loadTopCharts() })
 .tab-pane { margin-top: 12px; }
 .tab-empty { padding: 56px 0; }
 
+/* 歌手分类 */
+.artist-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.artist-cat {
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 0.18s, border-color 0.18s, background 0.18s;
+}
+.artist-cat:hover { color: var(--text-primary); border-color: var(--border-hover); }
+.artist-cat.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.artist-foot {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 4px;
+}
+.artist-tip {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.artist-sentinel { height: 1px; }
+
 /* === 卡片网格 === */
 .card-grid {
   display: grid;
@@ -287,6 +432,9 @@ onMounted(() => { loadPlaylists(); loadTopCharts() })
   border-radius: var(--radius-md);
   transition: transform 0.18s;
   outline: none;
+  /* 长列表优化：屏幕外卡片跳过布局/绘制，滚动更顺（歌手列表可几百张） */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 195px;
 }
 .music-card:hover { transform: translateY(-2px); }
 .music-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

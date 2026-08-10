@@ -1,0 +1,200 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { NButton, NEmpty, NInput, NModal, NTag, useMessage } from 'naive-ui'
+import { AddOutline, ShareOutline, TrashOutline } from '@vicons/ionicons5'
+import { useComicSourceStore, getAllComicSites, DEFAULT_COMIC_SITE, type ComicSiteDescriptor } from '@zplayer/shared/comic'
+
+const comicSource = useComicSourceStore()
+const message = useMessage()
+
+/** 规则源 key = origin 清洗（与 shared RuleBasedComicAdapter 保持一致） */
+function ruleKeyFromOrigin(origin: string): string {
+  return origin.replace(/^https?:\/\//, '').replace(/[./]/g, '_').replace(/_+$/, '')
+}
+
+const customKeys = computed(() => new Set(comicSource.customRules.map(r => ruleKeyFromOrigin(r.origin))))
+/** key → 真实 origin（删除时需要原始 origin） */
+const customOriginByKey = computed(() => {
+  const m = new Map<string, string>()
+  for (const r of comicSource.customRules) m.set(ruleKeyFromOrigin(r.origin), r.origin)
+  return m
+})
+
+type SourceKind = 'hardcoded' | 'builtin-rule' | 'custom'
+
+const sites = computed(() =>
+  getAllComicSites().map(s => {
+    let kind: SourceKind = 'hardcoded'
+    if (customKeys.value.has(s.key)) kind = 'custom'
+    else if (comicSource.allRules.some(r => ruleKeyFromOrigin(r.origin) === s.key)) kind = 'builtin-rule'
+    return { ...s, kind }
+  }),
+)
+
+const stats = computed(() => ({
+  hardcoded: sites.value.filter(s => s.kind === 'hardcoded').length,
+  builtin: sites.value.filter(s => s.kind === 'builtin-rule').length,
+  custom: sites.value.filter(s => s.kind === 'custom').length,
+}))
+
+const KIND_META: Record<SourceKind, { label: string, color: string }> = {
+  hardcoded: { label: '内置适配器', color: '#38bdf8' },
+  'builtin-rule': { label: '内置规则', color: '#34d399' },
+  custom: { label: '自定义规则', color: '#f59e0b' },
+}
+
+function capLabels(site: ComicSiteDescriptor): string[] {
+  const c = site.capabilities
+  return [
+    c.search && '搜索',
+    c.detail && '详情',
+    c.read && '阅读',
+    c.home && '首页',
+    c.rank && '排行',
+    c.category && '分类',
+  ].filter(Boolean) as string[]
+}
+
+// === 导入 / 导出 / 删除 ===
+const showImport = ref(false)
+const importText = ref('')
+const importing = ref(false)
+
+function doImport() {
+  if (!importText.value.trim()) { message.warning('请粘贴规则 JSON'); return }
+  importing.value = true
+  try {
+    const added = comicSource.importRules(importText.value)
+    if (added > 0) {
+      message.success(`导入 ${added} 个自定义漫画源`)
+      showImport.value = false
+      importText.value = ''
+    } else {
+      message.warning('没有新增（已存在或 JSON 格式无效）')
+    }
+  } catch (e: any) {
+    message.error(`导入失败：${e?.message || 'JSON 格式错误'}`)
+  } finally { importing.value = false }
+}
+
+function exportRules() {
+  if (!comicSource.customRules.length) { message.info('暂无自定义漫画源可导出'); return }
+  const json = comicSource.exportRules()
+  navigator.clipboard.writeText(json)
+    .then(() => message.success('已复制自定义漫画源到剪贴板'))
+    .catch(() => message.error('复制失败'))
+}
+
+function removeRule(key: string) {
+  const origin = customOriginByKey.value.get(key)
+  if (!origin) return
+  comicSource.removeRule(origin)
+  message.success('已删除自定义漫画源')
+}
+
+function clearRules() {
+  comicSource.clearCustomRules()
+  message.success('已清空自定义漫画源')
+}
+</script>
+
+<template>
+  <div class="source-manager">
+    <!-- 统计 + 操作 -->
+    <div class="sm-header">
+      <div class="sm-stats">
+        <span class="sm-stat"><b>{{ stats.hardcoded }}</b> 内置适配器</span>
+        <span class="sm-stat"><b>{{ stats.builtin }}</b> 内置规则</span>
+        <span class="sm-stat"><b>{{ stats.custom }}</b> 自定义</span>
+        <span class="sm-stat sm-stat--total">共 {{ sites.length }} 个注册漫画源</span>
+      </div>
+      <div class="sm-actions">
+        <n-button size="small" @click="exportRules">
+          <template #icon><n-icon :size="14"><ShareOutline /></n-icon></template>
+          导出自定义
+        </n-button>
+        <n-button size="small" type="error" ghost :disabled="!comicSource.customRules.length" @click="clearRules">
+          <template #icon><n-icon :size="14"><TrashOutline /></n-icon></template>
+          清空自定义
+        </n-button>
+        <n-button size="small" type="primary" @click="showImport = true">
+          <template #icon><n-icon :size="14"><AddOutline /></n-icon></template>
+          导入规则
+        </n-button>
+      </div>
+    </div>
+
+    <div class="set-hint">漫画源由聚合插件导入或手动添加；内置源随应用打包（拷贝漫画 copymanga + 热辣镜像），自定义规则保存在本地（可导出备份/同步）。</div>
+
+    <!-- 漫画源列表 -->
+    <div v-if="sites.length" class="sm-list">
+      <div v-for="site in sites" :key="site.key" class="sm-row">
+        <div class="sm-row-main">
+          <span class="sm-name">{{ site.name }}</span>
+          <n-tag v-if="site.key === DEFAULT_COMIC_SITE" size="small" :bordered="false" :color="{ color: '#e879f9' }">默认</n-tag>
+          <n-tag size="small" :bordered="false" :color="{ color: `color-mix(in srgb, ${KIND_META[site.kind].color} 14%, transparent)`, textColor: KIND_META[site.kind].color }">
+            {{ KIND_META[site.kind].label }}
+          </n-tag>
+          <span class="sm-key">{{ site.key }}</span>
+        </div>
+        <div class="sm-row-side">
+          <span v-for="label in capLabels(site)" :key="label" class="cap-badge">{{ label }}</span>
+          <n-button v-if="site.kind === 'custom'" size="tiny" type="error" secondary @click="removeRule(site.key)">删除</n-button>
+        </div>
+      </div>
+    </div>
+    <n-empty v-else description="暂无漫画源" size="small" style="padding: 32px 0;" />
+
+    <!-- 导入弹窗 -->
+    <n-modal v-model:show="showImport" preset="dialog" title="导入规则漫画源" positive-text="导入" negative-text="取消" :positive-button-props="{ disabled: !importText.trim() }" :loading="importing" @positive-click="doImport" @negative-click="showImport = false">
+      <div class="form-field">
+        <label class="field-label">粘贴规则 JSON（单个对象或数组，按 origin 去重）</label>
+        <n-input v-model:value="importText" type="textarea" :rows="8" placeholder='[{"name":"示例漫画源","origin":"https://example.com","search":{...}}]' />
+      </div>
+    </n-modal>
+  </div>
+</template>
+
+<style scoped>
+.source-manager { padding: 4px 0 8px; }
+.sm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.sm-stats { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sm-stat { font-size: 12px; color: var(--text-secondary); }
+.sm-stat b { color: var(--text-primary); font-size: 14px; font-variant-numeric: tabular-nums; }
+.sm-stat--total { color: var(--text-muted); }
+.sm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.set-hint { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+
+.sm-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.sm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.sm-row-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sm-name { font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-key { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.sm-row-side { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cap-badge {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+}
+.form-field { display: flex; flex-direction: column; gap: 6px; }
+.field-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+</style>

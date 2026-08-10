@@ -1,6 +1,9 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import type { MusicSong, MusicQuality } from '@zplayer/shared/music'
+import { scanAllEpisodeMetas } from '@/utils/video-cache/fs'
+import { MUSIC_CACHE_ROOT } from '@/utils/cache/paths'
+import { CACHE_META_SCHEMA_VERSION, isMusicCacheMeta } from '@/utils/cache/types'
 
 export type DownloadStatus = 'downloading' | 'completed' | 'failed'
 
@@ -26,6 +29,11 @@ export interface ActiveDownload {
 export const useMusicDownloadStore = defineStore('music-download', () => {
   const downloads = ref<Record<string, DownloadedSong>>({})
   const active = ref<Record<string, ActiveDownload>>({})
+  /**
+   * 磁盘 meta schema 版本。不持久化（persist 只存 downloads），
+   * 每次启动默认 0 → reconcile() 扫盘重建，保证磁盘是 source of truth。
+   */
+  const schemaVersion = ref(0)
 
   const downloadedSongs = computed(() => Object.values(downloads.value))
   const activeDownloads = computed(() => Object.values(active.value))
@@ -107,9 +115,48 @@ export const useMusicDownloadStore = defineStore('music-download', () => {
     return active.value[makeKey(song)]
   }
 
+  /**
+   * 启动时扫盘重建下载列表（与视频缓存同一套 scan-metas 协议）。
+   * 磁盘 _meta.json（mediaType: 'music'）是 source of truth；
+   * store 持久化只是缓存索引，可能落后/缺失。
+   */
+  async function reconcile(): Promise<void> {
+    try {
+      const metas = await scanAllEpisodeMetas(MUSIC_CACHE_ROOT)
+      const next: Record<string, DownloadedSong> = {}
+      for (const meta of metas) {
+        if (!isMusicCacheMeta(meta)) continue
+        const song: MusicSong = {
+          id: meta.songId,
+          source: meta.source,
+          title: meta.title,
+          artist: meta.artist || '',
+          album: meta.album || '',
+          cover: meta.coverUrl || '',
+          duration: meta.duration ?? 0,
+        }
+        const key = makeKey(song)
+        next[key] = {
+          key,
+          song,
+          localPath: meta.filePath,
+          fileSize: meta.bytes ?? 0,
+          downloadedAt: meta.completedAt ?? meta.updatedAt,
+          quality: meta.quality,
+        }
+      }
+      downloads.value = next
+      schemaVersion.value = CACHE_META_SCHEMA_VERSION
+      console.log(`[music-cache] reconcile: ${Object.keys(next).length} 首已下载歌曲`)
+    } catch (e) {
+      console.warn('[music-cache] reconcile failed:', e)
+    }
+  }
+
   return {
     downloads,
     active,
+    schemaVersion,
     downloadedSongs,
     activeDownloads,
     totalDownloadedBytes,
@@ -123,6 +170,7 @@ export const useMusicDownloadStore = defineStore('music-download', () => {
     failDownload,
     removeDownload,
     getActive,
+    reconcile,
   }
 }, {
   persist: {

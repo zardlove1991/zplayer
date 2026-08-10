@@ -9,6 +9,7 @@ import {
 import { useMusicStore, useMusicFavoriteStore, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { NSelect } from 'naive-ui'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useFetchImage } from '@/composables/useFetchImage'
 import { useMusicRate } from '@/composables/useMusicRate'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
@@ -64,7 +65,7 @@ function getTranslation(time: number): string {
   return best
 }
 const activeIdx = computed(() => findActiveLyricIndex(lyrics.value, musicStore.currentTime + musicStore.lyricOffset))
-const coverSrc = computed(() => musicStore.currentSong?.cover || '')
+const { src: coverSrc } = useFetchImage(() => musicStore.currentSong?.cover || '')
 const hasSong = computed(() => !!musicStore.currentSong)
 
 // 下载状态
@@ -227,9 +228,15 @@ watch(coverSrc, (s) => { coverVisible.value = false; if (s) extractColor(s) }, {
 
 // ── 歌词滚动 ──
 watch(activeIdx, (i) => {
-  if (!lyricsRef.value || i < 0) return
-  const el = lyricsRef.value.children[i] as HTMLElement | undefined
-  el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  // 只滚动歌词容器自身，绝不触发祖先滚动（否则 room-body 连同封面一起滚走）
+  const box = lyricsRef.value
+  if (!box || i < 0) return
+  const el = box.children[i] as HTMLElement | undefined
+  if (!el) return
+  const boxRect = box.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  const target = (elRect.top - boxRect.top) + box.scrollTop - (box.clientHeight - elRect.height) / 2
+  box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
 })
 
 // ── 工具函数 ──
@@ -486,6 +493,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room {
   position: fixed; inset: 0; z-index: 9999;
   display: flex; flex-direction: column;
+  overflow: hidden;
   background: #08080d;
   color: rgba(255,255,255,0.85);
   font-family: -apple-system, 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
@@ -629,10 +637,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 
 /* ── 歌词 ── */
-.room-lyric-col { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+.room-lyric-col { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-self: stretch; }
 .room-lyric-box {
   flex: 1; min-height: 0;
   overflow-y: auto; scroll-behavior: smooth;
+  overscroll-behavior: contain;
   mask-image: linear-gradient(180deg, transparent 0%, black 8%, black 92%, transparent 100%);
   -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 8%, black 92%, transparent 100%);
   padding: 20px 0;

@@ -350,7 +350,7 @@ export class NeteaseAdapter implements IMusicAdapter {
         id: String(a.id || ''),
         name: a.name || '',
         // picUrl 是较高分辨率头像；img1v1Url 是 1:1 方形缩略图，缺失时兜底
-        avatar: a.picUrl || a.img1v1Url || '',
+        avatar: this.normalizeArtistAvatar(a.img1v1Url || a.picUrl || ''),
         songCount: a.musicSize || 0,
         albumCount: a.albumSize || 0,
         source: 'netease',
@@ -358,6 +358,22 @@ export class NeteaseAdapter implements IMusicAdapter {
     }
     catch {
       return []
+    }
+  }
+
+  /** 网易云图片 URL 支持 ?param=widthyheight 服务端缩放；
+   * 歌手列表卡片只有 ~150px，统一压到 300x300，减少解码/内存/网络开销 */
+  private normalizeArtistAvatar(url: string): string {
+    // data: URL（IPC 已转成 base64）保持原样，避免污染 data 内容
+    if (!url || /^data:/i.test(url)) return url
+    try {
+      const u = new URL(url)
+      u.searchParams.delete('param')
+      u.searchParams.set('param', '300y300')
+      return u.toString()
+    }
+    catch {
+      return url
     }
   }
 

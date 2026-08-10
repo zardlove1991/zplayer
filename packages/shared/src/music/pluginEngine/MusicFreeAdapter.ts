@@ -95,7 +95,8 @@ export class MusicFreeAdapter implements IMusicAdapter {
   }
 
   getDisplayName(): string {
-    return this.plugin.platform
+    // MusicFree 插件自带 name 时优先展示（如「QQ音乐(聚合)」），否则回退 platform
+    return this.plugin.raw?.name || this.plugin.platform
   }
 
   /** Access the raw plugin instance for advanced usage */

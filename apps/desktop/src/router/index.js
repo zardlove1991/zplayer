@@ -4,7 +4,6 @@ import HomeView from '../views/Home.vue'
 import DetailView from '../views/Detail.vue'
 import PlayerView from '../views/Player.vue'
 import SearchView from '../views/Search.vue'
-import SourcesView from '../views/Sources.vue'
 import FavoritesView from '../views/Favorites.vue'
 import SettingsView from '../views/Settings.vue'
 import CacheView from '../views/Cache.vue'
@@ -39,7 +38,7 @@ const routes = [
   { path: '/detail/:id', name: 'Detail', component: DetailView, meta: { title: '详情' } },
   { path: '/player', name: 'Player', component: PlayerView, meta: { title: '播放' } },
   { path: '/search', name: 'Search', component: SearchView, meta: { keepAlive: true, title: '搜索' } },
-  { path: '/sources', name: 'Sources', component: SourcesView, meta: { keepAlive: true, title: '源管理' } },
+  { path: '/sources', redirect: '/settings?section=sources' },
   { path: '/favorites', name: 'Favorites', component: FavoritesView, meta: { keepAlive: true, title: '收藏' } },
   { path: '/settings', name: 'Settings', component: SettingsView, meta: { keepAlive: true, title: '设置' } },
   { path: '/cache', name: 'Cache', component: CacheView, meta: { keepAlive: true, title: '缓存' } },

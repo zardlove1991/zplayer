@@ -7,6 +7,8 @@ import { useSiteStore, type Site } from '@zplayer/shared/video'
 import { showToast } from '../uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
 
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+
 const siteStore = useSiteStore()
 
 // 类型 → 颜色/标签 映射（通道卡视觉）
@@ -245,7 +247,8 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 </script>
 
 <template>
-  <div class="sources -no-drag">
+  <div class="sources -no-drag" :class="{ 'sources--embedded': embedded }">
+    <template v-if="!embedded">
     <PageHeader kicker="数据通道" title="源管理" description="管理你的 CMS 数据通道">
       <template #side>
         <button class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">
@@ -262,6 +265,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         </button>
       </template>
     </PageHeader>
+    </template>
 
     <!-- 统计概览 -->
     <div v-if="sites.length" class="source-stats">
@@ -375,6 +379,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 
 <style scoped>
 .sources { padding: 24px 28px 32px; }
+.sources--embedded { padding: 0; }
 .mt-16 { margin-top: 64px; }
 
 /* === 统计概览 === */

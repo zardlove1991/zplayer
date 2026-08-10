@@ -14,9 +14,11 @@ import { useMusicStore, PLAY_MODE_LABEL, QUALITY_LABEL, type PlayMode, type Musi
 import { useNovelTtsGlobal, type NovelTtsEngineName } from '@zplayer/shared/novel'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicShortcuts } from '@/composables/useMusicShortcuts'
+import { useFetchImage } from '@/composables/useFetchImage'
 import { useMusicRate } from '@/composables/useMusicRate'
 
 const musicStore = useMusicStore()
+const { src: footerCover } = useFetchImage(() => musicStore.currentSong?.cover || '')
 const player = useMusicPlayer()
 const router = useRouter()
 
@@ -243,7 +245,7 @@ function jumpToReader() {
     <template v-else>
       <div class="fp-left" @click="emit('expand')">
         <div class="fp-cover">
-          <img v-if="hasCurrent && musicStore.currentSong?.cover" :src="musicStore.currentSong.cover" />
+          <img v-if="hasCurrent && footerCover" :src="footerCover" />
           <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="var(--text-muted)" style="margin:12px"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
         </div>
         <div class="fp-meta" v-if="hasCurrent">

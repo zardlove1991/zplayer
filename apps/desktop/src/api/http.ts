@@ -74,7 +74,7 @@ const IPC_HOST_PATTERNS = [
   /^127\.0\.0\.1$/,
 ]
 
-function shouldUseIpc(url: string): boolean {
+export function shouldUseIpc(url: string): boolean {
   try {
     const host = new URL(url).hostname
     return IPC_HOST_PATTERNS.some(p => p.test(host))
@@ -195,6 +195,37 @@ export function proxyUrl(url: string): string {
 export function proxyResourceUrl(url: string): string {
   return url || ''
 }
+// 受限域名图片（如酷狗封面）：走主进程 IPC（zplayer:fetch）拉二进制 → base64 data URL。
+// <img> 直连 Chromium 会撞 DNS 失效 / 证书不匹配 / 防盗链；IPC 路径复用主进程
+// UA/Referer + TLS 放行 + 代理能力。非受限域名图片仍由 <img> 直连，保持原行为。
+const imageDataUrlCache = new Map<string, Promise<string>>()
+
+export function fetchResourceAsDataUrl(url: string): Promise<string> {
+  if (!url) return Promise.resolve('')
+  const cached = imageDataUrlCache.get(url)
+  if (cached) return cached
+  const task = (async (): Promise<string> => {
+    try {
+      const result = await window.electronAPI.invoke('zplayer:fetch', {
+        url,
+        method: 'GET',
+        responseType: 'arraybuffer',
+        timeout: 15000,
+      })
+      if (result && result.statusCode >= 200 && result.statusCode < 300 && result.data) {
+        const mime = String(result.contentType || '').split(';')[0].trim() || 'image/jpeg'
+        return `data:${mime};base64,${result.data}`
+      }
+      return url // 非 2xx：降级让 <img> 直连再试（404 等由占位图兜底）
+    }
+    catch {
+      return url // 瞬时错误降级：<img> 直连再试一次
+    }
+  })()
+  imageDataUrlCache.set(url, task)
+  return task
+}
+
 /**
  * 流式请求传输层（AI SSE 用）：受限域名走主进程 Node fetch 流式转发（IPC），
  * 其余域名走渲染层 web fetch（Electron 完整 Chromium，session.webRequest 已注入 CORS 头）。

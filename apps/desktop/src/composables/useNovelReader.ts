@@ -13,6 +13,7 @@ import {
   type NovelBook, type NovelChapter, type BookLookupHint,
 } from '@zplayer/shared/novel'
 import { loadBook } from './novel-book-cache'
+import { readNovelChapterContent, saveNovelChapter } from '@/utils/novel-cache'
 
 export function useNovelReader(site: string, bookId: string, hint?: BookLookupHint) {
   const historyStore = useNovelHistoryStore()
@@ -30,6 +31,8 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
   const book = ref<NovelBook | null>(null)
   const chapter = ref<NovelChapter | null>(null)
   const content = ref('')
+  // 原始正文（未做简繁转换），用于写穿缓存
+  const rawContent = ref('')
   const loading = ref(false)
   const error = ref('')
   // 章内分页（章内分页源用，如 biquge1 长章拆成多页）
@@ -81,13 +84,48 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       loadedPages.value = 1
       chapterTotalPages.value = 1
       const chapterUrl = chapter.value.url
-      const firstPage = chapterUrl ? await getNovelChapterPage(currentSite.value, chapterUrl, 1) : null
-      if (firstPage) {
-        content.value = toDisplayContent(firstPage.content)
-        chapterTotalPages.value = firstPage.totalPages
+      // 读穿：本地已缓存则直接离线渲染
+      const cached = await readNovelChapterContent(originalSite, originalBookId, book.value.title, chapter.value)
+      if (cached) {
+        rawContent.value = cached
+        content.value = toDisplayContent(cached)
+        chapterTotalPages.value = 1
+        loadedPages.value = 1
       }
       else {
-        content.value = toDisplayContent(await getNovelChapterContent(currentSite.value, currentBookId.value, chapterId, chapterUrl))
+        const firstPage = chapterUrl ? await getNovelChapterPage(currentSite.value, chapterUrl, 1) : null
+        if (firstPage) {
+          rawContent.value = firstPage.content || ''
+          content.value = toDisplayContent(rawContent.value)
+          chapterTotalPages.value = firstPage.totalPages || 1
+          // 单页章节可直接写穿；多页章节等 loadNextChapterPage 拉完再写
+          if ((firstPage.totalPages || 1) <= 1 && rawContent.value) {
+            void saveNovelChapter({
+              site: originalSite,
+              bookId: originalBookId,
+              bookTitle: book.value.title,
+              author: book.value.author,
+              coverUrl: book.value.coverUrl,
+              chapter: chapter.value,
+              content: rawContent.value,
+            })
+          }
+        }
+        else {
+          rawContent.value = await getNovelChapterContent(currentSite.value, currentBookId.value, chapterId, chapterUrl)
+          content.value = toDisplayContent(rawContent.value)
+          if (rawContent.value) {
+            void saveNovelChapter({
+              site: originalSite,
+              bookId: originalBookId,
+              bookTitle: book.value.title,
+              author: book.value.author,
+              coverUrl: book.value.coverUrl,
+              chapter: chapter.value,
+              content: rawContent.value,
+            })
+          }
+        }
       }
       // 使用原路由 key 写 store
       historyStore.upsert({
@@ -147,8 +185,21 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       const next = loadedPages.value + 1
       const page = await getNovelChapterPage(currentSite.value, chapter.value.url, next)
       if (page?.content) {
-        content.value = content.value ? `${content.value}\n${toDisplayContent(page.content)}` : toDisplayContent(page.content)
+        rawContent.value = rawContent.value ? `${rawContent.value}\n${page.content}` : page.content
+        content.value = toDisplayContent(rawContent.value)
         loadedPages.value = next
+        // 全部页拉完才写穿，避免半章被 reconcile 扫成已完成
+        if (book.value && chapter.value && loadedPages.value >= chapterTotalPages.value) {
+          void saveNovelChapter({
+            site: originalSite,
+            bookId: originalBookId,
+            bookTitle: book.value.title,
+            author: book.value.author,
+            coverUrl: book.value.coverUrl,
+            chapter: chapter.value,
+            content: rawContent.value,
+          })
+        }
       }
     }
     catch { /* 静默：单页失败不影响已加载内容 */ }

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { NButton, NSwitch, NSlider, useMessage, NModal, NTabs, NTabPane, NEmpty } from 'naive-ui'
+import { computed, ref, watch } from 'vue'
+import { NButton, NSwitch, NSlider, useMessage, NEmpty } from 'naive-ui'
 import { NInput, NSelect, NIcon } from 'naive-ui'
-import { ExtensionPuzzleOutline, AddOutline, CloudDownloadOutline, TrashOutline, ShareOutline } from '@vicons/ionicons5'
+import { ExtensionPuzzleOutline, TrashOutline, ShareOutline } from '@vicons/ionicons5'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -18,6 +18,7 @@ import {
   PLAY_MODE_ORDER, PLAY_MODE_LABEL,
 } from '@zplayer/shared/music'
 import { useMusicPluginStore } from '@zplayer/shared/music'
+import { DEFAULT_AGGREGATE_FILENAME, loadAggregatePlugin } from '@/utils/aggregate-plugin'
 import { useThemeColor } from '../composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -25,7 +26,10 @@ import { useSync } from '@zplayer/shared/sync'
 import { useAiStore, AI_PRESETS } from '@zplayer/shared/ai'
 import { createWebDAVTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import SettingsNav from '../components/SettingsNav.vue'
+import SourceManager from '../components/sources/SourceManager.vue'
+import { useRoute } from 'vue-router'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
+import CacheManager from './cache/CacheManager.vue'
 
 defineOptions({ name: 'Settings' })
 
@@ -45,70 +49,7 @@ const musicHistory = useMusicHistoryStore()
 const musicSearchHistory = useMusicSearchHistoryStore()
 const pluginStore = useMusicPluginStore()
 
-// === 插件管理 ===
-const showInstallModal = ref(false)
-const installTab = ref<'url' | 'paste'>('url')
-const installUrl = ref('')
-const pasteCode = ref('')
-const installing = ref(false)
-const installError = ref('')
-
-// 订阅源
-const showSubscribeModal = ref(false)
-const subscribeUrl = ref('')
-const subscribing = ref(false)
-const subscribeError = ref('')
-
-const officialSubscribeUrl = 'https://raw.gitcode.com/maotoumao/MusicFreePlugins/raw/master/plugins.json'
-
-function openInstallModal() {
-  showInstallModal.value = true
-  installUrl.value = ''
-  pasteCode.value = ''
-  installError.value = ''
-  installTab.value = 'url'
-}
-
-function closeInstallModal() {
-  showInstallModal.value = false
-}
-
-async function doInstallFromUrl() {
-  if (!installUrl.value.trim()) {
-    installError.value = '请输入插件 URL'
-    return
-  }
-  installing.value = true
-  installError.value = ''
-  try {
-    const res = await fetch(installUrl.value.trim())
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const code = await res.text()
-    await pluginStore.installPlugin(code, installUrl.value.trim())
-    closeInstallModal()
-    message.success('插件安装成功')
-  } catch (e: any) {
-    installError.value = e?.message || '安装失败'
-  } finally {
-    installing.value = false
-  }
-}
-
-async function doInstallFromPaste() {
-  if (!pasteCode.value.trim()) {
-    installError.value = '请输入插件代码'
-    return
-  }
-  installError.value = ''
-  try {
-    await pluginStore.installPlugin(pasteCode.value.trim(), `pasted:${Date.now()}`)
-    closeInstallModal()
-    message.success('插件安装成功')
-  } catch (e: any) {
-    installError.value = e?.message || '安装失败'
-  }
-}
-
+// === 音乐插件管理（聚合插件会自动安装内置音乐源，这里只做启用/删除/导出） ===
 function togglePlugin(hash: string, enabled: boolean) {
   pluginStore.setPluginEnabled(hash, enabled)
 }
@@ -134,43 +75,55 @@ function formatStorage(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function openSubscribeModal() {
-  showSubscribeModal.value = true
-  subscribeUrl.value = ''
-  subscribeError.value = ''
+// === 聚合插件（小说/漫画/视频/音乐一体化，从 WebDAV 拉取 zplayer-aggregate.js） ===
+const aggregateEnabled = ref(settingStore.aggregatePlugin.enabled)
+const aggregateFilename = ref(settingStore.aggregatePlugin.filename || DEFAULT_AGGREGATE_FILENAME)
+const aggregateLoading = ref(false)
+const aggregateMessage = ref('')
+
+const aggregateLastText = computed(() => {
+  const t = settingStore.aggregatePlugin.lastLoadedAt
+  if (!t) return '从未加载'
+  const diff = Date.now() - t
+  if (diff < 60000) return '刚刚'
+  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
+  return `${Math.floor(diff / 86400000)} 天前`
+})
+
+function onAggregateToggle(value: boolean) {
+  settingStore.updateAggregatePlugin({ enabled: value })
 }
 
-async function doSubscribe() {
-  const url = subscribeUrl.value.trim() || officialSubscribeUrl
-  subscribing.value = true
-  subscribeError.value = ''
-  try {
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = await res.json()
-    const plugins = data?.plugins
-    if (!Array.isArray(plugins)) throw new Error('订阅源格式错误')
+function saveAggregateConfig() {
+  settingStore.updateAggregatePlugin({
+    enabled: aggregateEnabled.value,
+    filename: aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME,
+  })
+  message.success('聚合插件设置已保存')
+}
 
-    let successCount = 0
-    let failCount = 0
-    for (const item of plugins) {
-      if (!item.url) continue
-      try {
-        const r = await fetch(item.url)
-        if (!r.ok) { failCount++; continue }
-        const code = await r.text()
-        await pluginStore.installPlugin(code, item.url)
-        successCount++
-      } catch {
-        failCount++
-      }
-    }
-    message.success(`安装完成：${successCount} 成功${failCount ? `, ${failCount} 失败` : ''}`)
-    showSubscribeModal.value = false
-  } catch (e: any) {
-    subscribeError.value = e?.message || '订阅失败'
-  } finally {
-    subscribing.value = false
+async function loadAggregate() {
+  if (!settingStore.webdavConfig.url) {
+    message.error('请先配置 WebDAV 数据同步')
+    return
+  }
+  aggregateLoading.value = true
+  aggregateMessage.value = ''
+  try {
+    const result = await loadAggregatePlugin(settingStore.webdavConfig, aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME)
+    const a = result.added
+    const t = result.total
+    const text = `小说 +${a.novel}/${t.novel} · 漫画 +${a.comic}/${t.comic} · 视频 +${a.video}/${t.video} · 音乐 +${a.music}/${t.music}`
+    aggregateMessage.value = `导入成功：${text}（跳过 ${result.skipped.novel + result.skipped.comic + result.skipped.video + result.skipped.music} 个已存在）`
+    message.success(`导入成功：${text}`)
+  }
+  catch (e: any) {
+    aggregateMessage.value = e?.message || '导入失败'
+    message.error(`导入失败：${e?.message || '未知错误'}`)
+  }
+  finally {
+    aggregateLoading.value = false
   }
 }
 const cacheStore = useVideoCacheStore()
@@ -293,7 +246,24 @@ const lastSyncText = computed(() => {
   return `${Math.floor(diff / 86400000)} 天前`
 })
 
-const activeSection = ref('appearance')
+const SETTINGS_SECTIONS = [
+  'sources', 'appearance', 'wallpaper', 'sync', 'tmdb', 'playback', 'video-data',
+  'music', 'aggregate-plugin', 'music-plugin', 'novel', 'novel-data', 'cache', 'ai',
+] as const
+type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
+
+const route = useRoute()
+const activeSection = ref<SettingsSection>(
+  typeof route.query.section === 'string' && (SETTINGS_SECTIONS as readonly string[]).includes(route.query.section)
+    ? route.query.section as SettingsSection
+    : 'appearance',
+)
+
+watch(() => route.query.section, (s) => {
+  if (typeof s === 'string' && (SETTINGS_SECTIONS as readonly string[]).includes(s)) {
+    activeSection.value = s as SettingsSection
+  }
+})
 
 const themeOptions = computed(() => themeColorOptions)
 const current = computed(() => settingStore.themeColorValue)
@@ -334,8 +304,8 @@ function clearVideoFavorites() {
   scheduleDataSync()
   message.success('已清除全部收藏')
 }
-function clearVideoCache() {
-  clearAllCache()
+async function clearVideoCache() {
+  await clearAllCache()
   message.success('已清除全部视频缓存')
 }
 
@@ -393,7 +363,13 @@ function formatBytes(n: number): string {
 
     <main class="settings-main">
       <!-- ============ 外观主题 ============ -->
-      <div v-if="activeSection === 'appearance'" class="settings-panel">
+      <!-- ============ 源管理（全局） ============ -->
+      <div v-if="activeSection === 'sources'" class="settings-panel settings-panel--wide">
+        <h2 class="panel-title font-display">源管理</h2>
+        <SourceManager @go="(s: string) => activeSection = s as SettingsSection" />
+      </div>
+
+      <div v-else-if="activeSection === 'appearance'" class="settings-panel">
         <h2 class="panel-title font-display">外观主题</h2>
 
         <section class="setting-section">
@@ -682,6 +658,41 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
+      <!-- ============ 聚合插件 ============ -->
+      <div v-else-if="activeSection === 'aggregate-plugin'" class="settings-panel">
+        <h2 class="panel-title font-display">聚合插件</h2>
+
+        <section class="setting-section">
+          <div class="set-row">
+            <span class="set-text">启动自动加载</span>
+            <n-switch :value="aggregateEnabled" @update:value="onAggregateToggle" />
+          </div>
+          <div class="set-row">
+            <span class="set-text">WebDAV</span>
+            <span class="set-val">{{ settingStore.webdavConfig.url ? '已配置' : '未配置' }}</span>
+          </div>
+          <div class="set-row">
+            <span class="set-text">上次加载</span>
+            <span class="set-val">{{ aggregateLastText }}</span>
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">远端文件</h3>
+          <div class="webdav-form">
+            <div class="form-row">
+              <label class="form-label">文件名（放在 WebDAV remotePath 目录下）</label>
+              <n-input v-model:value="aggregateFilename" placeholder="zplayer-aggregate.js" />
+            </div>
+            <div class="form-actions">
+              <n-button @click="saveAggregateConfig">保存设置</n-button>
+              <n-button type="primary" :loading="aggregateLoading" @click="loadAggregate">拉取并导入</n-button>
+            </div>
+          </div>
+          <div v-if="aggregateMessage" class="set-hint" style="margin-top: 12px;">{{ aggregateMessage }}</div>
+          <div class="set-hint">构建：pnpm --filter @zplayer/aggregate-plugin build，产物 packages/aggregate-plugin/dist/index.js 重命名为 zplayer-aggregate.js 上传到坚果云。</div>
+        </section>
+      </div>
       <!-- ============ 音乐插件 ============ -->
       <div v-else-if="activeSection === 'music-plugin'" class="settings-panel">
         <h2 class="panel-title font-display">音乐插件</h2>
@@ -689,17 +700,8 @@ function formatBytes(n: number): string {
         <section class="setting-section">
           <div class="set-row">
             <span class="set-text">已安装 {{ pluginStore.plugins.length }} 个插件 · 占用 {{ formatStorage(pluginStore.storageUsage) }}</span>
-            <div class="row-right">
-              <n-button size="small" @click="openSubscribeModal">
-                <template #icon><n-icon><CloudDownloadOutline /></n-icon></template>
-                订阅源
-              </n-button>
-              <n-button size="small" type="primary" @click="openInstallModal">
-                <template #icon><n-icon><AddOutline /></n-icon></template>
-                安装插件
-              </n-button>
-            </div>
           </div>
+          <div class="set-hint">聚合插件会自动安装内置音乐源（千千音乐 / QQ 音乐）；这里可启用、导出或删除已安装插件。</div>
         </section>
 
         <section class="setting-section">
@@ -721,7 +723,7 @@ function formatBytes(n: number): string {
               </div>
             </div>
           </div>
-          <n-empty v-else description="暂无插件，点击上方按钮安装" size="small" style="padding: 24px 0;" />
+          <n-empty v-else description="暂无插件，拉取聚合插件后会自动安装" size="small" style="padding: 24px 0;" />
         </section>
       </div>
 
@@ -821,6 +823,12 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
+      <!-- ============ 缓存管理 ============ -->
+      <div v-else-if="activeSection === 'cache'" class="settings-panel">
+        <h2 class="panel-title font-display">缓存管理</h2>
+        <CacheManager />
+      </div>
+
       <!-- ============ AI 助手 ============ -->
       <div v-else-if="activeSection === 'ai'" class="settings-panel">
         <h2 class="panel-title font-display">AI 助手</h2>
@@ -886,45 +894,6 @@ function formatBytes(n: number): string {
   </div>
 
 
-  <!-- 安装弹窗 -->
-  <n-modal v-model:show="showInstallModal" preset="dialog" title="安装插件" style="width: 500px;">
-    <div class="install-form">
-      <n-tabs v-model:value="installTab" size="small" type="line">
-        <n-tab-pane name="url" tab="从 URL 安装">
-          <div style="padding-top: 16px;">
-            <n-input v-model:value="installUrl" placeholder="输入插件 .js 文件 URL" class="install-input" />
-          </div>
-        </n-tab-pane>
-        <n-tab-pane name="paste" tab="粘贴代码">
-          <div style="padding-top: 16px;">
-            <n-input v-model:value="pasteCode" type="textarea" placeholder="粘贴插件 JavaScript 代码" class="install-textarea" />
-          </div>
-        </n-tab-pane>
-      </n-tabs>
-      <div v-if="installError" class="install-error">{{ installError }}</div>
-      <div style="display: flex; gap: 12px; margin-top: 8px;">
-        <n-button style="flex: 1;" @click="closeInstallModal">取消</n-button>
-        <n-button style="flex: 1;" type="primary" :loading="installing" @click="installTab === 'url' ? doInstallFromUrl() : doInstallFromPaste()">
-          安装
-        </n-button>
-      </div>
-    </div>
-  </n-modal>
-
-  <!-- 订阅源弹窗 -->
-  <n-modal v-model:show="showSubscribeModal" preset="dialog" title="订阅插件源" style="width: 500px;">
-    <div class="install-form">
-      <n-input v-model:value="subscribeUrl" placeholder="订阅源 URL（留空使用官方源）" class="install-input" />
-      <div class="subscribe-hint">官方源：{{ officialSubscribeUrl }}</div>
-      <div v-if="subscribeError" class="install-error">{{ subscribeError }}</div>
-      <div style="display: flex; gap: 12px; margin-top: 8px;">
-        <n-button style="flex: 1;" @click="showSubscribeModal = false">取消</n-button>
-        <n-button style="flex: 1;" type="primary" :loading="subscribing" @click="doSubscribe">
-          订阅并安装全部
-        </n-button>
-      </div>
-    </div>
-  </n-modal>
 </template>
 <style scoped>
 .settings-page {
@@ -943,6 +912,7 @@ function formatBytes(n: number): string {
 }
 
 .settings-panel { padding: 4px 8px; max-width: 680px; }
+.settings-panel--wide { max-width: 960px; }
 .panel-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0 0 28px; letter-spacing: -0.02em; }
 
 .setting-section { margin-bottom: 32px; }
@@ -1053,28 +1023,4 @@ function formatBytes(n: number): string {
   margin-left: 16px;
 }
 
-/* 安装弹窗 */
-.install-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.install-input {
-  width: 100%;
-}
-.install-textarea {
-  width: 100%;
-  min-height: 200px;
-  font-family: monospace;
-  font-size: 12px;
-}
-.install-error {
-  color: var(--error, #e5484d);
-  font-size: 12px;
-}
-.subscribe-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-  word-break: break-all;
-}
 </style>

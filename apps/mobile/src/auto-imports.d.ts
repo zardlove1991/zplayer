@@ -165,6 +165,7 @@ declare global {
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
   const saveNovelEpub: typeof import('./utils/novel-export')['saveNovelEpub']
+  const saveNovelHtml: typeof import('./utils/novel-export')['saveNovelHtml']
   const saveNovelTxt: typeof import('./utils/novel-export')['saveNovelTxt']
   const scheduleDataSync: typeof import('./utils/webdav')['scheduleDataSync']
   const setActivePinia: typeof import('pinia')['setActivePinia']
@@ -569,6 +570,7 @@ declare module 'vue' {
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
     readonly saveNovelEpub: UnwrapRef<typeof import('./utils/novel-export')['saveNovelEpub']>
+    readonly saveNovelHtml: UnwrapRef<typeof import('./utils/novel-export')['saveNovelHtml']>
     readonly saveNovelTxt: UnwrapRef<typeof import('./utils/novel-export')['saveNovelTxt']>
     readonly scheduleDataSync: UnwrapRef<typeof import('./utils/webdav')['scheduleDataSync']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>

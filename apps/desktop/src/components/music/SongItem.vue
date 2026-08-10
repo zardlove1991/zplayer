@@ -10,6 +10,7 @@ import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
 import { useMusicStore } from '@zplayer/shared/music'
 import { showToast } from '@/uni-shim/ui'
+import { useFetchImage } from '@/composables/useFetchImage'
 
 const props = withDefaults(defineProps<{
   song: MusicSong
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   removeFromPlaylist: [song: MusicSong]
 }>()
 
+const { src: coverSrc } = useFetchImage(() => props.song.cover)
 const playlistStore = useMusicPlaylistStore()
 const downloadStore = useMusicDownloadStore()
 const musicStore = useMusicStore()
@@ -125,7 +127,7 @@ function createAndAdd() {
       <template v-else>{{ index ?? '' }}</template>
     </span>
     <div v-if="showCover" class="si-cover">
-      <img v-if="song.cover" :src="song.cover" loading="lazy" :alt="song.title" />
+      <img v-if="coverSrc" :src="coverSrc" loading="lazy" :alt="song.title" />
       <div v-else class="si-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
     </div>
     <div class="si-meta">

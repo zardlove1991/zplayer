@@ -25,6 +25,10 @@ export interface EnqueueOptions {
   items: EnqueueItem[]
   /** 每次 done 触发(全部 done 或失败时不再触发)。 */
   onProgress?: (done: number, total: number, cachedBytes: number) => void
+  /** 允许显式传入 token （音乐等需要预知 token 关联主进程进度事件的场景）。 */
+  token?: string
+  /** 单文件超时（毫秒），透传给队列 job。不传时用默认。 */
+  timeoutMs?: number
 }
 
 export interface EnqueueResult {
@@ -82,6 +86,8 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
         episodeKey,
         url: item.url,
         destPath: item.destPath,
+        token: opts.token,
+        timeoutMs: opts.timeoutMs,
         onDone: (bytes) => {
           if (cancelled) return
           cachedBytes += bytes

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { NIcon } from 'naive-ui'
 import { MusicalNotesOutline, PlayOutline } from '@vicons/ionicons5'
+import { useFetchImage } from '@/composables/useFetchImage'
 
 interface AlbumCardData {
   name: string
@@ -10,11 +11,12 @@ interface AlbumCardData {
   source: string
 }
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   album: AlbumCardData
 }>(), {})
 
 const emit = defineEmits<{ select: [] }>()
+const { src: coverSrc } = useFetchImage(() => props.album.cover)
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Enter' || event.key === ' ') {
@@ -34,8 +36,8 @@ function onKeydown(event: KeyboardEvent) {
   >
     <div class="album-cover">
       <img
-        v-if="album.cover"
-        :src="album.cover"
+        v-if="coverSrc"
+        :src="coverSrc"
         :alt="album.name"
         loading="lazy"
         class="album-cover-img"

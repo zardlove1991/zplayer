@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { useSettingStore } from '@zplayer/shared/video';
 import { usePlayerStore } from '@zplayer/shared/video';
 import { useNovelSettingStore } from '@zplayer/shared/novel';
@@ -11,6 +11,7 @@ import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphan
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic';
 import { autoSyncOnLaunch } from '@zplayer/shared/sync';
 import { createWebDAVTransport } from '@/utils/webdav';
+import { loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
 import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
 import { reconcileEntry, type ScanResult } from '@/utils/cache-video/reconcile';
@@ -45,6 +46,16 @@ onLaunch(() => {
   document.addEventListener('visibilitychange', syncOnVisible);
   window.addEventListener('focus', syncOnVisible);
   // #endif
+  // 聚合插件：启用且已配置 WebDAV 时，启动自动拉取一次（失败静默，不阻塞首屏）
+  try {
+    const aggregateSetting = useSettingStore();
+    if (aggregateSetting.aggregatePlugin.enabled && aggregateSetting.webdavConfig.url) {
+      loadAggregatePluginFromWebDAV().catch((e) => console.warn('[aggregate-plugin] launch load failed:', e));
+    }
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] launch skip:', e);
+  }
   // 启动时核对 video-cache store vs 文件系统,异步执行不阻塞首屏
   reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e));
   // 启动时清理已删除源的孤儿健康记录,后台跑全量健康检测
