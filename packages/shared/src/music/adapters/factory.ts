@@ -13,7 +13,7 @@ const adapters: Map<string, IMusicAdapter> = new Map()
 let initialized = false
 let builtinRegistered = false // 新增：追踪内置 adapter 是否已注册
 // O(1) 查找用 Set，避免 resetFactory() 热路径上的 O(n*m) 线性扫描
-const builtinSourceSet = new Set<string>(BUILTIN_MUSIC_SOURCES)
+const builtinSourceSet = new Set<string>(__INCLUDE_DEFAULT_SOURCES__ ? BUILTIN_MUSIC_SOURCES : [])
 
 function register(adapter: IMusicAdapter) {
   adapters.set(adapter.source, adapter)
@@ -32,13 +32,16 @@ function registerBuiltInAndPlugins() {
   // 内置 adapter：只注册一次（builtinRegistered 防止重复 new）
   if (!builtinRegistered) {
     builtinRegistered = true
-    register(new KuwoAdapter())
-    register(new NeteaseAdapter())
-    register(new KugouAdapter())
-    register(new QqAdapter())
-    register(new MiguAdapter())
-    register(new BilibiliAdapter())
-    register(new QianqianAdapter())
+    // 空壳模式（默认）：不注册任何内置音乐源，音乐源全部由聚合插件/用户插件导入
+    if (__INCLUDE_DEFAULT_SOURCES__) {
+      register(new KuwoAdapter())
+      register(new NeteaseAdapter())
+      register(new KugouAdapter())
+      register(new QqAdapter())
+      register(new MiguAdapter())
+      register(new BilibiliAdapter())
+      register(new QianqianAdapter())
+    }
   }
 
   // 插件-based adapter（从 pluginStore 读取已安装并启用的插件）

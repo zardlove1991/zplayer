@@ -52,6 +52,13 @@
       },
       "types": "./src/music/index.ts"
     },
+    "./music/pluginEngine": {
+      "import": {
+        "types": "./src/music/pluginEngine/index.ts",
+        "default": "./src/music/pluginEngine/index.ts"
+      },
+      "types": "./src/music/pluginEngine/index.ts"
+    },
     "./comic": {
       "import": {
         "types": "./src/comic/index.ts",

@@ -113,8 +113,8 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
         throw new Error(`插件已安装：${mounted.platform}`)
       }
 
-      // Check for duplicate platform name（包含内置源检查）
-      if ((BUILTIN_MUSIC_SOURCES as readonly string[]).includes(mounted.platform.toLowerCase())) {
+      // Check for duplicate platform name（空壳模式无内置源，同名插件可安装）
+      if (__INCLUDE_DEFAULT_SOURCES__ && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(mounted.platform.toLowerCase())) {
         throw new Error(`平台名 "${mounted.platform}" 与内置源冲突，请在插件中使用不同名称`)
       }
       if (this.plugins.some(p => p.platform === mounted.platform)) {

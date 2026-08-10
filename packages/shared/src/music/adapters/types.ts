@@ -107,9 +107,9 @@ export const HOT_TAG = '__hot__'
 
 /**
  * 内置（非插件）音乐源列表。单一真相源：
- * - factory.ts 注册内置 adapter 时用
- * - factory.ts resetFactory() 判定哪些 source 保留时用
- * - pluginStore.ts 安装插件时防与内置源重名用
+ * - factory.ts 注册内置 adapter 时用（空壳模式 __INCLUDE_DEFAULT_SOURCES__=false 时跳过）
+ * - factory.ts resetFactory() 判定哪些 source 保留时用（空壳模式下集合为空）
+ * - pluginStore.ts 安装插件时防与内置源重名用（空壳模式下不拦截同名插件）
  * 新增内置源时只需同步更新这里。
  */
 export const BUILTIN_MUSIC_SOURCES = ['netease', 'kuwo', 'kugou', 'qq', 'migu', 'bilibili', 'qianqian'] as const

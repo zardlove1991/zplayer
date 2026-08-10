@@ -21,11 +21,13 @@ export const useIptvStore = defineStore('iptv', () => {
 
   /**
    * 导入内置默认直播源。
+   * - 空壳模式（默认）：内置源关闭，返回 0，直播源由用户手动添加。
    * - 非 force（启动自动）：仅当用户一个源都没有时导入，尊重用户主动清空/删除。
    * - force（源管理弹窗「恢复默认源」）：按 id 去重，把缺失的内置源补回。
    * 返回实际新增数量。首个源导入时自动设为当前源。
    */
   function loadDefaultSources(force = false): number {
+    if (!__INCLUDE_DEFAULT_SOURCES__) return 0
     if (!force && sources.value.length > 0) return 0
     const existingIds = new Set(sources.value.map(s => s.id))
     let added = 0

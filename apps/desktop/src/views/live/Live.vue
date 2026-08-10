@@ -173,8 +173,12 @@ function ensureDefaultAndSync() {
   checkAllInBackground()
 }
 
-/** 源管理弹窗「恢复默认源」：按 id 去重补回内置源 */
+/** 源管理弹窗「恢复默认源」：按 id 去重补回内置源（空壳模式关闭） */
 function restoreDefaults() {
+  if (!__INCLUDE_DEFAULT_SOURCES__) {
+    message.info('内置直播源已关闭，请手动添加直播源')
+    return
+  }
   const added = iptvStore.loadDefaultSources(true)
   if (added === 0) {
     message.info('默认源已存在')

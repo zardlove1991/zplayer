@@ -8,9 +8,12 @@ const emit = defineEmits<{ (e: 'go', section: string): void }>()
 
 const pluginStore = useMusicPluginStore()
 
+// 空壳模式（默认）：内置源关闭，所有音乐平台均由聚合插件/用户插件提供
+const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__
+
 const platforms = computed(() => getAllMusicPlatforms().map(p => ({
   ...p,
-  builtin: (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(p.source),
+  builtin: includeDefaultSources && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(p.source),
 })))
 
 const stats = computed(() => ({
@@ -38,7 +41,7 @@ const stats = computed(() => ({
       </div>
     </div>
 
-    <div class="set-hint">内置平台随应用提供（网易云/酷我/酷狗/QQ/咪咕/B站/千千）；插件平台由聚合插件自动安装，可在「音乐插件」里启用/禁用/删除。</div>
+    <div class="set-hint">{{ includeDefaultSources ? '内置平台随应用提供（网易云/酷我/酷狗/QQ/咪咕/B站/千千）；插件平台由聚合插件自动安装，可在「音乐插件」里启用/禁用/删除。' : '内置源已关闭（空壳版）：所有音乐平台均由聚合插件自动安装，可在「音乐插件」里启用/禁用/删除。' }}</div>
 
     <!-- 平台列表 -->
     <div v-if="platforms.length" class="sm-list">
