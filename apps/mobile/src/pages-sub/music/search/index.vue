@@ -48,17 +48,6 @@ async function doSearch(kw?: string) {
     loading.value = false
   }
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
-
 
 async function loadMoreResults() {
   const word = keyword.value.trim()
@@ -76,16 +65,6 @@ async function loadMoreResults() {
   }
   finally { loading.value = false }
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 function onInput(e: { detail: { value: string } }) {
   keyword.value = e.detail.value
@@ -95,32 +74,12 @@ function onInput(e: { detail: { value: string } }) {
     loading.value = false
   }
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 function onConfirm() { doSearch() }
 
 function onClearKeyword() {
   keyword.value = ''
   results.value = []
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 function onClearHistory() {
@@ -135,16 +94,6 @@ function onClearHistory() {
     },
   })
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 function onLongPressHistory(kw: string) {
   uni.showActionSheet({
@@ -157,16 +106,7 @@ function onLongPressHistory(kw: string) {
     },
   })
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
+
 </script>
 
 <template>
@@ -256,16 +196,6 @@ function onLongPressHistory(kw: string) {
   background: var(--zy-bg);
   overflow: hidden;
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 .search-header {
   flex-shrink: 0;
@@ -274,16 +204,6 @@ function onLongPressHistory(kw: string) {
   gap: 16rpx;
   padding: 12rpx 24rpx 16rpx;
   background: var(--zy-bg);
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 .back-btn {
@@ -295,16 +215,6 @@ function onLongPressHistory(kw: string) {
   flex-shrink: 0;
 
   &:active { opacity: 0.6; }
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 .search-input-wrap {
@@ -323,16 +233,6 @@ function onLongPressHistory(kw: string) {
     border-color: var(--zy-accent);
   }
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 .search-input {
   flex: 1;
@@ -341,30 +241,10 @@ function onLongPressHistory(kw: string) {
   background: transparent;
   height: 100%;
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 .search-placeholder {
   color: var(--zy-text-dim);
   font-size: 28rpx;
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 .clear-btn {
@@ -378,16 +258,6 @@ function onLongPressHistory(kw: string) {
 
   &:active { opacity: 0.6; }
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 /* 滚动区域 */
 .results-scroll,
@@ -396,44 +266,14 @@ function onLongPressHistory(kw: string) {
   min-height: 0;
   width: 100%;
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 .results-list {
   padding: 8rpx 0 32rpx;
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 /* Section：统一水平 padding，让标题/清空/chip 都在同一对齐线上 */
 .section {
   padding: 32rpx 32rpx 16rpx;
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 .section-head {
@@ -442,16 +282,6 @@ function onLongPressHistory(kw: string) {
   justify-content: space-between;
   margin-bottom: 20rpx;
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 .section-title {
   font-size: 32rpx;
@@ -459,16 +289,6 @@ function onLongPressHistory(kw: string) {
   color: var(--zy-text);
   letter-spacing: 0.5rpx;
   display: block;
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 .clear-link {
@@ -480,30 +300,10 @@ function onLongPressHistory(kw: string) {
 
   &:active { opacity: 0.6; }
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 .clear-link-text {
   font-size: 24rpx;
   color: var(--zy-text-dim);
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 /* Chip 网格：换行布局 */
@@ -511,16 +311,6 @@ function onLongPressHistory(kw: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 16rpx;
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 .chip {
@@ -537,16 +327,6 @@ function onLongPressHistory(kw: string) {
     transform: scale(0.97);
   }
 }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
-}
 
 .chip-text {
   font-size: 26rpx;
@@ -555,16 +335,6 @@ function onLongPressHistory(kw: string) {
   max-width: 320rpx;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 30rpx 0;
-}
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 
 /* 状态文本 */
@@ -577,6 +347,7 @@ function onLongPressHistory(kw: string) {
   color: var(--zy-text-dim);
   letter-spacing: 0.5rpx;
 }
+
 .load-more {
   display: flex;
   align-items: center;

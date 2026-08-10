@@ -70,8 +70,8 @@ export const useSiteStore = defineStore('site', () => {
    * 不覆盖已存在的同 id 站点；返回新增与已存在数量供调用方提示。
    */
   function loadDefaultSites(): { added: number, skipped: number } {
-    // 构建期可用 VITE_DEFAULT_SOURCES=false 关闭默认源（见 vite.config.ts 的 define）。
-    // 此时 __INCLUDE_DEFAULT_SOURCES__ 被替换为 false，default-sites.json 也会被 tree-shake 掉。
+    // 默认空壳：VITE_DEFAULT_SOURCES=true 时内置默认源（见 vite.config.ts 的 define）。
+    // 否则 __INCLUDE_DEFAULT_SOURCES__ 为 false，default-sites.json 也会被 tree-shake 掉。
     if (!__INCLUDE_DEFAULT_SOURCES__) return { added: 0, skipped: 0 }
     const defaults = defaultSitesData as Site[]
     let added = 0
