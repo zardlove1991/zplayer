@@ -75,10 +75,12 @@ onLaunch(() => {
   import('@/stores/novel-cache').then(({ useNovelCacheStore }) => {
     useNovelCacheStore().reconcile().catch((e) => console.warn('[novel-cache] reconcile failed:', e))
   })
+    .catch((e: unknown) => console.warn('[novel-cache] import failed:', e));
   // 音乐缓存：启动时扫盘重建索引
   import('@/stores/music-download').then(({ useMusicDownloadStore }) => {
     useMusicDownloadStore().reconcile().catch((e) => console.warn('[music-cache] reconcile failed:', e))
   })
+    .catch((e: unknown) => console.warn('[music-cache] import failed:', e));
   // #endif
   // 启动时清理已删除源的孤儿健康记录,后台跑全量健康检测
   const siteStore = useSiteStore();

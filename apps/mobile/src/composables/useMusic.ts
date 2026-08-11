@@ -4,7 +4,8 @@ import type { MusicSong } from '@zplayer/shared/music'
 import { PLAY_MODE_LABEL, useMusicStore } from '@zplayer/shared/music'
 import { useMusicHistoryStore } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
-import { useMusicDownloadStore, getLocalPlayUrl } from '@/utils/music-download'
+import { getLocalPlayUrl } from '@/utils/music-download'
+import { useMusicDownloadStore } from '@/stores/music-download'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
 /** 模块级睡眠定时器状态（跨 useMusic 实例共享） */

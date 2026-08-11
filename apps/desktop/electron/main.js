@@ -1447,11 +1447,17 @@ app.on('ready', () => {
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，
 // Chromium 默认拒绝（ERR_CERT_COMMON_NAME_INVALID）→ 跨源搜索全程失败。
-// 仅对该特定错误 + kugou 域名放行，不影响其他域名的证书校验。
+// 仅对该特定错误 + kugou 已知 API/CDN 子域放行，不影响其他域名的证书校验。
 app.on('certificate-error', (event, _webContents, url, error, _certificate, callback) => {
   if (error === 'ERR_CERT_COMMON_NAME_INVALID') {
     try {
-      if (new URL(url).hostname.endsWith('.kugou.com')) {
+      const ALLOWED_KUGOU_HOSTS = [
+        'mobilecdn.kugou.com',
+        'm.kugou.com',
+        'imge.kugou.com',
+        'trackercdn.kugou.com',
+      ]
+      if (ALLOWED_KUGOU_HOSTS.includes(new URL(url).hostname)) {
         event.preventDefault()
         callback(true)
         return

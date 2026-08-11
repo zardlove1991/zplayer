@@ -291,12 +291,12 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
     const failedChapters: Array<{ title: string, error: string }> = []
     const total = chapters.length
 
-   const report = () => {
+    const report = () => {
       // downloaded + skipped = 实际完成数，UI 进度条正确反映已缓存章节
       const done = downloaded + skipped
       opts.onProgress?.(done, total, failed)
       store.updateBookProgress(activeKey, done, failed)
-   }
+    }
 
     const maybeFinish = () => {
       if (finished !== total || canceled) return
