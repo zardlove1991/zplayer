@@ -23,6 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const FIXTURES: Record<string, string> = {
   'https://www.zymk.cn/1966/': readFileSync(path.join(__dirname, 'fixtures/zymk-detail-1966.html'), 'utf-8'),
+  'https://www.zymk.cn/': readFileSync(path.join(__dirname, 'fixtures/zymk-home.html'), 'utf-8'),
   'https://www.zymk.cn/top/comic_click.html': readFileSync(path.join(__dirname, 'fixtures/zymk-rank.html'), 'utf-8'),
   'https://www.zymk.cn/1966/444164.html': readFileSync(path.join(__dirname, 'fixtures/kanman-chapter-slug.html'), 'utf-8'),
 }
@@ -82,7 +83,7 @@ describe('zymk 规则源', () => {
     expect(ruleKeyFromOrigin('https://www.zymk.cn')).toBe('www_zymk_cn')
   })
 
-  it('capabilities: 详情/阅读/排行，无搜索/首页/分类', () => {
+  it('capabilities: 详情/阅读/首页/排行，无搜索/分类', () => {
     const adapter = new RuleBasedComicAdapter(zymk)
     expect(adapter.key).toBe('www_zymk_cn')
     expect(adapter.name).toBe('知音漫客')
@@ -90,7 +91,7 @@ describe('zymk 规则源', () => {
       search: false,
       detail: true,
       read: true,
-      home: false,
+      home: true,
       rank: true,
       category: false,
     })
@@ -139,6 +140,31 @@ describe('zymk 规则源', () => {
       popular: 3487415500,
     })
     expect(await adapter.getRanking(2)).toEqual([])
+  })
+
+  it('getHome: 每周更新 30 条 + 每周免费 27 条（三榜合并）', async () => {
+    const adapter = new RuleBasedComicAdapter(zymk)
+    const home = await adapter.getHome()
+
+    // 更新记录：ul.comic-update li.item
+    expect(home.weeklyUpdates).toHaveLength(30)
+    expect(home.weeklyUpdates[0]).toMatchObject({
+      site: 'www_zymk_cn',
+      bookId: 'https://www.zymk.cn/1766/',
+      title: '绝世武神',
+      lastChapter: '395话1 践踏天才（1）',
+    })
+
+    // 每周免费：3 个 ul.rank-list 合并 27 条（打赏/收藏/月票 三榜各 9）
+    expect(home.weeklyFree).toHaveLength(27)
+    expect(home.weeklyFree[0]).toMatchObject({
+      site: 'www_zymk_cn',
+      bookId: 'https://www.zymk.cn/145/',
+      title: '风起苍岚',
+      coverUrl: 'https://chapter-cover.yyhao.com/file/cover/000/000/145.jpg-300x400',
+      lastChapter: '2季340话 见者有份2',
+      popular: 1586635,
+    })
   })
 
   it('getChapterContent: scriptJson 图片 + title + prev 拼 kanman slug URL', async () => {

@@ -8,7 +8,7 @@
  * 默认源：不传 site 时取 comic-setting store 的 currentSite（用户可切同族镜像），
  * 兜底 DEFAULT_COMIC_SITE（copymanga）。
  */
-import { getComicAdapter, getAllComicAdapters, DEFAULT_COMIC_SITE } from '../adapters/factory'
+import { getComicAdapter, getAllComicAdapters, getHomeComicAdapters, DEFAULT_COMIC_SITE } from '../adapters/factory'
 import { useComicSettingStore } from '../stores/comic-setting'
 import type {
   ComicBook, ComicChapter, ComicChapterContent, ComicHomeResult, ComicListItem,
@@ -97,7 +97,11 @@ export async function getComicRanking(page = 1, site?: string): Promise<ComicLis
 
 export async function getComicHome(site?: string): Promise<ComicHomeResult> {
   const empty: ComicHomeResult = { weeklyFree: [], weeklyUpdates: [] }
-  const adapter = getComicAdapter(resolveComicSite(site))
+  // 优先当前选中源；该源无首页能力（如规则源未配 home）时回退到任一有首页能力的源
+  let adapter = getComicAdapter(resolveComicSite(site))
+  if (!adapter?.getHome) {
+    adapter = getHomeComicAdapters()[0]
+  }
   if (!adapter?.getHome) return empty
   try {
     return await adapter.getHome()

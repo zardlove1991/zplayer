@@ -1,8 +1,13 @@
 /**
  * 知音漫客 (www.zymk.cn) 规则漫画源
  *
- * 能力：详情 + 目录（detail）+ 正文（read）+ 排行榜（rank）。
- * 不提供搜索（zymk 搜索是 JS 渲染，规则引擎无法抓取）与首页区块。
+ * 能力：详情 + 目录（detail）+ 正文（read）+ 排行榜（rank）+ 首页（home）。
+ * 不提供搜索（zymk 搜索是 JS 渲染，规则引擎无法抓取）。
+ *
+ * 首页（https://www.zymk.cn/）：
+ *   - weeklyUpdates 更新记录：ul.comic-update li.item（30 条）
+ *   - weeklyFree 排行榜（打赏/收藏/月票 三榜合并）：ul.rank-list li.item（27 条）
+ *   - 两个区块同 URL，getHome 会各 fetch 一次（幂等，无副作用）
  *
  * 站点结构（2026-08-09 fixture 验证）：
  *   - 详情页即目录页：https://www.zymk.cn/{bookId}/ 上 #chapterList li a 一次性列出全部章节
@@ -93,6 +98,36 @@ const rule: ComicSourceRule = {
         },
       },
     },
+  },
+  home: {
+    sections: [
+      {
+        key: 'weeklyUpdates',
+        pathname: '/',
+        rules: {
+          wrapContainer: { selector: 'ul.comic-update li.item' },
+          infomation: {
+            bookName: { selector: 'h3.title a' },
+            pathname: { selector: 'h3.title a' },
+            latestChapter: { selector: 'a.chapter' },
+          },
+        },
+      },
+      {
+        key: 'weeklyFree',
+        pathname: '/',
+        rules: {
+          wrapContainer: { selector: 'ul.rank-list li.item' },
+          infomation: {
+            bookName: { selector: '.item-bd .info h3.title a' },
+            pathname: { selector: '.item-bd .info h3.title a' },
+            image: { selector: '.item-bd .thumbnail img', attr: 'data-src' },
+            latestChapter: { selector: '.item-bd .info p.chapter a' },
+            popular: { selector: '.item-bd .info p.reward-num strong' },
+          },
+        },
+      },
+    ],
   },
 }
 
