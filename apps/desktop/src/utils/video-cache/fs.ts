@@ -144,7 +144,16 @@ export async function writeEpisodeMeta(metaPath: string, meta: EpisodeMeta): Pro
 /**
  * 扫盘：递归找 cacheRoot 下所有 _meta.json。
  * 主进程已经实现递归遍历（见 main.js），这里只透传。
+ *
+ * excludeDirs：顶层目录名黑名单。video reconcile 扫整个 cacheRoot 时传
+ * ['music','novel','comic'] 避免扫全局缓存的其他类型子树（性能优化）。
  */
-export async function scanAllEpisodeMetas(cacheRootPath: string): Promise<EpisodeMeta[]> {
-  return invoke<EpisodeMeta[]>(CACHE_CHANNELS.scanMetas, { path: cacheRootPath })
+export async function scanAllEpisodeMetas(
+  cacheRootPath: string,
+  excludeDirs?: string[],
+): Promise<EpisodeMeta[]> {
+  return invoke<EpisodeMeta[]>(CACHE_CHANNELS.scanMetas, {
+    path: cacheRootPath,
+    excludeDirs,
+  })
 }

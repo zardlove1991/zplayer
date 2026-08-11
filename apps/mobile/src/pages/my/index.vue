@@ -7,6 +7,10 @@
       <view class="section-bar">
         <text class="section-label">数据源</text>
         <view class="section-bar-actions">
+          <view class="add-btn" @tap="goToSourceManager">
+            <wd-icon name="setting" size="18px" :color="currentThemeColor.primary" />
+            <text class="add-text">管理</text>
+          </view>
           <view v-if="includeDefaultSources" class="add-btn" @tap="loadDefaults">
             <wd-icon name="download" size="18px" :color="currentThemeColor.primary" />
             <text class="add-text">默认</text>
@@ -143,10 +147,10 @@
       <view class="section-bar">
         <text class="section-label">数据</text>
       </view>
-      <view class="setting-row" @tap="goToVideoCache">
+      <view class="setting-row" @tap="goToCacheManager">
         <view class="setting-label-with-icon">
-          <wd-icon name="video" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">视频缓存</text>
+          <wd-icon name="folder" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">缓存管理</text>
         </view>
         <view class="setting-value">
           <text class="setting-val-dim">{{ videoCacheSize }}</text>
@@ -415,6 +419,11 @@ function goToSourceEdit(site?: Site) {
   uni.navigateTo({ url: `/pages-sub/source-edit/index${params}` });
 }
 
+/** 进入聚合源管理（4 类源 tab：视频/小说/漫画/音乐） */
+function goToSourceManager() {
+  uni.navigateTo({ url: '/pages-sub/source-manager/index' });
+}
+
 function loadDefaults() {
   if (!includeDefaultSources) {
     uni.showToast({ title: '内置源已关闭，请通过「聚合插件」导入资源', icon: 'none' });
@@ -545,6 +554,11 @@ onMounted(refreshCacheSize);
 const videoCacheSize = ref('--')
 function goToVideoCache() {
   uni.navigateTo({ url: '/pages-sub/my-video-cache/index' })
+}
+
+/** 缓存管理聚合页（4 tab：视频/音乐/小说/漫画，对齐 desktop） */
+function goToCacheManager() {
+  uni.navigateTo({ url: '/pages-sub/cache-manager/index' })
 }
 onMounted(async () => {
   // #ifdef APP-PLUS

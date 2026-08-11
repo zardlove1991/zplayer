@@ -437,6 +437,36 @@ export function toFileUrl(logicalPath: string): string {
 
 // ==================== _meta.json:磁盘 source of truth ====================
 
+/** 获取文件大小（字节）。文件不存在或失败返回 0（不抛错）。
+ *  用于 music-download 写 meta.bytes（mobile queue 不返回字节数）。 */
+export function getFileSize(path: string): Promise<number> {
+  return new Promise((resolve) => {
+    // #ifdef APP-PLUS
+    if (typeof plus === 'undefined' || !plus.io?.resolveLocalFileSystemURL) {
+      resolve(0)
+      return
+    }
+    plus.io.resolveLocalFileSystemURL(
+      path,
+      (entry: any) => {
+        if (!entry?.file) {
+          resolve(0)
+          return
+        }
+        entry.file(
+          (file: any) => resolve(file?.size || 0),
+          () => resolve(0),
+        )
+      },
+      () => resolve(0),
+    )
+    // #endif
+    // #ifndef APP-PLUS
+    resolve(0)
+    // #endif
+  })
+}
+
 /** _meta.json 内容。记录一条缓存的全部身份 + 续下信息。
  *  启动扫盘读 _meta.json → 重建 store.entries,store 持久化只是缓存索引。 */
 export interface EpisodeMeta {

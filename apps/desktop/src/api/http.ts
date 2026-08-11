@@ -205,8 +205,15 @@ export function fetchResourceAsDataUrl(url: string): Promise<string> {
   if (!url) return Promise.resolve('')
   const cached = imageDataUrlCache.get(url)
   if (cached) return cached
-  // 简易淘汰：超过上限时清空旧条目（避免 base64 data URL 缓存只增不减）
-  if (imageDataUrlCache.size > IMAGE_DATA_URL_CACHE_MAX) imageDataUrlCache.clear()
+  // FIFO 淘汰最旧 1/3（不全清，避免一次性丢掉所有 IPC 拉取结果触发图片闪屏重发）
+  if (imageDataUrlCache.size > IMAGE_DATA_URL_CACHE_MAX) {
+    const drop = Math.floor(IMAGE_DATA_URL_CACHE_MAX / 3)
+    let i = 0
+    for (const key of imageDataUrlCache.keys()) {
+      imageDataUrlCache.delete(key)
+      if (++i >= drop) break
+    }
+  }
   const task = (async (): Promise<string> => {
     try {
       const result = await window.electronAPI.invoke('zplayer:fetch', {
@@ -219,10 +226,14 @@ export function fetchResourceAsDataUrl(url: string): Promise<string> {
         const mime = String(result.contentType || '').split(';')[0].trim() || 'image/jpeg'
         return `data:${mime};base64,${result.data}`
       }
-      return url // 非 2xx：降级让 <img> 直连再试（404 等由占位图兜底）
+      // 非 2xx：从缓存移除，下次重新尝试 IPC（避免一次 404 永久占槽）
+      imageDataUrlCache.delete(url)
+      return url // 降级让 <img> 直连再试（404 等由占位图兜底）
     }
     catch {
-      return url // 瞬时错误降级：<img> 直连再试一次
+      // 瞬时错误降级：从缓存移除让下次重试，<img> 直连兜底
+      imageDataUrlCache.delete(url)
+      return url
     }
   })()
   imageDataUrlCache.set(url, task)

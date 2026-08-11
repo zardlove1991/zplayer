@@ -4,6 +4,7 @@ import type { MusicSong } from '@zplayer/shared/music'
 import { PLAY_MODE_LABEL, useMusicStore } from '@zplayer/shared/music'
 import { useMusicHistoryStore } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useMusicDownloadStore, getLocalPlayUrl } from '@/utils/music-download'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
 /** 模块级睡眠定时器状态（跨 useMusic 实例共享） */
@@ -23,9 +24,8 @@ function proxyAudioUrl(url: string): string {
       return `/__proxy/${encodeURIComponent(url)}`
   }
   // #endif
-  // #ifndef H5
+  // file://（离线下载）/ 其他协议 / 非 H5 平台：原样返回
   return url
-  // #endif
 }
 
 /**
@@ -63,29 +63,38 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   destroyAudio()
   const audio = ensureAudio()
 
-  // 1. 原源取播放地址
+  // 0. 离线优先：已下载到本地的歌直接用本地 file:// URL，跳过网络 + 跨源
   let streamUrl = ''
   let lyricSong: MusicSong = song
-  const adapter = getMusicAdapter(song.source)
-  if (adapter) {
-    try {
-      const url = await adapter.getStreamUrl(song.id, store.preferredQuality)
-      if (url) streamUrl = url
-    }
-    catch {}
-  }
-  else {
-    console.warn('[music] 原音乐源缺失，尝试跨源换源', { source: song.source, title: song.title })
+  const musicDownloadStore = useMusicDownloadStore()
+  if (musicDownloadStore.isDownloaded(song)) {
+    const localUrl = getLocalPlayUrl(song)
+    if (localUrl) streamUrl = localUrl
   }
 
-  // 2. 原源失败 → 跨源换源兜底
   if (!streamUrl) {
-    const fallback = await tryCrossSource(song, store.preferredQuality)
-    if (fallback) {
-      streamUrl = fallback.url
-      lyricSong = fallback.song
-      const name = getMusicAdapter(fallback.song.source)?.getDisplayName() || fallback.song.source
-      uni.showToast({ title: `已切换到${name}`, icon: 'none' })
+    // 1. 原源取播放地址
+    const adapter = getMusicAdapter(song.source)
+    if (adapter) {
+      try {
+        const url = await adapter.getStreamUrl(song.id, store.preferredQuality)
+        if (url) streamUrl = url
+      }
+      catch {}
+    }
+    else {
+      console.warn('[music] 原音乐源缺失，尝试跨源换源', { source: song.source, title: song.title })
+    }
+
+    // 2. 原源失败 → 跨源换源兜底
+    if (!streamUrl) {
+      const fallback = await tryCrossSource(song, store.preferredQuality)
+      if (fallback) {
+        streamUrl = fallback.url
+        lyricSong = fallback.song
+        const name = getMusicAdapter(fallback.song.source)?.getDisplayName() || fallback.song.source
+        uni.showToast({ title: `已切换到${name}`, icon: 'none' })
+      }
     }
   }
 

@@ -24,6 +24,8 @@ import {
 } from '@zplayer/shared/novel'
 import { uniResolveCache } from '@/utils/novel-resolve-cache'
 import { scheduleDataSync } from '@/utils/webdav'
+import { readNovelChapterContent, saveNovelChapter, cacheNovelChapter } from '@/utils/novel-cache'
+import { useNovelCacheStore } from '@/stores/novel-cache'
 
 definePage({
   style: {
@@ -35,6 +37,7 @@ definePage({
 const historyStore = useNovelHistoryStore()
 const bookshelfStore = useNovelBookshelfStore()
 const settingStore = useNovelSettingStore()
+const novelCacheStore = useNovelCacheStore()
 
 // ─── System info ────────────────────────────────────────────
 
@@ -519,13 +522,44 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
   const preloadedContent = cached?.content ?? null
 
   try {
-    const content = toDisplayContent(preloadedContent
-      ?? await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url))
+    // 优先级：内存 preloadedContent > 磁盘读穿 > 网络加载
+    let raw = preloadedContent
+    let fromDisk = false
+    if (!raw && book.value) {
+      // 读穿：先看磁盘缓存（失败静默，不阻塞阅读）
+      const disk = await readNovelChapterContent(
+        routeOptsSite.value,
+        routeOptsBookId.value,
+        book.value.title,
+        chapter,
+      ).catch(() => null)
+      if (disk) {
+        raw = disk
+        fromDisk = true
+      }
+    }
+    if (!raw) {
+      raw = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+    }
+    const content = toDisplayContent(raw)
     chapterContent.value = content
     currentPageIndex.value = pageIndex
 
     // Plan C：所有平台都同步 paginate，不再走 renderjs（renderjs 回调链在真机 APP 上不通）
     runPaginateDirect(content, book.value?.chapters[chapterIndex]?.title || '')
+
+    // 写穿：网络加载（非读穿/非 preload 命中）后异步写盘，raw 是未做简繁转换的原文
+    if (!fromDisk && !preloadedContent && book.value && raw) {
+      saveNovelChapter({
+        site: routeOptsSite.value,
+        bookId: routeOptsBookId.value,
+        bookTitle: book.value.title,
+        author: book.value.author,
+        coverUrl: book.value.coverUrl,
+        chapter,
+        content: raw,
+      }).catch(e => console.warn('[novel-cache] write-through failed:', e))
+    }
   }
   catch (e: any) {
     uni.showToast({ title: e?.message || '加载章节失败', icon: 'none' })
@@ -621,6 +655,49 @@ function goNextChapter() {
 function goPrevChapter() {
   if (!book.value || currentChapterIndex.value <= 0) return
   navigateChapter(() => loadChapter(currentChapterIndex.value - 1))
+}
+
+// ─── 离线缓存本章 ──────────────────────────────────────────
+
+const currentChapter = computed(() => book.value?.chapters[currentChapterIndex.value])
+const isCurrentChapterCached = computed(() => {
+  if (!currentChapter.value || !book.value) return false
+  return novelCacheStore.isChapterCached(routeOptsSite.value, routeOptsBookId.value, currentChapter.value.id)
+})
+
+async function onCacheCurrentChapter() {
+  if (!currentChapter.value || !book.value) {
+    uni.showToast({ title: '章节未加载', icon: 'none' })
+    return
+  }
+  if (isCurrentChapterCached.value) {
+    uni.showToast({ title: '本章已缓存', icon: 'none' })
+    return
+  }
+  uni.showLoading({ title: '缓存中...', mask: true })
+  try {
+    const result = await cacheNovelChapter({
+      site: routeOptsSite.value,
+      bookId: routeOptsBookId.value,
+      bookTitle: book.value.title,
+      author: book.value.author,
+      coverUrl: book.value.coverUrl,
+      chapter: currentChapter.value,
+      catalog: book.value,
+    })
+    if (result.status === 'downloaded') {
+      uni.showToast({ title: '已缓存本章', icon: 'success' })
+    }
+    else if (result.status === 'cached') {
+      uni.showToast({ title: '本章已缓存', icon: 'none' })
+    }
+    else {
+      uni.showToast({ title: `缓存失败：${result.error}`, icon: 'none' })
+    }
+  }
+  finally {
+    uni.hideLoading()
+  }
 }
 
 // ─── Page flip animation ────────────────────────────────────
@@ -1142,6 +1219,16 @@ onUnload(() => {
         <view class="bottom-btn" @tap="goToCatalog">
           <wd-icon name="list" size="18px" :color="currentTheme.menuText" />
           <text :style="{ color: currentTheme.menuText }">目录</text>
+        </view>
+        <view class="bottom-btn" @tap="onCacheCurrentChapter">
+          <wd-icon
+            :name="isCurrentChapterCached ? 'check' : 'download'"
+            size="18px"
+            :color="isCurrentChapterCached ? 'var(--zy-accent)' : currentTheme.menuText"
+          />
+          <text :style="{ color: isCurrentChapterCached ? 'var(--zy-accent)' : currentTheme.menuText }">
+            {{ isCurrentChapterCached ? '已缓存' : '缓存' }}
+          </text>
         </view>
         <view class="bottom-btn" @tap="openSettings">
           <text class="settings-icon" :style="{ color: currentTheme.menuText }">Aa</text>

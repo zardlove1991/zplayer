@@ -62,7 +62,9 @@ export async function reconcileVideoCacheOnBoot(): Promise<void> {
   // === 慢路径：版本不对，扫盘重建 ===
   if (store.schemaVersion < EPISODE_META_SCHEMA_VERSION) {
     console.log(`[cache-reconcile] schemaVersion ${store.schemaVersion} < ${EPISODE_META_SCHEMA_VERSION}, 扫盘重建 entries`)
-    const metas = await scanAllEpisodeMetas(cacheRoot())
+    // 全局缓存统一后，cacheRoot 下还有 music/novel/comic 三个子目录（各自 reconcile 扫），
+    // 这里排除它们避免重复扫几千个非视频 _meta.json 拖慢启动。
+    const metas = await scanAllEpisodeMetas(cacheRoot(), ['music', 'novel', 'comic'])
     console.log(`[cache-reconcile] 扫到 ${metas.length} 条 _meta.json`)
     const newEntries: Record<string, CachedEpisode> = {}
     for (const meta of metas) {

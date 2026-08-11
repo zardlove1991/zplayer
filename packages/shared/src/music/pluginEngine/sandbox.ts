@@ -228,8 +228,11 @@ function sha256Hex(bytes: number[]): string {
 /**
  * Compute SHA-256 hash of a string.
  * Pure JS implementation — consistent across browser / uni-app / Node.js.
+ *
+ * 导出供外部同步算 hash（如 aggregate-plugin 比对已安装插件 hash 时使用，
+ * 避免每次 mountPluginSync 都丢失去重能力）。
  */
-function sha256(message: string): string {
+export function sha256(message: string): string {
   return sha256Hex(utf8Encode(message))
 }
 

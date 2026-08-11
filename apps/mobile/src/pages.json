@@ -97,12 +97,42 @@
           }
         },
         // #endif
+        // #ifdef APP || H5
+        {
+          "path": "source-manager/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "源管理",
+            "navigationStyle": "custom"
+          }
+        },
+        // #endif
+        // #ifdef APP || H5
+        {
+          "path": "cache-manager/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "缓存管理",
+            "navigationStyle": "custom"
+          }
+        },
         {
           "path": "ai-chat/index",
           "type": "page",
           "layout": "default",
           "style": {
             "navigationBarTitleText": "AI 助手",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "aggregate-plugin/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "聚合插件",
             "navigationStyle": "custom"
           }
         },

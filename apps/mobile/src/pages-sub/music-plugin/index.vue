@@ -8,6 +8,7 @@
  */
 import { useMusicPluginStore } from '@zplayer/shared/music/pluginEngine'
 import type { StoredPlugin } from '@zplayer/shared/music/pluginEngine'
+import { useMusicStore } from '@zplayer/shared/music'
 
 definePage({
   style: {
@@ -17,6 +18,7 @@ definePage({
 })
 
 const pluginStore = useMusicPluginStore()
+const musicStore = useMusicStore()
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 
 // ─── 操作 ───────────────────────────────────────────────
@@ -25,9 +27,13 @@ function togglePlugin(plugin: StoredPlugin) {
 }
 
 function deletePlugin(plugin: StoredPlugin) {
+  // 当前正在播放该源时给更醒目警告：删除后下一首切歌会找不到 adapter
+  const playing = musicStore.currentSong?.source === plugin.platform
   uni.showModal({
     title: '删除插件',
-    content: `确定删除插件「${plugin.platform}」？`,
+    content: playing
+      ? `插件「${plugin.platform}」正在播放，删除后切换下一首将无法获取播放地址，仍要删除？`
+      : `确定删除插件「${plugin.platform}」？`,
     success(res) {
       if (res.confirm) {
         pluginStore.uninstallPlugin(plugin.hash)

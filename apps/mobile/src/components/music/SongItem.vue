@@ -2,6 +2,8 @@
 import type { MusicSong } from '@zplayer/shared/music'
 import { useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
+import { downloadSong } from '@/utils/music-download'
+import { useMusicDownloadStore } from '@/stores/music-download'
 
 const props = withDefaults(defineProps<{
   song: MusicSong
@@ -27,11 +29,18 @@ const emit = defineEmits<{
 
 const musicFavStore = useMusicFavoriteStore()
 const playlistStore = useMusicPlaylistStore()
+const musicDownloadStore = useMusicDownloadStore()
 const { playSong } = useMusic()
 
 const showIndex = computed(() => props.index && props.index > 0)
 const isFav = computed(() => musicFavStore.isFavorite(props.song.id, props.song.source))
 const isPodium = computed(() => props.index && props.index <= 3)
+const isDownloaded = computed(() => !props.song.isCollection && musicDownloadStore.isDownloaded(props.song))
+const isDownloading = computed(() => {
+  if (props.song.isCollection) return false
+  const a = musicDownloadStore.getActive(props.song)
+  return !!a && a.status === 'downloading'
+})
 
 // 加入歌单：半屏选择器 + 新建歌单弹层
 const showPicker = ref(false)
@@ -106,6 +115,19 @@ function onToggleFav() {
   musicFavStore.toggle(props.song)
   scheduleDataSync()
 }
+
+async function onDownload() {
+  if (props.song.isCollection) return
+  if (isDownloaded.value) {
+    uni.showToast({ title: '已下载', icon: 'none' })
+    return
+  }
+  if (isDownloading.value) {
+    uni.showToast({ title: '正在下载中', icon: 'none' })
+    return
+  }
+  await downloadSong(props.song)
+}
 </script>
 
 <template>
@@ -123,6 +145,13 @@ function onToggleFav() {
     <view class="song-actions" @tap.stop>
       <view v-if="showAddBtn" class="song-action-btn" @tap.stop="showPicker = true">
         <wd-icon name="add" size="18px" color="var(--zy-text-dim)" />
+      </view>
+      <view v-if="!song.isCollection" class="song-action-btn" @tap.stop="onDownload">
+        <wd-icon
+          :name="isDownloaded ? 'check' : 'download'"
+          size="18px"
+          :color="isDownloaded ? 'var(--zy-accent)' : 'var(--zy-text-dim)'"
+        />
       </view>
       <view v-if="removable" class="song-action-btn" @tap.stop="emit('remove', song)">
         <wd-icon name="delete" size="18px" color="var(--zy-text-dim)" />

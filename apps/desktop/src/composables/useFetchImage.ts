@@ -20,8 +20,15 @@ const imageCache = shallowReactive(new Map<string, string>())
 function ensureLoaded(url: string): void {
   if (!url || imageCache.has(url) || !shouldUseIpc(url)) return
   imageCache.set(url, url) // 占位：先显示原图，并防止并发重复请求
-  // 简易淘汰：超过上限时清空旧条目（base64 data URL 每条 ~27KB，避免内存只增不减）
-  if (imageCache.size > IMAGE_CACHE_MAX) imageCache.clear()
+  // FIFO 淘汰最旧 1/3（不全清，避免图片瞬间全部回退原 URL 触发闪屏 + IPC 重发）
+  if (imageCache.size > IMAGE_CACHE_MAX) {
+    const drop = Math.floor(IMAGE_CACHE_MAX / 3)
+    let i = 0
+    for (const key of imageCache.keys()) {
+      imageCache.delete(key)
+      if (++i >= drop) break
+    }
+  }
   fetchResourceAsDataUrl(url).then((dataUrl) => {
     imageCache.set(url, dataUrl)
   })

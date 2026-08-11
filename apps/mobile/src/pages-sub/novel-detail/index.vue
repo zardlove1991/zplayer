@@ -20,6 +20,8 @@ import { proxyResourceUrl } from '@/api/http'
 import { saveNovelTxt, saveNovelEpub, saveNovelHtml, type NovelTxtSaveResult } from '@/utils/novel-export'
 import { useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
+import { downloadNovelBook, cancelNovelBookDownload } from '@/utils/novel-cache'
+import { useNovelCacheStore } from '@/stores/novel-cache'
 
 definePage({
   style: {
@@ -32,6 +34,7 @@ definePage({
 const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
 
 const bookshelfStore = useNovelBookshelfStore()
+const novelCacheStore = useNovelCacheStore()
 const historyStore = useNovelHistoryStore()
 const exportStore = useNovelExportStore()
 
@@ -261,6 +264,86 @@ function toggleBookmark() {
     sourceUrl: b.sourceUrl,
   })
   scheduleDataSync()
+}
+
+// ─── 缓存全书 ────────────────────────────────────────────────
+
+/** 当前书的缓存 key（用路由参数，跟 reader 写穿 key 一致）。 */
+const cacheKey = computed(() =>
+  novelCacheStore.makeBookKey(routeOptsSite.value || book.value?.site || '', routeOptsBookId.value || book.value?.bookId || ''),
+)
+/** 进行中的批量下载 entry（不持久化，刷新页面会丢，但 reconcile 不影响磁盘数据）。 */
+const bookDownloadActive = computed(() =>
+  novelCacheStore.activeBooks.find(a => a.key === cacheKey.value) || null,
+)
+/** 已缓存的章节数（从 cachedBooks 聚合，O(1)）。 */
+const cachedChapterCount = computed(() => {
+  const b = novelCacheStore.cachedBooks.find(b => b.key === cacheKey.value)
+  return b?.chapterCount || 0
+})
+
+const downloadButtonText = computed(() => {
+  const active = bookDownloadActive.value
+  if (active) {
+    if (active.status === 'downloading') return `${active.done}/${active.total}`
+    if (active.status === 'completed') return '完成'
+    if (active.status === 'failed') return '失败'
+    if (active.status === 'cancelled') return '已取消'
+  }
+  const total = book.value?.chapters.length || 0
+  const cached = cachedChapterCount.value
+  if (total > 0 && cached >= total) return '已缓存'
+  if (cached > 0) return `缓存 ${cached}/${total}`
+  return '缓存全书'
+})
+
+async function onDownloadBook() {
+  // 用 local 变量缓存 book.value，避免异步过程中 ref 变化（用户 navigateBack）导致 null 访问
+  const b = book.value
+  if (!b || !b.chapters.length) {
+    uni.showToast({ title: '本书无章节', icon: 'none' })
+    return
+  }
+  const active = bookDownloadActive.value
+  if (active && active.status === 'downloading') {
+    // 正在下载：点击弹确认取消
+    uni.showModal({
+      title: '取消缓存',
+      content: `已缓存 ${active.done}/${active.total}，确定取消？`,
+      success: (res) => {
+        if (res.confirm) {
+          cancelNovelBookDownload(routeOptsSite.value || b.site, routeOptsBookId.value || b.bookId)
+        }
+      },
+    })
+    return
+  }
+  uni.showToast({ title: `开始缓存 ${b.chapters.length} 章`, icon: 'none' })
+  const result = await downloadNovelBook({
+    site: routeOptsSite.value || b.site,
+    bookId: routeOptsBookId.value || b.bookId,
+    bookTitle: b.title,
+    author: b.author,
+    coverUrl: b.coverUrl,
+    chapters: b.chapters,
+    catalog: b,
+  })
+  if (result.canceled) {
+    uni.showToast({ title: '已取消', icon: 'none' })
+  }
+  else if (result.failed > 0) {
+    uni.showModal({
+      title: '缓存完成',
+      content: `成功 ${result.downloaded + result.skipped}/${result.total} 章，失败 ${result.failed} 章`,
+      showCancel: false,
+    })
+  }
+  else {
+    uni.showToast({
+      title: `已缓存 ${result.downloaded + result.skipped}/${result.total} 章`,
+      icon: 'success',
+    })
+  }
 }
 
 function startReading(chapterIndex?: number, pageIndex?: number) {
@@ -617,6 +700,9 @@ onUnload(() => {
       <view class="action-bar">
         <view class="action-btn action-secondary" @tap="toggleBookmark">
           <text :class="isBookmarked ? 'action-fav-active' : ''">{{ isBookmarked ? '已收藏' : '加入书架' }}</text>
+        </view>
+        <view class="action-btn action-secondary" @tap="onDownloadBook">
+          <text>{{ downloadButtonText }}</text>
         </view>
         <view class="action-btn action-secondary" @tap="exportNovel">
           <text>{{ exporting ? '导出中…' : '导出' }}</text>

@@ -113,8 +113,20 @@ onMounted(async () => {
   autoSyncOnLaunch(createWebDAVTransport())
 
   // 聚合插件：启用且已配置 WebDAV 时，启动自动拉取一次（失败静默，不阻塞首屏）
+  // 加载晚于下方的 health check，新增的源这里补一次检测，否则这次启动不会被检测
   if (settingStore.aggregatePlugin.enabled && settingStore.webdavConfig.url) {
-    loadAggregatePluginFromWebDAV().catch((e) => console.warn('[aggregate-plugin] launch load failed:', e))
+    loadAggregatePluginFromWebDAV()
+      .then((result) => {
+        if (result.added.novel > 0) {
+          useNovelSourceHealth().checkAllInBackground()
+            .catch(e => console.warn('[novel-health] post-aggregate check failed:', e))
+        }
+        if (result.added.comic > 0) {
+          useComicSourceHealth().checkAllInBackground()
+            .catch(e => console.warn('[comic-health] post-aggregate check failed:', e))
+        }
+      })
+      .catch((e) => console.warn('[aggregate-plugin] launch load failed:', e))
   }
 
   // 切回窗口时拉取远端变更（如另一端删除的历史/收藏），防抖合并，避免要等重启或手动同步

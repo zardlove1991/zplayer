@@ -87,6 +87,8 @@ function goBack() {
 const gender = ref<Gender>('male')
 const currentRankKey = ref<RankKey>('hot')
 const rankingsLoading = ref(false)
+// 空壳模式：是否因「无源」跳过过上一次榜单加载（用于 onShow 判断是否需要在用户拉取聚合插件后重载）
+let skippedEmpty = false
 
 /**
  * 榜单数据缓存：gender -> rank -> RankBook[]
@@ -109,9 +111,14 @@ async function loadOneRank(g: Gender, r: RankKey, force = false): Promise<void> 
   if (!force && rankingData.value[g][r].length) return
   // 空壳模式且无任何书源：引导先导入聚合插件
   if (!__INCLUDE_DEFAULT_SOURCES__ && !getAllNovelAdapters().length) {
-    uni.showToast({ title: '暂无书源，请先通过「聚合插件」导入', icon: 'none' })
+    // 只首次提示，避免每次 onShow 都 toast
+    if (!skippedEmpty) {
+      uni.showToast({ title: '暂无书源，请先通过「聚合插件」导入', icon: 'none' })
+      skippedEmpty = true
+    }
     return
   }
+  skippedEmpty = false
   rankingsLoading.value = true
   try {
     // 1. 拉榜单 (不解析), 立即展示未解析列表 → 用户 1-2s 看到内容
@@ -619,6 +626,14 @@ onLoad(() => {
   refreshCurrentRank()
   // 预加载分类首页
   loadCategory()
+})
+
+// 用户从聚合插件页 navigateBack 回来时 onShow 触发：之前因无源跳过、现在有源了 → 重新加载
+onShow(() => {
+  if (skippedEmpty && getAllNovelAdapters().length) {
+    refreshCurrentRank()
+    loadCategory()
+  }
 })
 
 onUnmounted(() => {

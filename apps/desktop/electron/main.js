@@ -763,10 +763,13 @@ ipcMain.handle('zplayer-cache:disk-info', async () => {
   }
 })
 
-ipcMain.handle('zplayer-cache:scan-metas', async (_e, { path: p }) => {
+ipcMain.handle('zplayer-cache:scan-metas', async (_e, { path: p, excludeDirs }) => {
   const root = resolveCachePath(p || 'zplayer-cache')
+  // 顶层目录黑名单：video reconcile 扫整个 cacheRoot 时跳过 music/novel/comic
+  // 子树（全局缓存统一后这三类各有自己的 reconcile，避免重复扫几千个 _meta.json）。
+  const exclude = new Set(Array.isArray(excludeDirs) ? excludeDirs : [])
   const out = []
-  async function walk(dir) {
+  async function walk(dir, depth = 0) {
     let names
     try {
       names = await fsp.readdir(dir, { withFileTypes: true })
@@ -777,7 +780,9 @@ ipcMain.handle('zplayer-cache:scan-metas', async (_e, { path: p }) => {
     for (const ent of names) {
       const full = path.join(dir, ent.name)
       if (ent.isDirectory()) {
-        await walk(full)
+        // 仅顶层应用黑名单（depth=0），子目录照常递归
+        if (depth === 0 && exclude.has(ent.name)) continue
+        await walk(full, depth + 1)
       }
       else if (ent.isFile() && ent.name === '_meta.json') {
         try {
@@ -1438,6 +1443,22 @@ app.on('ready', () => {
   createWindow()
   createPetWindow()
   createTray()
+})
+
+// 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，
+// Chromium 默认拒绝（ERR_CERT_COMMON_NAME_INVALID）→ 跨源搜索全程失败。
+// 仅对该特定错误 + kugou 域名放行，不影响其他域名的证书校验。
+app.on('certificate-error', (event, _webContents, url, error, _certificate, callback) => {
+  if (error === 'ERR_CERT_COMMON_NAME_INVALID') {
+    try {
+      if (new URL(url).hostname.endsWith('.kugou.com')) {
+        event.preventDefault()
+        callback(true)
+        return
+      }
+    } catch {}
+  }
+  callback(false)
 })
 
 app.on('window-all-closed', () => {

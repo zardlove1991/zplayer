@@ -99,10 +99,14 @@ export const useMusicDownloadStore = defineStore('music-download', () => {
 
   function failDownload(key: string, error: string) {
     const entry = active.value[key]
-    if (entry) {
-      entry.status = 'failed'
-      entry.error = error
-    }
+    if (!entry) return
+    entry.status = 'failed'
+    entry.error = error
+    // 保留 3 秒供 UI 展示「失败」状态后自动删除，否则用户无法重试
+    // （getActive 返回 failed entry 会拦住下次下载，提示「正在下载中」）
+    setTimeout(() => {
+      if (active.value[key]?.status === 'failed') delete active.value[key]
+    }, 3000)
   }
 
   function removeDownload(song: MusicSong) {

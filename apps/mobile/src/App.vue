@@ -24,12 +24,12 @@ import { useVideoCache } from '@/composables/useVideoCache';
 let prevNetworkType: string | null = null;
 
 onLaunch(() => {
+  const settingStore = useSettingStore()
   // 首屏渲染前同步一次原生 tabBar 背景色，避免 H5 上原生 tabBar 默认白底与页面底色对比突兀
   syncNativeTabBarStyle();
   // 恢复 native storage 里的 WebDAV 配置（APP 端清 webview 缓存后仍可自动同步）
   try {
     const saved = uni.getStorageSync('zplayer-webdav-config');
-    const settingStore = useSettingStore();
     if (saved && typeof saved === 'object' && saved.url && !settingStore.webdavConfig.url) {
       settingStore.webdavConfig = saved;
     }
@@ -47,17 +47,39 @@ onLaunch(() => {
   window.addEventListener('focus', syncOnVisible);
   // #endif
   // 聚合插件：启用且已配置 WebDAV 时，启动自动拉取一次（失败静默，不阻塞首屏）
+  // 注意：加载晚于下方的 health check，新增的源需要在 .then 内补一次检测，
+  // 否则这次启动期间新源不会被检测（用户得重启 App 才看到健康状态）。
   try {
-    const aggregateSetting = useSettingStore();
-    if (aggregateSetting.aggregatePlugin.enabled && aggregateSetting.webdavConfig.url) {
-      loadAggregatePluginFromWebDAV().catch((e) => console.warn('[aggregate-plugin] launch load failed:', e));
+    if (settingStore.aggregatePlugin.enabled && settingStore.webdavConfig.url) {
+      loadAggregatePluginFromWebDAV()
+        .then((result) => {
+          if (result.added.novel > 0) {
+            useNovelSourceHealth().checkAllInBackground()
+              .catch(e => console.warn('[novel-health] post-aggregate check failed:', e));
+          }
+          if (result.added.comic > 0) {
+            useComicSourceHealth().checkAllInBackground()
+              .catch(e => console.warn('[comic-health] post-aggregate check failed:', e));
+          }
+        })
+        .catch((e) => console.warn('[aggregate-plugin] launch load failed:', e));
     }
   }
   catch (e) {
     console.warn('[aggregate-plugin] launch skip:', e);
   }
-  // 启动时核对 video-cache store vs 文件系统,异步执行不阻塞首屏
+  // 启动时核对 video-cache store vs 文件系统,异步执行不阻塞首屏（仅 APP 端有缓存）
+  // #ifdef APP-PLUS
   reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e));
+  // 小说缓存：启动时扫盘重建索引（磁盘 _meta.json 是 source of truth）
+  import('@/stores/novel-cache').then(({ useNovelCacheStore }) => {
+    useNovelCacheStore().reconcile().catch((e) => console.warn('[novel-cache] reconcile failed:', e))
+  })
+  // 音乐缓存：启动时扫盘重建索引
+  import('@/stores/music-download').then(({ useMusicDownloadStore }) => {
+    useMusicDownloadStore().reconcile().catch((e) => console.warn('[music-cache] reconcile failed:', e))
+  })
+  // #endif
   // 启动时清理已删除源的孤儿健康记录,后台跑全量健康检测
   const siteStore = useSiteStore();
   const healthStore = useSiteHealthStore();

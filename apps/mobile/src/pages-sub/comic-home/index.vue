@@ -35,14 +35,21 @@ const settingStore = useComicSettingStore()
 const loading = ref(true)
 const weeklyFree = ref<ComicListItem[]>([])
 const weeklyUpdates = ref<ComicListItem[]>([])
+// 空壳模式：是否因「无源」跳过过上一次 load（用于 onShow 判断是否需要在用户拉取聚合插件后重载）
+let skippedEmpty = false
 
 async function load() {
   // 空壳模式且无任何漫画源：引导先导入聚合插件
   if (!__INCLUDE_DEFAULT_SOURCES__ && !getAllComicAdapters().length) {
-    uni.showToast({ title: '暂无漫画源，请先通过「聚合插件」导入', icon: 'none' })
+    // 只首次提示，避免每次 onShow 都 toast
+    if (!skippedEmpty) {
+      uni.showToast({ title: '暂无漫画源，请先通过「聚合插件」导入', icon: 'none' })
+      skippedEmpty = true
+    }
     loading.value = false
     return
   }
+  skippedEmpty = false
   loading.value = true
   try {
     const home = await getComicHome()
@@ -144,6 +151,10 @@ function onSiteSelect({ index }: { index: number }) {
 }
 
 onLoad(load)
+// 用户从聚合插件页 navigateBack 回来时 onShow 触发：之前因无源跳过、现在有源了 → 重新加载
+onShow(() => {
+  if (skippedEmpty && getAllComicAdapters().length) load()
+})
 </script>
 
 <template>

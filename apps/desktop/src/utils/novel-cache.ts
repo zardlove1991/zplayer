@@ -291,10 +291,12 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
     const failedChapters: Array<{ title: string, error: string }> = []
     const total = chapters.length
 
-    const report = () => {
-      opts.onProgress?.(downloaded, total, failed)
-      store.updateBookProgress(activeKey, downloaded, failed)
-    }
+   const report = () => {
+      // downloaded + skipped = 实际完成数，UI 进度条正确反映已缓存章节
+      const done = downloaded + skipped
+      opts.onProgress?.(done, total, failed)
+      store.updateBookProgress(activeKey, done, failed)
+   }
 
     const maybeFinish = () => {
       if (finished !== total || canceled) return
@@ -306,6 +308,8 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
       if (store.isChapterCached(site, bookId, chapter.id)) {
         skipped++
         finished++
+        // 已缓存章节也算进度，否则全 skipped 时 UI 进度条卡在 0/total 直到结束
+        report()
         continue
       }
       downloadQueue.enqueue({
@@ -315,9 +319,15 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
         // run 走 HTTP 抓正文（非主进程二进制下载），token 仅用于队列取消联动
         run: async () => {
           const content = await fetchNovelChapterText(site, bookId, chapter)
-          // cancel guard: discard fetch result after cancel (prevents resurrecting deleted cache)
+          // cancel guard 1: fetch 完成后立刻检查，cancel 后丢弃 content 不写盘
+          // （cancel 期间 fetch 不能中断，但结果可以丢弃）
           if (canceled) return 0
           if (!content.trim()) throw new Error('章节正文为空')
+          // saveNovelChapter 内部 await writeTextFile 期间 cancel 可能到达，
+          // 再次检查避免「检查 → 写盘」之间 cancel 信号丢失留孤儿数据。
+          // 注意：这里仍可能有极小窗口（检查通过 → 进入 saveNovelChapter），
+          // 单章数据丢失影响有限，整体 cancel 后通常 removeNovelBook 清理目录。
+          if (canceled) return 0
           await saveNovelChapter({
             site,
             bookId,

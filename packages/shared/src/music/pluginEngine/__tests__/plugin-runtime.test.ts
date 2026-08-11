@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest'
-import { mountPlugin, mountPluginSync, type MountedPlugin } from '../sandbox'
+import { mountPlugin, mountPluginSync, sha256, type MountedPlugin } from '../sandbox'
 import { MusicFreeAdapter } from '../MusicFreeAdapter'
 import { createAxiosShim } from '../axiosShim'
 import { setPlatformHttp, type HttpClient, type HttpRequestOptions, type HttpResponse } from '@zplayer/shared/core'
@@ -73,6 +73,14 @@ describe('Plugin Runtime', () => {
       // 与 Node crypto 交叉验证（锁定纯 JS SHA-256 实现正确性，防止回归）
       const expected = createHash('sha256').update(demoPluginCode, 'utf8').digest('hex')
       expect(plugin.hash).toBe(expected)
+    })
+
+    it('导出的 sha256() 与 mountPlugin 算出的 hash 同源（aggregate-plugin 去重依赖此等价）', async () => {
+      // aggregate-plugin/index.ts 用同步 sha256(code) 跟 existing.hash 比对去重，
+      // existing.hash 来自 installPlugin 内部的 mountPlugin —— 两者必须相等，
+      // 否则会退回 fcf5172 之前的「每次都卸载重装」回归 bug。
+      const plugin = await mountPlugin(demoPluginCode, 'fake-demo.js')
+      expect(sha256(demoPluginCode)).toBe(plugin.hash)
     })
   })
 

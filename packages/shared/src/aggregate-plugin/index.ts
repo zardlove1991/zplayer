@@ -11,7 +11,7 @@
 import { useSettingStore, useSiteStore } from '../video'
 import { useNovelSourceStore } from '../novel'
 import { useComicSourceStore } from '../comic'
-import { useMusicPluginStore, mountPluginSync } from '../music'
+import { useMusicPluginStore, mountPluginSync, sha256 } from '../music'
 import type { WebDAVConfig } from '../core'
 
 export const AGGREGATE_PLUGIN_PLATFORM = 'zplayer-aggregate'
@@ -132,16 +132,18 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
 
   // 内嵌音乐插件（MusicFree 兼容），逐个安装，单个失败不阻塞整体。
   // 已安装同 platform 插件时：hash 相同视为已存在（跳过），hash 不同则卸载旧版再安装（支持聚合插件升级）。
+  // 注意：不能用 mountPluginSync().hash 比对——mountPluginSync 返回 hash=''（占位）。
+  // 这里直接对源码算同步 sha256，跟 installPlugin 内部 mountPlugin 算出的 hash 同源。
   for (const item of musicSources) {
     if (!item?.code || !item?.platform) {
       result.skipped.music++
       continue
     }
     try {
-     const existing = musicStore.plugins.find(p => p.platform === item.platform)
-     if (existing) {
-        const mounted = mountPluginSync(item.code, `aggregate:${item.platform}`)
-       if (mounted.hash === existing.hash) {
+      const existing = musicStore.plugins.find(p => p.platform === item.platform)
+      if (existing) {
+        const codeHash = sha256(item.code)
+        if (codeHash === existing.hash) {
           result.skipped.music++
           continue
         }
