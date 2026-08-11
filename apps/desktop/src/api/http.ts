@@ -198,12 +198,15 @@ export function proxyResourceUrl(url: string): string {
 // 受限域名图片（如酷狗封面）：走主进程 IPC（zplayer:fetch）拉二进制 → base64 data URL。
 // <img> 直连 Chromium 会撞 DNS 失效 / 证书不匹配 / 防盗链；IPC 路径复用主进程
 // UA/Referer + TLS 放行 + 代理能力。非受限域名图片仍由 <img> 直连，保持原行为。
+const IMAGE_DATA_URL_CACHE_MAX = 300
 const imageDataUrlCache = new Map<string, Promise<string>>()
 
 export function fetchResourceAsDataUrl(url: string): Promise<string> {
   if (!url) return Promise.resolve('')
   const cached = imageDataUrlCache.get(url)
   if (cached) return cached
+  // 简易淘汰：超过上限时清空旧条目（避免 base64 data URL 缓存只增不减）
+  if (imageDataUrlCache.size > IMAGE_DATA_URL_CACHE_MAX) imageDataUrlCache.clear()
   const task = (async (): Promise<string> => {
     try {
       const result = await window.electronAPI.invoke('zplayer:fetch', {

@@ -99,32 +99,32 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
           content.value = toDisplayContent(rawContent.value)
           chapterTotalPages.value = firstPage.totalPages || 1
           // 单页章节可直接写穿；多页章节等 loadNextChapterPage 拉完再写
-          if ((firstPage.totalPages || 1) <= 1 && rawContent.value) {
-            void saveNovelChapter({
-              site: originalSite,
-              bookId: originalBookId,
-              bookTitle: book.value.title,
-              author: book.value.author,
-              coverUrl: book.value.coverUrl,
-              chapter: chapter.value,
-              content: rawContent.value,
-            })
-          }
+         if ((firstPage.totalPages || 1) <= 1 && rawContent.value) {
+            saveNovelChapter({
+             site: originalSite,
+             bookId: originalBookId,
+             bookTitle: book.value.title,
+             author: book.value.author,
+             coverUrl: book.value.coverUrl,
+             chapter: chapter.value,
+             content: rawContent.value,
+            }).catch(e => console.warn('[novel-cache] write-through failed:', e))
+         }
         }
         else {
           rawContent.value = await getNovelChapterContent(currentSite.value, currentBookId.value, chapterId, chapterUrl)
           content.value = toDisplayContent(rawContent.value)
-          if (rawContent.value) {
-            void saveNovelChapter({
-              site: originalSite,
-              bookId: originalBookId,
-              bookTitle: book.value.title,
-              author: book.value.author,
-              coverUrl: book.value.coverUrl,
-              chapter: chapter.value,
-              content: rawContent.value,
-            })
-          }
+         if (rawContent.value) {
+            saveNovelChapter({
+             site: originalSite,
+             bookId: originalBookId,
+             bookTitle: book.value.title,
+             author: book.value.author,
+             coverUrl: book.value.coverUrl,
+             chapter: chapter.value,
+             content: rawContent.value,
+            }).catch(e => console.warn('[novel-cache] write-through failed:', e))
+         }
         }
       }
       // 使用原路由 key 写 store
@@ -189,17 +189,17 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
         content.value = toDisplayContent(rawContent.value)
         loadedPages.value = next
         // 全部页拉完才写穿，避免半章被 reconcile 扫成已完成
-        if (book.value && chapter.value && loadedPages.value >= chapterTotalPages.value) {
-          void saveNovelChapter({
-            site: originalSite,
-            bookId: originalBookId,
-            bookTitle: book.value.title,
-            author: book.value.author,
-            coverUrl: book.value.coverUrl,
-            chapter: chapter.value,
-            content: rawContent.value,
-          })
-        }
+       if (book.value && chapter.value && loadedPages.value >= chapterTotalPages.value) {
+          saveNovelChapter({
+           site: originalSite,
+           bookId: originalBookId,
+           bookTitle: book.value.title,
+           author: book.value.author,
+           coverUrl: book.value.coverUrl,
+           chapter: chapter.value,
+           content: rawContent.value,
+          }).catch(e => console.warn('[novel-cache] write-through failed:', e))
+       }
       }
     }
     catch { /* 静默：单页失败不影响已加载内容 */ }

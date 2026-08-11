@@ -11,7 +11,7 @@
 import { useSettingStore, useSiteStore } from '../video'
 import { useNovelSourceStore } from '../novel'
 import { useComicSourceStore } from '../comic'
-import { useMusicPluginStore, mountPlugin, mountPluginSync } from '../music'
+import { useMusicPluginStore, mountPluginSync } from '../music'
 import type { WebDAVConfig } from '../core'
 
 export const AGGREGATE_PLUGIN_PLATFORM = 'zplayer-aggregate'
@@ -138,10 +138,10 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
       continue
     }
     try {
-      const existing = musicStore.plugins.find(p => p.platform === item.platform)
-      if (existing) {
-        const mounted = await mountPlugin(item.code, `aggregate:${item.platform}`)
-        if (mounted.hash === existing.hash) {
+     const existing = musicStore.plugins.find(p => p.platform === item.platform)
+     if (existing) {
+        const mounted = mountPluginSync(item.code, `aggregate:${item.platform}`)
+       if (mounted.hash === existing.hash) {
           result.skipped.music++
           continue
         }

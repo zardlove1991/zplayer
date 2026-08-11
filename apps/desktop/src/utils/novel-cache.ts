@@ -5,8 +5,8 @@
  *
  *   zplayer-cache/novel/<书名> (<6位hash>)/
  *       ├── book.json                        ← 详情 + 完整目录（缓存全书时写入，离线打开用）
- *       └── <章节名>/
- *           ├── content.txt                  ← 完整章正文（章内分页源已拼接全部页）
+*       └── <章节名> (<6位hash>)/
+*           ├── content.txt                  ← 完整章正文（章内分页源已拼接全部页）
  *           └── _meta.json                   ← NovelCacheMeta，mediaType: 'novel'
  *
  * 读穿/写穿：
@@ -118,13 +118,13 @@ export async function saveNovelChapter(params: {
   content: string
   lastAccessedAt?: number
 }): Promise<void> {
-  const { site, bookId, bookTitle, chapter, content } = params
-  const dir = novelChapterDir(site, bookId, bookTitle, chapter.title)
-  const meta = buildNovelChapterMeta(params)
-  await ensureDir(dir)
-  // 先写正文，meta 是“已完成”标记，最后写（避免半成品被 reconcile 扫成已缓存）
-  await writeTextFile(novelChapterContentPath(site, bookId, bookTitle, chapter.title), content)
-  await writeTextFile(novelChapterMetaPath(site, bookId, bookTitle, chapter.title), JSON.stringify(meta, null, 2))
+ const { site, bookId, bookTitle, chapter, content } = params
+  const dir = novelChapterDir(site, bookId, bookTitle, chapter.title, chapter.id)
+ const meta = buildNovelChapterMeta(params)
+ await ensureDir(dir)
+ // 先写正文，meta 是“已完成”标记，最后写（避免半成品被 reconcile 扫成已缓存）
+  await writeTextFile(novelChapterContentPath(site, bookId, bookTitle, chapter.title, chapter.id), content)
+  await writeTextFile(novelChapterMetaPath(site, bookId, bookTitle, chapter.title, chapter.id), JSON.stringify(meta, null, 2))
   useNovelCacheStore().upsertChapter(meta)
 }
 
@@ -135,13 +135,13 @@ export async function readNovelChapterContent(
   bookTitle: string,
   chapter: NovelChapter,
 ): Promise<string | null> {
-  const text = await readTextFile(novelChapterContentPath(site, bookId, bookTitle, chapter.title))
-  if (text == null) return null
+  const text = await readTextFile(novelChapterContentPath(site, bookId, bookTitle, chapter.title, chapter.id))
+ if (text == null) return null
 
   const store = useNovelCacheStore()
   store.touchChapter(site, bookId, chapter.id)
   // 刷新磁盘 meta 的访问时间（失败静默，不影响阅读）
-  const metaPath = novelChapterMetaPath(site, bookId, bookTitle, chapter.title)
+  const metaPath = novelChapterMetaPath(site, bookId, bookTitle, chapter.title, chapter.id)
   const metaContent = await readTextFile(metaPath).catch(() => null)
   if (metaContent) {
     try {
@@ -311,7 +311,7 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
       downloadQueue.enqueue({
         episodeKey,
         url: chapter.url || '',
-        destPath: novelChapterContentPath(site, bookId, bookTitle, chapter.title),
+      destPath: novelChapterContentPath(site, bookId, bookTitle, chapter.title, chapter.id),
         // run 走 HTTP 抓正文（非主进程二进制下载），token 仅用于队列取消联动
         run: async () => {
           const content = await fetchNovelChapterText(site, bookId, chapter)

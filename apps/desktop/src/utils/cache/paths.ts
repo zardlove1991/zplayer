@@ -10,9 +10,9 @@
  *   │           ├── song.<ext>
  *   │           └── _meta.json
  *   ├── novel/      (Phase 2 落地)
- *   │   └── <书名> (<6位hash>)/
- *   │       └── <章节名>/
- *   │           ├── content.txt
+*   │   └── <书名> (<6位hash>)/
+*   │       └── <章节名> (<6位hash>)/
+*   │           ├── content.txt
  *   │           └── _meta.json
  *   └── comic/      (Phase 3 落地)
  *       └── <漫画名> (<6位hash>)/
@@ -69,14 +69,15 @@ export function novelBookDir(site: string, bookId: string, title: string): strin
   return `${NOVEL_CACHE_ROOT}/${sanitizeFilename(title)} (${shortTag(`${site}:${bookId}`)})`
 }
 
-/** 章节目录：`<书目录>/<章节名>` */
+/** 章节目录：`<书目录>/<章节名> (<6位hash>)` — hash 防同名章节互相覆盖 */
 export function novelChapterDir(
   site: string,
   bookId: string,
   bookTitle: string,
   chapterTitle: string,
+  chapterId: string,
 ): string {
-  return `${novelBookDir(site, bookId, bookTitle)}/${sanitizeFilename(chapterTitle)}`
+  return `${novelBookDir(site, bookId, bookTitle)}/${sanitizeFilename(chapterTitle)} (${shortTag(chapterId)})`
 }
 
 /** 章节 _meta.json 路径。 */
@@ -85,8 +86,9 @@ export function novelChapterMetaPath(
   bookId: string,
   bookTitle: string,
   chapterTitle: string,
+  chapterId: string,
 ): string {
-  return `${novelChapterDir(site, bookId, bookTitle, chapterTitle)}/_meta.json`
+  return `${novelChapterDir(site, bookId, bookTitle, chapterTitle, chapterId)}/_meta.json`
 }
 
 /** 章节正文本地路径。 */
@@ -95,8 +97,9 @@ export function novelChapterContentPath(
   bookId: string,
   bookTitle: string,
   chapterTitle: string,
+  chapterId: string,
 ): string {
-  return `${novelChapterDir(site, bookId, bookTitle, chapterTitle)}/content.txt`
+  return `${novelChapterDir(site, bookId, bookTitle, chapterTitle, chapterId)}/content.txt`
 }
 
 // ========== 漫画（Phase 3） ==========
