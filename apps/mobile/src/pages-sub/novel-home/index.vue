@@ -24,7 +24,7 @@ import { saveNovelTxt, saveNovelEpub, saveNovelHtml, type NovelTxtSaveResult } f
   type RankBook,
   type Gender, type RankKey,
   loadCategoryBooks,
-  NOVEL_CATEGORIES,
+  getNovelCategories,
   type CategoryBook,
   getNovelBookDetail,
   getNovelAdapter,
@@ -545,7 +545,16 @@ function clearAllHistory() {
 // CATEGORY TAB
 // ═══════════════════════════════════════════════════════════
 
-const currentCategoryId = ref(NOVEL_CATEGORIES[0].id)
+/** 动态分类：优先取第一个具备 category 能力的 adapter；空壳无源时为 [] */
+const categories = computed(() => getNovelCategories())
+const currentCategoryId = ref(categories.value[0]?.id ?? '')
+
+// 导入聚合插件后分类列表变化时自动选中第一个分类
+watch(categories, (list) => {
+  if (!currentCategoryId.value && list.length) {
+    currentCategoryId.value = list[0].id
+  }
+})
 const categoryPage = ref(1)
 const categoryBooks = ref<CategoryBook[]>([])
 const categoryTotalPages = ref(1)
@@ -558,6 +567,11 @@ const categoryLoading = ref(false)
 async function loadCategory(append = false): Promise<void> {
   categoryLoading.value = true
   try {
+    if (!categories.value.length) {
+      if (!append) categoryBooks.value = []
+      return
+    }
+    if (!currentCategoryId.value) currentCategoryId.value = categories.value[0].id
     const { books, totalPages } = await loadCategoryBooks(
       currentCategoryId.value,
       categoryPage.value,
@@ -801,7 +815,7 @@ async function onRefreshHealth() {
       <!-- Category selector -->
       <scroll-view scroll-x class="category-bar" :show-scrollbar="false">
         <view
-          v-for="cat in NOVEL_CATEGORIES"
+          v-for="cat in categories"
           :key="cat.id"
           class="category-btn"
           :class="{ active: currentCategoryId === cat.id }"
@@ -856,7 +870,10 @@ async function onRefreshHealth() {
       </view>
 
       <!-- Empty -->
-      <view v-if="!categoryBooks.length && !categoryLoading" class="empty-area">
+      <view v-if="!categories.length && !categoryLoading" class="empty-area">
+        <text class="empty-text">暂无分类书源，请先通过「聚合插件」导入</text>
+      </view>
+      <view v-else-if="!categoryBooks.length && !categoryLoading" class="empty-area">
         <text class="empty-text">该分类暂无书籍</text>
       </view>
     </scroll-view>

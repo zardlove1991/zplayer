@@ -114,6 +114,57 @@ export interface ContentRule {
   }
 }
 
+/** 列表页条目解析规则（榜单/分类通用，默认适配杰奇 CMS 的 <dl> 结构） */
+export interface ListPageRule {
+  /** 列表条目容器（默认 'dl'，配合杰奇 CMS 的 <dt>/<dd> 结构） */
+  wrapContainer: { selector: string }
+  /** 详情页链接（如 'h3 a'；缺省 href 时回退 <dt a>） */
+  pathname: SelectorRule
+  /** 书名 */
+  bookName: SelectorRule
+  /** 作者（缺省时按 "作者：" 前缀扫描 dd.book_other） */
+  author?: SelectorRule
+  /** 封面图 */
+  image?: SelectorRule
+  /** 状态（完本/连载，缺省时按 "状态：" 前缀扫描 dd.book_other） */
+  status?: SelectorRule
+  /** 最新章节名（缺省时按 "最新章节：" 前缀扫描 dd.book_other） */
+  latestChapter?: SelectorRule
+  /** 分类（缺省时自动剥标题 "[分类]" 前缀并回填） */
+  category?: SelectorRule
+  /** 标题是否剥 "[分类]" 前缀（默认 true，杰奇 CMS 标题常带前缀） */
+  stripCategoryPrefix?: boolean
+  /** 分页器总页数文案（如 '.pagination .page-item.disabled .page-link' 中的 "1/855"） */
+  pagination?: { selector: string; pattern?: string }
+}
+
+/** 榜单页规则（杰奇 CMS 系站点通用，如 /top/all_0_1.html） */
+export interface RankRule {
+  /** 四个榜单的页面路径（相对 origin） */
+  pages: {
+    hot: string
+    good: string
+    new: string
+    finish: string
+  }
+  /** 榜单页失败/数据不足时的兜底页（如 '/' 首页推荐），可选 */
+  fallback?: string
+  /** 榜单列表解析规则 */
+  rules: ListPageRule
+}
+
+/** 分类浏览规则（杰奇 CMS 系站点通用，如 /list1/ ~ /list8/） */
+export interface CategoryRule {
+  /** 分类列表（id 如 list1 ~ list8） */
+  categories: Array<{ id: string; name: string }>
+  /** 分类首页 URL 模板，{s} 替换分类 id（如 '/list{s}/'） */
+  listUrl: string
+  /** 分页 URL 模板，{s} 分类 id、{page} 页码（如 '/list{s}/{page}.html'） */
+  pageUrl?: string
+  /** 分类列表解析规则 */
+  rules: ListPageRule
+}
+
 /** 一条完整的书源规则 */
 export interface NovelSourceRule {
   /** 书源名称 */
@@ -130,4 +181,8 @@ export interface NovelSourceRule {
   catalogs?: CatalogRule
   /** 正文规则（不提供则 capabilities.read = false） */
   content?: ContentRule
+  /** 榜单规则（不提供则 capabilities.rank = false） */
+  rank?: RankRule
+  /** 分类浏览规则（不提供则 capabilities.category = false） */
+  category?: CategoryRule
 }

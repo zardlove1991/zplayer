@@ -15,7 +15,7 @@
  *
  * 换源：榜单只负责"发现"，正文由详情页的换源入口决定默认源。
  */
-import { getNovelAdapter, getRankableNovelAdapters, getSearchableNovelAdapters } from '../adapters/factory'
+import { getRankableNovelAdapters, getSearchableNovelAdapters } from '../adapters/factory'
 import { normalizeNovelKey, novelMergeKey, pickBestMatch } from '../adapters/match'
 import { localStorageResolveCache, type ResolveCache } from '../utils/novel-resolve-cache'
 import type { Gender, NovelSearchResult, RankEntry, RankKey, RankOptions } from '../adapters/types'
@@ -187,8 +187,8 @@ async function raceRankings(
     return null
   }
 }
- 
- // ─── 公共 API：加载一个榜单 ────────────────────────────────
+
+// ─── 公共 API：加载一个榜单 ────────────────────────────────
 
 /**
  * 加载一个榜单：rank adapter 并发竞速拉数据 + 多源聚合解析。
@@ -207,29 +207,29 @@ export async function loadRanking(
     rankAdapterKey,
   } = options
 
-   const rankAdapters = getRankableNovelAdapters()
-   if (!rankAdapters.length) throw new Error('没有可用的排行榜 adapter')
- 
-   const opts = { gender, rank, topN } satisfies RankOptions
- 
-   // 1. 并发竞速拉榜单（指定 adapter 时只跑那一个）
-   let result: { adapter: INovelAdapter, entries: RankEntry[] } | null
- 
-   if (rankAdapterKey) {
-     const adapter = rankAdapters.find(a => a.key === rankAdapterKey)
-     if (!adapter?.getRankings) {
-       throw new Error(`adapter "${rankAdapterKey}" 不支持 getRankings`)
-     }
-     const entries = await adapter.getRankings(opts)
-     result = entries.length ? { adapter, entries } : null
-   }
-   else {
-     result = await raceRankings(rankAdapters, opts)
-   }
- 
-   if (!result) return []
-   const { adapter, entries } = result
-   console.log(`[novel] loadRanking: ${adapter.key} 胜出, ${entries.length} 条`)
+  const rankAdapters = getRankableNovelAdapters()
+  if (!rankAdapters.length) throw new Error('没有可用的排行榜 adapter')
+
+  const opts = { gender, rank, topN } satisfies RankOptions
+
+  // 1. 并发竞速拉榜单（指定 adapter 时只跑那一个）
+  let result: { adapter: INovelAdapter, entries: RankEntry[] } | null
+
+  if (rankAdapterKey) {
+    const adapter = rankAdapters.find(a => a.key === rankAdapterKey)
+    if (!adapter?.getRankings) {
+      throw new Error(`adapter "${rankAdapterKey}" 不支持 getRankings`)
+    }
+    const entries = await adapter.getRankings(opts)
+    result = entries.length ? { adapter, entries } : null
+  }
+  else {
+    result = await raceRankings(rankAdapters, opts)
+  }
+
+  if (!result) return []
+  const { adapter, entries } = result
+  console.log(`[novel] loadRanking: ${adapter.key} 胜出, ${entries.length} 条`)
 
   // 3. 映射为 RankBook 形状
   const mapped: RankBook[] = entries.map((e, i) => ({
@@ -254,7 +254,7 @@ export async function loadRanking(
     }
     return mapped
   }
- 
+
   // 3. 跨源解析路径（夸克等纯 rank adapter）
   if (skipResolve) return mapped
 

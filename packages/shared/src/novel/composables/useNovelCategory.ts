@@ -16,7 +16,6 @@ import { resolveBookSources } from './useNovelRanking'
 import type { ResolveCache } from '../utils/novel-resolve-cache'
 import { localStorageResolveCache } from '../utils/novel-resolve-cache'
 import { parallelWithLimit } from '../utils/concurrency'
-import { BIQUEGE1_CATEGORIES } from '../adapters/sites/biquge1'
 
 // ─── 公共类型 ────────────────────────────────────────────────
 
@@ -28,13 +27,17 @@ export interface CategoryBook extends CategoryEntry {
   resolvedSources: NovelSearchResult[]
 }
 
-// ─── 分类常量 ────────────────────────────────────────────────
+// ─── 分类列表（动态）──────────────────────────────────────────
 
 /**
- * 分类列表（从 biquge1 adapter 导出）。
- * 如果将来有多个支持分类的 adapter，这里可以聚合。
+ * 当前可用的分类列表：取第一个具备 category 能力的 adapter 的分类。
+ * 空壳模式（无内置源）下依赖聚合插件/用户规则导入的 rank/category 规则；
+ * 没有任何分类源时返回 []，由页面做空态引导。
  */
-export const NOVEL_CATEGORIES: NovelCategory[] = BIQUEGE1_CATEGORIES
+export function getNovelCategories(): NovelCategory[] {
+  const adapter = getCategoryNovelAdapters()[0]
+  return adapter?.getCategories?.() ?? []
+}
 
 // ─── 公共 API ────────────────────────────────────────────────
 

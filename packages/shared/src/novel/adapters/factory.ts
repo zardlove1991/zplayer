@@ -39,23 +39,14 @@ if (__INCLUDE_DEFAULT_SOURCES__) {
 let _ruleRegistered = false
 /** Keys of registered user-defined rule adapters (removed when the rule is deleted). */
 const _customRuleKeys = new Set<string>()
+/** updatedAt 快照：规则重导（LWW 更新）后据此替换旧 adapter 实例 */
+const _customRuleVersions = new Map<string, number>()
 
 function ruleKeyFromOrigin(origin: string): string {
   return origin
     .replace(/^https?:\/\//, '')
     .replace(/[./]/g, '_')
     .replace(/_+$/, '')
-}
-
-function registerCustomRule(rule: NovelSourceRule): void {
-  try {
-    const adapter = new RuleBasedAdapter(rule)
-    if (!adapters.has(adapter.key)) {
-      register(adapter)
-      _customRuleKeys.add(adapter.key)
-    }
-  }
-  catch {}
 }
 
 /**
@@ -78,14 +69,22 @@ export function syncCustomRuleAdapters(): void {
     if (!activeKeys.has(key)) {
       adapters.delete(key)
       _customRuleKeys.delete(key)
+      _customRuleVersions.delete(key)
     }
   }
 
-  // Register new rules (idempotent)
+  // Register new rules / refresh rules whose content changed (LWW re-import)
   for (const rule of customRules) {
     const key = ruleKeyFromOrigin(rule.origin)
-    if (!adapters.has(key)) {
-      registerCustomRule(rule)
+    const version = rule.updatedAt || 0
+    if (!adapters.has(key) || _customRuleVersions.get(key) !== version) {
+      try {
+        const adapter = new RuleBasedAdapter(rule)
+        register(adapter)
+        _customRuleKeys.add(key)
+        _customRuleVersions.set(key, version)
+      }
+      catch { /* 非法规则跳过，保留旧实例 */ }
     }
     else {
       _customRuleKeys.add(key)

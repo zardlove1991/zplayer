@@ -411,6 +411,11 @@ export class Biquge1Adapter implements INovelAdapter {
 
     return { books, totalPages, page }
   }
+
+  // ─── 分类列表 ─────────────────────────────────────────────
+  getCategories(): NovelCategory[] {
+    return BIQUEGE1_CATEGORIES
+  }
 }
 
 // ─── biquge1 排行页解析 ─────────────────────────────────────

@@ -25,19 +25,33 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
   /** 规则总数 */
   const ruleCount = computed(() => allRules.value.length)
 
-  /** 导入规则（JSON 字符串 → 解析 → 合并） */
+  /**
+   * 导入规则（JSON 字符串 → 解析 → 合并）
+   *
+   * LWW（Last-Write-Wins）：同 origin 已存在时，若导入规则的 updatedAt
+   * 不早于现有规则则整体替换（保留 name/origin，新增字段如 rank/category
+   * 立即生效），返回实际写入条数（新增 + 更新）。
+   */
   function importRules(json: string): number {
     const parsed = JSON.parse(json)
     const rules: NovelSourceRule[] = Array.isArray(parsed) ? parsed : [parsed]
-    let added = 0
+    let written = 0
     for (const rule of rules) {
       if (!rule.name || !rule.origin) continue
-      if (customRules.value.some(r => r.origin === rule.origin)) continue
       if (BUILTIN_RULES.some(r => r.origin === rule.origin)) continue
-      customRules.value.push({ ...rule, updatedAt: rule.updatedAt || Date.now() })
-      added++
+      const incomingAt = rule.updatedAt || Date.now()
+      const idx = customRules.value.findIndex(r => r.origin === rule.origin)
+      if (idx > -1) {
+        const existingAt = customRules.value[idx].updatedAt || 0
+        if (incomingAt < existingAt) continue
+        customRules.value[idx] = { ...rule, updatedAt: incomingAt }
+        written++
+        continue
+      }
+      customRules.value.push({ ...rule, updatedAt: incomingAt })
+      written++
     }
-    return added
+    return written
   }
 
   /** 删除用户自定义规则 */

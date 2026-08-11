@@ -46,5 +46,42 @@ const rule: NovelSourceRule = {
       lineBreak: 'br',
     },
   },
+  rank: {
+    pages: {
+      hot: '/top/all_0_1.html',
+      good: '/top/month_0_1.html',
+      new: '/top/week_0_1.html',
+      finish: '/full/',
+    },
+    fallback: '/',
+    rules: {
+      wrapContainer: { selector: 'dl' },
+      pathname: { selector: 'h3 a' },
+      bookName: { selector: 'h3 a' },
+      image: { selector: 'dt a img' },
+      pagination: { selector: '.pagination .page-item.disabled .page-link' },
+    },
+  },
+  category: {
+    categories: [
+      { id: 'list1', name: '玄幻' },
+      { id: 'list2', name: '武侠' },
+      { id: 'list3', name: '都市' },
+      { id: 'list4', name: '历史' },
+      { id: 'list5', name: '网游' },
+      { id: 'list6', name: '科幻' },
+      { id: 'list7', name: '言情' },
+      { id: 'list8', name: '其他' },
+    ],
+    listUrl: '/list{s}/',
+    pageUrl: '/list{s}/{page}.html',
+    rules: {
+      wrapContainer: { selector: 'dl' },
+      pathname: { selector: 'h3 a' },
+      bookName: { selector: 'h3 a' },
+      image: { selector: 'dt a img' },
+      pagination: { selector: '.pagination .page-item.disabled .page-link' },
+    },
+  },
 }
 export default rule

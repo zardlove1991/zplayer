@@ -14,9 +14,9 @@
  */
 import { parse } from 'node-html-parser'
 import type { HTMLElement } from 'node-html-parser'
-import type { INovelAdapter, NovelBook, NovelCapabilities, NovelChapter, NovelSearchResult } from '../types'
-import type { NovelSourceRule, SelectorRule } from '../rule-types'
-import { fetchText, sanitizeDescription } from '../utils'
+import type { CategoryResult, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
+import type { ListPageRule, NovelSourceRule, SelectorRule } from '../rule-types'
+import { cleanText, fetchText, sanitizeDescription } from '../utils'
 import { applyFilterTxt, decodeQsbsBase64, normalizeParagraphHtml, stripScriptStyle } from '../text-utils'
 
 export class RuleBasedAdapter implements INovelAdapter {
@@ -37,8 +37,8 @@ export class RuleBasedAdapter implements INovelAdapter {
       search: !!rule.search,
       detail: !!rule.catalogs,
       read: !!rule.content,
-      rank: false,
-      category: false,
+      rank: !!rule.rank,
+      category: !!rule.category,
     }
   }
 
@@ -159,6 +159,70 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (!chapterUrl) throw new Error(`${this.name}: chapter URL is required`)
 
     return this.extractContentRecursive(chapterUrl, this.rule.content.rules, 0, new Set())
+  }
+
+  // ─── 分类浏览 ─────────────────────────────────────────────
+
+  getCategories(): NovelCategory[] {
+    return this.rule.category?.categories ?? []
+  }
+
+  // ─── 排行榜 ───────────────────────────────────────────────
+
+  async getRankings(opts: RankOptions): Promise<RankEntry[]> {
+    const rule = this.rule.rank
+    if (!rule) return []
+
+    const { rank, topN = 30 } = opts
+    const page = rule.pages[rank as keyof typeof rule.pages] || rule.pages.hot
+    const url = this.resolvePath(page)
+
+    let html = ''
+    try {
+      html = await fetchText(url)
+    }
+    catch (e) {
+      console.warn(`[${this.name}] 排行页失败 ${url}:`, (e as Error)?.message || e)
+    }
+
+    let entries = parseRuleListPage(html, rule.rules, topN, this.rule.origin)
+    if (entries.length < 5 && rule.fallback) {
+      const fallbackUrl = this.resolvePath(rule.fallback)
+      const fbHtml = await fetchText(fallbackUrl).catch(() => '')
+      const fb = parseRuleListPage(fbHtml, rule.rules, topN, this.rule.origin)
+      if (fb.length) entries = fb
+    }
+    return entries
+  }
+
+  // ─── 分类书籍列表 ─────────────────────────────────────────
+
+  async getCategoryBooks(categoryId: string, page = 1, topN?: number): Promise<CategoryResult> {
+    const rule = this.rule.category
+    if (!rule) throw new Error(`${this.name}: 不支持分类浏览`)
+
+    const url = page <= 1
+      ? this.resolvePath(rule.listUrl.replace('{s}', categoryId))
+      : this.resolvePath((rule.pageUrl || rule.listUrl).replace('{s}', categoryId).replace('{page}', String(page)))
+
+    const html = await fetchText(url)
+    if (!html) throw new Error(`${this.name}: 获取分类页失败 ${categoryId} p${page}`)
+
+    // 分页总数：分页器文案 "1/855"（杰奇 CMS Bootstrap 分页组件）
+    let totalPages = 1
+    const pag = rule.rules.pagination
+    if (pag) {
+      const root = parse(html)
+      const text = root.querySelector(pag.selector)?.textContent || ''
+      const m = text.match(pag.pattern || /(\d+)\s*\/\s*(\d+)/)
+      if (m) totalPages = Number.parseInt(m[2], 10) || 1
+    }
+
+    const categoryName = rule.categories.find(c => c.id === categoryId)?.name || ''
+    const books = parseRuleListPage(html, rule.rules, topN ?? 999, this.rule.origin)
+      .map(b => ({ ...b, category: b.category || categoryName }))
+
+    return { books, totalPages, page }
   }
 
   // ─── Private helpers ───────────────────────────────────────
@@ -571,4 +635,121 @@ export class RuleBasedAdapter implements INovelAdapter {
     const text = els.map(el => el.textContent?.trim() || '').join(' ')
     return !/[-_]\d\.html$/i.test(nextUrl) && /(下一章|没有了|书末页|>>)/.test(text)
   }
+}
+
+// ─── 通用列表页解析（榜单/分类共用） ────────────────────────
+
+/**
+ * 解析杰奇 CMS 系列表页（榜单/分类/完本共用同一 <dl> 结构）。
+ *
+ * 每本书结构：
+ *   <dl>
+ *     <dt><a href="/.../"><img src="封面" alt="书名"></a></dt>
+ *     <dd><h3><a href="/.../">[分类]书名</a></h3></dd>
+ *     <dd class="book_other">作者：<span><a>作者名</a></span></dd>
+ *     <dd class="book_other">状态：完本/连载</dd>
+ *     <dd class="book_other">最新章节：<a>章节名</a></dd>
+ *   </dl>
+ *
+ * @param html    页面 HTML（空串返回 []）
+ * @param rules   列表解析规则（缺省字段按杰奇 CMS 结构回退）
+ * @param topN    最多返回条数
+ * @param origin  站点根 URL（相对链接拼接）
+ */
+export function parseRuleListPage(html: string, rules: ListPageRule, topN: number, origin: string): RankEntry[] {
+  if (!html) return []
+  const root = parse(html)
+  const entries: RankEntry[] = []
+  const seen = new Set<string>()
+
+  const absUrl = (href: string): string => {
+    if (!href) return ''
+    if (/^https?:\/\//i.test(href)) return href
+    if (href.startsWith('//')) return `https:${href}`
+    return `${origin}${href.startsWith('/') ? '' : '/'}${href}`
+  }
+
+  const extractText = (parent: HTMLElement, rule?: SelectorRule): string => {
+    if (!rule) return ''
+    let el = parent.querySelector(rule.selector)
+    if (rule.nthchild !== undefined) {
+      const all = parent.querySelectorAll(rule.selector)
+      if (all.length > rule.nthchild) el = all[rule.nthchild]
+    }
+    return el?.textContent?.trim() || ''
+  }
+
+  const extractAttr = (parent: HTMLElement, rule: SelectorRule, attr: string): string => {
+    let el = parent.querySelector(rule.selector)
+    if (rule.nthchild !== undefined) {
+      const all = parent.querySelectorAll(rule.selector)
+      if (all.length > rule.nthchild) el = all[rule.nthchild]
+    }
+    return el?.getAttribute(attr) || ''
+  }
+
+  const wrapSelector = rules.wrapContainer?.selector || 'dl'
+  for (const el of root.querySelectorAll(wrapSelector)) {
+    // 详情链接：显式选择器优先，缺省回退 <dt a>（封面链接）
+    let href = extractAttr(el, rules.pathname, 'href')
+    if (!href) href = el.querySelector('dt a')?.getAttribute('href') || ''
+    if (!href) continue
+    const sourceUrl = absUrl(href)
+    if (seen.has(sourceUrl)) continue
+    seen.add(sourceUrl)
+
+    // 封面
+    let coverUrl = rules.image ? extractAttr(el, rules.image, 'src') : ''
+    if (coverUrl && !coverUrl.startsWith('http')) coverUrl = absUrl(coverUrl)
+
+    // 标题 + [分类] 前缀剥离
+    let title = extractText(el, rules.bookName)
+    if (!title) title = el.querySelector('dt img')?.getAttribute('alt') || ''
+    let category = rules.category ? extractText(el, rules.category) : ''
+    if (rules.stripCategoryPrefix !== false) {
+      const m = title.match(/^\[(.+?)\]/)
+      if (m) {
+        if (!category) category = m[1]
+        title = title.replace(/^\[.+?\]/, '')
+      }
+    }
+    title = cleanText(title)
+    if (!title || title.length < 2) continue
+
+    // 作者/状态/最新章节：显式选择器优先；缺省扫描 dd.book_other 前缀
+    let author = cleanText(extractText(el, rules.author))
+    let status = cleanText(extractText(el, rules.status))
+    let latest = cleanText(extractText(el, rules.latestChapter))
+    if (!rules.author || !rules.status || !rules.latestChapter) {
+      for (const dd of el.querySelectorAll('dd.book_other')) {
+        const t = cleanText(dd.textContent || '')
+        if (t.startsWith('作者：') && !author) {
+          author = cleanText(dd.querySelector('span a')?.textContent || dd.querySelector('span')?.textContent || t.replace(/^作者：/, ''))
+        }
+        else if (t.startsWith('状态：') && !status) {
+          status = t.replace(/^状态：/, '').trim()
+        }
+        else if (t.startsWith('最新章节：') && !latest) {
+          latest = cleanText(dd.querySelector('a')?.textContent || '')
+        }
+      }
+    }
+
+    entries.push({
+      id: sourceUrl,
+      title,
+      author,
+      coverUrl,
+      description: '',
+      category,
+      status,
+      score: '',
+      tags: [],
+      latestChapter: latest || undefined,
+      sourceUrl,
+    })
+    if (entries.length >= topN) break
+  }
+
+  return entries
 }

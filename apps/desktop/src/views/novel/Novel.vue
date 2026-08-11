@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton, NInfiniteScroll } from 'naive-ui'
 import {
@@ -7,7 +7,7 @@ import {
   useNovelSourceHealthStore, useNovelSourceHealth,
   novelDotClassFor, novelFormatRelativeTime, summarizeNovelHealth,
   getAllNovelAdapters,
-  loadCategoryBooks, NOVEL_CATEGORIES, type CategoryBook,
+  loadCategoryBooks, getNovelCategories, type CategoryBook,
 } from '@zplayer/shared/novel'
 import type { Gender, RankKey } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
@@ -17,6 +17,7 @@ const gender = ref<Gender>('male')
 const activeRank = ref<RankKey>('hot')
 const loading = ref(false)
 const books = ref<RankBook[]>([])
+const loadError = ref('')
 
 const rankTabs = RANK_TABS
 
@@ -32,6 +33,7 @@ async function load() {
   }
   catch (e) {
     console.error('[Novel] 榜单加载失败:', e)
+    loadError.value = (e as Error)?.message || '榜单加载失败'
   }
   finally {
     loading.value = false
@@ -47,7 +49,16 @@ function openBook(book: RankBook) {
 
 // ─── 分类模式 ──────────────────────────────────────────────
 const mode = ref<'rank' | 'category'>('rank')
-const activeCategory = ref(NOVEL_CATEGORIES[0].id)
+/** 动态分类：优先取具备 category 能力 adapter 的分类；空壳无源时为 [] */
+const NOVEL_CATEGORIES = computed(() => getNovelCategories())
+const activeCategory = ref(NOVEL_CATEGORIES.value[0]?.id ?? '')
+
+// 导入聚合插件后分类列表变化时自动选中第一个分类
+watch(NOVEL_CATEGORIES, (list) => {
+  if (!activeCategory.value && list.length) {
+    activeCategory.value = list[0].id
+  }
+})
 const catPage = ref(1)
 const catTotalPages = ref(1)
 const catBooks = ref<CategoryBook[]>([])
@@ -57,7 +68,13 @@ const catAllLoaded = ref(false)
 async function loadCategory(append = false): Promise<boolean> {
   catLoading.value = true
   if (!append) catBooks.value = []
+  loadError.value = ''
   try {
+    if (!NOVEL_CATEGORIES.value.length) {
+      loadError.value = '没有支持分类浏览的书源，请先在「设置 → 聚合插件」导入'
+      return false
+    }
+    if (!activeCategory.value) activeCategory.value = NOVEL_CATEGORIES.value[0].id
     const { books, totalPages } = await loadCategoryBooks(activeCategory.value, catPage.value, { topN: 20 })
     catTotalPages.value = totalPages
     if (append) {
@@ -70,6 +87,7 @@ async function loadCategory(append = false): Promise<boolean> {
   }
   catch (e) {
     console.error('[Novel] 分类加载失败:', e)
+    loadError.value = (e as Error)?.message || '分类加载失败'
     return false
   }
   finally {
@@ -216,7 +234,11 @@ function onHealthDotClick(siteId: string) {
       <template v-else>
         <div class="scroll-area">
           <div v-if="!books.length" class="empty">
-            <n-empty description="暂无榜单数据" />
+            <n-empty :description="loadError || '暂无榜单数据'">
+              <template #extra>
+                <span class="empty-hint">没有可用的排行榜书源时，请先在「设置 → 聚合插件」导入支持榜单的书源</span>
+              </template>
+            </n-empty>
           </div>
           <div v-else class="book-grid">
             <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)">
@@ -249,7 +271,11 @@ function onHealthDotClick(siteId: string) {
       </div>
       <template v-else>
         <div v-if="!catBooks.length" class="empty">
-          <n-empty description="该分类暂无书籍" />
+          <n-empty :description="loadError || (NOVEL_CATEGORIES.length ? '该分类暂无书籍' : '暂无可用分类')">
+            <template #extra>
+              <span v-if="!NOVEL_CATEGORIES.length" class="empty-hint">没有支持分类浏览的书源时，请先在「设置 → 聚合插件」导入书源</span>
+            </template>
+          </n-empty>
         </div>
         <!-- 无限滚动加载更多（与视频首页一致） -->
         <n-infinite-scroll v-else class="nv-scroll-area" :distance="300" @load="handleCategoryLoad">
@@ -309,6 +335,7 @@ function onHealthDotClick(siteId: string) {
   background: rgba(0,0,0,0.55); color: #fff;
 }
 .empty { padding: 80px 0; }
+.empty-hint { font-size: 12px; color: var(--text-muted); }
 .page-actions { display: flex; align-items: center; gap: 12px; }
 .scroll-area { flex: 1; min-height: 0; overflow-y: auto; }
 .nv-scroll-area { flex: 1; min-height: 0; }

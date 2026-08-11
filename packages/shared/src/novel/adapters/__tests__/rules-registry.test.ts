@@ -7,8 +7,9 @@
  *   - 7 个 so-novel 移植源均已注册且具备详情 + 阅读能力
  */
 import { describe, it, expect } from 'vitest'
-import { builtInRules } from './rules'
-import { RuleBasedAdapter } from './sites/rule-based'
+import { builtInRules } from '../rules'
+import { RuleBasedAdapter, parseRuleListPage } from '../sites/rule-based'
+import type { ListPageRule } from '../rule-types'
 
 function keyOf(origin: string): string {
   return origin
@@ -33,8 +34,8 @@ describe('内置规则注册', () => {
         search: !!rule.search,
         detail: !!rule.catalogs,
         read: !!rule.content,
-        rank: false,
-        category: false,
+        rank: !!rule.rank,
+        category: !!rule.category,
       })
     }
   })
@@ -69,5 +70,57 @@ describe('内置规则注册', () => {
     const byKey = new Map(builtInRules.map(r => [keyOf(r.origin), r]))
     expect(byKey.get('www_ranwen8_cc')!.content?.handler?.decodeQsbsBase64).toBe(true)
     expect(byKey.get('www_wxsy_net')!.content?.handler?.decodeQsbsBase64).toBe(true)
+  })
+
+  it('4 个杰奇 CMS 规则已声明榜单 + 分类能力', () => {
+    const jieqi = builtInRules.filter(r => r.rank && r.category)
+    expect(jieqi.map(r => r.origin).sort()).toEqual([
+      'https://www.biquwu.cc',
+      'https://www.biquwx.la',
+      'https://www.bqg50.com',
+      'https://www.xbiquge.la',
+    ])
+    for (const rule of jieqi) {
+      const adapter = new RuleBasedAdapter(rule)
+      expect(adapter.capabilities.rank).toBe(true)
+      expect(adapter.capabilities.category).toBe(true)
+      expect(adapter.getCategories()).toHaveLength(8)
+    }
+  })
+
+  it('parseRuleListPage 能解析杰奇 CMS 的 <dl> 列表结构', () => {
+    const rules: ListPageRule = {
+      wrapContainer: { selector: 'dl' },
+      pathname: { selector: 'h3 a' },
+      bookName: { selector: 'h3 a' },
+      image: { selector: 'dt a img' },
+    }
+    const html = `<html><body>
+<dl>
+  <dt><a href="/biquge/1_2/"><img src="/files/cover/1.jpg" alt="[玄幻]书名甲"></a></dt>
+  <dd><h3><a href="/biquge/1_2/">[玄幻]书名甲</a></h3></dd>
+  <dd class="book_other">作者：<span><a>作者甲</a></span></dd>
+  <dd class="book_other">状态：连载中</dd>
+  <dd class="book_other">最新章节：<a>第1章</a></dd>
+</dl>
+<dl>
+  <dt><a href="/biquge/3_4/"><img src="/files/cover/2.jpg" alt="书名乙"></a></dt>
+  <dd><h3><a href="/biquge/3_4/">书名乙</a></h3></dd>
+  <dd class="book_other">作者：<span><a>作者乙</a></span></dd>
+</dl>
+</body></html>`
+    const entries = parseRuleListPage(html, rules, 30, 'https://www.biquwu.cc')
+    expect(entries).toHaveLength(2)
+    expect(entries[0]).toMatchObject({
+      title: '书名甲',
+      category: '玄幻',
+      author: '作者甲',
+      status: '连载中',
+      latestChapter: '第1章',
+      sourceUrl: 'https://www.biquwu.cc/biquge/1_2/',
+      coverUrl: 'https://www.biquwu.cc/files/cover/1.jpg',
+    })
+    expect(entries[1].title).toBe('书名乙')
+    expect(entries[1].category).toBe('')
   })
 })

@@ -8,9 +8,9 @@ export interface NovelCapabilities {
   detail: boolean
   read: boolean
   /** 能拉取排行榜（如夸克小说榜、起点榜单等） */
- rank: boolean
- /** 能按分类浏览书籍（如笔趣阁分类列表） */
- category: boolean
+  rank: boolean
+  /** 能按分类浏览书籍（如笔趣阁分类列表） */
+  category: boolean
 }
 
 /** A single search result from a novel site. */
@@ -154,7 +154,7 @@ export interface INovelAdapter {
    * @param page       页码（从 1 开始）
    */
   getChapterPage?(chapterUrl: string, page: number): Promise<ChapterPage>
- getRankings?(opts: RankOptions): Promise<RankEntry[]>
+  getRankings?(opts: RankOptions): Promise<RankEntry[]>
 
   /**
    * 按分类拉取书籍列表（分页）。
@@ -162,7 +162,12 @@ export interface INovelAdapter {
    * @param page        页码（从 1 开始）
    * @param topN        每页条数（adapter 可忽略，使用站点默认）
    */
- getCategoryBooks?(categoryId: string, page: number, topN?: number): Promise<CategoryResult>
+  getCategoryBooks?(categoryId: string, page: number, topN?: number): Promise<CategoryResult>
+  /**
+   * 返回该 adapter 支持浏览的分类列表（供 UI 渲染分类选择器）。
+   * 不支持的 adapter 可省略（此时 category 能力声明应为 false）。
+   */
+  getCategories?(): NovelCategory[]
 }
 
 // ─── 分类浏览扩展 ──────────────────────────────────────────
