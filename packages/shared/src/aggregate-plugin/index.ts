@@ -26,6 +26,8 @@ export interface AggregatePluginManifest {
   sources?: {
     novel?: unknown[]
     comic?: unknown[]
+    /** 内置硬编码漫画适配器开关（copymanga / rela 镜像，按 key 启用） */
+    comicBuiltins?: Array<{ key: string; name?: string }>
     video?: unknown[]
     music?: Array<{ platform: string; name?: string; version?: string; code: string }>
   }
@@ -74,6 +76,7 @@ export function parseAggregatePlugin(code: string, path: string): AggregatePlugi
 /**
  * 把清单资源分发到各 store（按各自去重规则）：
  * - novel/comic：importRules（按 origin 去重）
+ * - comicBuiltins：内置硬编码漫画适配器开关逐个 enableBuiltinKey（幂等）
  * - video：importSites（按 id 去重）
  * - music：逐个 installPlugin（按 hash/platform 去重，失败跳过）
  */
@@ -85,6 +88,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
 
   const novelSources = Array.isArray(raw.sources?.novel) ? raw.sources.novel : []
   const comicSources = Array.isArray(raw.sources?.comic) ? raw.sources.comic : []
+  const comicBuiltinSources = Array.isArray(raw.sources?.comicBuiltins) ? raw.sources.comicBuiltins : []
   const videoSources = Array.isArray(raw.sources?.video) ? raw.sources.video : []
   const musicSources = Array.isArray(raw.sources?.music) ? raw.sources.music : []
 
@@ -92,7 +96,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
     manifest: { id: raw.id ?? '', name: raw.name ?? '聚合插件', version: raw.version ?? '' },
     total: {
       novel: novelSources.length,
-      comic: comicSources.length,
+      comic: comicSources.length + comicBuiltinSources.length,
       video: videoSources.length,
       music: musicSources.length,
     },
@@ -110,13 +114,29 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   }
 
   // 漫画规则（按 origin 去重）
+  let comicRulesAdded = 0
   try {
-    result.added.comic = comicStore.importRules(JSON.stringify(comicSources))
-    result.skipped.comic = Math.max(0, comicSources.length - result.added.comic)
+    comicRulesAdded = comicStore.importRules(JSON.stringify(comicSources))
   }
   catch (e) {
     console.warn('[aggregate-plugin] comic import failed:', e)
   }
+
+  // 内置硬编码漫画适配器开关（copymanga / rela 镜像，按 key 幂等启用）
+  let comicBuiltinsAdded = 0
+  try {
+    for (const item of comicBuiltinSources) {
+      if (!item?.key) continue
+      if (comicStore.hasBuiltinKey(item.key)) continue
+      comicStore.enableBuiltinKey(item.key)
+      comicBuiltinsAdded++
+    }
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] comic builtins enable failed:', e)
+  }
+  result.added.comic = comicRulesAdded + comicBuiltinsAdded
+  result.skipped.comic = Math.max(0, comicSources.length + comicBuiltinSources.length - result.added.comic)
 
   // 视频站点（按 id 去重）
   try {

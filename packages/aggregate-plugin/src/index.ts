@@ -23,6 +23,24 @@ import type { ComicSourceRule } from '../../shared/src/comic/adapters/rule-types
 import type { Site } from '../../shared/src/video/stores/site'
 import { musicPlugins } from './.music-plugins.generated'
 
+/** 内置硬编码漫画适配器开关（copymanga / rela 镜像，非 JSON 规则，App 端按 key 启用） */
+export interface ComicBuiltinSource {
+  key: string
+  name: string
+}
+
+/**
+ * 内置硬编码漫画适配器（copymanga + 热辣漫画镜像）。
+ * 与规则源不同：这些适配器是 API 型（JSON 响应），无法用 ComicSourceRule 描述，
+ * 故以「开关描述符」形式随聚合插件分发，App 端 enableBuiltinKey 后注册。
+ */
+export const comicBuiltins: ComicBuiltinSource[] = [
+  { key: 'copymanga', name: '拷贝漫画' },
+  { key: 'rela1', name: '热辣漫画1' },
+  { key: 'rela2', name: '热辣漫画2' },
+  { key: 'rela3', name: '热辣漫画3' },
+]
+
 /** M2：内嵌的音乐插件（MusicFree 兼容，code 为完整插件 JS） */
 export interface AggregateMusicSource {
   platform: string
@@ -45,6 +63,8 @@ export interface AggregatePluginManifest {
     novel: NovelSourceRule[]
     /** 规则漫画源（JSON 可序列化） */
     comic: ComicSourceRule[]
+    /** 内置硬编码漫画适配器开关（copymanga / rela 镜像，App 端按 key 启用） */
+    comicBuiltins: ComicBuiltinSource[]
     /** CMS 视频站点 */
     video: Site[]
     /** M2：内嵌音乐插件 */
@@ -61,6 +81,7 @@ const manifest: AggregatePluginManifest = {
   sources: {
     novel: novelRules,
     comic: comicRules,
+    comicBuiltins,
     video: defaultSitesData as Site[],
     music: musicPlugins,
   },

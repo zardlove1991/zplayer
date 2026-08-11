@@ -95,4 +95,21 @@ describe('comic-source store', () => {
     syncCustomRuleAdapters()
     expect(getComicAdapter(key)).toBeUndefined()
   })
+
+  it('enableBuiltinKey / hasBuiltinKey / removeBuiltinKey：幂等启用与停用', () => {
+    const store = useComicSourceStore()
+    expect(store.hasBuiltinKey('copymanga')).toBe(false)
+
+    store.enableBuiltinKey('copymanga')
+    store.enableBuiltinKey('copymanga') // 幂等
+    expect(store.hasBuiltinKey('copymanga')).toBe(true)
+    expect(store.enabledBuiltinKeys).toEqual(['copymanga'])
+
+    store.enableBuiltinKey('rela1')
+    expect(store.enabledBuiltinKeys).toEqual(['copymanga', 'rela1'])
+
+    store.removeBuiltinKey('copymanga')
+    expect(store.hasBuiltinKey('copymanga')).toBe(false)
+    expect(store.enabledBuiltinKeys).toEqual(['rela1'])
+  })
 })

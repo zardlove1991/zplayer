@@ -11,7 +11,7 @@
 import { CopyMangaAdapter } from './copymanga'
 import type { CopyMangaSiteOptions } from './copymanga'
 
-const RELA_WEB = 'https://www.relamanhua.org'
+export const RELA_WEB = 'https://www.relamanhua.org'
 
 export const RELA_SITES: Array<Pick<CopyMangaSiteOptions, 'key' | 'name' | 'baseURL'>> = [
   { key: 'rela1', name: '热辣漫画1', baseURL: 'https://mapi.hotmangasd.com' },

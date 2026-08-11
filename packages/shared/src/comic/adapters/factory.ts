@@ -9,7 +9,7 @@
 import type { ComicSiteDescriptor, IComicAdapter } from './types'
 import type { ComicSourceRule } from './rule-types'
 import { CopyMangaAdapter } from './sites/copymanga'
-import { createRelaAdapters } from './sites/rela'
+import { RELA_SITES, RELA_WEB } from './sites/rela'
 import { RuleBasedComicAdapter } from './sites/rule-based'
 import { builtInRules } from './rules'
 import { useComicSourceStore } from '../stores/comic-source'
@@ -31,10 +31,69 @@ function register(adapter: IComicAdapter): void {
 function registerAll(): void {
   if (initialized) return
   initialized = true
-  // 空壳模式（默认 __INCLUDE_DEFAULT_SOURCES__=false）：不注册内置漫画源，漫画源由聚合插件/用户规则提供
+  syncBuiltinAdapters()
+}
+
+// ──── 内置硬编码漫画适配器（copymanga / rela 镜像）动态同步 ────
+
+/** Keys registered via the builtin (hardcoded) path — removed when disabled. */
+const _builtinKeys = new Set<string>()
+
+function createBuiltinAdapter(key: string): IComicAdapter | null {
+  try {
+    if (key === 'copymanga') return new CopyMangaAdapter()
+    const rela = RELA_SITES.find(s => s.key === key)
+    if (rela) {
+      return new CopyMangaAdapter({
+        ...rela,
+        webUrl: RELA_WEB,
+        referer: RELA_WEB + '/',
+      })
+    }
+  }
+  catch {
+    // PlatformHttp 未注入（纯 Node 测试 / 启动早期）：跳过
+  }
+  return null
+}
+
+/**
+ * 按启用状态同步注册/注销内置硬编码漫画适配器：
+ * - __INCLUDE_DEFAULT_SOURCES__=true（H5 开发 / 桌面默认源）：copymanga + rela1~3 全量注册
+ * - 空壳模式（默认 false）：按 store.enabledBuiltinKeys（聚合插件 comicBuiltins 写入）注册
+ * 每次注册表访问时调用（与 syncCustomRuleAdapters 同节奏），启用/停用即时生效。
+ */
+function syncBuiltinAdapters(): void {
+  let enabledKeys: string[] = []
+  try {
+    enabledKeys = useComicSourceStore().enabledBuiltinKeys
+  }
+  catch {
+    // Pinia not ready (pure Node test env) - skip
+    enabledKeys = []
+  }
+  const enabled = new Set<string>(enabledKeys)
   if (__INCLUDE_DEFAULT_SOURCES__) {
-    register(new CopyMangaAdapter())
-    for (const adapter of createRelaAdapters()) register(adapter)
+    enabled.add('copymanga')
+    for (const s of RELA_SITES) enabled.add(s.key)
+  }
+
+  // 注销已停用（或不再内置）的适配器
+  for (const key of _builtinKeys) {
+    if (!enabled.has(key)) {
+      adapters.delete(key)
+      _builtinKeys.delete(key)
+    }
+  }
+
+  // 注册新启用（幂等；已存在的 key 不覆盖，避免与规则源冲突）
+  for (const key of enabled) {
+    if (_builtinKeys.has(key) || adapters.has(key)) continue
+    const adapter = createBuiltinAdapter(key)
+    if (adapter) {
+      register(adapter)
+      _builtinKeys.add(key)
+    }
   }
 }
 
@@ -110,6 +169,8 @@ function ensureRuleAdapters(): void {
 
   // Always sync custom rules so imports/deletions apply without a restart
   syncCustomRuleAdapters()
+  // Always sync builtin hardcoded adapters so enable/disable applies without a restart
+  syncBuiltinAdapters()
 }
 
 // --- public helpers ────────────────────────────────────────
