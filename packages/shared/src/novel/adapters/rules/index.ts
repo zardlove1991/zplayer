@@ -1,5 +1,6 @@
 import type { NovelSourceRule } from '../rule-types'
 import biquwu from './biquwu'
+import biquge1 from './biquge1'
 import dingdian from './dingdian'
 import xbiquge from './xbiquge'
 import biquwx from './biquwx'
@@ -17,6 +18,7 @@ import yeudusk from './yeudusk'
  *
  * 第一组（杰奇 CMS 骨架，搜索+详情+阅读全链路）：
  *   - biquwu (biquwu.cc)：fsshu 镜像，UTF-8
+ *   - biquge1 (www.biquge1.com)：杰奇 CMS 皮肤站，2026-08 由硬编码适配器改写为规则（原 sites/biquge1.ts）
  *   - dingdian (dingdian911.com)：GBK 编码，POST 搜索
  *   - xbiquge (xbiquge.la)：笔趣阁 .la 系列
  *   - biquwx (biquwx.la)：笔趣阁 .la 系列镜像
@@ -48,6 +50,7 @@ import yeudusk from './yeudusk'
  */
 export const builtInRules: NovelSourceRule[] = [
   biquwu,
+  biquge1,
   dingdian,
   xbiquge,
   biquwx,

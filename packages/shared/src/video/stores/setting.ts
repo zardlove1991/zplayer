@@ -42,7 +42,7 @@ export interface AggregatePluginConfig {
   filename: string
   /** 上次成功加载时间戳 */
   lastLoadedAt: number
-  /** 上次加载结果摘要（如 "novel 12 / comic 1 / video 19 / music 0"） */
+  /** 上次加载结果摘要（如 "novel 13 / comic 1 / video 19 / music 0"） */
   lastStats: string
 }
 

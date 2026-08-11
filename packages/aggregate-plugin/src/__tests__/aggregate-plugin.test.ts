@@ -38,8 +38,8 @@ describe('aggregate-plugin manifest', () => {
     expect(Array.isArray(manifest.sources.music)).toBe(true)
   })
 
-  it('内置源数量与各分类现状一致（novel 12 / comic 1 / video ≥1 / music ≥2）', () => {
-    expect(manifest.sources.novel.length).toBeGreaterThanOrEqual(12)
+  it('内置源数量与各分类现状一致（novel 13 / comic 1 / video ≥1 / music ≥2）', () => {
+    expect(manifest.sources.novel.length).toBeGreaterThanOrEqual(13)
     expect(manifest.sources.comic.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.video.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.music.length).toBeGreaterThanOrEqual(2)

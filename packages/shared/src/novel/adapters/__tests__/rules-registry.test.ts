@@ -19,8 +19,8 @@ function keyOf(origin: string): string {
 }
 
 describe('内置规则注册', () => {
-  it('共 12 条内置规则且 key 唯一', () => {
-    expect(builtInRules).toHaveLength(12)
+  it('共 13 条内置规则且 key 唯一', () => {
+    expect(builtInRules).toHaveLength(13)
     const keys = builtInRules.map(r => keyOf(r.origin))
     expect(new Set(keys).size).toBe(keys.length)
   })
@@ -72,11 +72,11 @@ describe('内置规则注册', () => {
     expect(byKey.get('www_wxsy_net')!.content?.handler?.decodeQsbsBase64).toBe(true)
   })
 
-  it('仅 biquwu 声明榜单 + 分类能力（其余 3 个杰奇候选站实测不可用，已移除）', () => {
+  it('biquwu/biquge1 声明榜单 + 分类能力（其余 3 个杰奇候选站实测不可用，已移除）', () => {
     const rankRules = builtInRules.filter(r => r.rank)
-    expect(rankRules.map(r => r.origin)).toEqual(['https://www.biquwu.cc'])
+    expect(rankRules.map(r => r.origin)).toEqual(['https://www.biquwu.cc', 'https://www.biquge1.com'])
     const categoryRules = builtInRules.filter(r => r.category)
-    expect(categoryRules.map(r => r.origin)).toEqual(['https://www.biquwu.cc'])
+    expect(categoryRules.map(r => r.origin)).toEqual(['https://www.biquwu.cc', 'https://www.biquge1.com'])
     for (const origin of ['https://www.biquwx.la', 'https://www.bqg50.com', 'https://www.xbiquge.la']) {
       const rule = builtInRules.find(r => r.origin === origin)!
       expect(rule.rank).toBeUndefined()
