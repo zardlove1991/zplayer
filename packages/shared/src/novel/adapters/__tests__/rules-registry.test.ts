@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { builtInRules } from '../rules'
-import { RuleBasedAdapter, parseRuleListPage } from '../sites/rule-based'
+import { RuleBasedAdapter, normalizeCategoryId, parseRuleListPage } from '../sites/rule-based'
 import type { ListPageRule } from '../rule-types'
 
 function keyOf(origin: string): string {
@@ -72,20 +72,36 @@ describe('内置规则注册', () => {
     expect(byKey.get('www_wxsy_net')!.content?.handler?.decodeQsbsBase64).toBe(true)
   })
 
-  it('4 个杰奇 CMS 规则已声明榜单 + 分类能力', () => {
-    const jieqi = builtInRules.filter(r => r.rank && r.category)
-    expect(jieqi.map(r => r.origin).sort()).toEqual([
-      'https://www.biquwu.cc',
-      'https://www.biquwx.la',
-      'https://www.bqg50.com',
-      'https://www.xbiquge.la',
-    ])
-    for (const rule of jieqi) {
-      const adapter = new RuleBasedAdapter(rule)
-      expect(adapter.capabilities.rank).toBe(true)
-      expect(adapter.capabilities.category).toBe(true)
-      expect(adapter.getCategories()).toHaveLength(8)
+  it('仅 biquwu 声明榜单 + 分类能力（其余 3 个杰奇候选站实测不可用，已移除）', () => {
+    const rankRules = builtInRules.filter(r => r.rank)
+    expect(rankRules.map(r => r.origin)).toEqual(['https://www.biquwu.cc'])
+    const categoryRules = builtInRules.filter(r => r.category)
+    expect(categoryRules.map(r => r.origin)).toEqual(['https://www.biquwu.cc'])
+    for (const origin of ['https://www.biquwx.la', 'https://www.bqg50.com', 'https://www.xbiquge.la']) {
+      const rule = builtInRules.find(r => r.origin === origin)!
+      expect(rule.rank).toBeUndefined()
+      expect(rule.category).toBeUndefined()
     }
+    const adapter = new RuleBasedAdapter(rankRules[0])
+    expect(adapter.capabilities.rank).toBe(true)
+    expect(adapter.capabilities.category).toBe(true)
+    expect(adapter.getCategories()).toHaveLength(8)
+  })
+
+  it('biquwu 分类 id 为纯数字路径片段（/list{s}/ 拼接后 /list1/，不会出现 /listlist1/）', () => {
+    const rule = builtInRules.find(r => r.origin === 'https://www.biquwu.cc')!
+    const adapter = new RuleBasedAdapter(rule)
+    expect(adapter.getCategories().map(c => c.id)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
+    const listUrl = rule.category!.listUrl.replace('{s}', adapter.getCategories()[0].id)
+    expect(listUrl).toBe('/list1/')
+    const pageUrl = rule.category!.pageUrl!.replace('{s}', adapter.getCategories()[0].id).replace('{page}', '2')
+    expect(pageUrl).toBe('/list1/2.html')
+  })
+
+  it('normalizeCategoryId 兼容旧版 list 前缀（list1 → 1，避免 /listlist1/）', () => {
+    expect(normalizeCategoryId('list1')).toBe('1')
+    expect(normalizeCategoryId('1')).toBe('1')
+    expect(normalizeCategoryId('List8')).toBe('8')
   })
 
   it('parseRuleListPage 能解析杰奇 CMS 的 <dl> 列表结构', () => {

@@ -169,23 +169,25 @@ async function resolveOneAggregated(
 }
 
 /**
- * 拉取榜单：取第一个具备 rank 能力的 adapter。
- * biquge1 是唯一榜单源（同源：榜单→详情→阅读一条龙），无 fallback。
+ * 拉取榜单：依次尝试具备 rank 能力的 adapter（单个失败/无数据时回退下一个）。
+ * 规则书源里 biquwu 是唯一实测可用的榜单源；坏源被跳过而不是阻塞整个榜单。
  */
 async function raceRankings(
   adapters: INovelAdapter[],
   opts: RankOptions,
 ): Promise<{ adapter: INovelAdapter, entries: RankEntry[] } | null> {
-  const adapter = adapters.find(a => a.getRankings)
-  if (!adapter?.getRankings) return null
-  try {
-    const entries = await adapter.getRankings(opts)
-    return entries.length ? { adapter, entries } : null
+  for (const adapter of adapters) {
+    if (!adapter.getRankings) continue
+    try {
+      const entries = await adapter.getRankings(opts)
+      if (entries.length) return { adapter, entries }
+      console.warn(`[novel] 榜单 ${adapter.key} 无数据，尝试下一个`)
+    }
+    catch (e) {
+      console.warn(`[novel] 榜单 ${adapter.key} 失败，尝试下一个:`, (e as Error)?.message || e)
+    }
   }
-  catch (e) {
-    console.warn(`[novel] 榜单 ${adapter.key} 失败:`, (e as Error)?.message || e)
-    return null
-  }
+  return null
 }
 
 // ─── 公共 API：加载一个榜单 ────────────────────────────────

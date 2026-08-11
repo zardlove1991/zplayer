@@ -155,11 +155,11 @@ export interface RankRule {
 
 /** 分类浏览规则（杰奇 CMS 系站点通用，如 /list1/ ~ /list8/） */
 export interface CategoryRule {
-  /** 分类列表（id 如 list1 ~ list8） */
+  /** 分类列表（id 为 URL 路径片段，纯数字如 '1'~'8'；拼接进 listUrl 的 {s} 后成 /list1/，不能带 'list' 前缀） */
   categories: Array<{ id: string; name: string }>
-  /** 分类首页 URL 模板，{s} 替换分类 id（如 '/list{s}/'） */
+  /** 分类首页 URL 模板，{s} 替换分类 id（如 '/list{s}/' → /list1/） */
   listUrl: string
-  /** 分页 URL 模板，{s} 分类 id、{page} 页码（如 '/list{s}/{page}.html'） */
+  /** 分页 URL 模板，{s} 分类 id、{page} 页码（如 '/list{s}/{page}.html' → /list1/2.html） */
   pageUrl?: string
   /** 分类列表解析规则 */
   rules: ListPageRule

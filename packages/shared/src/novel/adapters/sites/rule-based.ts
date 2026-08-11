@@ -201,9 +201,12 @@ export class RuleBasedAdapter implements INovelAdapter {
     const rule = this.rule.category
     if (!rule) throw new Error(`${this.name}: 不支持分类浏览`)
 
+    // 兼容旧版规则：早期分类 id 带 'list' 前缀（如 'list1'），模板 /list{s}/ 需要纯数字路径片段
+    const sid = normalizeCategoryId(categoryId)
+
     const url = page <= 1
-      ? this.resolvePath(rule.listUrl.replace('{s}', categoryId))
-      : this.resolvePath((rule.pageUrl || rule.listUrl).replace('{s}', categoryId).replace('{page}', String(page)))
+      ? this.resolvePath(rule.listUrl.replace('{s}', sid))
+      : this.resolvePath((rule.pageUrl || rule.listUrl).replace('{s}', sid).replace('{page}', String(page)))
 
     const html = await fetchText(url)
     if (!html) throw new Error(`${this.name}: 获取分类页失败 ${categoryId} p${page}`)
@@ -218,7 +221,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       if (m) totalPages = Number.parseInt(m[2], 10) || 1
     }
 
-    const categoryName = rule.categories.find(c => c.id === categoryId)?.name || ''
+    const categoryName = rule.categories.find(c => c.id === categoryId || normalizeCategoryId(c.id) === sid)?.name || ''
     const books = parseRuleListPage(html, rule.rules, topN ?? 999, this.rule.origin)
       .map(b => ({ ...b, category: b.category || categoryName }))
 
@@ -635,6 +638,11 @@ export class RuleBasedAdapter implements INovelAdapter {
     const text = els.map(el => el.textContent?.trim() || '').join(' ')
     return !/[-_]\d\.html$/i.test(nextUrl) && /(下一章|没有了|书末页|>>)/.test(text)
   }
+}
+
+/** 兼容旧版规则：分类 id 曾带 'list' 前缀（如 'list1'），模板 /list{s}/ 需要纯数字路径片段。 */
+export function normalizeCategoryId(id: string): string {
+  return id.replace(/^list/i, '')
 }
 
 // ─── 通用列表页解析（榜单/分类共用） ────────────────────────

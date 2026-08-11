@@ -10,7 +10,7 @@
  */
 import { getCategoryNovelAdapters } from '../adapters/factory'
 import { getSearchableNovelAdapters } from '../adapters/factory'
-import type { CategoryEntry, NovelCategory, NovelSearchResult } from '../adapters/types'
+import type { CategoryEntry, CategoryResult, NovelCategory, NovelSearchResult } from '../adapters/types'
 import type { INovelAdapter } from '../adapters/types'
 import { resolveBookSources } from './useNovelRanking'
 import type { ResolveCache } from '../utils/novel-resolve-cache'
@@ -35,8 +35,15 @@ export interface CategoryBook extends CategoryEntry {
  * 没有任何分类源时返回 []，由页面做空态引导。
  */
 export function getNovelCategories(): NovelCategory[] {
-  const adapter = getCategoryNovelAdapters()[0]
-  return adapter?.getCategories?.() ?? []
+  // 依次尝试：单个源异常/无分类时回退下一个，避免坏源挡住分类入口
+  for (const adapter of getCategoryNovelAdapters()) {
+    try {
+      const cats = adapter.getCategories?.() ?? []
+      if (cats.length) return cats
+    }
+    catch { /* 跳过异常源 */ }
+  }
+  return []
 }
 
 // ─── 公共 API ────────────────────────────────────────────────
@@ -50,13 +57,6 @@ export interface LoadCategoryOptions {
   skipResolve?: boolean
   /** 注入缓存实现 */
   cache?: ResolveCache
-}
-
-/**
- * 取第一个具备 category 能力的 adapter。
- */
-function pickCategoryAdapter(): INovelAdapter | undefined {
-  return getCategoryNovelAdapters().find(a => a.getCategoryBooks)
 }
 
 /**
@@ -75,11 +75,34 @@ export async function loadCategoryBooks(
 ): Promise<{ books: CategoryBook[], totalPages: number }> {
   const { skipResolve = false, resolveConcurrency = 4 } = options
 
-  const adapter = pickCategoryAdapter()
-  if (!adapter?.getCategoryBooks) throw new Error('没有可用的分类浏览 adapter')
+  const adapters = getCategoryNovelAdapters().filter(a => a.getCategoryBooks)
+  if (!adapters.length) throw new Error('没有可用的分类浏览 adapter')
 
-  const result = await adapter.getCategoryBooks(categoryId, page, options.topN)
-  if (!result.books.length) return { books: [], totalPages: result.totalPages }
+  // 依次尝试：单个源失败（404/无数据）时回退下一个，避免坏源阻塞分类浏览
+  let result: CategoryResult | null = null
+  let adapter: INovelAdapter | undefined
+  let lastError: unknown
+  for (const candidate of adapters) {
+    const getCategoryBooks = candidate.getCategoryBooks
+    if (!getCategoryBooks) continue
+    try {
+      const r = await getCategoryBooks(categoryId, page, options.topN)
+      if (r.books.length) {
+        result = r
+        adapter = candidate
+        break
+      }
+      result = r // 空结果（404 页 / 无数据）：记下后继续尝试下一个
+    }
+    catch (e) {
+      lastError = e
+      console.warn(`[novel] 分类 ${candidate.key} 失败，尝试下一个:`, (e as Error)?.message || e)
+    }
+  }
+  if (!adapter || !result) {
+    if (result) return { books: [], totalPages: result.totalPages }
+    throw lastError instanceof Error ? lastError : new Error('没有可用的分类浏览 adapter')
+  }
 
   const mapped: CategoryBook[] = result.books.map(e => ({
     ...e,

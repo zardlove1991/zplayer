@@ -5,6 +5,7 @@ import type { NovelSourceRule } from '../rule-types'
  *
  * 杰奇 CMS 皮肤站，结构与 biquwu/fsshu 一致。
  * 该系列域名经常更换，.la 后缀的镜像可用性较高。
+ * 已实测：biquwx.la 301 跳到 xbiquwk.com，无杰奇榜单/分类结构（/top、/full 均 404，分类为 /list/1_1.html），故不声明 rank/category。
  */
 const rule: NovelSourceRule = {
   name: '笔趣阁wx',
@@ -44,43 +45,6 @@ const rule: NovelSourceRule = {
     rules: {
       wrapContainer: { selector: 'article.font_max' },
       lineBreak: 'br',
-    },
-  },
-  rank: {
-    pages: {
-      hot: '/top/all_0_1.html',
-      good: '/top/month_0_1.html',
-      new: '/top/week_0_1.html',
-      finish: '/full/',
-    },
-    fallback: '/',
-    rules: {
-      wrapContainer: { selector: 'dl' },
-      pathname: { selector: 'h3 a' },
-      bookName: { selector: 'h3 a' },
-      image: { selector: 'dt a img' },
-      pagination: { selector: '.pagination .page-item.disabled .page-link' },
-    },
-  },
-  category: {
-    categories: [
-      { id: 'list1', name: '玄幻' },
-      { id: 'list2', name: '武侠' },
-      { id: 'list3', name: '都市' },
-      { id: 'list4', name: '历史' },
-      { id: 'list5', name: '网游' },
-      { id: 'list6', name: '科幻' },
-      { id: 'list7', name: '言情' },
-      { id: 'list8', name: '其他' },
-    ],
-    listUrl: '/list{s}/',
-    pageUrl: '/list{s}/{page}.html',
-    rules: {
-      wrapContainer: { selector: 'dl' },
-      pathname: { selector: 'h3 a' },
-      bookName: { selector: 'h3 a' },
-      image: { selector: 'dt a img' },
-      pagination: { selector: '.pagination .page-item.disabled .page-link' },
     },
   },
 }
