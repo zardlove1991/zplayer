@@ -16,6 +16,14 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
   /** 用户自定义规则（持久化） */
   const customRules = ref<NovelSourceRule[]>([])
 
+  /** 当前选中书源 key（榜单/分类用；空串 = 自动按序竞速） */
+  const currentSourceKey = ref('')
+
+  /** 设置当前书源 */
+  function setCurrentSourceKey(key: string) {
+    currentSourceKey.value = key
+  }
+
   /** 所有规则 = 内置 + 用户自定义 */
   const allRules = computed<NovelSourceRule[]>(() => [
     ...BUILTIN_RULES,
@@ -72,6 +80,8 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
 
   return {
     customRules,
+    currentSourceKey,
+    setCurrentSourceKey,
     allRules,
     ruleCount,
     importRules,

@@ -41,6 +41,9 @@ const customRules = ref<NovelSourceRule[]>([])
 
 function refresh() {
   adapters.value = getAllNovelAdapters()
+  if (sourceStore.currentSourceKey && !adapters.value.some(a => a.key === sourceStore.currentSourceKey)) {
+    sourceStore.setCurrentSourceKey('')
+  }
   customRules.value = [...sourceStore.customRules]
 }
 
@@ -64,6 +67,13 @@ function capTags(a: INovelAdapter): string[] {
 
 const customOrigins = computed(() => new Set(customRules.value.map(r => r.origin)))
 
+// ──── 当前书源（榜单 / 分类浏览数据源）────
+/** 可手动切换的「当前书源」：榜单/分类浏览用，空 = 自动按序竞速 */
+const currentSourceAdapters = computed(() => adapters.value.filter(a => a.capabilities.rank || a.capabilities.category))
+function setCurrentSource(key: string) {
+  sourceStore.setCurrentSourceKey(key)
+  uni.showToast({ title: key ? '已切换当前书源' : '已切换为自动选择', icon: 'none' })
+}
 // ─── 健康检测 ────────────────────────────────────────────
 
 const healthSheetVisible = ref(false)
@@ -239,6 +249,33 @@ function goBack() {
       </view>
     </view>
 
+
+    <!-- 当前书源（榜单 / 分类浏览数据源）-->
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">当前书源（榜单 / 分类）</text>
+      </view>
+      <scroll-view scroll-x class="current-scroll" :show-scrollbar="false">
+        <view class="current-row">
+          <view class="current-chip" :class="{ active: !sourceStore.currentSourceKey }" @tap="setCurrentSource('')">
+            <text class="current-chip-name">自动</text>
+          </view>
+          <view
+            v-for="a in currentSourceAdapters"
+            :key="a.key"
+            class="current-chip"
+            :class="{ active: sourceStore.currentSourceKey === a.key }"
+            @tap="setCurrentSource(a.key)"
+          >
+            <text class="current-chip-name">{{ a.name }}</text>
+            <text v-if="sourceStore.currentSourceKey === a.key" class="current-chip-badge">当前</text>
+          </view>
+          <view v-if="!currentSourceAdapters.length" class="current-empty">
+            <text class="current-empty-text">暂无榜单 / 分类书源，导入聚合插件后可用</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
     <!-- 全部书源 -->
     <view class="section">
       <view class="section-bar">
@@ -675,4 +712,31 @@ function goBack() {
   font-size: 26rpx;
   color: var(--zy-text-dim);
 }
+.current-scroll { white-space: nowrap; }
+.current-row { display: flex; align-items: center; gap: 12rpx; padding: 4rpx 8rpx 12rpx; }
+.current-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  flex-shrink: 0;
+}
+.current-chip.active {
+  background: var(--zy-accent);
+  border-color: var(--zy-accent);
+}
+.current-chip-name { font-size: 24rpx; color: var(--zy-text); }
+.current-chip.active .current-chip-name { color: #fff; }
+.current-chip-badge {
+  font-size: 18rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+.current-empty { padding: 16rpx 8rpx; }
+.current-empty-text { font-size: 24rpx; color: var(--zy-text-dim); }
 </style>

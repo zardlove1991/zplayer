@@ -8,11 +8,13 @@ import {
   novelDotClassFor, novelFormatRelativeTime, summarizeNovelHealth,
   getAllNovelAdapters,
   loadCategoryBooks, getNovelCategories, type CategoryBook,
+  useNovelSourceStore,
 } from '@zplayer/shared/novel'
 import type { Gender, RankKey } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 
 const router = useRouter()
+const novelSourceStore = useNovelSourceStore()
 const gender = ref<Gender>('male')
 const activeRank = ref<RankKey>('hot')
 const loading = ref(false)
@@ -26,7 +28,7 @@ async function load() {
   books.value = []
   try {
     console.log('[Novel] loadRanking 开始:', gender.value, activeRank.value)
-    const raw = await fetchRankingEntries(gender.value, activeRank.value, { topN: 30 })
+    const raw = await fetchRankingEntries(gender.value, activeRank.value, { topN: 30, rankAdapterKey: novelSourceStore.currentSourceKey || undefined })
     console.log('[Novel] loadRanking 结果:', raw.length, '条')
     books.value = raw
     resolveRankingProgressive(raw, { resolveConcurrency: 6 }).catch(() => {})
@@ -50,13 +52,22 @@ function openBook(book: RankBook) {
 // ─── 分类模式 ──────────────────────────────────────────────
 const mode = ref<'rank' | 'category'>('rank')
 /** 动态分类：优先取具备 category 能力 adapter 的分类；空壳无源时为 [] */
-const NOVEL_CATEGORIES = computed(() => getNovelCategories())
+const NOVEL_CATEGORIES = computed(() => getNovelCategories(novelSourceStore.currentSourceKey || undefined))
 const activeCategory = ref(NOVEL_CATEGORIES.value[0]?.id ?? '')
 
 // 导入聚合插件后分类列表变化时自动选中第一个分类
 watch(NOVEL_CATEGORIES, (list) => {
   if (!activeCategory.value && list.length) {
     activeCategory.value = list[0].id
+  }
+})
+// 源管理手动切换书源后：分类列表随新源变化，重置到新源第一个分类；分类模式下列表已加载则自动刷新
+watch(() => novelSourceStore.currentSourceKey, () => {
+  activeCategory.value = NOVEL_CATEGORIES.value[0]?.id ?? ''
+  if (mode.value === 'category' && catBooks.value.length) {
+    catPage.value = 1
+    catAllLoaded.value = false
+    loadCategory()
   }
 })
 const catPage = ref(1)
@@ -75,7 +86,7 @@ async function loadCategory(append = false): Promise<boolean> {
       return false
     }
     if (!activeCategory.value) activeCategory.value = NOVEL_CATEGORIES.value[0].id
-    const { books, totalPages } = await loadCategoryBooks(activeCategory.value, catPage.value, { topN: 20 })
+    const { books, totalPages } = await loadCategoryBooks(activeCategory.value, catPage.value, { topN: 20, categoryAdapterKey: novelSourceStore.currentSourceKey || undefined })
     catTotalPages.value = totalPages
     if (append) {
       catBooks.value.push(...books)

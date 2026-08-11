@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { NButton, NEmpty, NInput, NModal, NTag, useMessage } from 'naive-ui'
+import { computed, ref, watch } from 'vue'
+import { NButton, NEmpty, NInput, NModal, NSelect, NTag, useMessage } from 'naive-ui'
 import { AddOutline, ShareOutline, TrashOutline } from '@vicons/ionicons5'
 import { useNovelSourceStore, getAllNovelSites, type NovelSiteDescriptor } from '@zplayer/shared/novel'
 
@@ -37,6 +37,19 @@ const stats = computed(() => ({
   builtin: sites.value.filter(s => s.kind === 'builtin-rule').length,
   custom: sites.value.filter(s => s.kind === 'custom').length,
 }))
+/** 可手动切换的「当前书源」：榜单/分类浏览用，空 = 自动按序竞速 */
+const currentSourceOptions = computed(() =>
+  sites.value
+    .filter(s => s.capabilities.rank || s.capabilities.category)
+    .map(s => ({ label: `${s.name}（${s.key}）`, value: s.key })),
+)
+function onCurrentSourceChange(value: string | null) {
+  novelSource.setCurrentSourceKey(value || '')
+}
+// 当前书源被删除/清空时自动复位为自动选择
+watch(sites, (list) => {
+  if (novelSource.currentSourceKey && !list.some(s => s.key === novelSource.currentSourceKey)) novelSource.setCurrentSourceKey('')
+})
 
 const KIND_META: Record<SourceKind, { label: string, color: string }> = {
   hardcoded: { label: '内置适配器', color: '#38bdf8' },
@@ -100,6 +113,21 @@ function clearRules() {
 
 <template>
   <div class="source-manager">
+    <!-- 当前书源（榜单/分类浏览数据源） -->
+    <div class="sm-current">
+      <span class="sm-current-label">当前书源（榜单 / 分类）</span>
+      <n-select
+        :value="novelSource.currentSourceKey"
+        :options="currentSourceOptions"
+        size="small"
+        clearable
+        placeholder="自动选择（按顺序尝试可用书源）"
+        style="max-width: 340px;"
+        @update:value="onCurrentSourceChange"
+      />
+      <span class="sm-current-hint">指定源失败会自动回退到下一个可用书源</span>
+    </div>
+
     <!-- 统计 + 操作 -->
     <div class="sm-header">
       <div class="sm-stats">
@@ -131,6 +159,7 @@ function clearRules() {
       <div v-for="site in sites" :key="site.key" class="sm-row">
         <div class="sm-row-main">
           <span class="sm-name">{{ site.name }}</span>
+          <n-tag v-if="site.key === novelSource.currentSourceKey" size="small" :bordered="false" type="primary">当前</n-tag>
           <n-tag size="small" :bordered="false" :color="{ color: `color-mix(in srgb, ${KIND_META[site.kind].color} 14%, transparent)`, textColor: KIND_META[site.kind].color }">
             {{ KIND_META[site.kind].label }}
           </n-tag>
@@ -165,6 +194,19 @@ function clearRules() {
   margin-bottom: 10px;
 }
 .sm-stats { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sm-current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.sm-current-label { font-size: 12px; color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+.sm-current-hint { font-size: 11px; color: var(--text-muted); }
 .sm-stat { font-size: 12px; color: var(--text-secondary); }
 .sm-stat b { color: var(--text-primary); font-size: 14px; font-variant-numeric: tabular-nums; }
 .sm-stat--total { color: var(--text-muted); }

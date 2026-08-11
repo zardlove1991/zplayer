@@ -18,6 +18,7 @@ import { saveNovelTxt, saveNovelEpub, saveNovelHtml, type NovelTxtSaveResult } f
   useNovelBookshelfStore, type BookshelfItem,
   useNovelHistoryStore,
   useNovelExportStore,
+  useNovelSourceStore,
   fetchRankingEntries,
   resolveRankingProgressive,
   RANK_TABS,
@@ -56,6 +57,7 @@ definePage({
 
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
+const novelSourceStore = useNovelSourceStore()
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 
 // ─── Tab state ──────────────────────────────────────────────
@@ -122,7 +124,7 @@ async function loadOneRank(g: Gender, r: RankKey, force = false): Promise<void> 
   rankingsLoading.value = true
   try {
     // 1. 拉榜单 (不解析), 立即展示未解析列表 → 用户 1-2s 看到内容
-    const rawBooks = await fetchRankingEntries(g, r, { topN: 30 })
+    const rawBooks = await fetchRankingEntries(g, r, { topN: 30, rankAdapterKey: novelSourceStore.currentSourceKey || undefined })
     rankingData.value[g][r] = rawBooks
     rankingsLoading.value = false  // 拉完立刻去掉 loading, 展示榜单
 
@@ -546,13 +548,21 @@ function clearAllHistory() {
 // ═══════════════════════════════════════════════════════════
 
 /** 动态分类：优先取第一个具备 category 能力的 adapter；空壳无源时为 [] */
-const categories = computed(() => getNovelCategories())
+const categories = computed(() => getNovelCategories(novelSourceStore.currentSourceKey || undefined))
 const currentCategoryId = ref(categories.value[0]?.id ?? '')
 
 // 导入聚合插件后分类列表变化时自动选中第一个分类
 watch(categories, (list) => {
   if (!currentCategoryId.value && list.length) {
     currentCategoryId.value = list[0].id
+  }
+})
+// 源管理手动切换书源后：分类列表随新源变化，重置到新源第一个分类；分类 tab 已加载则自动刷新
+watch(() => novelSourceStore.currentSourceKey, () => {
+  currentCategoryId.value = categories.value[0]?.id ?? ''
+  if (currentTab.value === 'category' && categoryBooks.value.length) {
+    categoryPage.value = 1
+    loadCategory()
   }
 })
 const categoryPage = ref(1)
@@ -575,7 +585,7 @@ async function loadCategory(append = false): Promise<void> {
     const { books, totalPages } = await loadCategoryBooks(
       currentCategoryId.value,
       categoryPage.value,
-      { resolveConcurrency: 6, cache: uniResolveCache() },
+      { resolveConcurrency: 6, cache: uniResolveCache(), categoryAdapterKey: novelSourceStore.currentSourceKey || undefined },
     )
     if (append) {
       categoryBooks.value.push(...books)

@@ -34,7 +34,17 @@ export interface CategoryBook extends CategoryEntry {
  * 空壳模式（无内置源）下依赖聚合插件/用户规则导入的 rank/category 规则；
  * 没有任何分类源时返回 []，由页面做空态引导。
  */
-export function getNovelCategories(): NovelCategory[] {
+export function getNovelCategories(sourceKey?: string): NovelCategory[] {
+  if (sourceKey) {
+    const adapter = getCategoryNovelAdapters().find(a => a.key === sourceKey)
+    if (adapter) {
+      try {
+        const cats = adapter.getCategories?.() ?? []
+        if (cats.length) return cats
+      }
+      catch { /* 跳过异常源 */ }
+    }
+  }
   // 依次尝试：单个源异常/无分类时回退下一个，避免坏源挡住分类入口
   for (const adapter of getCategoryNovelAdapters()) {
     try {
@@ -55,6 +65,8 @@ export interface LoadCategoryOptions {
   resolveConcurrency?: number
   /** 跳过跨源解析（纯展示模式，同源快路径仍会构造 resolved） */
   skipResolve?: boolean
+  /** 显式指定分类 adapter（源管理里用户手动选择的当前书源；失败/无数据时回退自动竞速） */
+  categoryAdapterKey?: string
   /** 注入缓存实现 */
   cache?: ResolveCache
 }
@@ -73,10 +85,26 @@ export async function loadCategoryBooks(
   page = 1,
   options: LoadCategoryOptions = {},
 ): Promise<{ books: CategoryBook[], totalPages: number }> {
-  const { skipResolve = false, resolveConcurrency = 4 } = options
+  const { categoryAdapterKey } = options
 
   const adapters = getCategoryNovelAdapters().filter(a => a.getCategoryBooks)
   if (!adapters.length) throw new Error('没有可用的分类浏览 adapter')
+
+  // 指定源优先：用户在「源管理」手动选择的当前书源，命中则只跑它；
+  // 失败（404/无数据）时回退自动竞速，避免手动选中的坏源阻塞分类浏览
+  if (categoryAdapterKey) {
+    const picked = adapters.find(a => a.key === categoryAdapterKey)
+    if (picked) {
+      try {
+        const r = await picked.getCategoryBooks!(categoryId, page, options.topN)
+        if (r.books.length) return finalizeCategory(picked, r, options)
+        console.warn(`[novel] 指定分类源 ${categoryAdapterKey} 无数据，回退自动选择`)
+      }
+      catch (e) {
+        console.warn(`[novel] 指定分类源 ${categoryAdapterKey} 失败，回退自动选择:`, (e as Error)?.message || e)
+      }
+    }
+  }
 
   // 依次尝试：单个源失败（404/无数据）时回退下一个，避免坏源阻塞分类浏览
   let result: CategoryResult | null = null
@@ -104,6 +132,16 @@ export async function loadCategoryBooks(
     throw lastError instanceof Error ? lastError : new Error('没有可用的分类浏览 adapter')
   }
 
+  return finalizeCategory(adapter, result, options)
+}
+
+/** 映射 + 解析：把 raw CategoryResult 转成带 resolved 源的 CategoryBook[] */
+async function finalizeCategory(
+  adapter: INovelAdapter,
+  result: CategoryResult,
+  options: LoadCategoryOptions,
+): Promise<{ books: CategoryBook[], totalPages: number }> {
+  const { skipResolve = false, resolveConcurrency = 4 } = options
   const mapped: CategoryBook[] = result.books.map(e => ({
     ...e,
     resolved: null,

@@ -215,15 +215,31 @@ export async function loadRanking(
   const opts = { gender, rank, topN } satisfies RankOptions
 
   // 1. 并发竞速拉榜单（指定 adapter 时只跑那一个）
-  let result: { adapter: INovelAdapter, entries: RankEntry[] } | null
+  let result: { adapter: INovelAdapter, entries: RankEntry[] } | null = null
 
   if (rankAdapterKey) {
-    const adapter = rankAdapters.find(a => a.key === rankAdapterKey)
-    if (!adapter?.getRankings) {
-      throw new Error(`adapter "${rankAdapterKey}" 不支持 getRankings`)
+    // 用户手动指定源：命中则只跑它；失败（404/无数据）时回退自动竞速，避免选中的坏源阻塞榜单
+    const picked = rankAdapters.find(a => a.key === rankAdapterKey)
+    if (picked?.getRankings) {
+      try {
+        const entries = await picked.getRankings(opts)
+        if (entries.length) {
+          result = { adapter: picked, entries }
+        }
+        else {
+          console.warn(`[novel] 指定榜单源 ${rankAdapterKey} 无数据，回退自动选择`)
+        }
+      }
+      catch (e) {
+        console.warn(`[novel] 指定榜单源 ${rankAdapterKey} 失败，回退自动选择:`, (e as Error)?.message || e)
+      }
     }
-    const entries = await adapter.getRankings(opts)
-    result = entries.length ? { adapter, entries } : null
+    else {
+      console.warn(`[novel] 指定榜单源 ${rankAdapterKey} 不支持 getRankings，回退自动选择`)
+    }
+    if (!result) {
+      result = await raceRankings(rankAdapters, opts)
+    }
   }
   else {
     result = await raceRankings(rankAdapters, opts)
