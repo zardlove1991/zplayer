@@ -83,10 +83,10 @@ export async function loadCategoryBooks(
   let adapter: INovelAdapter | undefined
   let lastError: unknown
   for (const candidate of adapters) {
-    const getCategoryBooks = candidate.getCategoryBooks
-    if (!getCategoryBooks) continue
+    if (!candidate.getCategoryBooks) continue
     try {
-      const r = await getCategoryBooks(categoryId, page, options.topN)
+      // 注意：必须直接在 candidate 上调用（保留 this 绑定），不能抽成局部变量再调
+      const r = await candidate.getCategoryBooks!(categoryId, page, options.topN)
       if (r.books.length) {
         result = r
         adapter = candidate
