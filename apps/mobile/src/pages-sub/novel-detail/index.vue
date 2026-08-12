@@ -701,9 +701,11 @@ onUnload(() => {
         <view class="action-btn action-secondary" @tap="toggleBookmark">
           <text :class="isBookmarked ? 'action-fav-active' : ''">{{ isBookmarked ? '已收藏' : '加入书架' }}</text>
         </view>
+        <!-- #ifdef APP-PLUS -->
         <view class="action-btn action-secondary" @tap="onDownloadBook">
           <text>{{ downloadButtonText }}</text>
         </view>
+        <!-- #endif -->
         <view class="action-btn action-secondary" @tap="exportNovel">
           <text>{{ exporting ? '导出中…' : '导出' }}</text>
         </view>

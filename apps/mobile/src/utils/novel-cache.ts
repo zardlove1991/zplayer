@@ -28,16 +28,16 @@ import {
   readTextFile,
   removeDirRecursively,
   writeTextFile,
-} from '../cache-video/fs'
+} from './cache-video/fs'
 import {
   NOVEL_CACHE_ROOT,
   novelBookDir,
   novelChapterContentPath,
   novelChapterDir,
   novelChapterMetaPath,
-} from './paths'
-import { CACHE_META_SCHEMA_VERSION } from './types'
-import type { NovelCacheMeta } from './types'
+} from './cache/paths'
+import { CACHE_META_SCHEMA_VERSION } from './cache/types'
+import type { NovelCacheMeta } from './cache/types'
 import { useNovelCacheStore } from '@/stores/novel-cache'
 
 /** 章内分页源单章最大页数保护（防止上游异常 totalPages 导致死循环）。 */

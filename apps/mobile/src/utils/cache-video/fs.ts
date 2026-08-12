@@ -247,7 +247,7 @@ function writeTextViaPlusIO(path: string, content: string, timeoutMs: number): P
  * downloadM3U8 卡在 readEpisodeMeta → 续下流程死后,下载进度条不更新。Java IO 同步读、
  * 无回调链,完全绕开。
  */
-export function readTextFile(path: string, timeoutMs = DEFAULT_READ_TIMEOUT_MS): Promise<string | null> {
+function readTextFileImpl(path: string, timeoutMs = DEFAULT_READ_TIMEOUT_MS): Promise<string | null> {
   // #ifdef APP-PLUS
   if (plus.os && plus.os.name === 'Android') {
     return readTextViaAndroidIO(path).catch((javaErr) => {
@@ -257,7 +257,10 @@ export function readTextFile(path: string, timeoutMs = DEFAULT_READ_TIMEOUT_MS):
   }
   return readTextViaPlusIO(path, timeoutMs)
   // #endif
+  // #ifndef APP-PLUS
+  // H5 端无 plus.io，cache 模块本就不工作，返回 null 让调用方走"未命中"分支
   return Promise.resolve(null)
+  // #endif
 }
 
 /**
@@ -335,6 +338,16 @@ function readTextViaPlusIO(path: string, timeoutMs: number): Promise<string | nu
   })
 }
 // #endif
+
+/** readTextFile 的对外 export，外壳函数确保 H5 端也能 import（impl 在 APP-PLUS ifdef 内） */
+export function readTextFile(path: string, timeoutMs = DEFAULT_READ_TIMEOUT_MS): Promise<string | null> {
+  // #ifdef APP-PLUS
+  return readTextFileImpl(path, timeoutMs)
+  // #endif
+  // #ifndef APP-PLUS
+  return Promise.resolve(null)
+  // #endif
+}
 
 /**
  * 递归删除目录(及其下所有文件)。Fire-and-forget(返回 void)。

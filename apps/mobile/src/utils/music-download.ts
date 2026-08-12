@@ -25,15 +25,15 @@ import {
   removeDirRecursively,
   toFileUrl,
   writeTextFile,
-} from '../cache-video/fs'
-import { enqueueEpisode } from '../cache-video/enqueue'
+} from './cache-video/fs'
+import { enqueueEpisode } from './cache-video/enqueue'
 import {
   musicSongDir,
   musicSongFilePath,
   musicSongMetaPath,
-} from './paths'
-import { CACHE_META_SCHEMA_VERSION } from './types'
-import type { MusicCacheMeta } from './types'
+} from './cache/paths'
+import { CACHE_META_SCHEMA_VERSION } from './cache/types'
+import type { MusicCacheMeta } from './cache/types'
 import { useMusicDownloadStore } from '@/stores/music-download'
 
 /** 从流 URL 猜测文件扩展名 */
@@ -198,6 +198,6 @@ export async function isLocalFileIntact(song: MusicSong): Promise<boolean> {
   }
 }
 
-export { MUSIC_CACHE_ROOT } from './paths'
+export { MUSIC_CACHE_ROOT } from './cache/paths'
 export { QUALITY_LABEL } from '@zplayer/shared/music'
 export type { MusicQuality } from '@zplayer/shared/music'

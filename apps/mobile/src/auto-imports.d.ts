@@ -6,26 +6,35 @@
 // biome-ignore lint: disable
 export {}
 declare global {
+  const AGGREGATE_PLUGIN_PLATFORM: typeof import('./utils/aggregate-plugin')['AGGREGATE_PLUGIN_PLATFORM']
   const BILI_HEADERS: typeof import('./utils/wbi-sign')['BILI_HEADERS']
   const CACHE_STORAGE_KEYS: typeof import('./utils/cache')['CACHE_STORAGE_KEYS']
   const CANCELLED_REASON: typeof import('./composables/useVideoCache')['CANCELLED_REASON']
+  const DEFAULT_AGGREGATE_FILENAME: typeof import('./utils/aggregate-plugin')['DEFAULT_AGGREGATE_FILENAME']
   const EffectScope: typeof import('vue')['EffectScope']
   const FONT_SIZE_OPTIONS: typeof import('./stores/novel-setting')['FONT_SIZE_OPTIONS']
   const HttpClient: typeof import('./api/http')['HttpClient']
+  const MUSIC_CACHE_ROOT: typeof import('./utils/music-download')['MUSIC_CACHE_ROOT']
+  const NOVEL_CACHE_ROOT: typeof import('./utils/novel-cache')['NOVEL_CACHE_ROOT']
   const PLAY_MODE_LABEL: typeof import('./stores/music')['PLAY_MODE_LABEL']
   const PLAY_MODE_ORDER: typeof import('./stores/music')['PLAY_MODE_ORDER']
+  const QUALITY_LABEL: typeof import('./utils/music-download')['QUALITY_LABEL']
   const RANK_TABS: typeof import('./composables/useNovelRanking')['RANK_TABS']
   const READER_THEMES: typeof import('./stores/novel-setting')['READER_THEMES']
   const UniHttpClient: typeof import('./api/http')['UniHttpClient']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const aggregatedSearch: typeof import('./composables/useNovel')['aggregatedSearch']
+  const applyAggregatePlugin: typeof import('./utils/aggregate-plugin')['applyAggregatePlugin']
   const asyncComputed: typeof import('@vueuse/core')['asyncComputed']
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
   const basicAuth: typeof import('./utils/webdav')['basicAuth']
   const buildWebDAVUrl: typeof import('./utils/webdav')['buildWebDAVUrl']
   const bytesToBase64: typeof import('./utils/novel-export')['bytesToBase64']
+  const cacheNovelChapter: typeof import('./utils/novel-cache')['cacheNovelChapter']
+  const cancelNovelBookDownload: typeof import('./utils/novel-cache')['cancelNovelBookDownload']
   const cleanDesc: typeof import('./utils/index')['cleanDesc']
   const clearCache: typeof import('./utils/cache')['clearCache']
+  const clearNovelCache: typeof import('./utils/novel-cache')['clearNovelCache']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
   const computedEager: typeof import('@vueuse/core')['computedEager']
@@ -51,10 +60,13 @@ declare global {
   const defineComponent: typeof import('vue')['defineComponent']
   const defineStore: typeof import('pinia')['defineStore']
   const detectIptvFormat: typeof import('./utils/iptvParser')['detectIptvFormat']
+  const downloadNovelBook: typeof import('./utils/novel-cache')['downloadNovelBook']
+  const downloadSong: typeof import('./utils/music-download')['downloadSong']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
   const ensureWebDAVDir: typeof import('./utils/webdav')['ensureWebDAVDir']
   const extendRef: typeof import('@vueuse/core')['extendRef']
+  const fetchNovelChapterText: typeof import('./utils/novel-cache')['fetchNovelChapterText']
   const fetchRankingEntries: typeof import('./composables/useNovelRanking')['fetchRankingEntries']
   const findActiveLyricIndex: typeof import('./composables/useMusicLyrics')['findActiveLyricIndex']
   const formatBytes: typeof import('./utils/cache')['formatBytes']
@@ -67,6 +79,7 @@ declare global {
   const getCharWidths: typeof import('./composables/novel-reader-engine')['getCharWidths']
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
+  const getLocalPlayUrl: typeof import('./utils/music-download')['getLocalPlayUrl']
   const getNovelBookDetail: typeof import('./composables/useNovel')['getNovelBookDetail']
   const getNovelChapterContent: typeof import('./composables/useNovel')['getNovelChapterContent']
   const getWbiKeys: typeof import('./utils/wbi-sign')['getWbiKeys']
@@ -77,10 +90,14 @@ declare global {
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
   const isDefined: typeof import('@vueuse/core')['isDefined']
+  const isLocalFileIntact: typeof import('./utils/music-download')['isLocalFileIntact']
+  const isNovelChapterCached: typeof import('./utils/novel-cache')['isNovelChapterCached']
   const isProxy: typeof import('vue')['isProxy']
   const isReactive: typeof import('vue')['isReactive']
   const isReadonly: typeof import('vue')['isReadonly']
   const isRef: typeof import('vue')['isRef']
+  const loadAggregatePlugin: typeof import('./utils/aggregate-plugin')['loadAggregatePlugin']
+  const loadAggregatePluginFromWebDAV: typeof import('./utils/aggregate-plugin')['loadAggregatePluginFromWebDAV']
   const loadRanking: typeof import('./composables/useNovelRanking')['loadRanking']
   const localStorageResolveCache: typeof import('./utils/novel-resolve-cache')['localStorageResolveCache']
   const makeDestructurable: typeof import('@vueuse/core')['makeDestructurable']
@@ -135,6 +152,7 @@ declare global {
   const onWatcherCleanup: typeof import('vue')['onWatcherCleanup']
   const paginate: typeof import('./composables/novel-reader-engine')['paginate']
   const parallelWithLimit: typeof import('./composables/useNovelRanking')['parallelWithLimit']
+  const parseAggregatePlugin: typeof import('./utils/aggregate-plugin')['parseAggregatePlugin']
   const parseLyrics: typeof import('./composables/useMusicLyrics')['parseLyrics']
   const parseM3uSource: typeof import('./utils/iptvParser')['parseM3uSource']
   const parseTxtSource: typeof import('./utils/iptvParser')['parseTxtSource']
@@ -152,6 +170,7 @@ declare global {
   const reactiveComputed: typeof import('@vueuse/core')['reactiveComputed']
   const reactiveOmit: typeof import('@vueuse/core')['reactiveOmit']
   const reactivePick: typeof import('@vueuse/core')['reactivePick']
+  const readNovelChapterContent: typeof import('./utils/novel-cache')['readNovelChapterContent']
   const readonly: typeof import('vue')['readonly']
   const ref: typeof import('vue')['ref']
   const refAutoReset: typeof import('@vueuse/core')['refAutoReset']
@@ -159,11 +178,15 @@ declare global {
   const refDefault: typeof import('@vueuse/core')['refDefault']
   const refThrottled: typeof import('@vueuse/core')['refThrottled']
   const refWithControl: typeof import('@vueuse/core')['refWithControl']
+  const removeDownloadedSong: typeof import('./utils/music-download')['removeDownloadedSong']
+  const removeNovelBook: typeof import('./utils/novel-cache')['removeNovelBook']
   const resolveBookSources: typeof import('./composables/useNovelRanking')['resolveBookSources']
   const resolveComponent: typeof import('vue')['resolveComponent']
   const resolveRankingProgressive: typeof import('./composables/useNovelRanking')['resolveRankingProgressive']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
+  const saveNovelBookCatalog: typeof import('./utils/novel-cache')['saveNovelBookCatalog']
+  const saveNovelChapter: typeof import('./utils/novel-cache')['saveNovelChapter']
   const saveNovelEpub: typeof import('./utils/novel-export')['saveNovelEpub']
   const saveNovelHtml: typeof import('./utils/novel-export')['saveNovelHtml']
   const saveNovelTxt: typeof import('./utils/novel-export')['saveNovelTxt']
@@ -304,6 +327,7 @@ declare global {
   const useMousePressed: typeof import('@vueuse/core')['useMousePressed']
   const useMusic: typeof import('./composables/useMusic')['useMusic']
   const useMusicBrowse: typeof import('./composables/useMusicBrowse')['useMusicBrowse']
+  const useMusicDownloadStore: typeof import('./stores/music-download')['useMusicDownloadStore']
   const useMusicFavoriteStore: typeof import('./stores/music-favorite')['useMusicFavoriteStore']
   const useMusicHistoryStore: typeof import('./stores/music-history')['useMusicHistoryStore']
   const useMusicSearchHistoryStore: typeof import('./stores/music-search-history')['useMusicSearchHistoryStore']
@@ -314,6 +338,7 @@ declare global {
   const useNotify: typeof import('wot-design-uni')['useNotify']
   const useNovelAdapter: typeof import('./composables/useNovel')['useNovelAdapter']
   const useNovelBookshelfStore: typeof import('./stores/novel-bookshelf')['useNovelBookshelfStore']
+  const useNovelCacheStore: typeof import('./stores/novel-cache')['useNovelCacheStore']
   const useNovelHistoryStore: typeof import('./stores/novel-history')['useNovelHistoryStore']
   const useNovelSettingStore: typeof import('./stores/novel-setting')['useNovelSettingStore']
   const useNovelSourceStore: typeof import('./stores/novel-source')['useNovelSourceStore']
@@ -434,17 +459,26 @@ import { UnwrapRef } from 'vue'
 declare module 'vue' {
   interface GlobalComponents {}
   interface ComponentCustomProperties {
+    readonly AGGREGATE_PLUGIN_PLATFORM: UnwrapRef<typeof import('./utils/aggregate-plugin')['AGGREGATE_PLUGIN_PLATFORM']>
     readonly CACHE_STORAGE_KEYS: UnwrapRef<typeof import('./utils/cache')['CACHE_STORAGE_KEYS']>
     readonly CANCELLED_REASON: UnwrapRef<typeof import('./composables/useVideoCache')['CANCELLED_REASON']>
+    readonly DEFAULT_AGGREGATE_FILENAME: UnwrapRef<typeof import('./utils/aggregate-plugin')['DEFAULT_AGGREGATE_FILENAME']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
+    readonly MUSIC_CACHE_ROOT: UnwrapRef<typeof import('./utils/music-download')['MUSIC_CACHE_ROOT']>
+    readonly NOVEL_CACHE_ROOT: UnwrapRef<typeof import('./utils/novel-cache')['NOVEL_CACHE_ROOT']>
+    readonly QUALITY_LABEL: UnwrapRef<typeof import('./utils/music-download')['QUALITY_LABEL']>
     readonly UniHttpClient: UnwrapRef<typeof import('./api/http')['UniHttpClient']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
+    readonly applyAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['applyAggregatePlugin']>
     readonly asyncComputed: UnwrapRef<typeof import('@vueuse/core')['asyncComputed']>
     readonly autoResetRef: UnwrapRef<typeof import('@vueuse/core')['autoResetRef']>
     readonly basicAuth: UnwrapRef<typeof import('./utils/webdav')['basicAuth']>
     readonly buildWebDAVUrl: UnwrapRef<typeof import('./utils/webdav')['buildWebDAVUrl']>
     readonly bytesToBase64: UnwrapRef<typeof import('./utils/novel-export')['bytesToBase64']>
+    readonly cacheNovelChapter: UnwrapRef<typeof import('./utils/novel-cache')['cacheNovelChapter']>
+    readonly cancelNovelBookDownload: UnwrapRef<typeof import('./utils/novel-cache')['cancelNovelBookDownload']>
     readonly clearCache: UnwrapRef<typeof import('./utils/cache')['clearCache']>
+    readonly clearNovelCache: UnwrapRef<typeof import('./utils/novel-cache')['clearNovelCache']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly computedAsync: UnwrapRef<typeof import('@vueuse/core')['computedAsync']>
     readonly computedEager: UnwrapRef<typeof import('@vueuse/core')['computedEager']>
@@ -470,10 +504,13 @@ declare module 'vue' {
     readonly defineComponent: UnwrapRef<typeof import('vue')['defineComponent']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
     readonly detectIptvFormat: UnwrapRef<typeof import('./utils/iptvParser')['detectIptvFormat']>
+    readonly downloadNovelBook: UnwrapRef<typeof import('./utils/novel-cache')['downloadNovelBook']>
+    readonly downloadSong: UnwrapRef<typeof import('./utils/music-download')['downloadSong']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly ensureWebDAVDir: UnwrapRef<typeof import('./utils/webdav')['ensureWebDAVDir']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
+    readonly fetchNovelChapterText: UnwrapRef<typeof import('./utils/novel-cache')['fetchNovelChapterText']>
     readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
     readonly formatDuration: UnwrapRef<typeof import('./utils/format-time')['formatDuration']>
@@ -483,6 +520,7 @@ declare module 'vue' {
     readonly getCacheSize: UnwrapRef<typeof import('./utils/cache')['getCacheSize']>
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
+    readonly getLocalPlayUrl: UnwrapRef<typeof import('./utils/music-download')['getLocalPlayUrl']>
     readonly getWebDAVText: UnwrapRef<typeof import('./utils/webdav')['getWebDAVText']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
@@ -490,10 +528,14 @@ declare module 'vue' {
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
+    readonly isLocalFileIntact: UnwrapRef<typeof import('./utils/music-download')['isLocalFileIntact']>
+    readonly isNovelChapterCached: UnwrapRef<typeof import('./utils/novel-cache')['isNovelChapterCached']>
     readonly isProxy: UnwrapRef<typeof import('vue')['isProxy']>
     readonly isReactive: UnwrapRef<typeof import('vue')['isReactive']>
     readonly isReadonly: UnwrapRef<typeof import('vue')['isReadonly']>
     readonly isRef: UnwrapRef<typeof import('vue')['isRef']>
+    readonly loadAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['loadAggregatePlugin']>
+    readonly loadAggregatePluginFromWebDAV: UnwrapRef<typeof import('./utils/aggregate-plugin')['loadAggregatePluginFromWebDAV']>
     readonly makeDestructurable: UnwrapRef<typeof import('@vueuse/core')['makeDestructurable']>
     readonly mapActions: UnwrapRef<typeof import('pinia')['mapActions']>
     readonly mapGetters: UnwrapRef<typeof import('pinia')['mapGetters']>
@@ -544,6 +586,7 @@ declare module 'vue' {
     readonly onUnmounted: UnwrapRef<typeof import('vue')['onUnmounted']>
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
+    readonly parseAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['parseAggregatePlugin']>
     readonly parseM3uSource: UnwrapRef<typeof import('./utils/iptvParser')['parseM3uSource']>
     readonly parseTxtSource: UnwrapRef<typeof import('./utils/iptvParser')['parseTxtSource']>
     readonly parseXmltv: UnwrapRef<typeof import('./utils/iptvParser')['parseXmltv']>
@@ -559,6 +602,7 @@ declare module 'vue' {
     readonly reactiveComputed: UnwrapRef<typeof import('@vueuse/core')['reactiveComputed']>
     readonly reactiveOmit: UnwrapRef<typeof import('@vueuse/core')['reactiveOmit']>
     readonly reactivePick: UnwrapRef<typeof import('@vueuse/core')['reactivePick']>
+    readonly readNovelChapterContent: UnwrapRef<typeof import('./utils/novel-cache')['readNovelChapterContent']>
     readonly readonly: UnwrapRef<typeof import('vue')['readonly']>
     readonly ref: UnwrapRef<typeof import('vue')['ref']>
     readonly refAutoReset: UnwrapRef<typeof import('@vueuse/core')['refAutoReset']>
@@ -566,9 +610,13 @@ declare module 'vue' {
     readonly refDefault: UnwrapRef<typeof import('@vueuse/core')['refDefault']>
     readonly refThrottled: UnwrapRef<typeof import('@vueuse/core')['refThrottled']>
     readonly refWithControl: UnwrapRef<typeof import('@vueuse/core')['refWithControl']>
+    readonly removeDownloadedSong: UnwrapRef<typeof import('./utils/music-download')['removeDownloadedSong']>
+    readonly removeNovelBook: UnwrapRef<typeof import('./utils/novel-cache')['removeNovelBook']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
+    readonly saveNovelBookCatalog: UnwrapRef<typeof import('./utils/novel-cache')['saveNovelBookCatalog']>
+    readonly saveNovelChapter: UnwrapRef<typeof import('./utils/novel-cache')['saveNovelChapter']>
     readonly saveNovelEpub: UnwrapRef<typeof import('./utils/novel-export')['saveNovelEpub']>
     readonly saveNovelHtml: UnwrapRef<typeof import('./utils/novel-export')['saveNovelHtml']>
     readonly saveNovelTxt: UnwrapRef<typeof import('./utils/novel-export')['saveNovelTxt']>
@@ -701,10 +749,12 @@ declare module 'vue' {
     readonly useMousePressed: UnwrapRef<typeof import('@vueuse/core')['useMousePressed']>
     readonly useMusic: UnwrapRef<typeof import('./composables/useMusic')['useMusic']>
     readonly useMusicBrowse: UnwrapRef<typeof import('./composables/useMusicBrowse')['useMusicBrowse']>
+    readonly useMusicDownloadStore: UnwrapRef<typeof import('./stores/music-download')['useMusicDownloadStore']>
     readonly useMutationObserver: UnwrapRef<typeof import('@vueuse/core')['useMutationObserver']>
     readonly useNavigatorLanguage: UnwrapRef<typeof import('@vueuse/core')['useNavigatorLanguage']>
     readonly useNetwork: UnwrapRef<typeof import('@vueuse/core')['useNetwork']>
     readonly useNotify: UnwrapRef<typeof import('wot-design-uni')['useNotify']>
+    readonly useNovelCacheStore: UnwrapRef<typeof import('./stores/novel-cache')['useNovelCacheStore']>
     readonly useNow: UnwrapRef<typeof import('@vueuse/core')['useNow']>
     readonly useObjectUrl: UnwrapRef<typeof import('@vueuse/core')['useObjectUrl']>
     readonly useOffsetPagination: UnwrapRef<typeof import('@vueuse/core')['useOffsetPagination']>
