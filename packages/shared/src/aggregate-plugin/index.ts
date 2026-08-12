@@ -13,6 +13,7 @@ import { useNovelSourceStore } from '../novel'
 import { useComicSourceStore } from '../comic'
 import { useMusicPluginStore, mountPluginSync, sha256 } from '../music'
 import type { WebDAVConfig } from '../core'
+import type { IptvSource } from '../live'
 
 export const AGGREGATE_PLUGIN_PLATFORM = 'zplayer-aggregate'
 export const DEFAULT_AGGREGATE_FILENAME = 'zplayer-aggregate.js'
@@ -32,6 +33,8 @@ export interface AggregatePluginManifest {
     music?: Array<{ platform: string; name?: string; version?: string; code: string }>
     /** 内置硬编码音乐适配器开关（netease / kuwo 等，按 key 启用） */
     musicBuiltins?: Array<{ key: string; name?: string }>
+    /** IPTV 直播源（按 id 去重导入，各端 IPTV store 消费） */
+    live?: IptvSource[]
   }
 }
 
@@ -39,6 +42,7 @@ export interface AggregatePluginStats {
   novel: number
   comic: number
   video: number
+  live: number
   music: number
 }
 
@@ -55,8 +59,16 @@ export interface AggregatePluginLoadResult {
 /** 各端 WebDAV 文本下载函数签名（文件不存在返回 null）。 */
 export type WebDAVTextGetter = (config: WebDAVConfig, filename: string) => Promise<string | null>
 
+/** 各端直播源导入回调：写入本端 IPTV store，按 id 去重，返回实际新增数量。 */
+export type AggregateLiveImporter = (sources: IptvSource[]) => number
+let liveImporter: AggregateLiveImporter | null = null
+/** 注册直播源导入回调（mobile / desktop 各自的 IPTV store），可传 null 注销。 */
+export function setAggregateLiveImporter(fn: AggregateLiveImporter | null) {
+  liveImporter = fn
+}
+
 function emptyStats(): AggregatePluginStats {
-  return { novel: 0, comic: 0, video: 0, music: 0 }
+  return { novel: 0, comic: 0, video: 0, live: 0, music: 0 }
 }
 
 /**
@@ -81,6 +93,7 @@ export function parseAggregatePlugin(code: string, path: string): AggregatePlugi
  * - comicBuiltins：内置硬编码漫画适配器开关逐个 enableBuiltinKey（幂等）
  * - video：importSites（按 id 去重）
  * - music：内嵌 MusicFree 插件逐个 installPlugin（按 hash/platform 去重，失败跳过）+ musicBuiltins 内置音乐适配器开关批量 enableBuiltinKeys
+ * - live：经各端 setAggregateLiveImporter 注册的回调写入 IPTV store（按 id 去重）
  */
 export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promise<AggregatePluginLoadResult> {
   const novelStore = useNovelSourceStore()
@@ -95,12 +108,29 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   const musicSources = Array.isArray(raw.sources?.music) ? raw.sources.music : []
   const musicBuiltinSources = Array.isArray(raw.sources?.musicBuiltins) ? raw.sources.musicBuiltins : []
 
+  // 直播源：仅保留有 id + url 的条目，type/enabled 归一化（远程源默认启用）
+  const liveSources: IptvSource[] = []
+  for (const item of (Array.isArray(raw.sources?.live) ? raw.sources.live : [])) {
+    const s = item as unknown as Record<string, unknown>
+    if (!s || typeof s.id !== 'string' || typeof s.url !== 'string') continue
+    liveSources.push({
+      id: s.id,
+      name: typeof s.name === 'string' ? s.name : s.id,
+      url: s.url,
+      type: s.type === 'manual' ? 'manual' : 'remote',
+      enabled: s.enabled !== false,
+      epgUrl: typeof s.epgUrl === 'string' ? s.epgUrl : undefined,
+      lastSyncAt: typeof s.lastSyncAt === 'number' ? s.lastSyncAt : undefined,
+    })
+  }
+
   const result: AggregatePluginLoadResult = {
     manifest: { id: raw.id ?? '', name: raw.name ?? '聚合插件', version: raw.version ?? '' },
     total: {
       novel: novelSources.length,
       comic: comicSources.length + comicBuiltinSources.length,
       video: videoSources.length,
+      live: liveSources.length,
       music: musicSources.length + musicBuiltinSources.length,
     },
     added: emptyStats(),
@@ -151,6 +181,23 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   }
   catch (e) {
     console.warn('[aggregate-plugin] video import failed:', e)
+  }
+
+  // 直播源（按 id 去重，写入各端 IPTV store）
+  try {
+    if (liveSources.length > 0) {
+      if (!liveImporter) {
+        console.warn('[aggregate-plugin] live importer 未注册（setAggregateLiveImporter），跳过直播源导入')
+      }
+      else {
+        result.added.live = liveImporter(liveSources)
+      }
+    }
+    result.skipped.live = Math.max(0, liveSources.length - result.added.live)
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] live import failed:', e)
+    result.skipped.live = liveSources.length
   }
 
   // 内置硬编码音乐适配器开关（netease / kuwo 等，按 key 幂等批量启用）
@@ -219,7 +266,7 @@ export async function loadAggregatePlugin(
   const added = result.added
   settingStore.updateAggregatePlugin({
     lastLoadedAt: Date.now(),
-    lastStats: `小说 ${added.novel} / 漫画 ${added.comic} / 视频 ${added.video} / 音乐 ${added.music}`,
+    lastStats: `小说 ${added.novel} / 漫画 ${added.comic} / 视频 ${added.video} / 直播 ${added.live} / 音乐 ${added.music}`,
   })
   return result
 }

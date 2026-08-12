@@ -115,8 +115,8 @@ async function loadAggregate() {
     const result = await loadAggregatePlugin(settingStore.webdavConfig, aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME)
     const a = result.added
     const t = result.total
-    const text = `小说 +${a.novel}/${t.novel} · 漫画 +${a.comic}/${t.comic} · 视频 +${a.video}/${t.video} · 音乐 +${a.music}/${t.music}`
-    aggregateMessage.value = `导入成功：${text}（跳过 ${result.skipped.novel + result.skipped.comic + result.skipped.video + result.skipped.music} 个已存在）`
+    const text = `小说 +${a.novel}/${t.novel} · 漫画 +${a.comic}/${t.comic} · 视频 +${a.video}/${t.video} · 直播 +${a.live}/${t.live} · 音乐 +${a.music}/${t.music}`
+    aggregateMessage.value = `导入成功：${text}（跳过 ${result.skipped.novel + result.skipped.comic + result.skipped.video + result.skipped.live + result.skipped.music} 个已存在）`
     message.success(`导入成功：${text}`)
   }
   catch (e: any) {

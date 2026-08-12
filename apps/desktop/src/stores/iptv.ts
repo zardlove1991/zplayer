@@ -42,6 +42,25 @@ export const useIptvStore = defineStore('iptv', () => {
     return added
   }
 
+  /**
+   * 聚合插件导入直播源：按 id 去重，返回实际新增数量。
+   * 空壳模式（__INCLUDE_DEFAULT_SOURCES__ = false）下直播源由聚合插件 sources.live 提供。
+   */
+  function importSources(list: IptvSource[]): number {
+    const existingIds = new Set(sources.value.map(s => s.id))
+    let added = 0
+    for (const src of list) {
+      if (!src?.id) continue
+      if (existingIds.has(src.id)) continue
+      sources.value.push({ ...src })
+      existingIds.add(src.id)
+      added++
+      if (sources.value.length === 1) {
+        currentSourceId.value = src.id
+      }
+    }
+    return added
+  }
   function addSource(source: IptvSource) {
     sources.value.push(source)
     if (sources.value.length === 1) {
@@ -71,6 +90,7 @@ export const useIptvStore = defineStore('iptv', () => {
     enabledSources,
     setCurrentSource,
     loadDefaultSources,
+    importSources,
     addSource,
     removeSource,
     updateSource,

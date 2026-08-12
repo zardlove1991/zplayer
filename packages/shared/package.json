@@ -100,6 +100,13 @@
         "default": "./src/aggregate-plugin/index.ts"
       },
       "types": "./src/aggregate-plugin/index.ts"
+    },
+    "./live": {
+      "import": {
+        "types": "./src/live/index.ts",
+        "default": "./src/live/index.ts"
+      },
+      "types": "./src/live/index.ts"
     }
   },
   "dependencies": {

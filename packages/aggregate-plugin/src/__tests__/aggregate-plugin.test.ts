@@ -11,9 +11,10 @@ import { setActivePinia, createPinia } from 'pinia'
 import { mountPluginSync } from '../../../shared/src/music/pluginEngine/sandbox'
 import { setPlatformHttp, type HttpClient } from '../../../shared/src/core'
 import { BUILTIN_MUSIC_SOURCES } from '../../../shared/src/music/adapters/types'
-import { applyAggregatePlugin } from '../../../shared/src/aggregate-plugin'
+import { applyAggregatePlugin, setAggregateLiveImporter } from '../../../shared/src/aggregate-plugin'
 import { getAllMusicPlatforms } from '../../../shared/src/music'
 import { useMusicPluginStore } from '../../../shared/src/music'
+import { DEFAULT_IPTV_SOURCES, type IptvSource } from '../../../shared/src/live'
 import manifest from '../index'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -43,6 +44,8 @@ describe('aggregate-plugin manifest', () => {
     expect(manifest.sources.comicBuiltins.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.comicBuiltins.map(b => b.key)).toContain('copymanga')
     expect(Array.isArray(manifest.sources.video)).toBe(true)
+    expect(Array.isArray(manifest.sources.live)).toBe(true)
+    expect(manifest.sources.live.length).toBeGreaterThanOrEqual(1)
     expect(Array.isArray(manifest.sources.music)).toBe(true)
     expect(Array.isArray(manifest.sources.musicBuiltins)).toBe(true)
     // musicBuiltins 覆盖全部内置音乐源（netease/kuwo 等，App 端按 key 启用）
@@ -57,12 +60,19 @@ describe('aggregate-plugin manifest', () => {
     expect(manifest.sources.comic.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.comicBuiltins.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.video.length).toBeGreaterThanOrEqual(1)
+    expect(manifest.sources.live).toEqual(DEFAULT_IPTV_SOURCES)
     expect(manifest.sources.music.length).toBeGreaterThanOrEqual(2)
     expect(manifest.sources.musicBuiltins.length).toBeGreaterThanOrEqual(1)
   })
 
   it('applyAggregatePlugin：musicBuiltins 启用后 netease 等内置音乐适配器注册', async () => {
     setActivePinia(createPinia())
+
+    let liveImported: IptvSource[] = []
+    setAggregateLiveImporter((sources) => {
+      liveImported = sources
+      return sources.length
+    })
 
     const result = await applyAggregatePlugin(manifest)
 
@@ -76,6 +86,10 @@ describe('aggregate-plugin manifest', () => {
     expect(platforms).toContain('qianqian-aggregate')
     expect(platforms).toContain('qq-aggregate')
     expect(result.added.music).toBeGreaterThanOrEqual(7) // 7 builtins + 2 plugins
+    expect(result.added.live).toBe(manifest.sources.live.length)
+    expect(result.total.live).toBe(manifest.sources.live.length)
+    expect(result.skipped.live).toBe(0)
+    expect(liveImported.map(s => s.id)).toEqual(manifest.sources.live.map(s => s.id))
   })
 
   it('规则源全部 JSON 可序列化（无函数）', () => {
@@ -114,6 +128,7 @@ describe('aggregate-plugin manifest', () => {
     expect(raw.sources.comic).toHaveLength(manifest.sources.comic.length)
     expect(raw.sources.comicBuiltins).toEqual(manifest.sources.comicBuiltins)
     expect(raw.sources.video).toHaveLength(manifest.sources.video.length)
+    expect(raw.sources.live).toHaveLength(manifest.sources.live.length)
     expect(raw.sources.music).toHaveLength(manifest.sources.music.length)
     expect(raw.sources.musicBuiltins).toEqual(manifest.sources.musicBuiltins)
   })

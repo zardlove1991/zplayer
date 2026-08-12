@@ -48,8 +48,8 @@ async function onLoad() {
     const result = await loadAggregatePlugin(settingStore.webdavConfig, filename.value.trim() || DEFAULT_AGGREGATE_FILENAME)
     const a = result.added
     const t = result.total
-    const text = `小说 +${a.novel}/${t.novel} · 漫画 +${a.comic}/${t.comic} · 视频 +${a.video}/${t.video} · 音乐 +${a.music}/${t.music}`
-    message.value = `导入成功：${text}（跳过 ${result.skipped.novel + result.skipped.comic + result.skipped.video + result.skipped.music} 个已存在）`
+    const text = `小说 +${a.novel}/${t.novel} · 漫画 +${a.comic}/${t.comic} · 视频 +${a.video}/${t.video} · 直播 +${a.live}/${t.live} · 音乐 +${a.music}/${t.music}`
+    message.value = `导入成功：${text}（跳过 ${result.skipped.novel + result.skipped.comic + result.skipped.video + result.skipped.live + result.skipped.music} 个已存在）`
     uni.showToast({ title: `导入成功：${text}`, icon: 'none', duration: 3000 })
   }
   catch (err) {
@@ -127,7 +127,7 @@ function onBack() {
       </view>
 
       <view class="tip-block">
-        <text class="tip">聚合插件把小说 / 漫画 / 视频 / 音乐源打包成单个 JS，由本项目自己维护（不依赖第三方加密插件）。当前内嵌音乐源：千千音乐、QQ 音乐（platform 带 -aggregate 后缀，不与内置源冲突）。</text>
+        <text class="tip">聚合插件把小说 / 漫画 / 视频 / 直播 / 音乐源打包成单个 JS，由本项目自己维护（不依赖第三方加密插件）。当前内嵌音乐源：千千音乐、QQ 音乐（platform 带 -aggregate 后缀，不与内置源冲突）。</text>
       </view>
     </view>
   </view>

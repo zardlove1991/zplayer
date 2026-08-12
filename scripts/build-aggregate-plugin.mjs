@@ -109,7 +109,7 @@ console.log('[aggregate-plugin] sources count check:')
 
 // 快速自检：直接读 bundle 里是否包含平台标识、关键分类与音乐插件平台
 const code = readFileSync(outfile, 'utf8')
-const markers = ['zplayer-aggregate', 'novel', 'comic', 'video', 'music', ...bundledPlugins.map(p => p.platform)]
+const markers = ['zplayer-aggregate', 'novel', 'comic', 'video', 'live', 'music', ...bundledPlugins.map(p => p.platform)]
 for (const marker of markers) {
   if (!code.includes(marker)) {
     console.error(`[aggregate-plugin] ERROR: missing marker "${marker}" in bundle`)

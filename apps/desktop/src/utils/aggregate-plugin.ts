@@ -7,20 +7,26 @@ import { getWebDAVText } from '@/utils/webdav'
 import {
   loadAggregatePlugin as sharedLoadAggregatePlugin,
   loadAggregatePluginFromWebDAV as sharedLoadAggregatePluginFromWebDAV,
+  setAggregateLiveImporter,
 } from '@zplayer/shared/aggregate-plugin'
 import type { WebDAVConfig } from '@zplayer/shared/core'
+import { useIptvStore } from '@/stores/iptv'
 
 export {
   AGGREGATE_PLUGIN_PLATFORM,
   DEFAULT_AGGREGATE_FILENAME,
   parseAggregatePlugin,
   applyAggregatePlugin,
+  setAggregateLiveImporter,
 } from '@zplayer/shared/aggregate-plugin'
 export type {
   AggregatePluginManifest,
   AggregatePluginStats,
   AggregatePluginLoadResult,
 } from '@zplayer/shared/aggregate-plugin'
+
+/** 直播源导入回调：聚合插件 sources.live 按 id 去重写入本端 IPTV store（与 setPlatformHttp 同模式，模块顶层注入）。 */
+setAggregateLiveImporter((sources) => useIptvStore().importSources(sources))
 
 /** 从 WebDAV 拉取聚合插件并分发（桌面端 getWebDAVText 已注入）。 */
 export function loadAggregatePlugin(

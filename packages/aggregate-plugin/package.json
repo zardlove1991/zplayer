@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "zplayer 四类媒体聚合插件（小说/漫画/视频/音乐），构建为单个 JS 放到坚果云 WebDAV，App 启动自动拉取加载",
+  "description": "zplayer 五类媒体聚合插件（小说/漫画/视频/直播/音乐），构建为单个 JS 放到坚果云 WebDAV，App 启动自动拉取加载",
   "scripts": {
     "build": "node ../../scripts/build-aggregate-plugin.mjs",
     "test": "vitest run"

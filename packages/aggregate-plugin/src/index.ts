@@ -10,7 +10,7 @@
  *     id: 'zplayer-aggregate',
  *     name: 'zplayer 聚合源',
  *     version: '0.1.0',
- *     sources: { novel, comic, video, music }
+ *     sources: { novel, comic, video, live, music }
  *   }
  *
  * M2 扩展：sources.music 为 MusicFree 兼容插件代码字符串数组，App 端逐条 installPlugin。
@@ -21,6 +21,7 @@ import defaultSitesData from '../../shared/src/video/stores/default-sites.json'
 import type { NovelSourceRule } from '../../shared/src/novel/adapters/rule-types'
 import type { ComicSourceRule } from '../../shared/src/comic/adapters/rule-types'
 import type { Site } from '../../shared/src/video/stores/site'
+import { DEFAULT_IPTV_SOURCES, type IptvSource } from '../../shared/src/live'
 import { musicPlugins } from './.music-plugins.generated'
 
 /** 内置硬编码漫画适配器开关（copymanga / rela 镜像，非 JSON 规则，App 端按 key 启用） */
@@ -89,6 +90,8 @@ export interface AggregatePluginManifest {
     comicBuiltins: ComicBuiltinSource[]
     /** CMS 视频站点 */
     video: Site[]
+    /** IPTV 直播源（JSON 可序列化，按 id 去重导入） */
+    live: IptvSource[]
     /** M2：内嵌音乐插件 */
     music: AggregateMusicSource[]
     /** 内置硬编码音乐适配器开关（netease / kuwo 等，App 端按 key 启用） */
@@ -101,12 +104,13 @@ const manifest: AggregatePluginManifest = {
   id: 'zplayer-aggregate',
   name: 'zplayer 聚合源',
   version: '0.1.0',
-  description: 'zplayer 内置小说/漫画/视频/音乐源聚合包，由 @zplayer/aggregate-plugin 构建',
+  description: 'zplayer 内置小说/漫画/视频/直播/音乐源聚合包，由 @zplayer/aggregate-plugin 构建',
   sources: {
     novel: novelRules,
     comic: comicRules,
     comicBuiltins,
     video: defaultSitesData as Site[],
+    live: DEFAULT_IPTV_SOURCES,
     music: musicPlugins,
     musicBuiltins,
   },
