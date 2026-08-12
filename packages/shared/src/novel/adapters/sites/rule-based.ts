@@ -14,10 +14,11 @@
  */
 import { parse } from 'node-html-parser'
 import type { HTMLElement } from 'node-html-parser'
-import type { CategoryResult, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
+import type { CategoryResult, ChapterPage, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
 import type { ListPageRule, NovelSourceRule, SelectorRule } from '../rule-types'
 import { cleanText, fetchText, sanitizeDescription } from '../utils'
 import { applyFilterTxt, decodeQsbsBase64, normalizeParagraphHtml, stripScriptStyle } from '../text-utils'
+import { parallelWithLimit } from '../../utils/concurrency'
 
 export class RuleBasedAdapter implements INovelAdapter {
   readonly key: string
@@ -90,21 +91,8 @@ export class RuleBasedAdapter implements INovelAdapter {
   async getBookDetail(bookId: string): Promise<NovelBook> {
     if (!this.rule.catalogs) throw new Error(`${this.name}: 不支持详情查询`)
 
-    const { rules, urlTemplate, idRegex } = this.rule.catalogs
-
-    // 详情页 URL：bookId 是完整 URL 直接用；否则尝试按目录模板拼
-    const detailUrl = bookId.startsWith('http')
-      ? bookId
-      : urlTemplate
-        ? ''
-        : this.resolvePath(bookId)
-
-    // 目录页 URL：有 urlTemplate 时用 idRegex 抽 id 后替换 %s
-    const tocUrl = urlTemplate
-      ? urlTemplate.replace('%s', this.extractBookId(bookId, idRegex))
-      : detailUrl
-
-    const infoUrl = detailUrl || tocUrl
+    const { rules } = this.rule.catalogs
+    const { tocUrl, infoUrl } = this.resolveCatalogUrls(bookId)
 
     // 并行抓详情页 + 目录页；单页失败不阻塞整体
     const [detailHtml, tocHtml] = await Promise.all([
@@ -126,6 +114,22 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     const root = infoRoot ?? tocRoot
     const info = rules.infomation
+
+    // 目录分页（杰奇 CMS index_N.html）：解析 totalPages，供目录页/缓存/阅读器判断是否需要
+    // 后台预加载全部分页。只认 index_N.html 数字链接，select 下拉 / "下一页" 递归源不受影响。
+    let totalPages: number | undefined
+    if (rules.pagination) {
+      const pagRoot = tocRoot ?? infoRoot
+      if (pagRoot) {
+        const pag = this.detectCatalogPagination(pagRoot, tocUrl, rules.pagination)
+        if (pag.maxPage > 1) totalPages = pag.maxPage
+      }
+    }
+    // 页面头部 "共 N 章" 文案（杰奇 CMS），用于详情/目录总数展示
+    let totalChapters: number | undefined
+    const chaptersText = (tocHtml || detailHtml || '')
+    const totalMatch = chaptersText.match(/共\s*(\d+)\s*章/)
+    if (totalMatch) totalChapters = Number.parseInt(totalMatch[1], 10) || undefined
 
     let coverUrl = root && info.image ? this.extractMetaOrEl(root, info.image) : ''
     if (coverUrl && !coverUrl.startsWith('http')) coverUrl = `${this.rule.origin}${coverUrl}`
@@ -149,7 +153,128 @@ export class RuleBasedAdapter implements INovelAdapter {
       latestChapter: latestChapter || undefined,
       latestChapterUrl: latestChapterUrl || undefined,
       chapters,
+      totalPages,
+      totalChapters,
     }
+  }
+
+  // ─── 目录分页（杰奇 CMS index_N.html） ──────────────────────
+
+  /**
+   * 检测目录分页 index_N.html：从分页器容器推导 URL 模板 + 最大页数。
+   * 只认 index_ 数字链接（窗口化分页 + "尾页" &raquo; 链接都会命中），
+   * 并用 "1/N" 文案补全窗口看不到的末页。无 index_N 链接时返回 { maxPage: 1 }，
+   * 不影响 select 下拉 / "下一页" 递归类源。
+   */
+  private detectCatalogPagination(
+    root: HTMLElement,
+    currentUrl: string,
+    pagination: { selector: string },
+  ): { maxPage: number, pageUrl: (page: number) => string } {
+    const empty = { maxPage: 1, pageUrl: () => '' }
+    try {
+      const container = root.querySelector(pagination.selector)
+      if (!container) return empty
+
+      let maxPage = 1
+      let template = ''
+      for (const a of container.querySelectorAll('a')) {
+        const href = a.getAttribute('href') || ''
+        const m = href.match(/(.*?)index_(\d+)\.html$/i)
+        if (!m) continue
+        const n = Number.parseInt(m[2], 10)
+        if (!template) template = `${m[1]}index_%s.html`
+        if (n > maxPage) maxPage = n
+      }
+      if (!template) return empty
+
+      // "1/N" 文案（.page-item.disabled .page-link），窗口化链接看不到末页时补全
+      const textMatch = (container.textContent || '').replace(/\s+/g, ' ').match(/(\d+)\s*\/\s*(\d+)/)
+      if (textMatch) maxPage = Math.max(maxPage, Number.parseInt(textMatch[2], 10) || 1)
+
+      if (maxPage <= 1) return empty
+      return {
+        maxPage: Math.min(maxPage, 9998),
+        pageUrl: (page) => this.resolveUrlRelative(template.replace('%s', String(page)), currentUrl),
+      }
+    }
+    catch {
+      return empty
+    }
+  }
+
+  /**
+   * 拉取目录某一页的章节列表（目录页 UI 分页用，index_N.html 源）。
+   * 第 1 页即目录页本身；后续页从分页器推导 index_N.html 模板。
+   */
+  async getCatalogPage(bookId: string, page: number): Promise<NovelChapter[]> {
+    if (!this.rule.catalogs) return []
+    const { rules } = this.rule.catalogs
+    const { tocUrl } = this.resolveCatalogUrls(bookId)
+
+    const fetchPage = async (url: string): Promise<NovelChapter[]> => {
+      const html = await fetchText(url).catch(() => '')
+      if (!html) return []
+      const out: NovelChapter[] = []
+      this.collectChapterLinks(parse(html), rules.wrapContainer.selector, url, out)
+      return out
+    }
+
+    if (page <= 1) return fetchPage(tocUrl)
+
+    // 后续页：先抓第 1 页拿分页器推导 index_N.html 模板
+    if (!rules.pagination) return []
+    const page1Html = await fetchText(tocUrl).catch(() => '')
+    if (!page1Html) return []
+    const pag = this.detectCatalogPagination(parse(page1Html), tocUrl, rules.pagination)
+    if (!pag.pageUrl) return []
+    return fetchPage(pag.pageUrl(page))
+  }
+
+  /**
+   * 后台并发预加载全部分页（index_N.html 源），返回完整 chapters 列表。
+   * 限流 3 并发，避免一次性十几页请求打爆源站；单页失败跳过不中断。
+   */
+  async preloadAllChapters(bookId: string): Promise<NovelChapter[]> {
+    if (!this.rule.catalogs) return []
+    const { rules } = this.rule.catalogs
+    const { tocUrl } = this.resolveCatalogUrls(bookId)
+
+    const page1Html = await fetchText(tocUrl).catch(() => '')
+    if (!page1Html) return []
+    const root = parse(page1Html)
+    const collected: NovelChapter[] = []
+    this.collectChapterLinks(root, rules.wrapContainer.selector, tocUrl, collected)
+
+    if (!rules.pagination) return collected
+    const pag = this.detectCatalogPagination(root, tocUrl, rules.pagination)
+    if (pag.maxPage <= 1 || !pag.pageUrl) return collected
+
+    const pageNums = Array.from({ length: pag.maxPage - 1 }, (_, i) => i + 2)
+    const rest = await parallelWithLimit(pageNums, 3, async (pageNum) => {
+      const pageUrl = pag.pageUrl(pageNum)
+      // 空页重试一次（源站限流/瞬断），避免整页章节静默丢失
+      let pageHtml = await fetchText(pageUrl).catch(() => '')
+      if (!pageHtml) {
+        await new Promise(r => setTimeout(r, 400))
+        pageHtml = await fetchText(pageUrl).catch(() => '')
+      }
+      if (!pageHtml) return []
+      const out: NovelChapter[] = []
+      this.collectChapterLinks(parse(pageHtml), rules.wrapContainer.selector, pageUrl, out)
+      return out
+    })
+
+    const seen = new Set(collected.map(c => c.url))
+    for (const list of rest) {
+      for (const ch of list) {
+        if (!seen.has(ch.url)) {
+          seen.add(ch.url)
+          collected.push(ch)
+        }
+      }
+    }
+    return collected
   }
 
   // ─── Content ───────────────────────────────────────────────
@@ -159,6 +284,41 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (!chapterUrl) throw new Error(`${this.name}: chapter URL is required`)
 
     return this.extractContentRecursive(chapterUrl, this.rule.content.rules, 0, new Set())
+  }
+
+  /**
+   * 章内分页懒加载：返回某一页正文 + 本章总页数。
+   * 配置了 subPageUrl/pageCountPattern 的源（如 biquge1 长章拆 base.html / base_N.html）
+   * 按页抓取，阅读器滚到底再拉下一页；未配置的源整章一次返回（totalPages=1）。
+   */
+  async getChapterPage(chapterUrl: string, page: number): Promise<ChapterPage> {
+    if (!this.rule.content) throw new Error(`${this.name}: 不支持阅读`)
+    if (!chapterUrl) throw new Error(`${this.name}: chapter URL is required`)
+    const { rules } = this.rule.content
+
+    // 未配置章内分页字段 → 整章返回（等价 getChapterContent，阅读器整章渲染）
+    if (!rules.subPageUrl) {
+      const content = await this.extractContentRecursive(chapterUrl, rules, 0, new Set())
+      return { content, totalPages: 1 }
+    }
+
+    const url = page <= 1 ? chapterUrl : this.buildSubPageUrl(chapterUrl, page, rules.subPageUrl)
+    const html = await fetchText(url)
+    if (!html) throw new Error(`${this.name}: 获取章节失败`)
+
+    // 总页数 M 取自页面「第(N/M)页」标记分母（任意页都能解析到）
+    let totalPages = 1
+    if (rules.pageCountPattern) {
+      const m = html.match(new RegExp(rules.pageCountPattern))
+      if (m?.[1]) totalPages = Math.min(Math.max(1, Number.parseInt(m[1], 10) || 1), 30)
+    }
+    return { content: this.extractPageText(html, rules), totalPages }
+  }
+
+  /** 按 subPageUrl 模板拼第 n 页 URL（{base}=去掉 .html 的章节 URL，{page}=页码）。 */
+  private buildSubPageUrl(chapterUrl: string, page: number, template: string): string {
+    const base = chapterUrl.replace(/\.html?$/i, '')
+    return template.replace(/\{base\}/g, base).replace(/\{page\}/g, String(page))
   }
 
   // ─── 分类浏览 ─────────────────────────────────────────────
@@ -313,6 +473,22 @@ export class RuleBasedAdapter implements INovelAdapter {
       }
     }
     return bookId
+  }
+
+  /** 解析目录页 URL（与详情页共用 bookId 页面或 urlTemplate 模板）。 */
+  private resolveCatalogUrls(bookId: string): { tocUrl: string, infoUrl: string } {
+    const { urlTemplate, idRegex } = this.rule.catalogs!
+    // 详情页 URL：bookId 是完整 URL 直接用；否则尝试按目录模板拼
+    const detailUrl = bookId.startsWith('http')
+      ? bookId
+      : urlTemplate
+        ? ''
+        : this.resolvePath(bookId)
+    // 目录页 URL：有 urlTemplate 时用 idRegex 抽 id 后替换 %s
+    const tocUrl = urlTemplate
+      ? urlTemplate.replace('%s', this.extractBookId(bookId, idRegex))
+      : detailUrl
+    return { tocUrl, infoUrl: detailUrl || tocUrl }
   }
 
   /** 相对 URL 解析：绝对 URL / 协议相对 // / 站内相对路径（相对 currentUrl 解析） */
@@ -520,33 +696,14 @@ export class RuleBasedAdapter implements INovelAdapter {
 
   // ─── 正文 ──────────────────────────────────────────────────
 
-  private async extractContentRecursive(
-    url: string,
+  /** 提取单页正文（steps 1-6 + 清理空白）：供 getChapterPage 单页懒加载与整章递归拼接复用。 */
+  private extractPageText(
+    html: string,
     rules: NonNullable<NovelSourceRule['content']>['rules'],
-    depth = 0,
-    seen: Set<string> = new Set(),
-  ): Promise<string> {
-    // 防止无限递归（最多 10 页拼接）
-    if (depth >= 10 || seen.has(url)) return ''
-    seen.add(url)
-
-    let html: string
-    try {
-      html = await fetchText(url)
-    }
-    catch {
-      if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)
-      return ''
-    }
-    if (!html) {
-      if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)
-      return ''
-    }
-
+  ): string {
     const root = parse(html)
     const {
       wrapContainer,
-      pagination,
       lineBreak,
       paragraphTag,
       paragraphTagClosed,
@@ -589,16 +746,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (text) {
       const tRoot = parse(text)
       text = tRoot.textContent || ''
-      text = text.replace(/\u00a0/g, ' ').replace(/&nbsp;/gi, ' ')
-    }
-
-    // 7. 章内分页拼接
-    if (pagination && text) {
-      const nextUrl = this.resolveContentNextUrl(root, pagination.selector, url)
-      if (nextUrl && !this.isContentLastPage(root, pagination.selector, nextUrl)) {
-        const nextContent = await this.extractContentRecursive(nextUrl, rules, depth + 1, seen)
-        if (nextContent) text += `\n${nextContent}`
-      }
+      text = text.replace(/ /g, ' ').replace(/&nbsp;/gi, ' ')
     }
 
     // 8. 清理空白 + 兼容旧 handler.replace 删行
@@ -613,6 +761,45 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     return lines.join('\n')
   }
+
+  private async extractContentRecursive(
+    url: string,
+    rules: NonNullable<NovelSourceRule['content']>['rules'],
+    depth = 0,
+    seen: Set<string> = new Set(),
+  ): Promise<string> {
+    // 防止无限递归（最多 10 页拼接）
+    if (depth >= 10 || seen.has(url)) return ''
+    seen.add(url)
+
+    let html: string
+    try {
+      html = await fetchText(url)
+    }
+    catch {
+      if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)
+      return ''
+    }
+    if (!html) {
+      if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)
+      return ''
+    }
+
+    let text = this.extractPageText(html, rules)
+
+    // 7. 章内分页拼接（"下一页"链接递归）
+    if (rules.pagination && text) {
+      const root = parse(html)
+      const nextUrl = this.resolveContentNextUrl(root, rules.pagination.selector, url)
+      if (nextUrl && !this.isContentLastPage(root, rules.pagination.selector, nextUrl)) {
+        const nextContent = await this.extractContentRecursive(nextUrl, rules, depth + 1, seen)
+        if (nextContent) text += `\n${nextContent}`
+      }
+    }
+
+    return text
+  }
+
 
   /** 找章内"下一页"链接：从后往前跳过"上一页/上一章"，href 非空且不等于当前页 */
   private resolveContentNextUrl(root: HTMLElement, selector: string, currentUrl: string): string {

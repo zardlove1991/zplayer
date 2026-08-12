@@ -36,6 +36,8 @@ const rule: NovelSourceRule = {
   catalogs: {
     rules: {
       wrapContainer: { selector: '.book_list2 a' },
+      // 目录分页 index_N.html（杰奇 CMS）：第 1 页详情内联，2..N 页 /cid/bid/index_N.html
+      pagination: { selector: '.pagination' },
       infomation: {
         bookName: { selector: 'meta[property="og:novel:book_name"]' },
         author: { selector: 'meta[property="og:novel:author"]' },
@@ -51,6 +53,15 @@ const rule: NovelSourceRule = {
     rules: {
       wrapContainer: { selector: 'article.font_max' },
       lineBreak: 'br',
+      // 章内分页：长章拆成 base.html / base_2.html ... base_M.html，正文带「第(N/M)页」标记；
+      // subPageUrl 让阅读器能 1/3 页渲染 + 滚到底懒加载下一页（getChapterPage）
+      subPageUrl: '{base}_{page}.html',
+      // 总页数取自正文「第(1/3)页」分母（括号可有可无）
+      pageCountPattern: '第\\s*\\(?\\s*\\d+\\s*/\\s*(\\d+)\\s*\\)?\\s*页',
+      // 页内「下一章」链接(id^=next)在中间页指向下一页、末页指向下一章 → 整章递归拼接兜底
+      pagination: { selector: 'a[id^="next"]' },
+      // 剥掉正文里的「第(N/M)页」分页标记
+      filterTxt: '第\\s*\\(\\d+/\\d+\\)\\s*页',
     },
   },
   rank: {
