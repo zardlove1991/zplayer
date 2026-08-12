@@ -74,10 +74,12 @@ export async function getWebDAVText(
   config: WebDAVConfig,
   filename: string,
 ): Promise<string | null> {
+  const fullUrl = buildWebDAVUrl(config, filename)
+  console.log('[webdav] getWebDAVText', { filename, fullUrl, hasAuth: !!config.username })
   let result
   try {
     result = await uniRequestRaw({
-      url: proxyUrl(buildWebDAVUrl(config, filename)),
+      url: proxyUrl(fullUrl),
       method: 'GET',
       headers: { Authorization: basicAuth(config) },
       timeout: 15000,
@@ -87,6 +89,7 @@ export async function getWebDAVText(
     throw new Error(`下载请求失败：${(err as Error).message}`)
   }
 
+  console.log('[webdav] response', { statusCode: result.statusCode, url: fullUrl })
   if (result.statusCode === 200) return typeof result.data === 'string' ? result.data : JSON.stringify(result.data)
   if (result.statusCode === 404) return null
   if (result.statusCode === 401) throw new Error('账号或密码错误')

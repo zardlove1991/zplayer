@@ -1220,6 +1220,7 @@ onUnload(() => {
           <wd-icon name="list" size="18px" :color="currentTheme.menuText" />
           <text :style="{ color: currentTheme.menuText }">目录</text>
         </view>
+        <!-- #ifdef APP-PLUS -->
         <view class="bottom-btn" @tap="onCacheCurrentChapter">
           <wd-icon
             :name="isCurrentChapterCached ? 'check' : 'download'"
@@ -1230,6 +1231,7 @@ onUnload(() => {
             {{ isCurrentChapterCached ? '已缓存' : '缓存' }}
           </text>
         </view>
+        <!-- #endif -->
         <view class="bottom-btn" @tap="openSettings">
           <text class="settings-icon" :style="{ color: currentTheme.menuText }">Aa</text>
           <text :style="{ color: currentTheme.menuText }">设置</text>

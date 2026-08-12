@@ -146,6 +146,7 @@ async function onDownload() {
       <view v-if="showAddBtn" class="song-action-btn" @tap.stop="showPicker = true">
         <wd-icon name="add" size="18px" color="var(--zy-text-dim)" />
       </view>
+      <!-- #ifdef APP-PLUS -->
       <view v-if="!song.isCollection" class="song-action-btn" @tap.stop="onDownload">
         <wd-icon
           :name="isDownloaded ? 'check' : 'download'"
@@ -153,6 +154,7 @@ async function onDownload() {
           :color="isDownloaded ? 'var(--zy-accent)' : 'var(--zy-text-dim)'"
         />
       </view>
+      <!-- #endif -->
       <view v-if="removable" class="song-action-btn" @tap.stop="emit('remove', song)">
         <wd-icon name="delete" size="18px" color="var(--zy-text-dim)" />
       </view>

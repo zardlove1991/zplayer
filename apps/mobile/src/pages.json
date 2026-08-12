@@ -118,21 +118,22 @@
             "navigationStyle": "custom"
           }
         },
-        {
-          "path": "ai-chat/index",
-          "type": "page",
-          "layout": "default",
-          "style": {
-            "navigationBarTitleText": "AI 助手",
-            "navigationStyle": "custom"
-          }
-        },
+        // #endif
         {
           "path": "aggregate-plugin/index",
           "type": "page",
           "layout": "default",
           "style": {
             "navigationBarTitleText": "聚合插件",
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "ai-chat/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationBarTitleText": "AI 助手",
             "navigationStyle": "custom"
           }
         },
