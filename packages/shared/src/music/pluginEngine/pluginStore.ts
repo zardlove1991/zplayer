@@ -60,6 +60,9 @@ function estimateStorageUsage(plugins: StoredPlugin[]): number {
 export const useMusicPluginStore = defineStore('musicPlugin', {
   state: () => ({
     plugins: [] as StoredPlugin[],
+    /** 用户启用的内置硬编码音乐适配器 key（netease/kuwo 等，持久化）。
+     *  空壳模式下由聚合插件 musicBuiltins 写入，factory 按 key 注册对应适配器。 */
+    enabledBuiltinKeys: [] as string[],
   }),
 
   getters: {
@@ -198,6 +201,55 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
       if (plugin) {
         plugin.userVariables = { ...variables }
       }
+    },
+
+    /** 启用内置硬编码音乐适配器（幂等） */
+    enableBuiltinKey(key: string): void {
+      if (!this.enabledBuiltinKeys.includes(key)) {
+        this.enabledBuiltinKeys.push(key)
+        try {
+          resetFactory()
+        } catch {
+          // factory 未初始化时跳过
+        }
+      }
+    },
+
+    /** 停用内置硬编码音乐适配器 */
+    removeBuiltinKey(key: string): void {
+      const idx = this.enabledBuiltinKeys.indexOf(key)
+      if (idx > -1) {
+        this.enabledBuiltinKeys.splice(idx, 1)
+        try {
+          resetFactory()
+        } catch {
+          // factory 未初始化时跳过
+        }
+      }
+    },
+
+    /** 内置硬编码音乐适配器是否已启用 */
+    hasBuiltinKey(key: string): boolean {
+      return this.enabledBuiltinKeys.includes(key)
+    },
+
+    /** 一次性批量启用（聚合插件导入用，避免逐个触发 resetFactory） */
+    enableBuiltinKeys(keys: string[]): number {
+      let added = 0
+      for (const key of keys) {
+        if (!this.enabledBuiltinKeys.includes(key)) {
+          this.enabledBuiltinKeys.push(key)
+          added++
+        }
+      }
+      if (added > 0) {
+        try {
+          resetFactory()
+        } catch {
+          // factory 未初始化时跳过
+        }
+      }
+      return added
     },
 
     /**

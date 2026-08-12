@@ -4,6 +4,7 @@ import {
   getHotArtists,
   getArtistHotSongs,
   getMusicAdapter,
+  getAllMusicPlatforms,
 } from '@zplayer/shared/music'
 import type { MusicSong, MusicPlaylist, MusicArtist } from '@zplayer/shared/music'
 
@@ -14,6 +15,21 @@ const OFFICIAL_CHARTS = [
   { bangId: 19723756, name: '飙升榜' },
   { bangId: 2250011882, name: '说唱榜' },
 ]
+
+/** 首页/详情需要的能力点（IMusicAdapter 可选方法） */
+type HomeCapability = 'getHotPlaylists' | 'getHotSongs' | 'getHotArtists' | 'getPlaylistSongs' | 'getArtistHotSongs'
+
+/**
+ * 解析首页 tab 的数据源：优先 netease（数据最全、榜单/歌手能力完整）。
+ * netease 未注册（空壳模式，仅剩聚合插件安装的 MusicFree 插件）时，回退到
+ * 第一个具备该能力的已注册源，避免首页硬编码 netease 导致整页空。
+ */
+function resolveMusicSource(cap: HomeCapability): string {
+  const sources = getAllMusicPlatforms().map(p => p.source)
+  if (sources.includes('netease')) return 'netease'
+  const fallback = sources.find(s => typeof (getMusicAdapter(s) as any)?.[cap] === 'function')
+  return fallback ?? 'netease'
+}
 
 export interface TabData {
   playlists?: MusicPlaylist[]
@@ -30,16 +46,17 @@ export function useMusicBrowse() {
   async function loadTabContent(tab: 'recommend' | 'charts' | 'artists'): Promise<TabData> {
     if (tab === 'recommend') {
       const [playlists, songs] = await Promise.all([
-        getHotPlaylists('netease', 12),
-        getHotSongs('netease', 20),
+        getHotPlaylists(resolveMusicSource('getHotPlaylists'), 12),
+        getHotSongs(resolveMusicSource('getHotSongs'), 20),
       ])
       return { playlists, songs }
     }
     if (tab === 'charts') {
+      const src = resolveMusicSource('getHotSongs')
       const results = await Promise.all(
         OFFICIAL_CHARTS.map(async (c) => {
           // bangId 字段名保留但实际是 netease playlist id（见 OFFICIAL_CHARTS 注释）
-          const songs = await getHotSongs('netease', 3, c.bangId)
+          const songs = await getHotSongs(src, 3, c.bangId)
           return { bangId: c.bangId, name: c.name, songs }
         }),
       )
@@ -50,7 +67,7 @@ export function useMusicBrowse() {
     }
     if (tab === 'artists') {
       // 全部 tab：跨 4 分类并发 + dedupe
-      const artists = await getHotArtists('netease', 30)
+      const artists = await getHotArtists(resolveMusicSource('getHotArtists'), 30)
       return { artists }
     }
     return {}
@@ -58,7 +75,7 @@ export function useMusicBrowse() {
 
   /** 加载榜单详情（top 50）。bangId 实际为 netease playlist id */
   async function loadChartDetail(bangId: number): Promise<MusicSong[]> {
-    return getHotSongs('netease', 50, bangId)
+    return getHotSongs(resolveMusicSource('getHotSongs'), 50, bangId)
   }
 
   /**
@@ -66,15 +83,15 @@ export function useMusicBrowse() {
    * categoryCode 不传 = 全部（混拉、不翻页）；传 = 单分类（可翻页，从 offset 开始）。
    */
   async function loadArtists(categoryCode: number | undefined, offset = 0): Promise<MusicArtist[]> {
-    return getHotArtists('netease', 30, categoryCode, offset)
+    return getHotArtists(resolveMusicSource('getHotArtists'), 30, categoryCode, offset)
   }
 
   /** 加载歌单详情。netease 走 getPlaylistSongs，kuwo 也走同名方法（同一 IMusicAdapter 接口） */
   async function loadPlaylistDetail(id: string): Promise<MusicSong[]> {
-    const netease = getMusicAdapter('netease')
-    if (netease?.getPlaylistSongs) {
+    const adapter = getMusicAdapter(resolveMusicSource('getPlaylistSongs'))
+    if (adapter?.getPlaylistSongs) {
       try {
-        return await netease.getPlaylistSongs(id, 100)
+        return await adapter.getPlaylistSongs(id, 100)
       }
       catch {
         return []
@@ -85,7 +102,7 @@ export function useMusicBrowse() {
 
   /** 加载歌手详情。name 可选：传给 adapter 后端可走搜索端点绕过 weapi 鉴权 */
   async function loadArtistDetail(id: string, name?: string): Promise<MusicSong[]> {
-    return getArtistHotSongs(id, 'netease', 30, name)
+    return getArtistHotSongs(id, resolveMusicSource('getArtistHotSongs'), 30, name)
   }
 
   return {

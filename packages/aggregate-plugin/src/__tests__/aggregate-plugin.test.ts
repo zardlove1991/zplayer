@@ -7,8 +7,13 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { setActivePinia, createPinia } from 'pinia'
 import { mountPluginSync } from '../../../shared/src/music/pluginEngine/sandbox'
 import { setPlatformHttp, type HttpClient } from '../../../shared/src/core'
+import { BUILTIN_MUSIC_SOURCES } from '../../../shared/src/music/adapters/types'
+import { applyAggregatePlugin } from '../../../shared/src/aggregate-plugin'
+import { getAllMusicPlatforms } from '../../../shared/src/music'
+import { useMusicPluginStore } from '../../../shared/src/music'
 import manifest from '../index'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -29,7 +34,7 @@ beforeAll(() => {
 })
 
 describe('aggregate-plugin manifest', () => {
-  it('platform 为 zplayer-aggregate 且包含四类 sources', () => {
+  it('platform 为 zplayer-aggregate 且包含四类 sources + 两类 builtins', () => {
     expect(manifest.platform).toBe('zplayer-aggregate')
     expect(manifest.id).toBe('zplayer-aggregate')
     expect(Array.isArray(manifest.sources.novel)).toBe(true)
@@ -39,14 +44,38 @@ describe('aggregate-plugin manifest', () => {
     expect(manifest.sources.comicBuiltins.map(b => b.key)).toContain('copymanga')
     expect(Array.isArray(manifest.sources.video)).toBe(true)
     expect(Array.isArray(manifest.sources.music)).toBe(true)
+    expect(Array.isArray(manifest.sources.musicBuiltins)).toBe(true)
+    // musicBuiltins 覆盖全部内置音乐源（netease/kuwo 等，App 端按 key 启用）
+    expect(manifest.sources.musicBuiltins.length).toBe(BUILTIN_MUSIC_SOURCES.length)
+    for (const s of BUILTIN_MUSIC_SOURCES) {
+      expect(manifest.sources.musicBuiltins.map(b => b.key)).toContain(s)
+    }
   })
 
-  it('内置源数量与各分类现状一致（novel 13 / comic 1 / video ≥1 / music ≥2）', () => {
+  it('内置源数量与各分类现状一致（novel 13 / comic 1 / video ≥1 / music ≥2 + builtins）', () => {
     expect(manifest.sources.novel.length).toBeGreaterThanOrEqual(13)
     expect(manifest.sources.comic.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.comicBuiltins.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.video.length).toBeGreaterThanOrEqual(1)
     expect(manifest.sources.music.length).toBeGreaterThanOrEqual(2)
+    expect(manifest.sources.musicBuiltins.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('applyAggregatePlugin：musicBuiltins 启用后 netease 等内置音乐适配器注册', async () => {
+    setActivePinia(createPinia())
+
+    const result = await applyAggregatePlugin(manifest)
+
+    // musicBuiltins 全部启用
+    const store = useMusicPluginStore()
+    expect(store.enabledBuiltinKeys.sort()).toEqual([...BUILTIN_MUSIC_SOURCES].sort())
+    // 内置音乐适配器（netease 等）+ 内嵌 MusicFree 插件（千千/QQ）都注册
+    const platforms = getAllMusicPlatforms().map(p => p.source)
+    expect(platforms).toContain('netease')
+    expect(platforms).toContain('kuwo')
+    expect(platforms).toContain('qianqian-aggregate')
+    expect(platforms).toContain('qq-aggregate')
+    expect(result.added.music).toBeGreaterThanOrEqual(7) // 7 builtins + 2 plugins
   })
 
   it('规则源全部 JSON 可序列化（无函数）', () => {
@@ -86,5 +115,6 @@ describe('aggregate-plugin manifest', () => {
     expect(raw.sources.comicBuiltins).toEqual(manifest.sources.comicBuiltins)
     expect(raw.sources.video).toHaveLength(manifest.sources.video.length)
     expect(raw.sources.music).toHaveLength(manifest.sources.music.length)
+    expect(raw.sources.musicBuiltins).toEqual(manifest.sources.musicBuiltins)
   })
 })

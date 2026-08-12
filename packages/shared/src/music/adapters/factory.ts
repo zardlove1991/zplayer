@@ -11,41 +11,72 @@ import { useMusicPluginStore } from '../pluginEngine/pluginStore'
 
 const adapters: Map<string, IMusicAdapter> = new Map()
 let initialized = false
-let builtinRegistered = false // 新增：追踪内置 adapter 是否已注册
-// O(1) 查找用 Set，避免 resetFactory() 热路径上的 O(n*m) 线性扫描
-const builtinSourceSet = new Set<string>(__INCLUDE_DEFAULT_SOURCES__ ? BUILTIN_MUSIC_SOURCES : [])
+/** 当前已注册的内置硬编码适配器 key（按 enabledBuiltinKeys / __INCLUDE_DEFAULT_SOURCES__ 同步）。 */
+const _builtinKeys = new Set<string>()
 
 function register(adapter: IMusicAdapter) {
   adapters.set(adapter.source, adapter)
 }
 
-// lazy 注册：避免模块加载时 top-level new adapter（ESM import 链中 factory 加载早于
-// main.ts 的 setPlatformHttp 模块代码，top-level new 会调 useHttpClient → 此时 _impl
-// 仍 null → 抛"PlatformHttp 未注入"。首次访问时注册，此时 setPlatformHttp 已执行）。
-function registerAll() {
-  if (initialized) return
-  initialized = true
-  registerBuiltInAndPlugins()
+/** 按 key 创建内置适配器实例（PlatformHttp 未注入等异常时返回 null，下次访问重试）。 */
+function createBuiltinAdapter(key: string): IMusicAdapter | null {
+  try {
+    switch (key) {
+      case 'netease': return new NeteaseAdapter()
+      case 'kuwo': return new KuwoAdapter()
+      case 'kugou': return new KugouAdapter()
+      case 'qq': return new QqAdapter()
+      case 'migu': return new MiguAdapter()
+      case 'bilibili': return new BilibiliAdapter()
+      case 'qianqian': return new QianqianAdapter()
+      default: return null
+    }
+  } catch {
+    return null
+  }
 }
 
-function registerBuiltInAndPlugins() {
-  // 内置 adapter：只注册一次（builtinRegistered 防止重复 new）
-  if (!builtinRegistered) {
-    builtinRegistered = true
-    // 空壳模式（默认）：不注册任何内置音乐源，音乐源全部由聚合插件/用户插件导入
-    if (__INCLUDE_DEFAULT_SOURCES__) {
-      register(new KuwoAdapter())
-      register(new NeteaseAdapter())
-      register(new KugouAdapter())
-      register(new QqAdapter())
-      register(new MiguAdapter())
-      register(new BilibiliAdapter())
-      register(new QianqianAdapter())
+/**
+ * 按启用状态同步注册/注销内置硬编码音乐适配器：
+ * - __INCLUDE_DEFAULT_SOURCES__=true（H5 开发 / 桌面默认源）：全部注册
+ * - 空壳模式（默认 false）：按 pluginStore.enabledBuiltinKeys（聚合插件 musicBuiltins 写入）注册
+ * 每次注册表访问时调用，启用/停用即时生效。
+ */
+function syncBuiltinAdapters(): void {
+  let enabledKeys: string[] = []
+  try {
+    enabledKeys = useMusicPluginStore().enabledBuiltinKeys
+  }
+  catch {
+    // Pinia not ready (pure Node test env) - skip
+    enabledKeys = []
+  }
+  const enabled = new Set<string>(enabledKeys)
+  if (__INCLUDE_DEFAULT_SOURCES__) {
+    for (const s of BUILTIN_MUSIC_SOURCES) enabled.add(s)
+  }
+
+  // 注销已停用（或不再内置）的适配器
+  for (const key of _builtinKeys) {
+    if (!enabled.has(key)) {
+      adapters.delete(key)
+      _builtinKeys.delete(key)
     }
   }
 
-  // 插件-based adapter（从 pluginStore 读取已安装并启用的插件）
-  // 内置 adapter 优先，同名 source 的插件不覆盖（用户可禁用内置后手动启用插件）
+  // 注册新启用（幂等；已存在的 key 不覆盖，避免与插件源冲突）
+  for (const key of enabled) {
+    if (_builtinKeys.has(key) || adapters.has(key)) continue
+    const adapter = createBuiltinAdapter(key)
+    if (adapter) {
+      register(adapter)
+      _builtinKeys.add(key)
+    }
+  }
+}
+
+/** 插件-based adapter（从 pluginStore 读取已安装并启用的插件）。 */
+function syncPluginAdapters(): void {
   try {
     const pluginStore = useMusicPluginStore()
     const pluginAdapters = pluginStore.getAllAdapters()
@@ -54,36 +85,47 @@ function registerBuiltInAndPlugins() {
         register(adapter)
       }
     }
-  } catch {
+  }
+  catch {
     // pluginStore 未初始化时跳过（Pinia 未安装等）
   }
 }
 
+// lazy 注册：避免模块加载时 top-level new adapter（ESM import 链中 factory 加载早于
+// main.ts 的 setPlatformHttp 模块代码，top-level new 会调 useHttpClient → 此时 _impl
+// 仍 null → 抛"PlatformHttp 未注入"。首次访问时注册，此时 setPlatformHttp 已执行）。
+function registerAll() {
+  if (initialized) return
+  initialized = true
+  syncBuiltinAdapters()
+  syncPluginAdapters()
+}
+
+/** 每次注册表访问时同步：lazy 首注册 + 内置源启用/停用即时生效。 */
+function ensureSources() {
+  registerAll()
+  syncBuiltinAdapters()
+}
+
 /**
  * 重置 factory 并重新注册所有 adapter。
- * 当插件安装/卸载/启用/禁用时调用，确保新插件立即可用。
- *
- * 优化：内置 adapter 只在首次注册时创建实例，后续重注册跳过。
+ * 当插件安装/卸载/启用/禁用 / 内置源启用时调用，确保新源立即可用。
  */
 export function resetFactory() {
-  // 只清空插件 adapter，保留内置 adapter
-  for (const [source, adapter] of adapters.entries()) {
-    if (!builtinSourceSet.has(source)) {
-      adapters.delete(source)
-    }
-  }
-  // 重置 initialized 标志，触发重新注册插件
+  // 清空全部 adapter（内置按当前启用集重建，插件重建）
+  for (const key of [...adapters.keys()]) adapters.delete(key)
+  _builtinKeys.clear()
   initialized = false
   registerAll()
 }
 
 export function getMusicAdapter(source: string): IMusicAdapter | undefined {
-  registerAll()
+  ensureSources()
   return adapters.get(source)
 }
 
 export function getAllMusicPlatforms(): MusicPlatform[] {
-  registerAll()
+  ensureSources()
   return Array.from(adapters.values()).map(a => ({
     source: a.source,
     name: a.getDisplayName(),
@@ -91,7 +133,7 @@ export function getAllMusicPlatforms(): MusicPlatform[] {
 }
 
 export async function getHotSongs(source: string, limit = 30, bangId?: number) {
-  registerAll()
+  ensureSources()
   const adapter = adapters.get(source)
   if (!adapter) return []
   if ('getHotSongs' in adapter && typeof (adapter as any).getHotSongs === 'function') {
@@ -103,7 +145,7 @@ export async function getHotSongs(source: string, limit = 30, bangId?: number) {
 
 
 export async function getTopLists(source = 'netease'): Promise<import('./types').MusicPlaylist[]> {
-  registerAll()
+  ensureSources()
   const ad = adapters.get(source)
   if (!ad?.getTopLists) return []
   try { return await ad.getTopLists() }
@@ -111,7 +153,7 @@ export async function getTopLists(source = 'netease'): Promise<import('./types')
 }
 
 export async function getAlbumSongs(source: string, id: string, limit = 100): Promise<MusicSong[]> {
-  registerAll()
+  ensureSources()
   const ad = adapters.get(source)
   if (!ad?.getAlbumSongs) return []
   try { return await ad.getAlbumSongs(id, limit) }
@@ -119,7 +161,7 @@ export async function getAlbumSongs(source: string, id: string, limit = 100): Pr
 }
 
 export async function getHotPlaylists(source = 'netease', limit = 12) {
-  registerAll()
+  ensureSources()
   const ad = adapters.get(source)
   if (!ad?.getHotPlaylists) return []
   try { return await ad.getHotPlaylists(limit) }
@@ -127,7 +169,7 @@ export async function getHotPlaylists(source = 'netease', limit = 12) {
 }
 
 export async function getHotArtists(source = 'netease', limit = 30, categoryCode?: number, offset = 0) {
-  registerAll()
+  ensureSources()
   const ad = adapters.get(source)
   if (!ad?.getHotArtists) return []
   try { return await ad.getHotArtists(limit, categoryCode, offset) }
@@ -135,7 +177,7 @@ export async function getHotArtists(source = 'netease', limit = 30, categoryCode
 }
 
 export async function getArtistHotSongs(id: string, source = 'netease', limit = 30, name?: string) {
-  registerAll()
+  ensureSources()
   const ad = adapters.get(source)
   if (!ad?.getArtistHotSongs) return []
   try { return await ad.getArtistHotSongs(id, limit, name) }
@@ -143,7 +185,7 @@ export async function getArtistHotSongs(id: string, source = 'netease', limit = 
 }
 
 export async function getArtistSongs(id: string, source = 'netease', name?: string, offset = 0, limit = 50): Promise<ArtistSongPage | undefined> {
-  registerAll()
+  ensureSources()
   const ad = adapters.get(source)
   if (!ad?.getArtistSongs) return undefined
   try { return await ad.getArtistSongs(id, name, offset, limit) }
@@ -157,7 +199,7 @@ export async function getArtistSongs(id: string, source = 'netease', name?: stri
  * 不支持 searchPage 的源回退到 search() 单页（始终 isEnd=true）。
  */
 export async function crossSourceSearchPage(keyword: string, page: number): Promise<SearchResult> {
-  registerAll()
+  ensureSources()
   const platforms = Array.from(adapters.values())
   if (!page || page < 1) page = 1
 

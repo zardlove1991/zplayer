@@ -90,4 +90,33 @@ describe('useComic getComicHome', () => {
     expect(home.weeklyFree).toHaveLength(1)
     expect(home.weeklyFree[0].bookId).toBe('shilaimushengnv')
   })
+
+  it('默认 copymanga 接口挂掉 → 回退 rela 镜像出数据（不再空页）', async () => {
+    setActivePinia(createPinia())
+    // 隔离模块状态：让 factory 用「copymanga 挂掉、rela 正常」的新 mock 重新注册适配器，
+    // 否则适配器在首个 beforeEach 就已构造（this.http 固定），覆盖 setPlatformHttp 不生效。
+    vi.resetModules()
+    const { setPlatformHttp: resetHttp } = await import('@zplayer/shared/core')
+    const { getComicHome: resetGetComicHome } = await import('../composables/useComic')
+
+    const failingHttp: HttpClient = {
+      get: vi.fn((url: string) => {
+        if (url.includes('2024manga.com')) return Promise.reject(new Error('copymanga API down'))
+        if (url.includes('/api/v3/h5/homeIndex')) return Promise.resolve(homeFixture)
+        return Promise.resolve({ code: 200, results: {} })
+      }) as HttpClient['get'],
+      post: vi.fn(),
+      request: vi.fn(),
+    }
+    resetHttp({
+      client: failingHttp,
+      proxyUrl: (u: string) => u,
+      proxyResourceUrl: (u: string) => u,
+    })
+
+    const home = await resetGetComicHome()
+    // copymanga 抛错被跳过，rela 镜像返回首页数据
+    expect(home.weeklyFree).toHaveLength(1)
+    expect(home.weeklyFree[0].bookId).toBe('shilaimushengnv')
+  })
 })

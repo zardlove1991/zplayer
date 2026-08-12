@@ -30,6 +30,8 @@ export interface AggregatePluginManifest {
     comicBuiltins?: Array<{ key: string; name?: string }>
     video?: unknown[]
     music?: Array<{ platform: string; name?: string; version?: string; code: string }>
+    /** 内置硬编码音乐适配器开关（netease / kuwo 等，按 key 启用） */
+    musicBuiltins?: Array<{ key: string; name?: string }>
   }
 }
 
@@ -78,7 +80,7 @@ export function parseAggregatePlugin(code: string, path: string): AggregatePlugi
  * - novel/comic：importRules（按 origin 去重）
  * - comicBuiltins：内置硬编码漫画适配器开关逐个 enableBuiltinKey（幂等）
  * - video：importSites（按 id 去重）
- * - music：逐个 installPlugin（按 hash/platform 去重，失败跳过）
+ * - music：内嵌 MusicFree 插件逐个 installPlugin（按 hash/platform 去重，失败跳过）+ musicBuiltins 内置音乐适配器开关批量 enableBuiltinKeys
  */
 export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promise<AggregatePluginLoadResult> {
   const novelStore = useNovelSourceStore()
@@ -91,6 +93,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   const comicBuiltinSources = Array.isArray(raw.sources?.comicBuiltins) ? raw.sources.comicBuiltins : []
   const videoSources = Array.isArray(raw.sources?.video) ? raw.sources.video : []
   const musicSources = Array.isArray(raw.sources?.music) ? raw.sources.music : []
+  const musicBuiltinSources = Array.isArray(raw.sources?.musicBuiltins) ? raw.sources.musicBuiltins : []
 
   const result: AggregatePluginLoadResult = {
     manifest: { id: raw.id ?? '', name: raw.name ?? '聚合插件', version: raw.version ?? '' },
@@ -98,7 +101,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
       novel: novelSources.length,
       comic: comicSources.length + comicBuiltinSources.length,
       video: videoSources.length,
-      music: musicSources.length,
+      music: musicSources.length + musicBuiltinSources.length,
     },
     added: emptyStats(),
     skipped: emptyStats(),
@@ -150,6 +153,17 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
     console.warn('[aggregate-plugin] video import failed:', e)
   }
 
+  // 内置硬编码音乐适配器开关（netease / kuwo 等，按 key 幂等批量启用）
+  let musicBuiltinsAdded = 0
+  try {
+    musicBuiltinsAdded = musicStore.enableBuiltinKeys(
+      musicBuiltinSources.map(s => s?.key).filter(Boolean) as string[],
+    )
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] music builtins enable failed:', e)
+  }
+
   // 内嵌音乐插件（MusicFree 兼容），逐个安装，单个失败不阻塞整体。
   // 已安装同 platform 插件时：hash 相同视为已存在（跳过），hash 不同则卸载旧版再安装（支持聚合插件升级）。
   // 注意：不能用 mountPluginSync().hash 比对——mountPluginSync 返回 hash=''（占位）。
@@ -177,6 +191,9 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
       console.warn(`[aggregate-plugin] music plugin ${item.platform} install skipped:`, e)
     }
   }
+
+  result.added.music += musicBuiltinsAdded
+  result.skipped.music = Math.max(0, musicSources.length + musicBuiltinSources.length - result.added.music)
 
   return result
 }

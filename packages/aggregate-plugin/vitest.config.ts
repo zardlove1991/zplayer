@@ -11,5 +11,10 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     passWithNoTests: true,
+    setupFiles: ['./test-setup.ts'],
+  },
+  define: {
+    // 空壳模式：内置源全部由聚合插件提供（applyAggregatePlugin 测试需要）
+    __INCLUDE_DEFAULT_SOURCES__: 'false',
   },
 })

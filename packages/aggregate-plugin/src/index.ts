@@ -50,6 +50,28 @@ export interface AggregateMusicSource {
   code: string
 }
 
+/** 内置硬编码音乐适配器开关（netease/kuwo 等，非 MusicFree 插件，App 端按 key 启用） */
+export interface MusicBuiltinSource {
+  key: string
+  name: string
+}
+
+/**
+ * 内置硬编码音乐适配器（netease / kuwo / kugou / qq / migu / bilibili / qianqian）。
+ * 与 MusicFree 插件不同：这些是 TS 硬编码适配器，具备 getHotSongs/getHotArtists 等
+ * 首页完整能力，无法用插件 API 描述，故以「开关描述符」形式随聚合插件分发，
+ * App 端 enableBuiltinKey 后注册（与 comicBuiltins 同模式）。
+ */
+export const musicBuiltins: MusicBuiltinSource[] = [
+  { key: 'netease', name: '网易云音乐' },
+  { key: 'kuwo', name: '酷我音乐' },
+  { key: 'kugou', name: '酷狗音乐' },
+  { key: 'qq', name: 'QQ音乐' },
+  { key: 'migu', name: '咪咕音乐' },
+  { key: 'bilibili', name: 'B站音乐' },
+  { key: 'qianqian', name: '千千音乐' },
+]
+
 /** 聚合插件清单 */
 export interface AggregatePluginManifest {
   /** 固定标识，App 端 loader 只认这个 */
@@ -69,6 +91,8 @@ export interface AggregatePluginManifest {
     video: Site[]
     /** M2：内嵌音乐插件 */
     music: AggregateMusicSource[]
+    /** 内置硬编码音乐适配器开关（netease / kuwo 等，App 端按 key 启用） */
+    musicBuiltins: MusicBuiltinSource[]
   }
 }
 
@@ -84,6 +108,7 @@ const manifest: AggregatePluginManifest = {
     comicBuiltins,
     video: defaultSitesData as Site[],
     music: musicPlugins,
+    musicBuiltins,
   },
 }
 

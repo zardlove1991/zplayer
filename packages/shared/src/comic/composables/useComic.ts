@@ -97,17 +97,27 @@ export async function getComicRanking(page = 1, site?: string): Promise<ComicLis
 
 export async function getComicHome(site?: string): Promise<ComicHomeResult> {
   const empty: ComicHomeResult = { weeklyFree: [], weeklyUpdates: [] }
-  // 优先当前选中源；该源无首页能力（如规则源未配 home）时回退到任一有首页能力的源
-  let adapter = getComicAdapter(resolveComicSite(site))
-  if (!adapter?.getHome) {
-    adapter = getHomeComicAdapters()[0]
+  // 候选源：解析出的当前源优先（有首页能力时），其余有首页能力的源依次兜底。
+  // 当前源接口报错/返回空时换下一个，避免「默认源挂掉就整页空」——例如默认 copymanga
+  // 接口不可用时，自动落到 zymk / rela 镜像继续出数据。
+  const homeAdapters = getHomeComicAdapters()
+  const primary = getComicAdapter(resolveComicSite(site))
+  const candidates = [
+    ...(primary?.getHome ? [primary] : []),
+    ...homeAdapters.filter(a => a.key !== primary?.key),
+  ]
+  const seen = new Set<string>()
+  for (const adapter of candidates) {
+    if (seen.has(adapter.key)) continue
+    seen.add(adapter.key)
+    if (!adapter.getHome) continue
+    try {
+      const home = await adapter.getHome()
+      if (home.weeklyFree.length || home.weeklyUpdates.length) return home
+    }
+    catch (e: any) {
+      console.warn(`[comic] home failed (${adapter.key}):`, e)
+    }
   }
-  if (!adapter?.getHome) return empty
-  try {
-    return await adapter.getHome()
-  }
-  catch (e: any) {
-    console.warn(`[comic] home failed (${adapter.key}):`, e)
-    return empty
-  }
+  return empty
 }
