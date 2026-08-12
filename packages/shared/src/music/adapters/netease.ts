@@ -17,8 +17,25 @@ const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
 const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
 const ALBUM_DETAIL_API = 'https://music.163.com/weapi/v1/album/detail'
 
-/** NetEase 歌手分类：华语 / 欧美 / 日本 / 韩国 */
-const ARTIST_CATEGORIES = [1001, 1002, 1003, 1004]
+/**
+ * NetEase 歌手分类（weapi/artist/list 的 categoryCode 是「性别 × 地区」子类，不是纯地区）：
+ * - 华语：1001 男 / 1002 女 / 1003 组合
+ * - 欧美：2001 男 / 2002 女 / 2003 组合
+ * - 日本：6001 男 / 6002 女 / 6003 组合
+ * - 韩国：7001 男 / 7002 女 / 7003 组合
+ *
+ * 对外契约（IMusicAdapter）categoryCode 保持「地区」语义：1001=华语、1002=欧美、1003=日本、1004=韩国，
+ * 与 migu/kugou 的地区码一致；内部把地区码映射到 3 个子分类并发拉取，
+ * 避免「日本 tab 实际是华语组合」「韩国 tab 实际是欧美男歌手」这类错位。
+ */
+const ARTIST_REGION_SUBCODES: Record<number, number[]> = {
+  1001: [1001, 1002, 1003], // 华语
+  1002: [2001, 2002, 2003], // 欧美
+  1003: [6001, 6002, 6003], // 日本
+  1004: [7001, 7002, 7003], // 韩国
+}
+/** 「全部」= 12 个子分类并发混拉 */
+const ALL_ARTIST_SUBCODES = [1001, 1002, 1003, 2001, 2002, 2003, 6001, 6002, 6003, 7001, 7002, 7003]
 const REFERER = 'http://music.163.com/'
 
 /**
@@ -301,36 +318,40 @@ export class NeteaseAdapter implements IMusicAdapter {
   /**
    * 热门歌手列表（歌手 tab 数据源）。
    *
-   * 双模式：
-   * - categoryCode 不传：跨 4 分类并发 + dedupe 混拉（不翻页，用于「全部」tab），
-   *   解决「单分类头部永远那批人」问题。
-   * - categoryCode 传入：单分类拉取，支持 offset 翻页（用于「华语/欧美/日本/韩国」二级 tab 滚动加载）。
+   * categoryCode 采用「地区」语义：不传 = 全部，1001 = 华语，1002 = 欧美，1003 = 日本，1004 = 韩国。
+   * 每个地区内部映射到 3 个子分类（男 / 女 / 组合）并发拉取 + dedupe，修复两个问题：
+   * - 「日本/韩国」tab 拿到的是华语/欧美子分类（1003/1004 实为华语组合/欧美男歌手）；
+   * - 「全部」漏掉欧美女/组合和全部日韩（旧实现只混拉了 1001~1004）。
    *
-   * 端点：weapi/artist/list，categoryCode 取 ARTIST_CATEGORIES 之一，
-   * initial=-1 不限首字母，total=true 返 total 字段。
+   * offset 翻页按子分类对齐（每个子分类各自跳过 offset 条）；合并采用轮转交织 + 去重，
+   * 保证首屏覆盖到每个子分类，最后截断到 limit。
+   * 端点：weapi/artist/list，initial=-1 不限首字母，total=true 返 total 字段。
    */
   async getHotArtists(limit = 30, categoryCode?: number, offset = 0): Promise<MusicArtist[]> {
-    if (categoryCode === undefined) {
-      // 全部 tab：并发混拉，不翻页
-      const perCategory = Math.ceil(limit / ARTIST_CATEGORIES.length) + 2
-      const lists = await Promise.all(
-        ARTIST_CATEGORIES.map(cat => this.fetchArtistsByCategory(cat, perCategory, 0)),
-      )
-      const seen = new Set<string>()
-      const merged: MusicArtist[] = []
+    // 对外地区码 → 网易云子分类码；未知值原样直传（兼容直接传子分类码的调用方）
+    const subcodes = categoryCode === undefined
+      ? ALL_ARTIST_SUBCODES
+      : (ARTIST_REGION_SUBCODES[categoryCode] ?? [categoryCode])
+    // 并发拉各子分类，跨子分类按 offset 对齐分页，去重后截断到 limit
+    const perCategory = Math.ceil(limit / subcodes.length) + 2
+    const lists = await Promise.all(
+      subcodes.map(cat => this.fetchArtistsByCategory(cat, perCategory, offset)),
+    )
+    // 轮转交织各子分类，保证「全部」/地区 tab 首屏覆盖到每个子分类（男/女/组合），
+    // 避免顺序拼接导致「全部」前 30 条全是华语+欧美、日韩被挤出首屏
+    const seen = new Set<string>()
+    const merged: MusicArtist[] = []
+    const maxLen = Math.max(...lists.map(list => list.length), 0)
+    for (let i = 0; i < maxLen && merged.length < limit; i++) {
       for (const list of lists) {
-        for (const a of list) {
-          if (seen.has(a.id)) continue
-          seen.add(a.id)
-          merged.push(a)
-          if (merged.length >= limit) break
-        }
+        const a = list[i]
+        if (!a || seen.has(a.id)) continue
+        seen.add(a.id)
+        merged.push(a)
         if (merged.length >= limit) break
       }
-      return merged
     }
-    // 单分类 tab：单端点拉取（带 offset，可翻页）
-    return this.fetchArtistsByCategory(categoryCode, limit, offset)
+    return merged
   }
 
   /** 单分类拉取（私有，被 getHotArtists 复用） */

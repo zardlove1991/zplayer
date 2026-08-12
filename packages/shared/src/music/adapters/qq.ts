@@ -24,6 +24,18 @@ function base64Decode(str: string): string {
   return CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(str))
 }
 
+/**
+ * QQ GetSingerList 的 area 是「单一地区」码，公共契约的 1001=华语 在 QQ 端
+ * 拆成内地(1)+港台(2) 两个 area，需要并发拉取后合并。
+ */
+const ARTIST_REGION_AREAS: Record<number, number[]> = {
+  1001: [1, 2], // 华语 = 内地 + 港台
+  1002: [3],    // 欧美
+  1003: [4],    // 日本
+  1004: [5],    // 韩国
+}
+/** 「全部」= QQ 原生 -100，单次请求即可 */
+const ALL_ARTIST_AREAS = [-100]
 export class QqAdapter implements IMusicAdapter {
   readonly source = 'qq'
 
@@ -341,9 +353,40 @@ export class QqAdapter implements IMusicAdapter {
 
   /**
    * QQ 热门歌手：categoryCode 缺省 = 全部，offset = 第几页起点（sin 参数）。
-   * area 映射：1=内地 2=港台 3=欧美 4=日本 5=韩国（与 netease 不同，注意区分）。
+   *
+   * QQ GetSingerList 的 area 是「单一地区」：1=内地 2=港台 3=欧美 4=日本 5=韩国，
+   * 没有「华语」这个合并项，-100 才是「全部」。而公共契约的 1001=华语 同时涵盖
+   * 内地 + 港台，所以 1001 要并发拉两个 area 再轮转合并（与 netease 的处理一致）。
    */
   async getHotArtists(limit = 30, categoryCode?: number, offset = 0): Promise<MusicArtist[]> {
+    // 对外地区码 → QQ area 列表；未知值原样直传（兼容直接传 area 码的调用方）
+    const areas = categoryCode === undefined
+      ? ALL_ARTIST_AREAS
+      : (ARTIST_REGION_AREAS[categoryCode] ?? [categoryCode])
+    // 并发拉各 area，按 offset 对齐分页，去重后截断到 limit
+    const perArea = Math.ceil(limit / areas.length) + 2
+    const lists = await Promise.all(
+      areas.map(area => this.fetchArtistsByArea(area, perArea, offset)),
+    )
+    // 轮转交织各 area，保证「华语」首屏同时覆盖内地与港台，
+    // 避免顺序拼接导致内地把港台挤出首屏
+    const seen = new Set<string>()
+    const merged: MusicArtist[] = []
+    const maxLen = Math.max(...lists.map(list => list.length), 0)
+    for (let i = 0; i < maxLen && merged.length < limit; i++) {
+      for (const list of lists) {
+        const a = list[i]
+        if (!a || seen.has(a.id)) continue
+        seen.add(a.id)
+        merged.push(a)
+        if (merged.length >= limit) break
+      }
+    }
+    return merged
+  }
+
+  /** 单 area 拉取（私有，被 getHotArtists 复用） */
+  private async fetchArtistsByArea(area: number, limit: number, offset: number): Promise<MusicArtist[]> {
     try {
       const data = await this.request<any>(QQ_MUSICU_API, {
         method: 'POST',
@@ -353,7 +396,7 @@ export class QqAdapter implements IMusicAdapter {
             module: 'music.MusicinfoSingerListServer',
             method: 'GetSingerList',
             param: {
-              area: categoryCode ?? -100,
+              area,
               sex: -100,
               genre: -100,
               index: -1,
