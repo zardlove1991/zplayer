@@ -10,6 +10,7 @@
 import { getAllNovelAdapters } from '../adapters/factory'
 import { fetchText } from '../adapters/utils'
 import { useNovelSourceHealthStore } from '../stores/novel-source-health'
+import { isNovelHealthStale } from '../utils/novel-health'
 import type { NovelSourceHealth, NovelHealthStatus, NovelCapabilityStatus } from '../types/novel-health'
 import type { INovelAdapter } from '../adapters/types'
 
@@ -28,6 +29,7 @@ export function useNovelSourceHealth() {
     const capabilities: Record<string, NovelCapabilityStatus> = {}
     const errors: string[] = []
     let searchResultCount: number | undefined
+    let connectOk = false
 
     // 能力 1: connect — fetch origin（所有适配器都测）
     try {
@@ -37,22 +39,30 @@ export function useNovelSourceHealth() {
         await fetchText(origin, { timeout: 8000, retries: 0 })
       }
       capabilities.connect = 'ok'
+      connectOk = true
     }
     catch (err) {
       capabilities.connect = 'fail'
       errors.push(`connect: ${(err as Error).message}`)
     }
 
-    // 能力 2: search — 仅声明了 search 能力的适配器才测
+    // 能力 2: search — 仅声明了 search 能力的适配器才测。
+    // 连通已失败时不再发搜索请求，避免对不可达源重复打 /search.php
     if (adapter.capabilities.search && adapter.search) {
-      try {
-        const results = await adapter.search(SEARCH_KEYWORD)
-        searchResultCount = results.length
-        capabilities.search = 'ok'
-      }
-      catch (err) {
+      if (!connectOk) {
         capabilities.search = 'fail'
-        errors.push(`search: ${(err as Error).message}`)
+        errors.push('search: 跳过（连通失败）')
+      }
+      else {
+        try {
+          const results = await adapter.search(SEARCH_KEYWORD)
+          searchResultCount = results.length
+          capabilities.search = 'ok'
+        }
+        catch (err) {
+          capabilities.search = 'fail'
+          errors.push(`search: ${(err as Error).message}`)
+        }
       }
     }
 
@@ -96,13 +106,15 @@ export function useNovelSourceHealth() {
   }
 
   /**
-   * 启动后台检测：所有注册适配器，concurrency=2 worker pool。
+   * 启动后台检测：补齐缺失/超过 1 小时的记录，concurrency=2 worker pool。
    * fire-and-forget —— App.vue onLaunch 调用即可，不阻塞首屏。
    */
   async function checkAllInBackground(): Promise<void> {
     const adapters = getAllNovelAdapters()
     if (!adapters.length) return
-    const queue = [...adapters]
+    // 启动/聚合插件导入时只补缺失或超过 1 小时的结果，避免每次启动重复打所有书源
+    const queue = adapters.filter(a => isNovelHealthStale(a.key, healthStore.results))
+    if (!queue.length) return
     const workers = Array.from({ length: CONCURRENCY }, async () => {
       while (queue.length) {
         const adapter = queue.shift()!

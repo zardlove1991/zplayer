@@ -33,19 +33,38 @@ export const useComicSourceStore = defineStore('comic-source', () => {
   /** 规则总数 */
   const ruleCount = computed(() => allRules.value.length)
 
-  /** 导入规则（JSON 字符串 → 解析 → 合并） */
+  /**
+   * 导入规则（JSON 字符串 → 解析 → 合并）
+   *
+   * LWW（Last-Write-Wins）：同 origin 已存在时，按 updatedAt 决定是否整体替换；
+   * 无 updatedAt 的导入以当前时间戳写入，但内容未变化时保持原时间戳并跳过，
+   * 避免重复导入持续刷新时间戳、误统计为新增。
+   */
   function importRules(json: string): number {
     const parsed = JSON.parse(json)
     const rules: ComicSourceRule[] = Array.isArray(parsed) ? parsed : [parsed]
-    let added = 0
+    let written = 0
     for (const rule of rules) {
       if (!rule.name || !rule.origin) continue
-      if (customRules.value.some(r => r.origin === rule.origin)) continue
       if (BUILTIN_RULES.some(r => r.origin === rule.origin)) continue
-      customRules.value.push({ ...rule, updatedAt: rule.updatedAt || Date.now() })
-      added++
+      const incomingAt = rule.updatedAt || Date.now()
+      const idx = customRules.value.findIndex(r => r.origin === rule.origin)
+      if (idx > -1) {
+        const existingAt = customRules.value[idx].updatedAt || 0
+        if (incomingAt < existingAt) continue
+        const existing = { ...customRules.value[idx] }
+        delete existing.updatedAt
+        const incoming = { ...rule }
+        delete incoming.updatedAt
+        if (JSON.stringify(existing) === JSON.stringify(incoming)) continue
+        customRules.value[idx] = { ...rule, updatedAt: incomingAt }
+        written++
+        continue
+      }
+      customRules.value.push({ ...rule, updatedAt: incomingAt })
+      written++
     }
-    return added
+    return written
   }
 
   /** 启用内置硬编码漫画适配器（幂等） */
@@ -57,6 +76,14 @@ export const useComicSourceStore = defineStore('comic-source', () => {
   function removeBuiltinKey(key: string) {
     const idx = enabledBuiltinKeys.value.indexOf(key)
     if (idx > -1) enabledBuiltinKeys.value.splice(idx, 1)
+  }
+
+  /** 清理 enabledBuiltinKeys 中不在 validKeys 内的历史遗留 key，返回清理数量。 */
+  function pruneBuiltinKeys(validKeys: string[]): number {
+    const valid = new Set(validKeys)
+    const before = enabledBuiltinKeys.value.length
+    enabledBuiltinKeys.value = enabledBuiltinKeys.value.filter(k => valid.has(k))
+    return before - enabledBuiltinKeys.value.length
   }
 
   /** 内置硬编码漫画适配器是否已启用 */
@@ -88,6 +115,7 @@ export const useComicSourceStore = defineStore('comic-source', () => {
     importRules,
     enableBuiltinKey,
     removeBuiltinKey,
+    pruneBuiltinKeys,
     hasBuiltinKey,
     removeRule,
     exportRules,

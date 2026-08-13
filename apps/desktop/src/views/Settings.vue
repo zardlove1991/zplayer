@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { NButton, NSwitch, NSlider, useMessage, NEmpty } from 'naive-ui'
 import { NInput, NSelect, NIcon } from 'naive-ui'
-import { ExtensionPuzzleOutline, TrashOutline, ShareOutline } from '@vicons/ionicons5'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -17,14 +16,15 @@ import {
   useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, useMusicSearchHistoryStore,
   PLAY_MODE_ORDER, PLAY_MODE_LABEL,
 } from '@zplayer/shared/music'
-import { useMusicPluginStore } from '@zplayer/shared/music'
 import { DEFAULT_AGGREGATE_FILENAME, loadAggregatePlugin } from '@/utils/aggregate-plugin'
 import { useThemeColor } from '../composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
-import { useSync } from '@zplayer/shared/sync'
+import { useSync, encodeConfigTransfer } from '@zplayer/shared/sync'
+import type { ConfigTransferPayload } from '@zplayer/shared/sync'
 import { useAiStore, AI_PRESETS } from '@zplayer/shared/ai'
 import { createWebDAVTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
+import { toDataURL } from 'qrcode'
 import SettingsNav from '../components/SettingsNav.vue'
 import SourceManager from '../components/sources/SourceManager.vue'
 import { useRoute } from 'vue-router'
@@ -48,33 +48,6 @@ const musicStore = useMusicStore()
 const musicFavorite = useMusicFavoriteStore()
 const musicHistory = useMusicHistoryStore()
 const musicSearchHistory = useMusicSearchHistoryStore()
-const pluginStore = useMusicPluginStore()
-
-// === 音乐插件管理（聚合插件会自动安装内置音乐源，这里只做启用/删除/导出） ===
-function togglePlugin(hash: string, enabled: boolean) {
-  pluginStore.setPluginEnabled(hash, enabled)
-}
-
-function deletePlugin(hash: string) {
-  pluginStore.uninstallPlugin(hash)
-  message.success('插件已删除')
-}
-
-function exportPlugin(hash: string) {
-  const json = pluginStore.exportPlugin(hash)
-  if (!json) return
-  navigator.clipboard.writeText(json).then(() => {
-    message.success('已复制到剪贴板')
-  }).catch(() => {
-    message.error('复制失败')
-  })
-}
-
-function formatStorage(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 // === 聚合插件（小说/漫画/视频/音乐一体化，从 WebDAV 拉取 zplayer-aggregate.js） ===
 const aggregateEnabled = ref(settingStore.aggregatePlugin.enabled)
@@ -247,9 +220,74 @@ const lastSyncText = computed(() => {
   return `${Math.floor(diff / 86400000)} 天前`
 })
 
+// === 移动端配置二维码 ===
+const qrDataUrl = ref('')
+const qrPayloadText = ref('')
+const qrGenerating = ref(false)
+
+function buildConfigTransferPayload(): ConfigTransferPayload {
+  const payload: ConfigTransferPayload = { v: 1 }
+  const webdavUrl = webdavUrl.value.trim().replace(/\/+$/, '')
+  if (webdavUrl) {
+    payload.webdav = {
+      url: webdavUrl,
+      username: webdavUsername.value,
+      password: webdavPassword.value,
+      syncPassword: webdavSyncPassword.value,
+      remotePath: (webdavRemotePath.value || '/zplayer-sync').replace(/\/+$/, ''),
+    }
+  }
+  payload.aggregatePlugin = {
+    enabled: aggregateEnabled.value,
+    filename: aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME,
+  }
+  if (aiBaseURL.value.trim()) {
+    payload.ai = {
+      presetId: aiPresetId.value,
+      baseURL: aiBaseURL.value,
+      model: aiModel.value,
+      apiKey: aiApiKey.value,
+    }
+  }
+  if (tmdbKey.value.trim()) {
+    payload.tmdbApiKey = tmdbKey.value
+  }
+  return payload
+}
+
+async function generateConfigQR() {
+  qrGenerating.value = true
+  try {
+    const payload = buildConfigTransferPayload()
+    qrPayloadText.value = encodeConfigTransfer(payload)
+    qrDataUrl.value = await toDataURL(qrPayloadText.value, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 320,
+    })
+  }
+  catch (err) {
+    message.error(`生成二维码失败：${(err as Error).message}`)
+  }
+  finally {
+    qrGenerating.value = false
+  }
+}
+
+async function copyConfigQR() {
+  if (!qrPayloadText.value) return
+  try {
+    await navigator.clipboard.writeText(qrPayloadText.value)
+    message.success('配置内容已复制，可在手机端粘贴导入')
+  }
+  catch {
+    message.error('复制失败，请手动复制配置内容')
+  }
+}
+
 const SETTINGS_SECTIONS = [
-  'sources', 'appearance', 'wallpaper', 'sync', 'tmdb', 'playback', 'video-data',
-  'music', 'aggregate-plugin', 'music-plugin', 'novel', 'novel-data', 'cache', 'ai',
+  'sources', 'appearance', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
+  'music', 'aggregate-plugin', 'novel', 'novel-data', 'cache', 'ai',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
@@ -371,7 +409,7 @@ function formatBytes(n: number): string {
       <!-- ============ 源管理（全局） ============ -->
       <div v-if="activeSection === 'sources'" class="settings-panel settings-panel--wide">
         <h2 class="panel-title font-display">源管理</h2>
-        <SourceManager @go="(s: string) => activeSection = s as SettingsSection" />
+        <SourceManager />
       </div>
 
       <div v-else-if="activeSection === 'appearance'" class="settings-panel">
@@ -489,7 +527,37 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
-      <!-- ============ TMDB 配置 ============ -->
+      <!-- ============ 配置二维码 ============ -->
+      <div v-else-if="activeSection === 'config-qr'" class="settings-panel">
+        <h2 class="panel-title font-display">配置二维码</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">移动端一键导入</h3>
+          <div class="set-row">
+            <span class="set-text">包含内容</span>
+            <span class="set-val">WebDAV · 聚合插件 · TMDB · AI</span>
+          </div>
+          <div class="set-row">
+            <span class="set-text">使用方式</span>
+            <span class="set-val">手机端「我的 → 扫码导入配置」</span>
+          </div>
+          <div class="set-hint">二维码会带上当前表单里的全部配置，生成前请先确认 WebDAV / 聚合插件 / TMDB / AI 各项已填写并保存。手机端扫码后自动写入并触发数据同步。</div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">生成</h3>
+          <div class="form-actions">
+            <n-button type="primary" :loading="qrGenerating" @click="generateConfigQR">生成二维码</n-button>
+            <n-button v-if="qrDataUrl" @click="copyConfigQR">复制配置内容</n-button>
+            <n-button v-if="qrDataUrl" @click="qrDataUrl = ''">清除</n-button>
+          </div>
+          <div v-if="qrDataUrl" class="qr-preview">
+            <img :src="qrDataUrl" alt="ZPlayer 配置二维码" class="qr-image" />
+            <div class="set-hint">二维码包含密码与 API Key，请勿随意公开。</div>
+          </div>
+        </section>
+      </div>
+
       <div v-else-if="activeSection === 'tmdb'" class="settings-panel">
         <h2 class="panel-title font-display">TMDB 配置</h2>
 
@@ -699,40 +767,6 @@ function formatBytes(n: number): string {
           <div class="set-hint">构建：pnpm --filter @zplayer/aggregate-plugin build，产物 packages/aggregate-plugin/dist/index.js 重命名为 zplayer-aggregate.js 上传到坚果云。</div>
         </section>
       </div>
-      <!-- ============ 音乐插件 ============ -->
-      <div v-else-if="activeSection === 'music-plugin'" class="settings-panel">
-        <h2 class="panel-title font-display">音乐插件</h2>
-
-        <section class="setting-section">
-          <div class="set-row">
-            <span class="set-text">已安装 {{ pluginStore.plugins.length }} 个插件 · 占用 {{ formatStorage(pluginStore.storageUsage) }}</span>
-          </div>
-          <div class="set-hint">聚合插件会自动安装内置音乐源（千千音乐 / QQ 音乐）；这里可启用、导出或删除已安装插件。</div>
-        </section>
-
-        <section class="setting-section">
-          <h3 class="section-title">已安装插件</h3>
-          <div v-if="pluginStore.sortedPlugins.length" class="plugin-list">
-            <div v-for="plugin in pluginStore.sortedPlugins" :key="plugin.hash" class="plugin-row">
-              <div class="plugin-info">
-                <span class="plugin-name">{{ plugin.platform }}</span>
-                <span class="plugin-meta">v{{ plugin.version || '0.0.0' }}<template v-if="plugin.path.startsWith('http')"> · {{ plugin.path }}</template></span>
-              </div>
-              <div class="plugin-actions">
-                <n-switch :value="plugin.enabled" size="small" @update:value="(v) => togglePlugin(plugin.hash, v)" />
-                <n-button size="tiny" quaternary circle @click="exportPlugin(plugin.hash)">
-                  <template #icon><n-icon><ShareOutline /></n-icon></template>
-                </n-button>
-                <n-button size="tiny" quaternary circle type="error" @click="deletePlugin(plugin.hash)">
-                  <template #icon><n-icon><TrashOutline /></n-icon></template>
-                </n-button>
-              </div>
-            </div>
-          </div>
-          <n-empty v-else description="暂无插件，拉取聚合插件后会自动安装" size="small" style="padding: 24px 0;" />
-        </section>
-      </div>
-
       <!-- ============ 小说阅读设置 ============ -->
       <div v-else-if="activeSection === 'novel'" class="settings-panel">
         <h2 class="panel-title font-display">阅读设置</h2>
@@ -986,6 +1020,15 @@ function formatBytes(n: number): string {
 .form-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
 .form-actions { display: flex; gap: 12px; margin-top: 4px; }
 .sync-actions { display: flex; gap: 12px; margin-top: 12px; }
+.qr-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 18px; }
+.qr-image {
+  width: 220px;
+  height: 220px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
 
 /* 插件管理 */
 .plugin-list {

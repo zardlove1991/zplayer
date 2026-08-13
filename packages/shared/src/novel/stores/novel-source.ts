@@ -38,7 +38,9 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
    *
    * LWW（Last-Write-Wins）：同 origin 已存在时，若导入规则的 updatedAt
    * 不早于现有规则则整体替换（保留 name/origin，新增字段如 rank/category
-   * 立即生效），返回实际写入条数（新增 + 更新）。
+   * 立即生效），返回实际写入条数（新增 + 内容变化的更新）。
+   * 无 updatedAt 的重复导入内容未变化时保持原时间戳并跳过，避免每次
+   * 重新导入都把规则标记为「刚刚修改」、误统计为新增。
    */
   function importRules(json: string): number {
     const parsed = JSON.parse(json)
@@ -52,6 +54,11 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
       if (idx > -1) {
         const existingAt = customRules.value[idx].updatedAt || 0
         if (incomingAt < existingAt) continue
+        const existing = { ...customRules.value[idx] }
+        delete existing.updatedAt
+        const incoming = { ...rule }
+        delete incoming.updatedAt
+        if (JSON.stringify(existing) === JSON.stringify(incoming)) continue
         customRules.value[idx] = { ...rule, updatedAt: incomingAt }
         written++
         continue

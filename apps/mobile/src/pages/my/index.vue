@@ -86,22 +86,6 @@
       </view>
     </wd-action-sheet>
 
-    <view class="section">
-      <view class="section-bar">
-        <text class="section-label">工具</text>
-      </view>
-      <view class="setting-row" @tap="goToWeather">
-        <view class="setting-label-with-icon">
-          <wd-icon name="cloud" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">天气预报</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">7 天 · 24 小时 · 生活指数</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-
     <view v-if="isMusicEnabled || isNovelEnabled || isComicEnabled" class="section">
       <view class="section-bar">
         <text class="section-label">功能</text>
@@ -133,12 +117,21 @@
         </view>
         <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
       </view>
-      <view v-if="isMusicEnabled" class="setting-row" @tap="goToMusicPlugin">
+    </view>
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">配置导入</text>
+      </view>
+      <view class="setting-row" @tap="scanConfigImport">
         <view class="setting-label-with-icon">
-          <wd-icon name="folder" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">音乐插件</text>
+          <wd-icon name="scan" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">配置导入</text>
         </view>
-        <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        <view class="setting-value">
+          <text class="setting-val-dim">WebDAV · 聚合插件 · TMDB · AI</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
       </view>
     </view>
 
@@ -185,70 +178,9 @@
         </view>
       </view>
     </view>
-   <!-- #endif -->
+    <!-- #endif -->
 
     <view class="section">
-      <view class="section-bar">
-        <text class="section-label">同步</text>
-      </view>
-      <view class="setting-row" @tap="goToWebDAVConfig">
-        <view class="setting-label-with-icon">
-          <wd-icon name="cloud" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">WebDAV 同步</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ webdavStatusText }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view class="setting-row" @tap="goToAggregatePlugin">
-        <view class="setting-label-with-icon">
-          <wd-icon name="cloud-download" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">聚合插件</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ aggregatePluginStatusText }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view class="setting-row" @tap="goToTMDBConfig">
-        <view class="setting-label-with-icon">
-          <wd-icon name="video1" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">TMDB 配置</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ tmdbStatusText }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-
-        <view class="section">
-      <view class="section-bar">
-        <text class="section-label">AI</text>
-      </view>
-      <view class="setting-row" @tap="goToAIChat">
-        <view class="setting-label-with-icon">
-          <wd-icon name="info-circle" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">AI 对话</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ aiStatusText }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view class="setting-row" @tap="goToAIConfig">
-        <view class="setting-label-with-icon">
-          <wd-icon name="setting" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">AI 配置</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ aiModelText }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-<view class="section">
       <view class="section-bar">
         <text class="section-label">外观</text>
       </view>
@@ -359,6 +291,24 @@
       <wd-gap :height="50" />
     </wd-action-sheet>
 
+    <!-- #ifdef H5 -->
+    <view v-if="configImportVisible" class="config-import-mask" @tap.self="configImportVisible = false">
+      <view class="config-import-dialog">
+        <text class="config-import-title">粘贴配置内容</text>
+        <textarea
+          v-model="configImportText"
+          class="config-import-textarea"
+          placeholder="粘贴桌面端「配置二维码」复制的内容"
+          :maxlength="4096"
+        />
+        <view class="config-import-actions">
+          <wd-button size="small" plain @tap="configImportVisible = false">取消</wd-button>
+          <wd-button size="small" type="primary" :disabled="!configImportText.trim()" @tap="submitConfigImport">导入</wd-button>
+        </view>
+      </view>
+    </view>
+    <!-- #endif -->
+
   </view>
 </template>
 <script setup lang="ts">
@@ -381,9 +331,9 @@ import type { Site } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
 import { useNovelBookshelfStore } from '@zplayer/shared/novel';
 import { useComicBookshelfStore } from '@zplayer/shared/comic';
-import { useAiStore } from '@zplayer/shared/ai';
 import { scheduleDataSync } from '@/utils/webdav';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
+import { importConfigFromQR } from '@/utils/config-import';
 
 const siteStore = useSiteStore();
 /** 构建期开关：false 时 App 为空壳，不内置默认源（资源由聚合插件导入） */
@@ -444,57 +394,79 @@ function goToNovel() {
 function goToComic() {
   uni.navigateTo({ url: '/pages-sub/comic-home/index' });
 }
-function goToWeather() {
-  uni.navigateTo({ url: '/pages-sub/weather/index' });
-}
-
 function goToMusic() {
   if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
 }
 
-function goToMusicPlugin() {
-  if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music-plugin/index' });
+// 配置二维码导入：APP 原生扫码；H5 打开粘贴弹层兜底。
+const configImportVisible = ref(false)
+const configImportText = ref('')
+
+async function doImportConfig(raw: string) {
+  try {
+    const summary = await importConfigFromQR(raw)
+    uni.showToast({ title: summary, icon: 'none' })
+    return true
+  }
+  catch (e: any) {
+    uni.showToast({ title: e?.message || '配置导入失败', icon: 'none' })
+    return false
+  }
 }
 
-function goToWebDAVConfig() {
-  uni.navigateTo({ url: '/pages-sub/webdav-config/index' });
+async function scanConfigImport() {
+  // #ifdef APP-PLUS
+  try {
+    await ensureCameraPermission()
+    const res = await uni.scanCode({ scanType: ['qrCode'] })
+    if (res.result) await doImportConfig(res.result)
+  }
+  catch (e: any) {
+    const errMsg = e?.message || e?.errMsg || ''
+    if (errMsg.includes('cancel')) return
+    if (errMsg.includes('相机') || errMsg.includes('权限')) {
+      uni.showToast({ title: errMsg, icon: 'none' })
+    }
+    else {
+      uni.showToast({ title: '扫码失败，请重试', icon: 'none' })
+    }
+  }
+  // #endif
+  // #ifdef H5
+  configImportText.value = ''
+  configImportVisible.value = true
+  // #endif
 }
 
-const webdavStatusText = computed(() =>
-  settingStore.webdavConfig.url ? '已配置' : '未配置',
-);
-
-const aggregatePluginStatusText = computed(() => {
-  if (!settingStore.aggregatePlugin.enabled) return '未启用';
-  return settingStore.aggregatePlugin.lastStats || '已启用';
-});
-
-function goToAggregatePlugin() {
-  uni.navigateTo({ url: '/pages-sub/aggregate-plugin/index' });
+// #ifdef APP-PLUS
+/** Android 6+ 运行时相机权限：先申请再唤起扫码页，拒绝时给出明确引导。 */
+function ensureCameraPermission(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // plus.android 仅 Android 存在；iOS 由 uni.scanCode 内部处理权限。
+    if (!plus.android) {
+      resolve()
+      return
+    }
+    plus.android.requestPermissions(
+      ['android.permission.CAMERA'],
+      (result: any) => {
+        if (result.granted && result.granted.length > 0) {
+          resolve()
+        }
+        else {
+          reject(new Error('相机权限被拒绝，请在系统设置中允许 ZPlayer 使用相机'))
+        }
+      },
+      (err: any) => reject(new Error(err?.message || '无法申请相机权限')),
+    )
+  })
 }
+// #endif
 
-function goToTMDBConfig() {
-  uni.navigateTo({ url: '/pages-sub/tmdb-config/index' });
-}
-
-const tmdbStatusText = computed(() =>
-  settingStore.tmdbApiKey ? '已配置' : '未配置',
-);
-
-const aiStore = useAiStore();
-const aiStatusText = computed(() =>
-  aiStore.isConfigured ? `${aiStore.model} 已配置` : '未配置',
-);
-const aiModelText = computed(() =>
-  aiStore.preset ? aiStore.preset.name : aiStore.model || '未配置',
-);
-
-function goToAIChat() {
-  uni.navigateTo({ url: '/pages-sub/ai-chat/index' });
-}
-
-function goToAIConfig() {
-  uni.navigateTo({ url: '/pages-sub/ai-config/index' });
+async function submitConfigImport() {
+  const raw = configImportText.value.trim()
+  if (!raw) return
+  if (await doImportConfig(raw)) configImportVisible.value = false
 }
 
 function switchSite(id: string) {
@@ -865,5 +837,53 @@ async function onRefreshFromPopover() {
   text-align: center;
   color: var(--zy-text-dim);
   font-size: 26rpx;
+}
+
+/* 配置导入（H5 粘贴兜底弹层） */
+.config-import-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx;
+  background: rgba(0, 0, 0, 0.5);
+}
+.config-import-dialog {
+  width: 100%;
+  max-width: 640rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  padding: 32rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 16rpx;
+}
+.config-import-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+}
+.config-import-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 200rpx;
+  padding: 16rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--zy-text);
+  background: var(--zy-bg);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 12rpx;
+}
+.config-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16rpx;
 }
 </style>

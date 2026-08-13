@@ -13,7 +13,8 @@
  *     sources: { novel, comic, video, live, music }
  *   }
  *
- * M2 扩展：sources.music 为 MusicFree 兼容插件代码字符串数组，App 端逐条 installPlugin。
+ * M2 扩展：sources.music 支持 MusicFree 兼容插件代码字符串数组，App 端逐条 installPlugin；
+ * 内置清单不再内嵌插件（与 musicBuiltins 重复），字段保留为空以兼容第三方清单。
  */
 import { builtInRules as novelRules } from '../../shared/src/novel/adapters/rules'
 import { builtInRules as comicRules } from '../../shared/src/comic/adapters/rules'
@@ -22,7 +23,6 @@ import type { NovelSourceRule } from '../../shared/src/novel/adapters/rule-types
 import type { ComicSourceRule } from '../../shared/src/comic/adapters/rule-types'
 import type { Site } from '../../shared/src/video/stores/site'
 import { DEFAULT_IPTV_SOURCES, type IptvSource } from '../../shared/src/live'
-import { musicPlugins } from './.music-plugins.generated'
 
 /** 内置硬编码漫画适配器开关（copymanga / rela 镜像，非 JSON 规则，App 端按 key 启用） */
 export interface ComicBuiltinSource {
@@ -42,7 +42,7 @@ export const comicBuiltins: ComicBuiltinSource[] = [
   { key: 'rela3', name: '热辣漫画3' },
 ]
 
-/** M2：内嵌的音乐插件（MusicFree 兼容，code 为完整插件 JS） */
+/** M2：MusicFree 兼容音乐插件（code 为完整插件 JS）；内置清单不再内嵌，保留类型兼容第三方清单 */
 export interface AggregateMusicSource {
   platform: string
   name?: string
@@ -92,7 +92,7 @@ export interface AggregatePluginManifest {
     video: Site[]
     /** IPTV 直播源（JSON 可序列化，按 id 去重导入） */
     live: IptvSource[]
-    /** M2：内嵌音乐插件 */
+    /** M2：音乐插件（内置清单为空，不再内嵌；第三方清单可携带） */
     music: AggregateMusicSource[]
     /** 内置硬编码音乐适配器开关（netease / kuwo 等，App 端按 key 启用） */
     musicBuiltins: MusicBuiltinSource[]
@@ -111,7 +111,7 @@ const manifest: AggregatePluginManifest = {
     comicBuiltins,
     video: defaultSitesData as Site[],
     live: DEFAULT_IPTV_SOURCES,
-    music: musicPlugins,
+    music: [],
     musicBuiltins,
   },
 }

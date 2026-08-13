@@ -8,10 +8,10 @@
  * 唯一平台差异是 WebDAV 文本下载（移动端 uni.request / H5 代理，桌面端 electronAPI fetch），
  * 由各端传入自己的 getWebDAVText 实现。
  */
-import { useSettingStore, useSiteStore } from '../video'
+import { useSettingStore, useSiteStore, type Site } from '../video'
 import { useNovelSourceStore } from '../novel'
-import { useComicSourceStore } from '../comic'
-import { useMusicPluginStore, mountPluginSync, sha256 } from '../music'
+import { BUILTIN_COMIC_KEYS, useComicSourceStore } from '../comic'
+import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore, mountPluginSync, sha256 } from '../music'
 import type { WebDAVConfig } from '../core'
 import type { IptvSource } from '../live'
 
@@ -71,6 +71,37 @@ function emptyStats(): AggregatePluginStats {
   return { novel: 0, comic: 0, video: 0, live: 0, music: 0 }
 }
 
+/** createAdapter 支持的 Site.type 集合，用于远程清单逐条校验。 */
+const SITE_TYPES = new Set<string>([
+  't0',
+  't1',
+  't3-alist',
+  't3-appys-v2',
+  't4-drpys',
+  't4-drpyjs0',
+  't4-catvod',
+  'bilibili',
+])
+
+/** 把远程 video 条目归一化为合法 Site，非法条目返回 null（计入 skipped）。 */
+function toValidSite(item: unknown): Site | null {
+  if (!item || typeof item !== 'object') return null
+  const s = item as Record<string, unknown>
+  if (typeof s.id !== 'string' || !s.id) return null
+  if (typeof s.name !== 'string' || !s.name) return null
+  if (typeof s.url !== 'string' || !s.url) return null
+  if (typeof s.type !== 'string' || !SITE_TYPES.has(s.type)) return null
+  return {
+    id: s.id,
+    name: s.name,
+    url: s.url,
+    type: s.type as Site['type'],
+    enabled: s.enabled !== false,
+    ext: s.ext && typeof s.ext === 'object' ? s.ext : undefined,
+    updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : undefined,
+  }
+}
+
 /**
  * 沙箱执行插件代码并校验为聚合清单。
  * 复用 MusicFree 插件沙箱（Function + module.exports），只读不注册为音乐平台。
@@ -89,10 +120,12 @@ export function parseAggregatePlugin(code: string, path: string): AggregatePlugi
 
 /**
  * 把清单资源分发到各 store（按各自去重规则）：
- * - novel/comic：importRules（按 origin 去重）
- * - comicBuiltins：内置硬编码漫画适配器开关逐个 enableBuiltinKey（幂等）
- * - video：importSites（按 id 去重）
- * - music：内嵌 MusicFree 插件逐个 installPlugin（按 hash/platform 去重，失败跳过）+ musicBuiltins 内置音乐适配器开关批量 enableBuiltinKeys
+ * - novel/comic：importRules（按 origin 去重 + LWW 更新，坏条目跳过）
+ * - comicBuiltins：内置硬编码漫画适配器开关逐个 enableBuiltinKey（幂等，非法 key 跳过）
+ * - video：importSites（按 id 去重，先逐条校验 type）
+ * - music：内嵌 MusicFree 插件逐个 installPlugin / replacePlugin（按 hash 去重，
+ *   升级原子化：失败保留旧插件；清单不再下发的聚合托管插件自动卸载）
+ *   + musicBuiltins 内置音乐适配器开关批量 enableBuiltinKeys
  * - live：经各端 setAggregateLiveImporter 注册的回调写入 IPTV store（按 id 去重）
  */
 export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promise<AggregatePluginLoadResult> {
@@ -108,11 +141,15 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   const musicSources = Array.isArray(raw.sources?.music) ? raw.sources.music : []
   const musicBuiltinSources = Array.isArray(raw.sources?.musicBuiltins) ? raw.sources.musicBuiltins : []
 
-  // 直播源：仅保留有 id + url 的条目，type/enabled 归一化（远程源默认启用）
+  // 直播源：仅保留有 id + 非空 url 的条目，type/enabled 归一化（远程源默认启用）
   const liveSources: IptvSource[] = []
+  let skippedLiveNormalized = 0
   for (const item of (Array.isArray(raw.sources?.live) ? raw.sources.live : [])) {
     const s = item as unknown as Record<string, unknown>
-    if (!s || typeof s.id !== 'string' || typeof s.url !== 'string') continue
+    if (!s || typeof s.id !== 'string' || !s.id || typeof s.url !== 'string' || !s.url.trim()) {
+      skippedLiveNormalized++
+      continue
+    }
     liveSources.push({
       id: s.id,
       name: typeof s.name === 'string' ? s.name : s.id,
@@ -123,6 +160,15 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
       lastSyncAt: typeof s.lastSyncAt === 'number' ? s.lastSyncAt : undefined,
     })
   }
+
+  // 视频站点：先逐条校验，非法条目（缺字段 / 未知 type）直接跳过，
+  // 避免一条坏数据让整个 importSites 失败或等到 createAdapter 才炸。
+  const validVideoSources: Site[] = []
+  for (const item of videoSources) {
+    const site = toValidSite(item)
+    if (site) validVideoSources.push(site)
+  }
+  const skippedVideo = videoSources.length - validVideoSources.length
 
   const result: AggregatePluginLoadResult = {
     manifest: { id: raw.id ?? '', name: raw.name ?? '聚合插件', version: raw.version ?? '' },
@@ -158,12 +204,15 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   // 内置硬编码漫画适配器开关（copymanga / rela 镜像，按 key 幂等启用）
   let comicBuiltinsAdded = 0
   try {
+    const validComicBuiltinKeys = new Set(BUILTIN_COMIC_KEYS)
     for (const item of comicBuiltinSources) {
-      if (!item?.key) continue
+      if (!item?.key || !validComicBuiltinKeys.has(item.key)) continue
       if (comicStore.hasBuiltinKey(item.key)) continue
       comicStore.enableBuiltinKey(item.key)
       comicBuiltinsAdded++
     }
+    // 清理历史遗留的非法 key（清单已删除或从未生效）
+    comicStore.pruneBuiltinKeys([...BUILTIN_COMIC_KEYS])
   }
   catch (e) {
     console.warn('[aggregate-plugin] comic builtins enable failed:', e)
@@ -174,10 +223,10 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   // 视频站点（按 id 去重）
   try {
     const before = siteStore.sites.length
-    siteStore.importSites(videoSources as any)
+    siteStore.importSites(validVideoSources)
     const after = siteStore.sites.length
     result.added.video = Math.max(0, after - before)
-    result.skipped.video = Math.max(0, videoSources.length - result.added.video)
+    result.skipped.video = skippedVideo + Math.max(0, validVideoSources.length - result.added.video)
   }
   catch (e) {
     console.warn('[aggregate-plugin] video import failed:', e)
@@ -193,7 +242,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
         result.added.live = liveImporter(liveSources)
       }
     }
-    result.skipped.live = Math.max(0, liveSources.length - result.added.live)
+    result.skipped.live = skippedLiveNormalized + Math.max(0, liveSources.length - result.added.live)
   }
   catch (e) {
     console.warn('[aggregate-plugin] live import failed:', e)
@@ -203,18 +252,22 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   // 内置硬编码音乐适配器开关（netease / kuwo 等，按 key 幂等批量启用）
   let musicBuiltinsAdded = 0
   try {
-    musicBuiltinsAdded = musicStore.enableBuiltinKeys(
-      musicBuiltinSources.map(s => s?.key).filter(Boolean) as string[],
-    )
+    const validMusicBuiltinKeys = musicBuiltinSources
+      .map(s => s?.key)
+      .filter((key): key is string =>
+        typeof key === 'string' && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(key))
+    musicBuiltinsAdded = musicStore.enableBuiltinKeys(validMusicBuiltinKeys)
+    // 清理历史遗留的非法 key（清单已删除或从未生效）
+    musicStore.pruneBuiltinKeys([...BUILTIN_MUSIC_SOURCES])
   }
   catch (e) {
     console.warn('[aggregate-plugin] music builtins enable failed:', e)
   }
 
   // 内嵌音乐插件（MusicFree 兼容），逐个安装，单个失败不阻塞整体。
-  // 已安装同 platform 插件时：hash 相同视为已存在（跳过），hash 不同则卸载旧版再安装（支持聚合插件升级）。
-  // 注意：不能用 mountPluginSync().hash 比对——mountPluginSync 返回 hash=''（占位）。
-  // 这里直接对源码算同步 sha256，跟 installPlugin 内部 mountPlugin 算出的 hash 同源。
+  // 已安装同 platform 插件时：hash 相同视为已存在（跳过）；hash 不同走 replacePlugin
+  // 原子升级——新代码 mount 成功才替换，失败保留旧插件，同时保留 order/userVariables。
+  // 同步 sha256(code) 与 installPlugin/replacePlugin 内部 mountPlugin 的 hash 同源。
   for (const item of musicSources) {
     if (!item?.code || !item?.platform) {
       result.skipped.music++
@@ -228,14 +281,29 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
           result.skipped.music++
           continue
         }
-        musicStore.uninstallPlugin(existing.hash)
+        await musicStore.replacePlugin(existing.hash, item.code, `aggregate:${item.platform}`)
       }
-      await musicStore.installPlugin(item.code, `aggregate:${item.platform}`)
+      else {
+        await musicStore.installPlugin(item.code, `aggregate:${item.platform}`)
+      }
       result.added.music++
     }
     catch (e) {
       result.skipped.music++
       console.warn(`[aggregate-plugin] music plugin ${item.platform} install skipped:`, e)
+    }
+  }
+
+  // 清理聚合清单不再下发的托管插件（path 以 aggregate: 开头 = 由聚合插件安装），
+  // 避免旧清单内嵌插件（如 qq-aggregate / qianqian-aggregate）在升级后残留。
+  const declaredMusicPlatforms = new Set(
+    musicSources
+      .map(s => s?.platform)
+      .filter((p): p is string => typeof p === 'string' && !!p)
+  )
+  for (const plugin of [...musicStore.plugins]) {
+    if (plugin.path.startsWith('aggregate:') && !declaredMusicPlatforms.has(plugin.platform)) {
+      musicStore.uninstallPlugin(plugin.hash)
     }
   }
 

@@ -51,7 +51,7 @@ describe('comic-source store', () => {
 
   it('importRules: JSON 数组导入 + 自定义重复去重 + 内置 origin 冲突跳过', () => {
     const store = useComicSourceStore()
-    const dup = { ...CUSTOM_RULE, name: '重复源' }
+    const dup = { ...CUSTOM_RULE }
     const conflict = { ...CUSTOM_RULE, origin: builtInRules[0].origin, name: '冲突源' }
     const invalid = { origin: 'https://no-name.test' }
 
@@ -65,6 +65,41 @@ describe('comic-source store', () => {
   it('importRules: 单个对象也可导入', () => {
     const store = useComicSourceStore()
     expect(store.importRules(JSON.stringify(CUSTOM_RULE))).toBe(1)
+  })
+
+  it('importRules: 无 updatedAt 的重复导入内容未变时不重写、不递增计数', () => {
+    const store = useComicSourceStore()
+    expect(store.importRules(JSON.stringify(CUSTOM_RULE))).toBe(1)
+    const firstUpdatedAt = store.customRules[0].updatedAt
+
+    const again = store.importRules(JSON.stringify(CUSTOM_RULE))
+
+    expect(again).toBe(0)
+    expect(store.customRules).toHaveLength(1)
+    expect(store.customRules[0].updatedAt).toBe(firstUpdatedAt)
+  })
+
+  it('importRules: 内容变化的更新按 LWW 替换，不重复新增', () => {
+    const store = useComicSourceStore()
+    store.importRules(JSON.stringify(CUSTOM_RULE))
+
+    const written = store.importRules(JSON.stringify([{ ...CUSTOM_RULE, name: '改名漫画源' }]))
+
+    expect(written).toBe(1)
+    expect(store.customRules).toHaveLength(1)
+    expect(store.customRules[0].name).toBe('改名漫画源')
+  })
+
+  it('pruneBuiltinKeys：清理非法历史 key，保留合法 key', () => {
+    const store = useComicSourceStore()
+    store.enableBuiltinKey('copymanga')
+    store.enableBuiltinKey('rela1')
+    store.enableBuiltinKey('stale-key')
+
+    const removed = store.pruneBuiltinKeys(['copymanga', 'rela1', 'rela2', 'rela3'])
+
+    expect(removed).toBe(1)
+    expect(store.enabledBuiltinKeys).toEqual(['copymanga', 'rela1'])
   })
 
   it('removeRule / clearCustomRules / exportRules', () => {

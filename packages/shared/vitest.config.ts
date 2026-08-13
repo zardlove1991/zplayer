@@ -7,6 +7,7 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     passWithNoTests: true,
+    setupFiles: ['./test-setup.ts'],
   },
   resolve: {
     alias: {

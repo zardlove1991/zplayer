@@ -120,33 +120,6 @@
         },
         // #endif
         {
-          "path": "aggregate-plugin/index",
-          "type": "page",
-          "layout": "default",
-          "style": {
-            "navigationBarTitleText": "聚合插件",
-            "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "ai-chat/index",
-          "type": "page",
-          "layout": "default",
-          "style": {
-            "navigationBarTitleText": "AI 助手",
-            "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "ai-config/index",
-          "type": "page",
-          "layout": "default",
-          "style": {
-            "navigationBarTitleText": "AI 配置",
-            "navigationStyle": "custom"
-          }
-        },
-        {
           "path": "comic-detail/index",
           "type": "page",
           "style": {
@@ -248,14 +221,6 @@
           }
         },
         {
-          "path": "music-plugin/index",
-          "type": "page",
-          "style": {
-            "navigationBarTitleText": "音乐插件",
-            "navigationStyle": "custom"
-          }
-        },
-        {
           "path": "my-video-cache/index",
           "type": "page",
           "layout": "default",
@@ -317,33 +282,6 @@
           "type": "page",
           "style": {
             "navigationBarTitleText": "",
-            "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "tmdb-config/index",
-          "type": "page",
-          "layout": "default",
-          "style": {
-            "navigationBarTitleText": "TMDB 配置",
-            "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "weather/index",
-          "type": "page",
-          "layout": "default",
-          "style": {
-            "navigationBarTitleText": "天气预报",
-            "navigationStyle": "custom"
-          }
-        },
-        {
-          "path": "webdav-config/index",
-          "type": "page",
-          "layout": "default",
-          "style": {
-            "navigationBarTitleText": "WebDAV 同步",
             "navigationStyle": "custom"
           }
         },

@@ -9,7 +9,7 @@
  *   - 音乐源：MusicFree 插件（musicPlugin.plugins）+ 启用/禁用/删除
  *
  * 视频源/小说源/音乐源 tab 内嵌核心管理（避免用户跳页），同时保留各自独立页（source-edit
- * /novel-source/music-plugin）的入口供高级操作（导出/批量/URL 导入等）。
+ * /novel-source）的入口供高级操作（导出/批量/URL 导入等）。
  */
 import { ref, computed, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
@@ -382,10 +382,6 @@ function deletePlugin(plugin: { hash: string, platform: string }) {
   })
 }
 
-function goToMusicPlugin() {
-  uni.navigateTo({ url: '/pages-sub/music-plugin/index' })
-}
-
 // ═══════════════════════════════════════════════════════════
 // Lifecycle
 // ═══════════════════════════════════════════════════════════
@@ -558,12 +554,6 @@ function goBack() {
         <view class="tab-pane">
           <view class="pane-bar">
             <text class="pane-label">已安装 {{ musicPluginStore.plugins.length }} 个插件</text>
-            <view class="pane-actions">
-              <view class="pane-btn" @tap="goToMusicPlugin">
-                <wd-icon name="setting" size="14px" :color="settingStore.currentThemeColor.primary" />
-                <text class="pane-btn-text">详细</text>
-              </view>
-            </view>
           </view>
 
           <view v-if="musicPluginStore.plugins.length" class="row-list">
@@ -708,17 +698,24 @@ function goBack() {
 }
 
 .tab-pane {
-  padding: 16rpx 24rpx 40rpx;
+  padding: 8rpx 24rpx 40rpx;
 }
 .pane-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16rpx 0;
+  padding: 8rpx 0 16rpx;
 }
 .pane-label {
-  font-size: 24rpx;
-  color: var(--zy-text-secondary);
+  flex: 1;
+  min-width: 0;
+  margin-right: 16rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pane-actions {
   display: flex;
@@ -727,11 +724,11 @@ function goBack() {
 .pane-btn {
   display: flex;
   align-items: center;
-  gap: 4rpx;
-  padding: 8rpx 16rpx;
-  border: 1rpx solid var(--zy-border);
+  gap: 6rpx;
+  padding: 8rpx 20rpx;
+  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.1);
+  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
   border-radius: 24rpx;
-  background: var(--zy-bg-card);
 }
 .pane-btn-text {
   font-size: 24rpx;
@@ -739,19 +736,21 @@ function goBack() {
 }
 
 .row-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-  margin-top: 8rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 16rpx;
+  overflow: hidden;
 }
 .row-item {
   display: flex;
   align-items: center;
   gap: 16rpx;
-  padding: 20rpx 20rpx;
-  background: var(--zy-bg-card);
-  border: 1rpx solid var(--zy-border);
-  border-radius: 16rpx;
+  padding: 22rpx 24rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:last-child {
+    border-bottom: none;
+  }
 
   &:active {
     background: rgba(var(--wot-color-theme-rgb), 0.06);
@@ -766,7 +765,7 @@ function goBack() {
 
   &.on {
     background: var(--zy-accent);
-    box-shadow: 0 0 0 6rpx rgba(var(--wot-color-theme-rgb), 0.18);
+    box-shadow: 0 0 12rpx rgba(var(--zy-accent-rgb), 0.4);
   }
 }
 .row-main {
@@ -785,6 +784,9 @@ function goBack() {
   font-size: 28rpx;
   font-weight: 500;
   color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .row-meta {
   font-size: 22rpx;
@@ -795,21 +797,23 @@ function goBack() {
 }
 .row-tag {
   font-size: 18rpx;
-  padding: 2rpx 8rpx;
+  padding: 2rpx 10rpx;
   border-radius: 6rpx;
   flex-shrink: 0;
 }
 .tag-builtin {
-  color: #34d399;
-  background: rgba(52, 211, 153, 0.12);
+  color: var(--zy-text-secondary);
+  background: var(--zy-bg);
+  border: 1rpx solid var(--zy-border);
 }
 .tag-custom {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.12);
+  color: #fff;
+  background: var(--zy-accent);
 }
 .tag-plugin {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
+  color: var(--zy-text-secondary);
+  background: var(--zy-bg);
+  border: 1rpx solid var(--zy-border);
 }
 .row-actions {
   display: flex;
@@ -825,25 +829,42 @@ function goBack() {
 }
 
 .empty-area {
-  padding: 80rpx 0;
+  margin-top: 8rpx;
+  padding: 48rpx 24rpx;
   text-align: center;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 16rpx;
 }
 .empty-text {
-  font-size: 26rpx;
+  font-size: 24rpx;
   color: var(--zy-text-dim);
 }
 
 .health-dot {
-  width: 12rpx;
-  height: 12rpx;
+  width: 16rpx;
+  height: 16rpx;
   border-radius: 50%;
-  background: #ccc;
   flex-shrink: 0;
+  background: var(--zy-text-dim);
+  transition: background-color 0.2s;
+}
+.dot-healthy {
+  background: #4caf50;
+}
+.dot-degraded {
+  background: #ffa726;
+}
+.dot-unhealthy {
+  background: #f44336;
+}
+.dot-unknown {
+  background: var(--zy-text-dim);
 }
 
 /* 健康详情弹层（与 novel-source 一致） */
 .health-detail {
-  padding: 24rpx 32rpx 40rpx;
+  padding: 24rpx 32rpx 32rpx;
 }
 .health-row {
   display: flex;

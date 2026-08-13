@@ -6,8 +6,6 @@ import NovelSourceManager from './NovelSourceManager.vue'
 import ComicSourceManager from './ComicSourceManager.vue'
 import MusicSourceManager from './MusicSourceManager.vue'
 
-defineEmits<{ (e: 'go', section: string): void }>()
-
 const activeTab = ref('video')
 </script>
 
@@ -23,7 +21,7 @@ const activeTab = ref('video')
       <ComicSourceManager />
     </n-tab-pane>
     <n-tab-pane name="music" tab="音乐源">
-      <MusicSourceManager @go="$emit('go', $event)" />
+      <MusicSourceManager />
     </n-tab-pane>
   </n-tabs>
 </template>

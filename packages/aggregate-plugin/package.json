@@ -9,6 +9,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "crypto-js": "^4.2.0"
+    "pinia": "^3.0.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4"
   }
 }

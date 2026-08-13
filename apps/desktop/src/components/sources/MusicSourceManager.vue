@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NButton, NEmpty, NTag } from 'naive-ui'
-import { ExtensionPuzzleOutline } from '@vicons/ionicons5'
+import { NEmpty, NTag } from 'naive-ui'
 import { getAllMusicPlatforms, BUILTIN_MUSIC_SOURCES, useMusicPluginStore } from '@zplayer/shared/music'
-
-const emit = defineEmits<{ (e: 'go', section: string): void }>()
 
 const pluginStore = useMusicPluginStore()
 
@@ -33,15 +30,9 @@ const stats = computed(() => ({
         <span class="sm-stat"><b>{{ stats.plugin }}</b> 插件平台</span>
         <span class="sm-stat"><b>{{ stats.enabled }}/{{ stats.installed }}</b> 已启用插件</span>
       </div>
-      <div class="sm-actions">
-        <n-button size="small" type="primary" @click="emit('go', 'music-plugin')">
-          <template #icon><n-icon :size="14"><ExtensionPuzzleOutline /></n-icon></template>
-          管理音乐插件
-        </n-button>
-      </div>
     </div>
 
-    <div class="set-hint">{{ includeDefaultSources ? '内置平台随应用提供（网易云/酷我/酷狗/QQ/咪咕/B站/千千）；插件平台由聚合插件自动安装，可在「音乐插件」里启用/禁用/删除。' : '内置源已关闭（空壳版）：所有音乐平台均由聚合插件自动安装，可在「音乐插件」里启用/禁用/删除。' }}</div>
+    <div class="set-hint">{{ includeDefaultSources ? '内置平台随应用提供（网易云/酷我/酷狗/QQ/咪咕/B站/千千）；插件平台由聚合插件自动安装。' : '内置源已关闭（空壳版）：所有音乐平台均由聚合插件自动安装。' }}</div>
 
     <!-- 平台列表 -->
     <div v-if="platforms.length" class="sm-list">
@@ -72,7 +63,6 @@ const stats = computed(() => ({
 .sm-stats { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .sm-stat { font-size: 12px; color: var(--text-secondary); }
 .sm-stat b { color: var(--text-primary); font-size: 14px; font-variant-numeric: tabular-nums; }
-.sm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .set-hint { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
 
 .sm-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }

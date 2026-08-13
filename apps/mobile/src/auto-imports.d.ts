@@ -87,6 +87,7 @@ declare global {
   const h: typeof import('vue')['h']
   const http: typeof import('./api/http')['http']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
+  const importConfigFromQR: typeof import('./utils/config-import')['importConfigFromQR']
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
   const isDefined: typeof import('@vueuse/core')['isDefined']
@@ -192,6 +193,7 @@ declare global {
   const saveNovelTxt: typeof import('./utils/novel-export')['saveNovelTxt']
   const scheduleDataSync: typeof import('./utils/webdav')['scheduleDataSync']
   const setActivePinia: typeof import('pinia')['setActivePinia']
+  const setAggregateLiveImporter: typeof import('./utils/aggregate-plugin')['setAggregateLiveImporter']
   const setCharWidths: typeof import('./composables/novel-reader-engine')['setCharWidths']
   const setMapStoreSuffix: typeof import('pinia')['setMapStoreSuffix']
   const setPlatformHttp: typeof import('../../../packages/shared/src/core/http')['setPlatformHttp']
@@ -525,6 +527,7 @@ declare module 'vue' {
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
+    readonly importConfigFromQR: UnwrapRef<typeof import('./utils/config-import')['importConfigFromQR']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
@@ -622,6 +625,7 @@ declare module 'vue' {
     readonly saveNovelTxt: UnwrapRef<typeof import('./utils/novel-export')['saveNovelTxt']>
     readonly scheduleDataSync: UnwrapRef<typeof import('./utils/webdav')['scheduleDataSync']>
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
+    readonly setAggregateLiveImporter: UnwrapRef<typeof import('./utils/aggregate-plugin')['setAggregateLiveImporter']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>

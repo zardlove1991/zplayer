@@ -2,9 +2,7 @@ import type { NovelSourceRule } from '../rule-types'
 import biquwu from './biquwu'
 import biquge1 from './biquge1'
 import dingdian from './dingdian'
-import xbiquge from './xbiquge'
 import biquwx from './biquwx'
-import bqg from './bqg'
 import biqu22 from './biqu22'
 import shuhaige from './shuhaige'
 import ranwen8 from './ranwen8'
@@ -20,9 +18,7 @@ import yeudusk from './yeudusk'
  *   - biquwu (biquwu.cc)：fsshu 镜像，UTF-8
  *   - biquge1 (www.biquge1.com)：杰奇 CMS 皮肤站，2026-08 由硬编码适配器改写为规则（原 sites/biquge1.ts）
  *   - dingdian (dingdian911.com)：GBK 编码，POST 搜索
- *   - xbiquge (xbiquge.la)：笔趣阁 .la 系列
  *   - biquwx (biquwx.la)：笔趣阁 .la 系列镜像
- *   - bqg (bqg50.com)：笔趣阁 bqg 系列
  *
  * 第二组（2026-08 移植自 so-novel freeok/so-novel main.json）：
  *   - biqu22 (www.22biqu.com)：杰奇皮肤站，POST 搜索 + select 下拉分页目录；
@@ -47,14 +43,16 @@ import yeudusk from './yeudusk'
  *   - biqubao (biqubao10.com)：Cloudflare "Just a moment" JS 挑战，proxy 的 Node
  *     fetch 无法过，长期 403。
  *   - tangsanshu (xtangsanshu.com)：域名 301 跳转到 .info，且 .info 也已不可达。
+ *   - xbiquge (xbiquge.la)：2026-08 实测 SSL 证书过期，TLS 无法建立；规则文件保留，
+ *     待域名恢复时可重新启用。
+ *   - bqg (bqg50.com)：2026-08 实测 DNS 无法解析，域名失效；规则文件保留，
+ *     待域名恢复时可重新启用。
  */
 export const builtInRules: NovelSourceRule[] = [
   biquwu,
   biquge1,
   dingdian,
-  xbiquge,
   biquwx,
-  bqg,
   biqu22,
   shuhaige,
   ranwen8,

@@ -8,9 +8,6 @@ type _LocationUrl =
   "/pages/favorites/index" |
   "/pages/live/index" |
   "/pages/my/index" |
-  "/pages-sub/aggregate-plugin/index" |
-  "/pages-sub/ai-chat/index" |
-  "/pages-sub/ai-config/index" |
   "/pages-sub/cache-manager/index" |
   "/pages-sub/comic-detail/index" |
   "/pages-sub/comic-home/index" |
@@ -25,7 +22,6 @@ type _LocationUrl =
   "/pages-sub/music-mine/index" |
   "/pages-sub/music-my-playlist/index" |
   "/pages-sub/music-player/index" |
-  "/pages-sub/music-plugin/index" |
   "/pages-sub/my-video-cache/index" |
   "/pages-sub/novel-catalog/index" |
   "/pages-sub/novel-detail/index" |
@@ -38,9 +34,6 @@ type _LocationUrl =
   "/pages-sub/search/index" |
   "/pages-sub/source-edit/index" |
   "/pages-sub/source-manager/index" |
-  "/pages-sub/tmdb-config/index" |
-  "/pages-sub/weather/index" |
-  "/pages-sub/webdav-config/index" |
   "/pages-sub/music/artist/index" |
   "/pages-sub/music/chart/index" |
   "/pages-sub/music/playlist/index" |

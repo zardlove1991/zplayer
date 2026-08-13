@@ -1,13 +1,17 @@
 /**
- * Plugin sandbox execution engine.
+ * MusicFree 兼容插件执行引擎。
  *
- * Compatible with MusicFree's plugin format: a .js file that exports an object
- * implementing IPluginDefine (search, getMediaSource, getLyric, etc.).
+ * 兼容 MusicFree 插件格式：一个导出 IPluginDefine（search / getMediaSource /
+ * getLyric 等）的 .js 文件。
  *
- * Execution model: Function() constructor with a controlled `require` that only
- * exposes a whitelist of packages (cheerio, crypto-js, dayjs, qs, he, big-integer).
- * The `axios` require returns a shim that delegates to zplayer's HttpClient,
- * preserving the platform abstraction (H5 proxy / APP direct / desktop fetch).
+ * 执行模型：Function() 构造器 + 受控 `require`，仅暴露白名单包
+ * （cheerio / crypto-js / dayjs / qs / he / big-integer），
+ * `axios` 返回委托给 zplayer HttpClient 的 shim，保持 H5 代理 / APP 直连 /
+ * 桌面 fetch 的平台抽象。
+ *
+ * 注意：这是「能力白名单」而不是真正的安全沙箱 —— 插件代码与主程序运行在
+ * 同一个 realm，可以访问 globalThis / uni / localStorage / fetch 等宿主能力。
+ * 只应加载可信来源（内置插件、用户确认的 WebDAV 聚合插件）的代码。
  */
 
 import { useHttpClient } from '@zplayer/shared/core'
@@ -228,9 +232,6 @@ function sha256Hex(bytes: number[]): string {
 /**
  * Compute SHA-256 hash of a string.
  * Pure JS implementation — consistent across browser / uni-app / Node.js.
- *
- * 导出供外部同步算 hash（如 aggregate-plugin 比对已安装插件 hash 时使用，
- * 避免每次 mountPluginSync 都丢失去重能力）。
  */
 export function sha256(message: string): string {
   return sha256Hex(utf8Encode(message))
@@ -242,7 +243,7 @@ export function sha256(message: string): string {
  * @param funcCode - The .js file content as a string
  * @param pluginPath - Identifier for this plugin (file path or URL)
  * @param options - Sandbox options
- * @returns The mounted plugin instance (with async hash computation)
+ * @returns The mounted plugin instance（hash 为源码 SHA-256）
  * @throws If the plugin code cannot be parsed or doesn't export a valid object
  */
 export function mountPluginSync(
@@ -317,25 +318,21 @@ export function mountPluginSync(
     description: instance.description,
     userVariables: instance.userVariables,
     raw: instance,
-    hash: '', // hash computed in async wrapper
+    hash: sha256(funcCode),
     path: pluginPath,
   }
 }
 
 /**
  * Mount a plugin from its JavaScript source code (async version).
- * Computes SHA-256 hash of the source code for dedup / cache.
+ * 保持 async 签名兼容旧调用方；hash 由 mountPluginSync 同步计算。
  */
 export async function mountPlugin(
   funcCode: string,
   pluginPath: string,
   options: PluginSandboxOptions = {},
 ): Promise<MountedPlugin> {
-  const mounted = mountPluginSync(funcCode, pluginPath, options)
-  return {
-    ...mounted,
-    hash: sha256(funcCode),
-  }
+  return mountPluginSync(funcCode, pluginPath, options)
 }
 
 export { ALLOWED_PACKAGES }

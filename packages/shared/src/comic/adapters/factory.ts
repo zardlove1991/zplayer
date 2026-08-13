@@ -17,6 +17,12 @@ import { useComicSourceStore } from '../stores/comic-source'
 /** 默认漫画源（历史/书架/健康检测的兜底 key）。 */
 export const DEFAULT_COMIC_SITE = 'copymanga'
 
+/** 内置硬编码漫画适配器全部合法 key（copymanga + rela 镜像），聚合插件按此白名单启用/清理。 */
+export const BUILTIN_COMIC_KEYS: string[] = [
+  DEFAULT_COMIC_SITE,
+  ...RELA_SITES.map(s => s.key),
+]
+
 // ──── adapter registry ────
 
 const adapters = new Map<string, IComicAdapter>()
@@ -220,4 +226,3 @@ export function getRankableComicAdapters(): IComicAdapter[] {
   ensureRuleAdapters()
   return getAllComicAdapters().filter(a => a.capabilities.rank)
 }
-

@@ -150,6 +150,52 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
     },
 
     /**
+     * 原子升级插件：先 mount 新代码，成功后才原位替换旧条目。
+     * 保留旧插件的 enabled / order / userVariables；mount 失败时旧插件不受影响。
+     * 与 installPlugin 的「先卸载再安装」不同，不会出现升级失败丢插件的情况。
+     */
+    async replacePlugin(hash: string, code: string, path: string): Promise<StoredPlugin> {
+      const existingIdx = this.plugins.findIndex(p => p.hash === hash)
+      if (existingIdx === -1) {
+        throw new Error(`插件不存在：${hash}，无法升级`)
+      }
+      const existing = this.plugins[existingIdx]
+
+      // 先挂载新代码，任何失败都提前抛出，旧条目保持原样
+      const mounted = await mountPlugin(code, path)
+      if (mounted.hash === existing.hash) {
+        return existing
+      }
+
+      if (__INCLUDE_DEFAULT_SOURCES__ && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(mounted.platform.toLowerCase())) {
+        throw new Error(`平台名 "${mounted.platform}" 与内置源冲突，请在插件中使用不同名称`)
+      }
+      if (this.plugins.some(p => p.platform === mounted.platform && p.hash !== existing.hash)) {
+        throw new Error(`平台名 "${mounted.platform}" 已被其他插件占用`)
+      }
+
+      const next: StoredPlugin = {
+        hash: mounted.hash,
+        platform: mounted.platform,
+        name: mounted.raw?.name || mounted.platform,
+        code,
+        path,
+        version: mounted.version,
+        enabled: existing.enabled,
+        order: existing.order,
+        userVariables: existing.userVariables,
+      }
+      this.plugins[existingIdx] = next
+
+      try {
+        resetFactory()
+      } catch {
+        // factory 未初始化时跳过
+      }
+      return next
+    },
+
+    /**
      * Uninstall a plugin by hash.
      */
     uninstallPlugin(hash: string): void {
@@ -250,6 +296,22 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
         }
       }
       return added
+    },
+
+    /** 清理 enabledBuiltinKeys 中不在 validKeys 内的历史遗留 key（清单已删除/非法），返回清理数量。 */
+    pruneBuiltinKeys(validKeys: string[]): number {
+      const valid = new Set(validKeys)
+      const before = this.enabledBuiltinKeys.length
+      this.enabledBuiltinKeys = this.enabledBuiltinKeys.filter(k => valid.has(k))
+      const removed = before - this.enabledBuiltinKeys.length
+      if (removed > 0) {
+        try {
+          resetFactory()
+        } catch {
+          // factory 未初始化时跳过
+        }
+      }
+      return removed
     },
 
     /**

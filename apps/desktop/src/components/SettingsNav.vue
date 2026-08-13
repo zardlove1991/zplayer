@@ -11,6 +11,7 @@ import {
   ExtensionPuzzleOutline,
   DownloadOutline,
   ServerOutline,
+  QrCodeOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -33,6 +34,7 @@ const navGroups: NavGroup[] = [
       { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline },
       { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },
       { id: 'sync', label: '数据同步', icon: CloudUploadOutline },
+      { id: 'config-qr', label: '配置二维码', icon: QrCodeOutline },
       { id: 'aggregate-plugin', label: '聚合插件', icon: ExtensionPuzzleOutline },
       { id: 'ai', label: 'AI 助手', icon: SparklesOutline },
     ],
@@ -49,7 +51,6 @@ const navGroups: NavGroup[] = [
     label: '音乐',
     items: [
       { id: 'music', label: '播放与数据', icon: MusicalNotesOutline },
-      { id: 'music-plugin', label: '音乐插件', icon: ExtensionPuzzleOutline },
     ],
   },
   {
