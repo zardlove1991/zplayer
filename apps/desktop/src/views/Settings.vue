@@ -227,10 +227,10 @@ const qrGenerating = ref(false)
 
 function buildConfigTransferPayload(): ConfigTransferPayload {
   const payload: ConfigTransferPayload = { v: 1 }
-  const webdavUrl = webdavUrl.value.trim().replace(/\/+$/, '')
-  if (webdavUrl) {
+  const webdavUrlValue = webdavUrl.value.trim().replace(/\/+$/, '')
+  if (webdavUrlValue) {
     payload.webdav = {
-      url: webdavUrl,
+      url: webdavUrlValue,
       username: webdavUsername.value,
       password: webdavPassword.value,
       syncPassword: webdavSyncPassword.value,
