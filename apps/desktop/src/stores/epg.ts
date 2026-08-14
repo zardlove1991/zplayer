@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { EpgProgram } from '@/types/iptv'
-import { parseXmltv } from '@/utils/iptvParser'
+import type { EpgProgram } from '@zplayer/shared/live'
+import { parseXmltv } from '@zplayer/shared/live'
 import { http } from '@/api/http'
 import { getStorageSync, setStorageSync } from '@/uni-shim/storage'
 

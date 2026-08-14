@@ -136,6 +136,7 @@
               {{ formatSyncTime(src.lastSyncAt) }} · {{ channelCountOf(src.id) }} 频道
               <template v-if="src.id === iptvStore.currentSourceId"> · 当前</template>
             </text>
+            <text v-if="isSyncStale(src)" class="source-stale">源可能过期，点击刷新</text>
           </view>
           <view class="source-actions">
             <view class="source-action-btn" @tap="syncSource(src.id)">
@@ -214,13 +215,14 @@
   </view></template>
 
 <script setup lang="ts">
-import type { Channel } from '@/types/iptv'
+import type { Channel } from '@zplayer/shared/live'
+import { isSyncStale } from '@zplayer/shared/live'
 import type { LiveHealth } from '@/types/live-health'
 import { useIptvStore } from '@/stores/iptv'
 import { useChannelStore } from '@/stores/channel'
 import { useEpgStore } from '@/stores/epg'
 import { useLiveHealthStore } from '@/stores/live-health'
-import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
+import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@zplayer/shared/live'
 import { useLiveHealth } from '@/composables/useLiveHealth'
 import { dotClassFor, formatRelativeTime } from '@/utils/live-health/format'
 import { http, proxyResourceUrl } from '@/api/http'
@@ -884,6 +886,11 @@ onShow(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.source-stale {
+  font-size: 20rpx;
+  color: #ffa726;
+  margin-top: 4rpx;
 }
 
 /* 健康检测色点（对齐视频模块 site-health） */

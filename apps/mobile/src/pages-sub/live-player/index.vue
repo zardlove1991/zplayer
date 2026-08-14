@@ -178,7 +178,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Channel, ChannelRoute, EpgProgram } from '@/types/iptv'
+import type { Channel, ChannelRoute, EpgProgram } from '@zplayer/shared/live'
 import { useChannelStore } from '@/stores/channel'
 import { useEpgStore } from '@/stores/epg'
 import { usePlayerStore } from '@zplayer/shared/video'

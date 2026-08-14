@@ -3,13 +3,14 @@ import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NEmpty, NIcon, NInput, NModal, NPopover, NSpin, useMessage } from 'naive-ui'
 import { Add, PulseOutline, Refresh, TrashOutline, TvOutline } from '@vicons/ionicons5'
-import type { Channel } from '@/types/iptv'
+import type { Channel } from '@zplayer/shared/live'
+import { isSyncStale } from '@zplayer/shared/live'
 import type { LiveHealth } from '@/types/live-health'
 import { useIptvStore } from '@/stores/iptv'
 import { useChannelStore } from '@/stores/channel'
 import { useEpgStore } from '@/stores/epg'
 import { useLiveHealthStore } from '@/stores/live-health'
-import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
+import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@zplayer/shared/live'
 import { http, proxyResourceUrl } from '@/api/http'
 import { useLiveHealth } from '@/composables/useLiveHealth'
 import { dotClassFor, formatRelativeTime, summarizeTestResult } from '@/utils/live-health/format'
@@ -393,10 +394,11 @@ onActivated(() => {
           <div class="source-info" @click="switchSource(src.id)">
             <span class="source-name">{{ src.name }}</span>
             <span class="source-url">{{ src.url }}</span>
-            <span class="source-meta">
-              {{ formatSyncTime(src.lastSyncAt) }} · {{ channelCountOf(src.id) }} 频道
-              <template v-if="src.id === iptvStore.currentSourceId"> · 当前</template>
-            </span>
+           <span class="source-meta">
+             {{ formatSyncTime(src.lastSyncAt) }} · {{ channelCountOf(src.id) }} 频道
+             <template v-if="src.id === iptvStore.currentSourceId"> · 当前</template>
+           </span>
+            <span v-if="isSyncStale(src)" class="source-stale">源可能过期，点击刷新</span>
           </div>
           <div class="source-actions">
             <n-button
@@ -737,6 +739,7 @@ onActivated(() => {
   text-overflow: ellipsis;
 }
 .source-meta { font-size: 10px; color: var(--text-muted); }
+.source-stale { font-size: 10px; color: #ffa726; margin-top: 2px; }
 .source-actions { display: flex; gap: 4px; flex-shrink: 0; }
 .add-source-form {
   margin-top: 14px;

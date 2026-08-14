@@ -1,8 +1,8 @@
 import { useIptvStore } from '@/stores/iptv'
 import { useLiveHealthStore } from '@/stores/live-health'
 import type { LiveHealth, LiveHealthStatus } from '@/types/live-health'
-import type { IptvSource } from '@/types/iptv'
-import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@/utils/iptvParser'
+import type { IptvSource } from '@zplayer/shared/live'
+import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@zplayer/shared/live'
 import { http } from '@/api/http'
 
 const CONCURRENCY = 2

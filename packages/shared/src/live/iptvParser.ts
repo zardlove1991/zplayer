@@ -1,4 +1,4 @@
-import type { Channel, ChannelRoute, EpgProgram } from '@/types/iptv'
+import type { Channel, ChannelRoute, EpgProgram } from './types'
 
 /**
  * 解析国内常见 TXT 直播源格式：
@@ -61,8 +61,11 @@ function parseRoute(raw: string): ChannelRoute {
  * 关键字段：
  * - #EXTM3U x-tvg-url="..." catchup="append" catchup-source="..."
  *   → epgUrl（XMLTV 节目单地址，多个用逗号分隔取第一个）
- * - #EXTINF:-1 tvg-id="..." tvg-name="..." tvg-logo="..." group-title="分组",频道名
+ *   → catchup / catchup-source（全局默认时移模板，频道无单独声明时使用）
+ * - #EXTINF:-1 tvg-id="..." tvg-name="..." tvg-logo="..." group-title="分组"
+ *     catchup="default" catchup-source="...",频道名
  *   → 频道属性；逗号前是 key="value"，逗号后是名称
+ *   → catchup / catchup-source（频道级时移模板，覆盖全局默认）
  * - 紧跟的下一行（非 # 开头的）：URL
  *
  * 多线路：同名频道出现多次合并到 routes 数组（同 TXT 协议）。
@@ -75,14 +78,21 @@ export function parseM3uSource(text: string, sourceId: string): { channels: Chan
   let epgUrl: string | undefined
   let pendingName = ''
   let pendingAttrs: Record<string, string> = {}
+  // 全局 catchup 模板（#EXTM3U 头声明，频道无单独声明时使用）
+  let globalCatchupMode = ''
+  let globalCatchupSource = ''
 
   for (const line of lines) {
     if (!line) continue
 
-    // #EXTM3U 头：提取 EPG URL（多 URL 用逗号分隔取第一个）
+    // #EXTM3U 头：提取 EPG URL + 全局 catchup 模板
     if (line.startsWith('#EXTM3U')) {
       const m = line.match(/x-tvg-url="([^"]+)"/)
       if (m) epgUrl = m[1].split(',')[0].trim()
+      const cm = line.match(/catchup="([^"]+)"/)
+      if (cm) globalCatchupMode = cm[1]
+      const cs = line.match(/catchup-source="([^"]+)"/)
+      if (cs) globalCatchupSource = cs[1]
       continue
     }
 
@@ -116,6 +126,13 @@ export function parseM3uSource(text: string, sourceId: string): { channels: Chan
     const logo = pendingAttrs['tvg-logo']?.trim() || undefined
     const tvgId = pendingAttrs['tvg-id']?.trim() || undefined
 
+    // 解析 catchup 模板：频道级优先，全局默认兜底
+    const playback = resolveCatchup(
+      url,
+      pendingAttrs['catchup'] || globalCatchupMode,
+      pendingAttrs['catchup-source'] || globalCatchupSource,
+    )
+
     const key = `${sourceId}::${name}::${group}`
     const existing = channelMap.get(key)
     if (existing) {
@@ -130,6 +147,7 @@ export function parseM3uSource(text: string, sourceId: string): { channels: Chan
         iptvSourceId: sourceId,
         ...(logo ? { logo } : {}),
         ...(tvgId ? { tvgId } : {}),
+        ...(playback ? { playback } : {}),
       })
     }
 
@@ -138,6 +156,27 @@ export function parseM3uSource(text: string, sourceId: string): { channels: Chan
   }
 
   return { channels: Array.from(channelMap.values()), epgUrl }
+}
+
+/**
+ * catchup 模板解析（参考 zyfun resolveCatchup 设计）。
+ *
+ * 输出格式："mode-source"，如：
+ *   "append-?playbackbegin=${(b)yyyyMMddHHmmss}&playbackend=${(e)yyyyMMddHHmmss}"
+ *   "default-?playseek=${(b)yyyyMMddHHmmss}-${(e)yyyyMMddHHmmss}"
+ *
+ * 移动 IPTV（PLTV/TVOD）的 URL 自带 playseek 模板，特殊处理。
+ * 当前仅解析存储到 Channel.playback，不用于运行时拼 URL。
+ */
+function resolveCatchup(url: string, mode: string, source: string): string {
+  // 移动 IPTV：URL 含 PLTV/TVOD 时自动用 playseek 模板
+  if (url.includes('PLTV') || url.includes('TVOD')) {
+    return `append-?playseek=\${(b)yyyyMMddHHmmss}-\${(e)yyyyMMddHHmmss}`
+  }
+  if (mode && source) {
+    return `${mode}-${source}`
+  }
+  return ''
 }
 
 function parseM3uAttrs(str: string): Record<string, string> {
