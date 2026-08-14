@@ -670,6 +670,8 @@ function goBack() {
 
 <style lang="scss" scoped>
 .page {
+  box-sizing: border-box;
+  width: 100%;
   min-height: 100vh;
   background: var(--zy-bg);
 }
@@ -698,36 +700,36 @@ function goBack() {
 }
 
 .tab-pane {
-  padding: 8rpx 24rpx 40rpx;
+  padding: 16rpx 24rpx 40rpx;
 }
 .pane-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8rpx 0 16rpx;
+  padding: 16rpx 0;
 }
 .pane-label {
   flex: 1;
   min-width: 0;
   margin-right: 16rpx;
-  font-size: 28rpx;
-  font-weight: 600;
-  color: var(--zy-text);
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .pane-actions {
   display: flex;
+  align-items: center;
   gap: 16rpx;
+  flex-shrink: 0;
 }
 .pane-btn {
   display: flex;
   align-items: center;
   gap: 6rpx;
-  padding: 8rpx 20rpx;
-  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.1);
-  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
+  padding: 8rpx 16rpx;
+  border: 1rpx solid var(--zy-border);
   border-radius: 24rpx;
 }
 .pane-btn-text {
@@ -736,21 +738,19 @@ function goBack() {
 }
 
 .row-list {
-  background: var(--zy-bg-card);
-  border: 1rpx solid var(--zy-border);
-  border-radius: 16rpx;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 8rpx;
 }
 .row-item {
   display: flex;
   align-items: center;
   gap: 16rpx;
-  padding: 22rpx 24rpx;
-  border-bottom: 1rpx solid var(--zy-border);
-
-  &:last-child {
-    border-bottom: none;
-  }
+  padding: 16rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 16rpx;
 
   &:active {
     background: rgba(var(--wot-color-theme-rgb), 0.06);
@@ -779,8 +779,11 @@ function goBack() {
   display: flex;
   align-items: center;
   gap: 8rpx;
+  min-width: 0;
 }
 .row-name {
+  display: block;
+  min-width: 0;
   font-size: 28rpx;
   font-weight: 500;
   color: var(--zy-text);
@@ -788,7 +791,11 @@ function goBack() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.row-name-line .row-name {
+  flex: 1;
+}
 .row-meta {
+  min-width: 0;
   font-size: 22rpx;
   color: var(--zy-text-dim);
   overflow: hidden;
@@ -818,7 +825,7 @@ function goBack() {
 .row-actions {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 8rpx;
 }
 .row-arrow {
   width: 48rpx;
@@ -829,15 +836,15 @@ function goBack() {
 }
 
 .empty-area {
-  margin-top: 8rpx;
-  padding: 48rpx 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding: 80rpx 0;
   text-align: center;
-  background: var(--zy-bg-card);
-  border: 1rpx solid var(--zy-border);
-  border-radius: 16rpx;
 }
 .empty-text {
-  font-size: 24rpx;
+  font-size: 28rpx;
   color: var(--zy-text-dim);
 }
 

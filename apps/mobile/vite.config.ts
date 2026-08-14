@@ -307,6 +307,13 @@ export default async ({ mode }: { mode: string }) => {
     server: {
       port: 9423,
       strictPort: true,
+      watch: {
+        // macOS Sequoia 内核级 fd 上限 ~61429（kern.maxfilesperproc），低于 ulimit -Sn 报告的值。
+        // chokidar 用 fs.watch（kqueue）时每个目录消耗一个 fd，monorepo 启动瞬间 fd 耗尽 → EMFILE。
+        // 用 polling 替代原生 kqueue watch，不占 fd，代价是 HMR 延迟 ~300ms（可接受）。
+        usePolling: true,
+        interval: 300,
+      },
     },
     define: {
       __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
