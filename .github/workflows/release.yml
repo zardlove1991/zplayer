@@ -37,9 +37,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install pnpm
-        run: corepack enable && corepack prepare pnpm@${{ env.PNPM_VERSION }}
-
       - name: Get version
         id: version
         shell: bash
