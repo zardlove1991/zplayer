@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { EpgProgram } from '@zplayer/shared/live'
-import { parseXmltv } from '@zplayer/shared/live'
-import { http } from '@/api/http'
-import { getStorageSync, setStorageSync } from '@/uni-shim/storage'
+import type { EpgProgram } from '../types'
+import { parseXmltv } from '../iptvParser'
+import { http, getStorageSync, setStorageSync } from '../../core'
 
 const CACHE_KEY_PREFIX = 'iptv_epg_cache_'
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 小时
@@ -32,7 +31,7 @@ export const useEpgStore = defineStore('epg', () => {
     if (epgUrl === currentEpgUrl.value && programs.value.length > 0) return
     currentEpgUrl.value = epgUrl
 
-    // 1. 尝试 localStorage 缓存
+    // 1. 尝试 storage 缓存
     try {
       const cached = getStorageSync<EpgCacheEntry>(CACHE_KEY_PREFIX + hashUrl(epgUrl))
       if (cached && cached.url === epgUrl && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
@@ -42,7 +41,7 @@ export const useEpgStore = defineStore('epg', () => {
       }
     }
     catch {
-      // localStorage 读失败，跳过缓存
+      // storage 读失败，跳过缓存
     }
 
     // 2. fetch + parse

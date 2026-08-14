@@ -179,8 +179,8 @@
 
 <script setup lang="ts">
 import type { Channel, ChannelRoute, EpgProgram } from '@zplayer/shared/live'
-import { useChannelStore } from '@/stores/channel'
-import { useEpgStore } from '@/stores/epg'
+import { useChannelStore } from '@zplayer/shared/live'
+import { useEpgStore } from '@zplayer/shared/live'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'

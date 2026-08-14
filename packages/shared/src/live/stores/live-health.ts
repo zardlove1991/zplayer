@@ -1,27 +1,31 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { LiveHealth } from '@/types/live-health'
+import type { LiveHealth } from '../types'
 
 export const useLiveHealthStore = defineStore('live-health', () => {
   const results = ref<Record<string, LiveHealth>>({})
-  // in-flight 标记，不持久化
   const isChecking = ref<Record<string, boolean>>({})
 
-  function setResult(record: LiveHealth): void {
+  function setResult(record: LiveHealth) {
     results.value[record.sourceId] = record
   }
 
-  function setChecking(sourceId: string, value: boolean): void {
-    if (value) isChecking.value[sourceId] = true
-    else delete isChecking.value[sourceId]
+  function setChecking(sourceId: string, value: boolean) {
+    if (value) {
+      isChecking.value[sourceId] = true
+    }
+    else {
+      delete isChecking.value[sourceId]
+    }
   }
 
   function isSourceChecking(sourceId: string): boolean {
     return !!isChecking.value[sourceId]
   }
 
-  function clearAll(): void {
+  function clear() {
     results.value = {}
+    isChecking.value = {}
   }
 
   return {
@@ -30,11 +34,10 @@ export const useLiveHealthStore = defineStore('live-health', () => {
     setResult,
     setChecking,
     isSourceChecking,
-    clearAll,
+    clear,
   }
 }, {
   persist: {
-    // 只持久化 results；isChecking 启动时清空
     paths: ['results'],
   },
 })

@@ -1,15 +1,14 @@
-import { useIptvStore } from '@/stores/iptv'
-import { useLiveHealthStore } from '@/stores/live-health'
-import type { LiveHealth, LiveHealthStatus } from '@/types/live-health'
-import type { IptvSource } from '@zplayer/shared/live'
-import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@zplayer/shared/live'
-import { http } from '@/api/http'
+import { useIptvStore } from '../stores/iptv'
+import { useLiveHealthStore } from '../stores/live-health'
+import type { LiveHealth, LiveHealthStatus, IptvSource } from '../types'
+import { detectIptvFormat, parseM3uSource, parseTxtSource } from '../iptvParser'
+import { http } from '../../core'
 
 const CONCURRENCY = 2
 const FETCH_TIMEOUT = 20_000 // 部分公网源响应慢（如 222.169.85.8 要 4-10s），放宽到 20s
 
 /**
- * 直播源健康检测（对齐视频模块 apps/mobile/src/composables/useSiteHealth.ts）。
+ * 直播源健康检测（对齐视频模块 useSiteHealth）。
  *
  * 对每个直播源测两个能力：
  * - list：拉取源列表（m3u/txt）并解析出频道 → 对应视频模块 getCategories/getVideoList

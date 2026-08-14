@@ -10,7 +10,7 @@ import {
   setAggregateLiveImporter,
 } from '@zplayer/shared/aggregate-plugin'
 import type { WebDAVConfig } from '@zplayer/shared/core'
-import { useIptvStore } from '@/stores/iptv'
+import { useIptvStore } from '@zplayer/shared/live'
 
 export {
   AGGREGATE_PLUGIN_PLATFORM,

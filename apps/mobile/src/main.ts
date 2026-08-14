@@ -2,6 +2,7 @@ import { createSSRApp } from 'vue'
 import { createPinia } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
 import { setPlatformHttp } from '@zplayer/shared/core'
+import { setPlatformStorage } from '@zplayer/shared/core'
 import { UniHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
 import App from './App.vue'
 import 'uno.css'
@@ -14,6 +15,13 @@ setPlatformHttp({
   proxyUrl,
   proxyResourceUrl,
   streamRequest,
+})
+
+// 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync。
+setPlatformStorage({
+  getSync: <T = any>(key: string) => uni.getStorageSync<T>(key),
+  setSync: (key: string, value: any) => uni.setStorageSync(key, value),
+  removeSync: (key: string) => uni.removeStorageSync(key),
 })
 
 const pinia = createPinia()

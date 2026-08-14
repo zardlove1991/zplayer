@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import {
   isStale,
   dotClassFor,
@@ -6,13 +6,13 @@ import {
   summarizeTestResult,
   pruneOrphans,
 } from '../format'
-import type { LiveHealth } from '@/types/live-health'
+import type { LiveHealth } from '../types'
 
 const HOUR = 60 * 60 * 1000
 const MIN = 60 * 1000
 
 afterEach(() => {
-  vi.useRealTimers()
+  // vi.useRealTimers() — not needed, we don't use fake timers
 })
 
 function makeHealth(overrides: Partial<LiveHealth> = {}): LiveHealth {

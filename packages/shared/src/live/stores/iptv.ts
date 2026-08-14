@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { IptvSource } from '@zplayer/shared/live'
-import { DEFAULT_IPTV_SOURCES } from '@/data/default-iptv-sources'
+import type { IptvSource } from '../types'
+import { DEFAULT_IPTV_SOURCES } from '../default-sources'
 
 export const useIptvStore = defineStore('iptv', () => {
   const sources = ref<IptvSource[]>([])

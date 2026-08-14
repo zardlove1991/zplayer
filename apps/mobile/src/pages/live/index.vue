@@ -217,14 +217,14 @@
 <script setup lang="ts">
 import type { Channel } from '@zplayer/shared/live'
 import { isSyncStale } from '@zplayer/shared/live'
-import type { LiveHealth } from '@/types/live-health'
-import { useIptvStore } from '@/stores/iptv'
-import { useChannelStore } from '@/stores/channel'
-import { useEpgStore } from '@/stores/epg'
-import { useLiveHealthStore } from '@/stores/live-health'
+import type { LiveHealth } from '@zplayer/shared/live'
+import { useIptvStore } from '@zplayer/shared/live'
+import { useChannelStore } from '@zplayer/shared/live'
+import { useEpgStore } from '@zplayer/shared/live'
+import { useLiveHealthStore } from '@zplayer/shared/live'
 import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@zplayer/shared/live'
-import { useLiveHealth } from '@/composables/useLiveHealth'
-import { dotClassFor, formatRelativeTime } from '@/utils/live-health/format'
+import { useLiveHealth } from '@zplayer/shared/live'
+import { dotClassFor, formatRelativeTime } from '@zplayer/shared/live'
 import { http, proxyResourceUrl } from '@/api/http'
 
 definePage({

@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 import { setPlatformHttp } from '@zplayer/shared/core'
+import { setPlatformStorage } from '@zplayer/shared/core'
 import { useFilm } from '@zplayer/shared/video'
 import { aggregatedSearch } from '@zplayer/shared/novel'
 import { searchComic } from '@zplayer/shared/comic'
@@ -25,6 +26,20 @@ setPlatformHttp({
   proxyUrl,
   proxyResourceUrl,
   streamRequest,
+})
+
+// 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync。
+setPlatformStorage({
+  getSync: (key) => {
+    try {
+      const raw = localStorage.getItem(key)
+      return raw == null ? null : JSON.parse(raw)
+    } catch { return null }
+  },
+  setSync: (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { console.warn('[storage] setSync failed:', key, e) }
+  },
+  removeSync: (key) => { localStorage.removeItem(key) },
 })
 
 const app = createApp(App)

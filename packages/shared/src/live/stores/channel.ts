@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { Channel } from '@zplayer/shared/live'
+import type { Channel } from '../types'
 
 export const useChannelStore = defineStore('channel', () => {
   const channels = ref<Channel[]>([])

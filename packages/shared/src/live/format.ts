@@ -1,11 +1,11 @@
 /**
- * 直播源健康检测 —— 纯函数工具层（对齐 apps/mobile/src/utils/site-health/format.ts）。
+ * 直播源健康检测 —— 纯函数工具层（对齐 site-health/format.ts）。
  *
  * 全部为纯函数：入参是 results 字典与目标 sourceId，输出字符串 / boolean / 新字典。
  * 不依赖 Pinia / Vue，便于在 vitest 中独立测。
  */
 
-import type { LiveHealth } from '@/types/live-health'
+import type { LiveHealth } from './types'
 
 export const STALE_MS = 60 * 60 * 1000 // 1 小时
 export const EXPIRED_MS = 24 * 60 * 60 * 1000 // 24 小时
