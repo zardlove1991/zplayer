@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { IptvSource } from '../types'
 import { isSyncStale } from '../types'
 import { parseM3uSource, parseTxtSource, parseXmltv, detectIptvFormat } from '../iptvParser'
+import { parseDiypJson, parseEpg } from '../iptvParser'
 
 describe('parseM3uSource', () => {
   it('parses basic m3u with tvg-id and group', () => {
@@ -130,6 +131,76 @@ describe('parseXmltv', () => {
     </tv>`
     const programs = parseXmltv(xml)
     expect(programs[0].title).toBe('Tom & Jerry')
+  })
+})
+
+describe('parseDiypJson', () => {
+  it('parses DIYP JSON with HH:mm time format', () => {
+    const json = JSON.stringify({
+      epg_data: [
+        { channel: 'CCTV1', start: '20:00', end: '20:30', title: '新闻联播' },
+        { channel: 'CCTV1', start: '20:30', end: '21:00', title: '天气预报' },
+      ],
+    })
+    const programs = parseDiypJson(json)
+    expect(programs).toHaveLength(2)
+    expect(programs[0].channelId).toBe('CCTV1')
+    expect(programs[0].title).toBe('新闻联播')
+    // 20:00 北京时间 = 12:00 UTC
+    const expectedHour = new Date(programs[0].start).getUTCHours()
+    expect(expectedHour).toBe(12)
+  })
+
+  it('parses DIYP JSON with YYYYMMDDHHmmss time format', () => {
+    const json = JSON.stringify({
+      epg_data: [
+        { channel: 'CCTV2', start: '20260627200000', end: '20260627203000', title: '焦点访谈' },
+      ],
+    })
+    const programs = parseDiypJson(json)
+    expect(programs).toHaveLength(1)
+    expect(programs[0].title).toBe('焦点访谈')
+    expect(programs[0].start).toBeGreaterThan(0)
+  })
+
+  it('uses fallbackChannelId when channel field missing', () => {
+    const json = JSON.stringify({
+      epg_data: [
+        { start: '20:00', end: '20:30', title: '测试节目' },
+      ],
+    })
+    const programs = parseDiypJson(json, 'CCTV3')
+    expect(programs).toHaveLength(1)
+    expect(programs[0].channelId).toBe('CCTV3')
+  })
+
+  it('returns empty array for invalid JSON', () => {
+    expect(parseDiypJson('not json')).toEqual([])
+  })
+
+  it('returns empty array when epg_data missing', () => {
+    expect(parseDiypJson(JSON.stringify({ other: [] }))).toEqual([])
+  })
+})
+
+describe('parseEpg (auto-detect)', () => {
+  it('dispatches to XMLTV for XML content', () => {
+    const xml = '<tv><programme channel="ch1" start="20260627200000 +0800" stop="20260627203000 +0800"><title>XMLTV节目</title></programme></tv>'
+    const programs = parseEpg(xml)
+    expect(programs).toHaveLength(1)
+    expect(programs[0].channelId).toBe('ch1')
+  })
+
+  it('dispatches to DIYP JSON for JSON content', () => {
+    const json = JSON.stringify({
+      epg_data: [
+        { channel: 'ch2', start: '20:00', end: '20:30', title: 'DIYP节目' },
+      ],
+    })
+    const programs = parseEpg(json)
+    expect(programs).toHaveLength(1)
+    expect(programs[0].channelId).toBe('ch2')
+    expect(programs[0].title).toBe('DIYP节目')
   })
 })
 

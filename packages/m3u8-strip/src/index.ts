@@ -191,10 +191,21 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
         stripSet.add(extinfIdx[k] + 1)
         strippedTotal += 1
       }
-    }
-    i = j + 1
+   }
+  i = j + 1
+ }
+
+  // AI 通用去广告 fallback (zyfun fixAdM3u8Ai 算法): 白名单域 0 命中模式签名时, 用
+  // 帧率指纹 (SSAI) / 前缀聚类 (非 SSAI) 兜底。纯函数, 不发网络请求。必须在构建 out
+  // 之前运行, 确保 stripSet 被完整填充。
+  if (strippedTotal === 0 && extinfIdx.length > 0) {
+    const hasDiscontinuity = text.includes('#EXT-X-DISCONTINUITY')
+    strippedTotal = hasDiscontinuity
+      ? stripAdsByFramerate(lines, extinfIdx, extinfDurs, stripSet)
+      : stripAdsByPrefix(lines, extinfIdx, stripSet)
   }
 
+  // 构建输出: 跳过 stripSet 中的行, 其余走 rewriteUri
   const out: string[] = []
   for (let i = 0; i < lines.length; i++) {
     if (stripSet.has(i)) continue
@@ -215,6 +226,161 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   }
 
   return out.join('\n')
+}
+
+/**
+ * SSAI (Server-Side Ad Insertion) 帧率指纹去广告 — 通用 fallback 算法。
+ *
+ * 移植自 zyfun fixAdM3u8Ai 的 SSAI 分支。
+ * 原理: 正片 segment 的时长 × 帧率接近整数帧 (帧率对齐); 广告 segment 来自不同
+ * 编码源, dur × mainFps 偏离整数 > 0.1。按 #EXT-X-DISCONTINUITY 分块, 整块判定:
+ * 块内任一 segment 帧率不匹配 → 整块视为广告。
+ *
+ * 纯函数, 不发网络请求。
+ *
+ * @returns 剥离的 segment 数量
+ */
+function stripAdsByFramerate(
+  lines: string[],
+  extinfIdx: number[],
+  extinfDurs: number[],
+  stripSet: Set<number>,
+): number {
+  const commonFps = [23.976, 24, 25, 29.97, 30, 50, 60]
+  const fpsCounts: Record<string, number> = {}
+  for (const fps of commonFps) fpsCounts[fps] = 0
+
+  // 统计每个 fps 下多少 segment 的 dur*fps 接近整数帧
+  for (const dur of extinfDurs) {
+    if (!Number.isFinite(dur)) continue
+    for (const fps of commonFps) {
+      const frames = dur * fps
+      if (Math.abs(frames - Math.round(frames)) < 0.05) fpsCounts[fps]++
+    }
+  }
+
+  // 找匹配最多的 fps = 主视频帧率
+  let mainFps = 24
+  let maxMatch = 0
+  for (const fps of commonFps) {
+    if (fpsCounts[fps] > maxMatch) {
+      maxMatch = fpsCounts[fps]
+      mainFps = fps
+    }
+  }
+
+  // 没有足够数据判断 → 不去广告
+  if (maxMatch === 0) return 0
+
+  // 按 #EXT-X-DISCONTINUITY 分块: 遍历 segment, 检测两个连续 segment 之间是否有
+  // DISCONTINUITY 标记来判定块边界。
+  const segBlock: number[] = new Array(extinfIdx.length).fill(0)
+  let curBlock = 0
+  let prevSegLineEnd = -1
+  for (let si = 0; si < extinfIdx.length; si++) {
+    const lineIdx = extinfIdx[si]
+    if (prevSegLineEnd >= 0) {
+      for (let li = prevSegLineEnd + 1; li < lineIdx; li++) {
+        if (lines[li]?.includes('#EXT-X-DISCONTINUITY')) {
+          curBlock++
+          break
+        }
+      }
+    }
+    segBlock[si] = curBlock
+    prevSegLineEnd = lineIdx + 1 // segment URL 行
+  }
+
+  // 只有一个块 → 无法区分广告
+  if (curBlock < 1) return 0
+
+  // 标记每个块是否含帧率不匹配的 segment
+  const blockIsAd: boolean[] = new Array(curBlock + 1).fill(false)
+  for (let si = 0; si < extinfIdx.length; si++) {
+    const dur = extinfDurs[si]
+    if (!Number.isFinite(dur)) continue
+    const frames = dur * mainFps
+    if (Math.abs(frames - Math.round(frames)) > 0.1) {
+      blockIsAd[segBlock[si]] = true
+    }
+  }
+
+  // 剥离广告块的所有 segment
+  let stripped = 0
+  for (let si = 0; si < extinfIdx.length; si++) {
+    if (blockIsAd[segBlock[si]] && !stripSet.has(extinfIdx[si])) {
+      stripSet.add(extinfIdx[si])
+      stripSet.add(extinfIdx[si] + 1)
+      stripped++
+    }
+  }
+  return stripped
+}
+
+/**
+ * 非 SSAI 流公共前缀聚类去广告 — 通用 fallback 算法。
+ *
+ * 移植自 zyfun fixAdM3u8Ai 的常规通道分支。
+ * 原理: 正片 segment 共享同一 CDN 路径前缀 (如 /vod/xxx/seg-001.ts);
+ * 广告 segment 来自不同注入器, URL 前缀与正片不同。采样前 30 个 segment 确定多数
+ * 前缀, 偏离该前缀的 segment 视为广告。
+ *
+ * 纯函数, 不发网络请求。
+ *
+ * @returns 剥离的 segment 数量
+ */
+function stripAdsByPrefix(
+  lines: string[],
+  extinfIdx: number[],
+  stripSet: Set<number>,
+): number {
+  // 收集所有 segment URL (EXTINF 行的下一行)
+  const segUrls: { idx: number, url: string }[] = []
+  for (const idx of extinfIdx) {
+    const urlLine = lines[idx + 1]?.trim()
+    if (urlLine && !urlLine.startsWith('#')) {
+      segUrls.push({ idx, url: urlLine })
+    }
+  }
+  if (segUrls.length < 10) return 0
+
+  const commonPrefixLength = (a: string, b: string): number => {
+    let i = 0
+    while (i < a.length && i < b.length && a[i] === b[i]) i++
+    return i
+  }
+
+  // 采样前 30 个 segment 确定多数前缀
+  let firstSegment = segUrls[0].url
+  let maxPrefixLen = 0
+  let secondCandidate = ''
+  let count1 = 1
+  let count2 = 0
+  for (let i = 1; i < segUrls.length && count1 + count2 < 30; i++) {
+    const url = segUrls[i].url
+    const prefixLen = commonPrefixLength(firstSegment, url)
+    if (maxPrefixLen > prefixLen + 1) {
+      if (secondCandidate.length < 5) secondCandidate = url
+      count2++
+    } else {
+      maxPrefixLen = prefixLen
+      count1++
+    }
+  }
+  // 首段本身是广告 → 用第二候选 (首个偏离段)
+  if (count2 > count1) firstSegment = secondCandidate
+  if (maxPrefixLen === 0) return 0
+
+  // 剥离偏离多数前缀的 segment
+  let stripped = 0
+  for (const { idx, url } of segUrls) {
+    if (commonPrefixLength(firstSegment, url) < maxPrefixLen && !stripSet.has(idx)) {
+      stripSet.add(idx)
+      stripSet.add(idx + 1)
+      stripped++
+    }
+  }
+  return stripped
 }
 
 /**

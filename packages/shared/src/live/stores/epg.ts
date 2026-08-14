@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { EpgProgram } from '../types'
-import { parseXmltv } from '../iptvParser'
+import { parseEpg } from '../iptvParser'
 import { http, getStorageSync, setStorageSync } from '../../core'
 
 const CACHE_KEY_PREFIX = 'iptv_epg_cache_'
@@ -49,7 +49,7 @@ export const useEpgStore = defineStore('epg', () => {
     error.value = null
     try {
       const resp = await http<string>({ url: epgUrl })
-      const parsed = parseXmltv(resp.data)
+      const parsed = parseEpg(resp.data)
       programs.value = parsed
       lastFetchedAt.value = Date.now()
       // 3. 写缓存（失败静默）

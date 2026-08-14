@@ -256,6 +256,88 @@ export function parseXmltv(text: string): EpgProgram[] {
   return programs
 }
 
+/**
+ * DIYP JSON 节目单解析器。
+ *
+ * DIYP 是国内 IPTV 常见的 JSON 节目单格式 (DIYP/TVBox 兼容), URL 模板带 {name}/{date}
+ * 占位符, 返回 { epg_data: [{ start, end, title, channel }] }。
+ *
+ * 时间格式兼容:
+ * - "HH:mm" → 当天时间 (默认 +08:00)
+ * - "YYYYMMDDHHmmss" → 绝对时间 (默认 +08:00)
+ *
+ * channelId 取 epg_data[].channel 字段 (DIYP 格式不返回 channel 时, 用 URL 里的 name)。
+ */
+export function parseDiypJson(text: string, fallbackChannelId?: string): EpgProgram[] {
+  let data: any
+  try {
+    data = JSON.parse(text)
+  }
+  catch {
+    return []
+  }
+  const rawList = data?.epg_data
+  if (!Array.isArray(rawList)) return []
+
+  const programs: EpgProgram[] = []
+  const today = new Date()
+  for (const item of rawList) {
+    const channelId = item.channel || fallbackChannelId || ''
+    const title = String(item.title || '').trim()
+    if (!channelId || !title) continue
+
+    const start = parseDiypTime(item.start, today)
+    const end = parseDiypTime(item.end, today)
+    if (!start || !end) continue
+
+    programs.push({ channelId, start, end, title })
+  }
+  return programs
+}
+
+/**
+ * 解析 DIYP 时间字段: "HH:mm" 或 "YYYYMMDDHHmmss", 默认 +08:00 时区。
+ */
+function parseDiypTime(raw: unknown, today: Date): number {
+  if (typeof raw !== 'string') return 0
+  const s = raw.trim()
+
+  // YYYYMMDDHHmmss (14 位数字)
+  if (/^\d{14}$/.test(s)) {
+    return parseXmltvTime(s, '+0800')
+  }
+
+  // HH:mm → 当天时间 (+08:00)
+  const hm = s.match(/^(\d{1,2}):(\d{2})$/)
+  if (hm) {
+    const y = today.getFullYear()
+    const mo = today.getMonth()
+    const d = today.getDate()
+    const h = parseInt(hm[1], 10)
+    const mi = parseInt(hm[2], 10)
+    // 构造北京时间然后转 UTC
+    return Date.UTC(y, mo, d, h, mi, 0) - 8 * 60 * 60 * 1000
+  }
+
+  return 0
+}
+
+/**
+ * 自动检测格式并解析 EPG 节目单 (XMLTV / DIYP JSON)。
+ *
+ * 检测策略: 尝试 JSON.parse 成功 → DIYP JSON; 否则 → XMLTV。
+ *
+ * @param text - 原始 EPG 文本
+ * @param fallbackChannelId - DIYP JSON 无 channel 字段时的兜底 channelId
+ */
+export function parseEpg(text: string, fallbackChannelId?: string): EpgProgram[] {
+  const trimmed = text.trim()
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return parseDiypJson(trimmed, fallbackChannelId)
+  }
+  return parseXmltv(trimmed)
+}
+
 function generateChannelId(sourceId: string, name: string, group: string, index: number): string {
   return `${sourceId}_${group}_${name}_${index}`
 }
