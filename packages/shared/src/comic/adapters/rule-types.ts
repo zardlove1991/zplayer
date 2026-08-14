@@ -144,7 +144,7 @@ export interface ComicContentRule {
       imagesPath?: string
       /** 章节标题路径（如 current_chapter.chapter_name） */
       titlePath?: string
-      /** 漫画 ID 路径（如 comic_newid，用于 prev/next URL 模板 %c 占位） */
+      /** 漫画 ID 路径（如数字 comic_id，用于 prev/next URL 模板 %c 占位） */
       comicIdPath?: string
       /** 上一话 ID 路径（值可为完整 URL / 相对 URL / id） */
       prevPath?: string

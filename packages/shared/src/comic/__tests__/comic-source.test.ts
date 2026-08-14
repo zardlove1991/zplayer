@@ -131,6 +131,20 @@ describe('comic-source store', () => {
     expect(getComicAdapter(key)).toBeUndefined()
   })
 
+  it('syncCustomRuleAdapters: 同 origin 规则内容更新后替换 adapter（热更新）', () => {
+    const store = useComicSourceStore()
+    store.importRules(JSON.stringify(CUSTOM_RULE))
+    syncCustomRuleAdapters()
+
+    const key = 'custom_comic_test'
+    expect(getComicAdapter(key)?.name).toBe('测试漫画源')
+
+    store.importRules(JSON.stringify({ ...CUSTOM_RULE, name: '改名漫画源' }))
+    syncCustomRuleAdapters()
+
+    expect(getComicAdapter(key)?.name).toBe('改名漫画源')
+  })
+
   it('enableBuiltinKey / hasBuiltinKey / removeBuiltinKey：幂等启用与停用', () => {
     const store = useComicSourceStore()
     expect(store.hasBuiltinKey('copymanga')).toBe(false)

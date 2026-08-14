@@ -108,6 +108,8 @@ function syncBuiltinAdapters(): void {
 let _ruleRegistered = false
 /** Keys of registered user-defined rule adapters (removed when the rule is deleted). */
 const _customRuleKeys = new Set<string>()
+/** Rule object currently registered per custom key (diff source for hot-update). */
+const _customRuleByKey = new Map<string, ComicSourceRule>()
 
 function registerCustomRule(rule: ComicSourceRule): void {
   try {
@@ -115,6 +117,7 @@ function registerCustomRule(rule: ComicSourceRule): void {
     if (!adapters.has(adapter.key)) {
       register(adapter)
       _customRuleKeys.add(adapter.key)
+      _customRuleByKey.set(adapter.key, rule)
     }
   }
   catch { /* 规则非法：跳过注册，不影响其他源 */ }
@@ -140,18 +143,26 @@ export function syncCustomRuleAdapters(): void {
     if (!activeKeys.has(key)) {
       adapters.delete(key)
       _customRuleKeys.delete(key)
+      _customRuleByKey.delete(key)
     }
   }
 
-  // Register new rules (idempotent)
+  // Register new rules; replace same-key rules whose content changed (hot-update)
   for (const rule of customRules) {
     const key = new RuleBasedComicAdapter(rule).key
     if (!adapters.has(key)) {
       registerCustomRule(rule)
+      continue
     }
-    else {
-      _customRuleKeys.add(key)
+    if (_customRuleByKey.has(key) && _customRuleByKey.get(key) !== rule) {
+      try {
+        const adapter = new RuleBasedComicAdapter(rule)
+        adapters.set(key, adapter)
+        _customRuleByKey.set(key, rule)
+      }
+      catch { /* 规则非法：保留旧 adapter，不影响其他源 */ }
     }
+    _customRuleKeys.add(key)
   }
 }
 

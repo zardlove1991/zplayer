@@ -18,13 +18,14 @@
  *     ul.rank-list.align-left li.item 精确匹配第一榜 20 条；无分页
  *
  * ⚠️ 章节 URL 重定向风险（重要）：
- *   zymk 的数字章节 URL（如 /1966/444164.html）会 301 → kanman（快漫画）的 slug URL
- *   （https://www.kanman.com/yuanzun/wanjiefuli-1732150710.html）。因此：
+ *   zymk 的数字章节 URL（如 /1966/444164.html）会 301 → kanman（快漫画）的
+ *   https://www.kanman.com/105855/<chapter_newid>.html（comic_id 为数字）。因此：
  *   - 目录里章节 id 存「完整解析后的 zymk URL」而非数字，getChapterContent 直接 fetch
  *     该 URL 跟随重定向，历史/书架按同一 URL 稳定 upsert
- *   - prev/next 用 scriptJson 的 prevUrlTemplate/nextUrlTemplate 直接拼 kanman slug URL，
- *     避免再走一次 301（已实测 zymk 数字 URL 的旧章节可能失效返回 404，
- *     而 kanman slug URL 直接可用）
+ *   - prev/next 用 scriptJson 的 prevUrlTemplate/nextUrlTemplate 直接拼 kanman URL，
+ *     避免再走一次 301（已实测 zymk 数字 URL 的旧章节可能失效返回 404）
+ *   - %c 必须用数字 comic_id（comic_newid 的 slug 路径已失效，会 302 回 kanman 首页，
+ *     页面没有 window.comicInfo，导致「下一话」报「章节页未找到」）
  *   - 为什么目录不用 kanman：kanman 详情页目录是 JS 分页（20 条/页），规则引擎抓不全
  */
 import type { ComicSourceRule } from '../rule-types'
@@ -72,7 +73,7 @@ const rule: ComicSourceRule = {
         varName: 'comicInfo',
         imagesPath: 'current_chapter.chapter_img_list',
         titlePath: 'current_chapter.chapter_name',
-        comicIdPath: 'comic_newid',
+        comicIdPath: 'comic_id',
         prevPath: 'prev_chapter.chapter_newid',
         nextPath: 'next_chapter.chapter_newid',
         prevUrlTemplate: 'https://www.kanman.com/%c/%s.html',

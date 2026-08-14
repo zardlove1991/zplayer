@@ -5,7 +5,7 @@
  *   - utils：extractScriptJson / looseJsonParse / getByPath（裸 JS 对象解析）
  *   - zymk 详情：详情页即目录页 → 121 章 + meta 元数据 + default 分组
  *   - zymk 排行：/top/comic_click.html 第一榜 20 条 + popular
- *   - zymk 正文：window.comicInfo scriptJson → 图片 URL + prev 拼 kanman slug URL
+ *   - zymk 正文：window.comicInfo scriptJson → 图片 URL + prev/next 拼 kanman 数字 ID URL
  *   - capabilities 门控 + factory 注册
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -167,7 +167,7 @@ describe('zymk 规则源', () => {
     })
   })
 
-  it('getChapterContent: scriptJson 图片 + title + prev 拼 kanman slug URL', async () => {
+  it('getChapterContent: scriptJson 图片 + title + prev 拼 kanman 数字 ID URL', async () => {
     const adapter = new RuleBasedComicAdapter(zymk)
     const bookId = 'https://www.zymk.cn/1966/'
     const chapterId = 'https://www.zymk.cn/1966/444164.html'
@@ -178,10 +178,28 @@ describe('zymk 规则源', () => {
     expect(content.pages.length).toBeGreaterThanOrEqual(1)
     expect(content.pages[0].index).toBe(0)
     expect(content.pages[0].url).toMatch(/^https:\/\//)
-    // prev 用 kanman slug URL 模板（%c=comic_newid, %s=prev_chapter.chapter_newid）
-    expect(content.chapter.prevId).toBe('https://www.kanman.com/yuanzun/wanjiefuli-1732150710.html')
+    // prev 用 kanman 数字 ID URL 模板（%c=comic_id, %s=prev_chapter.chapter_newid）
+    expect(content.chapter.prevId).toBe('https://www.kanman.com/105855/wanjiefuli-1732150710.html')
     // next_chapter 为 null → undefined
     expect(content.chapter.nextId).toBeUndefined()
+  })
+
+  it('getChapterContent: next 存在时用 comic_id 拼下一话 URL（回归：slug 路径已失效）', async () => {
+    const chapterUrl = 'https://www.zymk.cn/1966/444164.html'
+    const html = [
+      '<html><head></head><body><script>',
+      'window.comicInfo={comic_id:105855,comic_newid:"yuanzun",',
+      'current_chapter:{chapter_name:"中奖公告 中奖公告",chapter_img_list:["https://img.kanman.com/a.jpg"]},',
+      'prev_chapter:{chapter_newid:"wanjiefuli-1732150710"},',
+      'next_chapter:{chapter_newid:"zhongjianggonggao-1733298690"}},',
+      '</script></body></html>',
+    ].join('')
+
+    FIXTURES[chapterUrl] = html
+    const adapter = new RuleBasedComicAdapter(zymk)
+    const content = await adapter.getChapterContent('https://www.zymk.cn/1966/', chapterUrl)
+
+    expect(content.chapter.nextId).toBe('https://www.kanman.com/105855/zhongjianggonggao-1733298690.html')
   })
 
   it('factory: zymk 注册为 www_zymk_cn', () => {
