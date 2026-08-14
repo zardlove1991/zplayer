@@ -259,7 +259,7 @@ async function generateConfigQR() {
   qrGenerating.value = true
   try {
     const payload = buildConfigTransferPayload()
-    qrPayloadText.value = encodeConfigTransfer(payload)
+    qrPayloadText.value = await encodeConfigTransfer(payload)
     qrDataUrl.value = await toDataURL(qrPayloadText.value, {
       errorCorrectionLevel: 'M',
       margin: 1,
@@ -541,14 +541,14 @@ function formatBytes(n: number): string {
             <span class="set-text">使用方式</span>
             <span class="set-val">手机端「我的 → 扫码导入配置」</span>
           </div>
-          <div class="set-hint">二维码会带上当前表单里的全部配置，生成前请先确认 WebDAV / 聚合插件 / TMDB / AI 各项已填写并保存。手机端扫码后自动写入并触发数据同步。</div>
+          <div class="set-hint">二维码会带上当前表单里的全部配置，生成前请先确认 WebDAV / 聚合插件 / TMDB / AI 各项已填写并保存。内容会加密，手机端扫码或粘贴后自动解密导入。</div>
         </section>
 
         <section class="setting-section">
           <h3 class="section-title">生成</h3>
           <div class="form-actions">
             <n-button type="primary" :loading="qrGenerating" @click="generateConfigQR">生成二维码</n-button>
-            <n-button v-if="qrDataUrl" @click="copyConfigQR">复制配置内容</n-button>
+            <n-button v-if="qrDataUrl" @click="copyConfigQR">复制加密配置内容</n-button>
             <n-button v-if="qrDataUrl" @click="qrDataUrl = ''">清除</n-button>
           </div>
           <div v-if="qrDataUrl" class="qr-preview">

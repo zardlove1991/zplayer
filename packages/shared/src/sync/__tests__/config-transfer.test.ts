@@ -3,6 +3,7 @@ import {
   encodeConfigTransfer,
   decodeConfigTransfer,
   isConfigTransferQR,
+  isEncryptedConfigTransfer,
 } from '../config-transfer'
 
 const fullPayload = {
@@ -28,36 +29,53 @@ const fullPayload = {
 }
 
 describe('config transfer QR', () => {
-  it('encode/decode 往返完整还原', () => {
-    const raw = encodeConfigTransfer(fullPayload)
-    expect(raw.startsWith('zpcfg1:')).toBe(true)
-    expect(decodeConfigTransfer(raw)).toEqual(fullPayload)
+  it('encode 输出 zpcfg2 密文且不含明文密钥', async () => {
+    const raw = await encodeConfigTransfer(fullPayload)
+    expect(raw.startsWith('zpcfg2:')).toBe(true)
+    expect(raw).not.toContain('sk-test')
+    expect(raw).not.toContain('0123456789abcdef')
+    expect(isEncryptedConfigTransfer(raw)).toBe(true)
+    expect(await decodeConfigTransfer(raw)).toEqual(fullPayload)
   })
 
-  it('缺少字段时只导入已有配置', () => {
-    const raw = encodeConfigTransfer({ v: 1, tmdbApiKey: 'abc' })
-    expect(decodeConfigTransfer(raw)).toEqual({ v: 1, tmdbApiKey: 'abc' })
+  it('缺少字段时只导入已有配置', async () => {
+    const raw = await encodeConfigTransfer({ v: 1, tmdbApiKey: 'abc' })
+    expect(await decodeConfigTransfer(raw)).toEqual({ v: 1, tmdbApiKey: 'abc' })
   })
 
-  it('非 zpcfg1 前缀直接拒绝', () => {
-    expect(() => decodeConfigTransfer('https://example.com')).toThrow('不是 ZPlayer 配置二维码')
+  it('密文被篡改时拒绝解密', async () => {
+    const raw = await encodeConfigTransfer(fullPayload)
+    const tampered = raw.slice(0, -2) + (raw.endsWith('AA') ? 'BB' : 'AA')
+    await expect(decodeConfigTransfer(tampered)).rejects.toThrow('解密失败')
   })
 
-  it('JSON 损坏报格式错误', () => {
-    expect(() => decodeConfigTransfer('zpcfg1:{bad json')).toThrow('格式损坏')
+  it('旧版明文 zpcfg1 仍可兼容导入', async () => {
+    const raw = 'zpcfg1:' + JSON.stringify(fullPayload)
+    expect(isEncryptedConfigTransfer(raw)).toBe(false)
+    expect(await decodeConfigTransfer(raw)).toEqual(fullPayload)
   })
 
-  it('null 等非法结构按格式错误处理', () => {
-    expect(() => decodeConfigTransfer('zpcfg1:null')).toThrow('配置数据格式损坏')
+  it('非配置前缀直接拒绝', async () => {
+    await expect(decodeConfigTransfer('https://example.com')).rejects.toThrow('不是 ZPlayer 配置二维码')
   })
 
-  it('版本不兼容报错', () => {
-    expect(() => decodeConfigTransfer('zpcfg1:{"v":2}')).toThrow('版本不兼容')
+  it('明文 JSON 损坏报格式错误', async () => {
+    await expect(decodeConfigTransfer('zpcfg1:{bad json')).rejects.toThrow('格式损坏')
+  })
+
+  it('明文 null 等非法结构按格式错误处理', async () => {
+    await expect(decodeConfigTransfer('zpcfg1:null')).rejects.toThrow('配置数据格式损坏')
+  })
+
+  it('明文版本不兼容报错', async () => {
+    await expect(decodeConfigTransfer('zpcfg1:{"v":2}')).rejects.toThrow('版本不兼容')
   })
 
   it('isConfigTransferQR 不抛错', () => {
     expect(isConfigTransferQR('zpcfg1:{}')).toBe(true)
-    expect(isConfigTransferQR('zpcfg2:{}')).toBe(false)
+    expect(isConfigTransferQR('zpcfg2:{}')).toBe(true)
     expect(isConfigTransferQR('')).toBe(false)
+    expect(isEncryptedConfigTransfer('zpcfg1:{}')).toBe(false)
+    expect(isEncryptedConfigTransfer('zpcfg2:{}')).toBe(true)
   })
 })

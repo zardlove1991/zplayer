@@ -1,4 +1,4 @@
-// 移动端配置一键导入：桌面端生成 zpcfg1 二维码 → APP 扫码 / H5 粘贴 → 写入各 store。
+// 移动端配置一键导入：桌面端生成加密配置（zpcfg2）→ APP 扫码 / H5 粘贴 → 自动解密写入各 store。
 import { decodeConfigTransfer } from '@zplayer/shared/sync'
 import { useSettingStore } from '@zplayer/shared/video'
 import { useAiStore } from '@zplayer/shared/ai'
@@ -9,7 +9,7 @@ const WEBDAV_STORAGE_KEY = 'zplayer-webdav-config'
 
 /** 解析二维码/粘贴内容并写入本地配置，返回导入结果摘要。 */
 export async function importConfigFromQR(raw: string): Promise<string> {
-  const payload = decodeConfigTransfer(raw)
+  const payload = await decodeConfigTransfer(raw)
   const settingStore = useSettingStore()
   const imported: string[] = []
 
