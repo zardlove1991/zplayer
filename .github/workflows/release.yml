@@ -55,11 +55,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Desktop
-        run: pnpm build:desktop
-        env:
-          npm_package_version: ${{ steps.version.outputs.VERSION }}
-
       - name: Build macOS
         if: matrix.target == 'mac'
         run: pnpm build:mac

@@ -350,7 +350,8 @@ async function applyTmdbSessionProxy() {
   return 'DIRECT';
 }`
   try {
-    await session.defaultSession.setProxy({ mode: 'pac_script', pacScript: pac })
+    const pacUrl = `data:application/x-ns-proxy-autoconfig;charset=utf-8,${encodeURIComponent(pac)}`
+    await session.defaultSession.setProxy({ mode: 'pac_script', pacScript: pacUrl })
     console.log(`[tmdb-proxy] session PAC -> PROXY ${proxy.host}:${proxy.port} (themoviedb.org only)`)
   }
   catch (e) {
