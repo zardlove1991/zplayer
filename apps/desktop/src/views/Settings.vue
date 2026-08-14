@@ -594,6 +594,27 @@ function formatBytes(n: number): string {
         </section>
 
         <section class="setting-section">
+          <h3 class="section-title">弹幕</h3>
+          <div class="set-row">
+            <span class="set-text">启用弹幕</span>
+            <n-switch v-model:value="playerStore.danmakuEnabled" />
+          </div>
+          <div class="set-row">
+            <span class="set-text">弹幕 API 地址</span>
+            <div class="row-right">
+              <n-input v-model:value="playerStore.danmakuApi" placeholder="https://example.com/dplayer/" clearable style="width: 260px;" />
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text">弹幕昵称</span>
+            <div class="row-right">
+              <n-input v-model:value="playerStore.danmakuUserId" placeholder="观众" clearable style="width: 160px;" />
+            </div>
+          </div>
+          <div class="set-hint">API 留空时使用本地弹幕，填写 DPlayer v3 兼容地址后多端共享；以 /v3/ 结尾也会自动兼容。</div>
+        </section>
+
+        <section class="setting-section">
           <h3 class="section-title">跳过片头片尾</h3>
           <div class="set-row">
             <span class="set-text">跳过片头</span>

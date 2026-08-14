@@ -2,6 +2,8 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Hls from 'hls.js'
+import DPlayer, { type DPlayerOptions } from 'dplayer'
+import md5 from 'md5'
 import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
@@ -16,13 +18,12 @@ import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey, fileExists, m3u8LocalManifestPath, toFileUrl } from '@/utils/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
+import { createLocalDanmakuBackend } from '@/utils/dplayer-danmaku'
 import type { PlayState } from '@zplayer/shared/watch-room'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
-// 直接 new Hls({ pLoader }) 传入——与 H5 yb-video 内部做法一致（H5 传 buildPLoaderString
-// 字符串，经 yb-video 内部 new Hls(config)；桌面端 Electron 无 renderjs 限制，直接传类实例）。
-// 不再走 DPlayer pluginOptions：DPlayer 1.27.1 浅合并会丢弃 pluginOptions.hls.pLoader，
-// 导致 pLoader 从未实例化、广告过滤完全失效。
+// 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
+// DPlayer 1.27.1 对 pluginOptions.hls 浅合并会丢弃 pLoader，导致广告过滤完全失效。
 const adStripLoader = createAdStripLoader()
 
 const route = useRoute()
@@ -54,7 +55,9 @@ const hasResumed = ref(false)
 const loading = ref(true)
 const error = ref('')
 const showEpisodes = ref(false)
+const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
+let dp: DPlayer | null = null
 let hls: Hls | null = null
 const playerReady = ref(true)
 
@@ -237,10 +240,45 @@ async function resolveAndPlay(index: number, seek = 0) {
   }
 }
 
-// === 初始化播放（hls.js 直接驱动 <video>，pLoader 即时过滤广告） ===
+// === 初始化播放（DPlayer + customType 接管 HLS，pLoader 即时过滤广告） ===
+function currentAccentColor(): string {
+  return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#b7daff'
+}
+
+function currentDanmakuId(): string {
+  return md5(`${filmId.value}|${siteStore.currentSiteId || ''}|${playFlag.value}`)
+}
+
+function startHls(video: HTMLVideoElement, url: string) {
+  if (hls) {
+    try { hls.destroy() } catch {}
+    hls = null
+  }
+  const instance = new Hls({
+    pLoader: adStripLoader,
+    // Electron 完整 Chromium，允许自动播放：先静音启动，装好流后再出声
+    autoStartLoad: true,
+  })
+  hls = instance
+  instance.on(Hls.Events.MANIFEST_PARSED, () => {
+    video.muted = true
+    video.play().catch(() => {})
+    // 500ms 后取消静音（参考 H5 yb-video 的 hlsMuted 策略，规避自动播放限制）
+    setTimeout(() => { video.muted = false }, 500)
+  })
+  instance.on(Hls.Events.ERROR, (_e, data) => {
+    if (data.fatal) {
+      error.value = '播放出错'
+      loading.value = false
+    }
+  })
+  instance.loadSource(url)
+  instance.attachMedia(video)
+}
+
 function initPlayer(url: string, seek = 0, retry = 0) {
-  const video = videoEl.value
-  if (!video) {
+  const container = playerContainer.value
+  if (!container) {
     // 容器尚未挂载（理论上不会，因为模板无条件渲染了）；最多重试 3 次
     if (retry < 3) {
       setTimeout(() => initPlayer(url, seek, retry + 1), 50)
@@ -253,12 +291,64 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   destroyPlayer()
   console.log('[player] initPlayer url=', url.slice(0, 120))
 
+  const isHls = url.includes('.m3u8') || url.includes('.mpd')
+  const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)
+  if (isHls && !Hls.isSupported()) {
+    error.value = '当前环境不支持 HLS 播放'
+    loading.value = false
+    return
+  }
+  if (!isHls && !isDirect) {
+    error.value = '暂不支持此播放格式'
+    loading.value = false
+    return
+  }
+
+  const options: DPlayerOptions = {
+    container,
+    lang: 'zh-cn',
+    theme: currentAccentColor(),
+    autoplay: false,
+    volume: 0.7,
+    video: {
+      url,
+      type: isHls ? 'customHls' : 'normal',
+    },
+  }
+
+  if (isHls) {
+    options.video.customType = {
+      customHls: (video) => {
+        videoEl.value = video
+        startHls(video, url)
+      },
+    }
+  }
+
+  if (playerStore.danmakuEnabled) {
+    const api = playerStore.danmakuApi.trim().replace(/\/v3\/?$/i, '').replace(/\/+$/, '')
+    options.danmaku = {
+      id: currentDanmakuId(),
+      api: api ? `${api}/` : '',
+      token: '',
+      maximum: 1000,
+      user: playerStore.danmakuUserId.trim() || '观众',
+    }
+    // 未配置 DPlayer v3 API 时走本地弹幕，保证开箱即用
+    if (!api) options.apiBackend = createLocalDanmakuBackend()
+  }
+
+  const player = new DPlayer(options)
+  dp = player
+  videoEl.value = player.video
+  const video = player.video
+
   // 原生 <video> 事件（m3u8 / 直链通用）
   video.onloadedmetadata = () => {
     loading.value = false
     // 恢复进度
     if (seek > 0 && Number.isFinite(video.duration)) {
-      video.currentTime = seek
+      player.seek(seek)
     }
     // 播放速率
     video.playbackRate = playerStore.defaultPlaybackRate
@@ -288,42 +378,11 @@ function initPlayer(url: string, seek = 0, retry = 0) {
     loading.value = false
   }
 
-  if (url.includes('.m3u8') || url.includes('.mpd')) {
-    // HLS / DASH：hls.js 直驱（pLoader 即时 strip 广告）
-    if (!Hls.isSupported()) {
-      error.value = '当前环境不支持 HLS 播放'
-      loading.value = false
-      return
-    }
-    const instance = new Hls({
-      pLoader: adStripLoader,
-      // Electron 完整 Chromium，允许自动播放：先静音启动，装好流后再出声
-      autoStartLoad: true,
-    })
-    hls = instance
-    instance.on(Hls.Events.MANIFEST_PARSED, () => {
-      video.muted = true
-      video.play().catch(() => {})
-      // 500ms 后取消静音（参考 H5 yb-video 的 hlsMuted 策略，规避自动播放限制）
-      setTimeout(() => { video.muted = false }, 500)
-    })
-    instance.on(Hls.Events.ERROR, (_e, data) => {
-      if (data.fatal) {
-        error.value = '播放出错'
-        loading.value = false
-      }
-    })
-    instance.loadSource(url)
-    instance.attachMedia(video)
-  } else if (/\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)) {
+  if (!isHls) {
     // 直链：原生播放
-    video.src = url
     video.muted = true
     video.play().catch(() => {})
     setTimeout(() => { video.muted = false }, 500)
-  } else {
-    error.value = '暂不支持此播放格式'
-    loading.value = false
   }
 }
 
@@ -331,6 +390,10 @@ function destroyPlayer() {
   if (hls) {
     try { hls.destroy() } catch {}
     hls = null
+  }
+  if (dp) {
+    try { dp.destroy() } catch {}
+    dp = null
   }
   const video = videoEl.value
   if (video) {
@@ -340,6 +403,7 @@ function destroyPlayer() {
     video.ontimeupdate = null
     video.onended = null
     video.onerror = null
+    videoEl.value = null
   }
 }
 
@@ -431,9 +495,9 @@ const { shouldDisableControls: syncDisableControls } = usePlaySync({
         <n-breadcrumb-item>{{ getEpisodeName(currentIndex) }}</n-breadcrumb-item>
       </n-breadcrumb>
 
-      <!-- 播放器：video 始终渲染（v-if 会延迟挂载导致 initPlayer 找不到 ref → 死锁转圈） -->
+      <!-- 播放器：容器始终渲染（v-if 会延迟挂载导致 initPlayer 找不到 ref → 死锁转圈） -->
       <div class="dp-wrap">
-        <video ref="videoEl" class="video-el" controls playsinline preload="auto"></video>
+        <div ref="playerContainer" class="dplayer-host"></div>
 
         <!-- 加载覆盖层 -->
         <div v-if="loading" class="loading-mask">
@@ -523,15 +587,26 @@ const { shouldDisableControls: syncDisableControls } = usePlaySync({
 .dp-wrap {
   position: relative;
   width: 100%;
+  aspect-ratio: 16 / 9;
   border-radius: var(--radius-lg);
   overflow: hidden;
   background: #000;
   box-shadow: var(--shadow-lg);
 }
-.video-el {
-  display: block;
+.dplayer-host {
   width: 100%;
-  aspect-ratio: 16 / 9;
+  height: 100%;
+}
+.dp-wrap :deep(.dplayer) {
+  width: 100%;
+  height: 100%;
+}
+.dp-wrap :deep(.dplayer-video-wrap),
+.dp-wrap :deep(.dplayer-video) {
+  width: 100%;
+  height: 100%;
+}
+.dp-wrap :deep(.dplayer-video-current) {
   background: #000;
 }
 

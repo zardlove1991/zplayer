@@ -17,7 +17,7 @@
  * playlist 的 responseType 是 '' (空串), 段请求是 'arraybuffer'。
  */
 
-import Hls from 'hls.js'
+import Hls, { type PlaylistLoaderConstructor } from 'hls.js'
 import { stripM3u8Ads, defaultRewriteUri, extractHostname } from '@zplayer/m3u8-strip'
 
 /**
@@ -42,7 +42,7 @@ function makeLoadStats(): any {
   }
 }
 
-export function createAdStripLoader(): typeof Hls.DefaultConfig.loader | undefined {
+export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
   // 用默认 XHR loader 做段请求兜底 (hls.js 自带的 XhrLoader)
   const DefaultLoader = (Hls.DefaultConfig && Hls.DefaultConfig.loader) as any
   return class AdStripLoader {
