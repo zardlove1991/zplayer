@@ -12,6 +12,7 @@ import { pipeline } from 'stream/promises'
 import { Readable, Transform } from 'stream'
 import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } from './watch-room-server.js'
 import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts } from './tvbox-server.js'
+import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { synthesizeEdgeTts } from './tts-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
@@ -1339,6 +1340,13 @@ ipcMain.handle('pet-window:play-music', async (_event, song) => {
     return false
   }
 })
+// ========== IPC: 自动更新 ==========
+ipcMain.handle('update:check', () => checkForUpdates())
+ipcMain.handle('update:download', () => startDownloadUpdate())
+ipcMain.handle('update:cancel', () => cancelDownloadUpdate())
+ipcMain.handle('update:install', () => installUpdate())
+ipcMain.handle('update:status', () => getUpdateStatus())
+
 ipcMain.handle('app:quit', () => app.quit())
 
 // ========== IPC: 直播频道级测速 ==========
@@ -1591,6 +1599,7 @@ app.on('ready', () => {
   applyTmdbSessionProxy().catch(() => {})
   protocol.handle('zplayer-cache', handleCacheProtocol)
   createWindow()
+  initAutoUpdater(() => mainWindow)
   createPetWindow()
   createTray()
   registerDeepLink()

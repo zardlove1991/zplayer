@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NSwitch, NSlider, useMessage, NEmpty } from 'naive-ui'
+import { NButton, NSwitch, NSlider, useMessage, NEmpty, NProgress } from 'naive-ui'
 import { NInput, NSelect, NIcon } from 'naive-ui'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
@@ -30,6 +30,7 @@ import SourceManager from '../components/sources/SourceManager.vue'
 import { useRoute } from 'vue-router'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
+import { useAppUpdater } from '../composables/useAppUpdater'
 
 defineOptions({ name: 'Settings' })
 
@@ -103,6 +104,7 @@ async function loadAggregate() {
 const cacheStore = useVideoCacheStore()
 const { clearAll: clearAllCache } = useVideoCache()
 useThemeColor()
+const updater = useAppUpdater()
 
 // === WebDAV 数据同步 ===
 const sync = useSync(createWebDAVTransport())
@@ -947,7 +949,41 @@ function formatBytes(n: number): string {
           <div class="about-card">
             <div class="about-logo">Z</div>
             <div class="about-name font-display">ZPlayer Desktop</div>
-            <div class="about-ver">v0.1.0 · Electron + Vue 3</div>
+            <div class="about-ver">v{{ updater.currentVersion || '0.1.0' }} · Electron + Vue 3</div>
+          </div>
+
+          <div class="update-card">
+            <div class="update-head">
+              <div>
+                <div class="update-title">应用更新</div>
+                <div class="update-sub" v-if="updater.latestVersion">最新 v{{ updater.latestVersion }}</div>
+              </div>
+              <n-button size="small" type="primary" :loading="updater.checking" :disabled="updater.state === 'downloading' || updater.state === 'downloaded'" @click="updater.check()">检查更新</n-button>
+            </div>
+
+            <div v-if="updater.state === 'downloading'" class="update-progress">
+              <n-progress type="line" :percentage="Math.round(updater.progress)" :show-indicator="true" />
+              <div class="update-actions">
+                <n-button size="tiny" secondary @click="updater.cancel()">取消下载</n-button>
+              </div>
+            </div>
+
+            <div v-else-if="updater.state === 'downloaded'" class="update-downloaded">
+              <div class="update-downloaded-text">新版本已下载完成</div>
+              <n-button size="small" type="primary" @click="updater.install()">立即重启安装</n-button>
+            </div>
+
+            <div v-else-if="updater.state === 'available'" class="update-notes">
+              <div class="update-notes-title">发现新版本 v{{ updater.latestVersion }}</div>
+              <pre class="update-notes-text">{{ updater.releaseNotes || '暂无更新说明' }}</pre>
+              <div class="update-actions">
+                <n-button size="small" type="primary" @click="updater.download()">下载更新</n-button>
+              </div>
+            </div>
+
+            <div v-else-if="updater.state === 'not-available'" class="update-hint">当前已是最新版本</div>
+            <div v-else-if="updater.state === 'error'" class="update-hint update-hint--error">{{ updater.error || '检查更新失败' }}</div>
+            <div v-else class="update-hint">发布到 GitHub Releases 后，可在这里检查并下载新版本。</div>
           </div>
         </section>
       </div>
@@ -1035,6 +1071,19 @@ function formatBytes(n: number): string {
 }
 .about-name { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .about-ver { font-size: 12px; color: var(--text-muted); }
+.update-card { margin-top: 18px; padding: 16px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.update-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.update-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.update-sub { margin-top: 2px; font-size: 11px; color: var(--text-muted); }
+.update-progress { display: flex; flex-direction: column; gap: 10px; }
+.update-actions { display: flex; justify-content: flex-end; }
+.update-downloaded { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.update-downloaded-text { font-size: 13px; color: var(--success); }
+.update-notes { display: flex; flex-direction: column; gap: 10px; }
+.update-notes-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.update-notes-text { margin: 0; padding: 10px 12px; max-height: 220px; overflow: auto; font-family: var(--font-display); font-size: 12px; line-height: 1.6; color: var(--text-secondary); background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); white-space: pre-wrap; word-break: break-word; }
+.update-hint { padding: 10px 0; font-size: 12px; color: var(--text-muted); }
+.update-hint--error { color: var(--danger); }
 
 .webdav-form { display: flex; flex-direction: column; gap: 14px; }
 .form-row { display: flex; flex-direction: column; gap: 6px; }
