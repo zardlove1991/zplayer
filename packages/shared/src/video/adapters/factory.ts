@@ -10,7 +10,7 @@ import { T4DrpysAdapter } from './t4-drpys'
 import { BilibiliAdapter } from './bilibili'
 
 export function createAdapter(site: Site): ICmsAdapter {
-  const ext = site.ext ? JSON.stringify(site.ext) : ''
+  const ext = typeof site.ext === 'string' ? site.ext : site.ext ? JSON.stringify(site.ext) : ''
   switch (site.type) {
     case 't0':
       return new T0XmlAdapter(site.url)

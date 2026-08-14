@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
-import { AddOutline, RefreshOutline, FolderOpenOutline } from '@vicons/ionicons5'
+import { AddOutline, RefreshOutline, FolderOpenOutline, TerminalOutline } from '@vicons/ionicons5'
 import PageHeader from '../components/PageHeader.vue'
-import { useSiteStore, type Site } from '@zplayer/shared/video'
+import { useSiteStore, buildLocalTvboxSites, type Site, type LocalTvboxScript } from '@zplayer/shared/video'
 import { showToast } from '../uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -36,6 +36,14 @@ const showImportModal = ref(false)
 const importText = ref('')
 const importing = ref(false)
 
+// === 本地 drpy/TVBox 脚本 ===
+const showTvboxModal = ref(false)
+const tvboxDir = ref('')
+const tvboxScripts = ref<LocalTvboxScript[]>([])
+const tvboxScanning = ref(false)
+const tvboxBusy = ref(false)
+const tvboxServer = ref<{ running: boolean, dir: string, port: number, baseUrl: string }>({ running: false, dir: '', port: 0, baseUrl: '' })
+
 // === 测试连接状态 ===
 const testing = ref(false)
 const testResult = ref<{ ok: boolean, msg: string } | null>(null)
@@ -46,7 +54,7 @@ const form = reactive({
   url: '',
   type: 't4-drpys' as Site['type'],
   enabled: true,
-  ext: {} as Record<string, any>,
+  ext: '' as string | Record<string, any>,
 })
 const bilibiliRid = ref(3)
 
@@ -93,7 +101,7 @@ function resetForm() {
   form.url = ''
   form.type = 't4-drpys'
   form.enabled = true
-  form.ext = {}
+  form.ext = ''
   bilibiliRid.value = 3
   testResult.value = null
   editingId.value = null
@@ -110,8 +118,8 @@ function openEdit(site: Site) {
   form.url = site.url
   form.type = site.type
   form.enabled = site.enabled
-  form.ext = site.ext || {}
-  if (site.type === 'bilibili') bilibiliRid.value = site.ext?.rid || 3
+  form.ext = site.ext || ''
+  if (site.type === 'bilibili') bilibiliRid.value = (typeof site.ext === 'object' && site.ext ? site.ext.rid : undefined) || 3
   testResult.value = null
   showAddModal.value = true
 }
@@ -249,6 +257,90 @@ function confirmPasteImport() {
   } catch { showToast({ title: 'JSON 格式错误' }) } finally { importing.value = false }
 }
 
+function openTvboxModal() {
+  showTvboxModal.value = true
+  refreshTvboxStatus()
+}
+
+async function refreshTvboxStatus() {
+  if (!window.electronAPI) return
+  try {
+    const res = await window.electronAPI.invoke('tvbox:server-status')
+    if (res?.info) tvboxServer.value = res.info
+  } catch {}
+}
+
+async function chooseTvboxDir() {
+  if (!window.electronAPI) { showToast({ title: '仅桌面端可用' }); return }
+  tvboxScanning.value = true
+  try {
+    const pick = await window.electronAPI.invoke('tvbox:select-directory')
+    if (pick.canceled || !pick.path) return
+    tvboxDir.value = pick.path
+    const scan = await window.electronAPI.invoke('tvbox:scan-scripts', pick.path)
+    if (!scan.ok) { showToast({ title: scan.error || '扫描失败' }); return }
+    tvboxScripts.value = scan.scripts || []
+    if (tvboxScripts.value.length === 0) showToast({ title: '未发现 .js/.py 脚本' })
+  } catch { showToast({ title: '扫描失败' }) } finally { tvboxScanning.value = false }
+}
+
+async function ensureTvboxServer() {
+  if (!window.electronAPI || !tvboxDir.value) return null
+  if (tvboxServer.value.running && tvboxServer.value.dir === tvboxDir.value) return tvboxServer.value
+  try {
+    const res = await window.electronAPI.invoke('tvbox:start-server', tvboxDir.value)
+    tvboxServer.value = res.info
+    if (!res.ok) { showToast({ title: res.error || '本地服务启动失败' }); return null }
+    return res.info
+  } catch { showToast({ title: '本地服务启动失败' }); return null }
+}
+
+async function addTvboxScript(script: LocalTvboxScript) {
+  tvboxBusy.value = true
+  try {
+    const server = await ensureTvboxServer()
+    if (!server?.running) return
+    const sites = buildLocalTvboxSites([script], { baseUrl: server.baseUrl })
+    if (!sites.length) { showToast({ title: '脚本配置生成失败' }); return }
+    const site = sites[0]
+    if (siteStore.sites.some(s => s.id === site.id)) {
+      siteStore.updateSite(site.id, { ...site })
+      showToast({ title: '已更新本地脚本源' })
+    } else {
+      siteStore.addSite(site)
+      showToast({ title: `已添加 ${site.name}` })
+    }
+    scheduleDataSync()
+  } finally { tvboxBusy.value = false }
+}
+
+async function addAllTvboxScripts() {
+  if (!tvboxScripts.value.length) return
+  tvboxBusy.value = true
+  try {
+    const server = await ensureTvboxServer()
+    if (!server?.running) return
+    const sites = buildLocalTvboxSites(tvboxScripts.value, { baseUrl: server.baseUrl })
+    const existing = new Set(siteStore.sites.map(s => s.id))
+    const fresh = sites.filter(s => !existing.has(s.id))
+    for (const site of sites) {
+      if (existing.has(site.id)) siteStore.updateSite(site.id, { ...site })
+    }
+    if (fresh.length) siteStore.importSites(fresh)
+    scheduleDataSync()
+    showToast({ title: `已添加/更新 ${sites.length} 个本地脚本源` })
+  } finally { tvboxBusy.value = false }
+}
+
+async function stopTvboxServer() {
+  if (!window.electronAPI) return
+  try {
+    const res = await window.electronAPI.invoke('tvbox:stop-server')
+    if (res?.info) tvboxServer.value = res.info
+    showToast({ title: '本地服务已停止' })
+  } catch {}
+}
+
 const sites = computed(() => siteStore.sites)
 const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 </script>
@@ -261,6 +353,10 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         <button v-if="includeDefaultSources" class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">
           <n-icon :size="15"><RefreshOutline /></n-icon>
           导入默认
+        </button>
+        <button class="btn-ghost" @click="openTvboxModal">
+          <n-icon :size="15"><TerminalOutline /></n-icon>
+          本地脚本
         </button>
         <button class="btn-ghost" @click="showImportModal = true">
           <n-icon :size="15"><FolderOpenOutline /></n-icon>
@@ -295,6 +391,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         <div class="flex gap-2">
           <button v-if="includeDefaultSources" class="btn-ghost" @click="loadDefaults">导入默认源</button>
           <button class="btn-primary" @click="openAdd">手动添加</button>
+          <button class="btn-ghost" @click="openTvboxModal">本地脚本</button>
         </div>
         <div v-if="!includeDefaultSources" class="default-hint">内置源已关闭：请通过「设置 → 聚合插件」加载资源</div>
       </template>
@@ -322,7 +419,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
           <n-switch :value="site.enabled" @update:value="toggleSite(site)" size="small" class="card-switch" />
         </div>
 
-        <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区 · ' + (site.ext?.rid || '音乐') : site.url }}</div>
+        <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区 · ' + (typeof site.ext === 'object' ? (site.ext?.rid || '音乐') : '音乐') : site.url }}</div>
 
         <div class="card-foot">
           <span class="status-dot" :class="{ on: site.enabled }"></span>
@@ -380,6 +477,37 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
           <label class="field-label">或粘贴 JSON 内容</label>
           <n-input v-model:value="importText" type="textarea" :rows="6" placeholder='[{"name":"...", "api":"...", "type":"t1"}]' />
         </div>
+      </div>
+    </n-modal>
+
+    <!-- 本地 drpy/TVBox 脚本弹窗 -->
+    <n-modal v-model:show="showTvboxModal" preset="dialog" title="本地 drpy/TVBox 脚本" positive-text="全部添加" negative-text="关闭" :positive-button-props="{ disabled: !tvboxScripts.length }" :loading="tvboxBusy" @positive-click="addAllTvboxScripts" @negative-click="showTvboxModal = false" :closable="false" :close-on-click-outside="false">
+      <div class="form-content">
+        <div class="tvbox-toolbar">
+          <n-button size="small" :loading="tvboxScanning" @click="chooseTvboxDir">
+            <n-icon :size="14"><FolderOpenOutline /></n-icon>
+            选择目录
+          </n-button>
+          <span class="tvbox-dir">{{ tvboxDir || '未选择脚本目录' }}</span>
+        </div>
+        <div class="tvbox-status">
+          <span class="status-dot" :class="{ on: tvboxServer.running }"></span>
+          <span>{{ tvboxServer.running ? `本地服务运行中 · ${tvboxServer.baseUrl}` : '本地服务未启动（添加脚本时自动启动）' }}</span>
+          <n-button v-if="tvboxServer.running" size="tiny" secondary @click="stopTvboxServer">停止服务</n-button>
+        </div>
+        <div v-if="tvboxScripts.length" class="tvbox-list">
+          <div v-for="script in tvboxScripts" :key="script.relativePath" class="tvbox-row">
+            <div class="tvbox-name">
+              <span class="tvbox-ext" :class="script.ext === '.py' ? 'ext-py' : 'ext-js'">{{ script.ext.replace('.', '') }}</span>
+              <div class="tvbox-meta">
+                <span class="tvbox-title">{{ script.name }}</span>
+                <span class="tvbox-path">{{ script.relativePath }}</span>
+              </div>
+            </div>
+            <n-button size="tiny" secondary :disabled="tvboxBusy" @click="addTvboxScript(script)">添加</n-button>
+          </div>
+        </div>
+        <div v-else class="tvbox-empty">选择目录后会自动扫描 .js / .py 脚本</div>
       </div>
     </n-modal>
   </div>
@@ -554,4 +682,19 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 .flex { display: flex; }
 .gap-2 { gap: 8px; }
 .default-hint { margin-top: 10px; font-size: 12px; color: var(--text-muted); }
+
+/* === 本地 drpy/TVBox 脚本 === */
+.tvbox-toolbar { display: flex; align-items: center; gap: 10px; }
+.tvbox-dir { flex: 1; min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tvbox-status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
+.tvbox-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow: auto; }
+.tvbox-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.tvbox-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tvbox-meta { display: flex; flex-direction: column; min-width: 0; }
+.tvbox-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.tvbox-path { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tvbox-ext { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+.ext-js { background: rgba(45,212,191,.14); color: #2dd4bf; }
+.ext-py { background: rgba(250,204,21,.14); color: #facc15; }
+.tvbox-empty { padding: 18px 0; text-align: center; font-size: 12px; color: var(--text-muted); }
 </style>

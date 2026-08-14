@@ -11,6 +11,7 @@ import { createRequire } from 'module'
 import { pipeline } from 'stream/promises'
 import { Readable, Transform } from 'stream'
 import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } from './watch-room-server.js'
+import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts } from './tvbox-server.js'
 import { synthesizeEdgeTts } from './tts-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
@@ -1476,6 +1477,49 @@ ipcMain.handle('watch-room:server:stop', async () => {
 })
 ipcMain.handle('watch-room:server:status', () => getWatchRoomServerInfo())
 
+// ========== 本地 drpy/TVBox 脚本目录 IPC ==========
+// 选择目录 + 扫描 .js/.py + 启动/停止本地 HTTP 服务。.js 走远程 drpy2 API +
+// 本地 ext，.py 直接把本地文件 API 当 api（参考 zyfun tvbox.ts）。
+ipcMain.handle('tvbox:select-directory', async () => {
+  const win = BrowserWindow.getFocusedWindow() || mainWindow
+  const options = {
+    title: '选择 drpy/TVBox 脚本目录',
+    properties: ['openDirectory'],
+  }
+  const result = win
+    ? await dialog.showOpenDialog(win, options)
+    : await dialog.showOpenDialog(options)
+  if (result.canceled || !result.filePaths?.length) return { canceled: true, path: '' }
+  return { canceled: false, path: result.filePaths[0] }
+})
+
+ipcMain.handle('tvbox:scan-scripts', async (_event, dir) => {
+  if (!dir || typeof dir !== 'string') return { ok: false, scripts: [], error: 'no dir' }
+  try {
+    const scripts = await scanTvboxScripts(dir, 3)
+    return { ok: true, scripts, dir }
+  } catch (err) {
+    return { ok: false, scripts: [], error: err && err.message ? err.message : String(err) }
+  }
+})
+
+ipcMain.handle('tvbox:start-server', async (_event, dir) => {
+  if (!dir || typeof dir !== 'string') return { ok: false, error: 'no dir', info: getTvboxServerInfo() }
+  try {
+    const info = await startTvboxServer(dir)
+    return { ok: !!info.running, info }
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err), info: getTvboxServerInfo() }
+  }
+})
+
+ipcMain.handle('tvbox:stop-server', async () => {
+  const info = await stopTvboxServer()
+  return { ok: true, info }
+})
+
+ipcMain.handle('tvbox:server-status', () => ({ ok: true, info: getTvboxServerInfo() }))
+
 // ========== 系统深链协议 (zplayer://) ==========
 // 注册 zplayer:// 协议，让浏览器/外部程序直接唤起 ZPlayer。
 // 支持的 URL 格式:
@@ -1618,6 +1662,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   isQuitting = true
   stopWatchRoomServer()
+  stopTvboxServer()
 })
 
 app.on('activate', () => {

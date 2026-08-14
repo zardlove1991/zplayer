@@ -8,7 +8,8 @@ export interface Site {
   url: string
   type: 't0' | 't1' | 't3-alist' | 't3-appys-v2' | 't4-drpys' | 't4-drpyjs0' | 't4-catvod' | 'bilibili'
   enabled: boolean
-  ext?: Record<string, any>
+  /** t3/t4 扩展参数；t4-drpys 本地脚本可传字符串 URL */
+  ext?: string | Record<string, any>
   /** 最后修改时间（同步 LWW 用）。新增/编辑时自动写入。 */
   updatedAt?: number
 }
