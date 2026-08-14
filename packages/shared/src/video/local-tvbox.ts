@@ -44,9 +44,9 @@ export function buildLocalTvboxSites(scripts: LocalTvboxScript[], options: Local
       const relativePath = s.relativePath.replace(/^\/+/, '')
       const fileUrl = `${baseUrl}/tvbox/${relativePath}`
       const baseName = s.name?.trim() || relativePath.split('/').pop()?.replace(/\.[^.]+$/, '') || relativePath
-      const count = seenNames.get(baseName) || 0
-      seenNames.set(baseName, count + 1)
-      const name = count === 0 ? baseName : `${baseName}@${count + 1}`
+      const seq = (seenNames.get(baseName) || 0) + 1
+      seenNames.set(baseName, seq)
+      const name = seq === 1 ? baseName : `${baseName}@${seq}`
 
       return {
         id: buildSiteId(options.idPrefix, relativePath),
