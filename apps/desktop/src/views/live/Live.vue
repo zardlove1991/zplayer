@@ -54,6 +54,27 @@ function channelCountOf(sourceId: string): number {
 function selectGroup(g: string) {
   activeGroup.value = g
 }
+// 频道级测速
+interface ChannelSpeedResult { ok: boolean, latency?: number, ipVersion?: string, error?: string }
+const channelSpeeds = ref<Map<string, ChannelSpeedResult>>(new Map())
+const channelSpeedTesting = ref<Set<string>>(new Set())
+
+async function testChannelSpeed(ch: Channel) {
+  const url = ch.routes[0]?.url
+  if (!url) return
+  channelSpeedTesting.value.add(ch.id)
+  try {
+    const result = await window.electronAPI?.invoke('zplayer:channel-speed-test', url)
+    channelSpeeds.value.set(ch.id, result || { ok: false, error: 'no result' })
+    channelSpeeds.value = new Map(channelSpeeds.value)
+  } catch (err) {
+    channelSpeeds.value.set(ch.id, { ok: false, error: (err as Error)?.message || String(err) })
+    channelSpeeds.value = new Map(channelSpeeds.value)
+  } finally {
+    channelSpeedTesting.value.delete(ch.id)
+    channelSpeedTesting.value = new Set(channelSpeedTesting.value)
+  }
+}
 
 async function syncSource(sourceId: string) {
   const source = iptvStore.sources.find(s => s.id === sourceId)
@@ -339,7 +360,25 @@ onActivated(() => {
               </div>
             </template>
           </div>
-          <span v-if="ch.routes.length > 1" class="channel-routes">{{ ch.routes.length }}线</span>
+         <span v-if="ch.routes.length > 1" class="channel-routes">{{ ch.routes.length }}线</span>
+          <span
+            v-if="channelSpeeds.get(ch.id)"
+            class="channel-speed"
+            :class="{ fail: !channelSpeeds.get(ch.id)?.ok }"
+          >
+            <template v-if="channelSpeeds.get(ch.id)?.ok">
+              {{ channelSpeeds.get(ch.id)?.latency }}ms
+              <span v-if="channelSpeeds.get(ch.id)?.ipVersion && channelSpeeds.get(ch.id)?.ipVersion !== 'unknown'" class="ip-tag">{{ channelSpeeds.get(ch.id)?.ipVersion }}</span>
+            </template>
+            <template v-else>超时</template>
+          </span>
+          <button
+            v-else-if="!channelSpeedTesting.has(ch.id)"
+            class="speed-btn"
+            title="测速"
+            @click.stop="testChannelSpeed(ch)"
+          >测速</button>
+          <span v-else class="speed-loading"><NSpin :size="12" /></span>
           <span v-if="playingChannelId === ch.id" class="playing-indicator"><span class="playing-dot" /></span>
         </div>
         <n-empty v-if="!activeChannels.length" description="该分组暂无频道" class="group-empty" />
@@ -682,6 +721,37 @@ onActivated(() => {
   border-radius: 999px;
   flex-shrink: 0;
 }
+.channel-speed {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.channel-speed.fail { color: var(--text-muted); }
+.ip-tag {
+  font-size: 8px;
+  opacity: 0.7;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+}
+.speed-btn {
+  font-size: 10px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.speed-btn:hover { color: var(--accent); background: var(--bg-hover); }
+.speed-loading { flex-shrink: 0; display: flex; align-items: center; }
 .playing-indicator { flex-shrink: 0; width: 12px; display: flex; align-items: center; justify-content: center; }
 .playing-dot {
   width: 8px;

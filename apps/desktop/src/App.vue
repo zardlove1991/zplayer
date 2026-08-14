@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { onMounted } from 'vue'
 import { watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -32,6 +33,7 @@ useThemeColor()
 const { layerStyle, maskStyle } = useWallpaper()
 
 const route = useRoute()
+const router = useRouter()
 const musicStore = useMusicStore()
 const musicPlayerShow = ref(false)
 const tts = useNovelTtsGlobal()
@@ -156,6 +158,25 @@ onMounted(async () => {
   const comicHealthStore = useComicSourceHealthStore()
   comicHealthStore.results = pruneComicHealthOrphans(comicHealthStore.results, getAllComicAdapters().map(a => a.key))
   useComicSourceHealth().checkAllInBackground().catch((e) => console.warn('[comic-health] launch check failed:', e))
+
+  // Boss Key: 主进程隐藏窗口时通知渲染进程暂停播放（音乐 + 视频）
+  window.electronAPI?.on('boss-key:toggle', (hidden: boolean) => {
+    if (hidden) {
+      // 暂停音乐 + 视频播放（窗口已被隐藏 + 静音，这里确保进度不继续）
+      window.dispatchEvent(new CustomEvent('zplayer:boss-key-pause'))
+      if (musicStore.isPlaying) musicStore.isPlaying = false
+    } else {
+      window.dispatchEvent(new CustomEvent('zplayer:boss-key-resume'))
+    }
+  })
+
+  // 深链协议: zplayer://search?q=xxx / zplayer://play?url=xxx / zplayer://open?id=xxx
+  window.electronAPI?.on('deep-link:search', (payload: { keyword: string }) => {
+    router.push({ path: '/search', query: { q: payload.keyword } })
+  })
+  window.electronAPI?.on('deep-link:open', (payload: { id: string }) => {
+    router.push({ path: '/detail', query: { id: payload.id } })
+  })
 })
 
 // 标量偏好变更后自动同步（播放器设置、主题、小说阅读器设置）

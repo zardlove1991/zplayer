@@ -1,10 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu, Tray, nativeImage, screen } from 'electron'
+import { globalShortcut } from 'electron'
 import { shell } from 'electron'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { execFileSync } from 'node:child_process'
+import { lookup as dnsLookup } from 'node:dns/promises'
 import { createRequire } from 'module'
 import { pipeline } from 'stream/promises'
 import { Readable, Transform } from 'stream'
@@ -1338,6 +1340,44 @@ ipcMain.handle('pet-window:play-music', async (_event, song) => {
 })
 ipcMain.handle('app:quit', () => app.quit())
 
+// ========== IPC: 直播频道级测速 ==========
+// 对单个频道 URL 做 Range: bytes=0-1 请求, 返回延迟 + IPv4/IPv6 标记。
+// 渲染层频道列表点「测速」按钮调用, 并发限流在渲染层做。
+ipcMain.handle('zplayer:channel-speed-test', async (_event, url) => {
+  if (!url || typeof url !== 'string') return { ok: false, error: 'no url' }
+  const t0 = Date.now()
+  try {
+    // DNS 解析: 判断 IPv4 还是 IPv6
+    let ipVersion = "unknown" // IPv4 | IPv6 | unknown
+    try {
+      const hostname = new URL(url).hostname
+      const result = await dnsLookup(hostname, { all: true })
+      const hasV6 = result.some(r => r.family === 6)
+      const hasV4 = result.some(r => r.family === 4)
+      ipVersion = hasV6 && !hasV4 ? 'IPv6' : hasV4 && !hasV6 ? 'IPv4' : hasV6 && hasV4 ? 'IPv4' : 'unknown'
+    } catch {}
+
+    // Range 请求: 只拉 1 字节, 测延迟
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 5000)
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-1', ...buildResourceHeaders(url) },
+      signal: controller.signal,
+      redirect: 'follow',
+    })
+    clearTimeout(timer)
+    const latency = Date.now() - t0
+
+    if (resp.status === 200 || resp.status === 206 || resp.status === 302) {
+      return { ok: true, latency, ipVersion }
+    }
+    return { ok: false, latency, ipVersion, error: `HTTP ${resp.status}` }
+  } catch (err) {
+    return { ok: false, latency: Date.now() - t0, error: err?.message || String(err) }
+  }
+})
+
 // ========== 桌面歌词窗口 ==========
 let lyricWindow = null
 
@@ -1435,6 +1475,72 @@ ipcMain.handle('watch-room:server:stop', async () => {
   return getWatchRoomServerInfo()
 })
 ipcMain.handle('watch-room:server:status', () => getWatchRoomServerInfo())
+
+// ========== 系统深链协议 (zplayer://) ==========
+// 注册 zplayer:// 协议，让浏览器/外部程序直接唤起 ZPlayer。
+// 支持的 URL 格式:
+//   zplayer://play?url=<encoded-url>      → 播放指定视频 URL
+//   zplayer://search?q=<keyword>           → 搜索关键词
+//   zplayer://open?id=<vod-id>             → 打开详情页
+function handleDeepLink(deepUrl) {
+  try {
+    const u = new URL(deepUrl)
+    const action = u.hostname.toLowerCase()
+    const params = u.searchParams
+    ensureMainWindow().then((win) => {
+      if (!win) return
+      win.show()
+      win.focus()
+      if (action === 'play') {
+        const url = params.get('url')
+        if (url) win.webContents.send('deep-link:play', { url, name: params.get('name') || '' })
+      } else if (action === 'search') {
+        const q = params.get('q')
+        if (q) win.webContents.send('deep-link:search', { keyword: q })
+      } else if (action === 'open') {
+        const id = params.get('id')
+        if (id) win.webContents.send('deep-link:open', { id })
+      }
+    })
+  } catch (err) {
+    console.warn('[deep-link] failed to parse URL:', deepUrl, err)
+  }
+}
+
+function registerDeepLink() {
+  if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient('zplayer', process.execPath, [process.argv[1]])
+    }
+  } else {
+    app.setAsDefaultProtocolClient('zplayer')
+  }
+}
+
+// macOS: 从 dock/浏览器点击 zplayer:// 链接时触发
+app.on('open-url', (event, url) => {
+  if (url.startsWith('zplayer://')) {
+    event.preventDefault()
+    handleDeepLink(url)
+  }
+})
+
+// Windows/Linux: 第二个实例启动时，协议 URL 通过 argv 传入
+const gotTheLock = app.requestSingleInstanceLock()
+if (!gotTheLock) {
+  app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+    const deepUrl = argv.find(a => a.startsWith('zplayer://'))
+    if (deepUrl) handleDeepLink(deepUrl)
+  })
+}
+
 app.on('ready', () => {
   setupCorsBypass()
   // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
@@ -1443,6 +1549,41 @@ app.on('ready', () => {
   createWindow()
   createPetWindow()
   createTray()
+  registerDeepLink()
+
+  // ========== 全局快捷键 + Boss Key ==========
+  // Boss Key (默认 Alt+`): 一键隐藏所有窗口 + 暂停播放 + 静音。再按一次恢复。
+  // 窗口隐藏期间托盘常驻，双击托盘或再按 Boss Key 即可恢复。
+  let bossKeyHidden = false
+  globalShortcut.register('Alt+`', () => {
+    bossKeyHidden = !bossKeyHidden
+    const allWindows = BrowserWindow.getAllWindows()
+    if (bossKeyHidden) {
+      // 隐藏所有窗口 + 通知渲染进程暂停播放 + 静音
+      for (const win of allWindows) {
+        if (!win.isDestroyed()) {
+          win.webContents.setAudioMuted(true)
+          win.hide()
+        }
+      }
+      mainWindow?.webContents.send('boss-key:toggle', true)
+    } else {
+      // 恢复主窗口 + 取消静音 + 通知渲染进程恢复播放
+      for (const win of allWindows) {
+        if (!win.isDestroyed()) {
+          win.show()
+          win.webContents.setAudioMuted(false)
+        }
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus()
+      mainWindow?.webContents.send('boss-key:toggle', false)
+    }
+  })
+})
+
+// 防止 globalShortcut 泄漏：退出时注销所有快捷键
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
 })
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，
