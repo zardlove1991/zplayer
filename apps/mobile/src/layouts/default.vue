@@ -15,4 +15,5 @@ export default {
 <template>
   <slot />
   <MiniPlayer v-if="isMusicEnabled" />
+  <VideoMiniPlayerHost />
 </template>

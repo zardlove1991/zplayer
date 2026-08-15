@@ -136,6 +136,8 @@ import { createAdapter } from '@zplayer/shared/video';
 import { useHistoryStore } from '@zplayer/shared/video';
 import { usePlayerStore } from '@zplayer/shared/video';
 import { useSiteStore } from '@zplayer/shared/video';
+import { useVideoMiniPlayerStore } from '@/stores/video-mini-player';
+import type { VideoMiniSession } from '@/stores/video-mini-player';
 import { scheduleDataSync } from '@/utils/webdav';
 import { proxyResourceUrl, proxyUrl } from '@/api/http';
 import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string';
@@ -149,6 +151,7 @@ import { formatBytes } from '@/utils/cache';
 const siteStore = useSiteStore();
 const historyStore = useHistoryStore();
 const playerStore = usePlayerStore();
+const videoMiniStore = useVideoMiniPlayerStore();
 const cache = useVideoCache();
 const cacheStore = useVideoCacheStore();
 const cachedPlayer = useCachedVideoPlayer();
@@ -206,6 +209,9 @@ const showEpisodes = ref(false);
 const videoRef = ref<any>(null);
 const videoReady = ref(false);
 const hlsMuted = ref(false);
+// 最近一次播放位置/时长：用于卸载时交接给小窗会话（yb-video 没有 getCurrentTime，靠 timeupdate 事件记录）
+const lastPlayTime = ref(0);
+const lastDuration = ref(0);
 // 状态栏高度：custom 导航栏模式下需要手动给 .player-page 顶部留出 status bar 空间
 const { statusBarHeight } = useStatusBar();
 
@@ -281,7 +287,31 @@ onUnmounted(() => {
   clearUnmuteTimer();
   saveProgress();
   scheduleDataSync();
+  handoffToMiniPlayer();
 });
+
+/**
+ * 卸载时把当前播放会话交接给全局小窗（VideoMiniPlayerHost），实现切页不中断。
+ * 只在视频真正就绪时交接，避免秒进秒退也弹小窗。
+ */
+function handoffToMiniPlayer() {
+  if (!videoReady.value || !playUrl.value) return
+  videoMiniStore.start({
+    filmId: filmId.value,
+    filmName: filmName.value,
+    filmPic: filmPic.value,
+    playFlag: playFlag.value,
+    siteId: siteStore.currentSiteId,
+    episodeIndex: currentIndex.value,
+    episodeName: getEpisodeName(currentIndex.value),
+    playUrls: playUrls.value,
+    src: playUrl.value,
+    videoType: videoType.value as VideoMiniSession['videoType'],
+    source: currentSource.value,
+    currentTime: lastPlayTime.value,
+    duration: lastDuration.value,
+  })
+}
 
 async function resolveAndPlay(index: number, seek: number = 0) {
   clearUnmuteTimer();
@@ -354,9 +384,10 @@ async function resolveAndPlay(index: number, seek: number = 0) {
   }
 }
 
-function handleLoaded(_e: any) {
+function handleLoaded(e: any) {
   loading.value = false;
   videoReady.value = true;
+  lastDuration.value = typeof e === 'object' && e ? e.duration || 0 : 0;
   if (hlsMuted.value) {
     clearUnmuteTimer();
     unmuteTimer = setTimeout(() => {
@@ -369,6 +400,7 @@ function handleLoaded(_e: any) {
 function handleTimeUpdate(e: any) {
   const time = typeof e === 'number' ? e : e?.currentTime || 0;
   if (time <= 0) return;
+  lastPlayTime.value = time;
 
   if (seekTime.value > 0 && !hasResumed.value) {
     if (time >= seekTime.value * 0.5) {

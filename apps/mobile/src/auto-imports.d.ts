@@ -375,6 +375,7 @@ declare global {
   const useVibrate: typeof import('@vueuse/core')['useVibrate']
   const useVideoCache: typeof import('./composables/useVideoCache')['useVideoCache']
   const useVideoCacheStore: typeof import('./stores/video-cache')['useVideoCacheStore']
+  const useVideoMiniPlayerStore: typeof import('./stores/video-mini-player')['useVideoMiniPlayerStore']
   const useVirtualList: typeof import('@vueuse/core')['useVirtualList']
   const useWakeLock: typeof import('@vueuse/core')['useWakeLock']
   const useWebNotification: typeof import('@vueuse/core')['useWebNotification']
@@ -460,7 +461,6 @@ declare module 'vue' {
     readonly defineAsyncComponent: UnwrapRef<typeof import('vue')['defineAsyncComponent']>
     readonly defineComponent: UnwrapRef<typeof import('vue')['defineComponent']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
-    readonly detectIptvFormat: UnwrapRef<typeof import('./utils/iptvParser')['detectIptvFormat']>
     readonly downloadNovelBook: UnwrapRef<typeof import('./utils/novel-cache')['downloadNovelBook']>
     readonly downloadSong: UnwrapRef<typeof import('./utils/music-download')['downloadSong']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
@@ -545,9 +545,6 @@ declare module 'vue' {
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly parseAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['parseAggregatePlugin']>
-    readonly parseM3uSource: UnwrapRef<typeof import('./utils/iptvParser')['parseM3uSource']>
-    readonly parseTxtSource: UnwrapRef<typeof import('./utils/iptvParser')['parseTxtSource']>
-    readonly parseXmltv: UnwrapRef<typeof import('./utils/iptvParser')['parseXmltv']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
@@ -634,7 +631,6 @@ declare module 'vue' {
     readonly useCacheQuota: UnwrapRef<typeof import('./composables/useCacheQuota')['useCacheQuota']>
     readonly useCached: UnwrapRef<typeof import('@vueuse/core')['useCached']>
     readonly useCachedVideoPlayer: UnwrapRef<typeof import('./composables/useCachedVideoPlayer')['useCachedVideoPlayer']>
-    readonly useChannelStore: UnwrapRef<typeof import('./stores/channel')['useChannelStore']>
     readonly useClipboard: UnwrapRef<typeof import('@vueuse/core')['useClipboard']>
     readonly useClipboardItems: UnwrapRef<typeof import('@vueuse/core')['useClipboardItems']>
     readonly useCloned: UnwrapRef<typeof import('@vueuse/core')['useCloned']>
@@ -665,7 +661,6 @@ declare module 'vue' {
     readonly useElementHover: UnwrapRef<typeof import('@vueuse/core')['useElementHover']>
     readonly useElementSize: UnwrapRef<typeof import('@vueuse/core')['useElementSize']>
     readonly useElementVisibility: UnwrapRef<typeof import('@vueuse/core')['useElementVisibility']>
-    readonly useEpgStore: UnwrapRef<typeof import('./stores/epg')['useEpgStore']>
     readonly useEventBus: UnwrapRef<typeof import('@vueuse/core')['useEventBus']>
     readonly useEventListener: UnwrapRef<typeof import('@vueuse/core')['useEventListener']>
     readonly useEventSource: UnwrapRef<typeof import('@vueuse/core')['useEventSource']>
@@ -688,11 +683,8 @@ declare module 'vue' {
     readonly useIntersectionObserver: UnwrapRef<typeof import('@vueuse/core')['useIntersectionObserver']>
     readonly useInterval: UnwrapRef<typeof import('@vueuse/core')['useInterval']>
     readonly useIntervalFn: UnwrapRef<typeof import('@vueuse/core')['useIntervalFn']>
-    readonly useIptvStore: UnwrapRef<typeof import('./stores/iptv')['useIptvStore']>
     readonly useKeyModifier: UnwrapRef<typeof import('@vueuse/core')['useKeyModifier']>
     readonly useLastChanged: UnwrapRef<typeof import('@vueuse/core')['useLastChanged']>
-    readonly useLiveHealth: UnwrapRef<typeof import('./composables/useLiveHealth')['useLiveHealth']>
-    readonly useLiveHealthStore: UnwrapRef<typeof import('./stores/live-health')['useLiveHealthStore']>
     readonly useLocalStorage: UnwrapRef<typeof import('@vueuse/core')['useLocalStorage']>
     readonly useMagicKeys: UnwrapRef<typeof import('@vueuse/core')['useMagicKeys']>
     readonly useManualRefHistory: UnwrapRef<typeof import('@vueuse/core')['useManualRefHistory']>
@@ -785,6 +777,7 @@ declare module 'vue' {
     readonly useVibrate: UnwrapRef<typeof import('@vueuse/core')['useVibrate']>
     readonly useVideoCache: UnwrapRef<typeof import('./composables/useVideoCache')['useVideoCache']>
     readonly useVideoCacheStore: UnwrapRef<typeof import('./stores/video-cache')['useVideoCacheStore']>
+    readonly useVideoMiniPlayerStore: UnwrapRef<typeof import('./stores/video-mini-player')['useVideoMiniPlayerStore']>
     readonly useVirtualList: UnwrapRef<typeof import('@vueuse/core')['useVirtualList']>
     readonly useWakeLock: UnwrapRef<typeof import('@vueuse/core')['useWakeLock']>
     readonly useWebNotification: UnwrapRef<typeof import('@vueuse/core')['useWebNotification']>

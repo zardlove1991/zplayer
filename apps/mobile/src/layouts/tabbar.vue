@@ -57,6 +57,7 @@ export default {
   <wd-config-provider :theme="theme" :theme-vars="themeVars">
     <slot />
     <MiniPlayer v-if="isMusicEnabled" />
+    <VideoMiniPlayerHost />
     <wd-tabbar
       :model-value="currentTab"
       fixed

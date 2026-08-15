@@ -15,6 +15,7 @@ declare module 'vue' {
     MusicChartCard: typeof import('./components/music/ChartCard.vue')['default']
     MusicPlaylistCard: typeof import('./components/music/PlaylistCard.vue')['default']
     MusicSongItem: typeof import('./components/music/SongItem.vue')['default']
+    VideoMiniPlayerHost: typeof import('./components/VideoMiniPlayerHost.vue')['default']
     WdActionSheet: typeof import('wot-design-uni/components/wd-action-sheet/wd-action-sheet.vue')['default']
     WdBadge: typeof import('wot-design-uni/components/wd-badge/wd-badge.vue')['default']
     WdButton: typeof import('wot-design-uni/components/wd-button/wd-button.vue')['default']
