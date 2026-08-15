@@ -22,14 +22,15 @@
  *   - defaultRewriteUri 加幂等守卫: URL 已是 PROXY_PREFIX 形式则原样返回, 避免双重前缀
  * H5 build (无 dev server) 和 APP 是首次处理, pLoader 发挥完整作用。
  *
- * === onSuccess 的 data 必须是 string (hls.js 0.7.6) ===
- * 项目锁定 hls.js 0.7.6, playlist loadsuccess 直接 e.data.indexOf("#EXTM3U"),
- * ArrayBuffer 没 indexOf → TypeError → 静默回退默认 XHR loader → 广告照播。直接传
- * xhr.responseText (string)。
- *
- * === onSuccess 第三参数必须是 loader context, 不能是 null ===
- * hls.js 0.7.6 loadsuccess 读 r.frag + a.type, 传 null 抛 "Cannot read property
- * 'type' of null"。所有 callback 调用第三参数传 context, stats 传空对象。
+ * === 回调签名按 hls.js 1.6.16 (与桌面端 ad-strip-loader.ts 对齐) ===
+ * 项目内置 hls.js 已升级到 1.6.16 (mobile/desktop 同版本):
+ *   - onSuccess(response, stats, context, networkDetails) —— stats 必须是完整
+ *     LoadStats 结构 (见 makeLoadStats), PlaylistLoader 内部会写 stats.parsing.start,
+ *     传 {} 会抛 "Cannot set properties of undefined (setting 'start')"。
+ *   - onError(response, context, networkDetails, stats) —— 第二参是 context
+ *   - onTimeout(stats, context, networkDetails) —— 第一参是 stats
+ * playlist 的 responseType 是 "text", 段请求 (.ts/.jpeg, arraybuffer) 走默认
+ * fragment loader, 不进 pLoader。data 传 xhr.responseText (string)。
  *
  * 完整设计见 docs/PLAYER-ADSTRIP-UNIFY-SPEC.md。
  */
@@ -240,10 +241,29 @@ export function buildPLoaderString(proxyPrefix: string): string {
     }
     return out.join('\\n')
   }
-  // hls.js 0.7.6 通过 new a.pLoader(a) 实例化 loader, 实际只调用 load() / abort()
-  // 两个方法 (源码 grep loader.prototype 0 次, 无 instanceof 检查), 不强制继承。
+  // hls.js 1.6.16 通过 new config.pLoader(config) 实例化 loader, 只调用 load() / abort()
+  // / destroy() 三个方法 (playlist-loader.ts 无 instanceof 检查), 不强制继承。
   // 写普通 class, 避开 class extends Hls.DefaultConfig.loader 求值时 Hls 在 renderjs
   // new Function 作用域里的潜在 ReferenceError。段请求兜底用 default loader 实例。
+  // 构造完整 LoadStats 结构 (与 hls.js 1.x 内部 new LoadStats() 一致)。
+  // PlaylistLoader 的 onSuccess 回调会写 stats.parsing.start,
+  // 事件下游 (AbrController 等) 会读 stats.loading / stats.parsing / stats.buffering。
+  // 0.7.6 传 {} 没事, 1.x 必须传完整结构, 否则 onSuccess 内直接抛 TypeError。
+  // loading.start 填当前时间戳, 避免下游带宽计算读到全 0 / 负数。
+  function makeLoadStats() {
+    var now = (typeof performance !== 'undefined') ? performance.now() : Date.now()
+    return {
+      aborted: false,
+      loaded: 0,
+      retry: 0,
+      total: 0,
+      chunkCount: 0,
+      bwEstimate: 0,
+      loading: { start: now, first: now, end: now },
+      parsing: { start: 0, end: 0 },
+      buffering: { start: 0, first: 0, end: 0 }
+    }
+  }
   var DefaultLoader = (typeof Hls !== 'undefined' && Hls.DefaultConfig && Hls.DefaultConfig.loader)
     || (typeof window !== 'undefined' && window.Hls && window.Hls.DefaultConfig && window.Hls.DefaultConfig.loader)
   return class {
@@ -252,9 +272,9 @@ export function buildPLoaderString(proxyPrefix: string): string {
       this._cfg = config
     }
     load(context, config, callbacks) {
-      // hls.js 0.7.6 playlist load 时 context.responseType 是 "" (空字符串),
-      // 段请求 (.ts / .aac) 才是 "arraybuffer"。只把 arraybuffer 当段请求兜底,
-      // 其他 ('', 'text', undefined) 全部走 fetch + strip。
+      // hls.js 1.6.16 playlist load 时 context.responseType 是 "text" (master/variant),
+      // 段请求 (.ts / .jpeg / .aac) 走默认 fragment loader (config.loader), 不进 pLoader。
+      // arraybuffer 分支仅作兜底, 交给默认 XHR loader 透传。
       if (context.responseType === 'arraybuffer') {
         console.log('[pLoader] non-playlist passthrough:', context.url)
         if (DefaultLoader) {
@@ -262,7 +282,8 @@ export function buildPLoaderString(proxyPrefix: string): string {
           fb.load(context, config, callbacks)
           return
         }
-        callbacks.onError({ code: 0, text: 'pLoader: no default loader available for non-playlist' }, {}, context)
+        // hls.js 1.x onError 签名: (response, context, networkDetails, stats)
+        callbacks.onError({ code: 0, text: 'pLoader: no default loader available for non-playlist' }, context, null, makeLoadStats())
         return
       }
       console.log('[pLoader] load playlist:', context.url)
@@ -274,11 +295,16 @@ export function buildPLoaderString(proxyPrefix: string): string {
       self._xhr = xhr
       try {
         xhr.open('GET', context.url, true)
-        // responseType '' / 'text' 才能拿 responseText (string); hls.js 0.7.6 要 string。
+        // responseType '' / 'text' 才能拿 responseText (string); hls.js 1.x playlist 要 string。
         xhr.responseType = ''
+        // 透传 hls.js 的 xhrSetup（bilibili 等需注入 Referer 的源）。失败按默认头继续。
+        var xhrSetup = (self._cfg && self._cfg.xhrSetup) || (config && config.xhrSetup)
+        if (typeof xhrSetup === 'function') {
+          try { xhrSetup(xhr, context.url) } catch (e) { console.log('[pLoader] xhrSetup err:', String(e && e.message || e)) }
+        }
       } catch (openErr) {
         console.log('[pLoader] xhr.open failed:', String(openErr && openErr.message || openErr))
-        callbacks.onError({ code: 0, text: 'xhr.open failed: ' + String(openErr && openErr.message || openErr) }, {}, context)
+        callbacks.onError({ code: 0, text: 'xhr.open failed: ' + String(openErr && openErr.message || openErr) }, context, null, makeLoadStats())
         return
       }
       xhr.onload = function () {
@@ -294,31 +320,37 @@ export function buildPLoaderString(proxyPrefix: string): string {
               rewriteUri: function (l) { return defaultRewriteUri(l, realUrl) },
               logTag: 'pLoader',
             })
-            // hls.js 0.7.6 XhrLoader 调 callbacks.onSuccess(event, stats, context),
-            // loadsuccess 内部读 r.frag + a.type, 第三参数必须是 loader context, 传 null 抛错。
-            callbacks.onSuccess({ url: context.url, data: stripped }, {}, context)
+            // hls.js 1.x onSuccess 签名: (response, stats, context, networkDetails)。
+            // stats 必须是完整 LoadStats, PlaylistLoader 内部会写 stats.parsing.start,
+            // 传 {} 会抛 "Cannot set properties of undefined (setting 'start')"。
+            callbacks.onSuccess({ url: context.url, data: stripped }, makeLoadStats(), context)
           } catch (parseErr) {
             console.log('[pLoader] parse err:', String(parseErr && parseErr.message || parseErr))
-            callbacks.onError({ code: 0, text: 'parse err: ' + String(parseErr && parseErr.message || parseErr) }, {}, context)
+            callbacks.onError({ code: 0, text: 'parse err: ' + String(parseErr && parseErr.message || parseErr) }, context, null, makeLoadStats())
           }
         } else {
           console.log('[pLoader] HTTP', xhr.status, context.url)
-          callbacks.onError({ code: xhr.status || 0, text: 'HTTP ' + xhr.status }, {}, context)
+          callbacks.onError({ code: xhr.status || 0, text: 'HTTP ' + xhr.status }, context, null, makeLoadStats())
         }
       }
       xhr.onerror = function () {
         console.log('[pLoader] xhr onerror', context.url)
-        callbacks.onError({ code: 0, text: 'xhr network error' }, {}, context)
+        callbacks.onError({ code: 0, text: 'xhr network error' }, context, null, makeLoadStats())
       }
       xhr.ontimeout = function () {
         console.log('[pLoader] xhr ontimeout', context.url)
-        callbacks.onError({ code: 0, text: 'xhr timeout' }, {}, context)
+        // hls.js 1.x onTimeout 签名: (stats, context, networkDetails)
+        if (typeof callbacks.onTimeout === 'function') {
+          callbacks.onTimeout(makeLoadStats(), context, null)
+        } else {
+          callbacks.onError({ code: 0, text: 'xhr timeout' }, context, null, makeLoadStats())
+        }
       }
       try {
         xhr.send()
       } catch (sendErr) {
         console.log('[pLoader] xhr.send failed:', String(sendErr && sendErr.message || sendErr))
-        callbacks.onError({ code: 0, text: 'xhr.send failed: ' + String(sendErr && sendErr.message || sendErr) }, {}, context)
+        callbacks.onError({ code: 0, text: 'xhr.send failed: ' + String(sendErr && sendErr.message || sendErr) }, context, null, makeLoadStats())
       }
     }
     abort() {
