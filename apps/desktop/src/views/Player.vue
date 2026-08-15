@@ -13,6 +13,7 @@ import { useSettingStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
 import { useFilm } from '@zplayer/shared/video'
+import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -32,6 +33,7 @@ const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
 const settingStore = useSettingStore()
+const videoMiniStore = useVideoMiniPlayerStore()
 const { getPlayUrl } = useFilm()
 const message = useMessage()
 const cache = useVideoCache()
@@ -194,8 +196,32 @@ onMounted(() => {
 onUnmounted(() => {
   saveProgress()
   scheduleDataSync()
+  handoffToMiniPlayer()
   destroyPlayer()
 })
+
+/**
+ * 卸载时把当前播放会话交接给全局小窗（MiniVideoPlayer），实现切页不中断。
+ * 只在视频真正就绪时交接（已加载出播放地址、无错误），避免秒进秒退也弹小窗。
+ */
+function handoffToMiniPlayer() {
+  const video = videoEl.value
+  if (!video || !currentPlayUrl.value || error.value || loading.value) return
+  videoMiniStore.start({
+    filmId: filmId.value,
+    filmName: filmName.value,
+    filmPic: filmPic.value,
+    playFlag: playFlag.value,
+    siteId: siteStore.currentSiteId,
+    episodeIndex: currentIndex.value,
+    episodeName: getEpisodeName(currentIndex.value),
+    playUrls: playUrls.value,
+    src: currentPlayUrl.value,
+    videoType: currentPlayUrl.value.includes('.m3u8') || currentPlayUrl.value.includes('.mpd') ? 'hls' : 'video',
+    currentTime: video.currentTime || 0,
+    duration: video.duration || 0,
+  })
+}
 
 // === 解析播放地址 ===
 async function resolveAndPlay(index: number, seek = 0) {

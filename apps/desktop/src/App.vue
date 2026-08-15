@@ -12,6 +12,7 @@ import WindowControls from './components/WindowControls.vue'
 import TopBarWeather from './components/TopBarWeather.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
+import MiniVideoPlayer from './components/MiniVideoPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
 import { useThemeMode } from './composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
@@ -243,6 +244,7 @@ watch(
 
           <ToastHost />
           <MusicPlayer v-model:show="musicPlayerShow" />
+          <MiniVideoPlayer />
         </n-notification-provider>
       </n-dialog-provider>
     </n-message-provider>
