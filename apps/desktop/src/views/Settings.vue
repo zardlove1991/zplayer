@@ -949,7 +949,7 @@ function formatBytes(n: number): string {
           <div class="about-card">
             <div class="about-logo">Z</div>
             <div class="about-name font-display">ZPlayer Desktop</div>
-            <div class="about-ver">v{{ updater.currentVersion || '0.1.0' }} · Electron + Vue 3</div>
+            <div class="about-ver">v{{ updater.currentVersion || '1.1.0' }} · Electron + Vue 3</div>
           </div>
 
           <div class="update-card">
