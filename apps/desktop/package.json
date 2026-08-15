@@ -8,8 +8,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:win": "cross-env VITE_PLATFORM=win vite build && electron-builder --win --x64",
-    "build:mac": "cross-env VITE_PLATFORM=mac vite build && electron-builder --mac",
+    "build:win": "cross-env VITE_PLATFORM=win vite build && electron-builder --win --x64 --publish never",
+    "build:mac": "cross-env VITE_PLATFORM=mac vite build && electron-builder --mac --publish never",
     "preview": "vite preview",
     "test": "vitest run"
   },
@@ -97,7 +97,7 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "Hiram-Wong",
+      "owner": "zardlove1991",
       "repo": "zplayer"
     }
   }
