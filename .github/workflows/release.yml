@@ -34,6 +34,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false   # setup-node v5 会自动预热 pnpm 缓存，但此时 pnpm 尚未安装，需禁用
 
       - name: Install pnpm
         uses: pnpm/action-setup@v5
