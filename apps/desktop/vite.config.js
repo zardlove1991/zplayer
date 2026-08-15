@@ -38,6 +38,10 @@ export default defineConfig({
       // @/ 指向 src/（Task 7 monorepo: data/ 视频副本删除，改用 @zplayer/shared/*）。
       '@': path.resolve(__dirname, 'src'),
     },
+    // Monorepo: shared 与 desktop 各自装了一份 pinia（peer 解析不同），生产构建会把两份 Pinia 打进同一 bundle。
+    // createPinia/app.use 注册到一份实例，而 shared 的 store 用另一份实例的 activePinia，导致 undefined._s 黑屏。
+    // 强制所有 import 统一解析到项目根（apps/desktop）的同一副本，与 dev 预打包行为一致。
+    dedupe: ['pinia', 'pinia-plugin-persistedstate', 'vue'],
   },
   define: {
     // 默认空壳：App 一次安装不含任何内置源，资源全部由聚合插件导入。
