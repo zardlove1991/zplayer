@@ -1,27 +1,20 @@
 /**
- * 聚合插件测试：
- * 1. 清单结构/数量与各分类内置源一致（music 不再内嵌插件，仅 musicBuiltins 开关）
- * 2. 构建产物可通过插件沙箱（mountPluginSync）加载并读取 sources（未构建时跳过）
+ * 聚合插件加载器测试（mobile / desktop 共用）。
+ *
+ * 插件清单本体已拆分到私有仓库 zplayer-plugin 构建，这里只测主仓库加载器：
+ * - parseAggregatePlugin 沙箱解析并校验 platform
+ * - applyAggregatePlugin 把清单分发到各 store，坏条目只跳过自身
+ * - musicBuiltins 启用、聚合托管音乐插件卸载、重复加载幂等
  */
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { setActivePinia, createPinia } from 'pinia'
-import { mountPluginSync } from '../../../shared/src/music/pluginEngine/sandbox'
-import { setPlatformHttp, type HttpClient } from '../../../shared/src/core'
-import { BUILTIN_MUSIC_SOURCES } from '../../../shared/src/music/adapters/types'
-import { applyAggregatePlugin, setAggregateLiveImporter } from '../../../shared/src/aggregate-plugin'
-import { getAllMusicPlatforms } from '../../../shared/src/music'
-import { useMusicPluginStore } from '../../../shared/src/music'
-import { DEFAULT_IPTV_SOURCES, type IptvSource } from '../../../shared/src/live'
-import { useNovelSourceStore } from '../../../shared/src/novel'
-import { useComicSourceStore } from '../../../shared/src/comic'
-import { useSiteStore } from '../../../shared/src/video'
-import manifest from '../index'
-
-const here = path.dirname(fileURLToPath(import.meta.url))
-const distFile = path.resolve(here, '../../dist/index.js')
+import { setPlatformHttp, type HttpClient } from '../../core'
+import { getAllMusicPlatforms, useMusicPluginStore } from '../../music'
+import type { IptvSource } from '../../live'
+import { useNovelSourceStore } from '../../novel'
+import { useComicSourceStore } from '../../comic'
+import { useSiteStore } from '../../video'
+import { applyAggregatePlugin, parseAggregatePlugin, setAggregateLiveImporter } from '../index'
 
 const mockHttpClient: HttpClient = {
   get: async <T = any>(_url: string, _opts?: any): Promise<T> => ({ data: '', statusCode: 200 } as T),
@@ -111,7 +104,24 @@ const USER_MUSIC_PLUGIN = {
   `,
 }
 
-/** 最小聚合清单：每个分类 1 个合法条目 + 1 个坏条目，验证坏数据不阻塞整体。 */
+/** 最小可应用清单：每类 1 条合法数据 + 1 个 comic/music builtin。 */
+const APPLY_MANIFEST = {
+  platform: 'zplayer-aggregate',
+  id: 'zplayer-aggregate',
+  name: '加载器测试清单',
+  version: '0.0.1',
+  sources: {
+    novel: [VALID_NOVEL_RULE],
+    comic: [VALID_COMIC_RULE],
+    comicBuiltins: [{ key: 'copymanga', name: '拷贝漫画' }],
+    video: [VALID_VIDEO_SITE],
+    live: [{ id: 'aggregate-live-test', name: '测试直播', url: 'https://aggregate-live.test/live.m3u8' }],
+    music: [],
+    musicBuiltins: [{ key: 'netease', name: '网易云音乐' }],
+  },
+}
+
+/** 每个分类 1 个合法条目 + 1 个坏条目，验证坏数据不阻塞整体。 */
 const PARTIAL_BAD_MANIFEST = {
   platform: 'zplayer-aggregate',
   id: 'aggregate-partial-bad',
@@ -164,38 +174,15 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-describe('aggregate-plugin manifest', () => {
-  it('platform 为 zplayer-aggregate 且包含四类 sources + 两类 builtins', () => {
-    expect(manifest.platform).toBe('zplayer-aggregate')
-    expect(manifest.id).toBe('zplayer-aggregate')
-    expect(Array.isArray(manifest.sources.novel)).toBe(true)
-    expect(Array.isArray(manifest.sources.comic)).toBe(true)
-    expect(Array.isArray(manifest.sources.comicBuiltins)).toBe(true)
-    expect(manifest.sources.comicBuiltins.length).toBeGreaterThanOrEqual(1)
-    expect(manifest.sources.comicBuiltins.map(b => b.key)).toContain('copymanga')
-    expect(Array.isArray(manifest.sources.video)).toBe(true)
-    expect(Array.isArray(manifest.sources.live)).toBe(true)
-    expect(manifest.sources.live.length).toBeGreaterThanOrEqual(1)
-    expect(Array.isArray(manifest.sources.music)).toBe(true)
-    expect(Array.isArray(manifest.sources.musicBuiltins)).toBe(true)
-    // musicBuiltins 覆盖全部内置音乐源（netease/kuwo 等，App 端按 key 启用）
-    expect(manifest.sources.musicBuiltins.length).toBe(BUILTIN_MUSIC_SOURCES.length)
-    for (const s of BUILTIN_MUSIC_SOURCES) {
-      expect(manifest.sources.musicBuiltins.map(b => b.key)).toContain(s)
-    }
+describe('aggregate-plugin loader', () => {
+  it('parseAggregatePlugin：沙箱解析清单并校验 platform', () => {
+    const code = `module.exports = ${JSON.stringify(APPLY_MANIFEST)}`
+    const raw = parseAggregatePlugin(code, 'webdav:test.js')
+    expect(raw.platform).toBe('zplayer-aggregate')
+    expect(raw.sources?.video).toHaveLength(1)
   })
 
-  it('内置源数量与各分类现状一致（novel ≥11 / comic 1 / video ≥1 / music 0 + builtins）', () => {
-    expect(manifest.sources.novel.length).toBeGreaterThanOrEqual(11)
-    expect(manifest.sources.comic.length).toBeGreaterThanOrEqual(1)
-    expect(manifest.sources.comicBuiltins.length).toBeGreaterThanOrEqual(1)
-    expect(manifest.sources.video.length).toBeGreaterThanOrEqual(1)
-    expect(manifest.sources.live).toEqual(DEFAULT_IPTV_SOURCES)
-    expect(manifest.sources.music).toEqual([])
-    expect(manifest.sources.musicBuiltins.length).toBeGreaterThanOrEqual(1)
-  })
-
-  it('applyAggregatePlugin：musicBuiltins 启用后 netease 等内置音乐适配器注册', async () => {
+  it('applyAggregatePlugin：内置开关与四类源分发到各 store', async () => {
     setActivePinia(createPinia())
 
     let liveImported: IptvSource[] = []
@@ -204,23 +191,16 @@ describe('aggregate-plugin manifest', () => {
       return sources.length
     })
 
-    const result = await applyAggregatePlugin(manifest)
+    const result = await applyAggregatePlugin(APPLY_MANIFEST as any)
 
-    // musicBuiltins 全部启用
-    const store = useMusicPluginStore()
-    expect(store.enabledBuiltinKeys.sort()).toEqual([...BUILTIN_MUSIC_SOURCES].sort())
-    // musicBuiltins 全部启用；不再安装任何内嵌 MusicFree 插件
-    const platforms = getAllMusicPlatforms().map(p => p.source)
-    expect(platforms).toContain('netease')
-    expect(platforms).toContain('kuwo')
-    expect(platforms).not.toContain('qianqian-aggregate')
-    expect(platforms).not.toContain('qq-aggregate')
-    expect(result.added.music).toBe(BUILTIN_MUSIC_SOURCES.length)
-    expect(store.plugins).toHaveLength(0)
-    expect(result.added.live).toBe(manifest.sources.live.length)
-    expect(result.total.live).toBe(manifest.sources.live.length)
-    expect(result.skipped.live).toBe(0)
-    expect(liveImported.map(s => s.id)).toEqual(manifest.sources.live.map(s => s.id))
+    const musicStore = useMusicPluginStore()
+    expect(result.total).toEqual({ novel: 1, comic: 2, video: 1, live: 1, music: 1 })
+    expect(result.added).toEqual({ novel: 1, comic: 2, video: 1, live: 1, music: 1 })
+    expect(result.skipped).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0 })
+    expect(musicStore.enabledBuiltinKeys.sort()).toEqual(['netease'])
+    expect(getAllMusicPlatforms().map(p => p.source)).toContain('netease')
+    expect(musicStore.plugins).toHaveLength(0)
+    expect(liveImported.map(s => s.id)).toEqual(['aggregate-live-test'])
   })
 
   it('applyAggregatePlugin：清单不再下发的聚合托管音乐插件自动卸载，用户插件保留', async () => {
@@ -231,18 +211,10 @@ describe('aggregate-plugin manifest', () => {
     await store.installPlugin(USER_MUSIC_PLUGIN.code, 'user:local-plugin')
     expect(store.plugins).toHaveLength(2)
 
-    const result = await applyAggregatePlugin(manifest)
+    const result = await applyAggregatePlugin(APPLY_MANIFEST as any)
 
-    expect(result.added.music).toBe(BUILTIN_MUSIC_SOURCES.length)
+    expect(result.added.music).toBe(1)
     expect(store.plugins.map(p => p.path)).toEqual(['user:local-plugin'])
-  })
-
-  it('规则源全部 JSON 可序列化（无函数）', () => {
-    for (const rule of [...manifest.sources.novel, ...manifest.sources.comic]) {
-      const round = JSON.parse(JSON.stringify(rule))
-      expect(round.name).toBe(rule.name)
-      expect(round.origin).toBe(rule.origin)
-    }
   })
 
   it('applyAggregatePlugin：坏条目只跳过自身，不阻塞其他分类；重复加载幂等', async () => {
@@ -299,23 +271,5 @@ describe('aggregate-plugin manifest', () => {
     expect(comicStore.customRules).toHaveLength(1)
     expect(siteStore.sites).toHaveLength(1)
     expect(musicStore.plugins).toHaveLength(1)
-  })
-
-  it('构建产物可通过插件沙箱加载并读取 sources（dist 存在时）', () => {
-    if (!fs.existsSync(distFile)) {
-      console.warn('[aggregate-plugin] dist/index.js 未构建，跳过 bundle 测试（先跑 pnpm --filter @zplayer/aggregate-plugin build）')
-      return
-    }
-    const code = fs.readFileSync(distFile, 'utf8')
-    const mounted = mountPluginSync(code, 'webdav:zplayer-aggregate.js')
-    const raw = mounted.raw as any
-    expect(raw.platform).toBe('zplayer-aggregate')
-    expect(raw.sources.novel).toHaveLength(manifest.sources.novel.length)
-    expect(raw.sources.comic).toHaveLength(manifest.sources.comic.length)
-    expect(raw.sources.comicBuiltins).toEqual(manifest.sources.comicBuiltins)
-    expect(raw.sources.video).toHaveLength(manifest.sources.video.length)
-    expect(raw.sources.live).toHaveLength(manifest.sources.live.length)
-    expect(raw.sources.music).toHaveLength(manifest.sources.music.length)
-    expect(raw.sources.musicBuiltins).toEqual(manifest.sources.musicBuiltins)
   })
 })

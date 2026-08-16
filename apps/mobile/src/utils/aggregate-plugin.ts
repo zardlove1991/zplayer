@@ -1,7 +1,7 @@
 // apps/mobile/src/utils/aggregate-plugin.ts
 // 移动端聚合插件加载器薄壳：公共逻辑在 @zplayer/shared/aggregate-plugin，
 // 这里只注入移动端 WebDAV 文本下载（uni.request + H5 /__proxy/ 代理）。
-// 插件格式见 packages/aggregate-plugin/src/index.ts（platform: 'zplayer-aggregate'）。
+// 插件格式见私有仓库 zplayer-plugin 的 src/index.ts（platform: 'zplayer-aggregate'）。
 
 import { getWebDAVText } from '@/utils/webdav'
 import {

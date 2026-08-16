@@ -22,10 +22,5 @@
   "devDependencies": {
     "turbo": "^2.4.4"
   },
-  "packageManager": "pnpm@9.9.0",
-  "pnpm": {
-    "patchedDependencies": {
-      "pinia@3.0.4": "patches/pinia@3.0.4.patch"
-    }
-  }
+  "packageManager": "pnpm@11.19.0"
 }

@@ -1,5 +1,5 @@
 // packages/shared/src/live/types.ts
-// 直播流（IPTV）共享类型：mobile / desktop / aggregate-plugin 三方共用，避免各端重复定义漂移。
+// 直播流（IPTV）共享类型：mobile / desktop / zplayer-plugin 三方共用，避免各端重复定义漂移。
 
 export interface IptvSource {
   id: string

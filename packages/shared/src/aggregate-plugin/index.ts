@@ -1,7 +1,7 @@
 ﻿/**
  * zplayer 聚合插件加载器（移动端 / 桌面端共用）。
  *
- * 插件本体是 packages/aggregate-plugin 构建出的单个 JS（platform: 'zplayer-aggregate'），
+ * 插件本体是私有仓库 zplayer-plugin 构建出的单个 JS（platform: 'zplayer-aggregate'），
  * 上传到坚果云 WebDAV 后，两端共用同一份文件。
  *
  * 本模块只做「拉取 → 沙箱解析 → 分发到各 store」的公共逻辑；
@@ -18,7 +18,7 @@ import type { IptvSource } from '../live'
 export const AGGREGATE_PLUGIN_PLATFORM = 'zplayer-aggregate'
 export const DEFAULT_AGGREGATE_FILENAME = 'zplayer-aggregate.js'
 
-/** 与 packages/aggregate-plugin 导出的清单结构一致（运行时类型） */
+/** 与 zplayer-plugin 私有仓库导出的清单结构一致（运行时类型） */
 export interface AggregatePluginManifest {
   platform: string
   id?: string

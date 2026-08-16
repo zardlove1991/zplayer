@@ -787,7 +787,7 @@ function formatBytes(n: number): string {
             </div>
           </div>
           <div v-if="aggregateMessage" class="set-hint" style="margin-top: 12px;">{{ aggregateMessage }}</div>
-          <div class="set-hint">构建：pnpm --filter @zplayer/aggregate-plugin build，产物 packages/aggregate-plugin/dist/index.js 重命名为 zplayer-aggregate.js 上传到坚果云。</div>
+          <div class="set-hint">构建：在私有仓库 zplayer-plugin 执行 pnpm build，把 dist/zplayer-aggregate.js 上传到坚果云。</div>
         </section>
       </div>
       <!-- ============ 小说阅读设置 ============ -->
