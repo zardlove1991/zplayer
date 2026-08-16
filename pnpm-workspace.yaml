@@ -1,14 +1,3 @@
 packages:
   - "apps/*"  # Task 7 desktop 改造完，圈回全部 app
   - "packages/*"
-
-patchedDependencies:
-  pinia@3.0.4: patches/pinia@3.0.4.patch
-
-allowBuilds:
-  '@uni-helper/unocss-preset-uni': true
-  core-js: true
-  electron-winstaller: true
-  electron: true
-  esbuild: true
-  vue-demi: true

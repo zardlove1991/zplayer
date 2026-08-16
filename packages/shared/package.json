@@ -114,6 +114,7 @@
     "pinia": "^3.0.4",
     "pinia-plugin-persistedstate": "^3.2.1",
     "crypto-js": "^4.2.0",
+    "fast-xml-parser": "^5.8.0",
     "node-html-parser": "^7.1.0"
   },
   "peerDependencies": {
