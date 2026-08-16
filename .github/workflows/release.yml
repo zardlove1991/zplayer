@@ -114,6 +114,10 @@ jobs:
           generate_release_notes: true
           files: |
             artifacts/mac-binaries/*.dmg
+            artifacts/mac-binaries/*.dmg.blockmap
+            artifacts/mac-binaries/latest-mac.yml
             artifacts/win-binaries/*.exe
+            artifacts/win-binaries/*.exe.blockmap
+            artifacts/win-binaries/latest.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

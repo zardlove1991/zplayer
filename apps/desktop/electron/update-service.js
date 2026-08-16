@@ -28,6 +28,16 @@ function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
 }
 
+// electron-updater 对私有 / 无 Release 的 GitHub 仓库会抛 "releases.atom ... 404" 原始报错，
+// 对用户没有可操作性，转成中文提示。
+function friendlyUpdateError(err) {
+  const message = err && err.message ? err.message : String(err || '')
+  if (/releases\.atom/i.test(message) && /404|not found/i.test(message)) {
+    return '检查更新失败：无法访问 GitHub Releases（仓库可能为私有，或尚未发布 Release）'
+  }
+  return message || '检查更新失败'
+}
+
 export function isPortable() {
   return process.platform === 'win32' && 'PORTABLE_EXECUTABLE_DIR' in process.env
 }
@@ -51,7 +61,7 @@ export function initAutoUpdater(winProvider) {
 
   autoUpdater.on('error', (error) => {
     lastStatus.state = 'error'
-    lastStatus.error = error && error.message ? error.message : String(error)
+    lastStatus.error = friendlyUpdateError(error)
     send('update:error', { ...lastStatus })
   })
 
@@ -121,7 +131,7 @@ export async function checkForUpdates() {
     lastStatus = {
       ...lastStatus,
       state: 'error',
-      error: err && err.message ? err.message : String(err),
+      error: friendlyUpdateError(err),
     }
     send('update:error', { ...lastStatus })
     return { ok: false, ...lastStatus }
