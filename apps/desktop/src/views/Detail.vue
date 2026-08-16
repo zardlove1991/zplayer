@@ -567,6 +567,58 @@ onBeforeUnmount(unbindCastWheel)
         </div>
 
 
+        <!-- Flags (线路切换) -->
+        <div v-if="detail.playFlags.length > 1" class="flag-row">
+          <div class="flag-scroll">
+            <button
+              v-for="(flag, i) in detail.playFlags"
+              :key="i"
+              class="flag"
+              :class="{ active: i === activeFlagIndex }"
+              @click="activeFlagIndex = i"
+            >
+              {{ flag }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Episodes -->
+        <div class="eps">
+          <div class="eps-header">
+            <span class="eps-title font-display">选集</span>
+            <div class="eps-actions">
+              <span class="eps-count">{{ episodes.length }} 集</span>
+              <button
+                class="cache-all-btn"
+                :disabled="cachingAll || !episodes.length"
+                @click="onCacheAll"
+              >
+                {{ cachingAll ? '解析中...' : '缓存全部' }}
+              </button>
+            </div>
+          </div>
+          <div class="eps-grid" ref="epsGrid">
+            <div
+              v-for="ep in episodes"
+              :key="ep.index"
+              :id="`ep-${ep.index}`"
+              class="ep"
+              :class="{ history: ep.index === historyEpIndex }"
+              @click="goPlay(ep.index)"
+            >
+              <span class="ep-name">{{ ep.name }}</span>
+              <button
+                class="ep-cache"
+                :class="cacheMetaFor(ep).cls"
+                :title="cacheMetaFor(ep).title"
+                @click.stop="onCacheEpisode(ep)"
+              >
+                {{ cacheMetaFor(ep).icon }}
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- 演员 / 短评 tab -->
         <nav class="detail-tabs">
           <button
@@ -677,57 +729,6 @@ onBeforeUnmount(unbindCastWheel)
           </template>
         </div>
 
-        <!-- Flags (线路切换) -->
-        <div v-if="detail.playFlags.length > 1" class="flag-row">
-          <div class="flag-scroll">
-            <button
-              v-for="(flag, i) in detail.playFlags"
-              :key="i"
-              class="flag"
-              :class="{ active: i === activeFlagIndex }"
-              @click="activeFlagIndex = i"
-            >
-              {{ flag }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Episodes -->
-        <div class="eps">
-          <div class="eps-header">
-            <span class="eps-title font-display">选集</span>
-            <div class="eps-actions">
-              <span class="eps-count">{{ episodes.length }} 集</span>
-              <button
-                class="cache-all-btn"
-                :disabled="cachingAll || !episodes.length"
-                @click="onCacheAll"
-              >
-                {{ cachingAll ? '解析中...' : '缓存全部' }}
-              </button>
-            </div>
-          </div>
-          <div class="eps-grid" ref="epsGrid">
-            <div
-              v-for="ep in episodes"
-              :key="ep.index"
-              :id="`ep-${ep.index}`"
-              class="ep"
-              :class="{ history: ep.index === historyEpIndex }"
-              @click="goPlay(ep.index)"
-            >
-              <span class="ep-name">{{ ep.name }}</span>
-              <button
-                class="ep-cache"
-                :class="cacheMetaFor(ep).cls"
-                :title="cacheMetaFor(ep).title"
-                @click.stop="onCacheEpisode(ep)"
-              >
-                {{ cacheMetaFor(ep).icon }}
-              </button>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>

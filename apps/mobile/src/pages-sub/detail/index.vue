@@ -609,6 +609,62 @@ async function onDownloadSelected() {
         </view>
 
 
+        <!-- Flags -->
+        <view class="flag-row" v-if="detail.playFlags.length > 1">
+          <scroll-view scroll-x class="flag-scroll" :show-scrollbar="false">
+            <view
+              v-for="(flag, i) in detail.playFlags"
+              :key="i"
+              class="flag"
+              :class="{ active: i === activeFlagIndex }"
+              @tap="activeFlagIndex = i"
+            >
+              {{ flag }}
+            </view>
+          </scroll-view>
+        </view>
+
+        <!-- Episodes -->
+        <view class="eps">
+          <view class="eps-header">
+            <text class="eps-title">选集</text>
+            <view class="eps-header-right">
+              <!-- #ifdef APP-PLUS -->
+              <text v-if="!batchMode" class="eps-batch-btn" @tap="enterBatch">批量下载</text>
+              <text v-else class="eps-count">已选 {{ selectedCount }} 集</text>
+              <!-- #endif -->
+            </view>
+            <text v-if="!batchMode" class="eps-count">{{ episodes.length }} 集</text>
+          </view>
+          <scroll-view scroll-y class="eps-scroll" :scroll-into-view="scrollIntoEp" scroll-with-animation>
+            <view class="eps-grid">
+              <view
+                v-for="ep in episodes"
+                :key="ep.index"
+                :id="`ep-${ep.index}`"
+                class="ep"
+                :class="{
+                  history: !batchMode && ep.index === historyEpIndex,
+                  selected: batchMode && selectedEps.has(ep.index),
+                }"
+                @tap="batchMode ? toggleEp(ep.index) : goPlay(ep.index)"
+              >
+                <text class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</text>
+                <!-- 选中勾(仅批量模式) -->
+                <view v-if="batchMode" class="ep-check" :class="{ checked: selectedEps.has(ep.index) }">
+                  <wd-icon v-if="selectedEps.has(ep.index)" name="check" size="14px" color="#fff" />
+                </view>
+                <!-- 单集缓存图标(仅非批量模式) -->
+                <!-- #ifdef APP-PLUS -->
+                <view v-if="!batchMode" class="ep-cache" @tap.stop="onCacheEpisode(ep)">
+                  <wd-icon :name="cacheIconFor(ep)" size="16px" :color="cacheColorFor(ep)" />
+                </view>
+                <!-- #endif -->
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+
         <!-- 演员 / 短评 tab -->
         <view class="detail-tabs">
           <text
@@ -723,61 +779,6 @@ async function onDownloadSelected() {
           </block>
         </view>
 
-        <!-- Flags -->
-        <view class="flag-row" v-if="detail.playFlags.length > 1">
-          <scroll-view scroll-x class="flag-scroll" :show-scrollbar="false">
-            <view
-              v-for="(flag, i) in detail.playFlags"
-              :key="i"
-              class="flag"
-              :class="{ active: i === activeFlagIndex }"
-              @tap="activeFlagIndex = i"
-            >
-              {{ flag }}
-            </view>
-          </scroll-view>
-        </view>
-
-        <!-- Episodes -->
-        <view class="eps">
-          <view class="eps-header">
-            <text class="eps-title">选集</text>
-            <view class="eps-header-right">
-              <!-- #ifdef APP-PLUS -->
-              <text v-if="!batchMode" class="eps-batch-btn" @tap="enterBatch">批量下载</text>
-              <text v-else class="eps-count">已选 {{ selectedCount }} 集</text>
-              <!-- #endif -->
-            </view>
-            <text v-if="!batchMode" class="eps-count">{{ episodes.length }} 集</text>
-          </view>
-          <scroll-view scroll-y class="eps-scroll" :scroll-into-view="scrollIntoEp" scroll-with-animation>
-            <view class="eps-grid">
-              <view
-                v-for="ep in episodes"
-                :key="ep.index"
-                :id="`ep-${ep.index}`"
-                class="ep"
-                :class="{
-                  history: !batchMode && ep.index === historyEpIndex,
-                  selected: batchMode && selectedEps.has(ep.index),
-                }"
-                @tap="batchMode ? toggleEp(ep.index) : goPlay(ep.index)"
-              >
-                <text class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</text>
-                <!-- 选中勾(仅批量模式) -->
-                <view v-if="batchMode" class="ep-check" :class="{ checked: selectedEps.has(ep.index) }">
-                  <wd-icon v-if="selectedEps.has(ep.index)" name="check" size="14px" color="#fff" />
-                </view>
-                <!-- 单集缓存图标(仅非批量模式) -->
-                <!-- #ifdef APP-PLUS -->
-                <view v-if="!batchMode" class="ep-cache" @tap.stop="onCacheEpisode(ep)">
-                  <wd-icon :name="cacheIconFor(ep)" size="16px" :color="cacheColorFor(ep)" />
-                </view>
-                <!-- #endif -->
-              </view>
-            </view>
-          </scroll-view>
-        </view>
       </view>
     </template>
 

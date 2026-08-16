@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHashHistory } from 'vue-router'
 import HomeView from '../views/Home.vue'
 import DetailView from '../views/Detail.vue'
 import PlayerView from '../views/Player.vue'
@@ -71,12 +71,15 @@ const routes = [
   { path: '/watch-room', name: 'WatchRoom', component: WatchRoomView, meta: { keepAlive: true, title: '观影室' } },
   { path: '/weather', name: 'Weather', component: WeatherView, meta: { keepAlive: true, title: '天气预报' } },
   { path: '/live/player', name: 'LivePlayer', component: LivePlayerView, meta: { title: '直播播放' } },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
 const scrollPositions = new Map()
 
 const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
+  // Electron production loads dist/index.html through file://. Web history would
+  // treat the full file path as the initial route; hash history always boots at "/".
+  history: createWebHashHistory(import.meta.env.BASE_URL),
   routes,
   scrollBehavior(to, from, savedPosition) {
     const container = document.querySelector('.main-content')
