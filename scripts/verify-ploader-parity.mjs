@@ -65,40 +65,40 @@ const seg = t => (t.match(/^[^\s#].*\.ts/gm) || []).length
 // 两个尾部样本同时进回归, 锁定"尾部漂移不影响命中"。
 // 旧尾部 (1.73/3.33): CLAUDE.md 2026-07-23 记录的样本
 const AD_OLD_TAIL = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXTINF:1.733,\nseg-ad4.ts\n#EXTINF:3.333,\nseg-ad5.ts\n'
-// 漂移尾部 (2.10/2.97): vip.ffzy-play9.com 实测 2026-08-01, seg#89-93
+// 漂移尾部 (2.10/2.97): 广告 CDN 家族实测样本 2026-08-01, seg#89-93
 const AD_DRIFT_TAIL = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXTINF:2.100,\nseg-ad4.ts\n#EXTINF:2.967,\nseg-ad5.ts\n'
-// ffzy-online6 系 4 段广告块: super.ffzy-online6.com 实测 2026-08-02 (seg#419-422 / #1428-1431
+// ffzy-online6 系 4 段广告块: 2026-08-02 实测样本 (seg#419-422 / #1428-1431
 // 两个相同块, DISC 成对包夹, 前 3 段签名 6.96/3.76/2.80, blockLen=4)
 const AD_ONLINE6 = '#EXTINF:6.960,\nseg-ad1.ts\n#EXTINF:3.760,\nseg-ad2.ts\n#EXTINF:2.800,\nseg-ad3.ts\n#EXTINF:3.840,\nseg-ad4.ts\n'
 
 const samples = [
   {
     name: 'ffzy 含广告 旧尾部 1.73/3.33 (应 strip 5)',
-    hostname: 'vip.ffzy-plays.com',
+    hostname: 'vip.ffzy-plays.test',
     text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_OLD_TAIL + '#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 5,
   },
   {
-    name: 'ffzy 含广告 漂移尾部 2.10/2.97 (应 strip 5, play9 实测)',
-    hostname: 'vip.ffzy-play9.com',
+    name: 'ffzy 含广告 漂移尾部 2.10/2.97 (应 strip 5)',
+    hostname: 'vip.ffzy-play9.test',
     text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_DRIFT_TAIL + '#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 5,
   },
   {
     name: 'ffzy-online6 4 段广告块 (应 strip 4, online6 实测)',
-    hostname: 'super.ffzy-online6.com',
+    hostname: 'super.ffzy-online6.test',
     text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_ONLINE6 + '#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 4,
   },
   {
     name: 'feifei 含广告 旧尾部 (应 strip 5, 跨 DISC)',
-    hostname: 'feifei-kan.com',
+    hostname: 'feifei-kan.test',
     text: '#EXTM3U\n#EXT-X-DISCONTINUITY\n#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:1.733,\nseg-ad4.ts\n#EXTINF:3.333,\nseg-ad5.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg1.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 5,
   },
   {
     name: 'ffzy 漂移尾部 跨 DISC (应 strip 5, 防 endIdx 越界)',
-    hostname: 'vip.ffzy-play9.com',
+    hostname: 'vip.ffzy-play9.test',
     text: '#EXTM3U\n#EXT-X-DISCONTINUITY\n#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2.100,\nseg-ad4.ts\n#EXTINF:2.967,\nseg-ad5.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg1.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 5,
   },
@@ -110,7 +110,7 @@ const samples = [
   },
   {
     name: 'ffzy 无广告组合 (应 strip 0 + warn)',
-    hostname: 'vip.ffzy-plays.com',
+    hostname: 'vip.ffzy-plays.test',
     text: '#EXTM3U\n#EXTINF:5.0,\nseg1.ts\n#EXTINF:6.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 0,
   },

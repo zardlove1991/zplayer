@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NEmpty, NTag } from 'naive-ui'
-import { getAllMusicPlatforms, BUILTIN_MUSIC_SOURCES, useMusicPluginStore } from '@zplayer/shared/music'
+import { getAllMusicPlatforms, useMusicPluginStore } from '@zplayer/shared/music'
 
 const pluginStore = useMusicPluginStore()
 
-// 空壳模式（默认）：内置源关闭，所有音乐平台均由聚合插件/用户插件提供
-const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__
-
+const enabledBuiltinKeys = computed(() => new Set(pluginStore.enabledBuiltinKeys))
 const platforms = computed(() => getAllMusicPlatforms().map(p => ({
   ...p,
-  builtin: includeDefaultSources && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(p.source),
+  builtin: enabledBuiltinKeys.value.has(p.source),
 })))
 
 const stats = computed(() => ({
@@ -26,13 +24,13 @@ const stats = computed(() => ({
     <!-- 统计 + 操作 -->
     <div class="sm-header">
       <div class="sm-stats">
-        <span class="sm-stat"><b>{{ stats.builtin }}</b> 内置平台</span>
+        <span class="sm-stat"><b>{{ stats.builtin }}</b> 插件启用平台</span>
         <span class="sm-stat"><b>{{ stats.plugin }}</b> 插件平台</span>
         <span class="sm-stat"><b>{{ stats.enabled }}/{{ stats.installed }}</b> 已启用插件</span>
       </div>
     </div>
 
-    <div class="set-hint">{{ includeDefaultSources ? '内置平台随应用提供（网易云/酷我/酷狗/QQ/咪咕/B站/千千）；插件平台由聚合插件自动安装。' : '内置源已关闭（空壳版）：所有音乐平台均由聚合插件自动安装。' }}</div>
+    <div class="set-hint">音乐平台由聚合插件启用或安装。</div>
 
     <!-- 平台列表 -->
     <div v-if="platforms.length" class="sm-list">
@@ -40,7 +38,7 @@ const stats = computed(() => ({
         <div class="sm-row-main">
           <span class="sm-name">{{ p.name }}</span>
           <n-tag size="small" :bordered="false" :color="{ color: p.builtin ? 'color-mix(in srgb, #38bdf8 14%, transparent)' : 'color-mix(in srgb, #f59e0b 14%, transparent)', textColor: p.builtin ? '#38bdf8' : '#f59e0b' }">
-            {{ p.builtin ? '内置平台' : '插件平台' }}
+            {{ p.builtin ? '插件启用' : '插件平台' }}
           </n-tag>
           <span class="sm-key">{{ p.source }}</span>
         </div>

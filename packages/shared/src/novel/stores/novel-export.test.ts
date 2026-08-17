@@ -4,7 +4,7 @@ import { useNovelExportStore, NOVEL_EXPORT_MAX_RECORDS, NOVEL_EXPORT_KIND_LABELS
 
 function makeInput(over: Partial<NovelExportRecord> = {}) {
   return {
-    site: 'fsshu',
+    site: 'sourceB',
     sourceName: '飞速中文',
     bookId: 'b1',
     title: '测试书',

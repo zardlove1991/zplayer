@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, shallowRef, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NInput, NEmpty, NPopover, NSelect } from 'naive-ui'
 import {
@@ -7,6 +7,7 @@ import {
   useComicSourceHealthStore,
   useComicSourceHealth,
   getAllComicAdapters,
+  useComicSourceStore,
   useComicSettingStore,
   comicDotClassFor,
   comicFormatRelativeTime,
@@ -20,8 +21,15 @@ const keyword = ref('')
 const loading = ref(true)
 const weeklyFree = ref<ComicListItem[]>([])
 const weeklyUpdates = ref<ComicListItem[]>([])
+let skippedEmpty = false
 
 async function load() {
+  if (!getAllComicAdapters().length) {
+    skippedEmpty = true
+    loading.value = false
+    return
+  }
+  skippedEmpty = false
   loading.value = true
   try {
     const home = await getComicHome()
@@ -57,12 +65,27 @@ function openComic(item: ComicListItem) {
 // 漫画源健康检测
 const healthStore = useComicSourceHealthStore()
 const { checkOne } = useComicSourceHealth()
-const allAdapters = getAllComicAdapters()
+const comicSourceStore = useComicSourceStore()
+const adapterRevision = shallowRef(0)
+watch(
+  () => ({
+    customRules: comicSourceStore.customRules,
+    enabledBuiltinKeys: comicSourceStore.enabledBuiltinKeys,
+  }),
+  () => {
+    adapterRevision.value++
+  },
+  { deep: true },
+)
+const allAdapters = computed(() => {
+  void adapterRevision.value
+  return getAllComicAdapters()
+})
 
 // 漫画源切换（同族镜像：copymanga / rela1-3）
 const comicSettingStore = useComicSettingStore()
 const siteOptions = computed(() =>
-  allAdapters.map(a => ({ label: a.name, value: a.key })),
+  allAdapters.value.map(a => ({ label: a.name, value: a.key })),
 )
 
 function onSiteChange(key: string) {
@@ -79,6 +102,9 @@ function onHealthDotClick(siteId: string) {
 }
 
 onMounted(load)
+watch(allAdapters, (adapters) => {
+  if (skippedEmpty && adapters.length > 0) void load()
+})
 </script>
 
 <template>

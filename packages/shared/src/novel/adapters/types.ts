@@ -9,7 +9,7 @@ export interface NovelCapabilities {
   read: boolean
   /** 能拉取排行榜（如夸克小说榜、起点榜单等） */
   rank: boolean
-  /** 能按分类浏览书籍（如笔趣阁分类列表） */
+  /** 能按分类浏览书籍（如规则站分类列表） */
   category: boolean
 }
 
@@ -60,7 +60,7 @@ export interface NovelChapter {
   volume?: string
 }
 
-/** 章内分页的某一页内容（章内分页源用，如 biquge1 长章拆成多页）。 */
+/** 章内分页的某一页内容（章内分页源用，如 sourceA 长章拆成多页）。 */
 export interface ChapterPage {
   /** 该页正文（纯文本，按 \n 换行） */
   content: string
@@ -75,7 +75,7 @@ export interface NovelSiteDescriptor {
   capabilities: NovelCapabilities
 }
 
-// ─── 排行榜扩展（用于支持榜单能力的 adapter，如 quarkrank） ──
+// ─── 排行榜扩展（用于支持榜单能力的 adapter） ──
 
 /** 性别分类 */
 export type Gender = 'male' | 'female'
@@ -121,33 +121,33 @@ export interface RankEntry {
  * `capabilities` 字段声明它实际支持哪些能力。
  *
  * 能力矩阵示例：
- *   - biquge22:  search + detail + read
- *   - quarkrank: rank only
+ *   - sourceC:  search + detail + read
+ *   - rank-only source: rank
  */
 export interface INovelAdapter {
   readonly key: string
   readonly name: string
   readonly capabilities: NovelCapabilities
-  /** 站点根 URL（含协议，如 http://www.yeudusk.com）。健康检测用它做连通性探测，须保真协议。 */
+  /** 站点根 URL（含协议，如 http://novel-get.test）。健康检测用它做连通性探测，须保真协议。 */
   readonly origin?: string
 
   search?(keyword: string, page?: number): Promise<NovelSearchResult[]>
   getBookDetail?(bookId: string): Promise<NovelBook>
   /**
-   * 后台并发预加载全部分页（仅服务端硬编码分页的源需要实现，如 fsshu/biquge22）。
+   * 后台并发预加载全部分页（仅服务端硬编码分页的源需要实现，如 sourceB/sourceC）。
    * 应自行限流（如并发 3），返回完整 chapters 列表。
    * 不支持时可省略。
    */
   preloadAllChapters?(bookId: string): Promise<NovelChapter[]>
   /**
-   * 拉取目录某一页的章节列表（目录页 UI 分页用，如 biquge1/fsshu 的 index_N.html）。
+   * 拉取目录某一页的章节列表（目录页 UI 分页用，如 sourceA/sourceB 的 index_N.html）。
    * @param bookId 书籍 ID
    * @param page   页码（从 1 开始）
    */
   getCatalogPage?(bookId: string, page: number): Promise<NovelChapter[]>
   getChapterContent?(bookId: string, chapterId: string, chapterUrl?: string): Promise<string>
   /**
-   * 拉取章内分页的某一页（章内分页源用，如 biquge1 长章拆成 N 页）。
+   * 拉取章内分页的某一页（章内分页源用，如 sourceA 长章拆成 N 页）。
    * 阅读器先取第 1 页渲染，滚到底再懒加载后续页，避免一次性抓取/渲染整章卡顿。
    * 不支持的源可省略（此时走 getChapterContent 一次性返回整章）。
    * @param chapterUrl 章节 URL（第 1 页）
@@ -158,7 +158,7 @@ export interface INovelAdapter {
 
   /**
    * 按分类拉取书籍列表（分页）。
-   * @param categoryId  分类 ID（adapter 自行解释，如 biquge1 的 list1~list8）
+   * @param categoryId  分类 ID（adapter 自行解释，如 sourceA 的 list1~list8）
    * @param page        页码（从 1 开始）
    * @param topN        每页条数（adapter 可忽略，使用站点默认）
    */

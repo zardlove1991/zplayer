@@ -74,7 +74,7 @@ export interface LoadCategoryOptions {
 /**
  * 加载一个分类的书籍列表（指定页码）。
  *
- * 同源快路径：adapter 支持 detail+read 时直接构造 resolved 源（如 biquge1）。
+ * 同源快路径：adapter 支持 detail+read 时直接构造 resolved 源（如 sourceA）。
  * 跨源路径：adapter 不支持 detail+read 时走多源解析（如纯列表站）。
  *
  * @returns CategoryBook[] + totalPages

@@ -135,15 +135,6 @@ function setupCorsBypass() {
         if (k.toLowerCase() === 'origin') delete headers[k]
       }
     }
-   // 笔趣阁类源（biquge1.com / zdzn.net）会按 Referer 抽风，强制设桌面 UA + 站点自身 Referer
-   else if (url.includes('biquge1.com') || url.includes('zdzn.net')) {
-     headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
-     try {
-       const u = new URL(url)
-       headers['Referer'] = `${u.protocol}//${u.hostname}/`
-     } catch {}
-   }
-
     // 豆瓣图床 doubanio.com（用户头像）反盗链：Referer 必须是豆瓣域名，否则 418 (I'm a teapot)。
     // 与壁纸源相反——不能删 Referer，必须替换成豆瓣域名。
     if (url.includes('doubanio.com')) {
@@ -361,7 +352,7 @@ async function applyTmdbSessionProxy() {
 
 // ========== IPC：HTTP fetch ==========
 // 渲染层 fetch 受 Chromium 限制：forbidden header（Origin/Referer/Cookie 被强制改写）、
-// 自动 Sec-Fetch-* 头、DNS 走系统 resolver（被国内 DNS 污染的域名如 biquge345 解析到 0.0.0.0）。
+// 自动 Sec-Fetch-* 头、DNS 走系统 resolver。
 // 委托主进程 Node fetch 一次性解决：Node fetch 无这些限制，可任意设 header，DNS 也可后续按需切 DoH。
 // mobile 端 vite proxy 是同样的"渲染层委托 Node 端"模式，这里架构对齐。
 ipcMain.handle('zplayer:fetch', async (_event, opts) => {

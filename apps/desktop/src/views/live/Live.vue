@@ -186,33 +186,6 @@ function statusClassOf(sourceId: string): string {
 
 const checkingAll = computed(() => Object.keys(liveHealthStore.isChecking).length > 0)
 
-/** 首次启动：无源时导入内置默认源并同步；随后后台健康检测（fire-and-forget） */
-function ensureDefaultAndSync() {
-  const added = iptvStore.loadDefaultSources()
-  if (added > 0 && iptvStore.currentSourceId) {
-    syncSource(iptvStore.currentSourceId)
-  }
-  checkAllInBackground()
-}
-
-/** 源管理弹窗「恢复默认源」：按 id 去重补回内置源（空壳模式关闭） */
-function restoreDefaults() {
-  if (!__INCLUDE_DEFAULT_SOURCES__) {
-    message.info('内置直播源已关闭，请手动添加直播源')
-    return
-  }
-  const added = iptvStore.loadDefaultSources(true)
-  if (added === 0) {
-    message.info('默认源已存在')
-    return
-  }
-  message.success('已恢复 ' + added + ' 个默认源')
-  if (iptvStore.currentSourceId
-    && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
-    syncSource(iptvStore.currentSourceId)
-  }
-}
-
 /** 源管理弹窗「全部检测」 */
 function runAllChecks() {
   checkAllInBackground()
@@ -238,8 +211,7 @@ onMounted(() => {
   epgTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 60_000)
-  // 首次启动无源时自动导入内置默认源并同步；随后后台健康检测
-  ensureDefaultAndSync()
+  checkAllInBackground()
 })
 
 onUnmounted(() => {
@@ -297,8 +269,7 @@ onActivated(() => {
       <p class="empty-title">还没有直播源</p>
       <p class="empty-desc">添加 IPTV 直播源开始看电视</p>
       <div class="empty-actions">
-        <n-button type="primary" @click="restoreDefaults">一键添加默认源</n-button>
-        <n-button quaternary @click="openSourceManager">手动添加</n-button>
+        <n-button type="primary" @click="openSourceManager">手动添加</n-button>
       </div>
     </div>
 
@@ -399,7 +370,6 @@ onActivated(() => {
           <template #icon><n-icon><PulseOutline /></n-icon></template>
           全部检测
         </n-button>
-        <n-button size="tiny" quaternary @click="restoreDefaults">恢复默认源</n-button>
       </div>
       <div class="source-list">
         <div v-for="src in iptvStore.sources" :key="src.id" class="source-row">

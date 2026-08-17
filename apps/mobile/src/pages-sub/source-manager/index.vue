@@ -3,7 +3,7 @@
  * 源管理（4 类聚合）— 对齐 desktop SourceManager。
  *
  * 4 tab：
- *   - 视频源：CMS 站点（siteStore）+ 内置默认源恢复
+ *   - 视频源：CMS 站点（siteStore）
  *   - 小说源：规则书源（novelSource.customRules）+ 健康检测
  *   - 漫画源：规则漫画源（comicSource.customRules）+ 健康检测（核心新增，原本 mobile 无管理入口）
  *   - 音乐源：MusicFree 插件（musicPlugin.plugins）+ 启用/禁用/删除
@@ -54,7 +54,6 @@ definePage({
 
 const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
 const activeTab = ref<'video' | 'novel' | 'comic' | 'music'>('video')
-const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__
 
 // ═══════════════════════════════════════════════════════════
 // 视频源
@@ -71,19 +70,6 @@ function switchSite(id: string) {
 function goToSourceEdit(siteId?: string) {
   const params = siteId ? `?id=${siteId}` : ''
   uni.navigateTo({ url: `/pages-sub/source-edit/index${params}` })
-}
-
-function loadDefaults() {
-  if (!includeDefaultSources) {
-    uni.showToast({ title: '内置源已关闭，请通过「聚合插件」导入资源', icon: 'none' })
-    return
-  }
-  const { added } = siteStore.loadDefaultSites()
-  scheduleDataSync()
-  uni.showToast({
-    title: added > 0 ? `已导入 ${added} 个默认源` : '默认源已存在',
-    icon: 'none',
-  })
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -431,10 +417,6 @@ function goBack() {
           <view class="pane-bar">
             <text class="pane-label">已配置 {{ siteStore.sites.length }} 个视频源</text>
             <view class="pane-actions">
-              <view v-if="includeDefaultSources" class="pane-btn" @tap="loadDefaults">
-                <wd-icon name="download" size="14px" :color="settingStore.currentThemeColor.primary" />
-                <text class="pane-btn-text">默认</text>
-              </view>
               <view class="pane-btn" @tap="goToSourceEdit()">
                 <wd-icon name="add" size="14px" :color="settingStore.currentThemeColor.primary" />
                 <text class="pane-btn-text">添加</text>
@@ -460,7 +442,7 @@ function goBack() {
             </view>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">{{ includeDefaultSources ? '暂无视频源' : '暂无视频源，请通过「聚合插件」导入' }}</text>
+            <text class="empty-text">暂无视频源，请通过「聚合插件」导入</text>
           </view>
         </view>
       </wd-tab>

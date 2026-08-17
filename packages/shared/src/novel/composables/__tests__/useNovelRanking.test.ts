@@ -28,7 +28,18 @@ interface MkRankAdapterOptions {
 }
 
 function mkEntry(key: string): RankEntry {
-  return { id: `${key}-1`, title: `${key}书`, author: `${key}作者`, sourceUrl: `http://${key}/` }
+  return {
+    id: `${key}-1`,
+    title: `${key}书`,
+    author: `${key}作者`,
+    coverUrl: '',
+    description: '',
+    category: '',
+    status: '',
+    score: '',
+    tags: [],
+    sourceUrl: `http://${key}/`,
+  }
 }
 
 function mkRankAdapter(key: string, options: MkRankAdapterOptions = {}): INovelAdapter {
@@ -59,67 +70,67 @@ describe('loadRanking 指定源（rankAdapterKey）', () => {
   })
 
   it('1. 指定源成功 → 只跑指定源，返回其条目', async () => {
-    const a = mkRankAdapter('www_biquwu_cc')
-    const b = mkRankAdapter('www_biquge1_com')
+    const a = mkRankAdapter('rankSourceA')
+    const b = mkRankAdapter('rankSourceB')
     setRankAdapters([a, b])
 
-    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'www_biquwu_cc', skipResolve: true })
+    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'rankSourceA', skipResolve: true })
 
     expect(res).toHaveLength(1)
-    expect(res[0].id).toBe('www_biquwu_cc-1')
+    expect(res[0].id).toBe('rankSourceA-1')
   })
 
   it('2. 指定源抛错 → 回退自动竞速到下一个可用源', async () => {
-    const a = mkRankAdapter('www_biquwu_cc', { throwOnRank: true })
-    const b = mkRankAdapter('www_biquge1_com')
+    const a = mkRankAdapter('rankSourceA', { throwOnRank: true })
+    const b = mkRankAdapter('rankSourceB')
     setRankAdapters([a, b])
 
-    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'www_biquwu_cc', skipResolve: true })
+    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'rankSourceA', skipResolve: true })
 
     expect(res).toHaveLength(1)
-    expect(res[0].id).toBe('www_biquge1_com-1')
+    expect(res[0].id).toBe('rankSourceB-1')
   })
 
   it('3. 指定源无数据 → 回退自动竞速', async () => {
-    const a = mkRankAdapter('www_biquwu_cc', { empty: true })
-    const b = mkRankAdapter('www_biquge1_com')
+    const a = mkRankAdapter('rankSourceA', { empty: true })
+    const b = mkRankAdapter('rankSourceB')
     setRankAdapters([a, b])
 
-    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'www_biquwu_cc', skipResolve: true })
+    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'rankSourceA', skipResolve: true })
 
     expect(res).toHaveLength(1)
-    expect(res[0].id).toBe('www_biquge1_com-1')
+    expect(res[0].id).toBe('rankSourceB-1')
   })
 
   it('4. 指定源不支持 getRankings → 回退自动竞速', async () => {
-    const a = mkRankAdapter('www_biquwu_cc', { noGetRankings: true })
-    const b = mkRankAdapter('www_biquge1_com')
+    const a = mkRankAdapter('rankSourceA', { noGetRankings: true })
+    const b = mkRankAdapter('rankSourceB')
     setRankAdapters([a, b])
 
-    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'www_biquwu_cc', skipResolve: true })
+    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'rankSourceA', skipResolve: true })
 
     expect(res).toHaveLength(1)
-    expect(res[0].id).toBe('www_biquge1_com-1')
+    expect(res[0].id).toBe('rankSourceB-1')
   })
 
   it('5. 全部源失败 → 返回空数组（不 throw）', async () => {
-    const a = mkRankAdapter('www_biquwu_cc', { throwOnRank: true })
-    const b = mkRankAdapter('www_biquge1_com', { throwOnRank: true })
+    const a = mkRankAdapter('rankSourceA', { throwOnRank: true })
+    const b = mkRankAdapter('rankSourceB', { throwOnRank: true })
     setRankAdapters([a, b])
 
-    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'www_biquwu_cc', skipResolve: true })
+    const res = await loadRanking('male', 'hot', { rankAdapterKey: 'rankSourceA', skipResolve: true })
 
     expect(res).toEqual([])
   })
 
   it('6. 未指定源 → 自动竞速取第一个可用源', async () => {
-    const a = mkRankAdapter('www_biquwu_cc')
-    const b = mkRankAdapter('www_biquge1_com')
+    const a = mkRankAdapter('rankSourceA')
+    const b = mkRankAdapter('rankSourceB')
     setRankAdapters([a, b])
 
     const res = await loadRanking('male', 'hot', { skipResolve: true })
 
     expect(res).toHaveLength(1)
-    expect(res[0].id).toBe('www_biquwu_cc-1')
+    expect(res[0].id).toBe('rankSourceA-1')
   })
 })

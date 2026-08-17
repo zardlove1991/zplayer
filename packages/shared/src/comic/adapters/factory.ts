@@ -4,14 +4,13 @@
  * 已注册：
  *   - copymanga（拷贝漫画 api.2024manga.com）: 搜索 + 详情 + 章节 + 正文 + 首页 + 排行（主适配器）
  *   - rela1/rela2/rela3（热辣漫画 mapi.hotmangas*.com）: 拷贝同后端镜像，能力同主源，互为容灾
- *   - 规则漫画源（JSON 配置驱动，内置 zymk + 用户自定义，复用 novel rule-based 思路）
+ *   - 规则漫画源（JSON 配置驱动，用户自定义或私有聚合插件导入）
  */
 import type { ComicSiteDescriptor, IComicAdapter } from './types'
 import type { ComicSourceRule } from './rule-types'
 import { CopyMangaAdapter } from './sites/copymanga'
 import { RELA_SITES, RELA_WEB } from './sites/rela'
 import { RuleBasedComicAdapter } from './sites/rule-based'
-import { builtInRules } from './rules'
 import { useComicSourceStore } from '../stores/comic-source'
 
 /** 默认漫画源（历史/书架/健康检测的兜底 key）。 */
@@ -65,8 +64,7 @@ function createBuiltinAdapter(key: string): IComicAdapter | null {
 
 /**
  * 按启用状态同步注册/注销内置硬编码漫画适配器：
- * - __INCLUDE_DEFAULT_SOURCES__=true（H5 开发 / 桌面默认源）：copymanga + rela1~3 全量注册
- * - 空壳模式（默认 false）：按 store.enabledBuiltinKeys（聚合插件 comicBuiltins 写入）注册
+ * 按 store.enabledBuiltinKeys（私有聚合插件 comicBuiltins 写入）注册
  * 每次注册表访问时调用（与 syncCustomRuleAdapters 同节奏），启用/停用即时生效。
  */
 function syncBuiltinAdapters(): void {
@@ -79,10 +77,6 @@ function syncBuiltinAdapters(): void {
     enabledKeys = []
   }
   const enabled = new Set<string>(enabledKeys)
-  if (__INCLUDE_DEFAULT_SOURCES__) {
-    enabled.add('copymanga')
-    for (const s of RELA_SITES) enabled.add(s.key)
-  }
 
   // 注销已停用（或不再内置）的适配器
   for (const key of _builtinKeys) {
@@ -105,7 +99,6 @@ function syncBuiltinAdapters(): void {
 
 // ──── 规则漫画源懒注册 ────
 
-let _ruleRegistered = false
 /** Keys of registered user-defined rule adapters (removed when the rule is deleted). */
 const _customRuleKeys = new Set<string>()
 /** Rule object currently registered per custom key (diff source for hot-update). */
@@ -167,23 +160,6 @@ export function syncCustomRuleAdapters(): void {
 }
 
 function ensureRuleAdapters(): void {
-  if (!_ruleRegistered) {
-    _ruleRegistered = true
-
-    // Built-in rules（VITE_DEFAULT_SOURCES=false 时为空壳，不注入内置规则）
-    if (__INCLUDE_DEFAULT_SOURCES__) {
-      for (const rule of builtInRules) {
-        try {
-          const adapter = new RuleBasedComicAdapter(rule)
-          // Skip rules whose key collides with a hardcoded adapter
-          if (!adapters.has(adapter.key))
-            register(adapter)
-        }
-        catch { /* 非法内置规则：跳过 */ }
-      }
-    }
-  }
-
   // Always sync custom rules so imports/deletions apply without a restart
   syncCustomRuleAdapters()
   // Always sync builtin hardcoded adapters so enable/disable applies without a restart

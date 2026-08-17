@@ -9,7 +9,7 @@
  *   5. 并发限流（避免对解析源发起风暴请求）
  *
  * 不做的事（由 adapter / 页面负责）：
- *   - 任何具体站点协议（夸克 / 笔趣阁 / ...）
+ *   - 任何具体站点协议（夸克 / 规则站 / ...）
  *   - UI 展示
  *   - 路由跳转
  *
@@ -100,7 +100,7 @@ function scoreSource(r: NovelSearchResult, title: string, author: string): numbe
  * 跨源解析：给定书名+作者，返回所有命中的可读源候选（带缓存 + 打分排序）。
  *
  * 并发所有 searchable adapter：每个源内部 pickBestMatch 选最佳候选——
- * 先按"书名+作者"整串搜，笔趣阁系站点对整串基本返回空，故落空后降级为纯书名搜。
+ * 先按"书名+作者"整串搜，同质规则站站点对整串基本返回空，故落空后降级为纯书名搜。
  * 跨源去重后按打分排序。空数组 = 搜过但无任何源命中。
  *
  * 排行榜（resolveOneAggregated）与阅读页换源（novel-reader）共用此实现。
@@ -170,7 +170,7 @@ async function resolveOneAggregated(
 
 /**
  * 拉取榜单：依次尝试具备 rank 能力的 adapter（单个失败/无数据时回退下一个）。
- * 规则书源里 biquwu 是唯一实测可用的榜单源；坏源被跳过而不是阻塞整个榜单。
+ * 规则书源里 sourceD 是唯一实测可用的榜单源；坏源被跳过而不是阻塞整个榜单。
  */
 async function raceRankings(
   adapters: INovelAdapter[],

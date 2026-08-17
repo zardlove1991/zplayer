@@ -50,153 +50,153 @@ describe('lookupBook', () => {
   beforeEach(resetOverrides)
 
   it('1. 原 site 成功 → switched: false', async () => {
-    const expectedBook = mkBook({ site: 'biquge1', bookId: '43/43715' })
+    const expectedBook = mkBook({ site: 'sourceA', bookId: '43/43715' })
     const adapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => expectedBook,
     })
-    __setTestAdapters(new Map([['biquge1', adapter]]))
+    __setTestAdapters(new Map([['sourceA', adapter]]))
 
-    const result = await lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' })
+    const result = await lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' })
 
     expect(result.switched).toBe(false)
-    expect(result.resolvedSite).toBe('biquge1')
-    expect(result.requestedSite).toBe('biquge1')
+    expect(result.resolvedSite).toBe('sourceA')
+    expect(result.requestedSite).toBe('sourceA')
     expect(result.book).toEqual(expectedBook)
   })
 
   it('2. 原 site 抛错 + fallback ≥1 候选 → switched: true', async () => {
     const failingAdapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => { throw new Error('挂了') },
     })
-    const fallbackBook = mkBook({ site: 'fsshu', bookId: '275' })
+    const fallbackBook = mkBook({ site: 'sourceB', bookId: '275' })
     const fallbackAdapter = mkAdapter({
-      key: 'fsshu',
+      key: 'sourceB',
       getBookDetail: async () => fallbackBook,
     })
-    const map = new Map([['biquge1', failingAdapter], ['fsshu', fallbackAdapter]])
-    __setTestAdapters(map, async () => [mkSearchResult('fsshu', '275')])
+    const map = new Map([['sourceA', failingAdapter], ['sourceB', fallbackAdapter]])
+    __setTestAdapters(map, async () => [mkSearchResult('sourceB', '275')])
 
-    const result = await lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' })
+    const result = await lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' })
 
     expect(result.switched).toBe(true)
-    expect(result.resolvedSite).toBe('fsshu')
-    expect(result.requestedSite).toBe('biquge1')
+    expect(result.resolvedSite).toBe('sourceB')
+    expect(result.requestedSite).toBe('sourceA')
     expect(result.book.bookId).toBe('275')
   })
 
   it('3. 原 site 抛错 + resolveBookSources 返回空数组 → throw', async () => {
     const failingAdapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => { throw new Error('挂了') },
     })
-    __setTestAdapters(new Map([['biquge1', failingAdapter]]), async () => [])
+    __setTestAdapters(new Map([['sourceA', failingAdapter]]), async () => [])
 
     await expect(
-      lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' }),
+      lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' }),
     ).rejects.toThrow('fallback 0 命中')
   })
 
   it('4. 原 site 抛错 + 无 hint → throw（不尝试 fallback）', async () => {
     const failingAdapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => { throw new Error('挂了') },
     })
-    __setTestAdapters(new Map([['biquge1', failingAdapter]]))
+    __setTestAdapters(new Map([['sourceA', failingAdapter]]))
 
     await expect(
-      lookupBook('biquge1', '43/43715'),
+      lookupBook('sourceA', '43/43715'),
     ).rejects.toThrow('挂了')
   })
 
   it('5. fallback 第 1 候选与原 site 相同 → 跳过取第 2 候选', async () => {
     const failingAdapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => { throw new Error('挂了') },
     })
-    const fsshuBook = mkBook({ site: 'fsshu', bookId: '275' })
-    const fsshuAdapter = mkAdapter({
-      key: 'fsshu',
-      getBookDetail: async () => fsshuBook,
+    const sourceBBook = mkBook({ site: 'sourceB', bookId: '275' })
+    const sourceBAdapter = mkAdapter({
+      key: 'sourceB',
+      getBookDetail: async () => sourceBBook,
     })
-    const map = new Map([['biquge1', failingAdapter], ['fsshu', fsshuAdapter]])
-    // resolveSources 返回 [biquge1（同原 site）, fsshu（不同）]
+    const map = new Map([['sourceA', failingAdapter], ['sourceB', sourceBAdapter]])
+    // resolveSources 返回 [sourceA（同原 site）, sourceB（不同）]
     __setTestAdapters(map, async () => [
-      mkSearchResult('biquge1', '43/43715'), // 应被跳过（同原 site）
-      mkSearchResult('fsshu', '275'),         // 应被选中
+      mkSearchResult('sourceA', '43/43715'), // 应被跳过（同原 site）
+      mkSearchResult('sourceB', '275'),         // 应被选中
     ])
 
-    const result = await lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' })
+    const result = await lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' })
 
-    expect(result.resolvedSite).toBe('fsshu')
+    expect(result.resolvedSite).toBe('sourceB')
     expect(result.book.bookId).toBe('275')
   })
 
   it('6. fallback 所有候选与原 site 相同 → throw', async () => {
     const failingAdapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => { throw new Error('挂了') },
     })
-    __setTestAdapters(new Map([['biquge1', failingAdapter]]), async () => [
-      mkSearchResult('biquge1', '43/43715'), // 与原 site 相同，被跳过
+    __setTestAdapters(new Map([['sourceA', failingAdapter]]), async () => [
+      mkSearchResult('sourceA', '43/43715'), // 与原 site 相同，被跳过
     ])
 
     await expect(
-      lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' }),
+      lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' }),
     ).rejects.toThrow('fallback 0 命中')
   })
 
   it('7. fallback 命中但适配器无 getBookDetail → throw', async () => {
     const failingAdapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => { throw new Error('挂了') },
     })
     const noDetailAdapter = mkAdapter({
-      key: 'fsshu',
+      key: 'sourceB',
       capabilities: { search: true, detail: false, read: true, rank: false, category: false },
       getBookDetail: undefined,
     })
-    const map = new Map([['biquge1', failingAdapter], ['fsshu', noDetailAdapter as any]])
-    __setTestAdapters(map, async () => [mkSearchResult('fsshu', '275')])
+    const map = new Map([['sourceA', failingAdapter], ['sourceB', noDetailAdapter as any]])
+    __setTestAdapters(map, async () => [mkSearchResult('sourceB', '275')])
 
     await expect(
-      lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' }),
+      lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' }),
     ).rejects.toThrow('不支持详情查询')
   })
 
   it('8. 原 site 成功时不调 resolveBookSources', async () => {
     const adapter = mkAdapter({
-      key: 'biquge1',
-      getBookDetail: async () => mkBook({ site: 'biquge1', bookId: '43/43715' }),
+      key: 'sourceA',
+      getBookDetail: async () => mkBook({ site: 'sourceA', bookId: '43/43715' }),
     })
     let resolveCalled = false
-    __setTestAdapters(new Map([['biquge1', adapter]]), async () => {
+    __setTestAdapters(new Map([['sourceA', adapter]]), async () => {
       resolveCalled = true
       return []
     })
 
-    await lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' })
+    await lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' })
 
     expect(resolveCalled).toBe(false)
   })
 
-  it('9. fallback 单候选直接取（只有 fsshu）', async () => {
-    // 当前 fallback 池仅 fsshu 有 search，测试单候选路径
+  it('9. fallback 单候选直接取（只有 sourceB）', async () => {
+    // 当前 fallback 池仅 sourceB 有 search，测试单候选路径
     const failingAdapter = mkAdapter({
-      key: 'biquge1',
+      key: 'sourceA',
       getBookDetail: async () => { throw new Error('挂了') },
     })
-    const fsshuAdapter = mkAdapter({
-      key: 'fsshu',
-      getBookDetail: async () => mkBook({ site: 'fsshu', bookId: '999' }),
+    const sourceBAdapter = mkAdapter({
+      key: 'sourceB',
+      getBookDetail: async () => mkBook({ site: 'sourceB', bookId: '999' }),
     })
     __setTestAdapters(
-      new Map([['biquge1', failingAdapter], ['fsshu', fsshuAdapter]]),
-      async () => [mkSearchResult('fsshu', '999')],
+      new Map([['sourceA', failingAdapter], ['sourceB', sourceBAdapter]]),
+      async () => [mkSearchResult('sourceB', '999')],
     )
 
-    const result = await lookupBook('biquge1', '43/43715', { title: '测试书', author: '测试作者' })
+    const result = await lookupBook('sourceA', '43/43715', { title: '测试书', author: '测试作者' })
 
     expect(result.switched).toBe(true)
     expect(result.book.bookId).toBe('999')

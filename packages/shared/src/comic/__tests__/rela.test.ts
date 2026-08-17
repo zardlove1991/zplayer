@@ -7,9 +7,11 @@
  *   - factory 注册后可通过 key 获取（结合 setPlatformHttp 注入）
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { CopyMangaAdapter } from '../adapters/sites/copymanga'
 import { RELA_SITES, createRelaAdapters } from '../adapters/sites/rela'
-import { getAllComicSites, getComicAdapter, getAllComicAdapters } from '../adapters/factory'
+import { BUILTIN_COMIC_KEYS, getAllComicSites, getComicAdapter, getAllComicAdapters } from '../adapters/factory'
+import { useComicSourceStore } from '../stores/comic-source'
 import { setPlatformHttp } from '@zplayer/shared/core'
 import type { HttpClient } from '@zplayer/shared/core'
 
@@ -41,6 +43,9 @@ const rela1Options = {
 }
 
 beforeEach(() => {
+  setActivePinia(createPinia())
+  const sourceStore = useComicSourceStore()
+  for (const key of BUILTIN_COMIC_KEYS) sourceStore.enableBuiltinKey(key)
   setPlatformHttp({
     client: mockHttp().http,
     proxyUrl: (u: string) => u,
@@ -108,10 +113,17 @@ describe('CopyMangaAdapter 镜像参数化构造', () => {
 })
 
 describe('factory 注册', () => {
+  it('未写入启用 key 时硬编码源默认不注册', () => {
+    const sourceStore = useComicSourceStore()
+    for (const key of BUILTIN_COMIC_KEYS) sourceStore.removeBuiltinKey(key)
+
+    expect(getAllComicAdapters()).toEqual([])
+  })
+
   it('getAllComicSites 包含 copymanga + rela1/2/3 且 key 唯一', () => {
     const sites = getAllComicSites()
     const keys = sites.map(s => s.key)
-    for (const k of ['copymanga', 'rela1', 'rela2', 'rela3']) expect(keys).toContain(k)
+    expect(keys).toEqual(BUILTIN_COMIC_KEYS)
     expect(new Set(keys).size).toBe(keys.length)
   })
 
@@ -124,8 +136,7 @@ describe('factory 注册', () => {
     })
   })
 
-  it('getAllComicAdapters 至少 5 个源（copymanga + rela1/2/3 + 规则源 zymk）', () => {
-    expect(getAllComicAdapters().length).toBeGreaterThanOrEqual(5)
+  it('getAllComicAdapters 恰好包含 4 个已启用硬编码源', () => {
+    expect(getAllComicAdapters().map(a => a.key)).toEqual(BUILTIN_COMIC_KEYS)
   })
 })
-

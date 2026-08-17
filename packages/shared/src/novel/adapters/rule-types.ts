@@ -97,10 +97,10 @@ export interface ContentRule {
     pagination?: { selector: string }
     /** 章内分页：第 n 页 URL 模板（配置后适配器支持 getChapterPage 懒加载），
      *  `{base}` = 章节 URL 去掉 .html 后缀，`{page}` = 页码。
-     *  例：biquge1 长章拆 base.html / base_2.html / base_3.html → '{base}_{page}.html' */
+     *  例：sourceA 长章拆 base.html / base_2.html / base_3.html → '{base}_{page}.html' */
     subPageUrl?: string
     /** 章内分页：总页数检测正则（作用于页面 HTML 串，第一个捕获组为总页数）。
-     *  例：biquge1 正文带「第(1/3)页」标记 → '第\s*\d+\s*[/]\s*(\d+)\s*页' */
+     *  例：sourceA 正文带「第(1/3)页」标记 → '第\s*\d+\s*[/]\s*(\d+)\s*页' */
     pageCountPattern?: string
     /** 换行模式：br 表示把 <br> 转 \n（兼容旧 schema） */
     lineBreak?: 'br'
@@ -116,7 +116,7 @@ export interface ContentRule {
   handler?: {
     /** 删除指定行（兼容旧 schema） */
     replace?: Array<{ type: string; value: number }>
-    /** 解码 qsbs base64 脚本（document.writeln(qsbs.bb('...'))），so-novel 燃文/顶点正文用 */
+    /** 解码 qsbs base64 脚本（document.writeln(qsbs.bb('...'))），so-novel 特定规则站正文用 */
     decodeQsbsBase64?: boolean
   }
 }

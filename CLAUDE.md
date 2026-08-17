@@ -39,7 +39,7 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 - **`packages/shared/`**（mobile + desktop 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
 - **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
 
-无后端，无预置数据源，用户自行添加 CMS API 地址后通过 HTTP 获取数据。
+无后端，无预置数据源；公开仓库不包含源清单，源由用户手动添加或由私有聚合插件导入。
 
 ### 数据流
 
@@ -51,7 +51,7 @@ Site（Pinia store, @zplayer/shared/video）
   → CMS API
 ```
 
-- **`packages/shared/src/video/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。启动时 `sites` 为空，不自动注入默认源；内置默认视频源列表放在 `packages/shared/src/video/stores/default-sites.json`，用户可在「我的」页面点「默认」按钮调用 `loadDefaultSites()`（按 id 去重）按需导入。`currentSite` 计算属性驱动全局数据加载。是否内置默认源由构建时常量 `__INCLUDE_DEFAULT_SOURCES__`（vite define）控制。
+- **`packages/shared/src/video/stores/site.ts`** — 管理 `Site[]`（id、name、url、type、enabled、ext）。启动时 `sites` 为空，公开仓库不内置默认源；源由用户手动添加或由私有 `zplayer-plugin` 写入。`currentSite` 计算属性驱动全局数据加载。
 - **`packages/shared/src/video/adapters/factory.ts`** — 根据 `site.type` 分发创建适配器实例（`t0`~`t4` + `bilibili` 共 8 种）。所有适配器实现 `ICmsAdapter` 接口（`getCategories`、`getVideoList`、`getVideoDetail`、`getPlayUrl`、`search`）。
 - **`packages/shared/src/core/http.ts`** — `HttpClient` **接口** + `setPlatformHttp(impl)` 注入点 + 兼容旧 API（`useHttpClient`/`http`/`proxyUrl`/`proxyResourceUrl`）。adapter 进 shared 后不改业务逻辑，通过注入的 impl 访问各端传输层。
 - **`apps/mobile/src/api/http.ts`** — mobile 端 HttpClient 实现：`UniHttpClient`（`uni.request` 包装，implements shared 接口）+ `proxyUrl`（H5 走 `/__proxy/` 代理绕 CORS，APP 原样返回）。`apps/mobile/src/main.ts` 模块顶层调 `setPlatformHttp({ client: new UniHttpClient(), proxyUrl, proxyResourceUrl })` 注入。
@@ -74,18 +74,14 @@ Site（Pinia store, @zplayer/shared/video）
 
 独立的适配器系统，与视频/音乐模块解耦：
 
-- **`src/adapters/novel/types.ts`** — `INovelAdapter` 接口（所有方法可选，通过 `capabilities` 声明支持的能力）+ 排行榜类型（`Gender`、`RankKey`、`RankEntry`、`RankOptions`）。
-- **`src/adapters/novel/factory.ts`** — 注册中心。`getNovelAdapter(key)`、`getSearchableNovelAdapters()`、`getRankableNovelAdapters()` 等查询方法。规则书源通过 `ensureRuleAdapters()` 懒注册。
-- **`src/adapters/novel/utils.ts`** — 共享 HTML 解析工具（`fetchText`、`fetchJSON`、`stripTags`、`cleanText`、`decodeHTMLEntities`、`metaProperty`）。适配器应从此处导入，不要自建本地副本。
-- **`src/adapters/novel/rule-types.ts`** — `NovelSourceRule` 类型定义，复用 eReader 的 JSON schema（`SelectorRule`、`SearchRule`、`CatalogRule`、`ContentRule`）。
-- **`src/adapters/novel/sites/rule-based.ts`** — `RuleBasedAdapter` 类，用 cheerio 解释 JSON 规则，零代码添加书源。每个规则书源注册为独立的 adapter 实例。
-- **`src/adapters/novel/rules/`** — 内置规则 JSON 文件目录（`biqubao`、`dingdian`、`tangsanshu` 等）。用户自定义规则通过 `novel-source` store 管理。
-- **已注册适配器**：
-  - `biquge22`：搜索 + 详情 + 阅读（硬编码）
-  - `quarkrank`：仅排行榜（夸克小说榜）
-  - `RuleBasedAdapter` 实例：每个规则书源自动注册，capabilities 根据规则内容动态声明
-- **`src/composables/useNovel.ts`** — 页面层封装：`aggregatedSearch`（跨源搜索合并）、`getNovelBookDetail`、`getNovelChapterContent`。
-- **`src/composables/useNovelRanking.ts`** — 排行榜协调层：`loadRanking(gender, rank)` 拉榜 + 并发解析可读源（带 localStorage 7 天缓存 + 并发限流）。
+- **`packages/shared/src/novel/adapters/types.ts`** — `INovelAdapter` 接口（所有方法可选，通过 `capabilities` 声明支持的能力）+ 排行榜类型。
+- **`packages/shared/src/novel/adapters/factory.ts`** — 注册中心。`getNovelAdapter(key)`、`getSearchableNovelAdapters()`、`getRankableNovelAdapters()` 等查询方法。规则书源通过 `ensureRuleAdapters()` 懒注册。
+- **`packages/shared/src/novel/adapters/utils.ts`** — 共享 HTML 解析工具。适配器应从此处导入，不要自建本地副本。
+- **`packages/shared/src/novel/adapters/rule-types.ts`** — `NovelSourceRule` 类型定义，复用 eReader 的 JSON schema。
+- **`packages/shared/src/novel/adapters/sites/rule-based.ts`** — `RuleBasedAdapter` 类，用 cheerio 解释 JSON 规则，零代码添加书源。每个规则书源注册为独立的 adapter 实例。
+- **`packages/shared/src/novel/stores/novel-source.ts`** — 只保存已导入规则；内置清单不存在，私有 `zplayer-plugin` 导入后也会落到 `customRules`。
+- **`packages/shared/src/novel/composables/useNovel.ts`** — 页面层封装：`aggregatedSearch`（跨源搜索合并）、`getNovelBookDetail`、`getNovelChapterContent`。
+- **`packages/shared/src/novel/composables/useNovelRanking.ts`** — 排行榜协调层：`loadRanking(gender, rank)` 拉榜 + 并发解析可读源（带缓存 + 并发限流）。
 
 ### Composables 层
 
@@ -115,11 +111,11 @@ Site（Pinia store, @zplayer/shared/video）
 
 ### Pinia Stores（全部持久化）
 
-> video 相关 store（`site`/`history`/`favorite`/`player`/`setting`）在 `packages/shared/src/video/stores/`（mobile + desktop 共享）；其余（`novel-*`/`music-*`/`epg`/`iptv`/`channel`/`mini-player`/`site-health`/`video-cache`）在 `apps/mobile/src/stores/`。
+> video / novel / comic / music plugin 相关跨端 store 位于 `packages/shared/src/**/stores/`；端专属 store 位于对应 app 的 `src/stores/`。
 
 | Store | 核心状态 | 说明 |
 |-------|---------|------|
-| `site` | `sites[]`, `currentSiteId` | `packages/shared/src/video/stores/site.ts`；启动为空；内置默认源在 `packages/shared/src/video/stores/default-sites.json`，经 `loadDefaultSites()` 按需去重导入；`Site.id` 为自定义字符串 |
+| `site` | `sites[]`, `currentSiteId` | `packages/shared/src/video/stores/site.ts`；启动为空；源由手动添加或私有插件写入；`Site.id` 为自定义字符串 |
 | `history` | `history[]` | 上限 500 条。`episodeProgressMap` 按集存储进度。按 `(id, siteId, playFlag)` upsert |
 | `favorite` | `favorites[]` | 按 `(id, siteId)` 切换收藏 |
 | `player` | `defaultPlaybackRate`, `autoPlayNext`, `skipHeadSeconds`, `skipEndSeconds` | 播放器设置 |
@@ -127,7 +123,7 @@ Site（Pinia store, @zplayer/shared/video）
 | `novel-bookshelf` | `books[]` | 书架：按 `(site, bookId)` 添加/移除 |
 | `novel-history` | `history[]` | 阅读历史：记录 `chapterIndex` / `chapterTitle` / `updatedAt` |
 | `novel-setting` | `fontSize`, `theme` | 阅读器设置：字号（`FONT_SIZE_OPTIONS`）+ 主题（`READER_THEMES`） |
-| `novel-source` | `customRules[]` | 规则书源：用户自定义 JSON 规则，与内置规则合并，支持导入/导出 |
+| `novel-source` | `customRules[]` | 规则书源：用户或私有插件导入的 JSON 规则，支持导入/导出 |
 
 ## 关键约定
 
@@ -618,7 +614,7 @@ node -e 'const s=require("fs").readFileSync("/tmp/v.m3u8","utf-8").split("\n").f
 
 ### ffzy 广告块尾部跨域漂移：前 3 段签名稳、后 2 段漂，只用前 3 段做判据（2026-08-01）
 
-**症状**：用户贴 `vip.ffzy-play9.com` 某剧 `mixed.m3u8`，报"广告过滤完全失效 / 广告去多了"。直觉怀疑是 commit `227b1b9`（2026-07-29 量子资源适配）改坏了 ffzy 的过滤逻辑。
+**症状**：用户贴某广告 CDN 域名下的 `mixed.m3u8`，报"广告过滤完全失效 / 广告去多了"。直觉怀疑是 commit `227b1b9`（2026-07-29 量子资源适配）改坏了 ffzy 的过滤逻辑。
 
 **真因（不是 commit 改坏了）**：这条 URL 广告块 seg#89–93 实测时长 `4.867/3.333/6.367/2.100/2.967`。前 3 段与上面 2026-07-23 记录的旧 pattern `[4.87,3.33,6.37,1.73,3.33]` **完全一致**，但**第 4/5 段漂移**：旧 `1.73/3.33` → 新 `2.10/2.97`，差 0.36 > 容差 0.15 → 旧 5 段 `pattern.every(... < tolerance)` 直接 0 命中 → 广告照播。
 
@@ -661,10 +657,10 @@ curl -s "<variant url>" -o /tmp/v.m3u8
 # 2. 看广告块前 3 段签名是不是仍是 4.87/3.33/6.37；后 2 段漂到哪
 node -e 'const s=require("fs").readFileSync("/tmp/v.m3u8","utf-8").split("\n").filter(l=>/^#EXTINF:/.test(l.trim())).map(l=>parseFloat(l.trim().match(/#EXTINF:([0-9.]+)/)[1]));for(let i=0;i<=s.length-5;i++){const d=s.slice(i,i+5);if(Math.abs(d[0]-4.87)<.15&&Math.abs(d[1]-3.33)<.15&&Math.abs(d[2]-6.37)<.15)console.log("广告候选 seg#"+i+": "+d.map(x=>+x.toFixed(3)).join("/"))}'
 # 3. 直接调 stripM3u8Ads 看 strip 数
-node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{const t=require("fs").readFileSync("/tmp/v.m3u8","utf-8");const o=stripM3u8Ads(t,{baseUrl:"https://vip.ffzy-play9.com/x/mixed.m3u8",hostname:"vip.ffzy-play9.com",rewriteUri:l=>l});console.log("extinf", (t.match(/^#EXTINF:/gm)||[]).length, "->", (o.match(/^#EXTINF:/gm)||[]).length, "DISC", (o.match(/#EXT-X-DISCONTINUITY/g)||[]).length, "ENDLIST", /#EXT-X-ENDLIST/.test(o))})'
+node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{const t=require("fs").readFileSync("/tmp/v.m3u8","utf-8");const o=stripM3u8Ads(t,{baseUrl:"https://cdn.example.com/x/mixed.m3u8",hostname:"cdn.example.com",rewriteUri:l=>l});console.log("extinf", (t.match(/^#EXTINF:/gm)||[]).length, "->", (o.match(/^#EXTINF:/gm)||[]).length, "DISC", (o.match(/#EXT-X-DISCONTINUITY/g)||[]).length, "ENDLIST", /#EXT-X-ENDLIST/.test(o))})'
 ```
 
-**示例 case**（2026-08-01）：用户贴 `vip.ffzy-play9.com/20230104/32915_2fb357b7/2000k/hls/mixed.m3u8?sign=...`，报广告过滤失效 + 怀疑量子 commit。curl 发现广告块 seg#89–93 时长 `4.867/3.333/6.367/2.100/2.967`：前 3 段与老 pattern 一致、后 2 段从 `1.73/3.33` 漂到 `2.10/2.97`（差 0.36 > 容差），老 5 段 pattern 0 命中。改"前 3 段签名 + blockLen=5 strip 整块"后，命中 seg#89、strip 正好 5 段、DISC 3 全保留、ENDLIST 保留、总时长 -19.6s。详见 memory `ffzy-ad-tail-drift`。
+**示例 case**（2026-08-01）：用户贴 `cdn.example.com/20230104/32915_2fb357b7/2000k/hls/mixed.m3u8?sign=...`，报广告过滤失效 + 怀疑量子 commit。curl 发现广告块 seg#89–93 时长 `4.867/3.333/6.367/2.100/2.967`：前 3 段与老 pattern 一致、后 2 段从 `1.73/3.33` 漂到 `2.10/2.97`（差 0.36 > 容差），老 5 段 pattern 0 命中。改"前 3 段签名 + blockLen=5 strip 整块"后，命中 seg#89、strip 正好 5 段、DISC 3 全保留、ENDLIST 保留、总时长 -19.6s。详见 memory `ffzy-ad-tail-drift`。
 
 **关键教训**：
 1. ffzy 广告注入器**跨域不共享尾部时长**——前 3 段（4.87/3.33/6.37）是注入器固有的切片结构特征稳定，第 4/5 段是内容相关时长会漂。判据只用前 3 段，尾部靠 `blockLen` 吞整块。

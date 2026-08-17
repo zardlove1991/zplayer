@@ -2,14 +2,14 @@ import { describe, it, expect } from 'vitest'
 import { filterAdsFromM3u8 } from '../ad-filter'
 
 // 构造含广告的 m3u8(模拟 ffzy 时长模式 4.87/3.33/6.37/1.73/3.33)
-const ffzyUrl = 'https://cdn.ffzy-online2.com/movie/playlist.m3u8'
+const ffzyUrl = 'https://cdn.ffzy-online2.test/movie/playlist.m3u8'
 const normalUrl = 'https://cdn.example.com/movie/playlist.m3u8'
 
 function makeM3u8(durations: number[]): string {
   const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:10', '#EXT-X-MEDIA-SEQUENCE:0']
   durations.forEach((d, i) => {
     lines.push(`#EXTINF:${d},`)
-    lines.push(`https://cdn.ffzy-online2.com/seg/${String(i).padStart(5, '0')}.ts`)
+    lines.push(`https://cdn.ffzy-online2.test/seg/${String(i).padStart(5, '0')}.ts`)
   })
   lines.push('#EXT-X-ENDLIST')
   return lines.join('\n')

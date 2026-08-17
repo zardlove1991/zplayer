@@ -1,16 +1,12 @@
 /**
  * 规则书源 Store
  *
- * 管理 JSON 规则书源：内置 + 用户导入。
+ * 管理 JSON 规则书源：用户导入或私有聚合插件导入。
  * 持久化到 localStorage。
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { NovelSourceRule } from '../adapters/rule-types'
-import { builtInRules } from '../adapters/rules'
-
-/** 构建期开关：VITE_DEFAULT_SOURCES=false 时内置规则不注入（App 空壳，由聚合插件导入）。 */
-const BUILTIN_RULES: NovelSourceRule[] = __INCLUDE_DEFAULT_SOURCES__ ? builtInRules : []
 
 export const useNovelSourceStore = defineStore('novel-source', () => {
   /** 用户自定义规则（持久化） */
@@ -24,11 +20,8 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
     currentSourceKey.value = key
   }
 
-  /** 所有规则 = 内置 + 用户自定义 */
-  const allRules = computed<NovelSourceRule[]>(() => [
-    ...BUILTIN_RULES,
-    ...customRules.value,
-  ])
+  /** 所有规则 = 已导入的自定义规则（聚合插件导入后也落在这里） */
+  const allRules = computed<NovelSourceRule[]>(() => [...customRules.value])
 
   /** 规则总数 */
   const ruleCount = computed(() => allRules.value.length)
@@ -48,7 +41,6 @@ export const useNovelSourceStore = defineStore('novel-source', () => {
     let written = 0
     for (const rule of rules) {
       if (!rule.name || !rule.origin) continue
-      if (BUILTIN_RULES.some(r => r.origin === rule.origin)) continue
       const incomingAt = rule.updatedAt || Date.now()
       const idx = customRules.value.findIndex(r => r.origin === rule.origin)
       if (idx > -1) {

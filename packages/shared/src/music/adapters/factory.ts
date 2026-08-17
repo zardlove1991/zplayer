@@ -11,7 +11,7 @@ import { useMusicPluginStore } from '../pluginEngine/pluginStore'
 
 const adapters: Map<string, IMusicAdapter> = new Map()
 let initialized = false
-/** 当前已注册的内置硬编码适配器 key（按 enabledBuiltinKeys / __INCLUDE_DEFAULT_SOURCES__ 同步）。 */
+/** 当前已注册的内置硬编码适配器 key（按 enabledBuiltinKeys 同步）。 */
 const _builtinKeys = new Set<string>()
 
 function register(adapter: IMusicAdapter) {
@@ -38,8 +38,7 @@ function createBuiltinAdapter(key: string): IMusicAdapter | null {
 
 /**
  * 按启用状态同步注册/注销内置硬编码音乐适配器：
- * - __INCLUDE_DEFAULT_SOURCES__=true（H5 开发 / 桌面默认源）：全部注册
- * - 空壳模式（默认 false）：按 pluginStore.enabledBuiltinKeys（聚合插件 musicBuiltins 写入）注册
+ * 按 pluginStore.enabledBuiltinKeys（私有聚合插件 musicBuiltins 写入）注册
  * 每次注册表访问时调用，启用/停用即时生效。
  */
 function syncBuiltinAdapters(): void {
@@ -52,9 +51,6 @@ function syncBuiltinAdapters(): void {
     enabledKeys = []
   }
   const enabled = new Set<string>(enabledKeys)
-  if (__INCLUDE_DEFAULT_SOURCES__) {
-    for (const s of BUILTIN_MUSIC_SOURCES) enabled.add(s)
-  }
 
   // 注销已停用（或不再内置）的适配器
   for (const key of _builtinKeys) {
@@ -130,6 +126,23 @@ export function getAllMusicPlatforms(): MusicPlatform[] {
     source: a.source,
     name: a.getDisplayName(),
   }))
+}
+
+export type MusicBrowseCapability
+  = 'getHotPlaylists'
+  | 'getHotSongs'
+  | 'getHotArtists'
+  | 'getTopLists'
+  | 'getPlaylistSongs'
+  | 'getArtistHotSongs'
+
+/** 音乐浏览页选源：优先 netease；未启用时回退到第一个具备目标能力的源。 */
+export function resolveMusicSource(capability: MusicBrowseCapability): string {
+  ensureSources()
+  const sources = Array.from(adapters.keys())
+  if (sources.includes('netease')) return 'netease'
+  return sources.find(source => typeof (adapters.get(source) as any)?.[capability] === 'function')
+    || 'netease'
 }
 
 export async function getHotSongs(source: string, limit = 30, bangId?: number) {

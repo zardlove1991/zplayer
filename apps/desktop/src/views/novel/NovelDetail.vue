@@ -58,7 +58,7 @@ async function load() {
       currentSite.value = data.site
       currentBookId.value = data.bookId
     }
-    // 分页源 (biquge1/fsshu) 详情页只展示第一页章节，完整目录由目录页分页拉取，
+    // 分页源 (sourceA/sourceB) 详情页只展示第一页章节，完整目录由目录页分页拉取，
     // 避免一次性全量返回造成页面卡顿
   }
   catch (e: any) {
@@ -199,7 +199,7 @@ async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
   const controller = new AbortController()
   exportAbort = controller
   exporting.value = true
-  // 分页源（fsshu/biquge22 等）详情页只给首页 ~100 章，先补齐完整目录再导出
+  // 分页源（sourceB/sourceC 等）详情页只给首页 ~100 章，先补齐完整目录再导出
   let chapters = b.chapters
   let loadingMsg: ReturnType<typeof message.loading> | null = null
   let lastProgressAt = 0

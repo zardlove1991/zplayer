@@ -2,11 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { convertSoNovelRule, parseImportRules, isSoNovelRule, type SoNovelRule } from './so-novel-converter'
 
 // 样例取自 so-novel bundle/rules/main.json（freeok/so-novel）
-const ranwen8: SoNovelRule = {
-  url: 'https://www.ranwen8.cc/',
-  name: '燃文小说网',
+const sourcePost: SoNovelRule = {
+  url: 'https://novel-post.test/',
+  name: 'POST 测试书源',
   search: {
-    url: 'https://www.ranwen8.cc/search.html',
+    url: 'https://novel-post.test/search.html',
     method: 'post',
     data: '{submit: 搜索, s: %s}',
     result: 'body > div.padding > div > table > tbody > tr',
@@ -15,13 +15,13 @@ const ranwen8: SoNovelRule = {
     latestChapter: 'td:nth-child(2) > a',
   },
   book: {
-    url: 'https://www.ranwen8.cc/book/(.*?)/',
+    url: 'https://novel-post.test/book/(.*?)/',
     bookName: 'meta[property="og:title"]',
     author: '#info > h1 > small > a',
-    coverUrl: 'meta[property="og:image"]@js:r=\'https://www.ranwen8.cc\'+r',
+    coverUrl: 'meta[property="og:image"]@js:r=\'https://novel-post.test\'+r',
   },
   toc: {
-    url: 'https://www.ranwen8.cc/book/%s/index_1.html',
+    url: 'https://novel-post.test/book/%s/index_1.html',
     item: 'body > div:nth-child(4) > div > ul > li > a',
     nextPage: 'body > div:nth-child(4) > div > div > select > option',
   },
@@ -34,11 +34,11 @@ const ranwen8: SoNovelRule = {
   },
 }
 
-const shuhaige: SoNovelRule = {
-  url: 'https://www.shuhaige.net/',
-  name: '书海阁小说网',
+const sourceOg: SoNovelRule = {
+  url: 'https://novel-og.test/',
+  name: 'OG 测试书源',
   search: {
-    url: 'https://www.shuhaige.net/search.html',
+    url: 'https://novel-og.test/search.html',
     method: 'post',
     data: '{searchkey: %s, searchtype: all}',
     cookies: "waf_sc=''; HMACCOUNT=''",
@@ -58,29 +58,29 @@ const shuhaige: SoNovelRule = {
   },
 }
 
-const yeudusk: SoNovelRule = {
-  url: 'http://www.yeudusk.com/',
-  name: '阅读库',
+const sourceGet: SoNovelRule = {
+  url: 'http://novel-get.test/',
+  name: 'GET 测试书源',
   search: {
-    url: 'http://www.yeudusk.com/modules/article/search.php?q=%s',
+    url: 'http://novel-get.test/modules/article/search.php?q=%s',
     method: 'get',
     result: '#jieqi_page_contents > div > div:nth-child(2)',
     bookName: 'div:nth-child(1) > span > a',
     author: 'div:nth-child(2) > span:nth-child(2)',
   },
-  book: { url: 'http://www.yeudusk.com/book/(.*?)/' },
+  book: { url: 'http://novel-get.test/book/(.*?)/' },
   toc: {
-    url: 'http://www.yeudusk.com/html/0/%s/',
+    url: 'http://novel-get.test/html/0/%s/',
     item: 'ul > li > a',
   },
   chapter: { title: '#cont > h1', content: '#clickeye_content', paragraphTag: '<br>+' },
 }
 
 describe('convertSoNovelRule', () => {
-  it('POST 搜索 + cookies + 目录模板 + qsbs 正文（燃文小说网）', () => {
-    const r = convertSoNovelRule(ranwen8)
-    expect(r.name).toBe('燃文小说网')
-    expect(r.origin).toBe('https://www.ranwen8.cc')
+  it('POST 搜索 + cookies + 目录模板 + qsbs 正文（POST 测试书源）', () => {
+    const r = convertSoNovelRule(sourcePost)
+    expect(r.name).toBe('POST 测试书源')
+    expect(r.origin).toBe('https://novel-post.test')
 
     expect(r.search?.pathname).toBe('/search.html')
     expect(r.search?.method).toBe('post')
@@ -89,8 +89,8 @@ describe('convertSoNovelRule', () => {
     expect(r.search?.rules.infomation.bookName.selector).toBe('td:nth-child(1) > a')
     expect(r.search?.rules.infomation.pathname.selector).toBe('td:nth-child(1) > a')
 
-    expect(r.catalogs?.idRegex).toBe('https://www.ranwen8.cc/book/(.*?)/')
-    expect(r.catalogs?.urlTemplate).toBe('https://www.ranwen8.cc/book/%s/index_1.html')
+    expect(r.catalogs?.idRegex).toBe('https://novel-post.test/book/(.*?)/')
+    expect(r.catalogs?.urlTemplate).toBe('https://novel-post.test/book/%s/index_1.html')
     expect(r.catalogs?.rules.pagination?.selector).toBe('body > div:nth-child(4) > div > div > select > option')
     // book.bookName 非标准 OG title，规则优先；作者走规则；其余回退 OG meta
     expect(r.catalogs?.rules.infomation.bookName?.selector).toBe('meta[property="og:title"]')
@@ -107,8 +107,8 @@ describe('convertSoNovelRule', () => {
     expect(r.content?.handler?.decodeQsbsBase64).toBe(true)
   })
 
-  it('OG meta 兜底 + paragraphTagClosed + filterTag（书海阁小说网）', () => {
-    const r = convertSoNovelRule(shuhaige)
+  it('OG meta 兜底 + paragraphTagClosed + filterTag（OG 测试书源）', () => {
+    const r = convertSoNovelRule(sourceOg)
     expect(r.search?.cookies).toBe("waf_sc=''; HMACCOUNT=''")
     expect(r.search?.query).toEqual({ searchkey: { type: 'query' }, searchtype: 'all' })
 
@@ -125,23 +125,23 @@ describe('convertSoNovelRule', () => {
     expect(r.content?.handler?.decodeQsbsBase64).toBeUndefined()
   })
 
-  it('GET 搜索把 URL 查询参数转 query（阅读库）', () => {
-    const r = convertSoNovelRule(yeudusk)
+  it('GET 搜索把 URL 查询参数转 query（GET 测试书源）', () => {
+    const r = convertSoNovelRule(sourceGet)
     expect(r.search?.method).toBe('get')
     expect(r.search?.pathname).toBe('/modules/article/search.php')
     expect(r.search?.query).toEqual({ q: { type: 'query' } })
-    expect(r.catalogs?.urlTemplate).toBe('http://www.yeudusk.com/html/0/%s/')
+    expect(r.catalogs?.urlTemplate).toBe('http://novel-get.test/html/0/%s/')
   })
 
   it('img 选择器封面缺 @src 时自动取 src 属性', () => {
-    const ujxsw: SoNovelRule = {
-      url: 'http://www.ujxsw.org/',
-      name: '悠久小说网',
-      book: { url: 'http://www.ujxsw.org/book/(.*?)/', coverUrl: '#bookimg > a > img' },
-      toc: { url: 'http://www.ujxsw.org/read/%s/', item: '#readerlist > ul > li > a' },
+    const sourceImage: SoNovelRule = {
+      url: 'http://novel-image.test/',
+      name: '图片测试书源网',
+      book: { url: 'http://novel-image.test/book/(.*?)/', coverUrl: '#bookimg > a > img' },
+      toc: { url: 'http://novel-image.test/read/%s/', item: '#readerlist > ul > li > a' },
       chapter: { content: '#mlfy_main_text > div.read-content > p' },
     }
-    const r = convertSoNovelRule(ujxsw)
+    const r = convertSoNovelRule(sourceImage)
     expect(r.catalogs?.rules.infomation.image).toMatchObject({ selector: '#bookimg > a > img', type: 'element', attr: 'src' })
   })
 
@@ -175,10 +175,10 @@ describe('parseImportRules', () => {
 
   it('auto-converts raw so-novel rules', () => {
     const rules = parseImportRules(JSON.stringify({
-      url: 'https://www.shuhaige.net/',
-      name: 'shuhaige',
+      url: 'https://novel-og.test/',
+      name: 'sourceOg',
       search: {
-        url: 'https://www.shuhaige.net/search.html',
+        url: 'https://novel-og.test/search.html',
         method: 'post',
         data: '{searchkey: %s, searchtype: all}',
         result: '#sitembox > dl',
@@ -190,8 +190,8 @@ describe('parseImportRules', () => {
       chapter: { title: '.bookname > h1', content: '#content' },
     }))
     expect(rules).toHaveLength(1)
-    expect(rules[0].name).toBe('shuhaige')
-    expect(rules[0].origin).toBe('https://www.shuhaige.net')
+    expect(rules[0].name).toBe('sourceOg')
+    expect(rules[0].origin).toBe('https://novel-og.test')
     expect(rules[0].search?.method).toBe('post')
     expect(rules[0].catalogs).toBeDefined()
     expect(rules[0].content).toBeDefined()

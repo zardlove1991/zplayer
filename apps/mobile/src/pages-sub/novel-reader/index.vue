@@ -180,7 +180,7 @@ async function loadSources() {
     const title = book.value?.title || ''
     const author = book.value?.author || ''
     // 复用排行榜的跨源解析：每个源先按"书名+作者"整串搜，落空再降级为纯书名搜
-    // （笔趣阁系站点按 "书名 作者" 整串搜基本返回空，旧实现只搜整串所以几乎拿不到结果）。
+    // （同质规则站站点按 "书名 作者" 整串搜基本返回空，旧实现只搜整串所以几乎拿不到结果）。
     // 结果带 7 天 localStorage 缓存 + 打分排序。
     const sources = await resolveBookSources(title, author, uniResolveCache())
     sourceResults.value = sources.length

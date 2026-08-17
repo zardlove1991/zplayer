@@ -1,21 +1,17 @@
 /**
  * 规则漫画源 Store
  *
- * 管理 JSON 规则漫画源：内置 + 用户导入（与 novel-source 对齐）。
+ * 管理 JSON 规则漫画源：用户导入或私有聚合插件导入（与 novel-source 对齐）。
  * 持久化到 localStorage；自定义规则由 comic factory 的 syncCustomRuleAdapters()
  * 在每次注册表访问时同步注册/注销，对增删无需重启。
  *
  * 另管理「内置硬编码漫画适配器开关」（copymanga / rela 镜像，非 JSON 规则）：
- * 空壳模式（__INCLUDE_DEFAULT_SOURCES__=false）下由聚合插件 comicBuiltins 写入
+ * 由私有聚合插件 comicBuiltins 写入
  * enabledBuiltinKeys，factory 按 key 注册对应适配器。
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { ComicSourceRule } from '../adapters/rule-types'
-import { builtInRules } from '../adapters/rules'
-
-/** 构建期开关：VITE_DEFAULT_SOURCES=false 时内置规则不注入（App 空壳，由聚合插件导入）。 */
-const BUILTIN_RULES: ComicSourceRule[] = __INCLUDE_DEFAULT_SOURCES__ ? builtInRules : []
 
 export const useComicSourceStore = defineStore('comic-source', () => {
   /** 用户自定义规则（持久化） */
@@ -24,11 +20,8 @@ export const useComicSourceStore = defineStore('comic-source', () => {
   /** 用户启用的内置硬编码漫画适配器 key（copymanga / rela1~3，持久化） */
   const enabledBuiltinKeys = ref<string[]>([])
 
-  /** 所有规则 = 内置 + 用户自定义 */
-  const allRules = computed<ComicSourceRule[]>(() => [
-    ...BUILTIN_RULES,
-    ...customRules.value,
-  ])
+  /** 所有规则 = 已导入的自定义规则（聚合插件导入后也落在这里） */
+  const allRules = computed<ComicSourceRule[]>(() => [...customRules.value])
 
   /** 规则总数 */
   const ruleCount = computed(() => allRules.value.length)
@@ -46,7 +39,6 @@ export const useComicSourceStore = defineStore('comic-source', () => {
     let written = 0
     for (const rule of rules) {
       if (!rule.name || !rule.origin) continue
-      if (BUILTIN_RULES.some(r => r.origin === rule.origin)) continue
       const incomingAt = rule.updatedAt || Date.now()
       const idx = customRules.value.findIndex(r => r.origin === rule.origin)
       if (idx > -1) {

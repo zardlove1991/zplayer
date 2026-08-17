@@ -2,14 +2,14 @@
 
 > 状态：已实现 · 2026-08-05
 > 关联代码：`packages/shared/src/novel/composables/useNovel.ts`、`packages/shared/src/novel/adapters/factory.ts`、`apps/desktop/src/views/novel/NovelDetail.vue`、`apps/mobile/src/pages-sub/novel-detail/index.vue`
-> 关联适配器：`biquge1.ts`（主）、`zdzn.ts`（备用，无搜索）、`fsshu.ts`（备用，有搜索）
-> 前置：biquge345 已挂（Cloudflare CDN IP 被 GFW 间歇封锁 + 国内 DNS 污染），改用 biquge1.com 作为主源；本 spec 解决"主源挂了怎么办"
+> 关联适配器：`sourceA.ts`（主）、`sourceE.ts`（备用，无搜索）、`sourceB.ts`（备用，有搜索）
+> 前置：sourceF 已挂（Cloudflare CDN IP 被 GFW 间歇封锁 + 国内 DNS 污染），改用 sourceA.test 作为主源；本 spec 解决"主源挂了怎么办"
 
 ## 1. 背景与目标
 
-笔趣阁系站点同质但 **bookId 跨源不通用**（同一本《斗破苍穹》在 biquge1 是 `/43/43715/`，在 zdzn 是 `/15/15707/`，在 fsshu 是 `/biquge/275/`）。一旦某源挂掉，用户书架/历史里该源的记录就会变成"点不开"的死链。
+同质规则站点内容相似，但 **bookId 跨源不通用**（同一本《斗破苍穹》在 sourceA 是 `/43/43715/`，在 sourceE 是 `/15/15707/`，在 sourceB 是 `/规则站/275/`）。一旦某源挂掉，用户书架/历史里该源的记录就会变成"点不开"的死链。
 
-**目标**：用户从书架/历史/榜单打开书时，原源失败自动换其他笔趣阁系源；所有源都失败时给用户兜底入口（手动搜）。
+**目标**：用户从书架/历史/榜单打开书时，原源失败自动换其他同质规则站源；所有源都失败时给用户兜底入口（手动搜）。
 
 **非目标**：
 - 章节级换源（章节 ID 跨源完全不通用，标题匹配不可靠，YAGNI）
@@ -29,12 +29,12 @@
 | Q5 | 失败检测 | try-catch 任何 throw → fallback | 不加 `isHealthyHtml`（YAGNI；以后撞 Cloudflare JS 挑战再加） |
 | Q6 | API 形状 | 新增独立 `lookupBook(site, bookId, hint)`；旧 `getNovelBookDetail` 不动 | 解耦；所有"详情页 onMounted" 走 lookupBook；旧函数留给阅读器内"用户主动换源"等不需要 fallback 的场景 |
 | Q7 | store 一致性 | store 不动，仍存原 `site:bookId`；章节用 `resolvedSite` 抓；**书架按钮、历史标记等 store 比对场景一律读 `route.query.site` / `route.query.bookId`（原值），不读组件 ref `site.value` / `bookId.value`** | 改动最小；store 迁移复杂；mobile 端 `uni.redirectTo` 副作用大（页面刷新丢上下文） |
-| Q8a | fallback 并发 | 并行 `Promise.allSettled`，谁先命中用谁 | 笔趣阁搜索 1 次请求开销小；并行快 |
+| Q8a | fallback 并发 | 并行 `Promise.allSettled`，谁先命中用谁 | 规则站搜索 1 次请求开销小；并行快 |
 | Q8b | 原 site 超时 | 保留 adapter 默认 15s | DNS/reset 类失败立即抛；hang 住少见；YAGNI |
 | Q8c | 原 site 重试 | 不重试 | adapter 内 `withRetry` 已处理；fallback 是另一层 |
 | Q9 | 章节进度迁移 | `chapterIndex` 直接套到新源章节列表；越界跳到**最后一章**，不提示 | 盗版同质内容章节顺序高度一致；越界罕见；不加 toast（避免打扰） |
 | Q10 | 换源提示 | 自动 fallback 时 `message.info("原源 X 不可用，已从 Y 打开")`；用户主动换源不 toast；全失败弹"尝试其他源"按钮 | info 不打扰；区分自动/主动避免啰嗦 |
-| Q11 | 验证 | 单元测试（mock adapter，覆盖 7 分支）+ 手动验收（改 hosts 模拟 biquge1 挂） | 集成测试依赖网络太脆 |
+| Q11 | 验证 | 单元测试（mock adapter，覆盖 7 分支）+ 手动验收（改 hosts 模拟 sourceA 挂） | 集成测试依赖网络太脆 |
 | Q12 | 短路缓存 | 不缓存，每次 lookupBook 都先试原 site | 请求快、失败也快；用户场景低频；TTL/并发更新复杂度高 |
 
 ## 3. API 设计
@@ -168,7 +168,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
 
 ### 4.3 章节阅读时的 site/bookId 同步（**关键**）
 
-换源后 `book.site / book.bookId` 是**新源**的，但组件 ref `site.value / bookId.value` 还是 URL query 来的**原值**。直接调 `getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)` 会用错 adapter（biquge1 adapter 处理 fsshu URL）。
+换源后 `book.site / book.bookId` 是**新源**的，但组件 ref `site.value / bookId.value` 还是 URL query 来的**原值**。直接调 `getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)` 会用错 adapter（sourceA adapter 处理 sourceB URL）。
 
 **修复**：`lookupBook` 返回后立即同步组件 ref：
 
@@ -254,7 +254,7 @@ if (switched) {
 
 这比 spec Q3 原来计划的纯 `novelMergeKey` 严格相等更鲁棒（能匹配作者名略有差异的同书），且零额外代码。
 
-**现状提示**：当前 search-capable adapter 只有 `biquge1`（主）+ `fsshu`（唯一 fallback）。`zdzn` 是 `search: false` 不参与 fallback。所以**当前 fallback 池实际只有 1 个源**，Q8a 的"并行"在单 fallback 池下无差别。`Promise.allSettled` 的"先到先用"语义要等未来扩充多 search-capable 源才真正生效。
+**现状提示**：当前 search-capable adapter 只有 `sourceA`（主）+ `sourceB`（唯一 fallback）。`sourceE` 是 `search: false` 不参与 fallback。所以**当前 fallback 池实际只有 1 个源**，Q8a 的"并行"在单 fallback 池下无差别。`Promise.allSettled` 的"先到先用"语义要等未来扩充多 search-capable 源才真正生效。
 
 **Desktop 快乐路径优化**：原 site 成功时优先查 `novel-book-cache`（30min TTL），miss 再调 adapter，避免详情页 ↔ 目录 ↔ 阅读器频繁切换时重复请求。
 
@@ -346,9 +346,9 @@ export async function lookupBook(
 
 | 层 | mobile | desktop |
 |---|---|---|
-| adapter（biquge1/zdzn/fsshu） | shared ✓ | shared ✓ |
+| adapter（sourceA/sourceE/sourceB） | shared ✓ | shared ✓ |
 | composable（lookupBook） | shared ✓ | shared ✓ |
-| 网络层 | vite `/__proxy/` 通用转发 | IPC `zplayer:fetch`（白名单已含 biquge1.com / zdzn.net / fsshu.net） |
+| 网络层 | vite `/__proxy/` 通用转发 | IPC `zplayer:fetch`（白名单已含 sourceA.test / sourceE.test / sourceB.test） |
 
 fallback 改动**只在 composable 层**，双端零差异。
 
@@ -384,10 +384,10 @@ mock 要点：
 
 桌面端 + 移动端各跑一遍：
 
-1. **正常路径**：biquge1 健康时打开书架书 → 不 toast，章节正常读
-2. **fallback 触发**：改 hosts 把 `www.biquge1.com` 指到 `127.0.0.1` → 重启 app → 打开同一本书 → toast"原源 biquge1 不可用，已从 fsshu 打开" → 章节正常读
+1. **正常路径**：sourceA 健康时打开书架书 → 不 toast，章节正常读
+2. **fallback 触发**：改 hosts 把 `www.sourceA.test` 指到 `127.0.0.1` → 重启 app → 打开同一本书 → toast"原源 sourceA 不可用，已从 sourceB 打开" → 章节正常读
 3. **章节进度迁移**：步骤 2 验证 chapterIndex 跨源后仍跳到对应章节（盗版同质内容章节顺序应一致）
-4. **全失败兜底**：步骤 2 同时把 fsshu 也指到 127.0.0.1 → 打开书 → 显示"《XXX》在其他源搜索"按钮 → 点击跳搜索页
+4. **全失败兜底**：步骤 2 同时把 sourceB 也指到 127.0.0.1 → 打开书 → 显示"《XXX》在其他源搜索"按钮 → 点击跳搜索页
 5. **原 site 恢复**：还原 hosts → 重启 → 打开同一本书 → 不 toast（用原 site）
 
 ## 7. 范围外（YAGNI 标记）
@@ -411,7 +411,7 @@ mock 要点：
 | **`migrateRecord` 实现错误 → 用户换源后历史丢失或重复** | §3.2 定好契约：删旧 → upsert 新，合并 chapterProgressMap；单元测试覆盖 |
 | `novelMergeKey` 归一化不够（特殊符号书名匹配失败） | 已改用 `resolveBookSources` 的 `pickBestMatch`（4 级优先级，比纯严格相等更鲁棒）；单元测试覆盖 `[玄幻]` 前缀、《》包裹、全角空格等场景 |
 | `pickBestMatch` 模糊匹配选错书（同名不同作者） | `resolveBookSources` 第 1 优先级是"标题+作者都精确匹配"，只有 fallback 到第 3-4 级才放松作者约束；且只取第 1 候选 + 用户可手动换源 |
-| fallback adapter 都不可用（笔趣阁系全挂） | 全失败兜底跳搜索页（Q10 C） |
+| fallback adapter 都不可用（同质规则站全挂） | 全失败兜底跳搜索页（Q10 C） |
 | chapterIndex 跨源对应错位（章节顺序差异） | 不修复（Q9 接受）；用户可手动从目录重选 |
 | 原 site 偶发抖动误判挂了 | 不缓存（Q12）；下次 lookupBook 仍会试原 site，自然恢复 |
 | 用户书架同一本书出现两条记录（原 + 新） | 不动 store（Q7）；书架按钮用 URL 原 key 比对，不会出现"已加入/未加入"混淆 |
@@ -419,7 +419,7 @@ mock 要点：
 
 ## 9. 后续可能演进
 
-- 笔趣阁系候选源扩充（更多镜像），按 PRIORITY 字典排序 fallback 顺序
+- 同质规则站候选源扩充（更多镜像），按 PRIORITY 字典排序 fallback 顺序
 - 章节标题辅助匹配（chapterTitle + chapterIndex 双重校验，提升迁移精度）
 - "原 source 历史 unhealthy 时长"统计（用户感知哪个源最不稳）
 - 跨设备书架同步（lookupBook + hint 是天然 cloud-ready 接口）

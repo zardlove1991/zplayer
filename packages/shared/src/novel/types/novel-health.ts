@@ -11,7 +11,7 @@ export type NovelCapabilityStatus = 'ok' | 'fail'
  *   - search: 搜索功能是否正常（仅声明了 search 的源才测）
  */
 export interface NovelSourceHealth {
-  /** 适配器 key（如 biquge1、fsshu） */
+  /** 适配器 key（如 sourceA、sourceB） */
   siteId: string
   /** 展示名 */
   siteName: string

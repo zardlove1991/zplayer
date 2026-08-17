@@ -5,6 +5,7 @@ import { PlayOutline, MusicalNotesOutline } from '@vicons/ionicons5'
 import { RouterLink } from 'vue-router'
 import {
   getHotPlaylists, getHotSongs, getHotArtists, getMusicAdapter, getTopLists,
+  resolveMusicSource,
   useMusicFavoriteStore,
   type MusicSong, type MusicPlaylist, type MusicArtist,
 } from '@zplayer/shared/music'
@@ -60,7 +61,7 @@ async function loadArtistCategory(cat: ArtistCategory) {
   state.loading = true
   try {
     const categoryCode = cat === 'all' ? undefined : Number(cat)
-    const result = await getHotArtists('netease', ARTIST_PAGE_SIZE, categoryCode, 0)
+    const result = await getHotArtists(resolveMusicSource('getHotArtists'), ARTIST_PAGE_SIZE, categoryCode, 0)
     state.artists = result
     state.page = 0
     state.loaded = true
@@ -85,7 +86,7 @@ async function loadMoreArtists() {
   let ok = false
   try {
     const nextOffset = (state.page + 1) * ARTIST_PAGE_SIZE
-    const newArtists = await getHotArtists('netease', ARTIST_PAGE_SIZE, Number(cat), nextOffset)
+    const newArtists = await getHotArtists(resolveMusicSource('getHotArtists'), ARTIST_PAGE_SIZE, Number(cat), nextOffset)
     state.artists.push(...newArtists)
     state.page++
     if (newArtists.length < ARTIST_PAGE_SIZE) state.hasMore = false
@@ -122,7 +123,7 @@ function isArtistSentinelVisible(): boolean {
 async function loadPlaylists() {
   if (playlists.value.length) return
   loadingPlaylists.value = true
-  try { playlists.value = await getHotPlaylists(undefined, 20) }
+  try { playlists.value = await getHotPlaylists(resolveMusicSource('getHotPlaylists'), 20) }
   catch { playlists.value = [] }
   finally { loadingPlaylists.value = false }
 }
@@ -130,7 +131,7 @@ async function loadPlaylists() {
 async function loadTopCharts() {
   if (topCharts.value.length) return
   loadingCharts.value = true
-  try { topCharts.value = await getTopLists('netease') }
+  try { topCharts.value = await getTopLists(resolveMusicSource('getTopLists')) }
   catch { topCharts.value = [] }
   finally { loadingCharts.value = false }
 }

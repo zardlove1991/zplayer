@@ -2,7 +2,7 @@
 
 ## 背景
 
-`migu_video` 直播流实际地址 `http://hlszymgsplive.miguvideo.com:8080` 是明文 HTTP。
+`migu_video` 风格直播源的示例地址 `http://cdn.example.com:8080` 是明文 HTTP。
 iOS 已通过 `manifest.json` 的 `NSAppTransportSecurity` 单域允许。
 
 Android 默认禁止明文流量（Android 9+ / API 28+ `usesCleartextTraffic="false"`），
@@ -26,7 +26,7 @@ Android 默认禁止明文流量（Android 9+ / API 28+ `usesCleartextTraffic="f
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
   <domain-config cleartextTrafficPermitted="true">
-    <domain includeSubdomains="false">hlszymgsplive.miguvideo.com</domain>
+    <domain includeSubdomains="false">cdn.example.com</domain>
   </domain-config>
 </network-security-config>
 ```

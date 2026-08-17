@@ -2,7 +2,7 @@
  * 规则书源正文处理的纯函数工具（无 DOM 依赖，便于单测）。
  *
  * 语义对齐 so-novel 的 ChapterFilter / ChapterFormatter：
- *   - decodeQsbsBase64: 解码 qsbs.bb('...') base64 脚本（燃文/顶点正文），并剥离包裹的 <script> 块
+ *   - decodeQsbsBase64: 解码 qsbs.bb('...') base64 脚本（特定规则站正文），并剥离包裹的 <script> 块
  *   - applyFilterTxt:   按正则删除正文中的广告/站点尾巴（作用于含标签的原始 HTML）
  *   - normalizeParagraphHtml: 把段落分隔（<br> / 闭合标签 / paragraphTag）归一化为 \n
  */
@@ -46,10 +46,10 @@ export function base64DecodeUtf8(input: string): string {
 }
 
 /**
- * 解码燃文/顶点等站点的 qsbs base64 正文：
+ * 解码特定规则站等站点的 qsbs base64 正文：
  * `<script>document.writeln(qsbs.bb('...'))</script>` → 解码后的 HTML 文本。
  *
- * 与 so-novel 的 ranwen8/wxsy 规则一致：整个「仅含 writeln 调用」的 <script> 块被
+ * 与 so-novel 的 sourcePost/sourceScript 规则一致：整个「仅含 writeln 调用」的 <script> 块被
  * 替换为解码内容；其余 <script> 块（qsbs 定义等 JS）直接剥离 —— node-html-parser 的
  * textContent 会把 script 内容当作文本返回，必须清掉，否则解码器 JS 会混入正文。
  */

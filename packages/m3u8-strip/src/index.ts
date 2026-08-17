@@ -24,11 +24,10 @@
 // 纯 URI 重写 (向后兼容)。
 //
 // 历史:
-//   feifei / ffzy: feifei-kan.com / feifei-video.com / feifei-cdn.com / vod.feifei-xxx.com
-//   / ffzy-plays.com / ffzy-online2.com ... —— 广告注入器时长组合 4.87/3.33/6.37/1.73/3.33。
-//   量子资源系列 (cdnlz / lz-cdn / ...): v.cdnlz22.com / vip1.lz-cdn1.com 等多个
-//   域, 共享同一个参数化广告注入器 (实测两个域: v.cdnlz22.com 的 URL 编号脱离主序列
-//   30654286..., vip1.lz-cdn1.com 编号连续 aef2af8bab8000XXX, 算法统一靠"≥5 段连续
+//   feifei / ffzy: 多个同族投放域 —— 广告注入器时长组合 4.87/3.33/6.37/1.73/3.33。
+//   量子资源系列 (cdnlz / lz-cdn / ...): 多个同族投放域, 共享同一个参数化广告注入器
+//   (实测两类 URL 编号形态: 一类脱离主序列 30654286..., 一类连续 aef2af8bab8000XXX,
+//   算法统一靠"≥5 段连续
 //   4.000s + 后紧邻 ≤4s transition"判定, 见 AD_PATTERNS[1])。
 //
 // 子串策略: 用 `cdnlz` (匹配 cdnlz22 / cdnlzXX) 和 `lz-cdn` (匹配 lz-cdn1 / lz-cdn2
@@ -85,26 +84,26 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   // 广告注入器时长模式 (按广告注入器特征逐个枚举, 时长组合是唯一可靠特征)。
   //
   // AD_PATTERNS[0]: feifei / ffzy (共享一个注入器) —— 广告块 ~20s, 前三段签名
-  //   4.87/3.33/6.37 跨多个 ffzy 域稳定 (feifei-kan.com / ffzy-play9.com ...);
-  //   第四/五段时长会漂移 —— 早期实测 1.73/3.33, 同一 vip.ffzy-play9.com 的另一剧实测
+  //   4.87/3.33/6.37 跨多个 ffzy 域稳定;
+  //   第四/五段时长会漂移 —— 早期实测 1.73/3.33, 同族的另一剧实测
   //   2.10/2.97 (2026-08-01). 故只用前三段做"是否广告"判定, 实际 strip 的块长度由
   //   blockLen (5) 单独给, 与 ffzy "~5 段一个 DISC 段" 的分段粒度一致。
   //   ffzy 的 DISCONTINUITY 是均匀分段标记, 不是成对包夹广告; 广告可能跨多个 DISC
   //   (注入器在广告中间插 DISC 分段)。DISC 配对会误删正常 segment, 必须按时长模式精确匹配。
   //
   // AD_PATTERNS[1]: ffzy-online6 系 4 段广告块 (DISC 成对包夹, ~17.4s) —— 实测
-  //   super.ffzy-online6.com (2026-08-02): 整文件 9 个 DISC, 只有两个 4 段小 run
+  //   online6 形态样本 (2026-08-02): 整文件 9 个 DISC, 只有两个 4 段小 run
   //   (seg#419-422 与 seg#1428-1431) 是广告, 时长序列完全相同 6.96/3.76/2.80/3.84,
   //   内容段全部围绕 ~4.17s 主时长。签名 6.96/3.76/2.80 在全文件只命中这两个位置
   //   (1842 段 0 误报)。跟 ffzy[0] 一样只用前 3 段签名 + blockLen=4 strip 整块,
   //   尾部段漂移不影响命中。
   //
   // 量子资源 (AD_CDN_RE 里 cdnlz / lz-cdn, 参数化广告注入器): 硬编码长度不可靠 ——
-  //   v.cdnlz22.com 实测 6 段, vip1.lz-cdn1.com 实测 5/6/7/8/14/17/50 段都出现。
+  //   同族样本实测 6 段和 5/6/7/8/14/17/50 段都出现。
   //   改用"run-length 检测 + transition 段吞尾" (见主循环后 detectQuantumAdBlocks):
   //   找连续 ≥ 5 段精确 4.000s, 若其后紧邻 ≤ 4.000s 的 transition 段 → 整个 run +
   //   transition 都是广告。特征: 时长固定 4.000s; run 后必有 1 段 ≤ 4.000s transition;
-  //   URL 编号是否连续不能作为判据 (v.cdnlz22.com 脱离主序列 / vip1.lz-cdn1.com 连续),
+  //   URL 编号是否连续不能作为判据 (两类同族样本分别为脱离主序列 / 连续),
   //   必须纯靠时长。正常段连续 4.000s run 实测最长 4, 不会触发 ≥ 5 阈值。
   const AD_PATTERNS: { pattern: number[], tolerance: number, blockLen: number }[] = [
     // 匹配只用前 3 段时长签名 (4.87/3.33/6.37), 实际 strip 整块 blockLen=5 段
@@ -393,8 +392,45 @@ function stripAdsByPrefix(
 const STRIP_MISS_KEY = '__m3u8_strip_miss_log__'
 const STRIP_MISS_MAX = 20
 
+interface StripMissStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+interface SyncStorage {
+  getStorageSync(key: string): unknown
+  setStorageSync(key: string, value: unknown): void
+  removeStorageSync(key: string): void
+}
+
+function toStripMissStorage(storage: SyncStorage): StripMissStorage {
+  return {
+    getItem: key => {
+      const value = storage.getStorageSync(key)
+      return typeof value === 'string' ? value : null
+    },
+    setItem: (key, value) => storage.setStorageSync(key, value),
+    removeItem: key => storage.removeStorageSync(key),
+  }
+}
+
+function getStripMissStorage(): StripMissStorage | null {
+  const globalScope = globalThis as typeof globalThis & {
+    __M3U8_STRIP_STORAGE__?: StripMissStorage
+    uni?: SyncStorage
+    localStorage?: StripMissStorage
+  }
+  return globalScope.__M3U8_STRIP_STORAGE__
+    || (globalScope.uni ? toStripMissStorage(globalScope.uni) : null)
+    || globalScope.localStorage
+    || null
+}
+
 function recordStripMiss(baseUrl: string, hostname: string, extinfDurs: number[]): void {
   try {
+    const storage = getStripMissStorage()
+    if (!storage) return
     const entry = {
       t: Date.now(),
       baseUrl: baseUrl.slice(0, 256),
@@ -402,17 +438,24 @@ function recordStripMiss(baseUrl: string, hostname: string, extinfDurs: number[]
       durs: extinfDurs.slice(0, 400), // 上限防超长 m3u8 撑爆 storage
     }
     let log: any[] = []
+    let rawText: string | null = null
     try {
-      const raw = uni.getStorageSync(STRIP_MISS_KEY)
-      if (Array.isArray(raw)) log = raw
+      rawText = storage.getItem(STRIP_MISS_KEY)
     }
     catch {
       // 读失败当空 log
     }
+    try {
+      const parsed = JSON.parse(rawText || '[]')
+      if (Array.isArray(parsed)) log = parsed
+    }
+    catch {
+      // JSON 解析失败当空 log
+    }
     log.unshift(entry)
     if (log.length > STRIP_MISS_MAX) log = log.slice(0, STRIP_MISS_MAX)
     try {
-      uni.setStorageSync(STRIP_MISS_KEY, log)
+      storage.setItem(STRIP_MISS_KEY, JSON.stringify(log))
     }
     catch {
       // 写失败 (storage 满 / 权限) 忽略, 留档本就是尽力而为
@@ -428,7 +471,9 @@ function recordStripMiss(baseUrl: string, hostname: string, extinfDurs: number[]
  */
 export function readStripMissLog(): any[] {
   try {
-    const raw = uni.getStorageSync(STRIP_MISS_KEY)
+    const storage = getStripMissStorage()
+    if (!storage) return []
+    const raw = JSON.parse(storage.getItem(STRIP_MISS_KEY) || '[]')
     return Array.isArray(raw) ? raw : []
   }
   catch {
@@ -439,7 +484,7 @@ export function readStripMissLog(): any[] {
 /** 清空现场日志。 */
 export function clearStripMissLog(): void {
   try {
-    uni.removeStorageSync(STRIP_MISS_KEY)
+    getStripMissStorage()?.removeItem(STRIP_MISS_KEY)
   }
   catch {
     // 忽略
@@ -553,9 +598,9 @@ export function resolveRelativeUrl(ref: string, baseUrl: string): string {
   if (typeof URLSearchParams !== 'undefined') {
     const merged = new URLSearchParams(masterQs)
     if (variantQs) {
-      for (const [k, v] of new URLSearchParams(variantQs)) {
+      new URLSearchParams(variantQs).forEach((v, k) => {
         if (!merged.has(k)) merged.set(k, v)
-      }
+      })
     }
     qs = merged.toString()
   }

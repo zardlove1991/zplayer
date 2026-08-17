@@ -288,7 +288,7 @@ export class RuleBasedAdapter implements INovelAdapter {
 
   /**
    * 章内分页懒加载：返回某一页正文 + 本章总页数。
-   * 配置了 subPageUrl/pageCountPattern 的源（如 biquge1 长章拆 base.html / base_N.html）
+   * 配置了 subPageUrl/pageCountPattern 的源（如 sourceA 长章拆 base.html / base_N.html）
    * 按页抓取，阅读器滚到底再拉下一页；未配置的源整章一次返回（totalPages=1）。
    */
   async getChapterPage(chapterUrl: string, page: number): Promise<ChapterPage> {
@@ -571,7 +571,7 @@ export class RuleBasedAdapter implements INovelAdapter {
   private resolveUrl(val: string, subPath?: boolean): string {
     if (!val || !subPath) return val
     if (val.startsWith('http')) return val
-    // 协议相对 URL（//www.fsshu.com/...）：镜像站 OG meta 常出现跨域 URL
+    // 协议相对 URL（//www.sourceB.test/...）：镜像站 OG meta 常出现跨域 URL
     if (val.startsWith('//')) return `https:${val}`
     return `${this.rule.origin}${val.startsWith('/') ? '' : '/'}${val}`
   }
@@ -717,7 +717,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       ? els.map(el => el.innerHTML || '').join('')
       : root.querySelector(wrapContainer.selector)?.innerHTML || ''
 
-    // 2. qsbs base64 解码（燃文/顶点正文）
+    // 2. qsbs base64 解码（特定规则站正文）
     if (raw && (this.rule.content?.handler?.decodeQsbsBase64 || raw.includes('qsbs.bb'))) {
       raw = decodeQsbsBase64(raw)
     }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
-import { AddOutline, RefreshOutline, FolderOpenOutline, TerminalOutline } from '@vicons/ionicons5'
+import { AddOutline, FolderOpenOutline, TerminalOutline } from '@vicons/ionicons5'
 import PageHeader from '../components/PageHeader.vue'
 import { useSiteStore, buildLocalTvboxSites, type Site, type LocalTvboxScript } from '@zplayer/shared/video'
 import { showToast } from '../uni-shim/ui'
@@ -10,9 +10,6 @@ import { scheduleDataSync } from '@/utils/webdav'
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const siteStore = useSiteStore()
-
-/** 构建期开关：false 时 App 为空壳，不内置默认源（资源由聚合插件导入） */
-const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__
 
 // 类型 → 颜色/标签 映射（通道卡视觉）
 const TYPE_META: Record<string, { label: string, color: string }> = {
@@ -31,7 +28,6 @@ const typeMeta = (t: string) => TYPE_META[t] || { label: t, color: 'var(--text-m
 const showAddModal = ref(false)
 const editingId = ref<string | null>(null)
 const adding = ref(false)
-const loadingDefaults = ref(false)
 const showImportModal = ref(false)
 const importText = ref('')
 const importing = ref(false)
@@ -162,19 +158,6 @@ function setCurrent(id: string) {
   siteStore.setCurrentSite(id)
   showToast({ title: '已切换当前源' })
   scheduleDataSync()
-}
-
-async function loadDefaults() {
-  if (!includeDefaultSources) {
-    showToast({ title: '内置源已关闭，请通过「设置 → 聚合插件」导入资源' })
-    return
-  }
-  loadingDefaults.value = true
-  try {
-    const { added, skipped } = siteStore.loadDefaultSites()
-    scheduleDataSync()
-    showToast({ title: added > 0 ? `已导入 ${added} 个默认源` : '所有默认源已存在' })
-  } catch { showToast({ title: '导入失败' }) } finally { loadingDefaults.value = false }
 }
 
 // === 测试连接 ===
@@ -350,10 +333,6 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <template v-if="!embedded">
     <PageHeader kicker="数据通道" title="源管理" description="管理你的 CMS 数据通道">
       <template #side>
-        <button v-if="includeDefaultSources" class="btn-ghost" @click="loadDefaults" :disabled="loadingDefaults">
-          <n-icon :size="15"><RefreshOutline /></n-icon>
-          导入默认
-        </button>
         <button class="btn-ghost" @click="openTvboxModal">
           <n-icon :size="15"><TerminalOutline /></n-icon>
           本地脚本
@@ -389,11 +368,10 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <n-empty v-if="sites.length === 0" description="暂无源，点击上方按钮添加" class="mt-16">
       <template #extra>
         <div class="flex gap-2">
-          <button v-if="includeDefaultSources" class="btn-ghost" @click="loadDefaults">导入默认源</button>
           <button class="btn-primary" @click="openAdd">手动添加</button>
           <button class="btn-ghost" @click="openTvboxModal">本地脚本</button>
         </div>
-        <div v-if="!includeDefaultSources" class="default-hint">内置源已关闭：请通过「设置 → 聚合插件」加载资源</div>
+        <div class="default-hint">请通过「设置 → 聚合插件」加载资源</div>
       </template>
     </n-empty>
 

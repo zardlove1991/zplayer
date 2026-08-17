@@ -34,9 +34,9 @@
 |------|------|
 | `src/adapters/novel/sites/rule-based.ts` | RuleBasedAdapter 类，解释 JSON 规则 |
 | `src/adapters/novel/rules/index.ts` | 内置规则汇总导出 |
-| `src/adapters/novel/rules/biqubao.ts` | 笔趣E 规则 |
-| `src/adapters/novel/rules/dingdian.ts` | 顶点小说规则 |
-| `src/adapters/novel/rules/tangsanshu.ts` | 唐三中文网规则 |
+| `src/adapters/novel/rules/generic-rule-a.ts` | 通用规则 A |
+| `src/adapters/novel/rules/sourceForm.ts` | 通用规则 B |
+| `src/adapters/novel/rules/generic-rule-b.ts` | 通用规则 C |
 | `src/stores/novel-source.ts` | 规则书源 store（持久化，用户导入/导出） |
 
 ### 不改动的文件

@@ -12,6 +12,7 @@ import { useSettingStore, useSiteStore, type Site } from '../video'
 import { useNovelSourceStore } from '../novel'
 import { BUILTIN_COMIC_KEYS, useComicSourceStore } from '../comic'
 import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore, mountPluginSync, sha256 } from '../music'
+import type { IptvImportResult } from '../live'
 import type { WebDAVConfig } from '../core'
 import type { IptvSource } from '../live'
 
@@ -59,8 +60,8 @@ export interface AggregatePluginLoadResult {
 /** 各端 WebDAV 文本下载函数签名（文件不存在返回 null）。 */
 export type WebDAVTextGetter = (config: WebDAVConfig, filename: string) => Promise<string | null>
 
-/** 各端直播源导入回调：写入本端 IPTV store，按 id 去重，返回实际新增数量。 */
-export type AggregateLiveImporter = (sources: IptvSource[]) => number
+/** 各端直播源导入回调：写入本端 IPTV store，返回新增/更新数量。 */
+export type AggregateLiveImporter = (sources: IptvSource[]) => IptvImportResult
 let liveImporter: AggregateLiveImporter | null = null
 /** 注册直播源导入回调（mobile / desktop 各自的 IPTV store），可传 null 注销。 */
 export function setAggregateLiveImporter(fn: AggregateLiveImporter | null) {
@@ -122,11 +123,11 @@ export function parseAggregatePlugin(code: string, path: string): AggregatePlugi
  * 把清单资源分发到各 store（按各自去重规则）：
  * - novel/comic：importRules（按 origin 去重 + LWW 更新，坏条目跳过）
  * - comicBuiltins：内置硬编码漫画适配器开关逐个 enableBuiltinKey（幂等，非法 key 跳过）
- * - video：importSites（按 id 去重，先逐条校验 type）
+ * - video：importSites（按 id upsert，先逐条校验 type）
  * - music：内嵌 MusicFree 插件逐个 installPlugin / replacePlugin（按 hash 去重，
  *   升级原子化：失败保留旧插件；清单不再下发的聚合托管插件自动卸载）
  *   + musicBuiltins 内置音乐适配器开关批量 enableBuiltinKeys
- * - live：经各端 setAggregateLiveImporter 注册的回调写入 IPTV store（按 id 去重）
+ * - live：经各端 setAggregateLiveImporter 注册的回调写入 IPTV store（按 id upsert）
  */
 export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promise<AggregatePluginLoadResult> {
   const novelStore = useNovelSourceStore()
@@ -204,15 +205,17 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   // 内置硬编码漫画适配器开关（copymanga / rela 镜像，按 key 幂等启用）
   let comicBuiltinsAdded = 0
   try {
-    const validComicBuiltinKeys = new Set(BUILTIN_COMIC_KEYS)
+    const allValidComicBuiltinKeys = new Set(BUILTIN_COMIC_KEYS)
+    const manifestComicBuiltinKeys = new Set<string>()
     for (const item of comicBuiltinSources) {
-      if (!item?.key || !validComicBuiltinKeys.has(item.key)) continue
+      if (!item?.key || !allValidComicBuiltinKeys.has(item.key)) continue
+      manifestComicBuiltinKeys.add(item.key)
       if (comicStore.hasBuiltinKey(item.key)) continue
       comicStore.enableBuiltinKey(item.key)
       comicBuiltinsAdded++
     }
-    // 清理历史遗留的非法 key（清单已删除或从未生效）
-    comicStore.pruneBuiltinKeys([...BUILTIN_COMIC_KEYS])
+    // 清单是内置源开关的唯一来源：不再下发的 key 需要撤销，非法 key 自然被过滤。
+    comicStore.pruneBuiltinKeys([...manifestComicBuiltinKeys])
   }
   catch (e) {
     console.warn('[aggregate-plugin] comic builtins enable failed:', e)
@@ -220,29 +223,36 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   result.added.comic = comicRulesAdded + comicBuiltinsAdded
   result.skipped.comic = Math.max(0, comicSources.length + comicBuiltinSources.length - result.added.comic)
 
-  // 视频站点（按 id 去重）
+  // 视频站点（按 id upsert，内容变化时更新镜像 URL / 扩展参数）
   try {
-    const before = siteStore.sites.length
-    siteStore.importSites(validVideoSources)
-    const after = siteStore.sites.length
-    result.added.video = Math.max(0, after - before)
-    result.skipped.video = skippedVideo + Math.max(0, validVideoSources.length - result.added.video)
+    const imported = siteStore.importSites(validVideoSources)
+    result.added.video = imported.added
+    result.skipped.video = skippedVideo + Math.max(
+      0,
+      validVideoSources.length - imported.added - imported.updated,
+    )
   }
   catch (e) {
     console.warn('[aggregate-plugin] video import failed:', e)
   }
 
-  // 直播源（按 id 去重，写入各端 IPTV store）
+  // 直播源（按 id upsert，写入各端 IPTV store）
   try {
+    let importedLive: IptvImportResult | null = null
     if (liveSources.length > 0) {
       if (!liveImporter) {
         console.warn('[aggregate-plugin] live importer 未注册（setAggregateLiveImporter），跳过直播源导入')
+        result.skipped.live += liveSources.length
       }
       else {
-        result.added.live = liveImporter(liveSources)
+        importedLive = liveImporter(liveSources)
+        result.added.live = importedLive.added
       }
     }
-    result.skipped.live = skippedLiveNormalized + Math.max(0, liveSources.length - result.added.live)
+    if (importedLive) {
+      result.skipped.live += Math.max(0, liveSources.length - importedLive.added - importedLive.updated)
+    }
+    result.skipped.live += skippedLiveNormalized
   }
   catch (e) {
     console.warn('[aggregate-plugin] live import failed:', e)
@@ -257,8 +267,8 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
       .filter((key): key is string =>
         typeof key === 'string' && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(key))
     musicBuiltinsAdded = musicStore.enableBuiltinKeys(validMusicBuiltinKeys)
-    // 清理历史遗留的非法 key（清单已删除或从未生效）
-    musicStore.pruneBuiltinKeys([...BUILTIN_MUSIC_SOURCES])
+    // 清单是内置源开关的唯一来源：不再下发的 key 需要撤销，非法 key 自然被过滤。
+    musicStore.pruneBuiltinKeys(validMusicBuiltinKeys)
   }
   catch (e) {
     console.warn('[aggregate-plugin] music builtins enable failed:', e)

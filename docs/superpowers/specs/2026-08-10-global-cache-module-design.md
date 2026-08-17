@@ -190,7 +190,7 @@ export interface CacheMetaBase {
 - 内容获取改为 `getCachedChapter(site, bookId, chapterId)`：
   - 命中（`_meta.json` status=completed 且 `content.txt` 存在）→ 读本地文本返回。
   - 未命中 → `getNovelChapterContent` → 写 `chapters/<id>/_meta.json` + `content.txt` → 返回。
-- 分页源（biquge1 等）：整章由多页拼接后整章写穿；`loadNextChapterPage` 的后续页继续走网络（后续可把分页也落盘）。
+- 分页源（sourceA 等）：整章由多页拼接后整章写穿；`loadNextChapterPage` 的后续页继续走网络（后续可把分页也落盘）。
 
 **书籍详情/目录**：`novel-book-cache.ts` 升级为可选磁盘持久化 `book.json`（内存 30min 优先），「缓存全书」时写入，供离线打开历史书用。
 

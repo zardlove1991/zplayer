@@ -46,8 +46,8 @@ describe('useNovelSourceHealth', () => {
 
     const result = await useNovelSourceHealth().runCheck(adapter)
 
-    expect(result.capabilities.connect).toBe('fail')
-    expect(result.capabilities.search).toBe('fail')
+    expect(result.capabilities?.connect).toBe('fail')
+    expect(result.capabilities?.search).toBe('fail')
     expect(result.error).toContain('跳过（连通失败）')
     expect(adapter.search).not.toHaveBeenCalled()
   })

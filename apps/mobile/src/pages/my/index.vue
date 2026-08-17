@@ -11,10 +11,6 @@
             <wd-icon name="setting" size="18px" :color="currentThemeColor.primary" />
             <text class="add-text">管理</text>
           </view>
-          <view v-if="includeDefaultSources" class="add-btn" @tap="loadDefaults">
-            <wd-icon name="download" size="18px" :color="currentThemeColor.primary" />
-            <text class="add-text">默认</text>
-          </view>
           <view class="add-btn" @tap="goToSourceEdit()">
             <wd-icon name="add" size="18px" :color="currentThemeColor.primary" />
             <text class="add-text">添加</text>
@@ -43,7 +39,7 @@
       </view>
 
       <view v-else class="source-empty">
-        <text class="source-empty-text">{{ includeDefaultSources ? '暂无数据源' : '暂无数据源，请通过「聚合插件」导入' }}</text>
+        <text class="source-empty-text">暂无数据源，请通过「聚合插件」导入</text>
       </view>
     </view>
 
@@ -336,8 +332,6 @@ import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 import { importConfigFromQR } from '@/utils/config-import';
 
 const siteStore = useSiteStore();
-/** 构建期开关：false 时 App 为空壳，不内置默认源（资源由聚合插件导入） */
-const includeDefaultSources = __INCLUDE_DEFAULT_SOURCES__;
 const playerStore = usePlayerStore();
 const settingStore = useSettingStore();
 const novelBookshelfStore = useNovelBookshelfStore();
@@ -372,19 +366,6 @@ function goToSourceEdit(site?: Site) {
 /** 进入聚合源管理（4 类源 tab：视频/小说/漫画/音乐） */
 function goToSourceManager() {
   uni.navigateTo({ url: '/pages-sub/source-manager/index' });
-}
-
-function loadDefaults() {
-  if (!includeDefaultSources) {
-    uni.showToast({ title: '内置源已关闭，请通过「聚合插件」导入资源', icon: 'none' });
-    return;
-  }
-  const { added } = siteStore.loadDefaultSites();
-  scheduleDataSync();
-  uni.showToast({
-    title: added > 0 ? `已导入 ${added} 个默认源` : '默认源已存在',
-    icon: 'none',
-  });
 }
 
 function goToNovel() {

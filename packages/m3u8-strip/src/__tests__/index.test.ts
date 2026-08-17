@@ -139,9 +139,9 @@ describe('m3u8-ad-strip::resolveRelativeUrl', () => {
       try {
         const mod = await import(`../index?cache=${Date.now()}`)
         const resolve = mod.resolveRelativeUrl
-        // ffzy CDN 真实场景: master 带 sign=, variant 相对路径无 query
-        expect(resolve('2000k/hls/mixed.m3u8', 'https://vod.feifei-video.com/20260615/45306_b8a54e34/index.m3u8?sign=48a9e7b20fed88fa92655e57876daa5f'))
-          .toBe('https://vod.feifei-video.com/20260615/45306_b8a54e34/2000k/hls/mixed.m3u8?sign=48a9e7b20fed88fa92655e57876daa5f')
+        // 带鉴权 query 的 CDN 场景: master 带 sign=, variant 相对路径无 query
+        expect(resolve('2000k/hls/mixed.m3u8', 'https://vod.example.com/20260615/45306_b8a54e34/index.m3u8?sign=48a9e7b20fed88fa92655e57876daa5f'))
+          .toBe('https://vod.example.com/20260615/45306_b8a54e34/2000k/hls/mixed.m3u8?sign=48a9e7b20fed88fa92655e57876daa5f')
         // 基础相对路径
         expect(resolve('1000k.m3u8', 'https://cdn.example.com/path/index.m3u8?sign=ABC'))
           .toBe('https://cdn.example.com/path/1000k.m3u8?sign=ABC')
@@ -194,31 +194,31 @@ describe('m3u8-ad-strip::AI fallback (framerate + prefix)', () => {
         '#EXT-X-MEDIA-SEQUENCE:0',
        // 正片 block 1: 4.0s = 整数帧 (24/25/30/50/60fps), 建立主帧率
        '#EXTINF:4.0,',
-       'https://cdn.feifei.com/vod/seg-001.ts',
+       'https://cdn.ffzy.test/vod/seg-001.ts',
        '#EXTINF:4.0,',
-       'https://cdn.feifei.com/vod/seg-002.ts',
+       'https://cdn.ffzy.test/vod/seg-002.ts',
        '#EXTINF:4.0,',
-       'https://cdn.feifei.com/vod/seg-003.ts',
+       'https://cdn.ffzy.test/vod/seg-003.ts',
        '#EXTINF:4.0,',
-       'https://cdn.feifei.com/vod/seg-004.ts',
+       'https://cdn.ffzy.test/vod/seg-004.ts',
         // DISCONTINUITY → 广告 block: 3.01s 在所有 fps 下均非整数帧
         '#EXT-X-DISCONTINUITY',
         '#EXTINF:3.01,',
-        'https://cdn.feifei.com/vod/seg-005.ts',
+        'https://cdn.ffzy.test/vod/seg-005.ts',
         '#EXTINF:3.01,',
-        'https://cdn.feifei.com/vod/seg-006.ts',
+        'https://cdn.ffzy.test/vod/seg-006.ts',
         // DISCONTINUITY → 正片 block 2
         '#EXT-X-DISCONTINUITY',
         '#EXTINF:4.0,',
-        'https://cdn.feifei.com/vod/seg-007.ts',
+       'https://cdn.ffzy.test/vod/seg-007.ts',
         '#EXTINF:4.0,',
-        'https://cdn.feifei.com/vod/seg-008.ts',
+       'https://cdn.ffzy.test/vod/seg-008.ts',
         '#EXT-X-ENDLIST',
       ].join('\n')
 
       const result = stripM3u8Ads(m3u8, {
-        baseUrl: 'https://cdn.feifei.com/vod/index.m3u8',
-        hostname: 'cdn.feifei.com',
+        baseUrl: 'https://cdn.ffzy.test/vod/index.m3u8',
+        hostname: 'cdn.ffzy.test',
         rewriteUri: identityRewrite,
       })
       expect(result).not.toContain('seg-005')
@@ -231,15 +231,15 @@ describe('m3u8-ad-strip::AI fallback (framerate + prefix)', () => {
       const m3u8 = [
         '#EXTM3U',
         '#EXTINF:10.0,',
-        'https://cdn.feifei.com/vod/seg-001.ts',
+        'https://cdn.ffzy.test/vod/seg-001.ts',
         '#EXTINF:10.0,',
-        'https://cdn.feifei.com/vod/seg-002.ts',
+        'https://cdn.ffzy.test/vod/seg-002.ts',
         '#EXT-X-ENDLIST',
       ].join('\n')
 
       const result = stripM3u8Ads(m3u8, {
-        baseUrl: 'https://cdn.feifei.com/vod/index.m3u8',
-        hostname: 'cdn.feifei.com',
+        baseUrl: 'https://cdn.ffzy.test/vod/index.m3u8',
+        hostname: 'cdn.ffzy.test',
         rewriteUri: identityRewrite,
       })
       expect(result).toContain('seg-001')
@@ -252,31 +252,31 @@ describe('m3u8-ad-strip::AI fallback (framerate + prefix)', () => {
       const m3u8 = [
         '#EXTM3U',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-001.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-001.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-002.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-002.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-003.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-003.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-004.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-004.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-005.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-005.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-006.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-006.ts',
         '#EXTINF:4.0,',
         'https://ad-injector.net/ads/ad-001.ts',
         '#EXTINF:4.0,',
         'https://ad-injector.net/ads/ad-002.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-007.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-007.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/movie/seg-008.ts',
+        'https://cdn.ffzy.test/vod/movie/seg-008.ts',
         '#EXT-X-ENDLIST',
       ].join('\n')
 
       const result = stripM3u8Ads(m3u8, {
-        baseUrl: 'https://cdn.feifei.com/vod/index.m3u8',
-        hostname: 'cdn.feifei.com',
+        baseUrl: 'https://cdn.ffzy.test/vod/index.m3u8',
+        hostname: 'cdn.ffzy.test',
         rewriteUri: identityRewrite,
       })
       expect(result).not.toContain('ad-injector.net')
@@ -288,27 +288,27 @@ describe('m3u8-ad-strip::AI fallback (framerate + prefix)', () => {
       const m3u8 = [
         '#EXTM3U',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-001.ts',
+        'https://cdn.ffzy.test/vod/seg-001.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-002.ts',
+        'https://cdn.ffzy.test/vod/seg-002.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-003.ts',
+        'https://cdn.ffzy.test/vod/seg-003.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-004.ts',
+        'https://cdn.ffzy.test/vod/seg-004.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-005.ts',
+        'https://cdn.ffzy.test/vod/seg-005.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-006.ts',
+        'https://cdn.ffzy.test/vod/seg-006.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-007.ts',
+        'https://cdn.ffzy.test/vod/seg-007.ts',
         '#EXTINF:6.0,',
-        'https://cdn.feifei.com/vod/seg-008.ts',
+        'https://cdn.ffzy.test/vod/seg-008.ts',
         '#EXT-X-ENDLIST',
       ].join('\n')
 
       const result = stripM3u8Ads(m3u8, {
-        baseUrl: 'https://cdn.feifei.com/vod/index.m3u8',
-        hostname: 'cdn.feifei.com',
+        baseUrl: 'https://cdn.ffzy.test/vod/index.m3u8',
+        hostname: 'cdn.ffzy.test',
         rewriteUri: identityRewrite,
       })
       expect(result).toContain('seg-001')

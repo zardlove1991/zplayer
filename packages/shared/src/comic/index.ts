@@ -5,7 +5,6 @@ export * from './adapters/types'
 export * from './adapters/factory'
 export * from './adapters/rule-types'
 export * from './adapters/utils'
-export * from './adapters/rules'
 
 export * from './stores/comic-bookshelf'
 export * from './stores/comic-history'

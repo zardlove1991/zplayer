@@ -116,10 +116,6 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
         throw new Error(`插件已安装：${mounted.platform}`)
       }
 
-      // Check for duplicate platform name（空壳模式无内置源，同名插件可安装）
-      if (__INCLUDE_DEFAULT_SOURCES__ && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(mounted.platform.toLowerCase())) {
-        throw new Error(`平台名 "${mounted.platform}" 与内置源冲突，请在插件中使用不同名称`)
-      }
       if (this.plugins.some(p => p.platform === mounted.platform)) {
         throw new Error(`平台名 "${mounted.platform}" 已被其他插件占用`)
       }
@@ -167,9 +163,6 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
         return existing
       }
 
-      if (__INCLUDE_DEFAULT_SOURCES__ && (BUILTIN_MUSIC_SOURCES as readonly string[]).includes(mounted.platform.toLowerCase())) {
-        throw new Error(`平台名 "${mounted.platform}" 与内置源冲突，请在插件中使用不同名称`)
-      }
       if (this.plugins.some(p => p.platform === mounted.platform && p.hash !== existing.hash)) {
         throw new Error(`平台名 "${mounted.platform}" 已被其他插件占用`)
       }

@@ -107,7 +107,7 @@ function stripDsl(query: string | undefined): string {
   return (at > 0 ? query.slice(0, at) : query).trim()
 }
 
-/** 判断 DSL 是否为 qsbs / base64 解码（燃文/顶点正文） */
+/** 判断 DSL 是否为 qsbs / base64 解码（特定规则站正文） */
 function hasBase64Dsl(query: string | undefined): boolean {
   if (!query) return false
   return /qsbs|base64\.decode|writeln/i.test(query)
@@ -277,7 +277,7 @@ export function convertSoNovelRule(input: SoNovelRule): NovelSourceRule {
       else info.latestUpdateTime = { selector: META.lastUpdateTime }
       if (b.coverUrl) {
         const cover = toSelector(b.coverUrl)!
-        // so-novel 部分规则封面用 img 选择器但漏写 @src（如 ujxsw），统一取 src
+        // so-novel 部分规则封面用 img 选择器但漏写 @src（如 sourceImage），统一取 src
         if (!cover.type && /img(?:\\[[^\\]]*\\])?$/i.test(cover.selector.trim())) {
           cover.type = 'element'
           cover.attr = 'src'

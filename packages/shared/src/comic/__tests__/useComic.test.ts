@@ -10,6 +10,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { setPlatformHttp } from '@zplayer/shared/core'
 import type { HttpClient } from '@zplayer/shared/core'
 import { getComicHome } from '../composables/useComic'
+import { BUILTIN_COMIC_KEYS } from '../adapters/factory'
 import { useComicSourceStore } from '../stores/comic-source'
 import { useComicSettingStore } from '../stores/comic-setting'
 
@@ -50,6 +51,8 @@ const NO_HOME_RULE = {
 describe('useComic getComicHome', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    const sourceStore = useComicSourceStore()
+    for (const key of BUILTIN_COMIC_KEYS) sourceStore.enableBuiltinKey(key)
     const http: HttpClient = {
       get: vi.fn((url: string) => {
         if (url.includes('/api/v3/h5/homeIndex')) return Promise.resolve(homeFixture)
@@ -98,6 +101,10 @@ describe('useComic getComicHome', () => {
     vi.resetModules()
     const { setPlatformHttp: resetHttp } = await import('@zplayer/shared/core')
     const { getComicHome: resetGetComicHome } = await import('../composables/useComic')
+    const { BUILTIN_COMIC_KEYS: resetBuiltinKeys } = await import('../adapters/factory')
+    const { useComicSourceStore: resetSourceStore } = await import('../stores/comic-source')
+    const resetStore = resetSourceStore()
+    for (const key of resetBuiltinKeys) resetStore.enableBuiltinKey(key)
 
     const failingHttp: HttpClient = {
       get: vi.fn((url: string) => {

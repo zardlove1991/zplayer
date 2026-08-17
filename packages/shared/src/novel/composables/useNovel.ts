@@ -259,7 +259,7 @@ export async function getNovelCatalogPage(site: string, bookId: string, page: nu
 }
 
 /**
- * 拉取章内分页某一页（章内分页源懒加载用，如 biquge1 长章分多页）。
+ * 拉取章内分页某一页（章内分页源懒加载用，如 sourceA 长章分多页）。
  * 返回 { content, totalPages }；适配器不支持分页时返回 null（调用方走 getNovelChapterContent 整章）。
  */
 export async function getNovelChapterPage(site: string, chapterUrl: string, page: number): Promise<ChapterPage | null> {

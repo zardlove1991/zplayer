@@ -4,7 +4,7 @@ import { localStorageResolveCache } from './novel-resolve-cache'
 describe('localStorageResolveCache', () => {
   it('set 后 getEntry round-trip 保留 cachedAt', () => {
     const c = localStorageResolveCache()
-    const r = [{ site: 'fsshu', bookId: 'b1', title: 'T', author: 'A' }]
+    const r = [{ site: 'sourceB', bookId: 'b1', title: 'T', author: 'A' }]
     c.set('k', r)
     const entry = c.getEntry('k')
     expect(entry?.result).toEqual(r)

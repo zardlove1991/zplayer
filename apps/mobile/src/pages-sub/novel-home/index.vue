@@ -4,12 +4,12 @@
  *
  * 三 Tab 布局：发现 / 书架 / 历史
  *
- * 发现：男女频 × 4 榜单（热搜 / 好评 / 新书 / 完结），数据源 biquge1（笔趣阁）
+ * 发现：男女频 × 4 榜单（热搜 / 好评 / 新书 / 完结），数据源 sourceA（规则站）
  *       每条 item 异步关联到可读源搜索结果，命中的可点击进入详情页
  * 书架：保存的书籍网格，支持长按删除
  * 历史：阅读历史
  *
- * biquge1 是当前唯一书源（榜单→详情→阅读一条龙同源）。
+ * sourceA 是当前唯一书源（榜单→详情→阅读一条龙同源）。
  */
 import { proxyResourceUrl } from '@/api/http'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -111,8 +111,7 @@ const rankingData = ref<Record<Gender, Record<RankKey, RankBook[]>>>({
  */
 async function loadOneRank(g: Gender, r: RankKey, force = false): Promise<void> {
   if (!force && rankingData.value[g][r].length) return
-  // 空壳模式且无任何书源：引导先导入聚合插件
-  if (!__INCLUDE_DEFAULT_SOURCES__ && !getAllNovelAdapters().length) {
+  if (!getAllNovelAdapters().length) {
     // 只首次提示，避免每次 onShow 都 toast
     if (!skippedEmpty) {
       uni.showToast({ title: '暂无书源，请先通过「聚合插件」导入', icon: 'none' })

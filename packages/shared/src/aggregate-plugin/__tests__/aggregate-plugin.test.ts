@@ -10,7 +10,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { setPlatformHttp, type HttpClient } from '../../core'
 import { getAllMusicPlatforms, useMusicPluginStore } from '../../music'
-import type { IptvSource } from '../../live'
+import { useIptvStore, type IptvSource } from '../../live'
 import { useNovelSourceStore } from '../../novel'
 import { useComicSourceStore } from '../../comic'
 import { useSiteStore } from '../../video'
@@ -188,7 +188,7 @@ describe('aggregate-plugin loader', () => {
     let liveImported: IptvSource[] = []
     setAggregateLiveImporter((sources) => {
       liveImported = sources
-      return sources.length
+      return { added: sources.length, updated: 0 }
     })
 
     const result = await applyAggregatePlugin(APPLY_MANIFEST as any)
@@ -201,6 +201,54 @@ describe('aggregate-plugin loader', () => {
     expect(getAllMusicPlatforms().map(p => p.source)).toContain('netease')
     expect(musicStore.plugins).toHaveLength(0)
     expect(liveImported.map(s => s.id)).toEqual(['aggregate-live-test'])
+  })
+
+  it('applyAggregatePlugin：清单可撤销内置源，并更新同 id 视频/直播配置', async () => {
+    setActivePinia(createPinia())
+
+    const comicStore = useComicSourceStore()
+    comicStore.enableBuiltinKey('copymanga')
+    comicStore.enableBuiltinKey('rela1')
+    const musicStore = useMusicPluginStore()
+    musicStore.enableBuiltinKeys(['netease', 'kuwo'])
+
+    const siteStore = useSiteStore()
+    const liveStore = useIptvStore()
+    setAggregateLiveImporter(sources => liveStore.importSources(sources))
+
+    const baseManifest = {
+      ...APPLY_MANIFEST,
+      sources: {
+        ...APPLY_MANIFEST.sources,
+        video: [{ ...VALID_VIDEO_SITE, url: 'https://old-video.test/api' }],
+        live: [{ id: 'aggregate-live-test', name: '测试直播', url: 'https://old-live.test/live.m3u8' }],
+      },
+    }
+    await applyAggregatePlugin(baseManifest as any)
+
+    const changedManifest = {
+      ...APPLY_MANIFEST,
+      sources: {
+        ...APPLY_MANIFEST.sources,
+        comicBuiltins: [],
+        musicBuiltins: [],
+        video: [{ ...VALID_VIDEO_SITE, url: 'https://aggregate-video-v2.test/api' }],
+        live: [{ id: 'aggregate-live-test', name: '测试直播 v2', url: 'https://aggregate-live-v2.test/live.m3u8', epgUrl: 'https://epg.test/xml' }],
+      },
+    }
+    const result = await applyAggregatePlugin(changedManifest as any)
+
+    expect(comicStore.enabledBuiltinKeys).toEqual([])
+    expect(musicStore.enabledBuiltinKeys).toEqual([])
+    expect(result.added.video).toBe(0)
+    expect(siteStore.sites[0].url).toBe('https://aggregate-video-v2.test/api')
+    expect(result.added.live).toBe(0)
+    expect(liveStore.sources[0]).toMatchObject({
+      id: 'aggregate-live-test',
+      name: '测试直播 v2',
+      url: 'https://aggregate-live-v2.test/live.m3u8',
+      epgUrl: 'https://epg.test/xml',
+    })
   })
 
   it('applyAggregatePlugin：清单不再下发的聚合托管音乐插件自动卸载，用户插件保留', async () => {
@@ -224,7 +272,7 @@ describe('aggregate-plugin loader', () => {
     setAggregateLiveImporter((sources) => {
       const fresh = sources.filter(s => !importedLiveIds.has(s.id))
       for (const s of fresh) importedLiveIds.add(s.id)
-      return fresh.length
+      return { added: fresh.length, updated: 0 }
     })
 
     const first = await applyAggregatePlugin(PARTIAL_BAD_MANIFEST as any)

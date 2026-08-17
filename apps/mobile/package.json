@@ -12,8 +12,6 @@
     "dev:app": "uni -p app",
     "build:h5": "uni build",
     "build:app": "uni build -p app",
-    "build:h5:default": "cross-env VITE_DEFAULT_SOURCES=true uni build",
-    "build:app:default": "cross-env VITE_DEFAULT_SOURCES=true uni build -p app",
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

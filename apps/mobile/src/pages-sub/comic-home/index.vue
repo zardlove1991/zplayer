@@ -3,10 +3,11 @@
  * 漫画首页（移动端）
  *
  * 顶部搜索入口 + 漫画源健康检测（pill + action-sheet）+ 每周免费 / 每周更新网格。
- * 数据源：默认 copymanga，可切换热辣漫画镜像（rela1-3，全 HTTPS）。
+ * 数据源由手动导入或私有聚合插件启用后动态注册。
  */
+import { computed, ref, shallowRef, watch } from 'vue'
 import { getComicHome, type ComicListItem } from '@zplayer/shared/comic'
-import { useComicBookshelfStore, useComicHistoryStore, useComicSettingStore } from '@zplayer/shared/comic'
+import { useComicBookshelfStore, useComicHistoryStore, useComicSettingStore, useComicSourceStore } from '@zplayer/shared/comic'
 import {
   useComicSourceHealthStore,
   useComicSourceHealth,
@@ -35,12 +36,11 @@ const settingStore = useComicSettingStore()
 const loading = ref(true)
 const weeklyFree = ref<ComicListItem[]>([])
 const weeklyUpdates = ref<ComicListItem[]>([])
-// 空壳模式：是否因「无源」跳过过上一次 load（用于 onShow 判断是否需要在用户拉取聚合插件后重载）
+// 是否因「无源」跳过过上一次 load（用于 onShow 判断是否需要在用户拉取聚合插件后重载）
 let skippedEmpty = false
 
 async function load() {
-  // 空壳模式且无任何漫画源：引导先导入聚合插件
-  if (!__INCLUDE_DEFAULT_SOURCES__ && !getAllComicAdapters().length) {
+  if (!getAllComicAdapters().length) {
     // 只首次提示，避免每次 onShow 都 toast
     if (!skippedEmpty) {
       uni.showToast({ title: '暂无漫画源，请先通过「聚合插件」导入', icon: 'none' })
@@ -99,13 +99,28 @@ function openComic(item: ComicListItem) {
 
 const healthStore = useComicSourceHealthStore()
 const { checkOne } = useComicSourceHealth()
-const allAdapters = getAllComicAdapters()
+const comicSourceStore = useComicSourceStore()
+const adapterRevision = shallowRef(0)
+watch(
+  () => ({
+    customRules: comicSourceStore.customRules,
+    enabledBuiltinKeys: comicSourceStore.enabledBuiltinKeys,
+  }),
+  () => {
+    adapterRevision.value++
+  },
+  { deep: true },
+)
+const allAdapters = computed(() => {
+  void adapterRevision.value
+  return getAllComicAdapters()
+})
 
 const healthSheetVisible = ref(false)
 const healthSheetSiteId = ref('')
 
 const healthSheetTitle = computed(() => {
-  const adapter = allAdapters.find(a => a.key === healthSheetSiteId.value)
+  const adapter = allAdapters.value.find(a => a.key === healthSheetSiteId.value)
   return adapter ? `${adapter.name} 健康状态` : '漫画源健康状态'
 })
 
@@ -129,18 +144,18 @@ async function onRefreshHealth() {
 const siteSheetVisible = ref(false)
 
 const currentSiteName = computed(() => {
-  return allAdapters.find(a => a.key === settingStore.currentSite)?.name || '漫画源'
+  return allAdapters.value.find(a => a.key === settingStore.currentSite)?.name || '漫画源'
 })
 
 const siteActions = computed(() =>
-  allAdapters.map(a => ({
+  allAdapters.value.map(a => ({
     name: a.name,
     color: a.key === settingStore.currentSite ? 'var(--zy-accent)' : 'var(--zy-text)',
   })),
 )
 
 function onSiteSelect({ index }: { index: number }) {
-  const adapter = allAdapters[index]
+  const adapter = allAdapters.value[index]
   if (!adapter) return
   siteSheetVisible.value = false
   if (adapter.key === settingStore.currentSite) return
@@ -151,6 +166,9 @@ function onSiteSelect({ index }: { index: number }) {
 }
 
 onLoad(load)
+watch(allAdapters, (adapters) => {
+  if (skippedEmpty && adapters.length > 0) void load()
+})
 // 用户从聚合插件页 navigateBack 回来时 onShow 触发：之前因无源跳过、现在有源了 → 重新加载
 onShow(() => {
   if (skippedEmpty && getAllComicAdapters().length) load()

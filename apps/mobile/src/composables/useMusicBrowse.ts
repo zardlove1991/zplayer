@@ -4,7 +4,7 @@ import {
   getHotArtists,
   getArtistHotSongs,
   getMusicAdapter,
-  getAllMusicPlatforms,
+  resolveMusicSource,
 } from '@zplayer/shared/music'
 import type { MusicSong, MusicPlaylist, MusicArtist } from '@zplayer/shared/music'
 
@@ -15,21 +15,6 @@ const OFFICIAL_CHARTS = [
   { bangId: 19723756, name: '飙升榜' },
   { bangId: 2250011882, name: '说唱榜' },
 ]
-
-/** 首页/详情需要的能力点（IMusicAdapter 可选方法） */
-type HomeCapability = 'getHotPlaylists' | 'getHotSongs' | 'getHotArtists' | 'getPlaylistSongs' | 'getArtistHotSongs'
-
-/**
- * 解析首页 tab 的数据源：优先 netease（数据最全、榜单/歌手能力完整）。
- * netease 未注册（空壳模式，仅剩聚合插件安装的 MusicFree 插件）时，回退到
- * 第一个具备该能力的已注册源，避免首页硬编码 netease 导致整页空。
- */
-function resolveMusicSource(cap: HomeCapability): string {
-  const sources = getAllMusicPlatforms().map(p => p.source)
-  if (sources.includes('netease')) return 'netease'
-  const fallback = sources.find(s => typeof (getMusicAdapter(s) as any)?.[cap] === 'function')
-  return fallback ?? 'netease'
-}
 
 export interface TabData {
   playlists?: MusicPlaylist[]

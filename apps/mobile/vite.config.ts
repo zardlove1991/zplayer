@@ -177,7 +177,7 @@ function corsProxyPlugin(): Plugin {
           // 夸克 biz.quark.cn 有反爬校验：注入 Referer/UA。注意 forwardHeaders 的 key
           // 来自 Node 规范化后的小写 req.headers，这里用小写 key 直接覆盖浏览器 UA，
           // 避免出现 'user-agent' 与 'User-Agent' 两个 key 被 fetch 合并成畸形 UA。
-          // （adapter 在 quarkrank.ts 里设的 Referer 会被上面的过滤名单丢掉，故由 proxy 补）
+          // （适配器设置的 Referer 会被上面的过滤名单丢掉，故由 proxy 补）
           if (targetUrl.includes('quark.cn')) {
             forwardHeaders['referer'] = 'https://vt.quark.cn/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
@@ -235,7 +235,7 @@ function corsProxyPlugin(): Plugin {
             //   01.m3u8?msisdn=...
             // →
             //   #EXT-X-STREAM-INF:BANDWIDTH=...
-            //   /__proxy/http%3A%2F%2Fhlszymgsplive.miguvideo.com%3A8080%2F...%2F01.m3u8%3Fmsisdn%3D...
+            //   /__proxy/http%3A%2F%2Fcdn.example.com%3A8080%2F...%2F01.m3u8%3Fmsisdn%3D...
             if (/mpegurl|m3u8/i.test(respContentType)) {
               const respBody = await resp.arrayBuffer()
               const text = Buffer.from(respBody).toString('utf-8')
@@ -243,7 +243,7 @@ function corsProxyPlugin(): Plugin {
               // 不是被代理的 targetUrl（channel URL）。否则相对路径会基于 channel 域名解析，
               // 拼出 `http://192.168.9.101:1234/01.m3u8?...` 这种不存在的地址。
               const baseUrl = resp.url || targetUrl
-              // ad 过滤白名单(只对 feifei-kan.com 系广告注入器生效,见 rewriteM3U8Text)
+              // ad 过滤白名单(只对 feifei 系广告注入器生效,见 rewriteM3U8Text)
               const hostname = new URL(targetUrl).hostname
               const rewritten = rewriteM3U8Text(text, baseUrl, hostname)
               // 用文本类型覆盖透传的 m3u8 content-type，避免浏览器 charset 推断走偏
@@ -319,10 +319,6 @@ export default async ({ mode }: { mode: string }) => {
       __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
       __NOVEL__: JSON.stringify(env.VITE_BUILD !== 'video'),
       __COMIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
-      // 是否内置默认视频源（src/stores/default-sites.json）。
-      // 默认空壳：App 一次安装不含任何内置源，资源全部由聚合插件导入。
-      // 开发/内测需要内置源时设 VITE_DEFAULT_SOURCES=true（loadDefaultSites() 才会返回数据）。
-      __INCLUDE_DEFAULT_SOURCES__: JSON.stringify(env.VITE_DEFAULT_SOURCES === 'true'),
     },
     plugins: [
       corsProxyPlugin(),

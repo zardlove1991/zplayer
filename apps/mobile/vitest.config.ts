@@ -2,6 +2,9 @@ import { defineConfig } from 'vitest/config'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
+  server: {
+    host: '127.0.0.1',
+  },
   test: {
     include: [
       'src/utils/cache-video/__tests__/**/*.test.ts',

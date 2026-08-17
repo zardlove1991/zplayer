@@ -99,7 +99,7 @@ export async function getComicHome(site?: string): Promise<ComicHomeResult> {
   const empty: ComicHomeResult = { weeklyFree: [], weeklyUpdates: [] }
   // 候选源：解析出的当前源优先（有首页能力时），其余有首页能力的源依次兜底。
   // 当前源接口报错/返回空时换下一个，避免「默认源挂掉就整页空」——例如默认 copymanga
-  // 接口不可用时，自动落到 zymk / rela 镜像继续出数据。
+  // 接口不可用时，自动落到其他内置漫画适配器继续出数据。
   const homeAdapters = getHomeComicAdapters()
   const primary = getComicAdapter(resolveComicSite(site))
   const candidates = [

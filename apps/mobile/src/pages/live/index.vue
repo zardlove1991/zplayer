@@ -20,10 +20,7 @@
       <text class="empty-title">还没有直播源</text>
       <text class="empty-desc">添加 IPTV 直播源开始看电视</text>
       <view class="empty-actions">
-        <view class="empty-action primary" @tap="restoreDefaults">
-          <text class="empty-action-text">一键添加默认源</text>
-        </view>
-        <view class="empty-action" @tap="openSourceManager">
+        <view class="empty-action primary" @tap="openSourceManager">
           <text class="empty-action-text">手动添加</text>
         </view>
       </view>
@@ -114,10 +111,6 @@
           <view class="source-toolbar-btn" :class="{ disabled: checkingAll }" @tap="runAllChecks">
             <wd-icon name="refresh" size="16px" color="var(--zy-accent)" />
             <text class="source-toolbar-text">{{ checkingAll ? '检测中...' : '全部检测' }}</text>
-          </view>
-          <view class="source-toolbar-btn" @tap="restoreDefaults">
-            <wd-icon name="download" size="16px" color="var(--zy-accent)" />
-            <text class="source-toolbar-text">恢复默认源</text>
           </view>
         </view>
 
@@ -385,31 +378,9 @@ function formatSyncTime(ts?: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** 首次启动：无源时导入内置默认源并同步；随后后台健康检测（fire-and-forget） */
-function ensureDefaultAndSync() {
-  const added = iptvStore.loadDefaultSources()
-  if (added > 0 && iptvStore.currentSourceId) {
-    syncSource(iptvStore.currentSourceId)
-  }
+/** 启动后执行后台健康检测（fire-and-forget） */
+function startBackgroundHealthCheck() {
   checkAllInBackground()
-}
-
-/** 源管理弹窗「恢复默认源」：按 id 去重补回内置源（空壳模式关闭） */
-function restoreDefaults() {
-  if (!__INCLUDE_DEFAULT_SOURCES__) {
-    uni.showToast({ title: '内置直播源已关闭，请手动添加直播源', icon: 'none' })
-    return
-  }
-  const added = iptvStore.loadDefaultSources(true)
-  if (added === 0) {
-    uni.showToast({ title: '默认源已存在', icon: 'none' })
-    return
-  }
-  uni.showToast({ title: `已恢复 ${added} 个默认源`, icon: 'none' })
-  if (iptvStore.currentSourceId
-    && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
-    syncSource(iptvStore.currentSourceId)
-  }
 }
 
 /** 源管理弹窗「全部检测」 */
@@ -455,8 +426,7 @@ onMounted(() => {
   epgTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 60_000)
-  // 首次启动无源时自动导入内置默认源并同步；随后后台健康检测
-  ensureDefaultAndSync()
+  startBackgroundHealthCheck()
 })
 
 onUnmounted(() => {

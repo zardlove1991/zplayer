@@ -6,14 +6,12 @@ import { useNovelSourceStore, getAllNovelSites, type NovelSiteDescriptor } from 
 
 const novelSource = useNovelSourceStore()
 const message = useMessage()
-const includeDefaults = __INCLUDE_DEFAULT_SOURCES__
 
 /** 规则源 key = origin 清洗（与 shared RuleBasedAdapter 保持一致） */
 function ruleKeyFromOrigin(origin: string): string {
   return origin.replace(/^https?:\/\//, '').replace(/[./]/g, '_').replace(/_+$/, '')
 }
 
-const customKeys = computed(() => new Set(novelSource.customRules.map(r => ruleKeyFromOrigin(r.origin))))
 /** key → 真实 origin（删除时需要原始 origin） */
 const customOriginByKey = computed(() => {
   const m = new Map<string, string>()
@@ -21,20 +19,14 @@ const customOriginByKey = computed(() => {
   return m
 })
 
-type SourceKind = 'hardcoded' | 'builtin-rule' | 'custom'
+type SourceKind = 'custom'
 
 const sites = computed(() =>
-  getAllNovelSites().map(s => {
-    let kind: SourceKind = 'hardcoded'
-    if (customKeys.value.has(s.key)) kind = 'custom'
-    else if (novelSource.allRules.some(r => ruleKeyFromOrigin(r.origin) === s.key)) kind = 'builtin-rule'
-    return { ...s, kind }
-  }),
+  getAllNovelSites().map(s => ({ ...s, kind: 'custom' as const })),
 )
 
 const stats = computed(() => ({
-  hardcoded: sites.value.filter(s => s.kind === 'hardcoded').length,
-  builtin: sites.value.filter(s => s.kind === 'builtin-rule').length,
+  imported: sites.value.filter(s => s.kind === 'custom').length,
   custom: sites.value.filter(s => s.kind === 'custom').length,
 }))
 /** 可手动切换的「当前书源」：榜单/分类浏览用，空 = 自动按序竞速 */
@@ -52,9 +44,7 @@ watch(sites, (list) => {
 })
 
 const KIND_META: Record<SourceKind, { label: string, color: string }> = {
-  hardcoded: { label: '内置适配器', color: '#38bdf8' },
-  'builtin-rule': { label: '内置规则', color: '#34d399' },
-  custom: { label: '自定义规则', color: '#f59e0b' },
+  custom: { label: '插件/自定义规则', color: '#f59e0b' },
 }
 
 function capLabels(site: NovelSiteDescriptor): string[] {
@@ -131,9 +121,7 @@ function clearRules() {
     <!-- 统计 + 操作 -->
     <div class="sm-header">
       <div class="sm-stats">
-        <span class="sm-stat"><b>{{ stats.hardcoded }}</b> 内置适配器</span>
-        <span v-if="includeDefaults" class="sm-stat"><b>{{ stats.builtin }}</b> 内置规则</span>
-        <span class="sm-stat"><b>{{ stats.custom }}</b> 自定义</span>
+        <span class="sm-stat"><b>{{ stats.imported }}</b> 插件/自定义</span>
         <span class="sm-stat sm-stat--total">共 {{ sites.length }} 个注册书源</span>
       </div>
       <div class="sm-actions">
@@ -152,7 +140,7 @@ function clearRules() {
       </div>
     </div>
 
-    <div class="set-hint">{{ includeDefaults ? '书源由聚合插件导入或手动添加；内置适配器 + 内置规则随应用打包，自定义规则保存在本地（可导出备份/同步）。' : '书源由聚合插件导入或手动添加；内置适配器随应用打包，内置规则默认关闭（空壳版由聚合插件注入），自定义规则保存在本地（可导出备份/同步）。' }}</div>
+    <div class="set-hint">书源由聚合插件导入或手动添加，规则保存在本地，可导出备份/同步。</div>
 
     <!-- 书源列表 -->
     <div v-if="sites.length" class="sm-list">

@@ -14,7 +14,7 @@
 
 ### 1.1 背景
 
-zplayer 直播模块（`src/pages/live/index.vue`）通过 IPTV TXT 协议解析频道列表，用户在「直播」Tab 看到「央视/卫视/体育/...」分组下的频道列表。上游服务（`https://github.com/zardlove1991/migu_video`）同时输出 m3u 格式频道列表 + XMLTV 格式节目单（`playback.xml`），但 zplayer 当前的 `parseTxtSource` 吃不到这两类元数据：
+zplayer 直播模块（`src/pages/live/index.vue`）通过 IPTV TXT 协议解析频道列表，用户在「直播」Tab 看到「央视/卫视/体育/...」分组下的频道列表。上游服务（一个输出 m3u 频道列表 + XMLTV 节目单的私有直播源）同时输出这两类元数据，但 zplayer 当前的 `parseTxtSource` 吃不到它们：
 
 - m3u 的 `tvg-logo` 字段 → 频道台标 URL（上一轮已实现）
 - m3u 的 `#EXTM3U x-tvg-url="..."` → 节目单 XMLTV 地址（上一轮已存到 `IptvSource.epgUrl`）
@@ -33,7 +33,7 @@ zplayer 直播模块（`src/pages/live/index.vue`）通过 IPTV TXT 协议解析
 - ❌ 播放页节目单 tab（v1 范围内不做，单独 v2）
 - ❌ 节目详情弹层（点节目看 description / 演职员）
 - ❌ EPG 录制 / 预约
-- ❌ EPG 多天切换（migu_video 的 playback.xml 只给当天）
+- ❌ EPG 多天切换（该上游的 playback.xml 只给当天）
 - ❌ 频道拖拽排序、收藏置顶（EPG 范围外）
 - ❌ EPG 自动刷新（6h TTL + 手动 reset 够用）
 

@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { IptvSource } from '../types'
-import { DEFAULT_IPTV_SOURCES } from '../default-sources'
+
+export interface IptvImportResult {
+  added: number
+  updated: number
+}
 
 export const useIptvStore = defineStore('iptv', () => {
   const sources = ref<IptvSource[]>([])
@@ -20,46 +24,36 @@ export const useIptvStore = defineStore('iptv', () => {
   }
 
   /**
-   * 导入内置默认直播源。
-   * - 空壳模式（默认）：内置源关闭，返回 0，直播源由用户手动添加。
-   * - 非 force（启动自动）：仅当用户一个源都没有时导入，尊重用户主动清空/删除。
-   * - force（源管理弹窗「恢复默认源」）：按 id 去重，把缺失的内置源补回。
-   * 返回实际新增数量。首个源导入时自动设为当前源。
+   * 聚合插件导入直播源：按 id upsert，内容变化时更新既有配置。
+   * 直播源清单由私有聚合插件或用户导入提供。
    */
-  function loadDefaultSources(force = false): number {
-    if (!__INCLUDE_DEFAULT_SOURCES__) return 0
-    if (!force && sources.value.length > 0) return 0
-    const existingIds = new Set(sources.value.map(s => s.id))
-    let added = 0
-    for (const src of DEFAULT_IPTV_SOURCES) {
-      if (existingIds.has(src.id)) continue
-      sources.value.push({ ...src })
-      added++
-      if (sources.value.length === 1) {
-        currentSourceId.value = src.id
-      }
-    }
-    return added
+  function isSameSource(a: IptvSource, b: IptvSource): boolean {
+    const { lastSyncAt: _aLastSyncAt, ...left } = a
+    const { lastSyncAt: _bLastSyncAt, ...right } = b
+    return JSON.stringify(left) === JSON.stringify(right)
   }
 
-  /**
-   * 聚合插件导入直播源：按 id 去重，返回实际新增数量。
-   * 空壳模式（__INCLUDE_DEFAULT_SOURCES__ = false）下直播源由聚合插件 sources.live 提供。
-   */
-  function importSources(list: IptvSource[]): number {
-    const existingIds = new Set(sources.value.map(s => s.id))
-    let added = 0
+  function importSources(list: IptvSource[]): IptvImportResult {
+    const result = { added: 0, updated: 0 }
     for (const src of list) {
       if (!src?.id) continue
-      if (existingIds.has(src.id)) continue
-      sources.value.push({ ...src })
-      existingIds.add(src.id)
-      added++
-      if (sources.value.length === 1) {
-        currentSourceId.value = src.id
+      const index = sources.value.findIndex(s => s.id === src.id)
+      if (index === -1) {
+        sources.value.push({ ...src })
+        result.added++
+        if (sources.value.length === 1) {
+          currentSourceId.value = src.id
+        }
+        continue
       }
+      if (isSameSource(sources.value[index], src)) continue
+      sources.value[index] = {
+        ...src,
+        lastSyncAt: src.lastSyncAt ?? sources.value[index].lastSyncAt,
+      }
+      result.updated++
     }
-    return added
+    return result
   }
   function addSource(source: IptvSource) {
     sources.value.push(source)
@@ -89,7 +83,6 @@ export const useIptvStore = defineStore('iptv', () => {
     currentSource,
     enabledSources,
     setCurrentSource,
-    loadDefaultSources,
     importSources,
     addSource,
     removeSource,

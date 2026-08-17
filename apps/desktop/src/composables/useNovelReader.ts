@@ -35,7 +35,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
   const rawContent = ref('')
   const loading = ref(false)
   const error = ref('')
-  // 章内分页（章内分页源用，如 biquge1 长章拆成多页）
+  // 章内分页（章内分页源用，如 sourceA 长章拆成多页）
   const chapterTotalPages = ref(1)
   const loadedPages = ref(1)
   const loadingMore = ref(false)
@@ -60,7 +60,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
             currentSite.value = data.site
             currentBookId.value = data.bookId
           }
-          // 分页源 (biquge1/fsshu) 首页只有 ~100 章，预加载全部分页，
+          // 分页源 (sourceA/sourceB) 首页只有 ~100 章，预加载全部分页，
           // 否则旧章节 findIndex 失败、prev/next 到 100 章就断
           if ((data.totalPages || 1) > 1) {
             const all = await preloadNovelAllChapters(data.site, data.bookId).catch(() => [])
@@ -87,7 +87,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       // 读穿：本地已缓存则直接离线渲染
       const cached = await readNovelChapterContent(originalSite, originalBookId, book.value.title, chapter.value)
       if (cached) {
-        // 分页源（biquge1 长章拆多页）即使有缓存也以网络第 1 页为准：
+        // 分页源（sourceA 长章拆多页）即使有缓存也以网络第 1 页为准：
         // 旧缓存可能是旧规则整章抓取/半章写穿的陈旧内容，直接渲染会丢失懒加载分页。
         // 网络不可用（离线）时 getNovelChapterPage 抛错回退到缓存整章渲染。
         const firstPage = chapterUrl

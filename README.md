@@ -107,11 +107,11 @@ pnpm --filter @zplayer/mobile verify:ploader
 
 ## 源与数据
 
-ZPlayer 默认以空源模式启动，`VITE_DEFAULT_SOURCES=true` 才会在构建中注入内置默认源。日常使用可以在应用内添加或导入源：
+ZPlayer 以空源模式启动，公开仓库不内置任何源清单。日常使用通过私有 `zplayer-plugin` 导入，或在应用内添加源：
 
 - CMS API、本地 TVBox 配置或 Bilibili 源
 - IPTV M3U 订阅与 XMLTV 节目单
-- 音乐源、规则书源、漫画源或聚合插件
+- 音乐源、规则书源、漫画源或私有聚合插件
 - WebDAV 同步配置，用于在设备间合并收藏、历史、书架等数据
 
 不同源的质量、鉴权、CORS、ATS 和时效性差异很大。移动 App 端优先使用 HTTPS；H5 开发环境通过本地代理处理部分 CORS 场景。

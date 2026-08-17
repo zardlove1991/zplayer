@@ -17,7 +17,7 @@ import type {
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
 export { useHttpClient, http } from '@zplayer/shared/core'
 
-// 受限域名清单：渲染层 web fetch 在这些域名上有问题（夸克反爬 Origin 校验、笔趣阁系国内 DNS 污染），
+// 受限域名清单：渲染层 web fetch 在这些域名上有问题（夸克反爬 Origin 校验等），
 // 改委托主进程 Node fetch（ipcMain.handle 'zplayer:fetch'，见 main.js）。
 // 其他域名继续走渲染层 web fetch —— 保留 session cookie / DevTools 网络面板可见 / HTTP 连接复用。
 // 新增受限源在此扩展即可（pattern 匹配 hostname）。
@@ -33,20 +33,6 @@ const IPC_HOST_PATTERNS = [
   // 酷狗移动端 API（mobilecdn/m/trackercdn/wwwapi.kugou.com）证书 CN/SAN 与域名不匹配，
   // Chromium 渲染层 fetch 强制 TLS 校验 → ERR_CERT_COMMON_NAME_INVALID。走 IPC 在主进程处理。
   /(^|\.)kugou\.com$/,
-  /(^|\.)biquge1\.com$/,
-  /(^|\.)zdzn\.net$/,
-  /(^|\.)fsshu\.net$/,
-  /(^|\.)tangsanshu\.com$/,
-  /(^|\.)dingdian911\.com$/,
-  /(^|\.)biquwu\.cc$/,
-  /(^|\.)xbiquge\.la$/,
-  /(^|\.)biquwx\.la$/,
-  /(^|\.)bqg\d+\.com$/,
-  // 明文 HTTP 小说源（so-novel 移植：ujxsw/xbiquwk/yeudusk）：https 证书无效（ERR_CERT_*），
-  // 只能走 http。主进程 Node fetch 直连 http 无 TLS/mixed-content 问题，并自动补 UA/Referer。
-  /(^|\.)ujxsw\.org$/,
-  /(^|\.)xbiquwk\.com$/,
-  /(^|\.)yeudusk\.com$/,
   // 拷贝漫画 API：主进程 Node fetch 补 UA/Referer，避免渲染层 fetch 差异。
   /(^|\.)2024manga\.com$/,
   // LLM / AI 服务：opencode.ai 等 OpenAI 兼容端点的 CORS preflight 返回非 2xx，
@@ -110,7 +96,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
       body = options.data
     }
     else if ((headers['Content-Type'] || '').toLowerCase().includes('application/x-www-form-urlencoded')) {
-      // 规则书源 POST form 搜索（dingdian / biquge345）。uni.request 会自动序列化，
+      // 规则书源 POST form 搜索。uni.request 会自动序列化，
       // 这里显式 URLSearchParams，否则对象会被 JSON.stringify 成错误 body。
       body = new URLSearchParams(options.data as Record<string, string>).toString()
     }

@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import defaultSitesData from './default-sites.json'
 
 export interface Site {
   id: string
@@ -12,6 +11,11 @@ export interface Site {
   ext?: string | Record<string, any>
   /** 最后修改时间（同步 LWW 用）。新增/编辑时自动写入。 */
   updatedAt?: number
+}
+
+export interface SiteImportResult {
+  added: number
+  updated: number
 }
 
 export const useSiteStore = defineStore('site', () => {
@@ -55,41 +59,29 @@ export const useSiteStore = defineStore('site', () => {
     }
   }
 
-  function importSites(data: Site[]) {
-    for (const site of data) {
-      if (!sites.value.find(s => s.id === site.id)) {
-        sites.value.push({ ...site, updatedAt: site.updatedAt || Date.now() })
-      }
-    }
-    if (!currentSiteId.value && sites.value.length > 0) {
-      currentSiteId.value = sites.value[0].id
-    }
+  function isSameSite(a: Site, b: Site): boolean {
+    const { updatedAt: _aUpdatedAt, ...left } = a
+    const { updatedAt: _bUpdatedAt, ...right } = b
+    return JSON.stringify(left) === JSON.stringify(right)
   }
 
-  /**
-   * 从 default-sites.json 导入内置默认视频源，按 id 去重。
-   * 不覆盖已存在的同 id 站点；返回新增与已存在数量供调用方提示。
-   */
-  function loadDefaultSites(): { added: number, skipped: number } {
-    // 默认空壳：VITE_DEFAULT_SOURCES=true 时内置默认源（见 vite.config.ts 的 define）。
-    // 否则 __INCLUDE_DEFAULT_SOURCES__ 为 false，default-sites.json 也会被 tree-shake 掉。
-    if (!__INCLUDE_DEFAULT_SOURCES__) return { added: 0, skipped: 0 }
-    const defaults = defaultSitesData as Site[]
-    let added = 0
-    let skipped = 0
-    for (const site of defaults) {
-      if (sites.value.find(s => s.id === site.id)) {
-        skipped++
-      }
-      else {
+  function importSites(data: Site[]): SiteImportResult {
+    const result = { added: 0, updated: 0 }
+    for (const site of data) {
+      const index = sites.value.findIndex(s => s.id === site.id)
+      if (index === -1) {
         sites.value.push({ ...site, updatedAt: site.updatedAt || Date.now() })
-        added++
+        result.added++
+        continue
       }
+      if (isSameSite(sites.value[index], site)) continue
+      sites.value[index] = { ...site, updatedAt: site.updatedAt || Date.now() }
+      result.updated++
     }
     if (!currentSiteId.value && sites.value.length > 0) {
       currentSiteId.value = sites.value[0].id
     }
-    return { added, skipped }
+    return result
   }
 
   function clearSites() {
@@ -107,7 +99,6 @@ export const useSiteStore = defineStore('site', () => {
     removeSite,
     updateSite,
     importSites,
-    loadDefaultSites,
     clearSites,
   }
 }, {

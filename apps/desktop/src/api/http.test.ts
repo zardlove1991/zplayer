@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { FetchHttpClient } from './http'
 
-// http.ts 现在按域名分流：受限域名（夸克/笔趣阁系，见 IPC_HOST_PATTERNS）走 IPC 委托主进程 Node fetch，
+// http.ts 现在按域名分流：受限域名（见 IPC_HOST_PATTERNS）走 IPC 委托主进程 Node fetch，
 // 其他域名走渲染层 web fetch。vitest node 环境无 window/fetch，stub 出来并 mock 两条路径，
 // 断言各自被调用 + body 序列化（两条路径共用序列化逻辑）。
 beforeEach(() => {
@@ -18,9 +18,9 @@ beforeEach(() => {
 })
 
 describe('FetchHttpClient body 编码', () => {
-  it('受限域名（biquge1）走 IPC + URLSearchParams', async () => {
+  it('受限域名（夸克）走 IPC + URLSearchParams', async () => {
     const client = new FetchHttpClient()
-    await client.post('https://www.biquge1.com/search.php', { submit: '', type: 'articlename', s: '斗破苍穹' }, {
+    await client.post('https://vt.quark.cn/search', { submit: '', type: 'articlename', s: '斗破苍穹' }, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     })
     const invokeCalls = (globalThis as any).electronAPI.invoke.mock.calls
@@ -53,4 +53,3 @@ describe('FetchHttpClient body 编码', () => {
     expect(init.body).toBe('{"a":1}')
   })
 })
-

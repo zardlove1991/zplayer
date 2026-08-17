@@ -212,7 +212,7 @@ function loadDetail() {
         site.value = data.site
         bookId.value = data.bookId
       }
-      // 服务端硬编码分页的源 (fsshu/biquge22) 首页只给 ~100 章;
+      // 服务端硬编码分页的源 (sourceB/sourceC) 首页只给 ~100 章;
       // 后台并发预加载全部分页后, 写一次完整 storage,
       // 下次进入 catalog 直接看到完整目录
       if ((data.totalPages || 1) > 1) {
@@ -389,7 +389,7 @@ async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' 
   const controller = new AbortController()
   exportAbort = controller
   exporting.value = true
-  // 分页源（fsshu/biquge22 等）详情页只给首页 ~100 章，先补齐完整目录再导出
+  // 分页源（sourceB/sourceC 等）详情页只给首页 ~100 章，先补齐完整目录再导出
   let chapters = b.chapters
   let lastProgressAt = 0
   try {
