@@ -115,6 +115,23 @@ describe('useLiveSourceSync', () => {
     expect(syncingSourceIds.value.has('s1')).toBe(false)
   })
 
+  it('waits for an in-flight sync without starting a new request', async () => {
+    const iptvStore = useIptvStore()
+    iptvStore.addSource({ id: 's1', name: '测试', url: 'https://source.test/live.m3u', type: 'remote', enabled: true })
+    let resolveRequest: (value: { data: string, statusCode: number }) => void = () => {}
+    mocks.http.mockReturnValue(new Promise(resolve => (resolveRequest = resolve)))
+
+    const { syncSource, whenSourceSynced } = useLiveSourceSync()
+    const syncTask = syncSource('s1')
+    const waitTask = whenSourceSynced('s1')
+    resolveRequest({ data: M3U, statusCode: 200 })
+    const [syncResult, waitResult] = await Promise.all([syncTask, waitTask])
+
+    expect(waitResult).toBe(syncResult)
+    expect(mocks.http).toHaveBeenCalledTimes(1)
+    await expect(whenSourceSynced('s1')).resolves.toBeNull()
+  })
+
   it('does not commit channels when the source is deleted while syncing', async () => {
     const iptvStore = useIptvStore()
     const channelStore = useChannelStore()

@@ -21,7 +21,7 @@ const channelStore = useChannelStore()
 const epgStore = useEpgStore()
 const liveHealthStore = useLiveHealthStore()
 const { checkOne, checkAllInBackground } = useLiveHealth()
-const { syncSource: syncLiveSource, syncingSourceIds } = useLiveSourceSync()
+const { syncSource: syncLiveSource, whenSourceSynced, syncingSourceIds } = useLiveSourceSync()
 const message = useMessage()
 
 const loading = shallowRef(false)
@@ -173,24 +173,41 @@ function statusClassOf(sourceId: string): string {
 }
 
 const checkingAll = computed(() => Object.keys(liveHealthStore.isChecking).length > 0)
+let playChannelToken = 0
 
 /** 源管理弹窗「全部检测」 */
 function runAllChecks() {
   checkAllInBackground()
   message.info('正在后台检测全部直播源...')
 }
-function playChannel(ch: Channel) {
+async function playChannel(ch: Channel) {
+  const token = ++playChannelToken
   playingChannelId.value = ch.id
-  const url = ch.routes[0]?.url || ''
+  const result = await whenSourceSynced(ch.iptvSourceId)
+  if (token !== playChannelToken) return
+
+  const latest = result?.ok
+    ? result.channels.find(channel => channel.id === ch.id)
+    : channelStore.getChannelById(ch.id)
+  if (result?.ok && !latest) {
+    message.warning('频道不存在，请刷新直播源')
+    return
+  }
+  const channel = latest ?? ch
+  const url = channel.routes[0]?.url || ''
+  if (!url) {
+    message.warning('频道线路不存在，请刷新直播源')
+    return
+  }
   router.push({
     name: 'LivePlayer',
     query: {
-      name: ch.name,
+      name: channel.name,
       url,
-      channelId: ch.id,
-      routes: JSON.stringify(ch.routes),
-      group: ch.group,
-      ...(ch.tvgId ? { tvgId: ch.tvgId } : {}),
+      channelId: channel.id,
+      routes: JSON.stringify(channel.routes),
+      group: channel.group,
+      ...(channel.tvgId ? { tvgId: channel.tvgId } : {}),
     },
   })
 }

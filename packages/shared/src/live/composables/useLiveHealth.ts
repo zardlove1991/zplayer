@@ -13,7 +13,7 @@ const STREAM_PROBE_TIMEOUT = 8_000
  *
  * 对每个直播源测两个能力：
  * - list：拉取源列表（m3u/txt）并解析出频道 → 对应视频模块 getCategories/getVideoList
- * - stream：抽测代表性线路可达性 → 直播真正能播的判据
+ * - stream：抽测代表性线路；m3u8 线路校验 manifest 内容，其他线路校验可达性
  */
 export function useLiveHealth() {
   const iptvStore = useIptvStore()
@@ -141,7 +141,19 @@ export function useLiveHealth() {
 }
 
 async function probeStream(url: string): Promise<boolean> {
-  // HEAD 成功已能说明 master 地址可达，且不会把 TS 直播流整段拉进渲染层。
+  // m3u8 地址不能只看 HTTP 200：不少错误页也会返回 200，必须校验 manifest。
+  if (isPlaylistUrl(url)) {
+    const resp = await http<string>({
+      url,
+      method: 'GET',
+      headers: { Range: 'bytes=0-2047' },
+      timeout: STREAM_PROBE_TIMEOUT,
+    })
+    if (resp.statusCode < 200 || resp.statusCode >= 300) return false
+    return typeof resp.data === 'string' && resp.data.trim().startsWith('#EXTM3U')
+  }
+
+  // 非播放列表地址用 HEAD 证明可达，避免把 TS / MP4 直播流整段拉进渲染层。
   try {
     const head = await http<string>({ url, method: 'HEAD', timeout: STREAM_PROBE_TIMEOUT })
     if (head.statusCode >= 200 && head.statusCode < 300) return true
@@ -159,4 +171,13 @@ async function probeStream(url: string): Promise<boolean> {
   if (resp.statusCode < 200 || resp.statusCode >= 300) return false
   const body = typeof resp.data === 'string' ? resp.data.trim() : ''
   return body.startsWith('#EXTM3U') || body.length > 0
+}
+
+function isPlaylistUrl(url: string): boolean {
+  try {
+    return /\.m3u8?$/i.test(new URL(url).pathname)
+  }
+  catch {
+    return /\.m3u8?($|\?)/i.test(url)
+  }
 }

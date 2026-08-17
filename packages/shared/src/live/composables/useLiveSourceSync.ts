@@ -110,5 +110,9 @@ export function useLiveSourceSync() {
     return task
   }
 
-  return { syncSource, syncingSourceIds }
+  function whenSourceSynced(sourceId: string): Promise<LiveSourceSyncResult | null> {
+    return inflightSyncs.get(sourceId) ?? Promise.resolve(null)
+  }
+
+  return { syncSource, whenSourceSynced, syncingSourceIds }
 }

@@ -34,6 +34,7 @@ const error = ref('')
 const videoEl = ref<HTMLVideoElement | null>(null)
 let hls: Hls | null = null
 const loadToken = shallowRef(0)
+const attemptedRouteUrls = new Set<string>()
 
 // 每 60s 触发一次响应式更新（节目切换 / 进度前进）
 const nowTick = ref(Date.now())
@@ -62,7 +63,17 @@ function formatTime(ts: number): string {
   return `${h}:${m}`
 }
 
-function startPlay() {
+function nextAvailableRouteIndex(): number {
+  for (let offset = 1; offset < routes.value.length; offset++) {
+    const index = (routeIndex.value + offset) % routes.value.length
+    const url = routes.value[index]?.url
+    if (url && !attemptedRouteUrls.has(url)) return index
+  }
+  return -1
+}
+
+function startPlay(resetAttemptedRoutes = true) {
+  if (resetAttemptedRoutes) attemptedRouteUrls.clear()
   const route_ = routes.value[routeIndex.value]
   if (!route_?.url) {
     error.value = '无可用线路'
@@ -76,7 +87,9 @@ function startPlay() {
  * 切源核心：根据 URL 判定 videoType + 初始静音策略，再重建 hls.js / 原生 video。
  * 每次切换都销毁旧实例重新拉流，避免同 URL 不触发加载。
  */
-function loadStream(url: string) {
+function loadStream(url: string, options: { resetAttemptedRoutes?: boolean } = {}) {
+  if (options.resetAttemptedRoutes) attemptedRouteUrls.clear()
+  attemptedRouteUrls.add(url)
   loading.value = true
   error.value = ''
   playUrl.value = url
@@ -172,13 +185,11 @@ function handlePlaybackFailure(reason: string, token: number) {
     return
   }
 
-  const nextRouteIndex = routes.value.findIndex((route, index) =>
-    index > routeIndex.value && Boolean(route.url),
-  )
+  const nextRouteIndex = nextAvailableRouteIndex()
   if (nextRouteIndex >= 0) {
     message.warning(`${reason}，自动切换线路 ${nextRouteIndex + 1}`)
     routeIndex.value = nextRouteIndex
-    startPlay()
+    startPlay(false)
     return
   }
 
@@ -231,7 +242,7 @@ function playProgramAt(p: EpgProgram) {
     // 当前节目：回到直播流
     console.log('[EPG] back to live:', route_.url)
     message.info('正在播放')
-    loadStream(route_.url)
+    loadStream(route_.url, { resetAttemptedRoutes: true })
     return
   }
   if (p.start > now) {
@@ -276,7 +287,7 @@ function handleRemoteChannelChange(state: LiveState) {
     routeIndex.value = 0
     channelTvgId.value = ch.tvgId || ''
   }
-  loadStream(state.channelUrl)
+  loadStream(state.channelUrl, { resetAttemptedRoutes: true })
 }
 
 function goBack() {
