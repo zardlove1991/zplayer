@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NEmpty, NIcon, NInput, NModal, NPopover, NSpin, useMessage } from 'naive-ui'
 import { Add, PulseOutline, Refresh, TrashOutline, TvOutline } from '@vicons/ionicons5'
@@ -10,8 +10,8 @@ import { useIptvStore } from '@zplayer/shared/live'
 import { useChannelStore } from '@zplayer/shared/live'
 import { useEpgStore } from '@zplayer/shared/live'
 import { useLiveHealthStore } from '@zplayer/shared/live'
-import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@zplayer/shared/live'
-import { http, proxyResourceUrl } from '@/api/http'
+import { useLiveSourceSync } from '@zplayer/shared/live'
+import { proxyResourceUrl } from '@/api/http'
 import { useLiveHealth } from '@zplayer/shared/live'
 import { dotClassFor, formatRelativeTime, summarizeTestResult } from '@zplayer/shared/live'
 
@@ -21,9 +21,10 @@ const channelStore = useChannelStore()
 const epgStore = useEpgStore()
 const liveHealthStore = useLiveHealthStore()
 const { checkOne, checkAllInBackground } = useLiveHealth()
+const { syncSource: syncLiveSource, syncingSourceIds } = useLiveSourceSync()
 const message = useMessage()
 
-const loading = ref(false)
+const loading = shallowRef(false)
 const activeGroup = ref('')
 const playingChannelId = ref('')
 const showSourcePopup = ref(false)
@@ -44,8 +45,16 @@ const epgCurrent = computed(() => {
 
 const activeChannels = computed(() => {
   if (!activeGroup.value) return []
-  return channelStore.getChannelsByGroup(activeGroup.value)
+  return currentChannels.value.filter(channel => channel.group === activeGroup.value)
 })
+
+const currentChannels = computed(() =>
+  channelStore.channels.filter(channel => channel.iptvSourceId === iptvStore.currentSourceId),
+)
+
+const currentGroups = computed(() => Array.from(new Set(currentChannels.value.map(channel => channel.group))))
+
+const isCurrentSourceSyncing = computed(() => syncingSourceIds.value.has(iptvStore.currentSourceId))
 
 function channelCountOf(sourceId: string): number {
   return channelStore.channels.filter(c => c.iptvSourceId === sourceId).length
@@ -76,47 +85,25 @@ async function testChannelSpeed(ch: Channel) {
   }
 }
 
-async function syncSource(sourceId: string) {
-  const source = iptvStore.sources.find(s => s.id === sourceId)
-  if (!source) return
-
-  loading.value = true
+async function syncSource(sourceId: string, options: { background?: boolean } = {}) {
+  const showPageLoading = !options.background && sourceId === iptvStore.currentSourceId
+  if (showPageLoading) loading.value = true
   try {
-    const resp = await http<string>({ url: source.url })
-    const format = detectIptvFormat(resp.data)
-    let channels: Channel[]
-    let epgUrl: string | undefined
-    if (format === 'm3u') {
-      const parsed = parseM3uSource(resp.data, source.id)
-      channels = parsed.channels
-      epgUrl = parsed.epgUrl
+    const result = await syncLiveSource(sourceId)
+    if (!result.ok) {
+      message.error(options.background ? `直播源后台刷新失败：${result.error ?? '未知错误'}` : `加载失败：${result.error ?? '未知错误'}`)
+      return
     }
-    else {
-      channels = parseTxtSource(resp.data, source.id)
+    if (
+      sourceId === iptvStore.currentSourceId
+      && (!activeGroup.value || !result.channels.some(channel => channel.group === activeGroup.value))
+    ) {
+      activeGroup.value = result.channels[0]?.group ?? ''
     }
-    channelStore.setChannels([
-      ...channelStore.channels.filter(c => c.iptvSourceId !== sourceId),
-      ...channels,
-    ])
-    iptvStore.updateSource(source.id, {
-      lastSyncAt: Date.now(),
-      ...(epgUrl ? { epgUrl } : {}),
-    })
-
-    if (channels.length) {
-      activeGroup.value = channels[0].group
-    }
-    message.success(`已加载 ${channels.length} 个频道`)
-
-    if (epgUrl) {
-      epgStore.ensureLoaded(epgUrl).catch(() => { /* 静默 */ })
-    }
-  }
-  catch {
-    message.error('加载失败，请检查地址')
+    if (!options.background) message.success(`已加载 ${result.channels.length} 个频道`)
   }
   finally {
-    loading.value = false
+    if (showPageLoading) loading.value = false
   }
 }
 
@@ -124,23 +111,24 @@ function switchSource(sourceId: string) {
   // 切源时清空旧 EPG，避免内存里残留上一个源的节目数据
   epgStore.clear()
   iptvStore.setCurrentSource(sourceId)
-  const hasChannels = channelStore.channels.some(c => c.iptvSourceId === sourceId)
-  if (!hasChannels) {
+  if (!currentChannels.value.length) {
     syncSource(sourceId)
   }
   else {
-    const groups = channelStore.groups
-    if (groups.length) activeGroup.value = groups[0]
+    if (!activeGroup.value || !currentGroups.value.includes(activeGroup.value)) {
+      activeGroup.value = currentGroups.value[0] ?? ''
+    }
   }
   showSourcePopup.value = false
 }
 
 function deleteSource(sourceId: string) {
+  const wasCurrent = sourceId === iptvStore.currentSourceId
   iptvStore.removeSource(sourceId)
   channelStore.removeChannelsBySource(sourceId)
-  // 删除的恰是当前分组时，回退到第一个分组
-  if (!channelStore.groups.includes(activeGroup.value)) {
-    activeGroup.value = channelStore.groups[0] || ''
+  if (wasCurrent) epgStore.clear()
+  if (!currentGroups.value.includes(activeGroup.value)) {
+    activeGroup.value = currentGroups.value[0] || ''
   }
 }
 
@@ -222,11 +210,18 @@ onUnmounted(() => {
 })
 
 onActivated(() => {
-  if (iptvStore.currentSource && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
-    syncSource(iptvStore.currentSourceId)
+  const source = iptvStore.currentSource
+  if (!source) return
+
+  if (!currentChannels.value.length) {
+    void syncSource(source.id)
   }
-  else if (channelStore.groups.length && !activeGroup.value) {
-    activeGroup.value = channelStore.groups[0]
+  else {
+    if (!activeGroup.value || !currentGroups.value.includes(activeGroup.value)) {
+      activeGroup.value = currentGroups.value[0] ?? ''
+    }
+    // 保留旧频道先可看，后台换新签名，避免 stale 源进播放器后一路 403。
+    if (isSyncStale(source)) void syncSource(source.id, { background: true })
   }
   // 立即刷新一次（用户切回来时进度条不要等下一分钟）
   nowTick.value = Date.now()
@@ -253,7 +248,7 @@ onActivated(() => {
         <n-button
           size="small"
           quaternary
-          :loading="loading"
+          :loading="loading || isCurrentSourceSyncing"
           :disabled="!iptvStore.currentSourceId"
           @click="iptvStore.currentSourceId && syncSource(iptvStore.currentSourceId)"
         >
@@ -291,14 +286,14 @@ onActivated(() => {
       <!-- Left: group sidebar -->
       <div class="group-sidebar">
         <button
-          v-for="g in channelStore.groups"
+          v-for="g in currentGroups"
           :key="g"
           class="group-item"
           :class="{ active: activeGroup === g }"
           @click="selectGroup(g)"
         >
           <span class="group-name">{{ g }}</span>
-          <span class="group-count">{{ channelStore.getChannelsByGroup(g).length }}</span>
+          <span class="group-count">{{ currentChannels.filter(channel => channel.group === g).length }}</span>
         </button>
       </div>
 
@@ -425,8 +420,8 @@ onActivated(() => {
               size="tiny"
               quaternary
               circle
-              :loading="loading && src.id === iptvStore.currentSourceId"
-              :disabled="loading"
+              :loading="syncingSourceIds.has(src.id)"
+              :disabled="syncingSourceIds.has(src.id)"
               title="刷新"
               @click="syncSource(src.id)"
             >

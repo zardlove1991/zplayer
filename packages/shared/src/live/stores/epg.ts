@@ -24,17 +24,21 @@ export const useEpgStore = defineStore('epg', () => {
   const error = ref<string | null>(null)
   const currentEpgUrl = ref<string>('')
   const lastFetchedAt = ref<number>(0)
+  const loadVersion = ref(0)
 
   async function ensureLoaded(epgUrl: string) {
     if (!epgUrl) return
     // 同一个 URL 已加载完就不再拉
     if (epgUrl === currentEpgUrl.value && programs.value.length > 0) return
+    const version = ++loadVersion.value
     currentEpgUrl.value = epgUrl
+    programs.value = []
 
     // 1. 尝试 storage 缓存
     try {
       const cached = getStorageSync<EpgCacheEntry>(CACHE_KEY_PREFIX + hashUrl(epgUrl))
       if (cached && cached.url === epgUrl && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+        if (version !== loadVersion.value) return
         programs.value = cached.programs
         lastFetchedAt.value = cached.fetchedAt
         return
@@ -49,6 +53,7 @@ export const useEpgStore = defineStore('epg', () => {
     error.value = null
     try {
       const resp = await http<string>({ url: epgUrl })
+      if (version !== loadVersion.value) return
       const parsed = parseEpg(resp.data)
       programs.value = parsed
       lastFetchedAt.value = Date.now()
@@ -65,11 +70,13 @@ export const useEpgStore = defineStore('epg', () => {
       }
     }
     catch (e: any) {
-      error.value = e?.message || 'EPG 加载失败'
+      if (version === loadVersion.value) {
+        error.value = e?.message || 'EPG 加载失败'
+      }
       // 不抛错，频道列表仍可用
     }
     finally {
-      loading.value = false
+      if (version === loadVersion.value) loading.value = false
     }
   }
 
@@ -131,10 +138,12 @@ export const useEpgStore = defineStore('epg', () => {
   }
 
   function clear() {
+    loadVersion.value++
     programs.value = []
     currentEpgUrl.value = ''
     lastFetchedAt.value = 0
     error.value = null
+    loading.value = false
   }
 
   return {

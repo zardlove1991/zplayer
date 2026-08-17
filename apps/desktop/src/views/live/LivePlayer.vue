@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Hls from 'hls.js'
 import { NIcon, useMessage } from 'naive-ui'
@@ -33,6 +33,7 @@ const loading = ref(true)
 const error = ref('')
 const videoEl = ref<HTMLVideoElement | null>(null)
 let hls: Hls | null = null
+const loadToken = shallowRef(0)
 
 // 每 60s 触发一次响应式更新（节目切换 / 进度前进）
 const nowTick = ref(Date.now())
@@ -79,6 +80,7 @@ function loadStream(url: string) {
   loading.value = true
   error.value = ''
   playUrl.value = url
+  loadToken.value++
 
   if (url.includes('.m3u8') || url.includes('.m3u')) {
     videoType.value = 'hls'
@@ -93,14 +95,16 @@ function loadStream(url: string) {
     videoType.value = 'hls'
   }
 
-  nextTick(() => initPlayer(url))
+  nextTick(() => initPlayer(url, 0, loadToken.value))
 }
 
-function initPlayer(url: string, retry = 0) {
+function initPlayer(url: string, retry: number, token: number) {
+  if (token !== loadToken.value) return
+
   const video = videoEl.value
   if (!video) {
     // 容器尚未挂载；最多重试 3 次
-    if (retry < 3) setTimeout(() => initPlayer(url, retry + 1), 50)
+    if (retry < 3) setTimeout(() => initPlayer(url, retry + 1, token), 50)
     else {
       error.value = '播放器初始化失败'
       loading.value = false
@@ -108,8 +112,6 @@ function initPlayer(url: string, retry = 0) {
     return
   }
   destroyPlayer()
-  console.log('[live-player] url=', url.slice(0, 160))
-
   if (videoType.value === 'hls') {
     if (!Hls.isSupported()) {
       error.value = '当前环境不支持 HLS 播放'
@@ -123,21 +125,21 @@ function initPlayer(url: string, retry = 0) {
     })
     hls = instance
     instance.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (token !== loadToken.value) return
       loading.value = false
       video.muted = true
       video.playbackRate = playerStore.defaultPlaybackRate
       video.play().catch(() => {})
-      setTimeout(() => { video.muted = false }, 500)
+      setTimeout(() => {
+        if (token === loadToken.value) video.muted = false
+      }, 500)
     })
     instance.on(Hls.Events.ERROR, (_e, data) => {
       if (data.fatal) {
-        // 销毁实例，避免残留事件继续触发
-        if (hls) {
-          hls.destroy()
-          hls = null
-        }
-        error.value = '播放出错，请切换线路或稍后重试'
-        loading.value = false
+        // 只销毁触发错误的实例，避免旧事件误伤新一轮播放器。
+        instance.destroy()
+        if (hls === instance) hls = null
+        handlePlaybackFailure('播放出错', token)
       }
     })
     instance.loadSource(url)
@@ -146,18 +148,42 @@ function initPlayer(url: string, retry = 0) {
   else {
     // 直链（mp4 / webm / mkv / flv）：原生播放
     video.onloadedmetadata = () => {
+      if (token !== loadToken.value) return
       loading.value = false
       video.playbackRate = playerStore.defaultPlaybackRate
     }
     video.onerror = () => {
-      error.value = '播放出错，请切换线路'
-      loading.value = false
+      handlePlaybackFailure('播放出错', token)
     }
     video.src = url
     video.muted = true
     video.play().catch(() => {})
-    setTimeout(() => { video.muted = false }, 500)
+    setTimeout(() => {
+      if (token === loadToken.value) video.muted = false
+    }, 500)
   }
+}
+
+function handlePlaybackFailure(reason: string, token: number) {
+  if (token !== loadToken.value) return
+  if (syncDisableControls.value) {
+    error.value = `${reason}，等待房主切换`
+    loading.value = false
+    return
+  }
+
+  const nextRouteIndex = routes.value.findIndex((route, index) =>
+    index > routeIndex.value && Boolean(route.url),
+  )
+  if (nextRouteIndex >= 0) {
+    message.warning(`${reason}，自动切换线路 ${nextRouteIndex + 1}`)
+    routeIndex.value = nextRouteIndex
+    startPlay()
+    return
+  }
+
+  error.value = `${reason}，已尝试所有线路`
+  loading.value = false
 }
 
 function destroyPlayer() {

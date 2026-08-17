@@ -82,16 +82,16 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     }
   }
 
-  const isPost = (options.method || 'GET') === 'POST'
+  const method = (options.method || 'GET').toUpperCase()
   const headers: Record<string, string> = { ...(options.headers || {}) }
   // 请求 Content-Type（区分大小写：接受 Content-Type 和 content-type）；响应头解析在下方 const contentType
   const reqContentType = headers['Content-Type'] || headers['content-type'] || ''
-  if (isPost && options.data && !reqContentType) {
+  if (method !== 'GET' && method !== 'HEAD' && options.data && !reqContentType) {
     headers['Content-Type'] = 'application/json'
   }
 
   let body: string | undefined
-  if (isPost && options.data !== undefined && options.data !== null) {
+  if (method !== 'GET' && method !== 'HEAD' && options.data !== undefined && options.data !== null) {
     if (typeof options.data === 'string') {
       body = options.data
     }
@@ -111,7 +111,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     console.log(`[ipc-fetch] ${options.method || 'GET'} ${url.substring(0, 120)}`)
     const result = await window.electronAPI.invoke('zplayer:fetch', {
       url,
-      method: isPost ? 'POST' : 'GET',
+      method,
       headers,
       body,
       timeout: options.timeout || 12000,
@@ -126,7 +126,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   const timer = setTimeout(() => controller.abort(), options.timeout || 12000)
   try {
     const resp = await fetch(url, {
-      method: isPost ? 'POST' : 'GET',
+      method,
       headers,
       body,
       signal: controller.signal,

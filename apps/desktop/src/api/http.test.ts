@@ -52,4 +52,14 @@ describe('FetchHttpClient body 编码', () => {
     expect(init.method).toBe('POST')
     expect(init.body).toBe('{"a":1}')
   })
+
+  it('HEAD 请求不会被降级成 GET', async () => {
+    const client = new FetchHttpClient()
+    await client.request({ url: 'https://api.example.com/live.m3u8', method: 'HEAD' })
+
+    const fetchCalls = (globalThis as any).fetch.mock.calls
+    expect(fetchCalls.length).toBe(1)
+    expect(fetchCalls[0][1].method).toBe('HEAD')
+    expect(fetchCalls[0][1].body).toBeUndefined()
+  })
 })

@@ -6,13 +6,14 @@ import { http } from '../../core'
 
 const CONCURRENCY = 2
 const FETCH_TIMEOUT = 20_000 // 部分公网源响应慢（如 222.169.85.8 要 4-10s），放宽到 20s
+const STREAM_PROBE_TIMEOUT = 8_000
 
 /**
  * 直播源健康检测（对齐视频模块 useSiteHealth）。
  *
  * 对每个直播源测两个能力：
  * - list：拉取源列表（m3u/txt）并解析出频道 → 对应视频模块 getCategories/getVideoList
- * - stream：抽测第一个频道的流地址 master m3u8 可达 → 直播真正能播的判据
+ * - stream：抽测代表性线路可达性 → 直播真正能播的判据
  */
 export function useLiveHealth() {
   const iptvStore = useIptvStore()
@@ -43,24 +44,30 @@ export function useLiveHealth() {
         errors.push('list: 列表为空或格式无法解析')
       }
 
-      // 能力 2: stream —— 抽测第一个频道的流地址
+      // 能力 2: stream —— 抽测多个频道，任意一条线路可播即视为可播。
       if (channelCount > 0) {
-        try {
-          const firstUrl = channels[0].routes[0]?.url
-          if (!firstUrl) throw new Error('无流地址')
-          const streamResp = await http<string>({ url: firstUrl, timeout: FETCH_TIMEOUT })
-          const body = String(streamResp.data ?? '').trim()
-          const ok = streamResp.statusCode === 200 && (body.includes('#EXTM3U') || body.length > 0)
-          if (ok) {
-            capabilities.stream = 'ok'
-          }
-          else {
-            throw new Error('HTTP ' + streamResp.statusCode + '，响应为空')
-          }
+        const samples = channels
+          .flatMap(channel => channel.routes.map(route => route.url))
+          .filter(url => Boolean(url))
+        const indexes = Array.from(new Set([0, Math.floor(samples.length / 2), samples.length - 1]))
+        const probes = indexes.flatMap((index) => {
+          const url = samples[index]
+          return url ? [url] : []
+        })
+        const results = await Promise.allSettled(probes.map(url => probeStream(url)))
+        const ok = results.some(result => result.status === 'fulfilled' && result.value)
+        if (ok) {
+          capabilities.stream = 'ok'
         }
-        catch (err) {
+        else {
           capabilities.stream = 'fail'
-          errors.push('stream: ' + (err as Error).message)
+          const messages = results
+            .map(result =>
+              result.status === 'rejected'
+                ? result.reason instanceof Error ? result.reason.message : String(result.reason)
+                : '响应无效',
+            )
+          errors.push('stream: ' + (messages[0] ?? '无流地址'))
         }
       }
       else {
@@ -131,4 +138,25 @@ export function useLiveHealth() {
   }
 
   return { checkOne, checkAllInBackground, runCheck }
+}
+
+async function probeStream(url: string): Promise<boolean> {
+  // HEAD 成功已能说明 master 地址可达，且不会把 TS 直播流整段拉进渲染层。
+  try {
+    const head = await http<string>({ url, method: 'HEAD', timeout: STREAM_PROBE_TIMEOUT })
+    if (head.statusCode >= 200 && head.statusCode < 300) return true
+  }
+  catch {
+    // 部分源不支持 HEAD，继续用 Range 兜底。
+  }
+
+  const resp = await http<string>({
+    url,
+    method: 'GET',
+    headers: { Range: 'bytes=0-2047' },
+    timeout: STREAM_PROBE_TIMEOUT,
+  })
+  if (resp.statusCode < 200 || resp.statusCode >= 300) return false
+  const body = typeof resp.data === 'string' ? resp.data.trim() : ''
+  return body.startsWith('#EXTM3U') || body.length > 0
 }
