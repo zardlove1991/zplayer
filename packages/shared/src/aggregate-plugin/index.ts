@@ -356,3 +356,41 @@ export async function loadAggregatePluginFromWebDAV(
   const settingStore = useSettingStore()
   return loadAggregatePlugin(getWebDAVText, settingStore.webdavConfig, settingStore.aggregatePlugin.filename)
 }
+
+export interface AggregatePluginAutoRefresherOptions {
+  load: () => Promise<AggregatePluginLoadResult>
+  intervalMs?: number
+  onLoaded?: (result: AggregatePluginLoadResult) => void
+  onError?: (error: unknown) => void
+}
+
+/**
+ * 聚合插件自动刷新器：合并并发请求，并用间隔节流前台刷新，避免频繁下载 WebDAV 文件。
+ */
+export function createAggregatePluginAutoRefresher(options: AggregatePluginAutoRefresherOptions) {
+  const intervalMs = options.intervalMs ?? 5 * 60 * 1000
+  let lastAttemptAt = 0
+  let pending: Promise<void> | null = null
+
+  async function refresh(force = false): Promise<void> {
+    if (pending) return pending
+    const now = Date.now()
+    if (!force && now - lastAttemptAt < intervalMs) return
+
+    lastAttemptAt = now
+    pending = (async () => {
+      try {
+        options.onLoaded?.(await options.load())
+      }
+      catch (error) {
+        options.onError?.(error)
+      }
+      finally {
+        pending = null
+      }
+    })()
+    return pending
+  }
+
+  return { refresh }
+}

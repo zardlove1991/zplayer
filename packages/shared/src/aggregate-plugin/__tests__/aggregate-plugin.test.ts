@@ -6,7 +6,7 @@
  * - applyAggregatePlugin 把清单分发到各 store，坏条目只跳过自身
  * - musicBuiltins 启用、聚合托管音乐插件卸载、重复加载幂等
  */
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { setPlatformHttp, type HttpClient } from '../../core'
 import { getAllMusicPlatforms, useMusicPluginStore } from '../../music'
@@ -14,7 +14,13 @@ import { useIptvStore, type IptvSource } from '../../live'
 import { useNovelSourceStore } from '../../novel'
 import { useComicSourceStore } from '../../comic'
 import { useSiteStore } from '../../video'
-import { applyAggregatePlugin, parseAggregatePlugin, setAggregateLiveImporter } from '../index'
+import {
+  applyAggregatePlugin,
+  createAggregatePluginAutoRefresher,
+  parseAggregatePlugin,
+  setAggregateLiveImporter,
+  type AggregatePluginLoadResult,
+} from '../index'
 
 const mockHttpClient: HttpClient = {
   get: async <T = any>(_url: string, _opts?: any): Promise<T> => ({ data: '', statusCode: 200 } as T),
@@ -104,6 +110,13 @@ const USER_MUSIC_PLUGIN = {
   `,
 }
 
+const LOAD_RESULT: AggregatePluginLoadResult = {
+  manifest: { id: 'auto-refresh-test', name: '自动刷新测试', version: '0.0.1' },
+  total: { novel: 0, comic: 0, video: 0, live: 0, music: 0 },
+  added: { novel: 0, comic: 0, video: 0, live: 0, music: 0 },
+  skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0 },
+}
+
 /** 最小可应用清单：每类 1 条合法数据 + 1 个 comic/music builtin。 */
 const APPLY_MANIFEST = {
   platform: 'zplayer-aggregate',
@@ -174,7 +187,48 @@ beforeEach(() => {
   localStorage.clear()
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('aggregate-plugin loader', () => {
+  it('createAggregatePluginAutoRefresher：合并并发刷新并按间隔节流', async () => {
+    vi.useFakeTimers()
+    let releaseLoad!: (value: AggregatePluginLoadResult) => void
+    const calls: number[] = []
+    const loaded: AggregatePluginLoadResult[] = []
+    const refresher = createAggregatePluginAutoRefresher({
+      intervalMs: 60_000,
+      load: () => new Promise((resolve) => {
+        calls.push(Date.now())
+        if (calls.length === 1) {
+          releaseLoad = resolve
+          return
+        }
+        resolve(LOAD_RESULT)
+      }),
+      onLoaded: result => loaded.push(result),
+    })
+
+    const first = refresher.refresh(true)
+    const second = refresher.refresh(true)
+    expect(calls).toHaveLength(1)
+    expect(loaded).toHaveLength(0)
+
+    releaseLoad(LOAD_RESULT)
+    await first
+    await second
+    expect(loaded).toEqual([LOAD_RESULT])
+
+    await refresher.refresh()
+    expect(calls).toHaveLength(1)
+
+    vi.setSystemTime(Date.now() + 60_001)
+    await refresher.refresh()
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toBeGreaterThan(calls[0])
+  })
+
   it('parseAggregatePlugin：沙箱解析清单并校验 platform', () => {
     const code = `module.exports = ${JSON.stringify(APPLY_MANIFEST)}`
     const raw = parseAggregatePlugin(code, 'webdav:test.js')

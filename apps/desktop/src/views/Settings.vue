@@ -66,14 +66,20 @@ const aggregateLastText = computed(() => {
 })
 
 function onAggregateToggle(value: boolean) {
+  aggregateEnabled.value = value
   settingStore.updateAggregatePlugin({ enabled: value })
+  if (value && settingStore.webdavConfig.url) loadAggregate()
 }
 
-function saveAggregateConfig() {
+async function saveAggregateConfig() {
   settingStore.updateAggregatePlugin({
     enabled: aggregateEnabled.value,
     filename: aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME,
   })
+  if (settingStore.aggregatePlugin.enabled && settingStore.webdavConfig.url) {
+    await loadAggregate()
+    return
+  }
   message.success('聚合插件设置已保存')
 }
 
@@ -165,6 +171,7 @@ async function saveWebDAVConfig() {
     console.warn('[sync] webdav config persist failed:', err)
   }
   message.success('WebDAV 配置已保存')
+  if (settingStore.aggregatePlugin.enabled) await loadAggregate()
 }
 
 async function testWebDAV() {
@@ -288,21 +295,22 @@ async function copyConfigQR() {
 
 const SETTINGS_SECTIONS = [
   'sources', 'appearance', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
-  'music', 'aggregate-plugin', 'novel', 'novel-data', 'cache', 'ai',
+  'music', 'novel', 'novel-data', 'cache', 'ai',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
 const route = useRoute()
-const activeSection = ref<SettingsSection>(
-  typeof route.query.section === 'string' && (SETTINGS_SECTIONS as readonly string[]).includes(route.query.section)
-    ? route.query.section as SettingsSection
-    : 'appearance',
-)
+function resolveSettingsSection(value: unknown): SettingsSection | null {
+  if (typeof value !== 'string') return null
+  // 兼容旧版「聚合插件」独立设置页深链。
+  const section = value === 'aggregate-plugin' ? 'sync' : value
+  return (SETTINGS_SECTIONS as readonly string[]).includes(section) ? section as SettingsSection : null
+}
+
+const activeSection = ref<SettingsSection>(resolveSettingsSection(route.query.section) ?? 'appearance')
 
 watch(() => route.query.section, (s) => {
-  if (typeof s === 'string' && (SETTINGS_SECTIONS as readonly string[]).includes(s)) {
-    activeSection.value = s as SettingsSection
-  }
+  activeSection.value = resolveSettingsSection(s) ?? activeSection.value
 })
 
 const themeOptions = computed(() => themeColorOptions)
@@ -516,6 +524,31 @@ function formatBytes(n: number): string {
           </div>
           <div class="set-hint">双向同步先合并远程数据到本地，再上传合并后的结果。首次使用建议先在一端「仅上传」，另一端「仅下载」。</div>
         </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">聚合插件</h3>
+          <div class="set-row">
+            <span class="set-text">自动加载</span>
+            <n-switch :value="aggregateEnabled" @update:value="onAggregateToggle" />
+          </div>
+          <div class="set-row">
+            <span class="set-text">上次加载</span>
+            <span class="set-val">{{ aggregateLastText }}</span>
+          </div>
+          <div class="webdav-form">
+            <div class="form-row">
+              <label class="form-label">文件名（放在 WebDAV remotePath 目录下）</label>
+              <n-input v-model:value="aggregateFilename" placeholder="zplayer-aggregate.js" />
+            </div>
+            <div class="form-actions">
+              <n-button @click="saveAggregateConfig">保存设置</n-button>
+              <n-button type="primary" :loading="aggregateLoading" @click="loadAggregate">重新拉取</n-button>
+            </div>
+          </div>
+          <div v-if="aggregateMessage" class="set-hint" style="margin-top: 12px;">{{ aggregateMessage }}</div>
+          <div class="set-hint">插件会在启动、回到前台或保存相关配置时自动拉取；修改文件名后保存会立即重新拉取。</div>
+          <div class="set-hint">构建产物来自私有仓库 zplayer-plugin：pnpm build 后上传 dist/zplayer-aggregate.js。</div>
+        </section>
       </div>
 
       <!-- ============ 配置二维码 ============ -->
@@ -648,7 +681,7 @@ function formatBytes(n: number): string {
           <div class="set-row">
             <span class="set-text">{{ siteStore.sites.length }} 个视频源</span>
             <div class="row-right">
-              <n-button size="small" @click="activeSection = 'aggregate-plugin'">去聚合插件</n-button>
+              <n-button size="small" @click="activeSection = 'sync'">数据同步</n-button>
               <n-button size="small" type="error" ghost :disabled="!siteStore.sites.length" @click="clearAllSites">全部清除</n-button>
             </div>
           </div>
@@ -743,41 +776,6 @@ function formatBytes(n: number): string {
         </section>
       </div>
 
-      <!-- ============ 聚合插件 ============ -->
-      <div v-else-if="activeSection === 'aggregate-plugin'" class="settings-panel">
-        <h2 class="panel-title font-display">聚合插件</h2>
-
-        <section class="setting-section">
-          <div class="set-row">
-            <span class="set-text">启动自动加载</span>
-            <n-switch :value="aggregateEnabled" @update:value="onAggregateToggle" />
-          </div>
-          <div class="set-row">
-            <span class="set-text">WebDAV</span>
-            <span class="set-val">{{ settingStore.webdavConfig.url ? '已配置' : '未配置' }}</span>
-          </div>
-          <div class="set-row">
-            <span class="set-text">上次加载</span>
-            <span class="set-val">{{ aggregateLastText }}</span>
-          </div>
-        </section>
-
-        <section class="setting-section">
-          <h3 class="section-title">远端文件</h3>
-          <div class="webdav-form">
-            <div class="form-row">
-              <label class="form-label">文件名（放在 WebDAV remotePath 目录下）</label>
-              <n-input v-model:value="aggregateFilename" placeholder="zplayer-aggregate.js" />
-            </div>
-            <div class="form-actions">
-              <n-button @click="saveAggregateConfig">保存设置</n-button>
-              <n-button type="primary" :loading="aggregateLoading" @click="loadAggregate">拉取并导入</n-button>
-            </div>
-          </div>
-          <div v-if="aggregateMessage" class="set-hint" style="margin-top: 12px;">{{ aggregateMessage }}</div>
-          <div class="set-hint">构建：在私有仓库 zplayer-plugin 执行 pnpm build，把 dist/zplayer-aggregate.js 上传到坚果云。</div>
-        </section>
-      </div>
       <!-- ============ 小说阅读设置 ============ -->
       <div v-else-if="activeSection === 'novel'" class="settings-panel">
         <h2 class="panel-title font-display">阅读设置</h2>

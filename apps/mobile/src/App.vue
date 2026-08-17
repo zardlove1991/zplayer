@@ -11,7 +11,7 @@ import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphan
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic';
 import { autoSyncOnLaunch } from '@zplayer/shared/sync';
 import { createWebDAVTransport } from '@/utils/webdav';
-import { loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
+import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
 import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
 import { reconcileEntry, type ScanResult } from '@/utils/cache-video/reconcile';
@@ -22,6 +22,32 @@ import { useVideoCache } from '@/composables/useVideoCache';
 
 /** scope B 网络切换追踪：null = 尚未初始化（避免启动瞬间误触发）。 */
 let prevNetworkType: string | null = null;
+
+const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
+  load: loadAggregatePluginFromWebDAV,
+  onLoaded: (result) => {
+    if (result.added.novel > 0) {
+      useNovelSourceHealth().checkAllInBackground()
+        .catch(e => console.warn('[novel-health] post-aggregate check failed:', e));
+    }
+    if (result.added.comic > 0) {
+      useComicSourceHealth().checkAllInBackground()
+        .catch(e => console.warn('[comic-health] post-aggregate check failed:', e));
+    }
+  },
+  onError: (e) => console.warn('[aggregate-plugin] refresh failed:', e),
+});
+
+function refreshAggregatePlugin(force = false): Promise<void> {
+  const settingStore = useSettingStore();
+  if (!settingStore.aggregatePlugin.enabled || !settingStore.webdavConfig.url) return Promise.resolve();
+  return aggregatePluginRefresher.refresh(force);
+}
+
+onShow(() => {
+  // APP 端回到前台时刷新聚合插件；H5 由下方 focus/visibilitychange 处理。
+  refreshAggregatePlugin();
+});
 
 onLaunch(() => {
   const settingStore = useSettingStore()
@@ -41,29 +67,19 @@ onLaunch(() => {
   // H5 端：切回标签页/窗口时再拉取一次远端变更（如另一端删除的历史/收藏），避免要等重启或手动同步
   // #ifdef H5
   const syncOnVisible = () => {
-    if (document.visibilityState === 'visible') autoSyncOnLaunch(createWebDAVTransport());
+    if (document.visibilityState === 'visible') {
+      autoSyncOnLaunch(createWebDAVTransport());
+      refreshAggregatePlugin();
+    }
   };
   document.addEventListener('visibilitychange', syncOnVisible);
   window.addEventListener('focus', syncOnVisible);
   // #endif
-  // 聚合插件：启用且已配置 WebDAV 时，启动自动拉取一次（失败静默，不阻塞首屏）
+  // 聚合插件：启用且已配置 WebDAV 时，启动强制拉取；后台刷新由 refresher 节流（失败静默，不阻塞首屏）
   // 注意：加载晚于下方的 health check，新增的源需要在 .then 内补一次检测，
   // 否则这次启动期间新源不会被检测（用户得重启 App 才看到健康状态）。
   try {
-    if (settingStore.aggregatePlugin.enabled && settingStore.webdavConfig.url) {
-      loadAggregatePluginFromWebDAV()
-        .then((result) => {
-          if (result.added.novel > 0) {
-            useNovelSourceHealth().checkAllInBackground()
-              .catch(e => console.warn('[novel-health] post-aggregate check failed:', e));
-          }
-          if (result.added.comic > 0) {
-            useComicSourceHealth().checkAllInBackground()
-              .catch(e => console.warn('[comic-health] post-aggregate check failed:', e));
-          }
-        })
-        .catch((e) => console.warn('[aggregate-plugin] launch load failed:', e));
-    }
+    refreshAggregatePlugin(true);
   }
   catch (e) {
     console.warn('[aggregate-plugin] launch skip:', e);

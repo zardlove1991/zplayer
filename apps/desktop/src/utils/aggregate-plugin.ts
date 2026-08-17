@@ -5,6 +5,7 @@
 
 import { getWebDAVText } from '@/utils/webdav'
 import {
+  createAggregatePluginAutoRefresher,
   loadAggregatePlugin as sharedLoadAggregatePlugin,
   loadAggregatePluginFromWebDAV as sharedLoadAggregatePluginFromWebDAV,
   setAggregateLiveImporter,
@@ -18,6 +19,7 @@ export {
   parseAggregatePlugin,
   applyAggregatePlugin,
   setAggregateLiveImporter,
+  createAggregatePluginAutoRefresher,
 } from '@zplayer/shared/aggregate-plugin'
 export type {
   AggregatePluginManifest,
