@@ -109,14 +109,15 @@ export function comicBookDir(site: string, comicId: string, title: string): stri
   return `${COMIC_CACHE_ROOT}/${sanitizeFilename(title)} (${shortTag(`${site}:${comicId}`)})`
 }
 
-/** 章节目录：`<漫画目录>/<章节名>` */
+/** 章节目录：`<漫画目录>/<章节名> (<6位hash>)` */
 export function comicChapterDir(
   site: string,
   comicId: string,
   comicTitle: string,
   chapterTitle: string,
+  chapterId: string,
 ): string {
-  return `${comicBookDir(site, comicId, comicTitle)}/${sanitizeFilename(chapterTitle)}`
+  return `${comicBookDir(site, comicId, comicTitle)}/${sanitizeFilename(chapterTitle)} (${shortTag(chapterId)})`
 }
 
 /** 章节 _meta.json 路径。 */
@@ -125,8 +126,20 @@ export function comicChapterMetaPath(
   comicId: string,
   comicTitle: string,
   chapterTitle: string,
+  chapterId: string,
 ): string {
-  return `${comicChapterDir(site, comicId, comicTitle, chapterTitle)}/_meta.json`
+  return `${comicChapterDir(site, comicId, comicTitle, chapterTitle, chapterId)}/_meta.json`
+}
+
+/** 章节 content.json 路径（记录章节元信息 + 本地图片页序）。 */
+export function comicChapterContentPath(
+  site: string,
+  comicId: string,
+  comicTitle: string,
+  chapterTitle: string,
+  chapterId: string,
+): string {
+  return `${comicChapterDir(site, comicId, comicTitle, chapterTitle, chapterId)}/content.json`
 }
 
 /** 漫画单页路径（5 位零填充）。 */
@@ -135,8 +148,9 @@ export function comicPagePath(
   comicId: string,
   comicTitle: string,
   chapterTitle: string,
+  chapterId: string,
   index: number,
   ext = 'jpg',
 ): string {
-  return `${comicChapterDir(site, comicId, comicTitle, chapterTitle)}/pages/${String(index).padStart(5, '0')}.${ext}`
+  return `${comicChapterDir(site, comicId, comicTitle, chapterTitle, chapterId)}/pages/${String(index).padStart(5, '0')}.${ext}`
 }

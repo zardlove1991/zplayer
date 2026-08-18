@@ -89,6 +89,24 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
     pl.updatedAt = Date.now()
   }
 
+  /** 手动拖拽排序：把 from 位置移动到 to 位置。 */
+  function reorderSongs(id: string, from: number, to: number): void {
+    const pl = getPlaylist(id)
+    if (!pl || from === to || from < 0 || to < 0 || from >= pl.songs.length || to >= pl.songs.length) return
+    const next = [...pl.songs]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    pl.songs = next
+    pl.updatedAt = Date.now()
+  }
+
+  function setCover(id: string, cover: string): void {
+    const pl = getPlaylist(id)
+    if (!pl) return
+    pl.cover = cover.trim() || undefined
+    pl.updatedAt = Date.now()
+  }
+
   function clear(id: string): void {
     const pl = getPlaylist(id)
     if (!pl) return
@@ -132,7 +150,20 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
     }
   }
 
-  return { playlists, getPlaylist, hasSong, create, remove, rename, clear, addSong, addSongs, removeSong }
+  return {
+    playlists,
+    getPlaylist,
+    hasSong,
+    create,
+    remove,
+    rename,
+    reorderSongs,
+    setCover,
+    clear,
+    addSong,
+    addSongs,
+    removeSong,
+  }
 }, {
   persist: true,
 })

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NIcon, NModal, NInput, NEmpty, NPopconfirm } from 'naive-ui'
-import { ArrowBackOutline, CreateOutline, TrashOutline, DownloadOutline, CloudDownloadOutline } from '@vicons/ionicons5'
+import { ArrowBackOutline, CreateOutline, TrashOutline, DownloadOutline, CloudDownloadOutline, CloudUploadOutline, ImageOutline } from '@vicons/ionicons5'
 import { useMusicPlaylistStore, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -22,6 +22,13 @@ const songs = computed<MusicSong[]>(() => playlist.value?.songs ?? [])
 
 const showRename = ref(false)
 const renameName = ref('')
+const coverUrl = ref('')
+const importInputRef = ref<HTMLInputElement | null>(null)
+const importing = ref(false)
+
+watch(playlist, (pl) => {
+  coverUrl.value = pl?.cover || ''
+}, { immediate: true })
 
 function playAll() {
   if (songs.value.length) player.playSong(songs.value[0], songs.value)
@@ -41,6 +48,49 @@ function removeSong(song: MusicSong) {
   if (!pl) return
   playlistStore.removeSong(pl.id, song.id, song.source)
   scheduleDataSync()
+}
+
+function reorder(from: number, to: number) {
+  const pl = playlist.value
+  if (!pl) return
+  playlistStore.reorderSongs(pl.id, from, to)
+  scheduleDataSync()
+}
+
+function saveCover() {
+  const pl = playlist.value
+  if (!pl) return
+  playlistStore.setCover(pl.id, coverUrl.value)
+  scheduleDataSync()
+  showToast({ title: coverUrl.value.trim() ? '封面已更新' : '已恢复默认封面', icon: 'success' })
+}
+
+async function importPlaylist(event: Event) {
+  const pl = playlist.value
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!pl || !file) return
+  importing.value = true
+  try {
+    const text = await file.text()
+    const parsed = JSON.parse(text) as { type?: string, songs?: MusicSong[] }
+    if (parsed.type !== 'zplayer-music-playlist' || !Array.isArray(parsed.songs)) {
+      throw new Error('不是有效的 ZPlayer 歌单文件')
+    }
+    const added = playlistStore.addSongs(pl.id, parsed.songs)
+    scheduleDataSync()
+    showToast({
+      title: added ? `已导入 ${added} 首歌曲` : '导入完成，没有新增歌曲',
+      icon: added ? 'success' : 'info',
+    })
+  }
+  catch (error: unknown) {
+    showToast({ title: error instanceof Error ? error.message : '歌单导入失败', icon: 'error' })
+  }
+  finally {
+    importing.value = false
+    input.value = ''
+  }
 }
 
 function openRename() {
@@ -126,7 +176,7 @@ function goBack() {
       <MusicDetailHeader
         :title="playlist.name"
         :count="songs.length"
-        :avatar="songs[0]?.cover || ''"
+        :avatar="playlist.cover || songs[0]?.cover || ''"
         :subtitle="`${songs.length} 首歌曲 · 更新于 ${new Date(playlist.updatedAt).toLocaleDateString()}`"
         @back="goBack"
         @play-all="playAll"
@@ -144,6 +194,17 @@ function goBack() {
         <n-button size="small" @click="exportPlaylist">
           <template #icon><n-icon><CloudDownloadOutline /></n-icon></template>
           导出歌单
+        </n-button>
+        <div class="cover-field">
+          <n-input v-model:value="coverUrl" placeholder="自定义封面 URL" clearable size="small" @keyup.enter="saveCover" />
+          <n-button size="small" @click="saveCover">
+            <template #icon><n-icon><ImageOutline /></n-icon></template>
+            保存封面
+          </n-button>
+        </div>
+        <n-button size="small" :loading="importing" @click="importInputRef?.click()">
+          <template #icon><n-icon><CloudUploadOutline /></n-icon></template>
+          导入歌单
         </n-button>
         <n-popconfirm v-if="songs.length" @positive-click="clearPlaylist">
           <template #trigger>
@@ -173,6 +234,7 @@ function goBack() {
         @play="playSong"
         @toggle-favorite="toggleFavorite"
         @remove-from-playlist="removeSong"
+        @reorder="reorder"
       />
     </template>
 
@@ -190,6 +252,7 @@ function goBack() {
     <n-modal v-model:show="showRename" preset="dialog" title="重命名歌单" positive-text="保存" negative-text="取消" @positive-click="submitRename" @negative-click="showRename = false">
       <n-input v-model:value="renameName" placeholder="输入新名称" maxlength="30" clearable autofocus @keyup.enter="submitRename" />
     </n-modal>
+    <input ref="importInputRef" type="file" accept="application/json,.json" class="hidden-input" @change="importPlaylist">
   </div>
 </template>
 
@@ -206,5 +269,7 @@ function goBack() {
   gap: 8px;
   flex-wrap: wrap;
 }
+.cover-field { display: flex; align-items: center; gap: 6px; min-width: 280px; flex: 1 1 280px; }
+.hidden-input { display: none; }
 .not-found { padding: 80px 0; }
 </style>

@@ -9,11 +9,13 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   avatar?: string
   subtitle?: string
+  squareCover?: boolean
 }>(), {
   count: 0,
   loading: false,
   avatar: '',
   subtitle: '',
+  squareCover: false,
 })
 
 const emit = defineEmits<{ back: []; playAll: [] }>()
@@ -26,7 +28,7 @@ const { src: avatarSrc } = useFetchImage(() => props.avatar)
       <n-icon size="16"><ArrowBackOutline /></n-icon>
       <span>返回</span>
     </button>
-    <img v-if="avatarSrc" class="detail-avatar" :src="avatarSrc" :alt="title" />
+    <img v-if="avatarSrc" class="detail-avatar" :class="{ 'detail-avatar--square': squareCover }" :src="avatarSrc" :alt="title" />
     <div class="detail-heading">
       <h1 class="detail-title">{{ title }}</h1>
       <p class="detail-sub">{{ subtitle || (loading ? '加载中…' : `${count} 首歌曲`) }}</p>
@@ -87,6 +89,7 @@ const { src: avatarSrc } = useFetchImage(() => props.avatar)
   background: var(--bg-elevated);
   border: 1px solid var(--border);
 }
+.detail-avatar--square { width: 84px; height: 84px; border-radius: var(--radius-md); }
 .detail-heading { min-width: 0; }
 .detail-title {
   margin: 0;

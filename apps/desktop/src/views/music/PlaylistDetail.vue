@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getMusicAdapter, useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
+import { NButton, NIcon } from 'naive-ui'
+import { SaveOutline } from '@vicons/ionicons5'
+import { getMusicAdapter, useMusicFavoriteStore, useMusicPlaylistStore, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
+import { showToast } from '@/uni-shim/ui'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import MusicDetailHeader from '@/components/music/MusicDetailHeader.vue'
 
@@ -11,6 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
+const playlistStore = useMusicPlaylistStore()
 
 const songs = ref<MusicSong[]>([])
 const loading = ref(false)
@@ -44,6 +48,23 @@ function toggleFavorite(song: MusicSong) {
   scheduleDataSync()
 }
 
+function saveToMyPlaylist() {
+  if (loading.value || !songs.value.length) {
+    showToast({ title: '歌单尚未加载完成', icon: 'warning' })
+    return
+  }
+  const name = String(route.query.title || `远程歌单 ${String(route.query.id || '').slice(0, 8)}`)
+  const existing = playlistStore.playlists.find(pl => pl.name === name)
+  const id = existing?.id || playlistStore.create(name, songs.value)
+  if (!id) {
+    showToast({ title: '歌单数量已达上限', icon: 'warning' })
+    return
+  }
+  const added = playlistStore.addSongs(id, songs.value)
+  scheduleDataSync()
+  showToast({ title: added ? `已保存 ${added} 首到「${name}」` : '歌单歌曲已保存', icon: 'success' })
+}
+
 onMounted(() => load())
 </script>
 
@@ -56,6 +77,12 @@ onMounted(() => load())
       @back="router.back()"
       @play-all="playAll"
     />
+    <div class="detail-toolbar">
+      <n-button size="small" type="primary" @click="saveToMyPlaylist">
+        <template #icon><n-icon><SaveOutline /></n-icon></template>
+        收藏整个歌单
+      </n-button>
+    </div>
     <MusicSongList
       :songs="songs"
       :loading="loading"
@@ -73,4 +100,5 @@ onMounted(() => load())
   gap: 18px;
   padding: 24px 28px 32px;
 }
+.detail-toolbar { display: flex; justify-content: flex-end; }
 </style>

@@ -513,6 +513,6 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
   }
 }, {
   persist: {
-    pick: ['serverType', 'embeddedPort', 'embeddedLan', 'externalServerUrl', 'externalServerAuth', 'userName'],
+    paths: ['serverType', 'embeddedPort', 'embeddedLan', 'externalServerUrl', 'externalServerAuth', 'userName'],
   },
 })

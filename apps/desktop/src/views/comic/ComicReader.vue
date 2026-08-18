@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NIcon, NEmpty } from 'naive-ui'
-import { ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline, SunnyOutline, MoonOutline } from '@vicons/ionicons5'
+import { NIcon, NEmpty, useMessage } from 'naive-ui'
+import { ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline, DownloadOutline, SunnyOutline, MoonOutline } from '@vicons/ionicons5'
 import { useComicReader, type ComicReaderHint } from '../../composables/useComicReader'
 
 const route = useRoute()
 const router = useRouter()
+const message = useMessage()
 
 const site = String(route.query.site || '')
 const bookId = String(route.query.bookId || '')
@@ -19,7 +20,11 @@ const hint: ComicReaderHint | undefined = routeTitle || routeAuthors
   : undefined
 
 const reader = useComicReader(site, bookId, hint)
-const { chapter, pages, loading, error, container, scrollProgress, openChapter, onScroll, prevChapter, nextChapter, hasPrev, hasNext, settingStore } = reader
+const {
+  chapter, pages, loading, error, container, scrollProgress,
+  openChapter, onScroll, prevChapter, nextChapter, hasPrev, hasNext,
+  isChapterCached: isCached, cachingChapter: caching, cacheCurrentChapter, settingStore,
+} = reader
 
 const zoomed = ref(false)
 const zoomSrc = ref('')
@@ -38,6 +43,18 @@ function openZoom(url: string) {
 
 function closeZoom() {
   zoomed.value = false
+}
+
+async function onCacheChapter() {
+  try {
+    const result = await cacheCurrentChapter()
+    if (!result) return
+    if (result.status === 'error') message.error(result.error || '缓存失败')
+    else if (result.status === 'downloaded') message.success('本章已缓存到本地')
+  }
+  catch (error: unknown) {
+    message.error(error instanceof Error ? error.message : '缓存失败')
+  }
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -77,6 +94,14 @@ onUnmounted(() => {
         <button class="topbar-btn topbar-btn--text" :disabled="!hasNext" @click="nextChapter">
           下一话
           <n-icon :component="ChevronForwardOutline" size="16" />
+        </button>
+        <button
+          class="topbar-btn"
+          :disabled="isCached || caching"
+          :title="isCached ? '本章已缓存' : (caching ? '缓存中…' : '缓存本章')"
+          @click="onCacheChapter"
+        >
+          <n-icon :component="DownloadOutline" size="18" />
         </button>
         <button
           class="topbar-btn"

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { NSkeleton, NEmpty, NButton, NIcon } from 'naive-ui'
-import { DownloadOutline, SwapVerticalOutline } from '@vicons/ionicons5'
+import { DownloadOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
 import { useMusicStore, useMusicFavoriteStore } from '@zplayer/shared/music'
 import { useMusicDownloadStore } from '@/stores/music-download'
@@ -30,7 +31,10 @@ const emit = defineEmits<{
   play: [song: MusicSong]
   toggleFavorite: [song: MusicSong]
   removeFromPlaylist: [song: MusicSong]
+  reorder: [from: number, to: number]
 }>()
+
+const router = useRouter()
 
 const musicStore = useMusicStore()
 const favoriteStore = useMusicFavoriteStore()
@@ -45,30 +49,32 @@ function isFavorite(song: MusicSong): boolean {
   return favoriteStore.isFavorite(song.id, song.source)
 }
 
+function openCollection(song: MusicSong) {
+  router.push({
+    path: '/music/collection',
+    query: {
+      bvid: song.id,
+      title: song.title || '',
+      artist: song.artist || '',
+      cover: song.cover || '',
+    },
+  })
+}
+
 // P1-3: 批量下载
 const batchDownloading = ref(false)
 
-// 歌曲排序
-const SORT_MODES = ['default', 'title', 'artist'] as const
-type SortMode = typeof SORT_MODES[number]
-const sortMode = ref<SortMode>('default')
-const sortLabel = computed(() => {
-  const labels: Record<SortMode, string> = { default: '默认', title: '歌名', artist: '歌手' }
-  return labels[sortMode.value]
-})
-function cycleSortMode() {
-  const idx = SORT_MODES.indexOf(sortMode.value)
-  sortMode.value = SORT_MODES[(idx + 1) % SORT_MODES.length]
+let draggingIndex = -1
+
+function onDragStart(index: number, event: DragEvent) {
+  draggingIndex = index
+  event.dataTransfer?.setData('text/plain', String(index))
 }
-const displaySongs = computed(() => {
-  if (sortMode.value === 'default') return props.songs
-  const sorted = [...props.songs]
-  if (sortMode.value === 'title')
-    sorted.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh'))
-  else if (sortMode.value === 'artist')
-    sorted.sort((a, b) => (a.artist || '').localeCompare(b.artist || '', 'zh'))
-  return sorted
-})
+
+function onDrop(index: number) {
+  if (draggingIndex >= 0 && draggingIndex !== index) emit('reorder', draggingIndex, index)
+  draggingIndex = -1
+}
 
 async function batchDownload() {
   const songs = props.songs.filter(s => !s.isCollection && !downloadStore.isDownloaded(s))
@@ -92,16 +98,6 @@ async function batchDownload() {
       <span class="sp-col sp-col--index">#</span>
       <span class="sp-col sp-col--cover" aria-hidden="true"></span>
       <span class="sp-col sp-col--title">歌曲</span>
-        <n-button
-          v-if="sortable && songs.length"
-          quaternary size="tiny"
-          class="sort-btn"
-          @click="cycleSortMode"
-          :title="`排序：${sortLabel}`"
-        >
-          <template #icon><n-icon size="14"><SwapVerticalOutline /></n-icon></template>
-          {{ sortLabel }}
-        </n-button>
       <span class="sp-col sp-col--album">专辑</span>
       <span class="sp-col sp-col--duration">时长</span>
       <span class="sp-col sp-col--actions">
@@ -124,20 +120,29 @@ async function batchDownload() {
       <n-skeleton v-for="i in 6" :key="i" animated height="44" :sharp="false" class="sk-row" />
     </div>
     <div v-else-if="songs.length" class="song-list">
-      <SongItem
-        v-for="(s, i) in displaySongs"
+      <div
+        v-for="(s, i) in songs"
         :key="`${s.source}:${s.id}`"
-        :song="s"
-        :index="i + 1"
-        show-cover
-        :active="isActive(s)"
-        :is-favorite="isFavorite(s)"
-        :show-playlist-actions="showPlaylistActions"
-        :removeable="removeable"
-        @play="emit('play', $event)"
-        @toggle-favorite="emit('toggleFavorite', $event)"
-        @remove-from-playlist="emit('removeFromPlaylist', $event)"
-      />
+        :class="['song-row', { 'song-row--draggable': sortable }]"
+        :draggable="sortable"
+        @dragstart="onDragStart(i, $event)"
+        @dragover.prevent
+        @drop="onDrop(i)"
+      >
+        <SongItem
+          :song="s"
+          :index="i + 1"
+          show-cover
+          :active="isActive(s)"
+          :is-favorite="isFavorite(s)"
+          :show-playlist-actions="showPlaylistActions"
+          :removeable="removeable"
+          @open-collection="openCollection"
+          @play="emit('play', $event)"
+          @toggle-favorite="emit('toggleFavorite', $event)"
+          @remove-from-playlist="emit('removeFromPlaylist', $event)"
+        />
+      </div>
     </div>
     <n-empty v-else :description="emptyText" class="song-empty" />
   </div>
@@ -169,6 +174,8 @@ async function batchDownload() {
   --song-grid: 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px minmax(130px, auto);
 }
 .song-empty { padding: 48px 0; }
+.song-row--draggable { cursor: grab; }
+.song-row--draggable:active { cursor: grabbing; }
 .song-skeleton { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; }
 .sk-row {
   height: 44px;

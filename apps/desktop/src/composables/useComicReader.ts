@@ -13,6 +13,8 @@ import {
   useComicSettingStore,
   type ComicChapter, type ComicPage,
 } from '@zplayer/shared/comic'
+import { cacheComicChapter, readCachedComicChapter } from '@/utils/comic-cache'
+import { useComicCacheStore } from '@/stores/comic-cache'
 
 export interface ComicReaderHint {
   title?: string
@@ -24,6 +26,7 @@ export interface ComicReaderHint {
 export function useComicReader(site: string, bookId: string, hint?: ComicReaderHint) {
   const historyStore = useComicHistoryStore()
   const settingStore = useComicSettingStore()
+  const cacheStore = useComicCacheStore()
 
   const chapter = ref<ComicChapter | null>(null)
   const pages = ref<ComicPage[]>([])
@@ -31,6 +34,7 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
   const error = ref('')
   const container = ref<HTMLElement | null>(null)
   const scrollProgress = ref(0)
+  const cachingChapter = ref(false)
 
   const hasPrev = computed(() => !!chapter.value?.prevId)
   const hasNext = computed(() => !!chapter.value?.nextId)
@@ -41,7 +45,8 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
     loading.value = true
     error.value = ''
     try {
-      const data = await getComicChapterContent(site, bookId, chapterId)
+      const cached = await readCachedComicChapter(site, bookId, hint?.title, chapterId).catch(() => null)
+      const data = cached || await getComicChapterContent(site, bookId, chapterId)
       if (seq !== loadSeq) return
       chapter.value = data.chapter
       pages.value = data.pages
@@ -117,10 +122,40 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
     await openChapter(chapter.value.nextId)
   }
 
+  const isChapterCached = computed(() => {
+    const id = chapter.value?.id
+    return !!id && cacheStore.isChapterCached(site, bookId, id)
+  })
+
+  async function cacheCurrentChapter() {
+    const current = chapter.value
+    if (!current || cachingChapter.value) return
+    cachingChapter.value = true
+    try {
+      const result = await cacheComicChapter({
+        site,
+        comicId: bookId,
+        comicTitle: hint?.title || '未知漫画',
+        author: hint?.authors?.join(' / '),
+        coverUrl: hint?.coverUrl,
+        chapter: current,
+      })
+      if (result.status === 'downloaded' && current.id) {
+        const local = await readCachedComicChapter(site, bookId, hint?.title, current.id).catch(() => null)
+        if (local && chapter.value?.id === current.id) pages.value = local.pages
+      }
+      return result
+    }
+    finally {
+      cachingChapter.value = false
+    }
+  }
+
   return {
     chapter, pages, loading, error, container, scrollProgress,
     hasPrev, hasNext,
     openChapter, onScroll, prevChapter, nextChapter,
+    isChapterCached, cachingChapter, cacheCurrentChapter,
     settingStore,
   }
 }

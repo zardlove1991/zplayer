@@ -65,8 +65,11 @@ export interface ComicCacheMeta extends CacheMetaBase {
   mediaType: 'comic'
   site: string
   comicId: string
+  /** 章节 ID（每个缓存单元 = 一章）。 */
+  chapterId: string
   author?: string
-  chapterCount?: number
+  /** 章节页数。 */
+  pageCount?: number
 }
 
 export type CacheMeta = MusicCacheMeta | NovelCacheMeta | ComicCacheMeta
@@ -81,4 +84,9 @@ export function isMusicCacheMeta(meta: unknown): meta is MusicCacheMeta {
 /** 小说缓存元数据守卫（scan-metas 过滤用）。 */
 export function isNovelCacheMeta(meta: unknown): meta is NovelCacheMeta {
   return !!meta && typeof meta === 'object' && (meta as { mediaType?: unknown }).mediaType === 'novel'
+}
+
+/** 漫画缓存元数据守卫（scan-metas 过滤用）。 */
+export function isComicCacheMeta(meta: unknown): meta is ComicCacheMeta {
+  return !!meta && typeof meta === 'object' && (meta as { mediaType?: unknown }).mediaType === 'comic'
 }

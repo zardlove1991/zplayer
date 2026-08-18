@@ -244,6 +244,6 @@ export const useNovelCacheStore = defineStore('novel-cache', () => {
   }
 }, {
   persist: {
-    pick: ['chapters'],
+    paths: ['chapters'],
   },
 })

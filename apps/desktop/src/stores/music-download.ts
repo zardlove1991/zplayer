@@ -178,6 +178,6 @@ export const useMusicDownloadStore = defineStore('music-download', () => {
   }
 }, {
   persist: {
-    pick: ['downloads'],
+    paths: ['downloads'],
   },
 })

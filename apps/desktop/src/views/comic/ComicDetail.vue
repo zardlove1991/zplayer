@@ -4,19 +4,22 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NTabs, NTab, NEmpty, NIcon, NSpin, useMessage,
 } from 'naive-ui'
-import { ArrowBackOutline, BookOutline, AddOutline, CheckmarkOutline, PlayCircleOutline } from '@vicons/ionicons5'
+import { ArrowBackOutline, BookOutline, AddOutline, CheckmarkOutline, DownloadOutline, PlayCircleOutline, StopOutline } from '@vicons/ionicons5'
 import {
   getComicBookDetail, getComicChapters,
   useComicBookshelfStore, useComicHistoryStore,
   type ComicBook, type ComicChapter,
 } from '@zplayer/shared/comic'
 import { scheduleDataSync } from '@/utils/webdav'
+import { cancelComicBookDownload, downloadComicBook } from '@/utils/comic-cache'
+import { useComicCacheStore } from '@/stores/comic-cache'
 
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const bookshelfStore = useComicBookshelfStore()
 const historyStore = useComicHistoryStore()
+const cacheStore = useComicCacheStore()
 
 const site = String(route.query.site || '')
 const bookId = String(route.query.bookId || '')
@@ -42,6 +45,10 @@ const canLoadMore = computed(() => {
 })
 const isShelf = computed(() => bookshelfStore.isBookmarked(site, bookId))
 const lastReadChapterId = computed(() => historyStore.getLastChapter(site, bookId)?.chapterId || '')
+const activeDownload = computed(() =>
+  cacheStore.activeBooks.find(item => item.site === site && item.comicId === bookId),
+)
+const preparingCache = ref(false)
 
 async function load() {
   loading.value = true
@@ -129,6 +136,82 @@ function toggleShelf() {
   scheduleDataSync()
 }
 
+async function fetchGroupChapters(groupId: string, expectedCount: number): Promise<ComicChapter[]> {
+  const list: ComicChapter[] = []
+  const seen = new Set<string>()
+  let page = 1
+  let lastBatchSize = 100
+  let guard = 0
+  // expectedCount 为 0 的规则源无法精确知道终止条件，以“空页”作为终止信号。
+  while ((page === 1 || lastBatchSize > 0) && guard++ < 100) {
+    if (expectedCount && list.length >= expectedCount) break
+    const batch = await getComicChapters(site, bookId, groupId, page)
+    if (!batch.length) break
+    lastBatchSize = batch.length
+    for (const chapter of batch) {
+      if (seen.has(chapter.id)) continue
+      seen.add(chapter.id)
+      list.push(chapter)
+    }
+    page++
+  }
+  return list
+}
+
+async function fetchAllChapters(): Promise<ComicChapter[]> {
+  if (!book.value) return []
+  const all: ComicChapter[] = []
+  const seen = new Set<string>()
+  for (const group of groups.value) {
+    const list = await fetchGroupChapters(group.id, group.chapterCount)
+    for (const chapter of list) {
+      if (seen.has(chapter.id)) continue
+      seen.add(chapter.id)
+      all.push(chapter)
+    }
+  }
+  return all
+}
+
+async function cacheWholeBook() {
+  if (!book.value || activeDownload.value || preparingCache.value) return
+  let all: ComicChapter[]
+  preparingCache.value = true
+  try {
+    all = await fetchAllChapters()
+  }
+  catch (error: unknown) {
+    message.error(error instanceof Error ? error.message : '章节目录获取失败')
+    return
+  }
+  finally {
+    preparingCache.value = false
+  }
+  if (!all.length) {
+    message.warning('暂无可缓存章节')
+    return
+  }
+  if (all.length > 20 && !window.confirm(`共 ${all.length} 话，图片缓存可能占用较多空间，确认下载？`)) return
+
+  const result = await downloadComicBook({
+    site,
+    comicId: bookId,
+    comicTitle: book.value.title,
+    author: book.value.authors?.join(' / '),
+    coverUrl: book.value.coverUrl,
+    chapters: all,
+    catalog: book.value,
+  })
+  if (result.canceled) return
+  if (result.failed) message.warning(`缓存完成：${result.failed} 话失败`)
+  else message.success(`缓存完成：共 ${result.downloaded + result.skipped} 话`)
+}
+
+function cancelCache() {
+  cancelComicBookDownload(site, bookId)
+  message.info('已取消缓存，已完成的章节会保留')
+}
+
 function goBack() {
   if (window.history.length > 1) router.back()
   else router.push('/comic')
@@ -184,6 +267,14 @@ onMounted(load)
               <n-button @click="toggleShelf">
                 <template #icon><n-icon :component="isShelf ? CheckmarkOutline : AddOutline" /></template>
                 {{ isShelf ? '已在书架' : '加入书架' }}
+              </n-button>
+              <n-button v-if="activeDownload" type="warning" @click="cancelCache">
+                <template #icon><n-icon :component="StopOutline" /></template>
+                {{ activeDownload.status === 'downloading' ? `取消缓存 ${activeDownload.done}/${activeDownload.total}` : '缓存处理中' }}
+              </n-button>
+              <n-button v-else :disabled="!book.groups.length || preparingCache" :loading="preparingCache" @click="cacheWholeBook">
+                <template #icon><n-icon :component="DownloadOutline" /></template>
+                缓存全本
               </n-button>
             </div>
           </div>

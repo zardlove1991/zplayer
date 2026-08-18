@@ -96,4 +96,27 @@ describe('music-playlist', () => {
     expect(pl.songs).toHaveLength(1)
     expect(pl.songs[0].source).toBe('kuwo')
   })
+
+  it('reorderSongs 支持拖拽移动，非法索引不写入', () => {
+    const s = useMusicPlaylistStore()
+    const id = s.create('排序')!
+    s.addSongs(id, [mk({ id: 'a' }), mk({ id: 'b' }), mk({ id: 'c' })])
+    s.reorderSongs(id, 2, 0)
+    expect(s.getPlaylist(id)!.songs.map(song => song.id)).toEqual(['c', 'a', 'b'])
+
+    s.reorderSongs(id, -1, 0)
+    s.reorderSongs(id, 0, 99)
+    s.reorderSongs(id, 1, 1)
+    expect(s.getPlaylist(id)!.songs.map(song => song.id)).toEqual(['c', 'a', 'b'])
+  })
+
+  it('setCover 写入与清空自定义封面', () => {
+    const s = useMusicPlaylistStore()
+    const id = s.create('封面')!
+    s.setCover(id, 'https://example.com/cover.jpg')
+    expect(s.getPlaylist(id)!.cover).toBe('https://example.com/cover.jpg')
+
+    s.setCover(id, '   ')
+    expect(s.getPlaylist(id)!.cover).toBeUndefined()
+  })
 })

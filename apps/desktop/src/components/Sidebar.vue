@@ -35,6 +35,7 @@ const musicNavItems = [
 const comicNavItems = [
   { path: '/comic', icon: 'book-open', label: '漫画库' },
   { path: '/comic/search', icon: 'search', label: '漫画搜索' },
+  { path: '/comic/ranking', icon: 'star', label: '漫画排行' },
   { path: '/comic/shelf', icon: 'library', label: '书架' },
   { path: '/comic/history', icon: 'clock', label: '阅读历史' },
 ]

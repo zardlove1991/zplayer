@@ -11,6 +11,7 @@ import MusicView from '../views/music/Music.vue'
 import MusicSearchView from '../views/music/MusicSearch.vue'
 import MusicMineView from '../views/music/MusicMine.vue'
 import MusicMyPlaylistView from '../views/music/MusicMyPlaylist.vue'
+import MusicCollectionView from '../views/music/MusicCollection.vue'
 import PlaylistDetailView from '../views/music/PlaylistDetail.vue'
 import ArtistDetailView from '../views/music/ArtistDetail.vue'
 import AlbumDetailView from '../views/music/AlbumDetail.vue'
@@ -24,6 +25,7 @@ import NovelCatalogView from '../views/novel/NovelCatalog.vue'
 import NovelReaderView from '../views/novel/NovelReader.vue'
 import ComicView from '../views/comic/Comic.vue'
 import ComicSearchView from '../views/comic/ComicSearch.vue'
+import ComicRankingView from '../views/comic/ComicRanking.vue'
 import ComicShelfView from '../views/comic/ComicShelf.vue'
 import ComicHistoryView from '../views/comic/ComicHistory.vue'
 import ComicDetailView from '../views/comic/ComicDetail.vue'
@@ -47,6 +49,7 @@ const routes = [
   { path: '/music/search', name: 'MusicSearch', component: MusicSearchView, meta: { keepAlive: true, title: '音乐搜索' } },
   { path: '/music/mine', name: 'MusicMine', component: MusicMineView, meta: { keepAlive: true, title: '我的音乐' } },
   { path: '/music/my-playlist', name: 'MusicMyPlaylist', component: MusicMyPlaylistView, meta: { title: '我的歌单' } },
+  { path: '/music/collection', name: 'MusicCollection', component: MusicCollectionView, meta: { title: 'B 站合集' } },
   { path: '/music/playlist', name: 'MusicPlaylistDetail', component: PlaylistDetailView, meta: { title: '歌单详情' } },
   { path: '/music/artist', name: 'MusicArtistDetail', component: ArtistDetailView, meta: { title: '歌手详情' } },
   { path: '/music/album', name: 'MusicAlbumDetail', component: AlbumDetailView, meta: { title: '专辑详情' } },
@@ -62,6 +65,7 @@ const routes = [
   // 漫画模块
   { path: '/comic', name: 'Comic', component: ComicView, meta: { keepAlive: true, title: '漫画' } },
   { path: '/comic/search', name: 'ComicSearch', component: ComicSearchView, meta: { keepAlive: true, title: '漫画搜索' } },
+  { path: '/comic/ranking', name: 'ComicRanking', component: ComicRankingView, meta: { keepAlive: true, title: '漫画排行' } },
   { path: '/comic/shelf', name: 'ComicShelf', component: ComicShelfView, meta: { keepAlive: true, title: '漫画书架' } },
   { path: '/comic/history', name: 'ComicHistory', component: ComicHistoryView, meta: { keepAlive: true, title: '漫画历史' } },
   { path: '/comic/detail', name: 'ComicDetail', component: ComicDetailView, meta: { title: '漫画详情' } },

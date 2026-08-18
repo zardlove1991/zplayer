@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   play: [song: MusicSong]
+  openCollection: [song: MusicSong]
   toggleFavorite: [song: MusicSong]
   removeFromPlaylist: [song: MusicSong]
 }>()
@@ -79,6 +80,11 @@ function fmtDuration(s: number): string {
   return `${m}:${String(sec).padStart(2, '0')}`
 }
 
+function activateSong() {
+  if (props.song.isCollection) emit('openCollection', props.song)
+  else emit('play', props.song)
+}
+
 function handlePlaylistSelect(key: string | number) {
   if (key === '__new__') {
     newName.value = ''
@@ -121,7 +127,7 @@ function createAndAdd() {
 </script>
 
 <template>
-  <div class="song-item" :class="{ active }" @dblclick="emit('play', song)">
+  <div class="song-item" :class="{ active }" @dblclick="activateSong">
     <span class="si-index">
       <span v-if="active" class="si-eq" aria-hidden="true"><i></i><i></i><i></i></span>
       <template v-else>{{ index ?? '' }}</template>
@@ -138,7 +144,7 @@ function createAndAdd() {
     <div class="si-duration">{{ fmtDuration(song.duration) }}</div>
     <div class="si-actions">
       <n-tag v-if="song.vip" type="warning" size="small" :bordered="false">VIP</n-tag>
-      <n-button quaternary circle size="small" @click="emit('play', song)" title="播放" aria-label="播放">
+      <n-button quaternary circle size="small" @click="activateSong" :title="song.isCollection ? '打开合集' : '播放'" :aria-label="song.isCollection ? '打开合集' : '播放'">
         <template #icon><n-icon><PlayOutline /></n-icon></template>
       </n-button>
       <n-dropdown v-if="showPlaylistActions && !song.isCollection" trigger="click" :options="playlistOptions" @select="handlePlaylistSelect">

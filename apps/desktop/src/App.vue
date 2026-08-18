@@ -26,6 +26,7 @@ import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
 import { migrateMusicLayout } from './utils/music-download'
 import { useMusicDownloadStore } from './stores/music-download'
 import { useNovelCacheStore } from './stores/novel-cache'
+import { useComicCacheStore } from './stores/comic-cache'
 import { autoSyncOnLaunch } from '@zplayer/shared/sync'
 import { createWebDAVTransport, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
@@ -161,6 +162,8 @@ onMounted(async () => {
 
   // 小说缓存：启动时扫盘重建索引（磁盘 _meta.json 是 source of truth）
   useNovelCacheStore().reconcile().catch((e: unknown) => console.warn('[novel-cache] reconcile failed:', e))
+  // 漫画缓存：启动时扫盘重建索引（磁盘 _meta.json 是 source of truth）
+  useComicCacheStore().reconcile().catch((e: unknown) => console.warn('[comic-cache] reconcile failed:', e))
 
   // 小说书源健康检测：清理孤儿 + 后台全量检测
   const novelHealthStore = useNovelSourceHealthStore()

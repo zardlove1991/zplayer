@@ -18,6 +18,8 @@ import { useNovelCacheStore } from '@/stores/novel-cache'
 import type { CachedNovelBook } from '@/stores/novel-cache'
 import { removeNovelBook, clearNovelCache, readNovelBookCatalog } from '@/utils/novel-cache'
 import CacheShowCard from '@/components/CacheShowCard.vue'
+import { clearComicCache, readComicBookCatalog, removeComicBook } from '@/utils/comic-cache'
+import { useComicCacheStore } from '@/stores/comic-cache'
 
 defineOptions({ name: 'CacheManager' })
 
@@ -28,6 +30,7 @@ const downloadStore = useMusicDownloadStore()
 const player = useMusicPlayer()
 const novelStore = useNovelCacheStore()
 const novelHistory = useNovelHistoryStore()
+const comicStore = useComicCacheStore()
 
 const activeTab = ref<'video' | 'music' | 'novel' | 'comic'>('video')
 
@@ -49,9 +52,12 @@ const downloadedSongs = computed<DownloadedSong[]>(() =>
 
 // === 小说 ===
 const novelBooks = computed(() => novelStore.cachedBooks)
+const comicBooks = computed(() => comicStore.cachedBooks)
 
-// === 存储概览（视频 + 音乐，后续加小说/漫画） ===
-const totalBytes = computed(() => videoStore.totalBytes + downloadStore.totalDownloadedBytes + novelStore.totalBytes)
+// === 存储概览 ===
+const totalBytes = computed(() =>
+  videoStore.totalBytes + downloadStore.totalDownloadedBytes + novelStore.totalBytes + comicStore.totalBytes,
+)
 
 const diskPct = computed(() => {
   if (!videoStore.diskTotalBytes) return 0
@@ -123,6 +129,42 @@ async function clearAllNovels() {
   const ok = window.confirm('清除全部小说缓存？此操作不可撤销。')
   if (!ok) return
   await clearNovelCache()
+}
+
+async function openComicBook(book: typeof comicBooks.value[number]) {
+  const cached = comicStore.getCachedChapters(book.site, book.comicId)
+  const catalog = await readComicBookCatalog(book.site, book.comicId, book.title)
+  const ordered = catalog?.chapters?.length
+    ? catalog.chapters.filter(chapter => cached.some(item => item.chapterId === chapter.id))
+    : [...cached].sort((a, b) => a.updatedAt - b.updatedAt)
+  const chapter = ordered[0]
+  if (!chapter) {
+    router.push({ path: '/comic/detail', query: { site: book.site, bookId: book.comicId, title: book.title } })
+    return
+  }
+  router.push({
+    path: '/comic/reader',
+    query: {
+      site: book.site,
+      bookId: book.comicId,
+      chapterId: 'id' in chapter ? chapter.id : chapter.chapterId,
+      title: book.title,
+      authors: book.author || '',
+      groupId: ('groupId' in chapter ? chapter.groupId : '') || catalog?.book.groups[0]?.id || '',
+    },
+  })
+}
+
+async function deleteComicBook(book: typeof comicBooks.value[number]) {
+  const ok = window.confirm(`删除「${book.title}」的本地缓存？此操作不可撤销。`)
+  if (!ok) return
+  await removeComicBook(book.site, book.comicId, book.title)
+}
+
+async function clearAllComics() {
+  const ok = window.confirm('清除全部漫画缓存？此操作不可撤销。')
+  if (!ok) return
+  await clearComicCache()
 }
 
 async function clearAllVideos() {
@@ -305,11 +347,50 @@ onMounted(() => {
         </div>
       </n-tab-pane>
 
-      <!-- ===== 漫画（Phase 3） ===== -->
-      <n-tab-pane name="comic" :tab="`漫画 (0)`">
-        <div class="cache-empty">
-          <n-empty description="漫画缓存将在后续版本支持" />
-          <p class="cache-empty-hint">规划：章节图片批量下载 + 本地阅读器</p>
+      <!-- ===== 漫画 ===== -->
+      <n-tab-pane name="comic" :tab="`漫画 (${comicBooks.length})`">
+        <div class="tab-toolbar">
+          <span class="tab-toolbar-label">漫画缓存<span v-if="comicStore.totalBytes" class="tab-toolbar-meta"> · {{ formatBytes(comicStore.totalBytes) }}</span></span>
+          <n-button size="small" type="error" ghost :disabled="!comicBooks.length" @click="clearAllComics">清除全部</n-button>
+        </div>
+        <div v-if="comicBooks.length" class="download-list">
+          <div
+            v-for="book in comicBooks"
+            :key="book.key"
+            class="download-item"
+            title="点击打开阅读"
+            @click="openComicBook(book)"
+          >
+            <div class="dl-cover">
+              <img v-if="book.coverUrl" :src="resolveImageSrc(book.coverUrl)" loading="lazy" :alt="book.title" />
+              <div v-else class="dl-cover-empty"><n-icon><BookOutline /></n-icon></div>
+            </div>
+            <div class="dl-meta">
+              <div class="dl-title">{{ book.title }}</div>
+              <div class="dl-sub">{{ book.author || '未知作者' }} · {{ book.chapterCount }} 话</div>
+            </div>
+            <div class="dl-info">
+              <span class="dl-size">{{ formatBytes(book.totalBytes) }}</span>
+              <span class="dl-date">{{ formatDate(book.lastAccessedAt || book.updatedAt) }}</span>
+            </div>
+            <n-button
+              quaternary circle size="small"
+              type="error"
+              title="删除本地缓存"
+              aria-label="删除本地缓存"
+              @click.stop="deleteComicBook(book)"
+            >
+              <template #icon><n-icon><TrashOutline /></n-icon></template>
+            </n-button>
+          </div>
+        </div>
+        <div v-else class="cache-empty">
+          <n-empty description="暂无漫画缓存">
+            <template #extra>
+              <n-button size="small" type="primary" @click="router.push('/comic')">去漫画库</n-button>
+            </template>
+          </n-empty>
+          <p class="cache-empty-hint">详情页「缓存全本」批量缓存 / 阅读页「缓存本章」单章缓存</p>
         </div>
       </n-tab-pane>
     </n-tabs>

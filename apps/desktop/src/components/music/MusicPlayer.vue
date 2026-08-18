@@ -1,23 +1,26 @@
 <script setup lang="ts">
 import { computed, watch, ref, onMounted, onUnmounted } from 'vue'
-import { NIcon, NButton, NModal, NInput } from 'naive-ui'
+import { NIcon, NButton, NModal, NInput, NDropdown } from 'naive-ui'
 import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
   Heart, HeartOutline, ChevronDownOutline, DownloadOutline, CheckmarkCircle, CloudDownloadOutline,
+  AddCircleOutline,
 } from '@vicons/ionicons5'
-import { useMusicStore, useMusicFavoriteStore, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { NSelect } from 'naive-ui'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useFetchImage } from '@/composables/useFetchImage'
 import { useMusicRate } from '@/composables/useMusicRate'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
+import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@/uni-shim/ui'
 
 const show = defineModel<boolean>('show', { default: false })
 const musicStore = useMusicStore()
 const favoriteStore = useMusicFavoriteStore()
+const playlistStore = useMusicPlaylistStore()
 const player = useMusicPlayer()
 const downloadStore = useMusicDownloadStore()
 
@@ -85,6 +88,19 @@ const downloadProgress = computed(() => {
   return Math.round(a.progress * 100)
 })
 
+type PlaylistOption = { label: string, key: string } | { type: 'divider', key: string }
+const playlistOptions = computed<PlaylistOption[]>(() => {
+  const options: PlaylistOption[] = playlistStore.playlists.map(pl => ({
+    label: `${pl.name} · ${pl.songs.length} 首`,
+    key: `pl:${pl.id}`,
+  }))
+  if (options.length) options.push({ type: 'divider', key: 'pl-divider' })
+  options.push({ label: '＋ 新建歌单并加入', key: '__new__' })
+  return options
+})
+const showPlaylistCreate = ref(false)
+const newPlaylistName = ref('')
+
 async function handleDownloadCurrent() {
   const song = musicStore.currentSong
   if (!song) return
@@ -96,6 +112,49 @@ async function handleRemoveDownloadCurrent() {
   if (!song) return
   await removeDownloadedSong(song)
   showToast({ title: '已删除本地文件', icon: 'info' })
+}
+
+function handlePlaylistSelect(key: string | number) {
+  if (!musicStore.currentSong) return
+  if (key === '__new__') {
+    newPlaylistName.value = ''
+    showPlaylistCreate.value = true
+    return
+  }
+  addToPlaylist(String(key).slice(3))
+}
+
+function addToPlaylist(id: string) {
+  const song = musicStore.currentSong
+  if (!song) return
+  const pl = playlistStore.getPlaylist(id)
+  if (!pl) return
+  const result = playlistStore.addSong(id, song)
+  if (result === 'exists') showToast({ title: `已在歌单「${pl.name}」中`, icon: 'warning' })
+  else if (result === 'full') showToast({ title: `歌单「${pl.name}」已满`, icon: 'warning' })
+  else {
+    showToast({ title: `已加入歌单「${pl.name}」`, icon: 'success' })
+    scheduleDataSync()
+  }
+}
+
+function createPlaylistAndAdd() {
+  const song = musicStore.currentSong
+  const name = newPlaylistName.value.trim()
+  if (!song || !name) {
+    showToast({ title: '请输入歌单名称', icon: 'warning' })
+    return
+  }
+  const id = playlistStore.create(name)
+  if (!id) {
+    showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'warning' })
+    showPlaylistCreate.value = false
+    return
+  }
+  playlistStore.addSong(id, song)
+  showPlaylistCreate.value = false
+  scheduleDataSync()
+  showToast({ title: `已创建歌单并加入「${song.title || '未知歌曲'}」`, icon: 'success' })
 }
 
 // 播放倍速
@@ -336,7 +395,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               class="room-download-btn done"
               @click="handleRemoveDownloadCurrent"
               title="已下载，点击删除本地文件"
-           ><n-icon size="16"><CheckmarkCircle /></n-icon></button>
+            ><n-icon size="16"><CheckmarkCircle /></n-icon></button>
+            <n-dropdown
+              v-if="hasSong && !musicStore.currentSong?.isCollection"
+              trigger="click"
+              :options="playlistOptions"
+              @select="handlePlaylistSelect"
+            >
+              <button class="room-download-btn" title="加入歌单">
+                <n-icon size="16"><AddCircleOutline /></n-icon>
+              </button>
+            </n-dropdown>
             <!-- 歌词字号 -->
             <span class="room-font-controls">
               <button class="room-font-btn" @click="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)" title="歌词字号-">A-</button>
@@ -480,6 +549,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <span v-else class="lyric-search-item-action">使用</span>
       </div>
     </div>
+  </n-modal>
+
+  <n-modal v-model:show="showPlaylistCreate" preset="dialog" title="新建歌单并加入" positive-text="创建并加入" negative-text="取消" @positive-click="createPlaylistAndAdd" @negative-click="showPlaylistCreate = false">
+    <n-input v-model:value="newPlaylistName" placeholder="输入歌单名称" maxlength="30" clearable autofocus @keyup.enter="createPlaylistAndAdd" />
   </n-modal>
 </template>
 

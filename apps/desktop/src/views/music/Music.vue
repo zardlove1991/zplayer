@@ -207,7 +207,7 @@ onBeforeUnmount(() => { artistObserver?.disconnect() })
           v-for="item in playlists"
           :key="item.id"
           class="music-card"
-          :to="{ name: 'MusicPlaylistDetail', query: { source: item.source || 'netease', id: item.id } }"
+          :to="{ name: 'MusicPlaylistDetail', query: { source: item.source || 'netease', id: item.id, title: item.name } }"
         >
           <div class="card-cover">
             <img v-if="item.cover" :src="resolveImageSrc(item.cover)" loading="lazy" decoding="async" :alt="item.name" />
