@@ -67,15 +67,17 @@ export function useAudioEngine(callbacks: AudioEngineCallbacks = {}) {
   }
 
   const play = async () => {
-    if (!audioElement.value) return
+    if (!audioElement.value) return false
     try {
       await audioElement.value.play()
       isPlaying.value = true
       startProgress()
       callbacks.onPlay?.()
+      return true
     }
     catch (e: any) {
       if (!e.message?.includes('interrupted')) console.warn('AudioEngine: play error', e)
+      return false
     }
   }
 

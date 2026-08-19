@@ -17,6 +17,7 @@ const props = withDefaults(defineProps<{
   showHeader?: boolean
   showPlaylistActions?: boolean
   removeable?: boolean
+  removeLabel?: string
   sortable?: boolean
 }>(), {
   loading: false,
@@ -24,6 +25,7 @@ const props = withDefaults(defineProps<{
   showHeader: true,
   showPlaylistActions: true,
   removeable: false,
+  removeLabel: '移出歌单',
   sortable: false,
 })
 
@@ -137,6 +139,7 @@ async function batchDownload() {
           :is-favorite="isFavorite(s)"
           :show-playlist-actions="showPlaylistActions"
           :removeable="removeable"
+          :remove-label="removeLabel"
           @open-collection="openCollection"
           @play="emit('play', $event)"
           @toggle-favorite="emit('toggleFavorite', $event)"

@@ -78,8 +78,14 @@ function clearFavorites() {
 }
 
 function clearHistory() {
-  historyStore.history = []
+  historyStore.clear()
   scheduleDataSync()
+}
+
+function removeHistory(song: MusicSong) {
+  historyStore.remove(song.id, song.source)
+  scheduleDataSync()
+  showToast({ title: '已删除该条历史', icon: 'info' })
 }
 
 function openPlaylist(pl: MusicPlaylistItem) {
@@ -240,10 +246,12 @@ function formatUpdated(ts: number): string {
       </div>
       <MusicSongList
         :songs="historySongs"
-        sortable
         empty-text="暂无历史"
+        removeable
+        remove-label="删除历史"
         @play="playSong"
         @toggle-favorite="toggleFavorite"
+        @remove-from-playlist="removeHistory"
       />
     </section>
 

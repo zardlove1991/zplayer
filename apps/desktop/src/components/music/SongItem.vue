@@ -20,12 +20,14 @@ const props = withDefaults(defineProps<{
   active?: boolean
   showPlaylistActions?: boolean
   removeable?: boolean
+  removeLabel?: string
 }>(), {
   showCover: true,
   isFavorite: false,
   active: false,
   showPlaylistActions: true,
   removeable: false,
+  removeLabel: '移出歌单',
 })
 
 const emit = defineEmits<{
@@ -168,8 +170,8 @@ function createAndAdd() {
         v-if="removeable"
         quaternary circle size="small"
         @click="emit('removeFromPlaylist', song)"
-        title="移出歌单"
-        aria-label="移出歌单"
+        :title="removeLabel"
+        :aria-label="removeLabel"
       >
         <template #icon><n-icon><TrashOutline /></n-icon></template>
       </n-button>

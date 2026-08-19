@@ -1,138 +1,372 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { NInput, NButton, NEmpty } from 'naive-ui'
-import { aggregatedSearch, useNovelSettingStore, type MergedSearchResult } from '@zplayer/shared/novel'
+import { NButton, NEmpty, NIcon, NInput, NTag } from 'naive-ui'
+import { SearchOutline, WarningOutline } from '@vicons/ionicons5'
+import {
+  aggregatedSearch,
+  getAllNovelAdapters,
+  useNovelSettingStore,
+  type MergedSearchResult,
+} from '@zplayer/shared/novel'
+import PageHeader from '@/components/PageHeader.vue'
+import NovelSearchResultCard from '@/components/novel/NovelSearchResultCard.vue'
+
+defineOptions({ name: 'NovelSearch' })
+
+const HISTORY_KEY = '__novel_search_history__'
+const HISTORY_MAX = 20
 
 const router = useRouter()
 const settingStore = useNovelSettingStore()
-const keyword = ref('')
-const loading = ref(false)
-const results = ref<MergedSearchResult[]>([])
-const history = ref<string[]>([])
 
-const HISTORY_KEY = '__novel_search_history__'
+const keyword = shallowRef('')
+const loading = shallowRef(false)
+const searched = shallowRef(false)
+const results = shallowRef<MergedSearchResult[]>([])
+const history = shallowRef<string[]>([])
+const warnings = shallowRef<Record<string, string>>({})
+const searchError = shallowRef('')
+let searchToken = 0
+
+const siteNames = computed(() => Object.fromEntries(
+  getAllNovelAdapters().map(adapter => [adapter.key, adapter.name]),
+))
+const searchableSourceCount = computed(() =>
+  getAllNovelAdapters().filter(adapter => adapter.capabilities.search).length,
+)
+
+const emptyText = computed(() => {
+  if (searchError.value) return searchError.value
+  if (!searchableSourceCount.value) return '暂无可用书源，请先导入书源'
+  if (!searched.value) return '搜索书名或作者以开始'
+  return '没有找到相关小说'
+})
+
+const warningText = computed(() => {
+  const names = Object.keys(warnings.value)
+  if (!names.length) return ''
+  return `${names.slice(0, 3).join('、')}${names.length > 3 ? ` 等 ${names.length} 个` : ''}书源未返回结果`
+})
 
 function loadHistory() {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY)
-    history.value = raw ? JSON.parse(raw) : []
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')
+    history.value = Array.isArray(raw) ? raw.filter((item): item is string => typeof item === 'string') : []
   }
-  catch { history.value = [] }
-}
-function saveHistory(kw: string) {
-  const list = [kw, ...history.value.filter(h => h !== kw)].slice(0, 20)
-  history.value = list
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(list))
+  catch {
+    history.value = []
+  }
 }
 
-async function doSearch(kw?: string) {
-  const q = (kw ?? keyword.value).trim()
-  if (!q) return
-  keyword.value = q
-  saveHistory(q)
-  settingStore.lastSearchKeyword = q
+function saveHistory(value: string) {
+  history.value = [value, ...history.value.filter(item => item !== value)].slice(0, HISTORY_MAX)
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(history.value))
+}
+
+function removeHistory(value: string) {
+  history.value = history.value.filter(item => item !== value)
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(history.value))
+}
+
+function clearHistory() {
+  history.value = []
+  localStorage.removeItem(HISTORY_KEY)
+}
+
+async function doSearch(value?: string) {
+  const query = (value ?? keyword.value).trim()
+  if (!query) return
+
+  const token = ++searchToken
+  keyword.value = query
+  saveHistory(query)
+  settingStore.lastSearchKeyword = query
   loading.value = true
+  searched.value = true
   results.value = []
+  warnings.value = {}
+  searchError.value = ''
+
   try {
-    const { results: r } = await aggregatedSearch(q)
-    results.value = r
+    const response = await aggregatedSearch(query)
+    if (token !== searchToken) return
+    results.value = response.results
+    warnings.value = response.warnings
+  }
+  catch (error) {
+    if (token !== searchToken) return
+    results.value = []
+    warnings.value = {}
+    searchError.value = (error as Error)?.message || '搜索失败，请稍后重试'
   }
   finally {
-    loading.value = false
+    if (token === searchToken) loading.value = false
   }
 }
 
-function openBook(r: MergedSearchResult) {
-  const site = r.preferredSite
-  const bookId = r.primary.bookId
-  router.push({ path: '/novel/detail', query: { site, bookId, title: r.title || '', author: r.author || '' } })
+function openBook(result: MergedSearchResult) {
+  router.push({
+    path: '/novel/detail',
+    query: {
+      site: result.preferredSite,
+      bookId: result.primary.bookId,
+      title: result.title || '',
+      author: result.author || '',
+    },
+  })
 }
 
 onMounted(() => {
   loadHistory()
-  if (settingStore.lastSearchKeyword) {
-    keyword.value = settingStore.lastSearchKeyword
-  }
+  keyword.value = settingStore.lastSearchKeyword || ''
 })
 </script>
 
 <template>
-  <div class="page">
-    <header class="page-header">
-      <h1 class="page-title">小说搜索</h1>
-      <div class="search-box">
-        <n-input v-model:value="keyword" placeholder="书名 / 作者" clearable @keyup.enter="doSearch()" />
-        <n-button type="primary" :loading="loading" @click="doSearch()">搜索</n-button>
-      </div>
-    </header>
+  <div class="search-page -no-drag">
+    <PageHeader
+      kicker="文库检索"
+      title="小说搜索"
+      description="聚合书源，同名结果自动合并"
+      class="page-header"
+    >
+      <template #side>
+        <span v-if="!loading && results.length" class="result-count">{{ results.length }} 本书</span>
+      </template>
+    </PageHeader>
 
-   <div v-if="history.length && !results.length" class="history">
-     <div class="history-label">搜索历史</div>
-     <div class="history-tags">
-       <button v-for="h in history" :key="h" class="history-tag" @click="doSearch(h)">{{ h }}</button>
-     </div>
-   </div>
+    <section class="search-panel">
+      <n-input
+        v-model:value="keyword"
+        class="search-input"
+        placeholder="书名 / 作者"
+        size="large"
+        round
+        clearable
+        :disabled="loading"
+        @keyup.enter="doSearch()"
+      >
+        <template #prefix><n-icon><SearchOutline /></n-icon></template>
+      </n-input>
+      <n-button type="primary" size="large" round :loading="loading" @click="doSearch()">
+        <template #icon><n-icon><SearchOutline /></n-icon></template>
+        搜索
+      </n-button>
+    </section>
 
-    <!-- Skeleton -->
-    <div v-if="loading" class="result-list">
-      <div v-for="i in 5" :key="'sk' + i" class="result-item" style="cursor: default;">
-        <div class="nv-skel result-cover" />
-        <div class="result-info">
-          <div class="nv-skel nv-skel-title" style="width: 40%; margin-bottom: 8px;" />
-          <div class="nv-skel nv-skel-text" style="width: 25%; margin-bottom: 12px;" />
-          <div class="nv-skel nv-skel-text" style="width: 100%; margin-bottom: 4px;" />
-          <div class="nv-skel nv-skel-text" style="width: 80%;" />
-        </div>
+    <section v-if="history.length && (!searched || (!loading && !results.length))" class="history-panel">
+      <div class="history-head">
+        <span class="history-label">搜索历史</span>
+        <button class="history-clear" type="button" @click="clearHistory">清空</button>
       </div>
+      <div class="history-tags">
+        <n-tag
+          v-for="item in history"
+          :key="item"
+          size="small"
+          round
+          closable
+          class="history-tag"
+          @click="doSearch(item)"
+          @close="removeHistory(item)"
+        >
+          {{ item }}
+        </n-tag>
+      </div>
+    </section>
+
+    <div v-if="warningText" class="warning-bar">
+      <n-icon size="14"><WarningOutline /></n-icon>
+      <span>{{ warningText }}</span>
     </div>
 
-    <n-empty v-else-if="!results.length" description="搜索小说以开始" class="empty" />
-    <div v-else class="result-list">
-      <div v-for="r in results" :key="r.key" class="result-item" @click="openBook(r)">
-        <img v-if="r.coverUrl" :src="r.coverUrl" class="result-cover" />
-        <div class="result-info">
-          <div class="result-title">{{ r.title }}</div>
-          <div class="result-author">{{ r.author }}</div>
-          <div class="result-desc">{{ r.description }}</div>
-          <div class="result-meta">
-            <span class="result-count">{{ r.sourceCount }} 源</span>
-            <span v-for="s in r.sources" :key="s.site" class="result-site">{{ s.site }}</span>
+    <section class="result-scroll">
+      <div v-if="loading" class="result-list" aria-busy="true">
+        <div v-for="index in 5" :key="index" class="skeleton-card">
+          <div class="nv-skel skeleton-cover" />
+          <div class="skeleton-body">
+            <div class="nv-skel nv-skel-title skeleton-title" />
+            <div class="nv-skel nv-skel-text skeleton-short" />
+            <div class="nv-skel nv-skel-text skeleton-line" />
+            <div class="nv-skel nv-skel-text skeleton-line skeleton-line--narrow" />
           </div>
         </div>
       </div>
-    </div>
+
+      <n-empty v-else-if="!results.length" :description="emptyText" class="empty-state" />
+
+      <div v-else class="result-list">
+        <NovelSearchResultCard
+          v-for="result in results"
+          :key="result.key"
+          :result="result"
+          :site-names="siteNames"
+          @open="openBook"
+        />
+      </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.page { padding: 24px 32px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
-.page-title { font-family: var(--font-display); font-size: 18px; font-weight: 800; color: var(--text-primary); margin: 0; flex-shrink: 0; }
-.search-box { display: flex; gap: 8px; max-width: 560px; flex-shrink: 0; }
-.history-label { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
-.history-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.search-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 28px 0;
+}
+
+.page-header {
+  flex-shrink: 0;
+}
+
+.search-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  max-width: 720px;
+  margin: 18px 0 14px;
+  flex-shrink: 0;
+}
+
+.history-panel {
+  max-width: 720px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.history-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.history-clear {
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.history-clear:hover {
+  color: var(--danger);
+}
+
+.history-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .history-tag {
-  padding: 4px 12px; border-radius: 999px; font-size: 12px;
-  background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border); cursor: pointer;
+  cursor: pointer;
 }
-.history-tag:hover { color: var(--accent); border-color: var(--accent); }
-.empty { padding: 80px 0; }
-.result-list { display: flex; flex-direction: column; gap: 12px; }
-.result-item {
-  display: flex; gap: 14px; padding: 12px; border-radius: var(--radius-md);
-  background: var(--bg-elevated); border: 1px solid var(--border); cursor: pointer; transition: border-color 0.15s;
+
+.warning-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in oklab, var(--warning) 28%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--warning) 9%, transparent);
+  color: var(--warning);
+  font-size: 12px;
+  flex-shrink: 0;
 }
-.result-item:hover { border-color: var(--accent); }
-.result-cover { width: 64px; height: 88px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
-.result-info { min-width: 0; flex: 1; }
-.result-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
-.result-author { font-size: 13px; color: var(--text-muted); margin: 2px 0 4px; }
-.result-desc {
-  font-size: 13px; color: var(--text-secondary);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+
+.result-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 22px;
 }
-.result-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-.result-count { font-size: 12px; color: var(--accent); }
-.result-site { font-size: 12px; padding: 2px 8px; border-radius: 4px; background: var(--accent-bg); color: var(--accent); }
+
+.result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.skeleton-card {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.skeleton-cover {
+  aspect-ratio: 3 / 4;
+}
+
+.skeleton-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 3px;
+}
+
+.skeleton-title {
+  width: 42%;
+}
+
+.skeleton-short {
+  width: 24%;
+}
+
+.skeleton-line {
+  width: 92%;
+}
+
+.skeleton-line--narrow {
+  width: 66%;
+}
+
+.empty-state {
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.result-count {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .search-page {
+    padding: 18px 16px 0;
+  }
+
+  .search-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .skeleton-card {
+    grid-template-columns: 78px minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px;
+  }
+}
 </style>

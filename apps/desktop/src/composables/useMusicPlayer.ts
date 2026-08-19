@@ -124,12 +124,12 @@ function createPlayer() {
 
   // ── 冷启动恢复 ──
   // Electron 重启后 store 从 persist 恢复 currentSong / playlist / currentTime / playMode，
-  // 但 audio 元素是全新实例（streamUrl 为空）。把持久化的 currentTime 存到 resumePosition，
-  // 下一次 playSong 播起来后 seek 到此位置，实现「关掉重开继续听」的体验。
+  // 但 audio 元素是全新实例。streamUrl 也可能随 persist 恢复成退出前的地址，此时它不能
+  // 直接复用；清掉后 togglePlay 会重新取流，并把持久化进度保存到 resumePosition。
   // 不自动播放（尊重浏览器自动播放策略 + 用户预期）。
-  if (musicStore.currentSong && !musicStore.streamUrl && musicStore.currentTime > 5) {
-    musicStore.setResumePosition(musicStore.currentTime)
-    // 恢复播放状态为 false（store 的 playing 从 persist 恢复时可能为 true）
+  if (musicStore.currentSong && !engine.audioElement.value) {
+    musicStore.setResumePosition(musicStore.currentTime > 5 ? musicStore.currentTime : 0)
+    musicStore.setStreamUrl('')
     musicStore.setPlaying(false)
   }
 
@@ -192,7 +192,14 @@ function createPlayer() {
     try {
       musicStore.setStreamUrl(streamUrl)
       await engine.loadAudio(streamUrl)
-      await engine.play()
+      const started = await engine.play()
+      if (!started) {
+        musicStore.setStreamUrl('')
+        musicStore.setPlaying(false)
+        updateMediaSession(song, false)
+        showToast({ title: '播放失败，请稍后重试', icon: 'error' })
+        return
+      }
       // 冷启动恢复：seek 到上次播放位置（resumePosition > 0 时）
       if (musicStore.resumePosition > 0) {
         const resumePos = musicStore.resumePosition
@@ -217,10 +224,11 @@ function createPlayer() {
       .catch(() => {})
   }
 
-  function togglePlay() {
+  async function togglePlay() {
     if (!musicStore.currentSong) return
     // 冷启动恢复态：currentSong 从 persist 恢复，但 audio 无 src → 重新拉流播放
-    if (!musicStore.streamUrl) {
+    if (!musicStore.streamUrl || !engine.audioElement.value) {
+      musicStore.setStreamUrl('')
       playSong(musicStore.currentSong, musicStore.playlist.length ? musicStore.playlist : undefined)
       return
     }
@@ -231,9 +239,15 @@ function createPlayer() {
     }
     else {
       if (tts.isActive.value) tts.pause()
-      engine.play()
-      musicStore.setPlaying(true)
-      updateMediaSession(musicStore.currentSong, true)
+      const started = await engine.play()
+      if (started) {
+        musicStore.setPlaying(true)
+        updateMediaSession(musicStore.currentSong, true)
+      }
+      else {
+        musicStore.setPlaying(false)
+        updateMediaSession(musicStore.currentSong, false)
+      }
     }
   }
 
