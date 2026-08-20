@@ -150,6 +150,10 @@ export const useComicCacheStore = defineStore('comic-cache', () => {
     delete active.value[key]
   }
 
+  function removeChapter(site: string, comicId: string, chapterId: string) {
+    delete chapters.value[makeChapterKey(site, comicId, chapterId)]
+  }
+
   function clear() {
     chapters.value = {}
     active.value = {}
@@ -217,6 +221,7 @@ export const useComicCacheStore = defineStore('comic-cache', () => {
     upsertChapter,
     touchChapter,
     removeBook,
+    removeChapter,
     clear,
     startBookDownload,
     updateBookProgress,

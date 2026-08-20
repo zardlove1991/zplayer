@@ -175,6 +175,25 @@ export async function findNovelBookDir(
   }
 }
 
+async function findNovelChapterDir(
+  site: string,
+  bookId: string,
+  chapterId: string,
+): Promise<string | null> {
+  const record = useNovelCacheStore().getChapter(site, bookId, chapterId)
+  const bookDir = await findNovelBookDir(site, bookId, record?.bookTitle)
+  if (!bookDir) return null
+  try {
+    const tag = shortTag(chapterId)
+    const names = await listDir(bookDir)
+    const hit = names.find(name => name.endsWith(`(${tag})`))
+    return hit ? `${bookDir}/${hit}` : null
+  }
+  catch {
+    return null
+  }
+}
+
 /** 写书目录（详情 + 章节列表），缓存全书时调用。 */
 export async function saveNovelBookCatalog(book: NovelBook): Promise<void> {
   try {
@@ -383,6 +402,29 @@ export async function removeNovelBook(site: string, bookId: string, title?: stri
   const dir = await findNovelBookDir(site, bookId, title)
   if (dir) await removeDirRecursively(dir).catch(() => {})
   useNovelCacheStore().removeBook(site, bookId)
+}
+
+/** 删除单章本地缓存（目录 + store 索引），供 TTL / LRU 清理使用。 */
+export async function removeNovelChapter(
+  site: string,
+  bookId: string,
+  chapterId: string,
+): Promise<number> {
+  const store = useNovelCacheStore()
+  const record = store.getChapter(site, bookId, chapterId)
+  if (!record) return 0
+  const dir = await findNovelChapterDir(site, bookId, chapterId)
+  if (dir) {
+    try {
+      await removeDirRecursively(dir)
+    }
+    catch {
+      // 删除失败时保留索引，避免磁盘仍有效但 UI 消失；下次清理/reconcile 再重试。
+      return 0
+    }
+  }
+  store.removeChapter(site, bookId, chapterId)
+  return record.bytes
 }
 
 /** 清空全部小说缓存。 */

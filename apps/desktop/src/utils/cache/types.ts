@@ -81,12 +81,29 @@ export function isMusicCacheMeta(meta: unknown): meta is MusicCacheMeta {
   return !!meta && typeof meta === 'object' && (meta as { mediaType?: unknown }).mediaType === 'music'
 }
 
+function hasCacheIdentity(
+  meta: unknown,
+  keys: Array<'site' | 'bookId' | 'comicId' | 'chapterId'>,
+): boolean {
+  if (!meta || typeof meta !== 'object') return false
+  const record = meta as Record<string, unknown>
+  return keys.every(key => typeof record[key] === 'string' && record[key].length > 0)
+}
+
 /** 小说缓存元数据守卫（scan-metas 过滤用）。 */
 export function isNovelCacheMeta(meta: unknown): meta is NovelCacheMeta {
-  return !!meta && typeof meta === 'object' && (meta as { mediaType?: unknown }).mediaType === 'novel'
+  return !!meta
+    && typeof meta === 'object'
+    && (meta as { mediaType?: unknown }).mediaType === 'novel'
+    && hasCacheIdentity(meta, ['site', 'bookId', 'chapterId'])
+    && typeof (meta as { updatedAt?: unknown }).updatedAt === 'number'
 }
 
 /** 漫画缓存元数据守卫（scan-metas 过滤用）。 */
 export function isComicCacheMeta(meta: unknown): meta is ComicCacheMeta {
-  return !!meta && typeof meta === 'object' && (meta as { mediaType?: unknown }).mediaType === 'comic'
+  return !!meta
+    && typeof meta === 'object'
+    && (meta as { mediaType?: unknown }).mediaType === 'comic'
+    && hasCacheIdentity(meta, ['site', 'comicId', 'chapterId'])
+    && typeof (meta as { updatedAt?: unknown }).updatedAt === 'number'
 }

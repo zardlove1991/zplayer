@@ -107,7 +107,12 @@ export const useNovelCacheStore = defineStore('novel-cache', () => {
   const totalChapters = computed(() => Object.keys(chapters.value).length)
 
   function isChapterCached(site: string, bookId: string, chapterId: string): boolean {
-    return !!chapters.value[makeChapterKey(site, bookId, chapterId)]
+    const chapter = chapters.value[makeChapterKey(site, bookId, chapterId)]
+    return !!chapter && chapter.status === 'completed'
+  }
+
+  function getChapter(site: string, bookId: string, chapterId: string): CachedNovelChapter | null {
+    return chapters.value[makeChapterKey(site, bookId, chapterId)] ?? null
   }
 
   /** 写盘完成后由 utils/novel-cache 调用来同步索引。 */
@@ -144,6 +149,10 @@ export const useNovelCacheStore = defineStore('novel-cache', () => {
       if (makeBookKey(c.site, c.bookId) === key) delete chapters.value[id]
     }
     delete active.value[key]
+  }
+
+  function removeChapter(site: string, bookId: string, chapterId: string) {
+    delete chapters.value[makeChapterKey(site, bookId, chapterId)]
   }
 
   function clear() {
@@ -233,9 +242,11 @@ export const useNovelCacheStore = defineStore('novel-cache', () => {
     totalChapters,
     makeBookKey,
     isChapterCached,
+    getChapter,
     upsertChapter,
     touchChapter,
     removeBook,
+    removeChapter,
     clear,
     startBookDownload,
     updateBookProgress,

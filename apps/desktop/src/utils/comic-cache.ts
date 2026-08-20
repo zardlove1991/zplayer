@@ -59,6 +59,8 @@ export interface DownloadComicBookOptions {
   coverUrl?: string
   chapters: ComicChapter[]
   catalog?: ComicBook
+  /** 写入离线 book.json 的完整目录。缺省用本次 chapters，续下场景必须传完整目录。 */
+  catalogChapters?: ComicChapter[]
   onProgress?: (done: number, total: number, failed: number) => void
 }
 
@@ -266,7 +268,9 @@ async function downloadChapters(opts: DownloadComicBookOptions): Promise<Downloa
   const episodeKey = `comic:${site}:${comicId}`
   downloadQueue.clearCancellation(episodeKey)
   const activeKey = store.startBookDownload({ site, comicId, title: comicTitle }, chapters.length)
-  if (opts.catalog) void saveComicBookCatalog({ book: opts.catalog, chapters })
+  if (opts.catalog) {
+    void saveComicBookCatalog({ book: opts.catalog, chapters: opts.catalogChapters ?? chapters })
+  }
 
   return await new Promise<DownloadComicBookResult>((resolve) => {
     let downloaded = 0
@@ -383,6 +387,29 @@ export async function removeComicBook(site: string, comicId: string, title?: str
   const dir = await findComicBookDir(site, comicId, title)
   if (dir) await removeDirRecursively(dir).catch(() => {})
   useComicCacheStore().removeBook(site, comicId)
+}
+
+/** 删除单章本地缓存（目录 + store 索引），供 TTL / LRU 清理使用。 */
+export async function removeComicChapter(
+  site: string,
+  comicId: string,
+  chapterId: string,
+): Promise<number> {
+  const store = useComicCacheStore()
+  const record = store.getChapter(site, comicId, chapterId)
+  if (!record) return 0
+  const dir = await findComicChapterDir(site, comicId, record.comicTitle, chapterId)
+  if (dir) {
+    try {
+      await removeDirRecursively(dir)
+    }
+    catch {
+      // 删除失败时保留索引，避免磁盘仍有效但 UI 消失；下次清理/reconcile 再重试。
+      return 0
+    }
+  }
+  store.removeChapter(site, comicId, chapterId)
+  return record.bytes
 }
 
 export async function clearComicCache(): Promise<void> {

@@ -27,6 +27,8 @@ import { migrateMusicLayout } from './utils/music-download'
 import { useMusicDownloadStore } from './stores/music-download'
 import { useNovelCacheStore } from './stores/novel-cache'
 import { useComicCacheStore } from './stores/comic-cache'
+import { useCachePolicyStore } from './stores/cache-policy'
+import { maintainReadingCaches } from './utils/cache-maintenance'
 import { autoSyncOnLaunch } from '@zplayer/shared/sync'
 import { createWebDAVTransport, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
@@ -160,10 +162,22 @@ onMounted(async () => {
     .then(() => musicDownloadStore.reconcile())
     .catch((e) => console.warn('[music-cache] reconcile failed:', e))
 
-  // 小说缓存：启动时扫盘重建索引（磁盘 _meta.json 是 source of truth）
-  useNovelCacheStore().reconcile().catch((e: unknown) => console.warn('[novel-cache] reconcile failed:', e))
-  // 漫画缓存：启动时扫盘重建索引（磁盘 _meta.json 是 source of truth）
-  useComicCacheStore().reconcile().catch((e: unknown) => console.warn('[comic-cache] reconcile failed:', e))
+  // 小说 / 漫画缓存：先扫盘重建索引，再按策略做 TTL + LRU + 孤儿目录清理
+  const novelCacheStore = useNovelCacheStore()
+  const comicCacheStore = useComicCacheStore()
+  Promise.all([novelCacheStore.reconcile(), comicCacheStore.reconcile()])
+    .then(async () => {
+      const cachePolicyStore = useCachePolicyStore()
+      if (!cachePolicyStore.autoClean) return
+      const result = await maintainReadingCaches({
+        ttlDays: cachePolicyStore.ttlDays,
+        maxBytes: cachePolicyStore.maxBytes,
+      })
+      cachePolicyStore.recordRun(
+        `启动清理 ${result.removedCount} 章，孤儿目录 ${result.removedOrphanDirs} 个`,
+      )
+    })
+    .catch((e: unknown) => console.warn('[reading-cache] maintenance failed:', e))
 
   // 小说书源健康检测：清理孤儿 + 后台全量检测
   const novelHealthStore = useNovelSourceHealthStore()
