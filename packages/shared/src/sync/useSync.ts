@@ -27,7 +27,14 @@ import { useNovelSettingStore } from '../novel/stores/novel-setting'
 import { useMusicFavoriteStore } from '../music/stores/music-favorite'
 import { useMusicHistoryStore } from '../music/stores/music-history'
 import { useMusicSearchHistoryStore } from '../music/stores/music-search-history'
-import { useMusicPlaylistStore, MAX_SONGS_PER_PLAYLIST } from '../music/stores/music-playlist'
+import {
+  useMusicPlaylistStore,
+  MAX_SONGS_PER_PLAYLIST,
+  normalizeMusicPlaylist,
+  playlistSongKey,
+  type MusicPlaylistItem,
+  type MusicPlaylistSongMeta,
+} from '../music/stores/music-playlist'
 
 // comic stores
 import { useComicBookshelfStore } from '../comic/stores/comic-bookshelf'
@@ -105,15 +112,55 @@ const ITEM_TS: Record<string, (item: any) => number> = {
 const SITE_KEY = (s: any) => s.id
 const SITE_TS = (s: any) => s.updatedAt || 0
 
-/** 合并两个歌单的歌曲快照：按 (id, source) 去重做并集，超出上限截断。 */
-function mergePlaylistSongs(base: MusicSong[], mergee: MusicSong[]): MusicSong[] {
-  const seen = new Set<string>()
-  const out: MusicSong[] = []
-  for (const s of [...(base || []), ...(mergee || [])]) {
-    const k = `${s.id}:${s.source}`
-    if (!seen.has(k)) { seen.add(k); out.push(s) }
+function mergePlaylistItem(base: MusicPlaylistItem, mergee: MusicPlaylistItem): MusicPlaylistItem {
+  normalizeMusicPlaylist(base)
+  normalizeMusicPlaylist(mergee)
+  const scalarBase = (mergee.updatedAt || 0) > (base.updatedAt || 0) ? mergee : base
+  const songs = new Map<string, MusicSong>()
+  const metas = new Map<string, MusicPlaylistSongMeta>()
+
+  for (const pl of [base, mergee]) {
+    for (const song of [...pl.songs, ...(pl.deletedSongs || [])]) {
+      const key = playlistSongKey(song)
+      const sourceMeta = pl.songMeta![key]
+      const current = metas.get(key)
+      if (!current) {
+        metas.set(key, { ...sourceMeta })
+        songs.set(key, song)
+        continue
+      }
+
+      const addedAt = Math.max(current.addedAt || 0, sourceMeta.addedAt || 0)
+      const removedAt = Math.max(current.removedAt || 0, sourceMeta.removedAt || 0)
+      const orderMeta = (sourceMeta.orderUpdatedAt || 0) >= (current.orderUpdatedAt || 0)
+        ? sourceMeta
+        : current
+      metas.set(key, {
+        addedAt,
+        order: orderMeta.order,
+        orderUpdatedAt: orderMeta.orderUpdatedAt || addedAt,
+        removedAt: removedAt >= addedAt ? removedAt : undefined,
+      })
+      if ((sourceMeta.addedAt || 0) >= (current.addedAt || 0)) songs.set(key, song)
+    }
   }
-  return out.slice(0, MAX_SONGS_PER_PLAYLIST)
+
+  const activeSongs: MusicSong[] = []
+  const deletedSongs: MusicSong[] = []
+  for (const [key, song] of songs) {
+    const meta = metas.get(key)!
+    if (meta.removedAt && meta.removedAt >= meta.addedAt) deletedSongs.push(song)
+    else activeSongs.push(song)
+  }
+  activeSongs.sort((a, b) =>
+    metas.get(playlistSongKey(a))!.order - metas.get(playlistSongKey(b))!.order,
+  )
+  return {
+    ...scalarBase,
+    songs: activeSongs.slice(0, MAX_SONGS_PER_PLAYLIST),
+    deletedSongs,
+    songMeta: Object.fromEntries(metas),
+  }
 }
 
 /** 汇总当前各集合的 key → 时间戳，供墓碑推导和同步状态记录。 */
@@ -184,6 +231,7 @@ function exportStores(): SyncStores {
   const comicBookshelf = useComicBookshelfStore()
   const comicHistory = useComicHistoryStore()
   const comicSetting = useComicSettingStore()
+  musicPlaylist.normalizeAll()
 
   return {
     site: { sites: site.sites, currentSiteId: site.currentSiteId },
@@ -536,18 +584,14 @@ function mergeRemoteStores(
     stats.added += Math.max(0, hist.history.length - before)
   }
 
-  // 用户歌单（歌单级 LWW：名字/封面按 updatedAt 取新，歌曲按 (id, source) 并集）
+  // 用户歌单（歌单级 LWW + 曲目级 added/order/removed 元数据合并）
   if (remote['music-playlist']) {
     const pl = useMusicPlaylistStore()
     const before = pl.playlists.length
     pl.playlists = mergeCollection(pl.playlists, remote['music-playlist'].playlists, {
       key: ITEM_KEYS['music-playlist'],
       timestamp: ITEM_TS['music-playlist'],
-      mergeMaps: (base, mergee) => ({
-        ...base,
-        songs: mergePlaylistSongs(base.songs, mergee.songs),
-        updatedAt: Math.max(base.updatedAt || 0, mergee.updatedAt || 0),
-      }),
+      mergeMaps: mergePlaylistItem,
     })
     const tombstones = mergeTombstones(syncStore.tombstones['music-playlist'], remoteDeleted?.['music-playlist'])
     pl.playlists = filterCollectionTombstones(pl.playlists, tombstones, ITEM_KEYS['music-playlist'], ITEM_TS['music-playlist'])
@@ -712,7 +756,9 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   useNovelBookmarkStore().bookmarks = [...(remote.stores['novel-bookmark']?.bookmarks || [])]
   useMusicFavoriteStore().favorites = [...(remote.stores['music-favorite']?.favorites || [])]
   useMusicHistoryStore().history = [...(remote.stores['music-history']?.history || [])]
-  useMusicPlaylistStore().playlists = [...(remote.stores['music-playlist']?.playlists || [])]
+  const forcePullPlaylists = useMusicPlaylistStore()
+  forcePullPlaylists.playlists = [...(remote.stores['music-playlist']?.playlists || [])]
+  forcePullPlaylists.normalizeAll()
   useMusicSearchHistoryStore().history = [...(remote.stores['music-search-history']?.history || [])]
   useComicBookshelfStore().books = [...(remote.stores['comic-bookshelf']?.books || [])]
   useComicHistoryStore().history = [...(remote.stores['comic-history']?.history || [])]

@@ -169,7 +169,7 @@ describe('sync flow：用户歌单跨端合并', () => {
     expect(useMusicPlaylistStore().getPlaylist('p-remote')?.name).toBe('远程歌单')
   })
 
-  it('已知边界：A 端移除单曲同步后会被并集策略复活（MVP 接受）', async () => {
+  it('A 端移除单曲后，曲目级墓碑跨端传播且旧快照不复活', async () => {
     const transport = new MemoryTransport()
     setActivePinia(createPinia())
     const syncA = useSync(transport)
@@ -189,16 +189,15 @@ describe('sync flow：用户歌单跨端合并', () => {
     useMusicPlaylistStore().removeSong(id, 's1', 'netease')
     expect(useMusicPlaylistStore().getPlaylist(id)!.songs).toHaveLength(0)
 
-    // 已知边界：sync 的 pull 阶段会把远程快照里的 s1 按 (id, source) 并集合并回本地，
-    // push 阶段再上传 → 移除单曲无法跨端传播（清空同理），MVP 接受该取舍
-    await syncA.sync()
-    expect(useMusicPlaylistStore().getPlaylist(id)!.songs.map(s => s.id)).toEqual(['s1'])
-    const remote = JSON.parse(transport.remote!)
-    expect(remote.stores['music-playlist'].playlists[0].songs).toHaveLength(1)
-
-    // B 端未做任何改动，再次同步 → s1 仍在（从未消失过）
+    // B 端持旧快照并删除 s1；同步时用本地曲目墓碑覆盖远程旧 active 快照
     await syncB.sync()
-    expect(useMusicPlaylistStore().getPlaylist(id)!.songs.map(s => s.id)).toEqual(['s1'])
+    expect(useMusicPlaylistStore().getPlaylist(id)!.songs).toHaveLength(0)
+    const remote = JSON.parse(transport.remote!)
+    expect(remote.stores['music-playlist'].playlists[0].deletedSongs.map((s: MusicSong) => s.id)).toEqual(['s1'])
+
+    // A 端旧快照再次同步，也不会把 s1 复活
+    await syncA.sync()
+    expect(JSON.parse(transport.remote!).stores['music-playlist'].playlists[0].songs).toHaveLength(0)
   })
 
   it('A 端重命名歌单后，B 端同步获得新名字（歌单级 LWW）', async () => {

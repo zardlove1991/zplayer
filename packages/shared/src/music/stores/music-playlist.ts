@@ -12,8 +12,19 @@ export interface MusicPlaylistItem {
   /** 预留：手动封面；MVP 不设置，UI 用首曲 cover 派生展示 */
   cover?: string
   songs: MusicSong[]
+  /** 已删除歌曲快照，保留用于 WebDAV 合并时携带曲目级墓碑。 */
+  deletedSongs?: MusicSong[]
+  /** 曲目级元数据：加入时间、排序时间与删除墓碑。 */
+  songMeta?: Record<string, MusicPlaylistSongMeta>
   createdAt: number
   updatedAt: number
+}
+
+export interface MusicPlaylistSongMeta {
+  addedAt: number
+  order: number
+  orderUpdatedAt: number
+  removedAt?: number
 }
 
 export const MAX_PLAYLISTS = 50
@@ -48,11 +59,46 @@ function snapshotOf(song: MusicSong): MusicSong {
   }
 }
 
+export function playlistSongKey(song: Pick<MusicSong, 'id' | 'source'>): string {
+  return `${song.id}:${song.source}`
+}
+
+export function normalizeMusicPlaylist(pl: MusicPlaylistItem): MusicPlaylistItem {
+  if (!pl.deletedSongs) pl.deletedSongs = []
+  if (!pl.songMeta) pl.songMeta = {}
+  const allSongs = [...pl.songs, ...(pl.deletedSongs || [])]
+  let maxOrder = Object.values(pl.songMeta).reduce((max, meta) => Math.max(max, meta.order), 0)
+  allSongs.forEach((song, index) => {
+    const key = playlistSongKey(song)
+    if (!pl.songMeta![key]) {
+      maxOrder += 1000
+      pl.songMeta![key] = {
+        // 旧快照没有曲目级时间：用 0 迁移，确保任何真实删除墓碑都能胜出。
+        addedAt: 0,
+        order: maxOrder,
+        orderUpdatedAt: 0,
+      }
+    }
+    // 兼容异常旧数据：可见歌曲不应带墓碑。
+    if (index < pl.songs.length) delete pl.songMeta![key].removedAt
+  })
+  pl.songs = pl.songs
+    .filter(song => !pl.songMeta![playlistSongKey(song)].removedAt)
+    .sort((a, b) => pl.songMeta![playlistSongKey(a)].order - pl.songMeta![playlistSongKey(b)].order)
+  return pl
+}
+
+function nextOrder(pl: MusicPlaylistItem): number {
+  return Object.values(pl.songMeta || {}).reduce((max, meta) => Math.max(max, meta.order), 0) + 1000
+}
+
 export const useMusicPlaylistStore = defineStore('music-playlist', () => {
   const playlists = ref<MusicPlaylistItem[]>([])
 
   function getPlaylist(id: string): MusicPlaylistItem | undefined {
-    return playlists.value.find(p => p.id === id)
+    const pl = playlists.value.find(p => p.id === id)
+    if (pl) normalizeMusicPlaylist(pl)
+    return pl
   }
 
   function hasSong(id: string, songId: string, source: string): boolean {
@@ -67,13 +113,17 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
     if (playlists.value.length >= MAX_PLAYLISTS) return null
     const id = newId()
     const now = Date.now()
-    playlists.value.push({
+    const pl: MusicPlaylistItem = {
       id,
       name: trimmed,
       songs: songs.map(snapshotOf).slice(0, MAX_SONGS_PER_PLAYLIST),
+      deletedSongs: [],
+      songMeta: {},
       createdAt: now,
       updatedAt: now,
-    })
+    }
+    normalizeMusicPlaylist(pl)
+    playlists.value.push(pl)
     return id
   }
 
@@ -96,6 +146,12 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
     const next = [...pl.songs]
     const [moved] = next.splice(from, 1)
     next.splice(to, 0, moved)
+    const now = Date.now()
+    next.forEach((song, index) => {
+      const meta = pl.songMeta![playlistSongKey(song)]
+      meta.order = (index + 1) * 1000
+      meta.orderUpdatedAt = now
+    })
     pl.songs = next
     pl.updatedAt = Date.now()
   }
@@ -110,8 +166,17 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
   function clear(id: string): void {
     const pl = getPlaylist(id)
     if (!pl) return
+    const now = Date.now()
+    for (const song of pl.songs) {
+      pl.songMeta![playlistSongKey(song)].removedAt = now
+      pl.deletedSongs!.push(song)
+    }
     pl.songs = []
     pl.updatedAt = Date.now()
+  }
+
+  function normalizeAll() {
+    playlists.value.forEach(normalizeMusicPlaylist)
   }
 
   /** 单曲加入；返回 'ok' | 'exists' | 'full'（full = 歌单不存在或达到上限）。 */
@@ -120,7 +185,19 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
     if (!pl) return 'full'
     if (hasSong(id, song.id, song.source)) return 'exists'
     if (pl.songs.length >= MAX_SONGS_PER_PLAYLIST) return 'full'
-    pl.songs.push(snapshotOf(song))
+    const snapshot = snapshotOf(song)
+    const key = playlistSongKey(snapshot)
+    const now = Date.now()
+    const existingDeletedIndex = pl.deletedSongs!.findIndex(s => playlistSongKey(s) === key)
+    if (existingDeletedIndex >= 0) pl.deletedSongs!.splice(existingDeletedIndex, 1)
+    pl.songMeta![key] = {
+      addedAt: pl.songMeta![key]?.removedAt && pl.songMeta![key].removedAt > (pl.songMeta![key].addedAt || 0)
+        ? now
+        : pl.songMeta![key]?.addedAt || now,
+      order: nextOrder(pl),
+      orderUpdatedAt: now,
+    }
+    pl.songs.push(snapshot)
     pl.updatedAt = Date.now()
     return 'ok'
   }
@@ -133,7 +210,7 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
     for (const song of songs) {
       if (pl.songs.length >= MAX_SONGS_PER_PLAYLIST) break
       if (hasSong(id, song.id, song.source)) continue
-      pl.songs.push(snapshotOf(song))
+      addSong(id, song)
       added++
     }
     if (added) pl.updatedAt = Date.now()
@@ -143,15 +220,19 @@ export const useMusicPlaylistStore = defineStore('music-playlist', () => {
   function removeSong(id: string, songId: string, source: string): void {
     const pl = getPlaylist(id)
     if (!pl) return
-    const next = pl.songs.filter(s => !(s.id === songId && s.source === source))
-    if (next.length !== pl.songs.length) {
-      pl.songs = next
-      pl.updatedAt = Date.now()
-    }
+    const key = `${songId}:${source}`
+    const index = pl.songs.findIndex(s => playlistSongKey(s) === key)
+    if (index < 0) return
+    const [song] = pl.songs.splice(index, 1)
+    const now = Date.now()
+    pl.songMeta![key] = { ...pl.songMeta![key], removedAt: now }
+    pl.deletedSongs!.push(song)
+    pl.updatedAt = now
   }
 
   return {
     playlists,
+    normalizeAll,
     getPlaylist,
     hasSong,
     create,
