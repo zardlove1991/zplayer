@@ -14,6 +14,7 @@ import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } fro
 import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts } from './tvbox-server.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { synthesizeEdgeTts } from './tts-service.js'
+import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
 // 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
@@ -1339,6 +1340,10 @@ ipcMain.handle('update:cancel', () => cancelDownloadUpdate())
 ipcMain.handle('update:install', () => installUpdate())
 ipcMain.handle('update:status', () => getUpdateStatus())
 
+// ========== IPC: 全局媒体快捷键 ==========
+ipcMain.handle('shortcuts:get', () => getGlobalShortcuts())
+ipcMain.handle('shortcuts:set', (_event, config) => setGlobalShortcuts(config))
+
 ipcMain.handle('app:quit', () => app.quit())
 
 // ========== IPC: 直播频道级测速 ==========
@@ -1623,6 +1628,11 @@ app.on('ready', () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus()
       mainWindow?.webContents.send('boss-key:toggle', false)
     }
+  })
+
+  // 可配置媒体快捷键（独立于 Boss Key，服务内部只注销自己管理的 accelerator）
+  initGlobalShortcuts(() => mainWindow).catch((err) => {
+    console.warn('[shortcuts] init failed:', err)
   })
 })
 

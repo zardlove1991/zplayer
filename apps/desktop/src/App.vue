@@ -20,6 +20,7 @@ import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useNovelSettingStore, useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
+import { useMusicPlayer } from './composables/useMusicPlayer'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
@@ -40,6 +41,7 @@ const route = useRoute()
 const router = useRouter()
 const musicStore = useMusicStore()
 const musicPlayerShow = ref(false)
+const globalShortcutPlayer = useMusicPlayer()
 const tts = useNovelTtsGlobal()
 
 const showPlayerBar = computed(() =>
@@ -132,6 +134,21 @@ function refreshAggregatePlugin(force = false): Promise<void> {
 }
 
 onMounted(async () => {
+  window.electronAPI?.on('global-shortcut:action', ({ action }: { action: string }) => {
+    if (action === 'playPause') void globalShortcutPlayer.togglePlay()
+    else if (action === 'previous') globalShortcutPlayer.prev()
+    else if (action === 'next') globalShortcutPlayer.next()
+    else if (action === 'volumeUp') {
+      globalShortcutPlayer.engine.setVolume(Math.min(1, globalShortcutPlayer.engine.volume.value + 0.05))
+    }
+    else if (action === 'volumeDown') {
+      globalShortcutPlayer.engine.setVolume(Math.max(0, globalShortcutPlayer.engine.volume.value - 0.05))
+    }
+    else if (action === 'togglePlayer') {
+      musicPlayerShow.value = !musicPlayerShow.value
+    }
+  })
+
   // 先恢复 userData 里持久化的 WebDAV 配置（清空 localStorage 后仍可自动同步）
   const savedWebDAV = await loadPersistedWebDAVConfig()
   if (savedWebDAV) settingStore.webdavConfig = savedWebDAV

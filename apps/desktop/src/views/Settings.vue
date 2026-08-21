@@ -31,6 +31,7 @@ import { useRoute } from 'vue-router'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
 import { useAppUpdater } from '../composables/useAppUpdater'
+import { GLOBAL_SHORTCUT_FIELDS, useGlobalShortcutsStore } from '@/stores/global-shortcuts'
 
 defineOptions({ name: 'Settings' })
 
@@ -48,6 +49,8 @@ const musicStore = useMusicStore()
 const musicFavorite = useMusicFavoriteStore()
 const musicHistory = useMusicHistoryStore()
 const musicSearchHistory = useMusicSearchHistoryStore()
+const shortcutsStore = useGlobalShortcutsStore()
+void shortcutsStore.load()
 
 // === 聚合插件（小说/漫画/视频/音乐一体化，从 WebDAV 拉取 zplayer-aggregate.js） ===
 const aggregateEnabled = ref(settingStore.aggregatePlugin.enabled)
@@ -294,7 +297,7 @@ async function copyConfigQR() {
 }
 
 const SETTINGS_SECTIONS = [
-  'sources', 'appearance', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
+  'sources', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
   'music', 'novel', 'novel-data', 'cache', 'ai',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
@@ -319,6 +322,24 @@ function setTheme(value: string) { settingStore.setThemeColor(value) }
 
 const themeMode = computed(() => settingStore.themeMode)
 function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
+
+async function saveShortcutConfig() {
+  try {
+    if (await shortcutsStore.save()) message.success('全局快捷键已保存')
+  }
+  catch (error: unknown) {
+    message.error(error instanceof Error ? error.message : '全局快捷键保存失败')
+  }
+}
+
+async function resetShortcutConfig() {
+  try {
+    if (await shortcutsStore.reset()) message.success('全局快捷键已恢复默认')
+  }
+  catch (error: unknown) {
+    message.error(error instanceof Error ? error.message : '全局快捷键重置失败')
+  }
+}
 
 // === 视频搜索历史（Search.vue 存在 localStorage） ===
 const VIDEO_SEARCH_HISTORY_KEY = 'zplayer:search-history'
@@ -459,6 +480,46 @@ function formatBytes(n: number): string {
               <n-slider v-model:value="settingStore.wallpaperBlur" :min="0" :max="20" :step="1" style="width: 160px;" />
               <span class="set-val">{{ settingStore.wallpaperBlur }}px</span>
             </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ 全局快捷键 ============ -->
+      <div v-else-if="activeSection === 'shortcuts'" class="settings-panel">
+        <h2 class="panel-title font-display">全局快捷键</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">媒体控制</h3>
+          <div class="set-row">
+            <span class="set-text">启用全局媒体快捷键</span>
+            <n-switch v-model:value="shortcutsStore.config.enabled" />
+          </div>
+          <div class="set-hint">应用在后台或最小化时也可控制音乐播放；Boss Key 保持独立配置。</div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">按键配置</h3>
+          <div class="webdav-form">
+            <div v-for="field in GLOBAL_SHORTCUT_FIELDS" :key="field.action" class="form-row">
+              <label class="form-label">{{ field.label }}</label>
+              <n-input
+                v-model:value="shortcutsStore.config[field.action]"
+                :disabled="!shortcutsStore.config.enabled"
+                placeholder="MediaPlayPause"
+              />
+            </div>
+            <div class="form-actions">
+              <n-button type="primary" :loading="shortcutsStore.saving" @click="saveShortcutConfig">
+                保存快捷键
+              </n-button>
+              <n-button :disabled="shortcutsStore.saving" @click="resetShortcutConfig">
+                恢复默认
+              </n-button>
+            </div>
+          </div>
+          <div class="set-hint">
+            使用 Electron Accelerator 写法，例如 MediaPlayPause、CmdOrCtrl+Alt+P、Alt+ArrowUp。
+            保存时会立即注册，冲突或被系统占用会回滚为原配置。
           </div>
         </section>
       </div>
