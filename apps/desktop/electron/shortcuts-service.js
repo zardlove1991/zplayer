@@ -33,6 +33,7 @@ let getWindow = () => null
 let config = { ...DEFAULT_GLOBAL_SHORTCUTS }
 const registeredAccelerators = new Set()
 let status = {}
+let readyPromise = null
 
 function shortcutsFile() {
   return path.join(app.getPath('userData'), 'global-shortcuts.json')
@@ -111,7 +112,7 @@ function registerAll(next) {
 
 export function initGlobalShortcuts(winProvider) {
   if (winProvider) getWindow = winProvider
-  return (async () => {
+  readyPromise = (async () => {
     try {
       const raw = await fsp.readFile(shortcutsFile(), 'utf8')
       config = sanitizeConfig(JSON.parse(raw))
@@ -129,10 +130,14 @@ export function initGlobalShortcuts(winProvider) {
 }
 
 export function getGlobalShortcuts() {
-  return { config: { ...config }, status: { ...status } }
+  return Promise.resolve(readyPromise).then(() => ({
+    config: { ...config },
+    status: { ...status },
+  }))
 }
 
 export async function setGlobalShortcuts(input) {
+  await readyPromise
   const next = sanitizeConfig(input)
   const previous = config
   try {

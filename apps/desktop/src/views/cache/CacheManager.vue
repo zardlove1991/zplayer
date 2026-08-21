@@ -96,9 +96,12 @@ async function exportCache(scope: CacheExportScope = 'all') {
   if (exportingScope.value) return
   exportingScope.value = scope
   try {
-    const result = await window.electronAPI?.invoke('zplayer-cache:export', { scope })
+    const api = window.electronAPI
+    if (!api?.invoke) throw new Error('缓存导出仅支持桌面端')
+    const result = await api.invoke<{ canceled?: boolean, target?: string }>('zplayer-cache:export', { scope })
     if (result?.canceled) return
-    message.success(`${scope === 'all' ? '全部缓存' : '该类型缓存'}已导出到：${result?.target || '所选目录'}`)
+    if (!result?.target) throw new Error('缓存导出失败')
+    message.success(`${scope === 'all' ? '全部缓存' : '该类型缓存'}已导出到：${result.target}`)
   }
   catch (error: unknown) {
     message.error(error instanceof Error ? error.message : '缓存导出失败')

@@ -667,27 +667,37 @@ ipcMain.handle('zplayer-cache:export', async (_e, { scope = 'all' }) => {
 
   const target = path.join(destinationRoot, exportScope.target)
   await fsp.mkdir(destinationRoot, { recursive: true })
+  const targetExists = await fsp.stat(target).then(() => true).catch(() => false)
+  if (targetExists) throw new Error('目标目录已存在，请换一个导出目录')
 
-  if (exportScope.subdir || !exportScope.excludeDirs) {
-    await fsp.cp(source, target, {
-      recursive: true,
-      force: false,
-      errorOnExist: true,
-      verbatimSymlinks: true,
-    })
-  }
-  else {
-    const entries = await fsp.readdir(source, { withFileTypes: true })
-    const videoEntries = entries.filter(entry => !exportScope.excludeDirs.includes(entry.name))
-    if (!videoEntries.length) throw new Error('该类型暂无可导出缓存')
-    await fsp.mkdir(target, { recursive: true })
-    for (const entry of videoEntries) {
-      await fsp.cp(
-        path.join(source, entry.name),
-        path.join(target, entry.name),
-        { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true },
-      )
+  const stagingTarget = `${target}.exporting-${process.pid}-${Date.now()}`
+  try {
+    if (exportScope.subdir || !exportScope.excludeDirs) {
+      await fsp.cp(source, stagingTarget, {
+        recursive: true,
+        force: false,
+        errorOnExist: true,
+        verbatimSymlinks: true,
+      })
     }
+    else {
+      const entries = await fsp.readdir(source, { withFileTypes: true })
+      const videoEntries = entries.filter(entry => !exportScope.excludeDirs.includes(entry.name))
+      if (!videoEntries.length) throw new Error('该类型暂无可导出缓存')
+      await fsp.mkdir(stagingTarget, { recursive: true })
+      for (const entry of videoEntries) {
+        await fsp.cp(
+          path.join(source, entry.name),
+          path.join(stagingTarget, entry.name),
+          { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true },
+        )
+      }
+    }
+    await fsp.rename(stagingTarget, target)
+  }
+  catch (error) {
+    await fsp.rm(stagingTarget, { recursive: true, force: true }).catch(() => {})
+    throw error
   }
 
   return { canceled: false, target }
