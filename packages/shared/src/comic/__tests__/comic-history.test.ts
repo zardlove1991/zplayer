@@ -51,6 +51,17 @@ describe('comic-history', () => {
     expect(store.getChapterProgress('copymanga', 'a', 'c2')).toBe(0)
   })
 
+  it('saveChapterProgress 分模式保留滚动位置且更新归一化进度', () => {
+    const store = useComicHistoryStore()
+    addEntry(store, 'copymanga', 'a')
+    store.saveChapterProgress('copymanga', 'a', 'c1', 0.5, 1200)
+    store.saveChapterProgress('copymanga', 'a', 'c1', 0.75, undefined, 900)
+
+    expect(store.getChapterProgress('copymanga', 'a', 'c1')).toBe(0.75)
+    expect(store.getChapterScrollTop('copymanga', 'a', 'c1')).toBe(1200)
+    expect(store.getChapterScrollLeft('copymanga', 'a', 'c1')).toBe(900)
+  })
+
   it('removeHistory / clearHistory', () => {
     const store = useComicHistoryStore()
     addEntry(store, 'copymanga', 'a')
