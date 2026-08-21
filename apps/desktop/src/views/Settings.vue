@@ -722,19 +722,24 @@ function formatBytes(n: number): string {
         <section class="setting-section">
           <h3 class="section-title">跳过片头片尾</h3>
           <div class="set-row">
+            <span class="set-text">自动跳过</span>
+            <n-switch v-model:value="playerStore.autoSkipIntroOutro" />
+          </div>
+          <div class="set-row">
             <span class="set-text">跳过片头</span>
             <div class="slider-wrap">
-              <n-slider v-model:value="playerStore.skipHeadSeconds" :min="0" :max="180" :step="5" style="width: 160px;" />
+              <n-slider v-model:value="playerStore.skipHeadSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
               <span class="set-val">{{ playerStore.skipHeadSeconds }}s</span>
             </div>
           </div>
           <div class="set-row">
             <span class="set-text">跳过片尾</span>
             <div class="slider-wrap">
-              <n-slider v-model:value="playerStore.skipEndSeconds" :min="0" :max="180" :step="5" style="width: 160px;" />
+              <n-slider v-model:value="playerStore.skipEndSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
               <span class="set-val">{{ playerStore.skipEndSeconds }}s</span>
             </div>
           </div>
+          <div class="set-hint">开启后从片头秒数开始播放，到达片尾阈值时自动进入下一集；最后一集或关闭自动下一集时会在片尾前暂停。</div>
         </section>
 
         <section class="setting-section">

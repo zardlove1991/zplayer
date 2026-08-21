@@ -109,16 +109,24 @@
       </view>
 
       <!-- Episode List -->
-      <scroll-view v-if="showEpisodes" scroll-y class="ep-list">
+      <scroll-view
+        v-if="episodesRendered"
+        v-show="showEpisodes"
+        scroll-y
+        class="ep-list"
+        :scroll-into-view="scrollIntoEpisodeId"
+        scroll-with-animation
+      >
         <view class="ep-grid">
           <view
-            v-for="(_, i) in playUrls"
-            :key="i"
+            v-for="ep in episodes"
+            :key="ep.index"
+            :id="`player-ep-${ep.index}`"
             class="ep"
-            :class="{ active: i === currentIndex }"
-            @tap="switchEpisode(i)"
+            :class="{ active: ep.index === currentIndex }"
+            @tap="switchEpisode(ep.index)"
           >
-            <text class="ep-name">{{ getEpisodeName(i) }}</text>
+            <text class="ep-name">{{ ep.name }}</text>
           </view>
         </view>
       </scroll-view>
@@ -206,6 +214,8 @@ const seekTime = ref(0);
 const hasResumed = ref(false);
 const loading = ref(true);
 const showEpisodes = ref(false);
+const episodesRendered = ref(false);
+const scrollIntoEpisodeId = ref('');
 const videoRef = ref<any>(null);
 const videoReady = ref(false);
 const hlsMuted = ref(false);
@@ -214,6 +224,14 @@ const lastPlayTime = ref(0);
 const lastDuration = ref(0);
 // 状态栏高度：custom 导航栏模式下需要手动给 .player-page 顶部留出 status bar 空间
 const { statusBarHeight } = useStatusBar();
+
+const episodes = computed(() => playUrls.value.map((raw, index) => {
+  const separatorIndex = raw.indexOf('$');
+  return {
+    index,
+    name: separatorIndex >= 0 ? raw.slice(0, separatorIndex) : `第${index + 1}集`,
+  };
+}));
 
 // playUrl → preparedSrc 联动 (见 prepareSrc 注释)
 // (注意: watch 必须在 playUrl 声明之后, 避免 TDZ 报 ReferenceError)
@@ -251,10 +269,7 @@ async function detectVideoType(url: string): Promise<string> {
 }
 
 function getEpisodeName(index: number): string {
-  if (playUrlNames.value[index]) return playUrlNames.value[index];
-  const raw = playUrls.value[index] || '';
-  const parts = raw.split('$');
-  return parts.length > 1 ? parts[0] : `第${index + 1}集`;
+  return playUrlNames.value[index] || episodes.value[index]?.name || `第${index + 1}集`;
 }
 
 onLoad((options: any) => {
@@ -475,6 +490,18 @@ function goBack() {
 
 function toggleEpisodes() {
   showEpisodes.value = !showEpisodes.value;
+  if (showEpisodes.value) {
+    episodesRendered.value = true;
+    const target = `player-ep-${currentIndex.value}`;
+    if (scrollIntoEpisodeId.value !== target) scrollCurrentEpisodeIntoView();
+  }
+}
+
+function scrollCurrentEpisodeIntoView() {
+  scrollIntoEpisodeId.value = '';
+  nextTick(() => {
+    scrollIntoEpisodeId.value = `player-ep-${currentIndex.value}`;
+  });
 }
 
 function prevEpisode() {
@@ -484,6 +511,10 @@ function prevEpisode() {
 function nextEpisode() {
   if (currentIndex.value < playUrls.value.length - 1) switchEpisode(currentIndex.value + 1);
 }
+
+watch(currentIndex, () => {
+  if (showEpisodes.value) scrollCurrentEpisodeIntoView();
+});
 
 watch(
   () => playerStore.defaultPlaybackRate,
@@ -858,8 +889,11 @@ function onCacheCancel() {
 }
 
 .ep {
-  padding: 20rpx 0;
-  text-align: center;
+  min-height: 78rpx;
+  padding: 14rpx 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: var(--zy-bg-card);
   border-radius: 12rpx;
   border: 1rpx solid var(--zy-border);
@@ -885,5 +919,11 @@ function onCacheCancel() {
   font-size: 24rpx;
   color: var(--zy-text);
   line-height: 1.3;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 </style>

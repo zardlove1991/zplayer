@@ -127,6 +127,7 @@ export function initGlobalShortcuts(winProvider) {
     status = registrationStatus()
     return { ...config }
   })()
+  return readyPromise
 }
 
 export function getGlobalShortcuts() {

@@ -7,17 +7,17 @@ import md5 from 'md5'
 import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
-import { usePlayerStore } from '@zplayer/shared/video'
+import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
-import { useSettingStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
 import { useFilm } from '@zplayer/shared/video'
+import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
-import { deriveEpisodeKey, fileExists, m3u8LocalManifestPath, toFileUrl } from '@/utils/video-cache'
+import { deriveEpisodeKey } from '@/utils/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
 import { createLocalDanmakuBackend } from '@/utils/dplayer-danmaku'
 import type { PlayState } from '@zplayer/shared/watch-room'
@@ -32,9 +32,9 @@ const router = useRouter()
 const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
-const settingStore = useSettingStore()
 const videoMiniStore = useVideoMiniPlayerStore()
 const { getPlayUrl } = useFilm()
+const resolvePlaybackSource = usePlaybackSourceResolver()
 const message = useMessage()
 const cache = useVideoCache()
 const cacheStore = useVideoCacheStore()
@@ -51,22 +51,29 @@ const playUrlNames = ref<string[]>([])
 const currentIndex = ref(0)
 const seekTime = ref(0)
 const currentPlayUrl = ref('')
+const currentPlaybackUrl = ref('')
 const hasResumed = ref(false)
+const hasSkippedOutro = ref(false)
 
 // === 播放器状态 ===
 const loading = ref(true)
 const error = ref('')
 const showEpisodes = ref(false)
+const episodesRendered = ref(false)
+const epListRef = ref<HTMLDivElement | null>(null)
+const episodeScrollTargetIndex = ref(-1)
 const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
 let dp: DPlayer | null = null
 let hls: Hls | null = null
+let skipSession = 0
+let resolveSession = 0
+let isPageActive = true
 const playerReady = ref(true)
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
-  const parts = raw.split('$')
-  return { index: i, name: parts.length > 1 ? parts[0] : `第${i + 1}集}`, url: parts.length > 1 ? parts[1] : parts[0] }
+  return { index: i, ...parseEpisodeUrl(raw, i) }
 }))
 
 function getEpisodeName(index: number): string {
@@ -140,7 +147,7 @@ async function onCacheCurrent() {
 
   cacheBusy.value = true
   try {
-    const urlPart = rawUrl.includes('$') ? rawUrl.split('$').pop()! : rawUrl
+    const { url: urlPart } = parseEpisodeUrl(rawUrl)
     let finalPlayUrl = urlPart
     if (!/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart) && siteStore.currentSite) {
       const results = await getPlayUrl(playFlag.value, urlPart)
@@ -194,6 +201,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  isPageActive = false
+  resolveSession++
   saveProgress()
   scheduleDataSync()
   handoffToMiniPlayer()
@@ -207,6 +216,7 @@ onUnmounted(() => {
 function handoffToMiniPlayer() {
   const video = videoEl.value
   if (!video || !currentPlayUrl.value || error.value || loading.value) return
+  const playbackUrl = currentPlaybackUrl.value || currentPlayUrl.value
   videoMiniStore.start({
     filmId: filmId.value,
     filmName: filmName.value,
@@ -216,8 +226,8 @@ function handoffToMiniPlayer() {
     episodeIndex: currentIndex.value,
     episodeName: getEpisodeName(currentIndex.value),
     playUrls: playUrls.value,
-    src: currentPlayUrl.value,
-    videoType: currentPlayUrl.value.includes('.m3u8') || currentPlayUrl.value.includes('.mpd') ? 'hls' : 'video',
+    src: playbackUrl,
+    videoType: playbackUrl.includes('.m3u8') || playbackUrl.includes('.mpd') ? 'hls' : 'video',
     currentTime: video.currentTime || 0,
     duration: video.duration || 0,
   })
@@ -233,34 +243,30 @@ async function resolveAndPlay(index: number, seek = 0) {
   const ep = episodes.value[index]
   if (!ep) { loading.value = false; return }
 
+  const requestSession = ++resolveSession
   try {
-    let url = ep.url
-    // 如果 url 不是直链，需要调 adapter 解析
-    if (!/\.(?:m3u8|mp4|flv|mkv|webm)/i.test(url) && siteStore.currentSite) {
-      const results = await getPlayUrl(playFlag.value, url)
-      url = results?.[0]?.url || url
-    }
-    // 观影室广播用在线 URL（本地缓存命中时房员仍可播放）
-    currentPlayUrl.value = url
-    // 本地缓存优先：completed/partial 且有 manifest → zplayer-cache:// 直接播放
-    let finalUrl = url
-    currentSource.value = 'online'
-    const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value })
-    const entry = cacheStore.lookup(cacheSiteId(), filmId.value, epKey)
-    if (settingStore.preferCache && entry && (entry.status === 'completed' || entry.status === 'partial') && entry.type === 'm3u8') {
-      const localPath = m3u8LocalManifestPath(entry.videoName, entry.videoId, entry.epIndex, entry.epName)
-      const exists = await fileExists(localPath)
-      if (exists) {
-        finalUrl = toFileUrl(localPath)
-        currentSource.value = 'cache'
-        cacheStore.touchAccess(cacheSiteId(), filmId.value, epKey)
-        console.log('[cache-play] 命中本地缓存:', finalUrl)
-      }
+    const source = await resolvePlaybackSource({
+      siteId: cacheSiteId(),
+      videoId: filmId.value,
+      epIndex: index,
+      playFlag: playFlag.value,
+      rawUrl: ep.url,
+    })
+    if (!isPageActive || requestSession !== resolveSession || currentIndex.value !== index) return
+
+    // 观影室广播用在线 URL；本机播放可命中缓存 URL。
+    currentPlayUrl.value = source.onlineUrl
+    currentPlaybackUrl.value = source.playbackUrl
+    currentSource.value = source.source
+    if (source.source === 'cache') {
+      console.log('[cache-play] 命中本地缓存:', source.playbackUrl)
     }
     // 等容器渲染完成（含首帧 onMounted 时的首次渲染）
     await nextTick()
-    initPlayer(finalUrl, seek)
+    if (!isPageActive || requestSession !== resolveSession || currentIndex.value !== index) return
+    initPlayer(source.playbackUrl, seek)
   } catch (e: any) {
+    if (!isPageActive || requestSession !== resolveSession) return
     error.value = e.message || '解析失败'
     loading.value = false
   }
@@ -316,6 +322,8 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   }
   destroyPlayer()
   console.log('[player] initPlayer url=', url.slice(0, 120))
+  const session = ++skipSession
+  hasSkippedOutro.value = false
 
   const isHls = url.includes('.m3u8') || url.includes('.mpd')
   const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)
@@ -370,11 +378,22 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   const video = player.video
 
   // 原生 <video> 事件（m3u8 / 直链通用）
+  let outroStartTime: number | null = null
   video.onloadedmetadata = () => {
     loading.value = false
-    // 恢复进度
-    if (seek > 0 && Number.isFinite(video.duration)) {
-      player.seek(seek)
+    const plan = getPlaybackSkipPlan({
+      enabled: playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value),
+      resumeAt: seek,
+      skipHeadSeconds: playerStore.skipHeadSeconds,
+      skipEndSeconds: playerStore.skipEndSeconds,
+      duration: video.duration,
+    })
+    outroStartTime = plan.outroStartTime
+    seekTime.value = plan.startAt
+    // 已续播到片尾时不再立刻切集，让用户把这一段看完。
+    hasSkippedOutro.value = plan.outroStartTime != null && plan.startAt >= plan.outroStartTime
+    if (plan.startAt > 0 && Number.isFinite(video.duration)) {
+      player.seek(plan.startAt)
     }
     // 播放速率
     video.playbackRate = playerStore.defaultPlaybackRate
@@ -387,6 +406,7 @@ function initPlayer(url: string, seek = 0, retry = 0) {
       if (time >= seekTime.value * 0.5) hasResumed.value = true
       return
     }
+    if (autoSkipOutro(video, outroStartTime, session)) return
     // 每 5s 保存进度
     const now = Date.now()
     if (now - lastSaveTime < 5000) return
@@ -410,6 +430,25 @@ function initPlayer(url: string, seek = 0, retry = 0) {
     video.play().catch(() => {})
     setTimeout(() => { video.muted = false }, 500)
   }
+}
+
+function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, session: number): boolean {
+  if (
+    session !== skipSession
+    || hasSkippedOutro.value
+    || outroStartTime == null
+    || !playerStore.autoSkipIntroOutro
+    || (isInRoom.value && !isOwner.value)
+  ) return false
+  if (video.currentTime < outroStartTime || !Number.isFinite(video.duration)) return false
+
+  hasSkippedOutro.value = true
+  video.pause()
+  persistProgress(outroStartTime, video.duration)
+  if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
+    switchEpisode(currentIndex.value + 1)
+  }
+  return true
 }
 
 function destroyPlayer() {
@@ -471,11 +510,38 @@ function switchEpisode(index: number) {
 
 function prevEpisode() { if (currentIndex.value > 0) switchEpisode(currentIndex.value - 1) }
 function nextEpisode() { if (currentIndex.value < playUrls.value.length - 1) switchEpisode(currentIndex.value + 1) }
-function toggleEpisodes() { showEpisodes.value = !showEpisodes.value }
+function toggleEpisodes() {
+  showEpisodes.value = !showEpisodes.value
+  if (showEpisodes.value) {
+    episodesRendered.value = true
+    if (episodeScrollTargetIndex.value !== currentIndex.value) scrollCurrentEpisodeIntoView()
+  }
+}
+
+function scrollCurrentEpisodeIntoView() {
+  episodeScrollTargetIndex.value = currentIndex.value
+  nextTick(() => {
+    const list = epListRef.value
+    if (!list) return
+    const item = list.querySelector<HTMLElement>(`[data-episode-index="${currentIndex.value}"]`)
+    if (!item) return
+
+    const listRect = list.getBoundingClientRect()
+    const itemRect = item.getBoundingClientRect()
+    const nextScrollTop = list.scrollTop + itemRect.top - listRect.top - (list.clientHeight - itemRect.height) / 2
+    list.scrollTo({ top: Math.max(0, nextScrollTop), behavior: 'smooth' })
+  })
+}
+
+watch(currentIndex, () => {
+  if (showEpisodes.value) scrollCurrentEpisodeIntoView()
+})
 
 // === 观影室远程切集（房员跟随房主） ===
 function handleRemoteChange(state: PlayState) {
   if (!state.url) return
+  // 远程切集可能只换 URL 不换集数；作废本地解析请求，避免旧请求稍后覆盖房主状态。
+  resolveSession++
   const label = state.videoName || filmName.value || '视频'
   const epLabel = state.episode ? ` 第${state.episode}集` : ''
   message.info(`房主切到：${label}${epLabel}`)
@@ -495,7 +561,11 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
 })
 
 // === 观影室同步（房主广播 / 房员跟随） ===
-const { shouldDisableControls: syncDisableControls } = usePlaySync({
+const {
+  shouldDisableControls: syncDisableControls,
+  isInRoom,
+  isOwner,
+} = usePlaySync({
   videoEl,
   videoId: filmId,
   videoName: filmName,
@@ -584,13 +654,15 @@ const { shouldDisableControls: syncDisableControls } = usePlaySync({
       </div>
 
       <!-- 选集列表 -->
-      <div v-if="showEpisodes" class="ep-list">
+      <div v-if="episodesRendered" v-show="showEpisodes" ref="epListRef" class="ep-list">
         <div class="ep-grid">
           <button
             v-for="ep in episodes"
             :key="ep.index"
+            :data-episode-index="ep.index"
             class="ep"
             :class="{ active: ep.index === currentIndex, disabled: syncDisableControls }" :disabled="syncDisableControls"
+            :title="ep.name"
             @click="switchEpisode(ep.index)"
           >
             {{ ep.name || `第${ep.index + 1}集` }}

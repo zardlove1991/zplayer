@@ -240,6 +240,7 @@ function exportStores(): SyncStores {
     player: {
       defaultPlaybackRate: player.defaultPlaybackRate,
       autoPlayNext: player.autoPlayNext,
+      autoSkipIntroOutro: player.autoSkipIntroOutro,
       skipHeadSeconds: player.skipHeadSeconds,
       skipEndSeconds: player.skipEndSeconds,
     },
@@ -302,6 +303,7 @@ function exportScalarTs(): Record<string, Record<string, number>> {
     player: {
       defaultPlaybackRate: scalarTsFor('player', 'defaultPlaybackRate', player.defaultPlaybackRate),
       autoPlayNext: scalarTsFor('player', 'autoPlayNext', player.autoPlayNext),
+      autoSkipIntroOutro: scalarTsFor('player', 'autoSkipIntroOutro', player.autoSkipIntroOutro),
       skipHeadSeconds: scalarTsFor('player', 'skipHeadSeconds', player.skipHeadSeconds),
       skipEndSeconds: scalarTsFor('player', 'skipEndSeconds', player.skipEndSeconds),
     },
@@ -337,6 +339,7 @@ function recordSyncedScalars(): void {
   }
   put('player', 'defaultPlaybackRate', player.defaultPlaybackRate)
   put('player', 'autoPlayNext', player.autoPlayNext)
+  put('player', 'autoSkipIntroOutro', player.autoSkipIntroOutro)
   put('player', 'skipHeadSeconds', player.skipHeadSeconds)
   put('player', 'skipEndSeconds', player.skipEndSeconds)
   put('setting', 'themeColorValue', setting.themeColorValue)
@@ -665,6 +668,7 @@ function mergeRemoteStores(
     }
     field('defaultPlaybackRate', remote.player.defaultPlaybackRate, v => player.defaultPlaybackRate = v, () => player.defaultPlaybackRate)
     field('autoPlayNext', remote.player.autoPlayNext, v => player.autoPlayNext = v, () => player.autoPlayNext)
+    field('autoSkipIntroOutro', remote.player.autoSkipIntroOutro, v => player.autoSkipIntroOutro = v, () => player.autoSkipIntroOutro)
     field('skipHeadSeconds', remote.player.skipHeadSeconds, v => player.skipHeadSeconds = v, () => player.skipHeadSeconds)
     field('skipEndSeconds', remote.player.skipEndSeconds, v => player.skipEndSeconds = v, () => player.skipEndSeconds)
   }
@@ -769,6 +773,7 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   const cs = useComicSettingStore()
   if (remote.stores.player?.defaultPlaybackRate != null) player.defaultPlaybackRate = remote.stores.player.defaultPlaybackRate
   if (remote.stores.player?.autoPlayNext != null) player.autoPlayNext = remote.stores.player.autoPlayNext
+  if (remote.stores.player?.autoSkipIntroOutro != null) player.autoSkipIntroOutro = remote.stores.player.autoSkipIntroOutro
   if (remote.stores.player?.skipHeadSeconds != null) player.skipHeadSeconds = remote.stores.player.skipHeadSeconds
   if (remote.stores.player?.skipEndSeconds != null) player.skipEndSeconds = remote.stores.player.skipEndSeconds
   if (remote.stores.setting?.themeColorValue) setting.themeColorValue = remote.stores.setting.themeColorValue

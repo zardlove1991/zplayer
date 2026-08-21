@@ -2,11 +2,13 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Hls from 'hls.js'
-import { useHistoryStore, usePlayerStore } from '@zplayer/shared/video'
+import { getPlaybackSkipPlan, useHistoryStore, usePlayerStore } from '@zplayer/shared/video'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'
+import { useMessage } from 'naive-ui'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
+import { parseEpisodeUrl, usePlaybackSourceResolver, type PlaybackSourceResult } from '@/composables/usePlaybackSource'
 
 /**
  * 全局视频小窗（PC 端）。
@@ -25,6 +27,8 @@ const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const musicStore = useMusicStore()
 const tts = useNovelTtsGlobal()
+const message = useMessage()
+const resolvePlaybackSource = usePlaybackSourceResolver()
 
 const adStripLoader = createAdStripLoader()
 
@@ -32,8 +36,10 @@ const videoEl = ref<HTMLVideoElement | null>(null)
 let hls: Hls | null = null
 let unmuteTimer: ReturnType<typeof setTimeout> | null = null
 let lastSaveAt = 0
+let skipSession = 0
 
 const session = computed(() => videoMiniStore.session)
+const hasSkippedOutro = ref(false)
 
 const visible = computed(() =>
   videoMiniStore.active && !!session.value?.src && route.name !== 'Player',
@@ -75,16 +81,30 @@ function initPlayer(url: string, seek = 0) {
   destroyPlayer()
   const video = videoEl.value
   if (!video) return
+  const playbackSession = ++skipSession
+  hasSkippedOutro.value = false
+  lastSaveAt = 0
 
   const isHls = url.includes('.m3u8') || url.includes('.mpd')
 
+  let outroStartTime: number | null = null
   video.onloadedmetadata = () => {
     video.playbackRate = playerStore.defaultPlaybackRate
-    if (seek > 0 && Number.isFinite(video.duration)) video.currentTime = seek
+    const plan = getPlaybackSkipPlan({
+      enabled: playerStore.autoSkipIntroOutro,
+      resumeAt: seek,
+      skipHeadSeconds: playerStore.skipHeadSeconds,
+      skipEndSeconds: playerStore.skipEndSeconds,
+      duration: video.duration,
+    })
+    outroStartTime = plan.outroStartTime
+    hasSkippedOutro.value = plan.outroStartTime != null && plan.startAt >= plan.outroStartTime
+    if (plan.startAt > 0 && Number.isFinite(video.duration)) video.currentTime = plan.startAt
   }
   video.ontimeupdate = () => {
     const time = video.currentTime
     if (time <= 0) return
+    if (autoSkipOutro(video, outroStartTime, playbackSession)) return
     videoMiniStore.updateProgress(time, video.duration || 0)
     const now = Date.now()
     if (now - lastSaveAt < 5000) return
@@ -94,6 +114,7 @@ function initPlayer(url: string, seek = 0) {
   video.onended = () => {
     playing.value = false
     persistProgress(video.currentTime || 0, video.duration || 0)
+    playNextEpisode()
   }
 
   if (isHls) {
@@ -119,7 +140,68 @@ function initPlayer(url: string, seek = 0) {
   }
 }
 
+function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, playbackSession: number): boolean {
+  if (
+    playbackSession !== skipSession
+    || hasSkippedOutro.value
+    || outroStartTime == null
+    || !playerStore.autoSkipIntroOutro
+    || video.currentTime < outroStartTime
+    || !Number.isFinite(video.duration)
+  ) return false
+
+  hasSkippedOutro.value = true
+  playing.value = false
+  video.pause()
+  videoMiniStore.updateProgress(outroStartTime, video.duration)
+  persistProgress(outroStartTime, video.duration)
+  playNextEpisode()
+  return true
+}
+
+function playNextEpisode(): boolean {
+  const s = session.value
+  if (!playerStore.autoPlayNext || !s || s.episodeIndex >= s.playUrls.length - 1) return false
+  void switchEpisode(s.episodeIndex + 1)
+  return true
+}
+
+async function switchEpisode(index: number) {
+  const current = session.value
+  const rawUrl = current?.playUrls[index]
+  if (!current || !rawUrl) return
+  const requestSession = skipSession
+
+  const next = parseEpisodeUrl(rawUrl, index)
+  const source = await resolvePlaybackSource({
+    siteId: current.siteId,
+    videoId: current.filmId,
+    epIndex: index,
+    playFlag: current.playFlag,
+    rawUrl: next.url,
+  }).catch((e: unknown): PlaybackSourceResult | null => {
+      playing.value = false
+      message.error(e instanceof Error ? `下一集${e.message}` : '下一集播放地址解析失败')
+      return null
+    })
+  if (!source || requestSession !== skipSession || session.value !== current || !videoMiniStore.active) return
+
+  playing.value = true
+  videoMiniStore.start({
+    ...current,
+    episodeIndex: index,
+    episodeName: next.name,
+    src: source.playbackUrl,
+    videoType: source.playbackUrl.includes('.m3u8') || source.playbackUrl.includes('.mpd') ? 'hls' : 'video',
+    currentTime: 0,
+    duration: 0,
+  })
+  await nextTick()
+  initPlayer(source.playbackUrl)
+}
+
 function destroyPlayer() {
+  skipSession++
   if (unmuteTimer) {
     clearTimeout(unmuteTimer)
     unmuteTimer = null

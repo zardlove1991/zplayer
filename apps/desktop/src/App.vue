@@ -242,6 +242,7 @@ watch(
   () => [
     _playerStore.defaultPlaybackRate,
     _playerStore.autoPlayNext,
+    _playerStore.autoSkipIntroOutro,
     _playerStore.skipHeadSeconds,
     _playerStore.skipEndSeconds,
     settingStore.themeColorValue,
