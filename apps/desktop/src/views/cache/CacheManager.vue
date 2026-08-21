@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NEmpty, NTabs, NTabPane, NIcon } from 'naive-ui'
+import { NButton, NEmpty, NTabs, NTabPane, NIcon, useMessage } from 'naive-ui'
 import { MusicalNotesOutline, PlayOutline, TrashOutline, BookOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
 import { QUALITY_LABEL } from '@zplayer/shared/music'
@@ -25,6 +25,7 @@ import { useComicCacheStore } from '@/stores/comic-cache'
 defineOptions({ name: 'CacheManager' })
 
 const router = useRouter()
+const message = useMessage()
 const videoStore = useVideoCacheStore()
 const { shows, cleanupLegacyCache, clearAll: clearAllVideosCache } = useVideoCache()
 const downloadStore = useMusicDownloadStore()
@@ -34,6 +35,7 @@ const novelHistory = useNovelHistoryStore()
 const comicStore = useComicCacheStore()
 
 const activeTab = ref<'video' | 'music' | 'novel' | 'comic'>('video')
+const exporting = shallowRef(false)
 
 // === 视频 ===
 const sortedShows = computed(() =>
@@ -86,6 +88,22 @@ function formatDate(ts: number): string {
 async function openCacheFolder() {
   const err = await openCachePath('zplayer-cache')
   if (err) console.warn('[cache] openCachePath:', err)
+}
+
+async function exportCache() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const result = await window.electronAPI?.invoke('zplayer-cache:export', { path: 'zplayer-cache' })
+    if (result?.canceled) return
+    message.success(`缓存已导出到：${result?.target || '所选目录'}`)
+  }
+  catch (error: unknown) {
+    message.error(error instanceof Error ? error.message : '缓存导出失败')
+  }
+  finally {
+    exporting.value = false
+  }
 }
 
 function onRemoved() {
@@ -162,6 +180,7 @@ onMounted(() => {
           <span class="storage-value">{{ videoStore.diskTotalBytes ? formatBytes(videoStore.diskTotalBytes) : '--' }}</span>
         </div>
         <div class="storage-action">
+          <n-button size="small" quaternary :loading="exporting" :disabled="!totalBytes" @click="exportCache">导出</n-button>
           <n-button size="small" quaternary @click="openCacheFolder">打开目录</n-button>
         </div>
       </div>

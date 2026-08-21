@@ -635,6 +635,39 @@ ipcMain.handle('zplayer-cache:open-path', async (_e, { path: p }) => {
   return result || ''
 })
 
+// 导出缓存到用户选择的外部目录。目标不能落在缓存根内，避免缓存自复制。
+ipcMain.handle('zplayer-cache:export', async (_e, { path: p }) => {
+  const source = resolveCachePath(p)
+  const stat = await fsp.stat(source).catch(() => null)
+  if (!stat) throw new Error('缓存不存在')
+
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: '选择缓存导出目录',
+    defaultPath: app.getPath('downloads'),
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (picked.canceled || !picked.filePaths?.[0]) return { canceled: true }
+
+  const destinationRoot = path.resolve(picked.filePaths[0])
+  const cacheRoot = cacheRootDir()
+  const relativeToCache = path.relative(cacheRoot, destinationRoot)
+  if (!relativeToCache || relativeToCache === '..' || (!relativeToCache.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeToCache))) {
+    throw new Error('导出目录不能位于应用缓存目录内')
+  }
+
+  const sourceName = path.basename(source) || 'zplayer-cache'
+  const target = path.join(destinationRoot, sourceName)
+  await fsp.mkdir(destinationRoot, { recursive: true })
+  await fsp.cp(source, target, {
+    recursive: true,
+    force: false,
+    errorOnExist: true,
+    verbatimSymlinks: true,
+  })
+
+  return { canceled: false, target }
+})
+
 // 进行中的下载 token → AbortController，renderer cancel 时中止。
 const activeDownloads = new Map()
 
