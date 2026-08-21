@@ -25,6 +25,7 @@ import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphan
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
 import { useAppUpdater } from './composables/useAppUpdater'
+import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { migrateMusicLayout } from './utils/music-download'
 import { useMusicDownloadStore } from './stores/music-download'
 import { useNovelCacheStore } from './stores/novel-cache'
@@ -131,7 +132,7 @@ const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
 
 function refreshAggregatePlugin(force = false): Promise<void> {
   const settingStore = useSettingStore()
-  if (!settingStore.aggregatePlugin.enabled || !settingStore.webdavConfig.url) return Promise.resolve()
+  if (!settingStore.aggregatePlugin.enabled || !isWebDAVConfigured(settingStore.webdavConfig)) return Promise.resolve()
   return aggregatePluginRefresher.refresh(force)
 }
 

@@ -41,7 +41,7 @@ import { useComicBookshelfStore } from '../comic/stores/comic-bookshelf'
 import { useComicHistoryStore } from '../comic/stores/comic-history'
 import { useComicSettingStore } from '../comic/stores/comic-setting'
 
-import type { WebDAVConfig } from '../core/webdav'
+import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import type { SyncTransport } from './transport'
 import { SYNC_FILENAME } from './transport'
 import { useSyncStore } from './store'
@@ -836,7 +836,7 @@ export function useSync(transport: SyncTransport) {
   const syncStore = useSyncStore()
 
   const config = computed<WebDAVConfig>(() => settingStore.webdavConfig)
-  const isConfigured = computed(() => !!config.value.url)
+  const isConfigured = computed(() => isWebDAVConfigured(config.value))
 
   /** 上传：把本地 store 快照推到 WebDAV。 */
   async function push(): Promise<void> {

@@ -13,9 +13,22 @@ export interface WebDAVConfig {
 }
 
 export const DEFAULT_WEBDAV_CONFIG: WebDAVConfig = {
-  url: '',
+  url: 'https://dav.jianguoyun.com/dav',
   username: '',
   password: '',
   remotePath: '/zplayer-sync',
   syncPassword: '',
+}
+
+/**
+ * 默认坚果云地址只是首次进入的占位值；填入账号和密码后才视为已配置。
+ * 自定义地址保持旧行为，允许匿名 WebDAV。
+ */
+export function isWebDAVConfigured(config: Pick<WebDAVConfig, 'url' | 'username' | 'password'>): boolean {
+  const url = config.url?.trim().replace(/\/+$/, '')
+  if (!url) return false
+  if (url === DEFAULT_WEBDAV_CONFIG.url) {
+    return !!(config.username || '').trim() && !!(config.password || '').trim()
+  }
+  return true
 }

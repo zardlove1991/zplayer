@@ -9,6 +9,7 @@ import { useTheme } from '@/composables/useTheme';
 import { pruneOrphans } from '@/utils/site-health';
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel';
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic';
+import { DEFAULT_WEBDAV_CONFIG, isWebDAVConfigured } from '@zplayer/shared/core';
 import { autoSyncOnLaunch } from '@zplayer/shared/sync';
 import { createWebDAVTransport } from '@/utils/webdav';
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
@@ -40,7 +41,7 @@ const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
 
 function refreshAggregatePlugin(force = false): Promise<void> {
   const settingStore = useSettingStore();
-  if (!settingStore.aggregatePlugin.enabled || !settingStore.webdavConfig.url) return Promise.resolve();
+  if (!settingStore.aggregatePlugin.enabled || !isWebDAVConfigured(settingStore.webdavConfig)) return Promise.resolve();
   return aggregatePluginRefresher.refresh(force);
 }
 
@@ -56,7 +57,10 @@ onLaunch(() => {
   // 恢复 native storage 里的 WebDAV 配置（APP 端清 webview 缓存后仍可自动同步）
   try {
     const saved = uni.getStorageSync('zplayer-webdav-config');
-    if (saved && typeof saved === 'object' && saved.url && !settingStore.webdavConfig.url) {
+    // 默认地址只是首次进入的占位值；native 备份里的已保存配置优先恢复。
+    const shouldRestoreWebDAV = !settingStore.webdavConfig.url
+      || settingStore.webdavConfig.url === DEFAULT_WEBDAV_CONFIG.url;
+    if (saved && typeof saved === 'object' && saved.url && shouldRestoreWebDAV) {
       settingStore.webdavConfig = saved;
     }
   } catch {

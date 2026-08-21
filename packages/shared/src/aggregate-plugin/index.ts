@@ -13,7 +13,7 @@ import { useNovelSourceStore } from '../novel'
 import { BUILTIN_COMIC_KEYS, useComicSourceStore } from '../comic'
 import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore, mountPluginSync, sha256 } from '../music'
 import type { IptvImportResult } from '../live'
-import type { WebDAVConfig } from '../core'
+import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import type { IptvSource } from '../live'
 
 export const AGGREGATE_PLUGIN_PLATFORM = 'zplayer-aggregate'
@@ -329,7 +329,7 @@ export async function loadAggregatePlugin(
   config: WebDAVConfig,
   filename: string = DEFAULT_AGGREGATE_FILENAME,
 ): Promise<AggregatePluginLoadResult> {
-  if (!config?.url) {
+  if (!config || !isWebDAVConfigured(config)) {
     throw new Error('未配置 WebDAV，请先到「数据同步」填写地址')
   }
   const code = await getWebDAVText(config, filename)

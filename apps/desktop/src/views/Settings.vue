@@ -17,6 +17,7 @@ import {
   PLAY_MODE_ORDER, PLAY_MODE_LABEL,
 } from '@zplayer/shared/music'
 import { DEFAULT_AGGREGATE_FILENAME, loadAggregatePlugin } from '@/utils/aggregate-plugin'
+import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { useThemeColor } from '../composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -77,7 +78,7 @@ const aggregateLastText = computed(() => {
 function onAggregateToggle(value: boolean) {
   aggregateEnabled.value = value
   settingStore.updateAggregatePlugin({ enabled: value })
-  if (value && settingStore.webdavConfig.url) loadAggregate()
+  if (value && isWebDAVConfigured(settingStore.webdavConfig)) loadAggregate()
 }
 
 async function saveAggregateConfig() {
@@ -85,7 +86,7 @@ async function saveAggregateConfig() {
     enabled: aggregateEnabled.value,
     filename: aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME,
   })
-  if (settingStore.aggregatePlugin.enabled && settingStore.webdavConfig.url) {
+  if (settingStore.aggregatePlugin.enabled && isWebDAVConfigured(settingStore.webdavConfig)) {
     await loadAggregate()
     return
   }
@@ -93,7 +94,7 @@ async function saveAggregateConfig() {
 }
 
 async function loadAggregate() {
-  if (!settingStore.webdavConfig.url) {
+  if (!isWebDAVConfigured(settingStore.webdavConfig)) {
     message.error('请先配置 WebDAV 数据同步')
     return
   }
@@ -129,6 +130,11 @@ const webdavPassword = ref(settingStore.webdavConfig.password)
 const webdavSyncPassword = ref(settingStore.webdavConfig.syncPassword || '')
 const webdavRemotePath = ref(settingStore.webdavConfig.remotePath || '/zplayer-sync')
 const testingConnection = ref(false)
+const webdavFormConfigured = computed(() => isWebDAVConfigured({
+  url: webdavUrl.value.trim(),
+  username: webdavUsername.value,
+  password: webdavPassword.value,
+}))
 
 const tmdbKey = ref(settingStore.tmdbApiKey)
 
@@ -587,13 +593,13 @@ function formatBytes(n: number): string {
             <span class="set-val">{{ sync.syncing.value ? '同步中…' : lastSyncText }}</span>
           </div>
           <div class="sync-actions">
-            <n-button type="primary" :loading="sync.syncing.value" :disabled="!webdavUrl" @click="doSync">
+            <n-button type="primary" :loading="sync.syncing.value" :disabled="!webdavFormConfigured" @click="doSync">
               双向同步
             </n-button>
-            <n-button :loading="sync.syncing.value" :disabled="!webdavUrl" @click="doForcePush">
+            <n-button :loading="sync.syncing.value" :disabled="!webdavFormConfigured" @click="doForcePush">
               仅上传
             </n-button>
-            <n-button :loading="sync.syncing.value" :disabled="!webdavUrl" @click="doForcePull">
+            <n-button :loading="sync.syncing.value" :disabled="!webdavFormConfigured" @click="doForcePull">
               仅下载
             </n-button>
           </div>

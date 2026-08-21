@@ -2,6 +2,7 @@
 import { decodeConfigTransfer } from '@zplayer/shared/sync'
 import { useSettingStore } from '@zplayer/shared/video'
 import { useAiStore } from '@zplayer/shared/ai'
+import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { scheduleDataSync } from '@/utils/webdav'
 import { loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
 
@@ -48,7 +49,7 @@ export async function importConfigFromQR(raw: string): Promise<string> {
   scheduleDataSync()
 
   let aggregateNote = ''
-  if (payload.aggregatePlugin?.enabled && settingStore.webdavConfig.url) {
+  if (payload.aggregatePlugin?.enabled && isWebDAVConfigured(settingStore.webdavConfig)) {
     try {
       const result = await loadAggregatePluginFromWebDAV()
       const a = result.added
