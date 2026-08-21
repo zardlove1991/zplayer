@@ -36,6 +36,8 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 
 - **`apps/mobile/`**（uni-app Vue 3 + Vite，H5/APP）— 移动端。源码在 `apps/mobile/src/`。
 - **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
+  - 桌面特有：Electron 主进程 IPC（缓存 IO/下载/导出、全局媒体快捷键、更新服务）、观影室、壁纸/天气。缓存导出必须走 `zplayer-cache:export`，由主进程做目录选择、路径边界校验与复制。
+  - 漫画桌面能力：分类浏览、上下滚动/左右翻页阅读、章节缓存。直播 EPG 过去节目只提示“暂不支持时移”，禁止在客户端硬拼 catchup 签名 URL。
 - **`packages/shared/`**（mobile + desktop 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
 - **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
 
@@ -124,6 +126,8 @@ Site（Pinia store, @zplayer/shared/video）
 | `novel-history` | `history[]` | 阅读历史：记录 `chapterIndex` / `chapterTitle` / `updatedAt` |
 | `novel-setting` | `fontSize`, `theme` | 阅读器设置：字号（`FONT_SIZE_OPTIONS`）+ 主题（`READER_THEMES`） |
 | `novel-source` | `customRules[]` | 规则书源：用户或私有插件导入的 JSON 规则，支持导入/导出 |
+| `comic-setting` | `readerBackground`, `readingMode`, `currentSite` | 漫画阅读背景、上下/左右阅读模式与当前漫画源 |
+| `comic-history` | `history[]` | 漫画历史：`chapterProgressMap` 分章节记录 `progress`、`scrollTop`、`scrollLeft` |
 
 ## 关键约定
 
