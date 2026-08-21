@@ -14,7 +14,15 @@ import {
 } from '@/utils/comic-cache'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
-const emit = defineEmits<{ removed: [] }>()
+const props = defineProps<{
+  exporting?: boolean
+  exportDisabled?: boolean
+}>()
+
+const emit = defineEmits<{
+  removed: []
+  export: []
+}>()
 
 const router = useRouter()
 const message = useMessage()
@@ -144,7 +152,16 @@ async function clearAll() {
         漫画缓存
         <span v-if="cacheStore.totalBytes" class="toolbar-meta"> · {{ formatBytes(cacheStore.totalBytes) }}</span>
       </span>
-      <n-button size="small" type="error" ghost :disabled="!books.length" @click="clearAll">清除全部</n-button>
+      <div class="toolbar-actions">
+        <n-button
+          size="small"
+          quaternary
+          :loading="props.exporting"
+          :disabled="props.exportDisabled"
+          @click="emit('export')"
+        >导出本类</n-button>
+        <n-button size="small" type="error" ghost :disabled="!books.length" @click="clearAll">清除全部</n-button>
+      </div>
     </div>
 
     <section v-if="activeDownloads.length" class="active-section">
@@ -220,6 +237,7 @@ async function clearAll() {
 <style scoped>
 .comic-cache { display: flex; flex-direction: column; gap: 16px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toolbar-actions { display: flex; align-items: center; gap: 8px; }
 .toolbar-label { color: var(--text-primary); font-size: 14px; font-weight: 700; }
 .toolbar-meta { color: var(--text-muted); font-weight: 400; font-size: 12px; }
 

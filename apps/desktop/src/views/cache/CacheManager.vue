@@ -24,6 +24,8 @@ import { useComicCacheStore } from '@/stores/comic-cache'
 
 defineOptions({ name: 'CacheManager' })
 
+type CacheExportScope = 'all' | 'video' | 'music' | 'novel' | 'comic'
+
 const router = useRouter()
 const message = useMessage()
 const videoStore = useVideoCacheStore()
@@ -35,7 +37,7 @@ const novelHistory = useNovelHistoryStore()
 const comicStore = useComicCacheStore()
 
 const activeTab = ref<'video' | 'music' | 'novel' | 'comic'>('video')
-const exporting = shallowRef(false)
+const exportingScope = shallowRef<CacheExportScope | null>(null)
 
 // === 视频 ===
 const sortedShows = computed(() =>
@@ -90,19 +92,19 @@ async function openCacheFolder() {
   if (err) console.warn('[cache] openCachePath:', err)
 }
 
-async function exportCache() {
-  if (exporting.value) return
-  exporting.value = true
+async function exportCache(scope: CacheExportScope = 'all') {
+  if (exportingScope.value) return
+  exportingScope.value = scope
   try {
-    const result = await window.electronAPI?.invoke('zplayer-cache:export', { path: 'zplayer-cache' })
+    const result = await window.electronAPI?.invoke('zplayer-cache:export', { scope })
     if (result?.canceled) return
-    message.success(`缓存已导出到：${result?.target || '所选目录'}`)
+    message.success(`${scope === 'all' ? '全部缓存' : '该类型缓存'}已导出到：${result?.target || '所选目录'}`)
   }
   catch (error: unknown) {
     message.error(error instanceof Error ? error.message : '缓存导出失败')
   }
   finally {
-    exporting.value = false
+    exportingScope.value = null
   }
 }
 
@@ -180,7 +182,13 @@ onMounted(() => {
           <span class="storage-value">{{ videoStore.diskTotalBytes ? formatBytes(videoStore.diskTotalBytes) : '--' }}</span>
         </div>
         <div class="storage-action">
-          <n-button size="small" quaternary :loading="exporting" :disabled="!totalBytes" @click="exportCache">导出</n-button>
+          <n-button
+            size="small"
+            quaternary
+            :loading="exportingScope === 'all'"
+            :disabled="!totalBytes || (exportingScope !== null && exportingScope !== 'all')"
+            @click="exportCache()"
+          >导出</n-button>
           <n-button size="small" quaternary @click="openCacheFolder">打开目录</n-button>
         </div>
       </div>
@@ -196,7 +204,16 @@ onMounted(() => {
       <n-tab-pane name="video" :tab="`视频 (${sortedShows.length})`">
         <div class="tab-toolbar">
           <span class="tab-toolbar-label">视频缓存<span v-if="videoStore.totalBytes" class="tab-toolbar-meta"> · {{ formatBytes(videoStore.totalBytes) }}</span></span>
+          <div class="toolbar-actions">
+            <n-button
+              size="small"
+              quaternary
+              :loading="exportingScope === 'video'"
+              :disabled="!videoStore.totalBytes || (exportingScope !== null && exportingScope !== 'video')"
+              @click="exportCache('video')"
+            >导出本类</n-button>
           <n-button size="small" type="error" ghost :disabled="!sortedShows.length" @click="clearAllVideos">清除全部</n-button>
+          </div>
         </div>
         <section v-if="downloadingShows.length" class="cache-section">
           <div class="section-header">
@@ -242,6 +259,13 @@ onMounted(() => {
       <n-tab-pane name="music" :tab="`音乐 (${downloadedSongs.length})`">
         <div class="tab-toolbar">
           <span class="tab-toolbar-label">本地下载<span v-if="downloadStore.totalDownloadedBytes" class="tab-toolbar-meta"> · {{ formatBytes(downloadStore.totalDownloadedBytes) }}</span></span>
+          <n-button
+            size="small"
+            quaternary
+            :loading="exportingScope === 'music'"
+            :disabled="!downloadStore.totalDownloadedBytes || (exportingScope !== null && exportingScope !== 'music')"
+            @click="exportCache('music')"
+          >导出本类</n-button>
         </div>
         <div v-if="downloadedSongs.length" class="download-list">
           <div
@@ -289,7 +313,16 @@ onMounted(() => {
       <n-tab-pane name="novel" :tab="`小说 (${novelBooks.length})`">
         <div class="tab-toolbar">
           <span class="tab-toolbar-label">小说缓存<span v-if="novelStore.totalBytes" class="tab-toolbar-meta"> · {{ formatBytes(novelStore.totalBytes) }}</span></span>
+          <div class="toolbar-actions">
+            <n-button
+              size="small"
+              quaternary
+              :loading="exportingScope === 'novel'"
+              :disabled="!novelStore.totalBytes || (exportingScope !== null && exportingScope !== 'novel')"
+              @click="exportCache('novel')"
+            >导出本类</n-button>
           <n-button size="small" type="error" ghost :disabled="!novelBooks.length" @click="clearAllNovels">清除全部</n-button>
+          </div>
         </div>
         <div v-if="novelBooks.length" class="download-list">
           <div
@@ -334,7 +367,12 @@ onMounted(() => {
 
       <!-- ===== 漫画 ===== -->
       <n-tab-pane name="comic" tab="漫画">
-        <ComicCachePanel @removed="onRemoved" />
+        <ComicCachePanel
+          :exporting="exportingScope === 'comic'"
+          :export-disabled="!comicStore.totalBytes || (exportingScope !== null && exportingScope !== 'comic')"
+          @export="exportCache('comic')"
+          @removed="onRemoved"
+        />
       </n-tab-pane>
     </n-tabs>
   </div>
@@ -442,6 +480,7 @@ onMounted(() => {
   justify-content: space-between;
   margin-bottom: 10px;
 }
+.toolbar-actions { display: flex; align-items: center; gap: 8px; }
 .tab-toolbar-label {
   font-size: 13px;
   font-weight: 600;

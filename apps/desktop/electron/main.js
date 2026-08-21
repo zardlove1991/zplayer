@@ -635,11 +635,21 @@ ipcMain.handle('zplayer-cache:open-path', async (_e, { path: p }) => {
   return result || ''
 })
 
+const CACHE_EXPORT_SCOPES = {
+  all: { target: 'zplayer-cache' },
+  video: { target: 'zplayer-video-cache', excludeDirs: ['music', 'novel', 'comic'] },
+  music: { target: 'zplayer-music-cache', subdir: 'music' },
+  novel: { target: 'zplayer-novel-cache', subdir: 'novel' },
+  comic: { target: 'zplayer-comic-cache', subdir: 'comic' },
+}
+
 // 导出缓存到用户选择的外部目录。目标不能落在缓存根内，避免缓存自复制。
-ipcMain.handle('zplayer-cache:export', async (_e, { path: p }) => {
-  const source = resolveCachePath(p)
-  const stat = await fsp.stat(source).catch(() => null)
-  if (!stat) throw new Error('缓存不存在')
+ipcMain.handle('zplayer-cache:export', async (_e, { scope = 'all' }) => {
+  const exportScope = CACHE_EXPORT_SCOPES[scope] || CACHE_EXPORT_SCOPES.all
+  const source = resolveCachePath(exportScope.subdir ? `zplayer-cache/${exportScope.subdir}` : 'zplayer-cache')
+  const sourceStat = await fsp.stat(source).catch(() => null)
+  if (!sourceStat) throw new Error('缓存不存在')
+  if (!sourceStat.isDirectory()) throw new Error('缓存目录无效')
 
   const picked = await dialog.showOpenDialog(mainWindow, {
     title: '选择缓存导出目录',
@@ -655,15 +665,30 @@ ipcMain.handle('zplayer-cache:export', async (_e, { path: p }) => {
     throw new Error('导出目录不能位于应用缓存目录内')
   }
 
-  const sourceName = path.basename(source) || 'zplayer-cache'
-  const target = path.join(destinationRoot, sourceName)
+  const target = path.join(destinationRoot, exportScope.target)
   await fsp.mkdir(destinationRoot, { recursive: true })
-  await fsp.cp(source, target, {
-    recursive: true,
-    force: false,
-    errorOnExist: true,
-    verbatimSymlinks: true,
-  })
+
+  if (exportScope.subdir || !exportScope.excludeDirs) {
+    await fsp.cp(source, target, {
+      recursive: true,
+      force: false,
+      errorOnExist: true,
+      verbatimSymlinks: true,
+    })
+  }
+  else {
+    const entries = await fsp.readdir(source, { withFileTypes: true })
+    const videoEntries = entries.filter(entry => !exportScope.excludeDirs.includes(entry.name))
+    if (!videoEntries.length) throw new Error('该类型暂无可导出缓存')
+    await fsp.mkdir(target, { recursive: true })
+    for (const entry of videoEntries) {
+      await fsp.cp(
+        path.join(source, entry.name),
+        path.join(target, entry.name),
+        { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true },
+      )
+    }
+  }
 
   return { canceled: false, target }
 })
