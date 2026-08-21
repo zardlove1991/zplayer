@@ -2,6 +2,7 @@
 // Boss Key 仍由 main.js 独立注册；本服务只管理媒体快捷键，避免 unregisterAll 误清其它全局键。
 import { app, globalShortcut } from 'electron'
 import fsp from 'fs/promises'
+import path from 'path'
 
 export const SHORTCUT_ACTIONS = [
   'playPause',
