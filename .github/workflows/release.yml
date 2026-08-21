@@ -16,7 +16,64 @@ env:
   RELEASE_REPO: zardlove1991/zplayer-release
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Get version
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: version
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG##*/}"
+          echo "VERSION=${VERSION#v}" >> $GITHUB_OUTPUT
+
+      - name: Generate release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          if [ -f CHANGELOG.md ]; then
+            head -100 CHANGELOG.md > release_notes.md
+          else
+            echo "Release ${GITHUB_REF_NAME}" > release_notes.md
+          fi
+
+      # Draft first, so a failed build never exposes an empty public release.
+      - name: Create draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PRERELEASE=false
+          if [[ "$TAG" == *beta* || "$TAG" == *alpha* ]]; then
+            PRERELEASE=true
+          fi
+
+          if gh release view "$TAG" --repo "$RELEASE_REPO"; then
+            gh release edit "$TAG" \
+              --repo "$RELEASE_REPO" \
+              --draft \
+              --title "ZPlayer ${{ steps.version.outputs.VERSION }}" \
+              --notes-file release_notes.md \
+              --prerelease="$PRERELEASE"
+          else
+            gh release create "$TAG" \
+              --repo "$RELEASE_REPO" \
+              --draft \
+              --title "ZPlayer ${{ steps.version.outputs.VERSION }}" \
+              --notes-file release_notes.md \
+              --prerelease="$PRERELEASE"
+          fi
+
   release:
+    needs: prepare-release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -71,72 +128,51 @@ jobs:
         env:
           NODE_OPTIONS: --max_old_space_size=4096
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.target }}-binaries
-          path: apps/desktop/release/**/*
-
-  github-release:
-    needs: release
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Get version
-        id: version
-        shell: bash
-        run: |
-          TAG="${{ github.ref }}"
-          VERSION="${TAG##*/}"
-          echo "VERSION=${VERSION#v}" >> $GITHUB_OUTPUT
-
-      - name: Generate release notes
-        shell: bash
-        run: |
-          if [ -f CHANGELOG.md ]; then
-            head -100 CHANGELOG.md > release_notes.md
-          else
-            echo "Release $VERSION" > release_notes.md
-          fi
-
-      # 源码仓库保持私有；更新产物发布到公开 release 仓库，供 electron-updater 匿名访问。
-      # RELEASE_REPO_TOKEN 需要 fine-grained PAT：只授权 zplayer-release 的 Contents: Read and write。
-      - name: Publish GitHub Release
+      # Direct release uploads avoid GitHub Actions artifact storage quotas.
+      - name: Upload macOS assets
+        if: matrix.target == 'mac'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          PRERELEASE=false
-          if [[ "$TAG" == *beta* || "$TAG" == *alpha* ]]; then
-            PRERELEASE=true
-          fi
-
+          set -euo pipefail
           ASSETS=(
-            artifacts/mac-binaries/*.dmg
-            artifacts/mac-binaries/*.dmg.blockmap
-            artifacts/mac-binaries/latest-mac.yml
-            artifacts/win-binaries/*.exe
-            artifacts/win-binaries/*.exe.blockmap
-            artifacts/win-binaries/latest.yml
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.dmg.blockmap
+            apps/desktop/release/latest-mac.yml
           )
+          gh release upload "${GITHUB_REF_NAME}" "${ASSETS[@]}" \
+            --repo "$RELEASE_REPO" --clobber
 
-          if gh release view "$TAG" --repo "$RELEASE_REPO"; then
-            gh release upload "$TAG" "${ASSETS[@]}" --repo "$RELEASE_REPO" --clobber
-          else
-            gh release create "$TAG" "${ASSETS[@]}" \
-              --repo "$RELEASE_REPO" \
-              --title "ZPlayer ${{ steps.version.outputs.VERSION }}" \
-              --notes-file release_notes.md \
-              --prerelease="$PRERELEASE"
-          fi
+      - name: Upload Windows assets
+        if: matrix.target == 'win'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          ASSETS=(
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.exe.blockmap
+            apps/desktop/release/latest.yml
+          )
+          gh release upload "${GITHUB_REF_NAME}" "${ASSETS[@]}" \
+            --repo "$RELEASE_REPO" --clobber
+
+  publish-release:
+    needs:
+      - prepare-release
+      - release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          gh release edit "${GITHUB_REF_NAME}" \
+            --repo "$RELEASE_REPO" \
+            --draft=false
