@@ -78,7 +78,9 @@
     },
     "mac": {
       "hardenedRuntime": true,
-      "notarize": true,
+      "notarize": false,
+      "identity": "-",
+      "entitlementsInherit": "build/entitlements.mac.plist",
       "target": [
         {
           "target": "dmg",

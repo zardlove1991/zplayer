@@ -116,11 +116,40 @@ jobs:
         run: pnpm build:mac
         env:
           NODE_OPTIONS: --max_old_space_size=4096
-          CSC_LINK: ${{ secrets.MACOS_SIGNING_CERT }}
-          CSC_KEY_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Verify macOS signing integrity
+        if: matrix.target == 'mac'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP_PATHS=()
+          while IFS= read -r -d '' app; do
+            APP_PATHS+=("$app")
+          done < <(find apps/desktop/release -type d -name 'ZPlayer.app' -print0)
+
+          if (( ${#APP_PATHS[@]} != 2 )); then
+            printf '::error::Expected x64 and arm64 ZPlayer.app bundles, found %d\n' "${#APP_PATHS[@]}"
+            exit 1
+          fi
+
+          for app in "${APP_PATHS[@]}"; do
+            codesign --verify --deep --strict --verbose=4 "$app"
+            SIGNING_INFO=$(codesign -dv --verbose=4 "$app" 2>&1)
+            printf '%s\n' "$SIGNING_INFO"
+
+            if ! grep -Eq 'Signature=(adhoc|Developer ID)' <<<"$SIGNING_INFO"; then
+              printf '::error::%s must have a complete ad-hoc or Developer ID signature\n' "$app"
+              exit 1
+            fi
+            if grep -q 'TeamIdentifier=not set' <<<"$SIGNING_INFO" && ! grep -q 'Signature=adhoc' <<<"$SIGNING_INFO"; then
+              printf '::error::%s has no Team Identifier\n' "$app"
+              exit 1
+            fi
+            if grep -q 'Signature=adhoc' <<<"$SIGNING_INFO"; then
+              printf '%s uses a complete ad-hoc signature (zyfun-compatible mode)\n' "$app"
+            fi
+          done
 
       - name: Build Windows
         if: matrix.target == 'win'
