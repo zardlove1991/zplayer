@@ -84,6 +84,8 @@ export const useSettingStore = defineStore(
 
     /** 桌面宠物（AI 助手悬浮窗）开关。默认开启。 */
     const petEnabled = ref(true)
+    /** 启动时自动检查更新。只提醒，不自动下载或安装。 */
+    const autoCheckUpdates = ref(false)
 
     const currentThemeColor = computed(
      () => themeColorOptions.find((c) => c.value === themeColorValue.value) || themeColorOptions[0],
@@ -118,6 +120,7 @@ export const useSettingStore = defineStore(
       updateAggregatePlugin,
       tmdbApiKey,
       petEnabled,
+      autoCheckUpdates,
       currentThemeColor,
       setThemeColor,
       setThemeMode,

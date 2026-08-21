@@ -1008,6 +1008,12 @@ function formatBytes(n: number): string {
               <n-button size="small" type="primary" :loading="updater.checking" :disabled="updater.state === 'downloading' || updater.state === 'downloaded'" @click="updater.check()">检查更新</n-button>
             </div>
 
+            <div class="set-row">
+              <span class="set-text">启动时自动检查更新</span>
+              <n-switch v-model:value="settingStore.autoCheckUpdates" />
+            </div>
+            <div class="set-hint">发现新版本时仅在关于页提醒，不会自动下载或重启安装。</div>
+
             <div v-if="updater.state === 'downloading'" class="update-progress">
               <n-progress type="line" :percentage="Math.round(updater.progress)" :show-indicator="true" />
               <div class="update-actions">

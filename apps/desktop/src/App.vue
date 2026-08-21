@@ -24,6 +24,7 @@ import { useMusicPlayer } from './composables/useMusicPlayer'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
+import { useAppUpdater } from './composables/useAppUpdater'
 import { migrateMusicLayout } from './utils/music-download'
 import { useMusicDownloadStore } from './stores/music-download'
 import { useNovelCacheStore } from './stores/novel-cache'
@@ -49,6 +50,7 @@ const showPlayerBar = computed(() =>
 )
 
 const settingStore = useSettingStore()
+const startupUpdater = useAppUpdater()
 const { isDark, currentTheme } = useThemeMode()
 
 const primaryHex = computed(() =>
@@ -148,6 +150,13 @@ onMounted(async () => {
       musicPlayerShow.value = !musicPlayerShow.value
     }
   })
+
+  // 启动自动检查只提醒，不自动下载；延后启动，避免抢占首屏网络与磁盘 IO。
+  if (settingStore.autoCheckUpdates) {
+    window.setTimeout(() => {
+      if (settingStore.autoCheckUpdates) void startupUpdater.check()
+    }, 3000)
+  }
 
   // 先恢复 userData 里持久化的 WebDAV 配置（清空 localStorage 后仍可自动同步）
   const savedWebDAV = await loadPersistedWebDAVConfig()
