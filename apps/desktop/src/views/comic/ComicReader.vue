@@ -301,8 +301,7 @@ onUnmounted(() => {
   background: var(--bg-elevated);
 }
 .comic-page--horizontal {
-  width: auto;
-  max-width: min(78vw, 1100px);
+  width: min(78vw, 1100px);
   height: calc(100vh - 118px);
   flex: 0 0 auto;
   margin: 0;
