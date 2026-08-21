@@ -13,6 +13,7 @@ on:
 
 env:
   NODE_VERSION: "22"
+  RELEASE_REPO: zardlove1991/zplayer-release
 
 jobs:
   release:
@@ -58,6 +59,11 @@ jobs:
         run: pnpm build:mac
         env:
           NODE_OPTIONS: --max_old_space_size=4096
+          CSC_LINK: ${{ secrets.MACOS_SIGNING_CERT }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       - name: Build Windows
         if: matrix.target == 'win'
@@ -76,7 +82,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -103,21 +109,34 @@ jobs:
             echo "Release $VERSION" > release_notes.md
           fi
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref }}
-          name: ZPlayer ${{ steps.version.outputs.VERSION }}
-          body_path: release_notes.md
-          draft: false
-          prerelease: ${{ contains(github.ref, 'beta') || contains(github.ref, 'alpha') }}
-          generate_release_notes: true
-          files: |
+      # 源码仓库保持私有；更新产物发布到公开 release 仓库，供 electron-updater 匿名访问。
+      # RELEASE_REPO_TOKEN 需要 fine-grained PAT：只授权 zplayer-release 的 Contents: Read and write。
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PRERELEASE=false
+          if [[ "$TAG" == *beta* || "$TAG" == *alpha* ]]; then
+            PRERELEASE=true
+          fi
+
+          ASSETS=(
             artifacts/mac-binaries/*.dmg
             artifacts/mac-binaries/*.dmg.blockmap
             artifacts/mac-binaries/latest-mac.yml
             artifacts/win-binaries/*.exe
             artifacts/win-binaries/*.exe.blockmap
             artifacts/win-binaries/latest.yml
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          )
+
+          if gh release view "$TAG" --repo "$RELEASE_REPO"; then
+            gh release upload "$TAG" "${ASSETS[@]}" --repo "$RELEASE_REPO" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --repo "$RELEASE_REPO" \
+              --title "ZPlayer ${{ steps.version.outputs.VERSION }}" \
+              --notes-file release_notes.md \
+              --prerelease="$PRERELEASE"
+          fi

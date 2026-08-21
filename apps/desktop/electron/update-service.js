@@ -1,6 +1,6 @@
 // ========== 自动更新服务（electron-updater） ==========
 // 参考 zyfun AppUpdater.ts：不自动下载、不静默安装，由渲染层手动触发。
-// 发布源默认来自 electron-builder 生成的 app-update.yml（GitHub Releases），
+// 发布源默认来自 electron-builder 生成的 app-update.yml（公开 zplayer-release 仓库），
 // 也可用 ZPLAYER_UPDATE_FEED 环境变量覆盖为 generic 直链目录。
 import { app } from 'electron'
 import path from 'path'
@@ -33,7 +33,7 @@ function send(channel, payload) {
 function friendlyUpdateError(err) {
   const message = err && err.message ? err.message : String(err || '')
   if (/releases\.atom/i.test(message) && /404|not found/i.test(message)) {
-    return '检查更新失败：无法访问 GitHub Releases（仓库可能为私有，或尚未发布 Release）'
+    return '检查更新失败：无法访问 zplayer-release 的 GitHub Releases（仓库尚未创建、尚未发布 Release，或网络不可达）'
   }
   return message || '检查更新失败'
 }
