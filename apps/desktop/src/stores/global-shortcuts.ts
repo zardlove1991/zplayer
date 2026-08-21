@@ -31,8 +31,8 @@ export const GLOBAL_SHORTCUT_FIELDS: Array<{ action: GlobalShortcutAction, label
 export const DEFAULT_GLOBAL_SHORTCUTS: GlobalShortcutsConfig = {
   enabled: true,
   playPause: 'MediaPlayPause',
-  previous: 'MediaPrevious',
-  next: 'MediaNext',
+  previous: 'MediaPreviousTrack',
+  next: 'MediaNextTrack',
   volumeUp: 'Alt+ArrowUp',
   volumeDown: 'Alt+ArrowDown',
   togglePlayer: 'Alt+L',

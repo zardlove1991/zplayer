@@ -16,12 +16,18 @@ export const SHORTCUT_ACTIONS = [
 export const DEFAULT_GLOBAL_SHORTCUTS = {
   enabled: true,
   playPause: 'MediaPlayPause',
-  previous: 'MediaPrevious',
-  next: 'MediaNext',
+  previous: 'MediaPreviousTrack',
+  next: 'MediaNextTrack',
   volumeUp: 'Alt+ArrowUp',
   volumeDown: 'Alt+ArrowDown',
   togglePlayer: 'Alt+L',
 }
+
+// 旧版本曾使用非 Electron 键名；读取旧配置时自动迁移。
+const LEGACY_ACCELERATORS = new Map([
+  ['MediaPrevious', 'MediaPreviousTrack'],
+  ['MediaNext', 'MediaNextTrack'],
+])
 
 let getWindow = () => null
 let config = { ...DEFAULT_GLOBAL_SHORTCUTS }
@@ -36,7 +42,7 @@ function sanitizeConfig(input) {
   const next = { enabled }
   for (const action of SHORTCUT_ACTIONS) {
     const raw = String(input?.[action] || DEFAULT_GLOBAL_SHORTCUTS[action]).trim()
-    next[action] = raw
+    next[action] = LEGACY_ACCELERATORS.get(raw) || raw
   }
   const accelerators = SHORTCUT_ACTIONS.map(action => next[action]).filter(Boolean)
   if (new Set(accelerators).size !== accelerators.length) {
@@ -62,17 +68,33 @@ function sendAction(action) {
   win.webContents.send('global-shortcut:action', { action })
 }
 
-function registerAll(next) {
+function registerAvailable(next) {
   unregisterAllManaged()
-  if (!next.enabled) return
+  if (!next.enabled) return []
+  const failures = []
   for (const action of SHORTCUT_ACTIONS) {
     const accelerator = next[action]
     if (!accelerator) continue
-    const ok = globalShortcut.register(accelerator, () => sendAction(action))
+    let ok = false
+    try {
+      ok = globalShortcut.register(accelerator, () => sendAction(action))
+    }
+    catch {
+      ok = false
+    }
     if (!ok || !globalShortcut.isRegistered(accelerator)) {
-      throw new Error(`快捷键注册失败：${accelerator}`)
+      failures.push(accelerator)
+      continue
     }
     registeredAccelerators.add(accelerator)
+  }
+  return failures
+}
+
+function registerAll(next) {
+  const failures = registerAvailable(next)
+  if (failures.length) {
+    throw new Error(`快捷键注册失败：${failures.join('、')}`)
   }
 }
 
@@ -86,11 +108,9 @@ export function initGlobalShortcuts(winProvider) {
     catch {
       config = { ...DEFAULT_GLOBAL_SHORTCUTS }
     }
-    try {
-      registerAll(config)
-    }
-    catch (err) {
-      console.warn('[shortcuts] initial registration failed:', err.message)
+    const failures = registerAvailable(config)
+    if (failures.length) {
+      console.warn('[shortcuts] initial registration partially failed:', failures.join('、'))
     }
     return { ...config }
   })()
