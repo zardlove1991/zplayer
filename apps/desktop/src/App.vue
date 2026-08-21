@@ -275,7 +275,7 @@ watch(
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicSearch', 'ComicShelf', 'ComicHistory', 'Weather']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicCategory', 'ComicSearch', 'ComicShelf', 'ComicHistory', 'Weather']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </RouterView>

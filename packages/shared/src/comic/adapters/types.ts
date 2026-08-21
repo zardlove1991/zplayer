@@ -87,6 +87,20 @@ export interface ComicHomeResult {
   weeklyUpdates: ComicListItem[]
 }
 
+/** A browseable category exposed by an adapter. */
+export interface ComicCategory {
+  /** Adapter-specific category id, or `all` for the unfiltered list. */
+  id: string
+  name: string
+}
+
+export type ComicCategoryOrder = 'popular' | 'updated'
+
+export interface ComicCategoryQuery {
+  category: string
+  ordering?: ComicCategoryOrder
+}
+
 /** Adapter unified interface. All methods optional — adapter implements what its capabilities declare. */
 export interface IComicAdapter {
   readonly key: string
@@ -99,6 +113,8 @@ export interface IComicAdapter {
   getChapterContent?(bookId: string, chapterId: string, groupId?: string): Promise<ComicChapterContent>
   getHome?(): Promise<ComicHomeResult>
   getRanking?(page?: number): Promise<ComicListItem[]>
+  getCategories?(): Promise<ComicCategory[]>
+  getCategoryComics?(query: ComicCategoryQuery, page?: number): Promise<ComicListItem[]>
 }
 
 /** Descriptor for UI display (site list). */

@@ -36,6 +36,8 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
   const scrollProgress = ref(0)
   const cachingChapter = ref(false)
 
+  const isHorizontalReading = computed(() => settingStore.readingMode === 'horizontal')
+
   const hasPrev = computed(() => !!chapter.value?.prevId)
   const hasNext = computed(() => !!chapter.value?.nextId)
 
@@ -52,6 +54,7 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
       pages.value = data.pages
       // 先读 savedScrollTop 再 upsert，避免被重置覆盖
       const savedScrollTop = scrollTop ?? historyStore.getChapterScrollTop(site, bookId, chapterId)
+      const savedScrollLeft = historyStore.getChapterScrollLeft(site, bookId, chapterId)
       historyStore.upsert({
         site,
         bookId,
@@ -68,7 +71,14 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
       loading.value = false
       await nextTick()
       if (container.value) {
-        container.value.scrollTop = savedScrollTop
+        if (isHorizontalReading.value) {
+          container.value.scrollLeft = savedScrollLeft
+          container.value.scrollTop = 0
+        }
+        else {
+          container.value.scrollTop = savedScrollTop
+          container.value.scrollLeft = 0
+        }
         updateProgress()
       }
     }
@@ -82,8 +92,16 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
   function updateProgress() {
     const el = container.value
     if (!el) return
-    const maxScroll = el.scrollHeight - el.clientHeight
-    scrollProgress.value = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
+    const horizontal = isHorizontalReading.value
+    const maxScroll = horizontal ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight
+    const offset = horizontal ? el.scrollLeft : el.scrollTop
+    scrollProgress.value = maxScroll > 0 ? Math.min(1, Math.max(0, offset / maxScroll)) : 0
+  }
+
+  function maxScrollOffset(el: HTMLElement) {
+    return isHorizontalReading.value
+      ? el.scrollWidth - el.clientWidth
+      : el.scrollHeight - el.clientHeight
   }
 
   // 章节加载序号：快速连点 prev/next 时丢弃过期请求，避免旧章节覆盖新章节
@@ -106,10 +124,31 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
     saveTimer = setTimeout(() => {
       const el = container.value
       if (!el) return
-      const maxScroll = el.scrollHeight - el.clientHeight
-      const progress = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0
-      historyStore.saveChapterProgress(site, bookId, chapterId, progress, el.scrollTop)
+      const progress = scrollProgress.value
+      historyStore.saveChapterProgress(
+        site,
+        bookId,
+        chapterId,
+        progress,
+        isHorizontalReading.value ? undefined : el.scrollTop,
+        isHorizontalReading.value ? el.scrollLeft : undefined,
+      )
     }, 500)
+  }
+
+  function restoreProgressAfterModeChange() {
+    const el = container.value
+    if (!el) return
+    const target = scrollProgress.value * maxScrollOffset(el)
+    if (isHorizontalReading.value) {
+      el.scrollLeft = target
+      el.scrollTop = 0
+    }
+    else {
+      el.scrollTop = target
+      el.scrollLeft = 0
+    }
+    updateProgress()
   }
 
   async function prevChapter() {
@@ -154,7 +193,9 @@ export function useComicReader(site: string, bookId: string, hint?: ComicReaderH
   return {
     chapter, pages, loading, error, container, scrollProgress,
     hasPrev, hasNext,
+    isHorizontalReading,
     openChapter, onScroll, prevChapter, nextChapter,
+    restoreProgressAfterModeChange,
     isChapterCached, cachingChapter, cacheCurrentChapter,
     settingStore,
   }

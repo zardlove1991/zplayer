@@ -99,6 +99,11 @@ const rankFixture = {
   results: { list: [{ comic: sampleComic }], total: 1000, limit: 21, offset: 0 },
 }
 
+const categoryFixture = {
+  code: 200,
+  results: { list: [sampleComic], total: 1, limit: 21, offset: 0 },
+}
+
 describe('copymanga adapter', () => {
   it('search: URL/params/headers + 字段映射', async () => {
     const { http, calls } = mockHttp(() => searchFixture)
@@ -200,6 +205,28 @@ describe('copymanga adapter', () => {
     const items = await adapter.getRanking(3)
     expect(calls[0].url).toBe('https://api.2024manga.com/api/v3/ranks')
     expect(calls[0].params).toEqual({ platform: '3', limit: 21, offset: 42 })
+    expect(items).toHaveLength(1)
+    expect(items[0].bookId).toBe('shilaimushengnv')
+  })
+
+  it('getCategories/getCategoryComics: 静态分类 + comics 接口参数', async () => {
+    const { http, calls } = mockHttp(() => categoryFixture)
+    const adapter = new CopyMangaAdapter(http)
+
+    const categories = await adapter.getCategories()
+    expect(categories[0]).toEqual({ id: 'all', name: '全部' })
+    expect(categories.some(category => category.id === 'qihuan')).toBe(true)
+    expect(adapter.capabilities.category).toBe(true)
+
+    const items = await adapter.getCategoryComics({ category: 'qihuan', ordering: 'updated' }, 2)
+    expect(calls[0].url).toBe('https://api.2024manga.com/api/v3/comics')
+    expect(calls[0].params).toEqual({
+      theme: 'qihuan',
+      ordering: '-datetime_updated',
+      limit: 21,
+      offset: 21,
+      platform: '3',
+    })
     expect(items).toHaveLength(1)
     expect(items[0].bookId).toBe('shilaimushengnv')
   })

@@ -15,6 +15,8 @@ export interface ComicChapterProgress {
   progress: number
   /** 桌面阅读器滚动位置（px）。移动端无此字段，向后兼容。 */
   scrollTop?: number
+  /** 横向阅读模式滚动位置（px）。移动端无此字段，向后兼容。 */
+  scrollLeft?: number
 }
 
 export interface ComicHistoryItem {
@@ -97,10 +99,22 @@ export const useComicHistoryStore = defineStore('comic-history', () => {
     return history.value.find(h => h.id === id) || null
   }
 
-  function saveChapterProgress(site: string, bookId: string, chapterId: string, progress: number, scrollTop?: number): void {
+  function saveChapterProgress(
+    site: string,
+    bookId: string,
+    chapterId: string,
+    progress: number,
+    scrollTop?: number,
+    scrollLeft?: number,
+  ): void {
     const item = getLastChapter(site, bookId)
     if (!item) return
-    item.chapterProgressMap[chapterId] = { progress, scrollTop }
+    item.chapterProgressMap[chapterId] = {
+      ...item.chapterProgressMap[chapterId],
+      progress,
+      ...(scrollTop !== undefined ? { scrollTop } : {}),
+      ...(scrollLeft !== undefined ? { scrollLeft } : {}),
+    }
   }
 
   function getChapterProgress(site: string, bookId: string, chapterId: string): number {
@@ -111,6 +125,11 @@ export const useComicHistoryStore = defineStore('comic-history', () => {
   function getChapterScrollTop(site: string, bookId: string, chapterId: string): number {
     const item = getLastChapter(site, bookId)
     return item?.chapterProgressMap[chapterId]?.scrollTop ?? 0
+  }
+
+  function getChapterScrollLeft(site: string, bookId: string, chapterId: string): number {
+    const item = getLastChapter(site, bookId)
+    return item?.chapterProgressMap[chapterId]?.scrollLeft ?? 0
   }
 
   function removeHistory(site: string, bookId: string): void {
@@ -130,6 +149,7 @@ export const useComicHistoryStore = defineStore('comic-history', () => {
     saveChapterProgress,
     getChapterProgress,
     getChapterScrollTop,
+    getChapterScrollLeft,
     removeHistory,
     clearHistory,
   }

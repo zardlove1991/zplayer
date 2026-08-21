@@ -17,8 +17,8 @@
 import type { HttpClient } from '@zplayer/shared/core'
 import { useHttpClient } from '@zplayer/shared/core'
 import type {
-  ComicBook, ComicCapabilities, ComicChapter, ComicChapterContent, ComicGroup,
-  ComicHomeResult, ComicListItem, IComicAdapter,
+  ComicBook, ComicCapabilities, ComicCategory, ComicCategoryQuery, ComicChapter,
+  ComicChapterContent, ComicGroup, ComicHomeResult, ComicListItem, IComicAdapter,
 } from '../types'
 
 const BASE = 'https://api.2024manga.com'
@@ -26,6 +26,36 @@ const SITE_KEY = 'copymanga'
 const SITE_NAME = '拷贝漫画'
 const SITE_WEB = 'https://www.mangacopy.com'
 const PAGE_SIZE = 21
+
+/**
+ * 官方 themes 端点阶段性返回“服务器升级中”页面。这里使用站点筛选页暴露的
+ * 稳定通用 theme ID，避免分类浏览依赖一个当前不可用的接口。
+ */
+const COPY_MANGA_CATEGORIES: ComicCategory[] = [
+  { id: 'all', name: '全部' },
+  { id: 'aiqing', name: '爱情' },
+  { id: 'qihuan', name: '奇幻' },
+  { id: 'rexue', name: '热血' },
+  { id: 'maoxian', name: '冒险' },
+  { id: 'gaoxiao', name: '搞笑' },
+  { id: 'xiaoyuan', name: '校园' },
+  { id: 'dushi', name: '都市' },
+  { id: 'xuanyi', name: '悬疑' },
+  { id: 'zhentan', name: '侦探' },
+  { id: 'kongbu', name: '恐怖' },
+  { id: 'zhanzheng', name: '战争' },
+  { id: 'lishi', name: '历史' },
+  { id: 'jingji', name: '竞技' },
+  { id: 'hougong', name: '后宫' },
+  { id: 'baihe', name: '百合' },
+  { id: 'kehuan', name: '科幻' },
+  { id: 'gedou', name: '格斗' },
+  { id: 'wuxia', name: '武侠' },
+  { id: 'xianxia', name: '仙侠' },
+  { id: 'meishi', name: '美食' },
+  { id: 'zhichang', name: '职场' },
+  { id: 'zhiyu', name: '治愈' },
+]
 
 /** 同族源实例化参数（rela 等镜像源只改这几个字段）。 */
 export interface CopyMangaSiteOptions {
@@ -129,7 +159,7 @@ export class CopyMangaAdapter implements IComicAdapter {
     read: true,
     home: true,
     rank: true,
-    category: false,
+    category: true,
   }
 
   private http: HttpClient
@@ -254,5 +284,21 @@ export class CopyMangaAdapter implements IComicAdapter {
       offset: (page - 1) * PAGE_SIZE,
     })
     return (data.results?.list || []).map(item => pickComicList(item.comic, this.key))
+  }
+
+  async getCategories(): Promise<ComicCategory[]> {
+    return COPY_MANGA_CATEGORIES.map(category => ({ ...category }))
+  }
+
+  async getCategoryComics(query: ComicCategoryQuery, page = 1): Promise<ComicListItem[]> {
+    const theme = query.category === 'all' ? undefined : query.category
+    const data = await this.get<RawListResult<RawComic>>(`${this.opts.baseURL}/api/v3/comics`, {
+      ...(theme ? { theme } : {}),
+      ordering: query.ordering === 'updated' ? '-datetime_updated' : '-popular',
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
+      platform: '3',
+    })
+    return (data.results?.list || []).map(item => pickComicList(item, this.key))
   }
 }

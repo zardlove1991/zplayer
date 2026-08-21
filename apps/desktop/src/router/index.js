@@ -24,6 +24,7 @@ import NovelDetailView from '../views/novel/NovelDetail.vue'
 import NovelCatalogView from '../views/novel/NovelCatalog.vue'
 import NovelReaderView from '../views/novel/NovelReader.vue'
 import ComicView from '../views/comic/Comic.vue'
+import ComicCategoryView from '../views/comic/ComicCategory.vue'
 import ComicSearchView from '../views/comic/ComicSearch.vue'
 import ComicRankingView from '../views/comic/ComicRanking.vue'
 import ComicShelfView from '../views/comic/ComicShelf.vue'
@@ -64,6 +65,7 @@ const routes = [
   { path: '/novel/reader', name: 'NovelReader', component: NovelReaderView, meta: { title: '阅读' } },
   // 漫画模块
   { path: '/comic', name: 'Comic', component: ComicView, meta: { keepAlive: true, title: '漫画' } },
+  { path: '/comic/category', name: 'ComicCategory', component: ComicCategoryView, meta: { keepAlive: true, title: '漫画分类' } },
   { path: '/comic/search', name: 'ComicSearch', component: ComicSearchView, meta: { keepAlive: true, title: '漫画搜索' } },
   { path: '/comic/ranking', name: 'ComicRanking', component: ComicRankingView, meta: { keepAlive: true, title: '漫画排行' } },
   { path: '/comic/shelf', name: 'ComicShelf', component: ComicShelfView, meta: { keepAlive: true, title: '漫画书架' } },

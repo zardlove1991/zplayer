@@ -2,7 +2,7 @@
  * Comic adapter registry.
  *
  * 已注册：
- *   - copymanga（拷贝漫画 api.2024manga.com）: 搜索 + 详情 + 章节 + 正文 + 首页 + 排行（主适配器）
+ *   - copymanga（拷贝漫画 api.2024manga.com）: 搜索 + 详情 + 章节 + 正文 + 首页 + 排行 + 分类（主适配器）
  *   - rela1/rela2/rela3（热辣漫画 mapi.hotmangas*.com）: 拷贝同后端镜像，能力同主源，互为容灾
  *   - 规则漫画源（JSON 配置驱动，用户自定义或私有聚合插件导入）
  */
@@ -212,4 +212,11 @@ export function getRankableComicAdapters(): IComicAdapter[] {
   registerAll()
   ensureRuleAdapters()
   return getAllComicAdapters().filter(a => a.capabilities.rank)
+}
+
+/** Get only adapters that support category browsing. */
+export function getCategoryComicAdapters(): IComicAdapter[] {
+  registerAll()
+  ensureRuleAdapters()
+  return getAllComicAdapters().filter(a => a.capabilities.category)
 }

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NIcon, NEmpty, useMessage } from 'naive-ui'
-import { ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline, DownloadOutline, SunnyOutline, MoonOutline } from '@vicons/ionicons5'
+import { ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline, DownloadOutline, MoonOutline, SunnyOutline, SwapHorizontalOutline } from '@vicons/ionicons5'
 import { useComicReader, type ComicReaderHint } from '../../composables/useComicReader'
 
 const route = useRoute()
@@ -23,6 +23,7 @@ const reader = useComicReader(site, bookId, hint)
 const {
   chapter, pages, loading, error, container, scrollProgress,
   openChapter, onScroll, prevChapter, nextChapter, hasPrev, hasNext,
+  isHorizontalReading, restoreProgressAfterModeChange,
   isChapterCached: isCached, cachingChapter: caching, cacheCurrentChapter, settingStore,
 } = reader
 
@@ -34,6 +35,17 @@ const isLight = computed(() => settingStore.readerBackground === 'light')
 
 function toggleBackground() {
   settingStore.readerBackground = isLight.value ? 'dark' : 'light'
+}
+
+function toggleReadingMode() {
+  settingStore.readingMode = isHorizontalReading.value ? 'vertical' : 'horizontal'
+  void nextTick(restoreProgressAfterModeChange)
+}
+
+function scrollHorizontalPage(direction: 1 | -1) {
+  const el = container.value
+  if (!el) return
+  el.scrollBy({ left: direction * el.clientWidth * 0.82, behavior: 'smooth' })
 }
 
 function openZoom(url: string) {
@@ -59,6 +71,15 @@ async function onCacheChapter() {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && zoomed.value) closeZoom()
+  if (zoomed.value || !isHorizontalReading.value) return
+  if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    scrollHorizontalPage(1)
+  }
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    scrollHorizontalPage(-1)
+  }
 }
 
 function goBack() {
@@ -110,6 +131,13 @@ onUnmounted(() => {
         >
           <n-icon :component="isLight ? MoonOutline : SunnyOutline" size="18" />
         </button>
+        <button
+          class="topbar-btn"
+          :title="isHorizontalReading ? '切换为上下滚动' : '切换为左右翻页'"
+          @click="toggleReadingMode"
+        >
+          <n-icon :component="SwapHorizontalOutline" size="18" />
+        </button>
       </div>
     </header>
 
@@ -123,6 +151,7 @@ onUnmounted(() => {
       <div
         ref="container"
         class="reader-content"
+        :class="{ 'reader-content--horizontal': isHorizontalReading }"
         @scroll="onScroll"
       >
         <div v-if="loading" class="reader-loading">
@@ -131,13 +160,20 @@ onUnmounted(() => {
 
         <n-empty v-else-if="error" :description="error" class="reader-error" />
 
-        <div v-else-if="pages.length" class="page-list">
-          <h2 class="chapter-title">{{ chapter?.title }}</h2>
+        <div
+          v-else-if="pages.length"
+          class="page-list"
+          :class="{ 'page-list--horizontal': isHorizontalReading }"
+        >
+          <h2 class="chapter-title" :class="{ 'chapter-title--horizontal': isHorizontalReading }">
+            {{ chapter?.title }}
+          </h2>
           <img
             v-for="p in pages"
             :key="p.index"
             :src="p.url"
             class="comic-page"
+            :class="{ 'comic-page--horizontal': isHorizontalReading }"
             :alt="`第 ${p.index + 1} 页`"
             loading="lazy"
             @click="openZoom(p.url)"
@@ -225,10 +261,22 @@ onUnmounted(() => {
 /* ── 正文 ── */
 .reader-body { flex: 1; min-height: 0; }
 .reader-content { height: 100%; overflow-y: auto; }
+.reader-content--horizontal { overflow-x: auto; overflow-y: hidden; }
 .page-list {
   max-width: 720px;
   margin: 0 auto;
   padding: 24px 24px 48px;
+}
+.page-list--horizontal {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  max-width: none;
+  gap: 14px;
+  padding: 18px 28px;
+  box-sizing: border-box;
 }
 .chapter-title {
   font-size: 1.3em;
@@ -237,6 +285,13 @@ onUnmounted(() => {
   margin: 0 0 24px;
   color: var(--text-primary);
 }
+.chapter-title--horizontal {
+  width: 2em;
+  flex: 0 0 auto;
+  margin: 0;
+  writing-mode: vertical-rl;
+  text-align: left;
+}
 .comic-page {
   display: block;
   width: 100%;
@@ -244,6 +299,14 @@ onUnmounted(() => {
   border-radius: 4px;
   cursor: zoom-in;
   background: var(--bg-elevated);
+}
+.comic-page--horizontal {
+  width: auto;
+  max-width: min(78vw, 1100px);
+  height: calc(100vh - 118px);
+  flex: 0 0 auto;
+  margin: 0;
+  object-fit: contain;
 }
 .reader-loading { max-width: 720px; margin: 0 auto; padding: 24px; }
 .comic-skel { aspect-ratio: 2 / 3; border-radius: 4px; background: var(--bg-elevated); margin-bottom: 12px; }
@@ -255,6 +318,12 @@ onUnmounted(() => {
   gap: 12px;
   justify-content: center;
   padding: 32px 0 0;
+}
+.page-list--horizontal .chapter-nav {
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 220px;
+  justify-content: center;
 }
 .nav-chapter-btn {
   display: flex;
