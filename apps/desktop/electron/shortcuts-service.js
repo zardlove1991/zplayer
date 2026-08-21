@@ -32,6 +32,7 @@ const LEGACY_ACCELERATORS = new Map([
 let getWindow = () => null
 let config = { ...DEFAULT_GLOBAL_SHORTCUTS }
 const registeredAccelerators = new Set()
+let status = {}
 
 function shortcutsFile() {
   return path.join(app.getPath('userData'), 'global-shortcuts.json')
@@ -66,6 +67,16 @@ function sendAction(action) {
     win.focus()
   }
   win.webContents.send('global-shortcut:action', { action })
+}
+
+function registrationStatus() {
+  const next = {}
+  for (const action of SHORTCUT_ACTIONS) {
+    if (!config.enabled) next[action] = 'disabled'
+    else if (registeredAccelerators.has(config[action])) next[action] = 'registered'
+    else next[action] = 'failed'
+  }
+  return next
 }
 
 function registerAvailable(next) {
@@ -112,12 +123,13 @@ export function initGlobalShortcuts(winProvider) {
     if (failures.length) {
       console.warn('[shortcuts] initial registration partially failed:', failures.join('、'))
     }
+    status = registrationStatus()
     return { ...config }
   })()
 }
 
 export function getGlobalShortcuts() {
-  return { ...config }
+  return { config: { ...config }, status: { ...status } }
 }
 
 export async function setGlobalShortcuts(input) {
@@ -129,15 +141,17 @@ export async function setGlobalShortcuts(input) {
   catch (err) {
     unregisterAllManaged()
     try { registerAll(previous) } catch {}
-    return { ok: false, error: err.message, config: { ...config } }
+    status = registrationStatus()
+    return { ok: false, error: err.message, config: { ...config }, status: { ...status } }
   }
 
   config = next
+  status = registrationStatus()
   try {
     await fsp.writeFile(shortcutsFile(), JSON.stringify(config, null, 2), 'utf8')
   }
   catch (err) {
     console.warn('[shortcuts] persist failed:', err.message)
   }
-  return { ok: true, config: { ...config } }
+  return { ok: true, config: { ...config }, status: { ...status } }
 }

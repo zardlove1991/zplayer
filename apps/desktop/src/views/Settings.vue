@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { NButton, NSwitch, NSlider, useMessage, NEmpty, NProgress } from 'naive-ui'
-import { NInput, NSelect, NIcon } from 'naive-ui'
+import { NInput, NSelect, NIcon, NTag } from 'naive-ui'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -51,6 +51,12 @@ const musicHistory = useMusicHistoryStore()
 const musicSearchHistory = useMusicSearchHistoryStore()
 const shortcutsStore = useGlobalShortcutsStore()
 void shortcutsStore.load()
+
+const SHORTCUT_STATUS_META: Record<string, { label: string, type: 'success' | 'error' | 'default' }> = {
+  registered: { label: '可用', type: 'success' },
+  failed: { label: '被占用或无效', type: 'error' },
+  disabled: { label: '未启用', type: 'default' },
+}
 
 // === 聚合插件（小说/漫画/视频/音乐一体化，从 WebDAV 拉取 zplayer-aggregate.js） ===
 const aggregateEnabled = ref(settingStore.aggregatePlugin.enabled)
@@ -501,7 +507,15 @@ function formatBytes(n: number): string {
           <h3 class="section-title">按键配置</h3>
           <div class="webdav-form">
             <div v-for="field in GLOBAL_SHORTCUT_FIELDS" :key="field.action" class="form-row">
-              <label class="form-label">{{ field.label }}</label>
+              <div class="form-row-head">
+                <label class="form-label">{{ field.label }}</label>
+                <n-tag
+                  size="small"
+                  :type="SHORTCUT_STATUS_META[shortcutsStore.registrationStatus[field.action]]?.type || 'default'"
+                >
+                  {{ SHORTCUT_STATUS_META[shortcutsStore.registrationStatus[field.action]]?.label || '未知' }}
+                </n-tag>
+              </div>
               <n-input
                 v-model:value="shortcutsStore.config[field.action]"
                 :disabled="!shortcutsStore.config.enabled"
@@ -1140,6 +1154,7 @@ function formatBytes(n: number): string {
 
 .webdav-form { display: flex; flex-direction: column; gap: 14px; }
 .form-row { display: flex; flex-direction: column; gap: 6px; }
+.form-row-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .form-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
 .form-actions { display: flex; gap: 12px; margin-top: 4px; }
 .sync-actions { display: flex; gap: 12px; margin-top: 12px; }

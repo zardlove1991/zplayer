@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue'
+import { reactive, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 
 export type GlobalShortcutAction =
@@ -8,6 +8,9 @@ export type GlobalShortcutAction =
   | 'volumeUp'
   | 'volumeDown'
   | 'togglePlayer'
+
+export type GlobalShortcutRegistrationState = 'registered' | 'failed' | 'disabled'
+export type GlobalShortcutRegistrationStatus = Record<GlobalShortcutAction, GlobalShortcutRegistrationState>
 
 export interface GlobalShortcutsConfig {
   enabled: boolean
@@ -38,17 +41,41 @@ export const DEFAULT_GLOBAL_SHORTCUTS: GlobalShortcutsConfig = {
   togglePlayer: 'Alt+L',
 }
 
+const DEFAULT_REGISTRATION_STATUS: GlobalShortcutRegistrationStatus = {
+  playPause: 'failed',
+  previous: 'failed',
+  next: 'failed',
+  volumeUp: 'failed',
+  volumeDown: 'failed',
+  togglePlayer: 'failed',
+}
+
 export const useGlobalShortcutsStore = defineStore('global-shortcuts-config', () => {
   const config = reactive<GlobalShortcutsConfig>({ ...DEFAULT_GLOBAL_SHORTCUTS })
+  const registrationStatus = shallowRef<GlobalShortcutRegistrationStatus>({ ...DEFAULT_REGISTRATION_STATUS })
   const loading = ref(false)
   const saving = ref(false)
+
+  function normalizeStatus(input?: Partial<GlobalShortcutRegistrationStatus>) {
+    return Object.fromEntries(
+      GLOBAL_SHORTCUT_FIELDS.map(({ action }) => [
+        action,
+        input?.[action] === 'registered' || input?.[action] === 'disabled' ? input[action] : 'failed',
+      ]),
+    ) as GlobalShortcutRegistrationStatus
+  }
 
   async function load() {
     const api = window.electronAPI
     if (!api?.invoke || loading.value) return
     loading.value = true
     try {
-      Object.assign(config, await api.invoke<GlobalShortcutsConfig>('shortcuts:get'))
+      const result = await api.invoke<{
+        config: GlobalShortcutsConfig
+        status: Partial<GlobalShortcutRegistrationStatus>
+      }>('shortcuts:get')
+      Object.assign(config, result.config)
+      registrationStatus.value = normalizeStatus(result.status)
     }
     catch (error) {
       console.warn('[shortcuts] load failed:', error)
@@ -63,12 +90,22 @@ export const useGlobalShortcutsStore = defineStore('global-shortcuts-config', ()
     if (!api?.invoke || saving.value) return false
     saving.value = true
     try {
-      const result = await api.invoke<{ ok: boolean, error?: string, config: GlobalShortcutsConfig }>(
+      const result = await api.invoke<{
+        ok: boolean
+        error?: string
+        config: GlobalShortcutsConfig
+        status?: Partial<GlobalShortcutRegistrationStatus>
+      }>(
         'shortcuts:set',
         next,
       )
-      if (!result?.ok) throw new Error(result?.error || '快捷键保存失败')
+      if (!result?.ok) {
+        if (result?.config) Object.assign(config, result.config)
+        registrationStatus.value = normalizeStatus(result?.status)
+        throw new Error(result?.error || '快捷键保存失败')
+      }
       Object.assign(config, result.config)
+      registrationStatus.value = normalizeStatus(result.status)
       return true
     }
     finally {
@@ -80,5 +117,5 @@ export const useGlobalShortcutsStore = defineStore('global-shortcuts-config', ()
     return await save({ ...DEFAULT_GLOBAL_SHORTCUTS })
   }
 
-  return { config, loading, saving, load, save, reset }
+  return { config, registrationStatus, loading, saving, load, save, reset }
 })
