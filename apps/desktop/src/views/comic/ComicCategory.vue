@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NEmpty, NSelect } from 'naive-ui'
+import { NButton, NEmpty, NInfiniteScroll, NSelect } from 'naive-ui'
 import {
   getCategoryComicAdapters,
   getComicCategories,
@@ -62,48 +62,67 @@ async function loadCategories() {
   }
 }
 
-async function load(reset = true) {
-  if (!reset && (loading.value || loadingMore.value)) return
+/** 重置加载第一页（切分类/排序/源/刷新时调用） */
+async function load() {
   const seq = ++loadSeq
-  const nextPage = reset ? 1 : page.value + 1
-  if (reset) {
-    loading.value = true
-    hasMore.value = true
+  loading.value = true
+  hasMore.value = true
+  try {
+    const list = await getComicCategoryComics(
+      { category: activeCategory.value, ordering: ordering.value },
+      1,
+      settingStore.currentSite,
+    )
+    if (seq !== loadSeq) return
+    items.value = list
+    page.value = 1
+    hasMore.value = list.length > 0
   }
-  else {
-    loadingMore.value = true
+  finally {
+    if (seq === loadSeq) loading.value = false
   }
+}
 
+// 无限滚动加载下一页（与首页/小说库一致）：resolve=加载完成可继续，reject=无更多或失败。
+// 失败不推进页码，滚动再次触发时重试同一页；reset 打断时丢弃本次结果。
+async function handleLoadMore(): Promise<void> {
+  if (!hasMore.value) return Promise.reject()
+  if (loading.value || loadingMore.value) return Promise.resolve()
+  const seq = ++loadSeq
+  const nextPage = page.value + 1
+  loadingMore.value = true
   try {
     const list = await getComicCategoryComics(
       { category: activeCategory.value, ordering: ordering.value },
       nextPage,
       settingStore.currentSite,
     )
-    if (seq !== loadSeq) return
-    items.value = reset ? list : [...items.value, ...list]
-    page.value = nextPage
-    hasMore.value = list.length > 0
+    if (seq === loadSeq) {
+      items.value = [...items.value, ...list]
+      page.value = nextPage
+      hasMore.value = list.length > 0
+    }
+    return Promise.resolve()
+  }
+  catch {
+    return Promise.reject()
   }
   finally {
-    if (seq === loadSeq) {
-      loading.value = false
-      loadingMore.value = false
-    }
+    if (seq === loadSeq) loadingMore.value = false
   }
 }
 
 function selectCategory(id: string) {
   if (id === activeCategory.value || loading.value) return
   activeCategory.value = id
-  void load(true)
+  void load()
 }
 
 function changeOrdering(value: string | number) {
   const next = value === 'updated' ? 'updated' : 'popular'
   if (next === ordering.value) return
   ordering.value = next
-  void load(true)
+  void load()
 }
 
 function changeSite(value: string | number) {
@@ -128,7 +147,7 @@ watch(() => settingStore.currentSite, async (site, previous) => {
   if (site === previous || categoryUnavailable.value) return
   items.value = []
   await loadCategories()
-  void load(true)
+  void load()
 })
 
 async function initialize() {
@@ -137,7 +156,7 @@ async function initialize() {
     return
   }
   await loadCategories()
-  await load(true)
+  await load()
 }
 
 watch(categoryAdapters, async (adapters, previous) => {
@@ -174,7 +193,7 @@ onMounted(() => {
           style="width: 128px"
           @update:value="changeOrdering"
         />
-        <n-button size="small" :loading="loading" @click="load(true)">刷新</n-button>
+        <n-button size="small" :loading="loading" @click="load">刷新</n-button>
       </div>
     </header>
 
@@ -192,46 +211,51 @@ onMounted(() => {
         >{{ category.name }}</button>
       </div>
 
-      <div v-if="loading" class="comic-grid">
-        <div v-for="i in 12" :key="'sk' + i" class="comic-skel" />
+      <div v-if="loading" class="scroll-area">
+        <div class="comic-grid">
+          <div v-for="i in 12" :key="'sk' + i" class="comic-skel" />
+        </div>
       </div>
 
       <template v-else>
-        <div v-if="items.length" class="comic-grid">
-          <div
-            v-for="item in items"
-            :key="`${item.site}:${item.bookId}`"
-            class="comic-item"
-            @click="openComic(item)"
-          >
-            <ComicCard
-              :cover-url="item.coverUrl"
-              :title="item.title"
-              :authors="item.authors"
-              :last-chapter="item.lastChapter"
-            />
-          </div>
-        </div>
-        <n-empty v-else description="该分类暂无内容" class="empty" />
+        <n-empty v-if="!items.length" description="该分类暂无内容" class="empty" />
 
-        <div v-if="items.length" class="load-more-row">
-          <n-button size="small" :loading="loadingMore" :disabled="!hasMore" @click="load(false)">
-            {{ hasMore ? '加载更多' : '没有更多了' }}
-          </n-button>
-        </div>
+        <!-- 无限滚动加载更多（与首页/小说库一致） -->
+        <n-infinite-scroll v-else class="scroll-area" :distance="300" @load="handleLoadMore">
+          <div class="comic-grid">
+            <div
+              v-for="item in items"
+              :key="`${item.site}:${item.bookId}`"
+              class="comic-item"
+              @click="openComic(item)"
+            >
+              <ComicCard
+                :cover-url="item.coverUrl"
+                :title="item.title"
+                :authors="item.authors"
+                :last-chapter="item.lastChapter"
+              />
+            </div>
+          </div>
+          <template #loading>
+            <div class="loading-more">
+              <div v-for="i in 12" :key="'lm' + i" class="comic-skel" />
+            </div>
+          </template>
+        </n-infinite-scroll>
       </template>
     </template>
   </div>
 </template>
 
 <style scoped>
-.category-page { padding: 18px 24px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.category-page { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px; }
+.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-shrink: 0; }
 .header-copy { min-width: 0; }
 .page-title { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 800; color: var(--text-primary); }
 .page-subtitle { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
 .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; flex-shrink: 0; }
 .category-pill {
   height: 30px;
   padding: 0 13px;
@@ -249,5 +273,7 @@ onMounted(() => {
 .comic-item { cursor: pointer; }
 .comic-skel { aspect-ratio: 2 / 3; border-radius: var(--radius-md); background: var(--bg-elevated); }
 .empty { padding: 56px 0; }
-.load-more-row { display: flex; justify-content: center; padding: 20px 0 4px; }
+/* n-infinite-scroll 内部自带滚动容器，只需撑满剩余高度 */
+.scroll-area { flex: 1; min-height: 0; }
+.loading-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px; padding: 14px 0 4px; }
 </style>
