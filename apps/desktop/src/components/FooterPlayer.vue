@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon, NButton, NSlider, NPopover, NSelect } from 'naive-ui'
 import {
@@ -32,6 +32,19 @@ const { rateLabel, cycleMusicRate } = useMusicRate()
 
 // P0-2: 播放队列
 const showQueue = ref(false)
+// 打开队列弹层时自动滚动到正在播放的歌曲（居中展示；无在播歌曲保持顶部）
+const queueListRef = ref<HTMLElement | null>(null)
+watch(showQueue, async (v) => {
+  if (!v) return
+  await nextTick()
+  requestAnimationFrame(() => {
+    const list = queueListRef.value
+    const active = list?.querySelector<HTMLElement>('.queue-item.active')
+    if (!list || !active) return
+    // offsetTop/clientHeight 走布局，不受弹层入场动画 transform 影响
+    list.scrollTop = Math.max(0, active.offsetTop - (list.clientHeight - active.offsetHeight) / 2)
+  })
+})
 function playFromQueue(idx: number) {
   const song = musicStore.playlist[idx]
   if (song) player.playSong(song, musicStore.playlist)
@@ -324,7 +337,7 @@ function jumpToReader() {
           </template>
           <div class="queue-panel">
             <div class="queue-header">播放队列 · {{ musicStore.playlist.length }} 首</div>
-            <div class="queue-list">
+            <div class="queue-list" ref="queueListRef">
               <div
                 v-for="(song, idx) in musicStore.playlist"
                 :key="`${song.source}:${song.id}`"
@@ -400,7 +413,8 @@ function jumpToReader() {
 /* 队列面板 */
 .queue-panel { max-height: 360px; display: flex; flex-direction: column; }
 .queue-header { font-size: 13px; font-weight: 600; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
-.queue-list { overflow-y: auto; }
+/* position: relative 让 .queue-item 的 offsetTop 相对列表本身（teleport 后 offsetParent 链不可控） */
+.queue-list { overflow-y: auto; position: relative; }
 .queue-item {
   display: flex; align-items: center; gap: 8px;
   padding: 6px 8px; border-radius: 6px; cursor: pointer;
