@@ -10,6 +10,13 @@ const DOWNLOAD_EAPI = 'https://interface3.music.163.com/eapi/song/enhance/player
 const LYRIC_API = 'https://music.163.com/weapi/song/lyric'
 const SONG_DETAIL_API = 'https://music.163.com/weapi/v1/song/detail'
 const PLAYLIST_DETAIL_API = 'https://music.163.com/weapi/v6/playlist/detail'
+/** 官方榜清单（与移动端 useMusicBrowse 的 OFFICIAL_CHARTS 保持一致；id 即 playlist id） */
+const OFFICIAL_TOPLISTS: Array<{ id: string, name: string }> = [
+  { id: '3778678', name: '热歌榜' },
+  { id: '2884035', name: '新歌榜' },
+  { id: '19723756', name: '飙升榜' },
+  { id: '2250011882', name: '说唱榜' },
+]
 const TOP_PLAYLISTS_API = 'https://music.163.com/weapi/personalized/playlist'
 const TOP_PLAYLISTS_LIMIT = 12
 const ARTIST_LIST_API = 'https://music.163.com/weapi/artist/list'
@@ -287,6 +294,35 @@ export class NeteaseAdapter implements IMusicAdapter {
     catch {
       return []
     }
+  }
+
+  /**
+   * 官方榜列表（音乐库「热门榜单」tab 用）。
+   * 端点复用 /weapi/v6/playlist/detail（n:1 只取元数据）：榜单 id 即 playlist id，
+   * 从 data.playlist 读 name/coverImgUrl/trackCount；单个榜失败过滤掉，不阻塞整组。
+   */
+  async getTopLists(): Promise<MusicPlaylist[]> {
+    const results = await Promise.all(OFFICIAL_TOPLISTS.map(async (chart) => {
+      try {
+        const { params, encSecKey } = encryptWeApi(JSON.stringify({ id: chart.id, n: 1, s: 0 }))
+        const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+        const data = await this.postRequest<any>(PLAYLIST_DETAIL_API, body, this.buildHeaders())
+        if (!data || typeof data !== 'object'
+          || (data.code !== undefined && data.code !== 200) || !data.playlist) return null
+        const pl = data.playlist
+        return {
+          id: String(pl.id || chart.id),
+          name: pl.name || chart.name,
+          cover: pl.coverImgUrl || '',
+          trackCount: pl.trackCount || 0,
+          source: 'netease',
+        }
+      }
+      catch {
+        return null
+      }
+    }))
+    return results.filter((p): p is MusicPlaylist => p !== null)
   }
 
   /**
