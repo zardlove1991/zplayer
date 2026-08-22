@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+/* ============================================
+ * ZPlayer TV — 桌面端视觉的 10-foot 适配
+ * 基于 apps/desktop/src/style.css 裁剪：
+ *   - 去掉 Google Fonts @import（TV 国内/离线网络，回落系统字体栈）
+ *   - 去掉壁纸模式变量（TV 无壁纸）
+ *   - 新增 .tv-focused 焦点环（遥控器导航）与整体缩放（10-foot 观看距离）
+ * ============================================ */
+
+:root {
+  /* === 深色基底（带暖调的深蓝黑，非纯黑） === */
+  --bg-base: #0c0e12;
+  --bg-surface: #14171c;
+  --bg-elevated: #1b1f26;
+  --bg-hover: #22272f;
+  --bg-active: #2a3038;
+
+  /* === 文字 === */
+  --text-primary: #f0f2f5;
+  --text-secondary: #9aa3b2;
+  --text-muted: #5e6773;
+  --text-disabled: #3a414b;
+
+  /* === 边框 === */
+  --border: rgba(255, 255, 255, 0.06);
+  --border-hover: rgba(255, 255, 255, 0.12);
+  --border-active: rgba(255, 255, 255, 0.18);
+
+  /* === 动态主题色（默认 green，由 useThemeColor 按所选颜色注入） === */
+  --accent: #10b981;
+  --accent-hover: color-mix(in oklab, #10b981 92%, white);
+  --accent-pressed: color-mix(in oklab, #10b981 88%, black);
+  --accent-glow: color-mix(in oklab, #10b981 35%, transparent);
+  --accent-bg: color-mix(in oklab, #10b981 12%, transparent);
+
+  /* === 语义色 === */
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --success: #22c55e;
+
+  /* === 字体（系统栈，无外部字体加载） === */
+  --font-display: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-body: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+
+  /* === 阴影 === */
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
+  --shadow-md: 0 4px 16px rgba(0,0,0,0.4);
+  --shadow-lg: 0 8px 32px rgba(0,0,0,0.5);
+  --shadow-glow: 0 0 24px var(--accent-glow);
+
+  /* === 圆角 === */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+}
+
+/* 浅色模式：html[data-theme="light"] 时覆盖整套变量（沿用 desktop） */
+html[data-theme="light"] {
+  --bg-base: #f5f6f8;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #eef1f5;
+  --bg-active: #e3e7ed;
+  --text-primary: #1a1d23;
+  --text-secondary: #57606f;
+  --text-muted: #8a93a2;
+  --text-disabled: #b8bfc9;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-hover: rgba(15, 23, 42, 0.14);
+  --border-active: rgba(15, 23, 42, 0.2);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 8px 32px rgba(15, 23, 42, 0.14);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  overflow: hidden;
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  /* 10-foot UI：整体放大 15%，桌面端 13px 基准在 3 米观看距离过小。
+     zoom 同步缩放布局与坐标（getBoundingClientRect 返回缩放后值，空间导航仍正确）。 */
+  zoom: 1.15;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+#app {
+  width: 100%;
+  height: 100vh;
+  position: relative;
+}
+
+/* === 滚动条（隐藏更彻底：TV 无鼠标，滚动由焦点驱动 scrollIntoView） === */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 9999px; }
+
+/* ============================================
+ * TV 焦点导航（useTvFocus）：
+ * - [data-tv-focus] 标记可聚焦元素
+ * - .tv-focused 是当前焦点（方向键几何最近邻移动）
+ * - hover 视觉全部换成 .tv-focused 态
+ * ============================================ */
+[data-tv-focus] {
+  outline: none;
+}
+.tv-focused {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--accent-glow), var(--shadow-lg) !important;
+  border-radius: var(--radius-md);
+  z-index: 30;
+  cursor: pointer;
+}
+/* Naive UI 组件根元素聚焦时同样生效（v-tv-focus 属性透传到组件根 DOM） */
+.n-button.tv-focused,
+.n-switch.tv-focused {
+  outline-offset: 1px;
+}
+/* 隐藏鼠标光标（真机态遥控器操作；浏览器 dev 按需 F12 注入 cursor 恢复） */
+@media (pointer: coarse) {
+  body { cursor: none; }
+}

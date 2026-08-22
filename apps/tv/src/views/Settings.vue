@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { ref, computed, watch } from 'vue'
+import { NButton, NSwitch } from 'naive-ui'
+import { useSettingStore, themeColorOptions, themeModeOptions } from '@zplayer/shared/video'
+import type { ThemeMode } from '@zplayer/shared/video'
+import { usePlayerStore } from '@zplayer/shared/video'
+import { useRoute } from 'vue-router'
+import { useThemeColor } from '../composables/useThemeColor'
+import PageHeader from '../components/PageHeader.vue'
+import TvTabs from '../components/TvTabs.vue'
+import SourcesView from './Sources.vue'
+
+// TV 精简版设置页（desktop Settings.vue 1224 行的裁剪）：
+// 只保留 源管理 / 播放设置 / 外观主题 三个 section。
+// 砍掉：快捷键、壁纸、WebDAV 同步、配置二维码、TMDB、数据管理、音乐、小说、缓存、AI、关于。
+defineOptions({ name: 'Settings' })
+
+useThemeColor()
+
+const route = useRoute()
+const settingStore = useSettingStore()
+const playerStore = usePlayerStore()
+
+const SECTIONS = ['sources', 'playback', 'appearance'] as const
+type Section = (typeof SECTIONS)[number]
+
+function resolveSection(value: unknown): Section {
+  return typeof value === 'string' && (SECTIONS as readonly string[]).includes(value) ? value as Section : 'sources'
+}
+
+const activeSection = ref<Section>(resolveSection(route.query.section))
+watch(() => route.query.section, s => {
+  if (s) activeSection.value = resolveSection(s)
+})
+
+const sectionTabs = computed(() => [
+  { key: 'sources', label: '源管理' },
+  { key: 'playback', label: '播放设置' },
+  { key: 'appearance', label: '外观' },
+])
+
+const themeOptions = computed(() => themeColorOptions)
+const current = computed(() => settingStore.themeColorValue)
+function setTheme(value: string) { settingStore.setThemeColor(value) }
+
+const themeMode = computed(() => settingStore.themeMode)
+function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
+</script>
+
+<template>
+  <div class="settings-page">
+    <PageHeader kicker="系统" title="设置" description="源管理 · 播放 · 外观">
+    </PageHeader>
+
+    <div class="page-toolbar">
+      <TvTabs :tabs="sectionTabs" v-model="activeSection" />
+    </div>
+
+    <!-- ============ 源管理 ============ -->
+    <div v-if="activeSection === 'sources'" class="settings-panel">
+      <SourcesView embedded />
+    </div>
+
+    <!-- ============ 播放设置 ============ -->
+    <div v-else-if="activeSection === 'playback'" class="settings-panel">
+      <h2 class="panel-title font-display">播放设置</h2>
+
+      <section class="setting-section">
+        <h3 class="section-title">播放行为</h3>
+        <div class="set-row">
+          <span class="set-text">自动播放下一集</span>
+          <n-switch v-model:value="playerStore.autoPlayNext" v-tv-focus />
+        </div>
+        <div class="set-row">
+          <span class="set-text">自动跳过片头片尾</span>
+          <n-switch v-model:value="playerStore.autoSkipIntroOutro" v-tv-focus />
+        </div>
+      </section>
+
+      <section class="setting-section">
+        <h3 class="section-title">跳过时长（秒）</h3>
+        <div class="rate-row">
+          <n-button
+            v-for="sec in [60, 75, 80, 85, 90, 100, 120]"
+            :key="sec"
+            size="small"
+            v-tv-focus
+            :type="playerStore.skipHeadSeconds === sec ? 'primary' : 'default'"
+            @click="playerStore.skipHeadSeconds = sec"
+          >片头 {{ sec }}s</n-button>
+        </div>
+        <div class="rate-row">
+          <n-button
+            v-for="sec in [60, 90, 100, 110, 120, 150, 180]"
+            :key="sec"
+            size="small"
+            v-tv-focus
+            :type="playerStore.skipEndSeconds === sec ? 'primary' : 'default'"
+            @click="playerStore.skipEndSeconds = sec"
+          >片尾 {{ sec }}s</n-button>
+        </div>
+        <div class="set-hint">跳过时长为 0 时不跳过。播放器内可用 ←/→ 手动快退快进 10 秒。</div>
+      </section>
+
+      <section class="setting-section">
+        <h3 class="section-title">默认播放速率</h3>
+        <div class="rate-row">
+          <n-button
+            v-for="rate in [0.75, 1, 1.25, 1.5, 2]"
+            :key="rate"
+            size="small"
+            v-tv-focus
+            :type="playerStore.defaultPlaybackRate === rate ? 'primary' : 'default'"
+            @click="playerStore.defaultPlaybackRate = rate"
+          >{{ rate }}x</n-button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ 外观主题 ============ -->
+    <div v-else-if="activeSection === 'appearance'" class="settings-panel">
+      <h2 class="panel-title font-display">外观主题</h2>
+
+      <section class="setting-section">
+        <h3 class="section-title">主题色</h3>
+        <div class="swatch-row">
+          <div
+            v-for="opt in themeOptions"
+            :key="opt.value"
+            class="swatch"
+            v-tv-focus
+            :class="{ active: current === opt.value }"
+            :style="{ background: opt.primary }"
+            :title="opt.name"
+            @click="setTheme(opt.value)"
+          ></div>
+        </div>
+        <div class="set-hint">当前：{{ themeOptions.find(c => c.value === current)?.name }}</div>
+      </section>
+
+      <section class="setting-section">
+        <h3 class="section-title">显示模式</h3>
+        <div class="rate-row">
+          <n-button
+            v-for="opt in themeModeOptions"
+            :key="opt.value"
+            size="small"
+            v-tv-focus
+            :type="themeMode === opt.value ? 'primary' : 'default'"
+            @click="setThemeMode(opt.value)"
+          >{{ opt.name }}</n-button>
+        </div>
+        <div class="set-hint">「跟随系统」将根据设备的深浅色自动切换</div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.settings-page { padding: 24px 28px 32px; }
+
+.page-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 4px 0 14px;
+  background: var(--bg-base);
+}
+
+.settings-panel {
+  max-width: 760px;
+  animation: fadeIn 0.25s;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.panel-title { font-size: 16px; font-weight: 700; margin: 0 0 14px; }
+
+.setting-section {
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin-bottom: 14px;
+}
+.section-title { font-size: 13px; font-weight: 600; margin: 0 0 12px; color: var(--text-secondary); }
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+.set-text { font-size: 13px; color: var(--text-primary); }
+
+.set-hint {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.rate-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+
+.swatch-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.swatch:hover, .swatch.tv-focused { transform: scale(1.15); }
+.swatch.active {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 3px var(--bg-surface), 0 0 12px var(--accent-glow);
+}
+</style>

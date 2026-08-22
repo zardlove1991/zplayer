@@ -1,0 +1,1084 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, watch, nextTick, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton } from 'naive-ui'
+import { Home, ArrowBackOutline } from '@vicons/ionicons5'
+import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
+import { useSiteStore } from '@zplayer/shared/video'
+import { useFavoriteStore } from '@zplayer/shared/video'
+import { useHistoryStore } from '@zplayer/shared/video'
+import { proxyResourceUrl } from '@/api/http'
+import type { CmsVideoDetail } from '@zplayer/shared/video'
+import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
+
+const route = useRoute()
+const router = useRouter()
+const { getVideoDetail, search } = useFilm()
+const siteStore = useSiteStore()
+const favoriteStore = useFavoriteStore()
+const historyStore = useHistoryStore()
+
+const loading = ref(true)
+const detail = ref<CmsVideoDetail | null>(null)
+const error = ref('')
+const activeFlagIndex = ref(0)
+const descExpanded = ref(false)
+const scrollIntoEp = ref('')
+
+const videoId = computed(() => route.params.id as string)
+
+// 当前线路的集数
+const episodes = computed(() => {
+  if (!detail.value) return []
+  const urls = detail.value.playUrls[activeFlagIndex.value] || []
+  return urls.map((raw, i) => {
+    const parts = raw.split('$')
+    return { index: i, name: parts.length > 1 ? parts[0] : `第${i + 1}集`, url: parts.length > 1 ? parts[1] : raw }
+  })
+})
+
+// 历史进度集数
+const historyEpIndex = computed(() => {
+  if (!detail.value) return -1
+  const flag = detail.value.playFlags[activeFlagIndex.value]
+  const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId && h.playFlag === flag)
+  return hist?.episodeIndex ?? -1
+})
+
+const ctaLabel = computed(() => {
+  if (historyEpIndex.value < 0 || historyEpIndex.value >= episodes.value.length) return '立即播放'
+  const ep = episodes.value[historyEpIndex.value]
+  return `继续播放 ${ep.name || `第${ep.index + 1}集`}`
+})
+
+// 收藏状态
+const isFav = computed(() => detail.value ? favoriteStore.isFavorite(detail.value.id, siteStore.currentSiteId) : false)
+
+const shortDesc = computed(() => {
+  const d = detail.value?.desc || ''
+  if (!d || descExpanded.value) return d
+  return d.length > 80 ? d.slice(0, 80) + '...' : d
+})
+
+const scoreText = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  if (d.doubanScore) return `豆瓣 ${d.doubanScore}`
+  if (d.score) return `评分 ${d.score}`
+  return ''
+})
+
+const actorList = computed(() => splitCreditNames(detail.value?.actor || ''))
+
+// ---- TMDB 详情增强（Key 留空时静默降级，不影响主流程） ----
+const settingStore = useSettingStore()
+const {
+  cast: tmdbCast,
+  vote: tmdbVote,
+  state: tmdbState,
+  errorMsg: tmdbError,
+  refresh: tmdbRefresh,
+  loadWorks,
+} = useTmdbEnrich(() => detail.value)
+const selectedTmdbActor = ref<TmdbCastMember | null>(null)
+const selectedTmdbWorks = computed(() => selectedTmdbActor.value?.works)
+const tmdbScoreText = computed(() => (tmdbVote.value ? `TMDB ${tmdbVote.value.toFixed(1)}` : ''))
+function openTmdbActor(actor: TmdbCastMember) {
+  if (selectedTmdbActor.value?.id === actor.id) {
+    selectedTmdbActor.value = null
+    return
+  }
+  selectedTmdbActor.value = actor
+  loadWorks(actor)
+}
+
+
+async function openWork(w: TmdbCreditItem) {
+  let hit: { id: string; name: string } | null = null
+  try {
+    const res = await search(w.title, 1)
+    hit = matchLocalVideoByTitle(w.title, w.year, res?.list || [])
+  }
+  catch {
+    hit = null
+  }
+  if (hit) {
+    router.push({ path: `/detail/${encodeURIComponent(hit.id)}` })
+  }
+  else {
+    searchActor(w.title)
+  }
+}
+
+function searchActor(name: string) {
+  router.push({ path: '/search', query: { q: name } })
+}
+
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push('/')
+}
+
+// 鼠标滚轮横向滚动 TMDB 演员列表（参考首页分类栏）
+const tmdbCastScrollRef = ref<HTMLElement | null>(null)
+let castWheelBound = false
+
+function onCastWheel(e: WheelEvent) {
+  if (e.ctrlKey || e.metaKey) return
+  const el = tmdbCastScrollRef.value
+  if (!el) return
+  const maxLeft = el.scrollWidth - el.clientWidth
+  if (maxLeft <= 0) return
+  e.preventDefault()
+  const delta = e.deltaY || e.deltaX
+  if (!delta) return
+  const nextLeft = Math.min(Math.max(el.scrollLeft + delta, 0), maxLeft)
+  if (nextLeft !== el.scrollLeft) el.scrollLeft = nextLeft
+}
+
+function bindCastWheel() {
+  const el = tmdbCastScrollRef.value
+  if (!el || castWheelBound) return
+  el.addEventListener('wheel', onCastWheel, { passive: false })
+  castWheelBound = true
+}
+
+function unbindCastWheel() {
+  const el = tmdbCastScrollRef.value
+  if (el && castWheelBound) {
+    el.removeEventListener('wheel', onCastWheel)
+    castWheelBound = false
+  }
+}
+
+async function loadDetail() {
+  loading.value = true
+  error.value = ''
+  try {
+    const id = videoId.value
+    if (!id || !siteStore.currentSite) { error.value = '缺少参数或源'; return }
+    detail.value = await getVideoDetail(id)
+    if (detail.value) {
+      // 自动定位到历史线路
+      const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId)
+      if (hist) {
+        const flagIdx = detail.value.playFlags.indexOf(hist.playFlag)
+        if (flagIdx !== -1) activeFlagIndex.value = flagIdx
+      }
+    }
+    tmdbRefresh()
+  } catch (e: any) {
+    error.value = e.message || '加载失败'
+  } finally {
+    loading.value = false
+    if (historyEpIndex.value >= 0) {
+      setTimeout(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` }, 150)
+    }
+  }
+}
+
+// 切换线路时滚动到历史集
+// TMDB cast 渲染后绑定滚轮横向滚动（异步加载）
+watch(tmdbCast, () => nextTick(bindCastWheel), { flush: 'post' })
+
+watch(activeFlagIndex, () => {
+  scrollIntoEp.value = ''
+  if (historyEpIndex.value >= 0) {
+    nextTick(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` })
+  }
+})
+
+function goPlay(episodeIndex: number) {
+  if (!detail.value) return
+  const flag = detail.value.playFlags[activeFlagIndex.value] || ''
+  const urls = JSON.stringify(detail.value.playUrls[activeFlagIndex.value] || [])
+  router.push({
+    path: '/player',
+    query: {
+      id: detail.value.id,
+      name: encodeURIComponent(detail.value.name),
+      pic: encodeURIComponent(detail.value.pic || ''),
+      flag: encodeURIComponent(flag),
+      index: String(episodeIndex),
+      urls: encodeURIComponent(urls),
+    },
+  })
+}
+
+function playCta() {
+  if (historyEpIndex.value >= 0 && historyEpIndex.value < episodes.value.length) {
+    goPlay(historyEpIndex.value)
+  } else {
+    goPlay(0)
+  }
+}
+
+function toggleFavorite() {
+  if (!detail.value) return
+  favoriteStore.toggleFavorite({
+    id: detail.value.id,
+    name: detail.value.name,
+    pic: detail.value.pic,
+    type: detail.value.type,
+    siteId: siteStore.currentSiteId,
+    addedAt: Date.now(),
+  })
+}
+
+// ---- 豆瓣短评（CMS 未带 doubanId 或请求失败时静默隐藏，不影响主流程） ----
+const doubanCommentsId = computed(() => detail.value?.doubanId || '')
+// ---- 演员 / 短评 tab ----
+const detailTab = ref<'cast' | 'douban'>('cast')
+const hasDoubanId = computed(() => Boolean(doubanCommentsId.value))
+const hasCast = computed(() => tmdbCast.value.length > 0)
+const detailTabItems = [
+  { key: 'cast', label: '演员' },
+  { key: 'douban', label: '短评' },
+] as const
+// 用户手动切过 tab 后不再自动纠正，避免 TMDB 异步加载完成时抢回选中项
+let userSwitchedTab = false
+watch([hasCast, hasDoubanId], ([hasC, hasD]) => {
+  if (userSwitchedTab) return
+  // 有演员时默认停在演员 tab；没有演员但有豆瓣短评时切到短评
+  if (hasC) detailTab.value = 'cast'
+  else if (hasD) detailTab.value = 'douban'
+}, { immediate: true })
+
+function switchDetailTab(key: 'cast' | 'douban') {
+  userSwitchedTab = true
+  detailTab.value = key
+}
+const doubanComments = ref<DoubanComment[]>([])
+const doubanCommentsTotal = ref(0)
+const doubanCommentsLoading = ref(false)
+const doubanCommentsError = ref('')
+const doubanCommentsDone = ref(false)
+/** 下一页 start：用 raw start+count 而非已加载条数，避免空评论被过滤后翻页错位/重复 */
+const doubanCommentsNextStart = ref(0)
+/** 请求序号：详情切换后丢弃过期响应，避免旧评论覆盖新详情 */
+let doubanCommentsSeq = 0
+
+async function loadDoubanComments() {
+  const id = doubanCommentsId.value
+  if (!id || doubanCommentsLoading.value) return
+  const seq = ++doubanCommentsSeq
+  doubanCommentsLoading.value = true
+  doubanCommentsError.value = ''
+  try {
+    const res = await doubanGetComments(id, doubanCommentsNextStart.value, 20)
+    if (seq !== doubanCommentsSeq) return // 已切换详情，丢弃过期响应
+    if (!res) throw new Error('豆瓣短评接口返回异常')
+    doubanComments.value = [...doubanComments.value, ...res.comments]
+    doubanCommentsTotal.value = res.total
+    doubanCommentsNextStart.value = res.start + res.count
+    if (!res.hasMore || !res.comments.length) doubanCommentsDone.value = true
+  }
+  catch (e: any) {
+    if (seq !== doubanCommentsSeq) return
+    doubanCommentsError.value = e?.message || '豆瓣短评加载失败'
+  }
+  finally {
+    if (seq === doubanCommentsSeq) doubanCommentsLoading.value = false
+  }
+}
+
+function startDoubanComments() {
+  doubanCommentsDone.value = false
+  doubanCommentsError.value = ''
+  loadDoubanComments()
+}
+
+function markDoubanAvatarBroken(c: DoubanComment) {
+  c.user.avatar = ''
+}
+
+watch(doubanCommentsId, () => {
+  doubanCommentsSeq++
+  doubanCommentsDone.value = false
+  doubanCommentsLoading.value = false
+  doubanComments.value = []
+  doubanCommentsTotal.value = 0
+  doubanCommentsError.value = ''
+  doubanCommentsNextStart.value = 0
+  // 详情加载后自动拉取短评（与 TMDB 演员一致，无需手动点击）
+  if (doubanCommentsId.value) startDoubanComments()
+})
+onMounted(() => {
+  loadDetail()
+  nextTick(bindCastWheel)
+})
+onBeforeUnmount(unbindCastWheel)
+</script>
+
+<template>
+  <div class="detail">
+    <!-- 详情骨架屏：与真实布局同构，避免加载转圈 -->
+    <div v-if="loading" class="detail-skeleton" role="status" aria-label="正在加载详情">
+      <div class="sk-breadcrumb">
+        <n-skeleton animated :sharp="false" class="sk-crumb" />
+        <n-skeleton animated :sharp="false" class="sk-crumb sk-crumb--long" />
+      </div>
+
+      <div class="sk-hero">
+        <n-skeleton animated :sharp="false" class="sk-poster" />
+        <div class="sk-hero-meta">
+          <div class="sk-title-row">
+            <n-skeleton animated :sharp="false" class="sk-title" />
+            <n-skeleton animated :sharp="false" circle class="sk-fav" />
+          </div>
+          <div class="sk-pills">
+            <n-skeleton v-for="i in 3" :key="i" animated :sharp="false" class="sk-pill" />
+          </div>
+        </div>
+      </div>
+
+      <n-skeleton animated :sharp="false" class="sk-cta" />
+
+      <div class="sk-desc">
+        <n-skeleton animated text :repeat="3" />
+      </div>
+
+      <div class="sk-credits">
+        <n-skeleton animated text :repeat="2" />
+      </div>
+
+      <div class="sk-flags">
+        <n-skeleton v-for="i in 3" :key="i" animated :sharp="false" class="sk-flag" />
+      </div>
+
+      <div class="sk-eps-head">
+        <n-skeleton animated :sharp="false" class="sk-eps-title" />
+        <n-skeleton animated :sharp="false" class="sk-eps-count" />
+      </div>
+      <div class="sk-eps">
+        <n-skeleton v-for="i in 12" :key="i" animated :sharp="false" class="sk-ep" />
+      </div>
+    </div>
+
+    <n-empty v-else-if="error || !detail" :description="error || '无数据'" class="mt-24" />
+
+    <div v-else class="detail-content">
+      <!-- 返回上一级 + 面包屑 -->
+      <div class="detail-topbar">
+        <button class="nav-back" v-tv-focus @click="goBack" title="返回上一级">
+          <n-icon :component="ArrowBackOutline" size="20" />
+        </button>
+        <n-breadcrumb class="breadcrumb">
+        <n-breadcrumb-item @click="router.push('/')">
+          <n-icon :component="Home" /> 首页
+        </n-breadcrumb-item>
+        <n-breadcrumb-item>{{ detail.name }}</n-breadcrumb-item>
+        </n-breadcrumb>
+      </div>
+
+      <!-- Hero -->
+      <div class="hero">
+        <div class="hero-body">
+          <div class="poster" :style="detail.pic ? { backgroundImage: `url(${proxyResourceUrl(detail.pic)})` } : {}">
+            <div v-if="!detail.pic" class="poster-empty">🎬</div>
+          </div>
+          <div class="hero-meta">
+            <div class="title-row">
+              <h1 class="detail-title font-display">{{ detail.name }}</h1>
+              <button class="fav-btn" :class="{ 'is-fav': isFav }" v-tv-focus @click="toggleFavorite" :title="isFav ? '取消收藏' : '收藏'">
+                <span v-if="isFav">★</span>
+                <span v-else>☆</span>
+              </button>
+            </div>
+            <div v-if="scoreText || tmdbScoreText" class="score-row">
+              <template v-if="scoreText">
+              <span class="score-star">★</span>
+              <span class="score-text">{{ scoreText }}</span>
+              </template>
+              <span v-if="tmdbScoreText" class="tmdb-score">{{ tmdbScoreText }}</span>
+            </div>
+            <div class="meta-pills">
+              <span v-if="detail.type" class="pill">{{ detail.type }}</span>
+              <span v-if="detail.year" class="pill">{{ detail.year }}</span>
+              <span v-if="detail.area" class="pill">{{ detail.area }}</span>
+              <span v-if="detail.last" class="pill dim">{{ detail.last }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Play CTA -->
+      <div v-if="episodes.length" class="cta-bar">
+        <button class="play-cta" v-tv-focus @click="playCta">
+          <svg width="20" height="20" viewBox="0 0 20 20"><path d="M6 4l10 6-10 6V4z" fill="currentColor"/></svg>
+          <span class="cta-text">{{ ctaLabel }}</span>
+          <span class="cta-sub">共 {{ episodes.length }} 集</span>
+        </button>
+      </div>
+
+      <!-- Content -->
+      <div class="content">
+        <!-- Description -->
+        <div v-if="detail.desc" class="section">
+          <p class="desc">{{ shortDesc }}</p>
+          <button v-if="detail.desc.length > 80" class="desc-toggle" v-tv-focus @click="descExpanded = !descExpanded">
+            {{ descExpanded ? '收起' : '展开' }}
+          </button>
+        </div>
+
+        <!-- Credits -->
+        <div v-if="detail.director || detail.actor" class="credits">
+          <div v-if="detail.director" class="credit-row">
+            <span class="credit-label">导演</span>
+            <span class="credit-value">{{ detail.director }}</span>
+          </div>
+          <div v-if="detail.actor" class="credit-row">
+            <span class="credit-label">演员</span>
+            <div class="actor-chips">
+              <button
+                v-for="actor in actorList"
+                :key="actor"
+                class="actor-chip"
+                v-tv-focus
+                @click="searchActor(actor)"
+              >{{ actor }}</button>
+            </div>
+          </div>
+        </div>
+
+
+        <!-- Flags (线路切换) -->
+        <div v-if="detail.playFlags.length > 1" class="flag-row">
+          <div class="flag-scroll">
+            <button
+              v-for="(flag, i) in detail.playFlags"
+              :key="i"
+              class="flag"
+              v-tv-focus
+              :class="{ active: i === activeFlagIndex }"
+              @click="activeFlagIndex = i"
+            >
+              {{ flag }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Episodes -->
+        <div class="eps">
+          <div class="eps-header">
+            <span class="eps-title font-display">选集</span>
+            <div class="eps-actions">
+              <span class="eps-count">{{ episodes.length }} 集</span>
+            </div>
+          </div>
+          <div class="eps-grid">
+            <div
+              v-for="ep in episodes"
+              :key="ep.index"
+              :id="`ep-${ep.index}`"
+              class="ep"
+              v-tv-focus
+              :class="{ history: ep.index === historyEpIndex }"
+              @click="goPlay(ep.index)"
+            >
+              <span class="ep-name">{{ ep.name }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 演员 / 短评 tab -->
+        <nav class="detail-tabs">
+          <button
+            v-for="t in detailTabItems"
+            :key="t.key"
+            class="detail-tab"
+            v-tv-focus
+            :class="{ active: detailTab === t.key }"
+            @click="switchDetailTab(t.key)"
+          >{{ t.label }}</button>
+        </nav>
+        <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
+        <div v-show="detailTab === 'cast'" class="tmdb-cast">
+          <h3 class="tmdb-cast-title font-display">演员照片 · TMDB</h3>
+          <div v-if="tmdbState === 'loading'" class="tmdb-cast-empty">加载中…</div>
+          <div v-else-if="tmdbState === 'error' && tmdbError" class="tmdb-cast-empty">{{ tmdbError }}</div>
+          <div v-else-if="!tmdbCast.length" class="tmdb-cast-empty">暂无演员信息</div>
+          <div v-else ref="tmdbCastScrollRef" class="tmdb-cast-scroll">
+            <button
+              v-for="a in tmdbCast"
+              :key="a.id"
+              class="tmdb-cast-item"
+              v-tv-focus
+              :class="{ active: selectedTmdbActor?.id === a.id }"
+              @click="openTmdbActor(a)"
+            >
+              <img v-if="a.photoUrl" class="tmdb-cast-photo" :src="a.photoUrl" alt="" />
+              <span v-else class="tmdb-cast-photo tmdb-cast-photo-empty">🎭</span>
+              <span class="tmdb-cast-name">{{ a.name }}</span>
+              <span v-if="a.character" class="tmdb-cast-char">{{ a.character }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- TMDB 演员作品（点击演员卡片内联展开，不弹窗） -->
+        <div v-if="selectedTmdbActor" v-show="detailTab === 'cast'" class="tmdb-works-panel">
+          <div class="tmdb-works-panel-head">
+            <span class="tmdb-works-panel-name">{{ selectedTmdbActor.name }} 的作品</span>
+            <button class="tmdb-works-panel-close" v-tv-focus @click="selectedTmdbActor = null">收起</button>
+          </div>
+          <div v-if="!selectedTmdbWorks" class="tmdb-works-empty">加载中…</div>
+          <div v-else-if="!selectedTmdbWorks.length" class="tmdb-works-empty">暂无作品</div>
+          <div v-else class="tmdb-works-grid">
+            <button
+              v-for="w in selectedTmdbWorks"
+              :key="w.mediaType + '-' + w.id"
+              class="tmdb-work-card"
+              v-tv-focus
+              @click="openWork(w)"
+            >
+              <span class="tmdb-work-poster">
+                <img v-if="w.posterUrl" class="tmdb-work-poster-img" :src="w.posterUrl" alt="" loading="lazy" />
+                <span v-else class="tmdb-work-poster-empty">🎬</span>
+              </span>
+              <span class="tmdb-work-title">{{ w.title }}</span>
+              <span class="tmdb-work-meta">
+                <span v-if="w.year" class="tmdb-work-year">{{ w.year }}</span>
+                <span v-if="w.character" class="tmdb-work-char">{{ w.character }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
+        <div v-show="detailTab === 'douban'" class="douban-comments">
+          <h3 class="douban-comments-title font-display">豆瓣短评</h3>
+          <div v-if="!doubanCommentsId" class="douban-comments-empty">暂无短评</div>
+          <template v-else>
+
+          <div v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</div>
+
+          <div v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
+            <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
+            <button class="douban-load-btn" v-tv-focus @click="startDoubanComments">重试</button>
+          </div>
+
+          <template v-else>
+            <div v-if="doubanCommentsTotal" class="douban-comments-total">
+              {{ doubanCommentsTotal > doubanComments.length ? `共 ${doubanCommentsTotal} 条短评` : `已加载 ${doubanComments.length} 条短评` }}
+            </div>
+            <div class="douban-comments-list">
+              <div v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
+                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="proxyResourceUrl(c.user.avatar)" alt="" loading="lazy" @error="markDoubanAvatarBroken(c)" />
+                <span v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</span>
+                <div class="douban-comment-main">
+                  <div class="douban-comment-head">
+                    <span class="douban-comment-name">{{ c.user.name || '豆瓣用户' }}</span>
+                    <span v-if="c.rating" class="douban-comment-stars">
+                      <span class="douban-comment-stars-on">{{ '★'.repeat(c.rating) }}</span><span class="douban-comment-stars-off">{{ '★'.repeat(5 - c.rating) }}</span>
+                    </span>
+                    <span v-if="c.ipLocation" class="douban-comment-ip">{{ c.ipLocation }}</span>
+                  </div>
+                  <p class="douban-comment-content">{{ c.content }}</p>
+                  <div class="douban-comment-foot">
+                    <span v-if="c.createTime" class="douban-comment-time">{{ c.createTime }}</span>
+                    <span v-if="c.votes" class="douban-comment-votes">👍 {{ c.votes }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="doubanCommentsDone && !doubanComments.length" class="douban-comments-empty">暂无短评</div>
+            <div v-if="doubanCommentsError" class="douban-comments-error">
+              <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
+            </div>
+            <div v-if="!doubanCommentsDone" class="douban-comments-more">
+              <button class="douban-load-btn" v-tv-focus :disabled="doubanCommentsLoading" @click="loadDoubanComments">
+                {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
+              </button>
+            </div>
+          </template>
+          </template>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.detail { padding: 24px; }
+.mt-24 { margin-top: 96px; }
+.detail-content { max-width: 1000px; margin: 0 auto; }
+
+/* 详情骨架屏 */
+.detail-skeleton {
+  max-width: 1000px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.detail-skeleton :deep(.n-skeleton) {
+  background: rgba(255, 255, 255, 0.06);
+}
+.sk-breadcrumb { display: flex; align-items: center; gap: 10px; }
+.sk-crumb { width: 64px; height: 18px; border-radius: 6px; }
+.sk-crumb--long { width: 150px; }
+.sk-hero { display: flex; gap: 20px; align-items: flex-end; }
+.sk-poster {
+  width: 160px;
+  height: 224px;
+  border-radius: var(--radius-lg);
+  flex-shrink: 0;
+}
+.sk-hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+.sk-title-row { display: flex; align-items: center; gap: 12px; }
+.sk-title { width: min(55%, 320px); height: 28px; border-radius: 8px; }
+.sk-fav { width: 36px; height: 36px; flex-shrink: 0; }
+.sk-pills { display: flex; gap: 8px; }
+.sk-pill { width: 56px; height: 22px; border-radius: 999px; }
+.sk-cta { width: 100%; height: 54px; border-radius: var(--radius-md); }
+.sk-desc { display: flex; flex-direction: column; gap: 8px; }
+.sk-credits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.sk-flags { display: flex; gap: 8px; }
+.sk-flag { width: 80px; height: 32px; border-radius: 999px; }
+.sk-eps-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.sk-eps-title { width: 80px; height: 20px; border-radius: 6px; }
+.sk-eps-count { width: 48px; height: 14px; border-radius: 5px; }
+.sk-eps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.sk-ep { height: 38px; border-radius: var(--radius-sm); }
+
+/* 面包屑 */
+.detail-topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.detail-topbar .breadcrumb { margin-bottom: 0; }
+.nav-back {
+  width: 36px; height: 36px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
+}
+.nav-back:hover, .nav-back.tv-focused { color: var(--text-primary); border-color: var(--border-hover); }
+.breadcrumb { margin-bottom: 16px; }
+.breadcrumb :deep(.n-breadcrumb-item__link) { cursor: pointer; }
+
+/* Hero */
+.hero { margin-bottom: 16px; }
+.hero-body { display: flex; gap: 20px; align-items: flex-end; }
+.poster {
+  width: 160px;
+  height: 224px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-elevated);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.poster-empty { font-size: 36px; opacity: 0.15; }
+.hero-meta { flex: 1; display: flex; flex-direction: column; gap: 12px; padding-bottom: 4px; }
+.title-row { display: flex; align-items: center; gap: 12px; }
+.detail-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0; letter-spacing: -0.02em; line-height: 1.2; flex: 1; }
+.fav-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 18px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.fav-btn:hover, .fav-btn.tv-focused { border-color: var(--accent); color: var(--accent); }
+.fav-btn.is-fav {
+  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 2px 10px var(--accent-glow);
+}
+
+.meta-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.score-row { display: flex; align-items: center; gap: 6px; }
+.score-star { color: #f7a93b; font-size: 16px; line-height: 1; }
+.score-text { color: #f7a93b; font-size: 15px; font-weight: 700; line-height: 1; }
+.pill {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  background: var(--accent-bg);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.pill.dim { color: var(--text-secondary); background: var(--bg-elevated); border-color: var(--border); }
+
+/* CTA */
+.cta-bar { margin-bottom: 20px; }
+.play-cta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px 24px;
+  border-radius: var(--radius-md);
+  border: none;
+  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
+  box-shadow: 0 4px 16px var(--accent-glow);
+}
+.play-cta:hover, .play-cta.tv-focused { transform: scale(0.99); box-shadow: 0 6px 20px var(--accent-glow); }
+.play-cta:active { transform: scale(0.97); }
+.cta-text { font-size: 16px; font-weight: 700; }
+.cta-sub { font-size: 12px; opacity: 0.7; margin-left: auto; }
+
+/* Content */
+.content { display: flex; flex-direction: column; gap: 20px; }
+.section { margin-bottom: 0; }
+.desc { font-size: 13px; color: var(--text-secondary); line-height: 1.8; margin: 0; }
+.desc-toggle {
+  font-size: 12px;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px 0;
+  margin-top: 4px;
+}
+
+.credits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.credit-row { display: flex; gap: 12px; }
+.credit-label { font-size: 12px; color: var(--text-muted); flex-shrink: 0; width: 36px; padding-top: 4px; }
+.credit-value { font-size: 12px; color: var(--text-primary); flex: 1; line-height: 1.5; }
+.actor-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+.actor-chip {
+  padding: 3px 12px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.actor-chip:hover,
+.actor-chip.tv-focused {
+  color: #fff;
+  background: var(--accent);
+  border-color: transparent;
+}
+
+/* Flags */
+.flag-row { overflow-x: auto; }
+.flag-scroll { display: flex; gap: 8px; padding-bottom: 4px; }
+.flag {
+  flex-shrink: 0;
+  padding: 8px 20px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.flag.active {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+
+/* Episodes */
+.eps-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.eps-count { font-size: 12px; color: var(--text-muted); }
+.eps-actions { display: flex; align-items: center; gap: 12px; }
+.eps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.ep {
+  position: relative;
+  padding: 10px 8px;
+  text-align: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.ep:hover, .ep.tv-focused { border-color: var(--accent); background: var(--accent-bg); }
+.ep.history { border-left: 3px solid var(--accent); background: var(--accent-bg); }
+.ep.history .ep-name { color: var(--accent); }
+.ep-name { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ---- TMDB 详情增强 ---- */
+.tmdb-score { color: var(--accent); font-size: 13px; font-weight: 600; }
+.detail-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.detail-tab {
+  border: none;
+  background: none;
+  padding: 6px 14px;
+  font-size: 14px;
+  color: var(--text-primary);
+  border-radius: 8px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.detail-tab.active {
+  opacity: 1;
+  color: var(--accent);
+  background: var(--bg-hover);
+}
+.tmdb-cast { margin-top: 0; }
+.tmdb-cast-empty {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.tmdb-cast-title { margin: 0 0 12px; font-size: 16px; }
+.tmdb-error { margin-top: 12px; }
+.tmdb-error-text { font-size: 12px; color: #999; }
+.tmdb-cast-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+.tmdb-cast-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 96px;
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.tmdb-cast-photo {
+  width: 96px;
+  height: 128px;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+}
+.tmdb-cast-name {
+  font-size: 12px;
+  color: var(--text-primary, #333);
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tmdb-cast-char {
+  font-size: 11px;
+  color: var(--text-muted, #888);
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* TMDB 演员作品（内联展开） */
+.tmdb-cast-item.active .tmdb-cast-photo {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.tmdb-works-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+.tmdb-works-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.tmdb-works-panel-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.tmdb-works-panel-close {
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.tmdb-works-panel-close:hover { color: var(--accent); }
+.tmdb-works-empty {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 8px 0;
+}
+.tmdb-works-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+.tmdb-work-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+.tmdb-work-poster {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+.tmdb-work-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.tmdb-work-poster-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 28px;
+}
+.tmdb-work-title {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.tmdb-work-meta {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tmdb-work-year {
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.tmdb-work-char {
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* 豆瓣短评 */
+.douban-comments { margin-top: 0; }
+.douban-comments-title { margin: 0 0 12px; font-size: 16px; }
+.douban-comments-loading,
+.douban-comments-more {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+.douban-load-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 6px 18px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.douban-load-btn:hover { opacity: 0.85; }
+.douban-load-btn:disabled { opacity: 0.5; cursor: default; }
+.douban-comments-total { font-size: 12px; color: var(--text-muted, #888); margin-bottom: 10px; }
+.douban-comments-list { display: flex; flex-direction: column; gap: 12px; }
+.douban-comment {
+  display: flex;
+  gap: 10px;
+  background: var(--bg-elevated);
+  border-radius: 10px;
+  padding: 12px;
+}
+.douban-comment-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #eee;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: #888;
+}
+.douban-comment-main { flex: 1; min-width: 0; }
+.douban-comment-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.douban-comment-name { font-size: 13px; font-weight: 600; color: var(--text-primary, #333); }
+.douban-comment-stars { font-size: 12px; letter-spacing: 1px; }
+.douban-comment-stars-on { color: #f99b01; }
+.douban-comment-stars-off { color: #e0e0e0; }
+.douban-comment-ip { font-size: 11px; color: var(--text-muted, #888); }
+.douban-comment-content { margin: 6px 0 8px; font-size: 13px; line-height: 1.6; color: var(--text-primary, #333); word-break: break-word; white-space: pre-wrap; }
+.douban-comment-foot { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-muted, #888); }
+.douban-comments-error { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 0; }
+.douban-comments-error-text { font-size: 12px; color: #c66; }
+.douban-comments-empty { padding: 12px 0; text-align: center; font-size: 12px; color: var(--text-muted, #888); }
+
+</style>

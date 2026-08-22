@@ -1,0 +1,143 @@
+/**
+ * 桌面端 hls.js 自定义 loader（ad-strip）
+ *
+ * hls.js 请求 playlist (master/variant) 时走本 loader, 即时跑 stripM3u8Ads + URI 重写,
+ * 段请求 (.ts / .aac, responseType=arraybuffer) 走默认 loader 兜底。
+ *
+ * 桌面端是 Electron 完整 Chromium:
+ *   - 直接 import 本模块 (无需像 H5/APP 那样 IIFE 内联)
+ *   - 无 /__proxy/ → URI 重写只做相对→绝对 (resolveRelativeUrl)
+ *
+ * hls.js 1.x loader 接口: load(context, config, callbacks) / abort() / destroy()。
+ * 回调签名与 0.7.6 不同 (见 makeLoadStats / 各回调调用处的注释):
+ *   onSuccess(response, stats, context, networkDetails) —— 会写 stats.parsing.start,
+ *      stats 必须是完整 LoadStats 结构, 传 {} 会抛 "Cannot set properties of undefined (setting 'start')"
+ *   onError(response, context, networkDetails, stats)  —— 第二参是 context
+ *   onTimeout(stats, context, networkDetails)         —— 第一参是 stats
+ * playlist 的 responseType 是 '' (空串), 段请求是 'arraybuffer'。
+ */
+
+import Hls, { type PlaylistLoaderConstructor } from 'hls.js'
+import { stripM3u8Ads, defaultRewriteUri, extractHostname } from '@zplayer/m3u8-strip'
+
+/**
+ * 构造完整 LoadStats 结构 (与 hls.js 1.x 内部 new LoadStats() 一致)。
+ * PlaylistLoader 的 onSuccess 回调会写 stats.parsing.start,
+ * 事件下游 (AbrController 等) 会读 stats.loading / stats.parsing / stats.buffering。
+ * 0.7.6 传 {} 没事, 1.x 必须传完整结构, 否则 onSuccess 内直接抛 TypeError。
+ * loading.start 填当前时间戳, 避免下游带宽计算读到全 0 / 负数。
+ */
+function makeLoadStats(): any {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  return {
+    aborted: false,
+    loaded: 0,
+    retry: 0,
+    total: 0,
+    chunkCount: 0,
+    bwEstimate: 0,
+    loading: { start: now, first: now, end: now },
+    parsing: { start: 0, end: 0 },
+    buffering: { start: 0, first: 0, end: 0 },
+  }
+}
+
+export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
+  // 用默认 XHR loader 做段请求兜底 (hls.js 自带的 XhrLoader)
+  const DefaultLoader = (Hls.DefaultConfig && Hls.DefaultConfig.loader) as any
+  return class AdStripLoader {
+    private _xhr: XMLHttpRequest | null = null
+    private _cfg: any
+
+    constructor(config: any) {
+      this._cfg = config
+      console.log('[ad-strip loader] constructed. config.pLoader present?', !!(config && (config as any).pLoader))
+    }
+
+    load(context: any, config: any, callbacks: any) {
+      console.log('[ad-strip loader] load called. url:', String(context?.url || '').slice(0, 120), 'responseType:', JSON.stringify(context?.responseType))
+      // 段请求 (.ts / .aac / .mp4): responseType=arraybuffer, 走默认 loader 兜底
+      if (context.responseType === 'arraybuffer') {
+        if (DefaultLoader) {
+          const fb = new DefaultLoader(this._cfg || config)
+          fb.load(context, config, callbacks)
+          return
+        }
+        // onError 签名: (response, context, networkDetails, stats)
+        callbacks.onError({ code: 0, text: 'ad-strip: no default loader for segments' }, context, null, makeLoadStats())
+        return
+      }
+
+      console.log('[ad-strip loader] load playlist:', context.url.slice(0, 160))
+      const xhr = new XMLHttpRequest()
+      this._xhr = xhr
+      try {
+        xhr.open('GET', context.url, true)
+        xhr.responseType = ''  // 拿 string responseText (hls.js 1.x playlist 要 string/arraybuffer)
+        // 透传 hls.js 的 xhrSetup（bilibili 等需注入 Referer 的源）。失败按默认头继续。
+        const xhrSetup = (this._cfg as any)?.xhrSetup
+        if (typeof xhrSetup === 'function') {
+          try { xhrSetup(xhr, context.url) } catch (e) { console.log('[ad-strip loader] xhrSetup err:', String(e)) }
+        }
+      } catch (err) {
+        // onError 签名: (response, context, networkDetails, stats)
+        callbacks.onError({ code: 0, text: 'xhr.open failed: ' + String(err) }, context, null, makeLoadStats())
+        return
+      }
+
+      xhr.onload = () => {
+        if (xhr.readyState !== 4) return
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const text = xhr.responseText
+            const realUrl = context.url
+            const hostname = extractHostname(realUrl)
+            const stripped = stripM3u8Ads(text, {
+              baseUrl: realUrl,
+              hostname,
+              rewriteUri: (l: string) => defaultRewriteUri(l, realUrl, (u: string) => u),
+              logTag: 'tv-ad-strip',
+            })
+            // onSuccess 签名: (response, stats, context, networkDetails) —— stats 必须完整
+            callbacks.onSuccess({ url: context.url, data: stripped }, makeLoadStats(), context)
+          } catch (err) {
+            console.log('[ad-strip loader] parse err:', String(err))
+            // onError 签名: (response, context, networkDetails, stats)
+            callbacks.onError({ code: 0, text: 'parse err: ' + String(err) }, context, null, makeLoadStats())
+          }
+        } else {
+          callbacks.onError({ code: xhr.status || 0, text: 'HTTP ' + xhr.status }, context, null, makeLoadStats())
+        }
+      }
+      xhr.onerror = () => {
+        // onError 签名: (response, context, networkDetails, stats)
+        callbacks.onError({ code: 0, text: 'xhr network error' }, context, null, makeLoadStats())
+      }
+      xhr.ontimeout = () => {
+        // onTimeout 签名: (stats, context, networkDetails)
+        if (typeof callbacks.onTimeout === 'function') {
+          callbacks.onTimeout(makeLoadStats(), context, null)
+        } else {
+          callbacks.onError({ code: 0, text: 'xhr timeout' }, context, null, makeLoadStats())
+        }
+      }
+      try {
+        xhr.send()
+      } catch (err) {
+        // onError 签名: (response, context, networkDetails, stats)
+        callbacks.onError({ code: 0, text: 'xhr.send failed: ' + String(err) }, context, null, makeLoadStats())
+      }
+    }
+
+    abort() {
+      if (this._xhr) {
+        try { this._xhr.abort() } catch {}
+        this._xhr = null
+      }
+    }
+
+    destroy() {
+      this.abort()
+    }
+  } as any
+}

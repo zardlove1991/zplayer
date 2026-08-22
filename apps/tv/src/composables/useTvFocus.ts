@@ -1,0 +1,255 @@
+/**
+ * useTvFocus —— TV 遥控器空间导航引擎。
+ *
+ * 交互模型（对齐 Android TV 规范）：
+ *   方向键 = 在带 [data-tv-focus] 的可见元素间按几何最近邻移动焦点
+ *   Enter  = 触发当前焦点元素 click()
+ *   Esc    = router.back()（浏览器 dev；真机 BACK 由 WebView 转 history back，同一效果）
+ *
+ * 用法：
+ *   - 模板元素加 v-tv-focus 指令（原生元素直接生效；Naive UI 组件经属性透传落到根 DOM）
+ *   - main.js 里 installTvFocus(app, router) 一次安装（指令 + 全局 keydown + 路由后自动聚焦）
+ *   - 播放器等需要接管方向键的页面：suspendTvNavigation() / resumeTvNavigation()
+ *
+ * 焦点视觉：.tv-focused（style.css 里的焦点环）。所有 hover 交互在 TV 视图里都换成该态。
+ * 鼠标点击会同步焦点（浏览器 dev 方便），不会互相打架。
+ */
+import { nextTick } from 'vue'
+import type { App, Directive } from 'vue'
+import type { Router } from 'vue-router'
+
+const FOCUS_ATTR = 'data-tv-focus'
+const FOCUS_CLASS = 'tv-focused'
+
+let suspended = false
+let currentFocused: HTMLElement | null = null
+let installed = false
+
+export const vTvFocus: Directive<HTMLElement> = {
+  mounted(el) {
+    el.setAttribute(FOCUS_ATTR, '')
+  },
+  unmounted(el) {
+    el.removeAttribute(FOCUS_ATTR)
+    if (currentFocused === el) {
+      currentFocused = null
+      el.classList.remove(FOCUS_CLASS)
+    }
+  },
+}
+
+export function suspendTvNavigation() {
+  suspended = true
+}
+
+export function resumeTvNavigation() {
+  suspended = false
+}
+
+/** 组件内编程式聚焦（如：搜索输入框 ArrowDown 进入联想列表）。 */
+export function focusTvElement(el: HTMLElement | null) {
+  setFocused(el)
+}
+
+/** 清除当前焦点环（如：播放页接管方向键后，避免快捷导航按钮挂着误导性的焦点环）。 */
+export function clearTvFocus() {
+  setFocused(null)
+}
+
+function isTypingContext(el: Element | null): boolean {
+  if (!el) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || (el as HTMLElement).isContentEditable
+}
+
+/**
+ * 当前打开的 n-modal 容器（Naive 弹层 teleport 到 body；关闭后容器留在 DOM 但 .n-modal 宽高为 0）。
+ * 打开时返回容器节点，用于把焦点候选约束在弹窗子树内（方向键不可穿透遮罩）。
+ */
+function activeModalScope(): HTMLElement | null {
+  const containers = document.querySelectorAll<HTMLElement>('.n-modal-container')
+  for (let i = containers.length - 1; i >= 0; i--) {
+    const modal = containers[i].querySelector('.n-modal')
+    if (!modal) continue
+    const rect = (modal as HTMLElement).getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) return containers[i]
+  }
+  return null
+}
+
+function getCandidates(): HTMLElement[] {
+  const modal = activeModalScope()
+  const root: ParentNode = modal || document
+  // 弹窗内：除 v-tv-focus 元素外，把 Naive 内部生成的动作按钮（preset="dialog" 的
+  // 保存/取消等）一并纳入候选 —— 否则键盘无法提交表单。native <button disabled>
+  // 的过滤对 n-button 同样生效（Naive 的禁用落在原生 disabled 属性上）。
+  const selector = modal ? '[data-tv-focus], .n-button' : '[data-tv-focus]'
+  return Array.from(root.querySelectorAll<HTMLElement>(selector))
+    .filter(el => {
+      if ((el as any).disabled) return false
+      const rect = el.getBoundingClientRect()
+      // 宽高为 0 覆盖 display:none / v-show=false 的祖先
+      if (rect.width <= 0 || rect.height <= 0) return false
+      const style = window.getComputedStyle(el)
+      if (style.visibility === 'hidden' || style.pointerEvents === 'none') return false
+      return true
+    })
+}
+
+function setFocused(el: HTMLElement | null) {
+  if (currentFocused && currentFocused !== el) {
+    currentFocused.classList.remove(FOCUS_CLASS)
+  }
+  currentFocused = el
+  if (el) {
+    el.classList.add(FOCUS_CLASS)
+    // 最近容器滚动（.main-content / n-infinite-scroll 内部滚动均生效）
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+  }
+}
+
+/** 几何最近邻移动：主轴距离为主，副轴偏移按 2 倍惩罚（抑制斜向跳行）。 */
+function moveFocus(direction: 'up' | 'down' | 'left' | 'right') {
+  const candidates = getCandidates()
+  if (!candidates.length) return
+
+  if (!currentFocused || !currentFocused.isConnected) {
+    // 无当前焦点（刚进页面）：取屏幕内最靠左上的候选
+    const inViewport = candidates.filter(el => {
+      const r = el.getBoundingClientRect()
+      return r.top >= 0 && r.top < window.innerHeight
+    })
+    setFocused((inViewport[0] || candidates[0]))
+    return
+  }
+
+  const cur = currentFocused.getBoundingClientRect()
+  const cx = cur.left + cur.width / 2
+  const cy = cur.top + cur.height / 2
+
+  let best: HTMLElement | null = null
+  let bestScore = Infinity
+  for (const el of candidates) {
+    if (el === currentFocused) continue
+    const r = el.getBoundingClientRect()
+    const ex = r.left + r.width / 2
+    const ey = r.top + r.height / 2
+    const dx = ex - cx
+    const dy = ey - cy
+    let primary: number
+    let secondary: number
+    if (direction === 'left') { primary = -dx; secondary = Math.abs(dy) }
+    else if (direction === 'right') { primary = dx; secondary = Math.abs(dy) }
+    else if (direction === 'up') { primary = -dy; secondary = Math.abs(dx) }
+    else { primary = dy; secondary = Math.abs(dx) }
+    // 主轴必须真正朝该方向前进（容差 2px 抵消同行元素微小错位）
+    if (primary <= 2) continue
+    const overlapBonus = secondary < 1 ? -50 : 0 // 正对齐的下一个元素优先
+    const score = primary + secondary * 2 + overlapBonus
+    if (score < bestScore) {
+      bestScore = score
+      best = el
+    }
+  }
+  if (best) setFocused(best)
+}
+
+/** 页面切换后聚焦第一个候选元素（数据异步渲染，做两次延时重试）。
+ *  优先聚焦主内容区（.main-panel）内第一个候选 —— 侧栏「首页」永远排 DOM 前面，
+ *  不加偏好的话每次进页面焦点都落在侧栏，遥控器要多按一次右键才能进内容。 */
+export function focusFirst(retries = 2) {
+  nextTick(() => {
+    if (currentFocused?.isConnected && getCandidates().includes(currentFocused)) return
+    const tryFocus = (left: number) => {
+      if (currentFocused?.isConnected) return
+      const candidates = getCandidates()
+      if (candidates.length) {
+        const mainPanel = document.querySelector('.main-panel')
+        const preferred = mainPanel
+          ? candidates.filter(c => mainPanel.contains(c))
+          : candidates
+        const pool = preferred.length ? preferred : candidates
+        const inViewport = pool.find(el => {
+          const r = el.getBoundingClientRect()
+          return r.top >= 0 && r.top < window.innerHeight
+        })
+        setFocused(inViewport || pool[0])
+      }
+      else if (left > 0) {
+        setTimeout(() => tryFocus(left - 1), 300)
+      }
+    }
+    tryFocus(retries)
+  })
+}
+
+export function installTvFocus(app: App, router: Router) {
+  if (installed) return
+  installed = true
+
+  app.directive('tv-focus', vTvFocus)
+
+  window.addEventListener('keydown', (e) => {
+    // 输入框里打字：方向键/Enter 交给原生编辑行为（搜索输入等）。
+    // Escape/GoBack 例外 → blur 退出输入框回到导航态，否则遥控器会被困死在输入框里。
+    const typing = isTypingContext(document.activeElement)
+    if (typing) {
+      if (e.key === 'Escape' || e.key === 'GoBack') {
+        e.preventDefault()
+        ;(document.activeElement as HTMLElement | null)?.blur()
+      }
+      return
+    }
+
+    // 弹窗打开时焦点若还滞留在遮罩背后的旧元素（弹窗打开前点过的侧栏/按钮），
+    // 任意按键先把焦点收回弹窗内第一个候选 —— 否则 Enter 会隔空点击背景元素。
+    const modalScope = activeModalScope()
+    if (modalScope && currentFocused && !modalScope.contains(currentFocused)) {
+      setFocused(getCandidates()[0] || null)
+      return
+    }
+
+    switch (e.key) {
+      case 'ArrowUp':
+      case 'ArrowDown':
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        if (suspended) return // 播放器接管（seek/音量）
+        e.preventDefault()
+        const dir = e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : e.key === 'ArrowLeft' ? 'left' : 'right'
+        moveFocus(dir)
+        break
+      }
+      case 'Enter': {
+        if (suspended) return
+        if (currentFocused?.isConnected) {
+          e.preventDefault()
+          currentFocused.click()
+        }
+        break
+      }
+      case 'Escape':
+      case 'GoBack': {
+        // 弹窗打开时不做路由返回：交给 Naive 的 close-on-esc 关弹窗，
+        // 否则「关弹窗 + 退页面」两个动作会同时发生。
+        if (activeModalScope()) return
+        // 返回上一级（真机 BACK 键由 WebView 转 history back，不走这里；这是浏览器 dev 与部分遥控器的兜底）
+        if (window.history.length > 1) router.back()
+        else router.push('/')
+        break
+      }
+    }
+  })
+
+  // 鼠标点击同步焦点（浏览器 dev 友好，不会与键盘导航打架）
+  window.addEventListener('click', (e) => {
+    const target = (e.target as HTMLElement | null)?.closest?.(`[${FOCUS_ATTR}]`) as HTMLElement | null
+    if (target) setFocused(target)
+  })
+
+  // 路由切换后自动聚焦新页面第一个元素
+  router.afterEach(() => {
+    currentFocused = null
+    focusFirst()
+  })
+}

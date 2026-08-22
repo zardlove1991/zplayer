@@ -10,11 +10,13 @@ Monorepo（Turborepo + pnpm workspace，**从根目录跑**）：
 pnpm dev          # H5 开发（turbo run dev --filter=@zplayer/mobile）
 pnpm dev:app      # App 开发（需 HBuilderX / Android SDK）
 pnpm dev:desktop  # Desktop 开发（Electron，需真机看 GUI）
+pnpm dev:tv       # TV 开发（浏览器即遥控器：方向键/Enter/Esc，http://localhost:2001）
 pnpm build:h5     # H5 生产构建
 pnpm build:app    # App 构建
 pnpm build:shared # 构建 @zplayer/shared（产 dist/，仅供类型校验；mobile/desktop 用 src 免预 build）
 pnpm build:win    # Windows 安装包（electron-builder）
 pnpm build:mac    # macOS dmg（electron-builder）
+pnpm build:tv     # TV 前端构建（vite → dist；Android 壳另需 cd apps/tv && npx cap sync android）
 pnpm lint         # ESLint 检查（turbo run lint）
 pnpm lint:fix     # ESLint 自动修复
 pnpm type-check   # vue-tsc --noEmit（turbo run typecheck）
@@ -38,7 +40,13 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 - **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
   - 桌面特有：Electron 主进程 IPC（缓存 IO/下载/按类型或整包导出、全局媒体快捷键、更新服务）、观影室、壁纸/天气。缓存导出必须走 `zplayer-cache:export`，由主进程做目录选择、路径边界校验与复制；启动自动更新只检查提醒，不自动下载。
   - 漫画桌面能力：分类浏览、上下滚动/左右翻页阅读、章节缓存。直播 EPG 过去节目只提示“暂不支持时移”，禁止在客户端硬拼 catchup 签名 URL。
-- **`packages/shared/`**（mobile + desktop 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
+- **`apps/tv/`**（Vue 3 + Vite + Naive UI + Tailwind v4 + Capacitor WebView 壳）— Android TV 端，MVP=视频模块。详见 `apps/tv/README.md`。
+  - 渲染层从 desktop 复制裁剪：Electron 依赖（`window.electronAPI`）全有空值守卫，TV 下自然禁用；砍掉缓存/观影室/弹幕/迷你播放器/TVBox/WebDAV/壁纸/宠物/音乐小说漫画。
+  - 网络双态（`apps/tv/src/api/http.ts`）：浏览器 dev（含 cap live-reload）走 fetch + `/__proxy/`（vite 中间件，从 mobile 移植精简版）；Capacitor 原生态走 `CapacitorHttp`（替代 desktop `zplayer:fetch` IPC，免 CORS）。**不开** `CapacitorHttp.enabled` 全局 patch（会劫持 hls.js XHR）。
+  - TV 焦点导航（`apps/tv/src/composables/useTvFocus.ts`）：`v-tv-focus` 指令 + 方向键几何最近邻 + Enter click + Esc back；hover 交互在 TV 视图里全部补 `.tv-focused` 等价态；播放页 `suspendTvNavigation()` 接管方向键做 seek/音量，菜单键（ContextMenu）呼出选集。
+  - 播放 URL 交给 DPlayer/hls.js 前必须过 `proxyUrl()`（B 站 CDN Referer 校验：desktop 靠 Electron session 注入，TV dev 靠 /__proxy/；真机态为已知限制，见 README）。
+  - Tailwind v4 用 `@tailwindcss/vite` 插件正确编译（desktop 缺插件配置，utility 类实际未生成——勿复制该坑）。广告过滤 loader 与 desktop 同款、import `@zplayer/m3u8-strip` 包源码，算法无漂移。
+- **`packages/shared/`**（mobile + desktop + tv 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
 - **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
 
 无后端，无预置数据源；公开仓库不包含源清单，源由用户手动添加或由私有聚合插件导入。
@@ -49,7 +57,7 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 Site（Pinia store, @zplayer/shared/video）
   → createAdapter(site) → ICmsAdapter
   → HttpClient（@zplayer/shared/core 接口）
-  → setPlatformHttp 注入的实现（mobile UniHttpClient / desktop FetchHttpClient）
+  → setPlatformHttp 注入的实现（mobile UniHttpClient / desktop FetchHttpClient / tv TvHttpClient）
   → CMS API
 ```
 

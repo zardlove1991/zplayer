@@ -1,0 +1,62 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
+import { setPlatformHttp, setPlatformStorage } from '@zplayer/shared/core'
+import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore } from '@zplayer/shared/music'
+import { TvHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
+import { createUniGlobal } from './uni-global'
+import { installTvFocus } from './composables/useTvFocus'
+import NaiveUi from 'naive-ui'
+import { setRouter } from './uni-shim/nav'
+import './style.css'
+import App from './App.vue'
+import router from './router'
+
+// 注入 PlatformHttp：TvHttpClient 双态（浏览器 dev 走 /__proxy/，Capacitor 原生态走 CapacitorHttp）。
+// 必须在任何 shared store/adapter 调 http 前执行（模块顶层最早，同 desktop/mobile）。
+setPlatformHttp({
+  client: new TvHttpClient(),
+  proxyUrl,
+  proxyResourceUrl,
+  streamRequest: undefined,
+})
+
+// 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync（localStorage 包装）。
+setPlatformStorage({
+  getSync: (key) => {
+    try {
+      const raw = localStorage.getItem(key)
+      return raw == null ? null : JSON.parse(raw)
+    } catch { return null }
+  },
+  setSync: (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { console.warn('[storage] setSync failed:', key, e) }
+  },
+  removeSync: (key) => { localStorage.removeItem(key) },
+})
+
+const app = createApp(App)
+
+const pinia = createPinia()
+// persist: true 的 shared store 落 localStorage（Android WebView 可用；真机换机/清数据即丢，可接受）
+pinia.use(piniaPluginPersistedstate)
+app.use(pinia)
+
+// 音乐内置源默认全量启用（desktop/mobile 靠私有聚合插件写 enabledBuiltinKeys，TV 无该链路；
+// TV 也不做音乐源管理 UI，内置免费源即产品功能）。enableBuiltinKey 幂等，已启用的跳过。
+{
+  const musicPluginStore = useMusicPluginStore()
+  for (const source of BUILTIN_MUSIC_SOURCES) musicPluginStore.enableBuiltinKey(source)
+}
+
+app.use(NaiveUi)
+app.use(router)
+
+// 从 desktop 复制的视图调用 uni.xxx 时走 shim（nav → vue-router，toast → ToastHost 事件，storage → localStorage）
+setRouter(router)
+window.uni = createUniGlobal()
+
+// TV 空间导航：v-tv-focus 指令 + 全局方向键/Enter/Esc + 路由后自动聚焦
+installTvFocus(app, router)
+
+app.mount('#app')

@@ -1,0 +1,33 @@
+{
+  "name": "@zplayer/tv",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "zplayer Android TV 端 (Capacitor WebView 壳 + Vue 3 + Vite，渲染层从 desktop 复制裁剪)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "@vicons/ionicons5": "^0.13.0",
+    "@zplayer/m3u8-strip": "workspace:*",
+    "@zplayer/shared": "workspace:*",
+    "dplayer": "^1.27.1",
+    "hls.js": "^1.6.16",
+    "naive-ui": "^2.44.1",
+    "pinia": "^3.0.4",
+    "pinia-plugin-persistedstate": "^3.2.3",
+    "vue": "^3.5.11",
+    "vue-router": "^4.5.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0",
+    "@tailwindcss/vite": "^4.2.2",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "tailwindcss": "^4.2.2",
+    "vite": "^6.0.0"
+  }
+}
