@@ -72,6 +72,12 @@ function toggleFavorite(song: MusicSong) {
   scheduleDataSync()
 }
 
+function removeFavorite(song: MusicSong) {
+  favoriteStore.remove(song.id, song.source)
+  scheduleDataSync()
+  showToast({ title: '已取消收藏', icon: 'info' })
+}
+
 function clearFavorites() {
   favoriteStore.favorites = []
   scheduleDataSync()
@@ -226,8 +232,11 @@ function formatUpdated(ts: number): string {
         :songs="favoriteSongs"
         sortable
         empty-text="暂无收藏"
+        removeable
+        remove-label="取消收藏"
         @play="playSong"
         @toggle-favorite="toggleFavorite"
+        @remove-from-playlist="removeFavorite"
       />
     </section>
 
