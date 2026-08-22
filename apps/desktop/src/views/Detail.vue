@@ -1017,7 +1017,7 @@ onBeforeUnmount(unbindCastWheel)
 .ep-cache.busy { color: #38bdf8; background: rgba(56, 189, 248, 0.12); border-color: transparent; }
 .ep-cache.partial { color: #f59e0b; background: rgba(245, 158, 11, 0.12); border-color: transparent; }
 /* ---- TMDB 详情增强 ---- */
-.tmdb-score { color: var(--zy-accent); font-size: 13px; font-weight: 600; }
+.tmdb-score { color: var(--accent); font-size: 13px; font-weight: 600; }
 .detail-tabs {
   display: flex;
   gap: 8px;
@@ -1038,7 +1038,7 @@ onBeforeUnmount(unbindCastWheel)
 }
 .detail-tab.active {
   opacity: 1;
-  color: var(--zy-accent);
+  color: var(--accent);
   background: var(--bg-hover);
 }
 .tmdb-cast { margin-top: 0; }

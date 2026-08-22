@@ -486,8 +486,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               @mousedown="onProgressDown"
               @touchstart.prevent="onProgressDown"
             >
-              <div class="room-progress-thread" :style="{ width: progressPct + '%', '--glow': albumColor }" />
-              <div class="room-progress-knob" :style="{ left: progressPct + '%', '--glow': albumColor }" />
+              <div class="room-progress-thread" :style="{ width: progressPct + '%' }" />
+              <div class="room-progress-knob" :style="{ left: progressPct + '%' }" />
             </div>
             <time class="room-time">{{ fmt(musicStore.duration) }}</time>
           </div>
@@ -506,7 +506,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             </button>
             <button
               class="room-play"
-              :style="{ '--glow': albumColor }"
               @click="player.togglePlay()"
             >
               <svg v-if="!musicStore.playing" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -559,7 +558,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 /* ═══════════════════════════════════════════
    MIDNIGHT LISTENING ROOM
-   配色：深空黑 + 封面取色暖光 + 琥珀金
+   配色：深空黑背景 + 封面取色氛围光（aurora/spotlight/pedestal 用 --glow）；
+   交互控件（进度条/播放键/倍速等）统一跟随主题色 --accent
    ═══════════════════════════════════════════ */
 
 /* ── 容器 ── */
@@ -740,7 +740,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .lyric-search-item-sub { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 .lyric-search-item-action { font-size: 13px; color: var(--accent); flex-shrink: 0; }
 .lyric-search-item-loading { font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
-.room-lyric-empty.clickable:hover { opacity: 0.8; color: var(--zy-accent, #e8b46a); }
+.room-lyric-empty.clickable:hover { opacity: 0.8; color: var(--accent); }
 .room-lyric-line {
   font-size: var(--lyric-fs, 16px); line-height: 2.5; padding: 0 12px; margin: 0;
   color: rgba(255,255,255,0.2);
@@ -792,17 +792,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-progress-track:hover { height: 3px; }
 .room-progress-thread {
   height: 100%; border-radius: inherit;
-  background: var(--glow, #c8a87c);
+  background: var(--accent);
   transition: width 0.08s linear;
-  box-shadow: 0 0 6px var(--glow, #c8a87c);
+  box-shadow: 0 0 6px var(--accent-glow);
 }
 .room-progress-knob {
   position: absolute; top: 50%; transform: translate(-50%, -50%);
   width: 10px; height: 10px; border-radius: 50%;
-  background: var(--glow, #c8a87c);
+  background: var(--accent);
   opacity: 0; transition: opacity 0.2s;
   pointer-events: none;
-  box-shadow: 0 0 8px var(--glow, #c8a87c);
+  box-shadow: 0 0 8px var(--accent-glow);
 }
 .room-progress-track:hover .room-progress-knob { opacity: 1; }
 
@@ -826,12 +826,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: #fff; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   transition: all 0.3s ease;
-  box-shadow: 0 0 0 0 var(--glow, #c8a87c);
+  box-shadow: 0 0 0 0 var(--accent);
 }
 .room-play:hover {
-  background: var(--glow, #c8a87c);
+  background: var(--accent);
   border-color: transparent;
-  box-shadow: 0 0 32px -4px var(--glow, #c8a87c);
+  box-shadow: 0 0 32px -4px var(--accent-glow);
   transform: scale(1.05);
 }
 .room-play:active { transform: scale(0.96); }

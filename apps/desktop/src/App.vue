@@ -65,6 +65,9 @@ const themeOverrides = computed(() => {
       primaryColor: hex,
       primaryColorHover: hex,
       primaryColorPressed: hex,
+      // 深色主题下 Slider/Switch/Dropdown/Menu/GradientText 的主题色派生自 primaryColorSuppl
+      // （naive commonDark 硬编码为 rgb(42,148,125)），不覆盖的话进度条/开关永远不跟主题色
+      primaryColorSuppl: hex,
       borderRadius: '10px',
       borderRadiusSmall: '6px',
     },
