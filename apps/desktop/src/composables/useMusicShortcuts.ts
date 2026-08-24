@@ -1,5 +1,7 @@
 import { onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import type { useMusicPlayer } from './useMusicPlayer'
+import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 
 type PlayerInstance = ReturnType<typeof useMusicPlayer>
 
@@ -11,14 +13,38 @@ type PlayerInstance = ReturnType<typeof useMusicPlayer>
  * - Ctrl/Cmd + ↑：音量 +5%
  * - Ctrl/Cmd + ↓：音量 -5%
  * - Ctrl/Cmd + L：展开/收起全屏播放器（由 App.vue 处理，这里 dispatch 自定义事件）
+ * - Ctrl/Cmd + M：静音切换
  *
- * 输入框聚焦时不触发（input / textarea / select / contenteditable）。
+ * 让出控制权（不触发音乐快捷键）的场景：
+ * 1. 输入框 / 富文本聚焦（input / textarea / select / contenteditable）
+ * 2. 视频播放路由（Player / LivePlayer）：所有快捷键一律让出
+ * 3. 视频小窗激活（videoMiniPlayerStore.active = true）：
+ *    小窗挂在 App.vue 根级，任何路由都可能出现，要视为"观看场景"
+ * 4. 焦点在原生媒体元素 / 视频播放器容器内（兜底：页面内嵌媒体等）
+ *
+ * 设计哲学：视频 / 直播 / 小窗 = "观看"场景，音乐 = "后台陪伴"。
+ * 在观看场景里键盘就是为视频服务的 —— 路由 / 小窗激活状态都优先于焦点判断。
  */
+const VIDEO_PRIORITY_ROUTES = new Set(['Player', 'LivePlayer'])
+
 export function useMusicShortcuts(getPlayer: () => PlayerInstance) {
+  const route = useRoute()
+  const videoMiniStore = useVideoMiniPlayerStore()
+
   function onKeyDown(e: KeyboardEvent) {
     const target = e.target as HTMLElement | null
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return
+
+    // 视频播放路由：所有音乐快捷键一律让出给视频
+    if (VIDEO_PRIORITY_ROUTES.has(route.name as string)) return
+
+    // 视频小窗激活：所有音乐快捷键一律让出（小窗可能挂在任何路由上）
+    if (videoMiniStore.active) return
+
+    // 兜底：焦点在原生媒体元素 / 视频播放器容器内
+    // （页面内嵌媒体等"非视频路由也有视频"的场景）
+    if (target?.closest('video, audio, iframe, .dplayer, .dplayer-host, .yb-player')) return
 
     const player = getPlayer()
     const musicStore = player.musicStore
