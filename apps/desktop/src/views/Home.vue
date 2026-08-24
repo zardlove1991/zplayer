@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, onActivated, nextTick } from 'vue'
 import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -11,6 +11,12 @@ import { useSiteStore } from '@zplayer/shared/video'
 defineOptions({ name: 'Home' })
 
 const REC_TAG = '__rec__'
+
+// CMS 协议固定每页 20 条且不支持自定义页大小（见 t1-json / t0-xml 等 adapter）。
+// 桌面端 grid 是 auto-fill 自适应列数：全屏（≈11 列）时 1 页 20 条只铺 2 行，
+// 视口高度约 3~4 行 → 滚动条不出现，n-infinite-scroll 永远触发不了 @load。
+// 这里用"补齐策略"：首次渲染后若 grid 内容高度 ≤ 视口高度，串行拉后续页直到铺满或达上限。
+const MAX_FILL_PAGES = 4 // 上限 4 页 = 80 张，足够覆盖 4K 屏（3840px 宽约 23 列 × 4 行）
 
 const siteStore = useSiteStore()
 const { currentAdapter } = useSource()
@@ -25,6 +31,14 @@ const loadingList = ref(true)
 const currentPage = ref(1)
 const pageCount = ref(1)
 const errorMsg = ref('')
+// fillToken: 每次切换分类/换源/重新加载时 +1，旧请求完成后用 myToken !== fillToken 判断丢弃。
+// 防止用户快速切换分类时，旧请求的 page/pageCount 覆盖新状态导致列表错位。
+let fillToken = 0
+
+// 模板 ref：用于 ResizeObserver 和 viewport-fill 判断
+const scrollAreaRef = ref<HTMLElement | null>(null)
+const posterGridRef = ref<HTMLElement | null>(null)
+let resizeObserver: ResizeObserver | null = null
 
 // 骨架屏占位：固定 12 个（auto-fill 网格按宽度自动排布，多出的在滚动容器内）
 const SKELETON_COUNT = 12
@@ -59,27 +73,74 @@ async function loadFirstPage() {
   if (!currentAdapter.value || !activeCategory.value) { videoList.value = []; return }
   loadingList.value = true
   errorMsg.value = ''
+  const myToken = ++fillToken
   try {
     const res = await getVideoList(currentTid.value, 1)
+    if (myToken !== fillToken) return
     if (res) {
       videoList.value = res.list || []
       pageCount.value = res.pageCount || 1
       currentPage.value = res.page || 1
     }
   } catch (e: any) {
+    if (myToken !== fillToken) return
     videoList.value = []
     errorMsg.value = `加载影片失败: ${e.message || '未知错误'}`
     console.error('[home] loadVideoList error:', e)
-  } finally { loadingList.value = false }
+  } finally {
+    if (myToken === fillToken) loadingList.value = false
+  }
+  // 渲染后检查可视区是否铺满，没铺满则串行补齐（最多 MAX_FILL_PAGES 页）
+  await nextTick()
+  fillViewportIfShort(myToken)
+}
+
+// viewport-fill：检查 grid 内容高度是否超过可视区高度，没超过则拉下一页。
+// 全屏场景下用户初次进入看到 20 条铺不满视口 → 滚动条不出现 → handleLoad 永远不触发。
+// 这个函数主动补齐 1~N 页让滚动条出现，但不会无限拉（MAX_FILL_PAGES 限制）。
+async function fillViewportIfShort(token: number) {
+  for (let i = 0; i < MAX_FILL_PAGES; i++) {
+    if (token !== fillToken) return // 期间用户切换了分类/换源，丢弃本轮补齐
+    if (currentPage.value >= pageCount.value) return // 已是最后一页
+
+    await nextTick()
+    const area = scrollAreaRef.value
+    const grid = posterGridRef.value
+    if (!area || !grid) return
+    // grid.scrollHeight: 内容总高度；area.clientHeight: 父容器可视高度
+    // 内容高度 > 视口高度 → 滚动条已出现，无需再补
+    if (grid.scrollHeight > area.clientHeight) return
+
+    const next = currentPage.value + 1
+    try {
+      const res = await getVideoList(currentTid.value, next)
+      if (token !== fillToken) return
+      if (!res?.list?.length) {
+        // 拉到空页（CMS 返回 list=[]），把 pageCount 锁住避免后续无限滚动再发请求
+        pageCount.value = currentPage.value
+        return
+      }
+      videoList.value = [...videoList.value, ...res.list]
+      currentPage.value = res.page || next
+      pageCount.value = res.pageCount || pageCount.value
+    } catch (e) {
+      console.warn('[home] fillViewport page', next, 'error:', e)
+      return
+    }
+  }
+  // 达到 MAX_FILL_PAGES 后如果仍没铺满（4K 屏极端情况），放弃；
+  // 用户实际滚动时 n-infinite-scroll 仍会接管后续加载。
 }
 
 // 无限滚动加载下一页（naive-ui NInfiniteScroll 的 @load 需返回 Promise）
 async function handleLoad() {
   if (!hasMore.value) return Promise.reject()
   if (loadingList.value) return Promise.resolve()
+  const myToken = fillToken
   try {
     const next = currentPage.value + 1
     const res = await getVideoList(currentTid.value, next)
+    if (myToken !== fillToken) return Promise.resolve() // 旧请求丢弃
     if (res) {
       videoList.value = [...videoList.value, ...(res.list || [])]
       pageCount.value = res.pageCount || 1
@@ -103,6 +164,25 @@ onMounted(() => {
   loadCategories()
   loadFirstPage()
   nextTick(bindCategoryWheel)
+  // 监听可视区尺寸：窗口变大时（用户拖窗口/全屏化/4K 屏）需要再补几页。
+  // ResizeObserver 比 window.resize 更精准（容器本身尺寸变化才触发，不是视口本身）。
+  nextTick(() => {
+    if (scrollAreaRef.value && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        // 只在"已铺满"的边界附近判断：变大后才需要补；
+        // 缩小不需要（内容溢出更多，滚动条仍然存在）。
+        fillViewportIfShort(fillToken)
+      })
+      resizeObserver.observe(scrollAreaRef.value)
+    }
+  })
+})
+
+// Home 是 keepAlive 的页面（router meta keepAlive: true），
+// 从 Player/Detail 等页返回 Home 时不会重新 onMounted，但 onActivated 会触发。
+// 此时需要重新评估可视区（用户可能从全屏 Player 回到小屏 Home）。
+onActivated(() => {
+  nextTick(() => fillViewportIfShort(fillToken))
 })
 
 // Desktop: translate vertical wheel to horizontal scroll while hovering the category tab bar
@@ -130,9 +210,8 @@ function bindCategoryWheel() {
   if (!bar) return
   unbindCategoryWheel()
   tabsScroller = bar.querySelector<HTMLElement>('[role="tablist"]')
-  if (tabsScroller) {
-    bar.addEventListener('wheel', onCategoryWheel, { passive: false })
-  }
+  if (!tabsScroller) return
+  bar.addEventListener('wheel', onCategoryWheel, { passive: false })
 }
 
 function unbindCategoryWheel() {
@@ -142,6 +221,8 @@ function unbindCategoryWheel() {
 
 onBeforeUnmount(() => {
   unbindCategoryWheel()
+  resizeObserver?.disconnect()
+  resizeObserver = null
 })
 
 function goSources() {
@@ -194,11 +275,12 @@ function goSources() {
       <!-- 无限滚动海报网格（n-infinite-scroll 内部自带滚动容器） -->
       <n-infinite-scroll
         v-else
+        ref="scrollAreaRef"
         class="scroll-area"
         :distance="300"
         @load="handleLoad"
       >
-        <div class="poster-grid">
+        <div ref="posterGridRef" class="poster-grid">
           <VideoCard v-for="film in videoList" :key="film.id" :film="film" />
         </div>
 
