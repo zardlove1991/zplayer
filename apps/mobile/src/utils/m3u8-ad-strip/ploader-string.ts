@@ -35,9 +35,18 @@
  * 完整设计见 docs/PLAYER-ADSTRIP-UNIFY-SPEC.md。
  */
 
-export function buildPLoaderString(proxyPrefix: string): string {
+export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false): string {
   return `(function () {
   var PROXY_PREFIX = ${JSON.stringify(proxyPrefix)}
+  // 广告过滤开关 (2026-08-24 加): 用户在 playerStore.adStripEnabled 控制。
+  // false → 只做 URI 重写 (等价 stripM3u8Ads 非 ad-CDN fallback, 不 strip)
+  // true  → 跑完整 strip + URI 重写 (白名单域匹配广告模式签名)
+  var AD_STRIP_ENABLED = ${JSON.stringify(adStripEnabled)}
+
+  // 开关关闭时的 fallback: 跳过 strip, 仅 URI 重写
+  function rewriteOnly(text, baseUrl) {
+    return text.split('\\n').map(function (l) { return defaultRewriteUri(l, baseUrl) }).join('\\n')
+  }
 
   function extractHostname(url) {
     if (!url) return ''
@@ -314,12 +323,14 @@ export function buildPLoaderString(proxyPrefix: string): string {
             var text = xhr.responseText
             var realUrl = realUrlOf(context.url)
             var hostname = extractHostname(realUrl)
-            var stripped = stripM3u8Ads(text, {
-              baseUrl: realUrl,
-              hostname: hostname,
-              rewriteUri: function (l) { return defaultRewriteUri(l, realUrl) },
-              logTag: 'pLoader',
-            })
+            var stripped = AD_STRIP_ENABLED
+              ? stripM3u8Ads(text, {
+                  baseUrl: realUrl,
+                  hostname: hostname,
+                  rewriteUri: function (l) { return defaultRewriteUri(l, realUrl) },
+                  logTag: 'pLoader',
+                })
+              : rewriteOnly(text, realUrl)
             // hls.js 1.x onSuccess 签名: (response, stats, context, networkDetails)。
             // stats 必须是完整 LoadStats, PlaylistLoader 内部会写 stats.parsing.start,
             // 传 {} 会抛 "Cannot set properties of undefined (setting 'start')"。

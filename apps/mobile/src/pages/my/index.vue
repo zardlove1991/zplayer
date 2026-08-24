@@ -221,6 +221,13 @@
         <text class="setting-label">自动下一集</text>
         <wd-switch v-model="playerStore.autoPlayNext" size="22px" :active-color="currentThemeColor.primary" />
       </view>
+      <view class="setting-row">
+        <text class="setting-label">过滤视频广告（ffzy/feifei/量子资源）</text>
+        <wd-switch v-model="playerStore.adStripEnabled" size="22px" :active-color="currentThemeColor.primary" />
+      </view>
+      <view class="setting-row" style="align-items: flex-start;">
+        <text class="setting-val-dim" style="font-size: 12px; line-height: 1.4;">关闭时不过滤注入广告段, 避免 ffzy 资源 strip 后 hls.js 跨边界偶发画面冻结。开启后去掉广告但部分剧集可能短暂卡顿。WebDAV 跨端同步。</text>
+      </view>
     </view>
 
     <view class="section">

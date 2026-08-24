@@ -241,6 +241,8 @@ function exportStores(): SyncStores {
       defaultPlaybackRate: player.defaultPlaybackRate,
       autoPlayNext: player.autoPlayNext,
       autoSkipIntroOutro: player.autoSkipIntroOutro,
+      // adStripEnabled: 广告过滤开关 (2026-08-24 加), 用户偏好跨端同步
+      adStripEnabled: player.adStripEnabled,
       skipHeadSeconds: player.skipHeadSeconds,
       skipEndSeconds: player.skipEndSeconds,
     },
@@ -304,6 +306,7 @@ function exportScalarTs(): Record<string, Record<string, number>> {
       defaultPlaybackRate: scalarTsFor('player', 'defaultPlaybackRate', player.defaultPlaybackRate),
       autoPlayNext: scalarTsFor('player', 'autoPlayNext', player.autoPlayNext),
       autoSkipIntroOutro: scalarTsFor('player', 'autoSkipIntroOutro', player.autoSkipIntroOutro),
+      adStripEnabled: scalarTsFor('player', 'adStripEnabled', player.adStripEnabled),
       skipHeadSeconds: scalarTsFor('player', 'skipHeadSeconds', player.skipHeadSeconds),
       skipEndSeconds: scalarTsFor('player', 'skipEndSeconds', player.skipEndSeconds),
     },
@@ -669,6 +672,8 @@ function mergeRemoteStores(
     field('defaultPlaybackRate', remote.player.defaultPlaybackRate, v => player.defaultPlaybackRate = v, () => player.defaultPlaybackRate)
     field('autoPlayNext', remote.player.autoPlayNext, v => player.autoPlayNext = v, () => player.autoPlayNext)
     field('autoSkipIntroOutro', remote.player.autoSkipIntroOutro, v => player.autoSkipIntroOutro = v, () => player.autoSkipIntroOutro)
+
+    field('adStripEnabled', remote.player.adStripEnabled, v => player.adStripEnabled = v, () => player.adStripEnabled)
     field('skipHeadSeconds', remote.player.skipHeadSeconds, v => player.skipHeadSeconds = v, () => player.skipHeadSeconds)
     field('skipEndSeconds', remote.player.skipEndSeconds, v => player.skipEndSeconds = v, () => player.skipEndSeconds)
   }
@@ -774,6 +779,7 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   if (remote.stores.player?.defaultPlaybackRate != null) player.defaultPlaybackRate = remote.stores.player.defaultPlaybackRate
   if (remote.stores.player?.autoPlayNext != null) player.autoPlayNext = remote.stores.player.autoPlayNext
   if (remote.stores.player?.autoSkipIntroOutro != null) player.autoSkipIntroOutro = remote.stores.player.autoSkipIntroOutro
+  if (remote.stores.player?.adStripEnabled != null) player.adStripEnabled = remote.stores.player.adStripEnabled
   if (remote.stores.player?.skipHeadSeconds != null) player.skipHeadSeconds = remote.stores.player.skipHeadSeconds
   if (remote.stores.player?.skipEndSeconds != null) player.skipEndSeconds = remote.stores.player.skipEndSeconds
   if (remote.stores.setting?.themeColorValue) setting.themeColorValue = remote.stores.setting.themeColorValue

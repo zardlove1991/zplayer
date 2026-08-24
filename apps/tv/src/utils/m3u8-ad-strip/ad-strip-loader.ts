@@ -1,12 +1,19 @@
 /**
- * 桌面端 hls.js 自定义 loader（ad-strip）
+ * TV 端 hls.js 自定义 loader（ad-strip + URI rewrite）
  *
- * hls.js 请求 playlist (master/variant) 时走本 loader, 即时跑 stripM3u8Ads + URI 重写,
+ * 广告过滤开关 (2026-08-24): playerStore.adStripEnabled, 默认 false。
+ *   - false → 只走 URI 重写, 不 strip (避免 ffzy 资源 strip 后 hls.js 跨边界偶发画面冻结)。
+ *   - true  → 跑完整 stripM3u8Ads + URI 重写 (白名单域 ffzy/feifei/量子资源 命中时长模式签名)。
+ * 开关读取走 Pinia store (reactive), 兜底走 localStorage (persisted state 镜像)。
+ * 见底部 readAdStripEnabled() 注释。
+ *
+ * hls.js 请求 playlist (master/variant) 时走本 loader, 即时处理。
  * 段请求 (.ts / .aac, responseType=arraybuffer) 走默认 loader 兜底。
  *
- * 桌面端是 Electron 完整 Chromium:
+ * TV 端 Capacitor WebView (浏览器内核, dev 走 vite proxy 绕 CORS):
  *   - 直接 import 本模块 (无需像 H5/APP 那样 IIFE 内联)
- *   - 无 /__proxy/ → URI 重写只做相对→绝对 (resolveRelativeUrl)
+ *   - 走 CapacitorHttp 替代 desktop 的 zplayer:fetch IPC (见 apps/tv/src/api/http.ts)
+ *   - URI 重写只做相对→绝对 (resolveRelativeUrl)
  *
  * hls.js 1.x loader 接口: load(context, config, callbacks) / abort() / destroy()。
  * 回调签名与 0.7.6 不同 (见 makeLoadStats / 各回调调用处的注释):
@@ -19,6 +26,7 @@
 
 import Hls, { type PlaylistLoaderConstructor } from 'hls.js'
 import { stripM3u8Ads, defaultRewriteUri, extractHostname } from '@zplayer/m3u8-strip'
+import { usePlayerStore } from '@zplayer/shared/video'
 
 /**
  * 构造完整 LoadStats 结构 (与 hls.js 1.x 内部 new LoadStats() 一致)。
@@ -27,6 +35,29 @@ import { stripM3u8Ads, defaultRewriteUri, extractHostname } from '@zplayer/m3u8-
  * 0.7.6 传 {} 没事, 1.x 必须传完整结构, 否则 onSuccess 内直接抛 TypeError。
  * loading.start 填当前时间戳, 避免下游带宽计算读到全 0 / 负数。
  */
+
+/**
+ * 读广告过滤开关 (playerStore.adStripEnabled)。
+ *
+ * 优先走 Pinia store (reactive, 用户改了立即生效), 兜底读 localStorage (persisted state
+ * 镜像, Pinia 未激活场景用, 如 main 进程 boot 阶段)。返回 boolean, 默认 false。
+ *
+ * 不抛错: load() 是 hot path, 开关读不到就当关闭, 不影响播放。
+ */
+function readAdStripEnabled(): boolean {
+  try {
+    return !!(usePlayerStore() as any)?.adStripEnabled
+  } catch {
+    try {
+      const raw = localStorage.getItem('player')
+      if (!raw) return false
+      const parsed = JSON.parse(raw)
+      return !!parsed?.adStripEnabled
+    } catch {
+      return false
+    }
+  }
+}
 function makeLoadStats(): any {
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
   return {
@@ -51,11 +82,11 @@ export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
 
     constructor(config: any) {
       this._cfg = config
-      console.log('[ad-strip loader] constructed. config.pLoader present?', !!(config && (config as any).pLoader))
+      console.debug('[ad-strip loader] constructed. config.pLoader present?', !!(config && (config as any).pLoader))
     }
 
     load(context: any, config: any, callbacks: any) {
-      console.log('[ad-strip loader] load called. url:', String(context?.url || '').slice(0, 120), 'responseType:', JSON.stringify(context?.responseType))
+      console.debug('[ad-strip loader] load called. url:', String(context?.url || '').slice(0, 120), 'responseType:', JSON.stringify(context?.responseType))
       // 段请求 (.ts / .aac / .mp4): responseType=arraybuffer, 走默认 loader 兜底
       if (context.responseType === 'arraybuffer') {
         if (DefaultLoader) {
@@ -68,7 +99,7 @@ export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
         return
       }
 
-      console.log('[ad-strip loader] load playlist:', context.url.slice(0, 160))
+      console.debug('[ad-strip loader] load playlist:', context.url.slice(0, 160))
       const xhr = new XMLHttpRequest()
       this._xhr = xhr
       try {
@@ -92,12 +123,16 @@ export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
             const text = xhr.responseText
             const realUrl = context.url
             const hostname = extractHostname(realUrl)
-            const stripped = stripM3u8Ads(text, {
-              baseUrl: realUrl,
-              hostname,
-              rewriteUri: (l: string) => defaultRewriteUri(l, realUrl, (u: string) => u),
-              logTag: 'tv-ad-strip',
-            })
+            const adStripEnabled = readAdStripEnabled()
+            const stripped = adStripEnabled
+              ? stripM3u8Ads(text, {
+                  baseUrl: realUrl,
+                  hostname,
+                  rewriteUri: (l: string) => defaultRewriteUri(l, realUrl, (u: string) => u),
+                  logTag: 'tv-ad-strip',
+                })
+              : // 关闭: 只做 URI 重写 (等价 stripM3u8Ads 非 ad-CDN fallback)
+                text.split('\n').map((l: string) => defaultRewriteUri(l, realUrl, (u: string) => u)).join('\n')
             // onSuccess 签名: (response, stats, context, networkDetails) —— stats 必须完整
             callbacks.onSuccess({ url: context.url, data: stripped }, makeLoadStats(), context)
           } catch (err) {

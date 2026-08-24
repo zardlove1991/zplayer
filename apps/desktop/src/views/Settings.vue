@@ -693,6 +693,13 @@ function formatBytes(n: number): string {
             <n-switch v-model:value="playerStore.autoPlayNext" />
           </div>
           <div class="set-row">
+            <span class="set-text">过滤视频广告（ffzy/feifei/量子资源）</span>
+            <n-switch v-model:value="playerStore.adStripEnabled" />
+          </div>
+          <div class="set-hint" style="margin: -4px 0 8px 0; font-size: 12px;">
+              关闭时不过滤注入广告段, 避免 ffzy 资源在 strip 后 hls.js 跨边界偶发画面冻结。开启后去掉广告但部分剧集可能短暂卡顿, 可随时切换。
+          </div>
+          <div class="set-row">
             <span class="set-text">优先播放本地缓存</span>
             <n-switch v-model:value="settingStore.preferCache" />
           </div>

@@ -179,12 +179,15 @@ const preparedSrc = ref('')
  * (见 src/utils/m3u8-ad-strip/ploader-string.ts)。段请求 (.ts, responseType=arraybuffer)
  * 走 default loader 兜底。
  */
+// 广告过滤开关: 用户在设置页控制 (playerStore.adStripEnabled), 默认 false。
+// false → pLoader 只做 URI 重写, 跳过 strip, 避免 ffzy strip 后 hls.js 跨边界偶发画面冻结。
+const playerStore = usePlayerStore()
 const hlsConfig = computed(() => {
   // #ifdef APP-VUE
-  return { pLoader: buildPLoaderString('') }
+  return { pLoader: buildPLoaderString('', playerStore.adStripEnabled) }
   // #endif
   // #ifndef APP-VUE
-  return { pLoader: buildPLoaderString('/__proxy/') }
+  return { pLoader: buildPLoaderString('/__proxy/', playerStore.adStripEnabled) }
   // #endif
 })
 
