@@ -30,7 +30,7 @@ const detail = ref<CmsVideoDetail | null>(null)
 const error = ref('')
 const activeFlagIndex = ref(0)
 const descExpanded = ref(false)
-const scrollIntoEp = ref('')
+
 const cachingAll = ref(false)
 
 const videoId = computed(() => route.params.id as string)
@@ -45,6 +45,30 @@ const episodes = computed(() => {
   })
 })
 
+// 显式 ?ep= query(收藏页跳转时附带),优先 history 中的 episodeIndex
+const pendingEpParam = ref<number | null>(null)
+function readQueryEp(): number | null {
+  const raw = route.query.ep
+  if (raw === undefined || raw === null || raw === '') return null
+  const arr = Array.isArray(raw) ? raw[0] : raw
+  const n = Number(arr)
+  return Number.isInteger(n) && n >= 0 ? n : null
+}
+function autoScrollTarget(): number | null {
+  const len = episodes.value.length
+  if (!len) return null
+  if (pendingEpParam.value !== null && pendingEpParam.value < len) return pendingEpParam.value
+  if (historyEpIndex.value >= 0 && historyEpIndex.value < len) return historyEpIndex.value
+  return null
+}
+// desktop 容器是 .content-area(overflow-y:auto)+ 普通 div 布局,不像移动端用 <scroll-view>
+// 因此直接走 scrollIntoView;元素可能异步渲染,最多重试 8 次 × 80ms 兜底
+function scrollToEp(targetIndex: number, attempt = 0) {
+  const el = document.getElementById(`ep-${targetIndex}`)
+  if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return }
+  if (attempt < 8) setTimeout(() => scrollToEp(targetIndex, attempt + 1), 80)
+}
+
 // 历史进度集数
 const historyEpIndex = computed(() => {
   if (!detail.value) return -1
@@ -52,6 +76,14 @@ const historyEpIndex = computed(() => {
   const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId && h.playFlag === flag)
   return hist?.episodeIndex ?? -1
 })
+
+// 兜底:某些路径(冷启动缓存命中 / flag 同帧切换)loadDetail finally 可能提前返回,
+// 用 flush:'post' 在 episodes DOM 挂载后再尝试一次
+watch(() => episodes.value.length, (len) => {
+  if (!len) return
+  const target = autoScrollTarget()
+  if (target !== null) scrollToEp(target)
+}, { flush: 'post' })
 
 const ctaLabel = computed(() => {
   if (historyEpIndex.value < 0 || historyEpIndex.value >= episodes.value.length) return '立即播放'
@@ -160,6 +192,8 @@ function unbindCastWheel() {
 }
 
 async function loadDetail() {
+  // 优先 URL 上的 ?ep= 显式目标(收藏页跳转时会附带),否则回退 history
+  pendingEpParam.value = readQueryEp()
   loading.value = true
   error.value = ''
   try {
@@ -179,21 +213,20 @@ async function loadDetail() {
     error.value = e.message || '加载失败'
   } finally {
     loading.value = false
-    if (historyEpIndex.value >= 0) {
-      setTimeout(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` }, 150)
-    }
+    const target = autoScrollTarget()
+    if (target !== null) scrollToEp(target)
   }
 }
 
-// 切换线路时滚动到历史集
 // TMDB cast 渲染后绑定滚轮横向滚动（异步加载）
 watch(tmdbCast, () => nextTick(bindCastWheel), { flush: 'post' })
 
 watch(activeFlagIndex, () => {
-  scrollIntoEp.value = ''
-  if (historyEpIndex.value >= 0) {
-    nextTick(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` })
-  }
+  // 切线路后按新 flag 的 history 集重新定位;无历史的线路不滚动(留在原位)
+  nextTick(() => {
+    const target = autoScrollTarget()
+    if (target !== null) scrollToEp(target)
+  })
 })
 
 function goPlay(episodeIndex: number) {

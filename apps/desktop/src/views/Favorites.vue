@@ -42,9 +42,19 @@ function switchSite(siteId: string) {
 }
 
 // 收藏 → 详情
+// 携带上次观看的集数 + 线路作为 query,详情页可直接 scrollIntoView 到指定集
+// (不依赖 setTimeout 150ms + history 查找的脆弱时序)
 function goFavoriteDetail(item: FavoriteItem) {
   switchSite(item.siteId)
-  router.push({ path: `/detail/${item.id}` })
+  const hist = historyStore.history.find(
+    h => h.id === item.id && h.siteId === item.siteId,
+  )
+  const query: Record<string, string> = {}
+  if (hist && Number.isInteger(hist.episodeIndex) && hist.episodeIndex >= 0) {
+    query.ep = String(hist.episodeIndex)
+    if (hist.playFlag) query.flag = hist.playFlag
+  }
+  router.push({ path: `/detail/${item.id}`, query })
 }
 
 // 历史 → 播放（带完整 playUrls）
