@@ -5,9 +5,16 @@ import { FilmOutline } from '@vicons/ionicons5'
 import type { CmsVideo } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 
-defineProps<{ film: CmsVideo }>()
+const props = defineProps<{ film: CmsVideo, siteId?: string }>()
 const router = useRouter()
-function goDetail(id: string) { router.push({ path: `/detail/${id}` }) }
+function goDetail(id: string) {
+  router.push({
+    path: `/detail/${id}`,
+    // 跨源聚合搜索结果带 sourceId,详情页据此切到正确的 source
+    // 避免 currentSite 是源 A、点的是源 B 的视频,导致详情拉错
+    query: props.siteId ? { site: props.siteId } : undefined,
+  })
+}
 </script>
 
 <template>

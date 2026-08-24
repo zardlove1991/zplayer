@@ -191,9 +191,21 @@ function unbindCastWheel() {
   }
 }
 
+// 跨源聚合搜索时 VideoCard 会带 ?site=<sourceId>,详情页据此切到正确的 source
+// 否则会用 siteStore.currentSite(侧栏选中的那个源)去查 source B 的 id,拉错视频
+function resolveSourceFromQuery() {
+  const raw = route.query.site
+  if (raw === undefined || raw === null || raw === '') return
+  const id = Array.isArray(raw) ? raw[0] : raw
+  if (typeof id !== 'string' || !id) return
+  if (id === siteStore.currentSiteId) return
+  // 仅在源确实存在(导入/添加过的)时切换,避免外部构造的 siteId 把全局 currentSite 写脏
+  if (siteStore.sites.some(s => s.id === id)) siteStore.setCurrentSite(id)
+}
 async function loadDetail() {
   // 优先 URL 上的 ?ep= 显式目标(收藏页跳转时会附带),否则回退 history
   pendingEpParam.value = readQueryEp()
+  resolveSourceFromQuery()
   loading.value = true
   error.value = ''
   try {
