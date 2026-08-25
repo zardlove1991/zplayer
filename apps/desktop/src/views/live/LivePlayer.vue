@@ -745,7 +745,7 @@ watch(
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #ef4444;
+  background: var(--danger);
   flex-shrink: 0;
   animation: pulse 1.5s ease-in-out infinite;
 }

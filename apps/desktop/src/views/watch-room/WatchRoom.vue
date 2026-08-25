@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { NButton, NInput, NInputNumber, NSwitch, useMessage } from 'naive-ui'
+import { NButton, NInput, NInputNumber, NSwitch, NIcon, useMessage } from 'naive-ui'
+import { LockClosedOutline } from '@vicons/ionicons5'
 import { useWatchRoomStore } from '@/stores/watch-room'
 
 defineOptions({ name: 'WatchRoom' })
@@ -300,7 +301,7 @@ function formatTime(ts: number): string {
           <div class="room-item-info">
             <span class="room-item-name">{{ room.name }}</span>
             <span class="room-item-meta">{{ room.memberCount }} 人 · {{ room.id }}</span>
-            <span v-if="room.password" class="lock-badge">🔒</span>
+            <span v-if="room.password" class="lock-badge"><n-icon :component="LockClosedOutline" size="12" /></span>
           </div>
           <n-button size="small" :loading="joining" @click="handleJoinListRoom(room.id, !!room.password)">加入</n-button>
         </div>
@@ -533,8 +534,9 @@ function formatTime(ts: number): string {
 .room-id { font-size: 12px; color: var(--accent); background: var(--accent-bg); padding: 2px 8px; border-radius: 999px; }
 .owner-badge {
   font-size: 11px;
-  color: #fff;
-  background: var(--accent);
+  color: var(--owner-fg);
+  background: var(--owner-bg);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent);
   padding: 2px 8px;
   border-radius: 999px;
   font-weight: 600;
@@ -555,7 +557,11 @@ function formatTime(ts: number): string {
   gap: 8px;
   padding: 6px 0;
 }
-.member-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.member-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--member-bg); flex-shrink: 0;
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent);
+}
 .member-name { font-size: 13px; color: var(--text-secondary); }
 
 .chat-col { min-width: 0; }

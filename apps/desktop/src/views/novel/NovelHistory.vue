@@ -59,14 +59,14 @@ function removeHistory(item: any) {
 <style scoped>
 .page { padding: 24px 32px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
+.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
 .empty { padding: 80px 0; }
 .history-list { display: flex; flex-direction: column; gap: 12px; }
 .history-item {
   display: flex; gap: 14px; align-items: center; padding: 12px;
   background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md);
 }
-.history-cover { width: 56px; height: 76px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+.history-cover { width: 56px; height: 76px; object-fit: cover; border-radius: var(--radius-sm); flex-shrink: 0; }
 .history-info { flex: 1; min-width: 0; cursor: pointer; }
 .history-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .history-author { font-size: 13px; color: var(--text-muted); }

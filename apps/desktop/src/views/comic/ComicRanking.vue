@@ -142,7 +142,7 @@ onMounted(() => {
 .rank-page { padding: 18px 24px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .header-copy { min-width: 0; }
-.page-title { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 800; color: var(--text-primary); }
+.page-title { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
 .page-subtitle { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
 .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .comic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px; }
@@ -155,7 +155,7 @@ onMounted(() => {
   min-width: 26px;
   height: 22px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.62);
   color: #fff;
   font-size: 12px;

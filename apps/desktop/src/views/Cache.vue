@@ -59,8 +59,10 @@ async function openCacheFolder() {
 }
 .page-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 600;
+  letter-spacing: var(--tracking-tighter);
   color: var(--text-primary);
   flex-shrink: 0;
 }

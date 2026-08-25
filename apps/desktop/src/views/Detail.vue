@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton, NModal, NButton, useMessage } from 'naive-ui'
-import { Home, ArrowBackOutline } from '@vicons/ionicons5'
+import { Home, ArrowBackOutline, FilmOutline, PersonOutline, ThumbsUpOutline } from '@vicons/ionicons5'
 import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
@@ -546,7 +546,7 @@ onBeforeUnmount(unbindCastWheel)
       <div class="hero">
         <div class="hero-body">
           <div class="poster" :style="detail.pic ? { backgroundImage: `url(${proxyResourceUrl(detail.pic)})` } : {}">
-            <div v-if="!detail.pic" class="poster-empty">🎬</div>
+            <div v-if="!detail.pic" class="poster-empty"><n-icon :component="FilmOutline" size="32" /></div>
           </div>
           <div class="hero-meta">
             <div class="title-row">
@@ -689,7 +689,7 @@ onBeforeUnmount(unbindCastWheel)
               @click="openTmdbActor(a)"
             >
               <img v-if="a.photoUrl" class="tmdb-cast-photo" :src="a.photoUrl" alt="" />
-              <span v-else class="tmdb-cast-photo tmdb-cast-photo-empty">🎭</span>
+              <span v-else class="tmdb-cast-photo tmdb-cast-photo-empty"><n-icon :component="PersonOutline" size="22" /></span>
               <span class="tmdb-cast-name">{{ a.name }}</span>
               <span v-if="a.character" class="tmdb-cast-char">{{ a.character }}</span>
             </button>
@@ -713,7 +713,7 @@ onBeforeUnmount(unbindCastWheel)
             >
               <span class="tmdb-work-poster">
                 <img v-if="w.posterUrl" class="tmdb-work-poster-img" :src="w.posterUrl" alt="" loading="lazy" />
-                <span v-else class="tmdb-work-poster-empty">🎬</span>
+                <span v-else class="tmdb-work-poster-empty"><n-icon :component="FilmOutline" size="20" /></span>
               </span>
               <span class="tmdb-work-title">{{ w.title }}</span>
               <span class="tmdb-work-meta">
@@ -756,7 +756,7 @@ onBeforeUnmount(unbindCastWheel)
                   <p class="douban-comment-content">{{ c.content }}</p>
                   <div class="douban-comment-foot">
                     <span v-if="c.createTime" class="douban-comment-time">{{ c.createTime }}</span>
-                    <span v-if="c.votes" class="douban-comment-votes">👍 {{ c.votes }}</span>
+                    <span v-if="c.votes" class="douban-comment-votes"><n-icon :component="ThumbsUpOutline" size="12" /> {{ c.votes }}</span>
                   </div>
                 </div>
               </div>
@@ -796,7 +796,7 @@ onBeforeUnmount(unbindCastWheel)
   background: rgba(255, 255, 255, 0.06);
 }
 .sk-breadcrumb { display: flex; align-items: center; gap: 10px; }
-.sk-crumb { width: 64px; height: 18px; border-radius: 6px; }
+.sk-crumb { width: 64px; height: 18px; border-radius: var(--radius-sm); }
 .sk-crumb--long { width: 150px; }
 .sk-hero { display: flex; gap: 20px; align-items: flex-end; }
 .sk-poster {
@@ -832,7 +832,7 @@ onBeforeUnmount(unbindCastWheel)
 .sk-flags { display: flex; gap: 8px; }
 .sk-flag { width: 80px; height: 32px; border-radius: 999px; }
 .sk-eps-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-.sk-eps-title { width: 80px; height: 20px; border-radius: 6px; }
+.sk-eps-title { width: 80px; height: 20px; border-radius: var(--radius-sm); }
 .sk-eps-count { width: 48px; height: 14px; border-radius: 5px; }
 .sk-eps {
   display: grid;
@@ -891,10 +891,10 @@ onBeforeUnmount(unbindCastWheel)
 }
 .fav-btn:hover { border-color: var(--accent); color: var(--accent); }
 .fav-btn.is-fav {
-  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  background: var(--accent);
   border-color: transparent;
   color: #fff;
-  box-shadow: 0 2px 10px var(--accent-glow);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 4px 12px color-mix(in oklab, var(--accent) 30%, transparent);
 }
 
 .meta-pills { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -921,14 +921,14 @@ onBeforeUnmount(unbindCastWheel)
   width: 100%;
   padding: 16px 24px;
   border-radius: var(--radius-md);
-  border: none;
-  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  border: 1px solid transparent;
+  background: var(--accent);
   color: #fff;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
-  box-shadow: 0 4px 16px var(--accent-glow);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 6px 18px color-mix(in oklab, var(--accent) 30%, transparent);
 }
-.play-cta:hover { transform: scale(0.99); box-shadow: 0 6px 20px var(--accent-glow); }
+.play-cta:hover { transform: scale(0.99); box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent), 0 8px 22px color-mix(in oklab, var(--accent) 30%, transparent); }
 .play-cta:active { transform: scale(0.97); }
 .cta-text { font-size: 16px; font-weight: 700; }
 .cta-sub { font-size: 12px; opacity: 0.7; margin-left: auto; }
@@ -992,10 +992,10 @@ onBeforeUnmount(unbindCastWheel)
 }
 .flag.active {
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  background: var(--accent);
   border-color: transparent;
   font-weight: 600;
-  box-shadow: 0 2px 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 2px 6px color-mix(in oklab, var(--accent) 25%, transparent);
 }
 
 /* Episodes */
@@ -1060,7 +1060,7 @@ onBeforeUnmount(unbindCastWheel)
 .ep-cache:hover { border-color: var(--accent); color: var(--accent); }
 .ep-cache.done { color: var(--accent); background: var(--accent-bg); border-color: transparent; }
 .ep-cache.busy { color: #38bdf8; background: rgba(56, 189, 248, 0.12); border-color: transparent; }
-.ep-cache.partial { color: #f59e0b; background: rgba(245, 158, 11, 0.12); border-color: transparent; }
+.ep-cache.partial { color: var(--warning); background: color-mix(in oklab, var(--warning) 12%, transparent); border-color: transparent; }
 /* ---- TMDB 详情增强 ---- */
 .tmdb-score { color: var(--accent); font-size: 13px; font-weight: 600; }
 .detail-tabs {
@@ -1113,7 +1113,7 @@ onBeforeUnmount(unbindCastWheel)
   width: 96px;
   height: 128px;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
   display: flex;
   align-items: center;
@@ -1144,7 +1144,7 @@ onBeforeUnmount(unbindCastWheel)
   margin-top: 12px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-surface);
 }
 .tmdb-works-panel-head {
@@ -1267,7 +1267,7 @@ onBeforeUnmount(unbindCastWheel)
   display: flex;
   gap: 10px;
   background: var(--bg-elevated);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 12px;
 }
 .douban-comment-avatar {

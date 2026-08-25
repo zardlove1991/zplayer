@@ -309,14 +309,14 @@ function formatUpdated(ts: number): string {
           </div>
         </div>
       </div>
-      <n-empty v-else description="暂无歌单，点击「新建歌单」创建" class="tab-empty">
-        <template #extra>
-          <n-button size="small" type="primary" @click="showCreate = true">
-            <template #icon><n-icon><AddOutline /></n-icon></template>
-            新建歌单
-          </n-button>
-        </template>
-      </n-empty>
+      <EmptyState
+        v-else
+        :icon="AddOutline"
+        title="还没有歌单"
+        hint="点击「新建歌单」把喜欢的歌收纳起来，方便后面一键播放和离线下载"
+        action-label="新建歌单"
+        :action-handler="() => (showCreate = true)"
+      />
     </section>
 
     <!-- 已下载 -->
@@ -399,9 +399,11 @@ function formatUpdated(ts: number): string {
 .page-title {
   flex-shrink: 0;
   margin: 0;
+  font-family: var(--font-display);
   font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0;
+  font-weight: 600;
+  letter-spacing: var(--tracking-tighter);
+  color: var(--text-primary);
 }
 .mine-desc {
   margin: 0;

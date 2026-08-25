@@ -8,7 +8,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="comic-card group">
+  <div class="comic-card group card-pressable">
     <div class="comic-card__cover">
       <img v-if="coverUrl" :src="coverUrl" :alt="title" loading="lazy" />
       <div v-else class="comic-card__cover-fallback">
@@ -30,10 +30,7 @@ defineProps<{
   border: 1px solid var(--border);
   transition: border-color 0.15s, transform 0.15s;
 }
-.comic-card:hover {
-  border-color: var(--accent);
-  transform: translateY(-2px);
-}
+.comic-card:hover { border-color: var(--accent); }
 .comic-card__cover {
   aspect-ratio: 2 / 3;
   background: var(--bg-hover);

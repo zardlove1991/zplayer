@@ -53,7 +53,7 @@ function clearAll() {
 <style scoped>
 .page { padding: 24px 32px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
+.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
 .page-actions { display: flex; gap: 8px; }
 .empty { padding: 80px 0; }
 .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; }

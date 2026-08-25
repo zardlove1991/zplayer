@@ -675,10 +675,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-cover-pedestal {
   padding: 6px;
   border-radius: 18px;
-  background: linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+  background: rgba(255, 255, 255, 0.03);
   box-shadow:
-    0 0 0 1px rgba(255,255,255,0.04),
-    0 32px 64px rgba(0,0,0,0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 32px 64px rgba(0, 0, 0, 0.6),
     0 0 80px -20px var(--glow, #c8a87c);
 }
 .room-cover-frame {
@@ -744,12 +744,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-lyric-line {
   font-size: var(--lyric-fs, 16px); line-height: 2.5; padding: 0 12px; margin: 0;
   color: rgba(255,255,255,0.2);
-  cursor: pointer; border-radius: 4px;
+  cursor: pointer; border-radius: var(--radius-xs);
   transition: all 0.45s ease;
   font-family: -apple-system, 'Noto Sans SC', system-ui, sans-serif;
   font-weight: 300;
 }
-.room-lyric-item { cursor: pointer; padding: 2px 12px; border-radius: 4px; transition: all 0.45s ease; }
+.room-lyric-item { cursor: pointer; padding: 2px 12px; border-radius: var(--radius-xs); transition: all 0.45s ease; }
 .room-lyric-line:hover { color: rgba(255,255,255,0.4); }
 .room-lyric-trans {
   font-size: calc(var(--lyric-fs, 16px) * 0.75); line-height: 1.8; margin: 0;
@@ -794,7 +794,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   height: 100%; border-radius: inherit;
   background: var(--accent);
   transition: width 0.08s linear;
-  box-shadow: 0 0 6px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent),
+    0 1px 4px color-mix(in oklab, var(--accent) 20%, transparent);
 }
 .room-progress-knob {
   position: absolute; top: 50%; transform: translate(-50%, -50%);
@@ -802,7 +803,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   background: var(--accent);
   opacity: 0; transition: opacity 0.2s;
   pointer-events: none;
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent),
+    0 2px 6px color-mix(in oklab, var(--accent) 28%, transparent);
 }
 .room-progress-track:hover .room-progress-knob { opacity: 1; }
 
@@ -831,7 +833,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-play:hover {
   background: var(--accent);
   border-color: transparent;
-  box-shadow: 0 0 32px -4px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 25%, transparent),
+    0 4px 14px color-mix(in oklab, var(--accent) 28%, transparent);
   transform: scale(1.05);
 }
 .room-play:active { transform: scale(0.96); }

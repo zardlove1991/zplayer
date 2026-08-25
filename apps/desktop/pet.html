@@ -246,7 +246,13 @@
       }
       .prompt-chip:hover { border-color: var(--warm); color: var(--warm); background: #fff; transform: translateY(-1px); }
       .prompt-chip:active { transform: scale(.96); }
-      .prompt-chip .pc-icon { font-size: 14px; flex: none; }
+      .prompt-chip .pc-icon {
+  width: 14px; height: 14px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--accent-dark);
+  flex: none;
+}
+.prompt-chip .pc-icon svg { width: 14px; height: 14px; }
 
       .msg { display: flex; flex-direction: column; animation: msg-in .24s cubic-bezier(.22, 1, .36, 1) both; }
       @keyframes msg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
@@ -288,7 +294,13 @@
       }
       .media-card .mc-poster img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .22s ease; }
       .media-card:hover .mc-poster img { transform: scale(1.07); }
-      .media-card .mc-poster .mc-fallback { font-size: 32px; opacity: .55; }
+      .media-card .mc-poster .mc-fallback {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--ink-faint);
+  background: var(--surface);
+}
+.mc-fallback svg { width: 40px; height: 40px; opacity: 0.5; }
       .media-card .mc-badge {
         position: absolute; top: 4px; left: 4px; padding: 1px 5px; border-radius: 6px;
         background: rgba(15, 23, 42, .62); color: #fbbf24; font-size: 9px; font-weight: 700; line-height: 1.5;

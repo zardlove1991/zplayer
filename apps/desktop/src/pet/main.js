@@ -5,6 +5,21 @@
 // - 内容推荐：解析 AI 回复里的「类型：《名称》」（电影 / 小说 / 漫画 / 音乐），经主进程桥
 //   复用主窗口对应模块的 search 接口，结果以卡片形式展示在聊天记录里，点击进详情 / 播放音乐。
 import { parseWeatherRaw, classifyWeather, getGreeting, buildSystemHint, suggestPrompts } from './weather-logic'
+// Inline SVG icon library (lucide-style). 与 pet.html 其他 icon 视觉一致。
+const ICON = {
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+  mask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><line x1="6" y1="17" x2="18" y2="17"/></svg>',
+  flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
+  umbrella: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 12a11.05 11.05 0 0 0-22 0z"/><path d="M12 12v6a3 3 0 0 0 6 0"/></svg>',
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+  snow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/><path d="M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></svg>',
+  hot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4 4 0 1 0 5 0z"/></svg>',
+}
+
 
 const $ = (id) => document.getElementById(id)
 
@@ -147,18 +162,19 @@ function scrollBottom() {
 
 /* ---------- 卡片 ---------- */
 
-function makePoster(url, fallbackEmoji) {
+function makePoster(url, fallbackKey) {
   const poster = document.createElement('div')
   poster.className = 'mc-poster'
+  const fallback = ICON[fallbackKey] || ICON.film
   if (url) {
     const img = document.createElement('img')
     img.src = url
     img.loading = 'lazy'
-    img.onerror = () => { poster.innerHTML = `<span class="mc-fallback">${fallbackEmoji}</span>` }
+    img.onerror = () => { poster.innerHTML = `<span class="mc-fallback">${fallback}</span>` }
     poster.appendChild(img)
   }
   else {
-    poster.innerHTML = `<span class="mc-fallback">${fallbackEmoji}</span>`
+    poster.innerHTML = `<span class="mc-fallback">${fallback}</span>`
   }
   return poster
 }
@@ -199,7 +215,7 @@ function createMovieCard(movie) {
   card.className = 'media-card'
   card.title = '点击在主窗口打开详情'
 
-  const poster = makePoster(movie.pic, '🎬')
+  const poster = makePoster(movie.pic, 'film')
   if (movie.score) {
     const badge = document.createElement('span')
     badge.className = 'mc-badge'
@@ -227,7 +243,7 @@ function createNovelCard(item) {
   card.className = 'media-card'
   card.title = '点击在主窗口打开小说详情'
 
-  const poster = makePoster(item.cover, '📖')
+  const poster = makePoster(item.cover, 'book')
   makeTypeBadge(poster, '小说')
 
   const metaParts = [{ text: item.author || '未知作者' }]
@@ -254,7 +270,7 @@ function createComicCard(item) {
   card.className = 'media-card'
   card.title = '点击在主窗口打开漫画详情'
 
-  const poster = makePoster(item.cover, '📚')
+  const poster = makePoster(item.cover, 'book')
   makeTypeBadge(poster, '漫画')
 
   const metaParts = [{ text: item.authors || '未知作者' }]
@@ -281,7 +297,7 @@ function createMusicCard(song) {
   card.className = 'media-card media-card--music'
   card.title = '点击在主窗口播放这首歌'
 
-  const poster = makePoster(song.cover, '🎵')
+  const poster = makePoster(song.cover, 'music')
   poster.classList.add('mc-poster--square')
   const play = document.createElement('span')
   play.className = 'mc-play'
@@ -317,7 +333,7 @@ function render() {
     for (const p of suggestPrompts(currentScene)) {
       const chip = document.createElement('button')
       chip.className = 'prompt-chip'
-      chip.innerHTML = `<span class="pc-icon">${p.icon}</span><span>${p.text}</span>`
+      chip.innerHTML = `<span class="pc-icon">${ICON[p.icon] || p.icon}</span><span>${p.text}</span>`
       chip.addEventListener('click', () => {
         inputEl.value = p.text
         send()

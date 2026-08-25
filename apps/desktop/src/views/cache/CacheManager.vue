@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NEmpty, NTabs, NTabPane, NIcon, useMessage } from 'naive-ui'
-import { MusicalNotesOutline, PlayOutline, TrashOutline, BookOutline } from '@vicons/ionicons5'
+import { MusicalNotesOutline, PlayOutline, TrashOutline, BookOutline, FilmOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
 import { QUALITY_LABEL } from '@zplayer/shared/music'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -249,11 +249,13 @@ onMounted(() => {
         </section>
 
         <div v-if="!sortedShows.length" class="cache-empty">
-          <n-empty description="暂无视频缓存">
-            <template #extra>
-              <n-button size="small" type="primary" @click="router.push('/')">去浏览影片</n-button>
-            </template>
-          </n-empty>
+          <EmptyState
+            :icon="FilmOutline"
+            title="还没有视频缓存"
+            hint="在影片详情页或播放页点击「缓存」，下载后即可离线观看"
+            action-label="去浏览影片"
+            :action-handler="() => router.push('/')"
+          />
           <p class="cache-empty-hint">在影片详情页或播放页点击「缓存」，下载后即可离线观看</p>
         </div>
       </n-tab-pane>
@@ -303,11 +305,13 @@ onMounted(() => {
           </div>
         </div>
         <div v-else class="cache-empty">
-          <n-empty description="暂无音乐缓存">
-            <template #extra>
-              <n-button size="small" type="primary" @click="router.push('/music')">去音乐库</n-button>
-            </template>
-          </n-empty>
+          <EmptyState
+            :icon="MusicalNotesOutline"
+            title="还没有音乐缓存"
+            hint="在歌曲列表里点下载按钮，文件会出现在这里方便离线播放"
+            action-label="去音乐库"
+            :action-handler="() => router.push('/music')"
+          />
           <p class="cache-empty-hint">在歌曲列表点击下载按钮，即可离线收听</p>
         </div>
       </n-tab-pane>
@@ -359,11 +363,13 @@ onMounted(() => {
           </div>
         </div>
         <div v-else class="cache-empty">
-          <n-empty description="暂无小说缓存">
-            <template #extra>
-              <n-button size="small" type="primary" @click="router.push('/novel')">去小说库</n-button>
-            </template>
-          </n-empty>
+          <EmptyState
+            :icon="BookOutline"
+            title="还没有小说缓存"
+            hint="阅读器设置里打开自动缓存，下次开书直接读，不用再走流量"
+            action-label="去书架看看"
+            :action-handler="() => router.push('/novel')"
+          />
           <p class="cache-empty-hint">详情页「缓存全书」批量缓存 / 阅读页「缓存本章」单章缓存</p>
         </div>
       </n-tab-pane>

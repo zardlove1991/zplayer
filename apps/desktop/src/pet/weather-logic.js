@@ -63,22 +63,22 @@ export function suggestPrompts(scene) {
   const hour = new Date().getHours()
   const isNight = hour >= 22 || hour < 6
   const fixed = [
-    { icon: '🎬', text: '推荐一部电影' },
-    { icon: '📖', text: '找本小说看' },
+    { icon: 'film', text: '推荐一部电影' },
+    { icon: 'book', text: '找本小说看' },
   ]
   const dynamicMap = {
-    alert:    [{ icon: '🏠', text: '宅家推荐' }, { icon: '🎬', text: '来点轻松的' }],
-    haze:     [{ icon: '😷', text: '宅家推荐' }, { icon: '🎬', text: '来点轻松的' }],
-    snow:     [{ icon: '🔥', text: '找部暖的' }, { icon: '📖', text: '看点长的' }],
-    cold:     [{ icon: '🔥', text: '找部暖的' }, { icon: '📖', text: '看点长的' }],
-    rain:     [{ icon: '☔', text: '雨天适合看啥' }, { icon: '🎵', text: '来首歌' }],
-    hot:      [{ icon: '🎵', text: '来首歌' }, { icon: '☀️', text: '推荐清爽点的' }],
-    sunny:    [{ icon: '🎵', text: '来首歌' }, { icon: '☀️', text: '适合看啥' }],
-    mild:     [{ icon: '🎵', text: '来首歌' }, { icon: '☀️', text: '适合看啥' }],
-    unknown:  [{ icon: '🎵', text: '来首歌' }, { icon: '☀️', text: '适合看啥' }],
+    alert:    [{ icon: 'home', text: '宅家推荐' }, { icon: 'film', text: '来点轻松的' }],
+    haze:     [{ icon: 'mask', text: '宅家推荐' }, { icon: 'film', text: '来点轻松的' }],
+    snow:     [{ icon: 'flame', text: '找部暖的' }, { icon: 'book', text: '看点长的' }],
+    cold:     [{ icon: 'flame', text: '找部暖的' }, { icon: 'book', text: '看点长的' }],
+    rain:     [{ icon: 'umbrella', text: '雨天适合看啥' }, { icon: 'music', text: '来首歌' }],
+    hot:      [{ icon: 'music', text: '来首歌' }, { icon: 'sun', text: '推荐清爽点的' }],
+    sunny:    [{ icon: 'music', text: '来首歌' }, { icon: 'sun', text: '适合看啥' }],
+    mild:     [{ icon: 'music', text: '来首歌' }, { icon: 'sun', text: '适合看啥' }],
+    unknown:  [{ icon: 'music', text: '来首歌' }, { icon: 'sun', text: '适合看啥' }],
   }
   const dynamic = [...(dynamicMap[scene] || dynamicMap.unknown)]
-  if (isNight) dynamic[1] = { icon: '🌙', text: '睡前故事' }
+  if (isNight) dynamic[1] = { icon: 'moon', text: '睡前故事' }
   return [...fixed, ...dynamic]
 }
 

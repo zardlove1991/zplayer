@@ -11,6 +11,7 @@ import SearchInput from './components/SearchInput.vue'
 import WindowControls from './components/WindowControls.vue'
 import TopBarWeather from './components/TopBarWeather.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
+import AudioMiniBar from './components/audio/AudioMiniBar.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
 import MiniVideoPlayer from './components/MiniVideoPlayer.vue'
 import { useThemeColor } from './composables/useThemeColor'
@@ -21,6 +22,7 @@ import { usePlayerStore } from '@zplayer/shared/video'
 import { useNovelSettingStore, useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useMusicPlayer } from './composables/useMusicPlayer'
+import { useAudioPlayer } from './audio/useAudioPlayer'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
@@ -45,9 +47,10 @@ const musicStore = useMusicStore()
 const musicPlayerShow = ref(false)
 const globalShortcutPlayer = useMusicPlayer()
 const tts = useNovelTtsGlobal()
+const audioPlayer = useAudioPlayer()
 
 const showPlayerBar = computed(() =>
-  route.name !== 'Home' || !!musicStore.currentSong || tts.isActive.value || tts.hasSession.value,
+  route.name !== 'Home' || !!musicStore.currentSong || tts.isActive.value || tts.hasSession.value || !!audioPlayer.currentEpisode.value,
 )
 
 const settingStore = useSettingStore()
@@ -135,6 +138,14 @@ const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
 
 function refreshAggregatePlugin(force = false): Promise<void> {
   const settingStore = useSettingStore()
+
+// 三方互斥：music 真在播 → 让 audio 让位（audio 进入时已调 musicPlayer.stopMusic）。
+// 仅在 music 真播（playing=true）时停 audio，避免 page navigation / persist 恢复误伤。
+watch(() => musicStore.playing, (playing) => {
+  if (playing && audioPlayer.currentEpisode.value) {
+    audioPlayer.stop()
+  }
+})
   if (!settingStore.aggregatePlugin.enabled || !isWebDAVConfigured(settingStore.webdavConfig)) return Promise.resolve()
   return aggregatePluginRefresher.refresh(force)
 }
@@ -289,14 +300,17 @@ watch(
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicCategory', 'ComicSearch', 'ComicShelf', 'ComicHistory', 'Weather']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicCategory', 'ComicSearch', 'ComicShelf', 'ComicHistory', 'Weather', 'Audio']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </RouterView>
               </div>
 
               <!-- 底部播放栏 -->
-              <footer v-if="showPlayerBar" class="player-bar"><FooterPlayer @expand="musicPlayerShow = true" /></footer>
+              <footer v-if="showPlayerBar" class="player-bar">
+                <AudioMiniBar v-if="audioPlayer.currentEpisode.value" />
+                <FooterPlayer v-else @expand="musicPlayerShow = true" />
+              </footer>
             </div>
           </div>
           </div>

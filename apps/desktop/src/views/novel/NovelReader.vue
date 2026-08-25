@@ -481,8 +481,12 @@ onUnmounted(() => {
   margin: auto;
 }
 .chapter-title {
-  font-size: 1.4em; font-weight: 700; text-align: center;
-  margin: 0 0 1.8em; opacity: 0.9;
+  font-size: var(--reader-title-size);
+  font-weight: var(--reader-title-weight);
+  text-align: center;
+  margin: 0 0 1.8em;
+  opacity: 0.9;
+  letter-spacing: var(--tracking-tighter);
 }
 .reader-para { margin: 0 0 1em; text-indent: 2em; word-break: break-word; }
 .reader-error { padding: 80px 0; }
@@ -546,7 +550,7 @@ onUnmounted(() => {
 /* 听书高亮：当前朗读段落 */
 .reader-para--tts {
   background: var(--accent-bg);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--accent) !important;
 }
 

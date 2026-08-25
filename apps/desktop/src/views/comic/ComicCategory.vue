@@ -252,7 +252,7 @@ onMounted(() => {
 .category-page { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-shrink: 0; }
 .header-copy { min-width: 0; }
-.page-title { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 800; color: var(--text-primary); }
+.page-title { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
 .page-subtitle { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
 .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; flex-shrink: 0; }

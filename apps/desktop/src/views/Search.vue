@@ -277,11 +277,11 @@ watch(hotType, () => loadHot(), { immediate: true })
         </div>
 
         <div v-if="searched && !loading && !hasResults" class="no-result">
-          <NEmpty description="">
-            <template #description>
-              <span class="no-result-text">未找到「{{ keyword }}」相关影片</span>
-            </template>
-          </NEmpty>
+          <EmptyState
+            :icon="SearchOutline"
+            title="没有匹配的结果"
+            :hint="`试试更短的关键词，或者换个源（当前关键词：${keyword}）`"
+          />
         </div>
         <div v-if="!searched && history.length === 0" class="hero-hint">输入关键词开始搜索</div>
       </div>
@@ -409,7 +409,7 @@ watch(hotType, () => loadHot(), { immediate: true })
   border: none;
   cursor: pointer;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   transition: color 0.15s;
 }
 .history-clear:hover { color: var(--text-primary); }
@@ -480,7 +480,7 @@ watch(hotType, () => loadHot(), { immediate: true })
   font-weight: 500;
   color: rgba(255, 255, 255, 0.92);
   background: rgba(0, 0, 0, 0.65);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   backdrop-filter: blur(4px);
   max-width: 80px;
   overflow: hidden;
@@ -498,7 +498,7 @@ watch(hotType, () => loadHot(), { immediate: true })
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-md);
   z-index: 100;
   overflow: hidden;
 }
@@ -535,7 +535,7 @@ watch(hotType, () => loadHot(), { immediate: true })
   gap: 8px;
   padding: 6px 4px;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   transition: background 0.15s;
 }
 .hot-item:hover { background: var(--bg-hover); }

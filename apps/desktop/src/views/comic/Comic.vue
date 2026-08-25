@@ -210,7 +210,7 @@ watch(allAdapters, (adapters) => {
 <style scoped>
 .page { padding: 18px 24px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
-.page-title { font-family: var(--font-display); font-size: 18px; font-weight: 800; color: var(--text-primary); margin: 0; flex-shrink: 0; }
+.page-title { font-family: var(--font-display); font-size: 18px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); margin: 0; flex-shrink: 0; }
 .search-box { display: flex; gap: 8px; max-width: 480px; flex-shrink: 0; }
 
 /* 漫画源健康状态 */
@@ -230,9 +230,9 @@ watch(allAdapters, (adapters) => {
 .tt-unknown { font-size: 13px; color: var(--text-muted); }
 
 /* 色点状态 */
-:deep(.dot-healthy) { background: #4caf50 !important; }
-:deep(.dot-degraded) { background: #ffa726 !important; }
-:deep(.dot-unhealthy) { background: #f44336 !important; }
+:deep(.dot-healthy) { background: var(--health-ok) !important; }
+:deep(.dot-degraded) { background: var(--health-warn) !important; }
+:deep(.dot-unhealthy) { background: var(--health-bad) !important; }
 :deep(.dot-unknown) { background: #ccc !important; }
 
 .section { margin-bottom: 20px; }

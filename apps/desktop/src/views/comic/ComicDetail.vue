@@ -359,8 +359,9 @@ onMounted(load)
 .hero-cover-ph {
   width: 100%; height: 100%;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, var(--bg-elevated), var(--bg-hover));
-  font-size: 42px; font-weight: 800; color: var(--accent); font-family: var(--font-display);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: var(--text-h1); font-weight: 800; color: var(--accent); font-family: var(--font-display); letter-spacing: var(--tracking-tighter);
 }
 .hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
 .hero-title {

@@ -267,8 +267,8 @@ function formatBytes(n: number): string {
 }
 .cache-status.ok { color: var(--accent); background: var(--accent-bg); }
 .cache-status.busy { color: #38bdf8; background: rgba(56, 189, 248, 0.12); }
-.cache-status.warn { color: #f59e0b; background: rgba(245, 158, 11, 0.12); }
-.cache-status.err { color: #ef4444; background: rgba(239, 68, 68, 0.12); }
+.cache-status.warn { color: var(--warning); background: color-mix(in oklab, var(--warning) 12%, transparent); }
+.cache-status.err { color: var(--danger); background: color-mix(in oklab, var(--danger) 12%, transparent); }
 .cache-status.idle { color: var(--text-secondary); background: var(--bg-elevated); }
 
 .cache-stats {

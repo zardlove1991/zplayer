@@ -270,7 +270,7 @@ async function clearAll() {
   width: 52px;
   height: 68px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   cursor: pointer;
 }

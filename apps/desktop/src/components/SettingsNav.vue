@@ -134,7 +134,9 @@ function select(id: string) {
 .nav-item.active {
   background: var(--accent);
   color: #fff;
-  box-shadow: 0 2px 10px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent),
+    0 2px 8px color-mix(in oklab, var(--accent) 20%, transparent);
 }
 .nav-label { font-size: 13px; font-weight: 500; }
 </style>

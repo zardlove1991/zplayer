@@ -394,8 +394,8 @@ function goSources() {
 .error-banner {
   padding: 10px 16px;
   margin-bottom: 12px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.25);
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+  border: 1px solid color-mix(in oklab, var(--danger) 25%, transparent);
   border-radius: var(--radius-sm);
   color: var(--danger);
   font-size: 12px;

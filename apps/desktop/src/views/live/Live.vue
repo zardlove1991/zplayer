@@ -507,9 +507,11 @@ onActivated(() => {
 .page-title {
   flex-shrink: 0;
   margin: 0;
+  font-family: var(--font-display);
   font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0;
+  font-weight: 600;
+  letter-spacing: var(--tracking-tighter);
+  color: var(--text-primary);
 }
 .live-desc {
   margin: 0;
@@ -691,6 +693,7 @@ onActivated(() => {
 .channel-progress-bar {
   height: 100%;
   background: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent);
   transition: width 0.6s linear;
 }
 
@@ -728,7 +731,7 @@ onActivated(() => {
   border: none;
   cursor: pointer;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   transition: all 0.15s;
   flex-shrink: 0;
 }
@@ -739,7 +742,7 @@ onActivated(() => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #ef4444;
+  background: var(--danger);
   animation: pulse 1.5s ease-in-out infinite;
 }
 @keyframes pulse {
@@ -772,7 +775,8 @@ onActivated(() => {
 }
 .source-indicator.on {
   background: var(--accent);
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent),
+    0 1px 4px color-mix(in oklab, var(--accent) 24%, transparent);
 }
 .source-info {
   flex: 1;
@@ -791,7 +795,7 @@ onActivated(() => {
   text-overflow: ellipsis;
 }
 .source-meta { font-size: 10px; color: var(--text-muted); }
-.source-stale { font-size: 10px; color: #ffa726; margin-top: 2px; }
+.source-stale { font-size: 10px; color: var(--warning); margin-top: 2px; }
 .source-actions { display: flex; gap: 4px; flex-shrink: 0; }
 .add-source-form {
   margin-top: 14px;
@@ -820,15 +824,15 @@ onActivated(() => {
   border-radius: 50%;
   display: inline-block;
 }
-.dot-healthy { background: #4caf50; box-shadow: 0 0 6px rgba(76, 175, 80, 0.5); }
-.dot-degraded { background: #ffa726; }
-.dot-unhealthy { background: #f44336; }
+.dot-healthy { background: var(--health-ok); box-shadow: 0 0 6px color-mix(in oklab, var(--health-ok) 50%, transparent); }
+.dot-degraded { background: var(--health-warn); }
+.dot-unhealthy { background: var(--health-bad); }
 .dot-unknown { background: var(--text-muted); opacity: 0.5; }
 .health-pop { max-width: 340px; font-size: 12px; line-height: 1.6; }
 .health-status { font-weight: 600; }
-.status-ok { color: #4caf50; }
-.status-warn { color: #ffa726; }
-.status-bad { color: #f44336; }
+.status-ok { color: var(--health-ok); }
+.status-warn { color: var(--health-warn); }
+.status-bad { color: var(--health-bad); }
 .health-error {
   color: var(--text-secondary);
   word-break: break-all;

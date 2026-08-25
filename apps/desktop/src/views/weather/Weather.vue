@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { NButton, NEmpty, NModal, NSelect, NSkeleton, useMessage } from 'naive-ui'
+import { NButton, NEmpty, NIcon, NModal, NSelect, NSkeleton, useMessage } from 'naive-ui'
 import { CITY_LIST, locateCity, useWeather } from '@zplayer/shared/weather'
 import type { WeatherCity } from '@zplayer/shared/weather'
+import {
+  SunnyOutline,
+  RainyOutline,
+  ThunderstormOutline,
+  SnowOutline,
+  CloudyOutline,
+  PartlySunnyOutline,
+} from '@vicons/ionicons5'
+
 
 defineOptions({ name: 'Weather' })
 
@@ -119,30 +128,40 @@ function formatTime(ts: number): string {
   return pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes())
 }
 
-const WEATHER_EMOJI: Array<[string, string]> = [
-  ['晴', '☀️'],
-  ['雷阵雨', '⛈️'],
-  ['暴雨', '⛈️'],
-  ['大雨', '🌧️'],
-  ['中雨', '🌧️'],
-  ['小雨', '🌧️'],
-  ['阵雨', '🌦️'],
-  ['雨夹雪', '🌨️'],
-  ['大雪', '❄️'],
-  ['中雪', '🌨️'],
-  ['小雪', '🌨️'],
-  ['霜冻', '🌨️'],
-  ['雪', '🌨️'],
-  ['雾', '🌫️'],
-  ['阴', '☁️'],
-  ['多云', '⛅'],
+const WEATHER_ICON: Array<[string, string]> = [
+  ['晴', 'sunny'],
+  ['雷阵雨', 'thunder'],
+  ['暴雨', 'thunder'],
+  ['大雨', 'rain'],
+  ['中雨', 'rain'],
+  ['小雨', 'rain'],
+  ['阵雨', 'rain'],
+  ['雨夹雪', 'snow'],
+  ['大雪', 'snow'],
+  ['中雪', 'snow'],
+  ['小雪', 'snow'],
+  ['霜冻', 'snow'],
+  ['雪', 'snow'],
+  ['雾', 'fog'],
+  ['阴', 'cloud'],
+  ['多云', 'partly'],
 ]
 
-function weatherEmoji(text: string): string {
-  for (const [key, emoji] of WEATHER_EMOJI) {
-    if (text.includes(key)) return emoji
+function weatherIcon(text: string): string {
+  for (const [key, icon] of WEATHER_ICON) {
+    if (text.includes(key)) return icon
   }
-  return '🌤️'
+  return 'partly'
+}
+
+const WEATHER_ICON_COMPONENTS: Record<string, any> = {
+  sunny: SunnyOutline,
+  rain: RainyOutline,
+  thunder: ThunderstormOutline,
+  snow: SnowOutline,
+  fog: CloudyOutline,
+  cloud: CloudyOutline,
+  partly: PartlySunnyOutline,
 }
 
 function aqiColor(name: string): string {
@@ -247,7 +266,7 @@ onBeforeUnmount(() => {
             <span class="now-city-province">{{ data.city.province }}</span>
           </div>
           <div class="now-weather">
-            <span class="now-emoji">{{ weatherEmoji(data.now.weather) }}</span>
+            <n-icon class="now-emoji" :component="WEATHER_ICON_COMPONENTS[weatherIcon(data.now.weather)]" size="32" />
             <span>{{ data.now.weather }}</span>
           </div>
           <div class="now-meta">
@@ -278,7 +297,7 @@ onBeforeUnmount(() => {
           <div class="hourly-list">
             <div v-for="(h, i) in data.hourly" :key="i" class="hourly-item">
               <span class="hourly-time">{{ h.time }}</span>
-              <span class="hourly-emoji">{{ weatherEmoji(h.weather) }}</span>
+              <n-icon class="hourly-emoji" :component="WEATHER_ICON_COMPONENTS[weatherIcon(h.weather)]" size="18" />
               <span class="hourly-temp">{{ Math.round(h.temp) }}°</span>
               <span class="hourly-wind">{{ h.windScale }}</span>
             </div>
@@ -298,7 +317,7 @@ onBeforeUnmount(() => {
               <span class="daily-date">{{ monthDay(d.date) }}</span>
             </div>
             <div class="daily-weather">
-              <span class="daily-emoji">{{ weatherEmoji(d.dayWeather) }}</span>
+              <n-icon class="daily-emoji" :component="WEATHER_ICON_COMPONENTS[weatherIcon(d.dayWeather)]" size="18" />
               <span class="daily-text">{{ d.dayWeather }} / {{ d.nightWeather }}</span>
             </div>
             <div class="daily-temp">
@@ -414,8 +433,10 @@ onBeforeUnmount(() => {
 .page-title {
   flex-shrink: 0;
   margin: 0;
+  font-family: var(--font-display);
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 600;
+  letter-spacing: var(--tracking-tighter);
   color: var(--text-primary);
 }
 .weather-desc {
@@ -446,8 +467,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  background: rgba(229, 57, 53, 0.08);
-  border: 1px solid rgba(229, 57, 53, 0.25);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
   border-radius: var(--radius-md);
 }
 .alarm-content {
@@ -466,12 +487,12 @@ onBeforeUnmount(() => {
 }
 .alarm-title {
   font-weight: 700;
-  color: #e53935;
+  color: var(--warning-fg);
 }
 .alarm-level {
   font-weight: 600;
-  color: #e53935;
-  background: rgba(229, 57, 53, 0.12);
+  color: var(--warning-fg);
+  background: var(--warning-bg-strong);
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
@@ -532,10 +553,11 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 .now-temp {
-  font-size: 64px;
-  font-weight: 300;
+  font-size: 48px;
+  font-weight: 500;
   line-height: 1;
   color: var(--text-primary);
+  letter-spacing: var(--tracking-tighter);
   font-variant-numeric: tabular-nums;
 }
 .aqi-badge {

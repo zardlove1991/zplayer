@@ -2,6 +2,15 @@
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { locateCity, useWeather } from '@zplayer/shared/weather'
+import { NIcon } from 'naive-ui'
+import {
+  SunnyOutline,
+  RainyOutline,
+  ThunderstormOutline,
+  SnowOutline,
+  CloudyOutline,
+  PartlySunnyOutline,
+} from '@vicons/ionicons5'
 
 const router = useRouter()
 const { store, load } = useWeather()
@@ -9,33 +18,43 @@ const data = computed(() => store.data)
 
 const cityName = computed(() => store.city?.city || data.value?.city.city || '天气')
 
-const WEATHER_EMOJI: Array<[string, string]> = [
-  ['晴', '☀️'],
-  ['雷阵雨', '⛈️'],
-  ['暴雨', '⛈️'],
-  ['大雨', '🌧️'],
-  ['中雨', '🌧️'],
-  ['小雨', '🌧️'],
-  ['阵雨', '🌦️'],
-  ['雨夹雪', '🌨️'],
-  ['大雪', '❄️'],
-  ['中雪', '🌨️'],
-  ['小雪', '🌨️'],
-  ['霜冻', '🌨️'],
-  ['雪', '🌨️'],
-  ['雾', '🌫️'],
-  ['阴', '☁️'],
-  ['多云', '⛅'],
+const WEATHER_ICON: Array<[string, string]> = [
+  ['晴', 'sunny'],
+  ['雷阵雨', 'thunder'],
+  ['暴雨', 'thunder'],
+  ['大雨', 'rain'],
+  ['中雨', 'rain'],
+  ['小雨', 'rain'],
+  ['阵雨', 'rain'],
+  ['雨夹雪', 'snow'],
+  ['大雪', 'snow'],
+  ['中雪', 'snow'],
+  ['小雪', 'snow'],
+  ['霜冻', 'snow'],
+  ['雪', 'snow'],
+  ['雾', 'fog'],
+  ['阴', 'cloud'],
+  ['多云', 'partly'],
 ]
 
-function weatherEmoji(text: string): string {
-  for (const [key, emoji] of WEATHER_EMOJI) {
-    if (text.includes(key)) return emoji
+function weatherIcon(text: string): string {
+  for (const [key, icon] of WEATHER_ICON) {
+    if (text.includes(key)) return icon
   }
-  return '🌤️'
+  return 'partly'
 }
 
-const displayEmoji = computed(() => (data.value ? weatherEmoji(data.value.now.weather) : '🌤️'))
+const WEATHER_ICON_COMPONENTS: Record<string, any> = {
+  sunny: SunnyOutline,
+  rain: RainyOutline,
+  thunder: ThunderstormOutline,
+  snow: SnowOutline,
+  fog: CloudyOutline,
+  cloud: CloudyOutline,
+  partly: PartlySunnyOutline,
+}
+
+const iconName = computed(() => (data.value ? weatherIcon(data.value.now.weather) : 'partly'))
 const displayTemp = computed(() => (data.value ? `${Math.round(data.value.now.temp)}°` : ''))
 const title = computed(() => (data.value ? `${cityName.value} ${data.value.now.weather} ${displayTemp.value}，点击查看详情` : '天气预报'))
 
@@ -54,7 +73,7 @@ onMounted(async () => {
 
 <template>
   <button class="tb-weather" :title="title" @click="router.push('/weather')">
-    <span class="tw-emoji">{{ displayEmoji }}</span>
+    <n-icon class="tw-emoji" :component="WEATHER_ICON_COMPONENTS[iconName]" size="16" />
     <span v-if="displayTemp" class="tw-temp">{{ displayTemp }}</span>
     <span class="tw-city">{{ cityName }}</span>
   </button>
@@ -70,19 +89,23 @@ onMounted(async () => {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 12px;
-  transition: all 0.15s;
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
   flex-shrink: 0;
 }
 .tb-weather:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-hover);
 }
 .tw-emoji {
-  font-size: 15px;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
 }
 .tw-temp {
   font-weight: 700;

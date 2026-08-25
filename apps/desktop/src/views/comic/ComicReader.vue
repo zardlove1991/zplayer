@@ -296,7 +296,7 @@ onUnmounted(() => {
   display: block;
   width: 100%;
   margin: 0 0 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   cursor: zoom-in;
   background: var(--bg-elevated);
 }
@@ -308,7 +308,7 @@ onUnmounted(() => {
   object-fit: contain;
 }
 .reader-loading { max-width: 720px; margin: 0 auto; padding: 24px; }
-.comic-skel { aspect-ratio: 2 / 3; border-radius: 4px; background: var(--bg-elevated); margin-bottom: 12px; }
+.comic-skel { aspect-ratio: 2 / 3; border-radius: var(--radius-xs); background: var(--bg-elevated); margin-bottom: 12px; }
 .reader-error { padding: 80px 0; }
 
 /* ── 章节底部导航 ── */
@@ -357,7 +357,7 @@ onUnmounted(() => {
   max-width: 96vw;
   max-height: 94vh;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   cursor: default;
 }
 .zoom-hint {

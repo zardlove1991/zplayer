@@ -28,7 +28,7 @@ function onKeydown(event: KeyboardEvent) {
 
 <template>
   <div
-    class="album-card"
+    class="album-card card-pressable"
     role="button"
     tabindex="0"
     @click="emit('select')"

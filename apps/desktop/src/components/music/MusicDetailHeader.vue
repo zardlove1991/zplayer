@@ -93,8 +93,10 @@ const { src: avatarSrc } = useFetchImage(() => props.avatar)
 .detail-heading { min-width: 0; }
 .detail-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 600;
+  letter-spacing: var(--tracking-tighter);
   letter-spacing: 0;
 }
 .detail-sub {

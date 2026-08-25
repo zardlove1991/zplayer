@@ -124,13 +124,13 @@ onMounted(load)
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .page-title-wrap { display: flex; align-items: baseline; gap: 10px; }
 .page-actions { display: flex; gap: 8px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
+.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
 .catalog-count { font-size: 13px; color: var(--text-muted); }
 .pager { display: flex; justify-content: center; margin-top: 16px; }
 .catalog { display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 280px); overflow-y: auto; }
 .catalog-item {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px;
-  background: var(--bg-elevated); border: 1px solid transparent; border-radius: 6px;
+  background: var(--bg-elevated); border: 1px solid transparent; border-radius: var(--radius-sm);
   font-size: 13px; color: var(--text-secondary); cursor: pointer; text-align: left;
 }
 .catalog-item:hover { border-color: var(--accent); color: var(--text-primary); }

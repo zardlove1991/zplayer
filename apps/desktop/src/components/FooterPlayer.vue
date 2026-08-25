@@ -378,7 +378,7 @@ function jumpToReader() {
   gap: 12px;
 }
 .fp-left { display: flex; align-items: center; gap: 12px; width: 200px; cursor: pointer; flex-shrink: 0; }
-.fp-cover { width: 42px; height: 42px; border-radius: 6px; background: var(--bg-elevated); overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.fp-cover { width: 42px; height: 42px; border-radius: var(--radius-sm); background: var(--bg-elevated); overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .fp-cover img { width: 100%; height: 100%; object-fit: cover; }
 .fp-meta { min-width: 0; }
 .fp-title { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -390,19 +390,32 @@ function jumpToReader() {
   width: 38px; height: 38px; border-radius: 50%; border: none;
   background: var(--accent); color: #fff; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 10px var(--accent-glow); transition: transform 0.15s;
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent),
+    0 2px 8px color-mix(in oklab, var(--accent) 22%, transparent);
+  transition: transform 0.15s;
 }
 .ctrl-play:hover { transform: scale(1.08); }
 .ctrl-play:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .fp-progress { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .fp-time { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 38px; }
+
+/* ── n-slider 填充轨道：跟 Player.vue 进度条保持同一种 inset 高光 + tinted shadow 路线 ── */
+.fp-slider :deep(.n-slider-fill) {
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 25%, transparent);
+}
+.fp-slider :deep(.n-slider-handle-wrapper) { box-shadow: none; }
+.fp-slider :deep(.n-slider-handle-wrapper:hover .n-slider-handle),
+.fp-slider :deep(.n-slider-handle-wrapper:active .n-slider-handle) {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 25%, transparent);
+}
 .fp-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .fp-quality { width: 68px; }
 .fp-rate-btn {
   background: none; border: none; cursor: pointer;
   font-size: 11px; font-variant-numeric: tabular-nums;
-  color: var(--text-muted); padding: 2px 6px; border-radius: 4px;
+  color: var(--text-muted); padding: 2px 6px; border-radius: var(--radius-xs);
   transition: color 0.14s, background 0.14s; white-space: nowrap;
   min-width: 30px;
 }
@@ -417,7 +430,7 @@ function jumpToReader() {
 .queue-list { overflow-y: auto; position: relative; }
 .queue-item {
   display: flex; align-items: center; gap: 8px;
-  padding: 6px 8px; border-radius: 6px; cursor: pointer;
+  padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer;
   transition: background 0.12s;
 }
 .queue-item:hover { background: var(--bg-hover); }
@@ -433,7 +446,7 @@ function jumpToReader() {
 .sleep-menu-title { font-size: 12px; font-weight: 600; color: var(--text-muted); padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
 .sleep-opt {
   background: none; border: none; cursor: pointer;
-  text-align: left; padding: 6px 10px; border-radius: 6px;
+  text-align: left; padding: 6px 10px; border-radius: var(--radius-sm);
   font-size: 13px; color: var(--text-primary);
   transition: background 0.12s;
 }
@@ -444,8 +457,10 @@ function jumpToReader() {
 .fp-progress--tts { flex: 1; min-width: 120px; max-width: 340px; justify-content: center; }
 .tts-track { flex: 1; min-width: 60px; height: 4px; border-radius: 999px; background: var(--bg-hover); overflow: hidden; }
 .tts-track-fill {
-  height: 100%; border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-hover));
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 25%, transparent);
   transition: width 0.25s ease;
 }
 .tts-count { min-width: 26px; text-align: center; }

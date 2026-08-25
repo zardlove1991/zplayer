@@ -341,9 +341,11 @@ onBeforeUnmount(() => { artistObserver?.disconnect() })
 .page-title {
   flex-shrink: 0;
   margin: 0;
+  font-family: var(--font-display);
   font-size: 18px;
-  font-weight: 800;
-  letter-spacing: 0;
+  font-weight: 600;
+  letter-spacing: var(--tracking-tighter);
+  color: var(--text-primary);
 }
 .music-desc {
   margin: 0;

@@ -18,7 +18,7 @@ function goDetail(id: string) {
 </script>
 
 <template>
-  <div class="poster-card" @click="goDetail(film.id)">
+  <div class="poster-card card-pressable" @click="goDetail(film.id)">
     <!-- 海报 -->
     <div class="poster-wrap">
       <div
@@ -56,14 +56,7 @@ function goDetail(id: string) {
   border: 1px solid var(--border);
   transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
 }
-.poster-card:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-lg);
-  border-color: var(--border-hover);
-}
-.poster-card:active {
-  transform: translateY(-2px) scale(0.98);
-}
+
 
 .poster-wrap {
   position: relative;
@@ -114,7 +107,7 @@ function goDetail(id: string) {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  box-shadow: var(--shadow-md);
   transform: scale(0.8);
   transition: transform 0.2s;
 }
@@ -132,7 +125,7 @@ function goDetail(id: string) {
   background: rgba(0,0,0,0.6);
   backdrop-filter: blur(4px);
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   max-width: 75%;
   overflow: hidden;
   text-overflow: ellipsis;

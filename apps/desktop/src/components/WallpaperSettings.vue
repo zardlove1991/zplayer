@@ -328,7 +328,8 @@ function onMaskChange(v: number | number[]) {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
-  box-shadow: 0 2px 10px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent),
+    0 2px 8px color-mix(in oklab, var(--accent) 22%, transparent);
 }
 .cat-refresh {
   padding: 6px 14px;
@@ -373,7 +374,9 @@ function onMaskChange(v: number | number[]) {
 .wp-thumb:hover { transform: scale(1.03); border-color: var(--border-hover); }
 .wp-thumb.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg-base), 0 0 12px var(--accent-glow);
+  box-shadow: 0 0 0 2px var(--bg-base),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent),
+    0 2px 8px color-mix(in oklab, var(--accent) 18%, transparent);
 }
 
 /* 下载按钮：hover 缩略图时淡入 */

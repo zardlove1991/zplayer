@@ -5,7 +5,7 @@ import Hls from 'hls.js'
 import DPlayer, { type DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
 import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
-import { Home, Videocam } from '@vicons/ionicons5'
+import { Home, Videocam, FilmOutline, Checkmark, EllipsisHorizontal, DownloadOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -610,7 +610,7 @@ const {
       <!-- 信息卡 -->
       <div class="info-card">
         <div class="info-poster" :style="filmPic ? { backgroundImage: `url(${proxyResourceUrl(filmPic)})` } : {}">
-          <div v-if="!filmPic" class="info-poster-empty">🎬</div>
+          <n-icon v-if="!filmPic" :component="FilmOutline" class="info-poster-empty" />
         </div>
         <div class="info-body">
           <div class="info-title font-display">{{ filmName || '加载中...' }}</div>
@@ -626,9 +626,9 @@ const {
           :disabled="cacheBusy"
           @click="onCacheCurrent"
         >
-          <span class="cache-icon">
-            {{ currentSource === 'cache' ? '✓' : (cacheCurrent?.status === 'downloading' || cacheCurrent?.status === 'queued' ? '…' : '⬇') }}
-          </span>
+          <n-icon v-if="currentSource === 'cache'" :component="Checkmark" :size="16" class="cache-icon" />
+          <n-icon v-else-if="cacheCurrent?.status === 'downloading' || cacheCurrent?.status === 'queued'" :component="EllipsisHorizontal" :size="16" class="cache-icon" />
+          <n-icon v-else :component="DownloadOutline" :size="16" class="cache-icon" />
           <span>{{ cacheCurrentLabel }}</span>
         </button>
         <div v-if="cacheProgress" class="cache-progress">
@@ -764,7 +764,11 @@ const {
   align-items: center;
   justify-content: center;
 }
-.info-poster-empty { font-size: 22px; opacity: 0.15; }
+.info-poster-empty {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 38px; opacity: 0.18; color: var(--text-secondary);
+}
 .info-body { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .info-title { font-size: 16px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .info-ep { font-size: 12px; color: var(--accent); font-weight: 500; }
@@ -803,8 +807,8 @@ const {
 .cache-btn:disabled { opacity: 0.6; cursor: default; }
 .cache-icon {
   width: 16px;
-  text-align: center;
-  font-size: 13px;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
   line-height: 1;
 }
 .cache-progress {
@@ -818,7 +822,8 @@ const {
 .cache-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-pressed));
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 25%, transparent);
   transition: width 0.3s ease;
 }
 .cache-progress-text {

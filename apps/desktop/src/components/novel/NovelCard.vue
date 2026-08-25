@@ -8,7 +8,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="novel-card group">
+  <div class="novel-card group card-pressable">
     <div class="novel-card__cover">
       <img v-if="coverUrl" :src="coverUrl" :alt="title" loading="lazy" />
       <div v-else class="novel-card__cover-fallback">
@@ -30,10 +30,7 @@ defineProps<{
   border: 1px solid var(--border);
   transition: border-color 0.15s, transform 0.15s;
 }
-.novel-card:hover {
-  border-color: var(--accent);
-  transform: translateY(-2px);
-}
+.novel-card:hover { border-color: var(--accent); }
 .novel-card__cover {
   aspect-ratio: 3 / 4;
   background: var(--bg-hover);

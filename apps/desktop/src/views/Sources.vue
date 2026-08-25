@@ -560,12 +560,13 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 }
 .data-card:hover {
   transform: translateY(-3px);
-  box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  box-shadow: var(--shadow-lg);
   border-color: var(--border-hover);
 }
 .data-card.is-current {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-glow), 0 6px 20px rgba(0,0,0,0.35);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent),
+    var(--shadow-md);
 }
 .data-card.is-off { opacity: 0.62; }
 .data-card.is-off:hover { opacity: 0.85; }
@@ -671,7 +672,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 .tvbox-meta { display: flex; flex-direction: column; min-width: 0; }
 .tvbox-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .tvbox-path { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tvbox-ext { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+.tvbox-ext { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: var(--radius-xs); }
 .ext-js { background: rgba(45,212,191,.14); color: #2dd4bf; }
 .ext-py { background: rgba(250,204,21,.14); color: #facc15; }
 .tvbox-empty { padding: 18px 0; text-align: center; font-size: 12px; color: var(--text-muted); }

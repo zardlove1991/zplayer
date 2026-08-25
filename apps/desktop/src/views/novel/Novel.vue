@@ -322,7 +322,7 @@ function onHealthDotClick(siteId: string) {
 <style scoped>
 .page { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-shrink: 0; }
-.page-title { font-family: var(--font-display); font-size: 20px; font-weight: 800; color: var(--text-primary); }
+.page-title { font-family: var(--font-display); font-size: 20px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
 .rank-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-shrink: 0; }
 .rank-tab {
   padding: 6px 16px; border-radius: 999px; font-size: 13px;
@@ -338,7 +338,8 @@ function onHealthDotClick(siteId: string) {
   width: 24px; height: 24px; border-radius: 8px;
   background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 6px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 25%, transparent),
+    0 2px 6px color-mix(in oklab, var(--accent) 22%, transparent);
 }
 .book-status {
   position: absolute; bottom: 6px; right: 6px; z-index: 1;
@@ -370,9 +371,9 @@ function onHealthDotClick(siteId: string) {
 .tt-unknown { font-size: 13px; color: var(--text-muted); }
 
 /* 色点状态 */
-:deep(.dot-healthy) { background: #4caf50 !important; }
-:deep(.dot-degraded) { background: #ffa726 !important; }
-:deep(.dot-unhealthy) { background: #f44336 !important; }
+:deep(.dot-healthy) { background: var(--health-ok) !important; }
+:deep(.dot-degraded) { background: var(--health-warn) !important; }
+:deep(.dot-unhealthy) { background: var(--health-bad) !important; }
 :deep(.dot-unknown) { background: #ccc !important; }
 
 /* Skeleton card */

@@ -42,7 +42,7 @@ function close() { window.electronAPI?.closeWindow?.() }
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   transition: all 0.15s;
 }
 .win-btn:hover { background: var(--bg-hover); color: var(--text-secondary); }

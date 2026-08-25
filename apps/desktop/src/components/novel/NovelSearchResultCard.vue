@@ -40,7 +40,7 @@ function open() {
 
 <template>
   <article
-    class="result-card"
+    class="result-card card-pressable"
     tabindex="0"
     role="button"
     :aria-label="`打开小说 ${result.title || '未命名'}，${result.author || '未知作者'}，共 ${result.sourceCount} 个来源`"

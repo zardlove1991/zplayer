@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NModal, NIcon } from 'naive-ui'
+import EmptyState from '@/components/EmptyState.vue'
 import { FilmOutline, TrashOutline } from '@vicons/ionicons5'
 import PageHeader from '../components/PageHeader.vue'
 import MusicTabs from '../components/music/MusicTabs.vue'
@@ -134,11 +135,14 @@ function deleteHistory(item: HistoryItem) {
 
     <!-- 收藏 -->
     <section v-if="activeTab === 'favorites'" class="tab-content">
-      <n-empty v-if="favoriteStore.favorites.length === 0" description="暂无收藏" class="tab-empty">
-        <template #extra>
-          <button class="btn-primary" @click="router.push('/')">去首页看看</button>
-        </template>
-      </n-empty>
+      <EmptyState
+        v-if="favoriteStore.favorites.length === 0"
+        :icon="FilmOutline"
+        title="还没有收藏"
+        hint="去视频/漫画/小说详情页点 ★，把喜欢的作品收进这里"
+        action-label="去首页看看"
+        :action-handler="() => router.push('/')"
+      />
 
       <div v-else class="poster-grid">
         <div
@@ -168,7 +172,12 @@ function deleteHistory(item: HistoryItem) {
 
     <!-- 历史 -->
     <section v-else class="tab-content">
-      <n-empty v-if="historyStore.history.length === 0" description="暂无播放记录" class="tab-empty" />
+      <EmptyState
+        v-if="historyStore.history.length === 0"
+        :icon="FilmOutline"
+        title="还没有观看记录"
+        hint="播放过的视频会自动出现在这里，方便接着看"
+      />
 
       <div v-else class="poster-grid">
         <div
@@ -252,7 +261,8 @@ function deleteHistory(item: HistoryItem) {
 }
 .poster-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 12px 32px rgba(0,0,0,0.5), 0 0 0 1px var(--accent-glow);
+  box-shadow: var(--shadow-lg),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 40%, transparent);
   border-color: var(--accent);
 }
 
@@ -320,7 +330,7 @@ function deleteHistory(item: HistoryItem) {
   z-index: 2;
 }
 .poster-card:hover .card-delete { opacity: 1; transform: scale(1); }
-.card-delete:hover { background: rgba(239, 68, 68, 0.9); color: #fff; }
+.card-delete:hover { background: color-mix(in oklab, var(--danger) 90%, transparent); color: #fff; }
 
 /* 观看进度条（细线 + 发光圆点） */
 .poster-progress {
@@ -333,7 +343,7 @@ function deleteHistory(item: HistoryItem) {
 .poster-progress-fill {
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--accent-hover));
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent);
 }
 .poster-progress-dot {
   position: absolute;
@@ -342,7 +352,8 @@ function deleteHistory(item: HistoryItem) {
   height: 10px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--accent) 20%, transparent),
+    0 1px 4px color-mix(in oklab, var(--accent) 28%, transparent);
   transform: translate(-50%, -50%);
   transition: left 0.2s;
 }

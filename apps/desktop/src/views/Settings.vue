@@ -1117,7 +1117,7 @@ function formatBytes(n: number): string {
 .swatch-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatch {
   width: 34px; height: 34px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 2px solid transparent;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
@@ -1152,7 +1152,8 @@ function formatBytes(n: number): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 20px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent),
+    0 4px 14px color-mix(in oklab, var(--accent) 28%, transparent);
 }
 .about-name { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .about-ver { font-size: 12px; color: var(--text-muted); }

@@ -157,7 +157,7 @@ function doImport() {
 <style scoped>
 .page { padding: 24px 32px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 800; color: var(--text-primary); }
+.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
 .page-actions { display: flex; gap: 8px; }
 .empty { padding: 80px 0; }
 .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; }
@@ -182,7 +182,7 @@ function doImport() {
 .export-item-main { flex: 1; min-width: 0; }
 .export-item-title-row { display: flex; align-items: center; gap: 8px; }
 .export-item-title { font-size: 14px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.export-kind { font-size: 11px; color: var(--accent); background: var(--accent-bg); border-radius: 4px; padding: 1px 6px; flex-shrink: 0; }
+.export-kind { font-size: 11px; color: var(--accent); background: var(--accent-bg); border-radius: var(--radius-xs); padding: 1px 6px; flex-shrink: 0; }
 .export-item-meta { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
 .export-item-file { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
 .export-item-path { font-size: 11px; color: var(--text-muted); margin-top: 4px; word-break: break-all; }
