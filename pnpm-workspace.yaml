@@ -1,3 +1,7 @@
 packages:
-  - "apps/*"  # Task 7 desktop 改造完，圈回全部 app
+  - "apps/*" # Task 7 desktop 改造完，圈回全部 app
   - "packages/*"
+allowBuilds:
+  electron: set this to true or false
+  electron-winstaller: set this to true or false
+  esbuild: set this to true or false

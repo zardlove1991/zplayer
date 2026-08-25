@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { NIcon } from 'naive-ui'
 import { MusicalNotesOutline, PlayOutline } from '@vicons/ionicons5'
 import { useFetchImage } from '@/composables/useFetchImage'
+import { useCardTilt } from '@/composables/useCardTilt'
 
 interface AlbumCardData {
   name: string
@@ -24,40 +26,54 @@ function onKeydown(event: KeyboardEvent) {
     emit('select')
   }
 }
+
+// 专辑卡 hover 时倾斜感比电影海报稍强（专辑封面 1:1，倾斜更明显）
+const tiltRef = ref<HTMLElement | null>(null)
+const tilt = useCardTilt({ maxAngle: 12, scale: 1.05, perspective: 800 })
+onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
 </script>
 
 <template>
   <div
-    class="album-card card-pressable"
+    ref="tiltRef"
+    class="album-tilt"
+    :style="tilt.style"
     role="button"
     tabindex="0"
     @click="emit('select')"
     @keydown="onKeydown"
   >
-    <div class="album-cover">
-      <img
-        v-if="coverSrc"
-        :src="coverSrc"
-        :alt="album.name"
-        loading="lazy"
-        class="album-cover-img"
-      />
-      <div v-else class="album-cover-empty">
-        <n-icon size="30"><MusicalNotesOutline /></n-icon>
+    <div class="album-card">
+      <div class="album-cover">
+        <img
+          v-if="coverSrc"
+          :src="coverSrc"
+          :alt="album.name"
+          loading="lazy"
+          class="album-cover-img"
+        />
+        <div v-else class="album-cover-empty">
+          <n-icon size="30"><MusicalNotesOutline /></n-icon>
+        </div>
+        <span class="album-count">{{ album.count }} 首</span>
+        <span class="album-play" aria-hidden="true">
+          <n-icon size="18"><PlayOutline /></n-icon>
+        </span>
       </div>
-      <span class="album-count">{{ album.count }} 首</span>
-      <span class="album-play" aria-hidden="true">
-        <n-icon size="18"><PlayOutline /></n-icon>
-      </span>
-    </div>
-    <div class="album-meta">
-      <h3 class="album-name">{{ album.name }}</h3>
-      <p class="album-artist">{{ album.artist || '未知歌手' }}</p>
+      <div class="album-meta">
+        <h3 class="album-name">{{ album.name }}</h3>
+        <p class="album-artist">{{ album.artist || '未知歌手' }}</p>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.album-tilt {
+  display: block;
+  border-radius: var(--radius-md);
+}
+
 .album-card {
   display: flex;
   flex-direction: column;
@@ -81,14 +97,15 @@ function onKeydown(event: KeyboardEvent) {
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-sm);
-  transition: transform 0.16s, border-color 0.16s, box-shadow 0.16s;
+  transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+              border-color 0.18s,
+              box-shadow 0.18s;
 }
 .album-card:hover .album-cover {
-  transform: translateY(-2px);
   border-color: var(--border-active);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-md), 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent);
 }
-.album-card:focus-visible .album-cover {
+.album-card:focus-within .album-cover {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -138,7 +155,7 @@ function onKeydown(event: KeyboardEvent) {
   color: #fff;
   opacity: 0;
   transform: translateY(4px);
-  transition: opacity 0.16s, transform 0.16s;
+  transition: opacity 0.18s, transform 0.18s;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 .album-card:hover .album-play {

@@ -30,7 +30,10 @@
     "socket.io-client": "^4.8.1",
     "undici": "^7.29.0",
     "vue": "^3.5.11",
-    "vue-router": "^4.5.1"
+    "vue-router": "^4.5.1",
+    "@tresjs/core": "^4.3.5",
+    "@tresjs/cientos": "^4.3.0",
+    "three": "^0.170.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.2",

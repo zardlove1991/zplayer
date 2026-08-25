@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { FilmOutline } from '@vicons/ionicons5'
 import type { CmsVideo } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
+import { useCardTilt } from '@/composables/useCardTilt'
 
 const props = defineProps<{ film: CmsVideo, siteId?: string }>()
 const router = useRouter()
+
 function goDetail(id: string) {
   router.push({
     path: `/detail/${id}`,
@@ -15,37 +18,53 @@ function goDetail(id: string) {
     query: props.siteId ? { site: props.siteId } : undefined,
   })
 }
+
+// 3D 鼠标跟随倾斜。host 外层做透视+旋转，card 内层做 translateY 抬升，
+// 两个 transform 不冲突：host 的 transform 通过 :style 内联写在 root 元素上，
+// card-pressable 的 translateY 由 CSS hover 写在 .poster-card 上，外层 transform
+// 会作用于整个子树，所以 translateY 也是在 3D 空间里抬升。
+const tiltRef = ref<HTMLElement | null>(null)
+const tilt = useCardTilt({ maxAngle: 9, scale: 1.03, perspective: 900 })
+onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
 </script>
 
 <template>
-  <div class="poster-card card-pressable" @click="goDetail(film.id)">
-    <!-- 海报 -->
-    <div class="poster-wrap">
-      <div
-        class="poster-img"
-        :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
-      >
-        <div v-if="!film.pic" class="poster-empty">
-          <n-icon :size="30" class="empty-icon"><FilmOutline /></n-icon>
-        </div>
-        <!-- hover 遮罩 + 播放按钮 -->
-        <div class="poster-overlay">
-          <div class="play-btn">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+  <div ref="tiltRef" class="tilt-host" :style="tilt.style">
+    <div class="poster-card card-pressable" @click="goDetail(film.id)">
+      <!-- 海报 -->
+      <div class="poster-wrap">
+        <div
+          class="poster-img"
+          :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
+        >
+          <div v-if="!film.pic" class="poster-empty">
+            <n-icon :size="30" class="empty-icon"><FilmOutline /></n-icon>
+          </div>
+          <!-- hover 遮罩 + 播放按钮 -->
+          <div class="poster-overlay">
+            <div class="play-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+            </div>
           </div>
         </div>
+        <span v-if="film.last" class="poster-badge">{{ film.last }}</span>
       </div>
-      <span v-if="film.last" class="poster-badge">{{ film.last }}</span>
-    </div>
-    <!-- 信息 -->
-    <div class="meta">
-      <div class="title font-display">{{ film.name }}</div>
-      <div class="sub" v-if="film.year || film.area">{{ film.year }}<span v-if="film.year && film.area"> · </span>{{ film.area }}</div>
+      <!-- 信息 -->
+      <div class="meta">
+        <div class="title font-display">{{ film.name }}</div>
+        <div class="sub" v-if="film.year || film.area">{{ film.year }}<span v-if="film.year && film.area"> · </span>{{ film.area }}</div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.tilt-host {
+  display: block;
+  /* 透视由 useCardTilt 的 transform 提供；这里只保证容器参与布局 */
+  border-radius: var(--radius-lg);
+}
+
 .poster-card {
   display: flex;
   flex-direction: column;
@@ -55,8 +74,9 @@ function goDetail(id: string) {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  /* hover 时多一层柔和的彩色光晕（来自 accent），强化 3D 浮起感 */
+  will-change: transform, box-shadow;
 }
-
 
 .poster-wrap {
   position: relative;
@@ -70,10 +90,10 @@ function goDetail(id: string) {
   background-color: var(--bg-elevated);
   background-size: cover;
   background-position: center;
-  transition: transform 0.3s;
+  transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .poster-card:hover .poster-img {
-  transform: scale(1.05);
+  transform: scale(1.08);
 }
 
 .poster-empty {
@@ -109,7 +129,7 @@ function goDetail(id: string) {
   justify-content: center;
   box-shadow: var(--shadow-md);
   transform: scale(0.8);
-  transition: transform 0.2s;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.3, 1.4);
 }
 .poster-card:hover .play-btn {
   transform: scale(1);

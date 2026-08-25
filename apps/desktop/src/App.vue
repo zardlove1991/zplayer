@@ -300,9 +300,11 @@ watch(
               <!-- 路由内容 -->
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
+                  <Transition name="page-3d" mode="out-in">
                   <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicCategory', 'ComicSearch', 'ComicShelf', 'ComicHistory', 'Weather', 'Audio']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
+                </Transition>
                 </RouterView>
               </div>
 
@@ -386,4 +388,44 @@ watch(
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
 }
-</style>
+/* ============================================
+ * 3D 路由页面转场
+ * 给 RouterView 加 <Transition name="page-3d"> 后启用。
+ * 进出页面带轻微的 Y 轴位移 + X 轴旋转 + 透明度过渡，
+ * 模拟「书页翻动/抽屉拉开」的物理感，比单纯 fade 更有层次。
+ * 与 KeepAlive 共存：keepAlive 路由重渲时也会走 transition（key 变化触发），
+ * 不会破坏缓存，因为 KeepAlive 在外层。
+ * ============================================ */
+.page-3d-enter-active {
+  transition: opacity 0.36s cubic-bezier(0.4, 0, 0.2, 1),
+              transform 0.36s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.page-3d-leave-active {
+  transition: opacity 0.22s cubic-bezier(0.4, 0, 1, 1),
+              transform 0.22s cubic-bezier(0.4, 0, 1, 1);
+}
+.page-3d-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) perspective(1200px) rotateX(7deg);
+  transform-origin: center top;
+}
+.page-3d-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -8px, 0) perspective(1200px) rotateX(-4deg);
+  transform-origin: center bottom;
+}
+
+/* Reduced motion：退化为纯 fade，避免眩晕 */
+@media (prefers-reduced-motion: reduce) {
+  .page-3d-enter-active,
+  .page-3d-leave-active {
+    transition: opacity 0.18s ease;
+  }
+  .page-3d-enter-from,
+  .page-3d-leave-to {
+    transform: none;
+  }
+}</style>
+
+
+

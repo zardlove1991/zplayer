@@ -1,4 +1,4 @@
-<script setup lang="ts">
+              <script setup lang="ts">
 import { computed, watch, ref, onMounted, onUnmounted } from 'vue'
 import { NIcon, NButton, NModal, NInput, NDropdown } from 'naive-ui'
 import {
@@ -16,6 +16,7 @@ import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
 import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@/uni-shim/ui'
+import VinylCover from './VinylCover.vue'
 
 const show = defineModel<boolean>('show', { default: false })
 const musicStore = useMusicStore()
@@ -426,10 +427,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <section class="room-cover-stage">
             <div class="room-cover-pedestal" :style="{ '--glow': albumColor }">
               <div class="room-cover-frame" :class="{ visible: coverVisible }">
-                <img v-if="coverSrc" :src="coverSrc" class="room-cover-img" />
-                <div v-else class="room-cover-placeholder">
-                  <svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor" opacity="0.25"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-                </div>
+                <VinylCover :src="coverSrc" :alt="musicStore.currentSong?.title || ''" :is-playing="!!musicStore.playing" />
               </div>
             </div>
             <!-- 封面上方微光 -->
@@ -563,6 +561,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
    ═══════════════════════════════════════════ */
 
 /* ── 容器 ── */
+
 .room {
   position: fixed; inset: 0; z-index: 9999;
   display: flex; flex-direction: column;
@@ -689,10 +688,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .room-cover-frame.visible { opacity: 1; }
 .room-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.room-cover-placeholder {
-  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-}
-
 /* ── 歌曲元信息 ── */
 .room-song-meta { margin-bottom: clamp(20px, 4vh, 44px); }
 .room-title {
@@ -844,3 +839,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .room-leave-active { transition: opacity 0.3s ease; }
 .room-enter-from, .room-leave-to { opacity: 0; }
 </style>
+
+
+
+
+
+
