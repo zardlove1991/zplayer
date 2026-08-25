@@ -6,7 +6,7 @@ import { useMusicStore, useMusicFavoriteStore } from '@zplayer/shared/music'
 import { proxyResourceUrl } from '@/api/http'
 
 // TV 版歌曲列表（对应 desktop MusicSongList + SongItem 合并裁剪）：
-// 行焦点化（Enter 播放），收藏为行内嵌套可聚焦按钮；砍拖拽排序/批量下载/合集跳转。
+// 行焦点化（Enter 播放/打开合集），收藏为行内嵌套可聚焦按钮；砍拖拽排序/批量下载。
 const props = withDefaults(defineProps<{
   songs: MusicSong[]
   loading?: boolean
@@ -22,6 +22,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   play: [song: MusicSong]
+  openCollection: [song: MusicSong]
 }>()
 
 const musicStore = useMusicStore()
@@ -38,6 +39,11 @@ function isFavorite(song: MusicSong): boolean {
 
 function toggleFavorite(song: MusicSong) {
   favoriteStore.toggle(song)
+}
+
+function activateSong(song: MusicSong) {
+  if (song.isCollection) emit('openCollection', song)
+  else emit('play', song)
 }
 
 function formatDuration(sec?: number): string {
@@ -60,7 +66,7 @@ function formatDuration(sec?: number): string {
         class="song-row"
         v-tv-focus
         :class="{ active: isActive(s) }"
-        @click="emit('play', s)"
+        @click="activateSong(s)"
       >
         <span v-if="showIndex" class="col-index">{{ isActive(s) ? '▶' : i + 1 }}</span>
         <span v-if="showCover" class="col-cover">

@@ -1,8 +1,9 @@
 # zPlayer TV（Android TV 端）
 
 桌面端视觉的 Android TV 应用：渲染层从 `apps/desktop` 复制裁剪，业务层原样复用
-`@zplayer/shared`，外壳为 Capacitor WebView 壳。MVP 范围 = 视频（首页/分类/搜索/详情/
-播放/收藏/历史 + 源管理 + 播放/外观设置）。
+`@zplayer/shared`，外壳为 Capacitor WebView 壳。当前范围 = 视频（首页/分类/搜索/详情/
+播放/收藏/历史 + 源管理 + 播放/外观设置）、直播（频道/EPG）与音乐（跨源搜索/榜单/
+歌单/歌手/B 站合集）。
 
 ## 三层开发/测试流（无电视也能开发）
 
@@ -63,7 +64,11 @@ manifest 已含 LEANBACK_LAUNCHER intent-filter + leanback/touchscreen uses-feat
   （preset="dialog" 的保存/取消）一并纳入候选；Escape 在弹窗内交给 Naive 的 close-on-esc，
   不会误触路由返回
 - **输入框解困**：输入态下 Escape/GoBack = blur 退出输入框回到导航态（方向键留给编辑）
-- 播放页接管方向键（seek ±10s / 音量），菜单键（ContextMenu）呼出选集面板并恢复焦点导航
+- 播放页接管方向键（seek ±10s / 音量），菜单键（ContextMenu）呼出选集面板；
+  无菜单键的遥控器可先按返回键进入快捷操作层（上一集/选集/下一集/返回播放），再按返回退出页面
+- 快捷操作层内含播放/暂停与倍速切换，并可显示当前进度和缓冲状态；播放失败时提供遥控器可聚焦的重试/回详情换线路
+- 播放页携带全量线路表：OSD 可手动切线路；解析/播放失败会自动尝试仍有当前集的其他线路，
+  全部失败后才显示错误层
 - 焦点视觉 = `.tv-focused`（style.css 焦点环）；hover 交互均已加 `.tv-focused` 等价态
 - `body { zoom: 1.15 }` 做 10-foot 整体放大（改 style.css 里该值可调；当前 Chromium 实测
   zoom 会同步缩小 vh 解析基准，`#app 100vh` 不溢出——老 WebView 真机验收时留意）
@@ -80,17 +85,24 @@ Referer/UA（与 vite `/__proxy/` 注入规则对齐），Range 头透传（拖�
   `BridgeWebViewClient` 原逻辑。**注意：Java 侧无法在本仓库环境编译验证，首次 Android
   Studio 构建时确认通过。**
 
+## 视频源测速
+
+设置 → 源管理提供「全部测速 / 单源测速 / 用最快源」。检测走 shared adapter 的真实
+`getCategories + getVideoList + search` 能力，而不是只探测 API URL 是否返回 HTTP；
+结果和延迟持久化在 TV 本地。切换到最快源仍是显式用户操作，避免后台自动换源改变当前片库。
+
 ## 从 desktop 裁剪掉的能力（MVP 明确不做）
 
 视频缓存（`zplayer-cache:*`）、迷你播放器、观影室同步、弹幕、TVBox 本地脚本、
-WebDAV 同步、聚合插件、壁纸、桌面宠物、全局快捷键、自动更新、音乐/小说/漫画/直播模块。
+WebDAV 同步、聚合插件、壁纸、桌面宠物、全局快捷键、自动更新、音乐下载、小说/漫画模块。
 渲染层对 Electron 的依赖全部收敛在 `window.electronAPI` 且有空值守卫，TV 下自然禁用。
 
 ## 已知限制
 
 - 普通 CMS 源（ffzy 系等）的 m3u8 段请求在真机态依赖 CDN 的 CORS 头（多数带
-  `Access-Control-Allow-Origin: *`）；广告过滤 pLoader（`utils/m3u8-ad-strip/`）
-  与 desktop 同款，已随播放链路复用。
+  `Access-Control-Allow-Origin: *`）；B 站媒体请求由 `TVWebViewClient` 原生代发并补 CORS
+  响应头。视频海报在真机态经 `CapacitorHttp` 转 data URL 兜底。广告过滤 pLoader
+  与 desktop 同款，入口在「设置 → 播放设置」。
 - `CapacitorHttp` 对 **GBK 编码** CMS 源的解码行为未验证（mobile 的 uni.request
   原生处理 GBK）——真机验收时优先用 GBK 源验一条，乱码则需在原生层转码。
 - WebView localStorage 持久化：清数据即丢（与桌面端一致）。

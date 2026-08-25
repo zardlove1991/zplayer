@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { NInput, NIcon, NTag, NEmpty } from 'naive-ui'
 import { SearchOutline, CloseOutline } from '@vicons/ionicons5'
 import {
@@ -15,6 +16,7 @@ import SongList from '@/components/music/SongList.vue'
 defineOptions({ name: 'MusicSearch' })
 
 const player = useMusicPlayer()
+const router = useRouter()
 const searchHistory = useMusicSearchHistoryStore()
 const keyword = ref('')
 const results = ref<MusicSong[]>([])
@@ -96,6 +98,18 @@ function removeHistoryItem(kw: string) {
 function playSong(song: MusicSong) {
   player.playSong(song, filteredResults.value)
 }
+
+function openCollection(song: MusicSong) {
+  router.push({
+    path: '/music/collection',
+    query: {
+      bvid: song.id,
+      title: song.title,
+      artist: song.artist,
+      cover: song.cover,
+    },
+  })
+}
 </script>
 
 <template>
@@ -162,7 +176,7 @@ function playSong(song: MusicSong) {
       <n-empty v-else-if="!results.length" :description="emptyText" class="empty-area" />
       <n-empty v-else-if="!filteredResults.length" description="当前筛选条件下没有歌曲" class="empty-area" />
       <template v-else>
-        <SongList :songs="filteredResults" @play="playSong" />
+        <SongList :songs="filteredResults" @play="playSong" @open-collection="openCollection" />
         <div v-if="hasMore" class="load-more-wrap">
           <button class="load-more" v-tv-focus :disabled="loadingMore" @click="loadMore">
             {{ loadingMore ? '加载中…' : '加载更多' }}

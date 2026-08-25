@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onActivated, onBeforeUnmount, nextTick } from 'vue'
 import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -25,6 +25,15 @@ const loadingList = ref(true)
 const currentPage = ref(1)
 const pageCount = ref(1)
 const errorMsg = ref('')
+const filling = ref(false)
+
+// CMS 每页固定 20 条；TV 大屏下可能铺不满滚动容器，导致 infinite scroll 不触发。
+const MAX_FILL_PAGES = 4
+let fillToken = 0
+
+const scrollShellRef = ref<HTMLElement | null>(null)
+const posterGridRef = ref<HTMLElement | null>(null)
+let resizeObserver: ResizeObserver | null = null
 
 // 骨架屏占位：固定 12 个（auto-fill 网格按宽度自动排布，多出的在滚动容器内）
 const SKELETON_COUNT = 12
@@ -59,31 +68,80 @@ async function loadFirstPage() {
   if (!currentAdapter.value || !activeCategory.value) { videoList.value = []; return }
   loadingList.value = true
   errorMsg.value = ''
+  const myToken = ++fillToken
   try {
     const res = await getVideoList(currentTid.value, 1)
+    if (myToken !== fillToken) return
     if (res) {
       videoList.value = res.list || []
       pageCount.value = res.pageCount || 1
       currentPage.value = res.page || 1
     }
-  } catch (e: any) {
+  }
+  catch (e: any) {
+    if (myToken !== fillToken) return
     videoList.value = []
     errorMsg.value = `加载影片失败: ${e.message || '未知错误'}`
     console.error('[home] loadVideoList error:', e)
-  } finally { loadingList.value = false }
+  }
+  finally {
+    if (myToken === fillToken) loadingList.value = false
+  }
+
+  await nextTick()
+  fillViewportIfShort(myToken)
+}
+
+async function fillViewportIfShort(token: number) {
+  if (token !== fillToken || filling.value) return
+  filling.value = true
+  try {
+    for (let i = 0; i < MAX_FILL_PAGES; i++) {
+      if (token !== fillToken) return
+      if (currentPage.value >= pageCount.value) return
+
+      await nextTick()
+      const shell = scrollShellRef.value
+      const grid = posterGridRef.value
+      if (!shell || !grid) return
+      if (grid.scrollHeight > shell.clientHeight) return
+
+      const next = currentPage.value + 1
+      try {
+        const res = await getVideoList(currentTid.value, next)
+        if (token !== fillToken) return
+        if (!res?.list?.length) {
+          pageCount.value = currentPage.value
+          return
+        }
+        videoList.value = [...videoList.value, ...res.list]
+        currentPage.value = res.page || next
+        pageCount.value = res.pageCount || pageCount.value
+      }
+      catch (e) {
+        console.warn('[home] fill viewport page', next, 'error:', e)
+        return
+      }
+    }
+  }
+  finally {
+    filling.value = false
+  }
 }
 
 // 无限滚动加载下一页（naive-ui NInfiniteScroll 的 @load 需返回 Promise）
 async function handleLoad() {
   if (!hasMore.value) return Promise.reject()
-  if (loadingList.value) return Promise.resolve()
+  if (loadingList.value || filling.value) return Promise.resolve()
+  const myToken = fillToken
   try {
     const next = currentPage.value + 1
     const res = await getVideoList(currentTid.value, next)
+    if (myToken !== fillToken) return Promise.resolve()
     if (res) {
       videoList.value = [...videoList.value, ...(res.list || [])]
       pageCount.value = res.pageCount || 1
-      currentPage.value = res.page || 1
+      currentPage.value = res.page || next
     }
     return Promise.resolve()
   } catch (e) {
@@ -103,6 +161,16 @@ onMounted(() => {
   loadCategories()
   loadFirstPage()
   nextTick(bindCategoryWheel)
+  nextTick(() => {
+    if (scrollShellRef.value && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => fillViewportIfShort(fillToken))
+      resizeObserver.observe(scrollShellRef.value)
+    }
+  })
+})
+
+onActivated(() => {
+  nextTick(() => fillViewportIfShort(fillToken))
 })
 
 // Desktop: translate vertical wheel to horizontal scroll while hovering the category tab bar
@@ -142,6 +210,8 @@ function unbindCategoryWheel() {
 
 onBeforeUnmount(() => {
   unbindCategoryWheel()
+  resizeObserver?.disconnect()
+  resizeObserver = null
 })
 
 function goSources() {
@@ -192,23 +262,24 @@ function goSources() {
       <n-empty v-else-if="!videoList.length" description="暂无内容" />
 
       <!-- 无限滚动海报网格（n-infinite-scroll 内部自带滚动容器） -->
-      <n-infinite-scroll
-        v-else
-        class="scroll-area"
-        :distance="300"
-        @load="handleLoad"
-      >
-        <div class="poster-grid">
-          <VideoCard v-for="film in videoList" :key="film.id" :film="film" />
-        </div>
-
-        <!-- 加载更多骨架屏 -->
-        <template #loading>
-          <div class="loading-more">
-            <n-skeleton v-for="i in SKELETON_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
+      <div v-else ref="scrollShellRef" class="scroll-shell">
+        <n-infinite-scroll
+          class="scroll-area"
+          :distance="300"
+          @load="handleLoad"
+        >
+          <div ref="posterGridRef" class="poster-grid">
+            <VideoCard v-for="film in videoList" :key="film.id" :film="film" />
           </div>
-        </template>
-      </n-infinite-scroll>
+
+          <!-- 加载更多骨架屏 -->
+          <template #loading>
+            <div class="loading-more">
+              <n-skeleton v-for="i in SKELETON_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
+            </div>
+          </template>
+        </n-infinite-scroll>
+      </div>
     </template>
   </div>
 </template>
@@ -263,6 +334,12 @@ function goSources() {
 }
 
 /* === 滚动区（n-infinite-scroll 内部自带 NxScrollbar，只需撑满剩余高度） === */
+.scroll-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
 .scroll-area {
   flex: 1;
   min-height: 0;

@@ -53,6 +53,10 @@ export function proxyResourceUrl(url: string): string {
   return proxyUrl(url)
 }
 
+export function shouldUseNativeImageFetch(url: string): boolean {
+  return USE_NATIVE_HTTP && /^https?:\/\//i.test(url)
+}
+
 async function nativeRequest<T>(url: string, method: string, headers: Record<string, string>, body: string | undefined, timeout: number): Promise<HttpResponse<T>> {
   const { CapacitorHttp } = await import('@capacitor/core')
   const resp = await CapacitorHttp.request({
@@ -161,9 +165,9 @@ export class TvHttpClient implements HttpClient {
 }
 
 /**
- * 防盗链图片 → data URL（desktop 用 IPC 拉，TV 端尽力而为）：
- * 浏览器 dev 走 /__proxy/（Node 侧补 Referer）；原生态先试 CORS fetch（多数 CDN 带 ACAO:*），
- * 失败降级原 URL（<img> 直连兜底 + 占位图）。FIFO 缓存 300 条（desktop 同款策略）。
+ * 防盗链图片 → data URL：
+ * 浏览器 dev 走 /__proxy/（Node 侧补 Referer）；原生态走 CapacitorHttp arraybuffer，
+ * 失败降级原 URL（<img>/背景图直连兜底 + 占位图）。FIFO 缓存 300 条（desktop 同款策略）。
  */
 const IMAGE_DATA_URL_CACHE_MAX = 300
 const imageDataUrlCache = new Map<string, Promise<string>>()
@@ -182,6 +186,9 @@ export function fetchResourceAsDataUrl(url: string): Promise<string> {
   }
   const task = (async (): Promise<string> => {
     try {
+      if (USE_NATIVE_HTTP) {
+        return await nativeResourceAsDataUrl(url)
+      }
       const resp = await fetch(proxyResourceUrl(url), { mode: 'cors' })
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const blob = await resp.blob()
@@ -199,6 +206,60 @@ export function fetchResourceAsDataUrl(url: string): Promise<string> {
   })()
   imageDataUrlCache.set(url, task)
   return task
+}
+
+function responseContentType(headers: Record<string, unknown> | undefined): string {
+  if (!headers) return ''
+  const normalized = Object.entries(headers).find(([key]) => key.toLowerCase() === 'content-type')
+  const value = normalized?.[1]
+  return typeof value === 'string' ? value : ''
+}
+
+async function nativeResourceAsDataUrl(url: string): Promise<string> {
+  const { CapacitorHttp } = await import('@capacitor/core')
+  const resp = await CapacitorHttp.request({
+    url,
+    method: 'GET',
+    headers: {},
+    responseType: 'arraybuffer',
+    connectTimeout: 15000,
+    readTimeout: 15000,
+  })
+  if (resp.status < 200 || resp.status >= 300) throw new Error(`HTTP ${resp.status}`)
+  return resourceToDataUrl(resp.data, responseContentType(resp.headers))
+}
+
+async function resourceToDataUrl(data: unknown, contentType: string): Promise<string> {
+  const mime = contentType.split(';')[0].trim() || 'image/jpeg'
+
+  if (typeof data === 'string') {
+    if (data.startsWith('data:')) return data
+    return `data:${mime};base64,${data}`
+  }
+
+  if (data instanceof Blob) {
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader()
+      reader.onloadend = () => resolve(reader.result as string)
+      reader.onerror = () => resolve('')
+      reader.readAsDataURL(data)
+    })
+  }
+
+  const bytes
+    = data instanceof ArrayBuffer
+      ? new Uint8Array(data)
+      : ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : null
+  if (!bytes) return ''
+
+  let binary = ''
+  const chunkSize = 8192
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return `data:${mime};base64,${btoa(binary)}`
 }
 
 /**

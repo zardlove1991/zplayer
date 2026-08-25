@@ -1,14 +1,21 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { FilmOutline } from '@vicons/ionicons5'
 import type { CmsVideo } from '@zplayer/shared/video'
-import { proxyResourceUrl } from '@/api/http'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 
 // 从 desktop VideoCard.vue TV 化：hover 遮罩/播放按钮 → .tv-focused 态显示（style.css 全局焦点环）。
-defineProps<{ film: CmsVideo }>()
+const props = defineProps<{ film: CmsVideo, siteId?: string }>()
 const router = useRouter()
-function goDetail(id: string) { router.push({ path: `/detail/${id}` }) }
+const posterSrc = computed(() => resolveImageSrc(props.film.pic))
+function goDetail(id: string) {
+  router.push({
+    path: `/detail/${id}`,
+    query: props.siteId ? { site: props.siteId } : undefined,
+  })
+}
 </script>
 
 <template>
@@ -17,7 +24,7 @@ function goDetail(id: string) { router.push({ path: `/detail/${id}` }) }
     <div class="poster-wrap">
       <div
         class="poster-img"
-        :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
+        :style="film.pic ? { backgroundImage: `url(${posterSrc})` } : {}"
       >
         <div v-if="!film.pic" class="poster-empty">
           <n-icon :size="30" class="empty-icon"><FilmOutline /></n-icon>

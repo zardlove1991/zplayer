@@ -84,7 +84,6 @@ public class TVWebViewClient extends BridgeWebViewClient {
 
             int status = conn.getResponseCode();
             String mime = conn.getContentType();
-            String encoding = conn.getContentEncoding(); // gzip 已被 HttpURLConnection 解掉，通常为 null
             InputStream body = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
             if (body == null) return null;
 
@@ -100,11 +99,13 @@ public class TVWebViewClient extends BridgeWebViewClient {
                     }
                 }
             }
+            // hls.js 通过 XHR 请求被拦截的媒体资源；即使由原生层代发，WebView 仍会执行 CORS 检查。
+            respHeaders.put("Access-Control-Allow-Origin", "*");
 
             String reason = status >= 400 ? "HTTP " + status : "OK";
             WebResourceResponse resp = new WebResourceResponse(
                     mime != null ? mime : "application/octet-stream",
-                    encoding,
+                    null,
                     status,
                     reason,
                     respHeaders,

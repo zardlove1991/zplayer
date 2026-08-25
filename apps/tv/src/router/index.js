@@ -11,6 +11,7 @@ import LivePlayerView from '../views/live/LivePlayer.vue'
 import MusicView from '../views/music/Music.vue'
 import MusicSearchView from '../views/music/MusicSearch.vue'
 import MusicMineView from '../views/music/MusicMine.vue'
+import MusicCollectionView from '../views/music/MusicCollection.vue'
 import MusicPlaylistDetail from '../views/music/PlaylistDetail.vue'
 import MusicChartDetail from '../views/music/ChartDetail.vue'
 import MusicArtistDetail from '../views/music/ArtistDetail.vue'
@@ -34,6 +35,7 @@ const routes = [
   { path: '/music', name: 'Music', component: MusicView, meta: { keepAlive: true, title: '音乐库' } },
   { path: '/music/search', name: 'MusicSearch', component: MusicSearchView, meta: { keepAlive: true, title: '音乐搜索' } },
   { path: '/music/mine', name: 'MusicMine', component: MusicMineView, meta: { keepAlive: true, title: '我的音乐' } },
+  { path: '/music/collection', name: 'MusicCollection', component: MusicCollectionView, meta: { title: 'B 站合集' } },
   { path: '/music/playlist', name: 'MusicPlaylistDetail', component: MusicPlaylistDetail, meta: { title: '歌单详情' } },
   { path: '/music/chart', name: 'MusicChartDetail', component: MusicChartDetail, meta: { title: '榜单详情' } },
   { path: '/music/artist', name: 'MusicArtistDetail', component: MusicArtistDetail, meta: { title: '歌手详情' } },

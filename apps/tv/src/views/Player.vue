@@ -8,15 +8,16 @@ import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
-import { proxyUrl, proxyResourceUrl } from '@/api/http'
+import { proxyUrl } from '@/api/http'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
-import { suspendTvNavigation, resumeTvNavigation, focusFirst, clearTvFocus } from '@/composables/useTvFocus'
+import { suspendTvNavigation, resumeTvNavigation, focusFirst, clearTvFocus, focusTvElement } from '@/composables/useTvFocus'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 
 // 从 desktop Player.vue 裁剪的 TV 版：
 // - 砍掉：视频缓存（zplayer-cache:* IPC）、迷你播放器交接、观影室同步、弹幕（本地弹幕后端）
 // - 新增：TV 遥控器按键层 —— Enter 播放/暂停、←/→ seek ±10s、↑/↓ 音量、
-//   菜单键(ContextMenu) 呼出选集面板（面板打开时恢复空间导航，方向键在剧集间移动）
+//   菜单键(ContextMenu) 或返回键呼出选集/快捷操作（打开后恢复空间导航）
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 播放器走 DPlayer customType（自定义 HLS 驱动）：DPlayer 1.27.1 对 pluginOptions.hls
 // 浅合并会丢弃 pLoader，导致广告过滤完全失效。
@@ -36,6 +37,12 @@ const filmPic = ref('')
 const playFlag = ref('')
 const playUrls = ref<string[]>([])
 const playUrlNames = ref<string[]>([])
+interface PlaybackRoute {
+  flag: string
+  urls: string[]
+}
+const playbackRoutes = ref<PlaybackRoute[]>([])
+const activeRouteIndex = ref(0)
 const currentIndex = ref(0)
 const seekTime = ref(0)
 const currentPlayUrl = ref('')
@@ -45,7 +52,17 @@ const hasSkippedOutro = ref(false)
 // === 播放器状态 ===
 const loading = ref(true)
 const error = ref('')
+const playing = ref(false)
+const buffering = ref(false)
+const currentTime = ref(0)
+const duration = ref(0)
+const retrySeekTime = ref(0)
+const autoSwitchMessage = ref('')
 const showEpisodes = ref(false)
+const showControls = ref(false)
+const selectEpisodeButtonRef = ref<HTMLButtonElement | null>(null)
+const retryButtonRef = ref<HTMLButtonElement | null>(null)
+const detailButtonRef = ref<HTMLButtonElement | null>(null)
 const episodesRendered = ref(false)
 const epListRef = ref<HTMLDivElement | null>(null)
 const episodeScrollTargetIndex = ref(-1)
@@ -53,6 +70,7 @@ const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
 let dp: DPlayer | null = null
 let hls: Hls | null = null
+const attemptedRouteIndexes = new Set<number>()
 let skipSession = 0
 let resolveSession = 0
 let isPageActive = true
@@ -66,6 +84,69 @@ function getEpisodeName(index: number): string {
   return playUrlNames.value[index] || episodes.value[index]?.name || `第${index + 1}集`
 }
 
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2]
+const filmPosterStyle = computed(() => filmPic.value ? { backgroundImage: `url(${resolveImageSrc(filmPic.value)})` } : {})
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) seconds = 0
+  const total = Math.floor(seconds)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
+  return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`
+}
+
+function parsePlaybackRoutes(): PlaybackRoute[] {
+  try {
+    const rawRoutes = JSON.parse(decodeURIComponent(String(route.query.routes || '[]')))
+    if (!Array.isArray(rawRoutes)) return []
+    const routes = rawRoutes
+      .map((item: any) => ({
+        flag: String(item?.flag || ''),
+        urls: Array.isArray(item?.urls) ? item.urls.map(String) : [],
+      }))
+      .filter((item: PlaybackRoute) => item.flag && item.urls.length)
+    if (routes.length) return routes
+  }
+  catch { /* 兼容收藏/历史带来的旧 urls 参数 */ }
+
+  try {
+    const urls = JSON.parse(decodeURIComponent(String(route.query.urls || '[]')))
+    if (!Array.isArray(urls) || !urls.length) return []
+    return [{ flag: playFlag.value || '默认', urls: urls.map(String) }]
+  }
+  catch {
+    return []
+  }
+}
+
+function applyPlaybackRoute(index: number): boolean {
+  const routeItem = playbackRoutes.value[index]
+  if (!routeItem) return false
+  activeRouteIndex.value = index
+  playFlag.value = routeItem.flag
+  playUrls.value = [...routeItem.urls]
+  playUrlNames.value = routeItem.urls.map((raw) => {
+    const separatorIndex = raw.indexOf('$')
+    return separatorIndex > 0 ? raw.slice(0, separatorIndex) : ''
+  })
+  return true
+}
+
+function resetRouteAttempts() {
+  attemptedRouteIndexes.clear()
+  attemptedRouteIndexes.add(activeRouteIndex.value)
+}
+
+function nextRouteIndex(): number {
+  for (let offset = 1; offset < playbackRoutes.value.length; offset++) {
+    const index = (activeRouteIndex.value + offset) % playbackRoutes.value.length
+    if (!attemptedRouteIndexes.has(index) && playbackRoutes.value[index]?.urls[currentIndex.value]) return index
+  }
+  return -1
+}
+
 // === 初始化 ===
 onMounted(() => {
   // 解析路由参数
@@ -73,31 +154,26 @@ onMounted(() => {
   filmName.value = decodeURIComponent((route.query.name as string) || '')
   filmPic.value = decodeURIComponent((route.query.pic as string) || '')
   playFlag.value = decodeURIComponent((route.query.flag as string) || '')
-  currentIndex.value = Number(route.query.index || 0)
-
-  const rawUrls = (route.query.urls as string) || ''
-  try {
-    const raw = JSON.parse(decodeURIComponent(rawUrls || '[]'))
-    playUrls.value = raw
-    playUrlNames.value = raw.map((u: string) => {
-      const parts = u.split('$')
-      return parts.length > 1 ? parts[0] : ''
-    })
-  } catch { playUrls.value = [] }
+  playbackRoutes.value = parsePlaybackRoutes()
+  const initialRouteIndex = Math.max(0, playbackRoutes.value.findIndex(item => item.flag === playFlag.value))
 
   // 播放页接管方向键（seek/音量），挂起全局空间导航；选集面板打开时再恢复。
   // 同时清掉路由切换自动聚焦留下的焦点环 —— 方向键已不移动焦点，环挂在「上一集」上只会误导。
   suspendTvNavigation()
   clearTvFocus()
-  window.addEventListener('keydown', onTvKey)
+  window.addEventListener('keydown', onTvKey, true)
 
-  if (playUrls.value.length) {
-    const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, currentIndex.value)
-    resolveAndPlay(currentIndex.value, saved > 5 ? saved : 0)
-  } else {
-    error.value = '没有播放地址'
-    loading.value = false
+  if (!applyPlaybackRoute(initialRouteIndex)) {
+    showPlaybackError('没有播放地址')
+    return
   }
+  currentIndex.value = Math.min(
+    Math.max(0, Number(route.query.index || 0)),
+    playUrls.value.length - 1,
+  )
+  resetRouteAttempts()
+  const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, currentIndex.value)
+  resolveAndPlay(currentIndex.value, saved > 5 ? saved : 0)
 })
 
 onUnmounted(() => {
@@ -105,16 +181,24 @@ onUnmounted(() => {
   resolveSession++
   saveProgress()
   destroyPlayer()
-  window.removeEventListener('keydown', onTvKey)
+  window.removeEventListener('keydown', onTvKey, true)
   resumeTvNavigation()
 })
 
 // === TV 遥控器按键层 ===
 function onTvKey(e: KeyboardEvent) {
   // 选集面板打开时全局空间导航已恢复（方向键移动焦点），这里只处理面板关闭态的播放控制
-  if (showEpisodes.value) return
+  if (showEpisodes.value || showControls.value) return
   const video = videoEl.value
   switch (e.key) {
+    case 'Escape':
+    case 'GoBack':
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      showControls.value = true
+      resumeTvNavigation()
+      nextTick(() => focusTvElement(selectEpisodeButtonRef.value))
+      break
     case 'Enter':
       e.preventDefault()
       dp?.toggle()
@@ -144,17 +228,83 @@ function setVolume(v: number) {
   try { dp?.volume(v, true) } catch { /* DPlayer 未就绪时忽略 */ }
 }
 
+function togglePlayback() {
+  if (dp) {
+    dp.toggle()
+    return
+  }
+  if (videoEl.value?.paused) void videoEl.value.play()
+  else videoEl.value?.pause()
+}
+
+function setPlaybackRate(rate: number) {
+  playerStore.defaultPlaybackRate = rate
+  if (videoEl.value) videoEl.value.playbackRate = rate
+}
+
+function showPlaybackError(message: string) {
+  retrySeekTime.value = Math.max(0, videoEl.value?.currentTime || currentTime.value)
+  error.value = message
+  loading.value = false
+  buffering.value = false
+  playing.value = false
+  showControls.value = true
+  resumeTvNavigation()
+  nextTick(() => focusTvElement((playUrls.value.length ? retryButtonRef : detailButtonRef).value))
+}
+
+function handlePlaybackFailure(message: string) {
+  if (!isPageActive) return
+  attemptedRouteIndexes.add(activeRouteIndex.value)
+  const next = nextRouteIndex()
+  if (next >= 0) {
+    const routeName = playbackRoutes.value[next]?.flag || `线路${next + 1}`
+    autoSwitchMessage.value = `${message}，切换到 ${routeName}`
+    loading.value = true
+    error.value = ''
+    buffering.value = true
+    playing.value = false
+    switchPlaybackRoute(next, Math.max(0, videoEl.value?.currentTime || currentTime.value), true)
+    return
+  }
+  showPlaybackError(playbackRoutes.value.length > 1 ? `${message}，已尝试所有线路` : message)
+}
+
+function retryPlayback() {
+  showEpisodes.value = false
+  showControls.value = false
+  error.value = ''
+  suspendTvNavigation()
+  clearTvFocus()
+  resetRouteAttempts()
+  autoSwitchMessage.value = ''
+  void resolveAndPlay(currentIndex.value, retrySeekTime.value)
+}
+
+function goVideoDetail() {
+  if (!filmId.value) return
+  router.push({ path: `/detail/${filmId.value}`, query: { site: siteStore.currentSiteId } })
+}
+
 // === 解析播放地址 ===
 async function resolveAndPlay(index: number, seek = 0) {
   loading.value = true
   error.value = ''
+  buffering.value = true
+  playing.value = false
+  currentTime.value = seek
+  duration.value = 0
   hasResumed.value = false
   seekTime.value = seek
 
   const ep = episodes.value[index]
-  if (!ep) { loading.value = false; return }
+  if (!ep) {
+    handlePlaybackFailure('当前线路缺少这一集')
+    return
+  }
 
   const requestSession = ++resolveSession
+  attemptedRouteIndexes.add(activeRouteIndex.value)
   try {
     const source = await resolvePlaybackSource({
       siteId: siteStore.currentSiteId,
@@ -172,8 +322,7 @@ async function resolveAndPlay(index: number, seek = 0) {
     initPlayer(source.playbackUrl, seek)
   } catch (e: any) {
     if (!isPageActive || requestSession !== resolveSession) return
-    error.value = e.message || '解析失败'
-    loading.value = false
+    handlePlaybackFailure(e.message || '解析失败')
   }
 }
 
@@ -191,6 +340,7 @@ function startHls(video: HTMLVideoElement, url: string) {
     pLoader: adStripLoader,
     autoStartLoad: true,
   })
+  const session = resolveSession
   hls = instance
   instance.on(Hls.Events.MANIFEST_PARSED, () => {
     video.muted = true
@@ -199,9 +349,9 @@ function startHls(video: HTMLVideoElement, url: string) {
     setTimeout(() => { video.muted = false }, 500)
   })
   instance.on(Hls.Events.ERROR, (_e, data) => {
+    if (session !== resolveSession) return
     if (data.fatal) {
-      error.value = '播放出错'
-      loading.value = false
+      handlePlaybackFailure('播放出错')
     }
   })
   instance.loadSource(url)
@@ -215,8 +365,7 @@ function initPlayer(url: string, seek = 0, retry = 0) {
     if (retry < 3) {
       setTimeout(() => initPlayer(url, seek, retry + 1), 50)
     } else {
-      error.value = '播放器初始化失败'
-      loading.value = false
+      handlePlaybackFailure('播放器初始化失败')
     }
     return
   }
@@ -227,13 +376,11 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   const isHls = url.includes('.m3u8') || url.includes('.mpd')
   const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)
   if (isHls && !Hls.isSupported()) {
-    error.value = '当前环境不支持 HLS 播放'
-    loading.value = false
+    handlePlaybackFailure('当前环境不支持 HLS 播放')
     return
   }
   if (!isHls && !isDirect) {
-    error.value = '暂不支持此播放格式'
-    loading.value = false
+    handlePlaybackFailure('暂不支持此播放格式')
     return
   }
 
@@ -273,6 +420,9 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   let outroStartTime: number | null = null
   video.onloadedmetadata = () => {
     loading.value = false
+    autoSwitchMessage.value = ''
+    buffering.value = false
+    duration.value = video.duration || 0
     const plan = getPlaybackSkipPlan({
       enabled: playerStore.autoSkipIntroOutro,
       resumeAt: seek,
@@ -292,6 +442,8 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   }
   video.ontimeupdate = () => {
     const time = video.currentTime
+    currentTime.value = time
+    duration.value = video.duration || duration.value
     if (time <= 0) return
     // 等待 seek 完成
     if (seekTime.value > 0 && !hasResumed.value) {
@@ -306,14 +458,32 @@ function initPlayer(url: string, seek = 0, retry = 0) {
     persistProgress(time, video.duration || 0)
   }
   video.onended = () => {
+    playing.value = false
+    buffering.value = false
     saveProgress()
     if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
       switchEpisode(currentIndex.value + 1)
     }
   }
   video.onerror = () => {
-    error.value = '播放出错'
-    loading.value = false
+    handlePlaybackFailure('播放出错')
+  }
+  video.onplay = () => {
+    playing.value = true
+    buffering.value = false
+  }
+  video.onpause = () => {
+    playing.value = false
+  }
+  video.onwaiting = () => {
+    buffering.value = true
+  }
+  video.onplaying = () => {
+    playing.value = true
+    buffering.value = false
+  }
+  video.oncanplay = () => {
+    buffering.value = false
   }
 
   if (!isHls) {
@@ -359,6 +529,11 @@ function destroyPlayer() {
     video.ontimeupdate = null
     video.onended = null
     video.onerror = null
+    video.onplay = null
+    video.onpause = null
+    video.onwaiting = null
+    video.onplaying = null
+    video.oncanplay = null
     videoEl.value = null
   }
 }
@@ -396,16 +571,32 @@ function switchEpisode(index: number) {
   if (index === currentIndex.value) return
   saveProgress()
   currentIndex.value = index
+  resetRouteAttempts()
+  autoSwitchMessage.value = ''
   resolveAndPlay(index)
 }
 
 function prevEpisode() { if (currentIndex.value > 0) switchEpisode(currentIndex.value - 1) }
 function nextEpisode() { if (currentIndex.value < playUrls.value.length - 1) switchEpisode(currentIndex.value + 1) }
 
+function switchPlaybackRoute(routeIndex: number, seek?: number, auto = false) {
+  if (routeIndex === activeRouteIndex.value && !auto) return
+  if (!playbackRoutes.value[routeIndex]?.urls[currentIndex.value]) return
+
+  const resumeAt = seek ?? Math.max(0, videoEl.value?.currentTime || currentTime.value)
+  saveProgress()
+  if (!auto) resetRouteAttempts()
+  if (!applyPlaybackRoute(routeIndex)) return
+  attemptedRouteIndexes.add(routeIndex)
+  if (!auto) autoSwitchMessage.value = ''
+  void resolveAndPlay(currentIndex.value, resumeAt)
+}
+
 function toggleEpisodes() {
   showEpisodes.value = !showEpisodes.value
   if (showEpisodes.value) {
     episodesRendered.value = true
+    showControls.value = true
     // 面板打开：恢复空间导航（方向键在剧集间移动），并聚焦当前集
     resumeTvNavigation()
     nextTick(() => {
@@ -415,8 +606,17 @@ function toggleEpisodes() {
   }
   else {
     // 面板关闭：重新接管方向键做 seek/音量
+    showControls.value = false
     suspendTvNavigation()
+    clearTvFocus()
   }
+}
+
+function returnToPlayerMode() {
+  showControls.value = false
+  showEpisodes.value = false
+  suspendTvNavigation()
+  clearTvFocus()
 }
 
 function scrollCurrentEpisodeIntoView() {
@@ -465,25 +665,59 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
         <!-- 加载覆盖层 -->
         <div v-if="loading" class="loading-mask">
           <div class="loading-spinner"></div>
-          <div class="loading-text">加载中...</div>
+          <div class="loading-text">{{ autoSwitchMessage || '加载中...' }}</div>
         </div>
 
         <!-- 错误覆盖层 -->
         <div v-else-if="error" class="error-mask">
           <div class="error-text">{{ error }}</div>
+          <div class="error-actions">
+            <button v-if="playUrls.length" ref="retryButtonRef" class="error-action" v-tv-focus @click="retryPlayback">重试</button>
+            <button v-if="filmId" ref="detailButtonRef" class="error-action" v-tv-focus @click="goVideoDetail">回详情换线路</button>
+          </div>
+        </div>
+
+        <!-- TV 快捷控制层：返回键打开，焦点引擎接管方向键 -->
+        <div v-else-if="showControls" class="playback-osd">
+          <div class="osd-status">
+            <span class="osd-title">{{ filmName || '视频' }} · {{ getEpisodeName(currentIndex) }}</span>
+            <span class="osd-time">{{ formatTime(currentTime) }} / {{ duration ? formatTime(duration) : '--:--' }}</span>
+            <span v-if="buffering" class="osd-state">缓冲中</span>
+          </div>
+          <div class="osd-actions">
+            <button class="osd-action" v-tv-focus @click="togglePlayback">{{ playing ? '暂停' : '播放' }}</button>
+            <button
+              v-for="rate in PLAYBACK_RATES"
+              :key="rate"
+              class="osd-action rate"
+              v-tv-focus
+              :class="{ active: playerStore.defaultPlaybackRate === rate }"
+              @click="setPlaybackRate(rate)"
+            >{{ rate }}x</button>
+          </div>
+          <div v-if="playbackRoutes.length > 1" class="osd-routes">
+            <button
+              v-for="(routeItem, index) in playbackRoutes"
+              :key="`${routeItem.flag}-${index}`"
+              class="osd-route"
+              v-tv-focus
+              :class="{ active: index === activeRouteIndex }"
+              @click="switchPlaybackRoute(index)"
+            >{{ routeItem.flag }}</button>
+          </div>
         </div>
       </div>
 
       <!-- 信息卡 -->
       <div class="info-card">
-        <div class="info-poster" :style="filmPic ? { backgroundImage: `url(${proxyResourceUrl(filmPic)})` } : {}">
+        <div class="info-poster" :style="filmPosterStyle">
           <div v-if="!filmPic" class="info-poster-empty">🎬</div>
         </div>
         <div class="info-body">
           <div class="info-title font-display">{{ filmName || '加载中...' }}</div>
           <div class="info-ep">{{ getEpisodeName(currentIndex) }}</div>
         </div>
-        <div class="tv-key-hint">遥控器：OK 播放/暂停 · ←→ 快退/快进 · ↑↓ 音量 · 菜单键 选集 · 返回键 退出</div>
+        <div class="tv-key-hint">OK 播放/暂停 · ←→ 快退/快进 · ↑↓ 音量 · 返回键 显示快捷操作</div>
       </div>
 
       <!-- 快捷导航（选集面板打开时可聚焦；面板关闭时由 TV 按键层接管） -->
@@ -492,7 +726,7 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
           <svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
           <span>上一集</span>
         </button>
-        <button class="nav-item center" v-tv-focus @click="toggleEpisodes">
+        <button ref="selectEpisodeButtonRef" class="nav-item center" v-tv-focus @click="toggleEpisodes">
           <span class="nav-label-main">{{ showEpisodes ? '收起' : '选集' }}</span>
           <span class="nav-count">{{ currentIndex + 1 }}/{{ playUrls.length }}</span>
         </button>
@@ -500,6 +734,7 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
           <span>下一集</span>
           <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
         </button>
+        <button v-if="showControls" class="nav-item" v-tv-focus @click="returnToPlayerMode">返回播放</button>
       </div>
 
       <!-- 选集列表 -->
@@ -586,12 +821,104 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 18px;
   background: rgba(0, 0, 0, 0.85);
   z-index: 10;
 }
 .error-text { font-size: 14px; color: var(--danger); }
+.error-actions { display: flex; align-items: center; gap: 12px; }
+.error-action {
+  padding: 9px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+.error-action:hover, .error-action.tv-focused { border-color: var(--accent); color: var(--accent); }
+
+/* TV 播放 OSD */
+.playback-osd {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 18px 22px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.25) 55%, transparent);
+  z-index: 5;
+}
+.osd-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: #fff;
+}
+.osd-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+}
+.osd-time {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.78);
+  font-variant-numeric: tabular-nums;
+}
+.osd-state {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 11px;
+}
+.osd-actions { display: flex; align-items: center; gap: 8px; overflow-x: auto; }
+.osd-routes { display: flex; align-items: center; gap: 8px; overflow-x: auto; }
+.osd-action {
+  height: 36px;
+  min-width: 64px;
+  padding: 0 14px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.osd-action:hover, .osd-action.tv-focused { border-color: var(--accent); color: var(--accent); }
+.osd-action.rate.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.osd-route {
+  height: 30px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.35);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  cursor: pointer;
+}
+.osd-route:hover, .osd-route.tv-focused { border-color: var(--accent); color: var(--accent); }
+.osd-route.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
 
 /* 信息卡 */
 .info-card {

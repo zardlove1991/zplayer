@@ -5,10 +5,14 @@ import { AddOutline, FolderOpenOutline } from '@vicons/ionicons5'
 import PageHeader from '../components/PageHeader.vue'
 import { useSiteStore, type Site } from '@zplayer/shared/video'
 import { showToast } from '../uni-shim/ui'
+import { useSiteHealth } from '@/composables/useSiteHealth'
+import { useSiteHealthStore, type SiteHealth } from '@/stores/site-health'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const siteStore = useSiteStore()
+const siteHealthStore = useSiteHealthStore()
+const { runCheck, checkOne, checkAllInBackground } = useSiteHealth()
 
 // 类型 → 颜色/标签 映射（通道卡视觉）
 const TYPE_META: Record<string, { label: string, color: string }> = {
@@ -156,20 +160,21 @@ async function testConnection() {
   testing.value = true
   testResult.value = null
   try {
-    // 简单的连通性测试：请求 URL 看是否能拿到响应
-    const testUrl = form.type === 'bilibili' ? 'https://api.bilibili.com/x/web-interface/nav' : form.url
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 8000)
-    const resp = await fetch(testUrl, { method: 'GET', signal: ctrl.signal, mode: 'cors' })
-    clearTimeout(timer)
-    if (resp.ok || resp.status === 301 || resp.status === 302 || resp.type === 'opaque') {
-      testResult.value = { ok: true, msg: '连接成功' }
-    } else {
-      testResult.value = { ok: false, msg: `HTTP ${resp.status}` }
+    const ext = form.type === 'bilibili' ? { rid: bilibiliRid.value } : form.ext
+    const result = await runCheck({
+      id: '__preview__',
+      name: form.name || '未保存源',
+      url: form.url,
+      type: form.type,
+      enabled: true,
+      ext,
+    })
+    const list = result.capabilities?.list || '-'
+    const search = result.capabilities?.search || '-'
+    testResult.value = {
+      ok: result.status !== 'unhealthy',
+      msg: `${result.latencyMs || 0}ms · 列表 ${list} · 搜索 ${search}`,
     }
-  } catch (e: any) {
-    // CORS 失败也可能是通的（API 存在但不许跨域）
-    testResult.value = { ok: true, msg: '已响应（可能被 CORS 拦截）' }
   } finally {
     testing.value = false
   }
@@ -228,6 +233,57 @@ function confirmPasteImport() {
 
 const sites = computed(() => siteStore.sites)
 const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
+const checkingAny = computed(() => Object.keys(siteHealthStore.isChecking).length > 0)
+const hasHealthySource = computed(() => siteStore.enabledSites.some(site => siteHealthStore.results[site.id]?.status === 'healthy'))
+
+async function checkSite(site: Site) {
+  const result = await checkOne(site.id)
+  if (!result) return
+  showToast({
+    title: result.status === 'unhealthy' ? `${site.name} 不可用` : `${site.name} ${result.latencyMs || 0}ms`,
+    icon: result.status === 'unhealthy' ? 'error' : 'success',
+  })
+}
+
+async function runAllChecks() {
+  if (!sites.value.length || checkingAny.value) return
+  await checkAllInBackground()
+  showToast({ title: '源测速完成', icon: 'success' })
+}
+
+function useFastestSource() {
+  const candidates = siteStore.enabledSites
+    .map(site => ({ site, result: siteHealthStore.results[site.id] }))
+    .filter(item => item.result?.status === 'healthy')
+    .sort((a, b) => (a.result?.latencyMs || Infinity) - (b.result?.latencyMs || Infinity))
+  const fastest = candidates[0]?.site
+  if (!fastest) {
+    showToast({ title: '暂无健康源', icon: 'warning' })
+    return
+  }
+  setCurrent(fastest.id)
+}
+
+function healthOf(siteId: string): SiteHealth | undefined {
+  return siteHealthStore.results[siteId]
+}
+
+function healthDotClass(siteId: string): string {
+  const status = healthOf(siteId)?.status
+  if (status === 'healthy') return 'healthy'
+  if (status === 'degraded') return 'degraded'
+  if (status === 'unhealthy') return 'unhealthy'
+  return 'unknown'
+}
+
+function healthText(siteId: string): string {
+  const result = healthOf(siteId)
+  if (!result) return '未测速'
+  if (result.status === 'healthy') return `健康 · ${result.latencyMs || 0}ms`
+  if (result.status === 'degraded') return `部分可用 · ${result.latencyMs || 0}ms`
+  if (result.status === 'unhealthy') return '不可用'
+  return '未测速'
+}
 </script>
 
 <template>
@@ -242,6 +298,12 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
             <n-icon :size="15"><FolderOpenOutline /></n-icon>
             JSON 导入
           </button>
+          <button v-if="sites.length" class="btn-ghost" v-tv-focus :disabled="checkingAny" @click="runAllChecks">
+            全部测速
+          </button>
+          <button v-if="hasHealthySource" class="btn-ghost" v-tv-focus @click="useFastestSource">
+            用最快源
+          </button>
           <button class="btn-primary" v-tv-focus @click="openAdd">
             <n-icon :size="15"><AddOutline /></n-icon>
             添加源
@@ -253,6 +315,12 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
       <button class="btn-ghost" v-tv-focus @click="showImportModal = true">
         <n-icon :size="15"><FolderOpenOutline /></n-icon>
         JSON 导入
+      </button>
+      <button v-if="sites.length" class="btn-ghost" v-tv-focus :disabled="checkingAny" @click="runAllChecks">
+        全部测速
+      </button>
+      <button v-if="hasHealthySource" class="btn-ghost" v-tv-focus @click="useFastestSource">
+        用最快源
       </button>
       <button class="btn-primary" v-tv-focus @click="openAdd">
         <n-icon :size="15"><AddOutline /></n-icon>
@@ -309,6 +377,19 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         </div>
 
         <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区 · ' + (typeof site.ext === 'object' ? (site.ext?.rid || '音乐') : '音乐') : site.url }}</div>
+
+        <div class="health-line">
+          <span class="health-dot" :class="healthDotClass(site.id)"></span>
+          <span class="health-text">{{ healthText(site.id) }}</span>
+          <n-button
+            size="tiny"
+            quaternary
+            v-tv-focus
+            :loading="siteHealthStore.isSiteChecking(site.id)"
+            :disabled="!site.enabled || checkingAny"
+            @click="checkSite(site)"
+          >测速</n-button>
+        </div>
 
         <div class="card-foot">
           <span class="status-dot" :class="{ on: site.enabled }"></span>
@@ -504,6 +585,33 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
   text-overflow: ellipsis;
   padding-left: 4px;
   border-left: 2px solid var(--border);
+}
+
+.health-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin: -3px 0 0 4px;
+}
+.health-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-disabled);
+}
+.health-dot.healthy { background: var(--success); }
+.health-dot.degraded { background: #f59e0b; }
+.health-dot.unhealthy { background: var(--danger); }
+.health-text {
+  min-width: 0;
+  flex: 1;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 卡片底部：状态 + 操作 */

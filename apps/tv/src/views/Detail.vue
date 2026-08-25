@@ -7,7 +7,7 @@ import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVi
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
-import { proxyResourceUrl } from '@/api/http'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
 import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
 
@@ -17,13 +17,13 @@ const { getVideoDetail, search } = useFilm()
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
 const historyStore = useHistoryStore()
+let detailSession = 0
 
 const loading = ref(true)
 const detail = ref<CmsVideoDetail | null>(null)
 const error = ref('')
 const activeFlagIndex = ref(0)
 const descExpanded = ref(false)
-const scrollIntoEp = ref('')
 
 const videoId = computed(() => route.params.id as string)
 
@@ -50,6 +50,41 @@ const ctaLabel = computed(() => {
   const ep = episodes.value[historyEpIndex.value]
   return `继续播放 ${ep.name || `第${ep.index + 1}集`}`
 })
+
+const pendingEpParam = ref<number | null>(null)
+const pendingFlag = ref('')
+
+function readQueryEp(): number | null {
+  const raw = route.query.ep
+  if (raw === undefined || raw === null || raw === '') return null
+  const value = Array.isArray(raw) ? raw[0] : raw
+  const index = Number(value)
+  return Number.isInteger(index) && index >= 0 ? index : null
+}
+
+function readQueryFlag(): string {
+  const raw = route.query.flag
+  if (raw === undefined || raw === null || raw === '') return ''
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' ? value : ''
+}
+
+function autoScrollTarget(): number | null {
+  const length = episodes.value.length
+  if (!length) return null
+  if (pendingEpParam.value !== null && pendingEpParam.value < length) return pendingEpParam.value
+  if (historyEpIndex.value >= 0 && historyEpIndex.value < length) return historyEpIndex.value
+  return null
+}
+
+function scrollToEpisode(targetIndex: number, attempt = 0) {
+  const el = document.getElementById(`ep-${targetIndex}`)
+  if (el) {
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    return
+  }
+  if (attempt < 8) setTimeout(() => scrollToEpisode(targetIndex, attempt + 1), 80)
+}
 
 // 收藏状态
 const isFav = computed(() => detail.value ? favoriteStore.isFavorite(detail.value.id, siteStore.currentSiteId) : false)
@@ -119,6 +154,10 @@ function goBack() {
   else router.push('/')
 }
 
+function posterStyle(url?: string) {
+  return url ? { backgroundImage: `url(${resolveImageSrc(url)})` } : {}
+}
+
 // 鼠标滚轮横向滚动 TMDB 演员列表（参考首页分类栏）
 const tmdbCastScrollRef = ref<HTMLElement | null>(null)
 let castWheelBound = false
@@ -152,29 +191,48 @@ function unbindCastWheel() {
 }
 
 async function loadDetail() {
+  const session = ++detailSession
+  pendingEpParam.value = readQueryEp()
+  pendingFlag.value = readQueryFlag()
+  resolveSourceFromQuery()
   loading.value = true
   error.value = ''
+  detail.value = null
+  activeFlagIndex.value = 0
+  descExpanded.value = false
+  selectedTmdbActor.value = null
   try {
     const id = videoId.value
     if (!id || !siteStore.currentSite) { error.value = '缺少参数或源'; return }
     detail.value = await getVideoDetail(id)
+    if (session !== detailSession) return
     if (detail.value) {
       // 自动定位到历史线路
       const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId)
-      if (hist) {
-        const flagIdx = detail.value.playFlags.indexOf(hist.playFlag)
+      const flag = pendingFlag.value || hist?.playFlag || ''
+      const flagIdx = detail.value.playFlags.indexOf(flag)
         if (flagIdx !== -1) activeFlagIndex.value = flagIdx
-      }
     }
     tmdbRefresh()
   } catch (e: any) {
+    if (session !== detailSession) return
     error.value = e.message || '加载失败'
   } finally {
-    loading.value = false
-    if (historyEpIndex.value >= 0) {
-      setTimeout(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` }, 150)
+    if (session === detailSession) {
+      loading.value = false
+      const target = autoScrollTarget()
+      if (target !== null) scrollToEpisode(target)
     }
   }
+}
+
+function resolveSourceFromQuery() {
+  const raw = route.query.site
+  if (raw === undefined || raw === null || raw === '') return
+  const id = Array.isArray(raw) ? raw[0] : raw
+  if (typeof id !== 'string' || !id) return
+  if (id === siteStore.currentSiteId) return
+  if (siteStore.sites.some(s => s.id === id)) siteStore.setCurrentSite(id)
 }
 
 // 切换线路时滚动到历史集
@@ -182,16 +240,27 @@ async function loadDetail() {
 watch(tmdbCast, () => nextTick(bindCastWheel), { flush: 'post' })
 
 watch(activeFlagIndex, () => {
-  scrollIntoEp.value = ''
-  if (historyEpIndex.value >= 0) {
-    nextTick(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` })
-  }
+  nextTick(() => {
+    const target = autoScrollTarget()
+    if (target !== null) scrollToEpisode(target)
+  })
 })
+
+watch(() => episodes.value.length, (length) => {
+  if (!length) return
+  const target = autoScrollTarget()
+  if (target !== null) scrollToEpisode(target)
+}, { flush: 'post' })
+
+watch(videoId, () => loadDetail())
 
 function goPlay(episodeIndex: number) {
   if (!detail.value) return
   const flag = detail.value.playFlags[activeFlagIndex.value] || ''
-  const urls = JSON.stringify(detail.value.playUrls[activeFlagIndex.value] || [])
+  const routes = detail.value.playFlags.map((routeFlag, index) => ({
+    flag: routeFlag,
+    urls: detail.value?.playUrls[index] || [],
+  }))
   router.push({
     path: '/player',
     query: {
@@ -200,7 +269,7 @@ function goPlay(episodeIndex: number) {
       pic: encodeURIComponent(detail.value.pic || ''),
       flag: encodeURIComponent(flag),
       index: String(episodeIndex),
-      urls: encodeURIComponent(urls),
+      routes: encodeURIComponent(JSON.stringify(routes)),
     },
   })
 }
@@ -307,7 +376,10 @@ onMounted(() => {
   loadDetail()
   nextTick(bindCastWheel)
 })
-onBeforeUnmount(unbindCastWheel)
+onBeforeUnmount(() => {
+  detailSession++
+  unbindCastWheel()
+})
 </script>
 
 <template>
@@ -374,7 +446,7 @@ onBeforeUnmount(unbindCastWheel)
       <!-- Hero -->
       <div class="hero">
         <div class="hero-body">
-          <div class="poster" :style="detail.pic ? { backgroundImage: `url(${proxyResourceUrl(detail.pic)})` } : {}">
+          <div class="poster" :style="posterStyle(detail.pic)">
             <div v-if="!detail.pic" class="poster-empty">🎬</div>
           </div>
           <div class="hero-meta">

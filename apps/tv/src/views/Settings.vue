@@ -75,6 +75,13 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
           <span class="set-text">自动跳过片头片尾</span>
           <n-switch v-model:value="playerStore.autoSkipIntroOutro" v-tv-focus />
         </div>
+        <div class="set-row">
+          <span class="set-text">过滤视频广告（ffzy/feifei/量子资源）</span>
+          <n-switch v-model:value="playerStore.adStripEnabled" v-tv-focus />
+        </div>
+        <div class="set-hint">
+          关闭时保留广告段，避免部分资源跨片段拼接时画面冻结；开启后过滤广告，个别剧集可能出现短暂卡顿。
+        </div>
       </section>
 
       <section class="setting-section">

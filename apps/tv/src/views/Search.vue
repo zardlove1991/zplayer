@@ -334,7 +334,7 @@ watch(hotType, () => loadHot(), { immediate: true })
       <div v-else-if="searchMode === 'cross' && crossResults.length > 0" class="scroll-area overflow-y-auto">
         <div class="poster-grid">
           <div v-for="item in crossResults" :key="`${item.sourceId}_${item.video.id}`" class="cross-card-wrap">
-            <VideoCard :film="item.video" />
+            <VideoCard :film="item.video" :site-id="item.sourceId" />
             <span class="cross-source-tag">{{ item.source }}</span>
           </div>
         </div>

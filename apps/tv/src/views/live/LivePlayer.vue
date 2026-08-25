@@ -38,6 +38,7 @@ const videoType = ref<'hls' | 'flv' | 'video'>('hls')
 const loading = ref(true)
 const error = ref('')
 const videoEl = ref<HTMLVideoElement | null>(null)
+const isPlaying = ref(false)
 let hls: Hls | null = null
 const loadToken = shallowRef(0)
 const attemptedRouteUrls = new Set<string>()
@@ -130,7 +131,14 @@ function initPlayer(url: string, retry: number, token: number) {
     return
   }
   destroyPlayer()
+  isPlaying.value = false
   const playbackUrl = proxyUrl(url)
+  video.onplay = () => {
+    if (token === loadToken.value) isPlaying.value = true
+  }
+  video.onpause = () => {
+    if (token === loadToken.value) isPlaying.value = false
+  }
   if (videoType.value === 'hls') {
     if (!Hls.isSupported()) {
       error.value = '当前环境不支持 HLS 播放'
@@ -179,6 +187,18 @@ function initPlayer(url: string, retry: number, token: number) {
   }
 }
 
+function togglePlayback() {
+  const video = videoEl.value
+  if (!video) return
+  if (video.paused) void video.play()
+  else video.pause()
+}
+
+function reloadCurrentRoute() {
+  const url = routes.value[routeIndex.value]?.url
+  if (url) loadStream(url, { resetAttemptedRoutes: true })
+}
+
 function handlePlaybackFailure(reason: string, token: number) {
   if (token !== loadToken.value) return
   const nextRouteIndex = nextAvailableRouteIndex()
@@ -203,6 +223,8 @@ function destroyPlayer() {
     video.load()
     video.onloadedmetadata = null
     video.onerror = null
+    video.onplay = null
+    video.onpause = null
   }
 }
 
@@ -329,6 +351,10 @@ watch(
             <n-icon><ArrowBack /></n-icon>
           </button>
           <span class="player-title">{{ channelName }}</span>
+          <button class="live-control" v-tv-focus :title="isPlaying ? '暂停' : '播放'" @click="togglePlayback">
+            {{ isPlaying ? '暂停' : '播放' }}
+          </button>
+          <button class="live-control" v-tv-focus title="重新加载" @click="reloadCurrentRoute">重载</button>
           <span class="tv-key-hint">菜单键切换 节目单/频道列表</span>
         </div>
       </div>
@@ -512,6 +538,18 @@ watch(
   cursor: pointer;
 }
 .back-btn:hover, .back-btn.tv-focused { border-color: var(--accent); }
+.live-control {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.live-control:hover, .live-control.tv-focused { border-color: var(--accent); color: var(--accent); }
 .player-title {
   font-size: 16px;
   font-weight: 700;

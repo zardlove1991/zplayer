@@ -8,7 +8,7 @@ import TvTabs from '../components/TvTabs.vue'
 import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video'
 import { useHistoryStore, type HistoryItem } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
-import { proxyResourceUrl } from '@/api/http'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 
 defineOptions({ name: 'Favorites' })
 
@@ -43,7 +43,15 @@ function switchSite(siteId: string) {
 // 收藏 → 详情
 function goFavoriteDetail(item: FavoriteItem) {
   switchSite(item.siteId)
-  router.push({ path: `/detail/${item.id}` })
+  const hist = historyStore.history.find(
+    h => h.id === item.id && h.siteId === item.siteId,
+  )
+  const query: Record<string, string> = {}
+  if (hist && Number.isInteger(hist.episodeIndex) && hist.episodeIndex >= 0) {
+    query.ep = String(hist.episodeIndex)
+    if (hist.playFlag) query.flag = hist.playFlag
+  }
+  router.push({ path: `/detail/${item.id}`, query })
 }
 
 // 历史 → 播放（带完整 playUrls）
@@ -66,6 +74,10 @@ function goHistoryPlay(item: HistoryItem) {
 
 function getSiteName(siteId: string): string {
   return siteStore.sites.find(s => s.id === siteId)?.name || '未知源'
+}
+
+function posterStyle(url?: string) {
+  return url ? { backgroundImage: `url(${resolveImageSrc(url)})` } : {}
 }
 
 function formatTime(ts: number) {
@@ -135,7 +147,7 @@ function deleteHistory(item: HistoryItem) {
           :style="{ '--i': idx }"
           @click="goFavoriteDetail(item)"
         >
-          <div class="poster-wrap" :style="item.pic ? { backgroundImage: `url(${proxyResourceUrl(item.pic)})` } : {}">
+          <div class="poster-wrap" :style="posterStyle(item.pic)">
             <div v-if="!item.pic" class="poster-empty">
               <n-icon :size="30" class="empty-glyph"><FilmOutline /></n-icon>
               <span class="empty-title">{{ item.name }}</span>
@@ -166,7 +178,7 @@ function deleteHistory(item: HistoryItem) {
           :style="{ '--i': idx }"
           @click="goHistoryPlay(item)"
         >
-          <div class="poster-wrap" :style="item.pic ? { backgroundImage: `url(${proxyResourceUrl(item.pic)})` } : {}">
+          <div class="poster-wrap" :style="posterStyle(item.pic)">
             <div v-if="item.pic" class="poster-progress">
               <div class="poster-progress-fill" :style="{ width: `${item.duration ? (item.progress / item.duration) * 100 : 0}%` }"></div>
               <div class="poster-progress-dot" :style="{ left: `${item.duration ? (item.progress / item.duration) * 100 : 0}%` }"></div>
