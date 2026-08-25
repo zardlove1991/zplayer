@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0" version="2.0">
+  <channel>
+    <generator>Typlog</generator>
+    <title><![CDATA[少数派播子 SSPAI Podcast]]></title>
+    <description><![CDATA[少数派旗下播子节目。]]></description>
+    <link>https://www.sspai.com</link>
+    <language>zh</language>
+    <podcast:guid>3ac489d4-9b3b-5219-9abc-bb245613f61b</podcast:guid>
+    <itunes:type>episodic</itunes:type>
+    <podcast:medium>podcast</podcast:medium>
+    <itunes:author><![CDATA[少数派]]></itunes:author>
+    <image>
+      <url>https://i.typlog.com/sspai/cover.png</url>
+      <title>少数派播子</title>
+      <link>https://www.sspai.com</link>
+    </image>
+    <itunes:image href="https://i.typlog.com/sspai/itunes.png"/>
+    <atom:link href="https://sspai.typlog.io/feed/audio.xml" rel="self" type="application/rss+xml"/>
+    <pubDate>Fri, 14 Aug 2026 17:41:33 +0000</pubDate>
+    <item>
+      <enclosure url="https://r.typlog.com/sample.mp3" length="85232749" type="audio/mpeg"/>
+      <title><![CDATA[线索若隐若现]]></title>
+      <guid>https://sspai.typlog.io/episodes/tim-and-nike</guid>
+      <link>https://sspai.typlog.io/episodes/tim-and-nike</link>
+      <itunes:author><![CDATA[少数派]]></itunes:author>
+      <itunes:duration>1:26:54</itunes:duration>
+      <itunes:explicit>yes</itunes:explicit>
+      <itunes:episode>143</itunes:episode>
+      <podcast:episode>143</podcast:episode>
+      <itunes:episodeType>full</itunes:episodeType>
+      <podcast:chapters url="https://sspai.typlog.io/episodes/tim-and-nike/chapters.json" type="application/json+chapters"/>
+    </item>
+  </channel>
+</rss>

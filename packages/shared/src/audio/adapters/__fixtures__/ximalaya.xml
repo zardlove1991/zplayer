@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <atom:link href="https://www.ximalaya.com/album/83700322.xml" type="application/rss+xml" rel="self"/>
+    <title><![CDATA[（完结）嘉庆十八年：清朝的滑落]]></title>
+    <itunes:title><![CDATA[（完结）嘉庆十八年：清朝的滑落]]></itunes:title>
+    <link>https://www.ximalaya.com/album/83700322</link>
+    <language>zh-cn</language>
+    <itunes:author><![CDATA[给小白白的有声书]]></itunes:author>
+    <description><![CDATA[嘉庆十八年历史详解。]]></description>
+    <itunes:image href="https://fdfs.xmcdn.com/storages/cover.jpeg"/>
+    <itunes:type>episodic</itunes:type>
+    <item>
+      <itunes:episodeType>full</itunes:episodeType>
+      <itunes:episode>1</itunes:episode>
+      <title><![CDATA[康乾盛世之后的帝国黄昏]]></title>
+      <description><![CDATA[历史漩涡中的尴尬帝王。]]></description>
+      <enclosure
+        length="21263173"
+        type="audio/x-m4a"
+        url="https://jt.ximalaya.com/sample.m4a?album_id=83700322&track_id=759054499"/>
+      <guid>xmly_track_759054499</guid>
+      <pubDate>Mon, 30 Sep 2024 03:30:00 GMT</pubDate>
+      <itunes:duration>11:04</itunes:duration>
+      <itunes:image href="https://fdfs.xmcdn.com/episode-cover.jpeg"/>
+    </item>
+  </channel>
+</rss>

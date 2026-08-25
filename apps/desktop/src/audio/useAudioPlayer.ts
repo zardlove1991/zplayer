@@ -1,0 +1,345 @@
+import { ref, shallowRef, nextTick, watch, onUnmounted } from 'vue'
+import {
+  useAudioHistoryStore,
+  useAudioSettingStore,
+} from '@zplayer/shared/audio'
+import type { AudioShow, AudioEpisode } from '@zplayer/shared/audio'
+import { useAudioEngine, type AudioEngineCallbacks } from '@/composables/useAudioEngine'
+import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useMusicStore } from '@zplayer/shared/music'
+import { useNovelTtsGlobal } from '@zplayer/shared/novel'
+import { showToast } from '@/uni-shim/ui'
+import { getLocalPlayUrl } from './audio-download'
+
+/**
+ * 音频模块 P0 桌面端播放器。
+ *
+ * 模块级单例 + 复用 useAudioEngine（纯 <audio>）+ 三方互斥 + Media Session。
+ *
+ * 三方互斥规则（同 useMusicPlayer）：
+ * - music / audio 互让：audio 进入 → 先 tts.pause()，再 musicPlayer.stopMusic()；
+ *   music 进入 → audio.stop()（由 useMusicPlayer 在 playSong 入口调）。
+ * - TTS 优先级最低：music 和 audio 都会触发 tts.pause()。
+ *
+ * history 写入策略：
+ * - onTimeUpdate 每 100ms 触发一次（useAudioEngine 内 setInterval），
+ *   player 内 5s 节流写一次 history store。
+ * - seekTo / pause 立即写一次。
+ * - onEnded 时 markCompleted。
+ *
+ * 续播：history.position > 5 且未完成时 seek 到该位置；
+ *      否则按 setting.skipHeadSeconds 应用（如有）。
+ */
+
+let instance: ReturnType<typeof createPlayer> | null = null
+
+const HISTORY_WRITE_INTERVAL_MS = 5000
+const RESUME_THRESHOLD_SEC = 5
+
+function createPlayer() {
+  const historyStore = useAudioHistoryStore()
+  const settingStore = useAudioSettingStore()
+  const musicStore = useMusicStore()
+  const musicPlayer = useMusicPlayer()
+  const tts = useNovelTtsGlobal()
+
+  // 单集 / 节目状态（shallowRef 避免深响应，对象替换即可）
+  const currentShow = shallowRef<AudioShow | null>(null)
+  const currentEpisode = shallowRef<AudioEpisode | null>(null)
+  const playlist = shallowRef<AudioEpisode[]>([])
+  const playlistIndex = ref(-1)
+  const isPlaying = ref(false)
+  const isLoading = ref(false)
+
+  let lastHistoryWriteAt = 0
+  let mediaSessionBound = false
+
+  function updateMediaSession(
+    show: AudioShow | null,
+    episode: AudioEpisode | null,
+    playing: boolean,
+  ) {
+    if (!('mediaSession' in navigator)) return
+    if (!show || !episode) {
+      navigator.mediaSession.metadata = null
+      navigator.mediaSession.playbackState = 'none'
+      return
+    }
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: episode.title || '未知单集',
+      artist: show.title || '',
+      album: show.author || '',
+      artwork: show.cover ? [{ src: show.cover, sizes: '600x600' }] : [],
+    })
+    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
+  }
+
+  // Media Session action handlers — 注册一次
+  function bindMediaSessionActions() {
+    if (mediaSessionBound || !('mediaSession' in navigator)) return
+    mediaSessionBound = true
+    navigator.mediaSession.setActionHandler('play', () => togglePlay())
+    navigator.mediaSession.setActionHandler('pause', () => togglePlay())
+    navigator.mediaSession.setActionHandler('previoustrack', () => prev())
+    navigator.mediaSession.setActionHandler('nexttrack', () => next())
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (details.seekTime != null) seekTo(details.seekTime)
+    })
+  }
+  bindMediaSessionActions()
+
+  const engineCallbacks: AudioEngineCallbacks = {
+    onEnded: () => handleEnded(),
+    onTimeUpdate: (time) => {
+      const now = Date.now()
+      if (
+        now - lastHistoryWriteAt > HISTORY_WRITE_INTERVAL_MS
+        && currentEpisode.value
+        && currentShow.value
+      ) {
+        lastHistoryWriteAt = now
+        historyStore.upsertProgress(
+          currentShow.value.feedUrl,
+          currentEpisode.value.id,
+          time,
+          engine.duration.value || 0,
+        )
+      }
+    },
+  }
+  const engine = useAudioEngine(engineCallbacks)
+
+  // 同步 engine 状态给 UI（响应式）
+  watch(() => engine.isPlaying.value, (v) => {
+    isPlaying.value = v
+    updateMediaSession(currentShow.value, currentEpisode.value, v)
+  })
+  watch(() => engine.isLoading.value, (v) => { isLoading.value = v })
+
+  // duration 从 0 变成有效值时，重推 Media Session 位置状态（首次进入可能 duration 还没就绪）
+  watch(() => engine.duration.value, (d) => {
+    if (d > 0 && d !== Infinity && currentEpisode.value && currentShow.value) {
+      updateMediaSession(currentShow.value, currentEpisode.value, engine.isPlaying.value)
+    }
+  })
+
+  // ─────────────── 核心接口 ───────────────
+
+  async function playEpisode(
+    episode: AudioEpisode,
+    show: AudioShow,
+    list?: AudioEpisode[],
+  ): Promise<void> {
+    // 1. 设置节目 / 单集状态
+    if (list && list.length > 0) {
+      playlist.value = list
+      const idx = list.findIndex(e => e.id === episode.id)
+      playlistIndex.value = idx >= 0 ? idx : 0
+    } else {
+      playlist.value = [episode]
+      playlistIndex.value = 0
+    }
+    currentShow.value = show
+    currentEpisode.value = episode
+
+    // 2. 三方互斥：先停 TTS，再停 music
+    if (tts.isActive.value) tts.pause()
+    if (musicStore.currentSong) {
+      try { musicPlayer.stopMusic() } catch { /* noop */ }
+    }
+
+    // 3. 解析播放地址：离线优先 → 远程直链
+    const local = getLocalPlayUrl(episode)
+    const url = local || episode.audioUrl
+
+    // 4. 计算续播 / skipHead 位置
+    const showId = show.feedUrl
+    const history = historyStore.get(showId, episode.id)
+    const canResume = !!history
+      && typeof history.position === 'number'
+      && history.position > RESUME_THRESHOLD_SEC
+      && !history.completedAt
+    const seekAfter = canResume && history
+      ? history.position
+      : (settingStore.skipHeadSeconds || 0)
+
+    // 5. 加载 + 播放
+    isLoading.value = true
+    lastHistoryWriteAt = 0
+    try {
+      await engine.loadAudio(url)
+      const started = await engine.play()
+      if (!started) {
+        showToast({ title: '播放失败，请稍后重试', icon: 'error' })
+        updateMediaSession(show, episode, false)
+        return
+      }
+      // 应用默认倍速
+      if (settingStore.defaultPlaybackRate && settingStore.defaultPlaybackRate !== 1) {
+        engine.setRate(settingStore.defaultPlaybackRate)
+      }
+      // 应用续播 / skipHead：等 loadedmetadata 让 duration 就绪再 seek
+      if (seekAfter > 0) {
+        nextTick(() => engine.seek(seekAfter))
+      }
+      updateMediaSession(show, episode, true)
+    }
+    catch (e: any) {
+      showToast({ title: `加载失败：${e?.message || '未知错误'}`, icon: 'error' })
+      updateMediaSession(show, episode, false)
+    }
+    finally {
+      isLoading.value = false
+    }
+  }
+
+  function togglePlay(): void {
+    const episode = currentEpisode.value
+    if (!episode) return
+    // 冷启动恢复：engine 已 destroy 但 episode 还记录着 —— 重新拉流
+    if (!engine.audioElement.value) {
+      const show = currentShow.value
+      if (!show) return
+      void playEpisode(episode, show, playlist.value)
+      return
+    }
+    if (engine.isPlaying.value) {
+      engine.pause()
+      // 暂停时立即落一次进度（避免长时间暂停后退出被杀丢进度）
+      if (currentShow.value) {
+        historyStore.upsertProgress(
+          currentShow.value.feedUrl,
+          episode.id,
+          engine.currentTime.value,
+          engine.duration.value || 0,
+        )
+      }
+    } else {
+      // 互斥：暂停 TTS（音乐进入时已经调过 music.stopMusic，互让）
+      if (tts.isActive.value) tts.pause()
+      void engine.play()
+    }
+  }
+
+  function seekTo(time: number): void {
+    engine.seek(time)
+    const episode = currentEpisode.value
+    const show = currentShow.value
+    if (episode && show) {
+      historyStore.upsertProgress(
+        show.feedUrl,
+        episode.id,
+        time,
+        engine.duration.value || 0,
+      )
+    }
+  }
+
+  function setRate(rate: number): void {
+    engine.setRate(rate)
+  }
+
+  function cycleRate(): void {
+    engine.cycleRate()
+  }
+
+  function setVolume(v: number): void {
+    engine.setVolume(v)
+  }
+
+  function next(): void {
+    if (playlistIndex.value < 0) return
+    const show = currentShow.value
+    if (!show) return
+    const nextIdx = playlistIndex.value + 1
+    if (nextIdx < playlist.value.length) {
+      playlistIndex.value = nextIdx
+      void playEpisode(playlist.value[nextIdx], show, playlist.value)
+    } else {
+      // 已到末尾：标记完成 + 停止（autoPlayNext 由 handleEnded 控制）
+      stop()
+    }
+  }
+
+  function prev(): void {
+    if (playlistIndex.value <= 0) return
+    const show = currentShow.value
+    if (!show) return
+    const prevIdx = playlistIndex.value - 1
+    playlistIndex.value = prevIdx
+    void playEpisode(playlist.value[prevIdx], show, playlist.value)
+  }
+
+  function stop(): void {
+    engine.stop()
+    isPlaying.value = false
+    currentShow.value = null
+    currentEpisode.value = null
+    playlist.value = []
+    playlistIndex.value = -1
+    updateMediaSession(null, null, false)
+  }
+
+  function handleEnded(): void {
+    const episode = currentEpisode.value
+    const show = currentShow.value
+    if (!episode || !show) return
+    historyStore.markCompleted(show.feedUrl, episode.id)
+    if (settingStore.autoPlayNext) {
+      next()
+    } else {
+      stop()
+    }
+  }
+
+  /** 给节目页 UI 用：上次播放位置（秒），无则 0；用于「继续播放」按钮 / 进度条高亮。 */
+  function getResumePosition(episode: AudioEpisode, show: AudioShow): number {
+    const h = historyStore.get(show.feedUrl, episode.id)
+    if (!h) return 0
+    if (h.completedAt) return 0
+    if (!h.position || h.position < RESUME_THRESHOLD_SEC) return 0
+    return h.position
+  }
+
+  /** 节目是否已订阅。 */
+  function isSubscribed(feedUrl: string): boolean {
+    // 通过 useAudio 暴露的 subscribeShow 写 store，这里只在 store 层读
+    // 保持 player 不依赖 useAudio 避免循环
+    // —— 调用方直接用 useAudioSubscriptionStore.isSubscribed 更直接
+    return false
+  }
+
+  onUnmounted(() => engine.destroy())
+
+  return {
+    engine,
+    isPlaying,
+    isLoading,
+    currentShow,
+    currentEpisode,
+    playlist,
+    playlistIndex,
+    playEpisode,
+    togglePlay,
+    seekTo,
+    setRate,
+    cycleRate,
+    setVolume,
+    next,
+    prev,
+    stop,
+    getResumePosition,
+    historyStore,
+    settingStore,
+  }
+}
+
+export function useAudioPlayer() {
+  if (!instance) instance = createPlayer()
+  return instance
+}
+
+/** 测试 / hot-reload 时重置单例。 */
+export function resetAudioPlayer(): void {
+  instance = null
+}

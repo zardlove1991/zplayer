@@ -32,6 +32,10 @@ import ComicHistoryView from '../views/comic/ComicHistory.vue'
 import ComicDetailView from '../views/comic/ComicDetail.vue'
 import ComicReaderView from '../views/comic/ComicReader.vue'
 import LiveView from '../views/live/Live.vue'
+import AudioHomeView from '../views/audio/AudioHome.vue'
+import AudioShowView from '../views/audio/AudioShow.vue'
+import AudioPlayerView from '../views/audio/AudioPlayer.vue'
+
 import LivePlayerView from '../views/live/LivePlayer.vue'
 import WatchRoomView from '../views/watch-room/WatchRoom.vue'
 import WeatherView from '../views/weather/Weather.vue'
@@ -77,6 +81,10 @@ const routes = [
   { path: '/watch-room', name: 'WatchRoom', component: WatchRoomView, meta: { keepAlive: true, title: '观影室' } },
   { path: '/weather', name: 'Weather', component: WeatherView, meta: { keepAlive: true, title: '天气预报' } },
   { path: '/live/player', name: 'LivePlayer', component: LivePlayerView, meta: { title: '直播播放' } },
+  // 听音频模块
+  { path: '/audio', name: 'Audio', component: AudioHomeView, meta: { keepAlive: true, title: '听' } },
+  { path: '/audio/show', name: 'AudioShow', component: AudioShowView, meta: { title: '节目' } },
+  { path: '/audio/player', name: 'AudioPlayer', component: AudioPlayerView, meta: { title: '播放' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

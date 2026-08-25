@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
+  <channel>
+    <atom:link href="https://feed.xyzfm.space/rqw76368ltwr" type="application/rss+xml" rel="self"/>
+    <title><![CDATA[小宇宙编辑部]]></title>
+    <description><![CDATA[See you in the cosmos.]]></description>
+    <itunes:image href="https://image.xyzcdn.net/example.jpeg"/>
+    <itunes:category text="Leisure"/>
+    <language>zh-cn</language>
+    <itunes:author><![CDATA[XYZ]]></itunes:author>
+    <itunes:owner>
+      <itunes:name>XYZ</itunes:name>
+    </itunes:owner>
+    <itunes:type>episodic</itunes:type>
+    <item>
+      <title><![CDATA[SPACEVOICE 010：2021 PODCAST LOGBOOK]]></title>
+      <enclosure url="https://dts-api.xiaoyuzhoufm.com/track/sample.m4a" type="audio/mp4" length="8027222"/>
+      <guid isPermaLink="false">61cec40cae8664886a6a64b3</guid>
+      <pubDate>Fri, 31 Dec 2021 08:49:15 GMT</pubDate>
+      <description><![CDATA[2021 年终记录。]]></description>
+      <link>https://www.xiaoyuzhoufm.com/episode/61cec40cae8664886a6a64b3</link>
+      <itunes:duration>00:05:31</itunes:duration>
+    </item>
+    <item>
+      <title><![CDATA[SPACEVOICE 009 : SEE EYE TO EYE]]></title>
+      <enclosure url="https://dts-api.xiaoyuzhoufm.com/track/sample2.m4a" type="audio/mp4" length="56300198"/>
+      <guid isPermaLink="false">61a4aa333b129bf290e2db4c</guid>
+      <pubDate>Mon, 29 Nov 2021 10:23:47 GMT</pubDate>
+      <description><![CDATA[眼部手术归来。]]></description>
+      <itunes:duration>00:57:42</itunes:duration>
+    </item>
+  </channel>
+</rss>

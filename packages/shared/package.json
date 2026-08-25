@@ -80,6 +80,13 @@
       },
       "types": "./src/sync/index.ts"
     },
+    "./audio": {
+      "import": {
+        "types": "./src/audio/index.ts",
+        "default": "./src/audio/index.ts"
+      },
+      "types": "./src/audio/index.ts"
+    },
     "./weather": {
       "import": {
         "types": "./src/weather/index.ts",

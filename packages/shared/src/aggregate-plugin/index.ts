@@ -12,6 +12,7 @@ import { useSettingStore, useSiteStore, type Site } from '../video'
 import { useNovelSourceStore } from '../novel'
 import { BUILTIN_COMIC_KEYS, useComicSourceStore } from '../comic'
 import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore, mountPluginSync, sha256 } from '../music'
+import { useAudioSubscriptionStore } from '../audio'
 import type { IptvImportResult } from '../live'
 import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import type { IptvSource } from '../live'
@@ -36,6 +37,8 @@ export interface AggregatePluginManifest {
     musicBuiltins?: Array<{ key: string; name?: string }>
     /** IPTV 直播源（按 id 去重导入，各端 IPTV store 消费） */
     live?: IptvSource[]
+    /** M3：音频节目源（P0 留空数组；zplayer-plugin 维护者填真实清单） */
+    audio?: Array<{ feedUrl: string, title: string, author?: string, cover?: string }>
   }
 }
 
@@ -45,6 +48,7 @@ export interface AggregatePluginStats {
   video: number
   live: number
   music: number
+  audio: number
 }
 
 export interface AggregatePluginLoadResult {
@@ -69,7 +73,7 @@ export function setAggregateLiveImporter(fn: AggregateLiveImporter | null) {
 }
 
 function emptyStats(): AggregatePluginStats {
-  return { novel: 0, comic: 0, video: 0, live: 0, music: 0 }
+  return { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 }
 }
 
 /** createAdapter 支持的 Site.type 集合，用于远程清单逐条校验。 */
@@ -142,6 +146,26 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   const musicSources = Array.isArray(raw.sources?.music) ? raw.sources.music : []
   const musicBuiltinSources = Array.isArray(raw.sources?.musicBuiltins) ? raw.sources.musicBuiltins : []
 
+  // 音频节目源（P0 留空数组；zplayer-plugin 维护者填真实清单）：归一化为 { feedUrl, title, author, cover }，
+  // 缺 feedUrl 或 title 的坏条目丢弃（计入 skipped），与 video / live 的归一化策略一致。
+  const rawAudioSources = Array.isArray(raw.sources?.audio) ? raw.sources.audio : []
+  const validAudioSources: Array<{ feedUrl: string, title: string, author?: string, cover?: string }> = []
+  let skippedAudioNormalized = 0
+  for (const item of rawAudioSources) {
+    const a = item as unknown as Record<string, unknown>
+    if (!a || typeof a.feedUrl !== 'string' || !a.feedUrl.trim()
+      || typeof a.title !== 'string' || !a.title.trim()) {
+      skippedAudioNormalized++
+      continue
+    }
+    validAudioSources.push({
+      feedUrl: a.feedUrl,
+      title: a.title,
+      author: typeof a.author === 'string' ? a.author : undefined,
+      cover: typeof a.cover === 'string' ? a.cover : undefined,
+    })
+  }
+
   // 直播源：仅保留有 id + 非空 url 的条目，type/enabled 归一化（远程源默认启用）
   const liveSources: IptvSource[] = []
   let skippedLiveNormalized = 0
@@ -179,6 +203,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
       video: videoSources.length,
       live: liveSources.length,
       music: musicSources.length + musicBuiltinSources.length,
+      audio: rawAudioSources.length,
     },
     added: emptyStats(),
     skipped: emptyStats(),
@@ -320,6 +345,24 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   result.added.music += musicBuiltinsAdded
   result.skipped.music = Math.max(0, musicSources.length + musicBuiltinSources.length - result.added.music)
 
+  // 音频节目源（按 feedUrl upsert 到 audio-subscription store；P0 通常为空数组）
+  // upsertShow 内置保留 prev.subscribed（plugin 不擅自激活用户已取消的节目），
+  // lastFetchedAt 保留 prev.lastFetchedAt（用户的真实拉取时间不被抹掉），
+  // 返回的 { added, updated, skipped } 用于 stats 计数；不拉取 RSS（plugin 离线元数据）。
+  try {
+    const audioStore = useAudioSubscriptionStore()
+    const { added, updated, skipped } = audioStore.applyPluginImports(validAudioSources)
+    result.added.audio = added
+    // skipped.audio = 我这边归一化跳过的 + plugin 内部跳过的；
+    // validAudioSources.length == added + updated + skipped(plugin) 恒成立，
+    // 不再加 max(0, valid - added - updated)（那是 plugin-internal skipped 的再算一次，会双重计数）。
+    result.skipped.audio = skippedAudioNormalized + skipped
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] audio import failed:', e)
+    result.skipped.audio = rawAudioSources.length
+  }
+
   return result
 }
 
@@ -344,7 +387,7 @@ export async function loadAggregatePlugin(
   const added = result.added
   settingStore.updateAggregatePlugin({
     lastLoadedAt: Date.now(),
-    lastStats: `小说 ${added.novel} / 漫画 ${added.comic} / 视频 ${added.video} / 直播 ${added.live} / 音乐 ${added.music}`,
+    lastStats: `小说 ${added.novel} / 漫画 ${added.comic} / 视频 ${added.video} / 直播 ${added.live} / 音乐 ${added.music} / 听书 ${added.audio}`,
   })
   return result
 }
