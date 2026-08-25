@@ -1,4 +1,4 @@
-              <script setup lang="ts">
+<script setup lang="ts">
 import { computed, watch, ref, onMounted, onUnmounted } from 'vue'
 import { NIcon, NButton, NModal, NInput, NDropdown } from 'naive-ui'
 import {
