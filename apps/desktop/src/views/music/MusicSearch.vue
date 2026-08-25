@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NInput, NIcon, NTag, NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import { SearchOutline, CloseOutline } from '@vicons/ionicons5'
 import {
@@ -7,6 +7,7 @@ import {
   getMusicAdapter, type MusicSong,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useInfiniteScrollGrid } from '@/composables/useInfiniteScrollGrid'
 import { scheduleDataSync } from '@/utils/webdav'
 import PageHeader from '@/components/PageHeader.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
@@ -17,20 +18,44 @@ const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
 const searchHistory = useMusicSearchHistoryStore()
 const keyword = ref('')
-const results = ref<MusicSong[]>([])
-const loading = ref(false)
-const hasMore = ref(false)
-let currentPage = 1
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 // P1-2: 筛选
 const activeSourceFilter = ref<string>('all')
 const hideVip = ref(false)
+
+// 跨源聚合无限滚动（去重由 composable.shouldAppend 兜底，源交叉重复同 key 不会重复添加）
+const {
+  items: results,
+  loading,
+  hasMore,
+  scrollAreaRef,
+  gridRef: songGridRef,
+  reload,
+  handleLoad,
+} = useInfiniteScrollGrid<MusicSong>({
+  fetchPage: async (page: number) => {
+    const kw = keyword.value.trim()
+    if (!kw) return { list: [], hasMore: false }
+    const res = await crossSourceSearchPage(kw, page)
+    return { list: res.songs, hasMore: !res.isEnd }
+  },
+  // 去重：跨源聚合搜索的 page=1/page=2 可能返回同 key 的歌曲（多源各取一次）
+  shouldAppend: (item, existing) => {
+    const key = `${item.source}:${item.id}`
+    return !existing.some(s => `${s.source}:${s.id}` === key)
+  },
+})
+
 const sourceFilters = computed(() => {
   const sources = new Set(results.value.map(s => s.source))
   const list = [{ key: 'all', label: '全部', count: results.value.length }]
   for (const src of sources) {
-    list.push({ key: src, label: getMusicAdapter(src)?.getDisplayName() || src, count: results.value.filter(s => s.source === src).length })
+    list.push({
+      key: src,
+      label: getMusicAdapter(src)?.getDisplayName() || src,
+      count: results.value.filter(s => s.source === src).length,
+    })
   }
   return list
 })
@@ -47,46 +72,19 @@ const emptyText = computed(() => keyword.value.trim() ? '未找到结果？' : '
 async function doSearch(kwOverride?: string) {
   const kw = (kwOverride ?? keyword.value).trim()
   if (kwOverride) keyword.value = kwOverride
-  if (!kw) { results.value = []; hasMore.value = false; loading.value = false; return }
-
-  loading.value = true
-  currentPage = 1
+  if (!kw) {
+    // 清空时直接重置（不通过 reload，省一次空请求）
+    results.value = []
+    hasMore.value = false
+    loading.value = false
+    return
+  }
+  // 每次新搜索都重置筛选条件
   activeSourceFilter.value = 'all'
   hideVip.value = false
-  try {
-    const res = await crossSourceSearchPage(kw, currentPage)
-    results.value = res.songs
-    hasMore.value = !res.isEnd
-  }
-  catch { results.value = []; hasMore.value = false }
-  finally { loading.value = false }
-
+  await reload()
   // P0-1: 记录搜索历史
   if (results.value.length) searchHistory.add(kw)
-}
-
-// 无限滚动加载下一页（naive-ui NInfiniteScroll 的 @load 需返回 Promise，与首页 Home.vue 一致）
-async function handleLoad() {
-  if (!hasMore.value) return Promise.reject()
-  if (loading.value) return Promise.resolve()
-  const kw = keyword.value.trim()
-  if (!kw) return Promise.reject()
-  const next = currentPage + 1
-  try {
-    const res = await crossSourceSearchPage(kw, next)
-    const seen = new Set(results.value.map(s => `${s.source}:${s.id}`))
-    let added = 0
-    for (const s of res.songs) {
-      const key = `${s.source}:${s.id}`
-      if (!seen.has(key)) { seen.add(key); results.value.push(s); added++ }
-    }
-    hasMore.value = !res.isEnd
-    // 防呆：翻页 0 新增且源未声明结束 → 视为已到底，避免滚动空转
-    if (added === 0) hasMore.value = false
-    currentPage = next
-    return Promise.resolve()
-  }
-  catch { return Promise.reject() }
 }
 
 function onInput() {
@@ -111,6 +109,8 @@ function toggleFavorite(song: MusicSong) {
   favoriteStore.toggle(song)
   scheduleDataSync()
 }
+
+// activeSourceFilter / hideVip 变化由 filteredResults computed 响应式处理，不需要 reload
 </script>
 
 <template>
@@ -171,7 +171,7 @@ function toggleFavorite(song: MusicSong) {
     </div>
 
     <!-- 首屏骨架屏 -->
-    <div v-if="loading" class="scroll-area">
+    <div v-if="loading && !results.length" class="scroll-area">
       <MusicSongList :songs="[]" :loading="true" :empty-text="emptyText" />
     </div>
 
@@ -184,13 +184,15 @@ function toggleFavorite(song: MusicSong) {
     </div>
 
     <!-- 无限滚动结果列表（n-infinite-scroll 内部自带滚动容器，滚动到底自动加载，与首页一致） -->
-    <n-infinite-scroll v-else class="scroll-area" :distance="300" @load="handleLoad">
-      <MusicSongList
-        :songs="filteredResults"
-        :empty-text="emptyText"
-        @play="playSong"
-        @toggle-favorite="toggleFavorite"
-      />
+    <n-infinite-scroll v-else ref="scrollAreaRef" class="scroll-area" :distance="300" @load="handleLoad">
+      <div ref="songGridRef">
+        <MusicSongList
+          :songs="filteredResults"
+          :empty-text="emptyText"
+          @play="playSong"
+          @toggle-favorite="toggleFavorite"
+        />
+      </div>
       <div v-if="!hasMore" class="no-more">没有更多了</div>
 
       <!-- 加载更多骨架屏 -->
@@ -266,17 +268,6 @@ function toggleFavorite(song: MusicSong) {
   padding: 10px 16px 20px;
 }
 .loading-more :deep(.n-skeleton) {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.result-count {
-  flex-shrink: 0;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.06);
 }
 </style>

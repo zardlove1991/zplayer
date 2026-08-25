@@ -12,6 +12,7 @@ import {
 } from '@zplayer/shared/novel'
 import type { Gender, RankKey } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
+import { useInfiniteScrollGrid } from '../../composables/useInfiniteScrollGrid'
 
 const router = useRouter()
 const novelSourceStore = useNovelSourceStore()
@@ -55,85 +56,57 @@ const mode = ref<'rank' | 'category'>('rank')
 const NOVEL_CATEGORIES = computed(() => getNovelCategories(novelSourceStore.currentSourceKey || undefined))
 const activeCategory = ref(NOVEL_CATEGORIES.value[0]?.id ?? '')
 
+// 分类模式无限滚动（与首页 / ComicRanking 一致：viewport-fill + token 守卫 + ResizeObserver + onActivated）
+const {
+  items: catBooks,
+  loading: catLoading,
+  hasMore: catHasMore,
+  scrollAreaRef,
+  gridRef: bookGridRef,
+  reload: reloadCategory,
+  handleLoad: handleCategoryLoad,
+} = useInfiniteScrollGrid<CategoryBook>({
+  fetchPage: async (page: number) => {
+    if (!NOVEL_CATEGORIES.value.length) {
+      loadError.value = '没有支持分类浏览的书源，请先在「设置 → 聚合插件」导入'
+      return { list: [], hasMore: false }
+    }
+    if (!activeCategory.value) activeCategory.value = NOVEL_CATEGORIES.value[0].id
+    loadError.value = ''
+    const { books, totalPages } = await loadCategoryBooks(
+      activeCategory.value,
+      page,
+      { topN: 20, categoryAdapterKey: novelSourceStore.currentSourceKey || undefined },
+    )
+    return { list: books, hasMore: page < totalPages }
+  },
+})
+
 // 导入聚合插件后分类列表变化时自动选中第一个分类
 watch(NOVEL_CATEGORIES, (list) => {
   if (!activeCategory.value && list.length) {
     activeCategory.value = list[0].id
   }
 })
+
 // 源管理手动切换书源后：分类列表随新源变化，重置到新源第一个分类；分类模式下列表已加载则自动刷新
-watch(() => novelSourceStore.currentSourceKey, () => {
+watch(() => novelSourceStore.currentSourceKey, async () => {
   activeCategory.value = NOVEL_CATEGORIES.value[0]?.id ?? ''
   if (mode.value === 'category' && catBooks.value.length) {
-    catPage.value = 1
-    catAllLoaded.value = false
-    loadCategory()
+    await reloadCategory()
   }
 })
-const catPage = ref(1)
-const catTotalPages = ref(1)
-const catBooks = ref<CategoryBook[]>([])
-const catLoading = ref(false)
-const catAllLoaded = ref(false)
-
-async function loadCategory(append = false): Promise<boolean> {
-  catLoading.value = true
-  if (!append) catBooks.value = []
-  loadError.value = ''
-  try {
-    if (!NOVEL_CATEGORIES.value.length) {
-      loadError.value = '没有支持分类浏览的书源，请先在「设置 → 聚合插件」导入'
-      return false
-    }
-    if (!activeCategory.value) activeCategory.value = NOVEL_CATEGORIES.value[0].id
-    const { books, totalPages } = await loadCategoryBooks(activeCategory.value, catPage.value, { topN: 20, categoryAdapterKey: novelSourceStore.currentSourceKey || undefined })
-    catTotalPages.value = totalPages
-    if (append) {
-      catBooks.value.push(...books)
-    } else {
-      catBooks.value = books
-    }
-    catAllLoaded.value = catPage.value >= totalPages
-    return true
-  }
-  catch (e) {
-    console.error('[Novel] 分类加载失败:', e)
-    loadError.value = (e as Error)?.message || '分类加载失败'
-    return false
-  }
-  finally {
-    catLoading.value = false
-  }
-}
 
 function selectCategory(catId: string) {
   if (catId === activeCategory.value && mode.value === 'category') return
   activeCategory.value = catId
   mode.value = 'category'
-  catPage.value = 1
-  catAllLoaded.value = false
-  loadCategory()
+  void reloadCategory()
 }
 
 function switchMode(m: 'rank' | 'category') {
   mode.value = m
-  if (m === 'category' && !catBooks.value.length) loadCategory()
-}
-
-// 无限滚动加载下一页（与视频首页一致）：n-infinite-scroll 的 @load 需返回 Promise
-// resolve = 加载完成可继续；reject = 无更多或失败
-async function handleCategoryLoad() {
-  if (catAllLoaded.value) return Promise.reject()
-  if (catLoading.value) return Promise.resolve()
-  const next = catPage.value + 1
-  catPage.value = next
-  const ok = await loadCategory(true)
-  // 失败回退页码，滚动再次触发时可重试同一页
-  if (!ok) {
-    catPage.value = next - 1
-    return Promise.reject()
-  }
-  return Promise.resolve()
+  if (m === 'category' && !catBooks.value.length) void reloadCategory()
 }
 
 function openCategoryBook(book: CategoryBook) {
@@ -224,34 +197,25 @@ function onHealthDotClick(siteId: string) {
             >重新检测</n-button>
           </div>
         </n-popover>
-   </div>
+    </div>
 
     <!-- 榜单模式 -->
     <template v-if="mode === 'rank'">
       <div v-if="loading" class="scroll-area">
         <div class="book-grid">
-          <div v-for="i in 12" :key="'sk' + i" class="book-item">
-            <span class="book-rank">{{ i }}</span>
+          <div v-for="i in 12" :key="'rsk' + i" class="book-item">
             <div class="nv-card-skel">
               <div class="nv-skel nv-card-skel__cover" />
               <div class="nv-skel nv-skel-text nv-card-skel__line" />
               <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
-              <div class="nv-skel nv-skel-text nv-card-skel__line nv-card-skel__line--short" />
             </div>
-            <span class="book-status">&nbsp;</span>
           </div>
         </div>
       </div>
       <template v-else>
-        <div class="scroll-area">
-          <div v-if="!books.length" class="empty">
-            <n-empty :description="loadError || '暂无榜单数据'">
-              <template #extra>
-                <span class="empty-hint">没有可用的排行榜书源时，请先在「设置 → 聚合插件」导入支持榜单的书源</span>
-              </template>
-            </n-empty>
-          </div>
-          <div v-else class="book-grid">
+        <n-empty v-if="!books.length" :description="loadError || '暂无榜单数据'" class="empty" />
+        <div v-else class="scroll-area">
+          <div class="book-grid">
             <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)">
               <span class="book-rank">{{ b.rankIndex }}</span>
               <NovelCard
@@ -288,9 +252,15 @@ function onHealthDotClick(siteId: string) {
             </template>
           </n-empty>
         </div>
-        <!-- 无限滚动加载更多（与视频首页一致） -->
-        <n-infinite-scroll v-else class="nv-scroll-area" :distance="300" @load="handleCategoryLoad">
-          <div class="book-grid">
+        <!-- 无限滚动加载更多（与首页 / ComicRanking 一致：viewport-fill + ResizeObserver + onActivated） -->
+        <n-infinite-scroll
+          v-else
+          ref="scrollAreaRef"
+          class="nv-scroll-area"
+          :distance="300"
+          @load="handleCategoryLoad"
+        >
+          <div ref="bookGridRef" class="book-grid">
             <div v-for="(b, i) in catBooks" :key="'cat' + i" class="book-item" @click="openCategoryBook(b)">
               <NovelCard
                 :cover-url="b.coverUrl"

@@ -9,7 +9,8 @@ import { useFilm } from '@zplayer/shared/video'
 import { useSource } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { fetchHotSearch, fetchAssociations } from '@zplayer/shared/video'
-import type { HotSearchItem, AssociationItem } from '@zplayer/shared/video'
+import type { HotSearchItem, AssociationItem, CmsVideo } from '@zplayer/shared/video'
+import { useInfiniteScrollGrid } from '../composables/useInfiniteScrollGrid'
 
 defineOptions({ name: 'Search' })
 
@@ -21,14 +22,9 @@ const { currentAdapter } = useSource()
 const siteStore = useSiteStore()
 
 const keyword = ref('')
-const results = ref<any[]>([])
-const loading = ref(false)
 const searched = ref(false)
-const currentPage = ref(1)
-const hasMore = ref(true)
-const loadingMore = ref(false)
 const searchMode = ref<'single' | 'cross'>('cross')
-const crossResults = ref<{ source: string, sourceId: string, video: any }[]>([])
+const crossResults = ref<{ source: string, sourceId: string, video: CmsVideo }[]>([])
 const hasMultipleSources = computed(() => siteStore.enabledSites.length > 1)
 
 // 热搜榜 + 搜索联想
@@ -99,6 +95,29 @@ function clearHistory() {
 }
 
 const SKELETON_COUNT = 12
+
+// 单源无限滚动（关键词变化 / 模式切到 single 时 reload）
+const {
+  items: results,
+  loading,
+  hasMore,
+  scrollAreaRef,
+  gridRef: posterGridRef,
+  skeletonCount: SKELETON_GRID_COUNT,
+  reload,
+  handleLoad,
+} = useInfiniteScrollGrid<CmsVideo>({
+  fetchPage: async (page: number) => {
+    const q = keyword.value.trim()
+    if (!q || !currentAdapter.value) return { list: [], hasMore: false }
+    const res = await search(q, page)
+    if (!res) return { list: [], hasMore: false }
+    const list = res.list || []
+    const more = list.length > 0 && (!res.pageCount || (res.page || page) < res.pageCount)
+    return { list, hasMore: more }
+  },
+})
+
 const hasResults = computed(() => {
   if (searchMode.value === 'cross') return searched.value && crossResults.value.length > 0
   return searched.value && results.value.length > 0
@@ -108,11 +127,9 @@ const showHero = computed(() => !searched.value || (!loading.value && !hasResult
 async function doCrossSearch() {
   const q = keyword.value.trim()
   if (!q) return
-  loading.value = true
   searched.value = true
   crossResults.value = []
-  results.value = []
-  hasMore.value = false
+  loading.value = true
   try {
     saveHistory(q)
     crossResults.value = await crossSourceSearch(q)
@@ -120,45 +137,27 @@ async function doCrossSearch() {
     crossResults.value = []
   } finally {
     loading.value = false
-    loadingMore.value = false
   }
 }
 
-async function doSearch(page = 1, append = false) {
+async function doSearch() {
   const q = keyword.value.trim()
-  if (!q || !currentAdapter.value) return
-  if (searchMode.value === 'cross') return doCrossSearch()
-  if (append) loadingMore.value = true
-  else { loading.value = true; searched.value = true; results.value = [] }
-  try {
-    if (!append) saveHistory(q)
-    const res = await search(q, page)
-    if (res) {
-      const list = res.list || []
-      if (append) results.value = [...results.value, ...list]
-      else results.value = list
-      currentPage.value = res.page || page
-      hasMore.value = list.length > 0 && (!res.pageCount || currentPage.value < res.pageCount)
-    } else {
-      hasMore.value = false
-    }
-  } catch {
-    if (!append) results.value = []
-    hasMore.value = false
-  } finally {
-    loading.value = false
-    loadingMore.value = false
+  if (!q) return
+  if (searchMode.value === 'cross') {
+    await doCrossSearch()
+    return
   }
+  if (!currentAdapter.value) return
+  searched.value = true
+  saveHistory(q)
+  await reload()
 }
-
-async function handleLoad() {
-  if (!hasMore.value) return Promise.reject()
-  if (loading.value) return Promise.resolve()
-  try {
-    await doSearch(currentPage.value + 1, true)
-    return hasMore.value ? Promise.resolve() : Promise.reject()
-  } catch { return Promise.reject() }
-}
+// 当前源缺失 / 变化时清掉旧单源结果（避免显示与已切源无关的内容）
+watch(currentAdapter, async () => {
+  if (searchMode.value === 'single' && searched.value) {
+    await reload()
+  }
+})
 
 function handleSearch() {
   const q = keyword.value.trim()
@@ -170,8 +169,24 @@ function quickSearch(q: string) {
   handleSearch()
 }
 
+// 模式切换：cross → 走聚合（一次性，不分页）；single → 走无限滚动
+watch(searchMode, async () => {
+  const q = keyword.value.trim()
+  if (!q) return
+  if (searchMode.value === 'cross') {
+    await doCrossSearch()
+  }
+  else if (currentAdapter.value) {
+    await reload()
+  }
+})
+
+// URL ?q= 变化：触发搜索（按当前模式分发）
 watch(() => route.query.q, (q) => {
-  if (q) { keyword.value = q as string; doSearch(1) }
+  if (q) {
+    keyword.value = q as string
+    void doSearch()
+  }
 }, { immediate: true })
 
 watch(hotType, () => loadHot(), { immediate: true })
@@ -184,110 +199,101 @@ watch(hotType, () => loadHot(), { immediate: true })
       <div class="search-bar-inner">
         <n-input
           v-model:value="keyword"
-          placeholder="输入影片名称或关键词"
+          placeholder="搜索影片名、演员…"
+          size="large"
           round
           clearable
-          :size="hasResults ? 'medium' : 'large'"
-          @keyup.enter="handleSearch"
           class="search-input"
+          @input="onKeywordInput"
+          @keyup.enter="handleSearch"
         >
-          <template #prefix><n-icon :size="hasResults ? 18 : 22"><SearchOutline /></n-icon></template>
+          <template #prefix><n-icon><SearchOutline /></n-icon></template>
         </n-input>
-        <!-- 搜索联想下拉 -->
-        <div v-if="showSuggestions && suggestions.length" class="suggestion-dropdown">
-          <div
-            v-for="s in suggestions.slice(0, 8)"
-            :key="s.keyword"
-            class="suggestion-item"
-            @click="selectSuggestion(s.keyword)"
-          >
-            <span class="suggestion-text">{{ s.keyword }}</span>
-            <span v-if="s.remarks" class="suggestion-remarks">{{ s.remarks }}</span>
-          </div>
-        </div>
-        <div v-if="hasMultipleSources" class="mode-toggle" :class="{ compact: hasResults }">
-          <NRadioGroup v-model:value="searchMode" size="small" @update:value="handleSearch">
-            <NRadioButton value="cross">聚合</NRadioButton>
-            <NRadioButton value="single">当前源</NRadioButton>
-          </NRadioGroup>
-        </div>
-        <div v-if="hasResults" class="source-info">
-          <span class="source-dot"></span>
-          <span class="source-name">{{ searchMode === 'cross' ? `聚合 ${siteStore.enabledSites.length} 源` : siteStore.currentSite?.name }}</span>
-          <span class="result-sep">·</span>
-          <span class="result-num">{{ searchMode === 'cross' ? crossResults.length : results.length }} 个结果</span>
+        <button class="search-go" @click="handleSearch">搜索</button>
+      </div>
+
+      <!-- 搜索联想 -->
+      <div v-if="showSuggestions && suggestions.length" class="suggestion-dropdown">
+        <div
+          v-for="s in suggestions"
+          :key="s.name"
+          class="suggestion-item"
+          @click="selectSuggestion(s.name)"
+        >
+          <span class="suggestion-text">{{ s.name }}</span>
+          <span v-if="s.remarks" class="suggestion-remarks">{{ s.remarks }}</span>
         </div>
       </div>
     </div>
 
-    <!-- 无 CMS 源 -->
-    <div v-if="!currentAdapter" class="center-tip">请先添加 CMS 源</div>
+    <!-- 搜索模式切换：多源时显示 -->
+    <div v-if="hasMultipleSources" class="mode-toggle" :class="{ 'compact': hasResults }">
+      <n-radio-group v-model:value="searchMode" size="small">
+        <n-radio-button value="cross">聚合搜索</n-radio-button>
+        <n-radio-button value="single">当前源搜索</n-radio-button>
+      </n-radio-group>
+    </div>
 
-    <template v-else>
-      <!-- Hero 空状态：居中搜索历史 + 热搜 -->
-      <div v-if="showHero" class="hero-area">
-        <div v-if="history.length" class="history-section">
-          <div class="history-header">
-            <span class="history-title">搜索历史</span>
-            <button class="history-clear" @click="clearHistory">清空</button>
-          </div>
-          <div class="history-tags">
-            <NTag
-              v-for="h in history"
-              :key="h"
-              round
-              checkable
-              :checked="false"
-              class="history-tag"
-              @click="quickSearch(h)"
-            >
-              {{ h }}
-              <button class="tag-close" @click.stop="removeHistoryItem(h)">
-                <n-icon :size="12"><CloseCircle /></n-icon>
-              </button>
-            </NTag>
-          </div>
+    <!-- 错误提示 / 空结果（hero 区域：热搜 + 历史） -->
+    <div v-if="showHero" class="hero-area">
+      <!-- 搜索历史 -->
+      <div v-if="history.length" class="history-section">
+        <div class="history-header">
+          <span class="history-title">搜索历史</span>
+          <button class="history-clear" @click="clearHistory">清空</button>
         </div>
-
-        <!-- 热搜榜 -->
-        <div v-if="!searched" class="hot-section">
-          <div class="hot-header">
-            <span class="hot-title">热门榜单</span>
-            <NRadioGroup v-model:value="hotType" size="small">
-              <NRadioButton :value="1">电影</NRadioButton>
-              <NRadioButton :value="2">电视剧</NRadioButton>
-              <NRadioButton :value="3">综艺</NRadioButton>
-            </NRadioGroup>
-          </div>
-          <div v-if="hotLoading" class="hot-loading">
-            <n-skeleton v-for="i in 6" :key="i" text :repeat="1" />
-          </div>
-          <div v-else class="hot-grid">
-            <div
-              v-for="(item, idx) in hotItems.slice(0, 18)"
-              :key="item.id"
-              class="hot-item"
-              @click="quickSearch(item.name)"
-            >
-              <span class="hot-rank" :class="{ top: idx < 3 }">{{ idx + 1 }}</span>
-              <span class="hot-name">{{ item.name }}</span>
-              <span v-if="item.score" class="hot-score">{{ item.score }}</span>
-            </div>
-          </div>
+        <div class="history-tags">
+          <n-tag
+            v-for="h in history"
+            :key="h"
+            size="small"
+            round
+            checkable
+            class="history-tag"
+            @click="quickSearch(h)"
+          >
+            {{ h }}
+            <n-icon size="12" class="tag-close" @click.stop="removeHistoryItem(h)"><CloseCircle /></n-icon>
+          </n-tag>
         </div>
-
-        <div v-if="searched && !loading && !hasResults" class="no-result">
-          <EmptyState
-            :icon="SearchOutline"
-            title="没有匹配的结果"
-            :hint="`试试更短的关键词，或者换个源（当前关键词：${keyword}）`"
-          />
-        </div>
-        <div v-if="!searched && history.length === 0" class="hero-hint">输入关键词开始搜索</div>
       </div>
 
+      <div v-if="!history.length" class="hero-hint">输入关键词开始搜索</div>
+
+      <!-- 热搜榜 -->
+      <div class="hot-section">
+        <div class="hot-header">
+          <span class="hot-title">热搜榜</span>
+          <n-radio-group v-model:value="hotType" size="tiny">
+            <n-radio-button :value="1">电影</n-radio-button>
+            <n-radio-button :value="2">剧集</n-radio-button>
+            <n-radio-button :value="3">综艺</n-radio-button>
+          </n-radio-group>
+        </div>
+        <div v-if="hotLoading" class="hot-loading">
+          <div v-for="i in 6" :key="i" class="hot-skel" />
+        </div>
+        <div v-else-if="!hotItems.length" class="no-result">
+          <div class="no-result-text">暂无热搜</div>
+        </div>
+        <div v-else class="hot-grid">
+          <div
+            v-for="(item, idx) in hotItems.slice(0, 12)"
+            :key="item.id"
+            class="hot-item"
+            @click="quickSearch(item.name)"
+          >
+            <span class="hot-rank" :class="{ top: idx < 3 }">{{ idx + 1 }}</span>
+            <span class="hot-name">{{ item.name }}</span>
+            <span v-if="item.hot" class="hot-score">{{ item.hot }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <template v-else>
       <!-- 首屏骨架屏 -->
-      <div v-if="loading" class="scroll-area">
+      <div v-if="loading && !results.length" class="scroll-area">
         <div class="poster-grid">
           <div v-for="i in SKELETON_COUNT" :key="i" class="skeleton-card">
             <n-skeleton animated height="0" :sharp="false" style="padding-bottom: 150%;" class="skeleton-img" />
@@ -299,16 +305,17 @@ watch(hotType, () => loadHot(), { immediate: true })
       <!-- 无限滚动结果 -->
       <n-infinite-scroll
         v-else-if="results.length > 0"
+        ref="scrollAreaRef"
         class="scroll-area"
         :distance="300"
         @load="handleLoad"
       >
-        <div class="poster-grid">
+        <div ref="posterGridRef" class="poster-grid">
           <VideoCard v-for="film in results" :key="`${film.id}_${film.name}`" :film="film" />
         </div>
         <template #loading>
           <div class="loading-more">
-            <n-skeleton v-for="i in SKELETON_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
+            <n-skeleton v-for="i in SKELETON_GRID_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
           </div>
         </template>
       </n-infinite-scroll>
@@ -322,6 +329,8 @@ watch(hotType, () => loadHot(), { immediate: true })
           </div>
         </div>
       </div>
+
+      <n-empty v-else-if="searched" description="未找到结果" class="empty" />
     </template>
   </div>
 </template>
@@ -332,42 +341,49 @@ watch(hotType, () => loadHot(), { immediate: true })
 /* === 搜索条 === */
 .search-bar-wrap {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   flex-shrink: 0;
   padding-bottom: 20px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 20px;
-  transition: padding 0.2s;
+  transition: padding 0.2s, margin 0.2s;
+  position: relative;
 }
-.search-bar-wrap.compact {
-  padding-bottom: 14px;
-  margin-bottom: 16px;
+.search-bar-wrap.compact { padding-bottom: 12px; margin-bottom: 12px; }
+.search-bar-inner { display: flex; gap: 8px; width: 100%; max-width: 640px; }
+.search-input :deep(.n-input__input-el) { font-size: 14px; }
+.search-go {
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s;
 }
-.search-bar-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  max-width: 640px;
-}
-.search-bar-wrap.compact .search-bar-inner {
-  flex-direction: row;
-  justify-content: center;
-  gap: 16px;
-  max-width: 900px;
-}
-.search-input { width: 100%; }
+.search-go:hover { opacity: 0.9; }
 
-.source-info {
-  display: none;
+/* === 当前源 badge === */
+.source-badge {
+  display: inline-flex;
   align-items: center;
   gap: 7px;
-  flex-shrink: 0;
-  font-size: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
   color: var(--text-secondary);
+  font-size: 12px;
+  max-width: 260px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.search-bar-wrap.compact .source-info { display: flex; }
 .source-dot {
   width: 7px;
   height: 7px;
@@ -393,6 +409,7 @@ watch(hotType, () => loadHot(), { immediate: true })
   align-items: center;
   padding-top: 48px;
   min-height: 0;
+  overflow-y: auto;
 }
 .history-section { width: 100%; max-width: 640px; }
 .history-header {
@@ -465,7 +482,8 @@ watch(hotType, () => loadHot(), { immediate: true })
 .mode-toggle {
   display: flex;
   justify-content: center;
-  margin-bottom: 4px;
+  flex-shrink: 0;
+  margin-bottom: 12px;
 }
 .mode-toggle.compact { margin-bottom: 0; }
 
@@ -492,8 +510,10 @@ watch(hotType, () => loadHot(), { immediate: true })
 .suggestion-dropdown {
   position: absolute;
   top: 100%;
-  left: 0;
-  right: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 640px;
   margin-top: 4px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -514,6 +534,8 @@ watch(hotType, () => loadHot(), { immediate: true })
 .suggestion-text { font-size: 13px; color: var(--text-primary); }
 .suggestion-remarks { font-size: 11px; color: var(--text-muted); max-width: 50%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+.empty { padding: 80px 0; }
+
 /* 热搜榜 */
 .hot-section { width: 100%; max-width: 640px; margin-top: 28px; }
 .hot-header {
@@ -524,6 +546,11 @@ watch(hotType, () => loadHot(), { immediate: true })
 }
 .hot-title { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
 .hot-loading { display: flex; flex-direction: column; gap: 12px; }
+.hot-skel {
+  height: 24px;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-sm);
+}
 .hot-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

@@ -12,6 +12,7 @@ import {
   type ComicListItem,
 } from '@zplayer/shared/comic'
 import ComicCard from '../../components/comic/ComicCard.vue'
+import { useInfiniteScrollGrid } from '../../composables/useInfiniteScrollGrid'
 
 defineOptions({ name: 'ComicCategory' })
 
@@ -41,19 +42,34 @@ const siteOptions = computed(() => categoryAdapters.value.map(adapter => ({
 const categories = ref<Array<{ id: string, name: string }>>([])
 const activeCategory = ref('all')
 const ordering = shallowRef<ComicCategoryOrder>('popular')
-const items = ref<ComicListItem[]>([])
-const page = shallowRef(1)
-const hasMore = shallowRef(true)
-const loading = shallowRef(false)
-const loadingMore = shallowRef(false)
-let loadSeq = 0
 
 const orderingOptions = [
   { label: '人气优先', value: 'popular' },
   { label: '更新优先', value: 'updated' },
 ]
 
-const categoryUnavailable = computed(() => categoryAdapters.length === 0)
+const categoryUnavailable = computed(() => categoryAdapters.value.length === 0)
+
+// 无限滚动通用逻辑（viewport-fill + token 守卫 + ResizeObserver + onActivated）
+const {
+  items,
+  loading,
+  hasMore,
+  scrollAreaRef,
+  gridRef: comicGridRef,
+  skeletonCount: SKELETON_COUNT,
+  reload,
+  handleLoad,
+} = useInfiniteScrollGrid<ComicListItem>({
+  fetchPage: async (page: number) => {
+    const list = await getComicCategoryComics(
+      { category: activeCategory.value, ordering: ordering.value },
+      page,
+      settingStore.currentSite,
+    )
+    return { list, hasMore: list.length > 0 }
+  },
+})
 
 async function loadCategories() {
   categories.value = await getComicCategories(settingStore.currentSite)
@@ -62,67 +78,17 @@ async function loadCategories() {
   }
 }
 
-/** 重置加载第一页（切分类/排序/源/刷新时调用） */
-async function load() {
-  const seq = ++loadSeq
-  loading.value = true
-  hasMore.value = true
-  try {
-    const list = await getComicCategoryComics(
-      { category: activeCategory.value, ordering: ordering.value },
-      1,
-      settingStore.currentSite,
-    )
-    if (seq !== loadSeq) return
-    items.value = list
-    page.value = 1
-    hasMore.value = list.length > 0
-  }
-  finally {
-    if (seq === loadSeq) loading.value = false
-  }
-}
-
-// 无限滚动加载下一页（与首页/小说库一致）：resolve=加载完成可继续，reject=无更多或失败。
-// 失败不推进页码，滚动再次触发时重试同一页；reset 打断时丢弃本次结果。
-async function handleLoadMore(): Promise<void> {
-  if (!hasMore.value) return Promise.reject()
-  if (loading.value || loadingMore.value) return Promise.resolve()
-  const seq = ++loadSeq
-  const nextPage = page.value + 1
-  loadingMore.value = true
-  try {
-    const list = await getComicCategoryComics(
-      { category: activeCategory.value, ordering: ordering.value },
-      nextPage,
-      settingStore.currentSite,
-    )
-    if (seq === loadSeq) {
-      items.value = [...items.value, ...list]
-      page.value = nextPage
-      hasMore.value = list.length > 0
-    }
-    return Promise.resolve()
-  }
-  catch {
-    return Promise.reject()
-  }
-  finally {
-    if (seq === loadSeq) loadingMore.value = false
-  }
-}
-
 function selectCategory(id: string) {
   if (id === activeCategory.value || loading.value) return
   activeCategory.value = id
-  void load()
+  void reload()
 }
 
 function changeOrdering(value: string | number) {
   const next = value === 'updated' ? 'updated' : 'popular'
   if (next === ordering.value) return
   ordering.value = next
-  void load()
+  void reload()
 }
 
 function changeSite(value: string | number) {
@@ -145,9 +111,8 @@ function openComic(item: ComicListItem) {
 
 watch(() => settingStore.currentSite, async (site, previous) => {
   if (site === previous || categoryUnavailable.value) return
-  items.value = []
   await loadCategories()
-  void load()
+  void reload()
 })
 
 async function initialize() {
@@ -156,7 +121,7 @@ async function initialize() {
     return
   }
   await loadCategories()
-  await load()
+  await reload()
 }
 
 watch(categoryAdapters, async (adapters, previous) => {
@@ -176,7 +141,7 @@ onMounted(() => {
     <header class="page-header">
       <div class="header-copy">
         <h1 class="page-title">漫画分类</h1>
-        <span class="page-subtitle">按题材浏览当前源</span>
+        <span class="page-subtitle">按题材浏览当前源，滚动加载更多</span>
       </div>
       <div class="header-actions">
         <n-select
@@ -193,7 +158,7 @@ onMounted(() => {
           style="width: 128px"
           @update:value="changeOrdering"
         />
-        <n-button size="small" :loading="loading" @click="load">刷新</n-button>
+        <n-button size="small" :loading="loading" @click="reload">刷新</n-button>
       </div>
     </header>
 
@@ -213,16 +178,22 @@ onMounted(() => {
 
       <div v-if="loading" class="scroll-area">
         <div class="comic-grid">
-          <div v-for="i in 12" :key="'sk' + i" class="comic-skel" />
+          <div v-for="i in SKELETON_COUNT" :key="'sk' + i" class="comic-skel" />
         </div>
       </div>
 
       <template v-else>
         <n-empty v-if="!items.length" description="该分类暂无内容" class="empty" />
 
-        <!-- 无限滚动加载更多（与首页/小说库一致） -->
-        <n-infinite-scroll v-else class="scroll-area" :distance="300" @load="handleLoadMore">
-          <div class="comic-grid">
+        <!-- 无限滚动加载更多（与首页/排行一致） -->
+        <n-infinite-scroll
+          v-else
+          ref="scrollAreaRef"
+          class="scroll-area"
+          :distance="300"
+          @load="handleLoad"
+        >
+          <div ref="comicGridRef" class="comic-grid">
             <div
               v-for="item in items"
               :key="`${item.site}:${item.bookId}`"
@@ -239,7 +210,7 @@ onMounted(() => {
           </div>
           <template #loading>
             <div class="loading-more">
-              <div v-for="i in 12" :key="'lm' + i" class="comic-skel" />
+              <div v-for="i in SKELETON_COUNT" :key="'lm' + i" class="comic-skel" />
             </div>
           </template>
         </n-infinite-scroll>
