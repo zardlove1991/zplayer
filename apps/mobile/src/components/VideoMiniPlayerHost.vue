@@ -144,7 +144,6 @@ onUnmounted(() => {
 // ---- hls 配置：与播放器页一致，注入广告过滤 pLoader ----
 // 广告过滤开关: 用户在设置页控制 (playerStore.adStripEnabled), 默认 false。
 // false → pLoader 只做 URI 重写, 跳过 strip, 避免 ffzy strip 后 hls.js 跨边界偶发画面冻结。
-const playerStore = usePlayerStore()
 const hlsConfig = computed(() => {
   // #ifdef APP-VUE
   return { pLoader: buildPLoaderString('', playerStore.adStripEnabled) }

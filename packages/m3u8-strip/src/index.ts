@@ -126,7 +126,8 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
     extinfDurs.push(m ? parseFloat(m[1]) : 999)
   }
 
-  // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
+  // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。ENDLIST / 正常 segment 全保留;
+  // 与被删广告相邻而失效的 DISC 在构建输出前单独清理。
   // 对每个 AD_PATTERNS 条目各扫一遍: 命中时长签名则 strip 整块 blockLen 段。
   // 量子资源 (cdnlz / lz-cdn, 参数化注入器) 时长不固定, 不能硬编码 pattern, 主循环后
   // 单独走 detectQuantumAdBlocks 动态 run-length 检测。
@@ -204,10 +205,15 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
       : stripAdsByPrefix(lines, extinfIdx, stripSet)
   }
 
+  const staleDiscontinuityLines = strippedTotal > 0
+    ? collectStaleDiscontinuityLines(lines, extinfIdx, stripSet)
+    : new Set<number>()
+
   // 构建输出: 跳过 stripSet 中的行, 其余走 rewriteUri
   const out: string[] = []
   for (let i = 0; i < lines.length; i++) {
     if (stripSet.has(i)) continue
+    if (staleDiscontinuityLines.has(i)) continue
     out.push(rewriteUri(lines[i]))
   }
 
@@ -225,6 +231,40 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   }
 
   return out.join('\n')
+}
+
+/** 收集只服务于被删广告的 DISC 标记，避免正片段被误切到新的解码/转码会话。 */
+function collectStaleDiscontinuityLines(
+  lines: string[],
+  extinfIdx: number[],
+  stripSet: Set<number>,
+): Set<number> {
+  const stale = new Set<number>()
+  const isStripped = (segmentIndex: number) => stripSet.has(extinfIdx[segmentIndex])
+  let start = 0
+
+  while (start < extinfIdx.length) {
+    if (!isStripped(start)) {
+      start++
+      continue
+    }
+
+    let end = start + 1
+    while (end < extinfIdx.length && isStripped(end)) end++
+
+    const previousSegment = start - 1
+    const nextSegment = end
+    const rangeStart = previousSegment >= 0 ? extinfIdx[previousSegment] + 2 : 0
+    const rangeEnd = nextSegment < extinfIdx.length ? extinfIdx[nextSegment] : lines.length
+
+    for (let i = Math.max(0, rangeStart); i < rangeEnd; i++) {
+      if (lines[i]?.trim() === '#EXT-X-DISCONTINUITY') stale.add(i)
+    }
+
+    start = end
+  }
+
+  return stale
 }
 
 /**

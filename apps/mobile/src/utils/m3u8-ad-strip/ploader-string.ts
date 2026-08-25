@@ -157,7 +157,8 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
       var dm = lines[extinfIdx[di]].trim().match(/^#EXTINF:([0-9.]+)/)
       extinfDurs.push(dm ? parseFloat(dm[1]) : 999)
     }
-    // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。DISC / ENDLIST / 正常 segment 全保留。
+    // 标记要 strip 的行 (EXTINF + 紧跟的 segment URL 行)。ENDLIST / 正常 segment 全保留;
+    // 与被删广告相邻而失效的 DISC 在构建输出前单独清理。
     var stripSet = {}
     var strippedTotal = 0
     for (var pi = 0; pi < AD_PATTERNS.length; pi++) {
@@ -210,9 +211,11 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
       }
       qi = qj + 1
     }
+    var staleDisc = collectStaleDiscontinuityLines(lines, extinfIdx, stripSet)
     var out = []
     for (var oi = 0; oi < lines.length; oi++) {
       if (stripSet[oi]) continue
+      if (staleDisc[oi]) continue
       out.push(rewriteUri(lines[oi]))
     }
     if (strippedTotal > 0) {
@@ -249,6 +252,27 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
       }
     }
     return out.join('\\n')
+  }
+
+  // 删除广告后, 原本描述"进入广告/回到正片"的 DISC 会落在两个正片段之间。
+  // 保留它们会让 hls.js 重建 transmux session 并重置时间戳, 可能表现为音频继续、画面冻结。
+  function collectStaleDiscontinuityLines(lines, extinfIdx, stripSet) {
+    var stale = {}
+    var start = 0
+    while (start < extinfIdx.length) {
+      if (!stripSet[extinfIdx[start]]) { start++; continue }
+      var end = start + 1
+      while (end < extinfIdx.length && stripSet[extinfIdx[end]]) end++
+      var prev = start - 1
+      var next = end
+      var from = prev >= 0 ? extinfIdx[prev] + 2 : 0
+      var to = next < extinfIdx.length ? extinfIdx[next] : lines.length
+      for (var li = from; li < to; li++) {
+        if (lines[li] && lines[li].trim() === '#EXT-X-DISCONTINUITY') stale[li] = true
+      }
+      start = end
+    }
+    return stale
   }
   // hls.js 1.6.16 通过 new config.pLoader(config) 实例化 loader, 只调用 load() / abort()
   // / destroy() 三个方法 (playlist-loader.ts 无 instanceof 检查), 不强制继承。

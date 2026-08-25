@@ -16,7 +16,8 @@
     "build:mac": "turbo run build:mac --filter=zplayer-desktop",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "typecheck": "turbo run typecheck"
+    "typecheck": "turbo run typecheck",
+    "verify:ad-strip": "node --test scripts/parity-toggle-test.mjs"
   },
   "engines": {
     "node": ">=20"

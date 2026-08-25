@@ -316,3 +316,83 @@ describe('m3u8-ad-strip::AI fallback (framerate + prefix)', () => {
     })
   })
 })
+
+describe('m3u8-ad-strip::stale discontinuity cleanup', () => {
+  const identityRewrite = (line: string) => line
+  const options = {
+    baseUrl: 'https://cdn.ffzy.test/vod/index.m3u8',
+    hostname: 'cdn.ffzy.test',
+    rewriteUri: identityRewrite,
+  }
+  const AD_BLOCK = [
+    '#EXTINF:4.867,',
+    'seg-ad1.ts',
+    '#EXTINF:3.333,',
+    'seg-ad2.ts',
+    '#EXTINF:6.367,',
+    'seg-ad3.ts',
+    '#EXTINF:1.733,',
+    'seg-ad4.ts',
+    '#EXTINF:3.333,',
+    'seg-ad5.ts',
+  ].join('\n')
+
+  it('removes a discontinuity that only marked entry into a removed ad', () => {
+    const m3u8 = [
+      '#EXTM3U',
+      '#EXT-X-VERSION:3',
+      '#EXT-X-TARGETDURATION:10',
+      '#EXTINF:6.0,',
+      'seg-001.ts',
+      '#EXT-X-DISCONTINUITY',
+      AD_BLOCK,
+      '#EXTINF:5.0,',
+      'seg-002.ts',
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+
+    const result = stripM3u8Ads(m3u8, options)
+    expect(result).not.toContain('seg-ad')
+    expect(result).not.toContain('#EXT-X-DISCONTINUITY')
+    expect(result).toContain('seg-001.ts')
+    expect(result).toContain('seg-002.ts')
+  })
+
+  it('removes both ad boundary tags so neighboring main fragments stay in one cc', () => {
+    const m3u8 = [
+      '#EXTM3U',
+      '#EXTINF:6.0,',
+      'seg-001.ts',
+      '#EXT-X-DISCONTINUITY',
+      AD_BLOCK,
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:5.0,',
+      'seg-002.ts',
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+
+    const result = stripM3u8Ads(m3u8, options)
+    expect(result).not.toContain('seg-ad')
+    expect(result).not.toContain('#EXT-X-DISCONTINUITY')
+  })
+
+  it('keeps real discontinuities that do not border removed ads', () => {
+    const m3u8 = [
+      '#EXTM3U',
+      '#EXTINF:6.0,',
+      'seg-001.ts',
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:5.0,',
+      'seg-002.ts',
+      AD_BLOCK,
+      '#EXTINF:4.0,',
+      'seg-003.ts',
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+
+    const result = stripM3u8Ads(m3u8, options)
+    expect(result.match(/#EXT-X-DISCONTINUITY/g)).toHaveLength(1)
+    expect(result.indexOf('seg-001.ts')).toBeLessThan(result.indexOf('#EXT-X-DISCONTINUITY'))
+    expect(result.indexOf('#EXT-X-DISCONTINUITY')).toBeLessThan(result.indexOf('seg-002.ts'))
+  })
+})

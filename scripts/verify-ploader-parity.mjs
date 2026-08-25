@@ -35,7 +35,7 @@ const { stripM3u8Ads } = await import(pathToFileURL(join(tmp, 'utils.mjs')).href
 const { buildPLoaderString } = await import(pathToFileURL(join(tmp, 'ploader.mjs')).href)
 
 // eval buildPLoaderString 得 pLoader class (同 renderjs/iframe 的 new Function 求值路径)
-const PLoader = (new Function('return ' + buildPLoaderString('')))()
+const PLoader = (new Function('return ' + buildPLoaderString('', true)))()
 
 // mock XMLHttpRequest: pLoader.load 内部用 XHR fetch playlist, 这里直接喂样本文本
 function ploaderStrip(text, hostname) {
