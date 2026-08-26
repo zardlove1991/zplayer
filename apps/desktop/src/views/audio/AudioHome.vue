@@ -1,36 +1,86 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+/**
+ * AudioHome —— 音频节目首页（懒人听书原站体验）。
+ *
+ * 重构（2026-08-27）：搜索 / 订阅已拆成独立页面（AudioSearch.vue / AudioSubscribed.vue），
+ * 与视频模块（Search.vue + Home.vue）对齐。本页面只承载懒人听书原站体验：
+ * - 3 个子 chips：精品 / 分类 / 榜单（默认精品）
+ *   - 精品：/boutique/list → featuredBooks（一次性返 ~20 本）
+ *   - 分类：/category 4 池合并去重 + subList 树（导航入口，不展示该分类下的书）
+ *   - 榜单：/rankList?id=<rankId>&rangeType=<1|2|3>（一次性返 100 本）
+ *
+ * 滚动加载：
+ * - 精品 / 榜单接口一次性返完所有数据，没有分页语义，不做无限滚动
+ *
+ * 路由：/audio 指向本组件
+ */
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NIcon, NEmpty, NPopover, NTag, NSpin } from 'naive-ui'
-import {
-  AddOutline, SearchOutline, HeadsetOutline, TrashOutline,
-} from '@vicons/ionicons5'
+import { NButton, NEmpty, NIcon, NSpin, NTag } from 'naive-ui'
+import { HeadsetOutline } from '@vicons/ionicons5'
 import {
   useAudio,
   useAudioSubscriptionStore,
-  type AudioShow,
   type LrtsBook,
+  type LrtsCategory,
   type LrtsHomeFeed,
 } from '@zplayer/shared/audio'
 import { resolveImageSrc } from '@/composables/useFetchImage'
-import ShowCard from '@/components/audio/ShowCard.vue'
+import MusicTabs from '@/components/music/MusicTabs.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { showToast } from '@/uni-shim/ui'
 
 defineOptions({ name: 'AudioHome' })
+
 const router = useRouter()
 const audio = useAudio()
 const subStore = useAudioSubscriptionStore()
 
-const subscriptions = computed(() => subStore.subscribedShows)
-const feedUrlInput = ref('')
-const subscribing = ref(false)
-const showAddPopover = ref(false)
+// ─────────── 懒人听书子 tab ───────────
+type LrtsTab = 'boutique' | 'category' | 'rank'
+const activeLrtsTab = ref<LrtsTab>('boutique')
 
-// LRTS 首页推荐（懒人听书 spec §1.1）
+// 懒人听书 · 精品（/boutique/list）
 const homeFeed = ref<LrtsHomeFeed | null>(null)
 const homeLoading = ref(false)
 const homeError = ref<string | null>(null)
 
+// 懒人听书 · 分类（/category）
+const categories = ref<LrtsCategory[]>([])
+const categoriesLoading = ref(false)
+const categoriesError = ref<string | null>(null)
+const selectedCategoryId = ref<number | null>(null)
+const categoryBooks = ref<LrtsBook[]>([])
+const categoryLoading = ref(false)
+const categoryLoadingMore = ref(false)
+const categoryError = ref<string | null>(null)
+const categoryHasMore = ref(false)
+const categoryPageNum = ref(1)
+let pendingCategoryScrollHandler: (() => void) | null = null
+
+// 懒人听书 · 榜单（/rankList）
+const RANK_DEFAULT_ID = 75
+const RANK_RANGE_TYPES = [
+  { value: 1, label: '周榜' },
+  { value: 2, label: '月榜' },
+  { value: 3, label: '总榜' },
+]
+const rankBooks = ref<LrtsBook[]>([])
+const rankLoading = ref(false)
+const rankError = ref<string | null>(null)
+const rankRangeType = ref('1')
+
+// ─────────── 计算属性 ───────────
+const lrtsTabs = computed(() => [
+  { key: 'boutique' as LrtsTab, label: '精品', count: homeFeed.value?.featuredBooks.length ?? 0 },
+  { key: 'category' as LrtsTab, label: '分类', count: categories.value.length },
+  { key: 'rank' as LrtsTab, label: '榜单', count: rankBooks.value.length },
+])
+const rangeTabs = computed(() =>
+  RANK_RANGE_TYPES.map(t => ({ key: String(t.value), label: t.label })),
+)
+
+// ─────────── 数据加载 ───────────
 async function loadHomeFeed() {
   homeLoading.value = true
   homeError.value = null
@@ -43,132 +93,152 @@ async function loadHomeFeed() {
     homeLoading.value = false
   }
 }
-
-onMounted(loadHomeFeed)
-
-async function onSubscribeUrl() {
-  const url = feedUrlInput.value.trim()
-  if (!url) return
-  subscribing.value = true
+async function loadCategories() {
+  categoriesLoading.value = true
+  categoriesError.value = null
   try {
-    // 手动输入框接受 raw RSS feedUrl，包成 `rss:<url>` id 再走 subscribeShow
-    const show = await audio.subscribeShow(audio.rssId(url))
-    if (show) {
-      showToast({ title: `已订阅：${show.title}`, icon: 'success' })
-      feedUrlInput.value = ''
-      showAddPopover.value = false
-    } else if (audio.lastError.value) {
-      showToast({ title: audio.lastError.value, icon: 'error' })
-    }
-  } finally {
-    subscribing.value = false
+    const cats = await audio.loadCategories()
+    categories.value = cats
+    if (!cats.length && audio.lastError.value) categoriesError.value = audio.lastError.value
+  }
+  finally {
+    categoriesLoading.value = false
   }
 }
 
-async function onUnsubscribe(show: AudioShow, e: Event) {
-  e.stopPropagation()
-  await audio.unsubscribeShow(show.id)
-  showToast({ title: `已取消订阅：${show.title}`, icon: 'info' })
+// ─────────── 分类书籍（getResourceList） ───────────
+async function selectCategory(categoryId: number) {
+  if (selectedCategoryId.value === categoryId) return
+  selectedCategoryId.value = categoryId
+  await loadFirstCategoryBooks()
 }
 
-function openShow(show: AudioShow) {
-  // 新 id 模型：路由 query 用 id
-  router.push({ name: 'AudioShow', query: { id: show.id } })
+async function loadFirstCategoryBooks() {
+  if (!selectedCategoryId.value) return
+  categoryLoading.value = true
+  categoryError.value = null
+  categoryBooks.value = []
+  categoryPageNum.value = 1
+  categoryHasMore.value = false
+  try {
+    const result = await audio.loadCategoryBooks(selectedCategoryId.value, 1)
+    categoryBooks.value = result.books
+    categoryHasMore.value = result.hasMore
+    categoryPageNum.value = 1
+  }
+  catch (e: any) {
+    categoryError.value = e?.message || '加载失败'
+  }
+  finally {
+    categoryLoading.value = false
+  }
 }
 
+function reloadCategoryBooks() {
+  return categoryPageNum.value <= 1 ? loadFirstCategoryBooks() : void loadMoreCategoryBooks()
+}
+
+async function loadMoreCategoryBooks() {
+  if (!selectedCategoryId.value || categoryLoadingMore.value || !categoryHasMore.value) return
+  categoryLoadingMore.value = true
+  try {
+    const nextPage = categoryPageNum.value + 1
+    const result = await audio.loadCategoryBooks(selectedCategoryId.value, nextPage)
+    categoryBooks.value = categoryBooks.value.concat(result.books)
+    categoryHasMore.value = result.hasMore
+    categoryPageNum.value = nextPage
+  }
+  catch {
+    categoryHasMore.value = false
+  }
+  finally {
+    categoryLoadingMore.value = false
+  }
+}
+
+/** 滚动到底加载更多（无限滚动手动实现）。 */
+function setupCategoryScrollHandler() {
+  if (pendingCategoryScrollHandler) return
+  const handler = () => {
+    if (!selectedCategoryId.value || !categoryHasMore.value || categoryLoadingMore.value) return
+    const scrollEl = document.querySelector('.audio-home') as HTMLElement | null
+    if (!scrollEl) return
+    const { scrollTop, clientHeight, scrollHeight } = scrollEl
+    if (scrollTop + clientHeight >= scrollHeight - 200) {
+      void loadMoreCategoryBooks()
+    }
+  }
+  pendingCategoryScrollHandler = handler
+  window.addEventListener('scroll', handler, { passive: true })
+}
+async function loadRank() {
+  rankLoading.value = true
+  rankError.value = null
+  try {
+    const books = await audio.loadRankList(RANK_DEFAULT_ID, Number(rankRangeType.value))
+    rankBooks.value = books
+    if (!books.length && audio.lastError.value) rankError.value = audio.lastError.value
+  }
+  finally {
+    rankLoading.value = false
+  }
+}
+
+// ─────────── 事件处理 ───────────
 function openLrtsBook(book: LrtsBook) {
-  // LRTS book 没订阅过：先调 subscribeShow 写到 store，再跳详情页
   const showId = audio.lrtsId(book.id)
   void audio.subscribeShow(showId).then((show) => {
-    if (show) {
-      router.push({ name: 'AudioShow', query: { id: show.id } })
-    } else if (audio.lastError.value) {
-      showToast({ title: audio.lastError.value, icon: 'error' })
-    }
+    if (show) router.push({ name: 'AudioShow', query: { id: show.id } })
+    else if (audio.lastError.value) showToast({ title: audio.lastError.value, icon: 'error' })
   })
 }
-
 function isLrtsSubscribed(bookId: number): boolean {
   return subStore.isSubscribed(audio.lrtsId(bookId))
 }
 
-function openSearch() {
-  router.push({ name: 'AudioSearch' })
-}
+// ─────────── 生命周期 + 子 tab 联动 ───────────
+onMounted(() => {
+  void loadHomeFeed()
+  setupCategoryScrollHandler()
+})
+
+watch(activeLrtsTab, (tab) => {
+  if (tab === 'boutique' && !homeFeed.value && !homeLoading.value) void loadHomeFeed()
+  else if (tab === 'category' && !categories.value.length && !categoriesLoading.value) void loadCategories()
+  else if (tab === 'rank' && !rankBooks.value.length && !rankLoading.value) void loadRank()
+})
+
+watch(activeLrtsTab, (tab) => {
+  if (tab === 'boutique' && !homeFeed.value && !homeLoading.value) void loadHomeFeed()
+  else if (tab === 'category' && !categories.value.length && !categoriesLoading.value) void loadCategories()
+  else if (tab === 'rank' && !rankBooks.value.length && !rankLoading.value) void loadRank()
+})
+watch(rankRangeType, () => {
+  if (activeLrtsTab.value === 'rank') void loadRank()
+})
 </script>
 
 <template>
   <div class="audio-home main-content">
-    <header class="page-header">
-      <div class="page-header-copy">
-        <span class="kicker">听</span>
-        <span class="sep">·</span>
-        <h1 class="page-title">节目</h1>
-        <span class="desc">懒人听书 + RSS 订阅</span>
-      </div>
-      <div class="page-header-actions">
-        <n-button size="small" @click="openSearch">
-          <template #icon><n-icon><SearchOutline /></n-icon></template>
-          搜索
-        </n-button>
-        <n-popover v-model:show="showAddPopover" trigger="click" placement="bottom-end" :width="400">
-          <template #trigger>
-            <n-button type="primary" size="small">
-              <template #icon><n-icon><AddOutline /></n-icon></template>
-              添加 RSS
-            </n-button>
-          </template>
-          <div class="add-popover">
-            <div class="add-popover-title">输入节目 RSS feedUrl</div>
-            <n-input
-              v-model:value="feedUrlInput"
-              placeholder="https://example.com/podcast.xml"
-              :disabled="subscribing"
-              clearable
-              @keydown.enter="onSubscribeUrl"
-            />
-            <div class="add-popover-actions">
-              <n-button size="small" @click="feedUrlInput = ''">清空</n-button>
-              <n-button type="primary" size="small" :loading="subscribing" @click="onSubscribeUrl">导入</n-button>
-            </div>
-          </div>
-        </n-popover>
-      </div>
-    </header>
+    <PageHeader kicker="听" title="懒人听书" description="精品 · 分类 · 榜单">
+      <template #side>
+        <n-button size="small" @click="router.push('/audio/subscribed')">已订阅</n-button>
+      </template>
+    </PageHeader>
 
-    <!-- LRTS 原站体验（决策 #1 / #5）：首页推荐 -->
-    <section class="section lrts-home">
-      <div class="section-title">
-        <span class="label">懒人听书</span>
-        <span class="hint">{{ homeFeed ? `${homeFeed.featuredBooks.length + homeFeed.sections.reduce((s, x) => s + x.books.length, 0)} 本推荐` : '加载中...' }}</span>
-      </div>
+    <!-- 子 chips：精品 / 分类 / 榜单 -->
+    <MusicTabs :tabs="lrtsTabs" v-model="activeLrtsTab" class="sub-tabs" />
 
+    <!-- 精品 -->
+    <section v-show="activeLrtsTab === 'boutique'" class="lrts-pane">
       <div v-if="homeLoading && !homeFeed" class="lrts-loading">
         <n-spin size="small" />
         <span>加载推荐中...</span>
       </div>
-
       <div v-else-if="homeError" class="lrts-error">
         {{ homeError }}<n-button text type="primary" size="tiny" @click="loadHomeFeed">重试</n-button>
       </div>
-
       <template v-else-if="homeFeed">
-        <!-- 轮播 banner：纯链接到 bookId，跳详情 -->
-        <div v-if="homeFeed.banners.length" class="banners">
-          <button
-            v-for="banner in homeFeed.banners"
-            :key="banner.bookId"
-            class="banner"
-            type="button"
-            @click="openLrtsBook({ id: banner.bookId, name: banner.title, author: '', cover: banner.image } as LrtsBook)"
-            :aria-label="banner.title"
-          >
-            <img v-if="banner.image" :src="resolveImageSrc(banner.image)" :alt="banner.title" />
-            <div class="banner-fallback" v-else>{{ banner.title }}</div>
-          </button>
-        </div>
-
-        <!-- 精选书列表（featuredBooks） -->
         <div v-if="homeFeed.featuredBooks.length" class="grid">
           <div v-for="book in homeFeed.featuredBooks" :key="book.id" class="card-wrap">
             <div class="lrts-card" @click="openLrtsBook(book)" role="button" tabindex="0">
@@ -177,52 +247,108 @@ function openSearch() {
                 <div v-else class="cover-fallback"><n-icon size="32"><HeadsetOutline /></n-icon></div>
               </div>
               <div class="lrts-title">{{ book.name }}</div>
-              <div class="lrts-meta">{{ book.author }}<span v-if="book.sections"> · {{ book.sections }} 集</span></div>
+              <div class="lrts-meta">
+                {{ book.author }}
+                <span v-if="book.recReason"> · {{ book.recReason }}</span>
+              </div>
             </div>
             <n-tag v-if="isLrtsSubscribed(book.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
           </div>
         </div>
-
-        <!-- 分组（按 subTypeId 分类） -->
-        <div v-for="section in homeFeed.sections" :key="section.categoryId" class="lrts-section">
-          <div class="section-title">
-            <span class="label">{{ section.title }}</span>
-            <span class="hint">{{ section.books.length }} 本</span>
-          </div>
-          <div class="grid">
-            <div v-for="book in section.books" :key="book.id" class="card-wrap">
-              <div class="lrts-card" @click="openLrtsBook(book)" role="button" tabindex="0">
-                <div class="lrts-cover">
-                  <img v-if="book.cover" :src="resolveImageSrc(book.cover)" :alt="book.name" loading="lazy" />
-                  <div v-else class="cover-fallback"><n-icon size="32"><HeadsetOutline /></n-icon></div>
-                </div>
-                <div class="lrts-title">{{ book.name }}</div>
-                <div class="lrts-meta">{{ book.author }}<span v-if="book.sections"> · {{ book.sections }} 集</span></div>
-              </div>
-              <n-tag v-if="isLrtsSubscribed(book.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
-            </div>
-          </div>
-        </div>
+        <n-empty v-else description="暂无推荐" class="lrts-empty" />
       </template>
     </section>
 
-    <!-- 已订阅节目（RSS / LRTS 混合） -->
-    <section class="section">
-      <div class="section-title">
-        <span class="label">已订阅</span>
-        <span class="count">{{ subscriptions.length }}</span>
+    <!-- 分类 -->
+    <section v-show="activeLrtsTab === 'category'" class="lrts-pane">
+      <div v-if="categoriesLoading && !categories.length" class="lrts-loading">
+        <n-spin size="small" />
+        <span>加载分类中...</span>
       </div>
-      <div v-if="subscriptions.length" class="grid">
-        <div v-for="show in subscriptions" :key="show.id" class="card-wrap">
-          <ShowCard :show="show" @click="openShow(show)" />
-          <button class="unsub-btn" type="button" :aria-label="`取消订阅 ${show.title}`" @click="onUnsubscribe(show, $event)">
-            <n-icon size="14"><TrashOutline /></n-icon>
-          </button>
+      <div v-else-if="categoriesError" class="lrts-error">
+        {{ categoriesError }}<n-button text type="primary" size="tiny" @click="loadCategories">重试</n-button>
+      </div>
+      <template v-else-if="categories.length">
+        <!-- 一级分类 chips -->
+        <div class="category-list">
+          <n-tag
+            v-for="cat in categories"
+            :key="cat.id"
+            size="medium"
+            round
+            class="category-chip"
+            :class="{ active: selectedCategoryId === cat.id }"
+            @click="selectCategory(cat.id)"
+          >
+            {{ cat.name }}
+          </n-tag>
         </div>
+
+        <!-- 选中分类后的书籍列表 -->
+        <div v-if="selectedCategoryId" class="category-books">
+          <div v-if="categoryLoading" class="lrts-loading">
+            <n-spin size="small" />
+            <span>加载书籍中...</span>
+          </div>
+          <div v-else-if="categoryError" class="lrts-error">
+            {{ categoryError }}<n-button text type="primary" size="tiny" @click="reloadCategoryBooks">重试</n-button>
+          </div>
+          <template v-else>
+            <div v-if="categoryBooks.length" class="grid">
+              <div v-for="book in categoryBooks" :key="book.id" class="card-wrap">
+                <div class="lrts-card" @click="openLrtsBook(book)" role="button" tabindex="0">
+                  <div class="lrts-cover">
+                    <img v-if="book.cover" :src="resolveImageSrc(book.cover)" :alt="book.name" loading="lazy" />
+                    <div v-else class="cover-fallback"><n-icon size="32"><HeadsetOutline /></n-icon></div>
+                  </div>
+                  <div class="lrts-title">{{ book.name }}</div>
+                  <div class="lrts-meta">{{ book.author }}</div>
+                </div>
+                <n-tag v-if="isLrtsSubscribed(book.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
+              </div>
+            </div>
+            <div v-if="categoryLoadingMore" class="loading-more">
+              <n-spin size="small" />
+              <span>加载更多...</span>
+            </div>
+            <p v-else-if="!categoryHasMore && categoryBooks.length" class="no-more">已加载全部 {{ categoryBooks.length }} 本</p>
+          </template>
+        </div>
+        <p v-else class="footnote">点击上方分类查看该分类下的书籍。</p>
+      </template>
+      <n-empty v-else description="暂无分类" class="lrts-empty" />
+    </section>
+
+    <!-- 榜单 -->
+    <section v-show="activeLrtsTab === 'rank'" class="lrts-pane">
+      <div class="toolbar">
+        <MusicTabs :tabs="rangeTabs" v-model="rankRangeType" class="range-tabs" />
+        <span class="hint">数据来源：懒人听书排行榜</span>
       </div>
-      <n-empty v-else description="还没订阅任何节目，点上方「添加 RSS」开始，或在懒人听书推荐区点书收藏" class="empty">
-        <template #icon><n-icon size="36"><HeadsetOutline /></n-icon></template>
-      </n-empty>
+      <div v-if="rankLoading && !rankBooks.length" class="lrts-loading">
+        <n-spin size="small" />
+        <span>加载榜单中...</span>
+      </div>
+      <div v-else-if="rankError" class="lrts-error">
+        {{ rankError }}<n-button text type="primary" size="tiny" @click="loadRank">重试</n-button>
+      </div>
+      <template v-else-if="rankBooks.length">
+        <div class="grid">
+          <div v-for="(book, idx) in rankBooks" :key="book.id" class="card-wrap">
+            <div class="lrts-card rank-card" @click="openLrtsBook(book)" role="button" tabindex="0">
+              <span class="rank-num">{{ idx + 1 }}</span>
+              <div class="lrts-cover">
+                <img v-if="book.cover" :src="resolveImageSrc(book.cover)" :alt="book.name" loading="lazy" />
+                <div v-else class="cover-fallback"><n-icon size="32"><HeadsetOutline /></n-icon></div>
+              </div>
+              <div class="lrts-title">{{ book.name }}</div>
+              <div class="lrts-meta">{{ book.author }}</div>
+            </div>
+            <n-tag v-if="isLrtsSubscribed(book.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
+          </div>
+        </div>
+      </template>
+      <n-empty v-else description="暂无榜单数据" class="lrts-empty" />
     </section>
   </div>
 </template>
@@ -230,53 +356,10 @@ function openSearch() {
 <style scoped>
 .audio-home { padding: 18px 24px 32px; max-width: 1200px; margin: 0 auto; }
 
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
-}
-.page-header-copy {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.kicker { font-size: 10px; font-weight: 700; color: var(--accent); text-transform: uppercase; }
-.sep { font-size: 12px; color: var(--text-muted); }
-.page-title { flex-shrink: 0; margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
-.desc { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
-.page-header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+/* ─── 子 chips ─── */
+.sub-tabs { margin-bottom: 14px; }
 
-.add-popover { display: flex; flex-direction: column; gap: 12px; }
-.add-popover-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.add-popover-actions { display: flex; justify-content: flex-end; gap: 8px; }
-
-.section { margin-bottom: 28px; }
-.section-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.section-title .label { font-size: 14px; font-weight: 700; color: var(--text-primary); }
-.section-title .count {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  padding: 1px 8px;
-  background: var(--bg-elevated);
-  border-radius: 999px;
-}
-.section-title .hint { font-size: 11px; color: var(--text-muted); }
-
-/* LRTS 原站体验区 */
-.lrts-home { margin-bottom: 32px; }
+/* ─── 通用 loading / error ─── */
 .lrts-loading, .lrts-error {
   display: flex;
   align-items: center;
@@ -285,47 +368,39 @@ function openSearch() {
   color: var(--text-muted);
   font-size: 13px;
 }
+.lrts-empty { padding: 36px 0; }
 
-.banners {
+/* ─── toolbar / chip 排版 ─── */
+.toolbar {
   display: flex;
-  gap: 12px;
-  margin-bottom: 18px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  padding-bottom: 4px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  gap: 8px;
 }
-.banner {
-  flex: 0 0 280px;
-  aspect-ratio: 16 / 9;
-  border: none;
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: var(--bg-elevated);
-  cursor: pointer;
-  scroll-snap-align: start;
-  padding: 0;
-  position: relative;
-  transition: transform 0.15s;
-}
-.banner:hover { transform: scale(1.02); }
-.banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.banner-fallback {
-  display: flex; align-items: center; justify-content: center;
-  width: 100%; height: 100%;
-  font-size: 13px;
-  color: var(--text-muted);
-  padding: 8px;
-  text-align: center;
-}
+.range-tabs { background: transparent; border: none; padding: 0; }
+.hint { font-size: 12px; color: var(--text-secondary); }
 
+/* ─── 分类 tab ─── */
+.category-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; margin-bottom: 16px; }
+.category-chip {
+  cursor: pointer;
+  transition: transform 0.12s, background 0.12s;
+}
+.category-chip:hover { transform: translateY(-1px); }
+.category-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.category-books { min-height: 200px; }
+.loading-more { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--text-muted); font-size: 13px; }
+.no-more { text-align: center; padding: 16px; font-size: 12px; color: var(--text-muted); }
+.footnote { margin-top: 14px; font-size: 11px; color: var(--text-muted); line-height: 1.6; }
+
+/* ─── grid ─── */
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 14px;
   margin-bottom: 24px;
 }
-.lrts-section { margin-bottom: 18px; }
-.lrts-section .grid { margin-bottom: 0; }
 
 .lrts-card {
   display: flex;
@@ -341,6 +416,18 @@ function openSearch() {
 }
 .lrts-card:hover { border-color: var(--accent); }
 .lrts-card:focus-visible { border-color: var(--accent); }
+.rank-card { position: relative; padding-left: 30px; }
+.rank-num {
+  position: absolute;
+  left: 4px; top: 8px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  min-width: 22px;
+  text-align: center;
+}
 .lrts-cover {
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-sm);
@@ -367,29 +454,10 @@ function openSearch() {
 }
 
 .card-wrap { position: relative; }
-.card-wrap :deep(.show-card) { width: 100%; }
-
-.unsub-btn {
-  position: absolute;
-  top: 6px; right: 6px;
-  width: 26px; height: 26px;
-  display: flex; align-items: center; justify-content: center;
-  border: none; border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.15s, background 0.15s;
-  z-index: 2;
-}
-.card-wrap:hover .unsub-btn { opacity: 1; }
-.unsub-btn:hover { background: rgba(220, 38, 38, 0.85); }
 
 .sub-badge {
   position: absolute;
   top: 8px; left: 8px;
   z-index: 2;
 }
-
-.empty { padding: 48px 0; }
 </style>

@@ -48,6 +48,7 @@ const novelNavItems = [
 ]
 const audioNavItems = [
   { path: '/audio', icon: 'headphones', label: '节目库' },
+  { path: '/audio/search', icon: 'search', label: '音频搜索' },
 ]
 
 // 线性图标（Lucide 风格）：stroke=currentColor 随主题色变化

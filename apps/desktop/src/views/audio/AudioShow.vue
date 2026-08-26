@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NIcon, NEmpty, NPopconfirm } from 'naive-ui'
+import { NButton, NEmpty, NIcon, NInfiniteScroll, NPopconfirm, NSkeleton } from 'naive-ui'
 import {
   ArrowBackOutline, RefreshOutline, TrashOutline, HeadsetOutline,
 } from '@vicons/ionicons5'
@@ -26,36 +26,65 @@ const player = useAudioPlayer()
 const showId = computed(() => String(route.query.id || ''))
 const show = computed(() => subStore.getShow(showId.value))
 const episodes = ref<AudioEpisode[]>([])
+const totalEpisodes = ref(0)
+const pageNum = ref(1)
+const hasMore = ref(false)
 const loadingEpisodes = ref(false)
+const loadingMore = ref(false)
 const errorMsg = ref<string | null>(null)
+const scrollAreaRef = ref<HTMLElement | null>(null)
 
-async function loadAll() {
+async function loadFirstPage() {
   if (!showId.value) return
   loadingEpisodes.value = true
   errorMsg.value = null
+  episodes.value = []
+  pageNum.value = 1
   try {
     const refreshedShow = await audio.refreshShow(showId.value)
     if (!refreshedShow) {
       throw new Error(audio.lastError.value || '节目刷新失败')
     }
-
-    const loadedEpisodes = await audio.loadEpisodes(showId.value)
+    const result = await audio.loadEpisodes(showId.value, 1)
     if (audio.lastError.value) {
       throw new Error(audio.lastError.value)
     }
-    episodes.value = loadedEpisodes
-  } catch (e: any) {
+    episodes.value = result.episodes
+    totalEpisodes.value = result.total
+    hasMore.value = result.hasMore
+  }
+  catch (e: any) {
     errorMsg.value = e?.message || '加载失败'
-  } finally {
+  }
+  finally {
     loadingEpisodes.value = false
   }
 }
 
-onMounted(loadAll)
-watch(showId, loadAll)
+async function loadNextPage() {
+  if (loadingMore.value || !hasMore.value) return
+  loadingMore.value = true
+  try {
+    const nextPage = pageNum.value + 1
+    const result = await audio.loadEpisodes(showId.value, nextPage)
+    episodes.value = episodes.value.concat(result.episodes)
+    pageNum.value = nextPage
+    totalEpisodes.value = result.total || totalEpisodes.value
+    hasMore.value = result.hasMore
+  }
+  catch (e: any) {
+    hasMore.value = false
+  }
+  finally {
+    loadingMore.value = false
+  }
+}
+
+onMounted(loadFirstPage)
+watch(showId, loadFirstPage)
 
 async function onRefresh() {
-  await loadAll()
+  await loadFirstPage()
   if (errorMsg.value) {
     showToast({ title: errorMsg.value, icon: 'error' })
   } else {
@@ -137,7 +166,7 @@ function mediumLabel(medium?: string): string {
     <section class="episodes">
       <div class="episodes-header">
         <span class="label">单集</span>
-        <span class="count">{{ episodes.length }}</span>
+        <span class="count">{{ totalEpisodes || episodes.length }}</span>
       </div>
 
       <div v-if="loadingEpisodes && !episodes.length" class="sk-list">
@@ -149,7 +178,13 @@ function mediumLabel(medium?: string): string {
           </div>
         </div>
       </div>
-      <div v-else-if="episodes.length" class="ep-list">
+      <n-infinite-scroll
+        v-else-if="episodes.length"
+        ref="scrollAreaRef"
+        class="ep-list"
+        :distance="200"
+        @load="loadNextPage"
+      >
         <EpisodeRow
           v-for="ep in episodes"
           :key="ep.id"
@@ -157,7 +192,11 @@ function mediumLabel(medium?: string): string {
           :show="show!"
           @play="onPlayEpisode"
         />
-      </div>
+        <div v-if="loadingMore" class="loading-more">
+          <n-skeleton v-for="i in 3" :key="i" animated text :repeat="2" class="sk-row" />
+        </div>
+        <p v-else-if="!hasMore && episodes.length" class="no-more">已加载全部 {{ episodes.length }} 集</p>
+      </n-infinite-scroll>
       <n-empty v-else-if="errorMsg" :description="errorMsg" class="empty" />
       <n-empty v-else description="该节目暂无单集" class="empty" />
     </section>
@@ -256,8 +295,12 @@ function mediumLabel(medium?: string): string {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
+  max-height: 60vh;
+  overflow-y: auto;
 }
 .ep-list :deep(.ep-row:last-child) { border-bottom: none; }
+.loading-more { padding: 12px; }
+.no-more { text-align: center; padding: 16px; font-size: 12px; color: var(--text-muted); }
 
 .sk-list { display: flex; flex-direction: column; gap: 8px; }
 .sk-row {

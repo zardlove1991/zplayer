@@ -6,6 +6,8 @@
  * - refreshShow(id) —— 重新拉元数据，更新 lastFetchedAt；episodes 由调用方缓存
  * - loadEpisodes(id) —— 拉单集列表（不缓存；调用方按节目页面缓存）
  * - searchPodcasts(keyword) —— Apple Search 发现层（限流由 adapter 内部处理）
+ * - searchLrtsBooks(keyword) —— LRTS 懒人听书关键词搜索（/ajax/search → bookResult）
+ * - filterSubscribed(keyword) —— 本地订阅节目按 title/author 子串过滤（纯客户端）
  * - lookupPodcast(collectionId) —— 拿到 feedUrl 后一般跟 subscribeShow 串联使用
  * - loadHomeFeed() / loadCategories() / loadRankList(rankId) —— LRTS 原站体验入口
  *   （仅在 plugin audioBuiltins 启用 lrts 时可用）
@@ -100,19 +102,33 @@ export function useAudio() {
     }
   }
 
-  async function loadEpisodes(id: string): Promise<AudioEpisode[]> {
+  /**
+   * 拉单集列表（分页）。LRTS 走 getBookMenu 分页接口；其他 adapter 一次返完（hasMore=false）。
+   *
+   * 入参：
+   * - id: show id（`kind:sourceId`）
+   * - pageNum: 页码（从 1 开始），默认 1
+   * - pageSize: 每页条数，默认 50
+   *
+   * 出参：{ episodes, total, hasMore }
+   */
+  async function loadEpisodes(id: string, pageNum = 1, pageSize = 50): Promise<{
+    episodes: AudioEpisode[]
+    total: number
+    hasMore: boolean
+  }> {
     const parsed = parseAudioId(id)
-    if (!parsed) return []
+    if (!parsed) return { episodes: [], total: 0, hasMore: false }
     loading.value = true
     lastError.value = null
     try {
       const adapter = getAudioAdapter(parsed.kind)
       if (!adapter) throw new Error(`${parsed.kind} adapter 未注册（或未启用）`)
-      return await adapter.fetchEpisodes(id)
+      return await adapter.fetchEpisodes(id, pageNum, pageSize)
     }
     catch (e: any) {
       lastError.value = `拉取单集失败：${e?.message || '未知错误'}`
-      return []
+      return { episodes: [], total: 0, hasMore: false }
     }
     finally {
       loading.value = false
@@ -136,6 +152,45 @@ export function useAudio() {
     finally {
       loading.value = false
     }
+  }
+
+  /**
+   * LRTS 懒人听书关键词搜索。
+   * 调 /ajax/search → bookResult.list，返回 LrtsBook[]。
+   * 空关键词返回 []（不调网络）。
+   */
+  async function searchLrtsBooks(keyword: string): Promise<LrtsBook[]> {
+    const kw = keyword.trim()
+    if (!kw) return []
+    loading.value = true
+    lastError.value = null
+    try {
+      const adapter = getLrtsAdapter()
+      if (!adapter) throw new Error('LRTS adapter 未启用（请检查 audioBuiltins 设置）')
+      return await adapter.searchBooks(kw)
+    }
+    catch (e: any) {
+      lastError.value = `LRTS 搜索失败：${e?.message || '未知错误'}`
+      return []
+    }
+    finally {
+      loading.value = false
+    }
+  }
+
+  /**
+    本地订阅过滤：按 keyword 匹配 title / author（大小写不敏感、子串匹配）。
+    不走网络，纯客户端 store 过滤。空 keyword 返全部订阅。
+  */
+  function filterSubscribed(keyword: string): AudioShow[] {
+    const all = subscriptionStore.subscribedShows
+    const kw = keyword.trim().toLowerCase()
+    if (!kw) return all
+    return all.filter((s) => {
+      const t = (s.title || '').toLowerCase()
+      const a = (s.author || '').toLowerCase()
+      return t.includes(kw) || a.includes(kw)
+    })
   }
 
   async function lookupPodcast(collectionId: string, country?: string): Promise<AudioShow | null> {
@@ -221,7 +276,31 @@ export function useAudio() {
     return await adapter.fetchPlayUrl(episode)
   }
 
-  /** 便利函数：UI 输入框接受 raw URL，自动包成 `rss:` id 形式。 */
+  /**
+   * 分类下的书籍列表（分页）。仅 LRTS adapter 可用。
+   * 入参：categoryId 分类 id；pageNum 从 1 开始；pageSize 默认 20。
+   * 出参：{ books, total, hasMore }
+   */
+  async function loadCategoryBooks(categoryId: number, pageNum = 1, pageSize = 20): Promise<{
+    books: LrtsBook[]
+    total: number
+    hasMore: boolean
+  }> {
+    const adapter = getLrtsAdapter()
+    if (!adapter) throw new Error('LRTS adapter 未启用')
+    loading.value = true
+    lastError.value = null
+    try {
+      return await adapter.fetchCategoryBooks(categoryId, pageNum, pageSize)
+    }
+    catch (e: any) {
+      lastError.value = `拉取分类书籍失败：${e?.message || '未知错误'}`
+      return { books: [], total: 0, hasMore: false }
+    }
+    finally {
+      loading.value = false
+    }
+  }
   function rssId(feedUrl: string): string {
     return makeAudioId('rss', feedUrl)
   }
@@ -247,10 +326,13 @@ export function useAudio() {
     unsubscribeShow,
     refreshShow,
     loadEpisodes,
+    filterSubscribed,
     searchPodcasts,
+    searchLrtsBooks,
     lookupPodcast,
     loadHomeFeed,
     loadCategories,
+    loadCategoryBooks,
     loadRankList,
     loadPlayUrl,
     rssId,

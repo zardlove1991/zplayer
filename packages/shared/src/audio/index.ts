@@ -10,5 +10,6 @@ export * from './adapters/factory'
 export * from './stores/audio-subscription'
 export * from './stores/audio-history'
 export * from './stores/audio-setting'
+export * from './stores/audio-search-history'
 
 export * from './composables/useAudio'

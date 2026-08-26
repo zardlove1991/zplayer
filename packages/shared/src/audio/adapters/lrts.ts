@@ -7,12 +7,27 @@
  * - menuList[].path 是空字符串（SSR 不返回播放 URL），fetchPlayUrl 暂抛 Error 调研。
  * - 搜索是客户端 AJAX（SSR data[0] = {}），本期不做 searchShows 接口（adapter 留 TODO）。
  *
- * 本期实现（基于 docs/LRTS-INTEGRATION-SPEC.md §3）：
- * - fetchHomeFeed()  /  fetchCategories()  /  fetchRankList() —— 全 SSR 拉
- * - fetchShow(id) / fetchEpisodes(id) —— /book/<bookId> SSR 拉
- * - fetchPlayUrl() —— Error 占位（spec §1.3 调研未完成）
+ * 真实 SSR payload 形状（2026-08-26 实测）：
+ * - /boutique/list     → data[0] = { ids: string[], list: BookItem[] }
+ *                        BookItem 字段：announcer/author/baseEntityType/cover/desc/entityId/entityType/
+ *                                      id/name/payType/playCount/recReason/strategy/tags/typeName
+ *                        **没有** bannerList / limitedFreeList / recommendList / subTypeRecommendList
+ *                        （spec §1.1 写错了，按实样为准）。
+ * - /                 → data[0] = { bannerList, tagAction, blockList }   ← 轮播在首页，不在 /boutique/list
+ * - /category          → data[0] = { ablumnTypeList, hotCategory, bookTypeList, otherList }
+ * - /rankList          → data[0] = { groupList, rankId, list, bookList, badgeList, selectList, ... }
+ * - /book/<id>         → data[0] = { bookDetail, menuList, ... }
  *
- * 后续工作：接 LRTS 私有 API 拿单集播放 URL；接搜索 AJAX endpoint。
+ * 本期实现：
+ * - fetchHomeFeed()         —— /boutique/list 拿 featuredBooks
+ * - fetchCategories()       —— /category 拿 tabList
+ * - fetchRankList(rankId)   —— /rankList 拿 bookList
+ * - fetchShow(id)           —— /book/<bookId> 拿 bookDetail → AudioShow
+ * - fetchEpisodes(id)       —— /book/<bookId> 拿 menuList → AudioEpisode[]
+ * - fetchPlayUrl()          —— Error 占位（spec §1.3 调研未完成）
+ *
+ * 后续工作：接 LRTS 私有 API 拿单集播放 URL；接搜索 AJAX endpoint；
+ *          接 / 拿 bannerList 加到 home feed（本期不做）。
  */
 
 import { AudioAdapterBase } from './base'
@@ -20,16 +35,58 @@ import type {
   AudioEpisode,
   AudioShow,
   ILrtsAdapter,
-  LrtsBanner,
   LrtsBook,
   LrtsCategory,
   LrtsHomeFeed,
-  LrtsSection,
 } from '../types'
 import { makeAudioId, parseAudioId } from '../types'
 
+/** LRTS `/ajax/search` bookResult 项 → LrtsBook。
+ *  搜索接口的字段命名与 bookDetail 略有不同（desc/description、plays/playCount、lastUpdateTime 等）。 */
+function searchResultToLrtsBook(b: any): LrtsBook {
+  return {
+    id: Number(b.id),
+    name: String(b.name || ''),
+    author: String(b.author || ''),
+    announcer: b.announcer ? String(b.announcer) : undefined,
+    cover: String(b.cover || ''),
+    bestCover: b.bestCover ? String(b.bestCover) : undefined,
+    desc: b.desc ? String(b.desc) : undefined,
+    length: Number(b.length) || undefined,
+    sections: Number(b.sections) || undefined,
+    feeType: Number(b.feeType),
+    cantListen: b.cantListen === 1 ? 1 : 0,
+    cantDown: b.cantDown === 1 ? 1 : 0,
+    appOnly: b.appOnly === 1 ? 1 : 0,
+    typeId: Number(b.typeId) || undefined,
+    typeName: b.typeName ? String(b.typeName) : undefined,
+    fatherTypeId: Number(b.fatherTypeId) || undefined,
+    fatherTypeName: b.fatherTypeName ? String(b.fatherTypeName) : undefined,
+    tags: Array.isArray(b.tags) ? b.tags.map(String) : undefined,
+    state: Number(b.state) || undefined,
+    plays: Number(b.plays) || undefined,
+    download: Number(b.download) || undefined,
+    score: Number(b.score) || undefined,
+    commentCount: Number(b.commentCount) || undefined,
+    lastUpdateTime: b.lastUpdateTime ? String(b.lastUpdateTime) : undefined,
+    recReason: b.recReason ? String(b.recReason) : undefined,
+  }
+}
 const LRTS_HOST = 'https://m.lrts.me'
 const LRTS_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+
+/**
+ * LRTS AJAX 接口必须带的 headers：
+ * - X-Requested-With: XMLHttpRequest（否则返回空数据）
+ * - Referer: 同源（防 CSRF）
+ */
+function lrtsHeaders(): Record<string, string> {
+  return {
+    'User-Agent': LRTS_USER_AGENT,
+    'X-Requested-With': 'XMLHttpRequest',
+    'Referer': `${LRTS_HOST}/`,
+  }
+}
 
 /** LRTS bookDetail → AudioShow。 */
 function bookDetailToShow(detail: any): AudioShow {
@@ -58,6 +115,9 @@ function menuItemToEpisode(item: any, showId: string): AudioEpisode | null {
   const lengthSec = Number(item.length) || undefined
   const sizeStr = item.size ? String(item.size) : undefined
   const sizeNum = sizeStr ? Number(sizeStr) : NaN
+  // LRTS 实体类型：menuList 上下文不直接给 entityType，按 bookDetail 体系固定 3（有声书）。
+  // 专辑（entityType=1）在 LRTS 当前节目库里不会出现，保留扩展点。
+  const entityType = 3
   return {
     id,
     showId,
@@ -70,10 +130,17 @@ function menuItemToEpisode(item: any, showId: string): AudioEpisode | null {
     pubDate: item.lastModify ? Number(item.lastModify) : undefined,
     artwork: undefined,
     chaptersUrl: undefined,
+    section: Number(item.section) || undefined,
+    entityType,
   }
 }
 
-/** LRTS 排行 / 推荐书单 → LrtsBook（给首页 section 用）。*/
+/**
+ * LRTS 排行 / 推荐书单 → LrtsBook（rankList.bookList 等数据源用）。
+ *
+ * 字段命名沿用 bookDetail / rankList 体系：`plays` / `duration` / `sections` / `feeType` / `state` 等。
+ * 不带 `playCount`（那是 boutique 列表用的别名，见 `boutiqueBookToLrtsBook`）。
+ */
 function rankBookToLrtsBook(b: any): LrtsBook {
   return {
     id: Number(b.id),
@@ -98,6 +165,37 @@ function rankBookToLrtsBook(b: any): LrtsBook {
     commentCount: Number(b.commentCount) || undefined,
     lastUpdateTime: b.lastUpdateTime ? String(b.lastUpdateTime) : undefined,
     state: Number(b.state) || undefined,
+  }
+}
+
+/**
+ * /boutique/list 列表项 → LrtsBook。
+ *
+ * 该页面数据只有少量字段：`announcer` / `author` / `cover` / `desc` / `id` / `name` /
+ * `playCount`（注意是 playCount 不是 plays）/ `recReason` / `tags` / `typeName`。
+ * 缺字段统一留 undefined，不去 rank 页那里「猜」——后续 AudioShow 详情拉时会补齐。
+ */
+function boutiqueBookToLrtsBook(b: any): LrtsBook {
+  const id = Number(b?.id)
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new Error(`boutique 项缺少 id：${JSON.stringify(b).slice(0, 120)}`)
+  }
+  return {
+    id,
+    name: String(b?.name || ''),
+    author: String(b?.author || ''),
+    announcer: b?.announcer ? String(b.announcer) : undefined,
+    cover: String(b?.cover || ''),
+    bestCover: b?.bestCover ? String(b.bestCover) : undefined,
+    desc: b?.desc ? String(b.desc) : undefined,
+    shortRecReason: b?.shortRecReason ? String(b.shortRecReason) : undefined,
+    typeName: b?.typeName ? String(b.typeName) : undefined,
+    tags: Array.isArray(b?.tags) ? (b.tags as any[]).map(t => t?.name ? String(t.name) : '').filter(Boolean) : undefined,
+    recReason: b?.recReason ? String(b.recReason) : undefined,
+    plays: Number(b?.playCount) || undefined,
+    score: Number(b?.score) || undefined,
+    state: Number(b?.state) || undefined,
+    hot: Number(b?.hot) || undefined,
   }
 }
 
@@ -126,7 +224,7 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
   */
   private async fetchNuxData(path: string): Promise<any> {
     const url = `${LRTS_HOST}${path}`
-    const html = await this.fetchText(url, { 'User-Agent': LRTS_USER_AGENT })
+    const html = await this.fetchText(url, lrtsHeaders())
     const m = html.match(/__NUXT__\s*=\s*(.*?)<\/script>/s)
     if (!m) throw new Error(`LRTS: ${path} 缺少 __NUXT__ payload`)
     try {
@@ -147,20 +245,55 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
     return bookDetailToShow(detail)
   }
 
-  async fetchEpisodes(id: string): Promise<AudioEpisode[]> {
+  /**
+   * 拉单集列表。LRTS 走 `/ajax/getBookMenu` 分页接口。
+   *
+   * 接口返回（2026-08-27 抓包实测）：
+   * { status: 0, data: null, bookId, sections(=总集数), userType, list: [...] }
+   * - list 在顶层，不在 data 里
+   * - 总集数字段是 `sections`（不是 total）
+   * - list 项字段：id / sectionId / section / name / length / size / lastModify /
+   *   state / plays / tmeId / feeType / payType / buy / strategy / cantListen / path 等
+   *
+   * 入参：pageNum 从 1 开始；pageSize 默认 50。
+   * 出参：{ episodes, total, hasMore }
+   */
+  async fetchEpisodes(id: string, pageNum = 1, pageSize = 50): Promise<{
+    episodes: AudioEpisode[]
+    total: number
+    hasMore: boolean
+  }> {
     const bookId = bookIdFromId(id)
-    const data = await this.fetchNuxData(`/book/${bookId}`)
-    const detail = data?.data?.[0]?.bookDetail
-    const menuList = data?.data?.[0]?.menuList
-    if (!detail) throw new Error(`LRTS: /book/${bookId} 缺少 bookDetail`)
-    const showId = makeAudioId('lrts', detail.id)
-    if (!Array.isArray(menuList)) return []
-    const eps: AudioEpisode[] = []
-    for (const item of menuList) {
-      const ep = menuItemToEpisode(item, showId)
-      if (ep) eps.push(ep)
+    const showId = makeAudioId('lrts', bookId)
+    const params = new URLSearchParams({
+      bookId: String(bookId),
+      pageNum: String(pageNum),
+      pageSize: String(pageSize),
+      sortType: '0',
+    })
+    const url = `${LRTS_HOST}/ajax/getBookMenu?${params.toString()}`
+    const json = await this.fetchText(url, lrtsHeaders())
+    let data: any
+    try {
+      data = JSON.parse(json)
     }
-    return eps
+    catch (e: any) {
+      throw new Error(`LRTS getBookMenu JSON 解析失败：${e?.message || '未知'}`)
+    }
+    if (data?.status && data.status !== 0) {
+      throw new Error(`LRTS getBookMenu 失败：${data.msg || `status=${data.status}`}`)
+    }
+    // list 在顶层，不在 data 里；总集数字段是 sections
+    const list = data?.list || []
+    const total = Number(data?.sections) || 0
+    if (!Array.isArray(list)) return { episodes: [], total, hasMore: false }
+    const episodes: AudioEpisode[] = []
+    for (const item of list) {
+      const ep = menuItemToEpisode(item, showId)
+      if (ep) episodes.push(ep)
+    }
+    const hasMore = pageNum * pageSize < total
+    return { episodes, total, hasMore }
   }
 
   // ─── ILrtsAdapter（LRTS 专用） ──────────
@@ -168,55 +301,170 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
   async fetchHomeFeed(): Promise<LrtsHomeFeed> {
     const data = await this.fetchNuxData('/boutique/list')
     const d = data?.data?.[0] || {}
-    const bannerList = Array.isArray(d.bannerList) ? d.bannerList : []
-    const banners: LrtsBanner[] = bannerList.map((b: any) => ({
-      bookId: Number(b.bookId || b.id),
-      title: String(b.title || b.name || ''),
-      image: String(b.image || b.cover || ''),
-      link: b.link ? String(b.link) : undefined,
-    }))
-    // 限免 / 精选书列表（多种字段名，按实际命中取）
-    const featuredSources = [
-      d.limitedFreeList,
-      d.recommendList,
-      d.subTypeRecommendList,
-    ].filter(Array.isArray)
+
+    // /boutique/list 实测只有 ids + list 两个顶层字段（spec §1.1 描述有误）。
+    // - `list` 是 BookItem 数组（运营精选的整本推荐，每项有 cover/name/author/playCount/recReason）
+    // - `ids` 是并行 ID 列表（用作 grid 排序参考），list 已包含完整字段，不再用 ids 反查
+    // 之前的实现读 `bannerList` / `limitedFreeList` / `recommendList` / `subTypeRecommendList`
+    // 这些字段在本页根本不存在，所以 featuredBooks / sections 一直是空，UI 啥都不显示。
+    const rawList = Array.isArray(d.list) ? d.list : []
     const featuredBooks: LrtsBook[] = []
-    const seen = new Set<number>()
-    for (const src of featuredSources) {
-      for (const b of src as any[]) {
-        const id = Number(b?.id)
-        if (!Number.isFinite(id) || seen.has(id)) continue
-        seen.add(id)
-        featuredBooks.push(rankBookToLrtsBook(b))
+    for (const item of rawList) {
+      try {
+        featuredBooks.push(boutiqueBookToLrtsBook(item))
+      }
+      catch {
+        // 缺 id 的占位项直接跳过
       }
     }
-    // 分组（按 subTypeId）。subTypeRecommendList 元素形如 `{ subTypeId, recommendList: [...] }`
-    const sections: LrtsSection[] = []
-    if (Array.isArray(d.subTypeRecommendList)) {
-      for (const grp of d.subTypeRecommendList) {
-        const categoryId = Number(grp?.subTypeId) || 0
-        const title = String(grp?.title || grp?.name || '')
-        const books = Array.isArray(grp?.recommendList)
-          ? (grp.recommendList as any[]).map(rankBookToLrtsBook)
-          : []
-        if (books.length) sections.push({ categoryId, title, books })
-      }
+
+    // /boutique/list 不带 bannerList（轮播在 / 首页）；带 sections 字段也缺，先返回空数组。
+    // UI 上 banners 段会自然不渲染（AudioHome.vue 已 v-if="homeFeed.banners.length"）。
+    return {
+      banners: [],
+      featuredBooks,
+      sections: [],
     }
-    return { banners, featuredBooks, sections }
   }
 
+  /**
+   * 分类列表：调 `/ajax/getCategory` 拿分类树。
+   *
+   * 接口返回（2026-08-27 抓包实测）：
+   * { status: 0, data: { hotCategory, labelTypeList, ablumnTypeList, bookTypeList } }
+   * - hotCategory: 热门频道（儿童故事/懒人周刊等），单对象带 subList
+   * - labelTypeList: 标签分类（男频/女频/历史/儿童/财经...），数组
+   * - ablumnTypeList: 专辑分类（主播节目），带二级 subList（情感/脱口秀/广播剧...）
+   * - bookTypeList: 书籍分类（儿童/人文/有声小说/财经/曲艺戏曲/文学/相声评书/健康/历史/生活/成功），
+   *   每个带二级 subList（有声小说下有奇幻/都市/穿越/武侠/青春/历史幻想/科幻/网游/军事/官场...）
+   *
+   * 出参：LrtsCategory[]，一级分类 + 各自的 subList（二级分类）。
+   * 顺序：bookTypeList（书籍主体）→ labelTypeList（标签）→ ablumnTypeList（专辑）→ hotCategory（热门频道）。
+   */
   async fetchCategories(): Promise<LrtsCategory[]> {
-    const data = await this.fetchNuxData('/category')
-    const tabList = data?.data?.[0]?.tabList
-    if (!Array.isArray(tabList)) return []
-    return tabList
-      .filter((t: any) => t?.id && t?.name)
-      .map((t: any) => ({
-        id: Number(t.id),
+    const url = `${LRTS_HOST}/ajax/getCategory`
+    const json = await this.fetchText(url, lrtsHeaders())
+    let data: any
+    try {
+      data = JSON.parse(json)
+    }
+    catch (e: any) {
+      throw new Error(`LRTS getCategory JSON 解析失败：${e?.message || '未知'}`)
+    }
+    if (data?.status && data.status !== 0) {
+      throw new Error(`LRTS getCategory 失败：${data.msg || `status=${data.status}`}`)
+    }
+    const d = data?.data || {}
+    const out: LrtsCategory[] = []
+    const seen = new Set<number>()
+
+    const pushCategory = (t: any) => {
+      if (!t?.id || !t?.name) return
+      const id = Number(t.id)
+      if (!Number.isFinite(id) || id <= 0 || seen.has(id)) return
+      seen.add(id)
+      const subList: LrtsCategory[] = []
+      if (Array.isArray(t.subList)) {
+        for (const sub of t.subList) {
+          if (!sub?.id || !sub?.name) continue
+          const sid = Number(sub.id)
+          if (!Number.isFinite(sid) || sid <= 0 || seen.has(sid)) continue
+          seen.add(sid)
+          subList.push({
+            id: sid,
+            name: String(sub.name),
+            type: sub.type != null ? Number(sub.type) : undefined,
+          })
+        }
+      }
+      out.push({
+        id,
         name: String(t.name),
         type: t.type != null ? Number(t.type) : undefined,
-      }))
+        subList: subList.length ? subList : undefined,
+      })
+    }
+
+    // 主体：bookTypeList（儿童 / 人文 / 有声小说 / 财经 / ...）
+    if (Array.isArray(d.bookTypeList)) {
+      for (const t of d.bookTypeList) pushCategory(t)
+    }
+    // 标签：labelTypeList（男频 / 女频 / 历史 / 儿童 / 财经...）
+    if (Array.isArray(d.labelTypeList)) {
+      for (const t of d.labelTypeList) pushCategory(t)
+    }
+    // 专辑：ablumnTypeList（主播节目 → 情感/脱口秀/广播剧...）
+    if (Array.isArray(d.ablumnTypeList)) {
+      for (const t of d.ablumnTypeList) pushCategory(t)
+    }
+    // 热门频道：hotCategory 单对象
+    if (d.hotCategory) pushCategory(d.hotCategory)
+
+    return out
+  }
+
+  /**
+   * 分类下的书籍列表：调 `/ajax/getResourceList` 拉某个分类下的书籍（分页）。
+   *
+   * 接口参数（2026-08-27 抓包实测）：
+   * - entityId: 分类 id（如 80=人文, 1=有声小说）
+   * - entityType: 实体类型（分类 = 1）
+   * - pageNum / pageSize / dsize: 分页
+   * - showFilters: 是否返回筛选条件（1 = 返回）
+   *
+   * 接口返回（实测）：
+   * { status: 0, data: { bookCount, bookIds[], books[], filters[] }, msg: "" }
+   * - 书籍列表在 data.books（不是 data.list！）
+   * - 总数是 data.bookCount
+   * - books[i] 字段：id / name / author / announcer / cover / desc / recReason /
+   *   shortRecReason / score / state / hot / tags / entityType / rankingInfo 等
+   *   **没有 playCount**
+   */
+  async fetchCategoryBooks(categoryId: number, pageNum = 1, pageSize = 20): Promise<{
+    books: LrtsBook[]
+    total: number
+    hasMore: boolean
+  }> {
+    const params = new URLSearchParams({
+      entityId: String(categoryId),
+      entityType: '1', // 分类
+      pageNum: String(pageNum),
+      pageSize: String(pageSize),
+      dsize: String(pageSize),
+      showFilters: '1',
+    })
+    const url = `${LRTS_HOST}/ajax/getResourceList?${params.toString()}`
+    // 必须加 X-Requested-With，否则接口返回空数据
+    const json = await this.fetchText(url, {
+      'User-Agent': LRTS_USER_AGENT,
+      'X-Requested-With': 'XMLHttpRequest',
+      'Referer': `${LRTS_HOST}/category`,
+    })
+    let data: any
+    try {
+      data = JSON.parse(json)
+    }
+    catch (e: any) {
+      throw new Error(`LRTS getResourceList JSON 解析失败：${e?.message || '未知'}`)
+    }
+    if (data?.status && data.status !== 0) {
+      throw new Error(`LRTS getResourceList 失败：${data.msg || `status=${data.status}`}`)
+    }
+    // 真实结构：books 在顶层（不在 data 里），总数是顶层 bookCount
+    const list = data?.books || []
+    const total = Number(data?.bookCount) || list.length || 0
+    if (!Array.isArray(list)) return { books: [], total, hasMore: false }
+    const books: LrtsBook[] = []
+    for (const item of list) {
+      try {
+        books.push(boutiqueBookToLrtsBook(item))
+      }
+      catch {
+        // 缺 id 项跳过
+      }
+    }
+    const hasMore = pageNum * pageSize < total
+    return { books, total, hasMore }
   }
 
   async fetchRankList(rankId: number, rangeType = 1): Promise<LrtsBook[]> {
@@ -226,12 +474,72 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
     return bookList.map(rankBookToLrtsBook)
   }
 
-  async fetchPlayUrl(_episode: AudioEpisode): Promise<string> {
-    // TODO 调研：LRTS 单集 path 在 SSR 阶段为空，需二次 API（推测走 TME / 腾讯系 CDN）。
-    // 调研路径：(1) 抓 LRTS native APP 网络包；(2) curl m.lrts.me/book/<id> 后 Chrome DevTools
-    // 监听用户点击播放时的 XHR。
-    // 完成前 user 点单集会收到「LRTS 播放 URL 调研中」toast（见 EpisodeRow.vue）。
-    throw new Error('LRTS 播放 URL 调研中（详见 docs/LRTS-INTEGRATION-SPEC.md §1.3）')
+  async searchBooks(keyword: string, pageSize = 20): Promise<LrtsBook[]> {
+    const kw = keyword.trim()
+    if (!kw) return []
+    const url = `${LRTS_HOST}/ajax/search?keyWord=${encodeURIComponent(kw)}&pageSize=${pageSize}`
+    const json = await this.fetchText(url, lrtsHeaders())
+    let data: any
+    try {
+      data = JSON.parse(json)
+    }
+    catch (e: any) {
+      throw new Error(`LRTS 搜索 JSON 解析失败：${e?.message || '未知'}`)
+    }
+    // 搜索接口返回 bookResult / albumResult / announcerResult / folderResult
+    // 节目搜索只取 bookResult（有声书）
+    const bookList = data?.data?.bookResult?.list
+    if (!Array.isArray(bookList)) return []
+    return bookList.map(searchResultToLrtsBook)
+  }
+
+  /**
+   * LRTS 单集播放 URL：调 `/ajax/getListenPath` 拿签名 CDN 直链。
+   *
+   * 接口规律（2026-08-27 抓包实测）：
+   * - 入参：entityId=bookId, entityType=3（有声书）| 1（专辑）, opType=1,
+   *         sections=[<section>], type=0, id=<完整 sectionId>, section=<section>
+   * - 出参：{ data: { path: "https://vb.stream.tencentmusic.com/...m4a?uid=...&vkey=..." } }
+   *   - path 是带签名的时效性直链（含 vkey / ttl / fromTag / tid 鉴权参数），不能长期缓存
+   *   - 失败时 data 里带 code / msg，UI 层 toast 提示
+   *
+   * 注意：签名 URL 有时效（ttl 通常 10 天），每次进播放页应重新调本接口拿新鲜 URL，
+   *       不要持久化到 store（与 RSS 直链 audioUrl 可缓存不同）。
+   */
+  async fetchPlayUrl(episode: AudioEpisode): Promise<string> {
+    const bookId = bookIdFromId(episode.showId)
+    const section = episode.section
+    if (!section || section < 1) {
+      throw new Error(`LRTS episode 缺少 section 编号（id=${episode.id}），无法拼 getListenPath 参数`)
+    }
+    const entityType = episode.entityType ?? 3
+    const params = new URLSearchParams({
+      entityId: String(bookId),
+      entityType: String(entityType),
+      opType: '1',
+      sections: JSON.stringify([section]),
+      type: '0',
+      id: episode.id,
+      section: String(section),
+    })
+    const url = `${LRTS_HOST}/ajax/getListenPath?${params.toString()}`
+    const json = await this.fetchText(url, lrtsHeaders())
+    let data: any
+    try {
+      data = JSON.parse(json)
+    }
+    catch (e: any) {
+      throw new Error(`LRTS getListenPath JSON 解析失败：${e?.message || '未知'}`)
+    }
+    // 接口失败：data.code !== 0 时 data.msg 是错误原因
+    if (data?.code && data.code !== 0) {
+      throw new Error(`LRTS getListenPath 失败：${data.msg || `code=${data.code}`}`)
+    }
+    const path = data?.data?.path || data?.data?.url || data?.data?.audioUrl
+    if (!path || typeof path !== 'string') {
+      throw new Error(`LRTS getListenPath 返回缺少播放路径（data=${JSON.stringify(data?.data).slice(0, 200)}）`)
+    }
+    return path
   }
 }
 

@@ -36,7 +36,7 @@ import AudioHomeView from '../views/audio/AudioHome.vue'
 import AudioShowView from '../views/audio/AudioShow.vue'
 import AudioPlayerView from '../views/audio/AudioPlayer.vue'
 import AudioSearchView from '../views/audio/AudioSearch.vue'
-
+import AudioSubscribedView from '../views/audio/AudioSubscribed.vue'
 import LivePlayerView from '../views/live/LivePlayer.vue'
 import WatchRoomView from '../views/watch-room/WatchRoom.vue'
 import WeatherView from '../views/weather/Weather.vue'
@@ -84,9 +84,10 @@ const routes = [
   { path: '/live/player', name: 'LivePlayer', component: LivePlayerView, meta: { title: '直播播放' } },
   // 听音频模块
   { path: '/audio', name: 'Audio', component: AudioHomeView, meta: { keepAlive: true, title: '听' } },
+  { path: '/audio/search', name: 'AudioSearch', component: AudioSearchView, meta: { title: '音频搜索' } },
+  { path: '/audio/subscribed', name: 'AudioSubscribed', component: AudioSubscribedView, meta: { title: '已订阅' } },
   { path: '/audio/show', name: 'AudioShow', component: AudioShowView, meta: { title: '节目' } },
   { path: '/audio/player', name: 'AudioPlayer', component: AudioPlayerView, meta: { title: '播放' } },
-  { path: '/audio/search', name: 'AudioSearch', component: AudioSearchView, meta: { title: '搜索' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

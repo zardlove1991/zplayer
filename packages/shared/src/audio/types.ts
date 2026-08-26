@@ -70,16 +70,35 @@ export interface AudioEpisode {
   artwork?: string
   /** <podcast:chapters url>，P0 只解析字段不消费。LRTS 单集通常无。 */
   chaptersUrl?: string
+  /**
+   * LRTS menuList[].section（章节序号，从 1 开始）。
+   * 调 getListenPath 接口时拼进 sections=[<section>] 和 section=<section>。
+   * 其他 adapter 不填。
+   */
+  section?: number
+  /**
+   * LRTS 实体类型（getListenPath 的 entityType 参数）。
+   * 实测有声书 = 3、专辑 = 1。LRTS adapter 从 menuList 上下文推断，其他 adapter 不填。
+   */
+  entityType?: number
 }
 
 /**
   订阅按节目 id 拉取 episodes（IAudioAdapter.fetchShow / fetchEpisodes）。
   注：参数名仍叫 `feedUrl` 是历史兼容（早期 adapter 都是 RSS）。LRTS adapter 内部把 id 切出 bookId 路由。
 */
+/** 单集分页结果。 */
+export interface AudioEpisodePage {
+  episodes: AudioEpisode[]
+  total: number
+  hasMore: boolean
+}
+
 export interface IAudioAdapter {
   readonly sourceKind: AudioSourceKind
   fetchShow(feedUrl: string): Promise<AudioShow>
-  fetchEpisodes(feedUrl: string): Promise<AudioEpisode[]>
+  /** 拉单集列表。pageNum 从 1 开始；pageSize 默认 50。返回分页结果。 */
+  fetchEpisodes(feedUrl: string, pageNum?: number, pageSize?: number): Promise<AudioEpisodePage>
 }
 
 /**
@@ -93,8 +112,14 @@ export interface ILrtsAdapter {
   fetchCategories(): Promise<LrtsCategory[]>
   /** LRTS 排行榜详情。 */
   fetchRankList(rankId: number, rangeType?: number): Promise<LrtsBook[]>
-  /** 二次接口：拿单集播放 URL（m3u8 / mp3 / 签名 URL）。**调研中**：本期抛 Error。 */
-  fetchPlayUrl(episode: AudioEpisode): Promise<string>
+  /** 分类下的书籍列表（分页）。categoryId 来自 fetchCategories 的 id。 */
+  fetchCategoryBooks(categoryId: number, pageNum?: number, pageSize?: number): Promise<{
+    books: LrtsBook[]
+    total: number
+    hasMore: boolean
+  }>
+  /** LRTS 搜索（客户端 AJAX endpoint `/ajax/search`）。 */
+  searchBooks(keyword: string, pageSize?: number): Promise<LrtsBook[]>
 }
 
 /** Apple Podcasts 发现（只用来搜索节目）。不会产生订阅，订阅还是要走 RSS adapter。 */
@@ -126,9 +151,11 @@ export interface LrtsCategory {
   id: number
   name: string
   type?: number
+  /** 二级分类（可选）。 */
+  subList?: LrtsCategory[]
 }
 
-/** LRTS 单本书（来自 rankList / recommendList / search）。 */
+/** LRTS 单本书（来自 rankList.bookList / /boutique/list.list，schema 不同字段各取所需）。 */
 export interface LrtsBook {
   id: number
   name: string
@@ -158,6 +185,17 @@ export interface LrtsBook {
   score?: number
   commentCount?: number
   lastUpdateTime?: string
+  /** 短推荐语（getResourceList 返回）。 */
+  shortRecReason?: string
+  /** 状态（1=连载 / 2=完结）。 */
+  state?: number
+  /** 热度值（getResourceList 返回的 hot 字段）。 */
+  hot?: number
+  /**
+   * 运营给的推荐理由（仅 /boutique/list 数据带，bookDetail 不带）。
+   * UI 可用作卡片副标题。
+   */
+  recReason?: string
 }
 
 /** LRTS 首页分组（一个分类 + 该分类下的若干书）。 */

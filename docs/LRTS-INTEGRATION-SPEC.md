@@ -184,22 +184,48 @@ export class LrtsAudioAdapter extends AudioAdapterBase {
 
 ## 5. UI 改造（desktop-only）
 
-### 5.1 AudioHome.vue
+### 5.1 AudioHome.vue（2026-08-26 重构为 2 顶层 tab + 子 chips）
 
-顶部加 LRTS 首页 section：轮播 banner + 分类 tab + 推荐书列表（替代原 iTunes Search 入口）。
-iTunes Search 移到设置页「高级功能」隐藏入口。
-手动 RSS URL 输入保留在右上角（popover 模式不变）。
+**顶层 2 个 tab**：
+- **已订阅**（默认）：`audioSubscriptionStore.subscribedShows`，含 RSS + LRTS 全部已订阅节目，按 `addedAt desc` 排序
+- **懒人听书**：内嵌 3 个子 chips（精品 / 分类 / 榜单）
 
-### 5.2 新增 AudioSearch.vue
+**懒人听书 tab 内的子 chips**：
+- **精品**：调 `audio.loadHomeFeed()` → `/boutique/list` → `featuredBooks`（一次性返 ~20 本）
+- **分类**：调 `audio.loadCategories()` → `/category` 4 池合并去重 → `LrtsCategory[]`；点击分类标签或「去原站浏览」按钮 → `window.open('https://m.lrts.me/category')`。**本期不展示分类下的书列表**（LRTS SPA 走内部 XHR endpoint，SSR 不暴露；详见 §1.3 后续 TODO）
+- **榜单**：调 `audio.loadRankList(75, rangeType)` → `/rankList?id=75&rangeType=<1|2|3>` → `LrtsBook[]`（一次 100 本）；右上 chips 切换周榜 / 月榜 / 总榜
 
-`/audio/search?q=<keyword>` 路由。SSR fallback：输入完整 bookId 直跳 `/audio/show?id=lrts:<bookId>`。
-搜索结果页 TODO 占位（adapter 接口未接通前）。
+**为什么不实现「滚动加载更多」**：精品 + 榜单接口都是一次性返完所有数据，没有分页语义。视频模块的 `fillViewportIfShort` 不适用（数据有限：精品 ~20 本、榜单 100 本）。**真实分页要等 §1.3「SPA XHR 调研」**。
 
-### 5.3 AudioShow.vue
+**手动 RSS URL 输入**保留在右上角（popover 模式不变）。
+
+iTunes Search 移到 `AudioSearch.vue`（搜索结果页 TODO 占位）。
+
+
+### 5.2 AudioHome 搜索 tab（2026-08-26 重构）
+
+**入口**：AudioHome 顶层第 3 个 chip「搜索」。原 `/audio/search` 路由 + AudioSearch.vue 已删除，`/audio/search` 现在 redirect 到 `/audio?tab=search`。
+
+**功能**（对齐视频 Search.vue）：
+- 大搜索框 + 搜索按钮（参考视频 Search.vue 同款 round input + 蓝色 go 按钮）
+- 搜索历史（audio-search-history Pinia store，persist localStorage，MAX 10）
+- 本地订阅过滤：`useAudio().filterSubscribed(kw)` —— 按 title / author 子串匹配 store 里的节目，**不走网络**
+- iTunes Podcast 搜索：`useAudio().searchPodcasts(kw)` —— Apple 发现层（已存在）
+- 结果分两个 section：「你的订阅里」+「Apple Podcasts」
+
+**LRTS 搜索**：本期不做。LRTS `/search?keyword=` SSR data 为空（实测 2026-08-26），SPA XHR endpoint 未抓到。spec §1.3 留 TODO。
+
+**不做**：
+- ❌ 输入 bookId 直跳（旧 AudioSearch.vue 里的「输入 73463570 跳转」功能，2026-08-26 删除：用户认为 search 不应该去查找 bookId）
+- ❌ RSS feedUrl 输入（保留在 AudioHome header 顶部「添加 RSS」popover，不进搜索 tab）
+
+### 5.3 ~~新增 AudioSearch.vue~~（已删除 2026-08-26）
+
+### 5.4 AudioShow.vue
 
 `?id=<kind:sourceId>` 路由 query；按 `:` 前缀 kind 分发到对应 adapter。
 
-### 5.4 EpisodeRow.vue
+### 5.5 EpisodeRow.vue
 
 接收 `episode: AudioEpisode`，`episode.showId` 含义不变。播放按钮：
 - RSS/iTunes：现有逻辑（直接播）
@@ -218,9 +244,11 @@ iTunes Search 移到设置页「高级功能」隐藏入口。
 
 - [ ] desktop 启动 + 进入音频 tab，console 无 `PlatformHttp 未注入`
 - [ ] 聚合插件加载后看到「懒人听书」开启状态
-- [ ] AudioHome 顶部显示 LRTS 推荐（不空）+ 分类 tab
-- [ ] 点 LRTS 分类 → 显示该分类书列表
-- [ ] 点书 → AudioShow 页显示书详情 + 单集列表
+- [ ] AudioHome 默认进「已订阅」tab，空状态有 CTA
+- [ ] AudioHome 切到「懒人听书」tab，默认进「精品」chip，能看到 ~20 本推荐书
+- [ ] AudioHome「懒人听书」切到「分类」chip，能看到分类池标签 + 「去原站浏览」按钮
+- [ ] AudioHome「懒人听书」切到「榜单」chip，能看到 Top 100 + 周/月/总榜 chips
+- [ ] 点 LRTS 书 → AudioShow 页显示书详情 + 单集列表
 - [ ] 点单集 → toast「LRTS 播放 URL 调研中」（预期 placeholder）
 - [ ] RSS 老订阅：升级前添加的 RSS 节目升级后仍可见（迁移生效）
 - [ ] 手动添加 RSS feedUrl 仍可用
@@ -232,3 +260,22 @@ iTunes Search 移到设置页「高级功能」隐藏入口。
 - ❌ LRTS 搜索结果（依赖未知 AJAX endpoint）
 - ❌ mobile 端 audio 模块（CLAUDE.md P0 不在范围）
 - ❌ LRTS 离线下载完整流程（audio-download.ts 现状是 P0 占位；LRTS 走下载目录按 id 分路径即可，下载实现留给 P1）
+- ❌ **LRTS 分类下书列表 + 分页加载**（LRTS mobile SPA 走内部 XHR endpoint，SSR HTML 不暴露；需真机抓 SPA 网络请求调研；本期分类 tab 只展示分类池 + 外链兜底）
+
+
+
+
+
+## 9. 已知 SSR payload vs spec §1.1 字段不一致（2026-08-26 实测修正）
+
+实施期间抓 m.lrts.me 真实 SSR HTML 发现 spec §1.1 描述的几个字段实际并不存在或名字不同，影响 adapter 行为：
+
+| 路由 | spec §1.1 写的字段 | 实测 SSR 字段 | 修复方式 |
+|---|---|---|---|
+| `/boutique/list` | `bannerList + bookList + recommendList` | `ids: string[]` + `list: BookItem[]`（每项 `announcer/author/cover/desc/id/name/playCount/recReason/tags/typeName`，**没有** sections/length/feeType） | adapter `fetchHomeFeed()` 改读 `d.list`，`boutiqueBookToLrtsBook()` 新映射函数把 `playCount → plays` |
+| `/category` | `tabList` | `ablumnTypeList + hotCategory + bookTypeList + otherList`（4 个池，每池内是分类项；`bookTypeList[].subList[]` 是子分类） | adapter `fetchCategories()` 合并 4 池 + 跨池去重 |
+| `/`（首页） | — | `bannerList + tagAction + blockList[]`（每个 block 是 `endTime + isSdk + list: BookItem[]`） | 本期不消费，留作后续扩展 |
+| `/book/<id>` | `bookDetail + menuList + recommendList + relateGroup` | 实测一致 | 不变 |
+| `/search?keyword=...` | SSR 不返回搜索结果 | SSR 返回 200 页面但 `data[0] = {}`（空） | spec §1.3 留 TODO；audio 搜索 tab 走 iTunes + 本地过滤，不做 LRTS 搜索 |
+
+详见 `packages/shared/src/audio/adapters/lrts.ts` 头部注释 + `packages/shared/src/audio/composables/useAudio.ts::filterSubscribed()`。
