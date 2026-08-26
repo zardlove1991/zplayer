@@ -2,9 +2,9 @@
 
 **日期**：2026-08-26
 **状态**：spec（已设计 → 待用户 review → 出实施 plan）
-**目标 URL**：`https://<username>.github.io/zplayer/`（用户需填入 GitHub 用户名）
+**目标 URL**：`https://zplayer-release.pages.dev`（Cloudflare Pages，自动从 GitHub 私有仓库 main 分支构建）
 
-> **范围限定**：本 spec 只覆盖 **MVP 推广页**（5 个 section + 中英双语 + GitHub Pages 部署），不涉及真实截图替换、英文文案校对、自定义域名等后续工作。
+> **范围限定**：本 spec 只覆盖 **MVP 推广页**（5 个 section + 中英双语 + Cloudflare Pages 部署），不涉及真实截图替换、英文文案校对、自定义域名等后续工作。
 
 ---
 
@@ -29,7 +29,7 @@
 
 1. 在 zplayer monorepo 根下新增 `apps/landing` 包（Astro 静态站点），5 个 section + 中英双语
 2. 接入 `turbo.json` 流水线，与现有 mobile/desktop 构建并行
-3. 通过 GitHub Actions 自动构建并部署到 GitHub Pages（`username.github.io/zplayer/`）
+3. 通过 Cloudflare Pages 自动从 GitHub 私有仓库 main 分支构建并部署到 `zplayer-release.pages.dev`
 4. 验证 MVP 可访问，作为可扩展基础
 
 ### 2.2 在范围内
@@ -37,8 +37,7 @@
 - 新建 `apps/landing` 包：Astro 4.x + 静态构建 + i18n（zh/en）
 - 5 个 section：Hero / Features / Platforms / Screenshots / Footer
 - 中英双语（中文默认无前缀，英文 `/en/` 子路径）
-- GitHub Actions workflow：push main 触发 → build → 推 `gh-pages` 分支
-- GitHub Pages 仓库设置：Source = gh-pages 分支 / / (root)
+- Cloudflare Pages 部署：通过 GitHub 集成，监听 `zardlove1991/zplayer` main 分支，自动 build + 部署
 - 占位资源：截图用 SVG 占位框；icon 用内联 SVG；字体走 `@fontsource/inter` 离线打包
 
 ### 2.3 不在范围内（留后续工作）
@@ -58,6 +57,8 @@
 - **现有 apps**：`apps/mobile`（uni-app + Vue 3）、`apps/desktop`（Electron + Vue 3）
 - **现有 packages**：`packages/shared`（业务层）、`packages/m3u8-strip`（m3u8 算法）
 - **CI/CD**：项目目前没有 GitHub Actions workflow（`.github/workflows/` 目录不存在或为空）
+- **仓库可见性**：私有仓库
+- **部署平台**：Cloudflare Pages（已存在 `zplayer-release` 项目，通过 GitHub 集成自动部署）
 
 ### 3.2 Turborepo 现状
 
@@ -65,7 +66,7 @@
 
 ### 3.3 GitHub 用户名
 
-`<username>` 为占位符——**用户在 spec review 时填入实际 GitHub 用户名**。
+`zardlove1991` 为占位符——**用户在 spec review 时填入实际 GitHub 用户名**。
 
 ## 4. 设计方案
 
@@ -100,8 +101,6 @@ zplayer/
 │       └── public/
 │           ├── favicon.svg
 │           └── og-image.svg              # 社交分享卡（1280x640）
-├── .github/workflows/
-│   └── deploy-landing.yml        # 🆕 GitHub Actions 自动部署
 └── turbo.json                    # 🆕 新增 build:landing 任务
 ```
 
@@ -229,69 +228,36 @@ export default {
 - **少量 JS**：动效用原生 IntersectionObserver + CSS animation class toggle
 - **Icon**：内联 SVG（按需写，不引图标库）
 
-### 4.6 部署链路
+### 4.6 部署链路（Cloudflare Pages Git 集成）
 
-#### GitHub Actions workflow
+**部署平台**：Cloudflare Pages，项目名 `zplayer-release`（已存在）。
 
-`.github/workflows/deploy-landing.yml`：
+**Git 集成工作原理**：
 
-```yaml
-name: Deploy Landing
+- Cloudflare Pages 在 Cloudflare Dashboard 里连接 GitHub 仓库 `zardlove1991/zplayer`
+- 监听 `main` 分支 push
+- Cloudflare 在自己的 CI runner 跑 build（**不需要 GitHub Actions**）
+- 自动部署到 `https://zplayer-release.pages.dev`
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/landing/**'
-      - 'apps/landing/package.json'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/deploy-landing.yml'
-  workflow_dispatch:
+#### Cloudflare Pages 配置（人工一次，在 Dashboard）
 
-concurrency:
-  group: deploy-landing
-  cancel-in-progress: true
+进入 Cloudflare Dashboard → Pages → `zplayer-release` → Settings → Builds：
 
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write  # peaceiris/actions-gh-pages 推送 gh-pages 分支需要
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'pnpm'
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      - name: Build
-        working-directory: apps/landing
-        run: pnpm build
-
-      - name: Deploy
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./apps/landing/dist
-          keep_files: false
-          force_orphan: true
+```
+Build command:          cd ../ && pnpm install --frozen-lockfile && cd apps/landing && pnpm build
+Root directory:         apps/landing
+Build output directory: dist
 ```
 
-#### GitHub Pages 仓库设置（人工一次）
+> ⚠️ **monorepo 关键**：Cloudflare Git 集成默认只在 `Root directory` 跑命令，**不**自动 `pnpm install` 上层依赖。我们的 `@zplayer/landing` 虽然不依赖 `@zplayer/shared`，但需要 pnpm 装好根工作区，所以 build command 第一步是回到上一层 `pnpm install`。
 
-Settings → Pages → Source: `Deploy from a branch` → Branch: `gh-pages` → `/ (root)`。**Custom domain 暂时留空**。
+#### 触发条件（Cloudflare 侧配置）
 
-#### Astro 配置（base path）
+- Build watch path: `apps/landing/**`（**只** landing 变更触发构建，避免 mobile/desktop commit 浪费 build 配额）
+- Environment: Production（默认）
+- Branch: `main`
+
+#### Astro 配置（base path = 根域名）
 
 `apps/landing/astro.config.mjs`：
 
@@ -299,11 +265,11 @@ Settings → Pages → Source: `Deploy from a branch` → Branch: `gh-pages` →
 import { defineConfig } from 'astro/config';
 
 export default defineConfig({
-  site: 'https://<username>.github.io',
-  base: '/zplayer/',  // GitHub Pages 子路径
+  site: 'https://zplayer-release.pages.dev',
+  base: '/',  // Cloudflare Pages 是项目根域名，不是子路径
   output: 'static',
   build: {
-    assets: '_assets',  // 避开 GitHub Pages 忽略下划线开头文件的默认行为
+    assets: '_assets',  // 避开部分静态托管忽略下划线开头文件的默认行为
   },
   i18n: {
     defaultLocale: 'zh',
@@ -313,7 +279,7 @@ export default defineConfig({
 });
 ```
 
-> `<username>` 在用户 review 时替换为实际 GitHub 用户名。
+> **base path 关键改动**：原 spec 是 `/zplayer/`（GitHub Pages 子路径）。切到 Cloudflare Pages 后，部署到根域名 `https://zplayer-release.pages.dev`，所以 `base: '/'`。
 
 ## 5. Turborepo 集成
 
@@ -358,11 +324,11 @@ export default defineConfig({
 
 | # | 项 | 验证方式 |
 |---|----|---------|
-| 7 | push 到 main 后 GitHub Actions 触发 `Deploy Landing` workflow | GitHub Actions 列表 |
-| 8 | workflow 全绿，`peaceiris/actions-gh-pages` 推 `gh-pages` 分支成功 | Actions logs |
-| 9 | `https://<username>.github.io/zplayer/` 访问到中文页 | 浏览器 |
-| 10 | `https://<username>.github.io/zplayer/en/` 访问到英文页 | 浏览器 |
-| 11 | GitHub Pages 仓库设置：Source = gh-pages 分支 / / (root) | Settings → Pages |
+| 7 | push 到 main 后 Cloudflare Dashboard → `zplayer-release` Builds 列表出现新 build | Cloudflare Dashboard |
+| 8 | build 全绿，状态 `Success` | Cloudflare Dashboard |
+| 9 | `https://zplayer-release.pages.dev` 访问到中文页 | 浏览器 |
+| 10 | `https://zplayer-release.pages.dev/en/` 访问到英文页 | 浏览器 |
+| 11 | Cloudflare Pages Git Integration 已连接 `zardlove1991/zplayer` 仓库 | Cloudflare Dashboard → Settings |
 
 ### 6.3 后续可替换（**非本次 DoD**）
 
@@ -373,7 +339,7 @@ export default defineConfig({
 
 ### 6.4 失败回退
 
-- Actions 失败：去 gh-pages 分支历史 revert；或 `workflow_dispatch` 不重跑，直接手动处理
+- Cloudflare build 失败：Dashboard → Deployments → 选中失败 build → "Retry deployment"，或 rollback 到上一个成功 build
 - base path 写错：`apps/landing/astro.config.mjs` 改 `base` 字段重推
 - i18n 路由坏了：保留 `src/pages/index.astro`（中文），加 `src/pages/en/index.astro`（英文），避开 i18n 配置 fallback 到纯文件路由
 
@@ -394,9 +360,9 @@ export default defineConfig({
 
 | 风险 | 缓解 |
 |------|------|
-| GitHub Pages 路径与 `<username>` 占位符不一致 | spec review 时必须确认用户名；Astro `site` 字段同步替换 |
-| `peaceiris/actions-gh-pages@v4` 在 monorepo 子目录场景的 base path 处理 | 显式配置 `destination_dir` 或保持 `force_orphan: true`；先在临时仓库验证 |
-| mobile/desktop 已经引入了大量依赖（uni-app / Naive UI / Tailwind），landing 包可能误引 | landing `package.json` **只**声明 `@zplayer/landing` 自身依赖（astro/@fontsource/inter），不引任何项目依赖 |
+| Cloudflare Pages Git Integration 在 monorepo 子目录场景的 `pnpm install` 路径 | build command 第一步显式 `cd ../ && pnpm install --frozen-lockfile` 回根 |
+| Cloudflare build runner 找不到 pnpm 工作区链接 | root dir 设 `apps/landing`，但 build command 用 `cd ../` 回到 pnpm workspace 根 |
+| `assets: '_assets'` 配置在 Cloudflare Pages 下的行为 | 测试部署后看 `_assets` 目录是否正常引用；若有问题改回默认（不冲突的话） |
 | pnpm-lock.yaml 冲突（landing 新增会让 lock 文件变更大） | 在 PR 中单独提交 lock 文件变更，避免跟其他 PR 冲突 |
 | i18n 路由 + Astro 静态资源 base path 互动陷阱 | 验证清单第 6.2 项第 9/10 项重点检查 |
 
@@ -407,11 +373,10 @@ export default defineConfig({
 1. **包骨架**：`apps/landing/` 目录 + `package.json` + `astro.config.mjs` + `tsconfig.json` + `BaseLayout.astro`，跑通 `pnpm dev:landing` 看到空页
 2. **Section 实现**：5 个组件 + i18n 文件 + 全局样式，本地验证 6.1 的 1-6 项
 3. **Turbo 集成**：根 `package.json` + `turbo.json` 改 `build:landing`，`pnpm build:landing` 跑通
-4. **部署**：workflow 文件 + GitHub Pages 仓库设置（人工一次），验证 6.2 的 7-11 项
+4. **部署配置**：人工在 Cloudflare Dashboard 配置 `zplayer-release` 项目的 Git Integration，验证 6.2 的 7-11 项
 
 ---
 
 **待用户确认**：
-- GitHub 用户名 `<username>` 的实际值
 - 5 个 section 是否覆盖了想展示的内容
 - Hero 文案「跨端媒体工作台 / 统一驱动移动端和桌面端」是否需要调整

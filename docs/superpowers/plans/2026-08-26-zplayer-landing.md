@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 在 zplayer monorepo 新增 `apps/landing` 包（Astro 静态站点），5 个 section 中英双语，通过 GitHub Actions 自动部署到 GitHub Pages。
+**Goal:** 在 zplayer monorepo 新增 `apps/landing` 包（Astro 静态站点），5 个 section 中英双语，通过 Cloudflare Pages Git Integration 自动部署到 `zplayer-release.pages.dev`。
 
-**Architecture:** 单包静态构建（Astro 4.x + 原生 CSS），不引入任何项目共享依赖（landing 不引 `@zplayer/shared`）；base path `/zplayer/` + peaceiris/actions-gh-pages 推 gh-pages 分支。
+**Architecture:** 单包静态构建（Astro 4.x + 原生 CSS），不引入任何项目共享依赖（landing 不引 `@zplayer/shared`）；base path `/`（Cloudflare Pages 根域名部署）+ Cloudflare Dashboard Git Integration 自动 build + deploy。
 
-**Tech Stack:** Astro 4.x, @astrojs/check（typescript 校验）, @fontsource/inter（字体）, peaceiris/actions-gh-pages@v4（部署）
+**Tech Stack:** Astro 4.x, @astrojs/check（typescript 校验）, @fontsource/inter（字体）, Cloudflare Pages（部署）
 
 **Spec:** [`docs/superpowers/specs/2026-08-26-zplayer-landing-design.md`](../specs/2026-08-26-zplayer-landing-design.md)
 
@@ -56,7 +56,7 @@ zplayer/
 - 阶段 1（Task 1-2）：包骨架 + 基础样式
 - 阶段 2（Task 3-9）：i18n + 5 个 section + 路由
 - 阶段 3（Task 10）：Turbo 集成
-- 阶段 4（Task 11-12）：GitHub Actions + README
+- 阶段 4（Task 11-12）：Cloudflare Pages 部署文档 + README
 
 ---
 
@@ -99,15 +99,15 @@ zplayer/
 
 - [ ] **Step 2: 创建 `apps/landing/astro.config.mjs`**
 
-> ⚠️ **重要**：把 `<username>` 占位符替换为实际 GitHub 用户名。在 Task 12 之前务必从用户获取。
+> ⚠️ **重要**：把 `zardlove1991` 占位符替换为实际 GitHub 用户名。在 Task 12 之前务必从用户获取。
 
 ```js
 // @ts-check
 import { defineConfig } from 'astro/config';
 
 export default defineConfig({
-  site: 'https://<username>.github.io',
-  base: '/zplayer/',
+  site: 'https://zplayer-release.pages.dev',
+  base: '/',  // Cloudflare Pages 是项目根域名，不是子路径
   output: 'static',
   build: {
     assets: '_assets',
@@ -202,9 +202,9 @@ pnpm install
 pnpm --filter @zplayer/landing dev
 ```
 
-Expected: dev server 起在 `http://localhost:4321/zplayer/`，浏览器看到 "ZPlayer / 跨端媒体工作台"。
+Expected: dev server 起在 `http://localhost:4321/`，浏览器看到 "ZPlayer / 跨端媒体工作台"。
 
-> ⚠️ Astro 在 `base: '/zplayer/'` 配置下 dev server 也会带上 base path，所以访问 `http://localhost:4321/zplayer/`，不是 `http://localhost:4321/`。
+> ⚠️ Astro 在 `base: '/'` 配置下 dev server 访问根路径 `http://localhost:4321/`，不是子路径。
 
 - [ ] **Step 9: 验证 build 命令可跑**
 
@@ -421,7 +421,7 @@ pnpm --filter @zplayer/landing dev
 ```
 
 Expected:
-- `http://localhost:4321/zplayer/` 看到 h1 + 段落
+- `http://localhost:4321/` 看到 h1 + 段落
 - 暗色模式（系统切深色）背景变深灰
 - 滚动到段落时 fade-up 入场
 
@@ -682,7 +682,7 @@ interface Props {
 }
 
 const { content, lang } = Astro.props;
-const githubUrl = 'https://github.com/<username>/zplayer';
+const githubUrl = 'https://github.com/zardlove1991/zplayer';
 const releasesUrl = `${githubUrl}/releases`;
 ---
 
@@ -939,7 +939,7 @@ interface Props {
 }
 
 const { content } = Astro.props;
-const releasesUrl = 'https://github.com/<username>/zplayer/releases';
+const releasesUrl = 'https://github.com/zardlove1991/zplayer/releases';
 
 const statusColorMap = {
   beta: { bg: '#fef3c7', color: '#92400e' },
@@ -1188,7 +1188,7 @@ interface Props {
 }
 
 const { content } = Astro.props;
-const githubUrl = 'https://github.com/<username>/zplayer';
+const githubUrl = 'https://github.com/zardlove1991/zplayer';
 ---
 
 <footer class="footer">
@@ -1348,8 +1348,8 @@ pnpm --filter @zplayer/landing dev
 ```
 
 Expected:
-- `http://localhost:4321/zplayer/` 中文默认页（5 个 section 全部渲染）
-- `http://localhost:4321/zplayer/en/` 英文版（5 个 section 全部渲染英文）
+- `http://localhost:4321/` 中文默认页（5 个 section 全部渲染）
+- `http://localhost:4321/en/` 英文版（5 个 section 全部渲染英文）
 - 检查浏览器 Console 无报错
 
 - [ ] **Step 4: 验证构建产物**
@@ -1444,11 +1444,13 @@ git commit -m "feat(landing): 接入 turborepo,新增 build:landing 任务"
 
 ---
 
-## Task 11: GitHub Actions workflow
+## Task 11: OG 图片 + Cloudflare Pages 部署文档
 
 **Files:**
-- Create: `.github/workflows/deploy-landing.yml`
 - Create: `apps/landing/public/og-image.svg`
+- Create: `apps/landing/DEPLOY.md`（Cloudflare Pages 配置指引）
+
+> **架构决定**：本项目**不创建** `.github/workflows/deploy-landing.yml`。Cloudflare Pages 通过 Git Integration 在 CF 自己的 runner 上 build + deploy，**不需要** GitHub Actions。少一个外部依赖，部署链路更短。
 
 - [ ] **Step 1: 创建 `apps/landing/public/og-image.svg`**
 
@@ -1473,99 +1475,74 @@ git commit -m "feat(landing): 接入 turborepo,新增 build:landing 任务"
 </svg>
 ```
 
-- [ ] **Step 2: 创建 `.github/workflows/deploy-landing.yml`**
+- [ ] **Step 2: 创建 `apps/landing/DEPLOY.md`**（Cloudflare Pages 一次性配置指引）
 
-```yaml
-name: Deploy Landing
+```markdown
+# Cloudflare Pages 部署
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/landing/**'
-      - 'apps/landing/package.json'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/deploy-landing.yml'
-  workflow_dispatch:
+项目已存在 `zplayer-release` Pages 项目，通过 Cloudflare Dashboard 一次性配置 Git Integration 后自动部署。
 
-concurrency:
-  group: deploy-landing
-  cancel-in-progress: true
+## 一次性配置（人工）
 
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
+1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/)
+2. 进入 **Workers & Pages** → 选中 **`zplayer-release`**
+3. **Settings** → **Builds** 配置：
+   - **Root directory**: `apps/landing`
+   - **Build command**: `cd ../ && pnpm install --frozen-lockfile && cd apps/landing && pnpm build`
+   - **Build output directory**: `dist`
+   - **Root directory (in Build command)**: 默认在 `apps/landing`（受 Root directory 影响）
+4. **Settings** → **Build watch paths**：添加 `apps/landing/**`（只 landing 改动触发构建）
+5. **Deployments** 页面可以手动触发部署 / rollback
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+## 触发流程
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
+push `main` 分支 → Cloudflare 检测 `apps/landing/**` 变更 → 自动 build → 部署到 `https://zplayer-release.pages.dev`
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'pnpm'
+## 验证
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+部署成功后访问：
+- 中文：`https://zplayer-release.pages.dev`
+- 英文：`https://zplayer-release.pages.dev/en/`
 
-      - name: Build landing
-        working-directory: apps/landing
-        run: pnpm build
+## 失败回退
 
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./apps/landing/dist
-          keep_files: false
-          force_orphan: true
+- Dashboard → Deployments → 选中失败 build → **Retry deployment**
+- 或 **Rollback to deployment** 回到上一个成功版本
+
+## 自定义域名（后续）
+
+Settings → Custom domains → 添加 `zplayer.dev`（用户后续走 DNS 配置）
 ```
 
-- [ ] **Step 3: 验证 workflow 文件语法**
+- [ ] **Step 3: 验证 og-image.svg 文件语法**
 
 ```bash
-# 用 Python 简单解析 YAML 验证语法
-python3 -c "import yaml; yaml.safe_load(open('.github/workflows/deploy-landing.yml'))" && echo "YAML OK"
+# 简单验证 SVG 格式
+python3 -c "import xml.etree.ElementTree as ET; ET.parse('apps/landing/public/og-image.svg'); print('SVG OK')"
 ```
 
-Expected: `YAML OK`
+Expected: `SVG OK`
 
 - [ ] **Step 4: 提交**
 
 ```bash
-git add .github/workflows/deploy-landing.yml apps/landing/public/og-image.svg
-git commit -m "feat(landing): 新增 GitHub Actions 自动部署 workflow"
+git add apps/landing/public/og-image.svg apps/landing/DEPLOY.md
+git commit -m "feat(landing): 新增 OG 图片 + Cloudflare Pages 部署文档"
 ```
 
-> ⚠️ **部署触发**：这个 commit 推上 main 后 Actions 会自动跑。但**先确认 `<username>` 占位符已替换**！否则会推一个错的 GitHub 链接。
+> ⚠️ **部署触发**：本 task 不创建 GitHub Actions。push main 后 Cloudflare Pages 自动 build（前提是用户已经在 Dashboard 配置好 Git Integration）。第一次需要用户在 Dashboard 一次性配置。
 
 ---
 
-## Task 12: README + 占位符替换 + 文档
+## Task 12: README + 根 README 推广链接
 
 **Files:**
 - Create: `apps/landing/README.md`
 - Modify: 根 `README.md`（加推广链接）
-- **修改所有 `<username>` 占位符为实际 GitHub 用户名**（共 4 个文件：astro.config.mjs, Hero.astro, Platforms.astro, Footer.astro）
 
-- [ ] **Step 1: 询问用户 GitHub 用户名**
+> GitHub 用户名已知 (`zardlove1991`)，无需"询问用户"步骤。所有占位符已在 plan 文档生成时替换，task 实施时直接用。
 
-> ⚠️ 在执行以下步骤前必须从用户获取 GitHub 用户名 `<username>` 的实际值。
-
-**询问话术**：
-
-> "请提供你的 GitHub 用户名（实际值，会替换 4 个文件里的 `<username>` 占位符）"
-
-- [ ] **Step 2: 创建 `apps/landing/README.md`**
+- [ ] **Step 1: 创建 `apps/landing/README.md`**
 
 ```markdown
 # @zplayer/landing
@@ -1578,7 +1555,7 @@ ZPlayer 推广页面（Astro 静态站点）。
 pnpm dev:landing
 ```
 
-访问 `http://localhost:4321/zplayer/`（注意 base path）。
+访问 `http://localhost:4321/`（Cloudflare Pages 部署到根域名，base = '/'）。
 
 ## 构建
 
@@ -1586,15 +1563,17 @@ pnpm dev:landing
 pnpm build:landing
 ```
 
-产物在 `dist/`。
+产物在 `apps/landing/dist/`。
 
 ## 部署
 
-push 到 `main` 后 GitHub Actions 自动构建并推送到 `gh-pages` 分支。
+push 到 `main` 后 Cloudflare Pages 自动构建并部署（Git Integration 已配置）。
 
 访问：
-- 中文：`https://<username>.github.io/zplayer/`
-- 英文：`https://<username>.github.io/zplayer/en/`
+- 中文：`https://zplayer-release.pages.dev`
+- 英文：`https://zplayer-release.pages.dev/en/`
+
+详细配置见 [DEPLOY.md](./DEPLOY.md)。
 
 ## 目录
 
@@ -1603,58 +1582,46 @@ push 到 `main` 后 GitHub Actions 自动构建并推送到 `gh-pages` 分支。
 - `src/i18n/` — 中英双语文案
 - `src/styles/` — 全局 CSS 变量
 - `src/layouts/` — BaseLayout
+- `DEPLOY.md` — Cloudflare Pages 配置指引
 
 ## 后续工作
 
 - 替换截图占位为真实截图（存到 `src/assets/screenshots/`，在 `Screenshots.astro` 里替换数组）
 - 英文文案校对（`src/i18n/en.ts`）
 - Hero 文案调优（`src/i18n/zh.ts` / `src/i18n/en.ts`）
-- 自定义域名（CNAME + DNS）
+- 自定义域名（Cloudflare Dashboard → Custom domains）
+```
 ```
 
-- [ ] **Step 3: 替换 4 个文件的 `<username>` 占位符**
+- [ ] **Step 2: 在根 `README.md` 加推广链接**
 
-```bash
-cd apps/landing
-
-# 替换 4 个文件
-sed -i '' 's|<username>|<实际用户名>|g' astro.config.mjs src/components/Hero.astro src/components/Platforms.astro src/components/Footer.astro
-
-# 验证替换
-grep -n "<username>" astro.config.mjs src/components/Hero.astro src/components/Platforms.astro src/components/Footer.astro || echo "无残留占位符"
-```
-
-Expected: `无残留占位符`（grep 找不到任何 `<username>`）。
-
-- [ ] **Step 4: 在根 `README.md` 加推广链接**
-
-在 `README.md` 顶部加一行：
+在 `README.md` 顶部（在 `# ZPlayer` 之后）加一行：
 
 ```markdown
-> 📢 **推广页面**：[zplayer.dev](https://<username>.github.io/zplayer/) — 产品介绍 + 下载入口
+> 📢 **推广页面**：[zplayer-release.pages.dev](https://zplayer-release.pages.dev) — 产品介绍 + 下载入口
 ```
 
-- [ ] **Step 5: 验证 build 仍然通过**
+- [ ] **Step 3: 验证 build 仍然通过**
 
 ```bash
 pnpm --filter @zplayer/landing build
 ```
 
-Expected: 构建成功，HTML 里的链接替换为真实 GitHub URL。
+Expected: 构建成功，HTML 里的链接正确指向 `zplayer-release.pages.dev` 和 `github.com/zardlove1991/zplayer`。
 
-- [ ] **Step 6: 验证生成的 HTML**
+- [ ] **Step 4: 验证生成的 HTML 链接**
 
 ```bash
-grep -h "github.com" apps/landing/dist/index.html | head -3
+grep -h "zplayer-release\|github.com" apps/landing/dist/index.html | head -5
 ```
 
-Expected: 输出 `https://<actual-username>/zplayer` 形式的链接。
+Expected: 看到 `https://zplayer-release.pages.dev` 和 `https://github.com/zardlove1991/zplayer` 链接。
 
-- [ ] **Step 7: 提交**
+- [ ] **Step 5: 提交**
 
 ```bash
-git add apps/landing/README.md README.md apps/landing/
-git commit -m "docs(landing): 新增 landing README + 替换 GitHub 用户名占位符"
+git add apps/landing/README.md README.md
+git commit -m "docs(landing): 新增 landing README + 根 README 推广链接"
 ```
 
 ---
@@ -1663,14 +1630,15 @@ git commit -m "docs(landing): 新增 landing README + 替换 GitHub 用户名占
 
 - [ ] 所有 12 个 Task 完成
 - [ ] 验证 `pnpm build:landing` 通过
-- [ ] 验证 `http://localhost:4321/zplayer/` + `/en/` 双语渲染
-- [ ] push main → GitHub Actions 自动部署
-- [ ] 验证 `https://<username>.github.io/zplayer/` 可访问
+- [ ] 验证 `http://localhost:4321/` + `/en/` 双语渲染
+- [ ] 用户在 Cloudflare Dashboard 一次性配置 `zplayer-release` Git Integration
+- [ ] push main → Cloudflare 自动部署
+- [ ] 验证 `https://zplayer-release.pages.dev` + `/en/` 可访问
 
 ## 后续工作（**非本次**）
 
 - 真实截图替换（用户后续补充）
 - 英文文案校对（用户后续润色）
-- 自定义域名（CNAME + DNS）
+- Cloudflare Pages 自定义域名（CNAME + DNS）
 - SEO 优化（sitemap / robots.txt）
 - Analytics 接入
