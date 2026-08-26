@@ -56,3 +56,22 @@ ADR 存放于 `docs/adr/`，记录「为什么不这么做」的 load-bearing �
 - **移除 softLimit 概念链**：UI 取消「调整上限」后，store 的 `softLimitBytes / autoSoftLimit / effectiveSoftLimit / setSoftLimit / showLimitWarning` 全是死代码，整链删除。磁盘约束只留「磁盘总量（配额分母）+ `diskCriticalBytes`（200MB 硬阈值）」。
 - **访问路径统一**：页面经 `useVideoCache`（entries + 操作）+ `useCacheQuota`（配额 + 刷新）访问缓存，不直接 `useVideoCacheStore`（mock 测试夹具例外，临时）。
 - **未彻底项**：`store.refreshDiskInfo` 保留为 `readDiskInfo` 的 thin wrapper（store 仍是触发点，但 IO 逻辑在 utils）——彻底把触发移到 composable 收益边际，未做。
+
+## 7. 音频源词汇（2026-08-26 LRTS 改造引入）
+
+- **AudioSource** = 任何可被订阅的音频节目集合。**避**：AudioFeed / AudioChannel。
+- **AudioSourceKind** = 音频源的类型枚举。`rss`（手写 RSS feed）/`itunes`（Apple Podcasts 发现层，不持久化订阅）/`lrts`（懒人听书 API，封闭）。
+- **AudioShow** = 节目（podcast show / audiobook series）。id 在全局跨 sourceKind 唯一。
+- **AudioEpisode** = 单集。showId 引用 AudioShow.id（非 feedUrl）。
+- **AudioSource.id 模型** = `kind:sourceId` 字符串。`rss:<feedUrl>` / `lrts:<bookId>` / `itunes:<collectionId>`。store 去重键 = id（不是 feedUrl）。**避**：把 feedUrl 当 store key（LRTS 没有 feedUrl）。
+- **adapter 形态** = 两种合法形态：
+  - **hardcoded adapter** = shared 仓写死的 TS adapter 类（`RssAdapter` / `ITunesDiscoveryAdapter` / `LrtsAdapter`）。`HttpClient` 注入走 transport seam。
+  - **MusicFree 插件 adapter** = plugin 仓携带的 JS 代码字符串，App 端沙箱执行（audio 模块当前未启用此模式，仅 music 用）。
+- **audioBuiltins** = 内置硬编码 adapter 的启用开关数组。plugin 在 `sources.audioBuiltins` 里推 `{ key: 'lrts' }`，App 端 `enableBuiltinKey` 注册到 audio factory。**复用 musicBuiltins 模式**。**避**：把 audioBuiltins 直接写死在 shared 仓（plugin 才是开关来源）。
+- **feedUrl 字段** = 可选。RSS/iTunes 节目有，LRTS 没有（LRTS 走 adapter 内部路由拿单集）。`AudioShow.feedUrl` 类型从必填改为可选。
+- **LRTS 原站体验** = AudioHome 顶部塞 LRTS 首页（轮播+分类tab+编辑推荐），搜索走 `/audio/search` 独立页。**避**：把 LRTS 当 iTunes Search 那种"轻量发现层"（LRTS 是主入口，不是补充）。
+
+## 8. ADR 索引
+
+- `docs/adr/0001-audio-source-unified-id.md` — 音频源统一 id 模型（kind:sourceId），全量升级路径。
+- `docs/adr/0002-audio-builtin-adapter-pattern.md` — 硬编码 adapter + plugin 推 key，复用 musicBuiltins 模式。

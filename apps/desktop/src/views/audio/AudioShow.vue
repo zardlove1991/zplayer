@@ -23,23 +23,23 @@ const audio = useAudio()
 const subStore = useAudioSubscriptionStore()
 const player = useAudioPlayer()
 
-const feedUrl = computed(() => String(route.query.feed || ''))
-const show = computed(() => subStore.getShow(feedUrl.value))
+const showId = computed(() => String(route.query.id || ''))
+const show = computed(() => subStore.getShow(showId.value))
 const episodes = ref<AudioEpisode[]>([])
 const loadingEpisodes = ref(false)
 const errorMsg = ref<string | null>(null)
 
 async function loadAll() {
-  if (!feedUrl.value) return
+  if (!showId.value) return
   loadingEpisodes.value = true
   errorMsg.value = null
   try {
-    const refreshedShow = await audio.refreshShow(feedUrl.value)
+    const refreshedShow = await audio.refreshShow(showId.value)
     if (!refreshedShow) {
       throw new Error(audio.lastError.value || '节目刷新失败')
     }
 
-    const loadedEpisodes = await audio.loadEpisodes(feedUrl.value)
+    const loadedEpisodes = await audio.loadEpisodes(showId.value)
     if (audio.lastError.value) {
       throw new Error(audio.lastError.value)
     }
@@ -52,7 +52,7 @@ async function loadAll() {
 }
 
 onMounted(loadAll)
-watch(feedUrl, loadAll)
+watch(showId, loadAll)
 
 async function onRefresh() {
   await loadAll()
@@ -65,14 +65,27 @@ async function onRefresh() {
 
 async function onUnsubscribe() {
   if (!show.value) return
-  await audio.unsubscribeShow(feedUrl.value)
+  await audio.unsubscribeShow(showId.value)
   showToast({ title: `已取消订阅：${show.value.title}`, icon: 'info' })
   router.push({ name: 'Audio' })
 }
 
-function onPlayEpisode(ep: AudioEpisode) {
+async function onPlayEpisode(ep: AudioEpisode) {
   if (!show.value) return
-  void player.playEpisode(ep, show.value, episodes.value)
+  // LRTS 单集的 audioUrl 在 adapter fetchEpisodes 时为空字符串（spec §1.3 调研未完成），
+  // 播放前调 fetchPlayUrl 拿直链。失败 toast 提示；占位不影响订阅 store / history / UI 流程。
+  let playableEp = ep
+  if (!ep.audioUrl && show.value.sourceKind === 'lrts') {
+    try {
+      const url = await audio.loadPlayUrl(ep)
+      playableEp = { ...ep, audioUrl: url }
+    }
+    catch (e: any) {
+      showToast({ title: e?.message || '播放 URL 获取失败', icon: 'error' })
+      return
+    }
+  }
+  void player.playEpisode(playableEp, show.value, episodes.value)
   router.push({ name: 'AudioPlayer' })
 }
 

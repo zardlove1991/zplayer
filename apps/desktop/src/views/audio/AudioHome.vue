@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NInput, NButton, NIcon, NEmpty, NPopover, NTag } from 'naive-ui'
+import { NButton, NIcon, NEmpty, NPopover, NTag, NSpin } from 'naive-ui'
 import {
-  AddOutline, SearchOutline, HeadsetOutline, RefreshOutline, TrashOutline,
+  AddOutline, SearchOutline, HeadsetOutline, TrashOutline,
 } from '@vicons/ionicons5'
 import {
   useAudio,
   useAudioSubscriptionStore,
   type AudioShow,
+  type LrtsBook,
+  type LrtsHomeFeed,
 } from '@zplayer/shared/audio'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 import ShowCard from '@/components/audio/ShowCard.vue'
 import { showToast } from '@/uni-shim/ui'
 
@@ -23,12 +26,33 @@ const feedUrlInput = ref('')
 const subscribing = ref(false)
 const showAddPopover = ref(false)
 
+// LRTS 首页推荐（懒人听书 spec §1.1）
+const homeFeed = ref<LrtsHomeFeed | null>(null)
+const homeLoading = ref(false)
+const homeError = ref<string | null>(null)
+
+async function loadHomeFeed() {
+  homeLoading.value = true
+  homeError.value = null
+  try {
+    const feed = await audio.loadHomeFeed()
+    if (feed) homeFeed.value = feed
+    else if (audio.lastError.value) homeError.value = audio.lastError.value
+  }
+  finally {
+    homeLoading.value = false
+  }
+}
+
+onMounted(loadHomeFeed)
+
 async function onSubscribeUrl() {
   const url = feedUrlInput.value.trim()
   if (!url) return
   subscribing.value = true
   try {
-    const show = await audio.subscribeShow(url)
+    // 手动输入框接受 raw RSS feedUrl，包成 `rss:<url>` id 再走 subscribeShow
+    const show = await audio.subscribeShow(audio.rssId(url))
     if (show) {
       showToast({ title: `已订阅：${show.title}`, icon: 'success' })
       feedUrlInput.value = ''
@@ -43,48 +67,33 @@ async function onSubscribeUrl() {
 
 async function onUnsubscribe(show: AudioShow, e: Event) {
   e.stopPropagation()
-  await audio.unsubscribeShow(show.feedUrl)
+  await audio.unsubscribeShow(show.id)
   showToast({ title: `已取消订阅：${show.title}`, icon: 'info' })
 }
 
-const searchKeyword = ref('')
-const searchResults = ref<AudioShow[]>([])
-const searching = computed(() => audio.loading.value)
-
-async function doSearch() {
-  const kw = searchKeyword.value.trim()
-  if (!kw) { searchResults.value = []; return }
-  const r = await audio.searchPodcasts(kw)
-  searchResults.value = r
-  if (r.length === 0 && audio.lastError.value) {
-    showToast({ title: audio.lastError.value, icon: 'error' })
-  }
-}
-
-async function onSearchShowClick(show: AudioShow) {
-  if (!show.feedUrl) {
-    showToast({ title: '该节目缺少 feedUrl，无法订阅', icon: 'error' })
-    return
-  }
-  // 已是订阅
-  if (subStore.isSubscribed(show.feedUrl)) {
-    openShow(show)
-    return
-  }
-  const result = await audio.subscribeShow(show.feedUrl)
-  if (result) {
-    showToast({ title: `已订阅：${result.title}`, icon: 'success' })
-  } else {
-    showToast({ title: audio.lastError.value || '订阅失败', icon: 'error' })
-  }
-}
-
 function openShow(show: AudioShow) {
-  router.push({ name: 'AudioShow', query: { feed: show.feedUrl } })
+  // 新 id 模型：路由 query 用 id
+  router.push({ name: 'AudioShow', query: { id: show.id } })
 }
 
-function isSubscribed(feedUrl: string) {
-  return subStore.isSubscribed(feedUrl)
+function openLrtsBook(book: LrtsBook) {
+  // LRTS book 没订阅过：先调 subscribeShow 写到 store，再跳详情页
+  const showId = audio.lrtsId(book.id)
+  void audio.subscribeShow(showId).then((show) => {
+    if (show) {
+      router.push({ name: 'AudioShow', query: { id: show.id } })
+    } else if (audio.lastError.value) {
+      showToast({ title: audio.lastError.value, icon: 'error' })
+    }
+  })
+}
+
+function isLrtsSubscribed(bookId: number): boolean {
+  return subStore.isSubscribed(audio.lrtsId(bookId))
+}
+
+function openSearch() {
+  router.push({ name: 'AudioSearch' })
 }
 </script>
 
@@ -95,14 +104,18 @@ function isSubscribed(feedUrl: string) {
         <span class="kicker">听</span>
         <span class="sep">·</span>
         <h1 class="page-title">节目</h1>
-        <span class="desc">RSS 订阅 + Apple Search 发现</span>
+        <span class="desc">懒人听书 + RSS 订阅</span>
       </div>
       <div class="page-header-actions">
+        <n-button size="small" @click="openSearch">
+          <template #icon><n-icon><SearchOutline /></n-icon></template>
+          搜索
+        </n-button>
         <n-popover v-model:show="showAddPopover" trigger="click" placement="bottom-end" :width="400">
           <template #trigger>
             <n-button type="primary" size="small">
               <template #icon><n-icon><AddOutline /></n-icon></template>
-              添加订阅
+              添加 RSS
             </n-button>
           </template>
           <div class="add-popover">
@@ -123,65 +136,92 @@ function isSubscribed(feedUrl: string) {
       </div>
     </header>
 
+    <!-- LRTS 原站体验（决策 #1 / #5）：首页推荐 -->
+    <section class="section lrts-home">
+      <div class="section-title">
+        <span class="label">懒人听书</span>
+        <span class="hint">{{ homeFeed ? `${homeFeed.featuredBooks.length + homeFeed.sections.reduce((s, x) => s + x.books.length, 0)} 本推荐` : '加载中...' }}</span>
+      </div>
+
+      <div v-if="homeLoading && !homeFeed" class="lrts-loading">
+        <n-spin size="small" />
+        <span>加载推荐中...</span>
+      </div>
+
+      <div v-else-if="homeError" class="lrts-error">
+        {{ homeError }}<n-button text type="primary" size="tiny" @click="loadHomeFeed">重试</n-button>
+      </div>
+
+      <template v-else-if="homeFeed">
+        <!-- 轮播 banner：纯链接到 bookId，跳详情 -->
+        <div v-if="homeFeed.banners.length" class="banners">
+          <button
+            v-for="banner in homeFeed.banners"
+            :key="banner.bookId"
+            class="banner"
+            type="button"
+            @click="openLrtsBook({ id: banner.bookId, name: banner.title, author: '', cover: banner.image } as LrtsBook)"
+            :aria-label="banner.title"
+          >
+            <img v-if="banner.image" :src="resolveImageSrc(banner.image)" :alt="banner.title" />
+            <div class="banner-fallback" v-else>{{ banner.title }}</div>
+          </button>
+        </div>
+
+        <!-- 精选书列表（featuredBooks） -->
+        <div v-if="homeFeed.featuredBooks.length" class="grid">
+          <div v-for="book in homeFeed.featuredBooks" :key="book.id" class="card-wrap">
+            <div class="lrts-card" @click="openLrtsBook(book)" role="button" tabindex="0">
+              <div class="lrts-cover">
+                <img v-if="book.cover" :src="resolveImageSrc(book.cover)" :alt="book.name" loading="lazy" />
+                <div v-else class="cover-fallback"><n-icon size="32"><HeadsetOutline /></n-icon></div>
+              </div>
+              <div class="lrts-title">{{ book.name }}</div>
+              <div class="lrts-meta">{{ book.author }}<span v-if="book.sections"> · {{ book.sections }} 集</span></div>
+            </div>
+            <n-tag v-if="isLrtsSubscribed(book.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
+          </div>
+        </div>
+
+        <!-- 分组（按 subTypeId 分类） -->
+        <div v-for="section in homeFeed.sections" :key="section.categoryId" class="lrts-section">
+          <div class="section-title">
+            <span class="label">{{ section.title }}</span>
+            <span class="hint">{{ section.books.length }} 本</span>
+          </div>
+          <div class="grid">
+            <div v-for="book in section.books" :key="book.id" class="card-wrap">
+              <div class="lrts-card" @click="openLrtsBook(book)" role="button" tabindex="0">
+                <div class="lrts-cover">
+                  <img v-if="book.cover" :src="resolveImageSrc(book.cover)" :alt="book.name" loading="lazy" />
+                  <div v-else class="cover-fallback"><n-icon size="32"><HeadsetOutline /></n-icon></div>
+                </div>
+                <div class="lrts-title">{{ book.name }}</div>
+                <div class="lrts-meta">{{ book.author }}<span v-if="book.sections"> · {{ book.sections }} 集</span></div>
+              </div>
+              <n-tag v-if="isLrtsSubscribed(book.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
+            </div>
+          </div>
+        </div>
+      </template>
+    </section>
+
+    <!-- 已订阅节目（RSS / LRTS 混合） -->
     <section class="section">
       <div class="section-title">
         <span class="label">已订阅</span>
         <span class="count">{{ subscriptions.length }}</span>
       </div>
       <div v-if="subscriptions.length" class="grid">
-        <div v-for="show in subscriptions" :key="show.feedUrl" class="card-wrap">
+        <div v-for="show in subscriptions" :key="show.id" class="card-wrap">
           <ShowCard :show="show" @click="openShow(show)" />
           <button class="unsub-btn" type="button" :aria-label="`取消订阅 ${show.title}`" @click="onUnsubscribe(show, $event)">
             <n-icon size="14"><TrashOutline /></n-icon>
           </button>
         </div>
       </div>
-      <n-empty v-else description="还没订阅任何节目，点右上角「添加订阅」开始" class="empty">
+      <n-empty v-else description="还没订阅任何节目，点上方「添加 RSS」开始，或在懒人听书推荐区点书收藏" class="empty">
         <template #icon><n-icon size="36"><HeadsetOutline /></n-icon></template>
-      </n-empty>
-    </section>
-
-    <section class="section search-section">
-      <div class="section-title">
-        <span class="label">发现</span>
-        <span class="hint">Apple Podcasts</span>
-      </div>
-      <div class="search-bar">
-        <n-input
-          v-model:value="searchKeyword"
-          placeholder="搜索节目（中文 / 英文关键词）"
-          clearable
-          @keydown.enter="doSearch"
-        >
-          <template #prefix><n-icon><SearchOutline /></n-icon></template>
-        </n-input>
-        <n-button type="primary" :loading="searching" @click="doSearch">搜索</n-button>
-      </div>
-
-      <div v-if="searching && !searchResults.length" class="grid">
-        <div v-for="i in 6" :key="i" class="skeleton-card">
-          <div class="sk-cover"></div>
-          <div class="sk-line"></div>
-          <div class="sk-line sk-line--short"></div>
-        </div>
-      </div>
-      <div v-else-if="searchResults.length" class="grid">
-        <div v-for="show in searchResults" :key="show.id" class="card-wrap">
-          <ShowCard :show="show" @click="onSearchShowClick(show)" />
-          <n-tag v-if="isSubscribed(show.feedUrl)" size="small" type="success" class="sub-badge">已订阅</n-tag>
-        </div>
-      </div>
-      <n-empty
-        v-else-if="searchKeyword.trim() && !searching"
-        description="没找到相关节目"
-        class="empty"
-      />
-      <n-empty
-        v-else
-        description="输入关键词搜 Apple Podcasts"
-        class="empty"
-      >
-        <template #icon><n-icon size="36"><SearchOutline /></n-icon></template>
       </n-empty>
     </section>
   </div>
@@ -235,10 +275,95 @@ function isSubscribed(feedUrl: string) {
 }
 .section-title .hint { font-size: 11px; color: var(--text-muted); }
 
+/* LRTS 原站体验区 */
+.lrts-home { margin-bottom: 32px; }
+.lrts-loading, .lrts-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.banners {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 18px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 4px;
+}
+.banner {
+  flex: 0 0 280px;
+  aspect-ratio: 16 / 9;
+  border: none;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-elevated);
+  cursor: pointer;
+  scroll-snap-align: start;
+  padding: 0;
+  position: relative;
+  transition: transform 0.15s;
+}
+.banner:hover { transform: scale(1.02); }
+.banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.banner-fallback {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%;
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 8px;
+  text-align: center;
+}
+
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 14px;
+  margin-bottom: 24px;
+}
+.lrts-section { margin-bottom: 18px; }
+.lrts-section .grid { margin-bottom: 0; }
+
+.lrts-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color 0.12s, transform 0.12s;
+  outline: none;
+}
+.lrts-card:hover { border-color: var(--accent); }
+.lrts-card:focus-visible { border-color: var(--accent); }
+.lrts-cover {
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-elevated);
+  display: flex; align-items: center; justify-content: center;
+}
+.lrts-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover-fallback { color: var(--text-muted); }
+.lrts-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lrts-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .card-wrap { position: relative; }
@@ -267,21 +392,4 @@ function isSubscribed(feedUrl: string) {
 }
 
 .empty { padding: 48px 0; }
-
-.search-bar {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.search-bar > :first-child { flex: 1; }
-
-.skeleton-card {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-}
-.sk-cover { aspect-ratio: 1 / 1; background: var(--bg-elevated); }
-.sk-line { height: 12px; margin: 12px 12px 0; background: var(--bg-elevated); border-radius: var(--radius-xs); }
-.sk-line--short { width: 60%; margin: 8px 12px 12px; }
 </style>

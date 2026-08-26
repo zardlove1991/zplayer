@@ -6,12 +6,15 @@
  *   必须 vi.mock 掉整个 music 模块，才能让 aggregate-plugin/index.ts 加载不崩。
  * - audio-subscription 用 `persist: { paths: [...] }` 没显式 storage，不需要 localStorage。
  *
- * 覆盖：
+ * 覆盖（2026-08-26 LRTS 改造后用 id 模型）：
  * - empty audio → total/added/skipped.audio 全 0
  * - 正常条目 → upsert 到 audio-subscription store（subscribed=true）
- * - 已有 feedUrl → 保留 prev.subscribed
+ * - 已有同 id → 保留 prev.subscribed
  * - 坏条目（缺 feedUrl/title）→ 计入 skipped
  * - total.audio 反映原始 manifest 数量（包括被跳过的坏条目）
+ *
+ * id 模型：plugin 注入 { feedUrl } 时，applyPluginImports 内部按 rss feedUrl 构造 id = `rss:<feedUrl>`。
+ * 测试期望用新 id 形式 `getShow`。
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
@@ -67,6 +70,11 @@ function buildManifest(audio: unknown): AggregatePluginManifest {
   } as AggregatePluginManifest
 }
 
+/** 把 raw feedUrl 转成新模型的 show id。 */
+function rssId(feedUrl: string): string {
+  return `rss:${feedUrl}`
+}
+
 describe('applyAggregatePlugin — audio sources dispatch', () => {
   it('audio 字段缺失 → total/added/skipped.audio 全 0', async () => {
     const result = await applyAggregatePlugin(buildManifest(undefined))
@@ -83,15 +91,16 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
   })
 
   it('正常条目 → 写入 audio-subscription store，subscribed=true', async () => {
+    const feedUrl = 'https://a.example.com/feed.xml'
     const result = await applyAggregatePlugin(buildManifest([
-      { feedUrl: 'https://a.example.com/feed.xml', title: '节目A', author: '主播A', cover: 'https://a.example.com/cover.jpg' },
+      { feedUrl, title: '节目A', author: '主播A', cover: 'https://a.example.com/cover.jpg' },
     ]))
     expect(result.added.audio).toBe(1)
     expect(result.skipped.audio).toBe(0)
     expect(result.total.audio).toBe(1)
 
     const audioStore = useAudioSubscriptionStore()
-    const item = audioStore.getShow('https://a.example.com/feed.xml')
+    const item = audioStore.getShow(rssId(feedUrl))
     expect(item).toBeDefined()
     expect(item?.subscribed).toBe(true)
     expect(item?.title).toBe('节目A')
@@ -102,12 +111,25 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
     expect(item?.lastFetchedAt).toBe(0)
   })
 
-  it('用户已订阅同名 feedUrl → 保留 subscribed=true，元数据更新为 plugin 版本', async () => {
+  it('LRTS 节目（带 id + sourceKind）→ 按 id 写入', async () => {
+    const result = await applyAggregatePlugin(buildManifest([
+      { id: 'lrts:73463570', sourceKind: 'lrts', title: '史上最强炼气期', author: '李道然' },
+    ]))
+    expect(result.added.audio).toBe(1)
+    const audioStore = useAudioSubscriptionStore()
+    const item = audioStore.getShow('lrts:73463570')
+    expect(item?.sourceKind).toBe('lrts')
+    expect(item?.feedUrl).toBe('') // LRTS 无 feedUrl
+    expect(item?.title).toBe('史上最强炼气期')
+  })
+
+  it('用户已订阅同名 show → 保留 subscribed=true，元数据更新为 plugin 版本', async () => {
+    const feedUrl = 'https://a.example.com/feed.xml'
     const audioStore = useAudioSubscriptionStore()
     audioStore.subscribe({
-      id: 'https://a.example.com/feed.xml',
+      id: rssId(feedUrl),
       sourceKind: 'rss',
-      feedUrl: 'https://a.example.com/feed.xml',
+      feedUrl,
       title: '本地版',
       author: '本地作者',
       cover: '',
@@ -115,34 +137,35 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
     })
 
     const result = await applyAggregatePlugin(buildManifest([
-      { feedUrl: 'https://a.example.com/feed.xml', title: 'plugin版', author: 'plugin作者' },
+      { feedUrl, title: 'plugin版', author: 'plugin作者' },
     ]))
     expect(result.added.audio).toBe(0)
     expect(result.skipped.audio).toBe(0)
 
-    const item = audioStore.getShow('https://a.example.com/feed.xml')
+    const item = audioStore.getShow(rssId(feedUrl))
     expect(item?.subscribed).toBe(true) // 用户已订阅的不变
     expect(item?.title).toBe('plugin版') // 元数据被 plugin 覆盖
     expect(item?.lastFetchedAt).toBe(5000) // 用户的真实拉取时间不被抹掉
   })
 
-  it('用户已取消同名 feedUrl → plugin 不擅自激活', async () => {
+  it('用户已取消同名 show → plugin 不擅自激活', async () => {
+    const feedUrl = 'https://a.example.com/feed.xml'
     const audioStore = useAudioSubscriptionStore()
     audioStore.subscribe({
-      id: 'https://a.example.com/feed.xml',
+      id: rssId(feedUrl),
       sourceKind: 'rss',
-      feedUrl: 'https://a.example.com/feed.xml',
+      feedUrl,
       title: '老',
       author: '',
       cover: '',
       lastFetchedAt: 0,
     })
-    audioStore.unsubscribe('https://a.example.com/feed.xml')
+    audioStore.unsubscribe(rssId(feedUrl))
 
     await applyAggregatePlugin(buildManifest([
-      { feedUrl: 'https://a.example.com/feed.xml', title: 'plugin', author: '' },
+      { feedUrl, title: 'plugin', author: '' },
     ]))
-    expect(audioStore.isSubscribed('https://a.example.com/feed.xml')).toBe(false)
+    expect(audioStore.isSubscribed(rssId(feedUrl))).toBe(false)
   })
 
   it('缺 feedUrl / 缺 title 的坏条目计入 skipped，不写入 store', async () => {
@@ -157,15 +180,14 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
     expect(result.skipped.audio).toBe(3) // 3 个坏/空条目
 
     const audioStore = useAudioSubscriptionStore()
-    expect(audioStore.getShow('https://b.example.com/feed.xml')).toBeDefined()
-    expect(audioStore.getShow('')).toBeUndefined()
+    expect(audioStore.getShow(rssId('https://b.example.com/feed.xml'))).toBeDefined()
   })
 
   it('混合新增 / 更新 / 跳过 → 计数正确', async () => {
     const audioStore = useAudioSubscriptionStore()
-    // 先预置一个已订阅
+    // 先预置一个已订阅（新 id 模型）
     audioStore.subscribe({
-      id: 'https://existing.example.com/feed.xml',
+      id: rssId('https://existing.example.com/feed.xml'),
       sourceKind: 'rss',
       feedUrl: 'https://existing.example.com/feed.xml',
       title: '原',

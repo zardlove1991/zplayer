@@ -15,6 +15,7 @@
 import { XMLParser } from 'fast-xml-parser'
 import { AudioAdapterBase } from './base'
 import type { AudioEpisode, AudioShow } from '../types'
+import { makeAudioId, parseAudioId } from '../types'
 
 const XML_OPTS = {
   trimValues: true,
@@ -119,7 +120,22 @@ function parsePubDate(raw: string | undefined): number | undefined {
 export class RssAdapter extends AudioAdapterBase {
   readonly sourceKind = 'rss' as const
 
-  async fetchShow(feedUrl: string): Promise<AudioShow> {
+  /**
+   * 把 `rss:<feedUrl>` 切出 raw feedUrl。
+   * 兼容旧调用方直接传 raw URL（无 `rss:` 前缀，如 `https://...`）。
+   */
+  private toRawUrl(idOrUrl: string): string {
+    if (idOrUrl.startsWith('rss:')) {
+      const parsed = parseAudioId(idOrUrl)
+      if (parsed?.kind === 'rss') return parsed.sourceId
+      throw new Error(`RssAdapter 收到非 rss id：${idOrUrl}`)
+    }
+    // raw URL（http(s):）—— 兼容旧 fixture / 旧调用方
+    return idOrUrl
+  }
+
+  async fetchShow(idOrUrl: string): Promise<AudioShow> {
+    const feedUrl = this.toRawUrl(idOrUrl)
     const xml = await this.fetchText(feedUrl)
     const parsed = parser.parse(xml) as XmlRoot
     const channel = parsed.rss?.channel
@@ -138,7 +154,7 @@ export class RssAdapter extends AudioAdapterBase {
       .join(' / ')
 
     return {
-      id: feedUrl,
+      id: makeAudioId('rss', feedUrl),
       sourceKind: 'rss',
       feedUrl,
       title: feedTitle,
@@ -152,7 +168,8 @@ export class RssAdapter extends AudioAdapterBase {
     }
   }
 
-  async fetchEpisodes(feedUrl: string): Promise<AudioEpisode[]> {
+  async fetchEpisodes(idOrUrl: string): Promise<AudioEpisode[]> {
+    const feedUrl = this.toRawUrl(idOrUrl)
     const xml = await this.fetchText(feedUrl)
     const parsed = parser.parse(xml) as XmlRoot
     const channel = parsed.rss?.channel
@@ -180,7 +197,7 @@ export class RssAdapter extends AudioAdapterBase {
 
       episodes.push({
         id: guid,
-        showId: feedUrl,
+        showId: makeAudioId('rss', feedUrl),
         title,
         description: textOf(item.description),
         audioUrl,

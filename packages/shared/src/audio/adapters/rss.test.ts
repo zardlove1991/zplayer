@@ -27,7 +27,7 @@ describe('RssAdapter.fetchShow', () => {
   it('解析小宇宙 feed 频道元数据（CDATA + atom + itunes:image）', async () => {
     const body = readFileSync(fixturePath('xiaoyuzhou.xml'), 'utf8')
     const show = await makeAdapter(body).fetchShow('https://feed.xyzfm.space/rqw76368ltwr')
-    expect(show.id).toBe('https://feed.xyzfm.space/rqw76368ltwr')
+    expect(show.id).toBe('rss:https://feed.xyzfm.space/rqw76368ltwr')
     expect(show.sourceKind).toBe('rss')
     expect(show.title).toBe('小宇宙编辑部')
     expect(show.author).toBe('XYZ')
@@ -74,7 +74,7 @@ describe('RssAdapter.fetchEpisodes', () => {
     expect(eps[0].size).toBe(8027222)
     expect(eps[0].durationSec).toBe(5 * 60 + 31)
     expect(eps[0].pubDate).toBe(Date.parse('Fri, 31 Dec 2021 08:49:15 GMT'))
-    expect(eps[0].showId).toBe('https://feed.xyzfm.space/rqw76368ltwr')
+    expect(eps[0].showId).toBe('rss:https://feed.xyzfm.space/rqw76368ltwr')
     expect(eps[1].durationSec).toBe(57 * 60 + 42)
   })
 

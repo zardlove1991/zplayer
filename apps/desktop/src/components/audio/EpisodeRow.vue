@@ -9,7 +9,7 @@ const props = defineProps<{ episode: AudioEpisode, show: AudioShow }>()
 const emit = defineEmits<{ play: [AudioEpisode] }>()
 
 const historyStore = useAudioHistoryStore()
-const entry = computed(() => historyStore.get(props.show.feedUrl, props.episode.id))
+const entry = computed(() => historyStore.get(props.show.id, props.episode.id))
 
 const progressPercent = computed(() => {
   if (!entry.value) return 0

@@ -99,7 +99,7 @@ function createPlayer() {
       ) {
         lastHistoryWriteAt = now
         historyStore.upsertProgress(
-          currentShow.value.feedUrl,
+          currentShow.value.id,
           currentEpisode.value.id,
           time,
           engine.duration.value || 0,
@@ -177,7 +177,7 @@ function createPlayer() {
     const url = local || episode.audioUrl
 
     // 4. 计算续播 / skipHead 位置
-    const showId = show.feedUrl
+    const showId = show.id
     const history = historyStore.get(showId, episode.id)
     const canResume = !!history
       && typeof history.position === 'number'
@@ -234,7 +234,7 @@ function createPlayer() {
       // 暂停时立即落一次进度（避免长时间暂停后退出被杀丢进度）
       if (currentShow.value) {
         historyStore.upsertProgress(
-          currentShow.value.feedUrl,
+          currentShow.value.id,
           episode.id,
           engine.currentTime.value,
           engine.duration.value || 0,
@@ -254,7 +254,7 @@ function createPlayer() {
     const show = currentShow.value
     if (episode && show) {
       historyStore.upsertProgress(
-        show.feedUrl,
+        show.id,
         episode.id,
         time,
         engine.duration.value || 0,
@@ -313,7 +313,7 @@ function createPlayer() {
     const episode = currentEpisode.value
     const show = currentShow.value
     if (!episode || !show) return
-    historyStore.markCompleted(show.feedUrl, episode.id)
+    historyStore.markCompleted(show.id, episode.id)
     if (settingStore.autoPlayNext) {
       next()
     } else {
@@ -323,7 +323,7 @@ function createPlayer() {
 
   /** 给节目页 UI 用：上次播放位置（秒），无则 0；用于「继续播放」按钮 / 进度条高亮。 */
   function getResumePosition(episode: AudioEpisode, show: AudioShow): number {
-    const h = historyStore.get(show.feedUrl, episode.id)
+    const h = historyStore.get(show.id, episode.id)
     if (!h) return 0
     if (h.completedAt) return 0
     if (!h.position || h.position < RESUME_THRESHOLD_SEC) return 0
@@ -331,7 +331,7 @@ function createPlayer() {
   }
 
   /** 节目是否已订阅。 */
-  function isSubscribed(feedUrl: string): boolean {
+  function isSubscribed(_id: string): boolean {
     // 通过 useAudio 暴露的 subscribeShow 写 store，这里只在 store 层读
     // 保持 player 不依赖 useAudio 避免循环
     // —— 调用方直接用 useAudioSubscriptionStore.isSubscribed 更直接

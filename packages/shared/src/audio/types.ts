@@ -6,16 +6,29 @@
  * 避免与 music 模块的 MusicSong 字段耦合。
  */
 
-/** 适配器来源类型。rss = 手动 RSS；itunes = Apple Podcasts 发现层（不持久化订阅）。 */
-export type AudioSourceKind = 'rss' | 'itunes'
+/** 适配器来源类型。rss = 手动 RSS；itunes = Apple Podcasts 发现层（不持久化订阅）；lrts = 懒人听书 API（封闭）。 */
+export type AudioSourceKind = 'rss' | 'itunes' | 'lrts'
 
-/** 节目（podcast show / audiobook series）。按 feedUrl 去重。 */
+/**
+  内置硬编码 audio adapter key 白名单（aggregate-plugin audioBuiltins 校验）。
+  plugin 推非法 key（如 'unknown-source'）会被过滤掉，不启用。
+  当前内置：lrts（懒人听书）。RSS / iTunes 不算内置（用户手动加 / Apple 发现层）。
+*/
+export const BUILTIN_AUDIO_SOURCES = ['lrts'] as const
+
+export type BuiltinAudioSourceKey = typeof BUILTIN_AUDIO_SOURCES[number]
+
+/**
+  节目（podcast show / audiobook series）。跨 sourceKind 全局唯一 id。
+  id 格式：`kind:sourceId`，如 `rss:https://example.com/feed.xml` / `lrts:73463570` / `itunes:123456`。
+  store 去重键 = id（不是 feedUrl）。
+*/
 export interface AudioShow {
-  /** 唯一 id：rss 源用 feedUrl；itunes 源用 collectionId。 */
+  /** 唯一 id：`kind:sourceId` 字符串。 */
   id: string
   sourceKind: AudioSourceKind
-  /** RSS feed 拉流地址；itunes 来源也用这个订阅走 RSS adapter 拉单集。 */
-  feedUrl: string
+  /** RSS / iTunes 节目有；LRTS 没有（走 adapter 内部路由拿单集）。LRTS 节目此字段为空字符串。 */
+  feedUrl?: string
   title: string
   author: string
   cover: string
@@ -25,7 +38,7 @@ export interface AudioShow {
   /**
    * Podcast Namespace <podcast:medium> 字段：
    * 'podcast' | 'audiobook' | 'music' | 'video' | 'film' | 'newsletter' | 'blog' | 'publisher' | 'course' | 其他。
-   * 没解析到时回退 'podcast'。
+   * 没解析到时回退 'podcast'。LRTS 节目按 `fatherTypeName` 推断（'有声小说' → 'audiobook'，其他 → 'podcast'）。
    */
   medium?: string
   /** 最近一次成功拉取 feed 的 epoch ms（用于刷新提示）。 */
@@ -34,32 +47,54 @@ export interface AudioShow {
 
 /** 单集。 */
 export interface AudioEpisode {
-  /** RSS guid。 */
+  /** RSS guid 或 LRTS 单集 id（字符串数字）。 */
   id: string
+  /** 引用 AudioShow.id（`kind:sourceId` 字符串）。 */
   showId: string
   title: string
   description?: string
-  /** <enclosure url="..."> 的直链，desktop Electron 无 CORS/ATS 直连。 */
+  /**
+   * <enclosure url> / LRTS 单集直链 URL。可被 `<audio>` 元素直接播放；
+   * 若 adapter 走二次接口（fetchPlayUrl），此处可能为空字符串或占位 URL，player.playEpisode 内部再调。
+   */
   audioUrl: string
-  /** <enclosure type="...">，常见 audio/mpeg / audio/mp4。 */
+  /** <enclosure type> 或推断值，常见 audio/mpeg / audio/mp4。LRTS 默认 'audio/mpeg'。 */
   mimeType: string
-  /** <enclosure length="..."> 字节数，可选。 */
+  /** <enclosure length> 字节数；LRTS 用 menuList[].size（字符串转数字）。可选。 */
   size?: number
-  /** 解析后的时长（秒）。来源：itunes:duration / podcast namespace value / RSS itunes 命名空间。 */
+  /** 解析后的时长（秒）。 */
   durationSec?: number
-  /** RFC822 pubDate 转 epoch ms。 */
+  /** RSS pubDate / LRTS lastModify。epoch ms。 */
   pubDate?: number
-  /** 单集封面（<itunes:image> 在 item 级别）。 */
+  /** 单集封面（<itunes:image> 在 item 级别）。LRTS 单集通常无独立封面，回退 show.cover。 */
   artwork?: string
-  /** <podcast:chapters url="...">，P0 只解析字段不消费。 */
+  /** <podcast:chapters url>，P0 只解析字段不消费。LRTS 单集通常无。 */
   chaptersUrl?: string
 }
 
-/** 订阅按节目地址拉取 episodes。 */
+/**
+  订阅按节目 id 拉取 episodes（IAudioAdapter.fetchShow / fetchEpisodes）。
+  注：参数名仍叫 `feedUrl` 是历史兼容（早期 adapter 都是 RSS）。LRTS adapter 内部把 id 切出 bookId 路由。
+*/
 export interface IAudioAdapter {
   readonly sourceKind: AudioSourceKind
   fetchShow(feedUrl: string): Promise<AudioShow>
   fetchEpisodes(feedUrl: string): Promise<AudioEpisode[]>
+}
+
+/**
+  LRTS 专用能力接口（LRTS adapter implements；其他 adapter 不实现）。
+  通过 duck-typing 检查 adapter 是否实现了 ILrtsAdapter。
+*/
+export interface ILrtsAdapter {
+  /** LRTS 首页推荐（轮播 + 限免 + 子分类推荐）。 */
+  fetchHomeFeed(): Promise<LrtsHomeFeed>
+  /** LRTS 分类列表（tabList），不含 subList。 */
+  fetchCategories(): Promise<LrtsCategory[]>
+  /** LRTS 排行榜详情。 */
+  fetchRankList(rankId: number, rangeType?: number): Promise<LrtsBook[]>
+  /** 二次接口：拿单集播放 URL（m3u8 / mp3 / 签名 URL）。**调研中**：本期抛 Error。 */
+  fetchPlayUrl(episode: AudioEpisode): Promise<string>
 }
 
 /** Apple Podcasts 发现（只用来搜索节目）。不会产生订阅，订阅还是要走 RSS adapter。 */
@@ -67,6 +102,69 @@ export interface ITunesDiscovery {
   searchPodcasts(keyword: string, country?: string): Promise<AudioShow[]>
   /** 通过 collectionId 拿到 feedUrl + 元数据，再走 RSS adapter 订阅。 */
   lookupByCollectionId(collectionId: string, country?: string): Promise<AudioShow>
+}
+
+/** LRTS 首页推荐。 */
+export interface LrtsHomeFeed {
+  banners: LrtsBanner[]
+  featuredBooks: LrtsBook[]
+  /** 按 subTypeId 分组的推荐书列表（每组是一类）。 */
+  sections: LrtsSection[]
+}
+
+/** LRTS 轮播。 */
+export interface LrtsBanner {
+  /** 点击跳转目标 bookId。 */
+  bookId: number
+  title: string
+  image: string
+  link?: string
+}
+
+/** LRTS 分类。 */
+export interface LrtsCategory {
+  id: number
+  name: string
+  type?: number
+}
+
+/** LRTS 单本书（来自 rankList / recommendList / search）。 */
+export interface LrtsBook {
+  id: number
+  name: string
+  author: string
+  announcer?: string
+  cover: string
+  bestCover?: string
+  desc?: string
+  /** 总时长（秒）。 */
+  length?: number
+  /** 单集数。 */
+  sections?: number
+  feeType?: number
+  cantListen?: 0 | 1
+  cantDown?: 0 | 1
+  appOnly?: 0 | 1
+  typeId?: number
+  typeName?: string
+  fatherTypeId?: number
+  fatherTypeName?: string
+  /** 分类标签。 */
+  tags?: string[]
+  /** 1=连载 / 2=已完结。 */
+  state?: number
+  plays?: number
+  download?: number
+  score?: number
+  commentCount?: number
+  lastUpdateTime?: string
+}
+
+/** LRTS 首页分组（一个分类 + 该分类下的若干书）。 */
+export interface LrtsSection {
+  categoryId: number
+  title: string
+  books: LrtsBook[]
 }
 
 /** 历史条目。 */
@@ -89,4 +187,24 @@ export interface AudioSubscriptionItem extends AudioShow {
   /** 是否用户主动订阅。 */
   subscribed: boolean
   addedAt: number
+}
+
+/**
+  id 工具函数 —— 把 (kind, sourceId) 拼成全局唯一 id。
+  使用场景：subscribeShow 时构造；migrateStore 时拆分。
+*/
+export function makeAudioId(kind: AudioSourceKind, sourceId: string | number): string {
+  return `${kind}:${String(sourceId)}`
+}
+
+/** 把 `kind:sourceId` 拆成 (kind, sourceId)。
+ * kind 必须是 'rss' | 'itunes' | 'lrts' 之一，否则返回 null（避免 `https://...` 的 `:` 被误切）。
+ */
+export function parseAudioId(id: string): { kind: AudioSourceKind, sourceId: string } | null {
+  if (typeof id !== 'string') return null
+  const idx = id.indexOf(':')
+  if (idx <= 0 || idx === id.length - 1) return null
+  const kind = id.slice(0, idx) as AudioSourceKind
+  if (kind !== 'rss' && kind !== 'itunes' && kind !== 'lrts') return null
+  return { kind, sourceId: id.slice(idx + 1) }
 }

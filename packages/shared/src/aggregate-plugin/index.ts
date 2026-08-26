@@ -12,7 +12,7 @@ import { useSettingStore, useSiteStore, type Site } from '../video'
 import { useNovelSourceStore } from '../novel'
 import { BUILTIN_COMIC_KEYS, useComicSourceStore } from '../comic'
 import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore, mountPluginSync, sha256 } from '../music'
-import { useAudioSubscriptionStore } from '../audio'
+import { BUILTIN_AUDIO_SOURCES, enableBuiltinKeys as enableAudioBuiltinKeys, pruneBuiltinKeys as pruneAudioBuiltinKeys, useAudioSubscriptionStore } from '../audio'
 import type { IptvImportResult } from '../live'
 import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import type { IptvSource } from '../live'
@@ -37,8 +37,13 @@ export interface AggregatePluginManifest {
     musicBuiltins?: Array<{ key: string; name?: string }>
     /** IPTV 直播源（按 id 去重导入，各端 IPTV store 消费） */
     live?: IptvSource[]
-    /** M3：音频节目源（P0 留空数组；zplayer-plugin 维护者填真实清单） */
-    audio?: Array<{ feedUrl: string, title: string, author?: string, cover?: string }>
+    /** M3：音频节目源（按 feedUrl / id upsert 到 audio-subscription store） */
+    audio?: Array<{ feedUrl?: string, id?: string, sourceKind?: 'rss' | 'itunes' | 'lrts', title: string, author?: string, cover?: string }>
+    /**
+      内置硬编码音频适配器开关（lrts，按 key 启用）。
+      设计同 musicBuiltins / comicBuiltins：plugin 推 key，主程序按白名单校验后启用对应 adapter。
+    */
+    audioBuiltins?: Array<{ key: string, name?: string }>
   }
 }
 
@@ -146,21 +151,39 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   const musicSources = Array.isArray(raw.sources?.music) ? raw.sources.music : []
   const musicBuiltinSources = Array.isArray(raw.sources?.musicBuiltins) ? raw.sources.musicBuiltins : []
 
-  // 音频节目源（P0 留空数组；zplayer-plugin 维护者填真实清单）：归一化为 { feedUrl, title, author, cover }，
-  // 缺 feedUrl 或 title 的坏条目丢弃（计入 skipped），与 video / live 的归一化策略一致。
+  // 音频节目源（2026-08-26 LRTS 改造后）：归一化为 { id, sourceKind, feedUrl?, title, author?, cover? }。
+  // 校验：必须有 id（含 `:` 前缀）或 feedUrl；缺 title 丢弃。
+  // 这样 plugin 可以推 RSS 节目 `{ feedUrl, title }` 或 LRTS 节目 `{ id: 'lrts:<bookId>', sourceKind: 'lrts', title }`。
   const rawAudioSources = Array.isArray(raw.sources?.audio) ? raw.sources.audio : []
-  const validAudioSources: Array<{ feedUrl: string, title: string, author?: string, cover?: string }> = []
+  const validAudioSources: Array<{
+    id?: string
+    sourceKind?: 'rss' | 'itunes' | 'lrts'
+    feedUrl?: string
+    title: string
+    author?: string
+    cover?: string
+  }> = []
   let skippedAudioNormalized = 0
   for (const item of rawAudioSources) {
     const a = item as unknown as Record<string, unknown>
-    if (!a || typeof a.feedUrl !== 'string' || !a.feedUrl.trim()
-      || typeof a.title !== 'string' || !a.title.trim()) {
+    if (!a || typeof a.title !== 'string' || !a.title.trim()) {
+      skippedAudioNormalized++
+      continue
+    }
+    // id 或 feedUrl 至少要有一个
+    const hasId = typeof a.id === 'string' && a.id.includes(':')
+    const hasFeedUrl = typeof a.feedUrl === 'string' && (a.feedUrl as string).trim()
+    if (!hasId && !hasFeedUrl) {
       skippedAudioNormalized++
       continue
     }
     validAudioSources.push({
-      feedUrl: a.feedUrl,
-      title: a.title,
+      id: hasId ? (a.id as string) : undefined,
+      sourceKind: (typeof a.sourceKind === 'string'
+        ? (a.sourceKind as 'rss' | 'itunes' | 'lrts')
+        : undefined),
+      feedUrl: hasFeedUrl ? (a.feedUrl as string) : undefined,
+      title: a.title as string,
       author: typeof a.author === 'string' ? a.author : undefined,
       cover: typeof a.cover === 'string' ? a.cover : undefined,
     })
@@ -345,7 +368,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   result.added.music += musicBuiltinsAdded
   result.skipped.music = Math.max(0, musicSources.length + musicBuiltinSources.length - result.added.music)
 
-  // 音频节目源（按 feedUrl upsert 到 audio-subscription store；P0 通常为空数组）
+  // 音频节目源（按 id / feedUrl upsert 到 audio-subscription store；P0 通常为空数组）
   // upsertShow 内置保留 prev.subscribed（plugin 不擅自激活用户已取消的节目），
   // lastFetchedAt 保留 prev.lastFetchedAt（用户的真实拉取时间不被抹掉），
   // 返回的 { added, updated, skipped } 用于 stats 计数；不拉取 RSS（plugin 离线元数据）。
@@ -361,6 +384,21 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   catch (e) {
     console.warn('[aggregate-plugin] audio import failed:', e)
     result.skipped.audio = rawAudioSources.length
+  }
+
+  // 内置硬编码音频适配器开关（lrts，按 key 幂等批量启用，复用 musicBuiltins 模式）
+  const audioBuiltinSources = Array.isArray(raw.sources?.audioBuiltins) ? raw.sources.audioBuiltins : []
+  try {
+    const validAudioBuiltinKeys = audioBuiltinSources
+      .map(s => s?.key)
+      .filter((key): key is string =>
+        typeof key === 'string' && (BUILTIN_AUDIO_SOURCES as readonly string[]).includes(key))
+    // 复用 audio factory 的 enableBuiltinKeys / pruneBuiltinKeys（适配器内部维护 builtinsEnabled Set）
+    enableAudioBuiltinKeys(validAudioBuiltinKeys)
+    pruneAudioBuiltinKeys(validAudioBuiltinKeys)
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] audio builtins enable failed:', e)
   }
 
   return result
