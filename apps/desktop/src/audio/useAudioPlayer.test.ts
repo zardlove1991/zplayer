@@ -4,7 +4,7 @@
  * vitest node 环境 + 不挂 vue app 的怪异行为：useStore() 即使 setActivePinia 后仍报"no active Pinia"。
  * 整体 mock 掉 @zplayer/shared/audio 的两个 store 工厂，返回行为镜像真实 store 的 mock 对象。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 
 // ─── mocks（hoist 在所有 import 之前） ────────────────────────
@@ -195,6 +195,7 @@ function resetMocks() {
   fakeEngine.setVolume.mockClear()
   fakeEngine.setRate.mockClear()
   fakeEngine.cycleRate.mockClear()
+  fakeEngine.destroy.mockClear()
   musicPlayerMock.stopMusic.mockClear()
   ttsMock.pause.mockClear()
   ttsMock.isActive.value = false
@@ -211,6 +212,10 @@ describe('useAudioPlayer', () => {
   beforeEach(() => {
     resetMocks()
     resetAudioPlayer()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('playEpisode loads audio and starts engine.play', async () => {
@@ -438,6 +443,36 @@ describe('useAudioPlayer', () => {
     expect(p.currentShow.value).toBeNull()
     expect(p.playlistIndex.value).toBe(-1)
     expect(p.isPlaying.value).toBe(false)
+  })
+
+  it('睡眠定时到点后暂停并保存进度', async () => {
+    vi.useFakeTimers()
+    const p = useAudioPlayer()
+    const show = makeShow()
+    const ep = makeEp('e1')
+    await p.playEpisode(ep, show)
+    engineState.currentTime.value = 45
+    historyMock.upsertProgress.mockClear()
+
+    p.setSleepTimer(1)
+    vi.advanceTimersByTime(60_000)
+
+    expect(fakeEngine.pause).toHaveBeenCalledOnce()
+    expect(historyMock.upsertProgress).toHaveBeenCalledWith(show.feedUrl, ep.id, 45, 0)
+    expect(p.sleepRemaining.value).toBe(0)
+    expect(p.sleepMinutes.value).toBe(0)
+  })
+
+  it('stop 会取消睡眠定时', async () => {
+    vi.useFakeTimers()
+    const p = useAudioPlayer()
+    await p.playEpisode(makeEp('e1'), makeShow())
+    p.setSleepTimer(15)
+    p.stop()
+    vi.advanceTimersByTime(15 * 60_000)
+
+    expect(fakeEngine.pause).not.toHaveBeenCalled()
+    expect(p.sleepRemaining.value).toBe(0)
   })
 
   it('getResumePosition 返回 history.position（未完成且 > 5s）', () => {

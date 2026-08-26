@@ -34,8 +34,16 @@ async function loadAll() {
   loadingEpisodes.value = true
   errorMsg.value = null
   try {
-    await audio.refreshShow(feedUrl.value)
-    episodes.value = await audio.loadEpisodes(feedUrl.value)
+    const refreshedShow = await audio.refreshShow(feedUrl.value)
+    if (!refreshedShow) {
+      throw new Error(audio.lastError.value || '节目刷新失败')
+    }
+
+    const loadedEpisodes = await audio.loadEpisodes(feedUrl.value)
+    if (audio.lastError.value) {
+      throw new Error(audio.lastError.value)
+    }
+    episodes.value = loadedEpisodes
   } catch (e: any) {
     errorMsg.value = e?.message || '加载失败'
   } finally {

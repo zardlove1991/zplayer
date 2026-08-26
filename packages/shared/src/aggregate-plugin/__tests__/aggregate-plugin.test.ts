@@ -112,9 +112,9 @@ const USER_MUSIC_PLUGIN = {
 
 const LOAD_RESULT: AggregatePluginLoadResult = {
   manifest: { id: 'auto-refresh-test', name: '自动刷新测试', version: '0.0.1' },
-  total: { novel: 0, comic: 0, video: 0, live: 0, music: 0 },
-  added: { novel: 0, comic: 0, video: 0, live: 0, music: 0 },
-  skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0 },
+  total: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
+  added: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
+  skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
 }
 
 /** 最小可应用清单：每类 1 条合法数据 + 1 个 comic/music builtin。 */

@@ -49,7 +49,11 @@ const mockHttpClient: HttpClient = {
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  setPlatformHttp(mockHttpClient)
+  setPlatformHttp({
+    client: mockHttpClient,
+    proxyUrl: url => url,
+    proxyResourceUrl: url => url,
+  })
 })
 
 /** 构造一个最小可用的 manifest（其他字段都给空，专注测 audio 分发） */
@@ -106,6 +110,7 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
       feedUrl: 'https://a.example.com/feed.xml',
       title: '本地版',
       author: '本地作者',
+      cover: '',
       lastFetchedAt: 5000,
     })
 
@@ -129,6 +134,7 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
       feedUrl: 'https://a.example.com/feed.xml',
       title: '老',
       author: '',
+      cover: '',
       lastFetchedAt: 0,
     })
     audioStore.unsubscribe('https://a.example.com/feed.xml')
@@ -164,6 +170,7 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
       feedUrl: 'https://existing.example.com/feed.xml',
       title: '原',
       author: '',
+      cover: '',
       lastFetchedAt: 0,
     })
 

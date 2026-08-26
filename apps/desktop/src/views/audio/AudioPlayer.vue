@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon, NPopover, NSlider } from 'naive-ui'
 import {
@@ -38,6 +38,8 @@ const hasNext = computed(() =>
   && player.playlistIndex.value < player.playlist.value.length - 1,
 )
 const hasPrev = computed(() => player.playlistIndex.value > 0)
+const sleepMinutes = computed(() => player.sleepMinutes.value)
+const sleepRemaining = computed(() => player.sleepRemaining.value)
 
 // 进度拖动
 const isDragging = ref(false)
@@ -78,24 +80,9 @@ function toggleMute() {
 }
 
 // 睡眠定时
-const sleepMinutes = ref(0)
-const sleepRemaining = ref(0)
-let sleepTimer: ReturnType<typeof setInterval> | null = null
 const SLEEP_OPTIONS = [0, 15, 30, 60]
 function setSleepTimer(min: number) {
-  if (sleepTimer) { clearInterval(sleepTimer); sleepTimer = null }
-  sleepMinutes.value = min
-  sleepRemaining.value = min
-  if (min > 0) {
-    sleepTimer = setInterval(() => {
-      sleepRemaining.value--
-      if (sleepRemaining.value <= 0) {
-        player.engine.pause()
-        if (sleepTimer) { clearInterval(sleepTimer); sleepTimer = null }
-        sleepMinutes.value = 0
-      }
-    }, 60000)
-  }
+  player.setSleepTimer(min)
 }
 
 function fmtTime(s: number): string {
@@ -106,10 +93,6 @@ function fmtTime(s: number): string {
   if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
   return `${m}:${String(sec).padStart(2, '0')}`
 }
-
-onUnmounted(() => {
-  if (sleepTimer) clearInterval(sleepTimer)
-})
 
 function onBack() {
   router.back()

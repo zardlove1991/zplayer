@@ -1,4 +1,4 @@
-import { ref, shallowRef, nextTick, watch, onUnmounted } from 'vue'
+import { ref, shallowRef, nextTick, watch } from 'vue'
 import {
   useAudioHistoryStore,
   useAudioSettingStore,
@@ -9,6 +9,11 @@ import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { showToast } from '@/uni-shim/ui'
+import {
+  activateMediaSession,
+  bindMediaSessionController,
+  deactivateMediaSession,
+} from '@/composables/media-session'
 import { getLocalPlayUrl } from './audio-download'
 
 /**
@@ -50,9 +55,11 @@ function createPlayer() {
   const playlistIndex = ref(-1)
   const isPlaying = ref(false)
   const isLoading = ref(false)
+  const sleepMinutes = ref(0)
+  const sleepRemaining = ref(0)
 
   let lastHistoryWriteAt = 0
-  let mediaSessionBound = false
+  let sleepTimer: ReturnType<typeof setInterval> | null = null
 
   function updateMediaSession(
     show: AudioShow | null,
@@ -74,19 +81,12 @@ function createPlayer() {
     navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
   }
 
-  // Media Session action handlers — 注册一次
-  function bindMediaSessionActions() {
-    if (mediaSessionBound || !('mediaSession' in navigator)) return
-    mediaSessionBound = true
-    navigator.mediaSession.setActionHandler('play', () => togglePlay())
-    navigator.mediaSession.setActionHandler('pause', () => togglePlay())
-    navigator.mediaSession.setActionHandler('previoustrack', () => prev())
-    navigator.mediaSession.setActionHandler('nexttrack', () => next())
-    navigator.mediaSession.setActionHandler('seekto', (details) => {
-      if (details.seekTime != null) seekTo(details.seekTime)
-    })
-  }
-  bindMediaSessionActions()
+  bindMediaSessionController('audio', {
+    togglePlay: () => togglePlay(),
+    previousTrack: () => prev(),
+    nextTrack: () => next(),
+    seekTo: time => seekTo(time),
+  })
 
   const engineCallbacks: AudioEngineCallbacks = {
     onEnded: () => handleEnded(),
@@ -124,6 +124,30 @@ function createPlayer() {
   })
 
   // ─────────────── 核心接口 ───────────────
+
+  function clearSleepTimer() {
+    if (sleepTimer) {
+      clearInterval(sleepTimer)
+      sleepTimer = null
+    }
+    sleepMinutes.value = 0
+    sleepRemaining.value = 0
+  }
+
+  function setSleepTimer(minutes: number) {
+    clearSleepTimer()
+    if (minutes <= 0) return
+
+    sleepMinutes.value = minutes
+    sleepRemaining.value = minutes
+    sleepTimer = setInterval(() => {
+      sleepRemaining.value--
+      if (sleepRemaining.value > 0) return
+
+      clearSleepTimer()
+      if (engine.isPlaying.value) togglePlay()
+    }, 60_000)
+  }
 
   async function playEpisode(
     episode: AudioEpisode,
@@ -174,6 +198,7 @@ function createPlayer() {
         updateMediaSession(show, episode, false)
         return
       }
+      activateMediaSession('audio')
       // 应用默认倍速
       if (settingStore.defaultPlaybackRate && settingStore.defaultPlaybackRate !== 1) {
         engine.setRate(settingStore.defaultPlaybackRate)
@@ -200,6 +225,7 @@ function createPlayer() {
     if (!engine.audioElement.value) {
       const show = currentShow.value
       if (!show) return
+      activateMediaSession('audio')
       void playEpisode(episode, show, playlist.value)
       return
     }
@@ -215,6 +241,7 @@ function createPlayer() {
         )
       }
     } else {
+      activateMediaSession('audio')
       // 互斥：暂停 TTS（音乐进入时已经调过 music.stopMusic，互让）
       if (tts.isActive.value) tts.pause()
       void engine.play()
@@ -271,6 +298,8 @@ function createPlayer() {
   }
 
   function stop(): void {
+    deactivateMediaSession('audio')
+    clearSleepTimer()
     engine.stop()
     isPlaying.value = false
     currentShow.value = null
@@ -309,8 +338,6 @@ function createPlayer() {
     return false
   }
 
-  onUnmounted(() => engine.destroy())
-
   return {
     engine,
     isPlaying,
@@ -331,6 +358,9 @@ function createPlayer() {
     getResumePosition,
     historyStore,
     settingStore,
+    sleepMinutes,
+    sleepRemaining,
+    setSleepTimer,
   }
 }
 
@@ -341,5 +371,9 @@ export function useAudioPlayer() {
 
 /** 测试 / hot-reload 时重置单例。 */
 export function resetAudioPlayer(): void {
+  if (instance) {
+    instance.stop()
+    instance.engine.destroy()
+  }
   instance = null
 }

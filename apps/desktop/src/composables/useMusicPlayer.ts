@@ -8,6 +8,7 @@ import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { getLocalPlayUrl } from '@/utils/music-download'
 import { useDesktopLyric } from './useDesktopLyric'
+import { activateMediaSession, bindMediaSessionController, deactivateMediaSession } from './media-session'
 
 let instance: ReturnType<typeof createPlayer> | null = null
 
@@ -66,17 +67,12 @@ function createPlayer() {
   const sleepAfterCurrent = ref(false)
   function setSleepAfterCurrent(v: boolean) { sleepAfterCurrent.value = v }
 
-  // ── Media Session API ──
-  // 让 macOS 触控栏 / Windows 任务栏显示当前歌曲，媒体键控制播放
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.setActionHandler('play', () => togglePlay())
-    navigator.mediaSession.setActionHandler('pause', () => togglePlay())
-    navigator.mediaSession.setActionHandler('previoustrack', () => prev())
-    navigator.mediaSession.setActionHandler('nexttrack', () => next())
-    navigator.mediaSession.setActionHandler('seekto', (details) => {
-      if (details.seekTime != null) seekTo(details.seekTime)
-    })
-  }
+  bindMediaSessionController('music', {
+    togglePlay: () => void togglePlay(),
+    previousTrack: () => prev(),
+    nextTrack: () => next(),
+    seekTo: time => seekTo(time),
+  })
 
   function updateMediaSession(song: MusicSong | null, playing: boolean) {
     if (!('mediaSession' in navigator)) return
@@ -142,6 +138,7 @@ function createPlayer() {
     // 互斥：开始音乐前暂停听书（不停止，切回可继续）
     if (tts.isActive.value) tts.pause()
     musicStore.play(song, list)
+    activateMediaSession('music')
 
    // 0. 离线优先：检查本地缓存
    let streamUrl = ''
@@ -226,6 +223,7 @@ function createPlayer() {
 
   async function togglePlay() {
     if (!musicStore.currentSong) return
+    activateMediaSession('music')
     // 冷启动恢复态：currentSong 从 persist 恢复，但 audio 无 src → 重新拉流播放
     if (!musicStore.streamUrl || !engine.audioElement.value) {
       musicStore.setStreamUrl('')
@@ -264,6 +262,7 @@ function createPlayer() {
   }
 
   function stopMusic() {
+    deactivateMediaSession('music')
     engine.stop()
     musicStore.setPlaying(false)
     musicStore.currentSong = null

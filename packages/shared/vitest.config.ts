@@ -6,7 +6,7 @@ export default defineConfig({
     host: '127.0.0.1',
   },
   test: {
-    include: ['src/**/__tests__/**/*.test.ts'],
+    include: ['src/**/*.test.ts'],
     environment: 'node',
     globals: false,
     passWithNoTests: true,

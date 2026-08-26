@@ -266,7 +266,7 @@ export class EdgeTtsEngine implements NovelTtsEngine {
   }
 
   speak(text: string): void {
-    if (!text || typeof WebSocket === 'undefined') return
+    if (!text || (!this.bridgeAvailable() && typeof WebSocket === 'undefined')) return
     this.paused = false
     const myGen = ++this.gen
     this.closeWs()

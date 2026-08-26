@@ -37,6 +37,7 @@ describe('useAudioSubscriptionStore.applyPluginImports', () => {
       feedUrl: 'https://example.com/a.xml',
       title: '本地版',
       author: '本地作者',
+      cover: '',
       lastFetchedAt: 9999,
     })
     // plugin 再注入同名 feedUrl + 不同 title
@@ -61,6 +62,7 @@ describe('useAudioSubscriptionStore.applyPluginImports', () => {
       feedUrl: 'https://example.com/a.xml',
       title: '老节目',
       author: '老作者',
+      cover: '',
       lastFetchedAt: 5000,
     })
     s.unsubscribe('https://example.com/a.xml')
@@ -83,6 +85,7 @@ describe('useAudioSubscriptionStore.applyPluginImports', () => {
       feedUrl: 'https://example.com/a.xml',
       title: '原',
       author: '',
+      cover: '',
       lastFetchedAt: 0,
     })
     const before = s.getShow('https://example.com/a.xml')!.addedAt
@@ -119,6 +122,7 @@ describe('useAudioSubscriptionStore.applyPluginImports', () => {
       feedUrl: 'https://example.com/a.xml',
       title: '原',
       author: '',
+      cover: '',
       lastFetchedAt: 0,
     })
     const result = s.applyPluginImports([

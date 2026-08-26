@@ -51,6 +51,11 @@ interface CacheValue {
 const callTimestamps: number[] = []
 const responseCache = new Map<string, CacheValue>()
 
+export function resetItunesDiscoveryStateForTests(): void {
+  callTimestamps.length = 0
+  responseCache.clear()
+}
+
 function wait(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }

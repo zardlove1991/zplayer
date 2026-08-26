@@ -1,112 +1,149 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { ITunesDiscoveryAdapter } from './itunes'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ITunesDiscoveryAdapter, resetItunesDiscoveryStateForTests } from './itunes'
 
 class FakeHttp {
-  payload: any
-  status = 200
-  constructor(payload: any, status = 200) { this.payload = payload, this.status = status }
-  async request<T>(_opts: any) {
-    if (this.status !== 200) return { data: '', statusCode: this.status } as any
-    return { data: typeof this.payload === 'string' ? this.payload : JSON.stringify(this.payload), statusCode: this.status } as any
-  }
-}
+  calls = 0
 
-function makeAdapter(payload: any, status = 200) {
-  return new ITunesDiscoveryAdapter(new FakeHttp(payload, status) as any)
+  constructor(
+    private readonly payload: unknown,
+    private readonly status = 200,
+  ) {}
+
+  async request<T>() {
+    this.calls++
+    if (this.status < 200 || this.status >= 300) {
+      return { data: '', statusCode: this.status } as any
+    }
+    const data = typeof this.payload === 'string'
+      ? this.payload
+      : JSON.stringify(this.payload)
+    return { data, statusCode: this.status } as any
+  }
+
+  get<T>() {
+    return this.request<T>()
+  }
+
+  post<T>() {
+    return this.request<T>()
+  }
 }
 
 const SAMPLE_RESPONSE = {
   resultCount: 2,
   results: [
     {
-      wrapperType: 'track', kind: 'podcast',
-      collectionId: 1565096808, collectionName: '小宇宙编辑部',
+      wrapperType: 'track',
+      kind: 'podcast',
+      collectionId: 1565096808,
+      collectionName: '小宇宙编辑部',
       artistName: 'XYZ',
       feedUrl: 'https://feed.xyzfm.space/rqw76368ltwr',
-      artworkUrl60: 'https://img/60.jpg', artworkUrl100: 'https://img/100.jpg', artworkUrl600: 'https://img/600.jpg',
-      primaryGenreName: 'Leisure', country: 'USA',
+      artworkUrl60: 'https://img/60.jpg',
+      artworkUrl100: 'https://img/100.jpg',
+      artworkUrl600: 'https://img/600.jpg',
+      primaryGenreName: 'Leisure',
+      country: 'USA',
     },
     {
-      wrapperType: 'track', kind: 'podcast',
-      collectionId: 9999, collectionName: '无 feedUrl 的节目',
+      wrapperType: 'track',
+      kind: 'podcast',
+      collectionId: 9999,
+      collectionName: '无 feedUrl 的节目',
       artistName: 'no-feed',
-      // 没有 feedUrl，search 应过滤掉
     },
   ],
 }
 
-describe('ITunesDiscoveryAdapter.searchPodcasts', () => {
-  beforeEach(() => vi.useRealTimers())
+beforeEach(() => {
+  resetItunesDiscoveryStateForTests()
+})
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('ITunesDiscoveryAdapter.searchPodcasts', () => {
   it('字段映射：id / cover / category / country', async () => {
-    const ad = makeAdapter(SAMPLE_RESPONSE)
-    const shows = await ad.searchPodcasts('test')
-    expect(shows).toHaveLength(1) // 过滤掉无 feedUrl 的
-    expect(shows[0].id).toBe('1565096808')
-    expect(shows[0].feedUrl).toBe('https://feed.xyzfm.space/rqw76368ltwr')
-    expect(shows[0].title).toBe('小宇宙编辑部')
-    expect(shows[0].author).toBe('XYZ')
-    expect(shows[0].cover).toBe('https://img/600.jpg') // 优先 600
-    expect(shows[0].category).toBe('Leisure')
-    expect(shows[0].language).toBe('USA')
-    expect(shows[0].sourceKind).toBe('itunes')
-    expect(shows[0].medium).toBe('podcast')
+    const http = new FakeHttp(SAMPLE_RESPONSE)
+    const shows = await new ITunesDiscoveryAdapter(http as any).searchPodcasts('field-mapping')
+
+    expect(shows).toHaveLength(1)
+    expect(shows[0]).toMatchObject({
+      id: '1565096808',
+      sourceKind: 'itunes',
+      feedUrl: 'https://feed.xyzfm.space/rqw76368ltwr',
+      title: '小宇宙编辑部',
+      author: 'XYZ',
+      cover: 'https://img/600.jpg',
+      category: 'Leisure',
+      language: 'USA',
+      medium: 'podcast',
+    })
   })
 
   it('空关键词直接返回空数组（不打网络）', async () => {
-    const ad = makeAdapter(SAMPLE_RESPONSE)
-    const shows = await ad.searchPodcasts('   ')
+    const http = new FakeHttp(SAMPLE_RESPONSE)
+    const shows = await new ITunesDiscoveryAdapter(http as any).searchPodcasts('   ')
+
     expect(shows).toEqual([])
+    expect(http.calls).toBe(0)
   })
 
-  it('非 200 响应抛错', async () => {
-    const ad = makeAdapter('internal error', 500)
-    await expect(ad.searchPodcasts('test')).rejects.toThrowError(/HTTP 500/)
+  it('非 2xx 响应抛错', async () => {
+    const http = new FakeHttp('internal error', 500)
+    await expect(new ITunesDiscoveryAdapter(http as any).searchPodcasts('http-error'))
+      .rejects.toThrowError('HTTP 500')
   })
 
   it('30s 内重复搜索命中本地缓存（不重复打网络）', async () => {
-    let calls = 0
-    class CountingHttp extends FakeHttp {
-      async request<T>(_o: any) { calls = () => 1; return super.request<T>(_o) }
-    }
-    const ad = new ITunesDiscoveryAdapter(new CountingHttp(SAMPLE_RESPONSE) as any)
-    await ad.searchPodcasts('cache-test')
-    await ad.searchPodcasts('cache-test')
-    expect(calls).toBe(1)
+    const http = new FakeHttp(SAMPLE_RESPONSE)
+    const adapter = new ITunesDiscoveryAdapter(http as any)
+
+    await adapter.searchPodcasts('cache-test')
+    await adapter.searchPodcasts('cache-test')
+    expect(http.calls).toBe(1)
   })
 
-  it('rate-limit：18 次/60s 滑窗内第 19 次会 wait', async () => {
+  it('rate-limit：18 次/60s 滑窗内第 19 次会等待', async () => {
     vi.useFakeTimers()
-    let calls = 0
-    class CountingHttp extends FakeHttp {
-      async request<T>(_o: any) { calls = () => 1; return super.request<T>(_o) }
-    }
-    const ad = new ITunesDiscoveryAdapter(new CountingHttp(SAMPLE_RESPONSE) as any)
-    // 第一次会触发 takeRateSlot
-    const p1 = ad.searchPodcasts('q1')
-    await vi.runAllTimersAsync()
-    await p1
-    expect(calls).toBeGreaterThan(0)
-    // 这里只验证不会无限 hang，详情限流逻辑见 itunes.ts 的 RATE_MAX_CALLS 调整
-    vi.useRealTimers()
+    const http = new FakeHttp(SAMPLE_RESPONSE)
+    const adapter = new ITunesDiscoveryAdapter(http as any)
+
+    await Promise.all(Array.from(
+      { length: 18 },
+      (_, index) => adapter.searchPodcasts(`rate-${index}`),
+    ))
+    expect(http.calls).toBe(18)
+
+    const delayed = adapter.searchPodcasts('rate-delayed')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(http.calls).toBe(18)
+
+    await vi.advanceTimersByTimeAsync(60_100)
+    await delayed
+    expect(http.calls).toBe(19)
   })
 })
 
 describe('ITunesDiscoveryAdapter.lookupByCollectionId', () => {
   it('返回单条节目', async () => {
-    const ad = makeAdapter(SAMPLE_RESPONSE)
-    const show = await ad.lookupByCollectionId('1565096808')
+    const http = new FakeHttp(SAMPLE_RESPONSE)
+    const show = await new ITunesDiscoveryAdapter(http as any).lookupByCollectionId('1565096808')
+
     expect(show.id).toBe('1565096808')
     expect(show.feedUrl).toBe('https://feed.xyzfm.space/rqw76368ltwr')
   })
 
   it('找不到时抛错', async () => {
-    const ad = makeAdapter({ resultCount: 0, results: [] })
-    await expect(ad.lookupByCollectionId('1')).rejects.toThrowError(/未找到/)
+    const http = new FakeHttp({ resultCount: 0, results: [] })
+    await expect(new ITunesDiscoveryAdapter(http as any).lookupByCollectionId('missing'))
+      .rejects.toThrowError(/未找到/)
   })
 
   it('非 JSON 响应抛错', async () => {
-    const ad = makeAdapter('<html>not json</html>')
-    await expect(ad.lookupByCollectionId('1')).rejects.toThrowError(/非 JSON/)
+    const http = new FakeHttp('<html>not json</html>')
+    await expect(new ITunesDiscoveryAdapter(http as any).lookupByCollectionId('invalid-json'))
+      .rejects.toThrowError(/非 JSON/)
   })
 })

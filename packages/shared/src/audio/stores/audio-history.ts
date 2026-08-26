@@ -44,6 +44,7 @@ export const useAudioHistoryStore = defineStore('audio-history', () => {
       completedAt: prev?.completedAt,
       progress,
     }
+    enforceLimit()
   }
 
   function markCompleted(showId: string, episodeId: string): void {
@@ -56,6 +57,7 @@ export const useAudioHistoryStore = defineStore('audio-history', () => {
       progress: 1,
       position: prev.duration,
     }
+    enforceLimit()
   }
 
   function remove(showId: string, episodeId: string): void {

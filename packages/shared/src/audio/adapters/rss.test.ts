@@ -101,7 +101,7 @@ describe('RssAdapter.fetchEpisodes', () => {
     const xml = `<rss version="2.0"><channel>
       <title>only</title>
       <item><title>no enclosure</title><guid>1</guid></item>
-      <item><enclosure url="x.mp3" type="audio/mpeg" length="100"/><guid>2</guid></item>
+      <item><title>valid</title><enclosure url="x.mp3" type="audio/mpeg" length="100"/><guid>2</guid></item>
       <item><title>no guid</title><enclosure url="y.mp3" type="audio/mpeg" length="100"/></item>
     </channel></rss>`
     const eps = await makeAdapter(xml).fetchEpisodes('https://x')

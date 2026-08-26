@@ -23,6 +23,7 @@ import { useNovelSettingStore, useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useMusicPlayer } from './composables/useMusicPlayer'
 import { useAudioPlayer } from './audio/useAudioPlayer'
+import { getActiveMediaSessionKey } from './composables/media-session'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
@@ -150,16 +151,21 @@ watch(() => musicStore.playing, (playing) => {
   return aggregatePluginRefresher.refresh(force)
 }
 
+function activeShortcutPlayer() {
+  return getActiveMediaSessionKey() === 'audio' ? audioPlayer : globalShortcutPlayer
+}
+
 onMounted(async () => {
   window.electronAPI?.on('global-shortcut:action', ({ action }: { action: string }) => {
-    if (action === 'playPause') void globalShortcutPlayer.togglePlay()
-    else if (action === 'previous') globalShortcutPlayer.prev()
-    else if (action === 'next') globalShortcutPlayer.next()
+    const shortcutPlayer = activeShortcutPlayer()
+    if (action === 'playPause') void shortcutPlayer.togglePlay()
+    else if (action === 'previous') shortcutPlayer.prev()
+    else if (action === 'next') shortcutPlayer.next()
     else if (action === 'volumeUp') {
-      globalShortcutPlayer.engine.setVolume(Math.min(1, globalShortcutPlayer.engine.volume.value + 0.05))
+      shortcutPlayer.engine.setVolume(Math.min(1, shortcutPlayer.engine.volume.value + 0.05))
     }
     else if (action === 'volumeDown') {
-      globalShortcutPlayer.engine.setVolume(Math.max(0, globalShortcutPlayer.engine.volume.value - 0.05))
+      shortcutPlayer.engine.setVolume(Math.max(0, shortcutPlayer.engine.volume.value - 0.05))
     }
     else if (action === 'togglePlayer') {
       musicPlayerShow.value = !musicPlayerShow.value
@@ -426,6 +432,5 @@ watch(
     transform: none;
   }
 }</style>
-
 
 
