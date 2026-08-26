@@ -6,6 +6,8 @@
 
 **Architecture:** 单包静态构建（Astro 4.x + 原生 CSS），不引入任何项目共享依赖（landing 不引 `@zplayer/shared`）；base path `/zplayer-release/`（部署到 `<username>.github.io/zplayer-release/`）+ peaceiris/actions-gh-pages@v4 跨仓库推送产物到 `zardlove1991/zplayer-release` 仓库的 `gh-pages` 分支。
 
+> **双仓库架构**：私有主仓库 `zardlove1991/zplayer`（业务代码 + workflow）→ 公开发布仓库 `zardlove1991/zplayer-release`（landing 静态 + 桌面端 release）。PAT 跨仓库操作复用 release.yml 已有的 `secrets.RELEASE_REPO_TOKEN`。
+
 **Tech Stack:** Astro 4.x, @astrojs/check（typescript 校验）, @fontsource/inter（字体）, peaceiris/actions-gh-pages@v4（跨仓库推 gh-pages）
 
 **Spec:** [`docs/superpowers/specs/2026-08-26-zplayer-landing-design.md`](../specs/2026-08-26-zplayer-landing-design.md)
@@ -1451,6 +1453,8 @@ git commit -m "feat(landing): 接入 turborepo,新增 build:landing 任务"
 - Create: `.github/workflows/deploy-landing.yml`
 
 > **架构**：landing 静态产物由本仓库 GitHub Actions 构建后，**跨仓库**推送到 `zardlove1991/zplayer-release` 仓库的 `gh-pages` 分支，由该仓库的 GitHub Pages 服务。复用 release.yml 已有的 PAT (`secrets.RELEASE_REPO_TOKEN`)。
+>
+> **仓库可见性**：私有主仓库 `zardlove1991/zplayer`（业务代码） → 公开发布仓库 `zardlove1991/zplayer-release`（landing 静态产物 + 桌面端 release）。GitHub Pages 服务的是**公开仓库**，所以可正常工作。
 
 - [ ] **Step 1: 创建 `apps/landing/public/og-image.svg`**
 

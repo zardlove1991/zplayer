@@ -58,19 +58,31 @@
 - **现有 apps**：`apps/mobile`（uni-app + Vue 3）、`apps/desktop`（Electron + Vue 3）
 - **现有 packages**：`packages/shared`（业务层）、`packages/m3u8-strip`（m3u8 算法）
 - **CI/CD**：已有 `.github/workflows/release.yml`（桌面端发布到 `zplayer-release` 仓库的 GitHub Releases），新增 `deploy-landing.yml` 复用同样的 PAT (`secrets.RELEASE_REPO_TOKEN`)
-- **仓库可见性**：公开仓库
-- **发布仓库**：`zardlove1991/zplayer-release`（公开），landing 也推到这个仓库的 `gh-pages` 分支
-- **部署平台**：GitHub Pages（`zplayer-release` 仓库的 Pages）
+- **仓库可见性（双仓库架构）**：
+  - **`zardlove1991/zplayer`**（私有主仓库）：业务代码 + GitHub Actions workflow，不对外公开
+  - **`zardlove1991/zplayer-release`**（公开发布仓库）：只放用户需要的发布产物（桌面端 release assets + landing 静态产物）
+- **发布仓库**：`zardlove1991/zplayer-release`（公开），landing 产物推到该仓库的 `gh-pages` 分支，桌面端产物推到 GitHub Releases
+- **部署平台**：GitHub Pages（`zplayer-release` 仓库的 Pages，公开仓库所以可服务）
 
 ### 3.2 Turborepo 现状
 
 `turbo.json` 已有任务：`dev`、`build`、`build:h5`、`build:app`、`build:win`、`build:mac`、`build:shared`、`lint`、`typecheck`、`test`。需要新增 `build:landing`。
 
-### 3.3 GitHub 用户名
+### 3.3 双仓库架构
 
-GitHub 用户名：`zardlove1991`（已确认）
+| 仓库 | 可见性 | 角色 | 内容 |
+|------|--------|------|------|
+| `zardlove1991/zplayer` | **私有** | 主开发仓库 | mobile / desktop / shared / m3u8-strip / landing 源文件 + GitHub Actions workflow |
+| `zardlove1991/zplayer-release` | **公开** | 发布产物仓库 | 桌面端 release assets（dmg/exe）+ landing 静态产物（gh-pages 分支）+ GitHub Pages 服务 |
 
-`zardlove1991/zplayer-release` 是另一个公开发布仓库（桌面端产物已发布到该仓库的 GitHub Releases，landing 产物推到这个仓库的 `gh-pages` 分支）。
+**为什么是双仓库**：
+- 业务代码 / 测试 / 内部文档**不公开**（私有主仓）
+- 用户需要的产物（安装包 + 推广页面）**公开可访问**（公开发布仓）
+- 这是开源项目常见的"私有开发 + 公开发布"模式
+
+**GitHub Actions 跨仓库操作**：
+- 私有仓库的 workflow 用 PAT (`secrets.RELEASE_REPO_TOKEN`) 推送到公开仓库的 gh-pages 分支
+- PAT 权限要求：`workflow` scope（已有，release.yml 在用说明够用）
 
 ## 4. 设计方案
 
