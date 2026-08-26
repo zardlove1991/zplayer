@@ -82,9 +82,13 @@ export function normalizeMusicPlaylist(pl: MusicPlaylistItem): MusicPlaylistItem
     // 兼容异常旧数据：可见歌曲不应带墓碑。
     if (index < pl.songs.length) delete pl.songMeta![key].removedAt
   })
-  pl.songs = pl.songs
+  const songs = pl.songs
     .filter(song => !pl.songMeta![playlistSongKey(song)].removedAt)
     .sort((a, b) => pl.songMeta![playlistSongKey(a)].order - pl.songMeta![playlistSongKey(b)].order)
+  const songsChanged = songs.length !== pl.songs.length
+    || songs.some((song, index) => song !== pl.songs[index])
+  // 归一化会被同步快照和 computed getter 反复调用；已一致时不能重写依赖数组。
+  if (songsChanged) pl.songs = songs
   return pl
 }
 

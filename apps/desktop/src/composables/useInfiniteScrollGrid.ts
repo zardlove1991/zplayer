@@ -19,7 +19,7 @@
  * - fetchPage 返回的 list + hasMore 会被原样使用，不做隐式 dedup（需要 dedup 用 shouldAppend）
  * - 模板上：n-infinite-scroll 绑 handleLoad + scrollAreaRef，grid 容器绑 gridRef
  */
-import { nextTick, onActivated, onBeforeUnmount, ref, watch, type ComponentPublicInstance, type Ref } from 'vue'
+import { nextTick, onActivated, onBeforeUnmount, ref, shallowRef, watch, type ComponentPublicInstance, type Ref } from 'vue'
 
 export interface InfiniteScrollGridOptions<T> {
   /**
@@ -55,11 +55,28 @@ export interface InfiniteScrollGridReturn<T> {
   handleLoad: () => Promise<void>
 }
 
+interface InfiniteScrollInstance extends ComponentPublicInstance {
+  scrollbarInstRef?: { containerRef?: unknown }
+}
+
+function resolveScrollArea(
+  value: HTMLElement | ComponentPublicInstance | null,
+): HTMLElement | null {
+  if (value instanceof HTMLElement) return value
+
+  const instance = value as InfiniteScrollInstance | null
+  const container = instance?.scrollbarInstRef?.containerRef
+  if (container instanceof HTMLElement) return container
+
+  const el = instance?.$el
+  return el instanceof HTMLElement ? el : null
+}
+
 export function useInfiniteScrollGrid<T>(opts: InfiniteScrollGridOptions<T>): InfiniteScrollGridReturn<T> {
   const maxFillPages = opts.maxFillPages ?? 4
   const skeletonCount = opts.skeletonCount ?? 12
 
-  const items = ref<T[]>([])
+  const items = shallowRef<T[]>([])
   const page = ref(1)
   const loading = ref(false)
   const loadingMore = ref(false)
@@ -77,6 +94,9 @@ export function useInfiniteScrollGrid<T>(opts: InfiniteScrollGridOptions<T>): In
   // 注意 fillViewportIfShort 内部的多次 fetch 共享同一个 loadSeq（不递增），
   // 因为它们是同一次 reload 操作的延伸，不应该被自身互相打断。
   let loadSeq = 0
+  let fillGeneration = 0
+  let fillActive = false
+  let fillRerunRequested = false
 
   /** 拉一页并按规则合并到 items。token 用于陈旧请求守卫（可选）。 */
   async function fetchAndMerge(
@@ -132,13 +152,14 @@ export function useInfiniteScrollGrid<T>(opts: InfiniteScrollGridOptions<T>): In
    * 全屏场景下用户初次进入看到 1 页铺不满视口 → 滚动条不出现 → handleLoad 永远不触发。
    * 这个函数主动补齐 1~N 页让滚动条出现，但不会无限拉（maxFillPages 限制）。
    */
-  async function fillViewportIfShort(token: number) {
+  async function fillViewportLoop(token: number, generation: number) {
     for (let i = 0; i < maxFillPages; i++) {
-      if (token !== loadSeq) return // 期间用户切分类/换源，丢弃本轮补齐
+      if (token !== loadSeq || generation !== fillGeneration) return
       if (!hasMore.value) return // 已无更多
 
       await nextTick()
-      const area = scrollAreaRef.value
+      if (token !== loadSeq || generation !== fillGeneration) return
+      const area = resolveScrollArea(scrollAreaRef.value)
       const grid = gridRef.value
       if (!area || !grid) return
       // grid.scrollHeight: 内容总高度；area.clientHeight: 父容器可视高度
@@ -147,7 +168,7 @@ export function useInfiniteScrollGrid<T>(opts: InfiniteScrollGridOptions<T>): In
 
       const next = page.value + 1
       const { added, hasMoreAfter } = await fetchAndMerge(next, true, token)
-      if (token !== loadSeq) return
+      if (token !== loadSeq || generation !== fillGeneration) return
       if (!added) {
         // 上游返回空页 → fetchAndMerge 已锁 hasMore
         return
@@ -156,6 +177,27 @@ export function useInfiniteScrollGrid<T>(opts: InfiniteScrollGridOptions<T>): In
     }
     // 达到 maxFillPages 后如果仍没铺满（4K 屏极端情况），放弃；
     // 用户实际滚动时 n-infinite-scroll 仍会接管后续加载。
+  }
+
+  /** Reload 和 ResizeObserver 首次回调可能同时到达，只保留一轮补页。 */
+  async function fillViewportIfShort(token: number): Promise<void> {
+    const generation = ++fillGeneration
+    if (fillActive) {
+      fillRerunRequested = true
+      return
+    }
+
+    fillActive = true
+    try {
+      await fillViewportLoop(token, generation)
+    }
+    finally {
+      fillActive = false
+      if (fillRerunRequested) {
+        fillRerunRequested = false
+        void fillViewportIfShort(loadSeq)
+      }
+    }
   }
 
   /** 重置列表 + 拉第 1 页 + viewport-fill 补齐 */
@@ -208,13 +250,10 @@ export function useInfiniteScrollGrid<T>(opts: InfiniteScrollGridOptions<T>): In
   watch(scrollAreaRef, (instance) => {
     resizeObserver?.disconnect()
     resizeObserver = null
-    // 兼容原生 HTMLElement 与 ComponentPublicInstance：统一归一到 HTMLElement
-    const raw = instance instanceof HTMLElement
-      ? instance
-      : (instance as ComponentPublicInstance | null)?.$el ?? null
-    // 极少数情况 $el 可能是 null（fragment 组件）或 Text/Comment 节点，
+    // NInfiniteScroll 的根元素不一定是滚动容器；优先取内部 scrollbar container。
+    // 兼容原生 HTMLElement 与普通组件 $el；极少数情况 $el 可能是 Text/Comment 节点，
     // 必须用 instanceof HTMLElement 兜底验证，绝不传非 Element 给 ResizeObserver。
-    const target = raw instanceof HTMLElement ? raw : null
+    const target = resolveScrollArea(instance)
     if (target && typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
         // 只在「已铺满」的边界附近判断：变大后才需要补；缩小不需要

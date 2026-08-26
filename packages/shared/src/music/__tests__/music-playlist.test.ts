@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import { nextTick, watchEffect } from 'vue'
 import { useMusicPlaylistStore, MAX_PLAYLISTS, MAX_SONGS_PER_PLAYLIST } from '../stores/music-playlist'
 import type { MusicSong } from '../adapters/types'
 
@@ -45,6 +46,25 @@ describe('music-playlist', () => {
 
     s.remove(id)
     expect(s.getPlaylist(id)).toBeUndefined()
+  })
+
+  it('getPlaylist 可安全用于响应式读取且不重写 songs 数组', async () => {
+    const s = useMusicPlaylistStore()
+    const id = s.create('稳定读取')!
+    s.addSongs(id, [mk({ id: 'a' }), mk({ id: 'b' })])
+
+    s.getPlaylist(id)
+    const songs = s.playlists[0].songs
+    let reads = 0
+    const stop = watchEffect(() => {
+      reads++
+      expect(s.getPlaylist(id)!.songs.length).toBe(2)
+    })
+    await nextTick()
+    stop()
+
+    expect(s.playlists[0].songs).toBe(songs)
+    expect(reads).toBe(1)
   })
 
   it('addSong 按 (id, source) 去重，返回 exists', () => {
