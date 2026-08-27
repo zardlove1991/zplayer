@@ -101,6 +101,11 @@ async function onUnsubscribe() {
 
 async function onPlayEpisode(ep: AudioEpisode) {
   if (!show.value) return
+  // LRTS VIP 锁定集：UI 层已置灰禁点，这里兜底拦截防外部直链绕过。
+  if (ep.isVip) {
+    showToast({ title: '需开通 VIP 后播放', icon: 'error' })
+    return
+  }
   // LRTS 单集的 audioUrl 在 adapter fetchEpisodes 时为空字符串（spec §1.3 调研未完成），
   // 播放前调 fetchPlayUrl 拿直链。失败 toast 提示；占位不影响订阅 store / history / UI 流程。
   let playableEp = ep
@@ -204,7 +209,14 @@ function mediumLabel(medium?: string): string {
 </template>
 
 <style scoped>
-.audio-show { padding: 18px 24px 32px; max-width: 1080px; margin: 0 auto; }
+.audio-show {
+  padding: 18px 24px 32px;
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
 
 .back-btn {
   display: inline-flex;
@@ -219,6 +231,7 @@ function mediumLabel(medium?: string): string {
   font-size: 12px;
   border-radius: var(--radius-xs);
   transition: color 0.12s, background 0.12s;
+  flex-shrink: 0;
 }
 .back-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 
@@ -230,6 +243,10 @@ function mediumLabel(medium?: string): string {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   margin-bottom: 24px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex-shrink: 0;
 }
 .cover {
   width: 140px; height: 140px;
@@ -274,6 +291,12 @@ function mediumLabel(medium?: string): string {
 }
 .actions { display: flex; gap: 8px; margin-top: 4px; }
 
+.episodes {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 .episodes-header {
   display: flex;
   align-items: baseline;
@@ -295,8 +318,6 @@ function mediumLabel(medium?: string): string {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
-  max-height: 60vh;
-  overflow-y: auto;
 }
 .ep-list :deep(.ep-row:last-child) { border-bottom: none; }
 .loading-more { padding: 12px; }

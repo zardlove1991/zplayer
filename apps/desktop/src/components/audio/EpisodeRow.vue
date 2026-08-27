@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NIcon } from 'naive-ui'
-import { PlayOutline, CheckmarkCircle } from '@vicons/ionicons5'
+import { PlayOutline, CheckmarkCircle, LockClosed } from '@vicons/ionicons5'
 import type { AudioEpisode, AudioShow } from '@zplayer/shared/audio'
 import { useAudioHistoryStore } from '@zplayer/shared/audio'
 
@@ -20,6 +20,7 @@ const progressPercent = computed(() => {
 
 const isCompleted = computed(() => !!entry.value?.completedAt)
 const inProgress = computed(() => progressPercent.value > 0 && progressPercent.value < 100)
+const isVipLocked = computed(() => props.episode.isVip === true)
 
 function fmtDuration(s?: number): string {
   if (!s || !Number.isFinite(s)) return ''
@@ -43,23 +44,26 @@ function fmtPubDate(t?: number): string {
 <template>
   <div
     class="ep-row"
-    :class="{ 'ep-row--done': isCompleted, 'ep-row--active': inProgress }"
+    :class="{ 'ep-row--done': isCompleted, 'ep-row--active': inProgress, 'ep-row--locked': isVipLocked }"
     role="button"
     tabindex="0"
-    :aria-label="`播放 ${episode.title}`"
-    @click="emit('play', episode)"
-    @keydown.enter="emit('play', episode)"
-    @keydown.space.prevent="emit('play', episode)"
+    :aria-label="isVipLocked ? `${episode.title}（需开通 VIP）` : `播放 ${episode.title}`"
+    @click="!isVipLocked && emit('play', episode)"
+    @keydown.enter="!isVipLocked && emit('play', episode)"
+    @keydown.space.prevent="!isVipLocked && emit('play', episode)"
   >
     <button class="play-btn" type="button" tabindex="-1" :aria-label="`播放 ${episode.title}`">
-      <n-icon v-if="isCompleted" size="16"><CheckmarkCircle /></n-icon>
+      <n-icon v-if="isVipLocked" size="16"><LockClosed /></n-icon>
+      <n-icon v-else-if="isCompleted" size="16"><CheckmarkCircle /></n-icon>
       <n-icon v-else size="16"><PlayOutline /></n-icon>
     </button>
     <div class="meta">
       <div class="title-row">
         <span class="title" :title="episode.title">{{ episode.title }}</span>
+        <span v-if="isVipLocked" class="vip-badge">VIP</span>
       </div>
       <div class="sub">
+        <span v-if="isVipLocked" class="locked-tip">需开通 VIP 后播放</span>
         <span v-if="episode.pubDate" class="pub-date">{{ fmtPubDate(episode.pubDate) }}</span>
         <span v-if="episode.pubDate && episode.durationSec" class="dot">·</span>
         <span v-if="episode.durationSec" class="duration">{{ fmtDuration(episode.durationSec) }}</span>
@@ -86,6 +90,10 @@ function fmtPubDate(t?: number): string {
 .ep-row:focus-visible { background: var(--accent-bg); }
 .ep-row--done .title { color: var(--text-muted); }
 .ep-row--active { background: var(--accent-bg); }
+.ep-row--locked { cursor: not-allowed; opacity: 0.55; }
+.ep-row--locked:hover { background: transparent; }
+.ep-row--locked .play-btn { color: var(--text-muted); }
+.ep-row--locked:hover .play-btn { background: var(--bg-elevated); color: var(--text-muted); transform: none; }
 
 .play-btn {
   flex-shrink: 0;
@@ -118,6 +126,17 @@ function fmtPubDate(t?: number): string {
   flex: 1;
   min-width: 0;
 }
+.vip-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #b9800d;
+  background: rgba(245, 158, 11, 0.15);
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+.locked-tip { color: var(--text-muted); }
 .sub {
   display: flex;
   align-items: center;

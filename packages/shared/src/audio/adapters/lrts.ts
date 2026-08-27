@@ -132,6 +132,10 @@ function menuItemToEpisode(item: any, showId: string): AudioEpisode | null {
     chaptersUrl: undefined,
     section: Number(item.section) || undefined,
     entityType,
+    cantListen: item.cantListen === 1 ? 1 : 0,
+    // VIP 锁定：payType=2 表示付费/VIP，buy=1 表示已购买（已购不锁定）。
+    // 实测 section 1~4 的 payType=0（免费），section 5 起 payType=2（VIP）。
+    isVip: item.payType === 2 && item.buy !== 1,
   }
 }
 

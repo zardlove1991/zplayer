@@ -81,6 +81,19 @@ export interface AudioEpisode {
    * 实测有声书 = 3、专辑 = 1。LRTS adapter 从 menuList 上下文推断，其他 adapter 不填。
    */
   entityType?: number
+  /**
+   * LRTS menuList[].cantListen —— 单集播放门禁（API 原始字段）。
+   * 实测该字段恒为 0（API 层不锁），VIP 锁定改用 isVip 字段判断。保留本字段作 API 保真。
+   */
+  cantListen?: 0 | 1
+  /**
+   * LRTS menuList[].payType 派生 —— 单集 VIP 锁定标识。
+   * true = VIP/付费锁定（payType === 2 且未购买），UI 层据此置灰 + 显示锁标 + VIP 徽章，播放前拦截 toast。
+   * 派生规则：payType === 2 && buy !== 1（已购买的付费集不锁定，可正常播放）。
+   * 实测 section 1~4 的 payType=0（免费），section 5 起 payType=2（VIP）—— 与「从第 5 集开始是 VIP」一致。
+   * 其他 adapter 不填。
+   */
+  isVip?: boolean
 }
 
 /**

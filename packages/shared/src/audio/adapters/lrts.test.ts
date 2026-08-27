@@ -288,6 +288,40 @@ describe('LrtsAdapter.fetchEpisodes', () => {
     const adapter = makeAdapter(JSON.stringify({ status: 500, msg: '服务异常' }))
     await expect(adapter.fetchEpisodes('lrts:1')).rejects.toThrowError(/服务异常/)
   })
+
+  it('VIP 派生：payType=2 且 buy≠1 → isVip=true；buy=1 已购 → isVip=false；payType=0 免费 → isVip=false', async () => {
+    const adapter = makeAdapter('{}')
+    const spy = vitest.spyOn(adapter as any, 'fetchText')
+    spy.mockImplementation(async (url: string) => {
+      if (url.includes('/ajax/getBookMenu')) {
+        return JSON.stringify({
+          status: 0,
+          data: null,
+          bookId: 29513169,
+          sections: 10,
+          userType: 0,
+          list: [
+            // section 1：免费（payType=0）
+            { id: 2951316900010004, sectionId: '2951316900010004', section: 1, name: '001-免费', length: 482, payType: 0, buy: 0, cantListen: 0 },
+            // section 5：VIP 锁定（payType=2，未购买）
+            { id: 2951316900010008, sectionId: '2951316900010008', section: 5, name: '005-VIP', length: 337, payType: 2, buy: 0, cantListen: 0 },
+            // section 6：付费但已购买（payType=2，buy=1）→ 不锁定
+            { id: 2951316900010009, sectionId: '2951316900010009', section: 6, name: '006-已购', length: 473, payType: 2, buy: 1, cantListen: 0 },
+          ],
+        })
+      }
+      return ''
+    })
+
+    const result = await adapter.fetchEpisodes('lrts:29513169', 1, 50)
+    expect(result.episodes).toHaveLength(3)
+    expect(result.episodes[0].isVip).toBe(false) // payType=0 免费
+    expect(result.episodes[1].isVip).toBe(true) // payType=2 未购买 → VIP 锁定
+    expect(result.episodes[2].isVip).toBe(false) // payType=2 已购买 → 不锁定
+    // cantListen 是 API 原始字段（实测恒为 0），isVip 才是 UI 锁信号
+    expect(result.episodes[0].cantListen).toBe(0)
+    expect(result.episodes[1].cantListen).toBe(0)
+  })
 })
 
 describe('LrtsAdapter.fetchCategories', () => {
