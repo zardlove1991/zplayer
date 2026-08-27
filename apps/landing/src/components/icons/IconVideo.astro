@@ -1,0 +1,12 @@
+---
+interface Props {
+  size?: number;
+}
+
+const { size = 24 } = Astro.props;
+---
+
+<svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="m16 13 5.2 3V8L16 11" />
+  <rect x="2" y="6" width="14" height="12" rx="2" />
+</svg>

@@ -1,0 +1,249 @@
+---
+import type { I18nContent } from '../i18n/types';
+
+interface Props {
+  content: I18nContent['screenshots'];
+}
+
+const { content } = Astro.props;
+const screenshotPath = `${import.meta.env.BASE_URL}pic`;
+const moduleOrder = ['video', 'live', 'music', 'novel', 'comic'] as const;
+
+// 辅助函数：将 .jpg 替换为 .webp
+const getWebpPath = (jpgPath: string) => jpgPath.replace('.jpg', '.webp');
+
+// Module icons as inline SVG (no emoji per taste-skill guidelines)
+const moduleIcons = {
+  video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
+  live: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>`,
+  music: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+  novel: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
+  comic: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6"/><path d="M9 15h6"/><path d="M9 12h6"/></svg>`,
+};
+
+const moduleInfo: Record<string, { color: string; icon: string }> = {
+  video: { color: 'var(--cyan)', icon: moduleIcons.video },
+  live: { color: 'var(--coral)', icon: moduleIcons.live },
+  music: { color: 'var(--orange)', icon: moduleIcons.music },
+  novel: { color: 'var(--violet)', icon: moduleIcons.novel },
+  comic: { color: 'var(--green)', icon: moduleIcons.comic },
+};
+---
+
+<section id="preview" class="section screenshots-section" aria-labelledby="preview-title">
+  <div class="container">
+    <div class="section-head fade-up">
+      <span class="eyebrow">{content.eyebrow}</span>
+      <h2 id="preview-title" class="section-title">{content.title}</h2>
+      <p class="section-lead">{content.lead}</p>
+    </div>
+
+    <div class="modules-container">
+      {moduleOrder.map((moduleKey, moduleIndex) => {
+        const module = content.modules[moduleKey];
+        if (!module) return null;
+
+        const info = moduleInfo[moduleKey];
+
+        return (
+          <div class="screenshot-module fade-up" style={`--module-delay: ${moduleIndex * 150}ms`}>
+            <div class="module-header">
+              <span class="module-icon" style={`color: ${info.color}`} set:html={info.icon} />
+              <h3 class="module-title">{module.title}</h3>
+              <div class="module-line" style={`background: linear-gradient(90deg, ${info.color} 0%, transparent 100%)`}></div>
+            </div>
+
+            <div class="screenshot-grid" data-items={module.items.length}>
+              {module.items.map((item, itemIndex) => (
+                <figure class="screenshot-card" style={`--item-delay: ${itemIndex * 80}ms`}>
+                  <div class="screenshot-frame">
+                    <div class="frame-border"></div>
+                    <picture>
+                      <source
+                        srcset={`${screenshotPath}/${getWebpPath(item.file)}`}
+                        type="image/webp"
+                      />
+                      <img
+                        src={`${screenshotPath}/${item.file}`}
+                        alt={item.alt}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    </picture>
+                    <div class="frame-overlay"></div>
+                  </div>
+                  <figcaption class="screenshot-caption">{item.caption}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  </div>
+</section>
+
+<style>
+  .screenshots-section {
+    position: relative;
+  }
+
+  .modules-container {
+    display: flex;
+    flex-direction: column;
+    gap: 72px;
+    margin-top: 48px;
+  }
+
+  /* Module header */
+  .module-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+
+  .module-icon {
+    font-size: 1.5rem;
+    line-height: 1;
+  }
+
+  .module-title {
+    font-family: 'Outfit', sans-serif;
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 0;
+  }
+
+  .module-line {
+    flex: 1;
+    height: 1px;
+    opacity: 0.3;
+  }
+
+  /* Screenshot grid */
+  .screenshot-grid {
+    display: grid;
+    gap: 24px;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  }
+
+  /* Video module: 3 items, 3 columns */
+  .screenshot-grid[data-items="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* 2 items modules: 2 columns */
+  .screenshot-grid[data-items="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .screenshot-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .screenshot-frame {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .frame-border {
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--border);
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .screenshot-card:hover .screenshot-frame {
+    transform: translateY(-6px) scale(1.02);
+    box-shadow: var(--shadow-lg), 0 0 40px rgba(66, 220, 219, 0.15);
+  }
+
+  .screenshot-card:hover .frame-border {
+    border-color: var(--accent);
+  }
+
+  .screenshot-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .screenshot-card:hover .screenshot-frame img {
+    transform: scale(1.05);
+  }
+
+  .frame-overlay {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0.1) 100%
+    );
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--transition-base);
+  }
+
+  .screenshot-card:hover .frame-overlay {
+    opacity: 1;
+  }
+
+  .screenshot-caption {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--muted);
+    text-align: center;
+    padding: 0 8px;
+  }
+
+  /* Stagger delays */
+  .fade-up[style*="--module-delay"] {
+    transition-delay: var(--module-delay, 0ms);
+  }
+
+  /* Responsive */
+  @media (max-width: 1200px) {
+    .screenshot-grid[data-items="3"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 768px) {
+    .modules-container {
+      gap: 56px;
+    }
+
+    .screenshot-grid {
+      grid-template-columns: 1fr !important;
+    }
+
+    .module-header {
+      flex-wrap: wrap;
+    }
+
+    .module-line {
+      display: none;
+    }
+
+    .module-title {
+      font-size: 1.375rem;
+    }
+
+    .screenshot-frame {
+      aspect-ratio: 16 / 9;
+    }
+  }
+</style>

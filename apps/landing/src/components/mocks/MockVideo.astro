@@ -1,0 +1,400 @@
+---
+// 应用界面 mock：Desktop 视频浏览界面（参考 ZPlayer 真实桌面端布局）
+// 深色 sidebar（多分组）+ 顶栏搜索 + 路径导航 + Tab 行 + 海报网格
+---
+
+<div class="mock mock-video" role="img" aria-label="Video browsing mock interface">
+  <aside class="mock-sidebar" aria-hidden="true">
+    <div class="mock-brand">
+      <span class="mock-brand-mark">Z</span>
+    </div>
+    <nav class="mock-nav">
+      <span class="mock-nav-item is-active">
+        <span class="mock-nav-icon">⌂</span>
+        <span class="mock-nav-label">首页</span>
+      </span>
+      <span class="mock-nav-item">
+        <span class="mock-nav-icon">⌕</span>
+        <span class="mock-nav-label">搜索</span>
+      </span>
+      <span class="mock-nav-item">
+        <span class="mock-nav-icon">★</span>
+        <span class="mock-nav-label">收藏</span>
+      </span>
+      <span class="mock-nav-item">
+        <span class="mock-nav-icon">▶</span>
+        <span class="mock-nav-label">直播</span>
+      </span>
+      <span class="mock-nav-item">
+        <span class="mock-nav-icon">▦</span>
+        <span class="mock-nav-label">观影室</span>
+      </span>
+    </nav>
+    <div class="mock-section">
+      <span class="mock-section-label">音乐</span>
+      <span class="mock-section-item">♪ 音乐库</span>
+      <span class="mock-section-item">⌕ 音乐搜索</span>
+      <span class="mock-section-item">♡ 我的音乐</span>
+    </div>
+    <div class="mock-section">
+      <span class="mock-section-label">漫画</span>
+      <span class="mock-section-item">▦ 漫画库</span>
+      <span class="mock-section-item">▤ 漫画分类</span>
+      <span class="mock-section-item">★ 漫画排行</span>
+    </div>
+    <div class="mock-section mock-section-last">
+      <span class="mock-section-item">||| 书架</span>
+      <span class="mock-section-item">⚙ 设置</span>
+    </div>
+    <div class="mock-source">
+      <span class="mock-source-dot" />
+      <span class="mock-source-text">量子资源</span>
+    </div>
+  </aside>
+
+  <div class="mock-main">
+    <div class="mock-topbar">
+      <span class="mock-search-bar">⌕  搜索视频</span>
+      <span class="mock-weather">☀ 31° 南京</span>
+    </div>
+
+    <div class="mock-content">
+      <div class="mock-crumbs">
+        <span class="mock-crumb-section">影视中心</span>
+        <span class="mock-crumb-sep">/</span>
+        <span class="mock-crumb-current">首页</span>
+        <span class="mock-crumb-desc">聚合多源影片，按分类快速浏览</span>
+        <span class="mock-source-tag">● 量子资源</span>
+      </div>
+
+      <div class="mock-tabs">
+        <span class="mock-tab is-active">推荐</span>
+        <span class="mock-tab">电影片</span>
+        <span class="mock-tab">连续剧</span>
+        <span class="mock-tab">综艺片</span>
+        <span class="mock-tab">动漫片</span>
+        <span class="mock-tab">动作片</span>
+        <span class="mock-tab">喜剧片</span>
+        <span class="mock-tab">爱情片</span>
+        <span class="mock-tab">科幻片</span>
+        <span class="mock-tab">恐怖片</span>
+      </div>
+
+      <div class="mock-grid">
+        {[
+          { badge: '10集', title: '你在夏日之中' },
+          { badge: '03集', title: '月下之影' },
+          { badge: '07集', title: '图书馆员 · 第二季' },
+          { badge: '03集', title: '好，我们离婚吧' },
+          { badge: '13集', title: '欲望的陷阱' },
+          { badge: '03集', title: '光点' },
+          { badge: '04集', title: '新男友' },
+          { badge: '106集', title: '机械飞升' },
+          { badge: '10集', title: '看不见的客人' },
+          { badge: '06集', title: '沙漠玫瑰' },
+        ].map((p) => (
+          <div class="mock-poster">
+            <div class="mock-poster-thumb">
+              <span class="mock-poster-frame">海报</span>
+              <span class="mock-poster-update">{p.badge}</span>
+            </div>
+            <span class="mock-poster-title">{p.title}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .mock-video {
+    --mock-bg: #0d1117;
+    --mock-sidebar-bg: #161b22;
+    --mock-elev: #1c2128;
+    --mock-border: #30363d;
+    --mock-ink: #e6edf3;
+    --mock-soft: #8b949e;
+    --mock-accent: #58a6ff;
+    --mock-accent-soft: rgba(88, 166, 255, 0.18);
+  }
+
+  .mock-video {
+    display: flex;
+    background: var(--mock-bg);
+    color: var(--mock-ink);
+    font-size: 0.6rem;
+  }
+
+  .mock-sidebar {
+    display: flex;
+    flex-direction: column;
+    width: 60px;
+    flex-shrink: 0;
+    padding: 8px 0 6px;
+    background: var(--mock-sidebar-bg);
+    border-right: 1px solid var(--mock-border);
+  }
+
+  .mock-brand {
+    width: 24px;
+    height: 24px;
+    margin: 0 auto 14px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.74rem;
+  }
+
+  .mock-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 4px;
+  }
+
+  .mock-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    color: var(--mock-soft);
+  }
+
+  .mock-nav-item.is-active {
+    background: var(--mock-accent-soft);
+    color: var(--mock-accent);
+  }
+
+  .mock-nav-icon {
+    font-size: 0.74rem;
+    line-height: 1;
+    width: 12px;
+    text-align: center;
+  }
+
+  .mock-nav-label {
+    font-size: 0.55rem;
+  }
+
+  .mock-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 10px 6px 0;
+  }
+
+  .mock-section-label {
+    color: var(--mock-soft);
+    font-size: 0.5rem;
+    padding: 0 0 2px 4px;
+    opacity: 0.7;
+  }
+
+  .mock-section-item {
+    color: var(--mock-soft);
+    font-size: 0.5rem;
+    padding: 2px 4px;
+    border-radius: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mock-section-last {
+    padding-top: 6px;
+  }
+
+  .mock-source {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: auto;
+    padding: 6px 6px 0;
+    border-top: 1px solid var(--mock-border);
+  }
+
+  .mock-source-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--mock-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--mock-accent) 30%, transparent);
+    flex-shrink: 0;
+  }
+
+  .mock-source-text {
+    font-size: 0.5rem;
+    color: var(--mock-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mock-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .mock-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 22px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--mock-border);
+    background: var(--mock-elev);
+  }
+
+  .mock-search-bar {
+    flex: 1;
+    max-width: 50%;
+    height: 14px;
+    padding: 0 6px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--mock-bg);
+    color: var(--mock-soft);
+    font-size: 0.55rem;
+  }
+
+  .mock-weather {
+    color: var(--mock-soft);
+    font-size: 0.55rem;
+  }
+
+  .mock-content {
+    flex: 1;
+    padding: 6px 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow: hidden;
+  }
+
+  .mock-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--mock-border);
+    font-size: 0.55rem;
+  }
+
+  .mock-crumb-section { color: var(--mock-soft); }
+  .mock-crumb-sep { color: var(--mock-soft); opacity: 0.5; }
+  .mock-crumb-current { color: var(--mock-ink); font-weight: 600; }
+  .mock-crumb-desc {
+    color: var(--mock-soft);
+    margin-left: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 40%;
+  }
+
+  .mock-source-tag {
+    margin-left: auto;
+    padding: 1px 5px;
+    border: 1px solid var(--mock-border);
+    border-radius: 6px;
+    color: var(--mock-accent);
+    font-size: 0.5rem;
+    white-space: nowrap;
+  }
+
+  .mock-tabs {
+    display: flex;
+    gap: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--mock-border);
+    font-size: 0.55rem;
+    color: var(--mock-soft);
+    overflow: hidden;
+  }
+
+  .mock-tab {
+    padding: 2px 0;
+    flex-shrink: 0;
+    cursor: default;
+  }
+
+  .mock-tab.is-active {
+    position: relative;
+    color: var(--mock-ink);
+    font-weight: 600;
+  }
+
+  .mock-tab.is-active::after {
+    content: '';
+    position: absolute;
+    bottom: -5px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--mock-accent);
+    border-radius: 1px;
+  }
+
+  .mock-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .mock-poster {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .mock-poster-thumb {
+    position: relative;
+    aspect-ratio: 3 / 4;
+    border-radius: 3px;
+    background:
+      linear-gradient(135deg,
+        color-mix(in srgb, var(--mock-accent) 30%, var(--mock-elev)) 0%,
+        color-mix(in srgb, var(--mock-accent) 8%, var(--mock-bg)) 100%);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .mock-poster-frame {
+    color: var(--mock-soft);
+    font-size: 0.45rem;
+    letter-spacing: 0.05em;
+    opacity: 0.7;
+  }
+
+  .mock-poster-update {
+    position: absolute;
+    bottom: 1px;
+    right: 1px;
+    padding: 1px 3px;
+    border-radius: 2px;
+    background: rgba(248, 81, 73, 0.85);
+    color: #fff;
+    font-size: 0.42rem;
+    line-height: 1.2;
+  }
+
+  .mock-poster-title {
+    font-size: 0.46rem;
+    color: var(--mock-soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>

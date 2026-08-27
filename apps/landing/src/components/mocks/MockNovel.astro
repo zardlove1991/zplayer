@@ -1,0 +1,154 @@
+---
+// 应用界面 mock：小说阅读器（章节标题 + 正文 + 阅读工具栏）
+---
+
+<div class="mock mock-novel" role="img" aria-label="Novel reader mock interface">
+  <div class="mock-topbar">
+    <span class="mock-back" aria-hidden="true">‹</span>
+    <span class="mock-chapter-progress">第 23 章 · 黎明之前</span>
+    <span class="mock-progress-pct">68%</span>
+  </div>
+
+  <div class="mock-progress-track">
+    <div class="mock-progress-fill" />
+  </div>
+
+  <div class="mock-content">
+    <h3 class="mock-chapter-title">第二十三章 · 黎明之前</h3>
+    <div class="mock-paragraph">
+      <span class="mock-text-line" />
+      <span class="mock-text-line wide" />
+      <span class="mock-text-line" />
+      <span class="mock-text-line mid" />
+    </div>
+    <div class="mock-paragraph">
+      <span class="mock-text-line wide" />
+      <span class="mock-text-line" />
+      <span class="mock-text-line mid" />
+      <span class="mock-text-line wide" />
+    </div>
+    <div class="mock-paragraph">
+      <span class="mock-text-line" />
+      <span class="mock-text-line mid" />
+      <span class="mock-text-line wide" />
+    </div>
+  </div>
+
+  <div class="mock-toolbar" aria-hidden="true">
+    <span class="mock-tool">目录</span>
+    <span class="mock-tool">Aa</span>
+    <span class="mock-tool">主题</span>
+    <span class="mock-tool">书签</span>
+    <span class="mock-tool is-disabled">上一章</span>
+    <span class="mock-tool">下一章</span>
+  </div>
+</div>
+
+<style>
+  .mock-novel {
+    --mock-accent: var(--violet);
+    --mock-accent-soft: color-mix(in srgb, var(--violet) 16%, transparent);
+    --mock-bg: var(--surface);
+    --mock-text: var(--ink);
+    --mock-soft: var(--muted);
+    --mock-border: var(--border);
+    background: var(--mock-bg);
+    color: var(--mock-text);
+    display: flex;
+    flex-direction: column;
+    font-size: 0.62rem;
+    overflow: hidden;
+  }
+
+  .mock-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px 6px;
+    font-size: 0.62rem;
+  }
+
+  .mock-back {
+    width: 18px;
+    text-align: center;
+    color: var(--mock-soft);
+    font-size: 0.9rem;
+  }
+
+  .mock-chapter-progress {
+    font-weight: 600;
+  }
+
+  .mock-progress-pct {
+    color: var(--mock-accent);
+    font-weight: 600;
+    font-size: 0.58rem;
+  }
+
+  .mock-progress-track {
+    height: 2px;
+    margin: 0 12px;
+    background: var(--mock-border);
+    border-radius: 1px;
+    overflow: hidden;
+  }
+
+  .mock-progress-fill {
+    width: 68%;
+    height: 100%;
+    background: var(--mock-accent);
+  }
+
+  .mock-content {
+    flex: 1;
+    padding: 10px 14px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .mock-chapter-title {
+    margin: 0 0 4px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 0.04em;
+  }
+
+  .mock-paragraph {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .mock-text-line {
+    height: 4px;
+    border-radius: 1.5px;
+    background: var(--mock-text);
+    opacity: 0.18;
+    width: 100%;
+  }
+
+  .mock-text-line.wide { width: 90%; }
+  .mock-text-line.mid { width: 60%; }
+
+  .mock-toolbar {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    height: 32px;
+    border-top: 1px solid var(--mock-border);
+    background: var(--page);
+    color: var(--mock-soft);
+    font-size: 0.6rem;
+  }
+
+  .mock-tool {
+    padding: 4px 6px;
+    border-radius: 4px;
+  }
+
+  .mock-tool.is-disabled {
+    opacity: 0.4;
+  }
+</style>

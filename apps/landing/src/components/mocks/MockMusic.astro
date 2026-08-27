@@ -1,0 +1,232 @@
+---
+// 应用界面 mock：音乐播放界面（专辑封面 / 进度条 / 控件）
+---
+
+<div class="mock mock-music" role="img" aria-label="Music playback mock interface">
+  <div class="mock-statusbar" aria-hidden="true">
+    <span class="mock-time">9:41</span>
+    <span class="mock-icons">
+      <span class="mock-icon-bar"><span class="mock-icon-bar-fill" /></span>
+      <span class="mock-icon-wifi" />
+    </span>
+  </div>
+
+  <div class="mock-topbar">
+    <span class="mock-back" aria-hidden="true">‹</span>
+    <span class="mock-title">正在播放</span>
+    <span class="mock-more" aria-hidden="true">⋯</span>
+  </div>
+
+  <div class="mock-art">
+    <div class="mock-art-disc">
+      <div class="mock-art-center" />
+    </div>
+  </div>
+
+  <div class="mock-meta">
+    <span class="mock-song-title">夜曲</span>
+    <span class="mock-song-artist">周杰伦 · 十一月的萧邦</span>
+  </div>
+
+  <div class="mock-progress">
+    <div class="mock-progress-track">
+      <div class="mock-progress-fill" />
+    </div>
+    <div class="mock-progress-times">
+      <span>1:42</span>
+      <span>3:48</span>
+    </div>
+  </div>
+
+  <div class="mock-controls" aria-hidden="true">
+    <span class="mock-control">⤮</span>
+    <span class="mock-control">⏮</span>
+    <span class="mock-control mock-control-play">▶</span>
+    <span class="mock-control">⏭</span>
+    <span class="mock-control">↻</span>
+  </div>
+</div>
+
+<style>
+  .mock-music {
+    --mock-accent: var(--accent);
+    --mock-accent-soft: var(--accent-soft);
+    --mock-bg: var(--surface);
+    --mock-text: var(--ink);
+    --mock-soft: var(--muted);
+    --mock-border: var(--border);
+    background: var(--mock-bg);
+    color: var(--mock-text);
+    display: flex;
+    flex-direction: column;
+    font-size: 0.62rem;
+    overflow: hidden;
+  }
+
+  .mock-statusbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: 18px;
+    padding: 0 12px;
+    color: var(--mock-soft);
+    font-size: 0.58rem;
+  }
+
+  .mock-time { font-weight: 600; color: var(--mock-text); }
+
+  .mock-icons {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .mock-icon-bar {
+    position: relative;
+    width: 14px;
+    height: 6px;
+    border: 1px solid currentColor;
+    border-radius: 1px;
+  }
+
+  .mock-icon-bar-fill {
+    position: absolute;
+    inset: 1px;
+    width: 70%;
+    background: currentColor;
+    border-radius: 0.5px;
+  }
+
+  .mock-icon-wifi {
+    width: 8px;
+    height: 6px;
+    background:
+      linear-gradient(currentColor, currentColor) 0 100%/100% 1px no-repeat,
+      linear-gradient(currentColor, currentColor) 1px 50%/1px 4px no-repeat;
+    clip-path: polygon(0% 100%, 25% 60%, 50% 30%, 75% 5%, 100% 5%, 75% 25%, 50% 50%, 25% 80%, 0% 100%);
+  }
+
+  .mock-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 14px 6px;
+  }
+
+  .mock-back, .mock-more {
+    width: 22px;
+    text-align: center;
+    color: var(--mock-soft);
+    font-size: 1rem;
+  }
+
+  .mock-title {
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--mock-text);
+  }
+
+  .mock-art {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 6px 0 4px;
+  }
+
+  .mock-art-disc {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 50%, var(--mock-accent) 14%, transparent 15%),
+      conic-gradient(from 0deg,
+        var(--mock-accent) 0deg 30deg,
+        color-mix(in srgb, var(--mock-accent) 60%, var(--mock-text)) 30deg 70deg,
+        color-mix(in srgb, var(--mock-accent) 30%, var(--mock-text)) 70deg 130deg,
+        var(--mock-accent) 130deg 200deg,
+        color-mix(in srgb, var(--mock-accent) 70%, var(--mock-text)) 200deg 260deg,
+        color-mix(in srgb, var(--mock-accent) 40%, var(--mock-text)) 260deg 360deg);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--mock-accent) 25%, transparent);
+    position: relative;
+  }
+
+  .mock-art-center {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--mock-bg);
+    border: 2px solid color-mix(in srgb, var(--mock-accent) 50%, var(--mock-text));
+  }
+
+  .mock-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 0;
+  }
+
+  .mock-song-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+
+  .mock-song-artist {
+    color: var(--mock-soft);
+    font-size: 0.58rem;
+  }
+
+  .mock-progress {
+    padding: 8px 16px 0;
+  }
+
+  .mock-progress-track {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--mock-border);
+    overflow: hidden;
+  }
+
+  .mock-progress-fill {
+    width: 45%;
+    height: 100%;
+    background: var(--mock-accent);
+  }
+
+  .mock-progress-times {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+    color: var(--mock-soft);
+    font-size: 0.52rem;
+  }
+
+  .mock-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 10px 16px 14px;
+  }
+
+  .mock-control {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    color: var(--mock-text);
+    font-size: 0.78rem;
+  }
+
+  .mock-control-play {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--mock-accent);
+    color: var(--mock-accent-contrast, #fff);
+    font-size: 0.82rem;
+  }
+</style>

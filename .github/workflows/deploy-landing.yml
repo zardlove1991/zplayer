@@ -1,0 +1,56 @@
+name: Deploy Landing
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/landing/**'
+      - 'apps/landing/package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/deploy-landing.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-landing
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build landing
+        working-directory: apps/landing
+        run: pnpm build
+
+      - name: Deploy to zplayer-release gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          # 复用 release.yml 的 PAT，跨仓库推送到 zplayer-release 仓库
+          github_token: ${{ secrets.RELEASE_REPO_TOKEN }}
+          # 目标仓库（与 release.yml 同一发布仓库，分支不同）
+          repository: zardlove1991/zplayer-release
+          ref: refs/heads/gh-pages
+          publish_dir: ./apps/landing/dist
+          keep_files: false
+          force_orphan: true
