@@ -15,6 +15,7 @@ import { useFavoriteStore } from '../video/stores/favorite'
 import { useHistoryStore } from '../video/stores/history'
 import { usePlayerStore } from '../video/stores/player'
 import { useSettingStore } from '../video/stores/setting'
+import { useIntroSkipStore } from '../video/stores/intro-skip'
 
 // novel stores
 import { useNovelBookshelfStore } from '../novel/stores/novel-bookshelf'
@@ -93,6 +94,7 @@ const ITEM_KEYS: Record<string, (item: any) => string> = {
   'music-playlist': p => p.id,
   'comic-bookshelf': b => b.id,
   'comic-history': h => h.id,
+  'intro-skip': s => s.id,
 }
 
 const ITEM_TS: Record<string, (item: any) => number> = {
@@ -107,6 +109,7 @@ const ITEM_TS: Record<string, (item: any) => number> = {
   'music-playlist': p => p.updatedAt || p.createdAt || 0,
   'comic-bookshelf': b => b.addedAt || 0,
   'comic-history': h => h.updatedAt || 0,
+  'intro-skip': s => s.updatedAt || 0,
 }
 
 const SITE_KEY = (s: any) => s.id
@@ -179,6 +182,7 @@ function collectCollectionItems(): Record<string, Record<string, number>> {
   const search = useMusicSearchHistoryStore()
   const comicShelf = useComicBookshelfStore()
   const comicHistory = useComicHistoryStore()
+  const introSkip = useIntroSkipStore()
 
   const out: Record<string, Record<string, number>> = {}
   const put = (store: string, key: string, ts: number) => {
@@ -198,6 +202,7 @@ function collectCollectionItems(): Record<string, Record<string, number>> {
   for (const p of musicPlaylist.playlists) put('music-playlist', ITEM_KEYS['music-playlist'](p), ITEM_TS['music-playlist'](p))
   for (const b of comicShelf.books) put('comic-bookshelf', ITEM_KEYS['comic-bookshelf'](b), ITEM_TS['comic-bookshelf'](b))
   for (const h of comicHistory.history) put('comic-history', ITEM_KEYS['comic-history'](h), ITEM_TS['comic-history'](h))
+  for (const s of introSkip.items) put('intro-skip', ITEM_KEYS['intro-skip'](s), ITEM_TS['intro-skip'](s))
 
   // 搜索历史是字符串数组：用"上次见到的时间"做 LWW，删除后重新出现视为新添加。
   const seen = { ...(syncStore.lastSyncedKeys['music-search-history'] || {}) }
@@ -231,6 +236,7 @@ function exportStores(): SyncStores {
   const comicBookshelf = useComicBookshelfStore()
   const comicHistory = useComicHistoryStore()
   const comicSetting = useComicSettingStore()
+  const introSkip = useIntroSkipStore()
   musicPlaylist.normalizeAll()
 
   return {
@@ -274,6 +280,7 @@ function exportStores(): SyncStores {
       readerBackground: comicSetting.readerBackground,
       lastSearchKeyword: comicSetting.lastSearchKeyword,
     },
+    'intro-skip': { items: introSkip.items },
   }
 }
 
@@ -654,6 +661,20 @@ function mergeRemoteStores(
     syncStore.tombstones['comic-history'] = tombstones
     hist.history.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     stats.added += Math.max(0, hist.history.length - before)
+  }
+
+  // 跳过片头片尾：按 id 去重 + updatedAt LWW + 墓碑
+  if (remote['intro-skip']) {
+    const skip = useIntroSkipStore()
+    const before = skip.items.length
+    skip.items = mergeCollection(skip.items, remote['intro-skip'].items, {
+      key: ITEM_KEYS['intro-skip'],
+      timestamp: ITEM_TS['intro-skip'],
+    })
+    const tombstones = mergeTombstones(syncStore.tombstones['intro-skip'], remoteDeleted?.['intro-skip'])
+    skip.items = filterCollectionTombstones(skip.items, tombstones, ITEM_KEYS['intro-skip'], ITEM_TS['intro-skip'])
+    syncStore.tombstones['intro-skip'] = tombstones
+    stats.added += Math.max(0, skip.items.length - before)
   }
 
   // 标量偏好：字段级 LWW

@@ -8,6 +8,7 @@ import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline, Checkmark, EllipsisHorizontal, DownloadOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
+import { useIntroSkip } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
@@ -38,6 +39,9 @@ const resolvePlaybackSource = usePlaybackSourceResolver()
 const message = useMessage()
 const cache = useVideoCache()
 const cacheStore = useVideoCacheStore()
+const introSkip = useIntroSkip()
+const showQuickSkip = ref(false)
+const showOutroSkip = ref(false)
 const currentSource = ref<'cache' | 'online'>('online')
 const cacheBusy = ref(false)
 
@@ -70,6 +74,8 @@ let skipSession = 0
 let resolveSession = 0
 let isPageActive = true
 const playerReady = ref(true)
+/** 行为学习：用户手动跳过片头的检测状态。 */
+let behaviorState: { seekTo: number; since: number } | null = null
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
@@ -381,32 +387,72 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   let outroStartTime: number | null = null
   video.onloadedmetadata = () => {
     loading.value = false
+    const duration = video.duration
+    // 跳过片头片尾：逐片缓存（行为学习）优先，全局手动值兜底。
+    const perFilm = introSkip.getCached(filmName.value)
+    const usePerFilm = !!perFilm && playerStore.autoSkipIntroOutro
     const plan = getPlaybackSkipPlan({
-      enabled: playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value),
+      enabled: usePerFilm || (playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)),
       resumeAt: seek,
-      skipHeadSeconds: playerStore.skipHeadSeconds,
-      skipEndSeconds: playerStore.skipEndSeconds,
-      duration: video.duration,
+      skipHeadSeconds: usePerFilm ? perFilm.head : playerStore.skipHeadSeconds,
+      skipEndSeconds: usePerFilm ? perFilm.tail : playerStore.skipEndSeconds,
+      duration,
     })
     outroStartTime = plan.outroStartTime
     seekTime.value = plan.startAt
     // 已续播到片尾时不再立刻切集，让用户把这一段看完。
     hasSkippedOutro.value = plan.outroStartTime != null && plan.startAt >= plan.outroStartTime
-    if (plan.startAt > 0 && Number.isFinite(video.duration)) {
-      player.seek(plan.startAt)
-    }
+    if (plan.startAt > 0 && Number.isFinite(duration)) player.seek(plan.startAt)
     // 播放速率
     video.playbackRate = playerStore.defaultPlaybackRate
+
+    // 无逐片缓存时，显示「快速跳过」按钮供用户教学。
+    showQuickSkip.value = !usePerFilm && playerStore.autoSkipIntroOutro
+    showOutroSkip.value = false
+
+    // 行为学习：区分"初始自动 seek"和"用户手动拖拽"。
+    // 与 plan.startAt 误差 <2s 的 seeked 视为我们的自动 seek，其余视为主动拖拽。
+    let initialSeekDone = false
+    video.addEventListener('seeked', () => {
+      const t = video.currentTime
+      if (!initialSeekDone && Math.abs(t - plan.startAt) < 2) {
+        initialSeekDone = true
+        return
+      }
+      // 用户拖到 OP 区域（20-180s），记录候选跳过点。
+      if (!playerStore.autoSkipIntroOutro) return
+      if (t >= 20 && t <= 180) behaviorState = { seekTo: t, since: Date.now() }
+    })
   }
   video.ontimeupdate = () => {
     const time = video.currentTime
+    const duration = video.duration || 0
     if (time <= 0) return
+    // 快速跳过按钮：无逐片缓存 + 片头区域（<180s）显示；用户拖走/跳过后隐藏。
+    if (showQuickSkip.value && (time > 180 || time < 5)) showQuickSkip.value = false
+    // 片尾跳过提示：进入片尾区（outro 起点 或 最后 90s）时显示。
+    const outroThreshold = outroStartTime ?? (duration > 0 ? duration - 90 : null)
+    showOutroSkip.value = playerStore.autoSkipIntroOutro
+      && outroThreshold != null
+      && time >= outroThreshold - 5
+      && time < duration - 1
     // 等待 seek 完成
     if (seekTime.value > 0 && !hasResumed.value) {
       if (time >= seekTime.value * 0.5) hasResumed.value = true
       return
     }
     if (autoSkipOutro(video, outroStartTime, session)) return
+    // 行为学习：用户手动拖到 OP 区域后持续观看 30s，记为该片跳过点。
+    if (behaviorState && playerStore.autoSkipIntroOutro) {
+      const drifted = Math.abs(video.currentTime - behaviorState.seekTo)
+      if (drifted > 5) {
+        // 用户又拖走了，重置
+        behaviorState = null
+      } else if (Date.now() - behaviorState.since >= 30000) {
+        introSkip.recordBehavior(filmName.value, behaviorState.seekTo)
+        behaviorState = null
+      }
+    }
     // 每 5s 保存进度
     const now = Date.now()
     if (now - lastSaveTime < 5000) return
@@ -429,6 +475,26 @@ function initPlayer(url: string, seek = 0, retry = 0) {
     video.muted = true
     video.play().catch(() => {})
     setTimeout(() => { video.muted = false }, 500)
+  }
+}
+
+/** 快速跳过：跳到 OP 结束区域（+90s），由行为学习记录。 */
+function quickSkip() {
+  const video = videoEl.value
+  if (!video || !Number.isFinite(video.duration)) return
+  const target = video.currentTime + playerStore.quickSkipSeconds
+  dp?.seek(Math.min(target, video.duration - 1))
+  showQuickSkip.value = false
+}
+
+/** 片尾跳过：直接进下一集；最后一集或关闭自动下一集时暂停。 */
+function skipOutro() {
+  showOutroSkip.value = false
+  if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
+    switchEpisode(currentIndex.value + 1)
+  } else {
+    const video = videoEl.value
+    if (video) video.pause()
   }
 }
 
@@ -605,6 +671,26 @@ const {
         <div v-else-if="error" class="error-mask">
           <div class="error-text">{{ error }}</div>
         </div>
+
+        <!-- 快速跳过按钮（片头区域浮动） -->
+        <button
+          v-if="showQuickSkip"
+          class="quick-skip-btn"
+          @click="quickSkip"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 2l6 6-6 6V2z" fill="currentColor"/><path d="M9 2l6 6-6 6V2z" fill="currentColor"/></svg>
+          跳过片头 {{ playerStore.quickSkipSeconds }}s
+        </button>
+
+        <!-- 片尾跳过提示 -->
+        <button
+          v-if="showOutroSkip"
+          class="outro-skip-btn"
+          @click="skipOutro"
+        >
+          {{ playerStore.autoPlayNext && currentIndex < playUrls.length - 1 ? '跳过片尾 下一集' : '跳过片尾' }}
+          <svg width="14" height="14" viewBox="0 0 16 16"><path d="M6 2l6 6-6 6V2z" fill="currentColor"/></svg>
+        </button>
       </div>
 
       <!-- 信息卡 -->
@@ -742,6 +828,54 @@ const {
   z-index: 10;
 }
 .error-text { font-size: 14px; color: var(--danger); }
+
+/* 快速跳过按钮（片头区域） */
+.quick-skip-btn {
+  position: absolute;
+  right: 16px;
+  bottom: 64px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+  z-index: 11;
+}
+.quick-skip-btn:hover { background: var(--accent); transform: scale(1.04); }
+.quick-skip-btn:active { transform: scale(0.97); }
+
+/* 片尾跳过提示 */
+.outro-skip-btn {
+  position: absolute;
+  right: 16px;
+  bottom: 64px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+  z-index: 11;
+  animation: outro-fade-in 0.3s ease;
+}
+.outro-skip-btn:hover { background: var(--accent); transform: scale(1.04); }
+.outro-skip-btn:active { transform: scale(0.97); }
+@keyframes outro-fade-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
 
 /* 信息卡 */
 .info-card {

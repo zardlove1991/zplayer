@@ -5,6 +5,8 @@ export const usePlayerStore = defineStore('player', () => {
   const defaultPlaybackRate = ref(1.0)
   const autoPlayNext = ref(true)
   const autoSkipIntroOutro = ref(false)
+  /** 快速跳过秒数（播放器「▶ 90s」按钮跳过 OP 的秒数，动漫 OP 几乎都是 90s）。 */
+  const quickSkipSeconds = ref(90)
   // 广告过滤 (feifei/ffzy/量子资源): 默认关闭。
   // 开启后 m3u8 ad-strip 会在播放前去掉注入广告段; 但 ffzy 资源在 strip 后 hls.js 跨
   // 边界拼接会偶发画面冻结 (用户报告 2026-08-24), 关闭时不 strip, 接受看广告。
@@ -20,6 +22,7 @@ export const usePlayerStore = defineStore('player', () => {
     defaultPlaybackRate,
     autoPlayNext,
     autoSkipIntroOutro,
+    quickSkipSeconds,
     adStripEnabled,
     skipHeadSeconds,
     skipEndSeconds,

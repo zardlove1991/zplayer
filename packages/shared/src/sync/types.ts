@@ -35,6 +35,7 @@ export interface SyncStores {
   'comic-bookshelf'?: { books: any[] }
   'comic-history'?: { history: any[] }
   'comic-setting'?: Record<string, any>
+  'intro-skip'?: { items: any[] }
   [key: string]: any
 }
 

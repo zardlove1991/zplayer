@@ -733,20 +733,30 @@ function formatBytes(n: number): string {
             <n-switch v-model:value="playerStore.autoSkipIntroOutro" />
           </div>
           <div class="set-row">
-            <span class="set-text">跳过片头</span>
+            <span class="set-text">快速跳过秒数</span>
             <div class="slider-wrap">
-              <n-slider v-model:value="playerStore.skipHeadSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
-              <span class="set-val">{{ playerStore.skipHeadSeconds }}s</span>
+              <n-slider v-model:value="playerStore.quickSkipSeconds" :min="10" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
+              <span class="set-val">{{ playerStore.quickSkipSeconds }}s</span>
             </div>
           </div>
-          <div class="set-row">
-            <span class="set-text">跳过片尾</span>
-            <div class="slider-wrap">
-              <n-slider v-model:value="playerStore.skipEndSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
-              <span class="set-val">{{ playerStore.skipEndSeconds }}s</span>
+          <details class="set-advanced">
+            <summary>默认值（没学习过的番）</summary>
+            <div class="set-row">
+              <span class="set-text">跳过片头</span>
+              <div class="slider-wrap">
+                <n-slider v-model:value="playerStore.skipHeadSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
+                <span class="set-val">{{ playerStore.skipHeadSeconds }}s</span>
+              </div>
             </div>
-          </div>
-          <div class="set-hint">开启后从片头秒数开始播放，到达片尾阈值时自动进入下一集；最后一集或关闭自动下一集时会在片尾前暂停。</div>
+            <div class="set-row">
+              <span class="set-text">跳过片尾</span>
+              <div class="slider-wrap">
+                <n-slider v-model:value="playerStore.skipEndSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
+                <span class="set-val">{{ playerStore.skipEndSeconds }}s</span>
+              </div>
+            </div>
+          </details>
+          <div class="set-hint">开启后，播放器会在片头显示「跳过片头」按钮，点一下跳到 OP 结束位置并自动学习；下次播放同一部番直接跳到该片头点。片尾接近 ED 时弹「跳过片尾」提示。下方默认值只在没学习数据时生效。</div>
         </section>
 
         <section class="setting-section">
@@ -1113,6 +1123,31 @@ function formatBytes(n: number): string {
 
 .slider-wrap { display: flex; align-items: center; gap: 12px; }
 .row-right { display: flex; align-items: center; gap: 12px; }
+
+/* 折叠的默认值 */
+.set-advanced {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+}
+.set-advanced > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  list-style: none;
+}
+.set-advanced > summary::-webkit-details-marker { display: none; }
+.set-advanced > summary::before {
+  content: '▸ ';
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.set-advanced[open] > summary::before { transform: rotate(90deg); }
+.set-advanced .set-row:first-of-type { margin-top: 10px; }
+.set-advanced .set-row { padding: 8px 0; }
 
 .swatch-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatch {
