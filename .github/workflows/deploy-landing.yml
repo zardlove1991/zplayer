@@ -27,13 +27,12 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9
+        # 移除 version，让 action 从 package.json 的 packageManager 字段读取
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22  # 升级到 LTS 版本
           cache: 'pnpm'
 
       - name: Install dependencies
