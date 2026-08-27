@@ -1,0 +1,179 @@
+---
+import type { I18nContent } from '../i18n/types';
+import { siteUrls } from '../site';
+
+interface Props {
+  content: I18nContent['footer'];
+}
+
+const { content } = Astro.props;
+---
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-content">
+      <div class="footer-brand">
+        <a class="brand-link" href={import.meta.env.BASE_URL}>
+          <span class="brand-icon">Z</span>
+          <span class="brand-name">ZPlayer</span>
+        </a>
+        <p class="tagline">{content.tagline}</p>
+      </div>
+
+      <nav class="footer-nav" aria-label="Repository links">
+        <div class="nav-group">
+          <h4 class="nav-title">Repository</h4>
+          <a href={siteUrls.project} target="_blank" rel="noopener noreferrer">{content.project}</a>
+          <a href={siteUrls.releaseRepo} target="_blank" rel="noopener noreferrer">{content.releases}</a>
+        </div>
+        <div class="nav-group">
+          <h4 class="nav-title">Legal</h4>
+          <a href={siteUrls.license} target="_blank" rel="noopener noreferrer">{content.license}</a>
+        </div>
+      </nav>
+    </div>
+
+    <div class="footer-bottom">
+      <p class="disclaimer">{content.disclaimer}</p>
+      <p class="copyright">{content.copyright}</p>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .footer {
+    position: relative;
+    padding: 80px 0 40px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .footer::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%);
+    opacity: 0.5;
+  }
+
+  .footer-content {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 60px;
+    margin-bottom: 48px;
+  }
+
+  .footer-brand {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .brand-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    width: fit-content;
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    font-size: 1.25rem;
+    color: var(--ink);
+    transition: opacity var(--transition-fast);
+  }
+
+  .brand-link:hover {
+    opacity: 0.8;
+  }
+
+  .brand-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: 1.25rem;
+    font-weight: 800;
+  }
+
+  .tagline {
+    font-size: 0.9375rem;
+    color: var(--muted);
+    line-height: 1.6;
+    max-width: 320px;
+  }
+
+  .footer-nav {
+    display: flex;
+    gap: 48px;
+    justify-content: flex-start;
+  }
+
+  .nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nav-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0;
+  }
+
+  .nav-group a {
+    font-size: 0.875rem;
+    color: var(--ink-dim);
+    transition: color var(--transition-fast);
+  }
+
+  .nav-group a:hover {
+    color: var(--accent);
+  }
+
+  .footer-bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 32px;
+    border-top: 1px solid var(--border);
+  }
+
+  .disclaimer {
+    font-size: 0.8125rem;
+    color: var(--muted);
+    line-height: 1.6;
+    max-width: 800px;
+  }
+
+  .copyright {
+    font-size: 0.75rem;
+    color: var(--muted);
+    opacity: 0.6;
+  }
+
+  @media (max-width: 768px) {
+    .footer {
+      padding: 56px 0 32px;
+    }
+
+    .footer-content {
+      grid-template-columns: 1fr;
+      gap: 40px;
+    }
+
+    .footer-nav {
+      flex-direction: column;
+      gap: 32px;
+    }
+  }
+</style>

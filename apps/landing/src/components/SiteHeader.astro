@@ -1,0 +1,200 @@
+---
+import type { I18nContent, Locale } from '../i18n/types';
+
+interface Props {
+  content: I18nContent['nav'];
+  locale: Locale;
+}
+
+const { content, locale } = Astro.props;
+const homeHref = import.meta.env.BASE_URL;
+const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.meta.env.BASE_URL;
+---
+
+<header class="site-header">
+  <div class="header-bg"></div>
+  <div class="container header-inner">
+    <a class="brand" href={homeHref} aria-label="ZPlayer">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" role="presentation">
+          <path d="M7 4.7 18 12 7 19.3z" fill="currentColor" />
+          <path d="M3.4 17.2h2.2v2H3.4zM18.4 4.8h2.2v2h-2.2z" fill="currentColor" opacity=".7" />
+        </svg>
+      </span>
+      <span class="brand-text">ZPlayer</span>
+    </a>
+
+    <nav aria-label="Primary">
+      <a href="#features" class="nav-link">{content.features}</a>
+      <a href="#preview" class="nav-link">{content.preview}</a>
+      <a href="#platforms" class="nav-link">{content.platforms}</a>
+    </nav>
+
+    <div class="actions">
+      <a class="lang-link" href={switchHref} hreflang={locale === 'zh' ? 'en' : 'zh-CN'}>
+        <span class="lang-text">{content.switch}</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 100;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .header-bg {
+    position: absolute;
+    inset: 0;
+    background: var(--surface-glass);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+  }
+
+  .header-inner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+    min-height: 72px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    font-size: 1.125rem;
+    color: var(--ink);
+    transition: opacity var(--transition-fast);
+  }
+
+  .brand:hover {
+    opacity: 0.8;
+  }
+
+  .brand-mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--accent);
+    transition: all var(--transition-base);
+  }
+
+  .brand:hover .brand-mark {
+    border-color: var(--accent);
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  .brand-mark svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  nav {
+    display: flex;
+    gap: 32px;
+  }
+
+  nav a {
+    position: relative;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--muted);
+    padding: 8px 0;
+    transition: color var(--transition-fast);
+  }
+
+  nav a::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 0;
+    height: 1px;
+    background: var(--accent);
+    transition: width var(--transition-base);
+  }
+
+  nav a:hover {
+    color: var(--ink);
+  }
+
+  nav a:hover::after {
+    width: 100%;
+  }
+
+  /* 当前页面高亮 (通过 JS 添加，或手动) */
+  nav a.active {
+    color: var(--accent);
+  }
+
+  nav a.active::after {
+    width: 100%;
+  }
+
+  /* 为所有导航链接添加平滑过渡 */
+  nav a::after,
+  nav a.active::after {
+    transition: width var(--transition-base);
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .lang-link {
+    display: inline-flex;
+    align-items: center;
+    height: 40px;
+    padding: 0 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--surface);
+    transition: all var(--transition-base);
+  }
+
+  .lang-link:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  @media (max-width: 768px) {
+    .header-inner {
+      gap: 16px;
+      min-height: 64px;
+    }
+
+    nav {
+      display: none;
+    }
+
+    .brand-text {
+      display: none;
+    }
+
+    .lang-link {
+      height: 36px;
+      padding: 0 12px;
+      font-size: 0.75rem;
+    }
+  }
+</style>

@@ -1,0 +1,221 @@
+---
+// 应用界面 mock：IPTV 直播频道列表（频道列表 + 当前节目 EPG + LIVE 标记）
+---
+
+<div class="mock mock-live" role="img" aria-label="Live TV channels mock interface">
+  <div class="mock-topbar">
+    <span class="mock-source">央视频道</span>
+    <span class="mock-search" aria-hidden="true">⌕</span>
+  </div>
+
+  <div class="mock-timeline" aria-hidden="true">
+    <span class="mock-timeline-now">
+      <span class="mock-timeline-time">14:00</span>
+      <span class="mock-timeline-time">15:00</span>
+      <span class="mock-timeline-time">16:00</span>
+      <span class="mock-timeline-time">17:00</span>
+    </span>
+  </div>
+
+  <div class="mock-channel-list">
+    {[
+      { num: 'CCTV-1', name: '综合', prog: '新闻联播', state: 'live' },
+      { num: 'CCTV-2', name: '财经', prog: '经济半小时', state: 'live' },
+      { num: 'CCTV-3', name: '综艺', prog: '综艺大观', state: 'next', time: '15:30' },
+      { num: 'CCTV-4', name: '中文国际', prog: '中国新闻', state: 'live' },
+      { num: 'CCTV-5', name: '体育', prog: '足球之夜', state: 'next', time: '15:00' },
+      { num: 'CCTV-6', name: '电影', prog: '国产精品', state: 'next', time: '15:30' },
+    ].map((ch) => (
+      <div class={`mock-channel ${ch.state === 'live' ? 'is-live' : ''}`}>
+        <span class="mock-channel-num">{ch.num}</span>
+        <div class="mock-channel-info">
+          <span class="mock-channel-name">{ch.name}</span>
+          <span class="mock-channel-prog">
+            {ch.state === 'live' && <span class="mock-live-dot" />}
+            {ch.prog}
+            {ch.state === 'next' && <span class="mock-channel-time">· {ch.time}</span>}
+          </span>
+        </div>
+        <span class="mock-channel-state">
+          {ch.state === 'live' ? 'LIVE' : '即将'}
+        </span>
+      </div>
+    ))}
+  </div>
+
+  <div class="mock-tabbar" aria-hidden="true">
+    <span class="mock-tab is-active">频道</span>
+    <span class="mock-tab">节目单</span>
+    <span class="mock-tab">收藏</span>
+    <span class="mock-tab">EPG</span>
+  </div>
+</div>
+
+<style>
+  .mock-live {
+    --mock-accent: var(--coral);
+    --mock-accent-soft: color-mix(in srgb, var(--coral) 16%, transparent);
+    --mock-bg: var(--surface);
+    --mock-text: var(--ink);
+    --mock-soft: var(--muted);
+    --mock-border: var(--border);
+    background: var(--mock-bg);
+    color: var(--mock-text);
+    display: flex;
+    flex-direction: column;
+    font-size: 0.62rem;
+    overflow: hidden;
+  }
+
+  .mock-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--mock-border);
+  }
+
+  .mock-source {
+    font-weight: 700;
+    font-size: 0.7rem;
+  }
+
+  .mock-search {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    display: grid;
+    place-items: center;
+    background: var(--page);
+    color: var(--mock-soft);
+    font-size: 0.7rem;
+  }
+
+  .mock-timeline {
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--mock-border);
+    background: var(--page);
+  }
+
+  .mock-timeline-now {
+    display: flex;
+    justify-content: space-between;
+    color: var(--mock-soft);
+    font-size: 0.5rem;
+  }
+
+  .mock-timeline-time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mock-channel-list {
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .mock-channel {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--mock-border);
+  }
+
+  .mock-channel.is-live {
+    background: var(--mock-accent-soft);
+  }
+
+  .mock-channel-num {
+    flex: 0 0 38px;
+    font-weight: 700;
+    font-size: 0.62rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--mock-text);
+  }
+
+  .mock-channel-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .mock-channel-name {
+    font-size: 0.6rem;
+    font-weight: 600;
+  }
+
+  .mock-channel-prog {
+    color: var(--mock-soft);
+    font-size: 0.52rem;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mock-live-dot {
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--mock-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--mock-accent) 30%, transparent);
+  }
+
+  .mock-channel-time {
+    color: var(--mock-soft);
+    margin-left: 2px;
+  }
+
+  .mock-channel-state {
+    flex: 0 0 auto;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 0.48rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--mock-soft);
+    background: var(--page);
+  }
+
+  .mock-channel.is-live .mock-channel-state {
+    color: var(--mock-accent);
+    background: rgba(255, 255, 255, 0.85);
+  }
+
+  .mock-tabbar {
+    display: flex;
+    height: 28px;
+    border-top: 1px solid var(--mock-border);
+    background: var(--page);
+    color: var(--mock-soft);
+    font-size: 0.6rem;
+  }
+
+  .mock-tab {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    position: relative;
+  }
+
+  .mock-tab.is-active {
+    color: var(--mock-accent);
+    font-weight: 700;
+  }
+
+  .mock-tab.is-active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 30%;
+    right: 30%;
+    height: 2px;
+    background: var(--mock-accent);
+    border-radius: 1px;
+  }
+</style>

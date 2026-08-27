@@ -1,5 +1,7 @@
 # ZPlayer
 
+> 📢 **推广页面**：[zardlove1991.github.io/zplayer-release](https://zardlove1991.github.io/zplayer-release/) — 产品介绍 + 下载入口（[English](https://zardlove1991.github.io/zplayer-release/en/)）
+
 ZPlayer 是一个个人向的跨端媒体工作台：用同一套业务层驱动移动端和桌面端，聚合用户自行配置的视频、音乐、小说、漫画与直播源。它更接近一个可扩展的播放/阅读客户端，而不是单一平台的仿写。
 
 项目不托管、不存储、不分发任何媒体内容；播放和阅读能力取决于用户导入的第三方源，以及这些源自身的可用性与授权状态。
@@ -41,6 +43,7 @@ ZPlayer 是一个个人向的跨端媒体工作台：用同一套业务层驱动
 | --- | --- |
 | `apps/mobile` | uni-app + Vue 3 移动端，支持 H5 与 App 构建（当前主要验证 Android） |
 | `apps/desktop` | Electron + Vue 3 + Naive UI + Tailwind CSS 桌面端 |
+| `apps/landing` | Astro 静态站点，推广页（中英双语 + GitHub Pages 部署） |
 | `packages/shared` | 跨端业务层：adapter、store、composable 与领域工具 |
 | `packages/m3u8-strip` | 零依赖 m3u8 广告过滤与 URL 重写算法 |
 | `zplayer-plugin`（私有仓库） | 聚合源插件构建仓库，产物经 WebDAV 分发加载；主仓库仅保留加载器 |
@@ -93,6 +96,8 @@ pnpm dev:desktop
 | `pnpm build:shared` | 构建 `@zplayer/shared` 类型产物 |
 | `pnpm build:win` | Windows NSIS 安装包 |
 | `pnpm build:mac` | macOS dmg 安装包 |
+| `pnpm dev:landing` | landing 本地开发（Astro dev server） |
+| `pnpm build:landing` | landing 生产构建（产物在 `apps/landing/dist/`） |
 | `pnpm lint` | ESLint 检查 |
 | `pnpm typecheck` | `vue-tsc` / `tsc` 类型检查 |
 | `pnpm test` | Vitest 测试 |

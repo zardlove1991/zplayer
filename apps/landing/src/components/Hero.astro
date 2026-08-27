@@ -1,0 +1,450 @@
+---
+import type { I18nContent } from '../i18n/types';
+import { siteUrls } from '../site';
+
+interface Props {
+  content: I18nContent['hero'];
+}
+
+const { content } = Astro.props;
+const heroImage = `${import.meta.env.BASE_URL}hero-workbench.svg`;
+---
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-container">
+    <!-- Background gradient glow -->
+    <div class="hero-glow hero-glow--1"></div>
+    <div class="hero-glow hero-glow--2"></div>
+
+    <div class="hero-grid">
+      <div class="hero-content">
+        <!-- Eyebrow tag -->
+        <div class="hero-eyebrow fade-up">
+          <span class="eyebrow-dot"></span>
+          {content.eyebrow}
+        </div>
+
+        <!-- Main title -->
+        <h1 id="hero-title" class="hero-title fade-up" style="--stagger: 100ms">
+          <span class="title-line">{content.title}</span>
+        </h1>
+
+        <!-- Lead paragraph -->
+        <p class="hero-lead fade-up" style="--stagger: 200ms">
+          {content.lead}
+        </p>
+
+        <!-- CTA buttons -->
+        <div class="hero-actions fade-up" style="--stagger: 300ms">
+          <a class="btn btn--primary" href={siteUrls.releases} target="_blank" rel="noopener noreferrer">
+            <span class="btn-text">{content.primaryCta}</span>
+            <svg class="btn-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M7 17L17 7M17 7H7M17 7V17"/>
+            </svg>
+          </a>
+          <a class="btn btn--secondary" href={siteUrls.project} target="_blank" rel="noopener noreferrer">
+            <span class="btn-text">{content.secondaryCta}</span>
+            <svg class="btn-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
+            </svg>
+          </a>
+        </div>
+
+        <!-- Note -->
+        <p class="hero-note fade-up" style="--stagger: 400ms">{content.note}</p>
+      </div>
+
+      <!-- Hero visual -->
+      <figure class="hero-visual fade-scale" style="--stagger: 200ms" aria-label={content.imageAlt}>
+        <div class="visual-frame">
+          <img
+            src={heroImage}
+            alt={content.imageAlt}
+            width="960"
+            height="620"
+            srcset={`${heroImage}?w=480 480w, ${heroImage}?w=960 960w, ${heroImage}?w=1440 1440w`}
+            sizes="(max-width: 768px) 100vw, 50vw"
+            loading="eager"
+            decoding="async"
+          />
+          <!-- Corner accents -->
+          <div class="corner-accent corner-accent--tl"></div>
+          <div class="corner-accent corner-accent--tr"></div>
+          <div class="corner-accent corner-accent--bl"></div>
+          <div class="corner-accent corner-accent--br"></div>
+        </div>
+      </figure>
+    </div>
+
+    <!-- Highlight strip -->
+    <dl class="hero-highlights fade-up" style="--stagger: 500ms" aria-label="Highlights">
+      {content.highlights.map((item, index) => (
+        <div class="highlight" style={`--delay: ${index * 100}ms`}>
+          <dt>{item.label}</dt>
+          <dd>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
+
+<style>
+  .hero {
+    position: relative;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    padding-top: 80px;
+    padding-bottom: 60px;
+    overflow: hidden;
+  }
+
+  .hero-container {
+    width: 100%;
+    max-width: var(--max-width);
+    margin-inline: auto;
+    padding-inline: 32px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Ambient glow effects */
+  .hero-glow {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    filter: blur(80px);
+    opacity: 0.4;
+  }
+
+  .hero-glow--1 {
+    top: -20%;
+    right: -10%;
+    width: 60%;
+    height: 80%;
+    background: radial-gradient(ellipse, var(--accent-glow) 0%, transparent 70%);
+    animation: glow-float 8s ease-in-out infinite;
+  }
+
+  .hero-glow--2 {
+    bottom: -30%;
+    left: -10%;
+    width: 50%;
+    height: 60%;
+    background: radial-gradient(ellipse, var(--coral-glow) 0%, transparent 70%);
+    animation: glow-float 10s ease-in-out infinite reverse;
+  }
+
+  @keyframes glow-float {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(-20px, 30px) scale(1.1); }
+  }
+
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 60px;
+    align-items: center;
+  }
+
+  /* Hero content */
+  .hero-content {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    background: var(--surface-glass);
+    backdrop-filter: blur(10px);
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+    width: fit-content;
+  }
+
+  .eyebrow-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.9); }
+  }
+
+  .hero-title {
+    font-family: 'Outfit', sans-serif;
+    font-size: clamp(2.5rem, 5vw, 4rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    margin: 0;
+  }
+
+  .title-line {
+    background: linear-gradient(135deg, var(--ink) 0%, var(--ink-dim) 60%, var(--muted) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .hero-lead {
+    font-size: 1.125rem;
+    line-height: 1.75;
+    color: var(--muted);
+    max-width: 520px;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 8px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 28px;
+    border-radius: var(--radius-md);
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    transition: all var(--transition-base);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity var(--transition-base);
+  }
+
+  .btn--primary {
+    background: var(--accent);
+    color: var(--accent-contrast);
+    box-shadow: var(--shadow-accent);
+  }
+
+  .btn--primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 0 50px var(--accent-glow);
+  }
+
+  .btn--secondary {
+    background: var(--surface-glass);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    backdrop-filter: blur(10px);
+  }
+
+  .btn--secondary:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .btn-icon {
+    transition: transform var(--transition-fast);
+  }
+
+  .btn:hover .btn-icon {
+    transform: translate(2px, -2px);
+  }
+
+  .btn-text {
+    position: relative;
+    z-index: 1;
+  }
+
+  .btn-icon {
+    position: relative;
+    z-index: 1;
+  }
+
+  .hero-note {
+    font-size: 0.8125rem;
+    color: var(--muted);
+    opacity: 0.8;
+  }
+
+  /* Hero visual */
+  .hero-visual {
+    perspective: 1000px;
+  }
+
+  .visual-frame {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: var(--surface-glass);
+    backdrop-filter: blur(10px);
+    box-shadow: var(--shadow-lg);
+    transform: rotateY(-5deg) rotateX(2deg);
+    transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .hero-visual:hover .visual-frame {
+    transform: rotateY(0) rotateX(0) scale(1.02);
+  }
+
+  .visual-frame img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .corner-accent {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border-color: var(--accent);
+    opacity: 0.5;
+  }
+
+  .corner-accent--tl {
+    top: 12px;
+    left: 12px;
+    border-top: 2px solid;
+    border-left: 2px solid;
+  }
+
+  .corner-accent--tr {
+    top: 12px;
+    right: 12px;
+    border-top: 2px solid;
+    border-right: 2px solid;
+  }
+
+  .corner-accent--bl {
+    bottom: 12px;
+    left: 12px;
+    border-bottom: 2px solid;
+    border-left: 2px solid;
+  }
+
+  .corner-accent--br {
+    bottom: 12px;
+    right: 12px;
+    border-bottom: 2px solid;
+    border-right: 2px solid;
+  }
+
+  /* Highlight strip */
+  .hero-highlights {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    margin-top: 80px;
+    background: var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    box-shadow: var(--shadow-md);
+  }
+
+  .highlight {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 24px;
+    background: var(--surface-elevated);
+    text-align: center;
+    transition: background var(--transition-base);
+  }
+
+  .highlight:hover {
+    background: var(--surface);
+  }
+
+  .highlight dt {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .highlight dd {
+    margin-top: 8px;
+    font-family: 'Outfit', sans-serif;
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  /* Staggered animation delays */
+  .fade-up[style*="--stagger"] {
+    transition-delay: var(--stagger, 0ms);
+  }
+
+  /* Responsive */
+  @media (max-width: 1024px) {
+    .hero-grid {
+      grid-template-columns: 1fr;
+      gap: 48px;
+    }
+
+    .visual-frame {
+      transform: none;
+    }
+
+    .hero-visual:hover .visual-frame {
+      transform: scale(1.02);
+    }
+  }
+
+  @media (max-width: 768px) {
+    .hero {
+      padding-top: 60px;
+      min-height: auto;
+    }
+
+    .hero-container {
+      padding-inline: 20px;
+    }
+
+    .hero-title {
+      font-size: 2.25rem;
+    }
+
+    .hero-actions {
+      flex-direction: column;
+    }
+
+    .btn {
+      width: 100%;
+      justify-content: center;
+    }
+
+    .hero-highlights {
+      grid-template-columns: 1fr;
+      margin-top: 48px;
+    }
+
+    .highlight {
+      padding: 24px 20px;
+    }
+  }
+</style>
