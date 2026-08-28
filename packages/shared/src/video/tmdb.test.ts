@@ -108,6 +108,10 @@ function tvResult(id: number, name: string, date: string) {
   return { id, media_type: 'tv', name, first_air_date: date, vote_average: 0 }
 }
 
+function tvResultWithOriginal(id: number, name: string, originalName: string, date: string) {
+  return { id, media_type: 'tv', name, original_name: originalName, first_air_date: date, vote_average: 0 }
+}
+
 /** 让 http mock 按 (query, language) 返回 TMDB results。 */
 function mockSearch(handler: (query: string, language: string) => any[]) {
   mocks.http.mockImplementation(async ({ params }: any) => ({
@@ -212,6 +216,12 @@ describe('tmdbSearch 多轮搜索', () => {
     mockSearch(() => [])
     const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '完全不存在的片名')
     expect(r).toBeNull()
+  })
+
+  it('返回 originalTitle（original_name，供 AniList 搜索）', async () => {
+    mockSearch(() => [tvResultWithOriginal(142503, '进击的巨人 Final Season', '進撃の巨人 The Final Season', '2020-12-07')])
+    const r = await tmdbSearch('9f5027096aa3bbd372c4bc57132190c5', '进击的巨人 Final Season')
+    expect(r?.originalTitle).toBe('進撃の巨人 The Final Season')
   })
 })
 

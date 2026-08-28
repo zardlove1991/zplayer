@@ -1,47 +1,106 @@
+// packages/shared/src/video/intro-skip/useIntroSkip.ts
+// 协调层：三级降级（aniskip 集级 > behavior 番级 > 全局默认值）+ fire-and-forget 解析链。
 import { useIntroSkipStore } from '../stores/intro-skip'
 import { normalizeTitle } from '../utils/title-normalize'
+import { buildSkipPlan, type IntroSkipPlan } from './plan'
+import { buildAniskipUrl, parseAniskipResponse, type AniskipResponse } from './aniskip'
+import { resolveMalIdForTitle } from './resolve'
+import { usePlayerStore } from '../stores/player'
+import { useSettingStore } from '../stores/setting'
+import { http, proxyUrl } from '../../core'
 
-export interface SkipPlan {
-  /** 片头跳过秒数（OP 结束点）。 */
-  head: number
-  /** 片尾跳过秒数（ED 起点 = 总时长 - tail）。 */
-  tail: number
-  /** 数据来源。 */
-  source: 'behavior' | 'manual' | null
-}
+/** 整链安全网：解析链 fire-and-forget，15s 必须放弃（spec §4.1）。 */
+const RESOLVE_TIMEOUT = 15_000
+const ANISKIP_TIMEOUT = 8_000
 
-/**
- * 跳过片头片尾 composable（行为学习版）。
- * 给播放器用：按"本地缓存 → 无数据"两级解析跳过计划。
- * 外部数据库（AniSkip/Jikan）在中国被墙，已移除；所有跳过数据来自用户行为学习。
- */
+/** 同一观看会话内每集只尝试一次（跨会话可重试网络抖动）。 */
+const attempted = new Set<string>()
+
 export function useIntroSkip() {
   const store = useIntroSkipStore()
+  const player = usePlayerStore()
+  const setting = useSettingStore()
 
-  /** 本地缓存查找（同步）。 */
-  function getCached(filmName: string): SkipPlan | null {
-    const id = normalizeTitle(filmName)
-    if (!id) return null
+  /** 三级降级：aniskip 集级 > behavior 番级 > 全局默认值。 */
+  function getPlan(filmName: string, episode: number, duration: number): IntroSkipPlan {
+    const { id } = normalizeTitle(filmName)
+    if (!id) return { source: null }
+    return buildSkipPlan(store.getSkip(id), episode, duration, {
+      skipHeadSeconds: player.skipHeadSeconds,
+      skipEndSeconds: player.skipEndSeconds,
+    })
+  }
+
+  /** 该番是否已有逐片数据（决定兜底教学按钮是否显示）。 */
+  function hasPerFilmData(filmName: string, episode: number): boolean {
+    const { id } = normalizeTitle(filmName)
+    if (!id) return false
     const item = store.getSkip(id)
-    if (!item) return null
-    return { head: item.head, tail: item.tail, source: item.source }
+    if (!item) return false
+    if ((item.head != null && item.head > 0) || (item.tail != null && item.tail > 0)) return true
+    return !!(item.episodes?.[episode]?.op || item.episodes?.[episode]?.ed)
   }
 
   /**
-   * 记录一次行为学习（用户手动跳过片头/片尾）。
-   * @param filmName 番剧片名
-   * @param head 用户拖到的位置 = OP 结束点（秒）
-   * @param tail 片尾跳过秒数（秒）；纯片头跳过时不传
+   * fire-and-forget 主入口：malId 缓存命中则只剩 AniSkip 一跳，否则跑完整解析链。
+   * 结果写 store 持久化；任一跳失败静默返回 null（spec §4.6）。
+   * 切集作废由调用方（Player.vue 用 skipSession 比对）负责，store 写入幂等无害。
    */
-  function recordBehavior(filmName: string, head: number, tail = 0) {
-    const id = normalizeTitle(filmName)
-    if (!id) return
-    store.setSkip(id, Math.round(head), Math.round(tail), 'behavior')
+  async function fetchIntervals(filmName: string, episode: number): Promise<IntroSkipPlan | null> {
+    const { id, title, season } = normalizeTitle(filmName)
+    if (!id) return null
+    const baseUrl = (setting.aniskipBaseUrl || '').trim()
+    if (!baseUrl) return null // 留空 = 禁用外部查询
+    const attemptKey = `${id}|ep${episode}`
+    if (attempted.has(attemptKey)) return null
+    attempted.add(attemptKey)
+
+    const item = store.getSkip(id)
+    if (item?.episodes?.[episode]) return null // 已有本集数据（含空区间落档）
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        (async () => {
+          let malId = item?.malId ?? null
+          if (malId == null) {
+            malId = await resolveMalIdForTitle({ name: title }, season)
+            if (malId == null) {
+              console.warn('[intro-skip] 片名解析失败（静默降级）:', filmName)
+              return null
+            }
+          }
+          const res = await http<AniskipResponse>({
+            url: proxyUrl(buildAniskipUrl(baseUrl, malId, episode)),
+            method: 'GET',
+            timeout: ANISKIP_TIMEOUT,
+          })
+          const data = parseAniskipResponse(res.data)
+          store.setAniskip(id, malId, episode, data ?? { fetchedAt: Date.now() })
+          if (!data) return null
+          return { op: data.op, ed: data.ed, source: 'aniskip' as const }
+        })(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => {
+            console.warn('[intro-skip] 解析链 15s 超时，放弃')
+            resolve(null)
+          }, RESOLVE_TIMEOUT)
+        }),
+      ])
+    } catch (e) {
+      console.warn('[intro-skip] 查询失败（静默降级）:', e)
+      return null
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
-  return {
-    getCached,
-    recordBehavior,
-    store,
+  /** behavior 显式记录：只更新传入字段（先学片尾再点片头不清 tail）。 */
+  function recordBehavior(filmName: string, head?: number, tail?: number) {
+    const { id } = normalizeTitle(filmName)
+    if (!id) return
+    store.setBehavior(id, head, tail)
   }
+
+  return { getPlan, hasPerFilmData, fetchIntervals, recordBehavior, store }
 }

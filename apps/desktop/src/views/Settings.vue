@@ -5,6 +5,7 @@ import { NInput, NSelect, NIcon, NTag } from 'naive-ui'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
+import { useIntroSkipStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -39,6 +40,18 @@ defineOptions({ name: 'Settings' })
 const message = useMessage()
 const settingStore = useSettingStore()
 const playerStore = usePlayerStore()
+const introSkipStore = useIntroSkipStore()
+
+function formatSkipMeta(item: { malId?: number; episodes?: Record<string, unknown>; head?: number; tail?: number }): string {
+  if (item.malId != null) {
+    const n = Object.keys(item.episodes || {}).length
+    return `MAL ${item.malId}${n ? ` · ${n} 集` : ''}`
+  }
+  const parts: string[] = []
+  if (item.head != null && item.head > 0) parts.push(`头 ${item.head}s`)
+  if (item.tail != null && item.tail > 0) parts.push(`尾 ${item.tail}s`)
+  return parts.length ? `行为记录（${parts.join(' / ')}）` : '空记录'
+}
 const historyStore = useHistoryStore()
 const favoriteStore = useFavoriteStore()
 const siteStore = useSiteStore()
@@ -756,7 +769,30 @@ function formatBytes(n: number): string {
               </div>
             </div>
           </details>
-          <div class="set-hint">开启后，播放器会在片头显示「跳过片头」按钮，点一下跳到 OP 结束位置并自动学习；下次播放同一部番直接跳到该片头点。片尾接近 ED 时弹「跳过片尾」提示。下方默认值只在没学习数据时生效。</div>
+          <div class="set-row">
+            <span class="set-text">AniSkip 服务地址</span>
+            <div class="slider-wrap">
+              <n-input v-model:value="settingStore.aniskipBaseUrl" placeholder="留空禁用在线查询；可填自建反代" size="small" style="width: 220px;" />
+            </div>
+          </div>
+          <details class="set-advanced">
+            <summary>跳过数据管理（{{ introSkipStore.items.length }} 部）</summary>
+            <div v-if="introSkipStore.items.length">
+              <div v-for="item in introSkipStore.items" :key="item.id" class="set-row">
+                <span class="set-text">{{ item.id }}</span>
+                <div class="row-right">
+                  <span class="set-val">{{ formatSkipMeta(item) }}</span>
+                  <n-button size="tiny" quaternary type="error" @click="introSkipStore.removeSkip(item.id)">删除</n-button>
+                </div>
+              </div>
+              <div class="set-row">
+                <span class="set-text"></span>
+                <n-button size="small" quaternary type="error" @click="introSkipStore.clearSkips()">清空全部</n-button>
+              </div>
+            </div>
+            <div v-else class="set-hint" style="padding: 8px 0;">暂无数据（播放番剧或点击跳过按钮后生成）</div>
+          </details>
+          <div class="set-hint">开启后优先使用 AniSkip 数据库每集精确跳过片头片尾；无数据的番显示跳过按钮，点击即记忆该片跳过点。下方默认值只在没有任何数据时生效。</div>
         </section>
 
         <section class="setting-section">

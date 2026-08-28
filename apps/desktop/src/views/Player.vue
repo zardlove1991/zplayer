@@ -7,8 +7,8 @@ import md5 from 'md5'
 import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline, Checkmark, EllipsisHorizontal, DownloadOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
-import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
-import { useIntroSkip } from '@zplayer/shared/video'
+import { usePlayerStore } from '@zplayer/shared/video'
+import { useIntroSkip, type IntroSkipPlan } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyResourceUrl } from '@/api/http'
@@ -45,6 +45,8 @@ const showOutroSkip = ref(false)
 const currentSource = ref<'cache' | 'online'>('online')
 const cacheBusy = ref(false)
 
+/** 当前集的跳过区间（aniskip 数据迟到时更新，timeupdate 消费）。 */
+const livePlan = ref<IntroSkipPlan | null>(null)
 // === 路由参数 ===
 const filmId = ref('')
 const filmName = ref('')
@@ -74,8 +76,6 @@ let skipSession = 0
 let resolveSession = 0
 let isPageActive = true
 const playerReady = ref(true)
-/** 行为学习：用户手动跳过片头的检测状态。 */
-let behaviorState: { seekTo: number; since: number } | null = null
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
@@ -388,40 +388,42 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   video.onloadedmetadata = () => {
     loading.value = false
     const duration = video.duration
-    // 跳过片头片尾：逐片缓存（行为学习）优先，全局手动值兜底。
-    const perFilm = introSkip.getCached(filmName.value)
-    const usePerFilm = !!perFilm && playerStore.autoSkipIntroOutro
-    const plan = getPlaybackSkipPlan({
-      enabled: usePerFilm || (playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)),
-      resumeAt: seek,
-      skipHeadSeconds: usePerFilm ? perFilm.head : playerStore.skipHeadSeconds,
-      skipEndSeconds: usePerFilm ? perFilm.tail : playerStore.skipEndSeconds,
-      duration,
-    })
-    outroStartTime = plan.outroStartTime
-    seekTime.value = plan.startAt
+    const episode = currentIndex.value + 1
+    // 三级降级：aniskip 集级 > behavior 番级 > 全局默认值（spec §4.4）
+    const plan = introSkip.getPlan(filmName.value, episode, duration)
+    livePlan.value = plan
+    const canAutoSkip = playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)
+
+    let startAt = seek
+    outroStartTime = canAutoSkip && plan.ed ? plan.ed.start : null
+    // 起播跳过 + 续播不闪跳：续播点在 OP 区间内 → 直接起播于 op.end
+    if (canAutoSkip && plan.op && Number.isFinite(duration)) {
+      const opEnd = Math.min(plan.op.end, duration - 1)
+      if (opEnd > 0) startAt = Math.max(startAt, opEnd)
+    }
+    seekTime.value = startAt
     // 已续播到片尾时不再立刻切集，让用户把这一段看完。
-    hasSkippedOutro.value = plan.outroStartTime != null && plan.startAt >= plan.outroStartTime
-    if (plan.startAt > 0 && Number.isFinite(duration)) player.seek(plan.startAt)
+    hasSkippedOutro.value = outroStartTime != null && startAt >= outroStartTime
+    if (startAt > 0 && Number.isFinite(duration)) player.seek(startAt)
     // 播放速率
     video.playbackRate = playerStore.defaultPlaybackRate
 
-    // 无逐片缓存时，显示「快速跳过」按钮供用户教学。
-    showQuickSkip.value = !usePerFilm && playerStore.autoSkipIntroOutro
+    // 兜底教学按钮：无任何逐片数据时显示（spec §4.4）
+    showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value, episode) && playerStore.autoSkipIntroOutro
     showOutroSkip.value = false
 
-    // 行为学习：区分"初始自动 seek"和"用户手动拖拽"。
-    // 与 plan.startAt 误差 <2s 的 seeked 视为我们的自动 seek，其余视为主动拖拽。
-    let initialSeekDone = false
-    video.addEventListener('seeked', () => {
-      const t = video.currentTime
-      if (!initialSeekDone && Math.abs(t - plan.startAt) < 2) {
-        initialSeekDone = true
-        return
+    // fire-and-forget 解析（切集作废，spec §4.4 数据迟到生效）。
+    introSkip.fetchIntervals(filmName.value, episode).then((late) => {
+      if (session !== skipSession || !late) return
+      livePlan.value = late
+      showQuickSkip.value = false // 有数据了，收起教学按钮
+      // 补跳必须过房间守卫（决策 #10：follower 只跟随 owner，不自主 seek）
+      if (!canAutoSkip) return
+      if (late.ed) outroStartTime = late.ed.start
+      const v = videoEl.value
+      if (v && !v.paused && late.op && v.currentTime >= late.op.start && v.currentTime < late.op.end - 5) {
+        player.seek(late.op.end)
       }
-      // 用户拖到 OP 区域（20-180s），记录候选跳过点。
-      if (!playerStore.autoSkipIntroOutro) return
-      if (t >= 20 && t <= 180) behaviorState = { seekTo: t, since: Date.now() }
     })
   }
   video.ontimeupdate = () => {
@@ -442,16 +444,18 @@ function initPlayer(url: string, seek = 0, retry = 0) {
       return
     }
     if (autoSkipOutro(video, outroStartTime, session)) return
-    // 行为学习：用户手动拖到 OP 区域后持续观看 30s，记为该片跳过点。
-    if (behaviorState && playerStore.autoSkipIntroOutro) {
-      const drifted = Math.abs(video.currentTime - behaviorState.seekTo)
-      if (drifted > 5) {
-        // 用户又拖走了，重置
-        behaviorState = null
-      } else if (Date.now() - behaviorState.since >= 30000) {
-        introSkip.recordBehavior(filmName.value, behaviorState.seekTo)
-        behaviorState = null
-      }
+    // op 区间自动跳（livePlan 支持数据迟到生效）
+    const live = livePlan.value
+    if (
+      live?.op
+      && playerStore.autoSkipIntroOutro
+      && (!isInRoom.value || isOwner.value)
+      && time >= live.op.start
+      && time < live.op.end - 5
+    ) {
+      player.seek(live.op.end)
+      showQuickSkip.value = false
+      return
     }
     // 每 5s 保存进度
     const now = Date.now()
@@ -478,22 +482,26 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   }
 }
 
-/** 快速跳过：跳到 OP 结束区域（+90s），由行为学习记录。 */
+/** 快速跳过：跳到 OP 结束区域（+quickSkipSeconds），落点即该片 head（显式记录）。 */
 function quickSkip() {
   const video = videoEl.value
   if (!video || !Number.isFinite(video.duration)) return
-  const target = video.currentTime + playerStore.quickSkipSeconds
-  dp?.seek(Math.min(target, video.duration - 1))
+  const target = Math.min(video.currentTime + playerStore.quickSkipSeconds, video.duration - 1)
+  dp?.seek(target)
+  introSkip.recordBehavior(filmName.value, Math.round(target))
   showQuickSkip.value = false
 }
 
-/** 片尾跳过：直接进下一集；最后一集或关闭自动下一集时暂停。 */
+/** 片尾跳过：tail = duration - currentTime；最后一集或关闭自动下一集时暂停。 */
 function skipOutro() {
   showOutroSkip.value = false
+  const video = videoEl.value
+  if (video && Number.isFinite(video.duration)) {
+    introSkip.recordBehavior(filmName.value, undefined, Math.round(video.duration - video.currentTime))
+  }
   if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
     switchEpisode(currentIndex.value + 1)
   } else {
-    const video = videoEl.value
     if (video) video.pause()
   }
 }

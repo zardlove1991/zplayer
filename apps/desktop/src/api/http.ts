@@ -44,6 +44,10 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)bigmodel\.cn$/,
   // TMDB API：国内直连被墙（连接超时），走主进程 zplayer:fetch（main.js 自动走本地代理）
   /(^|\.)themoviedb\.org$/,
+  // AniSkip / AniList：国内直连不稳（策略：开代理时查询、一次成功永久缓存），
+  // 走主进程 zplayer:fetch 跟随本地代理（与 themoviedb.org 同理由）。
+  /(^|\.)aniskip\.com$/,
+  /(^|\.)anilist\.co$/,
   // 豆瓣移动端 API（m.douban.com rexxar）：渲染层 web fetch 不能设置 Referer（forbidden header），
   // API 校验 Referer 缺失直接 400；走主进程 Node fetch（zplayer:fetch）带 Referer 请求。
   // 头像图床 doubanio.com 由 <img> 经 Chromium 直连加载（不走 HttpClient/IPC），

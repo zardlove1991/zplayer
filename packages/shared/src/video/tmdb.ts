@@ -60,6 +60,8 @@ export interface TmdbSearchResult {
   id: number
   mediaType: 'movie' | 'tv'
   title: string
+  /** 原始语言标题（movie: original_title / tv: original_name），通常为日文原名，供 AniList 搜索 */
+  originalTitle: string
   year: string
   voteAverage: number
 }
@@ -69,6 +71,8 @@ interface TmdbRawResult {
   media_type?: string
   title?: string
   name?: string
+  original_title?: string
+  original_name?: string
   release_date?: string
   first_air_date?: string
   vote_average?: number
@@ -318,6 +322,7 @@ function pickBest(pool: Map<string, TmdbPoolItem>): TmdbSearchResult | null {
     id: best.raw.id,
     mediaType: best.raw.media_type,
     title: best.raw.title || best.raw.name || '',
+    originalTitle: best.raw.original_title || best.raw.original_name || '',
     year: (best.raw.release_date || best.raw.first_air_date || '').slice(0, 4),
     voteAverage: best.raw.vote_average || 0,
   }
