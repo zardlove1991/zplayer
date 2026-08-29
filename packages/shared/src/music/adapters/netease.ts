@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail, MusicPlaylistDetail } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail, MusicPlaylistDetail, MusicMvItem, MusicMvPage } from './types'
 import type { MusicQuality, LyricData, SearchResult } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
@@ -24,6 +24,8 @@ const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
 const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
 const ALBUM_DETAIL_API = 'https://music.163.com/weapi/v1/album/detail'
 const MV_DETAIL_API = 'https://music.163.com/weapi/mv/detail'
+const MV_ALL_API = 'https://music.163.com/weapi/mv/all'
+const ARTIST_MVS_API = 'https://music.163.com/weapi/artist/mvs'
 
 /**
  * NetEase 歌手分类（weapi/artist/list 的 categoryCode 是「性别 × 地区」子类，不是纯地区）：
@@ -284,6 +286,52 @@ export class NeteaseAdapter implements IMusicAdapter {
       urls,
       playCount: Number(mv.playCount || 0) || undefined,
     }
+  }
+
+  /** mv/first 与 artist/mvs 的条目结构略异（封面 cover vs imgurl），统一映射 */
+  private parseMvItem(m: any): MusicMvItem {
+    return {
+      id: String(m.id),
+      name: m.name || '',
+      artist: m.artistName || m.artists?.[0]?.name || '',
+      artistId: m.artistId ? String(m.artistId) : (m.artists?.[0]?.id ? String(m.artists[0].id) : undefined),
+      cover: m.cover || m.imgurl || '',
+      duration: Math.floor((m.duration || 0) / 1000),
+      playCount: Number(m.playCount || 0) || undefined,
+    }
+  }
+
+  /**
+   * 全部 MV 分页（IMusicAdapter.getMvList 实现，MV 库 tab 滚动加载用）。
+   * weapi/mv/all：data 顶层数组 + 顶层 hasMore；区域参数实测不生效，恒传 ''（全部）。
+   */
+  async getMvList(offset: number, limit = 30): Promise<MusicMvPage> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      csrf_token: '',
+      area: '',
+      limit,
+      offset,
+      order: true,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    const data = await this.postRequest<any>(MV_ALL_API, body, this.buildHeaders())
+    const list = Array.isArray(data?.data) ? data.data : []
+    return { mvs: list.map((m: any) => this.parseMvItem(m)), hasMore: !!data?.hasMore }
+  }
+
+  /** 歌手 MV 分页（IMusicAdapter.getArtistMvs 实现，歌手详情页 MV 视图用）。响应的 mvs/hasMore 在顶层 */
+  async getArtistMvs(artistId: string, offset: number, limit = 30): Promise<MusicMvPage> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      csrf_token: '',
+      artistId: Number.parseInt(artistId, 10),
+      limit,
+      offset,
+      total: true,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    const data = await this.postRequest<any>(ARTIST_MVS_API, body, this.buildHeaders())
+    const list = Array.isArray(data?.mvs) ? data.mvs : []
+    return { mvs: list.slice(0, limit).map((m: any) => this.parseMvItem(m)), hasMore: !!data?.hasMore }
   }
 
   async getHotSongs(limit = 30, playlistId = '3778678'): Promise<MusicSong[]> {

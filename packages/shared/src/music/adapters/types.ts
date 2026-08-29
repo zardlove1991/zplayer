@@ -110,6 +110,19 @@ export interface IMusicAdapter {
    * 桌面端「从链接导入歌单」用；getPlaylistSongs 只返回歌曲不含歌单元数据。
    */
   getPlaylistDetail?(id: string, limit?: number): Promise<MusicPlaylistDetail>
+  /**
+   * 全部 MV 分页列表（MV 库 tab 滚动加载用）。offset 翻页，返回页 + hasMore。
+   * 当前仅 netease 实现（weapi/mv/all，区域参数实测不生效故不暴露）。
+   */
+  getMvList?(offset: number, limit?: number): Promise<MusicMvPage>
+  /** 歌手 MV 分页列表（歌手详情页 MV 区滚动加载用） */
+  getArtistMvs?(artistId: string, offset: number, limit?: number): Promise<MusicMvPage>
+}
+
+/** MV 分页结果 */
+export interface MusicMvPage {
+  mvs: MusicMvItem[]
+  hasMore: boolean
 }
 
 /** 远端歌单详情（getPlaylistDetail 返回值） */
@@ -117,6 +130,18 @@ export interface MusicPlaylistDetail {
   name: string
   cover?: string
   songs: MusicSong[]
+}
+
+/** MV 条目（MV 库/歌手 MV 区网格用；播放时构造伪 MusicSong 走 getMvDetail） */
+export interface MusicMvItem {
+  id: string
+  name: string
+  artist: string
+  artistId?: string
+  cover: string
+  /** 秒 */
+  duration: number
+  playCount?: number
 }
 
 export interface MusicPlaylist {

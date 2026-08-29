@@ -5,14 +5,17 @@ import { PlayOutline, MusicalNotesOutline } from '@vicons/ionicons5'
 import { RouterLink } from 'vue-router'
 import {
   getHotPlaylists, getHotSongs, getHotArtists, getMusicAdapter, getTopLists,
+  getMvList,
   resolveMusicSource,
   useMusicFavoriteStore,
-  type MusicSong, type MusicPlaylist, type MusicArtist,
+  type MusicSong, type MusicPlaylist, type MusicArtist, type MusicMvItem,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
 import MusicTabs from '@/components/music/MusicTabs.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
+import MvCard from '@/components/music/MvCard.vue'
+import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
 const player = useMusicPlayer()
@@ -113,6 +116,10 @@ function onArtistCategoryTap(cat: ArtistCategory) {
 const artistSentinelRef = ref<HTMLElement | null>(null)
 let artistObserver: IntersectionObserver | null = null
 
+// MV 库滚动哨兵（同歌手模式）
+const mvSentinelRef = ref<HTMLElement | null>(null)
+let mvObserver: IntersectionObserver | null = null
+
 function isArtistSentinelVisible(): boolean {
   const el = artistSentinelRef.value
   if (!el || !el.isConnected) return false
@@ -136,16 +143,71 @@ async function loadTopCharts() {
   finally { loadingCharts.value = false }
 }
 
+// MV 库（netease weapi/mv/all，区域参数实测不生效故恒为「全部」；哨兵滚动加载）
+const recommendedMvs = ref<MusicMvItem[]>([])
+const loadingMvs = ref(false)
+const mvsHasMore = ref(false)
+const mvsLoadingMore = ref(false)
+let mvsLoadedOnce = false
+const MV_PAGE_SIZE = 30
+
+async function loadMvs() {
+  if (mvsLoadedOnce) return
+  mvsLoadedOnce = true
+  loadingMvs.value = true
+  try {
+    const page = await getMvList(resolveMusicSource('getMvList'), 0, MV_PAGE_SIZE)
+    recommendedMvs.value = page.mvs
+    mvsHasMore.value = page.hasMore
+  }
+  catch { recommendedMvs.value = [] }
+  finally { loadingMvs.value = false }
+}
+
+async function loadMoreMvs() {
+  if (!mvsLoadedOnce || !mvsHasMore.value || mvsLoadingMore.value || loadingMvs.value) return
+  mvsLoadingMore.value = true
+  try {
+    const page = await getMvList(resolveMusicSource('getMvList'), recommendedMvs.value.length, MV_PAGE_SIZE)
+    if (!page.mvs.length) mvsHasMore.value = false
+    else {
+      recommendedMvs.value.push(...page.mvs)
+      mvsHasMore.value = page.hasMore
+    }
+  }
+  catch { /* 滚动加载失败静默，继续滚动可重试 */ }
+  finally { mvsLoadingMore.value = false }
+}
+
+const showMv = ref(false)
+const currentMvSong = ref<MusicSong | null>(null)
+
+function playMv(mv: MusicMvItem) {
+  currentMvSong.value = {
+    id: mv.id,
+    title: mv.name,
+    artist: mv.artist,
+    album: '',
+    cover: mv.cover,
+    duration: mv.duration,
+    source: 'netease',
+    mvId: mv.id,
+  }
+  showMv.value = true
+}
+
 const libraryTabs = computed(() => [
   { key: 'playlists', label: '推荐歌单', count: playlists.value.length },
   { key: 'charts', label: '热门榜单', count: topCharts.value.length },
   { key: 'artists', label: '热门歌手', count: currentArtistState.value.artists.length },
+  { key: 'mvs', label: 'MV', count: recommendedMvs.value.length },
 ])
 
 function handleTabChange(tab: string) {
   if (tab === 'playlists') loadPlaylists()
   else if (tab === 'charts') loadTopCharts()
   else if (tab === 'artists') loadArtistCategory(activeArtistCategory.value)
+  else if (tab === 'mvs') loadMvs()
 }
 
 function playSong(song: MusicSong) {
@@ -167,9 +229,16 @@ onMounted(() => {
     if (entries.some(e => e.isIntersecting)) loadMoreArtists()
   }, { root: null, rootMargin: '300px 0px' })
   if (artistSentinelRef.value) artistObserver.observe(artistSentinelRef.value)
+  mvObserver = new IntersectionObserver((entries) => {
+    if (entries.some(e => e.isIntersecting)) loadMoreMvs()
+  }, { root: null, rootMargin: '300px 0px' })
+  if (mvSentinelRef.value) mvObserver.observe(mvSentinelRef.value)
 })
 
-onBeforeUnmount(() => { artistObserver?.disconnect() })
+onBeforeUnmount(() => {
+  artistObserver?.disconnect()
+  mvObserver?.disconnect()
+})
 </script>
 
 <template>
@@ -302,6 +371,30 @@ onBeforeUnmount(() => { artistObserver?.disconnect() })
       </div>
       <div ref="artistSentinelRef" class="artist-sentinel" aria-hidden="true"></div>
     </section>
+
+    <!-- MV 库 -->
+    <section v-show="activeTab === 'mvs'" class="tab-pane">
+      <template v-if="loadingMvs && !recommendedMvs.length">
+        <div class="card-grid card-grid--mv">
+          <div v-for="i in 10" :key="i" class="skeleton-card">
+            <n-skeleton animated height="0" :sharp="false" class="sk-cover sk-cover--wide" />
+            <n-skeleton animated text class="sk-line" />
+            <n-skeleton animated text class="sk-line sk-line--short" />
+          </div>
+        </div>
+      </template>
+      <div v-else-if="recommendedMvs.length" class="card-grid card-grid--mv">
+        <MvCard v-for="mv in recommendedMvs" :key="mv.id" :mv="mv" @play="playMv" />
+      </div>
+      <n-empty v-else description="暂无推荐 MV" class="tab-empty" />
+      <div v-if="recommendedMvs.length" class="artist-foot">
+        <span v-if="mvsLoadingMore" class="artist-tip">加载中…</span>
+        <span v-else-if="!mvsHasMore" class="artist-tip">没有更多了</span>
+      </div>
+      <div ref="mvSentinelRef" class="artist-sentinel" aria-hidden="true"></div>
+    </section>
+
+    <MvPlayerModal v-if="currentMvSong" v-model:show="showMv" :song="currentMvSong" />
   </div>
 </template>
 
@@ -428,6 +521,8 @@ onBeforeUnmount(() => { artistObserver?.disconnect() })
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 14px;
 }
+/* MV 库：16:9 宽卡片，列宽放大 */
+.card-grid--mv { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 .music-card {
   display: block;
   color: inherit;
@@ -546,6 +641,7 @@ onBeforeUnmount(() => { artistObserver?.disconnect() })
   width: 100%;
   padding-bottom: 100%;
 }
+.sk-cover--wide { padding-bottom: 56.25%; }
 .sk-avatar {
   display: block;
   width: 100%;

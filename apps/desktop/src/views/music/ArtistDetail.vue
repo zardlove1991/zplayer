@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NIcon, NInput, NSkeleton } from 'naive-ui'
 import { SearchOutline } from '@vicons/ionicons5'
-import { useMusicFavoriteStore, type MusicSong } from '@zplayer/shared/music'
+import { useMusicFavoriteStore, type MusicSong, type MusicMvItem } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useArtistDetail } from '@/composables/useArtistDetail'
 import { useMusicAlbumStore } from '@/stores/music-album'
@@ -13,6 +13,8 @@ import MusicDetailHeader from '@/components/music/MusicDetailHeader.vue'
 import MusicTabs from '@/components/music/MusicTabs.vue'
 import MusicPagination from '@/components/music/MusicPagination.vue'
 import AlbumCard from '@/components/music/AlbumCard.vue'
+import MvCard from '@/components/music/MvCard.vue'
+import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -36,10 +38,53 @@ const {
   keyword,
   viewMode,
   albumCards,
+  mvs,
+  mvsLoaded,
+  mvsLoading,
+  mvsHasMore,
+  mvsLoadingMore,
+  loadMvs,
+  loadMoreMvs,
   tabs,
   load,
   goPage,
 } = useArtistDetail()
+
+// MV 视图滚动哨兵（窗口滚动，进入视口续拉下一页）。
+// 注意：三个视图是 v-if 条件渲染，哨兵元素只在切到 MV 视图后才存在，
+// 不能像 Music.vue（v-show 常驻）那样在 onMounted 一次性 observe——用 watch 监听元素挂载。
+const mvSentinelRef = ref<HTMLElement | null>(null)
+let mvObserver: IntersectionObserver | null = null
+
+watch(mvSentinelRef, (el) => {
+  if (!el) return
+  if (!mvObserver) {
+    mvObserver = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting)) loadMoreMvs()
+    }, { root: null, rootMargin: '300px 0px' })
+  }
+  mvObserver.disconnect()
+  mvObserver.observe(el)
+})
+
+onBeforeUnmount(() => { mvObserver?.disconnect() })
+
+const showMv = ref(false)
+const currentMvSong = ref<MusicSong | null>(null)
+
+function playMv(mv: MusicMvItem) {
+  currentMvSong.value = {
+    id: mv.id,
+    title: mv.name,
+    artist: mv.artist,
+    album: '',
+    cover: mv.cover,
+    duration: mv.duration,
+    source: source.value || 'netease',
+    mvId: mv.id,
+  }
+  showMv.value = true
+}
 
 function playSong(song: MusicSong) {
   player.playSong(song, filteredSongs.value)
@@ -56,7 +101,9 @@ function toggleFavorite(song: MusicSong) {
 }
 
 function onViewModeChange(key: string) {
-  viewMode.value = key === 'albums' ? 'albums' : 'list'
+  // 白名单：非已知 key 一律回落歌曲列表
+  viewMode.value = key === 'albums' || key === 'mvs' ? key : 'list'
+  if (viewMode.value === 'mvs') void loadMvs()
 }
 
 function openAlbum(album: { name: string }) {
@@ -137,7 +184,7 @@ watch(
       </div>
     </section>
 
-    <section v-else class="tab-pane album-pane">
+    <section v-else-if="viewMode === 'albums'" class="tab-pane album-pane">
       <template v-if="loading && !allSongs.length">
         <div class="album-grid">
           <div v-for="i in 8" :key="i" class="album-skeleton">
@@ -164,6 +211,28 @@ watch(
         class="song-empty"
       />
     </section>
+
+    <section v-else-if="viewMode === 'mvs'" class="tab-pane mv-pane">
+      <template v-if="mvsLoading && !mvs.length">
+        <div class="mv-grid">
+          <div v-for="i in 8" :key="i" class="mv-skeleton">
+            <n-skeleton animated height="0" :sharp="false" class="mv-skeleton-cover" />
+            <n-skeleton animated text class="mv-skeleton-line" />
+          </div>
+        </div>
+      </template>
+      <div v-else-if="mvs.length" class="mv-grid">
+        <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="playMv" />
+      </div>
+      <n-empty v-else description="该歌手暂无 MV" class="song-empty" />
+      <div v-if="mvs.length" class="artist-foot">
+        <span v-if="mvsLoadingMore" class="mv-tip">加载中…</span>
+        <span v-else-if="!mvsHasMore" class="mv-tip">没有更多了</span>
+      </div>
+      <div ref="mvSentinelRef" class="artist-sentinel" aria-hidden="true"></div>
+    </section>
+
+    <MvPlayerModal v-if="currentMvSong" v-model:show="showMv" :song="currentMvSong" />
   </div>
 </template>
 
@@ -206,6 +275,30 @@ watch(
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 18px;
 }
+
+/* MV 视图 */
+.mv-pane { min-height: 120px; }
+.mv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 18px;
+}
+.artist-foot {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 4px;
+}
+.mv-tip { font-size: 12px; color: var(--text-muted); }
+.artist-sentinel { height: 1px; }
+.mv-skeleton { display: flex; flex-direction: column; gap: 8px; }
+.mv-skeleton-cover {
+  display: block;
+  width: 100%;
+  padding-bottom: 56.25%;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.mv-skeleton-line { width: 80%; }
 
 .album-skeleton {
   display: flex;

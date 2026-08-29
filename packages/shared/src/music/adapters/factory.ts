@@ -135,6 +135,8 @@ export type MusicBrowseCapability
   | 'getTopLists'
   | 'getPlaylistSongs'
   | 'getArtistHotSongs'
+  | 'getMvList'
+  | 'getArtistMvs'
 
 /** 音乐浏览页选源：优先 netease；未启用时回退到第一个具备目标能力的源。 */
 export function resolveMusicSource(capability: MusicBrowseCapability): string {
@@ -171,6 +173,22 @@ export async function getAlbumSongs(source: string, id: string, limit = 100): Pr
   if (!ad?.getAlbumSongs) return []
   try { return await ad.getAlbumSongs(id, limit) }
   catch { return [] }
+}
+
+export async function getMvList(source = 'netease', offset = 0, limit = 30): Promise<import('./types').MusicMvPage> {
+  ensureSources()
+  const ad = adapters.get(source)
+  if (!ad?.getMvList) return { mvs: [], hasMore: false }
+  try { return await ad.getMvList(offset, limit) }
+  catch { return { mvs: [], hasMore: false } }
+}
+
+export async function getArtistMvs(source = 'netease', artistId: string, offset = 0, limit = 30): Promise<import('./types').MusicMvPage> {
+  ensureSources()
+  const ad = adapters.get(source)
+  if (!ad?.getArtistMvs) return { mvs: [], hasMore: false }
+  try { return await ad.getArtistMvs(artistId, offset, limit) }
+  catch { return { mvs: [], hasMore: false } }
 }
 
 export async function getHotPlaylists(source = 'netease', limit = 12) {

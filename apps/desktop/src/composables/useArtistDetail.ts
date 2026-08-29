@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from 'vue'
-import { getMusicAdapter, type MusicSong } from '@zplayer/shared/music'
+import { getMusicAdapter, type MusicSong, type MusicMvItem } from '@zplayer/shared/music'
 
 /** 单次从 adapter 拉取的批量上限（覆盖绝大多数歌手） */
 const FETCH_BATCH = 500
@@ -27,7 +27,14 @@ export function useArtistDetail() {
   const page = shallowRef(1)
   const loading = shallowRef(false)
   const keyword = shallowRef('')
-  const viewMode = shallowRef<'list' | 'albums'>('list')
+  const viewMode = shallowRef<'list' | 'albums' | 'mvs'>('list')
+  /** 歌手 MV（懒加载 + 分页：首次切到 MV 视图拉首屏，滚动到哨兵续拉） */
+  const mvs = ref<MusicMvItem[]>([])
+  const mvsLoaded = shallowRef(false)
+  const mvsLoading = shallowRef(false)
+  const mvsHasMore = shallowRef(false)
+  const mvsLoadingMore = shallowRef(false)
+  const MV_PAGE_SIZE = 30
 
   const sourceName = computed(() => getMusicAdapter(source.value)?.getDisplayName() || source.value)
 
@@ -88,7 +95,47 @@ export function useArtistDetail() {
   const tabs = computed(() => [
     { key: 'list', label: '歌曲', count: total.value },
     { key: 'albums', label: '按专辑', count: albumGroups.value.length },
+    { key: 'mvs', label: 'MV', count: mvs.value.length || undefined },
   ])
+
+  /** MV 首屏：首次切入才拉；源未实现 getArtistMvs 时置空并标记完成 */
+  async function loadMvs() {
+    if (mvsLoaded.value || mvsLoading.value) return
+    const adapter = getMusicAdapter(source.value)
+    if (!adapter?.getArtistMvs || !artistId.value) {
+      mvsLoaded.value = true
+      return
+    }
+    mvsLoading.value = true
+    try {
+      const res = await adapter.getArtistMvs(artistId.value, 0, MV_PAGE_SIZE)
+      mvs.value = res.mvs
+      mvsHasMore.value = res.hasMore
+    }
+    catch { mvs.value = [] }
+    finally {
+      mvsLoaded.value = true
+      mvsLoading.value = false
+    }
+  }
+
+  /** MV 续页：滚动哨兵触发；空页锁 hasMore 防空转 */
+  async function loadMoreMvs() {
+    if (!mvsLoaded.value || !mvsHasMore.value || mvsLoadingMore.value || mvsLoading.value) return
+    const adapter = getMusicAdapter(source.value)
+    if (!adapter?.getArtistMvs || !artistId.value) return
+    mvsLoadingMore.value = true
+    try {
+      const res = await adapter.getArtistMvs(artistId.value, mvs.value.length, MV_PAGE_SIZE)
+      if (!res.mvs.length) mvsHasMore.value = false
+      else {
+        mvs.value.push(...res.mvs)
+        mvsHasMore.value = res.hasMore
+      }
+    }
+    catch { /* 滚动加载失败静默，继续滚动可重试 */ }
+    finally { mvsLoadingMore.value = false }
+  }
 
   // 关键词变化时回到第 1 页
   watch(keyword, () => { page.value = 1 })
@@ -105,6 +152,10 @@ export function useArtistDetail() {
     adapterTotal.value = undefined
     hasMore.value = false
     keyword.value = ''
+    mvs.value = []
+    mvsHasMore.value = false
+    mvsLoaded.value = false
+    viewMode.value = 'list'
     loading.value = true
     try {
       const adapter = getMusicAdapter(src)
@@ -167,6 +218,13 @@ export function useArtistDetail() {
     viewMode,
     albumGroups,
     albumCards,
+    mvs,
+    mvsLoaded,
+    mvsLoading,
+    mvsHasMore,
+    mvsLoadingMore,
+    loadMvs,
+    loadMoreMvs,
     tabs,
     load,
     goPage,
