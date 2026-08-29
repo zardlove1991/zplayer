@@ -516,7 +516,8 @@ onLoad((options) => {
 
 .chapter-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* minmax(0,1fr)：防止长章节名 min-content 撑破轨道导致横向溢出 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12rpx;
 }
 

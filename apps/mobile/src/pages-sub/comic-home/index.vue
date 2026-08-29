@@ -560,7 +560,8 @@ onShow(() => {
 
 .comic-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* minmax(0,1fr)：禁止 nowrap 文本 min-content 撑破轨道，保证三列严格等宽不溢出 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20rpx;
 }
 

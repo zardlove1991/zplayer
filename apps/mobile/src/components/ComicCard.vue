@@ -37,6 +37,8 @@ const coverStyle = computed(() =>
 .comic-card {
   display: flex;
   flex-direction: column;
+  /* 作为 grid 子项时阻止 nowrap 文本的 min-content 撑破 1fr 轨道（保证等宽列） */
+  min-width: 0;
   border-radius: 16rpx;
   overflow: hidden;
   background: var(--zy-bg-card);

@@ -683,6 +683,9 @@ function goBack() {
 
 .tab-pane {
   padding: 16rpx 24rpx 40rpx;
+  /* 掐断 pane 内容（nowrap URL 等长文本）的 intrinsic 宽度传导：
+     wd-tabs animated 轨道是 shrink-to-fit，min-content 一旦超视口就把整个轨道撑破横向溢出 */
+  contain: inline-size;
 }
 .pane-bar {
   display: flex;

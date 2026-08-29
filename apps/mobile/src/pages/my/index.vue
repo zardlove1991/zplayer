@@ -5,86 +5,17 @@
 
     <view class="section">
       <view class="section-bar">
-        <text class="section-label">数据源</text>
-        <view class="section-bar-actions">
-          <view class="add-btn" @tap="goToSourceManager">
-            <wd-icon name="setting" size="18px" :color="currentThemeColor.primary" />
-            <text class="add-text">管理</text>
-          </view>
-          <view class="add-btn" @tap="goToSourceEdit()">
-            <wd-icon name="add" size="18px" :color="currentThemeColor.primary" />
-            <text class="add-text">添加</text>
-          </view>
-        </view>
-      </view>
-
-      <view v-if="siteStore.sites.length" class="source-list">
-        <view v-for="site in siteStore.sites" :key="site.id" class="source-row" @tap="switchSite(site.id)">
-          <view class="source-indicator" :class="{ on: site.id === siteStore.currentSiteId }" />
-          <view class="source-detail">
-            <text class="source-name">{{ site.name }}</text>
-            <text class="source-type">{{ site.type }}</text>
-          </view>
-          <view
-            class="health-dot"
-            :class="dotClassFor(site.id, healthStore.results)"
-            @tap.stop="onDotTap(site)"
-          />
-          <!-- 箭头包一层 native view：wd-icon 是自定义组件，@tap.stop 只在 emit 树生效，
-               不能阻止原生 tap 冒泡到外层 source-row 导致误触发 switchSite -->
-          <view class="source-arrow" @tap.stop="goToSourceEdit(site)">
-            <wd-icon name="arrow-right" size="16px" color="var(--zy-text-dim)" />
-          </view>
-        </view>
-      </view>
-
-      <view v-else class="source-empty">
-        <text class="source-empty-text">暂无数据源，请通过「聚合插件」导入</text>
-      </view>
-    </view>
-
-    <wd-action-sheet
-      v-model="dotPopoverVisible"
-      :title="dotPopoverContent ? `${dotPopoverContent.siteName} 健康状态` : '健康状态'"
-    >
-      <view v-if="dotPopoverContent" class="health-detail">
-        <view v-if="dotPopoverContent.status === 'healthy'" class="health-row health-ok">
-          <text class="health-status">健康</text>
-          <text class="health-metric">延迟 {{ dotPopoverContent.latencyMs }}ms · {{ dotPopoverContent.categoryCount }} 分类</text>
-        </view>
-        <view v-else-if="dotPopoverContent.status === 'degraded'" class="health-row health-warn">
-          <text class="health-status">部分能力异常</text>
-          <view v-if="dotPopoverContent.capabilities" class="health-caps">
-            <text class="cap-item" :class="dotPopoverContent.capabilities.list === 'fail' ? 'cap-fail' : 'cap-ok'">
-              列表 {{ dotPopoverContent.capabilities.list === 'fail' ? '✗' : '✓' }}
-            </text>
-            <text class="cap-item" :class="dotPopoverContent.capabilities.search === 'fail' ? 'cap-fail' : 'cap-ok'">
-              搜索 {{ dotPopoverContent.capabilities.search === 'fail' ? '✗' : '✓' }}
-            </text>
-          </view>
-          <text v-if="dotPopoverContent.error" class="health-error">{{ dotPopoverContent.error }}</text>
-        </view>
-        <view v-else-if="dotPopoverContent.status === 'unhealthy'" class="health-row health-bad">
-          <text class="health-status">检测失败</text>
-          <text class="health-error">{{ dotPopoverContent.error }}</text>
-        </view>
-        <view class="health-time">
-          检测于 {{ formatRelativeTime(dotPopoverContent.checkedAt) }}
-        </view>
-        <view class="health-actions" @tap="onRefreshFromPopover">
-          <wd-button size="small" plain :loading="healthStore.isSiteChecking(dotPopoverSiteId)">
-            重新检测
-          </wd-button>
-        </view>
-      </view>
-      <view v-else class="health-empty">
-        <text>未检测</text>
-      </view>
-    </wd-action-sheet>
-
-    <view v-if="isMusicEnabled || isNovelEnabled || isComicEnabled" class="section">
-      <view class="section-bar">
         <text class="section-label">功能</text>
+      </view>
+      <view class="setting-row" @tap="goToSourceManager">
+        <view class="setting-label-with-icon">
+          <wd-icon name="setting" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">源管理</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">视频 · 小说 · 漫画 · 音乐</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
       </view>
       <view v-if="isNovelEnabled" class="setting-row" @tap="goToNovel">
         <view class="setting-label-with-icon">
@@ -330,15 +261,11 @@ import { usePlayerStore } from '@zplayer/shared/video';
 import { useSettingStore } from '@zplayer/shared/video';
 import type { ThemeColorOption } from '@zplayer/shared/video';
 import type { ThemeModeOption } from '@zplayer/shared/video';
-import type { Site } from '@zplayer/shared/video';
-import { useSiteStore } from '@zplayer/shared/video';
 import { useNovelBookshelfStore } from '@zplayer/shared/novel';
 import { useComicBookshelfStore } from '@zplayer/shared/comic';
-import { scheduleDataSync } from '@/utils/webdav';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 import { importConfigFromQR } from '@/utils/config-import';
 
-const siteStore = useSiteStore();
 const playerStore = usePlayerStore();
 const settingStore = useSettingStore();
 const novelBookshelfStore = useNovelBookshelfStore();
@@ -364,11 +291,6 @@ const {
   closeThemeModePicker,
   selectThemeMode,
 } = useTheme();
-
-function goToSourceEdit(site?: Site) {
-  const params = site ? `?id=${site.id}` : '';
-  uni.navigateTo({ url: `/pages-sub/source-edit/index${params}` });
-}
 
 /** 进入聚合源管理（4 类源 tab：视频/小说/漫画/音乐） */
 function goToSourceManager() {
@@ -457,12 +379,6 @@ async function submitConfigImport() {
   if (await doImportConfig(raw)) configImportVisible.value = false
 }
 
-function switchSite(id: string) {
-  siteStore.setCurrentSite(id);
-  scheduleDataSync();
-  uni.switchTab({ url: '/pages/index/index' });
-}
-
 const playbackRates = [
   { label: '0.5x', value: 0.5 },
   { label: '0.75x', value: 0.75 },
@@ -528,46 +444,6 @@ onMounted(async () => {
   videoCacheSize.value = formatBytes(store.totalBytes)
   // #endif
 })
-
-// 数据源健康色点 + 详情弹层
-import { useSiteHealthStore } from '@/stores/site-health'
-import { useSiteHealth } from '@/composables/useSiteHealth'
-import { dotClassFor, formatRelativeTime } from '@/utils/site-health'
-
-const healthStore = useSiteHealthStore()
-const { checkOne } = useSiteHealth()
-
-const dotPopoverVisible = ref(false)
-const dotPopoverSiteId = ref('')
-
-const dotPopoverContent = computed(() => {
-  if (!dotPopoverSiteId.value) return null
-  const r = healthStore.results[dotPopoverSiteId.value]
-  if (!r) return null
-  return {
-    siteName: siteStore.sites.find(s => s.id === dotPopoverSiteId.value)?.name ?? '',
-    status: r.status,
-    latencyMs: r.latencyMs,
-    categoryCount: r.categoryCount,
-    error: r.error,
-    capabilities: r.capabilities,
-    checkedAt: r.checkedAt,
-  }
-})
-
-function onDotTap(site: { id: string, enabled: boolean }) {
-  if (!site.enabled) {
-    uni.showToast({ title: '此源已禁用，无需检测', icon: 'none' })
-    return
-  }
-  dotPopoverSiteId.value = site.id
-  dotPopoverVisible.value = true
-}
-
-async function onRefreshFromPopover() {
-  if (!dotPopoverSiteId.value) return
-  await checkOne(dotPopoverSiteId.value)
-}
 </script>
 <style lang="scss" scoped>
 .my-page {
@@ -606,91 +482,6 @@ async function onRefreshFromPopover() {
   color: var(--zy-text-dim);
   letter-spacing: 2px;
   text-transform: uppercase;
-}
-
-.add-btn {
-  display: flex;
-  align-items: center;
-  gap: 4rpx;
-  padding: 8rpx 20rpx;
-  background: rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.1);
-  border-radius: 24rpx;
-  border: 1rpx solid rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.2);
-}
-
-.add-text {
-  font-size: 24rpx;
-  color: var(--zy-accent);
-}
-
-.section-bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-
-.source-list {
-  padding: 0 28rpx 12rpx;
-}
-
-.source-row {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  padding: 20rpx 0;
-  border-bottom: 1rpx solid var(--zy-border);
-
-  &:last-child {
-    border-bottom: none;
-  }
-}
-
-.source-indicator {
-  width: 12rpx;
-  height: 12rpx;
-  border-radius: 50%;
-  background: var(--zy-text-dim);
-
-  &.on {
-    background: var(--zy-accent);
-    box-shadow: 0 0 12rpx rgba(var(--wot-color-theme-rgb, 232, 168, 56), 0.4);
-  }
-}
-
-.source-detail {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-}
-
-/* 右侧箭头点击区 —— 独立 native view 包 wd-icon 才能可靠 stopPropagation */
-.source-arrow {
-  padding: 8rpx 12rpx;
-  margin: -8rpx -12rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.source-name {
-  font-size: 28rpx;
-  color: var(--zy-text);
-}
-
-.source-type {
-  font-size: 22rpx;
-  color: var(--zy-text-secondary);
-  font-family: 'SF Mono', 'Menlo', monospace;
-}
-
-.source-empty {
-  padding: 24rpx 28rpx;
-}
-
-.source-empty-text {
-  font-size: 26rpx;
-  color: var(--zy-text-dim);
 }
 
 .setting-row {
@@ -778,53 +569,6 @@ async function onRefreshFromPopover() {
 .theme-color-name {
   font-size: 28rpx;
   color: var(--zy-text);
-}
-
-.health-dot {
-  width: 16rpx;
-  height: 16rpx;
-  border-radius: 50%;
-  margin-right: 16rpx;
-  flex-shrink: 0;
-  transition: background-color 0.2s;
-}
-.dot-healthy { background: #4caf50; }
-.dot-degraded { background: #ffa726; }
-.dot-unhealthy { background: #f44336; }
-.dot-unknown { background: var(--zy-text-dim); }
-
-.health-detail {
-  padding: 24rpx 32rpx 32rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-}
-.health-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8rpx;
-}
-.health-status { font-size: 32rpx; font-weight: 600; }
-.health-ok .health-status { color: #4caf50; }
-.health-warn .health-status { color: #ffa726; }
-.health-bad .health-status { color: #f44336; }
-.health-caps { display: flex; gap: 24rpx; }
-.cap-item { font-size: 26rpx; }
-.cap-ok { color: #4caf50; }
-.cap-fail { color: #f44336; }
-.health-metric { font-size: 26rpx; color: var(--zy-text-secondary); }
-.health-error { font-size: 26rpx; color: var(--zy-text-secondary); word-break: break-all; }
-.health-time { font-size: 22rpx; color: var(--zy-text-dim); }
-.health-actions {
-  margin-top: 8rpx;
-  display: flex;
-  justify-content: center;
-}
-.health-empty {
-  padding: 60rpx 32rpx;
-  text-align: center;
-  color: var(--zy-text-dim);
-  font-size: 26rpx;
 }
 
 /* 配置导入（H5 粘贴兜底弹层） */

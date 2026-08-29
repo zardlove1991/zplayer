@@ -2,7 +2,7 @@
 /**
  * 漫画排行榜（移动端）
  *
- * 3 列网格 + 加载更多分页；数据源当前漫画源 ranks（shared getComicRanking，默认 copymanga）。
+ * 3 列网格 + z-paging 滚动加载更多；数据源当前漫画源 ranks（shared getComicRanking，默认 copymanga）。
  */
 import { getComicRanking, type ComicListItem } from '@zplayer/shared/comic'
 
@@ -13,40 +13,41 @@ definePage({
   },
 })
 
-const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0
+const sysInfo = uni.getSystemInfoSync()
+const statusBarHeight = sysInfo.statusBarHeight || 0
 
+// px → rpx：1rpx = windowWidth / 750，1rpx 高度在不同屏幕宽度下视觉一致（项目 z-paging 惯例）
+function px2rpx(px: number) {
+  return Math.round(px * 750 / sysInfo.windowWidth)
+}
+
+const pagingRef = ref<any>(null)
 const list = ref<ComicListItem[]>([])
-const loading = ref(false)
-const loadingMore = ref(false)
-const page = ref(1)
-const hasMore = ref(true)
+const pagingStyle = reactive<{ height: string; backgroundColor: string }>({
+  // 兜底值，onMounted 量完 header 后覆盖
+  height: `${px2rpx(sysInfo.windowHeight - statusBarHeight - 44)}rpx`,
+  backgroundColor: 'var(--zy-bg)',
+})
 
-let loadSeq = 0
+onMounted(() => {
+  const query = uni.createSelectorQuery()
+  query
+    .select('.nav')
+    .boundingClientRect((rect: any) => {
+      if (rect) {
+        pagingStyle.height = `${px2rpx(sysInfo.windowHeight - rect.height)}rpx`
+      }
+    })
+    .exec()
+})
 
-async function load(reset = false) {
-  // 防重入：加载更多连点 / reset 与 append 并发时忽略重复触发
-  if (loading.value || loadingMore.value) return
-  const seq = ++loadSeq
-  const p = reset ? 1 : page.value + 1
-  if (reset) loading.value = true
-  else loadingMore.value = true
+async function queryList(pageNo: number) {
   try {
-    const items = await getComicRanking(p)
-    if (seq !== loadSeq) return
-    if (reset) list.value = items
-    else list.value.push(...items)
-    page.value = p
-    hasMore.value = items.length > 0
+    const items = await getComicRanking(pageNo)
+    pagingRef.value?.complete(items)
   }
-  catch (e) {
-    console.error('[Comic] 排行榜加载失败:', e)
-    uni.showToast({ title: '排行榜加载失败', icon: 'none' })
-  }
-  finally {
-    if (seq === loadSeq) {
-      loading.value = false
-      loadingMore.value = false
-    }
+  catch {
+    pagingRef.value?.complete(false)
   }
 }
 
@@ -63,8 +64,6 @@ function openComic(item: ComicListItem) {
   ].join('&')
   uni.navigateTo({ url: `/pages-sub/comic-detail/index?${params}` })
 }
-
-onLoad(() => load(true))
 </script>
 
 <template>
@@ -78,16 +77,16 @@ onLoad(() => load(true))
       <view class="nav-btn" />
     </view>
 
-    <!-- Skeleton -->
-    <scroll-view v-if="loading" scroll-y class="rank-scroll">
+    <z-paging
+      ref="pagingRef"
+      v-model="list"
+      :fixed="false"
+      :paging-style="pagingStyle"
+      :default-page-size="21"
+      :refresher-enabled="true"
+      @query="queryList"
+    >
       <view class="comic-grid">
-        <view v-for="i in 9" :key="'sk' + i" class="comic-skel" />
-      </view>
-    </scroll-view>
-
-    <!-- 内容 -->
-    <scroll-view v-else scroll-y class="rank-scroll">
-      <view v-if="list.length" class="comic-grid">
         <view v-for="(b, idx) in list" :key="b.bookId" class="rank-item">
           <view class="rank-no" :class="{ 'rank-no--top': idx < 3 }">{{ idx + 1 }}</view>
           <ComicCard
@@ -99,14 +98,14 @@ onLoad(() => load(true))
           />
         </view>
       </view>
-      <view v-else class="empty-area">
-        <wd-icon name="star" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">暂无排行数据</text>
-      </view>
-      <view v-if="hasMore" class="load-more" @tap="load(false)">
-        <text class="load-more-text">{{ loadingMore ? '加载中...' : '加载更多' }}</text>
-      </view>
-    </scroll-view>
+
+      <template #empty>
+        <view class="empty-area">
+          <wd-icon name="star" size="48px" color="var(--zy-text-dim)" />
+          <text class="empty-text">暂无排行数据</text>
+        </view>
+      </template>
+    </z-paging>
   </view>
 </template>
 
@@ -147,14 +146,10 @@ onLoad(() => load(true))
   padding: 0 16rpx;
 }
 
-.rank-scroll {
-  flex: 1;
-  overflow: hidden;
-}
-
 .comic-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* minmax(0,1fr)：禁止 nowrap 文本 min-content 撑破轨道，保证三列严格等宽不溢出 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20rpx;
   padding: 16rpx 24rpx 24rpx;
 }
@@ -185,12 +180,6 @@ onLoad(() => load(true))
   background: var(--zy-accent);
 }
 
-.comic-skel {
-  aspect-ratio: 2 / 3;
-  border-radius: 16rpx;
-  background: var(--zy-bg-card);
-}
-
 .empty-area {
   display: flex;
   flex-direction: column;
@@ -202,15 +191,5 @@ onLoad(() => load(true))
 .empty-text {
   font-size: 26rpx;
   color: var(--zy-text-dim);
-}
-
-.load-more {
-  text-align: center;
-  padding: 24rpx 0 48rpx;
-}
-
-.load-more-text {
-  font-size: 26rpx;
-  color: var(--zy-accent);
 }
 </style>
