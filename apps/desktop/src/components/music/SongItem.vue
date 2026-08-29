@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
 import { NButton, NIcon, NTag, NDropdown, NModal, NInput } from 'naive-ui'
-import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline, AddCircleOutline, TrashOutline } from '@vicons/ionicons5'
+import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline, AddCircleOutline, TrashOutline, VideocamOutline } from '@vicons/ionicons5'
 import { DownloadOutline, CheckmarkCircle, CloudDownloadOutline, CloseCircle } from '@vicons/ionicons5'
 import { useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -11,6 +11,7 @@ import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
 import { useMusicStore } from '@zplayer/shared/music'
 import { showToast } from '@/uni-shim/ui'
 import { useFetchImage } from '@/composables/useFetchImage'
+import MvPlayerModal from './MvPlayerModal.vue'
 
 const props = withDefaults(defineProps<{
   song: MusicSong
@@ -44,6 +45,7 @@ const musicStore = useMusicStore()
 
 const showCreate = ref(false)
 const newName = ref('')
+const showMv = ref(false)
 
 type PlaylistOption = { label: string, key: string } | { type: 'divider', key: string }
 
@@ -149,6 +151,15 @@ function createAndAdd() {
       <n-button quaternary circle size="small" @click="activateSong" :title="song.isCollection ? '打开合集' : '播放'" :aria-label="song.isCollection ? '打开合集' : '播放'">
         <template #icon><n-icon><PlayOutline /></n-icon></template>
       </n-button>
+      <n-button
+        v-if="song.mvId && !song.isCollection"
+        quaternary circle size="small"
+        @click="showMv = true"
+        title="看 MV"
+        aria-label="看 MV"
+      >
+        <template #icon><n-icon><VideocamOutline /></n-icon></template>
+      </n-button>
       <n-dropdown v-if="showPlaylistActions && !song.isCollection" trigger="click" :options="playlistOptions" @select="handlePlaylistSelect">
         <n-button quaternary circle size="small" title="加入歌单" aria-label="加入歌单">
           <template #icon><n-icon><AddCircleOutline /></n-icon></template>
@@ -222,6 +233,8 @@ function createAndAdd() {
         <p class="create-playlist-hint">创建后歌曲「{{ song.title || '未知歌曲' }}」将加入新歌单</p>
       </div>
     </n-modal>
+
+    <MvPlayerModal v-if="song.mvId" v-model:show="showMv" :song="song" />
   </div>
 </template>
 

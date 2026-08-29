@@ -19,6 +19,23 @@ export interface MusicSong {
   isCollection?: boolean
   /** 合集项包含的分P 数量（仅 B 站合集有；搜索结果阶段通常为 0，需进详情页后才有值） */
   pageCount?: number
+  /**
+   * 关联 MV 的 id（仅 netease 原生提供：歌曲响应里的 mv 数字字段，0 = 无 MV）。
+   * 有值时 UI 可显示「看 MV」入口，配合 adapter.getMvDetail 取播放地址。
+   */
+  mvId?: string
+}
+
+/** MV 详情：元数据 + 各清晰度直链（key 为档位字符串，如 '240' | '480' | '720' | '1080'，因 MV 而异） */
+export interface MvDetail {
+  id: string
+  name: string
+  artist: string
+  cover: string
+  /** 秒 */
+  duration: number
+  urls: Record<string, string>
+  playCount?: number
 }
 
 export interface MusicPlatform {
@@ -76,6 +93,8 @@ export interface IMusicAdapter {
   getArtistHotSongs?(id: string, limit: number, name?: string): Promise<MusicSong[]>
   /** 歌手歌曲分页（歌手详情页「加载更多」用）。offset 由各源自定义游标语义（一般 = 已消费条数） */
   getArtistSongs?(id: string, name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage>
+  /** MV 详情（含各清晰度直链）。仅部分源实现（当前 netease），配合 MusicSong.mvId 使用 */
+  getMvDetail?(mvId: string): Promise<MvDetail>
 }
 
 export interface MusicPlaylist {

@@ -269,6 +269,29 @@ function createPlayer() {
     updateMediaSession(null, false)
   }
 
+  /**
+   * 音频 overlay（MV 弹窗等）打开时让位：TTS 最低优先级先暂停，音乐暂停并同步
+   * Media Session（与 togglePlay 的 pause 分支语义一致，否则系统媒体浮层状态失真，
+   * 且 overlay 期间按媒体键 playPause 会让音乐叠在 overlay 之上）。
+   * 返回音乐此前是否在播，供 overlay 关闭时决定是否恢复。
+   */
+  function pauseForOverlay(): boolean {
+    if (tts.isActive.value) tts.pause()
+    if (!engine.isPlaying.value) return false
+    engine.pause()
+    musicStore.setPlaying(false)
+    if (musicStore.currentSong) updateMediaSession(musicStore.currentSong, false)
+    return true
+  }
+
+  /** 音频 overlay 关闭时恢复播放（TTS 互斥 + Media Session 同步，与 togglePlay 的 play 分支语义一致） */
+  async function resumeForOverlay(): Promise<void> {
+    if (tts.isActive.value) tts.pause()
+    const started = await engine.play()
+    if (musicStore.currentSong) updateMediaSession(musicStore.currentSong, started)
+    if (started) musicStore.setPlaying(true)
+  }
+
   function next() {
     const { currentSong, playlist, playMode } = musicStore
     if (!currentSong || !playlist.length) return
