@@ -18,12 +18,16 @@
 <script setup lang="ts">
 import type { CmsVideo } from '@zplayer/shared/video';
 
-defineProps<{
+const props = defineProps<{
   film: CmsVideo;
+  /** 跨源聚合搜索结果带 sourceId，详情页据此切到正确的源（对齐 desktop VideoCard） */
+  siteId?: string;
 }>();
 
 function goDetail(id: string) {
-  uni.navigateTo({ url: `/pages-sub/detail/index?id=${id}` });
+  // 跨源结果带 ?site=，避免 currentSite 是源 A、点的是源 B 的视频导致详情拉错
+  const site = props.siteId ? `&site=${encodeURIComponent(props.siteId)}` : '';
+  uni.navigateTo({ url: `/pages-sub/detail/index?id=${id}${site}` });
 }
 </script>
 <style lang="scss" scoped>

@@ -185,9 +185,25 @@ watch(activeFlagIndex, () => {
   }
 })
 
+// 跨源聚合搜索进来会带 ?site=<sourceId>：先切到结果所属源再拉详情，
+// 否则会用当前选中源去查别家源的 id，拉错视频（对齐 desktop Detail.resolveSourceFromQuery）
+function resolveSiteFromQuery(currentPage: any) {
+  const raw = currentPage?.options?.site || currentPage?.$page?.options?.site
+  if (!raw) return
+  // APP 端 onLoad options 不自动解码，H5 已解码；仅在仍是编码形态时解一次
+  let id = raw
+  if (typeof id === 'string' && id.includes('%')) {
+    try { id = decodeURIComponent(id) } catch { /* 保留原值 */ }
+  }
+  if (typeof id !== 'string' || !id || id === siteStore.currentSiteId) return
+  // 仅在源确实存在时切换，避免外部构造的 siteId 把全局 currentSite 写脏
+  if (siteStore.sites.some(s => s.id === id)) siteStore.setCurrentSite(id)
+}
+
 async function loadDetail() {
   const pages = getCurrentPages()
   const currentPage = pages[pages.length - 1] as any
+  resolveSiteFromQuery(currentPage)
   const id = currentPage?.options?.id || currentPage?.$page?.options?.id
   if (!id || !siteStore.currentSite) return
 
