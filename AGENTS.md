@@ -685,3 +685,79 @@ node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{co
 
 2. **0-命中现场留档**（`index.ts::recordStripMiss` + `ploader-string.ts` IIFE 内同名逻辑）：白名单域跑出 0 段 = 大概率又漂了。自动把 `{baseUrl, hostname, extinfDurs}` 环形存 20 条进 storage（`utils/index.ts` 走 `uni.setStorageSync`、pLoader 走裸 `localStorage` 因为 webview 看不到 `uni`）。下次同源失效直接 `readStripMissLog()` 看哪几段时长变了，不用等用户贴 URL。失败一律 `try/catch` 静默——留档是诊断辅助，绝不影响播放。
    - 注意 ploader-string 的留档块**全用字符串拼接、零反引号**（IIFE 在外层 template literal 内，反引号会闭合外层，见上面 7-bug #6 坑），且不能 import（webview 看不见父模块），一切自包含。
+
+### desktop AniSkip 自动跳过：解析链全跳失败的 4 个独立根因（2026-08-29）
+
+**症状**：`186b077` 上线的 AniSkip OP/ED 自动跳过从不生效。console：`[intro-skip] 解析链 15s 超时，放弃` + `→ 403 graphql.anilist.co` + `片名解析失败（静默降级）: 名侦探柯南国语`。三级降级 / 超时兜底 / store / Player.vue 集成本身全对，日志里的 warn 是设计中静默降级在正常工作——**错在解析链每一跳的具体外部契约**。
+
+**4 个根因（全部 curl/node 实测验证）**：
+
+1. **AniList 403 = desktop 自己注入的 Chrome UA**。`apps/desktop/electron/main.js::buildResourceHeaders` 给所有 `zplayer:fetch` 兜底注入 Chrome UA；AniList 的 Cloudflare 检测「UA 自称浏览器但 TLS 指纹不是」直接 403（响应体 ~6KB CF 错误页）。实测矩阵：node fetch 默认头 → 200；+Chrome UA → 403；curl 默认 UA → 200；curl + Chrome UA → 403。**该网络下 AniList 直连本来就是通的**。修复：`NO_BROWSER_SPOOF_HOST_PATTERNS`（anilist.co / aniskip.com）跳过 UA/Referer 注入。
+2. **AniSkip 路径 404**：`buildAniskipUrl` 拼 `/api/v2/skip-times/...`，官方端点是 **`/v2/`**（spec 从设计时就写错，一路带进代码——文档里的 API 契约要用 curl 验过才能信）。
+3. **AniSkip 必填参数 `episodeLength`**：不带 → 400（"episodeLength must not be less than 0"）。**必须传 0（=不过滤）**：传真实时长会被严格过滤（与库内时长差 ~3% 即 found:false，实测 FMA:B ep1 库内 1469s、传 1420 就没了），CMS 流时长与 AniSkip 库内值差几十秒是常态。修复后 `/v2/skip-times/5114/1?types=op&types=ed&episodeLength=0` 返回完整 OP/ED。
+4. **「国语」连写后缀没剥**：`title-normalize.ts` 的噪声剥离要求空格边界，`名侦探柯南国语` 剥不掉 → AniList 搜「名侦探柯南国语」0 命中，搜「名侦探柯南」→ MAL 235。而 `tmdb.ts::cleanTmdbKeyword` 无边界要求会剥——两处行为不一致。修复：normalizeTitle 中文噪声词改无边界剥离（与 cleanTmdbKeyword 同策略），英文词保留 `\b`。
+
+**连带修复**：
+
+- **解析链顺序**：原「TMDB → AniList」串行把被墙的 TMDB 放第一跳（最多 4 请求 × 10s），烧光 15s 安全网后能成功的 AniList 根本轮不到跑。改为 **AniList 直查优先（中文别名常命中且直连可达）→ 失败走 TMDB 增强**。
+- **垃圾响应不落档**：原实现把 AniSkip 的任何响应（含 Cloudflare 403 HTML）都落档为空区间 `{ fetchedAt }`，一次网络抖动该集就**跨会话永久静默失败**。改 `isAniskipNoDataResponse`：只有 `found:false` 的 JSON（官方 404 体）才落档。
+- **代理分发**：main.js 原来只对 themoviedb.org 走本地代理探测（`isTmdbHost`），http.ts 注释声称的「anilist/aniskip 跟随本地代理」没实现。改 `isProxyOptionalHost` 三域名统一。
+
+**诊断命令**（怀疑「跳过不生效」时先跑，区分网络/契约/数据三层）：
+
+```bash
+# 1. AniList 连通性 + UA 矩阵（200=通；Chrome UA 403=CF 拦 UA，不是网络问题）
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://graphql.anilist.co -H "Content-Type: application/json" -d '{"query":"{Media(id:16498){id}}"}'
+curl -s -o /dev/null -w "%{http_code}\n" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/145" -X POST https://graphql.anilist.co -H "Content-Type: application/json" -d '{"query":"{Media(id:16498){id}}"}'
+# 2. AniSkip 契约（found:true → 端点/参数对；404 JSON = 该集无数据；HTML = 被拦）
+curl -s "https://api.aniskip.com/v2/skip-times/5114/1?types=op&types=ed&episodeLength=0"
+# 3. AniList 中文别名直查是否命中（连写后缀剥干净没）
+node -e "fetch('https://graphql.anilist.co',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'query(\$s:String){Media(search:\$s,type:ANIME){id idMal title{native}}}',variables:{s:'名侦探柯南'}})}).then(r=>r.json()).then(j=>console.log(j.data))"
+```
+
+**关键教训**：
+1. **「解析链超时」≠ 下一跳死了**。15s 安全网 fire 之前 TMDB 可能还在挂起占坑；看 `[ipc-fetch]` 日志要配对看「请求行」和「响应行」——只有请求没有响应 = 挂起（被墙），403 + 大响应体 = Cloudflare 拦截而非上游业务拒绝。
+2. **注入浏览器 UA 是双刃剑**：对验 UA 的国内 CDN（bilivideo/夸克）必需，对 Cloudflare 站的 API 是自杀（TLS 指纹对不上）。**新接入海外 API 时先 curl 验 UA 敏感性**再决定 header 策略。
+3. **spec/plan 里的 API 契约不经过 curl 验证就会以讹传讹**（本次 `/api/v2` 从 spec 一路带进代码 + 测试）。外部 API 的路径/参数/响应形态要拿真实 curl 输出写进 spec（含 404/400 的真实 body）。
+4. **「落档空区间」必须区分权威无数据和网络垃圾**——持久化缓存的负向结果一旦写错，比不缓存还糟（永久静默失败）。
+
+### mobile H5 `/__proxy/` 不跟随系统代理 + ghproxy 镜像已死：直播模块空数据（2026-08-29）
+
+**症状**：mobile H5 直播模块加载不出数据，console 里 `/__proxy/` 请求成片 502（body 是 `fetch failed`）；desktop 端一切正常。这种「desktop 好 / H5 挂」的不对称，先怀疑 **mobile 的 vite dev 代理不走系统代理**。
+
+**根因（两层，都要看）**：
+
+1. **代码层**：`apps/mobile/vite.config.ts` 的 `/__proxy/` 中间件用 Node fetch 转发上游请求，**Node fetch 不跟随 Windows 系统代理**（也不读 `HTTP_PROXY` env，除非启动 dev server 时显式带）；被墙上游（GitHub raw/镜像、TMDB 等）Node 直连必挂 → 中间件 catch 返回 502 `fetch failed`。desktop 端 Electron 跟随系统代理（Chromium），所以同一条 URL 桌面能通。
+   修复：探测本机本地代理（7890/7897 等常见端口 + env + Windows 注册表，端口表与 desktop main.js `TMDB_PROXY_PORTS` 保持一致），探测到后所有**公网** http(s) 上游统一走 undici `ProxyAgent`（原来只对 themoviedb.org 生效，现推广到全部公网上游，与 desktop 行为对齐）；`localhost`/私网目标（LAN IPTV 源 192.168.x.x、本地 LLM localhost:11434）仍直连不走隧道。
+2. **数据层**：这条直播源 URL 用的 `ghproxy.net` 镜像**已经死了**——TCP 能连上但 TLS 握手直接被掐，走代理也一样 000。ghproxy 系镜像（ghproxy.com → mirror.ghproxy.com → ghproxy.net → …）轮换烧掉是常态，**源 URL 挂了先换镜像再怀疑代码**。实测可用替代（同一份 best-fan/iptv-sources 内容）：`https://ghfast.top/<原URL>`、`https://gh-proxy.com/<原URL>`、`https://cdn.jsdelivr.net/gh/best-fan/iptv-sources@master/cn_cctv.m3u8`。
+
+**顺带结论**（同一份 console log 里的其它报错，都不是直播模块的问题）：
+- `zy.jinchancaiji.com` 502：DNS 级失败（0.02s 即断），走代理也不通 → **域名已死**，视频源健康检查失败属预期，删源。
+- `m3u8.apiyhzy.com` 403：上游 WAF 拦非 Chromium 的 TLS 指纹（curl 带 Chrome UA 也 403）。desktop 真 Chromium 渲染层 fetch 能过，H5 经 Node 中间件转发过不了，代理层无解。
+- 坚果云 WebDAV 403：**不是密码错**（错密码返回 401，实测），也不是代理丢认证头（mobile 端 `Authorization` 有透传）；403 = 认证被接受但资源访问被拒 → 查 mobile 端同步设置里存的坚果云账号/应用密码是否与 desktop 一致、账号是否被限流。
+
+**诊断命令**（下次「H5 某模块数据加载不出」先跑这三步，区分上游死/被墙/代码三层）：
+
+```bash
+# 1. 上游到底死没死：curl 直连（不过系统代理，和 Node fetch 同路径）。000=直连挂，403/502=上游拒绝
+curl -s -o /dev/null -w "%{http_code}\n" -m 15 "https://ghproxy.net/"
+# 2. 本机有没有活的代理隧道（desktop 端走的就是它；204=隧道通）
+for p in 7890 7897 10809; do curl -s -o /dev/null -w "port $p -> %{http_code}\n" -m 5 -x "http://127.0.0.1:$p" "https://www.gstatic.com/generate_204"; done
+# 3. 回放 /__proxy/ 看真实报错体（`fetch failed` = Node 连不上上游；403/502 透传 = 上游自己拒的）
+curl -s -m 20 "http://localhost:9423/__proxy/<encoded-url>"
+```
+
+**补全（2026-08-30，真正的根因）**：上面只修到网络层，直播模块「0 频道」的**主因**在中间件的 m3u8 改写：
+
+- **现象升级**：修完代理后仍 0 频道，健康检查报「列表为空或格式无法解析」（不是 HTTP 错误文案）→ 说明 fetch 有响应但解析出 0 条。且用户当前源根本不是 ghproxy 那条，而是聚合插件导入的 `builtin_zbds`（`https://live.zbds.top/tv/iptv4.m3u`，直连完全正常）。
+- **真因**：`/__proxy/` 对所有 `mpegurl` 响应无条件做 URI 改写（为 hls.js 防 CORS 设计）。IPTV **频道清单 m3u** 也走这条路径 → 每个频道 URL 被包成 `/__proxy/http%3A%2F...` 相对路径 → `parseM3uSource` 只认 `http` 开头的 URL 行 → 全部丢弃 → 0 频道。桌面端 `proxyUrl` 原样返回不走中间件，所以只有 H5 坏。
+- **修复**：改写前嗅探 body —— 含 `#EXT-X-` 标签才改写（HLS master 必有 `#EXT-X-STREAM-INF`，media 必有 `#EXT-X-TARGETDURATION` 等；频道清单一个都没有，zbds/cn_cctv 实测 0 个）。同时 `useLiveHealth.runCheck` / 直播页 `syncSource` 补 2xx 状态码检查（502 错误页 body 之前被当列表解析，把 HTTP 失败伪装成「格式问题」）+ 失败 toast 带上真实错误。
+- **验证**：curl `/__proxy/` 后频道 URL 保持原始 `http://`、字节数与直连一致；真 HLS master（test-streams.mux.dev）仍被改写；浏览器实测 zbds 源 488 频道渲染 + CCTV1 播放页正常拉起。
+
+**关键教训**：
+1. `502 fetch failed` 是 vite 中间件 catch 出来的，**意思是「Node 直连上游失败」**，不一定是上游死了——上游可能只是被墙，而 desktop 走系统代理所以通。先 curl 直连（步骤 1）+ curl 走代理（步骤 2）做二维分类。
+2. ghproxy 系 GitHub 镜像会轮换烧掉，源 URL 里出现 ghproxy 字样且 000 时，先试 ghfast.top / gh-proxy.com / jsdelivr 换镜像。
+3. 中间件响应码语义：400=URL 没带对，502=Node fetch 抛异常（catch），其余状态码全部是上游原样透传（含 403）。
+4. **「fetch 成功但解析 0 条」和「fetch 失败」是两类故障**。健康检查/同步必须先查状态码再解析，否则 502 错误页被当内容解析，错误文案把网络故障伪装成「格式问题」，排查方向直接跑偏。
+5. **「desktop 好 / H5 坏」的第三种模式**：除了「Node fetch 不跟随系统代理」，还有「`/__proxy/` 会改写响应体」——desktop 拿原始字节、H5 拿改写后的文本。凡是代理改写响应内容，都要想清楚下游有没有把它当**数据**（而不是播放流）解析的路径；内容改写必须有可靠的内容形态判别，不能只看 Content-Type。
+6. **排查别停在第一层**：昨天 curl 验证 ghproxy 死了就下了结论，没查用户当前源其实是另一条（zbds）。console 报错的 URL ≠ 用户正在用的 URL——先看 store 里 `currentSourceId` 指向谁。
