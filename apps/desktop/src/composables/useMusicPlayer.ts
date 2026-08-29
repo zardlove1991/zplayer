@@ -319,6 +319,32 @@ function createPlayer() {
     playSong(playlist[idx], playlist)
   }
 
+  /** 「下一首播放」：无当前歌直接播，否则插到当前歌之后 */
+  async function playNextInQueue(song: MusicSong) {
+    if (!musicStore.currentSong) {
+      await playSong(song)
+      return
+    }
+    musicStore.insertAfterCurrent(song)
+    showToast({ title: '已在下一首播放', icon: 'success' })
+  }
+
+  /**
+   * 队列删除：删除正在播的歌时自动接播原位置的新歌（队列为空则停止），
+   * 避免删掉当前歌后自动连播意外跳回队首。
+   */
+  function removeFromQueue(index: number) {
+    const song = musicStore.playlist[index]
+    if (!song) return
+    const cur = musicStore.currentSong
+    const isCurrent = !!cur && cur.id === song.id && cur.source === song.source
+    musicStore.removeAt(index)
+    if (!isCurrent) return
+    const nextSong = musicStore.playlist[Math.min(index, musicStore.playlist.length - 1)]
+    if (nextSong) void playSong(nextSong, musicStore.playlist)
+    else stopMusic()
+  }
+
   function cyclePlayMode() {
     const modes: PlayMode[] = ['sequence', 'repeat-one', 'shuffle']
     const idx = modes.indexOf(musicStore.playMode)
@@ -365,6 +391,8 @@ function createPlayer() {
     stopMusic,
     pauseForOverlay,
     resumeForOverlay,
+    playNextInQueue,
+    removeFromQueue,
     next,
     prev,
     cyclePlayMode,

@@ -24,6 +24,16 @@ export interface MusicSong {
    * 有值时 UI 可显示「看 MV」入口，配合 adapter.getMvDetail 取播放地址。
    */
   mvId?: string
+  /**
+   * 歌手 id（部分源搜索响应原生携带：netease ar[].id / migu singers[].id / qq singer[].id）。
+   * 有值时歌曲行的歌手名可点击跳转歌手详情页。
+   */
+  artistId?: string
+  /**
+   * 专辑 id（netease al.id / migu albums[].id / qq albummid / kugou album_id）。
+   * 有值且当前源实现 getAlbumSongs 时，歌曲行的专辑名可点击跳转专辑详情页。
+   */
+  albumId?: string
 }
 
 /** MV 详情：元数据 + 各清晰度直链（key 为档位字符串，如 '240' | '480' | '720' | '1080'，因 MV 而异） */
@@ -95,6 +105,18 @@ export interface IMusicAdapter {
   getArtistSongs?(id: string, name: string | undefined, offset: number, limit: number): Promise<ArtistSongPage>
   /** MV 详情（含各清晰度直链）。仅部分源实现（当前 netease），配合 MusicSong.mvId 使用 */
   getMvDetail?(mvId: string): Promise<MvDetail>
+  /**
+   * 远端歌单详情（歌单名 + 封面 + 歌曲列表，一次拿全）。当前仅 netease 实现，
+   * 桌面端「从链接导入歌单」用；getPlaylistSongs 只返回歌曲不含歌单元数据。
+   */
+  getPlaylistDetail?(id: string, limit?: number): Promise<MusicPlaylistDetail>
+}
+
+/** 远端歌单详情（getPlaylistDetail 返回值） */
+export interface MusicPlaylistDetail {
+  name: string
+  cover?: string
+  songs: MusicSong[]
 }
 
 export interface MusicPlaylist {

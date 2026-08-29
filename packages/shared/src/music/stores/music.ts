@@ -174,6 +174,28 @@ export const useMusicStore = defineStore('music', () => {
     return next()
   }
 
+  /** 队列编辑：删除指定位置的歌。不打断当前播放——删除当前歌时的接播/停止行为由调用方（composable）决定 */
+  function removeAt(index: number) {
+    if (index < 0 || index >= playlist.value.length) return
+    playlist.value.splice(index, 1)
+  }
+
+  /** 队列编辑：清空队列。不打断当前播放——currentSong 保留，播完自然停（next() 对空队列返回 null） */
+  function clearQueue() {
+    playlist.value = []
+  }
+
+  /** 队列编辑：插到当前歌之后（「下一首播放」）。当前歌不在队列或无当前歌时插到队首 */
+  function insertAfterCurrent(song: MusicSong) {
+    if (!currentSong.value) {
+      playlist.value.unshift(song)
+      return
+    }
+    const cur = currentSong.value
+    const idx = playlist.value.findIndex((s: MusicSong) => s.id === cur.id && s.source === cur.source)
+    playlist.value.splice(idx + 1, 0, song)
+  }
+
   return {
     currentSong,
     playlist,
@@ -205,6 +227,9 @@ export const useMusicStore = defineStore('music', () => {
     next,
     prev,
     pickNext,
+    removeAt,
+    clearQueue,
+    insertAfterCurrent,
     stop,
   }
 }, {

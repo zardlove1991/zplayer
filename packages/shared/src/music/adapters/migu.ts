@@ -233,13 +233,19 @@ export class MiguAdapter extends MusicAdapterBase {
     if (item.albums?.length > 0 && (item.albums[0].name || '').trim())
       albumName = item.albums[0].name.trim()
 
+    // 歌手/专辑 id（migu 搜索响应原生携带，供歌行跳转详情页）
+    const rawArtistId = item.singers?.[0]?.id || item.artists?.[0]?.id
+    const rawAlbumId = item.albums?.[0]?.id
+
     const cover = this.pickImage(item.imgItems || []) || this.pickImage(item.albumImgs || [])
 
     return {
       id: `${contentId}|${resourceType}|${formatType}`,
       title: name,
       artist: artistNames.join(' / ') || '',
+      artistId: rawArtistId ? String(rawArtistId) : undefined,
       album: albumName,
+      albumId: rawAlbumId ? String(rawAlbumId) : undefined,
       cover,
       duration,
       source: 'migu',

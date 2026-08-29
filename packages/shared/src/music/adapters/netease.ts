@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail, MusicPlaylistDetail } from './types'
 import type { MusicQuality, LyricData, SearchResult } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
@@ -109,7 +109,10 @@ export class NeteaseAdapter implements IMusicAdapter {
       id: String(s.id),
       title: s.name || '',
       artist: s.ar?.map((a: any) => a.name).join(',') || '',
+      // ar/al 数组项原生带 id，供歌行跳转歌手/专辑详情页
+      artistId: s.ar?.[0]?.id ? String(s.ar[0].id) : undefined,
       album: s.al?.name || '',
+      albumId: s.al?.id ? String(s.al.id) : undefined,
       cover: s.al?.picUrl || '',
       duration: Math.floor((s.dt || 0) / 1000),
       source: 'netease',
@@ -287,22 +290,43 @@ export class NeteaseAdapter implements IMusicAdapter {
     // playlistId = NetEase 官方榜单/歌单的 playlist id。默认 3778678 = 云音乐热歌榜。
     // 其他常用榜单：2884035(新歌榜) / 19723756(飙升榜) / 5215086867(原创榜)
     try {
-      const { params, encSecKey } = encryptWeApi(JSON.stringify({
-        id: playlistId,
-        n: limit,
-        s: 0,
-      }))
-      const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
-      const data = await this.postRequest<any>(PLAYLIST_DETAIL_API, body, this.buildHeaders())
-      // netease 业务错误码（如 -460/-301 反爬）抛错让上层知道，不要静默吞
-      if (data && typeof data === 'object' && data.code !== undefined && data.code !== 200) {
-        throw new Error(`netease.getHotSongs code=${data.code} msg=${data.message || '?'} playlistId=${playlistId}`)
-      }
-      const tracks = data?.playlist?.tracks || data?.songs || []
+      const playlist = await this.fetchWeApiPlaylist(playlistId, limit)
+      const tracks = playlist?.tracks || []
       return tracks.slice(0, limit).map((s: any) => this.parseSong(s))
     }
     catch {
       return []
+    }
+  }
+
+  /** weapi/v6/playlist/detail 请求体（getHotSongs / getPlaylistDetail 共用） */
+  private async fetchWeApiPlaylist(playlistId: string, limit: number): Promise<any> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      id: playlistId,
+      n: limit,
+      s: 0,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    const data = await this.postRequest<any>(PLAYLIST_DETAIL_API, body, this.buildHeaders())
+    // netease 业务错误码（如 -460/-301 反爬）抛错让上层知道，不要静默吞
+    if (data && typeof data === 'object' && data.code !== undefined && data.code !== 200) {
+      throw new Error(`netease.playlist code=${data.code} msg=${data.message || '?'} playlistId=${playlistId}`)
+    }
+    return data?.playlist || null
+  }
+
+  /**
+   * 远端歌单详情（IMusicAdapter.getPlaylistDetail 实现，桌面端「从链接导入歌单」用）。
+   * 与 getPlaylistSongs 同端点，但把歌单名/封面一并带回（导入本地歌单时用作标题）。
+   */
+  async getPlaylistDetail(id: string, limit = 200): Promise<MusicPlaylistDetail> {
+    const playlist = await this.fetchWeApiPlaylist(id, limit)
+    if (!playlist) throw new Error('歌单不存在或已下线')
+    const tracks = Array.isArray(playlist.tracks) ? playlist.tracks : []
+    return {
+      name: playlist.name || '',
+      cover: playlist.coverImgUrl || '',
+      songs: tracks.slice(0, limit).map((s: any) => this.parseSong(s)),
     }
   }
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NIcon, NButton, NSlider, NPopover, NSelect } from 'naive-ui'
+import { NIcon, NButton, NSlider, NPopover, NSelect, NPopconfirm } from 'naive-ui'
 import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
@@ -16,6 +16,7 @@ import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicShortcuts } from '@/composables/useMusicShortcuts'
 import { useFetchImage } from '@/composables/useFetchImage'
 import { useMusicRate } from '@/composables/useMusicRate'
+import { showToast } from '@/uni-shim/ui'
 
 const musicStore = useMusicStore()
 const { src: footerCover } = useFetchImage(() => musicStore.currentSong?.cover || '')
@@ -48,6 +49,15 @@ watch(showQueue, async (v) => {
 function playFromQueue(idx: number) {
   const song = musicStore.playlist[idx]
   if (song) player.playSong(song, musicStore.playlist)
+}
+
+function removeFromQueueByIdx(idx: number) {
+  player.removeFromQueue(idx)
+}
+
+function clearQueue() {
+  musicStore.clearQueue()
+  showToast({ title: '队列已清空', icon: 'info' })
 }
 
 // P1-1: 桌面歌词窗口
@@ -326,17 +336,25 @@ function jumpToReader() {
             </button>
           </div>
         </n-popover>
-        <n-popover trigger="click" placement="top" :width="320" v-model:show="showQueue">
         <n-button quaternary circle size="small" :class="{ 'fp-active': desktopLyricOn }" @click="toggleDesktopLyric" title="桌面歌词">
           <template #icon><n-icon size="16"><DesktopOutline /></n-icon></template>
         </n-button>
-        <template #trigger>
+        <n-popover trigger="click" placement="top" :width="320" v-model:show="showQueue">
+          <template #trigger>
             <n-button quaternary circle size="small" :title="'播放队列 · ' + musicStore.playlist.length + ' 首'">
               <template #icon><n-icon size="16"><QueueIcon /></n-icon></template>
             </n-button>
           </template>
           <div class="queue-panel">
-            <div class="queue-header">播放队列 · {{ musicStore.playlist.length }} 首</div>
+            <div class="queue-header">
+              <span>播放队列 · {{ musicStore.playlist.length }} 首</span>
+              <n-popconfirm v-if="musicStore.playlist.length" @positive-click="clearQueue">
+                <template #trigger>
+                  <n-button quaternary size="tiny" type="error">清空</n-button>
+                </template>
+                确定清空整个播放队列？
+              </n-popconfirm>
+            </div>
             <div class="queue-list" ref="queueListRef">
               <div
                 v-for="(song, idx) in musicStore.playlist"
@@ -348,6 +366,15 @@ function jumpToReader() {
                 <span class="queue-idx">{{ idx + 1 }}</span>
                 <span class="queue-title">{{ song.title }}</span>
                 <span class="queue-artist">{{ song.artist }}</span>
+                <n-button
+                  quaternary circle size="tiny"
+                  class="queue-remove"
+                  title="从队列移除"
+                  aria-label="从队列移除"
+                  @click.stop="removeFromQueueByIdx(idx)"
+                >
+                  <template #icon><n-icon size="12"><CloseOutline /></n-icon></template>
+                </n-button>
               </div>
               <div v-if="!musicStore.playlist.length" class="queue-empty">队列为空</div>
             </div>
@@ -425,7 +452,7 @@ function jumpToReader() {
 
 /* 队列面板 */
 .queue-panel { max-height: 360px; display: flex; flex-direction: column; }
-.queue-header { font-size: 13px; font-weight: 600; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.queue-header { font-size: 13px; font-weight: 600; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
 /* position: relative 让 .queue-item 的 offsetTop 相对列表本身（teleport 后 offsetParent 链不可控） */
 .queue-list { overflow-y: auto; position: relative; }
 .queue-item {
@@ -439,6 +466,8 @@ function jumpToReader() {
 .queue-idx { width: 22px; text-align: center; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .queue-title { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .queue-artist { font-size: 11px; color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
+.queue-remove { opacity: 0; transition: opacity 0.12s; flex-shrink: 0; }
+.queue-item:hover .queue-remove { opacity: 1; }
 .queue-empty { padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px; }
 
 /* 睡眠定时器菜单 */

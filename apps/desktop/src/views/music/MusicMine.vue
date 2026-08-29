@@ -3,10 +3,11 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NIcon, NPopconfirm, NModal, NInput } from 'naive-ui'
 import {
-  PlayOutline, AddOutline, CreateOutline, TrashOutline, MusicalNotesOutline, DownloadOutline, CloudDownloadOutline,
+  PlayOutline, AddOutline, CreateOutline, TrashOutline, MusicalNotesOutline, DownloadOutline, CloudDownloadOutline, LinkOutline,
 } from '@vicons/ionicons5'
 import {
-  useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS,
+  useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS, MAX_SONGS_PER_PLAYLIST,
+  getMusicAdapter,
   type MusicSong, type MusicPlaylistItem,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
@@ -150,6 +151,60 @@ function importPlaylist() {
   input.click()
 }
 
+const showLinkImport = ref(false)
+const linkInput = ref('')
+const importing = ref(false)
+
+/** 从网易云歌单链接提取 id：支持 music.163.com/#/playlist?id=xxx、/playlist?id=xxx、纯数字 */
+function parseNeteasePlaylistId(input: string): string | null {
+  const raw = input.trim()
+  if (/^\d+$/.test(raw)) return raw
+  const m = raw.match(/playlist\?id=(\d+)/i)
+  return m ? m[1] : null
+}
+
+/** 返回 false/resolve(false) 阻止 naive dialog 自动关闭 */
+function submitLinkImport(): boolean | Promise<boolean> {
+  const playlistId = parseNeteasePlaylistId(linkInput.value)
+  if (!playlistId) {
+    showToast({ title: '请输入网易云歌单链接或纯数字 id', icon: 'warning' })
+    return false
+  }
+  const adapter = getMusicAdapter('netease')
+  if (!adapter?.getPlaylistDetail) {
+    showToast({ title: '当前版本不支持歌单导入', icon: 'error' })
+    return false
+  }
+  importing.value = true
+  return (async () => {
+    try {
+      const detail = await adapter.getPlaylistDetail!(playlistId, MAX_SONGS_PER_PLAYLIST)
+      if (!detail.songs.length) {
+        showToast({ title: '歌单为空或拉取失败', icon: 'warning' })
+        return false
+      }
+      const id = playlistStore.create(detail.name || '导入歌单', detail.songs)
+      if (!id) {
+        showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'warning' })
+        return false
+      }
+      if (detail.cover) playlistStore.setCover(id, detail.cover)
+      showToast({ title: `已导入「${detail.name}」${detail.songs.length} 首`, icon: 'success' })
+      linkInput.value = ''
+      showLinkImport.value = false
+      scheduleDataSync()
+      return true
+    }
+    catch (e: any) {
+      showToast({ title: e?.message || '歌单拉取失败', icon: 'error' })
+      return false
+    }
+    finally {
+      importing.value = false
+    }
+  })()
+}
+
 function openRename(pl: MusicPlaylistItem) {
   renameId.value = pl.id
   renameName.value = pl.name
@@ -275,6 +330,10 @@ function formatUpdated(ts: number): string {
           <template #icon><n-icon><CloudDownloadOutline /></n-icon></template>
           导入歌单
         </n-button>
+        <n-button size="small" @click="showLinkImport = true">
+          <template #icon><n-icon><LinkOutline /></n-icon></template>
+          从链接导入
+        </n-button>
       </div>
       <div v-if="playlistStore.playlists.length" class="card-grid">
         <div
@@ -362,11 +421,36 @@ function formatUpdated(ts: number): string {
     <n-modal v-model:show="showRename" preset="dialog" title="重命名歌单" positive-text="保存" negative-text="取消" @positive-click="submitRename" @negative-click="showRename = false">
       <n-input v-model:value="renameName" placeholder="输入新名称" maxlength="30" clearable autofocus @keyup.enter="submitRename" />
     </n-modal>
+
+    <n-modal
+      v-model:show="showLinkImport"
+      preset="dialog"
+      title="从链接导入网易云歌单"
+      positive-text="导入"
+      negative-text="取消"
+      :positive-button-props="{ loading: importing }"
+      @positive-click="submitLinkImport"
+      @negative-click="showLinkImport = false"
+    >
+      <n-input
+        v-model:value="linkInput"
+        placeholder="粘贴歌单链接或纯数字 id"
+        clearable
+        autofocus
+        @keyup.enter="submitLinkImport"
+      />
+      <p class="link-import-hint">支持 music.163.com 歌单分享链接或纯数字 id，最多导入 {{ MAX_SONGS_PER_PLAYLIST }} 首</p>
+    </n-modal>
   </div>
 </template>
 
 <style scoped>
 .mine-page { padding: 24px 28px 32px; }
+.link-import-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .mine-header {
   display: flex;
   align-items: center;

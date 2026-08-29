@@ -2,15 +2,17 @@
 import { computed, ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
 import { NButton, NIcon, NTag, NDropdown, NModal, NInput } from 'naive-ui'
-import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline, AddCircleOutline, TrashOutline, VideocamOutline } from '@vicons/ionicons5'
+import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline, AddCircleOutline, TrashOutline, VideocamOutline, PlaySkipForwardOutline } from '@vicons/ionicons5'
+import { useRouter } from 'vue-router'
 import { DownloadOutline, CheckmarkCircle, CloudDownloadOutline, CloseCircle } from '@vicons/ionicons5'
-import { useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
+import { useMusicPlaylistStore, MAX_PLAYLISTS, getMusicAdapter } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
 import { useMusicStore } from '@zplayer/shared/music'
 import { showToast } from '@/uni-shim/ui'
 import { useFetchImage } from '@/composables/useFetchImage'
+import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import MvPlayerModal from './MvPlayerModal.vue'
 
 const props = withDefaults(defineProps<{
@@ -42,10 +44,42 @@ const { src: coverSrc } = useFetchImage(() => props.song.cover)
 const playlistStore = useMusicPlaylistStore()
 const downloadStore = useMusicDownloadStore()
 const musicStore = useMusicStore()
+const router = useRouter()
+const player = useMusicPlayer()
 
 const showCreate = ref(false)
 const newName = ref('')
 const showMv = ref(false)
+
+/** 歌行跳转：专辑链接仅当源实现 getAlbumSongs（netease/qq），否则点了是空页 */
+const canOpenAlbum = computed(() => {
+  const s = props.song
+  if (!s.albumId || s.isCollection) return false
+  return typeof getMusicAdapter(s.source)?.getAlbumSongs === 'function'
+})
+
+function gotoArtist() {
+  const s = props.song
+  if (!s.artistId || s.isCollection) return
+  router.push({
+    name: 'MusicArtistDetail',
+    query: { source: s.source, id: s.artistId, name: s.artist, avatar: s.cover || '' },
+  })
+}
+
+function gotoAlbum() {
+  const s = props.song
+  if (!canOpenAlbum.value) return
+  router.push({
+    name: 'MusicAlbumDetail',
+    query: { source: s.source, id: s.albumId, name: s.album, cover: s.cover || '', artist: s.artist },
+  })
+}
+
+function playNext() {
+  if (props.song.isCollection) return
+  player.playNextInQueue(props.song)
+}
 
 type PlaylistOption = { label: string, key: string } | { type: 'divider', key: string }
 
@@ -142,9 +176,15 @@ function createAndAdd() {
     </div>
     <div class="si-meta">
       <div class="si-title">{{ song.title || '未知歌曲' }}</div>
-      <div class="si-sub">{{ song.artist || '未知歌手' }}</div>
+      <div class="si-sub">
+        <span v-if="song.artistId && !song.isCollection" class="si-link" title="查看歌手" @click.stop="gotoArtist">{{ song.artist || '未知歌手' }}</span>
+        <span v-else>{{ song.artist || '未知歌手' }}</span>
+      </div>
     </div>
-    <div class="si-album">{{ song.album || '—' }}</div>
+    <div class="si-album">
+      <span v-if="canOpenAlbum" class="si-link" title="查看专辑" @click.stop="gotoAlbum">{{ song.album || '—' }}</span>
+      <span v-else>{{ song.album || '—' }}</span>
+    </div>
     <div class="si-duration">{{ fmtDuration(song.duration) }}</div>
     <div class="si-actions">
       <n-tag v-if="song.vip" type="warning" size="small" :bordered="false">VIP</n-tag>
@@ -159,6 +199,15 @@ function createAndAdd() {
         aria-label="看 MV"
       >
         <template #icon><n-icon><VideocamOutline /></n-icon></template>
+      </n-button>
+      <n-button
+        v-if="!song.isCollection"
+        quaternary circle size="small"
+        @click="playNext"
+        title="下一首播放"
+        aria-label="下一首播放"
+      >
+        <template #icon><n-icon><PlaySkipForwardOutline /></n-icon></template>
       </n-button>
       <n-dropdown v-if="showPlaylistActions && !song.isCollection" trigger="click" :options="playlistOptions" @select="handlePlaylistSelect">
         <n-button quaternary circle size="small" title="加入歌单" aria-label="加入歌单">
@@ -292,6 +341,8 @@ function createAndAdd() {
 .song-item.active .si-title { color: var(--accent); }
 .si-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .si-album { min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-link { cursor: pointer; }
+.si-link:hover { color: var(--accent); }
 .si-duration { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
 .si-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .si-download-progress {

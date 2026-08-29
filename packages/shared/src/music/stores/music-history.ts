@@ -11,6 +11,9 @@ export interface MusicHistoryItem {
   duration: number
   source: string
   vip?: boolean
+  /** 歌手/专辑 id（快照保留，供歌行跳转详情页；旧数据无此字段） */
+  artistId?: string
+  albumId?: string
   playedAt: number
 }
 
@@ -28,7 +31,9 @@ export const useMusicHistoryStore = defineStore('music-history', () => {
       id: song.id,
       title: song.title,
       artist: song.artist,
+      artistId: song.artistId,
       album: song.album,
+      albumId: song.albumId,
       cover: song.cover,
       duration: song.duration,
       source: song.source,

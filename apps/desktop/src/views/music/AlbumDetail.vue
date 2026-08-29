@@ -20,8 +20,13 @@ const apiSongs = ref<MusicSong[]>([])
 
 // 优先用 albumStore（歌手详情页传来的预加载数据），否则从 API 拉
 const songs = computed<MusicSong[]>(() => albumStore.songs.length ? albumStore.songs : apiSongs.value)
-const cover = computed(() => songs.value[0]?.cover || '')
-const sourceName = computed(() => getMusicAdapter(albumStore.source)?.getDisplayName() || (route.query.source as string) || '')
+const cover = computed(() => (route.query.cover as string) || songs.value[0]?.cover || '')
+const sourceName = computed(() =>
+  getMusicAdapter(albumStore.source || (route.query.source as string))?.getDisplayName()
+  || (route.query.source as string) || '')
+// 直接从歌行跳入时无 albumStore 预载，用 query 兜底标题/歌手
+const albumName = computed(() => albumStore.name || (route.query.name as string) || '专辑详情')
+const artistName = computed(() => albumStore.artistName || (route.query.artist as string) || '未知歌手')
 
 onMounted(async () => {
   // 已有预加载数据 → 不重新拉
@@ -53,15 +58,15 @@ function toggleFavorite(song: MusicSong) {
 <template>
   <div class="detail-page">
     <MusicDetailHeader
-      :title="albumStore.name || '专辑详情'"
+      :title="albumName"
       :count="songs.length"
       :avatar="cover"
-      :subtitle="`${albumStore.artistName || '未知歌手'} · ${sourceName}`"
+      :subtitle="`${artistName} · ${sourceName}`"
       @back="router.back()"
       @play-all="playAll"
     />
     <MusicSongList
-      v-if="albumStore.songs.length"
+      v-if="songs.length"
       :songs="songs"
       empty-text="暂无专辑歌曲"
       @play="playSong"

@@ -111,6 +111,9 @@ export class QqAdapter implements IMusicAdapter {
       id: s.songmid || String(s.songid),
       title: s.songname || '',
       artist: s.singer?.map((a: any) => a.name).join(',') || '',
+      // getArtistSongs 期望 singer_mid、getAlbumSongs 期望 album mid
+      artistId: s.singer?.[0]?.mid || undefined,
+      albumId: s.albummid || undefined,
       album: s.albumname || '',
       cover: s.albummid
         ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${s.albummid}.jpg`
@@ -460,7 +463,9 @@ export class QqAdapter implements IMusicAdapter {
         id: s.mid || String(s.id || s.songid),
         title: s.title || s.name || '',
         artist: s.singer?.map((a: any) => a.name).join(',') || '',
+        artistId: s.singer?.[0]?.mid || undefined,
         album: s.album?.name || '',
+        albumId: s.album?.mid || undefined,
         cover: s.album?.mid
           ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${s.album.mid}.jpg`
           : '',
