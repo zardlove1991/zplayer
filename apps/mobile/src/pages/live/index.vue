@@ -293,6 +293,10 @@ async function syncSource(sourceId: string) {
   loading.value = true
   try {
     const resp = await http<string>({ url: source.url })
+    // 非 2xx 直接报 HTTP 状态，别把 502 错误页 body 当列表解析成「已加载 0 个频道」
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw new Error(`HTTP ${resp.statusCode}`)
+    }
     const format = detectIptvFormat(resp.data)
     let channels: Channel[]
     let epgUrl: string | undefined
@@ -320,7 +324,7 @@ async function syncSource(sourceId: string) {
     }
   }
   catch (e: any) {
-    uni.showToast({ title: '加载失败', icon: 'none' })
+    uni.showToast({ title: `加载失败: ${e?.message || '未知错误'}`.slice(0, 40), icon: 'none' })
   }
   finally {
     loading.value = false

@@ -29,17 +29,20 @@ function rewriteM3U8Text(text: string, baseUrl: string, hostname: string): strin
   return stripM3u8Ads(text, { baseUrl, hostname, rewriteUri, logTag: 'vite proxy ad-strip' })
 }
 
-// TMDB：国内直连被墙（连接超时），若本机有本地 HTTP 代理（Clash 等，端口与 desktop main.js TMDB_PROXY_PORTS 一致）
-// 则 /__proxy/ 转发时走代理。探测用 CONNECT 握手验证端口确实能代理访问 TMDB。
-const TMDB_PROXY_PORTS = [7890, 7897, 10809, 2080, 33210, 20171, 8889]
-interface TmdbProxyCandidate {
+// 上游代理（Clash 等）：H5 dev 的 /__proxy/ 用 Node fetch 转发上游请求，Node fetch 不跟随 Windows
+// 系统代理，被墙上游（GitHub raw、TMDB 等）直连必挂 → 502；desktop 端 Electron 跟随系统代理所以正常。
+// 因此探测本机本地代理（常见端口 + 环境变量 + Windows 注册表，端口表与 desktop main.js 保持一致），
+// 探测到后所有公网 http(s) 上游统一走代理（与 desktop 行为对齐）；localhost/私网目标仍直连
+// （LAN IPTV 源 192.168.x.x、本地 LLM localhost:11434 不能进隧道）。探测用 CONNECT 握手验证端口可用。
+const UPSTREAM_PROXY_PORTS = [7890, 7897, 10809, 2080, 33210, 20171, 8889]
+interface UpstreamProxyCandidate {
   host: string
   port: number
 }
 
-// 收集 TMDB 代理候选：固定常见端口 + 环境变量 + Windows 系统代理（与 desktop main.js 同逻辑）。
-function tmdbProxyCandidates(): TmdbProxyCandidate[] {
-  const list: TmdbProxyCandidate[] = TMDB_PROXY_PORTS.map((port) => ({ host: '127.0.0.1', port }))
+// 收集上游代理候选：固定常见端口 + 环境变量 + Windows 系统代理（与 desktop main.js 同逻辑）。
+function upstreamProxyCandidates(): UpstreamProxyCandidate[] {
+  const list: UpstreamProxyCandidate[] = UPSTREAM_PROXY_PORTS.map((port) => ({ host: '127.0.0.1', port }))
   const seen = new Set(list.map((c) => `${c.host}:${c.port}`))
   const push = (host: string, port: number) => {
     if (!host || !Number.isInteger(port) || port <= 0 || port > 65535)
@@ -85,25 +88,33 @@ function tmdbProxyCandidates(): TmdbProxyCandidate[] {
   }
   return list
 }
-let tmdbProxyCfg: { host: string; port: number } | null = null
-let tmdbProxyProbePromise: Promise<{ host: string; port: number } | null> | null = null
+let upstreamProxyCfg: { host: string; port: number } | null = null
+let upstreamProxyProbePromise: Promise<{ host: string; port: number } | null> | null = null
 
-function isTmdbHost(url: string): boolean {
+// localhost/私网/保留地址不走隧道：LAN IPTV 源（192.168.x.x）、本地 LLM（localhost:11434）必须直连
+function isDirectBypassHost(url: string): boolean {
   try {
-    return /(^|\.)themoviedb\.org$/i.test(new URL(url).hostname)
+    const h = new URL(url).hostname.toLowerCase()
+    // 单标签主机名 / IPv6 字面量（含冒号）按内网处理，直连
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.includes(':') || !h.includes('.'))
+      return true
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h))
+      return true
+    const m = h.match(/^172\.(\d+)\./)
+    return !!m && Number(m[1]) >= 16 && Number(m[1]) <= 31
   }
   catch {
     return false
   }
 }
 
-function probeTmdbProxy(): Promise<{ host: string; port: number } | null> {
-  if (tmdbProxyCfg !== null)
-    return Promise.resolve(tmdbProxyCfg)
-  if (tmdbProxyProbePromise)
-    return tmdbProxyProbePromise
-  tmdbProxyProbePromise = (async () => {
-    for (const cand of tmdbProxyCandidates()) {
+function probeUpstreamProxy(): Promise<{ host: string; port: number } | null> {
+  if (upstreamProxyCfg !== null)
+    return Promise.resolve(upstreamProxyCfg)
+  if (upstreamProxyProbePromise)
+    return upstreamProxyProbePromise
+  upstreamProxyProbePromise = (async () => {
+    for (const cand of upstreamProxyCandidates()) {
       const ok = await new Promise<boolean>((resolve) => {
         const sock = connect({ host: cand.host, port: cand.port, timeout: 1500 })
         let settled = false
@@ -115,7 +126,8 @@ function probeTmdbProxy(): Promise<{ host: string; port: number } | null> {
           }
         }
         sock.once('connect', () => {
-          sock.write('CONNECT api.themoviedb.org:443 HTTP/1.1\r\nHost: api.themoviedb.org:443\r\n\r\n')
+          // 探测目标用 gstatic：全球可达的隧道健康探针，只验证「这条代理隧道通」，不绑定某个具体上游
+          sock.write('CONNECT www.gstatic.com:443 HTTP/1.1\r\nHost: www.gstatic.com:443\r\n\r\n')
         })
         sock.once('data', (buf) => done(/^HTTP\/1\.[01] 200/i.test(buf.toString('latin1'))))
         sock.once('error', () => done(false))
@@ -123,18 +135,18 @@ function probeTmdbProxy(): Promise<{ host: string; port: number } | null> {
         sock.once('close', () => done(false))
       })
       if (ok) {
-        tmdbProxyCfg = { host: cand.host, port: cand.port }
+        upstreamProxyCfg = { host: cand.host, port: cand.port }
         break
       }
     }
-    return tmdbProxyCfg
-  })().finally(() => { tmdbProxyProbePromise = null })
-  return tmdbProxyProbePromise
+    return upstreamProxyCfg
+  })().finally(() => { upstreamProxyProbePromise = null })
+  return upstreamProxyProbePromise
 }
 
 // undici 动态 import：config bundle 为 CJS，静态 import ESM-only 包会失败（见文件头注释）
-async function tmdbProxyDispatcher(): Promise<any> {
-  const cfg = await probeTmdbProxy()
+async function upstreamProxyDispatcher(): Promise<any> {
+  const cfg = await probeUpstreamProxy()
   if (cfg === null)
     return undefined
   try {
@@ -209,14 +221,14 @@ function corsProxyPlugin(): Plugin {
           const controller = new AbortController()
           const timer = setTimeout(() => controller.abort(), proxyTimeout)
           try {
-            // TMDB 目标：探测到本地代理时走代理（与 desktop main.js 同逻辑）
-            const tmdbDisp = isTmdbHost(targetUrl) ? await tmdbProxyDispatcher() : undefined
+            // 公网目标统一跟随本地代理（与 desktop 跟随系统代理一致）；localhost/私网直连
+            const upstreamDisp = isDirectBypassHost(targetUrl) ? undefined : await upstreamProxyDispatcher()
             const resp = await fetch(targetUrl, {
               method: req.method || 'GET',
               headers: forwardHeaders,
               body: reqBody as unknown as BodyInit,
               signal: controller.signal,
-              ...(tmdbDisp ? { dispatcher: tmdbDisp } : {}),
+              ...(upstreamDisp ? { dispatcher: upstreamDisp } : {}),
             })
             res.setHeader('Access-Control-Allow-Origin', '*')
             res.setHeader('Access-Control-Allow-Methods', '*')
@@ -239,13 +251,23 @@ function corsProxyPlugin(): Plugin {
             if (/mpegurl|m3u8/i.test(respContentType)) {
               const respBody = await resp.arrayBuffer()
               const text = Buffer.from(respBody).toString('utf-8')
-              // base 必须用 m3u8 自己的 URL（fetch follow redirect 后的 response.url），
-              // 不是被代理的 targetUrl（channel URL）。否则相对路径会基于 channel 域名解析，
-              // 拼出 `http://192.168.9.101:1234/01.m3u8?...` 这种不存在的地址。
-              const baseUrl = resp.url || targetUrl
-              // ad 过滤白名单(只对 feifei 系广告注入器生效,见 rewriteM3U8Text)
-              const hostname = new URL(targetUrl).hostname
-              const rewritten = rewriteM3U8Text(text, baseUrl, hostname)
+              // IPTV 频道清单 m3u（只有 #EXTM3U/#EXTINF，无任何 #EXT-X- 标签）是给解析器消费的
+              // 源列表，不是给 hls.js 播的 HLS 播放列表 —— URI 改写会把每个频道 URL 包成
+              // /__proxy/ 相对路径 → parseM3uSource 全部丢弃 → H5 直播模块 0 频道
+              // （desktop proxyUrl 原样返回不走这里，所以只有 H5 坏）。
+              // HLS 播放列表一定含 #EXT-X- 标签（master: #EXT-X-STREAM-INF；media:
+              // #EXT-X-TARGETDURATION/#EXT-X-ENDLIST 等），据此区分。
+              const isHlsPlaylist = /#EXT-X-/i.test(text)
+              let rewritten = text
+              if (isHlsPlaylist) {
+                // base 必须用 m3u8 自己的 URL（fetch follow redirect 后的 response.url），
+                // 不是被代理的 targetUrl（channel URL）。否则相对路径会基于 channel 域名解析，
+                // 拼出 `http://192.168.9.101:1234/01.m3u8?...` 这种不存在的地址。
+                const baseUrl = resp.url || targetUrl
+                // ad 过滤白名单(只对 feifei 系广告注入器生效,见 rewriteM3U8Text)
+                const hostname = new URL(targetUrl).hostname
+                rewritten = rewriteM3U8Text(text, baseUrl, hostname)
+              }
               // 用文本类型覆盖透传的 m3u8 content-type，避免浏览器 charset 推断走偏
               res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
               // 覆盖透传的 cache-control：上游常回 max-age 很大（如 2592000 = 30 天），

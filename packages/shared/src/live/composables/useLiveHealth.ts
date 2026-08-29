@@ -31,6 +31,11 @@ export function useLiveHealth() {
     // 能力 1: list —— 拉取列表并解析出频道
     try {
       const resp = await http<string>({ url: source.url, timeout: FETCH_TIMEOUT })
+      // 非 2xx 直接报 HTTP 状态。不检查的话 502 的错误页 body（如 vite /__proxy/ 的 "fetch failed"）
+      // 会被当列表解析 → 报「列表为空或格式无法解析」，掩盖真实失败原因。
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw new Error(`HTTP ${resp.statusCode}`)
+      }
       const format = detectIptvFormat(resp.data)
       const channels = format === 'm3u'
         ? parseM3uSource(resp.data, source.id).channels
