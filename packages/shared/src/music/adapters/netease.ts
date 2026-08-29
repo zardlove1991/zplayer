@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail } from './types'
 import type { MusicQuality, LyricData, SearchResult } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
@@ -23,6 +23,7 @@ const ARTIST_LIST_API = 'https://music.163.com/weapi/artist/list'
 const ARTIST_SONGS_API = 'https://music.163.com/weapi/artist/songs'
 const ARTIST_TOP_SONG_API = 'https://music.163.com/weapi/artist/top/song'
 const ALBUM_DETAIL_API = 'https://music.163.com/weapi/v1/album/detail'
+const MV_DETAIL_API = 'https://music.163.com/weapi/mv/detail'
 
 /**
  * NetEase 歌手分类（weapi/artist/list 的 categoryCode 是「性别 × 地区」子类，不是纯地区）：
@@ -112,6 +113,8 @@ export class NeteaseAdapter implements IMusicAdapter {
       cover: s.al?.picUrl || '',
       duration: Math.floor((s.dt || 0) / 1000),
       source: 'netease',
+      // s.mv 是数字 id，0 = 无 MV
+      mvId: s.mv ? String(s.mv) : undefined,
       fee: s.fee,
       // fee: 0=免费 1=VIP 4=购买专辑 8=低音质免费
       vip: s.fee === 1 || s.fee === 4,
@@ -246,6 +249,38 @@ export class NeteaseAdapter implements IMusicAdapter {
     }
     catch {}
     return { id, title: '', artist: '', album: '', cover: '', duration: 0, source: 'netease' }
+  }
+
+  /**
+   * MV 详情（IMusicAdapter.getMvDetail 实现，桌面端「看 MV」入口用）。
+   * weapi/mv/detail 的 data.brs 直接携带各清晰度 mp4 直链（wsSecret/wsTime 签名，有时效），
+   * 因此调用方每次现取、不要持久化；URL 统一改写 https（CDN 实测支持，规避打包态混合内容拦截）。
+   */
+  async getMvDetail(mvId: string): Promise<MvDetail> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({ csrf_token: '', id: mvId }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    const data = await this.postRequest<any>(MV_DETAIL_API, body, this.buildHeaders())
+    const mv = data?.data
+    if (data?.code !== 200 || !mv)
+      throw new Error(`MV 详情获取失败 code=${data?.code ?? '?'}`)
+
+    const urls: Record<string, string> = {}
+    for (const [quality, url] of Object.entries(mv.brs || {})) {
+      if (typeof url === 'string' && url)
+        urls[quality] = url.replace(/^http:/, 'https:')
+    }
+    if (!Object.keys(urls).length)
+      throw new Error('MV 无可播放地址')
+
+    return {
+      id: String(mv.id ?? mvId),
+      name: mv.name || '',
+      artist: mv.artistName || '',
+      cover: mv.cover || '',
+      duration: Math.floor((mv.duration || 0) / 1000),
+      urls,
+      playCount: Number(mv.playCount || 0) || undefined,
+    }
   }
 
   async getHotSongs(limit = 30, playlistId = '3778678'): Promise<MusicSong[]> {

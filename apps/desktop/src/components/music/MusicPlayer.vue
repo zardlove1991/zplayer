@@ -5,7 +5,7 @@ import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
   Heart, HeartOutline, ChevronDownOutline, DownloadOutline, CheckmarkCircle, CloudDownloadOutline,
-  AddCircleOutline,
+  AddCircleOutline, VideocamOutline,
 } from '@vicons/ionicons5'
 import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { NSelect } from 'naive-ui'
@@ -17,6 +17,7 @@ import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
 import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@/uni-shim/ui'
 import VinylCover from './VinylCover.vue'
+import MvPlayerModal from './MvPlayerModal.vue'
 
 const show = defineModel<boolean>('show', { default: false })
 const musicStore = useMusicStore()
@@ -31,6 +32,8 @@ const isDragging = ref(false)
 const albumColor = ref('#c8a87c')
 const coverVisible = ref(false)
 const lyricLoading = ref(false)
+const showMv = ref(false)
+const hasMv = computed(() => !!musicStore.currentSong?.mvId && !musicStore.currentSong?.isCollection)
 
 // ── 计算属性 ──
 const isFav = computed(() => {
@@ -407,6 +410,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
                 <n-icon size="16"><AddCircleOutline /></n-icon>
               </button>
             </n-dropdown>
+            <button
+              v-if="hasMv"
+              class="room-download-btn"
+              @click="showMv = true"
+              title="看 MV"
+            ><n-icon size="16"><VideocamOutline /></n-icon></button>
             <!-- 歌词字号 -->
             <span class="room-font-controls">
               <button class="room-font-btn" @click="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)" title="歌词字号-">A-</button>
@@ -551,6 +560,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   <n-modal v-model:show="showPlaylistCreate" preset="dialog" title="新建歌单并加入" positive-text="创建并加入" negative-text="取消" @positive-click="createPlaylistAndAdd" @negative-click="showPlaylistCreate = false">
     <n-input v-model:value="newPlaylistName" placeholder="输入歌单名称" maxlength="30" clearable autofocus @keyup.enter="createPlaylistAndAdd" />
   </n-modal>
+
+  <!-- MV 播放弹窗（当前歌有 MV 时顶栏入口） -->
+  <MvPlayerModal
+    v-if="musicStore.currentSong?.mvId"
+    v-model:show="showMv"
+    :song="musicStore.currentSong"
+  />
 </template>
 
 <style scoped>
