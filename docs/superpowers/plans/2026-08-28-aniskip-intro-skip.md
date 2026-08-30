@@ -1,8 +1,10 @@
 # 番剧 OP/ED 自动跳过（AniSkip）实现计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+>
+> **2026-08-29 勘误**（真机验证全链失败后订正，以 spec 为准）：① 解析链为 **AniList 直查优先、失败走 TMDB**（原「TMDB → AniList」会让被墙的 TMDB 烧光 15s 安全网）；② AniSkip 端点是 **`/v2/`**（原 `/api/v2/` 是 404）且必须带 **`episodeLength=0`**（必填，0=不过滤，传真实时长会被严格过滤）；③ desktop 对 anilist.co / aniskip.com **不注入浏览器 UA/Referer**（Cloudflare 对 UA 与 TLS 指纹不符的请求回 403）。
 
-**Goal:** 中文片名自动解析（TMDB → AniList → AniSkip）得到每集 OP/ED 精确区间，自动跳过片头片尾；失败静默降级到显式行为记录 / 全局默认值。
+**Goal:** 中文片名自动解析（AniList 直查优先，失败走 TMDB → AniSkip）得到每集 OP/ED 精确区间，自动跳过片头片尾；失败静默降级到显式行为记录 / 全局默认值。
 
 **Architecture:** shared 层新增解析链（aniskip / resolve / plan 纯函数 + useIntroSkip 协调），intro-skip store 重定义为集级区间模型（零迁移：`3805fa4` 的 drift bug 使 store 无存量数据）；desktop Player.vue 删除隐式学习 bug 代码、改消费统一区间模型；Settings.vue 加 base URL 配置与数据管理。desktop only。
 
@@ -635,8 +637,9 @@ describe('parseAniskipResponse（spec §4.1 ③）', () => {
 
 describe('buildAniskipUrl', () => {
   it('拼装 types 参数 + 去尾部斜杠', () => {
+    // 2026-08-29 勘误：官方端点 /v2/（/api/v2/ 是 404）+ episodeLength=0 必填
     expect(buildAniskipUrl('https://api.aniskip.com/', 40748, 3))
-      .toBe('https://api.aniskip.com/api/v2/skip-times/40748/3?types=op&types=ed')
+      .toBe('https://api.aniskip.com/v2/skip-times/40748/3?types=op&types=ed&episodeLength=0')
   })
 })
 ```
@@ -692,7 +695,8 @@ export function parseAniskipResponse(res: AniskipResponse | null | undefined): E
 
 export function buildAniskipUrl(baseUrl: string, malId: number, episode: number): string {
   const base = baseUrl.replace(/\/+$/, '')
-  return `${base}/api/v2/skip-times/${malId}/${episode}?types=op&types=ed`
+  // 2026-08-29 勘误：官方端点 /v2/；episodeLength 必填，0 = 不过滤（传真实时长会被严格过滤）
+  return `${base}/v2/skip-times/${malId}/${episode}?types=op&types=ed&episodeLength=0`
 }
 ```
 

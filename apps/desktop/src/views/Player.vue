@@ -45,8 +45,53 @@ const showOutroSkip = ref(false)
 const currentSource = ref<'cache' | 'online'>('online')
 const cacheBusy = ref(false)
 
-/** 当前集的跳过区间（aniskip 数据迟到时更新，timeupdate 消费）。 */
+/** 当前生效的跳过区间（标记/切集时刷新，timeupdate 消费）。 */
 const livePlan = ref<IntroSkipPlan | null>(null)
+
+/** 本集片尾自动跳过起点（initPlayer / 标记动作共同读写）。 */
+let outroStartTime: number | null = null
+
+const fmtMark = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+
+function canAutoSkipNow() {
+  return playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)
+}
+
+/** 标记 / 切集后重算当前生效区间（两级降级：番级标记 > 全局默认）。 */
+function applyPlanNow() {
+  const video = videoEl.value
+  if (!video) return
+  const duration = video.duration
+  const plan = introSkip.getPlan(filmName.value, Number.isFinite(duration) ? duration : 0)
+  livePlan.value = plan
+  outroStartTime = canAutoSkipNow() && plan.ed ? plan.ed.start : null
+  showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value) && playerStore.autoSkipIntroOutro
+}
+
+// LunaTV 式标记：当前位置 = 片头结束点 / 片尾开始点（记录到番，全剧集生效）
+function markIntroFromCurrent() {
+  const video = videoEl.value
+  if (!video) return
+  const time = video.currentTime
+  if (!Number.isFinite(time) || time <= 0) return
+  introSkip.recordBehavior(filmName.value, Math.round(time))
+  applyPlanNow()
+  dp?.notice(`已标记片头结束点 ${fmtMark(time)}，本番所有剧集生效`)
+}
+
+function markOutroFromCurrent() {
+  const video = videoEl.value
+  if (!video) return
+  const duration = video.duration
+  const time = video.currentTime
+  if (!Number.isFinite(duration) || !Number.isFinite(time) || time <= 0 || time >= duration) return
+  const tail = Math.max(1, Math.round(duration - time))
+  introSkip.recordBehavior(filmName.value, undefined, tail)
+  // 当前已播到新片尾起点之内时，本集不因这次标记立即切集
+  if (canAutoSkipNow() && time >= duration - tail) hasSkippedOutro.value = true
+  applyPlanNow()
+  dp?.notice(`已标记片尾起点 -${fmtMark(tail)}，本番所有剧集生效`)
+}
 // === 路由参数 ===
 const filmId = ref('')
 const filmName = ref('')
@@ -354,6 +399,11 @@ function initPlayer(url: string, seek = 0, retry = 0) {
       url,
       type: isHls ? 'customHls' : 'normal',
     },
+    // LunaTV 式标记：右键把当前位置记为片头结束点/片尾开始点（全番生效）
+    contextmenu: [
+      { text: '标记片头（当前位置）', click: () => markIntroFromCurrent() },
+      { text: '标记片尾（当前位置）', click: () => markOutroFromCurrent() },
+    ],
   }
 
   if (isHls) {
@@ -383,14 +433,12 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   videoEl.value = player.video
   const video = player.video
 
-  // 原生 <video> 事件（m3u8 / 直链通用）
-  let outroStartTime: number | null = null
+  // 原生 <video> 事件（m3u8 / 直链通用）；outroStartTime 为组件级共享变量
   video.onloadedmetadata = () => {
     loading.value = false
     const duration = video.duration
-    const episode = currentIndex.value + 1
-    // 三级降级：aniskip 集级 > behavior 番级 > 全局默认值（spec §4.4）
-    const plan = introSkip.getPlan(filmName.value, episode, duration)
+    // 两级降级：番级手动标记 > 全局默认值
+    const plan = introSkip.getPlan(filmName.value, duration)
     livePlan.value = plan
     const canAutoSkip = playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)
 
@@ -408,23 +456,9 @@ function initPlayer(url: string, seek = 0, retry = 0) {
     // 播放速率
     video.playbackRate = playerStore.defaultPlaybackRate
 
-    // 兜底教学按钮：无任何逐片数据时显示（spec §4.4）
-    showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value, episode) && playerStore.autoSkipIntroOutro
+    // 兜底教学按钮：尚无手动标记时显示
+    showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value) && playerStore.autoSkipIntroOutro
     showOutroSkip.value = false
-
-    // fire-and-forget 解析（切集作废，spec §4.4 数据迟到生效）。
-    introSkip.fetchIntervals(filmName.value, episode).then((late) => {
-      if (session !== skipSession || !late) return
-      livePlan.value = late
-      showQuickSkip.value = false // 有数据了，收起教学按钮
-      // 补跳必须过房间守卫（决策 #10：follower 只跟随 owner，不自主 seek）
-      if (!canAutoSkip) return
-      if (late.ed) outroStartTime = late.ed.start
-      const v = videoEl.value
-      if (v && !v.paused && late.op && v.currentTime >= late.op.start && v.currentTime < late.op.end - 5) {
-        player.seek(late.op.end)
-      }
-    })
   }
   video.ontimeupdate = () => {
     const time = video.currentTime
@@ -482,13 +516,16 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   }
 }
 
-/** 快速跳过：跳到 OP 结束区域（+quickSkipSeconds），落点即该片 head（显式记录）。 */
+/** 快速跳过：跳到 OP 结束区域（+quickSkipSeconds）。尚无片头标记时落点即 head（零成本学习，不覆盖精确标记）。 */
 function quickSkip() {
   const video = videoEl.value
   if (!video || !Number.isFinite(video.duration)) return
   const target = Math.min(video.currentTime + playerStore.quickSkipSeconds, video.duration - 1)
   dp?.seek(target)
-  introSkip.recordBehavior(filmName.value, Math.round(target))
+  if (!introSkip.hasMark(filmName.value, 'head')) {
+    introSkip.recordBehavior(filmName.value, Math.round(target))
+    applyPlanNow()
+  }
   showQuickSkip.value = false
 }
 
@@ -497,12 +534,24 @@ function skipOutro() {
   showOutroSkip.value = false
   const video = videoEl.value
   if (video && Number.isFinite(video.duration)) {
-    introSkip.recordBehavior(filmName.value, undefined, Math.round(video.duration - video.currentTime))
+    // 尚无片尾标记时记忆本次位置；已有精确标记不覆盖
+    if (!introSkip.hasMark(filmName.value, 'tail')) {
+      introSkip.recordBehavior(filmName.value, undefined, Math.round(video.duration - video.currentTime))
+      applyPlanNow()
+    }
   }
   if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
     switchEpisode(currentIndex.value + 1)
   } else {
     if (video) video.pause()
+  }
+}
+
+/** 标记后让当前这一集立即吃到新区间（播放器未初始化时静默跳过）。 */
+function applyPlanNowIfPlayerReady() {
+  const video = videoEl.value
+  if (video && Number.isFinite(video.duration) && video.duration > 0) {
+    applyPlanNow()
   }
 }
 
@@ -579,7 +628,9 @@ function switchEpisode(index: number) {
   if (index === currentIndex.value) return
   saveProgress()
   currentIndex.value = index
-  resolveAndPlay(index)
+  // 恢复目标集已存进度（与初次挂载一致），否则切回看过的集会从头播
+  const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, index)
+  resolveAndPlay(index, saved > 5 ? saved : 0)
 }
 
 function prevEpisode() { if (currentIndex.value > 0) switchEpisode(currentIndex.value - 1) }

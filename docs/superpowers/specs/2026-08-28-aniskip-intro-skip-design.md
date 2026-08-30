@@ -1,7 +1,9 @@
 # 番剧 OP/ED 自动跳过（AniSkip 外部数据 + 显式行为兜底）设计
 
-> 状态：待用户 review
+> 状态：已废弃（方案被替换）
 > 日期：2026-08-28
+> **2026-08-30 终局**：真机自测确认解析链修复后整链可用，但 **AniSkip 对长番无数据覆盖**（柯南 1271 集实测只有前 ~7 集有数据，`found:false` 是常态），用户决策**移除 AniSkip 在线解析链**，参照 LunaTV（MoonTechLab/LunaTV）替换为**手动标记模式**：播放器右键「标记片头/标记片尾」把当前播放位置写入番级 head/tail（`useIntroSkip` 两级降级：番级标记 > 全局默认值）。本文 AniSkip/TMDB/AniList 相关设计仅作历史参考；存储模型见 `packages/shared/src/video/stores/intro-skip.ts`（`episodes`/`malId` 字段已删）。
+> **2026-08-29 修订**：首次真机验证全链失败，定位 4 个根因并已修复——① desktop `buildResourceHeaders` 给 AniList 注入浏览器 UA 触发 Cloudflare 403；② AniSkip 端点误写 `/api/v2/`（官方 `/v2/`）；③ 漏传必填参数 `episodeLength`（0=不过滤）；④ 「国语」等后缀连写时未剥离导致 AniList 搜不到。解析链顺序同步改为 AniList 直查优先（原 TMDB-first 会被被墙的 TMDB 烧光 15s 安全网）。细节见 §3.1 / §4.1 / §4.6 与 AGENTS.md 排查经验。
 > 前置提交：`3805fa4`（行为学习版骨架，本设计替换其播放器交互层、扩展其数据层）
 > 范围：**desktop only**。mobile 接入（yb-video iframe 事件模型移植）为独立后续任务，不在本 spec 内。
 
@@ -41,18 +43,24 @@
 ### 3.1 解析链路（三跳，尽力而为）
 
 ```
-中文片名（含季号）
-  → ① TMDB 搜索（复用现有 tmdbSearch + 用户 API key，zh-CN 命中率高）
-      → 拿到 original_name（日文原名）
-  → ② AniList GraphQL：Media(search: 日文原名, type: ANIME) → 命中 S1 条目
+清洗后的中文片名（含季号）
+  → ① AniList GraphQL：Media(search: 中文片名, type: ANIME) → 命中 S1 条目
+      （AniList search 覆盖 synonyms，中文别名常能直查命中；直连可达）
       → 目标季 > 1 时沿 SEQUEL 关系边走 N-1 步 → 目标季 idMal
-  → ③ AniSkip：GET /api/v2/skip-times/{idMal}/{episode}?types=op&types=ed
+  → ② TMDB 搜索（仅当 ① 未命中且配了 key；复用现有 tmdbSearch）
+      → 拿到 original_name（日文原名）→ AniList 重试
+  → ③ AniSkip：GET /v2/skip-times/{idMal}/{episode}?types=op&types=ed&episodeLength=0
       → 每集 OP/ED 区间写入 intro-skip store（持久化 + WebDAV 同步）
 ```
 
+> 2026-08-29 修订：原设计「TMDB → AniList」串行把被墙的 TMDB 放在了第一跳，
+> TMDB 挂起会烧光 15s 安全网、能成功的 AniList 根本轮不到跑（实测复现）。
+> 改为 AniList 直查优先、TMDB 降为回退；实测中文片名直查命中率够用
+> （「名侦探柯南」→ MAL 235 直查命中）。
+
 降级路径：
 
-- TMDB 无结果 → 用 CMS `vod_en`（英文名）直接喂 AniList search
+- AniList 直查未命中且配了 TMDB key → TMDB 拿日文原名 / CMS `vod_en`（英文名）重试 AniList
 - AniList 无结果 / AniSkip 失败 / 全程任一跳失败 → 静默放弃，播放走 behavior / 全局默认值
 - 整链 15s 总超时（fire-and-forget 安全网，参照 `TMDB_ENRICH_TIMEOUT` 模式）
 
@@ -68,12 +76,7 @@ aniskip 集级区间（本集精确）
 
 ### 4.1 外部 API 规格
 
-**① TMDB（复用现有基建，需小扩展）**
-
-- 现有 `packages/shared/src/video/tmdb.ts::tmdbSearch` 已支持中文关键词 + 英文名兜底（`tmdbKeywordCandidates`）、用户 API key 校验、超时静默
-- **扩展点**：`TmdbSearchResult` / `TmdbRawResult` 补 `originalTitle` 字段（TMDB `/search/tv` 原始响应的 `original_name`，通常为日文原名），供 AniList 搜索使用
-
-**② AniList GraphQL（无需鉴权）**
+**① AniList GraphQL（无需鉴权，主路径）**
 
 ```
 POST https://graphql.anilist.co
@@ -92,18 +95,26 @@ query ($search: String) {
 }
 ```
 
-- search 匹配 romaji / english / native / synonyms，日文原名命中率高
+- search 匹配 romaji / english / native / synonyms，中文别名/日文原名均可能命中
 - **季对齐（链路关键细节）**：TMDB 搜索是 show 级（整部剧），`original_name` 是剧级原名，AniList 搜到的可能是 S1，**也可能是独立标题型续作**（如「呪術廻戦 懐玉・玉折」有独立日文名，直接命中第 2 季条目）。走链分两步：
   1. **PREQUEL 回溯**：从命中条目沿 `relationType: PREQUEL` 边回溯到链头（没有 TV PREQUEL 的条目 = 第 1 季），得出命中条目的实际季位 m
   2. **SEQUEL 前进**：从链头沿 `relationType: SEQUEL` 边走 N-1 步到目标季（N = store key 里的季号）
   - 走链时只接受 `format` 为 TV / TV_SHORT 的节点（跳过 OVA / SPECIAL / 总集编混入的边）；遇多条 TV 边（分叉，罕见）**取第一条**，保证确定性；回溯/前进走不到目标 → 放弃该番解析
 - 限流：90 req/min（降级后 30/min）。`malId` 番级缓存后不再请求，正常使用无压力；429 响应直接放弃本次
 
+**② TMDB（回退路径，仅当 AniList 直查未命中且配了 key）**
+
+- 现有 `packages/shared/src/video/tmdb.ts::tmdbSearch` 已支持中文关键词 + 英文名兜底（`tmdbKeywordCandidates`）、用户 API key 校验、超时静默
+- `TmdbSearchResult.originalTitle`（TMDB 原始响应的 `original_title` / `original_name`，通常为日文原名）供 AniList 二次搜索
+- **注意**：api.themoviedb.org 国内直连被墙（连接超时）。desktop 主进程对 themoviedb.org / anilist.co / aniskip.com 统一做了本地代理探测（Clash 等常见端口 CONNECT 验证），探测命中走代理、未命中直连；TMDB 挂起时 15s 安全网兜底，不阻塞已成功的直查跳
+
 **③ AniSkip v2（无需鉴权）**
 
 ```
-GET {aniskipBaseUrl}/api/v2/skip-times/{mal_id}/{episode_number}?types=op&types=ed
+GET {aniskipBaseUrl}/v2/skip-times/{mal_id}/{episode_number}?types=op&types=ed&episodeLength=0
 ```
+
+> 2026-08-29 订正：官方端点是 **`/v2/`**（`/api/v2/` 是 404，见 [aniskip-api](https://github.com/aniskip/aniskip-api) 文档）；`episodeLength` 是**必填**查询参数，**传 0 = 不过滤**——传真实时长会被严格过滤（与库内时长差 ~3% 即 found:false，实测 FMA:B ep1 库内 1469s、传 1420 即无结果）。
 
 响应（简化）：
 
@@ -124,6 +135,7 @@ GET {aniskipBaseUrl}/api/v2/skip-times/{mal_id}/{episode_number}?types=op&types=
 ```
 
 - 解析规则：`found !== true` 或 `results` 空 → 无数据；同一 `skipType` 多条时取 `voteCount` 最高（缺失当 0）；只保留 `op` / `ed` 两条，其余类型丢弃；区间校验 `end > start >= 0` 不合法则丢弃该条
+- **响应形态**（2026-08-29 实测）：`found:true` → HTTP 200；该集无数据 → HTTP **404** + JSON 体 `{"found":false,"results":[],"message":"No skip times found","statusCode":404}`；参数非法 → HTTP 400。只有 `found:false` 的 JSON 体才落档空区间；Cloudflare 403 HTML 之类的垃圾体**不落档**（落档会让该集永久静默失败，下个会话应可重试）
 - 限流约 30 req/min（IP 级）；一集只查一次 + 持久缓存，无压力
 - `aniskipBaseUrl` 默认 `https://api.aniskip.com`，用户可改为自建反代地址；**留空 = 禁用外部查询**（只走行为学习）
 
@@ -173,7 +185,7 @@ export interface IntroSkipItem {
 | 文件 | 动作 | 内容 |
 |---|---|---|
 | `packages/shared/src/video/intro-skip/aniskip.ts` | 新增 | AniSkip client（GET + 响应解析 + type 过滤 + voteCount 选择 + 区间校验） |
-| `packages/shared/src/video/intro-skip/resolve.ts` | 新增 | 解析协调层：TMDB → AniList（PREQUEL 回溯 + SEQUEL 前进的季对齐走链）→ malId；输入 `{ name, year?, type?, originName? }`（year/type/originName 从播放页已有的详情元数据取，与 filmName 同源），输出 `malId \| null`；内部 15s 总超时 + runId 作废 |
+| `packages/shared/src/video/intro-skip/resolve.ts` | 新增 | 解析协调层：AniList 直查（中文别名常命中）→ 失败走 TMDB（拿日文原名重试；PREQUEL 回溯 + SEQUEL 前进的季对齐走链）→ malId；输入 `{ name, year?, type?, originName? }`（year/type/originName 从播放页已有的详情元数据取，与 filmName 同源），输出 `malId \| null`；整链 15s 超时由 useIntroSkip 安全网兜底 |
 | `packages/shared/src/video/intro-skip/useIntroSkip.ts` | 重写 | `fetchIntervals(filmName, episode)`（fire-and-forget 主入口：malId 缓存命中则直接查 AniSkip；未命中跑完整链；结果写 store）+ `getPlan(filmName, episode, duration)`（三级降级，**统一区间模型**，见下）+ `recordBehavior(filmName, head, tail)`（显式记录） |
 
 **统一区间模型**（`getPlan` 返回值，起播 seek 与播放中区间检测共用一套数据，检测逻辑只写一遍）：
@@ -196,7 +208,7 @@ interface IntroSkipPlan {
 | `packages/shared/src/video/tmdb.ts` | 扩展 | `TmdbSearchResult` 补 `originalTitle`（原始 `original_name`） |
 | `packages/shared/src/video/stores/setting.ts` | 扩展 | `aniskipBaseUrl: string`（默认 `'https://api.aniskip.com'`，空 = 禁用） |
 
-**HTTP 层**：所有请求走 shared `HttpClient` 注入点（`useHttpClient`，`@zplayer/shared/core`），不得自建 fetch 副本——代码放 shared 为将来 mobile 复用做准备，desktop 由 `FetchHttpClient` 承载（Electron 完整 Chromium 直连，走系统代理，用户开 Clash 等代理时 AniSkip 即通）。
+**HTTP 层**：所有请求走 shared `HttpClient` 注入点（`useHttpClient`，`@zplayer/shared/core`），不得自建 fetch 副本——代码放 shared 为将来 mobile 复用做准备。desktop 由 `FetchHttpClient` 承载：anilist.co / aniskip.com / themoviedb.org 在 `IPC_HOST_PATTERNS` 内走主进程 `zplayer:fetch`（Node fetch），主进程对这三个域名做本地代理探测（命中走代理、未命中直连），且**对 anilist.co / aniskip.com 不注入浏览器 UA/Referer**（Cloudflare 对 UA 与 TLS 指纹不符的请求直接 403，2026-08-29 实测）。
 
 **WebDAV 同步**：`intro-skip` store 已接入 sync（`3805fa4` 的 `useSync.ts` 改动保留），`IntroSkipItem` 字段扩展自动跟随导出 / 合并 / 墓碑逻辑，无需改 sync 代码。desktop 解析出的集级数据同步给其他端后零网络直接消费（mobile 将来接入时白捡）。
 
@@ -230,7 +242,7 @@ interface IntroSkipPlan {
 
 - 解析链任一跳失败：`console.warn('[intro-skip] …')` 一行留档（错配率 / 失败率收集，参照 m3u8-strip `recordStripMiss` 的轻量思路，v1 只 console 不落 storage）
 - 同一集只发起一次 `fetchIntervals`（结果含失败也标记已尝试，不重试风暴）；下次播放该集若 store 已有 `episodes[N]` 则零网络
-- AniSkip 返回 `found: false`（番有 malId 但该集无数据）→ 记 `episodes[N] = { fetchedAt }`（空区间），同集不再重查
+- AniSkip 返回 `found: false`（番有 malId 但该集无数据）→ 记 `episodes[N] = { fetchedAt }`（空区间），同集不再重查；**非 JSON / 非 2xx 的垃圾响应（如 Cloudflare 403 HTML）不落档**，同集在观看会话内仍只尝试一次，但跨会话可重试（2026-08-29 修订：原实现把垃圾响应也落档为空区间，网络抖动一次该集就永久静默失败）
 
 **已知风险（验收时留意）**：CMS 分集序号与 MAL 集号可能错位——如"第 0 话特别篇"被 CMS 计入列表，导致后续集号整体 +1，区间平移一格（表现为跳过位置偏一集的 OP 差异）。v1 不做偏移配置，验收撞到再评估（数据管理里删掉该番即可止损）。
 
@@ -264,7 +276,7 @@ interface IntroSkipPlan {
 | 1 | 范围 | desktop only，mobile 独立任务 |
 | 2 | 主路线 | AniSkip 外部数据库；行为学习降级为兜底 |
 | 3 | 网络策略 | 尽力而为 + 一次成功永久缓存；base URL 可配置给自建反代留口 |
-| 4 | ID 解析链路 | TMDB（复用基建）→ AniList → AniSkip，纯 API 无静态映射文件 |
+| 4 | ID 解析链路 | AniList 直查 → 失败走 TMDB 增强 → AniSkip，纯 API 无静态映射文件（2026-08-29 修订：原 TMDB-first 因 TMDB 被墙阻塞全链，见 §3.1） |
 | 5 | 数据模型 | 集级区间存储，aniskip > behavior > 默认值三级降级；零迁移（store 无存量） |
 | 6 | 触发方式 | 自动跳跟随开关；按钮仅在无 aniskip 数据时显示 |
 | 7 | 季 | key 含季（`\|sN`）+ malId 保险丝拒绝跨季覆盖 |

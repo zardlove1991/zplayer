@@ -82,9 +82,6 @@ export const useSettingStore = defineStore(
     /** TMDB API Key（详情增强：演员照片/简介用）。留空则不启用。 */
     const tmdbApiKey = ref('')
 
-    /** AniSkip API 地址：默认官方；留空 = 禁用在线查询（只走行为学习）；可填自建反代。 */
-    const aniskipBaseUrl = ref('https://api.aniskip.com')
-
     /** 桌面宠物（AI 助手悬浮窗）开关。默认开启。 */
     const petEnabled = ref(true)
     /** 启动时自动检查更新。只提醒，不自动下载或安装。 */
@@ -122,7 +119,6 @@ export const useSettingStore = defineStore(
       aggregatePlugin,
       updateAggregatePlugin,
       tmdbApiKey,
-      aniskipBaseUrl,
       petEnabled,
       autoCheckUpdates,
       currentThemeColor,

@@ -49,8 +49,10 @@ export function normalizeTitle(raw: string): NormalizedTitle {
   s = s.replace(/Season\s*\d{1,2}/gi, '')
   // 画质/配音/介质后缀（方括号包裹的）
   s = s.replace(/[\[【](?:国语|粤语|日语|中英双字|中字|高清|标清|1080P|720P|蓝光|WEB-DL|HDRip)[\]】]/gi, '')
-  // 画质/配音/介质后缀（独立词，前后为空格或字符串边界）。\b 对中文不生效，故用环视。
-  s = s.replace(/(^|\s)(?:国语|粤语|日语|中英双字|中字|高清|标清|1080P|720P|蓝光|WEB-DL|HDRip)(?=\s|$)/gi, '$1')
+  // 画质/配音/介质后缀。中文噪声词常与主标题连写（「名侦探柯南国语」），不能要求
+  // 空格边界（与 tmdb.ts cleanTmdbKeyword 同策略）；英文词仍用 \b 防误伤。
+  s = s.replace(/(?:国语|粤语|日语|中英双字|中字|高清|标清|蓝光)/gi, '')
+  s = s.replace(/\b(?:1080P|720P|WEB-DL|HDRip)\b/gi, '')
   // 括号内容（保留最外层主标题）
   s = s.replace(/[（(][^）)]*[）)]/g, '')
   s = s.replace(/[\[【][^\]】]*[\]】]/g, '')

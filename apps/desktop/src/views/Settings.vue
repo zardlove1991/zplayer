@@ -42,15 +42,15 @@ const settingStore = useSettingStore()
 const playerStore = usePlayerStore()
 const introSkipStore = useIntroSkipStore()
 
-function formatSkipMeta(item: { malId?: number; episodes?: Record<string, unknown>; head?: number; tail?: number }): string {
-  if (item.malId != null) {
-    const n = Object.keys(item.episodes || {}).length
-    return `MAL ${item.malId}${n ? ` · ${n} 集` : ''}`
-  }
+function formatSkipMeta(item: { head?: number; tail?: number }): string {
   const parts: string[] = []
-  if (item.head != null && item.head > 0) parts.push(`头 ${item.head}s`)
-  if (item.tail != null && item.tail > 0) parts.push(`尾 ${item.tail}s`)
-  return parts.length ? `行为记录（${parts.join(' / ')}）` : '空记录'
+  if (item.head != null && item.head > 0) parts.push(`头 ${fmtMarkTime(item.head)}`)
+  if (item.tail != null && item.tail > 0) parts.push(`尾 -${fmtMarkTime(item.tail)}`)
+  return parts.length ? `手动标记（${parts.join(' / ')}）` : '空记录'
+}
+
+function fmtMarkTime(s: number): string {
+  return `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 }
 const historyStore = useHistoryStore()
 const favoriteStore = useFavoriteStore()
@@ -769,12 +769,6 @@ function formatBytes(n: number): string {
               </div>
             </div>
           </details>
-          <div class="set-row">
-            <span class="set-text">AniSkip 服务地址</span>
-            <div class="slider-wrap">
-              <n-input v-model:value="settingStore.aniskipBaseUrl" placeholder="留空禁用在线查询；可填自建反代" size="small" style="width: 220px;" />
-            </div>
-          </div>
           <details class="set-advanced">
             <summary>跳过数据管理（{{ introSkipStore.items.length }} 部）</summary>
             <div v-if="introSkipStore.items.length">
@@ -790,9 +784,9 @@ function formatBytes(n: number): string {
                 <n-button size="small" quaternary type="error" @click="introSkipStore.clearSkips()">清空全部</n-button>
               </div>
             </div>
-            <div v-else class="set-hint" style="padding: 8px 0;">暂无数据（播放番剧或点击跳过按钮后生成）</div>
+            <div v-else class="set-hint" style="padding: 8px 0;">暂无数据（在播放器右键「标记片头/片尾」或点击跳过按钮后生成）</div>
           </details>
-          <div class="set-hint">开启后优先使用 AniSkip 数据库每集精确跳过片头片尾；无数据的番显示跳过按钮，点击即记忆该片跳过点。下方默认值只在没有任何数据时生效。</div>
+          <div class="set-hint">在播放器画面上右键 →「标记片头 / 标记片尾」，把当前播放位置记为该片每一集的片头结束点/片尾开始点；也可以点播放器里的跳过按钮自动记忆。下方默认值只在没有任何标记时生效。</div>
         </section>
 
         <section class="setting-section">

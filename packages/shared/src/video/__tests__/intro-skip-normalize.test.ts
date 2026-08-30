@@ -43,6 +43,13 @@ describe('normalizeTitle 季提取（spec §4.2）', () => {
     expect(normalizeTitle('  某   剧  ').title).toBe('某 剧')
   })
 
+  it('连写配音/画质后缀也剥掉（CMS 常态，无空格边界）', () => {
+    // 名侦探柯南国语 连写剥不掉会导致 AniList 搜索不命中（2026-08-29 实测）
+    expect(normalizeTitle('名侦探柯南国语')).toEqual({ title: '名侦探柯南', season: 1, id: '名侦探柯南|s1' })
+    expect(normalizeTitle('某番高清').title).toBe('某番')
+    expect(normalizeTitle('某番1080P国语').title).toBe('某番')
+  })
+
   it('空输入', () => {
     expect(normalizeTitle('')).toEqual({ title: '', season: 1, id: '' })
   })
