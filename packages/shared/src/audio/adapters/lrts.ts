@@ -34,6 +34,7 @@ import { AudioAdapterBase } from './base'
 import type {
   AudioEpisode,
   AudioShow,
+  IAudioAdapter,
   ILrtsAdapter,
   LrtsBook,
   LrtsCategory,

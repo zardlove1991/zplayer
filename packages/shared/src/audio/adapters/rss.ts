@@ -14,7 +14,7 @@
 
 import { XMLParser } from 'fast-xml-parser'
 import { AudioAdapterBase } from './base'
-import type { AudioEpisode, AudioShow } from '../types'
+import type { AudioEpisode, AudioEpisodePage, AudioShow } from '../types'
 import { makeAudioId, parseAudioId } from '../types'
 
 const XML_OPTS = {
@@ -168,12 +168,13 @@ export class RssAdapter extends AudioAdapterBase {
     }
   }
 
-  async fetchEpisodes(idOrUrl: string): Promise<AudioEpisode[]> {
+  /** RSS 一次全量返回（无分页）：total = 条数，hasMore 恒 false。 */
+  async fetchEpisodes(idOrUrl: string): Promise<AudioEpisodePage> {
     const feedUrl = this.toRawUrl(idOrUrl)
     const xml = await this.fetchText(feedUrl)
     const parsed = parser.parse(xml) as XmlRoot
     const channel = parsed.rss?.channel
-    if (!channel) return []
+    if (!channel) return { episodes: [], total: 0, hasMore: false }
     const ch = Array.isArray(channel) ? channel[0] : channel
     const items = asArray(ch.item)
 
@@ -209,6 +210,6 @@ export class RssAdapter extends AudioAdapterBase {
         chaptersUrl,
       })
     }
-    return episodes
+    return { episodes, total: episodes.length, hasMore: false }
   }
 }

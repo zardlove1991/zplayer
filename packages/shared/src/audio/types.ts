@@ -133,6 +133,8 @@ export interface ILrtsAdapter {
   }>
   /** LRTS 搜索（客户端 AJAX endpoint `/ajax/search`）。 */
   searchBooks(keyword: string, pageSize?: number): Promise<LrtsBook[]>
+  /** LRTS 单集播放 URL（`/ajax/getListenPath` 签名直链）。 */
+  fetchPlayUrl(episode: AudioEpisode): Promise<string>
 }
 
 /** Apple Podcasts 发现（只用来搜索节目）。不会产生订阅，订阅还是要走 RSS adapter。 */
@@ -200,8 +202,6 @@ export interface LrtsBook {
   lastUpdateTime?: string
   /** 短推荐语（getResourceList 返回）。 */
   shortRecReason?: string
-  /** 状态（1=连载 / 2=完结）。 */
-  state?: number
   /** 热度值（getResourceList 返回的 hot 字段）。 */
   hot?: number
   /**

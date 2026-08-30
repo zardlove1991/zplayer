@@ -113,14 +113,33 @@ async function onUnsubscribe(show: AudioShow, e: Event) {
   showToast({ title: `已取消订阅：${show.title}`, icon: 'info' })
 }
 
+/**
+ * iTunes 搜索结果的订阅 id：落 `rss:<feedUrl>`（itunes 发现层不持久化，
+ * 单集列表/播放全走 rss adapter；直接订阅 itunes id 会因 adapter 无
+ * fetchShow/fetchEpisodes 而失败）。
+ */
+function itunesSubId(show: AudioShow): string | null {
+  return show.feedUrl ? audio.rssId(show.feedUrl) : null
+}
+
+function itunesSubscribed(show: AudioShow): boolean {
+  const subId = itunesSubId(show)
+  return !!subId && subStore.isSubscribed(subId)
+}
+
 /** iTunes 搜索结果点击：已订阅跳详情，没订阅过先订阅再跳 */
 async function openItunesShow(show: AudioShow) {
-  const existing = subStore.getShow(show.id)
-  if (existing) {
-    void router.push({ name: 'AudioShow', query: { id: show.id } })
+  const subId = itunesSubId(show)
+  if (!subId) {
+    showToast({ title: '该节目缺少 RSS feed，无法订阅', icon: 'error' })
     return
   }
-  const subscribed = await audio.subscribeShow(show.id)
+  const existing = subStore.getShow(subId)
+  if (existing) {
+    void router.push({ name: 'AudioShow', query: { id: subId } })
+    return
+  }
+  const subscribed = await audio.subscribeShow(subId)
   if (subscribed) {
     void router.push({ name: 'AudioShow', query: { id: subscribed.id } })
   }
@@ -248,7 +267,7 @@ watch(() => route.query.q, (q) => {
               <div class="lrts-title">{{ show.title }}</div>
               <div class="lrts-meta">{{ show.author }}</div>
             </div>
-            <n-tag v-if="subStore.isSubscribed(show.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
+            <n-tag v-if="itunesSubscribed(show)" size="small" type="success" class="sub-badge">已订阅</n-tag>
           </div>
         </div>
         <n-empty v-else-if="!searchLoading" description="未在 Apple Podcasts 找到结果" class="empty" />

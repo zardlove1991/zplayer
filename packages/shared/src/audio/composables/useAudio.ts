@@ -26,7 +26,7 @@ import { ref } from 'vue'
 import { getAudioAdapter, getItunesDiscovery, getLrtsAdapter } from '../adapters/factory'
 import { useAudioSubscriptionStore } from '../stores/audio-subscription'
 import { useAudioHistoryStore } from '../stores/audio-history'
-import type { AudioEpisode, AudioShow, AudioSourceKind } from '../types'
+import type { AudioEpisode, AudioShow, AudioSourceKind, LrtsBook } from '../types'
 import { makeAudioId, parseAudioId } from '../types'
 
 export function useAudio() {

@@ -14,7 +14,7 @@
  *
  * 路由：/audio 指向本组件
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NEmpty, NIcon, NSpin, NTag } from 'naive-ui'
 import { HeadsetOutline } from '@vicons/ionicons5'
@@ -46,10 +46,16 @@ const homeLoading = ref(false)
 const homeError = ref<string | null>(null)
 
 // 懒人听书 · 分类（/category）
+// 交互对齐视频模块 Home.vue 分类 bar：一级分类单行 sticky tabs（滚轮横滚），
+// 选中一级后第二行 tabs 展示 subList 二级分类（"0" = 全部，直接作 getResourceList 的 entityId）。
 const categories = ref<LrtsCategory[]>([])
 const categoriesLoading = ref(false)
 const categoriesError = ref<string | null>(null)
+const activeCategoryKey = ref('')
+const activeSubKey = ref('0')
 const selectedCategoryId = ref<number | null>(null)
+const categoryBarRef = ref<HTMLElement | null>(null)
+const subCategoryBarRef = ref<HTMLElement | null>(null)
 const categoryBooks = ref<LrtsBook[]>([])
 const categoryLoading = ref(false)
 const categoryLoadingMore = ref(false)
@@ -57,6 +63,23 @@ const categoryError = ref<string | null>(null)
 const categoryHasMore = ref(false)
 const categoryPageNum = ref(1)
 let pendingCategoryScrollHandler: (() => void) | null = null
+
+const categoryTabs = computed(() =>
+  categories.value.map(c => ({ key: String(c.id), label: c.name })),
+)
+const currentCategory = computed(() =>
+  categories.value.find(c => String(c.id) === activeCategoryKey.value),
+)
+const subTabs = computed(() => {
+  const subs = currentCategory.value?.subList || []
+  return [{ key: '0', label: '全部' }, ...subs.map(s => ({ key: String(s.id), label: s.name }))]
+})
+/** getResourceList 的实体 id：二级"全部"用一级 id，否则用二级 id（实测二级 id 直接可查）。 */
+const categoryEntityId = computed(() => {
+  const sub = Number(activeSubKey.value)
+  if (activeSubKey.value !== '0' && Number.isFinite(sub) && sub > 0) return sub
+  return selectedCategoryId.value
+})
 
 // 懒人听书 · 榜单（/rankList）
 const RANK_DEFAULT_ID = 75
@@ -100,6 +123,10 @@ async function loadCategories() {
     const cats = await audio.loadCategories()
     categories.value = cats
     if (!cats.length && audio.lastError.value) categoriesError.value = audio.lastError.value
+    // 默认选中第一个一级分类，进 tab 即有内容（无需先点分类）
+    if (cats.length && !activeCategoryKey.value) activeCategoryKey.value = String(cats[0].id)
+    await nextTick()
+    bindCategoryWheel()
   }
   finally {
     categoriesLoading.value = false
@@ -107,21 +134,61 @@ async function loadCategories() {
 }
 
 // ─────────── 分类书籍（getResourceList） ───────────
-async function selectCategory(categoryId: number) {
-  if (selectedCategoryId.value === categoryId) return
-  selectedCategoryId.value = categoryId
-  await loadFirstCategoryBooks()
+// 一级分类切换：重置二级为"全部"并重新加载
+watch(activeCategoryKey, (key) => {
+  const id = Number(key)
+  if (!Number.isFinite(id) || id <= 0) return
+  selectedCategoryId.value = id
+  activeSubKey.value = '0'
+  void loadFirstCategoryBooks()
+  // 二级行随 subList 条件渲染（可能刚出现/消失），DOM 更新后重绑滚轮
+  nextTick(bindCategoryWheel)
+})
+
+// 二级分类切换：同一级 id 下换实体 id 重新加载
+watch(activeSubKey, () => {
+  if (!selectedCategoryId.value) return
+  void loadFirstCategoryBooks()
+})
+
+// Desktop：悬停分类 bar（一级/二级）时滚轮纵向转横向滚动（与视频模块 Home.vue 同款）
+function onCategoryWheel(e: WheelEvent) {
+  if (e.ctrlKey || e.metaKey) return
+  const bar = e.currentTarget as HTMLElement | null
+  const el = bar?.querySelector<HTMLElement>('[role="tablist"]')
+  if (!el) return
+  e.preventDefault()
+  const maxLeft = el.scrollWidth - el.clientWidth
+  if (maxLeft <= 0) return
+  const delta = e.deltaY || e.deltaX
+  if (!delta) return
+  const nextLeft = Math.min(Math.max(el.scrollLeft + delta, 0), maxLeft)
+  if (nextLeft === el.scrollLeft) return
+  el.scrollLeft = nextLeft
 }
+function bindCategoryWheel() {
+  for (const bar of [categoryBarRef.value, subCategoryBarRef.value]) {
+    if (!bar) continue
+    bar.removeEventListener('wheel', onCategoryWheel)
+    bar.addEventListener('wheel', onCategoryWheel, { passive: false })
+  }
+}
+function unbindCategoryWheel() {
+  categoryBarRef.value?.removeEventListener('wheel', onCategoryWheel)
+  subCategoryBarRef.value?.removeEventListener('wheel', onCategoryWheel)
+}
+onBeforeUnmount(unbindCategoryWheel)
 
 async function loadFirstCategoryBooks() {
-  if (!selectedCategoryId.value) return
+  const entityId = categoryEntityId.value
+  if (!entityId) return
   categoryLoading.value = true
   categoryError.value = null
   categoryBooks.value = []
   categoryPageNum.value = 1
   categoryHasMore.value = false
   try {
-    const result = await audio.loadCategoryBooks(selectedCategoryId.value, 1)
+    const result = await audio.loadCategoryBooks(entityId, 1)
     categoryBooks.value = result.books
     categoryHasMore.value = result.hasMore
     categoryPageNum.value = 1
@@ -139,11 +206,12 @@ function reloadCategoryBooks() {
 }
 
 async function loadMoreCategoryBooks() {
-  if (!selectedCategoryId.value || categoryLoadingMore.value || !categoryHasMore.value) return
+  const entityId = categoryEntityId.value
+  if (!entityId || categoryLoadingMore.value || !categoryHasMore.value) return
   categoryLoadingMore.value = true
   try {
     const nextPage = categoryPageNum.value + 1
-    const result = await audio.loadCategoryBooks(selectedCategoryId.value, nextPage)
+    const result = await audio.loadCategoryBooks(entityId, nextPage)
     categoryBooks.value = categoryBooks.value.concat(result.books)
     categoryHasMore.value = result.hasMore
     categoryPageNum.value = nextPage
@@ -207,12 +275,6 @@ watch(activeLrtsTab, (tab) => {
   else if (tab === 'category' && !categories.value.length && !categoriesLoading.value) void loadCategories()
   else if (tab === 'rank' && !rankBooks.value.length && !rankLoading.value) void loadRank()
 })
-
-watch(activeLrtsTab, (tab) => {
-  if (tab === 'boutique' && !homeFeed.value && !homeLoading.value) void loadHomeFeed()
-  else if (tab === 'category' && !categories.value.length && !categoriesLoading.value) void loadCategories()
-  else if (tab === 'rank' && !rankBooks.value.length && !rankLoading.value) void loadRank()
-})
 watch(rankRangeType, () => {
   if (activeLrtsTab.value === 'rank') void loadRank()
 })
@@ -269,23 +331,18 @@ watch(rankRangeType, () => {
         {{ categoriesError }}<n-button text type="primary" size="tiny" @click="loadCategories">重试</n-button>
       </div>
       <template v-else-if="categories.length">
-        <!-- 一级分类 chips -->
-        <div class="category-list">
-          <n-tag
-            v-for="cat in categories"
-            :key="cat.id"
-            size="medium"
-            round
-            class="category-chip"
-            :class="{ active: selectedCategoryId === cat.id }"
-            @click="selectCategory(cat.id)"
-          >
-            {{ cat.name }}
-          </n-tag>
+        <!-- 一级分类：单行 sticky tabs（对齐视频模块分类 bar，悬停滚轮横滚） -->
+        <div ref="categoryBarRef" class="category-bar">
+          <MusicTabs :tabs="categoryTabs" v-model="activeCategoryKey" />
         </div>
 
-        <!-- 选中分类后的书籍列表 -->
-        <div v-if="selectedCategoryId" class="category-books">
+        <!-- 二级分类：选中一级的 subList（无 subList 的分类不显示该行） -->
+        <div v-if="subTabs.length > 1" ref="subCategoryBarRef" class="sub-category-bar">
+          <MusicTabs :tabs="subTabs" v-model="activeSubKey" class="sub-tabs-row" />
+        </div>
+
+        <!-- 选中分类下的书籍列表 -->
+        <div class="category-books">
           <div v-if="categoryLoading" class="lrts-loading">
             <n-spin size="small" />
             <span>加载书籍中...</span>
@@ -312,9 +369,9 @@ watch(rankRangeType, () => {
               <span>加载更多...</span>
             </div>
             <p v-else-if="!categoryHasMore && categoryBooks.length" class="no-more">已加载全部 {{ categoryBooks.length }} 本</p>
+            <p v-else-if="!categoryBooks.length" class="footnote">该分类暂无书籍。</p>
           </template>
         </div>
-        <p v-else class="footnote">点击上方分类查看该分类下的书籍。</p>
       </template>
       <n-empty v-else description="暂无分类" class="lrts-empty" />
     </section>
@@ -382,13 +439,21 @@ watch(rankRangeType, () => {
 .hint { font-size: 12px; color: var(--text-secondary); }
 
 /* ─── 分类 tab ─── */
-.category-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; margin-bottom: 16px; }
-.category-chip {
-  cursor: pointer;
-  transition: transform 0.12s, background 0.12s;
+/* 一级分类 bar：sticky 钉住 + 滚轮横滚（对齐视频模块 Home.vue） */
+.category-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin-bottom: 10px;
+  padding: 2px 0;
+  background: var(--bg-base);
 }
-.category-chip:hover { transform: translateY(-1px); }
-.category-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.sub-category-bar { margin-bottom: 6px; }
+.sub-tabs-row {
+  background: transparent;
+  border: none;
+  padding: 0 3px;
+}
 .category-books { min-height: 200px; }
 .loading-more { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--text-muted); font-size: 13px; }
 .no-more { text-align: center; padding: 16px; font-size: 12px; color: var(--text-muted); }

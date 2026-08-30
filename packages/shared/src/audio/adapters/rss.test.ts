@@ -65,7 +65,7 @@ describe('RssAdapter.fetchShow', () => {
 describe('RssAdapter.fetchEpisodes', () => {
   it('解析小宇宙 episodes（duration HH:MM:SS + CDATA + pubDate）', async () => {
     const body = readFileSync(fixturePath('xiaoyuzhou.xml'), 'utf8')
-    const eps = await makeAdapter(body).fetchEpisodes('https://feed.xyzfm.space/rqw76368ltwr')
+    const { episodes: eps } = await makeAdapter(body).fetchEpisodes('https://feed.xyzfm.space/rqw76368ltwr')
     expect(eps).toHaveLength(2)
     expect(eps[0].id).toBe('61cec40cae8664886a6a64b3')
     expect(eps[0].title).toBe('SPACEVOICE 010：2021 PODCAST LOGBOOK')
@@ -80,7 +80,7 @@ describe('RssAdapter.fetchEpisodes', () => {
 
   it('解析喜马拉雅 episodes（数字 durationSec）', async () => {
     const body = readFileSync(fixturePath('ximalaya.xml'), 'utf8')
-    const eps = await makeAdapter(body).fetchEpisodes('https://www.ximalaya.com/album/83700322.xml')
+    const { episodes: eps } = await makeAdapter(body).fetchEpisodes('https://www.ximalaya.com/album/83700322.xml')
     expect(eps).toHaveLength(1)
     expect(eps[0].id).toBe('xmly_track_759054499')
     expect(eps[0].durationSec).toBe(11 * 60 + 4)
@@ -90,7 +90,7 @@ describe('RssAdapter.fetchEpisodes', () => {
 
   it('解析 Typlog episodes（chaptersUrl + numeric duration + 1:26:54 format）', async () => {
     const body = readFileSync(fixturePath('typlog.xml'), 'utf8')
-    const eps = await makeAdapter(body).fetchEpisodes('https://sspai.typlog.io/feed/audio.xml')
+    const { episodes: eps } = await makeAdapter(body).fetchEpisodes('https://sspai.typlog.io/feed/audio.xml')
     expect(eps).toHaveLength(1)
     expect(eps[0].durationSec).toBe(1 * 3600 + 26 * 60 + 54)
     expect(eps[0].chaptersUrl).toBe('https://sspai.typlog.io/episodes/tim-and-nike/chapters.json')
@@ -104,7 +104,7 @@ describe('RssAdapter.fetchEpisodes', () => {
       <item><title>valid</title><enclosure url="x.mp3" type="audio/mpeg" length="100"/><guid>2</guid></item>
       <item><title>no guid</title><enclosure url="y.mp3" type="audio/mpeg" length="100"/></item>
     </channel></rss>`
-    const eps = await makeAdapter(xml).fetchEpisodes('https://x')
+    const { episodes: eps } = await makeAdapter(xml).fetchEpisodes('https://x')
     expect(eps).toHaveLength(1)
     expect(eps[0].id).toBe('2')
   })
@@ -119,7 +119,7 @@ describe('RssAdapter.fetchEpisodes', () => {
         <itunes:duration xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">not-a-time</itunes:duration>
       </item>
     </channel></rss>`
-    const eps = await makeAdapter(xml).fetchEpisodes('https://x')
+    const { episodes: eps } = await makeAdapter(xml).fetchEpisodes('https://x')
     expect(eps[0].durationSec).toBeUndefined()
   })
 
