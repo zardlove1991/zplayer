@@ -482,7 +482,9 @@ function switchEpisode(index: number) {
   saveProgress();
   currentIndex.value = index;
   videoReady.value = false;
-  resolveAndPlay(index);
+  // 恢复目标集已存进度（与初次挂载一致），否则切回看过的集会从头播
+  const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, index);
+  resolveAndPlay(index, saved > 5 ? saved : 0);
 }
 
 function goBack() {

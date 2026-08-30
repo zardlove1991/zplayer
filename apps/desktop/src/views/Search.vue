@@ -264,7 +264,7 @@ watch(hotType, () => loadHot(), { immediate: true })
       <div class="hot-section">
         <div class="hot-header">
           <span class="hot-title">热搜榜</span>
-          <n-radio-group v-model:value="hotType" size="tiny">
+          <n-radio-group v-model:value="hotType" size="small">
             <n-radio-button :value="1">电影</n-radio-button>
             <n-radio-button :value="2">剧集</n-radio-button>
             <n-radio-button :value="3">综艺</n-radio-button>

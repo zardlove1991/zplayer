@@ -53,6 +53,11 @@ declare module 'dplayer' {
     customType?: Record<string, (video: HTMLVideoElement, player: DPlayer) => void>
   }
 
+  export interface DPlayerContextmenuItem {
+    text: string
+    click?: (player: DPlayer) => void
+  }
+
   export interface DPlayerOptions {
     container?: Element | null
     live?: boolean
@@ -68,7 +73,7 @@ declare module 'dplayer' {
     apiBackend?: DPlayerApiBackend
     video: DPlayerVideoOptions
     danmaku?: DPlayerDanmakuOptions
-    contextmenu?: unknown[]
+    contextmenu?: DPlayerContextmenuItem[]
     mutex?: boolean
     pluginOptions?: Record<string, unknown>
     preventClickToggle?: boolean

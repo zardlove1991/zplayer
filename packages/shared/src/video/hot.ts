@@ -12,6 +12,8 @@ export interface HotSearchItem {
   pic?: string
   remarks?: string
   score?: number
+  /** 原始热度分（如夸克 hot_score），与 score（评分/热度归一值）区分，UI 可选展示。 */
+  hot?: number
 }
 
 export interface HotSearchOptions {
@@ -130,6 +132,7 @@ async function quark(opts: HotSearchOptions = {}): Promise<HotSearchItem[]> {
       remarks: item.episode_count || '',
       pic: item.src || '',
       score: Number(item.hot_score) || 0,
+      hot: Number(item.hot_score) || 0,
     })).sort((a, b) => (b.score || 0) - (a.score || 0))
   } catch {
     return []

@@ -31,7 +31,7 @@ declare global {
     // 通用 IPC 透传
     send: (channel: string, data: any) => void
     on: (channel: string, func: (...args: any[]) => void) => () => void
-    invoke: (channel: string, data: any) => Promise<any>
+    invoke: (channel: string, data?: any) => Promise<any>
     // 观影室（Watch Room）内嵌服务器
     startWatchRoomServer: (config: { port: number; lan: boolean }) => Promise<EmbeddedServerInfo>
     stopWatchRoomServer: () => Promise<EmbeddedServerInfo | null>

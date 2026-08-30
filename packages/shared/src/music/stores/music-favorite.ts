@@ -40,6 +40,10 @@ export const useMusicFavoriteStore = defineStore('music-favorite', () => {
     favorites.value = favorites.value.filter((f: MusicFavoriteItem) => !(f.id === id && f.source === source))
   }
 
+  function clear() {
+    favorites.value = []
+  }
+
   function toggle(song: MusicSong) {
     if (isFavorite(song.id, song.source))
       remove(song.id, song.source)
@@ -47,7 +51,7 @@ export const useMusicFavoriteStore = defineStore('music-favorite', () => {
       add(song)
   }
 
-  return { favorites, isFavorite, add, remove, toggle }
+  return { favorites, isFavorite, add, remove, clear, toggle }
 }, {
   persist: true,
 })

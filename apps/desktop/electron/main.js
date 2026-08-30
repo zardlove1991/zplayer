@@ -176,6 +176,8 @@ function setupCorsBypass() {
 // 主进程 fetch 请求头构建：复用 setupCorsBypass 里 webRequest 的 Referer/UA 注入规则。
 // zplayer:fetch 与缓存下载走 Node fetch，绕过 webRequest，必须在此对齐，
 // 否则 B站/夸克等验 Referer 的源在缓存下载时 403（在线播放正常）。
+// 注意：注入浏览器 UA 对 Cloudflare 站的 API 是自杀（TLS 指纹对不上会被 403），
+// 新接入海外 API 时先 curl 验 UA 敏感性（历史案例见 AGENTS.md AniSkip 排查经验）。
 function buildResourceHeaders(url, extra) {
   const headers = Object.assign({}, extra || {})
   if (!Object.keys(headers).some(k => /^User-Agent$/i.test(k))) {
@@ -324,6 +326,16 @@ function isTmdbHost(hostname) {
   return /(^|\.)themoviedb\.org$/i.test(hostname || '')
 }
 
+// 国内直连被墙、探测到本地代理就走代理的域名（未探测到保持直连）。
+// themoviedb.org 直连连接超时。
+const PROXY_OPTIONAL_HOST_PATTERNS = [
+  /(^|\.)themoviedb\.org$/i,
+]
+
+function isProxyOptionalHost(hostname) {
+  return PROXY_OPTIONAL_HOST_PATTERNS.some((p) => p.test(hostname || ''))
+}
+
 const { ProxyAgent: UndiciProxyAgent } = _rq('undici')
 let _tmdbProxyAgent = null
 function getTmdbProxyAgent(host, port) {
@@ -401,7 +413,7 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
   }
   else {
     const hostname = (() => { try { return new URL(url).hostname } catch { return '' } })()
-    if (isTmdbHost(hostname)) {
+    if (isProxyOptionalHost(hostname)) {
       const proxy = await tmdbProxyProbe()
       if (proxy) {
         dispatcher = getTmdbProxyAgent(proxy.host, proxy.port)
