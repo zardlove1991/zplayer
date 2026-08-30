@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import SongItem from '@/components/music/SongItem.vue'
-import type { MusicSong } from '@zplayer/shared/music'
+import MvCard from '@/components/music/MvCard.vue'
+import {
+  getArtistMvs, getArtistSongs, getArtistHotSongs, getMusicAdapter, resolveMusicSource,
+} from '@zplayer/shared/music'
+import type { MusicSong, MusicMvItem } from '@zplayer/shared/music'
 
 definePage({
   layout: 'default',
@@ -10,10 +14,10 @@ definePage({
   },
 })
 
-const browse = useMusicBrowse()
 const { playSong } = useMusic()
 const { statusBarHeight } = useStatusBar()
 
+const source = shallowRef('')
 const id = ref('')
 const name = ref('')
 const avatar = ref('')
@@ -21,12 +25,102 @@ const songs = ref<MusicSong[]>([])
 const loading = ref(false)
 const error = ref(false)
 
+// ── 歌曲分页（getArtistSongs 按 offset 续拉；源不支持分页时回退一次性 hot songs） ──
+const SONGS_PAGE_SIZE = 30
+const songsHasMore = ref(false)
+const songsLoadingMore = ref(false)
+const activeView = ref<'songs' | 'mvs'>('songs')
+
+async function loadSongsPage(offset: number, first: boolean) {
+  const adapter = getMusicAdapter(source.value)
+  if (!adapter?.getArtistSongs) {
+    if (first) {
+      songs.value = await getArtistHotSongs(resolveMusicSource('getArtistHotSongs'), id.value, 30, name.value || undefined)
+    }
+    songsHasMore.value = false
+    return
+  }
+  const res = await adapter.getArtistSongs(id.value, name.value || undefined, offset, SONGS_PAGE_SIZE)
+  const batch = res?.songs || []
+  if (first) songs.value = batch
+  else songs.value.push(...batch)
+  songsHasMore.value = !!res?.nextOffset && batch.length > 0
+}
+
+async function loadMoreSongs() {
+  if (!songsHasMore.value || songsLoadingMore.value || loading.value) return
+  songsLoadingMore.value = true
+  try {
+    await loadSongsPage(songs.value.length, false)
+  }
+  catch { /* 滚动加载失败静默，可继续滚动重试 */ }
+  finally {
+    songsLoadingMore.value = false
+  }
+}
+
+// ── 歌手 MV（tab 懒加载：首次切到 MV 视图才拉；滚动到底续拉） ──
+const mvs = ref<MusicMvItem[]>([])
+const mvsLoading = ref(false)
+const mvsHasMore = ref(false)
+const mvsLoadingMore = ref(false)
+const mvsLoadedOnce = ref(false)
+const MV_PAGE_SIZE = 30
+
+/** 视图切换（歌曲/MV），首次进 MV 视图才发请求 */
+function switchView(view: 'songs' | 'mvs') {
+  if (activeView.value === view) return
+  activeView.value = view
+  if (view === 'mvs' && !mvsLoadedOnce.value) {
+    mvsLoadedOnce.value = true
+    void loadArtistMvs(0)
+  }
+}
+
+async function loadArtistMvs(offset = 0) {
+  if (!id.value) return
+  if (offset === 0 ? mvsLoading.value : mvsLoadingMore.value) return
+  if (offset === 0) mvsLoading.value = true
+  else mvsLoadingMore.value = true
+  try {
+    const res = await getArtistMvs(resolveMusicSource('getArtistMvs'), id.value, offset, MV_PAGE_SIZE)
+    if (offset === 0) mvs.value = res.mvs
+    else mvs.value.push(...res.mvs)
+    mvsHasMore.value = res.hasMore
+  }
+  catch {
+    if (offset === 0) mvs.value = []
+    else mvsHasMore.value = false
+  }
+  finally {
+    mvsLoading.value = false
+    mvsLoadingMore.value = false
+  }
+}
+
+function onScrollToLower() {
+  // 按当前视图续拉（歌曲 / MV 互不阻塞）
+  if (activeView.value === 'songs' && songsHasMore.value) loadMoreSongs()
+  else if (activeView.value === 'mvs' && mvsHasMore.value && !mvsLoadingMore.value) loadArtistMvs(mvs.value.length)
+}
+
+function onMvPlay(mv: MusicMvItem) {
+  uni.navigateTo({
+    url: `/pages-sub/music-mv/index?mvId=${encodeURIComponent(mv.id)}&title=${encodeURIComponent(mv.name)}&artist=${encodeURIComponent(mv.artist || name.value)}&cover=${encodeURIComponent(mv.cover)}&source=${encodeURIComponent(resolveMusicSource('getArtistMvs'))}`,
+  })
+}
+
 async function loadDetail() {
   if (!id.value) return
   loading.value = true
   error.value = false
+  songsHasMore.value = false
+  activeView.value = 'songs'
+  mvs.value = []
+  mvsLoadedOnce.value = false
+  mvsHasMore.value = false
   try {
-    songs.value = await browse.loadArtistDetail(id.value, name.value)
+    await loadSongsPage(0, true)
   }
   catch {
     error.value = true
@@ -48,6 +142,7 @@ onLoad((options) => {
   const opts = (options || {}) as Record<string, string | undefined>
   // APP 端 uni-app 不自动 decode queryString，H5 会自动 decode；
   // decodeURIComponent 对已解码的明文是 no-op，统一调用兼容两端
+  source.value = opts.source ? decodeURIComponent(opts.source) : ''
   id.value = opts.id || ''
   name.value = decodeURIComponent(opts.name || '') || '歌手'
   avatar.value = decodeURIComponent(opts.avatar || '')
@@ -77,17 +172,53 @@ onLoad((options) => {
       </view>
     </view>
 
-    <scroll-view v-if="!loading && !error && songs.length" scroll-y class="list-scroll">
-      <view class="list">
-        <SongItem
-          v-for="(song, idx) in songs"
-          :key="`${song.source}-${song.id}`"
-          :song="song"
-          :index="idx + 1"
-          :playlist="songs"
-        />
+    <template v-if="!loading && !error">
+      <!-- 歌曲 / MV 视图切换 -->
+      <view class="view-tabs">
+        <view class="view-chip" :class="{ active: activeView === 'songs' }" @tap="switchView('songs')">
+          <text class="view-chip-text">歌曲</text>
+        </view>
+        <view class="view-chip" :class="{ active: activeView === 'mvs' }" @tap="switchView('mvs')">
+          <text class="view-chip-text">MV</text>
+        </view>
       </view>
-    </scroll-view>
+
+      <scroll-view scroll-y class="list-scroll" :lower-threshold="150" @scrolltolower="onScrollToLower">
+        <!-- 歌曲视图 -->
+        <view v-if="activeView === 'songs'">
+          <view v-if="songs.length" class="list">
+            <SongItem
+              v-for="(song, idx) in songs"
+              :key="`${song.source}-${song.id}`"
+              :song="song"
+              :index="idx + 1"
+              :playlist="songs"
+            />
+          </view>
+          <view v-else class="state">
+            <text class="state-text">暂无热门歌曲</text>
+          </view>
+          <view v-if="songsLoadingMore" class="inline-tip">歌曲加载中…</view>
+        </view>
+
+        <!-- MV 视图 -->
+        <view v-else>
+          <view v-if="mvsLoading" class="state">
+            <text class="state-text">MV 加载中…</text>
+          </view>
+          <template v-else-if="mvs.length">
+            <view class="mv-grid">
+              <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="onMvPlay" />
+            </view>
+            <view v-if="mvsLoadingMore" class="inline-tip">加载中…</view>
+            <view v-else-if="!mvsHasMore" class="inline-tip">- 没有更多了 -</view>
+          </template>
+          <view v-else class="state">
+            <text class="state-text">该歌手暂无 MV</text>
+          </view>
+        </view>
+      </scroll-view>
+    </template>
 
     <view v-else-if="loading" class="state">
       <text class="state-text">加载中…</text>
@@ -95,10 +226,6 @@ onLoad((options) => {
 
     <view v-else-if="error" class="state" @tap="loadDetail">
       <text class="state-text">加载失败，点击重试</text>
-    </view>
-
-    <view v-else class="state">
-      <text class="state-text">暂无热门歌曲</text>
     </view>
   </view>
 </template>
@@ -247,5 +374,51 @@ onLoad((options) => {
   font-size: 26rpx;
   color: var(--zy-text-dim);
   letter-spacing: 0.5rpx;
+}
+
+/* 歌曲 / MV 视图切换 */
+.view-tabs {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16rpx;
+  padding: 8rpx 32rpx 16rpx;
+}
+
+.view-chip {
+  padding: 10rpx 36rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 999rpx;
+
+  &.active {
+    background: var(--zy-accent);
+    border-color: var(--zy-accent);
+  }
+
+  &:active { opacity: 0.7; }
+}
+
+.view-chip-text {
+  font-size: 26rpx;
+  color: var(--zy-text);
+
+  .view-chip.active & { color: #fff; font-weight: 600; }
+}
+
+.inline-tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16rpx 0 24rpx;
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+}
+
+.mv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24rpx 16rpx;
 }
 </style>

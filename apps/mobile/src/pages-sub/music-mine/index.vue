@@ -3,7 +3,7 @@ import MineTabBar from './components/MineTabBar.vue'
 import MineTopBar from './components/MineTopBar.vue'
 import MineSongItem from './components/MineSongItem.vue'
 
-import { useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
+import { useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS, MAX_SONGS_PER_PLAYLIST, getMusicAdapter, parsePlaylistLink } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 import { getAllMusicPlatforms } from '@zplayer/shared/music'
 import type { MusicSong, MusicPlaylistItem } from '@zplayer/shared/music'
@@ -173,6 +173,69 @@ function submitSheet() {
   showSheet.value = false
 }
 
+// ── 从链接导入歌单（网易云 / QQ音乐 / 酷我，解析逻辑在 shared） ──
+const showLinkSheet = ref(false)
+const linkInput = ref('')
+const importing = ref(false)
+
+function openLinkImport() {
+  linkInput.value = ''
+  showLinkSheet.value = true
+}
+
+async function submitLinkImport() {
+  const parsed = parsePlaylistLink(linkInput.value)
+  if (!parsed) {
+    uni.showToast({ title: '支持网易云 / QQ音乐 / 酷我歌单链接', icon: 'none' })
+    return
+  }
+  const adapter = getMusicAdapter(parsed.source)
+  if (!adapter) {
+    uni.showToast({ title: '该音乐源未启用', icon: 'none' })
+    return
+  }
+  importing.value = true
+  try {
+    let name = ''
+    let cover = ''
+    let songs: MusicSong[] = []
+    if (adapter.getPlaylistDetail) {
+      const detail = await adapter.getPlaylistDetail(parsed.id, MAX_SONGS_PER_PLAYLIST)
+      name = detail.name
+      cover = detail.cover || ''
+      songs = detail.songs
+    }
+    else if (adapter.getPlaylistSongs) {
+      songs = await adapter.getPlaylistSongs(parsed.id, MAX_SONGS_PER_PLAYLIST)
+    }
+    else {
+      uni.showToast({ title: '该源暂不支持歌单导入', icon: 'none' })
+      return
+    }
+    if (!songs.length) {
+      uni.showToast({ title: '歌单为空或拉取失败', icon: 'none' })
+      return
+    }
+    const displayName = adapter.getDisplayName()
+    const id = playlistStore.create(name || `${displayName}歌单 ${parsed.id}`, songs)
+    if (!id) {
+      uni.showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'none' })
+      return
+    }
+    if (cover) playlistStore.setCover(id, cover)
+    uni.showToast({ title: `已导入「${name || displayName + '歌单'}」${songs.length} 首`, icon: 'none' })
+    linkInput.value = ''
+    showLinkSheet.value = false
+    scheduleDataSync()
+  }
+  catch (e: any) {
+    uni.showToast({ title: e?.message || '歌单拉取失败', icon: 'none' })
+  }
+  finally {
+    importing.value = false
+  }
+}
+
 function onDeletePlaylist(pl: MusicPlaylistItem) {
   uni.showModal({
     title: '删除歌单',
@@ -202,9 +265,15 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
     <template v-if="isPlaylists">
       <view class="pl-toolbar">
         <text class="pl-count">共 {{ playlists.length }} 个歌单</text>
-        <view class="pl-create-btn" @tap="openCreate">
-          <wd-icon name="add" size="18px" color="var(--zy-accent)" />
-          <text class="pl-create-text">新建歌单</text>
+        <view class="pl-toolbar-btns">
+          <view class="pl-create-btn" @tap="openLinkImport">
+            <wd-icon name="link" size="16px" color="var(--zy-accent)" />
+            <text class="pl-create-text">链接导入</text>
+          </view>
+          <view class="pl-create-btn" @tap="openCreate">
+            <wd-icon name="add" size="18px" color="var(--zy-accent)" />
+            <text class="pl-create-text">新建歌单</text>
+          </view>
         </view>
       </view>
 
@@ -292,6 +361,26 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
         </view>
       </view>
     </view>
+
+    <!-- 从链接导入歌单弹层 -->
+    <view v-if="showLinkSheet" class="sheet-mask" @tap="showLinkSheet = false">
+      <view class="sheet" @tap.stop>
+        <text class="sheet-title">从链接导入歌单</text>
+        <input
+          v-model="linkInput"
+          class="sheet-input"
+          placeholder="粘贴网易云 / QQ音乐 / 酷我歌单链接"
+          confirm-type="done"
+          :disabled="importing"
+          @confirm="submitLinkImport"
+        />
+        <text class="link-hint">纯数字 id 默认按网易云处理，最多导入 {{ MAX_SONGS_PER_PLAYLIST }} 首</text>
+        <view class="sheet-actions">
+          <view class="sheet-btn cancel" @tap="showLinkSheet = false">取消</view>
+          <view class="sheet-btn ok" @tap="submitLinkImport">{{ importing ? '导入中…' : '导入' }}</view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -364,6 +453,20 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
   border: 1rpx solid var(--zy-border);
 
   &:active { opacity: 0.6; }
+}
+
+.pl-toolbar-btns {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.link-hint {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  line-height: 1.5;
 }
 
 .pl-create-text {

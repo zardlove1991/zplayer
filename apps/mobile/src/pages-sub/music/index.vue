@@ -4,7 +4,9 @@ import SongItem from '@/components/music/SongItem.vue'
 import PlaylistCard from '@/components/music/PlaylistCard.vue'
 import ChartCard from '@/components/music/ChartCard.vue'
 import ArtistCard from '@/components/music/ArtistCard.vue'
-import type { MusicPlaylist, MusicArtist } from '@zplayer/shared/music'
+import MvCard from '@/components/music/MvCard.vue'
+import { getMvList, resolveMusicSource } from '@zplayer/shared/music'
+import type { MusicPlaylist, MusicArtist, MusicMvItem } from '@zplayer/shared/music'
 
 definePage({
   layout: 'default',
@@ -17,33 +19,34 @@ definePage({
 const browse = useMusicBrowse()
 const { statusBarHeight } = useStatusBar()
 
-type TabKey = 'recommend' | 'charts' | 'artists'
+type TabKey = 'recommend' | 'charts' | 'artists' | 'mvs'
 const tabs: { key: TabKey, label: string }[] = [
   { key: 'recommend', label: '推荐' },
   { key: 'charts', label: '榜单' },
   { key: 'artists', label: '歌手' },
+  { key: 'mvs', label: 'MV' },
 ]
 // shallowRef：仅作 tab key 标记，无深层响应需求，避免无谓的代理开销
 const activeTab = shallowRef<TabKey>('recommend')
 const swiperCurrent = ref(0)
 
-const tabData = ref<Record<TabKey, TabData | null>>({
+const tabData = ref<Record<Exclude<TabKey, 'mvs'>, TabData | null>>({
   recommend: null,
   charts: null,
   artists: null,
 })
-const tabLoading = ref<Record<TabKey, boolean>>({
+const tabLoading = ref<Record<Exclude<TabKey, 'mvs'>, boolean>>({
   recommend: false,
   charts: false,
   artists: false,
 })
-const tabError = ref<Record<TabKey, boolean>>({
+const tabError = ref<Record<Exclude<TabKey, 'mvs'>, boolean>>({
   recommend: false,
   charts: false,
   artists: false,
 })
 
-async function loadTab(tab: TabKey) {
+async function loadTab(tab: Exclude<TabKey, 'mvs'>) {
   if (tabLoading.value[tab] || tabData.value[tab]) return
   tabLoading.value[tab] = true
   tabError.value[tab] = false
@@ -54,22 +57,66 @@ async function loadTab(tab: TabKey) {
     tabError.value[tab] = true
   }
   finally {
-    tabLoading.value[tab] = false
+    tabLoading.value = { ...tabLoading.value, [tab]: false }
   }
+}
+
+// ── MV tab（netease weapi/mv/all，区域参数实测不生效故只有「全部」；手动加载更多） ──
+const MV_PAGE_SIZE = 30
+const mvs = ref<MusicMvItem[]>([])
+const mvsLoading = ref(false)
+const mvsLoadingMore = ref(false)
+const mvsHasMore = ref(false)
+let mvsLoadedOnce = false
+
+async function loadMvs() {
+  if (mvsLoadedOnce || mvsLoading.value) return
+  mvsLoadedOnce = true
+  mvsLoading.value = true
+  try {
+    const page = await getMvList(resolveMusicSource('getMvList'), 0, MV_PAGE_SIZE)
+    mvs.value = page.mvs
+    mvsHasMore.value = page.hasMore
+  }
+  catch { mvs.value = [] }
+  finally { mvsLoading.value = false }
+}
+
+async function loadMoreMvs() {
+  if (!mvsLoadedOnce || !mvsHasMore.value || mvsLoadingMore.value || mvsLoading.value) return
+  mvsLoadingMore.value = true
+  try {
+    const page = await getMvList(resolveMusicSource('getMvList'), mvs.value.length, MV_PAGE_SIZE)
+    if (!page.mvs.length) mvsHasMore.value = false
+    else {
+      mvs.value.push(...page.mvs)
+      mvsHasMore.value = page.hasMore
+    }
+  }
+  catch { /* 滚动加载失败静默，可继续点击重试 */ }
+  finally { mvsLoadingMore.value = false }
+}
+
+function onMvPlay(mv: MusicMvItem) {
+  uni.navigateTo({
+    url: `/pages-sub/music-mv/index?mvId=${encodeURIComponent(mv.id)}&title=${encodeURIComponent(mv.name)}&artist=${encodeURIComponent(mv.artist)}&cover=${encodeURIComponent(mv.cover)}&source=${encodeURIComponent(resolveMusicSource('getMvList'))}`,
+  })
 }
 
 function onSwiperChange(e: { detail: { current: number } }) {
   const idx = e.detail.current
   swiperCurrent.value = idx
   activeTab.value = tabs[idx].key
-  loadTab(tabs[idx].key)
+  if (tabs[idx].key === 'mvs') loadMvs()
+  else loadTab(tabs[idx].key as Exclude<TabKey, 'mvs'>)
 }
 
 function onTabTap(tab: TabKey, idx: number) {
   if (activeTab.value === tab && swiperCurrent.value === idx) return
   activeTab.value = tab
   swiperCurrent.value = idx
-  loadTab(tab)
+  if (tab === 'mvs') loadMvs()
+  else loadTab(tab as Exclude<TabKey, 'mvs'>)
 }
 
 function goBack() { uni.navigateBack({ delta: 1 }) }
@@ -88,7 +135,7 @@ function onChartTap(bangId: number, name: string) {
 }
 function onArtistTap(a: MusicArtist) {
   uni.navigateTo({
-    url: `/pages-sub/music/artist/index?id=${encodeURIComponent(a.id)}&name=${encodeURIComponent(a.name)}&avatar=${encodeURIComponent(a.avatar)}`,
+    url: `/pages-sub/music/artist/index?id=${encodeURIComponent(a.id)}&source=${encodeURIComponent(a.source)}&name=${encodeURIComponent(a.name)}&avatar=${encodeURIComponent(a.avatar)}`,
   })
 }
 
@@ -172,8 +219,9 @@ function onArtistCategoryTap(cat: ArtistCategory) {
 }
 
 function onTabScrollToLower() {
-  // 只有歌手 tab 才监听滚动到底
+  // 歌手 tab 滚动到底 → 翻页；MV tab 滚动到底 → 续拉
   if (activeTab.value === 'artists') loadMoreArtists()
+  else if (activeTab.value === 'mvs') loadMoreMvs()
 }
 
 onMounted(() => { loadTab('recommend') })
@@ -297,6 +345,20 @@ onMounted(() => { loadTab('recommend') })
               </view>
               <view v-if="artistLoadingMore" class="state-text state-inline">加载中…</view>
               <view v-else-if="!currentArtistState.hasMore" class="state-end">- 没有更多了 -</view>
+            </template>
+          </view>
+
+          <!-- MV tab：2 列宽卡片网格 + 滚动到底续拉 -->
+          <view v-else-if="t.key === 'mvs'" class="tab-content">
+            <view v-if="mvsLoading && !mvs.length" class="state-text">加载中…</view>
+            <view v-else-if="!mvs.length" class="state-text">暂无 MV 数据</view>
+            <template v-else>
+              <view class="mv-grid">
+                <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="onMvPlay" />
+              </view>
+              <view v-if="mvsLoadingMore" class="state-text state-inline">加载中…</view>
+              <view v-else-if="!mvsHasMore" class="state-end">- 没有更多了 -</view>
+              <view v-else class="state-text state-retry" @tap="loadMoreMvs">加载更多</view>
             </template>
           </view>
         </scroll-view>
@@ -446,6 +508,14 @@ onMounted(() => { loadTab('recommend') })
 .artist-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  gap: 24rpx 16rpx;
+  padding: 0 32rpx;
+}
+
+/* MV 网格：2 列宽卡片 */
+.mv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 24rpx 16rpx;
   padding: 0 32rpx;
 }

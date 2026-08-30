@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import SongItem from '@/components/music/SongItem.vue'
-import { useMusicSearchHistoryStore } from '@zplayer/shared/music'
-import type { MusicSong } from '@zplayer/shared/music'
+import MvCard from '@/components/music/MvCard.vue'
+import { useMusicSearchHistoryStore, searchMvs, resolveMusicSource } from '@zplayer/shared/music'
+import type { MusicSong, MusicMvItem } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
@@ -22,6 +23,54 @@ const loading = ref(false)
 const hasMore = ref(false)
 let currentPage = 1
 
+// ── MV 结果视图（netease type=1004；与单曲共用关键词，切换时懒加载） ──
+const resultView = ref<'songs' | 'mvs'>('songs')
+const MV_PAGE_SIZE = 30
+const mvResults = ref<MusicMvItem[]>([])
+const mvLoading = ref(false)
+const mvHasMore = ref(false)
+let mvPage = 1
+
+async function loadMvs(word: string, page: number) {
+  if (page === 1) mvLoading.value = true
+  try {
+    const res = await searchMvs(resolveMusicSource('searchMvs'), word, (page - 1) * MV_PAGE_SIZE, MV_PAGE_SIZE)
+    if (page === 1) mvResults.value = res.mvs
+    else mvResults.value.push(...res.mvs)
+    mvHasMore.value = res.hasMore
+  }
+  catch {
+    if (page === 1) mvResults.value = []
+    else mvHasMore.value = false
+  }
+  finally {
+    mvLoading.value = false
+  }
+}
+
+function switchResultView(view: 'songs' | 'mvs') {
+  if (resultView.value === view) return
+  resultView.value = view
+  // 首次切到 MV 视图且尚无该关键词的结果时拉一次
+  if (view === 'mvs' && keyword.value.trim() && !mvResults.value.length && !mvHasMore.value) {
+    mvPage = 1
+    void loadMvs(keyword.value.trim(), 1)
+  }
+}
+
+function loadMoreMvs() {
+  const word = keyword.value.trim()
+  if (!word || mvLoading.value || !mvHasMore.value) return
+  mvPage++
+  void loadMvs(word, mvPage)
+}
+
+function onMvPlay(mv: MusicMvItem) {
+  uni.navigateTo({
+    url: `/pages-sub/music-mv/index?mvId=${encodeURIComponent(mv.id)}&title=${encodeURIComponent(mv.name)}&artist=${encodeURIComponent(mv.artist)}&cover=${encodeURIComponent(mv.cover)}&source=${encodeURIComponent(resolveMusicSource('searchMvs'))}`,
+  })
+}
+
 /** 兜底热门词：与项目目标用户（华语听众）匹配，命中搜索无结果时引导用户 */
 const HOT_KEYWORDS = [
   '周杰伦', '林俊杰', '陈奕迅', '薛之谦',
@@ -39,6 +88,7 @@ async function doSearch(kw?: string) {
   scheduleDataSync()
   loading.value = true
   currentPage = 1
+  mvPage = 1
   try {
     const res = await loadMore(word, currentPage)
     results.value = res.songs
@@ -47,6 +97,8 @@ async function doSearch(kw?: string) {
   finally {
     loading.value = false
   }
+  // MV 视图下新搜索同步刷新 MV 结果
+  if (resultView.value === 'mvs') void loadMvs(word, 1)
 }
 
 async function loadMoreResults() {
@@ -71,7 +123,10 @@ function onInput(e: { detail: { value: string } }) {
   // 清空关键词：重置为默认态（历史 + 热门）
   if (!keyword.value) {
     results.value = []
+    mvResults.value = []
     loading.value = false
+    mvLoading.value = false
+    resultView.value = 'songs'
   }
 }
 
@@ -133,19 +188,44 @@ function onLongPressHistory(kw: string) {
 
     <!-- 搜索结果 -->
     <scroll-view v-if="keyword" scroll-y class="results-scroll">
+      <!-- 结果类型切换（单曲 / MV） -->
+      <view v-if="!loading && (results.length || mvResults.length)" class="view-toggle">
+        <view class="view-chip" :class="{ active: resultView === 'songs' }" @tap="switchResultView('songs')">
+          <text class="view-chip-text">单曲</text>
+        </view>
+        <view class="view-chip" :class="{ active: resultView === 'mvs' }" @tap="switchResultView('mvs')">
+          <text class="view-chip-text">MV</text>
+        </view>
+      </view>
+
       <view v-if="loading" class="state-text">搜索中…</view>
-      <view v-else-if="!results.length" class="state-text">没有匹配结果</view>
-      <view v-else class="results-list">
-        <SongItem
-          v-for="song in results"
-          :key="`${song.source}-${song.id}`"
-          :song="song"
-          :playlist="results"
-        />
-      </view>
-      <view v-if="hasMore && results.length && !loading" class="load-more" @tap="loadMoreResults">
-        <text class="load-more-text">加载更多</text>
-      </view>
+      <view v-else-if="resultView === 'songs' && !results.length" class="state-text">没有匹配结果</view>
+      <view v-else-if="resultView === 'mvs' && !mvResults.length" class="state-text">没有找到相关 MV</view>
+
+      <!-- 单曲结果 -->
+      <template v-else-if="resultView === 'songs'">
+        <view class="results-list">
+          <SongItem
+            v-for="song in results"
+            :key="`${song.source}-${song.id}`"
+            :song="song"
+            :playlist="results"
+          />
+        </view>
+        <view v-if="hasMore && !loading" class="load-more" @tap="loadMoreResults">
+          <text class="load-more-text">加载更多</text>
+        </view>
+      </template>
+
+      <!-- MV 结果网格 -->
+      <template v-else>
+        <view class="mv-grid">
+          <MvCard v-for="mv in mvResults" :key="mv.id" :mv="mv" @play="onMvPlay" />
+        </view>
+        <view v-if="mvHasMore && !mvLoading" class="load-more" @tap="loadMoreMvs">
+          <text class="load-more-text">加载更多</text>
+        </view>
+      </template>
     </scroll-view>
 
     <!-- 默认态：历史 + 热门 -->
@@ -269,6 +349,42 @@ function onLongPressHistory(kw: string) {
 
 .results-list {
   padding: 8rpx 0 32rpx;
+}
+
+/* 结果类型切换 */
+.view-toggle {
+  display: flex;
+  gap: 16rpx;
+  padding: 16rpx 32rpx 8rpx;
+}
+
+.view-chip {
+  padding: 10rpx 32rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 999rpx;
+
+  &.active {
+    background: var(--zy-accent);
+    border-color: var(--zy-accent);
+  }
+
+  &:active { opacity: 0.7; }
+}
+
+.view-chip-text {
+  font-size: 26rpx;
+  color: var(--zy-text);
+
+  .view-chip.active & { color: #fff; font-weight: 600; }
+}
+
+/* MV 网格：2 列宽卡片 */
+.mv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24rpx 16rpx;
+  padding: 16rpx 32rpx 32rpx;
 }
 
 /* Section：统一水平 padding，让标题/清空/chip 都在同一对齐线上 */

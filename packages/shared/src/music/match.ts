@@ -53,3 +53,35 @@ export function matchSong(candidates: MusicSong[], original: MusicSong, strict =
     return true
   })
 }
+
+export interface ParsedPlaylistLink {
+  source: string
+  id: string
+}
+
+/**
+ * 歌单分享链接解析：从文本里识别音乐源与歌单 id。
+ * 支持：
+ * - 网易云 music.163.com/#/playlist?id=xxx（纯数字默认按网易云）
+ * - QQ 音乐 y.qq.com/n/ryqq/playlist/xxx、portal/playlist.html?id=xxx（id 为数字 dissid）
+ * - 酷我 kuwo.cn/playlist_detail/xxx、?pid=xxx
+ * 供桌面端 MusicMine 与 mobile 端 music-mine 的「从链接导入歌单」共用。
+ */
+export function parsePlaylistLink(input: string): ParsedPlaylistLink | null {
+  const raw = input.trim()
+  if (!raw) return null
+  if (/^\d+$/.test(raw)) return { source: 'netease', id: raw }
+  if (/163\.com/i.test(raw)) {
+    const m = raw.match(/playlist\?id=(\d+)/i) || raw.match(/playlist\/(\d+)/i)
+    if (m) return { source: 'netease', id: m[1] }
+  }
+  if (/qq\.com/i.test(raw)) {
+    const m = raw.match(/playlist\/(\d+)/i) || raw.match(/[?&]id=(\d+)/i)
+    if (m) return { source: 'qq', id: m[1] }
+  }
+  if (/kuwo\.cn/i.test(raw)) {
+    const m = raw.match(/playlist_detail\/(\d+)/i) || raw.match(/[?&]pid=(\d+)/i)
+    if (m) return { source: 'kuwo', id: m[1] }
+  }
+  return null
+}

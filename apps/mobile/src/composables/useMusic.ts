@@ -15,6 +15,40 @@ const sleepRemaining = ref(0)
 /** 倍速状态（ref → 让模板 computed 可追踪） */
 const currentRate = ref(1)
 
+/**
+ * overlay（MV 页等）让位标记：MV 页打开时暂停音乐，关闭/卸载时据此恢复。
+ * 放模块级——MV 页与播放页是不同组件实例，但共享同一个音频引擎状态。
+ * loadAndPlay / stopMusic 作为全新播放意图会重置它。
+ */
+let overlayPaused = false
+
+/**
+ * overlay 打开时让位：暂停音乐。返回音乐此前是否在播（供 overlay 关闭时判断）。
+ * 幂等：已在让位状态（如 MV 页间跳转）返回 true 但不重复暂停。
+ */
+function pauseForOverlay(): boolean {
+  const store = useMusicStore()
+  if (overlayPaused) return true
+  if (!store.playing) return false
+  const audio = innerAudio
+  if (audio && audio.src) audio.pause()
+  store.setPlaying(false)
+  overlayPaused = true
+  return true
+}
+
+/** overlay 关闭时恢复播放（幂等：没有让位中的音乐则不动） */
+function resumeForOverlay(): void {
+  if (!overlayPaused) return
+  overlayPaused = false
+  const store = useMusicStore()
+  const audio = innerAudio
+  if (audio && (audio.src || lastSrc)) {
+    audio.play()
+    store.setPlaying(true)
+  }
+}
+
 function proxyAudioUrl(url: string): string {
   // #ifdef H5
   if (url.startsWith('http://') || url.startsWith('https://')) {
@@ -52,6 +86,9 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
     uni.showToast({ title: '请进入合集详情页选择分P', icon: 'none' })
     return false
   }
+
+  // 全新的播放意图：清除 overlay 让位状态（否则 MV 页返回时会误恢复这首新歌）
+  overlayPaused = false
 
   const store = useMusicStore()
   store.play(song, list) // 切指针 + 重置进度/歌词
@@ -277,6 +314,42 @@ export function useMusic() {
     return loadAndPlay(song, list)
   }
 
+  /**
+   * 手动换源：在目标源搜同名歌并接管当前播放（镜像桌面端 useMusicPlayer.switchToSource）。
+   * 队列一致性：用 match 同位替换 playlist 里的原歌——pickNext/prev 按 id+source
+   * 双字段定位，同位替换后依然成立；currentSong 换成 match，UI 反映实际播放源。
+   * 返回结果供 UI 提示：ok / nomatch / same / fail。
+   */
+  async function switchToSource(targetSource: string): Promise<'ok' | 'nomatch' | 'same' | 'fail'> {
+    const cur = musicStore.currentSong
+    if (!cur || cur.isCollection) return 'fail'
+    if (cur.source === targetSource) return 'same'
+    // 换源 = 用户直接接管播放，清除 overlay 让位状态
+    overlayPaused = false
+    const adapter = getMusicAdapter(targetSource)
+    if (!adapter) return 'fail'
+    try {
+      const songs = await adapter.search(buildSearchKeyword(cur))
+      const match = matchSong(songs, cur, targetSource !== 'bilibili')
+      if (!match) return 'nomatch'
+      const pos = musicStore.currentTime
+      const idx = musicStore.playlist.findIndex(s => s.id === cur.id && s.source === cur.source)
+      if (idx >= 0) musicStore.playlist.splice(idx, 1, match)
+      const ok = await loadAndPlay(match)
+      if (!ok) return 'fail'
+      // 尽量恢复进度：loadAndPlay 完成时音频已起播，H5 走 currentTime、APP 走 stop+startTime+play
+      if (pos > 3) {
+        setTimeout(() => {
+          try { seekTo(pos) } catch {}
+        }, 600)
+      }
+      return 'ok'
+    }
+    catch {
+      return 'fail'
+    }
+  }
+
   /** 循环切换播放模式并 toast 提示当前模式 */
   function cyclePlayMode() {
     const mode = musicStore.cyclePlayMode()
@@ -288,6 +361,7 @@ export function useMusic() {
     destroyAudio()
     innerAudio = null
     lastSrc = ''
+    overlayPaused = false
     musicStore.stop()
   }
 
@@ -442,6 +516,9 @@ export function useMusic() {
     playSong,
     stopMusic,
     togglePlay,
+    pauseForOverlay,
+    resumeForOverlay,
+    switchToSource,
     seekTo,
     search,
     crossSourceSearch,

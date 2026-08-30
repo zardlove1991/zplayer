@@ -203,6 +203,15 @@
           }
         },
         {
+          "path": "music-mv/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
           "path": "music-my-playlist/index",
           "type": "page",
           "layout": "default",

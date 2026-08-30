@@ -20,6 +20,7 @@ type _LocationUrl =
   "/pages-sub/music/index" |
   "/pages-sub/music-collection/index" |
   "/pages-sub/music-mine/index" |
+  "/pages-sub/music-mv/index" |
   "/pages-sub/music-my-playlist/index" |
   "/pages-sub/music-player/index" |
   "/pages-sub/my-video-cache/index" |

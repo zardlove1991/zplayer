@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MusicSong } from '@zplayer/shared/music'
-import { useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS } from '@zplayer/shared/music'
+import { useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, useMusicStore } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 import { downloadSong } from '@/utils/music-download'
 import { useMusicDownloadStore } from '@/stores/music-download'
@@ -30,6 +30,7 @@ const emit = defineEmits<{
 const musicFavStore = useMusicFavoriteStore()
 const playlistStore = useMusicPlaylistStore()
 const musicDownloadStore = useMusicDownloadStore()
+const musicStore = useMusicStore()
 const { playSong } = useMusic()
 
 const showIndex = computed(() => props.index && props.index > 0)
@@ -128,6 +129,34 @@ async function onDownload() {
   }
   await downloadSong(props.song)
 }
+
+/** 看 MV：跳 MV 播放页（MV 页自管音乐暂停/恢复） */
+function onPlayMv() {
+  if (props.song.isCollection || !props.song.mvId) return
+  uni.navigateTo({
+    url: `/pages-sub/music-mv/index?mvId=${encodeURIComponent(props.song.mvId)}&title=${encodeURIComponent(props.song.title)}&artist=${encodeURIComponent(props.song.artist)}&cover=${encodeURIComponent(props.song.cover)}&source=${encodeURIComponent(props.song.source)}`,
+  })
+}
+
+/** 歌手名跳歌手详情页（music/artist 页面已存在；无 artistId 的源不可跳） */
+function onArtistTap() {
+  const s = props.song
+  if (!s.artistId || s.isCollection) return
+  uni.navigateTo({
+    url: `/pages-sub/music/artist/index?id=${encodeURIComponent(s.artistId)}&source=${encodeURIComponent(s.source)}&name=${encodeURIComponent(s.artist)}&avatar=${encodeURIComponent(s.cover)}`,
+  })
+}
+
+/** 下一首播放：插到当前歌之后（无正在播则直接开播） */
+function playNext() {
+  if (props.song.isCollection) return
+  if (!musicStore.currentSong) {
+    void playSong(props.song, props.playlist)
+    return
+  }
+  musicStore.insertAfterCurrent(props.song)
+  uni.showToast({ title: '已在下一首播放', icon: 'none' })
+}
 </script>
 
 <template>
@@ -140,9 +169,19 @@ async function onDownload() {
     </view>
     <view class="song-info">
       <text class="song-title">{{ song.title }}</text>
-      <text class="song-artist">{{ song.artist || '未知歌手' }}</text>
+      <text
+        class="song-artist"
+        :class="{ link: song.artistId && !song.isCollection }"
+        @tap.stop="onArtistTap"
+      >{{ song.artist || '未知歌手' }}</text>
     </view>
     <view class="song-actions" @tap.stop>
+      <view v-if="!song.isCollection" class="song-action-btn" @tap.stop="playNext">
+        <wd-icon name="next" size="18px" color="var(--zy-text-dim)" />
+      </view>
+      <view v-if="song.mvId && !song.isCollection" class="song-action-btn mv-btn" @tap.stop="onPlayMv">
+        <text class="mv-btn-text">MV</text>
+      </view>
       <view v-if="showAddBtn" class="song-action-btn" @tap.stop="showPicker = true">
         <wd-icon name="add" size="18px" color="var(--zy-text-dim)" />
       </view>
@@ -306,9 +345,31 @@ async function onDownload() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+
+  &.link {
+    color: var(--zy-text-secondary);
+
+    &:active { color: var(--zy-accent); }
+  }
 }
 
-.song-actions { flex-shrink: 0; }
+.mv-btn {
+  border: 1rpx solid var(--zy-border);
+  border-radius: 8rpx;
+}
+
+.mv-btn-text {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: var(--zy-accent);
+  font-style: italic;
+}
+
+.song-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
 
 .song-action-btn {
   width: 56rpx;

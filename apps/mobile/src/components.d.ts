@@ -13,6 +13,7 @@ declare module 'vue' {
     MiniPlayer: typeof import('./components/MiniPlayer.vue')['default']
     MusicArtistCard: typeof import('./components/music/ArtistCard.vue')['default']
     MusicChartCard: typeof import('./components/music/ChartCard.vue')['default']
+    MusicMvCard: typeof import('./components/music/MvCard.vue')['default']
     MusicPlaylistCard: typeof import('./components/music/PlaylistCard.vue')['default']
     MusicSongItem: typeof import('./components/music/SongItem.vue')['default']
     VideoMiniPlayerHost: typeof import('./components/VideoMiniPlayerHost.vue')['default']

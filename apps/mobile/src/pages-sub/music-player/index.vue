@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { findActiveLyricIndex, parseLyrics } from '@zplayer/shared/music'
+import { findActiveLyricIndex, parseLyrics, getMusicAdapter, getAllMusicPlatforms } from '@zplayer/shared/music'
 import { formatTime } from '@/utils/format-time'
 import type { PlayMode } from '@zplayer/shared/music'
 
@@ -11,7 +11,7 @@ definePage({
   },
 })
 
-const { musicStore, togglePlay, playSong, seekTo, cyclePlayMode, refreshLyrics, cycleMusicRate, getMusicRate, setSleepTimer, getSleepState } = useMusic()
+const { musicStore, togglePlay, playSong, stopMusic, seekTo, cyclePlayMode, refreshLyrics, cycleMusicRate, getMusicRate, setSleepTimer, getSleepState, switchToSource } = useMusic()
 const { statusBarHeight } = useStatusBar()
 
 // 播放倍速标签
@@ -148,6 +148,73 @@ function playPrev() {
 function goBack() {
   uni.navigateBack({ delta: 1 })
 }
+
+// ── 看 MV / 手动换源 ──
+const hasMv = computed(() => !!musicStore.currentSong?.mvId && !musicStore.currentSong?.isCollection)
+
+function goMv() {
+  const song = musicStore.currentSong
+  if (!song?.mvId) return
+  uni.navigateTo({
+    url: `/pages-sub/music-mv/index?mvId=${encodeURIComponent(song.mvId)}&title=${encodeURIComponent(song.title)}&artist=${encodeURIComponent(song.artist)}&cover=${encodeURIComponent(song.cover)}&source=${encodeURIComponent(song.source)}`,
+  })
+}
+
+const swapping = ref(false)
+
+// ── 播放队列抽屉 ──
+const showQueue = ref(false)
+
+function playFromQueue(idx: number) {
+  const song = musicStore.playlist[idx]
+  if (!song) return
+  showQueue.value = false
+  void playSong(song, musicStore.playlist)
+}
+
+/** 删的是正在播的歌时自动接播原位置的新歌，队列空则停止（与桌面端语义一致） */
+function removeFromQueue(idx: number) {
+  const song = musicStore.playlist[idx]
+  if (!song) return
+  const cur = musicStore.currentSong
+  const isCurrent = !!cur && cur.id === song.id && cur.source === song.source
+  musicStore.removeAt(idx)
+  if (!isCurrent) return
+  const nextSong = musicStore.playlist[Math.min(idx, musicStore.playlist.length - 1)]
+  if (nextSong) void playSong(nextSong, musicStore.playlist)
+  else stopMusic()
+}
+
+function clearQueueAll() {
+  musicStore.clearQueue()
+  uni.showToast({ title: '队列已清空', icon: 'none' })
+}
+
+function onSwapSourceTap() {
+  const cur = musicStore.currentSong
+  if (!cur || swapping.value) return
+  const candidates = getAllMusicPlatforms().filter(p => p.source !== cur.source)
+  const names = candidates.map(p => getMusicAdapter(p.source)?.getDisplayName() || p.source)
+  uni.showActionSheet({
+    itemList: names,
+    success: async (r) => {
+      const target = candidates[r.tapIndex]?.source
+      if (!target) return
+      swapping.value = true
+      try {
+        const res = await switchToSource(target)
+        const name = getMusicAdapter(target)?.getDisplayName() || target
+        if (res === 'ok') uni.showToast({ title: `已切换到${name}`, icon: 'none' })
+        else if (res === 'nomatch') uni.showToast({ title: `${name} 未找到同名歌曲`, icon: 'none' })
+        else if (res === 'same') uni.showToast({ title: '当前就是该源', icon: 'none' })
+        else uni.showToast({ title: '换源失败', icon: 'none' })
+      }
+      finally {
+        swapping.value = false
+      }
+    },
+  })
+}
 </script>
 
 <template>
@@ -271,6 +338,50 @@ function goBack() {
       </view>
       <view class="ctrl-side-btn" @tap="onSleepTap" @longpress="onSleepLongPress">
         <text class="ctrl-side-text" :class="{ active: sleepLabel }">{{ sleepLabel || '定时' }}</text>
+      </view>
+   </view>
+
+   <!-- 次要操作：MV / 换源 / 队列 -->
+   <view class="sub-controls">
+      <view v-if="hasMv" class="sub-btn" @tap="goMv">
+        <text class="sub-btn-text">看MV</text>
+      </view>
+      <view class="sub-btn" :class="{ swapping }" @tap="onSwapSourceTap">
+        <text class="sub-btn-text">换源</text>
+      </view>
+      <view class="sub-btn" @tap="showQueue = true">
+        <text class="sub-btn-text">队列</text>
+      </view>
+   </view>
+
+   <!-- 播放队列抽屉 -->
+   <view v-if="showQueue" class="queue-mask" @tap="showQueue = false">
+      <view class="queue-sheet" @tap.stop>
+        <view class="queue-header">
+          <text class="queue-title">播放队列 · {{ musicStore.playlist.length }} 首</text>
+          <text v-if="musicStore.playlist.length" class="queue-clear" @tap="clearQueueAll">清空</text>
+        </view>
+        <scroll-view scroll-y class="queue-list">
+          <view
+            v-for="(song, idx) in musicStore.playlist"
+            :key="`${song.source}:${song.id}`"
+            class="queue-item"
+            :class="{ active: song.id === musicStore.currentSong?.id && song.source === musicStore.currentSong?.source }"
+            @tap="playFromQueue(idx)"
+          >
+            <text class="queue-idx">{{ idx + 1 }}</text>
+            <view class="queue-meta">
+              <text class="queue-name">{{ song.title }}</text>
+              <text class="queue-artist">{{ song.artist }}</text>
+            </view>
+            <view class="queue-remove" @tap.stop="removeFromQueue(idx)">
+              <wd-icon name="close" size="14px" color="var(--zy-text-dim)" />
+            </view>
+          </view>
+          <view v-if="!musicStore.playlist.length" class="queue-empty">
+            <text class="queue-empty-text">队列为空</text>
+          </view>
+        </scroll-view>
       </view>
    </view>
   </view>
@@ -680,6 +791,141 @@ function goBack() {
     color: var(--zy-accent);
     font-weight: 600;
   }
+}
+
+/* 次要操作行：看MV / 换源 / 队列 */
+.sub-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 60rpx;
+  padding: 4rpx 0 12rpx;
+}
+
+.sub-btn {
+  padding: 8rpx 28rpx;
+  border: 1rpx solid var(--zy-border);
+  border-radius: 999rpx;
+
+  &:active { opacity: 0.6; }
+
+  &.swapping { opacity: 0.5; pointer-events: none; }
+}
+
+.sub-btn-text {
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+}
+
+/* 播放队列抽屉 */
+.queue-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.queue-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 72vh;
+  background: var(--zy-bg-card);
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 24rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
+}
+
+.queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.queue-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+}
+
+.queue-clear {
+  font-size: 26rpx;
+  color: var(--zy-text-secondary);
+  padding: 4rpx 12rpx;
+
+  &:active { opacity: 0.6; }
+}
+
+.queue-list {
+  max-height: 56vh;
+}
+
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 16rpx 8rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:active { background: var(--zy-bg-card-hover); }
+
+  &.active .queue-name { color: var(--zy-accent); }
+}
+
+.queue-idx {
+  width: 48rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.queue-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.queue-name {
+  font-size: 28rpx;
+  color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-artist {
+  font-size: 22rpx;
+  color: var(--zy-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-remove {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  &:active { opacity: 0.6; }
+}
+
+.queue-empty {
+  padding: 48rpx 0;
+  text-align: center;
+}
+
+.queue-empty-text {
+  font-size: 26rpx;
+  color: var(--zy-text-dim);
 }
 
 .play-main {
