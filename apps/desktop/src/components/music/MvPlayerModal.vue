@@ -8,7 +8,11 @@ import { useAudioPlayer } from '@/audio/useAudioPlayer'
 import { showToast } from '@/uni-shim/ui'
 
 const show = defineModel<boolean>('show', { default: false })
-const props = defineProps<{ song: MusicSong }>()
+const props = withDefaults(defineProps<{
+  song: MusicSong
+  /** 宿主切换 song 时不关闭弹窗而是就地加载新 MV（MV 网格类宿主用；默认关闭） */
+  followSong?: boolean
+}>(), { followSong: false })
 
 const player = useMusicPlayer()
 const audioPlayer = useAudioPlayer()
@@ -40,40 +44,58 @@ function releaseVideo() {
   }
 }
 
+async function openFlow() {
+  // 新声音源让位：音乐（含 Media Session 同步）+ TTS + 听书 audiobook
+  wasPlaying.value = player.pauseForOverlay()
+  if (audioPlayer.currentEpisode.value) audioPlayer.stop()
+  retriedOnOpen = false
+  await loadDetail()
+}
+
+function closeFlow() {
+  releaseVideo()
+  if (wasPlaying.value) {
+    wasPlaying.value = false
+    void player.resumeForOverlay()
+  }
+  detail.value = null
+  quality.value = ''
+}
+
+// immediate：宿主可能在挂载瞬间就传 show=true（先设 song 再设 show 的网格卡片），
+// 非 immediate 的 watch 会错过这次打开，导致 loadDetail 不执行、弹窗空白
 watch(show, (v) => {
-  if (v) {
-    // 新声音源让位：音乐（含 Media Session 同步）+ TTS + 听书 audiobook
-    wasPlaying.value = player.pauseForOverlay()
-    if (audioPlayer.currentEpisode.value) audioPlayer.stop()
-    retriedOnOpen = false
-    void loadDetail()
+  void v ? openFlow() : closeFlow()
+}, { immediate: true })
+
+// 宿主切换目标 MV/歌曲：followSong 宿主（MV 网格）就地换载新 MV；
+// 否则关闭（歌曲切换交给播放器接管，避免音频叠播）
+watch(() => `${props.song.source}:${props.song.id}`, () => {
+  if (!show.value) return
+  if (props.followSong) {
+    void openFlow()
   }
   else {
-    releaseVideo()
-    if (wasPlaying.value) {
-      wasPlaying.value = false
-      void player.resumeForOverlay()
-    }
-    detail.value = null
-    quality.value = ''
-  }
-})
-
-// MV 打开期间当前歌被外部切换（全局媒体键 next/prev 不受蒙层阻挡）：
-// 新歌由 playSong 接管播放，overlay 走正常关闭链路释放视频，但不恢复旧歌
-watch(() => `${props.song.source}:${props.song.id}`, () => {
-  if (show.value) {
     wasPlaying.value = false
     show.value = false
   }
 })
 
-onUnmounted(releaseVideo)
+// 宿主带 show=true 卸载（路由离开/条目消失）时走不到 closeFlow，这里兜底
+onUnmounted(() => {
+  releaseVideo()
+  if (wasPlaying.value) {
+    wasPlaying.value = false
+    void player.resumeForOverlay()
+  }
+})
 
 async function loadDetail() {
   const mvId = props.song.mvId
   if (!mvId) return
   loading.value = true
+  // 换载/重取场景：先停掉旧视频再清数据，避免旧视频音轨与新 MV 叠播
+  releaseVideo()
   detail.value = null
   try {
     const adapter = getMusicAdapter(props.song.source)

@@ -7,7 +7,7 @@ import {
 } from '@vicons/ionicons5'
 import {
   useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS, MAX_SONGS_PER_PLAYLIST,
-  getMusicAdapter,
+  getMusicAdapter, parsePlaylistLink,
   type MusicSong, type MusicPlaylistItem,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
@@ -155,41 +155,49 @@ const showLinkImport = ref(false)
 const linkInput = ref('')
 const importing = ref(false)
 
-/** 从网易云歌单链接提取 id：支持 music.163.com/#/playlist?id=xxx、/playlist?id=xxx、纯数字 */
-function parseNeteasePlaylistId(input: string): string | null {
-  const raw = input.trim()
-  if (/^\d+$/.test(raw)) return raw
-  const m = raw.match(/playlist\?id=(\d+)/i)
-  return m ? m[1] : null
-}
-
 /** 返回 false/resolve(false) 阻止 naive dialog 自动关闭 */
 function submitLinkImport(): boolean | Promise<boolean> {
-  const playlistId = parseNeteasePlaylistId(linkInput.value)
-  if (!playlistId) {
-    showToast({ title: '请输入网易云歌单链接或纯数字 id', icon: 'warning' })
+  const parsed = parsePlaylistLink(linkInput.value)
+  if (!parsed) {
+    showToast({ title: '支持网易云 / QQ音乐 / 酷我歌单链接', icon: 'warning' })
     return false
   }
-  const adapter = getMusicAdapter('netease')
-  if (!adapter?.getPlaylistDetail) {
-    showToast({ title: '当前版本不支持歌单导入', icon: 'error' })
+  const adapter = getMusicAdapter(parsed.source)
+  if (!adapter) {
+    showToast({ title: '该音乐源未启用', icon: 'warning' })
     return false
   }
   importing.value = true
   return (async () => {
     try {
-      const detail = await adapter.getPlaylistDetail!(playlistId, MAX_SONGS_PER_PLAYLIST)
-      if (!detail.songs.length) {
+      let name = ''
+      let cover = ''
+      let songs: MusicSong[] = []
+      if (adapter.getPlaylistDetail) {
+        const detail = await adapter.getPlaylistDetail(parsed.id, MAX_SONGS_PER_PLAYLIST)
+        name = detail.name
+        cover = detail.cover || ''
+        songs = detail.songs
+      }
+      else if (adapter.getPlaylistSongs) {
+        songs = await adapter.getPlaylistSongs(parsed.id, MAX_SONGS_PER_PLAYLIST)
+      }
+      else {
+        showToast({ title: '该源暂不支持歌单导入', icon: 'warning' })
+        return false
+      }
+      if (!songs.length) {
         showToast({ title: '歌单为空或拉取失败', icon: 'warning' })
         return false
       }
-      const id = playlistStore.create(detail.name || '导入歌单', detail.songs)
+      const displayName = adapter.getDisplayName()
+      const id = playlistStore.create(name || `${displayName}歌单 ${parsed.id}`, songs)
       if (!id) {
         showToast({ title: `歌单数量已达上限（${MAX_PLAYLISTS}）`, icon: 'warning' })
         return false
       }
-      if (detail.cover) playlistStore.setCover(id, detail.cover)
-      showToast({ title: `已导入「${detail.name}」${detail.songs.length} 首`, icon: 'success' })
+      if (cover) playlistStore.setCover(id, cover)
+      showToast({ title: `已导入「${name || displayName + '歌单'}」${songs.length} 首`, icon: 'success' })
       linkInput.value = ''
       showLinkImport.value = false
       scheduleDataSync()
@@ -425,7 +433,7 @@ function formatUpdated(ts: number): string {
     <n-modal
       v-model:show="showLinkImport"
       preset="dialog"
-      title="从链接导入网易云歌单"
+      title="从链接导入歌单"
       positive-text="导入"
       negative-text="取消"
       :positive-button-props="{ loading: importing }"
@@ -434,12 +442,12 @@ function formatUpdated(ts: number): string {
     >
       <n-input
         v-model:value="linkInput"
-        placeholder="粘贴歌单链接或纯数字 id"
+        placeholder="粘贴网易云 / QQ音乐 / 酷我歌单链接"
         clearable
         autofocus
         @keyup.enter="submitLinkImport"
       />
-      <p class="link-import-hint">支持 music.163.com 歌单分享链接或纯数字 id，最多导入 {{ MAX_SONGS_PER_PLAYLIST }} 首</p>
+      <p class="link-import-hint">支持网易云、QQ音乐（y.qq.com）、酷我（kuwo.cn）歌单链接；纯数字 id 默认按网易云处理，最多导入 {{ MAX_SONGS_PER_PLAYLIST }} 首</p>
     </n-modal>
   </div>
 </template>

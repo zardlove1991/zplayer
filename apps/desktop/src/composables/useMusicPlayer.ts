@@ -135,6 +135,9 @@ function createPlayer() {
       return
     }
 
+    // 全新的播放意图：清除 overlay 让位状态（否则 MV 弹窗关闭时会误恢复这首新歌）
+    overlayPaused.value = false
+
     // 互斥：开始音乐前暂停听书（不停止，切回可继续）
     if (tts.isActive.value) tts.pause()
     musicStore.play(song, list)
@@ -266,6 +269,7 @@ function createPlayer() {
     engine.stop()
     musicStore.setPlaying(false)
     musicStore.currentSong = null
+    overlayPaused.value = false
     updateMediaSession(null, false)
   }
 
@@ -274,10 +278,16 @@ function createPlayer() {
    * Media Session（与 togglePlay 的 pause 分支语义一致，否则系统媒体浮层状态失真，
    * 且 overlay 期间按媒体键 playPause 会让音乐叠在 overlay 之上）。
    * 返回音乐此前是否在播，供 overlay 关闭时决定是否恢复。
+   * overlayPaused 标记让位状态跨 overlay 实例继承（换 MV 卡片是组件重挂载，
+   * 前一个实例的让位状态不能丢，否则关闭新实例时音乐不会被恢复）。
    */
+  const overlayPaused = ref(false)
+
   function pauseForOverlay(): boolean {
     if (tts.isActive.value) tts.pause()
+    if (overlayPaused.value) return true
     if (!engine.isPlaying.value) return false
+    overlayPaused.value = true
     engine.pause()
     musicStore.setPlaying(false)
     if (musicStore.currentSong) updateMediaSession(musicStore.currentSong, false)
@@ -286,10 +296,60 @@ function createPlayer() {
 
   /** 音频 overlay 关闭时恢复播放（TTS 互斥 + Media Session 同步，与 togglePlay 的 play 分支语义一致） */
   async function resumeForOverlay(): Promise<void> {
+    if (!overlayPaused.value) return
+    overlayPaused.value = false
     if (tts.isActive.value) tts.pause()
     const started = await engine.play()
     if (musicStore.currentSong) updateMediaSession(musicStore.currentSong, started)
     if (started) musicStore.setPlaying(true)
+  }
+
+  /**
+   * 手动换源：在目标源搜同名歌并接管当前播放（保留播放进度）。
+   * 队列一致性：用 match 同位替换 playlist 里的原歌——next/prev/removeFromQueue
+   * 按 id+source 双字段定位，同位替换后依然成立。currentSong 也换成 match，
+   * 源标/下载/MV 入口等 UI 反映实际播放源。
+   */
+  async function switchToSource(targetSource: string): Promise<'ok' | 'nomatch' | 'same' | 'fail'> {
+    const cur = musicStore.currentSong
+    if (!cur || cur.isCollection) return 'fail'
+    if (cur.source === targetSource) return 'same'
+    // 换源 = 用户直接接管播放，清除 overlay 让位状态
+    overlayPaused.value = false
+    const adapter = getMusicAdapter(targetSource)
+    if (!adapter) return 'fail'
+    try {
+      const songs = await adapter.search(buildSearchKeyword(cur))
+      const match = matchSong(songs, cur, targetSource !== 'bilibili')
+      if (!match) return 'nomatch'
+      const url = await adapter.getStreamUrl(match.id, musicStore.preferredQuality)
+      if (!url) return 'fail'
+
+      const pos = musicStore.currentTime
+      const idx = musicStore.playlist.findIndex(s => s.id === cur.id && s.source === cur.source)
+      if (idx >= 0) musicStore.playlist.splice(idx, 1, match)
+      musicStore.play(match)
+      musicStore.setStreamUrl(url)
+      await engine.loadAudio(url)
+      const started = await engine.play()
+      if (!started) {
+        musicStore.setPlaying(false)
+        updateMediaSession(match, false)
+        return 'fail'
+      }
+      musicStore.setPlaying(true)
+      if (pos > 3) nextTick(() => engine.seek(pos))
+      updateMediaSession(match, true)
+      historyStore.add(match)
+      scheduleDataSync()
+      fetchLyricsWithFallback(match)
+        .then(lyric => musicStore.setLyric(lyric.rawLrc, lyric.translation))
+        .catch(() => {})
+      return 'ok'
+    }
+    catch {
+      return 'fail'
+    }
   }
 
   function next() {
@@ -393,6 +453,7 @@ function createPlayer() {
     resumeForOverlay,
     playNextInQueue,
     removeFromQueue,
+    switchToSource,
     next,
     prev,
     cyclePlayMode,

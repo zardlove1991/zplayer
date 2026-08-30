@@ -394,7 +394,7 @@ onBeforeUnmount(() => {
       <div ref="mvSentinelRef" class="artist-sentinel" aria-hidden="true"></div>
     </section>
 
-    <MvPlayerModal v-if="currentMvSong" v-model:show="showMv" :song="currentMvSong" />
+    <MvPlayerModal v-if="currentMvSong" v-model:show="showMv" :song="currentMvSong" follow-song />
   </div>
 </template>
 

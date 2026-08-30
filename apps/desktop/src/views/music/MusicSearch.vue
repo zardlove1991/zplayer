@@ -4,13 +4,17 @@ import { NInput, NIcon, NTag, NEmpty, NSkeleton, NInfiniteScroll } from 'naive-u
 import { SearchOutline, CloseOutline } from '@vicons/ionicons5'
 import {
   crossSourceSearchPage, useMusicFavoriteStore, useMusicSearchHistoryStore,
-  getMusicAdapter, type MusicSong,
+  getMusicAdapter, searchMvs, resolveMusicSource,
+  type MusicSong, type MusicMvItem,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useInfiniteScrollGrid } from '@/composables/useInfiniteScrollGrid'
 import { scheduleDataSync } from '@/utils/webdav'
+import { showToast } from '@/uni-shim/ui'
 import PageHeader from '@/components/PageHeader.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
+import MvCard from '@/components/music/MvCard.vue'
+import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 
 defineOptions({ name: 'MusicSearch' })
 
@@ -23,6 +27,10 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null
 // P1-2: 筛选
 const activeSourceFilter = ref<string>('all')
 const hideVip = ref(false)
+
+// 结果视图：单曲（跨源聚合）/ MV（netease type=1004）
+const resultView = ref<'songs' | 'mvs'>('songs')
+const MV_PAGE_SIZE = 30
 
 // 跨源聚合无限滚动（去重由 composable.shouldAppend 兜底，源交叉重复同 key 不会重复添加）
 const {
@@ -69,6 +77,43 @@ const filteredResults = computed(() => {
 })
 const emptyText = computed(() => keyword.value.trim() ? '未找到结果？' : '输入关键词开始搜索')
 
+// MV 结果网格（独立无限滚动实例；懒加载——首次切到 MV 视图或 MV 视图下新搜索才拉）
+const {
+  items: mvResults,
+  loading: mvLoading,
+  hasMore: mvHasMore,
+  scrollAreaRef: mvScrollAreaRef,
+  gridRef: mvGridRef,
+  reload: mvReload,
+  handleLoad: mvHandleLoad,
+} = useInfiniteScrollGrid<MusicMvItem>({
+  fetchPage: async (page: number) => {
+    const kw = keyword.value.trim()
+    if (!kw) return { list: [], hasMore: false }
+    const res = await searchMvs(resolveMusicSource('searchMvs'), kw, (page - 1) * MV_PAGE_SIZE, MV_PAGE_SIZE)
+    return { list: res.mvs, hasMore: res.hasMore }
+  },
+})
+/** MV 网格上次搜索的关键词（切视图时判断是否需要重拉） */
+const lastMvKeyword = ref('')
+
+async function switchResultView(view: 'songs' | 'mvs') {
+  if (resultView.value === view) return
+  resultView.value = view
+  if (view === 'mvs') {
+    const kw = keyword.value.trim()
+    if (kw && kw !== lastMvKeyword.value) {
+      lastMvKeyword.value = kw
+      await mvReload()
+    }
+  }
+}
+
+async function clearSearchHistory() {
+  searchHistory.clear()
+  showToast({ title: '搜索历史已清空', icon: 'info' })
+}
+
 async function doSearch(kwOverride?: string) {
   const kw = (kwOverride ?? keyword.value).trim()
   if (kwOverride) keyword.value = kwOverride
@@ -77,14 +122,23 @@ async function doSearch(kwOverride?: string) {
     results.value = []
     hasMore.value = false
     loading.value = false
+    mvResults.value = []
+    mvHasMore.value = false
+    mvLoading.value = false
+    lastMvKeyword.value = ''
     return
   }
   // 每次新搜索都重置筛选条件
   activeSourceFilter.value = 'all'
   hideVip.value = false
   await reload()
+  // MV 视图下新搜索同步刷新 MV 网格
+  if (resultView.value === 'mvs') {
+    lastMvKeyword.value = kw
+    await mvReload()
+  }
   // P0-1: 记录搜索历史
-  if (results.value.length) searchHistory.add(kw)
+  if (results.value.length || mvResults.value.length) searchHistory.add(kw)
 }
 
 function onInput() {
@@ -108,6 +162,23 @@ function playSong(song: MusicSong) {
 function toggleFavorite(song: MusicSong) {
   favoriteStore.toggle(song)
   scheduleDataSync()
+}
+
+const showMv = ref(false)
+const currentMvSong = ref<MusicSong | null>(null)
+
+function playMv(mv: MusicMvItem) {
+  currentMvSong.value = {
+    id: mv.id,
+    title: mv.name,
+    artist: mv.artist,
+    album: '',
+    cover: mv.cover,
+    duration: mv.duration,
+    source: resolveMusicSource('searchMvs'),
+    mvId: mv.id,
+  }
+  showMv.value = true
 }
 
 // activeSourceFilter / hideVip 变化由 filteredResults computed 响应式处理，不需要 reload
@@ -136,8 +207,11 @@ function toggleFavorite(song: MusicSong) {
     </n-input>
 
     <!-- P0-1: 搜索历史 -->
-    <div v-if="!loading && !results.length && searchHistory.history.length" class="search-history flex-shrink-0">
-      <span class="history-label">搜索历史</span>
+    <div v-if="!loading && !results.length && !mvResults.length && searchHistory.history.length" class="search-history flex-shrink-0">
+      <div class="history-label-row">
+        <span class="history-label">搜索历史</span>
+        <button class="history-clear" @click="clearSearchHistory">清空全部</button>
+      </div>
       <div class="history-tags">
         <n-tag
           v-for="kw in searchHistory.history"
@@ -154,37 +228,67 @@ function toggleFavorite(song: MusicSong) {
       </div>
     </div>
 
-    <!-- P1-2: 筛选 chip -->
-    <div v-if="!loading && results.length" class="filter-bar flex-shrink-0">
+    <!-- 结果类型切换（单曲 / MV） -->
+    <div v-if="!loading && (results.length || mvResults.length)" class="filter-bar flex-shrink-0">
       <div class="source-filters">
-        <button
-          v-for="f in sourceFilters"
-          :key="f.key"
-          class="filter-chip"
-          :class="{ active: activeSourceFilter === f.key }"
-          @click="activeSourceFilter = f.key"
-        >{{ f.label }} <span class="filter-count">{{ f.count }}</span></button>
+        <button class="filter-chip" :class="{ active: resultView === 'songs' }" @click="switchResultView('songs')">
+          单曲 <span class="filter-count">{{ results.length }}</span>
+        </button>
+        <button class="filter-chip" :class="{ active: resultView === 'mvs' }" @click="switchResultView('mvs')">
+          MV <span class="filter-count">{{ mvResults.length }}</span>
+        </button>
       </div>
-      <button class="filter-chip" :class="{ active: hideVip }" @click="hideVip = !hideVip">
-        隐藏 VIP
-      </button>
+      <template v-if="resultView === 'songs'">
+        <div class="source-filters">
+          <button
+            v-for="f in sourceFilters"
+            :key="f.key"
+            class="filter-chip"
+            :class="{ active: activeSourceFilter === f.key }"
+            @click="activeSourceFilter = f.key"
+          >{{ f.label }} <span class="filter-count">{{ f.count }}</span></button>
+        </div>
+        <button class="filter-chip" :class="{ active: hideVip }" @click="hideVip = !hideVip">
+          隐藏 VIP
+        </button>
+      </template>
     </div>
 
-    <!-- 首屏骨架屏 -->
-    <div v-if="loading && !results.length" class="scroll-area">
-      <MusicSongList :songs="[]" :loading="true" :empty-text="emptyText" />
+    <!-- 首屏骨架屏（按当前视图） -->
+    <div v-if="loading && !(resultView === 'songs' ? results.length : mvResults.length)" class="scroll-area">
+      <template v-if="resultView === 'songs'">
+        <MusicSongList :songs="[]" :loading="true" :empty-text="emptyText" />
+      </template>
+      <template v-else>
+        <div class="card-grid card-grid--mv">
+          <div v-for="i in 8" :key="i" class="skeleton-card">
+            <n-skeleton animated height="0" :sharp="false" class="sk-cover sk-cover--wide" />
+            <n-skeleton animated text class="sk-line" />
+            <n-skeleton animated text class="sk-line sk-line--short" />
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- 空结果 -->
-    <n-empty v-else-if="!results.length" :description="emptyText" class="empty-area" />
+    <n-empty
+      v-else-if="resultView === 'songs' && !results.length"
+      :description="emptyText"
+      class="empty-area"
+    />
+    <n-empty
+      v-else-if="resultView === 'mvs' && !mvResults.length"
+      description="未找到相关 MV"
+      class="empty-area"
+    />
 
     <!-- 筛选后为空（结果非空但被过滤掉） -->
-    <div v-else-if="!filteredResults.length" class="scroll-area empty-area">
+    <div v-else-if="resultView === 'songs' && !filteredResults.length" class="scroll-area empty-area">
       <n-empty description="当前筛选条件下没有歌曲" />
     </div>
 
-    <!-- 无限滚动结果列表（n-infinite-scroll 内部自带滚动容器，滚动到底自动加载，与首页一致） -->
-    <n-infinite-scroll v-else ref="scrollAreaRef" class="scroll-area" :distance="300" @load="handleLoad">
+    <!-- 单曲无限滚动结果列表（n-infinite-scroll 内部自带滚动容器，滚动到底自动加载，与首页一致） -->
+    <n-infinite-scroll v-else-if="resultView === 'songs'" ref="scrollAreaRef" class="scroll-area" :distance="300" @load="handleLoad">
       <div ref="songGridRef">
         <MusicSongList
           :songs="filteredResults"
@@ -202,6 +306,24 @@ function toggleFavorite(song: MusicSong) {
         </div>
       </template>
     </n-infinite-scroll>
+
+    <!-- MV 无限滚动网格 -->
+    <n-infinite-scroll v-else ref="mvScrollAreaRef" class="scroll-area" :distance="300" @load="mvHandleLoad">
+      <div ref="mvGridRef">
+        <div class="card-grid card-grid--mv">
+          <MvCard v-for="mv in mvResults" :key="mv.id" :mv="mv" @play="playMv" />
+        </div>
+      </div>
+      <div v-if="!mvHasMore" class="no-more">没有更多了</div>
+
+      <template #loading>
+        <div class="loading-more loading-more--mv">
+          <n-skeleton v-for="i in 4" :key="i" animated height="0" :sharp="false" class="mv-loading-skeleton" />
+        </div>
+      </template>
+    </n-infinite-scroll>
+
+    <MvPlayerModal v-if="currentMvSong" v-model:show="showMv" :song="currentMvSong" follow-song />
   </div>
 </template>
 
@@ -219,7 +341,14 @@ function toggleFavorite(song: MusicSong) {
 
 /* 搜索历史 */
 .search-history { max-width: 640px; margin-bottom: 20px; flex-shrink: 0; }
-.history-label { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; display: block; }
+.history-label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.history-label { font-size: 12px; color: var(--text-muted); display: block; }
+.history-clear {
+  background: none; border: none; cursor: pointer;
+  font-size: 12px; color: var(--text-muted); padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+.history-clear:hover { color: var(--text-primary); background: var(--bg-hover); }
 .history-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .history-tag { cursor: pointer; }
 .history-close { margin-left: 4px; opacity: 0.4; transition: opacity 0.12s; }
@@ -270,4 +399,20 @@ function toggleFavorite(song: MusicSong) {
 .loading-more :deep(.n-skeleton) {
   background: rgba(255, 255, 255, 0.06);
 }
+
+/* MV 网格（与 Music.vue 同款宽卡片网格 + 宽骨架） */
+.card-grid--mv { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.skeleton-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sk-cover { display: block; width: 100%; padding-bottom: 100%; }
+.sk-cover--wide { padding-bottom: 56.25%; }
+.sk-line--short { width: 60%; }
+.mv-loading-skeleton { border-radius: var(--radius-sm); }
 </style>

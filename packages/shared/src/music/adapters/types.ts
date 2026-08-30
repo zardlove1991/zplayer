@@ -117,6 +117,8 @@ export interface IMusicAdapter {
   getMvList?(offset: number, limit?: number): Promise<MusicMvPage>
   /** 歌手 MV 分页列表（歌手详情页 MV 区滚动加载用） */
   getArtistMvs?(artistId: string, offset: number, limit?: number): Promise<MusicMvPage>
+  /** MV 搜索（分页）。当前仅 netease 实现（type=1004） */
+  searchMvs?(keyword: string, offset: number, limit?: number): Promise<MusicMvPage>
 }
 
 /** MV 分页结果 */

@@ -5,9 +5,9 @@ import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
   Heart, HeartOutline, ChevronDownOutline, DownloadOutline, CheckmarkCircle, CloudDownloadOutline,
-  AddCircleOutline, VideocamOutline,
+  AddCircleOutline, VideocamOutline, SwapHorizontalOutline,
 } from '@vicons/ionicons5'
-import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, BUILTIN_MUSIC_SOURCES, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { NSelect } from 'naive-ui'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useFetchImage } from '@/composables/useFetchImage'
@@ -34,6 +34,36 @@ const coverVisible = ref(false)
 const lyricLoading = ref(false)
 const showMv = ref(false)
 const hasMv = computed(() => !!musicStore.currentSong?.mvId && !musicStore.currentSong?.isCollection)
+
+// ── 手动换源 ──
+const swapping = ref(false)
+const swapSourceOptions = computed(() => {
+  const cur = musicStore.currentSong
+  if (!cur) return []
+  return BUILTIN_MUSIC_SOURCES
+    .filter(src => src !== cur.source)
+    .map(src => ({
+      label: getMusicAdapter(src)?.getDisplayName() || src,
+      key: src,
+      disabled: !getMusicAdapter(src),
+    }))
+})
+
+async function handleSwapSource(key: string | number) {
+  if (swapping.value) return
+  swapping.value = true
+  try {
+    const res = await player.switchToSource(String(key))
+    const name = getMusicAdapter(String(key))?.getDisplayName() || String(key)
+    if (res === 'ok') showToast({ title: `已切换到${name}`, icon: 'success' })
+    else if (res === 'nomatch') showToast({ title: `${name} 未找到同名歌曲`, icon: 'warning' })
+    else if (res === 'same') showToast({ title: '当前就是该源', icon: 'info' })
+    else showToast({ title: '换源失败', icon: 'error' })
+  }
+  finally {
+    swapping.value = false
+  }
+}
 
 // ── 计算属性 ──
 const isFav = computed(() => {
@@ -416,6 +446,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               @click="showMv = true"
               title="看 MV"
             ><n-icon size="16"><VideocamOutline /></n-icon></button>
+            <n-dropdown
+              v-if="hasSong && !musicStore.currentSong?.isCollection"
+              trigger="click"
+              :options="swapSourceOptions"
+              @select="handleSwapSource"
+            >
+              <button class="room-download-btn" :class="{ swapping }" title="手动换源">
+                <n-icon size="16"><SwapHorizontalOutline /></n-icon>
+              </button>
+            </n-dropdown>
             <!-- 歌词字号 -->
             <span class="room-font-controls">
               <button class="room-font-btn" @click="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)" title="歌词字号-">A-</button>
@@ -641,6 +681,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   padding: 4px;
   min-width: 28px;
 }
+.room-download-btn.swapping { opacity: 0.5; pointer-events: none; }
+.room-download-btn.swapping svg { animation: swap-spin 0.9s linear infinite; }
+@keyframes swap-spin { to { transform: rotate(360deg); } }
 .room-download-btn:hover { color: rgba(255, 255, 255, 0.9); }
 .room-download-btn.downloading {
   font-size: 11px; font-variant-numeric: tabular-nums; cursor: default;

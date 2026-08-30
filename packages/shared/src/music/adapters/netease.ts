@@ -26,6 +26,7 @@ const ALBUM_DETAIL_API = 'https://music.163.com/weapi/v1/album/detail'
 const MV_DETAIL_API = 'https://music.163.com/weapi/mv/detail'
 const MV_ALL_API = 'https://music.163.com/weapi/mv/all'
 const ARTIST_MVS_API = 'https://music.163.com/weapi/artist/mvs'
+const SEARCH_GET_API = 'https://music.163.com/weapi/search/get'
 
 /**
  * NetEase 歌手分类（weapi/artist/list 的 categoryCode 是「性别 × 地区」子类，不是纯地区）：
@@ -332,6 +333,23 @@ export class NeteaseAdapter implements IMusicAdapter {
     const data = await this.postRequest<any>(ARTIST_MVS_API, body, this.buildHeaders())
     const list = Array.isArray(data?.mvs) ? data.mvs : []
     return { mvs: list.slice(0, limit).map((m: any) => this.parseMvItem(m)), hasMore: !!data?.hasMore }
+  }
+
+  /** MV 搜索（IMusicAdapter.searchMvs 实现，搜索页 MV 视图用）。weapi/search/get type=1004，hasMore 由 mvCount 推导 */
+  async searchMvs(keyword: string, offset: number, limit = 30): Promise<MusicMvPage> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({
+      csrf_token: '',
+      s: keyword,
+      type: 1004,
+      offset,
+      limit,
+      total: true,
+    }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    const data = await this.postRequest<any>(SEARCH_GET_API, body, this.buildHeaders())
+    const mvs = Array.isArray(data?.result?.mvs) ? data.result.mvs : []
+    const total = Number(data?.result?.mvCount || 0)
+    return { mvs: mvs.map((m: any) => this.parseMvItem(m)), hasMore: total > 0 ? offset + mvs.length < total : mvs.length >= limit }
   }
 
   async getHotSongs(limit = 30, playlistId = '3778678'): Promise<MusicSong[]> {
