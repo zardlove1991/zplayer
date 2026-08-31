@@ -46,10 +46,11 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           # 复用 release.yml 的 PAT，跨仓库推送到 zplayer-release 仓库
-          github_token: ${{ secrets.RELEASE_REPO_TOKEN }}
+          personal_token: ${{ secrets.RELEASE_REPO_TOKEN }}
           # 目标仓库（与 release.yml 同一发布仓库，分支不同）
-          repository: zardlove1991/zplayer-release
-          ref: refs/heads/gh-pages
+          external_repository: zardlove1991/zplayer-release
+
+          publish_branch: gh-pages
           publish_dir: ./apps/landing/dist
           keep_files: false
           force_orphan: true
