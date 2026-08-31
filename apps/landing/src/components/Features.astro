@@ -21,7 +21,7 @@ const icons = {
 } satisfies Record<FeatureIcon, typeof IconVideo>;
 
 const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = {
-  video: { bg: 'var(--cyan-glow)', glow: 'var(--accent)', text: 'var(--accent)' },
+  video: { bg: 'var(--cyan-glow)', glow: 'var(--cyan)', text: 'var(--cyan)' },
   music: { bg: 'var(--coral-glow)', glow: 'var(--coral)', text: 'var(--coral)' },
   book: { bg: 'var(--violet-glow)', glow: 'var(--violet)', text: 'var(--violet)' },
   comic: { bg: 'var(--green-glow)', glow: 'var(--green)', text: 'var(--green)' },
@@ -44,13 +44,10 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
         return (
           <article
             class="feature-card fade-up"
-            style={`--card-delay: ${index * 80}ms; --card-glow: ${color.glow}; --card-bg: ${color.bg}`}
+            style={`--card-delay: ${index * 80}ms; --card-color: ${color.glow}; --card-bg: ${color.bg}`}
           >
-            <div class="feature-icon-wrapper">
-              <span class="feature-icon-bg" style={`background: ${color.glow}`}></span>
-              <span class="feature-icon">
-                <Icon size={28} />
-              </span>
+            <div class="feature-icon" style={`background: ${color.bg}; color: ${color.text}`}>
+              <Icon size={26} />
             </div>
             <h3 class="feature-title">{item.title}</h3>
             <p class="feature-desc">{item.desc}</p>
@@ -59,8 +56,6 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
                 <li class="cap-tag">{cap}</li>
               ))}
             </ul>
-            <!-- Hover glow effect -->
-            <div class="feature-glow"></div>
           </article>
         );
       })}
@@ -71,25 +66,13 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
 <style>
   .features-section {
     position: relative;
-  }
-
-  /* Background grid pattern */
-  .features-section::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image:
-      linear-gradient(var(--border) 1px, transparent 1px),
-      linear-gradient(90deg, var(--border) 1px, transparent 1px);
-    background-size: var(--grid-size) var(--grid-size);
-    opacity: 0.3;
-    pointer-events: none;
+    background: var(--surface-elevated);
   }
 
   .features-grid {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 24px;
+    gap: 20px;
     position: relative;
   }
 
@@ -98,14 +81,13 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 320px;
-    padding: 36px;
+    min-height: 300px;
+    padding: 32px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface-glass);
-    backdrop-filter: blur(10px);
-    overflow: hidden;
-    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   /* First two cards span 3 columns each */
@@ -114,70 +96,44 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
     grid-column: span 3;
   }
 
-  .feature-card::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--card-bg, var(--cyan-glow));
-    opacity: 0;
-    transition: opacity var(--transition-base);
-    pointer-events: none;
-  }
-
   .feature-card:hover {
-    transform: translateY(-8px);
-    border-color: var(--card-glow, var(--accent));
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4), 0 0 40px var(--card-glow, var(--accent-glow));
+    transform: translateY(-4px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-lg);
   }
 
-  .feature-card:hover::before {
-    opacity: 0.5;
-  }
-
-  /* Feature icon */
-  .feature-icon-wrapper {
-    position: relative;
-    width: 56px;
-    height: 56px;
-    margin-bottom: 24px;
-  }
-
-  .feature-icon-bg {
-    position: absolute;
-    inset: 0;
-    border-radius: var(--radius-md);
-    filter: blur(20px);
-    opacity: 0.4;
-  }
-
+  /* Feature icon chip */
   .feature-icon {
-    position: relative;
     display: grid;
     place-items: center;
-    width: 100%;
-    height: 100%;
-    color: var(--card-glow, var(--accent));
+    width: 52px;
+    height: 52px;
+    margin-bottom: 22px;
+    border-radius: 14px;
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .feature-card:hover .feature-icon {
+    transform: scale(1.08) translateY(-2px);
   }
 
   .feature-title {
-    position: relative;
     font-family: 'Outfit', sans-serif;
-    font-size: 1.5rem;
+    font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.3;
-    margin: 0 0 12px 0;
+    color: var(--ink);
+    margin: 0 0 10px 0;
   }
 
   .feature-desc {
-    position: relative;
-    font-size: 1rem;
-    line-height: 1.6;
+    font-size: 0.9375rem;
+    line-height: 1.65;
     color: var(--muted);
     margin: 0 0 auto 0;
   }
 
   .feature-caps {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
@@ -186,10 +142,10 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
   }
 
   .cap-tag {
-    padding: 6px 12px;
+    padding: 5px 12px;
     border: 1px solid var(--border);
     border-radius: 100px;
-    background: var(--surface);
+    background: var(--surface-elevated);
     font-family: 'Space Grotesk', sans-serif;
     font-size: 0.75rem;
     font-weight: 500;
@@ -198,29 +154,8 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
   }
 
   .feature-card:hover .cap-tag {
-    border-color: var(--card-glow, var(--accent));
-    color: var(--card-glow, var(--accent));
-  }
-
-  /* Hover glow effect */
-  .feature-glow {
-    position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 200%;
-    height: 200%;
-    background: radial-gradient(
-      circle at center,
-      var(--card-glow, var(--accent)) 0%,
-      transparent 50%
-    );
-    opacity: 0;
-    transition: opacity var(--transition-base);
-    pointer-events: none;
-  }
-
-  .feature-card:hover .feature-glow {
-    opacity: 0.1;
+    border-color: var(--card-color, var(--accent));
+    color: var(--card-color, var(--accent));
   }
 
   /* Animation delay */
@@ -248,7 +183,7 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
 
     .feature-card {
       min-height: auto;
-      padding: 28px;
+      padding: 26px;
     }
   }
 </style>

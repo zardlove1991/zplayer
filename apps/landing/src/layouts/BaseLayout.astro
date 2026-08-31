@@ -33,8 +33,8 @@ const structuredData = {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6f8" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1115" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d9488" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href={`${import.meta.env.BASE_URL}favicon.svg`} />
     <meta property="og:type" content="website" />
@@ -46,13 +46,23 @@ const structuredData = {
     <title>{title}</title>
     <script type="application/ld+json" set:html={JSON.stringify(structuredData)} is:inline></script>
     <script>
-      // Fade-up animation observer
+      // Reveal-on-scroll observer (fade-up + fade-scale)
       const observer = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
             if (entry.isIntersecting) {
-              entry.target.classList.add('is-visible');
-              observer.unobserve(entry.target);
+              const el = entry.target as HTMLElement;
+              el.classList.add('is-visible');
+              // After the entrance transition finishes, drop the stagger delay
+              // so hover transitions on the same element stay instant.
+              el.addEventListener(
+                'transitionend',
+                () => {
+                  el.style.transitionDelay = '0ms';
+                },
+                { once: true },
+              );
+              observer.unobserve(el);
             }
           }
         },
@@ -60,7 +70,9 @@ const structuredData = {
       );
 
       const init = () => {
-        for (const element of Array.from(document.querySelectorAll('.fade-up'))) observer.observe(element);
+        for (const element of Array.from(document.querySelectorAll('.fade-up, .fade-scale'))) {
+          observer.observe(element);
+        }
       };
 
       if (document.readyState === 'loading') {
@@ -72,9 +84,13 @@ const structuredData = {
       // 导航激活状态：滚动时高亮当前区域对应的导航链接
       const navLinks = document.querySelectorAll('nav a');
       const sections = document.querySelectorAll('section[id]');
+      const siteHeader = document.querySelector('.site-header');
 
       const updateActiveNav = () => {
         const scrollY = window.scrollY;
+
+        // 滚动后给导航栏加柔和投影，增强层次感
+        siteHeader?.classList.toggle('is-scrolled', scrollY > 8);
 
         sections.forEach((section) => {
           const sectionTop = (section as HTMLElement).offsetTop;

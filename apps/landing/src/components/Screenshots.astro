@@ -70,7 +70,6 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
                         decoding="async"
                       />
                     </picture>
-                    <div class="frame-overlay"></div>
                   </div>
                   <figcaption class="screenshot-caption">{item.caption}</figcaption>
                 </figure>
@@ -86,12 +85,13 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
 <style>
   .screenshots-section {
     position: relative;
+    background: var(--surface-elevated);
   }
 
   .modules-container {
     display: flex;
     flex-direction: column;
-    gap: 72px;
+    gap: 64px;
     margin-top: 48px;
   }
 
@@ -99,18 +99,29 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
   .module-header {
     display: flex;
     align-items: center;
-    gap: 16px;
-    margin-bottom: 28px;
+    gap: 14px;
+    margin-bottom: 26px;
   }
 
   .module-icon {
-    font-size: 1.5rem;
-    line-height: 1;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .module-icon :global(svg) {
+    width: 20px;
+    height: 20px;
   }
 
   .module-title {
     font-family: 'Outfit', sans-serif;
-    font-size: 1.75rem;
+    font-size: 1.5rem;
     font-weight: 700;
     color: var(--ink);
     margin: 0;
@@ -119,7 +130,15 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
   .module-line {
     flex: 1;
     height: 1px;
-    opacity: 0.3;
+    opacity: 0.25;
+    /* 生长动画：模块进入视口后从左向右展开 */
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.25s;
+  }
+
+  .screenshot-module.is-visible .module-line {
+    transform: scaleX(1);
   }
 
   /* Screenshot grid */
@@ -142,7 +161,20 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
   .screenshot-card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
+    /* 逐张渐入：由所属 .screenshot-module.is-visible 触发，--item-delay 级联 */
+    opacity: 0;
+    transform: translateY(20px);
+    transition:
+      opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1) var(--item-delay, 0ms),
+      transform 0.65s cubic-bezier(0.16, 1, 0.3, 1) var(--item-delay, 0ms);
+  }
+
+  .screenshot-module.is-visible .screenshot-card {
+    opacity: 1;
+    transform: translateY(0);
+    /* 入场结束后清掉级联延迟，后续状态变化即时响应 */
+    transition-delay: 0ms;
   }
 
   .screenshot-frame {
@@ -150,55 +182,34 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
     aspect-ratio: 16 / 10;
     border-radius: var(--radius-md);
     overflow: hidden;
-    background: var(--surface);
+    background: var(--page-deep);
     box-shadow: var(--shadow-md);
-    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .frame-border {
     position: absolute;
     inset: 0;
-    border: 1px solid var(--border);
+    border: 1px solid rgba(15, 23, 42, 0.08);
     border-radius: inherit;
     pointer-events: none;
     z-index: 2;
   }
 
   .screenshot-card:hover .screenshot-frame {
-    transform: translateY(-6px) scale(1.02);
-    box-shadow: var(--shadow-lg), 0 0 40px rgba(66, 220, 219, 0.15);
-  }
-
-  .screenshot-card:hover .frame-border {
-    border-color: var(--accent);
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-lg);
   }
 
   .screenshot-frame img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .screenshot-card:hover .screenshot-frame img {
-    transform: scale(1.05);
-  }
-
-  .frame-overlay {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      180deg,
-      rgba(0, 0, 0, 0) 0%,
-      rgba(0, 0, 0, 0.1) 100%
-    );
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity var(--transition-base);
-  }
-
-  .screenshot-card:hover .frame-overlay {
-    opacity: 1;
+    transform: scale(1.03);
   }
 
   .screenshot-caption {
@@ -223,7 +234,7 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
 
   @media (max-width: 768px) {
     .modules-container {
-      gap: 56px;
+      gap: 48px;
     }
 
     .screenshot-grid {
@@ -239,7 +250,7 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
     }
 
     .module-title {
-      font-size: 1.375rem;
+      font-size: 1.25rem;
     }
 
     .screenshot-frame {

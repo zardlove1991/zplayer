@@ -46,6 +46,11 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     right: 0;
     z-index: 100;
     border-bottom: 1px solid var(--border);
+    transition: box-shadow var(--transition-base);
+  }
+
+  .site-header.is-scrolled {
+    box-shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.14);
   }
 
   .header-bg {
@@ -85,16 +90,16 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     place-items: center;
     width: 36px;
     height: 36px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--accent);
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    box-shadow: var(--shadow-sm);
     transition: all var(--transition-base);
   }
 
   .brand:hover .brand-mark {
-    border-color: var(--accent);
-    box-shadow: 0 0 20px var(--accent-glow);
+    background: var(--accent-dark);
+    box-shadow: var(--shadow-md);
   }
 
   .brand-mark svg {
@@ -167,14 +172,15 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     font-family: 'Space Grotesk', sans-serif;
     font-size: 0.8125rem;
     font-weight: 600;
-    color: var(--muted);
+    color: var(--ink-dim);
     background: var(--surface);
+    box-shadow: var(--shadow-sm);
     transition: all var(--transition-base);
   }
 
   .lang-link:hover {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-dark);
   }
 
   @media (max-width: 768px) {

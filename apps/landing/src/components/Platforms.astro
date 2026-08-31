@@ -11,18 +11,18 @@ const { content } = Astro.props;
 const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: string }> = {
   mobile: {
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>`,
-    color: 'var(--green)',
-    bg: 'var(--green-glow)',
+    color: 'var(--accent-dark)',
+    bg: 'var(--accent-soft)',
   },
   'desktop-windows': {
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/><path d="m6 8 1.5 4M11 8v4M16 8l-1 4"/></svg>`,
-    color: 'var(--accent)',
-    bg: 'var(--cyan-glow)',
+    color: 'var(--accent-dark)',
+    bg: 'var(--accent-soft)',
   },
   'desktop-mac': {
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/><circle cx="12" cy="10" r="2"/></svg>`,
-    color: 'var(--coral)',
-    bg: 'var(--coral-glow)',
+    color: 'var(--accent-dark)',
+    bg: 'var(--accent-soft)',
   },
 };
 ---
@@ -86,61 +86,50 @@ const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: st
   .platforms-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 24px;
+    gap: 20px;
   }
 
   .platform-card {
     position: relative;
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 24px;
-    padding: 32px;
+    gap: 22px;
+    padding: 30px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    background: var(--surface-glass);
-    backdrop-filter: blur(10px);
-    overflow: hidden;
-    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .platform-card::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--platform-bg);
-    opacity: 0;
-    transition: opacity var(--transition-base);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .platform-card:hover {
     transform: translateY(-4px);
-    border-color: var(--platform-color);
-    box-shadow: var(--shadow-lg), 0 0 40px var(--platform-bg);
-  }
-
-  .platform-card:hover::before {
-    opacity: 0.3;
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-lg);
   }
 
   .platform-icon {
-    position: relative;
     display: grid;
     place-items: center;
-    width: 56px;
-    height: 56px;
+    width: 52px;
+    height: 52px;
     color: var(--platform-color);
     background: var(--platform-bg);
-    border-radius: var(--radius-md);
+    border-radius: 14px;
     flex-shrink: 0;
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .platform-card:hover .platform-icon {
+    transform: scale(1.08) translateY(-2px);
   }
 
   .platform-icon :global(svg) {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
   }
 
   .platform-content {
-    position: relative;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -155,13 +144,14 @@ const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: st
 
   .platform-name {
     font-family: 'Outfit', sans-serif;
-    font-size: 1.375rem;
+    font-size: 1.25rem;
     font-weight: 700;
+    color: var(--ink);
     margin: 0;
   }
 
   .platform-status {
-    padding: 5px 10px;
+    padding: 4px 10px;
     border-radius: 100px;
     font-family: 'Space Grotesk', sans-serif;
     font-size: 0.6875rem;
@@ -177,7 +167,7 @@ const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: st
 
   .platform-status[data-status="alpha"] {
     background: var(--cyan-glow);
-    color: var(--accent);
+    color: var(--accent-dark);
   }
 
   .platform-os {
@@ -190,7 +180,7 @@ const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: st
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin: 4px 0;
+    margin: 4px 0 8px;
     list-style: none;
   }
 
@@ -209,7 +199,7 @@ const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: st
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--platform-color);
+    background: var(--accent);
   }
 
   .platform-cta {
@@ -218,21 +208,22 @@ const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: st
     justify-content: center;
     gap: 8px;
     margin-top: auto;
-    height: 44px;
+    height: 42px;
     padding: 0 20px;
-    border: 1px solid var(--platform-color);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     font-family: 'Space Grotesk', sans-serif;
     font-size: 0.875rem;
     font-weight: 600;
-    color: var(--platform-color);
-    background: transparent;
+    color: var(--ink-dim);
+    background: var(--surface);
     transition: all var(--transition-base);
   }
 
   .platform-cta:hover {
-    background: var(--platform-color);
-    color: var(--page);
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-contrast);
   }
 
   .cta-arrow {
@@ -267,7 +258,7 @@ const platformConfig: Record<PlatformKind, { icon: string; color: string; bg: st
     }
 
     .platform-name {
-      font-size: 1.25rem;
+      font-size: 1.125rem;
     }
   }
 </style>

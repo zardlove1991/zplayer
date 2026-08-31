@@ -9,60 +9,58 @@
 @import '@fontsource/space-grotesk/700.css';
 
 :root {
-  color-scheme: dark;
-  /* Dark cinematic color palette */
-  --page-deep: #05080a;
-  --page: #0a0f14;
-  --surface: #111922;
-  --surface-elevated: #1a2530;
-  --surface-glass: rgba(17, 25, 34, 0.8);
-  --ink: #f0f4f8;
-  --ink-dim: #c8d4e0;
-  --muted: #8a9aac;  /* 提升对比度从 #7a8a9a，确保 4.5:1 */
-  --border: #1e2d3a;
-  --border-glow: rgba(66, 220, 219, 0.3);
+  color-scheme: light;
+  /* Light minimal palette */
+  --page-deep: #f1f5f9;
+  --page: #ffffff;
+  --surface: #ffffff;
+  --surface-elevated: #f8fafc;
+  --surface-glass: rgba(255, 255, 255, 0.78);
+  --ink: #0f172a;
+  --ink-dim: #334155;
+  --muted: #64748b;  /* slate-500，白底对比度 ~4.8:1 */
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --border-glow: rgba(13, 148, 136, 0.35);
 
-  /* Accent colors - electric palette */
-  --accent: #42dcdb;
-  --accent-glow: rgba(66, 220, 219, 0.4);
-  --accent-dark: #2db5b4;
-  --accent-contrast: #05080a;
+  /* Accent - restrained teal */
+  --accent: #0d9488;
+  --accent-glow: rgba(13, 148, 136, 0.12);
+  --accent-soft: #f0fdfa;
+  --accent-dark: #0f766e;
+  --accent-contrast: #ffffff;
 
-  /* Module-specific colors */
-  --cyan: #42dcdb;
-  --cyan-glow: rgba(66, 220, 219, 0.15);
-  --coral: #ff6b6b;
-  --coral-glow: rgba(255, 107, 107, 0.15);
-  --violet: #9b8fff;
-  --violet-glow: rgba(155, 143, 255, 0.15);
-  --green: #4ade80;
-  --green-glow: rgba(74, 222, 128, 0.15);
-  --orange: #fb923c;
-  --orange-glow: rgba(251, 146, 60, 0.15);
+  /* Module-specific colors (light-tuned) */
+  --cyan: #0d9488;
+  --cyan-glow: rgba(13, 148, 136, 0.08);
+  --coral: #e11d48;
+  --coral-glow: rgba(225, 29, 72, 0.08);
+  --violet: #7c3aed;
+  --violet-glow: rgba(124, 58, 237, 0.08);
+  --green: #16a34a;
+  --green-glow: rgba(22, 163, 74, 0.08);
+  --orange: #ea580c;
+  --orange-glow: rgba(234, 88, 12, 0.08);
 
-  /* Shadows and effects */
-  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.5);
-  --shadow-accent: 0 0 40px var(--accent-glow);
-  --shadow-coral: 0 0 40px var(--coral-glow);
+  /* Soft light shadows */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 16px 48px rgba(15, 23, 42, 0.1);
+  --shadow-accent: 0 8px 24px rgba(13, 148, 136, 0.25);
+  --shadow-coral: 0 8px 24px rgba(225, 29, 72, 0.15);
 
   /* Spacing & layout */
-  --radius-sm: 4px;
+  --radius-sm: 6px;
   --radius-md: 12px;
   --radius-lg: 20px;
   --radius-xl: 28px;
   --max-width: 1280px;
-  --section-gap: 140px;
+  --section-gap: 120px;
 
   /* Transitions */
   --transition-fast: 150ms ease;
   --transition-base: 250ms ease;
   --transition-slow: 400ms ease;
-
-  /* Grid pattern */
-  --grid-size: 60px;
-  --grid-color: rgba(66, 220, 219, 0.03);
 }
 
 *,
@@ -77,41 +75,9 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Ambient background effects */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background:
-    /* Grid pattern */
-    linear-gradient(var(--grid-color) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-color) 1px, transparent 1px);
-  background-size: var(--grid-size) var(--grid-size);
-  opacity: 0.6;
-  pointer-events: none;
-}
-
-/* Ambient glow spots */
-body::after {
-  content: '';
-  position: fixed;
-  top: -50%;
-  left: -20%;
-  width: 80%;
-  height: 120%;
-  z-index: -1;
-  background: radial-gradient(ellipse at center, var(--accent-glow) 0%, transparent 70%);
-  opacity: 0.15;
-  pointer-events: none;
-}
-
 body {
   min-height: 100vh;
   background: var(--page);
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(66, 220, 219, 0.08) 0%, transparent 50%),
-    radial-gradient(ellipse 60% 40% at 80% 60%, rgba(255, 107, 107, 0.05) 0%, transparent 50%);
   color: var(--ink);
   font-family: 'Space Grotesk', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-size: 1rem;
@@ -147,7 +113,6 @@ button {
   background: none;
 }
 
-/* Focus visible with glow effect */
 :focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--accent);
@@ -176,32 +141,32 @@ button {
   text-align: center;
 }
 
+.section-head.center .section-lead {
+  margin-inline: auto;
+}
+
 .eyebrow {
   display: inline-block;
   padding: 6px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid #ccfbf1;
   border-radius: 100px;
-  color: var(--accent);
+  color: var(--accent-dark);
   font-family: 'Outfit', sans-serif;
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  background: var(--cyan-glow);
-  backdrop-filter: blur(10px);
+  background: var(--accent-soft);
 }
 
 .section-title {
   margin-top: 24px;
   font-family: 'Outfit', sans-serif;
   font-size: 2.75rem;
-  line-height: 1.1;
+  line-height: 1.15;
   font-weight: 700;
   letter-spacing: -0.02em;
-  background: linear-gradient(135deg, var(--ink) 0%, var(--ink-dim) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--ink);
 }
 
 .section-lead {
@@ -212,10 +177,10 @@ button {
   max-width: 600px;
 }
 
-/* Enhanced fade-up animation with stagger */
+/* Fade-up animation */
 .fade-up {
   opacity: 0;
-  transform: translateY(32px);
+  transform: translateY(24px);
   transition:
     opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
@@ -227,10 +192,9 @@ button {
   transform: translateY(0);
 }
 
-/* Fade-in from scale */
 .fade-scale {
   opacity: 0;
-  transform: scale(0.96);
+  transform: scale(0.97);
   transition:
     opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
@@ -241,13 +205,33 @@ button {
   transform: scale(1);
 }
 
-/* Glow pulse animation */
-@keyframes glow-pulse {
-  0%, 100% {
-    box-shadow: 0 0 20px var(--accent-glow);
+/* Unified stagger delay — cleared inline by JS after entrance completes,
+   so hover transitions on the same element stay instant */
+.fade-up,
+.fade-scale {
+  transition-delay: var(--stagger, 0ms);
+}
+
+/* Ambient animations */
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(13, 148, 136, 0.35);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(13, 148, 136, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(13, 148, 136, 0);
+  }
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    box-shadow: 0 0 40px var(--accent-glow), 0 0 60px rgba(66, 220, 219, 0.2);
+    transform: translate3d(0, -14px, 0) scale(1.05);
   }
 }
 
@@ -258,7 +242,6 @@ button {
   }
 }
 
-/* Button loading state */
 .btn-loading {
   opacity: 0.7;
   pointer-events: none;
@@ -283,7 +266,7 @@ button {
   left: 12px;
   z-index: 100;
   padding: 10px 14px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--ink);
   color: var(--page);
   transform: translateY(-180%);
@@ -295,7 +278,7 @@ button {
 
 /* Main content area with fixed header compensation */
 .main-content {
-  padding-top: 72px; /* 补偿固定导航栏高度 */
+  padding-top: 72px;
   min-height: 100vh;
 }
 
@@ -318,19 +301,32 @@ button {
     opacity: 1;
     transform: none;
   }
+
+  /* 组件内由父级 .is-visible 触发的渐入元素，减弱动效时直接可见 */
+  .highlight,
+  .screenshot-card,
+  .module-line {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .eyebrow-dot,
+  .visual-glow {
+    animation: none !important;
+  }
 }
 
 @media (max-width: 1024px) {
   :root {
     --max-width: 960px;
-    --section-gap: 100px;
+    --section-gap: 96px;
   }
 }
 
 @media (max-width: 768px) {
   :root {
-    --section-gap: 80px;
-    --grid-size: 40px;
+    --section-gap: 72px;
   }
 
   .container {
@@ -346,7 +342,7 @@ button {
   }
 
   .main-content {
-    padding-top: 64px; /* 移动端导航栏高度 */
+    padding-top: 64px;
   }
 }
 
