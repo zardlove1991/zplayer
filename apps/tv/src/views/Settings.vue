@@ -323,7 +323,6 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
   max-width: 760px;
   animation: fadeIn 0.25s;
 }
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .panel-title { font-size: 16px; font-weight: 700; margin: 0 0 14px; }
 

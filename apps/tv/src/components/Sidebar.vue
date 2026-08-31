@@ -170,10 +170,11 @@ function goSourceManage() {
   color: var(--text-secondary);
   font-size: 14px;
   font-weight: 500;
-  transition: all 0.15s;
+  transition: background 0.15s, color 0.15s;
   position: relative;
 }
-.nav-item:hover {
+.nav-item:hover,
+.nav-item.tv-focused {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
@@ -214,7 +215,8 @@ function goSourceManage() {
   cursor: pointer;
 }
 .source-card--switch { transition: border-color 0.15s, background 0.15s; }
-.source-card--switch:hover { border-color: var(--accent); background: var(--bg-hover); }
+.source-card--switch:hover,
+.source-card--switch.tv-focused { border-color: var(--accent); background: var(--bg-hover); }
 .source-chevron { color: var(--text-muted); flex-shrink: 0; }
 .source-dot {
   width: 6px; height: 6px;

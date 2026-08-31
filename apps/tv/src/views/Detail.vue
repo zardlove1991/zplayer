@@ -685,7 +685,7 @@ onBeforeUnmount(() => {
   gap: 18px;
 }
 .detail-skeleton :deep(.n-skeleton) {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--skeleton-bg);
 }
 .sk-breadcrumb { display: flex; align-items: center; gap: 10px; }
 .sk-crumb { width: 64px; height: 18px; border-radius: 6px; }
@@ -951,8 +951,6 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
 }
 .tmdb-cast-title { margin: 0 0 12px; font-size: 16px; }
-.tmdb-error { margin-top: 12px; }
-.tmdb-error-text { font-size: 12px; color: #999; }
 .tmdb-cast-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
 .tmdb-cast-item {
   display: flex;

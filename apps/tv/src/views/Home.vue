@@ -367,13 +367,13 @@ function goSources() {
 .skeleton-img {
   display: block;
   width: 100%;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--skeleton-bg);
 }
 .skeleton-text {
   padding: 10px 12px 12px;
 }
 .skeleton-card :deep(.n-skeleton) {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--skeleton-bg);
 }
 .loading-more {
   display: grid;
@@ -383,7 +383,7 @@ function goSources() {
   padding-bottom: 8px;
 }
 .loading-more :deep(.n-skeleton) {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--skeleton-bg);
 }
 
 .error-banner {

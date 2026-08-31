@@ -438,7 +438,7 @@ function playMv(mv: MusicMvItem) {
   display: block;
   width: 100%;
   padding-bottom: 56.25%;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--skeleton-bg);
 }
 .sk-line { margin: 10px 12px; }
 .result-count {

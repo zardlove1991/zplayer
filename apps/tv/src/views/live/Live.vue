@@ -126,6 +126,13 @@ function deleteSource(sourceId: string) {
   iptvStore.removeSource(sourceId)
   channelStore.removeChannelsBySource(sourceId)
   if (wasCurrent) epgStore.clear()
+  // removeSource 会自动切到 sources[0]：新当前源若从未同步过频道，
+  // 自动拉取，否则页面会停在空分组态、必须手动点「刷新」
+  const newCurrentId = iptvStore.currentSourceId
+  if (wasCurrent && newCurrentId && channelCountOf(newCurrentId) === 0) {
+    activeGroup.value = ''
+    syncSource(newCurrentId)
+  }
   if (!currentGroups.value.includes(activeGroup.value)) {
     activeGroup.value = currentGroups.value[0] || ''
   }
@@ -133,11 +140,17 @@ function deleteSource(sourceId: string) {
 
 function addSource() {
   if (!canAddSource.value) return
+  const url = newUrl.value.trim()
+  // 按 URL 查重：同一地址重复添加会产生多个同名源、重复拉取频道列表
+  if (iptvStore.sources.some(src => src.url === url)) {
+    message.warning('该直播源 URL 已存在')
+    return
+  }
   const id = `iptv_${Date.now()}`
   iptvStore.addSource({
     id,
     name: newName.value.trim(),
-    url: newUrl.value.trim(),
+    url,
     type: 'remote',
     enabled: true,
   })

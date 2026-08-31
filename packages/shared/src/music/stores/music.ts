@@ -233,5 +233,20 @@ export const useMusicStore = defineStore('music', () => {
     stop,
   }
 }, {
-  persist: true,
+  persist: {
+    // 只挑低频状态持久化：currentTime/duration/streamUrl/lyric* 属高频瞬态，
+    // 播放中每 100ms 的 updateTime 会触发全量 JSON.stringify 写 localStorage（TV 低配盒子明显卡顿）。
+    // streamUrl 是带签名的临时地址，跨会话无意义；进度恢复走 resumePosition。
+    paths: [
+      'currentSong',
+      'playlist',
+      'playing',
+      'preferredQuality',
+      'resumePosition',
+      'playMode',
+      'volume',
+      'lyricFontSize',
+      'lyricOffset',
+    ],
+  },
 })

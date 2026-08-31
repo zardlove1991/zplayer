@@ -54,6 +54,9 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
+
+  /* === 骨架屏占位底色（深浅色各一套，勿再硬编码 rgba 白） === */
+  --skeleton-bg: rgba(255, 255, 255, 0.06);
 }
 
 /* 浅色模式：html[data-theme="light"] 时覆盖整套变量（沿用 desktop） */
@@ -73,6 +76,7 @@ html[data-theme="light"] {
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.1);
   --shadow-lg: 0 8px 32px rgba(15, 23, 42, 0.14);
+  --skeleton-bg: rgba(15, 23, 42, 0.07);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -106,6 +110,7 @@ h1, h2, h3, h4, h5, h6 {
 #app {
   width: 100%;
   height: 100vh;
+  height: 100dvh; /* 现代 WebView 动态视口高，软键盘/手势条弹出时不变形；不支持时回落上一行 */
   position: relative;
 }
 
@@ -123,20 +128,29 @@ h1, h2, h3, h4, h5, h6 {
 [data-tv-focus] {
   outline: none;
 }
+/* 焦点反馈兜底过渡（组件自身 transition 声明优先；这里只覆盖未声明的元素） */
+[data-tv-focus] {
+  transition: filter 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
 .tv-focused {
-  outline: 3px solid var(--accent) !important;
-  outline-offset: 2px;
-  box-shadow: 0 0 0 6px var(--accent-glow), var(--shadow-lg) !important;
-  border-radius: var(--radius-md);
+  outline: none !important;
+  /* 背景高亮、无描边（Apple TV 风格）：
+     - 不用任何形式的描边/光环，聚焦元素整体提亮 + 轻投影浮起；
+     - brightness 对图片海报、主题色实心按钮、文字按钮一律有效，
+       不会像 background-color 方案那样把实心主题色按钮「调暗」；
+     - 列表行/tab/导航项由组件自身的 .tv-focused 规则提供底色填充
+       （bg-hover 系），与本提亮叠加。 */
+  filter: brightness(1.18);
+  box-shadow: var(--shadow-md) !important;
   z-index: 30;
   cursor: pointer;
-}
-/* Naive UI 组件根元素聚焦时同样生效（v-tv-focus 属性透传到组件根 DOM） */
-.n-button.tv-focused,
-.n-switch.tv-focused {
-  outline-offset: 1px;
 }
 /* 隐藏鼠标光标（真机态遥控器操作；浏览器 dev 按需 F12 注入 cursor 恢复） */
 @media (pointer: coarse) {
   body { cursor: none; }
 }
+
+/* === 公共 keyframes（各页面 scoped 样式直接引用，勿再本地重复定义；
+   注意 pulse/cardIn 各页面语义不同，刻意不合并） === */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

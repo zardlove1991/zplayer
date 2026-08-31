@@ -41,8 +41,15 @@ export function showToast(options: { title: string, icon?: string, duration?: nu
 
 export function showModal(options: { title?: string, content?: string, showCancel?: boolean }): Promise<boolean> {
   emitter.emit('uni-modal', { title: options.title, content: options.content })
-  if (options.content) alert(`${options.title || ''}\n${options.content}`)
-  return Promise.resolve(true)
+  const text = `${options.title || ''}\n${options.content || ''}`.trim()
+  if (!text) return Promise.resolve(true)
+  if (!options.showCancel) {
+    alert(text)
+    return Promise.resolve(true)
+  }
+  // confirm：TV 上遥控器 Enter=确定、Esc/BACK=取消。之前恒 resolve true，
+  // 所有「取消」分支永远走不到（如删除确认会直接删）。
+  return Promise.resolve(window.confirm(text))
 }
 
 export function showActionSheet(_options: { itemList: string[] }): Promise<{ tapIndex: number }> {

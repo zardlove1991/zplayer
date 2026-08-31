@@ -223,7 +223,6 @@ function deleteHistory(item: HistoryItem) {
   background: var(--bg-base);
 }
 .tab-content { margin-top: 4px; animation: fadeIn 0.25s; }
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .clear-btn { color: var(--text-secondary); }
 .tab-empty { padding: 64px 0; }

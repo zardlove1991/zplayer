@@ -166,7 +166,7 @@ function formatDuration(sec?: number): string {
   border-radius: 8px;
   background: var(--bg-elevated);
 }
-.song-skeleton :deep(.n-skeleton) { background: rgba(255, 255, 255, 0.05); }
+.song-skeleton :deep(.n-skeleton) { background: var(--skeleton-bg); }
 
 .song-row {
   display: flex;

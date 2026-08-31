@@ -175,7 +175,14 @@ async function handleLoad() {
 
 function handleSearch() {
   const q = keyword.value.trim()
-  if (q) router.replace({ path: '/search', query: { q } })
+  if (!q) return
+  if (route.query.q === q) {
+    // 相同关键词重复回车：route 不变、watch 不触发，直接重搜
+    doSearch(1)
+  }
+  else {
+    router.replace({ path: '/search', query: { q } })
+  }
 }
 
 function quickSearch(q: string) {
@@ -361,6 +368,7 @@ watch(hotType, () => loadHot(), { immediate: true })
   margin-bottom: 16px;
 }
 .search-bar-inner {
+  position: relative; /* 锚定 .suggestion-dropdown 的 absolute 定位 */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -469,9 +477,9 @@ watch(hotType, () => loadHot(), { immediate: true })
   background: var(--bg-surface);
   border: 1px solid var(--border);
 }
-.skeleton-img { display: block; width: 100%; background: rgba(255, 255, 255, 0.06); }
+.skeleton-img { display: block; width: 100%; background: var(--skeleton-bg); }
 .skeleton-text { padding: 10px 12px 12px; }
-.skeleton-card :deep(.n-skeleton) { background: rgba(255, 255, 255, 0.06); }
+.skeleton-card :deep(.n-skeleton) { background: var(--skeleton-bg); }
 .loading-more {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
@@ -479,7 +487,7 @@ watch(hotType, () => loadHot(), { immediate: true })
   margin-top: 16px;
   padding-bottom: 8px;
 }
-.loading-more :deep(.n-skeleton) { background: rgba(255, 255, 255, 0.06); }
+.loading-more :deep(.n-skeleton) { background: var(--skeleton-bg); }
 
 .mode-toggle {
   display: flex;

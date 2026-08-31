@@ -207,7 +207,11 @@ function onTvKey(e: KeyboardEvent) {
       if (video) { e.preventDefault(); dp?.seek(Math.max(0, video.currentTime - 10)) }
       break
     case 'ArrowRight':
-      if (video) { e.preventDefault(); dp?.seek(Math.min(video.duration || Infinity, video.currentTime + 10)) }
+      // metadata 未加载时 duration 是 NaN/Infinity，个别内核 seek(Infinity) 会抛异常
+      if (video && Number.isFinite(video.duration)) {
+        e.preventDefault()
+        dp?.seek(Math.min(video.duration, video.currentTime + 10))
+      }
       break
     case 'ArrowUp':
       if (video) { e.preventDefault(); setVolume(Math.min(1, video.volume + 0.1)) }
@@ -813,7 +817,6 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
 .loading-text { font-size: 13px; color: rgba(255,255,255,0.6); }
 
 /* 错误覆盖层 */

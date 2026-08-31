@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Hls from 'hls.js'
 import { NIcon, useMessage } from 'naive-ui'
@@ -7,7 +7,6 @@ import { ArrowBack } from '@vicons/ionicons5'
 import type { Channel, ChannelRoute, EpgProgram } from '@zplayer/shared/live'
 import { useChannelStore } from '@zplayer/shared/live'
 import { useEpgStore } from '@zplayer/shared/live'
-import { usePlayerStore } from '@zplayer/shared/video'
 import { proxyUrl } from '@/api/http'
 
 // 从 desktop LivePlayer.vue 移植 TV 版：
@@ -19,7 +18,6 @@ defineOptions({ name: 'LivePlayer' })
 
 const route = useRoute()
 const router = useRouter()
-const playerStore = usePlayerStore()
 const channelStore = useChannelStore()
 const epgStore = useEpgStore()
 const message = useMessage()
@@ -152,7 +150,7 @@ function initPlayer(url: string, retry: number, token: number) {
       loading.value = false
       // WebView 自动播放策略：先静音起播，500ms 后出声（与视频 Player 同款）
       video.muted = true
-      video.playbackRate = playerStore.defaultPlaybackRate
+      video.playbackRate = 1 // 直播流固定 1x：直播不跟点播倍速，否则会疯狂缓冲
       video.play().catch(() => {})
       setTimeout(() => {
         if (token === loadToken.value) video.muted = false
@@ -173,7 +171,7 @@ function initPlayer(url: string, retry: number, token: number) {
     video.onloadedmetadata = () => {
       if (token !== loadToken.value) return
       loading.value = false
-      video.playbackRate = playerStore.defaultPlaybackRate
+      video.playbackRate = 1 // 直播流固定 1x
     }
     video.onerror = () => {
       handlePlaybackFailure('播放出错', token)
@@ -319,15 +317,6 @@ onUnmounted(() => {
   }
   destroyPlayer()
 })
-
-// 播放速率同步
-watch(
-  () => playerStore.defaultPlaybackRate,
-  (rate) => {
-    if (videoEl.value) videoEl.value.playbackRate = rate
-  },
-  { immediate: true },
-)
 </script>
 
 <template>
@@ -499,7 +488,6 @@ watch(
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
 .loading-text { font-size: 13px; color: rgba(255, 255, 255, 0.6); }
 
 .error-mask {

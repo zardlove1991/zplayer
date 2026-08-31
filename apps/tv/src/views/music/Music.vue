@@ -367,10 +367,10 @@ loadTopCharts()
   background: var(--bg-surface);
   border: 1px solid var(--border);
 }
-.sk-cover { display: block; width: 100%; padding-bottom: 100%; background: rgba(255, 255, 255, 0.05); }
+.sk-cover { display: block; width: 100%; padding-bottom: 100%; background: var(--skeleton-bg); }
 .sk-cover--wide { padding-bottom: 56.25%; }
 .sk-line { margin: 10px 12px; }
-.sk-avatar { display: block; width: 100%; padding-bottom: 100%; background: rgba(255, 255, 255, 0.05); }
+.sk-avatar { display: block; width: 100%; padding-bottom: 100%; background: var(--skeleton-bg); }
 
 .music-card {
   display: flex;

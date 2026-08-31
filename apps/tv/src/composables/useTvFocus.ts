@@ -77,7 +77,7 @@ function activeModalScope(): HTMLElement | null {
   return null
 }
 
-function getCandidates(): HTMLElement[] {
+function getCandidates(near?: { x: number, y: number, radiusX: number, radiusY: number }): HTMLElement[] {
   const modal = activeModalScope()
   const root: ParentNode = modal || document
   // 弹窗内：除 v-tv-focus 元素外，把 Naive 内部生成的动作按钮（preset="dialog" 的
@@ -90,6 +90,13 @@ function getCandidates(): HTMLElement[] {
       const rect = el.getBoundingClientRect()
       // 宽高为 0 覆盖 display:none / v-show=false 的祖先
       if (rect.width <= 0 || rect.height <= 0) return false
+      // 邻域剪枝（矩形相交粗判，在昂贵的 getComputedStyle 之前）：
+      // 长列表下把每次按键的候选计算从 O(全部卡片) 降到 O(视口邻域)
+      if (near
+        && (rect.right < near.x - near.radiusX || rect.left > near.x + near.radiusX
+          || rect.bottom < near.y - near.radiusY || rect.top > near.y + near.radiusY)) {
+        return false
+      }
       const style = window.getComputedStyle(el)
       if (style.visibility === 'hidden' || style.pointerEvents === 'none') return false
       return true
@@ -110,11 +117,10 @@ function setFocused(el: HTMLElement | null) {
 
 /** 几何最近邻移动：主轴距离为主，副轴偏移按 2 倍惩罚（抑制斜向跳行）。 */
 function moveFocus(direction: 'up' | 'down' | 'left' | 'right') {
-  const candidates = getCandidates()
-  if (!candidates.length) return
-
+  // 无当前焦点（刚进页面）：取屏幕内最靠左上的候选（全量候选，此路径低频）
   if (!currentFocused || !currentFocused.isConnected) {
-    // 无当前焦点（刚进页面）：取屏幕内最靠左上的候选
+    const candidates = getCandidates()
+    if (!candidates.length) return
     const inViewport = candidates.filter(el => {
       const r = el.getBoundingClientRect()
       return r.top >= 0 && r.top < window.innerHeight
@@ -127,30 +133,38 @@ function moveFocus(direction: 'up' | 'down' | 'left' | 'right') {
   const cx = cur.left + cur.width / 2
   const cy = cur.top + cur.height / 2
 
-  let best: HTMLElement | null = null
-  let bestScore = Infinity
-  for (const el of candidates) {
-    if (el === currentFocused) continue
-    const r = el.getBoundingClientRect()
-    const ex = r.left + r.width / 2
-    const ey = r.top + r.height / 2
-    const dx = ex - cx
-    const dy = ey - cy
-    let primary: number
-    let secondary: number
-    if (direction === 'left') { primary = -dx; secondary = Math.abs(dy) }
-    else if (direction === 'right') { primary = dx; secondary = Math.abs(dy) }
-    else if (direction === 'up') { primary = -dy; secondary = Math.abs(dx) }
-    else { primary = dy; secondary = Math.abs(dx) }
-    // 主轴必须真正朝该方向前进（容差 2px 抵消同行元素微小错位）
-    if (primary <= 2) continue
-    const overlapBonus = secondary < 1 ? -50 : 0 // 正对齐的下一个元素优先
-    const score = primary + secondary * 2 + overlapBonus
-    if (score < bestScore) {
-      bestScore = score
-      best = el
+  const pick = (candidates: HTMLElement[]): HTMLElement | null => {
+    let best: HTMLElement | null = null
+    let bestScore = Infinity
+    for (const el of candidates) {
+      if (el === currentFocused) continue
+      const r = el.getBoundingClientRect()
+      const ex = r.left + r.width / 2
+      const ey = r.top + r.height / 2
+      const dx = ex - cx
+      const dy = ey - cy
+      let primary: number
+      let secondary: number
+      if (direction === 'left') { primary = -dx; secondary = Math.abs(dy) }
+      else if (direction === 'right') { primary = dx; secondary = Math.abs(dy) }
+      else if (direction === 'up') { primary = -dy; secondary = Math.abs(dx) }
+      else { primary = dy; secondary = Math.abs(dx) }
+      // 主轴必须真正朝该方向前进（容差 2px 抵消同行元素微小错位）
+      if (primary <= 2) continue
+      const overlapBonus = secondary < 1 ? -50 : 0 // 正对齐的下一个元素优先
+      const score = primary + secondary * 2 + overlapBonus
+      if (score < bestScore) {
+        bestScore = score
+        best = el
+      }
     }
+    return best
   }
+
+  // 邻域剪枝：最近邻只关心焦点附近元素，半径取 2 倍视口（覆盖滚动衔接处的下一个目标）。
+  // 剪枝后无解时全量重找兜底（极端大间距布局不丢导航）。
+  let best = pick(getCandidates({ x: cx, y: cy, radiusX: window.innerWidth * 2, radiusY: window.innerHeight * 2 }))
+  if (!best) best = pick(getCandidates())
   if (best) setFocused(best)
 }
 
@@ -161,6 +175,9 @@ export function focusFirst(retries = 2) {
   nextTick(() => {
     if (currentFocused?.isConnected && getCandidates().includes(currentFocused)) return
     const tryFocus = (left: number) => {
+      // 播放页等 suspend 态不抢焦点：路由 afterEach 晚于页面 onMounted 的 clearTvFocus，
+      // 不判 suspended 会把焦点环重新挂到播放页按钮上（且方向键推不动）。
+      if (suspended) return
       if (currentFocused?.isConnected) return
       const candidates = getCandidates()
       if (candidates.length) {
