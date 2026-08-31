@@ -4,12 +4,14 @@ import { NEmpty, NSkeleton, NIcon } from 'naive-ui'
 import { PlayOutline, MusicalNotesOutline } from '@vicons/ionicons5'
 import { RouterLink } from 'vue-router'
 import {
-  getHotPlaylists, getHotArtists, getMusicAdapter, getTopLists,
+  getHotPlaylists, getHotArtists, getMusicAdapter, getTopLists, getMvList,
   resolveMusicSource,
-  type MusicPlaylist, type MusicArtist,
+  type MusicPlaylist, type MusicArtist, type MusicMvItem, type MusicSong,
 } from '@zplayer/shared/music'
 import PageHeader from '@/components/PageHeader.vue'
 import TvTabs from '@/components/TvTabs.vue'
+import MvCard from '@/components/music/MvCard.vue'
+import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 import { proxyResourceUrl } from '@/api/http'
 
 // 从 desktop Music.vue 移植 TV 版：3 tab（推荐歌单/热门榜单/热门歌手）。
@@ -24,6 +26,13 @@ const loadingPlaylists = ref(false)
 // 榜单列表
 const topCharts = ref<MusicPlaylist[]>([])
 const loadingCharts = ref(false)
+const MV_PAGE_SIZE = 30
+const mvSource = resolveMusicSource('getMvList')
+const recommendedMvs = ref<MusicMvItem[]>([])
+const loadingMvs = ref(false)
+const mvsHasMore = ref(false)
+const mvsLoadingMore = ref(false)
+let mvsLoaded = false
 // 歌手：二级分类 + 按钮翻页（对齐 desktop：全部不翻页，具体分类按 offset 翻页）
 type ArtistCategory = 'all' | 1001 | 1002 | 1003 | 1004
 interface ArtistState {
@@ -108,16 +117,67 @@ async function loadTopCharts() {
   finally { loadingCharts.value = false }
 }
 
+async function loadMvs() {
+  if (mvsLoaded) return
+  mvsLoaded = true
+  loadingMvs.value = true
+  try {
+    const page = await getMvList(mvSource, 0, MV_PAGE_SIZE)
+    recommendedMvs.value = page.mvs
+    mvsHasMore.value = page.hasMore
+  }
+  catch {
+    recommendedMvs.value = []
+    mvsHasMore.value = false
+    mvsLoaded = false
+  }
+  finally { loadingMvs.value = false }
+}
+
+async function loadMoreMvs() {
+  if (!mvsLoaded || !mvsHasMore.value || mvsLoadingMore.value || loadingMvs.value) return
+  mvsLoadingMore.value = true
+  try {
+    const page = await getMvList(mvSource, recommendedMvs.value.length, MV_PAGE_SIZE)
+    if (page.mvs.length) {
+      recommendedMvs.value.push(...page.mvs)
+      mvsHasMore.value = page.hasMore
+    }
+    else mvsHasMore.value = false
+  }
+  catch { /* 保留现有结果，遥控器可重试 */ }
+  finally { mvsLoadingMore.value = false }
+}
+
+const showMv = ref(false)
+const currentMvSong = ref<MusicSong | null>(null)
+
+function playMv(mv: MusicMvItem) {
+  currentMvSong.value = {
+    id: mv.id,
+    title: mv.name,
+    artist: mv.artist,
+    album: '',
+    cover: mv.cover,
+    duration: mv.duration,
+    source: mvSource,
+    mvId: mv.id,
+  }
+  showMv.value = true
+}
+
 const libraryTabs = computed(() => [
   { key: 'playlists', label: '推荐歌单', count: playlists.value.length },
   { key: 'charts', label: '热门榜单', count: topCharts.value.length },
   { key: 'artists', label: '热门歌手', count: currentArtistState.value.artists.length },
+  { key: 'mvs', label: 'MV', count: recommendedMvs.value.length },
 ])
 
 function handleTabChange(tab: string) {
   if (tab === 'playlists') loadPlaylists()
   else if (tab === 'charts') loadTopCharts()
   else if (tab === 'artists') loadArtistCategory(activeArtistCategory.value)
+  else if (tab === 'mvs') loadMvs()
 }
 
 function sourceName(source: string): string {
@@ -247,6 +307,30 @@ loadTopCharts()
         </button>
       </div>
     </section>
+
+    <!-- MV 库 -->
+    <section v-show="activeTab === 'mvs'" class="tab-pane">
+      <template v-if="loadingMvs && !recommendedMvs.length">
+        <div class="card-grid card-grid--mv">
+          <div v-for="i in 10" :key="i" class="skeleton-card">
+            <n-skeleton animated height="0" :sharp="false" class="sk-cover sk-cover--wide" />
+            <n-skeleton animated text class="sk-line" />
+          </div>
+        </div>
+      </template>
+      <div v-else-if="recommendedMvs.length" class="card-grid card-grid--mv">
+        <MvCard v-for="mv in recommendedMvs" :key="mv.id" :mv="mv" @play="playMv" />
+      </div>
+      <n-empty v-else description="暂无推荐 MV" class="tab-empty" />
+      <div v-if="recommendedMvs.length && mvsHasMore" class="artist-foot">
+        <button class="load-more" v-tv-focus :disabled="mvsLoadingMore" @click="loadMoreMvs">
+          {{ mvsLoadingMore ? '加载中…' : '加载更多' }}
+        </button>
+      </div>
+      <div v-else-if="recommendedMvs.length" class="no-more">没有更多了</div>
+    </section>
+
+    <MvPlayerModal v-if="currentMvSong" v-model:show="showMv" :song="currentMvSong" follow-song />
   </div>
 </template>
 
@@ -274,6 +358,9 @@ loadTopCharts()
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 14px;
 }
+.card-grid--mv {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
 .skeleton-card {
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -281,6 +368,7 @@ loadTopCharts()
   border: 1px solid var(--border);
 }
 .sk-cover { display: block; width: 100%; padding-bottom: 100%; background: rgba(255, 255, 255, 0.05); }
+.sk-cover--wide { padding-bottom: 56.25%; }
 .sk-line { margin: 10px 12px; }
 .sk-avatar { display: block; width: 100%; padding-bottom: 100%; background: rgba(255, 255, 255, 0.05); }
 
@@ -389,4 +477,11 @@ loadTopCharts()
 }
 .load-more:hover, .load-more.tv-focused { border-color: var(--accent); }
 .load-more:disabled { opacity: 0.6; cursor: default; }
+.no-more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
 </style>

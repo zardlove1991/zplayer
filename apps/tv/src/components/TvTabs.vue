@@ -60,14 +60,15 @@ const emit = defineEmits<{ 'update:modelValue': [key: string] }>()
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
-.tv-tabs button:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-}
 .tv-tabs button.active {
   color: var(--text-primary);
   background: var(--bg-elevated);
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+}
+.tv-tabs button:hover,
+.tv-tabs button.tv-focused {
+  color: var(--text-primary);
+  background: var(--bg-hover);
 }
 .tv-tabs button.active .tab-count { color: var(--accent); }
 .tab-count {

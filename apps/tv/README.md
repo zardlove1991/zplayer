@@ -3,7 +3,8 @@
 桌面端视觉的 Android TV 应用：渲染层从 `apps/desktop` 复制裁剪，业务层原样复用
 `@zplayer/shared`，外壳为 Capacitor WebView 壳。当前范围 = 视频（首页/分类/搜索/详情/
 播放/收藏/历史 + 源管理 + 播放/外观设置）、直播（频道/EPG）与音乐（跨源搜索/榜单/
-歌单/歌手/B 站合集）。
+歌单/歌手/B 站合集 + MV 库/MV 搜索/歌手 MV + 播放队列/音质/换源/歌单链接导入与
+音乐偏好设置）。
 
 ## 三层开发/测试流（无电视也能开发）
 
@@ -69,6 +70,8 @@ manifest 已含 LEANBACK_LAUNCHER intent-filter + leanback/touchscreen uses-feat
 - 快捷操作层内含播放/暂停与倍速切换，并可显示当前进度和缓冲状态；播放失败时提供遥控器可聚焦的重试/回详情换线路
 - 播放页携带全量线路表：OSD 可手动切线路；解析/播放失败会自动尝试仍有当前集的其他线路，
   全部失败后才显示错误层
+- 音乐播放页可用侧边面板管理队列、切换音源与默认音质；MV 弹窗打开时自动暂停音乐，
+  关闭后恢复播放
 - 焦点视觉 = `.tv-focused`（style.css 焦点环）；hover 交互均已加 `.tv-focused` 等价态
 - `body { zoom: 1.15 }` 做 10-foot 整体放大（改 style.css 里该值可调；当前 Chromium 实测
   zoom 会同步缩小 vh 解析基准，`#app 100vh` 不溢出——老 WebView 真机验收时留意）

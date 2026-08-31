@@ -12,6 +12,7 @@ import { showToast } from '@/uni-shim/ui'
 let instance: ReturnType<typeof createPlayer> | null = null
 
 const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian', 'bilibili']
+let playbackRequestSeq = 0
 
 async function tryCrossSource(song: MusicSong, quality: import('@zplayer/shared/music').MusicQuality): Promise<{ song: MusicSong, url: string } | null> {
   if (song.isCollection) return null
@@ -81,11 +82,16 @@ function createPlayer() {
     musicStore.setPlaying(false)
   }
 
+  // MV 等视频弹窗打开时记录音乐是否让位，关闭后只恢复真正被暂停的音乐。
+  const overlayPaused = ref(false)
+
   async function playSong(song: MusicSong, list?: MusicSong[]) {
+    const requestId = ++playbackRequestSeq
     if (song.isCollection) {
       showToast({ title: '请进入合集详情页选择分P', icon: 'warning' })
       return
     }
+    overlayPaused.value = false
     musicStore.play(song, list)
 
     // 1. 原源取播放地址（按用户偏好音质）
@@ -96,14 +102,18 @@ function createPlayer() {
     if (adapter) {
       try {
         const url = await adapter.getStreamUrl(song.id, quality)
+        if (requestId !== playbackRequestSeq) return
         if (url) streamUrl = url
       }
-      catch {}
+      catch {
+        if (requestId !== playbackRequestSeq) return
+      }
     }
 
     // 2. 原源失败 → 跨源换源兜底（竞速）
     if (!streamUrl) {
       const fallback = await tryCrossSource(song, quality)
+      if (requestId !== playbackRequestSeq) return
       if (fallback) {
         streamUrl = fallback.url
         lyricSong = fallback.song
@@ -114,6 +124,7 @@ function createPlayer() {
 
     // 3. 仍无地址 → 放弃
     if (!streamUrl) {
+      if (requestId !== playbackRequestSeq) return
       musicStore.setPlaying(false)
       showToast({ title: '无法获取播放地址', icon: 'error' })
       return
@@ -123,7 +134,9 @@ function createPlayer() {
     try {
       musicStore.setStreamUrl(streamUrl)
       await engine.loadAudio(streamUrl)
+      if (requestId !== playbackRequestSeq) return
       const started = await engine.play()
+      if (requestId !== playbackRequestSeq) return
       if (!started) {
         musicStore.setStreamUrl('')
         musicStore.setPlaying(false)
@@ -139,13 +152,18 @@ function createPlayer() {
       historyStore.add(song)
     }
     catch (e: any) {
+      if (requestId !== playbackRequestSeq) return
       showToast({ title: `播放失败: ${e.message || '未知错误'}`, icon: 'error' })
       musicStore.setPlaying(false)
     }
 
     // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
     fetchLyricsWithFallback(lyricSong)
-      .then(lyric => musicStore.setLyric(lyric.rawLrc, lyric.translation))
+      .then(lyric => {
+        if (requestId === playbackRequestSeq) {
+          musicStore.setLyric(lyric.rawLrc, lyric.translation)
+        }
+      })
       .catch(() => {})
   }
 
@@ -173,9 +191,75 @@ function createPlayer() {
   }
 
   function stopMusic() {
+    playbackRequestSeq++
     engine.stop()
     musicStore.setPlaying(false)
     musicStore.currentSong = null
+    overlayPaused.value = false
+  }
+
+  function pauseForOverlay(): boolean {
+    if (overlayPaused.value) return true
+    if (!engine.isPlaying.value) return false
+    overlayPaused.value = true
+    engine.pause()
+    musicStore.setPlaying(false)
+    return true
+  }
+
+  async function resumeForOverlay(): Promise<void> {
+    if (!overlayPaused.value) return
+    overlayPaused.value = false
+    const started = await engine.play()
+    musicStore.setPlaying(started)
+  }
+
+  async function switchToSource(targetSource: string): Promise<'ok' | 'nomatch' | 'same' | 'fail'> {
+    const cur = musicStore.currentSong
+    if (!cur || cur.isCollection) return 'fail'
+    if (cur.source === targetSource) return 'same'
+    const requestId = ++playbackRequestSeq
+    overlayPaused.value = false
+
+    const adapter = getMusicAdapter(targetSource)
+    if (!adapter) return 'fail'
+    try {
+      const songs = await adapter.search(buildSearchKeyword(cur))
+      if (requestId !== playbackRequestSeq) return 'fail'
+      const match = matchSong(songs, cur, targetSource !== 'bilibili')
+      if (!match) return 'nomatch'
+      const url = await adapter.getStreamUrl(match.id, musicStore.preferredQuality)
+      if (requestId !== playbackRequestSeq) return 'fail'
+      if (!url) return 'fail'
+
+      const pos = musicStore.currentTime
+      const idx = musicStore.playlist.findIndex(s => s.id === cur.id && s.source === cur.source)
+      if (idx >= 0) musicStore.playlist.splice(idx, 1, match)
+      musicStore.play(match)
+      musicStore.setStreamUrl(url)
+      await engine.loadAudio(url)
+      if (requestId !== playbackRequestSeq) return 'fail'
+      const started = await engine.play()
+      if (requestId !== playbackRequestSeq) return 'fail'
+      if (!started) {
+        musicStore.setPlaying(false)
+        return 'fail'
+      }
+      musicStore.setPlaying(true)
+      if (pos > 3) nextTick(() => engine.seek(pos))
+      historyStore.add(match)
+      fetchLyricsWithFallback(match)
+        .then(lyric => {
+          if (requestId === playbackRequestSeq) {
+            musicStore.setLyric(lyric.rawLrc, lyric.translation)
+          }
+        })
+        .catch(() => {})
+      return 'ok'
+    }
+    catch {
+      return 'fail'
+    }
   }
 
   function next() {
@@ -211,6 +295,28 @@ function createPlayer() {
     musicStore.playMode = modes[(idx + 1) % modes.length]
   }
 
+  async function playNextInQueue(song: MusicSong) {
+    if (!musicStore.currentSong) {
+      await playSong(song)
+      return
+    }
+    musicStore.insertAfterCurrent(song)
+    showToast({ title: '已在下一首播放', icon: 'success' })
+  }
+
+  function removeFromQueue(index: number) {
+    const song = musicStore.playlist[index]
+    if (!song) return
+    const cur = musicStore.currentSong
+    const isCurrent = !!cur && cur.id === song.id && cur.source === song.source
+    musicStore.removeAt(index)
+    if (!isCurrent) return
+
+    const nextSong = musicStore.playlist[Math.min(index, musicStore.playlist.length - 1)]
+    if (nextSong) void playSong(nextSong, musicStore.playlist)
+    else stopMusic()
+  }
+
   function handleEnded() {
     const { playMode, currentSong } = musicStore
     if (playMode === 'repeat-one' && currentSong) {
@@ -241,6 +347,11 @@ function createPlayer() {
     togglePlay,
     seekTo,
     stopMusic,
+    pauseForOverlay,
+    resumeForOverlay,
+    switchToSource,
+    playNextInQueue,
+    removeFromQueue,
     next,
     prev,
     cyclePlayMode,

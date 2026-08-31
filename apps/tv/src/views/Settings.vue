@@ -1,18 +1,27 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { NButton, NSwitch } from 'naive-ui'
+import { NButton, NModal, NSwitch } from 'naive-ui'
 import { useSettingStore, themeColorOptions, themeModeOptions } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
+import {
+  PLAY_MODE_LABEL,
+  PLAY_MODE_ORDER,
+  QUALITY_LABEL,
+  useMusicFavoriteStore,
+  useMusicHistoryStore,
+  useMusicSearchHistoryStore,
+  useMusicStore,
+} from '@zplayer/shared/music'
+import type { MusicQuality } from '@zplayer/shared/music'
 import { useRoute } from 'vue-router'
 import { useThemeColor } from '../composables/useThemeColor'
 import PageHeader from '../components/PageHeader.vue'
 import TvTabs from '../components/TvTabs.vue'
 import SourcesView from './Sources.vue'
 
-// TV 精简版设置页（desktop Settings.vue 1224 行的裁剪）：
-// 只保留 源管理 / 播放设置 / 外观主题 三个 section。
-// 砍掉：快捷键、壁纸、WebDAV 同步、配置二维码、TMDB、数据管理、音乐、小说、缓存、AI、关于。
+// TV 精简版设置页（desktop Settings.vue 的裁剪）。
+// 音乐设置保留播放偏好与数据清理；桌面专属同步、快捷键、壁纸等能力不进 TV。
 defineOptions({ name: 'Settings' })
 
 useThemeColor()
@@ -20,8 +29,12 @@ useThemeColor()
 const route = useRoute()
 const settingStore = useSettingStore()
 const playerStore = usePlayerStore()
+const musicStore = useMusicStore()
+const musicFavoriteStore = useMusicFavoriteStore()
+const musicHistoryStore = useMusicHistoryStore()
+const musicSearchHistoryStore = useMusicSearchHistoryStore()
 
-const SECTIONS = ['sources', 'playback', 'appearance'] as const
+const SECTIONS = ['sources', 'playback', 'music', 'appearance'] as const
 type Section = (typeof SECTIONS)[number]
 
 function resolveSection(value: unknown): Section {
@@ -36,8 +49,40 @@ watch(() => route.query.section, s => {
 const sectionTabs = computed(() => [
   { key: 'sources', label: '源管理' },
   { key: 'playback', label: '播放设置' },
+  { key: 'music', label: '音乐' },
   { key: 'appearance', label: '外观' },
 ])
+
+const qualityOptions: MusicQuality[] = ['low', 'standard', 'high', 'super']
+const volumeOptions = [0, 0.25, 0.5, 0.75, 1]
+function adjustVolume(delta: number) {
+  musicStore.volume = Math.min(1, Math.max(0, Math.round((musicStore.volume + delta) * 100) / 100))
+}
+
+const showClearMusicModal = ref(false)
+const clearMusicTarget = ref<'favorites' | 'history' | 'search'>('favorites')
+const clearMusicTitle = computed(() => ({
+  favorites: '清空音乐收藏',
+  history: '清空播放历史',
+  search: '清空搜索历史',
+}[clearMusicTarget.value]))
+const clearMusicText = computed(() => ({
+  favorites: `确定清空 ${musicFavoriteStore.favorites.length} 首收藏？`,
+  history: `确定清空 ${musicHistoryStore.history.length} 条播放历史？`,
+  search: `确定清空 ${musicSearchHistoryStore.history.length} 条搜索历史？`,
+}[clearMusicTarget.value]))
+
+function openClearMusicModal(target: 'favorites' | 'history' | 'search') {
+  clearMusicTarget.value = target
+  showClearMusicModal.value = true
+}
+
+function confirmClearMusic() {
+  if (clearMusicTarget.value === 'favorites') musicFavoriteStore.clear()
+  else if (clearMusicTarget.value === 'history') musicHistoryStore.clear()
+  else musicSearchHistoryStore.clear()
+  showClearMusicModal.value = false
+}
 
 const themeOptions = computed(() => themeColorOptions)
 const current = computed(() => settingStore.themeColorValue)
@@ -49,11 +94,99 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
 
 <template>
   <div class="settings-page">
-    <PageHeader kicker="系统" title="设置" description="源管理 · 播放 · 外观">
+    <PageHeader kicker="系统" title="设置" description="源管理 · 播放 · 音乐 · 外观">
     </PageHeader>
 
     <div class="page-toolbar">
       <TvTabs :tabs="sectionTabs" v-model="activeSection" />
+    </div>
+
+    <!-- ============ 音乐设置 ============ -->
+    <div v-if="activeSection === 'music'" class="settings-panel">
+      <h2 class="panel-title font-display">音乐</h2>
+
+      <section class="setting-section">
+        <h3 class="section-title">默认音质</h3>
+        <div class="rate-row">
+          <n-button
+            v-for="quality in qualityOptions"
+            :key="quality"
+            size="small"
+            v-tv-focus
+            :type="musicStore.preferredQuality === quality ? 'primary' : 'default'"
+            @click="musicStore.setPreferredQuality(quality)"
+          >{{ QUALITY_LABEL[quality] }}</n-button>
+        </div>
+        <div class="set-hint">新播放的歌曲会按该音质取流；已播放队列不会自动重取。</div>
+      </section>
+
+      <section class="setting-section">
+        <h3 class="section-title">播放模式</h3>
+        <div class="rate-row">
+          <n-button
+            v-for="mode in PLAY_MODE_ORDER"
+            :key="mode"
+            size="small"
+            v-tv-focus
+            :type="musicStore.playMode === mode ? 'primary' : 'default'"
+            @click="musicStore.setPlayMode(mode)"
+          >{{ PLAY_MODE_LABEL[mode] }}</n-button>
+        </div>
+      </section>
+
+      <section class="setting-section">
+        <h3 class="section-title">默认音量</h3>
+        <div class="rate-row">
+          <n-button size="small" v-tv-focus @click="adjustVolume(-0.1)">-10%</n-button>
+          <n-button
+            v-for="volume in volumeOptions"
+            :key="volume"
+            size="small"
+            v-tv-focus
+            :type="Math.abs(musicStore.volume - volume) < 0.01 ? 'primary' : 'default'"
+            @click="musicStore.volume = volume"
+          >{{ Math.round(volume * 100) }}%</n-button>
+          <n-button size="small" v-tv-focus @click="adjustVolume(0.1)">+10%</n-button>
+        </div>
+        <div class="set-hint">当前 {{ Math.round(musicStore.volume * 100) }}%，下次启动继续使用。</div>
+      </section>
+
+      <section class="setting-section">
+        <h3 class="section-title">数据管理</h3>
+        <div class="set-row">
+          <span class="set-text">收藏歌曲（{{ musicFavoriteStore.favorites.length }} 首）</span>
+          <n-button
+            size="small"
+            type="error"
+            ghost
+            v-tv-focus
+            :disabled="!musicFavoriteStore.favorites.length"
+            @click="openClearMusicModal('favorites')"
+          >清空</n-button>
+        </div>
+        <div class="set-row">
+          <span class="set-text">播放历史（{{ musicHistoryStore.history.length }} 首）</span>
+          <n-button
+            size="small"
+            type="error"
+            ghost
+            v-tv-focus
+            :disabled="!musicHistoryStore.history.length"
+            @click="openClearMusicModal('history')"
+          >清空</n-button>
+        </div>
+        <div class="set-row">
+          <span class="set-text">搜索历史（{{ musicSearchHistoryStore.history.length }} 条）</span>
+          <n-button
+            size="small"
+            type="error"
+            ghost
+            v-tv-focus
+            :disabled="!musicSearchHistoryStore.history.length"
+            @click="openClearMusicModal('search')"
+          >清空</n-button>
+        </div>
+      </section>
     </div>
 
     <!-- ============ 源管理 ============ -->
@@ -160,6 +293,18 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
         <div class="set-hint">「跟随系统」将根据设备的深浅色自动切换</div>
       </section>
     </div>
+
+    <n-modal
+      v-model:show="showClearMusicModal"
+      preset="dialog"
+      :title="clearMusicTitle"
+      positive-text="清空"
+      negative-text="取消"
+      @positive-click="confirmClearMusic"
+      @negative-click="showClearMusicModal = false"
+    >
+      <p class="clear-confirm">{{ clearMusicText }}</p>
+    </n-modal>
   </div>
 </template>
 
@@ -221,5 +366,10 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
 .swatch.active {
   border-color: var(--text-primary);
   box-shadow: 0 0 0 3px var(--bg-surface), 0 0 12px var(--accent-glow);
+}
+.clear-confirm {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 </style>

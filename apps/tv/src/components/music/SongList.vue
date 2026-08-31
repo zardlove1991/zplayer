@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NEmpty, NSkeleton, NIcon } from 'naive-ui'
-import { Heart, HeartOutline, PlayOutline } from '@vicons/ionicons5'
+import { ChevronDownOutline, ChevronUpOutline, Heart, HeartOutline, PlayOutline, TrashOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
 import { useMusicStore, useMusicFavoriteStore } from '@zplayer/shared/music'
 import { proxyResourceUrl } from '@/api/http'
@@ -13,16 +13,30 @@ const props = withDefaults(defineProps<{
   emptyText?: string
   showCover?: boolean
   showIndex?: boolean
+  showFavorite?: boolean
+  queueActions?: boolean
+  removable?: boolean
+  removeLabel?: string
+  movable?: boolean
 }>(), {
   loading: false,
   emptyText: '暂无歌曲',
   showCover: true,
   showIndex: true,
+  showFavorite: true,
+  queueActions: false,
+  removable: false,
+  removeLabel: '移除',
+  movable: false,
 })
 
 const emit = defineEmits<{
   play: [song: MusicSong]
   openCollection: [song: MusicSong]
+  playNext: [song: MusicSong]
+  remove: [song: MusicSong, index: number]
+  moveUp: [song: MusicSong, index: number]
+  moveDown: [song: MusicSong, index: number]
 }>()
 
 const musicStore = useMusicStore()
@@ -82,9 +96,56 @@ function formatDuration(sec?: number): string {
         </span>
         <span class="col-album">{{ s.album || '—' }}</span>
         <span class="col-duration">{{ formatDuration(s.duration) }}</span>
-        <button class="fav-btn" v-tv-focus :class="{ fav: isFavorite(s) }" @click.stop="toggleFavorite(s)">
+        <div class="row-actions">
+          <button
+            v-if="queueActions"
+            class="icon-btn"
+            v-tv-focus
+            title="下一首播放"
+            @click.stop="emit('playNext', s)"
+          >
+            <n-icon :size="16"><PlayOutline /></n-icon>
+          </button>
+          <button
+            v-if="movable"
+            class="icon-btn"
+            v-tv-focus
+            title="上移"
+            :disabled="i === 0"
+            @click.stop="emit('moveUp', s, i)"
+          >
+            <n-icon :size="16"><ChevronUpOutline /></n-icon>
+          </button>
+          <button
+            v-if="movable"
+            class="icon-btn"
+            v-tv-focus
+            title="下移"
+            :disabled="i === songs.length - 1"
+            @click.stop="emit('moveDown', s, i)"
+          >
+            <n-icon :size="16"><ChevronDownOutline /></n-icon>
+          </button>
+          <button
+            v-if="showFavorite"
+            class="icon-btn fav-btn"
+            v-tv-focus
+            :class="{ fav: isFavorite(s) }"
+            title="收藏"
+            @click.stop="toggleFavorite(s)"
+          >
           <n-icon :size="16"><Heart v-if="isFavorite(s)" /><HeartOutline v-else /></n-icon>
-        </button>
+          </button>
+          <button
+            v-if="removable"
+            class="icon-btn remove-btn"
+            v-tv-focus
+            :title="removeLabel"
+            @click.stop="emit('remove', s, i)"
+          >
+            <n-icon :size="16"><TrashOutline /></n-icon>
+          </button>
+        </div>
       </div>
     </div>
     <n-empty v-else :description="emptyText" class="song-empty" />
@@ -195,7 +256,14 @@ function formatDuration(sec?: number): string {
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
-.fav-btn {
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.icon-btn {
   width: 32px;
   height: 32px;
   border: none;
@@ -209,10 +277,16 @@ function formatDuration(sec?: number): string {
   flex-shrink: 0;
   transition: all 0.12s;
 }
-.fav-btn:hover, .fav-btn.tv-focused { color: var(--danger); background: var(--bg-hover); }
+.icon-btn:hover, .icon-btn.tv-focused { color: var(--accent); background: var(--bg-hover); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.icon-btn:disabled:hover, .icon-btn:disabled.tv-focused { color: var(--text-muted); background: transparent; }
 .fav-btn.fav { color: var(--danger); }
+.fav-btn:hover, .fav-btn.tv-focused,
+.fav-btn.fav:hover, .fav-btn.fav.tv-focused { color: var(--danger); }
+.remove-btn:hover, .remove-btn.tv-focused { color: var(--danger); }
 
 @media (max-width: 1100px) {
   .col-album { display: none; }
+  .row-actions { gap: 0; }
 }
 </style>

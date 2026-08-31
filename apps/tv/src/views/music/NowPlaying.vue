@@ -4,16 +4,24 @@ import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import {
   Play, Pause, PlaySkipBackOutline, PlaySkipForwardOutline,
-  Heart, HeartOutline, ListOutline, ArrowBack,
+  Heart, HeartOutline, ListOutline, ArrowBack, PlayOutline,
+  CloseOutline, SwapHorizontalOutline,
 } from '@vicons/ionicons5'
-import { parseLyrics, findActiveLyricIndex, useMusicPlaylistStore } from '@zplayer/shared/music'
-import type { MusicSong, PlayMode } from '@zplayer/shared/music'
+import {
+  BUILTIN_MUSIC_SOURCES,
+  QUALITY_LABEL,
+  findActiveLyricIndex,
+  getMusicAdapter,
+  parseLyrics,
+  useMusicPlaylistStore,
+} from '@zplayer/shared/music'
+import type { MusicQuality, MusicSong, PlayMode } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { suspendTvNavigation, resumeTvNavigation, clearTvFocus, focusFirst } from '@/composables/useTvFocus'
 import { showToast } from '@/uni-shim/ui'
 import { proxyResourceUrl } from '@/api/http'
 
-// TV 全屏大播放页（替代 desktop 的 Teleport 弹层 MusicPlayer）：
+// TV 全屏大播放页（替代 desktop 的 Teleport 弹层 MusicPlayer）。
 // - 进页接管方向键：Enter 播放/暂停、←→ seek ±10s、↑↓ 音量、菜单键呼出播放队列
 // - 队列面板打开时恢复焦点导航（方向键在队列歌曲间移动），关闭再接管
 // - 歌词自动滚动居中（不参与焦点）；砍：音质切换/倍速/睡眠/桌面歌词/字号偏移
@@ -63,17 +71,30 @@ watch(activeLyricIndex, (idx) => {
   box.scrollTo({ top: Math.max(0, nextScrollTop), behavior: 'smooth' })
 })
 
-// === 播放队列 ===
-const showQueue = ref(false)
-function toggleQueue() {
-  showQueue.value = !showQueue.value
-  if (showQueue.value) {
-    resumeTvNavigation()
-    nextTick(() => focusFirst(0))
-  }
-  else {
-    suspendTvNavigation()
-  }
+// === 侧边操作面板：队列 / 音质 / 换源 ===
+type SidePanel = 'queue' | 'quality' | 'source'
+const activePanel = ref<SidePanel | null>(null)
+const panelTitle = computed(() => ({
+  queue: `播放队列（${musicStore.playlist.length}）`,
+  quality: '播放音质',
+  source: '切换音源',
+}[activePanel.value || 'queue']))
+
+function openPanel(panel: SidePanel) {
+  activePanel.value = panel
+  resumeTvNavigation()
+  nextTick(() => focusFirst(0))
+}
+
+function closePanel() {
+  activePanel.value = null
+  clearTvFocus()
+  suspendTvNavigation()
+}
+
+function togglePanel(panel: SidePanel) {
+  if (activePanel.value === panel) closePanel()
+  else openPanel(panel)
 }
 
 function queueSongKey(s: MusicSong): string {
@@ -93,9 +114,48 @@ function addToMyPlaylist() {
   showToast({ title: result === 'ok' ? `已加入「${pl.name}」` : result === 'exists' ? '已在歌单中' : '歌单已满' })
 }
 
+const qualityOptions: MusicQuality[] = ['low', 'standard', 'high', 'super']
+const sourceOptions = BUILTIN_MUSIC_SOURCES.map(source => ({
+  source,
+  label: getMusicAdapter(source)?.getDisplayName() || source,
+}))
+const switchingSource = ref(false)
+
+async function switchSource(targetSource: string) {
+  if (!song.value || switchingSource.value) return
+  if (song.value.source === targetSource) {
+    showToast({ title: '当前已是该音源', icon: 'info' })
+    return
+  }
+  switchingSource.value = true
+  try {
+    const result = await player.switchToSource(targetSource)
+    if (result === 'ok') {
+      closePanel()
+      showToast({ title: '换源成功', icon: 'success' })
+    }
+    else {
+      const text = result === 'nomatch' ? '该源没有匹配歌曲' : result === 'same' ? '当前已是该音源' : '换源失败'
+      showToast({ title: text, icon: 'warning' })
+    }
+  }
+  finally {
+    switchingSource.value = false
+  }
+}
+
+function playNextInQueue(item: MusicSong) {
+  void player.playNextInQueue(item)
+}
+
+function removeFromQueue(index: number) {
+  player.removeFromQueue(index)
+  nextTick(() => focusFirst(0))
+}
+
 // === TV 按键接管 ===
 function onTvKey(e: KeyboardEvent) {
-  if (showQueue.value) return // 队列打开时焦点导航接管
+  if (activePanel.value) return // 面板打开时焦点导航接管
   switch (e.key) {
     case 'Enter':
       e.preventDefault()
@@ -121,7 +181,7 @@ function onTvKey(e: KeyboardEvent) {
     case 'm':
     case 'M':
       e.preventDefault()
-      toggleQueue()
+      togglePanel('queue')
       break
   }
 }
@@ -197,6 +257,12 @@ onUnmounted(() => {
       <button class="np-btn np-mode" v-tv-focus title="播放模式" @click="player.cyclePlayMode()">
         {{ PLAY_MODE_LABEL[musicStore.playMode] }}
       </button>
+      <button class="np-btn np-mode" v-tv-focus title="播放音质" @click="togglePanel('quality')">
+        {{ QUALITY_LABEL[musicStore.preferredQuality] }}
+      </button>
+      <button class="np-btn" v-tv-focus title="切换音源" @click="togglePanel('source')">
+        <n-icon :size="20"><SwapHorizontalOutline /></n-icon>
+      </button>
       <button class="np-btn" v-tv-focus title="上一首" @click="player.prev()">
         <n-icon :size="24"><PlaySkipBackOutline /></n-icon>
       </button>
@@ -206,22 +272,22 @@ onUnmounted(() => {
       <button class="np-btn" v-tv-focus title="下一首" @click="player.next()">
         <n-icon :size="24"><PlaySkipForwardOutline /></n-icon>
       </button>
-      <button class="np-btn" v-tv-focus title="播放队列" @click="toggleQueue()">
+      <button class="np-btn" v-tv-focus title="播放队列" @click="togglePanel('queue')">
         <span class="queue-count">{{ musicStore.playlist.length }}</span>
         <n-icon :size="20"><ListOutline /></n-icon>
       </button>
     </div>
 
-    <!-- 播放队列面板 -->
-    <div v-if="showQueue" class="np-queue">
+    <!-- 队列 / 音质 / 换源面板 -->
+    <div v-if="activePanel" class="np-queue">
       <div class="queue-head">
-        <span class="queue-title">播放队列（{{ musicStore.playlist.length }}）</span>
-        <button class="queue-close" v-tv-focus @click="toggleQueue()">收起</button>
+        <span class="queue-title">{{ panelTitle }}</span>
+        <button class="queue-close" v-tv-focus @click="closePanel()">收起</button>
       </div>
-      <div class="queue-list">
+      <div v-if="activePanel === 'queue'" class="queue-list">
         <div
           v-for="(s, i) in musicStore.playlist"
-          :key="queueSongKey(s)"
+          :key="`${queueSongKey(s)}:${i}`"
           class="queue-item"
           v-tv-focus
           :class="{ active: queueSongKey(s) === currentQueueKey }"
@@ -230,7 +296,44 @@ onUnmounted(() => {
           <span class="qi-index">{{ queueSongKey(s) === currentQueueKey ? '▶' : i + 1 }}</span>
           <span class="qi-title">{{ s.title }}</span>
           <span class="qi-artist">{{ s.artist }}</span>
+          <div class="qi-actions">
+            <button class="qi-btn" v-tv-focus title="下一首播放" @click.stop="playNextInQueue(s)">
+              <n-icon :size="15"><PlayOutline /></n-icon>
+            </button>
+            <button class="qi-btn qi-btn--remove" v-tv-focus title="从队列移除" @click.stop="removeFromQueue(i)">
+              <n-icon :size="15"><CloseOutline /></n-icon>
+            </button>
+          </div>
         </div>
+      </div>
+
+      <div v-else-if="activePanel === 'quality'" class="option-list">
+        <button
+          v-for="q in qualityOptions"
+          :key="q"
+          class="option-item"
+          v-tv-focus
+          :class="{ active: musicStore.preferredQuality === q }"
+          @click="musicStore.setPreferredQuality(q)"
+        >
+          <span>{{ QUALITY_LABEL[q] }}</span>
+          <span v-if="musicStore.preferredQuality === q" class="option-state">当前</span>
+        </button>
+      </div>
+
+      <div v-else class="option-list">
+        <button
+          v-for="opt in sourceOptions"
+          :key="opt.source"
+          class="option-item"
+          v-tv-focus
+          :class="{ active: song?.source === opt.source }"
+          :disabled="switchingSource && song?.source !== opt.source"
+          @click="switchSource(opt.source)"
+        >
+          <span>{{ opt.label }}</span>
+          <span v-if="song?.source === opt.source" class="option-state">当前</span>
+        </button>
       </div>
     </div>
   </div>
@@ -463,4 +566,53 @@ onUnmounted(() => {
 }
 .queue-item.active .qi-title { color: var(--accent); font-weight: 600; }
 .qi-artist { font-size: 11px; color: var(--text-muted); flex-shrink: 0; max-width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.qi-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.qi-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.qi-btn:hover, .qi-btn.tv-focused { color: var(--accent); background: var(--bg-elevated); }
+.qi-btn--remove:hover, .qi-btn--remove.tv-focused { color: var(--danger); }
+.option-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+.option-item {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.option-item:hover, .option-item.tv-focused { background: var(--bg-hover); color: var(--text-primary); }
+.option-item.active { color: var(--accent); font-weight: 700; }
+.option-item:disabled { opacity: 0.45; cursor: default; }
+.option-item:disabled:hover, .option-item:disabled.tv-focused { background: transparent; }
+.option-state {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--accent);
+}
 </style>
