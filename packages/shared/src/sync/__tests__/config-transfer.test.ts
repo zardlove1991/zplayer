@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   encodeConfigTransfer,
   decodeConfigTransfer,
+  encodeConfigTransferWithPin,
+  decodeConfigTransferWithPin,
   isConfigTransferQR,
   isEncryptedConfigTransfer,
 } from '../config-transfer'
@@ -77,5 +79,56 @@ describe('config transfer QR', () => {
     expect(isConfigTransferQR('')).toBe(false)
     expect(isEncryptedConfigTransfer('zpcfg1:{}')).toBe(false)
     expect(isEncryptedConfigTransfer('zpcfg2:{}')).toBe(true)
+  })
+})
+
+describe('config transfer TV pairing (PIN key)', () => {
+  const pairPayload = {
+    v: 1 as const,
+    webdav: fullPayload.webdav,
+    aggregatePlugin: fullPayload.aggregatePlugin,
+  }
+
+  it('encode 输出 zpcfg3 且不含明文凭证；正确 PIN 可解回', async () => {
+    const raw = await encodeConfigTransferWithPin(pairPayload, '123456')
+    expect(raw.startsWith('zpcfg3:')).toBe(true)
+    expect(raw).not.toContain('jianguoyun')
+    expect(await decodeConfigTransferWithPin(raw, '123456')).toEqual(pairPayload)
+  })
+
+  it('错误 PIN 解密失败（报 PIN/篡改统一错误）', async () => {
+    const raw = await encodeConfigTransferWithPin(pairPayload, '123456')
+    await expect(decodeConfigTransferWithPin(raw, '654321')).rejects.toThrow('PIN 不正确或配置已被篡改')
+  })
+
+  it('密文被篡改时拒绝解密', async () => {
+    const raw = await encodeConfigTransferWithPin(pairPayload, '123456')
+    const tampered = raw.slice(0, -2) + (raw.endsWith('AA') ? 'BB' : 'AA')
+    await expect(decodeConfigTransferWithPin(tampered, '123456')).rejects.toThrow('PIN 不正确或配置已被篡改')
+  })
+
+  it('拒绝降级：zpcfg1/zpcfg2/非前缀内容不能从配对通道导入', async () => {
+    const plain = 'zpcfg1:' + JSON.stringify(pairPayload)
+    await expect(decodeConfigTransferWithPin(plain, '123456')).rejects.toThrow('配置格式无效')
+    await expect(decodeConfigTransferWithPin('https://evil.example/x', '123456')).rejects.toThrow('配置格式无效')
+    await expect(decodeConfigTransferWithPin('', '123456')).rejects.toThrow('配置格式无效')
+  })
+
+  it('PIN 格式非法直接拒绝（编码与解码两侧）', async () => {
+    await expect(encodeConfigTransferWithPin(pairPayload, '12345')).rejects.toThrow('PIN 格式无效')
+    const raw = await encodeConfigTransferWithPin(pairPayload, '123456')
+    await expect(decodeConfigTransferWithPin(raw, 'abcdef')).rejects.toThrow('配置格式无效')
+  })
+
+  it('decodeConfigTransfer 对 zpcfg3 给出明确指引（不落入「不是配置二维码」）', async () => {
+    const raw = await encodeConfigTransferWithPin(pairPayload, '123456')
+    await expect(decodeConfigTransfer(raw)).rejects.toThrow('需要配对 PIN')
+  })
+
+  it('配对通道使用 300k PBKDF2 迭代（密文声明 iter，解密端自适应）', async () => {
+    const raw = await encodeConfigTransferWithPin(pairPayload, '123456')
+    const envelope = JSON.parse(raw.slice('zpcfg3:'.length)) as { iter: number }
+    expect(envelope.iter).toBe(300_000)
+    expect(await decodeConfigTransferWithPin(raw, '123456')).toEqual(pairPayload)
   })
 })

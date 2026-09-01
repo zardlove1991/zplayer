@@ -14,5 +14,6 @@ uni_modules/
 *.m3u
 .claude/
 .codex/
+.workbuddy/
 .playwright-mcp
 .mimosa

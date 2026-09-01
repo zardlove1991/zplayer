@@ -1,7 +1,7 @@
 {
   "name": "zplayer-desktop",
   "private": true,
-  "version": "1.1.5",
+  "version": "1.1.6",
   "type": "module",
   "description": "zplayer 桌面端 (Electron + Vue 3 + Vite + Tailwind v4 + Naive UI)",
   "main": "dist-electron/main.js",

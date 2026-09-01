@@ -10,6 +10,9 @@
         android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- 配对扫描期间持 WifiLock（WIFI_MODE_FULL_HIGH_PERF），防止 WiFi 休眠丢广播包 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- banner 暂借用 launcher 图标：Android TV Launcher 要求 xhdpi 320x180 png，
          上 Google Play 前需替换 android/app/src/main/res/mipmap-xhdpi/banner.png 并改指 @mipmap/banner -->

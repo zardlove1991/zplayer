@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 必须在 super.onCreate 创建 Capacitor Bridge 前注册自定义原生插件。
+        registerPlugin(TvPairingPlugin.class);
         super.onCreate(savedInstanceState);
         if (bridge != null && bridge.getWebView() != null) {
             // 音乐自动连播（onended → 下一首链式 play()）会被 WebView 手势策略拦截，TV 场景放开

@@ -12,6 +12,7 @@ import { pipeline } from 'stream/promises'
 import { Readable, Transform } from 'stream'
 import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } from './watch-room-server.js'
 import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts } from './tvbox-server.js'
+import { getTvPairingServerInfo, startTvPairingServer, stopTvPairingServer } from './tv-pairing-server.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { synthesizeEdgeTts } from './tts-service.js'
 import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
@@ -1605,6 +1606,28 @@ ipcMain.handle('tvbox:stop-server', async () => {
 
 ipcMain.handle('tvbox:server-status', () => ({ ok: true, info: getTvboxServerInfo() }))
 
+// ========== TV 局域网一键配对 ==========
+function sendTvPairingEvent(payload) {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('tv-pairing:event', payload)
+  }
+}
+
+ipcMain.handle('tv-pairing:start', async (_event, options) => {
+  try {
+    return await startTvPairingServer(options || {}, sendTvPairingEvent)
+  }
+  catch (err) {
+    return {
+      running: false,
+      error: err && err.message ? err.message : String(err),
+    }
+  }
+})
+
+ipcMain.handle('tv-pairing:stop', async () => stopTvPairingServer())
+ipcMain.handle('tv-pairing:status', () => getTvPairingServerInfo())
+
 // ========== 系统深链协议 (zplayer://) ==========
 // 注册 zplayer:// 协议，让浏览器/外部程序直接唤起 ZPlayer。
 // 支持的 URL 格式:
@@ -1754,6 +1777,7 @@ app.on('before-quit', () => {
   isQuitting = true
   stopWatchRoomServer()
   stopTvboxServer()
+  stopTvPairingServer()
 })
 
 app.on('activate', () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
@@ -7,13 +7,15 @@ import ToastHost from './components/ToastHost.vue'
 import SearchInput from './components/SearchInput.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
 import { useMusicPlayer } from './composables/useMusicPlayer'
+import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from './utils/aggregate-plugin'
 import { useThemeColor } from './composables/useThemeColor'
 import { useThemeMode } from './composables/useThemeMode'
 import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
+import { isWebDAVConfigured } from '@zplayer/shared/core'
 
 // 从 desktop App.vue 裁剪：砍掉 WindowControls/TopBarWeather/FooterPlayer/MusicPlayer/
-// MiniVideoPlayer/壁纸层/宠物/全局快捷键/自动更新/WebDAV 同步/聚合插件/健康检测 —— 均为
-// Electron 或非 MVP 能力。保留：侧边栏 + 顶栏搜索 + 路由 + 主题 + ToastHost。
+// MiniVideoPlayer/壁纸层/宠物/全局快捷键/自动更新/健康检测。保留 WebDAV 聚合插件链路，
+// 配置由「设置 → 初始配对」从 desktop 导入。
 useThemeColor()
 const route = useRoute()
 // 音乐播放器单例在 App 层初始化（FooterPlayer 据此常驻；无歌时迷你条自身隐藏）
@@ -22,6 +24,16 @@ const musicBarVisible = computed(() => !!musicPlayer.musicStore.currentSong && r
 
 const { isDark, currentTheme } = useThemeMode()
 const settingStore = useSettingStore()
+
+const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
+  load: loadAggregatePluginFromWebDAV,
+  onError: error => console.warn('[aggregate-plugin] refresh failed:', error),
+})
+
+function refreshAggregatePlugin(force = false) {
+  if (!settingStore.aggregatePlugin.enabled || !isWebDAVConfigured(settingStore.webdavConfig)) return
+  void aggregatePluginRefresher.refresh(force)
+}
 
 const primaryHex = computed(() =>
   themeColorOptions.find(c => c.value === settingStore.themeColorValue)?.primary || '#10b981',
@@ -83,6 +95,21 @@ watch(
   },
   { immediate: true },
 )
+
+function refreshOnForeground() {
+  if (document.visibilityState === 'visible') refreshAggregatePlugin()
+}
+
+onMounted(() => {
+  refreshAggregatePlugin(true)
+  window.addEventListener('focus', refreshOnForeground)
+  document.addEventListener('visibilitychange', refreshOnForeground)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('focus', refreshOnForeground)
+  document.removeEventListener('visibilitychange', refreshOnForeground)
+})
 </script>
 
 <template>

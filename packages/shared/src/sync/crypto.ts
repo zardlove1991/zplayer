@@ -62,12 +62,12 @@ export function isEncryptedSnapshot(raw: string): boolean {
   }
 }
 
-/** 加密快照 JSON，返回可上传的密文文本。 */
-export async function encryptSnapshot(password: string, plain: string): Promise<string> {
+/** 加密快照 JSON，返回可上传的密文文本。iterations 可覆盖默认迭代次数（随密文写入，解密端自适应）。 */
+export async function encryptSnapshot(password: string, plain: string, iterations: number = DEFAULT_ITERATIONS): Promise<string> {
   const subtle = getSubtle()
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const key = await deriveKey(password, salt, DEFAULT_ITERATIONS)
+  const key = await deriveKey(password, salt, iterations)
   const ciphertext = await subtle.encrypt(
     { name: 'AES-GCM', iv },
     key,
@@ -75,7 +75,7 @@ export async function encryptSnapshot(password: string, plain: string): Promise<
   )
   const payload: EncryptedSyncPayload = {
     v: 1,
-    iter: DEFAULT_ITERATIONS,
+    iter: iterations,
     salt: bytesToBase64(salt),
     iv: bytesToBase64(iv),
     data: bytesToBase64(new Uint8Array(ciphertext)),

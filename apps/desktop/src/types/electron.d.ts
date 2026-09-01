@@ -36,9 +36,34 @@ declare global {
     startWatchRoomServer: (config: { port: number; lan: boolean }) => Promise<EmbeddedServerInfo>
     stopWatchRoomServer: () => Promise<EmbeddedServerInfo | null>
     getWatchRoomServerStatus: () => Promise<EmbeddedServerInfo | null>
+    // TV 局域网一键配对（payload 为 PIN 派生密钥加密的 zpcfg3，pin 为 6 位数字）
+    startTvPairing: (options: { payload: string, pin: string }) => Promise<TvPairingStatus>
+    stopTvPairing: () => Promise<TvPairingStatus>
+    getTvPairingStatus: () => Promise<TvPairingStatus>
+    onTvPairingEvent: (callback: (event: TvPairingEvent) => void) => () => void
   }
 
   interface Window {
     electronAPI: ElectronAPI
   }
+}
+
+export interface TvPairingStatus {
+  running: boolean
+  pin?: string
+  port?: number
+  instanceId?: string
+  expiresAt?: number
+  addresses?: string[]
+  broadcastError?: string
+  stopReason?: string
+  error?: string
+}
+
+export interface TvPairingEvent {
+  type: 'started' | 'completed' | 'stopped' | 'error'
+  status: TvPairingStatus
+  deviceName?: string
+  address?: string
+  reason?: string
 }

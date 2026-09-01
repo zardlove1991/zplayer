@@ -229,7 +229,7 @@ describe('LrtsAdapter.fetchEpisodes', () => {
   it('调 getBookMenu 分页接口 → 解析 list（顶层） + sections（总集数） + hasMore', async () => {
     const adapter = makeAdapter('{}')
     const spy = vitest.spyOn(adapter as any, 'fetchText')
-    spy.mockImplementation(async (url: string) => {
+    spy.mockImplementation(async (url: any) => {
       if (url.includes('/ajax/getBookMenu')) {
         expect(url).toContain('bookId=61752466')
         expect(url).toContain('pageNum=1')
@@ -265,7 +265,7 @@ describe('LrtsAdapter.fetchEpisodes', () => {
   it('最后一页 hasMore=false', async () => {
     const adapter = makeAdapter('{}')
     const spy = vitest.spyOn(adapter as any, 'fetchText')
-    spy.mockImplementation(async (url: string) => {
+    spy.mockImplementation(async (url: any) => {
       if (url.includes('/ajax/getBookMenu')) {
         return JSON.stringify({ status: 0, data: null, sections: 30, list: [] })
       }
@@ -292,7 +292,7 @@ describe('LrtsAdapter.fetchEpisodes', () => {
   it('VIP 派生：payType=2 且 buy≠1 → isVip=true；buy=1 已购 → isVip=false；payType=0 免费 → isVip=false', async () => {
     const adapter = makeAdapter('{}')
     const spy = vitest.spyOn(adapter as any, 'fetchText')
-    spy.mockImplementation(async (url: string) => {
+    spy.mockImplementation(async (url: any) => {
       if (url.includes('/ajax/getBookMenu')) {
         return JSON.stringify({
           status: 0,
@@ -328,7 +328,7 @@ describe('LrtsAdapter.fetchCategories', () => {
   it('调 /ajax/getCategory → 解析 bookTypeList + labelTypeList + ablumnTypeList + hotCategory', async () => {
     const adapter = makeAdapter('{}')
     const spy = vitest.spyOn(adapter as any, 'fetchText')
-    spy.mockImplementation(async (url: string) => {
+    spy.mockImplementation(async (url: any) => {
       if (url.includes('/ajax/getCategory')) {
         return JSON.stringify({
           status: 0,
@@ -374,7 +374,7 @@ describe('LrtsAdapter.fetchCategoryBooks', () => {
   it('调 /ajax/getResourceList → 分类书籍分页（data.books + data.bookCount）', async () => {
     const adapter = makeAdapter('{}')
     const spy = vitest.spyOn(adapter as any, 'fetchText')
-    spy.mockImplementation(async (url: string) => {
+    spy.mockImplementation(async (url: any) => {
       if (url.includes('/ajax/getResourceList')) {
         expect(url).toContain('entityId=80')
         expect(url).toContain('entityType=1')
@@ -498,7 +498,7 @@ describe('LrtsAdapter.fetchPlayUrl', () => {
     const realHttp = new FakeHttp(JSON.stringify({ code: 0, data: { path: PLAY_URL } }))
     const adapter = new LrtsAdapter(realHttp as any)
     const spy = vitest.spyOn(adapter as any, 'fetchText')
-    spy.mockImplementation(async (url: string, _headers: any) => {
+    spy.mockImplementation(async (url: any, _headers: any) => {
       if (url.includes('/ajax/getListenPath')) {
         // 校验拼参是否正确
         expect(url).toContain('entityId=61752466')

@@ -7,11 +7,13 @@ import { decryptSnapshot, encryptSnapshot } from './crypto'
 const PLAIN_PREFIX = 'zpcfg1:'
 /** AES-GCM 加密后的二维码 payload 的 magic prefix */
 const ENCRYPTED_PREFIX = 'zpcfg2:'
-/**
- * 内置传输密钥。只用于防止配置在剪切板 / 二维码截图里直接以明文暴露，
- * 密钥随两端安装包分发，不提供防逆向的强安全保证。
- */
+/** TV 局域网配对专用：用配对 PIN 派生密钥加密（密钥不经网络传输，人工跨屏输入） */
+const PIN_PREFIX = 'zpcfg3:'
+/** 内置传输密钥。只用于防止配置在剪切板 / 二维码截图里直接以明文暴露，
+ * 密钥随两端安装包分发，不提供防逆向的强安全保证。 */
 const CONFIG_TRANSFER_KEY = 'zplayer-config-transfer-v1'
+/** TV 配对 PIN 派生密钥的上下文前缀：把 6 位 PIN 拉离其他用途，防跨协议重放 */
+const PIN_KEY_CONTEXT = 'zplayer-tv-pair:'
 export interface ConfigTransferPayload {
   /** payload 版本号（当前固定 1） */
   v: 1
@@ -55,6 +57,10 @@ export async function decodeConfigTransfer(raw: string): Promise<ConfigTransferP
   else if (raw.startsWith(PLAIN_PREFIX)) {
     json = raw.slice(PLAIN_PREFIX.length)
   }
+  else if (raw.startsWith(PIN_PREFIX)) {
+    // zpcfg3 是 TV 配对通道专用格式，密钥来自人工输入的 PIN，不走二维码解码
+    throw new Error('该配置为 TV 配对内容，需要配对 PIN 才能导入')
+  }
   else {
     throw new Error('这不是 ZPlayer 配置二维码')
   }
@@ -79,4 +85,51 @@ export function isConfigTransferQR(raw: string): boolean {
 /** 判断配置内容是否为加密格式（手机端扫码/粘贴后会自动解密导入） */
 export function isEncryptedConfigTransfer(raw: string): boolean {
   return raw.startsWith(ENCRYPTED_PREFIX)
+}
+
+// ==================== TV 局域网配对通道（PIN 派生密钥） ====================
+
+/** 配对通道 PBKDF2 迭代次数：6 位 PIN 空间小（10^6），提高 KDF 成本抬升离线爆破门槛。
+ * 解密端从密文读 iter 自适应，新旧两端双向兼容。 */
+const PAIRING_PBKDF2_ITERATIONS = 300_000
+
+/**
+ * TV 配对专用编码：用「配对 PIN 派生的密钥」加密 payload（zpcfg3）。
+ * PIN 由 desktop 生成、用户跨屏输入到 TV，走带外人工通道，密钥不在网络中出现 ——
+ * 即使局域网被窃听/中间人劫持，没有正确 PIN 也无法解密或伪造配置。
+ */
+export async function encodeConfigTransferWithPin(payload: ConfigTransferPayload, pin: string): Promise<string> {
+  if (!/^\d{6}$/.test(pin)) throw new Error('配对 PIN 格式无效')
+  return PIN_PREFIX + await encryptSnapshot(PIN_KEY_CONTEXT + pin, JSON.stringify(payload), PAIRING_PBKDF2_ITERATIONS)
+}
+
+/**
+ * TV 配对专用解码：只接受 zpcfg3（PIN 加密格式）。
+ * 刻意不回退 zpcfg1/zpcfg2 —— 防止中间人降级注入明文/静态密钥配置。
+ * PIN 错误、密文被篡改、中间人替换载荷统一报「PIN 不正确或配置被篡改」。
+ */
+export async function decodeConfigTransferWithPin(raw: string, pin: string): Promise<ConfigTransferPayload> {
+  if (!/^\d{6}$/.test(pin) || !raw.startsWith(PIN_PREFIX)) {
+    throw new Error('配置格式无效，请重新发起配对')
+  }
+  let json: string
+  try {
+    json = await decryptSnapshot(PIN_KEY_CONTEXT + pin, raw.slice(PIN_PREFIX.length))
+  }
+  catch {
+    throw new Error('PIN 不正确或配置已被篡改')
+  }
+  let parsed: ConfigTransferPayload
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    throw new Error('配置数据格式损坏，无法解析')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('配置数据格式损坏，无法解析')
+  }
+  if (parsed.v !== 1) {
+    throw new Error(`配置版本不兼容（期望 v1，实际 v${parsed.v ?? '?'}）`)
+  }
+  return parsed
 }

@@ -29,10 +29,12 @@ import { createWebDAVTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig
 import { toDataURL } from 'qrcode'
 import SettingsNav from '../components/SettingsNav.vue'
 import SourceManager from '../components/sources/SourceManager.vue'
+import TvPairingPanel from '../components/TvPairingPanel.vue'
 import { useRoute } from 'vue-router'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
 import { useAppUpdater } from '../composables/useAppUpdater'
+import { useTvPairing as useDesktopTvPairing } from '../composables/useTvPairing'
 import { GLOBAL_SHORTCUT_FIELDS, useGlobalShortcutsStore } from '@/stores/global-shortcuts'
 
 defineOptions({ name: 'Settings' })
@@ -290,6 +292,25 @@ function buildConfigTransferPayload(): ConfigTransferPayload {
   }
   return payload
 }
+
+function buildTvPairingPayload(): ConfigTransferPayload {
+  return {
+    v: 1,
+    webdav: {
+      url: webdavUrl.value.trim().replace(/\/+$/, ''),
+      username: webdavUsername.value,
+      password: webdavPassword.value,
+      syncPassword: webdavSyncPassword.value,
+      remotePath: (webdavRemotePath.value || '/zplayer-sync').replace(/\/+$/, ''),
+    },
+    aggregatePlugin: {
+      enabled: true,
+      filename: aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME,
+    },
+  }
+}
+
+const tvPairing = useDesktopTvPairing(buildTvPairingPayload)
 
 async function generateConfigQR() {
   qrGenerating.value = true
@@ -643,6 +664,17 @@ function formatBytes(n: number): string {
           <div class="set-hint">插件会在启动、回到前台或保存相关配置时自动拉取；修改文件名后保存会立即重新拉取。</div>
           <div class="set-hint">构建产物来自私有仓库 zplayer-plugin：pnpm build 后上传 dist/zplayer-aggregate.js。</div>
         </section>
+
+        <TvPairingPanel
+          :status="tvPairing.status.value"
+          :starting="tvPairing.starting.value"
+          :remaining-seconds="tvPairing.remainingSeconds.value"
+          :completed-device="tvPairing.completedDevice.value"
+          :error-message="tvPairing.errorMessage.value"
+          :configured="webdavFormConfigured"
+          @start="tvPairing.start"
+          @stop="tvPairing.stop"
+        />
       </div>
 
       <!-- ============ 配置二维码 ============ -->

@@ -14,10 +14,12 @@ import {
   useMusicStore,
 } from '@zplayer/shared/music'
 import type { MusicQuality } from '@zplayer/shared/music'
+import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { useRoute } from 'vue-router'
 import { useThemeColor } from '../composables/useThemeColor'
 import PageHeader from '../components/PageHeader.vue'
 import TvTabs from '../components/TvTabs.vue'
+import DesktopPairingPanel from '../components/DesktopPairingPanel.vue'
 import SourcesView from './Sources.vue'
 
 // TV 精简版设置页（desktop Settings.vue 的裁剪）。
@@ -34,11 +36,11 @@ const musicFavoriteStore = useMusicFavoriteStore()
 const musicHistoryStore = useMusicHistoryStore()
 const musicSearchHistoryStore = useMusicSearchHistoryStore()
 
-const SECTIONS = ['sources', 'playback', 'music', 'appearance'] as const
+const SECTIONS = ['setup', 'sources', 'playback', 'music', 'appearance'] as const
 type Section = (typeof SECTIONS)[number]
 
 function resolveSection(value: unknown): Section {
-  return typeof value === 'string' && (SECTIONS as readonly string[]).includes(value) ? value as Section : 'sources'
+  return typeof value === 'string' && (SECTIONS as readonly string[]).includes(value) ? value as Section : 'setup'
 }
 
 const activeSection = ref<Section>(resolveSection(route.query.section))
@@ -47,6 +49,7 @@ watch(() => route.query.section, s => {
 })
 
 const sectionTabs = computed(() => [
+  { key: 'setup', label: '初始配对' },
   { key: 'sources', label: '源管理' },
   { key: 'playback', label: '播放设置' },
   { key: 'music', label: '音乐' },
@@ -90,15 +93,44 @@ function setTheme(value: string) { settingStore.setThemeColor(value) }
 
 const themeMode = computed(() => settingStore.themeMode)
 function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
+
+const webdavConfigured = computed(() => isWebDAVConfigured(settingStore.webdavConfig))
+const webdavTarget = computed(() => {
+  if (!webdavConfigured.value) return '尚未配置'
+  return `${settingStore.webdavConfig.url}${settingStore.webdavConfig.remotePath}`
+})
+const aggregateStatus = computed(() => {
+  if (!webdavConfigured.value) return '等待配对导入'
+  if (!settingStore.aggregatePlugin.enabled) return '已禁用'
+  return settingStore.aggregatePlugin.lastStats || '尚未拉取'
+})
 </script>
 
 <template>
   <div class="settings-page">
-    <PageHeader kicker="系统" title="设置" description="源管理 · 播放 · 音乐 · 外观">
+    <PageHeader kicker="系统" title="设置" description="初始配对 · 源管理 · 播放 · 音乐 · 外观">
     </PageHeader>
 
     <div class="page-toolbar">
       <TvTabs :tabs="sectionTabs" v-model="activeSection" />
+    </div>
+
+    <!-- ============ 初始配对 ============ -->
+    <div v-if="activeSection === 'setup'" class="settings-panel">
+      <h2 class="panel-title font-display">初始配对</h2>
+      <DesktopPairingPanel />
+
+      <section class="setting-section">
+        <h3 class="section-title">当前数据链路</h3>
+        <div class="set-row">
+          <span class="set-text">WebDAV</span>
+          <span class="set-val">{{ webdavTarget }}</span>
+        </div>
+        <div class="set-row">
+          <span class="set-text">聚合插件</span>
+          <span class="set-val">{{ aggregateStatus }}</span>
+        </div>
+      </section>
     </div>
 
     <!-- ============ 音乐设置 ============ -->

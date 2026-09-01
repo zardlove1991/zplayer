@@ -83,6 +83,8 @@ jobs:
             target: mac
           - os: windows-latest
             target: win
+          - os: ubuntu-latest
+            target: android
 
     steps:
       - name: Checkout
@@ -101,15 +103,106 @@ jobs:
         id: version
         shell: bash
         run: |
+          # 优先级：手动输入 > tag 名（去 v 前缀）> desktop package.json
+          # tag 推送时必须跟随 tag，否则 APK 会打出与 release 标题不一致的版本号
           VERSION="${{ github.event.inputs.version }}"
           if [ -z "$VERSION" ]; then
-            VERSION=$(node -p "require('./apps/desktop/package.json').version")
+            if [[ "$GITHUB_REF_NAME" == v* ]]; then
+              VERSION="${GITHUB_REF_NAME#v}"
+            else
+              VERSION=$(node -p "require('./apps/desktop/package.json').version")
+            fi
           fi
           VERSION=${VERSION#v}
           echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # ========== Android (TV APK) ==========
+      # 流程：turbo 构建 shared/m3u8-strip/tv 前端 → cap sync 进 Android 壳 → gradle 打 debug APK。
+      # debug 包可直接侧载安装；正式签名的 release 包需先配 keystore secrets 并给
+      # apps/tv/android/app/build.gradle 增加 signingConfig（见文件末注释）。
+      - name: Setup JDK 17
+        if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # 确保 SDK 含 compileSdk/build-tools 34（runner 预装平台随镜像变动，显式安装 + 接受 licenses）
+      - name: Setup Android SDK
+        if: matrix.target == 'android'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0"
+
+      - name: Build TV web assets
+        if: matrix.target == 'android'
+        run: pnpm build:tv
+        env:
+          NODE_OPTIONS: --max_old_space_size=4096
+
+      - name: Sync web assets into Android shell
+        if: matrix.target == 'android'
+        working-directory: apps/tv
+        run: npx cap sync android
+        env:
+          # 发布构建：关闭 WebView 远程调试（chrome://inspect）
+          TV_RELEASE: "1"
+
+      - name: Inject version into gradle
+        if: matrix.target == 'android'
+        working-directory: apps/tv/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          # versionCode 用 run number 单调递增，versionName 用 tag/手动指定版本
+          sed -i.bak \
+            -e "s/versionCode 1/versionCode ${GITHUB_RUN_NUMBER}/" \
+            -e "s/versionName \"1.0\"/versionName \"${{ steps.version.outputs.VERSION }}\"/" \
+            app/build.gradle
+          rm -f app/build.gradle.bak
+          grep -E "version(Code|Name)" app/build.gradle
+
+      - name: Build debug APK
+        if: matrix.target == 'android'
+        working-directory: apps/tv/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK
+        if: matrix.target == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-apk
+          cp apps/tv/android/app/build/outputs/apk/debug/app-debug.apk \
+             "dist-apk/ZPlayer-TV-${{ steps.version.outputs.VERSION }}-debug.apk"
+          ls -la dist-apk
+
+      # tag 推送：直接传到独立 release 仓库（与桌面端同款，绕开 artifact 存储配额）
+      - name: Upload Android assets to release
+        if: matrix.target == 'android' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" dist-apk/*.apk \
+            --repo "$RELEASE_REPO" --clobber
+
+      # 手动 dispatch：上传 workflow artifact 供下载测试（tag 推送时走 release 仓库，不占 artifact 配额）
+      - name: Upload build artifacts (manual run)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: zplayer-${{ matrix.target }}-${{ steps.version.outputs.VERSION }}
+          path: |
+            dist-apk/*.apk
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.exe
+          if-no-files-found: warn
 
       - name: Build macOS
         if: matrix.target == 'mac'
@@ -159,7 +252,7 @@ jobs:
 
       # Direct release uploads avoid GitHub Actions artifact storage quotas.
       - name: Upload macOS assets
-        if: matrix.target == 'mac'
+        if: matrix.target == 'mac' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
@@ -174,7 +267,7 @@ jobs:
             --repo "$RELEASE_REPO" --clobber
 
       - name: Upload Windows assets
-        if: matrix.target == 'win'
+        if: matrix.target == 'win' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}

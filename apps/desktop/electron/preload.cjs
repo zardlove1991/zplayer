@@ -71,5 +71,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener(channel, handler)
   },
   removeListener: (channel, func) => ipcRenderer.removeListener(channel, func),
- invoke: (channel, data) => ipcRenderer.invoke(channel, data),
+  invoke: (channel, data) => ipcRenderer.invoke(channel, data),
+
+  // TV 局域网一键配对（主进程临时 HTTP + UDP；payload 为 PIN 派生密钥加密的 zpcfg3）
+  startTvPairing: options => ipcRenderer.invoke('tv-pairing:start', options),
+  stopTvPairing: () => ipcRenderer.invoke('tv-pairing:stop'),
+  getTvPairingStatus: () => ipcRenderer.invoke('tv-pairing:status'),
+  onTvPairingEvent: (callback) => {
+    const handler = (_event, payload) => callback(payload)
+    ipcRenderer.on('tv-pairing:event', handler)
+    return () => ipcRenderer.removeListener('tv-pairing:event', handler)
+  },
 })
