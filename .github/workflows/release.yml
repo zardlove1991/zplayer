@@ -85,6 +85,8 @@ jobs:
             target: win
           - os: ubuntu-latest
             target: android
+          - os: ubuntu-latest
+            target: mobile
 
     steps:
       - name: Checkout
@@ -123,6 +125,46 @@ jobs:
       # 流程：turbo 构建 shared/m3u8-strip/tv 前端 → cap sync 进 Android 壳 → gradle 打 debug APK。
       # debug 包可直接侧载安装；正式签名的 release 包需先配 keystore secrets 并给
       # apps/tv/android/app/build.gradle 增加 signingConfig（见文件末注释）。
+
+      # ========== Mobile (uni-app APK) ==========
+      # 流程：uni build -p app → scripts/build-mobile-apk.sh 拷贝 www 资源 + 生成
+      # dcloud_control.xml + gradle assembleDebug。DCloud SDK AAR（约 30M）已随仓库提交，
+      # checkout 即得，无需外部下载。compileSdk 35 需显式装 android-35 + build-tools 35.0.0。
+      - name: Setup JDK 17 (mobile)
+        if: matrix.target == 'mobile'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK (mobile)
+        if: matrix.target == 'mobile'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Build mobile APK
+        if: matrix.target == 'mobile'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export VERSION="${{ steps.version.outputs.VERSION }}"
+          export VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          bash scripts/build-mobile-apk.sh --debug
+          mkdir -p dist-apk
+          cp dist/apk/*.apk "dist-apk/ZPlayer-${{ steps.version.outputs.VERSION }}-debug.apk"
+          ls -la dist-apk
+
+      - name: Upload mobile assets to release
+        if: matrix.target == 'mobile' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" dist-apk/*.apk \
+            --repo "$RELEASE_REPO" --clobber
+
+      # ========== Android (TV APK) ==========
       - name: Setup JDK 17
         if: matrix.target == 'android'
         uses: actions/setup-java@v4

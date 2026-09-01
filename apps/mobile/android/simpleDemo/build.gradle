@@ -1,0 +1,93 @@
+// zplayer mobile（uni-app 离线打包）
+// 所有敏感值与版本号均从环境变量注入，仓库内不落任何密钥。
+//   ZPLAYER_KEYSTORE_FILE      签名文件路径（不设则 release 不签名，debug 用默认 debug keystore）
+//   ZPLAYER_KEYSTORE_PASSWORD  密钥库密码
+//   ZPLAYER_KEY_ALIAS          别名
+//   ZPLAYER_KEY_PASSWORD       别名密码
+//   ZPLAYER_VERSION_CODE       versionCode（默认 1）
+//   ZPLAYER_VERSION_NAME       versionName（默认 1.0）
+apply plugin: 'com.android.application'
+
+def keystoreFile = System.getenv('ZPLAYER_KEYSTORE_FILE')
+def hasSigning = keystoreFile != null && !keystoreFile.isEmpty()
+
+// 版本号从环境变量注入（CI 传 tag 版本，本地回退默认值）。
+// 必须提前算好再传进 defaultConfig：内联写 `versionCode (env ?: '1') as Integer`
+// 会因 Groovy 的 ?: 与 as 优先级歧义而拿到 null。
+def envVersionCode = System.getenv('ZPLAYER_VERSION_CODE')
+def envVersionName = System.getenv('ZPLAYER_VERSION_NAME')
+def resolvedVersionCode = (envVersionCode != null && envVersionCode.trim()) ? envVersionCode.trim().toInteger() : 1
+def resolvedVersionName = (envVersionName != null && envVersionName.trim()) ? envVersionName.trim() : '1.0'
+println "[zplayer] versionCode=${resolvedVersionCode} versionName=${resolvedVersionName} signing=${hasSigning}"
+
+android {
+    compileSdkVersion 35
+    buildToolsVersion '35.0.0'
+    namespace 'uni.app.UNI1F1A5A5'
+    defaultConfig {
+        applicationId "uni.app.UNI1F1A5A5"
+        minSdkVersion 21
+        targetSdkVersion 33
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
+        multiDexEnabled true
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+        manifestPlaceholders = [
+                "apk.applicationId": "uni.app.UNI1F1A5A5",
+                // DCloud appkey（AppID __UNI__1F1A5A5 的 Android 平台密钥）。
+                // 它与「包名 + 签名证书 SHA1」绑定：换 keystore 或改用 debug.keystore 都可能校验失败。
+                // 可用环境变量 DCLOUD_APPKEY 覆盖。
+                "DCLOUD_APPKEY"    : System.getenv('DCLOUD_APPKEY') ?: '8cb95d57bcc2f50a7ed8f51c1192b2f3'
+        ]
+        compileOptions {
+            sourceCompatibility JavaVersion.VERSION_1_8
+            targetCompatibility JavaVersion.VERSION_1_8
+        }
+    }
+    signingConfigs {
+        release {
+            if (hasSigning) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv('ZPLAYER_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ZPLAYER_KEY_ALIAS')
+                keyPassword System.getenv('ZPLAYER_KEY_PASSWORD')
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        release {
+            if (hasSigning) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    aaptOptions {
+        additionalParameters '--auto-add-overlay'
+        ignoreAssetsPattern "!.svn:!.git:.*:!CVS:!thumbs.db:!picasa.ini:!*.scc:*~"
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.aar', '*.jar'], exclude: [])
+    implementation 'androidx.appcompat:appcompat:1.1.0'
+    implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.0.0'
+    implementation 'androidx.core:core:1.1.0'
+    implementation "androidx.fragment:fragment:1.1.0"
+    implementation 'androidx.recyclerview:recyclerview:1.1.0'
+    implementation 'com.facebook.fresco:fresco:2.5.0'
+    implementation "com.facebook.fresco:animated-gif:2.5.0"
+    implementation 'com.github.bumptech.glide:glide:4.9.0'
+    implementation 'com.alibaba:fastjson:1.2.83'
+    implementation 'androidx.webkit:webkit:1.5.0'
+}

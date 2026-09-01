@@ -13,6 +13,8 @@
     "build:tv": "turbo run build --filter=@zplayer/tv",
     "build:h5": "turbo run build:h5 --filter=@zplayer/mobile",
     "build:app": "turbo run build:app --filter=@zplayer/mobile",
+    "build:apk": "bash scripts/build-mobile-apk.sh --debug",
+    "build:apk:release": "bash scripts/build-mobile-apk.sh --release",
     "build:win": "turbo run build:win --filter=zplayer-desktop",
     "build:mac": "turbo run build:mac --filter=zplayer-desktop",
     "build:landing": "turbo run build --filter=@zplayer/landing",

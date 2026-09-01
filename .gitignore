@@ -17,3 +17,13 @@ uni_modules/
 .workbuddy/
 .playwright-mcp
 .mimosa
+
+# uni-app 离线打包
+# DCloud SDK AAR（约 30M）随仓库提交：GitHub Actions 是全新机器，SDK 不在 npm/Maven 上，
+# 随仓库走可让 CI 直接 checkout 拿到，无需外部下载。工程配置与小文件也一并提交。
+apps/mobile/android/build/
+apps/mobile/android/.gradle/
+apps/mobile/android/simpleDemo/build/
+apps/mobile/android/simpleDemo/src/main/assets/apps/
+# dcloud_control.xml 含 appkey + 版本号，由 scripts/build-mobile-apk.sh 生成，不入库
+apps/mobile/android/simpleDemo/src/main/assets/data/dcloud_control.xml
