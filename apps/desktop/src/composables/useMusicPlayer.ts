@@ -119,17 +119,19 @@ function createPlayer() {
   watch(() => engine.volume.value, (v) => { if (Math.abs(v - musicStore.volume) > 0.01) musicStore.volume = v })
 
   // ── 冷启动恢复 ──
-  // Electron 重启后 store 从 persist 恢复 currentSong / playlist / currentTime / playMode，
-  // 但 audio 元素是全新实例。streamUrl 也可能随 persist 恢复成退出前的地址，此时它不能
-  // 直接复用；清掉后 togglePlay 会重新取流，并把持久化进度保存到 resumePosition。
-  // 不自动播放（尊重浏览器自动播放策略 + 用户预期）。
+  // Electron 重启后 store 从 persist 恢复 currentSong / playlist / resumePosition / playMode，
+  // 但 audio 元素是全新实例。currentTime 兼容旧持久化数据；清掉 streamUrl 后 togglePlay
+  // 会重新取流并 seek 到恢复点。不自动播放（尊重自动播放策略 + 用户预期）。
   if (musicStore.currentSong && !engine.audioElement.value) {
-    musicStore.setResumePosition(musicStore.currentTime > 5 ? musicStore.currentTime : 0)
+    const restoredPosition = Math.max(musicStore.currentTime, musicStore.resumePosition)
+    musicStore.setResumePosition(restoredPosition > 5 ? restoredPosition : 0)
+    musicStore.updateTime(restoredPosition)
+    musicStore.updateDuration(0)
     musicStore.setStreamUrl('')
     musicStore.setPlaying(false)
   }
 
-  async function playSong(song: MusicSong, list?: MusicSong[]) {
+  async function playSong(song: MusicSong, list?: MusicSong[], options: { resumePosition?: number } = {}) {
     if (song.isCollection) {
       showToast({ title: '请进入合集详情页选择分P', icon: 'warning' })
       return
@@ -141,6 +143,8 @@ function createPlayer() {
     // 互斥：开始音乐前暂停听书（不停止，切回可继续）
     if (tts.isActive.value) tts.pause()
     musicStore.play(song, list)
+    if (options.resumePosition && options.resumePosition > 0)
+      musicStore.setResumePosition(options.resumePosition)
     activateMediaSession('music')
 
    // 0. 离线优先：检查本地缓存
@@ -200,13 +204,9 @@ function createPlayer() {
         showToast({ title: '播放失败，请稍后重试', icon: 'error' })
         return
       }
-      // 冷启动恢复：seek 到上次播放位置（resumePosition > 0 时）
-      if (musicStore.resumePosition > 0) {
-        const resumePos = musicStore.resumePosition
-        musicStore.setResumePosition(0)
-        // 等 metadata 加载完再 seek（duration 已知才能 seek）
-        nextTick(() => engine.seek(resumePos))
-      }
+      // 冷启动恢复：等 metadata 加载完再 seek 到上次播放位置。
+      if (options.resumePosition && options.resumePosition > 0)
+        nextTick(() => engine.seek(options.resumePosition))
       historyStore.add(song)
       scheduleDataSync()
 
@@ -230,7 +230,11 @@ function createPlayer() {
     // 冷启动恢复态：currentSong 从 persist 恢复，但 audio 无 src → 重新拉流播放
     if (!musicStore.streamUrl || !engine.audioElement.value) {
       musicStore.setStreamUrl('')
-      playSong(musicStore.currentSong, musicStore.playlist.length ? musicStore.playlist : undefined)
+      playSong(
+        musicStore.currentSong,
+        musicStore.playlist.length ? musicStore.playlist : undefined,
+        { resumePosition: musicStore.resumePosition },
+      )
       return
     }
     if (engine.isPlaying.value) {
@@ -253,8 +257,13 @@ function createPlayer() {
   }
 
  function seekTo(time: number) {
-   engine.seek(time)
-   musicStore.updateTime(time)
+   if (!Number.isFinite(time) || time < 0)
+     return
+   const target = engine.duration.value > 0 ? Math.min(time, engine.duration.value) : time
+   engine.seek(target)
+   // 手动 seek 立即落恢复点；常规 timeupdate 仍保持 5 秒节流。
+   musicStore.setResumePosition(target)
+   musicStore.updateTime(target)
     if ('mediaSession' in navigator && musicStore.duration > 0 && isFinite(musicStore.duration)) {
       navigator.mediaSession.setPositionState({
         duration: musicStore.duration,
@@ -338,7 +347,11 @@ function createPlayer() {
         return 'fail'
       }
       musicStore.setPlaying(true)
-      if (pos > 3) nextTick(() => engine.seek(pos))
+      if (pos > 3) {
+        musicStore.setResumePosition(pos)
+        musicStore.updateTime(pos)
+        nextTick(() => engine.seek(pos))
+      }
       updateMediaSession(match, true)
       historyStore.add(match)
       scheduleDataSync()

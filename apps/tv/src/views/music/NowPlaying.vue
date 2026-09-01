@@ -167,7 +167,8 @@ function onTvKey(e: KeyboardEvent) {
       break
     case 'ArrowRight':
       e.preventDefault()
-      player.seekTo(Math.min(musicStore.duration || Infinity, musicStore.currentTime + 10))
+      if (musicStore.duration > 0)
+        player.seekTo(Math.min(musicStore.duration, musicStore.currentTime + 10))
       break
     case 'ArrowUp':
       e.preventDefault()

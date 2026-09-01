@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
 import type { MusicQuality } from '../adapters/types'
 export type { MusicQuality }
@@ -26,11 +26,16 @@ export const PLAY_MODE_LABEL: Record<PlayMode, string> = {
   'shuffle': '随机播放',
 }
 
+/** 播放进度落盘间隔：进度条仍实时更新，恢复点只低频写入持久化 state。 */
+const RESUME_POSITION_SAVE_INTERVAL = 5
+
+let legacyCurrentTime: number | null = null
+
 export const useMusicStore = defineStore('music', () => {
   const currentSong = shallowRef<MusicSong | null>(null)
   const playlist = ref<MusicSong[]>([])
   const playing = ref(false)
-  const currentTime = ref(0)
+  const playbackTime = shallowRef(0)
   const duration = ref(0)
   const streamUrl = ref('')
   const lyricText = ref('')
@@ -47,6 +52,17 @@ export const useMusicStore = defineStore('music', () => {
   const lyricFontSize = ref(16)
   /** 歌词时间偏移（秒），正=延后显示，负=提前显示。默认 0。 */
   const lyricOffset = ref(0)
+  let lastResumePositionSave = 0
+
+  // Pinia setup store 会把普通 ref 归入 $state；即使 persist paths 排除了
+  // currentTime，进度更新仍会触发 persist 序列化。用 writable computed 保持
+  // store.currentTime API 与旧持久化数据兼容，同时不进入 $state。
+  const currentTime = computed({
+    get: () => playbackTime.value,
+    set: (time: number) => {
+      playbackTime.value = Number.isFinite(time) ? Math.max(0, time) : 0
+    },
+  })
 
   /**
    * 切换当前歌曲并重置播放状态（指针 + 进度/歌词清零）。
@@ -61,6 +77,7 @@ export const useMusicStore = defineStore('music', () => {
     lyricText.value = ''
     lyricTranslation.value = ''
     resumePosition.value = 0
+    lastResumePositionSave = 0
     if (list)
       playlist.value = list
   }
@@ -74,7 +91,13 @@ export const useMusicStore = defineStore('music', () => {
   }
 
   function updateTime(time: number) {
-    currentTime.value = time
+    playbackTime.value = Number.isFinite(time) ? Math.max(0, time) : 0
+    if (!currentSong.value || playbackTime.value < RESUME_POSITION_SAVE_INTERVAL)
+      return
+    if (playbackTime.value - lastResumePositionSave < RESUME_POSITION_SAVE_INTERVAL)
+      return
+    lastResumePositionSave = playbackTime.value
+    resumePosition.value = playbackTime.value
   }
 
   function updateDuration(dur: number) {
@@ -108,7 +131,8 @@ export const useMusicStore = defineStore('music', () => {
 
   /** 保存重启后需要恢复的进度位置 */
   function setResumePosition(pos: number) {
-    resumePosition.value = pos
+    resumePosition.value = Number.isFinite(pos) ? Math.max(0, pos) : 0
+    lastResumePositionSave = resumePosition.value
   }
 
   /** 循环切换到下一个播放模式，返回新模式 */
@@ -130,6 +154,7 @@ export const useMusicStore = defineStore('music', () => {
     lyricText.value = ''
     lyricTranslation.value = ''
     resumePosition.value = 0
+    lastResumePositionSave = 0
   }
 
   /** 顺序下一首（仅指针，不触发播放副作用） */
@@ -234,8 +259,26 @@ export const useMusicStore = defineStore('music', () => {
   }
 }, {
   persist: {
-    // 只挑低频状态持久化：currentTime/duration/streamUrl/lyric* 属高频瞬态，
-    // 播放中每 100ms 的 updateTime 会触发全量 JSON.stringify 写 localStorage（TV 低配盒子明显卡顿）。
+    // Pinia hydrate 的 $patch 会丢弃不在 $state 中的 currentTime。反序列化时先截留
+    // 旧字段，afterRestore 再写入 writable computed，保证升级前保存的进度不丢。
+    serializer: {
+      serialize: state => JSON.stringify(state),
+      deserialize: (raw) => {
+        const { currentTime, ...state } = JSON.parse(raw) as { currentTime?: unknown }
+        legacyCurrentTime = typeof currentTime === 'number' && Number.isFinite(currentTime)
+          ? currentTime
+          : null
+        return state
+      },
+    },
+    afterRestore: ({ store }) => {
+      if (legacyCurrentTime !== null)
+        store.currentTime = legacyCurrentTime
+      legacyCurrentTime = null
+    },
+    // 只挑低频状态持久化：currentTime/duration/streamUrl/lyric* 属瞬态。
+    // currentTime 是非 $state computed，updateTime 不会触发 persist；
+    // 恢复进度由 updateTime 每 5 秒低频写入 resumePosition。
     // streamUrl 是带签名的临时地址，跨会话无意义；进度恢复走 resumePosition。
     paths: [
       'currentSong',
