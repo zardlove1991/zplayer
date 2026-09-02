@@ -12,9 +12,23 @@
  * 仅注入与共享视图相关的差异；Electron/Capacitor 专属能力不要塞进这里。
  */
 
+export interface ChannelSpeedResult {
+  ok: boolean
+  latency?: number
+  ipVersion?: string
+  error?: string
+}
+
 export interface AppPlatformConfig {
   imageUrl(url: string | undefined | null): string
   syncAfterMutation?(): void
+  /** 频道测速（desktop 走 Electron IPC）。缺省 → 共享 Live 页不渲染测速入口 */
+  liveSpeedTest?(url: string): Promise<ChannelSpeedResult>
+  /** 源健康详情弹层（desktop 用 NPopover；TV 因焦点穿透风险关闭，仅色点 + title） */
+  liveHealthPopover?: boolean
+  /** 频道列表分组内分页大小（TV 焦点性能：1000+ 频道全量挂焦点候选会逐键卡顿）。
+   * 缺省 → 全量渲染不出现「加载更多」 */
+  channelPageSize?: number
 }
 
 const config: AppPlatformConfig = {

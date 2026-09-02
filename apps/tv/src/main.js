@@ -28,6 +28,8 @@ setPlatformHttp({
 // 不注入 syncAfterMutation —— TV 无 WebDAV，共享视图用 ?. 安全跳过。
 setAppPlatform({
   imageUrl: resolveImageSrc,
+  // 分组内分页：1000+ 频道全量挂焦点候选会逐键卡顿，每页 100 + 「加载更多」
+  channelPageSize: 100,
 })
 
 // 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync（localStorage 包装）。

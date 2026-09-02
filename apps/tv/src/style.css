@@ -38,6 +38,10 @@
   --danger: #ef4444;
   --warning: #f59e0b;
   --success: #22c55e;
+  /* 源健康检测色（与 desktop 对齐；此前 TV 未定义，健康色点透明不可见） */
+  --health-ok: #4caf50;
+  --health-warn: #ffa726;
+  --health-bad: #f44336;
 
   /* === 字体（系统栈，无外部字体加载） === */
   --font-display: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif;
