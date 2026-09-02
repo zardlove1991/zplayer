@@ -18,6 +18,8 @@ import { useSettingStore } from '@zplayer/shared/video'
 // Naive UI + 图标
 import NaiveUi from 'naive-ui'
 import { setRouter } from '@zplayer/app-core/uni-shim/nav'
+import { setAppPlatform } from '@zplayer/app-core/platform/context'
+import { scheduleDataSync } from '@/utils/webdav'
 
 // 注入 PlatformHttp：FetchHttpClient fetch 包装（Electron 完整 Chromium 无 CORS/ATS，请求直连），
 // proxyUrl/proxyResourceUrl 原样返回（无需 /__proxy/）。任何 store/adapter 调用 http 前执行（模块顶层最早）。
@@ -26,6 +28,14 @@ setPlatformHttp({
   proxyUrl,
   proxyResourceUrl,
   streamRequest,
+})
+
+// 注入 AppPlatformConfig：app-core 共享视图的平台差异。
+// imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；
+// syncAfterMutation 挂 WebDAV 同步（tv 端不注入，共享视图用 ?. 跳过）。
+setAppPlatform({
+  imageUrl: proxyResourceUrl,
+  syncAfterMutation: scheduleDataSync,
 })
 
 // 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync。

@@ -9,7 +9,7 @@ import {
   type MusicPlaylist, type MusicArtist, type MusicMvItem, type MusicSong,
 } from '@zplayer/shared/music'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import TvTabs from '@/components/TvTabs.vue'
+import TvTabs from '@zplayer/app-core/components/TabBar.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 import { proxyResourceUrl } from '@/api/http'

@@ -31,6 +31,22 @@
       "import": { "types": "./src/components/ToastHost.vue", "default": "./src/components/ToastHost.vue" },
       "types": "./src/components/ToastHost.vue"
     },
+    "./components/TabBar.vue": {
+      "import": { "types": "./src/components/TabBar.vue", "default": "./src/components/TabBar.vue" },
+      "types": "./src/components/TabBar.vue"
+    },
+    "./components/EmptyState.vue": {
+      "import": { "types": "./src/components/EmptyState.vue", "default": "./src/components/EmptyState.vue" },
+      "types": "./src/components/EmptyState.vue"
+    },
+    "./views/Favorites.vue": {
+      "import": { "types": "./src/views/Favorites.vue", "default": "./src/views/Favorites.vue" },
+      "types": "./src/views/Favorites.vue"
+    },
+    "./platform/context": {
+      "import": { "types": "./src/platform/context.ts", "default": "./src/platform/context.ts" },
+      "types": "./src/platform/context.ts"
+    },
     "./uni-shim/nav": {
       "import": { "types": "./src/uni-shim/nav.ts", "default": "./src/uni-shim/nav.ts" },
       "types": "./src/uni-shim/nav.ts"

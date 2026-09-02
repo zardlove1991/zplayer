@@ -20,7 +20,7 @@ import {
 } from '@zplayer/shared/audio'
 import { useAudioPlayer } from '@/audio/useAudioPlayer'
 import ShowCard from '@/components/audio/ShowCard.vue'
-import MusicTabs from '@/components/music/MusicTabs.vue'
+import MusicTabs from '@zplayer/app-core/components/TabBar.vue'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 

@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, onActivated, onBeforeUnmount, nextTick
 import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '../components/VideoCard.vue'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import TvTabs from '../components/TvTabs.vue'
+import TvTabs from '@zplayer/app-core/components/TabBar.vue'
 import { useSource } from '@zplayer/shared/video'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'

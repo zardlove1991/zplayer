@@ -12,7 +12,7 @@ import {
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { scheduleDataSync } from '@/utils/webdav'
-import MusicTabs from '@/components/music/MusicTabs.vue'
+import MusicTabs from '@zplayer/app-core/components/TabBar.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'

@@ -18,7 +18,7 @@ import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { useRoute } from 'vue-router'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import TvTabs from '../components/TvTabs.vue'
+import TvTabs from '@zplayer/app-core/components/TabBar.vue'
 import DesktopPairingPanel from '../components/DesktopPairingPanel.vue'
 import SourcesView from './Sources.vue'
 

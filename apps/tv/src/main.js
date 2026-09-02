@@ -8,6 +8,8 @@ import { createUniGlobal } from './uni-global'
 import { installTvFocus } from './composables/useTvFocus'
 import NaiveUi from 'naive-ui'
 import { setRouter } from '@zplayer/app-core/uni-shim/nav'
+import { setAppPlatform } from '@zplayer/app-core/platform/context'
+import { resolveImageSrc } from '@/composables/useFetchImage'
 import './style.css'
 import App from './App.vue'
 import router from './router'
@@ -19,6 +21,13 @@ setPlatformHttp({
   proxyUrl,
   proxyResourceUrl,
   streamRequest: undefined,
+})
+
+// 注入 AppPlatformConfig：app-core 共享视图的平台差异。
+// imageUrl 走 resolveImageSrc（受限域 CapacitorHttp 拉 data-url + 缓存）；
+// 不注入 syncAfterMutation —— TV 无 WebDAV，共享视图用 ?. 安全跳过。
+setAppPlatform({
+  imageUrl: resolveImageSrc,
 })
 
 // 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync（localStorage 包装）。

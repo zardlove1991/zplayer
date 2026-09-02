@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NModal, NIcon } from 'naive-ui'
+import { NModal, NIcon } from 'naive-ui'
 import { FilmOutline, TrashOutline } from '@vicons/ionicons5'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import TvTabs from '../components/TvTabs.vue'
+import TabBar from '@zplayer/app-core/components/TabBar.vue'
+import EmptyState from '@zplayer/app-core/components/EmptyState.vue'
+import { getAppPlatform } from '@zplayer/app-core/platform/context'
 import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video'
 import { useHistoryStore, type HistoryItem } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
-import { resolveImageSrc } from '@/composables/useFetchImage'
+
+// 收藏/历史页（desktop 与 tv 共用，期 2 下沉）。
+// 端差异经 AppPlatformConfig 注入：imageUrl（TV 受限域转 data-url）与
+// syncAfterMutation（desktop WebDAV 同步，TV 无）。TV 焦点用 data-tv-focus
+// 属性标记（desktop 无副作用），.tv-focused 态与 :hover 并列（desktop 空匹配）。
 
 defineOptions({ name: 'Favorites' })
 
@@ -35,12 +41,18 @@ const activeItems = computed(() =>
   activeTab.value === 'favorites' ? favoriteStore.favorites : historyStore.history,
 )
 
+function posterStyle(url?: string) {
+  return url ? { backgroundImage: `url(${getAppPlatform().imageUrl(url)})` } : {}
+}
+
 // 当前选中的站点（收藏/历史可能属于不同站点）
 function switchSite(siteId: string) {
   if (siteId !== siteStore.currentSiteId) siteStore.setCurrentSite(siteId)
 }
 
 // 收藏 → 详情
+// 携带上次观看的集数 + 线路作为 query,详情页可直接 scrollIntoView 到指定集
+// (不依赖 setTimeout 150ms + history 查找的脆弱时序)
 function goFavoriteDetail(item: FavoriteItem) {
   switchSite(item.siteId)
   const hist = historyStore.history.find(
@@ -76,10 +88,6 @@ function getSiteName(siteId: string): string {
   return siteStore.sites.find(s => s.id === siteId)?.name || '未知源'
 }
 
-function posterStyle(url?: string) {
-  return url ? { backgroundImage: `url(${resolveImageSrc(url)})` } : {}
-}
-
 function formatTime(ts: number) {
   const d = new Date(ts)
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -104,22 +112,25 @@ function clearAllHistory() {
 function confirmClear() {
   if (activeTab.value === 'favorites') favoriteStore.clearFavorites()
   else historyStore.clearHistory()
+  getAppPlatform().syncAfterMutation?.()
   showClearModal.value = false
 }
 
 function deleteFavorite(item: FavoriteItem) {
   favoriteStore.removeFavorite(item.id, item.siteId)
+  getAppPlatform().syncAfterMutation?.()
 }
 function deleteHistory(item: HistoryItem) {
   historyStore.removeHistory(item.id, item.siteId)
+  getAppPlatform().syncAfterMutation?.()
 }
 </script>
 
 <template>
-  <div class="favorites">
+  <div class="favorites -no-drag">
     <PageHeader kicker="我的片库" :title="headerTitle" :description="headerDesc">
       <template #side>
-        <button v-if="activeItems.length" class="btn-ghost clear-btn" v-tv-focus @click="activeTab === 'favorites' ? clearAllFavorites() : clearAllHistory()">
+        <button v-if="activeItems.length" class="btn-ghost clear-btn" data-tv-focus @click="activeTab === 'favorites' ? clearAllFavorites() : clearAllHistory()">
           <n-icon :size="15"><TrashOutline /></n-icon>
           清空
         </button>
@@ -127,23 +138,25 @@ function deleteHistory(item: HistoryItem) {
     </PageHeader>
 
     <div class="page-toolbar">
-      <TvTabs :tabs="tabs" v-model="activeTab" />
+      <TabBar :tabs="tabs" v-model="activeTab" />
     </div>
 
     <!-- 收藏 -->
     <section v-if="activeTab === 'favorites'" class="tab-content">
-      <n-empty v-if="favoriteStore.favorites.length === 0" description="暂无收藏" class="tab-empty">
-        <template #extra>
-          <button class="btn-primary" @click="router.push('/')">去首页看看</button>
-        </template>
-      </n-empty>
+      <EmptyState
+        v-if="favoriteStore.favorites.length === 0"
+        :icon="FilmOutline"
+        title="还没有收藏"
+        hint="去视频/漫画/小说详情页点 ★，把喜欢的作品收进这里"
+        action-label="去首页看看"
+        :action-handler="() => router.push('/')"
+      />
 
       <div v-else class="poster-grid">
         <div
           v-for="(item, idx) in favoriteStore.favorites"
           :key="`${item.id}-${item.siteId}`"
           class="poster-card"
-          v-tv-focus
           :style="{ '--i': idx }"
           @click="goFavoriteDetail(item)"
         >
@@ -153,7 +166,7 @@ function deleteHistory(item: HistoryItem) {
               <span class="empty-title">{{ item.name }}</span>
             </div>
             <div class="poster-shade"></div>
-            <button class="card-delete" v-tv-focus @click.stop="deleteFavorite(item)" title="移除">
+            <button class="card-delete" data-tv-focus @click.stop="deleteFavorite(item)" title="移除">
               <n-icon :size="14"><TrashOutline /></n-icon>
             </button>
           </div>
@@ -167,14 +180,18 @@ function deleteHistory(item: HistoryItem) {
 
     <!-- 历史 -->
     <section v-else class="tab-content">
-      <n-empty v-if="historyStore.history.length === 0" description="暂无播放记录" class="tab-empty" />
+      <EmptyState
+        v-if="historyStore.history.length === 0"
+        :icon="FilmOutline"
+        title="还没有观看记录"
+        hint="播放过的视频会自动出现在这里，方便接着看"
+      />
 
       <div v-else class="poster-grid">
         <div
           v-for="(item, idx) in historyStore.history"
           :key="`${item.id}-${item.siteId}-${item.playFlag}`"
           class="poster-card"
-          v-tv-focus
           :style="{ '--i': idx }"
           @click="goHistoryPlay(item)"
         >
@@ -188,7 +205,7 @@ function deleteHistory(item: HistoryItem) {
               <span class="empty-title">{{ item.name }}</span>
             </div>
             <div class="poster-shade"></div>
-            <button class="card-delete" v-tv-focus @click.stop="deleteHistory(item)" title="移除">
+            <button class="card-delete" data-tv-focus @click.stop="deleteHistory(item)" title="移除">
               <n-icon :size="14"><TrashOutline /></n-icon>
             </button>
           </div>
@@ -223,6 +240,7 @@ function deleteHistory(item: HistoryItem) {
   background: var(--bg-base);
 }
 .tab-content { margin-top: 4px; animation: fadeIn 0.25s; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .clear-btn { color: var(--text-secondary); }
 .tab-empty { padding: 64px 0; }
@@ -249,10 +267,12 @@ function deleteHistory(item: HistoryItem) {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+/* .tv-focused 供 TV 焦点引擎使用；desktop 无元素获得该 class，空匹配无副作用 */
 .poster-card:hover,
 .poster-card.tv-focused {
   transform: translateY(-4px);
-  box-shadow: 0 12px 32px rgba(0,0,0,0.5), 0 0 0 1px var(--accent-glow);
+  box-shadow: var(--shadow-lg),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 40%, transparent);
   border-color: var(--accent);
 }
 
@@ -272,7 +292,8 @@ function deleteHistory(item: HistoryItem) {
   opacity: 0;
   transition: opacity 0.25s;
 }
-.poster-card:hover .poster-shade, .poster-card.tv-focused .poster-shade { opacity: 1; }
+.poster-card:hover .poster-shade,
+.poster-card.tv-focused .poster-shade { opacity: 1; }
 
 /* 无图占位：档案柜风格 */
 .poster-empty {
@@ -319,8 +340,9 @@ function deleteHistory(item: HistoryItem) {
   transition: all 0.2s;
   z-index: 2;
 }
-.poster-card:hover .card-delete, .poster-card.tv-focused .card-delete { opacity: 1; transform: scale(1); }
-.card-delete:hover { background: rgba(239, 68, 68, 0.9); color: #fff; }
+.poster-card:hover .card-delete,
+.poster-card.tv-focused .card-delete { opacity: 1; transform: scale(1); }
+.card-delete:hover { background: color-mix(in oklab, var(--danger) 90%, transparent); color: #fff; }
 
 /* 观看进度条（细线 + 发光圆点） */
 .poster-progress {
@@ -333,7 +355,7 @@ function deleteHistory(item: HistoryItem) {
 .poster-progress-fill {
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--accent-hover));
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent);
 }
 .poster-progress-dot {
   position: absolute;
@@ -342,7 +364,8 @@ function deleteHistory(item: HistoryItem) {
   height: 10px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--accent) 20%, transparent),
+    0 1px 4px color-mix(in oklab, var(--accent) 28%, transparent);
   transform: translate(-50%, -50%);
   transition: left 0.2s;
 }

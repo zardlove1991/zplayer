@@ -20,7 +20,7 @@ import type { MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import TvTabs from '@/components/TvTabs.vue'
+import TvTabs from '@zplayer/app-core/components/TabBar.vue'
 import SongList from '@/components/music/SongList.vue'
 
 // 从 desktop MusicMine.vue 移植 TV 版：收藏/历史/自建歌单 3 tab。

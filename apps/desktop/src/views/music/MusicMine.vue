@@ -15,7 +15,7 @@ import { useMusicDownloadStore } from '@/stores/music-download'
 import { removeDownloadedSong } from '@/utils/music-download'
 import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
-import MusicTabs from '@/components/music/MusicTabs.vue'
+import MusicTabs from '@zplayer/app-core/components/TabBar.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
