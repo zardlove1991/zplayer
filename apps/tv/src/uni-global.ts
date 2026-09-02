@@ -6,8 +6,9 @@
 // - getStorageSync 等 → localStorage（storage shim）
 
 import * as ui from './uni-shim/ui'
-import * as nav from './uni-shim/nav'
-import * as storage from './uni-shim/storage'
+// nav / storage 已下沉到 @zplayer/app-core（两端 0% 差异）
+import * as nav from '@zplayer/app-core/uni-shim/nav'
+import * as storage from '@zplayer/app-core/uni-shim/storage'
 
 export function createUniGlobal() {
   return {

@@ -16,7 +16,7 @@ import {
 import type { MusicQuality } from '@zplayer/shared/music'
 import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { useRoute } from 'vue-router'
-import { useThemeColor } from '../composables/useThemeColor'
+import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import PageHeader from '../components/PageHeader.vue'
 import TvTabs from '../components/TvTabs.vue'
 import DesktopPairingPanel from '../components/DesktopPairingPanel.vue'

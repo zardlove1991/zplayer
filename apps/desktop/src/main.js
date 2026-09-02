@@ -17,7 +17,7 @@ import { useSettingStore } from '@zplayer/shared/video'
 
 // Naive UI + 图标
 import NaiveUi from 'naive-ui'
-import { setRouter } from './uni-shim/nav'
+import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 
 // 注入 PlatformHttp：FetchHttpClient fetch 包装（Electron 完整 Chromium 无 CORS/ATS，请求直连），
 // proxyUrl/proxyResourceUrl 原样返回（无需 /__proxy/）。任何 store/adapter 调用 http 前执行（模块顶层最早）。

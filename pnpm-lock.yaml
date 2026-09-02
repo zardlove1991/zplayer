@@ -28,6 +28,9 @@ importers:
       '@vicons/ionicons5':
         specifier: ^0.13.0
         version: 0.13.0
+      '@zplayer/app-core':
+        specifier: workspace:*
+        version: link:../../packages/app-core
       '@zplayer/m3u8-strip':
         specifier: workspace:*
         version: link:../../packages/m3u8-strip
@@ -325,6 +328,9 @@ importers:
       '@vicons/ionicons5':
         specifier: ^0.13.0
         version: 0.13.0
+      '@zplayer/app-core':
+        specifier: workspace:*
+        version: link:../../packages/app-core
       '@zplayer/m3u8-strip':
         specifier: workspace:*
         version: link:../../packages/m3u8-strip
@@ -368,6 +374,34 @@ importers:
       vite:
         specifier: ^6.0.0
         version: 6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0)
+
+  packages/app-core:
+    dependencies:
+      '@vicons/ionicons5':
+        specifier: ^0.13.0
+        version: 0.13.0
+      '@zplayer/shared':
+        specifier: workspace:*
+        version: link:../shared
+      naive-ui:
+        specifier: ^2.41.0
+        version: 2.44.1(vue@3.5.40(typescript@5.9.2))
+      pinia:
+        specifier: ^3.0.4
+        version: 3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2))
+      pinia-plugin-persistedstate:
+        specifier: ^3.2.1
+        version: 3.2.3(pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.9.2)(vue@3.5.40(typescript@5.9.2)))
+      vue:
+        specifier: ^3.5.0
+        version: 3.5.40(typescript@5.9.2)
+      vue-router:
+        specifier: ^4.5.0
+        version: 4.6.4(vue@3.5.40(typescript@5.9.2))
+    devDependencies:
+      typescript:
+        specifier: ^5.5.4
+        version: 5.9.2
 
   packages/m3u8-strip:
     devDependencies:

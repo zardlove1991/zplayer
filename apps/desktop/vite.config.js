@@ -36,12 +36,19 @@ export default defineConfig({
   resolve: {
     alias: {
       // @/ 指向 src/（Task 7 monorepo: data/ 视频副本删除，改用 @zplayer/shared/*）。
+      // 注意：alias 是全局的 —— @zplayer/app-core 包内禁止写 '@/xxx'，否则会被解析成 apps/desktop/src/xxx。
       '@': path.resolve(__dirname, 'src'),
     },
     // Monorepo: shared 与 desktop 各自装了一份 pinia（peer 解析不同），生产构建会把两份 Pinia 打进同一 bundle。
     // createPinia/app.use 注册到一份实例，而 shared 的 store 用另一份实例的 activePinia，导致 undefined._s 黑屏。
     // 强制所有 import 统一解析到项目根（apps/desktop）的同一副本，与 dev 预打包行为一致。
-    dedupe: ['pinia', 'pinia-plugin-persistedstate', 'vue'],
+    // naive-ui 为引入 app-core 后新增：包内组件（SearchInput）用到 NInput，不 dedupe 会打出两份 naive-ui。
+    dedupe: ['pinia', 'pinia-plugin-persistedstate', 'vue', 'naive-ui'],
+  },
+  optimizeDeps: {
+    // app-core 是 workspace 源码包（exports 直接指向 .ts / .vue），必须排除预打包：
+    // esbuild 预打包不会走 plugin-vue，包内 SearchInput.vue 会解析失败。
+    exclude: ['@zplayer/app-core'],
   },
   build: {
     // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）
@@ -59,6 +66,10 @@ export default defineConfig({
     strictPort: true,
     watch: {
       ignored: ['**/release/**'],
+    },
+    // app-core 在 workspace 根之外（相对本 app），dev server 默认 fs 限制会拦截其源码请求
+    fs: {
+      allow: [path.resolve(__dirname, '../..')],
     },
   },
 })

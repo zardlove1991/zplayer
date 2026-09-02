@@ -1,0 +1,51 @@
+{
+  "name": "@zplayer/app-core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsc --noEmit"
+  },
+  "exports": {
+    "./composables/useAudioEngine": {
+      "import": { "types": "./src/composables/useAudioEngine.ts", "default": "./src/composables/useAudioEngine.ts" },
+      "types": "./src/composables/useAudioEngine.ts"
+    },
+    "./composables/useThemeColor": {
+      "import": { "types": "./src/composables/useThemeColor.ts", "default": "./src/composables/useThemeColor.ts" },
+      "types": "./src/composables/useThemeColor.ts"
+    },
+    "./composables/useThemeMode": {
+      "import": { "types": "./src/composables/useThemeMode.ts", "default": "./src/composables/useThemeMode.ts" },
+      "types": "./src/composables/useThemeMode.ts"
+    },
+    "./components/SearchInput.vue": {
+      "import": { "types": "./src/components/SearchInput.vue", "default": "./src/components/SearchInput.vue" },
+      "types": "./src/components/SearchInput.vue"
+    },
+    "./uni-shim/nav": {
+      "import": { "types": "./src/uni-shim/nav.ts", "default": "./src/uni-shim/nav.ts" },
+      "types": "./src/uni-shim/nav.ts"
+    },
+    "./uni-shim/storage": {
+      "import": { "types": "./src/uni-shim/storage.ts", "default": "./src/uni-shim/storage.ts" },
+      "types": "./src/uni-shim/storage.ts"
+    }
+  },
+  "dependencies": {
+    "naive-ui": "^2.41.0",
+    "@vicons/ionicons5": "^0.13.0",
+    "vue-router": "^4.5.0",
+    "@zplayer/shared": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0",
+    "pinia": "^3.0.4",
+    "pinia-plugin-persistedstate": "^3.2.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4"
+  }
+}

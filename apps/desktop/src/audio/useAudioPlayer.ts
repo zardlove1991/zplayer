@@ -4,7 +4,7 @@ import {
   useAudioSettingStore,
 } from '@zplayer/shared/audio'
 import type { AudioShow, AudioEpisode } from '@zplayer/shared/audio'
-import { useAudioEngine, type AudioEngineCallbacks } from '@/composables/useAudioEngine'
+import { useAudioEngine, type AudioEngineCallbacks } from '@zplayer/app-core/composables/useAudioEngine'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'

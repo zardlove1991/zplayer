@@ -126,7 +126,7 @@ const fakeEngine = {
   destroy: vi.fn(),
 }
 
-vi.mock('@/composables/useAudioEngine', () => ({
+vi.mock('@zplayer/app-core/composables/useAudioEngine', () => ({
   useAudioEngine: (cb: any) => {
     Object.assign(engineCallbacks, cb)
     return fakeEngine

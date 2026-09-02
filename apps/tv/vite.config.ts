@@ -141,11 +141,18 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      // 注意：alias 是全局的 —— @zplayer/app-core 包内禁止写 '@/xxx'，否则会被解析成 apps/tv/src/xxx。
       '@': path.resolve(__dirname, 'src'),
     },
     // Monorepo 双 pinia 黑屏坑（desktop 已踩）：shared 与 app 各自解析一份 pinia 时，
     // shared store 用错 activePinia → undefined._s。强制统一解析到本包副本。
-    dedupe: ['pinia', 'pinia-plugin-persistedstate', 'vue'],
+    // naive-ui 为引入 app-core 后新增：包内组件（SearchInput）用到 NInput，不 dedupe 会打出两份 naive-ui。
+    dedupe: ['pinia', 'pinia-plugin-persistedstate', 'vue', 'naive-ui'],
+  },
+  optimizeDeps: {
+    // app-core 是 workspace 源码包（exports 直接指向 .ts / .vue），必须排除预打包：
+    // esbuild 预打包不会走 plugin-vue，包内 SearchInput.vue 会解析失败。
+    exclude: ['@zplayer/app-core'],
   },
   build: {
     rollupOptions: {
@@ -163,5 +170,9 @@ export default defineConfig({
     host: process.env.TV_DEV_HOST || '0.0.0.0',
     port: 2001,
     strictPort: true,
+    // app-core 在 workspace 根之外（相对本 app），dev server 默认 fs 限制会拦截其源码请求
+    fs: {
+      allow: [path.resolve(__dirname, '../..')],
+    },
   },
 })

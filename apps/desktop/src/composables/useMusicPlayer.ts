@@ -1,7 +1,7 @@
 import { ref, watch, nextTick } from 'vue'
 import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
 import type { MusicSong, PlayMode } from '@zplayer/shared/music'
-import { useAudioEngine } from './useAudioEngine'
+import { useAudioEngine } from '@zplayer/app-core/composables/useAudioEngine'
 import { showToast } from '@/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'

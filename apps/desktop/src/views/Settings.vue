@@ -19,7 +19,7 @@ import {
 } from '@zplayer/shared/music'
 import { DEFAULT_AGGREGATE_FILENAME, loadAggregatePlugin } from '@/utils/aggregate-plugin'
 import { isWebDAVConfigured } from '@zplayer/shared/core'
-import { useThemeColor } from '../composables/useThemeColor'
+import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { useSync, encodeConfigTransfer } from '@zplayer/shared/sync'
