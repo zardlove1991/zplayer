@@ -23,6 +23,14 @@
       "import": { "types": "./src/components/SearchInput.vue", "default": "./src/components/SearchInput.vue" },
       "types": "./src/components/SearchInput.vue"
     },
+    "./components/PageHeader.vue": {
+      "import": { "types": "./src/components/PageHeader.vue", "default": "./src/components/PageHeader.vue" },
+      "types": "./src/components/PageHeader.vue"
+    },
+    "./components/ToastHost.vue": {
+      "import": { "types": "./src/components/ToastHost.vue", "default": "./src/components/ToastHost.vue" },
+      "types": "./src/components/ToastHost.vue"
+    },
     "./uni-shim/nav": {
       "import": { "types": "./src/uni-shim/nav.ts", "default": "./src/uni-shim/nav.ts" },
       "types": "./src/uni-shim/nav.ts"
@@ -30,13 +38,23 @@
     "./uni-shim/storage": {
       "import": { "types": "./src/uni-shim/storage.ts", "default": "./src/uni-shim/storage.ts" },
       "types": "./src/uni-shim/storage.ts"
+    },
+    "./uni-shim/ui": {
+      "import": { "types": "./src/uni-shim/ui.ts", "default": "./src/uni-shim/ui.ts" },
+      "types": "./src/uni-shim/ui.ts"
+    },
+    "./utils/ad-strip-loader": {
+      "import": { "types": "./src/utils/ad-strip-loader.ts", "default": "./src/utils/ad-strip-loader.ts" },
+      "types": "./src/utils/ad-strip-loader.ts"
     }
   },
   "dependencies": {
     "naive-ui": "^2.41.0",
     "@vicons/ionicons5": "^0.13.0",
     "vue-router": "^4.5.0",
-    "@zplayer/shared": "workspace:*"
+    "hls.js": "^1.6.16",
+    "@zplayer/shared": "workspace:*",
+    "@zplayer/m3u8-strip": "workspace:*"
   },
   "peerDependencies": {
     "vue": "^3.5.0",

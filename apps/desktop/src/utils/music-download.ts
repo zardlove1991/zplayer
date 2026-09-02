@@ -33,7 +33,7 @@ import {
 import { CACHE_META_SCHEMA_VERSION } from './cache/types'
 import type { MusicCacheMeta } from './cache/types'
 import { useMusicDownloadStore } from '@/stores/music-download'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 /** 从流 URL 猜测文件扩展名 */
 function guessExtension(url: string, source: string): string {

@@ -16,7 +16,7 @@ import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicShortcuts } from '@/composables/useMusicShortcuts'
 import { useFetchImage } from '@/composables/useFetchImage'
 import { useMusicRate } from '@/composables/useMusicRate'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 const musicStore = useMusicStore()
 const { src: footerCover } = useFetchImage(() => musicStore.currentSong?.cover || '')

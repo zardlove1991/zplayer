@@ -2,9 +2,9 @@
 import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
 import { AddOutline, FolderOpenOutline, TerminalOutline } from '@vicons/ionicons5'
-import PageHeader from '../components/PageHeader.vue'
+import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import { useSiteStore, buildLocalTvboxSites, type Site, type LocalTvboxScript } from '@zplayer/shared/video'
-import { showToast } from '../uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })

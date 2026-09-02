@@ -380,9 +380,15 @@ importers:
       '@vicons/ionicons5':
         specifier: ^0.13.0
         version: 0.13.0
+      '@zplayer/m3u8-strip':
+        specifier: workspace:*
+        version: link:../m3u8-strip
       '@zplayer/shared':
         specifier: workspace:*
         version: link:../shared
+      hls.js:
+        specifier: ^1.6.16
+        version: 1.6.16
       naive-ui:
         specifier: ^2.41.0
         version: 2.44.1(vue@3.5.40(typescript@5.9.2))

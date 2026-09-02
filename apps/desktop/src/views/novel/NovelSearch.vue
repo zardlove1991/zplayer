@@ -9,7 +9,7 @@ import {
   useNovelSettingStore,
   type MergedSearchResult,
 } from '@zplayer/shared/novel'
-import PageHeader from '@/components/PageHeader.vue'
+import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import NovelSearchResultCard from '@/components/novel/NovelSearchResultCard.vue'
 
 defineOptions({ name: 'NovelSearch' })

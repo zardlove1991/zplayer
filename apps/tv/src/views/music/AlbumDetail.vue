@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAlbumSongs, getMusicAdapter, type MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
-import PageHeader from '@/components/PageHeader.vue'
+import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import SongList from '@/components/music/SongList.vue'
 
 defineOptions({ name: 'MusicAlbumDetail' })

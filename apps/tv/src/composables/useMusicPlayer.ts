@@ -2,7 +2,7 @@ import { ref, watch, nextTick } from 'vue'
 import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
 import type { MusicSong, PlayMode } from '@zplayer/shared/music'
 import { useAudioEngine } from '@zplayer/app-core/composables/useAudioEngine'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 // 从 desktop useMusicPlayer.ts 裁剪的 TV 版：
 // - 保留核心链路：playSong（原源取流 → 跨源竞速兜底 → 播放 → 历史/歌词）、

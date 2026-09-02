@@ -4,7 +4,7 @@ import { NButton, NModal, NSpin } from 'naive-ui'
 import type { MusicSong, MvDetail } from '@zplayer/shared/music'
 import { getMusicAdapter } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { proxyUrl } from '@/api/http'
 
 const show = defineModel<boolean>('show', { default: false })

@@ -5,7 +5,7 @@ import type { MusicSong, MvDetail } from '@zplayer/shared/music'
 import { getMusicAdapter } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useAudioPlayer } from '@/audio/useAudioPlayer'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 const show = defineModel<boolean>('show', { default: false })
 const props = withDefaults(defineProps<{

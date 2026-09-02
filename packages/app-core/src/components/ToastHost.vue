@@ -2,7 +2,10 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { getUniShimEmitter } from '../uni-shim/ui'
 
-// 桌面端承载 uni.showToast 的渲染：订阅 uni-shim/ui 事件总线，展示浮动 toast。
+// 承载 uni.showToast 的渲染：订阅 uni-shim/ui 事件总线，展示浮动 toast。
+// 样式用内联 + 两端同名 CSS 变量（--bg-elevated/--border/--text-primary/--shadow-lg，
+// desktop 与 tv 的 style.css 均已定义）。原 desktop 版写的 --color-bg-elevated 等
+// 变量在两端都不存在，背景/边框/文字色实际全部失效——此处以 TV 内联版为准即视为修复。
 const toasts = ref<{ id: number, title: string }[]>([])
 let idSeq = 0
 let handler: ((payload: any) => void) | null = null
@@ -25,11 +28,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="toast-host fixed top-16 right-4 z-[9999] flex flex-col gap-2 pointer-events-none">
+  <div class="toast-host" style="position: fixed; top: 64px; right: 16px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; pointer-events: none;">
     <div
       v-for="t in toasts"
       :key="t.id"
-      class="toast-item px-4 py-2 rounded-lg bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-lg text-sm text-[var(--color-text-primary)] backdrop-blur-md"
+      class="toast-item"
+      style="padding: 8px 16px; border-radius: 10px; background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-lg); font-size: 13px; color: var(--text-primary); backdrop-filter: blur(8px);"
     >
       {{ t.title }}
     </div>

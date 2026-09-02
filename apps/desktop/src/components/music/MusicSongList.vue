@@ -7,7 +7,7 @@ import type { MusicSong } from '@zplayer/shared/music'
 import { useMusicStore, useMusicFavoriteStore } from '@zplayer/shared/music'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong } from '@/utils/music-download'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import SongItem from './SongItem.vue'
 
 const props = withDefaults(defineProps<{

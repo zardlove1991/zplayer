@@ -8,7 +8,7 @@ import {
   resolveMusicSource,
   type MusicPlaylist, type MusicArtist, type MusicMvItem, type MusicSong,
 } from '@zplayer/shared/music'
-import PageHeader from '@/components/PageHeader.vue'
+import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import TvTabs from '@/components/TvTabs.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'

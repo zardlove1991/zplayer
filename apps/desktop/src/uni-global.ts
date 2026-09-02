@@ -5,7 +5,7 @@
 // - showToast/showModal → naive-ui（ui shim，通过 emitter）
 // - getStorageSync 等 → localStorage（storage shim）
 
-import * as ui from './uni-shim/ui'
+import * as ui from '@zplayer/app-core/uni-shim/ui'
 // nav / storage 已下沉到 @zplayer/app-core（两端 0% 差异）
 import * as nav from '@zplayer/app-core/uni-shim/nav'
 import * as storage from '@zplayer/app-core/uni-shim/storage'

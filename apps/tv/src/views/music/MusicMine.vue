@@ -18,8 +18,8 @@ import {
 } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
-import { showToast } from '@/uni-shim/ui'
-import PageHeader from '@/components/PageHeader.vue'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
+import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import TvTabs from '@/components/TvTabs.vue'
 import SongList from '@/components/music/SongList.vue'
 

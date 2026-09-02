@@ -18,7 +18,7 @@ import {
 import type { MusicQuality, MusicSong, PlayMode } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { suspendTvNavigation, resumeTvNavigation, clearTvFocus, focusFirst } from '@/composables/useTvFocus'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { proxyResourceUrl } from '@/api/http'
 
 // TV 全屏大播放页（替代 desktop 的 Teleport 弹层 MusicPlayer）。

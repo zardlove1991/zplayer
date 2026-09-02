@@ -13,7 +13,7 @@ import {
 import { useAudioPlayer } from '@/audio/useAudioPlayer'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 import EpisodeRow from '@/components/audio/EpisodeRow.vue'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 defineOptions({ name: 'AudioShow' })
 

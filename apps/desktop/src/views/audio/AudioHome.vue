@@ -27,8 +27,8 @@ import {
 } from '@zplayer/shared/audio'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 import MusicTabs from '@/components/music/MusicTabs.vue'
-import PageHeader from '@/components/PageHeader.vue'
-import { showToast } from '@/uni-shim/ui'
+import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 defineOptions({ name: 'AudioHome' })
 

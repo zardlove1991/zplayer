@@ -15,7 +15,7 @@ import { useMusicRate } from '@/composables/useMusicRate'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
 import { scheduleDataSync } from '@/utils/webdav'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import VinylCover from './VinylCover.vue'
 import MvPlayerModal from './MvPlayerModal.vue'
 

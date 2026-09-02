@@ -7,7 +7,7 @@ import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMessage } from 'naive-ui'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
-import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
+import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { parseEpisodeUrl, usePlaybackSourceResolver, type PlaybackSourceResult } from '@/composables/usePlaybackSource'
 
 /**

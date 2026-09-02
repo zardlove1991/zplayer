@@ -8,7 +8,7 @@ import { useAudioEngine, type AudioEngineCallbacks } from '@zplayer/app-core/com
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'
-import { showToast } from '@/uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import {
   activateMediaSession,
   bindMediaSessionController,

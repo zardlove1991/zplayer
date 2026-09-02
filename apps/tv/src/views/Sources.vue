@@ -2,9 +2,9 @@
 import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NModal, NSwitch, NSelect, NEmpty, NIcon } from 'naive-ui'
 import { AddOutline, FolderOpenOutline } from '@vicons/ionicons5'
-import PageHeader from '../components/PageHeader.vue'
+import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import { useSiteStore, type Site } from '@zplayer/shared/video'
-import { showToast } from '../uni-shim/ui'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { useSiteHealth } from '@/composables/useSiteHealth'
 import { useSiteHealthStore, type SiteHealth } from '@/stores/site-health'
 

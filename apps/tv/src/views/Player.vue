@@ -10,7 +10,7 @@ import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { proxyUrl } from '@/api/http'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
-import { createAdStripLoader } from '@/utils/m3u8-ad-strip/ad-strip-loader'
+import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { suspendTvNavigation, resumeTvNavigation, focusFirst, clearTvFocus, focusTvElement } from '@/composables/useTvFocus'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
