@@ -128,20 +128,23 @@ function copyPin() {
   flex-wrap: wrap;
 }
 
-.pairing-header :deep(.n-tag) {
+/* n-tag 把 children 渲染到 .n-tag__content 内,直接改它的对齐 + 间距 */
+.pairing-header :deep(.n-tag__content) {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-weight: 500;
+  gap: 5px;
+  padding-left: 0;
 }
 
 /* === 状态圆点 === */
 .dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
+  /* 拉近与文字的距离(抵消 n-tag 内容区左侧 padding + 字符间距) */
+  margin-right: -1px;
 }
 .dot-pulse {
   background: var(--accent);
