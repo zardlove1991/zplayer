@@ -18,78 +18,301 @@ const emit = defineEmits<{
 }>()
 
 const addressText = computed(() => props.status?.addresses?.slice(0, 2).join(' / ') || '')
+
+// 倒计时进度(0-100)。自己从 status.expiresAt + ttlMs 算,避免依赖父组件传的 prop
+// (HMR 缓存或父组件忘传时,这里仍能正确渲染)
+const progressPercent = computed(() => {
+  const expiresAt = props.status?.expiresAt
+  if (!expiresAt) return 0
+  const totalMs = (props.status as { ttlMs?: number } | null)?.ttlMs ?? 120_000
+  const remainingMs = Math.max(0, expiresAt - Date.now())
+  return Math.min(100, Math.round((remainingMs / totalMs) * 100))
+})
+
+function copyPin() {
+  const pin = props.status?.pin
+  if (!pin) return
+  void navigator.clipboard?.writeText?.(pin)
+}
 </script>
 
 <template>
-  <section class="setting-section">
-    <h3 class="section-title">TV 一键配对</h3>
-
-    <div class="set-row">
-      <span class="set-text">配对状态</span>
-      <span class="set-val">
-        <NTag v-if="status?.running" type="success">等待 TV 输入 PIN</NTag>
-        <NTag v-else-if="completedDevice" type="info">已完成</NTag>
-        <NTag v-else type="default">未开启</NTag>
-      </span>
+  <section class="setting-section pairing-panel">
+    <div class="pairing-header">
+      <h3 class="section-title">TV 一键配对</h3>
+      <NTag v-if="status?.running" type="success" round>
+        <span class="dot dot-pulse" />等待 TV 输入 PIN
+      </NTag>
+      <NTag v-else-if="completedDevice" type="success" round>
+        <span class="dot dot-ok" />配对完成
+      </NTag>
+      <NTag v-else-if="errorMessage" type="error" round>
+        <span class="dot dot-err" />配对失败
+      </NTag>
+      <NTag v-else round>
+        <span class="dot dot-idle" />未开启
+      </NTag>
     </div>
 
-    <div v-if="status?.running" class="pairing-code">
-      <div class="pairing-pin">{{ status.pin }}</div>
+    <!-- 配对中：突出 PIN + 进度条 -->
+    <div v-if="status?.running" class="pairing-card">
+      <div class="pairing-pin-label">在 TV 端「设置 → 初始配对」输入此 PIN</div>
+      <div class="pairing-pin" :title="'点击复制 PIN'" @click="copyPin">
+        {{ status.pin }}
+      </div>
+      <div class="pairing-progress">
+        <div class="pairing-progress-bar" :style="{ width: progressPercent + '%' }" />
+      </div>
       <div class="pairing-meta">
-        <span>剩余 {{ remainingSeconds }} 秒</span>
-        <span v-if="addressText">{{ addressText }}</span>
-        <span v-if="status.broadcastError">自动发现不可用，可在 TV 手动填 {{ addressText || '本机 IP' }}:{{ status.port }}</span>
+        <div class="meta-row">
+          <span class="meta-key">剩余时间</span>
+          <span class="meta-val countdown-num">{{ remainingSeconds }} 秒</span>
+        </div>
+        <div class="meta-row" v-if="addressText">
+          <span class="meta-key">本机地址</span>
+          <span class="meta-val mono">{{ addressText }}:{{ status.port }}</span>
+        </div>
+        <div v-if="status.broadcastError" class="pairing-warn">
+          自动发现不可用,请在 TV 端「初始配对」里选「手动连接」并填上述地址
+        </div>
       </div>
     </div>
 
-    <div v-else-if="completedDevice" class="set-hint">{{ completedDevice }} 已导入配置并拉取聚合插件。</div>
-    <div v-if="errorMessage" class="set-hint pairing-error">{{ errorMessage }}</div>
+    <!-- 配对成功 -->
+    <div v-else-if="completedDevice" class="pairing-banner pairing-banner-success">
+      <span class="badge-icon">✓</span>
+      <span>{{ completedDevice }} 已导入配置并拉取聚合插件</span>
+    </div>
+
+    <!-- 错误（未在配对中） -->
+    <div v-else-if="errorMessage" class="pairing-banner pairing-banner-error">
+      <span class="badge-icon">!</span>
+      <span>{{ errorMessage }}</span>
+    </div>
+
+    <!-- 空闲态 -->
+    <div v-else class="pairing-idle">
+      <p>桌面端启动后,TV 端打开「设置 → 初始配对」即可自动发现本机</p>
+    </div>
 
     <div class="sync-actions">
       <NButton
         type="primary"
+        size="medium"
         :loading="starting"
         :disabled="!configured || (!!status?.running)"
         @click="emit('start')"
       >
-        {{ status?.running ? '配对中' : '开始配对' }}
+        {{ status?.running ? '配对中…' : '开始配对' }}
       </NButton>
-      <NButton v-if="status?.running" @click="emit('stop')">停止</NButton>
+      <NButton v-if="status?.running" size="medium" @click="emit('stop')">停止</NButton>
     </div>
 
-    <div class="set-hint">TV 端打开「设置 → 初始配对」，自动发现本机后输入 PIN。</div>
-    <div class="set-hint">仅传输 WebDAV 与聚合插件配置，不包含 AI、TMDB 和本地数据。</div>
+    <div class="pairing-foot">仅传输 WebDAV 与聚合插件配置,不包含 AI、TMDB 和本地数据</div>
   </section>
 </template>
 
 <style scoped>
-.pairing-code {
+.pairing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* === 顶部标题 + 状态标签 === */
+.pairing-header {
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 16px;
-  margin: 12px 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card);
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pairing-header :deep(.n-tag) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+/* === 状态圆点 === */
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.dot-pulse {
+  background: var(--accent);
+  animation: pairing-pulse 1.4s ease-in-out infinite;
+}
+.dot-ok { background: #67c23a; }
+.dot-err { background: #f56c6c; }
+.dot-idle { background: var(--text-muted); }
+
+@keyframes pairing-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 var(--accent); }
+  50% { opacity: 0.6; transform: scale(1.25); box-shadow: 0 0 0 4px transparent; }
+}
+
+/* === 配对中卡片 === */
+.pairing-card {
+  background: linear-gradient(135deg, var(--bg-card) 0%, var(--bg-elevated) 100%);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  padding: 22px 24px 18px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+}
+
+.pairing-pin-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  margin-bottom: 6px;
+  text-align: center;
 }
 
 .pairing-pin {
-  font-size: 36px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  font-variant-numeric: tabular-nums;
+  font-size: 56px;
+  font-weight: 800;
+  font-family: 'SF Mono', 'Monaco', 'Cascadia Code', 'Consolas', 'Menlo', monospace;
+  letter-spacing: 0.35em;
+  text-align: center;
+  color: var(--accent);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  padding: 8px 0 14px;
+  user-select: all;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.pairing-pin:hover { transform: scale(1.02); }
+.pairing-pin:active { transform: scale(0.98); }
+
+/* 进度条 */
+.pairing-progress {
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.pairing-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 70%, white 30%));
+  border-radius: 2px;
+  transition: width 1s linear;
 }
 
 .pairing-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  color: var(--text-secondary);
+  gap: 6px;
   font-size: 13px;
 }
 
-.pairing-error {
+.meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.meta-key {
+  color: var(--text-secondary);
+}
+
+.meta-val {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.countdown-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.mono {
+  font-family: 'SF Mono', 'Monaco', 'Cascadia Code', 'Consolas', 'Menlo', monospace;
+  font-size: 12.5px;
+}
+
+.pairing-warn {
+  margin-top: 4px;
+  padding: 8px 12px;
+  background: rgba(245, 108, 108, 0.08);
+  border-left: 3px solid #f56c6c;
+  border-radius: 0 4px 4px 0;
   color: #f56c6c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* === 成功 / 错误 横条 === */
+.pairing-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.pairing-banner-success {
+  background: rgba(103, 194, 58, 0.08);
+  border-left: 3px solid #67c23a;
+  color: var(--text-primary);
+}
+
+.pairing-banner-error {
+  background: rgba(245, 108, 108, 0.08);
+  border-left: 3px solid #f56c6c;
+  color: #f56c6c;
+}
+
+.badge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: white;
+  font-weight: 700;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.pairing-banner-success .badge-icon { background: #67c23a; }
+.pairing-banner-error .badge-icon { background: #f56c6c; }
+
+/* === 空闲态 === */
+.pairing-idle {
+  padding: 18px 16px;
+  background: var(--bg-card);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* === 操作按钮 === */
+.sync-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* === 底部说明 === */
+.pairing-foot {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.5;
 }
 </style>
