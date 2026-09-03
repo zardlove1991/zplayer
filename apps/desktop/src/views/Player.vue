@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Hls from 'hls.js'
-import DPlayer, { type DPlayerOptions } from 'dplayer'
+import type { DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
 import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline, Checkmark, EllipsisHorizontal, DownloadOutline } from '@vicons/ionicons5'
@@ -16,6 +15,7 @@ import { useFilm } from '@zplayer/shared/video'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
+import { createDPlayerLoader } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/video-cache'
@@ -76,7 +76,7 @@ function markIntroFromCurrent() {
   if (!Number.isFinite(time) || time <= 0) return
   introSkip.recordBehavior(filmName.value, Math.round(time))
   applyPlanNow()
-  dp?.notice(`已标记片头结束点 ${fmtMark(time)}，本番所有剧集生效`)
+  playerLoader?.player.notice(`已标记片头结束点 ${fmtMark(time)}，本番所有剧集生效`)
 }
 
 function markOutroFromCurrent() {
@@ -90,7 +90,7 @@ function markOutroFromCurrent() {
   // 当前已播到新片尾起点之内时，本集不因这次标记立即切集
   if (canAutoSkipNow() && time >= duration - tail) hasSkippedOutro.value = true
   applyPlanNow()
-  dp?.notice(`已标记片尾起点 -${fmtMark(tail)}，本番所有剧集生效`)
+  playerLoader?.player.notice(`已标记片尾起点 -${fmtMark(tail)}，本番所有剧集生效`)
 }
 // === 路由参数 ===
 const filmId = ref('')
@@ -115,8 +115,7 @@ const epListRef = ref<HTMLDivElement | null>(null)
 const episodeScrollTargetIndex = ref(-1)
 const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
-let dp: DPlayer | null = null
-let hls: Hls | null = null
+let playerLoader: ReturnType<typeof createDPlayerLoader> | null = null
 let skipSession = 0
 let resolveSession = 0
 let isPageActive = true
@@ -324,39 +323,11 @@ async function resolveAndPlay(index: number, seek = 0) {
 }
 
 // === 初始化播放（DPlayer + customType 接管 HLS，pLoader 即时过滤广告） ===
-function currentAccentColor(): string {
-  return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#b7daff'
-}
-
+// 期 3 抽离：跨端骨架（HLS / customType / options 基础 / 事件分发）下沉到
+// createDPlayerLoader；端独有通过 extendOptions / onMetadata / onTimeUpdate /
+// onFatalError / onEndedAutoPlayNext / onPlay(onloadedmetadata 第一步已设 playbackRate) 注入。
 function currentDanmakuId(): string {
   return md5(`${filmId.value}|${siteStore.currentSiteId || ''}|${playFlag.value}`)
-}
-
-function startHls(video: HTMLVideoElement, url: string) {
-  if (hls) {
-    try { hls.destroy() } catch {}
-    hls = null
-  }
-  const instance = new Hls({
-    pLoader: adStripLoader,
-    // Electron 完整 Chromium，允许自动播放：先静音启动，装好流后再出声
-    autoStartLoad: true,
-  })
-  hls = instance
-  instance.on(Hls.Events.MANIFEST_PARSED, () => {
-    video.muted = true
-    video.play().catch(() => {})
-    // 500ms 后取消静音（参考 H5 yb-video 的 hlsMuted 策略，规避自动播放限制）
-    setTimeout(() => { video.muted = false }, 500)
-  })
-  instance.on(Hls.Events.ERROR, (_e, data) => {
-    if (data.fatal) {
-      error.value = '播放出错'
-      loading.value = false
-    }
-  })
-  instance.loadSource(url)
-  instance.attachMedia(video)
 }
 
 function initPlayer(url: string, seek = 0, retry = 0) {
@@ -376,144 +347,123 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   const session = ++skipSession
   hasSkippedOutro.value = false
 
-  const isHls = url.includes('.m3u8') || url.includes('.mpd')
-  const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)
-  if (isHls && !Hls.isSupported()) {
-    error.value = '当前环境不支持 HLS 播放'
-    loading.value = false
-    return
-  }
-  if (!isHls && !isDirect) {
-    error.value = '暂不支持此播放格式'
-    loading.value = false
-    return
-  }
-
-  const options: DPlayerOptions = {
-    container,
-    lang: 'zh-cn',
-    theme: currentAccentColor(),
-    autoplay: false,
-    volume: 0.7,
-    video: {
+  try {
+    playerLoader = createDPlayerLoader({
+      container,
       url,
-      type: isHls ? 'customHls' : 'normal',
-    },
-    // LunaTV 式标记：右键把当前位置记为片头结束点/片尾开始点（全番生效）
-    contextmenu: [
-      { text: '标记片头（当前位置）', click: () => markIntroFromCurrent() },
-      { text: '标记片尾（当前位置）', click: () => markOutroFromCurrent() },
-    ],
-  }
-
-  if (isHls) {
-    options.video.customType = {
-      customHls: (video) => {
-        videoEl.value = video
-        startHls(video, url)
+      seek,
+      // desktop:Electron 完整 Chromium 直连,不需要代理
+      proxyUrl: u => u,
+      adStripLoader,
+      // desktop 独有:弹幕 + 右键标记片头/片尾
+      extendOptions: (options) => {
+        // LunaTV 式标记:右键把当前位置记为片头结束点/片尾开始点(全番生效)
+        options.contextmenu = [
+          { text: '标记片头（当前位置）', click: () => markIntroFromCurrent() },
+          { text: '标记片尾（当前位置）', click: () => markOutroFromCurrent() },
+        ]
+        if (playerStore.danmakuEnabled) {
+          const api = playerStore.danmakuApi.trim().replace(/\/v3\/?$/i, '').replace(/\/+$/, '')
+          options.danmaku = {
+            id: currentDanmakuId(),
+            api: api ? `${api}/` : '',
+            token: '',
+            maximum: 1000,
+            user: playerStore.danmakuUserId.trim() || '观众',
+          }
+          // 未配置 DPlayer v3 API 时走本地弹幕,保证开箱即用
+          if (!api) options.apiBackend = createLocalDanmakuBackend()
+        }
+        return options
       },
-    }
+      // onloadedmetadata(composable 已设 playbackRate)
+      onMetadata: ({ video, player }) => {
+        loading.value = false
+        const duration = video.duration
+        // 两级降级:番级手动标记 > 全局默认值
+        const plan = introSkip.getPlan(filmName.value, duration)
+        livePlan.value = plan
+        const canAutoSkip = playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)
+
+        let startAt = seek
+        outroStartTime = canAutoSkip && plan.ed ? plan.ed.start : null
+        // 起播跳过 + 续播不闪跳:续播点在 OP 区间内 → 直接起播于 op.end
+        if (canAutoSkip && plan.op && Number.isFinite(duration)) {
+          const opEnd = Math.min(plan.op.end, duration - 1)
+          if (opEnd > 0) startAt = Math.max(startAt, opEnd)
+        }
+        seekTime.value = startAt
+        // 已续播到片尾时不再立刻切集,让用户把这一段看完。
+        hasSkippedOutro.value = outroStartTime != null && startAt >= outroStartTime
+        if (startAt > 0 && Number.isFinite(duration)) player.seek(startAt)
+
+        // 兜底教学按钮:尚无手动标记时显示
+        showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value) && playerStore.autoSkipIntroOutro
+        showOutroSkip.value = false
+      },
+      // ontimeupdate:端独有全部时间相关逻辑
+      onTimeUpdate: ({ video, player }) => {
+        const time = video.currentTime
+        const duration = video.duration || 0
+        if (time <= 0) return
+        // 快速跳过按钮:无逐片缓存 + 片头区域(<180s)显示;用户拖走/跳过后隐藏。
+        if (showQuickSkip.value && (time > 180 || time < 5)) showQuickSkip.value = false
+        // 片尾跳过提示:进入片尾区(outro 起点 或 最后 90s)时显示。
+        const outroThreshold = outroStartTime ?? (duration > 0 ? duration - 90 : null)
+        showOutroSkip.value = playerStore.autoSkipIntroOutro
+          && outroThreshold != null
+          && time >= outroThreshold - 5
+          && time < duration - 1
+        // 等待 seek 完成
+        if (seekTime.value > 0 && !hasResumed.value) {
+          if (time >= seekTime.value * 0.5) hasResumed.value = true
+          return
+        }
+        if (autoSkipOutro(video, outroStartTime, skipSession)) return
+        // op 区间自动跳(livePlan 支持数据迟到生效)
+        const live = livePlan.value
+        if (
+          live?.op
+          && playerStore.autoSkipIntroOutro
+          && (!isInRoom.value || isOwner.value)
+          && time >= live.op.start
+          && time < live.op.end - 5
+        ) {
+          player.seek(live.op.end)
+          showQuickSkip.value = false
+          return
+        }
+        // 每 5s 保存进度
+        const now = Date.now()
+        if (now - lastSaveTime < 5000) return
+        lastSaveTime = now
+        persistProgress(time, video.duration || 0)
+      },
+      onFatalError: (msg) => {
+        error.value = msg
+        loading.value = false
+      },
+      onEndedAutoPlayNext: () => {
+        // 房间内非房员:不切下一集,让房员继续跟随房主
+        if (isInRoom.value && !isOwner.value) return false
+        if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
+          switchEpisode(currentIndex.value + 1)
+          return true
+        }
+        return false
+      },
+      sessionToken: session,
+      defaultPlaybackRate: playerStore.defaultPlaybackRate,
+    })
+  }
+  catch (e: unknown) {
+    // createDPlayerLoader 在 HLS 不支持 / 格式不支持时 throw,onFatalError 已设 error.value
+    // 此处兜底:某些环境 isSupported 检查前已 throw(罕见),防止崩溃
+    console.warn('[player] createDPlayerLoader failed:', e)
+    return
   }
 
-  if (playerStore.danmakuEnabled) {
-    const api = playerStore.danmakuApi.trim().replace(/\/v3\/?$/i, '').replace(/\/+$/, '')
-    options.danmaku = {
-      id: currentDanmakuId(),
-      api: api ? `${api}/` : '',
-      token: '',
-      maximum: 1000,
-      user: playerStore.danmakuUserId.trim() || '观众',
-    }
-    // 未配置 DPlayer v3 API 时走本地弹幕，保证开箱即用
-    if (!api) options.apiBackend = createLocalDanmakuBackend()
-  }
-
-  const player = new DPlayer(options)
-  dp = player
-  videoEl.value = player.video
-  const video = player.video
-
-  // 原生 <video> 事件（m3u8 / 直链通用）；outroStartTime 为组件级共享变量
-  video.onloadedmetadata = () => {
-    loading.value = false
-    const duration = video.duration
-    // 两级降级：番级手动标记 > 全局默认值
-    const plan = introSkip.getPlan(filmName.value, duration)
-    livePlan.value = plan
-    const canAutoSkip = playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)
-
-    let startAt = seek
-    outroStartTime = canAutoSkip && plan.ed ? plan.ed.start : null
-    // 起播跳过 + 续播不闪跳：续播点在 OP 区间内 → 直接起播于 op.end
-    if (canAutoSkip && plan.op && Number.isFinite(duration)) {
-      const opEnd = Math.min(plan.op.end, duration - 1)
-      if (opEnd > 0) startAt = Math.max(startAt, opEnd)
-    }
-    seekTime.value = startAt
-    // 已续播到片尾时不再立刻切集，让用户把这一段看完。
-    hasSkippedOutro.value = outroStartTime != null && startAt >= outroStartTime
-    if (startAt > 0 && Number.isFinite(duration)) player.seek(startAt)
-    // 播放速率
-    video.playbackRate = playerStore.defaultPlaybackRate
-
-    // 兜底教学按钮：尚无手动标记时显示
-    showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value) && playerStore.autoSkipIntroOutro
-    showOutroSkip.value = false
-  }
-  video.ontimeupdate = () => {
-    const time = video.currentTime
-    const duration = video.duration || 0
-    if (time <= 0) return
-    // 快速跳过按钮：无逐片缓存 + 片头区域（<180s）显示；用户拖走/跳过后隐藏。
-    if (showQuickSkip.value && (time > 180 || time < 5)) showQuickSkip.value = false
-    // 片尾跳过提示：进入片尾区（outro 起点 或 最后 90s）时显示。
-    const outroThreshold = outroStartTime ?? (duration > 0 ? duration - 90 : null)
-    showOutroSkip.value = playerStore.autoSkipIntroOutro
-      && outroThreshold != null
-      && time >= outroThreshold - 5
-      && time < duration - 1
-    // 等待 seek 完成
-    if (seekTime.value > 0 && !hasResumed.value) {
-      if (time >= seekTime.value * 0.5) hasResumed.value = true
-      return
-    }
-    if (autoSkipOutro(video, outroStartTime, session)) return
-    // op 区间自动跳（livePlan 支持数据迟到生效）
-    const live = livePlan.value
-    if (
-      live?.op
-      && playerStore.autoSkipIntroOutro
-      && (!isInRoom.value || isOwner.value)
-      && time >= live.op.start
-      && time < live.op.end - 5
-    ) {
-      player.seek(live.op.end)
-      showQuickSkip.value = false
-      return
-    }
-    // 每 5s 保存进度
-    const now = Date.now()
-    if (now - lastSaveTime < 5000) return
-    lastSaveTime = now
-    persistProgress(time, video.duration || 0)
-  }
-  video.onended = () => {
-    saveProgress()
-    if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
-      switchEpisode(currentIndex.value + 1)
-    }
-  }
-  video.onerror = () => {
-    error.value = '播放出错'
-    loading.value = false
-  }
-
-  if (!isHls) {
-    // 直链：原生播放
-    video.muted = true
-    video.play().catch(() => {})
-    setTimeout(() => { video.muted = false }, 500)
-  }
+  videoEl.value = playerLoader!.video
 }
 
 /** 快速跳过：跳到 OP 结束区域（+quickSkipSeconds）。尚无片头标记时落点即 head（零成本学习，不覆盖精确标记）。 */
@@ -521,7 +471,8 @@ function quickSkip() {
   const video = videoEl.value
   if (!video || !Number.isFinite(video.duration)) return
   const target = Math.min(video.currentTime + playerStore.quickSkipSeconds, video.duration - 1)
-  dp?.seek(target)
+  // 期 3:playerLoader 持有 DPlayer 实例,seek 走 player.seek(target)
+  playerLoader?.player.seek(target)
   if (!introSkip.hasMark(filmName.value, 'head')) {
     introSkip.recordBehavior(filmName.value, Math.round(target))
     applyPlanNow()
@@ -575,24 +526,12 @@ function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, s
 }
 
 function destroyPlayer() {
-  if (hls) {
-    try { hls.destroy() } catch {}
-    hls = null
+  // 期 3:hls + dp + video handler 统一由 playerLoader.destroy() 接管
+  if (playerLoader) {
+    playerLoader.destroy()
+    playerLoader = null
   }
-  if (dp) {
-    try { dp.destroy() } catch {}
-    dp = null
-  }
-  const video = videoEl.value
-  if (video) {
-    video.removeAttribute('src')
-    video.load()
-    video.onloadedmetadata = null
-    video.ontimeupdate = null
-    video.onended = null
-    video.onerror = null
-    videoEl.value = null
-  }
+  videoEl.value = null
 }
 
 // === 进度保存 ===

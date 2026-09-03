@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Hls from 'hls.js'
-import DPlayer, { type DPlayerOptions } from 'dplayer'
 import { NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
 import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
@@ -11,6 +9,7 @@ import { useSiteStore } from '@zplayer/shared/video'
 import { proxyUrl } from '@/api/http'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
+import { createDPlayerLoader } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { suspendTvNavigation, resumeTvNavigation, focusFirst, clearTvFocus, focusTvElement } from '@/composables/useTvFocus'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
@@ -68,11 +67,12 @@ const epListRef = ref<HTMLDivElement | null>(null)
 const episodeScrollTargetIndex = ref(-1)
 const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
-let dp: DPlayer | null = null
-let hls: Hls | null = null
+let playerLoader: ReturnType<typeof createDPlayerLoader> | null = null
 const attemptedRouteIndexes = new Set<number>()
 let skipSession = 0
 let resolveSession = 0
+// 期 3:onMetadata 写入,onTimeUpdate + autoSkipOutro 读取,提到端外层共享
+let outroStartTime: number | null = null
 let isPageActive = true
 
 // === 派生 ===
@@ -201,16 +201,16 @@ function onTvKey(e: KeyboardEvent) {
       break
     case 'Enter':
       e.preventDefault()
-      dp?.toggle()
+      playerLoader?.player.toggle()
       break
     case 'ArrowLeft':
-      if (video) { e.preventDefault(); dp?.seek(Math.max(0, video.currentTime - 10)) }
+      if (video) { e.preventDefault(); playerLoader?.player.seek(Math.max(0, video.currentTime - 10)) }
       break
     case 'ArrowRight':
       // metadata 未加载时 duration 是 NaN/Infinity，个别内核 seek(Infinity) 会抛异常
       if (video && Number.isFinite(video.duration)) {
         e.preventDefault()
-        dp?.seek(Math.min(video.duration, video.currentTime + 10))
+        playerLoader?.player.seek(Math.min(video.duration, video.currentTime + 10))
       }
       break
     case 'ArrowUp':
@@ -229,12 +229,12 @@ function onTvKey(e: KeyboardEvent) {
 }
 
 function setVolume(v: number) {
-  try { dp?.volume(v, true) } catch { /* DPlayer 未就绪时忽略 */ }
+  try { playerLoader?.player.volume(v, true) } catch { /* DPlayer 未就绪时忽略 */ }
 }
 
 function togglePlayback() {
-  if (dp) {
-    dp.toggle()
+  if (playerLoader) {
+    playerLoader.player.toggle()
     return
   }
   if (videoEl.value?.paused) void videoEl.value.play()
@@ -331,37 +331,8 @@ async function resolveAndPlay(index: number, seek = 0) {
 }
 
 // === 初始化播放（DPlayer + customType 接管 HLS，pLoader 即时过滤广告） ===
-function currentAccentColor(): string {
-  return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#b7daff'
-}
-
-function startHls(video: HTMLVideoElement, url: string) {
-  if (hls) {
-    try { hls.destroy() } catch {}
-    hls = null
-  }
-  const instance = new Hls({
-    pLoader: adStripLoader,
-    autoStartLoad: true,
-  })
-  const session = resolveSession
-  hls = instance
-  instance.on(Hls.Events.MANIFEST_PARSED, () => {
-    video.muted = true
-    video.play().catch(() => {})
-    // 500ms 后取消静音（规避 WebView 自动播放策略限制，mobile/desktop 同款策略）
-    setTimeout(() => { video.muted = false }, 500)
-  })
-  instance.on(Hls.Events.ERROR, (_e, data) => {
-    if (session !== resolveSession) return
-    if (data.fatal) {
-      handlePlaybackFailure('播放出错')
-    }
-  })
-  instance.loadSource(url)
-  instance.attachMedia(video)
-}
-
+// 期 3 抽离：跨端骨架下沉到 createDPlayerLoader；tv 独有通过 onMetadata / onTimeUpdate /
+// onFatalError / onEndedAutoPlayNext / 5 个 video 缓冲事件 hook 注入。
 function initPlayer(url: string, seek = 0, retry = 0) {
   const container = playerContainer.value
   if (!container) {
@@ -377,125 +348,93 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   const session = ++skipSession
   hasSkippedOutro.value = false
 
-  const isHls = url.includes('.m3u8') || url.includes('.mpd')
-  const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)
-  if (isHls && !Hls.isSupported()) {
-    handlePlaybackFailure('当前环境不支持 HLS 播放')
-    return
-  }
-  if (!isHls && !isDirect) {
-    handlePlaybackFailure('暂不支持此播放格式')
-    return
-  }
-
   // 播放 URL 过代理：B 站等 CDN 强校验 Referer（desktop 靠 Electron session 注入，TV 没有）。
   // 浏览器 dev → /__proxy/（vite 中间件补 Referer + m3u8 广告过滤改写）；
   // Capacitor 原生态 proxyUrl 原样返回（<video>/hls.js 直连，Referer 校验源列为已知限制）。
-  const playbackUrl = proxyUrl(url)
-  console.log('[tv-player] initPlayer url=', url.slice(0, 100), '→ playback:', playbackUrl.slice(0, 100))
+  console.log('[tv-player] initPlayer url=', url.slice(0, 100), '→ via proxyUrl')
 
-  const options: DPlayerOptions = {
-    container,
-    lang: 'zh-cn',
-    theme: currentAccentColor(),
-    autoplay: false,
-    volume: 0.7,
-    video: {
-      url: playbackUrl,
-      type: isHls ? 'customHls' : 'normal',
-    },
-  }
-
-  if (isHls) {
-    options.video.customType = {
-      customHls: (video) => {
-        videoEl.value = video
-        startHls(video, playbackUrl)
+  try {
+    playerLoader = createDPlayerLoader({
+      container,
+      url,
+      seek,
+      // TV dev 走 /__proxy/,Capacitor 原生态 proxyUrl 原样返回
+      proxyUrl,
+      adStripLoader,
+      onMetadata: ({ video, player }) => {
+        loading.value = false
+        autoSwitchMessage.value = ''
+        buffering.value = false
+        duration.value = video.duration || 0
+        const plan = getPlaybackSkipPlan({
+          enabled: playerStore.autoSkipIntroOutro,
+          resumeAt: seek,
+          skipHeadSeconds: playerStore.skipHeadSeconds,
+          skipEndSeconds: playerStore.skipEndSeconds,
+          duration: video.duration,
+        })
+        outroStartTime = plan.outroStartTime
+        seekTime.value = plan.startAt
+        // 已续播到片尾时不再立刻切集，让用户把这一段看完。
+        hasSkippedOutro.value = plan.outroStartTime != null && plan.startAt >= plan.outroStartTime
+        if (plan.startAt > 0 && Number.isFinite(video.duration)) {
+          player.seek(plan.startAt)
+        }
+        // composable 已设 playbackRate,不需要重复设
       },
-    }
-  }
-
-  const player = new DPlayer(options)
-  dp = player
-  videoEl.value = player.video
-  const video = player.video
-
-  // 原生 <video> 事件（m3u8 / 直链通用）
-  let outroStartTime: number | null = null
-  video.onloadedmetadata = () => {
-    loading.value = false
-    autoSwitchMessage.value = ''
-    buffering.value = false
-    duration.value = video.duration || 0
-    const plan = getPlaybackSkipPlan({
-      enabled: playerStore.autoSkipIntroOutro,
-      resumeAt: seek,
-      skipHeadSeconds: playerStore.skipHeadSeconds,
-      skipEndSeconds: playerStore.skipEndSeconds,
-      duration: video.duration,
+      onTimeUpdate: ({ video }) => {
+        const time = video.currentTime
+        currentTime.value = time
+        duration.value = video.duration || duration.value
+        if (time <= 0) return
+        // 等待 seek 完成
+        if (seekTime.value > 0 && !hasResumed.value) {
+          if (time >= seekTime.value * 0.5) hasResumed.value = true
+          return
+        }
+        if (autoSkipOutro(video, outroStartTime, skipSession)) return
+        // 每 5s 保存进度
+        const now = Date.now()
+        if (now - lastSaveTime < 5000) return
+        lastSaveTime = now
+        persistProgress(time, video.duration || 0)
+      },
+      onFatalError: handlePlaybackFailure,
+      onEndedAutoPlayNext: () => {
+        if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
+          switchEpisode(currentIndex.value + 1)
+          return true
+        }
+        return false
+      },
+      sessionToken: session,
+      defaultPlaybackRate: playerStore.defaultPlaybackRate,
+      // tv 缓冲事件 hook:维护 playing/buffering state
+      onPlay: () => {
+        playing.value = true
+        buffering.value = false
+      },
+      onPause: () => {
+        playing.value = false
+      },
+      onWaiting: () => {
+        buffering.value = true
+      },
+      onPlaying: () => {
+        playing.value = true
+        buffering.value = false
+      },
+      onCanPlay: () => {
+        buffering.value = false
+      },
     })
-    outroStartTime = plan.outroStartTime
-    seekTime.value = plan.startAt
-    // 已续播到片尾时不再立刻切集，让用户把这一段看完。
-    hasSkippedOutro.value = plan.outroStartTime != null && plan.startAt >= plan.outroStartTime
-    if (plan.startAt > 0 && Number.isFinite(video.duration)) {
-      player.seek(plan.startAt)
-    }
-    // 播放速率
-    video.playbackRate = playerStore.defaultPlaybackRate
   }
-  video.ontimeupdate = () => {
-    const time = video.currentTime
-    currentTime.value = time
-    duration.value = video.duration || duration.value
-    if (time <= 0) return
-    // 等待 seek 完成
-    if (seekTime.value > 0 && !hasResumed.value) {
-      if (time >= seekTime.value * 0.5) hasResumed.value = true
-      return
-    }
-    if (autoSkipOutro(video, outroStartTime, session)) return
-    // 每 5s 保存进度
-    const now = Date.now()
-    if (now - lastSaveTime < 5000) return
-    lastSaveTime = now
-    persistProgress(time, video.duration || 0)
-  }
-  video.onended = () => {
-    playing.value = false
-    buffering.value = false
-    saveProgress()
-    if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
-      switchEpisode(currentIndex.value + 1)
-    }
-  }
-  video.onerror = () => {
-    handlePlaybackFailure('播放出错')
-  }
-  video.onplay = () => {
-    playing.value = true
-    buffering.value = false
-  }
-  video.onpause = () => {
-    playing.value = false
-  }
-  video.onwaiting = () => {
-    buffering.value = true
-  }
-  video.onplaying = () => {
-    playing.value = true
-    buffering.value = false
-  }
-  video.oncanplay = () => {
-    buffering.value = false
+  catch (e: unknown) {
+    console.warn('[tv-player] createDPlayerLoader failed:', e)
+    return
   }
 
-  if (!isHls) {
-    // 直链：原生播放
-    video.muted = true
-    video.play().catch(() => {})
-    setTimeout(() => { video.muted = false }, 500)
-  }
+  videoEl.value = playerLoader!.video
 }
 
 function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, session: number): boolean {
@@ -517,29 +456,12 @@ function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, s
 }
 
 function destroyPlayer() {
-  if (hls) {
-    try { hls.destroy() } catch {}
-    hls = null
+  // 期 3:hls + dp + video handler(含 tv 缓冲事件)统一由 playerLoader.destroy() 接管
+  if (playerLoader) {
+    playerLoader.destroy()
+    playerLoader = null
   }
-  if (dp) {
-    try { dp.destroy() } catch {}
-    dp = null
-  }
-  const video = videoEl.value
-  if (video) {
-    video.removeAttribute('src')
-    video.load()
-    video.onloadedmetadata = null
-    video.ontimeupdate = null
-    video.onended = null
-    video.onerror = null
-    video.onplay = null
-    video.onpause = null
-    video.onwaiting = null
-    video.onplaying = null
-    video.oncanplay = null
-    videoEl.value = null
-  }
+  videoEl.value = null
 }
 
 // === 进度保存 ===

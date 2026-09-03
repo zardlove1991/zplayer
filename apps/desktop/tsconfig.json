@@ -19,6 +19,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "electron/**/*.js", "../../packages/shared/src/**/*.d.ts"],
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "electron/**/*.js", "../../packages/shared/src/**/*.d.ts", "../../packages/app-core/src/**/*.d.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

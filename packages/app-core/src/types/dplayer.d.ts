@@ -107,6 +107,7 @@ declare module 'dplayer' {
     switchVideo(video: DPlayerVideoOptions, danmaku?: DPlayerDanmakuOptions): void
     resize(): void
     toggle(): void
-    volume(value?: number): number
+    /** 第二参数 user (是否用户触发) 由 tv 端音量调节快捷键传入;DPlayer JS 实际接受,本 .d.ts 扩展 */
+    volume(value?: number, user?: boolean): number
   }
 }

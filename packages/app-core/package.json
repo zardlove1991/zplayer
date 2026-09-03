@@ -91,6 +91,10 @@
       "import": { "types": "./src/utils/ad-strip-loader.ts", "default": "./src/utils/ad-strip-loader.ts" },
       "types": "./src/utils/ad-strip-loader.ts"
     },
+    "./utils/createDPlayerLoader": {
+      "import": { "types": "./src/utils/createDPlayerLoader.ts", "default": "./src/utils/createDPlayerLoader.ts" },
+      "types": "./src/utils/createDPlayerLoader.ts"
+    },
     "./src/styles/tokens.css": "./src/styles/tokens.css"
   },
   "dependencies": {
