@@ -21,6 +21,7 @@ const emit = defineEmits<{ 'update:modelValue': [key: string] }>()
       role="tab"
       data-tv-focus
       :aria-selected="modelValue === tab.key"
+      class="btn-action"
       :class="{ active: modelValue === tab.key }"
       @click="emit('update:modelValue', tab.key)"
     >
@@ -47,20 +48,14 @@ const emit = defineEmits<{ 'update:modelValue': [key: string] }>()
   display: none;
 }
 .tab-bar button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   flex-shrink: 0;
   padding: 8px 16px;
   border: 0;
   border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
   font: inherit;
   font-size: 13.5px;
   font-weight: 500;
   white-space: nowrap;
-  cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
 .tab-bar button:hover,

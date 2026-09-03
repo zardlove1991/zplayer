@@ -1,58 +1,15 @@
-@import "tailwindcss";
+@import "@unocss/reset/tailwind.css";
 
 /* ============================================
  * ZPlayer Desktop — Cinematic Media Center
  * 深色沉浸式海报浏览体验
  * ============================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap');
+/* 共享 design token（app-core 定义） */
+@import "@zplayer/app-core/src/styles/tokens.css";
 
+/* 平台差异：桌面端专属变量 */
 :root {
-  /* === 深色基底（带暖调的深蓝黑，非纯黑） === */
-  --bg-base: #0c0e12;
-  --bg-surface: #14171c;
-  --bg-elevated: #1b1f26;
-  --bg-hover: #22272f;
-  --bg-active: #2a3038;
-
-  /* === 文字 === */
-  --text-primary: #f0f2f5;
-  --text-secondary: #9aa3b2;
-  --text-muted: #5e6773;
-  --text-disabled: #3a414b;
-
-  /* === 边框 === */
-  --border: rgba(255, 255, 255, 0.06);
-  --border-hover: rgba(255, 255, 255, 0.12);
-  --border-active: rgba(255, 255, 255, 0.18);
-
-  /* === 动态主题色（默认 green，由 JS 按所选颜色注入） === */
-  --accent: #10b981;
-  --accent-hover: color-mix(in oklab, #10b981 92%, white);
-  --accent-pressed: color-mix(in oklab, #10b981 88%, black);
-  --accent-glow: color-mix(in oklab, #10b981 35%, transparent);
-  --accent-bg: color-mix(in oklab, #10b981 12%, transparent);
-
-  /* === 语义色 === */
-  --danger: #ef4444;
-  --warning: #f59e0b;
-  --success: #22c55e;
-  --warning-fg: #e53935;
-  --warning-bg: rgba(229, 57, 53, 0.08);
-  --warning-border: rgba(229, 57, 53, 0.25);
-  --warning-bg-strong: rgba(229, 57, 53, 0.12);
-
-  /* === 社交身份徽章（房主 / 成员） === */
-  --owner-bg: var(--accent);
-  --owner-fg: #ffffff;
-  --owner-bg-strong: color-mix(in oklab, var(--accent) 88%, black);
-  --member-bg: var(--accent);
-
-  /* === 健康状态指示器 (Material 色系) === */
-  --health-ok: #4caf50;
-  --health-warn: #ffa726;
-  --health-bad: #f44336;
-
   /* === 字体 === */
   --font-display: 'Outfit', system-ui, sans-serif;
   --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -63,46 +20,21 @@
   --reader-title-size: 1.4em;
   --reader-title-weight: 700;
 
-  /* === 阴影 === */
-  --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
-  --shadow-md: 0 4px 16px color-mix(in oklab, var(--bg-base) 80%, transparent);
-  --shadow-lg: 0 8px 32px color-mix(in oklab, var(--bg-base) 85%, transparent);
-  --shadow-glow: 0 0 24px var(--accent-glow);
+  /* === 社交身份徽章（房主 / 成员） === */
+  --owner-bg: var(--accent);
+  --owner-fg: #ffffff;
+  --owner-bg-strong: color-mix(in oklab, var(--accent) 88%, black);
+  --member-bg: var(--accent);
 
-  /* === 圆角 === */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-  --radius-bento: 28px;
+  /* === 警告色（深浅共用） === */
+  --warning-fg: #e53935;
+  --warning-bg: rgba(229, 57, 53, 0.08);
+  --warning-border: rgba(229, 57, 53, 0.25);
+  --warning-bg-strong: rgba(229, 57, 53, 0.12);
 }
 
-/* ============================================
- * 浅色模式：html[data-theme="light"] 时覆盖整套变量
- * ============================================ */
+/* 浅色模式：桌面端专属覆盖 */
 html[data-theme="light"] {
-  /* === 浅色基底 === */
-  --bg-base: #f5f6f8;
-  --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-hover: #eef1f5;
-  --bg-active: #e3e7ed;
-
-  /* === 文字 === */
-  --text-primary: #1a1d23;
-  --text-secondary: #57606f;
-  --text-muted: #8a93a2;
-  --text-disabled: #b8bfc9;
-
-  /* === 边框 === */
-  --border: rgba(15, 23, 42, 0.08);
-  --border-hover: rgba(15, 23, 42, 0.14);
-  --border-active: rgba(15, 23, 42, 0.2);
-
-  /* === 阴影（浅色下更浅） === */
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
-  --shadow-md: 0 4px 16px color-mix(in oklab, var(--bg-base) 30%, transparent);
   --warning-fg: #b3261e;
   --warning-bg: rgba(229, 57, 53, 0.06);
   --warning-border: rgba(229, 57, 53, 0.22);
@@ -110,7 +42,6 @@ html[data-theme="light"] {
 
   /* 浅色下房主徽章边框更显形 */
   --owner-bg-strong: color-mix(in oklab, #0f766e 90%, black);
-  --shadow-lg: 0 8px 32px color-mix(in oklab, var(--bg-base) 40%, transparent);
   --accent: #0f766e;
   --accent-hover: color-mix(in oklab, #0f766e 92%, white);
   --accent-pressed: color-mix(in oklab, #0f766e 88%, black);
@@ -183,11 +114,9 @@ html[data-wallpaper="on"] {
 ::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
 
-/* === 通用工具类 === */
+/* 通用工具类（.font-display 等已下沉 @zplayer/app-core tokens.css） */
 .-drag { -webkit-app-region: drag; }
 .-no-drag { -webkit-app-region: no-drag; }
-
-.font-display { font-family: var(--font-display); }
 
 /* 主题色 swatch（Settings 用） */
 .swatch {

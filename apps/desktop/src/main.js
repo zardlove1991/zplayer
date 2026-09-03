@@ -11,6 +11,8 @@ import { useMusicPlayer } from './composables/useMusicPlayer'
 import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
 import { createUniGlobal } from './uni-global'
 import './style.css'
+// UnoCSS 按需生成的虚拟样式表（shortcuts/theme 见 packages/app-core/uno.config.ts）
+import 'uno.css'
 import App from './App.vue'
 import router from './router'
 import { useSettingStore } from '@zplayer/shared/video'

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
+import UnoCSS from '@unocss/vite'
 import path from 'path'
 import fs from 'fs'
 import electron from 'vite-plugin-electron'
@@ -12,6 +13,9 @@ export default defineConfig({
   plugins: [
     vue(),
     vueJsx(),
+    // 共享 shortcuts/主题在 app-core/uno.config.ts；vite root 在 apps/desktop，
+    // UnoCSS 默认向上查找不会进 packages/，必须显式指定 configFile
+    UnoCSS({ configFile: path.resolve(__dirname, '../../packages/app-core/uno.config.ts') }),
     electron([
       {
         // Main process

@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
+import UnoCSS from '@unocss/vite'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { stripM3u8Ads, defaultRewriteUri } from '../../packages/m3u8-strip/src'
@@ -134,9 +134,11 @@ function corsProxyPlugin(): Plugin {
 export default defineConfig({
   plugins: [
     vue(),
-    // Tailwind v4 官方 Vite 插件：真正编译 @import "tailwindcss" 的工具类。
-    // （desktop 无插件配置，dist CSS 里 utility 类实际未生成 —— TV 端不复制这个坑。）
-    tailwindcss(),
+    // style.css 已改 @unocss/reset/tailwind.css，工具类由 UnoCSS presetWind 接管，
+    // 原 @tailwindcss/vite 插件（依赖 @import "tailwindcss"）已无输入，移除。
+    // 共享 shortcuts/主题在 app-core/uno.config.ts；vite root 在 apps/tv，
+    // UnoCSS 默认向上查找不会进 packages/，必须显式指定 configFile
+    UnoCSS({ configFile: path.resolve(__dirname, '../../packages/app-core/uno.config.ts') }),
     corsProxyPlugin(),
   ],
   resolve: {

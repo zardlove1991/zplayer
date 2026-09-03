@@ -11,6 +11,8 @@ import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 import './style.css'
+// UnoCSS 按需生成的虚拟样式表（shortcuts/theme 见 packages/app-core/uno.config.ts）
+import 'uno.css'
 import App from './App.vue'
 import router from './router'
 

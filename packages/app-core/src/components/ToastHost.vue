@@ -28,12 +28,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="toast-host" style="position: fixed; top: 64px; right: 16px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; pointer-events: none;">
+  <div class="toast-host">
     <div
       v-for="t in toasts"
       :key="t.id"
       class="toast-item"
-      style="padding: 8px 16px; border-radius: 10px; background: var(--bg-elevated); border: 1px solid var(--border); box-shadow: var(--shadow-lg); font-size: 13px; color: var(--text-primary); backdrop-filter: blur(8px);"
     >
       {{ t.title }}
     </div>
@@ -41,7 +40,27 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.toast-item { animation: toast-in 0.2s ease; }
+.toast-host {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast-item {
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  color: var(--text-primary);
+  backdrop-filter: blur(8px);
+  animation: toast-in 0.2s ease;
+}
 @keyframes toast-in {
   from { opacity: 0; transform: translateX(20px); }
   to { opacity: 1; transform: translateX(0); }
