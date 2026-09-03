@@ -10,7 +10,8 @@ import { useMusicPlayer } from './composables/useMusicPlayer'
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from './utils/aggregate-plugin'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useThemeMode } from '@zplayer/app-core/composables/useThemeMode'
-import { useSettingStore, themeColorOptions } from '@zplayer/shared/video'
+import { useThemeOverrides } from '@zplayer/app-core/composables/useThemeOverrides'
+import { useSettingStore } from '@zplayer/shared/video'
 import { isWebDAVConfigured } from '@zplayer/shared/core'
 
 // 从 desktop App.vue 裁剪：砍掉 WindowControls/TopBarWeather/FooterPlayer/MusicPlayer/
@@ -24,6 +25,7 @@ const musicBarVisible = computed(() => !!musicPlayer.musicStore.currentSong && r
 
 const { isDark, currentTheme } = useThemeMode()
 const settingStore = useSettingStore()
+const { themeOverrides } = useThemeOverrides()
 
 const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
   load: loadAggregatePluginFromWebDAV,
@@ -34,58 +36,6 @@ function refreshAggregatePlugin(force = false) {
   if (!settingStore.aggregatePlugin.enabled || !isWebDAVConfigured(settingStore.webdavConfig)) return
   void aggregatePluginRefresher.refresh(force)
 }
-
-const primaryHex = computed(() =>
-  themeColorOptions.find(c => c.value === settingStore.themeColorValue)?.primary || '#10b981',
-)
-
-const themeOverrides = computed(() => {
-  const hex = primaryHex.value
-  return {
-    common: {
-      primaryColor: hex,
-      primaryColorHover: hex,
-      primaryColorPressed: hex,
-      borderRadius: '10px',
-      borderRadiusSmall: '6px',
-    },
-    Button: {
-      textColorPrimary: '#fff',
-      colorPrimary: hex,
-      colorHoverPrimary: hex,
-      colorPressedPrimary: hex,
-      textColor: 'var(--text-primary)',
-      color: 'var(--bg-elevated)',
-      colorHover: 'var(--bg-hover)',
-      colorPressed: 'var(--bg-hover)',
-      borderColor: 'var(--border)',
-      borderColorHover: 'var(--border-hover)',
-      borderRadiusMedium: '10px',
-      borderRadiusSmall: '6px',
-      fontWeight: '500',
-    },
-    Input: {
-      borderRadius: '10px',
-      color: 'var(--bg-elevated)',
-      colorFocus: 'var(--bg-elevated)',
-      borderColor: 'var(--border)',
-      borderColorHover: 'var(--border-hover)',
-      borderColorFocus: hex,
-      textColor: 'var(--text-primary)',
-    },
-    Card: {
-      borderRadius: '10px',
-      color: 'var(--bg-surface)',
-      borderColor: 'var(--border)',
-      textColor: 'var(--text-primary)',
-    },
-    Tag: { borderRadius: '999px' },
-    Tabs: { tabTextColorActive: hex, tabTextColorHover: hex, barColor: hex },
-    Switch: { railColorActive: hex },
-    Empty: { textColor: 'var(--text-muted)' },
-    Spin: { textColor: 'var(--text-secondary)' },
-  }
-})
 
 // 深浅色模式：<html data-theme> 驱动 style.css 里的 --bg-*/--text-* 变量
 watch(

@@ -52,6 +52,9 @@
   --radius-lg: 14px;
   --radius-xl: 20px;
 
+  /* === 字距（默认值；TV 无外字时直接回退，避免端差异） === */
+  --tracking-tighter: -0.02em;
+
   /* === 骨架屏占位底色 === */
   --skeleton-bg: rgba(255, 255, 255, 0.06);
 }

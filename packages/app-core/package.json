@@ -19,6 +19,10 @@
       "import": { "types": "./src/composables/useThemeMode.ts", "default": "./src/composables/useThemeMode.ts" },
       "types": "./src/composables/useThemeMode.ts"
     },
+    "./composables/useThemeOverrides": {
+      "import": { "types": "./src/composables/useThemeOverrides.ts", "default": "./src/composables/useThemeOverrides.ts" },
+      "types": "./src/composables/useThemeOverrides.ts"
+    },
     "./components/SearchInput.vue": {
       "import": { "types": "./src/components/SearchInput.vue", "default": "./src/components/SearchInput.vue" },
       "types": "./src/components/SearchInput.vue"
@@ -51,6 +55,10 @@
       "import": { "types": "./src/views/Live.vue", "default": "./src/views/Live.vue" },
       "types": "./src/views/Live.vue"
     },
+    "./views/LivePlayer.vue": {
+      "import": { "types": "./src/views/LivePlayer.vue", "default": "./src/views/LivePlayer.vue" },
+      "types": "./src/views/LivePlayer.vue"
+    },
     "./views/Detail.vue": {
       "import": { "types": "./src/views/Detail.vue", "default": "./src/views/Detail.vue" },
       "types": "./src/views/Detail.vue"
@@ -74,6 +82,10 @@
     "./uni-shim/ui": {
       "import": { "types": "./src/uni-shim/ui.ts", "default": "./src/uni-shim/ui.ts" },
       "types": "./src/uni-shim/ui.ts"
+    },
+    "./uni-shim": {
+      "import": { "types": "./src/uni-shim/index.ts", "default": "./src/uni-shim/index.ts" },
+      "types": "./src/uni-shim/index.ts"
     },
     "./utils/ad-strip-loader": {
       "import": { "types": "./src/utils/ad-strip-loader.ts", "default": "./src/utils/ad-strip-loader.ts" },

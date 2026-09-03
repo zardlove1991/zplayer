@@ -14,4 +14,5 @@
 export { useAudioEngine, type AudioEngineCallbacks } from './composables/useAudioEngine'
 export { useThemeColor } from './composables/useThemeColor'
 export { useThemeMode } from './composables/useThemeMode'
+export { useThemeOverrides } from './composables/useThemeOverrides'
 // themeColorOptions 的真相源在 @zplayer/shared/video，此处不再转发。
