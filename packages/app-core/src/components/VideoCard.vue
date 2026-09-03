@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, type CSSProperties } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { FilmOutline } from '@vicons/ionicons5'
@@ -35,9 +35,9 @@ const tilt = tiltFactory ? tiltFactory({ maxAngle: 9, scale: 1.03, perspective: 
 const tiltRef = ref<HTMLElement | null>(null)
 onMounted(() => { if (tilt && tiltRef.value) tilt.bind(tiltRef.value) })
 
-// tilt 是 setup 里的普通对象，其内部的 ComputedRef 不会被模板自动解包，
-// 这里显式取 .value 转成普通 computed，模板直接绑这个即可（TV 未注入 → 空对象）。
-const tiltStyle = computed<Record<string, string | number>>(() => tilt?.style?.value ?? {})
+// tilt.style 是 ComputedRef<CSSProperties>（见 platform/context.ts CardTiltInstance）。
+// 这里取 .value 转成普通对象给模板绑 :style；未注入 → 空对象,无 transform。
+const tiltStyle = computed<CSSProperties>(() => tilt?.style?.value ?? {})
 </script>
 
 <template>

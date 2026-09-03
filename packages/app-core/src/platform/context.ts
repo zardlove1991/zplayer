@@ -35,15 +35,13 @@ export interface DetailCacheParts {
   CacheAllButton: unknown
 }
 
-/** 卡片 3D 鼠标跟随倾斜（desktop 专属交互,TV 无鼠标；不注入则无倾斜） */
+/** 卡片 3D 鼠标跟随倾斜（desktop 专属交互,TV 无鼠标；不注入则无倾斜）。
+ * `style` 直接是 ComputedRef<CSSProperties>,消费方模板会自动解包,
+ * 不要再包一层 computed 取 .value。 */
 export interface CardTiltInstance {
-  /**
-   * 真实类型为 ComputedRef<CSSProperties>（useCardTilt 返回）。
-   * 注意:tilt 只是 setup 里的普通对象,Vue **不会**自动解包普通对象内的 ref,
-   * 模板里不能写 `:style="tilt.style"`,必须在脚本里显式取 `.value`。
-   */
-  style: { value: Record<string, string | number> }
+  style: import('vue').ComputedRef<import('vue').CSSProperties>
   bind(el: HTMLElement): void
+  unbind?(): void
 }
 
 export type CardTiltFactory = (options: { maxAngle: number, scale: number, perspective: number }) => CardTiltInstance

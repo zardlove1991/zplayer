@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, type CSSProperties } from 'vue'
 import { NIcon } from 'naive-ui'
 import { MusicalNotesOutline, PlayOutline } from '@vicons/ionicons5'
 import { useFetchImage } from '@/composables/useFetchImage'
@@ -31,13 +31,16 @@ function onKeydown(event: KeyboardEvent) {
 const tiltRef = ref<HTMLElement | null>(null)
 const tilt = useCardTilt({ maxAngle: 12, scale: 1.05, perspective: 800 })
 onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
+
+// tilt.style 是 ComputedRef<CSSProperties>,显式取 .value 转成普通对象给 :style 绑。
+const tiltStyle = computed<CSSProperties>(() => tilt.style.value)
 </script>
 
 <template>
   <div
     ref="tiltRef"
     class="album-tilt"
-    :style="tilt.style"
+    :style="tiltStyle"
     role="button"
     tabindex="0"
     @click="emit('select')"

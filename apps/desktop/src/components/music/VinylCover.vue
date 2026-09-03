@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { useCardTilt } from '@/composables/useCardTilt'
 
 /**
@@ -41,6 +41,9 @@ const stageRef = ref<HTMLElement | null>(null)
 const tilt = useCardTilt({ maxAngle: 14, scale: 1.04, perspective: 1100 })
 onMounted(() => { if (stageRef.value) tilt.bind(stageRef.value) })
 
+// tilt.style 是 ComputedRef<CSSProperties>,显式取 .value 转成普通对象给 :style 数组绑。
+const tiltStyle = computed<CSSProperties>(() => tilt.style.value)
+
 // 33 RPM = 60/33 ≈ 1.818s/圈；暂停时降到 1/6 让画面不显呆滞
 const spinDuration = computed(() => (props.isPlaying ? '1.818s' : '11s'))
 
@@ -64,7 +67,7 @@ const labelText = computed(() => {
   <div
     ref="stageRef"
     class="vinyl-stage"
-    :style="[tilt.style, { '--vinyl-size': size + 'px' }]"
+    :style="[tiltStyle, { '--vinyl-size': size + 'px' }]"
     :aria-label="alt || '音乐封面'"
   >
     <!-- 黑胶盘（最底层，rAF 旋转） -->
