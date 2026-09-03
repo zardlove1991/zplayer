@@ -39,8 +39,11 @@ setPlatformHttp({
 setAppPlatform({
   imageUrl: proxyResourceUrl,
   syncAfterMutation: scheduleDataSync,
-  // 频道测速走 Electron IPC（TV 无此能力，共享 Live 页不渲染测速入口）
-  liveSpeedTest: url => window.electronAPI.invoke('zplayer:channel-speed-test', url),
+  // 频道测速走 Electron IPC（TV 无此能力，共享 Live 页不渲染测速入口）。
+  // electronAPI 缺失（如纯浏览器跑 desktop 前端）时降级为失败结果，避免 throw。
+  liveSpeedTest: url => (window.electronAPI?.invoke
+    ? window.electronAPI.invoke('zplayer:channel-speed-test', url)
+    : Promise.resolve({ ok: false, error: 'electronAPI unavailable' })),
   // 源健康详情用 NPopover（TV 因焦点穿透风险关闭）
   liveHealthPopover: true,
   // 详情页跳播放器：desktop Player 只吃当前线路 urls+flag，从共享页给的全线路 routes 降解
