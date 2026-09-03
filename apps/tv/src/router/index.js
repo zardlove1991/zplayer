@@ -1,7 +1,7 @@
 import { nextTick } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import HomeView from '../views/Home.vue'
-import DetailView from '../views/Detail.vue'
+import DetailView from '@zplayer/app-core/views/Detail.vue'
 import PlayerView from '../views/Player.vue'
 import SearchView from '../views/Search.vue'
 import FavoritesView from '@zplayer/app-core/views/Favorites.vue'

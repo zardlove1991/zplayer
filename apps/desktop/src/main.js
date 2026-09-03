@@ -20,6 +20,8 @@ import NaiveUi from 'naive-ui'
 import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { scheduleDataSync } from '@/utils/webdav'
+import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
+import CacheAllButton from '@/components/detail/CacheAllButton.vue'
 
 // 注入 PlatformHttp：FetchHttpClient fetch 包装（Electron 完整 Chromium 无 CORS/ATS，请求直连），
 // proxyUrl/proxyResourceUrl 原样返回（无需 /__proxy/）。任何 store/adapter 调用 http 前执行（模块顶层最早）。

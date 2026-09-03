@@ -19,6 +19,22 @@ export interface ChannelSpeedResult {
   error?: string
 }
 
+/** 跳播放器的入参：base 为端无关 query（id/name/pic/index），线路数据由端决定怎么传
+ * （desktop Player 吃 urls+flag，TV Player 吃全线路 routes） */
+export interface GoPlayerInput {
+  base: Record<string, string>
+  playFlags: string[]
+  playUrls: string[][]
+  activeFlagIndex: number
+}
+
+export interface DetailCacheParts {
+  /** 单集缓存角标按钮（desktop 专属能力，TV 无本地下载） */
+  EpisodeCacheButton: unknown
+  /** 「缓存全部」按钮 */
+  CacheAllButton: unknown
+}
+
 export interface AppPlatformConfig {
   imageUrl(url: string | undefined | null): string
   syncAfterMutation?(): void
@@ -29,6 +45,10 @@ export interface AppPlatformConfig {
   /** 频道列表分组内分页大小（TV 焦点性能：1000+ 频道全量挂焦点候选会逐键卡顿）。
    * 缺省 → 全量渲染不出现「加载更多」 */
   channelPageSize?: number
+  /** 详情页跳播放器。缺省 → 共享 Detail 按 TV 契约 push 全线路 routes */
+  goPlayer?(input: GoPlayerInput): void
+  /** 详情页视频缓存 UI（desktop 注入组件对；TV 缺省不渲染缓存入口） */
+  videoCache?: DetailCacheParts
 }
 
 const config: AppPlatformConfig = {

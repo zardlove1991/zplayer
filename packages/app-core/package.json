@@ -47,6 +47,10 @@
       "import": { "types": "./src/views/Live.vue", "default": "./src/views/Live.vue" },
       "types": "./src/views/Live.vue"
     },
+    "./views/Detail.vue": {
+      "import": { "types": "./src/views/Detail.vue", "default": "./src/views/Detail.vue" },
+      "types": "./src/views/Detail.vue"
+    },
     "./platform/context": {
       "import": { "types": "./src/platform/context.ts", "default": "./src/platform/context.ts" },
       "types": "./src/platform/context.ts"

@@ -2,14 +2,24 @@
 import { ref, computed, onMounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton } from 'naive-ui'
-import { Home, ArrowBackOutline } from '@vicons/ionicons5'
+import { Home, ArrowBackOutline, FilmOutline, PersonOutline, ThumbsUpOutline } from '@vicons/ionicons5'
 import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
-import { resolveImageSrc } from '@/composables/useFetchImage'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
 import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
+import { getAppPlatform } from '@zplayer/app-core/platform/context'
+
+// 详情页（desktop 与 tv 共用，期 2 下沉）。端差异经 AppPlatformConfig 注入：
+// - imageUrl：海报/头像 URL 端内解析（desktop proxyResourceUrl / tv resolveImageSrc）。
+// - syncAfterMutation：收藏后的 WebDAV 同步（desktop；tv 缺省跳过）。
+// - goPlayer：跳播放器。两端 Player 的 query 契约不同（desktop 吃 urls+flag，
+//   TV 吃全线路 routes），desktop 注入转换函数；缺省按 TV 契约 push routes。
+// - videoCache：视频缓存 UI 组件对（desktop 专属能力，TV 无本地下载）。
+// 焦点用 data-tv-focus 属性标记（desktop 无副作用），.tv-focused 与 :hover 并列。
+
+defineOptions({ name: 'Detail' })
 
 const route = useRoute()
 const router = useRouter()
@@ -17,13 +27,17 @@ const { getVideoDetail, search } = useFilm()
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
 const historyStore = useHistoryStore()
-let detailSession = 0
 
 const loading = ref(true)
 const detail = ref<CmsVideoDetail | null>(null)
 const error = ref('')
 const activeFlagIndex = ref(0)
 const descExpanded = ref(false)
+
+// 加载会话号：详情切换/卸载后丢弃过期响应，避免旧数据覆盖新详情
+let detailSession = 0
+
+const videoCache = getAppPlatform().videoCache
 
 const videoId = computed(() => route.params.id as string)
 
@@ -37,6 +51,37 @@ const episodes = computed(() => {
   })
 })
 
+// 显式 ?ep= query(收藏页跳转时附带),优先 history 中的 episodeIndex；?flag= 优先定位线路
+const pendingEpParam = ref<number | null>(null)
+const pendingFlag = ref('')
+function readQueryEp(): number | null {
+  const raw = route.query.ep
+  if (raw === undefined || raw === null || raw === '') return null
+  const arr = Array.isArray(raw) ? raw[0] : raw
+  const n = Number(arr)
+  return Number.isInteger(n) && n >= 0 ? n : null
+}
+function readQueryFlag(): string {
+  const raw = route.query.flag
+  if (raw === undefined || raw === null || raw === '') return ''
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' ? value : ''
+}
+function autoScrollTarget(): number | null {
+  const len = episodes.value.length
+  if (!len) return null
+  if (pendingEpParam.value !== null && pendingEpParam.value < len) return pendingEpParam.value
+  if (historyEpIndex.value >= 0 && historyEpIndex.value < len) return historyEpIndex.value
+  return null
+}
+// 容器是 .content-area(overflow-y:auto)+ 普通 div 布局,不像移动端用 <scroll-view>
+// 因此直接走 scrollIntoView;元素可能异步渲染,最多重试 8 次 × 80ms 兜底
+function scrollToEp(targetIndex: number, attempt = 0) {
+  const el = document.getElementById(`ep-${targetIndex}`)
+  if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return }
+  if (attempt < 8) setTimeout(() => scrollToEp(targetIndex, attempt + 1), 80)
+}
+
 // 历史进度集数
 const historyEpIndex = computed(() => {
   if (!detail.value) return -1
@@ -45,46 +90,20 @@ const historyEpIndex = computed(() => {
   return hist?.episodeIndex ?? -1
 })
 
+watch(() => episodes.value.length, (len) => {
+  if (!len) return
+  const target = autoScrollTarget()
+  if (target !== null) scrollToEp(target)
+}, { flush: 'post' })
+
+// 路由参数变化（如演员作品跳转到另一部详情）时组件被复用，必须重新加载
+watch(videoId, () => loadDetail())
+
 const ctaLabel = computed(() => {
   if (historyEpIndex.value < 0 || historyEpIndex.value >= episodes.value.length) return '立即播放'
   const ep = episodes.value[historyEpIndex.value]
   return `继续播放 ${ep.name || `第${ep.index + 1}集`}`
 })
-
-const pendingEpParam = ref<number | null>(null)
-const pendingFlag = ref('')
-
-function readQueryEp(): number | null {
-  const raw = route.query.ep
-  if (raw === undefined || raw === null || raw === '') return null
-  const value = Array.isArray(raw) ? raw[0] : raw
-  const index = Number(value)
-  return Number.isInteger(index) && index >= 0 ? index : null
-}
-
-function readQueryFlag(): string {
-  const raw = route.query.flag
-  if (raw === undefined || raw === null || raw === '') return ''
-  const value = Array.isArray(raw) ? raw[0] : raw
-  return typeof value === 'string' ? value : ''
-}
-
-function autoScrollTarget(): number | null {
-  const length = episodes.value.length
-  if (!length) return null
-  if (pendingEpParam.value !== null && pendingEpParam.value < length) return pendingEpParam.value
-  if (historyEpIndex.value >= 0 && historyEpIndex.value < length) return historyEpIndex.value
-  return null
-}
-
-function scrollToEpisode(targetIndex: number, attempt = 0) {
-  const el = document.getElementById(`ep-${targetIndex}`)
-  if (el) {
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    return
-  }
-  if (attempt < 8) setTimeout(() => scrollToEpisode(targetIndex, attempt + 1), 80)
-}
 
 // 收藏状态
 const isFav = computed(() => detail.value ? favoriteStore.isFavorite(detail.value.id, siteStore.currentSiteId) : false)
@@ -154,10 +173,6 @@ function goBack() {
   else router.push('/')
 }
 
-function posterStyle(url?: string) {
-  return url ? { backgroundImage: `url(${resolveImageSrc(url)})` } : {}
-}
-
 // 鼠标滚轮横向滚动 TMDB 演员列表（参考首页分类栏）
 const tmdbCastScrollRef = ref<HTMLElement | null>(null)
 let castWheelBound = false
@@ -190,13 +205,26 @@ function unbindCastWheel() {
   }
 }
 
+// 跨源聚合搜索时 VideoCard 会带 ?site=<sourceId>,详情页据此切到正确的 source
+// 否则会用 siteStore.currentSite(侧栏选中的那个源)去查 source B 的 id,拉错视频
+function resolveSourceFromQuery() {
+  const raw = route.query.site
+  if (raw === undefined || raw === null || raw === '') return
+  const id = Array.isArray(raw) ? raw[0] : raw
+  if (typeof id !== 'string' || !id) return
+  if (id === siteStore.currentSiteId) return
+  // 仅在源确实存在(导入/添加过的)时切换,避免外部构造的 siteId 把全局 currentSite 写脏
+  if (siteStore.sites.some(s => s.id === id)) siteStore.setCurrentSite(id)
+}
 async function loadDetail() {
   const session = ++detailSession
+  // 优先 URL 上的 ?ep= / ?flag= 显式目标(收藏页跳转时会附带),否则回退 history
   pendingEpParam.value = readQueryEp()
   pendingFlag.value = readQueryFlag()
   resolveSourceFromQuery()
   loading.value = true
   error.value = ''
+  // 重置上一次详情的残留状态，避免详情间切换闪现旧海报/旧线路选中态
   detail.value = null
   activeFlagIndex.value = 0
   descExpanded.value = false
@@ -207,11 +235,11 @@ async function loadDetail() {
     detail.value = await getVideoDetail(id)
     if (session !== detailSession) return
     if (detail.value) {
-      // 自动定位到历史线路
+      // 自动定位到 ?flag= 显式线路，否则回退历史线路
       const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId)
       const flag = pendingFlag.value || hist?.playFlag || ''
       const flagIdx = detail.value.playFlags.indexOf(flag)
-        if (flagIdx !== -1) activeFlagIndex.value = flagIdx
+      if (flagIdx !== -1) activeFlagIndex.value = flagIdx
     }
     tmdbRefresh()
   } catch (e: any) {
@@ -221,41 +249,42 @@ async function loadDetail() {
     if (session === detailSession) {
       loading.value = false
       const target = autoScrollTarget()
-      if (target !== null) scrollToEpisode(target)
+      if (target !== null) scrollToEp(target)
     }
   }
 }
 
-function resolveSourceFromQuery() {
-  const raw = route.query.site
-  if (raw === undefined || raw === null || raw === '') return
-  const id = Array.isArray(raw) ? raw[0] : raw
-  if (typeof id !== 'string' || !id) return
-  if (id === siteStore.currentSiteId) return
-  if (siteStore.sites.some(s => s.id === id)) siteStore.setCurrentSite(id)
-}
-
-// 切换线路时滚动到历史集
 // TMDB cast 渲染后绑定滚轮横向滚动（异步加载）
 watch(tmdbCast, () => nextTick(bindCastWheel), { flush: 'post' })
 
 watch(activeFlagIndex, () => {
+  // 切线路后按新 flag 的 history 集重新定位;无历史的线路不滚动(留在原位)
   nextTick(() => {
     const target = autoScrollTarget()
-    if (target !== null) scrollToEpisode(target)
+    if (target !== null) scrollToEp(target)
   })
 })
 
-watch(() => episodes.value.length, (length) => {
-  if (!length) return
-  const target = autoScrollTarget()
-  if (target !== null) scrollToEpisode(target)
-}, { flush: 'post' })
-
-watch(videoId, () => loadDetail())
-
 function goPlay(episodeIndex: number) {
   if (!detail.value) return
+  const base = {
+    id: detail.value.id,
+    name: encodeURIComponent(detail.value.name),
+    pic: encodeURIComponent(detail.value.pic || ''),
+    index: String(episodeIndex),
+  }
+  // 端注入跳播放器（desktop Player 只吃当前线路 urls+flag，由注入方做转换）
+  const goPlayer = getAppPlatform().goPlayer
+  if (goPlayer) {
+    goPlayer({
+      base,
+      playFlags: detail.value.playFlags,
+      playUrls: detail.value.playUrls,
+      activeFlagIndex: activeFlagIndex.value,
+    })
+    return
+  }
+  // 缺省（TV Player 契约）：传全线路 routes，播放器内可切线路免返回
   const flag = detail.value.playFlags[activeFlagIndex.value] || ''
   const routes = detail.value.playFlags.map((routeFlag, index) => ({
     flag: routeFlag,
@@ -264,11 +293,8 @@ function goPlay(episodeIndex: number) {
   router.push({
     path: '/player',
     query: {
-      id: detail.value.id,
-      name: encodeURIComponent(detail.value.name),
-      pic: encodeURIComponent(detail.value.pic || ''),
+      ...base,
       flag: encodeURIComponent(flag),
-      index: String(episodeIndex),
       routes: encodeURIComponent(JSON.stringify(routes)),
     },
   })
@@ -292,6 +318,7 @@ function toggleFavorite() {
     siteId: siteStore.currentSiteId,
     addedAt: Date.now(),
   })
+  getAppPlatform().syncAfterMutation?.()
 }
 
 // ---- 豆瓣短评（CMS 未带 doubanId 或请求失败时静默隐藏，不影响主流程） ----
@@ -377,13 +404,14 @@ onMounted(() => {
   nextTick(bindCastWheel)
 })
 onBeforeUnmount(() => {
+  // 会话号失效：在途的 loadDetail 响应到达后直接丢弃
   detailSession++
   unbindCastWheel()
 })
 </script>
 
 <template>
-  <div class="detail">
+  <div class="detail -no-drag">
     <!-- 详情骨架屏：与真实布局同构，避免加载转圈 -->
     <div v-if="loading" class="detail-skeleton" role="status" aria-label="正在加载详情">
       <div class="sk-breadcrumb">
@@ -432,7 +460,7 @@ onBeforeUnmount(() => {
     <div v-else class="detail-content">
       <!-- 返回上一级 + 面包屑 -->
       <div class="detail-topbar">
-        <button class="nav-back" v-tv-focus @click="goBack" title="返回上一级">
+        <button class="nav-back" data-tv-focus @click="goBack" title="返回上一级">
           <n-icon :component="ArrowBackOutline" size="20" />
         </button>
         <n-breadcrumb class="breadcrumb">
@@ -446,13 +474,13 @@ onBeforeUnmount(() => {
       <!-- Hero -->
       <div class="hero">
         <div class="hero-body">
-          <div class="poster" :style="posterStyle(detail.pic)">
-            <div v-if="!detail.pic" class="poster-empty">🎬</div>
+          <div class="poster" :style="detail.pic ? { backgroundImage: `url(${getAppPlatform().imageUrl(detail.pic)})` } : {}">
+            <div v-if="!detail.pic" class="poster-empty"><n-icon :component="FilmOutline" size="32" /></div>
           </div>
           <div class="hero-meta">
             <div class="title-row">
               <h1 class="detail-title font-display">{{ detail.name }}</h1>
-              <button class="fav-btn" :class="{ 'is-fav': isFav }" v-tv-focus @click="toggleFavorite" :title="isFav ? '取消收藏' : '收藏'">
+              <button class="fav-btn" :class="{ 'is-fav': isFav }" data-tv-focus @click="toggleFavorite" :title="isFav ? '取消收藏' : '收藏'">
                 <span v-if="isFav">★</span>
                 <span v-else>☆</span>
               </button>
@@ -476,7 +504,7 @@ onBeforeUnmount(() => {
 
       <!-- Play CTA -->
       <div v-if="episodes.length" class="cta-bar">
-        <button class="play-cta" v-tv-focus @click="playCta">
+        <button class="play-cta" data-tv-focus @click="playCta">
           <svg width="20" height="20" viewBox="0 0 20 20"><path d="M6 4l10 6-10 6V4z" fill="currentColor"/></svg>
           <span class="cta-text">{{ ctaLabel }}</span>
           <span class="cta-sub">共 {{ episodes.length }} 集</span>
@@ -488,7 +516,7 @@ onBeforeUnmount(() => {
         <!-- Description -->
         <div v-if="detail.desc" class="section">
           <p class="desc">{{ shortDesc }}</p>
-          <button v-if="detail.desc.length > 80" class="desc-toggle" v-tv-focus @click="descExpanded = !descExpanded">
+          <button v-if="detail.desc.length > 80" class="desc-toggle" data-tv-focus @click="descExpanded = !descExpanded">
             {{ descExpanded ? '收起' : '展开' }}
           </button>
         </div>
@@ -506,7 +534,7 @@ onBeforeUnmount(() => {
                 v-for="actor in actorList"
                 :key="actor"
                 class="actor-chip"
-                v-tv-focus
+                data-tv-focus
                 @click="searchActor(actor)"
               >{{ actor }}</button>
             </div>
@@ -521,8 +549,8 @@ onBeforeUnmount(() => {
               v-for="(flag, i) in detail.playFlags"
               :key="i"
               class="flag"
-              v-tv-focus
               :class="{ active: i === activeFlagIndex }"
+              data-tv-focus
               @click="activeFlagIndex = i"
             >
               {{ flag }}
@@ -536,6 +564,13 @@ onBeforeUnmount(() => {
             <span class="eps-title font-display">选集</span>
             <div class="eps-actions">
               <span class="eps-count">{{ episodes.length }} 集</span>
+              <component
+                :is="videoCache.CacheAllButton"
+                v-if="videoCache"
+                :detail="detail"
+                :active-flag-index="activeFlagIndex"
+                :episodes="episodes"
+              />
             </div>
           </div>
           <div class="eps-grid">
@@ -544,11 +579,18 @@ onBeforeUnmount(() => {
               :key="ep.index"
               :id="`ep-${ep.index}`"
               class="ep"
-              v-tv-focus
               :class="{ history: ep.index === historyEpIndex }"
+              data-tv-focus
               @click="goPlay(ep.index)"
             >
               <span class="ep-name">{{ ep.name }}</span>
+              <component
+                :is="videoCache.EpisodeCacheButton"
+                v-if="videoCache"
+                :detail="detail"
+                :active-flag-index="activeFlagIndex"
+                :ep="ep"
+              />
             </div>
           </div>
         </div>
@@ -559,8 +601,8 @@ onBeforeUnmount(() => {
             v-for="t in detailTabItems"
             :key="t.key"
             class="detail-tab"
-            v-tv-focus
             :class="{ active: detailTab === t.key }"
+            data-tv-focus
             @click="switchDetailTab(t.key)"
           >{{ t.label }}</button>
         </nav>
@@ -575,12 +617,12 @@ onBeforeUnmount(() => {
               v-for="a in tmdbCast"
               :key="a.id"
               class="tmdb-cast-item"
-              v-tv-focus
               :class="{ active: selectedTmdbActor?.id === a.id }"
+              data-tv-focus
               @click="openTmdbActor(a)"
             >
               <img v-if="a.photoUrl" class="tmdb-cast-photo" :src="a.photoUrl" alt="" />
-              <span v-else class="tmdb-cast-photo tmdb-cast-photo-empty">🎭</span>
+              <span v-else class="tmdb-cast-photo tmdb-cast-photo-empty"><n-icon :component="PersonOutline" size="22" /></span>
               <span class="tmdb-cast-name">{{ a.name }}</span>
               <span v-if="a.character" class="tmdb-cast-char">{{ a.character }}</span>
             </button>
@@ -591,7 +633,7 @@ onBeforeUnmount(() => {
         <div v-if="selectedTmdbActor" v-show="detailTab === 'cast'" class="tmdb-works-panel">
           <div class="tmdb-works-panel-head">
             <span class="tmdb-works-panel-name">{{ selectedTmdbActor.name }} 的作品</span>
-            <button class="tmdb-works-panel-close" v-tv-focus @click="selectedTmdbActor = null">收起</button>
+            <button class="tmdb-works-panel-close" data-tv-focus @click="selectedTmdbActor = null">收起</button>
           </div>
           <div v-if="!selectedTmdbWorks" class="tmdb-works-empty">加载中…</div>
           <div v-else-if="!selectedTmdbWorks.length" class="tmdb-works-empty">暂无作品</div>
@@ -600,12 +642,12 @@ onBeforeUnmount(() => {
               v-for="w in selectedTmdbWorks"
               :key="w.mediaType + '-' + w.id"
               class="tmdb-work-card"
-              v-tv-focus
+              data-tv-focus
               @click="openWork(w)"
             >
               <span class="tmdb-work-poster">
                 <img v-if="w.posterUrl" class="tmdb-work-poster-img" :src="w.posterUrl" alt="" loading="lazy" />
-                <span v-else class="tmdb-work-poster-empty">🎬</span>
+                <span v-else class="tmdb-work-poster-empty"><n-icon :component="FilmOutline" size="20" /></span>
               </span>
               <span class="tmdb-work-title">{{ w.title }}</span>
               <span class="tmdb-work-meta">
@@ -626,7 +668,7 @@ onBeforeUnmount(() => {
 
           <div v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
             <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
-            <button class="douban-load-btn" v-tv-focus @click="startDoubanComments">重试</button>
+            <button class="douban-load-btn" data-tv-focus @click="startDoubanComments">重试</button>
           </div>
 
           <template v-else>
@@ -635,7 +677,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="douban-comments-list">
               <div v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
-                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="proxyResourceUrl(c.user.avatar)" alt="" loading="lazy" @error="markDoubanAvatarBroken(c)" />
+                <img v-if="c.user.avatar" class="douban-comment-avatar" :src="getAppPlatform().imageUrl(c.user.avatar)" alt="" loading="lazy" @error="markDoubanAvatarBroken(c)" />
                 <span v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</span>
                 <div class="douban-comment-main">
                   <div class="douban-comment-head">
@@ -648,7 +690,7 @@ onBeforeUnmount(() => {
                   <p class="douban-comment-content">{{ c.content }}</p>
                   <div class="douban-comment-foot">
                     <span v-if="c.createTime" class="douban-comment-time">{{ c.createTime }}</span>
-                    <span v-if="c.votes" class="douban-comment-votes">👍 {{ c.votes }}</span>
+                    <span v-if="c.votes" class="douban-comment-votes"><n-icon :component="ThumbsUpOutline" size="12" /> {{ c.votes }}</span>
                   </div>
                 </div>
               </div>
@@ -658,7 +700,7 @@ onBeforeUnmount(() => {
               <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
             </div>
             <div v-if="!doubanCommentsDone" class="douban-comments-more">
-              <button class="douban-load-btn" v-tv-focus :disabled="doubanCommentsLoading" @click="loadDoubanComments">
+              <button class="douban-load-btn" data-tv-focus :disabled="doubanCommentsLoading" @click="loadDoubanComments">
                 {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
               </button>
             </div>
@@ -685,10 +727,10 @@ onBeforeUnmount(() => {
   gap: 18px;
 }
 .detail-skeleton :deep(.n-skeleton) {
-  background: var(--skeleton-bg);
+  background: var(--skeleton-bg, rgba(255, 255, 255, 0.06));
 }
 .sk-breadcrumb { display: flex; align-items: center; gap: 10px; }
-.sk-crumb { width: 64px; height: 18px; border-radius: 6px; }
+.sk-crumb { width: 64px; height: 18px; border-radius: var(--radius-sm); }
 .sk-crumb--long { width: 150px; }
 .sk-hero { display: flex; gap: 20px; align-items: flex-end; }
 .sk-poster {
@@ -724,7 +766,7 @@ onBeforeUnmount(() => {
 .sk-flags { display: flex; gap: 8px; }
 .sk-flag { width: 80px; height: 32px; border-radius: 999px; }
 .sk-eps-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-.sk-eps-title { width: 80px; height: 20px; border-radius: 6px; }
+.sk-eps-title { width: 80px; height: 20px; border-radius: var(--radius-sm); }
 .sk-eps-count { width: 48px; height: 14px; border-radius: 5px; }
 .sk-eps {
   display: grid;
@@ -783,10 +825,10 @@ onBeforeUnmount(() => {
 }
 .fav-btn:hover, .fav-btn.tv-focused { border-color: var(--accent); color: var(--accent); }
 .fav-btn.is-fav {
-  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  background: var(--accent);
   border-color: transparent;
   color: #fff;
-  box-shadow: 0 2px 10px var(--accent-glow);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 4px 12px color-mix(in oklab, var(--accent) 30%, transparent);
 }
 
 .meta-pills { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -813,14 +855,14 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 16px 24px;
   border-radius: var(--radius-md);
-  border: none;
-  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  border: 1px solid transparent;
+  background: var(--accent);
   color: #fff;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
-  box-shadow: 0 4px 16px var(--accent-glow);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 6px 18px color-mix(in oklab, var(--accent) 30%, transparent);
 }
-.play-cta:hover, .play-cta.tv-focused { transform: scale(0.99); box-shadow: 0 6px 20px var(--accent-glow); }
+.play-cta:hover, .play-cta.tv-focused { transform: scale(0.99); box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent), 0 8px 22px color-mix(in oklab, var(--accent) 30%, transparent); }
 .play-cta:active { transform: scale(0.97); }
 .cta-text { font-size: 16px; font-weight: 700; }
 .cta-sub { font-size: 12px; opacity: 0.7; margin-left: auto; }
@@ -885,10 +927,10 @@ onBeforeUnmount(() => {
 }
 .flag.active {
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-pressed));
+  background: var(--accent);
   border-color: transparent;
   font-weight: 600;
-  box-shadow: 0 2px 8px var(--accent-glow);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 2px 6px color-mix(in oklab, var(--accent) 25%, transparent);
 }
 
 /* Episodes */
@@ -896,6 +938,18 @@ onBeforeUnmount(() => {
 .eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .eps-count { font-size: 12px; color: var(--text-muted); }
 .eps-actions { display: flex; align-items: center; gap: 12px; }
+.cache-all-btn {
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.cache-all-btn:hover:not(:disabled), .cache-all-btn.tv-focused:not(:disabled) { border-color: var(--accent); background: var(--accent-bg); }
+.cache-all-btn:disabled { opacity: 0.5; cursor: default; }
 .eps-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -918,6 +972,30 @@ onBeforeUnmount(() => {
 .ep.history { border-left: 3px solid var(--accent); background: var(--accent-bg); }
 .ep.history .ep-name { color: var(--accent); }
 .ep-name { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-cache {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.15s;
+  opacity: 0;
+}
+.ep:hover .ep-cache, .ep-cache:focus-visible { opacity: 1; }
+.ep-cache:hover { border-color: var(--accent); color: var(--accent); }
+.ep-cache.done { color: var(--accent); background: var(--accent-bg); border-color: transparent; }
+.ep-cache.busy { color: #38bdf8; background: rgba(56, 189, 248, 0.12); border-color: transparent; }
+.ep-cache.partial { color: var(--warning); background: color-mix(in oklab, var(--warning) 12%, transparent); border-color: transparent; }
 /* ---- TMDB 详情增强 ---- */
 .tmdb-score { color: var(--accent); font-size: 13px; font-weight: 600; }
 .detail-tabs {
@@ -951,6 +1029,8 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
 }
 .tmdb-cast-title { margin: 0 0 12px; font-size: 16px; }
+.tmdb-error { margin-top: 12px; }
+.tmdb-error-text { font-size: 12px; color: #999; }
 .tmdb-cast-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
 .tmdb-cast-item {
   display: flex;
@@ -968,7 +1048,7 @@ onBeforeUnmount(() => {
   width: 96px;
   height: 128px;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
   display: flex;
   align-items: center;
@@ -999,7 +1079,7 @@ onBeforeUnmount(() => {
   margin-top: 12px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-surface);
 }
 .tmdb-works-panel-head {
@@ -1021,7 +1101,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   padding: 2px 6px;
 }
-.tmdb-works-panel-close:hover { color: var(--accent); }
+.tmdb-works-panel-close:hover, .tmdb-works-panel-close.tv-focused { color: var(--accent); }
 .tmdb-works-empty {
   font-size: 12px;
   color: var(--text-secondary);
@@ -1114,7 +1194,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   transition: opacity 0.2s;
 }
-.douban-load-btn:hover { opacity: 0.85; }
+.douban-load-btn:hover, .douban-load-btn.tv-focused { opacity: 0.85; }
 .douban-load-btn:disabled { opacity: 0.5; cursor: default; }
 .douban-comments-total { font-size: 12px; color: var(--text-muted, #888); margin-bottom: 10px; }
 .douban-comments-list { display: flex; flex-direction: column; gap: 12px; }
@@ -1122,7 +1202,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 10px;
   background: var(--bg-elevated);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 12px;
 }
 .douban-comment-avatar {
