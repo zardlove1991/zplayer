@@ -39,6 +39,10 @@
       "import": { "types": "./src/components/EmptyState.vue", "default": "./src/components/EmptyState.vue" },
       "types": "./src/components/EmptyState.vue"
     },
+    "./components/VideoCard.vue": {
+      "import": { "types": "./src/components/VideoCard.vue", "default": "./src/components/VideoCard.vue" },
+      "types": "./src/components/VideoCard.vue"
+    },
     "./views/Favorites.vue": {
       "import": { "types": "./src/views/Favorites.vue", "default": "./src/views/Favorites.vue" },
       "types": "./src/views/Favorites.vue"
@@ -50,6 +54,10 @@
     "./views/Detail.vue": {
       "import": { "types": "./src/views/Detail.vue", "default": "./src/views/Detail.vue" },
       "types": "./src/views/Detail.vue"
+    },
+    "./views/Home.vue": {
+      "import": { "types": "./src/views/Home.vue", "default": "./src/views/Home.vue" },
+      "types": "./src/views/Home.vue"
     },
     "./platform/context": {
       "import": { "types": "./src/platform/context.ts", "default": "./src/platform/context.ts" },

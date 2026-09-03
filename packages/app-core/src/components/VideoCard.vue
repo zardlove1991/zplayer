@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { FilmOutline } from '@vicons/ionicons5'
 import type { CmsVideo } from '@zplayer/shared/video'
-import { proxyResourceUrl } from '@/api/http'
-import { useCardTilt } from '@/composables/useCardTilt'
+import { getAppPlatform } from '@zplayer/app-core/platform/context'
+
+// 影片海报卡片（desktop 与 tv 共用，期 2 下沉）。端差异经 AppPlatformConfig 注入：
+// - imageUrl：海报 URL 端内解析（desktop proxyResourceUrl / tv resolveImageSrc）。
+// - cardTilt：3D 鼠标跟随倾斜（desktop 专属交互，TV 无鼠标；不注入则 style 恒空、
+//   bind 不调用，无副作用）。
+// 跨源聚合搜索结果会带 siteId，详情页据此切到正确的 source（避免当前源是 A、
+// 点的是源 B 的视频导致详情拉错）。焦点用 data-tv-focus 属性标记，
+// .tv-focused 态与 :hover 并列。
 
 const props = defineProps<{ film: CmsVideo, siteId?: string }>()
 const router = useRouter()
@@ -23,24 +30,29 @@ function goDetail(id: string) {
 // 两个 transform 不冲突：host 的 transform 通过 :style 内联写在 root 元素上，
 // card-pressable 的 translateY 由 CSS hover 写在 .poster-card 上，外层 transform
 // 会作用于整个子树，所以 translateY 也是在 3D 空间里抬升。
+const tiltFactory = getAppPlatform().cardTilt
+const tilt = tiltFactory ? tiltFactory({ maxAngle: 9, scale: 1.03, perspective: 900 }) : null
 const tiltRef = ref<HTMLElement | null>(null)
-const tilt = useCardTilt({ maxAngle: 9, scale: 1.03, perspective: 900 })
-onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
+onMounted(() => { if (tilt && tiltRef.value) tilt.bind(tiltRef.value) })
+
+// tilt 是 setup 里的普通对象，其内部的 ComputedRef 不会被模板自动解包，
+// 这里显式取 .value 转成普通 computed，模板直接绑这个即可（TV 未注入 → 空对象）。
+const tiltStyle = computed<Record<string, string | number>>(() => tilt?.style?.value ?? {})
 </script>
 
 <template>
-  <div ref="tiltRef" class="tilt-host" :style="tilt.style">
-    <div class="poster-card card-pressable" @click="goDetail(film.id)">
+  <div ref="tiltRef" class="tilt-host" :style="tiltStyle">
+    <div class="poster-card card-pressable" data-tv-focus @click="goDetail(film.id)">
       <!-- 海报 -->
       <div class="poster-wrap">
         <div
           class="poster-img"
-          :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
+          :style="film.pic ? { backgroundImage: `url(${getAppPlatform().imageUrl(film.pic)})` } : {}"
         >
           <div v-if="!film.pic" class="poster-empty">
             <n-icon :size="30" class="empty-icon"><FilmOutline /></n-icon>
           </div>
-          <!-- hover 遮罩 + 播放按钮 -->
+          <!-- 焦点遮罩 + 播放按钮（.tv-focused / :hover 双态） -->
           <div class="poster-overlay">
             <div class="play-btn">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
@@ -77,6 +89,14 @@ onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
   /* hover 时多一层柔和的彩色光晕（来自 accent），强化 3D 浮起感 */
   will-change: transform, box-shadow;
 }
+/* TV 焦点态：遥控器没有 hover，聚焦必须给足反馈（抬升 + 阴影 + 高亮边框）。
+   只挂在 .tv-focused 上——desktop 永不产生该 class（焦点引擎仅 TV 运行），
+   desktop 的 hover 抬升继续由全局 .card-pressable 提供，两端行为互不干扰。 */
+.poster-card.tv-focused {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+  border-color: var(--border-hover);
+}
 
 .poster-wrap {
   position: relative;
@@ -92,7 +112,8 @@ onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
   background-position: center;
   transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.poster-card:hover .poster-img {
+.poster-card:hover .poster-img,
+.poster-card.tv-focused .poster-img {
   transform: scale(1.08);
 }
 
@@ -116,7 +137,8 @@ onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
   opacity: 0;
   transition: opacity 0.2s;
 }
-.poster-card:hover .poster-overlay {
+.poster-card:hover .poster-overlay,
+.poster-card.tv-focused .poster-overlay {
   opacity: 1;
 }
 .play-btn {
@@ -131,7 +153,8 @@ onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
   transform: scale(0.8);
   transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.3, 1.4);
 }
-.poster-card:hover .play-btn {
+.poster-card:hover .play-btn,
+.poster-card.tv-focused .play-btn {
   transform: scale(1);
 }
 
@@ -145,7 +168,7 @@ onMounted(() => { if (tiltRef.value) tilt.bind(tiltRef.value) })
   background: rgba(0,0,0,0.6);
   backdrop-filter: blur(4px);
   padding: 2px 7px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-xs, 4px);
   max-width: 75%;
   overflow: hidden;
   text-overflow: ellipsis;

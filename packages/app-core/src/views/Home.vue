@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, onActivated, nextTick } from 'vue'
 import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
-import VideoCard from '../components/VideoCard.vue'
+import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import MusicTabs from '@zplayer/app-core/components/TabBar.vue'
+import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import { useSource } from '@zplayer/shared/video'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
+
+// 首页（desktop 与 tv 共用，期 2 下沉）。
+// 布局刻意不依赖 Tailwind：desktop 的 vite 没配 @tailwindcss/vite，utility 类实际
+// 不生成（.home 上的 h-full/flex/flex-col 此前全是死类，desktop 首页靠外层
+// .content-area 整页滚动）。共享版把布局写进 scoped 样式，两端统一为内部滚动：
+// .home 撑满定高容器 → .scroll-shell 定高 → n-infinite-scroll 内部滚动。
+// 这样 fillViewportIfShort 的「内容高度 vs 可视高度」判断才真正生效（铺满即止，
+// 不用每次首屏都补满 MAX_FILL_PAGES 页）。
 
 defineOptions({ name: 'Home' })
 
@@ -34,9 +42,14 @@ const errorMsg = ref('')
 // fillToken: 每次切换分类/换源/重新加载时 +1，旧请求完成后用 myToken !== fillToken 判断丢弃。
 // 防止用户快速切换分类时，旧请求的 page/pageCount 覆盖新状态导致列表错位。
 let fillToken = 0
+// filling: viewport-fill 补页进行中的锁。没这把锁时补页与用户滚动触发的 handleLoad
+// 会并发跑，两者都基于同一个 currentPage 计算下一页 → 重复拉同一页 / 列表错位。
+const filling = ref(false)
 
-// 模板 ref：用于 ResizeObserver 和 viewport-fill 判断
-const scrollAreaRef = ref<HTMLElement | null>(null)
+// 模板 ref：用于 ResizeObserver 和 viewport-fill 判断。
+// scrollShellRef 必须是真实 DOM（可视高度来源）：绑到 n-infinite-scroll 上拿到的是
+// 组件实例，clientHeight 为 undefined，会让判断恒不成立。
+const scrollShellRef = ref<HTMLElement | null>(null)
 const posterGridRef = ref<HTMLElement | null>(null)
 let resizeObserver: ResizeObserver | null = null
 
@@ -99,43 +112,50 @@ async function loadFirstPage() {
 // 全屏场景下用户初次进入看到 20 条铺不满视口 → 滚动条不出现 → handleLoad 永远不触发。
 // 这个函数主动补齐 1~N 页让滚动条出现，但不会无限拉（MAX_FILL_PAGES 限制）。
 async function fillViewportIfShort(token: number) {
-  for (let i = 0; i < MAX_FILL_PAGES; i++) {
-    if (token !== fillToken) return // 期间用户切换了分类/换源，丢弃本轮补齐
-    if (currentPage.value >= pageCount.value) return // 已是最后一页
+  if (token !== fillToken || filling.value) return
+  filling.value = true
+  try {
+    for (let i = 0; i < MAX_FILL_PAGES; i++) {
+      if (token !== fillToken) return // 期间用户切换了分类/换源，丢弃本轮补齐
+      if (currentPage.value >= pageCount.value) return // 已是最后一页
 
-    await nextTick()
-    const area = scrollAreaRef.value
-    const grid = posterGridRef.value
-    if (!area || !grid) return
-    // grid.scrollHeight: 内容总高度；area.clientHeight: 父容器可视高度
-    // 内容高度 > 视口高度 → 滚动条已出现，无需再补
-    if (grid.scrollHeight > area.clientHeight) return
+      await nextTick()
+      const shell = scrollShellRef.value
+      const grid = posterGridRef.value
+      if (!shell || !grid) return
+      // grid.scrollHeight: 内容总高度；shell.clientHeight: 可视高度
+      // 内容高度 > 视口高度 → 滚动条已出现，无需再补
+      if (grid.scrollHeight > shell.clientHeight) return
 
-    const next = currentPage.value + 1
-    try {
-      const res = await getVideoList(currentTid.value, next)
-      if (token !== fillToken) return
-      if (!res?.list?.length) {
-        // 拉到空页（CMS 返回 list=[]），把 pageCount 锁住避免后续无限滚动再发请求
-        pageCount.value = currentPage.value
+      const next = currentPage.value + 1
+      try {
+        const res = await getVideoList(currentTid.value, next)
+        if (token !== fillToken) return
+        if (!res?.list?.length) {
+          // 拉到空页（CMS 返回 list=[]），把 pageCount 锁住避免后续无限滚动再发请求
+          pageCount.value = currentPage.value
+          return
+        }
+        videoList.value = [...videoList.value, ...res.list]
+        currentPage.value = res.page || next
+        pageCount.value = res.pageCount || pageCount.value
+      } catch (e) {
+        console.warn('[home] fill viewport page', next, 'error:', e)
         return
       }
-      videoList.value = [...videoList.value, ...res.list]
-      currentPage.value = res.page || next
-      pageCount.value = res.pageCount || pageCount.value
-    } catch (e) {
-      console.warn('[home] fillViewport page', next, 'error:', e)
-      return
     }
+    // 达到 MAX_FILL_PAGES 后如果仍没铺满（4K 屏极端情况），放弃；
+    // 用户实际滚动时 n-infinite-scroll 仍会接管后续加载。
   }
-  // 达到 MAX_FILL_PAGES 后如果仍没铺满（4K 屏极端情况），放弃；
-  // 用户实际滚动时 n-infinite-scroll 仍会接管后续加载。
+  finally {
+    filling.value = false
+  }
 }
 
 // 无限滚动加载下一页（naive-ui NInfiniteScroll 的 @load 需返回 Promise）
 async function handleLoad() {
   if (!hasMore.value) return Promise.reject()
-  if (loadingList.value) return Promise.resolve()
+  if (loadingList.value || filling.value) return Promise.resolve()
   const myToken = fillToken
   try {
     const next = currentPage.value + 1
@@ -143,8 +163,10 @@ async function handleLoad() {
     if (myToken !== fillToken) return Promise.resolve() // 旧请求丢弃
     if (res) {
       videoList.value = [...videoList.value, ...(res.list || [])]
-      pageCount.value = res.pageCount || 1
-      currentPage.value = res.page || 1
+      pageCount.value = res.pageCount || pageCount.value
+      // 注意回退值必须是当前请求的页号：写成 || 1 会在 CMS 未返回 page 时把
+      // 进度退回第一页，导致同一页被反复加载
+      currentPage.value = res.page || next
     }
     return Promise.resolve()
   } catch (e) {
@@ -167,13 +189,9 @@ onMounted(() => {
   // 监听可视区尺寸：窗口变大时（用户拖窗口/全屏化/4K 屏）需要再补几页。
   // ResizeObserver 比 window.resize 更精准（容器本身尺寸变化才触发，不是视口本身）。
   nextTick(() => {
-    if (scrollAreaRef.value && typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
-        // 只在"已铺满"的边界附近判断：变大后才需要补；
-        // 缩小不需要（内容溢出更多，滚动条仍然存在）。
-        fillViewportIfShort(fillToken)
-      })
-      resizeObserver.observe(scrollAreaRef.value)
+    if (scrollShellRef.value && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => fillViewportIfShort(fillToken))
+      resizeObserver.observe(scrollShellRef.value)
     }
   })
 })
@@ -231,7 +249,7 @@ function goSources() {
 </script>
 
 <template>
-  <div class="home -no-drag h-full flex flex-col overflow-hidden">
+  <div class="home -no-drag">
     <PageHeader kicker="影视中心" title="首页" description="聚合多源影片，按分类快速浏览">
       <template #side>
         <span class="source-badge">
@@ -245,19 +263,19 @@ function goSources() {
     <div v-if="!currentAdapter" class="empty-wrap">
       <n-empty description="暂无 CMS 源，请先添加">
         <template #extra>
-          <button class="btn-primary" @click="goSources">前往源管理</button>
+          <button class="btn-primary" data-tv-focus @click="goSources">前往源管理</button>
         </template>
       </n-empty>
     </div>
 
     <template v-else>
       <!-- 分类 tabs -->
-      <div ref="categoryBarRef" class="category-bar flex-shrink-0">
-        <MusicTabs :tabs="categoryTabs" v-model="activeCategory" />
+      <div ref="categoryBarRef" class="category-bar">
+        <TabBar :tabs="categoryTabs" v-model="activeCategory" />
       </div>
 
       <!-- 错误提示 -->
-      <div v-if="errorMsg" class="error-banner flex-shrink-0">{{ errorMsg }}</div>
+      <div v-if="errorMsg" class="error-banner">{{ errorMsg }}</div>
 
       <!-- 首屏骨架屏 -->
       <div v-if="loadingList" class="scroll-area">
@@ -272,31 +290,37 @@ function goSources() {
       <!-- 空结果 -->
       <n-empty v-else-if="!videoList.length" description="暂无内容" />
 
-      <!-- 无限滚动海报网格（n-infinite-scroll 内部自带滚动容器） -->
-      <n-infinite-scroll
-        v-else
-        ref="scrollAreaRef"
-        class="scroll-area"
-        :distance="300"
-        @load="handleLoad"
-      >
-        <div ref="posterGridRef" class="poster-grid">
-          <VideoCard v-for="film in videoList" :key="film.id" :film="film" />
-        </div>
-
-        <!-- 加载更多骨架屏 -->
-        <template #loading>
-          <div class="loading-more">
-            <n-skeleton v-for="i in SKELETON_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
+      <!-- 无限滚动海报网格（scroll-shell 定高，n-infinite-scroll 内部滚动） -->
+      <div v-else ref="scrollShellRef" class="scroll-shell">
+        <n-infinite-scroll
+          class="scroll-area"
+          :distance="300"
+          @load="handleLoad"
+        >
+          <div ref="posterGridRef" class="poster-grid">
+            <VideoCard v-for="film in videoList" :key="film.id" :film="film" />
           </div>
-        </template>
-      </n-infinite-scroll>
+
+          <!-- 加载更多骨架屏 -->
+          <template #loading>
+            <div class="loading-more">
+              <n-skeleton v-for="i in SKELETON_COUNT" :key="i" animated height="0" :sharp="false" style="padding-bottom: 150%; border-radius: 12px;" />
+            </div>
+          </template>
+        </n-infinite-scroll>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
 .home {
+  /* 布局不依赖 Tailwind（desktop 未编译 utility 类）：两端统一为内部滚动 */
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
   padding: 18px 24px 26px;
 }
 
@@ -344,7 +368,12 @@ function goSources() {
   flex-shrink: 0;
 }
 
-/* === 滚动区（n-infinite-scroll 内部自带 NxScrollbar，只需撑满剩余高度） === */
+/* === 滚动区（scroll-shell 定高，n-infinite-scroll 在其内部滚动） === */
+.scroll-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
 .scroll-area {
   flex: 1;
   min-height: 0;
@@ -372,13 +401,13 @@ function goSources() {
 .skeleton-img {
   display: block;
   width: 100%;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--skeleton-bg, rgba(255, 255, 255, 0.06));
 }
 .skeleton-text {
   padding: 10px 12px 12px;
 }
 .skeleton-card :deep(.n-skeleton) {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--skeleton-bg, rgba(255, 255, 255, 0.06));
 }
 .loading-more {
   display: grid;
@@ -388,10 +417,11 @@ function goSources() {
   padding-bottom: 8px;
 }
 .loading-more :deep(.n-skeleton) {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--skeleton-bg, rgba(255, 255, 255, 0.06));
 }
 
 .error-banner {
+  flex-shrink: 0;
   padding: 10px 16px;
   margin-bottom: 12px;
   background: color-mix(in oklab, var(--danger) 10%, transparent);

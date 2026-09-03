@@ -20,6 +20,7 @@ import NaiveUi from 'naive-ui'
 import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useCardTilt } from '@/composables/useCardTilt'
 import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
 import CacheAllButton from '@/components/detail/CacheAllButton.vue'
 
@@ -42,6 +43,22 @@ setAppPlatform({
   liveSpeedTest: url => window.electronAPI.invoke('zplayer:channel-speed-test', url),
   // 源健康详情用 NPopover（TV 因焦点穿透风险关闭）
   liveHealthPopover: true,
+  // 详情页跳播放器：desktop Player 只吃当前线路 urls+flag，从共享页给的全线路 routes 降解
+  goPlayer: ({ base, playFlags, playUrls, activeFlagIndex }) => {
+    const flag = playFlags[activeFlagIndex] || ''
+    router.push({
+      path: '/player',
+      query: {
+        ...base,
+        flag: encodeURIComponent(flag),
+        urls: encodeURIComponent(JSON.stringify(playUrls[activeFlagIndex] || [])),
+      },
+    })
+  },
+  // 视频缓存（Electron 本地下载，TV 无此能力）
+  videoCache: { EpisodeCacheButton, CacheAllButton },
+  // 卡片 3D 鼠标跟随倾斜（TV 无鼠标，不注入）
+  cardTilt: useCardTilt,
 })
 
 // 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync。

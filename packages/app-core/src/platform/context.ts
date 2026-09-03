@@ -35,6 +35,19 @@ export interface DetailCacheParts {
   CacheAllButton: unknown
 }
 
+/** 卡片 3D 鼠标跟随倾斜（desktop 专属交互，TV 无鼠标；不注入则无倾斜） */
+export interface CardTiltInstance {
+  /**
+   * 真实类型为 ComputedRef<CSSProperties>（useCardTilt 返回）。
+   * 注意：tilt 只是 setup 里的普通对象，Vue **不会**自动解包普通对象内的 ref，
+   * 模板里不能写 `:style="tilt.style"`，必须在脚本里显式取 `.value`。
+   */
+  style: { value: Record<string, string | number> }
+  bind(el: HTMLElement): void
+}
+
+export type CardTiltFactory = (options: { maxAngle: number, scale: number, perspective: number }) => CardTiltInstance
+
 export interface AppPlatformConfig {
   imageUrl(url: string | undefined | null): string
   syncAfterMutation?(): void
@@ -49,6 +62,8 @@ export interface AppPlatformConfig {
   goPlayer?(input: GoPlayerInput): void
   /** 详情页视频缓存 UI（desktop 注入组件对；TV 缺省不渲染缓存入口） */
   videoCache?: DetailCacheParts
+  /** 卡片 3D 鼠标跟随倾斜（desktop 注入 useCardTilt 工厂；TV 缺省无倾斜） */
+  cardTilt?: CardTiltFactory
 }
 
 const config: AppPlatformConfig = {
