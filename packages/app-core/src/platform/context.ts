@@ -29,24 +29,35 @@ export interface GoPlayerInput {
 }
 
 export interface DetailCacheParts {
-  /** 单集缓存角标按钮（desktop 专属能力，TV 无本地下载） */
+  /** 单集缓存角标按钮（desktop 专属能力,TV 无本地下载） */
   EpisodeCacheButton: unknown
   /** 「缓存全部」按钮 */
   CacheAllButton: unknown
 }
 
-/** 卡片 3D 鼠标跟随倾斜（desktop 专属交互，TV 无鼠标；不注入则无倾斜） */
+/** 卡片 3D 鼠标跟随倾斜（desktop 专属交互,TV 无鼠标；不注入则无倾斜） */
 export interface CardTiltInstance {
   /**
    * 真实类型为 ComputedRef<CSSProperties>（useCardTilt 返回）。
-   * 注意：tilt 只是 setup 里的普通对象，Vue **不会**自动解包普通对象内的 ref，
-   * 模板里不能写 `:style="tilt.style"`，必须在脚本里显式取 `.value`。
+   * 注意:tilt 只是 setup 里的普通对象,Vue **不会**自动解包普通对象内的 ref,
+   * 模板里不能写 `:style="tilt.style"`,必须在脚本里显式取 `.value`。
    */
   style: { value: Record<string, string | number> }
   bind(el: HTMLElement): void
 }
 
 export type CardTiltFactory = (options: { maxAngle: number, scale: number, perspective: number }) => CardTiltInstance
+
+/** 直播源 URL 转换（TV dev 走 /__proxy/，desktop 原样返回）。
+ * 抽离 LivePlayer 时同步注入,避免共享视图层感知端内传输层 */
+export type LiveProxyUrl = (url: string) => string
+
+/** 直播播放器端差异注入（目前唯一字段是 proxyUrl；后续若 desktop 要写回 playerStore 等
+ * 副作用,在此扩展。观影室集成走事件总线,见 subscribeLiveRemote / emitLiveRemote / LIVE_REMOTE_DISABLE_EVENT）。
+ */
+export interface LivePlayerHooks {
+  proxyUrl?: LiveProxyUrl
+}
 
 export interface AppPlatformConfig {
   imageUrl(url: string | undefined | null): string
@@ -64,6 +75,37 @@ export interface AppPlatformConfig {
   videoCache?: DetailCacheParts
   /** 卡片 3D 鼠标跟随倾斜（desktop 注入 useCardTilt 工厂；TV 缺省无倾斜） */
   cardTilt?: CardTiltFactory
+  /** 直播播放器端差异注入（desktop 全注入；TV 仅 proxyUrl 走 /__proxy/）。
+   * 缺省 → 共享 LivePlayer 退化为基本功能:无 URL 代理、无速率同步、无远程切台 */
+  livePlayer?: LivePlayerHooks
+}
+
+/** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：
+ * - 共享 LivePlayer 在 setup 调 subscribeLiveRemote(handler),卸载时取消
+ *   handler 接收入参 = LiveState（房主广播），内部触发 loadStream
+ * - 端外层（如 desktop useLiveSync）调 emitLiveRemote(state) 推送
+ * - syncDisableControls 走 window CustomEvent 'zplayer-live:disable-changed',
+ *   共享 LivePlayer 监听并更新本地 ref（与 ToastHost 的 'uni-toast' 模式一致）
+ *
+ * TV 不调用任何函数,共享 LivePlayer 自然只读本地状态。
+ */
+type LiveRemoteHandler = (state: import('@zplayer/shared/watch-room').LiveState) => void
+
+const liveRemoteHandlers: Set<LiveRemoteHandler> = new Set()
+
+export function subscribeLiveRemote(handler: LiveRemoteHandler): () => void {
+  liveRemoteHandlers.add(handler)
+  return () => liveRemoteHandlers.delete(handler)
+}
+
+export function emitLiveRemote(state: import('@zplayer/shared/watch-room').LiveState): void {
+  liveRemoteHandlers.forEach(h => h(state))
+}
+
+/** 全局 disable-changed 事件,detail 为 boolean */
+export const LIVE_REMOTE_DISABLE_EVENT = 'zplayer-live:disable-changed'
+export function emitLiveRemoteDisable(value: boolean): void {
+  window.dispatchEvent(new CustomEvent(LIVE_REMOTE_DISABLE_EVENT, { detail: value }))
 }
 
 const config: AppPlatformConfig = {
