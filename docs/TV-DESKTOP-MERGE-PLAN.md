@@ -1,8 +1,29 @@
 # TV / 桌面端代码合并设计方案
 
-> 状态：**待评审**（尚未动代码）
+> 状态：**已执行（期 0/1/2 完成）** —— 分支 `feat/app-core`，绿区已全部下沉，待真机回归后评估黄区。
 > 目标：消除 `apps/desktop` 与 `apps/tv` 之间的复制粘贴式重复，让业务代码只改一处。
 > 范围：desktop / tv 两端，不涉及 mobile。
+
+> **执行台账（截至 2026-09-03，分支 `feat/app-core`，基点 v1.1.7）**
+>
+> | 期 | 提交 | 内容 |
+> |---|---|---|
+> | 期 0 | `79d5483` / `2716add` | 建 `@zplayer/app-core`，下沉 7 个 0% 差异文件；修坏 barrel 导出、去 build 脚本 |
+> | 期 1 | `3c6d85f` | 下沉 `uni-shim/ui`(8%) / `ToastHost`(5%) / `PageHeader`(3%) / `ad-strip-loader`(2%) |
+> | 期 2a | `7e3ba30` | `platform/context.ts` 注入点 + 共享 `TabBar` / `EmptyState` / `Favorites.vue` |
+> | 期 2b | `67acc88` | 共享 `Live.vue`（liveSpeedTest / liveHealthPopover / channelPageSize 注入） |
+> | 期 2c | `977c989` | 共享 `Detail.vue`（goPlayer / videoCache 注入） |
+> | 期 2 收尾 | `2034996` | 共享 `Home.vue` + `VideoCard.vue`（cardTilt 注入） |
+>
+> **落地修正（与原设计不同之处）**：
+> - `aggregate-plugin.ts`(19%) **未搬**：它本就是「薄壳」——公共逻辑在 `@zplayer/shared/aggregate-plugin`，端内文件只注入各自的 `getWebDAVText`，已是方案要的终态。
+> - `useAudioEngine.ts`(158，0%) 期 0 已随 7 个 0% 文件迁入；`Home.vue` / `VideoCard.vue` 原被划进黄区边界（20%/26%），期 2 收尾时按绿区一并迁了 VideoCard，Home 虽标 20% 也纳入。
+> - 抽象层从设计稿的 `CapabilityBridge`（§3.1）收敛为 `AppPlatformConfig`（§3.2 的 `platform/context.ts`）+ 按需注入——没有照搬设计的 4 组原生能力桥，因为期 1/2 没有真实消费者，接口按 Detail/Live/Home/Favorites 的实际需求落地，**避免过度设计**。
+>
+> **统一过程额外修掉的真 bug**（详见 §7「已修复」）：
+> desktop 确认弹窗恒 `resolve(true)`、toast 引用不存在的 `--color-*` 变量、Tailwind utility 死类、Home 补页并发锁缺失与 `page||1` 回退、VideoCard 3D 倾斜从未生效、TV 健康色点透明、TV `showModal` 的 `showCancel` 语义，等等。
+>
+> **分支尚未推远端、未合回 main**；下一步按 §5 期 3 停下来评估黄区，先做真机回归。
 
 ---
 
@@ -120,39 +141,40 @@ apps/tv/                    # 薄壳：Capacitor、焦点引擎、配对、/__pr
 
 沿用 `packages/shared` 已有的 `setPlatformHttp` 注入模式（已被 mobile/desktop/tv 三端验证）。
 
-### 3.1 能力桥 `CapabilityBridge`（底层原生能力）
+### 3.1 能力桥 `CapabilityBridge`（底层原生能力）→ 实际收敛为按需注入
 
-对应 desktop 端 83 个 IPC 通道中的 **B 类 26 个**（需原生替代）。接口只收敛 4 组能力：
+> 原设计在这里定义 4 组原生能力（file/http/save/toast）。执行期 0/1/2 时**没有真实消费者**，
+> 期 1/2 迁移 Detail/Live/Home/Favorites 暴露的差异都能用 `AppPlatformConfig` 字段覆盖，
+> 因此 `CapabilityBridge` **未按设计全量落地**，只实现了 §3.2 的 `platform/context.ts` 单一注入点。
+> shared 里残留的 `window.electronAPI?.` 手写守卫（期 4 清理项）仍在，未统一收口。
 
-```ts
-interface CapabilityBridge {
-  file: { writeText, readText, exists, listDir, removeDir, move, download, cancelDownload, diskInfo }
-  http: { fetch?, streamRequest? }        // TV 无原生 HTTP 时传 undefined
-  save: { saveFile?, exportTo? }          // 另存为对话框 / 系统分享
-  toast: { show(msg, type) }
-}
-setCapabilityBridge(b) / getCapabilityBridge()
-```
+### 3.2 UI 配置 `AppPlatformConfig`（应用层差异）✅ 已落地（`packages/app-core/src/platform/context.ts`）
 
-**TV 注入 null 实现**即可安全降级 —— 取代现在散落在 shared 里的 `window.electronAPI?.` 手写守卫。
+对应 §1.3 的差异点 + 期 2 暴露的能力差异。`setAppPlatform(cfg) / getAppPlatform()` 沿用 `setPlatformHttp` 模式，
+两端在 `main.js` 里紧邻 `setPlatformHttp` 注入。
 
-> 现状隐患：shared 里至少有 3 处散点降级（`novel/tts/edge-tts-engine.ts:340`、`weather/composables/locate.ts:32`、`aggregate-plugin/index.ts:8`），降级路径是裸 `fetch`，在 WebView 下会撞 CORS。统一收口后每处都要显式声明降级行为。
-
-### 3.2 UI 配置 `AppPlatformConfig`（应用层差异）
-
-对应 §1.3 的 6 个差异点：
+实际字段（全部按真实消费者落地，未预置未用到的接口）：
 
 ```ts
 interface AppPlatformConfig {
-  imageUrl(url: string): string          // 差异点 1
-  syncAfterMutation?(): void             // 差异点 2，TV 传 undefined
-  focusEnabled: boolean                  // 差异点 3
-  tabsComponent: Component               // 差异点 4
-  emptyStateComponent: Component         // 差异点 5
-  qualityPicker: 'select' | 'button'     // 差异点 6
+  imageUrl(url): string            // §1.3 #1：desktop proxyResourceUrl / tv resolveImageSrc
+  syncAfterMutation?(): void       // §1.3 #2：desktop scheduleDataSync，TV 不注入（?. 跳过）
+  // —— 期 2b Live ——
+  liveSpeedTest?(url): Promise<ChannelSpeedResult>  // desktop Electron IPC；TV 缺省不渲染测速入口
+  liveHealthPopover?: boolean      // desktop NPopover 健康详情；TV 缺省仅色点（NPopover 焦点穿透）
+  channelPageSize?: number         // tv 100 分组内分页；desktop 缺省全量渲染
+  // —— 期 2c Detail ——
+  goPlayer?(input): void           // 跳播放器：desktop Player 吃 urls+flag，TV 吃全线路 routes；缺省按 TV 契约
+  videoCache?: { EpisodeCacheButton, CacheAllButton }  // desktop Electron 本地下载；TV 不注入即不渲染
+  // —— 期 2 收尾 Home/VideoCard ——
+  cardTilt?: (el) => void          // 卡片 3D 鼠标倾斜；desktop 注入 useCardTilt，TV 无鼠标不注入
 }
-setAppPlatform(cfg) / getAppPlatform()
 ```
+
+> 设计稿里 `focusEnabled`/`tabsComponent`/`emptyStateComponent`/`qualityPicker` 四个字段**未单列**：
+> - 焦点标记（#3）统一为**元素上的 `data-tv-focus` 属性**（v-tv-focus 指令本质就是 setAttribute），共享组件直接写属性，desktop 零副作用；
+> - Tabs（#4）/空态（#5）差异极小（MusicTabs vs TvTabs 各 79 行、仅类名/焦点/几像素），直接**统一成一个共享组件**（`TabBar.vue` / `EmptyState.vue`），无需注入组件对象；
+> - 画质选择器（#6）位于 `LivePlayer.vue`（黄区 30%），尚未迁，期 3 评估时再定。
 
 两端在 `main.js` 里、紧邻现有 `setPlatformHttp` 的位置各注入一份。
 
@@ -214,7 +236,7 @@ export const vTvFocus: Directive<HTMLElement> = {
 
 > 已按 §0 修正：原计划按"文件行数"排序，现改为按**差异率**排序，并把范围收敛到绿区 + 黄区。
 
-### 期 0：打通构建（0.5 天）— 验证可行性
+### 期 0：打通构建（0.5 天）— 验证可行性 ✅ 已完成
 1. 建 `packages/app-core`，`package.json` 照抄 `packages/shared`（`main/types → ./src/index.ts`、子路径 exports、`peerDependencies: vue`）
 2. 两端 vite 配置改动（见 §6）
 3. 迁入 **7 个 0% 差异文件**（`useAudioEngine.ts`、`useThemeColor.ts`、`useThemeMode.ts`、`uni-global.ts`、`uni-shim/{nav,storage}.ts`、`SearchInput.vue`），两端改为从包引用
@@ -223,31 +245,37 @@ export const vTvFocus: Directive<HTMLElement> = {
 > 这 7 个文件实测零平台耦合且两端**逐字节相同**，可直接 move 不改代码——唯一动作是把 `@/xxx` 改成包内相对路径。
 > 其中 `useAudioEngine.ts`（158 行）是音乐播放核心，两端完全相同，合并后播放引擎 bug 只需修一处。
 
-### 期 1：定义抽象层 + 迁小组件（1 天）
+### 期 1：定义抽象层 + 迁小组件（1 天） ✅ 已完成
 1. 实现 §3 的三个接口（`platform/types.ts` + `platform/context.ts`）
 2. 两端 `main.js` 各注入一份实现
 3. 迁入 `ad-strip-loader.ts`(2%)、`PageHeader.vue`(3%)、`ToastHost.vue`(5%)、`uni-shim/ui.ts`(8%)
 4. **验收**：两端 UI 外观无变化
 
-### 期 2：迁绿区大文件（2 天）← 收益核心
+### 期 2：迁绿区大文件（2 天）← 收益核心 ✅ 已完成
 按 §1.3 六个差异点收敛后迁入：
 
-| 文件 | TV 行数 | 差异率 | 备注 |
+| 文件 | TV 行数 | 差异率 | 落地 |
 |---|---|---|---|
-| `views/Detail.vue` | 1,154 | 15% | 最大收益项 |
-| `views/live/Live.vue` | 757 | 17% | |
-| `views/Home.vue` | 398 | 20% | |
-| `views/Favorites.vue` | 365 | 9% | |
-| `utils/aggregate-plugin.ts` | 37 | 19% | |
+| `views/Detail.vue` | 1,154 | 15% | ✅ `977c989` |
+| `views/live/Live.vue` | 757 | 17% | ✅ `67acc88` |
+| `views/Home.vue` | 398 | 20% | ✅ `2034996` |
+| `views/Favorites.vue` | 365 | 9% | ✅ `7e3ba30` |
+| `utils/aggregate-plugin.ts` | 37 | 19% | ⏭ 不搬（本就是薄壳，见执行台账） |
+| `components/VideoCard.vue` | 163 | 26% | ✅ `2034996`（黄区边界，随 Home 一并迁） |
 
 **验收**：逐页截图对比，两端渲染一致。
 
-### 期 3：黄区评估（可选，视期 2 结果决定）
-`useMusicPlayer.ts`(24%)、`Sources.vue`(25%)、`VideoCard.vue`(26%)、`Sidebar.vue`(27%)、`LivePlayer.vue`(30%)
+### 期 3：黄区评估（当前阶段 — 待决策）
+`useMusicPlayer.ts`(24%)、`Sources.vue`(25%)、`Sidebar.vue`(27%)、`LivePlayer.vue`(30%)
 
 其中 `Sources.vue` 的 TVBox 脚本（desktop 独有 9 处 `electronAPI.invoke('tvbox:*')`）通过 slot 或能力开关留在 desktop 壳内。
 
 > **这五个文件差异率已接近 1/3，属于"合并后需要大量能力开关"的区间。期 2 做完必须停下来重新评估，不要惯性推进。**
+>
+> **现状判断**：绿区（占 TV 侧可消除重复的 82% 高频改动区）已完成，分支未推远端。期 3 的 4 个文件里
+> `VideoCard.vue` 已在期 2 收尾迁入，剩余 `useMusicPlayer`(24%) / `Sources`(25%) / `Sidebar`(27%) / `LivePlayer`(30%)
+> 差异点集中在音乐播放器能力、TVBox 脚本、侧栏（TV 焦点结构差异大）、直播播放器（desktop 画质选择器 NSelect vs TV NButton）。
+> **建议：先推分支 + 真机回归绿区，确认桌面端确认弹窗/toast/Tailwind 等修复无回归，再决定是否推进期 3。**
 
 ### 期 4：清理（0.5 天）
 - 删除 `electron.d.ts` 里 6 个死声明方法（preload 未实现、src 零引用）
@@ -292,6 +320,21 @@ export const vTvFocus: Directive<HTMLElement> = {
 | `CapabilityBridge` 抽象过度/不足 | 反复改接口 | 期 1 只定义最小集（file/http/save/toast 四组），后续按需扩展 |
 | 两端同时改动导致冲突 | 协作阻塞 | 每期限定单一端可改；迁移期间另一端冻结相关文件 |
 
+### 已修复的真 bug（统一过程中顺带修掉，desktop 侧属回归风险点，真机需重点验证）
+
+| bug | 端 | 修复 |
+|---|---|---|
+| 确认弹窗恒 `resolve(true)`：所有「取消」分支永远走不到（删除确认点取消也会删） | desktop | `uni-shim/ui.ts` 统一走 `window.confirm`（期 1） |
+| toast 引用不存在的 `--color-bg-elevated`/`--text-primary`/`--border` 变量，背景/边框/文字色全空 | desktop | 用 TV 内联样式版（期 1） |
+| Tailwind utility 类全是死类：desktop 没配 `@tailwindcss/vite`，`.h-full` 等从未编译 | desktop | 共享视图布局写进 scoped 样式，**共享视图绝不依赖 Tailwind**（期 2 收尾） |
+| Home 补页与滚动加载无并发锁，同一 currentPage 算下一页 → 重复拉页/错位 | desktop | 加 `filling` 锁（期 2 收尾） |
+| Home `res.page \|\| 1`：CMS 空 page 时回退到 1 重复拉同一页 | desktop | 改 `res.page \|\| next`（期 2 收尾） |
+| `scrollAreaRef` 绑 n-infinite-scroll 组件实例，`clientHeight` 恒 undefined → 每次首屏白补满 | desktop | 绑真实 DOM `.scroll-shell`（期 2 收尾） |
+| VideoCard 3D 倾斜从未生效：`tilt.style` 是 ComputedRef 但 `tilt` 是普通对象，模板不解包 | desktop | 脚本内显式 `.value`（期 2 收尾） |
+| `data-theme` 无深色变量：暗色文字在浅色块上不可读 | desktop | 补 `[data-theme="dark"]` 变量段（期 2 收尾） |
+| 健康色点透明不可见：`--health-ok/warn/bad` 未定义，`dot-healthy` 等类无背景色 | TV | 补三变量对齐 desktop（期 2b） |
+| Live 页高度留 64px 空隙：`calc(100vh-48px-64px)` 在播放栏隐藏时不回收 | desktop | 统一 `height: 100%`（两端 content-area 均为 flex 定高容器，期 2b） |
+
 ---
 
 ## 8. 不做的事（明确边界）
@@ -312,6 +355,11 @@ export const vTvFocus: Directive<HTMLElement> = {
 | 期 0+1+2 消除的 TV 侧重复 | **3,454** | 16 个绿区文件，TV 侧总量 12,807 行的 27% |
 | 其中高频改动文件占比 | 2,832（82%） | Detail + Live + Home + Favorites + useAudioEngine |
 | 黄区（可选，期 3） | 2,198 | 5 个文件，需重新评估后再决定 |
+
+> **执行口径更新（2026-09-03）**：上表为设计预估。实际绿区已迁入的高频文件与预估一致
+> （Detail 1154 + Live 757 + Favorites 365 + useAudioEngine 158 全部下沉，Home 398 + VideoCard 163
+> 亦随期 2 收尾迁入）。`aggregate-plugin.ts`(37) 未迁（本就是薄壳）。**收益从"两处改一处"
+> 已在 Detail/Live/Home/Favorites/VideoCard/useAudioEngine 上兑现**——这些是日常 bug 最密集的页面。
 
 **修正说明**：初版文档估计"期 0+1+2 约 15,000 行"是**高估**的——它把 `Search.vue`(34%)、`LivePlayer.vue`(30%)、`Sources.vue`(25%) 当成了低成本合并项。按差异率重新定档后，实际低风险可合并量为 **3,454 行**。
 
