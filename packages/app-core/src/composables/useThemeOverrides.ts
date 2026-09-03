@@ -86,11 +86,14 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 function mergeOverrides(base: GlobalThemeOverrides, extra: GlobalThemeOverrides): GlobalThemeOverrides {
-  // 仅做浅合并（base 是组件键，extra 通常只动 common.primaryColorSuppl 一个字段）
+  // 仅做浅合并（base 是组件键，extra 通常只动 common.primaryColorSuppl 一个字段）。
+  // GlobalThemeOverrides 是开放索引签名（common + 任意组件键），TS 无法精确 narrow，
+  // 用 Record<string, unknown> 做中转 + 最后一道 cast 收回，保持原 any 链只在边界出现。
   const out: Record<string, unknown> = { ...base }
-  for (const k of Object.keys(extra)) {
-    const a = (out as any)[k]
-    const b = (extra as any)[k]
+  const extraKeys = Object.keys(extra) as Array<keyof GlobalThemeOverrides>
+  for (const k of extraKeys) {
+    const a = out[k]
+    const b = extra[k]
     if (isPlainObject(a) && isPlainObject(b)) out[k] = { ...a, ...b }
     else out[k] = b ?? a
   }
