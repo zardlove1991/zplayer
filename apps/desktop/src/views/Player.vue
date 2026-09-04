@@ -21,7 +21,7 @@ import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
 import { createDanmakuClient } from '@zplayer/shared/danmaku'
-import { extractDanmakuTracks } from '@zplayer/shared/m3u8'
+import { extractDanmakuTracks, extractVariantUrls } from '@zplayer/shared/m3u8'
 import { parseBilibiliDanmakuXml } from '@zplayer/shared/m3u8/bilibili-xml'
 import { makeDPlayerBackend } from '@/utils/danmaku-backend'
 import type { PlayState } from '@zplayer/shared/watch-room'
@@ -333,6 +333,55 @@ function currentDanmakuId(): string {
   return md5(`${filmId.value}|${siteStore.currentSiteId || ''}|${playFlag.value}`)
 }
 
+/**
+ * 内嵌弹幕拉取 —— 递归跟进 master → variant playlist,最多 3 层,扫出弹幕轨道
+ *
+ * playlist 结构(ffzy / ly166 等)都是 master → variant 两层:
+ *   master.m3u8    →  #EXT-X-STREAM-INF → 2000k/hls/mixed.m3u8 (variant)
+ *   variant.m3u8   →  #EXTINF + segment
+ * 弹幕 tag 通常在 variant 层,所以必须递归。
+ *
+ * signal:外层 AbortController 的 signal,超时 / destroy 时 abort,
+ *        防止 fetch 卡死阻塞 extendOptions → new DPlayer 构造(视频永远不播)
+ */
+async function fetchEmbeddedDanmaku(
+  playlistUrl: string,
+  signal: AbortSignal,
+  depth = 0,
+): Promise<import('@zplayer/shared/danmaku').DanmakuItem[]> {
+  const MAX_DEPTH = 3
+  if (depth > MAX_DEPTH) return []
+
+  const res = await fetch(proxyUrl(playlistUrl), { signal })
+  if (!res.ok) return []
+  const text = await res.text()
+
+  // 1) 先看当前层有没有弹幕轨道
+  const danmakuUrls = extractDanmakuTracks(text, playlistUrl)
+  if (danmakuUrls.length) {
+    const xmlTexts = await Promise.all(
+      danmakuUrls.map(u =>
+        fetch(proxyUrl(u), { signal })
+          .then(r => r.ok ? r.text() : '')
+          .catch(() => ''),
+      ),
+    )
+    const entries = xmlTexts.filter(Boolean).flatMap(t => parseBilibiliDanmakuXml(t))
+    if (entries.length) return entries
+  }
+
+  // 2) 当前层无弹幕 → 看是否 master playlist,跟进 variant 递归
+  const variantUrls = extractVariantUrls(text, playlistUrl)
+  if (variantUrls.length) {
+    for (const variantUrl of variantUrls) {
+      const variantEntries = await fetchEmbeddedDanmaku(variantUrl, signal, depth + 1)
+      if (variantEntries.length) return variantEntries
+    }
+  }
+
+  return []
+}
+
 async function initPlayer(url: string, seek = 0, retry = 0) {
   const container = playerContainer.value
   if (!container) {
@@ -380,26 +429,24 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
           const videoMatchId = currentDanmakuId()
 
           // 1) 内嵌弹幕(免外部依赖,本机资源站直接有弹幕)
+          //    master playlist → variant playlist 递归(最多 3 层),带 5s 超时防卡死 DPlayer 构造
           if (!api) {
             try {
-              const playlistRes = await fetch(proxyUrl(url))
-              if (playlistRes.ok) {
-                const playlistText = await playlistRes.text()
-                const danmakuUrls = extractDanmakuTracks(playlistText, url)
-                if (danmakuUrls.length) {
-                  const xmlTexts = await Promise.all(
-                    danmakuUrls.map(u => fetch(proxyUrl(u)).then(r => r.ok ? r.text() : '').catch(() => '')),
-                  )
-                  const entries: import('@zplayer/shared/danmaku').DanmakuItem[] = xmlTexts.filter(Boolean).flatMap(t => parseBilibiliDanmakuXml(t))
-                  if (entries.length) {
-                    danmakuClient = createDanmakuClient({
-                      kind: 'embedded',
-                      matchId: videoMatchId,
-                      entries,
-                    })
-                    console.log(`[danmaku] embedded: ${entries.length} entries from ${danmakuUrls.length} track(s)`)
-                  }
+              const controller = new AbortController()
+              const timeout = setTimeout(() => controller.abort(), 5000)
+              try {
+                const entries = await fetchEmbeddedDanmaku(url, controller.signal)
+                if (entries.length) {
+                  danmakuClient = createDanmakuClient({
+                    kind: 'embedded',
+                    matchId: videoMatchId,
+                    entries,
+                  })
+                  console.log(`[danmaku] embedded: ${entries.length} entries`)
                 }
+              }
+              finally {
+                clearTimeout(timeout)
               }
             }
             catch (e) {

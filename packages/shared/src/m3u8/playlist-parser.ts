@@ -13,6 +13,41 @@
  * URL 相对路径按 baseUrl 解析为绝对。
  */
 
+/**
+ * 从 m3u8 文本提取 variant playlist URL(master playlist 的子 playlist)
+ *
+ * master playlist 结构:
+ * ```
+ * #EXTM3U
+ * #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1350x1080
+ * 2000k/hls/mixed.m3u8       ← variant URL(相对/绝对)
+ * ```
+ *
+ * 返回空数组 = 不是 master playlist(是 variant/media playlist 本身)
+ */
+export function extractVariantUrls(playlistText: string, baseUrl: string): string[] {
+  const lines = playlistText.split(/\r?\n/)
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim()
+    // #EXT-X-STREAM-INF 后紧跟的 URL 行就是 variant
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const next = lines[i + 1]?.trim() ?? ''
+      if (next && !next.startsWith('#')) {
+        const url = resolveUrl(next, baseUrl)
+        if (url && !seen.has(url)) {
+          seen.add(url)
+          result.push(url)
+        }
+      }
+    }
+  }
+
+  return result
+}
+
 /** 解析 m3u8 文本,返回弹幕轨道完整 URL 列表(去重保序) */
 export function extractDanmakuTracks(playlistText: string, baseUrl: string): string[] {
   const lines = playlistText.split(/\r?\n/)

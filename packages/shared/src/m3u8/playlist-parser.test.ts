@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { extractDanmakuTracks } from './playlist-parser'
+import { extractDanmakuTracks, extractVariantUrls } from './playlist-parser'
 
 /**
  * m3u8 弹幕轨道提取测试
@@ -158,5 +158,76 @@ describe('extractDanmakuTracks', () => {
     it('空 playlist 但有 #EXTM3U 头 → 返回空数组', () => {
       expect(extractDanmakuTracks('#EXTM3U\n', baseUrl)).toEqual([])
     })
+  })
+})
+
+/**
+ * extractVariantUrls 测试 —— master → variant playlist 递归跟进
+ *
+ * 真实结构(ffzy / ly166 等):
+ *   master.m3u8    →  #EXT-X-STREAM-INF → 2000k/hls/mixed.m3u8 (variant)
+ *   variant.m3u8   →  #EXTINF + segment
+ * 弹幕 tag 通常在 variant 层,master 层无弹幕时必须跟进 variant
+ */
+describe('extractVariantUrls', () => {
+  const baseUrl = 'https://example.com/video/abc123/master.m3u8'
+
+  it('标准 master playlist 提取 variant URL', () => {
+    const playlist = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=800000,RESOLUTION=1350x1080',
+      '2000k/hls/mixed.m3u8',
+    ].join('\n')
+    expect(extractVariantUrls(playlist, baseUrl)).toEqual([
+      'https://example.com/video/abc123/2000k/hls/mixed.m3u8',
+    ])
+  })
+
+  it('多 variant(多码率)全部提取', () => {
+    const playlist = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:BANDWIDTH=800000',
+      'low/index.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=2000000',
+      'high/index.m3u8',
+    ].join('\n')
+    const result = extractVariantUrls(playlist, baseUrl)
+    expect(result).toHaveLength(2)
+    expect(result[0]).toContain('low/index.m3u8')
+    expect(result[1]).toContain('high/index.m3u8')
+  })
+
+  it('variant playlist(无 STREAM-INF)返回空数组', () => {
+    const playlist = [
+      '#EXTM3U',
+      '#EXT-X-TARGETDURATION:8',
+      '#EXTINF:8.0,',
+      'segment-001.ts',
+    ].join('\n')
+    expect(extractVariantUrls(playlist, baseUrl)).toEqual([])
+  })
+
+  it('绝对 URL 保持原样', () => {
+    const playlist = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:BANDWIDTH=800000',
+      'https://cdn.example.com/absolute/variant.m3u8',
+    ].join('\n')
+    expect(extractVariantUrls(playlist, baseUrl)).toEqual([
+      'https://cdn.example.com/absolute/variant.m3u8',
+    ])
+  })
+
+  it('真实 ffzy master playlist 结构', () => {
+    // 用户实测 URL 的结构
+    const playlist = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=800000,RESOLUTION=1350x1080',
+      '2000k/hls/mixed.m3u8',
+    ].join('\n')
+    const result = extractVariantUrls(playlist, 'https://vip.ffzy-play9.com/20260724/45485_abc/index.m3u8?sign=xxx')
+    expect(result).toEqual([
+      'https://vip.ffzy-play9.com/20260724/45485_abc/2000k/hls/mixed.m3u8',
+    ])
   })
 })
