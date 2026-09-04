@@ -27,6 +27,9 @@ export function buildWebDAVUrl(config: WebDAVConfig, filename: string): string {
 interface RawResponse {
   statusCode: number
   data: any
+  /** 条件请求用：服务端 ETag / Date 响应头（主进程或 fetch 透传，可能为 null） */
+  etag?: string | null
+  date?: string | null
 }
 
 /**
@@ -66,7 +69,12 @@ async function webdavRequest(opts: {
     const data = contentType.includes('application/json')
       ? await resp.json()
       : await resp.text()
-    return { statusCode: resp.status, data }
+    return {
+      statusCode: resp.status,
+      data,
+      etag: resp.headers.get('etag'),
+      date: resp.headers.get('date'),
+    }
   }
   finally {
     clearTimeout(timer)
@@ -98,6 +106,19 @@ export async function testWebDAV(config: WebDAVConfig): Promise<boolean> {
   throw new Error(`连接失败 HTTP ${resp.statusCode}`)
 }
 
+/**
+ * 上次见到的远程快照 ETag（会话级，重启即失效退化为全量 GET）。
+ * GET 带 If-None-Match → 服务端未变回 304 无 body，省掉每次切窗的重复下载
+ * （下载额度 3GB/月，快照几百 KB × 一天几十次切窗很可观）。
+ * 校验器是服务端发的 opaque token，无本地时钟偏差问题；
+ * 换账号/换目录后旧 ETag 必然 mismatch → 200 全量，天然自愈无需失效逻辑。
+ */
+let lastRemoteETag = ''
+
+function rememberRemoteETag(resp: RawResponse): void {
+  lastRemoteETag = resp.etag || ''
+}
+
 /** PUT 上传文本（JSON 快照）。成功 true，失败抛 Error。 */
 export async function putWebDAVText(
   config: WebDAVConfig,
@@ -120,7 +141,11 @@ export async function putWebDAVText(
     throw new Error(`上传请求失败：${(err as Error).message}`)
   }
 
-  if (resp.statusCode === 200 || resp.statusCode === 201 || resp.statusCode === 204) return true
+  if (resp.statusCode === 200 || resp.statusCode === 201 || resp.statusCode === 204) {
+    // PUT 后远端内容已变：用新 ETag 更新（服务端若不返回则清空，下次 GET 全量校准）
+    rememberRemoteETag(resp)
+    return true
+  }
   if (resp.statusCode === 401) throw new Error('账号或密码错误')
   if (resp.statusCode === 507) throw new StorageQuotaExceededError()
   if (resp.statusCode === 403) {
@@ -137,17 +162,22 @@ export async function putWebDAVText(
   throw new Error(`上传失败 HTTP ${resp.statusCode}`)
 }
 
-/** GET 下载文本（JSON 快照）。返回文件内容字符串，文件不存在返回 null。 */
+/** GET 下载文本（JSON 快照）。返回文件内容字符串；文件不存在或 304 未变返回 null。 */
 export async function getWebDAVText(
   config: WebDAVConfig,
   filename: string,
+  opts: { fresh?: boolean } = {},
 ): Promise<string | null> {
+  const headers: Record<string, string> = { Authorization: basicAuth(config) }
+  // fresh（「仅下载」恢复）必须全量：绕过条件请求，否则 304 会被误判为"远程没有快照"
+  if (lastRemoteETag && !opts.fresh) headers['If-None-Match'] = lastRemoteETag
+
   let resp: RawResponse
   try {
     resp = await webdavRequest({
       url: buildWebDAVUrl(config, filename),
       method: 'GET',
-      headers: { Authorization: basicAuth(config) },
+      headers,
       timeout: 15000,
     })
   } catch (err) {
@@ -155,7 +185,12 @@ export async function getWebDAVText(
     throw new Error(`下载请求失败：${(err as Error).message}`)
   }
 
-  if (resp.statusCode === 200) return typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)
+  // 304 = 远端与上次一致（ETag 校验器命中），无 body，语义同「没有新数据可合并」
+  if (resp.statusCode === 304) return null
+  if (resp.statusCode === 200) {
+    rememberRemoteETag(resp)
+    return typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data)
+  }
   if (resp.statusCode === 404) return null
   if (resp.statusCode === 401) throw new Error('账号或密码错误')
   throw new Error(`下载失败 HTTP ${resp.statusCode}`)
@@ -187,7 +222,8 @@ export function createWebDAVTransport(): SyncTransport {
     upload: async (config: WebDAVConfig, filename: string, content: string) => {
       await putWebDAVText(config, filename, content)
     },
-    download: (config: WebDAVConfig, filename: string) => getWebDAVText(config, filename),
+    download: (config: WebDAVConfig, filename: string, opts?: { fresh?: boolean }) =>
+      getWebDAVText(config, filename, opts),
     ensureDir: (config: WebDAVConfig) => ensureWebDAVDir(config),
   }
 }

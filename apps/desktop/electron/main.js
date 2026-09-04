@@ -476,7 +476,8 @@ ipcMain.handle('zplayer:fetch', async (_event, opts) => {
         data = text
       }
     }
-    return { statusCode: resp.status, data }
+    // etag/date 透传给渲染层：WebDAV 条件请求（If-None-Match → 304 省下载流量）用
+    return { statusCode: resp.status, data, etag: resp.headers.get('etag'), date: resp.headers.get('date') }
   } catch (e) {
     const msg = e?.name === 'AbortError' ? 'Request timeout' : (e?.message || 'Request failed')
     console.error(`[ipc-fetch] ERROR ${method} ${url.substring(0, 100)}: ${msg}`)

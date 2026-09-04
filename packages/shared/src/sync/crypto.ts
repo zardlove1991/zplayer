@@ -1,6 +1,15 @@
 // 同步快照的端到端加密。
 // 快照 JSON 用「同步密码 + PBKDF2 派生密钥 + AES-256-GCM」加密后再上传，
 // WebDAV 服务商（坚果云等）只能看到密文。密码丢失后没有找回机制。
+//
+// 双实现：浏览器 / Electron 渲染层有原生 WebCrypto（crypto.subtle），直接用；
+// uni-app APP 端逻辑层跑在独立 jscore/V8 里，crypto.subtle 是 undefined（btoa/atob、
+// TextEncoder/TextDecoder 也不保证存在），回退到 @noble 纯 JS 实现。两者格式完全一致
+// （AES-256-GCM，data = ciphertext || 16B tag，PBKDF2-SHA256），跨端互解。
+import { gcm } from '@noble/ciphers/aes'
+import { pbkdf2 } from '@noble/hashes/pbkdf2'
+import { sha256 } from '@noble/hashes/sha256'
+import { randomBytes } from '@noble/hashes/utils'
 
 export interface EncryptedSyncPayload {
   /** 密文格式版本。当前只有 1。 */
@@ -17,17 +26,8 @@ export interface EncryptedSyncPayload {
 
 const DEFAULT_ITERATIONS = 120_000
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = ''
-  for (const b of bytes) bin += String.fromCharCode(b)
-  return btoa(bin)
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64)
-  const bytes = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-  return bytes
+function hasSubtle(): boolean {
+  return !!globalThis.crypto?.subtle
 }
 
 function getSubtle(): SubtleCrypto {
@@ -36,9 +36,112 @@ function getSubtle(): SubtleCrypto {
   return subtle
 }
 
-async function deriveKey(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+// ---- base64 / UTF-8：全环境手写实现，不依赖 btoa/atob/TextEncoder（APP 逻辑层没有） ----
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]
+    const b1 = bytes[i + 1]
+    const b2 = bytes[i + 2]
+    out += B64_CHARS[b0 >> 2]
+    out += B64_CHARS[((b0 & 3) << 4) | ((b1 ?? 0) >> 4)]
+    out += b1 === undefined ? '=' : B64_CHARS[((b1 & 15) << 2) | ((b2 ?? 0) >> 6)]
+    out += b2 === undefined ? '=' : B64_CHARS[b2 & 63]
+  }
+  return out
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const s = b64.replace(/[\s=]+$/, '')
+  const out = new Uint8Array(Math.ceil((s.length * 3) / 4))
+  let o = 0
+  let buf = 0
+  let bits = 0
+  for (let i = 0; i < s.length; i++) {
+    const v = B64_CHARS.indexOf(s[i])
+    if (v < 0) throw new Error('invalid base64')
+    buf = (buf << 6) | v
+    bits += 6
+    if (bits >= 8) {
+      bits -= 8
+      out[o++] = (buf >> bits) & 0xff
+    }
+  }
+  return out.subarray(0, o)
+}
+
+export function utf8Encode(s: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s)
+  const out: number[] = []
+  for (let i = 0; i < s.length; i++) {
+    let c = s.charCodeAt(i)
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const c2 = s.charCodeAt(i + 1)
+      if (c2 >= 0xdc00 && c2 <= 0xdfff) {
+        c = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00)
+        i++
+      }
+    }
+    if (c < 0x80) out.push(c)
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63))
+    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
+    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
+  }
+  return new Uint8Array(out)
+}
+
+/** UTF-8 字节串转 base64。APP 逻辑层没有 btoa/TextEncoder，sync 链路统一用这里的手写实现。 */
+export function utf8ToBase64(s: string): string {
+  return bytesToBase64(utf8Encode(s))
+}
+
+/** 字符串的 UTF-8 字节长度（同步流量估算用）。 */
+export function utf8ByteLength(s: string): number {
+  return utf8Encode(s).length
+}
+
+function utf8Decode(bytes: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes)
+  let out = ''
+  let i = 0
+  while (i < bytes.length) {
+    const b = bytes[i]
+    let cp: number
+    if (b < 0x80) {
+      cp = b
+      i += 1
+    }
+    else if (b < 0xe0) {
+      cp = ((b & 0x1f) << 6) | (bytes[i + 1] & 63)
+      i += 2
+    }
+    else if (b < 0xf0) {
+      cp = ((b & 0x0f) << 12) | ((bytes[i + 1] & 63) << 6) | (bytes[i + 2] & 63)
+      i += 3
+    }
+    else {
+      cp = ((b & 0x07) << 18) | ((bytes[i + 1] & 63) << 12) | ((bytes[i + 2] & 63) << 6) | (bytes[i + 3] & 63)
+      i += 4
+    }
+    if (cp > 0xffff) {
+      cp -= 0x10000
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff))
+    }
+    else {
+      out += String.fromCharCode(cp)
+    }
+  }
+  return out
+}
+
+// ---- 密钥派生：原生 WebCrypto / @noble 纯 JS，两者对同一输入产出相同密钥 ----
+
+async function deriveKeyWebCrypto(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
   const subtle = getSubtle()
-  const material = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
+  const material = await subtle.importKey('raw', utf8Encode(password), 'PBKDF2', false, ['deriveKey'])
   return subtle.deriveKey(
     { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     material,
@@ -46,6 +149,10 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
     false,
     ['encrypt', 'decrypt'],
   )
+}
+
+async function deriveKeyPure(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  return pbkdf2(sha256, utf8Encode(password), salt, { c: iterations, dkLen: 32 })
 }
 
 /** 判断下载内容是否为加密快照（旧版明文快照返回 false）。 */
@@ -64,21 +171,24 @@ export function isEncryptedSnapshot(raw: string): boolean {
 
 /** 加密快照 JSON，返回可上传的密文文本。iterations 可覆盖默认迭代次数（随密文写入，解密端自适应）。 */
 export async function encryptSnapshot(password: string, plain: string, iterations: number = DEFAULT_ITERATIONS): Promise<string> {
-  const subtle = getSubtle()
-  const salt = crypto.getRandomValues(new Uint8Array(16))
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const key = await deriveKey(password, salt, iterations)
-  const ciphertext = await subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    new TextEncoder().encode(plain),
-  )
+  const salt = hasSubtle() ? crypto.getRandomValues(new Uint8Array(16)) : randomBytes(16)
+  const iv = hasSubtle() ? crypto.getRandomValues(new Uint8Array(12)) : randomBytes(12)
+  const plainBytes = utf8Encode(plain)
+  const cipherBytes = hasSubtle()
+    ? new Uint8Array(
+        await getSubtle().encrypt(
+          { name: 'AES-GCM', iv },
+          await deriveKeyWebCrypto(password, salt, iterations),
+          plainBytes,
+        ),
+      )
+    : gcm(await deriveKeyPure(password, salt, iterations), iv).encrypt(plainBytes)
   const payload: EncryptedSyncPayload = {
     v: 1,
     iter: iterations,
     salt: bytesToBase64(salt),
     iv: bytesToBase64(iv),
-    data: bytesToBase64(new Uint8Array(ciphertext)),
+    data: bytesToBase64(cipherBytes),
   }
   return JSON.stringify(payload)
 }
@@ -91,15 +201,21 @@ export async function decryptSnapshot(password: string, raw: string): Promise<st
   } catch {
     throw new Error('远程快照加密格式损坏，无法解密')
   }
-  const subtle = getSubtle()
+  const salt = base64ToBytes(payload.salt)
+  const iv = base64ToBytes(payload.iv)
+  const data = base64ToBytes(payload.data)
+  const iterations = payload.iter || DEFAULT_ITERATIONS
   try {
-    const key = await deriveKey(password, base64ToBytes(payload.salt), payload.iter || DEFAULT_ITERATIONS)
-    const plain = await subtle.decrypt(
-      { name: 'AES-GCM', iv: base64ToBytes(payload.iv) },
-      key,
-      base64ToBytes(payload.data),
-    )
-    return new TextDecoder().decode(plain)
+    const plainBytes = hasSubtle()
+      ? new Uint8Array(
+          await getSubtle().decrypt(
+            { name: 'AES-GCM', iv },
+            await deriveKeyWebCrypto(password, salt, iterations),
+            data,
+          ),
+        )
+      : gcm(await deriveKeyPure(password, salt, iterations), iv).decrypt(data)
+    return utf8Decode(plainBytes)
   } catch {
     throw new Error('同步密码错误或远程数据已损坏，无法解密')
   }

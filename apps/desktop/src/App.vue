@@ -18,6 +18,7 @@ import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useThemeMode } from '@zplayer/app-core/composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
 import { useSettingStore } from '@zplayer/shared/video'
+import { useTvFollowPublisher } from './composables/useTvFollowPublisher'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useNovelSettingStore, useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
@@ -58,6 +59,9 @@ const showPlayerBar = computed(() =>
 const settingStore = useSettingStore()
 const startupUpdater = useAppUpdater()
 const { isDark, currentTheme } = useThemeMode()
+
+// TV 跟随配置发布器：播放/音乐/外观偏好变化 → 防抖 PUT 到 WebDAV（TV 端拉取跟随）
+useTvFollowPublisher()
 
 // 深色主题下 Slider/Switch/Dropdown/Menu/GradientText 的主题色派生自 primaryColorSuppl
 // （naive commonDark 硬编码为 rgb(42,148,125)），不覆盖的话进度条/开关永远不跟主题色
@@ -107,6 +111,10 @@ function activeShortcutPlayer() {
   return getActiveMediaSessionKey() === 'audio' ? audioPlayer : globalShortcutPlayer
 }
 
+// 切窗同步节流：坚果云免费版限 600 请求/30 分钟，60s 内多次切窗只同步一次
+const VISIBLE_SYNC_MIN_INTERVAL = 60_000
+let lastVisibleSyncAt = 0
+
 onMounted(async () => {
   window.electronAPI?.on('global-shortcut:action', ({ action }: { action: string }) => {
     const shortcutPlayer = activeShortcutPlayer()
@@ -137,15 +145,20 @@ onMounted(async () => {
 
   // 数据同步：已配置 WebDAV 时启动自动拉取合并一次（失败静默，不阻塞首屏）
   autoSyncOnLaunch(createWebDAVTransport())
+  // 启动已同步一次，记为切窗节流基线
+  lastVisibleSyncAt = Date.now()
 
   // 聚合插件：启动强制拉取；窗口回前台时由 refresher 节流刷新（失败静默，不阻塞首屏）
   // 加载晚于下方的 health check，新增的源这里补一次检测，否则这次启动不会被检测
   refreshAggregatePlugin(true)
 
-  // 切回窗口时拉取远端变更（如另一端删除的历史/收藏），防抖合并，避免要等重启或手动同步
+  // 切回窗口时拉取远端变更（如另一端删除的历史/收藏），60s 节流 + 防抖合并
   const syncOnVisible = () => {
     if (document.visibilityState === 'visible') {
-      scheduleDataSync()
+      if (Date.now() - lastVisibleSyncAt >= VISIBLE_SYNC_MIN_INTERVAL) {
+        lastVisibleSyncAt = Date.now()
+        scheduleDataSync()
+      }
       refreshAggregatePlugin()
     }
   }

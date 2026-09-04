@@ -10,8 +10,11 @@ export interface SyncTransport {
   testConnection(config: WebDAVConfig): Promise<boolean>
   /** 上传文本内容到远程文件。 */
   upload(config: WebDAVConfig, filename: string, content: string): Promise<void>
-  /** 下载远程文件文本。文件不存在返回 null。 */
-  download(config: WebDAVConfig, filename: string): Promise<string | null>
+  /**
+   * 下载远程文件文本。文件不存在（或条件请求命中 304 = 远端未变）返回 null。
+   * opts.fresh = true 时跳过条件请求强制全量下载（「仅下载」恢复场景必须拿到完整快照）。
+   */
+  download(config: WebDAVConfig, filename: string, opts?: { fresh?: boolean }): Promise<string | null>
   /** 确保远程目录存在（幂等）。 */
   ensureDir(config: WebDAVConfig): Promise<void>
 }

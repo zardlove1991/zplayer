@@ -69,10 +69,16 @@ onLaunch(() => {
   // 数据同步：已配置 WebDAV 时启动自动拉取合并一次（失败静默，不阻塞首屏）
   autoSyncOnLaunch(createWebDAVTransport());
   // H5 端：切回标签页/窗口时再拉取一次远端变更（如另一端删除的历史/收藏），避免要等重启或手动同步
+  // 60s 节流：坚果云免费版限 600 请求/30 分钟，高频切窗别白白烧预算
   // #ifdef H5
+  const VISIBLE_SYNC_MIN_INTERVAL = 60_000;
+  let lastVisibleSyncAt = Date.now(); // onLaunch 已同步一次，记为基线
   const syncOnVisible = () => {
     if (document.visibilityState === 'visible') {
-      autoSyncOnLaunch(createWebDAVTransport());
+      if (Date.now() - lastVisibleSyncAt >= VISIBLE_SYNC_MIN_INTERVAL) {
+        lastVisibleSyncAt = Date.now();
+        autoSyncOnLaunch(createWebDAVTransport());
+      }
       refreshAggregatePlugin();
     }
   };

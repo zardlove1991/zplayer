@@ -138,19 +138,21 @@
     }
   },
   "dependencies": {
-    "md5": "^2.3.0",
-    "pinia": "^3.0.4",
-    "pinia-plugin-persistedstate": "^3.2.1",
+    "@noble/ciphers": "^1.2.0",
+    "@noble/hashes": "^1.7.1",
     "crypto-js": "^4.2.0",
     "fast-xml-parser": "^5.8.0",
-    "node-html-parser": "^7.1.0"
+    "md5": "^2.3.0",
+    "node-html-parser": "^7.1.0",
+    "pinia": "^3.0.4",
+    "pinia-plugin-persistedstate": "^3.2.1"
   },
   "peerDependencies": {
     "vue": "^3.5.0"
   },
   "devDependencies": {
-    "typescript": "^5.5.4",
     "@types/md5": "^2.3.6",
+    "typescript": "^5.5.4",
     "vitest": "^2.1.9"
   }
 }

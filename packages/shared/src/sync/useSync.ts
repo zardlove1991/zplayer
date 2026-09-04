@@ -46,7 +46,7 @@ import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import type { SyncTransport } from './transport'
 import { SYNC_FILENAME, isStorageQuotaExceededError } from './transport'
 import { useSyncStore } from './store'
-import { encryptSnapshot, decryptRemoteContent } from './crypto'
+import { encryptSnapshot, decryptRemoteContent, utf8Encode, utf8ByteLength } from './crypto'
 import {
   mergeCollection,
   mergeStringArray,
@@ -68,7 +68,7 @@ const LEGACY_SCHEMA_VERSION = 1
  * 同步实现、零依赖：SubtleCrypto 在部分 Android WebView 非安全上下文不可用，不能用。
  */
 function hashString(input: string): string {
-  const bytes = new TextEncoder().encode(input)
+  const bytes = utf8Encode(input)
   let h1 = 0x811c9dc5
   let h2 = 0x01000193
   for (let i = 0; i < bytes.length; i++) {
@@ -922,10 +922,20 @@ export function useSync(transport: SyncTransport) {
       ? await encryptSnapshot(password, JSON.stringify(snapshot))
       : JSON.stringify(snapshot)
 
-    await transport.ensureDir(config.value)
-    await transport.upload(config.value, SYNC_FILENAME, content)
+    // 目录确认会话级缓存：同一目标只 MKCOL 一次；上传失败时重置，下次重新确认
+    const dirKey = `${config.value.url}|${config.value.username}|${config.value.remotePath}`
+    try {
+      if (ensuredDirKey !== dirKey) {
+        await transport.ensureDir(config.value)
+        ensuredDirKey = dirKey
+      }
+      await transport.upload(config.value, SYNC_FILENAME, content)
+    } catch (err) {
+      ensuredDirKey = ''
+      throw err
+    }
     // 流量估算：统计实际上传的字节数（加密后含 base64 膨胀，与网端一致）
-    useSyncStore().recordTraffic(new TextEncoder().encode(content).length, 0)
+    useSyncStore().recordTraffic(utf8ByteLength(content), 0)
     syncStore.lastPushedHash = payloadHash
     syncStore.lastPushedTarget = target
     return true
@@ -938,7 +948,7 @@ export function useSync(transport: SyncTransport) {
     const raw = await transport.download(config.value, SYNC_FILENAME)
     if (!raw) return { added: 0, updated: 0, unchanged: 0 }
     // 流量估算：只统计真实发生的 200 下载（404 无 body 不计）
-    useSyncStore().recordTraffic(0, new TextEncoder().encode(raw).length)
+    useSyncStore().recordTraffic(0, utf8ByteLength(raw))
 
     const plain = await decryptRemoteContent(config.value.syncPassword?.trim(), raw)
     const remote = parseSnapshot(plain)
@@ -1009,9 +1019,10 @@ export function useSync(transport: SyncTransport) {
       if (!isConfigured.value) throw new Error('请先配置 WebDAV')
       syncStore.startSync()
       try {
-        const raw = await transport.download(config.value, SYNC_FILENAME)
+        // 恢复场景必须全量：绕过条件请求（304 会被误判为"远程没有快照"）
+        const raw = await transport.download(config.value, SYNC_FILENAME, { fresh: true })
         if (!raw) throw new Error('远程没有快照，无法恢复')
-        useSyncStore().recordTraffic(0, new TextEncoder().encode(raw).length)
+        useSyncStore().recordTraffic(0, utf8ByteLength(raw))
         const plain = await decryptRemoteContent(config.value.syncPassword?.trim(), raw)
         const remote = parseSnapshot(plain)
         applyRemoteReplace(remote)
@@ -1064,6 +1075,9 @@ export async function autoSyncOnLaunch(transport: SyncTransport): Promise<void> 
 
 // ---- 所有同步路径共用一条串行队列（启动/手动/延迟不会并发写远程）----
 let syncQueue: Promise<unknown> = Promise.resolve()
+
+/** 已确认存在的远程目录指纹（会话级）。避免每次 push 都白发一个 MKCOL（坚果云免费版限 600 请求/30 分钟）。 */
+let ensuredDirKey = ''
 
 function enqueueSync<T>(task: () => Promise<T>): Promise<T> {
   const run = syncQueue.then(task, task)
