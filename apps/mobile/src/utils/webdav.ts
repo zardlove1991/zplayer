@@ -4,16 +4,8 @@
 // 本文件面向数据同步：传的是 KB 级 JSON，用 uni.request 即可，不需要原生流式上传。
 
 import type { WebDAVConfig } from '@zplayer/shared/core'
-import { scheduleSync, type SyncTransport } from '@zplayer/shared/sync'
+import { scheduleSync, utf8ToBase64, type SyncTransport } from '@zplayer/shared/sync'
 import { proxyUrl } from '@/api/http'
-
-/** UTF-8 安全 base64（btoa 只接受 Latin-1，中文账号/密码会抛错）。 */
-function utf8ToBase64(str: string): string {
-  const bytes = new TextEncoder().encode(str)
-  let bin = ''
-  for (const b of bytes) bin += String.fromCharCode(b)
-  return btoa(bin)
-}
 
 /** Basic Auth header：`Basic <base64(user:pass)>`。 */
 export function basicAuth(config: WebDAVConfig): string {

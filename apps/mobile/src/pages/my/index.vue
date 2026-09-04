@@ -319,6 +319,7 @@ async function doImportConfig(raw: string) {
     return true
   }
   catch (e: any) {
+    console.error('[config-import] 解码/导入失败:', e)
     uni.showToast({ title: e?.message || '配置导入失败', icon: 'none' })
     return false
   }
@@ -330,9 +331,12 @@ async function scanConfigImport() {
     await ensureCameraPermission()
     const res = await uni.scanCode({ scanType: ['qrCode'] })
     if (res.result) await doImportConfig(res.result)
+    else console.warn('[config-import] scanCode 成功但 result 为空')
   }
   catch (e: any) {
-    const errMsg = e?.message || e?.errMsg || ''
+    // uni runtime 的 scanCode 失败是裸字符串 reject（'cancel' 或 message），需要兜住 string
+    const errMsg = e?.message || e?.errMsg || (typeof e === 'string' ? e : '')
+    console.error('[config-import] scanCode/权限 reject:', e, '| errMsg:', errMsg)
     if (errMsg.includes('cancel')) return
     if (errMsg.includes('相机') || errMsg.includes('权限')) {
       uni.showToast({ title: errMsg, icon: 'none' })
@@ -367,7 +371,10 @@ function ensureCameraPermission(): Promise<void> {
           reject(new Error('相机权限被拒绝，请在系统设置中允许 ZPlayer 使用相机'))
         }
       },
-      (err: any) => reject(new Error(err?.message || '无法申请相机权限')),
+      (err: any) => {
+        console.error('[config-import] requestPermissions error:', err)
+        reject(new Error(err?.message || '无法申请相机权限'))
+      },
     )
   })
 }

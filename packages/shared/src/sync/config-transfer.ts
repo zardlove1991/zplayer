@@ -50,8 +50,9 @@ export async function decodeConfigTransfer(raw: string): Promise<ConfigTransferP
     try {
       json = await decryptSnapshot(CONFIG_TRANSFER_KEY, raw.slice(ENCRYPTED_PREFIX.length))
     }
-    catch {
-      throw new Error('配置内容解密失败，请重新生成二维码')
+    catch (e) {
+      // 带上底层原因：区分「环境不支持加密」（如 APP 逻辑层无 WebCrypto 的旧包）与「二维码内容损坏」
+      throw new Error(`配置内容解密失败，请重新生成二维码（${e instanceof Error ? e.message : String(e)}）`)
     }
   }
   else if (raw.startsWith(PLAIN_PREFIX)) {
