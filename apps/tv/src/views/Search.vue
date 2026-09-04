@@ -204,6 +204,7 @@ watch(hotType, () => loadHot(), { immediate: true })
       <div class="search-bar-inner">
         <n-input
           v-model:value="keyword"
+          v-tv-focus
           placeholder="输入影片名称或关键词"
           round
           clearable

@@ -1,5 +1,6 @@
 package com.zplayer.tv;
 
+import android.graphics.Bitmap;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -30,8 +31,32 @@ public class TVWebViewClient extends BridgeWebViewClient {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
 
+    private final String bootstrapScript;
+
     public TVWebViewClient(Bridge bridge) {
+        this(bridge, "");
+    }
+
+    public TVWebViewClient(Bridge bridge, String bootstrapScript) {
         super(bridge);
+        this.bootstrapScript = bootstrapScript;
+    }
+
+    @Override
+    public void onPageStarted(WebView view, String url, Bitmap favicon) {
+        super.onPageStarted(view, url, favicon);
+        injectBootstrap(view);
+    }
+
+    @Override
+    public void onPageCommitVisible(WebView view, String url) {
+        super.onPageCommitVisible(view, url);
+        injectBootstrap(view);
+    }
+
+    public void injectBootstrap(WebView view) {
+        if (bootstrapScript == null || bootstrapScript.isEmpty()) return;
+        view.evaluateJavascript(bootstrapScript, null);
     }
 
     private boolean needsReferer(String url) {

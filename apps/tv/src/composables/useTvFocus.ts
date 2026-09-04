@@ -4,7 +4,7 @@
  * 交互模型（对齐 Android TV 规范）：
  *   方向键 = 在带 [data-tv-focus] 的可见元素间按几何最近邻移动焦点
  *   Enter  = 触发当前焦点元素 click()
- *   Esc    = router.back()（浏览器 dev；真机 BACK 由 WebView 转 history back，同一效果）
+ *   Esc    = router.back()（真机 BACK 由 MainActivity 转成同一语义）
  *
  * 用法：
  *   - 模板元素加 v-tv-focus 指令（原生元素直接生效；Naive UI 组件经属性透传落到根 DOM）
@@ -17,20 +17,66 @@
 import { nextTick } from 'vue'
 import type { App, Directive } from 'vue'
 import type { Router } from 'vue-router'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 const FOCUS_ATTR = 'data-tv-focus'
+const MANAGED_TABINDEX_ATTR = 'data-tv-managed-tabindex'
 const FOCUS_CLASS = 'tv-focused'
+const ROOT_EXIT_INTERVAL = 2200
+
+type TvRemoteAction = 'up' | 'down' | 'left' | 'right' | 'enter' | 'back' | 'menu'
+
+const REMOTE_KEY_MAP: Record<TvRemoteAction, string> = {
+  up: 'ArrowUp',
+  down: 'ArrowDown',
+  left: 'ArrowLeft',
+  right: 'ArrowRight',
+  enter: 'Enter',
+  back: 'Escape',
+  menu: 'ContextMenu',
+}
+
+interface TvRuntimeInfo {
+  isTv: boolean
+  model: string
+  manufacturer: string
+  sdk: number
+}
+
+interface TvNativeBridge {
+  setEditing(editing: boolean): void
+  setRemoteReady(ready: boolean): void
+  remoteAck(sequence: number): void
+  exitToLauncher(): void
+}
+
+declare global {
+  interface Window {
+    __zplayerTv?: TvRuntimeInfo
+    __zplayer_tv_remote?: (action: TvRemoteAction) => void
+    ZPlayerTvNative?: TvNativeBridge
+  }
+}
 
 let suspended = false
 let currentFocused: HTMLElement | null = null
 let installed = false
+let lastRootExitPromptAt = 0
 
 export const vTvFocus: Directive<HTMLElement> = {
   mounted(el) {
     el.setAttribute(FOCUS_ATTR, '')
+    if (!el.hasAttribute('tabindex')) {
+      el.setAttribute('tabindex', '-1')
+      el.setAttribute(MANAGED_TABINDEX_ATTR, '')
+    }
   },
   unmounted(el) {
     el.removeAttribute(FOCUS_ATTR)
+    if (el.hasAttribute(MANAGED_TABINDEX_ATTR)) {
+      el.removeAttribute('tabindex')
+      el.removeAttribute(MANAGED_TABINDEX_ATTR)
+    }
     if (currentFocused === el) {
       currentFocused = null
       el.classList.remove(FOCUS_CLASS)
@@ -60,6 +106,82 @@ function isTypingContext(el: Element | null): boolean {
   if (!el) return false
   const tag = el.tagName
   return tag === 'INPUT' || tag === 'TEXTAREA' || (el as HTMLElement).isContentEditable
+}
+
+function getRealFocusTarget(el: HTMLElement): HTMLElement {
+  if (isTypingContext(el)) return el
+  // Naive UI Input 的 v-tv-focus 落在根包装元素上；编辑态必须同步到内部 input。
+  const editable = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    'input:not([disabled]), textarea:not([disabled])',
+  )
+  return editable || el
+}
+
+function dispatchRemoteKey(action: TvRemoteAction) {
+  const key = REMOTE_KEY_MAP[action]
+  const target = document.activeElement || document.body
+  target.dispatchEvent(new KeyboardEvent('keydown', {
+    key,
+    code: key,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  }))
+}
+
+function setupTvMode() {
+  let capacitorNative = false
+  try {
+    capacitorNative = !!(window as any).Capacitor?.isNativePlatform?.()
+  }
+  catch {
+    capacitorNative = false
+  }
+  const isTv = window.__zplayerTv ? window.__zplayerTv.isTv === true : capacitorNative
+  document.documentElement.classList.toggle('tv-mode', isTv)
+}
+
+function syncNativeEditingState(event: FocusEvent) {
+  if (event.type === 'focusout') {
+    window.ZPlayerTvNative?.setEditing(false)
+    return
+  }
+  const target = event.target
+  window.ZPlayerTvNative?.setEditing(target instanceof Element && isTypingContext(target))
+}
+
+function syncFocusState(event: FocusEvent) {
+  if (event.type === 'focusin') {
+    const target = event.target
+    if (target instanceof Element) {
+      const candidate = target.closest<HTMLElement>(`[${FOCUS_ATTR}]`)
+      if (candidate) setFocused(candidate)
+    }
+  }
+  syncNativeEditingState(event)
+}
+
+function navigateBack(router: Router) {
+  const isRoot = router.currentRoute.value.path === '/'
+  if (isRoot && window.ZPlayerTvNative) {
+    const now = Date.now()
+    if (now - lastRootExitPromptAt < ROOT_EXIT_INTERVAL) {
+      lastRootExitPromptAt = 0
+      window.ZPlayerTvNative.exitToLauncher()
+      return
+    }
+    lastRootExitPromptAt = now
+    showToast({ title: '再按一次返回键退出' })
+    return
+  }
+
+  const historyState = window.history.state as { back?: unknown } | null
+  if (historyState?.back) {
+    router.back()
+    return
+  }
+
+  if (!isRoot) router.push('/')
 }
 
 /**
@@ -106,10 +228,18 @@ function getCandidates(near?: { x: number, y: number, radiusX: number, radiusY: 
 function setFocused(el: HTMLElement | null) {
   if (currentFocused && currentFocused !== el) {
     currentFocused.classList.remove(FOCUS_CLASS)
+    const active = document.activeElement
+    if (active instanceof Node && currentFocused.contains(active)) {
+      (active as HTMLElement).blur()
+    }
   }
   currentFocused = el
   if (el) {
     el.classList.add(FOCUS_CLASS)
+    const focusTarget = getRealFocusTarget(el)
+    if (document.activeElement !== focusTarget) {
+      focusTarget.focus({ preventScroll: true })
+    }
     // 最近容器滚动（.main-content / n-infinite-scroll 内部滚动均生效）
     el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }
@@ -205,6 +335,14 @@ export function installTvFocus(app: App, router: Router) {
   installed = true
 
   app.directive('tv-focus', vTvFocus)
+  setupTvMode()
+  window.__zplayer_tv_remote = dispatchRemoteKey
+  window.ZPlayerTvNative?.setRemoteReady(true)
+
+  // 输入态从页面同步到原生层，让 D-pad/OK 交给 WebView 原生编辑行为。
+  window.addEventListener('focusin', syncFocusState, true)
+  window.addEventListener('focusout', syncFocusState, true)
+  window.ZPlayerTvNative?.setEditing(isTypingContext(document.activeElement))
 
   window.addEventListener('keydown', (e) => {
     // 输入框里打字：方向键/Enter 交给原生编辑行为（搜索输入等）。
@@ -250,9 +388,8 @@ export function installTvFocus(app: App, router: Router) {
         // 弹窗打开时不做路由返回：交给 Naive 的 close-on-esc 关弹窗，
         // 否则「关弹窗 + 退页面」两个动作会同时发生。
         if (activeModalScope()) return
-        // 返回上一级（真机 BACK 键由 WebView 转 history back，不走这里；这是浏览器 dev 与部分遥控器的兜底）
-        if (window.history.length > 1) router.back()
-        else router.push('/')
+        // 返回上一级；根路由由原生壳处理 TV 常见的“再按一次退出”。
+        navigateBack(router)
         break
       }
     }

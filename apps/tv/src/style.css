@@ -45,6 +45,22 @@ body {
   zoom: 1.15;
 }
 
+/* 原生 TV 环境由 MainActivity 注入 __zplayerTv，useTvFocus 落成 tv-mode。 */
+html.tv-mode,
+html.tv-mode body {
+  cursor: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html.tv-mode input,
+html.tv-mode textarea,
+html.tv-mode [contenteditable] {
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
   font-weight: 600;

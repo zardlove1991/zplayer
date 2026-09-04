@@ -50,6 +50,7 @@ adb install -r app-debug.apk   # 装进 TV 模拟器或盒子
 
 manifest 已含 LEANBACK_LAUNCHER intent-filter + leanback/touchscreen uses-feature
 （required=false，手机也能装）+ 固定横屏。
+同时声明 faketouch / microphone 非必需，避免 TV Launcher / 应用市场按手机能力过滤。
 
 ## 模拟器 live-reload（改代码即时生效）
 
@@ -71,11 +72,20 @@ manifest 已含 LEANBACK_LAUNCHER intent-filter + leanback/touchscreen uses-feat
 
 - `v-tv-focus` 指令标记可聚焦元素（Naive UI 组件透传到根 DOM）
 - 方向键 = 几何最近邻移动焦点（主轴距离优先，副轴 2 倍惩罚）；Enter = click；Esc = router.back
-  （真机 BACK 键由 WebView 转 history back，同效）
+  （真机 BACK 由 MainActivity 统一转成 synthetic Escape，同一逻辑生效）
+- 真机遥控器的 D-pad / OK / BACK / MENU 由原生 `MainActivity.dispatchKeyEvent` 统一分发：
+  JS callback 已安装时只走 `window.__zplayer_tv_remote`，未安装时才直接派发 synthetic keydown，
+  避免同一次按键造成焦点双跳；`adb logcat -s ZPlayerTvKey` 可查看原始 keyCode
+  JS 安装 callback 后会通知 `setRemoteReady(true)`；BACK 正常执行会回传 `remoteAck`，
+  300ms 未确认时原生层用 `webView.goBack()` / 退到 launcher 兜底，避免 runtime 卡死时按键无响应
+- 原生层注入 `window.__zplayerTv`（TV 检测 / 型号 / SDK），页面加 `html.tv-mode` 隐藏鼠标与文本选择
+- `v-tv-focus` 会自动补 `tabindex="-1"`，并把焦点落到真实 DOM；
+  Naive UI Input 根元素会转发到内部 `input` / `textarea`，编辑态因此能被 `focusin/focusout` 准确同步
 - **弹窗约束**：n-modal 打开时候选限定在弹窗子树内，且 Naive 内部的 `.n-button`
   （preset="dialog" 的保存/取消）一并纳入候选；Escape 在弹窗内交给 Naive 的 close-on-esc，
   不会误触路由返回
 - **输入框解困**：输入态下 Escape/GoBack = blur 退出输入框回到导航态（方向键留给编辑）
+- 输入态通过 `ZPlayerTvNative.setEditing` 同步原生层；此时 D-pad / OK 交给 WebView 原生编辑行为
 - 播放页接管方向键（seek ±10s / 音量），菜单键（ContextMenu）呼出选集面板；
   无菜单键的遥控器可先按返回键进入快捷操作层（上一集/选集/下一集/返回播放），再按返回退出页面
 - 快捷操作层内含播放/暂停与倍速切换，并可显示当前进度和缓冲状态；播放失败时提供遥控器可聚焦的重试/回详情换线路
@@ -88,6 +98,7 @@ manifest 已含 LEANBACK_LAUNCHER intent-filter + leanback/touchscreen uses-feat
   zoom 会同步缩小 vh 解析基准，`#app 100vh` 不溢出——老 WebView 真机验收时留意）
 - 路由切换自动重置 `.content-area` 滚动（router/index.js afterEach）；进页焦点优先落在
   主内容区而非侧栏
+- 根路由 BACK 采用 TV 常见语义：第一次提示「再按一次返回键退出」，2.2 秒内第二次回到 launcher
 
 ## 真机态媒体 Referer 注入（android/.../TVWebViewClient.java）
 
