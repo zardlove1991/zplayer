@@ -45,7 +45,8 @@ async function onClick() {
     message.info('该剧正在批量下载')
     return
   }
-  if (props.episodes.length > 20 && !(await showModal({ content: `共 ${props.episodes.length} 集，预计占用较多存储空间，确认下载？` }))) return
+  // showCancel 必传:app-core showModal 缺省走 alert + resolve(true),确认框会退化成不可拒绝的通知
+  if (props.episodes.length > 20 && !(await showModal({ content: `共 ${props.episodes.length} 集，预计占用较多存储空间，确认下载？`, showCancel: true }))) return
 
   cachingAll.value = true
   try {

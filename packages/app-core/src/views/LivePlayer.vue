@@ -17,6 +17,7 @@ import {
 // 直播播放器（desktop 与 tv 共用，期 3 下沉）。
 // 端差异经 AppPlatformConfig.livePlayer 注入（main.js）：
 // - proxyUrl：URL 转换（TV dev 走 /__proxy/，desktop 缺省原样返回）
+// - nativeControls：video 原生控制条（desktop 注入 true；TV 用 #player-actions + 焦点导航，不注入）
 //
 // 观影室集成走事件总线（useLiveSync 桥接）：
 // - subscribeLiveRemote + emitLiveRemote：观影室远程切台（desktop 注入；TV 不调）
@@ -206,6 +207,12 @@ function initPlayer(url: string, retry: number, token: number) {
 
 function handlePlaybackFailure(reason: string, token: number) {
   if (token !== loadToken.value) return
+  // 房员在观影室:换线由房主驱动,本地只报错等待(对齐下沉前 desktop 行为)
+  if (syncDisableControls.value) {
+    error.value = `${reason}，等待房主切换`
+    loading.value = false
+    return
+  }
   const nextRouteIndex = nextAvailableRouteIndex()
   if (nextRouteIndex >= 0) {
     message.warning(`${reason}，自动切换线路 ${nextRouteIndex + 1}`)
@@ -384,7 +391,7 @@ defineExpose({
     <!-- 视频区 -->
     <div class="player-area">
       <div class="video-wrap">
-        <video ref="videoEl" class="video-el" autoplay playsinline muted></video>
+        <video ref="videoEl" class="video-el" autoplay playsinline muted :controls="!!hooks.nativeControls"></video>
 
         <div v-if="loading" class="loading-mask">
           <div class="loading-spinner" />

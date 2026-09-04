@@ -443,6 +443,8 @@ function initPlayer(url: string, seek = 0, retry = 0) {
         error.value = msg
         loading.value = false
       },
+      // onended 无条件先行:最后一集 / autoPlayNext 关闭时这是进度最后落盘机会
+      onEnded: saveProgress,
       onEndedAutoPlayNext: () => {
         // 房间内非房员:不切下一集,让房员继续跟随房主
         if (isInRoom.value && !isOwner.value) return false

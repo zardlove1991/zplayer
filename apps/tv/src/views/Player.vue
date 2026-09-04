@@ -400,6 +400,12 @@ function initPlayer(url: string, seek = 0, retry = 0) {
         persistProgress(time, video.duration || 0)
       },
       onFatalError: handlePlaybackFailure,
+      // onended 无条件先行:进度最后落盘 + 复位缓冲态(对齐下沉前 tv 行为)
+      onEnded: () => {
+        saveProgress()
+        playing.value = false
+        buffering.value = false
+      },
       onEndedAutoPlayNext: () => {
         if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
           switchEpisode(currentIndex.value + 1)

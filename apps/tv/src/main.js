@@ -32,6 +32,10 @@ setAppPlatform({
   imageUrl: resolveImageSrc,
   // 分组内分页：1000+ 频道全量挂焦点候选会逐键卡顿，每页 100 + 「加载更多」
   channelPageSize: 100,
+  // 直播播放器端差异：TV dev 走 /__proxy/（vite 中间件补 Referer + 广告过滤改写），
+  // Capacitor 原生态 proxyUrl 原样返回。不注入时共享 LivePlayer 用恒等映射，
+  // 浏览器 dev 会被 CDN CORS 拦截、频道全部加载失败。
+  livePlayer: { proxyUrl },
 })
 
 // 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync（localStorage 包装）。

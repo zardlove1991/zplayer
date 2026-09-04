@@ -50,11 +50,15 @@ export type CardTiltFactory = (options: { maxAngle: number, scale: number, persp
  * 抽离 LivePlayer 时同步注入,避免共享视图层感知端内传输层 */
 export type LiveProxyUrl = (url: string) => string
 
-/** 直播播放器端差异注入（目前唯一字段是 proxyUrl；后续若 desktop 要写回 playerStore 等
- * 副作用,在此扩展。观影室集成走事件总线,见 subscribeLiveRemote / emitLiveRemote / LIVE_REMOTE_DISABLE_EVENT）。
+/** 直播播放器端差异注入（proxyUrl：URL 转换；nativeControls：video 原生控制条开关，
+ * desktop 注入 true 补回暂停/音量/全屏 UI，TV 缺省 false 用 #player-actions + 焦点导航；
+ * 后续若 desktop 要写回 playerStore 等副作用,在此扩展。观影室集成走事件总线,
+ * 见 subscribeLiveRemote / emitLiveRemote / LIVE_REMOTE_DISABLE_EVENT）。
  */
 export interface LivePlayerHooks {
   proxyUrl?: LiveProxyUrl
+  /** video 原生控制条。缺省 → 无 controls（TV 场景：自定义操作栏 + 遥控器焦点） */
+  nativeControls?: boolean
 }
 
 export interface AppPlatformConfig {

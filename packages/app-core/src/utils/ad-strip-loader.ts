@@ -80,18 +80,19 @@ export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
   return class AdStripLoader {
     private _xhr: XMLHttpRequest | null = null
     private _cfg: any
+    /** 段请求回退 loader 实例;seek/换台时 hls.js 会调 abort(),必须能终止 in-flight 段请求 */
+    private _fb: any = null
 
     constructor(config: any) {
       this._cfg = config
-      console.debug('[ad-strip loader] constructed. config.pLoader present?', !!(config && (config as any).pLoader))
     }
 
     load(context: any, config: any, callbacks: any) {
-      console.debug('[ad-strip loader] load called. url:', String(context?.url || '').slice(0, 120), 'responseType:', JSON.stringify(context?.responseType))
       // 段请求 (.ts / .aac / .mp4): responseType=arraybuffer, 走默认 loader 兜底
       if (context.responseType === 'arraybuffer') {
         if (DefaultLoader) {
           const fb = new DefaultLoader(this._cfg || config)
+          this._fb = fb
           fb.load(context, config, callbacks)
           return
         }
@@ -169,6 +170,10 @@ export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
       if (this._xhr) {
         try { this._xhr.abort() } catch {}
         this._xhr = null
+      }
+      if (this._fb) {
+        try { this._fb.abort?.() } catch {}
+        this._fb = null
       }
     }
 

@@ -13,6 +13,7 @@ import DPlayer, { type DPlayerOptions } from 'dplayer'
  *   - onMetadata:端独有 metadata 处理（seek / skip plan / playbackRate 应用 / quickSkip 状态）
  *   - onTimeUpdate:端独有时间逻辑（autoSkipOutro + 5s 节流 saveProgress + quickSkip 控制）
  *   - onFatalError:致命错误回调（默认 '播放出错'）
+ *   - onEnded:onended 无条件先行钩子（端内 saveProgress / 状态复位,不依赖是否切下一集）
  *   - onEndedAutoPlayNext:onended 自动切下一集守卫（房员拒绝等）
  *   - 5 个 video 事件 hook（play/pause/waiting/playing/canplay）—— tv 用维护缓冲状态
  *
@@ -46,6 +47,7 @@ export type ExtendOptions = (options: DPlayerOptions, ctx: { isHls: boolean }) =
 export type OnMetadata = (ctx: DPlayerLoaderContext) => void
 export type OnTimeUpdate = (ctx: DPlayerLoaderContext) => void
 export type OnFatalError = (msg: string) => void
+export type OnEnded = (ctx: DPlayerLoaderContext) => void
 export type OnEndedAutoPlayNext = (ctx: DPlayerLoaderContext) => boolean
 export type OnVideoEvent = () => void
 
@@ -65,6 +67,9 @@ export interface CreateDPlayerLoaderOptions {
   onTimeUpdate: OnTimeUpdate
   /** 致命错误回调;默认 '播放出错'。HLS 不支持 / 格式不支持时也走这里 */
   onFatalError?: OnFatalError
+  /** onended 端独有处理（无条件先于自动连播判断）。端内 saveProgress 等:
+   * 最后一集 / autoPlayNext 关闭时不会切集,进度只能靠这里落盘（timeupdate 5s 节流会停在 ~99%） */
+  onEnded?: OnEnded
   /** onended 自动切下一集守卫;false 拒绝。端负责调 switchEpisode + resolveAndPlay */
   onEndedAutoPlayNext?: OnEndedAutoPlayNext
   /** 端管理的 session token（拒过期回调） */
@@ -107,6 +112,8 @@ export function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): DPlayerLo
   }
 
   let hlsInstance: Hls | null = null
+  // destroy 后 in-flight 的致命错误不再上抛（端已切集/卸载,旧实例回调属过期会话）
+  let destroyed = false
 
   function startHls(video: HTMLVideoElement, url: string) {
     if (hlsInstance) {
@@ -126,7 +133,10 @@ export function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): DPlayerLo
       setTimeout(() => { video.muted = false }, 500)
     })
     instance.on(Hls.Events.ERROR, (_e, data) => {
-      if (data.fatal) opts.onFatalError?.('播放出错')
+      // 过期会话守卫:destroy 途中/实例已被替换的 in-flight 错误丢弃,
+      // 避免打到新 session 上触发多余的自动换线
+      if (!data.fatal || destroyed || hlsInstance !== instance) return
+      opts.onFatalError?.('播放出错')
     })
     instance.loadSource(url)
     instance.attachMedia(video)
@@ -177,6 +187,11 @@ export function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): DPlayerLo
   }
 
   video.onended = () => {
+    // 先无条件落盘/复位（端独有）,再走自动连播判断:
+    // 不切下一集时这是本集进度最后一次保存机会
+    opts.onEnded?.({
+      player, video, isHls, isDirect, seek, session: opts.sessionToken, url: playbackUrl,
+    })
     if (opts.onEndedAutoPlayNext) {
       // 端自己决定是否切下一集 + 调 switchEpisode + resolveAndPlay
       opts.onEndedAutoPlayNext({
@@ -197,6 +212,7 @@ export function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): DPlayerLo
   if (opts.onCanPlay) video.oncanplay = opts.onCanPlay
 
   function destroy() {
+    destroyed = true
     if (hlsInstance) {
       try { hlsInstance.destroy() } catch {}
       hlsInstance = null
