@@ -76,7 +76,7 @@ export interface DanmakuClient {
 
 /** 创建 client 时的配置 */
 export interface CreateDanmakuClientOptions {
-  kind: 'local' | 'public'
+  kind: 'local' | 'public' | 'embedded'
   /** 远程 API baseUrl(public 时必填,如 `https://fc.lyz05.cn`) */
   baseUrl?: string
   /** 远程 API 鉴权 token(可选,huangxd-/danmu_api 默认 `87654321`) */
@@ -85,4 +85,10 @@ export interface CreateDanmakuClientOptions {
   fetchImpl?: typeof fetch
   /** localStorage 实现(local 时必填,desktop 传 window.localStorage) */
   storage?: Storage
+  /** embedded kind 用:matchByName 返回值(与 localStorage key 体系对齐) */
+  matchId?: string
+  /** embedded kind 用:getComments 返回这些已 fetch + parse 完成的弹幕条目 */
+  entries?: DanmakuItem[]
+  /** embedded kind 用:可选,源 URL 留作 future lazy load(本期未启用) */
+  sourceUrl?: string
 }

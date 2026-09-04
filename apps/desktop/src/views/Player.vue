@@ -10,7 +10,7 @@ import { usePlayerStore } from '@zplayer/shared/video'
 import { useIntroSkip, type IntroSkipPlan } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
-import { proxyResourceUrl } from '@/api/http'
+import { proxyUrl, proxyResourceUrl } from '@/api/http'
 import { useFilm } from '@zplayer/shared/video'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
@@ -21,6 +21,8 @@ import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
 import { createDanmakuClient } from '@zplayer/shared/danmaku'
+import { extractDanmakuTracks } from '@zplayer/shared/m3u8'
+import { parseBilibiliDanmakuXml } from '@zplayer/shared/m3u8/bilibili-xml'
 import { makeDPlayerBackend } from '@/utils/danmaku-backend'
 import type { PlayState } from '@zplayer/shared/watch-room'
 
@@ -372,26 +374,64 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
             maximum: 1000,
             user: playerStore.danmakuUserId.trim() || '观众',
           }
-          // 弹幕 backend:本地(localStorage 单机)或远程(弹弹play 协议,如 fc.lyz05.cn)。
-          // shared DanmakuClient 统一接口,desktop 用 makeDPlayerBackend 适配 DPlayer 协议。
-          const danmakuClient = createDanmakuClient({
-            kind: api ? 'public' : 'local',
-            baseUrl: api || undefined,
-            storage: window.localStorage,
-            fetchImpl: window.fetch.bind(window),
-          })
-          // 远程:先 match 拿 matchId(纯名称匹配,在线流不需要 fileHash);失败 → fallback 本地
-          let matchId: string
-          if (api) {
-            const episodeName = getEpisodeName(currentIndex.value)
-            const fileName = `${filmName.value} ${episodeName}`.trim()
-            const id = await danmakuClient.matchByName(fileName)
-            matchId = id ?? filmName.value // 未匹配上时,fallback 本地用片名作 key
+
+          // 三级 fallback:内嵌(资源站自带) → 远程(弹弹 play 协议) → 本地(localStorage)
+          let danmakuClient: ReturnType<typeof createDanmakuClient> | null = null
+          const videoMatchId = currentDanmakuId()
+
+          // 1) 内嵌弹幕(免外部依赖,本机资源站直接有弹幕)
+          if (!api) {
+            try {
+              const playlistRes = await fetch(proxyUrl(url))
+              if (playlistRes.ok) {
+                const playlistText = await playlistRes.text()
+                const danmakuUrls = extractDanmakuTracks(playlistText, url)
+                if (danmakuUrls.length) {
+                  const xmlTexts = await Promise.all(
+                    danmakuUrls.map(u => fetch(proxyUrl(u)).then(r => r.ok ? r.text() : '').catch(() => '')),
+                  )
+                  const entries: import('@zplayer/shared/danmaku').DanmakuItem[] = xmlTexts.filter(Boolean).flatMap(t => parseBilibiliDanmakuXml(t))
+                  if (entries.length) {
+                    danmakuClient = createDanmakuClient({
+                      kind: 'embedded',
+                      matchId: videoMatchId,
+                      entries,
+                    })
+                    console.log(`[danmaku] embedded: ${entries.length} entries from ${danmakuUrls.length} track(s)`)
+                  }
+                }
+              }
+            }
+            catch (e) {
+              console.warn('[danmaku] embedded fetch failed:', e)
+            }
           }
-          else {
-            matchId = filmName.value
+
+          // 2) 远程 / 本地(原路径)
+          if (!danmakuClient) {
+            danmakuClient = createDanmakuClient({
+              kind: api ? 'public' : 'local',
+              baseUrl: api || undefined,
+              storage: window.localStorage,
+              fetchImpl: window.fetch.bind(window),
+            })
+            // 远程:先 match 拿 matchId(纯名称匹配);失败 → fallback 本地用 filmName 作 key
+            if (api) {
+              const episodeName = getEpisodeName(currentIndex.value)
+              const fileName = `${filmName.value} ${episodeName}`.trim()
+              const id = await danmakuClient.matchByName(fileName)
+              const remoteMatchId = id ?? filmName.value
+              options.apiBackend = makeDPlayerBackend(danmakuClient, remoteMatchId)
+            }
+            else {
+              // 本地:直接用 currentDanmakuId() 作 storage key
+              options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId)
+            }
+            return options
           }
-          options.apiBackend = makeDPlayerBackend(danmakuClient, matchId)
+
+          // 3) 内嵌走完:直接用 matchId = currentDanmakuId()(与 localStorage 体系对齐)
+          options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId)
         }
         return options
       },

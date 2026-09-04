@@ -121,6 +121,20 @@
         "default": "./src/danmaku/index.ts"
       },
       "types": "./src/danmaku/index.ts"
+    },
+    "./m3u8": {
+      "import": {
+        "types": "./src/m3u8/playlist-parser.ts",
+        "default": "./src/m3u8/playlist-parser.ts"
+      },
+      "types": "./src/m3u8/playlist-parser.ts"
+    },
+    "./m3u8/bilibili-xml": {
+      "import": {
+        "types": "./src/m3u8/bilibili-xml.ts",
+        "default": "./src/m3u8/bilibili-xml.ts"
+      },
+      "types": "./src/m3u8/bilibili-xml.ts"
     }
   },
   "dependencies": {

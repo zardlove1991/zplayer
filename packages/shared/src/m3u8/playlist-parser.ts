@@ -1,0 +1,96 @@
+/**
+ * m3u8 playlist 解析 —— 从 playlist 文本中提取弹幕轨道 URL
+ *
+ * 国内二次元资源站(feifei/ffzy/动漫等)普遍在 m3u8 playlist 中以自定义 tag
+ * 携带弹幕 URL,弹幕 XML 用 B 站 `<d p="time,type,size,color,...">text</d>` 格式。
+ *
+ * 支持扫描:
+ * 1. `#EXT-X-DANMAKU:URI` 自定义标准(部分站)
+ * 2. `#EXT-X-MEDIA TYPE=SUBTITLES GROUP-ID="dm"...`  bilibili 系
+ * 3. `#EXT-X-MEDIA TYPE=DANMAKU ...`                  自部署站
+ * 4. 启发式:URL 行以 `.xml` / `.json` 结尾 + 前一行 `#EXTINF` 时长为 0
+ *
+ * URL 相对路径按 baseUrl 解析为绝对。
+ */
+
+/** 解析 m3u8 文本,返回弹幕轨道完整 URL 列表(去重保序) */
+export function extractDanmakuTracks(playlistText: string, baseUrl: string): string[] {
+  const lines = playlistText.split(/\r?\n/)
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  function pushUrl(raw: string) {
+    const url = resolveUrl(raw.trim(), baseUrl)
+    if (!url || seen.has(url)) return
+    seen.add(url)
+    result.push(url)
+  }
+
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]!.trim()
+    if (!line) {
+      i++
+      continue
+    }
+
+    // 1) #EXT-X-DANMAKU:URI (单行 tag)
+    if (line.startsWith('#EXT-X-DANMAKU:')) {
+      const uri = line.slice('#EXT-X-DANMAKU:'.length).trim()
+      if (uri) pushUrl(uri)
+      i++
+      continue
+    }
+
+    // 2) #EXT-X-MEDIA TYPE=SUBTITLES GROUP-ID="dm" ...
+    // 3) #EXT-X-MEDIA TYPE=DANMAKU ...
+    if (line.startsWith('#EXT-X-MEDIA:') && (line.includes('TYPE=SUBTITLES') || line.includes('TYPE=DANMAKU'))) {
+      const groupMatch = line.match(/GROUP-ID="([^"]*)"/)
+      const groupId = groupMatch?.[1] ?? ''
+      // 只把 GROUP-ID 含 dm / danmaku 的当弹幕轨(避免误判中文字幕轨)
+      const looksLikeDanmaku = /dm|danmaku|barrage|弹/i.test(groupId)
+      if (looksLikeDanmaku) {
+        const uriMatch = line.match(/URI="([^"]*)"/)
+        if (uriMatch?.[1]) pushUrl(uriMatch[1])
+      }
+      i++
+      continue
+    }
+
+    // 4) 启发式:URL 行以 .xml / .json 结尾 + 前一行 #EXTINF 时长=0
+    if (!line.startsWith('#') && (line.endsWith('.xml') || line.endsWith('.json'))) {
+      const prevLine = i > 0 ? lines[i - 1]!.trim() : ''
+      const extinfMatch = prevLine.match(/^#EXTINF:([\d.]+)/)
+      const duration = extinfMatch ? Number(extinfMatch[1]) : Infinity
+      if (duration === 0) {
+        pushUrl(line)
+      }
+      i++
+      continue
+    }
+
+    i++
+  }
+
+  return result
+}
+
+/** 解析相对 URL 为绝对 URL(baseUrl 是 playlist 自身的 URL) */
+function resolveUrl(raw: string, baseUrl: string): string {
+  if (!raw) return ''
+  // 已是绝对 URL(http/https/protocol-relative)
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || raw.startsWith('//')) {
+    return raw
+  }
+  // 协议相对:继承 baseUrl 的协议
+  if (raw.startsWith('//') && baseUrl.startsWith('//')) {
+    return baseUrl.slice(0, baseUrl.indexOf('/', 2)) + raw
+  }
+  // 相对路径:按 baseUrl 解析
+  try {
+    return new URL(raw, baseUrl).toString()
+  }
+  catch {
+    return ''
+  }
+}

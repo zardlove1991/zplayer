@@ -1,6 +1,7 @@
 import type { CreateDanmakuClientOptions, DanmakuClient } from './types'
 import { createLocalDanmakuClient } from './local-client'
 import { createPublicDanmakuClient } from './public-client'
+import { createEmbeddedDanmakuClient } from './embedded-client'
 
 export * from './types'
 
@@ -26,6 +27,15 @@ export function createDanmakuClient(options: CreateDanmakuClientOptions): Danmak
       throw new Error('createDanmakuClient: kind=local 需要 storage 实现')
     }
     return createLocalDanmakuClient(options.storage)
+  }
+  if (options.kind === 'embedded') {
+    if (!options.matchId || !options.entries) {
+      throw new Error('createDanmakuClient: kind=embedded 需要 matchId + entries')
+    }
+    return createEmbeddedDanmakuClient({
+      matchId: options.matchId,
+      entries: options.entries,
+    })
   }
   // public
   if (!options.baseUrl) {
