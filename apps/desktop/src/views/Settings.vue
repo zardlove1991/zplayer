@@ -340,9 +340,11 @@ async function generateConfigQR() {
     const payload = buildConfigTransferPayload()
     qrPayloadText.value = await encodeConfigTransfer(payload)
     qrDataUrl.value = await toDataURL(qrPayloadText.value, {
-      errorCorrectionLevel: 'M',
-      margin: 1,
-      width: 320,
+      // 完整配置密文 ~450 字符 → ECC L 下 QR v14（73×73 模块）。屏幕显示无破损风险，
+      // 用 L 控制密度；margin 按规范留 4 模块静区；width 出高清位图供 CSS 缩放。
+      errorCorrectionLevel: 'L',
+      margin: 4,
+      width: 720,
     })
   }
   catch (err) {
@@ -750,7 +752,7 @@ function formatBytes(n: number): string {
             <span class="set-text">使用方式</span>
             <span class="set-val">手机端「我的 → 扫码导入配置」</span>
           </div>
-          <div class="set-hint">二维码会带上当前表单里的全部配置，生成前请先确认 WebDAV / 聚合插件 / TMDB / AI 各项已填写并保存。内容会加密，手机端扫码或粘贴后自动解密导入。</div>
+          <div class="set-hint">二维码会带上当前表单里的全部配置，生成前请先确认 WebDAV / 聚合插件 / TMDB / AI 各项已填写并保存。内容会加密，手机端扫码或粘贴后自动解密导入。此二维码密度高：扫码时手机请靠近屏幕、让二维码尽量占满取景框并正对屏幕避免反光；若屡扫不中，可将本页二维码截图传到手机，用扫码页的「相册」识别截图。</div>
         </section>
 
         <section class="setting-section">
@@ -1345,8 +1347,11 @@ function formatBytes(n: number): string {
 }
 .qr-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 18px; }
 .qr-image {
-  width: 220px;
-  height: 220px;
+  /* 高密度配置二维码（~73×73 模块）：显示 <400px 时模块 <5px，手机摄像头识别率骤降。
+     460px 下每模块 ~5.4px，靠近屏幕可稳定识别。 */
+  width: 460px;
+  height: 460px;
+  max-width: 100%;
   padding: 10px;
   background: #fff;
   border: 1px solid var(--border);
