@@ -4,7 +4,7 @@
 // electronAPI 不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
 
 import type { WebDAVConfig } from '@zplayer/shared/core'
-import { scheduleSync, type SyncTransport } from '@zplayer/shared/sync'
+import { scheduleSync, StorageQuotaExceededError, type SyncTransport } from '@zplayer/shared/sync'
 
 /** UTF-8 安全 base64（btoa 只接受 Latin-1，中文账号/密码会抛错）。 */
 function utf8ToBase64(str: string): string {
@@ -122,7 +122,18 @@ export async function putWebDAVText(
 
   if (resp.statusCode === 200 || resp.statusCode === 201 || resp.statusCode === 204) return true
   if (resp.statusCode === 401) throw new Error('账号或密码错误')
-  if (resp.statusCode === 403) throw new Error('无写入权限')
+  if (resp.statusCode === 507) throw new StorageQuotaExceededError()
+  if (resp.statusCode === 403) {
+    // 区分「无权限」vs「配额已满」。坚果云免费版限每月上传流量 1GB，超了返回 403，
+    // body 文案是中文（流量/空间/容量类），英文关键词兜底其他 WebDAV 服务。
+    const bodyText = typeof resp.data === 'string'
+      ? resp.data
+      : (resp.data ? JSON.stringify(resp.data) : '')
+    if (/quota|storage|space|流量|空间|容量|已满|用完/i.test(bodyText)) {
+      throw new StorageQuotaExceededError()
+    }
+    throw new Error('无写入权限')
+  }
   throw new Error(`上传失败 HTTP ${resp.statusCode}`)
 }
 

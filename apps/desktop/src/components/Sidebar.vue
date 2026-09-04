@@ -3,9 +3,11 @@ import { RouterLink, useRouter } from 'vue-router'
 import { computed } from 'vue'
 import { NDropdown } from 'naive-ui'
 import { useSiteStore } from '@zplayer/shared/video'
+import { useSyncStore } from '@zplayer/shared/sync'
 import { onMounted, onUnmounted } from 'vue'
 
 const siteStore = useSiteStore()
+const syncStore = useSyncStore()
 const router = useRouter()
 
 // macOS 原生红绿灯按钮在左上角，需要给品牌区留出避让空间
@@ -147,6 +149,13 @@ function handleSiteSelect(key: string | number) {
         <RouterLink to="/settings" class="nav-item">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons.settings"></svg>
           <span class="nav-label">设置</span>
+          <!-- 同步异常指示：quota 满 / 上次失败 -->
+          <span v-if="syncStore.quotaExceeded" class="nav-badge nav-badge--error" title="远端存储配额已满，自动同步已停用">
+            !
+          </span>
+          <span v-else-if="syncStore.error" class="nav-badge nav-badge--warn" title="同步失败：打开设置查看详情">
+            !
+          </span>
         </RouterLink>
       </div>
 
@@ -325,4 +334,21 @@ function handleSiteSelect(key: string | number) {
   min-width: 0;
 }
 .source-name--add { color: var(--accent); flex: none; }
+
+/* === 设置项同步异常红点 === */
+.nav-badge {
+  flex-shrink: 0;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  margin-left: auto;
+}
+.nav-badge--error { background: var(--danger, #e74c3c); }
+.nav-badge--warn  { background: var(--warning, #f0a020); }
 </style>

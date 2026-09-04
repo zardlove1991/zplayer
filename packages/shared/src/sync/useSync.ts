@@ -44,7 +44,7 @@ import { useComicSettingStore } from '../comic/stores/comic-setting'
 
 import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import type { SyncTransport } from './transport'
-import { SYNC_FILENAME } from './transport'
+import { SYNC_FILENAME, isStorageQuotaExceededError } from './transport'
 import { useSyncStore } from './store'
 import { encryptSnapshot, decryptRemoteContent } from './crypto'
 import {
@@ -891,6 +891,8 @@ export function useSync(transport: SyncTransport) {
 
     await transport.ensureDir(config.value)
     await transport.upload(config.value, SYNC_FILENAME, content)
+    // 流量估算：统计实际上传的字节数（加密后含 base64 膨胀，与网端一致）
+    useSyncStore().recordTraffic(new TextEncoder().encode(content).length, 0)
   }
 
   /** 下载 + 合并：从 WebDAV 拉远程快照，merge 到本地 store。 */
@@ -899,6 +901,8 @@ export function useSync(transport: SyncTransport) {
 
     const raw = await transport.download(config.value, SYNC_FILENAME)
     if (!raw) return { added: 0, updated: 0, unchanged: 0 }
+    // 流量估算：只统计真实发生的 200 下载（404 无 body 不计）
+    useSyncStore().recordTraffic(0, new TextEncoder().encode(raw).length)
 
     const plain = await decryptRemoteContent(config.value.syncPassword?.trim(), raw)
     const remote = parseSnapshot(plain)
@@ -918,6 +922,8 @@ export function useSync(transport: SyncTransport) {
         await push()
         recordSyncedState()
         syncStore.finishSync()
+        // 手动同步成功 → 清除 quotaExceeded（用户清理完文件后第一次成功）
+        if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
 
         const parts: string[] = []
         if (pulled.added > 0) parts.push(`新增 ${pulled.added}`)
@@ -926,6 +932,11 @@ export function useSync(transport: SyncTransport) {
 
         return { pulled, pushed: true, message }
       } catch (err) {
+        // quota exceeded：标记后不 throw 给 caller（避免 Settings.vue 把消息刷成红色错误）；
+        // 这里仍 throw 出去（保持 caller 行为一致），但 store 里已经设了 quotaExceeded 标志。
+        if (isStorageQuotaExceededError(err)) {
+          syncStore.markQuotaExceeded()
+        }
         syncStore.failSync((err as Error).message)
         throw err
       }
@@ -941,7 +952,11 @@ export function useSync(transport: SyncTransport) {
         await push()
         recordSyncedState()
         syncStore.finishSync()
+        if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
       } catch (err) {
+        if (isStorageQuotaExceededError(err)) {
+          syncStore.markQuotaExceeded()
+        }
         syncStore.failSync((err as Error).message)
         throw err
       }
@@ -956,11 +971,17 @@ export function useSync(transport: SyncTransport) {
       try {
         const raw = await transport.download(config.value, SYNC_FILENAME)
         if (!raw) throw new Error('远程没有快照，无法恢复')
+        useSyncStore().recordTraffic(0, new TextEncoder().encode(raw).length)
         const plain = await decryptRemoteContent(config.value.syncPassword?.trim(), raw)
         const remote = parseSnapshot(plain)
         applyRemoteReplace(remote)
         syncStore.finishSync()
+        // forcePull 不一定 push，但仍说明远端可写，清除 quotaExceeded 让用户下次 sync 试试 push
+        if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
       } catch (err) {
+        if (isStorageQuotaExceededError(err)) {
+          syncStore.markQuotaExceeded()
+        }
         syncStore.failSync((err as Error).message)
         throw err
       }
@@ -973,6 +994,8 @@ export function useSync(transport: SyncTransport) {
     syncing: computed(() => syncStore.syncing),
     lastSyncedAt: computed(() => syncStore.lastSyncedAt),
     error: computed(() => syncStore.error),
+    quotaExceeded: computed(() => syncStore.quotaExceeded),
+    quotaExceededAt: computed(() => syncStore.quotaExceededAt),
     sync,
     forcePush,
     forcePull,
@@ -984,10 +1007,14 @@ export function useSync(transport: SyncTransport) {
  * 启动时自动同步：已配置 WebDAV 且当前无同步任务时，后台执行一次双向同步
  * （先拉远程合并到本地，再推合并结果）。失败只记 console 日志，不阻塞首屏。
  * 本地数据被清空（历史/收藏/站点等）后重启，远程快照会据此恢复到本机。
+ *
+ * quotaExceeded = true 时静默跳过（不再尝试 push，避免每次启动被 403 顶回来）。
+ * 用户清理完文件后需在 Settings 里手动点一次同步以恢复。
  */
 export async function autoSyncOnLaunch(transport: SyncTransport): Promise<void> {
   const sync = useSync(transport)
   if (!sync.isConfigured.value || sync.syncing.value) return
+  if (useSyncStore().quotaExceeded) return
   try {
     await sync.sync()
   } catch (err) {
@@ -1015,6 +1042,8 @@ async function runScheduledSync(transport: SyncTransport): Promise<void> {
     syncQueued = true
     return
   }
+  // quotaExceeded = true 时静默跳过（不再刷日志、不再 throw）
+  if (useSyncStore().quotaExceeded) return
   syncRunning = true
   try {
     await useSync(transport).sync()
@@ -1034,9 +1063,12 @@ async function runScheduledSync(transport: SyncTransport): Promise<void> {
 /**
  * 关键操作（收藏、退出播放页、清空数据等）后的延迟上传：
  * 防抖 delay ms 合并连续操作，串行执行双向同步（先拉合并再推），失败静默。
+ *
+ * quotaExceeded = true 时静默 no-op：避免每次操作都排队一次注定失败的同步。
  */
 export function scheduleSync(transport: SyncTransport, delay = 3000): void {
   if (!useSync(transport).isConfigured.value) return
+  if (useSyncStore().quotaExceeded) return
   if (syncTimer) clearTimeout(syncTimer)
   syncTimer = setTimeout(() => {
     syncTimer = null

@@ -18,3 +18,25 @@ export interface SyncTransport {
 
 /** 同步快照文件名（固定，放 remotePath 目录下）。 */
 export const SYNC_FILENAME = 'zplayer-sync.json'
+
+/**
+ * WebDAV 上传遇到「远端存储配额已满」时，transport 层抛带此标记的 Error，
+ * useSync 据此设置 quotaExceeded 标志并停用自动同步。
+ *
+ * 用 .name = 'StorageQuotaExceededError' 标识，不靠 message 字符串匹配（避免多语言/被包装后丢失）。
+ */
+export class StorageQuotaExceededError extends Error {
+  constructor(message = '远端存储配额已满') {
+    super(message)
+    this.name = 'StorageQuotaExceededError'
+  }
+}
+
+/** 检测某个 Error 是否是配额已满。供 useSync 在 catch 里判断。 */
+export function isStorageQuotaExceededError(err: unknown): boolean {
+  if (!err) return false
+  if (err instanceof StorageQuotaExceededError) return true
+  // 兼容：transport 跨包 boundary 重新 throw 后 instanceof 丢失，再按 name 兜底。
+  const name = (err as { name?: string })?.name
+  return name === 'StorageQuotaExceededError'
+}

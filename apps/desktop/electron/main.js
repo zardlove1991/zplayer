@@ -617,6 +617,14 @@ ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
   }
 })
 
+// 外部链接走系统默认浏览器（渲染层 window.open 只会开无地址栏的 Electron 子窗）。
+// 只放行 http/https，防 file:/js: 等协议被外部打开。
+ipcMain.handle('zplayer:open-external', async (_event, url) => {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false
+  await shell.openExternal(url)
+  return true
+})
+
 // ========== IPC：视频缓存（zplayer-cache）==========
 // 渲染层无 Node fs 权限，全部文件 IO / 下载 / 磁盘信息走这里。
 // 路径统一是相对 <userData>/zplayer-cache 的逻辑路径（renderer 的 paths.ts 生成），

@@ -16,6 +16,15 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
   const syncing = ref(false)
   /** 最近一次错误信息（瞬态）。null = 无错误。 */
   const error = ref<string | null>(null)
+  /**
+   * 远端 WebDAV 配额已满（坚果云 403 + quota/space body 等）。
+   * 持久化：避免每次启动都被 403 顶回来，UI 一直显示警告。
+   * 自动同步（autoSyncOnLaunch / scheduleSync）看到此标志会静默跳过；
+   * 用户手动同步成功后会清除（clearQuotaExceeded）。
+   */
+  const quotaExceeded = ref(false)
+  /** quotaExceeded 触发的 ms 时间戳。0 = 从未触发。 */
+  const quotaExceededAt = ref(0)
 
   function startSync() {
     syncing.value = true
@@ -32,6 +41,38 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
     error.value = msg
   }
 
+  function markQuotaExceeded() {
+    quotaExceeded.value = true
+    quotaExceededAt.value = Date.now()
+  }
+
+  function clearQuotaExceeded() {
+    quotaExceeded.value = false
+    quotaExceededAt.value = 0
+  }
+
+  /**
+   * 本月 zplayer 自身产生的同步流量（字节，估算）。
+   * 坚果云免费版限每月上传 1GB / 下载 3GB，账号级总用量只能在官网看；
+   * 这里只统计 zplayer 的 PUT/GET，用来回答"同步本身吃了多少流量"。
+   * 按月自动清零（trafficMonth 不等于当前月时重置）。
+   */
+  const trafficMonth = ref('')
+  const trafficUploadedBytes = ref(0)
+  const trafficDownloadedBytes = ref(0)
+
+  function recordTraffic(uploaded: number, downloaded: number): void {
+    const d = new Date()
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    if (trafficMonth.value !== key) {
+      trafficMonth.value = key
+      trafficUploadedBytes.value = 0
+      trafficDownloadedBytes.value = 0
+    }
+    trafficUploadedBytes.value += uploaded
+    trafficDownloadedBytes.value += downloaded
+  }
+
   return {
     lastSyncedAt,
     lastSyncedKeys,
@@ -39,12 +80,24 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
     lastSyncedScalars,
     syncing,
     error,
+    quotaExceeded,
+    quotaExceededAt,
+    trafficMonth,
+    trafficUploadedBytes,
+    trafficDownloadedBytes,
     startSync,
     finishSync,
     failSync,
+    markQuotaExceeded,
+    clearQuotaExceeded,
+    recordTraffic,
   }
 }, {
   persist: {
-    paths: ['lastSyncedAt', 'lastSyncedKeys', 'tombstones', 'lastSyncedScalars'],
+    paths: [
+      'lastSyncedAt', 'lastSyncedKeys', 'tombstones', 'lastSyncedScalars',
+      'quotaExceeded', 'quotaExceededAt',
+      'trafficMonth', 'trafficUploadedBytes', 'trafficDownloadedBytes',
+    ],
   },
 })
