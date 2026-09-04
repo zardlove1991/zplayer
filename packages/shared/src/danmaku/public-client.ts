@@ -42,7 +42,7 @@ export function createPublicDanmakuClient(options: {
     }
   }
 
-  async function getComments(matchId: string): Promise<DanmakuItem[]> {
+  async function fetchComments(matchId: string): Promise<DanmakuItem[]> {
     try {
       // ?format=dplayer 返回 DPlayer 兼容格式({code, data: [{time, type, color, author, text}]})
       const res = await f(`${endpoint('/api/v2/comment')}/${encodeURIComponent(matchId)}?format=dplayer&duration=0`)
@@ -76,7 +76,7 @@ export function createPublicDanmakuClient(options: {
     },
 
     async getComments(matchId) {
-      return getComments(matchId)
+      return fetchComments(matchId)
     },
 
     async sendComment() {

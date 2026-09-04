@@ -6,9 +6,14 @@ import { createEmbeddedDanmakuClient } from './embedded-client'
 export * from './types'
 
 /**
- * 工厂函数:根据 kind 选 local / public 实现
+ * 工厂函数:根据 kind 选 local / public / embedded 实现
  *
- * 端内典型用法(desktop):
+ * - local:localStorage 单机弹幕(需要 storage)
+ * - public:弹弹 play 协议 v2 远程 API(需要 baseUrl,可选 token)
+ * - embedded:资源站 m3u8 内置弹幕轨道(需要 matchId + entries,
+ *   数据由端内提前 fetch + parse,本 client 只读)
+ *
+ * 端内典型用法(desktop,三级 fallback:内嵌 → 远程 → 本地):
  * ```ts
  * import { createDanmakuClient } from '@zplayer/shared/danmaku'
  *

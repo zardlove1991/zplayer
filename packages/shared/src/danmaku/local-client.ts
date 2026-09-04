@@ -52,8 +52,12 @@ export function createLocalDanmakuClient(storage: Storage): DanmakuClient {
   }
 
   return {
+    /**
+     * no-op 匹配 —— 本地 backend 没有"匹配"概念,直接把 name 当 storage key 用。
+     * 保留此方法只为满足 DanmakuClient 接口(让调用方在 kind 无关场景
+     * 无需分支判断);返回值恒为 name,调用方 `id ?? fallback` 永远走不到 fallback。
+     */
     async matchByName(name) {
-      // localStorage 模式下,文件名本身就是 matchId(直接当 storage key 用)
       return name
     },
 

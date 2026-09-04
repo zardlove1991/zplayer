@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NSwitch, NSlider, useMessage, NEmpty, NProgress } from 'naive-ui'
+import { NButton, NSwitch, NSlider, useMessage, NEmpty, NProgress, NAlert } from 'naive-ui'
 import { NInput, NSelect, NIcon, NTag } from 'naive-ui'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
@@ -22,7 +22,7 @@ import { isWebDAVConfigured } from '@zplayer/shared/core'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
-import { useSync, encodeConfigTransfer } from '@zplayer/shared/sync'
+import { useSync, useSyncStore, encodeConfigTransfer } from '@zplayer/shared/sync'
 import type { ConfigTransferPayload } from '@zplayer/shared/sync'
 import { useAiStore, AI_PRESETS } from '@zplayer/shared/ai'
 import { createWebDAVTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
@@ -138,6 +138,7 @@ const updater = useAppUpdater()
 
 // === WebDAV 数据同步 ===
 const sync = useSync(createWebDAVTransport())
+const syncStore = useSyncStore()
 
 const webdavUrl = ref(settingStore.webdavConfig.url)
 const webdavUsername = ref(settingStore.webdavConfig.username)
@@ -200,6 +201,8 @@ async function saveWebDAVConfig() {
   } catch (err) {
     console.warn('[sync] webdav config persist failed:', err)
   }
+  // 换账号/换目录后从干净状态开始：旧配置的配额满标志不再适用于新目标
+  if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
   message.success('WebDAV 配置已保存')
   if (settingStore.aggregatePlugin.enabled) await loadAggregate()
 }
@@ -256,6 +259,25 @@ const lastSyncText = computed(() => {
   if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
   if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
   return `${Math.floor(diff / 86400000)} 天前`
+})
+
+async function openNutstoreWeb() {
+  // 跳到坚果云 Web 端看流量规则 / 升级套餐。WebDAV 协议层拿不到账号级流量，
+  // 必须走 Web UI。Electron 里 window.open 只会开无地址栏的子窗，走系统浏览器。
+  const url = 'https://www.jianguoyun.com/#/fileManager'
+  try {
+    const api = (window as any).electronAPI
+    const handled = await api?.invoke?.('zplayer:open-external', url)
+    if (!handled) window.open(url, '_blank', 'noopener')
+  } catch {
+    window.open(url, '_blank', 'noopener')
+  }
+}
+
+/** 本月 zplayer 同步流量估算文案。 */
+const trafficText = computed(() => {
+  if (!syncStore.trafficMonth) return '暂无统计'
+  return `上传 ${formatBytes(syncStore.trafficUploadedBytes)} / 下载 ${formatBytes(syncStore.trafficDownloadedBytes)}`
 })
 
 // === 移动端配置二维码 ===
@@ -588,6 +610,38 @@ function formatBytes(n: number): string {
       <div v-else-if="activeSection === 'sync'" class="settings-panel">
         <h2 class="panel-title font-display">数据同步</h2>
 
+        <!-- 配额已满 banner（红）：自动同步已停用 -->
+        <div v-if="syncStore.quotaExceeded" class="quota-banner">
+          <n-alert type="error" :show-icon="true" title="坚果云上传流量已用完，自动同步已停用">
+            本月上传流量已耗尽（免费版 1GB / 月）。清理文件不会恢复流量——等流量按月重置，或升级套餐后，
+            点下方「立即同步试试」验证：上传成功会自动恢复正常同步。zplayer 本月自身已上传 {{ formatBytes(syncStore.trafficUploadedBytes) }}。
+          </n-alert>
+          <div class="quota-banner-actions">
+            <n-button size="small" type="error" ghost @click="openNutstoreWeb">
+              打开坚果云（看流量 / 升级）
+            </n-button>
+            <n-button
+              size="small"
+              type="primary"
+              :loading="sync.syncing.value"
+              :disabled="!webdavFormConfigured"
+              @click="doSync"
+            >
+              立即同步试试
+            </n-button>
+          </div>
+        </div>
+
+        <!-- 普通同步失败 banner（黄）：非配额问题，但用户应该知道 -->
+        <div v-else-if="syncStore.error" class="quota-banner">
+          <n-alert type="warning" :show-icon="true" :title="`上次同步失败：${syncStore.error}`">
+            自动同步会按下次变更重试。如果持续失败，检查 WebDAV 配置或网络。
+          </n-alert>
+          <div class="quota-banner-actions">
+            <n-button size="small" @click="syncStore.error = null">知道了</n-button>
+          </div>
+        </div>
+
         <section class="setting-section">
           <h3 class="section-title">WebDAV 配置</h3>
           <div class="webdav-form">
@@ -626,6 +680,11 @@ function formatBytes(n: number): string {
             <span class="set-text">上次同步</span>
             <span class="set-val">{{ sync.syncing.value ? '同步中…' : lastSyncText }}</span>
           </div>
+          <div class="set-row">
+            <span class="set-text">本月同步流量（zplayer 自身估算）</span>
+            <span class="set-val">{{ trafficText }}</span>
+          </div>
+          <div class="set-hint">只统计 zplayer 的同步请求；坚果云账号总流量（含其他文件和设备）以上方「打开坚果云」官网显示为准。免费版每月上传 1GB / 下载 3GB。</div>
           <div class="sync-actions">
             <n-button type="primary" :loading="sync.syncing.value" :disabled="!webdavFormConfigured" @click="doSync">
               双向同步
@@ -762,7 +821,7 @@ function formatBytes(n: number): string {
               <n-input v-model:value="playerStore.danmakuApi" placeholder="https://fc.lyz05.cn" clearable style="width: 260px;" />
             </div>
           </div>
-          <div class="set-hint">留空走本地弹幕(localStorage 单机);填写公共端点(如 fc.lyz05.cn)走全网弹幕,兼容弹弹play 协议 v2。</div>
+          <div class="set-hint">三级 fallback:内嵌(资源站 m3u8 自带,仅 API 留空时尝试)→ 远程(填公共端点如 fc.lyz05.cn,兼容弹弹 play 协议 v2)→ 本地(localStorage 单机,自己发过的才有)。</div>
           <div class="set-row">
             <span class="set-text">弹幕昵称</span>
             <div class="row-right">
@@ -1275,6 +1334,15 @@ function formatBytes(n: number): string {
 .form-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
 .form-actions { display: flex; gap: 12px; margin-top: 4px; }
 .sync-actions { display: flex; gap: 12px; margin-top: 12px; }
+
+/* 同步异常 banner：alert + 按钮组上下排版，按钮组与 alert 间距一致 */
+.quota-banner { margin-bottom: 24px; }
+.quota-banner-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  justify-content: flex-end;
+}
 .qr-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 18px; }
 .qr-image {
   width: 220px;

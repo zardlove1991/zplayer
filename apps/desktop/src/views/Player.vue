@@ -420,7 +420,8 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
             id: currentDanmakuId(),
             api: api ? `${api}/` : '',
             token: '',
-            maximum: 1000,
+            // maximum 跟 shared/danmaku 的 MAX_PARSE_ENTRIES / MAX_ITEMS_PER_VIDEO 对齐(5000)
+            maximum: 5000,
             user: playerStore.danmakuUserId.trim() || '观众',
           }
 
@@ -431,26 +432,28 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
           // 1) 内嵌弹幕(免外部依赖,本机资源站直接有弹幕)
           //    master playlist → variant playlist 递归(最多 3 层),带 5s 超时防卡死 DPlayer 构造
           if (!api) {
+            const controller = new AbortController()
+            const timeout = setTimeout(() => controller.abort(), 5000)
             try {
-              const controller = new AbortController()
-              const timeout = setTimeout(() => controller.abort(), 5000)
-              try {
-                const entries = await fetchEmbeddedDanmaku(url, controller.signal)
-                if (entries.length) {
-                  danmakuClient = createDanmakuClient({
-                    kind: 'embedded',
-                    matchId: videoMatchId,
-                    entries,
-                  })
-                  console.log(`[danmaku] embedded: ${entries.length} entries`)
-                }
+              const entries = await fetchEmbeddedDanmaku(url, controller.signal)
+              if (entries.length) {
+                danmakuClient = createDanmakuClient({
+                  kind: 'embedded',
+                  matchId: videoMatchId,
+                  entries,
+                })
+                console.log(`[danmaku] embedded: ${entries.length} entries from ${url.slice(0, 60)}...`)
               }
-              finally {
-                clearTimeout(timeout)
+              else {
+                console.log('[danmaku] embedded: no tracks found in playlist (master+variant scanned)')
               }
             }
             catch (e) {
-              console.warn('[danmaku] embedded fetch failed:', e)
+              const reason = e instanceof Error && e.name === 'AbortError' ? 'timeout(5s)' : 'error'
+              console.warn(`[danmaku] embedded fetch failed (${reason}):`, e)
+            }
+            finally {
+              clearTimeout(timeout)
             }
           }
 
