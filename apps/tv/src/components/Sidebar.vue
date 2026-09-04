@@ -41,8 +41,9 @@ const icons: Record<string, string> = {
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
 }
 
+// TV 无本机源管理：源由「配对桌面端 → WebDAV 聚合插件」导入，底部卡片一律引导去设置页配对
 function goSourceManage() {
-  router.push('/settings?section=sources')
+  router.push('/settings')
 }
 </script>
 
@@ -82,10 +83,10 @@ function goSourceManage() {
       </div>
 
       <div class="source-footer">
-        <!-- 无源：引导添加 -->
+        <!-- 无源：引导配对桌面端（TV 不做本机源管理） -->
         <div v-if="!siteStore.currentSite" class="source-card source-card--add" v-tv-focus @click="goSourceManage">
           <span class="source-add">+</span>
-          <span class="source-name source-name--add">添加 CMS 源</span>
+          <span class="source-name source-name--add">配对桌面端导入</span>
         </div>
 
         <!-- 有源：Enter 跳源管理换源（TV 无 hover 下拉） -->
@@ -120,6 +121,9 @@ function goSourceManage() {
 
 .sidebar-footer {
   flex-shrink: 0;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .brand {
@@ -143,13 +147,13 @@ function goSourceManage() {
   box-shadow: 0 2px 10px var(--accent-glow);
 }
 .brand-name {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.02em;
 }
 .brand-tv {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--accent);
   margin-left: 2px;
@@ -160,46 +164,65 @@ function goSourceManage() {
   flex-direction: column;
   gap: 4px;
 }
-.nav-item {
+/* 分组标题（「音乐」）：此前无任何样式规则，按 body 默认样式裸渲染，视觉突兀 */
+.nav-group-label {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 12px;
+  margin: 16px 8px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+.nav-group-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
   border-radius: var(--radius-md);
   text-decoration: none;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.15s, color 0.15s, transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.15);
   position: relative;
 }
 .nav-item:hover,
 .nav-item.tv-focused {
   background: var(--bg-hover);
   color: var(--text-primary);
+  transform: translateX(3px);
 }
 .nav-item.router-link-active {
   background: var(--accent-bg);
   color: var(--accent);
+  font-weight: 600;
 }
 .nav-item.router-link-active::before {
   content: '';
   position: absolute;
   left: 0; top: 50%;
   transform: translateY(-50%);
-  width: 3px; height: 20px;
+  width: 3px; height: 22px;
   border-radius: 0 3px 3px 0;
   background: var(--accent);
 }
 .nav-icon {
-  width: 18px;
-  height: 18px;
+  width: 21px;
+  height: 21px;
   flex-shrink: 0;
 }
 .nav-label { flex: 1; }
 
 .settings-bottom {
-  padding-top: 8px;
+  padding-top: 0;
 }
 .source-footer {
   padding-top: 12px;
@@ -208,12 +231,15 @@ function goSourceManage() {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   cursor: pointer;
+  font-size: 14px;
+  transition: border-color 0.15s, background 0.15s, transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.15);
 }
+.source-card.tv-focused { transform: translateX(3px); }
 .source-card--switch { transition: border-color 0.15s, background 0.15s; }
 .source-card--switch:hover,
 .source-card--switch.tv-focused { border-color: var(--accent); background: var(--bg-hover); }
@@ -234,7 +260,7 @@ function goSourceManage() {
   flex-shrink: 0;
 }
 .source-name {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;

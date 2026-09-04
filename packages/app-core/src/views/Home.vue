@@ -7,6 +7,7 @@ import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import { useSource } from '@zplayer/shared/video'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
+import { getAppPlatform } from '@zplayer/app-core/platform/context'
 
 // 首页（desktop 与 tv 共用，期 2 下沉）。
 // 布局刻意不依赖 Tailwind：desktop 的 vite 没配 @tailwindcss/vite，utility 类实际
@@ -244,8 +245,11 @@ onBeforeUnmount(() => {
 })
 
 function goSources() {
-  window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: '/sources' }))
+  // 端差异经 AppPlatformConfig 注入：desktop 默认去源管理，TV 注入配对引导
+  const action = getAppPlatform().sourceEmptyAction ?? { label: '前往源管理', target: '/sources' }
+  window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: action.target }))
 }
+const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源管理'
 </script>
 
 <template>
@@ -263,7 +267,7 @@ function goSources() {
     <div v-if="!currentAdapter" class="empty-wrap">
       <n-empty description="暂无 CMS 源，请先添加">
         <template #extra>
-          <button class="btn-primary" data-tv-focus @click="goSources">前往源管理</button>
+          <button class="btn-primary" data-tv-focus @click="goSources">{{ sourceEmptyLabel }}</button>
         </template>
       </n-empty>
     </div>

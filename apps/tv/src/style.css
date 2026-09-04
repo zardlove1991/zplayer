@@ -69,9 +69,19 @@ h1, h2, h3, h4, h5, h6 {
 
 #app {
   width: 100%;
-  height: 100vh;
-  height: 100dvh; /* 现代 WebView 动态视口高，软键盘/手势条弹出时不变形；不支持时回落上一行 */
+  /* 高度必须走百分比链条（html/body 100% → #app 100%），不能用 100vh/100dvh：
+     body 有 zoom:1.15，视口单位在 zoomed 子树里不会除回去，#app 会渲染成
+     视口的 115%，底部播放条/侧边栏底座整段被推出屏幕外；
+     百分比则由 zoom 自动折算（渲染高度正好 = 可视视口）。 */
+  height: 100%;
   position: relative;
+}
+
+/* naive-ui 的 <n-config-provider> 会渲染一层无高度的 div，把 .app-layout 的
+   height:100% 链条打断 —— 短内容页面（收藏/直播）布局塌缩成内容高，
+   侧边栏和底部音乐播放条「撑不满」屏幕。这里把链条接上。 */
+html.zp-tv #app > .n-config-provider {
+  height: 100%;
 }
 
 /* === 滚动条（隐藏更彻底：TV 无鼠标，滚动由焦点驱动 scrollIntoView） === */
@@ -114,3 +124,126 @@ h1, h2, h3, h4, h5, h6 {
    注意 pulse/cardIn 各页面语义不同，刻意不合并） === */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* ============================================
+ * 10-foot 电视化样式层（html.zp-tv，main.js 挂载）
+ * 参考 Netflix TV / Apple TV / Fire TV 的共同范式：
+ *   1. 卡片要大（观看距离 3 米，150px 海报在客厅电视上过小）
+ *   2. 焦点反馈要强（放大 + 光晕 + 抬升，遥控器用户必须一眼看到焦点在哪）
+ *   3. 标题要大（页面标题 24px 起，正文 14px 起）
+ *   4. 背景有层次（纯平色显廉价，微渐变模拟环境光）
+ * 全部以 html.zp-tv 前缀 + 提升特异性覆盖共享组件的 scoped 样式，
+ * desktop 引不打这些规则，两端视觉互不干扰。
+ * ============================================ */
+html.zp-tv {
+  /* TV 专属 token 覆盖：更大的圆角与投影（大屏上小圆角/浅投影几乎不可见） */
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+}
+
+/* 背景层次：极淡的纵向渐变 + 顶部环境光，替代纯平色 */
+html.zp-tv body,
+html.zp-tv .app-layout,
+html.zp-tv .main-panel {
+  background:
+    radial-gradient(120% 60% at 50% -10%, color-mix(in oklab, var(--accent) 5%, transparent), transparent 60%),
+    var(--bg-base);
+}
+
+/* === 焦点系统：全局 .tv-focused 兜底从「提亮」升级为「放大 + 浮起」 === */
+html.zp-tv .tv-focused {
+  filter: brightness(1.12);
+  box-shadow: var(--shadow-lg) !important;
+}
+/* 焦点过渡加弹性（Apple TV 卡片 focus 手感），只对 transform 相关元素生效成本高，
+   统一给可聚焦元素一个略长的 transform 过渡；未声明 transform 的元素无感知 */
+html.zp-tv [data-tv-focus] {
+  transition:
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.15),
+    filter 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* === 海报网格（Home 首页 + 骨架屏）：150px 密集网格 → 190px 大卡 === */
+html.zp-tv .poster-grid,
+html.zp-tv .skeleton-grid,
+html.zp-tv .loading-more {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 20px;
+}
+html.zp-tv .loading-more { margin-top: 20px; }
+
+/* === 海报卡片：TV 焦点态 = Netflix 式放大 + 主题色光晕 === */
+html.zp-tv .poster-card.tv-focused {
+  transform: translateY(-6px) scale(1.05);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-lg), var(--shadow-glow) !important;
+}
+html.zp-tv .poster-card .meta { padding: 12px 14px 14px; }
+html.zp-tv .poster-card .title { font-size: 14.5px; }
+html.zp-tv .poster-card .sub { font-size: 12px; }
+html.zp-tv .poster-badge { font-size: 12px; padding: 3px 9px; }
+html.zp-tv .poster-card .play-btn {
+  width: 56px;
+  height: 56px;
+}
+html.zp-tv .poster-card .play-btn svg { width: 24px; height: 24px; }
+
+/* === 分类 TabBar：大药丸 + active 用主题色填充（Netflix top-nav 风） === */
+html.zp-tv .tab-bar {
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+}
+html.zp-tv .tab-bar button {
+  padding: 10px 22px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+html.zp-tv .tab-bar button.tv-focused {
+  transform: scale(1.04);
+}
+html.zp-tv .tab-bar button.active {
+  color: #fff;
+  background: var(--accent);
+  box-shadow: 0 2px 12px var(--accent-glow);
+}
+html.zp-tv .tab-bar button.active .tab-count { color: rgba(255, 255, 255, 0.85); }
+html.zp-tv .tab-count { font-size: 12.5px; }
+
+/* === 页面标题：10-foot 下 18px 太小，提到 26px，弱化分隔线 === */
+html.zp-tv .page-header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  margin-bottom: 16px;
+}
+html.zp-tv .page-title { font-size: 26px; font-weight: 700; }
+html.zp-tv .page-kicker { font-size: 12px; }
+html.zp-tv .page-desc { font-size: 14px; }
+html.zp-tv .page-sep { font-size: 14px; }
+
+/* === 顶栏：去分割线融入背景（TV 页面无多级操作，顶栏只是搜索入口） === */
+html.zp-tv .top-bar {
+  height: 64px;
+  padding: 0 28px;
+  background: transparent;
+  border-bottom: none;
+}
+html.zp-tv .player-bar {
+  height: 72px;
+  border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+}
+
+/* naive Button 的实心底色走 --n-color 变量，但 UnoCSS tailwind reset 的
+   button{background-color:transparent} 在 TV 打包序下压过了它 → primary 白字白底。
+   恢复变量引用；default 类型 --n-color 本身就是 transparent，不受影响 */
+html.zp-tv .n-button {
+  background-color: var(--n-color);
+}
+
+/* === 内容区呼吸感：TV 页面统一加大左右留白 === */
+html.zp-tv .home { padding: 20px 32px 32px; }

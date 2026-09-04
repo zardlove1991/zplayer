@@ -14,7 +14,9 @@ import { createSocket } from 'node:dgram'
 import os from 'node:os'
 
 const SERVICE_NAME = 'zplayer-desktop-tv-pair'
-const DEFAULT_TTL_MS = 120 * 1000
+// 300s：TV 开机慢/找遥控器都会吃掉窗口；安全门槛在 PIN 错 5 次自毁 + 10^6 PIN 空间，
+// 窗口放宽不降低爆破成本（PBKDF2 30 万次迭代才是离线爆破的代价）
+const DEFAULT_TTL_MS = 300 * 1000
 const MAX_BODY_BYTES = 64 * 1024
 const BODY_TIMEOUT_MS = 10 * 1000
 const MAX_PIN_ATTEMPTS = 5
@@ -154,6 +156,7 @@ class TvPairingServer {
       port: this.port,
       instanceId: this.instanceId,
       expiresAt: this.expiresAt,
+      ttlMs: this.ttlMs,
       addresses: lanAddresses(),
       broadcastError: this.broadcastError || undefined,
       stopReason: this.stopReason || undefined,

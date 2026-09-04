@@ -41,7 +41,8 @@ const routes = [
   { path: '/music/artist', name: 'MusicArtistDetail', component: MusicArtistDetail, meta: { title: '歌手详情' } },
   { path: '/music/album', name: 'MusicAlbumDetail', component: MusicAlbumDetail, meta: { title: '专辑详情' } },
   { path: '/music/now-playing', name: 'MusicNowPlaying', component: MusicNowPlaying, meta: { title: '播放' } },
-  { path: '/sources', redirect: '/settings?section=sources' },
+  // 兼容入口：Home 空态（shared 视图）仍派发 '/sources'，TV 下引导到配对页
+  { path: '/sources', redirect: '/settings' },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

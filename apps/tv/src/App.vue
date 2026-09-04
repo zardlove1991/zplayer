@@ -7,6 +7,8 @@ import ToastHost from '@zplayer/app-core/components/ToastHost.vue'
 import SearchInput from '@zplayer/app-core/components/SearchInput.vue'
 import FooterPlayer from './components/FooterPlayer.vue'
 import { useMusicPlayer } from './composables/useMusicPlayer'
+import { applyFollowedConfig } from './composables/useFollowedConfig'
+import { markPairingPullFail, markPairingPullOk } from './composables/usePairingHealth'
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from './utils/aggregate-plugin'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useThemeMode } from '@zplayer/app-core/composables/useThemeMode'
@@ -29,7 +31,12 @@ const { themeOverrides } = useThemeOverrides()
 
 const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
   load: loadAggregatePluginFromWebDAV,
-  onError: error => console.warn('[aggregate-plugin] refresh failed:', error),
+  onLoaded: () => markPairingPullOk(),
+  onError: (error) => {
+    console.warn('[aggregate-plugin] refresh failed:', error)
+    // 喂给设置页数据链路卡片：凭据被拒 → 「配对已失效」三态可见
+    markPairingPullFail(error)
+  },
 })
 
 function refreshAggregatePlugin(force = false) {
@@ -47,11 +54,17 @@ watch(
 )
 
 function refreshOnForeground() {
-  if (document.visibilityState === 'visible') refreshAggregatePlugin()
+  if (document.visibilityState === 'visible') {
+    refreshAggregatePlugin()
+    // TV 跟随端：回前台顺带拉桌面端发布的偏好快照（内部 30s 节流）
+    void applyFollowedConfig()
+  }
 }
 
 onMounted(() => {
   refreshAggregatePlugin(true)
+  // 启动拉一次跟随配置（主题/播放/音乐偏好以桌面端为准）
+  void applyFollowedConfig({ force: true })
   window.addEventListener('focus', refreshOnForeground)
   document.addEventListener('visibilitychange', refreshOnForeground)
 })

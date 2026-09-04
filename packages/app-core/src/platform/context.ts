@@ -80,6 +80,9 @@ export interface AppPlatformConfig {
   /** 直播播放器端差异注入（desktop 全注入；TV 仅 proxyUrl 走 /__proxy/）。
    * 缺省 → 共享 LivePlayer 退化为基本功能:无 URL 代理、无速率同步、无远程切台 */
   livePlayer?: LivePlayerHooks
+  /** 首页「未配置源」空态的引导按钮（label + 跳转目标，经 zplayer-nav 派发）。
+   * 缺省 → desktop 语义「前往源管理」；TV 注入配对引导（TV 无本机源管理） */
+  sourceEmptyAction?: { label: string, target: string }
 }
 
 /** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：

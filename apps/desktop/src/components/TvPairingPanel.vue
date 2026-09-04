@@ -24,7 +24,7 @@ const addressText = computed(() => props.status?.addresses?.slice(0, 2).join(' /
 const progressPercent = computed(() => {
   const expiresAt = props.status?.expiresAt
   if (!expiresAt) return 0
-  const totalMs = (props.status as { ttlMs?: number } | null)?.ttlMs ?? 120_000
+  const totalMs = (props.status as { ttlMs?: number } | null)?.ttlMs ?? 300_000
   const remainingMs = Math.max(0, expiresAt - Date.now())
   return Math.min(100, Math.round((remainingMs / totalMs) * 100))
 })
@@ -92,7 +92,10 @@ function copyPin() {
 
     <!-- 空闲态 -->
     <div v-else class="pairing-idle">
-      <p>桌面端启动后,TV 端打开「设置 → 初始配对」即可自动发现本机</p>
+      <p v-if="!configured" class="pairing-idle-blocked">
+        还不能发起配对：先在上方「数据同步」填写 WebDAV 账号并保存，配对要把这份配置交给 TV
+      </p>
+      <p v-else>桌面端启动后,TV 端打开「设置 → 初始配对」即可自动发现本机</p>
     </div>
 
     <div class="sync-actions">
@@ -303,6 +306,11 @@ function copyPin() {
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.5;
+}
+.pairing-idle p { margin: 0; }
+/* WebDAV 未配置时的引导：和禁用的「开始配对」按钮互相解释 */
+.pairing-idle-blocked {
+  color: #e6a23c;
 }
 
 /* === 操作按钮 === */

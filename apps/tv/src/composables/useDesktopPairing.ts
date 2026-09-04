@@ -95,6 +95,9 @@ export function useDesktopPairing() {
     errorMessage.value = ''
     try {
       const result = await discoverDesktopPairingEndpoints({ timeoutMs })
+      // 结果只在该用户仍停留在「发现」阶段时才生效：手动连接/输 PIN 期间
+      // 迟到的发现结果（浏览器 UDP 超时失败、真机慢网成功）不得覆盖用户已选的设备或已输入的 PIN
+      if (phase.value !== 'discovering') return
       endpoints.value = result.endpoints
         .filter(endpoint => endpoint.expiresAt > Date.now())
         .sort((a, b) => a.host.localeCompare(b.host, undefined, { numeric: true }))
@@ -108,6 +111,7 @@ export function useDesktopPairing() {
       }
     }
     catch (error) {
+      if (phase.value !== 'discovering') return
       fail(error instanceof Error ? error.message : '自动发现失败，请改用手动地址', 'idle')
     }
   }

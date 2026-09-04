@@ -11,6 +11,10 @@ import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 import './style.css'
+
+// TV 平台类：style.css 里 html.zp-tv 前缀的 10-foot 样式（大卡片/强焦点态/大字号）
+// 只在 TV 端生效。必须早于 App 挂载，避免首帧闪桌面版密度布局。
+document.documentElement.classList.add('zp-tv')
 // UnoCSS 按需生成的虚拟样式表（shortcuts/theme 见 packages/app-core/uno.config.ts）
 import 'uno.css'
 import App from './App.vue'
@@ -32,6 +36,8 @@ setAppPlatform({
   imageUrl: resolveImageSrc,
   // 分组内分页：1000+ 频道全量挂焦点候选会逐键卡顿，每页 100 + 「加载更多」
   channelPageSize: 100,
+  // 首页未配对时空态引导：TV 无本机源管理，指向设置页配对
+  sourceEmptyAction: { label: '配对桌面端导入', target: '/settings' },
   // 直播播放器端差异：TV dev 走 /__proxy/（vite 中间件补 Referer + 广告过滤改写），
   // Capacitor 原生态 proxyUrl 原样返回。不注入时共享 LivePlayer 用恒等映射，
   // 浏览器 dev 会被 CDN CORS 拦截、频道全部加载失败。
