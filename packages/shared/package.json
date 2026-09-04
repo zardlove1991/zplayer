@@ -114,6 +114,13 @@
         "default": "./src/live/index.ts"
       },
       "types": "./src/live/index.ts"
+    },
+    "./danmaku": {
+      "import": {
+        "types": "./src/danmaku/index.ts",
+        "default": "./src/danmaku/index.ts"
+      },
+      "types": "./src/danmaku/index.ts"
     }
   },
   "dependencies": {

@@ -20,7 +20,8 @@ import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
-import { createLocalDanmakuBackend } from '@/utils/dplayer-danmaku'
+import { createDanmakuClient } from '@zplayer/shared/danmaku'
+import { makeDPlayerBackend } from '@/utils/danmaku-backend'
 import type { PlayState } from '@zplayer/shared/watch-room'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
@@ -115,7 +116,7 @@ const epListRef = ref<HTMLDivElement | null>(null)
 const episodeScrollTargetIndex = ref(-1)
 const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
-let playerLoader: ReturnType<typeof createDPlayerLoader> | null = null
+let playerLoader: Awaited<ReturnType<typeof createDPlayerLoader>> | null = null
 let skipSession = 0
 let resolveSession = 0
 let isPageActive = true
@@ -330,7 +331,7 @@ function currentDanmakuId(): string {
   return md5(`${filmId.value}|${siteStore.currentSiteId || ''}|${playFlag.value}`)
 }
 
-function initPlayer(url: string, seek = 0, retry = 0) {
+async function initPlayer(url: string, seek = 0, retry = 0) {
   const container = playerContainer.value
   if (!container) {
     // 容器尚未挂载（理论上不会，因为模板无条件渲染了）；最多重试 3 次
@@ -348,7 +349,7 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   hasSkippedOutro.value = false
 
   try {
-    playerLoader = createDPlayerLoader({
+    playerLoader = await createDPlayerLoader({
       container,
       url,
       seek,
@@ -356,7 +357,7 @@ function initPlayer(url: string, seek = 0, retry = 0) {
       proxyUrl: u => u,
       adStripLoader,
       // desktop 独有:弹幕 + 右键标记片头/片尾
-      extendOptions: (options) => {
+      extendOptions: async (options) => {
         // LunaTV 式标记:右键把当前位置记为片头结束点/片尾开始点(全番生效)
         options.contextmenu = [
           { text: '标记片头（当前位置）', click: () => markIntroFromCurrent() },
@@ -371,8 +372,26 @@ function initPlayer(url: string, seek = 0, retry = 0) {
             maximum: 1000,
             user: playerStore.danmakuUserId.trim() || '观众',
           }
-          // 未配置 DPlayer v3 API 时走本地弹幕,保证开箱即用
-          if (!api) options.apiBackend = createLocalDanmakuBackend()
+          // 弹幕 backend:本地(localStorage 单机)或远程(弹弹play 协议,如 fc.lyz05.cn)。
+          // shared DanmakuClient 统一接口,desktop 用 makeDPlayerBackend 适配 DPlayer 协议。
+          const danmakuClient = createDanmakuClient({
+            kind: api ? 'public' : 'local',
+            baseUrl: api || undefined,
+            storage: window.localStorage,
+            fetchImpl: window.fetch.bind(window),
+          })
+          // 远程:先 match 拿 matchId(纯名称匹配,在线流不需要 fileHash);失败 → fallback 本地
+          let matchId: string
+          if (api) {
+            const episodeName = getEpisodeName(currentIndex.value)
+            const fileName = `${filmName.value} ${episodeName}`.trim()
+            const id = await danmakuClient.matchByName(fileName)
+            matchId = id ?? filmName.value // 未匹配上时,fallback 本地用片名作 key
+          }
+          else {
+            matchId = filmName.value
+          }
+          options.apiBackend = makeDPlayerBackend(danmakuClient, matchId)
         }
         return options
       },

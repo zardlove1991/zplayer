@@ -759,9 +759,10 @@ function formatBytes(n: number): string {
           <div class="set-row">
             <span class="set-text">弹幕 API 地址</span>
             <div class="row-right">
-              <n-input v-model:value="playerStore.danmakuApi" placeholder="https://example.com/dplayer/" clearable style="width: 260px;" />
+              <n-input v-model:value="playerStore.danmakuApi" placeholder="https://fc.lyz05.cn" clearable style="width: 260px;" />
             </div>
           </div>
+          <div class="set-hint">留空走本地弹幕(localStorage 单机);填写公共端点(如 fc.lyz05.cn)走全网弹幕,兼容弹弹play 协议 v2。</div>
           <div class="set-row">
             <span class="set-text">弹幕昵称</span>
             <div class="row-right">

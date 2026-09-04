@@ -43,7 +43,7 @@ export interface DPlayerLoaderContext {
   url: string
 }
 
-export type ExtendOptions = (options: DPlayerOptions, ctx: { isHls: boolean }) => DPlayerOptions
+export type ExtendOptions = (options: DPlayerOptions, ctx: { isHls: boolean }) => DPlayerOptions | Promise<DPlayerOptions>
 export type OnMetadata = (ctx: DPlayerLoaderContext) => void
 export type OnTimeUpdate = (ctx: DPlayerLoaderContext) => void
 export type OnFatalError = (msg: string) => void
@@ -97,7 +97,7 @@ export interface DPlayerLoader {
   destroy(): void
 }
 
-export function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): DPlayerLoader {
+export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Promise<DPlayerLoader> {
   const playbackUrl = opts.proxyUrl(opts.url)
   const isHls = playbackUrl.includes('.m3u8') || playbackUrl.includes('.mpd')
   const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(playbackUrl)
@@ -155,7 +155,7 @@ export function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): DPlayerLo
   }
 
   const finalOptions = opts.extendOptions
-    ? opts.extendOptions(baseOptions, { isHls })
+    ? await opts.extendOptions(baseOptions, { isHls })
     : baseOptions
 
   if (isHls) {

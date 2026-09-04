@@ -67,7 +67,7 @@ const epListRef = ref<HTMLDivElement | null>(null)
 const episodeScrollTargetIndex = ref(-1)
 const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
-let playerLoader: ReturnType<typeof createDPlayerLoader> | null = null
+let playerLoader: Awaited<ReturnType<typeof createDPlayerLoader>> | null = null
 const attemptedRouteIndexes = new Set<number>()
 let skipSession = 0
 let resolveSession = 0
@@ -333,7 +333,7 @@ async function resolveAndPlay(index: number, seek = 0) {
 // === 初始化播放（DPlayer + customType 接管 HLS，pLoader 即时过滤广告） ===
 // 期 3 抽离：跨端骨架下沉到 createDPlayerLoader；tv 独有通过 onMetadata / onTimeUpdate /
 // onFatalError / onEndedAutoPlayNext / 5 个 video 缓冲事件 hook 注入。
-function initPlayer(url: string, seek = 0, retry = 0) {
+async function initPlayer(url: string, seek = 0, retry = 0) {
   const container = playerContainer.value
   if (!container) {
     // 容器尚未挂载（理论上不会，因为模板无条件渲染了）；最多重试 3 次
@@ -354,7 +354,7 @@ function initPlayer(url: string, seek = 0, retry = 0) {
   console.log('[tv-player] initPlayer url=', url.slice(0, 100), '→ via proxyUrl')
 
   try {
-    playerLoader = createDPlayerLoader({
+    playerLoader = await createDPlayerLoader({
       container,
       url,
       seek,
