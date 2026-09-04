@@ -35,6 +35,8 @@ const parser = new XMLParser({
   trimValues: true,
   // <d> 内容是文本,需要 textNode
   textNodeName: '#text',
+  // fast-xml-parser 默认 attributeNamePrefix 是 '@_',所以 <d p="..."> 解析为 { '@_p': '...' }
+  attributeNamePrefix: '@_',
 })
 
 /** 解析 B 站 XML 文本 → DanmakuItem 数组 */
@@ -50,12 +52,19 @@ export function parseBilibiliDanmakuXml(xmlText: string): DanmakuItem[] {
   }
 
   const root = (parsed as Record<string, unknown>)?.i
-  if (!root) return []
+  if (!root || typeof root !== 'object') return []
 
-  // 兼容 <i><d>...</d><d>...</d></i> 和 <i><d>单元素</d></i>
-  const dNodes: unknown[] = Array.isArray(root)
-    ? (root as unknown[])
-    : [root]
+  const iObj = root as Record<string, unknown>
+  const dValue = iObj.d
+  // 兼容:
+  // - <i><d>...</d><d>...</d></i>       → dValue = [{...}, {...}] (数组)
+  // - <i><d>...</d></i>                → dValue = {...} (单对象)
+  // - <i/>                             → dValue = undefined
+  const dNodes: unknown[] = Array.isArray(dValue)
+    ? dValue
+    : dValue
+      ? [dValue]
+      : []
 
   const items: DanmakuItem[] = []
   for (const node of dNodes) {
@@ -69,10 +78,9 @@ export function parseBilibiliDanmakuXml(xmlText: string): DanmakuItem[] {
 function parseDNode(node: unknown): DanmakuItem | null {
   if (!node || typeof node !== 'object') return null
   const n = node as Record<string, unknown>
-  if (n['#tagName'] !== 'd' && !('p' in n)) return null
-
-  const p = n.p
-  if (typeof p !== 'string') return null
+  // fast-xml-parser 默认 attributeNamePrefix='@_',<d p="..."> 解析为 { '@_p': '...' }
+  const p = n['@_p']
+  if (typeof p !== 'string' || !p) return null
 
   const parts = p.split(',')
   if (parts.length < 2) return null
@@ -81,15 +89,10 @@ function parseDNode(node: unknown): DanmakuItem | null {
   const type = Number(parts[1]) || 0
   // color 是十进制(0xRRGGBB 整数),DanmakuItem.color 也按 DPlayer 协议是十进制整数
   const color = Number(parts[3]) || 0xffffff
-  const user = parts[7] || ''
+  const user = parts[6] || ''
 
-  // 文本可能是 "#text" 节点(纯字符串)或对象(textNode)
-  const rawText = n['#text']
-  const text = typeof rawText === 'string'
-    ? rawText
-    : (rawText && typeof rawText === 'object' && '#text' in (rawText as Record<string, unknown>)
-      ? String((rawText as Record<string, unknown>)['#text'] ?? '')
-      : '')
+  // 文本节点(textNodeName: '#text')就是字符串
+  const text = typeof n['#text'] === 'string' ? n['#text'] : ''
 
   if (!text) return null
 

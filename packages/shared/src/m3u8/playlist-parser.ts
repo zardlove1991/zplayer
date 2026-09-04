@@ -42,17 +42,25 @@ export function extractDanmakuTracks(playlistText: string, baseUrl: string): str
       continue
     }
 
-    // 2) #EXT-X-MEDIA TYPE=SUBTITLES GROUP-ID="dm" ...
-    // 3) #EXT-X-MEDIA TYPE=DANMAKU ...
-    if (line.startsWith('#EXT-X-MEDIA:') && (line.includes('TYPE=SUBTITLES') || line.includes('TYPE=DANMAKU'))) {
-      const groupMatch = line.match(/GROUP-ID="([^"]*)"/)
-      const groupId = groupMatch?.[1] ?? ''
-      // 只把 GROUP-ID 含 dm / danmaku 的当弹幕轨(避免误判中文字幕轨)
-      const looksLikeDanmaku = /dm|danmaku|barrage|弹/i.test(groupId)
-      if (looksLikeDanmaku) {
-        const uriMatch = line.match(/URI="([^"]*)"/)
-        if (uriMatch?.[1]) pushUrl(uriMatch[1])
+    // 2) #EXT-X-MEDIA TYPE=SUBTITLES GROUP-ID="dm" ... (bilibili 系)
+    // 3) #EXT-X-MEDIA TYPE=DANMAKU ...  (自部署,任何 GROUP-ID 都行)
+    if (line.startsWith('#EXT-X-MEDIA:')) {
+      let danmakuUrl: string | null = null
+      if (line.includes('TYPE=DANMAKU')) {
+        // TYPE=DANMAKU 已明确,直接识别
+        const m = line.match(/URI="([^"]*)"/)
+        if (m?.[1]) danmakuUrl = m[1]
       }
+      else if (line.includes('TYPE=SUBTITLES')) {
+        // TYPE=SUBTITLES 需 GROUP-ID 含 dm/danmaku 标识(避免误判中文字幕轨)
+        const groupMatch = line.match(/GROUP-ID="([^"]*)"/)
+        const groupId = groupMatch?.[1] ?? ''
+        if (/dm|danmaku|barrage|弹/i.test(groupId)) {
+          const m = line.match(/URI="([^"]*)"/)
+          if (m?.[1]) danmakuUrl = m[1]
+        }
+      }
+      if (danmakuUrl) pushUrl(danmakuUrl)
       i++
       continue
     }
