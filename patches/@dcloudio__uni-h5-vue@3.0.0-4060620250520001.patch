@@ -1,0 +1,45 @@
+diff --git a/dist/vue.runtime.esm.js b/dist/vue.runtime.esm.js
+index 11e30169281d4037854b8c77820a9e2db3d092b9..53e528e2df4cb9ba48b00082eba07981e7c56ef4 100644
+--- a/dist/vue.runtime.esm.js
++++ b/dist/vue.runtime.esm.js
+@@ -5814,18 +5814,20 @@ const normalizeVNodeSlots = (instance, children) => {
+   instance.slots.default = () => normalized;
+ };
+ const initSlots = (instance, children) => {
++  const slots = instance.slots = {};
+   if (instance.vnode.shapeFlag & 32) {
+     const type = children._;
+     if (type) {
+-      instance.slots = toRaw(children);
+-      def(children, "_", type);
++      for (const key in children) {
++        if (!isInternalKey(key)) {
++          slots[key] = children[key];
++        }
++      }
++      slots._ = type;
+     } else {
+-      normalizeObjectSlots(
+-        children,
+-        instance.slots = {});
++      normalizeObjectSlots(children, slots);
+     }
+   } else {
+-    instance.slots = {};
+     if (children) {
+       normalizeVNodeSlots(instance, children);
+     }
+@@ -5845,9 +5847,10 @@ const updateSlots = (instance, children, optimized) => {
+       } else if (optimized && type === 1) {
+         needDeletionCheck = false;
+       } else {
+-        extend(slots, children);
+-        if (!optimized && type === 1) {
+-          delete slots._;
++        for (const key in children) {
++          if (optimized || !isInternalKey(key)) {
++            slots[key] = children[key];
++          }
+         }
+       }
+     } else {

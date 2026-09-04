@@ -5,6 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@dcloudio/uni-h5-vue@3.0.0-4060620250520001':
+    hash: 67cnqhzuikybhzrah5ssuzjq6y
+    path: patches/@dcloudio__uni-h5-vue@3.0.0-4060620250520001.patch
   pinia@3.0.4:
     hash: 7nxknmnimojsdkj7if5qffk5li
     path: patches/pinia@3.0.4.patch
@@ -10072,7 +10075,7 @@ snapshots:
       - ts-node
       - vue
 
-  '@dcloudio/uni-h5-vue@3.0.0-4060620250520001(vue@3.5.40(typescript@5.5.4))':
+  '@dcloudio/uni-h5-vue@3.0.0-4060620250520001(patch_hash=67cnqhzuikybhzrah5ssuzjq6y)(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       '@dcloudio/uni-shared': 3.0.0-4060620250520001
       '@vue/server-renderer': 3.4.21(vue@3.5.40(typescript@5.5.4))
@@ -10082,7 +10085,7 @@ snapshots:
   '@dcloudio/uni-h5@3.0.0-4060620250520001(@vueuse/core@11.3.0(vue@3.5.40(typescript@5.5.4)))(postcss@8.5.25)(rollup@4.62.4)(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       '@dcloudio/uni-h5-vite': 3.0.0-4060620250520001(@vueuse/core@11.3.0(vue@3.5.40(typescript@5.5.4)))(postcss@8.5.25)(rollup@4.62.4)(vue@3.5.40(typescript@5.5.4))
-      '@dcloudio/uni-h5-vue': 3.0.0-4060620250520001(vue@3.5.40(typescript@5.5.4))
+      '@dcloudio/uni-h5-vue': 3.0.0-4060620250520001(patch_hash=67cnqhzuikybhzrah5ssuzjq6y)(vue@3.5.40(typescript@5.5.4))
       '@dcloudio/uni-i18n': 3.0.0-4060620250520001
       '@dcloudio/uni-shared': 3.0.0-4060620250520001
       '@vue/server-renderer': 3.4.21(vue@3.5.40(typescript@5.5.4))

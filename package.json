@@ -32,7 +32,8 @@
   "packageManager": "pnpm@9.9.0",
   "pnpm": {
     "patchedDependencies": {
-      "pinia@3.0.4": "patches/pinia@3.0.4.patch"
+      "pinia@3.0.4": "patches/pinia@3.0.4.patch",
+      "@dcloudio/uni-h5-vue@3.0.0-4060620250520001": "patches/@dcloudio__uni-h5-vue@3.0.0-4060620250520001.patch"
     }
   }
 }

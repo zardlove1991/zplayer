@@ -32,9 +32,9 @@
         @change="onTabChange"
       >
         <wd-tab v-for="cat in categories" :key="cat.id" :title="cat.name" :name="cat.id">
-          <!-- Skeleton -->
+          <!-- 未激活过的 tab 只渲染骨架占位，z-paging 首次激活才挂载（惰性挂载，见 activatedTabs 注释） -->
           <view
-            v-if="!tabLoadedMap[cat.id] && !tabDataMap[cat.id]?.length"
+            v-if="!activatedTabs[cat.id]"
             class="film-grid skeleton-grid"
             :style="{ minHeight: pagingStyle.height }"
           >
@@ -46,30 +46,46 @@
             </view>
           </view>
 
-          <z-paging
-            :ref="(el: any) => setPagingRef(el, cat.id)"
-            v-model="tabDataMap[cat.id]"
-            :fixed="false"
-            :paging-style="pagingStyle"
-            :default-page-size="20"
-            :auto="true"
-            :refresher-enabled="true"
-            :loading-more-enabled="true"
-            :empty-view-enabled="false"
-            refresher-background="transparent"
-            @query="(pageNo: number, pageSize: number) => queryList(pageNo, pageSize, cat.id)"
-          >
-            <view class="film-grid">
-              <FilmCard v-for="film in tabDataMap[cat.id] || []" :key="film.id" :film="film" />
+          <template v-else>
+            <!-- Skeleton -->
+            <view
+              v-if="!tabLoadedMap[cat.id] && !tabDataMap[cat.id]?.length"
+              class="film-grid skeleton-grid"
+              :style="{ minHeight: pagingStyle.height }"
+            >
+              <view v-for="i in 9" :key="i" class="skeleton-card">
+                <view class="skeleton-poster" />
+                <view class="skeleton-info">
+                  <view class="skeleton-title" />
+                </view>
+              </view>
             </view>
 
-            <template #empty>
-              <view class="empty-state">
-                <wd-icon name="play-circle-stroke" size="48px" color="var(--zy-text-dim)" />
-                <text class="empty-text">暂无影片数据</text>
+            <z-paging
+              :ref="(el: any) => setPagingRef(el, cat.id)"
+              v-model="tabDataMap[cat.id]"
+              :fixed="false"
+              :paging-style="pagingStyle"
+              :default-page-size="20"
+              :auto="true"
+              :refresher-enabled="true"
+              :loading-more-enabled="true"
+              :empty-view-enabled="false"
+              refresher-background="transparent"
+              @query="(pageNo: number, pageSize: number) => queryList(pageNo, pageSize, cat.id)"
+            >
+              <view class="film-grid">
+                <FilmCard v-for="film in tabDataMap[cat.id] || []" :key="film.id" :film="film" />
               </view>
-            </template>
-          </z-paging>
+
+              <template #empty>
+                <view class="empty-state">
+                  <wd-icon name="play-circle-stroke" size="48px" color="var(--zy-text-dim)" />
+                  <text class="empty-text">暂无影片数据</text>
+                </view>
+              </template>
+            </z-paging>
+          </template>
         </wd-tab>
       </wd-tabs>
     </template>
@@ -110,6 +126,12 @@ const categories = ref<CmsCategory[]>([{ id: REC_TAG, name: '推荐' }]);
 const activeCategory = ref(REC_TAG);
 const categoriesLoaded = ref(false);
 const headerHeight = ref(0);
+
+// z-paging 惰性挂载：tab 栏显示全部分类，但 z-paging 只在首次激活时创建。
+// 聚合插件导入后分类会从 1 个瞬间涨到 N 个，若每个 wd-tab 都常驻一个 z-paging（内部
+// wxs/renderjs），APP 端会触发 uni-app cli+HBuilderX 的已知渲染崩溃
+// （vue.undefined is not a function，见 z-paging 官方 FAQ 第 28 条）。
+const activatedTabs = reactive<Record<string, boolean>>({ [REC_TAG]: true });
 
 // Per-tab independent data
 const tabDataMap = reactive<Record<string, CmsVideo[]>>({});
@@ -190,6 +212,7 @@ async function queryList(pageNo: number, _pageSize: number, tabId: string) {
 
 function onTabChange({ name }: { name: string | number }) {
   activeCategory.value = String(name);
+  activatedTabs[String(name)] = true;
 }
 
 // 重置状态并刷新列表
@@ -197,6 +220,8 @@ function reloadAll() {
   categoriesLoaded.value = false;
   activeCategory.value = REC_TAG;
   categories.value = [{ id: REC_TAG, name: '推荐' }];
+  Object.keys(activatedTabs).forEach((k) => delete activatedTabs[k]);
+  activatedTabs[REC_TAG] = true;
   Object.keys(tabDataMap).forEach((k) => delete tabDataMap[k]);
   Object.keys(tabLoadedMap).forEach((k) => delete tabLoadedMap[k]);
   nextTick(() => {
