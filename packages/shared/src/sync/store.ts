@@ -61,6 +61,14 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
   const trafficUploadedBytes = ref(0)
   const trafficDownloadedBytes = ref(0)
 
+  /**
+   * 上次成功 push 的快照内容哈希（明文 payload，不含 exportedAt/deviceId）+ 目标配置指纹。
+   * 内容没变时跳过上传，省掉每次切回窗口/启动的无差别全量 PUT（坚果云免费版每月上传仅 1GB）。
+   * lastPushedTarget 是 url|username|remotePath 指纹：换账号/换目录后哈希自动失效，避免"新服务器被旧哈希跳过"。
+   */
+  const lastPushedHash = ref('')
+  const lastPushedTarget = ref('')
+
   function recordTraffic(uploaded: number, downloaded: number): void {
     const d = new Date()
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
@@ -85,6 +93,8 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
     trafficMonth,
     trafficUploadedBytes,
     trafficDownloadedBytes,
+    lastPushedHash,
+    lastPushedTarget,
     startSync,
     finishSync,
     failSync,
@@ -98,6 +108,7 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
       'lastSyncedAt', 'lastSyncedKeys', 'tombstones', 'lastSyncedScalars',
       'quotaExceeded', 'quotaExceededAt',
       'trafficMonth', 'trafficUploadedBytes', 'trafficDownloadedBytes',
+      'lastPushedHash', 'lastPushedTarget',
     ],
   },
 })

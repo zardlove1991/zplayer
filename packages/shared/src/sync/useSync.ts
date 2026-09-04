@@ -61,6 +61,24 @@ import type { MusicSong } from '../music/adapters/types'
 const SCHEMA_VERSION = 2
 const LEGACY_SCHEMA_VERSION = 1
 
+/**
+ * 同步字符串哈希（FNV-1a 双种子拼 64 位 hex）。
+ * 用于「快照没变化就跳过 push」：只要求确定性 + 低碰撞，不要求密码学强度——
+ * 哈希相同才跳过（语义相同），哈希不同照常上传，最坏情况只是多传一次，不会丢数据。
+ * 同步实现、零依赖：SubtleCrypto 在部分 Android WebView 非安全上下文不可用，不能用。
+ */
+function hashString(input: string): string {
+  const bytes = new TextEncoder().encode(input)
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < bytes.length; i++) {
+    h1 = (h1 ^ bytes[i]) >>> 0
+    h1 = Math.imul(h1, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ bytes[i], 0x85ebca6b) >>> 0
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')
+}
+
 function isSupportedVersion(v: number | undefined): boolean {
   return v === SCHEMA_VERSION || v === LEGACY_SCHEMA_VERSION
 }
@@ -870,11 +888,26 @@ export function useSync(transport: SyncTransport) {
   const config = computed<WebDAVConfig>(() => settingStore.webdavConfig)
   const isConfigured = computed(() => isWebDAVConfigured(config.value))
 
-  /** 上传：把本地 store 快照推到 WebDAV。 */
-  async function push(): Promise<void> {
+  /**
+   * 上传：把本地 store 快照推到 WebDAV。
+   * 内容与上次成功 push 完全一致（哈希相同）且目标配置未变时跳过上传，返回 false；
+   * force=true 无视哈希强制上传（手动「仅上传」、quota 恢复验证场景）。
+   */
+  async function push(opts: { force?: boolean } = {}): Promise<boolean> {
     if (!isConfigured.value) throw new Error('请先配置 WebDAV')
 
     const { stores, deleted, scalarTs } = prepareSnapshotStores()
+    // 哈希只算语义内容：exportedAt/deviceId 每次都变，掺进来会造成「永远不同」的假象。
+    // 算在明文上而非密文：AES-GCM 每次随机 IV，密文永不相等。
+    const payloadHash = hashString(JSON.stringify({ stores, deleted, scalarTs }))
+    // 目标指纹必须含 syncPassword（值）+ schema 版本：改密码后远端文件需要用新密钥重加密，
+    // 内容没变也不能跳过；版本升级同理（远端要写成新版本格式）。
+    // 密码明文入指纹：webdavConfig 本就在同一 storage 明文存密码，无新增暴露面。
+    const target = `${SCHEMA_VERSION}|${config.value.url}|${config.value.username}|${config.value.remotePath}|${config.value.syncPassword?.trim() ?? ''}`
+    if (!opts.force && payloadHash === syncStore.lastPushedHash && target === syncStore.lastPushedTarget) {
+      return false
+    }
+
     const snapshot: SyncSnapshot = {
       version: SCHEMA_VERSION,
       deviceId: getDeviceId(),
@@ -893,6 +926,9 @@ export function useSync(transport: SyncTransport) {
     await transport.upload(config.value, SYNC_FILENAME, content)
     // 流量估算：统计实际上传的字节数（加密后含 base64 膨胀，与网端一致）
     useSyncStore().recordTraffic(new TextEncoder().encode(content).length, 0)
+    syncStore.lastPushedHash = payloadHash
+    syncStore.lastPushedTarget = target
+    return true
   }
 
   /** 下载 + 合并：从 WebDAV 拉远程快照，merge 到本地 store。 */
@@ -911,7 +947,7 @@ export function useSync(transport: SyncTransport) {
     return mergeRemoteStores(remote.stores, remote.exportedAt || 0, remote.deleted, remote.scalarTs)
   }
 
-  /** 双向同步：先 pull 合并远程数据，再把合并后的本地状态 push 回去。 */
+  /** 双向同步：先 pull 合并远程数据，再把合并后的本地状态 push 回去（无变更时跳过上传）。 */
   async function sync(): Promise<SyncResult> {
     return enqueueSync(async () => {
       if (!isConfigured.value) throw new Error('请先配置 WebDAV')
@@ -919,7 +955,9 @@ export function useSync(transport: SyncTransport) {
       syncStore.startSync()
       try {
         const pulled = await pull()
-        await push()
+        // quotaExceeded 时强制上传：用户点「立即同步试试」就是要验证配额是否恢复，
+        // 跳过上传会让恢复判定失真（拉取成功 ≠ 能写）。
+        const pushed = await push({ force: syncStore.quotaExceeded })
         recordSyncedState()
         syncStore.finishSync()
         // 手动同步成功 → 清除 quotaExceeded（用户清理完文件后第一次成功）
@@ -928,9 +966,11 @@ export function useSync(transport: SyncTransport) {
         const parts: string[] = []
         if (pulled.added > 0) parts.push(`新增 ${pulled.added}`)
         if (pulled.updated > 0) parts.push(`更新 ${pulled.updated}`)
-        const message = parts.length ? `同步完成：${parts.join('，')}` : '同步完成，无新数据'
+        const message = pushed
+          ? (parts.length ? `同步完成：${parts.join('，')}` : '同步完成，无新数据')
+          : '同步完成：本地无变更，已跳过上传'
 
-        return { pulled, pushed: true, message }
+        return { pulled, pushed, message }
       } catch (err) {
         // quota exceeded：标记后不 throw 给 caller（避免 Settings.vue 把消息刷成红色错误）；
         // 这里仍 throw 出去（保持 caller 行为一致），但 store 里已经设了 quotaExceeded 标志。
@@ -943,13 +983,13 @@ export function useSync(transport: SyncTransport) {
     })
   }
 
-  /** 仅上传（覆盖远程，不合并）。用于首次推送或强制覆盖场景。 */
+  /** 仅上传（覆盖远程，不合并）。用于首次推送或强制覆盖场景。无视哈希强制上传。 */
   async function forcePush(): Promise<void> {
     return enqueueSync(async () => {
       if (!isConfigured.value) throw new Error('请先配置 WebDAV')
       syncStore.startSync()
       try {
-        await push()
+        await push({ force: true })
         recordSyncedState()
         syncStore.finishSync()
         if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
