@@ -580,8 +580,11 @@ onUnload(() => {
       </view>
       <view class="nav-spacer" />
       <view class="nav-btn" :class="{ 'is-fav': isBookmarked }" @tap="toggleBookmark">
-        <text v-if="isBookmarked" class="fav-active">★</text>
-        <wd-icon v-else name="star" size="20px" color="var(--zy-text)" />
+        <wd-icon
+          :name="isBookmarked ? 'star-filled' : 'star'"
+          size="20px"
+          :color="isBookmarked ? '#ffffff' : 'var(--zy-text)'"
+        />
       </view>
     </view>
 
@@ -781,12 +784,18 @@ onUnload(() => {
   &.is-fav {
     background: linear-gradient(135deg, var(--zy-accent) 0%, var(--zy-accent-dark) 100%);
     border-color: transparent;
+
+    /* 收藏点亮瞬间星星弹跳（与视频/漫画详情统一） */
+    :deep(.wd-icon) {
+      animation: fav-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
   }
 }
 
-.fav-active {
-  font-size: 20px;
-  color: #fff;
+@keyframes fav-pop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
 }
 
 /* Content scroll */

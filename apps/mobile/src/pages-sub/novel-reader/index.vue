@@ -1186,14 +1186,18 @@ onUnload(() => {
         <text class="top-bar-title">{{ chapterTitle }}</text>
         <view class="top-bar-right">
           <view class="top-btn" @tap="toggleBookmark">
-            <text :style="{ color: isBookmarked ? '#e8a838' : currentTheme.menuText }">
-              {{ isBookmarked ? '★' : '☆' }}
-            </text>
+            <wd-icon
+              :name="isBookmarked ? 'star-filled' : 'star'"
+              size="18px"
+              :color="isBookmarked ? 'var(--zy-accent)' : currentTheme.menuText"
+            />
           </view>
           <view class="top-btn" @tap="toggleShelf">
-            <text :style="{ color: isInShelf ? '#e8a838' : currentTheme.menuText }">
-              {{ isInShelf ? '★' : '+' }}
-            </text>
+            <wd-icon
+              :name="isInShelf ? 'star-filled' : 'add'"
+              size="18px"
+              :color="isInShelf ? 'var(--zy-accent)' : currentTheme.menuText"
+            />
           </view>
           <view class="top-btn" @tap="showSourceSwitch = true">
             <text :style="{ color: currentTheme.menuText }">换源</text>

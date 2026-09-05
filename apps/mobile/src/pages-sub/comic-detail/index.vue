@@ -196,8 +196,11 @@ onLoad((options) => {
       </view>
       <view class="nav-title">{{ routeTitle || '漫画详情' }}</view>
       <view class="nav-btn" :class="{ 'is-fav': isBookmarked }" @tap="toggleShelf">
-        <text v-if="isBookmarked" class="fav-active">★</text>
-        <wd-icon v-else name="star" size="20px" color="var(--zy-text)" />
+        <wd-icon
+          :name="isBookmarked ? 'star-filled' : 'star'"
+          size="20px"
+          :color="isBookmarked ? '#ffffff' : 'var(--zy-text)'"
+        />
       </view>
     </view>
 
@@ -370,10 +373,21 @@ onLoad((options) => {
   padding: 0 16rpx;
 }
 
-.fav-active {
-  color: var(--zy-accent);
-  font-size: 36rpx;
-  line-height: 1;
+/* 收藏点亮态：accent 圆钮白星 + 弹跳（与视频详情统一） */
+.nav-btn.is-fav {
+  background: linear-gradient(135deg, var(--zy-accent) 0%, var(--zy-accent-dark) 100%);
+  border-color: transparent;
+  box-shadow: 0 2rpx 12rpx rgba(var(--zy-accent-rgb), 0.4);
+
+  :deep(.wd-icon) {
+    animation: fav-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+@keyframes fav-pop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
 }
 
 /* Hero */

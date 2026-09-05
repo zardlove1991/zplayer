@@ -15,6 +15,7 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/cache-video'
+import { preloadDoubanAvatars } from '@/utils/douban-avatar'
 import { useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
 import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
 
@@ -313,6 +314,9 @@ async function loadDoubanComments() {
     if (seq !== doubanCommentsSeq) return // 已切换详情，丢弃过期响应
     if (!res) throw new Error('豆瓣短评接口返回异常')
     doubanComments.value = [...doubanComments.value, ...res.comments]
+    // APP 端原生 <image> 加载 doubanio 头像不带 Referer 必 418：内部经 uni.request(带 Referer)
+    // 转 data URL 回写。必须传响应式数组（写接口原始对象不触发重渲染），可重复调用（幂等）
+    preloadDoubanAvatars(doubanComments.value)
     doubanCommentsTotal.value = res.total
     doubanCommentsNextStart.value = res.start + res.count
     if (!res.hasMore || !res.comments.length) doubanCommentsDone.value = true
@@ -515,8 +519,11 @@ async function onDownloadSelected() {
       </view>
       <view class="nav-actions">
         <view class="nav-btn" :class="{ 'is-fav': isFav }" @tap="toggleFavorite">
-          <text v-if="isFav" class="fav-icon-active">★</text>
-          <wd-icon v-else name="star" size="20px" color="var(--zy-text)" />
+          <wd-icon
+            :name="isFav ? 'star-filled' : 'star'"
+            size="20px"
+            :color="isFav ? '#ffffff' : 'var(--zy-text)'"
+          />
         </view>
       </view>
     </view>
@@ -863,16 +870,17 @@ async function onDownloadSelected() {
     border-color: transparent;
     box-shadow: 0 2rpx 12rpx rgba(var(--zy-accent-rgb), 0.4);
 
-    &:active {
-      background: linear-gradient(135deg, var(--zy-accent-dark) 0%, var(--zy-accent-darker) 100%);
+    /* 收藏点亮瞬间星星弹跳（收藏图标全局统一） */
+    :deep(.wd-icon) {
+      animation: fav-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
   }
 }
 
-.fav-icon-active {
-  font-size: 20px;
-  color: #ffffff;
-  line-height: 1;
+@keyframes fav-pop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
 }
 
 /* Hero */
