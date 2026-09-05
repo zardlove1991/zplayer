@@ -14,7 +14,7 @@
  */
 import {
   paginate, setCharWidths, type Page, type Bookmark,
-  getNovelBookDetail, lookupBook, getNovelChapterContent, type MergedSearchResult,
+  getNovelBookDetail, lookupBook, getNovelChapterContent, getNovelChapterPage, type MergedSearchResult,
   resolveBookSources,
   normalizeNovelKey, novelMergeKey,
   type NovelBook, type NovelSearchResult, type BookLookupHint,
@@ -26,6 +26,8 @@ import { uniResolveCache } from '@/utils/novel-resolve-cache'
 import { scheduleDataSync } from '@/utils/webdav'
 import { readNovelChapterContent, saveNovelChapter, cacheNovelChapter } from '@/utils/novel-cache'
 import { useNovelCacheStore } from '@/stores/novel-cache'
+import { safeDecodeNovelId } from '@/utils/novel-url'
+import { getShellLeft, getShellWidth } from '@/utils/tablet'
 
 definePage({
   style: {
@@ -43,7 +45,10 @@ const novelCacheStore = useNovelCacheStore()
 
 const sysInfo = uni.getSystemInfoSync()
 const statusBarHeight = sysInfo.statusBarHeight || 0
-const screenWidth = sysInfo.windowWidth || sysInfo.screenWidth || 375
+// 阅读器是限宽壳布局（.reader-page.app-shell-fixed，平板上居中 480px），
+// 分页宽度/手势阈值/点击分区都按壳宽与壳偏移算，不能用全屏 windowWidth
+const screenWidth = getShellWidth()
+const shellLeftX = getShellLeft()
 const screenHeight = sysInfo.windowHeight || sysInfo.screenHeight || 667
 
 // ─── Route params ───────────────────────────────────────────
@@ -71,9 +76,18 @@ const chapterContent = ref('')
 const chapterPages = ref<Page[]>([])
 const currentPageIndex = ref(0)
 
+// ─── 章内分页（移植桌面端 useNovelReader）────────────────────
+// 分页源（规则配了 subPageUrl，长章拆 c123.html / c123_2.html）先渲染第 1 页，
+// 翻到末页再懒加载下一页追加。rawChapterContent 存未做简繁转换的原文，写穿缓存用。
+const chapterTotalPages = ref(1)
+const loadedPages = ref(1)
+const loadingMore = ref(false)
+const rawChapterContent = ref('')
+
 // ─── Preload cache ──────────────────────────────────────────
 
-const chapterCache = new Map<number, { content: string; pages: Page[] }>()
+/** raw/totalPages/loadedPages 仅 loadChapter 网络路径写入；preload 邻章不含（递归整章视为完整） */
+const chapterCache = new Map<number, { content: string; pages: Page[]; raw?: string; totalPages?: number; loadedPages?: number }>()
 const MAX_PERSIST_CHAPTERS = 20
 const PRELOAD_RANGE = 2
 
@@ -451,7 +465,7 @@ async function loadBook() {
   const opts = current?.options || current?.$page?.options
 
   site.value = opts?.site || ''
-  bookId.value = opts?.bookId || ''
+  bookId.value = safeDecodeNovelId(opts?.bookId)
   // 快照原路由参数（换源后 site/bookId ref 会变，store 比对/写入必须用原值）
   routeOptsSite.value = site.value
   routeOptsBookId.value = bookId.value
@@ -513,6 +527,10 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
     chapterContent.value = cached.content
     chapterPages.value = cached.pages
     currentPageIndex.value = Math.min(pageIndex, cached.pages.length - 1)
+    // 恢复章内分页状态：分页章缓存命中后翻到末页仍要能继续懒加载
+    chapterTotalPages.value = cached.totalPages ?? 1
+    loadedPages.value = cached.loadedPages ?? cached.totalPages ?? 1
+    rawChapterContent.value = cached.raw ?? ''
     loadingChapter.value = false
     resetPageTransforms()
     saveProgress()
@@ -522,25 +540,48 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
   const preloadedContent = cached?.content ?? null
 
   try {
-    // 优先级：内存 preloadedContent > 磁盘读穿 > 网络加载
-    let raw = preloadedContent
+    // 章内分页探测优先（移植桌面端 useNovelReader）：第 1 页请求兼做内容获取——
+    //   totalPages>1 → 懒加载模式，只渲染第 1 页，翻到末页再拉下一页
+    //   totalPages<=1 → 探测结果即整章（subPageUrl 源单页 = 全章；其余源 = 递归拼接整章）
+    //   探测失败（离线/源挂）→ 回退 内存 preload > 磁盘读穿 > 整章接口
+    // preload 内容来自整章递归，视为完整，不探测。
+    // 短超时 + 1 次重试快失败：离线时不至于等满 15s×3 才回退缓存。
+    let raw = ''
+    let probed = false
     let fromDisk = false
-    if (!raw && book.value) {
-      // 读穿：先看磁盘缓存（失败静默，不阻塞阅读）
-      const disk = await readNovelChapterContent(
-        routeOptsSite.value,
-        routeOptsBookId.value,
-        book.value.title,
-        chapter,
-      ).catch(() => null)
-      if (disk) {
-        raw = disk
-        fromDisk = true
+    if (!preloadedContent) {
+      const probe = chapter.url
+        ? await getNovelChapterPage(site.value, bookId.value, chapter.url, 1, { timeout: 8000, retries: 1 }).catch(() => null)
+        : null
+      if (probe?.content) {
+        probed = true
+        raw = probe.content
+        chapterTotalPages.value = probe.totalPages || 1
+        loadedPages.value = 1
       }
     }
-    if (!raw) {
-      raw = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+    if (!probed) {
+      chapterTotalPages.value = 1
+      loadedPages.value = 1
+      raw = preloadedContent ?? ''
+      if (!raw && book.value) {
+        // 读穿：先看磁盘缓存（失败静默，不阻塞阅读）
+        const disk = await readNovelChapterContent(
+          routeOptsSite.value,
+          routeOptsBookId.value,
+          book.value.title,
+          chapter,
+        ).catch(() => null)
+        if (disk) {
+          raw = disk
+          fromDisk = true
+        }
+      }
+      if (!raw) {
+        raw = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
+      }
     }
+    rawChapterContent.value = raw
     const content = toDisplayContent(raw)
     chapterContent.value = content
     currentPageIndex.value = pageIndex
@@ -548,8 +589,19 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
     // Plan C：所有平台都同步 paginate，不再走 renderjs（renderjs 回调链在真机 APP 上不通）
     runPaginateDirect(content, book.value?.chapters[chapterIndex]?.title || '')
 
-    // 写穿：网络加载（非读穿/非 preload 命中）后异步写盘，raw 是未做简繁转换的原文
-    if (!fromDisk && !preloadedContent && book.value && raw) {
+    // 缓存条目补分页状态/原文（runPaginateDirect 只存了 content+pages）：
+    // 分页章翻页追加后再次进入本章要能恢复懒加载上下文
+    chapterCache.set(chapterIndex, {
+      content,
+      pages: chapterPages.value,
+      raw,
+      totalPages: chapterTotalPages.value,
+      loadedPages: loadedPages.value,
+    })
+
+    // 写穿：仅整章内容才落盘；分页章等 loadNextChapterPage 拉完所有页再写，
+    // 避免半章被 reconcile/读穿当成完整缓存（对齐桌面端 dcbb02b7c）
+    if (!fromDisk && !preloadedContent && book.value && raw && chapterTotalPages.value <= 1) {
       saveNovelChapter({
         site: routeOptsSite.value,
         bookId: routeOptsBookId.value,
@@ -617,23 +669,74 @@ async function preloadAdjacentChapters() {
 
 // ─── Page navigation ────────────────────────────────────────
 
-function goNextPage() {
-  if (loadingChapter.value) return
+/** 章内分页懒加载：抓下一页正文追加并重排版（移植桌面端 loadNextChapterPage） */
+async function loadNextChapterPage(): Promise<boolean> {
+  if (!book.value || loadingMore.value) return false
+  if (loadedPages.value >= chapterTotalPages.value) return false
+  const chapter = book.value.chapters[currentChapterIndex.value]
+  if (!chapter?.url) return false
+  loadingMore.value = true
+  try {
+    const next = loadedPages.value + 1
+    const page = await getNovelChapterPage(site.value, bookId.value, chapter.url, next).catch(() => null)
+    if (!page?.content) return false
+    rawChapterContent.value = rawChapterContent.value ? `${rawChapterContent.value}\n${page.content}` : page.content
+    const keepIndex = currentPageIndex.value
+    const content = toDisplayContent(rawChapterContent.value)
+    chapterContent.value = content
+    // 重排版：已有内容是纯前缀追加 → 既有页布局稳定，页码原地不动，下一翻进入新内容
+    runPaginateDirect(content, chapter.title || '')
+    currentPageIndex.value = Math.min(keepIndex, chapterPages.value.length - 1)
+    loadedPages.value = next
+    // 全部页拉完才写穿，避免半章被读穿/同步当成完整缓存（对齐桌面端）
+    if (loadedPages.value >= chapterTotalPages.value) {
+      saveNovelChapter({
+        site: routeOptsSite.value,
+        bookId: routeOptsBookId.value,
+        bookTitle: book.value.title,
+        author: book.value.author,
+        coverUrl: book.value.coverUrl,
+        chapter,
+        content: rawChapterContent.value,
+      }).catch(e => console.warn('[novel-cache] write-through failed:', e))
+    }
+    return true
+  }
+  finally {
+    loadingMore.value = false
+  }
+}
+
+async function goNextPage() {
+  if (loadingChapter.value || loadingMore.value) return
 
   if (currentPageIndex.value < chapterPages.value.length - 1) {
     animateFlip('next')
     currentPageIndex.value++
     resetPageTransformsAfterDelay()
     saveProgress()
+    return
   }
-  else if (settingStore.autoLoadNext && book.value && currentChapterIndex.value < book.value.chapters.length - 1) {
+  // 章内分页：末页且服务端还有未加载页 → 拉下一页追加后原地续翻
+  if (loadedPages.value < chapterTotalPages.value) {
+    const appended = await loadNextChapterPage()
+    if (appended) {
+      animateFlip('next')
+      currentPageIndex.value++
+      resetPageTransformsAfterDelay()
+      saveProgress()
+      return
+    }
+    // 追加失败（网络抖动）→ 落到下一章兜底
+  }
+  if (settingStore.autoLoadNext && book.value && currentChapterIndex.value < book.value.chapters.length - 1) {
     // Last page of chapter → load next chapter
     loadChapter(currentChapterIndex.value + 1, 0)
   }
 }
 
 function goPrevPage() {
-  if (loadingChapter.value) return
+  if (loadingChapter.value || loadingMore.value) return
 
   if (currentPageIndex.value > 0) {
     animateFlip('prev')
@@ -838,8 +941,8 @@ function onTouchEnd() {
     }
   }
   else {
-    // Tap — detect zone
-    const relX = touchStartX / screenWidth
+    // Tap — detect zone（壳居中布局下 touchStartX 是视口坐标，先减掉壳左偏移）
+    const relX = (touchStartX - shellLeftX) / screenWidth
     if (relX > 0.3 && relX < 0.7) {
       // Center tap → toggle menu
       showMenu.value = !showMenu.value
@@ -937,7 +1040,9 @@ const chapterTitle = computed(() =>
 const pageInfo = computed(() => {
   const total = chapterPages.value.length
   if (!total) return ''
-  return `${currentPageIndex.value + 1}/${total}`
+  // 章内分页懒加载中：提示还有后续服务端页在追加
+  const suffix = loadingMore.value ? ' …' : ''
+  return `${currentPageIndex.value + 1}/${total}${suffix}`
 })
 
 // ─── Font size control ──────────────────────────────────────
@@ -1032,7 +1137,7 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="reader-page" :style="{ backgroundColor: currentTheme.bg }">
+  <view class="reader-page app-shell-fixed" :style="{ backgroundColor: currentTheme.bg }">
     <!-- 字符宽度探针：uni.createSelectorQuery 测量这些隐藏 text 的实际渲染宽度 -->
     <view class="reader-char-probes" :style="{ fontSize: '20px', fontFamily: bookOption.fontFamily, position: 'absolute', top: '-9999px', left: 0, visibility: 'hidden', whiteSpace: 'nowrap' }">
       <text class="reader-char-probe-chinese">中</text>
@@ -1172,7 +1277,7 @@ onUnload(() => {
     <!-- ═══ Top menu bar ═══ -->
     <view
       v-show="showMenu"
-      class="top-bar"
+      class="top-bar app-shell-fixed"
       :style="{
         paddingTop: statusBarHeight + 'px',
         backgroundColor: currentTheme.menuBg,
@@ -1212,7 +1317,7 @@ onUnload(() => {
     <!-- ═══ Bottom menu bar ═══ -->
     <view
       v-show="showMenu"
-      class="bottom-bar"
+      class="bottom-bar app-shell-fixed"
       :style="{ backgroundColor: currentTheme.menuBg }"
     >
       <view class="bottom-bar-inner">

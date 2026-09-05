@@ -290,20 +290,21 @@ export class RuleBasedAdapter implements INovelAdapter {
    * 章内分页懒加载：返回某一页正文 + 本章总页数。
    * 配置了 subPageUrl/pageCountPattern 的源（如 sourceA 长章拆 base.html / base_N.html）
    * 按页抓取，阅读器滚到底再拉下一页；未配置的源整章一次返回（totalPages=1）。
+   * options 透传给 fetchText（阅读器探测第 1 页传短超时快失败，离线快速回退缓存）。
    */
-  async getChapterPage(chapterUrl: string, page: number): Promise<ChapterPage> {
+  async getChapterPage(chapterUrl: string, page: number, options?: { timeout?: number, retries?: number }): Promise<ChapterPage> {
     if (!this.rule.content) throw new Error(`${this.name}: 不支持阅读`)
     if (!chapterUrl) throw new Error(`${this.name}: chapter URL is required`)
     const { rules } = this.rule.content
 
     // 未配置章内分页字段 → 整章返回（等价 getChapterContent，阅读器整章渲染）
     if (!rules.subPageUrl) {
-      const content = await this.extractContentRecursive(chapterUrl, rules, 0, new Set())
+      const content = await this.extractContentRecursive(chapterUrl, rules, 0, new Set(), options)
       return { content, totalPages: 1 }
     }
 
     const url = page <= 1 ? chapterUrl : this.buildSubPageUrl(chapterUrl, page, rules.subPageUrl)
-    const html = await fetchText(url)
+    const html = await fetchText(url, options)
     if (!html) throw new Error(`${this.name}: 获取章节失败`)
 
     // 总页数 M 取自页面「第(N/M)页」标记分母（任意页都能解析到）
@@ -767,6 +768,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     rules: NonNullable<NovelSourceRule['content']>['rules'],
     depth = 0,
     seen: Set<string> = new Set(),
+    options?: { timeout?: number, retries?: number },
   ): Promise<string> {
     // 防止无限递归（最多 10 页拼接）
     if (depth >= 10 || seen.has(url)) return ''
@@ -774,7 +776,7 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     let html: string
     try {
-      html = await fetchText(url)
+      html = await fetchText(url, options)
     }
     catch {
       if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)
@@ -792,7 +794,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       const root = parse(html)
       const nextUrl = this.resolveContentNextUrl(root, rules.pagination.selector, url)
       if (nextUrl && !this.isContentLastPage(root, rules.pagination.selector, nextUrl)) {
-        const nextContent = await this.extractContentRecursive(nextUrl, rules, depth + 1, seen)
+        const nextContent = await this.extractContentRecursive(nextUrl, rules, depth + 1, seen, options)
         if (nextContent) text += `\n${nextContent}`
       }
     }

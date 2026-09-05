@@ -59,7 +59,7 @@ describe('RuleBasedAdapter.getChapterPage（章内分页懒加载）', () => {
 
     const result = await adapter.getChapterPage(CHAPTER_URL, 1)
 
-    expect(fetchText).toHaveBeenCalledWith(CHAPTER_URL)
+    expect(fetchText).toHaveBeenCalledWith(CHAPTER_URL, undefined)
     expect(result.totalPages).toBe(3)
     expect(result.content).toContain('第一段')
     expect(result.content).toContain('第二段')
@@ -72,7 +72,7 @@ describe('RuleBasedAdapter.getChapterPage（章内分页懒加载）', () => {
 
     const result = await adapter.getChapterPage(CHAPTER_URL, 2)
 
-    expect(fetchText).toHaveBeenCalledWith('https://paging.novel.test/0/143/157432_2.html')
+    expect(fetchText).toHaveBeenCalledWith('https://paging.novel.test/0/143/157432_2.html', undefined)
     expect(result.totalPages).toBe(3)
     expect(result.content).toContain('第二页内容甲')
     expect(result.content).not.toMatch(/第\(\d+\/\d+\)页/)
@@ -103,5 +103,14 @@ describe('RuleBasedAdapter.getChapterPage（章内分页懒加载）', () => {
     expect(result.content).toContain('第五段')
     // 旧规则无 filterTxt，分页标记保留（这正是 sourceA 改写前用户看到的症状）
     expect(result.content).toMatch(/第\(\d+\/\d+\)页/)
+  })
+
+  it('options 透传：timeout/retries 传给 fetchText（阅读器探测第 1 页快失败用）', async () => {
+    const adapter = new RuleBasedAdapter(structuredClone(pagingRule))
+    vi.mocked(fetchText).mockResolvedValue(pageHtml(1, 3, ['第一段'], '/0/143/157432_2.html'))
+
+    await adapter.getChapterPage(CHAPTER_URL, 1, { timeout: 8000, retries: 1 })
+
+    expect(fetchText).toHaveBeenCalledWith(CHAPTER_URL, { timeout: 8000, retries: 1 })
   })
 })

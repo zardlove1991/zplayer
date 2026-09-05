@@ -152,8 +152,10 @@ export interface INovelAdapter {
    * 不支持的源可省略（此时走 getChapterContent 一次性返回整章）。
    * @param chapterUrl 章节 URL（第 1 页）
    * @param page       页码（从 1 开始）
+   * @param options    可选传输参数（timeout/retries）。阅读器探测第 1 页时传短超时
+   *                   快失败，离线时尽快回退本地缓存，不拖 15s×3 次重试
    */
-  getChapterPage?(chapterUrl: string, page: number): Promise<ChapterPage>
+  getChapterPage?(chapterUrl: string, page: number, options?: { timeout?: number, retries?: number }): Promise<ChapterPage>
   getRankings?(opts: RankOptions): Promise<RankEntry[]>
 
   /**

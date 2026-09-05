@@ -7,6 +7,7 @@
  */
 import type { NovelChapter } from '@zplayer/shared/novel'
 import type { Bookmark } from '@zplayer/shared/novel'
+import { safeDecodeNovelId } from '@/utils/novel-url'
 
 definePage({
   style: {
@@ -194,7 +195,7 @@ function changeTab(tab: 'catalog' | 'bookmark') {
 
 onLoad((params: any) => {
   site.value = params?.site || ''
-  bookId.value = params?.bookId || ''
+  bookId.value = safeDecodeNovelId(params?.bookId)
   currentChapterIndex.value = Number(params?.chapter || 0)
 })
 

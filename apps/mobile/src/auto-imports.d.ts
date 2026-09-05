@@ -12,8 +12,10 @@ declare global {
   const DEFAULT_AGGREGATE_FILENAME: typeof import('./utils/aggregate-plugin')['DEFAULT_AGGREGATE_FILENAME']
   const EffectScope: typeof import('vue')['EffectScope']
   const MUSIC_CACHE_ROOT: typeof import('./utils/music-download')['MUSIC_CACHE_ROOT']
+  const MUSIC_RATES: typeof import('./composables/useMusic')['MUSIC_RATES']
   const NOVEL_CACHE_ROOT: typeof import('./utils/novel-cache')['NOVEL_CACHE_ROOT']
   const QUALITY_LABEL: typeof import('./utils/music-download')['QUALITY_LABEL']
+  const SHELL_MAX_DEVICE_WIDTH: typeof import('./utils/tablet')['SHELL_MAX_DEVICE_WIDTH']
   const UniHttpClient: typeof import('./api/http')['UniHttpClient']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const applyAggregatePlugin: typeof import('./utils/aggregate-plugin')['applyAggregatePlugin']
@@ -68,6 +70,8 @@ declare global {
   const getCurrentInstance: typeof import('vue')['getCurrentInstance']
   const getCurrentScope: typeof import('vue')['getCurrentScope']
   const getLocalPlayUrl: typeof import('./utils/music-download')['getLocalPlayUrl']
+  const getShellLeft: typeof import('./utils/tablet')['getShellLeft']
+  const getShellWidth: typeof import('./utils/tablet')['getShellWidth']
   const getWebDAVText: typeof import('./utils/webdav')['getWebDAVText']
   const h: typeof import('vue')['h']
   const http: typeof import('./api/http')['http']
@@ -161,6 +165,8 @@ declare global {
   const resolveComponent: typeof import('vue')['resolveComponent']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
+  const rpx2px: typeof import('./utils/tablet')['rpx2px']
+  const safeDecodeNovelId: typeof import('./utils/novel-url')['safeDecodeNovelId']
   const saveNovelBookCatalog: typeof import('./utils/novel-cache')['saveNovelBookCatalog']
   const saveNovelChapter: typeof import('./utils/novel-cache')['saveNovelChapter']
   const saveNovelEpub: typeof import('./utils/novel-export')['saveNovelEpub']
@@ -418,8 +424,10 @@ declare module 'vue' {
     readonly DEFAULT_AGGREGATE_FILENAME: UnwrapRef<typeof import('./utils/aggregate-plugin')['DEFAULT_AGGREGATE_FILENAME']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly MUSIC_CACHE_ROOT: UnwrapRef<typeof import('./utils/music-download')['MUSIC_CACHE_ROOT']>
+    readonly MUSIC_RATES: UnwrapRef<typeof import('./composables/useMusic')['MUSIC_RATES']>
     readonly NOVEL_CACHE_ROOT: UnwrapRef<typeof import('./utils/novel-cache')['NOVEL_CACHE_ROOT']>
     readonly QUALITY_LABEL: UnwrapRef<typeof import('./utils/music-download')['QUALITY_LABEL']>
+    readonly SHELL_MAX_DEVICE_WIDTH: UnwrapRef<typeof import('./utils/tablet')['SHELL_MAX_DEVICE_WIDTH']>
     readonly UniHttpClient: UnwrapRef<typeof import('./api/http')['UniHttpClient']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly applyAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['applyAggregatePlugin']>
@@ -474,6 +482,8 @@ declare module 'vue' {
     readonly getCurrentInstance: UnwrapRef<typeof import('vue')['getCurrentInstance']>
     readonly getCurrentScope: UnwrapRef<typeof import('vue')['getCurrentScope']>
     readonly getLocalPlayUrl: UnwrapRef<typeof import('./utils/music-download')['getLocalPlayUrl']>
+    readonly getShellLeft: UnwrapRef<typeof import('./utils/tablet')['getShellLeft']>
+    readonly getShellWidth: UnwrapRef<typeof import('./utils/tablet')['getShellWidth']>
     readonly getWebDAVText: UnwrapRef<typeof import('./utils/webdav')['getWebDAVText']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
@@ -567,6 +577,8 @@ declare module 'vue' {
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>
+    readonly rpx2px: UnwrapRef<typeof import('./utils/tablet')['rpx2px']>
+    readonly safeDecodeNovelId: UnwrapRef<typeof import('./utils/novel-url')['safeDecodeNovelId']>
     readonly saveNovelBookCatalog: UnwrapRef<typeof import('./utils/novel-cache')['saveNovelBookCatalog']>
     readonly saveNovelChapter: UnwrapRef<typeof import('./utils/novel-cache')['saveNovelChapter']>
     readonly saveNovelEpub: UnwrapRef<typeof import('./utils/novel-export')['saveNovelEpub']>

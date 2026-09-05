@@ -261,11 +261,17 @@ export async function getNovelCatalogPage(site: string, bookId: string, page: nu
 /**
  * 拉取章内分页某一页（章内分页源懒加载用，如 sourceA 长章分多页）。
  * 返回 { content, totalPages }；适配器不支持分页时返回 null（调用方走 getNovelChapterContent 整章）。
+ * options 透传传输参数（timeout/retries），阅读器探测第 1 页时传短超时快失败。
  */
-export async function getNovelChapterPage(site: string, chapterUrl: string, page: number): Promise<ChapterPage | null> {
+export async function getNovelChapterPage(
+  site: string,
+  chapterUrl: string,
+  page: number,
+  options?: { timeout?: number, retries?: number },
+): Promise<ChapterPage | null> {
   const adapter = getNovelAdapter(site)
   if (!adapter?.getChapterPage) return null
-  return adapter.getChapterPage(chapterUrl, page)
+  return adapter.getChapterPage(chapterUrl, page, options)
 }
 
 /** 取 raw adapter。默认取第一个已注册的 search-capable adapter。 */

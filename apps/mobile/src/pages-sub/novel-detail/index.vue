@@ -22,6 +22,7 @@ import { useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore } fro
 import { scheduleDataSync } from '@/utils/webdav'
 import { downloadNovelBook, cancelNovelBookDownload } from '@/utils/novel-cache'
 import { useNovelCacheStore } from '@/stores/novel-cache'
+import { safeDecodeNovelId } from '@/utils/novel-url'
 
 definePage({
   style: {
@@ -175,7 +176,7 @@ function loadDetail() {
   const opts = currentPage?.options || currentPage?.$page?.options
   // 首次进入从 URL 读；换源时 site/bookId 已被 switchSource 设置，保留
   if (!site.value) site.value = opts?.site || ''
-  if (!bookId.value) bookId.value = opts?.bookId || ''
+  if (!bookId.value) bookId.value = safeDecodeNovelId(opts?.bookId)
   // 快照原路由参数（换源后 site/bookId ref 会变，但 store 比对必须用原值）
   if (!routeOptsSite.value) routeOptsSite.value = site.value
   if (!routeOptsBookId.value) routeOptsBookId.value = bookId.value
