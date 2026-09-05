@@ -10,7 +10,8 @@
           <wd-icon name="arrow-down" size="12px" color="var(--zy-accent)" />
         </view>
         <view v-if="isMusicEnabled" class="icon-btn" @tap="goToMusic">
-          <wd-icon name="sound" size="20px" color="var(--zy-text)" />
+          <!-- wot 图标库没有音符（note 实为名片/sound 是音量喇叭），用系统 ♪ 字形 -->
+          <text class="music-note-glyph">♪</text>
         </view>
         <view class="icon-btn" @tap="goToSearch">
           <wd-icon name="search" size="20px" color="var(--zy-text)" />
@@ -150,14 +151,10 @@ function calcTabBarHeight() {
 }
 
 const sysInfo = uni.getSystemInfoSync();
-// px → rpx：1rpx = windowWidth / 750，1px = 750 / windowWidth rpx
-// 用 rpx 让 z-paging 高度在不同屏幕宽度下保持一致的视觉比例
-function px2rpx(px: number) {
-  return Math.round(px * 750 / sysInfo.windowWidth);
-}
-
+// z-paging 高度直接用 px：windowHeight 本身是 px，绕 rpx 中转在平板（rpx 封顶 480 基准，
+// 见 utils/tablet.ts）上会算错换算基准，且手机上两种写法数值等价
 const pagingStyle = reactive<{ height: string; backgroundColor: string }>({
-  height: `${px2rpx(sysInfo.windowHeight)}rpx`,
+  height: `${sysInfo.windowHeight}px`,
   backgroundColor: 'var(--zy-bg)',
 });
 
@@ -340,6 +337,13 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
+
+  .music-note-glyph {
+    /* 音符字形视觉重量略大于同号描边图标，字号微调对齐 wd-icon 20px 的观感 */
+    font-size: 22px;
+    line-height: 1;
+    color: var(--zy-text);
+  }
   background: var(--zy-bg-card);
   border: 1rpx solid var(--zy-border);
 }
@@ -347,7 +351,8 @@ onMounted(() => {
 /* Film Grid */
 .film-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* auto-fill：列数随屏宽自适应（手机 3 列，平板 5-8 列海报墙），min 200rpx 保手机列数不变 */
+  grid-template-columns: repeat(auto-fill, minmax(200rpx, 1fr));
   gap: 20rpx;
   padding: 20rpx 28rpx;
 }

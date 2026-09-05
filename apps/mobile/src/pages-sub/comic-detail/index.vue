@@ -557,8 +557,8 @@ onLoad((options) => {
 
 .chapter-grid {
   display: grid;
-  /* minmax(0,1fr)：防止长章节名 min-content 撑破轨道导致横向溢出 */
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* auto-fill：列数随屏宽自适应（手机 3 列不变）；固定 min 200rpx 同时防止长章节名 min-content 撑破轨道 */
+  grid-template-columns: repeat(auto-fill, minmax(200rpx, 1fr));
   gap: 12rpx;
 }
 

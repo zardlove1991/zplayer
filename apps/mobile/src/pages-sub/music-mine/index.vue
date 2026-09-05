@@ -345,7 +345,7 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
 
     <!-- 新建 / 重命名歌单弹层 -->
     <view v-if="showSheet" class="sheet-mask" @tap="closeSheet">
-      <view class="sheet" @tap.stop>
+      <view class="sheet app-shell-dock" @tap.stop>
         <text class="sheet-title">{{ sheetMode === 'rename' ? '重命名歌单' : '新建歌单' }}</text>
         <input
           v-model="sheetName"
@@ -364,7 +364,7 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
 
     <!-- 从链接导入歌单弹层 -->
     <view v-if="showLinkSheet" class="sheet-mask" @tap="showLinkSheet = false">
-      <view class="sheet" @tap.stop>
+      <view class="sheet app-shell-dock" @tap.stop>
         <text class="sheet-title">从链接导入歌单</text>
         <input
           v-model="linkInput"

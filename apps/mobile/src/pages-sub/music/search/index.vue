@@ -379,10 +379,10 @@ function onLongPressHistory(kw: string) {
   .view-chip.active & { color: #fff; font-weight: 600; }
 }
 
-/* MV 网格：2 列宽卡片 */
+/* MV 网格：auto-fill 列数随屏宽自适应（手机 2 列不变） */
 .mv-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(300rpx, 1fr));
   gap: 24rpx 16rpx;
   padding: 16rpx 32rpx 32rpx;
 }

@@ -518,10 +518,10 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
   &:active { opacity: 0.6; }
 }
 
-/* 书籍 3 列网格 */
+/* 书籍网格：auto-fill 列数随屏宽自适应（手机 3 列不变） */
 .book-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(200rpx, 1fr));
   gap: 28rpx 16rpx;
 }
 

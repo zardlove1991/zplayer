@@ -16,16 +16,13 @@ definePage({
 const sysInfo = uni.getSystemInfoSync()
 const statusBarHeight = sysInfo.statusBarHeight || 0
 
-// px → rpx：1rpx = windowWidth / 750，1rpx 高度在不同屏幕宽度下视觉一致（项目 z-paging 惯例）
-function px2rpx(px: number) {
-  return Math.round(px * 750 / sysInfo.windowWidth)
-}
-
 const pagingRef = ref<any>(null)
 const list = ref<ComicListItem[]>([])
+// 高度直接用 px（windowHeight/实测 header 都是 px）：绕 rpx 中转在平板
+// （rpx 封顶 480 基准，见 utils/tablet.ts）上会算错换算基准，手机上两者等价
 const pagingStyle = reactive<{ height: string; backgroundColor: string }>({
   // 兜底值，onMounted 量完 header 后覆盖
-  height: `${px2rpx(sysInfo.windowHeight - statusBarHeight - 44)}rpx`,
+  height: `${sysInfo.windowHeight - statusBarHeight - 44}px`,
   backgroundColor: 'var(--zy-bg)',
 })
 
@@ -35,7 +32,7 @@ onMounted(() => {
     .select('.nav')
     .boundingClientRect((rect: any) => {
       if (rect) {
-        pagingStyle.height = `${px2rpx(sysInfo.windowHeight - rect.height)}rpx`
+        pagingStyle.height = `${sysInfo.windowHeight - rect.height}px`
       }
     })
     .exec()
@@ -148,8 +145,8 @@ function openComic(item: ComicListItem) {
 
 .comic-grid {
   display: grid;
-  /* minmax(0,1fr)：禁止 nowrap 文本 min-content 撑破轨道，保证三列严格等宽不溢出 */
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* auto-fill：列数随屏宽自适应（手机 3 列不变）；固定 min 200rpx 防止 nowrap 文本 min-content 撑破轨道 */
+  grid-template-columns: repeat(auto-fill, minmax(200rpx, 1fr));
   gap: 20rpx;
   padding: 16rpx 24rpx 24rpx;
 }

@@ -33,6 +33,8 @@
  * 显示条件绑定 useAudioPlayer 的播放状态。audio 与 music 互斥（起播互停），
  * 两颗球不会同时出现。
  */
+import { rpx2px } from '@/utils/tablet'
+
 const { currentShow, currentEpisode, isPlaying, stop } = useAudioPlayer()
 
 const currentRoute = shallowRef('')
@@ -48,7 +50,9 @@ const sys = uni.getSystemInfoSync()
 const screenW = sys.windowWidth || sys.screenWidth || 375
 const screenH = sys.windowHeight || sys.screenHeight || 812
 const statusBarH = sys.statusBarHeight || 0
-const ballPx = 88 * screenW / 750 // 88rpx → px
+// 球 88rpx 按封顶基准换算（平板上 CSS 渲染 88/750*480 ≈ 56px），
+// 拖动边界用全屏宽 —— 铺满形态下球漫游整个视口
+const ballPx = rpx2px(88)
 
 function pageBottomInset(): number {
   if (!TABBAR_ROUTES.includes(currentRoute.value)) return 0

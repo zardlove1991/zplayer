@@ -209,7 +209,7 @@ function playNext() {
 
     <!-- 加入歌单：半屏选择器 -->
     <view v-if="showPicker" class="picker-mask" @tap="showPicker = false">
-      <view class="picker-sheet" @tap.stop>
+      <view class="picker-sheet app-shell-dock" @tap.stop>
         <view class="picker-header">
           <text class="picker-title">加入歌单</text>
           <view class="picker-close" @tap="showPicker = false">
@@ -242,7 +242,7 @@ function playNext() {
 
     <!-- 新建歌单弹层 -->
     <view v-if="showCreate" class="picker-mask" @tap="showCreate = false">
-      <view class="create-sheet" @tap.stop>
+      <view class="create-sheet app-shell-dock" @tap.stop>
         <text class="create-title">新建歌单</text>
         <input
           v-model="newName"

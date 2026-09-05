@@ -418,7 +418,8 @@ onLoad((options) => {
 
 .mv-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  /* auto-fill：列数随屏宽自适应（手机 2 列不变） */
+  grid-template-columns: repeat(auto-fill, minmax(300rpx, 1fr));
   gap: 24rpx 16rpx;
 }
 </style>

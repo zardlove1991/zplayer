@@ -62,6 +62,7 @@
 import { useHistoryStore, usePlayerStore } from '@zplayer/shared/video'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string'
+import { rpx2px } from '@/utils/tablet'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
 
 const FULLSCREEN_ROUTES = ['pages-sub/player/index', 'pages-sub/live-player/index']
@@ -155,9 +156,10 @@ const hlsConfig = computed(() => {
 
 const playbackRate = computed(() => playerStore.defaultPlaybackRate)
 
-// ---- 位置：右下角，tabbar 页要避开 tabbar ----
+// ---- 位置：右下角，tabbar 页要避开 tabbar；铺满形态下 right 直接锚定视口右缘 ----
 const sys = uni.getSystemInfoSync()
 const safeBottom = sys.safeAreaInsets?.bottom || 0
+const rightOffset = rpx2px(16) // 16rpx 缩进，手机上 = CSS 16rpx 的渲染值
 
 function pageBottomInset(): number {
   const route = videoMiniStore.currentRoute
@@ -167,6 +169,7 @@ function pageBottomInset(): number {
 
 const rootStyle = computed(() => ({
   bottom: `${pageBottomInset()}px`,
+  right: `${rightOffset}px`,
 }))
 
 // ---- 播放器事件 ----
@@ -262,7 +265,7 @@ function onClose() {
 <style lang="scss" scoped>
 .video-mini-player {
   position: fixed;
-  right: 16rpx;
+  /* right 由 rootStyle 内联注入（限宽壳右边缘 + 16rpx 缩进，见 script） */
   width: 400rpx;
   height: 225rpx;
   border-radius: 12rpx;

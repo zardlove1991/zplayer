@@ -182,8 +182,23 @@ CSS 变量驱动。`App.vue` **没有 `<template>`**，只有 `<script setup>` +
 所有使用 z-paging 的页面均设置 `fixed: false`（内部滚动模式）。需要：
 
 1. 通过 `uni.createSelectorQuery()` 测量 header 元素高度。
-2. 将 px 转换为 rpx 以保证不同屏幕宽度下视觉一致。
-3. 通过 `:paging-style="{ height: 'NNNNrpx' }"` 传入计算后高度。
+2. 高度**直接用 px** 传：`:paging-style="{ height: 'NNNpx' }"`（`windowHeight` / 实测 header 都是 px，相减即精确值）。
+3. **不要把高度换算成 rpx 再传**——平板上 rpx 已封顶 480 基准（见「平板适配」），px→rpx→px 往返会算错基准（>960px 设备上偏差可达 25%）。手机上两种写法数值等价。
+
+### 平板适配（rpx 封顶 + 内容铺满 + 网格自适应）
+
+手机（≤480px 宽）行为与封顶前完全一致；平板上**控件不放大、内容区铺满全宽**，网格列数随宽度自动增加。
+
+- **rpx 封顶**：`pages.config.ts` globalStyle `rpxCalcMaxDeviceWidth` / `rpxCalcBaseDeviceWidth` = 480。设备宽 >480 一律按 480 基准渲染 rpx —— 按钮/字号/悬浮球保持手机尺寸，这是铺满后不失控的关键。
+- **网格禁止写死列数**：列表网格一律 `repeat(auto-fill, minmax(200rpx, 1fr))`（海报/封面 3 列起）或 `minmax(300rpx, 1fr)`（MV/宽卡 2 列起），手机上列数与写死时代完全一致；**禁止 `repeat(3, 1fr)`**——平板上会变巨型海报。
+- **两处数值必须一致**（改封顶宽度时同步）：`pages.config.ts` globalStyle、`apps/mobile/src/utils/tablet.ts::SHELL_MAX_DEVICE_WIDTH`、`App.vue :root --app-shell-max`。
+- **JS 侧 rpx 换算一律走 `@/utils/tablet`**（`rpx2px` / `getShellWidth` / `getShellLeft`），**禁止 `xx * windowWidth / 750` 手算**——平板上 windowWidth 是全屏宽而 CSS rpx 按 480 基准渲染，直算必然与视觉不一致（MiniPlayer/AudioMiniPlayer 球径、VideoMiniPlayerHost 缩进都因此用 rpx2px）。
+- **限宽例外**（不适 合拉宽的沉浸页/弹层，保持 480 居中）：
+  - 小说阅读器：根容器 + 顶/底栏加 `app-shell-fixed` 类（书页式居中），分页宽度用 `getShellWidth()`、点击分区偏移用 `getShellLeft()`；
+  - 全屏遮罩内的底部弹层加 `app-shell-dock` 类；`wd-popup--bottom/--top` 由 App.vue 全局规则限宽。
+- **详情页等 fixed 工具条不要加 `app-shell-fixed`**——铺满形态下顶栏/底栏/批量栏应该通栏。
+- **wd-tabs sticky 踩坑记录**：`.wd-tabs__nav--sticky` 源码硬编码 `width: 100vw`。铺满形态下 100vw 恰好正确；但若将来重新引入居中限宽壳，它在收缩包裹传感器里会把整个 tabs 撑到视口宽，且不能用 100% 救（absolute 收缩包裹下解析成内容宽，8 个 tab max-content ≈ 2570px）。
+- 验证方式：H5 起服务后用浏览器 375×812（手机回归：列数/控件逐像素不变）+ 820×1180 竖屏 + 1180×820 横屏，扫描文档 scrollWidth 不超视口、`.film-grid` 第一行列数（375→3 列 / 820→5 列 / 1180→8 列）。APP 真机平板待验证。
 
 ### 自动导入
 

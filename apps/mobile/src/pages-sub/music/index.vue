@@ -504,18 +504,18 @@ onMounted(() => { loadTab('recommend') })
   padding: 0 32rpx;
 }
 
-/* 歌手：3 列网格 */
+/* 歌手网格：auto-fill 列数随屏宽自适应（手机 3 列不变） */
 .artist-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(200rpx, 1fr));
   gap: 24rpx 16rpx;
   padding: 0 32rpx;
 }
 
-/* MV 网格：2 列宽卡片 */
+/* MV 网格：auto-fill 列数随屏宽自适应（手机 2 列不变） */
 .mv-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(300rpx, 1fr));
   gap: 24rpx 16rpx;
   padding: 0 32rpx;
 }

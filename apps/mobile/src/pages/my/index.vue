@@ -39,7 +39,7 @@
       </view>
       <view v-if="isMusicEnabled" class="setting-row" @tap="goToMusic">
         <view class="setting-label-with-icon">
-          <wd-icon name="sound" size="20px" color="var(--zy-accent)" />
+          <text class="music-note-glyph">♪</text>
           <text class="setting-label">音乐</text>
         </view>
         <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
@@ -546,6 +546,13 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 16rpx;
+
+  .music-note-glyph {
+    /* wot 图标库没有音符，音乐入口用系统 ♪ 字形（对齐其他入口 wd-icon 20px 的观感） */
+    font-size: 20px;
+    line-height: 1;
+    color: var(--zy-accent);
+  }
 }
 
 .setting-val-dim {

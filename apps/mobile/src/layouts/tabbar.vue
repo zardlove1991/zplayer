@@ -57,7 +57,10 @@ export default {
 
 <template>
   <wd-config-provider :theme="theme" :theme-vars="themeVars">
-    <slot />
+    <!-- 平板铺满形态：内容区全宽（网格 auto-fill 自适应列数，见 utils/tablet.ts） -->
+    <view class="app-shell">
+      <slot />
+    </view>
     <MiniPlayer v-if="isMusicEnabled" />
     <AudioMiniPlayer v-if="isAudioEnabled" />
     <VideoMiniPlayerHost />
@@ -75,3 +78,9 @@ export default {
     </wd-tabbar>
   </wd-config-provider>
 </template>
+
+<style lang="scss" scoped>
+.app-shell {
+  width: 100%;
+}
+</style>

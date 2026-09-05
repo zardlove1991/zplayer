@@ -7,7 +7,9 @@
     "enablePullDownRefresh": false,
     "onReachBottomDistance": 50,
     "animationType": "pop-in",
-    "animationDuration": 300
+    "animationDuration": 300,
+    "rpxCalcMaxDeviceWidth": 480,
+    "rpxCalcBaseDeviceWidth": 480
   },
   "easycom": {
     "custom": {

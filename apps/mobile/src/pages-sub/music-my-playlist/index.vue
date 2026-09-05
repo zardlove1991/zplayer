@@ -194,7 +194,7 @@ onLoad((options) => {
 
     <!-- 重命名弹层 -->
     <view v-if="showRename" class="sheet-mask" @tap="showRename = false">
-      <view class="sheet" @tap.stop>
+      <view class="sheet app-shell-dock" @tap.stop>
         <text class="sheet-title">重命名歌单</text>
         <input
           v-model="renameName"

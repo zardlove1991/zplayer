@@ -388,7 +388,7 @@ function onMoreSleep() {
 
    <!-- 更多面板：看MV / 换源 / 倍速 / 定时 -->
    <view v-if="showMore" class="sheet-mask" @tap="showMore = false">
-     <view class="more-sheet" @tap.stop>
+     <view class="more-sheet app-shell-dock" @tap.stop>
        <view v-if="hasMv" class="more-item tap" @tap="onMoreMv">
          <wd-icon name="video" size="20px" color="var(--zy-text-secondary)" />
          <text class="more-item-label">看MV</text>
@@ -431,7 +431,7 @@ function onMoreSleep() {
 
    <!-- 播放队列抽屉 -->
    <view v-if="showQueue" class="sheet-mask" @tap="showQueue = false">
-      <view class="queue-sheet" @tap.stop>
+      <view class="queue-sheet app-shell-dock" @tap.stop>
         <view class="queue-header">
           <text class="queue-title">播放队列 · {{ musicStore.playlist.length }} 首</text>
           <text v-if="musicStore.playlist.length" class="queue-clear" @tap="clearQueueAll">清空</text>

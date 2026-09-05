@@ -534,4 +534,40 @@ page {
   background-color: var(--zy-bg);
   color: var(--zy-text);
 }
+
+/* ─── 平板/宽屏适配 ───
+   rpx 计算已在 pages.config.ts globalStyle 封顶（SHELL_MAX_DEVICE_WIDTH=480，
+   与 src/utils/tablet.ts 一致）：控件（按钮/字号/悬浮球）不随屏幕放大；
+   内容区放开铺满全宽，列表网格用 auto-fill 自适应列数（见 tablet.ts 顶部说明）。
+   仅阅读器等不适合拉宽的沉浸页保持 480 居中限宽。 */
+:root {
+  --app-shell-max: 480px;
+}
+
+/* 限宽元素（小说阅读器全屏容器及其顶/底栏）：居中 480px，像一页书 */
+.app-shell-fixed {
+  left: 0 !important;
+  right: 0 !important;
+  max-width: var(--app-shell-max) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  box-sizing: border-box !important;
+}
+
+/* 全屏遮罩内的底部弹层限宽居中（遮罩本身保持全屏变暗）——
+   铺满形态下 1180px 全宽弹层太宽，保持手机宽度观感 */
+.app-shell-dock {
+  width: 100%;
+  max-width: var(--app-shell-max);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* wot 弹层：底部/顶部弹层限宽居中（wd-popup 自带 left/right:0） */
+.wd-popup--bottom,
+.wd-popup--top {
+  max-width: var(--app-shell-max);
+  margin-left: auto;
+  margin-right: auto;
+}
 </style>
