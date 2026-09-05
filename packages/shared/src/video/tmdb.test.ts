@@ -1,6 +1,6 @@
 // packages/shared/src/video/tmdb.test.ts
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanTmdbKeyword, isTmdbApiKey, matchTmdbCast, tmdbKeywordCandidates, tmdbMediaTypeOf, tmdbNormName, tmdbGetPersonCredits, tmdbSearch, type TmdbCastMember } from './tmdb'
+import { cleanTmdbKeyword, isTmdbApiKey, matchTmdbCast, tmdbKeywordCandidates, tmdbMediaTypeOf, tmdbNormName, tmdbClearSessionCaches, tmdbGetPersonCredits, tmdbSearch, type TmdbCastMember } from './tmdb'
 
 function castMember(partial: Partial<TmdbCastMember> & { id: number; name: string }): TmdbCastMember {
   return {
@@ -159,6 +159,7 @@ describe('tmdbKeywordCandidates', () => {
 
 describe('tmdbSearch 多轮搜索', () => {
   beforeEach(() => {
+    tmdbClearSessionCaches()
     mocks.http.mockReset()
     mocks.proxyUrl.mockImplementation((u: string) => u)
   })
@@ -227,6 +228,7 @@ describe('tmdbSearch 多轮搜索', () => {
 
 describe('tmdbGetPersonCredits', () => {
   beforeEach(() => {
+    tmdbClearSessionCaches()
     mocks.http.mockReset()
     mocks.proxyUrl.mockImplementation((u: string) => u)
   })

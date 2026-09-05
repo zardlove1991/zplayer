@@ -24,6 +24,70 @@ const TMDB_REQUEST_TIMEOUT = 10000
 /** 候选优先级加分：clean 中文名 40 / 英文原名 25 / 主标题片段 15，保证精确匹配优先于低优先级候选。 */
 const CANDIDATE_PRIO_BONUS = [40, 25, 15]
 
+// ---- 会话级缓存 + 快速重试（「演员数据时好时坏」的客户端缓解，2026-09-05）----
+// TMDB 走本地代理出网（desktop zplayer:fetch / H5 /__proxy__/），链路延迟方差大、公网出口可能撞 429，
+// APP 直连更是时通时断；此前每次进详情页都重放「搜索(最多4请求)→credits→人物简介」整条链路，
+// 任何一环抖动就整页失败且同片重进必重放。缓存只存成功结果（含「确认无结果」），Map 超限整体清空
+// （与 mobile douban-avatar 同款防膨胀策略）；对外返回克隆，防调用方变异（Object.assign 补 bio /
+// loadWorks 置空 works）污染缓存。
+
+/** 首次尝试在 <4s 内失败（被 RST / 连接拒绝 / 429）才重试；挂满超时说明链路已死，重试只会翻倍耗时 */
+const TMDB_RETRY_FAST_FAIL_MS = 4000
+const TMDB_RETRY_DELAY_MS = 600
+/** 各缓存条目上限（条），超出整体清空 */
+const TMDB_CACHE_MAX = 200
+
+function tmdbCachePut<T>(m: Map<string, T>, key: string, val: T): void {
+  if (m.size >= TMDB_CACHE_MAX)
+    m.clear()
+  m.set(key, val)
+}
+
+/** 清空全部会话缓存。测试隔离用（模块级 Map 会跨用例存活，mock 计数会被缓存吃掉）。 */
+export function tmdbClearSessionCaches(): void {
+  tmdbSearchCache.clear()
+  tmdbCreditsCache.clear()
+  tmdbPersonCache.clear()
+  tmdbPersonCreditsCache.clear()
+}
+
+const tmdbSearchCache = new Map<string, TmdbSearchResult | null>()
+const tmdbCreditsCache = new Map<string, TmdbCastMember[]>()
+const tmdbPersonCache = new Map<string, Pick<TmdbCastMember, 'bio' | 'birthday' | 'placeOfBirth'>>()
+const tmdbPersonCreditsCache = new Map<string, TmdbCreditItem[]>()
+
+/**
+ * TMDB 统一请求入口：状态码校验（此前非 2xx 的错误 JSON body 会被当空结果静默吞掉，
+ * 429 限流表现为「明明有片却搜不到」）+ 快速失败重试一次。
+ */
+async function tmdbHttp<T>(url: string, params: Record<string, string>, timeout: number): Promise<T> {
+  const started = Date.now()
+  let lastError: unknown = new Error('TMDB request not attempted')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0)
+      await new Promise((r) => {
+        setTimeout(r, TMDB_RETRY_DELAY_MS)
+      })
+    try {
+      const res = await http<T>({ url: proxyUrl(url), method: 'GET', params, timeout })
+      if (res.statusCode >= 200 && res.statusCode < 300)
+        return res.data
+      lastError = new Error(`TMDB HTTP ${res.statusCode}`)
+      // 4xx 重试无意义（key 错/参数错），只有限流和上游故障值得再试
+      if (res.statusCode !== 429 && res.statusCode < 500)
+        throw lastError
+    }
+    catch (e) {
+      if (e === lastError)
+        throw e // 上面主动抛的不可重试 4xx
+      lastError = e
+    }
+    if (Date.now() - started >= TMDB_RETRY_FAST_FAIL_MS)
+      break
+  }
+  throw lastError
+}
+
 /** TMDB v3 API Key 为 32 位十六进制（不区分大小写）。用于拦截误粘贴的非法内容。 */
 export function isTmdbApiKey(key: string): boolean {
   return /^[0-9a-f]{32}$/i.test((key || '').trim())
@@ -282,19 +346,14 @@ async function tmdbSearchOnce(
   query: string,
   language: string,
 ): Promise<Array<TmdbRawResult & { media_type: 'movie' | 'tv' }>> {
-  const res = await http<TmdbRawSearch>({
-    url: proxyUrl(`${API_BASE}/search/multi`),
-    method: 'GET',
-    params: {
-      api_key: apiKey,
-      language,
-      query,
-      include_adult: 'false',
-      page: 1,
-    },
-    timeout: TMDB_REQUEST_TIMEOUT,
-  })
-  return (res.data?.results || []).filter(
+  const data = await tmdbHttp<TmdbRawSearch>(`${API_BASE}/search/multi`, {
+    api_key: apiKey,
+    language,
+    query,
+    include_adult: 'false',
+    page: '1',
+  }, TMDB_REQUEST_TIMEOUT)
+  return (data?.results || []).filter(
     (r): r is TmdbRawResult & { media_type: 'movie' | 'tv' } =>
       r.media_type === 'movie' || r.media_type === 'tv',
   )
@@ -347,6 +406,12 @@ export async function tmdbSearch(
 
   const y = (year || '').trim()
   const want = tmdbMediaTypeOf(type)
+
+  // 会话级缓存：同片重进不再重放多轮搜索；「确认无结果」也缓存，避免每次进详情都白烧 4 个请求
+  const cacheKey = `${keyword}|${y}|${want || ''}|${originName || ''}`
+  if (tmdbSearchCache.has(cacheKey))
+    return tmdbSearchCache.get(cacheKey)!
+
   const pool = new Map<string, TmdbPoolItem>()
   let firstError: unknown = null
   let requests = 0
@@ -382,32 +447,40 @@ export async function tmdbSearch(
         if (q && tmdbNormName(r.title || r.name || '') === q)
           exact = true
       }
-      if (exact)
-        return pickBest(pool)
+      if (exact) {
+        const hit = pickBest(pool)
+        tmdbCachePut(tmdbSearchCache, cacheKey, hit)
+        return hit
+      }
     }
   }
 
   if (!pool.size) {
     if (firstError)
       throw firstError
+    tmdbCachePut(tmdbSearchCache, cacheKey, null)
     return null
   }
-  return pickBest(pool)
+  const best = pickBest(pool)
+  tmdbCachePut(tmdbSearchCache, cacheKey, best)
+  return best
 }
 
-/** 拉取演职员 cast（按 order 排序，附 w185 头像）。 */
+/** 拉取演职员 cast（按 order 排序，附 w185 头像）。成功结果会话级缓存，返回克隆防污染。 */
 export async function tmdbGetCredits(
   apiKey: string,
   mediaType: 'movie' | 'tv',
   id: number,
 ): Promise<TmdbCastMember[]> {
-  const res = await http<TmdbRawCredits>({
-    url: proxyUrl(`${API_BASE}/${mediaType}/${id}/credits`),
-    method: 'GET',
-    params: { api_key: apiKey, language: LANG },
-    timeout: TMDB_REQUEST_TIMEOUT,
-  })
-  return (res.data?.cast || [])
+  const cacheKey = `${mediaType}:${id}`
+  const cached = tmdbCreditsCache.get(cacheKey)
+  if (cached)
+    return cached.map(c => ({ ...c }))
+  const data = await tmdbHttp<TmdbRawCredits>(`${API_BASE}/${mediaType}/${id}/credits`, {
+    api_key: apiKey,
+    language: LANG,
+  }, TMDB_REQUEST_TIMEOUT)
+  const cast = (data?.cast || [])
     .map((c, i) => ({
       id: c.id ?? 0,
       name: c.name || '',
@@ -417,24 +490,29 @@ export async function tmdbGetCredits(
       order: c.order ?? i,
     }))
     .filter(c => c.id && c.name)
+  tmdbCachePut(tmdbCreditsCache, cacheKey, cast)
+  return cast.map(c => ({ ...c }))
 }
 
-/** 拉取人物简介/生日/出生地。 */
+/** 拉取人物简介/生日/出生地。成功结果会话级缓存。 */
 export async function tmdbGetPerson(
   apiKey: string,
   personId: number,
 ): Promise<Pick<TmdbCastMember, 'bio' | 'birthday' | 'placeOfBirth'>> {
-  const res = await http<TmdbRawPerson>({
-    url: proxyUrl(`${API_BASE}/person/${personId}`),
-    method: 'GET',
-    params: { api_key: apiKey, language: LANG },
-    timeout: TMDB_REQUEST_TIMEOUT,
-  })
-  return {
-    bio: res.data?.biography || '',
-    birthday: res.data?.birthday || '',
-    placeOfBirth: res.data?.place_of_birth || '',
+  const cached = tmdbPersonCache.get(String(personId))
+  if (cached)
+    return { ...cached }
+  const data = await tmdbHttp<TmdbRawPerson>(`${API_BASE}/person/${personId}`, {
+    api_key: apiKey,
+    language: LANG,
+  }, TMDB_REQUEST_TIMEOUT)
+  const person = {
+    bio: data?.biography || '',
+    birthday: data?.birthday || '',
+    placeOfBirth: data?.place_of_birth || '',
   }
+  tmdbCachePut(tmdbPersonCache, String(personId), person)
+  return { ...person }
 }
 /** 拉取演员的影视作品（combined_credits，cast + crew 合并，按热度排序去重）。 */
 export async function tmdbGetPersonCredits(
@@ -442,15 +520,17 @@ export async function tmdbGetPersonCredits(
   personId: number,
   limit = 12,
 ): Promise<TmdbCreditItem[]> {
-  const res = await http<TmdbRawPersonCredits>({
-    url: proxyUrl(`${API_BASE}/person/${personId}/combined_credits`),
-    method: 'GET',
-    params: { api_key: apiKey, language: LANG },
-    timeout: TMDB_REQUEST_TIMEOUT,
-  })
+  const cacheKey = `${personId}:${limit}`
+  const cached = tmdbPersonCreditsCache.get(cacheKey)
+  if (cached)
+    return cached.map(c => ({ ...c }))
+  const data = await tmdbHttp<TmdbRawPersonCredits>(`${API_BASE}/person/${personId}/combined_credits`, {
+    api_key: apiKey,
+    language: LANG,
+  }, TMDB_REQUEST_TIMEOUT)
   const seen = new Set<string>()
   const out: TmdbCreditItem[] = []
-  const list = [...(res.data?.cast || []), ...(res.data?.crew || [])]
+  const list = [...(data?.cast || []), ...(data?.crew || [])]
     .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
   for (const c of list) {
     if (c.media_type !== 'movie' && c.media_type !== 'tv')
@@ -473,5 +553,6 @@ export async function tmdbGetPersonCredits(
     if (out.length >= limit)
       break
   }
-  return out
+  tmdbCachePut(tmdbPersonCreditsCache, cacheKey, out)
+  return out.map(c => ({ ...c }))
 }

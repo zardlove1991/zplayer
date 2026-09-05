@@ -290,15 +290,32 @@ function tmdbProxyCandidates() {
 }
 let _tmdbProxy = null // { host, port, at }
 let _tmdbProxyProbe = null
+// 全扫描未命中的时间戳：30s 内不再空扫。此前探测失败不缓存，代理没开时每个 TMDB 请求
+// 都要先扫 7 个端口（最坏 ~10s），再直连被墙挂起到超时——把整条 enrich 链拖死。
+let _tmdbProxyMissAt = 0
+const TMDB_PROXY_TTL_MS = 60000
+const TMDB_PROXY_MISS_TTL_MS = 30000
 
 function tmdbProxyProbe() {
-  if (_tmdbProxy && Date.now() - _tmdbProxy.at < 60000)
+  if (_tmdbProxy && Date.now() - _tmdbProxy.at < TMDB_PROXY_TTL_MS)
     return _tmdbProxy
+  if (_tmdbProxyMissAt && Date.now() - _tmdbProxyMissAt < TMDB_PROXY_MISS_TTL_MS)
+    return null
   if (_tmdbProxyProbe)
     return _tmdbProxyProbe
   _tmdbProxyProbe = (async () => {
     const { connect } = await import('node:net')
-    for (const cand of tmdbProxyCandidates()) {
+    // 复探时先清掉可能已失效的旧结果：此前复探失败仍返回旧代理，代理一旦关掉就永远用死端口
+    const prev = _tmdbProxy
+    _tmdbProxy = null
+    const candidates = tmdbProxyCandidates()
+    // TTL 到期复探时把上次命中的候选提到最前，正常情况下第一次 CONNECT 就续期成功
+    if (prev) {
+      const idx = candidates.findIndex(c => c.host === prev.host && c.port === prev.port)
+      if (idx > 0)
+        candidates.unshift(...candidates.splice(idx, 1))
+    }
+    for (const cand of candidates) {
       const ok = await new Promise((resolve) => {
         const sock = connect({ host: cand.host, port: cand.port, timeout: 1500 })
         let settled = false
@@ -318,6 +335,8 @@ function tmdbProxyProbe() {
         break
       }
     }
+    if (!_tmdbProxy)
+      _tmdbProxyMissAt = Date.now()
     return _tmdbProxy
   })().finally(() => { _tmdbProxyProbe = null })
   return _tmdbProxyProbe
@@ -338,11 +357,13 @@ function isProxyOptionalHost(hostname) {
 }
 
 const { ProxyAgent: UndiciProxyAgent } = _rq('undici')
-let _tmdbProxyAgent = null
+// 缓存 agent 复用连接池，但 key 必须跟随 host:port——探测切换到别的代理端口后旧 agent 还连着死端口
+let _tmdbProxyAgent = null // { key, agent }
 function getTmdbProxyAgent(host, port) {
-  if (!_tmdbProxyAgent)
-    _tmdbProxyAgent = new UndiciProxyAgent(`http://${host}:${port}`)
-  return _tmdbProxyAgent
+  const key = `${host}:${port}`
+  if (!_tmdbProxyAgent || _tmdbProxyAgent.key !== key)
+    _tmdbProxyAgent = { key, agent: new UndiciProxyAgent(`http://${host}:${port}`) }
+  return _tmdbProxyAgent.agent
 }
 
 /** 渲染层演员照片（<img>）走 Chromium，用 session PAC 仅对 themoviedb.org 走代理，其余保持直连。 */

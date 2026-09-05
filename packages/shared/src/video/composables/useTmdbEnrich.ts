@@ -17,8 +17,12 @@ import {
 import { splitCreditNames } from '../adapters/types'
 import { useSettingStore } from '../stores/setting'
 
-/** Overall enrichment safety net (ms): TMDB is non-critical, fail fast so the detail page never spins forever. */
-const TMDB_ENRICH_TIMEOUT = 30_000
+/**
+ * Overall enrichment safety net (ms): TMDB is non-critical, fail fast so the detail page never spins forever.
+ * 45s 而非 30s：链路最坏要串 4 次搜索 + credits + 简介补全，且 tmdbHttp 对快速失败有一次重试
+ * （2026-09-05：代理出网延迟方差大，30s 预算在慢链路下频繁误杀本可成功的整链）。
+ */
+const TMDB_ENRICH_TIMEOUT = 45_000
 /** Per-works request safety net (ms): actor works popup should never hang either. */
 const TMDB_WORKS_TIMEOUT = 15_000
 
