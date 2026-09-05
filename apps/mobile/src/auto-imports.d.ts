@@ -136,6 +136,7 @@ declare global {
   const onWatcherCleanup: typeof import('vue')['onWatcherCleanup']
   const parseAggregatePlugin: typeof import('./utils/aggregate-plugin')['parseAggregatePlugin']
   const pausableWatch: typeof import('@vueuse/core')['pausableWatch']
+  const preloadDoubanAvatars: typeof import('./utils/douban-avatar')['preloadDoubanAvatars']
   const provide: typeof import('vue')['provide']
   const provideLocal: typeof import('@vueuse/core')['provideLocal']
   const proxyResourceUrl: typeof import('./api/http')['proxyResourceUrl']
@@ -172,6 +173,7 @@ declare global {
   const shallowReactive: typeof import('vue')['shallowReactive']
   const shallowReadonly: typeof import('vue')['shallowReadonly']
   const shallowRef: typeof import('vue')['shallowRef']
+  const stopAudioPlayback: typeof import('./composables/useAudioPlayer')['stopAudioPlayback']
   const storeToRefs: typeof import('pinia')['storeToRefs']
   const streamRequest: typeof import('./api/http')['streamRequest']
   const syncRef: typeof import('@vueuse/core')['syncRef']
@@ -212,6 +214,7 @@ declare global {
   const useAsyncQueue: typeof import('@vueuse/core')['useAsyncQueue']
   const useAsyncState: typeof import('@vueuse/core')['useAsyncState']
   const useAttrs: typeof import('vue')['useAttrs']
+  const useAudioPlayer: typeof import('./composables/useAudioPlayer')['useAudioPlayer']
   const useBase64: typeof import('@vueuse/core')['useBase64']
   const useBattery: typeof import('@vueuse/core')['useBattery']
   const useBluetooth: typeof import('@vueuse/core')['useBluetooth']
@@ -539,6 +542,7 @@ declare module 'vue' {
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly parseAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['parseAggregatePlugin']>
     readonly pausableWatch: UnwrapRef<typeof import('@vueuse/core')['pausableWatch']>
+    readonly preloadDoubanAvatars: UnwrapRef<typeof import('./utils/douban-avatar')['preloadDoubanAvatars']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly provideLocal: UnwrapRef<typeof import('@vueuse/core')['provideLocal']>
     readonly proxyResourceUrl: UnwrapRef<typeof import('./api/http')['proxyResourceUrl']>
@@ -575,6 +579,7 @@ declare module 'vue' {
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
+    readonly stopAudioPlayback: UnwrapRef<typeof import('./composables/useAudioPlayer')['stopAudioPlayback']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly streamRequest: UnwrapRef<typeof import('./api/http')['streamRequest']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
@@ -615,6 +620,7 @@ declare module 'vue' {
     readonly useAsyncQueue: UnwrapRef<typeof import('@vueuse/core')['useAsyncQueue']>
     readonly useAsyncState: UnwrapRef<typeof import('@vueuse/core')['useAsyncState']>
     readonly useAttrs: UnwrapRef<typeof import('vue')['useAttrs']>
+    readonly useAudioPlayer: UnwrapRef<typeof import('./composables/useAudioPlayer')['useAudioPlayer']>
     readonly useBase64: UnwrapRef<typeof import('@vueuse/core')['useBase64']>
     readonly useBattery: UnwrapRef<typeof import('@vueuse/core')['useBattery']>
     readonly useBluetooth: UnwrapRef<typeof import('@vueuse/core')['useBluetooth']>

@@ -44,6 +44,16 @@
         </view>
         <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
       </view>
+      <view v-if="isAudioEnabled" class="setting-row" @tap="goToAudio">
+        <view class="setting-label-with-icon">
+          <wd-icon name="books" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">节目库</text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">{{ audioSubCount ? `订阅 ${audioSubCount} 档` : '听书 · 播客' }}</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
     </view>
 
     <view class="section">
@@ -263,6 +273,7 @@ import type { ThemeColorOption } from '@zplayer/shared/video';
 import type { ThemeModeOption } from '@zplayer/shared/video';
 import { useNovelBookshelfStore } from '@zplayer/shared/novel';
 import { useComicBookshelfStore } from '@zplayer/shared/comic';
+import { useAudioSubscriptionStore } from '@zplayer/shared/audio';
 import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
 import { importConfigFromQR } from '@/utils/config-import';
 
@@ -275,6 +286,9 @@ const comicBookCount = computed(() => comicBookshelfStore.bookCount);
 const isMusicEnabled = !!(__MUSIC__);
 const isNovelEnabled = !!(__NOVEL__);
 const isComicEnabled = !!(__COMIC__);
+const isAudioEnabled = !!(__AUDIO__);
+const audioSubStore = useAudioSubscriptionStore();
+const audioSubCount = computed(() => audioSubStore.subscribedCount);
 const { statusBarHeight } = useStatusBar();
 const {
   currentThemeColor,
@@ -306,6 +320,9 @@ function goToComic() {
 }
 function goToMusic() {
   if (isMusicEnabled) uni.navigateTo({ url: '/pages-sub/music/index' });
+}
+function goToAudio() {
+  if (isAudioEnabled) uni.navigateTo({ url: '/pages-sub/audio/index' });
 }
 
 // 配置二维码导入：APP 原生扫码；H5 打开粘贴弹层兜底。

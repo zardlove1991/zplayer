@@ -30,7 +30,7 @@
  *          接 / 拿 bannerList 加到 home feed（本期不做）。
  */
 
-import { AudioAdapterBase } from './base'
+import { AudioAdapterBase, toQueryString } from './base'
 import type {
   AudioEpisode,
   AudioShow,
@@ -229,9 +229,10 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
   */
   private async fetchNuxData(path: string): Promise<any> {
     const url = `${LRTS_HOST}${path}`
-    const html = await this.fetchText(url, lrtsHeaders())
+    const html = await this.fetchText(url, lrtsHeaders(), { browserUa: true })
     const m = html.match(/__NUXT__\s*=\s*(.*?)<\/script>/s)
-    if (!m) throw new Error(`LRTS: ${path} 缺少 __NUXT__ payload`)
+    // 诊断：非 2xx 已在 fetchText 抛 HTTP xxx；2xx 但缺 payload 多半是 WAF 挑战页/改版，带片段定位
+    if (!m) throw new Error(`LRTS: ${path} 缺少 __NUXT__ payload（响应前 120 字：${html.slice(0, 120)}）`)
     try {
       return new Function(`var __r = ${m[1]}; return __r;`)()
     }
@@ -251,7 +252,7 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
   }
 
   /**
-   * 拉单集列表。LRTS 走 `/ajax/getBookMenu` 分页接口。
+   * 拉单集列表。主路径走 `/ajax/getBookMenu` 分页接口。
    *
    * 接口返回（2026-08-27 抓包实测）：
    * { status: 0, data: null, bookId, sections(=总集数), userType, list: [...] }
@@ -262,6 +263,14 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
    *
    * 入参：pageNum 从 1 开始；pageSize 默认 50。
    * 出参：{ episodes, total, hasMore }
+   *
+   * ⚠️ UA 校验与 APP 端通道（2026-09-05 curl 实测）：LRTS 全站（SSR + /ajax/*）强校验
+   * 浏览器 User-Agent——非浏览器 UA 时 AJAX 返回 status 483「请求验证失败」、SSR 直接
+   * 404。H5 端浏览器自带浏览器 UA + /__proxy/ 透传所以不受影响；APP 端 uni.request
+   * 自定义 User-Agent header 存在不生效的已知限制（DCloud 问答 #68308），因此本 adapter
+   * 全部请求走 fetchText 的 browserUa 通道（APP 端 = plus.net.XMLHttpRequest 显式设 UA）。
+   * SSR menuList fallback 只防「WAF/CDN 对 /ajax/ 路径单独拦截」的场景——UA 整体不生效
+   * 时 SSR 同样 404，两路都失败会抛 AJAX 的错（带响应片段，定位价值更高）。
    */
   async fetchEpisodes(id: string, pageNum = 1, pageSize = 50): Promise<{
     episodes: AudioEpisode[]
@@ -270,20 +279,45 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
   }> {
     const bookId = bookIdFromId(id)
     const showId = makeAudioId('lrts', bookId)
-    const params = new URLSearchParams({
-      bookId: String(bookId),
-      pageNum: String(pageNum),
-      pageSize: String(pageSize),
-      sortType: '0',
-    })
-    const url = `${LRTS_HOST}/ajax/getBookMenu?${params.toString()}`
-    const json = await this.fetchText(url, lrtsHeaders())
+    let ajaxError: unknown
+    try {
+      return await this.fetchEpisodesByAjax(bookId, showId, pageNum, pageSize)
+    }
+    catch (e) {
+      // 诊断：SSR 降级触发 = AJAX 主路径失败（483 UA 校验 / WAF / 网络层）。
+      // 降级成功功能不受影响，但每次都拉全量 HTML（慢），真机日志里必须可见。
+      ajaxError = e
+      console.warn('[lrts] getBookMenu AJAX 失败，降级 SSR menuList：', e instanceof Error ? e.message : e)
+    }
+    try {
+      return await this.fetchEpisodesBySsr(bookId, showId, pageNum, pageSize)
+    }
+    catch (e) {
+      console.warn('[lrts] SSR 降级也失败（bookId=%s）：', bookId, e instanceof Error ? e.message : e)
+      // 双路径都失败时抛 AJAX 的错——它带响应片段，定位价值更高
+      throw ajaxError
+    }
+  }
+
+  private async fetchEpisodesByAjax(bookId: number, showId: string, pageNum: number, pageSize: number): Promise<{
+    episodes: AudioEpisode[]
+    total: number
+    hasMore: boolean
+  }> {
+    const url = `${LRTS_HOST}/ajax/getBookMenu?${toQueryString({
+      bookId,
+      pageNum,
+      pageSize,
+      sortType: 0,
+    })}`
+    const json = await this.fetchText(url, lrtsHeaders(), { browserUa: true })
     let data: any
     try {
       data = JSON.parse(json)
     }
-    catch (e: any) {
-      throw new Error(`LRTS getBookMenu JSON 解析失败：${e?.message || '未知'}`)
+    catch {
+      // 2xx 但非 JSON：多半是 WAF 挑战页 / CDN 错误页，带片段定位（「拉取单集失败」主路径）
+      throw new Error(`LRTS getBookMenu 响应非 JSON（前 120 字：${json.slice(0, 120)}）`)
     }
     if (data?.status && data.status !== 0) {
       throw new Error(`LRTS getBookMenu 失败：${data.msg || `status=${data.status}`}`)
@@ -299,6 +333,28 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
     }
     const hasMore = pageNum * pageSize < total
     return { episodes, total, hasMore }
+  }
+
+  /** SSR 降级路径：/book/<id> 的 __NUXT__ payload 带全量 menuList，按页切片模拟分页。 */
+  private async fetchEpisodesBySsr(bookId: number, showId: string, pageNum: number, pageSize: number): Promise<{
+    episodes: AudioEpisode[]
+    total: number
+    hasMore: boolean
+  }> {
+    const data = await this.fetchNuxData(`/book/${bookId}`)
+    const menuList = data?.data?.[0]?.menuList
+    if (!Array.isArray(menuList) || !menuList.length) {
+      throw new Error(`LRTS SSR /book/${bookId} 缺少 menuList`)
+    }
+    const total = menuList.length
+    const start = (pageNum - 1) * pageSize
+    const slice = menuList.slice(start, start + pageSize)
+    const episodes: AudioEpisode[] = []
+    for (const item of slice) {
+      const ep = menuItemToEpisode(item, showId)
+      if (ep) episodes.push(ep)
+    }
+    return { episodes, total, hasMore: start + slice.length < total }
   }
 
   // ─── ILrtsAdapter（LRTS 专用） ──────────
@@ -348,13 +404,13 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
    */
   async fetchCategories(): Promise<LrtsCategory[]> {
     const url = `${LRTS_HOST}/ajax/getCategory`
-    const json = await this.fetchText(url, lrtsHeaders())
+    const json = await this.fetchText(url, lrtsHeaders(), { browserUa: true })
     let data: any
     try {
       data = JSON.parse(json)
     }
-    catch (e: any) {
-      throw new Error(`LRTS getCategory JSON 解析失败：${e?.message || '未知'}`)
+    catch {
+      throw new Error(`LRTS getCategory 响应非 JSON（前 120 字：${json.slice(0, 120)}）`)
     }
     if (data?.status && data.status !== 0) {
       throw new Error(`LRTS getCategory 失败：${data.msg || `status=${data.status}`}`)
@@ -430,27 +486,26 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
     total: number
     hasMore: boolean
   }> {
-    const params = new URLSearchParams({
-      entityId: String(categoryId),
-      entityType: '1', // 分类
-      pageNum: String(pageNum),
-      pageSize: String(pageSize),
-      dsize: String(pageSize),
-      showFilters: '1',
-    })
-    const url = `${LRTS_HOST}/ajax/getResourceList?${params.toString()}`
+    const url = `${LRTS_HOST}/ajax/getResourceList?${toQueryString({
+      entityId: categoryId,
+      entityType: 1, // 分类
+      pageNum,
+      pageSize,
+      dsize: pageSize,
+      showFilters: 1,
+    })}`
     // 必须加 X-Requested-With，否则接口返回空数据
     const json = await this.fetchText(url, {
       'User-Agent': LRTS_USER_AGENT,
       'X-Requested-With': 'XMLHttpRequest',
       'Referer': `${LRTS_HOST}/category`,
-    })
+    }, { browserUa: true })
     let data: any
     try {
       data = JSON.parse(json)
     }
-    catch (e: any) {
-      throw new Error(`LRTS getResourceList JSON 解析失败：${e?.message || '未知'}`)
+    catch {
+      throw new Error(`LRTS getResourceList 响应非 JSON（前 120 字：${json.slice(0, 120)}）`)
     }
     if (data?.status && data.status !== 0) {
       throw new Error(`LRTS getResourceList 失败：${data.msg || `status=${data.status}`}`)
@@ -483,13 +538,13 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
     const kw = keyword.trim()
     if (!kw) return []
     const url = `${LRTS_HOST}/ajax/search?keyWord=${encodeURIComponent(kw)}&pageSize=${pageSize}`
-    const json = await this.fetchText(url, lrtsHeaders())
+    const json = await this.fetchText(url, lrtsHeaders(), { browserUa: true })
     let data: any
     try {
       data = JSON.parse(json)
     }
-    catch (e: any) {
-      throw new Error(`LRTS 搜索 JSON 解析失败：${e?.message || '未知'}`)
+    catch {
+      throw new Error(`LRTS 搜索响应非 JSON（前 120 字：${json.slice(0, 120)}）`)
     }
     // 搜索接口返回 bookResult / albumResult / announcerResult / folderResult
     // 节目搜索只取 bookResult（有声书）
@@ -518,23 +573,22 @@ export class LrtsAdapter extends AudioAdapterBase implements IAudioAdapter, ILrt
       throw new Error(`LRTS episode 缺少 section 编号（id=${episode.id}），无法拼 getListenPath 参数`)
     }
     const entityType = episode.entityType ?? 3
-    const params = new URLSearchParams({
-      entityId: String(bookId),
-      entityType: String(entityType),
-      opType: '1',
+    const url = `${LRTS_HOST}/ajax/getListenPath?${toQueryString({
+      entityId: bookId,
+      entityType,
+      opType: 1,
       sections: JSON.stringify([section]),
-      type: '0',
+      type: 0,
       id: episode.id,
-      section: String(section),
-    })
-    const url = `${LRTS_HOST}/ajax/getListenPath?${params.toString()}`
-    const json = await this.fetchText(url, lrtsHeaders())
+      section,
+    })}`
+    const json = await this.fetchText(url, lrtsHeaders(), { browserUa: true })
     let data: any
     try {
       data = JSON.parse(json)
     }
-    catch (e: any) {
-      throw new Error(`LRTS getListenPath JSON 解析失败：${e?.message || '未知'}`)
+    catch {
+      throw new Error(`LRTS getListenPath 响应非 JSON（前 120 字：${json.slice(0, 120)}）`)
     }
     // 接口失败：data.code !== 0 时 data.msg 是错误原因
     if (data?.code && data.code !== 0) {

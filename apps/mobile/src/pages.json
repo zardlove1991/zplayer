@@ -120,6 +120,15 @@
         },
         // #endif
         {
+          "path": "audio/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
           "path": "comic-detail/index",
           "type": "page",
           "style": {
@@ -292,6 +301,42 @@
           "style": {
             "navigationBarTitleText": "",
             "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "audio/player/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
+          "path": "audio/search/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
+          "path": "audio/show/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
+          }
+        },
+        {
+          "path": "audio/subscribed/index",
+          "type": "page",
+          "layout": "default",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": ""
           }
         },
         {

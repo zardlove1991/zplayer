@@ -230,6 +230,15 @@ function corsProxyPlugin(): Plugin {
             forwardHeaders['referer'] = 'https://www.douban.com/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
+          // 懒人听书（音频节目库）AJAX 接口三件套校验：X-Requested-With + Referer + 移动 UA，
+          // 缺任意一个都返回 {"status":2,"msg":"参数非法"}（2026-09-05 curl 实测）。
+          // 浏览器侧 XHR 无法设置 Referer/User-Agent（forbidden headers），且上面的过滤名单
+          // 也会丢掉 referer，故由 proxy 统一补齐（x-requested-with 浏览器能发则透传，这里覆盖兜底）。
+          if (targetUrl.includes('lrts.me')) {
+            forwardHeaders['x-requested-with'] = 'XMLHttpRequest'
+            forwardHeaders['referer'] = 'https://m.lrts.me/'
+            forwardHeaders['user-agent'] = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+          }
           let reqBody: Buffer | undefined
           if (req.method !== 'GET' && req.method !== 'HEAD') {
             const chunks: Uint8Array[] = []
@@ -365,6 +374,7 @@ export default async ({ mode }: { mode: string }) => {
       __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
       __NOVEL__: JSON.stringify(env.VITE_BUILD !== 'video'),
       __COMIC__: JSON.stringify(env.VITE_BUILD !== 'video'),
+      __AUDIO__: JSON.stringify(env.VITE_BUILD !== 'video'),
     },
     plugins: [
       corsProxyPlugin(),

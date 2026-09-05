@@ -9,6 +9,14 @@ export interface HttpRequestOptions {
   data?: any
   headers?: Record<string, string>
   timeout?: number
+  /**
+   * UA 敏感请求的显式 User-Agent（如 LRTS /ajax/* 强校验浏览器 UA）。
+   * 实现端约定：APP 端 uni.request 自定义 User-Agent header 存在不生效的已知限制
+   * （DCloud 问答 #68308），支持的实现应走 plus.net.XMLHttpRequest 显式 setRequestHeader；
+   * H5 端浏览器自带 UA（forbidden header 不可设），desktop 端 Electron session 本就是
+   * Chromium UA——不支持该字段的实现直接忽略即可。
+   */
+  userAgent?: string
 }
 
 export interface HttpResponse<T = any> {

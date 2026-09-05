@@ -8,6 +8,7 @@ type _LocationUrl =
   "/pages/favorites/index" |
   "/pages/live/index" |
   "/pages/my/index" |
+  "/pages-sub/audio/index" |
   "/pages-sub/cache-manager/index" |
   "/pages-sub/comic-detail/index" |
   "/pages-sub/comic-home/index" |
@@ -35,6 +36,10 @@ type _LocationUrl =
   "/pages-sub/search/index" |
   "/pages-sub/source-edit/index" |
   "/pages-sub/source-manager/index" |
+  "/pages-sub/audio/player/index" |
+  "/pages-sub/audio/search/index" |
+  "/pages-sub/audio/show/index" |
+  "/pages-sub/audio/subscribed/index" |
   "/pages-sub/music/artist/index" |
   "/pages-sub/music/chart/index" |
   "/pages-sub/music/playlist/index" |

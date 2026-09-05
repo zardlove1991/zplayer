@@ -1,10 +1,12 @@
 <script lang="ts" setup>
 import { useTheme } from '@/composables/useTheme'
 import { useMusicStore } from '@zplayer/shared/music'
+import AudioMiniPlayer from '@/components/audio/AudioMiniPlayer.vue'
 
 const { theme, themeVars } = useTheme()
 const musicStore = useMusicStore()
 const isMusicEnabled = !!(__MUSIC__)
+const isAudioEnabled = !!(__AUDIO__)
 
 function resolveTab(): string {
   const pages = getCurrentPages()
@@ -57,6 +59,7 @@ export default {
   <wd-config-provider :theme="theme" :theme-vars="themeVars">
     <slot />
     <MiniPlayer v-if="isMusicEnabled" />
+    <AudioMiniPlayer v-if="isAudioEnabled" />
     <VideoMiniPlayerHost />
     <wd-tabbar
       :model-value="currentTab"

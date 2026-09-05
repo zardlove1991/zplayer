@@ -14,7 +14,7 @@
  *           feedUrl → feedUrl（关键，决定能否订阅）。
  */
 
-import { AudioAdapterBase } from './base'
+import { AudioAdapterBase, toQueryString } from './base'
 import type { AudioShow, ITunesDiscovery } from '../types'
 
 interface ITunesSearchItem {
@@ -117,14 +117,13 @@ export class ITunesDiscoveryAdapter extends AudioAdapterBase implements ITunesDi
   async searchPodcasts(keyword: string, country = 'CN'): Promise<AudioShow[]> {
     const kw = keyword.trim()
     if (!kw) return []
-    const params = new URLSearchParams({
+    const url = `https://itunes.apple.com/search?${toQueryString({
       media: 'podcast',
       entity: 'podcast',
       term: kw,
       country,
-      limit: '20',
-    })
-    const url = `https://itunes.apple.com/search?${params.toString()}`
+      limit: 20,
+    })}`
     const resp = await this.fetchJson(url)
     return resp.results
       .filter(r => r.kind === 'podcast' && r.feedUrl)
@@ -132,12 +131,11 @@ export class ITunesDiscoveryAdapter extends AudioAdapterBase implements ITunesDi
   }
 
   async lookupByCollectionId(collectionId: string, country = 'CN'): Promise<AudioShow> {
-    const params = new URLSearchParams({
+    const url = `https://itunes.apple.com/lookup?${toQueryString({
       id: collectionId,
       entity: 'podcast',
       country,
-    })
-    const url = `https://itunes.apple.com/lookup?${params.toString()}`
+    })}`
     const resp = await this.fetchJson(url)
     const found = resp.results.find(r => r.kind === 'podcast' && r.feedUrl)
     if (!found || !found.feedUrl) {

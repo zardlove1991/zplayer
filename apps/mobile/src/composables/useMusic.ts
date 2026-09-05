@@ -6,6 +6,7 @@ import { useMusicHistoryStore } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
 import { getLocalPlayUrl } from '@/utils/music-download'
 import { useMusicDownloadStore } from '@/stores/music-download'
+import { stopAudioPlayback } from './useAudioPlayer'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
 /** 模块级睡眠定时器状态（跨 useMusic 实例共享） */
@@ -89,6 +90,10 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 
   // 全新的播放意图：清除 overlay 让位状态（否则 MV 页返回时会误恢复这首新歌）
   overlayPaused = false
+
+  // 三方互斥（music → audio 方向）：音乐起播前停掉音频节目播放。
+  // audio 侧起播时会调 stopMusic（audio → music 方向），两侧对称。
+  stopAudioPlayback()
 
   const store = useMusicStore()
   store.play(song, list) // 切指针 + 重置进度/歌词

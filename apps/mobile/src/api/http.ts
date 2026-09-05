@@ -48,6 +48,91 @@ export function proxyResourceUrl(url: string): string {
 declare const plus: any
 // #endif
 
+// #ifdef APP-PLUS
+/**
+ * APP 端 plus.net.XMLHttpRequest 通道：UA 敏感请求专用（options.userAgent 存在时走此路径）。
+ *
+ * 背景：uni.request 在安卓端自定义 User-Agent header 存在不生效的已知限制
+ * （DCloud 问答 #68308），而部分上游（LRTS /ajax/* 与 SSR 页）强校验浏览器 UA——
+ * 非浏览器 UA 时 AJAX 返回 483「请求验证失败」、SSR 直接 404。
+ * plus.net.XMLHttpRequest 是更裸的原生栈，setRequestHeader 逐个设置（含 User-Agent），
+ * 与 streamRequest 的 appStreamRequest 同款先例。
+ */
+function plusXhrRequest<T>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
+  return new Promise((resolve, reject) => {
+    const xhr = new plus.net.XMLHttpRequest()
+    let settled = false
+    const timeout = options.timeout || 15000
+    // 诊断：UA 通道是 APP 端 LRTS 可用的关键路径。真机排障靠这行区分
+    // 「请求走了哪个通道 / UA 是否 setRequestHeader 成功 / 上游返回什么」，
+    // 483=上游校验 UA 失败（UA 没设上），HTTP 0=网络层失败。
+    const tag = `[http:plusXhr] ${options.method || 'GET'} ${String(options.url).slice(0, 120)}`
+    console.log(tag)
+
+    const finish = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      fn()
+    }
+    const timer = setTimeout(() => {
+      finish(() => {
+        try { xhr.abort() } catch { /* noop */ }
+        console.warn('[http:plusXhr] timeout:', tag)
+        reject(new Error('Request timeout'))
+      })
+    }, timeout)
+
+    xhr.onreadystatechange = () => {
+      if (xhr.readyState !== 4) return
+      const status = xhr.status || 0
+      finish(() => {
+        if (status >= 200 && status < 300) {
+          // 与 uni.request 默认 dataType:'json' 行为对齐：能 parse 就 parse，失败保持文本
+          let data: any = xhr.responseText
+          try { data = JSON.parse(data) } catch { /* 保持文本 */ }
+          resolve({ data: data as T, statusCode: status })
+        }
+        else {
+          console.warn('[http:plusXhr] HTTP', status, '←', tag)
+          reject(new Error(`HTTP ${status}`))
+        }
+      })
+    }
+    xhr.onerror = () => finish(() => {
+      console.warn('[http:plusXhr] network error:', tag)
+      reject(new Error('Request failed'))
+    })
+    xhr.ontimeout = () => finish(() => {
+      console.warn('[http:plusXhr] timeout:', tag)
+      reject(new Error('Request timeout'))
+    })
+
+    try {
+      xhr.open(options.method || 'GET', options.url)
+      for (const [k, v] of Object.entries(options.headers || {})) {
+        try { xhr.setRequestHeader(k, v) } catch (e: any) {
+          // 单个 header 失败不阻断请求，但必须留痕——UA 丢失会导致上游 483
+          console.warn('[http:plusXhr] setRequestHeader 失败:', k, e?.message || '')
+        }
+      }
+      if (options.data !== undefined && (options.method || 'GET') !== 'GET') {
+        xhr.send(typeof options.data === 'string' ? options.data : JSON.stringify(options.data))
+      }
+      else {
+        xhr.send()
+      }
+    }
+    catch (e: any) {
+      finish(() => {
+        console.warn('[http:plusXhr] open/send 异常:', tag, e?.message || '')
+        reject(new Error(e?.message || 'Request failed'))
+      })
+    }
+  })
+}
+// #endif
+
 /**
  * 流式请求传输层（AI SSE 用）：按平台选择实现。
  * - H5：fetch + ReadableStream，浏览器原生增量
@@ -237,26 +322,36 @@ export class UniHttpClient implements HttpClient {
   /**
    * 底层 uni.request 包装。返回完整 {data, statusCode} 给需要 status 的调用者。
    * 业务调用者（adapter）应使用 get<T> / post<T>；本方法主要供兼容性用途。
+   *
+   * APP 端 options.userAgent 存在时改走 plus.net.XMLHttpRequest 通道（UA 敏感请求，
+   * 见 plusXhrRequest 注释）；H5 端浏览器自带 UA（forbidden header 不可设置），忽略该字段。
    */
   async request<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
-    return new Promise((resolve, reject) => {
-      let url = options.url
-      if (options.params) {
-        const qs = Object.entries(options.params)
-          .filter(([, v]) => v !== undefined && v !== null && v !== '')
-          .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
-          .join('&')
-        if (qs) {
-          url += (url.includes('?') ? '&' : '?') + qs
-        }
+    let url = options.url
+    if (options.params) {
+      const qs = Object.entries(options.params)
+        .filter(([, v]) => v !== undefined && v !== null && v !== '')
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+        .join('&')
+      if (qs) {
+        url += (url.includes('?') ? '&' : '?') + qs
       }
+    }
+    const merged = { ...options, url }
 
+    // #ifdef APP-PLUS
+    if (merged.userAgent) {
+      return plusXhrRequest<T>(merged)
+    }
+    // #endif
+
+    return new Promise((resolve, reject) => {
       uni.request({
-        url: proxyUrl(url),
-        method: options.method || 'GET',
-        data: options.data,
-        header: options.headers,
-        timeout: options.timeout || 15000,
+        url: proxyUrl(merged.url),
+        method: merged.method || 'GET',
+        data: merged.data,
+        header: merged.headers,
+        timeout: merged.timeout || 15000,
         success: (res) => {
           resolve({
             data: res.data as T,
