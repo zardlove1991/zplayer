@@ -17,6 +17,10 @@ export interface ChapterProgress {
   scrollTop?: number
   /** 听书（TTS）段落位置，与阅读滚动进度隔离。 */
   ttsParagraphIndex?: number
+  /** 分页阅读器（移动端）章内页码，0-based。与 totalPages 搭配恢复「继续阅读」位置。 */
+  page?: number
+  /** 保存时的排版总页数（字号变化后排版会漂移，恢复时仅做边界钳制）。 */
+  totalPages?: number
 }
 
 export interface NovelHistoryItem {
@@ -117,8 +121,30 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     const item = history.value.find(h => h.id === id)
     if (!item)
       return
-    item.chapterProgressMap[chapterId] = { progress, scrollTop }
+    // 展开保留已有字段（移动端的 page/totalPages、TTS 段落），避免桌面滚动写入把移动端页码抹掉
+    const cur = item.chapterProgressMap[chapterId] || { progress: 0 }
+    item.chapterProgressMap[chapterId] = { ...cur, progress, scrollTop }
     item.updatedAt = Date.now()
+  }
+
+  /** 保存分页阅读器（移动端）章内页码。保留其他字段（桌面 scrollTop / TTS 段落）。 */
+  function saveChapterPage(site: string, bookId: string, chapterId: string, page: number, totalPages: number): void {
+    if (!chapterId) return
+    const id = makeId(site, bookId)
+    const item = history.value.find(h => h.id === id)
+    if (!item) return
+    const cur = item.chapterProgressMap[chapterId] || { progress: 0 }
+    item.chapterProgressMap[chapterId] = { ...cur, page, totalPages }
+    item.updatedAt = Date.now()
+  }
+
+  /** 获取分页阅读器（移动端）章内页码。无记录返回 null。 */
+  function getChapterPage(site: string, bookId: string, chapterId: string): { page: number, totalPages: number } | null {
+    const id = makeId(site, bookId)
+    const item = history.value.find(h => h.id === id)
+    const entry = item?.chapterProgressMap[chapterId]
+    if (!entry || typeof entry.page !== 'number') return null
+    return { page: entry.page, totalPages: entry.totalPages ?? 0 }
   }
 
   /** Get chapter scroll progress. Returns 0 if not found. */
@@ -233,6 +259,8 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
     saveChapterProgress,
     getChapterProgress,
     getChapterScrollTop,
+    saveChapterPage,
+    getChapterPage,
     saveTtsParagraph,
     getTtsParagraph,
     removeHistory,

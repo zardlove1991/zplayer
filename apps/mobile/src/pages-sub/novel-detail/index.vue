@@ -350,7 +350,10 @@ async function onDownloadBook() {
 function startReading(chapterIndex?: number, pageIndex?: number) {
   if (!book.value) return
   const idx = chapterIndex ?? lastReadInfo.value?.chapterIndex ?? 0
-  const page = pageIndex ?? lastReadInfo.value?.chapterIndex === idx ? 0 : 0
+  // page 未显式传时不带 page 参数 → reader 端恢复该章上次读到的页码（「继续阅读」用）；
+  // 显式传了（预览选章 startReading(i, 0)）从指定页开。
+  // 旧写法 `pageIndex ?? ... ? 0 : 0` 因运算符优先级恒为 0，把页码恢复门槛挡死了
+  const pageParam = pageIndex !== undefined ? `&page=${pageIndex}` : ''
   const b = book.value
   const d = displayBook.value
 
@@ -360,7 +363,7 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
   const siteParam = routeOptsSite.value || b.site
   const bookIdParam = routeOptsBookId.value || b.bookId
   uni.navigateTo({
-    url: `/pages-sub/novel-reader/index?site=${siteParam}&bookId=${encodeURIComponent(bookIdParam)}&chapter=${idx}&page=${page}&title=${encodeURIComponent(d?.title || '')}&author=${encodeURIComponent(d?.author || '')}`,
+    url: `/pages-sub/novel-reader/index?site=${siteParam}&bookId=${encodeURIComponent(bookIdParam)}&chapter=${idx}${pageParam}&title=${encodeURIComponent(d?.title || '')}&author=${encodeURIComponent(d?.author || '')}`,
   })
 }
 
@@ -627,8 +630,10 @@ onUnload(() => {
         class="content-scroll"
         :style="{ height: `calc(100vh - ${statusBarHeight}px - 120rpx)` }"
       >
-        <!-- Hero -->
+        <!-- Hero：扉页构图——淡墨《水印 + 书影落定 + 宋体书名 + 数据条 -->
         <view class="hero">
+          <text class="hero-mark hero-mark-open">《</text>
+          <text class="hero-mark hero-mark-close">》</text>
           <view class="hero-body">
             <view
               v-if="displayBook.coverUrl"
@@ -640,17 +645,27 @@ onUnload(() => {
             </view>
             <view class="hero-meta">
               <text class="title">{{ displayBook.title }}</text>
-              <text class="author">{{ displayBook.author || '未知作者' }}</text>
-              <view class="meta-pills">
-                <text v-if="displayBook.tags?.length" class="pill">{{ displayBook.tags[0] }}</text>
-                <text v-if="rankEntry?.status" class="pill">{{ rankEntry.status }}</text>
-                <text v-if="rankEntry?.score && rankEntry.score !== '0'" class="pill">{{ rankEntry.score }}分</text>
-                <text class="pill dim">{{ displayBook.chapters?.length ?? 0 }} 章</text>
-                <text
-                  v-if="sources.length > 1"
-                  class="pill pill-source"
-                  @tap.stop="openSourceSheet"
-                >来源 · {{ currentSourceName }} ›</text>
+              <text class="author">{{ displayBook.author ? `${displayBook.author} 著` : '未知作者' }}</text>
+              <view class="stat-strip">
+                <view class="stat">
+                  <text class="stat-value">{{ displayBook.chapters?.length ?? 0 }}</text>
+                  <text class="stat-label">章节</text>
+                </view>
+                <view v-if="rankEntry?.status" class="stat">
+                  <text class="stat-value stat-value-word">{{ rankEntry.status }}</text>
+                  <text class="stat-label">状态</text>
+                </view>
+                <view v-if="rankEntry?.score && rankEntry.score !== '0'" class="stat">
+                  <text class="stat-value">{{ rankEntry.score }}</text>
+                  <text class="stat-label">评分</text>
+                </view>
+                <view v-if="sources.length > 1" class="stat stat-source" @tap.stop="openSourceSheet">
+                  <text class="stat-value stat-source-value">{{ currentSourceName }} ›</text>
+                  <text class="stat-label">切换来源</text>
+                </view>
+              </view>
+              <view v-if="displayBook.tags?.length" class="tag-row">
+                <text v-for="t in displayBook.tags.slice(0, 3)" :key="t" class="pill">{{ t }}</text>
               </view>
             </view>
           </view>
@@ -690,6 +705,7 @@ onUnload(() => {
                 class="chapter-item"
                 @tap="startReading(i, 0)"
               >
+                <text class="chapter-no">{{ String(i + 1).padStart(2, '0') }}</text>
                 <text class="chapter-name">{{ ch.title }}</text>
               </view>
             </template>
@@ -804,22 +820,66 @@ onUnload(() => {
   overflow: hidden;
 }
 
-/* Hero */
+/* Hero：扉页构图。卡片面板 + 淡墨《》水印 + 书影 + 宋体书名 */
+.hero {
+  position: relative;
+  margin: 16rpx 24rpx 0;
+  padding: 32rpx 28rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 24rpx;
+  overflow: hidden;
+}
+
+.hero-mark {
+  position: absolute;
+  font-family: 'Songti SC', 'Noto Serif SC', 'SimSun', serif;
+  line-height: 1;
+  color: var(--zy-text);
+  opacity: 0.05;
+  pointer-events: none;
+}
+
+.hero-mark-open {
+  top: -70rpx;
+  left: -16rpx;
+  font-size: 320rpx;
+}
+
+.hero-mark-close {
+  right: -12rpx;
+  bottom: -90rpx;
+  font-size: 240rpx;
+}
+
 .hero-body {
+  position: relative;
   display: flex;
-  gap: 28rpx;
-  padding: 32rpx 36rpx;
-  align-items: flex-end;
+  gap: 32rpx;
+  padding: 0;
+  align-items: flex-start;
 }
 
 .poster {
   width: 200rpx;
   height: 280rpx;
   border-radius: 16rpx;
-  background-color: var(--zy-bg-card);
+  /* 封面图加载失败时退化为占位灰，而非黑洞 */
+  background-color: var(--zy-border);
   background-size: cover;
   background-position: center;
   flex-shrink: 0;
+  box-shadow: 0 14rpx 36rpx rgba(0, 0, 0, 0.28);
+  animation: poster-settle 0.6s ease-out both;
+}
+
+@keyframes poster-settle {
+  from { opacity: 0; transform: translateY(16rpx) rotate(-3deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poster { animation: none; }
 }
 
 .poster-placeholder {
@@ -827,29 +887,82 @@ onUnload(() => {
   align-items: center;
   justify-content: center;
   background: var(--zy-border);
+  box-shadow: none;
 }
 
 .hero-meta {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 12rpx;
+  gap: 14rpx;
+  padding-top: 8rpx;
 }
 
 .title {
-  font-size: 40rpx;
-  font-weight: 800;
+  font-family: 'Songti SC', 'Noto Serif SC', 'SimSun', serif;
+  font-size: 42rpx;
+  font-weight: 700;
   color: var(--zy-text);
-  line-height: 1.25;
+  line-height: 1.3;
+  letter-spacing: 1rpx;
 }
 
 .author {
-  font-size: 26rpx;
+  font-size: 24rpx;
   color: var(--zy-text-secondary);
 }
 
-.meta-pills {
+/* 数据条：数值 + 标签的统计块，替代原等权重 pill 揉团 */
+.stat-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 40rpx;
+  margin-top: 4rpx;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.stat-value {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.stat-value-word {
+  font-size: 26rpx;
+}
+
+.stat-label {
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+}
+
+.stat-source {
+  margin-left: auto;
+  padding-left: 32rpx;
+  border-left: 1rpx solid var(--zy-border);
+
+  &:active { opacity: 0.6; }
+}
+
+.stat-source-value {
+  max-width: 180rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--zy-accent);
+}
+
+.tag-row {
   display: flex;
   gap: 10rpx;
   flex-wrap: wrap;
@@ -862,21 +975,11 @@ onUnload(() => {
   background: rgba(var(--wot-color-theme-rgb), 0.08);
   border-radius: 8rpx;
   border: 1rpx solid rgba(var(--wot-color-theme-rgb), 0.12);
-
-  &.dim {
-    color: var(--zy-text-secondary);
-    background: var(--zy-bg-card);
-    border-color: var(--zy-border);
-  }
 }
 
-.pill-source {
-  &:active { opacity: 0.6; }
-}
-
-/* Description */
+/* Description：与扉页卡片的内边距对齐（页边 24 + 卡内边 28） */
 .desc-section {
-  padding: 0 36rpx 28rpx;
+  padding: 8rpx 52rpx 28rpx;
 }
 
 .desc-text {
@@ -947,17 +1050,31 @@ onUnload(() => {
 }
 
 .chapter-item {
-  padding: 22rpx 20rpx;
-  background: var(--zy-bg-card);
-  border-radius: 12rpx;
-  border: 1rpx solid var(--zy-border);
+  display: flex;
+  align-items: baseline;
+  gap: 24rpx;
+  padding: 22rpx 12rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:last-child { border-bottom: none; }
 
   &:active {
     background: rgba(var(--wot-color-theme-rgb), 0.06);
+
+    .chapter-no { color: var(--zy-accent); }
   }
 }
 
+.chapter-no {
+  min-width: 56rpx;
+  font-family: 'Songti SC', 'Noto Serif SC', 'SimSun', serif;
+  font-size: 26rpx;
+  font-variant-numeric: tabular-nums;
+  color: var(--zy-text-dim);
+}
+
 .chapter-name {
+  flex: 1;
   font-size: 26rpx;
   color: var(--zy-text);
   overflow: hidden;
@@ -995,6 +1112,7 @@ onUnload(() => {
 
 .action-btn {
   flex: 1;
+  min-width: 0;
   height: 88rpx;
   display: flex;
   align-items: center;
@@ -1002,6 +1120,12 @@ onUnload(() => {
   border-radius: 44rpx;
   font-size: 28rpx;
   font-weight: 500;
+
+  text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .action-secondary {
@@ -1011,6 +1135,7 @@ onUnload(() => {
 }
 
 .action-primary {
+  flex: 1.5;
   background: var(--zy-accent);
   color: #fff;
 }

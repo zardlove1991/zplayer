@@ -14,7 +14,7 @@
  */
 import {
   paginate, setCharWidths, type Page, type Bookmark,
-  getNovelBookDetail, lookupBook, getNovelChapterContent, getNovelChapterPage, type MergedSearchResult,
+  getNovelBookDetail, lookupBook, getNovelChapterContent, getNovelChapterPage, preloadNovelAllChapters, type MergedSearchResult,
   resolveBookSources,
   normalizeNovelKey, novelMergeKey,
   type NovelBook, type NovelSearchResult, type BookLookupHint,
@@ -97,6 +97,69 @@ const showMenu = ref(false)
 const showSettings = ref(false)
 const showSourceSwitch = ref(false)
 
+// ─── 加载动画（骨架屏）──────────────────────────────────────
+// 延迟 280ms 才显示：缓存命中/秒开的章节不闪加载动画，只有真等网络时才出现
+const loadingOverlayVisible = ref(false)
+let overlayShowTimer: ReturnType<typeof setTimeout> | null = null
+watch([loading, loadingChapter], ([bookBusy, chapterBusy]) => {
+  const busy = bookBusy || chapterBusy
+  if (busy) {
+    if (!overlayShowTimer) {
+      overlayShowTimer = setTimeout(() => {
+        overlayShowTimer = null
+        loadingOverlayVisible.value = true
+      }, 280)
+    }
+  }
+  else {
+    if (overlayShowTimer) {
+      clearTimeout(overlayShowTimer)
+      overlayShowTimer = null
+    }
+    loadingOverlayVisible.value = false
+  }
+}, { immediate: true })
+
+// 趣味加载文案轮换（用户点名要「正在疯狂加载」）。渲染为竖排逐字晕染（.nv-ink），
+// 每轮 2.4s：字符 stagger 淡入 → 整句淡出 → 换下一句重写；书名号《》框常驻
+const LOADING_QUIPS = ['正在疯狂加载', '书页翻飞中', '正在向源站取书', '快马加鞭赶来', '字里行间搬运中']
+const quipIndex = ref(0)
+let quipTimer: ReturnType<typeof setInterval> | null = null
+watch(loadingOverlayVisible, (visible) => {
+  if (visible) {
+    quipTimer = setInterval(() => { quipIndex.value++ }, 2400)
+  }
+  else if (quipTimer) {
+    clearInterval(quipTimer)
+    quipTimer = null
+  }
+})
+const loadingQuipChars = computed(() => Array.from(LOADING_QUIPS[quipIndex.value % LOADING_QUIPS.length]))
+
+// 加载动画的封面书影：不等网络，从 历史/书架/详情页写入的目录缓存 同步取；
+// 都没有则退化为纯文字版。真开书后用详情返回的 coverUrl 兜底补一次
+const loadingCoverUrl = ref('')
+const coverFailed = ref(false)
+function resolveLoadingCover(site: string, bookId: string) {
+  coverFailed.value = false
+  let url = historyStore.history.find(h => h.site === site && h.bookId === bookId)?.coverUrl || ''
+  if (!url) {
+    url = bookshelfStore.books.find(b => b.site === site && b.bookId === bookId)?.coverUrl || ''
+  }
+  if (!url) {
+    try {
+      const raw = uni.getStorageSync('__novel_catalog_book__')
+      if (raw) {
+        const b = JSON.parse(raw)
+        // 目录缓存可能是上一本书遗留的，站点+书 ID 都对得上才用
+        if (b?.coverUrl && b?.site === site && b?.bookId === bookId) url = b.coverUrl
+      }
+    }
+    catch { /* 忽略坏数据 */ }
+  }
+  loadingCoverUrl.value = url || ''
+}
+
 // ─── TTS (听书) ─────────────────────────────────────────────
 
 const ttsMode = ref(false)
@@ -138,11 +201,59 @@ function cycleRate() {
   tts.setRate(TTS_RATES[(idx + 1) % TTS_RATES.length])
 }
 
+// ─── 跟读（对标番茄）：段落高亮 + 说到哪翻到哪 + 男女声切换 ───
+
+/** TTS 段索引 → 排版页行 pIndex 的偏移：paginate 把章节标题插为 pIndex 0 */
+const ttsPageOffset = 1
+
+/** 正在朗读段的行 pIndex（-1 = 未在朗读） */
+const speakingPIndex = computed(() => (ttsMode.value && ttsParagraph.value >= 0 ? ttsParagraph.value + ttsPageOffset : -1))
+
+function isSpeakingLine(pIndex: number): boolean {
+  return pIndex === speakingPIndex.value
+}
+
+/** TTS 当前段落在当前排版里的页码（候选 ±1 容忍标题偏移差异），-1 = 找不到 */
+function pageOfTtsParagraph(pi: number): number {
+  if (pi < 0) return -1
+  for (const p of [pi + ttsPageOffset, pi, pi + ttsPageOffset + 1]) {
+    for (let i = 0; i < chapterPages.value.length; i++) {
+      if (chapterPages.value[i].some(l => l.pIndex === p)) return i
+    }
+  }
+  return -1
+}
+
+// 说到哪翻到哪：朗读段跨页时自动翻页（用户手动翻走后下一段仍会拉回，与番茄一致）
+watch(() => ttsParagraph.value, (pi) => {
+  if (!ttsMode.value || pi < 0 || loadingChapter.value) return
+  const target = pageOfTtsParagraph(pi)
+  if (target < 0 || target === currentPageIndex.value) return
+  animateFlip(target > currentPageIndex.value ? 'next' : 'prev')
+  currentPageIndex.value = target
+  resetPageTransformsAfterDelay()
+  saveProgress()
+})
+
+// 男女声：Edge 引擎默认女声晓晓 / 男声云希，ttsVoiceId 持久化（setting store）
+const ttsVoiceGender = computed<'female' | 'male'>(() => (/Yun|WanLung|Guy|Christopher/i.test(String(tts.voiceId.value)) ? 'male' : 'female'))
+
+function toggleVoiceGender() {
+  if (ttsEngineName.value !== 'edge') {
+    uni.showToast({ title: '切换在线语音后可用男女声', icon: 'none' })
+    return
+  }
+  tts.setVoice(ttsVoiceGender.value === 'male' ? 'zh-CN-XiaoxiaoNeural' : 'zh-CN-YunxiNeural')
+}
+
 function toggleEngine() {
   const next: NovelTtsEngineName = ttsEngineName.value === 'edge' ? 'web-speech' : 'edge'
   tts.switchEngine(next)
   uni.showToast({ title: next === 'edge' ? '已切换为在线语音' : '已切换为本地语音', icon: 'none' })
 }
+
+/** 听书浮层展开态（迷你条点击展开完整控制条） */
+const ttsDockExpanded = ref(false)
 
 async function handleChapterEnd() {
   if (!book.value || currentChapterIndex.value >= book.value.chapters.length - 1) {
@@ -471,6 +582,9 @@ async function loadBook() {
   routeOptsBookId.value = bookId.value
   startChapterIndex.value = Number(opts?.chapter || '0')
   startPageIndex.value = Number(opts?.page || '0')
+  // 入口是否显式传了 page：传了（目录跳转/书签）按传入页开；没传（首页「继续阅读」）
+  // 才从历史恢复章内页码
+  const routeHasPage = opts?.page !== undefined && opts.page !== ''
 
   const hintTitle = opts?.title ? decodeURIComponent(String(opts.title)) : ''
   const hintAuthor = opts?.author ? decodeURIComponent(String(opts.author)) : ''
@@ -485,22 +599,50 @@ async function loadBook() {
   try {
     const { book: data, switched } = await lookupBook(site.value, bookId.value, routeHint.value)
     book.value = data
+    if (!loadingCoverUrl.value && data.coverUrl) loadingCoverUrl.value = data.coverUrl
     if (switched) {
       uni.showToast({ title: '原源不可用，已自动换源', icon: 'none' })
       site.value = data.site
       bookId.value = data.bookId
     }
     loadBookmarks()
+    resolveLoadingCover(routeOptsSite.value, routeOptsBookId.value)
     await measureTextHeight()
-    // 章节进度：优先用 store（routeOpts key），换源后可能越界 → 兜底最后一章
+    // 章节进度：路由 chapter 优先（详情/目录选章必须尊重用户点的那章，不能被历史拉回），
+    // 仅做越界兜底（换源后章节数可能变少）。「继续阅读」入口传的本来就是历史章号，不受影响
     const last = historyStore.getLastChapter(routeOptsSite.value, routeOptsBookId.value)
-    let targetChapter = startChapterIndex.value
-    if (last) {
-      targetChapter = last.chapterIndex >= data.chapters.length
-        ? Math.max(0, data.chapters.length - 1)
-        : last.chapterIndex
+    // 分页目录源（book.totalPages>1，如 biquwu/biquge1 首页只有 ~100 章）需要全量目录，
+    // 否则翻到第 100 章就断。只有深链目标章超出首页目录时才同步等待预载；
+    // 常规进入一律后台补全，不让首章渲染多等 11 页目录的网络耗时
+    const needFullCatalog = startChapterIndex.value >= data.chapters.length
+    if ((data.totalPages || 1) > 1 && needFullCatalog) {
+      const all = await preloadNovelAllChapters(site.value, bookId.value).catch(() => [])
+      if (all.length > data.chapters.length) {
+        book.value = { ...data, chapters: all }
+      }
     }
-    await loadChapter(targetChapter, startPageIndex.value)
+    const chapters = book.value.chapters
+    let targetChapter = startChapterIndex.value
+    if (targetChapter >= chapters.length) {
+      targetChapter = Math.max(0, chapters.length - 1)
+    }
+    let targetPage = startPageIndex.value
+    // 入口没显式传 page 且打开的正是上次读的那一章 → 恢复章内页码；
+    // 换源后 chapterId 对不上，自然不恢复
+    if (!routeHasPage && last && chapters[targetChapter]?.id === last.chapterId) {
+      const saved = historyStore.getChapterPage(routeOptsSite.value, routeOptsBookId.value, last.chapterId)
+      if (saved && saved.page > 0) targetPage = saved.page
+    }
+    if ((data.totalPages || 1) > 1 && !needFullCatalog) {
+      preloadNovelAllChapters(site.value, bookId.value)
+        .then((all) => {
+          if (book.value && all.length > book.value.chapters.length) {
+            book.value = { ...book.value, chapters: all }
+          }
+        })
+        .catch(() => { /* 后台补全失败静默，首页目录仍可读 */ })
+    }
+    await loadChapter(targetChapter, targetPage)
   }
   catch (e: any) {
     uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
@@ -510,7 +652,7 @@ async function loadBook() {
   }
 }
 
-async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean> {
+async function loadChapter(chapterIndex: number, pageIndex = 0, opts?: { landOnLastPage?: boolean }): Promise<boolean> {
   if (!book.value) return false
   const chapter = book.value.chapters[chapterIndex]
   if (!chapter) return false
@@ -526,7 +668,10 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
   if (cached && cached.pages.length > 0) {
     chapterContent.value = cached.content
     chapterPages.value = cached.pages
-    currentPageIndex.value = Math.min(pageIndex, cached.pages.length - 1)
+    // 上一章末页回跳：落在已排版内容的最后一页（缓存命中时排版页数就是全部可用页）
+    currentPageIndex.value = opts?.landOnLastPage
+      ? cached.pages.length - 1
+      : Math.min(pageIndex, cached.pages.length - 1)
     // 恢复章内分页状态：分页章缓存命中后翻到末页仍要能继续懒加载
     chapterTotalPages.value = cached.totalPages ?? 1
     loadedPages.value = cached.loadedPages ?? cached.totalPages ?? 1
@@ -540,54 +685,80 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
   const preloadedContent = cached?.content ?? null
 
   try {
-    // 章内分页探测优先（移植桌面端 useNovelReader）：第 1 页请求兼做内容获取——
-    //   totalPages>1 → 懒加载模式，只渲染第 1 页，翻到末页再拉下一页
-    //   totalPages<=1 → 探测结果即整章（subPageUrl 源单页 = 全章；其余源 = 递归拼接整章）
-    //   探测失败（离线/源挂）→ 回退 内存 preload > 磁盘读穿 > 整章接口
-    // preload 内容来自整章递归，视为完整，不探测。
-    // 短超时 + 1 次重试快失败：离线时不至于等满 15s×3 才回退缓存。
-    let raw = ''
-    let probed = false
+    // 内容获取优先级：内存 preload > 磁盘读穿 > 网络（与桌面端 dcbb02b7c 的「网络优先」相反）。
+    // 移动端以打开速度优先：磁盘命中直接渲染，不再先做网络探测——探测在慢源/301/弱网上
+    // 要 1~3s（最坏 8s×2 重试），是「缓存了还黑屏很久」的元凶。
+    // 磁盘内容可信的前提：写穿只落完整章（单页章 / 分页章拉满后），历史半章缓存可清缓存自愈。
+    // 网络路径（无缓存）才做章内分页探测：第 1 页请求兼做内容获取——
+    //   totalPages>1 → 并行拉齐全部服务端页拼成完整整章再排版（翻页模式无页缝断层）
+    //   totalPages<=1 → 探测结果即整章；探测失败 → 整章递归接口兜底
+    // preload 内容来自整章递归，视为完整。
+    let raw = preloadedContent ?? ''
     let fromDisk = false
-    if (!preloadedContent) {
-      const probe = chapter.url
-        ? await getNovelChapterPage(site.value, bookId.value, chapter.url, 1, { timeout: 8000, retries: 1 }).catch(() => null)
-        : null
-      if (probe?.content) {
-        probed = true
-        raw = probe.content
-        chapterTotalPages.value = probe.totalPages || 1
-        loadedPages.value = 1
+    chapterTotalPages.value = 1
+    loadedPages.value = 1
+    if (!raw && book.value) {
+      // 读穿：先看磁盘缓存（失败静默，不阻塞阅读）
+      const disk = await readNovelChapterContent(
+        routeOptsSite.value,
+        routeOptsBookId.value,
+        book.value.title,
+        chapter,
+      ).catch(() => null)
+      if (disk) {
+        raw = disk
+        fromDisk = true
       }
     }
-    if (!probed) {
-      chapterTotalPages.value = 1
-      loadedPages.value = 1
-      raw = preloadedContent ?? ''
-      if (!raw && book.value) {
-        // 读穿：先看磁盘缓存（失败静默，不阻塞阅读）
-        const disk = await readNovelChapterContent(
-          routeOptsSite.value,
-          routeOptsBookId.value,
-          book.value.title,
-          chapter,
-        ).catch(() => null)
-        if (disk) {
-          raw = disk
-          fromDisk = true
+    if (!raw) {
+      const chapterUrl = chapter.url
+      const probe = chapterUrl
+        ? await getNovelChapterPage(site.value, chapterUrl, 1, { timeout: 8000, retries: 1 }).catch(() => null)
+        : null
+      if (probe?.content) {
+        raw = probe.content
+        chapterTotalPages.value = probe.totalPages || 1
+        // 分页章一次性拉齐全部服务端页后再排版（不做逐页懒加载）：
+        // 翻页模式下懒加载会在页缝处出现「半页空白、再点一下才加载下一段」的断层感
+        // （桌面滚动模式追加无缝，保留懒加载）。章节页很小，2~3 页并行 ≈ 单请求耗时。
+        // 个别页失败时 loadedPages < totalPages，翻到末页仍走 loadNextChapterPage 续上
+        if (chapterUrl && chapterTotalPages.value > 1) {
+          const total = chapterTotalPages.value
+          const restPages = Array.from({ length: total - 1 }, (_, i) => i + 2)
+          const BATCH = 4
+          for (let i = 0; i < restPages.length; i += BATCH) {
+            const batch = restPages.slice(i, i + BATCH)
+            const pages = await Promise.all(batch.map(p =>
+              getNovelChapterPage(site.value, chapterUrl, p).catch(() => null),
+            ))
+            let stopped = false
+            for (let b = 0; b < batch.length; b++) {
+              const pg = pages[b]
+              if (!pg?.content) { stopped = true; break }
+              raw += `\n${pg.content}`
+              loadedPages.value = batch[b]
+            }
+            if (stopped) break
+          }
         }
       }
-      if (!raw) {
+      else {
         raw = await getNovelChapterContent(site.value, bookId.value, chapter.id, chapter.url)
       }
     }
     rawChapterContent.value = raw
     const content = toDisplayContent(raw)
     chapterContent.value = content
-    currentPageIndex.value = pageIndex
 
     // Plan C：所有平台都同步 paginate，不再走 renderjs（renderjs 回调链在真机 APP 上不通）
     runPaginateDirect(content, book.value?.chapters[chapterIndex]?.title || '')
+
+    // 上一章末页回跳：排版完成后落到最后一页（分页章若只加载了部分服务端页，
+    // 落在已加载内容的末页；继续向右翻会触发懒加载补齐，向左到头即本章起点）。
+    // 常规恢复：历史页码可能大于当前排版页数（字号变了/分页章只加载了首页）→ 钳制到末页
+    currentPageIndex.value = opts?.landOnLastPage
+      ? Math.max(0, chapterPages.value.length - 1)
+      : Math.min(Math.max(0, pageIndex), Math.max(0, chapterPages.value.length - 1))
 
     // 缓存条目补分页状态/原文（runPaginateDirect 只存了 content+pages）：
     // 分页章翻页追加后再次进入本章要能恢复懒加载上下文
@@ -599,9 +770,11 @@ async function loadChapter(chapterIndex: number, pageIndex = 0): Promise<boolean
       loadedPages: loadedPages.value,
     })
 
-    // 写穿：仅整章内容才落盘；分页章等 loadNextChapterPage 拉完所有页再写，
+    // 写穿：仅整章内容才落盘（单页章，或 landOnLastPage 回跳时已补齐全部服务端页）；
+    // 分页章正常前向阅读等 loadNextChapterPage 拉完所有页再写，
     // 避免半章被 reconcile/读穿当成完整缓存（对齐桌面端 dcbb02b7c）
-    if (!fromDisk && !preloadedContent && book.value && raw && chapterTotalPages.value <= 1) {
+    if (!fromDisk && !preloadedContent && book.value && raw
+      && (chapterTotalPages.value <= 1 || loadedPages.value >= chapterTotalPages.value)) {
       saveNovelChapter({
         site: routeOptsSite.value,
         bookId: routeOptsBookId.value,
@@ -678,7 +851,7 @@ async function loadNextChapterPage(): Promise<boolean> {
   loadingMore.value = true
   try {
     const next = loadedPages.value + 1
-    const page = await getNovelChapterPage(site.value, bookId.value, chapter.url, next).catch(() => null)
+    const page = await getNovelChapterPage(site.value, chapter.url, next).catch(() => null)
     if (!page?.content) return false
     rawChapterContent.value = rawChapterContent.value ? `${rawChapterContent.value}\n${page.content}` : page.content
     const keepIndex = currentPageIndex.value
@@ -746,7 +919,7 @@ function goPrevPage() {
   }
   else if (book.value && currentChapterIndex.value > 0) {
     // First page of chapter → load prev chapter (last page)
-    loadChapter(currentChapterIndex.value - 1)
+    loadChapter(currentChapterIndex.value - 1, 0, { landOnLastPage: true })
   }
 }
 
@@ -979,6 +1152,17 @@ function saveProgress() {
     chapterIndex: currentChapterIndex.value,
     totalChapters: book.value.chapters.length,
   })
+  // 分页阅读器：章内页码写进 chapterProgressMap，「继续阅读」恢复用
+  // （upsert 不带页码，单独存避免覆盖桌面端同章的 scrollTop）
+  if (chapterPages.value.length > 0) {
+    historyStore.saveChapterPage(
+      routeOptsSite.value,
+      routeOptsBookId.value,
+      book.value.chapters[currentChapterIndex.value]?.id || '',
+      currentPageIndex.value,
+      chapterPages.value.length,
+    )
+  }
 }
 
 // ─── Menu actions ───────────────────────────────────────────
@@ -1148,16 +1332,40 @@ onUnload(() => {
       <text class="reader-char-probe-special">.</text>
     </view>
 
-    <!-- Skeleton overlay -->
+    <!-- Loading overlay：延迟 280ms 出现，缓存/秒开场景不闪；翻页小书 + 轮换文案 + 骨架条 -->
     <view
-      v-if="loading || loadingChapter"
+      v-if="loadingOverlayVisible"
       class="loading-overlay"
       :style="{
         backgroundColor: currentTheme.bg,
         paddingTop: statusBarHeight + 'px',
       }"
     >
-      <view style="padding: 48rpx 32rpx;">
+      <view class="nv-loading-head" :style="{ '--nv-ink': currentTheme.text }">
+        <view class="nv-loading-stage">
+          <image
+            v-if="loadingCoverUrl && !coverFailed"
+            class="nv-cover"
+            :src="loadingCoverUrl"
+            mode="aspectFill"
+            @error="coverFailed = true"
+          />
+          <view :key="quipIndex" class="nv-ink">
+            <text class="nv-ink-bracket">《</text>
+            <text
+              v-for="(ch, i) in loadingQuipChars"
+              :key="i"
+              class="nv-ink-char"
+              :style="{ animationDelay: i * 110 + 'ms' }"
+            >{{ ch }}</text>
+            <text class="nv-ink-bracket nv-ink-bracket-close">》</text>
+          </view>
+        </view>
+        <view class="nv-stroke">
+          <view class="nv-stroke-fill" />
+        </view>
+      </view>
+      <view style="padding: 24rpx 32rpx;">
         <view class="nv-skel" :style="{ width: '50%', height: '40rpx', marginBottom: '48rpx', background: currentTheme.skel }" />
         <view
           v-for="i in 14"
@@ -1226,7 +1434,7 @@ onUnload(() => {
           <view class="page-inner">
             <template v-for="(line, li) in chapterPages[currentPageIndex]" :key="li">
               <text
-                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
+                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '', isSpeakingLine(line.pIndex) ? 'line-speaking' : '']"
                 :style="{
                   fontSize: line.isTitle ? bookOption.titleSize + 'px' : bookOption.fontSize + 'px',
                   lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
@@ -1352,33 +1560,62 @@ onUnload(() => {
       </view>
     </view>
 
-    <!-- ═══ TTS dock ═══ -->
+    <!-- ═══ TTS dock（迷你浮层 ↔ 展开控制条）═══ -->
     <view
       v-if="ttsMode && !showSettings"
       class="tts-dock"
+      :class="{ 'tts-dock--mini': !ttsDockExpanded }"
       :style="{
         bottom: showMenu ? '150rpx' : '24rpx',
         backgroundColor: currentTheme.menuBg,
       }"
     >
-      <view class="tts-dock-btn tts-dock-btn--primary" @tap="tts.toggle()">
-        <text :style="{ color: currentTheme.menuText }">{{ ttsPlaying && !ttsPaused ? '暂停' : '播放' }}</text>
-      </view>
-      <view class="tts-dock-btn" @tap="tts.stop()">
-        <text :style="{ color: currentTheme.menuText }">停止</text>
-      </view>
-      <view class="tts-dock-btn" @tap="cycleRate">
-        <text :style="{ color: currentTheme.menuText }">{{ String(ttsRate).replace(/\.?0+$/, '') }}x</text>
-      </view>
-      <view class="tts-dock-btn" @tap="toggleEngine">
-        <text :style="{ color: currentTheme.menuText }">{{ ttsEngineName === 'edge' ? '在线' : '本地' }}</text>
-      </view>
-      <view class="tts-dock-btn" @tap="playFromCurrentPage">
-        <text :style="{ color: currentTheme.menuText }">本页</text>
-      </view>
-      <text class="tts-dock-progress" :style="{ color: currentTheme.menuText }">
-        {{ ttsParagraph >= 0 ? ttsParagraph + 1 : 0 }} / {{ ttsTotal }}
-      </text>
+      <!-- 迷你态：封面 + 圆形播放/暂停 + 进度（点击展开） + 关闭听书 -->
+      <template v-if="!ttsDockExpanded">
+        <image
+          v-if="loadingCoverUrl && !coverFailed"
+          class="tts-mini-cover"
+          :src="loadingCoverUrl"
+          mode="aspectFill"
+        />
+        <view v-else class="tts-mini-cover tts-mini-cover-ph">
+          <text class="tts-mini-cover-glyph" :style="{ color: currentTheme.menuText }">♪</text>
+        </view>
+        <view class="tts-mini-play" @tap="tts.toggle()">
+          <wd-icon :name="ttsPlaying && !ttsPaused ? 'pause' : 'play'" size="15px" color="#fff" />
+        </view>
+        <view class="tts-mini-info" @tap="ttsDockExpanded = true">
+          <text class="tts-mini-progress" :style="{ color: currentTheme.menuText }">{{ ttsParagraph >= 0 ? ttsParagraph + 1 : 0 }}/{{ ttsTotal }}</text>
+          <text class="tts-mini-sub" :style="{ color: currentTheme.menuText }">{{ ttsVoiceGender === 'male' ? '男声' : '女声' }} · {{ String(ttsRate).replace(/\.?0+$/, '') }}x · 展开</text>
+        </view>
+        <view class="tts-mini-close" @tap="toggleTts">
+          <wd-icon name="close" size="14px" :color="currentTheme.menuText" />
+        </view>
+      </template>
+      <!-- 展开态：完整控制 -->
+      <template v-else>
+        <view class="tts-dock-btn tts-dock-btn--primary" @tap="tts.toggle()">
+          <text :style="{ color: currentTheme.menuText }">{{ ttsPlaying && !ttsPaused ? '暂停' : '播放' }}</text>
+        </view>
+        <view class="tts-dock-btn" @tap="tts.stop()">
+          <text :style="{ color: currentTheme.menuText }">停止</text>
+        </view>
+        <view class="tts-dock-btn" @tap="cycleRate">
+          <text :style="{ color: currentTheme.menuText }">{{ String(ttsRate).replace(/\.?0+$/, '') }}x</text>
+        </view>
+        <view class="tts-dock-btn" @tap="toggleVoiceGender">
+          <text :style="{ color: currentTheme.menuText }">{{ ttsVoiceGender === 'male' ? '男声' : '女声' }}</text>
+        </view>
+        <view class="tts-dock-btn" @tap="toggleEngine">
+          <text :style="{ color: currentTheme.menuText }">{{ ttsEngineName === 'edge' ? '在线' : '本地' }}</text>
+        </view>
+        <view class="tts-dock-btn" @tap="playFromCurrentPage">
+          <text :style="{ color: currentTheme.menuText }">本页</text>
+        </view>
+        <view class="tts-dock-btn" @tap="ttsDockExpanded = false">
+          <text :style="{ color: currentTheme.menuText }">收起</text>
+        </view>
+      </template>
     </view>
 
     <!-- ═══ Settings panel ═══ -->
@@ -1536,6 +1773,134 @@ onUnload(() => {
   z-index: 999;
 }
 
+/* ── 加载动画「墨字渐显」（仅加载超过 280ms 才出现）──
+   签名元素：竖排文案在常驻书名号《》框内逐字晕染，一轮写完淡出换下一句；
+   字体刻意用宋体系衬线呼应纸书。ink 色取自当前阅读主题文字色。 */
+.nv-loading-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48rpx 0 8rpx;
+}
+.nv-loading-stage {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 48rpx;
+  min-height: 440rpx;
+}
+/* 封面书影：入场落定（上浮+微倾转正），随后随墨字周期轻浮——像把书摆上台面 */
+.nv-cover {
+  width: 280rpx;
+  height: 400rpx;
+  border-radius: 12rpx;
+  box-shadow: 0 18rpx 44rpx rgba(0, 0, 0, 0.3);
+  animation:
+    nv-cover-settle 0.6s ease-out both,
+    nv-cover-float 2.4s ease-in-out 0.6s infinite;
+}
+@keyframes nv-cover-settle {
+  from { opacity: 0; transform: translateY(20rpx) rotate(-4deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0deg); }
+}
+@keyframes nv-cover-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8rpx); }
+}
+.nv-ink {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4rpx;
+  /* 固定高度容纳最长文案（8 字 + 书名号），换句时不跳动 */
+  height: 440rpx;
+  justify-content: center;
+  font-family: 'Songti SC', 'Noto Serif SC', 'SimSun', serif;
+  animation: nv-ink-cycle 2.4s ease forwards;
+}
+.nv-ink-char {
+  font-size: 34rpx;
+  line-height: 1.15;
+  color: var(--nv-ink);
+  opacity: 0;
+  animation: nv-ink-in 0.5s ease forwards;
+}
+.nv-ink-bracket {
+  font-size: 40rpx;
+  line-height: 1.1;
+  color: var(--nv-ink);
+  opacity: 0;
+  animation: nv-ink-bracket-in 0.6s ease forwards;
+}
+.nv-ink-bracket-close { animation-delay: 0.7s; }
+@keyframes nv-ink-in {
+  from { opacity: 0; transform: translateY(10rpx); }
+  to { opacity: 0.92; transform: translateY(0); }
+}
+@keyframes nv-ink-bracket-in {
+  from { opacity: 0; }
+  to { opacity: 0.3; }
+}
+@keyframes nv-ink-cycle {
+  0%, 80% { opacity: 1; }
+  95%, 100% { opacity: 0; }
+}
+/* 墨条：细线上一段墨色来回刷，像笔蘸墨（替代通用跳动圆点） */
+.nv-stroke {
+  position: relative;
+  margin-top: 36rpx;
+  width: 180rpx;
+  height: 4rpx;
+  border-radius: 2rpx;
+  overflow: hidden;
+  background: var(--nv-ink);
+  opacity: 0.18;
+}
+.nv-stroke-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 2rpx;
+  background: var(--nv-ink);
+  opacity: 0.9;
+  animation: nv-stroke-sweep 1.2s ease-in-out infinite;
+}
+@keyframes nv-stroke-sweep {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(320%); }
+}
+.nv-skel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8rpx;
+  opacity: 0.7;
+}
+.nv-skel::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.25) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: nv-skel-sweep 1.6s ease-in-out infinite;
+}
+@keyframes nv-skel-sweep {
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-ink { animation: none; }
+  .nv-ink-char { animation: none; opacity: 0.92; transform: none; }
+  .nv-ink-bracket { animation: none; opacity: 0.3; }
+  .nv-cover { animation: none; }
+  .nv-stroke-fill { animation: none; transform: translateX(30%); }
+  .nv-skel::after { animation: none; display: none; }
+}
+
 
 /* Content area */
 .content-area {
@@ -1574,6 +1939,12 @@ onUnload(() => {
   display: block;
   font-family: 'PingFang SC', sans-serif;
   word-break: break-all;
+}
+
+/* 跟读高亮：正在朗读的段（对标番茄的黄色高亮带），色随应用 accent */
+.line-speaking {
+  background: rgba(var(--wot-color-theme-rgb), 0.16);
+  border-radius: 4rpx;
 }
 
 .line-title {
@@ -1767,18 +2138,89 @@ onUnload(() => {
   z-index: 102;
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding: 16rpx 20rpx;
+  gap: 8rpx;
+  padding: 16rpx 14rpx;
   border-radius: 999rpx;
   box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.25);
 }
 
 .tts-dock-btn {
-  padding: 10rpx 20rpx;
+  padding: 10rpx 14rpx;
   border-radius: 999rpx;
   font-size: 24rpx;
   border: 1rpx solid rgba(128, 128, 128, 0.3);
   white-space: nowrap;
+}
+
+/* ── 迷你态浮层：封面 + 圆形播放钮 + 进度 + 关闭（对标番茄左下角迷你条）── */
+.tts-dock--mini {
+  gap: 16rpx;
+  padding: 12rpx 20rpx;
+}
+
+.tts-mini-cover {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 12rpx;
+  flex-shrink: 0;
+}
+
+.tts-mini-cover-ph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(128, 128, 128, 0.25);
+}
+
+.tts-mini-cover-glyph {
+  font-size: 32rpx;
+}
+
+.tts-mini-play {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 50%;
+  background: var(--zy-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  &:active { transform: scale(0.92); }
+}
+
+.tts-mini-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+
+  &:active { opacity: 0.7; }
+}
+
+.tts-mini-progress {
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.tts-mini-sub {
+  font-size: 20rpx;
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tts-mini-close {
+  width: 48rpx;
+  height: 48rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  &:active { opacity: 0.6; }
 }
 
 .tts-dock-btn--primary {

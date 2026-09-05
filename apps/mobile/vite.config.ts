@@ -7,12 +7,14 @@ import UniHelperPages from '@uni-helper/vite-plugin-uni-pages'
 import AutoImport from 'unplugin-auto-import/vite'
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
+import tls from 'node:tls'
 import { Readable } from 'node:stream'
 import { execFileSync } from 'node:child_process'
 import { loadEnv } from 'vite'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
 import { stripM3u8Ads, defaultRewriteUri } from '../../packages/m3u8-strip/src'
+import { EDGE_FORGED_HEADERS } from '../../packages/shared/src/novel/tts/edge-tts-engine'
 
 /**
  * m3u8 文本改写 (H5 dev 兜底): 调用 packages/m3u8-strip 的 stripM3u8Ads 做广告过滤 + URI 重写。
@@ -186,6 +188,53 @@ function corsProxyPlugin(): Plugin {
   return {
     name: 'cors-proxy',
     configureServer(server) {
+      // /__ws-proxy/：Edge TTS (speech.platform.bing.com) 现校验 Origin/UA，浏览器直连
+      // wss 必 403（2026-09 实测：extension Origin + Edg UA 才放行）。dev 下由 vite 以
+      // 伪造头代为完成 WS 握手，之后纯字节管道转发（H5 prod 无 dev server，听书不可用）
+      server.httpServer?.on('upgrade', (req, clientSocket, head) => {
+        if (!req.url?.startsWith('/__ws-proxy/')) return
+        try {
+          const target = new URL(req.url, 'http://localhost').searchParams.get('target') || ''
+          if (!/^wss:\/\/speech\.platform\.bing\.com\//.test(target)) {
+            clientSocket.destroy()
+            return
+          }
+          const upstream = new URL(target)
+          const lines = [
+            `GET ${upstream.pathname}${upstream.search} HTTP/1.1`,
+            `Host: ${upstream.host}`,
+            'Upgrade: websocket',
+            'Connection: Upgrade',
+            `Origin: ${EDGE_FORGED_HEADERS.Origin}`,
+            `User-Agent: ${EDGE_FORGED_HEADERS['User-Agent']}`,
+          ]
+          for (let i = 0; i < req.rawHeaders.length; i += 2) {
+            if (/^sec-websocket-(key|version|protocol|extensions)$/i.test(req.rawHeaders[i])) {
+              lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`)
+            }
+          }
+          const remote = tls.connect({ host: upstream.hostname, port: 443, servername: upstream.hostname }, () => {
+            remote.write(lines.join('\r\n') + '\r\n\r\n')
+            if (head?.length) remote.write(head)
+          })
+          clientSocket.setNoDelay(true)
+          clientSocket.pipe(remote)
+          remote.pipe(clientSocket)
+          console.log(`[ws-proxy] ${new Date().toLocaleTimeString()} → ${upstream.host}${upstream.pathname.slice(0, 40)}…（伪造 Edge 头）`)
+          const kill = () => {
+            clientSocket.destroy()
+            remote.destroy()
+          }
+          clientSocket.on('error', (e) => console.warn('[ws-proxy] client err:', e.message))
+          clientSocket.on('close', kill)
+          remote.on('error', (e) => console.warn('[ws-proxy] upstream err:', e.message))
+          remote.on('close', kill)
+        }
+        catch {
+          clientSocket.destroy()
+        }
+      })
+
       server.middlewares.use('/__proxy', async (req, res) => {
         const targetUrl = decodeURIComponent((req.url || '').slice(1))
         if (!targetUrl || !targetUrl.startsWith('http')) {
@@ -369,6 +418,17 @@ export default async ({ mode }: { mode: string }) => {
         usePolling: true,
         interval: 300,
       },
+    },
+    // workspace 包排除预构建：@zplayer/shared 经 pnpm 软链进 apps/mobile/node_modules，
+    // 预打包产物（.vite/deps/@zplayer_shared_*.js）感知不到软链源码的修改——改 shared 后
+    // H5 dev 一直供旧代码（HMR 与重启都不触发重新预构建，重启前须删 .vite 缓存）。
+    // 排除后走源码模块图，重启 dev server 即生效（2026-09-05 TTS 日志排障时定位）。
+    // include：shared 源码里的 CJS 依赖（crypto-js/md5/node-html-parser）脱离预构建后
+    // 没有 CJS→ESM 互操作，必须按 vite 官方「linked-dep > cjs-dep」语法显式预构建，
+    // 否则报 `does not provide an export named 'default'`（kugou.ts:1 crypto-js）。
+    optimizeDeps: {
+      exclude: ['@zplayer/shared', '@zplayer/m3u8-strip'],
+      include: ['@zplayer/shared > crypto-js', '@zplayer/shared > md5', '@zplayer/shared > node-html-parser'],
     },
     define: {
       __MUSIC__: JSON.stringify(env.VITE_BUILD !== 'video'),

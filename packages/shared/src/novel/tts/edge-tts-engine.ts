@@ -6,7 +6,9 @@
  * - 查询参数：TrustedClientToken + Sec-MS-GEC（5 分钟窗口 SHA-256，BigInt 计算）+ Sec-MS-GEC-Version + ConnectionId
  * - 连接后先发 Path:speech.config（JSON），再发 Path:ssml（XML）
  * - 文本帧：turn.start / audio.metadata / turn.end；二进制帧：2 字节大端 header 长度（含末尾 CRLF）+ header + MP3
- * - 浏览器 WebSocket 不能自定义 Origin/UA，lobe-tts 同款方案仅靠查询参数即可工作
+ * - 鉴权：2026-09 起服务端校验 Origin/UA（无 Edge 系头一律 403），裸浏览器 WebSocket 已不可用。
+ *   各端连接方式：Electron 走主进程桥（伪造头）；APP 走 uni.connectSocket（原生 socket 可自定义头）；
+ *   H5 dev 走 vite /__ws-proxy/（服务端代握手）；H5 prod 无服务端，听书不可用
  *
  * 设计：
  * - speak() 同步火抛；内部异步管道（合成 → Blob → <audio> 播放）用 gen 计数取消旧任务
@@ -121,6 +123,69 @@ export function randomUuid(): string {
 /** 构造 WebSocket 连接 URL（浏览器无法自定义 Origin/UA，鉴权全靠查询参数） */
 export function buildEdgeWsUrl(connectionId: string, secMsGec: string, version = SEC_MS_GEC_VERSION): string {
   return `${EDGE_WSS_BASE}?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC=${secMsGec}&Sec-MS-GEC-Version=${version}&ConnectionId=${connectionId}`
+}
+
+// ── 移动端连接策略（2026-09：服务端校验 Origin/UA 后浏览器裸 ws 必 403）──
+
+/** 伪造的 Edge 握口头。Origin 取 lobe-tts 同款扩展 id；UA 的 Edg 版本派生自 SEC_MS_GEC_VERSION（保持一致） */
+export const EDGE_FORGED_HEADERS = {
+  Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+  get 'User-Agent'() {
+    const ver = SEC_MS_GEC_VERSION.slice(2)
+    return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${ver} Safari/537.36 Edg/${ver}`
+  },
+}
+
+/** uni-app APP 逻辑层：无 WebSocket 全局，但有 uni.connectSocket（原生 socket 可自定义头） */
+export function uniSocketAvailable(): boolean {
+  try {
+    const uniApi = (globalThis as unknown as { uni?: { connectSocket?: unknown } }).uni
+    return typeof WebSocket === 'undefined' && typeof uniApi?.connectSocket === 'function'
+  }
+  catch {
+    return false
+  }
+}
+
+/** uni-app H5 构建（UNI_PLATFORM 编译期替换）。走同源 vite dev /__ws-proxy/ 代握手 */
+export function isUniH5(): boolean {
+  try {
+    return typeof process !== 'undefined' && (process as unknown as { env?: Record<string, string> }).env?.UNI_PLATFORM === 'h5'
+  }
+  catch {
+    return false
+  }
+}
+
+/** H5 dev 代理 URL：同源 http ws → vite /__ws-proxy/（wss 目标经 encode 带在 query 上） */
+export function h5ProxyWsUrl(url: string): string {
+  const host = typeof location !== 'undefined' && location.host ? location.host : 'localhost:5173'
+  return `ws://${host}/__ws-proxy/?target=${encodeURIComponent(url)}`
+}
+
+/**
+ * uni.connectSocket 的 WebSocket 形状适配（引擎只用到 onopen/onmessage/onerror/onclose/send/close）。
+ * 回调参数传普通对象（APP 逻辑层无 DOM Event）；二进制帧 APP 端原生给 ArrayBuffer，
+ * 与 ws.binaryType='arraybuffer' 路径一致。
+ */
+export function createUniEdgeSocket(url: string): unknown {
+  const uniApi = (globalThis as unknown as { uni: { connectSocket: (o: unknown) => any } }).uni
+  const task = uniApi.connectSocket({
+    url,
+    header: { ...EDGE_FORGED_HEADERS },
+    multiple: true,
+  })
+  const like: Record<string, unknown> = {
+    send: (data: string) => task.send({ data }),
+    close: () => {
+      try { task.close({}) } catch { /* noop */ }
+    },
+  }
+  task.onOpen(() => (like.onopen as ((e?: unknown) => void) | undefined)?.({}))
+  task.onMessage((ev: { data: string | ArrayBuffer }) => (like.onmessage as ((e: { data: string | ArrayBuffer }) => void) | undefined)?.({ data: ev.data }))
+  task.onError(() => (like.onerror as ((e?: unknown) => void) | undefined)?.({}))
+  task.onClose(() => (like.onclose as ((e?: unknown) => void) | undefined)?.({ wasClean: true }))
+  return like
 }
 
 /** 服务不支持的控制字符替换为空格（OCR 竖表符等），换行/制表符保留 */
@@ -266,7 +331,7 @@ export class EdgeTtsEngine implements NovelTtsEngine {
   }
 
   speak(text: string): void {
-    if (!text || (!this.bridgeAvailable() && typeof WebSocket === 'undefined')) return
+    if (!text || (!this.bridgeAvailable() && typeof WebSocket === 'undefined' && !uniSocketAvailable())) return
     this.paused = false
     const myGen = ++this.gen
     this.closeWs()
@@ -367,6 +432,7 @@ export class EdgeTtsEngine implements NovelTtsEngine {
     return new Promise((resolve, reject) => {
       const requestId = randomUuid()
       const api = (window as any).electronAPI
+      console.log(`[tts:edge] bridge(electron main) connect: ${parts.length} 段, voice=${this.voice}`)
       let settled = false
       const abortFn = () => {
         if (settled) return
@@ -415,14 +481,26 @@ export class EdgeTtsEngine implements NovelTtsEngine {
 
   private openAndSynthesize(parts: string[], secMsGec: string, myGen: number): Promise<Blob> {
     return new Promise((resolve, reject) => {
+      const t0 = Date.now()
       const chunks: Uint8Array[] = []
       let partIndex = 0
       let settled = false
       let started = false
+      let audioBytes = 0
       let timer: ReturnType<typeof setTimeout> | undefined
       let ws: WebSocket
       try {
-        ws = new WebSocket(buildEdgeWsUrl(randomUuid(), secMsGec))
+        // 连接策略：APP 原生 uni.connectSocket（可伪造 Origin/UA 头）→
+        // uni H5 dev 走同源 /__ws-proxy/（vite 服务端代握手）→ 其余裸 WebSocket（electron 有桥不会到这）
+        const transport = uniSocketAvailable() ? 'uni-socket' : (isUniH5() ? 'h5-ws-proxy' : 'browser-ws')
+        console.log(`[tts:edge] ${transport} connect: ${parts.length} 段, voice=${this.voice}`)
+        if (uniSocketAvailable()) {
+          ws = createUniEdgeSocket(buildEdgeWsUrl(randomUuid(), secMsGec)) as unknown as WebSocket
+        }
+        else {
+          const target = buildEdgeWsUrl(randomUuid(), secMsGec)
+          ws = new WebSocket(isUniH5() ? h5ProxyWsUrl(target) : target)
+        }
       }
       catch (err) {
         reject(err instanceof Error ? err : new Error(String(err)))
@@ -451,6 +529,7 @@ export class EdgeTtsEngine implements NovelTtsEngine {
       }
 
       ws.onopen = () => {
+        console.log(`[tts:edge] ws open (${Date.now() - t0}ms)`)
         if (myGen !== this.gen) {
           try { ws.close() } catch { /* noop */ }
           return
@@ -471,6 +550,7 @@ export class EdgeTtsEngine implements NovelTtsEngine {
         if (typeof ev.data === 'string') {
           const { path } = parseTextFrame(ev.data)
           if (path === 'turn.end') {
+            console.log(`[tts:edge] 段 ${partIndex + 1}/${parts.length} 合成完，音频 ${audioBytes} bytes (${Date.now() - t0}ms)`)
             partIndex++
             if (partIndex < parts.length) {
               sendNextPart()
@@ -480,7 +560,10 @@ export class EdgeTtsEngine implements NovelTtsEngine {
               if (timer) clearTimeout(timer)
               if (this.ws === ws) this.ws = null
               try { ws.close() } catch { /* noop */ }
-              if (chunks.length) resolve(new Blob(chunks.map(c => new Uint8Array(c)), { type: 'audio/mpeg' }))
+              if (chunks.length) {
+                console.log(`[tts:edge] 合成完成 ${chunks.reduce((n, c) => n + c.length, 0)} bytes / ${Date.now() - t0}ms`)
+                resolve(new Blob(chunks.map(c => new Uint8Array(c)), { type: 'audio/mpeg' }))
+              }
               else reject(new Error('未收到音频数据'))
             }
           }
@@ -489,14 +572,19 @@ export class EdgeTtsEngine implements NovelTtsEngine {
           const frame = parseAudioFrame(ev.data)
           if (frame && frame.path === 'audio' && frame.data.length) {
             chunks.push(frame.data)
+            audioBytes += frame.data.length
             resetTimer()
           }
         }
       }
 
-      ws.onerror = () => fail('Edge TTS 连接失败', true)
+      ws.onerror = () => {
+        console.warn(`[tts:edge] ws error (${Date.now() - t0}ms, ${started ? '已开始收流' : '未收到数据'})`)
+        fail('Edge TTS 连接失败（源站限流时请稍后再试）', true)
+      }
       ws.onclose = () => {
         if (settled) return
+        console.warn(`[tts:edge] ws 意外关闭 (${Date.now() - t0}ms, ${started ? '已开始收流' : '未收到数据'})`)
         // 已收到首帧后的意外关闭不重试（可能重复合成）
         fail('Edge TTS 连接意外关闭', !started)
       }

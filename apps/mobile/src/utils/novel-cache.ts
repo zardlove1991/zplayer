@@ -21,7 +21,7 @@
  * 批量下载容错：单章失败不中断整本，失败章节记录到结果，全部结束后汇总。
  */
 
-import { getNovelChapterContent, getNovelChapterPage } from '@zplayer/shared/novel'
+import { getNovelChapterContent, getNovelChapterPage, utf8ByteLength } from '@zplayer/shared/novel'
 import type { NovelBook, NovelChapter } from '@zplayer/shared/novel'
 import {
   ensureDir,
@@ -74,8 +74,10 @@ export async function fetchNovelChapterText(
 
 // ─── 写盘 / 读盘 ──────────────────────────────────────────
 
+// APP 逻辑层（部分安卓 webview）没有 TextEncoder，用 shared 的手写 UTF-8 实现
+// （与 novel-txt-export 同款，netease-crypto / sync/crypto 均有同类兜底先例）
 function textBytes(text: string): number {
-  return new TextEncoder().encode(text).length
+  return utf8ByteLength(text)
 }
 
 /** 构建章节 _meta.json（章节是缓存单元，title=章节名，subtitle=书名）。 */

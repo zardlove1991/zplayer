@@ -776,3 +776,23 @@ curl -s -m 20 "http://localhost:9423/__proxy/<encoded-url>"
 4. **「fetch 成功但解析 0 条」和「fetch 失败」是两类故障**。健康检查/同步必须先查状态码再解析，否则 502 错误页被当内容解析，错误文案把网络故障伪装成「格式问题」，排查方向直接跑偏。
 5. **「desktop 好 / H5 坏」的第三种模式**：除了「Node fetch 不跟随系统代理」，还有「`/__proxy/` 会改写响应体」——desktop 拿原始字节、H5 拿改写后的文本。凡是代理改写响应内容，都要想清楚下游有没有把它当**数据**（而不是播放流）解析的路径；内容改写必须有可靠的内容形态判别，不能只看 Content-Type。
 6. **排查别停在第一层**：昨天 curl 验证 ghproxy 死了就下了结论，没查用户当前源其实是另一条（zbds）。console 报错的 URL ≠ 用户正在用的 URL——先看 store 里 `currentSourceId` 指向谁。
+
+### Edge TTS 听书 mobile 端连接失败：Origin/UA 校验 + 每 IP 握手节流（2026-09-05）
+
+**症状**：mobile 端小说听书报 `[tts] 引擎错误: Edge TTS 连接失败`，console 见 `wss://speech.platform.bing.com/... WebSocket connection failed`。desktop 端正常。
+
+**根因（两层叠加）**：
+
+1. **服务端校验 Origin/UA（实锤）**：2026-09 起 Edge TTS 端点要求 Edge 系头。同刻 A/B 实测——无 Origin/UA → 403；浏览器真实头（localhost Origin + Chrome UA）→ 403；`Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold` + UA 含 `Edg/<版本>`（与 Sec-MS-GEC-Version 对应）→ 101。引擎注释「浏览器仅靠查询参数即可（lobe-tts 方案）」已过时。desktop 没坏是因为走 Electron 主进程桥伪造了头。
+2. **每 IP 握手节流（叠加）**：带正确伪造头也会间歇 403，与请求方法/头顺序/TLS 指纹无关（raw 复刻 ws-lib 头顺序照样 403，而 ws-lib 同时段拿过 101），只与静默时长相关——反突发限流，静默数分钟后恢复。**诊断时连续打握手会把配额打光**：测出一次 403 就停，等 5 分钟以上再测单次。
+
+**修复（`packages/shared/src/novel/tts/edge-tts-engine.ts` + `apps/mobile/vite.config.ts`）**：
+
+- **APP**：`uni.connectSocket({ url, header: EDGE_FORGED_HEADERS, multiple: true })` + SocketTask→WebSocket 形状适配（`createUniEdgeSocket`；回调参数传普通对象，APP 逻辑层无 DOM Event；二进制帧原生给 ArrayBuffer 与 `binaryType='arraybuffer'` 路径一致）。检测条件：`typeof WebSocket === 'undefined' && uni.connectSocket 存在`（H5 两者都有故天然排除）。
+- **H5 dev**：vite dev server 加 `/__ws-proxy/` upgrade 处理（`server.httpServer.on('upgrade')`）——浏览器握手透传，仅替换 Origin/UA 两行（保留 Sec-WebSocket-Key/Version/Extensions），之后纯字节管道转发到上游 TLS，不依赖 ws 包。引擎 H5 侧 `h5ProxyWsUrl()` 换同源代理 URL（`process.env.UNI_PLATFORM === 'h5'` 编译期替换判定）。
+- **H5 prod**：无 dev server 无法伪造头，听书不可用（已知限制）；iOS 上 `User-Agent` 自定义头可能被原生层忽略（Android 为主要目标）。
+
+**关键教训**：
+1. 外部端点的「过时认知」要用**同刻 A/B 实测**推翻——第一轮三变体（无头/浏览器头/Edge 头）对照一次定性，避免在单一变体上反复试探。
+2. 间歇性 403 先怀疑节流再怀疑方法：连续重试只会让节流更热，把「方法 A/B」做成「时间噪声」，两头都测不准。正确姿势是每个变体单发、间隔 >5 分钟。
+3. 时钟偏差检查（对照 HTTP Date 头）是 GEC 类时间令牌 403 的标准排除项——本机偏差仅 1.3s，排除。

@@ -5,7 +5,7 @@
         <text class="brand-name">zplayer</text>
       </view>
       <view class="header-actions">
-        <view v-if="siteStore?.currentSite" class="source-pill" @tap="goToMy">
+        <view v-if="siteStore?.currentSite" class="source-pill" @tap="showSourcePopup = true">
           <text class="source-pill-text">{{ siteStore.currentSite.name }}</text>
           <wd-icon name="arrow-down" size="12px" color="var(--zy-accent)" />
         </view>
@@ -102,6 +102,51 @@
       </view>
     </view>
 
+    <!-- 快捷切换数据源弹层 -->
+    <wd-popup
+      v-model="showSourcePopup"
+      position="bottom"
+      :safe-area-inset-bottom="true"
+      :z-index="500"
+      custom-style="border-radius: 24rpx 24rpx 0 0;"
+    >
+      <view class="source-popup">
+        <view class="source-popup-header">
+          <text class="source-popup-title">切换数据源</text>
+          <view class="source-popup-close" @tap="showSourcePopup = false">
+            <wd-icon name="close" size="20px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+
+        <scroll-view scroll-y class="source-list">
+          <view
+            v-for="s in siteStore.enabledSites"
+            :key="s.id"
+            class="source-item"
+            :class="{ active: s.id === siteStore.currentSiteId }"
+            @tap="switchSite(s.id)"
+          >
+            <view class="source-item-main">
+              <text class="source-item-name">{{ s.name }}</text>
+              <text class="source-item-type">{{ siteTypeLabel(s.type) }}</text>
+            </view>
+            <wd-icon
+              v-if="s.id === siteStore.currentSiteId"
+              name="check"
+              size="18px"
+              color="var(--zy-accent)"
+            />
+          </view>
+        </scroll-view>
+
+        <view class="source-manage" @tap="goToSourceManager">
+          <wd-icon name="setting" size="16px" color="var(--zy-text-secondary)" />
+          <text class="source-manage-text">管理数据源</text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </wd-popup>
+
   </view>
 </template>
 <script setup lang="ts">
@@ -127,6 +172,35 @@ const categories = ref<CmsCategory[]>([{ id: REC_TAG, name: '推荐' }]);
 const activeCategory = ref(REC_TAG);
 const categoriesLoaded = ref(false);
 const headerHeight = ref(0);
+const showSourcePopup = ref(false);
+
+// 与 source-edit 的 adapterTypes 文案保持一致
+const SITE_TYPE_LABELS: Record<string, string> = {
+  t0: 'T0 XML',
+  t1: 'T1 JSON',
+  't3-alist': 'T3 Alist',
+  't3-appys-v2': 'T3 AppYsV2',
+  't4-drpys': 'T4 Drpys',
+  't4-drpyjs0': 'T4 DrpyJs0',
+  't4-catvod': 'T4 Catvod',
+  bilibili: 'Bilibili',
+};
+
+function siteTypeLabel(type: string) {
+  return SITE_TYPE_LABELS[type] || type;
+}
+
+function switchSite(id: string) {
+  if (id !== siteStore.currentSiteId) {
+    siteStore.setCurrentSite(id);
+  }
+  showSourcePopup.value = false;
+}
+
+function goToSourceManager() {
+  showSourcePopup.value = false;
+  uni.navigateTo({ url: '/pages-sub/source-manager/index' });
+}
 
 // z-paging 惰性挂载：tab 栏显示全部分类，但 z-paging 只在首次激活时创建。
 // 聚合插件导入后分类会从 1 个瞬间涨到 N 个，若每个 wd-tab 都常驻一个 z-paging（内部
@@ -337,6 +411,8 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
 
   .music-note-glyph {
     /* 音符字形视觉重量略大于同号描边图标，字号微调对齐 wd-icon 20px 的观感 */
@@ -344,8 +420,92 @@ onMounted(() => {
     line-height: 1;
     color: var(--zy-text);
   }
+}
+
+/* 快捷切换数据源弹层 */
+.source-popup {
+  padding: 32rpx 32rpx 16rpx;
+}
+
+.source-popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24rpx;
+}
+
+.source-popup-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+}
+
+.source-popup-close {
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.source-list {
+  max-height: 55vh;
+}
+
+.source-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 20rpx;
+  border-radius: 16rpx;
+
+  &.active {
+    background: color-mix(in srgb, var(--zy-accent) 8%, transparent);
+  }
+
+  &:active {
+    background: var(--zy-bg-card);
+  }
+}
+
+.source-item-main {
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+  min-width: 0;
+  flex: 1;
+}
+
+.source-item-name {
+  font-size: 28rpx;
+  color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-item-type {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
   background: var(--zy-bg-card);
-  border: 1rpx solid var(--zy-border);
+}
+
+.source-manage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  margin-top: 16rpx;
+  padding: 24rpx 0 8rpx;
+  border-top: 1rpx solid var(--zy-border);
+}
+
+.source-manage-text {
+  font-size: 26rpx;
+  color: var(--zy-text-secondary);
 }
 
 /* Film Grid */
