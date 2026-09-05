@@ -17,6 +17,8 @@ uni_modules/
 .workbuddy/
 .playwright-mcp
 .mimosa
+.hbuilderx/
+.zcode/
 
 # uni-app 离线打包
 # DCloud SDK AAR（约 30M）随仓库提交：GitHub Actions 是全新机器，SDK 不在 npm/Maven 上，
