@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { findActiveLyricIndex, parseLyrics, getMusicAdapter, getAllMusicPlatforms } from '@zplayer/shared/music'
+import { MUSIC_RATES } from '@/composables/useMusic'
 import { formatTime } from '@/utils/format-time'
 import type { PlayMode } from '@zplayer/shared/music'
 
@@ -11,7 +12,7 @@ definePage({
   },
 })
 
-const { musicStore, togglePlay, playSong, stopMusic, seekTo, cyclePlayMode, refreshLyrics, cycleMusicRate, getMusicRate, setSleepTimer, getSleepState, switchToSource } = useMusic()
+const { musicStore, togglePlay, playSong, stopMusic, seekTo, cyclePlayMode, refreshLyrics, setMusicRate, getMusicRate, setSleepTimer, getSleepState, switchToSource } = useMusic()
 const { statusBarHeight } = useStatusBar()
 
 // 播放倍速标签
@@ -22,10 +23,10 @@ const rateLabel = computed(() => {
 
 // 睡眠定时器
 const sleepOpts = [0, 15, 30, 45, 60, -1]
-const sleepLabel = computed(() => {
+const sleepValueText = computed(() => {
   const s = getSleepState()
-  if (s.mode === 'after-song') return '本曲后'
-  if (s.mode === 'timer') return s.remaining + 'min'
+  if (s.mode === 'after-song') return '播完本曲'
+  if (s.mode === 'timer') return `${s.remaining} 分钟后`
   return ''
 })
 function onSleepTap() {
@@ -85,6 +86,10 @@ function onSwiperChange(e: any) {
   swiperCurrent.value = e.detail.current
 }
 
+function switchSlide(idx: number) {
+  swiperCurrent.value = idx
+}
+
 const coverStyle = computed(() => {
   const cover = musicStore.currentSong?.cover
   return cover ? { backgroundImage: `url(${cover})` } : {}
@@ -110,7 +115,19 @@ const activeLyricIdx = computed(() => findActiveLyricIndex(parsedLyrics.value, m
 
 const activeLyricId = computed(() => activeLyricIdx.value < 0 ? '' : `lyric-${activeLyricIdx.value}`)
 
-const swipeHintText = computed(() => swiperCurrent.value === 0 ? '左滑查看歌词' : '右滑返回封面')
+/** 歌词偏移显示值（更多面板 stepper） */
+const lyricOffsetText = computed(() => {
+  const v = musicStore.lyricOffset
+  if (v > 0) return `+${v}s`
+  if (v < 0) return `${v}s`
+  return '0s'
+})
+
+function resetLyricOffset() {
+  if (musicStore.lyricOffset === 0) return
+  musicStore.setLyricOffset(0)
+  uni.showToast({ title: '偏移已重置', icon: 'none' })
+}
 
 /** 当前播放模式对应的图标名（wot 无 repeat/shuffle，用近义图标代指，配 toast 文字消除歧义） */
 const PLAY_MODE_ICON: Record<PlayMode, string> = {
@@ -201,19 +218,60 @@ function onSwapSourceTap() {
       const target = candidates[r.tapIndex]?.source
       if (!target) return
       swapping.value = true
+      uni.showLoading({ title: '正在换源…' })
       try {
         const res = await switchToSource(target)
+        uni.hideLoading()
         const name = getMusicAdapter(target)?.getDisplayName() || target
         if (res === 'ok') uni.showToast({ title: `已切换到${name}`, icon: 'none' })
         else if (res === 'nomatch') uni.showToast({ title: `${name} 未找到同名歌曲`, icon: 'none' })
         else if (res === 'same') uni.showToast({ title: '当前就是该源', icon: 'none' })
         else uni.showToast({ title: '换源失败', icon: 'none' })
       }
+      catch {
+        uni.hideLoading()
+        uni.showToast({ title: '换源失败', icon: 'none' })
+      }
       finally {
         swapping.value = false
       }
     },
   })
+}
+
+// ── 更多面板（头部 ···）：看MV / 换源 / 倍速 / 定时 ──
+const showMore = ref(false)
+
+/** 倍速或定时生效中 → 头部 ··· 亮小红点提示 */
+const showMoreDot = computed(() => getMusicRate() !== 1 || !!sleepValueText.value)
+
+const curSourceName = computed(() => {
+  const src = musicStore.currentSong?.source
+  return src ? (getMusicAdapter(src)?.getDisplayName() || src) : ''
+})
+
+function onMoreMv() {
+  showMore.value = false
+  goMv()
+}
+
+function onMoreSwap() {
+  showMore.value = false
+  onSwapSourceTap()
+}
+
+function onMoreRate() {
+  showMore.value = false
+  const cur = getMusicRate()
+  uni.showActionSheet({
+    itemList: MUSIC_RATES.map(r => `${r}x${r === cur ? ' · 当前' : ''}`),
+    success: (r) => setMusicRate(MUSIC_RATES[r.tapIndex]),
+  })
+}
+
+function onMoreSleep() {
+  showMore.value = false
+  onSleepTap()
 }
 </script>
 
@@ -228,8 +286,9 @@ function onSwapSourceTap() {
        <text class="header-title">{{ musicStore.currentSong?.title || '未播放' }}</text>
        <text class="header-artist">{{ musicStore.currentSong?.artist || '' }}</text>
      </view>
-     <view class="mode-btn" @tap="cyclePlayMode">
-       <wd-icon :name="playModeIcon" size="22px" color="var(--zy-text)" />
+     <view class="more-btn" @tap="showMore = true">
+       <wd-icon name="more" size="22px" color="var(--zy-text)" />
+       <view v-if="showMoreDot" class="more-dot" />
      </view>
    </view>
 
@@ -286,25 +345,11 @@ function onSwapSourceTap() {
       </swiper-item>
     </swiper>
 
-   <!-- Swipe hint -->
-   <view class="swipe-hint">
-     <text class="swipe-hint-text">{{ swipeHintText }}</text>
+   <!-- Slide tabs：点按切换封面/歌词，滑动手势保留 -->
+   <view class="slide-tabs">
+     <text class="slide-tab" :class="{ active: swiperCurrent === 0 }" @tap="switchSlide(0)">封面</text>
+     <text class="slide-tab" :class="{ active: swiperCurrent === 1 }" @tap="switchSlide(1)">歌词</text>
    </view>
-
-    <!-- Lyric controls (font size + time offset, only on lyrics view) -->
-    <view v-if="swiperCurrent === 1" class="lyric-controls">
-      <view class="lyric-ctrl-group">
-        <text class="lyric-ctrl-label">字号</text>
-        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)"><text class="lyric-ctrl-btn-text">A-</text></view>
-        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize + 1)"><text class="lyric-ctrl-btn-text">A+</text></view>
-      </view>
-      <view class="lyric-ctrl-group">
-        <text class="lyric-ctrl-label">偏移</text>
-        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)"><text class="lyric-ctrl-btn-text">-</text></view>
-        <text class="lyric-offset-val" :class="{ show: musicStore.lyricOffset !== 0 }">{{ musicStore.lyricOffset > 0 ? '+' : '' }}{{ musicStore.lyricOffset }}s</text>
-        <view class="lyric-ctrl-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset + 0.5)"><text class="lyric-ctrl-btn-text">+</text></view>
-      </view>
-    </view>
 
    <!-- Progress -->
     <view class="progress-area">
@@ -322,10 +367,10 @@ function onSwapSourceTap() {
       <text class="time-label">{{ formatTime(musicStore.duration) }}</text>
     </view>
 
-   <!-- Controls -->
+   <!-- Controls：播放模式 | 上一曲 | 播放 | 下一曲 | 播放队列 -->
    <view class="controls-area">
-      <view class="ctrl-side-btn" @tap="cycleMusicRate">
-        <text class="ctrl-side-text" :class="{ active: getMusicRate() !== 1 }">{{ rateLabel }}</text>
+      <view class="ctrl-side-btn" @tap="cyclePlayMode">
+        <wd-icon :name="playModeIcon" size="24px" color="var(--zy-text)" />
       </view>
       <view class="ctrl-btn" @tap="playPrev">
         <wd-icon name="previous" size="26px" color="var(--zy-text)" />
@@ -336,26 +381,56 @@ function onSwapSourceTap() {
       <view class="ctrl-btn" @tap="playNext">
         <wd-icon name="next" size="26px" color="var(--zy-text)" />
       </view>
-      <view class="ctrl-side-btn" @tap="onSleepTap" @longpress="onSleepLongPress">
-        <text class="ctrl-side-text" :class="{ active: sleepLabel }">{{ sleepLabel || '定时' }}</text>
+      <view class="ctrl-side-btn" @tap="showQueue = true">
+        <wd-icon name="queue" size="24px" color="var(--zy-text)" />
       </view>
    </view>
 
-   <!-- 次要操作：MV / 换源 / 队列 -->
-   <view class="sub-controls">
-      <view v-if="hasMv" class="sub-btn" @tap="goMv">
-        <text class="sub-btn-text">看MV</text>
-      </view>
-      <view class="sub-btn" :class="{ swapping }" @tap="onSwapSourceTap">
-        <text class="sub-btn-text">换源</text>
-      </view>
-      <view class="sub-btn" @tap="showQueue = true">
-        <text class="sub-btn-text">队列</text>
-      </view>
+   <!-- 更多面板：看MV / 换源 / 倍速 / 定时 -->
+   <view v-if="showMore" class="sheet-mask" @tap="showMore = false">
+     <view class="more-sheet" @tap.stop>
+       <view v-if="hasMv" class="more-item tap" @tap="onMoreMv">
+         <wd-icon name="video" size="20px" color="var(--zy-text-secondary)" />
+         <text class="more-item-label">看MV</text>
+       </view>
+       <view class="more-item tap" @tap="onMoreSwap">
+         <wd-icon name="swap" size="20px" color="var(--zy-text-secondary)" />
+         <text class="more-item-label">换源</text>
+         <text v-if="curSourceName" class="more-item-value">{{ curSourceName }}</text>
+       </view>
+       <view class="more-item tap" @tap="onMoreRate">
+         <wd-icon name="dashboard" size="20px" color="var(--zy-text-secondary)" />
+         <text class="more-item-label">倍速播放</text>
+         <text class="more-item-value" :class="{ active: getMusicRate() !== 1 }">{{ rateLabel }}</text>
+       </view>
+       <view class="more-item tap" @tap="onMoreSleep" @longpress="onSleepLongPress">
+         <wd-icon name="time" size="20px" color="var(--zy-text-secondary)" />
+         <text class="more-item-label">定时关闭</text>
+         <text class="more-item-value" :class="{ active: !!sleepValueText }">{{ sleepValueText || '未开启' }}</text>
+       </view>
+       <view class="more-item">
+         <wd-icon name="edit" size="20px" color="var(--zy-text-secondary)" />
+         <text class="more-item-label">歌词字号</text>
+         <view class="stepper">
+           <view class="stepper-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)"><text class="stepper-btn-text">-</text></view>
+           <text class="stepper-val">{{ musicStore.lyricFontSize }}px</text>
+           <view class="stepper-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize + 1)"><text class="stepper-btn-text">+</text></view>
+         </view>
+       </view>
+       <view class="more-item">
+         <wd-icon name="rollback" size="20px" color="var(--zy-text-secondary)" />
+         <text class="more-item-label">歌词偏移</text>
+         <view class="stepper">
+           <view class="stepper-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)"><text class="stepper-btn-text">-</text></view>
+           <text class="stepper-val" :class="{ nonzero: musicStore.lyricOffset !== 0 }" @tap="resetLyricOffset">{{ lyricOffsetText }}</text>
+           <view class="stepper-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset + 0.5)"><text class="stepper-btn-text">+</text></view>
+         </view>
+       </view>
+     </view>
    </view>
 
    <!-- 播放队列抽屉 -->
-   <view v-if="showQueue" class="queue-mask" @tap="showQueue = false">
+   <view v-if="showQueue" class="sheet-mask" @tap="showQueue = false">
       <view class="queue-sheet" @tap.stop>
         <view class="queue-header">
           <text class="queue-title">播放队列 · {{ musicStore.playlist.length }} 首</text>
@@ -410,12 +485,23 @@ function onSwapSourceTap() {
   justify-content: center;
 }
 
-.mode-btn {
+.more-btn {
   width: 72rpx;
   height: 72rpx;
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative;
+}
+
+.more-dot {
+  position: absolute;
+  top: 14rpx;
+  right: 14rpx;
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: var(--zy-accent);
 }
 
 .header-center {
@@ -679,31 +765,18 @@ function onSwapSourceTap() {
   font-weight: 600;
 }
 
-.lyric-controls {
+/* 更多面板行内步进器（歌词字号/偏移） */
+.stepper {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 32rpx;
-  padding: 4rpx 32rpx;
+  gap: 12rpx;
 }
 
-.lyric-ctrl-group {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-}
-
-.lyric-ctrl-label {
-  font-size: 22rpx;
-  color: var(--zy-text-dim);
-  margin-right: 4rpx;
-}
-
-.lyric-ctrl-btn {
+.stepper-btn {
   width: 52rpx;
   height: 52rpx;
   border-radius: 50%;
-  background: var(--zy-bg-card);
+  background: var(--zy-bg);
   border: 1rpx solid var(--zy-border);
   display: flex;
   align-items: center;
@@ -712,31 +785,43 @@ function onSwapSourceTap() {
   &:active { opacity: 0.6; }
 }
 
-.lyric-ctrl-btn-text {
-  font-size: 22rpx;
+.stepper-btn-text {
+  font-size: 26rpx;
   color: var(--zy-text);
+  line-height: 1;
 }
 
-.lyric-offset-val {
-  font-size: 22rpx;
+.stepper-val {
+  min-width: 88rpx;
+  text-align: center;
+  font-size: 24rpx;
   color: var(--zy-text-dim);
-  min-width: 60rpx;
-  text-align: center;
-  opacity: 0;
-  transition: opacity 0.2s;
+  font-variant-numeric: tabular-nums;
 
-  &.show { opacity: 1; }
+  &.nonzero { color: var(--zy-accent); }
 }
 
-.swipe-hint {
-  text-align: center;
+.slide-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40rpx;
   padding: 8rpx 0 4rpx;
 }
 
-.swipe-hint-text {
-  font-size: 22rpx;
+.slide-tab {
+  font-size: 24rpx;
   color: var(--zy-text-dim);
-  opacity: 0.6;
+  padding: 4rpx 12rpx;
+  opacity: 0.85;
+
+  &.active {
+    color: var(--zy-accent);
+    font-weight: 600;
+    opacity: 1;
+  }
+
+  &:active { opacity: 0.5; }
 }
 
 .progress-area {
@@ -762,7 +847,7 @@ function onSwapSourceTap() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24rpx 0 48rpx;
+  padding: 24rpx 0 calc(48rpx + env(safe-area-inset-bottom));
 }
 
 .ctrl-btn {
@@ -780,45 +865,45 @@ function onSwapSourceTap() {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.ctrl-side-text {
-  font-size: 26rpx;
-  color: var(--zy-text-dim);
-  font-variant-numeric: tabular-nums;
-
-  &.active {
-    color: var(--zy-accent);
-    font-weight: 600;
-  }
-}
-
-/* 次要操作行：看MV / 换源 / 队列 */
-.sub-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 60rpx;
-  padding: 4rpx 0 12rpx;
-}
-
-.sub-btn {
-  padding: 8rpx 28rpx;
-  border: 1rpx solid var(--zy-border);
-  border-radius: 999rpx;
 
   &:active { opacity: 0.6; }
-
-  &.swapping { opacity: 0.5; pointer-events: none; }
 }
 
-.sub-btn-text {
+/* 更多面板（底部弹层）：看MV / 换源 / 倍速 / 定时 */
+.more-sheet {
+  background: var(--zy-bg-card);
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
+}
+
+.more-item {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 30rpx 8rpx;
+
+  &:not(:last-child) { border-bottom: 1rpx solid var(--zy-border); }
+}
+
+/* 仅整行可点的行给按压反馈（stepper 行的反馈在各按钮上） */
+.more-item.tap:active { opacity: 0.6; }
+
+.more-item-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  color: var(--zy-text);
+}
+
+.more-item-value {
   font-size: 24rpx;
-  color: var(--zy-text-secondary);
+  color: var(--zy-text-dim);
+
+  &.active { color: var(--zy-accent); }
 }
 
 /* 播放队列抽屉 */
-.queue-mask {
+.sheet-mask {
   position: fixed;
   inset: 0;
   z-index: 999;

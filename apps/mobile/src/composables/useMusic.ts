@@ -15,6 +15,8 @@ let sleepTimerId: ReturnType<typeof setTimeout> | null = null
 const sleepRemaining = ref(0)
 /** 倍速状态（ref → 让模板 computed 可追踪） */
 const currentRate = ref(1)
+/** 播放倍速档位（播放页倍速选单与循环切换共用） */
+export const MUSIC_RATES = [0.75, 1, 1.25, 1.5, 2]
 
 /**
  * overlay（MV 页等）让位标记：MV 页打开时暂停音乐，关闭/卸载时据此恢复。
@@ -370,8 +372,7 @@ export function useMusic() {
     musicStore.stop()
   }
 
- /** 播放倍速：0.75/1/1.25/1.5/2 循环 */
- const MUSIC_RATES = [0.75, 1, 1.25, 1.5, 2]
+ /** 播放倍速：选单直接跳档，cycleMusicRate 按档位循环 */
  function cycleMusicRate() {
    const audio = ensureAudio()
     let idx = MUSIC_RATES.indexOf(currentRate.value)
@@ -380,6 +381,13 @@ export function useMusic() {
     audio.playbackRate = rate
     currentRate.value = rate
     uni.showToast({ title: rate + 'x', icon: 'none' })
+ }
+
+ /** 直接设置倍速（不弹 toast，由调用方决定反馈方式） */
+ function setMusicRate(rate: number) {
+   if (!MUSIC_RATES.includes(rate)) return
+   ensureAudio().playbackRate = rate
+   currentRate.value = rate
  }
 
  /** 当前倍速标签 */
@@ -531,6 +539,7 @@ export function useMusic() {
     cyclePlayMode,
     refreshLyrics,
     cycleMusicRate,
+    setMusicRate,
     getMusicRate,
     setSleepTimer,
     getSleepState,
