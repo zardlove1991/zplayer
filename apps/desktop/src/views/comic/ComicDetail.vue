@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NTabs, NTab, NEmpty, NIcon, NSpin, useMessage,
@@ -32,6 +32,9 @@ const activeGroupId = ref('')
 const chapters = ref<ComicChapter[]>([])
 const loadingChapters = ref(false)
 const chapterPage = ref(1)
+// 追加页没变长（空页 / 上游计数虚高）时判定已到末尾，终止滚动加载
+const chapterExhausted = ref(false)
+const chaptersScrollEl = ref<HTMLElement | null>(null)
 
 const groups = computed(() => {
   const g = book.value?.groups || []
@@ -40,6 +43,7 @@ const groups = computed(() => {
 
 const activeGroup = computed(() => groups.value.find(g => g.id === activeGroupId.value) || groups.value[0])
 const canLoadMore = computed(() => {
+  if (chapterExhausted.value) return false
   const count = activeGroup.value?.chapterCount ?? 0
   return count > chapters.value.length
 })
@@ -64,17 +68,29 @@ async function load() {
   }
   finally {
     loading.value = false
+    // 骨架屏卸载后章节滚动容器才存在，此时再做首屏填页检查
+    maybeFillViewport()
   }
 }
 
+let chapterLoadSeq = 0
+
 async function loadChapters(append = false) {
   if (!activeGroupId.value) return
+  // 防重入：不提前 return，而是作废在途请求——旧响应被 seq 丢弃，
+  // 新请求（切分组 / 滚动加载更多）继续，避免旧分组数据覆盖新分组
+  const seq = ++chapterLoadSeq
   loadingChapters.value = true
+  if (!append) chapterExhausted.value = false
   try {
     const page = append ? chapterPage.value + 1 : 1
+    const prevLen = chapters.value.length
     const list = await getComicChapters(site, bookId, activeGroupId.value, page)
+    // 过期响应丢弃：期间可能已切换到别的分组
+    if (seq !== chapterLoadSeq) return
     if (append) chapters.value.push(...list)
     else chapters.value = list
+    if (append && chapters.value.length === prevLen) chapterExhausted.value = true
     chapterPage.value = page
   }
   catch (e: any) {
@@ -83,8 +99,27 @@ async function loadChapters(append = false) {
     if (!append) chapters.value = []
   }
   finally {
-    loadingChapters.value = false
+    if (seq === chapterLoadSeq) loadingChapters.value = false
   }
+}
+
+/** 滚动到底 / 点「加载更多」共用的追加入口 */
+function tryLoadMore() {
+  if (!canLoadMore.value || loadingChapters.value) return
+  loadChapters(true)
+}
+
+/** 首页不足一屏时 scroll 事件不会触发，补页直到可滚动或加载完 */
+async function maybeFillViewport() {
+  await nextTick()
+  const el = chaptersScrollEl.value
+  if (!el || el.scrollHeight > el.clientHeight + 1) return
+  tryLoadMore()
+}
+
+function onChaptersScroll(e: Event) {
+  const el = e.target as HTMLElement
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 200) tryLoadMore()
 }
 
 function onGroupChange(key: string | number) {
@@ -243,76 +278,84 @@ onMounted(load)
     </template>
 
     <template v-else-if="book">
-      <div class="hero">
-        <div class="hero-bg" :style="book.coverUrl ? { backgroundImage: `url(${book.coverUrl})` } : {}" />
-        <div class="hero-overlay" />
-        <div class="hero-content">
-          <div class="hero-cover">
-            <img v-if="book.coverUrl" :src="book.coverUrl" :alt="book.title" />
-            <div v-else class="hero-cover-ph">漫</div>
-          </div>
-          <div class="hero-info">
-            <h1 class="hero-title">{{ book.title }}</h1>
-            <div class="hero-author">{{ book.authors?.join(' / ') || '未知作者' }}</div>
-            <div class="hero-meta">
-              <span v-if="book.status" class="meta-badge">{{ book.status }}</span>
-              <span v-if="book.region" class="meta-badge">{{ book.region }}</span>
-              <span v-for="t in book.tags" :key="t" class="meta-badge meta-badge--tag">{{ t }}</span>
+      <!-- 固定头部：封面信息 + 简介 + 卷 tab，仅章节列表滚动 -->
+      <div class="detail-head">
+        <div class="hero">
+          <div class="hero-bg" :style="book.coverUrl ? { backgroundImage: `url(${book.coverUrl})` } : {}" />
+          <div class="hero-overlay" />
+          <div class="hero-content">
+            <div class="hero-cover">
+              <img v-if="book.coverUrl" :src="book.coverUrl" :alt="book.title" />
+              <div v-else class="hero-cover-ph">漫</div>
             </div>
-            <div class="hero-actions">
-              <n-button type="primary" @click="startRead">
-                <template #icon><n-icon :component="PlayCircleOutline" /></template>
-                开始阅读
-              </n-button>
-              <n-button @click="toggleShelf">
-                <template #icon><n-icon :component="isShelf ? CheckmarkOutline : AddOutline" /></template>
-                {{ isShelf ? '已在书架' : '加入书架' }}
-              </n-button>
-              <n-button v-if="activeDownload" type="warning" @click="cancelCache">
-                <template #icon><n-icon :component="StopOutline" /></template>
-                {{ activeDownload.status === 'downloading' ? `取消缓存 ${activeDownload.done}/${activeDownload.total}` : '缓存处理中' }}
-              </n-button>
-              <n-button v-else :disabled="!book.groups.length || preparingCache" :loading="preparingCache" @click="cacheWholeBook">
-                <template #icon><n-icon :component="DownloadOutline" /></template>
-                缓存全本
-              </n-button>
+            <div class="hero-info">
+              <h1 class="hero-title">{{ book.title }}</h1>
+              <div class="hero-author">{{ book.authors?.join(' / ') || '未知作者' }}</div>
+              <div class="hero-meta">
+                <span v-if="book.status" class="meta-badge">{{ book.status }}</span>
+                <span v-if="book.region" class="meta-badge">{{ book.region }}</span>
+                <span v-for="t in book.tags" :key="t" class="meta-badge meta-badge--tag">{{ t }}</span>
+              </div>
+              <div class="hero-actions">
+                <n-button type="primary" @click="startRead">
+                  <template #icon><n-icon :component="PlayCircleOutline" /></template>
+                  开始阅读
+                </n-button>
+                <n-button @click="toggleShelf">
+                  <template #icon><n-icon :component="isShelf ? CheckmarkOutline : AddOutline" /></template>
+                  {{ isShelf ? '已在书架' : '加入书架' }}
+                </n-button>
+                <n-button v-if="activeDownload" type="warning" @click="cancelCache">
+                  <template #icon><n-icon :component="StopOutline" /></template>
+                  {{ activeDownload.status === 'downloading' ? `取消缓存 ${activeDownload.done}/${activeDownload.total}` : '缓存处理中' }}
+                </n-button>
+                <n-button v-else :disabled="!book.groups.length || preparingCache" :loading="preparingCache" @click="cacheWholeBook">
+                  <template #icon><n-icon :component="DownloadOutline" /></template>
+                  缓存全本
+                </n-button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <div v-if="book.description" class="desc-section">
-        <p class="desc-text">{{ book.description }}</p>
-      </div>
-
-      <div class="chapters-section">
-        <div class="section-header">
-          <h2 class="section-title">章节</h2>
-          <span class="section-count">{{ chapters.length }} / {{ activeGroup?.chapterCount || 0 }} 话</span>
+        <div v-if="book.description" class="desc-section">
+          <p class="desc-text">{{ book.description }}</p>
         </div>
-        <n-tabs v-if="groups.length > 1" type="line" :value="activeGroupId" @update:value="onGroupChange">
-          <n-tab v-for="g in groups" :key="g.id" :name="g.id" :label="g.name" />
-        </n-tabs>
 
-        <n-spin :show="loadingChapters">
-          <template v-if="chapters.length">
-            <div class="chapter-grid">
-              <button
-                v-for="c in chapters"
-                :key="c.id"
-                class="chapter-cell"
-                :class="{ 'chapter-cell--current': c.id === lastReadChapterId }"
-                @click="goReader(c.id)"
-              >
-                <span class="chapter-cell-text">{{ c.title }}</span>
+        <div class="chapters-top">
+          <div class="section-header">
+            <h2 class="section-title">章节</h2>
+            <span class="section-count">{{ chapters.length }} / {{ activeGroup?.chapterCount || 0 }} 话</span>
+          </div>
+          <n-tabs v-if="groups.length > 1" type="line" :value="activeGroupId" @update:value="onGroupChange">
+            <n-tab v-for="g in groups" :key="g.id" :name="g.id" :label="g.name" />
+          </n-tabs>
+        </div>
+      </div>
+
+      <!-- 章节区：滚动到底自动加载下一页 -->
+      <div ref="chaptersScrollEl" class="chapters-scroll" @scroll="onChaptersScroll">
+        <div class="chapters-section">
+          <n-spin :show="loadingChapters && !chapters.length">
+            <template v-if="chapters.length">
+              <div class="chapter-grid">
+                <button
+                  v-for="c in chapters"
+                  :key="c.id"
+                  class="chapter-cell"
+                  :class="{ 'chapter-cell--current': c.id === lastReadChapterId }"
+                  @click="goReader(c.id)"
+                >
+                  <span class="chapter-cell-text">{{ c.title }}</span>
+                </button>
+              </div>
+              <button v-if="canLoadMore" class="load-more" :disabled="loadingChapters" @click="tryLoadMore">
+                加载更多章节
               </button>
-            </div>
-            <button v-if="canLoadMore" class="load-more" :disabled="loadingChapters" @click="loadChapters(true)">
-              加载更多章节
-            </button>
-          </template>
-          <n-empty v-else-if="!loadingChapters" description="暂无章节" class="empty" />
-        </n-spin>
+            </template>
+            <n-empty v-else-if="!loadingChapters" description="暂无章节" class="empty" />
+          </n-spin>
+        </div>
       </div>
     </template>
 
@@ -321,9 +364,10 @@ onMounted(load)
 </template>
 
 <style scoped>
-.detail-page { position: relative; min-height: 100%; padding-bottom: 40px; }
+/* 固定头部 + 章节区独立滚动：撑满 content-area，页面本身不滚 */
+.detail-page { position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 
-.nav-bar { padding: 16px 24px 0; }
+.nav-bar { padding: 16px 24px 0; flex-shrink: 0; }
 .nav-back {
   width: 36px; height: 36px; border-radius: var(--radius-md);
   display: flex; align-items: center; justify-content: center;
@@ -331,6 +375,8 @@ onMounted(load)
   color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
 }
 .nav-back:hover { color: var(--text-primary); border-color: var(--border-hover); }
+
+.detail-head { flex-shrink: 0; }
 
 .hero {
   position: relative; overflow: hidden;
@@ -377,13 +423,17 @@ onMounted(load)
 .meta-badge--tag { background: var(--bg-elevated); color: var(--text-secondary); }
 .hero-actions { display: flex; gap: 10px; }
 
-.desc-section { padding: 20px 56px 0; }
+/* 简介在固定头部内限高自滚，防止超长简介吃掉章节区 */
+.desc-section { padding: 20px 56px 0; max-height: 150px; overflow-y: auto; }
 .desc-text { font-size: 14px; line-height: 1.75; color: var(--text-secondary); white-space: pre-line; }
 
-.chapters-section { padding: 24px 56px 0; }
+.chapters-top { padding: 24px 56px 0; }
 .section-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; }
 .section-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .section-count { font-size: 13px; color: var(--text-muted); }
+
+.chapters-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.chapters-section { padding: 0 56px 24px; }
 .chapter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
 .chapter-cell {
   padding: 10px 14px; text-align: left; font-size: 13px;

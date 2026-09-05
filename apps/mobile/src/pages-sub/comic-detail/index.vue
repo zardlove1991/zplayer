@@ -2,7 +2,7 @@
 /**
  * 漫画详情页（移动端）
  *
- * 封面 / 简介 / 标签 + 卷分组 tabs + 章节网格（分页加载）+ 底部操作栏（加入书架 / 继续阅读）。
+ * 封面 / 简介 / 标签 + 卷分组 tabs + 章节网格（滚动加载，头部固定）+ 底部操作栏（加入书架 / 继续阅读）。
  * 阅读进度来自 shared comic-history store，与桌面端同 schema。
  */
 import { proxyResourceUrl } from '@/api/http'
@@ -44,6 +44,8 @@ const activeGroupId = ref('')
 const chapters = ref<ComicChapter[]>([])
 const loadingChapters = ref(false)
 const chapterPage = ref(1)
+// 追加页没涨长（空页 / 上游计数虚高）时判定已到末尾，终止滚动加载
+const chapterExhausted = ref(false)
 
 const groups = computed(() => {
   const g = book.value?.groups || []
@@ -53,6 +55,7 @@ const groups = computed(() => {
 const activeGroup = computed(() => groups.value.find(g => g.id === activeGroupId.value) || groups.value[0])
 
 const canLoadMore = computed(() => {
+  if (chapterExhausted.value) return false
   const count = activeGroup.value?.chapterCount ?? 0
   return count > chapters.value.length
 })
@@ -93,13 +96,16 @@ async function loadChapters(append = false) {
   // 新请求（切分组 / 再次加载更多）继续，避免旧分组数据覆盖新分组
   const seq = ++chapterLoadSeq
   loadingChapters.value = true
+  if (!append) chapterExhausted.value = false
   try {
     const page = append ? chapterPage.value + 1 : 1
+    const prevLen = chapters.value.length
     const list = await getComicChapters(site.value, bookId.value, activeGroupId.value, page)
     // 过期响应丢弃：期间可能已切换到别的分组
     if (seq !== chapterLoadSeq) return
     if (append) chapters.value.push(...list)
     else chapters.value = list
+    if (append && chapters.value.length === prevLen) chapterExhausted.value = true
     chapterPage.value = page
   }
   catch (e: any) {
@@ -118,6 +124,12 @@ function onGroupTap(groupId: string) {
   chapters.value = []
   chapterPage.value = 1
   loadChapters()
+}
+
+/** 滚动到底 / 点「加载更多」共用的追加入口 */
+function tryLoadMore() {
+  if (!canLoadMore.value || loadingChapters.value) return
+  loadChapters(true)
 }
 
 // ─── Actions ────────────────────────────────────────────────
@@ -213,7 +225,8 @@ onLoad((options) => {
     </template>
 
     <template v-else-if="book">
-      <scroll-view scroll-y class="content-scroll">
+      <!-- 固定头部：封面信息 + 简介 + 分卷 + 目录计数，仅章节区滚动 -->
+      <view class="page-head">
         <!-- Hero -->
         <view class="hero">
           <view class="hero-body">
@@ -260,14 +273,21 @@ onLoad((options) => {
           </view>
         </scroll-view>
 
-        <!-- Chapters -->
+        <!-- 目录计数 -->
+        <view class="chapters-header">
+          <text class="chapters-title">目录</text>
+          <text class="chapters-count">{{ chapters.length }} / {{ activeGroup?.chapterCount || 0 }} 话</text>
+        </view>
+      </view>
+
+      <!-- 章节区：滚动到底自动加载下一页 -->
+      <scroll-view
+        scroll-y
+        class="content-scroll"
+        :lower-threshold="200"
+        @scrolltolower="tryLoadMore"
+      >
         <view class="chapters-section">
-          <view class="chapters-header">
-            <text class="chapters-title">目录</text>
-            <text class="chapters-count">
-              {{ chapters.length }} / {{ activeGroup?.chapterCount || 0 }} 话
-            </text>
-          </view>
           <view v-if="chapters.length" class="chapter-grid">
             <view
               v-for="c in chapters"
@@ -285,7 +305,7 @@ onLoad((options) => {
           <view v-else class="empty-area">
             <text class="empty-text">暂无章节</text>
           </view>
-          <view v-if="canLoadMore" class="load-more" @tap="loadChapters(true)">
+          <view v-if="canLoadMore" class="load-more" @tap="tryLoadMore">
             <text class="load-more-text" :class="{ 'load-more-disabled': loadingChapters }">
               {{ loadingChapters ? '加载中...' : '加载更多章节' }}
             </text>
@@ -313,7 +333,9 @@ onLoad((options) => {
 
 <style lang="scss" scoped>
 .detail-page {
-  min-height: 100vh;
+  /* 必须 height 而非 min-height：容器高度不定时 scroll-view 会被内容撑开、
+     整页走 window 滚动，scrolltolower 永远不触发 */
+  height: 100vh;
   background: var(--zy-bg);
   display: flex;
   flex-direction: column;
@@ -486,6 +508,10 @@ onLoad((options) => {
 }
 
 /* Chapters */
+.page-head {
+  flex-shrink: 0;
+}
+
 .content-scroll {
   flex: 1;
   overflow: hidden;
@@ -493,13 +519,14 @@ onLoad((options) => {
 }
 
 .chapters-section {
-  padding: 16rpx 24rpx 32rpx;
+  padding: 0 24rpx 32rpx;
 }
 
 .chapters-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  padding: 8rpx 24rpx 0;
   margin-bottom: 20rpx;
 }
 

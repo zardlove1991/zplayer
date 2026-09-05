@@ -88,8 +88,15 @@ function upstreamProxyCandidates(): UpstreamProxyCandidate[] {
   }
   return list
 }
-let upstreamProxyCfg: { host: string; port: number } | null = null
+const UPSTREAM_PROXY_TTL_MS = 60000
+// 全扫描未命中后 30s 内不再空扫：此前探测失败不缓存，代理没开时每个公网请求都要先扫
+// 7 个端口（最坏 ~10s）再直连挂起——TMDB 等被墙上游的链路被无谓拖死
+const UPSTREAM_PROXY_MISS_TTL_MS = 30000
+let upstreamProxyCfg: { host: string; port: number; at: number } | null = null
+let upstreamProxyMissAt = 0
 let upstreamProxyProbePromise: Promise<{ host: string; port: number } | null> | null = null
+// ProxyAgent 随 cfg 缓存复用连接池：此前每个请求都 new ProxyAgent，TLS 会话无法复用，放大慢链路抖动
+let upstreamProxyAgent: { host: string; port: number, agent: any } | null = null
 
 // localhost/私网/保留地址不走隧道：LAN IPTV 源（192.168.x.x）、本地 LLM（localhost:11434）必须直连
 function isDirectBypassHost(url: string): boolean {
@@ -109,12 +116,24 @@ function isDirectBypassHost(url: string): boolean {
 }
 
 function probeUpstreamProxy(): Promise<{ host: string; port: number } | null> {
-  if (upstreamProxyCfg !== null)
+  if (upstreamProxyCfg && Date.now() - upstreamProxyCfg.at < UPSTREAM_PROXY_TTL_MS)
     return Promise.resolve(upstreamProxyCfg)
+  if (upstreamProxyMissAt && Date.now() - upstreamProxyMissAt < UPSTREAM_PROXY_MISS_TTL_MS)
+    return Promise.resolve(null)
   if (upstreamProxyProbePromise)
     return upstreamProxyProbePromise
   upstreamProxyProbePromise = (async () => {
-    for (const cand of upstreamProxyCandidates()) {
+    // TTL 到期复探先清旧结果：此前复探失败仍返回旧配置，代理关掉后所有公网上游 502 到重启 dev server
+    const prev = upstreamProxyCfg
+    upstreamProxyCfg = null
+    const candidates = upstreamProxyCandidates()
+    // 复探时把上次命中的候选提到最前，正常情况第一次 CONNECT 就续期成功
+    if (prev) {
+      const idx = candidates.findIndex(c => c.host === prev.host && c.port === prev.port)
+      if (idx > 0)
+        candidates.unshift(...candidates.splice(idx, 1))
+    }
+    for (const cand of candidates) {
       const ok = await new Promise<boolean>((resolve) => {
         const sock = connect({ host: cand.host, port: cand.port, timeout: 1500 })
         let settled = false
@@ -135,10 +154,12 @@ function probeUpstreamProxy(): Promise<{ host: string; port: number } | null> {
         sock.once('close', () => done(false))
       })
       if (ok) {
-        upstreamProxyCfg = { host: cand.host, port: cand.port }
+        upstreamProxyCfg = { host: cand.host, port: cand.port, at: Date.now() }
         break
       }
     }
+    if (!upstreamProxyCfg)
+      upstreamProxyMissAt = Date.now()
     return upstreamProxyCfg
   })().finally(() => { upstreamProxyProbePromise = null })
   return upstreamProxyProbePromise
@@ -147,15 +168,18 @@ function probeUpstreamProxy(): Promise<{ host: string; port: number } | null> {
 // undici 动态 import：config bundle 为 CJS，静态 import ESM-only 包会失败（见文件头注释）
 async function upstreamProxyDispatcher(): Promise<any> {
   const cfg = await probeUpstreamProxy()
-  if (cfg === null)
+  if (!cfg)
     return undefined
-  try {
-    const { ProxyAgent } = await import('undici')
-    return new ProxyAgent(`http://${cfg.host}:${cfg.port}`)
+  if (!upstreamProxyAgent || upstreamProxyAgent.host !== cfg.host || upstreamProxyAgent.port !== cfg.port) {
+    try {
+      const { ProxyAgent } = await import('undici')
+      upstreamProxyAgent = { host: cfg.host, port: cfg.port, agent: new ProxyAgent(`http://${cfg.host}:${cfg.port}`) }
+    }
+    catch {
+      return undefined
+    }
   }
-  catch {
-    return undefined
-  }
+  return upstreamProxyAgent.agent
 }
 
 function corsProxyPlugin(): Plugin {
