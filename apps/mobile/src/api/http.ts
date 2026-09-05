@@ -353,12 +353,18 @@ export class UniHttpClient implements HttpClient {
         header: merged.headers,
         timeout: merged.timeout || 15000,
         success: (res) => {
+          // 非 2xx 不 reject（业务层按 statusCode 处理），但留痕供真机排查
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            console.warn(`[http-non2xx] ${res.statusCode} ${merged.method || 'GET'} ${merged.url}`)
+          }
           resolve({
             data: res.data as T,
             statusCode: res.statusCode,
           })
         },
         fail: (err) => {
+          // APP 端明文 HTTP 被系统拦截时 errMsg 往往只有模糊的 request:fail，靠 URL 前缀定位
+          console.error(`[http-fail] ${merged.method || 'GET'} ${merged.url} → ${err.errMsg}`)
           reject(new Error(err.errMsg || 'Request failed'))
         },
       })
