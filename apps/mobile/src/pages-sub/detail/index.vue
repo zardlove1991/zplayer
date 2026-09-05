@@ -29,8 +29,15 @@ const detail = ref<CmsVideoDetail | null>(null)
 const loading = ref(true)
 const activeFlagIndex = ref(0)
 const descExpanded = ref(false)
-const scrollIntoEp = ref('')
 const { statusBarHeight } = useStatusBar()
+
+// 滚动驱动导航状态：离开 hero 后导航加底毛玻璃，标题淡入
+const navSolid = ref(false)
+const navTitleShown = ref(false)
+onPageScroll((e: { scrollTop: number }) => {
+  navSolid.value = e.scrollTop > 60
+  navTitleShown.value = e.scrollTop > 180
+})
 
 // 批量下载多选状态
 const batchMode = ref(false)
@@ -86,18 +93,21 @@ const episodes = computed(() => {
   }))
 })
 
-const shortDesc = computed(() => {
-  const d = detail.value?.desc || ''
-  if (!d || descExpanded.value) return d
-  return d.length > 80 ? d.slice(0, 80) + '...' : d
-})
-
-const scoreText = computed(() => {
+const scoreValue = computed(() => {
   const d = detail.value
   if (!d) return ''
-  if (d.doubanScore) return `豆瓣 ${d.doubanScore}`
-  if (d.score) return `评分 ${d.score}`
+  if (d.doubanScore) return String(d.doubanScore)
+  if (d.score) return String(d.score)
   return ''
+})
+
+const scoreSource = computed(() => (detail.value?.doubanScore ? '豆瓣' : '评分'))
+
+// year · type · area 三元编辑行（替代旧的 accent 药丸堆）
+const metaLine = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  return [d.year, d.type, d.area].filter(Boolean).join(' · ')
 })
 
 const actorList = computed(() => splitCreditNames(detail.value?.actor || ''))
@@ -113,7 +123,7 @@ const {
   loadWorks,
 } = useTmdbEnrich(() => detail.value)
 const selectedTmdbActor = ref<TmdbCastMember | null>(null)
-const tmdbScoreText = computed(() => (tmdbVote.value ? `TMDB ${tmdbVote.value.toFixed(1)}` : ''))
+const tmdbScoreText = computed(() => (tmdbVote.value ? tmdbVote.value.toFixed(1) : ''))
 
 function openTmdbActor(actor: TmdbCastMember) {
   if (selectedTmdbActor.value?.id === actor.id) {
@@ -174,16 +184,21 @@ function playCta() {
   }
 }
 
+// 长剧(>30 集)默认只铺 30 个格子,避免几百集动漫整页渲染卡顿;
+// 历史观看集数超出可见窗口时自动展开,保证「继续播放」那集直接可见
+const EPS_COLLAPSE_COUNT = 30
+const epsExpanded = ref(false)
+const needEpsExpand = computed(() => episodes.value.length > EPS_COLLAPSE_COUNT)
+const visibleEpisodes = computed(() =>
+  epsExpanded.value || !needEpsExpand.value ? episodes.value : episodes.value.slice(0, EPS_COLLAPSE_COUNT),
+)
+watch(historyEpIndex, (idx) => {
+  if (idx >= EPS_COLLAPSE_COUNT) epsExpanded.value = true
+})
+
 watch(activeFlagIndex, () => {
-  if (batchMode.value) {
-    // 批量模式切线路:清空选择(新线路集数/语义不同,旧 index 集合无意义)
-    selectedEps.value = new Set()
-    return
-  }
-  scrollIntoEp.value = ''
-  if (historyEpIndex.value >= 0) {
-    nextTick(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` })
-  }
+  // 批量模式切线路:清空选择(新线路集数/语义不同,旧 index 集合无意义)
+  if (batchMode.value) selectedEps.value = new Set()
 })
 
 // 跨源聚合搜索进来会带 ?site=<sourceId>：先切到结果所属源再拉详情，
@@ -227,9 +242,6 @@ async function loadDetail() {
     uni.showToast({ title: '加载失败', icon: 'none' })
   } finally {
     loading.value = false
-    if (historyEpIndex.value >= 0) {
-      setTimeout(() => { scrollIntoEp.value = `ep-${historyEpIndex.value}` }, 100)
-    }
   }
 }
 
@@ -511,12 +523,17 @@ async function onDownloadSelected() {
 </script>
 
 <template>
-  <view class="detail-page">
+  <view
+    class="detail-page"
+    :class="{ 'has-dock': detail && episodes.length > 0 && !batchMode }"
+    :style="{ '--status-h': (statusBarHeight || 0) + 'px' }"
+  >
     <!-- Nav -->
-    <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="nav" :class="{ solid: navSolid }" :style="{ paddingTop: statusBarHeight + 'px' }">
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
       </view>
+      <text class="nav-title" :class="{ shown: navTitleShown }">{{ detail?.name }}</text>
       <view class="nav-actions">
         <view class="nav-btn" :class="{ 'is-fav': isFav }" @tap="toggleFavorite">
           <wd-icon
@@ -544,7 +561,7 @@ async function onDownloadSelected() {
         </view>
       </view>
       <!-- Skeleton CTA -->
-      <view class="cta-bar">
+      <view class="skel-cta-bar">
         <view class="skel skel-cta" />
       </view>
       <!-- Skeleton Content -->
@@ -570,35 +587,32 @@ async function onDownloadSelected() {
     </template>
 
     <template v-else-if="detail">
-      <!-- Hero -->
+      <!-- Hero：海报自发光模糊底 + scrim 渐变融入页面底色 -->
       <view class="hero">
+        <view
+          v-if="detail.pic"
+          class="hero-backdrop"
+          :style="{ backgroundImage: `url(${proxyResourceUrl(detail.pic)})` }"
+        />
+        <view class="hero-scrim" />
         <view class="hero-body">
           <image class="poster" :src="proxyResourceUrl(detail.pic || '')" mode="aspectFill" />
           <view class="hero-meta">
             <text class="title">{{ detail.name }}</text>
-            <view class="score-row" v-if="scoreText || tmdbScoreText">
-              <template v-if="scoreText">
-              <text class="score-star">★</text>
-              <text class="score-text">{{ scoreText }}</text>
-              </template>
-              <text v-if="tmdbScoreText" class="tmdb-score">{{ tmdbScoreText }}</text>
+            <view class="score-row" v-if="scoreValue || tmdbScoreText">
+              <view v-if="scoreValue" class="score-item">
+                <text class="score-star">★</text>
+                <text class="score-num">{{ scoreValue }}</text>
+                <text class="score-src">{{ scoreSource }}</text>
+              </view>
+              <view v-if="tmdbScoreText" class="score-item">
+                <text class="score-num tmdb">{{ tmdbScoreText }}</text>
+                <text class="score-src">TMDB</text>
+              </view>
             </view>
-            <view class="meta-pills">
-              <text class="pill" v-if="detail.type">{{ detail.type }}</text>
-              <text class="pill" v-if="detail.year">{{ detail.year }}</text>
-              <text class="pill" v-if="detail.area">{{ detail.area }}</text>
-              <text class="pill dim" v-if="detail.last">{{ detail.last }}</text>
-            </view>
+            <text v-if="metaLine" class="meta-line">{{ metaLine }}</text>
+            <text v-if="detail.last" class="meta-status">{{ detail.last }}</text>
           </view>
-        </view>
-      </view>
-
-      <!-- Play CTA -->
-      <view class="cta-bar" v-if="episodes.length">
-        <view class="play-cta" @tap="playCta">
-          <wd-icon name="play-circle-stroke" size="22px" />
-          <text class="cta-text">{{ ctaLabel }}</text>
-          <text class="cta-sub">共 {{ episodes.length }} 集</text>
         </view>
       </view>
 
@@ -606,7 +620,7 @@ async function onDownloadSelected() {
       <view class="content">
         <!-- Description -->
         <view class="section" v-if="detail.desc">
-          <text class="desc">{{ shortDesc }}</text>
+          <text class="desc" :class="{ clamped: !descExpanded }">{{ detail.desc }}</text>
           <text class="desc-toggle" v-if="detail.desc.length > 80" @tap="descExpanded = !descExpanded">
             {{ descExpanded ? '收起' : '展开' }}
           </text>
@@ -659,33 +673,34 @@ async function onDownloadSelected() {
             </view>
             <text v-if="!batchMode" class="eps-count">{{ episodes.length }} 集</text>
           </view>
-          <scroll-view scroll-y class="eps-scroll" :scroll-into-view="scrollIntoEp" scroll-with-animation>
-            <view class="eps-grid">
-              <view
-                v-for="ep in episodes"
-                :key="ep.index"
-                :id="`ep-${ep.index}`"
-                class="ep"
-                :class="{
-                  history: !batchMode && ep.index === historyEpIndex,
-                  selected: batchMode && selectedEps.has(ep.index),
-                }"
-                @tap="batchMode ? toggleEp(ep.index) : goPlay(ep.index)"
-              >
-                <text class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</text>
-                <!-- 选中勾(仅批量模式) -->
-                <view v-if="batchMode" class="ep-check" :class="{ checked: selectedEps.has(ep.index) }">
-                  <wd-icon v-if="selectedEps.has(ep.index)" name="check" size="14px" color="#fff" />
-                </view>
-                <!-- 单集缓存图标(仅非批量模式) -->
-                <!-- #ifdef APP-PLUS -->
-                <view v-if="!batchMode" class="ep-cache" @tap.stop="onCacheEpisode(ep)">
-                  <wd-icon :name="cacheIconFor(ep)" size="16px" :color="cacheColorFor(ep)" />
-                </view>
-                <!-- #endif -->
+          <view class="eps-grid">
+            <view
+              v-for="ep in visibleEpisodes"
+              :key="ep.index"
+              class="ep"
+              :class="{
+                history: !batchMode && ep.index === historyEpIndex,
+                selected: batchMode && selectedEps.has(ep.index),
+              }"
+              @tap="batchMode ? toggleEp(ep.index) : goPlay(ep.index)"
+            >
+              <text class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</text>
+              <!-- 选中勾(仅批量模式) -->
+              <view v-if="batchMode" class="ep-check" :class="{ checked: selectedEps.has(ep.index) }">
+                <wd-icon v-if="selectedEps.has(ep.index)" name="check" size="14px" color="#fff" />
               </view>
+              <!-- 单集缓存图标(仅非批量模式) -->
+              <!-- #ifdef APP-PLUS -->
+              <view v-if="!batchMode" class="ep-cache" @tap.stop="onCacheEpisode(ep)">
+                <wd-icon :name="cacheIconFor(ep)" size="16px" :color="cacheColorFor(ep)" />
+              </view>
+              <!-- #endif -->
             </view>
-          </scroll-view>
+          </view>
+          <view v-if="needEpsExpand" class="eps-expand" @tap="epsExpanded = !epsExpanded">
+            <text>{{ epsExpanded ? '收起' : `展开全部 ${episodes.length} 集` }}</text>
+            <wd-icon :name="epsExpanded ? 'arrow-up' : 'arrow-down'" size="14px" color="var(--zy-accent)" />
+          </view>
         </view>
 
         <!-- 演员 / 短评 tab -->
@@ -700,7 +715,6 @@ async function onDownloadSelected() {
         </view>
         <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
         <view v-show="detailTab === 'cast'" class="tmdb-cast">
-          <text class="tmdb-cast-title">演员照片 · TMDB</text>
           <view v-if="tmdbState === 'loading'" class="tmdb-cast-empty">加载中…</view>
           <view v-else-if="tmdbState === 'error' && tmdbError" class="tmdb-cast-empty">{{ tmdbError }}</view>
           <view v-else-if="!tmdbCast.length" class="tmdb-cast-empty">暂无演员信息</view>
@@ -753,7 +767,6 @@ async function onDownloadSelected() {
 
         <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
         <view v-show="detailTab === 'douban'" class="douban-comments">
-          <text class="tmdb-cast-title">豆瓣短评</text>
           <view v-if="!doubanCommentsId" class="douban-comments-empty">暂无短评</view>
           <block v-else>
 
@@ -805,6 +818,15 @@ async function onDownloadSelected() {
       </view>
     </template>
 
+    <!-- 常驻播放栏：滚到哪都能一键开播/续播；批量模式让位给批量栏 -->
+    <view v-if="detail && episodes.length && !batchMode" class="play-dock">
+      <view class="play-cta" @tap="playCta">
+        <wd-icon name="play-circle-stroke" size="22px" />
+        <text class="cta-text">{{ ctaLabel }}</text>
+        <text class="cta-sub">共 {{ episodes.length }} 集</text>
+      </view>
+    </view>
+
     <!-- 批量下载操作栏 -->
     <!-- #ifdef APP-PLUS -->
     <view v-if="batchMode" class="batch-bar">
@@ -839,8 +861,36 @@ async function onDownloadSelected() {
   z-index: 100;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12rpx;
   padding: 0 24rpx 16rpx;
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+
+  &.solid {
+    background: rgba(var(--zy-bg-rgb), 0.88);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 2rpx 16rpx rgba(0, 0, 0, 0.05);
+  }
+}
+
+.nav-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(8rpx);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+
+  &.shown {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .nav-actions {
@@ -890,10 +940,34 @@ async function onDownloadSelected() {
   background: var(--zy-bg);
 }
 
+/* 海报自发光：海报本体放大铺满 + 重模糊当环境光，scrim 渐变融进页面底色 */
+.hero-backdrop {
+  position: absolute;
+  inset: -60rpx;
+  background-size: cover;
+  background-position: center 25%;
+  filter: blur(56rpx) saturate(1.2);
+  transform: scale(1.2);
+  opacity: 0.55;
+}
+
+.hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--zy-bg-rgb), 0.6) 0%,
+    rgba(var(--zy-bg-rgb), 0.88) 62%,
+    var(--zy-bg) 100%
+  );
+}
+
 .hero-body {
+  position: relative;
+  z-index: 2;
   display: flex;
   gap: 32rpx;
-  padding: 32rpx 36rpx 36rpx;
+  padding: calc(var(--status-h, 0px) + 48rpx) 36rpx 36rpx;
   align-items: flex-end;
 }
 
@@ -902,30 +976,17 @@ async function onDownloadSelected() {
   height: 280rpx;
   border-radius: 16rpx;
   flex-shrink: 0;
-  position: relative;
-  z-index: 2;
-  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.12);
-}
-
-.poster-glow {
-  position: absolute;
-  bottom: 30rpx;
-  left: 56rpx;
-  width: 160rpx;
-  height: 200rpx;
-  background: rgba(var(--zy-accent-rgb), 0.08);
-  filter: blur(40rpx);
-  border-radius: 50%;
-  z-index: 1;
+  box-shadow: 0 16rpx 40rpx rgba(0, 0, 0, 0.28);
 }
 
 .hero-meta {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 16rpx;
-  padding-bottom: 8rpx;
+  gap: 14rpx;
+  padding-bottom: 4rpx;
 }
 
 .title {
@@ -936,53 +997,74 @@ async function onDownloadSelected() {
   letter-spacing: -0.5rpx;
 }
 
+/* 评分：大号数字是 hero-meta 的排版重心；豆瓣金 / TMDB 主题强调色 */
 .score-row {
   display: flex;
-  align-items: center;
-  gap: 8rpx;
+  align-items: baseline;
+  gap: 28rpx;
+}
+
+.score-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6rpx;
 }
 
 .score-star {
-  font-size: 28rpx;
+  font-size: 24rpx;
   line-height: 1;
   color: #f7a93b;
 }
 
-.score-text {
-  font-size: 30rpx;
-  font-weight: 700;
+.score-num {
+  font-size: 38rpx;
+  font-weight: 800;
   line-height: 1;
   color: #f7a93b;
-}
+  font-variant-numeric: tabular-nums;
 
-.meta-pills {
-  display: flex;
-  gap: 10rpx;
-  flex-wrap: wrap;
-}
-
-.pill {
-  padding: 6rpx 18rpx;
-  font-size: 20rpx;
-  font-weight: 500;
-  color: var(--zy-accent);
-  background: rgba(var(--zy-accent-rgb), 0.08);
-  border-radius: 8rpx;
-  border: 1rpx solid rgba(var(--zy-accent-rgb), 0.12);
-  letter-spacing: 0.5rpx;
-
-  &.dim {
-    color: var(--zy-text-secondary);
-    background: rgba(0, 0, 0, 0.03);
-    border-color: var(--zy-border);
+  &.tmdb {
+    color: var(--zy-accent);
   }
 }
 
-/* CTA */
-.cta-bar {
-  padding: 0 36rpx;
-  position: relative;
-  z-index: 5;
+.score-src {
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+}
+
+/* 元信息编辑行：安静的文字，替代旧 accent 药丸堆 */
+.meta-line {
+  font-size: 24rpx;
+  color: var(--zy-text-secondary);
+  letter-spacing: 0.5rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-status {
+  align-self: flex-start;
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  border: 1rpx solid var(--zy-border);
+  background: var(--zy-bg-card);
+  border-radius: 999rpx;
+  padding: 4rpx 16rpx;
+}
+
+/* CTA 常驻底栏 */
+.play-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  padding: 16rpx 36rpx calc(env(safe-area-inset-bottom) + 16rpx);
+  background: rgba(var(--zy-bg-rgb), 0.88);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-top: 1rpx solid var(--zy-border);
 }
 
 .play-cta {
@@ -1019,6 +1101,11 @@ async function onDownloadSelected() {
   padding: 32rpx 36rpx 48rpx;
 }
 
+/* 底部常驻播放栏占位，避免尾部内容被遮 */
+.detail-page.has-dock .content {
+  padding-bottom: 200rpx;
+}
+
 /* Description */
 .section {
   margin-bottom: 28rpx;
@@ -1028,7 +1115,14 @@ async function onDownloadSelected() {
   font-size: 26rpx;
   color: var(--zy-text-secondary);
   line-height: 1.8;
-  word-break: break-all;
+  word-break: break-word;
+
+  &.clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
 }
 
 .desc-toggle {
@@ -1131,6 +1225,17 @@ async function onDownloadSelected() {
   font-size: 30rpx;
   font-weight: 700;
   color: var(--zy-text);
+  display: flex;
+  align-items: center;
+
+  &::before {
+    content: '';
+    width: 8rpx;
+    height: 26rpx;
+    border-radius: 4rpx;
+    background: var(--zy-accent);
+    margin-right: 14rpx;
+  }
 }
 
 .eps-count {
@@ -1138,8 +1243,15 @@ async function onDownloadSelected() {
   color: var(--zy-text-dim);
 }
 
-.eps-scroll {
-  max-height: 500rpx;
+.eps-expand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: var(--zy-accent);
+  padding: 8rpx 0;
 }
 
 .eps-grid {
@@ -1164,11 +1276,12 @@ async function onDownloadSelected() {
   }
 
   &.history {
-    border-left: 4rpx solid var(--zy-accent);
-    background: rgba(var(--zy-accent-rgb), 0.06);
+    border-color: rgba(var(--zy-accent-rgb), 0.45);
+    background: rgba(var(--zy-accent-rgb), 0.08);
 
     .ep-name {
       color: var(--zy-accent);
+      font-weight: 600;
     }
   }
 }
@@ -1307,6 +1420,10 @@ async function onDownloadSelected() {
   border-radius: 16rpx;
 }
 
+.skel-cta-bar {
+  padding: 0 36rpx;
+}
+
 .skel-lines {
   display: flex;
   flex-direction: column;
@@ -1330,28 +1447,35 @@ async function onDownloadSelected() {
   border-radius: 12rpx;
 }
 /* ---- TMDB 详情增强 ---- */
-.tmdb-score {
-  font-size: 26rpx;
-  font-weight: 700;
-  color: var(--zy-accent);
-  margin-left: 12rpx;
-}
 .detail-tabs {
   display: flex;
-  gap: 16rpx;
-  margin-top: 28rpx;
-  margin-bottom: 16rpx;
-  border-bottom: 1px solid var(--zy-border);
-  padding-bottom: 8rpx;
+  gap: 40rpx;
+  margin-top: 32rpx;
+  margin-bottom: 20rpx;
+  border-bottom: 1rpx solid var(--zy-border);
 }
 .detail-tab {
+  position: relative;
   font-size: 28rpx;
-  color: var(--zy-text-dim);
-  padding: 4rpx 16rpx;
+  color: var(--zy-text-secondary);
+  padding: 4rpx 4rpx 16rpx;
+  transition: color 0.2s;
 }
 .detail-tab.active {
-  color: var(--zy-accent);
-  font-weight: 600;
+  color: var(--zy-text);
+  font-weight: 700;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: -1rpx;
+    width: 40rpx;
+    height: 6rpx;
+    border-radius: 3rpx;
+    background: var(--zy-accent);
+  }
 }
 .tmdb-cast {
   margin-top: 0;
@@ -1362,19 +1486,12 @@ async function onDownloadSelected() {
   font-size: 26rpx;
   color: var(--zy-text-dim);
 }
-.tmdb-cast-title {
-  display: block;
-  font-size: 28rpx;
-  font-weight: 600;
-  color: var(--zy-text);
-  margin-bottom: 16rpx;
-}
 .tmdb-error {
   margin-top: 16rpx;
 }
 .tmdb-error-text {
   font-size: 24rpx;
-  color: #999;
+  color: var(--zy-text-dim);
 }
 .tmdb-cast-scroll {
   white-space: nowrap;
@@ -1534,7 +1651,7 @@ async function onDownloadSelected() {
 }
 .douban-comments-total {
   font-size: 24rpx;
-  color: #999;
+  color: var(--zy-text-dim);
   margin-bottom: 16rpx;
 }
 .douban-comments-list {
@@ -1554,12 +1671,12 @@ async function onDownloadSelected() {
   height: 64rpx;
   border-radius: 50%;
   flex-shrink: 0;
-  background: #eee;
+  background: var(--zy-bg-card-hover);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 24rpx;
-  color: #888;
+  color: var(--zy-text-dim);
   overflow: hidden;
 }
 .douban-comment-main {
@@ -1585,11 +1702,11 @@ async function onDownloadSelected() {
   color: #f99b01;
 }
 .douban-comment-stars-off {
-  color: #e0e0e0;
+  color: rgba(127, 127, 127, 0.35);
 }
 .douban-comment-ip {
   font-size: 22rpx;
-  color: #999;
+  color: var(--zy-text-dim);
 }
 .douban-comment-content {
   display: block;
@@ -1605,7 +1722,7 @@ async function onDownloadSelected() {
   align-items: center;
   gap: 20rpx;
   font-size: 22rpx;
-  color: #999;
+  color: var(--zy-text-dim);
 }
 .douban-comments-error {
   display: flex;
@@ -1622,7 +1739,7 @@ async function onDownloadSelected() {
   padding: 20rpx 0;
   text-align: center;
   font-size: 24rpx;
-  color: #999;
+  color: var(--zy-text-dim);
 }
 
 </style>
