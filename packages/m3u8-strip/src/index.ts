@@ -226,22 +226,18 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   const AD_SPINE_BLOCK_MAX = 6
   const AD_SPINE_TOTAL_MIN = 10
   const AD_SPINE_TOTAL_MAX = 25
-  const discBlocks = buildDiscBlocks(lines, extinfIdx)
-  const discBlockSegs: number[][] = []
-  for (let b = 0; b < discBlocks.blockCount; b++) discBlockSegs.push([])
-  for (let si = 0; si < extinfIdx.length; si++) discBlockSegs[discBlocks.blockOf[si]].push(si)
-  for (let b = 0; b < discBlockSegs.length; b++) {
-    if (b === 0 || b === discBlockSegs.length - 1) continue
-    const blockSegs = discBlockSegs[b]
+  // DISC 分块只解析一次, 脊柱检测 / 帧率 fallback / 残留哨兵共用
+  const discBlocks = analyzeDiscBlocks(text)
+  for (let b = 1; b < discBlocks.length - 1; b++) {
+    const blockSegs = discBlocks[b].segs
     if (blockSegs.length < AD_SPINE.length || blockSegs.length > AD_SPINE_BLOCK_MAX) continue
-    let blockTotal = 0
-    for (const si of blockSegs) blockTotal += extinfDurs[si]
+    const blockTotal = discBlocks[b].totalDur
     if (blockTotal < AD_SPINE_TOTAL_MIN || blockTotal > AD_SPINE_TOTAL_MAX) continue
     let spineHit = false
     for (let p = 0; p + AD_SPINE.length <= blockSegs.length; p++) {
       let segMatch = true
       for (let j = 0; j < AD_SPINE.length; j++) {
-        if (Math.abs(extinfDurs[blockSegs[p + j]] - AD_SPINE[j]) >= AD_SPINE_TOL[j]) {
+        if (Math.abs(blockSegs[p + j].dur - AD_SPINE[j]) >= AD_SPINE_TOL[j]) {
           segMatch = false
           break
         }
@@ -253,10 +249,10 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
     }
     if (!spineHit) continue
     // 整块判广告: strip 块内全部段。pattern 先命中的段不重复计数。
-    for (const si of blockSegs) {
-      if (!stripSet.has(extinfIdx[si])) {
-        stripSet.add(extinfIdx[si])
-        stripSet.add(extinfIdx[si] + 1)
+    for (const seg of blockSegs) {
+      if (!stripSet.has(seg.lineIdx)) {
+        stripSet.add(seg.lineIdx)
+        stripSet.add(seg.lineIdx + 1)
         strippedTotal += 1
       }
     }
@@ -268,8 +264,24 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   if (strippedTotal === 0 && extinfIdx.length > 0) {
     const hasDiscontinuity = text.includes('#EXT-X-DISCONTINUITY')
     strippedTotal = hasDiscontinuity
-      ? stripAdsByFramerate(lines, extinfIdx, extinfDurs, stripSet)
+      ? stripAdsByFramerate(discBlocks, extinfIdx, extinfDurs, stripSet)
       : stripAdsByPrefix(lines, extinfIdx, stripSet)
+  }
+
+  // 第一层哨兵 (2026-09-06): strip 后幸存的 DISC 内部小块 = 疑似新形态广告, 只记录不删
+  // (零误删风险)。判据见 findResidualSuspectBlocks —— 混合块结构 (有内容巨块) 下巨块间
+  // 包夹的小块几乎必是广告 (play9 实测 9 块中 4 个小块全为 pod); 已被 pattern/脊柱/fallback
+  // 删掉的块不算残留。留档供离线复盘, 新形态出现第一次就能被捕获, 不用等用户肉眼发现。
+  if (extinfIdx.length > 0) {
+    const suspects = findResidualSuspectBlocks(discBlocks)
+      .filter(b => !b.segs.some(s => stripSet.has(s.lineIdx)))
+    if (suspects.length > 0) {
+      const brief = suspects
+        .map(b => `块${b.index}(${b.segs.length}段[${b.segs.map(s => s.dur.toFixed(2)).join('/')}])`)
+        .join(' ')
+      console.warn(`[${logTag}] ${suspects.length} suspicious small DISC blocks survived (possible new ad shape, logged only): ${brief}`)
+      recordResidualSuspect(baseUrl, hostname, suspects)
+    }
   }
 
   const staleDiscontinuityLines = strippedTotal > 0
@@ -337,26 +349,76 @@ function collectStaleDiscontinuityLines(
   return stale
 }
 
-/** 按 #EXT-X-DISCONTINUITY 把 segment 分块 (DISC 脊柱检测与帧率指纹 fallback 共用)。
- *  返回 blockOf[si] = 段 si 的块号 (0 起) 与总块数。DISC 在首个 segment 之前不算块边界。 */
-function buildDiscBlocks(lines: string[], extinfIdx: number[]): { blockOf: number[], blockCount: number } {
-  const blockOf: number[] = new Array(extinfIdx.length).fill(0)
-  let cur = 0
-  let prevSegLineEnd = -1
-  for (let si = 0; si < extinfIdx.length; si++) {
-    const lineIdx = extinfIdx[si]
-    if (prevSegLineEnd >= 0) {
-      for (let li = prevSegLineEnd + 1; li < lineIdx; li++) {
-        if (lines[li]?.includes('#EXT-X-DISCONTINUITY')) {
-          cur++
-          break
-        }
+/** DISC 分块中的一个 segment。lineIdx = EXTINF 行号 (stripSet 按 EXTINF 行索引), dur = 时长秒。 */
+export interface DiscBlockSeg {
+  lineIdx: number
+  dur: number
+}
+
+/** DISC 分块结构 (stripM3u8Ads 脊柱检测/帧率 fallback/analyze-m3u8.mjs 诊断脚本共用)。 */
+export interface DiscBlockInfo {
+  /** 块号 (0 起) */
+  index: number
+  /** 块内首段的 segment 序号 (全清单 0 起的顺序号) */
+  segStart: number
+  segs: DiscBlockSeg[]
+  /** 块内段时长总和 (秒) */
+  totalDur: number
+}
+
+/**
+ * 按 #EXT-X-DISCONTINUITY 把 segment 分块。
+ * 语义: DISC 出现在两个 segment 之间才算块边界; 首个 segment 之前的 DISC 不是边界
+ * (半包夹样例依赖此语义, 见 verify-ploader-parity AD_ONLINE6)。
+ * `#EXT-X-DISCONTINUITY-SEQUENCE` 等其他 tag 不算边界 (精确匹配)。
+ */
+export function analyzeDiscBlocks(text: string): DiscBlockInfo[] {
+  const lines = text.split('\n')
+  const blocks: DiscBlockInfo[] = []
+  let cur: DiscBlockInfo | null = null
+  let segOrdinal = 0
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim()
+    if (trimmed.startsWith('#EXTINF:')) {
+      if (!cur) {
+        cur = { index: blocks.length, segStart: segOrdinal, segs: [], totalDur: 0 }
+        blocks.push(cur)
       }
+      const m = trimmed.match(/^#EXTINF:([0-9.]+)/)
+      const dur = m ? parseFloat(m[1]) : 999
+      cur.segs.push({ lineIdx: i, dur })
+      cur.totalDur += dur
+      segOrdinal++
     }
-    blockOf[si] = cur
-    prevSegLineEnd = lineIdx + 1 // segment URL 行
+    else if (trimmed === '#EXT-X-DISCONTINUITY' && cur && cur.segs.length > 0) {
+      cur = null
+    }
   }
-  return { blockOf, blockCount: cur + 1 }
+  return blocks
+}
+
+/**
+ * 残留哨兵判据 (2026-09-06): 从 DISC 分块里找"疑似漏网广告"的小块 —— 只诊断不删,
+ * 由调用方决定记录 / 展示。判据:
+ *   - 清单为混合块结构: 存在 ≥ bigBlockMinSegs 段的内容巨块 (play9 实测 89~726 段)。
+ *     均匀分段形态 (feifei-kan 2026-07-23: 全清单 ~5 段块, 无巨块) 不判, 避免把
+ *     分段方式当广告。
+ *   - 嫌疑块 = 内部块 (首尾块除外, 半包夹防误删) 且段数在 [minSegs, maxSegs]
+ *     (3~10 段 ≈ 12~70s; OP/ED 块通常 ≥ 20 段, 不会命中)。
+ */
+export function findResidualSuspectBlocks(
+  blocks: DiscBlockInfo[],
+  minSegs = 3,
+  maxSegs = 10,
+  bigBlockMinSegs = 20,
+): DiscBlockInfo[] {
+  if (!blocks.some(b => b.segs.length >= bigBlockMinSegs)) return []
+  return blocks.filter((b, i) =>
+    i > 0
+    && i < blocks.length - 1
+    && b.segs.length >= minSegs
+    && b.segs.length <= maxSegs,
+  )
 }
 
 /**
@@ -372,7 +434,7 @@ function buildDiscBlocks(lines: string[], extinfIdx: number[]): { blockOf: numbe
  * @returns 剥离的 segment 数量
  */
 function stripAdsByFramerate(
-  lines: string[],
+  discBlocks: DiscBlockInfo[],
   extinfIdx: number[],
   extinfDurs: number[],
   stripSet: Set<number>,
@@ -403,14 +465,16 @@ function stripAdsByFramerate(
   // 没有足够数据判断 → 不去广告
   if (maxMatch === 0) return 0
 
-  // 按 #EXT-X-DISCONTINUITY 分块
-  const { blockOf, blockCount } = buildDiscBlocks(lines, extinfIdx)
-
-  // 只有一个块 → 无法区分广告
-  if (blockCount < 2) return 0
+  // 按 DISC 块判定: blockOf[si] = 段 si 的块号 (由 analyzeDiscBlocks 的分块展开)
+  if (discBlocks.length < 2) return 0
+  const blockOf: number[] = new Array(extinfDurs.length).fill(0)
+  for (let bi = 0; bi < discBlocks.length; bi++) {
+    const block = discBlocks[bi]
+    for (let k = 0; k < block.segs.length; k++) blockOf[block.segStart + k] = bi
+  }
 
   // 标记每个块是否含帧率不匹配的 segment
-  const blockIsAd: boolean[] = new Array(blockCount).fill(false)
+  const blockIsAd: boolean[] = new Array(discBlocks.length).fill(false)
   for (let si = 0; si < extinfIdx.length; si++) {
     const dur = extinfDurs[si]
     if (!Number.isFinite(dur)) continue
@@ -601,6 +665,82 @@ export function readStripMissLog(): any[] {
 export function clearStripMissLog(): void {
   try {
     getStripMissStorage()?.removeItem(STRIP_MISS_KEY)
+  }
+  catch {
+    // 忽略
+  }
+}
+
+/**
+ * 残留哨兵留档 (2026-09-06): strip 后幸存的 DISC 内部小块。与 recordStripMiss 同一套
+ * storage 通道 / 环形 20 条 / 静默失败约定, key 独立 (与 0-命中现场分开看)。
+ */
+const RESIDUAL_SUSPECT_KEY = '__m3u8_residual_ad_suspect_log__'
+const RESIDUAL_SUSPECT_MAX = 20
+
+function recordResidualSuspect(baseUrl: string, hostname: string, suspects: DiscBlockInfo[]): void {
+  try {
+    const storage = getStripMissStorage()
+    if (!storage) return
+    const entry = {
+      t: Date.now(),
+      baseUrl: baseUrl.slice(0, 256),
+      hostname,
+      blocks: suspects.slice(0, 8).map(b => ({
+        i: b.index,
+        n: b.segs.length,
+        durs: b.segs.slice(0, 12).map(s => Number(s.dur.toFixed(2))),
+      })),
+    }
+    let log: any[] = []
+    let rawText: string | null = null
+    try {
+      rawText = storage.getItem(RESIDUAL_SUSPECT_KEY)
+    }
+    catch {
+      // 读失败当空 log
+    }
+    try {
+      const parsed = JSON.parse(rawText || '[]')
+      if (Array.isArray(parsed)) log = parsed
+    }
+    catch {
+      // JSON 解析失败当空 log
+    }
+    log.unshift(entry)
+    if (log.length > RESIDUAL_SUSPECT_MAX) log = log.slice(0, RESIDUAL_SUSPECT_MAX)
+    try {
+      storage.setItem(RESIDUAL_SUSPECT_KEY, JSON.stringify(log))
+    }
+    catch {
+      // 写失败 (storage 满 / 权限) 忽略, 留档本就是尽力而为
+    }
+  }
+  catch {
+    // 任何意外都不影响播放主流程
+  }
+}
+
+/**
+ * 读残留哨兵日志 (诊断页 / 排查时用)。返回最近 N 条, 新的在前面。
+ * 条目: { t, baseUrl, hostname, blocks: [{ i: 块号, n: 段数, durs: 前 12 段时长 }] }。
+ */
+export function readResidualSuspectLog(): any[] {
+  try {
+    const storage = getStripMissStorage()
+    if (!storage) return []
+    const raw = JSON.parse(storage.getItem(RESIDUAL_SUSPECT_KEY) || '[]')
+    return Array.isArray(raw) ? raw : []
+  }
+  catch {
+    return []
+  }
+}
+
+/** 清空残留哨兵日志。 */
+export function clearResidualSuspectLog(): void {
+  try {
+    getStripMissStorage()?.removeItem(RESIDUAL_SUSPECT_KEY)
   }
   catch {
     // 忽略

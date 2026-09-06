@@ -274,6 +274,62 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
         }
       }
     }
+    // 残留哨兵 (与 index.ts 一致, 改那边同步改这里): strip 后幸存的 DISC 内部小块 =
+    // 疑似新形态广告, 只记录不删 (零误删风险)。判据: 清单为混合块结构 (存在 ≥20 段
+    // 内容巨块) 时, 巨块间包夹的 3~10 段小块几乎必是广告 (play9 实测 9 块中 4 个小块
+    // 全为 pod); 均匀分段形态 (全清单无巨块, feifei-kan 2026-07-23) 不判, 避免把分段
+    // 方式当广告。OP/ED 块通常 ≥20 段也不会命中。留档进 localStorage 环形 20 条,
+    // 排查时看 __m3u8_residual_ad_suspect_log__。
+    if (extinfIdx.length > 0) {
+      var resHasBigBlock = false
+      for (var rb = 0; rb < discBlockSegs.length; rb++) {
+        if (discBlockSegs[rb].length >= 20) { resHasBigBlock = true; break }
+      }
+      if (resHasBigBlock) {
+        var resSuspects = []
+        for (var rb2 = 1; rb2 < discBlockSegs.length - 1; rb2++) {
+          var rSegs = discBlockSegs[rb2]
+          if (rSegs.length < 3 || rSegs.length > 10) continue
+          var rStripped = false
+          for (var rs = 0; rs < rSegs.length; rs++) {
+            if (stripSet[extinfIdx[rSegs[rs]]]) { rStripped = true; break }
+          }
+          if (!rStripped) resSuspects.push(rb2)
+        }
+        if (resSuspects.length > 0) {
+          var rBrief = []
+          for (var rb3 = 0; rb3 < resSuspects.length; rb3++) {
+            var rBlock = discBlockSegs[resSuspects[rb3]]
+            var rDurs = []
+            for (var rd = 0; rd < rBlock.length && rd < 12; rd++) rDurs.push(extinfDurs[rBlock[rd]])
+            rBrief.push('块' + resSuspects[rb3] + '(' + rBlock.length + '段[' + rDurs.join('/') + '])')
+          }
+          console.warn('[' + logTag + '] ' + resSuspects.length + ' suspicious small DISC blocks survived (possible new ad shape, logged only): ' + rBrief.join(' '))
+          try {
+            var rEntry = { t: Date.now(), baseUrl: baseUrl.slice(0, 256), hostname: hostname, blocks: [] }
+            for (var rb4 = 0; rb4 < resSuspects.length && rb4 < 8; rb4++) {
+              var rBlock2 = discBlockSegs[resSuspects[rb4]]
+              var rDurs2 = []
+              for (var rd2 = 0; rd2 < rBlock2.length && rd2 < 12; rd2++) rDurs2.push(extinfDurs[rBlock2[rd2]])
+              rEntry.blocks.push({ i: resSuspects[rb4], n: rBlock2.length, durs: rDurs2 })
+            }
+            if (typeof localStorage !== 'undefined') {
+              var rKey = '__m3u8_residual_ad_suspect_log__'
+              var rLog = []
+              try {
+                var rRaw = localStorage.getItem(rKey)
+                if (rRaw) rLog = JSON.parse(rRaw) || []
+              } catch (re) {}
+              rLog.unshift(rEntry)
+              if (rLog.length > 20) rLog = rLog.slice(0, 20)
+              try { localStorage.setItem(rKey, JSON.stringify(rLog)) } catch (re2) {}
+            }
+          } catch (re3) {
+            // 留档尽力而为, 任何意外都不影响播放
+          }
+        }
+      }
+    }
     var staleDisc = collectStaleDiscontinuityLines(lines, extinfIdx, stripSet)
     var out = []
     for (var oi = 0; oi < lines.length; oi++) {

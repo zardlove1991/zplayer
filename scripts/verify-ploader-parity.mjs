@@ -80,6 +80,9 @@ const AD_ONLINE6_ROTATED = '#EXTINF:2.920,\nseg-ad1.ts\n#EXTINF:6.960,\nseg-ad2.
 const CONTENT_SEG = (n, dur = '4.200') => Array.from({ length: n }, (_, i) => `#EXTINF:${dur},\nseg-c${n}-${i}.ts\n`).join('')
 const POD_5SEG = (p) => `#EXTINF:4.867,\nseg-p${p}-1.ts\n#EXTINF:3.333,\nseg-p${p}-2.ts\n#EXTINF:6.367,\nseg-p${p}-3.ts\n#EXTINF:2.100,\nseg-p${p}-4.ts\n#EXTINF:2.967,\nseg-p${p}-5.ts\n`
 
+// 残留哨兵样例: 7 段新形态 pod 躲过 pattern/脊柱/量子/帧率 → 只记录不删, 双端输出一致
+const POD_7SEG_NEW_SHAPE = '#EXTINF:5.500,\nn1.ts\n#EXTINF:4.400,\nn2.ts\n#EXTINF:3.300,\nn3.ts\n#EXTINF:2.200,\nn4.ts\n#EXTINF:5.500,\nn5.ts\n#EXTINF:4.400,\nn6.ts\n#EXTINF:3.300,\nn7.ts\n'
+
 const samples = [
   {
     name: 'ffzy 含广告 旧尾部 1.73/3.33 (应 strip 5)',
@@ -151,6 +154,13 @@ const samples = [
     text: '#EXTM3U\n#EXT-X-VERSION:3\n'
       + '#EXTINF:4.000,\nq1.ts\n#EXTINF:4.000,\nq2.ts\n#EXTINF:4.000,\nq3.ts\n#EXTINF:4.000,\nq4.ts\n#EXTINF:4.000,\nq5.ts\n'
       + '#EXTINF:2.880,\nq6.ts\n#EXTINF:4.000,\nc1.ts\n#EXTINF:4.000,\nc2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 0,
+  },
+  {
+    name: 'ffzy 7段新形态 pod (应 strip 0, 残留哨兵只记录不删)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n' + CONTENT_SEG(25) + '#EXT-X-DISCONTINUITY\n'
+      + POD_7SEG_NEW_SHAPE + '#EXT-X-DISCONTINUITY\n' + CONTENT_SEG(25) + '#EXT-X-ENDLIST\n',
     expectStrip: 0,
   },
   {

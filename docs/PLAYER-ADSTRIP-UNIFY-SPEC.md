@@ -337,3 +337,10 @@ ffzy variant 的 `#EXT-X-DISCONTINUITY` 是**均匀分段标记**（每 ~5 段�
 **验证**：parity 14 样例（含漂移/旋转/4pod=18/量子门控正反/均匀 4.2 不误伤/半包夹不误删）+ vitest 33 用例 + 真实 URL 复跑（2168→2150，恰好删 4 个 pod）。
 
 **教训**：`removed N` 日志大 ≠ 删得对（122 里有 112 段正片）；域族检测器跨域复用必须重验前提不变量；顺序时长签名对变形注入器是猫鼠游戏，块级结构特征（DISC 包夹 + 时长脊柱）才抗漂移。
+
+## 14. 主动发现层：残留哨兵 + 诊断脚本（2026-09-06）
+
+**背景**：广告素材时长每次请求会变（同 URL 多次抓取，pod 的 DISC 切分位置都会微调），枚举式判据永远可能被新形态绕过。被动等用户肉眼发现 → 主动哨兵。
+
+1. **残留哨兵**（`findResidualSuspectBlocks` + `readResidualSuspectLog`，pLoader 内联同步）：strip 全部判据跑完后，幸存的 DISC 内部小块（3~10 段，且清单存在 ≥20 段内容巨块 = 混合块结构）判定为疑似漏网广告，`console.warn` + 环形留档（key `__m3u8_residual_ad_suspect_log__`）。均匀分段形态（feifei-kan，全清单无巨块）与 OP/ED 块（≥20 段）天然不命中，零误报噪音。只记录不删 —— 积累够数据后可升级为自动删（配合码率指纹验证）。
+2. **诊断脚本** `node scripts/analyze-m3u8.mjs <url|文件> [--at=HH:MM:SS]`：ad-CDN 判定 / 块结构表 / strip 结果 / 残留可疑块 / 播放时间戳 → 块与段的定位。与 verify-ploader-parity 同款 esbuild bundle 加载 `@zplayer/m3u8-strip` 源码，保证诊断算法 = 线上算法。

@@ -716,6 +716,7 @@ node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{co
 1. **DISC 小块脊柱检测**：DISC 双侧包夹的**内部块**（首尾块跳过——半包夹时正片与广告同块，整块判定会误删同块正片）、≤6 段、块内任意连续三段命中脊柱 `[6.96±0.15, 4.0±0.35, 2.7±0.35]`、块总时长 10~25s → 整块判广告。顺序无关（旋转免疫）、中段漂移容忍到 0.35。均匀 ~4.17s 分段形态的正片小块（feifei-kan 2026-07-23）不含 6.96 脊柱，不误伤。
 2. **量子检测门控**：只对 `/cdnlz|lz-cdn/` hostname 跑。feifei/ffzy 只走 AD_PATTERNS + 脊柱检测。
 3. **master 0-命中跳过**：`extinfIdx.length === 0` 时不警告不留档。
+4. **残留哨兵（同日补，主动发现层）**：strip 后幸存的 DISC 内部小块（混合块结构判据 `findResidualSuspectBlocks`：存在 ≥20 段内容巨块时，巨块间包夹的 3~10 段小块；均匀分段形态不判；OP/ED 块 ≥20 段天然不命中）自动 `console.warn` + 留档 `readResidualSuspectLog()`（key `__m3u8_residual_ad_suspect_log__`，环形 20 条，与 recordStripMiss 同 storage 通道）。新形态广告出现第一次就会被记录，不再依赖肉眼。**开发期诊断脚本**：`node scripts/analyze-m3u8.mjs <url|文件> [--at=HH:MM:SS]` 一条命令输出 ad-CDN 判定 / 块结构表 / strip 结果 / 残留可疑块 / 时间戳到块的定位（用户报"几点几分看到广告"直接用）。
 
 **验证**：`node scripts/verify-ploader-parity.mjs`（14 样例：漂移/旋转/完整 4 pod=18/量子门控正反样例/均匀 4.2 不误伤/半包夹不误删）+ `pnpm --filter @zplayer/m3u8-strip test`（33 用例）+ 真实 URL 复跑：2168→2150（恰好删 4 个 pod = 18 段），DISC 9→1，ENDLIST 保留，被删时长序列与 4 个 pod 完全吻合。
 

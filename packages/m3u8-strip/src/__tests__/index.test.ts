@@ -550,6 +550,88 @@ describe('m3u8-ad-strip::quantum run-length gate', () => {
 })
 
 /**
+ * 残留哨兵 (2026-09-06): strip 后幸存的 DISC 内部小块 = 疑似新形态广告, 只记录不删。
+ * 判据: 混合块结构 (存在 ≥20 段内容巨块) 下巨块间包夹的 3~10 段小块; 均匀分段形态
+ * (无巨块) 不判; 已被删的块不算残留。
+ */
+describe('m3u8-ad-strip::residual suspect sentinel', () => {
+  const options = {
+    baseUrl: 'https://vip.ffzy-play9.test/x/mixed.m3u8',
+    hostname: 'vip.ffzy-play9.test',
+    rewriteUri: (line: string) => line,
+  }
+  const content = (n: number) => Array.from({ length: 25 }, (_, i) => [`#EXTINF:4.200,`, `c${n}-${i}.ts`]).flat()
+  const spyWarn = () => vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const suspiciousCalls = (spy: ReturnType<typeof vi.spyOn>) =>
+    spy.mock.calls.filter(args => args.some(a => String(a).includes('suspicious small DISC blocks')))
+
+  it('logs (but does not strip) a 7-seg new-shape pod that escapes all passes', () => {
+    const warn = spyWarn()
+    try {
+      const m3u8 = [
+        '#EXTM3U',
+        '#EXT-X-VERSION:3',
+        ...content(1), '#EXT-X-DISCONTINUITY',
+        '#EXTINF:5.500,', 'n1.ts', '#EXTINF:4.400,', 'n2.ts', '#EXTINF:3.300,', 'n3.ts',
+        '#EXTINF:2.200,', 'n4.ts', '#EXTINF:5.500,', 'n5.ts', '#EXTINF:4.400,', 'n6.ts',
+        '#EXTINF:3.300,', 'n7.ts',
+        '#EXT-X-DISCONTINUITY',
+        ...content(2), '#EXT-X-ENDLIST',
+      ].join('\n')
+
+      const result = stripM3u8Ads(m3u8, options)
+      // 只记录不删: 全部段保留
+      for (let i = 1; i <= 7; i++) expect(result).toContain(`n${i}.ts`)
+      expect(suspiciousCalls(warn)).toHaveLength(1)
+    }
+    finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('does not flag uniform segmentation without big content blocks', () => {
+    const warn = spyWarn()
+    try {
+      const m3u8 = [
+        '#EXTM3U',
+        '#EXT-X-VERSION:3',
+        ...content(1).slice(0, 5), '#EXT-X-DISCONTINUITY',
+        ...content(2).slice(0, 5), '#EXT-X-DISCONTINUITY',
+        ...content(3).slice(0, 5), '#EXT-X-DISCONTINUITY',
+        ...content(4).slice(0, 5), '#EXT-X-ENDLIST',
+      ].join('\n')
+
+      stripM3u8Ads(m3u8, options)
+      expect(suspiciousCalls(warn)).toHaveLength(0)
+    }
+    finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('does not flag when every small block was already stripped (4-pod shape)', () => {
+    const warn = spyWarn()
+    try {
+      const podDrift = ['#EXTINF:6.960,', 'pd-1.ts', '#EXTINF:4.000,', 'pd-2.ts', '#EXTINF:2.560,', 'pd-3.ts', '#EXTINF:3.840,', 'pd-4.ts']
+      const m3u8 = [
+        '#EXTM3U',
+        '#EXT-X-VERSION:3',
+        ...content(1), '#EXT-X-DISCONTINUITY',
+        ...podDrift, '#EXT-X-DISCONTINUITY',
+        ...content(2), '#EXT-X-ENDLIST',
+      ].join('\n')
+
+      const result = stripM3u8Ads(m3u8, options)
+      expect(result).not.toContain('pd-')
+      expect(suspiciousCalls(warn)).toHaveLength(0)
+    }
+    finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+/**
  * 0-命中警告门控 (2026-09-06): master 清单没有 #EXTINF 分段, 0 命中是必然,
  * 警告 + recordStripMiss 都是误报噪音; 只有含分段的 variant 才报告 drift。
  */
