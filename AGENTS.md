@@ -821,3 +821,48 @@ curl -s -m 20 "http://localhost:9423/__proxy/<encoded-url>"
 1. 外部端点的「过时认知」要用**同刻 A/B 实测**推翻——第一轮三变体（无头/浏览器头/Edge 头）对照一次定性，避免在单一变体上反复试探。
 2. 间歇性 403 先怀疑节流再怀疑方法：连续重试只会让节流更热，把「方法 A/B」做成「时间噪声」，两头都测不准。正确姿势是每个变体单发、间隔 >5 分钟。
 3. 时钟偏差检查（对照 HTTP Date 头）是 GEC 类时间令牌 403 的标准排除项——本机偏差仅 1.3s，排除。
+
+### APP 听书 "TextEncoder is not defined"：APP 逻辑层整条浏览器播放链都不可用（2026-09-06）
+
+**症状**：H5 听书正常，安卓 APP 报 `听书失败:TextEncoder is not defined（可在听书条切换本地语音）`。上一条（2026-09-05）修的 uni.connectSocket 连接方案**从未真正跑通过**——TextEncoder 挡在合成第一步（token 生成 / SSML 切分都在建连之前），后续链路全是未经验证的假设。
+
+**根因**：`edge-tts-engine.ts` 的合成→播放链路按浏览器环境写，APP-VUE 逻辑层是**独立 V8 isolate（无 DOM/BOM）**，链路上共 7 个 API 缺失，修掉一个只会撞出下一个：
+
+| API | 用途 | 降级方案 |
+|---|---|---|
+| `TextEncoder`（77/209 行） | GEC 令牌 / SSML 按字节切分 | 手写 UTF-8 编码（`utf8Encode`，sync/crypto.ts 同款） |
+| `TextDecoder`（223/288 行） | 切分回读 / **每帧音频 header 解析** | 手写 UTF-8 解码（`utf8Decode`） |
+| `crypto.subtle` | GEC 令牌 SHA-256 | `@noble/hashes/sha256` 纯 JS（shared 已有依赖，sync 模块已验证） |
+| `Audio` / `URL.createObjectURL` / `Blob` | 合成结果播放 | **临时文件 + `uni.createInnerAudioContext`**（`app-audio.ts`） |
+
+**修复**（`packages/shared/src/novel/tts/edge-tts-engine.ts` + 新增 `app-audio.ts`）：
+
+1. **编解码/哈希降级**：`utf8Encode`/`utf8Decode` 优先原生、降级手写（含代理对）；`sha256HexUpper` 优先 WebCrypto、降级 noble（顺带修好 H5 非 https 局域网访问时 crypto.subtle 不存在的潜在问题）。
+2. **播放双路径**：合成结果统一为 `Uint8Array`，`playBytes()` 分流——`canUseBrowserAudio()`（H5/desktop 渲染层）维持 Blob→objectURL→`<audio>`；APP 逻辑层走 `createUniAudioPlayer()`。
+3. **APP 音频播放**（`app-audio.ts`，运行时能力检测不用 #ifdef，shared 源码同时进两端构建）：MP3 字节 → 手写 base64 → **plus.android `java.io.FileOutputStream` + `android.util.Base64.decode` 同步直写**（`novel-export.ts::writeBinaryViaAndroidIO` 同款已验证模式；cache-video/fs.ts 实测 plus.io FileWriter.onwrite 有 race、`uni.getFileSystemManager` App 端不支持）→ `innerAudioContext.src = file://绝对路径` 播放；iOS 降级 plus.io FileWriter+Blob（带 10s 超时）。临时文件 `_doc/.tts_<ts>_<rand>.mp3` 每次一个新文件（避免覆盖正在播的文件），destroy 时 fire-and-forget 删除。
+4. **`uniSocketAvailable()` 加固**：判定改为「非浏览器（无 window/document）+ uni.connectSocket 存在」——即使未来 uni-app 在逻辑层塞了全局 WebSocket polyfill 也优先 uni socket（浏览器 ws 无法伪造 Origin/UA 头必 403）。
+5. **`createUniEdgeSocket` 必须带空回调调用 `uni.connectSocket`**（第二层坑，真机 20:50 实测 `task.onOpen is not a function`）：uni runtime（`@dcloudio/uni-app-plus/dist/uni.runtime.esm.js::promisify`）的约定——**参数不带 success/fail/complete 时返回 Promise（内部 `resolve()` 无值，SocketTask 根本没交给调用方）**；带任一回调时 `invokeApi` 才透传内部 `createSocketTask` 建的 SocketTask（`onOpen/onMessage/onError/onClose/send/close`，二进制帧经 `base64ToArrayBuffer` 还原成 ArrayBuffer）。`multiple: true` 在该 runtime 里根本不被解构（并发本就是 socketTasks 数组内建），属无效参数。已加防御：返回值缺 `onOpen/onMessage` 直接抛语义化错误。
+6. **诊断日志齐备**（AGENTS 教训：一次验完所有分支）：`app 播放: N bytes → 临时文件` / `app 临时音频已写盘: <path>` / `app audio onError: <errMsg>`。
+
+**段间停顿优化（2026-09-06 同日，真机确认能出声后用户报「一句话一句话之间停顿很久」）**：每段朗读完毕才从头合成下一段（新建 WebSocket → TLS 握手 → 等服务器合成 → 写文件 → 起播 ≈ 1~4s），段落越短停顿越明显；深度 1 的预取治标不治本——对话体小说一句一段（音频 1~3s），消费比生产快，预取永远追不上。最终方案 = **播放期预取 + 常驻合成会话**：
+
+- **协议前提实测**（`apps/mobile/scripts/test-edge-session.mjs`，node + ws 包带伪造头连真实端点）：① 服务器在 turn.end 后**不主动断开**连接；② 同一连接 turn.end 后立刻发下一条 ssml 正常出结果，**第二段合成仅 ~0.3s**（无第二次握手）；③ 两条 ssml 预先连发服务器按序排队（pipelining 可行，实现仍逐条发送保守处理）。实验脚本可复跑，连续握手注意每 IP 节流。
+- **`EdgeSynthesisSession`**（edge-tts-engine.ts 导出，MockWebSocket 单测覆盖）：整场听书共用一条 WebSocket；`request(messages, priority)` 排队顺序合成；请求完成**不关连接**；连接失败/断开/30s 超时 → 当前+排队请求全部以 `EdgeConnectError` 拒绝（调用方决定重试），下次 request 自动重连（新 token）；**不自动重连**（防网络不可用热循环）。`priority` 请求（播放路径缓存未命中）：清掉未开始的预取 + 掐断在途预取（关连接重连），保证直播请求不被排队阻塞。
+- **预取**：`NovelTtsEngine.prefetch?(text)` 可选接口；控制器 `speakFrom`/`handleUtteranceEnded` 在 speak(第 N 段) 的同时 prefetch(第 N+1 段)，预取请求排在常驻连接队列里（合成吞吐 ~10x 实时播放，必然在消费前完成）；缓存按**段落全文**为 key（上限 3 条）并记录语速/语音——`setRate`/`setVoice` 时清空（防止 restartCurrent 吃到旧参数音频）+ 消费时校验双保险。预取失败（reject）→ 消费方返回 null → 现场合成（priority 插队）兜底，不跳段。
+- **desktop 桥路径**：bridge 是一次性 IPC，无会话概念，保持每段一次合成 + 预取 promise 缓存；预取不接管 `bridgeAbort`（否则 speak 开头的 abortBridge 会误杀在途预取）。
+- **实测数据**：握手 ~0.8s + 单段合成 ~0.3s → 常驻会话下除第一段外全部零等待命中，段间只剩写临时文件+起播（~0.1-0.3s）。第一段/seek 后仍需一次完整连接+合成（~1-2s），协议固有成本。
+- **取消语义**：播放路径看 `gen`（每次 speak()/stop() 递增，isStale 闭包）；预取请求靠 session 队列生命周期（stop → session.reset 统一拒绝），speak() 换段**不**重置 session（连接跨段落存活是零握手的前提）。
+- **回归**：`npx vitest run src/novel/tts/`（31 用例：session 4 个 MockWebSocket 用例——同连接顺序合成/失败重连/priority 插队/多分片，+ 预取命中/作废 2 个桥接 stub 用例）。
+- **坑：`failConnection` 必须同时拒绝排队请求**——连接在握手阶段失败时 `current` 还没建立，只拒 current 会让排队请求的 promise 永远挂起（单测超时暴露）。
+- **真机首跑日志定位的两个真问题（2026-09-06 深夜，用户贴回日志后修复）**：
+  1. **写盘才是段间停顿的大头**：plus.android bridge 传 base64 大字符串实测仅 ~18KB/s（26640B/1878ms、61776B/3458ms，与字节数成正比），合成只要 0.5~0.8s，写盘占 2~3.5s。修法 = **预写盘**：APP 端预取合成完成后立即 `writeTempMp3File`（写盘耗时 ≈ 音频时长的 1/3，藏进上一段播放时间），播放走 `createUniAudioPlayerFromFile` 零写盘等待；现场合成路径维持播放前写盘。写盘已加分段计时（`写盘分段: base64 Xms + bridge 写 Yms`），下次可定位 18KB/s 慢在 JS 转换还是 bridge 序列化。
+  2. **priority 插队清队列 = 预取从未生效**：`speakFrom` 里 `engine.speak()`（请求经 synthesizeAndPlay 微任务入队，**晚于**同步入队的 prefetch）→ priority request 把刚排队的预取 2 条全部「丢弃排队预取」，下一段 speak 又「掐断在途预取」多付一次重连握手——整场退化成合成→写盘→播的串行慢路径。修法 = priority **只 unshift 队头**，不清队列、不掐在途（预取段排在直播段后面继续合成，正好都是马上要播的；跳章后残留预取 ≤3 条由 cap 自然淘汰）。
+  3. 诊断日志判读：`命中预取缓存 (等 Xms, 文件已预写盘)` 连续出现 = 架构正常；`session connect #N` 频繁递增 = 连接被反复掐断（看 `closed by server`）；`session open (Xms)` X 大 = 手机到微软端点网络慢。
+
+**验证**：`npx vitest run src/novel/tts/`（25 用例，新增 4 个「stub 掉 TextEncoder/TextDecoder/crypto 模拟 APP 逻辑层」的降级用例，锁死手写 UTF-8 + noble SHA-256 与原生同向量）；shared tsc 通过（iptv.test.ts 的报错来自同期 live 模块未提交改动，与 TTS 无关）。真机验证要点：console 依次出现 `[tts:edge] uni-socket connect` → `ws open` → `合成完成 N bytes` → `app 临时音频已写盘`；若卡在某一步即对应上表某行降级未生效。
+
+**关键教训**：
+1. **「修好第一个报错」≠「功能修好」**——APP 逻辑层缺的是整层 Web API，排查时要沿调用链把所有 DOM/BOM 依赖一次列全（TextEncoder/TextDecoder/crypto/Audio/Blob/URL），降级方案一次做齐，否则每轮真机验证只前进一个报错。
+2. **曾经"修过"的端到端链路可能从未真正跑通过**——上一条 2026-09-05 的连接修复被 TextEncoder 挡在前面，等于从未上过真机。验证"某链路已修好"要以"用户侧端到端成功"为准，不是"编译过了/单测过了"。
+3. APP 二进制写盘的可靠路径在本仓库已有定论（`fs.ts`/`novel-export.ts`）：Android 走 plus.android Java bridge 同步写，不要碰 plus.io FileWriter（onwrite race）和 uni.getFileSystemManager（App 不支持）；新增写盘需求先 grep 这两个文件。
+4. `vi.stubGlobal('TextEncoder', undefined)` 可以在 Node 单测里模拟 APP 逻辑层的 API 缺失，给降级路径上"同向量"断言——跨端降级代码必须用这种用例锁死，否则降级分支永远是零覆盖。

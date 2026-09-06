@@ -130,6 +130,9 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     settingsDirty = false
     engine.setRate(rate.value)
     engine.speak(list[i])
+    // 段间停顿优化：播放本段的同时后台合成下两段（深度 2 对抗高 RTT 网络），读完后无缝衔接
+    engine.prefetch?.(list[i + 1] ?? '')
+    engine.prefetch?.(list[i + 2] ?? '')
     saveProgress()
   }
 
@@ -139,6 +142,8 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     if (next < list.length) {
       currentParagraph.value = next
       engine.speak(list[next])
+      engine.prefetch?.(list[next + 1] ?? '')
+      engine.prefetch?.(list[next + 2] ?? '')
       saveProgress()
     }
     else {

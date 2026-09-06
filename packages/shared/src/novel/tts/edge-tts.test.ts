@@ -3,6 +3,7 @@ import {
   generateSecMsGec, rateToPercent, removeIncompatibleCharacters, escapeXml,
   splitTextByByteLength, buildEdgeWsUrl, buildSsmlRequest, buildSpeechConfigMessage,
   parseAudioFrame, parseTextFrame, edgeDateString, randomUuid, EdgeTtsEngine,
+  EdgeSynthesisSession, utf8Encode, utf8Decode,
   EDGE_VOICES, DEFAULT_EDGE_VOICE,
 } from './edge-tts-engine'
 
@@ -175,6 +176,260 @@ describe('EdgeTtsEngine 桥接取消', () => {
     finally {
       if (prevWindow === undefined) delete (globalThis as any).window
       else (globalThis as any).window = prevWindow
+    }
+  })
+})
+
+describe('EdgeTtsEngine 预取', () => {
+  function stubHangingBridge() {
+    let invokeCount = 0
+    const api = {
+      invoke: (_channel: string, _data: unknown) => {
+        invokeCount++
+        return new Promise(() => { /* 挂起，模拟主进程合成中 */ })
+      },
+      send: () => { /* noop */ },
+    }
+    return { api, getCount: () => invokeCount }
+  }
+
+  function withWindow(api: unknown, fn: () => Promise<void> | void) {
+    const prevWindow = (globalThis as any).window
+    ;(globalThis as any).window = { electronAPI: api }
+    return Promise.resolve()
+      .then(fn)
+      .finally(() => {
+        if (prevWindow === undefined) delete (globalThis as any).window
+        else (globalThis as any).window = prevWindow
+      })
+  }
+
+  it('speak() 命中预取缓存时不再发起新的合成请求（段间零等待的前提）', async () => {
+    const { api, getCount } = stubHangingBridge()
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(api, async () => {
+        engine.prefetch('段落甲')
+        await vi.waitFor(() => { expect(getCount()).toBe(1) }, { timeout: 2000 })
+        engine.speak('段落甲') // 命中缓存 → 不发起新合成
+        await new Promise(r => setTimeout(r, 50))
+        expect(getCount()).toBe(1)
+        engine.speak('段落乙') // 未命中 → 现场合成
+        await vi.waitFor(() => { expect(getCount()).toBe(2) }, { timeout: 2000 })
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+
+  it('stop() 作废全部预取：stop 后 speak 同段文本会重新发起合成', async () => {
+    const { api, getCount } = stubHangingBridge()
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(api, async () => {
+        engine.prefetch('段落甲')
+        await vi.waitFor(() => { expect(getCount()).toBe(1) }, { timeout: 2000 })
+        engine.stop()
+        engine.speak('段落甲')
+        await vi.waitFor(() => { expect(getCount()).toBe(2) }, { timeout: 2000 })
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+})
+
+// ── EdgeSynthesisSession：常驻连接 + 排队合成 ──
+
+/** 模拟 WebSocket：记录 send 的帧、测试里手动触发 open/error/消息 */
+class MockWebSocket {
+  static instances: MockWebSocket[] = []
+  onopen: (() => void) | null = null
+  onmessage: ((ev: { data: unknown }) => void) | null = null
+  onerror: (() => void) | null = null
+  onclose: (() => void) | null = null
+  binaryType = ''
+  sent: string[] = []
+  closed = false
+  constructor(public url: string) {
+    MockWebSocket.instances.push(this)
+  }
+  send(data: string) { this.sent.push(data) }
+  close() { this.closed = true }
+  open() { this.onopen?.() }
+  fail() { this.onerror?.() }
+  emitText(text: string) { this.onmessage?.({ data: text }) }
+  emitAudio(payload: number[]) {
+    const header = 'Path:audio\r\nContent-Type:audio/mpeg\r\n\r\n'
+    const headerBytes = Array.from(header, c => c.charCodeAt(0))
+    const frame = new Uint8Array(2 + headerBytes.length + payload.length)
+    new DataView(frame.buffer).setUint16(0, headerBytes.length)
+    frame.set(headerBytes, 2)
+    frame.set(payload, 2 + headerBytes.length)
+    this.onmessage?.({ data: frame.buffer })
+  }
+  emitTurnEnd() { this.emitText('Path:turn.end\r\n\r\n') }
+}
+
+const ssmlOf = (t: string) => `Path:ssml\r\n\r\n${t}`
+
+function newSession() {
+  MockWebSocket.instances = []
+  const session = new EdgeSynthesisSession(url => new MockWebSocket(url) as unknown as WebSocket)
+  return session
+}
+
+describe('EdgeSynthesisSession（常驻连接）', () => {
+  it('同一连接顺序合成多段，段间不重连（段间零握手的核心前提）', async () => {
+    const session = newSession()
+    const p1 = session.request([ssmlOf('第一段')])
+    const p2 = session.request([ssmlOf('第二段')])
+    await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(1))
+    const ws = MockWebSocket.instances[0]!
+    ws.open()
+    expect(ws.sent.some(s => s.includes('Path:speech.config'))).toBe(true)
+    expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1)
+    ws.emitAudio([1, 2, 3])
+    ws.emitTurnEnd()
+    expect(Array.from(await p1)).toEqual([1, 2, 3])
+    expect(ws.closed).toBe(false)
+    expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(2)
+    ws.emitAudio([4, 5])
+    ws.emitTurnEnd()
+    expect(Array.from(await p2)).toEqual([4, 5])
+    expect(MockWebSocket.instances.length).toBe(1)
+    session.destroy()
+  })
+
+  it('连接失败：当前请求以可重试错误拒绝，下一次请求自动重连', async () => {
+    const session = newSession()
+    const p1 = session.request([ssmlOf('a')])
+    await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(1))
+    MockWebSocket.instances[0]!.fail()
+    await expect(p1).rejects.toThrow('连接失败')
+    const p2 = session.request([ssmlOf('b')])
+    await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(2))
+    const ws2 = MockWebSocket.instances[1]!
+    ws2.open()
+    ws2.emitAudio([9])
+    ws2.emitTurnEnd()
+    await expect(p2).resolves.toBeInstanceOf(Uint8Array)
+    session.destroy()
+  })
+
+  it('priority 请求插到队头，但不打断在途/排队预取（真机教训：清队列会丢掉刚预取的段）', async () => {
+    const session = newSession()
+    const pa = session.request([ssmlOf('在途段')])
+    const pb = session.request([ssmlOf('排队预取')])
+    await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(1))
+    const ws = MockWebSocket.instances[0]!
+    ws.open()
+    // 在途段进行中，priority 请求进来
+    ws.emitAudio([1])
+    const pc = session.request([ssmlOf('直播段')], true)
+    // 在途段不被掐断，正常完成
+    ws.emitTurnEnd()
+    expect(Array.from(await pa)).toEqual([1])
+    expect(ws.closed).toBe(false)
+    // priority 排队头：下一个发的是直播段，且复用同一条连接（无重连）
+    expect(ws.sent[ws.sent.length - 1]).toContain('直播段')
+    ws.emitAudio([2, 3])
+    ws.emitTurnEnd()
+    expect(Array.from(await pc)).toEqual([2, 3])
+    // 排队预取保留，在其后合成
+    expect(ws.sent[ws.sent.length - 1]).toContain('排队预取')
+    ws.emitAudio([4])
+    ws.emitTurnEnd()
+    expect(Array.from(await pb)).toEqual([4])
+    expect(MockWebSocket.instances.length).toBe(1)
+    session.destroy()
+  })
+
+  it('超长段落多分片：同一连接 turn.end 后发下一条分片，音频按序拼接', async () => {
+    const session = newSession()
+    const p = session.request([ssmlOf('分片1'), ssmlOf('分片2')])
+    await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(1))
+    const ws = MockWebSocket.instances[0]!
+    ws.open()
+    expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1)
+    ws.emitAudio([1])
+    ws.emitTurnEnd()
+    expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(2)
+    ws.emitAudio([2])
+    ws.emitTurnEnd()
+    expect(Array.from(await p)).toEqual([1, 2])
+    session.destroy()
+  })
+})
+
+describe('APP 逻辑层降级（无 TextEncoder/TextDecoder/WebCrypto）', () => {
+  // 安卓 APP-VUE 逻辑层是独立 V8 isolate，没有浏览器 Web API（2026-09-06 安卓听书
+  // "TextEncoder is not defined" 的根因）。这组用例把三个全局 stub 掉，锁死手写
+  // UTF-8 + @noble SHA-256 降级路径与原生路径产出一致。
+  function stubAppLikeGlobals() {
+    vi.stubGlobal('TextEncoder', undefined)
+    vi.stubGlobal('TextDecoder', undefined)
+    vi.stubGlobal('crypto', undefined)
+  }
+
+  it('generateSecMsGec 降级路径产出与原生同向量', async () => {
+    stubAppLikeGlobals()
+    try {
+      const token = await generateSecMsGec(Date.UTC(2026, 7, 9, 10, 0, 0))
+      expect(token).toBe('148B697B0D0DBA600028BC93A7631CD1C9668D23D63A39EF49AB531A6155669A')
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('utf8Encode/utf8Decode 手写实现与原生互转一致（含代理对）', () => {
+    const text = '中文 abc 🙂 换行\n制表\t'
+    const native = new TextEncoder().encode(text)
+    stubAppLikeGlobals()
+    try {
+      const fallback = utf8Encode(text)
+      expect(Array.from(fallback)).toEqual(Array.from(native))
+      expect(utf8Decode(fallback)).toBe(text)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('splitTextByByteLength 降级路径长中文切分不破坏 UTF-8 且重拼一致', () => {
+    stubAppLikeGlobals()
+    try {
+      const long = '中'.repeat(1500) // 4500 bytes > 4096，走切分 + 手写 utf8Decode 路径
+      const parts = splitTextByByteLength(long)
+      expect(parts.length).toBeGreaterThan(1)
+      expect(parts.join('')).toBe(long)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('parseAudioFrame 降级路径解出 header 与音频体', () => {
+    stubAppLikeGlobals()
+    try {
+      const header = 'Path:audio\r\nContent-Type:audio/mpeg\r\n\r\n'
+      // 无 TextEncoder，手写 ASCII 编码构造帧
+      const headerBytes = new Uint8Array(Array.from(header, c => c.charCodeAt(0)))
+      const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0x00])
+      const buf = new Uint8Array(2 + headerBytes.length + mp3.length)
+      new DataView(buf.buffer).setUint16(0, headerBytes.length)
+      buf.set(headerBytes, 2)
+      buf.set(mp3, 2 + headerBytes.length)
+      const frame = parseAudioFrame(buf.buffer.slice(0))
+      expect(frame?.path).toBe('audio')
+      expect(frame?.contentType).toBe('audio/mpeg')
+      expect(Array.from(frame?.data ?? [])).toEqual([0xff, 0xfb, 0x90, 0x00])
+    }
+    finally {
+      vi.unstubAllGlobals()
     }
   })
 })

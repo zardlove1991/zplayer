@@ -33,6 +33,11 @@ export interface NovelTtsEngine {
   setRate(rate: number): void
   /** 朗读一段文本（引擎内部取消上一段） */
   speak(text: string): void
+  /**
+   * 预取一段文本（可选实现）：当前段播放期间后台合成下一段，
+   * speak() 到这段时直接命中缓存，消除段间「等连接+合成」的停顿。
+   */
+  prefetch?(text: string): void
   pause(): void
   resume(): void
   stop(): void
