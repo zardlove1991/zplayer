@@ -164,6 +164,22 @@ const samples = [
     expectStrip: 0,
   },
   {
+    name: 'ffzy 0命中 + 有DISC → 帧率指纹 fallback (应 strip 2, 双端补齐防分裂)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n'
+      + '#EXTINF:4.000,\nf1.ts\n#EXTINF:4.000,\nf2.ts\n#EXTINF:4.000,\nf3.ts\n#EXTINF:4.000,\nf4.ts\n'
+      + '#EXT-X-DISCONTINUITY\n#EXTINF:3.010,\nf5.ts\n#EXTINF:3.010,\nf6.ts\n'
+      + '#EXT-X-DISCONTINUITY\n#EXTINF:4.000,\nf7.ts\n#EXTINF:4.000,\nf8.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 2,
+  },
+  {
+    name: 'DISC-SEQUENCE 不是块边界 (应 strip 0, pod 半包夹不删 — 精确匹配回归)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n' + CONTENT_SEG(25) + '#EXT-X-DISCONTINUITY-SEQUENCE:3\n'
+      + AD_ONLINE6_DRIFT + '#EXT-X-DISCONTINUITY\n' + CONTENT_SEG(25) + '#EXT-X-ENDLIST\n',
+    expectStrip: 0,
+  },
+  {
     name: 'feifei 含广告 旧尾部 (应 strip 5, 跨 DISC)',
     hostname: 'feifei-kan.test',
     text: '#EXTM3U\n#EXT-X-DISCONTINUITY\n#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#EXTINF:6.367,\nseg-ad3.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:1.733,\nseg-ad4.ts\n#EXTINF:3.333,\nseg-ad5.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg1.ts\n#EXT-X-ENDLIST\n',

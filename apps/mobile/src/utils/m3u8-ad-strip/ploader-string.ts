@@ -240,7 +240,9 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
       var discLineIdx = extinfIdx[dbs]
       if (discPrevEnd >= 0) {
         for (var dbl = discPrevEnd + 1; dbl < discLineIdx; dbl++) {
-          if (lines[dbl] && lines[dbl].indexOf('#EXT-X-DISCONTINUITY') !== -1) { discCur++; break }
+          // 精确匹配 (与 index.ts::analyzeDiscBlocks 一致): #EXT-X-DISCONTINUITY-SEQUENCE
+          // 等其他 tag 不算块边界, 否则双端块结构分裂
+          if (lines[dbl] && lines[dbl].trim() === '#EXT-X-DISCONTINUITY') { discCur++; break }
         }
       }
       discBlockOf[dbs] = discCur
@@ -274,6 +276,14 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
         }
       }
     }
+    // AI 通用去广告 fallback (与 index.ts 门控一致, 改那边同步改这里): 白名单域 0 命中
+    // 模式签名时, 有 DISC 走帧率指纹 / 无 DISC 走前缀聚类兜底。
+    if (strippedTotal === 0 && extinfIdx.length > 0) {
+      var hasDisc = text.indexOf('#EXT-X-DISCONTINUITY') !== -1
+      strippedTotal = hasDisc
+        ? stripAdsByFramerate(discBlockOf, discCur + 1, extinfIdx, extinfDurs, stripSet)
+        : stripAdsByPrefix(lines, extinfIdx, stripSet)
+    }
     // 残留哨兵 (与 index.ts 一致, 改那边同步改这里): strip 后幸存的 DISC 内部小块 =
     // 疑似新形态广告, 只记录不删 (零误删风险)。判据: 清单为混合块结构 (存在 ≥20 段
     // 内容巨块) 时, 巨块间包夹的 3~10 段小块几乎必是广告 (play9 实测 9 块中 4 个小块
@@ -301,7 +311,7 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
           for (var rb3 = 0; rb3 < resSuspects.length; rb3++) {
             var rBlock = discBlockSegs[resSuspects[rb3]]
             var rDurs = []
-            for (var rd = 0; rd < rBlock.length && rd < 12; rd++) rDurs.push(extinfDurs[rBlock[rd]])
+            for (var rd = 0; rd < rBlock.length && rd < 12; rd++) rDurs.push(Math.round(extinfDurs[rBlock[rd]] * 100) / 100)
             rBrief.push('块' + resSuspects[rb3] + '(' + rBlock.length + '段[' + rDurs.join('/') + '])')
           }
           console.warn('[' + logTag + '] ' + resSuspects.length + ' suspicious small DISC blocks survived (possible new ad shape, logged only): ' + rBrief.join(' '))
@@ -310,7 +320,7 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
             for (var rb4 = 0; rb4 < resSuspects.length && rb4 < 8; rb4++) {
               var rBlock2 = discBlockSegs[resSuspects[rb4]]
               var rDurs2 = []
-              for (var rd2 = 0; rd2 < rBlock2.length && rd2 < 12; rd2++) rDurs2.push(extinfDurs[rBlock2[rd2]])
+              for (var rd2 = 0; rd2 < rBlock2.length && rd2 < 12; rd2++) rDurs2.push(Math.round(extinfDurs[rBlock2[rd2]] * 100) / 100)
               rEntry.blocks.push({ i: resSuspects[rb4], n: rBlock2.length, durs: rDurs2 })
             }
             if (typeof localStorage !== 'undefined') {
@@ -394,6 +404,86 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
       start = end
     }
     return stale
+  }
+  // AI 通用去广告 fallback (与 index.ts::stripAdsByFramerate/stripAdsByPrefix 一致,
+  // 改那边同步改这里): 白名单域 0 命中模式签名时, 有 DISC 走帧率指纹 / 无 DISC 走
+  // 前缀聚类兜底。缺失会让 APP 在 fallback 本可命中的清单上照播广告, 与 H5/desktop
+  // 行为分裂 (verify-ploader-parity 的 fallback 样例兜底防漂)。
+  function stripAdsByFramerate(discBlockOf, discBlockCount, extinfIdx, extinfDurs, stripSet) {
+    var commonFps = [23.976, 24, 25, 29.97, 30, 50, 60]
+    var fpsCounts = {}
+    for (var fi = 0; fi < commonFps.length; fi++) fpsCounts[commonFps[fi]] = 0
+    for (var fd = 0; fd < extinfDurs.length; fd++) {
+      var dur = extinfDurs[fd]
+      if (!isFinite(dur)) continue
+      for (var fj = 0; fj < commonFps.length; fj++) {
+        var frames = dur * commonFps[fj]
+        if (Math.abs(frames - Math.round(frames)) < 0.05) fpsCounts[commonFps[fj]]++
+      }
+    }
+    var mainFps = 24
+    var maxMatch = 0
+    for (var fk = 0; fk < commonFps.length; fk++) {
+      if (fpsCounts[commonFps[fk]] > maxMatch) { maxMatch = fpsCounts[commonFps[fk]]; mainFps = commonFps[fk] }
+    }
+    if (maxMatch === 0) return 0
+    if (discBlockCount < 2) return 0
+    var blockIsAd = []
+    for (var fb = 0; fb < discBlockCount; fb++) blockIsAd.push(false)
+    for (var fs = 0; fs < extinfIdx.length; fs++) {
+      var d2 = extinfDurs[fs]
+      if (!isFinite(d2)) continue
+      if (Math.abs(d2 * mainFps - Math.round(d2 * mainFps)) > 0.1) blockIsAd[discBlockOf[fs]] = true
+    }
+    var stripped = 0
+    for (var fs2 = 0; fs2 < extinfIdx.length; fs2++) {
+      if (blockIsAd[discBlockOf[fs2]] && !stripSet[extinfIdx[fs2]]) {
+        stripSet[extinfIdx[fs2]] = true
+        stripSet[extinfIdx[fs2] + 1] = true
+        stripped++
+      }
+    }
+    return stripped
+  }
+  function stripAdsByPrefix(lines, extinfIdx, stripSet) {
+    var segUrls = []
+    for (var pi = 0; pi < extinfIdx.length; pi++) {
+      var urlLine = (lines[extinfIdx[pi] + 1] || '').trim()
+      if (urlLine && urlLine.charAt(0) !== '#') segUrls.push({ idx: extinfIdx[pi], url: urlLine })
+    }
+    if (segUrls.length < 10) return 0
+    function commonPrefixLength(a, b) {
+      var i = 0
+      while (i < a.length && i < b.length && a.charAt(i) === b.charAt(i)) i++
+      return i
+    }
+    var firstSegment = segUrls[0].url
+    var maxPrefixLen = 0
+    var secondCandidate = ''
+    var count1 = 1
+    var count2 = 0
+    for (var pj = 1; pj < segUrls.length && count1 + count2 < 30; pj++) {
+      var url = segUrls[pj].url
+      var prefixLen = commonPrefixLength(firstSegment, url)
+      if (maxPrefixLen > prefixLen + 1) {
+        if (secondCandidate.length < 5) secondCandidate = url
+        count2++
+      } else {
+        maxPrefixLen = prefixLen
+        count1++
+      }
+    }
+    if (count2 > count1) firstSegment = secondCandidate
+    if (maxPrefixLen === 0) return 0
+    var stripped = 0
+    for (var pk = 0; pk < segUrls.length; pk++) {
+      if (commonPrefixLength(firstSegment, segUrls[pk].url) < maxPrefixLen && !stripSet[segUrls[pk].idx]) {
+        stripSet[segUrls[pk].idx] = true
+        stripSet[segUrls[pk].idx + 1] = true
+        stripped++
+      }
+    }
+    return stripped
   }
   // hls.js 1.6.16 通过 new config.pLoader(config) 实例化 loader, 只调用 load() / abort()
   // / destroy() 三个方法 (playlist-loader.ts 无 instanceof 检查), 不强制继承。

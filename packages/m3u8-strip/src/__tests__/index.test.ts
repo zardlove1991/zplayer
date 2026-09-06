@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { resolveRelativeUrl } from '../index'
 import { stripM3u8Ads } from '../index'
+import { analyzeDiscBlocks } from '../index'
 
 /**
  * resolveRelativeUrl + AI fallback (framerate + prefix) 回归测试。
@@ -176,6 +177,40 @@ describe('m3u8-ad-strip::resolveRelativeUrl', () => {
         ;(globalThis as any).URLSearchParams = originalUSP
       }
     })
+  })
+})
+
+/**
+ * analyzeDiscBlocks 分块语义 (双端一致性的地基: ploader 的内联分块必须与这里相同)。
+ */
+describe('m3u8-ad-strip::analyzeDiscBlocks', () => {
+  it('treats #EXT-X-DISCONTINUITY-SEQUENCE as a non-boundary tag', () => {
+    const text = ['#EXTM3U', '#EXTINF:4.2,', 'a1.ts', '#EXT-X-DISCONTINUITY-SEQUENCE:3', '#EXTINF:4.2,', 'a2.ts'].join('\n')
+    const blocks = analyzeDiscBlocks(text)
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0].segs).toHaveLength(2)
+  })
+
+  it('does not count a DISC before the first segment as a boundary (no empty leading block)', () => {
+    const text = ['#EXTM3U', '#EXT-X-DISCONTINUITY', '#EXTINF:4.2,', 'a1.ts', '#EXT-X-DISCONTINUITY', '#EXTINF:4.2,', 'a2.ts'].join('\n')
+    const blocks = analyzeDiscBlocks(text)
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0].segStart).toBe(0)
+    expect(blocks[0].segs).toHaveLength(1)
+  })
+
+  it('collapses consecutive DISC tags into a single boundary', () => {
+    const text = ['#EXTM3U', '#EXTINF:4.2,', 'a1.ts', '#EXT-X-DISCONTINUITY', '#EXT-X-DISCONTINUITY', '#EXTINF:4.2,', 'a2.ts'].join('\n')
+    expect(analyzeDiscBlocks(text)).toHaveLength(2)
+  })
+
+  it('tracks segStart/totalDur per block', () => {
+    const text = ['#EXTM3U', '#EXTINF:4.0,', 'a1.ts', '#EXTINF:6.0,', 'a2.ts', '#EXT-X-DISCONTINUITY', '#EXTINF:2.0,', 'a3.ts'].join('\n')
+    const blocks = analyzeDiscBlocks(text)
+    expect(blocks[0].segStart).toBe(0)
+    expect(blocks[0].totalDur).toBeCloseTo(10)
+    expect(blocks[1].segStart).toBe(2)
+    expect(blocks[1].totalDur).toBeCloseTo(2)
   })
 })
 
