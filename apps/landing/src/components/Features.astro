@@ -44,7 +44,7 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
         return (
           <article
             class="feature-card fade-up"
-            style={`--card-delay: ${index * 80}ms; --card-color: ${color.glow}; --card-bg: ${color.bg}`}
+            style={`--card-delay: ${index * 80}ms; --card-color: ${color.glow}; --card-bg: ${color.bg}; --card-solid: ${color.text}`}
           >
             <div class="feature-icon" style={`background: ${color.bg}; color: ${color.text}`}>
               <Icon size={26} />
@@ -100,6 +100,25 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
     transform: translateY(-4px);
     border-color: var(--border-strong);
     box-shadow: var(--shadow-lg);
+  }
+
+  /* hover 时顶边被模块色「播放」填充，呼应进度条母题 */
+  .feature-card::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    left: 28px;
+    right: 28px;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--card-solid, var(--accent));
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .feature-card:hover::before {
+    transform: scaleX(1);
   }
 
   /* Feature icon chip */

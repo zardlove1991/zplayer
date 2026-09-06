@@ -36,6 +36,11 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
       </a>
     </div>
   </div>
+
+  <!-- 页面滚动进度，样式取自播放器进度条：轨道 + 已播放填充 + 播放头 -->
+  <div class="scroll-progress" aria-hidden="true">
+    <div class="scroll-progress-fill" id="scroll-progress-fill"></div>
+  </div>
 </header>
 
 <style>
@@ -51,6 +56,40 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
 
   .site-header.is-scrolled {
     box-shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.14);
+  }
+
+  /* 播放进度条样式的滚动进度：轨道通栏，填充带播放头圆点 */
+  .scroll-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .scroll-progress-fill {
+    position: relative;
+    width: 0;
+    height: 100%;
+    border-radius: 0 999px 999px 0;
+    background: linear-gradient(90deg, var(--accent-dark) 0%, var(--accent) 100%);
+    will-change: width;
+  }
+
+  .scroll-progress-fill::after {
+    content: '';
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--page);
+    box-shadow: 0 0 0 1px rgba(13, 148, 136, 0.35);
+    transform: translateY(-50%);
   }
 
   .header-bg {

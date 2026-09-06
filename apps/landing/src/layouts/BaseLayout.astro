@@ -92,6 +92,13 @@ const structuredData = {
         // 滚动后给导航栏加柔和投影，增强层次感
         siteHeader?.classList.toggle('is-scrolled', scrollY > 8);
 
+        // 页面滚动进度 → 顶栏进度条填充（播放头随滚动前进）
+        const progressFill = document.getElementById('scroll-progress-fill');
+        if (progressFill) {
+          const max = document.documentElement.scrollHeight - window.innerHeight;
+          progressFill.style.width = max > 0 ? `${Math.min(scrollY / max, 1) * 100}%` : '0%';
+        }
+
         sections.forEach((section) => {
           const sectionTop = (section as HTMLElement).offsetTop;
           const sectionId = section.getAttribute('id');

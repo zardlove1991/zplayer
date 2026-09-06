@@ -162,11 +162,12 @@ button {
 .section-title {
   margin-top: 24px;
   font-family: 'Outfit', sans-serif;
-  font-size: 2.75rem;
+  font-size: clamp(2rem, 3.4vw, 2.75rem);
   line-height: 1.15;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--ink);
+  text-wrap: balance;
 }
 
 .section-lead {
@@ -175,6 +176,12 @@ button {
   font-size: 1.125rem;
   line-height: 1.7;
   max-width: 600px;
+  text-wrap: pretty;
+}
+
+::selection {
+  background: #99f6e4;
+  color: #134e4a;
 }
 
 /* Fade-up animation */
@@ -333,10 +340,6 @@ button {
     padding-inline: 20px;
   }
 
-  .section-title {
-    font-size: 2rem;
-  }
-
   .section-lead {
     font-size: 1rem;
   }
@@ -349,9 +352,5 @@ button {
 @media (max-width: 480px) {
   .container {
     padding-inline: 16px;
-  }
-
-  .section-title {
-    font-size: 1.75rem;
   }
 }

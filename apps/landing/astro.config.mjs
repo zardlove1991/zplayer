@@ -8,6 +8,10 @@ export default defineConfig({
   build: {
     assets: '_assets',
   },
+  // 关闭开发模式底部的 Astro 调试浮条，对落地页无用
+  devToolbar: {
+    enabled: false,
+  },
   i18n: {
     defaultLocale: 'zh',
     locales: ['zh', 'en'],

@@ -50,7 +50,9 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
             <div class="module-header">
               <span class="module-icon" style={`color: ${info.color}`} set:html={info.icon} />
               <h3 class="module-title">{module.title}</h3>
-              <div class="module-line" style={`background: linear-gradient(90deg, ${info.color} 0%, transparent 100%)`}></div>
+              <div class="module-line" style={`--mod-color: ${info.color}`} aria-hidden="true">
+                <span class="module-line-fill"></span>
+              </div>
             </div>
 
             <div class="screenshot-grid" data-items={module.items.length}>
@@ -127,18 +129,47 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
     margin: 0;
   }
 
+  /* 模块时间线：常驻轨道 + 进入视口后模块色填充带播放头，呼应播放进度条母题 */
   .module-line {
+    position: relative;
     flex: 1;
-    height: 1px;
-    opacity: 0.25;
-    /* 生长动画：模块进入视口后从左向右展开 */
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.25s;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--border);
   }
 
-  .screenshot-module.is-visible .module-line {
+  .module-line-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--mod-color, var(--accent)) 0%, transparent 92%);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 1s cubic-bezier(0.16, 1, 0.3, 1) 0.25s;
+  }
+
+  .module-line-fill::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--mod-color, var(--accent));
+    border: 2px solid var(--surface);
+    box-shadow: 0 0 0 1px var(--mod-color, var(--accent));
+    transform: translate(4px, -50%);
+    opacity: 0;
+    transition: opacity 0.3s ease 0.9s;
+  }
+
+  .screenshot-module.is-visible .module-line-fill {
     transform: scaleX(1);
+  }
+
+  .screenshot-module.is-visible .module-line-fill::after {
+    opacity: 1;
   }
 
   /* Screenshot grid */

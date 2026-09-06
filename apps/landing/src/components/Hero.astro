@@ -161,6 +161,7 @@ const heroImage = `${import.meta.env.BASE_URL}hero-workbench.svg`;
     letter-spacing: -0.03em;
     color: var(--ink);
     margin: 0;
+    text-wrap: balance;
   }
 
   .hero-lead {
@@ -194,7 +195,7 @@ const heroImage = `${import.meta.env.BASE_URL}hero-workbench.svg`;
   .btn--primary {
     background: var(--accent);
     color: var(--accent-contrast);
-    box-shadow: var(--shadow-accent);
+    box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   }
 
   .btn--primary:hover {
@@ -286,8 +287,9 @@ const heroImage = `${import.meta.env.BASE_URL}hero-workbench.svg`;
   }
 
   .highlight {
+    /* DOM 顺序保持 dt→dd（合法 dl），视觉上数值大字在上、标签在下 */
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: center;
     justify-content: center;
     gap: 6px;
