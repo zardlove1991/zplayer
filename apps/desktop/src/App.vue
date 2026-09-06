@@ -37,7 +37,7 @@ import { useComicCacheStore } from './stores/comic-cache'
 import { useCachePolicyStore } from './stores/cache-policy'
 import { maintainReadingCaches } from './utils/cache-maintenance'
 import { autoSyncOnLaunch } from '@zplayer/shared/sync'
-import { createWebDAVTransport, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
+import { createSyncTransport, loadPersistedGitHubConfig, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
 import { useThemeOverrides } from '@zplayer/app-core/composables/useThemeOverrides'
 
@@ -93,9 +93,6 @@ const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
   onError: (e) => console.warn('[aggregate-plugin] refresh failed:', e),
 })
 
-function refreshAggregatePlugin(force = false): Promise<void> {
-  const settingStore = useSettingStore()
-
 // 三方互斥：music 真在播 → 让 audio 让位（audio 进入时已调 musicPlayer.stopMusic）。
 // 仅在 music 真播（playing=true）时停 audio，避免 page navigation / persist 恢复误伤。
 watch(() => musicStore.playing, (playing) => {
@@ -103,6 +100,9 @@ watch(() => musicStore.playing, (playing) => {
     audioPlayer.stop()
   }
 })
+
+function refreshAggregatePlugin(force = false): Promise<void> {
+  const settingStore = useSettingStore()
   if (!settingStore.aggregatePlugin.enabled || !isWebDAVConfigured(settingStore.webdavConfig)) return Promise.resolve()
   return aggregatePluginRefresher.refresh(force)
 }
@@ -142,9 +142,19 @@ onMounted(async () => {
   // 先恢复 userData 里持久化的 WebDAV 配置（清空 localStorage 后仍可自动同步）
   const savedWebDAV = await loadPersistedWebDAVConfig()
   if (savedWebDAV) settingStore.webdavConfig = savedWebDAV
+  // GitHub Gist 配置走独立备份文件独立恢复。必须合并而非整体替换：
+  // gistId 可能在上次会话中被 transport 首推回填（只进了 pinia/localStorage），
+  // 旧备份文件里的空 gistId 不能把它抹掉，否则每次启动都会新建一个孤儿 gist、断掉跨端同步。
+  const savedGitHub = await loadPersistedGitHubConfig()
+  if (savedGitHub) {
+    settingStore.githubConfig = {
+      ...savedGitHub,
+      gistId: settingStore.githubConfig.gistId || savedGitHub.gistId,
+    }
+  }
 
-  // 数据同步：已配置 WebDAV 时启动自动拉取合并一次（失败静默，不阻塞首屏）
-  autoSyncOnLaunch(createWebDAVTransport())
+  // 数据同步：已配置同步后端时启动自动拉取合并一次（失败静默，不阻塞首屏）
+  autoSyncOnLaunch(createSyncTransport())
   // 启动已同步一次，记为切窗节流基线
   lastVisibleSyncAt = Date.now()
 

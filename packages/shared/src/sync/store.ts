@@ -25,6 +25,13 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
   const quotaExceeded = ref(false)
   /** quotaExceeded 触发的 ms 时间戳。0 = 从未触发。 */
   const quotaExceededAt = ref(0)
+  /**
+   * GitHub API 限流（认证 REST 5000 请求/小时）。持久化语义与 quotaExceeded 相同：
+   * 自动同步静默跳过，手动同步成功后清除。避免限流期间每次防抖同步白打注定 403 的请求。
+   */
+  const rateLimited = ref(false)
+  /** rateLimited 触发的 ms 时间戳。0 = 从未触发。 */
+  const rateLimitedAt = ref(0)
 
   function startSync() {
     syncing.value = true
@@ -49,6 +56,16 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
   function clearQuotaExceeded() {
     quotaExceeded.value = false
     quotaExceededAt.value = 0
+  }
+
+  function markRateLimited() {
+    rateLimited.value = true
+    rateLimitedAt.value = Date.now()
+  }
+
+  function clearRateLimited() {
+    rateLimited.value = false
+    rateLimitedAt.value = 0
   }
 
   /**
@@ -90,6 +107,8 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
     error,
     quotaExceeded,
     quotaExceededAt,
+    rateLimited,
+    rateLimitedAt,
     trafficMonth,
     trafficUploadedBytes,
     trafficDownloadedBytes,
@@ -100,6 +119,8 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
     failSync,
     markQuotaExceeded,
     clearQuotaExceeded,
+    markRateLimited,
+    clearRateLimited,
     recordTraffic,
   }
 }, {
@@ -107,6 +128,7 @@ export const useSyncStore = defineStore('zplayer-sync', () => {
     paths: [
       'lastSyncedAt', 'lastSyncedKeys', 'tombstones', 'lastSyncedScalars',
       'quotaExceeded', 'quotaExceededAt',
+      'rateLimited', 'rateLimitedAt',
       'trafficMonth', 'trafficUploadedBytes', 'trafficDownloadedBytes',
       'lastPushedHash', 'lastPushedTarget',
     ],

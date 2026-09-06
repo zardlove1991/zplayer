@@ -4,7 +4,8 @@
 // 本文件面向数据同步：传的是 KB 级 JSON，用 uni.request 即可，不需要原生流式上传。
 
 import type { WebDAVConfig } from '@zplayer/shared/core'
-import { scheduleSync, utf8ToBase64, type SyncTransport } from '@zplayer/shared/sync'
+import { createGistTransport, scheduleSync, utf8ToBase64, type SyncBackendConfig, type SyncTransport } from '@zplayer/shared/sync'
+import { useSettingStore } from '@zplayer/shared/video'
 import { proxyUrl } from '@/api/http'
 
 /** Basic Auth header：`Basic <base64(user:pass)>`。 */
@@ -108,23 +109,34 @@ export async function ensureWebDAVDir(config: WebDAVConfig): Promise<void> {
 }
 
 /**
- * 创建 mobile 端 SyncTransport 实现，适配 shared/sync 的 useSync。
+ * 创建 mobile 端 WebDAV SyncTransport 实现，适配 shared/sync 的 useSync。
  * 基于 webdav.ts 已有的 putWebDAVText / getWebDAVText / ensureWebDAVDir / testWebDAV。
  */
 export function createWebDAVTransport(): SyncTransport {
+  // SyncTransport 接口已放宽为 SyncBackendConfig 联合；本工厂只产 WebDAV 后端，入口收窄安全
+  const narrow = (config: SyncBackendConfig): WebDAVConfig => config as WebDAVConfig
   return {
-    testConnection: (config: WebDAVConfig) => testWebDAV(config),
-    upload: async (config: WebDAVConfig, filename: string, content: string) => {
-      await putWebDAVText(config, filename, content)
+    testConnection: (config) => testWebDAV(narrow(config)),
+    upload: async (config, filename, content) => {
+      await putWebDAVText(narrow(config), filename, content)
     },
-    download: (config: WebDAVConfig, filename: string) => getWebDAVText(config, filename),
-    ensureDir: (config: WebDAVConfig) => ensureWebDAVDir(config),
+    download: (config, filename) => getWebDAVText(narrow(config), filename),
+    ensureDir: (config) => ensureWebDAVDir(narrow(config)),
   }
+}
+
+/**
+ * 按当前同步后端设置取 transport。mobile 全部同步触发点（scheduleDataSync 的调用方、
+ * App.vue 启动/回前台自动同步）都经此分发；gist transport 在 shared 单实现三端通用。
+ */
+export function createSyncTransport(): SyncTransport {
+  const settingStore = useSettingStore()
+  return settingStore.syncBackend === 'gist' ? createGistTransport() : createWebDAVTransport()
 }
 
 /** 关键操作后的延迟同步入口：防抖合并 + 串行双向同步（见 shared useSync.scheduleSync）。 */
 export function scheduleDataSync(): void {
-  scheduleSync(createWebDAVTransport())
+  scheduleSync(createSyncTransport())
 }
 
 interface RawResponse {

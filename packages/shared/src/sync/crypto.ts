@@ -1,6 +1,12 @@
 // 同步快照的端到端加密。
 // 快照 JSON 用「同步密码 + PBKDF2 派生密钥 + AES-256-GCM」加密后再上传，
-// WebDAV 服务商（坚果云等）只能看到密文。密码丢失后没有找回机制。
+// 远端（WebDAV 服务商 / GitHub Gist）只能看到密文。密码丢失后没有找回机制。
+//
+// 信封版本：
+//   v1 —— 明文直接加密（存量格式，永久可读）。
+//   v2 —— 先 gzip 再加密（comp:'gzip'）。JSON 压缩率 70-90%，同时服务坚果云
+//         月流量限额与 Gist 单文件 1MB 上限。压缩只存在于加密管线内，
+//         无密码的旧版明文链路不引入新格式。
 //
 // 双实现：浏览器 / Electron 渲染层有原生 WebCrypto（crypto.subtle），直接用；
 // uni-app APP 端逻辑层跑在独立 jscore/V8 里，crypto.subtle 是 undefined（btoa/atob、
@@ -10,6 +16,7 @@ import { gcm } from '@noble/ciphers/aes'
 import { pbkdf2 } from '@noble/hashes/pbkdf2'
 import { sha256 } from '@noble/hashes/sha256'
 import { randomBytes } from '@noble/hashes/utils'
+import { gzip, ungzip } from 'pako'
 
 export interface EncryptedSyncPayload {
   /** 密文格式版本。当前只有 1。 */
@@ -21,6 +28,16 @@ export interface EncryptedSyncPayload {
   /** base64 AES-GCM IV */
   iv: string
   /** base64 密文 */
+  data: string
+}
+
+/** v2 压缩信封：data = base64(AES-256-GCM(gzip(utf8(快照 JSON))))。 */
+export interface CompressedSyncPayload {
+  v: 2
+  comp: 'gzip'
+  iter: number
+  salt: string
+  iv: string
   data: string
 }
 
@@ -155,6 +172,47 @@ async function deriveKeyPure(password: string, salt: Uint8Array, iterations: num
   return pbkdf2(sha256, utf8Encode(password), salt, { c: iterations, dkLen: 32 })
 }
 
+/** 随机字节（优先 crypto.getRandomValues，APP 逻辑层降级 @noble）。 */
+function randomBytesOf(n: number): Uint8Array {
+  return hasSubtle() ? crypto.getRandomValues(new Uint8Array(n)) : randomBytes(n)
+}
+
+async function aesEncryptBytes(
+  password: string,
+  salt: Uint8Array,
+  iv: Uint8Array,
+  plainBytes: Uint8Array,
+  iterations: number,
+): Promise<Uint8Array> {
+  return hasSubtle()
+    ? new Uint8Array(
+        await getSubtle().encrypt(
+          { name: 'AES-GCM', iv },
+          await deriveKeyWebCrypto(password, salt, iterations),
+          plainBytes,
+        ),
+      )
+    : gcm(await deriveKeyPure(password, salt, iterations), iv).encrypt(plainBytes)
+}
+
+async function aesDecryptBytes(
+  password: string,
+  salt: Uint8Array,
+  iv: Uint8Array,
+  data: Uint8Array,
+  iterations: number,
+): Promise<Uint8Array> {
+  return hasSubtle()
+    ? new Uint8Array(
+        await getSubtle().decrypt(
+          { name: 'AES-GCM', iv },
+          await deriveKeyWebCrypto(password, salt, iterations),
+          data,
+        ),
+      )
+    : gcm(await deriveKeyPure(password, salt, iterations), iv).decrypt(data)
+}
+
 /** 判断下载内容是否为加密快照（旧版明文快照返回 false）。 */
 export function isEncryptedSnapshot(raw: string): boolean {
   try {
@@ -169,20 +227,11 @@ export function isEncryptedSnapshot(raw: string): boolean {
   }
 }
 
-/** 加密快照 JSON，返回可上传的密文文本。iterations 可覆盖默认迭代次数（随密文写入，解密端自适应）。 */
+/** 加密快照 JSON，返回可上传的密文文本（v1 信封，存量格式）。iterations 可覆盖默认迭代次数（随密文写入，解密端自适应）。 */
 export async function encryptSnapshot(password: string, plain: string, iterations: number = DEFAULT_ITERATIONS): Promise<string> {
-  const salt = hasSubtle() ? crypto.getRandomValues(new Uint8Array(16)) : randomBytes(16)
-  const iv = hasSubtle() ? crypto.getRandomValues(new Uint8Array(12)) : randomBytes(12)
-  const plainBytes = utf8Encode(plain)
-  const cipherBytes = hasSubtle()
-    ? new Uint8Array(
-        await getSubtle().encrypt(
-          { name: 'AES-GCM', iv },
-          await deriveKeyWebCrypto(password, salt, iterations),
-          plainBytes,
-        ),
-      )
-    : gcm(await deriveKeyPure(password, salt, iterations), iv).encrypt(plainBytes)
+  const salt = randomBytesOf(16)
+  const iv = randomBytesOf(12)
+  const cipherBytes = await aesEncryptBytes(password, salt, iv, utf8Encode(plain), iterations)
   const payload: EncryptedSyncPayload = {
     v: 1,
     iter: iterations,
@@ -206,24 +255,77 @@ export async function decryptSnapshot(password: string, raw: string): Promise<st
   const data = base64ToBytes(payload.data)
   const iterations = payload.iter || DEFAULT_ITERATIONS
   try {
-    const plainBytes = hasSubtle()
-      ? new Uint8Array(
-          await getSubtle().decrypt(
-            { name: 'AES-GCM', iv },
-            await deriveKeyWebCrypto(password, salt, iterations),
-            data,
-          ),
-        )
-      : gcm(await deriveKeyPure(password, salt, iterations), iv).decrypt(data)
-    return utf8Decode(plainBytes)
+    return utf8Decode(await aesDecryptBytes(password, salt, iv, data, iterations))
   } catch {
     throw new Error('同步密码错误或远程数据已损坏，无法解密')
   }
 }
 
-/** 把下载内容转成明文快照文本：旧版明文直接放行，密文必须提供密码。 */
+/** 判断下载内容是否为 v2 gzip 加密快照（v1 信封与旧版明文返回 false）。 */
+export function isCompressedSnapshot(raw: string): boolean {
+  try {
+    const parsed = JSON.parse(raw) as Partial<CompressedSyncPayload>
+    return parsed?.v === 2
+      && parsed?.comp === 'gzip'
+      && typeof parsed.iter === 'number'
+      && typeof parsed.salt === 'string'
+      && typeof parsed.iv === 'string'
+      && typeof parsed.data === 'string'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 压缩 + 加密快照：gzip(utf8(plain)) → AES-256-GCM → v2 信封。
+ * 与 v1 的唯一差异是加密前先 gzip；两个同步后端（WebDAV / Gist）通用。
+ */
+export async function encryptSnapshotGzip(password: string, plain: string, iterations: number = DEFAULT_ITERATIONS): Promise<string> {
+  const salt = randomBytesOf(16)
+  const iv = randomBytesOf(12)
+  const compressed = gzip(utf8Encode(plain))
+  const cipherBytes = await aesEncryptBytes(password, salt, iv, compressed, iterations)
+  const payload: CompressedSyncPayload = {
+    v: 2,
+    comp: 'gzip',
+    iter: iterations,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    data: bytesToBase64(cipherBytes),
+  }
+  return JSON.stringify(payload)
+}
+
+async function decryptCompressedSnapshot(password: string, raw: string): Promise<string> {
+  let payload: CompressedSyncPayload
+  try {
+    payload = JSON.parse(raw) as CompressedSyncPayload
+  } catch {
+    throw new Error('远程快照加密格式损坏，无法解密')
+  }
+  const salt = base64ToBytes(payload.salt)
+  const iv = base64ToBytes(payload.iv)
+  const data = base64ToBytes(payload.data)
+  const iterations = payload.iter || DEFAULT_ITERATIONS
+  let plainBytes: Uint8Array
+  try {
+    plainBytes = await aesDecryptBytes(password, salt, iv, data, iterations)
+  } catch {
+    throw new Error('同步密码错误或远程数据已损坏，无法解密')
+  }
+  try {
+    return utf8Decode(ungzip(plainBytes))
+  } catch {
+    // 密码正确但解压失败：密文被第三方篡改或版本 bug，明确报错不静默
+    throw new Error('远程快照解压失败，数据可能已损坏')
+  }
+}
+
+/** 把下载内容转成明文快照文本：v1/v2 密文必须提供密码，旧版明文直接放行。 */
 export async function decryptRemoteContent(password: string | undefined, raw: string): Promise<string> {
-  if (!isEncryptedSnapshot(raw)) return raw
+  const encrypted = isEncryptedSnapshot(raw)
+  const compressed = !encrypted && isCompressedSnapshot(raw)
+  if (!encrypted && !compressed) return raw
   if (!password) throw new Error('远程快照已加密，请在配置页填写同步密码')
-  return decryptSnapshot(password, raw)
+  return compressed ? decryptCompressedSnapshot(password, raw) : decryptSnapshot(password, raw)
 }

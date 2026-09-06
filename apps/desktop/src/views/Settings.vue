@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NSwitch, NSlider, useMessage, NEmpty, NProgress, NAlert } from 'naive-ui'
+import { NButton, NSwitch, NSlider, useMessage, NEmpty, NProgress, NAlert, NRadioGroup, NRadio } from 'naive-ui'
 import { NInput, NSelect, NIcon, NTag } from 'naive-ui'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
@@ -18,14 +18,19 @@ import {
   PLAY_MODE_ORDER, PLAY_MODE_LABEL,
 } from '@zplayer/shared/music'
 import { DEFAULT_AGGREGATE_FILENAME, loadAggregatePlugin } from '@/utils/aggregate-plugin'
-import { isWebDAVConfigured } from '@zplayer/shared/core'
+import { isWebDAVConfigured, isGitHubConfigured } from '@zplayer/shared/core'
+import type { GitHubConfig, SyncBackendId } from '@zplayer/shared/core'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
-import { useSync, useSyncStore, encodeConfigTransfer } from '@zplayer/shared/sync'
+import { useSync, useSyncStore, encodeConfigTransfer, testGistConnection } from '@zplayer/shared/sync'
+import {
+  requestDeviceCode, pollDeviceToken, isDeviceFlowConfigured,
+  GITHUB_OAUTH_CLIENT_ID, GITHUB_DEVICE_VERIFY_URL,
+} from '@zplayer/shared/sync'
 import type { ConfigTransferPayload } from '@zplayer/shared/sync'
 import { useAiStore, AI_PRESETS } from '@zplayer/shared/ai'
-import { createWebDAVTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
+import { createSyncTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, persistGitHubConfig, scheduleDataSync } from '@/utils/webdav'
 import { toDataURL } from 'qrcode'
 import SettingsNav from '../components/SettingsNav.vue'
 import SourceManager from '../components/sources/SourceManager.vue'
@@ -136,8 +141,11 @@ const { clearAll: clearAllCache } = useVideoCache()
 useThemeColor()
 const updater = useAppUpdater()
 
-// === WebDAV 数据同步 ===
-const sync = useSync(createWebDAVTransport())
+// === 数据同步（后端：WebDAV / GitHub Gist，按 settingStore.syncBackend 分发） ===
+// `sync` 只用于模板读状态（syncing/lastSyncedAt 等都代理自共享 syncStore，实例无关）；
+// 执行动作时必须按当前后端重新解析 transport（见 doSync 内的 useSync(createSyncTransport())），
+// 否则本会话内切换后端会拿旧 transport 配新后端 config。
+const sync = useSync(createSyncTransport())
 const syncStore = useSyncStore()
 
 const webdavUrl = ref(settingStore.webdavConfig.url)
@@ -151,6 +159,121 @@ const webdavFormConfigured = computed(() => isWebDAVConfigured({
   username: webdavUsername.value,
   password: webdavPassword.value,
 }))
+
+// === GitHub Gist 后端 ===
+const syncBackendChoice = ref<SyncBackendId>(settingStore.syncBackend)
+const gistToken = ref(settingStore.githubConfig.token)
+const gistGistId = ref(settingStore.githubConfig.gistId)
+const gistSyncPassword = ref(settingStore.githubConfig.syncPassword)
+const testingGist = ref(false)
+
+/** gist 表单可保存条件：token + 同步密码都非空（gistId 允许空，首推自动创建）。 */
+const gistFormFilled = computed(() => isGitHubConfigured({
+  token: gistToken.value.trim(),
+  syncPassword: gistSyncPassword.value,
+}))
+/** 同步操作按钮守卫：看当前后端的 store 态（已保存配置），表单没保存不放行。 */
+const syncActiveConfigured = computed(() => sync.isConfigured.value)
+
+function onBackendSwitch(id: SyncBackendId) {
+  syncBackendChoice.value = id
+  settingStore.syncBackend = id
+  // 停用标志跨后端无意义：A 后端的配额满/限流不能卡死 B 后端的自动同步
+  if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
+  if (syncStore.rateLimited) syncStore.clearRateLimited()
+  syncStore.error = null
+}
+
+async function saveGistConfig() {
+  const token = gistToken.value.trim()
+  if (!token) {
+    message.error('请先连接 GitHub 或填写 token')
+    return
+  }
+  // 双闸之一：gist 是「未列出」不是私有，明文观影历史不落 gist，密码必填
+  if (!gistSyncPassword.value.trim()) {
+    message.error('Gist 后端必须设置同步密码：快照会强制加密后再上传')
+    return
+  }
+  const config: GitHubConfig = {
+    token,
+    gistId: gistGistId.value.trim(),
+    syncPassword: gistSyncPassword.value,
+  }
+  settingStore.githubConfig = config
+  try {
+    await persistGitHubConfig(config)
+  } catch (err) {
+    console.warn('[sync] github config persist failed:', err)
+  }
+  if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
+  if (syncStore.rateLimited) syncStore.clearRateLimited()
+  message.success('GitHub Gist 配置已保存')
+}
+
+async function testGist() {
+  testingGist.value = true
+  try {
+    await testGistConnection({
+      token: gistToken.value.trim(),
+      gistId: gistGistId.value.trim(),
+      syncPassword: gistSyncPassword.value,
+    })
+    message.success('连接成功')
+  } catch (err) {
+    message.error(`连接失败：${(err as Error).message}`)
+  } finally {
+    testingGist.value = false
+  }
+}
+
+// --- OAuth Device Flow（点一下授权） ---
+// GITHUB_OAUTH_CLIENT_ID 未注册时 isDeviceFlowConfigured=false，入口隐藏，只留手动贴 token。
+const deviceFlowAvailable = isDeviceFlowConfigured()
+const deviceFlowActive = ref(false)
+const deviceFlowUserCode = ref('')
+const deviceFlowVerifyUrl = ref('')
+const deviceFlowDone = ref(false)
+const deviceFlowError = ref('')
+let deviceFlowCancelled = false
+
+async function startDeviceFlow() {
+  deviceFlowCancelled = false
+  deviceFlowActive.value = true
+  deviceFlowDone.value = false
+  deviceFlowError.value = ''
+  try {
+    const code = await requestDeviceCode(GITHUB_OAUTH_CLIENT_ID)
+    deviceFlowUserCode.value = code.userCode
+    deviceFlowVerifyUrl.value = code.verifyUrlComplete
+    const token = await pollDeviceToken(GITHUB_OAUTH_CLIENT_ID, code.deviceCode, {
+      intervalSec: code.intervalSec,
+      expiresSec: code.expiresSec,
+      isCancelled: () => deviceFlowCancelled,
+    })
+    if (deviceFlowCancelled) return
+    gistToken.value = token
+    deviceFlowDone.value = true
+  } catch (err) {
+    if (deviceFlowCancelled) return
+    deviceFlowError.value = (err as Error).message
+  }
+}
+
+function cancelDeviceFlow() {
+  deviceFlowCancelled = true
+  deviceFlowActive.value = false
+}
+
+async function openExternalUrl(url: string) {
+  try {
+    const api = (window as any).electronAPI
+    const handled = await api?.invoke?.('zplayer:open-external', url)
+    if (!handled) window.open(url, '_blank', 'noopener')
+  } catch {
+    window.open(url, '_blank', 'noopener')
+  }
+}
 
 const tmdbKey = ref(settingStore.tmdbApiKey)
 
@@ -227,7 +350,7 @@ async function testWebDAV() {
 
 async function doSync() {
   try {
-    const result = await sync.sync()
+    const result = await useSync(createSyncTransport()).sync()
     message.success(result.message)
   } catch (err) {
     message.error(`同步失败：${(err as Error).message}`)
@@ -236,7 +359,7 @@ async function doSync() {
 
 async function doForcePush() {
   try {
-    await sync.forcePush()
+    await useSync(createSyncTransport()).forcePush()
     message.success('上传成功')
   } catch (err) {
     message.error(`上传失败：${(err as Error).message}`)
@@ -245,7 +368,7 @@ async function doForcePush() {
 
 async function doForcePull() {
   try {
-    await sync.forcePull()
+    await useSync(createSyncTransport()).forcePull()
     message.success('下载成功')
   } catch (err) {
     message.error(`下载失败：${(err as Error).message}`)
@@ -312,6 +435,16 @@ function buildConfigTransferPayload(): ConfigTransferPayload {
   if (tmdbKey.value.trim()) {
     payload.tmdbApiKey = tmdbKey.value
   }
+  // GitHub Gist 配置随码下发（token/gistId/同步密码与 webdav.password 同敏感级，密文通道传输），
+  // syncBackend 让扫码端镜像切换到桌面端当前后端
+  if (gistToken.value.trim() && gistSyncPassword.value.trim()) {
+    payload.github = {
+      token: gistToken.value.trim(),
+      gistId: gistGistId.value.trim(),
+      syncPassword: gistSyncPassword.value,
+    }
+  }
+  payload.syncBackend = settingStore.syncBackend
   return payload
 }
 
@@ -612,8 +745,17 @@ function formatBytes(n: number): string {
       <div v-else-if="activeSection === 'sync'" class="settings-panel">
         <h2 class="panel-title font-display">数据同步</h2>
 
-        <!-- 配额已满 banner（红）：自动同步已停用 -->
-        <div v-if="syncStore.quotaExceeded" class="quota-banner">
+        <!-- 同步后端选择：切换即清停用标志（A 后端的配额满/限流不卡死 B 后端） -->
+        <section class="setting-section">
+          <h3 class="section-title">同步后端</h3>
+          <n-radio-group :value="syncBackendChoice" @update:value="onBackendSwitch">
+            <n-radio value="webdav">WebDAV · 坚果云 / 自建 NAS</n-radio>
+            <n-radio value="gist">GitHub Gist · 数据存在自己的 GitHub（强制端到端加密）</n-radio>
+          </n-radio-group>
+        </section>
+
+        <!-- 配额已满 banner（红，仅 WebDAV 后端）：自动同步已停用 -->
+        <div v-if="syncStore.quotaExceeded && settingStore.syncBackend === 'webdav'" class="quota-banner">
           <n-alert type="error" :show-icon="true" title="坚果云上传流量已用完，自动同步已停用">
             本月上传流量已耗尽（免费版 1GB / 月）。清理文件不会恢复流量——等流量按月重置，或升级套餐后，
             点下方「立即同步试试」验证：上传成功会自动恢复正常同步。zplayer 本月自身已上传 {{ formatBytes(syncStore.trafficUploadedBytes) }}。
@@ -626,7 +768,7 @@ function formatBytes(n: number): string {
               size="small"
               type="primary"
               :loading="sync.syncing.value"
-              :disabled="!webdavFormConfigured"
+              :disabled="!syncActiveConfigured"
               @click="doSync"
             >
               立即同步试试
@@ -634,17 +776,35 @@ function formatBytes(n: number): string {
           </div>
         </div>
 
-        <!-- 普通同步失败 banner（黄）：非配额问题，但用户应该知道 -->
+        <!-- GitHub 限流 banner（红，仅 gist 后端）：自动同步已停用 -->
+        <div v-else-if="syncStore.rateLimited && settingStore.syncBackend === 'gist'" class="quota-banner">
+          <n-alert type="error" :show-icon="true" title="GitHub API 限流，自动同步已暂停">
+            GitHub 接口每小时限 5000 次请求，一般约 1 小时后自动恢复。点「立即同步试试」验证：成功会自动重新启用。
+          </n-alert>
+          <div class="quota-banner-actions">
+            <n-button
+              size="small"
+              type="primary"
+              :loading="sync.syncing.value"
+              :disabled="!syncActiveConfigured"
+              @click="doSync"
+            >
+              立即同步试试
+            </n-button>
+          </div>
+        </div>
+
+        <!-- 普通同步失败 banner（黄）：非配额/限流问题，但用户应该知道 -->
         <div v-else-if="syncStore.error" class="quota-banner">
           <n-alert type="warning" :show-icon="true" :title="`上次同步失败：${syncStore.error}`">
-            自动同步会按下次变更重试。如果持续失败，检查 WebDAV 配置或网络。
+            自动同步会按下次变更重试。如果持续失败，检查同步配置或网络。
           </n-alert>
           <div class="quota-banner-actions">
             <n-button size="small" @click="syncStore.error = null">知道了</n-button>
           </div>
         </div>
 
-        <section class="setting-section">
+        <section v-if="syncBackendChoice === 'webdav'" class="setting-section">
           <h3 class="section-title">WebDAV 配置</h3>
           <div class="webdav-form">
             <div class="form-row">
@@ -676,6 +836,53 @@ function formatBytes(n: number): string {
           <div class="set-hint">同步密码会用 AES-256 加密上传的快照，服务商只能看到密文；忘记后远程数据无法找回。留空则按明文同步。</div>
         </section>
 
+        <section v-else class="setting-section">
+          <h3 class="section-title">GitHub Gist 配置</h3>
+
+          <!-- Device Flow：点一下授权。成功后面板保留（label 变「重新连接」），
+               Settings 在 KeepAlive 里 setup 只跑一次，藏掉会导致本会话内无法重新授权 -->
+          <div v-if="deviceFlowAvailable" class="webdav-form">
+            <div v-if="!deviceFlowActive" class="form-actions">
+              <n-button type="primary" @click="startDeviceFlow">
+                {{ deviceFlowDone ? '重新连接 GitHub（点一下授权）' : '连接 GitHub（点一下授权）' }}
+              </n-button>
+            </div>
+            <template v-else>
+              <div class="form-row">
+                <label class="form-label">在浏览器打开 GitHub 授权页，输入以下代码并点 Authorize：</label>
+                <div class="form-actions">
+                  <span class="device-code">{{ deviceFlowUserCode }}</span>
+                  <n-button size="small" @click="openExternalUrl(deviceFlowVerifyUrl || 'https://github.com/login/device')">打开授权页</n-button>
+                  <n-button size="small" quaternary @click="cancelDeviceFlow">取消</n-button>
+                </div>
+              </div>
+              <div class="set-hint">等待授权中，完成后自动填入 token…（授权页打不开多半是网络问题，可改用下方手动填 token）</div>
+            </template>
+            <div v-if="deviceFlowError" class="set-hint" style="color: var(--n-error-color, #e88080);">授权失败：{{ deviceFlowError }}</div>
+          </div>
+
+          <div class="webdav-form">
+            <div class="form-row">
+              <label class="form-label">GitHub Token</label>
+              <n-input v-model:value="gistToken" type="password" show-password-on="click" placeholder="Personal Access Token（勾选 gist 权限）" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">Gist ID</label>
+              <n-input v-model:value="gistGistId" placeholder="留空 = 首次上传自动创建" />
+            </div>
+            <div class="form-row">
+              <label class="form-label">同步密码（必填）</label>
+              <n-input v-model:value="gistSyncPassword" type="password" show-password-on="click" placeholder="快照强制加密；忘记后远程数据无法找回" />
+            </div>
+            <div class="form-actions">
+              <n-button :loading="testingGist" :disabled="!gistToken.trim()" @click="testGist">测试连接</n-button>
+              <n-button type="primary" :disabled="!gistFormFilled" @click="saveGistConfig">保存配置</n-button>
+            </div>
+          </div>
+          <div class="set-hint">数据以密文存在你自己的 Secret Gist 里（仅访问 https://api.github.com；快照 gzip 压缩 + AES-256-GCM 加密，GitHub 也只能看到密文）。Gist 是「未列出」而非私有，同步密码必填。</div>
+          <div class="set-hint">Gist ID 留空即可：首次上传自动创建秘密 Gist 并回填。token 只用于授权头，不会出现在任何日志里。</div>
+        </section>
+
         <section class="setting-section">
           <h3 class="section-title">同步操作</h3>
           <div class="set-row">
@@ -686,15 +893,16 @@ function formatBytes(n: number): string {
             <span class="set-text">本月同步流量（zplayer 自身估算）</span>
             <span class="set-val">{{ trafficText }}</span>
           </div>
-          <div class="set-hint">只统计 zplayer 的同步请求；坚果云账号总流量（含其他文件和设备）以上方「打开坚果云」官网显示为准。免费版每月上传 1GB / 下载 3GB。</div>
+          <div v-if="settingStore.syncBackend === 'webdav'" class="set-hint">只统计 zplayer 的同步请求；坚果云账号总流量（含其他文件和设备）以上方「打开坚果云」官网显示为准。免费版每月上传 1GB / 下载 3GB。</div>
+          <div v-else class="set-hint">GitHub 认证 API 限额 5000 请求/小时，无月流量上限；已启用 gzip 压缩，正常使用远低于限额。</div>
           <div class="sync-actions">
-            <n-button type="primary" :loading="sync.syncing.value" :disabled="!webdavFormConfigured" @click="doSync">
+            <n-button type="primary" :loading="sync.syncing.value" :disabled="!syncActiveConfigured" @click="doSync">
               双向同步
             </n-button>
-            <n-button :loading="sync.syncing.value" :disabled="!webdavFormConfigured" @click="doForcePush">
+            <n-button :loading="sync.syncing.value" :disabled="!syncActiveConfigured" @click="doForcePush">
               仅上传
             </n-button>
-            <n-button :loading="sync.syncing.value" :disabled="!webdavFormConfigured" @click="doForcePull">
+            <n-button :loading="sync.syncing.value" :disabled="!syncActiveConfigured" @click="doForcePull">
               仅下载
             </n-button>
           </div>
@@ -1339,6 +1547,14 @@ function formatBytes(n: number): string {
 
 /* 同步异常 banner：alert + 按钮组上下排版，按钮组与 alert 间距一致 */
 .quota-banner { margin-bottom: 24px; }
+/* Device Flow 授权码大字展示：等宽 + 字距，方便跨屏抄写 */
+.device-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  user-select: all;
+}
 .quota-banner-actions {
   display: flex;
   gap: 8px;

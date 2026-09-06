@@ -1,8 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { useSync } from '../useSync'
-import type { SyncTransport } from '../transport'
+import { useSync, scheduleSync } from '../useSync'
+import { useSyncStore } from '../store'
+import { RateLimitExceededError, type SyncTransport } from '../transport'
+import { isCompressedSnapshot } from '../crypto'
 import { useHistoryStore, type HistoryItem } from '../../video/stores/history'
 import { useSettingStore } from '../../video/stores/setting'
 import { useSiteStore } from '../../video/stores/site'
@@ -153,5 +155,121 @@ describe('sync flow：forcePull 站点恢复', () => {
     const site = useSiteStore()
     expect(site.sites.map(s => s.id)).toEqual(['s1', 's2'])
     expect(site.currentSiteId).toBe('s2')
+  })
+})
+
+describe('sync flow：gist 后端', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('设置密码后走 v2 gzip 信封，B 端仍可正常合并', async () => {
+    const transport = new MemoryTransport()
+
+    setActivePinia(createPinia())
+    useSettingStore().webdavConfig = { ...CONFIG, syncPassword: 'pw' }
+    const syncA = useSync(transport)
+    useHistoryStore().upsert(makeHistory('v1', 1000))
+    await syncA.sync()
+    expect(isCompressedSnapshot(transport.remote!)).toBe(true)
+
+    setActivePinia(createPinia())
+    useSettingStore().webdavConfig = { ...CONFIG, syncPassword: 'pw' }
+    await useSync(transport).sync()
+    expect(useHistoryStore().history).toHaveLength(1)
+  })
+
+  it('切后端后 push 指纹失效（带后端前缀），不会被旧哈希跳过', async () => {
+    const transport = new MemoryTransport()
+    const settings = useSettingStore()
+    settings.webdavConfig = { ...CONFIG }
+    const sync = useSync(transport)
+    useHistoryStore().upsert(makeHistory('v1', 1000))
+    await sync.sync()
+    const remoteAfterWebdav = transport.remote
+
+    settings.syncBackend = 'gist'
+    settings.githubConfig = { token: 'fake-token-value', gistId: '', syncPassword: 'pw' }
+    const result = await useSync(transport).sync()
+    expect(result.pushed).toBe(true)
+    expect(transport.remote).not.toBe(remoteAfterWebdav)
+  })
+
+  it('gist 后端未配置密码 → isConfigured=false，报「请先配置 GitHub Gist 同步」', async () => {
+    const settings = useSettingStore()
+    settings.syncBackend = 'gist'
+    settings.githubConfig = { token: 'fake-token-value', gistId: '', syncPassword: '' }
+    const sync = useSync(new MemoryTransport())
+    expect(sync.isConfigured.value).toBe(false)
+    await expect(sync.sync()).rejects.toThrow('请先配置 GitHub Gist 同步')
+  })
+
+  it('内容与目标都没变时 push 跳过上传（正向路径）', async () => {
+    const transport = new MemoryTransport()
+    useSettingStore().webdavConfig = { ...CONFIG }
+    const sync = useSync(transport)
+    useHistoryStore().upsert(makeHistory('v1', 1000))
+    await sync.sync()
+
+    // 无任何变更再同步：pull 回同一快照合并为 unchanged，push 应被哈希+指纹跳过
+    const result = await useSync(transport).sync()
+    expect(result.pushed).toBe(false)
+  })
+
+  it('改同步密码后：sync 的 pull 解不开旧密文报错，「仅上传」用新密码重写远端', async () => {
+    const transport = new MemoryTransport()
+    const settings = useSettingStore()
+    settings.webdavConfig = { ...CONFIG, syncPassword: 'pw-a' }
+    const sync = useSync(transport)
+    useHistoryStore().upsert(makeHistory('v1', 1000))
+    await sync.sync()
+    const before = transport.remote
+
+    settings.webdavConfig = { ...CONFIG, syncPassword: 'pw-b' }
+    // pull 用新密码解旧密文 → 失败（改密码的预期行为，恢复路径是「仅上传」）
+    await expect(useSync(transport).sync()).rejects.toThrow('无法解密')
+    // 仅上传跳过 pull，强推新密码信封
+    await useSync(transport).forcePush()
+    expect(transport.remote).not.toBe(before)
+    expect(isCompressedSnapshot(transport.remote!)).toBe(true)
+    // 新密码可正常读回
+    setActivePinia(createPinia())
+    useSettingStore().webdavConfig = { ...CONFIG, syncPassword: 'pw-b' }
+    await useSync(transport).sync()
+    expect(useHistoryStore().history).toHaveLength(1)
+  })
+
+  it('限流错误 → rateLimited 持久化标志 + 手动同步强推验证恢复', async () => {
+    const transport = new MemoryTransport()
+    transport.upload = async () => {
+      throw new RateLimitExceededError()
+    }
+    useSettingStore().webdavConfig = { ...CONFIG }
+    const sync = useSync(transport)
+    useHistoryStore().upsert(makeHistory('v1', 1000))
+    await expect(sync.sync()).rejects.toThrow()
+    expect(useSyncStore().rateLimited).toBe(true)
+
+    // 恢复后：手动 sync 强推（跳过哈希）→ 成功清除标志
+    ;(transport as MemoryTransport).upload = async function (this: MemoryTransport, _c: any, _f: string, content: string) {
+      this.remote = content
+    }
+    await sync.sync()
+    expect(useSyncStore().rateLimited).toBe(false)
+  })
+
+  it('rateLimited 时 scheduleSync 静默 no-op', async () => {
+    vi.useFakeTimers()
+    try {
+      useSettingStore().webdavConfig = { ...CONFIG }
+      useSyncStore().markRateLimited()
+      const transport = new MemoryTransport()
+      const downloadSpy = vi.spyOn(transport, 'download')
+      scheduleSync(transport, 10)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(downloadSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

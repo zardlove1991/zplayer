@@ -56,6 +56,10 @@ const IPC_HOST_PATTERNS = [
   /(^|\.)music\.163\.com$/,
   /(^|\.)c\.y\.qq\.com$/,
   /(^|\.)u\.y\.qq\.com$/,
+  // GitHub OAuth Device Flow（github.com/login/*）+ Gist 数据（api.github.com）：
+  // 授权端点国内直连不稳，走主进程 Node fetch 跟随系统代理（与用户浏览器同路径）。
+  // token 只在 Authorization 头里，[ipc-fetch] 日志只打 URL，无泄露面。
+  /(^|\.)github\.com$/,
   /^localhost$/,
   /^127\.0\.0\.1$/,
 ]

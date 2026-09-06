@@ -347,9 +347,11 @@ function isTmdbHost(hostname) {
 }
 
 // 国内直连被墙、探测到本地代理就走代理的域名（未探测到保持直连）。
-// themoviedb.org 直连连接超时。
+// themoviedb.org 直连连接超时。github.com（OAuth 授权端点 + api.github.com 数据）
+// 国内直连不稳，与用户浏览器同走本地代理。
 const PROXY_OPTIONAL_HOST_PATTERNS = [
   /(^|\.)themoviedb\.org$/i,
+  /(^|\.)github\.com$/i,
 ]
 
 function isProxyOptionalHost(hostname) {
@@ -636,6 +638,38 @@ ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
   }
   catch (err) {
     console.error('[main] webdav config persist failed:', err)
+  }
+})
+
+// ========== IPC：GitHub Gist 同步配置持久化 ==========
+// 与 WebDAV 配置同构：独立文件独立键，启动时恢复不经过 webdavConfig 的整体覆盖路径。
+function githubConfigFile() {
+  return path.join(app.getPath('userData'), 'github-sync-config.json')
+}
+
+ipcMain.handle('zplayer:github-config:get', async () => {
+  try {
+    const raw = await fsp.readFile(githubConfigFile(), 'utf8')
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  }
+  catch {
+    return null
+  }
+})
+
+ipcMain.handle('zplayer:github-config:set', async (_event, config) => {
+  const file = githubConfigFile()
+  try {
+    if (!config || !config.token) {
+      await fsp.rm(file, { force: true })
+      return
+    }
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, JSON.stringify(config, null, 2), 'utf8')
+  }
+  catch (err) {
+    console.error('[main] github config persist failed:', err)
   }
 })
 

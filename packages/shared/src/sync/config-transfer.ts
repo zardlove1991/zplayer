@@ -2,6 +2,7 @@
 // 传输 WebDAV 配置 + 聚合插件配置 + AI 配置 + TMDB Key，让手机端无需重复手动填写。
 // 现有的 WebDAV 同步系统故意排除了这些"设备连接信息"，所以走独立的二维码通道。
 import type { WebDAVConfig } from '../core/webdav'
+import type { GitHubConfig, SyncBackendId } from '../core/github'
 import { decryptSnapshot, encryptSnapshot } from './crypto'
 /** 明文二维码 payload 的 magic prefix（未设置同步密码的兼容格式） */
 const PLAIN_PREFIX = 'zpcfg1:'
@@ -19,6 +20,10 @@ export interface ConfigTransferPayload {
   v: 1
   /** WebDAV 同步配置 */
   webdav?: WebDAVConfig
+  /** GitHub Gist 同步配置（token + gistId + syncPassword，敏感度与 webdav.password 同级） */
+  github?: GitHubConfig
+  /** 桌面端当前启用的同步后端；扫码端在 github 配置导入成功时镜像切换 */
+  syncBackend?: SyncBackendId
   /** 聚合插件配置（enabled 决定扫码导入后是否自动拉取，filename 为远端文件名） */
   aggregatePlugin?: {
     enabled: boolean

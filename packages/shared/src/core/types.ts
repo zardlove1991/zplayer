@@ -17,6 +17,11 @@ export interface HttpRequestOptions {
    * Chromium UA——不支持该字段的实现直接忽略即可。
    */
   userAgent?: string
+  /**
+   * 跳过 H5 端的 /__proxy/ 代理包装，直连目标（如 api.github.com——原生支持 CORS，
+   * 且生产 H5 没有 /__proxy/ 路由）。不支持该字段的实现忽略即可。
+   */
+  skipProxy?: boolean
 }
 
 export interface HttpResponse<T = any> {

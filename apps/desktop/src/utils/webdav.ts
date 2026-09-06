@@ -3,8 +3,9 @@
 // 优先走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制）；
 // electronAPI 不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
 
-import type { WebDAVConfig } from '@zplayer/shared/core'
-import { scheduleSync, StorageQuotaExceededError, type SyncTransport } from '@zplayer/shared/sync'
+import type { GitHubConfig, WebDAVConfig } from '@zplayer/shared/core'
+import { createGistTransport, scheduleSync, StorageQuotaExceededError, type SyncBackendConfig, type SyncTransport } from '@zplayer/shared/sync'
+import { useSettingStore } from '@zplayer/shared/video'
 
 /** UTF-8 安全 base64（btoa 只接受 Latin-1，中文账号/密码会抛错）。 */
 function utf8ToBase64(str: string): string {
@@ -215,22 +216,32 @@ export async function ensureWebDAVDir(config: WebDAVConfig): Promise<void> {
   // 其他非致命错误不抛出，让后续 PUT 自己报错
 }
 
-/** 创建 desktop 端 SyncTransport 实现，适配 shared/sync 的 useSync。 */
+/** 创建 desktop 端 WebDAV SyncTransport 实现，适配 shared/sync 的 useSync。 */
 export function createWebDAVTransport(): SyncTransport {
+  // SyncTransport 接口已放宽为 SyncBackendConfig 联合；本工厂只产 WebDAV 后端，入口收窄安全
+  const narrow = (config: SyncBackendConfig): WebDAVConfig => config as WebDAVConfig
   return {
-    testConnection: (config: WebDAVConfig) => testWebDAV(config),
-    upload: async (config: WebDAVConfig, filename: string, content: string) => {
-      await putWebDAVText(config, filename, content)
+    testConnection: (config) => testWebDAV(narrow(config)),
+    upload: async (config, filename, content) => {
+      await putWebDAVText(narrow(config), filename, content)
     },
-    download: (config: WebDAVConfig, filename: string, opts?: { fresh?: boolean }) =>
-      getWebDAVText(config, filename, opts),
-    ensureDir: (config: WebDAVConfig) => ensureWebDAVDir(config),
+    download: (config, filename, opts) => getWebDAVText(narrow(config), filename, opts),
+    ensureDir: (config) => ensureWebDAVDir(narrow(config)),
   }
+}
+
+/**
+ * 按当前同步后端设置取 transport。全桌面同步触发点（scheduleDataSync 的 ~40 个调用方、
+ * App.vue 启动自动同步、Settings 手动同步）都经此分发，切换后端只动 setting store。
+ */
+export function createSyncTransport(): SyncTransport {
+  const settingStore = useSettingStore()
+  return settingStore.syncBackend === 'gist' ? createGistTransport() : createWebDAVTransport()
 }
 
 /** 关键操作后的延迟同步入口：防抖合并 + 串行双向同步（见 shared useSync.scheduleSync）。 */
 export function scheduleDataSync(): void {
-  scheduleSync(createWebDAVTransport())
+  scheduleSync(createSyncTransport())
 }
 
 const SYNC_CONFIG_FALLBACK_KEY = 'zplayer:webdav-config'
@@ -270,6 +281,48 @@ export async function loadPersistedWebDAVConfig(): Promise<WebDAVConfig | null> 
     const raw = localStorage.getItem(SYNC_CONFIG_FALLBACK_KEY)
     const parsed = raw ? JSON.parse(raw) as WebDAVConfig : null
     return parsed?.url ? parsed : null
+  }
+  catch {
+    return null
+  }
+}
+
+const GITHUB_CONFIG_FALLBACK_KEY = 'zplayer:github-config'
+
+/**
+ * 把 GitHub Gist 配置写入主进程 userData（独立文件独立键，不与 WebDAV 备份交叉）。
+ * 启动时 loadPersistedGitHubConfig 恢复，清空 localStorage 后仍可自动同步。
+ */
+export async function persistGitHubConfig(config: GitHubConfig): Promise<void> {
+  const api = (window as any).electronAPI
+  if (api?.invoke) {
+    await api.invoke('zplayer:github-config:set', config)
+    return
+  }
+  try {
+    localStorage.setItem(GITHUB_CONFIG_FALLBACK_KEY, JSON.stringify(config))
+  }
+  catch {
+    // 隐私模式等场景忽略
+  }
+}
+
+/** 从 userData 文件读取持久化 GitHub 配置（无则 null）。判据是 token。 */
+export async function loadPersistedGitHubConfig(): Promise<GitHubConfig | null> {
+  const api = (window as any).electronAPI
+  if (api?.invoke) {
+    try {
+      const saved = await api.invoke('zplayer:github-config:get')
+      return saved && saved.token ? saved as GitHubConfig : null
+    }
+    catch {
+      return null
+    }
+  }
+  try {
+    const raw = localStorage.getItem(GITHUB_CONFIG_FALLBACK_KEY)
+    const parsed = raw ? JSON.parse(raw) as GitHubConfig : null
+    return parsed?.token ? parsed : null
   }
   catch {
     return null

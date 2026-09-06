@@ -7,6 +7,7 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
 
 const WEBDAV_STORAGE_KEY = 'zplayer-webdav-config'
+const GITHUB_STORAGE_KEY = 'zplayer-github-config'
 
 /** 解析二维码/粘贴内容并写入本地配置，返回导入结果摘要。 */
 export async function importConfigFromQR(raw: string): Promise<string> {
@@ -18,6 +19,16 @@ export async function importConfigFromQR(raw: string): Promise<string> {
     settingStore.webdavConfig = payload.webdav
     uni.setStorageSync(WEBDAV_STORAGE_KEY, payload.webdav)
     imported.push('WebDAV')
+  }
+
+  if (payload.github?.token) {
+    settingStore.githubConfig = payload.github
+    uni.setStorageSync(GITHUB_STORAGE_KEY, payload.github)
+    imported.push('GitHub')
+  }
+  // 只有目标后端配置真正导入成功才切后端，避免切过去后同步整体停摆
+  if (payload.syncBackend === 'gist' && settingStore.githubConfig.token) {
+    settingStore.syncBackend = 'gist'
   }
 
   if (payload.aggregatePlugin) {

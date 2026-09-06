@@ -347,7 +347,8 @@ export class UniHttpClient implements HttpClient {
 
     return new Promise((resolve, reject) => {
       uni.request({
-        url: proxyUrl(merged.url),
+        // skipProxy：目标自带 CORS（api.github.com），生产 H5 没有 /__proxy/ 路由，必须直连
+        url: merged.skipProxy ? merged.url : proxyUrl(merged.url),
         method: merged.method || 'GET',
         data: merged.data,
         header: merged.headers,

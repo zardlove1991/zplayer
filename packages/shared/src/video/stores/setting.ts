@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { DEFAULT_WEBDAV_CONFIG, type WebDAVConfig } from '../../core/webdav';
+import { DEFAULT_GITHUB_CONFIG, type GitHubConfig, type SyncBackendId } from '../../core/github';
 
 export interface ThemeColorOption {
   name: string;
@@ -72,6 +73,14 @@ export const useSettingStore = defineStore(
     /** WebDAV 配置（极空间 NAS 等）。用于跨端数据同步（store 快照上传/下载）。persist 自动跨会话保留。 */
     const webdavConfig = ref<WebDAVConfig>({ ...DEFAULT_WEBDAV_CONFIG });
 
+    /**
+     * GitHub Gist 同步配置。独立字段而非嵌进 webdavConfig：桌面端 userData 备份
+     * 会整体覆盖 webdavConfig（App.vue 启动恢复），嵌进去会被旧备份剥离新字段。
+     */
+    const githubConfig = ref<GitHubConfig>({ ...DEFAULT_GITHUB_CONFIG });
+    /** 当前同步后端。老持久化 JSON 无此键时 pinia-plugin 补默认 'webdav'，存量用户零感知。 */
+    const syncBackend = ref<SyncBackendId>('webdav');
+
     /** 聚合插件设置（M1） */
     const aggregatePlugin = ref<AggregatePluginConfig>({ ...DEFAULT_AGGREGATE_PLUGIN_CONFIG });
 
@@ -116,6 +125,8 @@ export const useSettingStore = defineStore(
       wifiOnlyDownload,
       preferCache,
       webdavConfig,
+      githubConfig,
+      syncBackend,
       aggregatePlugin,
       updateAggregatePlugin,
       tmdbApiKey,

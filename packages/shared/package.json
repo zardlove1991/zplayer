@@ -144,6 +144,7 @@
     "fast-xml-parser": "^5.8.0",
     "md5": "^2.3.0",
     "node-html-parser": "^7.1.0",
+    "pako": "^2.1.0",
     "pinia": "^3.0.4",
     "pinia-plugin-persistedstate": "^3.2.1"
   },
@@ -152,6 +153,7 @@
   },
   "devDependencies": {
     "@types/md5": "^2.3.6",
+    "@types/pako": "^2.0.3",
     "typescript": "^5.5.4",
     "vitest": "^2.1.9"
   }

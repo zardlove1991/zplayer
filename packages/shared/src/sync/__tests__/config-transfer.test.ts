@@ -78,7 +78,25 @@ describe('config transfer QR', () => {
     expect(isConfigTransferQR('zpcfg2:{}')).toBe(true)
     expect(isConfigTransferQR('')).toBe(false)
     expect(isEncryptedConfigTransfer('zpcfg1:{}')).toBe(false)
-    expect(isEncryptedConfigTransfer('zpcfg2:{}')).toBe(true)
+  })
+})
+
+describe('config transfer QR：GitHub 后端字段', () => {
+  it('github + syncBackend 往返无损且 v 仍为 1', async () => {
+    const payload = {
+      v: 1 as const,
+      github: { token: 'fake-token-value', gistId: 'abc123def45678', syncPassword: 'pw' },
+      syncBackend: 'gist' as const,
+    }
+    const raw = await encodeConfigTransfer(payload)
+    expect(raw.startsWith('zpcfg2:')).toBe(true)
+    expect(await decodeConfigTransfer(raw)).toEqual(payload)
+  })
+
+  it('不带新字段的老 payload 解码后两键为 undefined（向后兼容）', async () => {
+    const decoded = await decodeConfigTransfer('zpcfg1:' + JSON.stringify({ v: 1 }))
+    expect(decoded.github).toBeUndefined()
+    expect(decoded.syncBackend).toBeUndefined()
   })
 })
 

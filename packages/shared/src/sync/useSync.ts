@@ -43,10 +43,11 @@ import { useComicHistoryStore } from '../comic/stores/comic-history'
 import { useComicSettingStore } from '../comic/stores/comic-setting'
 
 import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
-import type { SyncTransport } from './transport'
-import { SYNC_FILENAME, isStorageQuotaExceededError } from './transport'
+import { isGitHubConfigured, type GitHubConfig } from '../core/github'
+import type { SyncTransport, SyncBackendConfig } from './transport'
+import { SYNC_FILENAME, isStorageQuotaExceededError, isRateLimitExceededError } from './transport'
 import { useSyncStore } from './store'
-import { encryptSnapshot, decryptRemoteContent, utf8Encode, utf8ByteLength } from './crypto'
+import { encryptSnapshotGzip, decryptRemoteContent, utf8Encode, utf8ByteLength } from './crypto'
 import {
   mergeCollection,
   mergeStringArray,
@@ -885,8 +886,19 @@ export function useSync(transport: SyncTransport) {
   const settingStore = useSettingStore()
   const syncStore = useSyncStore()
 
-  const config = computed<WebDAVConfig>(() => settingStore.webdavConfig)
-  const isConfigured = computed(() => isWebDAVConfigured(config.value))
+  // 按当前后端取配置：gist 走 githubConfig（token/gistId/syncPassword），webdav 走 webdavConfig。
+  // 联合成员结构不相交，分支内按已知形状收窄。
+  const config = computed<SyncBackendConfig>(() =>
+    settingStore.syncBackend === 'gist' ? settingStore.githubConfig : settingStore.webdavConfig,
+  )
+  const isConfigured = computed(() =>
+    settingStore.syncBackend === 'gist'
+      ? isGitHubConfigured(config.value as GitHubConfig)
+      : isWebDAVConfigured(config.value as WebDAVConfig),
+  )
+  const notConfiguredError = computed(() =>
+    settingStore.syncBackend === 'gist' ? '请先配置 GitHub Gist 同步' : '请先配置 WebDAV',
+  )
 
   /**
    * 上传：把本地 store 快照推到 WebDAV。
@@ -894,16 +906,24 @@ export function useSync(transport: SyncTransport) {
    * force=true 无视哈希强制上传（手动「仅上传」、quota 恢复验证场景）。
    */
   async function push(opts: { force?: boolean } = {}): Promise<boolean> {
-    if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+    if (!isConfigured.value) throw new Error(notConfiguredError.value)
 
     const { stores, deleted, scalarTs } = prepareSnapshotStores()
     // 哈希只算语义内容：exportedAt/deviceId 每次都变，掺进来会造成「永远不同」的假象。
     // 算在明文上而非密文：AES-GCM 每次随机 IV，密文永不相等。
     const payloadHash = hashString(JSON.stringify({ stores, deleted, scalarTs }))
-    // 目标指纹必须含 syncPassword（值）+ schema 版本：改密码后远端文件需要用新密钥重加密，
-    // 内容没变也不能跳过；版本升级同理（远端要写成新版本格式）。
-    // 密码明文入指纹：webdavConfig 本就在同一 storage 明文存密码，无新增暴露面。
-    const target = `${SCHEMA_VERSION}|${config.value.url}|${config.value.username}|${config.value.remotePath}|${config.value.syncPassword?.trim() ?? ''}`
+    // 目标指纹必须含后端标识 + syncPassword（值）+ schema 版本：切后端/改密码/换 gist 后，
+    // 远端文件需要用新密钥/新目标重写，内容没变也不能跳过（AES-GCM 随机 IV 使密文比对无效，
+    // 所以哈希算在明文上，目标用字段指纹判断）。gist 指纹含 gistId：gist 被重建（id 回填变化）
+    // 后哈希自动失效强制重推。token 刻意不入指纹：换 token 后同 gistId 的远端目标与内容不变，
+    // 跳过是安全的；token 无权限时 PATCH 404 → transport 自愈重建 → gistId 变化触发重推。
+    // 密码明文入指纹：同步配置本就在同一 storage 明文存密码，无新增暴露面。
+    const backend = settingStore.syncBackend
+    const webdav = config.value as WebDAVConfig
+    const github = config.value as GitHubConfig
+    const target = backend === 'gist'
+      ? `gist|${SCHEMA_VERSION}|${github.gistId.trim()}|${github.syncPassword.trim()}`
+      : `webdav|${SCHEMA_VERSION}|${webdav.url}|${webdav.username}|${webdav.remotePath}|${webdav.syncPassword?.trim() ?? ''}`
     if (!opts.force && payloadHash === syncStore.lastPushedHash && target === syncStore.lastPushedTarget) {
       return false
     }
@@ -917,13 +937,17 @@ export function useSync(transport: SyncTransport) {
       scalarTs,
     }
 
+    // v2 gzip 信封两端通用：JSON 压缩 70-90%，同时服务坚果云月流量限额与 Gist 1MB 上限
     const password = config.value.syncPassword?.trim()
     const content = password
-      ? await encryptSnapshot(password, JSON.stringify(snapshot))
+      ? await encryptSnapshotGzip(password, JSON.stringify(snapshot))
       : JSON.stringify(snapshot)
 
-    // 目录确认会话级缓存：同一目标只 MKCOL 一次；上传失败时重置，下次重新确认
-    const dirKey = `${config.value.url}|${config.value.username}|${config.value.remotePath}`
+    // 目录/gist 确认会话级缓存：同一目标只确认一次（WebDAV MKCOL 一次；gist 的 ensureDir 是
+    // no-op，gist 创建在 transport.upload 内部带 id 回填）。目标变化或上传失败时重置。
+    const dirKey = backend === 'gist'
+      ? `gist|${github.gistId.trim()}`
+      : `webdav|${webdav.url}|${webdav.username}|${webdav.remotePath}`
     try {
       if (ensuredDirKey !== dirKey) {
         await transport.ensureDir(config.value)
@@ -943,7 +967,7 @@ export function useSync(transport: SyncTransport) {
 
   /** 下载 + 合并：从 WebDAV 拉远程快照，merge 到本地 store。 */
   async function pull(): Promise<MergeStats> {
-    if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+    if (!isConfigured.value) throw new Error(notConfiguredError.value)
 
     const raw = await transport.download(config.value, SYNC_FILENAME)
     if (!raw) return { added: 0, updated: 0, unchanged: 0 }
@@ -960,18 +984,19 @@ export function useSync(transport: SyncTransport) {
   /** 双向同步：先 pull 合并远程数据，再把合并后的本地状态 push 回去（无变更时跳过上传）。 */
   async function sync(): Promise<SyncResult> {
     return enqueueSync(async () => {
-      if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+      if (!isConfigured.value) throw new Error(notConfiguredError.value)
 
       syncStore.startSync()
       try {
         const pulled = await pull()
-        // quotaExceeded 时强制上传：用户点「立即同步试试」就是要验证配额是否恢复，
-        // 跳过上传会让恢复判定失真（拉取成功 ≠ 能写）。
-        const pushed = await push({ force: syncStore.quotaExceeded })
+        // quotaExceeded / rateLimited 时强制上传：用户点「立即同步试试」就是要验证配额/限流
+        // 是否恢复，跳过上传会让恢复判定失真（拉取成功 ≠ 能写）。
+        const pushed = await push({ force: syncStore.quotaExceeded || syncStore.rateLimited })
         recordSyncedState()
         syncStore.finishSync()
-        // 手动同步成功 → 清除 quotaExceeded（用户清理完文件后第一次成功）
+        // 手动同步成功 → 清除配额/限流停用标志（用户处理后第一次成功）
         if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
+        if (syncStore.rateLimited) syncStore.clearRateLimited()
 
         const parts: string[] = []
         if (pulled.added > 0) parts.push(`新增 ${pulled.added}`)
@@ -987,6 +1012,9 @@ export function useSync(transport: SyncTransport) {
         if (isStorageQuotaExceededError(err)) {
           syncStore.markQuotaExceeded()
         }
+        else if (isRateLimitExceededError(err)) {
+          syncStore.markRateLimited()
+        }
         syncStore.failSync((err as Error).message)
         throw err
       }
@@ -996,16 +1024,20 @@ export function useSync(transport: SyncTransport) {
   /** 仅上传（覆盖远程，不合并）。用于首次推送或强制覆盖场景。无视哈希强制上传。 */
   async function forcePush(): Promise<void> {
     return enqueueSync(async () => {
-      if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+      if (!isConfigured.value) throw new Error(notConfiguredError.value)
       syncStore.startSync()
       try {
         await push({ force: true })
         recordSyncedState()
         syncStore.finishSync()
         if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
+        if (syncStore.rateLimited) syncStore.clearRateLimited()
       } catch (err) {
         if (isStorageQuotaExceededError(err)) {
           syncStore.markQuotaExceeded()
+        }
+        else if (isRateLimitExceededError(err)) {
+          syncStore.markRateLimited()
         }
         syncStore.failSync((err as Error).message)
         throw err
@@ -1016,7 +1048,7 @@ export function useSync(transport: SyncTransport) {
   /** 仅下载（远程为权威，整体恢复本地数据）。 */
   async function forcePull(): Promise<void> {
     return enqueueSync(async () => {
-      if (!isConfigured.value) throw new Error('请先配置 WebDAV')
+      if (!isConfigured.value) throw new Error(notConfiguredError.value)
       syncStore.startSync()
       try {
         // 恢复场景必须全量：绕过条件请求（304 会被误判为"远程没有快照"）
@@ -1027,11 +1059,15 @@ export function useSync(transport: SyncTransport) {
         const remote = parseSnapshot(plain)
         applyRemoteReplace(remote)
         syncStore.finishSync()
-        // forcePull 不一定 push，但仍说明远端可写，清除 quotaExceeded 让用户下次 sync 试试 push
+        // forcePull 不一定 push，但仍说明远端可写，清除配额/限流停用标志让用户下次 sync 试试 push
         if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
+        if (syncStore.rateLimited) syncStore.clearRateLimited()
       } catch (err) {
         if (isStorageQuotaExceededError(err)) {
           syncStore.markQuotaExceeded()
+        }
+        else if (isRateLimitExceededError(err)) {
+          syncStore.markRateLimited()
         }
         syncStore.failSync((err as Error).message)
         throw err
@@ -1047,6 +1083,8 @@ export function useSync(transport: SyncTransport) {
     error: computed(() => syncStore.error),
     quotaExceeded: computed(() => syncStore.quotaExceeded),
     quotaExceededAt: computed(() => syncStore.quotaExceededAt),
+    rateLimited: computed(() => syncStore.rateLimited),
+    rateLimitedAt: computed(() => syncStore.rateLimitedAt),
     sync,
     forcePush,
     forcePull,
@@ -1066,6 +1104,7 @@ export async function autoSyncOnLaunch(transport: SyncTransport): Promise<void> 
   const sync = useSync(transport)
   if (!sync.isConfigured.value || sync.syncing.value) return
   if (useSyncStore().quotaExceeded) return
+  if (useSyncStore().rateLimited) return
   try {
     await sync.sync()
   } catch (err) {
@@ -1096,8 +1135,9 @@ async function runScheduledSync(transport: SyncTransport): Promise<void> {
     syncQueued = true
     return
   }
-  // quotaExceeded = true 时静默跳过（不再刷日志、不再 throw）
+  // quotaExceeded / rateLimited = true 时静默跳过（不再刷日志、不再 throw）
   if (useSyncStore().quotaExceeded) return
+  if (useSyncStore().rateLimited) return
   syncRunning = true
   try {
     await useSync(transport).sync()
@@ -1123,6 +1163,7 @@ async function runScheduledSync(transport: SyncTransport): Promise<void> {
 export function scheduleSync(transport: SyncTransport, delay = 3000): void {
   if (!useSync(transport).isConfigured.value) return
   if (useSyncStore().quotaExceeded) return
+  if (useSyncStore().rateLimited) return
   if (syncTimer) clearTimeout(syncTimer)
   syncTimer = setTimeout(() => {
     syncTimer = null
