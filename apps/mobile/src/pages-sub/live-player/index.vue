@@ -78,7 +78,17 @@
       class="epg-panel"
       :scroll-into-view="currentProgramInList ? 'epg-current' : ''"
     >
-      <view v-if="programList.length === 0" class="epg-empty">
+      <!-- EPG 拉取中 → 行骨架；失败 → 点击重试；都基于 store 状态而非空列表猜测 -->
+      <view v-if="epgPanelLoading" class="epg-skel">
+        <view v-for="i in 8" :key="i" class="epg-skel-row">
+          <view class="zy-skel epg-skel-time" />
+          <view class="zy-skel epg-skel-title" />
+        </view>
+      </view>
+      <view v-else-if="epgPanelError" class="epg-empty" @tap="bootstrapEpg">
+        <text class="epg-empty-text">节目单加载失败，点击重试</text>
+      </view>
+      <view v-else-if="programList.length === 0" class="epg-empty">
         <text class="epg-empty-text">{{ channelTvgId ? '暂无节目数据' : '当前频道无 EPG' }}</text>
       </view>
       <view
@@ -181,6 +191,7 @@
 import type { Channel, ChannelRoute, EpgProgram } from '@zplayer/shared/live'
 import { useChannelStore } from '@zplayer/shared/live'
 import { useEpgStore } from '@zplayer/shared/live'
+import { useIptvStore } from '@zplayer/shared/live'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
@@ -195,6 +206,7 @@ definePage({
 const playerStore = usePlayerStore()
 const channelStore = useChannelStore()
 const epgStore = useEpgStore()
+const iptvStore = useIptvStore()
 
 const { statusBarHeight } = useStatusBar()
 const channelName = ref('')
@@ -212,6 +224,13 @@ const currentProgramInList = computed(() => {
   void nowTick.value
   return programList.value.find(p => p.start <= Date.now() && p.end > Date.now())
 })
+// 节目单面板加载/失败态：以 store 状态为准，避免拉取期间把空列表当成「暂无节目数据」
+const epgPanelLoading = computed(() =>
+  !!channelTvgId.value && !programList.value.length && epgStore.loading,
+)
+const epgPanelError = computed(() =>
+  !!channelTvgId.value && !programList.value.length && !epgStore.loading && !!epgStore.error,
+)
 const routeIndex = ref(0)
 const playUrl = ref('')
 const videoType = ref('hls')
@@ -240,7 +259,18 @@ onLoad((options: any) => {
   routeIndex.value = 0
   channelTvgId.value = decodeURIComponent(options.tvgId || '')
   startPlay()
+  bootstrapEpg()
 })
+
+/**
+ * 节目单自举：列表页 sync 源时会预热 EPG，但冷启动直达播放页 /
+ * 切源清空 store 后进来可能还没拉过，这里自行 ensureLoaded
+ * （store 内部有缓存 TTL 与「同 URL 已加载即跳过」去重，重复调用无副作用）。
+ */
+function bootstrapEpg() {
+  const epgUrl = iptvStore.currentSource?.epgUrl
+  if (channelTvgId.value && epgUrl) void epgStore.ensureLoaded(epgUrl)
+}
 
 function startPlay() {
   const route = routes.value[routeIndex.value]
@@ -363,6 +393,7 @@ function switchChannel(ch: Channel) {
   routeIndex.value = 0
   channelTvgId.value = ch.tvgId || ''
   startPlay()
+  bootstrapEpg()
   drawerVisible.value = false
 }
 
@@ -681,6 +712,30 @@ watch(
 .epg-empty-text {
   font-size: 26rpx;
   color: var(--zy-text-dim);
+}
+
+/* 节目单加载骨架（尺寸对齐 epg-item：时间列 + 标题行） */
+.epg-skel {
+  padding: 8rpx 0;
+}
+
+.epg-skel-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 20rpx 16rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+}
+
+.epg-skel-time {
+  width: 200rpx;
+  height: 28rpx;
+  flex-shrink: 0;
+}
+
+.epg-skel-title {
+  flex: 1;
+  height: 32rpx;
 }
 
 .epg-item {

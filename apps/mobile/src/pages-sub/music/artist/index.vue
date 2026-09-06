@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import SongItem from '@/components/music/SongItem.vue'
 import MvCard from '@/components/music/MvCard.vue'
+import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
+import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import {
   getArtistMvs, getArtistSongs, getArtistHotSongs, getMusicAdapter, resolveMusicSource,
 } from '@zplayer/shared/music'
@@ -203,9 +205,7 @@ onLoad((options) => {
 
         <!-- MV 视图 -->
         <view v-else>
-          <view v-if="mvsLoading" class="state">
-            <text class="state-text">MV 加载中…</text>
-          </view>
+          <MvGridSkeleton v-if="mvsLoading" class="mv-skel" />
           <template v-else-if="mvs.length">
             <view class="mv-grid">
               <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="onMvPlay" />
@@ -220,9 +220,17 @@ onLoad((options) => {
       </scroll-view>
     </template>
 
-    <view v-else-if="loading" class="state">
-      <text class="state-text">加载中…</text>
-    </view>
+    <template v-else-if="loading">
+      <view class="skel-hero">
+        <view class="zy-skel skel-hero-avatar" />
+        <view class="zy-skel skel-hero-name" />
+        <view class="zy-skel skel-hero-count" />
+        <view class="zy-skel skel-hero-btn" />
+      </view>
+      <view class="skel-list">
+        <SongRowSkeleton v-for="i in 10" :key="i" index />
+      </view>
+    </template>
 
     <view v-else-if="error" class="state" @tap="loadDetail">
       <text class="state-text">加载失败，点击重试</text>
@@ -358,6 +366,51 @@ onLoad((options) => {
 
 .list {
   padding: 8rpx 0 64rpx;
+}
+
+/* 骨架屏（尺寸对齐居中 hero + SongItem） */
+.skel-hero {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+  padding: 32rpx 32rpx 40rpx;
+}
+
+.skel-hero-avatar {
+  width: 180rpx;
+  height: 180rpx;
+  border-radius: 50%;
+}
+
+.skel-hero-name {
+  width: 240rpx;
+  height: 36rpx;
+  margin-top: 8rpx;
+}
+
+.skel-hero-count {
+  width: 140rpx;
+  height: 22rpx;
+}
+
+.skel-hero-btn {
+  width: 280rpx;
+  height: 72rpx;
+  border-radius: 48rpx;
+  margin-top: 12rpx;
+}
+
+.skel-list {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mv-skel {
+  padding-top: 16rpx;
+  padding-bottom: 32rpx;
 }
 
 /* 状态 */

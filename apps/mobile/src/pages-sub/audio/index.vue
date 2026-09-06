@@ -269,7 +269,13 @@ onMounted(() => { loadTab('boutique') })
       <swiper-item>
         <scroll-view scroll-y class="tab-scroll">
           <view class="tab-content">
-            <view v-if="featuredLoading && !featuredBooks.length" class="state-text">加载中…</view>
+            <view v-if="featuredLoading && !featuredBooks.length" class="book-grid">
+              <view v-for="i in 9" :key="i" class="skel-book-card">
+                <view class="zy-skel skel-book-cover" />
+                <view class="zy-skel skel-book-title" />
+                <view class="zy-skel skel-book-meta" />
+              </view>
+            </view>
             <view v-else-if="featuredError" class="state-text state-retry" @tap="loadFeatured">加载失败，点击重试</view>
             <view v-else-if="!featuredBooks.length" class="state-text">暂无推荐</view>
             <template v-else>
@@ -294,7 +300,18 @@ onMounted(() => { loadTab('boutique') })
       <swiper-item>
         <scroll-view scroll-y class="tab-scroll" :lower-threshold="120" @scrolltolower="loadMoreCategoryBooks">
           <view class="tab-content">
-            <view v-if="categoriesLoading && !categories.length" class="state-text">加载分类中…</view>
+            <view v-if="categoriesLoading && !categories.length" class="skel-cats">
+              <view class="skel-chip-row">
+                <view v-for="i in 6" :key="i" class="zy-skel skel-chip" />
+              </view>
+              <view class="book-grid">
+                <view v-for="i in 9" :key="i" class="skel-book-card">
+                  <view class="zy-skel skel-book-cover" />
+                  <view class="zy-skel skel-book-title" />
+                  <view class="zy-skel skel-book-meta" />
+                </view>
+              </view>
+            </view>
             <view v-else-if="categoriesError" class="state-text state-retry" @tap="loadCategories">加载失败，点击重试</view>
             <template v-else-if="categories.length">
               <!-- 一级分类：横滚 chips -->
@@ -326,7 +343,13 @@ onMounted(() => { loadTab('boutique') })
                 </view>
               </scroll-view>
               <!-- 分类书籍 -->
-              <view v-if="categoryLoading" class="state-text">加载书籍中…</view>
+              <view v-if="categoryLoading" class="book-grid">
+                <view v-for="i in 9" :key="i" class="skel-book-card">
+                  <view class="zy-skel skel-book-cover" />
+                  <view class="zy-skel skel-book-title" />
+                  <view class="zy-skel skel-book-meta" />
+                </view>
+              </view>
               <view v-else-if="categoryError" class="state-text state-retry" @tap="loadFirstCategoryBooks">加载失败，点击重试</view>
               <template v-else-if="categoryBooks.length">
                 <view class="book-grid">
@@ -370,7 +393,16 @@ onMounted(() => { loadTab('boutique') })
                 </view>
               </scroll-view>
             </view>
-            <view v-if="rankLoading && !rankBooks.length" class="state-text">加载榜单中…</view>
+            <view v-if="rankLoading && !rankBooks.length" class="rank-list">
+              <view v-for="i in 8" :key="i" class="skel-rank-row">
+                <view class="zy-skel skel-rank-num" />
+                <view class="zy-skel skel-rank-cover" />
+                <view class="skel-rank-meta">
+                  <view class="zy-skel skel-rank-title" />
+                  <view class="zy-skel skel-rank-sub" />
+                </view>
+              </view>
+            </view>
             <view v-else-if="rankError" class="state-text state-retry" @tap="loadRank">加载失败，点击重试</view>
             <view v-else-if="!rankBooks.length" class="state-text">暂无榜单数据</view>
             <template v-else>
@@ -687,6 +719,92 @@ onMounted(() => { loadTab('boutique') })
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ─── 骨架屏（加载中占位，尺寸对齐 book-card / chip / rank-row）─── */
+.skel-book-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* padding-bottom 撑 1:1（对齐 book-cover 的 aspect-ratio，老 WebView 兼容） */
+.skel-book-cover {
+  width: 100%;
+  height: 0;
+  padding-bottom: 100%;
+  border-radius: 12rpx;
+}
+
+.skel-book-title {
+  width: 90%;
+  height: 24rpx;
+  margin-top: 12rpx;
+}
+
+.skel-book-meta {
+  width: 55%;
+  height: 20rpx;
+  margin-top: 8rpx;
+}
+
+.skel-cats {
+  padding-top: 8rpx;
+}
+
+.skel-chip-row {
+  display: flex;
+  gap: 16rpx;
+  padding: 8rpx 24rpx 0;
+  overflow: hidden;
+}
+
+.skel-chip {
+  width: 128rpx;
+  height: 54rpx;
+  border-radius: 32rpx;
+  flex-shrink: 0;
+
+  &:nth-child(2n) { width: 100rpx; }
+  &:nth-child(3n) { width: 148rpx; }
+}
+
+.skel-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 16rpx 0;
+}
+
+.skel-rank-num {
+  width: 48rpx;
+  height: 36rpx;
+  flex-shrink: 0;
+}
+
+.skel-rank-cover {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 10rpx;
+  flex-shrink: 0;
+}
+
+.skel-rank-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.skel-rank-title {
+  width: 65%;
+  height: 26rpx;
+}
+
+.skel-rank-sub {
+  width: 45%;
+  height: 20rpx;
 }
 
 /* 滚动加载 / 状态 */

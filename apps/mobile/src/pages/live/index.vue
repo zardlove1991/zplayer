@@ -35,10 +35,20 @@
       <text class="empty-desc">点击右上角刷新直播源</text>
     </view>
 
-    <!-- Loading -->
-    <view v-else-if="loading" class="live-loading">
-      <view class="loading-spinner" />
-      <text class="loading-text">正在加载频道...</text>
+    <!-- Loading：双栏骨架（分组侧栏 + 频道行，与真实布局同形） -->
+    <view v-else-if="loading" class="live-body">
+      <view class="group-sidebar">
+        <view v-for="i in 8" :key="i" class="zy-skel skel-group-pill" />
+      </view>
+      <view class="channel-panel">
+        <view v-for="i in 10" :key="i" class="skel-channel-row">
+          <view class="zy-skel skel-channel-logo" />
+          <view class="skel-channel-lines">
+            <view class="zy-skel skel-channel-name" />
+            <view class="zy-skel skel-channel-sub" />
+          </view>
+        </view>
+      </view>
     </view>
 
     <!-- Dual-column layout: left groups + right channels -->
@@ -440,12 +450,26 @@ onUnmounted(() => {
   }
 })
 
+// 旧版本同步的源没有存 epgUrl：补一次同步把它带回来（每源每实例只试一次，tab 页不销毁）
+const epgBackfillTried = new Set<string>()
+
 onShow(() => {
-  if (iptvStore.currentSource && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
+  const source = iptvStore.currentSource
+  if (source && !channelStore.channels.some(c => c.iptvSourceId === iptvStore.currentSourceId)) {
     syncSource(iptvStore.currentSourceId)
   }
-  else if (channelStore.groups.length && !activeGroup.value) {
-    activeGroup.value = channelStore.groups[0]
+  else if (source) {
+    if (channelStore.groups.length && !activeGroup.value) {
+      activeGroup.value = channelStore.groups[0]
+    }
+    // 频道缓存命中时不再走同步路径，EPG 需要在这里补拉（store 内幂等）
+    if (source.epgUrl) {
+      epgStore.ensureLoaded(source.epgUrl).catch(() => { /* 静默 */ })
+    }
+    else if (channelStore.channels.some(c => c.iptvSourceId === source.id) && !epgBackfillTried.has(source.id)) {
+      epgBackfillTried.add(source.id)
+      void syncSource(source.id)
+    }
   }
   // 立即刷新一次（用户切回来时进度条不要等下一分钟）
   nowTick.value = Date.now()
@@ -496,9 +520,8 @@ onShow(() => {
   background: var(--zy-border);
 }
 
-/* Empty & Loading */
-.live-empty,
-.live-loading {
+/* Empty */
+.live-empty {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -562,23 +585,44 @@ onShow(() => {
   color: var(--zy-accent);
 }
 
-.loading-spinner {
-  width: 48rpx;
-  height: 48rpx;
-  border: 4rpx solid rgba(var(--zy-accent-rgb), 0.2);
-  border-top-color: var(--zy-accent);
+/* 骨架屏（加载频道占位，尺寸对齐分组项 + 频道行） */
+.skel-group-pill {
+  width: 120rpx;
+  height: 52rpx;
+  margin: 20rpx auto;
+}
+
+.skel-channel-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 16rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+}
+
+.skel-channel-logo {
+  width: 64rpx;
+  height: 64rpx;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  margin-bottom: 20rpx;
+  flex-shrink: 0;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.skel-channel-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
 }
 
-.loading-text {
-  font-size: 26rpx;
-  color: var(--zy-text-dim);
+.skel-channel-name {
+  width: 48%;
+  height: 28rpx;
+}
+
+.skel-channel-sub {
+  width: 72%;
+  height: 20rpx;
 }
 
 /* Dual-column layout */

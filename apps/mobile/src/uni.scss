@@ -32,3 +32,10 @@ page {
   animation: nv-skel-shimmer 1.4s ease-in-out infinite;
   border-radius: 8rpx;
 }
+/* ─── Skeleton 基类（音乐/直播模块用；shimmer 动画复用小说系 nv-skel-shimmer）─── */
+.zy-skel {
+  background: linear-gradient(90deg, rgba(128,128,128,0.08) 25%, rgba(128,128,128,0.16) 50%, rgba(128,128,128,0.08) 75%);
+  background-size: 200% 100%;
+  animation: nv-skel-shimmer 1.4s ease-in-out infinite;
+  border-radius: 8rpx;
+}

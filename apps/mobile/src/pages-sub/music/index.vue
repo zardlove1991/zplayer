@@ -5,6 +5,8 @@ import PlaylistCard from '@/components/music/PlaylistCard.vue'
 import ChartCard from '@/components/music/ChartCard.vue'
 import ArtistCard from '@/components/music/ArtistCard.vue'
 import MvCard from '@/components/music/MvCard.vue'
+import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
+import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import { getMvList, resolveMusicSource } from '@zplayer/shared/music'
 import type { MusicPlaylist, MusicArtist, MusicMvItem } from '@zplayer/shared/music'
 
@@ -263,7 +265,23 @@ onMounted(() => { loadTab('recommend') })
         <scroll-view scroll-y class="tab-scroll" :lower-threshold="80" @scrolltolower="onTabScrollToLower">
           <!-- 推荐 tab：横向歌单 + 纵向新歌 -->
           <view v-if="t.key === 'recommend'" class="tab-content">
-            <view v-if="tabLoading.recommend && !tabData.recommend" class="state-text">加载中…</view>
+            <template v-if="tabLoading.recommend && !tabData.recommend">
+              <view class="section">
+                <view class="zy-skel skel-section-title" />
+                <scroll-view scroll-x class="h-scroll" :show-scrollbar="false">
+                  <view class="h-list">
+                    <view v-for="i in 3" :key="i" class="skel-playlist-card">
+                      <view class="zy-skel skel-playlist-cover" />
+                      <view class="zy-skel skel-playlist-name" />
+                    </view>
+                  </view>
+                </scroll-view>
+              </view>
+              <view class="section">
+                <view class="zy-skel skel-section-title" />
+                <SongRowSkeleton v-for="i in 6" :key="i" />
+              </view>
+            </template>
             <view v-else-if="tabError.recommend" class="state-text state-retry" @tap="loadTab('recommend')">加载失败，点击重试</view>
             <template v-else-if="tabData.recommend">
               <view v-if="tabData.recommend.playlists?.length" class="section">
@@ -298,7 +316,16 @@ onMounted(() => { loadTab('recommend') })
 
           <!-- 榜单 tab：4 个官方榜 -->
           <view v-else-if="t.key === 'charts'" class="tab-content">
-            <view v-if="tabLoading.charts && !tabData.charts" class="state-text">加载中…</view>
+            <view v-if="tabLoading.charts && !tabData.charts" class="chart-grid">
+              <view v-for="i in 4" :key="i" class="skel-chart-card">
+                <view class="zy-skel skel-chart-cover" />
+                <view class="skel-chart-body">
+                  <view class="zy-skel skel-chart-name" />
+                  <view class="zy-skel skel-chart-song" />
+                  <view class="zy-skel skel-chart-song skel-w60" />
+                </view>
+              </view>
+            </view>
             <view v-else-if="tabError.charts" class="state-text state-retry" @tap="loadTab('charts')">加载失败，点击重试</view>
             <view v-else-if="tabData.charts?.charts?.length" class="chart-grid">
               <ChartCard
@@ -331,7 +358,12 @@ onMounted(() => { loadTab('recommend') })
             </scroll-view>
 
             <!-- 内容 -->
-            <view v-if="tabLoading.artists && !currentArtistState.loaded" class="state-text">加载中…</view>
+            <view v-if="tabLoading.artists && !currentArtistState.loaded" class="artist-grid">
+              <view v-for="i in 9" :key="i" class="skel-artist-card">
+                <view class="zy-skel skel-artist-avatar" />
+                <view class="zy-skel skel-artist-name" />
+              </view>
+            </view>
             <view v-else-if="tabError.artists" class="state-text state-retry" @tap="onArtistCategoryTap(activeArtistCategory)">加载失败，点击重试</view>
             <view v-else-if="!currentArtistState.artists.length" class="state-text">暂无歌手数据</view>
             <template v-else>
@@ -350,7 +382,7 @@ onMounted(() => { loadTab('recommend') })
 
           <!-- MV tab：2 列宽卡片网格 + 滚动到底续拉 -->
           <view v-else-if="t.key === 'mvs'" class="tab-content">
-            <view v-if="mvsLoading && !mvs.length" class="state-text">加载中…</view>
+            <MvGridSkeleton v-if="mvsLoading && !mvs.length" />
             <view v-else-if="!mvs.length" class="state-text">暂无 MV 数据</view>
             <template v-else>
               <view class="mv-grid">
@@ -556,6 +588,90 @@ onMounted(() => { loadTab('recommend') })
   font-size: 24rpx;
   color: var(--zy-text-secondary);
   white-space: nowrap;
+}
+
+/* ─── 骨架屏（加载中占位，尺寸对齐各真实卡片）─── */
+.skel-section-title {
+  width: 180rpx;
+  height: 34rpx;
+  margin: 0 32rpx 20rpx;
+}
+
+.skel-playlist-card {
+  width: 200rpx;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.skel-playlist-cover {
+  width: 200rpx;
+  height: 200rpx;
+  border-radius: 12rpx;
+}
+
+.skel-playlist-name {
+  width: 80%;
+  height: 22rpx;
+}
+
+.skel-chart-card {
+  display: flex;
+  gap: 20rpx;
+  padding: 20rpx;
+  border-radius: 16rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+}
+
+.skel-chart-cover {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 12rpx;
+  flex-shrink: 0;
+}
+
+.skel-chart-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14rpx;
+}
+
+.skel-chart-name {
+  width: 45%;
+  height: 28rpx;
+}
+
+.skel-chart-song {
+  width: 75%;
+  height: 20rpx;
+}
+
+.skel-artist-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 8rpx;
+}
+
+.skel-artist-avatar {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 50%;
+}
+
+.skel-artist-name {
+  width: 96rpx;
+  height: 24rpx;
+}
+
+.skel-w60 {
+  width: 60%;
 }
 
 /* 滚动加载 / 没有更多了 */

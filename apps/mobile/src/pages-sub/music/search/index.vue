@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import SongItem from '@/components/music/SongItem.vue'
 import MvCard from '@/components/music/MvCard.vue'
+import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
+import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import { useMusicSearchHistoryStore, searchMvs, resolveMusicSource } from '@zplayer/shared/music'
 import type { MusicSong, MusicMvItem } from '@zplayer/shared/music'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -198,7 +200,18 @@ function onLongPressHistory(kw: string) {
         </view>
       </view>
 
-      <view v-if="loading" class="state-text">搜索中…</view>
+      <!-- 加载骨架（仅首屏无结果时整屏骨架；分页时保留列表 + 行内提示。
+           MV 首拉走 mvLoading——之前会误显示「没有找到相关 MV」空态文案） -->
+      <template v-if="resultView === 'songs' && loading && !results.length">
+        <view class="results-list">
+          <SongRowSkeleton v-for="i in 8" :key="i" />
+        </view>
+      </template>
+      <template v-else-if="resultView === 'mvs' && (loading || mvLoading) && !mvResults.length">
+        <view class="mv-skel-wrap">
+          <MvGridSkeleton />
+        </view>
+      </template>
       <view v-else-if="resultView === 'songs' && !results.length" class="state-text">没有匹配结果</view>
       <view v-else-if="resultView === 'mvs' && !mvResults.length" class="state-text">没有找到相关 MV</view>
 
@@ -212,7 +225,10 @@ function onLongPressHistory(kw: string) {
             :playlist="results"
           />
         </view>
-        <view v-if="hasMore && !loading" class="load-more" @tap="loadMoreResults">
+        <view v-if="loading" class="load-more">
+          <text class="load-more-text">加载中…</text>
+        </view>
+        <view v-else-if="hasMore" class="load-more" @tap="loadMoreResults">
           <text class="load-more-text">加载更多</text>
         </view>
       </template>
@@ -222,7 +238,10 @@ function onLongPressHistory(kw: string) {
         <view class="mv-grid">
           <MvCard v-for="mv in mvResults" :key="mv.id" :mv="mv" @play="onMvPlay" />
         </view>
-        <view v-if="mvHasMore && !mvLoading" class="load-more" @tap="loadMoreMvs">
+        <view v-if="mvLoading" class="load-more">
+          <text class="load-more-text">加载中…</text>
+        </view>
+        <view v-else-if="mvHasMore" class="load-more" @tap="loadMoreMvs">
           <text class="load-more-text">加载更多</text>
         </view>
       </template>
@@ -451,6 +470,11 @@ function onLongPressHistory(kw: string) {
   max-width: 320rpx;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* MV 骨架上下留白（对齐真实 mv-grid 的 padding） */
+.mv-skel-wrap {
+  padding: 16rpx 0 32rpx;
 }
 
 /* 状态文本 */

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SongItem from '@/components/music/SongItem.vue'
+import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 import type { MusicSong } from '@zplayer/shared/music'
 
 definePage({
@@ -89,9 +90,19 @@ onLoad((options) => {
       </view>
     </scroll-view>
 
-    <view v-else-if="loading" class="state">
-      <text class="state-text">加载中…</text>
-    </view>
+    <template v-else-if="loading">
+      <view class="skel-hero">
+        <view class="zy-skel skel-hero-cover" />
+        <view class="skel-hero-info">
+          <view class="zy-skel skel-hero-name" />
+          <view class="zy-skel skel-hero-count" />
+          <view class="zy-skel skel-hero-btn" />
+        </view>
+      </view>
+      <view class="skel-list">
+        <SongRowSkeleton v-for="i in 10" :key="i" index />
+      </view>
+    </template>
 
     <view v-else-if="error" class="state" @tap="loadDetail">
       <text class="state-text">加载失败，点击重试</text>
@@ -225,6 +236,53 @@ onLoad((options) => {
 
 .list {
   padding: 8rpx 0 64rpx;
+}
+
+/* 骨架屏（尺寸对齐 hero + SongItem） */
+.skel-hero {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 16rpx 32rpx 28rpx;
+}
+
+.skel-hero-cover {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 16rpx;
+  flex-shrink: 0;
+}
+
+.skel-hero-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.skel-hero-name {
+  width: 55%;
+  height: 32rpx;
+}
+
+.skel-hero-count {
+  width: 20%;
+  height: 22rpx;
+}
+
+.skel-hero-btn {
+  width: 200rpx;
+  height: 58rpx;
+  border-radius: 40rpx;
+  margin-top: 6rpx;
+}
+
+.skel-list {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* 状态 */
