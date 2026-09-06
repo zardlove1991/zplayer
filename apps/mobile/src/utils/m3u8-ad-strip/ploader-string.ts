@@ -13,7 +13,8 @@
  * player page 的 <script setup> 跑在 uni-app 逻辑层 (JSCore/V8 isolate, 无 window);
  * pLoader 字符串被 renderjs / iframe 的 new Function 求值后在 webview 里跑, 它看不到
  * 父页 import 的任何模块。所以 stripM3u8Ads / resolveRelativeUrl 等工具全部内联,
- * 算法与 src/utils/m3u8-ad-strip/index.ts 保持一致 (改那边记得同步改这里)。
+ * 算法与 @zplayer/m3u8-strip 包 (packages/m3u8-strip/src/index.ts) 保持一致
+ * (改那边记得同步改这里, verify-ploader-parity.mjs 兜底防漂移)。
  *
  * === 与 vite.config.ts::rewriteM3U8Text 的关系 (H5 dev 双重处理) ===
  * H5 dev 时, 所有 m3u8 经 /__proxy/ 转发, vite proxy 的 rewriteM3U8Text 已经做了
@@ -140,8 +141,10 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
     // 匹配只用前 3 段签名, 实际 strip 整块 blockLen 段:
     //   [0] feifei/ffzy: 4.87/3.33/6.37, blockLen=5 (广告块 ~5 段 / ~20s)
     //   [1] ffzy-online6 系: 6.96/3.76/2.80, blockLen=4 (4 段块 ~17.4s, DISC 成对包夹)
+    // [1] 的顺序签名 2026-09-06 起被注入器绕过 (中段漂移到 4.00/2.56 + 起始旋转),
+    // 漂移/旋转形态由主循环后的 DISC 小块脊柱检测兜底 (与顺序无关)。
     // 量子资源 (cdnlz / lz-cdn) 是动态 run-length 模式, 不在此数组里硬编码,
-    // 在主循环后单独处理 (见下方 detectQuantumAdBlocks 段)。
+    // 在主循环后单独处理 (见下方量子资源段)。
     var AD_PATTERNS = [
       { pattern: [4.87, 3.33, 6.37], tolerance: 0.15, blockLen: 5 },
       { pattern: [6.96, 3.76, 2.80], tolerance: 0.15, blockLen: 4 }
@@ -190,26 +193,86 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
     // 量子资源广告块: 动态 run-length 检测。
     // 找连续 ≥ AD_RUN_MIN_LENGTH 段精确 4.000s 的 run, 若其后紧邻 ≤ 4.000s 的 transition 段
     // → 整个 run + transition 段都是广告。
-    var AD_RUN_MIN_LENGTH = 5
-    var AD_DUR_TOLERANCE = 0.01
-    var AD_TRANSITION_MAX = 4.000 + AD_DUR_TOLERANCE
-    var qi = 0
-    while (qi < extinfIdx.length) {
-      if (Math.abs(extinfDurs[qi] - 4.000) >= AD_DUR_TOLERANCE) { qi++; continue }
-      var qj = qi
-      while (qj < extinfIdx.length && Math.abs(extinfDurs[qj] - 4.000) < AD_DUR_TOLERANCE) qj++
-      var runLen = qj - qi
-      if (runLen < AD_RUN_MIN_LENGTH) { qi = qj; continue }
-      var hasTransition = qj < extinfIdx.length && extinfDurs[qj] <= AD_TRANSITION_MAX
-      if (!hasTransition) { qi = qj; continue }
-      for (var k = qi; k <= qj; k++) {
-        if (!stripSet[extinfIdx[k]]) {
-          stripSet[extinfIdx[k]] = true
-          stripSet[extinfIdx[k] + 1] = true
+    // 2026-09-06 起只对量子域族 (cdnlz / lz-cdn) 启用, 与 index.ts 门控一致: ffzy-play9
+    // 正片实测有 7 处 ≥5 段连续 4.000s run (共 112 段, 码率与正片同分布, 不在 DISC 包夹内),
+    // 对 ffzy 跑量子检测会误删 ~7.5 分钟正片。ffzy 广告只走 AD_PATTERNS + DISC 脊柱检测。
+    if (/cdnlz|lz-cdn/.test(hostname)) {
+      var AD_RUN_MIN_LENGTH = 5
+      var AD_DUR_TOLERANCE = 0.01
+      var AD_TRANSITION_MAX = 4.000 + AD_DUR_TOLERANCE
+      var qi = 0
+      while (qi < extinfIdx.length) {
+        if (Math.abs(extinfDurs[qi] - 4.000) >= AD_DUR_TOLERANCE) { qi++; continue }
+        var qj = qi
+        while (qj < extinfIdx.length && Math.abs(extinfDurs[qj] - 4.000) < AD_DUR_TOLERANCE) qj++
+        var runLen = qj - qi
+        if (runLen < AD_RUN_MIN_LENGTH) { qi = qj; continue }
+        var hasTransition = qj < extinfIdx.length && extinfDurs[qj] <= AD_TRANSITION_MAX
+        if (!hasTransition) { qi = qj; continue }
+        for (var k = qi; k <= qj; k++) {
+          if (!stripSet[extinfIdx[k]]) {
+            stripSet[extinfIdx[k]] = true
+            stripSet[extinfIdx[k] + 1] = true
+            strippedTotal += 1
+          }
+        }
+        qi = qj + 1
+      }
+    }
+    // ffzy online6 4 段家族: DISC 小块 + 脊柱签名 (与 index.ts 主循环后脊柱检测一致,
+    // 改那边同步改这里)。顺序签名 6.96/3.76/2.80 会被中段漂移 (4.00/2.56, 差 0.24 >
+    // 容差 0.15) + 起始旋转 (2.92 开头) 绕过; 块级特征与顺序无关, 三重约束:
+    //   1. DISC 分出的块 ≤ 6 段 (该源正片块 89~726 段), 且必须是 DISC 双侧包夹的
+    //      内部块 (首尾块跳过) —— 半包夹 (正片与广告同块) 时整块判定会误删同块正片;
+    //   2. 块内任意连续三段命中 [6.96±0.15, 4.0±0.35, 2.7±0.35] (任意位置起扫, 旋转无关);
+    //   3. 块总时长 10~25s。
+    // 均匀 ~4.17s 分段形态的正片小块 (feifei-kan 2026-07-23) 不含 6.96 脊柱, 不误伤。
+    var AD_SPINE = [6.96, 4.0, 2.7]
+    var AD_SPINE_TOL = [0.15, 0.35, 0.35]
+    var AD_SPINE_BLOCK_MAX = 6
+    var AD_SPINE_TOTAL_MIN = 10
+    var AD_SPINE_TOTAL_MAX = 25
+    var discBlockOf = []
+    for (var dbi = 0; dbi < extinfIdx.length; dbi++) discBlockOf.push(0)
+    var discCur = 0
+    var discPrevEnd = -1
+    for (var dbs = 0; dbs < extinfIdx.length; dbs++) {
+      var discLineIdx = extinfIdx[dbs]
+      if (discPrevEnd >= 0) {
+        for (var dbl = discPrevEnd + 1; dbl < discLineIdx; dbl++) {
+          if (lines[dbl] && lines[dbl].indexOf('#EXT-X-DISCONTINUITY') !== -1) { discCur++; break }
+        }
+      }
+      discBlockOf[dbs] = discCur
+      discPrevEnd = discLineIdx + 1
+    }
+    var discBlockSegs = []
+    for (var dbc = 0; dbc <= discCur; dbc++) discBlockSegs.push([])
+    for (var dbi2 = 0; dbi2 < extinfIdx.length; dbi2++) discBlockSegs[discBlockOf[dbi2]].push(dbi2)
+    for (var dbk = 0; dbk < discBlockSegs.length; dbk++) {
+      if (dbk === 0 || dbk === discBlockSegs.length - 1) continue
+      var bSegs = discBlockSegs[dbk]
+      if (bSegs.length < AD_SPINE.length || bSegs.length > AD_SPINE_BLOCK_MAX) continue
+      var bTotal = 0
+      for (var bti = 0; bti < bSegs.length; bti++) bTotal += extinfDurs[bSegs[bti]]
+      if (bTotal < AD_SPINE_TOTAL_MIN || bTotal > AD_SPINE_TOTAL_MAX) continue
+      var bHit = false
+      for (var bp = 0; bp + AD_SPINE.length <= bSegs.length; bp++) {
+        var bOk = true
+        for (var bj = 0; bj < AD_SPINE.length; bj++) {
+          if (Math.abs(extinfDurs[bSegs[bp + bj]] - AD_SPINE[bj]) >= AD_SPINE_TOL[bj]) { bOk = false; break }
+        }
+        if (bOk) { bHit = true; break }
+      }
+      if (!bHit) continue
+      // 整块判广告: strip 块内全部段。pattern 先命中的段不重复计数。
+      for (var bsi = 0; bsi < bSegs.length; bsi++) {
+        if (!stripSet[extinfIdx[bSegs[bsi]]]) {
+          stripSet[extinfIdx[bSegs[bsi]]] = true
+          stripSet[extinfIdx[bSegs[bsi]] + 1] = true
           strippedTotal += 1
         }
       }
-      qi = qj + 1
     }
     var staleDisc = collectStaleDiscontinuityLines(lines, extinfIdx, stripSet)
     var out = []
@@ -221,7 +284,9 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
     if (strippedTotal > 0) {
       var short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
       console.log('[' + logTag + '] removed ' + strippedTotal + ' ad segments from ' + short)
-    } else {
+    } else if (extinfIdx.length > 0) {
+      // master 清单 (index.m3u8) 没有 #EXTINF 分段, 白名单域上 0 命中是必然, 警告 + 留档
+      // 全是误报噪音 (与 index.ts 的 0-命中门控一致, 改那边同步改这里)。
       console.warn('[' + logTag + '] 0 segments matched AD_PATTERNS on ' + hostname + ', possible pattern drift')
       // 白名单域 0 命中现场留档 (pLoader 跑在 webview 看不到父页 uni, 只能裸 localStorage,
       // 见 utils/index.ts::recordStripMiss 注释。失败静默吞, 留档绝不影响播放)。

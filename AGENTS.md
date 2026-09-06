@@ -701,6 +701,30 @@ node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{co
 2. **0-命中现场留档**（`index.ts::recordStripMiss` + `ploader-string.ts` IIFE 内同名逻辑）：白名单域跑出 0 段 = 大概率又漂了。自动把 `{baseUrl, hostname, extinfDurs}` 环形存 20 条进 storage（`utils/index.ts` 走 `uni.setStorageSync`、pLoader 走裸 `localStorage` 因为 webview 看不到 `uni`）。下次同源失效直接 `readStripMissLog()` 看哪几段时长变了，不用等用户贴 URL。失败一律 `try/catch` 静默——留档是诊断辅助，绝不影响播放。
    - 注意 ploader-string 的留档块**全用字符串拼接、零反引号**（IIFE 在外层 template literal 内，反引号会闭合外层，见上面 7-bug #6 坑），且不能 import（webview 看不见父模块），一切自包含。
 
+### ffzy online6 4 段 pod 漂移+旋转漏网 + 量子检测误删正片：DISC 脊柱检测 + 量子门控（2026-09-06）
+
+**症状**：desktop 播 ffzy play9 源（`vip.ffzy-play9.com/.../mixed.m3u8`），日志先报 `0 segments matched AD_PATTERNS ... possible pattern drift`，随后 `removed 122 ad segments from mixed.m3u8`；但播放到 1:35:52 仍看到广告。
+
+**根因**（三层，全部 curl + node 实测）：
+
+1. **master 清单 0-命中警告是误报**：警告发生在 `onManifestLoading`（处理 index.m3u8），master 清单没有 `#EXTINF` 分段，0 命中是必然。还把 master 空现场写进 `recordStripMiss` 白占 20 条诊断环形配额。
+2. **4 段 online6 pod 顺序签名被绕过**（用户看到的广告，位于原始时间轴 1:35:50-1:36:06；0:28:16 处 pod2 同样漏）：实测中段从 3.76/2.80 漂到 4.00/2.56（各差 0.24 > 容差 0.15），且出现**旋转起始**形态 `2.920/6.960/4.000/2.560`。注入点固定（正片 ~6/28/60/95min 各一个 pod），但**广告素材时长每次请求会换**——同一 URL 三次抓取，pod4 一次旋转形态一次漂移形态，而段数/DISC 稳定（2168/9）。
+3. **量子 run-length 检测在 ffzy 误删 112 段正片（最重）**：`removed 122` = 112 误删正片 + 10 真广告（2×5 段 pod）。ffzy-play9 正片有 7 处 ≥5 段连续 4.000s run（片中 6 处 + 片尾 62 段 ≈4.1 分钟），判据：这些段码率 1167~2293kbps 与正片分布 1117~3024 重合（pod 广告段 2732±534 明显更高）、不在 DISC 包夹内、片尾 4 分钟不可能是广告。"正片 4.000s run 最长 4 段"的不变量只在 cdnlz 域族实测过，对 ffzy 不成立。
+
+**修复**（`packages/m3u8-strip/src/index.ts` + `ploader-string.ts` 内联副本同步 + parity 回归锁死）：
+
+1. **DISC 小块脊柱检测**：DISC 双侧包夹的**内部块**（首尾块跳过——半包夹时正片与广告同块，整块判定会误删同块正片）、≤6 段、块内任意连续三段命中脊柱 `[6.96±0.15, 4.0±0.35, 2.7±0.35]`、块总时长 10~25s → 整块判广告。顺序无关（旋转免疫）、中段漂移容忍到 0.35。均匀 ~4.17s 分段形态的正片小块（feifei-kan 2026-07-23）不含 6.96 脊柱，不误伤。
+2. **量子检测门控**：只对 `/cdnlz|lz-cdn/` hostname 跑。feifei/ffzy 只走 AD_PATTERNS + 脊柱检测。
+3. **master 0-命中跳过**：`extinfIdx.length === 0` 时不警告不留档。
+
+**验证**：`node scripts/verify-ploader-parity.mjs`（14 样例：漂移/旋转/完整 4 pod=18/量子门控正反样例/均匀 4.2 不误伤/半包夹不误删）+ `pnpm --filter @zplayer/m3u8-strip test`（33 用例）+ 真实 URL 复跑：2168→2150（恰好删 4 个 pod = 18 段），DISC 9→1，ENDLIST 保留，被删时长序列与 4 个 pod 完全吻合。
+
+**关键教训**：
+1. `removed N` 日志大 ≠ 删得对——122 里有 112 段是正片。验证必须看被删段的码率分布 / DISC 上下文 / 时间位置合理性，不能只看日志。
+2. 域族检测器跨域族复用前必须重验前提不变量（量子检测的 4.000s run 不变量在 ffzy 不成立）。
+3. 枚举式顺序时长签名对会变形的注入器是猫鼠游戏；块级结构特征（DISC 包夹 + 时长脊柱、顺序无关）抗漂移。
+4. 帧率指纹对帧对齐的广告 pod 天然失效（pod 四段全部 50fps 对齐），不能当万能兜底。
+
 ### desktop AniSkip 自动跳过：解析链全跳失败的 4 个独立根因（2026-08-29）
 
 **症状**：`186b077` 上线的 AniSkip OP/ED 自动跳过从不生效。console：`[intro-skip] 解析链 15s 超时，放弃` + `→ 403 graphql.anilist.co` + `片名解析失败（静默降级）: 名侦探柯南国语`。三级降级 / 超时兜底 / store / Player.vue 集成本身全对，日志里的 warn 是设计中静默降级在正常工作——**错在解析链每一跳的具体外部契约**。

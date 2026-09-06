@@ -9,6 +9,8 @@
  *   - feifei/ffzy 5 段块: 4.87/3.33/6.37 (ffzy 系跨域稳定)
  *   - ffzy-online6 系 4 段块: 6.96/3.76/2.80 (DISC 成对包夹, ~17.4s, 2026-08-02 实测)
  * 量子资源系列改用 run-length + transition 动态检测 (见主循环后 detectQuantumAdBlocks)。
+ * ffzy-online6 4 段块的顺序签名会被"中段漂移 + 起始旋转"绕过 (2026-09-06 play9 实测
+ * 6.96/4.00/2.56 与 2.92/6.96/4.00/2.56), 由 DISC 小块脊柱检测兜底 (见主循环后), 顺序无关。
  *
  * 用于客户端 m3u8 预处理 (Plan C): 父组件拿到 m3u8 文本后, 调本函数去广告段 +
  * 重写 URI, 把结果打包成 Blob URL (H5) 或本地文件 (APP) 喂给 hls.js。
@@ -97,6 +99,9 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   //   内容段全部围绕 ~4.17s 主时长。签名 6.96/3.76/2.80 在全文件只命中这两个位置
   //   (1842 段 0 误报)。跟 ffzy[0] 一样只用前 3 段签名 + blockLen=4 strip 整块,
   //   尾部段漂移不影响命中。
+  //   2026-09-06 play9 实测该顺序签名已被绕过: 中段漂移到 4.00/2.56 (各差 0.24 >
+  //   容差 0.15), 且块起始旋转 (2.92 开头)。此 pattern 保留 (对未漂移的旧形态仍
+  //   精确), 漂移/旋转形态由下方 DISC 小块脊柱检测兜底。
   //
   // 量子资源 (AD_CDN_RE 里 cdnlz / lz-cdn, 参数化广告注入器): 硬编码长度不可靠 ——
   //   同族样本实测 6 段和 5/6/7/8/14/17/50 段都出现。
@@ -158,42 +163,104 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   // 量子资源广告块 (cdnlz / lz-cdn): 动态 run-length 检测。
   // 找连续 ≥ AD_RUN_MIN_LENGTH 段精确 4.000s 的 run, 若其后紧邻 ≤ 4.000s 的 transition 段
   // → 整个 run + transition 段都是广告。详细边界条件见 AD_PATTERNS 上方注释。
-  const AD_RUN_MIN_LENGTH = 5
-  const AD_DUR_TOLERANCE = 0.01
-  const AD_TRANSITION_MAX = 4.000 + AD_DUR_TOLERANCE  // 4.01
-  let i = 0
-  while (i < extinfIdx.length) {
-    // 找连续 dur=4.000 (容差 0.01) 的 run
-    if (Math.abs(extinfDurs[i] - 4.000) >= AD_DUR_TOLERANCE) {
-      i++
-      continue
+  //
+  // 2026-09-06 起只对量子域族启用: ffzy-play9 正片实测存在 7 处 ≥5 段连续 4.000s run
+  // (片中 6 处 + 片尾 62 段, 共 112 段; 码率 1167~2293kbps 与正片分布 1117~3024 重合,
+  // pod 广告段则是 2732±534; 且这些 run 不在 DISC 包夹内) —— "正片 4.000s run 最长 4 段"
+  // 的不变量只在 cdnlz 域族实测过, 对 ffzy 不成立, 跑量子检测会误删 ~7.5 分钟正片
+  // (app 实测 "removed 122" = 112 误删正片 + 10 真广告)。ffzy 广告只走 AD_PATTERNS +
+  // DISC 脊柱检测。
+  const QUANTUM_CDN_RE = /cdnlz|lz-cdn/
+  if (QUANTUM_CDN_RE.test(hostname)) {
+    const AD_RUN_MIN_LENGTH = 5
+    const AD_DUR_TOLERANCE = 0.01
+    const AD_TRANSITION_MAX = 4.000 + AD_DUR_TOLERANCE // 4.01
+    let i = 0
+    while (i < extinfIdx.length) {
+      // 找连续 dur=4.000 (容差 0.01) 的 run
+      if (Math.abs(extinfDurs[i] - 4.000) >= AD_DUR_TOLERANCE) {
+        i++
+        continue
+      }
+      let j = i
+      while (j < extinfIdx.length && Math.abs(extinfDurs[j] - 4.000) < AD_DUR_TOLERANCE) j++
+      const runLen = j - i
+      // run 太短 (正常段) → 跳过
+      if (runLen < AD_RUN_MIN_LENGTH) {
+        i = j
+        continue
+      }
+      // 检查 run 后紧邻 transition 段 (≤ 4.01)
+      const hasTransition = j < extinfIdx.length && extinfDurs[j] <= AD_TRANSITION_MAX
+      if (!hasTransition) {
+        // 没有 transition 段, 可能是巧合连续 4.000s (例 seg#85-89 后跟 7.64), 不 strip
+        i = j
+        continue
+      }
+      // 整个 run + transition 段都是广告
+      for (let k = i; k <= j; k++) {
+        // 已 strip 的不重复加 (去重)
+        if (!stripSet.has(extinfIdx[k])) {
+          stripSet.add(extinfIdx[k])
+          stripSet.add(extinfIdx[k] + 1)
+          strippedTotal += 1
+        }
+      }
+      i = j + 1
     }
-    let j = i
-    while (j < extinfIdx.length && Math.abs(extinfDurs[j] - 4.000) < AD_DUR_TOLERANCE) j++
-    const runLen = j - i
-    // run 太短 (正常段) → 跳过
-    if (runLen < AD_RUN_MIN_LENGTH) {
-      i = j
-      continue
+  }
+
+  // ffzy online6 4 段广告块家族 —— DISC 小块 + 脊柱签名检测 (2026-09-06 play9 实测)。
+  // AD_PATTERNS[1] 的顺序签名 6.96/3.76/2.80 被注入器绕过: 中段漂移到 4.00/2.56 (各差
+  // 0.24 > 容差 0.15), 且块起始旋转 (2.92 开头), 从任何段起点都凑不齐顺序签名。改用与
+  // 顺序无关的块级特征, 三重约束:
+  //   1. 块由 #EXT-X-DISCONTINUITY 分出且 ≤ AD_SPINE_BLOCK_MAX 段 (该源正片块 89~726 段),
+  //      且必须是 DISC 双侧包夹的内部块 (首尾块跳过) —— 半包夹 (正片与广告同块, 块首无
+  //      DISC) 时整块判定会误删同块正片, 见 verify-ploader-parity AD_ONLINE6 样例;
+  //   2. 块内存在连续三段命中脊柱 [6.96±0.15, 4.0±0.35, 2.7±0.35] —— 老形态 6.96/3.76/2.80
+  //      与新形态 6.96/4.00/2.56 都命中, 旋转起始靠"任意位置起扫"覆盖;
+  //   3. 块总时长 10~25s (二次约束)。
+  // 均匀 ~4.17s 分段形态的正片小块 (feifei-kan 2026-07-23) 不含 6.96 脊柱, 不误伤。
+  const AD_SPINE = [6.96, 4.0, 2.7]
+  const AD_SPINE_TOL = [0.15, 0.35, 0.35]
+  const AD_SPINE_BLOCK_MAX = 6
+  const AD_SPINE_TOTAL_MIN = 10
+  const AD_SPINE_TOTAL_MAX = 25
+  const discBlocks = buildDiscBlocks(lines, extinfIdx)
+  const discBlockSegs: number[][] = []
+  for (let b = 0; b < discBlocks.blockCount; b++) discBlockSegs.push([])
+  for (let si = 0; si < extinfIdx.length; si++) discBlockSegs[discBlocks.blockOf[si]].push(si)
+  for (let b = 0; b < discBlockSegs.length; b++) {
+    if (b === 0 || b === discBlockSegs.length - 1) continue
+    const blockSegs = discBlockSegs[b]
+    if (blockSegs.length < AD_SPINE.length || blockSegs.length > AD_SPINE_BLOCK_MAX) continue
+    let blockTotal = 0
+    for (const si of blockSegs) blockTotal += extinfDurs[si]
+    if (blockTotal < AD_SPINE_TOTAL_MIN || blockTotal > AD_SPINE_TOTAL_MAX) continue
+    let spineHit = false
+    for (let p = 0; p + AD_SPINE.length <= blockSegs.length; p++) {
+      let segMatch = true
+      for (let j = 0; j < AD_SPINE.length; j++) {
+        if (Math.abs(extinfDurs[blockSegs[p + j]] - AD_SPINE[j]) >= AD_SPINE_TOL[j]) {
+          segMatch = false
+          break
+        }
+      }
+      if (segMatch) {
+        spineHit = true
+        break
+      }
     }
-    // 检查 run 后紧邻 transition 段 (≤ 4.01)
-    const hasTransition = j < extinfIdx.length && extinfDurs[j] <= AD_TRANSITION_MAX
-    if (!hasTransition) {
-      // 没有 transition 段, 可能是巧合连续 4.000s (例 seg#85-89 后跟 7.64), 不 strip
-      i = j
-      continue
-    }
-    // 整个 run + transition 段都是广告
-    for (let k = i; k <= j; k++) {
-      // 已 strip 的不重复加 (去重)
-      if (!stripSet.has(extinfIdx[k])) {
-        stripSet.add(extinfIdx[k])
-        stripSet.add(extinfIdx[k] + 1)
+    if (!spineHit) continue
+    // 整块判广告: strip 块内全部段。pattern 先命中的段不重复计数。
+    for (const si of blockSegs) {
+      if (!stripSet.has(extinfIdx[si])) {
+        stripSet.add(extinfIdx[si])
+        stripSet.add(extinfIdx[si] + 1)
         strippedTotal += 1
       }
-   }
-  i = j + 1
- }
+    }
+  }
 
   // AI 通用去广告 fallback (zyfun fixAdM3u8Ai 算法): 白名单域 0 命中模式签名时, 用
   // 帧率指纹 (SSAI) / 前缀聚类 (非 SSAI) 兜底。纯函数, 不发网络请求。必须在构建 out
@@ -220,7 +287,10 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   if (strippedTotal > 0) {
     const short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
     console.log(`[${logTag}] removed ${strippedTotal} ad segments from ${short}`)
-  } else {
+  } else if (extinfIdx.length > 0) {
+    // master 清单 (index.m3u8) 只有 #EXT-X-STREAM-INF 变体条目, 没有 #EXTINF 分段, 白名单域
+    // 上每次播放都会 0 命中 —— 警告 + 留档全是误报噪音 (2026-09-06 play9 实测), 还白占
+    // recordStripMiss 的 20 条诊断环形配额。只有真正含分段的 variant 才值得报告 drift。
     console.warn(`[${logTag}] 0 segments matched AD_PATTERNS on ${hostname}, possible pattern drift — update AD_PATTERNS if ads reappear`)
     // 白名单域 0 命中 = 大概率又是尾部漂移了 (见 memory ffzy-ad-tail-drift)。把现场
     // (baseUrl + hostname + extinf 时长列表) 环形存进 storage, 下次离线复现不用再依赖
@@ -267,6 +337,28 @@ function collectStaleDiscontinuityLines(
   return stale
 }
 
+/** 按 #EXT-X-DISCONTINUITY 把 segment 分块 (DISC 脊柱检测与帧率指纹 fallback 共用)。
+ *  返回 blockOf[si] = 段 si 的块号 (0 起) 与总块数。DISC 在首个 segment 之前不算块边界。 */
+function buildDiscBlocks(lines: string[], extinfIdx: number[]): { blockOf: number[], blockCount: number } {
+  const blockOf: number[] = new Array(extinfIdx.length).fill(0)
+  let cur = 0
+  let prevSegLineEnd = -1
+  for (let si = 0; si < extinfIdx.length; si++) {
+    const lineIdx = extinfIdx[si]
+    if (prevSegLineEnd >= 0) {
+      for (let li = prevSegLineEnd + 1; li < lineIdx; li++) {
+        if (lines[li]?.includes('#EXT-X-DISCONTINUITY')) {
+          cur++
+          break
+        }
+      }
+    }
+    blockOf[si] = cur
+    prevSegLineEnd = lineIdx + 1 // segment URL 行
+  }
+  return { blockOf, blockCount: cur + 1 }
+}
+
 /**
  * SSAI (Server-Side Ad Insertion) 帧率指纹去广告 — 通用 fallback 算法。
  *
@@ -311,43 +403,27 @@ function stripAdsByFramerate(
   // 没有足够数据判断 → 不去广告
   if (maxMatch === 0) return 0
 
-  // 按 #EXT-X-DISCONTINUITY 分块: 遍历 segment, 检测两个连续 segment 之间是否有
-  // DISCONTINUITY 标记来判定块边界。
-  const segBlock: number[] = new Array(extinfIdx.length).fill(0)
-  let curBlock = 0
-  let prevSegLineEnd = -1
-  for (let si = 0; si < extinfIdx.length; si++) {
-    const lineIdx = extinfIdx[si]
-    if (prevSegLineEnd >= 0) {
-      for (let li = prevSegLineEnd + 1; li < lineIdx; li++) {
-        if (lines[li]?.includes('#EXT-X-DISCONTINUITY')) {
-          curBlock++
-          break
-        }
-      }
-    }
-    segBlock[si] = curBlock
-    prevSegLineEnd = lineIdx + 1 // segment URL 行
-  }
+  // 按 #EXT-X-DISCONTINUITY 分块
+  const { blockOf, blockCount } = buildDiscBlocks(lines, extinfIdx)
 
   // 只有一个块 → 无法区分广告
-  if (curBlock < 1) return 0
+  if (blockCount < 2) return 0
 
   // 标记每个块是否含帧率不匹配的 segment
-  const blockIsAd: boolean[] = new Array(curBlock + 1).fill(false)
+  const blockIsAd: boolean[] = new Array(blockCount).fill(false)
   for (let si = 0; si < extinfIdx.length; si++) {
     const dur = extinfDurs[si]
     if (!Number.isFinite(dur)) continue
     const frames = dur * mainFps
     if (Math.abs(frames - Math.round(frames)) > 0.1) {
-      blockIsAd[segBlock[si]] = true
+      blockIsAd[blockOf[si]] = true
     }
   }
 
   // 剥离广告块的所有 segment
   let stripped = 0
   for (let si = 0; si < extinfIdx.length; si++) {
-    if (blockIsAd[segBlock[si]] && !stripSet.has(extinfIdx[si])) {
+    if (blockIsAd[blockOf[si]] && !stripSet.has(extinfIdx[si])) {
       stripSet.add(extinfIdx[si])
       stripSet.add(extinfIdx[si] + 1)
       stripped++

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { resolveRelativeUrl } from '../index'
 import { stripM3u8Ads } from '../index'
 
@@ -394,5 +394,199 @@ describe('m3u8-ad-strip::stale discontinuity cleanup', () => {
     expect(result.match(/#EXT-X-DISCONTINUITY/g)).toHaveLength(1)
     expect(result.indexOf('seg-001.ts')).toBeLessThan(result.indexOf('#EXT-X-DISCONTINUITY'))
     expect(result.indexOf('#EXT-X-DISCONTINUITY')).toBeLessThan(result.indexOf('seg-002.ts'))
+  })
+})
+
+/**
+ * DISC 小块脊柱检测 (2026-09-06 play9 实测): ffzy online6 4 段广告块的顺序签名
+ * 6.96/3.76/2.80 会被"中段漂移 (4.00/2.56) + 起始旋转 (2.92 开头)"绕过, 改用
+ * DISC 包夹 ≤6 段小块 + 块内任意连续三段命中 [6.96±0.15, 4.0±0.35, 2.7±0.35] +
+ * 块总时长 10~25s 判整块广告。
+ */
+describe('m3u8-ad-strip::disc-spine detector (online6 4-seg family)', () => {
+  const identityRewrite = (line: string) => line
+  const options = {
+    baseUrl: 'https://vip.ffzy-play9.test/20260901/x/2000k/hls/mixed.m3u8',
+    hostname: 'vip.ffzy-play9.test',
+    rewriteUri: identityRewrite,
+  }
+  const wrap = (pod: string[]) => [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXTINF:6.0,',
+    'content-1.ts',
+    '#EXT-X-DISCONTINUITY',
+    ...pod,
+    '#EXT-X-DISCONTINUITY',
+    '#EXTINF:5.0,',
+    'content-2.ts',
+    '#EXT-X-ENDLIST',
+  ].join('\n')
+
+  it('strips the drifted 4-seg pod 6.96/4.00/2.56/3.84 (middle drifted past tolerance)', () => {
+    const result = stripM3u8Ads(wrap([
+      '#EXTINF:6.960,', 'ad-1.ts',
+      '#EXTINF:4.000,', 'ad-2.ts',
+      '#EXTINF:2.560,', 'ad-3.ts',
+      '#EXTINF:3.840,', 'ad-4.ts',
+    ]), options)
+    expect(result).not.toContain('ad-1.ts')
+    expect(result).not.toContain('ad-4.ts')
+    expect(result).toContain('content-1.ts')
+    expect(result).toContain('content-2.ts')
+  })
+
+  it('strips the rotated 4-seg pod 2.92/6.96/4.00/2.56 (spine starts mid-block)', () => {
+    const result = stripM3u8Ads(wrap([
+      '#EXTINF:2.920,', 'ad-1.ts',
+      '#EXTINF:6.960,', 'ad-2.ts',
+      '#EXTINF:4.000,', 'ad-3.ts',
+      '#EXTINF:2.560,', 'ad-4.ts',
+    ]), options)
+    expect(result).not.toContain('ad-1.ts')
+    expect(result).not.toContain('ad-4.ts')
+    expect(result).toContain('content-1.ts')
+    expect(result).toContain('content-2.ts')
+  })
+
+  it('does not strip small DISC content blocks without the 6.96 spine', () => {
+    // 块长 + 总时长都满足, 但首段 6.5 偏离 6.96±0.15 → 不判广告
+    const result = stripM3u8Ads(wrap([
+      '#EXTINF:6.500,', 'keep-1.ts',
+      '#EXTINF:4.200,', 'keep-2.ts',
+      '#EXTINF:2.600,', 'keep-3.ts',
+      '#EXTINF:4.200,', 'keep-4.ts',
+    ]), options)
+    expect(result).toContain('keep-1.ts')
+    expect(result).toContain('keep-4.ts')
+  })
+
+  it('does not strip uniform ~4.2s small DISC blocks (feifei-kan-like segmentation)', () => {
+    // 2026-07-23 feifei-kan 形态: DISC 均匀切 ~5 段正片 (全部 ~4.2s, 50fps 帧对齐),
+    // 无 6.96 脊柱 → 脊柱检测与帧率 fallback 都不能误删
+    const m3u8 = [
+      '#EXTM3U',
+      '#EXT-X-VERSION:3',
+      '#EXTINF:4.200,', 'c-1.ts', '#EXTINF:4.200,', 'c-2.ts', '#EXTINF:4.200,', 'c-3.ts', '#EXTINF:4.200,', 'c-4.ts', '#EXTINF:4.200,', 'c-5.ts',
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:4.200,', 'c-6.ts', '#EXTINF:4.200,', 'c-7.ts', '#EXTINF:4.200,', 'c-8.ts', '#EXTINF:4.200,', 'c-9.ts', '#EXTINF:4.200,', 'c-10.ts',
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:4.200,', 'c-11.ts', '#EXTINF:4.200,', 'c-12.ts', '#EXTINF:4.200,', 'c-13.ts', '#EXTINF:4.200,', 'c-14.ts', '#EXTINF:4.200,', 'c-15.ts',
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+
+    const result = stripM3u8Ads(m3u8, options)
+    for (let i = 1; i <= 15; i++) expect(result).toContain(`c-${i}.ts`)
+  })
+
+  it('strips all 4 pods (5+4+5+4 = 18 segments) in the real play9 shape', () => {
+    const content = (n: number) => Array.from({ length: 5 }, (_, i) => [`#EXTINF:4.200,`, `c${n}-${i}.ts`]).flat()
+    const pod5 = (n: number) => ['#EXTINF:4.867,', `p${n}-1.ts`, '#EXTINF:3.333,', `p${n}-2.ts`, '#EXTINF:6.367,', `p${n}-3.ts`, '#EXTINF:2.100,', `p${n}-4.ts`, '#EXTINF:2.967,', `p${n}-5.ts`]
+    const podDrift = ['#EXTINF:6.960,', 'pd-1.ts', '#EXTINF:4.000,', 'pd-2.ts', '#EXTINF:2.560,', 'pd-3.ts', '#EXTINF:3.840,', 'pd-4.ts']
+    const podRotated = ['#EXTINF:2.920,', 'pr-1.ts', '#EXTINF:6.960,', 'pr-2.ts', '#EXTINF:4.000,', 'pr-3.ts', '#EXTINF:2.560,', 'pr-4.ts']
+    const m3u8 = [
+      '#EXTM3U',
+      '#EXT-X-VERSION:3',
+      ...content(1), '#EXT-X-DISCONTINUITY', ...pod5(1), '#EXT-X-DISCONTINUITY',
+      ...content(2), '#EXT-X-DISCONTINUITY', ...podDrift, '#EXT-X-DISCONTINUITY',
+      ...content(3), '#EXT-X-DISCONTINUITY', ...pod5(3), '#EXT-X-DISCONTINUITY',
+      ...content(4), '#EXT-X-DISCONTINUITY', ...podRotated, '#EXT-X-DISCONTINUITY',
+      ...content(5),
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+
+    const result = stripM3u8Ads(m3u8, options)
+    expect(result).not.toContain('p1-')
+    expect(result).not.toContain('pd-')
+    expect(result).not.toContain('p3-')
+    expect(result).not.toContain('pr-')
+    for (let n = 1; n <= 5; n++) {
+      for (let i = 0; i < 5; i++) expect(result).toContain(`c${n}-${i}.ts`)
+    }
+  })
+})
+
+/**
+ * 量子 run-length 检测门控 (2026-09-06): ffzy-play9 正片实测存在 ≥5 段连续 4.000s 的
+ * run (片中 6 处 + 片尾 62 段, 码率与正片同分布、不在 DISC 包夹内), 对 ffzy 跑量子检测
+ * 会误删 ~7.5 分钟正片。量子检测只对 cdnlz / lz-cdn 域族启用。
+ */
+describe('m3u8-ad-strip::quantum run-length gate', () => {
+  const identityRewrite = (line: string) => line
+  // 同一份 5×4.000 + transition 清单, 仅 hostname 不同
+  const RUN_M3U8 = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXTINF:4.000,', 'q1.ts',
+    '#EXTINF:4.000,', 'q2.ts',
+    '#EXTINF:4.000,', 'q3.ts',
+    '#EXTINF:4.000,', 'q4.ts',
+    '#EXTINF:4.000,', 'q5.ts',
+    '#EXTINF:2.880,', 'q6.ts',
+    '#EXTINF:4.000,', 'c1.ts',
+    '#EXTINF:4.000,', 'c2.ts',
+    '#EXT-X-ENDLIST',
+  ].join('\n')
+  const opts = (hostname: string) => ({
+    baseUrl: `https://${hostname}/x/mixed.m3u8`,
+    hostname,
+    rewriteUri: identityRewrite,
+  })
+
+  it('strips 5×4.000+transition run for cdnlz hostname (quantum family)', () => {
+    const result = stripM3u8Ads(RUN_M3U8, opts('cdnlz22.test'))
+    expect(result).not.toContain('q1.ts')
+    expect(result).not.toContain('q6.ts')
+    expect(result).toContain('c1.ts')
+    expect(result).toContain('c2.ts')
+  })
+
+  it('does NOT strip the same run for ffzy hostname (content misdelete regression)', () => {
+    const result = stripM3u8Ads(RUN_M3U8, opts('vip.ffzy-play9.test'))
+    for (const seg of ['q1.ts', 'q2.ts', 'q3.ts', 'q4.ts', 'q5.ts', 'q6.ts', 'c1.ts', 'c2.ts']) {
+      expect(result).toContain(seg)
+    }
+  })
+})
+
+/**
+ * 0-命中警告门控 (2026-09-06): master 清单没有 #EXTINF 分段, 0 命中是必然,
+ * 警告 + recordStripMiss 都是误报噪音; 只有含分段的 variant 才报告 drift。
+ */
+describe('m3u8-ad-strip::0-hit warning gate', () => {
+  const options = {
+    baseUrl: 'https://vip.ffzy-play9.test/index.m3u8',
+    hostname: 'vip.ffzy-play9.test',
+    rewriteUri: (line: string) => line,
+  }
+
+  it('does not warn for a master playlist (no #EXTINF segments)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const master = [
+        '#EXTM3U',
+        '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x1080',
+        '2000k/hls/mixed.m3u8',
+      ].join('\n')
+
+      const result = stripM3u8Ads(master, options)
+      expect(result).toContain('mixed.m3u8')
+      expect(warn).not.toHaveBeenCalled()
+    }
+    finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('still warns for a variant with segments but no pattern hit', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const variant = ['#EXTM3U', '#EXTINF:5.0,', 'seg-001.ts', '#EXT-X-ENDLIST'].join('\n')
+      stripM3u8Ads(variant, options)
+      expect(warn).toHaveBeenCalled()
+    }
+    finally {
+      warn.mockRestore()
+    }
   })
 })

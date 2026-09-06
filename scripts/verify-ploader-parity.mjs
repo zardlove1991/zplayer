@@ -70,6 +70,15 @@ const AD_DRIFT_TAIL = '#EXTINF:4.867,\nseg-ad1.ts\n#EXTINF:3.333,\nseg-ad2.ts\n#
 // ffzy-online6 系 4 段广告块: 2026-08-02 实测样本 (seg#419-422 / #1428-1431
 // 两个相同块, DISC 成对包夹, 前 3 段签名 6.96/3.76/2.80, blockLen=4)
 const AD_ONLINE6 = '#EXTINF:6.960,\nseg-ad1.ts\n#EXTINF:3.760,\nseg-ad2.ts\n#EXTINF:2.800,\nseg-ad3.ts\n#EXTINF:3.840,\nseg-ad4.ts\n'
+// 2026-09-06 play9 实测: 中段漂移 3.76/2.80 → 4.00/2.56 (各差 0.24 > 容差 0.15),
+// 顺序签名 AD_PATTERNS[1] 失效, 由 DISC 小块脊柱检测兜底
+const AD_ONLINE6_DRIFT = '#EXTINF:6.960,\nseg-ad1.ts\n#EXTINF:4.000,\nseg-ad2.ts\n#EXTINF:2.560,\nseg-ad3.ts\n#EXTINF:3.840,\nseg-ad4.ts\n'
+// 2026-09-06 play9 实测: 起始旋转形态 (以尾段 2.92 开头), 顺序签名从任何起点都凑不齐,
+// 脊柱检测按"块内任意位置起扫"命中
+const AD_ONLINE6_ROTATED = '#EXTINF:2.920,\nseg-ad1.ts\n#EXTINF:6.960,\nseg-ad2.ts\n#EXTINF:4.000,\nseg-ad3.ts\n#EXTINF:2.560,\nseg-ad4.ts\n'
+// 正片段 (全部 50fps 帧对齐, 不会被帧率 fallback 误伤; 4.2 不是 4.000 不触发量子 run-length)
+const CONTENT_SEG = (n, dur = '4.200') => Array.from({ length: n }, (_, i) => `#EXTINF:${dur},\nseg-c${n}-${i}.ts\n`).join('')
+const POD_5SEG = (p) => `#EXTINF:4.867,\nseg-p${p}-1.ts\n#EXTINF:3.333,\nseg-p${p}-2.ts\n#EXTINF:6.367,\nseg-p${p}-3.ts\n#EXTINF:2.100,\nseg-p${p}-4.ts\n#EXTINF:2.967,\nseg-p${p}-5.ts\n`
 
 const samples = [
   {
@@ -89,6 +98,60 @@ const samples = [
     hostname: 'super.ffzy-online6.test',
     text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-DISCONTINUITY\n#EXTINF:6.0,\nseg1.ts\n' + AD_ONLINE6 + '#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
     expectStrip: 4,
+  },
+  {
+    name: 'ffzy-online6 中段漂移 6.96/4.00/2.56/3.84 (应 strip 4, 脊柱检测)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-DISCONTINUITY\n' + AD_ONLINE6_DRIFT + '#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 4,
+  },
+  {
+    name: 'ffzy-online6 旋转起始 2.92/6.96/4.00/2.56 (应 strip 4, 脊柱检测)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-DISCONTINUITY\n' + AD_ONLINE6_ROTATED + '#EXT-X-DISCONTINUITY\n#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 4,
+  },
+  {
+    name: 'ffzy play9 完整 4 pod 形态: 5+4+5+4 (应 strip 18, 2026-09-06 实测)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + POD_5SEG(1) + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + AD_ONLINE6_DRIFT + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + POD_5SEG(3) + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + AD_ONLINE6_ROTATED + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-ENDLIST\n',
+    expectStrip: 18,
+  },
+  {
+    name: 'feifei-kan 均匀 4.2s 小 DISC 正片块 (应 strip 0, 无 6.96 脊柱不误伤)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n' + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + CONTENT_SEG(5) + '#EXT-X-ENDLIST\n',
+    expectStrip: 0,
+  },
+  {
+    name: '无脊柱小块 6.5/4.2/2.6/4.2 (应 strip 0, 块长+总时长不单独触发)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n' + CONTENT_SEG(4) + '#EXT-X-DISCONTINUITY\n'
+      + '#EXTINF:6.500,\nseg-x1.ts\n#EXTINF:4.200,\nseg-x2.ts\n#EXTINF:2.600,\nseg-x3.ts\n#EXTINF:4.200,\nseg-x4.ts\n'
+      + '#EXT-X-DISCONTINUITY\n' + CONTENT_SEG(4) + '#EXT-X-ENDLIST\n',
+    expectStrip: 0,
+  },
+  {
+    name: 'cdnlz 量子 5×4.000+transition (应 strip 6, 量子检测仍对量子域族生效)',
+    hostname: 'cdnlz22.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n'
+      + '#EXTINF:4.000,\nq1.ts\n#EXTINF:4.000,\nq2.ts\n#EXTINF:4.000,\nq3.ts\n#EXTINF:4.000,\nq4.ts\n#EXTINF:4.000,\nq5.ts\n'
+      + '#EXTINF:2.880,\nq6.ts\n#EXTINF:4.000,\nc1.ts\n#EXTINF:4.000,\nc2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 6,
+  },
+  {
+    name: 'ffzy 正片 5×4.000+transition (应 strip 0, 量子检测对 ffzy 已门控 — 2026-09-06 误删 112 段正片回归)',
+    hostname: 'vip.ffzy-play9.test',
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n'
+      + '#EXTINF:4.000,\nq1.ts\n#EXTINF:4.000,\nq2.ts\n#EXTINF:4.000,\nq3.ts\n#EXTINF:4.000,\nq4.ts\n#EXTINF:4.000,\nq5.ts\n'
+      + '#EXTINF:2.880,\nq6.ts\n#EXTINF:4.000,\nc1.ts\n#EXTINF:4.000,\nc2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 0,
   },
   {
     name: 'feifei 含广告 旧尾部 (应 strip 5, 跨 DISC)',
