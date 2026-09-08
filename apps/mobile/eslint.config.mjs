@@ -47,5 +47,12 @@ export default uniHelper({
     // 自动折行会改变量测结果 —— 2026-09 该规则自动修复曾把阅读器探针折成多行,
     // 分页字宽全部变大、正文不再铺满(事故#3),整条关闭
     'vue/singleline-html-element-content-newline': 'off',
+    // import 排序自动修复在本仓库已两次造成实际破坏:①把测试文件的 import 插进语句中间
+    // 造成语法损伤;②把 pages/my 的 #ifdef/#endif 注释与代码拆散,导致 uni 条件编译失败。
+    // uni-app 代码库条件编译注释与代码行强耦合,排序类规则弊大于利,整组关闭(事故#3 系列)
+    'perfectionist/sort-imports': 'off',
+    'perfectionist/sort-named-imports': 'off',
+    'perfectionist/sort-exports': 'off',
+    'perfectionist/sort-named-exports': 'off',
   },
 })

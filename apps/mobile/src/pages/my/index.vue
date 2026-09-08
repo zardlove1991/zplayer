@@ -4,7 +4,6 @@ import type { ThemeColorOption, ThemeModeOption  } from '@zplayer/shared/video';
 import { useAudioSubscriptionStore } from '@zplayer/shared/audio';
 import { useComicBookshelfStore } from '@zplayer/shared/comic';
 import { useNovelBookshelfStore } from '@zplayer/shared/novel';
-// #endif
 import { usePlayerStore } from '@zplayer/shared/video';
 import { useSettingStore } from '@zplayer/shared/video';
 import { useTheme } from '@/composables/useTheme';
@@ -19,6 +18,7 @@ definePage({
 });
 // #ifdef H5
 const videoCacheMockEnabled = import.meta.env.VITE_H5_MOCK_ENABLED === 'true';
+// #endif
 
 const playerStore = usePlayerStore();
 const settingStore = useSettingStore();
