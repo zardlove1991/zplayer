@@ -82,7 +82,7 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
     }
 
     items.forEach((item) => {
-      downloadQueue.enqueue({
+      const accepted = downloadQueue.enqueue({
         episodeKey,
         url: item.url,
         destPath: item.destPath,
@@ -100,6 +100,9 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
           finishError(err)
         },
       })
+      // 探测窗口已被取消 → 队列拒收,整集按取消失败收场(否则 done 永远到不了
+      // items.length,promise 挂起)(2026-09 审查 P1-1/P2-4 配套)
+      if (!accepted) finishError(new Error('cancelled'))
     })
   })
 }

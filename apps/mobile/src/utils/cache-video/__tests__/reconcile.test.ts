@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from 'vitest'
-import { reconcileEntry } from '../reconcile'
 import type { CachedEpisode } from '@/stores/video-cache'
+import { describe, expect, it, vi } from 'vitest'
+import { reconcileEntry } from '../reconcile'
 
 function makeEntry(overrides: Partial<CachedEpisode> = {}): CachedEpisode {
   return {
@@ -65,7 +65,7 @@ describe('cache-video/reconcile reconcileEntry', () => {
     expect(result.meta?.status).toBe('partial')
   })
 
-  it('HTML 类型 + downloading → partial(不扫盘)', async () => {
+  it('hTML 类型 + downloading → partial(不扫盘)', async () => {
     const entry = makeEntry({ type: 'html', status: 'downloading' })
     const scanFn = vi.fn()
 

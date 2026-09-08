@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AudioEpisode, AudioShow } from '@zplayer/shared/audio'
 /**
  * 节目库收藏页 —— 对齐桌面端 AudioSubscribed.vue（AudioCollection）：
  * - 收藏 tab：已订阅节目列表（取消订阅）+ 手动添加 RSS 订阅
@@ -10,7 +11,6 @@ import {
   useAudioHistoryStore,
   useAudioSubscriptionStore,
 } from '@zplayer/shared/audio'
-import type { AudioEpisode, AudioShow } from '@zplayer/shared/audio'
 
 definePage({
   layout: 'default',
@@ -148,7 +148,9 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
           :class="{ active: activeTab === t.key }"
           @tap="activeTab = t.key"
         >
-          <text class="tab-text">{{ t.label }}</text>
+          <text class="tab-text">
+            {{ t.label }}
+          </text>
         </view>
       </view>
       <view class="nav-btn" @tap="onAddRss">
@@ -165,23 +167,33 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
               <wd-icon v-if="!show.cover" name="sound" size="24px" color="var(--zy-text-dim)" />
             </view>
             <view class="show-meta">
-              <text class="show-name">{{ show.title }}</text>
-              <text class="show-sub">{{ show.author || '未知主播' }}</text>
+              <text class="show-name">
+                {{ show.title }}
+              </text>
+              <text class="show-sub">
+                {{ show.author || '未知主播' }}
+              </text>
             </view>
             <view class="unsub-btn" @tap.stop="onUnsubscribe(show)">
               <wd-icon name="close" size="13px" color="var(--zy-text-dim)" />
             </view>
           </view>
         </view>
-        <view v-else class="state-text">还没订阅任何节目，去节目库或搜索看看吧</view>
+        <view v-else class="state-text">
+          还没订阅任何节目，去节目库或搜索看看吧
+        </view>
       </view>
 
       <!-- 历史 tab -->
       <view v-else class="tab-content">
         <template v-if="history.length">
           <view class="history-header">
-            <text class="history-count">共 {{ history.length }} 条记录</text>
-            <text class="history-clear" @tap="onClearHistory">清空历史</text>
+            <text class="history-count">
+              共 {{ history.length }} 条记录
+            </text>
+            <text class="history-clear" @tap="onClearHistory">
+              清空历史
+            </text>
           </view>
           <view class="history-list">
             <view
@@ -195,13 +207,19 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
                 <wd-icon v-if="!historyShow(entry)?.cover" name="sound" size="20px" color="var(--zy-text-dim)" />
               </view>
               <view class="history-meta">
-                <text class="history-title">{{ historyShow(entry)?.title || entry.showId }}</text>
+                <text class="history-title">
+                  {{ historyShow(entry)?.title || entry.showId }}
+                </text>
                 <view class="history-progress">
                   <view class="history-progress-fill" :style="{ width: `${Math.round((entry.progress || 0) * 100)}%` }" />
                 </view>
                 <view class="history-time-row">
-                  <text class="history-time">{{ fmtTime(entry.position) }} / {{ fmtTime(entry.duration) }}</text>
-                  <text v-if="entry.completedAt" class="history-done">已听完</text>
+                  <text class="history-time">
+                    {{ fmtTime(entry.position) }} / {{ fmtTime(entry.duration) }}
+                  </text>
+                  <text v-if="entry.completedAt" class="history-done">
+                    已听完
+                  </text>
                 </view>
               </view>
               <view class="history-play" @tap.stop="continuePlay(entry)">
@@ -210,7 +228,9 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
             </view>
           </view>
         </template>
-        <view v-else class="state-text">暂无收听历史</view>
+        <view v-else class="state-text">
+          暂无收听历史
+        </view>
       </view>
     </scroll-view>
   </view>

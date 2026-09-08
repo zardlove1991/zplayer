@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // 必须在 import enqueueEpisode 之前 hoist — vi.mock 在 module 初始化时替换 downloadQueue
 const { fakeJobs, fakeQueue } = vi.hoisted(() => {
-  type Job = {
+  interface Job {
     episodeKey: string
     url: string
     destPath: string

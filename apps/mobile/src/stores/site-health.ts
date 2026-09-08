@@ -1,6 +1,6 @@
+import type { SiteHealth } from '@/types/site-health'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { SiteHealth } from '@/types/site-health'
 
 export type { HealthStatus, SiteHealth } from '@/types/site-health'
 

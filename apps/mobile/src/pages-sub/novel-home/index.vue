@@ -1,5 +1,37 @@
 <script setup lang="ts">
-/**
+import type {BookshelfItem, CategoryBook, Gender, NovelBook, NovelSourceHealth, RankBook, RankKey} from '@zplayer/shared/novel';
+import type {NovelTxtSaveResult} from '@/utils/novel-export';
+
+import {
+   
+  exportNovelToEpub,
+  exportNovelToHtml,
+  exportNovelToTxt,
+  fetchRankingEntries,
+  
+  getAllNovelAdapters,
+  getNovelAdapter,
+  getNovelBookDetail, getNovelCategories,
+  
+  loadCategoryBooks,
+  novelDotClassFor,
+  
+  
+  novelFormatRelativeTime,
+  preloadNovelAllChapters,
+  RANK_TABS,
+  resolveRankingProgressive,
+  sanitizeFileName,
+  summarizeNovelHealth,
+  useNovelBookshelfStore,
+  useNovelExportStore,
+  useNovelHistoryStore,
+  useNovelSourceHealth,
+  useNovelSourceHealthStore,
+  useNovelSourceStore
+  
+ } from '@zplayer/shared/novel'
+ /**
  * 小说首页
  *
  * 三 Tab 布局：发现 / 书架 / 历史
@@ -12,41 +44,10 @@
  * sourceA 是当前唯一书源（榜单→详情→阅读一条龙同源）。
  */
 import { proxyResourceUrl } from '@/api/http'
-import { scheduleDataSync } from '@/utils/webdav'
-import { saveNovelTxt, saveNovelEpub, saveNovelHtml, type NovelTxtSaveResult } from '@/utils/novel-export'
- import {
-  useNovelBookshelfStore, type BookshelfItem,
-  useNovelHistoryStore,
-  useNovelExportStore,
-  useNovelSourceStore,
-  fetchRankingEntries,
-  resolveRankingProgressive,
-  RANK_TABS,
-  type RankBook,
-  type Gender, type RankKey,
-  loadCategoryBooks,
-  getNovelCategories,
-  type CategoryBook,
-  getNovelBookDetail,
-  getNovelAdapter,
-  preloadNovelAllChapters,
-  exportNovelToTxt,
-  exportNovelToEpub,
-  exportNovelToHtml,
-  sanitizeFileName,
-  type NovelBook,
- } from '@zplayer/shared/novel'
-import {
-  useNovelSourceHealthStore,
-  useNovelSourceHealth,
-  novelDotClassFor,
-  novelFormatRelativeTime,
-  summarizeNovelHealth,
-  getAllNovelAdapters,
-  type NovelSourceHealth,
-} from '@zplayer/shared/novel'
+import {  saveNovelEpub, saveNovelHtml, saveNovelTxt } from '@/utils/novel-export'
+import { uniResolveCache } from '@/utils/novel-resolve-cache'
 
- import { uniResolveCache } from '@/utils/novel-resolve-cache'
+ import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
   style: {
@@ -392,7 +393,7 @@ async function exportShelfBook(
     book = await getNovelBookDetail(item.site, item.bookId)
   }
   catch (e: any) {
-    return { ok: false, error: '获取目录失败：' + (e?.message || e) }
+    return { ok: false, error: `获取目录失败：${  e?.message || e}` }
   }
   // 分页源详情页只给首页 ~100 章，先补齐完整目录再导出
   let chapters = book.chapters
@@ -436,7 +437,7 @@ async function exportShelfBook(
   }
   else {
     const result = await exportNovelToTxt(adapter, { ...book, chapters }, { ...fetchOptions, encoding })
-    fileName = sanitizeFileName(title) + '.txt'
+    fileName = `${sanitizeFileName(title)  }.txt`
     saved = await saveNovelTxt(result.text, fileName, encoding)
     bytes = result.bytes.length
     chars = result.text.length
@@ -696,14 +697,16 @@ async function onRefreshHealth() {
 <template>
   <view class="home-page">
     <!-- Header -->
-    <view class="home-header" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="home-header" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="header-row">
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
         <view class="search-trigger" @tap="goToSearch">
           <wd-icon name="search" size="16px" color="var(--zy-text-dim)" />
-          <text class="search-placeholder">搜索小说...</text>
+          <text class="search-placeholder">
+            搜索小说...
+          </text>
         </view>
         <view class="source-mgr-btn" @tap="goToSourceMgr">
           <wd-icon name="setting" size="20px" color="var(--zy-text-dim)" />
@@ -740,12 +743,16 @@ async function onRefreshHealth() {
           class="gender-btn"
           :class="{ active: gender === 'male' }"
           @tap="gender = 'male'"
-        >男生</view>
+        >
+          男生
+        </view>
         <view
           class="gender-btn"
           :class="{ active: gender === 'female' }"
           @tap="gender = 'female'"
-        >女生</view>
+        >
+          女生
+        </view>
       </view>
 
       <!-- Ranking tabs -->
@@ -756,7 +763,9 @@ async function onRefreshHealth() {
           class="ranking-tab"
           :class="{ active: currentRankKey === rt.key }"
           @tap="currentRankKey = rt.key"
-       >{{ rt.name }}</view>
+        >
+          {{ rt.name }}
+        </view>
       </view>
 
       <!-- 书源健康状态 -->
@@ -768,13 +777,15 @@ async function onRefreshHealth() {
           @tap="onHealthDotTap(adapter.key)"
         >
           <view class="health-dot" :class="novelDotClassFor(adapter.key, healthStore.results)" />
-          <text class="source-health-name">{{ adapter.name }}</text>
+          <text class="source-health-name">
+            {{ adapter.name }}
+          </text>
         </view>
       </view>
 
       <!-- Skeleton -->
       <view v-if="rankingsLoading" class="ranking-books">
-        <view v-for="i in 8" :key="'sk' + i" class="ranking-item" style="opacity: 0.8;">
+        <view v-for="i in 8" :key="`sk${ i}`" class="ranking-item" style="opacity: 0.8;">
           <view class="nv-skel rank-cover" />
           <view class="rank-info">
             <view class="nv-skel" style="width: 55%; height: 32rpx; margin-bottom: 12rpx;" />
@@ -800,21 +811,37 @@ async function onRefreshHealth() {
             :style="{ backgroundImage: `url(${proxyResourceUrl(book.coverUrl)})` }"
           />
           <view v-else class="rank-cover rank-cover-empty">
-            <text class="rank-index">{{ book.rankIndex || bi + 1 }}</text>
+            <text class="rank-index">
+              {{ book.rankIndex || bi + 1 }}
+            </text>
           </view>
           <view class="rank-info">
             <view class="rank-title-row">
-              <text class="rank-title">{{ book.title }}</text>
-              <text v-if="book.status" class="rank-status">{{ book.status }}</text>
-              <text v-if="book.score && book.score !== '0'" class="rank-score">{{ book.score }}分</text>
+              <text class="rank-title">
+                {{ book.title }}
+              </text>
+              <text v-if="book.status" class="rank-status">
+                {{ book.status }}
+              </text>
+              <text v-if="book.score && book.score !== '0'" class="rank-score">
+                {{ book.score }}分
+              </text>
             </view>
-            <text class="rank-author">{{ book.author }} · {{ book.category }}</text>
-            <text v-if="book.description" class="rank-desc">{{ book.description }}</text>
-            <text v-if="!book.resolved" class="rank-unresolved-hint">暂无在线源 · 点击搜索</text>
+            <text class="rank-author">
+              {{ book.author }} · {{ book.category }}
+            </text>
+            <text v-if="book.description" class="rank-desc">
+              {{ book.description }}
+            </text>
+            <text v-if="!book.resolved" class="rank-unresolved-hint">
+              暂无在线源 · 点击搜索
+            </text>
           </view>
         </view>
         <view v-if="!currentRankingBooks.length && !rankingsLoading" class="empty-area">
-          <text class="empty-text">暂无排行榜数据</text>
+          <text class="empty-text">
+            暂无排行榜数据
+          </text>
         </view>
       </view>
     </scroll-view>
@@ -829,7 +856,9 @@ async function onRefreshHealth() {
           class="category-btn"
           :class="{ active: currentCategoryId === cat.id }"
           @tap="onCategoryTap(cat.id)"
-        >{{ cat.name }}</view>
+        >
+          {{ cat.name }}
+        </view>
       </scroll-view>
 
       <!-- Category books -->
@@ -851,18 +880,26 @@ async function onRefreshHealth() {
           </view>
           <view class="rank-info">
             <view class="rank-title-row">
-              <text class="rank-title">{{ book.title }}</text>
-              <text v-if="book.status" class="rank-status">{{ book.status }}</text>
+              <text class="rank-title">
+                {{ book.title }}
+              </text>
+              <text v-if="book.status" class="rank-status">
+                {{ book.status }}
+              </text>
             </view>
-            <text class="rank-author">{{ book.author }}</text>
-            <text v-if="book.latestChapter" class="rank-desc">{{ book.latestChapter }}</text>
+            <text class="rank-author">
+              {{ book.author }}
+            </text>
+            <text v-if="book.latestChapter" class="rank-desc">
+              {{ book.latestChapter }}
+            </text>
           </view>
         </view>
       </view>
 
       <!-- Loading skeleton -->
       <view v-if="categoryLoading" class="ranking-books">
-        <view v-for="i in 6" :key="'csk' + i" class="ranking-item" style="opacity: 0.8;">
+        <view v-for="i in 6" :key="`csk${ i}`" class="ranking-item" style="opacity: 0.8;">
           <view class="nv-skel rank-cover" />
           <view class="rank-info">
             <view class="nv-skel" style="width: 55%; height: 32rpx; margin-bottom: 12rpx;" />
@@ -875,15 +912,21 @@ async function onRefreshHealth() {
       <!-- 滚动到底自动加载（scroll-view @scrolltolower），无需点击按钮 -->
 
       <view v-if="categoryBooks.length && categoryPage >= categoryTotalPages" class="load-more">
-        <text class="load-more-text no-more">没有更多了</text>
+        <text class="load-more-text no-more">
+          没有更多了
+        </text>
       </view>
 
       <!-- Empty -->
       <view v-if="!categories.length && !categoryLoading" class="empty-area">
-        <text class="empty-text">暂无分类书源，请先通过「聚合插件」导入</text>
+        <text class="empty-text">
+          暂无分类书源，请先通过「聚合插件」导入
+        </text>
       </view>
       <view v-else-if="!categoryBooks.length && !categoryLoading" class="empty-area">
-        <text class="empty-text">该分类暂无书籍</text>
+        <text class="empty-text">
+          该分类暂无书籍
+        </text>
       </view>
     </scroll-view>
 
@@ -892,31 +935,49 @@ async function onRefreshHealth() {
       <!-- Shelf actions -->
       <view v-if="shelfSelecting" class="shelf-select-bar">
         <view class="shelf-select-info">
-          <text class="shelf-select-count">已选 {{ shelfSelected.length }} 本</text>
-          <text class="shelf-select-cancel" @tap="exitShelfSelect">取消</text>
+          <text class="shelf-select-count">
+            已选 {{ shelfSelected.length }} 本
+          </text>
+          <text class="shelf-select-cancel" @tap="exitShelfSelect">
+            取消
+          </text>
         </view>
         <view class="shelf-select-actions">
-          <view class="shelf-select-btn" @tap="selectAllShelf">全选</view>
-          <view class="shelf-select-btn" @tap="removeSelectedBooks">删除</view>
-          <view class="shelf-select-btn shelf-select-btn-primary" @tap="startBatchExport">导出</view>
+          <view class="shelf-select-btn" @tap="selectAllShelf">
+            全选
+          </view>
+          <view class="shelf-select-btn" @tap="removeSelectedBooks">
+            删除
+          </view>
+          <view class="shelf-select-btn shelf-select-btn-primary" @tap="startBatchExport">
+            导出
+          </view>
         </view>
       </view>
       <view v-else class="shelf-actions">
         <view class="shelf-action-btn" @tap="importBookshelf">
           <wd-icon name="upload" size="16px" color="var(--zy-accent)" />
-          <text class="shelf-action-text">导入</text>
+          <text class="shelf-action-text">
+            导入
+          </text>
         </view>
         <view class="shelf-action-btn" @tap="exportBookshelf">
           <wd-icon name="download" size="16px" color="var(--zy-accent)" />
-          <text class="shelf-action-text">导出书架</text>
+          <text class="shelf-action-text">
+            导出书架
+          </text>
         </view>
         <view v-if="shelfList.length" class="shelf-action-btn" @tap="enterShelfSelect">
           <wd-icon name="download" size="16px" color="var(--zy-accent)" />
-          <text class="shelf-action-text">批量导出</text>
+          <text class="shelf-action-text">
+            批量导出
+          </text>
         </view>
         <view class="shelf-action-btn" @tap="goToExportRecords">
           <wd-icon name="list" size="16px" color="var(--zy-accent)" />
-          <text class="shelf-action-text">导出记录</text>
+          <text class="shelf-action-text">
+            导出记录
+          </text>
         </view>
       </view>
 
@@ -941,17 +1002,27 @@ async function onRefreshHealth() {
           <view v-if="shelfSelecting" class="shelf-check" :class="{ checked: isShelfSelected(item) }">
             <wd-icon v-if="isShelfSelected(item)" name="check" size="12px" color="#ffffff" />
           </view>
-          <text class="shelf-title">{{ item.title }}</text>
-          <text class="shelf-author">{{ item.author || '未知作者' }}</text>
-          <text v-if="item.latestChapter" class="shelf-latest">{{ item.latestChapter }}</text>
+          <text class="shelf-title">
+            {{ item.title }}
+          </text>
+          <text class="shelf-author">
+            {{ item.author || '未知作者' }}
+          </text>
+          <text v-if="item.latestChapter" class="shelf-latest">
+            {{ item.latestChapter }}
+          </text>
         </view>
       </view>
 
       <!-- Empty -->
       <view v-else class="empty-area" style="padding-top: 120rpx;">
         <wd-icon name="star" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">书架空空如也</text>
-        <text class="empty-hint">去发现页添加喜欢的小说吧</text>
+        <text class="empty-text">
+          书架空空如也
+        </text>
+        <text class="empty-hint">
+          去发现页添加喜欢的小说吧
+        </text>
       </view>
     </scroll-view>
 
@@ -959,9 +1030,13 @@ async function onRefreshHealth() {
     <scroll-view v-show="currentTab === 'history'" scroll-y class="tab-content">
       <!-- Clear all -->
       <view v-if="historyStore.history.length" class="history-header">
-        <text class="history-count">{{ historyStore.historyCount }} 条记录</text>
+        <text class="history-count">
+          {{ historyStore.historyCount }} 条记录
+        </text>
         <view class="clear-btn" @tap="clearAllHistory">
-          <text class="clear-text">清空</text>
+          <text class="clear-text">
+            清空
+          </text>
         </view>
       </view>
 
@@ -977,15 +1052,25 @@ async function onRefreshHealth() {
               <wd-icon name="read" size="24px" color="var(--zy-text-dim)" />
             </view>
             <view class="history-info">
-              <text class="history-title">{{ item.title }}</text>
-              <text class="history-author">{{ item.author || '未知作者' }}</text>
-              <text class="history-chapter">读到：{{ item.chapterTitle }}</text>
-              <text class="history-time">{{ new Date(item.updatedAt).toLocaleDateString() }}</text>
+              <text class="history-title">
+                {{ item.title }}
+              </text>
+              <text class="history-author">
+                {{ item.author || '未知作者' }}
+              </text>
+              <text class="history-chapter">
+                读到：{{ item.chapterTitle }}
+              </text>
+              <text class="history-time">
+                {{ new Date(item.updatedAt).toLocaleDateString() }}
+              </text>
             </view>
           </view>
           <template #right>
             <view class="swipe-del" @tap="deleteHistory(i)">
-              <text class="swipe-del-text">删除</text>
+              <text class="swipe-del-text">
+                删除
+              </text>
             </view>
           </template>
         </wd-swipe-action>
@@ -994,7 +1079,9 @@ async function onRefreshHealth() {
       <!-- Empty -->
       <view v-else class="empty-area" style="padding-top: 120rpx;">
         <wd-icon name="time" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">暂无阅读历史</text>
+        <text class="empty-text">
+          暂无阅读历史
+        </text>
       </view>
     </scroll-view>
 
@@ -1002,11 +1089,17 @@ async function onRefreshHealth() {
     <wd-action-sheet v-model="healthSheetVisible" :title="healthSheetTitle">
       <view v-if="healthSheetContent" class="health-detail">
         <view v-if="healthSheetContent.status === 'healthy'" class="health-row health-ok">
-          <text class="health-status">健康</text>
-          <text class="health-metric">{{ summarizeNovelHealth(healthSheetContent) }}</text>
+          <text class="health-status">
+            健康
+          </text>
+          <text class="health-metric">
+            {{ summarizeNovelHealth(healthSheetContent) }}
+          </text>
         </view>
         <view v-else-if="healthSheetContent.status === 'degraded'" class="health-row health-warn">
-          <text class="health-status">部分能力异常</text>
+          <text class="health-status">
+            部分能力异常
+          </text>
           <view v-if="healthSheetContent.capabilities" class="health-caps">
             <text class="cap-item" :class="healthSheetContent.capabilities.connect === 'fail' ? 'cap-fail' : 'cap-ok'">
               连通 {{ healthSheetContent.capabilities.connect === 'fail' ? '✗' : '✓' }}
@@ -1015,11 +1108,17 @@ async function onRefreshHealth() {
               搜索 {{ healthSheetContent.capabilities.search === 'fail' ? '✗' : '✓' }}
             </text>
           </view>
-          <text v-if="healthSheetContent.error" class="health-error">{{ healthSheetContent.error }}</text>
+          <text v-if="healthSheetContent.error" class="health-error">
+            {{ healthSheetContent.error }}
+          </text>
         </view>
         <view v-else-if="healthSheetContent.status === 'unhealthy'" class="health-row health-bad">
-          <text class="health-status">检测失败</text>
-          <text class="health-error">{{ healthSheetContent.error }}</text>
+          <text class="health-status">
+            检测失败
+          </text>
+          <text class="health-error">
+            {{ healthSheetContent.error }}
+          </text>
         </view>
         <view class="health-time">
           检测于 {{ novelFormatRelativeTime(healthSheetContent.checkedAt) }}

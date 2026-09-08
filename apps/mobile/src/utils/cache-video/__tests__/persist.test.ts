@@ -1,12 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { readEpisodeMeta, writeEpisodeMeta } from '../fs'
+import { patchEpisodeMeta } from '../persist'
 
 vi.mock('../fs', () => ({
   readEpisodeMeta: vi.fn(),
   writeEpisodeMeta: vi.fn(),
 }))
-
-import { readEpisodeMeta, writeEpisodeMeta } from '../fs'
-import { patchEpisodeMeta } from '../persist'
 
 describe('cache-video/persist patchEpisodeMeta', () => {
   beforeEach(() => vi.clearAllMocks())

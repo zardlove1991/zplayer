@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type {INovelAdapter, NovelSourceHealth, NovelSourceRule} from '@zplayer/shared/novel';
 /**
  * 小说书源管理
  *
@@ -9,18 +10,18 @@
  *   - 导出：H5 下载 JSON 文件，其他端复制到剪贴板
  */
 import {
-  useNovelSourceStore,
-  useNovelSourceHealthStore,
-  useNovelSourceHealth,
-  parseImportRules,
   getAllNovelAdapters,
-  syncCustomRuleAdapters,
+  
   novelDotClassFor,
   novelFormatRelativeTime,
+  
+  
+  parseImportRules,
   summarizeNovelHealth,
-  type NovelSourceRule,
-  type NovelSourceHealth,
-  type INovelAdapter,
+  syncCustomRuleAdapters,
+  useNovelSourceHealth,
+  useNovelSourceHealthStore,
+  useNovelSourceStore
 } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -236,15 +237,19 @@ function goBack() {
 <template>
   <view class="source-page">
     <!-- Header -->
-    <view class="source-header" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="source-header" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="header-row">
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
         </view>
-        <text class="header-title">书源管理</text>
+        <text class="header-title">
+          书源管理
+        </text>
         <view class="header-action" @tap="exportRules">
           <wd-icon name="download" size="18px" color="var(--zy-accent)" />
-          <text class="header-action-text">导出</text>
+          <text class="header-action-text">
+            导出
+          </text>
         </view>
       </view>
     </view>
@@ -253,12 +258,16 @@ function goBack() {
     <!-- 当前书源（榜单 / 分类浏览数据源）-->
     <view class="section">
       <view class="section-bar">
-        <text class="section-label">当前书源（榜单 / 分类）</text>
+        <text class="section-label">
+          当前书源（榜单 / 分类）
+        </text>
       </view>
       <scroll-view scroll-x class="current-scroll" :show-scrollbar="false">
         <view class="current-row">
           <view class="current-chip" :class="{ active: !sourceStore.currentSourceKey }" @tap="setCurrentSource('')">
-            <text class="current-chip-name">自动</text>
+            <text class="current-chip-name">
+              自动
+            </text>
           </view>
           <view
             v-for="a in currentSourceAdapters"
@@ -267,11 +276,17 @@ function goBack() {
             :class="{ active: sourceStore.currentSourceKey === a.key }"
             @tap="setCurrentSource(a.key)"
           >
-            <text class="current-chip-name">{{ a.name }}</text>
-            <text v-if="sourceStore.currentSourceKey === a.key" class="current-chip-badge">当前</text>
+            <text class="current-chip-name">
+              {{ a.name }}
+            </text>
+            <text v-if="sourceStore.currentSourceKey === a.key" class="current-chip-badge">
+              当前
+            </text>
           </view>
           <view v-if="!currentSourceAdapters.length" class="current-empty">
-            <text class="current-empty-text">暂无榜单 / 分类书源，导入聚合插件后可用</text>
+            <text class="current-empty-text">
+              暂无榜单 / 分类书源，导入聚合插件后可用
+            </text>
           </view>
         </view>
       </scroll-view>
@@ -279,8 +294,12 @@ function goBack() {
     <!-- 全部书源 -->
     <view class="section">
       <view class="section-bar">
-        <text class="section-label">全部书源（{{ adapters.length }}）</text>
-        <text class="section-hint">点按行查看健康状态</text>
+        <text class="section-label">
+          全部书源（{{ adapters.length }}）
+        </text>
+        <text class="section-hint">
+          点按行查看健康状态
+        </text>
       </view>
 
       <view v-if="adapters.length" class="source-list">
@@ -293,28 +312,42 @@ function goBack() {
           <view class="health-dot" :class="novelDotClassFor(a.key, healthStore.results)" />
           <view class="source-info">
             <view class="source-name-row">
-              <text class="source-name">{{ a.name }}</text>
-              <text v-if="customOrigins.has(a.origin || '')" class="source-badge custom">自定义</text>
+              <text class="source-name">
+                {{ a.name }}
+              </text>
+              <text v-if="customOrigins.has(a.origin || '')" class="source-badge custom">
+                自定义
+              </text>
             </view>
-            <text class="source-origin">{{ a.origin || a.key }}</text>
+            <text class="source-origin">
+              {{ a.origin || a.key }}
+            </text>
             <view class="cap-tags">
-              <text v-for="tag in capTags(a)" :key="tag" class="cap-tag">{{ tag }}</text>
+              <text v-for="tag in capTags(a)" :key="tag" class="cap-tag">
+                {{ tag }}
+              </text>
             </view>
           </view>
           <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
         </view>
       </view>
       <view v-else class="empty-area">
-        <text class="empty-text">暂无书源</text>
+        <text class="empty-text">
+          暂无书源
+        </text>
       </view>
     </view>
 
     <!-- 自定义规则 -->
     <view v-if="customRules.length" class="section">
       <view class="section-bar">
-        <text class="section-label">自定义规则（{{ customRules.length }}）</text>
+        <text class="section-label">
+          自定义规则（{{ customRules.length }}）
+        </text>
         <view class="section-action" @tap="clearAllRules">
-          <text class="section-action-text">清空全部</text>
+          <text class="section-action-text">
+            清空全部
+          </text>
         </view>
       </view>
 
@@ -323,12 +356,18 @@ function goBack() {
           <view class="health-dot" :class="novelDotClassFor(ruleKeyOf(rule.origin), healthStore.results)" />
           <view class="source-info">
             <view class="source-name-row">
-              <text class="source-name">{{ rule.name }}</text>
+              <text class="source-name">
+                {{ rule.name }}
+              </text>
             </view>
-            <text class="source-origin">{{ rule.origin }}</text>
+            <text class="source-origin">
+              {{ rule.origin }}
+            </text>
           </view>
           <view class="row-del" @tap="removeRule(rule)">
-            <text class="row-del-text">删除</text>
+            <text class="row-del-text">
+              删除
+            </text>
           </view>
         </view>
       </view>
@@ -339,29 +378,37 @@ function goBack() {
       <view class="import-row">
         <view class="import-btn" @tap="importJson">
           <wd-icon name="folder-open" size="18px" color="var(--zy-accent)" />
-          <text class="import-text">从文件导入</text>
+          <text class="import-text">
+            从文件导入
+          </text>
         </view>
         <view class="import-btn" @tap="showImportSheet = true">
           <wd-icon name="edit" size="18px" color="var(--zy-accent)" />
-          <text class="import-text">粘贴导入</text>
+          <text class="import-text">
+            粘贴导入
+          </text>
         </view>
       </view>
-      <text class="import-hint">支持 zplayer 规则 JSON 与 so-novel 规则 JSON（自动转换）</text>
+      <text class="import-hint">
+        支持 zplayer 规则 JSON 与 so-novel 规则 JSON（自动转换）
+      </text>
     </view>
 
     <!-- 粘贴导入 ActionSheet -->
     <wd-action-sheet v-model="showImportSheet" title="粘贴 JSON 导入" :close-on-click-action="true">
       <view class="paste-sheet">
         <textarea
-          class="paste-area"
           v-model="importText"
+          class="paste-area"
           placeholder="粘贴书源 JSON 内容..."
           placeholder-class="field-placeholder"
           :maxlength="-1"
           auto-height
         />
         <view class="paste-confirm" @tap="confirmPasteImport">
-          <text class="paste-confirm-text">确认导入</text>
+          <text class="paste-confirm-text">
+            确认导入
+          </text>
         </view>
       </view>
       <wd-gap :height="50" />
@@ -371,11 +418,17 @@ function goBack() {
     <wd-action-sheet v-model="healthSheetVisible" :title="healthSheetTitle">
       <view v-if="healthSheetContent" class="health-detail">
         <view v-if="healthSheetContent.status === 'healthy'" class="health-row health-ok">
-          <text class="health-status">健康</text>
-          <text class="health-metric">{{ summarizeNovelHealth(healthSheetContent) }}</text>
+          <text class="health-status">
+            健康
+          </text>
+          <text class="health-metric">
+            {{ summarizeNovelHealth(healthSheetContent) }}
+          </text>
         </view>
         <view v-else-if="healthSheetContent.status === 'degraded'" class="health-row health-warn">
-          <text class="health-status">部分能力异常</text>
+          <text class="health-status">
+            部分能力异常
+          </text>
           <view v-if="healthSheetContent.capabilities" class="health-caps">
             <text class="cap-item" :class="healthSheetContent.capabilities.connect === 'fail' ? 'cap-fail' : 'cap-ok'">
               连通 {{ healthSheetContent.capabilities.connect === 'fail' ? '✗' : '✓' }}
@@ -384,11 +437,17 @@ function goBack() {
               搜索 {{ healthSheetContent.capabilities.search === 'fail' ? '✗' : '✓' }}
             </text>
           </view>
-          <text v-if="healthSheetContent.error" class="health-error">{{ healthSheetContent.error }}</text>
+          <text v-if="healthSheetContent.error" class="health-error">
+            {{ healthSheetContent.error }}
+          </text>
         </view>
         <view v-else-if="healthSheetContent.status === 'unhealthy'" class="health-row health-bad">
-          <text class="health-status">检测失败</text>
-          <text class="health-error">{{ healthSheetContent.error }}</text>
+          <text class="health-status">
+            检测失败
+          </text>
+          <text class="health-error">
+            {{ healthSheetContent.error }}
+          </text>
         </view>
         <view class="health-time">
           检测于 {{ novelFormatRelativeTime(healthSheetContent.checkedAt) }}

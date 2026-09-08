@@ -16,14 +16,22 @@ const emit = defineEmits<{
   <view class="chart-card" @tap="emit('select', bangId, name)">
     <view class="chart-cover" :style="songs[0]?.cover ? { backgroundImage: `url(${songs[0].cover})` } : {}" />
     <view class="chart-body">
-      <text class="chart-name">{{ name }}</text>
+      <text class="chart-name">
+        {{ name }}
+      </text>
       <view class="chart-songs">
         <view v-for="(s, i) in songs.slice(0, 3)" :key="s.id" class="chart-song-row">
-          <text class="chart-song-rank">{{ i + 1 }}</text>
-          <text class="chart-song-title">{{ s.title }}</text>
+          <text class="chart-song-rank">
+            {{ i + 1 }}
+          </text>
+          <text class="chart-song-title">
+            {{ s.title }}
+          </text>
         </view>
         <view v-if="!songs.length" class="chart-empty">
-          <text class="chart-empty-text">暂无数据</text>
+          <text class="chart-empty-text">
+            暂无数据
+          </text>
         </view>
       </view>
     </view>

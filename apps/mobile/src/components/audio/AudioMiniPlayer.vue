@@ -1,31 +1,3 @@
-<template>
-  <view
-    v-if="visible"
-    class="audio-mini"
-    :class="{ tucked: tucked && !isDragging }"
-    :style="miniStyle"
-  >
-    <view
-      class="mini-ball"
-      @touchstart="onDragStart"
-      @touchmove.stop.prevent="onDragMove"
-      @touchend="onDragEnd"
-      @touchcancel="onDragEnd"
-      @tap="onTap"
-    >
-      <view class="mini-cover" :style="coverStyle" :class="{ spinning: isPlaying }" />
-      <view v-if="isPlaying" class="mini-eq">
-        <view class="eq-bar" />
-        <view class="eq-bar" />
-        <view class="eq-bar" />
-      </view>
-    </view>
-    <view v-if="!tucked && !isDragging" class="mini-close" @tap.stop="onClose">
-      <wd-icon name="close" size="12px" color="var(--zy-text-secondary)" />
-    </view>
-  </view>
-</template>
-
 <script setup lang="ts">
 /**
  * 音频节目库迷你浮球 —— 对齐音乐 MiniPlayer.vue 的交互（拖动/贴边/半藏/tap 展开），
@@ -232,6 +204,34 @@ const coverStyle = computed(() => {
   return cover ? { backgroundImage: `url(${cover})` } : {}
 })
 </script>
+
+<template>
+  <view
+    v-if="visible"
+    class="audio-mini"
+    :class="{ tucked: tucked && !isDragging }"
+    :style="miniStyle"
+  >
+    <view
+      class="mini-ball"
+      @touchstart="onDragStart"
+      @touchmove.stop.prevent="onDragMove"
+      @touchend="onDragEnd"
+      @touchcancel="onDragEnd"
+      @tap="onTap"
+    >
+      <view class="mini-cover" :style="coverStyle" :class="{ spinning: isPlaying }" />
+      <view v-if="isPlaying" class="mini-eq">
+        <view class="eq-bar" />
+        <view class="eq-bar" />
+        <view class="eq-bar" />
+      </view>
+    </view>
+    <view v-if="!tucked && !isDragging" class="mini-close" @tap.stop="onClose">
+      <wd-icon name="close" size="12px" color="var(--zy-text-secondary)" />
+    </view>
+  </view>
+</template>
 
 <style lang="scss" scoped>
 .audio-mini {

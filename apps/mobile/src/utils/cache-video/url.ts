@@ -65,7 +65,7 @@ function resolveByString(rel: string, base: string): string {
     path = normalizePath(dir + rel)
   }
 
-  return scheme + '//' + authority + path + suffix
+  return `${scheme  }//${  authority  }${path  }${suffix}`
 }
 
 /**

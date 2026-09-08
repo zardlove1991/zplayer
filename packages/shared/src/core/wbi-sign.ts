@@ -40,6 +40,16 @@ let cachedSubKey = ''
 let keyTimestamp = 0
 const KEY_TTL_MS = 3600 * 1000 // 1 hour
 
+// in-flight 去重(2026-09 审计 5.3):冷启动并发调用只发一次 /nav
+let wbiKeysInflight: Promise<{ imgKey: string; subKey: string }> | null = null
+
+/** 清空 WBI key 缓存（签名被风控拒绝时重取用）。 */
+export function invalidateWbiKeys(): void {
+  cachedImgKey = ''
+  cachedSubKey = ''
+  keyTimestamp = 0
+}
+
 function getMixinKey(imgKey: string, subKey: string): string {
   const raw = imgKey + subKey
   return MIXIN_KEY_ENC_TAB.slice(0, 32).map(i => raw[i]).join('')
@@ -75,24 +85,35 @@ export async function getWbiKeys(): Promise<{ imgKey: string; subKey: string }> 
   if (cachedImgKey && cachedSubKey && (Date.now() - keyTimestamp < KEY_TTL_MS)) {
     return { imgKey: cachedImgKey, subKey: cachedSubKey }
   }
+  if (wbiKeysInflight) return wbiKeysInflight
 
-  const { data } = await http<any>({
-    url: 'https://api.bilibili.com/x/web-interface/nav',
-    headers: BILI_NAV_HEADERS,
-  })
+  wbiKeysInflight = (async () => {
+    const { data } = await http<any>({
+      url: 'https://api.bilibili.com/x/web-interface/nav',
+      headers: BILI_NAV_HEADERS,
+    })
 
-  const wbiImg = data?.data?.wbi_img
-  if (!wbiImg) throw new Error('WBI Key Fetch Failed')
+    const wbiImg = data?.data?.wbi_img
+    if (!wbiImg) throw new Error('WBI Key Fetch Failed')
 
-  const imgUrl: string = wbiImg.img_url
-  const subUrl: string = wbiImg.sub_url
+    const imgUrl: string = wbiImg.img_url
+    const subUrl: string = wbiImg.sub_url
 
-  cachedImgKey = imgUrl.substring(imgUrl.lastIndexOf('/') + 1, imgUrl.lastIndexOf('.'))
-  cachedSubKey = subUrl.substring(subUrl.lastIndexOf('/') + 1, subUrl.lastIndexOf('.'))
-  keyTimestamp = Date.now()
+    cachedImgKey = imgUrl.substring(imgUrl.lastIndexOf('/') + 1, imgUrl.lastIndexOf('.'))
+    cachedSubKey = subUrl.substring(subUrl.lastIndexOf('/') + 1, subUrl.lastIndexOf('.'))
+    keyTimestamp = Date.now()
 
-  return { imgKey: cachedImgKey, subKey: cachedSubKey }
+    return { imgKey: cachedImgKey, subKey: cachedSubKey }
+  })()
+  try {
+    return await wbiKeysInflight
+  } finally {
+    wbiKeysInflight = null
+  }
 }
+
+// B 站风控拒绝码:w_rid 校验不过或触发风控,说明缓存 key 已失效
+const WBI_RISK_CODES = new Set([-403, -412])
 
 /**
  * 便捷 GET：自动应用 WBI 签名 + 通用 headers
@@ -101,14 +122,22 @@ export async function signedGet<T = any>(
   baseUrl: string,
   params: Record<string, string | number>,
 ): Promise<{ data: T; statusCode: number }> {
-  const { imgKey, subKey } = await getWbiKeys()
-  const signed = wbiSign(params, imgKey, subKey)
-  // URL 编码必须与 wbiSign 内 safeEncode 一致，否则 w_rid 校验不通过
-  const qs = Object.entries(signed)
-    .map(([k, v]) => `${safeEncode(k)}=${safeEncode(v)}`)
-    .join('&')
-  return http<T>({
-    url: `${baseUrl}?${qs}`,
-    headers: BILI_HEADERS,
-  })
+  const attempt = async (): Promise<{ data: T; statusCode: number }> => {
+    const { imgKey, subKey } = await getWbiKeys()
+    const signed = wbiSign(params, imgKey, subKey)
+    // URL 编码必须与 wbiSign 内 safeEncode 一致，否则 w_rid 校验不通过
+    const qs = Object.entries(signed)
+      .map(([k, v]) => `${safeEncode(k)}=${safeEncode(v)}`)
+      .join('&')
+    return http<T>({
+      url: `${baseUrl}?${qs}`,
+      headers: BILI_HEADERS,
+    })
+  }
+  const first = await attempt()
+  const code = (first.data as any)?.code
+  if (!WBI_RISK_CODES.has(code)) return first
+  // 风控拒绝(2026-09 审计 5.3):缓存 key 已失效,清掉重取后重签一次
+  invalidateWbiKeys()
+  return attempt()
 }

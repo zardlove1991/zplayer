@@ -403,7 +403,12 @@ export function installTvFocus(app: App, router: Router) {
 
   // 路由切换后自动聚焦新页面第一个元素
   router.afterEach(() => {
-    currentFocused = null
+    // 先移除旧元素的焦点环再置空指针 —— 只置空会残留 .tv-focused,持久壳(Sidebar)
+    // 上出现双焦点环(2026-09 审计 4.3)
+    if (currentFocused) {
+      currentFocused.classList.remove(FOCUS_CLASS)
+      currentFocused = null
+    }
     focusFirst()
   })
 }

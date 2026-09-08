@@ -58,6 +58,7 @@ declare global {
   const downloadSong: typeof import('./utils/music-download')['downloadSong']
   const eagerComputed: typeof import('@vueuse/core')['eagerComputed']
   const effectScope: typeof import('vue')['effectScope']
+  const ensureAppJsonFilePicker: typeof import('./utils/app-file-picker')['ensureAppJsonFilePicker']
   const ensureWebDAVDir: typeof import('./utils/webdav')['ensureWebDAVDir']
   const extendRef: typeof import('@vueuse/core')['extendRef']
   const fetchNovelChapterText: typeof import('./utils/novel-cache')['fetchNovelChapterText']
@@ -75,12 +76,14 @@ declare global {
   const getShellWidth: typeof import('./utils/tablet')['getShellWidth']
   const getWebDAVText: typeof import('./utils/webdav')['getWebDAVText']
   const h: typeof import('vue')['h']
+  const handoffPlayUrls: typeof import('./utils/player-handoff')['handoffPlayUrls']
   const http: typeof import('./api/http')['http']
   const ignorableWatch: typeof import('@vueuse/core')['ignorableWatch']
   const importConfigFromQR: typeof import('./utils/config-import')['importConfigFromQR']
   const inject: typeof import('vue')['inject']
   const injectLocal: typeof import('@vueuse/core')['injectLocal']
   const isDefined: typeof import('@vueuse/core')['isDefined']
+  const isH5Dev: typeof import('./api/http')['isH5Dev']
   const isLocalFileIntact: typeof import('./utils/music-download')['isLocalFileIntact']
   const isNovelChapterCached: typeof import('./utils/novel-cache')['isNovelChapterCached']
   const isProxy: typeof import('vue')['isProxy']
@@ -99,6 +102,7 @@ declare global {
   const nextTick: typeof import('vue')['nextTick']
   const onActivated: typeof import('vue')['onActivated']
   const onAddToFavorites: typeof import('@dcloudio/uni-app')['onAddToFavorites']
+  const onAppJsonFilePicked: typeof import('./utils/app-file-picker')['onAppJsonFilePicked']
   const onBackPress: typeof import('@dcloudio/uni-app')['onBackPress']
   const onBeforeMount: typeof import('vue')['onBeforeMount']
   const onBeforeUnmount: typeof import('vue')['onBeforeUnmount']
@@ -180,11 +184,13 @@ declare global {
   const shallowReactive: typeof import('vue')['shallowReactive']
   const shallowReadonly: typeof import('vue')['shallowReadonly']
   const shallowRef: typeof import('vue')['shallowRef']
+  const startAppJsonFilePick: typeof import('./utils/app-file-picker')['startAppJsonFilePick']
   const stopAudioPlayback: typeof import('./composables/useAudioPlayer')['stopAudioPlayback']
   const storeToRefs: typeof import('pinia')['storeToRefs']
   const streamRequest: typeof import('./api/http')['streamRequest']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
+  const takeHandoffPlayUrls: typeof import('./utils/player-handoff')['takeHandoffPlayUrls']
   const templateRef: typeof import('@vueuse/core')['templateRef']
   const testWebDAV: typeof import('./utils/webdav')['testWebDAV']
   const throttledRef: typeof import('@vueuse/core')['throttledRef']
@@ -471,6 +477,7 @@ declare module 'vue' {
     readonly downloadSong: UnwrapRef<typeof import('./utils/music-download')['downloadSong']>
     readonly eagerComputed: UnwrapRef<typeof import('@vueuse/core')['eagerComputed']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
+    readonly ensureAppJsonFilePicker: UnwrapRef<typeof import('./utils/app-file-picker')['ensureAppJsonFilePicker']>
     readonly ensureWebDAVDir: UnwrapRef<typeof import('./utils/webdav')['ensureWebDAVDir']>
     readonly extendRef: UnwrapRef<typeof import('@vueuse/core')['extendRef']>
     readonly fetchNovelChapterText: UnwrapRef<typeof import('./utils/novel-cache')['fetchNovelChapterText']>
@@ -488,12 +495,14 @@ declare module 'vue' {
     readonly getShellWidth: UnwrapRef<typeof import('./utils/tablet')['getShellWidth']>
     readonly getWebDAVText: UnwrapRef<typeof import('./utils/webdav')['getWebDAVText']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
+    readonly handoffPlayUrls: UnwrapRef<typeof import('./utils/player-handoff')['handoffPlayUrls']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
     readonly ignorableWatch: UnwrapRef<typeof import('@vueuse/core')['ignorableWatch']>
     readonly importConfigFromQR: UnwrapRef<typeof import('./utils/config-import')['importConfigFromQR']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
     readonly injectLocal: UnwrapRef<typeof import('@vueuse/core')['injectLocal']>
     readonly isDefined: UnwrapRef<typeof import('@vueuse/core')['isDefined']>
+    readonly isH5Dev: UnwrapRef<typeof import('./api/http')['isH5Dev']>
     readonly isLocalFileIntact: UnwrapRef<typeof import('./utils/music-download')['isLocalFileIntact']>
     readonly isNovelChapterCached: UnwrapRef<typeof import('./utils/novel-cache')['isNovelChapterCached']>
     readonly isProxy: UnwrapRef<typeof import('vue')['isProxy']>
@@ -512,6 +521,7 @@ declare module 'vue' {
     readonly nextTick: UnwrapRef<typeof import('vue')['nextTick']>
     readonly onActivated: UnwrapRef<typeof import('vue')['onActivated']>
     readonly onAddToFavorites: UnwrapRef<typeof import('@dcloudio/uni-app')['onAddToFavorites']>
+    readonly onAppJsonFilePicked: UnwrapRef<typeof import('./utils/app-file-picker')['onAppJsonFilePicked']>
     readonly onBackPress: UnwrapRef<typeof import('@dcloudio/uni-app')['onBackPress']>
     readonly onBeforeMount: UnwrapRef<typeof import('vue')['onBeforeMount']>
     readonly onBeforeUnmount: UnwrapRef<typeof import('vue')['onBeforeUnmount']>
@@ -593,11 +603,13 @@ declare module 'vue' {
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
+    readonly startAppJsonFilePick: UnwrapRef<typeof import('./utils/app-file-picker')['startAppJsonFilePick']>
     readonly stopAudioPlayback: UnwrapRef<typeof import('./composables/useAudioPlayer')['stopAudioPlayback']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly streamRequest: UnwrapRef<typeof import('./api/http')['streamRequest']>
     readonly syncRef: UnwrapRef<typeof import('@vueuse/core')['syncRef']>
     readonly syncRefs: UnwrapRef<typeof import('@vueuse/core')['syncRefs']>
+    readonly takeHandoffPlayUrls: UnwrapRef<typeof import('./utils/player-handoff')['takeHandoffPlayUrls']>
     readonly templateRef: UnwrapRef<typeof import('@vueuse/core')['templateRef']>
     readonly testWebDAV: UnwrapRef<typeof import('./utils/webdav')['testWebDAV']>
     readonly throttledRef: UnwrapRef<typeof import('@vueuse/core')['throttledRef']>

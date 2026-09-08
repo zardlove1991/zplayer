@@ -1,14 +1,14 @@
 <script setup lang="ts">
+import type { MusicArtist, MusicMvItem, MusicPlaylist } from '@zplayer/shared/music'
 import type { TabData } from '@/composables/useMusicBrowse'
-import SongItem from '@/components/music/SongItem.vue'
-import PlaylistCard from '@/components/music/PlaylistCard.vue'
-import ChartCard from '@/components/music/ChartCard.vue'
-import ArtistCard from '@/components/music/ArtistCard.vue'
-import MvCard from '@/components/music/MvCard.vue'
-import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
-import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import { getMvList, resolveMusicSource } from '@zplayer/shared/music'
-import type { MusicPlaylist, MusicArtist, MusicMvItem } from '@zplayer/shared/music'
+import ArtistCard from '@/components/music/ArtistCard.vue'
+import ChartCard from '@/components/music/ChartCard.vue'
+import MvCard from '@/components/music/MvCard.vue'
+import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
+import PlaylistCard from '@/components/music/PlaylistCard.vue'
+import SongItem from '@/components/music/SongItem.vue'
+import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 
 definePage({
   layout: 'default',
@@ -243,7 +243,9 @@ onMounted(() => { loadTab('recommend') })
           :class="{ active: activeTab === t.key }"
           @tap="onTabTap(t.key, idx)"
         >
-          <text class="tab-text">{{ t.label }}</text>
+          <text class="tab-text">
+            {{ t.label }}
+          </text>
           <view class="tab-indicator" />
         </view>
       </view>
@@ -282,10 +284,14 @@ onMounted(() => { loadTab('recommend') })
                 <SongRowSkeleton v-for="i in 6" :key="i" />
               </view>
             </template>
-            <view v-else-if="tabError.recommend" class="state-text state-retry" @tap="loadTab('recommend')">加载失败，点击重试</view>
+            <view v-else-if="tabError.recommend" class="state-text state-retry" @tap="loadTab('recommend')">
+              加载失败，点击重试
+            </view>
             <template v-else-if="tabData.recommend">
               <view v-if="tabData.recommend.playlists?.length" class="section">
-                <text class="section-title">热门歌单</text>
+                <text class="section-title">
+                  热门歌单
+                </text>
                 <scroll-view scroll-x class="h-scroll" :show-scrollbar="false">
                   <view class="h-list">
                     <PlaylistCard
@@ -298,7 +304,9 @@ onMounted(() => { loadTab('recommend') })
                 </scroll-view>
               </view>
               <view v-if="tabData.recommend.songs?.length" class="section">
-                <text class="section-title">新歌速递</text>
+                <text class="section-title">
+                  新歌速递
+                </text>
                 <view class="v-list">
                   <SongItem
                     v-for="song in tabData.recommend.songs"
@@ -326,7 +334,9 @@ onMounted(() => { loadTab('recommend') })
                 </view>
               </view>
             </view>
-            <view v-else-if="tabError.charts" class="state-text state-retry" @tap="loadTab('charts')">加载失败，点击重试</view>
+            <view v-else-if="tabError.charts" class="state-text state-retry" @tap="loadTab('charts')">
+              加载失败，点击重试
+            </view>
             <view v-else-if="tabData.charts?.charts?.length" class="chart-grid">
               <ChartCard
                 v-for="c in tabData.charts.charts"
@@ -337,7 +347,9 @@ onMounted(() => { loadTab('recommend') })
                 @select="onChartTap"
               />
             </view>
-            <view v-else class="state-text">暂无榜单数据</view>
+            <view v-else class="state-text">
+              暂无榜单数据
+            </view>
           </view>
 
           <!-- 歌手 tab：二级分类 + 4 列网格 + 滚动加载 -->
@@ -352,7 +364,9 @@ onMounted(() => { loadTab('recommend') })
                   :class="{ active: activeArtistCategory === cat.key }"
                   @tap="onArtistCategoryTap(cat.key)"
                 >
-                  <text class="cat-tab-text">{{ cat.label }}</text>
+                  <text class="cat-tab-text">
+                    {{ cat.label }}
+                  </text>
                 </view>
               </view>
             </scroll-view>
@@ -364,8 +378,12 @@ onMounted(() => { loadTab('recommend') })
                 <view class="zy-skel skel-artist-name" />
               </view>
             </view>
-            <view v-else-if="tabError.artists" class="state-text state-retry" @tap="onArtistCategoryTap(activeArtistCategory)">加载失败，点击重试</view>
-            <view v-else-if="!currentArtistState.artists.length" class="state-text">暂无歌手数据</view>
+            <view v-else-if="tabError.artists" class="state-text state-retry" @tap="onArtistCategoryTap(activeArtistCategory)">
+              加载失败，点击重试
+            </view>
+            <view v-else-if="!currentArtistState.artists.length" class="state-text">
+              暂无歌手数据
+            </view>
             <template v-else>
               <view class="artist-grid">
                 <ArtistCard
@@ -375,22 +393,34 @@ onMounted(() => { loadTab('recommend') })
                   @select="onArtistTap"
                 />
               </view>
-              <view v-if="artistLoadingMore" class="state-text state-inline">加载中…</view>
-              <view v-else-if="!currentArtistState.hasMore" class="state-end">- 没有更多了 -</view>
+              <view v-if="artistLoadingMore" class="state-text state-inline">
+                加载中…
+              </view>
+              <view v-else-if="!currentArtistState.hasMore" class="state-end">
+                - 没有更多了 -
+              </view>
             </template>
           </view>
 
           <!-- MV tab：2 列宽卡片网格 + 滚动到底续拉 -->
           <view v-else-if="t.key === 'mvs'" class="tab-content">
             <MvGridSkeleton v-if="mvsLoading && !mvs.length" />
-            <view v-else-if="!mvs.length" class="state-text">暂无 MV 数据</view>
+            <view v-else-if="!mvs.length" class="state-text">
+              暂无 MV 数据
+            </view>
             <template v-else>
               <view class="mv-grid">
                 <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="onMvPlay" />
               </view>
-              <view v-if="mvsLoadingMore" class="state-text state-inline">加载中…</view>
-              <view v-else-if="!mvsHasMore" class="state-end">- 没有更多了 -</view>
-              <view v-else class="state-text state-retry" @tap="loadMoreMvs">加载更多</view>
+              <view v-if="mvsLoadingMore" class="state-text state-inline">
+                加载中…
+              </view>
+              <view v-else-if="!mvsHasMore" class="state-end">
+                - 没有更多了 -
+              </view>
+              <view v-else class="state-text state-retry" @tap="loadMoreMvs">
+                加载更多
+              </view>
             </template>
           </view>
         </scroll-view>

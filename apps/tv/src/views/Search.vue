@@ -302,10 +302,9 @@ watch(hotType, () => loadHot(), { immediate: true })
         </div>
 
         <div v-if="searched && !loading && !hasResults" class="no-result">
-          <NEmpty description="">
-            <template #description>
-              <span class="no-result-text">未找到「{{ keyword }}」相关影片</span>
-            </template>
+          <!-- NEmpty 无 #description slot,描述走默认 slot -->
+          <NEmpty>
+            <span class="no-result-text">未找到「{{ keyword }}」相关影片</span>
           </NEmpty>
         </div>
         <div v-if="!searched && history.length === 0" class="hero-hint">输入关键词开始搜索</div>

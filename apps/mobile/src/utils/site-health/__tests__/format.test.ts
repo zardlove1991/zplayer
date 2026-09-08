@@ -1,12 +1,12 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import type { SiteHealth } from '@/stores/site-health'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  isStale,
   dotClassFor,
   formatRelativeTime,
-  summarizeTestResult,
+  isStale,
   pruneOrphans,
+  summarizeTestResult,
 } from '../format'
-import type { SiteHealth } from '@/stores/site-health'
 
 const HOUR = 60 * 60 * 1000
 const MIN = 60 * 1000

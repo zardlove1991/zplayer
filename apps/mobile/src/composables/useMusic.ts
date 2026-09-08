@@ -1,11 +1,11 @@
-import { ref } from 'vue'
-import { getAllMusicPlatforms, getMusicAdapter, crossSourceSearchPage, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
-import { PLAY_MODE_LABEL, useMusicStore } from '@zplayer/shared/music'
-import { useMusicHistoryStore } from '@zplayer/shared/music'
-import { scheduleDataSync } from '@/utils/webdav'
-import { getLocalPlayUrl } from '@/utils/music-download'
+import { buildSearchKeyword, crossSourceSearchPage, fetchLyricsWithFallback, getAllMusicPlatforms, getMusicAdapter, matchSong, PLAY_MODE_LABEL, useMusicHistoryStore , useMusicStore  } from '@zplayer/shared/music'
+
+
+import { ref } from 'vue'
 import { useMusicDownloadStore } from '@/stores/music-download'
+import { getLocalPlayUrl } from '@/utils/music-download'
+import { scheduleDataSync } from '@/utils/webdav'
 import { stopAudioPlayback } from './useAudioPlayer'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
@@ -380,7 +380,7 @@ export function useMusic() {
     const rate = MUSIC_RATES[(idx + 1) % MUSIC_RATES.length]
     audio.playbackRate = rate
     currentRate.value = rate
-    uni.showToast({ title: rate + 'x', icon: 'none' })
+    uni.showToast({ title: `${rate  }x`, icon: 'none' })
  }
 
  /** 直接设置倍速（不弹 toast，由调用方决定反馈方式） */

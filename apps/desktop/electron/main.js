@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu, Tray, nativeImage, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, Menu, Tray, nativeImage, screen } from 'electron'
 import { globalShortcut } from 'electron'
 import { shell } from 'electron'
 import fs from 'fs'
@@ -83,6 +83,26 @@ function createWindow() {
   mainWindow.on('unmaximize', () => {
     mainWindow?.webContents.send('window-maximized-change', false)
   })
+}
+
+// dialog 的 parent 窗口兜底(2026-09 审计 3.9):应用可托盘常驻而主窗已关闭,
+// 此时 mainWindow 为 null,直接传给 show*Dialog 会抛 TypeError。
+// 优先聚焦窗,其次存活的主窗,都没有则用无 parent 的非模态形式。
+function dialogParent() {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused) return focused
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow
+  return null
+}
+
+async function showSaveDialogSafe(options) {
+  const parent = dialogParent()
+  return parent ? dialog.showSaveDialog(parent, options) : dialog.showSaveDialog(options)
+}
+
+async function showOpenDialogSafe(options) {
+  const parent = dialogParent()
+  return parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)
 }
 
 // 确保主窗口存在且页面加载完成（桌面宠物复用主窗口搜索 / 路由时使用）
@@ -394,6 +414,11 @@ async function applyTmdbSessionProxy() {
 // mobile 端 vite proxy 是同样的"渲染层委托 Node 端"模式，这里架构对齐。
 ipcMain.handle('zplayer:fetch', async (_event, opts) => {
   const { url, method = 'GET', headers = {}, body, timeout = 12000, responseType } = opts || {}
+  // scheme 白名单(2026-09 审计 3.10):主进程 fetch 不限 CORS 且可带任意 header,
+  // 不能让渲染层拿任意协议字符串发起请求
+  if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+    throw new Error('zplayer:fetch 仅支持 http/https URL')
+  }
   // 补默认 UA + 按源注入 Referer（B站/夸克等验 Referer 的源，在线播放走 webRequest，
   // 缓存下载/主进程 fetch 绕过 webRequest，必须在此对齐）
   const reqHeaders = buildResourceHeaders(url, headers)
@@ -519,6 +544,14 @@ ipcMain.on('zplayer:fetch-stream:start', (event, payload) => {
   const { requestId, options } = payload || {}
   if (!requestId) return
   const { url, method = 'POST', headers = {}, body, timeout = 120000 } = options || {}
+  // scheme 白名单(2026-09 审计 3.10):主进程 fetch 不限 CORS,不能放任意协议
+  if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+    event.sender.send('zplayer:fetch-stream:error', {
+      requestId,
+      error: { message: 'zplayer:fetch-stream 仅支持 http/https URL' },
+    })
+    return
+  }
   const controller = new AbortController()
   streamFetchRequests.set(requestId, controller)
   const sender = event.sender
@@ -552,6 +585,9 @@ ipcMain.on('zplayer:fetch-stream:start', (event, payload) => {
       const decoder = new TextDecoder()
       while (true) {
         const { done, value } = await reader.read()
+        // 空闲超时(2026-09 审计 3.3):timeout 原为总时长,推理模型长回答 >2min 必被掐断;
+        // 每收到 chunk 重置 —— timeout 语义变为「无数据进展的最长等待」
+        timer.refresh()
         if (done) break
         if (value && value.byteLength > 0) {
           send('zplayer:fetch-stream:chunk', { requestId, chunk: decoder.decode(value, { stream: true }) })
@@ -615,11 +651,48 @@ function webdavConfigFile() {
   return path.join(app.getPath('userData'), 'webdav-sync-config.json')
 }
 
+// 凭据加密(2026-09 审计 2.4.4):同步密码/GitHub token 落盘前用 OS 级 safeStorage
+// 加密(Windows DPAPI / macOS Keychain / Linux libsecret),同用户其他进程无法直接读明文。
+// 文件格式 { v:1, enc:true, data:<base64> };旧版明文 JSON 读取兼容(返回原对象),
+// 下次 set 时自动迁移为加密格式。safeStorage 不可用(Linux 无 keyring 等)降级明文并 warn。
+function encryptConfigBlob(config) {
+  try {
+    if (safeStorage?.isEncryptionAvailable?.()) {
+      const buf = safeStorage.encryptString(JSON.stringify(config))
+      return JSON.stringify({ v: 1, enc: true, data: buf.toString('base64') })
+    }
+    console.warn('[main] safeStorage unavailable, sync credentials saved in plain text')
+  } catch (err) {
+    console.warn('[main] safeStorage encrypt failed, falling back to plain text:', err?.message)
+  }
+  return JSON.stringify(config, null, 2)
+}
+
+function decryptConfigBlob(raw) {
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (parsed && typeof parsed === 'object' && parsed.enc === true && typeof parsed.data === 'string') {
+    try {
+      const plain = safeStorage.decryptString(Buffer.from(parsed.data, 'base64'))
+      const cfg = JSON.parse(plain)
+      return cfg && typeof cfg === 'object' ? cfg : null
+    } catch (err) {
+      // 解密失败(OS 用户切换/keyring 变更)视为无配置,让用户重新填写而非崩溃
+      console.error('[main] safeStorage decrypt failed:', err?.message)
+      return null
+    }
+  }
+  return parsed && typeof parsed === 'object' ? parsed : null
+}
+
 ipcMain.handle('zplayer:webdav-config:get', async () => {
   try {
     const raw = await fsp.readFile(webdavConfigFile(), 'utf8')
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
+    return decryptConfigBlob(raw)
   }
   catch {
     return null
@@ -634,7 +707,7 @@ ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
       return
     }
     await fsp.mkdir(path.dirname(file), { recursive: true })
-    await fsp.writeFile(file, JSON.stringify(config, null, 2), 'utf8')
+    await fsp.writeFile(file, encryptConfigBlob(config), 'utf8')
   }
   catch (err) {
     console.error('[main] webdav config persist failed:', err)
@@ -643,6 +716,7 @@ ipcMain.handle('zplayer:webdav-config:set', async (_event, config) => {
 
 // ========== IPC：GitHub Gist 同步配置持久化 ==========
 // 与 WebDAV 配置同构：独立文件独立键，启动时恢复不经过 webdavConfig 的整体覆盖路径。
+// token 是全账号 gist 写权限,加密落盘(2.4.4)。
 function githubConfigFile() {
   return path.join(app.getPath('userData'), 'github-sync-config.json')
 }
@@ -650,8 +724,7 @@ function githubConfigFile() {
 ipcMain.handle('zplayer:github-config:get', async () => {
   try {
     const raw = await fsp.readFile(githubConfigFile(), 'utf8')
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
+    return decryptConfigBlob(raw)
   }
   catch {
     return null
@@ -666,7 +739,7 @@ ipcMain.handle('zplayer:github-config:set', async (_event, config) => {
       return
     }
     await fsp.mkdir(path.dirname(file), { recursive: true })
-    await fsp.writeFile(file, JSON.stringify(config, null, 2), 'utf8')
+    await fsp.writeFile(file, encryptConfigBlob(config), 'utf8')
   }
   catch (err) {
     console.error('[main] github config persist failed:', err)
@@ -728,7 +801,7 @@ ipcMain.handle('zplayer-cache:export', async (_e, { scope = 'all' }) => {
   if (!sourceStat) throw new Error('缓存不存在')
   if (!sourceStat.isDirectory()) throw new Error('缓存目录无效')
 
-  const picked = await dialog.showOpenDialog(mainWindow, {
+  const picked = await showOpenDialogSafe({
     title: '选择缓存导出目录',
     defaultPath: app.getPath('downloads'),
     properties: ['openDirectory', 'createDirectory'],
@@ -783,33 +856,77 @@ ipcMain.handle('zplayer-cache:export', async (_e, { scope = 'all' }) => {
 // 进行中的下载 token → AbortController，renderer cancel 时中止。
 const activeDownloads = new Map()
 
-async function downloadWithFetch(url, destAbs, token, timeoutMs) {
+async function downloadWithFetch(url, destAbs, token, timeoutMs, sender) {
   const controller = new AbortController()
   activeDownloads.set(token, controller)
   const tmp = `${destAbs}.part`
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+  // 断点续传(2026-09 审计 3.7):.part 残留(上次取消/中断)则 Range 续传;上游不支持
+  // Range(返回 200 而非 206)时丢弃旧 part 从头下,避免新旧内容拼接成坏文件。
+  // 音乐流 URL 带签名会轮换,签名变化导致内容不一致的风险仅存在于「错误删除后重下」,
+  // 因此**仅在 abort(用户取消)时保留 part**,其他失败仍删(保守拼接安全)。
+  let baseOffset = 0
+  try {
+    const st = await fsp.stat(tmp)
+    if (st.isFile()) baseOffset = st.size
+  } catch { /* 无 part,从头下 */ }
+
+  // 空闲超时(3.7):原实现是整段下载总时长超时,大文件慢网必陷超时循环;改为每收到
+  // 一个 chunk 就重置,timeoutMs 的语义变成「无数据进展的最长等待」
+  let timer = setTimeout(() => controller.abort(), timeoutMs)
+  const resetIdleTimer = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(), timeoutMs)
+  }
+  let lastReported = -1
   try {
     const headers = buildResourceHeaders(url)
+    if (baseOffset > 0) headers.Range = `bytes=${baseOffset}-`
     const resp = await fetch(url, {
       headers,
       signal: controller.signal,
       redirect: 'follow',
     })
+    if (resp.status === 416 && baseOffset > 0) {
+      // part 已是完整文件(上次在 rename 前中断)→ 直接收尾。
+      // rename 失败(目标被杀软/播放器锁住)必须 throw 走失败重试,静默吞掉会按
+      // 成功计数但 destAbs 不存在(2026-09 审查 P2-2)
+      clearTimeout(timer)
+      await fsp.rename(tmp, destAbs)
+      return baseOffset
+    }
     if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`)
+    if (baseOffset > 0 && resp.status !== 206) baseOffset = 0
 
-    let bytes = 0
+    const rangeLen = Number(resp.headers.get('content-length')) || 0
+    const total = rangeLen > 0 ? baseOffset + rangeLen : 0
+
+    let bytes = baseOffset
     const counter = new Transform({
       transform(chunk, _enc, cb) {
         bytes += chunk.length
+        resetIdleTimer()
+        // 进度推送(2026-09 审计 3.1):原实现只计数不发事件,渲染层进度永远 0%。
+        // 每 ≥256KB 推一次,渲染层 music-download.ts 按 token 过滤。
+        if (sender && !sender.isDestroyed() && bytes - lastReported >= 256 * 1024) {
+          lastReported = bytes
+          try { sender.send('zplayer-cache:download-progress', { token, received: bytes, total }) } catch { /* noop */ }
+        }
         cb(null, chunk)
       },
     })
-    await pipeline(Readable.fromWeb(resp.body), counter, fs.createWriteStream(tmp))
+    await pipeline(
+      Readable.fromWeb(resp.body),
+      counter,
+      fs.createWriteStream(tmp, baseOffset > 0 ? { flags: 'a' } : {}),
+    )
+    try { sender?.send('zplayer-cache:download-progress', { token, received: bytes, total: bytes }) } catch { /* noop */ }
     await fsp.rename(tmp, destAbs)
     return bytes
   }
   catch (e) {
-    await fsp.rm(tmp, { force: true }).catch(() => {})
+    // 用户取消(abort)保留 .part 供下次续传;其余失败删除(保守,防上游内容变化拼接坏文件)
+    if (!controller.signal.aborted) await fsp.rm(tmp, { force: true }).catch(() => {})
     throw e
   }
   finally {
@@ -825,7 +942,17 @@ ipcMain.handle('zplayer-cache:ensure-dir', async (_e, { path: p }) => {
 ipcMain.handle('zplayer-cache:write-text', async (_e, { path: p, content }) => {
   const abs = resolveCachePath(p)
   await ensureCacheParent(abs)
-  await fsp.writeFile(abs, String(content ?? ''), 'utf8')
+  // 原子写(2026-09 审计 3.8):直接 writeFile 写一半崩溃会留截断 JSON(_meta.json 损坏
+  // → scan-metas 跳过 → 该剧集目录变孤儿占盘)。tmp + rename 保证可见即完整。
+  const tmp = `${abs}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  try {
+    await fsp.writeFile(tmp, String(content ?? ''), 'utf8')
+    await fsp.rename(tmp, abs)
+  }
+  catch (e) {
+    await fsp.rm(tmp, { force: true }).catch(() => {})
+    throw e
+  }
 })
 
 ipcMain.handle('zplayer-cache:read-text', async (_e, { path: p }) => {
@@ -876,10 +1003,10 @@ ipcMain.handle('zplayer-cache:move', async (_e, { from, to }) => {
 
 ipcMain.handle('zplayer-cache:download', async (_e, opts) => {
   const { url, path: p, timeout = 30000, token = '' } = opts || {}
-  if (!url || typeof url !== 'string') throw new Error('缺少下载 URL')
+  if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('下载 URL 仅支持 http/https')
   const abs = resolveCachePath(p)
   await ensureCacheParent(abs)
-  return downloadWithFetch(url, abs, token || `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`, timeout)
+  return downloadWithFetch(url, abs, token || `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`, timeout, _e.sender)
 })
 
 ipcMain.handle('zplayer-cache:cancel-download', (_e, { token }) => {
@@ -960,7 +1087,7 @@ ipcMain.handle('wallpaper-download', async (event, opts) => {
   const { url, title = 'wallpaper' } = opts || {}
   if (!url || typeof url !== 'string') throw new Error('缺少图片 URL')
 
-  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+  const { canceled, filePath } = await showSaveDialogSafe({
     title: '保存壁纸',
     defaultPath: path.join(app.getPath('pictures'), `${safeFileName(title)}-${Date.now()}${extFromUrl(url)}`),
     filters: [
@@ -1006,7 +1133,7 @@ ipcMain.handle('zplayer-novel:save-txt', async (_event, opts) => {
     if (typeof base64 !== 'string' || !base64) throw new Error('缺少导出数据')
     const buf = Buffer.from(base64, 'base64')
     if (!buf.length) throw new Error('导出数据为空')
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    const { canceled, filePath } = await showSaveDialogSafe({
       title: '导出小说为 TXT(GBK)',
       defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.txt$/i, '')) + '.txt'),
       filters: [{ name: 'TXT 文本', extensions: ['txt'] }],
@@ -1017,7 +1144,7 @@ ipcMain.handle('zplayer-novel:save-txt', async (_event, opts) => {
   }
   if (typeof text !== 'string' || !text) throw new Error('缺少导出文本')
 
-  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+  const { canceled, filePath } = await showSaveDialogSafe({
     title: '导出小说为 TXT',
     defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.txt$/i, '')) + '.txt'),
     filters: [{ name: 'TXT 文本', extensions: ['txt'] }],
@@ -1035,7 +1162,7 @@ ipcMain.handle('zplayer-novel:save-epub', async (_event, opts) => {
   const buf = Buffer.from(base64, 'base64')
   if (!buf.length) throw new Error('导出数据为空')
 
-  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+  const { canceled, filePath } = await showSaveDialogSafe({
     title: '导出小说为 EPUB',
     defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.epub$/i, '')) + '.epub'),
     filters: [{ name: 'EPUB 电子书', extensions: ['epub'] }],
@@ -1055,7 +1182,7 @@ ipcMain.handle('zplayer-novel:save-html', async (_event, opts) => {
   const buf = Buffer.from(base64, 'base64')
   if (!buf.length) throw new Error('导出数据为空')
 
-  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+  const { canceled, filePath } = await showSaveDialogSafe({
     title: '导出小说为 HTML',
     defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.html$/i, '')) + '.html'),
     filters: [{ name: 'HTML 网页', extensions: ['html'] }],
@@ -1495,7 +1622,7 @@ ipcMain.handle('app:quit', () => app.quit())
 // 对单个频道 URL 做 Range: bytes=0-1 请求, 返回延迟 + IPv4/IPv6 标记。
 // 渲染层频道列表点「测速」按钮调用, 并发限流在渲染层做。
 ipcMain.handle('zplayer:channel-speed-test', async (_event, url) => {
-  if (!url || typeof url !== 'string') return { ok: false, error: 'no url' }
+  if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) return { ok: false, error: 'invalid url' }
   const t0 = Date.now()
   try {
     // DNS 解析: 判断 IPv4 还是 IPv6
@@ -1521,8 +1648,12 @@ ipcMain.handle('zplayer:channel-speed-test', async (_event, url) => {
     const latency = Date.now() - t0
 
     if (resp.status === 200 || resp.status === 206 || resp.status === 302) {
+      // 释放连接(2026-09 审计 3.6):部分 IPTV 上游忽略 Range,不 cancel 会持续拉整段
+      // ts 流,批量测速几百频道时占满连接池并浪费带宽
+      await resp.body?.cancel().catch(() => {})
       return { ok: true, latency, ipVersion }
     }
+    await resp.body?.cancel().catch(() => {})
     return { ok: false, latency, ipVersion, error: `HTTP ${resp.status}` }
   } catch (err) {
     return { ok: false, latency: Date.now() - t0, error: err?.message || String(err) }
@@ -1631,14 +1762,11 @@ ipcMain.handle('watch-room:server:status', () => getWatchRoomServerInfo())
 // 选择目录 + 扫描 .js/.py + 启动/停止本地 HTTP 服务。.js 走远程 drpy2 API +
 // 本地 ext，.py 直接把本地文件 API 当 api（参考 zyfun tvbox.ts）。
 ipcMain.handle('tvbox:select-directory', async () => {
-  const win = BrowserWindow.getFocusedWindow() || mainWindow
-  const options = {
+  // 与 dialogParent()/showOpenDialogSafe 统一(聚焦窗 → 存活主窗 → 非模态)
+  const result = await showOpenDialogSafe({
     title: '选择 drpy/TVBox 脚本目录',
     properties: ['openDirectory'],
-  }
-  const result = win
-    ? await dialog.showOpenDialog(win, options)
-    : await dialog.showOpenDialog(options)
+  })
   if (result.canceled || !result.filePaths?.length) return { canceled: true, path: '' }
   return { canceled: false, path: result.filePaths[0] }
 })
@@ -1709,7 +1837,8 @@ function handleDeepLink(deepUrl) {
       win.focus()
       if (action === 'play') {
         const url = params.get('url')
-        if (url) win.webContents.send('deep-link:play', { url, name: params.get('name') || '' })
+        // 只放行 http/https,防 file:/javascript: 等协议被播放器拉起(2026-09 审计 3.2)
+        if (url && /^https?:\/\//i.test(url)) win.webContents.send('deep-link:play', { url, name: params.get('name') || '' })
       } else if (action === 'search') {
         const q = params.get('q')
         if (q) win.webContents.send('deep-link:search', { keyword: q })

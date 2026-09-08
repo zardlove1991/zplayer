@@ -108,7 +108,9 @@ function onDelete() {
   <view class="song-row">
     <!-- 封面：固定在左侧，不参与滑动 -->
     <view class="song-cover" :style="song.cover ? { backgroundImage: `url(${song.cover})` } : {}">
-      <view v-if="song.vip" class="vip-badge">VIP</view>
+      <view v-if="song.vip" class="vip-badge">
+        VIP
+      </view>
     </view>
     <!-- 滑动区：左滑文字信息让出右侧，露出删除按钮 -->
     <view
@@ -121,16 +123,24 @@ function onDelete() {
       <!-- 删除按钮：贴 slide-area 右侧，被文字层遮盖，左滑后露出 -->
       <view class="delete-btn" @tap.stop="onDelete">
         <wd-icon name="delete" size="20px" color="#fff" />
-        <text class="delete-text">删除</text>
+        <text class="delete-text">
+          删除
+        </text>
       </view>
       <view
         class="song-info"
         :style="{ transform: `translateX(${translateX}px)`, transition: smooth ? 'transform 0.25s ease' : 'none' }"
       >
-        <text class="song-title">{{ song.title }}</text>
-        <text class="song-sub">{{ song.artist }}{{ song.album ? ` · ${song.album}` : '' }}</text>
+        <text class="song-title">
+          {{ song.title }}
+        </text>
+        <text class="song-sub">
+          {{ song.artist }}{{ song.album ? ` · ${song.album}` : '' }}
+        </text>
         <view class="song-meta">
-          <text class="source-tag">{{ platformName }}</text>
+          <text class="source-tag">
+            {{ platformName }}
+          </text>
           <text v-if="showTime && song.playedAt" class="time-tag">
             {{ formatDateTime(song.playedAt) }}
           </text>

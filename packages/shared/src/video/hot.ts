@@ -92,7 +92,9 @@ async function douban(opts: HotSearchOptions = {}): Promise<HotSearchItem[]> {
       name: item.title || '',
       remarks: item.card_subtitle || '',
       pic: item.type === 'tv' ? (item.pic?.large || item.pic?.normal || '') : (item.cover?.url || ''),
-      score: Number(item.rating?.value || item.rating?.count || 0) || 0,
+      // 评分只取 rating.value(10 分制);rating.count 是评分人数,当分数用会让
+      // 豆瓣榜按人数而非评分排序(2026-09 审计 2.3.4)
+      score: Number(item.rating?.value || 0) || 0,
     })).sort((a, b) => (b.score || 0) - (a.score || 0))
   } catch {
     return []

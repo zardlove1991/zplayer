@@ -75,6 +75,9 @@ function makeKey(title: string, author: string): string {
 
 // ─── 跨源候选打分 ──────────────────────────────────────────
 
+/** 单源探测结果：hit=命中候选 / miss=源正常应答但无匹配 / error=源查询失败(网络/改版) */
+type SourceProbe = { kind: 'hit', value: NovelSearchResult } | { kind: 'miss' } | { kind: 'error' }
+
 /**
  * 给一个搜索候选打分，用于跨源排序选最优。
  *   - 作者精确匹配权重最高（防同名书误选）
@@ -121,34 +124,40 @@ export async function resolveBookSources(
 
   // 源并发限流 (P0): 避免 6 源无脑并发打爆 API 限流 → 排队/重试/超时
   // 实测 2 并发即可跑满带宽, 且不被限流; 6 并发反而因排队更慢
-  const settledRaw = await parallelWithLimit(adapters, 2, async (adapter) => {
+  // 单源探测三态(2026-09 审计 2.2):hit=命中 / miss=源正常应答但无匹配 /
+  // error=源查询失败(网络/改版) —— 旧实现把 error 和 miss 都折叠成 null,
+  // 导致「全源断网」与「确实无书」无法区分,断网一次就写 7 天权威负缓存。
+  const settledRaw = await parallelWithLimit(adapters, 2, async (adapter): Promise<SourceProbe> => {
     // 候选查询：书名+作者 完整串优先，失败降级仅书名
     const candidates = [`${title} ${author}`.trim(), title].filter(Boolean)
     const search = adapter.search
-    if (!search) return null
+    if (!search) return { kind: 'miss' }
+    let errored = false
     for (const q of candidates) {
       try {
         const results = await search(q)
         const match = pickBestMatch(results, title, author)
-        if (match) return match
+        if (match) return { kind: 'hit', value: match }
       }
       catch {
-        // 单源失败不影响其他源
+        // 单源失败不影响其他源,但必须记账
+        errored = true
       }
     }
-    return null
+    return errored ? { kind: 'error' } : { kind: 'miss' }
   })
-
-  const settled = settledRaw.map(r => ({ status: 'fulfilled' as const, value: r }))
 
   // 收集命中候选，跨源去重
   // 按 (site, bookId) 去重而非 (title, author)：同一本书在同一源的搜索结果应只保留一条，
   // 但不同源对"同一本书"的命名/作者写法可能有差异，必须保留多源候选。
   const dedup = new Map<string, NovelSearchResult>()
-  for (const r of settled) {
-    if (r.status === 'fulfilled' && r.value) {
+  let errorCount = 0
+  for (const r of settledRaw) {
+    if (r.kind === 'hit') {
       const k = `${r.value.site}:${r.value.bookId}`
       if (!dedup.has(k)) dedup.set(k, r.value)
+    } else if (r.kind === 'error') {
+      errorCount++
     }
   }
 
@@ -156,7 +165,13 @@ export async function resolveBookSources(
     (a, b) => scoreSource(b, title, author) - scoreSource(a, title, author),
   )
 
-  cache.set(key, sorted)
+  // 负缓存防污染(AGENTS 2026-08-29 AniSkip 教训:持久化负向结果写错比不缓存还糟):
+  // 「0 命中 + 有源失败」视为假阴性 —— 不落缓存,下次再查,断网不会污染 7 天候选。
+  // 「0 命中 + 全源正常」写权威空缓存(确实无书)。
+  // 「有命中」无论有无源失败都写 —— 命中结果已可用,不因个别源失败丢弃(有意取舍)。
+  if (sorted.length > 0 || errorCount === 0) {
+    cache.set(key, sorted)
+  }
   return sorted
 }
 

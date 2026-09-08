@@ -89,14 +89,25 @@ function corsProxyPlugin(): Plugin {
             })
             res.statusCode = resp.status
             const respContentType = resp.headers.get('content-type') || ''
-            // m3u8 播放列表：整包读取做广告过滤 + 子 URL 重写回 /__proxy/（hls.js 在浏览器里
-            // 直接拉相对 .ts 会撞 CORS，必须重写）。base 用重定向后的 resp.url，不用 targetUrl。
+            // m3u8/m3u 播放列表：先嗅探 #EXT-X- 再决定是否改写。IPTV 频道清单 m3u
+            // （只有 #EXTM3U/#EXTINF，无任何 #EXT-X- 标签）是给解析器消费的源列表，
+            // 不是给 hls.js 播的 HLS 播放列表 —— 无条件改写会把每个频道 URL 包成
+            // /__proxy/ 相对路径 → parseM3uSource 全部丢弃 → 直播模块 0 频道
+            // （mobile 2026-08-30 修过同款 bug，TV 副本此前漏同步，2026-09 审计 P0-4 补齐）。
+            // HLS 播放列表一定含 #EXT-X- 标签（master: #EXT-X-STREAM-INF；media:
+            // #EXT-X-TARGETDURATION/#EXT-X-ENDLIST 等），据此区分。
             if (/mpegurl|m3u8/i.test(respContentType)) {
               const respBody = await resp.arrayBuffer()
               const text = Buffer.from(respBody).toString('utf-8')
-              const baseUrl = resp.url || targetUrl
-              const hostname = new URL(targetUrl).hostname
-              const rewritten = rewriteM3U8Text(text, baseUrl, hostname)
+              const isHlsPlaylist = /#EXT-X-/i.test(text)
+              let rewritten = text
+              if (isHlsPlaylist) {
+                // m3u8 整包读取做广告过滤 + 子 URL 重写回 /__proxy/（hls.js 在浏览器里
+                // 直接拉相对 .ts 会撞 CORS，必须重写）。base 用重定向后的 resp.url，不用 targetUrl。
+                const baseUrl = resp.url || targetUrl
+                const hostname = new URL(targetUrl).hostname
+                rewritten = rewriteM3U8Text(text, baseUrl, hostname)
+              }
               res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
               res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
               res.end(rewritten)

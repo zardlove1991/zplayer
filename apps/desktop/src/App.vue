@@ -215,7 +215,7 @@ onMounted(async () => {
     if (hidden) {
       // 暂停音乐 + 视频播放（窗口已被隐藏 + 静音，这里确保进度不继续）
       window.dispatchEvent(new CustomEvent('zplayer:boss-key-pause'))
-      if (musicStore.isPlaying) musicStore.isPlaying = false
+      if (musicStore.playing) musicStore.playing = false
     } else {
       window.dispatchEvent(new CustomEvent('zplayer:boss-key-resume'))
     }
@@ -227,6 +227,18 @@ onMounted(async () => {
   })
   window.electronAPI?.on('deep-link:open', (payload: { id: string }) => {
     router.push({ path: '/detail', query: { id: payload.id } })
+  })
+  // deep-link:play(2026-09 审计 3.2:主进程有发送方、渲染层无消费者,外部唤起只开窗不播)
+  window.electronAPI?.on('deep-link:play', (payload: { url: string, name?: string }) => {
+    // url 已在主进程限 http/https;直链单集播放(带媒体扩展名的直链可无站点直接播)
+    router.push({
+      path: '/player',
+      query: {
+        urls: encodeURIComponent(JSON.stringify([payload.url])),
+        flag: encodeURIComponent('直链'),
+        ...(payload.name ? { name: encodeURIComponent(payload.name) } : {}),
+      },
+    })
   })
 })
 

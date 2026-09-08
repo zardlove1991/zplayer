@@ -205,16 +205,26 @@ export function detectIptvFormat(text: string): 'm3u' | 'txt' {
  * 例：parseXmltvTime('20260627000000', '+0800')
  *   = Date.UTC(2026, 5, 27, 0, 0, 0) - 8*60*60*1000
  *   = 北京时间 2026-06-27 00:00:00 对应的 UTC ms
+ *
+ * tz 兼容(2026-09 审计 2.1)：'+0800' / '+08:00'(冒号格式曾算出 NaN) / 'UTC'|'GMT' /
+ * 缺省 ''。缺省与无法解析时按 +0800 兜底 —— 国内 IPTV 源主流时区,XMLTV 标准
+ * 允许省略 tz,不兜底会导致整单节目被丢。
  */
-function parseXmltvTime(s: string, tz: string): number {
+export function parseXmltvTime(s: string, tz = ''): number {
   const y = +s.slice(0, 4)
   const mo = +s.slice(4, 6) - 1
   const d = +s.slice(6, 8)
   const h = +s.slice(8, 10)
   const mi = +s.slice(10, 12)
   const se = +s.slice(12, 14)
-  const tzSign = tz[0] === '-' ? -1 : 1
-  const tzOffsetMin = tzSign * (+tz.slice(1, 3) * 60 + +tz.slice(3, 5))
+  let tzOffsetMin = 8 * 60
+  const norm = tz.replace(':', '')
+  if (/^[+-]\d{4}/.test(norm)) {
+    const sign = norm[0] === '-' ? -1 : 1
+    tzOffsetMin = sign * (+norm.slice(1, 3) * 60 + +norm.slice(3, 5))
+  } else if (/^(UTC|GMT)/i.test(tz.trim())) {
+    tzOffsetMin = 0
+  }
   return Date.UTC(y, mo, d, h, mi, se) - tzOffsetMin * 60 * 1000
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { getMusicAdapter } from '@zplayer/shared/music'
 import type { MusicSong } from '@zplayer/shared/music'
+import { getMusicAdapter } from '@zplayer/shared/music'
 import { formatDuration } from '@/utils/format-time'
 
 definePage({
@@ -106,7 +106,9 @@ async function playPart(song: MusicSong) {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="header-title">合集详情</text>
+      <text class="header-title">
+        合集详情
+      </text>
       <view class="header-placeholder" />
     </view>
 
@@ -114,9 +116,15 @@ async function playPart(song: MusicSong) {
     <view v-if="collection" class="meta">
       <view class="meta-cover" :style="collection.cover ? { backgroundImage: `url(${collection.cover})` } : {}" />
       <view class="meta-info">
-        <text class="meta-title">{{ collection.title }}</text>
-        <text class="meta-artist">{{ collection.artist || '未知UP主' }}</text>
-        <text v-if="parts.length" class="meta-count">共 {{ parts.length }} 首</text>
+        <text class="meta-title">
+          {{ collection.title }}
+        </text>
+        <text class="meta-artist">
+          {{ collection.artist || '未知UP主' }}
+        </text>
+        <text v-if="parts.length" class="meta-count">
+          共 {{ parts.length }} 首
+        </text>
       </view>
     </view>
 
@@ -124,23 +132,31 @@ async function playPart(song: MusicSong) {
     <view class="actions">
       <view class="play-all-btn" :class="{ disabled: !parts.length }" @tap="playAll">
         <wd-icon name="play" size="20px" color="#fff" />
-        <text class="play-all-text">播放全部</text>
+        <text class="play-all-text">
+          播放全部
+        </text>
       </view>
     </view>
 
     <!-- Loading -->
     <view v-if="loading" class="state">
-      <text class="state-text">加载分P 中…</text>
+      <text class="state-text">
+        加载分P 中…
+      </text>
     </view>
 
     <!-- Error -->
     <view v-else-if="errorText" class="state">
-      <text class="state-text state-error">{{ errorText }}</text>
+      <text class="state-text state-error">
+        {{ errorText }}
+      </text>
     </view>
 
     <!-- Empty -->
     <view v-else-if="!parts.length" class="state">
-      <text class="state-text">该合集暂无分P</text>
+      <text class="state-text">
+        该合集暂无分P
+      </text>
     </view>
 
     <!-- Part list -->
@@ -152,10 +168,16 @@ async function playPart(song: MusicSong) {
           class="part-item"
           @tap="playPart(part)"
         >
-          <text class="part-index">{{ idx + 1 }}</text>
+          <text class="part-index">
+            {{ idx + 1 }}
+          </text>
           <view class="part-info">
-            <text class="part-title">{{ part.title }}</text>
-            <text class="part-meta">{{ formatDuration(part.duration) }}</text>
+            <text class="part-title">
+              {{ part.title }}
+            </text>
+            <text class="part-meta">
+              {{ formatDuration(part.duration) }}
+            </text>
           </view>
         </view>
       </view>

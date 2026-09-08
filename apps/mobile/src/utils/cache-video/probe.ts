@@ -27,7 +27,7 @@ export async function headContentType(url: string): Promise<string | undefined> 
   })
   // #endif
   // 非 APP 端：无法探测,返回 undefined 让 detectCacheType 走 "unsupported"
-  // eslint-disable-next-line no-unreachable
+   
   return undefined
 }
 

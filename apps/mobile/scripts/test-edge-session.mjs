@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 /**
  * Edge TTS 常驻连接可行性验证（2026-09-06 段间停顿优化前置实验）。
  *
@@ -11,7 +12,6 @@
  *       若全 403，等 5 分钟再单跑一次。
  */
 import WebSocket from 'ws'
-import crypto from 'node:crypto'
 
 const TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4'
 const VERSION = '1-143.0.3650.75'

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { NovelExportRecord } from '@zplayer/shared/novel'
 /**
  * 小说导出记录
  *
@@ -6,8 +7,7 @@
  *   - 书名 / 来源 / 时间 / 文件名 / 保存路径 / 大小 / 章节成功失败
  *   - 支持复制路径、删除单条、清空全部
  */
-import { useNovelExportStore, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, NOVEL_EXPORT_FORMAT_LABELS, formatNovelExportBytes } from '@zplayer/shared/novel'
-import type { NovelExportRecord } from '@zplayer/shared/novel'
+import { formatNovelExportBytes, NOVEL_EXPORT_FORMAT_LABELS, NOVEL_EXPORT_KIND_LABELS, novelFormatRecordTime, useNovelExportStore } from '@zplayer/shared/novel'
 
 definePage({
   style: {
@@ -40,7 +40,7 @@ function clearAll() {
   if (!exportStore.count) return
   uni.showModal({
     title: '清空导出记录',
-    content: '确定删除全部 ' + exportStore.count + ' 条导出记录吗？（不会删除已导出的文件）',
+    content: `确定删除全部 ${  exportStore.count  } 条导出记录吗？（不会删除已导出的文件）`,
     success: (res) => {
       if (res.confirm) exportStore.clearRecords()
     },
@@ -55,14 +55,18 @@ function goBack() {
 <template>
   <view class="export-page">
     <!-- Header -->
-    <view class="export-header" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="export-header" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="header-row">
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
         </view>
-        <text class="header-title">导出记录</text>
+        <text class="header-title">
+          导出记录
+        </text>
         <view v-if="exportStore.count" class="header-action" @tap="clearAll">
-          <text class="header-action-text">清空</text>
+          <text class="header-action-text">
+            清空
+          </text>
         </view>
         <view v-else class="header-action-placeholder" />
       </view>
@@ -71,41 +75,71 @@ function goBack() {
     <!-- 记录列表 -->
     <view class="section">
       <view class="section-bar">
-        <text class="section-label">共 {{ exportStore.count }} 条导出记录</text>
-        <text class="section-hint">最长保留 100 条</text>
+        <text class="section-label">
+          共 {{ exportStore.count }} 条导出记录
+        </text>
+        <text class="section-hint">
+          最长保留 100 条
+        </text>
       </view>
 
       <view v-if="exportStore.sortedRecords.length" class="record-list">
         <view v-for="record in exportStore.sortedRecords" :key="record.id" class="record-row">
           <view class="record-main">
             <view class="record-title-row">
-              <text class="record-title">{{ record.title }}</text>
-              <text class="record-kind">{{ NOVEL_EXPORT_FORMAT_LABELS[record.format || 'txt'] }}{{ record.encoding === 'gbk' ? '(GBK)' : '' }}</text>
-              <text class="record-kind">{{ NOVEL_EXPORT_KIND_LABELS[record.kind] }}</text>
+              <text class="record-title">
+                {{ record.title }}
+              </text>
+              <text class="record-kind">
+                {{ NOVEL_EXPORT_FORMAT_LABELS[record.format || 'txt'] }}{{ record.encoding === 'gbk' ? '(GBK)' : '' }}
+              </text>
+              <text class="record-kind">
+                {{ NOVEL_EXPORT_KIND_LABELS[record.kind] }}
+              </text>
             </view>
-            <text class="record-meta">{{ record.sourceName }} 路 {{ novelFormatRecordTime(record.createdAt) }}</text>
-            <text class="record-file">{{ record.fileName }}（{{ formatNovelExportBytes(record.bytes) }}）</text>
-            <text v-if="record.savedPath" class="record-path">{{ record.savedPath }}</text>
+            <text class="record-meta">
+              {{ record.sourceName }} 路 {{ novelFormatRecordTime(record.createdAt) }}
+            </text>
+            <text class="record-file">
+              {{ record.fileName }}（{{ formatNovelExportBytes(record.bytes) }}）
+            </text>
+            <text v-if="record.savedPath" class="record-path">
+              {{ record.savedPath }}
+            </text>
             <view class="record-chapters">
-              <text class="record-chapter-ok">成功 {{ record.chapterExported }}/{{ record.chapterTotal }}</text>
-              <text v-if="record.chapterFailed" class="record-chapter-fail">失败 {{ record.chapterFailed }}</text>
+              <text class="record-chapter-ok">
+                成功 {{ record.chapterExported }}/{{ record.chapterTotal }}
+              </text>
+              <text v-if="record.chapterFailed" class="record-chapter-fail">
+                失败 {{ record.chapterFailed }}
+              </text>
             </view>
-            <text v-if="record.note" class="record-note">{{ record.note }}</text>
+            <text v-if="record.note" class="record-note">
+              {{ record.note }}
+            </text>
           </view>
           <view class="record-actions">
             <view v-if="record.savedPath" class="record-action" @tap="copyPath(record)">
-              <text class="record-action-text">复制路径</text>
+              <text class="record-action-text">
+                复制路径
+              </text>
             </view>
             <view class="record-action record-action-del" @tap="removeOne(record)">
-              <text class="record-action-text">删除</text>
+              <text class="record-action-text">
+                删除
+              </text>
             </view>
           </view>
         </view>
       </view>
 
       <view v-else class="empty-area">
-        <text class="empty-text">还没有导出记录</text>
-        <text class="empty-sub">在书籍详情页导出 TXT / EPUB / HTML 后会记录在这里</text>
+        <text class="empty-text">
+          还没有导出记录
+        </text>
+        <text class="empty-sub">
+          在书籍详情页导出 TXT / EPUB / HTML 后会记录在这里
+        </text>
       </view>
     </view>
   </view>

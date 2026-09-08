@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import { useTheme } from '@/composables/useTheme'
 import { useMusicStore } from '@zplayer/shared/music'
 import AudioMiniPlayer from '@/components/audio/AudioMiniPlayer.vue'
+import { useTheme } from '@/composables/useTheme'
 
 const { theme, themeVars } = useTheme()
 const musicStore = useMusicStore()

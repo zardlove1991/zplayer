@@ -6,8 +6,8 @@ const emit = defineEmits<{ play: [mv: MusicMvItem] }>()
 
 function playCountLabel(n?: number): string {
   const count = n || 0
-  if (count >= 100000000) return (count / 100000000).toFixed(1) + '亿'
-  if (count >= 10000) return (count / 10000).toFixed(1) + '万'
+  if (count >= 100000000) return `${(count / 100000000).toFixed(1)  }亿`
+  if (count >= 10000) return `${(count / 10000).toFixed(1)  }万`
   return count ? String(count) : ''
 }
 
@@ -22,12 +22,24 @@ function fmtDuration(s: number): string {
 <template>
   <view class="mv-card" @tap="emit('play', mv)">
     <view class="mv-cover" :style="mv.cover ? { backgroundImage: `url(${mv.cover})` } : {}">
-      <view v-if="!mv.cover" class="mv-cover-empty"><text class="mv-cover-empty-text">MV</text></view>
-      <text v-if="playCountLabel(mv.playCount)" class="mv-playcount">{{ playCountLabel(mv.playCount) }}</text>
-      <text v-if="fmtDuration(mv.duration)" class="mv-duration">{{ fmtDuration(mv.duration) }}</text>
+      <view v-if="!mv.cover" class="mv-cover-empty">
+        <text class="mv-cover-empty-text">
+          MV
+        </text>
+      </view>
+      <text v-if="playCountLabel(mv.playCount)" class="mv-playcount">
+        {{ playCountLabel(mv.playCount) }}
+      </text>
+      <text v-if="fmtDuration(mv.duration)" class="mv-duration">
+        {{ fmtDuration(mv.duration) }}
+      </text>
     </view>
-    <text class="mv-name">{{ mv.name }}</text>
-    <text class="mv-artist">{{ mv.artist }}</text>
+    <text class="mv-name">
+      {{ mv.name }}
+    </text>
+    <text class="mv-artist">
+      {{ mv.artist }}
+    </text>
   </view>
 </template>
 

@@ -125,8 +125,15 @@ async function sleep(ms: number, isCancelled?: () => boolean): Promise<void> {
  * 第二步：轮询 access_token，直到用户在浏览器完成授权。
  * authorization_pending 继续等；slow_down 间隔 +5s（协议要求，否则 GitHub 拉黑）；
  * expired / 被拒 / 超时抛 GitHubOAuthError。成功 resolve token。
+ *
+ * 瞬时容错(2026-09 审计)：轮询窗口内的一次超时/断网/DNS 抖动不该终止整个
+ * Device Flow —— 网络层异常与未知错误体(5xx 空体等)记 warning 继续 pending
+ * (deadline 兜底)，连续 MAX_CONSECUTIVE_POLL_FAILURES 次硬失败才判定服务不可达；
+ * 仅协议级 access_denied / expired_token 立即终止。
  * intervalMs 仅测试注入用（压缩真实等待），生产不传、保持 5s 协议下限。
  */
+const MAX_CONSECUTIVE_POLL_FAILURES = 5
+
 export async function pollDeviceToken(
   clientId: string,
   deviceCode: string,
@@ -134,33 +141,55 @@ export async function pollDeviceToken(
 ): Promise<string> {
   const deadline = Date.now() + opts.expiresSec * 1000
   let interval = opts.intervalMs ?? Math.max(opts.intervalSec * 1000, 5000)
+  let consecutiveFailures = 0
   for (;;) {
     if (opts.isCancelled?.()) throw new GitHubOAuthError('已取消', 'cancelled')
     if (Date.now() > deadline) throw new GitHubOAuthError('授权码已过期，请重新获取', 'expired')
     await sleep(interval, opts.isCancelled)
     if (opts.isCancelled?.()) throw new GitHubOAuthError('已取消', 'cancelled')
 
-    const { statusCode, data } = await oauthRequest<AccessTokenResponse>(
-      'https://github.com/login/oauth/access_token',
-      {
-        client_id: clientId,
-        device_code: deviceCode,
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      },
-    )
+    let statusCode: number
+    let data: AccessTokenResponse
+    try {
+      ({ statusCode, data } = await oauthRequest<AccessTokenResponse>(
+        'https://github.com/login/oauth/access_token',
+        {
+          client_id: clientId,
+          device_code: deviceCode,
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        },
+      ))
+    }
+    catch (e) {
+      consecutiveFailures++
+      console.warn(`[github-oauth] 轮询网络异常(${consecutiveFailures}/${MAX_CONSECUTIVE_POLL_FAILURES})，继续等待授权: ${(e as Error).message}`)
+      if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+        throw new GitHubOAuthError(`授权服务连续 ${consecutiveFailures} 次不可达：${(e as Error).message}`, 'http')
+      }
+      continue
+    }
     if (data.access_token) return data.access_token
     switch (data.error) {
       case 'authorization_pending':
+        consecutiveFailures = 0
         break
       case 'slow_down':
+        consecutiveFailures = 0
         interval += opts.intervalMs ?? 5000
         break
       case 'expired_token':
         throw new GitHubOAuthError('授权码已过期，请重新获取', 'expired')
       case 'access_denied':
         throw new GitHubOAuthError('授权被拒绝', 'denied')
-      default:
-        throw new GitHubOAuthError(oauthErrorMessage(statusCode, data), 'http')
+      default: {
+        // 未知 error 体（5xx 空体、临时网关错误页等）：按瞬时处理，deadline 兜底
+        consecutiveFailures++
+        console.warn(`[github-oauth] 轮询收到未知错误( HTTP ${statusCode} / error=${data.error ?? '∅' })，${consecutiveFailures}/${MAX_CONSECUTIVE_POLL_FAILURES}`)
+        if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+          throw new GitHubOAuthError(oauthErrorMessage(statusCode, data), 'http')
+        }
+        break
+      }
     }
   }
 }

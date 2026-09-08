@@ -16,8 +16,11 @@
  * - 进度只有 active.status，无 receivedBytes / totalBytes
  */
 
-import type { MusicSong, MusicQuality } from '@zplayer/shared/music'
+import type { MusicQuality, MusicSong } from '@zplayer/shared/music'
+import type { MusicCacheMeta } from './cache/types'
 import { getMusicAdapter } from '@zplayer/shared/music'
+import { useMusicDownloadStore } from '@/stores/music-download'
+import { enqueueEpisode } from './cache-video/enqueue'
 import {
   ensureDir,
   getFileSize,
@@ -26,15 +29,12 @@ import {
   toFileUrl,
   writeTextFile,
 } from './cache-video/fs'
-import { enqueueEpisode } from './cache-video/enqueue'
 import {
   musicSongDir,
   musicSongFilePath,
   musicSongMetaPath,
 } from './cache/paths'
 import { CACHE_META_SCHEMA_VERSION } from './cache/types'
-import type { MusicCacheMeta } from './cache/types'
-import { useMusicDownloadStore } from '@/stores/music-download'
 
 /** 从流 URL 猜测文件扩展名 */
 function guessExtension(url: string, source: string): string {

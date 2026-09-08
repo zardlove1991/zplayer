@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import type {MvDetail} from '@zplayer/shared/music';
+import { getMusicAdapter  } from '@zplayer/shared/music'
 import { computed, ref } from 'vue'
-import { getMusicAdapter, type MvDetail } from '@zplayer/shared/music'
 import { useMusic } from '@/composables/useMusic'
 
 definePage({
@@ -120,17 +121,25 @@ onUnload(() => {
       />
       <!-- #endif -->
       <view v-if="loading || !currentUrl" class="mv-loading">
-        <text class="mv-loading-text">{{ loading ? '正在获取 MV…' : '暂无可播放的 MV' }}</text>
+        <text class="mv-loading-text">
+          {{ loading ? '正在获取 MV…' : '暂无可播放的 MV' }}
+        </text>
       </view>
     </view>
 
     <view class="mv-meta">
       <view class="mv-meta-text">
-        <text class="mv-title">{{ title }}</text>
-        <text class="mv-artist">{{ artist }}</text>
+        <text class="mv-title">
+          {{ title }}
+        </text>
+        <text class="mv-artist">
+          {{ artist }}
+        </text>
       </view>
       <view v-if="qualityKeys.length > 1" class="quality-btn" @tap="onQualityTap">
-        <text class="quality-text">{{ qualityLabel }}</text>
+        <text class="quality-text">
+          {{ qualityLabel }}
+        </text>
       </view>
     </view>
   </view>

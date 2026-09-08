@@ -296,16 +296,24 @@ export function useVideoCache() {
     const prevMeta = await readEpisodeMeta(metaPath)
     await writeEpisodeMeta(metaPath, meta)
     let resume = false
+    // 删目录重下时 store 里残留的旧 cachedBytes 必须归零 —— 否则 resumeBaseBytes 取旧值,
+    // UI/totalBytes 显示 = 旧目录字节 + 新下载字节的虚高值(2026-09 审查 P1-2)
+    let wipedBytes = false
     if (prevMeta && prevMeta.segmentUris && prevMeta.segmentUris.length === parsed.segments.length) {
       const same = parsed.segments.every((s, i) => s.uri === prevMeta.segmentUris![i])
       if (same) resume = true
     }
-    if (!resume && prevMeta && prevMeta.status !== 'downloading') {
+    if (!resume && prevMeta) {
+      // 段列表与上次不一致(上游换源/换切片)时,无论上次是否 downloading 中断都要删目录
+      // 全量重下 —— 否则下方 scanDownloadedSegments 按序号 skip 旧段,新旧两版切片拼接成
+      // 坏视频(2026-09 审计 3.5)。resume=true(段列表一致)才走续下;旧版 meta 无 segmentUris
+      // 同样无法保证一致,统一重下。
       console.log(`[cache-dl] ${input.epKey} segmentUri 变化,删除旧目录全量重下`)
       await removeDirRecursively(dir)
       await ensureDir(dir)
       await ensureDir(`${dir}/segments`)
       await writeEpisodeMeta(metaPath, meta)
+      wipedBytes = true
     }
 
     const existing = await scanDownloadedSegments(dir)
@@ -319,7 +327,7 @@ export function useVideoCache() {
       })
 
     if (todo.length > 0) {
-      const resumeBaseBytes = store.lookup(input.siteId, input.videoId, input.epKey)?.cachedBytes ?? 0
+      const resumeBaseBytes = wipedBytes ? 0 : (store.lookup(input.siteId, input.videoId, input.epKey)?.cachedBytes ?? 0)
       await enqueueEpisode({
         episodeKey: input.epKey,
         items: todo.map(seg => ({

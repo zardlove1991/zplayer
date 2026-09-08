@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { parseM3U8, rewriteM3U8 } from '../m3u8'
 
 const SAMPLE_VOD = `#EXTM3U
@@ -151,7 +151,7 @@ describe('cache-video/m3u8::parseM3U8', () => {
   })
 
   it('strips UTF-8 BOM', () => {
-    const text = '﻿' + SAMPLE_VOD
+    const text = `﻿${  SAMPLE_VOD}`
     const p = parseM3U8(text, 'https://cdn.example.com/v/playlist.m3u8')
     expect(p.segments).toHaveLength(2)
   })

@@ -16,19 +16,22 @@ import type {
 
 // 兼容 re-export：未迁移代码继续 from '@/api/http' 取这些（Task 5 阶段保持 26 个引用方编译）
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
-export { useHttpClient, http } from '@zplayer/shared/core'
+export { http, useHttpClient } from '@zplayer/shared/core'
 
 // 仅 H5 构建走代理；APP-PLUS 虽然在 webview 里跑（有 window/document），
 // 但 webview 内没有 Vite dev server 的 /__proxy/ 中间件，所以 APP 必须原样返回 URL。
 // process.env.UNI_PLATFORM 在构建时被 uni-app 替换为 'h5' | 'app' | 'mp-xxx' 等。
 const isH5 = process.env.UNI_PLATFORM === 'h5'
+// 仅 H5 **dev** 走 /__proxy/ —— /__proxy/ 是 vite dev server 的中间件,H5 生产构建
+// 没有 dev server,拼了前缀只会 404(2026-09 审计 4.5)
+export const isH5Dev = isH5 && process.env.NODE_ENV === 'development'
 
 /**
- * 把外部 URL 转成 /__proxy/ 前缀（H5 下绕 CORS），APP 端原样返回。
+ * 把外部 URL 转成 /__proxy/ 前缀（H5 dev 下绕 CORS），APP / H5 生产端原样返回。
  * 公开：供 adapter base 复用，去重原本散落在 7 个 adapter 里的副本。
  */
 export function proxyUrl(url: string): string {
-  if (isH5 && url.startsWith('http')) {
+  if (isH5Dev && url.startsWith('http')) {
     return `/__proxy/${encodeURIComponent(url)}`
   }
   return url
@@ -200,6 +203,9 @@ function h5StreamRequest(
         return
       }
       const decoder = new TextDecoder()
+      // stopped 由 abort() 跨闭包置位,置位后 controller.abort() 让 read() reject 跳出循环;
+      // 规则看不到跨函数变更
+      // eslint-disable-next-line no-unmodified-loop-condition
       while (!stopped) {
         const { done, value } = await reader.read()
         if (done) break

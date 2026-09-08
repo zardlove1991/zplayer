@@ -1,25 +1,26 @@
 <script setup lang="ts">
-import { useSettingStore } from '@zplayer/shared/video';
-import { usePlayerStore } from '@zplayer/shared/video';
-import { useNovelSettingStore } from '@zplayer/shared/novel';
-import { useSiteStore } from '@zplayer/shared/video';
-import { useSiteHealthStore } from '@/stores/site-health';
+import type { CachedEpisode } from '@/stores/video-cache';
+import type {ScanResult} from '@/utils/cache-video/reconcile';
+import { getAllComicAdapters, pruneComicHealthOrphans, useComicSourceHealth, useComicSourceHealthStore } from '@zplayer/shared/comic';
+import { DEFAULT_WEBDAV_CONFIG, isWebDAVConfigured } from '@zplayer/shared/core';
+
+import { getAllNovelAdapters, pruneNovelHealthOrphans, useNovelSettingStore, useNovelSourceHealth, useNovelSourceHealthStore  } from '@zplayer/shared/novel';
+import { autoSyncOnLaunch } from '@zplayer/shared/sync';
+
+
+import { usePlayerStore, useSettingStore , useSiteStore  } from '@zplayer/shared/video';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { useTheme } from '@/composables/useTheme';
-import { pruneOrphans } from '@/utils/site-health';
-import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel';
-import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic';
-import { DEFAULT_WEBDAV_CONFIG, isWebDAVConfigured } from '@zplayer/shared/core';
-import { autoSyncOnLaunch } from '@zplayer/shared/sync';
-import { createSyncTransport } from '@/utils/webdav';
-import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
-import { cacheRoot, episodeDir, EPISODE_META_SCHEMA_VERSION, deriveEpisodeKey, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
-import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
-import { reconcileEntry, type ScanResult } from '@/utils/cache-video/reconcile';
-import { patchEpisodeMeta } from '@/utils/cache-video/persist';
-import type { CachedEpisode } from '@/stores/video-cache';
-import { isNonMetered, isMetered } from '@/utils/cache-video/network';
 import { useVideoCache } from '@/composables/useVideoCache';
+import { useSiteHealthStore } from '@/stores/site-health';
+import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
+import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
+import { isMetered, isNonMetered } from '@/utils/cache-video/network';
+import { cacheRoot, deriveEpisodeKey, EPISODE_META_SCHEMA_VERSION, episodeDir, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
+import { patchEpisodeMeta } from '@/utils/cache-video/persist';
+import { reconcileEntry  } from '@/utils/cache-video/reconcile';
+import { pruneOrphans } from '@/utils/site-health';
+import { createSyncTransport } from '@/utils/webdav';
 
 /** scope B 网络切换追踪：null = 尚未初始化（避免启动瞬间误触发）。 */
 let prevNetworkType: string | null = null;
@@ -277,7 +278,7 @@ function parseSegmentIndices(names: string[]): number[] {
   const re = /^(\d{5})\.ts$/
   for (const n of names) {
     const m = re.exec(n)
-    if (m) out.push(parseInt(m[1], 10))
+    if (m) out.push(Number.parseInt(m[1], 10))
   }
   return out
 }
@@ -412,9 +413,9 @@ function syncAccentColor() {
   const hex = settingStore.currentThemeColor.primary
   const m = hex.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)
   if (!m) return
-  const r = parseInt(m[1], 16)
-  const g = parseInt(m[2], 16)
-  const b = parseInt(m[3], 16)
+  const r = Number.parseInt(m[1], 16)
+  const g = Number.parseInt(m[2], 16)
+  const b = Number.parseInt(m[3], 16)
   const rgb = `${r}, ${g}, ${b}`
 
   const root = document.documentElement

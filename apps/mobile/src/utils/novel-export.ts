@@ -1,3 +1,4 @@
+import type {NovelTxtEncoding} from '@zplayer/shared/novel';
 /**
  * 小说导出的平台落地层（H5 / APP-PLUS）：TXT + EPUB + HTML。
  *
@@ -9,7 +10,7 @@
  * 说明：cache-video/fs 注释建议通用 IO 迁到 src/utils/plus-io.ts，这里直接复用现有
  *   实现避免重复维护 Android bridge；后续若多模块共用可再整体抽离。
  */
-import { sanitizeFileName, encodeNovelText, type NovelTxtEncoding } from '@zplayer/shared/novel'
+import { encodeNovelText,  sanitizeFileName } from '@zplayer/shared/novel'
 import { ensureDir, writeTextFile } from '@/utils/cache-video/fs'
 
 // #ifdef APP-PLUS
@@ -26,14 +27,14 @@ export interface NovelTxtSaveResult {
 /** 把整本 txt 文本落到当前平台；失败 reject（带错误消息）。 */
 export function saveNovelTxt(text: string, fileName: string, encoding: NovelTxtEncoding = 'utf-8'): Promise<NovelTxtSaveResult> {
   // 二次防御：调用方漏传安全文件名时，这里再兜底一次（去掉 Windows/Unix 非法字符）
-  const safeName = sanitizeFileName(fileName.replace(/\.txt$/i, '')) + '.txt'
+  const safeName = `${sanitizeFileName(fileName.replace(/\.txt$/i, ''))  }.txt`
   // #ifdef H5
   return new Promise<NovelTxtSaveResult>((resolve, reject) => {
     try {
       // utf-8 带 BOM（Windows 记事本打开不乱码）；gbk 用编码后二进制 Blob（兼容旧设备阅读器，so-novel #231）
       const blob = encoding === 'gbk'
         ? new Blob([encodeNovelText(text, 'gbk')], { type: 'text/plain;charset=gbk' })
-        : new Blob(['\ufeff' + text], { type: 'text/plain;charset=utf-8' })
+        : new Blob([`\uFEFF${  text}`], { type: 'text/plain;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -63,7 +64,7 @@ export function saveNovelTxt(text: string, fileName: string, encoding: NovelTxtE
         }
         return writeBinaryViaPlusIO(full, bytes, 'text/plain;charset=gbk')
       }
-      return writeTextFile(full, '\ufeff' + text)
+      return writeTextFile(full, `\uFEFF${  text}`)
     })
     .then(() => ({ kind: 'app' as const, savedPath: full }))
   // #endif
@@ -85,8 +86,8 @@ export function bytesToBase64(bytes: Uint8Array): string {
     const b2 = bytes[i + 2]
     out += CHARS[b0 >> 2]
     out += CHARS[((b0 & 0x03) << 4) | ((b1 ?? 0) >> 4)]
-    out += b1 === undefined ? '=' : CHARS[((b1 & 0x0f) << 2) | ((b2 ?? 0) >> 6)]
-    out += b2 === undefined ? '=' : CHARS[b2 & 0x3f]
+    out += b1 === undefined ? '=' : CHARS[((b1 & 0x0F) << 2) | ((b2 ?? 0) >> 6)]
+    out += b2 === undefined ? '=' : CHARS[b2 & 0x3F]
   }
   return out
 }
@@ -156,7 +157,7 @@ function writeBinaryViaPlusIO(path: string, bytes: Uint8Array, mime = 'applicati
 /** 把整本 EPUB 字节落到当前平台；失败 reject（带错误消息）。 */
 export function saveNovelEpub(bytes: Uint8Array, fileName: string): Promise<NovelTxtSaveResult> {
   // 二次防御：调用方漏传安全文件名时，这里再兜底一次（去掉 Windows/Unix 非法字符）
-  const safeName = sanitizeFileName(fileName.replace(/\.epub$/i, '')) + '.epub'
+  const safeName = `${sanitizeFileName(fileName.replace(/\.epub$/i, ''))  }.epub`
   // #ifdef H5
   return new Promise<NovelTxtSaveResult>((resolve, reject) => {
     try {
@@ -196,7 +197,7 @@ export function saveNovelEpub(bytes: Uint8Array, fileName: string): Promise<Nove
 /** 把整本 HTML 网页落盘到当前平台（so-novel 导出三格式之一）；失败 reject（带错误消息）。 */
 export function saveNovelHtml(bytes: Uint8Array, fileName: string): Promise<NovelTxtSaveResult> {
   // 二次防御：调用方漏传安全文件名时，这里再兜底一次（去掉 Windows/Unix 非法字符）
-  const safeName = sanitizeFileName(fileName.replace(/\.html$/i, '')) + '.html'
+  const safeName = `${sanitizeFileName(fileName.replace(/\.html$/i, ''))  }.html`
   // #ifdef H5
   return new Promise<NovelTxtSaveResult>((resolve, reject) => {
     try {

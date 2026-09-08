@@ -29,7 +29,7 @@ const isLoading = computed(() => player.isLoading.value)
 const rateLabel = computed(() => {
   const r = player.currentRate.value
   const s = String(r).replace(/\.?0+$/, '')
-  return (s ? s : '1') + 'x'
+  return `${s || '1'  }x`
 })
 
 const sleepLabel = computed(() => {
@@ -109,7 +109,9 @@ function fmtTime(s: number): string {
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="header-title">{{ sleepLabel ? `睡眠 ${sleepLabel}` : '正在播放' }}</text>
+      <text class="header-title">
+        {{ sleepLabel ? `睡眠 ${sleepLabel}` : '正在播放' }}
+      </text>
       <view class="nav-btn" @tap="onSleepTap" @longpress="onSleepLongPress">
         <wd-icon name="time" size="20px" :color="sleepLabel ? 'var(--zy-accent)' : 'var(--zy-text)'" />
       </view>
@@ -118,10 +120,16 @@ function fmtTime(s: number): string {
     <!-- 空态 -->
     <view v-if="!hasEpisode" class="empty-state">
       <wd-icon name="sound" size="56px" color="var(--zy-text-dim)" />
-      <text class="empty-title">没有正在播放的内容</text>
-      <text class="empty-sub">从节目库选一集开始播放</text>
+      <text class="empty-title">
+        没有正在播放的内容
+      </text>
+      <text class="empty-sub">
+        从节目库选一集开始播放
+      </text>
       <view class="empty-btn" @tap="goLibrary">
-        <text class="empty-btn-text">前往节目库</text>
+        <text class="empty-btn-text">
+          前往节目库
+        </text>
       </view>
     </view>
 
@@ -137,14 +145,22 @@ function fmtTime(s: number): string {
       </view>
 
       <view class="meta">
-        <text class="show-name">{{ showTitle }}</text>
-        <text class="ep-name">{{ title }}</text>
-        <text v-if="author" class="author-name">{{ author }}</text>
+        <text class="show-name">
+          {{ showTitle }}
+        </text>
+        <text class="ep-name">
+          {{ title }}
+        </text>
+        <text v-if="author" class="author-name">
+          {{ author }}
+        </text>
       </view>
 
       <!-- 进度 -->
       <view class="progress-area">
-        <text class="time-label">{{ fmtTime(player.currentTime.value) }}</text>
+        <text class="time-label">
+          {{ fmtTime(player.currentTime.value) }}
+        </text>
         <slider
           class="progress-slider"
           :value="sliderValue"
@@ -155,13 +171,17 @@ function fmtTime(s: number): string {
           @changing="onSliderChanging"
           @change="onSliderChange"
         />
-        <text class="time-label">{{ fmtTime(player.duration.value) }}</text>
+        <text class="time-label">
+          {{ fmtTime(player.duration.value) }}
+        </text>
       </view>
 
       <!-- 控制 -->
       <view class="controls-area">
         <view class="ctrl-side-btn" @tap="player.cycleRate()">
-          <text class="ctrl-side-text" :class="{ active: player.currentRate.value !== 1 }">{{ rateLabel }}</text>
+          <text class="ctrl-side-text" :class="{ active: player.currentRate.value !== 1 }">
+            {{ rateLabel }}
+          </text>
         </view>
         <view class="ctrl-btn" :class="{ disabled: !hasPrev }" @tap="playPrev">
           <wd-icon name="backward" size="26px" :color="hasPrev ? 'var(--zy-text)' : 'var(--zy-text-dim)'" />
@@ -173,7 +193,9 @@ function fmtTime(s: number): string {
           <wd-icon name="forward" size="26px" :color="hasNext ? 'var(--zy-text)' : 'var(--zy-text-dim)'" />
         </view>
         <view class="ctrl-side-btn" @tap="onSleepTap" @longpress="onSleepLongPress">
-          <text class="ctrl-side-text" :class="{ active: sleepLabel }">{{ sleepLabel || '定时' }}</text>
+          <text class="ctrl-side-text" :class="{ active: sleepLabel }">
+            {{ sleepLabel || '定时' }}
+          </text>
         </view>
       </view>
     </view>

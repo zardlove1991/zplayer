@@ -22,7 +22,8 @@ export interface HistoryItem {
   episodeProgressMap?: Record<number, EpisodeProgress>
 }
 
-const MAX_HISTORY = 500
+// 导出供 sync 合并后统一截断用(单端 add() 只管本端上限,多端并集会超)
+export const MAX_HISTORY = 500
 
 export const useHistoryStore = defineStore('history', () => {
   const history = ref<HistoryItem[]>([])

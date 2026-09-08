@@ -15,7 +15,8 @@ vi.mock('../../../core', () => ({
   setStorageSync: mocks.setStorageSync,
 }))
 
-vi.mock('../../iptvParser', () => ({
+// epg store 已改用修复版解析器(2026-09 审计 2.1)
+vi.mock('../../xmltvParser', () => ({
   parseEpg: mocks.parseEpg,
 }))
 

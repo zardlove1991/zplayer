@@ -107,7 +107,11 @@ function toValidSite(item: unknown): Site | null {
     url: s.url,
     type: s.type as Site['type'],
     enabled: s.enabled !== false,
-    ext: s.ext && typeof s.ext === 'object' ? s.ext : undefined,
+    // string ext 是合法形态(t3-appys-v2 的 API 地址 / t4-drpys 的脚本 URL 都在 string ext 里,
+    // factory.ts 按两种形态分发),不能剥掉 —— 否则远程导入的这类源表现为空 api(2026-09 审计 2.3.2)
+    ext: typeof s.ext === 'string'
+      ? s.ext
+      : (s.ext && typeof s.ext === 'object' ? s.ext : undefined),
     updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : undefined,
   }
 }

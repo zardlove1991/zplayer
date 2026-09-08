@@ -50,7 +50,7 @@ export interface ParsedM3U8 {
   variants: ParsedVariant[]
 }
 
-const stripBom = (s: string) => s.replace(/^﻿/, '')
+const stripBom = (s: string) => s.replace(/^\uFEFF/, '')
 
 export function parseM3U8(text: string, baseUrl: string): ParsedM3U8 {
   const raw = stripBom(text).replace(/\r\n/g, '\n').split('\n')
@@ -166,5 +166,5 @@ export function rewriteM3U8(
     out.push(segmentRelPath(seg.index))
   }
   if (parsed.isVOD) out.push('#EXT-X-ENDLIST')
-  return out.join('\n') + '\n'
+  return `${out.join('\n')  }\n`
 }

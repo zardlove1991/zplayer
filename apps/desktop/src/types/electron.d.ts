@@ -1,7 +1,8 @@
 // apps/desktop/src/types/electron.d.ts
 // preload 暴露的 window.electronAPI 类型（contextBridge 注入到渲染进程）。
-
-import type { EmbeddedServerInfo } from '@zplayer/shared/watch-room'
+// 2026-09 审查同步:与 electron/preload.cjs 实际暴露面严格对齐 ——
+// 删除了 preload 从未暴露的陈旧声明(NetEase cookie、watch-room 服务器系)与已删除的
+// 通用 send 透传;on 为受控订阅桥(推送通道白名单,见 preload.cjs PUSH_CHANNEL_PREFIXES)。
 
 export {}
 
@@ -12,10 +13,6 @@ declare global {
     closeWindow: () => void
     isMaximized: () => Promise<boolean>
     onMaximizedChange: (callback: (isMaximized: boolean) => void) => () => void
-    // NetEase cookie（主进程通过 userData/cookies.json 持久化）
-    getNetEaseCookie: () => Promise<string>
-    setNetEaseCookie: (value: string) => Promise<{ ok: boolean, length: number }>
-    clearNetEaseCookie: () => Promise<{ ok: boolean }>
     // WebDAV 同步配置持久化（userData 文件，清缓存不丢）
     getWebDAVConfig: () => Promise<Record<string, any> | null>
     setWebDAVConfig: (config: Record<string, any>) => Promise<void>
@@ -28,14 +25,12 @@ declare global {
       options: { url: string; method: string; headers: Record<string, string>; body?: string; timeout?: number },
       callbacks: { onChunk: (chunk: string) => void; onDone: () => void; onError: (err: Error) => void },
     ) => () => void
-    // 通用 IPC 透传
-    send: (channel: string, data: any) => void
+    // 受控推送事件订阅(白名单外通道 throw;返回真 unsubscribe)
     on: (channel: string, func: (...args: any[]) => void) => () => void
+    // 通用 IPC invoke(白名单外通道 throw)
     invoke: (channel: string, data?: any) => Promise<any>
-    // 观影室（Watch Room）内嵌服务器
-    startWatchRoomServer: (config: { port: number; lan: boolean }) => Promise<EmbeddedServerInfo>
-    stopWatchRoomServer: () => Promise<EmbeddedServerInfo | null>
-    getWatchRoomServerStatus: () => Promise<EmbeddedServerInfo | null>
+    // TTS 合成中断(main.js ipcMain.on('zplayer:tts:abort'))
+    abortTts: (requestId: string) => void
     // TV 局域网一键配对（payload 为 PIN 派生密钥加密的 zpcfg3，pin 为 6 位数字）
     startTvPairing: (options: { payload: string, pin: string }) => Promise<TvPairingStatus>
     stopTvPairing: () => Promise<TvPairingStatus>

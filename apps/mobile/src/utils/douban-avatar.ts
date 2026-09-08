@@ -37,8 +37,8 @@ const inflight = new Map<string, Promise<string>>()
 /** 看文件头识别图片类型，非图片 body（如 418 错误文本）直接判失败 */
 function sniffImageMime(buf: ArrayBuffer): string {
   const b = new Uint8Array(buf, 0, Math.min(12, buf.byteLength))
-  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg'
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png'
+  if (b[0] === 0xFF && b[1] === 0xD8) return 'image/jpeg'
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png'
   if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif'
   if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45) return 'image/webp'
   return ''

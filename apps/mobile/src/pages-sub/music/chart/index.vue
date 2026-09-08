@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import type { MusicSong } from '@zplayer/shared/music'
 import SongItem from '@/components/music/SongItem.vue'
 import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
-import type { MusicSong } from '@zplayer/shared/music'
 
 definePage({
   layout: 'default',
@@ -60,18 +60,26 @@ onLoad((options) => {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="header-title">{{ name }}</text>
+      <text class="header-title">
+        {{ name }}
+      </text>
       <view class="header-placeholder" />
     </view>
 
     <view v-if="!loading && !error && songs.length" class="hero">
       <view class="hero-cover" :style="songs[0]?.cover ? { backgroundImage: `url(${songs[0].cover})` } : {}" />
       <view class="hero-info">
-        <text class="hero-name">{{ name }}</text>
-        <text class="hero-count">{{ songs.length }} 首</text>
+        <text class="hero-name">
+          {{ name }}
+        </text>
+        <text class="hero-count">
+          {{ songs.length }} 首
+        </text>
         <view class="play-all-btn" @tap="playAll">
           <wd-icon name="play" size="16px" color="#fff" />
-          <text class="play-all-text">播放全部</text>
+          <text class="play-all-text">
+            播放全部
+          </text>
         </view>
       </view>
     </view>
@@ -103,11 +111,15 @@ onLoad((options) => {
     </template>
 
     <view v-else-if="error" class="state" @tap="loadDetail">
-      <text class="state-text">加载失败，点击重试</text>
+      <text class="state-text">
+        加载失败，点击重试
+      </text>
     </view>
 
     <view v-else class="state">
-      <text class="state-text">该榜单暂无数据</text>
+      <text class="state-text">
+        该榜单暂无数据
+      </text>
     </view>
   </view>
 </template>

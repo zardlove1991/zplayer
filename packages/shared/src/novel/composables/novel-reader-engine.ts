@@ -175,6 +175,10 @@ interface Cache {
   cWidth: number
   cHeight: number
   cFontSize: number
+  // 行距参与 maxLines/remainHeight 计算,必须纳入失效键 —— 否则调行距后分页不重排,
+  // 页边界错位/底部溢出/totalPages 不对,进而影响进度记忆(2026-09 审计 2.5.2)
+  cLineHeight: number
+  cTitleLineHeight: number
   maxChars: number
   maxLines: number
   remainHeight: number
@@ -184,6 +188,8 @@ let _cache: Cache = {
   cWidth: 0,
   cHeight: 0,
   cFontSize: 0,
+  cLineHeight: 0,
+  cTitleLineHeight: 0,
   maxChars: 0,
   maxLines: 0,
   remainHeight: 0,
@@ -208,9 +214,23 @@ export function paginate(content: string, options: PaginateOptions): Page[] {
   if (opts.width <= 0 || opts.height <= 0 || opts.fontSize <= 0) return []
   if (opts.title && opts.titleSize <= 0) return []
 
-  // Invalidate cache when dimensions change
-  if (_cache.cWidth !== opts.width || _cache.cHeight !== opts.height || _cache.cFontSize !== opts.fontSize) {
-    _cache = { cWidth: opts.width, cHeight: opts.height, cFontSize: opts.fontSize, maxChars: 0, maxLines: 0, remainHeight: 0 }
+  // Invalidate cache when dimensions change(含行距,2.5.2)
+  if (
+    _cache.cWidth !== opts.width || _cache.cHeight !== opts.height
+    || _cache.cFontSize !== opts.fontSize
+    || _cache.cLineHeight !== opts.lineHeight
+    || _cache.cTitleLineHeight !== opts.titleLineHeight
+  ) {
+    _cache = {
+      cWidth: opts.width,
+      cHeight: opts.height,
+      cFontSize: opts.fontSize,
+      cLineHeight: opts.lineHeight,
+      cTitleLineHeight: opts.titleLineHeight,
+      maxChars: 0,
+      maxLines: 0,
+      remainHeight: 0,
+    }
     for (const k of Object.keys(_lineH)) delete _lineH[k]
   }
 

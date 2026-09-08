@@ -1,4 +1,16 @@
 <script setup lang="ts">
+import type {ComicListItem,ComicSourceHealth} from '@zplayer/shared/comic';
+
+import {  comicDotClassFor, comicFormatRelativeTime, getAllComicAdapters, getComicHome, summarizeComicHealth ,
+  useComicBookshelfStore,
+  useComicHistoryStore,
+  
+  useComicSettingStore,
+  useComicSourceHealth,
+  useComicSourceHealthStore,
+  useComicSourceStore
+ } from '@zplayer/shared/comic'
+
 /**
  * 漫画首页（移动端）
  *
@@ -6,17 +18,6 @@
  * 数据源由手动导入或私有聚合插件启用后动态注册。
  */
 import { computed, ref, shallowRef, watch } from 'vue'
-import { getComicHome, type ComicListItem } from '@zplayer/shared/comic'
-import { useComicBookshelfStore, useComicHistoryStore, useComicSettingStore, useComicSourceStore } from '@zplayer/shared/comic'
-import {
-  useComicSourceHealthStore,
-  useComicSourceHealth,
-  getAllComicAdapters,
-  comicDotClassFor,
-  comicFormatRelativeTime,
-  summarizeComicHealth,
-  type ComicSourceHealth,
-} from '@zplayer/shared/comic'
 
 definePage({
   style: {
@@ -160,7 +161,7 @@ function onSiteSelect({ index }: { index: number }) {
   siteSheetVisible.value = false
   if (adapter.key === settingStore.currentSite) return
   settingStore.currentSite = adapter.key
-  uni.showToast({ title: '已切换到 ' + adapter.name, icon: 'none' })
+  uni.showToast({ title: `已切换到 ${  adapter.name}`, icon: 'none' })
   load()
   checkOne(adapter.key)
 }
@@ -178,18 +179,22 @@ onShow(() => {
 <template>
   <view class="home-page">
     <!-- Header -->
-    <view class="home-header" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="home-header" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="header-row">
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
         <view class="search-trigger" @tap="goToSearch">
           <wd-icon name="search" size="16px" color="var(--zy-text-dim)" />
-          <text class="search-placeholder">搜索漫画...</text>
+          <text class="search-placeholder">
+            搜索漫画...
+          </text>
         </view>
         <view class="site-switch-btn" @tap="siteSheetVisible = true">
           <wd-icon name="swap" size="14px" color="var(--zy-text-dim)" />
-          <text class="site-switch-text">{{ currentSiteName }}</text>
+          <text class="site-switch-text">
+            {{ currentSiteName }}
+          </text>
         </view>
       </view>
     </view>
@@ -203,7 +208,9 @@ onShow(() => {
         @tap="onHealthDotTap(adapter.key)"
       >
         <view class="health-dot" :class="comicDotClassFor(adapter.key, healthStore.results)" />
-        <text class="source-health-name">{{ adapter.name }}</text>
+        <text class="source-health-name">
+          {{ adapter.name }}
+        </text>
       </view>
     </view>
 
@@ -213,30 +220,40 @@ onShow(() => {
         <view class="quick-icon">
           <wd-icon name="folder-open" size="18px" color="var(--zy-accent)" />
         </view>
-        <text class="quick-label">书架</text>
-        <text v-if="bookshelfStore.books.length" class="quick-count">{{ bookshelfStore.books.length }}</text>
+        <text class="quick-label">
+          书架
+        </text>
+        <text v-if="bookshelfStore.books.length" class="quick-count">
+          {{ bookshelfStore.books.length }}
+        </text>
       </view>
       <view class="quick-item" @tap="goToHistory">
         <view class="quick-icon">
           <wd-icon name="time" size="18px" color="var(--zy-accent)" />
         </view>
-        <text class="quick-label">历史</text>
-        <text v-if="historyStore.history.length" class="quick-count">{{ historyStore.history.length }}</text>
+        <text class="quick-label">
+          历史
+        </text>
+        <text v-if="historyStore.history.length" class="quick-count">
+          {{ historyStore.history.length }}
+        </text>
       </view>
       <view class="quick-item" @tap="goToRanking">
         <view class="quick-icon">
           <wd-icon name="star" size="18px" color="var(--zy-accent)" />
         </view>
-        <text class="quick-label">排行</text>
+        <text class="quick-label">
+          排行
+        </text>
       </view>
     </view>
 
     <!-- Skeleton -->
     <scroll-view v-if="loading" scroll-y class="content-scroll">
-      <view v-for="i in 2" :key="'sec' + i" class="section">
+      <view v-for="i in 2" :key="`sec${ i}`" class="section">
         <view class="nv-skel" style="width: 160rpx; height: 36rpx; margin-bottom: 20rpx;" />
         <view class="comic-grid">
-          <view v-for="j in 6" :key="'sk' + i + '-' + j" class="comic-skel" />
+          <view v-for="j in 6" :key="`sk${ i }-${ j}`" class="comic-skel" />
         </view>
       </view>
     </scroll-view>
@@ -245,8 +262,12 @@ onShow(() => {
     <scroll-view v-else scroll-y class="content-scroll">
       <view class="section">
         <view class="section-header">
-          <text class="section-title">每周免费</text>
-          <text class="section-count">{{ weeklyFree.length }} 部</text>
+          <text class="section-title">
+            每周免费
+          </text>
+          <text class="section-count">
+            {{ weeklyFree.length }} 部
+          </text>
         </view>
         <view v-if="weeklyFree.length" class="comic-grid">
           <ComicCard
@@ -260,14 +281,20 @@ onShow(() => {
           />
         </view>
         <view v-else class="empty-area">
-          <text class="empty-text">暂无每周免费</text>
+          <text class="empty-text">
+            暂无每周免费
+          </text>
         </view>
       </view>
 
       <view class="section">
         <view class="section-header">
-          <text class="section-title">每周更新</text>
-          <text class="section-count">{{ weeklyUpdates.length }} 部</text>
+          <text class="section-title">
+            每周更新
+          </text>
+          <text class="section-count">
+            {{ weeklyUpdates.length }} 部
+          </text>
         </view>
         <view v-if="weeklyUpdates.length" class="comic-grid">
           <ComicCard
@@ -281,7 +308,9 @@ onShow(() => {
           />
         </view>
         <view v-else class="empty-area">
-          <text class="empty-text">暂无每周更新</text>
+          <text class="empty-text">
+            暂无每周更新
+          </text>
         </view>
       </view>
     </scroll-view>
@@ -290,11 +319,17 @@ onShow(() => {
     <wd-action-sheet v-model="healthSheetVisible" :title="healthSheetTitle">
       <view v-if="healthSheetContent" class="health-detail">
         <view v-if="healthSheetContent.status === 'healthy'" class="health-row health-ok">
-          <text class="health-status">健康</text>
-          <text class="health-metric">{{ summarizeComicHealth(healthSheetContent) }}</text>
+          <text class="health-status">
+            健康
+          </text>
+          <text class="health-metric">
+            {{ summarizeComicHealth(healthSheetContent) }}
+          </text>
         </view>
         <view v-else-if="healthSheetContent.status === 'degraded'" class="health-row health-warn">
-          <text class="health-status">部分能力异常</text>
+          <text class="health-status">
+            部分能力异常
+          </text>
           <view v-if="healthSheetContent.capabilities" class="health-caps">
             <text
               v-for="(status, cap) in healthSheetContent.capabilities"
@@ -305,11 +340,17 @@ onShow(() => {
               {{ cap }} {{ status === 'fail' ? '✗' : '✓' }}
             </text>
           </view>
-          <text v-if="healthSheetContent.error" class="health-error">{{ healthSheetContent.error }}</text>
+          <text v-if="healthSheetContent.error" class="health-error">
+            {{ healthSheetContent.error }}
+          </text>
         </view>
         <view v-else-if="healthSheetContent.status === 'unhealthy'" class="health-row health-bad">
-          <text class="health-status">检测失败</text>
-          <text class="health-error">{{ healthSheetContent.error }}</text>
+          <text class="health-status">
+            检测失败
+          </text>
+          <text class="health-error">
+            {{ healthSheetContent.error }}
+          </text>
         </view>
         <view class="health-time">
           检测于 {{ comicFormatRelativeTime(healthSheetContent.checkedAt) }}

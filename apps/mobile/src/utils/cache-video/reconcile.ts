@@ -1,3 +1,4 @@
+import type { EpisodeMeta } from './fs'
 /**
  * 启动校准:对单个 entry 扫盘校准真实状态。
  *
@@ -7,7 +8,6 @@
  * 详见 docs/superpowers/specs/2026-07-27-video-cache-resume-design.md 章节 6。
  */
 import type { CachedEpisode } from '@/stores/video-cache'
-import type { EpisodeMeta } from './fs'
 
 export interface ScanResult {
   /** segments/ 目录下的段 index 列表(m3u8 用)。HTML 类型调用方返回空数组。 */

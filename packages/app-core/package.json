@@ -112,6 +112,6 @@
     "pinia-plugin-persistedstate": "^3.2.1"
   },
   "devDependencies": {
-    "typescript": "^5.5.4"
+    "typescript": "catalog:"
   }
 }

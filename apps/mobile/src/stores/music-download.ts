@@ -1,3 +1,6 @@
+import type { MusicQuality, MusicSong } from '@zplayer/shared/music'
+import type { MusicCacheMeta } from '@/utils/cache/types'
+import { defineStore } from 'pinia'
 /**
  * 音乐缓存索引 store —— mobile 端（参照 desktop stores/music-download.ts）。
  *
@@ -8,13 +11,10 @@
  * - mobile cache-video queue 不支持 token，没有细粒度进度事件
  * - active 下载只有 status + 错误信息（无 receivedBytes / totalBytes）
  */
-import { ref, computed } from 'vue'
-import { defineStore } from 'pinia'
-import type { MusicSong, MusicQuality } from '@zplayer/shared/music'
+import { computed, ref } from 'vue'
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs'
 import { MUSIC_CACHE_ROOT } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isMusicCacheMeta } from '@/utils/cache/types'
-import type { MusicCacheMeta } from '@/utils/cache/types'
 
 export type DownloadStatus = 'downloading' | 'completed' | 'failed'
 

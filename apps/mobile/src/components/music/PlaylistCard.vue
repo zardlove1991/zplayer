@@ -14,10 +14,14 @@ const emit = defineEmits<{
   <view class="playlist-card" @tap="emit('select', playlist)">
     <view class="playlist-cover" :style="playlist.cover ? { backgroundImage: `url(${playlist.cover})` } : {}">
       <view class="playlist-count">
-        <text class="playlist-count-text">♪ {{ playlist.trackCount }}</text>
+        <text class="playlist-count-text">
+          ♪ {{ playlist.trackCount }}
+        </text>
       </view>
     </view>
-    <text class="playlist-name">{{ playlist.name }}</text>
+    <text class="playlist-name">
+      {{ playlist.name }}
+    </text>
   </view>
 </template>
 

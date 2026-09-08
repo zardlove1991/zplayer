@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AudioEpisode, AudioShow } from '@zplayer/shared/audio'
 /**
  * 节目详情页 —— 对齐桌面端 AudioShow.vue：
  * - refreshShow 拉最新元数据 + loadEpisodes 首页单集（getBookMenu 分页）
@@ -8,7 +9,6 @@
  *   mobile 从搜索/榜单点进来不自动订阅，故详情页补订阅按钮）
  */
 import { useAudio, useAudioSubscriptionStore } from '@zplayer/shared/audio'
-import type { AudioEpisode, AudioShow } from '@zplayer/shared/audio'
 
 definePage({
   layout: 'default',
@@ -173,7 +173,9 @@ onLoad((options) => {
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="header-title">节目详情</text>
+      <text class="header-title">
+        节目详情
+      </text>
       <view class="header-actions">
         <view class="nav-btn" :class="{ 'is-fav': unsubscribing }" @tap="onToggleSubscribe">
           <wd-icon
@@ -196,27 +198,47 @@ onLoad((options) => {
         </view>
         <view class="show-meta">
           <view class="badges">
-            <text class="medium-badge">{{ mediumLabel(show.medium) }}</text>
-            <text v-if="show.category" class="category-badge">{{ show.category }}</text>
+            <text class="medium-badge">
+              {{ mediumLabel(show.medium) }}
+            </text>
+            <text v-if="show.category" class="category-badge">
+              {{ show.category }}
+            </text>
           </view>
-          <text class="show-title">{{ show.title }}</text>
-          <text class="show-author">{{ show.author || '未知主播' }}</text>
+          <text class="show-title">
+            {{ show.title }}
+          </text>
+          <text class="show-author">
+            {{ show.author || '未知主播' }}
+          </text>
         </view>
       </view>
-      <view v-if="show.description" class="show-desc">{{ show.description }}</view>
+      <view v-if="show.description" class="show-desc">
+        {{ show.description }}
+      </view>
     </template>
 
     <scroll-view scroll-y class="page-scroll" :lower-threshold="120" @scrolltolower="loadNextPage">
       <!-- 单集列表 -->
       <view class="episodes-section">
         <view class="episodes-header">
-          <text class="episodes-label">单集</text>
-          <text class="episodes-count">{{ totalEpisodes || episodes.length }}</text>
+          <text class="episodes-label">
+            单集
+          </text>
+          <text class="episodes-count">
+            {{ totalEpisodes || episodes.length }}
+          </text>
         </view>
 
-        <view v-if="loadingEpisodes && !episodes.length" class="state-text">加载单集中…</view>
-        <view v-else-if="errorMsg && !episodes.length" class="state-text state-retry" @tap="loadFirstPage">{{ errorMsg }}，点击重试</view>
-        <view v-else-if="!episodes.length" class="state-text">该节目暂无单集</view>
+        <view v-if="loadingEpisodes && !episodes.length" class="state-text">
+          加载单集中…
+        </view>
+        <view v-else-if="errorMsg && !episodes.length" class="state-text state-retry" @tap="loadFirstPage">
+          {{ errorMsg }}，点击重试
+        </view>
+        <view v-else-if="!episodes.length" class="state-text">
+          该节目暂无单集
+        </view>
         <template v-else>
           <view
             v-for="ep in episodes"
@@ -232,21 +254,35 @@ onLoad((options) => {
             </view>
             <view class="ep-meta">
               <view class="ep-title-row">
-                <text class="ep-title">{{ ep.title }}</text>
-                <text v-if="ep.isVip" class="vip-badge">VIP</text>
+                <text class="ep-title">
+                  {{ ep.title }}
+                </text>
+                <text v-if="ep.isVip" class="vip-badge">
+                  VIP
+                </text>
               </view>
               <view class="ep-sub">
-                <text v-if="ep.isVip" class="ep-sub-tip">需开通 VIP 后播放</text>
-                <text v-else-if="ep.pubDate" class="ep-sub-item">{{ fmtPubDate(ep.pubDate) }}</text>
-                <text v-if="!ep.isVip && ep.durationSec" class="ep-sub-item">{{ fmtDuration(ep.durationSec) }}</text>
+                <text v-if="ep.isVip" class="ep-sub-tip">
+                  需开通 VIP 后播放
+                </text>
+                <text v-else-if="ep.pubDate" class="ep-sub-item">
+                  {{ fmtPubDate(ep.pubDate) }}
+                </text>
+                <text v-if="!ep.isVip && ep.durationSec" class="ep-sub-item">
+                  {{ fmtDuration(ep.durationSec) }}
+                </text>
               </view>
               <view v-if="epProgress(ep) > 0 && epProgress(ep) < 100" class="ep-progress">
                 <view class="ep-progress-fill" :style="{ width: `${epProgress(ep)}%` }" />
               </view>
             </view>
           </view>
-          <view v-if="loadingMore" class="state-text state-inline">加载中…</view>
-          <view v-else-if="!hasMore" class="state-end">- 已加载全部 {{ episodes.length }} 集 -</view>
+          <view v-if="loadingMore" class="state-text state-inline">
+            加载中…
+          </view>
+          <view v-else-if="!hasMore" class="state-end">
+            - 已加载全部 {{ episodes.length }} 集 -
+          </view>
         </template>
       </view>
     </scroll-view>

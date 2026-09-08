@@ -353,6 +353,9 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   // Capacitor 原生态 proxyUrl 原样返回（<video>/hls.js 直连，Referer 校验源列为已知限制）。
   console.log('[tv-player] initPlayer url=', url.slice(0, 100), '→ via proxyUrl')
 
+  // attempted 集大小快照:createDPlayerLoader 内部「HLS/格式不支持」路径会先同步调
+  // onFatalError(→ handlePlaybackFailure,已切线路)再 throw;catch 里据此区分是否需要补失败处理
+  const attemptedBefore = attemptedRouteIndexes.size
   try {
     playerLoader = await createDPlayerLoader({
       container,
@@ -437,6 +440,11 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
   catch (e: unknown) {
     console.warn('[tv-player] createDPlayerLoader failed:', e)
+    // 只补 onFatalError 未覆盖的路径(DPlayer 构造抛错等):若 onFatalError 已处理过,
+    // 这里再调会把刚切到、还没真正尝试的线路标成 attempted 并再次跳线(2026-09 审查 P1-3)
+    if (attemptedRouteIndexes.size === attemptedBefore) {
+      handlePlaybackFailure('播放器初始化失败')
+    }
     return
   }
 

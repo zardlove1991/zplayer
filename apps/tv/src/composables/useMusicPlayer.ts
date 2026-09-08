@@ -149,8 +149,10 @@ function createPlayer() {
         return
       }
       // 冷启动恢复：seek 到上次播放位置
-      if (options.resumePosition && options.resumePosition > 0)
-        nextTick(() => engine.seek(options.resumePosition))
+      // (先取局部变量:闭包里 options.resumePosition 的窄化会丢失)
+      const resumePos = options.resumePosition
+      if (resumePos && resumePos > 0)
+        nextTick(() => engine.seek(resumePos))
       historyStore.add(song)
     }
     catch (e: any) {

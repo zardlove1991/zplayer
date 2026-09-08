@@ -7,4 +7,4 @@
 // export * 会带出 shared/core/http.ts 的 proxyUrl/http 等，跟 mobile @/api/http 同名冲突
 // （unplugin-auto-import Duplicated imports 警告，同 Task 4 Gap 12 模式）。
 // Phase 2 搬 music 页面后删此文件。
-export { formatDuration, formatTime, formatDateTime } from '@zplayer/shared/core'
+export { formatDateTime, formatDuration, formatTime } from '@zplayer/shared/core'

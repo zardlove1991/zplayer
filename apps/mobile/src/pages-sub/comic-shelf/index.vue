@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import type {ComicBookshelfItem, ComicHistoryItem} from '@zplayer/shared/comic';
+import {
+  
+  
+  useComicBookshelfStore,
+  useComicHistoryStore
+} from '@zplayer/shared/comic'
 /**
  * 漫画书架 + 阅读历史（移动端，APP 安卓重点）
  *
@@ -9,12 +16,6 @@
  */
 import { proxyResourceUrl } from '@/api/http'
 import { scheduleDataSync } from '@/utils/webdav'
-import {
-  useComicBookshelfStore,
-  useComicHistoryStore,
-  type ComicBookshelfItem,
-  type ComicHistoryItem,
-} from '@zplayer/shared/comic'
 
 definePage({
   style: {
@@ -137,11 +138,13 @@ function clearHistory() {
 <template>
   <view class="shelf-page">
     <!-- 顶栏 -->
-    <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="nav" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
       </view>
-      <view class="nav-title">漫画书架</view>
+      <view class="nav-title">
+        漫画书架
+      </view>
       <view class="nav-btn" @tap="activeTab === 'shelf' ? clearShelf() : clearHistory()">
         <wd-icon name="delete" size="18px" color="var(--zy-text-dim)" />
       </view>
@@ -154,16 +157,24 @@ function clearHistory() {
         :class="{ 'tab-active': activeTab === 'shelf' }"
         @tap="activeTab = 'shelf'"
       >
-        <text class="tab-text">书架</text>
-        <text v-if="bookshelfStore.books.length" class="tab-count">{{ bookshelfStore.books.length }}</text>
+        <text class="tab-text">
+          书架
+        </text>
+        <text v-if="bookshelfStore.books.length" class="tab-count">
+          {{ bookshelfStore.books.length }}
+        </text>
       </view>
       <view
         class="tab-item"
         :class="{ 'tab-active': activeTab === 'history' }"
         @tap="activeTab = 'history'"
       >
-        <text class="tab-text">历史</text>
-        <text v-if="historyStore.history.length" class="tab-count">{{ historyStore.history.length }}</text>
+        <text class="tab-text">
+          历史
+        </text>
+        <text v-if="historyStore.history.length" class="tab-count">
+          {{ historyStore.history.length }}
+        </text>
       </view>
     </view>
 
@@ -171,7 +182,9 @@ function clearHistory() {
     <scroll-view v-if="activeTab === 'shelf'" scroll-y class="shelf-scroll">
       <view v-if="!bookshelfStore.books.length" class="empty-area">
         <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">书架空空如也，去漫画库发现好漫画</text>
+        <text class="empty-text">
+          书架空空如也，去漫画库发现好漫画
+        </text>
       </view>
       <view v-else class="shelf-grid">
         <view
@@ -198,7 +211,9 @@ function clearHistory() {
     <scroll-view v-else scroll-y class="shelf-scroll">
       <view v-if="!historyStore.history.length" class="empty-area">
         <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">暂无阅读记录</text>
+        <text class="empty-text">
+          暂无阅读记录
+        </text>
       </view>
       <view v-else class="history-list">
         <view
@@ -213,11 +228,19 @@ function clearHistory() {
             </view>
           </view>
           <view class="history-info">
-            <text class="history-title">{{ h.title }}</text>
-            <text class="history-chapter">{{ h.chapterTitle }}</text>
+            <text class="history-title">
+              {{ h.title }}
+            </text>
+            <text class="history-chapter">
+              {{ h.chapterTitle }}
+            </text>
             <view class="history-meta">
-              <text class="history-progress">{{ formatProgress(h) }}</text>
-              <text class="history-time">{{ formatTime(h.updatedAt) }}</text>
+              <text class="history-progress">
+                {{ formatProgress(h) }}
+              </text>
+              <text class="history-time">
+                {{ formatTime(h.updatedAt) }}
+              </text>
             </view>
           </view>
           <view class="history-remove" @tap.stop="removeHistory(h)">

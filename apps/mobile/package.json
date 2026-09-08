@@ -2,6 +2,7 @@
   "name": "@zplayer/mobile",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@9.9.0",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=20"
@@ -13,10 +14,12 @@
     "build:h5": "uni build",
     "build:app": "uni build -p app",
     "type-check": "vue-tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test": "vitest",
+    "test": "vitest run",
     "test:run": "vitest run",
+    "test:watch": "vitest",
     "verify:ploader": "node ../../scripts/verify-ploader-parity.mjs"
   },
   "dependencies": {
@@ -41,7 +44,7 @@
     "node-html-parser": "^7.1.0",
     "path-expression-matcher": "^1.5.0",
     "pinia": "^3.0.4",
-    "pinia-plugin-persistedstate": "^3.2.1",
+    "pinia-plugin-persistedstate": "catalog:",
     "strnum": "^2.1.2",
     "vue": "^3.5.11",
     "vue-demi": "^0.14.10",
@@ -71,12 +74,11 @@
     "@vue/tsconfig": "^0.5.1",
     "cross-env": "^10.1.0",
     "sass": "1.78.0",
-    "typescript": "~5.5.4",
+    "typescript": "catalog:",
     "unocss": "^0.62.3",
     "unplugin-auto-import": "^0.18.6",
     "vite": "^5.2.8",
-    "vitest": "^2.1.9",
-    "vue-tsc": "^2.0.28"
-  },
-  "packageManager": "pnpm@9.9.0"
+    "vitest": "catalog:",
+    "vue-tsc": "catalog:"
+  }
 }

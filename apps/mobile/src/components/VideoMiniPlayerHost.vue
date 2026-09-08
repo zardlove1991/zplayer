@@ -1,69 +1,10 @@
-<template>
-  <view v-if="visible" class="video-mini-player" :style="rootStyle">
-    <view class="vmp-video">
-      <!-- #ifdef H5 -->
-      <yb-video
-        ref="videoRef"
-        :src="session?.src || ''"
-        :type="session?.videoType || 'video'"
-        :initial-time="session?.currentTime || 0"
-        height="inherit"
-        render-type="web"
-        autoplay
-        :muted="muted"
-        :hls-config="hlsConfig"
-        :playback-rate="playbackRate"
-        @loadedmetadata="onLoadedMetadata"
-        @timeupdate="onTimeUpdate"
-        @ended="onEnded"
-      />
-      <!-- #endif -->
-      <!-- #ifdef APP-VUE -->
-      <yb-video
-        ref="videoRef"
-        :src="session?.src || ''"
-        :type="session?.videoType || 'video'"
-        :initial-time="session?.currentTime || 0"
-        height="inherit"
-        render-type="renderjs"
-        autoplay
-        :muted="muted"
-        :hls-config="hlsConfig"
-        :playback-rate="playbackRate"
-        @loadedmetadata="onLoadedMetadata"
-        @timeupdate="onTimeUpdate"
-        @ended="onEnded"
-      />
-      <!-- #endif -->
-    </view>
-
-    <!-- 遮罩：点击除按钮外任意处 → 回大播放器（iframe 会吞掉触摸，必须盖一层） -->
-    <view class="vmp-scrim" @tap="onExpand" />
-
-    <!-- 底部信息条（在遮罩之下，仅展示） -->
-    <view class="vmp-info">
-      <text class="vmp-name">{{ session?.filmName }}</text>
-      <text class="vmp-ep">{{ session?.episodeName }}</text>
-    </view>
-
-    <!-- 播放/暂停 -->
-    <view class="vmp-play" @tap.stop="onTogglePlay">
-      <wd-icon :name="playing ? 'pause' : 'play'" size="18px" color="#fff" />
-    </view>
-
-    <!-- 关闭 -->
-    <view class="vmp-close" @tap.stop="onClose">
-      <wd-icon name="close" size="12px" color="#fff" />
-    </view>
-  </view>
-</template>
-
 <script setup lang="ts">
 import { useHistoryStore, usePlayerStore } from '@zplayer/shared/video'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
-import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string'
-import { rpx2px } from '@/utils/tablet'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
+import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string'
+import { handoffPlayUrls } from '@/utils/player-handoff'
+import { rpx2px } from '@/utils/tablet'
 
 const FULLSCREEN_ROUTES = ['pages-sub/player/index', 'pages-sub/live-player/index']
 const TABBAR_ROUTES = ['pages/index/index', 'pages/favorites/index', 'pages/live/index', 'pages/my/index']
@@ -239,17 +180,18 @@ function onExpand() {
   // 先暂停再跳转，避免与播放器页短暂双音
   videoRef.value?.pause?.()
   saveHistory(lastTime.value)
+  // 剧集列表走 handoff 直通(2026-09 审计 4.8)
+  handoffPlayUrls(s.playUrls)
   const params = [
-    'id=' + s.filmId,
-    'name=' + encodeURIComponent(s.filmName),
-    'pic=' + encodeURIComponent(s.filmPic),
-    'flag=' + encodeURIComponent(s.playFlag),
-    'siteId=' + encodeURIComponent(s.siteId),
-    'index=' + s.episodeIndex,
-    'urls=' + encodeURIComponent(JSON.stringify(s.playUrls)),
+    `id=${  s.filmId}`,
+    `name=${  encodeURIComponent(s.filmName)}`,
+    `pic=${  encodeURIComponent(s.filmPic)}`,
+    `flag=${  encodeURIComponent(s.playFlag)}`,
+    `siteId=${  encodeURIComponent(s.siteId)}`,
+    `index=${  s.episodeIndex}`,
   ].join('&')
   uni.navigateTo({
-    url: '/pages-sub/player/index?' + params,
+    url: `/pages-sub/player/index?${  params}`,
     complete: () => {
       navLock = false
     },
@@ -261,6 +203,70 @@ function onClose() {
   videoMiniStore.stop()
 }
 </script>
+
+<template>
+  <view v-if="visible" class="video-mini-player" :style="rootStyle">
+    <view class="vmp-video">
+      <!-- #ifdef H5 -->
+      <yb-video
+        ref="videoRef"
+        :src="session?.src || ''"
+        :type="session?.videoType || 'video'"
+        :initial-time="session?.currentTime || 0"
+        height="inherit"
+        render-type="web"
+        autoplay
+        :muted="muted"
+        :hls-config="hlsConfig"
+        :playback-rate="playbackRate"
+        @loadedmetadata="onLoadedMetadata"
+        @timeupdate="onTimeUpdate"
+        @ended="onEnded"
+      />
+      <!-- #endif -->
+      <!-- #ifdef APP-VUE -->
+      <yb-video
+        ref="videoRef"
+        :src="session?.src || ''"
+        :type="session?.videoType || 'video'"
+        :initial-time="session?.currentTime || 0"
+        height="inherit"
+        render-type="renderjs"
+        autoplay
+        :muted="muted"
+        :hls-config="hlsConfig"
+        :playback-rate="playbackRate"
+        @loadedmetadata="onLoadedMetadata"
+        @timeupdate="onTimeUpdate"
+        @ended="onEnded"
+      />
+      <!-- #endif -->
+    </view>
+
+    <!-- 遮罩：点击除按钮外任意处 → 回大播放器（iframe 会吞掉触摸，必须盖一层） -->
+    <view class="vmp-scrim" @tap="onExpand" />
+
+    <!-- 底部信息条（在遮罩之下，仅展示） -->
+    <view class="vmp-info">
+      <text class="vmp-name">
+        {{ session?.filmName }}
+      </text>
+      <text class="vmp-ep">
+        {{ session?.episodeName }}
+      </text>
+    </view>
+
+    <!-- 播放/暂停 -->
+    <view class="vmp-play" @tap.stop="onTogglePlay">
+      <wd-icon :name="playing ? 'pause' : 'play'" size="18px" color="#fff" />
+    </view>
+
+    <!-- 关闭 -->
+    <view class="vmp-close" @tap.stop="onClose">
+      <wd-icon name="close" size="12px" color="#fff" />
+    </view>
+  </view>
+</template>
 
 <style lang="scss" scoped>
 .video-mini-player {

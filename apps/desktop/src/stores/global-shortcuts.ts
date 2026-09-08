@@ -70,10 +70,11 @@ export const useGlobalShortcutsStore = defineStore('global-shortcuts-config', ()
     if (!api?.invoke || loading.value) return
     loading.value = true
     try {
-      const result = await api.invoke<{
+      // preload.invoke 未暴露泛型参数,返回类型用 as 定型
+      const result = await api.invoke('shortcuts:get') as {
         config: GlobalShortcutsConfig
         status: Partial<GlobalShortcutRegistrationStatus>
-      }>('shortcuts:get')
+      }
       Object.assign(config, result.config)
       registrationStatus.value = normalizeStatus(result.status)
     }
@@ -90,15 +91,16 @@ export const useGlobalShortcutsStore = defineStore('global-shortcuts-config', ()
     if (!api?.invoke || saving.value) return false
     saving.value = true
     try {
-      const result = await api.invoke<{
+      // preload.invoke 未暴露泛型参数,返回类型用 as 定型
+      const result = await api.invoke(
+        'shortcuts:set',
+        next,
+      ) as {
         ok: boolean
         error?: string
         config: GlobalShortcutsConfig
         status?: Partial<GlobalShortcutRegistrationStatus>
-      }>(
-        'shortcuts:set',
-        next,
-      )
+      }
       if (!result?.ok) {
         if (result?.config) Object.assign(config, result.config)
         registrationStatus.value = normalizeStatus(result?.status)

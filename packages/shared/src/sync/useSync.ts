@@ -12,21 +12,21 @@ import { computed } from 'vue'
 // video stores
 import { useSiteStore } from '../video/stores/site'
 import { useFavoriteStore } from '../video/stores/favorite'
-import { useHistoryStore } from '../video/stores/history'
+import { useHistoryStore, MAX_HISTORY as VIDEO_HISTORY_MAX } from '../video/stores/history'
 import { usePlayerStore } from '../video/stores/player'
 import { useSettingStore } from '../video/stores/setting'
 import { useIntroSkipStore } from '../video/stores/intro-skip'
 
 // novel stores
 import { useNovelBookshelfStore } from '../novel/stores/novel-bookshelf'
-import { useNovelHistoryStore } from '../novel/stores/novel-history'
+import { useNovelHistoryStore, MAX_HISTORY as NOVEL_HISTORY_MAX } from '../novel/stores/novel-history'
 import { useNovelSourceStore } from '../novel/stores/novel-source'
 import { useNovelBookmarkStore } from '../novel/stores/novel-bookmark'
 import { useNovelSettingStore } from '../novel/stores/novel-setting'
 
 // music stores
 import { useMusicFavoriteStore } from '../music/stores/music-favorite'
-import { useMusicHistoryStore } from '../music/stores/music-history'
+import { useMusicHistoryStore, MAX_HISTORY as MUSIC_HISTORY_MAX } from '../music/stores/music-history'
 import { useMusicSearchHistoryStore } from '../music/stores/music-search-history'
 import {
   useMusicPlaylistStore,
@@ -39,7 +39,7 @@ import {
 
 // comic stores
 import { useComicBookshelfStore } from '../comic/stores/comic-bookshelf'
-import { useComicHistoryStore } from '../comic/stores/comic-history'
+import { useComicHistoryStore, MAX_HISTORY as COMIC_HISTORY_MAX } from '../comic/stores/comic-history'
 import { useComicSettingStore } from '../comic/stores/comic-setting'
 
 import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
@@ -514,7 +514,11 @@ function mergeRemoteStores(
     history.history = filterCollectionTombstones(history.history, tombstones, ITEM_KEYS.history, ITEM_TS.history)
     syncStore.tombstones.history = tombstones
     history.history.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    // 先统计后截断:截断后再算会让「本地已满 + 远端并入 N 条」场景报 added=0,提示失真
     stats.added += Math.max(0, history.history.length - before)
+    // 多端并集会超过单端 add() 的 MAX_HISTORY,合并后统一截断,否则快照随同步轮次
+    // 持续膨胀,加速撞 Gist 1MB 上限(2026-09 审计 2.4.1)
+    history.history = history.history.slice(0, VIDEO_HISTORY_MAX)
   }
 
   // 小说书架
@@ -551,6 +555,7 @@ function mergeRemoteStores(
     syncStore.tombstones['novel-history'] = tombstones
     hist.history.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     stats.added += Math.max(0, hist.history.length - before)
+    hist.history = hist.history.slice(0, NOVEL_HISTORY_MAX)
   }
 
   // 小说书源规则（origin 去重 + updatedAt LWW + 墓碑）
@@ -614,6 +619,7 @@ function mergeRemoteStores(
     syncStore.tombstones['music-history'] = tombstones
     hist.history.sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
     stats.added += Math.max(0, hist.history.length - before)
+    hist.history = hist.history.slice(0, MUSIC_HISTORY_MAX)
   }
 
   // 用户歌单（歌单级 LWW + 曲目级 added/order/removed 元数据合并）
@@ -680,6 +686,7 @@ function mergeRemoteStores(
     syncStore.tombstones['comic-history'] = tombstones
     hist.history.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     stats.added += Math.max(0, hist.history.length - before)
+    hist.history = hist.history.slice(0, COMIC_HISTORY_MAX)
   }
 
   // 跳过片头片尾：按 id 去重 + updatedAt LWW + 墓碑
@@ -912,18 +919,24 @@ export function useSync(transport: SyncTransport) {
     // 哈希只算语义内容：exportedAt/deviceId 每次都变，掺进来会造成「永远不同」的假象。
     // 算在明文上而非密文：AES-GCM 每次随机 IV，密文永不相等。
     const payloadHash = hashString(JSON.stringify({ stores, deleted, scalarTs }))
-    // 目标指纹必须含后端标识 + syncPassword（值）+ schema 版本：切后端/改密码/换 gist 后，
+    // 目标指纹必须含后端标识 + syncPassword 指纹 + schema 版本：切后端/改密码/换 gist 后，
     // 远端文件需要用新密钥/新目标重写，内容没变也不能跳过（AES-GCM 随机 IV 使密文比对无效，
     // 所以哈希算在明文上，目标用字段指纹判断）。gist 指纹含 gistId：gist 被重建（id 回填变化）
     // 后哈希自动失效强制重推。token 刻意不入指纹：换 token 后同 gistId 的远端目标与内容不变，
     // 跳过是安全的；token 无权限时 PATCH 404 → transport 自愈重建 → gistId 变化触发重推。
-    // 密码明文入指纹：同步配置本就在同一 storage 明文存密码，无新增暴露面。
+    // 密码只入指纹不存明文：lastPushedTarget 会被 persist(2026-09 审计 2.4.3),
+    // 哈希指纹达成同样的「改密码即失效」语义,且不在第二个 store 留明文。
     const backend = settingStore.syncBackend
     const webdav = config.value as WebDAVConfig
     const github = config.value as GitHubConfig
-    const target = backend === 'gist'
-      ? `gist|${SCHEMA_VERSION}|${github.gistId.trim()}|${github.syncPassword.trim()}`
-      : `webdav|${SCHEMA_VERSION}|${webdav.url}|${webdav.username}|${webdav.remotePath}|${webdav.syncPassword?.trim() ?? ''}`
+    const buildTarget = (b: string, cfg: SyncBackendConfig): string => {
+      // 密码指纹:hashString 与 payloadHash 同通道,只用于变更检测
+      const pwdFp = (pwd: string) => (pwd ? `h:${hashString(pwd)}` : '')
+      return b === 'gist'
+        ? `gist|${SCHEMA_VERSION}|${(cfg as GitHubConfig).gistId.trim()}|${pwdFp((cfg as GitHubConfig).syncPassword.trim())}`
+        : `webdav|${SCHEMA_VERSION}|${(cfg as WebDAVConfig).url}|${(cfg as WebDAVConfig).username}|${(cfg as WebDAVConfig).remotePath}|${pwdFp((cfg as WebDAVConfig).syncPassword?.trim() ?? '')}`
+    }
+    const target = buildTarget(backend, config.value)
     if (!opts.force && payloadHash === syncStore.lastPushedHash && target === syncStore.lastPushedTarget) {
       return false
     }
@@ -961,7 +974,10 @@ export function useSync(transport: SyncTransport) {
     // 流量估算：统计实际上传的字节数（加密后含 base64 膨胀，与网端一致）
     useSyncStore().recordTraffic(utf8ByteLength(content), 0)
     syncStore.lastPushedHash = payloadHash
-    syncStore.lastPushedTarget = target
+    // 用上传后的最新配置重算目标指纹:gist 首建时 transport 会回填新 gistId(config computed
+    // 已更新),若沿用上传前的 target,里面是空 gistId → 下次 push 必不匹配,多一次全量上传
+    // (2026-09 审计 2.4.2)。密码指纹同理走最新值。
+    syncStore.lastPushedTarget = buildTarget(backend, config.value)
     return true
   }
 

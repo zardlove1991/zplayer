@@ -14,48 +14,46 @@
  * 不直接触碰 plus.io 文件系统(除通过 queue 移动文件)。
  */
 
-import { useVideoCacheStore } from '@/stores/video-cache'
 import type { CachedEpisode } from '@/stores/video-cache'
-import { useSettingStore } from '@zplayer/shared/video'
 import type { EpisodeMeta } from '@/utils/cache-video/fs'
+import { useSettingStore } from '@zplayer/shared/video'
+import { useVideoCacheStore } from '@/stores/video-cache'
 import {
-  detectCacheType,
-  parseM3U8,
-  rewriteM3U8,
-  episodeDir,
-  showDir,
-  m3u8LocalManifestPath,
-  m3u8SegmentPath,
-  htmlLocalIndexPath,
-  htmlAssetPath,
   assetHashForUrl,
-  resolveAssetRelativePath,
-  extractResourceRefs,
-  rewriteHtmlRefs,
+  cacheRoot,
+  detectCacheType,
   downloadQueue,
   enqueueEpisode,
   ensureDir,
-  writeTextFile,
-  removeDirRecursively,
-  cacheRoot,
-  episodeCoverPath,
+  episodeDir,
   episodeMetaPath,
-  readEpisodeMeta,
-  writeEpisodeMeta,
-  downloadBinary,
-  patchEpisodeMeta,
+  extractResourceRefs,
   filterAdsFromM3u8,
+  htmlAssetPath,
+  htmlLocalIndexPath,
+  m3u8LocalManifestPath,
+  m3u8SegmentPath,
+  parseM3U8,
+  patchEpisodeMeta,
+  readEpisodeMeta,
+  removeDirRecursively,
+  resolveAssetRelativePath,
+  rewriteHtmlRefs,
+  rewriteM3U8,
+  showDir,
+  writeEpisodeMeta,
+  writeTextFile,
 } from '@/utils/cache-video'
-import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
 import { ensureShowCover } from '@/utils/cache-video/cover'
-import { isMetered, getCurrentNetworkType } from '@/utils/cache-video/network'
+import { getCurrentNetworkType, isMetered } from '@/utils/cache-video/network'
+import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
 
 // #ifdef APP-PLUS
 declare const plus: any
 declare const uni: any
 // #endif
 
-type DownloadInput = {
+interface DownloadInput {
   siteId: string
   videoId: string
   videoName: string
@@ -969,7 +967,7 @@ function parseSegmentIndices(names: string[]): number[] {
   const re = /^(\d{5})\.ts$/
   for (const n of names) {
     const m = re.exec(n)
-    if (m) out.push(parseInt(m[1], 10))
+    if (m) out.push(Number.parseInt(m[1], 10))
   }
   return out
 }

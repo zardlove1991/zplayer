@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type {BookLookupHint, Bookmark, MergedSearchResult, NovelBook, NovelTtsEngineName, Page, ReaderTheme, TurnPageType} from '@zplayer/shared/novel';
 /**
  * Novel Reader Page
  *
@@ -13,21 +14,21 @@
  *   - Progress tracking
  */
 import {
-  paginate, setCharWidths, type Page, type Bookmark,
-  getNovelBookDetail, lookupBook, getNovelChapterContent, getNovelChapterPage, preloadNovelAllChapters, type MergedSearchResult,
-  resolveBookSources,
-  normalizeNovelKey, novelMergeKey,
-  type NovelBook, type NovelSearchResult, type BookLookupHint,
-  useNovelHistoryStore, useNovelBookshelfStore,
-  useNovelSettingStore, useNovelTts, convertChinese, CHAR_SET_OPTIONS,
-  type ReaderTheme, type TurnPageType, type NovelTtsEngineName,
+    CHAR_SET_OPTIONS, convertChinese,
+  getNovelBookDetail, getNovelChapterContent, getNovelChapterPage, lookupBook,  normalizeNovelKey,
+  
+  novelMergeKey, 
+    paginate,
+  preloadNovelAllChapters, 
+  resolveBookSources, setCharWidths,  useNovelBookshelfStore,
+  useNovelHistoryStore, useNovelSettingStore, useNovelTts
 } from '@zplayer/shared/novel'
-import { uniResolveCache } from '@/utils/novel-resolve-cache'
-import { scheduleDataSync } from '@/utils/webdav'
-import { readNovelChapterContent, saveNovelChapter, cacheNovelChapter } from '@/utils/novel-cache'
 import { useNovelCacheStore } from '@/stores/novel-cache'
+import { cacheNovelChapter, readNovelChapterContent, saveNovelChapter } from '@/utils/novel-cache'
+import { uniResolveCache } from '@/utils/novel-resolve-cache'
 import { safeDecodeNovelId } from '@/utils/novel-url'
 import { getShellLeft, getShellWidth } from '@/utils/tablet'
+import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
   style: {
@@ -174,7 +175,7 @@ const tts = useNovelTts({
       }
     : null),
   onChapterEnd: handleChapterEnd,
-  onError: (msg) => uni.showToast({ title: '听书失败：' + msg, icon: 'none' }),
+  onError: (msg) => uni.showToast({ title: `听书失败：${  msg}`, icon: 'none' }),
 })
 const {
   isPlaying: ttsPlaying,
@@ -1323,6 +1324,9 @@ onUnload(() => {
 <template>
   <view class="reader-page app-shell-fixed" :style="{ backgroundColor: currentTheme.bg }">
     <!-- 字符宽度探针：uni.createSelectorQuery 测量这些隐藏 text 的实际渲染宽度 -->
+    <!-- eslint-disable vue/singleline-html-element-content-newline -- 探针内容必须是
+         精确单字符：eslint 自动格式化曾把它们折成多行，换行/缩进被量进字符宽度，
+         分页每行字数变少，正文不再铺满页面(2026-09 事故#3) -->
     <view class="reader-char-probes" :style="{ fontSize: '20px', fontFamily: bookOption.fontFamily, position: 'absolute', top: '-9999px', left: 0, visibility: 'hidden', whiteSpace: 'nowrap' }">
       <text class="reader-char-probe-chinese">中</text>
       <text class="reader-char-probe-lower">a</text>
@@ -1331,6 +1335,7 @@ onUnload(() => {
       <text class="reader-char-probe-space">&nbsp;</text>
       <text class="reader-char-probe-special">.</text>
     </view>
+    <!-- eslint-enable vue/singleline-html-element-content-newline -->
 
     <!-- Loading overlay：延迟 280ms 出现，缓存/秒开场景不闪；翻页小书 + 轮换文案 + 骨架条 -->
     <view
@@ -1338,7 +1343,7 @@ onUnload(() => {
       class="loading-overlay"
       :style="{
         backgroundColor: currentTheme.bg,
-        paddingTop: statusBarHeight + 'px',
+        paddingTop: `${statusBarHeight }px`,
       }"
     >
       <view class="nv-loading-head" :style="{ '--nv-ink': currentTheme.text }">
@@ -1351,14 +1356,20 @@ onUnload(() => {
             @error="coverFailed = true"
           />
           <view :key="quipIndex" class="nv-ink">
-            <text class="nv-ink-bracket">《</text>
+            <text class="nv-ink-bracket">
+              《
+            </text>
             <text
               v-for="(ch, i) in loadingQuipChars"
               :key="i"
               class="nv-ink-char"
-              :style="{ animationDelay: i * 110 + 'ms' }"
-            >{{ ch }}</text>
-            <text class="nv-ink-bracket nv-ink-bracket-close">》</text>
+              :style="{ animationDelay: `${i * 110 }ms` }"
+            >
+              {{ ch }}
+            </text>
+            <text class="nv-ink-bracket nv-ink-bracket-close">
+              》
+            </text>
           </view>
         </view>
         <view class="nv-stroke">
@@ -1369,10 +1380,10 @@ onUnload(() => {
         <view class="nv-skel" :style="{ width: '50%', height: '40rpx', marginBottom: '48rpx', background: currentTheme.skel }" />
         <view
           v-for="i in 14"
-          :key="'sk' + i"
+          :key="`sk${ i}`"
           class="nv-skel"
           :style="{
-            width: (85 + (i % 4) * 4) + '%',
+            width: `${85 + (i % 4) * 4 }%`,
             height: '32rpx',
             marginBottom: '24rpx',
             background: currentTheme.skel,
@@ -1385,7 +1396,7 @@ onUnload(() => {
     <view
       class="content-area"
       :style="{
-        paddingTop: statusBarHeight + 'px',
+        paddingTop: `${statusBarHeight }px`,
         color: currentTheme.text,
       }"
       @touchstart="onTouchStart"
@@ -1408,15 +1419,17 @@ onUnload(() => {
           <view class="page-inner">
             <template v-for="(line, li) in chapterPages[currentPageIndex - 1]" :key="li">
               <text
-                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
+                class="line" :class="[line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
                 :style="{
-                  fontSize: line.isTitle ? bookOption.titleSize + 'px' : bookOption.fontSize + 'px',
+                  fontSize: line.isTitle ? `${bookOption.titleSize }px` : `${bookOption.fontSize }px`,
                   lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
-                  textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
+                  textIndent: line.pFirst ? `${bookOption.indent }em` : '0',
                   fontWeight: line.isTitle ? '500' : 'normal',
-                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? bookOption.pGap + 'px' : '0',
+                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? `${bookOption.pGap }px` : '0',
                 }"
-              >{{ line.text }}</text>
+              >
+                {{ line.text }}
+              </text>
             </template>
           </view>
         </view>
@@ -1434,15 +1447,17 @@ onUnload(() => {
           <view class="page-inner">
             <template v-for="(line, li) in chapterPages[currentPageIndex]" :key="li">
               <text
-                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '', isSpeakingLine(line.pIndex) ? 'line-speaking' : '']"
+                class="line" :class="[line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '', isSpeakingLine(line.pIndex) ? 'line-speaking' : '']"
                 :style="{
-                  fontSize: line.isTitle ? bookOption.titleSize + 'px' : bookOption.fontSize + 'px',
+                  fontSize: line.isTitle ? `${bookOption.titleSize }px` : `${bookOption.fontSize }px`,
                   lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
-                  textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
+                  textIndent: line.pFirst ? `${bookOption.indent }em` : '0',
                   fontWeight: line.isTitle ? '500' : 'normal',
-                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? bookOption.pGap + 'px' : '0',
+                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? `${bookOption.pGap }px` : '0',
                 }"
-              >{{ line.text }}</text>
+              >
+                {{ line.text }}
+              </text>
             </template>
           </view>
         </view>
@@ -1461,15 +1476,17 @@ onUnload(() => {
           <view class="page-inner">
             <template v-for="(line, li) in chapterPages[currentPageIndex + 1]" :key="li">
               <text
-                :class="['line', line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
+                class="line" :class="[line.isTitle ? 'line-title' : '', line.center ? 'line-justify' : '']"
                 :style="{
-                  fontSize: line.isTitle ? bookOption.titleSize + 'px' : bookOption.fontSize + 'px',
+                  fontSize: line.isTitle ? `${bookOption.titleSize }px` : `${bookOption.fontSize }px`,
                   lineHeight: line.isTitle ? settingStore.lineHeight * 1.1 : settingStore.lineHeight,
-                  textIndent: line.pFirst ? bookOption.indent + 'em' : '0',
+                  textIndent: line.pFirst ? `${bookOption.indent }em` : '0',
                   fontWeight: line.isTitle ? '500' : 'normal',
-                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? bookOption.pGap + 'px' : '0',
+                  marginTop: !line.isTitle && line.pFirst && li !== 0 ? `${bookOption.pGap }px` : '0',
                 }"
-              >{{ line.text }}</text>
+              >
+                {{ line.text }}
+              </text>
             </template>
           </view>
         </view>
@@ -1477,8 +1494,12 @@ onUnload(() => {
 
       <!-- Bottom info bar (hidden while listening) -->
       <view v-if="!ttsMode" class="info-bar" :style="{ color: currentTheme.text }">
-        <text class="info-chapter">{{ chapterTitle }}</text>
-        <text class="info-page">{{ pageInfo }}</text>
+        <text class="info-chapter">
+          {{ chapterTitle }}
+        </text>
+        <text class="info-page">
+          {{ pageInfo }}
+        </text>
       </view>
     </view>
 
@@ -1487,7 +1508,7 @@ onUnload(() => {
       v-show="showMenu"
       class="top-bar app-shell-fixed"
       :style="{
-        paddingTop: statusBarHeight + 'px',
+        paddingTop: `${statusBarHeight }px`,
         backgroundColor: currentTheme.menuBg,
         color: currentTheme.menuText,
       }"
@@ -1496,7 +1517,9 @@ onUnload(() => {
         <view class="top-bar-left" @tap="goBack">
           <wd-icon name="arrow-left" size="22px" :color="currentTheme.menuText" />
         </view>
-        <text class="top-bar-title">{{ chapterTitle }}</text>
+        <text class="top-bar-title">
+          {{ chapterTitle }}
+        </text>
         <view class="top-bar-right">
           <view class="top-btn" @tap="toggleBookmark">
             <wd-icon
@@ -1513,10 +1536,14 @@ onUnload(() => {
             />
           </view>
           <view class="top-btn" @tap="showSourceSwitch = true">
-            <text :style="{ color: currentTheme.menuText }">换源</text>
+            <text :style="{ color: currentTheme.menuText }">
+              换源
+            </text>
           </view>
           <view class="top-btn" @tap="toggleTts">
-            <text :style="{ color: ttsMode ? '#e8a838' : currentTheme.menuText }">听书</text>
+            <text :style="{ color: ttsMode ? '#e8a838' : currentTheme.menuText }">
+              听书
+            </text>
           </view>
         </view>
       </view>
@@ -1531,11 +1558,15 @@ onUnload(() => {
       <view class="bottom-bar-inner">
         <view class="bottom-btn" @tap="goPrevChapter">
           <wd-icon name="arrow-left" size="18px" :color="currentTheme.menuText" />
-          <text :style="{ color: currentTheme.menuText }">上一章</text>
+          <text :style="{ color: currentTheme.menuText }">
+            上一章
+          </text>
         </view>
         <view class="bottom-btn" @tap="goToCatalog">
           <wd-icon name="list" size="18px" :color="currentTheme.menuText" />
-          <text :style="{ color: currentTheme.menuText }">目录</text>
+          <text :style="{ color: currentTheme.menuText }">
+            目录
+          </text>
         </view>
         <!-- #ifdef APP-PLUS -->
         <view class="bottom-btn" @tap="onCacheCurrentChapter">
@@ -1550,11 +1581,17 @@ onUnload(() => {
         </view>
         <!-- #endif -->
         <view class="bottom-btn" @tap="openSettings">
-          <text class="settings-icon" :style="{ color: currentTheme.menuText }">Aa</text>
-          <text :style="{ color: currentTheme.menuText }">设置</text>
+          <text class="settings-icon" :style="{ color: currentTheme.menuText }">
+            Aa
+          </text>
+          <text :style="{ color: currentTheme.menuText }">
+            设置
+          </text>
         </view>
         <view class="bottom-btn" @tap="goNextChapter">
-          <text :style="{ color: currentTheme.menuText }">下一章</text>
+          <text :style="{ color: currentTheme.menuText }">
+            下一章
+          </text>
           <wd-icon name="arrow-right" size="18px" :color="currentTheme.menuText" />
         </view>
       </view>
@@ -1579,14 +1616,20 @@ onUnload(() => {
           mode="aspectFill"
         />
         <view v-else class="tts-mini-cover tts-mini-cover-ph">
-          <text class="tts-mini-cover-glyph" :style="{ color: currentTheme.menuText }">♪</text>
+          <text class="tts-mini-cover-glyph" :style="{ color: currentTheme.menuText }">
+            ♪
+          </text>
         </view>
         <view class="tts-mini-play" @tap="tts.toggle()">
           <wd-icon :name="ttsPlaying && !ttsPaused ? 'pause' : 'play'" size="15px" color="#fff" />
         </view>
         <view class="tts-mini-info" @tap="ttsDockExpanded = true">
-          <text class="tts-mini-progress" :style="{ color: currentTheme.menuText }">{{ ttsParagraph >= 0 ? ttsParagraph + 1 : 0 }}/{{ ttsTotal }}</text>
-          <text class="tts-mini-sub" :style="{ color: currentTheme.menuText }">{{ ttsVoiceGender === 'male' ? '男声' : '女声' }} · {{ String(ttsRate).replace(/\.?0+$/, '') }}x · 展开</text>
+          <text class="tts-mini-progress" :style="{ color: currentTheme.menuText }">
+            {{ ttsParagraph >= 0 ? ttsParagraph + 1 : 0 }}/{{ ttsTotal }}
+          </text>
+          <text class="tts-mini-sub" :style="{ color: currentTheme.menuText }">
+            {{ ttsVoiceGender === 'male' ? '男声' : '女声' }} · {{ String(ttsRate).replace(/\.?0+$/, '') }}x · 展开
+          </text>
         </view>
         <view class="tts-mini-close" @tap="toggleTts">
           <wd-icon name="close" size="14px" :color="currentTheme.menuText" />
@@ -1595,25 +1638,39 @@ onUnload(() => {
       <!-- 展开态：完整控制 -->
       <template v-else>
         <view class="tts-dock-btn tts-dock-btn--primary" @tap="tts.toggle()">
-          <text :style="{ color: currentTheme.menuText }">{{ ttsPlaying && !ttsPaused ? '暂停' : '播放' }}</text>
+          <text :style="{ color: currentTheme.menuText }">
+            {{ ttsPlaying && !ttsPaused ? '暂停' : '播放' }}
+          </text>
         </view>
         <view class="tts-dock-btn" @tap="tts.stop()">
-          <text :style="{ color: currentTheme.menuText }">停止</text>
+          <text :style="{ color: currentTheme.menuText }">
+            停止
+          </text>
         </view>
         <view class="tts-dock-btn" @tap="cycleRate">
-          <text :style="{ color: currentTheme.menuText }">{{ String(ttsRate).replace(/\.?0+$/, '') }}x</text>
+          <text :style="{ color: currentTheme.menuText }">
+            {{ String(ttsRate).replace(/\.?0+$/, '') }}x
+          </text>
         </view>
         <view class="tts-dock-btn" @tap="toggleVoiceGender">
-          <text :style="{ color: currentTheme.menuText }">{{ ttsVoiceGender === 'male' ? '男声' : '女声' }}</text>
+          <text :style="{ color: currentTheme.menuText }">
+            {{ ttsVoiceGender === 'male' ? '男声' : '女声' }}
+          </text>
         </view>
         <view class="tts-dock-btn" @tap="toggleEngine">
-          <text :style="{ color: currentTheme.menuText }">{{ ttsEngineName === 'edge' ? '在线' : '本地' }}</text>
+          <text :style="{ color: currentTheme.menuText }">
+            {{ ttsEngineName === 'edge' ? '在线' : '本地' }}
+          </text>
         </view>
         <view class="tts-dock-btn" @tap="playFromCurrentPage">
-          <text :style="{ color: currentTheme.menuText }">本页</text>
+          <text :style="{ color: currentTheme.menuText }">
+            本页
+          </text>
         </view>
         <view class="tts-dock-btn" @tap="ttsDockExpanded = false">
-          <text :style="{ color: currentTheme.menuText }">收起</text>
+          <text :style="{ color: currentTheme.menuText }">
+            收起
+          </text>
         </view>
       </template>
     </view>
@@ -1626,35 +1683,53 @@ onUnload(() => {
     >
       <!-- Font size -->
       <view class="setting-row">
-        <text class="setting-label" :style="{ color: currentTheme.menuText }">字号</text>
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">
+          字号
+        </text>
         <view class="setting-controls">
           <view class="setting-btn" @tap="decreaseFontSize">
-            <text :style="{ color: currentTheme.menuText }">A-</text>
+            <text :style="{ color: currentTheme.menuText }">
+              A-
+            </text>
           </view>
-          <text class="setting-value" :style="{ color: currentTheme.menuText }">{{ settingStore.fontSize }}</text>
+          <text class="setting-value" :style="{ color: currentTheme.menuText }">
+            {{ settingStore.fontSize }}
+          </text>
           <view class="setting-btn" @tap="increaseFontSize">
-            <text :style="{ color: currentTheme.menuText }">A+</text>
+            <text :style="{ color: currentTheme.menuText }">
+              A+
+            </text>
           </view>
         </view>
       </view>
 
       <!-- Line height -->
       <view class="setting-row">
-        <text class="setting-label" :style="{ color: currentTheme.menuText }">行距</text>
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">
+          行距
+        </text>
         <view class="setting-controls">
           <view class="setting-btn" @tap="decreaseLineHeight">
-            <text :style="{ color: currentTheme.menuText }">-</text>
+            <text :style="{ color: currentTheme.menuText }">
+              -
+            </text>
           </view>
-          <text class="setting-value" :style="{ color: currentTheme.menuText }">{{ settingStore.lineHeight.toFixed(1) }}</text>
+          <text class="setting-value" :style="{ color: currentTheme.menuText }">
+            {{ settingStore.lineHeight.toFixed(1) }}
+          </text>
           <view class="setting-btn" @tap="increaseLineHeight">
-            <text :style="{ color: currentTheme.menuText }">+</text>
+            <text :style="{ color: currentTheme.menuText }">
+              +
+            </text>
           </view>
         </view>
       </view>
 
       <!-- Theme -->
       <view class="setting-row">
-        <text class="setting-label" :style="{ color: currentTheme.menuText }">主题</text>
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">
+          主题
+        </text>
         <view class="theme-swatches">
           <view
             v-for="(theme, key) in THEMES"
@@ -1669,7 +1744,9 @@ onUnload(() => {
 
       <!-- Turn type -->
       <view class="setting-row">
-        <text class="setting-label" :style="{ color: currentTheme.menuText }">翻页</text>
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">
+          翻页
+        </text>
         <view class="turn-options">
           <text
             v-for="t in ([{ value: 'cover', label: '覆盖' }, { value: 'transition', label: '平移' }, { value: 'none', label: '无' }])"
@@ -1681,13 +1758,17 @@ onUnload(() => {
               backgroundColor: turnType === t.value ? currentTheme.menuText : 'transparent',
             }"
             @tap="setTurnType(t.value as TurnPageType)"
-          >{{ t.label }}</text>
+          >
+            {{ t.label }}
+          </text>
         </view>
       </view>
 
       <!-- Character set -->
       <view class="setting-row">
-        <text class="setting-label" :style="{ color: currentTheme.menuText }">简繁</text>
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">
+          简繁
+        </text>
         <view class="turn-options">
           <text
             v-for="c in CHAR_SET_OPTIONS"
@@ -1699,7 +1780,9 @@ onUnload(() => {
               backgroundColor: settingStore.charSet === c.value ? currentTheme.menuText : 'transparent',
             }"
             @tap="settingStore.charSet = c.value"
-          >{{ c.label }}</text>
+          >
+            {{ c.label }}
+          </text>
         </view>
       </view>
     </view>
@@ -1707,18 +1790,22 @@ onUnload(() => {
     <!-- ═══ Source switch ═══ -->
     <wd-popup v-model="showSourceSwitch" position="center" :close-on-click-overlay="true" custom-style="border-radius: 24rpx; width: 80vw;">
       <view class="source-dialog" :style="{ backgroundColor: currentTheme.menuBg }">
-        <text class="source-title" :style="{ color: currentTheme.menuText }">换源</text>
+        <text class="source-title" :style="{ color: currentTheme.menuText }">
+          换源
+        </text>
 
         <view v-if="sourceSearching" style="padding: 16rpx 0;">
-          <view v-for="i in 3" :key="'sk' + i" style="display: flex; align-items: center; gap: 16rpx; padding: 20rpx 0;">
+          <view v-for="i in 3" :key="`sk${ i}`" style="display: flex; align-items: center; gap: 16rpx; padding: 20rpx 0;">
             <view class="nv-skel" :style="{ width: '48rpx', height: '48rpx', borderRadius: '50%', background: currentTheme.skel }" />
-            <view class="nv-skel" :style="{ width: (40 + i * 15) + '%', height: '28rpx', background: currentTheme.skel }" />
+            <view class="nv-skel" :style="{ width: `${40 + i * 15 }%`, height: '28rpx', background: currentTheme.skel }" />
           </view>
         </view>
 
         <view v-else-if="sourceResults" class="source-list">
           <view class="source-current">
-            <text :style="{ color: currentTheme.menuText }">当前：{{ sourceResults.preferredSite }}</text>
+            <text :style="{ color: currentTheme.menuText }">
+              当前：{{ sourceResults.preferredSite }}
+            </text>
           </view>
           <view
             v-for="src in sourceResults.sources"
@@ -1730,17 +1817,23 @@ onUnload(() => {
             <text :style="{ color: src.site === site ? '#e8a838' : currentTheme.menuText }">
               {{ src.site }}
             </text>
-            <text v-if="src.site === site" class="source-check">✓</text>
+            <text v-if="src.site === site" class="source-check">
+              ✓
+            </text>
           </view>
         </view>
 
         <view v-else class="source-empty">
-          <text :style="{ color: currentTheme.text }">未找到其他书源</text>
+          <text :style="{ color: currentTheme.text }">
+            未找到其他书源
+          </text>
         </view>
 
         <view class="source-footer">
           <view class="source-close-btn" @tap="showSourceSwitch = false">
-            <text :style="{ color: currentTheme.menuText }">关闭</text>
+            <text :style="{ color: currentTheme.menuText }">
+              关闭
+            </text>
           </view>
         </view>
       </view>

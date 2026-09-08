@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import SongItem from '@/components/music/SongItem.vue'
-
-import { useMusicPlaylistStore, useMusicFavoriteStore } from '@zplayer/shared/music'
-import { scheduleDataSync } from '@/utils/webdav'
 import type { MusicSong } from '@zplayer/shared/music'
+
+import { useMusicFavoriteStore, useMusicPlaylistStore } from '@zplayer/shared/music'
+import SongItem from '@/components/music/SongItem.vue'
+import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
   layout: 'default',
@@ -125,7 +125,9 @@ onLoad((options) => {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="header-title">{{ playlist?.name || '歌单' }}</text>
+      <text class="header-title">
+        {{ playlist?.name || '歌单' }}
+      </text>
       <view class="header-placeholder" />
     </view>
 
@@ -140,11 +142,17 @@ onLoad((options) => {
           </view>
         </view>
         <view class="hero-info">
-          <text class="hero-name">{{ playlist.name }}</text>
-          <text class="hero-count">{{ songs.length }} 首</text>
+          <text class="hero-name">
+            {{ playlist.name }}
+          </text>
+          <text class="hero-count">
+            {{ songs.length }} 首
+          </text>
           <view class="play-all-btn" @tap="playAll">
             <wd-icon name="play" size="16px" color="#fff" />
-            <text class="play-all-text">播放全部</text>
+            <text class="play-all-text">
+              播放全部
+            </text>
           </view>
         </view>
       </view>
@@ -152,19 +160,27 @@ onLoad((options) => {
       <view class="toolbar">
         <view class="tool-btn" @tap="openRename">
           <wd-icon name="edit" size="16px" color="var(--zy-text-secondary)" />
-          <text class="tool-btn-text">重命名</text>
+          <text class="tool-btn-text">
+            重命名
+          </text>
         </view>
         <view class="tool-btn" @tap="importFromFavorites">
           <wd-icon name="add" size="16px" color="var(--zy-text-secondary)" />
-          <text class="tool-btn-text">从收藏导入</text>
+          <text class="tool-btn-text">
+            从收藏导入
+          </text>
         </view>
         <view v-if="songs.length" class="tool-btn" @tap="onClear">
           <wd-icon name="close" size="16px" color="var(--zy-text-secondary)" />
-          <text class="tool-btn-text">清空</text>
+          <text class="tool-btn-text">
+            清空
+          </text>
         </view>
         <view class="tool-btn tool-btn-danger" @tap="onRemovePlaylist">
           <wd-icon name="delete" size="16px" color="#ef4444" />
-          <text class="tool-btn-text">删除歌单</text>
+          <text class="tool-btn-text">
+            删除歌单
+          </text>
         </view>
       </view>
 
@@ -183,19 +199,27 @@ onLoad((options) => {
       </scroll-view>
 
       <view v-else class="state">
-        <text class="state-text">歌单还是空的，去音乐库或搜索页把喜欢的歌加进来</text>
+        <text class="state-text">
+          歌单还是空的，去音乐库或搜索页把喜欢的歌加进来
+        </text>
       </view>
     </template>
 
     <view v-else class="state">
-      <text class="state-text">歌单不存在或已被删除</text>
-      <view class="state-back" @tap="goBack">返回</view>
+      <text class="state-text">
+        歌单不存在或已被删除
+      </text>
+      <view class="state-back" @tap="goBack">
+        返回
+      </view>
     </view>
 
     <!-- 重命名弹层 -->
     <view v-if="showRename" class="sheet-mask" @tap="showRename = false">
       <view class="sheet app-shell-dock" @tap.stop>
-        <text class="sheet-title">重命名歌单</text>
+        <text class="sheet-title">
+          重命名歌单
+        </text>
         <input
           v-model="renameName"
           class="sheet-input"
@@ -203,10 +227,14 @@ onLoad((options) => {
           :maxlength="30"
           confirm-type="done"
           @confirm="submitRename"
-        />
+        >
         <view class="sheet-actions">
-          <view class="sheet-btn cancel" @tap="showRename = false">取消</view>
-          <view class="sheet-btn ok" @tap="submitRename">保存</view>
+          <view class="sheet-btn cancel" @tap="showRename = false">
+            取消
+          </view>
+          <view class="sheet-btn ok" @tap="submitRename">
+            保存
+          </view>
         </view>
       </view>
     </view>

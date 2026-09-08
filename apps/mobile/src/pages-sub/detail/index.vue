@@ -1,23 +1,24 @@
 <script setup lang="ts">
 
+import type { CmsVideoDetail, DoubanComment, TmdbCastMember, TmdbCreditItem  } from '@zplayer/shared/video'
+
+import { createAdapter, doubanGetComments , matchLocalVideoByTitle, splitCreditNames , useFavoriteStore , useHistoryStore, useSettingStore, useSiteStore, useTmdbEnrich  } from '@zplayer/shared/video'
+
+
+
+
+import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
+import { useVideoCacheStore } from '@/stores/video-cache'
+import { deriveEpisodeKey } from '@/utils/cache-video'
+import { preloadDoubanAvatars } from '@/utils/douban-avatar'
+import { handoffPlayUrls } from '@/utils/player-handoff'
+import { scheduleDataSync } from '@/utils/webdav'
 definePage({
   style: {
     navigationBarTitleText: '',
     navigationStyle: 'custom',
   },
 })
-import { useSiteStore } from '@zplayer/shared/video'
-import { useFavoriteStore } from '@zplayer/shared/video'
-import { createAdapter, splitCreditNames } from '@zplayer/shared/video'
-import type { CmsVideoDetail } from '@zplayer/shared/video'
-import { useHistoryStore } from '@zplayer/shared/video'
-import { scheduleDataSync } from '@/utils/webdav'
-import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
-import { useVideoCacheStore } from '@/stores/video-cache'
-import { deriveEpisodeKey } from '@/utils/cache-video'
-import { preloadDoubanAvatars } from '@/utils/douban-avatar'
-import { useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
-import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
 
 const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
@@ -136,6 +137,11 @@ function openTmdbActor(actor: TmdbCastMember) {
 
 
 async function openWork(w: TmdbCreditItem) {
+  // currentSite 类型是 Site | undefined;未配源时 createAdapter 会 throw,走搜索兜底
+  if (!siteStore.currentSite) {
+    searchActor(w.title)
+    return
+  }
   const adapter = createAdapter(siteStore.currentSite)
   if (!adapter) {
     searchActor(w.title)
@@ -248,17 +254,18 @@ async function loadDetail() {
 function goPlay(episodeIndex: number) {
   if (!detail.value) return
   const flag = detail.value.playFlags[activeFlagIndex.value] || ''
-  const urls = JSON.stringify(detail.value.playUrls[activeFlagIndex.value] || [])
+  const playUrls = detail.value.playUrls[activeFlagIndex.value] || []
   const pic = detail.value.pic || ''
+  // 剧集列表走 handoff 直通:几百集长剧 JSON 超 URL 长度限制(2026-09 审计 4.8)
+  handoffPlayUrls(playUrls)
   const params = [
-    'id=' + detail.value.id,
-    'name=' + encodeURIComponent(detail.value.name),
-    'pic=' + encodeURIComponent(pic),
-    'flag=' + encodeURIComponent(flag),
-    'index=' + episodeIndex,
-    'urls=' + encodeURIComponent(urls),
+    `id=${  detail.value.id}`,
+    `name=${  encodeURIComponent(detail.value.name)}`,
+    `pic=${  encodeURIComponent(pic)}`,
+    `flag=${  encodeURIComponent(flag)}`,
+    `index=${  episodeIndex}`,
   ].join('&')
-  uni.navigateTo({ url: '/pages-sub/player/index?' + params })
+  uni.navigateTo({ url: `/pages-sub/player/index?${  params}` })
 }
 
 function playFirst() {
@@ -526,14 +533,16 @@ async function onDownloadSelected() {
   <view
     class="detail-page"
     :class="{ 'has-dock': detail && episodes.length > 0 && !batchMode }"
-    :style="{ '--status-h': (statusBarHeight || 0) + 'px' }"
+    :style="{ '--status-h': `${statusBarHeight || 0 }px` }"
   >
     <!-- Nav -->
-    <view class="nav" :class="{ solid: navSolid }" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="nav" :class="{ solid: navSolid }" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
       </view>
-      <text class="nav-title" :class="{ shown: navTitleShown }">{{ detail?.name }}</text>
+      <text class="nav-title" :class="{ shown: navTitleShown }">
+        {{ detail?.name }}
+      </text>
       <view class="nav-actions">
         <view class="nav-btn" :class="{ 'is-fav': isFav }" @tap="toggleFavorite">
           <wd-icon
@@ -580,7 +589,7 @@ async function onDownloadSelected() {
             <view class="skel skel-line w20" />
           </view>
           <view class="eps-grid">
-            <view class="skel skel-ep" v-for="i in 12" :key="i" />
+            <view v-for="i in 12" :key="i" class="skel skel-ep" />
           </view>
         </view>
       </view>
@@ -598,20 +607,36 @@ async function onDownloadSelected() {
         <view class="hero-body">
           <image class="poster" :src="proxyResourceUrl(detail.pic || '')" mode="aspectFill" />
           <view class="hero-meta">
-            <text class="title">{{ detail.name }}</text>
-            <view class="score-row" v-if="scoreValue || tmdbScoreText">
+            <text class="title">
+              {{ detail.name }}
+            </text>
+            <view v-if="scoreValue || tmdbScoreText" class="score-row">
               <view v-if="scoreValue" class="score-item">
-                <text class="score-star">★</text>
-                <text class="score-num">{{ scoreValue }}</text>
-                <text class="score-src">{{ scoreSource }}</text>
+                <text class="score-star">
+                  ★
+                </text>
+                <text class="score-num">
+                  {{ scoreValue }}
+                </text>
+                <text class="score-src">
+                  {{ scoreSource }}
+                </text>
               </view>
               <view v-if="tmdbScoreText" class="score-item">
-                <text class="score-num tmdb">{{ tmdbScoreText }}</text>
-                <text class="score-src">TMDB</text>
+                <text class="score-num tmdb">
+                  {{ tmdbScoreText }}
+                </text>
+                <text class="score-src">
+                  TMDB
+                </text>
               </view>
             </view>
-            <text v-if="metaLine" class="meta-line">{{ metaLine }}</text>
-            <text v-if="detail.last" class="meta-status">{{ detail.last }}</text>
+            <text v-if="metaLine" class="meta-line">
+              {{ metaLine }}
+            </text>
+            <text v-if="detail.last" class="meta-status">
+              {{ detail.last }}
+            </text>
           </view>
         </view>
       </view>
@@ -619,35 +644,45 @@ async function onDownloadSelected() {
       <!-- Content -->
       <view class="content">
         <!-- Description -->
-        <view class="section" v-if="detail.desc">
-          <text class="desc" :class="{ clamped: !descExpanded }">{{ detail.desc }}</text>
-          <text class="desc-toggle" v-if="detail.desc.length > 80" @tap="descExpanded = !descExpanded">
+        <view v-if="detail.desc" class="section">
+          <text class="desc" :class="{ clamped: !descExpanded }">
+            {{ detail.desc }}
+          </text>
+          <text v-if="detail.desc.length > 80" class="desc-toggle" @tap="descExpanded = !descExpanded">
             {{ descExpanded ? '收起' : '展开' }}
           </text>
         </view>
 
         <!-- Credits -->
-        <view class="credits" v-if="detail.director || detail.actor">
-          <view class="credit-row" v-if="detail.director">
-            <text class="credit-label">导演</text>
-            <text class="credit-value">{{ detail.director }}</text>
+        <view v-if="detail.director || detail.actor" class="credits">
+          <view v-if="detail.director" class="credit-row">
+            <text class="credit-label">
+              导演
+            </text>
+            <text class="credit-value">
+              {{ detail.director }}
+            </text>
           </view>
-          <view class="credit-row" v-if="detail.actor">
-            <text class="credit-label">演员</text>
+          <view v-if="detail.actor" class="credit-row">
+            <text class="credit-label">
+              演员
+            </text>
             <view class="actor-chips">
               <text
                 v-for="actor in actorList"
                 :key="actor"
                 class="actor-chip"
                 @tap="searchActor(actor)"
-              >{{ actor }}</text>
+              >
+                {{ actor }}
+              </text>
             </view>
           </view>
         </view>
 
 
         <!-- Flags -->
-        <view class="flag-row" v-if="detail.playFlags.length > 1">
+        <view v-if="detail.playFlags.length > 1" class="flag-row">
           <scroll-view scroll-x class="flag-scroll" :show-scrollbar="false">
             <view
               v-for="(flag, i) in detail.playFlags"
@@ -664,14 +699,22 @@ async function onDownloadSelected() {
         <!-- Episodes -->
         <view class="eps">
           <view class="eps-header">
-            <text class="eps-title">选集</text>
+            <text class="eps-title">
+              选集
+            </text>
             <view class="eps-header-right">
               <!-- #ifdef APP-PLUS -->
-              <text v-if="!batchMode" class="eps-batch-btn" @tap="enterBatch">批量下载</text>
-              <text v-else class="eps-count">已选 {{ selectedCount }} 集</text>
+              <text v-if="!batchMode" class="eps-batch-btn" @tap="enterBatch">
+                批量下载
+              </text>
+              <text v-else class="eps-count">
+                已选 {{ selectedCount }} 集
+              </text>
               <!-- #endif -->
             </view>
-            <text v-if="!batchMode" class="eps-count">{{ episodes.length }} 集</text>
+            <text v-if="!batchMode" class="eps-count">
+              {{ episodes.length }} 集
+            </text>
           </view>
           <view class="eps-grid">
             <view
@@ -684,7 +727,9 @@ async function onDownloadSelected() {
               }"
               @tap="batchMode ? toggleEp(ep.index) : goPlay(ep.index)"
             >
-              <text class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</text>
+              <text class="ep-name">
+                {{ ep.name || `第${ep.index + 1}集` }}
+              </text>
               <!-- 选中勾(仅批量模式) -->
               <view v-if="batchMode" class="ep-check" :class="{ checked: selectedEps.has(ep.index) }">
                 <wd-icon v-if="selectedEps.has(ep.index)" name="check" size="14px" color="#fff" />
@@ -711,25 +756,39 @@ async function onDownloadSelected() {
             class="detail-tab"
             :class="{ active: detailTab === t.key }"
             @tap="switchDetailTab(t.key)"
-          >{{ t.label }}</text>
+          >
+            {{ t.label }}
+          </text>
         </view>
         <!-- TMDB 演员照片（Key 未配置或未命中时不显示） -->
         <view v-show="detailTab === 'cast'" class="tmdb-cast">
-          <view v-if="tmdbState === 'loading'" class="tmdb-cast-empty">加载中…</view>
-          <view v-else-if="tmdbState === 'error' && tmdbError" class="tmdb-cast-empty">{{ tmdbError }}</view>
-          <view v-else-if="!tmdbCast.length" class="tmdb-cast-empty">暂无演员信息</view>
+          <view v-if="tmdbState === 'loading'" class="tmdb-cast-empty">
+            加载中…
+          </view>
+          <view v-else-if="tmdbState === 'error' && tmdbError" class="tmdb-cast-empty">
+            {{ tmdbError }}
+          </view>
+          <view v-else-if="!tmdbCast.length" class="tmdb-cast-empty">
+            暂无演员信息
+          </view>
           <scroll-view v-else scroll-x class="tmdb-cast-scroll" :show-scrollbar="false">
             <view
-              class="tmdb-cast-item"
-              :class="{ active: selectedTmdbActor?.id === a.id }"
               v-for="a in tmdbCast"
               :key="a.id"
+              class="tmdb-cast-item"
+              :class="{ active: selectedTmdbActor?.id === a.id }"
               @tap="openTmdbActor(a)"
             >
               <image v-if="a.photoUrl" class="tmdb-cast-photo" :src="a.photoUrl" mode="aspectFill" />
-              <view v-else class="tmdb-cast-photo tmdb-cast-photo-empty">🎭</view>
-              <text class="tmdb-cast-name">{{ a.name }}</text>
-              <text v-if="a.character" class="tmdb-cast-char">{{ a.character }}</text>
+              <view v-else class="tmdb-cast-photo tmdb-cast-photo-empty">
+                🎭
+              </view>
+              <text class="tmdb-cast-name">
+                {{ a.name }}
+              </text>
+              <text v-if="a.character" class="tmdb-cast-char">
+                {{ a.character }}
+              </text>
             </view>
           </scroll-view>
         </view>
@@ -737,15 +796,23 @@ async function onDownloadSelected() {
         <!-- TMDB 演员作品（点击演员卡片内联展开，不弹窗） -->
         <view v-if="selectedTmdbActor" v-show="detailTab === 'cast'" class="tmdb-works-panel">
           <view class="tmdb-works-panel-head">
-            <text class="tmdb-works-panel-name">{{ selectedTmdbActor.name }} 的作品</text>
-            <text class="tmdb-works-panel-close" @tap="selectedTmdbActor = null">收起</text>
+            <text class="tmdb-works-panel-name">
+              {{ selectedTmdbActor.name }} 的作品
+            </text>
+            <text class="tmdb-works-panel-close" @tap="selectedTmdbActor = null">
+              收起
+            </text>
           </view>
-          <view v-if="!selectedTmdbActor.works" class="tmdb-works-empty">加载中…</view>
-          <view v-else-if="!selectedTmdbActor.works.length" class="tmdb-works-empty">暂无作品</view>
+          <view v-if="!selectedTmdbActor.works" class="tmdb-works-empty">
+            加载中…
+          </view>
+          <view v-else-if="!selectedTmdbActor.works.length" class="tmdb-works-empty">
+            暂无作品
+          </view>
           <scroll-view scroll-x class="tmdb-works-scroll" :show-scrollbar="false">
             <view
               v-for="w in selectedTmdbActor.works"
-              :key="w.mediaType + '-' + w.id"
+              :key="`${w.mediaType }-${ w.id}`"
               class="tmdb-work-card"
               @tap="openWork(w)"
             >
@@ -754,12 +821,20 @@ async function onDownloadSelected() {
                 :class="{ 'tmdb-work-poster-empty': !w.posterUrl }"
                 :style="w.posterUrl ? { backgroundImage: `url(${w.posterUrl})` } : {}"
               >
-                <text v-if="!w.posterUrl" class="tmdb-work-poster-placeholder">🎬</text>
+                <text v-if="!w.posterUrl" class="tmdb-work-poster-placeholder">
+                  🎬
+                </text>
               </view>
-              <text class="tmdb-work-title">{{ w.title }}</text>
+              <text class="tmdb-work-title">
+                {{ w.title }}
+              </text>
               <view class="tmdb-work-meta">
-                <text v-if="w.year" class="tmdb-work-year">{{ w.year }}</text>
-                <text v-if="w.character" class="tmdb-work-char">{{ w.character }}</text>
+                <text v-if="w.year" class="tmdb-work-year">
+                  {{ w.year }}
+                </text>
+                <text v-if="w.character" class="tmdb-work-char">
+                  {{ w.character }}
+                </text>
               </view>
             </view>
           </scroll-view>
@@ -767,54 +842,80 @@ async function onDownloadSelected() {
 
         <!-- 豆瓣短评（CMS 未带 doubanId 时整块隐藏） -->
         <view v-show="detailTab === 'douban'" class="douban-comments">
-          <view v-if="!doubanCommentsId" class="douban-comments-empty">暂无短评</view>
-          <block v-else>
-
-          <view v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">加载中…</view>
-
-          <view v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
-            <text class="douban-comments-error-text">{{ doubanCommentsError }}</text>
-            <view class="douban-load-btn" @tap="startDoubanComments">重试</view>
+          <view v-if="!doubanCommentsId" class="douban-comments-empty">
+            暂无短评
           </view>
-
           <block v-else>
-            <view v-if="doubanCommentsTotal" class="douban-comments-total">
-              {{ doubanCommentsTotal > doubanComments.length ? `共 ${doubanCommentsTotal} 条短评` : `已加载 ${doubanComments.length} 条短评` }}
+            <view v-if="doubanCommentsLoading && !doubanComments.length" class="douban-comments-loading">
+              加载中…
             </view>
-            <view class="douban-comments-list">
-              <view v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
-                <image v-if="c.user.avatar" class="douban-comment-avatar" :src="proxyResourceUrl(c.user.avatar)" mode="aspectFill" @error="markDoubanAvatarBroken(c)" />
-                <view v-else class="douban-comment-avatar douban-comment-avatar-empty">豆</view>
-                <view class="douban-comment-main">
-                  <view class="douban-comment-head">
-                    <text class="douban-comment-name">{{ c.user.name || '豆瓣用户' }}</text>
-                    <text v-if="c.rating" class="douban-comment-stars">
-                      <text class="douban-comment-stars-on">{{ '★'.repeat(c.rating) }}</text><text class="douban-comment-stars-off">{{ '★'.repeat(5 - c.rating) }}</text>
-                    </text>
-                    <text v-if="c.ipLocation" class="douban-comment-ip">{{ c.ipLocation }}</text>
+
+            <view v-else-if="doubanCommentsError && !doubanComments.length" class="douban-comments-error">
+              <text class="douban-comments-error-text">
+                {{ doubanCommentsError }}
+              </text>
+              <view class="douban-load-btn" @tap="startDoubanComments">
+                重试
+              </view>
+            </view>
+
+            <block v-else>
+              <view v-if="doubanCommentsTotal" class="douban-comments-total">
+                {{ doubanCommentsTotal > doubanComments.length ? `共 ${doubanCommentsTotal} 条短评` : `已加载 ${doubanComments.length} 条短评` }}
+              </view>
+              <view class="douban-comments-list">
+                <view v-for="c in doubanComments" :key="c.id || c.content" class="douban-comment">
+                  <image v-if="c.user.avatar" class="douban-comment-avatar" :src="proxyResourceUrl(c.user.avatar)" mode="aspectFill" @error="markDoubanAvatarBroken(c)" />
+                  <view v-else class="douban-comment-avatar douban-comment-avatar-empty">
+                    豆
                   </view>
-                  <text class="douban-comment-content">{{ c.content }}</text>
-                  <view class="douban-comment-foot">
-                    <text v-if="c.createTime" class="douban-comment-time">{{ c.createTime }}</text>
-                    <text v-if="c.votes" class="douban-comment-votes">👍 {{ c.votes }}</text>
+                  <view class="douban-comment-main">
+                    <view class="douban-comment-head">
+                      <text class="douban-comment-name">
+                        {{ c.user.name || '豆瓣用户' }}
+                      </text>
+                      <text v-if="c.rating" class="douban-comment-stars">
+                        <text class="douban-comment-stars-on">
+                          {{ '★'.repeat(c.rating) }}
+                        </text><text class="douban-comment-stars-off">
+                          {{ '★'.repeat(5 - c.rating) }}
+                        </text>
+                      </text>
+                      <text v-if="c.ipLocation" class="douban-comment-ip">
+                        {{ c.ipLocation }}
+                      </text>
+                    </view>
+                    <text class="douban-comment-content">
+                      {{ c.content }}
+                    </text>
+                    <view class="douban-comment-foot">
+                      <text v-if="c.createTime" class="douban-comment-time">
+                        {{ c.createTime }}
+                      </text>
+                      <text v-if="c.votes" class="douban-comment-votes">
+                        👍 {{ c.votes }}
+                      </text>
+                    </view>
                   </view>
                 </view>
               </view>
-            </view>
-            <view v-if="doubanCommentsDone && !doubanComments.length" class="douban-comments-empty">暂无短评</view>
-
-            <view v-if="doubanCommentsError" class="douban-comments-error">
-              <text class="douban-comments-error-text">{{ doubanCommentsError }}</text>
-            </view>
-            <view v-if="!doubanCommentsDone" class="douban-comments-more">
-              <view class="douban-load-btn" :class="{ disabled: doubanCommentsLoading }" @tap="loadDoubanComments">
-                {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
+              <view v-if="doubanCommentsDone && !doubanComments.length" class="douban-comments-empty">
+                暂无短评
               </view>
-            </view>
-          </block>
+
+              <view v-if="doubanCommentsError" class="douban-comments-error">
+                <text class="douban-comments-error-text">
+                  {{ doubanCommentsError }}
+                </text>
+              </view>
+              <view v-if="!doubanCommentsDone" class="douban-comments-more">
+                <view class="douban-load-btn" :class="{ disabled: doubanCommentsLoading }" @tap="loadDoubanComments">
+                  {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
+                </view>
+              </view>
+            </block>
           </block>
         </view>
-
       </view>
     </template>
 
@@ -822,15 +923,21 @@ async function onDownloadSelected() {
     <view v-if="detail && episodes.length && !batchMode" class="play-dock">
       <view class="play-cta" @tap="playCta">
         <wd-icon name="play-circle-stroke" size="22px" />
-        <text class="cta-text">{{ ctaLabel }}</text>
-        <text class="cta-sub">共 {{ episodes.length }} 集</text>
+        <text class="cta-text">
+          {{ ctaLabel }}
+        </text>
+        <text class="cta-sub">
+          共 {{ episodes.length }} 集
+        </text>
       </view>
     </view>
 
     <!-- 批量下载操作栏 -->
     <!-- #ifdef APP-PLUS -->
     <view v-if="batchMode" class="batch-bar">
-      <view class="batch-bar-btn" @tap="toggleSelectAll">全选</view>
+      <view class="batch-bar-btn" @tap="toggleSelectAll">
+        全选
+      </view>
       <view class="batch-bar-spacer" />
       <view
         class="batch-bar-primary"
@@ -839,7 +946,9 @@ async function onDownloadSelected() {
       >
         下载已选 {{ selectedCount }} 集
       </view>
-      <view class="batch-bar-btn" @tap="exitBatch">取消</view>
+      <view class="batch-bar-btn" @tap="exitBatch">
+        取消
+      </view>
     </view>
     <!-- #endif -->
   </view>

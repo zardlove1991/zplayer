@@ -5,3 +5,12 @@ onlyBuiltDependencies:
   - electron
   - electron-winstaller
   - esbuild
+# 跨包统一版本。unocss 刻意不进 catalog:mobile ^0.62.3(presetUni 配套)与
+# app-core ^0.65.0(desktop/tv vite6 配套)跨大版本,统一任一侧都有视觉/构建回归风险,
+# 待单独验证后再合并(见 docs/AUDIT-REMEDIATION-PLAN-2026-09.md 批次 0)。
+catalog:
+  typescript: ~5.5.4
+  vue-tsc: ^2.0.28
+  vitest: ^2.1.9
+  pinia-plugin-persistedstate: ^3.2.3
+  "@types/node": ^22.18.0

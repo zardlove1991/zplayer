@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
@@ -26,9 +27,11 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0",
-    "@tailwindcss/vite": "^4.2.2",
+    "@types/node": "catalog:",
+    "@unocss/vite": "^0.65.0",
     "@vitejs/plugin-vue": "^5.2.1",
-    "tailwindcss": "^4.2.2",
-    "vite": "^6.0.0"
+    "typescript": "catalog:",
+    "vite": "^6.0.0",
+    "vue-tsc": "catalog:"
   }
 }

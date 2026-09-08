@@ -1,17 +1,18 @@
 <script setup lang="ts">
 
+import type { Site } from '@zplayer/shared/video'
+import type { SiteHealth } from '@/types/site-health'
+import { useSiteStore } from '@zplayer/shared/video'
+import { useSiteHealth } from '@/composables/useSiteHealth'
+import { onAppJsonFilePicked, startAppJsonFilePick } from '@/utils/app-file-picker'
+import { summarizeTestResult } from '@/utils/site-health/format'
+import { scheduleDataSync } from '@/utils/webdav'
 definePage({
   style: {
     navigationBarTitleText: '',
     navigationStyle: 'custom',
   },
 })
-import { useSiteStore } from '@zplayer/shared/video'
-import type { Site } from '@zplayer/shared/video'
-import { useSiteHealth } from '@/composables/useSiteHealth'
-import { summarizeTestResult } from '@/utils/site-health/format'
-import { scheduleDataSync } from '@/utils/webdav'
-import type { SiteHealth } from '@/types/site-health'
 
 const siteStore = useSiteStore()
 const { checkOneInline } = useSiteHealth()
@@ -19,9 +20,7 @@ const testing = ref(false)
 const testResult = ref<SiteHealth | null>(null)
 
 function buildPreviewSite(): Site {
-  const ext = form.type === 'bilibili'
-    ? { rid: bilibiliRid.value }
-    : form.ext
+  const ext = resolveFormExt()
   return {
     id: 'preview',
     name: form.name || 'preview',
@@ -82,6 +81,15 @@ const form = reactive({
   ext: {} as Record<string, any>,
 })
 const bilibiliRid = ref(3)
+// 编辑 string ext 站点时暂存原始 ext(t3 系 API 地址等),保存/预览时原样带回
+const originalStringExt = ref('')
+
+/** 表单 ext 的最终写回值:bilibili 用 rid;string ext 站点用原始 string;其余用表单 */
+function resolveFormExt(): string | Record<string, any> {
+  if (form.type === 'bilibili') return { rid: bilibiliRid.value }
+  if (originalStringExt.value) return originalStringExt.value
+  return form.ext
+}
 
 const isEdit = computed(() => !!editId.value)
 
@@ -108,8 +116,24 @@ onLoad((options: any) => {
       form.url = site.url
       form.type = site.type
       form.enabled = site.enabled
-      form.ext = site.ext || {}
-      if (site.type === 'bilibili') bilibiliRid.value = site.ext?.rid || 3
+      // ext 现在是 string | object 双形态(聚合插件导入 string ext,2026-09 批次 2.3.2)。
+      // 表单只编辑 object 形态;string ext(t3 系 API 地址等)原样保存在 originalStringExt,
+      // 保存/预览时优先带回 —— 否则改个名字保存就会把 string ext 覆盖成 {},源直接不可用
+      // (2026-09 审查 P1-1)
+      if (typeof site.ext === 'string') {
+        originalStringExt.value = site.ext
+        form.ext = {}
+      } else {
+        originalStringExt.value = ''
+        form.ext = site.ext || {}
+      }
+      if (site.type === 'bilibili') {
+        const extObj = typeof site.ext === 'object' && site.ext ? site.ext : undefined
+        bilibiliRid.value = extObj?.rid || 3
+      }
+    }
+    else {
+      originalStringExt.value = ''
     }
   }
 })
@@ -123,7 +147,7 @@ function save() {
     uni.showToast({ title: '请填写地址', icon: 'none' })
     return
   }
-  const ext = form.type === 'bilibili' ? { rid: bilibiliRid.value } : form.ext
+  const ext = resolveFormExt()
   if (isEdit.value) {
     siteStore.updateSite(editId.value, { ...form, ext })
   } else {
@@ -206,48 +230,17 @@ function importJson() {
   // #endif
 
   // #ifdef APP-VUE
-  // App 端使用 Native.js 调用 Android 系统文件选择器
-  try {
-    const Intent = plus.android.importClass('android.content.Intent')
-    const mainActivity = plus.android.runtimeMainActivity()
-    const intent = new Intent(Intent.ACTION_GET_CONTENT)
-    intent.setType('application/json')
-    intent.addCategory(Intent.CATEGORY_OPENABLE)
-    const REQUEST_CODE = 1001
-    mainActivity.startActivityForResult(intent, REQUEST_CODE)
-    plus.android.implements('io.dcloud.feature.uniapp.AbsActivityResultListener', {
-      onActivityResult(code: number, resultCode: number, data: any) {
-        if (resultCode === -1 && data) {
-          const uri = data.getData()
-          const ContentResolver = plus.android.importClass('android.content.ContentResolver')
-          const resolver = mainActivity.getContentResolver()
-          const inputStream = resolver.openInputStream(uri)
-          const BufferedReader = plus.android.importClass('java.io.BufferedReader')
-          const InputStreamReader = plus.android.importClass('java.io.InputStreamReader')
-          const reader = new BufferedReader(new InputStreamReader(inputStream, 'UTF-8'))
-          const sb = new (plus.android.importClass('java.lang.StringBuilder'))()
-          let line = reader.readLine()
-          while (line !== null) {
-            sb.append(line)
-            line = reader.readLine()
-          }
-          reader.close()
-          inputStream.close()
-          const jsonStr = sb.toString()
-          try {
-            handleImport(JSON.parse(jsonStr))
-          } catch {
-            uni.showToast({ title: 'JSON 格式错误', icon: 'none' })
-          }
-        }
-      },
-    })
-    plus.android.addEventListener('activityResult', (e: any) => {
-      if (e?.requestCode === REQUEST_CODE) {
-        // handled by listener above
-      }
-    })
-  } catch {
+  // App 端系统文件选择器 —— 走 utils/app-file-picker 单例桥。旧实现在本函数里每次
+  // plus.android.implements 注册新监听且无法注销,第 N 次导入选一次文件触发 N 次
+  // handleImport(2026-09 审计 4.1)。
+  onAppJsonFilePicked((jsonStr: string) => {
+    try {
+      handleImport(JSON.parse(jsonStr))
+    } catch {
+      uni.showToast({ title: 'JSON 格式错误', icon: 'none' })
+    }
+  })
+  if (!startAppJsonFilePick()) {
     // Native.js 不可用，回退到粘贴导入
     showImportSheet.value = true
   }
@@ -281,32 +274,46 @@ function goBack() {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="edit-title">{{ isEdit ? '编辑数据源' : '添加数据源' }}</text>
+      <text class="edit-title">
+        {{ isEdit ? '编辑数据源' : '添加数据源' }}
+      </text>
     </view>
 
     <view class="form">
       <view class="field">
-        <text class="field-label">名称</text>
-        <input class="field-input" v-model="form.name" placeholder="给数据源起个名" placeholder-class="field-placeholder" />
+        <text class="field-label">
+          名称
+        </text>
+        <input v-model="form.name" class="field-input" placeholder="给数据源起个名" placeholder-class="field-placeholder">
       </view>
-      <view class="field" v-if="form.type !== 'bilibili'">
-        <text class="field-label">API 地址</text>
-        <input class="field-input" v-model="form.url" placeholder="http://..." placeholder-class="field-placeholder" />
+      <view v-if="form.type !== 'bilibili'" class="field">
+        <text class="field-label">
+          API 地址
+        </text>
+        <input v-model="form.url" class="field-input" placeholder="http://..." placeholder-class="field-placeholder">
       </view>
       <view class="field">
-        <text class="field-label">适配器类型</text>
-        <wd-picker :columns="adapterTypes" v-model="form.type" label-key="label" value-key="value">
+        <text class="field-label">
+          适配器类型
+        </text>
+        <wd-picker v-model="form.type" :columns="adapterTypes" label-key="label" value-key="value">
           <view class="field-picker">
-            <text class="field-picker-text">{{ adapterTypes.find(t => t.value === form.type)?.label }}</text>
+            <text class="field-picker-text">
+              {{ adapterTypes.find(t => t.value === form.type)?.label }}
+            </text>
             <wd-icon name="arrow-right" size="14px" color="var(--zy-text-secondary)" />
           </view>
         </wd-picker>
       </view>
-      <view class="field" v-if="form.type === 'bilibili'">
-        <text class="field-label">B站分区</text>
-        <wd-picker :columns="bilibiliPartitions" v-model="bilibiliRid" label-key="label" value-key="value">
+      <view v-if="form.type === 'bilibili'" class="field">
+        <text class="field-label">
+          B站分区
+        </text>
+        <wd-picker v-model="bilibiliRid" :columns="bilibiliPartitions" label-key="label" value-key="value">
           <view class="field-picker">
-            <text class="field-picker-text">{{ bilibiliPartitions.find(p => p.value === bilibiliRid)?.label || '音乐' }}</text>
+            <text class="field-picker-text">
+              {{ bilibiliPartitions.find(p => p.value === bilibiliRid)?.label || '音乐' }}
+            </text>
             <wd-icon name="arrow-right" size="14px" color="var(--zy-text-secondary)" />
           </view>
         </wd-picker>
@@ -329,21 +336,29 @@ function goBack() {
 
     <view class="actions">
       <view class="save-btn" @tap="save">
-        <text class="save-text">{{ isEdit ? '保存修改' : '添加数据源' }}</text>
+        <text class="save-text">
+          {{ isEdit ? '保存修改' : '添加数据源' }}
+        </text>
       </view>
-      <view class="delete-btn" @tap="remove" v-if="isEdit">
-        <text class="delete-text">删除</text>
+      <view v-if="isEdit" class="delete-btn" @tap="remove">
+        <text class="delete-text">
+          删除
+        </text>
       </view>
     </view>
 
     <view class="import-row">
       <view class="import-btn" @tap="importJson">
         <wd-icon name="folder-open" size="18px" color="var(--zy-accent)" />
-        <text class="import-text">从文件导入</text>
+        <text class="import-text">
+          从文件导入
+        </text>
       </view>
       <view class="import-btn" @tap="showImportSheet = true">
         <wd-icon name="edit" size="18px" color="var(--zy-accent)" />
-        <text class="import-text">粘贴导入</text>
+        <text class="import-text">
+          粘贴导入
+        </text>
       </view>
     </view>
 
@@ -355,15 +370,17 @@ function goBack() {
     >
       <view class="paste-sheet">
         <textarea
-          class="paste-area"
           v-model="importText"
+          class="paste-area"
           placeholder="粘贴数据源 JSON 内容..."
           placeholder-class="field-placeholder"
           :maxlength="-1"
           auto-height
         />
         <view class="paste-confirm" @tap="confirmPasteImport">
-          <text class="paste-confirm-text">确认导入</text>
+          <text class="paste-confirm-text">
+            确认导入
+          </text>
         </view>
       </view>
       <wd-gap :height="50" />

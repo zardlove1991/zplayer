@@ -47,7 +47,8 @@ export interface NovelHistoryItem {
   chapterProgressMap: Record<string, ChapterProgress>
 }
 
-const MAX_HISTORY = 200
+// 导出供 sync 合并后统一截断用(单端 add() 只管本端上限,多端并集会超)
+export const MAX_HISTORY = 200
 
 export const useNovelHistoryStore = defineStore('novel-history', () => {
   const history = ref<NovelHistoryItem[]>([])

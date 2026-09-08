@@ -113,7 +113,9 @@ function onDelete() {
     <!-- 删除按钮：贴右侧，被内容层遮盖，左滑后露出 -->
     <view class="delete-btn" @tap.stop="onDelete">
       <wd-icon name="delete" size="20px" color="#fff" />
-      <text class="delete-text">删除</text>
+      <text class="delete-text">
+        删除
+      </text>
     </view>
     <view
       class="slide-content"

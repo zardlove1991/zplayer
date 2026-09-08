@@ -1,11 +1,11 @@
-import { ref, shallowRef, nextTick } from 'vue'
+import type { AudioEpisode, AudioShow } from '@zplayer/shared/audio'
 import {
+  getLrtsAdapter,
   useAudioHistoryStore,
   useAudioSettingStore,
-  getLrtsAdapter,
 } from '@zplayer/shared/audio'
-import type { AudioShow, AudioEpisode } from '@zplayer/shared/audio'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'
+import { nextTick, ref, shallowRef } from 'vue'
 import { useMusic } from './useMusic'
 
 /**

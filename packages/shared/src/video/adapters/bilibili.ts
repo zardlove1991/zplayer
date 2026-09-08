@@ -158,10 +158,12 @@ export class BilibiliAdapter implements ICmsAdapter {
     const pages: any[] = pageResp?.data || []
 
     const playFlags = ['Bilibili']
+    // part(用户可编辑)含 $ 或 : 会破坏 集$URL 的分割/寻址格式,清洗掉(2026-09 审计 2.3.5)
+    const sanitizePart = (s: any) => String(s || '').replace(/[$:]/g, ' ').trim()
     const playUrls = [
       pages.length > 0
-        ? pages.map((p: any, i: number) => `${p.part || `P${i + 1}`}$${id}:${p.cid}`)
-        : [`${v.title}$${id}:${v.cid}`],
+        ? pages.map((p: any, i: number) => `${sanitizePart(p.part) || `P${i + 1}`}$${id}:${p.cid}`)
+        : [`${sanitizePart(v.title) || v.bvid}$${id}:${v.cid}`],
     ]
 
     return {

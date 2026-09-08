@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AssociationItem, CmsVideo, HotSearchItem } from '@zplayer/shared/video'
 /**
  * 视频搜索页（对齐 desktop Search.vue 的搜索体验）：
  * - 聚合搜索（默认，多源时）/ 当前源搜索 双模式切换
@@ -6,14 +7,13 @@
  * - 搜索历史（本地持久化，可单删/清空）+ 热搜榜（电影/剧集/综艺）+ 搜索联想（300ms 防抖）
  * - 当前源模式保留 z-paging 分页加载
  */
+import { createAdapter, fetchAssociations, fetchHotSearch, useFilm, useSiteStore } from '@zplayer/shared/video'
 definePage({
   style: {
     navigationBarTitleText: '',
     navigationStyle: 'custom',
   },
 })
-import { useSiteStore, useFilm, fetchHotSearch, fetchAssociations, createAdapter } from '@zplayer/shared/video'
-import type { CmsVideo, HotSearchItem, AssociationItem } from '@zplayer/shared/video'
 
 const siteStore = useSiteStore()
 const { crossSourceSearch } = useFilm()
@@ -241,8 +241,12 @@ onReady(() => {
           class="suggestion-item"
           @tap="selectSuggestion(s.keyword)"
         >
-          <text class="suggestion-text">{{ s.keyword }}</text>
-          <text v-if="s.remarks" class="suggestion-remarks">{{ s.remarks }}</text>
+          <text class="suggestion-text">
+            {{ s.keyword }}
+          </text>
+          <text v-if="s.remarks" class="suggestion-remarks">
+            {{ s.remarks }}
+          </text>
         </view>
       </view>
     </view>
@@ -258,20 +262,30 @@ onReady(() => {
     </view>
 
     <view v-if="!siteStore.enabledSites.length" class="search-empty">
-      <text class="empty-text">请先配置数据源</text>
+      <text class="empty-text">
+        请先配置数据源
+      </text>
     </view>
 
     <!-- 未搜索：搜索历史 + 热搜榜 -->
     <view v-else-if="!searched" class="hero-area">
       <view v-if="history.length" class="history-section">
         <view class="section-header">
-          <text class="section-title">搜索历史</text>
-          <text class="section-action" @tap="clearHistory">清空</text>
+          <text class="section-title">
+            搜索历史
+          </text>
+          <text class="section-action" @tap="clearHistory">
+            清空
+          </text>
         </view>
         <view class="history-tags">
           <view v-for="h in history" :key="h" class="history-tag" @tap="quickSearch(h)">
-            <text class="history-tag-text">{{ h }}</text>
-            <text class="history-tag-close" @tap.stop="removeHistoryItem(h)">×</text>
+            <text class="history-tag-text">
+              {{ h }}
+            </text>
+            <text class="history-tag-close" @tap.stop="removeHistoryItem(h)">
+              ×
+            </text>
           </view>
         </view>
       </view>
@@ -281,11 +295,19 @@ onReady(() => {
 
       <view class="hot-section">
         <view class="section-header">
-          <text class="section-title">热搜榜</text>
+          <text class="section-title">
+            热搜榜
+          </text>
           <view class="hot-type-pills">
-            <text class="hot-type-pill" :class="{ active: hotType === 1 }" @tap="hotType = 1">电影</text>
-            <text class="hot-type-pill" :class="{ active: hotType === 2 }" @tap="hotType = 2">剧集</text>
-            <text class="hot-type-pill" :class="{ active: hotType === 3 }" @tap="hotType = 3">综艺</text>
+            <text class="hot-type-pill" :class="{ active: hotType === 1 }" @tap="hotType = 1">
+              电影
+            </text>
+            <text class="hot-type-pill" :class="{ active: hotType === 2 }" @tap="hotType = 2">
+              剧集
+            </text>
+            <text class="hot-type-pill" :class="{ active: hotType === 3 }" @tap="hotType = 3">
+              综艺
+            </text>
           </view>
         </view>
         <view v-if="hotLoading" class="hot-loading">
@@ -301,9 +323,15 @@ onReady(() => {
             class="hot-item"
             @tap="quickSearch(item.name)"
           >
-            <text class="hot-rank" :class="{ top: idx < 3 }">{{ idx + 1 }}</text>
-            <text class="hot-name">{{ item.name }}</text>
-            <text v-if="item.hot" class="hot-score">{{ item.hot }}</text>
+            <text class="hot-rank" :class="{ top: idx < 3 }">
+              {{ idx + 1 }}
+            </text>
+            <text class="hot-name">
+              {{ item.name }}
+            </text>
+            <text v-if="item.hot" class="hot-score">
+              {{ item.hot }}
+            </text>
           </view>
         </view>
       </view>
@@ -325,12 +353,16 @@ onReady(() => {
           class="cross-card-wrap"
         >
           <FilmCard :film="item.video" :site-id="item.sourceId" />
-          <text class="cross-source-tag">{{ item.source }}</text>
+          <text class="cross-source-tag">
+            {{ item.source }}
+          </text>
         </view>
       </view>
       <view v-else class="empty-state">
         <wd-icon name="search" size="40px" color="var(--zy-text-dim)" />
-        <text class="empty-text">未找到相关影片</text>
+        <text class="empty-text">
+          未找到相关影片
+        </text>
       </view>
     </template>
 
@@ -348,14 +380,16 @@ onReady(() => {
       :empty-view-enabled="false"
       @query="queryList"
     >
-      <view class="film-grid" v-if="films.length">
+      <view v-if="films.length" class="film-grid">
         <FilmCard v-for="film in films" :key="film.id" :film="film" />
       </view>
 
       <template #empty>
         <view class="empty-state">
           <wd-icon name="search" size="40px" color="var(--zy-text-dim)" />
-          <text class="empty-text">{{ keyword ? '未找到相关影片' : '输入关键词搜索影片' }}</text>
+          <text class="empty-text">
+            {{ keyword ? '未找到相关影片' : '输入关键词搜索影片' }}
+          </text>
         </view>
       </template>
     </z-paging>

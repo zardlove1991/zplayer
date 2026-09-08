@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useVideoCacheStore } from '@/stores/video-cache'
-import ShowCard from './components/ShowCard.vue'
 import QuotaBar from './components/QuotaBar.vue'
+import ShowCard from './components/ShowCard.vue'
 
 definePage({
   layout: 'default',
@@ -70,7 +70,9 @@ onShow(() => {
       <view class="back-btn" @tap="onBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="nav-title">视频缓存</text>
+      <text class="nav-title">
+        视频缓存
+      </text>
       <view class="nav-placeholder" />
     </view>
 
@@ -84,8 +86,12 @@ onShow(() => {
       <view v-if="downloadingShows.length" class="section" :class="{ 'is-mounted': mounted }">
         <view class="section-header">
           <view class="section-title-row">
-            <text class="section-title">正在下载</text>
-            <view class="section-count">{{ downloadingShows.length }}</view>
+            <text class="section-title">
+              正在下载
+            </text>
+            <view class="section-count">
+              {{ downloadingShows.length }}
+            </view>
           </view>
         </view>
         <view class="card-list">
@@ -103,8 +109,12 @@ onShow(() => {
       <view v-if="cachedShows.length" class="section" :class="{ 'is-mounted': mounted }">
         <view class="section-header">
           <view class="section-title-row">
-            <text class="section-title">已缓存</text>
-            <view class="section-count">{{ cachedShows.length }}</view>
+            <text class="section-title">
+              已缓存
+            </text>
+            <view class="section-count">
+              {{ cachedShows.length }}
+            </view>
           </view>
         </view>
         <view class="card-list">
@@ -121,11 +131,14 @@ onShow(() => {
       <!-- ========== Empty ========== -->
       <view v-if="!totalCount" class="empty-state" :class="{ 'is-mounted': mounted }">
         <wd-status-tip image="content" tip="暂无缓存" />
-        <text class="empty-desc">在影片详情页或播放页点击「缓存」</text>
-        <text class="empty-desc dim">下载后即可离线观看</text>
+        <text class="empty-desc">
+          在影片详情页或播放页点击「缓存」
+        </text>
+        <text class="empty-desc dim">
+          下载后即可离线观看
+        </text>
       </view>
     </view>
-
   </view>
 </template>
 

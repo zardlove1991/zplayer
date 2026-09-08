@@ -1,7 +1,7 @@
 import { useVideoCacheStore } from '@/stores/video-cache'
-import { m3u8LocalManifestPath, htmlLocalIndexPath } from '@/utils/cache-video'
+import { htmlLocalIndexPath, m3u8LocalManifestPath } from '@/utils/cache-video'
 
-export type PlaybackSource = {
+export interface PlaybackSource {
   type: 'hls' | 'webview' | 'online'
   url: string
   source: 'cache' | 'online'

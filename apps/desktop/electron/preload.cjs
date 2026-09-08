@@ -1,5 +1,55 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+// ─── 白名单定义(必须在 exposeInMainWorld 的对象字面量**之外** —— 2026-09 教训:
+// ─── const/function 写进对象字面量是语法错误,整个 preload 加载失败,electronAPI
+// ─── 不存在,所有 ?. 调用静默 no-op,桌面端全部跨域请求退化成浏览器直连吃 CORS)
+
+// IPC invoke 白名单:渲染层可调用的通道前缀。contextBridge 后面不能再开任意通道
+// 透传 —— 应用大量解析第三方 CMS HTML/m3u8,渲染层一旦被注入,白名单外的通道
+// (新增敏感 IPC、未来注册的 handler)一律拒绝,缩小攻击面。(2026-09 审计 P0-1)
+// 前缀清单 = electron/ 下 ipcMain.handle/on 注册通道的全集(2026-09 核对)。
+const INVOKE_CHANNEL_PREFIXES = [
+  'window-',
+  'app:',
+  'zplayer:',
+  'zplayer-cache:',
+  'zplayer-novel:',
+  'pet-window:',
+  'lyric-window:',
+  'tvbox:',
+  'tv-pairing:',
+  'watch-room:',
+  'shortcuts:',
+  'update:',
+  'wallpaper-download',
+]
+function assertInvokeChannel(channel) {
+  if (typeof channel !== 'string' || !INVOKE_CHANNEL_PREFIXES.some(p => channel.startsWith(p))) {
+    throw new Error(`electronAPI.invoke: channel "${channel}" 不在白名单内`)
+  }
+}
+
+// 主进程 → 渲染层推送事件白名单(受控订阅桥,签名与原通用 on 一致)。
+// 通道路径 = electron/ 下 webContents.send 推送通道全集(2026-09 核对):
+//   deep-link:search/open/play、update:*、boss-key:toggle、global-shortcut:action、
+//   lyric:update、zplayer-cache:download-progress(批次 3 已补发送方)。
+// window-maximized-change/tv-pairing:event/zplayer:fetch-stream:* 走下方专用桥,不在此列。
+// 渲染层调用点(2026-09 审查确认):App.vue(global-shortcut/boss-key/deep-link)、
+// useAppUpdater.ts(update:*)、lyric/main.js(lyric:update)、music-download.ts(download-progress)。
+const PUSH_CHANNEL_PREFIXES = [
+  'deep-link:',
+  'update:',
+  'boss-key:toggle',
+  'global-shortcut:action',
+  'lyric:update',
+  'zplayer-cache:download-progress',
+]
+function assertPushChannel(channel) {
+  if (typeof channel !== 'string' || !PUSH_CHANNEL_PREFIXES.some(p => channel.startsWith(p))) {
+    throw new Error(`electronAPI.on: channel "${channel}" 不在白名单内`)
+  }
+}
+
 // contextBridge 暴露安全 API 给渲染进程
 contextBridge.exposeInMainWorld('electronAPI', {
   // 窗口控制
@@ -62,16 +112,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.send('zplayer:fetch-stream:abort', { requestId })
     }
   },
- // 通用 IPC 通道（透传，供未来扩展）
- send: (channel, data) => ipcRenderer.send(channel, data),
- // on 返回 cleanup 函数，避免匿名 wrapper 无法 removeListener
- on: (channel, func) => {
-    const handler = (event, ...args) => func(...args)
+
+  // 受控推送事件订阅(白名单外通道 throw;返回真 unsubscribe)
+  on: (channel, func) => {
+    assertPushChannel(channel)
+    const handler = (_event, ...args) => func(...args)
     ipcRenderer.on(channel, handler)
     return () => ipcRenderer.removeListener(channel, handler)
   },
-  removeListener: (channel, func) => ipcRenderer.removeListener(channel, func),
-  invoke: (channel, data) => ipcRenderer.invoke(channel, data),
+
+  // TTS 合成中断(渲染层唯一残余 send 需求,main.js ipcMain.on('zplayer:tts:abort'))
+  abortTts: (requestId) => ipcRenderer.send('zplayer:tts:abort', requestId),
+
+  // 通用 IPC invoke(带白名单;send 透传已删除 —— 无调用方)
+  invoke: (channel, data) => {
+    assertInvokeChannel(channel)
+    return ipcRenderer.invoke(channel, data)
+  },
 
   // TV 局域网一键配对（主进程临时 HTTP + UDP；payload 为 PIN 派生密钥加密的 zpcfg3）
   startTvPairing: options => ipcRenderer.invoke('tv-pairing:start', options),

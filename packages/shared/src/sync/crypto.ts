@@ -71,6 +71,14 @@ function bytesToBase64(bytes: Uint8Array): string {
   return out
 }
 
+// base64 反查表(2026-09 审计 5.1):data 字段可达 ~1MB,逐字符 B64_CHARS.indexOf 是
+// O(n×64) 线性扫(约数千万次比较),预建 256 长度表后 O(n) 查表
+const B64_LOOKUP = (() => {
+  const t = new Int8Array(256).fill(-1)
+  for (let i = 0; i < B64_CHARS.length; i++) t[B64_CHARS.charCodeAt(i)] = i
+  return t
+})()
+
 function base64ToBytes(b64: string): Uint8Array {
   const s = b64.replace(/[\s=]+$/, '')
   const out = new Uint8Array(Math.ceil((s.length * 3) / 4))
@@ -78,7 +86,9 @@ function base64ToBytes(b64: string): Uint8Array {
   let buf = 0
   let bits = 0
   for (let i = 0; i < s.length; i++) {
-    const v = B64_CHARS.indexOf(s[i])
+    // ?? -1:被污染的 base64 可能含码点 > 255 的字符,charCodeAt 越界索引返回 undefined,
+    // 不兜底会静默解出乱码字节(旧实现 indexOf 返回 -1 会抛错,语义对齐)
+    const v = B64_LOOKUP[s.charCodeAt(i)] ?? -1
     if (v < 0) throw new Error('invalid base64')
     buf = (buf << 6) | v
     bits += 6
@@ -321,11 +331,23 @@ async function decryptCompressedSnapshot(password: string, raw: string): Promise
   }
 }
 
+/**
+ * 信封分型嗅探(2026-09 审计 5.1):只看头部前 48 字符,不 parse 整个快照。
+ * 信封由本模块构造,键序固定: v1 以 `{"v":1,` 开头、v2 以 `{"v":2,"comp":"gzip"` 开头、
+ * 明文快照以 `{"version":` 开头。字段完整性校验仍由解密函数内部的 JSON.parse 负责,
+ * 这里只决定"走哪条解密路径" —— 旧实现为分型对 1MB 快照整包 parse 两次。
+ */
+function sniffEnvelope(raw: string): 'v1' | 'v2' | 'plain' {
+  if (!raw.startsWith('{"v":')) return 'plain'
+  const head = raw.slice(0, 48)
+  if (head.includes('"comp":"gzip"')) return 'v2'
+  return head.includes('"v":1') ? 'v1' : 'plain'
+}
+
 /** 把下载内容转成明文快照文本：v1/v2 密文必须提供密码，旧版明文直接放行。 */
 export async function decryptRemoteContent(password: string | undefined, raw: string): Promise<string> {
-  const encrypted = isEncryptedSnapshot(raw)
-  const compressed = !encrypted && isCompressedSnapshot(raw)
-  if (!encrypted && !compressed) return raw
+  const kind = sniffEnvelope(raw)
+  if (kind === 'plain') return raw
   if (!password) throw new Error('远程快照已加密，请在配置页填写同步密码')
-  return compressed ? decryptCompressedSnapshot(password, raw) : decryptSnapshot(password, raw)
+  return kind === 'v2' ? decryptCompressedSnapshot(password, raw) : decryptSnapshot(password, raw)
 }

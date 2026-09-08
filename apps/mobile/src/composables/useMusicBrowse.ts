@@ -1,12 +1,12 @@
+import type { MusicArtist, MusicPlaylist, MusicSong } from '@zplayer/shared/music'
 import {
+  getArtistHotSongs,
+  getHotArtists,
   getHotPlaylists,
   getHotSongs,
-  getHotArtists,
-  getArtistHotSongs,
   getMusicAdapter,
   resolveMusicSource,
 } from '@zplayer/shared/music'
-import type { MusicSong, MusicPlaylist, MusicArtist } from '@zplayer/shared/music'
 
 /** 4 个官方榜：走 netease /weapi/v6/playlist/detail，bangId 字段实际为 netease playlist id */
 const OFFICIAL_CHARTS = [

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { MusicSong } from '@zplayer/shared/music'
-import { useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, useMusicStore } from '@zplayer/shared/music'
-import { scheduleDataSync } from '@/utils/webdav'
-import { downloadSong } from '@/utils/music-download'
+import { MAX_PLAYLISTS, useMusicFavoriteStore, useMusicPlaylistStore, useMusicStore } from '@zplayer/shared/music'
 import { useMusicDownloadStore } from '@/stores/music-download'
+import { downloadSong } from '@/utils/music-download'
+import { scheduleDataSync } from '@/utils/webdav'
 
 const props = withDefaults(defineProps<{
   song: MusicSong
@@ -162,25 +162,35 @@ function playNext() {
 <template>
   <view class="song-item" :class="{ active: isFav }" @tap="onTap">
     <view v-if="showIndex" class="song-index" :class="{ podium: isPodium }">
-      <text class="song-index-text">{{ index }}</text>
+      <text class="song-index-text">
+        {{ index }}
+      </text>
     </view>
     <view class="song-cover" :style="song.cover ? { backgroundImage: `url(${song.cover})` } : {}">
-      <view v-if="song.vip" class="vip-badge">VIP</view>
+      <view v-if="song.vip" class="vip-badge">
+        VIP
+      </view>
     </view>
     <view class="song-info">
-      <text class="song-title">{{ song.title }}</text>
+      <text class="song-title">
+        {{ song.title }}
+      </text>
       <text
         class="song-artist"
         :class="{ link: song.artistId && !song.isCollection }"
         @tap.stop="onArtistTap"
-      >{{ song.artist || '未知歌手' }}</text>
+      >
+        {{ song.artist || '未知歌手' }}
+      </text>
     </view>
     <view class="song-actions" @tap.stop>
       <view v-if="!song.isCollection" class="song-action-btn" @tap.stop="playNext">
         <wd-icon name="next" size="18px" color="var(--zy-text-dim)" />
       </view>
       <view v-if="song.mvId && !song.isCollection" class="song-action-btn mv-btn" @tap.stop="onPlayMv">
-        <text class="mv-btn-text">MV</text>
+        <text class="mv-btn-text">
+          MV
+        </text>
       </view>
       <view v-if="showAddBtn" class="song-action-btn" @tap.stop="showPicker = true">
         <wd-icon name="add" size="18px" color="var(--zy-text-dim)" />
@@ -205,13 +215,17 @@ function playNext() {
         />
       </view>
     </view>
-    <text class="song-duration">{{ formatDuration(song.duration) }}</text>
+    <text class="song-duration">
+      {{ formatDuration(song.duration) }}
+    </text>
 
     <!-- 加入歌单：半屏选择器 -->
     <view v-if="showPicker" class="picker-mask" @tap="showPicker = false">
       <view class="picker-sheet app-shell-dock" @tap.stop>
         <view class="picker-header">
-          <text class="picker-title">加入歌单</text>
+          <text class="picker-title">
+            加入歌单
+          </text>
           <view class="picker-close" @tap="showPicker = false">
             <wd-icon name="close" size="18px" color="var(--zy-text-dim)" />
           </view>
@@ -225,17 +239,27 @@ function playNext() {
             @tap="!isInPlaylist(pl.id) && addToPlaylist(pl.id)"
           >
             <view class="picker-item-cover" :style="pl.songs[0]?.cover ? { backgroundImage: `url(${pl.songs[0].cover})` } : {}" />
-            <text class="picker-item-name">{{ pl.name }}</text>
-            <text class="picker-item-count">{{ pl.songs.length }} 首</text>
-            <text v-if="isInPlaylist(pl.id)" class="picker-item-check">已添加</text>
+            <text class="picker-item-name">
+              {{ pl.name }}
+            </text>
+            <text class="picker-item-count">
+              {{ pl.songs.length }} 首
+            </text>
+            <text v-if="isInPlaylist(pl.id)" class="picker-item-check">
+              已添加
+            </text>
           </view>
           <view v-if="!playlistStore.playlists.length" class="picker-empty">
-            <text class="picker-empty-text">还没有歌单，先新建一个吧</text>
+            <text class="picker-empty-text">
+              还没有歌单，先新建一个吧
+            </text>
           </view>
         </scroll-view>
         <view class="picker-footer" @tap="openCreate">
           <wd-icon name="add" size="18px" color="var(--zy-accent)" />
-          <text class="picker-footer-text">新建歌单并加入</text>
+          <text class="picker-footer-text">
+            新建歌单并加入
+          </text>
         </view>
       </view>
     </view>
@@ -243,7 +267,9 @@ function playNext() {
     <!-- 新建歌单弹层 -->
     <view v-if="showCreate" class="picker-mask" @tap="showCreate = false">
       <view class="create-sheet app-shell-dock" @tap.stop>
-        <text class="create-title">新建歌单</text>
+        <text class="create-title">
+          新建歌单
+        </text>
         <input
           v-model="newName"
           class="create-input"
@@ -251,10 +277,14 @@ function playNext() {
           :maxlength="30"
           confirm-type="done"
           @confirm="createAndAdd"
-        />
+        >
         <view class="create-actions">
-          <view class="create-btn cancel" @tap="showCreate = false">取消</view>
-          <view class="create-btn ok" @tap="createAndAdd">创建并加入</view>
+          <view class="create-btn cancel" @tap="showCreate = false">
+            取消
+          </view>
+          <view class="create-btn ok" @tap="createAndAdd">
+            创建并加入
+          </view>
         </view>
       </view>
     </view>

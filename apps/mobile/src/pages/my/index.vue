@@ -1,261 +1,15 @@
-<template>
-  <view class="my-page">
-    <view class="my-header" :style="{ paddingTop: `${statusBarHeight + 12}px` }">
-    </view>
-
-    <view class="section">
-      <view class="section-bar">
-        <text class="section-label">功能</text>
-      </view>
-      <view class="setting-row" @tap="goToSourceManager">
-        <view class="setting-label-with-icon">
-          <wd-icon name="setting" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">源管理</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">视频 · 小说 · 漫画 · 音乐</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view v-if="isNovelEnabled" class="setting-row" @tap="goToNovel">
-        <view class="setting-label-with-icon">
-          <wd-icon name="read" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">小说阅读</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ novelBookCount ? `书架 ${novelBookCount} 本` : '发现 · 书架 · 历史' }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view v-if="isComicEnabled" class="setting-row" @tap="goToComic">
-        <view class="setting-label-with-icon">
-          <wd-icon name="photo" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">漫画阅读</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ comicBookCount ? `书架 ${comicBookCount} 本` : '发现 · 书架 · 历史' }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view v-if="isMusicEnabled" class="setting-row" @tap="goToMusic">
-        <view class="setting-label-with-icon">
-          <text class="music-note-glyph">♪</text>
-          <text class="setting-label">音乐</text>
-        </view>
-        <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-      </view>
-      <view v-if="isAudioEnabled" class="setting-row" @tap="goToAudio">
-        <view class="setting-label-with-icon">
-          <wd-icon name="books" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">节目库</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ audioSubCount ? `订阅 ${audioSubCount} 档` : '听书 · 播客' }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-
-    <view class="section">
-      <view class="section-bar">
-        <text class="section-label">配置导入</text>
-      </view>
-      <view class="setting-row" @tap="scanConfigImport">
-        <view class="setting-label-with-icon">
-          <wd-icon name="scan" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">配置导入</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">WebDAV · 聚合插件 · TMDB · AI</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-
-    <!-- #ifdef APP-PLUS -->
-    <view class="section">
-      <view class="section-bar">
-        <text class="section-label">数据</text>
-      </view>
-      <view class="setting-row" @tap="goToCacheManager">
-        <view class="setting-label-with-icon">
-          <wd-icon name="folder" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">缓存管理</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ videoCacheSize }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view class="setting-row">
-        <text class="setting-label">仅 WiFi 下载</text>
-        <wd-switch
-          v-model="settingStore.wifiOnlyDownload"
-          size="22px"
-          :active-color="currentThemeColor.primary"
-        />
-      </view>
-    </view>
-    <!-- #endif -->
-
-    <!-- #ifdef H5 -->
-    <!-- 临时预览入口（仅 H5 + mock 开关开启），还原时删除本 section -->
-    <view v-if="videoCacheMockEnabled" class="section">
-      <view class="section-bar">
-        <text class="section-label">数据</text>
-      </view>
-      <view class="setting-row" @tap="goToVideoCache">
-        <view class="setting-label-with-icon">
-          <wd-icon name="video" size="20px" color="var(--zy-accent)" />
-          <text class="setting-label">视频缓存</text>
-        </view>
-        <view class="setting-value">
-          <text class="setting-val-dim">预览</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-    <!-- #endif -->
-
-    <view class="section">
-      <view class="section-bar">
-        <text class="section-label">外观</text>
-      </view>
-      <view class="setting-row" @tap="openThemeColorPicker">
-        <text class="setting-label">主题色</text>
-        <view class="setting-value">
-          <view class="color-dot" :style="{ backgroundColor: currentThemeColor.primary }" />
-          <text class="setting-val-text">{{ currentThemeColor.name }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-
-      <view class="setting-row" @tap="openThemeModePicker">
-        <text class="setting-label">深色模式</text>
-        <view class="setting-value">
-          <text class="setting-val-text">{{ themeModeName }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-
-    <view class="section">
-      <view class="section-bar">
-        <text class="section-label">播放</text>
-      </view>
-      <view class="setting-row">
-        <text class="setting-label">默认倍速</text>
-        <view class="setting-value">
-          <wd-picker
-            :columns="playbackRates"
-            :model-value="playerStore.defaultPlaybackRate"
-            label-key="label"
-            value-key="value"
-            @confirm="onRateChange"
-          >
-            <text class="setting-val-text">{{ rateLabel }}</text>
-          </wd-picker>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-      <view class="setting-row">
-        <text class="setting-label">自动下一集</text>
-        <wd-switch v-model="playerStore.autoPlayNext" size="22px" :active-color="currentThemeColor.primary" />
-      </view>
-      <view class="setting-row">
-        <text class="setting-label">过滤视频广告（ffzy/feifei/量子资源）</text>
-        <wd-switch v-model="playerStore.adStripEnabled" size="22px" :active-color="currentThemeColor.primary" />
-      </view>
-      <view class="setting-row" style="align-items: flex-start;">
-        <text class="setting-val-dim" style="font-size: 12px; line-height: 1.4;">关闭时不过滤注入广告段, 避免 ffzy 资源 strip 后 hls.js 跨边界偶发画面冻结。开启后去掉广告但部分剧集可能短暂卡顿。WebDAV 跨端同步。</text>
-      </view>
-    </view>
-
-    <view class="section">
-      <view class="setting-row" @tap="onClearCache">
-        <text class="setting-label">清除缓存</text>
-        <view class="setting-value">
-          <text class="setting-val-dim">{{ cacheSize }}</text>
-          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
-        </view>
-      </view>
-    </view>
-
-    <view class="section">
-      <view class="setting-row">
-        <text class="setting-label">版本</text>
-        <text class="setting-val-dim">0.1.0</text>
-      </view>
-    </view>
-
-    <!-- Theme Color Picker ActionSheet -->
-    <wd-action-sheet
-      v-model="showThemeColorSheet"
-      title="选择主题色"
-      :close-on-click-action="true"
-      @cancel="closeThemeColorPicker"
-    >
-      <view class="theme-picker-list">
-        <view
-          v-for="option in themeColorOptions"
-          :key="option.value"
-          class="theme-picker-item"
-          @tap="handleThemeColorSelect(option)"
-        >
-          <view class="theme-picker-left">
-            <view class="theme-color-dot" :style="{ backgroundColor: option.primary }" />
-            <text class="theme-color-name">{{ option.name }}</text>
-          </view>
-          <wd-icon v-if="currentThemeColor.value === option.value" name="check" :color="option.primary" size="20px" />
-        </view>
-      </view>
-      <wd-gap :height="50" />
-    </wd-action-sheet>
-
-    <!-- Theme Mode Picker ActionSheet -->
-    <wd-action-sheet
-      v-model="showThemeModeSheet"
-      title="选择深色模式"
-      :close-on-click-action="true"
-      @cancel="closeThemeModePicker"
-    >
-      <view class="theme-picker-list">
-        <view
-          v-for="option in themeModeOptions"
-          :key="option.value"
-          class="theme-picker-item"
-          @tap="handleThemeModeSelect(option)"
-        >
-          <view class="theme-picker-left">
-            <text class="theme-color-name">{{ option.name }}</text>
-          </view>
-          <wd-icon v-if="themeMode === option.value" name="check" :color="currentThemeColor.primary" size="20px" />
-        </view>
-      </view>
-      <wd-gap :height="50" />
-    </wd-action-sheet>
-
-    <!-- #ifdef H5 -->
-    <view v-if="configImportVisible" class="config-import-mask" @tap.self="configImportVisible = false">
-      <view class="config-import-dialog">
-        <text class="config-import-title">粘贴配置内容</text>
-        <textarea
-          v-model="configImportText"
-          class="config-import-textarea"
-          placeholder="粘贴桌面端「配置二维码」复制的内容"
-          :maxlength="4096"
-        />
-        <view class="config-import-actions">
-          <wd-button size="small" plain @tap="configImportVisible = false">取消</wd-button>
-          <wd-button size="small" type="primary" :disabled="!configImportText.trim()" @tap="submitConfigImport">导入</wd-button>
-        </view>
-      </view>
-    </view>
-    <!-- #endif -->
-
-  </view>
-</template>
 <script setup lang="ts">
+import type { ThemeColorOption, ThemeModeOption  } from '@zplayer/shared/video';
+
+import { useAudioSubscriptionStore } from '@zplayer/shared/audio';
+import { useComicBookshelfStore } from '@zplayer/shared/comic';
+import { useNovelBookshelfStore } from '@zplayer/shared/novel';
+// #endif
+import { usePlayerStore } from '@zplayer/shared/video';
+import { useSettingStore } from '@zplayer/shared/video';
+import { useTheme } from '@/composables/useTheme';
+import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
+import { importConfigFromQR } from '@/utils/config-import';
 definePage({
   layout: 'tabbar',
   style: {
@@ -263,19 +17,8 @@ definePage({
     navigationStyle: 'custom',
   },
 });
-import { useTheme } from '@/composables/useTheme';
 // #ifdef H5
 const videoCacheMockEnabled = import.meta.env.VITE_H5_MOCK_ENABLED === 'true';
-// #endif
-import { usePlayerStore } from '@zplayer/shared/video';
-import { useSettingStore } from '@zplayer/shared/video';
-import type { ThemeColorOption } from '@zplayer/shared/video';
-import type { ThemeModeOption } from '@zplayer/shared/video';
-import { useNovelBookshelfStore } from '@zplayer/shared/novel';
-import { useComicBookshelfStore } from '@zplayer/shared/comic';
-import { useAudioSubscriptionStore } from '@zplayer/shared/audio';
-import { clearCache, formatBytes, getCacheSize } from '@/utils/cache';
-import { importConfigFromQR } from '@/utils/config-import';
 
 const playerStore = usePlayerStore();
 const settingStore = useSettingStore();
@@ -469,9 +212,349 @@ onMounted(async () => {
   // #endif
 })
 </script>
+<template>
+  <view class="my-page">
+    <view class="my-header" :style="{ paddingTop: `${statusBarHeight + 12}px` }" />
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">
+          功能
+        </text>
+      </view>
+      <view class="setting-row" @tap="goToSourceManager">
+        <view class="setting-label-with-icon">
+          <wd-icon name="setting" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">
+            源管理
+          </text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            视频 · 小说 · 漫画 · 音乐
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view v-if="isNovelEnabled" class="setting-row" @tap="goToNovel">
+        <view class="setting-label-with-icon">
+          <wd-icon name="read" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">
+            小说阅读
+          </text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            {{ novelBookCount ? `书架 ${novelBookCount} 本` : '发现 · 书架 · 历史' }}
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view v-if="isComicEnabled" class="setting-row" @tap="goToComic">
+        <view class="setting-label-with-icon">
+          <wd-icon name="photo" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">
+            漫画阅读
+          </text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            {{ comicBookCount ? `书架 ${comicBookCount} 本` : '发现 · 书架 · 历史' }}
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view v-if="isMusicEnabled" class="setting-row" @tap="goToMusic">
+        <view class="setting-label-with-icon">
+          <text class="music-note-glyph">
+            ♪
+          </text>
+          <text class="setting-label">
+            音乐
+          </text>
+        </view>
+        <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+      </view>
+      <view v-if="isAudioEnabled" class="setting-row" @tap="goToAudio">
+        <view class="setting-label-with-icon">
+          <wd-icon name="books" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">
+            节目库
+          </text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            {{ audioSubCount ? `订阅 ${audioSubCount} 档` : '听书 · 播客' }}
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">
+          配置导入
+        </text>
+      </view>
+      <view class="setting-row" @tap="scanConfigImport">
+        <view class="setting-label-with-icon">
+          <wd-icon name="scan" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">
+            配置导入
+          </text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            WebDAV · 聚合插件 · TMDB · AI
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+
+    <!-- #ifdef APP-PLUS -->
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">
+          数据
+        </text>
+      </view>
+      <view class="setting-row" @tap="goToCacheManager">
+        <view class="setting-label-with-icon">
+          <wd-icon name="folder" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">
+            缓存管理
+          </text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            {{ videoCacheSize }}
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view class="setting-row">
+        <text class="setting-label">
+          仅 WiFi 下载
+        </text>
+        <wd-switch
+          v-model="settingStore.wifiOnlyDownload"
+          size="22px"
+          :active-color="currentThemeColor.primary"
+        />
+      </view>
+    </view>
+    <!-- #endif -->
+
+    <!-- #ifdef H5 -->
+    <!-- 临时预览入口（仅 H5 + mock 开关开启），还原时删除本 section -->
+    <view v-if="videoCacheMockEnabled" class="section">
+      <view class="section-bar">
+        <text class="section-label">
+          数据
+        </text>
+      </view>
+      <view class="setting-row" @tap="goToVideoCache">
+        <view class="setting-label-with-icon">
+          <wd-icon name="video" size="20px" color="var(--zy-accent)" />
+          <text class="setting-label">
+            视频缓存
+          </text>
+        </view>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            预览
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+    <!-- #endif -->
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">
+          外观
+        </text>
+      </view>
+      <view class="setting-row" @tap="openThemeColorPicker">
+        <text class="setting-label">
+          主题色
+        </text>
+        <view class="setting-value">
+          <view class="color-dot" :style="{ backgroundColor: currentThemeColor.primary }" />
+          <text class="setting-val-text">
+            {{ currentThemeColor.name }}
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+
+      <view class="setting-row" @tap="openThemeModePicker">
+        <text class="setting-label">
+          深色模式
+        </text>
+        <view class="setting-value">
+          <text class="setting-val-text">
+            {{ themeModeName }}
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-bar">
+        <text class="section-label">
+          播放
+        </text>
+      </view>
+      <view class="setting-row">
+        <text class="setting-label">
+          默认倍速
+        </text>
+        <view class="setting-value">
+          <wd-picker
+            :columns="playbackRates"
+            :model-value="playerStore.defaultPlaybackRate"
+            label-key="label"
+            value-key="value"
+            @confirm="onRateChange"
+          >
+            <text class="setting-val-text">
+              {{ rateLabel }}
+            </text>
+          </wd-picker>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+      <view class="setting-row">
+        <text class="setting-label">
+          自动下一集
+        </text>
+        <wd-switch v-model="playerStore.autoPlayNext" size="22px" :active-color="currentThemeColor.primary" />
+      </view>
+      <view class="setting-row">
+        <text class="setting-label">
+          过滤视频广告（ffzy/feifei/量子资源）
+        </text>
+        <wd-switch v-model="playerStore.adStripEnabled" size="22px" :active-color="currentThemeColor.primary" />
+      </view>
+      <view class="setting-row" style="align-items: flex-start;">
+        <text class="setting-val-dim" style="font-size: 12px; line-height: 1.4;">
+          关闭时不过滤注入广告段, 避免 ffzy 资源 strip 后 hls.js 跨边界偶发画面冻结。开启后去掉广告但部分剧集可能短暂卡顿。WebDAV 跨端同步。
+        </text>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="setting-row" @tap="onClearCache">
+        <text class="setting-label">
+          清除缓存
+        </text>
+        <view class="setting-value">
+          <text class="setting-val-dim">
+            {{ cacheSize }}
+          </text>
+          <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
+        </view>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="setting-row">
+        <text class="setting-label">
+          版本
+        </text>
+        <text class="setting-val-dim">
+          0.1.0
+        </text>
+      </view>
+    </view>
+
+    <!-- Theme Color Picker ActionSheet -->
+    <wd-action-sheet
+      v-model="showThemeColorSheet"
+      title="选择主题色"
+      :close-on-click-action="true"
+      @cancel="closeThemeColorPicker"
+    >
+      <view class="theme-picker-list">
+        <view
+          v-for="option in themeColorOptions"
+          :key="option.value"
+          class="theme-picker-item"
+          @tap="handleThemeColorSelect(option)"
+        >
+          <view class="theme-picker-left">
+            <view class="theme-color-dot" :style="{ backgroundColor: option.primary }" />
+            <text class="theme-color-name">
+              {{ option.name }}
+            </text>
+          </view>
+          <wd-icon v-if="currentThemeColor.value === option.value" name="check" :color="option.primary" size="20px" />
+        </view>
+      </view>
+      <wd-gap :height="50" />
+    </wd-action-sheet>
+
+    <!-- Theme Mode Picker ActionSheet -->
+    <wd-action-sheet
+      v-model="showThemeModeSheet"
+      title="选择深色模式"
+      :close-on-click-action="true"
+      @cancel="closeThemeModePicker"
+    >
+      <view class="theme-picker-list">
+        <view
+          v-for="option in themeModeOptions"
+          :key="option.value"
+          class="theme-picker-item"
+          @tap="handleThemeModeSelect(option)"
+        >
+          <view class="theme-picker-left">
+            <text class="theme-color-name">
+              {{ option.name }}
+            </text>
+          </view>
+          <wd-icon v-if="themeMode === option.value" name="check" :color="currentThemeColor.primary" size="20px" />
+        </view>
+      </view>
+      <wd-gap :height="50" />
+    </wd-action-sheet>
+
+    <!-- #ifdef H5 -->
+    <view v-if="configImportVisible" class="config-import-mask" @tap.self="configImportVisible = false">
+      <view class="config-import-dialog">
+        <text class="config-import-title">
+          粘贴配置内容
+        </text>
+        <textarea
+          v-model="configImportText"
+          class="config-import-textarea"
+          placeholder="粘贴桌面端「配置二维码」复制的内容"
+          :maxlength="4096"
+        />
+        <view class="config-import-actions">
+          <wd-button size="small" plain @tap="configImportVisible = false">
+            取消
+          </wd-button>
+          <wd-button size="small" type="primary" :disabled="!configImportText.trim()" @tap="submitConfigImport">
+            导入
+          </wd-button>
+        </view>
+      </view>
+    </view>
+    <!-- #endif -->
+  </view>
+</template>
 <style lang="scss" scoped>
 .my-page {
   min-height: 100vh;
+  // 底部固定 wd-tabbar(fixed 不占文档流)的占位:100rpx(≈50px 主体) + 底部安全区,
+  // 否则页面最底部入口被 tabbar 永久遮挡(2026-09 审计 P0 同款)
+  padding-bottom: calc(100rpx + env(safe-area-inset-bottom));
   background: var(--zy-bg);
 }
 

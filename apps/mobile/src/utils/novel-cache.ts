@@ -21,8 +21,10 @@
  * 批量下载容错：单章失败不中断整本，失败章节记录到结果，全部结束后汇总。
  */
 
-import { getNovelChapterContent, getNovelChapterPage, utf8ByteLength } from '@zplayer/shared/novel'
 import type { NovelBook, NovelChapter } from '@zplayer/shared/novel'
+import type { NovelCacheMeta } from './cache/types'
+import { getNovelChapterContent, getNovelChapterPage, utf8ByteLength } from '@zplayer/shared/novel'
+import { useNovelCacheStore } from '@/stores/novel-cache'
 import {
   ensureDir,
   readTextFile,
@@ -37,8 +39,6 @@ import {
   novelChapterMetaPath,
 } from './cache/paths'
 import { CACHE_META_SCHEMA_VERSION } from './cache/types'
-import type { NovelCacheMeta } from './cache/types'
-import { useNovelCacheStore } from '@/stores/novel-cache'
 
 /** 章内分页源单章最大页数保护（防止上游异常 totalPages 导致死循环）。 */
 const MAX_CHAPTER_PAGES = 500

@@ -1,3 +1,5 @@
+import type { NovelCacheMeta } from '@/utils/cache/types'
+import { defineStore } from 'pinia'
 /**
  * 小说缓存索引 store —— 章节级索引 + 按书聚合（mobile 端，参照 desktop stores/novel-cache.ts）。
  *
@@ -10,12 +12,10 @@
  * - listDir 在 mobile 没有封装，所以 store.reconcile() 直接复用 scanAllEpisodeMetas
  *   （扫所有 _meta.json，过滤 mediaType='novel'）
  */
-import { ref, computed } from 'vue'
-import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs'
 import { NOVEL_CACHE_ROOT } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isNovelCacheMeta } from '@/utils/cache/types'
-import type { NovelCacheMeta } from '@/utils/cache/types'
 
 export interface CachedNovelChapter {
   site: string

@@ -23,7 +23,11 @@ type SourceKind = 'hardcoded' | 'custom'
 
 const sites = computed(() =>
   getAllComicSites().map(s => {
-    return { ...s, kind: comicSource.enabledBuiltinKeys.includes(s.key) ? 'hardcoded' : 'custom' }
+    return {
+      ...s,
+      // as SourceKind:不收窄的话 kind 推断为 string,模板里 KIND_META[site.kind] 三处索引全报 TS7053
+      kind: (comicSource.enabledBuiltinKeys.includes(s.key) ? 'hardcoded' : 'custom') as SourceKind,
+    }
   }),
 )
 

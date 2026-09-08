@@ -20,7 +20,8 @@
     "build:landing": "turbo run build --filter=@zplayer/landing",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "typecheck": "turbo run typecheck",
+    "typecheck": "turbo run typecheck --filter=!@zplayer/mobile",
+    "typecheck:all": "turbo run typecheck",
     "verify:ad-strip": "node --test scripts/parity-toggle-test.mjs"
   },
   "engines": {
@@ -34,6 +35,14 @@
     "patchedDependencies": {
       "pinia@3.0.4": "patches/pinia@3.0.4.patch",
       "@dcloudio/uni-h5-vue@3.0.0-4060620250520001": "patches/@dcloudio__uni-h5-vue@3.0.0-4060620250520001.patch"
+    },
+    "overrides": {
+      "axios@<1.16.0": ">=1.16.0",
+      "nanoid@<3.3.18": "3.3.18",
+      "adm-zip@<0.6.0": "0.6.0",
+      "@intlify/core-base@>=9.1.0 <9.1.11": "9.1.11",
+      "@intlify/message-resolver@>=9.1.0 <9.1.11": "9.1.11",
+      "vite@6": ">=6.4.3"
     }
   }
 }

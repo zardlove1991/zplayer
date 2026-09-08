@@ -37,23 +37,33 @@ export function useFilm() {
     const kw = keyword.trim()
     if (!kw) return []
     const PER_SOURCE_LIMIT = 20
-    const results = await Promise.all(
-      sites.value.map(async (site) => {
-        const adapter = getAdapter(site.id)
-        if (!adapter) return []
-        try {
-          const res = await adapter.search(kw, 1)
-          return (res?.list || []).slice(0, PER_SOURCE_LIMIT).map(v => ({
-            source: site.name,
-            sourceId: site.id,
-            video: v,
-          }))
-        }
-        catch {
-          return []
-        }
+    // 整体超时(2026-09 审计 5.7):最慢的源(冷启动 WBI / 慢 alist)不能拖死整页搜索;
+    // 超时直接返回空结果(确定性语义,部分结果不聚合),被抛弃的搜索请求自行结束后丢弃
+    const SEARCH_TIMEOUT_MS = 8000
+    const searchOne = async (site: { id: string, name: string }) => {
+      const adapter = getAdapter(site.id)
+      if (!adapter) return []
+      try {
+        const res = await adapter.search(kw, 1)
+        return (res?.list || []).slice(0, PER_SOURCE_LIMIT).map(v => ({
+          source: site.name,
+          sourceId: site.id,
+          video: v,
+        }))
+      }
+      catch {
+        return []
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    type SearchHit = { source: string, sourceId: string, video: CmsVideo }
+    const results = await Promise.race([
+      Promise.all(sites.value.map(searchOne)),
+      new Promise<SearchHit[][]>((resolve) => {
+        timer = setTimeout(() => resolve(sites.value.map(() => [] as SearchHit[])), SEARCH_TIMEOUT_MS)
       }),
-    )
+    ])
+    if (timer) clearTimeout(timer)
     return results.flat()
   }
 

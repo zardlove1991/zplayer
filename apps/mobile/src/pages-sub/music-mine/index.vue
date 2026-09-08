@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import type { MusicPlaylistItem, MusicSong } from '@zplayer/shared/music'
+import { getAllMusicPlatforms, getMusicAdapter, MAX_PLAYLISTS, MAX_SONGS_PER_PLAYLIST, parsePlaylistLink, useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore  } from '@zplayer/shared/music'
+
+
+import { scheduleDataSync } from '@/utils/webdav'
+import MineSongItem from './components/MineSongItem.vue'
 import MineTabBar from './components/MineTabBar.vue'
 import MineTopBar from './components/MineTopBar.vue'
-import MineSongItem from './components/MineSongItem.vue'
-
-import { useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore, MAX_PLAYLISTS, MAX_SONGS_PER_PLAYLIST, getMusicAdapter, parsePlaylistLink } from '@zplayer/shared/music'
-import { scheduleDataSync } from '@/utils/webdav'
-import { getAllMusicPlatforms } from '@zplayer/shared/music'
-import type { MusicSong, MusicPlaylistItem } from '@zplayer/shared/music'
 
 const favStore = useMusicFavoriteStore()
 const historyStore = useMusicHistoryStore()
@@ -223,7 +223,7 @@ async function submitLinkImport() {
       return
     }
     if (cover) playlistStore.setCover(id, cover)
-    uni.showToast({ title: `已导入「${name || displayName + '歌单'}」${songs.length} 首`, icon: 'none' })
+    uni.showToast({ title: `已导入「${name || `${displayName  }歌单`}」${songs.length} 首`, icon: 'none' })
     linkInput.value = ''
     showLinkSheet.value = false
     scheduleDataSync()
@@ -255,7 +255,9 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="mine-title">我的音乐</text>
+      <text class="mine-title">
+        我的音乐
+      </text>
       <view style="width: 72rpx" />
     </view>
 
@@ -264,15 +266,21 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
     <!-- 歌单 tab -->
     <template v-if="isPlaylists">
       <view class="pl-toolbar">
-        <text class="pl-count">共 {{ playlists.length }} 个歌单</text>
+        <text class="pl-count">
+          共 {{ playlists.length }} 个歌单
+        </text>
         <view class="pl-toolbar-btns">
           <view class="pl-create-btn" @tap="openLinkImport">
             <wd-icon name="link" size="16px" color="var(--zy-accent)" />
-            <text class="pl-create-text">链接导入</text>
+            <text class="pl-create-text">
+              链接导入
+            </text>
           </view>
           <view class="pl-create-btn" @tap="openCreate">
             <wd-icon name="add" size="18px" color="var(--zy-accent)" />
-            <text class="pl-create-text">新建歌单</text>
+            <text class="pl-create-text">
+              新建歌单
+            </text>
           </view>
         </view>
       </view>
@@ -293,8 +301,12 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
             </view>
           </view>
           <view class="pl-info">
-            <text class="pl-name">{{ pl.name }}</text>
-            <text class="pl-meta">{{ pl.songs.length }} 首 · {{ formatUpdated(pl.updatedAt) }}</text>
+            <text class="pl-name">
+              {{ pl.name }}
+            </text>
+            <text class="pl-meta">
+              {{ pl.songs.length }} 首 · {{ formatUpdated(pl.updatedAt) }}
+            </text>
           </view>
           <view class="pl-actions" @tap.stop>
             <view class="pl-action-btn" @tap.stop="openRename(pl)">
@@ -309,7 +321,9 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
 
       <view v-else class="empty-state">
         <wd-icon name="note" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">暂无歌单，点右上角新建一个吧</text>
+        <text class="empty-text">
+          暂无歌单，点右上角新建一个吧
+        </text>
       </view>
     </template>
 
@@ -324,7 +338,9 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
 
       <view v-if="isEmpty" class="empty-state">
         <wd-icon name="note" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">{{ emptyText }}</text>
+        <text class="empty-text">
+          {{ emptyText }}
+        </text>
       </view>
 
       <view v-else class="song-list">
@@ -346,7 +362,9 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
     <!-- 新建 / 重命名歌单弹层 -->
     <view v-if="showSheet" class="sheet-mask" @tap="closeSheet">
       <view class="sheet app-shell-dock" @tap.stop>
-        <text class="sheet-title">{{ sheetMode === 'rename' ? '重命名歌单' : '新建歌单' }}</text>
+        <text class="sheet-title">
+          {{ sheetMode === 'rename' ? '重命名歌单' : '新建歌单' }}
+        </text>
         <input
           v-model="sheetName"
           class="sheet-input"
@@ -354,10 +372,14 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
           :maxlength="30"
           confirm-type="done"
           @confirm="submitSheet"
-        />
+        >
         <view class="sheet-actions">
-          <view class="sheet-btn cancel" @tap="closeSheet">取消</view>
-          <view class="sheet-btn ok" @tap="submitSheet">{{ sheetMode === 'rename' ? '保存' : '创建' }}</view>
+          <view class="sheet-btn cancel" @tap="closeSheet">
+            取消
+          </view>
+          <view class="sheet-btn ok" @tap="submitSheet">
+            {{ sheetMode === 'rename' ? '保存' : '创建' }}
+          </view>
         </view>
       </view>
     </view>
@@ -365,7 +387,9 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
     <!-- 从链接导入歌单弹层 -->
     <view v-if="showLinkSheet" class="sheet-mask" @tap="showLinkSheet = false">
       <view class="sheet app-shell-dock" @tap.stop>
-        <text class="sheet-title">从链接导入歌单</text>
+        <text class="sheet-title">
+          从链接导入歌单
+        </text>
         <input
           v-model="linkInput"
           class="sheet-input"
@@ -373,11 +397,17 @@ function onDeletePlaylist(pl: MusicPlaylistItem) {
           confirm-type="done"
           :disabled="importing"
           @confirm="submitLinkImport"
-        />
-        <text class="link-hint">纯数字 id 默认按网易云处理，最多导入 {{ MAX_SONGS_PER_PLAYLIST }} 首</text>
+        >
+        <text class="link-hint">
+          纯数字 id 默认按网易云处理，最多导入 {{ MAX_SONGS_PER_PLAYLIST }} 首
+        </text>
         <view class="sheet-actions">
-          <view class="sheet-btn cancel" @tap="showLinkSheet = false">取消</view>
-          <view class="sheet-btn ok" @tap="submitLinkImport">{{ importing ? '导入中…' : '导入' }}</view>
+          <view class="sheet-btn cancel" @tap="showLinkSheet = false">
+            取消
+          </view>
+          <view class="sheet-btn ok" @tap="submitLinkImport">
+            {{ importing ? '导入中…' : '导入' }}
+          </view>
         </view>
       </view>
     </view>

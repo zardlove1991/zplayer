@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { findActiveLyricIndex, parseLyrics, getMusicAdapter, getAllMusicPlatforms } from '@zplayer/shared/music'
+import type { PlayMode } from '@zplayer/shared/music'
+import { findActiveLyricIndex, getAllMusicPlatforms, getMusicAdapter, parseLyrics } from '@zplayer/shared/music'
 import { MUSIC_RATES } from '@/composables/useMusic'
 import { formatTime } from '@/utils/format-time'
-import type { PlayMode } from '@zplayer/shared/music'
 
 definePage({
   layout: 'default',
@@ -18,7 +18,7 @@ const { statusBarHeight } = useStatusBar()
 // 播放倍速标签
 const rateLabel = computed(() => {
   const r = getMusicRate()
-  return String(r).replace(/\.?0+$/, '') + 'x'
+  return `${String(r).replace(/\.?0+$/, '')  }x`
 })
 
 // 睡眠定时器
@@ -67,7 +67,7 @@ function getTranslation(time: number): string | undefined {
 
 // ── 歌词字号：CSS 变量驱动 ──
 const lyricFsStyle = computed(() => ({
-  '--lyric-fs': musicStore.lyricFontSize + 'px',
+  '--lyric-fs': `${musicStore.lyricFontSize  }px`,
 }))
 
 const swiperCurrent = shallowRef(0)
@@ -277,20 +277,24 @@ function onMoreSleep() {
 
 <template>
   <view class="player-page" :style="[lyricFsStyle, { paddingTop: `${statusBarHeight}px` }]">
-   <!-- Header -->
-   <view class="player-header">
-     <view class="back-btn" @tap="goBack">
-       <wd-icon name="arrow-down" size="22px" color="var(--zy-text)" />
-     </view>
-     <view class="header-center">
-       <text class="header-title">{{ musicStore.currentSong?.title || '未播放' }}</text>
-       <text class="header-artist">{{ musicStore.currentSong?.artist || '' }}</text>
-     </view>
-     <view class="more-btn" @tap="showMore = true">
-       <wd-icon name="more" size="22px" color="var(--zy-text)" />
-       <view v-if="showMoreDot" class="more-dot" />
-     </view>
-   </view>
+    <!-- Header -->
+    <view class="player-header">
+      <view class="back-btn" @tap="goBack">
+        <wd-icon name="arrow-down" size="22px" color="var(--zy-text)" />
+      </view>
+      <view class="header-center">
+        <text class="header-title">
+          {{ musicStore.currentSong?.title || '未播放' }}
+        </text>
+        <text class="header-artist">
+          {{ musicStore.currentSong?.artist || '' }}
+        </text>
+      </view>
+      <view class="more-btn" @tap="showMore = true">
+        <wd-icon name="more" size="22px" color="var(--zy-text)" />
+        <view v-if="showMoreDot" class="more-dot" />
+      </view>
+    </view>
 
     <!-- Swipeable area: cover / lyrics -->
     <swiper
@@ -326,34 +330,48 @@ function onMoreSleep() {
         <scroll-view scroll-y class="lyrics-scroll" :scroll-into-view="activeLyricId" scroll-with-animation>
           <view class="lyrics-pad-top" />
           <view v-if="!parsedLyrics.length" class="lyrics-empty" @tap="onRetryLyrics">
-            <text class="lyrics-empty-text">{{ lyricLoading ? '正在获取歌词…' : '暂无歌词' }}</text>
-            <text v-if="!lyricLoading" class="lyrics-retry-text">点击重新获取</text>
+            <text class="lyrics-empty-text">
+              {{ lyricLoading ? '正在获取歌词…' : '暂无歌词' }}
+            </text>
+            <text v-if="!lyricLoading" class="lyrics-retry-text">
+              点击重新获取
+            </text>
           </view>
           <view
             v-for="(line, idx) in parsedLyrics"
-            :key="idx"
             :id="`lyric-${idx}`"
+            :key="idx"
             class="lyric-line"
             :class="{ active: idx === activeLyricIdx }"
-           @tap="onLyricTap(idx)"
-         >
-           <text class="lyric-text">{{ line.text }}</text>
-            <text v-if="hasTranslation && getTranslation(line.time)" class="lyric-translation">{{ getTranslation(line.time) }}</text>
-         </view>
+            @tap="onLyricTap(idx)"
+          >
+            <text class="lyric-text">
+              {{ line.text }}
+            </text>
+            <text v-if="hasTranslation && getTranslation(line.time)" class="lyric-translation">
+              {{ getTranslation(line.time) }}
+            </text>
+          </view>
           <view class="lyrics-pad-bottom" />
         </scroll-view>
       </swiper-item>
     </swiper>
 
-   <!-- Slide tabs：点按切换封面/歌词，滑动手势保留 -->
-   <view class="slide-tabs">
-     <text class="slide-tab" :class="{ active: swiperCurrent === 0 }" @tap="switchSlide(0)">封面</text>
-     <text class="slide-tab" :class="{ active: swiperCurrent === 1 }" @tap="switchSlide(1)">歌词</text>
-   </view>
+    <!-- Slide tabs：点按切换封面/歌词，滑动手势保留 -->
+    <view class="slide-tabs">
+      <text class="slide-tab" :class="{ active: swiperCurrent === 0 }" @tap="switchSlide(0)">
+        封面
+      </text>
+      <text class="slide-tab" :class="{ active: swiperCurrent === 1 }" @tap="switchSlide(1)">
+        歌词
+      </text>
+    </view>
 
-   <!-- Progress -->
+    <!-- Progress -->
     <view class="progress-area">
-      <text class="time-label">{{ formatTime(musicStore.currentTime) }}</text>
+      <text class="time-label">
+        {{ formatTime(musicStore.currentTime) }}
+      </text>
       <slider
         class="progress-slider"
         :value="sliderValue"
@@ -364,11 +382,13 @@ function onMoreSleep() {
         @changing="onSliderChanging"
         @change="onSliderChange"
       />
-      <text class="time-label">{{ formatTime(musicStore.duration) }}</text>
+      <text class="time-label">
+        {{ formatTime(musicStore.duration) }}
+      </text>
     </view>
 
-   <!-- Controls：播放模式 | 上一曲 | 播放 | 下一曲 | 播放队列 -->
-   <view class="controls-area">
+    <!-- Controls：播放模式 | 上一曲 | 播放 | 下一曲 | 播放队列 -->
+    <view class="controls-area">
       <view class="ctrl-side-btn" @tap="cyclePlayMode">
         <wd-icon :name="playModeIcon" size="24px" color="var(--zy-text)" />
       </view>
@@ -384,57 +404,99 @@ function onMoreSleep() {
       <view class="ctrl-side-btn" @tap="showQueue = true">
         <wd-icon name="queue" size="24px" color="var(--zy-text)" />
       </view>
-   </view>
+    </view>
 
-   <!-- 更多面板：看MV / 换源 / 倍速 / 定时 -->
-   <view v-if="showMore" class="sheet-mask" @tap="showMore = false">
-     <view class="more-sheet app-shell-dock" @tap.stop>
-       <view v-if="hasMv" class="more-item tap" @tap="onMoreMv">
-         <wd-icon name="video" size="20px" color="var(--zy-text-secondary)" />
-         <text class="more-item-label">看MV</text>
-       </view>
-       <view class="more-item tap" @tap="onMoreSwap">
-         <wd-icon name="swap" size="20px" color="var(--zy-text-secondary)" />
-         <text class="more-item-label">换源</text>
-         <text v-if="curSourceName" class="more-item-value">{{ curSourceName }}</text>
-       </view>
-       <view class="more-item tap" @tap="onMoreRate">
-         <wd-icon name="dashboard" size="20px" color="var(--zy-text-secondary)" />
-         <text class="more-item-label">倍速播放</text>
-         <text class="more-item-value" :class="{ active: getMusicRate() !== 1 }">{{ rateLabel }}</text>
-       </view>
-       <view class="more-item tap" @tap="onMoreSleep" @longpress="onSleepLongPress">
-         <wd-icon name="time" size="20px" color="var(--zy-text-secondary)" />
-         <text class="more-item-label">定时关闭</text>
-         <text class="more-item-value" :class="{ active: !!sleepValueText }">{{ sleepValueText || '未开启' }}</text>
-       </view>
-       <view class="more-item">
-         <wd-icon name="edit" size="20px" color="var(--zy-text-secondary)" />
-         <text class="more-item-label">歌词字号</text>
-         <view class="stepper">
-           <view class="stepper-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)"><text class="stepper-btn-text">-</text></view>
-           <text class="stepper-val">{{ musicStore.lyricFontSize }}px</text>
-           <view class="stepper-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize + 1)"><text class="stepper-btn-text">+</text></view>
-         </view>
-       </view>
-       <view class="more-item">
-         <wd-icon name="rollback" size="20px" color="var(--zy-text-secondary)" />
-         <text class="more-item-label">歌词偏移</text>
-         <view class="stepper">
-           <view class="stepper-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)"><text class="stepper-btn-text">-</text></view>
-           <text class="stepper-val" :class="{ nonzero: musicStore.lyricOffset !== 0 }" @tap="resetLyricOffset">{{ lyricOffsetText }}</text>
-           <view class="stepper-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset + 0.5)"><text class="stepper-btn-text">+</text></view>
-         </view>
-       </view>
-     </view>
-   </view>
+    <!-- 更多面板：看MV / 换源 / 倍速 / 定时 -->
+    <view v-if="showMore" class="sheet-mask" @tap="showMore = false">
+      <view class="more-sheet app-shell-dock" @tap.stop>
+        <view v-if="hasMv" class="more-item tap" @tap="onMoreMv">
+          <wd-icon name="video" size="20px" color="var(--zy-text-secondary)" />
+          <text class="more-item-label">
+            看MV
+          </text>
+        </view>
+        <view class="more-item tap" @tap="onMoreSwap">
+          <wd-icon name="swap" size="20px" color="var(--zy-text-secondary)" />
+          <text class="more-item-label">
+            换源
+          </text>
+          <text v-if="curSourceName" class="more-item-value">
+            {{ curSourceName }}
+          </text>
+        </view>
+        <view class="more-item tap" @tap="onMoreRate">
+          <wd-icon name="dashboard" size="20px" color="var(--zy-text-secondary)" />
+          <text class="more-item-label">
+            倍速播放
+          </text>
+          <text class="more-item-value" :class="{ active: getMusicRate() !== 1 }">
+            {{ rateLabel }}
+          </text>
+        </view>
+        <view class="more-item tap" @tap="onMoreSleep" @longpress="onSleepLongPress">
+          <wd-icon name="time" size="20px" color="var(--zy-text-secondary)" />
+          <text class="more-item-label">
+            定时关闭
+          </text>
+          <text class="more-item-value" :class="{ active: !!sleepValueText }">
+            {{ sleepValueText || '未开启' }}
+          </text>
+        </view>
+        <view class="more-item">
+          <wd-icon name="edit" size="20px" color="var(--zy-text-secondary)" />
+          <text class="more-item-label">
+            歌词字号
+          </text>
+          <view class="stepper">
+            <view class="stepper-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)">
+              <text class="stepper-btn-text">
+                -
+              </text>
+            </view>
+            <text class="stepper-val">
+              {{ musicStore.lyricFontSize }}px
+            </text>
+            <view class="stepper-btn" @tap="musicStore.setLyricFontSize(musicStore.lyricFontSize + 1)">
+              <text class="stepper-btn-text">
+                +
+              </text>
+            </view>
+          </view>
+        </view>
+        <view class="more-item">
+          <wd-icon name="rollback" size="20px" color="var(--zy-text-secondary)" />
+          <text class="more-item-label">
+            歌词偏移
+          </text>
+          <view class="stepper">
+            <view class="stepper-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)">
+              <text class="stepper-btn-text">
+                -
+              </text>
+            </view>
+            <text class="stepper-val" :class="{ nonzero: musicStore.lyricOffset !== 0 }" @tap="resetLyricOffset">
+              {{ lyricOffsetText }}
+            </text>
+            <view class="stepper-btn" @tap="musicStore.setLyricOffset(musicStore.lyricOffset + 0.5)">
+              <text class="stepper-btn-text">
+                +
+              </text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
 
-   <!-- 播放队列抽屉 -->
-   <view v-if="showQueue" class="sheet-mask" @tap="showQueue = false">
+    <!-- 播放队列抽屉 -->
+    <view v-if="showQueue" class="sheet-mask" @tap="showQueue = false">
       <view class="queue-sheet app-shell-dock" @tap.stop>
         <view class="queue-header">
-          <text class="queue-title">播放队列 · {{ musicStore.playlist.length }} 首</text>
-          <text v-if="musicStore.playlist.length" class="queue-clear" @tap="clearQueueAll">清空</text>
+          <text class="queue-title">
+            播放队列 · {{ musicStore.playlist.length }} 首
+          </text>
+          <text v-if="musicStore.playlist.length" class="queue-clear" @tap="clearQueueAll">
+            清空
+          </text>
         </view>
         <scroll-view scroll-y class="queue-list">
           <view
@@ -444,21 +506,29 @@ function onMoreSleep() {
             :class="{ active: song.id === musicStore.currentSong?.id && song.source === musicStore.currentSong?.source }"
             @tap="playFromQueue(idx)"
           >
-            <text class="queue-idx">{{ idx + 1 }}</text>
+            <text class="queue-idx">
+              {{ idx + 1 }}
+            </text>
             <view class="queue-meta">
-              <text class="queue-name">{{ song.title }}</text>
-              <text class="queue-artist">{{ song.artist }}</text>
+              <text class="queue-name">
+                {{ song.title }}
+              </text>
+              <text class="queue-artist">
+                {{ song.artist }}
+              </text>
             </view>
             <view class="queue-remove" @tap.stop="removeFromQueue(idx)">
               <wd-icon name="close" size="14px" color="var(--zy-text-dim)" />
             </view>
           </view>
           <view v-if="!musicStore.playlist.length" class="queue-empty">
-            <text class="queue-empty-text">队列为空</text>
+            <text class="queue-empty-text">
+              队列为空
+            </text>
           </view>
         </scroll-view>
       </view>
-   </view>
+    </view>
   </view>
 </template>
 

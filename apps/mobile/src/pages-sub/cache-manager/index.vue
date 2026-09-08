@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { onShow } from '@dcloudio/uni-app'
+import { useSettingStore } from '@zplayer/shared/video'
 /**
  * 缓存管理（4 类聚合）— 对齐 desktop CacheManager。
  *
@@ -11,16 +13,14 @@
  * 顶部聚合占用 = video + music + novel 字节和（comic 暂未计入）。
  * 磁盘百分比用 video-cache store 已有的 diskTotalBytes。
  */
-import { ref, computed } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
-import { useVideoCacheStore } from '@/stores/video-cache'
+import { computed, ref } from 'vue'
+import { proxyResourceUrl } from '@/api/http'
+import { useMusic } from '@/composables/useMusic'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { useNovelCacheStore } from '@/stores/novel-cache'
-import { useMusic } from '@/composables/useMusic'
+import { useVideoCacheStore } from '@/stores/video-cache'
 import { removeDownloadedSong } from '@/utils/music-download'
 import { removeNovelBook } from '@/utils/novel-cache'
-import { useSettingStore } from '@zplayer/shared/video'
-import { proxyResourceUrl } from '@/api/http'
 
 definePage({
   layout: 'default',
@@ -162,15 +162,21 @@ function goBack() {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="nav-title">缓存管理</text>
+      <text class="nav-title">
+        缓存管理
+      </text>
       <view class="nav-placeholder" />
     </view>
 
     <!-- 聚合存储概览 -->
     <view class="overview">
       <view class="overview-row">
-        <text class="overview-label">总占用</text>
-        <text class="overview-value">{{ formatBytes(totalBytes) }}</text>
+        <text class="overview-label">
+          总占用
+        </text>
+        <text class="overview-value">
+          {{ formatBytes(totalBytes) }}
+        </text>
       </view>
       <view class="overview-bar">
         <view class="overview-bar-fill" :style="{ width: `${diskPct}%` }" />
@@ -198,12 +204,18 @@ function goBack() {
         <view class="tab-pane">
           <view class="row-item" @tap="goToVideoCache">
             <view class="row-main">
-              <text class="row-name">视频缓存管理</text>
-              <text class="row-meta">{{ videoStore.entries ? `已缓存 ${Object.keys(videoStore.entries).length} 部剧 · ${formatBytes(videoStore.totalBytes)}` : formatBytes(videoStore.totalBytes) }}</text>
+              <text class="row-name">
+                视频缓存管理
+              </text>
+              <text class="row-meta">
+                {{ videoStore.entries ? `已缓存 ${Object.keys(videoStore.entries).length} 部剧 · ${formatBytes(videoStore.totalBytes)}` : formatBytes(videoStore.totalBytes) }}
+              </text>
             </view>
             <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
           </view>
-          <text class="pane-hint">点按进入视频缓存详细管理（下载/删除/导出 mp4）</text>
+          <text class="pane-hint">
+            点按进入视频缓存详细管理（下载/删除/导出 mp4）
+          </text>
         </view>
       </wd-tab>
 
@@ -211,9 +223,13 @@ function goBack() {
       <wd-tab title="音乐" name="music">
         <view class="tab-pane">
           <view class="pane-bar">
-            <text class="pane-label">已下载 {{ downloadedSongs.length }} 首</text>
+            <text class="pane-label">
+              已下载 {{ downloadedSongs.length }} 首
+            </text>
             <view v-if="downloadedSongs.length" class="pane-btn" @tap="clearAllMusic">
-              <text class="pane-btn-text danger">全部清空</text>
+              <text class="pane-btn-text danger">
+                全部清空
+              </text>
             </view>
           </view>
 
@@ -229,9 +245,13 @@ function goBack() {
               </view>
               <view class="row-main" @tap="onPlaySong(d.song)">
                 <view class="row-name-line">
-                  <text class="row-name">{{ d.song.title }}</text>
+                  <text class="row-name">
+                    {{ d.song.title }}
+                  </text>
                 </view>
-                <text class="row-meta">{{ d.song.artist || '未知歌手' }} · {{ formatDate(d.downloadedAt) }}</text>
+                <text class="row-meta">
+                  {{ d.song.artist || '未知歌手' }} · {{ formatDate(d.downloadedAt) }}
+                </text>
               </view>
               <view class="row-actions">
                 <view class="row-arrow" @tap="onRemoveSong(d.song)">
@@ -241,8 +261,12 @@ function goBack() {
             </view>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">暂无已下载歌曲</text>
-            <text class="empty-hint">在歌曲列表点「下载」图标缓存歌曲</text>
+            <text class="empty-text">
+              暂无已下载歌曲
+            </text>
+            <text class="empty-hint">
+              在歌曲列表点「下载」图标缓存歌曲
+            </text>
           </view>
         </view>
       </wd-tab>
@@ -251,9 +275,13 @@ function goBack() {
       <wd-tab title="小说" name="novel">
         <view class="tab-pane">
           <view class="pane-bar">
-            <text class="pane-label">已缓存 {{ cachedBooks.length }} 本</text>
+            <text class="pane-label">
+              已缓存 {{ cachedBooks.length }} 本
+            </text>
             <view v-if="cachedBooks.length" class="pane-btn" @tap="clearAllNovel">
-              <text class="pane-btn-text danger">全部清空</text>
+              <text class="pane-btn-text danger">
+                全部清空
+              </text>
             </view>
           </view>
 
@@ -269,9 +297,13 @@ function goBack() {
               </view>
               <view class="row-main" @tap="onReadBook(b)">
                 <view class="row-name-line">
-                  <text class="row-name">{{ b.title }}</text>
+                  <text class="row-name">
+                    {{ b.title }}
+                  </text>
                 </view>
-                <text class="row-meta">{{ b.chapterCount }} 章 · {{ formatBytes(b.totalBytes) }} · {{ formatDate(b.updatedAt) }}</text>
+                <text class="row-meta">
+                  {{ b.chapterCount }} 章 · {{ formatBytes(b.totalBytes) }} · {{ formatDate(b.updatedAt) }}
+                </text>
               </view>
               <view class="row-actions">
                 <view class="row-arrow" @tap="onRemoveBook(b)">
@@ -281,8 +313,12 @@ function goBack() {
             </view>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">暂无已缓存小说</text>
-            <text class="empty-hint">阅读时点「缓存本章」或详情页点「缓存全书」</text>
+            <text class="empty-text">
+              暂无已缓存小说
+            </text>
+            <text class="empty-hint">
+              阅读时点「缓存本章」或详情页点「缓存全书」
+            </text>
           </view>
         </view>
       </wd-tab>
@@ -292,8 +328,12 @@ function goBack() {
         <view class="tab-pane">
           <view class="empty-area">
             <wd-icon name="image" size="48px" color="var(--zy-text-dim)" />
-            <text class="empty-text">漫画离线缓存</text>
-            <text class="empty-hint">mobile 端尚未实现，敬请期待</text>
+            <text class="empty-text">
+              漫画离线缓存
+            </text>
+            <text class="empty-hint">
+              mobile 端尚未实现，敬请期待
+            </text>
           </view>
         </view>
       </wd-tab>

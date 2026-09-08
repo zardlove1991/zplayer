@@ -1,20 +1,3 @@
-<template>
-  <view class="film-card" @tap="goDetail(film.id)">
-    <view
-      class="poster"
-      :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
-    >
-      <view v-if="!film.pic" class="poster-fallback">
-        <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
-      </view>
-      <view class="poster-fade" />
-      <text v-if="film.last" class="badge">{{ film.last }}</text>
-    </view>
-    <view class="info">
-      <text class="name">{{ film.name }}</text>
-    </view>
-  </view>
-</template>
 <script setup lang="ts">
 import type { CmsVideo } from '@zplayer/shared/video';
 
@@ -30,6 +13,27 @@ function goDetail(id: string) {
   uni.navigateTo({ url: `/pages-sub/detail/index?id=${id}${site}` });
 }
 </script>
+<template>
+  <view class="film-card" @tap="goDetail(film.id)">
+    <view
+      class="poster"
+      :style="film.pic ? { backgroundImage: `url(${proxyResourceUrl(film.pic)})` } : {}"
+    >
+      <view v-if="!film.pic" class="poster-fallback">
+        <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
+      </view>
+      <view class="poster-fade" />
+      <text v-if="film.last" class="badge">
+        {{ film.last }}
+      </text>
+    </view>
+    <view class="info">
+      <text class="name">
+        {{ film.name }}
+      </text>
+    </view>
+  </view>
+</template>
 <style lang="scss" scoped>
 .film-card {
   display: flex;

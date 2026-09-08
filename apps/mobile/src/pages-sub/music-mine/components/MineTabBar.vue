@@ -24,7 +24,9 @@ function select(key: string) {
       :class="{ active: modelValue === t.key }"
       @tap="select(t.key)"
     >
-      <text class="tab-btn-text">{{ t.label }}</text>
+      <text class="tab-btn-text">
+        {{ t.label }}
+      </text>
     </view>
   </view>
 </template>

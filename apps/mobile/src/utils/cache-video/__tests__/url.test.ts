@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { resolveAbsoluteUrl } from '../url'
 
 describe('cache-video/url::resolveAbsoluteUrl', () => {
@@ -56,7 +56,7 @@ describe('cache-video/url::resolveAbsoluteUrl', () => {
     it('still resolves relative URIs without URL global', async () => {
       const originalURL = (globalThis as any).URL
       // 临时移除 URL 全局，强制走字符串降级路径
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // eslint-disable-next-line ts/no-explicit-any
       delete (globalThis as any).URL
       try {
         // 重新 import 才能拿到检测后的行为；使用动态 import 拿到同一份模块的多次求值

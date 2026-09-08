@@ -229,9 +229,8 @@ export const useComicCacheStore = defineStore('comic-cache', () => {
     reconcile,
   }
 }, {
-  // desktop 现有 tsconfig 未引入 persistedstate module augmentation；与其它缓存 store 保持同一运行时配置。
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-expect-error persist option is augmented at runtime by pinia-plugin-persistedstate.
+  // persist 选项由 pinia-plugin-persistedstate 在运行时消费;desktop tsconfig 现已引入
+  // module augmentation,类型合法,无需再压制(@ts-expect-error 会因"未使用"反而报错)。
   persist: {
     paths: ['chapters'],
   },

@@ -1,10 +1,10 @@
+import { useAiStore } from '@zplayer/shared/ai'
+import { isWebDAVConfigured } from '@zplayer/shared/core'
 // 移动端配置一键导入：桌面端生成加密配置（zpcfg2）→ APP 扫码 / H5 粘贴 → 自动解密写入各 store。
 import { decodeConfigTransfer } from '@zplayer/shared/sync'
 import { useSettingStore } from '@zplayer/shared/video'
-import { useAiStore } from '@zplayer/shared/ai'
-import { isWebDAVConfigured } from '@zplayer/shared/core'
-import { scheduleDataSync } from '@/utils/webdav'
 import { loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
+import { scheduleDataSync, testWebDAV } from '@/utils/webdav'
 
 const WEBDAV_STORAGE_KEY = 'zplayer-webdav-config'
 const GITHUB_STORAGE_KEY = 'zplayer-github-config'
@@ -14,11 +14,25 @@ export async function importConfigFromQR(raw: string): Promise<string> {
   const payload = await decodeConfigTransfer(raw)
   const settingStore = useSettingStore()
   const imported: string[] = []
+  let webdavSyncSkipped = false
 
   if (payload.webdav?.url) {
     settingStore.webdavConfig = payload.webdav
     uni.setStorageSync(WEBDAV_STORAGE_KEY, payload.webdav)
     imported.push('WebDAV')
+    // 先验证连通性再触发同步(2026-09 审计 4.11):账号填错时贸然 scheduleDataSync
+    // 会拿远端旧快照与本地新数据合并。失败提示修正,跳过本次自动同步。
+    try {
+      const ok = await testWebDAV(payload.webdav)
+      if (!ok) {
+        uni.showToast({ title: 'WebDAV 连通失败，已跳过自动同步', icon: 'none' })
+        webdavSyncSkipped = true
+      }
+    } catch (e) {
+      // testWebDAV 的错误文案含具体原因(如 401 账号或密码错误),透传给用户
+      webdavSyncSkipped = true
+      uni.showToast({ title: `WebDAV 连通失败：${(e as Error).message || '已跳过自动同步'}`, icon: 'none' })
+    }
   }
 
   if (payload.github?.token) {
@@ -57,7 +71,8 @@ export async function importConfigFromQR(raw: string): Promise<string> {
     imported.push('AI')
   }
 
-  scheduleDataSync()
+  // WebDAV 导入后连通验证失败时不自动同步(2026-09 审计 4.11)
+  if (!webdavSyncSkipped) scheduleDataSync()
 
   let aggregateNote = ''
   if (payload.aggregatePlugin?.enabled && isWebDAVConfigured(settingStore.webdavConfig)) {

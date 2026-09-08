@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import type {ComicChapter, ComicGroup} from '@zplayer/shared/comic';
+import type {ComicReaderHint} from '@/composables/useComicReader';
+import {
+  
+  
+  getComicBookDetail,
+  getComicChapters
+} from '@zplayer/shared/comic'
 /**
  * 漫画阅读器（移动端，APP 安卓重点）
  *
@@ -9,13 +17,7 @@
  *   - 图片 URL 规范化：copymanga 正常返回完整 https URL；遇到 // 或相对路径兜底补全
  */
 import { proxyResourceUrl } from '@/api/http'
-import { useComicReader, type ComicReaderHint } from '@/composables/useComicReader'
-import {
-  getComicBookDetail,
-  getComicChapters,
-  type ComicChapter,
-  type ComicGroup,
-} from '@zplayer/shared/comic'
+import {  useComicReader } from '@/composables/useComicReader'
 
 definePage({
   style: {
@@ -224,12 +226,14 @@ onUnmounted(() => {
 <template>
   <view class="reader" :class="{ 'reader--light': isLight }">
     <!-- 顶栏 -->
-    <view class="reader-topbar" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="reader-topbar" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="topbar-row">
         <view class="topbar-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
-        <view class="topbar-title">{{ routeTitle || '漫画阅读' }}</view>
+        <view class="topbar-title">
+          {{ routeTitle || '漫画阅读' }}
+        </view>
         <view class="topbar-btn" @tap="toggleBackground">
           <wd-icon :name="isLight ? 'moon' : 'sunny'" size="18px" color="var(--zy-text)" />
         </view>
@@ -246,7 +250,9 @@ onUnmounted(() => {
           <wd-icon name="list" size="14px" color="var(--zy-text-secondary)" />
           <text>目录</text>
         </view>
-        <view class="chapter-nav-title" @tap="openCatalog">{{ chapter?.title || '加载中...' }}</view>
+        <view class="chapter-nav-title" @tap="openCatalog">
+          {{ chapter?.title || '加载中...' }}
+        </view>
         <view
           class="chapter-nav-btn chapter-nav-btn--primary"
           :class="{ 'chapter-nav-disabled': !hasNext }"
@@ -272,15 +278,19 @@ onUnmounted(() => {
     >
       <!-- Skeleton -->
       <view v-if="loading" class="reader-loading">
-        <view v-for="i in 3" :key="'sk' + i" class="comic-skel" />
+        <view v-for="i in 3" :key="`sk${ i}`" class="comic-skel" />
       </view>
 
       <!-- Error -->
       <view v-else-if="error" class="reader-error">
         <wd-icon name="info-circle" size="48px" color="var(--zy-text-dim)" />
-        <text class="reader-error-text">{{ error }}</text>
+        <text class="reader-error-text">
+          {{ error }}
+        </text>
         <view class="retry-btn" @tap="requestedChapterId && openChapter(requestedChapterId)">
-          <text class="retry-text">重试</text>
+          <text class="retry-text">
+            重试
+          </text>
         </view>
       </view>
 
@@ -317,7 +327,9 @@ onUnmounted(() => {
       <!-- Empty -->
       <view v-else class="reader-error">
         <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
-        <text class="reader-error-text">章节内容为空</text>
+        <text class="reader-error-text">
+          章节内容为空
+        </text>
       </view>
     </scroll-view>
 
@@ -330,7 +342,9 @@ onUnmounted(() => {
     >
       <view class="catalog">
         <view class="catalog-header">
-          <text class="catalog-title">目录</text>
+          <text class="catalog-title">
+            目录
+          </text>
           <view class="catalog-close" @tap="catalogVisible = false">
             <wd-icon name="close" size="16px" color="var(--zy-text-secondary)" />
           </view>
@@ -343,13 +357,19 @@ onUnmounted(() => {
             :class="{ 'catalog-group--active': g.id === catalogActiveGroupId }"
             @tap="onCatalogGroupTap(g.id)"
           >
-            <text class="catalog-group-name">{{ g.name }}</text>
-            <text class="catalog-group-count">{{ g.chapterCount }}</text>
+            <text class="catalog-group-name">
+              {{ g.name }}
+            </text>
+            <text class="catalog-group-count">
+              {{ g.chapterCount }}
+            </text>
           </view>
         </scroll-view>
         <scroll-view scroll-y class="catalog-chapters">
           <view v-if="catalogLoading" class="catalog-tip">
-            <text class="catalog-tip-text">加载中...</text>
+            <text class="catalog-tip-text">
+              加载中...
+            </text>
           </view>
           <view v-else-if="catalogChapters.length" class="catalog-chapter-grid">
             <view
@@ -359,14 +379,20 @@ onUnmounted(() => {
               :class="{ 'catalog-chapter--current': c.id === chapter?.id }"
               @tap="pickChapter(c)"
             >
-              <text class="catalog-chapter-text">{{ c.title }}</text>
+              <text class="catalog-chapter-text">
+                {{ c.title }}
+              </text>
             </view>
           </view>
           <view v-else class="catalog-tip">
-            <text class="catalog-tip-text">暂无章节</text>
+            <text class="catalog-tip-text">
+              暂无章节
+            </text>
           </view>
           <view v-if="catalogCanLoadMore" class="catalog-more" @tap="loadCatalogChapters(false)">
-            <text class="catalog-more-text">加载更多</text>
+            <text class="catalog-more-text">
+              加载更多
+            </text>
           </view>
         </scroll-view>
       </view>

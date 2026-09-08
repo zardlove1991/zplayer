@@ -1,3 +1,9 @@
+import type { Plugin } from 'vite'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { connect } from 'node:net'
+import { Readable } from 'node:stream'
+import tls from 'node:tls'
 import Uni from '@dcloudio/vite-plugin-uni'
 import UniHelperComponents from '@uni-helper/vite-plugin-uni-components'
 import { WotResolver } from '@uni-helper/vite-plugin-uni-components/resolvers'
@@ -5,15 +11,9 @@ import UniHelperLayouts from '@uni-helper/vite-plugin-uni-layouts'
 import UniHelperManifest from '@uni-helper/vite-plugin-uni-manifest'
 import UniHelperPages from '@uni-helper/vite-plugin-uni-pages'
 import AutoImport from 'unplugin-auto-import/vite'
-import { readFileSync } from 'node:fs'
-import { connect } from 'node:net'
-import tls from 'node:tls'
-import { Readable } from 'node:stream'
-import { execFileSync } from 'node:child_process'
-import { loadEnv } from 'vite'
-import type { Plugin } from 'vite'
-import { defineConfig } from 'vite'
-import { stripM3u8Ads, defaultRewriteUri } from '../../packages/m3u8-strip/src'
+import { defineConfig, loadEnv  } from 'vite'
+
+import { defaultRewriteUri, stripM3u8Ads } from '../../packages/m3u8-strip/src'
 import { EDGE_FORGED_HEADERS } from '../../packages/shared/src/novel/tts/edge-tts-engine'
 
 /**
@@ -188,6 +188,10 @@ function corsProxyPlugin(): Plugin {
   return {
     name: 'cors-proxy',
     configureServer(server) {
+      // ⚠️ 威胁模型(2026-09 审计 6.3)：/__proxy/ 是 dev-only 的**无鉴权开放代理**，
+      // 且回 ACAO:* —— dev 期间同浏览器里打开的任意网页都可借它转发任意 http(s)
+      // 请求（含内网 LAN IPTV，这是有意支持的能力）。仅存在于 vite dev server，
+      // 不进生产产物；生产环境的等价能力由各端原生 http 层承担。
       // /__ws-proxy/：Edge TTS (speech.platform.bing.com) 现校验 Origin/UA，浏览器直连
       // wss 必 403（2026-09 实测：extension Origin + Edg UA 才放行）。dev 下由 vite 以
       // 伪造头代为完成 WS 握手，之后纯字节管道转发（H5 prod 无 dev server，听书不可用）
@@ -214,7 +218,7 @@ function corsProxyPlugin(): Plugin {
             }
           }
           const remote = tls.connect({ host: upstream.hostname, port: 443, servername: upstream.hostname }, () => {
-            remote.write(lines.join('\r\n') + '\r\n\r\n')
+            remote.write(`${lines.join('\r\n')  }\r\n\r\n`)
             if (head?.length) remote.write(head)
           })
           clientSocket.setNoDelay(true)
@@ -256,7 +260,7 @@ function corsProxyPlugin(): Plugin {
             || targetUrl.includes('bilivideo.com')
             || targetUrl.includes('bilivideo.cn')
             || targetUrl.includes('akamaized.net')) {
-            forwardHeaders['Referer'] = 'https://www.bilibili.com'
+            forwardHeaders.Referer = 'https://www.bilibili.com'
             forwardHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
           // 夸克 biz.quark.cn 有反爬校验：注入 Referer/UA。注意 forwardHeaders 的 key
@@ -264,19 +268,19 @@ function corsProxyPlugin(): Plugin {
           // 避免出现 'user-agent' 与 'User-Agent' 两个 key 被 fetch 合并成畸形 UA。
           // （适配器设置的 Referer 会被上面的过滤名单丢掉，故由 proxy 补）
           if (targetUrl.includes('quark.cn')) {
-            forwardHeaders['referer'] = 'https://vt.quark.cn/'
+            forwardHeaders.referer = 'https://vt.quark.cn/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
           // 豆瓣移动端 API（m.douban.com rexxar interests）校验 Referer，缺失直接 400：
           // 代理补 referer + UA（小写 key 覆盖浏览器默认，避免双 key 冲突）。
           // （shared douban.ts 里设的 Referer 会被上面的过滤名单丢掉，故由 proxy 补）
           if (targetUrl.includes('m.douban.com')) {
-            forwardHeaders['referer'] = 'https://m.douban.com/'
+            forwardHeaders.referer = 'https://m.douban.com/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
           // 豆瓣图床 doubanio.com（用户头像）反盗链：Referer 必须是豆瓣域名，否则 418 (I'm a teapot)。
           if (targetUrl.includes('doubanio.com')) {
-            forwardHeaders['referer'] = 'https://www.douban.com/'
+            forwardHeaders.referer = 'https://www.douban.com/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
           // 懒人听书（音频节目库）AJAX 接口三件套校验：X-Requested-With + Referer + 移动 UA，
@@ -285,7 +289,7 @@ function corsProxyPlugin(): Plugin {
           // 也会丢掉 referer，故由 proxy 统一补齐（x-requested-with 浏览器能发则透传，这里覆盖兜底）。
           if (targetUrl.includes('lrts.me')) {
             forwardHeaders['x-requested-with'] = 'XMLHttpRequest'
-            forwardHeaders['referer'] = 'https://m.lrts.me/'
+            forwardHeaders.referer = 'https://m.lrts.me/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
           }
           let reqBody: Buffer | undefined

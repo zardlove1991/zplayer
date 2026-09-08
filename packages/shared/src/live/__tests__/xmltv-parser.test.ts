@@ -1,0 +1,111 @@
+// XMLTV EPG 解析兼容性回归(2026-09 审计 2.1)。
+// 旧实现的三个坑:属性顺序硬编码(channel→start→stop)、tz 必填(无后缀不匹配)、
+// '+08:00' 冒号格式算出 NaN —— 主流生成器(iptv-org/epg、WebGrab+Plus)的输出整单丢节目。
+import { describe, expect, it } from 'vitest'
+import { parseEpg, parseXmltv, parseXmltvTime } from '../xmltvParser'
+
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+
+describe('parseXmltvTime 时区容错', () => {
+  it('+0800 标准格式', () => {
+    const ms = parseXmltvTime('20260627000000', '+0800')
+    expect(ms).toBe(Date.UTC(2026, 5, 27, 0, 0, 0) - BEIJING_OFFSET_MS)
+  })
+
+  it('+08:00 冒号格式(旧实现算出 NaN)', () => {
+    const ms = parseXmltvTime('20260627000000', '+08:00')
+    expect(ms).toBe(Date.UTC(2026, 5, 27, 0, 0, 0) - BEIJING_OFFSET_MS)
+  })
+
+  it('-0530 负偏移', () => {
+    const ms = parseXmltvTime('20260627000000', '-0530')
+    expect(ms).toBe(Date.UTC(2026, 5, 27, 0, 0, 0) + 5 * 3600_000 + 30 * 60_000)
+  })
+
+  it('UTC 字面量', () => {
+    const ms = parseXmltvTime('20260627000000', 'UTC')
+    expect(ms).toBe(Date.UTC(2026, 5, 27, 0, 0, 0))
+  })
+
+  it('tz 缺省 → +0800 兜底(国内 IPTV 主流时区)', () => {
+    const ms = parseXmltvTime('20260627000000', '')
+    expect(ms).toBe(Date.UTC(2026, 5, 27, 0, 0, 0) - BEIJING_OFFSET_MS)
+    expect(parseXmltvTime('20260627000000')).toBe(ms)
+  })
+})
+
+describe('parseXmltv 属性顺序与 tz 兼容', () => {
+  const BODY = '<title lang="zh">自然中国</title>'
+
+  it('标准顺序 channel→start→stop(旧格式零回归)', () => {
+    const xml = `<tv><programme channel="CCTV1综合" start="20260627000000 +0800" stop="20260627000500 +0800">${BODY}</programme></tv>`
+    const list = parseXmltv(xml)
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ channelId: 'CCTV1综合', title: '自然中国' })
+    expect(list[0].end - list[0].start).toBe(5 * 60 * 1000)
+  })
+
+  it('属性乱序 start→stop→channel(iptv-org/WebGrab+Plus 常见,旧实现整单 0 条)', () => {
+    const xml = `<tv><programme start="20260627000000 +0800" stop="20260627000500 +0800" channel="CCTV1综合">${BODY}</programme></tv>`
+    const list = parseXmltv(xml)
+    expect(list).toHaveLength(1)
+    expect(list[0].channelId).toBe('CCTV1综合')
+    expect(list[0].title).toBe('自然中国')
+  })
+
+  it('无时区后缀(XMLTV 标准允许,旧实现不匹配)', () => {
+    const xml = `<tv><programme start="20260627000000" stop="20260627000500" channel="CCTV1">${BODY}</programme></tv>`
+    const list = parseXmltv(xml)
+    expect(list).toHaveLength(1)
+    expect(list[0].start).toBe(Date.UTC(2026, 5, 27, 0, 0, 0) - BEIJING_OFFSET_MS)
+  })
+
+  it('+08:00 冒号格式(旧实现 NaN 丢节目)', () => {
+    const xml = `<tv><programme channel="CCTV1" start="20260627000000 +08:00" stop="20260627000500 +08:00">${BODY}</programme></tv>`
+    const list = parseXmltv(xml)
+    expect(list).toHaveLength(1)
+    expect(list[0].end - list[0].start).toBe(5 * 60 * 1000)
+  })
+
+  it("单引号属性", () => {
+    const xml = `<tv><programme channel='CCTV1' start='20260627000000 +0800' stop='20260627000500 +0800'>${BODY}</programme></tv>`
+    const list = parseXmltv(xml)
+    expect(list).toHaveLength(1)
+    expect(list[0].channelId).toBe('CCTV1')
+  })
+
+  it('多节目 + 实体转义', () => {
+    const xml = `<tv>`
+      + `<programme start="20260627000000 +0800" stop="20260627000500 +0800" channel="CCTV1"><title>新闻&lt;联播&gt;</title></programme>`
+      + `<programme start="20260627000500 +0800" stop="20260627010000 +0800" channel="CCTV1"><title>天气</title></programme>`
+      + `</tv>`
+    const list = parseXmltv(xml)
+    expect(list).toHaveLength(2)
+    expect(list[0].title).toBe('新闻<联播>')
+    expect(list[1].title).toBe('天气')
+  })
+
+  it('同一实体多次出现全部解码(审查 P2-1 回归)', () => {
+    const xml = `<tv><programme start="20260627000000 +0800" stop="20260627000500 +0800" channel="CCTV1"><title>R&amp;D&amp;I 与 A&lt;B&lt;C</title></programme></tv>`
+    const list = parseXmltv(xml)
+    expect(list[0].title).toBe('R&D&I 与 A<B<C')
+  })
+})
+
+describe('parseEpg 格式分发', () => {
+  it('DIYP JSON 走 JSON 分支(零回归)', () => {
+    const today = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const hhmm = `${pad(today.getHours())}:${pad(today.getMinutes())}`
+    const json = JSON.stringify({ epg_data: [{ start: hhmm, end: '23:59', title: '节目', channel: 'CCTV1' }] })
+    const list = parseEpg(json)
+    expect(list).toHaveLength(1)
+    expect(list[0].title).toBe('节目')
+  })
+
+  it('XMLTV 文本走修复版解析', () => {
+    const xml = `<tv><programme start="20260627000000" stop="20260627000500" channel="CCTV1"><title>节目</title></programme></tv>`
+    const list = parseEpg(xml)
+    expect(list).toHaveLength(1)
+  })
+})

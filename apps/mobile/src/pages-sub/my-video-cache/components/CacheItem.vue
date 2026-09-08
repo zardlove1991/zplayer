@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { CachedEpisode } from '@/stores/video-cache'
+import { proxyResourceUrl } from '@/api/http'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { formatBytes } from '@/utils/cache'
-import { proxyResourceUrl } from '@/api/http'
-import { showCoverPath } from '@/utils/cache-video/paths'
-import { toFileUrl } from '@/utils/cache-video/fs'
 import { checkShowCoverExists } from '@/utils/cache-video/cover'
+import { toFileUrl } from '@/utils/cache-video/fs'
+import { showCoverPath } from '@/utils/cache-video/paths'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -227,24 +227,42 @@ function onTapRow() {
         <view class="thumb-shade" />
         <!-- 右下：EP badge（替代时长） -->
         <view class="ep-badge">
-          <text class="ep-badge-text">{{ epLabel }}</text>
+          <text class="ep-badge-text">
+            {{ epLabel }}
+          </text>
         </view>
         <!-- 左上：下载中脉动圆点 -->
         <view v-if="entry.status === 'downloading' || entry.status === 'queued'" class="status-pulse" />
       </view>
 
       <view class="info">
-        <text class="title">{{ entry.videoName }}</text>
-        <text v-if="entry.epName" class="ep-name">{{ entry.epName }}</text>
+        <text class="title">
+          {{ entry.videoName }}
+        </text>
+        <text v-if="entry.epName" class="ep-name">
+          {{ entry.epName }}
+        </text>
 
         <view class="meta">
-          <text class="meta-text">{{ formatBytes(entry.cachedBytes) }}</text>
-          <text v-if="speedLabel" class="meta-text meta-speed">· {{ speedLabel }}</text>
+          <text class="meta-text">
+            {{ formatBytes(entry.cachedBytes) }}
+          </text>
+          <text v-if="speedLabel" class="meta-text meta-speed">
+            · {{ speedLabel }}
+          </text>
           <view class="meta-dot" />
-          <text class="meta-text">{{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}</text>
-          <wd-tag v-if="entry.status === 'completed'" type="success" plain custom-class="meta-tag">已缓存</wd-tag>
-          <wd-tag v-else-if="entry.status === 'partial'" type="warning" plain custom-class="meta-tag">不完整</wd-tag>
-          <wd-tag v-else-if="entry.status === 'queued'" type="primary" plain custom-class="meta-tag">排队中</wd-tag>
+          <text class="meta-text">
+            {{ entry.type === 'm3u8' ? 'HLS' : 'HTML' }}
+          </text>
+          <wd-tag v-if="entry.status === 'completed'" type="success" plain custom-class="meta-tag">
+            已缓存
+          </wd-tag>
+          <wd-tag v-else-if="entry.status === 'partial'" type="warning" plain custom-class="meta-tag">
+            不完整
+          </wd-tag>
+          <wd-tag v-else-if="entry.status === 'queued'" type="primary" plain custom-class="meta-tag">
+            排队中
+          </wd-tag>
           <wd-tag
             v-else-if="entry.status === 'corrupted' || entry.status === 'failed'"
             type="danger"
@@ -260,7 +278,9 @@ function onTapRow() {
           <view class="progress-bar">
             <wd-progress :percentage="progressPct" hide-text :stroke-width="6" />
           </view>
-          <text class="progress-text">{{ progressPct }}%</text>
+          <text class="progress-text">
+            {{ progressPct }}%
+          </text>
         </view>
       </view>
     </view>
@@ -288,7 +308,9 @@ function onTapRow() {
           @tap.stop="onResume"
         >
           <view class="icon-resume" />
-          <text class="btn-text btn-text-accent">继续</text>
+          <text class="btn-text btn-text-accent">
+            继续
+          </text>
         </view>
         <!-- downloading:暂停(不启动下载,仅把 status 改 partial) -->
         <view
@@ -299,7 +321,9 @@ function onTapRow() {
           @tap.stop="onPause"
         >
           <view class="icon-pause" />
-          <text class="btn-text btn-text-dim">暂停</text>
+          <text class="btn-text btn-text-dim">
+            暂停
+          </text>
         </view>
         <!-- completed/partial:播放（主操作） -->
         <view
@@ -310,7 +334,9 @@ function onTapRow() {
           @tap.stop="onTapRow"
         >
           <view class="icon-play" />
-          <text class="btn-text btn-text-on-accent">播放</text>
+          <text class="btn-text btn-text-on-accent">
+            播放
+          </text>
         </view>
       </view>
     </view>

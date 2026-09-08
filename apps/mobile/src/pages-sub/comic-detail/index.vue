@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import type {ComicBook, ComicChapter} from '@zplayer/shared/comic';
+import {
+  
+  
+  getComicBookDetail,
+  getComicChapters,
+  useComicBookshelfStore,
+  useComicHistoryStore
+} from '@zplayer/shared/comic'
 /**
  * 漫画详情页（移动端）
  *
@@ -7,14 +16,6 @@
  */
 import { proxyResourceUrl } from '@/api/http'
 import { scheduleDataSync } from '@/utils/webdav'
-import {
-  getComicBookDetail,
-  getComicChapters,
-  useComicBookshelfStore,
-  useComicHistoryStore,
-  type ComicBook,
-  type ComicChapter,
-} from '@zplayer/shared/comic'
 
 definePage({
   style: {
@@ -190,11 +191,13 @@ onLoad((options) => {
 <template>
   <view class="detail-page">
     <!-- Nav -->
-    <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="nav" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
       </view>
-      <view class="nav-title">{{ routeTitle || '漫画详情' }}</view>
+      <view class="nav-title">
+        {{ routeTitle || '漫画详情' }}
+      </view>
       <view class="nav-btn" :class="{ 'is-fav': isBookmarked }" @tap="toggleShelf">
         <wd-icon
           :name="isBookmarked ? 'star-filled' : 'star'"
@@ -222,7 +225,7 @@ onLoad((options) => {
       <view style="padding: 32rpx 24rpx 0;">
         <view class="nv-skel" style="width: 120rpx; height: 32rpx; margin-bottom: 24rpx;" />
         <view style="display: flex; flex-direction: column; gap: 20rpx;">
-          <view v-for="i in 6" :key="'sk' + i" class="nv-skel" :style="{ width: (50 + (i * 11) % 40) + '%', height: '32rpx' }" />
+          <view v-for="i in 6" :key="`sk${ i}`" class="nv-skel" :style="{ width: `${50 + (i * 11) % 40 }%`, height: '32rpx' }" />
         </view>
       </view>
     </template>
@@ -242,13 +245,25 @@ onLoad((options) => {
               <wd-icon name="photo" size="40px" color="var(--zy-text-dim)" />
             </view>
             <view class="hero-meta">
-              <text class="title">{{ book.title }}</text>
-              <text class="author">{{ book.authors?.join(' / ') || routeAuthors || '未知作者' }}</text>
+              <text class="title">
+                {{ book.title }}
+              </text>
+              <text class="author">
+                {{ book.authors?.join(' / ') || routeAuthors || '未知作者' }}
+              </text>
               <view class="meta-pills">
-                <text v-if="book.status" class="pill">{{ book.status }}</text>
-                <text v-if="book.region" class="pill">{{ book.region }}</text>
-                <text v-if="book.tags?.length" class="pill">{{ book.tags[0] }}</text>
-                <text v-if="book.groups?.length" class="pill dim">{{ book.groups.length }} 卷</text>
+                <text v-if="book.status" class="pill">
+                  {{ book.status }}
+                </text>
+                <text v-if="book.region" class="pill">
+                  {{ book.region }}
+                </text>
+                <text v-if="book.tags?.length" class="pill">
+                  {{ book.tags[0] }}
+                </text>
+                <text v-if="book.groups?.length" class="pill dim">
+                  {{ book.groups.length }} 卷
+                </text>
               </view>
             </view>
           </view>
@@ -256,9 +271,13 @@ onLoad((options) => {
 
         <!-- Description -->
         <view v-if="book.description" class="desc-section">
-          <text class="desc-text" :class="{ 'desc-collapsed': !expanded }">{{ book.description }}</text>
+          <text class="desc-text" :class="{ 'desc-collapsed': !expanded }">
+            {{ book.description }}
+          </text>
           <view v-if="book.description.length > 100" class="expand-btn" @tap="expanded = !expanded">
-            <text class="expand-text">{{ expanded ? '收起' : '展开' }}</text>
+            <text class="expand-text">
+              {{ expanded ? '收起' : '展开' }}
+            </text>
           </view>
         </view>
 
@@ -272,14 +291,20 @@ onLoad((options) => {
             @tap="onGroupTap(g.id)"
           >
             <text>{{ g.name }}</text>
-            <text class="group-count">{{ g.chapterCount }}</text>
+            <text class="group-count">
+              {{ g.chapterCount }}
+            </text>
           </view>
         </scroll-view>
 
         <!-- 目录计数 -->
         <view class="chapters-header">
-          <text class="chapters-title">目录</text>
-          <text class="chapters-count">{{ chapters.length }} / {{ activeGroup?.chapterCount || 0 }} 话</text>
+          <text class="chapters-title">
+            目录
+          </text>
+          <text class="chapters-count">
+            {{ chapters.length }} / {{ activeGroup?.chapterCount || 0 }} 话
+          </text>
         </view>
       </view>
 
@@ -299,14 +324,20 @@ onLoad((options) => {
               :class="{ 'chapter-cell--current': c.id === lastReadInfo?.chapterId }"
               @tap="goReader(c.id)"
             >
-              <text class="chapter-cell-text">{{ c.title }}</text>
+              <text class="chapter-cell-text">
+                {{ c.title }}
+              </text>
             </view>
           </view>
           <view v-else-if="loadingChapters" class="empty-area">
-            <text class="empty-text">章节加载中...</text>
+            <text class="empty-text">
+              章节加载中...
+            </text>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">暂无章节</text>
+            <text class="empty-text">
+              暂无章节
+            </text>
           </view>
           <view v-if="canLoadMore" class="load-more" @tap="tryLoadMore">
             <text class="load-more-text" :class="{ 'load-more-disabled': loadingChapters }">
@@ -319,7 +350,9 @@ onLoad((options) => {
       <!-- Bottom action bar -->
       <view class="action-bar">
         <view class="action-btn action-secondary" @tap="toggleShelf">
-          <text :class="isBookmarked ? 'action-fav-active' : ''">{{ isBookmarked ? '已收藏' : '加入书架' }}</text>
+          <text :class="isBookmarked ? 'action-fav-active' : ''">
+            {{ isBookmarked ? '已收藏' : '加入书架' }}
+          </text>
         </view>
         <view class="action-btn action-primary" @tap="startRead">
           <text>{{ continueText }}</text>
@@ -329,7 +362,9 @@ onLoad((options) => {
 
     <view v-else class="empty-state">
       <wd-icon name="info-circle" size="48px" color="var(--zy-text-dim)" />
-      <text class="empty-text">加载失败</text>
+      <text class="empty-text">
+        加载失败
+      </text>
     </view>
   </view>
 </template>

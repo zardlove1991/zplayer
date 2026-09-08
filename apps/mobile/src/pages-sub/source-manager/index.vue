@@ -1,4 +1,38 @@
 <script setup lang="ts">
+import type {ComicSourceHealth, ComicSourceRule} from '@zplayer/shared/comic';
+import type {INovelAdapter, NovelSourceHealth, NovelSourceRule} from '@zplayer/shared/novel';
+import { onShow } from '@dcloudio/uni-app'
+import {
+  comicDotClassFor,
+  comicFormatRelativeTime,
+  
+  
+  getAllComicAdapters,
+  summarizeComicHealth,
+  syncCustomRuleAdapters as syncComicRules,
+  useComicSourceHealth,
+  useComicSourceHealthStore,
+  useComicSourceStore
+} from '@zplayer/shared/comic'
+import {
+  useMusicPluginStore,
+  useMusicStore,
+} from '@zplayer/shared/music'
+import {
+  getAllNovelAdapters,
+  
+  novelDotClassFor,
+  novelFormatRelativeTime,
+  
+  
+  parseImportRules as parseNovelRules,
+  summarizeNovelHealth,
+  syncCustomRuleAdapters as syncNovelRules,
+  useNovelSourceHealth,
+  useNovelSourceHealthStore,
+  useNovelSourceStore
+} from '@zplayer/shared/novel'
+import { useSettingStore, useSiteStore } from '@zplayer/shared/video'
 /**
  * 源管理（4 类聚合）— 对齐 desktop SourceManager。
  *
@@ -11,40 +45,7 @@
  * 视频源/小说源/音乐源 tab 内嵌核心管理（避免用户跳页），同时保留各自独立页（source-edit
  * /novel-source）的入口供高级操作（导出/批量/URL 导入等）。
  */
-import { ref, computed, watch } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
-import { useSiteStore, useSettingStore } from '@zplayer/shared/video'
-import {
-  useNovelSourceStore,
-  useNovelSourceHealthStore,
-  useNovelSourceHealth,
-  getAllNovelAdapters,
-  syncCustomRuleAdapters as syncNovelRules,
-  parseImportRules as parseNovelRules,
-  novelDotClassFor,
-  summarizeNovelHealth,
-  novelFormatRelativeTime,
-  type NovelSourceRule,
-  type NovelSourceHealth,
-  type INovelAdapter,
-} from '@zplayer/shared/novel'
-import {
-  useComicSourceStore,
-  useComicSourceHealthStore,
-  useComicSourceHealth,
-  getAllComicAdapters,
-  syncCustomRuleAdapters as syncComicRules,
-  comicDotClassFor,
-  summarizeComicHealth,
-  comicFormatRelativeTime,
-  type ComicSourceRule,
-  type ComicSourceHealth,
-} from '@zplayer/shared/comic'
-import {
-  useMusicPluginStore,
-  useMusicStore,
-  getAllMusicPlatforms,
-} from '@zplayer/shared/music'
+import { computed, ref, watch } from 'vue'
 import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
@@ -397,7 +398,9 @@ function goBack() {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="nav-title">源管理</text>
+      <text class="nav-title">
+        源管理
+      </text>
       <view class="nav-placeholder" />
     </view>
 
@@ -415,11 +418,15 @@ function goBack() {
       <wd-tab title="视频" name="video">
         <view class="tab-pane">
           <view class="pane-bar">
-            <text class="pane-label">已配置 {{ siteStore.sites.length }} 个视频源</text>
+            <text class="pane-label">
+              已配置 {{ siteStore.sites.length }} 个视频源
+            </text>
             <view class="pane-actions">
               <view class="pane-btn" @tap="goToSourceEdit()">
                 <wd-icon name="add" size="14px" :color="settingStore.currentThemeColor.primary" />
-                <text class="pane-btn-text">添加</text>
+                <text class="pane-btn-text">
+                  添加
+                </text>
               </view>
             </view>
           </view>
@@ -433,8 +440,12 @@ function goBack() {
             >
               <view class="row-indicator" :class="{ on: site.id === siteStore.currentSiteId }" />
               <view class="row-main">
-                <text class="row-name">{{ site.name }}</text>
-                <text class="row-meta">{{ site.type }} · {{ site.url }}</text>
+                <text class="row-name">
+                  {{ site.name }}
+                </text>
+                <text class="row-meta">
+                  {{ site.type }} · {{ site.url }}
+                </text>
               </view>
               <view class="row-arrow" @tap.stop="goToSourceEdit(site.id)">
                 <wd-icon name="arrow-right" size="14px" color="var(--zy-text-dim)" />
@@ -442,7 +453,9 @@ function goBack() {
             </view>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">暂无视频源，请通过「聚合插件」导入</text>
+            <text class="empty-text">
+              暂无视频源，请通过「聚合插件」导入
+            </text>
           </view>
         </view>
       </wd-tab>
@@ -451,15 +464,21 @@ function goBack() {
       <wd-tab title="小说" name="novel">
         <view class="tab-pane">
           <view class="pane-bar">
-            <text class="pane-label">共 {{ novelAdapters.length }} 个书源（自定义 {{ novelCustomRules.length }}）</text>
+            <text class="pane-label">
+              共 {{ novelAdapters.length }} 个书源（自定义 {{ novelCustomRules.length }}）
+            </text>
             <view class="pane-actions">
               <view class="pane-btn" @tap="importNovelJson">
                 <wd-icon name="upload" size="14px" :color="settingStore.currentThemeColor.primary" />
-                <text class="pane-btn-text">导入</text>
+                <text class="pane-btn-text">
+                  导入
+                </text>
               </view>
               <view class="pane-btn" @tap="goToNovelSource">
                 <wd-icon name="setting" size="14px" :color="settingStore.currentThemeColor.primary" />
-                <text class="pane-btn-text">详细</text>
+                <text class="pane-btn-text">
+                  详细
+                </text>
               </view>
             </view>
           </view>
@@ -477,16 +496,26 @@ function goBack() {
               />
               <view class="row-main">
                 <view class="row-name-line">
-                  <text class="row-name">{{ a.name }}</text>
-                  <text v-if="novelKind(a) === 'custom'" class="row-tag tag-custom">自定义</text>
-                  <text v-else class="row-tag tag-builtin">规则</text>
+                  <text class="row-name">
+                    {{ a.name }}
+                  </text>
+                  <text v-if="novelKind(a) === 'custom'" class="row-tag tag-custom">
+                    自定义
+                  </text>
+                  <text v-else class="row-tag tag-builtin">
+                    规则
+                  </text>
                 </view>
-                <text class="row-meta">{{ novelCapTags(a).join(' · ') || '无能力' }}</text>
+                <text class="row-meta">
+                  {{ novelCapTags(a).join(' · ') || '无能力' }}
+                </text>
               </view>
             </view>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">暂无书源，请通过「聚合插件」或导入 JSON 添加</text>
+            <text class="empty-text">
+              暂无书源，请通过「聚合插件」或导入 JSON 添加
+            </text>
           </view>
         </view>
       </wd-tab>
@@ -495,11 +524,15 @@ function goBack() {
       <wd-tab title="漫画" name="comic">
         <view class="tab-pane">
           <view class="pane-bar">
-            <text class="pane-label">共 {{ comicAdapters.length }} 个漫画源（自定义 {{ comicCustomRules.length }}）</text>
+            <text class="pane-label">
+              共 {{ comicAdapters.length }} 个漫画源（自定义 {{ comicCustomRules.length }}）
+            </text>
             <view class="pane-actions">
               <view class="pane-btn" @tap="importComicJson">
                 <wd-icon name="upload" size="14px" :color="settingStore.currentThemeColor.primary" />
-                <text class="pane-btn-text">导入</text>
+                <text class="pane-btn-text">
+                  导入
+                </text>
               </view>
             </view>
           </view>
@@ -517,16 +550,26 @@ function goBack() {
               />
               <view class="row-main">
                 <view class="row-name-line">
-                  <text class="row-name">{{ a.name }}</text>
-                  <text v-if="comicKind(a) === 'custom'" class="row-tag tag-custom">自定义</text>
-                  <text v-else class="row-tag tag-builtin">规则</text>
+                  <text class="row-name">
+                    {{ a.name }}
+                  </text>
+                  <text v-if="comicKind(a) === 'custom'" class="row-tag tag-custom">
+                    自定义
+                  </text>
+                  <text v-else class="row-tag tag-builtin">
+                    规则
+                  </text>
                 </view>
-                <text class="row-meta">{{ comicCapTags(a).join(' · ') || '无能力' }}</text>
+                <text class="row-meta">
+                  {{ comicCapTags(a).join(' · ') || '无能力' }}
+                </text>
               </view>
             </view>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">暂无漫画源，请通过「聚合插件」或导入 JSON 添加</text>
+            <text class="empty-text">
+              暂无漫画源，请通过「聚合插件」或导入 JSON 添加
+            </text>
           </view>
         </view>
       </wd-tab>
@@ -535,7 +578,9 @@ function goBack() {
       <wd-tab title="音乐" name="music">
         <view class="tab-pane">
           <view class="pane-bar">
-            <text class="pane-label">已安装 {{ musicPluginStore.plugins.length }} 个插件</text>
+            <text class="pane-label">
+              已安装 {{ musicPluginStore.plugins.length }} 个插件
+            </text>
           </view>
 
           <view v-if="musicPluginStore.plugins.length" class="row-list">
@@ -546,10 +591,16 @@ function goBack() {
             >
               <view class="row-main">
                 <view class="row-name-line">
-                  <text class="row-name">{{ p.name || p.platform }}</text>
-                  <text class="row-tag tag-plugin">插件</text>
+                  <text class="row-name">
+                    {{ p.name || p.platform }}
+                  </text>
+                  <text class="row-tag tag-plugin">
+                    插件
+                  </text>
                 </view>
-                <text class="row-meta">v{{ p.version || '0.0.0' }}</text>
+                <text class="row-meta">
+                  v{{ p.version || '0.0.0' }}
+                </text>
               </view>
               <view class="row-actions">
                 <wd-switch
@@ -564,7 +615,9 @@ function goBack() {
             </view>
           </view>
           <view v-else class="empty-area">
-            <text class="empty-text">暂无音乐插件，拉取聚合插件后会自动安装</text>
+            <text class="empty-text">
+              暂无音乐插件，拉取聚合插件后会自动安装
+            </text>
           </view>
         </view>
       </wd-tab>
@@ -574,50 +627,82 @@ function goBack() {
     <wd-action-sheet v-model="novelHealthSheetVisible" :title="novelHealthTitle">
       <view v-if="novelHealthContent" class="health-detail">
         <view v-if="novelHealthContent.status === 'healthy'" class="health-row health-ok">
-          <text class="health-status">健康</text>
-          <text class="health-metric">{{ summarizeNovelHealth(novelHealthContent) }}</text>
+          <text class="health-status">
+            健康
+          </text>
+          <text class="health-metric">
+            {{ summarizeNovelHealth(novelHealthContent) }}
+          </text>
         </view>
         <view v-else-if="novelHealthContent.status === 'degraded'" class="health-row health-warn">
-          <text class="health-status">部分能力异常</text>
-          <text v-if="novelHealthContent.error" class="health-error">{{ novelHealthContent.error }}</text>
+          <text class="health-status">
+            部分能力异常
+          </text>
+          <text v-if="novelHealthContent.error" class="health-error">
+            {{ novelHealthContent.error }}
+          </text>
         </view>
         <view v-else-if="novelHealthContent.status === 'unhealthy'" class="health-row health-bad">
-          <text class="health-status">检测失败</text>
-          <text class="health-error">{{ novelHealthContent.error }}</text>
+          <text class="health-status">
+            检测失败
+          </text>
+          <text class="health-error">
+            {{ novelHealthContent.error }}
+          </text>
         </view>
-        <view class="health-time">检测于 {{ novelFormatRelativeTime(novelHealthContent.checkedAt) }}</view>
+        <view class="health-time">
+          检测于 {{ novelFormatRelativeTime(novelHealthContent.checkedAt) }}
+        </view>
         <view class="health-actions" @tap="refreshNovelHealth">
           <wd-button size="small" plain :loading="novelHealthStore.isSiteChecking(novelHealthSheetSiteId)">
             重新检测
           </wd-button>
         </view>
       </view>
-      <view v-else class="health-empty"><text>未检测</text></view>
+      <view v-else class="health-empty">
+        <text>未检测</text>
+      </view>
     </wd-action-sheet>
 
     <!-- 漫画健康详情 -->
     <wd-action-sheet v-model="comicHealthSheetVisible" :title="comicHealthTitle">
       <view v-if="comicHealthContent" class="health-detail">
         <view v-if="comicHealthContent.status === 'healthy'" class="health-row health-ok">
-          <text class="health-status">健康</text>
-          <text class="health-metric">{{ summarizeComicHealth(comicHealthContent) }}</text>
+          <text class="health-status">
+            健康
+          </text>
+          <text class="health-metric">
+            {{ summarizeComicHealth(comicHealthContent) }}
+          </text>
         </view>
         <view v-else-if="comicHealthContent.status === 'degraded'" class="health-row health-warn">
-          <text class="health-status">部分能力异常</text>
-          <text v-if="comicHealthContent.error" class="health-error">{{ comicHealthContent.error }}</text>
+          <text class="health-status">
+            部分能力异常
+          </text>
+          <text v-if="comicHealthContent.error" class="health-error">
+            {{ comicHealthContent.error }}
+          </text>
         </view>
         <view v-else-if="comicHealthContent.status === 'unhealthy'" class="health-row health-bad">
-          <text class="health-status">检测失败</text>
-          <text class="health-error">{{ comicHealthContent.error }}</text>
+          <text class="health-status">
+            检测失败
+          </text>
+          <text class="health-error">
+            {{ comicHealthContent.error }}
+          </text>
         </view>
-        <view class="health-time">检测于 {{ comicFormatRelativeTime(comicHealthContent.checkedAt) }}</view>
+        <view class="health-time">
+          检测于 {{ comicFormatRelativeTime(comicHealthContent.checkedAt) }}
+        </view>
         <view class="health-actions" @tap="refreshComicHealth">
           <wd-button size="small" plain :loading="comicHealthStore.isSiteChecking(comicHealthSheetSiteId)">
             重新检测
           </wd-button>
         </view>
       </view>
-      <view v-else class="health-empty"><text>未检测</text></view>
+      <view v-else class="health-empty">
+        <text>未检测</text>
+      </view>
     </wd-action-sheet>
 
     <!-- 小说粘贴导入弹层 -->
@@ -625,12 +710,14 @@ function goBack() {
       <view class="import-sheet">
         <textarea
           v-model="novelImportText"
-          placeholder='[{"name":"...","origin":"https://...","search":{...}}]'
+          placeholder="[{&quot;name&quot;:&quot;...&quot;,&quot;origin&quot;:&quot;https://...&quot;,&quot;search&quot;:{...}}]"
           :maxlength="-1"
           :auto-height="true"
           class="import-area"
         />
-        <wd-button type="primary" block @click="confirmNovelImport">导入</wd-button>
+        <wd-button type="primary" block @click="confirmNovelImport">
+          导入
+        </wd-button>
       </view>
     </wd-action-sheet>
 
@@ -639,12 +726,14 @@ function goBack() {
       <view class="import-sheet">
         <textarea
           v-model="comicImportText"
-          placeholder='[{"name":"...","origin":"https://...","search":{...}}]'
+          placeholder="[{&quot;name&quot;:&quot;...&quot;,&quot;origin&quot;:&quot;https://...&quot;,&quot;search&quot;:{...}}]"
           :maxlength="-1"
           :auto-height="true"
           class="import-area"
         />
-        <wd-button type="primary" block @click="confirmComicImport">导入</wd-button>
+        <wd-button type="primary" block @click="confirmComicImport">
+          导入
+        </wd-button>
       </view>
     </wd-action-sheet>
   </view>

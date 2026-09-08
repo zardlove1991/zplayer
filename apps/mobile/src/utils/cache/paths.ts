@@ -13,8 +13,8 @@
  * 真实 IO 走 cache-video/fs.ts 的 plus.io / Android Java bridge。
  */
 
-import md5 from 'md5'
 import type { MusicSong } from '@zplayer/shared/music'
+import md5 from 'md5'
 import { cacheRoot, sanitizeFilename } from '../cache-video/paths'
 
 export { sanitizeFilename }

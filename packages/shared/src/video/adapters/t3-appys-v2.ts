@@ -28,10 +28,14 @@ function getHome(url: string): string {
   }
 }
 
+// parseApis 按 api base 键控的模块级缓存(2026-09 审计 2.3.1):
+// 所有生产调用路径都是「用时新建实例」(播放页/详情页/usePlaybackSource 每次都 createAdapter),
+// 实例字段会让详情页填的 parse 配置到 getPlayUrl 时恒为空 → 需二次解析的源播放失败。
+const parseApisByApiBase = new Map<string, Record<string, string>>()
+
 export class T3AppYsV2Adapter implements ICmsAdapter {
   private api: string
   private type: number
-  private parseApis: Record<string, string> = {}
 
   constructor(url: string, options?: { ext?: string }) {
     const ext = options?.ext || ''
@@ -120,7 +124,7 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
       }
     })
 
-    if (parseApis.size) this.parseApis = Object.fromEntries(parseApis)
+    if (parseApis.size) parseApisByApiBase.set(this.api, Object.fromEntries(parseApis))
 
     const arr = Object.entries(playMap)
       .map(([key, urls]) => ({ flag: lienName[key] || key, url: urls }))
@@ -150,8 +154,9 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
   }
 
   async getPlayUrl(playFlag: string, playUrl: string): Promise<CmsPlayUrl[]> {
-    const url = this.parseApis?.[playFlag] && !/\.(?:m3u8|mp4|mpd|flv|mkv)/i.test(playUrl)
-      ? this.parseApis[playFlag] + playUrl
+    const parseApis = parseApisByApiBase.get(this.api) ?? {}
+    const url = parseApis[playFlag] && !/\.(?:m3u8|mp4|mpd|flv|mkv)/i.test(playUrl)
+      ? parseApis[playFlag] + playUrl
       : playUrl
     return [{ url }]
   }

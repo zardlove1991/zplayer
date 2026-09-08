@@ -30,7 +30,7 @@ pnpm --filter @zplayer/mobile verify:ploader  # m3u8 三处一致性防漂测试
 pnpm --filter @zplayer/m3u8-strip test        # m3u8-strip 单元测试（17 cases）
 ```
 
-测试：mobile vitest（cache-video + site-health）+ m3u8-strip vitest（17 cases）。cover.test.ts 7 用例预先失败（mock fs 不全，memory `project-cover-test-preexisting-fail`）。
+测试：mobile vitest（113 用例：cache-video/site-health/live-health）+ shared vitest（697 用例：sync/novel/music/video/live/comic/aggregate/weather/core…，见各模块 `__tests__`）+ m3u8-strip vitest。防漂测试 `pnpm --filter @zplayer/mobile verify:ploader`（ploader-string vs @zplayer/m3u8-strip 三处一致性）。全局管道：`pnpm lint` / `pnpm typecheck`（desktop/tv/shared；mobile 51 条存量类型债务见 `apps/mobile/typecheck-baseline.txt`，用 `pnpm typecheck:all` 查看）/ `pnpm test`。审核修复全记录见 `docs/AUDIT-REMEDIATION-PLAN-2026-09.md`。
 
 ## 架构
 
@@ -45,8 +45,9 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
   - 网络双态（`apps/tv/src/api/http.ts`）：浏览器 dev（含 cap live-reload）走 fetch + `/__proxy/`（vite 中间件，从 mobile 移植精简版）；Capacitor 原生态走 `CapacitorHttp`（替代 desktop `zplayer:fetch` IPC，免 CORS）。**不开** `CapacitorHttp.enabled` 全局 patch（会劫持 hls.js XHR）。
   - TV 焦点导航（`apps/tv/src/composables/useTvFocus.ts`）：`v-tv-focus` 指令 + 方向键几何最近邻 + Enter click + Esc back；hover 交互在 TV 视图里全部补 `.tv-focused` 等价态；播放页 `suspendTvNavigation()` 接管方向键做 seek/音量，菜单键（ContextMenu）呼出选集。
   - 播放 URL 交给 DPlayer/hls.js 前必须过 `proxyUrl()`（B 站 CDN Referer 校验：desktop 靠 Electron session 注入，TV dev 靠 /__proxy/；真机态为已知限制，见 README）。
-  - Tailwind v4 用 `@tailwindcss/vite` 插件正确编译（desktop 缺插件配置，utility 类实际未生成——勿复制该坑）。广告过滤 loader 与 desktop 同款、import `@zplayer/m3u8-strip` 包源码，算法无漂移。
-- **`packages/shared/`**（mobile + desktop + tv 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
+  - 样式由 UnoCSS 接管（presetWind + `packages/app-core/uno.config.ts`；vite.config 显式指定 configFile），原 Tailwind v4 的 `@tailwindcss/vite` 插件与 devDeps 已移除。广告过滤 loader 与 desktop 同款、import `@zplayer/m3u8-strip` 包源码，算法无漂移。
+- **`packages/shared/`**（mobile + desktop + tv 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）+ `novel` / `comic` / `music` / `audio` / `live` / `sync` / `aggregate-plugin` / `weather` / `watch-room` / `danmaku` / `ai` 等跨端模块（exports 全部指向 src 源码，三端直编免构建）。music/novel 旧记录「暂留 mobile」已过时——均已迁入 shared。
+- **`packages/app-core/`**（desktop + tv 共享渲染层）— views（Home/Detail/Favorites/Live/LivePlayer）、components（VideoCard/SearchInput/TabBar/ToastHost…）、composables（useAudioEngine/useThemeColor/useThemeMode/useThemeOverrides）、uni-shim（nav/storage/ui 平台桥）、createDPlayerLoader、styles/tokens.css。exports 指向 src 源码；tv 的 vite 显式指定 `app-core/uno.config.ts`（UnoCSS 默认向上查找不进 packages/）。
 - **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
 
 无后端，无预置数据源；公开仓库不包含源清单，源由用户手动添加或由私有聚合插件导入。
@@ -742,6 +743,8 @@ node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{co
 - **解析链顺序**：原「TMDB → AniList」串行把被墙的 TMDB 放第一跳（最多 4 请求 × 10s），烧光 15s 安全网后能成功的 AniList 根本轮不到跑。改为 **AniList 直查优先（中文别名常命中且直连可达）→ 失败走 TMDB 增强**。
 - **垃圾响应不落档**：原实现把 AniSkip 的任何响应（含 Cloudflare 403 HTML）都落档为空区间 `{ fetchedAt }`，一次网络抖动该集就**跨会话永久静默失败**。改 `isAniskipNoDataResponse`：只有 `found:false` 的 JSON（官方 404 体）才落档。
 - **代理分发**：main.js 原来只对 themoviedb.org 走本地代理探测（`isTmdbHost`），http.ts 注释声称的「anilist/aniskip 跟随本地代理」没实现。改 `isProxyOptionalHost` 三域名统一。
+
+**现状注记（2026-09-08）**：AniSkip 在线解析链此后已整体移除（改为纯本地手动标记 + 全局默认两级降级），本节的 `NO_BROWSER_SPOOF_HOST_PATTERNS` / AniSkip 契约细节仅存于历史记录，代码中已无对应实现；但「buildResourceHeaders 对所有 URL 兜底注入 Chrome UA + Referer，接入 Cloudflare 防护的海外 API 前先 curl 验 UA 敏感性」的教训仍然有效。
 
 **诊断命令**（怀疑「跳过不生效」时先跑，区分网络/契约/数据三层）：
 

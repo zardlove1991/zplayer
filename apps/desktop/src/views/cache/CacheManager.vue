@@ -98,7 +98,8 @@ async function exportCache(scope: CacheExportScope = 'all') {
   try {
     const api = window.electronAPI
     if (!api?.invoke) throw new Error('缓存导出仅支持桌面端')
-    const result = await api.invoke<{ canceled?: boolean, target?: string }>('zplayer-cache:export', { scope })
+    // preload.invoke 未暴露泛型参数,返回类型用 as 定型
+    const result = await api.invoke('zplayer-cache:export', { scope }) as { canceled?: boolean, target?: string }
     if (result?.canceled) return
     if (!result?.target) throw new Error('缓存导出失败')
     message.success(`${scope === 'all' ? '全部缓存' : '该类型缓存'}已导出到：${result.target}`)

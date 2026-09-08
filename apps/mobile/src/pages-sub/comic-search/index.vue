@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import type {ComicListItem} from '@zplayer/shared/comic';
 /**
  * 漫画搜索页（移动端）
  *
  * 顶栏搜索框 + 本地搜索历史（uni storage）+ 结果网格（ComicCard）。
  * 支持从首页 / 详情页带 keyword 参数进入自动搜索。
  */
-import { searchComic, useComicSettingStore, type ComicListItem } from '@zplayer/shared/comic'
+import {  searchComic, useComicSettingStore } from '@zplayer/shared/comic'
 
 definePage({
   style: {
@@ -131,7 +132,7 @@ onLoad((options) => {
 <template>
   <view class="search-page">
     <!-- Header -->
-    <view class="search-header" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="search-header" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="header-row">
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
@@ -149,7 +150,7 @@ onLoad((options) => {
 
     <!-- Skeleton -->
     <view v-if="loading" class="comic-grid" style="padding: 24rpx;">
-      <view v-for="i in 9" :key="'sk' + i" class="comic-skel" />
+      <view v-for="i in 9" :key="`sk${ i}`" class="comic-skel" />
     </view>
 
     <!-- Results -->
@@ -170,14 +171,18 @@ onLoad((options) => {
     <!-- Empty result -->
     <view v-else-if="searched" class="empty-state">
       <wd-icon name="search" size="48px" color="var(--zy-text-dim)" />
-      <text class="empty-text">未找到相关漫画</text>
+      <text class="empty-text">
+        未找到相关漫画
+      </text>
     </view>
 
     <!-- Initial: history -->
     <scroll-view v-else scroll-y class="initial-scroll">
       <view v-if="searchHistory.length" class="tag-section">
         <view class="tag-header">
-          <text class="tag-title">搜索历史</text>
+          <text class="tag-title">
+            搜索历史
+          </text>
           <wd-icon name="delete" size="16px" color="var(--zy-text-dim)" @click="clearHistory" />
         </view>
         <view class="tag-list">
@@ -187,7 +192,9 @@ onLoad((options) => {
             class="tag-item"
             @tap="tapHistory(word)"
           >
-            <text class="tag-text">{{ word }}</text>
+            <text class="tag-text">
+              {{ word }}
+            </text>
             <view class="tag-del" @tap.stop="removeHistory(i)">
               <wd-icon name="close" size="10px" color="var(--zy-text-dim)" />
             </view>
@@ -198,7 +205,9 @@ onLoad((options) => {
       <!-- Nothing at all -->
       <view v-if="!searchHistory.length" class="empty-state">
         <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">搜索漫画，发现好看的作品</text>
+        <text class="empty-text">
+          搜索漫画，发现好看的作品
+        </text>
       </view>
     </scroll-view>
   </view>

@@ -46,28 +46,37 @@ export async function downloadShowCover(
   const destParent = destPath.replace(/\/[^/]+$/, '')  // _doc/zplayer/下载/<剧名> (hash)
   console.log(`[cache-cover] downloadShowCover ${key} 准备写入: videoName="${videoName}" videoId="${videoId}" → destPath="${destPath}"`)
 
-  // 必须先确保父目录 <showDir>/ 存在,确保后下面 5+ quirk 防护才有意义。
-  // ensureDir 内部走 getDirectory create:true, 已修过 quirk。
-  try {
-    await ensureDir(destParent)
-  }
-  catch (dirErr) {
-    // 父目录建不成功,继续走 downloadBinary 会触发 5+ runtime quirk —— resolveLocalFileSystemURL
-    // 拿不到 destParent entry 时会返回"最近存在父目录"(祖父) entry,moveTo 把 _cover.jpg 写到
-    // 错的目录(<剧目录> 的父级,即 _doc/zplayer/下载/_cover.jpg)。fail hard 避免错误写盘。
-    console.warn(`[cache-cover] ${key} ensureDir(${destParent}) 失败,放弃封面下载: ${(dirErr as Error).message}`)
-    return
-  }
+  // 占位 promise 必须与上面的 get 检查处在同一个同步段 —— 中间不能插 await。
+  // 否则同剧并发的首波调用全部穿过 get 检查,去重失效(2026-09 审计:占位曾放在
+  // await ensureDir 之后,5 集并发会下 5 次)。ensureDir 挪进 promise 体内:
+  // 目录建失败只放弃本次下载,占位照常生效、照常清理。
+  const p = (async () => {
+    // 必须先确保父目录 <showDir>/ 存在,确保后下面 5+ quirk 防护才有意义。
+    // ensureDir 内部走 getDirectory create:true, 已修过 quirk。
+    try {
+      await ensureDir(destParent)
+    }
+    catch (dirErr) {
+      // 父目录建不成功,继续写盘会触发 5+ runtime quirk —— resolveLocalFileSystemURL
+      // 拿不到 destParent entry 时会返回"最近存在父目录"(祖父) entry,moveTo 把 _cover.jpg 写到
+      // 错的目录(<剧目录> 的父级,即 _doc/zplayer/下载/_cover.jpg)。fail hard 避免错误写盘。
+      console.warn(`[cache-cover] ${key} ensureDir(${destParent}) 失败,放弃封面下载: ${(dirErr as Error).message}`)
+      return
+    }
 
-  // 自己实现写盘,不用 downloadBinary —— downloadBinary 走 resolveLocalFileSystemURL(destParent)
-  // + moveTo(destDir, destName),destDir 是 resolve 拿到的,5+ runtime quirk 时会拿祖父。
-  // 改用 queue.ts 修过的"祖父+getDirectory"模式:已知 _doc/ 根存在,getDirectory 一路拿下来,
-  // 不依赖 resolveLocalFileSystemURL 的存在性语义。
-  const p = writeCoverToShowDir(picUrl, destPath, key)
-    .then(() => console.log(`[cache-cover] ${key} 封面下载成功 → ${destPath}`))
-    .catch((e) => {
-      console.warn(`[cache-cover] ${key} 封面下载失败(不影响整集): ${(e as Error).message}`)
-    })
+    // 自己实现写盘,不用 downloadBinary —— downloadBinary 走 resolveLocalFileSystemURL(destParent)
+    // + moveTo(destDir, destName),destDir 是 resolve 拿到的,5+ runtime quirk 时会拿祖父。
+    // 改用 queue.ts 修过的"祖父+getDirectory"模式:已知 _doc/ 根存在,getDirectory 一路拿下来,
+    // 不依赖 resolveLocalFileSystemURL 的存在性语义。
+    //
+    // H5/小程序构建下 writeCoverToShowDir 整个被 #ifdef APP-PLUS 裁掉 —— 用 hasPlusIo()
+    // 运行时短路,不触达被裁掉的引用(与 checkShowCoverExists 的 H5 兜底语义一致:不落盘)。
+    await (hasPlusIo() ? writeCoverToShowDir(picUrl, destPath, key) : Promise.resolve())
+      .then(() => console.log(`[cache-cover] ${key} 封面下载成功 → ${destPath}`))
+      .catch((e) => {
+        console.warn(`[cache-cover] ${key} 封面下载失败(不影响整集): ${(e as Error).message}`)
+      })
+  })()
     .finally(() => { coverDownloadInFlight.delete(key) })
   coverDownloadInFlight.set(key, p)
   return p
@@ -154,8 +163,17 @@ declare const plus: any
 // #endif
 
 /**
+ * 运行时判定 plus.io 是否可用(APP 运行时才有)。H5/小程序构建下 writeCoverToShowDir
+ * 整个被 #ifdef APP-PLUS 裁掉,调用点靠本函数短路,不触达被裁掉的引用;
+ * checkShowCoverExists 同款守卫(vitest 无条件编译,plus 由测试桩提供,走 APP 分支)。
+ */
+function hasPlusIo(): boolean {
+  return typeof plus !== 'undefined' && !!plus?.io?.resolveLocalFileSystemURL
+}
+
+/**
  * 检查剧级封面是否存在。APP 端用 plus.io.resolveLocalFileSystemURL 探,non-APP 端
- * (H5/小程序 downloadBinary 是 noop,封面永远"不存在"会无限触发下载,这里直接当不存在)。
+ * (H5/小程序封面不落盘)直接当不存在。
  *
  * ⚠️ 不能仅靠 failure 回调判断"不存在" —— 某些 5+ runtime 对不存在的路径不调 failure,
  * 而是返回"最近的存在的父目录" entry(见 fs.ts::ensureDir 注释的 quirk)。必须二次验证:
@@ -164,7 +182,9 @@ declare const plus: any
  * 导出给 UI 组件(ShowCard / CacheItem)复用,做"本地封面优先"渲染探测。
  */
 export function checkShowCoverExists(destPath: string): Promise<boolean> {
-  // #ifdef APP-PLUS
+  if (!hasPlusIo()) {
+    return Promise.resolve(false)
+  }
   return new Promise<boolean>((resolve) => {
     const expectedName = destPath.split('/').pop() || ''
     plus.io.resolveLocalFileSystemURL(
@@ -182,10 +202,6 @@ export function checkShowCoverExists(destPath: string): Promise<boolean> {
       },
     )
   })
-  // #endif
-  // #ifndef APP-PLUS
-  return Promise.resolve(false)
-  // #endif
 }
 
 /**

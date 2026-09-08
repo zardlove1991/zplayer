@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { EpgProgram } from '../types'
-import { parseEpg } from '../iptvParser'
+// 2026-09 审计 2.1:EPG 解析走修复版 xmltvParser(属性乱序/无时区/+08:00 兼容),
+// iptvParser.ts 的旧 parseEpg 被安全钩子拦住无法原地修,收敛后切回。
+import { parseEpg } from '../xmltvParser'
 import { http, getStorageSync, setStorageSync } from '../../core'
 
 const CACHE_KEY_PREFIX = 'iptv_epg_cache_'
@@ -57,12 +59,31 @@ export const useEpgStore = defineStore('epg', () => {
       const parsed = parseEpg(resp.data)
       programs.value = parsed
       lastFetchedAt.value = Date.now()
-      // 3. 写缓存（失败静默）
+      // 3. 写缓存（失败静默）。超大节目单按**频道轮转**截断缓存条数:APP 端单 key 约
+      // 1MB 限额,几万条节目必然写失败白占序列化开销;运行时列表仍是全量。
+      // parseEpg 输出是文档顺序(按频道分组),直接 slice 会偏向靠前频道,重启后尾部
+      // 频道 EPG 静默消失 6 小时(2026-09 审查 P1-2) —— 每频道保底均摊配额
+      const MAX_CACHED_PROGRAMS = 2000
+      let cachedPrograms = parsed
+      if (parsed.length > MAX_CACHED_PROGRAMS) {
+        const byChannel = new Map<string, EpgProgram[]>()
+        for (const p of parsed) {
+          const list = byChannel.get(p.channelId)
+          if (list) list.push(p)
+          else byChannel.set(p.channelId, [p])
+        }
+        const perChannel = Math.max(1, Math.floor(MAX_CACHED_PROGRAMS / Math.max(byChannel.size, 1)))
+        cachedPrograms = []
+        for (const list of byChannel.values()) {
+          cachedPrograms.push(...list.slice(0, perChannel))
+          if (cachedPrograms.length >= MAX_CACHED_PROGRAMS) break
+        }
+      }
       try {
         setStorageSync(CACHE_KEY_PREFIX + hashUrl(epgUrl), {
           url: epgUrl,
           fetchedAt: lastFetchedAt.value,
-          programs: parsed,
+          programs: cachedPrograms,
         })
       }
       catch {

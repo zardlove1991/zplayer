@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type {ComicListItem} from '@zplayer/shared/comic';
 /**
  * 漫画排行榜（移动端）
  *
  * 3 列网格 + z-paging 滚动加载更多；数据源当前漫画源 ranks（shared getComicRanking，默认 copymanga）。
  */
-import { getComicRanking, type ComicListItem } from '@zplayer/shared/comic'
+import {  getComicRanking } from '@zplayer/shared/comic'
 
 definePage({
   style: {
@@ -66,11 +67,13 @@ function openComic(item: ComicListItem) {
 <template>
   <view class="rank-page">
     <!-- Header -->
-    <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="nav" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
       </view>
-      <view class="nav-title">漫画排行</view>
+      <view class="nav-title">
+        漫画排行
+      </view>
       <view class="nav-btn" />
     </view>
 
@@ -85,7 +88,9 @@ function openComic(item: ComicListItem) {
     >
       <view class="comic-grid">
         <view v-for="(b, idx) in list" :key="b.bookId" class="rank-item">
-          <view class="rank-no" :class="{ 'rank-no--top': idx < 3 }">{{ idx + 1 }}</view>
+          <view class="rank-no" :class="{ 'rank-no--top': idx < 3 }">
+            {{ idx + 1 }}
+          </view>
           <ComicCard
             :cover-url="b.coverUrl"
             :title="b.title"
@@ -99,7 +104,9 @@ function openComic(item: ComicListItem) {
       <template #empty>
         <view class="empty-area">
           <wd-icon name="star" size="48px" color="var(--zy-text-dim)" />
-          <text class="empty-text">暂无排行数据</text>
+          <text class="empty-text">
+            暂无排行数据
+          </text>
         </view>
       </template>
     </z-paging>

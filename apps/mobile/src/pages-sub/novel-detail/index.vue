@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { BookLookupHint, NovelBook, NovelSearchResult } from '@zplayer/shared/novel'
+import type {NovelTxtSaveResult} from '@/utils/novel-export';
 /**
  * Novel Book Detail Page
  *
@@ -14,15 +16,14 @@
  * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
  * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
  */
-import { getNovelBookDetail, lookupBook, preloadNovelAllChapters, getNovelAdapter, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName } from '@zplayer/shared/novel'
-import type { NovelBook, NovelSearchResult, BookLookupHint } from '@zplayer/shared/novel'
+import { exportNovelToEpub, exportNovelToHtml, exportNovelToTxt, getNovelAdapter, getNovelBookDetail, lookupBook, preloadNovelAllChapters, sanitizeFileName } from '@zplayer/shared/novel'
+import { useNovelBookshelfStore, useNovelExportStore, useNovelHistoryStore } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
-import { saveNovelTxt, saveNovelEpub, saveNovelHtml, type NovelTxtSaveResult } from '@/utils/novel-export'
-import { useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore } from '@zplayer/shared/novel'
-import { scheduleDataSync } from '@/utils/webdav'
-import { downloadNovelBook, cancelNovelBookDownload } from '@/utils/novel-cache'
 import { useNovelCacheStore } from '@/stores/novel-cache'
+import { cancelNovelBookDownload, downloadNovelBook } from '@/utils/novel-cache'
+import {  saveNovelEpub, saveNovelHtml, saveNovelTxt } from '@/utils/novel-export'
 import { safeDecodeNovelId } from '@/utils/novel-url'
+import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
   style: {
@@ -421,10 +422,10 @@ async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' 
         // 节流：500ms 内最多刷新一次；最后一章强制刷新，保证进度到位
         if (now - lastProgressAt < 500 && done < total) return
         lastProgressAt = now
-        uni.showLoading({ title: '正在导出 ' + done + '/' + total, mask: true })
+        uni.showLoading({ title: `正在导出 ${  done  }/${  total}`, mask: true })
       },
     }
-    uni.showLoading({ title: '正在导出 0/' + chapters.length, mask: true })
+    uni.showLoading({ title: `正在导出 0/${  chapters.length}`, mask: true })
     const title = displayBook.value?.title || b.title || '未知书名'
     const recordBase = {
       site: site.value,
@@ -460,7 +461,7 @@ async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' 
     }
     else {
       const result = await exportNovelToTxt(adapter, { ...b, chapters }, { ...fetchOptions, encoding })
-      fileName = sanitizeFileName(title) + '.txt'
+      fileName = `${sanitizeFileName(title)  }.txt`
       saved = await saveNovelTxt(result.text, fileName, encoding)
       bytes = result.bytes.length
       chars = result.text.length
@@ -485,14 +486,14 @@ async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' 
     if (saved.kind === 'app') {
       uni.showModal({
         title: '导出完成',
-        content: '已保存到 App 文档目录 novels/' + fileName
-          + (failed ? '\n（' + failed + ' 章抓取失败）' : ''),
+        content: `已保存到 App 文档目录 novels/${  fileName
+           }${failed ? `\n（${  failed  } 章抓取失败）` : ''}`,
         showCancel: false,
       })
     }
     else {
       uni.showToast({
-        title: failed ? '导出完成，' + failed + ' 章失败' : '导出完成',
+        title: failed ? `导出完成，${  failed  } 章失败` : '导出完成',
         icon: 'success',
       })
     }
@@ -578,7 +579,7 @@ onUnload(() => {
 <template>
   <view class="detail-page">
     <!-- Nav -->
-    <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="nav" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="nav-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
       </view>
@@ -619,7 +620,7 @@ onUnload(() => {
       <view style="padding: 32rpx 24rpx 0;">
         <view class="nv-skel" style="width: 120rpx; height: 32rpx; margin-bottom: 24rpx;" />
         <view style="display: flex; flex-direction: column; gap: 20rpx;">
-          <view v-for="i in 6" :key="'sk' + i" class="nv-skel" :style="{ width: (50 + (i * 11) % 40) + '%', height: '32rpx' }" />
+          <view v-for="i in 6" :key="`sk${ i}`" class="nv-skel" :style="{ width: `${50 + (i * 11) % 40 }%`, height: '32rpx' }" />
         </view>
       </view>
     </template>
@@ -632,8 +633,12 @@ onUnload(() => {
       >
         <!-- Hero：扉页构图——淡墨《水印 + 书影落定 + 宋体书名 + 数据条 -->
         <view class="hero">
-          <text class="hero-mark hero-mark-open">《</text>
-          <text class="hero-mark hero-mark-close">》</text>
+          <text class="hero-mark hero-mark-open">
+            《
+          </text>
+          <text class="hero-mark hero-mark-close">
+            》
+          </text>
           <view class="hero-body">
             <view
               v-if="displayBook.coverUrl"
@@ -644,28 +649,50 @@ onUnload(() => {
               <wd-icon name="read" size="40px" color="var(--zy-text-dim)" />
             </view>
             <view class="hero-meta">
-              <text class="title">{{ displayBook.title }}</text>
-              <text class="author">{{ displayBook.author ? `${displayBook.author} 著` : '未知作者' }}</text>
+              <text class="title">
+                {{ displayBook.title }}
+              </text>
+              <text class="author">
+                {{ displayBook.author ? `${displayBook.author} 著` : '未知作者' }}
+              </text>
               <view class="stat-strip">
                 <view class="stat">
-                  <text class="stat-value">{{ displayBook.chapters?.length ?? 0 }}</text>
-                  <text class="stat-label">章节</text>
+                  <text class="stat-value">
+                    {{ displayBook.chapters?.length ?? 0 }}
+                  </text>
+                  <text class="stat-label">
+                    章节
+                  </text>
                 </view>
                 <view v-if="rankEntry?.status" class="stat">
-                  <text class="stat-value stat-value-word">{{ rankEntry.status }}</text>
-                  <text class="stat-label">状态</text>
+                  <text class="stat-value stat-value-word">
+                    {{ rankEntry.status }}
+                  </text>
+                  <text class="stat-label">
+                    状态
+                  </text>
                 </view>
                 <view v-if="rankEntry?.score && rankEntry.score !== '0'" class="stat">
-                  <text class="stat-value">{{ rankEntry.score }}</text>
-                  <text class="stat-label">评分</text>
+                  <text class="stat-value">
+                    {{ rankEntry.score }}
+                  </text>
+                  <text class="stat-label">
+                    评分
+                  </text>
                 </view>
                 <view v-if="sources.length > 1" class="stat stat-source" @tap.stop="openSourceSheet">
-                  <text class="stat-value stat-source-value">{{ currentSourceName }} ›</text>
-                  <text class="stat-label">切换来源</text>
+                  <text class="stat-value stat-source-value">
+                    {{ currentSourceName }} ›
+                  </text>
+                  <text class="stat-label">
+                    切换来源
+                  </text>
                 </view>
               </view>
               <view v-if="displayBook.tags?.length" class="tag-row">
-                <text v-for="t in displayBook.tags.slice(0, 3)" :key="t" class="pill">{{ t }}</text>
+                <text v-for="t in displayBook.tags.slice(0, 3)" :key="t" class="pill">
+                  {{ t }}
+                </text>
               </view>
             </view>
           </view>
@@ -676,26 +703,34 @@ onUnload(() => {
           <text
             class="desc-text"
             :class="{ 'desc-collapsed': !expanded }"
-          >{{ displayBook.description }}</text>
+          >
+            {{ displayBook.description }}
+          </text>
           <view v-if="displayBook.description.length > 100" class="expand-btn" @tap="toggleExpand">
-            <text class="expand-text">{{ expanded ? '收起' : '展开' }}</text>
+            <text class="expand-text">
+              {{ expanded ? '收起' : '展开' }}
+            </text>
           </view>
         </view>
 
         <!-- Chapter preview -->
         <view class="chapters-section">
           <view class="chapters-header">
-            <text class="chapters-title">目录</text>
+            <text class="chapters-title">
+              目录
+            </text>
             <view class="chapters-right" @tap="openCatalog">
-              <text class="chapters-link">查看全部</text>
+              <text class="chapters-link">
+                查看全部
+              </text>
               <wd-icon name="arrow-right" size="14px" color="var(--zy-accent)" />
             </view>
           </view>
           <view class="chapters-list">
             <!-- 后台加载章节时显示骨架 -->
             <view v-if="chaptersLoading" style="display: flex; flex-direction: column; gap: 20rpx;">
-              <view v-for="i in 6" :key="'sk' + i" class="chapter-item">
-                <view class="nv-skel" :style="{ width: (50 + (i * 11) % 40) + '%', height: '28rpx' }" />
+              <view v-for="i in 6" :key="`sk${ i}`" class="chapter-item">
+                <view class="nv-skel" :style="{ width: `${50 + (i * 11) % 40 }%`, height: '28rpx' }" />
               </view>
             </view>
             <template v-else>
@@ -705,13 +740,19 @@ onUnload(() => {
                 class="chapter-item"
                 @tap="startReading(i, 0)"
               >
-                <text class="chapter-no">{{ String(i + 1).padStart(2, '0') }}</text>
-                <text class="chapter-name">{{ ch.title }}</text>
+                <text class="chapter-no">
+                  {{ String(i + 1).padStart(2, '0') }}
+                </text>
+                <text class="chapter-name">
+                  {{ ch.title }}
+                </text>
               </view>
             </template>
           </view>
           <view v-if="!chaptersLoading" class="chapters-more" @tap="openCatalog">
-            <text class="chapters-more-text">查看完整目录 ({{ displayBook.chapters?.length ?? 0 }} 章)</text>
+            <text class="chapters-more-text">
+              查看完整目录 ({{ displayBook.chapters?.length ?? 0 }} 章)
+            </text>
           </view>
         </view>
       </scroll-view>
@@ -719,7 +760,9 @@ onUnload(() => {
       <!-- Bottom action bar -->
       <view class="action-bar">
         <view class="action-btn action-secondary" @tap="toggleBookmark">
-          <text :class="isBookmarked ? 'action-fav-active' : ''">{{ isBookmarked ? '已收藏' : '加入书架' }}</text>
+          <text :class="isBookmarked ? 'action-fav-active' : ''">
+            {{ isBookmarked ? '已收藏' : '加入书架' }}
+          </text>
         </view>
         <!-- #ifdef APP-PLUS -->
         <view class="action-btn action-secondary" @tap="onDownloadBook">
@@ -756,10 +799,16 @@ onUnload(() => {
     <!-- 全失败兜底：来源挂了 + fallback 无命中 -->
     <view v-if="showFallback" class="fallback-section">
       <wd-icon name="info-circle" size="48px" color="var(--zy-text-dim)" />
-      <text class="fallback-text">《{{ fallbackTitle }}》暂时无法加载</text>
-      <text class="fallback-hint">当前源可能已失效，试试在其他源搜索</text>
+      <text class="fallback-text">
+        《{{ fallbackTitle }}》暂时无法加载
+      </text>
+      <text class="fallback-hint">
+        当前源可能已失效，试试在其他源搜索
+      </text>
       <view class="fallback-btn" @tap="goToFallbackSearch">
-        <text class="fallback-btn-text">在其他源搜索</text>
+        <text class="fallback-btn-text">
+          在其他源搜索
+        </text>
       </view>
     </view>
   </view>

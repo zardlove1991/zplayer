@@ -913,7 +913,8 @@ export class EdgeTtsEngine implements NovelTtsEngine {
         if (settled) return
         settled = true
         if (this.bridgeAbort === abortFn) this.bridgeAbort = null
-        try { api.send('zplayer:tts:abort', requestId) } catch { /* noop */ }
+        // preload 专用桥(2026-09 审查:通用 send 透传已删除,改走 abortTts 白名单方法)
+        try { api.abortTts?.(requestId) } catch { /* noop */ }
         reject(new Error('已取消'))
       }
       if (registerAbort) this.bridgeAbort = abortFn

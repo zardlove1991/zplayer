@@ -1,160 +1,26 @@
-<template>
-  <view class="player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
-    <!-- Video Area：用 padding-top 56.25% 实现 16:9 aspect-ratio，比 aspect-ratio 在 flex 容器上更稳 -->
-    <view class="player-area">
-      <view class="video-wrap">
-        <!-- #ifdef H5 -->
-        <yb-video
-          v-if="preparedSrc"
-          ref="videoRef"
-          :src="preparedSrc"
-          :title="filmName"
-          :type="videoType"
-          :initial-time="seekTime"
-          height="inherit"
-          render-type="web"
-          autoplay
-          :muted="hlsMuted"
-          header
-          controls
-          :playback-rate="playerStore.defaultPlaybackRate"
-          :poster="filmPic"
-          :hls-config="hlsConfig"
-          @loadedmetadata="handleLoaded"
-          @timeupdate="handleTimeUpdate"
-          @ended="handleEnded"
-        />
-        <!-- #endif -->
-        <!-- #ifdef APP-VUE -->
-        <yb-video
-          v-if="preparedSrc"
-          ref="videoRef"
-          :src="preparedSrc"
-          :title="filmName"
-          :type="videoType"
-          :initial-time="seekTime"
-          height="inherit"
-          render-type="renderjs"
-          autoplay
-          :muted="hlsMuted"
-          header
-          controls
-          :playback-rate="playerStore.defaultPlaybackRate"
-          :poster="filmPic"
-          :hls-config="hlsConfig"
-          @loadedmetadata="handleLoaded"
-          @timeupdate="handleTimeUpdate"
-          @ended="handleEnded"
-        />
-        <!-- #endif -->
-
-        <view v-if="loading" class="loading-mask">
-          <view class="loading-spinner" />
-          <text class="loading-text">加载中...</text>
-        </view>
-
-        <view class="back-btn" @tap="goBack">
-          <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
-        </view>
-      </view>
-    </view>
-
-    <!-- Info Panel -->
-    <view class="info-panel">
-      <view class="info-card">
-        <image v-if="filmPic" class="info-poster" :src="proxyResourceUrl(filmPic)" mode="aspectFill" />
-        <view class="info-body">
-          <text class="info-title">{{ filmName }}</text>
-          <text class="info-ep">{{ getEpisodeName(currentIndex) }}</text>
-          <text v-if="currentSource === 'cache'" class="info-source">本地缓存</text>
-        </view>
-        <!-- #ifdef APP-PLUS -->
-        <view class="cache-btn" @tap="onCacheCurrent">
-          <wd-icon :name="cacheCurrentIcon" size="20px" :color="cacheCurrentColor" />
-          <text class="cache-btn-label">{{ cacheCurrentLabel }}</text>
-        </view>
-        <!-- #endif -->
-      </view>
-
-      <!-- 缓存进度条：仅当前剧集在 downloading 时显示 -->
-      <view v-if="cacheProgress" class="cache-progress">
-        <view class="cache-progress-header">
-          <text class="cache-progress-label">下载中</text>
-          <text class="cache-progress-stats">
-            {{ cacheProgress.done }}/{{ cacheProgress.total }} · {{ cacheProgress.percent }}% · {{ formatBytes(cacheProgress.bytes) }}
-          </text>
-          <view class="cache-progress-cancel" @tap="onCacheCancel">
-            <wd-icon name="close" size="14px" color="var(--zy-text-dim)" />
-          </view>
-        </view>
-        <view class="cache-progress-bar">
-          <view class="cache-progress-fill" :style="{ width: `${cacheProgress.percent}%` }" />
-        </view>
-      </view>
-
-      <!-- Quick Nav -->
-      <view class="quick-nav">
-        <view class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @tap="prevEpisode">
-          <wd-icon name="arrow-left" size="16px" color="var(--zy-text-secondary)" />
-          <text class="nav-label">上一集</text>
-        </view>
-        <view class="nav-item center" @tap="toggleEpisodes">
-          <text class="nav-label-main">{{ showEpisodes ? '收起' : '选集' }}</text>
-          <text class="nav-count">{{ currentIndex + 1 }}/{{ playUrls.length }}</text>
-        </view>
-        <view class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 }" @tap="nextEpisode">
-          <text class="nav-label">下一集</text>
-          <wd-icon name="arrow-right" size="16px" color="var(--zy-text-secondary)" />
-        </view>
-      </view>
-
-      <!-- Episode List -->
-      <scroll-view
-        v-if="episodesRendered"
-        v-show="showEpisodes"
-        scroll-y
-        class="ep-list"
-        :scroll-into-view="scrollIntoEpisodeId"
-        scroll-with-animation
-      >
-        <view class="ep-grid">
-          <view
-            v-for="ep in episodes"
-            :key="ep.index"
-            :id="`player-ep-${ep.index}`"
-            class="ep"
-            :class="{ active: ep.index === currentIndex }"
-            @tap="switchEpisode(ep.index)"
-          >
-            <text class="ep-name">{{ ep.name }}</text>
-          </view>
-        </view>
-      </scroll-view>
-    </view>
-  </view>
-</template>
 <script setup lang="ts">
+import type { VideoMiniSession } from '@/stores/video-mini-player';
+import { createAdapter, useHistoryStore , usePlayerStore , useSiteStore  } from '@zplayer/shared/video';
+
+
+
+import { isH5Dev, proxyResourceUrl, proxyUrl } from '@/api/http';
+import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
+import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache';
+import { useVideoCacheStore } from '@/stores/video-cache';
+import { useVideoMiniPlayerStore } from '@/stores/video-mini-player';
+import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
+import { formatBytes } from '@/utils/cache';
+import { deriveEpisodeKey } from '@/utils/cache-video';
+import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string';
+import { takeHandoffPlayUrls } from '@/utils/player-handoff';
+import { scheduleDataSync } from '@/utils/webdav';
 definePage({
   style: {
     navigationBarTitleText: '',
     navigationStyle: 'custom',
   },
 });
-import { createAdapter } from '@zplayer/shared/video';
-import { useHistoryStore } from '@zplayer/shared/video';
-import { usePlayerStore } from '@zplayer/shared/video';
-import { useSiteStore } from '@zplayer/shared/video';
-import { useVideoMiniPlayerStore } from '@/stores/video-mini-player';
-import type { VideoMiniSession } from '@/stores/video-mini-player';
-import { scheduleDataSync } from '@/utils/webdav';
-import { proxyResourceUrl, proxyUrl } from '@/api/http';
-import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string';
-import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
-import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache';
-import { useVideoCacheStore } from '@/stores/video-cache';
-import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
-import { deriveEpisodeKey } from '@/utils/cache-video';
-import { formatBytes } from '@/utils/cache';
 
 const siteStore = useSiteStore();
 const historyStore = useHistoryStore();
@@ -186,7 +52,9 @@ const hlsConfig = computed(() => {
   return { pLoader: buildPLoaderString('', playerStore.adStripEnabled) }
   // #endif
   // #ifndef APP-VUE
-  return { pLoader: buildPLoaderString('/__proxy/', playerStore.adStripEnabled) }
+  // /__proxy/ 仅 dev server 存在;H5 生产构建拼上会让 pLoader 改写出 404 路径
+  // (2026-09 审查相邻备注,与 http.ts isH5Dev 同一动机)
+  return { pLoader: buildPLoaderString(isH5Dev ? '/__proxy/' : '', playerStore.adStripEnabled) }
   // #endif
 })
 
@@ -259,6 +127,9 @@ async function detectVideoType(url: string): Promise<string> {
 
   // Probe content type to avoid yingbing-video auto-detection noise
   // (auto-detection creates temp FLV player that produces audio artifacts)
+  // APP 逻辑层无 fetch(AGENTS 7-bug #5 同款),HEAD 探测仅 H5 可用;
+  // APP 端无扩展名 URL 按主流形态(hls)兜底(2026-09 审计 4.6)
+  // #ifdef H5
   try {
     const resp = await fetch(proxyUrl(url), { method: 'HEAD' });
     const ct = (resp.headers.get('content-type') || '').toLowerCase();
@@ -266,8 +137,9 @@ async function detectVideoType(url: string): Promise<string> {
     if (ct.includes('flv')) return 'flv';
     if (ct.includes('video/') || ct.includes('octet-stream')) return 'video';
   } catch {}
+  // #endif
 
-  return 'video';
+  return 'hls';
 }
 
 function getEpisodeName(index: number): string {
@@ -281,8 +153,10 @@ onLoad((options: any) => {
   playFlag.value = decodeURIComponent(options.flag || '');
   routeSiteId.value = decodeURIComponent(options.siteId || '');
   currentIndex.value = Number(options.index || 0);
-  // urls: JSON.stringify(['集名$播放地址', ...]) 经 encodeURIComponent 传入
-  const rawUrls = options.urls || '';
+  // urls 优先取 handoff 直通(几百集长剧 JSON 超 URL 长度限制会 parse 失败,
+  // 2026-09 审计 4.8),query 里的 urls 参数保留兼容(旧缓存路径)
+  const handoffUrls = takeHandoffPlayUrls();
+  const rawUrls = handoffUrls ? JSON.stringify(handoffUrls) : (options.urls || '');
   try {
     const raw = JSON.parse(decodeURIComponent(rawUrls || '[]'));
     playUrls.value = raw;
@@ -292,11 +166,15 @@ onLoad((options: any) => {
     });
   } catch {
     playUrls.value = [];
+    uni.showToast({ title: '剧集列表解析失败(超长或损坏)', icon: 'none' });
   }
 
   if (playUrls.value.length) {
     const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, currentIndex.value);
     resolveAndPlay(currentIndex.value, saved > 5 ? saved : 0);
+  }
+  else {
+    loading.value = false;
   }
 });
 
@@ -333,6 +211,7 @@ function handoffToMiniPlayer() {
 async function resolveAndPlay(index: number, seek: number = 0) {
   clearUnmuteTimer();
   loading.value = true;
+  armDirectLoadGuard();
   seekTime.value = seek;
   hasResumed.value = false;
   hlsMuted.value = false;
@@ -344,24 +223,36 @@ async function resolveAndPlay(index: number, seek: number = 0) {
     return;
   }
 
-  const urlPart = rawUrl.includes('$') ? rawUrl.split('$').pop()! : rawUrl;
+  // 集$URL 格式按第一个 $ 分割(与 desktop parseEpisodeUrl/episodes computed 一致;
+  // split('$').pop() 在集名含 $ 时会拿到错段,2026-09 审计 2.3.5)
+  const firstDollar = rawUrl.indexOf('$');
+  const urlPart = firstDollar >= 0 ? rawUrl.slice(firstDollar + 1) : rawUrl;
 
   if (/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart)) {
-    videoType.value = await detectVideoType(urlPart);
-    // 补丁 #2:接入本地缓存 — 命中则用 file:// 路径,未命中用在线 URL
-    const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value });
-    const playSource = await cachedPlayer.resolve(
-      cacheSiteId(),
-      filmId.value,
-      epKey,
-      urlPart,
-    );
-    // H5 端走 /__proxy/(vite dev server 中间件),让 m3u8 改写器(含 ad-strip)+ URI 重写生效;
-    // APP 端 proxyResourceUrl 原样返回 URL(uni.request 不经 vite),零影响
-    playUrl.value = proxyResourceUrl(playSource.url);
-    currentSource.value = playSource.source;
-    console.log(`[cache-play] 直链分支 source=${playSource.source} type=${videoType.value} playUrl=${playUrl.value.slice(0, 160)}`)
-    if (videoType.value === 'hls') hlsMuted.value = true;
+    // 直链分支同样包 try/catch:detectVideoType/cachedPlayer.resolve reject 时
+    // 不能 unhandled rejection + loading 永挂(与 adapter 分支行为对称,2026-09 审查 P2-3)
+    try {
+      videoType.value = await detectVideoType(urlPart);
+      // 补丁 #2:接入本地缓存 — 命中则用 file:// 路径,未命中用在线 URL
+      const epKey = deriveEpisodeKey({ epIndex: index, playFlag: playFlag.value });
+      const playSource = await cachedPlayer.resolve(
+        cacheSiteId(),
+        filmId.value,
+        epKey,
+        urlPart,
+      );
+      // H5 端走 /__proxy/(vite dev server 中间件),让 m3u8 改写器(含 ad-strip)+ URI 重写生效;
+      // APP 端 proxyResourceUrl 原样返回 URL(uni.request 不经 vite),零影响
+      playUrl.value = proxyResourceUrl(playSource.url);
+      currentSource.value = playSource.source;
+      console.log(`[cache-play] 直链分支 source=${playSource.source} type=${videoType.value} playUrl=${playUrl.value.slice(0, 160)}`)
+      if (videoType.value === 'hls') hlsMuted.value = true;
+    }
+    catch (e) {
+      console.error('直链解析失败:', e);
+      loading.value = false;
+      uni.showToast({ title: '视频加载失败', icon: 'none' });
+    }
     return;
   }
 
@@ -405,6 +296,10 @@ function handleLoaded(e: any) {
   loading.value = false;
   videoReady.value = true;
   lastDuration.value = typeof e === 'object' && e ? e.duration || 0 : 0;
+  if (directLoadGuard) {
+    clearTimeout(directLoadGuard);
+    directLoadGuard = null;
+  }
   if (hlsMuted.value) {
     clearUnmuteTimer();
     unmuteTimer = setTimeout(() => {
@@ -412,6 +307,29 @@ function handleLoaded(e: any) {
       unmuteTimer = null;
     }, 500);
   }
+}
+
+// 直链加载失败兜底(2026-09 审计 4.7):loading 由 handleLoaded 关闭,直链 404/断流时
+// mask 永挂 —— @error 事件 + 15s 超时双保险清 mask 并提示
+let directLoadGuard: ReturnType<typeof setTimeout> | null = null;
+
+function armDirectLoadGuard() {
+  if (directLoadGuard) clearTimeout(directLoadGuard);
+  directLoadGuard = setTimeout(() => {
+    directLoadGuard = null;
+    if (!loading.value || videoReady.value) return;
+    loading.value = false;
+    uni.showToast({ title: '视频加载超时，请稍后重试', icon: 'none' });
+  }, 15000);
+}
+
+function handleVideoError() {
+  if (directLoadGuard) {
+    clearTimeout(directLoadGuard);
+    directLoadGuard = null;
+  }
+  loading.value = false;
+  uni.showToast({ title: '视频加载失败', icon: 'none' });
 }
 
 function handleTimeUpdate(e: any) {
@@ -571,7 +489,9 @@ async function onCacheCurrent() {
     uni.showToast({ title: '仅 APP 端支持', icon: 'none' })
     return
   }
-  const urlPart = rawUrl.includes('$') ? rawUrl.split('$').pop()! : rawUrl
+  // 第一个 $ 分割,同上(2026-09 审计 2.3.5)
+  const firstDollar = rawUrl.indexOf('$')
+  const urlPart = firstDollar >= 0 ? rawUrl.slice(firstDollar + 1) : rawUrl
   let finalPlayUrl = urlPart
   if (!/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart) && siteStore.currentSite) {
     try {
@@ -627,6 +547,165 @@ function onCacheCancel() {
   cache.cancel(cacheSiteId(), filmId.value, currentEpKey())
 }
 </script>
+<template>
+  <view class="player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
+    <!-- Video Area：用 padding-top 56.25% 实现 16:9 aspect-ratio，比 aspect-ratio 在 flex 容器上更稳 -->
+    <view class="player-area">
+      <view class="video-wrap">
+        <!-- #ifdef H5 -->
+        <yb-video
+          v-if="preparedSrc"
+          ref="videoRef"
+          :src="preparedSrc"
+          :title="filmName"
+          :type="videoType"
+          :initial-time="seekTime"
+          height="inherit"
+          render-type="web"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          :poster="filmPic"
+          :hls-config="hlsConfig"
+          @loadedmetadata="handleLoaded"
+          @timeupdate="handleTimeUpdate"
+          @ended="handleEnded"
+          @error="handleVideoError"
+        />
+        <!-- #endif -->
+        <!-- #ifdef APP-VUE -->
+        <yb-video
+          v-if="preparedSrc"
+          ref="videoRef"
+          :src="preparedSrc"
+          :title="filmName"
+          :type="videoType"
+          :initial-time="seekTime"
+          height="inherit"
+          render-type="renderjs"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          :poster="filmPic"
+          :hls-config="hlsConfig"
+          @loadedmetadata="handleLoaded"
+          @timeupdate="handleTimeUpdate"
+          @ended="handleEnded"
+          @error="handleVideoError"
+        />
+        <!-- #endif -->
+
+        <view v-if="loading" class="loading-mask">
+          <view class="loading-spinner" />
+          <text class="loading-text">
+            加载中...
+          </text>
+        </view>
+
+        <view class="back-btn" @tap="goBack">
+          <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
+        </view>
+      </view>
+    </view>
+
+    <!-- Info Panel -->
+    <view class="info-panel">
+      <view class="info-card">
+        <image v-if="filmPic" class="info-poster" :src="proxyResourceUrl(filmPic)" mode="aspectFill" />
+        <view class="info-body">
+          <text class="info-title">
+            {{ filmName }}
+          </text>
+          <text class="info-ep">
+            {{ getEpisodeName(currentIndex) }}
+          </text>
+          <text v-if="currentSource === 'cache'" class="info-source">
+            本地缓存
+          </text>
+        </view>
+        <!-- #ifdef APP-PLUS -->
+        <view class="cache-btn" @tap="onCacheCurrent">
+          <wd-icon :name="cacheCurrentIcon" size="20px" :color="cacheCurrentColor" />
+          <text class="cache-btn-label">
+            {{ cacheCurrentLabel }}
+          </text>
+        </view>
+        <!-- #endif -->
+      </view>
+
+      <!-- 缓存进度条：仅当前剧集在 downloading 时显示 -->
+      <view v-if="cacheProgress" class="cache-progress">
+        <view class="cache-progress-header">
+          <text class="cache-progress-label">
+            下载中
+          </text>
+          <text class="cache-progress-stats">
+            {{ cacheProgress.done }}/{{ cacheProgress.total }} · {{ cacheProgress.percent }}% · {{ formatBytes(cacheProgress.bytes) }}
+          </text>
+          <view class="cache-progress-cancel" @tap="onCacheCancel">
+            <wd-icon name="close" size="14px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+        <view class="cache-progress-bar">
+          <view class="cache-progress-fill" :style="{ width: `${cacheProgress.percent}%` }" />
+        </view>
+      </view>
+
+      <!-- Quick Nav -->
+      <view class="quick-nav">
+        <view class="nav-item prev" :class="{ disabled: currentIndex === 0 }" @tap="prevEpisode">
+          <wd-icon name="arrow-left" size="16px" color="var(--zy-text-secondary)" />
+          <text class="nav-label">
+            上一集
+          </text>
+        </view>
+        <view class="nav-item center" @tap="toggleEpisodes">
+          <text class="nav-label-main">
+            {{ showEpisodes ? '收起' : '选集' }}
+          </text>
+          <text class="nav-count">
+            {{ currentIndex + 1 }}/{{ playUrls.length }}
+          </text>
+        </view>
+        <view class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 }" @tap="nextEpisode">
+          <text class="nav-label">
+            下一集
+          </text>
+          <wd-icon name="arrow-right" size="16px" color="var(--zy-text-secondary)" />
+        </view>
+      </view>
+
+      <!-- Episode List -->
+      <scroll-view
+        v-if="episodesRendered"
+        v-show="showEpisodes"
+        scroll-y
+        class="ep-list"
+        :scroll-into-view="scrollIntoEpisodeId"
+        scroll-with-animation
+      >
+        <view class="ep-grid">
+          <view
+            v-for="ep in episodes"
+            :id="`player-ep-${ep.index}`"
+            :key="ep.index"
+            class="ep"
+            :class="{ active: ep.index === currentIndex }"
+            @tap="switchEpisode(ep.index)"
+          >
+            <text class="ep-name">
+              {{ ep.name }}
+            </text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</template>
 <style lang="scss" scoped>
 .player-page {
   min-height: 100vh;

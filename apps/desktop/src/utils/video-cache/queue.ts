@@ -54,25 +54,46 @@ class DownloadQueueImpl {
   private nextPickIndex = 0
   private tokenSeq = 0
 
-  enqueue(job: DownloadJob): void {
+  /**
+   * 入队一个 job。
+   * @returns 是否入队。集在探测阶段（元信息下载前）已被取消时返回 false ——
+   * 调用方（enqueueEpisode）须按取消失败收场，否则任务会在用户取消后照常开跑。
+   */
+  enqueue(job: DownloadJob): boolean {
+    if (this.cancelledKeys.has(job.episodeKey)) return false
     this.jobs.push({ ...job, retries: 0, status: 'pending', token: job.token || `dl-${++this.tokenSeq}` })
     if (!this.pendingEpisodeKeys.includes(job.episodeKey)) {
       this.pendingEpisodeKeys.push(job.episodeKey)
     }
     this.tick()
+    return true
   }
 
   cancel(episodeKey: string): void {
     this.cancelledKeys.add(episodeKey)
+    const pendingCancelled: InternalJob[] = []
     for (const j of this.jobs) {
-      if (j.episodeKey === episodeKey) {
-        const wasRunning = j.status === 'running'
-        if (wasRunning) void cancelDownload(j.token).catch(() => {})
+      if (j.episodeKey !== episodeKey) continue
+      if (j.status === 'running') {
+        void cancelDownload(j.token).catch(() => {})
         j.status = 'cancelled'
-        try { j.onError(new Error('cancelled')) }
-        catch { /* onError 已被调过则忽略 */ }
+      } else if (j.status === 'pending') {
+        // pending-cancelled 永远不会进 runOne(其 finally 才会 cleanupFinished),
+        // 就地剔除,否则 jobs/pendingEpisodeKeys 只增不减(2026-09 审计 3.4)
+        pendingCancelled.push(j)
       }
+      try { j.onError(new Error('cancelled')) }
+      catch { /* onError 已被调过则忽略 */ }
     }
+    if (pendingCancelled.length) {
+      const drop = new Set(pendingCancelled)
+      this.jobs = this.jobs.filter(j => !drop.has(j))
+      this.pendingEpisodeKeys = this.pendingEpisodeKeys.filter(
+        key => key === episodeKey ? this.jobs.some(j => j.episodeKey === key) : true,
+      )
+    }
+    // running 的 job 由 runOne 自己的 finally 收敛;取消后腾出的并发槽立即补位
+    this.tick()
   }
 
   clearCancellation(episodeKey: string): void {
@@ -121,7 +142,12 @@ class DownloadQueueImpl {
       }
       catch (e) {
         if (job.status !== 'running') return
-        if (this.cancelledKeys.has(job.episodeKey)) return
+        if (this.cancelledKeys.has(job.episodeKey)) {
+          // 必须落到 cancelled 让 finally 清理 —— return 时 status 仍是 'running',
+          // while 条件仍真 → 无延迟网络死循环 + 并发槽泄漏(2026-09 审查 P1-1)
+          job.status = 'cancelled'
+          return
+        }
         if (job.retries < RETRY_DELAYS.length) {
           const delay = RETRY_DELAYS[job.retries]
           job.retries++

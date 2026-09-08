@@ -22,7 +22,8 @@ const loading = ref(true)
 onMounted(async () => {
   try {
     const adapter = getMusicAdapter(source)
-    songs.value = adapter ? await adapter.getPlaylistSongs(id, 100) : []
+    // getPlaylistSongs 是可选方法,先探存在再调
+    songs.value = adapter && adapter.getPlaylistSongs ? await adapter.getPlaylistSongs(id, 100) : []
   }
   catch { songs.value = [] }
   finally { loading.value = false }

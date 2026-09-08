@@ -212,15 +212,15 @@ watch(hotType, () => loadHot(), { immediate: true })
         <button class="search-go" @click="handleSearch">搜索</button>
       </div>
 
-      <!-- 搜索联想 -->
+      <!-- 搜索联想(AssociationItem 的展示字段是 keyword,豆瓣 title/爱奇艺 name 都映射到它) -->
       <div v-if="showSuggestions && suggestions.length" class="suggestion-dropdown">
         <div
           v-for="s in suggestions"
-          :key="s.name"
+          :key="s.keyword"
           class="suggestion-item"
-          @click="selectSuggestion(s.name)"
+          @click="selectSuggestion(s.keyword)"
         >
-          <span class="suggestion-text">{{ s.name }}</span>
+          <span class="suggestion-text">{{ s.keyword }}</span>
           <span v-if="s.remarks" class="suggestion-remarks">{{ s.remarks }}</span>
         </div>
       </div>

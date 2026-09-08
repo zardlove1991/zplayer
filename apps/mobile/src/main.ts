@@ -1,9 +1,9 @@
-import { createSSRApp } from 'vue'
+import { setPlatformHttp, setPlatformStorage  } from '@zplayer/shared/core'
+
 import { createPinia } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
-import { setPlatformHttp } from '@zplayer/shared/core'
-import { setPlatformStorage } from '@zplayer/shared/core'
-import { UniHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
+import { createSSRApp } from 'vue'
+import { proxyResourceUrl, proxyUrl, streamRequest, UniHttpClient } from './api/http'
 import App from './App.vue'
 import 'uno.css'
 

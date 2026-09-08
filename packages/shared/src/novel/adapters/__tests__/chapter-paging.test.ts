@@ -114,3 +114,81 @@ describe('RuleBasedAdapter.getChapterPage（章内分页懒加载）', () => {
     expect(fetchText).toHaveBeenCalledWith(CHAPTER_URL, { timeout: 8000, retries: 1 })
   })
 })
+
+// ─── preloadAllChapters 跨页判重（2026-09 审查 P0-1 回归） ──────────────
+// 共享 seen 传入 collectChapterLinks 后，url 已在页内收集时记入 seen ——
+// 若合并循环再用 !seen.has 过滤会恒 false，把第 2 页起的章节全部丢掉。
+
+const catalogRule: NovelSourceRule = {
+  name: '分页目录测试站',
+  origin: 'https://catalog.novel.test',
+  catalogs: {
+    rules: {
+      wrapContainer: { selector: 'div.catalog a' },
+      // preloadAllChapters 不消费 infomation,仅满足类型必填
+      infomation: {},
+      pagination: { selector: 'div.page-box' },
+    },
+  },
+}
+
+function catalogPage(links: Array<{ href: string, title: string }>): string {
+  const body = links.map(l => `<a href="${l.href}">${l.title}</a>`).join('\n')
+  return `<html><body><div class="catalog">${body}</div></body></html>`
+}
+
+describe('RuleBasedAdapter.preloadAllChapters（index_N 分页跨页判重）', () => {
+  beforeEach(() => {
+    vi.mocked(fetchText).mockReset()
+  })
+
+  it('3 页目录：第 2/3 页章节全部并入，不被共享 seen 二次过滤丢章', async () => {
+    const bookId = 'https://catalog.novel.test/0/143/157432/index.html'
+    vi.mocked(fetchText).mockImplementation(async (url: string) => {
+      if (url === bookId) {
+        return catalogPage([
+          { href: '/0/143/157432_1.html', title: '第一章' },
+          { href: '/0/143/157432_2.html', title: '第二章' },
+        ])
+          + '<div class="page-box"><a href="/0/143/157432/index_2.html">2</a><a href="/0/143/157432/index_3.html">3</a></div>'
+      }
+      if (url === 'https://catalog.novel.test/0/143/157432/index_2.html') {
+        return catalogPage([{ href: '/0/143/157432_3.html', title: '第三章' }])
+      }
+      if (url === 'https://catalog.novel.test/0/143/157432/index_3.html') {
+        return catalogPage([{ href: '/0/143/157432_4.html', title: '第四章' }])
+      }
+      return ''
+    })
+
+    const adapter = new RuleBasedAdapter(structuredClone(catalogRule))
+    const chapters = await adapter.preloadAllChapters(bookId)
+
+    expect(chapters.map(c => c.title)).toEqual(['第一章', '第二章', '第三章', '第四章'])
+  })
+
+  it('分页边界重复章节仍去重（seen 判重职责不回退）', async () => {
+    const bookId = 'https://catalog.novel.test/0/143/157432b/index.html'
+    vi.mocked(fetchText).mockImplementation(async (url: string) => {
+      if (url === bookId) {
+        return catalogPage([
+          { href: '/0/143/157432b_1.html', title: '第一章' },
+          { href: '/0/143/157432b_2.html', title: '第二章' },
+        ])
+          + '<div class="page-box"><a href="/0/143/157432b/index_2.html">2</a></div>'
+      }
+      // 分页边界：第 2 页重复给出第二章的链接
+      if (url === 'https://catalog.novel.test/0/143/157432b/index_2.html') {
+        return catalogPage([
+          { href: '/0/143/157432b_2.html', title: '第二章' },
+          { href: '/0/143/157432b_3.html', title: '第三章' },
+        ])
+      }
+      return ''
+    })
+
+    const adapter = new RuleBasedAdapter(structuredClone(catalogRule))
+    const chapters = await adapter.preloadAllChapters(bookId)
+    expect(chapters.map(c => c.title)).toEqual(['第一章', '第二章', '第三章'])
+  })
+})

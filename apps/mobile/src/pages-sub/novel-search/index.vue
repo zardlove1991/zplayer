@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { MergedSearchResult } from '@zplayer/shared/novel'
 /**
  * Novel Search Page
  *
@@ -8,7 +9,6 @@
  *   - Result cards with cover, author, description, multi-source badges
  */
 import { aggregatedSearch } from '@zplayer/shared/novel'
-import type { MergedSearchResult } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 
 definePage({
@@ -128,7 +128,7 @@ onLoad(() => {
 <template>
   <view class="search-page">
     <!-- Header -->
-    <view class="search-header" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="search-header" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="header-row">
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
@@ -146,7 +146,7 @@ onLoad(() => {
 
     <!-- Skeleton -->
     <view v-if="loading" class="results-list" style="padding: 24rpx;">
-      <view v-for="i in 5" :key="'sk' + i" class="result-card" style="opacity: 0.8;">
+      <view v-for="i in 5" :key="`sk${ i}`" class="result-card" style="opacity: 0.8;">
         <view class="nv-skel result-cover" />
         <view class="result-info">
           <view class="nv-skel" style="width: 50%; height: 32rpx; margin-bottom: 12rpx;" />
@@ -157,8 +157,8 @@ onLoad(() => {
       </view>
     </view>
 
-   <!-- Results -->
-   <scroll-view v-else-if="results.length" scroll-y class="results-scroll">
+    <!-- Results -->
+    <scroll-view v-else-if="results.length" scroll-y class="results-scroll">
       <view class="results-list">
         <view
           v-for="item in results"
@@ -175,13 +175,25 @@ onLoad(() => {
             <wd-icon name="read" size="32px" color="var(--zy-text-dim)" />
           </view>
           <view class="result-info">
-            <text class="result-title">{{ item.title }}</text>
-            <text class="result-author">{{ item.author || '未知作者' }}</text>
-            <text v-if="item.description" class="result-desc">{{ item.description }}</text>
+            <text class="result-title">
+              {{ item.title }}
+            </text>
+            <text class="result-author">
+              {{ item.author || '未知作者' }}
+            </text>
+            <text v-if="item.description" class="result-desc">
+              {{ item.description }}
+            </text>
             <view class="result-meta">
-              <text class="result-site-badge">{{ item.preferredSite }}</text>
-              <text v-if="item.sourceCount > 1" class="result-sources">+{{ item.sourceCount - 1 }} 源</text>
-              <text v-if="item.latestChapter" class="result-latest">{{ item.latestChapter }}</text>
+              <text class="result-site-badge">
+                {{ item.preferredSite }}
+              </text>
+              <text v-if="item.sourceCount > 1" class="result-sources">
+                +{{ item.sourceCount - 1 }} 源
+              </text>
+              <text v-if="item.latestChapter" class="result-latest">
+                {{ item.latestChapter }}
+              </text>
             </view>
           </view>
         </view>
@@ -191,7 +203,9 @@ onLoad(() => {
     <!-- Empty result -->
     <view v-else-if="searched" class="empty-state">
       <wd-icon name="search" size="48px" color="var(--zy-text-dim)" />
-      <text class="empty-text">未找到相关小说</text>
+      <text class="empty-text">
+        未找到相关小说
+      </text>
     </view>
 
     <!-- Initial: history + hot words -->
@@ -199,7 +213,9 @@ onLoad(() => {
       <!-- Search history -->
       <view v-if="searchHistory.length" class="tag-section">
         <view class="tag-header">
-          <text class="tag-title">搜索历史</text>
+          <text class="tag-title">
+            搜索历史
+          </text>
           <wd-icon name="delete" size="16px" color="var(--zy-text-dim)" @click="clearHistory" />
         </view>
         <view class="tag-list">
@@ -209,7 +225,9 @@ onLoad(() => {
             class="tag-item"
             @tap="tapHistory(word)"
           >
-            <text class="tag-text">{{ word }}</text>
+            <text class="tag-text">
+              {{ word }}
+            </text>
             <view class="tag-del" @tap.stop="removeHistory(i)">
               <wd-icon name="close" size="10px" color="var(--zy-text-dim)" />
             </view>
@@ -220,7 +238,9 @@ onLoad(() => {
       <!-- Hot words -->
       <view v-if="hotWords.length" class="tag-section">
         <view class="tag-header">
-          <text class="tag-title">热门搜索</text>
+          <text class="tag-title">
+            热门搜索
+          </text>
         </view>
         <view class="tag-list">
           <view
@@ -229,8 +249,12 @@ onLoad(() => {
             class="tag-item tag-hot"
             @tap="tapHistory(word)"
           >
-            <text class="tag-rank" :class="{ 'rank-top': i < 3 }">{{ i + 1 }}</text>
-            <text class="tag-text">{{ word }}</text>
+            <text class="tag-rank" :class="{ 'rank-top': i < 3 }">
+              {{ i + 1 }}
+            </text>
+            <text class="tag-text">
+              {{ word }}
+            </text>
           </view>
         </view>
       </view>
@@ -238,7 +262,9 @@ onLoad(() => {
       <!-- Nothing at all -->
       <view v-if="!searchHistory.length && !hotWords.length" class="empty-state">
         <wd-icon name="note" size="48px" color="var(--zy-text-dim)" />
-        <text class="empty-text">搜索小说，跨站聚合结果</text>
+        <text class="empty-text">
+          搜索小说，跨站聚合结果
+        </text>
       </view>
     </scroll-view>
   </view>

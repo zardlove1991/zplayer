@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useVideoCache } from '@/composables/useVideoCache'
 import { useCacheQuota } from '@/composables/useCacheQuota'
+import { useVideoCache } from '@/composables/useVideoCache'
 
 /** 清空后要通知父页刷新磁盘剩余 —— 否则「剩余」数字停在清空前的值。
  *  单根节点(.quota)是必须的:fragment 根会让 uni-app 丢掉父级 @removed 监听。 */
@@ -42,20 +42,30 @@ const trackWidth = computed(() => `${percent.value > 0 ? Math.max(percent.value,
          只留用户真正要看的两个量,头部从 ~400rpx 压到 ~120rpx。 -->
     <view class="row">
       <view class="stat">
-        <text class="stat-key">已缓存</text>
-        <text class="stat-val stat-val-used">{{ totalLabel }}</text>
+        <text class="stat-key">
+          已缓存
+        </text>
+        <text class="stat-val stat-val-used">
+          {{ totalLabel }}
+        </text>
       </view>
 
       <view class="divider" />
 
       <view class="stat">
-        <text class="stat-key">剩余</text>
-        <text class="stat-val" :class="{ 'val-danger': diskLowWarning }">{{ diskFreeLabel }}</text>
+        <text class="stat-key">
+          剩余
+        </text>
+        <text class="stat-val" :class="{ 'val-danger': diskLowWarning }">
+          {{ diskFreeLabel }}
+        </text>
       </view>
 
       <!-- 磁盘告急:「已暂停下载」必须留 —— 否则用户看不出下载为什么停了。
            但不再单独占一个警告条,而是缩成同行的小字标签。 -->
-      <text v-if="diskLowWarning" class="warn-inline">已暂停下载</text>
+      <text v-if="diskLowWarning" class="warn-inline">
+        已暂停下载
+      </text>
 
       <view class="spacer" />
 

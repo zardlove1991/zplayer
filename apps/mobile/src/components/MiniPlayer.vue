@@ -1,27 +1,3 @@
-<template>
-  <view
-    v-if="visible"
-    class="mini-player"
-    :class="{ tucked: miniPlayerStore.tucked && !isDragging }"
-    :style="miniPlayerStyle"
-  >
-    <view
-      class="mini-collapsed"
-      @touchstart="onDragStart"
-      @touchmove.stop.prevent="onDragMove"
-      @touchend="onDragEnd"
-      @touchcancel="onDragEnd"
-      @tap="onTap"
-    >
-      <view class="mini-collapsed-cover" :style="coverStyle" :class="{ spinning: musicStore.playing }" />
-    </view>
-    <!-- Close badge: only when fully visible (not tucked, not dragging) -->
-    <view v-if="!miniPlayerStore.tucked && !isDragging" class="mini-close" @tap.stop="onClose">
-      <wd-icon name="close" size="12px" color="var(--zy-text-secondary)" />
-    </view>
-  </view>
-</template>
-
 <script setup lang="ts">
 import { useMiniPlayerStore } from '@zplayer/shared/music'
 import { rpx2px } from '@/utils/tablet'
@@ -54,12 +30,13 @@ function pageBottomInset(): number {
 
 const dragBounds = computed(() => {
   const bottom = pageBottomInset()
-  const safeBottom = sys.safeAreaInsets?.bottom || 0
   return {
     minX: 0,
     maxX: screenW - ballPx,
     minY: statusBarH,
-    maxY: screenH - ballPx - bottom - safeBottom,
+    // bottom(pageBottomInset)已含 safeBottom,不再重复扣减 —— 重复扣会让带
+    // home-indicator 设备的球下界偏高 ~34px(2026-09 审计 4.4)
+    maxY: screenH - ballPx - bottom,
   }
 })
 
@@ -204,6 +181,30 @@ function onClose() {
   stopMusic()
 }
 </script>
+
+<template>
+  <view
+    v-if="visible"
+    class="mini-player"
+    :class="{ tucked: miniPlayerStore.tucked && !isDragging }"
+    :style="miniPlayerStyle"
+  >
+    <view
+      class="mini-collapsed"
+      @touchstart="onDragStart"
+      @touchmove.stop.prevent="onDragMove"
+      @touchend="onDragEnd"
+      @touchcancel="onDragEnd"
+      @tap="onTap"
+    >
+      <view class="mini-collapsed-cover" :style="coverStyle" :class="{ spinning: musicStore.playing }" />
+    </view>
+    <!-- Close badge: only when fully visible (not tucked, not dragging) -->
+    <view v-if="!miniPlayerStore.tucked && !isDragging" class="mini-close" @tap.stop="onClose">
+      <wd-icon name="close" size="12px" color="var(--zy-text-secondary)" />
+    </view>
+  </view>
+</template>
 
 <style lang="scss" scoped>
 .mini-player {

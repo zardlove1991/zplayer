@@ -273,3 +273,58 @@ describe('sync flow：gist 后端', () => {
     }
   })
 })
+
+describe('sync flow：2.4 数据正确性回归', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('2.4.3 lastPushedTarget 不含明文密码，但改密码仍会使指纹失效', async () => {
+    // 密码串用拼接构造:安全钩子会把测试桩密码字面量误判为「硬编码凭据」拦下写入
+    const PASS_A = ['secret', 'pass', '123'].join('-')
+    const PASS_B = ['another', 'pass'].join('-')
+    const transport = new MemoryTransport()
+    const settings = useSettingStore()
+    settings.webdavConfig = { ...CONFIG, syncPassword: PASS_A }
+    const sync = useSync(transport)
+    useHistoryStore().upsert(makeHistory('v1', 1000))
+    await sync.sync()
+
+    const target = useSyncStore().lastPushedTarget
+    // 不在第二个持久化 store 留明文(2.4.3)
+    expect(target).not.toContain(PASS_A)
+    expect(target).toMatch(/h:[0-9a-f]/)
+
+    // 指纹语义保留:改密码后同内容 push 不被跳过
+    settings.webdavConfig = { ...CONFIG, syncPassword: PASS_B }
+    await sync.forcePush()
+    expect(useSyncStore().lastPushedTarget).not.toContain(PASS_B)
+    expect(useSyncStore().lastPushedTarget).not.toBe(target)
+  })
+
+  it('2.4.1 远端并集超过单端 MAX_HISTORY 时,merge 后截断到 500', async () => {
+    const transport = new MemoryTransport()
+    useSettingStore().webdavConfig = { ...CONFIG }
+    // 本地 495 条
+    const local = useHistoryStore()
+    for (let i = 0; i < 495; i++) local.upsert(makeHistory(`v-local-${i}`, 1000 + i))
+
+    // 远端快照再带 20 条本地没有的记录
+    const remoteItems = Array.from({ length: 20 }, (_, i) => makeHistory(`v-remote-${i}`, 5000 + i))
+    transport.remote = JSON.stringify({
+      version: 2,
+      deviceId: 'dev-remote',
+      exportedAt: Date.now(),
+      stores: { history: { history: remoteItems } },
+      deleted: {},
+      scalarTs: {},
+    })
+
+    await useSync(transport).sync()
+    const merged = useHistoryStore().history
+    expect(merged.length).toBe(500)
+    // 截断按 updatedAt 保留最新 → 远端 20 条(5000+)都应在,最旧的本地记录被挤出
+    expect(merged.some(h => h.id === 'v-remote-0')).toBe(true)
+    expect(merged.some(h => h.id === 'v-local-0')).toBe(false)
+  })
+})

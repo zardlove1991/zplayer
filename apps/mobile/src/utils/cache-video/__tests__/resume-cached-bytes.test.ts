@@ -7,11 +7,14 @@
  * 把 partial 状态下的累计字节清零。修复:upsert 时从 existing entry 拷贝累计字段。
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { ref, computed } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, ref } from 'vue'
 
 // 项目用 unplugin-auto-import 把 Vue API 注入到全局,但 vitest 不开 auto-import。
 // store 里裸用 ref()/computed() 会 ReferenceError —— 这里手动 patch globalThis。
+// (2026-09:eslint sort-imports 自动修复曾把 pinia import 插进语句中间造成语法损伤,
+// 这里重排为:import 全部置顶 + 语句前置分号,语义不变。)
 ;(globalThis as any).ref = ref
 ;(globalThis as any).computed = computed
 
@@ -44,8 +47,6 @@ const stubUni = {
     convertLocalFileSystemURL: vi.fn((p: string) => p),
   },
 }
-
-import { setActivePinia, createPinia } from 'pinia'
 
 const fakeFs = {
   detectCacheType: vi.fn(),

@@ -210,14 +210,18 @@ onShow(() => {
 <template>
   <view class="catalog-page">
     <!-- Header -->
-    <view class="header" :style="{ paddingTop: statusBarHeight + 'px' }">
+    <view class="header" :style="{ paddingTop: `${statusBarHeight }px` }">
       <view class="header-row">
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
-        <text class="header-title">目录</text>
+        <text class="header-title">
+          目录
+        </text>
         <view class="header-right">
-          <text class="chapter-total">共 {{ chapters.length }} 章</text>
+          <text class="chapter-total">
+            共 {{ chapters.length }} 章
+          </text>
         </view>
       </view>
 
@@ -238,7 +242,9 @@ onShow(() => {
         </view>
         <view class="jump-btn" @tap="jump">
           <wd-icon name="arrow-down" size="16px" color="var(--zy-accent)" />
-          <text class="jump-text">{{ jumpName }}</text>
+          <text class="jump-text">
+            {{ jumpName }}
+          </text>
         </view>
       </view>
     </view>
@@ -250,8 +256,8 @@ onShow(() => {
       class="catalog-scroll"
       :scroll-top="scrollTop"
       :scroll-with-animation="animation"
-      @scroll="handleScroll"
       :style="{ height: `calc(100vh - ${statusBarHeight}px - 200rpx)` }"
+      @scroll="handleScroll"
     >
       <view id="catalog_list" class="chapter-list">
         <view
@@ -277,7 +283,9 @@ onShow(() => {
     >
       <view class="bookmark-list">
         <view v-if="!bookmarks.length" class="empty-bookmarks">
-          <text class="empty-text">暂无书签</text>
+          <text class="empty-text">
+            暂无书签
+          </text>
         </view>
         <view
           v-for="(bm, i) in bookmarks"
@@ -286,8 +294,12 @@ onShow(() => {
           @tap="toBookmarkPage(bm)"
         >
           <view class="bookmark-info">
-            <text class="bookmark-title">{{ bm.title }}</text>
-            <text class="bookmark-meta">{{ bm.time }} · 第{{ bm.pageIndex + 1 }}页</text>
+            <text class="bookmark-title">
+              {{ bm.title }}
+            </text>
+            <text class="bookmark-meta">
+              {{ bm.time }} · 第{{ bm.pageIndex + 1 }}页
+            </text>
           </view>
           <view class="bookmark-del" @tap.stop="deleteBookmark(i)">
             <wd-icon name="delete" size="16px" color="var(--zy-text-dim)" />

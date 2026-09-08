@@ -4,7 +4,8 @@
 // 本文件面向数据同步：传的是 KB 级 JSON，用 uni.request 即可，不需要原生流式上传。
 
 import type { WebDAVConfig } from '@zplayer/shared/core'
-import { createGistTransport, scheduleSync, utf8ToBase64, type SyncBackendConfig, type SyncTransport } from '@zplayer/shared/sync'
+import type {SyncBackendConfig, SyncTransport} from '@zplayer/shared/sync';
+import { createGistTransport, scheduleSync,   utf8ToBase64 } from '@zplayer/shared/sync'
 import { useSettingStore } from '@zplayer/shared/video'
 import { proxyUrl } from '@/api/http'
 
@@ -68,7 +69,9 @@ export async function getWebDAVText(
   filename: string,
 ): Promise<string | null> {
   const fullUrl = buildWebDAVUrl(config, filename)
-  console.log('[webdav] getWebDAVText', { filename, fullUrl, hasAuth: !!config.username })
+  // 只打 filename 不打完整 URL:fullUrl 含内网服务地址与路径,真机日志外发时泄露拓扑
+  // (2026-09 审计 4.12)
+  console.log('[webdav] getWebDAVText', { filename, hasAuth: !!config.username })
   let result
   try {
     result = await uniRequestRaw({
@@ -82,7 +85,7 @@ export async function getWebDAVText(
     throw new Error(`下载请求失败：${(err as Error).message}`)
   }
 
-  console.log('[webdav] response', { statusCode: result.statusCode, url: fullUrl })
+  console.log('[webdav] response', { statusCode: result.statusCode, filename })
   if (result.statusCode === 200) return typeof result.data === 'string' ? result.data : JSON.stringify(result.data)
   if (result.statusCode === 404) return null
   if (result.statusCode === 401) throw new Error('账号或密码错误')

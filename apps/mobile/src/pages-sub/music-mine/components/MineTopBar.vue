@@ -17,8 +17,12 @@ function onClear() {
 
 <template>
   <view class="top-bar">
-    <text class="top-bar-count">{{ count }} 条记录</text>
-    <text v-if="showClear" class="clear-link" @tap="onClear">清除</text>
+    <text class="top-bar-count">
+      {{ count }} 条记录
+    </text>
+    <text v-if="showClear" class="clear-link" @tap="onClear">
+      清除
+    </text>
   </view>
 </template>
 

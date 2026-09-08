@@ -1,233 +1,14 @@
-<template>
-  <view class="live-page">
-    <view class="status-bar-spacer" :style="{ height: `${statusBarHeight}px` }" />
-
-    <!-- Header -->
-    <view class="live-header">
-      <text class="live-title">直播</text>
-      <view class="header-actions">
-        <view class="icon-btn" @tap="openSourceManager">
-          <wd-icon name="add" size="22px" color="var(--zy-text)" />
-        </view>
-      </view>
-    </view>
-
-    <!-- Empty: no source -->
-    <view v-if="!iptvStore.sources.length" class="live-empty">
-      <view class="empty-icon-wrap">
-        <wd-icon name="play-circle-stroke" size="64px" color="var(--zy-accent)" />
-      </view>
-      <text class="empty-title">还没有直播源</text>
-      <text class="empty-desc">添加 IPTV 直播源开始看电视</text>
-      <view class="empty-actions">
-        <view class="empty-action primary" @tap="openSourceManager">
-          <text class="empty-action-text">手动添加</text>
-        </view>
-      </view>
-    </view>
-
-    <!-- Empty: no channels loaded -->
-    <view v-else-if="!channelStore.channels.length && !loading" class="live-empty">
-      <view class="empty-icon-wrap">
-        <wd-icon name="play-circle-stroke" size="48px" color="var(--zy-text-dim)" />
-      </view>
-      <text class="empty-title">暂无频道</text>
-      <text class="empty-desc">点击右上角刷新直播源</text>
-    </view>
-
-    <!-- Loading：双栏骨架（分组侧栏 + 频道行，与真实布局同形） -->
-    <view v-else-if="loading" class="live-body">
-      <view class="group-sidebar">
-        <view v-for="i in 8" :key="i" class="zy-skel skel-group-pill" />
-      </view>
-      <view class="channel-panel">
-        <view v-for="i in 10" :key="i" class="skel-channel-row">
-          <view class="zy-skel skel-channel-logo" />
-          <view class="skel-channel-lines">
-            <view class="zy-skel skel-channel-name" />
-            <view class="zy-skel skel-channel-sub" />
-          </view>
-        </view>
-      </view>
-    </view>
-
-    <!-- Dual-column layout: left groups + right channels -->
-    <view v-else class="live-body">
-      <!-- Left: group sidebar -->
-      <scroll-view scroll-y class="group-sidebar" :scroll-into-view="scrollIntoGroupId">
-        <view
-          v-for="g in channelStore.groups"
-          :id="`group-${g}`"
-          :key="g"
-          class="group-item"
-          :class="{ active: activeGroup === g }"
-          @tap="selectGroup(g)"
-        >
-          <text class="group-name">{{ g }}</text>
-          <text class="group-count">{{ channelStore.getChannelsByGroup(g).length }}</text>
-        </view>
-      </scroll-view>
-
-      <!-- Right: channel list -->
-      <scroll-view scroll-y class="channel-panel" :scroll-into-view="scrollIntoChannelId">
-        <view
-          v-for="ch in activeChannels"
-          :id="`ch-${ch.id}`"
-          :key="ch.id"
-          class="channel-item"
-          :class="{ playing: playingChannelId === ch.id }"
-          @tap="playChannel(ch)"
-        >
-          <view v-if="ch.logo || ch.routes[0]?.logo" class="channel-logo-wrap">
-            <image class="channel-logo" :src="proxyResourceUrl(ch.logo || ch.routes[0]?.logo || '')" mode="aspectFill" />
-          </view>
-          <view v-else class="channel-logo-placeholder">
-            <text class="channel-logo-text">{{ ch.name.slice(0, 1) }}</text>
-          </view>
-          <view class="channel-info">
-            <text class="channel-name">{{ ch.name }}</text>
-            <template v-if="ch.tvgId && epgCurrent.get(ch.tvgId)">
-              <text class="channel-now">{{ epgCurrent.get(ch.tvgId)?.title }}</text>
-              <view class="channel-progress">
-                <!-- 用 key 在节目切换时强制重建（避免旧 width transition 到 0%） -->
-                <view
-                  :key="ch.tvgId + '-' + epgCurrent.get(ch.tvgId)?.start"
-                  class="channel-progress-bar"
-                  :style="{ width: (epgStore.progress(epgCurrent.get(ch.tvgId)) * 100) + '%' }"
-                />
-              </view>
-            </template>
-          </view>
-          <text v-if="ch.routes.length > 1" class="channel-routes">{{ ch.routes.length }}线</text>
-          <view v-if="playingChannelId === ch.id" class="playing-indicator">
-            <view class="playing-dot" />
-          </view>
-        </view>
-      </scroll-view>
-    </view>
-
-    <!-- Source Manager Popup -->
-    <wd-popup v-model="showSourcePopup" position="bottom" :safe-area-inset-bottom="true" :z-index="500" custom-style="border-radius: 24rpx 24rpx 0 0; max-height: 80vh;">
-      <view class="source-popup">
-        <view class="source-popup-header">
-          <text class="source-popup-title">直播源管理</text>
-          <view class="source-popup-close" @tap="showSourcePopup = false">
-            <wd-icon name="close" size="20px" color="var(--zy-text-dim)" />
-          </view>
-        </view>
-
-        <!-- Source toolbar -->
-        <view class="source-toolbar">
-          <view class="source-toolbar-btn" :class="{ disabled: checkingAll }" @tap="runAllChecks">
-            <wd-icon name="refresh" size="16px" color="var(--zy-accent)" />
-            <text class="source-toolbar-text">{{ checkingAll ? '检测中...' : '全部检测' }}</text>
-          </view>
-        </view>
-
-        <!-- Existing sources -->
-        <view v-for="src in iptvStore.sources" :key="src.id" class="source-row">
-          <view class="source-indicator" :class="{ on: src.id === iptvStore.currentSourceId }" />
-          <view
-            class="health-dot"
-            :class="dotClassFor(src.id, liveHealthStore.results)"
-            @tap.stop="onDotTap(src)"
-          />
-          <view class="source-info" @tap="switchSource(src.id)">
-            <text class="source-name">{{ src.name }}</text>
-            <text class="source-url">{{ src.url }}</text>
-            <text class="source-meta">
-              {{ formatSyncTime(src.lastSyncAt) }} · {{ channelCountOf(src.id) }} 频道
-              <template v-if="src.id === iptvStore.currentSourceId"> · 当前</template>
-            </text>
-            <text v-if="isSyncStale(src)" class="source-stale">源可能过期，点击刷新</text>
-          </view>
-          <view class="source-actions">
-            <view class="source-action-btn" @tap="syncSource(src.id)">
-              <wd-icon name="refresh" size="18px" color="var(--zy-text-secondary)" />
-            </view>
-            <view class="source-action-btn" @tap="deleteSource(src.id)">
-              <wd-icon name="delete" size="18px" color="#ef4444" />
-            </view>
-          </view>
-        </view>
-
-        <!-- Add new source -->
-        <view class="add-source-form">
-          <wd-input
-            v-model="newName"
-            label="名称"
-            label-width="80rpx"
-            placeholder="如：我的直播源"
-            clearable
-            :cursor-spacing="20"
-          />
-          <wd-input
-            v-model="newUrl"
-            label="地址"
-            label-width="80rpx"
-            placeholder="TXT 直播源 URL"
-            clearable
-            :cursor-spacing="20"
-          />
-          <view class="form-submit" :class="{ disabled: !canAddSource }" @tap="addSource">
-            <text class="form-submit-text">添加</text>
-          </view>
-        </view>
-      </view>
-    </wd-popup>
-
-    <!-- 直播源健康检测详情 -->
-    <wd-action-sheet
-      v-model="liveHealthVisible"
-      :title="liveHealthContent ? `${liveHealthContent.sourceName} 健康状态` : '健康状态'"
-    >
-      <view v-if="liveHealthContent" class="health-detail">
-        <view v-if="liveHealthContent.status === 'healthy'" class="health-row health-ok">
-          <text class="health-status">健康</text>
-          <text class="health-metric">延迟 {{ liveHealthContent.latencyMs }}ms · {{ liveHealthContent.channelCount ?? '--' }} 频道</text>
-        </view>
-        <view v-else-if="liveHealthContent.status === 'degraded'" class="health-row health-warn">
-          <text class="health-status">部分能力异常</text>
-          <view v-if="liveHealthContent.capabilities" class="health-caps">
-            <text class="cap-item" :class="liveHealthContent.capabilities.list === 'fail' ? 'cap-fail' : 'cap-ok'">
-              列表 {{ liveHealthContent.capabilities.list === 'fail' ? '✗' : '✓' }}
-            </text>
-            <text class="cap-item" :class="liveHealthContent.capabilities.stream === 'fail' ? 'cap-fail' : 'cap-ok'">
-              播放 {{ liveHealthContent.capabilities.stream === 'fail' ? '✗' : '✓' }}
-            </text>
-          </view>
-          <text v-if="liveHealthContent.error" class="health-error">{{ liveHealthContent.error }}</text>
-        </view>
-        <view v-else-if="liveHealthContent.status === 'unhealthy'" class="health-row health-bad">
-          <text class="health-status">检测失败</text>
-          <text class="health-error">{{ liveHealthContent.error }}</text>
-        </view>
-        <view class="health-time">
-          检测于 {{ formatRelativeTime(liveHealthContent.checkedAt) }}
-        </view>
-        <view class="health-actions">
-          <wd-button size="small" plain :loading="liveHealthStore.isSourceChecking(liveHealthDotSourceId)" @tap="onRefreshFromPopover">
-            重新检测
-          </wd-button>
-        </view>
-      </view>
-      <view v-else class="health-empty">
-        <text>尚未检测</text>
-      </view>
-    </wd-action-sheet>
-  </view></template>
-
 <script setup lang="ts">
-import type { Channel } from '@zplayer/shared/live'
-import { isSyncStale } from '@zplayer/shared/live'
-import type { LiveHealth } from '@zplayer/shared/live'
-import { useIptvStore } from '@zplayer/shared/live'
-import { useChannelStore } from '@zplayer/shared/live'
-import { useEpgStore } from '@zplayer/shared/live'
-import { useLiveHealthStore } from '@zplayer/shared/live'
-import { detectIptvFormat, parseM3uSource, parseTxtSource } from '@zplayer/shared/live'
-import { useLiveHealth } from '@zplayer/shared/live'
-import { dotClassFor, formatRelativeTime } from '@zplayer/shared/live'
+import type { Channel  } from '@zplayer/shared/live'
+import { detectIptvFormat, dotClassFor , formatRelativeTime , isSyncStale , parseM3uSource , parseTxtSource, useChannelStore, useEpgStore , useIptvStore , useLiveHealth, useLiveHealthStore  } from '@zplayer/shared/live'
+
+
+
+
+
+
+
+
 import { http, proxyResourceUrl } from '@/api/http'
 
 definePage({
@@ -475,6 +256,276 @@ onShow(() => {
   nowTick.value = Date.now()
 })
 </script>
+
+<template>
+  <view class="live-page">
+    <view class="status-bar-spacer" :style="{ height: `${statusBarHeight}px` }" />
+
+    <!-- Header -->
+    <view class="live-header">
+      <text class="live-title">
+        直播
+      </text>
+      <view class="header-actions">
+        <view class="icon-btn" @tap="openSourceManager">
+          <wd-icon name="add" size="22px" color="var(--zy-text)" />
+        </view>
+      </view>
+    </view>
+
+    <!-- Empty: no source -->
+    <view v-if="!iptvStore.sources.length" class="live-empty">
+      <view class="empty-icon-wrap">
+        <wd-icon name="play-circle-stroke" size="64px" color="var(--zy-accent)" />
+      </view>
+      <text class="empty-title">
+        还没有直播源
+      </text>
+      <text class="empty-desc">
+        添加 IPTV 直播源开始看电视
+      </text>
+      <view class="empty-actions">
+        <view class="empty-action primary" @tap="openSourceManager">
+          <text class="empty-action-text">
+            手动添加
+          </text>
+        </view>
+      </view>
+    </view>
+
+    <!-- Empty: no channels loaded -->
+    <view v-else-if="!channelStore.channels.length && !loading" class="live-empty">
+      <view class="empty-icon-wrap">
+        <wd-icon name="play-circle-stroke" size="48px" color="var(--zy-text-dim)" />
+      </view>
+      <text class="empty-title">
+        暂无频道
+      </text>
+      <text class="empty-desc">
+        点击右上角刷新直播源
+      </text>
+    </view>
+
+    <!-- Loading：双栏骨架（分组侧栏 + 频道行，与真实布局同形） -->
+    <view v-else-if="loading" class="live-body">
+      <view class="group-sidebar">
+        <view v-for="i in 8" :key="i" class="zy-skel skel-group-pill" />
+      </view>
+      <view class="channel-panel">
+        <view v-for="i in 10" :key="i" class="skel-channel-row">
+          <view class="zy-skel skel-channel-logo" />
+          <view class="skel-channel-lines">
+            <view class="zy-skel skel-channel-name" />
+            <view class="zy-skel skel-channel-sub" />
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- Dual-column layout: left groups + right channels -->
+    <view v-else class="live-body">
+      <!-- Left: group sidebar -->
+      <scroll-view scroll-y class="group-sidebar" :scroll-into-view="scrollIntoGroupId">
+        <view
+          v-for="g in channelStore.groups"
+          :id="`group-${g}`"
+          :key="g"
+          class="group-item"
+          :class="{ active: activeGroup === g }"
+          @tap="selectGroup(g)"
+        >
+          <text class="group-name">
+            {{ g }}
+          </text>
+          <text class="group-count">
+            {{ channelStore.getChannelsByGroup(g).length }}
+          </text>
+        </view>
+      </scroll-view>
+
+      <!-- Right: channel list -->
+      <scroll-view scroll-y class="channel-panel" :scroll-into-view="scrollIntoChannelId">
+        <view
+          v-for="ch in activeChannels"
+          :id="`ch-${ch.id}`"
+          :key="ch.id"
+          class="channel-item"
+          :class="{ playing: playingChannelId === ch.id }"
+          @tap="playChannel(ch)"
+        >
+          <view v-if="ch.logo || ch.routes[0]?.logo" class="channel-logo-wrap">
+            <image class="channel-logo" :src="proxyResourceUrl(ch.logo || ch.routes[0]?.logo || '')" mode="aspectFill" />
+          </view>
+          <view v-else class="channel-logo-placeholder">
+            <text class="channel-logo-text">
+              {{ ch.name.slice(0, 1) }}
+            </text>
+          </view>
+          <view class="channel-info">
+            <text class="channel-name">
+              {{ ch.name }}
+            </text>
+            <template v-if="ch.tvgId && epgCurrent.get(ch.tvgId)">
+              <text class="channel-now">
+                {{ epgCurrent.get(ch.tvgId)?.title }}
+              </text>
+              <view class="channel-progress">
+                <!-- 用 key 在节目切换时强制重建（避免旧 width transition 到 0%） -->
+                <view
+                  :key="`${ch.tvgId }-${ epgCurrent.get(ch.tvgId)?.start}`"
+                  class="channel-progress-bar"
+                  :style="{ width: `${epgStore.progress(epgCurrent.get(ch.tvgId)) * 100 }%` }"
+                />
+              </view>
+            </template>
+          </view>
+          <text v-if="ch.routes.length > 1" class="channel-routes">
+            {{ ch.routes.length }}线
+          </text>
+          <view v-if="playingChannelId === ch.id" class="playing-indicator">
+            <view class="playing-dot" />
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- Source Manager Popup -->
+    <wd-popup v-model="showSourcePopup" position="bottom" :safe-area-inset-bottom="true" :z-index="500" custom-style="border-radius: 24rpx 24rpx 0 0; max-height: 80vh;">
+      <view class="source-popup">
+        <view class="source-popup-header">
+          <text class="source-popup-title">
+            直播源管理
+          </text>
+          <view class="source-popup-close" @tap="showSourcePopup = false">
+            <wd-icon name="close" size="20px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+
+        <!-- Source toolbar -->
+        <view class="source-toolbar">
+          <view class="source-toolbar-btn" :class="{ disabled: checkingAll }" @tap="runAllChecks">
+            <wd-icon name="refresh" size="16px" color="var(--zy-accent)" />
+            <text class="source-toolbar-text">
+              {{ checkingAll ? '检测中...' : '全部检测' }}
+            </text>
+          </view>
+        </view>
+
+        <!-- Existing sources -->
+        <view v-for="src in iptvStore.sources" :key="src.id" class="source-row">
+          <view class="source-indicator" :class="{ on: src.id === iptvStore.currentSourceId }" />
+          <view
+            class="health-dot"
+            :class="dotClassFor(src.id, liveHealthStore.results)"
+            @tap.stop="onDotTap(src)"
+          />
+          <view class="source-info" @tap="switchSource(src.id)">
+            <text class="source-name">
+              {{ src.name }}
+            </text>
+            <text class="source-url">
+              {{ src.url }}
+            </text>
+            <text class="source-meta">
+              {{ formatSyncTime(src.lastSyncAt) }} · {{ channelCountOf(src.id) }} 频道
+              <template v-if="src.id === iptvStore.currentSourceId">
+                · 当前
+              </template>
+            </text>
+            <text v-if="isSyncStale(src)" class="source-stale">
+              源可能过期，点击刷新
+            </text>
+          </view>
+          <view class="source-actions">
+            <view class="source-action-btn" @tap="syncSource(src.id)">
+              <wd-icon name="refresh" size="18px" color="var(--zy-text-secondary)" />
+            </view>
+            <view class="source-action-btn" @tap="deleteSource(src.id)">
+              <wd-icon name="delete" size="18px" color="#ef4444" />
+            </view>
+          </view>
+        </view>
+
+        <!-- Add new source -->
+        <view class="add-source-form">
+          <wd-input
+            v-model="newName"
+            label="名称"
+            label-width="80rpx"
+            placeholder="如：我的直播源"
+            clearable
+            :cursor-spacing="20"
+          />
+          <wd-input
+            v-model="newUrl"
+            label="地址"
+            label-width="80rpx"
+            placeholder="TXT 直播源 URL"
+            clearable
+            :cursor-spacing="20"
+          />
+          <view class="form-submit" :class="{ disabled: !canAddSource }" @tap="addSource">
+            <text class="form-submit-text">
+              添加
+            </text>
+          </view>
+        </view>
+      </view>
+    </wd-popup>
+
+    <!-- 直播源健康检测详情 -->
+    <wd-action-sheet
+      v-model="liveHealthVisible"
+      :title="liveHealthContent ? `${liveHealthContent.sourceName} 健康状态` : '健康状态'"
+    >
+      <view v-if="liveHealthContent" class="health-detail">
+        <view v-if="liveHealthContent.status === 'healthy'" class="health-row health-ok">
+          <text class="health-status">
+            健康
+          </text>
+          <text class="health-metric">
+            延迟 {{ liveHealthContent.latencyMs }}ms · {{ liveHealthContent.channelCount ?? '--' }} 频道
+          </text>
+        </view>
+        <view v-else-if="liveHealthContent.status === 'degraded'" class="health-row health-warn">
+          <text class="health-status">
+            部分能力异常
+          </text>
+          <view v-if="liveHealthContent.capabilities" class="health-caps">
+            <text class="cap-item" :class="liveHealthContent.capabilities.list === 'fail' ? 'cap-fail' : 'cap-ok'">
+              列表 {{ liveHealthContent.capabilities.list === 'fail' ? '✗' : '✓' }}
+            </text>
+            <text class="cap-item" :class="liveHealthContent.capabilities.stream === 'fail' ? 'cap-fail' : 'cap-ok'">
+              播放 {{ liveHealthContent.capabilities.stream === 'fail' ? '✗' : '✓' }}
+            </text>
+          </view>
+          <text v-if="liveHealthContent.error" class="health-error">
+            {{ liveHealthContent.error }}
+          </text>
+        </view>
+        <view v-else-if="liveHealthContent.status === 'unhealthy'" class="health-row health-bad">
+          <text class="health-status">
+            检测失败
+          </text>
+          <text class="health-error">
+            {{ liveHealthContent.error }}
+          </text>
+        </view>
+        <view class="health-time">
+          检测于 {{ formatRelativeTime(liveHealthContent.checkedAt) }}
+        </view>
+        <view class="health-actions">
+          <wd-button size="small" plain :loading="liveHealthStore.isSourceChecking(liveHealthDotSourceId)" @tap="onRefreshFromPopover">
+            重新检测
+          </wd-button>
+        </view>
+      </view>
+      <view v-else class="health-empty">
+        <text>尚未检测</text>
+      </view>
+    </wd-action-sheet>
+  </view>
+</template>
 
 <style lang="scss" scoped>
 .live-page {

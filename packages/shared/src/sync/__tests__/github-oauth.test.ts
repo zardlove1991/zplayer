@@ -148,4 +148,63 @@ describe('pollDeviceToken', () => {
       expect((err as Error).name).toBe('GitHubOAuthError')
     }
   })
+
+  it('瞬时网络异常不终止轮询：3 次抖动后恢复 → 拿到 token', async () => {
+    const responses: (HttpResponse<any> | Error)[] = [
+      new Error('network timeout'),
+      new Error('DNS fail'),
+      new Error('socket hang up'),
+      { data: { access_token: FAKE_TOKEN }, statusCode: 200 },
+    ]
+    let i = 0
+    fake.requestImpl = async () => {
+      const r = responses[i++]
+      if (r instanceof Error) throw r
+      return r
+    }
+    await expect(pollDeviceToken('c', 'DC', OPTS)).resolves.toBe(FAKE_TOKEN)
+    expect(fake.calls).toHaveLength(4)
+  })
+
+  it('连续 5 次网络异常 → 判定服务不可达抛 http', async () => {
+    fake.requestImpl = async () => { throw new Error('offline') }
+    await expect(pollDeviceToken('c', 'DC', OPTS)).rejects.toMatchObject({ reason: 'http' })
+    expect(fake.calls).toHaveLength(5)
+  })
+
+  it('5xx 空体按瞬时处理，随后成功 → 不抛', async () => {
+    const responses: HttpResponse<any>[] = [
+      { data: {}, statusCode: 502 },
+      { data: {}, statusCode: 500 },
+      { data: { access_token: FAKE_TOKEN }, statusCode: 200 },
+    ]
+    let i = 0
+    fake.requestImpl = async () => responses[i++]
+    await expect(pollDeviceToken('c', 'DC', OPTS)).resolves.toBe(FAKE_TOKEN)
+  })
+
+  it('连续 5 次未知错误体 → 抛 http(不再无限烧 deadline)', async () => {
+    fake.requestImpl = async () => ({ data: { error: 'bad_gateway' }, statusCode: 502 })
+    await expect(pollDeviceToken('c', 'DC', OPTS)).rejects.toMatchObject({ reason: 'http' })
+    expect(fake.calls).toHaveLength(5)
+  })
+
+  it('网络异常恢复后 pending 计数复位：4 异常 + 1 pending + 1 异常 + 成功 → 不抛', async () => {
+    const responses: (HttpResponse<any> | Error)[] = [
+      new Error('e1'),
+      new Error('e2'),
+      new Error('e3'),
+      new Error('e4'),
+      { data: { error: 'authorization_pending' }, statusCode: 200 },
+      new Error('e5'),
+      { data: { access_token: FAKE_TOKEN }, statusCode: 200 },
+    ]
+    let i = 0
+    fake.requestImpl = async () => {
+      const r = responses[i++]
+      if (r instanceof Error) throw r
+      return r
+    }
+    await expect(pollDeviceToken('c', 'DC', OPTS)).resolves.toBe(FAKE_TOKEN)
+  })
 })

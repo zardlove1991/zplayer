@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LrtsBook, LrtsCategory } from '@zplayer/shared/audio'
 /**
  * 节目库主页 —— 对齐桌面端 AudioHome.vue（apps/desktop/src/views/audio/AudioHome.vue）：
  * - 3 个 tab：精品（/boutique/list）/ 分类（getCategory + getResourceList 分页）/ 榜单（rankList 周/月/总）
@@ -8,7 +9,6 @@
  * H5 端 /__proxy/ 中间件对 lrts.me 补 X-Requested-With/Referer/移动 UA 三件套）。
  */
 import { useAudio, useAudioSubscriptionStore } from '@zplayer/shared/audio'
-import type { LrtsBook, LrtsCategory } from '@zplayer/shared/audio'
 
 definePage({
   layout: 'default',
@@ -252,7 +252,9 @@ onMounted(() => { loadTab('boutique') })
           :class="{ active: activeTab === t.key }"
           @tap="onTabTap(t.key, idx)"
         >
-          <text class="tab-text">{{ t.label }}</text>
+          <text class="tab-text">
+            {{ t.label }}
+          </text>
           <view class="tab-indicator" />
         </view>
       </view>
@@ -276,8 +278,12 @@ onMounted(() => { loadTab('boutique') })
                 <view class="zy-skel skel-book-meta" />
               </view>
             </view>
-            <view v-else-if="featuredError" class="state-text state-retry" @tap="loadFeatured">加载失败，点击重试</view>
-            <view v-else-if="!featuredBooks.length" class="state-text">暂无推荐</view>
+            <view v-else-if="featuredError" class="state-text state-retry" @tap="loadFeatured">
+              加载失败，点击重试
+            </view>
+            <view v-else-if="!featuredBooks.length" class="state-text">
+              暂无推荐
+            </view>
             <template v-else>
               <view class="book-grid">
                 <view v-for="book in featuredBooks" :key="book.id" class="book-card" @tap="openBook(book)">
@@ -285,10 +291,16 @@ onMounted(() => { loadTab('boutique') })
                     <view class="book-cover" :style="book.cover ? { backgroundImage: `url(${book.cover})` } : {}">
                       <wd-icon v-if="!book.cover" name="sound" size="32px" color="var(--zy-text-dim)" />
                     </view>
-                    <view v-if="isSubscribedBook(book.id)" class="sub-badge">已订阅</view>
+                    <view v-if="isSubscribedBook(book.id)" class="sub-badge">
+                      已订阅
+                    </view>
                   </view>
-                  <text class="book-title">{{ book.name }}</text>
-                  <text class="book-meta">{{ book.author }}{{ book.recReason ? ` · ${book.recReason}` : '' }}</text>
+                  <text class="book-title">
+                    {{ book.name }}
+                  </text>
+                  <text class="book-meta">
+                    {{ book.author }}{{ book.recReason ? ` · ${book.recReason}` : '' }}
+                  </text>
                 </view>
               </view>
             </template>
@@ -312,7 +324,9 @@ onMounted(() => { loadTab('boutique') })
                 </view>
               </view>
             </view>
-            <view v-else-if="categoriesError" class="state-text state-retry" @tap="loadCategories">加载失败，点击重试</view>
+            <view v-else-if="categoriesError" class="state-text state-retry" @tap="loadCategories">
+              加载失败，点击重试
+            </view>
             <template v-else-if="categories.length">
               <!-- 一级分类：横滚 chips -->
               <scroll-view scroll-x class="chip-scroll" :show-scrollbar="false">
@@ -324,7 +338,9 @@ onMounted(() => { loadTab('boutique') })
                     :class="{ active: activeCategoryKey === c.key }"
                     @tap="onCategoryTabTap(c.key)"
                   >
-                    <text class="chip-text">{{ c.label }}</text>
+                    <text class="chip-text">
+                      {{ c.label }}
+                    </text>
                   </view>
                 </view>
               </scroll-view>
@@ -338,7 +354,9 @@ onMounted(() => { loadTab('boutique') })
                     :class="{ active: activeSubKey === s.key }"
                     @tap="onSubTabTap(s.key)"
                   >
-                    <text class="chip-text">{{ s.label }}</text>
+                    <text class="chip-text">
+                      {{ s.label }}
+                    </text>
                   </view>
                 </view>
               </scroll-view>
@@ -350,7 +368,9 @@ onMounted(() => { loadTab('boutique') })
                   <view class="zy-skel skel-book-meta" />
                 </view>
               </view>
-              <view v-else-if="categoryError" class="state-text state-retry" @tap="loadFirstCategoryBooks">加载失败，点击重试</view>
+              <view v-else-if="categoryError" class="state-text state-retry" @tap="loadFirstCategoryBooks">
+                加载失败，点击重试
+              </view>
               <template v-else-if="categoryBooks.length">
                 <view class="book-grid">
                   <view v-for="book in categoryBooks" :key="book.id" class="book-card" @tap="openBook(book)">
@@ -358,18 +378,32 @@ onMounted(() => { loadTab('boutique') })
                       <view class="book-cover" :style="book.cover ? { backgroundImage: `url(${book.cover})` } : {}">
                         <wd-icon v-if="!book.cover" name="sound" size="32px" color="var(--zy-text-dim)" />
                       </view>
-                      <view v-if="isSubscribedBook(book.id)" class="sub-badge">已订阅</view>
+                      <view v-if="isSubscribedBook(book.id)" class="sub-badge">
+                        已订阅
+                      </view>
                     </view>
-                    <text class="book-title">{{ book.name }}</text>
-                    <text class="book-meta">{{ book.author }}</text>
+                    <text class="book-title">
+                      {{ book.name }}
+                    </text>
+                    <text class="book-meta">
+                      {{ book.author }}
+                    </text>
                   </view>
                 </view>
-                <view v-if="categoryLoadingMore" class="state-text state-inline">加载中…</view>
-                <view v-else-if="!categoryHasMore" class="state-end">- 已加载全部 {{ categoryBooks.length }} 本 -</view>
+                <view v-if="categoryLoadingMore" class="state-text state-inline">
+                  加载中…
+                </view>
+                <view v-else-if="!categoryHasMore" class="state-end">
+                  - 已加载全部 {{ categoryBooks.length }} 本 -
+                </view>
               </template>
-              <view v-else class="state-text">该分类暂无书籍</view>
+              <view v-else class="state-text">
+                该分类暂无书籍
+              </view>
             </template>
-            <view v-else class="state-text">暂无分类</view>
+            <view v-else class="state-text">
+              暂无分类
+            </view>
           </view>
         </scroll-view>
       </swiper-item>
@@ -388,7 +422,9 @@ onMounted(() => { loadTab('boutique') })
                     :class="{ active: rankRangeType === t.value }"
                     @tap="onRangeTap(t.value)"
                   >
-                    <text class="chip-text">{{ t.label }}</text>
+                    <text class="chip-text">
+                      {{ t.label }}
+                    </text>
                   </view>
                 </view>
               </scroll-view>
@@ -403,8 +439,12 @@ onMounted(() => { loadTab('boutique') })
                 </view>
               </view>
             </view>
-            <view v-else-if="rankError" class="state-text state-retry" @tap="loadRank">加载失败，点击重试</view>
-            <view v-else-if="!rankBooks.length" class="state-text">暂无榜单数据</view>
+            <view v-else-if="rankError" class="state-text state-retry" @tap="loadRank">
+              加载失败，点击重试
+            </view>
+            <view v-else-if="!rankBooks.length" class="state-text">
+              暂无榜单数据
+            </view>
             <template v-else>
               <view class="rank-list">
                 <view
@@ -413,15 +453,23 @@ onMounted(() => { loadTab('boutique') })
                   class="rank-row"
                   @tap="openBook(book)"
                 >
-                  <text class="rank-num" :class="{ 'rank-num--top': idx < 3 }">{{ idx + 1 }}</text>
+                  <text class="rank-num" :class="{ 'rank-num--top': idx < 3 }">
+                    {{ idx + 1 }}
+                  </text>
                   <view class="rank-cover" :style="book.cover ? { backgroundImage: `url(${book.cover})` } : {}">
                     <wd-icon v-if="!book.cover" name="sound" size="22px" color="var(--zy-text-dim)" />
                   </view>
                   <view class="rank-meta">
-                    <text class="rank-title">{{ book.name }}</text>
-                    <text class="rank-sub">{{ book.author }}{{ book.plays ? ` · ${book.plays} 播放` : '' }}</text>
+                    <text class="rank-title">
+                      {{ book.name }}
+                    </text>
+                    <text class="rank-sub">
+                      {{ book.author }}{{ book.plays ? ` · ${book.plays} 播放` : '' }}
+                    </text>
                   </view>
-                  <view v-if="isSubscribedBook(book.id)" class="sub-badge sub-badge--inline">已订阅</view>
+                  <view v-if="isSubscribedBook(book.id)" class="sub-badge sub-badge--inline">
+                    已订阅
+                  </view>
                 </view>
               </view>
             </template>

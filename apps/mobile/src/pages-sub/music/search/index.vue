@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import SongItem from '@/components/music/SongItem.vue'
+import type { MusicMvItem, MusicSong } from '@zplayer/shared/music'
+import { resolveMusicSource, searchMvs, useMusicSearchHistoryStore } from '@zplayer/shared/music'
 import MvCard from '@/components/music/MvCard.vue'
-import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
-import { useMusicSearchHistoryStore, searchMvs, resolveMusicSource } from '@zplayer/shared/music'
-import type { MusicSong, MusicMvItem } from '@zplayer/shared/music'
+import SongItem from '@/components/music/SongItem.vue'
+import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 import { scheduleDataSync } from '@/utils/webdav'
 
 definePage({
@@ -110,9 +110,9 @@ async function loadMoreResults() {
   currentPage++
   try {
     const res = await loadMore(word, currentPage)
-    const seen = new Set(results.value.map(s => s.source + ':' + s.id))
+    const seen = new Set(results.value.map(s => `${s.source  }:${  s.id}`))
     for (const s of res.songs) {
-      const key = s.source + ':' + s.id
+      const key = `${s.source  }:${  s.id}`
       if (!seen.has(key)) { seen.add(key); results.value.push(s) }
     }
     hasMore.value = !res.isEnd
@@ -181,7 +181,7 @@ function onLongPressHistory(kw: string) {
           placeholder="搜索歌曲、歌手"
           placeholder-class="search-placeholder"
           @confirm="onConfirm"
-        />
+        >
         <view v-if="keyword" class="clear-btn" @tap="onClearKeyword">
           <wd-icon name="close-fill" size="14px" color="var(--zy-text-dim)" />
         </view>
@@ -193,10 +193,14 @@ function onLongPressHistory(kw: string) {
       <!-- 结果类型切换（单曲 / MV） -->
       <view v-if="!loading && (results.length || mvResults.length)" class="view-toggle">
         <view class="view-chip" :class="{ active: resultView === 'songs' }" @tap="switchResultView('songs')">
-          <text class="view-chip-text">单曲</text>
+          <text class="view-chip-text">
+            单曲
+          </text>
         </view>
         <view class="view-chip" :class="{ active: resultView === 'mvs' }" @tap="switchResultView('mvs')">
-          <text class="view-chip-text">MV</text>
+          <text class="view-chip-text">
+            MV
+          </text>
         </view>
       </view>
 
@@ -212,8 +216,12 @@ function onLongPressHistory(kw: string) {
           <MvGridSkeleton />
         </view>
       </template>
-      <view v-else-if="resultView === 'songs' && !results.length" class="state-text">没有匹配结果</view>
-      <view v-else-if="resultView === 'mvs' && !mvResults.length" class="state-text">没有找到相关 MV</view>
+      <view v-else-if="resultView === 'songs' && !results.length" class="state-text">
+        没有匹配结果
+      </view>
+      <view v-else-if="resultView === 'mvs' && !mvResults.length" class="state-text">
+        没有找到相关 MV
+      </view>
 
       <!-- 单曲结果 -->
       <template v-else-if="resultView === 'songs'">
@@ -226,10 +234,14 @@ function onLongPressHistory(kw: string) {
           />
         </view>
         <view v-if="loading" class="load-more">
-          <text class="load-more-text">加载中…</text>
+          <text class="load-more-text">
+            加载中…
+          </text>
         </view>
         <view v-else-if="hasMore" class="load-more" @tap="loadMoreResults">
-          <text class="load-more-text">加载更多</text>
+          <text class="load-more-text">
+            加载更多
+          </text>
         </view>
       </template>
 
@@ -239,10 +251,14 @@ function onLongPressHistory(kw: string) {
           <MvCard v-for="mv in mvResults" :key="mv.id" :mv="mv" @play="onMvPlay" />
         </view>
         <view v-if="mvLoading" class="load-more">
-          <text class="load-more-text">加载中…</text>
+          <text class="load-more-text">
+            加载中…
+          </text>
         </view>
         <view v-else-if="mvHasMore" class="load-more" @tap="loadMoreMvs">
-          <text class="load-more-text">加载更多</text>
+          <text class="load-more-text">
+            加载更多
+          </text>
         </view>
       </template>
     </scroll-view>
@@ -251,10 +267,14 @@ function onLongPressHistory(kw: string) {
     <scroll-view v-else scroll-y class="default-scroll">
       <view v-if="historyStore.history.length" class="section">
         <view class="section-head">
-          <text class="section-title">搜索历史</text>
+          <text class="section-title">
+            搜索历史
+          </text>
           <view class="clear-link" @tap="onClearHistory">
             <wd-icon name="close-fill" size="14px" color="var(--zy-text-dim)" />
-            <text class="clear-link-text">清空</text>
+            <text class="clear-link-text">
+              清空
+            </text>
           </view>
         </view>
         <view class="chip-grid">
@@ -265,13 +285,17 @@ function onLongPressHistory(kw: string) {
             @tap="doSearch(kw)"
             @longpress="onLongPressHistory(kw)"
           >
-            <text class="chip-text">{{ kw }}</text>
+            <text class="chip-text">
+              {{ kw }}
+            </text>
           </view>
         </view>
       </view>
 
       <view class="section">
-        <text class="section-title">热门搜索</text>
+        <text class="section-title">
+          热门搜索
+        </text>
         <view class="chip-grid">
           <view
             v-for="kw in HOT_KEYWORDS"
@@ -279,7 +303,9 @@ function onLongPressHistory(kw: string) {
             class="chip"
             @tap="doSearch(kw)"
           >
-            <text class="chip-text">{{ kw }}</text>
+            <text class="chip-text">
+              {{ kw }}
+            </text>
           </view>
         </view>
       </view>

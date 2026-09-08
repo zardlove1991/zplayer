@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { ShowAgg } from '@/composables/useVideoCache'
+import { proxyResourceUrl } from '@/api/http'
 import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { formatStorageBytes } from '@/utils/cache'
-import { proxyResourceUrl } from '@/api/http'
-import { showCoverPath } from '@/utils/cache-video/paths'
-import { toFileUrl } from '@/utils/cache-video/fs'
 import { checkShowCoverExists } from '@/utils/cache-video/cover'
+import { toFileUrl } from '@/utils/cache-video/fs'
+import { showCoverPath } from '@/utils/cache-video/paths'
 
 // #ifdef APP-PLUS
 declare const plus: any
@@ -198,7 +198,9 @@ async function onResumeShow() {
       <view class="thumb-shade" />
       <!-- 右下:集数 badge -->
       <view class="ep-badge">
-        <text class="ep-badge-text">{{ show.totalEpisodes }} 集</text>
+        <text class="ep-badge-text">
+          {{ show.totalEpisodes }} 集
+        </text>
       </view>
       <!-- 左上:下载中/排队中脉动圆点(busky tone 与 statusMeta 一致) -->
       <view v-if="show.downloadingEpisodes > 0 || show.queuedEpisodes > 0" class="status-pulse" />
@@ -206,12 +208,18 @@ async function onResumeShow() {
 
     <!-- 信息 -->
     <view class="info">
-      <text class="title">{{ show.videoName }}</text>
+      <text class="title">
+        {{ show.videoName }}
+      </text>
 
       <view class="meta">
-        <text class="meta-text">{{ formatStorageBytes(show.totalBytes) }}</text>
+        <text class="meta-text">
+          {{ formatStorageBytes(show.totalBytes) }}
+        </text>
         <view class="meta-dot" />
-        <text class="meta-text">{{ show.completedEpisodes }}/{{ show.totalEpisodes }} 集</text>
+        <text class="meta-text">
+          {{ show.completedEpisodes }}/{{ show.totalEpisodes }} 集
+        </text>
       </view>
 
       <!-- 进度条 -->

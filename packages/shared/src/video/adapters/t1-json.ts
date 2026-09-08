@@ -87,12 +87,9 @@ export class T1JsonAdapter implements ICmsAdapter {
     if (this.playUrl.startsWith('json:')) {
       const purl = this.playUrl.replace('json:', '') + playUrl
       const { data: resp } = await http({ url: purl })
-      try {
-        const url = resp?.url || ''
-        return [{ url }]
-      } catch {
-        return [{ url: playUrl }]
-      }
+      // resp 无 url 字段(源改版/非 JSON 响应)时兜底用原 playUrl,而不是静默返回空地址
+      // (2026-09 审计 2.3.3:原 try/catch 包的是纯可选链访问,不可能 throw,是死代码)
+      return [{ url: resp?.url || playUrl }]
     }
 
     // Try to resolve share/parse URLs by fetching the page and extracting stream URL

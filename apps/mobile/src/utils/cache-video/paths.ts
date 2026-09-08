@@ -47,8 +47,9 @@ export function cacheRoot(): string {
 export function sanitizeFilename(name: string): string {
   const trimmed = (name || '').trim()
   if (!trimmed) return '未命名'
-  // Android/iOS/Windows 通用禁用字符 + 控制字符
-  return trimmed.replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_').slice(0, 80)
+  // Android/iOS/Windows 通用禁用字符 + 控制字符(剥离控制字符是有意为之)
+  // eslint-disable-next-line no-control-regex
+  return trimmed.replace(/[/\\:*?"<>|\x00-\x1F]/g, '_').slice(0, 80)
 }
 
 /** 6 位 hash 后缀，防同名剧冲突（剧"天龙八部"在多站都存在）。 */
@@ -62,7 +63,7 @@ export function showDir(videoName: string, videoId: string): string {
   return `${cacheRoot()}/${sanitizeFilename(videoName)} (${shortTag(videoId)})`
 }
 
-export type DeriveInput = {
+export interface DeriveInput {
   episodeId?: string
   playFlag?: string
   epIndex: number

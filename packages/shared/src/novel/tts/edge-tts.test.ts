@@ -152,7 +152,7 @@ describe('语音列表', () => {
 })
 
 describe('EdgeTtsEngine 桥接取消', () => {
-  it('stop() 用 electronAPI.send 通知主进程取消（invoke 无法触达 ipcMain.on）', async () => {
+  it('stop() 用 electronAPI.abortTts 通知主进程取消（2026-09:通用 send 透传已删,走专用桥）', async () => {
     const sent: Array<{ channel: string, data: unknown }> = []
     let invokeCalled = false
     const api = {
@@ -160,7 +160,7 @@ describe('EdgeTtsEngine 桥接取消', () => {
         invokeCalled = true
         return new Promise(() => { /* 挂起，模拟主进程尚未返回 */ })
       },
-      send: (channel: string, data: unknown) => { sent.push({ channel, data }) },
+      abortTts: (requestId: string) => { sent.push({ channel: 'zplayer:tts:abort', data: requestId }) },
     }
     const prevWindow = (globalThis as any).window
     ;(globalThis as any).window = { electronAPI: api }

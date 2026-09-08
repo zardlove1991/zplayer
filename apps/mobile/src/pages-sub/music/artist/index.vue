@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import SongItem from '@/components/music/SongItem.vue'
-import MvCard from '@/components/music/MvCard.vue'
-import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
-import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
+import type { MusicMvItem, MusicSong } from '@zplayer/shared/music'
 import {
-  getArtistMvs, getArtistSongs, getArtistHotSongs, getMusicAdapter, resolveMusicSource,
+  getArtistHotSongs, getArtistMvs, getMusicAdapter, resolveMusicSource,
 } from '@zplayer/shared/music'
-import type { MusicSong, MusicMvItem } from '@zplayer/shared/music'
+import MvCard from '@/components/music/MvCard.vue'
+import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
+import SongItem from '@/components/music/SongItem.vue'
+import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 
 definePage({
   layout: 'default',
@@ -158,19 +158,29 @@ onLoad((options) => {
       <view class="back-btn" @tap="goBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="header-title">{{ name }}</text>
+      <text class="header-title">
+        {{ name }}
+      </text>
       <view class="header-placeholder" />
     </view>
 
     <view v-if="!loading && !error" class="hero">
       <view class="hero-avatar" :style="avatar ? { backgroundImage: `url(${avatar})` } : {}">
-        <text v-if="!avatar" class="hero-avatar-fallback">{{ name.slice(0, 1) }}</text>
+        <text v-if="!avatar" class="hero-avatar-fallback">
+          {{ name.slice(0, 1) }}
+        </text>
       </view>
-      <text class="hero-name">{{ name }}</text>
-      <text class="hero-count">{{ songs.length }} 首热门</text>
+      <text class="hero-name">
+        {{ name }}
+      </text>
+      <text class="hero-count">
+        {{ songs.length }} 首热门
+      </text>
       <view v-if="songs.length" class="play-all-btn" @tap="playAll">
         <wd-icon name="play" size="16px" color="#fff" />
-        <text class="play-all-text">播放热门歌曲</text>
+        <text class="play-all-text">
+          播放热门歌曲
+        </text>
       </view>
     </view>
 
@@ -178,10 +188,14 @@ onLoad((options) => {
       <!-- 歌曲 / MV 视图切换 -->
       <view class="view-tabs">
         <view class="view-chip" :class="{ active: activeView === 'songs' }" @tap="switchView('songs')">
-          <text class="view-chip-text">歌曲</text>
+          <text class="view-chip-text">
+            歌曲
+          </text>
         </view>
         <view class="view-chip" :class="{ active: activeView === 'mvs' }" @tap="switchView('mvs')">
-          <text class="view-chip-text">MV</text>
+          <text class="view-chip-text">
+            MV
+          </text>
         </view>
       </view>
 
@@ -198,9 +212,13 @@ onLoad((options) => {
             />
           </view>
           <view v-else class="state">
-            <text class="state-text">暂无热门歌曲</text>
+            <text class="state-text">
+              暂无热门歌曲
+            </text>
           </view>
-          <view v-if="songsLoadingMore" class="inline-tip">歌曲加载中…</view>
+          <view v-if="songsLoadingMore" class="inline-tip">
+            歌曲加载中…
+          </view>
         </view>
 
         <!-- MV 视图 -->
@@ -210,11 +228,17 @@ onLoad((options) => {
             <view class="mv-grid">
               <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="onMvPlay" />
             </view>
-            <view v-if="mvsLoadingMore" class="inline-tip">加载中…</view>
-            <view v-else-if="!mvsHasMore" class="inline-tip">- 没有更多了 -</view>
+            <view v-if="mvsLoadingMore" class="inline-tip">
+              加载中…
+            </view>
+            <view v-else-if="!mvsHasMore" class="inline-tip">
+              - 没有更多了 -
+            </view>
           </template>
           <view v-else class="state">
-            <text class="state-text">该歌手暂无 MV</text>
+            <text class="state-text">
+              该歌手暂无 MV
+            </text>
           </view>
         </view>
       </scroll-view>
@@ -233,7 +257,9 @@ onLoad((options) => {
     </template>
 
     <view v-else-if="error" class="state" @tap="loadDetail">
-      <text class="state-text">加载失败，点击重试</text>
+      <text class="state-text">
+        加载失败，点击重试
+      </text>
     </view>
   </view>
 </template>

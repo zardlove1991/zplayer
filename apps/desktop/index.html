@@ -5,6 +5,17 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- CSP(2026-09 审计 P0-2):应用解析不可信第三方 CMS HTML/m3u8,必须有 CSP 兜底。
+         connect-src * zplayer-cache: :任意 API/直播源/HMR ws 是核心能力面;*
+         不匹配自定义 scheme,缓存播放(zplayer-cache:// 本地 m3u8 + 相对 segment 的
+         hls.js XHR)必须显式列出,否则「优先缓存」模式全部黑屏(2026-09 审查 P0-2);
+         img/media 放开 http(s)+zplayer-cache:(远程封面/本地缓存切片);
+         style unsafe-inline:naive-ui cssinjs 动态注入;
+         script unsafe-eval:音乐插件引擎(MusicFree 兼容)与音频书源适配器需要运行时
+         Function 执行插件/SSR payload —— 首版漏判导致聚合插件加载失败(2026-09 事故#2)。
+         仍有价值:远程 <script src> 与内联脚本依旧被拦,只放行本方功能的字符串求值。 -->
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https: zplayer-cache:; media-src 'self' blob: http: https: zplayer-cache:; font-src 'self' data:; connect-src * zplayer-cache:; worker-src 'self' blob:;" />
     <title>ZPlayer</title>
   </head>
   <body>

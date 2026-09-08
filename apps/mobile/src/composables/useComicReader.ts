@@ -1,3 +1,12 @@
+import type {ComicChapter, ComicPage} from '@zplayer/shared/comic';
+import type {Ref} from 'vue';
+import {
+  
+  
+  getComicChapterContent,
+  useComicHistoryStore,
+  useComicSettingStore
+} from '@zplayer/shared/comic'
 /**
  * 移动端漫画阅读器 composable（scroll-view 竖排图片流）。
  *
@@ -9,14 +18,7 @@
  *
  * 进度 = { progress, scrollTop }，写入 shared comic-history store（跨端同 schema）。
  */
-import { ref, computed, nextTick, onScopeDispose, isRef, type Ref } from 'vue'
-import {
-  getComicChapterContent,
-  useComicHistoryStore,
-  useComicSettingStore,
-  type ComicChapter,
-  type ComicPage,
-} from '@zplayer/shared/comic'
+import { computed, isRef, nextTick, onScopeDispose, ref  } from 'vue'
 
 export interface ComicReaderHint {
   title?: string

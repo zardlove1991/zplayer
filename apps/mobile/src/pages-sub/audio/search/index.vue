@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AudioShow, LrtsBook } from '@zplayer/shared/audio'
 /**
  * 节目库搜索页 —— 对齐桌面端 AudioSearch.vue：
  * - 搜索历史（audio-search-history store 持久化；长按删除单条）
@@ -11,7 +12,6 @@ import {
   useAudioSearchHistoryStore,
   useAudioSubscriptionStore,
 } from '@zplayer/shared/audio'
-import type { AudioShow, LrtsBook } from '@zplayer/shared/audio'
 
 definePage({
   layout: 'default',
@@ -184,13 +184,15 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
           placeholder="搜索听书、播客或你的订阅"
           placeholder-class="search-placeholder"
           @confirm="onConfirm"
-        />
+        >
         <view v-if="keyword" class="clear-btn" @tap="onClearKeyword">
           <wd-icon name="close-fill" size="14px" color="var(--zy-text-dim)" />
         </view>
       </view>
       <view class="search-go" @tap="onConfirm">
-        <text class="search-go-text">搜索</text>
+        <text class="search-go-text">
+          搜索
+        </text>
       </view>
     </view>
 
@@ -199,8 +201,12 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
       <view v-if="!hasSearched" class="hero-area">
         <template v-if="searchHistory.history.length">
           <view class="history-header">
-            <text class="history-title">搜索历史</text>
-            <text class="history-clear" @tap="onClearHistory">清空</text>
+            <text class="history-title">
+              搜索历史
+            </text>
+            <text class="history-clear" @tap="onClearHistory">
+              清空
+            </text>
           </view>
           <view class="history-tags">
             <view
@@ -210,23 +216,35 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
               @tap="runSearch(h)"
               @longpress="onLongPressHistory(h)"
             >
-              <text class="history-tag-text">{{ h }}</text>
+              <text class="history-tag-text">
+                {{ h }}
+              </text>
             </view>
           </view>
         </template>
-        <view v-else class="hero-hint">输入关键词搜索有声书（懒人听书 + Apple Podcasts + 本地订阅）</view>
+        <view v-else class="hero-hint">
+          输入关键词搜索有声书（懒人听书 + Apple Podcasts + 本地订阅）
+        </view>
       </view>
 
       <!-- 结果态 -->
       <template v-else>
-        <view v-if="searchLoading && !lrtsResults.length && !itunesResults.length && !localMatches.length" class="state-text">搜索中…</view>
-        <view v-else-if="searchError" class="state-text state-retry" @tap="runSearch()">{{ searchError }}，点击重试</view>
+        <view v-if="searchLoading && !lrtsResults.length && !itunesResults.length && !localMatches.length" class="state-text">
+          搜索中…
+        </view>
+        <view v-else-if="searchError" class="state-text state-retry" @tap="runSearch()">
+          {{ searchError }}，点击重试
+        </view>
 
         <!-- 本地订阅匹配 -->
         <view v-if="localMatches.length" class="section">
           <view class="section-title-row">
-            <text class="section-title">你的订阅里</text>
-            <text class="section-count">{{ localMatches.length }}</text>
+            <text class="section-title">
+              你的订阅里
+            </text>
+            <text class="section-count">
+              {{ localMatches.length }}
+            </text>
           </view>
           <view class="show-list">
             <view v-for="show in localMatches" :key="show.id" class="show-row" @tap="openSubscribedShow(show)">
@@ -234,8 +252,12 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
                 <wd-icon v-if="!show.cover" name="sound" size="22px" color="var(--zy-text-dim)" />
               </view>
               <view class="show-meta">
-                <text class="show-name">{{ show.title }}</text>
-                <text class="show-sub">{{ show.author || '未知主播' }}</text>
+                <text class="show-name">
+                  {{ show.title }}
+                </text>
+                <text class="show-sub">
+                  {{ show.author || '未知主播' }}
+                </text>
               </view>
               <view class="unsub-btn" @tap.stop="onUnsubscribe(show)">
                 <wd-icon name="close" size="13px" color="var(--zy-text-dim)" />
@@ -247,16 +269,24 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
         <!-- 懒人听书 -->
         <view v-if="lrtsResults.length" class="section">
           <view class="section-title-row">
-            <text class="section-title">懒人听书</text>
-            <text class="section-count">{{ lrtsResults.length }}</text>
+            <text class="section-title">
+              懒人听书
+            </text>
+            <text class="section-count">
+              {{ lrtsResults.length }}
+            </text>
           </view>
           <view class="book-grid">
             <view v-for="book in lrtsResults" :key="book.id" class="book-card" @tap="goToLrtsShow(book)">
               <view class="book-cover" :style="book.cover ? { backgroundImage: `url(${book.cover})` } : {}">
                 <wd-icon v-if="!book.cover" name="sound" size="30px" color="var(--zy-text-dim)" />
               </view>
-              <text class="book-title">{{ book.name }}</text>
-              <text class="book-meta">{{ book.author }}{{ book.announcer ? ` · ${book.announcer}` : '' }}</text>
+              <text class="book-title">
+                {{ book.name }}
+              </text>
+              <text class="book-meta">
+                {{ book.author }}{{ book.announcer ? ` · ${book.announcer}` : '' }}
+              </text>
             </view>
           </view>
         </view>
@@ -264,8 +294,12 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
         <!-- Apple Podcasts -->
         <view class="section">
           <view class="section-title-row">
-            <text class="section-title">Apple Podcasts</text>
-            <text class="section-count">{{ itunesResults.length }}</text>
+            <text class="section-title">
+              Apple Podcasts
+            </text>
+            <text class="section-count">
+              {{ itunesResults.length }}
+            </text>
           </view>
           <view v-if="itunesResults.length" class="book-grid">
             <view v-for="show in itunesResults" :key="show.id" class="book-card" @tap="openItunesShow(show)">
@@ -273,16 +307,26 @@ function goBack() { uni.navigateBack({ delta: 1 }) }
                 <view class="book-cover" :style="show.cover ? { backgroundImage: `url(${show.cover})` } : {}">
                   <wd-icon v-if="!show.cover" name="sound" size="30px" color="var(--zy-text-dim)" />
                 </view>
-                <view v-if="itunesSubscribed(show)" class="sub-badge">已订阅</view>
+                <view v-if="itunesSubscribed(show)" class="sub-badge">
+                  已订阅
+                </view>
               </view>
-              <text class="book-title">{{ show.title }}</text>
-              <text class="book-meta">{{ show.author }}</text>
+              <text class="book-title">
+                {{ show.title }}
+              </text>
+              <text class="book-meta">
+                {{ show.author }}
+              </text>
             </view>
           </view>
-          <view v-else-if="!searchLoading" class="state-text state-inline">未在 Apple Podcasts 找到结果</view>
+          <view v-else-if="!searchLoading" class="state-text state-inline">
+            未在 Apple Podcasts 找到结果
+          </view>
         </view>
 
-        <view v-if="searchEmpty && !searchError" class="state-text">未找到结果</view>
+        <view v-if="searchEmpty && !searchError" class="state-text">
+          未找到结果
+        </view>
       </template>
     </scroll-view>
   </view>

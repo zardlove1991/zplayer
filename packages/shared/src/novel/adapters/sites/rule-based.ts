@@ -16,7 +16,7 @@ import { parse } from 'node-html-parser'
 import type { HTMLElement } from 'node-html-parser'
 import type { CategoryResult, ChapterPage, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
 import type { ListPageRule, NovelSourceRule, SelectorRule } from '../rule-types'
-import { cleanText, fetchText, sanitizeDescription } from '../utils'
+import { cleanText, fetchText as platformFetchText, sanitizeDescription } from '../utils'
 import { applyFilterTxt, decodeQsbsBase64, normalizeParagraphHtml, stripScriptStyle } from '../text-utils'
 import { parallelWithLimit } from '../../utils/concurrency'
 
@@ -41,6 +41,21 @@ export class RuleBasedAdapter implements INovelAdapter {
       rank: !!rule.rank,
       category: !!rule.category,
     }
+
+  }
+
+  /**
+   * GBK 书源解码守卫(2026-09 审计 2.5.1):GBK 响应的正确解码发生在平台 http 层 ——
+   * desktop 主进程 iconv 支持;H5 的 XHR 遵守上游 Content-Type 声明;mobile APP 的
+   * uni.request 按 UTF-8 强解,且 APP 逻辑层无 TextDecoder(AGENTS 9-6),纯 JS GBK
+   * 解码表不值得打包。因此 APP 端对声明 gbk 的书源 fail loudly(明确报错),
+   * 好过目录/正文整页乱码。全站类内请求统一走本方法。
+   */
+  private text(url: string, options?: Parameters<typeof platformFetchText>[1]): Promise<string> {
+    if (this.rule.charset === 'gbk' && typeof TextDecoder === 'undefined') {
+      return Promise.reject(new Error(`书源「${this.rule.name}」要求 GBK 编码，当前环境（APP 端）不支持 GBK 解码，请使用桌面端或更换 UTF-8 书源`))
+    }
+    return platformFetchText(url, options)
   }
 
   // ─── Search ────────────────────────────────────────────────
@@ -57,7 +72,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       html = await this.fetchPost(url, query, keyword, headers)
     }
     else {
-      html = await fetchText(url, { headers })
+      html = await this.text(url, { headers })
     }
 
     if (!html) return []
@@ -96,8 +111,8 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     // 并行抓详情页 + 目录页；单页失败不阻塞整体
     const [detailHtml, tocHtml] = await Promise.all([
-      infoUrl ? fetchText(infoUrl).catch(() => '') : Promise.resolve(''),
-      tocUrl !== infoUrl ? fetchText(tocUrl).catch(() => '') : Promise.resolve(''),
+      infoUrl ? this.text(infoUrl).catch(() => '') : Promise.resolve(''),
+      tocUrl !== infoUrl ? this.text(tocUrl).catch(() => '') : Promise.resolve(''),
     ])
 
     if (!detailHtml && !tocHtml) throw new Error(`${this.name}: 获取详情页失败`)
@@ -213,7 +228,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     const { tocUrl } = this.resolveCatalogUrls(bookId)
 
     const fetchPage = async (url: string): Promise<NovelChapter[]> => {
-      const html = await fetchText(url).catch(() => '')
+      const html = await this.text(url).catch(() => '')
       if (!html) return []
       const out: NovelChapter[] = []
       this.collectChapterLinks(parse(html), rules.wrapContainer.selector, url, out)
@@ -224,7 +239,7 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     // 后续页：先抓第 1 页拿分页器推导 index_N.html 模板
     if (!rules.pagination) return []
-    const page1Html = await fetchText(tocUrl).catch(() => '')
+    const page1Html = await this.text(tocUrl).catch(() => '')
     if (!page1Html) return []
     const pag = this.detectCatalogPagination(parse(page1Html), tocUrl, rules.pagination)
     if (!pag.pageUrl) return []
@@ -240,11 +255,13 @@ export class RuleBasedAdapter implements INovelAdapter {
     const { rules } = this.rule.catalogs
     const { tocUrl } = this.resolveCatalogUrls(bookId)
 
-    const page1Html = await fetchText(tocUrl).catch(() => '')
+    const page1Html = await this.text(tocUrl).catch(() => '')
     if (!page1Html) return []
     const root = parse(page1Html)
     const collected: NovelChapter[] = []
-    this.collectChapterLinks(root, rules.wrapContainer.selector, tocUrl, collected)
+    // 共享 Set 贯穿全部分页去重(2026-09 审计 5.6)
+    const seen = new Set<string>()
+    this.collectChapterLinks(root, rules.wrapContainer.selector, tocUrl, collected, seen)
 
     if (!rules.pagination) return collected
     const pag = this.detectCatalogPagination(root, tocUrl, rules.pagination)
@@ -254,24 +271,23 @@ export class RuleBasedAdapter implements INovelAdapter {
     const rest = await parallelWithLimit(pageNums, 3, async (pageNum) => {
       const pageUrl = pag.pageUrl(pageNum)
       // 空页重试一次（源站限流/瞬断），避免整页章节静默丢失
-      let pageHtml = await fetchText(pageUrl).catch(() => '')
+      let pageHtml = await this.text(pageUrl).catch(() => '')
       if (!pageHtml) {
         await new Promise(r => setTimeout(r, 400))
-        pageHtml = await fetchText(pageUrl).catch(() => '')
+        pageHtml = await this.text(pageUrl).catch(() => '')
       }
       if (!pageHtml) return []
       const out: NovelChapter[] = []
-      this.collectChapterLinks(parse(pageHtml), rules.wrapContainer.selector, pageUrl, out)
+      this.collectChapterLinks(parse(pageHtml), rules.wrapContainer.selector, pageUrl, out, seen)
       return out
     })
 
-    const seen = new Set(collected.map(c => c.url))
     for (const list of rest) {
+      // worker 内 collectChapterLinks 已用共享 seen 判重（并把 url 记入 seen）——
+      // 这里若再用 !seen.has 过滤会恒 false，把第 2 页起的章节全部丢掉
+      // （2026-09 审查 P0-1），直接合并即可
       for (const ch of list) {
-        if (!seen.has(ch.url)) {
-          seen.add(ch.url)
-          collected.push(ch)
-        }
+        collected.push(ch)
       }
     }
     return collected
@@ -304,7 +320,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     }
 
     const url = page <= 1 ? chapterUrl : this.buildSubPageUrl(chapterUrl, page, rules.subPageUrl)
-    const html = await fetchText(url, options)
+    const html = await this.text(url, options)
     if (!html) throw new Error(`${this.name}: 获取章节失败`)
 
     // 总页数 M 取自页面「第(N/M)页」标记分母（任意页都能解析到）
@@ -340,7 +356,7 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     let html = ''
     try {
-      html = await fetchText(url)
+      html = await this.text(url)
     }
     catch (e) {
       console.warn(`[${this.name}] 排行页失败 ${url}:`, (e as Error)?.message || e)
@@ -349,7 +365,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     let entries = parseRuleListPage(html, rule.rules, topN, this.rule.origin)
     if (entries.length < 5 && rule.fallback) {
       const fallbackUrl = this.resolvePath(rule.fallback)
-      const fbHtml = await fetchText(fallbackUrl).catch(() => '')
+      const fbHtml = await this.text(fallbackUrl).catch(() => '')
       const fb = parseRuleListPage(fbHtml, rule.rules, topN, this.rule.origin)
       if (fb.length) entries = fb
     }
@@ -369,7 +385,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       ? this.resolvePath(rule.listUrl.replace('{s}', sid))
       : this.resolvePath((rule.pageUrl || rule.listUrl).replace('{s}', sid).replace('{page}', String(page)))
 
-    const html = await fetchText(url)
+    const html = await this.text(url)
     if (!html) throw new Error(`${this.name}: 获取分类页失败 ${categoryId} p${page}`)
 
     // 分页总数：分页器文案 "1/855"（杰奇 CMS Bootstrap 分页组件）
@@ -427,7 +443,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (this.rule.charset === 'gbk') {
       headers['X-Target-Charset'] = 'gbk'
     }
-    return fetchText(url, {
+    return this.text(url, {
       method: 'POST',
       data,
       headers,
@@ -585,22 +601,23 @@ export class RuleBasedAdapter implements INovelAdapter {
     rules: NonNullable<NovelSourceRule['catalogs']>['rules'],
     collected: NovelChapter[] = [],
     depth = 0,
+    seen: Set<string> = new Set(),
   ): Promise<NovelChapter[]> {
     // 防止无限递归（最多 20 页目录）
     if (depth >= 20) return collected
     const { wrapContainer, pagination, redirect } = rules
 
-    this.collectChapterLinks(root, wrapContainer.selector, currentUrl, collected)
+    this.collectChapterLinks(root, wrapContainer.selector, currentUrl, collected, seen)
 
     if (redirect) {
       const redirectEl = root.querySelector(redirect.selector)
       const redirectHref = redirectEl?.getAttribute('href')
       if (redirectHref) {
         const nextUrl = this.resolveUrlRelative(redirectHref, currentUrl)
-        const nextHtml = await fetchText(nextUrl).catch(() => '')
+        const nextHtml = await this.text(nextUrl).catch(() => '')
         if (nextHtml) {
           const nextRoot = parse(nextHtml)
-          return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
+          return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1, seen)
         }
       }
     }
@@ -620,7 +637,9 @@ export class RuleBasedAdapter implements INovelAdapter {
         if (unique.length > 0) {
           const pages = await this.fetchPages(unique, 4)
           for (const page of pages) {
-            this.collectChapterLinks(page.root, wrapContainer.selector, page.url, collected)
+            // select/option 是跨页场景,必须传共享 seen —— 缺省新建会退化为页内判重,
+            // 分页边界的重复章节会重复入目录(2026-09 审查 P1-1)
+            this.collectChapterLinks(page.root, wrapContainer.selector, page.url, collected, seen)
           }
           return collected
         }
@@ -635,10 +654,10 @@ export class RuleBasedAdapter implements INovelAdapter {
           ? `${this.rule.origin}${new URL(currentUrl).pathname}${nextPath}`
           : this.resolveUrlRelative(nextPath, currentUrl)
         if (nextUrl !== currentUrl) {
-          const nextHtml = await fetchText(nextUrl).catch(() => '')
+          const nextHtml = await this.text(nextUrl).catch(() => '')
           if (nextHtml) {
             const nextRoot = parse(nextHtml)
-            return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1)
+            return this.extractChapters(nextRoot, nextUrl, rules, collected, depth + 1, seen)
           }
         }
       }
@@ -652,6 +671,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     selector: string,
     currentUrl: string,
     collected: NovelChapter[],
+    seen: Set<string> = new Set(),
   ): void {
     const wrapEls = root.querySelectorAll(selector)
     for (const el of wrapEls) {
@@ -661,13 +681,14 @@ export class RuleBasedAdapter implements INovelAdapter {
 
       const fullUrl = this.resolveUrlRelative(href, currentUrl)
 
-      if (!collected.some(c => c.url === fullUrl)) {
-        collected.push({
-          id: href.replace(/\.html$/, '').split('/').pop() || String(collected.length),
-          title,
-          url: fullUrl,
-        })
-      }
+      // Set 判重替代 collected.some 线性扫:万级章节 O(n²) → O(n)(2026-09 审计 5.6)
+      if (seen.has(fullUrl)) continue
+      seen.add(fullUrl)
+      collected.push({
+        id: href.replace(/\.html$/, '').split('/').pop() || String(collected.length),
+        title,
+        url: fullUrl,
+      })
     }
   }
 
@@ -683,7 +704,7 @@ export class RuleBasedAdapter implements INovelAdapter {
         const idx = i++
         const url = urls[idx]
         try {
-          const html = await fetchText(url)
+          const html = await this.text(url)
           results[idx] = html ? { url, root: parse(html) } : undefined
         }
         catch {
@@ -776,7 +797,7 @@ export class RuleBasedAdapter implements INovelAdapter {
 
     let html: string
     try {
-      html = await fetchText(url, options)
+      html = await this.text(url, options)
     }
     catch {
       if (depth === 0) throw new Error(`${this.name}: 获取正文失败`)

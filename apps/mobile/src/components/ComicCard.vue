@@ -1,18 +1,3 @@
-<template>
-  <view class="comic-card" @tap="emit('tap')">
-    <view class="cover" :style="coverStyle">
-      <view v-if="!coverUrl" class="cover-fallback">
-        <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
-      </view>
-      <text v-if="lastChapter" class="badge">{{ lastChapter }}</text>
-    </view>
-    <view class="info">
-      <text class="title">{{ title }}</text>
-      <text v-if="authors?.length" class="authors">{{ authors.join(' / ') }}</text>
-    </view>
-  </view>
-</template>
-
 <script setup lang="ts">
 import { computed } from 'vue'
 import { proxyResourceUrl } from '@/api/http'
@@ -32,6 +17,27 @@ const coverStyle = computed(() =>
   props.coverUrl ? { backgroundImage: `url(${proxyResourceUrl(props.coverUrl)})` } : {},
 )
 </script>
+
+<template>
+  <view class="comic-card" @tap="emit('tap')">
+    <view class="cover" :style="coverStyle">
+      <view v-if="!coverUrl" class="cover-fallback">
+        <wd-icon name="photo" size="48px" color="var(--zy-text-dim)" />
+      </view>
+      <text v-if="lastChapter" class="badge">
+        {{ lastChapter }}
+      </text>
+    </view>
+    <view class="info">
+      <text class="title">
+        {{ title }}
+      </text>
+      <text v-if="authors?.length" class="authors">
+        {{ authors.join(' / ') }}
+      </text>
+    </view>
+  </view>
+</template>
 
 <style lang="scss" scoped>
 .comic-card {

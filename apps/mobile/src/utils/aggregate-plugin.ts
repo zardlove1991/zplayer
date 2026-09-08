@@ -3,28 +3,27 @@
 // 这里只注入移动端 WebDAV 文本下载（uni.request + H5 /__proxy/ 代理）。
 // 插件格式见私有仓库 zplayer-plugin 的 src/index.ts（platform: 'zplayer-aggregate'）。
 
-import { getWebDAVText } from '@/utils/webdav'
+import type { WebDAVConfig } from '@zplayer/shared/core'
 import {
-  createAggregatePluginAutoRefresher,
+  setAggregateLiveImporter,
   loadAggregatePlugin as sharedLoadAggregatePlugin,
   loadAggregatePluginFromWebDAV as sharedLoadAggregatePluginFromWebDAV,
-  setAggregateLiveImporter,
 } from '@zplayer/shared/aggregate-plugin'
-import type { WebDAVConfig } from '@zplayer/shared/core'
 import { useIptvStore } from '@zplayer/shared/live'
+import { getWebDAVText } from '@/utils/webdav'
 
 export {
   AGGREGATE_PLUGIN_PLATFORM,
+  applyAggregatePlugin,
+  createAggregatePluginAutoRefresher,
   DEFAULT_AGGREGATE_FILENAME,
   parseAggregatePlugin,
-  applyAggregatePlugin,
   setAggregateLiveImporter,
-  createAggregatePluginAutoRefresher,
 } from '@zplayer/shared/aggregate-plugin'
 export type {
+  AggregatePluginLoadResult,
   AggregatePluginManifest,
   AggregatePluginStats,
-  AggregatePluginLoadResult,
 } from '@zplayer/shared/aggregate-plugin'
 
 /** 直播源导入回调：聚合插件 sources.live 按 id 去重写入本端 IPTV store（与 setPlatformHttp 同模式，模块顶层注入）。 */

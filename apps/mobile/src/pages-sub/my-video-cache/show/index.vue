@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { useVideoCacheStore } from '@/stores/video-cache'
 import type { CachedEpisode } from '@/stores/video-cache'
-import CacheItem from '../components/CacheItem.vue'
-import { useVideoCache } from '@/composables/useVideoCache'
-import { useCacheQuota } from '@/composables/useCacheQuota'
 import { proxyResourceUrl } from '@/api/http'
-import { showCoverPath } from '@/utils/cache-video/paths'
-import { toFileUrl } from '@/utils/cache-video/fs'
+import { useCacheQuota } from '@/composables/useCacheQuota'
+import { useVideoCache } from '@/composables/useVideoCache'
+import { useVideoCacheStore } from '@/stores/video-cache'
 import { checkShowCoverExists } from '@/utils/cache-video/cover'
+import { toFileUrl } from '@/utils/cache-video/fs'
+import { showCoverPath } from '@/utils/cache-video/paths'
+import CacheItem from '../components/CacheItem.vue'
 
 definePage({
   layout: 'default',
@@ -189,7 +189,9 @@ function formatBytes(bytes: number): string {
       <view class="back-btn" @tap="onBack">
         <wd-icon name="arrow-left" size="22px" color="var(--zy-text)" />
       </view>
-      <text class="nav-title">{{ videoName || '剧集缓存' }}</text>
+      <text class="nav-title">
+        {{ videoName || '剧集缓存' }}
+      </text>
       <view class="nav-placeholder" />
     </view>
 
@@ -215,8 +217,12 @@ function formatBytes(bytes: number): string {
           <view class="thumb-shade" />
         </view>
         <view class="header-info">
-          <text class="header-title">{{ videoName }}</text>
-          <text class="header-meta">{{ completedCount }}/{{ totalCount }} 集 · {{ formatBytes(totalBytes) }}</text>
+          <text class="header-title">
+            {{ videoName }}
+          </text>
+          <text class="header-meta">
+            {{ completedCount }}/{{ totalCount }} 集 · {{ formatBytes(totalBytes) }}
+          </text>
           <wd-progress
             :percentage="progressPct"
             hide-text
@@ -247,8 +253,12 @@ function formatBytes(bytes: number): string {
       >
         <view class="section-header">
           <view class="section-title-row">
-            <text class="section-title">{{ group.flag }}</text>
-            <view class="section-count">{{ group.eps.length }}</view>
+            <text class="section-title">
+              {{ group.flag }}
+            </text>
+            <view class="section-count">
+              {{ group.eps.length }}
+            </view>
           </view>
         </view>
         <view class="card-list">

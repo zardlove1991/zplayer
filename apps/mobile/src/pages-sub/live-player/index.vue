@@ -1,197 +1,8 @@
-<template>
-  <view class="live-player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
-    <!-- Video Area -->
-    <view class="player-area">
-      <view class="video-wrap">
-        <!-- #ifdef H5 -->
-        <yb-video
-          v-if="playUrl"
-          ref="videoRef"
-          :src="proxyResourceUrl(playUrl)"
-          :title="channelName"
-          :type="videoType"
-          height="inherit"
-          render-type="web"
-          autoplay
-          :muted="hlsMuted"
-          header
-          controls
-          :playback-rate="playerStore.defaultPlaybackRate"
-          @loadedmetadata="handleLoaded"
-        />
-        <!-- #endif -->
-        <!-- #ifdef APP-VUE -->
-        <yb-video
-          v-if="playUrl"
-          ref="videoRef"
-          :src="playUrl"
-          :title="channelName"
-          :type="videoType"
-          height="inherit"
-          render-type="renderjs"
-          autoplay
-          :muted="hlsMuted"
-          header
-          controls
-          :playback-rate="playerStore.defaultPlaybackRate"
-          @loadedmetadata="handleLoaded"
-        />
-        <!-- #endif -->
-
-        <view v-if="loading" class="loading-mask">
-          <view class="loading-spinner" />
-          <text class="loading-text">加载中...</text>
-        </view>
-
-        <view class="back-btn" @tap="goBack">
-          <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
-        </view>
-
-        <view class="channel-btn" @tap="toggleDrawer">
-          <wd-icon name="list" size="20px" color="var(--zy-text)" />
-        </view>
-      </view>
-    </view>
-
-    <!-- EPG Tab Switch -->
-    <view class="epg-tabs">
-      <view
-        class="epg-tab"
-        :class="{ active: activeTab === 'epg' }"
-        @tap="activeTab = 'epg'"
-      >
-        <text class="epg-tab-text">节目单</text>
-      </view>
-      <view
-        class="epg-tab"
-        :class="{ active: activeTab === 'channels' }"
-        @tap="activeTab = 'channels'"
-      >
-        <text class="epg-tab-text">频道列表</text>
-      </view>
-    </view>
-
-    <!-- EPG Panel -->
-    <scroll-view
-      v-if="activeTab === 'epg'"
-      scroll-y
-      class="epg-panel"
-      :scroll-into-view="currentProgramInList ? 'epg-current' : ''"
-    >
-      <!-- EPG 拉取中 → 行骨架；失败 → 点击重试；都基于 store 状态而非空列表猜测 -->
-      <view v-if="epgPanelLoading" class="epg-skel">
-        <view v-for="i in 8" :key="i" class="epg-skel-row">
-          <view class="zy-skel epg-skel-time" />
-          <view class="zy-skel epg-skel-title" />
-        </view>
-      </view>
-      <view v-else-if="epgPanelError" class="epg-empty" @tap="bootstrapEpg">
-        <text class="epg-empty-text">节目单加载失败，点击重试</text>
-      </view>
-      <view v-else-if="programList.length === 0" class="epg-empty">
-        <text class="epg-empty-text">{{ channelTvgId ? '暂无节目数据' : '当前频道无 EPG' }}</text>
-      </view>
-      <view
-        v-for="p in programList"
-        v-else
-        :id="currentProgramInList && p.start === currentProgramInList.start ? 'epg-current' : ''"
-        :key="p.start + '-' + p.end"
-        class="epg-item epg-item-clickable"
-        :class="{
-          current: currentProgramInList && p.start === currentProgramInList.start,
-          past: p.end <= Date.now() && !(currentProgramInList && p.start === currentProgramInList.start),
-          future: p.start > Date.now(),
-        }"
-        @tap="playProgramAt(p)"
-      >
-        <view class="epg-time">
-          <text class="epg-time-text">{{ formatTime(p.start) }} - {{ formatTime(p.end) }}</text>
-        </view>
-        <view class="epg-title-wrap">
-          <text class="epg-title">{{ p.title }}</text>
-          <view
-            v-if="currentProgramInList && p.start === currentProgramInList.start"
-            class="epg-progress"
-          >
-            <view
-              class="epg-progress-bar"
-              :style="{ width: (epgStore.progress(p) * 100) + '%' }"
-            />
-          </view>
-        </view>
-        <view v-if="currentProgramInList && p.start === currentProgramInList.start" class="epg-now-badge">
-          <text class="epg-now-text">▶ 直播中</text>
-        </view>
-      </view>
-    </scroll-view>
-
-    <!-- Channel List Panel (placeholder, drawer is on right) -->
-    <view v-else class="epg-panel-placeholder">
-      <text class="epg-empty-text">频道列表见右侧抽屉</text>
-    </view>
-
-    <!-- Channel info bar -->
-    <view class="info-bar">
-      <view class="live-badge">
-        <view class="live-dot" />
-        <text class="live-text">直播</text>
-      </view>
-      <text class="info-name">{{ channelName }}</text>
-      <text v-if="routeIndex > 0" class="info-route">线路{{ routeIndex + 1 }}</text>
-    </view>
-
-    <!-- Route switcher (multi-route) -->
-    <view v-if="routes.length > 1" class="route-bar">
-      <scroll-view scroll-x class="route-scroll">
-        <view
-          v-for="(r, i) in routes"
-          :key="i"
-          class="route-chip"
-          :class="{ active: i === routeIndex }"
-          @tap="switchRoute(i)"
-        >
-          <text class="route-chip-text">线路{{ i + 1 }}</text>
-        </view>
-      </scroll-view>
-    </view>
-
-    <!-- Right drawer: channel list -->
-    <wd-popup
-      v-model="drawerVisible"
-      position="right"
-      :style="{ width: '520rpx', height: '100%' }"
-      custom-style="border-radius: 0;"
-    >
-      <view class="drawer" :style="{ paddingTop: `${statusBarHeight}px` }">
-        <view class="drawer-header">
-          <text class="drawer-title">{{ channelGroup }}</text>
-          <view class="drawer-close" @tap="drawerVisible = false">
-            <wd-icon name="close" size="20px" color="var(--zy-text-dim)" />
-          </view>
-        </view>
-
-        <scroll-view scroll-y class="drawer-body">
-          <view
-            v-for="ch in channelsInGroup"
-            :key="ch.id"
-            class="drawer-channel"
-            :class="{ active: ch.id === channelId }"
-            @tap="switchChannel(ch)"
-          >
-            <view v-if="ch.id === channelId" class="drawer-playing-dot" />
-            <text class="drawer-channel-name">{{ ch.name }}</text>
-          </view>
-        </scroll-view>
-      </view>
-    </wd-popup>
-  </view>
-</template>
-
 <script setup lang="ts">
 import type { Channel, ChannelRoute, EpgProgram } from '@zplayer/shared/live'
-import { useChannelStore } from '@zplayer/shared/live'
-import { useEpgStore } from '@zplayer/shared/live'
-import { useIptvStore } from '@zplayer/shared/live'
+import { useChannelStore, useEpgStore , useIptvStore  } from '@zplayer/shared/live'
+
+
 import { usePlayerStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
@@ -286,7 +97,9 @@ function startPlay() {
  */
 function loadStream(url: string) {
   loading.value = true
+  loadFailed.value = false
   hlsMuted.value = false
+  armLoadGuard()
 
   if (url.includes('.m3u8') || url.includes('.m3u')) {
     videoType.value = 'hls'
@@ -365,13 +178,55 @@ onUnmounted(() => {
     clearInterval(playerTick)
     playerTick = null
   }
+  clearLoadGuard()
 })
+
+// ─── 拉流失败判定(2026-09 审计 4.2;事故#4 重写) ──────────────────
+// IPTV 签名过期/断流高频,原实现只听 loadedmetadata,失败黑屏转圈无提示。
+// 失败判定用**确定性超时**:loadStream 后 15s 没等到 loadedmetadata 即判失败,
+// 显示错误 + 重试入口。
+// 刻意不监听 @hlserror:yb-player 的 hlserror 不区分致命与否,直播正常的分片
+// 重试也会触发,外部 reload 会打断 hls.js 自愈 —— 实测播放明明正常却反复
+// 「自动重连」+ remount 期间框架报 nodeId null(2026-09 事故#4)。
+// @error(video 元素真错误)仍保留,立即判失败。
+const loadFailed = ref(false)
+let loadGuardTimer: ReturnType<typeof setTimeout> | null = null
+
+function armLoadGuard() {
+  if (loadGuardTimer) clearTimeout(loadGuardTimer)
+  loadGuardTimer = setTimeout(() => {
+    loadGuardTimer = null
+    if (!loading.value || loadFailed.value) return
+    loading.value = false
+    loadFailed.value = true
+  }, 15000)
+}
+
+function clearLoadGuard() {
+  if (loadGuardTimer) {
+    clearTimeout(loadGuardTimer)
+    loadGuardTimer = null
+  }
+}
 
 function handleLoaded() {
   loading.value = false
+  loadFailed.value = false
+  clearLoadGuard()
   if (hlsMuted.value) {
     setTimeout(() => { hlsMuted.value = false }, 500)
   }
+}
+
+function handleVideoError() {
+  clearLoadGuard()
+  loading.value = false
+  loadFailed.value = true
+}
+
+function retryCurrentStream() {
+  loadFailed.value = false
+  if (playUrl.value) loadStream(playUrl.value)
 }
 
 function switchRoute(index: number) {
@@ -413,6 +268,239 @@ watch(
 )
 </script>
 
+<template>
+  <view class="live-player-page" :style="{ paddingTop: `${statusBarHeight}px` }">
+    <!-- Video Area -->
+    <view class="player-area">
+      <view class="video-wrap">
+        <!-- #ifdef H5 -->
+        <yb-video
+          v-if="playUrl"
+          ref="videoRef"
+          :src="proxyResourceUrl(playUrl)"
+          :title="channelName"
+          :type="videoType"
+          height="inherit"
+          render-type="web"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          @loadedmetadata="handleLoaded"
+          @error="handleVideoError"
+        />
+        <!-- #endif -->
+        <!-- #ifdef APP-VUE -->
+        <yb-video
+          v-if="playUrl"
+          ref="videoRef"
+          :src="playUrl"
+          :title="channelName"
+          :type="videoType"
+          height="inherit"
+          render-type="renderjs"
+          autoplay
+          :muted="hlsMuted"
+          header
+          controls
+          :playback-rate="playerStore.defaultPlaybackRate"
+          @loadedmetadata="handleLoaded"
+          @error="handleVideoError"
+        />
+        <!-- #endif -->
+
+        <view v-if="loading || loadFailed" class="loading-mask">
+          <template v-if="!loadFailed">
+            <view class="loading-spinner" />
+            <text class="loading-text">
+              加载中...
+            </text>
+          </template>
+          <template v-else>
+            <text class="loading-text">
+              拉流失败，该频道可能已失效或签名过期
+            </text>
+            <view class="retry-btn" @tap="retryCurrentStream">
+              <text class="retry-text">
+                重试
+              </text>
+            </view>
+          </template>
+        </view>
+
+        <view class="back-btn" @tap="goBack">
+          <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
+        </view>
+
+        <view class="channel-btn" @tap="toggleDrawer">
+          <wd-icon name="list" size="20px" color="var(--zy-text)" />
+        </view>
+      </view>
+    </view>
+
+    <!-- EPG Tab Switch -->
+    <view class="epg-tabs">
+      <view
+        class="epg-tab"
+        :class="{ active: activeTab === 'epg' }"
+        @tap="activeTab = 'epg'"
+      >
+        <text class="epg-tab-text">
+          节目单
+        </text>
+      </view>
+      <view
+        class="epg-tab"
+        :class="{ active: activeTab === 'channels' }"
+        @tap="activeTab = 'channels'"
+      >
+        <text class="epg-tab-text">
+          频道列表
+        </text>
+      </view>
+    </view>
+
+    <!-- EPG Panel -->
+    <scroll-view
+      v-if="activeTab === 'epg'"
+      scroll-y
+      class="epg-panel"
+      :scroll-into-view="currentProgramInList ? 'epg-current' : ''"
+    >
+      <!-- EPG 拉取中 → 行骨架；失败 → 点击重试；都基于 store 状态而非空列表猜测 -->
+      <view v-if="epgPanelLoading" class="epg-skel">
+        <view v-for="i in 8" :key="i" class="epg-skel-row">
+          <view class="zy-skel epg-skel-time" />
+          <view class="zy-skel epg-skel-title" />
+        </view>
+      </view>
+      <view v-else-if="epgPanelError" class="epg-empty" @tap="bootstrapEpg">
+        <text class="epg-empty-text">
+          节目单加载失败，点击重试
+        </text>
+      </view>
+      <view v-else-if="programList.length === 0" class="epg-empty">
+        <text class="epg-empty-text">
+          {{ channelTvgId ? '暂无节目数据' : '当前频道无 EPG' }}
+        </text>
+      </view>
+      <view
+        v-for="p in programList"
+        v-else
+        :id="currentProgramInList && p.start === currentProgramInList.start ? 'epg-current' : ''"
+        :key="`${p.start }-${ p.end}`"
+        class="epg-item epg-item-clickable"
+        :class="{
+          current: currentProgramInList && p.start === currentProgramInList.start,
+          past: p.end <= Date.now() && !(currentProgramInList && p.start === currentProgramInList.start),
+          future: p.start > Date.now(),
+        }"
+        @tap="playProgramAt(p)"
+      >
+        <view class="epg-time">
+          <text class="epg-time-text">
+            {{ formatTime(p.start) }} - {{ formatTime(p.end) }}
+          </text>
+        </view>
+        <view class="epg-title-wrap">
+          <text class="epg-title">
+            {{ p.title }}
+          </text>
+          <view
+            v-if="currentProgramInList && p.start === currentProgramInList.start"
+            class="epg-progress"
+          >
+            <view
+              class="epg-progress-bar"
+              :style="{ width: `${epgStore.progress(p) * 100 }%` }"
+            />
+          </view>
+        </view>
+        <view v-if="currentProgramInList && p.start === currentProgramInList.start" class="epg-now-badge">
+          <text class="epg-now-text">
+            ▶ 直播中
+          </text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <!-- Channel List Panel (placeholder, drawer is on right) -->
+    <view v-else class="epg-panel-placeholder">
+      <text class="epg-empty-text">
+        频道列表见右侧抽屉
+      </text>
+    </view>
+
+    <!-- Channel info bar -->
+    <view class="info-bar">
+      <view class="live-badge">
+        <view class="live-dot" />
+        <text class="live-text">
+          直播
+        </text>
+      </view>
+      <text class="info-name">
+        {{ channelName }}
+      </text>
+      <text v-if="routeIndex > 0" class="info-route">
+        线路{{ routeIndex + 1 }}
+      </text>
+    </view>
+
+    <!-- Route switcher (multi-route) -->
+    <view v-if="routes.length > 1" class="route-bar">
+      <scroll-view scroll-x class="route-scroll">
+        <view
+          v-for="(r, i) in routes"
+          :key="i"
+          class="route-chip"
+          :class="{ active: i === routeIndex }"
+          @tap="switchRoute(i)"
+        >
+          <text class="route-chip-text">
+            线路{{ i + 1 }}
+          </text>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- Right drawer: channel list -->
+    <wd-popup
+      v-model="drawerVisible"
+      position="right"
+      :style="{ width: '520rpx', height: '100%' }"
+      custom-style="border-radius: 0;"
+    >
+      <view class="drawer" :style="{ paddingTop: `${statusBarHeight}px` }">
+        <view class="drawer-header">
+          <text class="drawer-title">
+            {{ channelGroup }}
+          </text>
+          <view class="drawer-close" @tap="drawerVisible = false">
+            <wd-icon name="close" size="20px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+
+        <scroll-view scroll-y class="drawer-body">
+          <view
+            v-for="ch in channelsInGroup"
+            :key="ch.id"
+            class="drawer-channel"
+            :class="{ active: ch.id === channelId }"
+            @tap="switchChannel(ch)"
+          >
+            <view v-if="ch.id === channelId" class="drawer-playing-dot" />
+            <text class="drawer-channel-name">
+              {{ ch.name }}
+            </text>
+          </view>
+        </scroll-view>
+      </view>
+    </wd-popup>
+  </view>
+</template>
+
 <style lang="scss" scoped>
 .live-player-page {
   min-height: 100vh;
@@ -444,6 +532,18 @@ watch(
   gap: 20rpx;
   background: rgba(0, 0, 0, 0.85);
   z-index: 5;
+}
+
+.retry-btn {
+  margin-top: 8rpx;
+  padding: 12rpx 48rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.6);
+  border-radius: 999rpx;
+
+  .retry-text {
+    color: #fff;
+    font-size: 26rpx;
+  }
 }
 
 .loading-spinner {
