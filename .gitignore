@@ -1,4 +1,8 @@
 node_modules/
+
+# 本仓库只用 pnpm-lock.yaml；下面两个是误用 npm/yarn 的产物，禁止提交
+package-lock.json
+yarn.lock
 dist/
 .turbo/
 .auto-imports.d.ts

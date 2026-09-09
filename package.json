@@ -2,6 +2,7 @@
   "name": "zplayer-monorepo",
   "private": true,
   "scripts": {
+    "preinstall": "node scripts/only-pnpm.mjs",
     "build": "turbo run build",
     "dev": "turbo run dev --filter=@zplayer/mobile",
     "dev:h5": "turbo run dev --filter=@zplayer/mobile",
