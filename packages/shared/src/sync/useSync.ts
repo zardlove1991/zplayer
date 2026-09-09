@@ -44,6 +44,7 @@ import { useComicSettingStore } from '../comic/stores/comic-setting'
 
 import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import { isGitHubConfigured, type GitHubConfig } from '../core/github'
+import { tryGetStorageSync, trySetStorageSync } from '../core'
 import type { SyncTransport, SyncBackendConfig } from './transport'
 import { SYNC_FILENAME, isStorageQuotaExceededError, isRateLimitExceededError } from './transport'
 import { useSyncStore } from './store'
@@ -84,15 +85,17 @@ function isSupportedVersion(v: number | undefined): boolean {
   return v === SCHEMA_VERSION || v === LEGACY_SCHEMA_VERSION
 }
 
-// ---- Device ID（持久化在 localStorage，跨会话稳定）----
+// ---- Device ID（经 PlatformStorage 持久化，跨会话稳定）----
+// 不能直接调 localStorage：APP 逻辑层无此全局，ReferenceError 被下方 catch 吞掉后
+// 每次调用都生成新 id，WebDAV 同步的设备身份跨会话漂移（2026-09-09 修复）。
 function getDeviceId(): string {
   const KEY = 'zplayer-device-id'
   let id = ''
   try {
-    id = localStorage.getItem(KEY) || ''
+    id = tryGetStorageSync<string>(KEY) || ''
     if (!id) {
       id = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-      localStorage.setItem(KEY, id)
+      trySetStorageSync(KEY, id)
     }
   } catch {
     id = `dev-${Date.now().toString(36)}`

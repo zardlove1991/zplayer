@@ -78,7 +78,12 @@ setPlatformStorage({
   getSync: (key) => {
     try {
       const raw = localStorage.getItem(key)
-      return raw == null ? null : JSON.parse(raw)
+      if (raw == null) return null
+      try {
+        return JSON.parse(raw)
+      } catch {
+        return raw // 历史裸字符串（如旧版直接 setItem 的 device-id）原样返回，避免一次性换 id
+      }
     } catch { return null }
   },
   setSync: (key, value) => {

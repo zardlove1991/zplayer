@@ -1,5 +1,11 @@
 /** 排行榜解析结果缓存 —— 存储抽象，TTL 由调用方决定。 */
 import type { NovelSearchResult } from '../adapters/types'
+import {
+  hasPlatformStorage,
+  removeStorageSync,
+  tryGetStorageSync,
+  trySetStorageSync,
+} from '../../core'
 
 export interface ResolveCacheEntry {
   /** 所有命中的可读源候选（按打分排序）；空数组 = 搜过但无命中 */
@@ -24,24 +30,28 @@ const MAX_ENTRIES = 500
 const PERSIST_DEBOUNCE_MS = 1000
 
 /**
- * localStorage 实现(内存常驻 + 去抖批量写回,2026-09 审计 5.5):
+ * 平台存储实现(内存常驻 + 去抖批量写回,2026-09 审计 5.5):
  * 旧实现每次 get/set 都对整表 JSON.parse/stringify —— 30 条榜单 = 30 次全量解析(O(n²)),
  * 且条目永不淘汰。现在内存 map 常驻读写 O(1),变更去抖 1s 合并写回一次,超容量 FIFO 淘汰。
- * 无 localStorage（APP-JSCore / SSR）时纯内存运行，保证 import 与调用不崩。
- * mobile APP 用各端注入的 uni 缓存覆盖。
+ * 持久层走 core 注入的 PlatformStorage(desktop localStorage / mobile uni storage),
+ * 未注入(测试/SSR)时纯内存运行,保证 import 与调用不崩。
+ * 读写都传对象,序列化归端实现管(desktop JSON.stringify / uni 内建);
+ * 读取侧兼容 string 形态 —— uni 对无 envelope 的存量裸 JSON 原样返回 string。
  */
 export function localStorageResolveCache(): ResolveCache {
   const memory = new Map<string, ResolveCacheEntry>()
   let loaded = false
   let persistTimer: ReturnType<typeof setTimeout> | null = null
-  const hasLocalStorage = typeof localStorage !== 'undefined'
+  const hasStorage = hasPlatformStorage()
 
   function loadOnce(): void {
     if (loaded) return
     loaded = true
     try {
-      const raw = hasLocalStorage ? localStorage.getItem(STORAGE_KEY) : null
-      const map = raw ? JSON.parse(raw) as Record<string, ResolveCacheEntry> : {}
+      const raw = hasStorage ? tryGetStorageSync<Record<string, ResolveCacheEntry>>(STORAGE_KEY) : null
+      const map = typeof raw === 'string'
+        ? JSON.parse(raw) as Record<string, ResolveCacheEntry>
+        : (raw ?? {})
       for (const [k, v] of Object.entries(map)) {
         if (v && Array.isArray(v.result)) memory.set(k, { result: v.result, cachedAt: v.cachedAt })
       }
@@ -52,14 +62,10 @@ export function localStorageResolveCache(): ResolveCache {
   }
 
   function persist(): void {
-    try {
-      const out: Record<string, ResolveCacheEntry> = {}
-      for (const [k, v] of memory) out[k] = v
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(out))
-    }
-    catch {
-      // 存储已满或不可用，静默跳过(内存缓存仍在)
-    }
+    const out: Record<string, ResolveCacheEntry> = {}
+    for (const [k, v] of memory) out[k] = v
+    trySetStorageSync(STORAGE_KEY, out)
+    // 未注入或写失败(存满)静默跳过 —— 内存缓存仍在
   }
 
   function schedulePersist(): void {
@@ -97,7 +103,7 @@ export function localStorageResolveCache(): ResolveCache {
         persistTimer = null
       }
       try {
-        if (hasLocalStorage) localStorage.removeItem(STORAGE_KEY)
+        if (hasStorage) removeStorageSync(STORAGE_KEY)
       } catch {
         // ignore
       }

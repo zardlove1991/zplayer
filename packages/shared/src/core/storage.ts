@@ -21,6 +21,32 @@ function impl(): PlatformStorage {
   return _storage
 }
 
+/** 是否已注入。供「可用则持久化、不可用则内存兜底」的缓存类调用方做显式分支。 */
+export function hasPlatformStorage(): boolean {
+  return _storage !== null
+}
+
+/** 安全读：未注入或读失败返回 null，不抛。缓存/诊断类路径用这个，别让存储问题炸掉主流程。 */
+export function tryGetStorageSync<T = any>(key: string): T | null {
+  if (!_storage) return null
+  try {
+    return _storage.getSync<T>(key)
+  } catch {
+    return null
+  }
+}
+
+/** 安全写：未注入或写失败静默跳过，返回是否实际落盘。 */
+export function trySetStorageSync(key: string, value: any): boolean {
+  if (!_storage) return false
+  try {
+    _storage.setSync(key, value)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function getStorageSync<T = any>(key: string): T | null {
   return impl().getSync<T>(key)
 }
