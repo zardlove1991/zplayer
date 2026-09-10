@@ -1,0 +1,405 @@
+---
+/**
+ * 照片粒子游乐页：上传任意照片 → 24 万粒子原色还原（GPU 引擎）
+ *
+ * 玩法：
+ *   - 上传：点击按钮 / 拖拽到舞台 / 直接 Ctrl+V 粘贴截图；
+ *   - 原色（fullFrame + 顶点色）与品牌单色（duotone）一键切换；
+ *   - 「重播形变」让粒子按形变包络炸散再聚合回当前照片；
+ *   - 点径滑杆实时生效（setDotRadius），密度档位重建引擎（重新采样）。
+ *
+ * 与 /demo/particle-morph（Canvas 2D 兜底验证页）平行，验证通过后可随 demo 素材清理。
+ * 需要 WebGL2；不支持时页面提示而不是白屏。
+ */
+---
+
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>照片粒子游乐 · ZPlayer</title>
+    <meta name="robots" content="noindex" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="head">
+        <span class="eyebrow">PHOTO PARTICLE</span>
+        <h1>照片粒子游乐</h1>
+        <p>
+          上传任意照片，<span id="stat-count">—</span> 颗粒子原色还原 ·
+          <span id="stat-fps">—</span> fps。鼠标掠过舞台可以拨动粒子。
+        </p>
+      </header>
+
+      <div class="stage" id="stage">
+        <canvas id="photo-canvas" aria-label="照片粒子化舞台"></canvas>
+        <div class="drop-hint" id="drop-hint" aria-hidden="true">松手，照片炸成粒子</div>
+      </div>
+
+      <div class="controls">
+        <label class="btn primary">
+          上传照片
+          <input type="file" id="file" accept="image/*" hidden />
+        </label>
+        <div class="segment" role="group" aria-label="配色模式">
+          <button type="button" id="btn-color" class="chip" aria-pressed="true">原色</button>
+          <button type="button" id="btn-mono" class="chip" aria-pressed="false">单色</button>
+        </div>
+        <button type="button" id="btn-replay" class="chip">重播形变</button>
+        <label class="slider" title="核心点径（px）">
+          点径
+          <input type="range" id="dot" min="1.4" max="3.4" step="0.1" value="2.4" />
+        </label>
+        <select id="density" class="chip" aria-label="粒子密度">
+          <option value="light">轻量</option>
+          <option value="standard" selected>标准</option>
+          <option value="ultra">高清</option>
+        </select>
+      </div>
+
+      <p class="status" id="status">
+        支持拖拽到舞台 / Ctrl+V 粘贴 / 点击上传 · 照片仅在本地浏览器内处理，不会上传服务器
+      </p>
+    </main>
+
+    <script>
+      import { isMobileLayout } from '../../scripts/particle-morph';
+      import { createParticleMorphGpu, type ParticleMorphGpu } from '../../scripts/particle-morph-gpu';
+      import type { MorphShape } from '../../scripts/particle-morph';
+
+      const canvas = document.getElementById('photo-canvas') as HTMLCanvasElement | null;
+      const stage = document.getElementById('stage');
+      const dropHint = document.getElementById('drop-hint');
+      const fileInput = document.getElementById('file') as HTMLInputElement | null;
+      const btnColor = document.getElementById('btn-color') as HTMLButtonElement | null;
+      const btnMono = document.getElementById('btn-mono') as HTMLButtonElement | null;
+      const btnReplay = document.getElementById('btn-replay') as HTMLButtonElement | null;
+      const dotInput = document.getElementById('dot') as HTMLInputElement | null;
+      const densitySelect = document.getElementById('density') as HTMLSelectElement | null;
+      const statCount = document.getElementById('stat-count');
+      const statFps = document.getElementById('stat-fps');
+      const statusEl = document.getElementById('status');
+
+      function setStatus(text: string): void {
+        if (statusEl) statusEl.textContent = text;
+      }
+
+      if (canvas) {
+        const isMobile = isMobileLayout();
+        const DENSITY = {
+          light: isMobile ? 30000 : 80000,
+          standard: isMobile ? 85000 : 240000,
+          ultra: isMobile ? 140000 : 400000,
+        } as const;
+        type DensityKey = keyof typeof DENSITY;
+
+        let engine: ParticleMorphGpu | null = null;
+        let currentImage: HTMLImageElement | null = null;
+        let objectUrl: string | null = null;
+        let mode: 'color' | 'mono' = 'color';
+        let seq = 0;
+
+        /** 当前照片 → [原色, 单色] 两个形态；setShapes 同 key 换素材会废弃旧采样缓存 */
+        const buildShapes = (): MorphShape[] | null => {
+          if (!currentImage) return null;
+          const source = {
+            kind: 'image' as const,
+            image: currentImage,
+            width: currentImage.naturalWidth,
+            height: currentImage.naturalHeight,
+          };
+          // 漂移压到 0.15：色面形态怠速漂移一大就整幅发虚
+          const shared = { fullFrame: true, driftScale: 0.15 };
+          return [
+            { key: `photo-color-${seq}`, label: '照片原色', source, sample: { ...shared, colorMode: 'vertex' } },
+            { key: `photo-mono-${seq}`, label: '品牌单色', source, sample: { ...shared } },
+          ];
+        };
+
+        const applyPhoto = (): void => {
+          if (!engine || !currentImage) return;
+          const shapes = buildShapes();
+          if (!shapes) return;
+          engine.setShapes(shapes);
+          engine.goTo(mode === 'color' ? 0 : 1, true);
+        };
+
+        function buildEngine(): void {
+          if (!canvas) return;
+          engine?.destroy();
+          const density = (densitySelect?.value ?? 'standard') as DensityKey;
+          engine = createParticleMorphGpu(canvas, {
+            count: DENSITY[density],
+            autoRotate: false,
+            scaleFill: 0.5,
+            dotRadius: dotInput ? Number(dotInput.value) : 2.4,
+            coreAlpha: 1,
+            glowAlpha: 0.04,
+            glowStrength: 1,
+            drift: 1,
+            palette: [
+              [13, 84, 76],
+              [178, 245, 232],
+            ],
+          });
+          if (!engine) {
+            setStatus('此浏览器不支持 WebGL2，无法游玩。');
+            return;
+          }
+          if (statCount) statCount.textContent = String(engine.particleCount);
+          engine.setShapes(buildShapes() ?? []);
+          engine.start();
+          engine.goTo(mode === 'color' ? 0 : 1, true);
+        }
+
+        // fps 统计（独立于引擎）
+        let frames = 0;
+        let last = performance.now();
+        const tick = (time: number): void => {
+          frames += 1;
+          if (time - last >= 1000) {
+            if (statFps) statFps.textContent = String(frames);
+            frames = 0;
+            last = time;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+
+        /* ---------- 上传：文件选择 / 拖拽 / 粘贴 ---------- */
+
+        async function useFile(file: File): Promise<void> {
+          if (!file.type.startsWith('image/')) {
+            setStatus('这不是图片文件，换一张试试');
+            return;
+          }
+          setStatus('解析照片中…');
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          objectUrl = URL.createObjectURL(file);
+          const img = new Image();
+          img.src = objectUrl;
+          try {
+            await img.decode();
+          } catch {
+            setStatus('照片解码失败，换一张试试');
+            return;
+          }
+          currentImage = img;
+          seq += 1;
+          applyPhoto();
+          setStatus(`已加载 ${img.naturalWidth}×${img.naturalHeight} · ${file.name || '剪贴板图片'}`);
+        }
+
+        fileInput?.addEventListener('change', () => {
+          const file = fileInput.files?.[0];
+          if (file) void useFile(file);
+          fileInput.value = '';
+        });
+
+        for (const event of ['dragenter', 'dragover'] as const) {
+          stage?.addEventListener(event, (e) => {
+            e.preventDefault();
+            dropHint?.classList.add('on');
+          });
+        }
+        for (const event of ['dragleave', 'drop'] as const) {
+          stage?.addEventListener(event, (e) => {
+            e.preventDefault();
+            dropHint?.classList.remove('on');
+          });
+        }
+        stage?.addEventListener('drop', (e) => {
+          const file = e.dataTransfer?.files?.[0];
+          if (file) void useFile(file);
+        });
+
+        window.addEventListener('paste', (e) => {
+          const item = Array.from(e.clipboardData?.items ?? []).find((i) =>
+            i.type.startsWith('image/'),
+          );
+          const file = item?.getAsFile();
+          if (file) void useFile(file);
+        });
+
+        /* ---------- 控制 ---------- */
+
+        function setMode(next: 'color' | 'mono'): void {
+          mode = next;
+          btnColor?.setAttribute('aria-pressed', String(next === 'color'));
+          btnMono?.setAttribute('aria-pressed', String(next === 'mono'));
+          engine?.goTo(next === 'color' ? 0 : 1, true);
+        }
+        btnColor?.addEventListener('click', () => setMode('color'));
+        btnMono?.addEventListener('click', () => setMode('mono'));
+
+        btnReplay?.addEventListener('click', () => engine?.goTo(mode === 'color' ? 0 : 1, true));
+
+        dotInput?.addEventListener('input', () => {
+          engine?.setDotRadius(Number(dotInput.value));
+        });
+
+        densitySelect?.addEventListener('change', () => {
+          // 重建引擎 = 全量重采样，几百毫秒同步开销，先让按钮态落定
+          setStatus('重建粒子中…');
+          setTimeout(() => {
+            buildEngine();
+            setStatus('已按新密度重建');
+          }, 30);
+        });
+
+        /* ---------- 启动：默认加载示例照片，页面不空场 ---------- */
+
+        const image = new Image();
+        image.decoding = 'async';
+        image.src = `${import.meta.env.BASE_URL}demo/photo-portrait.jpg`;
+        image
+          .decode()
+          .then(() => {
+            currentImage = image;
+            buildEngine();
+            setStatus('已加载示例照片 · 上传你自己的照片试试（拖拽 / Ctrl+V 均可）');
+          })
+          .catch(() => {
+            setStatus('示例照片加载失败，请上传一张照片');
+            buildEngine();
+          });
+      }
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #0b1516;
+    color: #d7e7e4;
+    font-family: 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif;
+  }
+  .wrap {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 48px 20px 64px;
+  }
+  .head h1 {
+    margin: 10px 0 8px;
+    font-size: 1.6rem;
+    color: #ecfdf9;
+  }
+  .head p {
+    margin: 0 0 28px;
+    color: #8fb5ae;
+    font-size: 0.95rem;
+    line-height: 1.7;
+  }
+  .eyebrow {
+    font-size: 0.72rem;
+    letter-spacing: 0.22em;
+    color: #2dd4bf;
+  }
+  .stage {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border: 1px dashed rgba(45, 212, 191, 0.35);
+    border-radius: 20px;
+    background: #04252a;
+    overflow: hidden;
+    transition: border-color 0.2s ease;
+  }
+  .stage.dragging {
+    border-color: #2dd4bf;
+    box-shadow: inset 0 0 0 2px rgba(45, 212, 191, 0.35);
+  }
+  .stage canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .drop-hint {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(4, 37, 42, 0.72);
+    color: #99f6e4;
+    font-size: 1.2rem;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .drop-hint.on {
+    display: flex;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 18px;
+  }
+  .btn,
+  .chip {
+    padding: 8px 18px;
+    border: 1px solid rgba(45, 212, 191, 0.3);
+    border-radius: 100px;
+    background: transparent;
+    color: #8fb5ae;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .btn.primary {
+    border-color: #2dd4bf;
+    background: rgba(45, 212, 191, 0.12);
+    color: #99f6e4;
+  }
+  .btn:hover,
+  .chip:hover {
+    border-color: #2dd4bf;
+    color: #99f6e4;
+  }
+  .segment {
+    display: flex;
+    gap: 0;
+  }
+  .segment .chip {
+    border-radius: 0;
+  }
+  .segment .chip:first-child {
+    border-radius: 100px 0 0 100px;
+  }
+  .segment .chip:last-child {
+    border-radius: 0 100px 100px 0;
+  }
+  .chip[aria-pressed='true'] {
+    border-color: #2dd4bf;
+    background: rgba(45, 212, 191, 0.12);
+    color: #99f6e4;
+  }
+  .slider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #8fb5ae;
+    font-size: 0.85rem;
+  }
+  .slider input {
+    accent-color: #2dd4bf;
+    width: 130px;
+  }
+  select.chip {
+    appearance: auto;
+  }
+  .status {
+    margin-top: 16px;
+    color: #6f968f;
+    font-size: 0.82rem;
+    line-height: 1.6;
+  }
+</style>

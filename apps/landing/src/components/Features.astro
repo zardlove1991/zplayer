@@ -206,3 +206,25 @@ const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = 
     }
   }
 </style>
+
+<script>
+  // 五卡图标粒子聚合：卡片进入视口时，图标由散点收束成形（一次性，reduced-motion 跳过）
+  import { revealSvgIcon } from '../scripts/reveal-fx';
+
+  const icons = document.querySelectorAll<HTMLElement>('.features-grid .feature-icon');
+  if (icons.length && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          io.unobserve(entry.target);
+          const host = entry.target as HTMLElement;
+          const svg = host.querySelector('svg');
+          if (svg) void revealSvgIcon(host, svg, getComputedStyle(host).color);
+        }
+      },
+      { rootMargin: '0px 0px -8% 0px' },
+    );
+    icons.forEach((el) => io.observe(el));
+  }
+</script>

@@ -85,6 +85,43 @@ export interface SampleOptions {
    * 1.8 = 开始结块并出现空隙。1.0 即「每个采样格内均匀随机取一点」，与分层采样的理论最优一致。
    */
   jitter?: number;
+  /**
+   * 怠速漂移倍率（仅 GPU 引擎消费，Canvas 2D 引擎忽略），默认 1。
+   *
+   * 线稿形态的清晰度对恒定漂移极其敏感：±2px 的持续游动足以把 2px 宽的笔画糊成虚线。
+   * 人像这类线稿形态应压到 0.2 左右；实心图标保持 1 保留「活」的感觉。
+   */
+  driftScale?: number;
+  /**
+   * 照片类素材：跳过前景判定，整张图（alpha > 40 的像素）都是采样对象，默认关闭。
+   *
+   * 真实照片没有可分离的背景（主体与背景在色差/梯度上都没有边界），
+   * 色差与梯度模式都会把画面吃掉大半；要 1:1 还原照片就只能全采样，
+   * 让「点阵照片」本身成为形态。
+   */
+  fullFrame?: boolean;
+  /**
+   * 粒子颜色来源（仅 GPU 引擎消费），默认 'palette'。
+   *
+   * 'vertex' = 逐粒子携带素材本色（buildPointCloud 采到的 RGB），
+   * 用于照片等需要色彩还原的形态；'palette' = 按明度在双色带间映射。
+   */
+  colorMode?: 'palette' | 'vertex';
+  /**
+   * 明度反转（仅 GPU 引擎 palette 模式消费），默认 false。
+   *
+   * 高调素材（白底人像等）直接映射会整片落在最亮端，加色混合下过曝成白；
+   * 反转后亮部落 colorA（深）、暗部落 colorB（亮），在深底上呈 duotone 版画观感。
+   */
+  lumaInvert?: boolean;
+  /**
+   * 点径缩放（仅 GPU 引擎消费），默认 1。
+   *
+   * 满覆盖形态（照片/图标原色）需要「大点径铺满色面」：覆盖率 ≈ 粒子数 × 点面积 ÷ 形态面积，
+   * 点径小于点距时深底会从缝隙透出来压暗整幅。线稿形态则相反，要细点径保笔画锐利。
+   * 引擎基准点径（dotRadius）不变，按形态乘此系数。
+   */
+  dotScale?: number;
 }
 
 export interface MorphShape {
@@ -324,12 +361,22 @@ function buildMask(canvas: HTMLCanvasElement, options: SampleOptions): MaskResul
 
   const data = ctx.getImageData(0, 0, size, size).data;
 
-  // 梯度模式与色差模式互斥：前者找「线条」，后者找「色块」，面向的是完全不同的素材
-  const edgeThreshold = options.edgeThreshold ?? null;
-  const foreground =
-    edgeThreshold !== null
-      ? maskFromGradient(data, size, edgeThreshold)
-      : maskFromColor(data, size, options);
+  // 照片模式：整图采样，不做任何前景判定（照片的背景就是画面的一部分）
+  // fullFrame 下 alpha 仍要 > 40：contain 铺图的信箱区是透明的，不能落粒子
+  let foreground: Uint8Array;
+  if (options.fullFrame) {
+    foreground = new Uint8Array(size * size);
+    for (let i = 0; i < size * size; i += 1) {
+      if (data[i * 4 + 3] > 40) foreground[i] = 1;
+    }
+  } else {
+    // 梯度模式与色差模式互斥：前者找「线条」，后者找「色块」，面向的是完全不同的素材
+    const edgeThreshold = options.edgeThreshold ?? null;
+    foreground =
+      edgeThreshold !== null
+        ? maskFromGradient(data, size, edgeThreshold)
+        : maskFromColor(data, size, options);
+  }
 
   // 碎点清理必须早于包围盒统计：一个飘在远处的亮点就能把包围盒撑到画布边缘，主体反被缩小
   const minBlob = options.minBlob ?? 0;
@@ -534,6 +581,124 @@ export function buildPoints(source: ShapeSource, options: SampleOptions): Float3
   return pointsFromMask(mask, options);
 }
 
+/*
+ * ===================== GPU 采样（particle-morph-gpu.ts 消费） =====================
+ *
+ * Canvas 2D 引擎的清晰度天花板在「粒子预算 ≥ 边缘像素数」：粒子数被每帧 fill
+ * 成本锁死在几千，采样画布只能按预算反推缩小（见 portrait-shape.ts 的查表）。
+ * GPU 点精灵没有这个约束 —— 一次 drawArrays 画 4 万个点和画 4 千个成本几乎一样，
+ * 所以 GPU 采样策略完全不同：**全量保留前景像素，只有超出预算才均匀抽样**，
+ * 且采样画布按预算自适应选最大可用档，把素材的原生细节吃满。
+ */
+
+/** GPU 采样的候选画布边长，从大到小试，取第一个「前景像素总数 ≤ 预算」的档 */
+const GPU_SAMPLE_SIZES = [512, 448, 384, 320, 288, 256, 224, 192, 160, 128, 96];
+
+export interface PointCloud {
+  /** 归一化坐标（-1..1），count×2 */
+  positions: Float32Array;
+  /** 逐粒子明度（0..1，取自素材像素的 luma），供 GPU 端按明度映射颜色 */
+  shade: Float32Array;
+  /** 逐粒子本色 RGB（0..1，取自素材像素），colorMode='vertex' 时消费 */
+  colors: Float32Array;
+  count: number;
+}
+
+/** 统计参与采样的前景像素数（与 pointsFromMask 同样的 2px 内缩边界） */
+function countForegroundPixels(mask: MaskResult): number {
+  const size = Math.round(Math.sqrt(mask.foreground.length));
+  const startX = Math.max(2, mask.minX);
+  const endX = Math.min(size - 3, mask.maxX);
+  const startY = Math.max(2, mask.minY);
+  const endY = Math.min(size - 3, mask.maxY);
+  let total = 0;
+  for (let y = startY; y <= endY; y += 1) {
+    for (let x = startX; x <= endX; x += 1) {
+      if (mask.foreground[y * size + x]) total += 1;
+    }
+  }
+  return total;
+}
+
+/**
+ * GPU 采样入口：素材 → 全量点云（位置 + 明度）。
+ *
+ * - `options.size` 缺省时按预算自适应：从 512 起从大到小试，取第一个
+ *   「前景像素总数 ≤ 预算×1.05」的画布档；不存在更小的可用档时接受最后一档
+ *   （宁可均匀抽样也别丢掉整个形态）。每次探测就是一次 mask 构建，512² 量级
+ *   总成本在 10ms 上下，且发生在惰性初始化里。
+ * - 超预算时按 Morton 序等距抽样 + 抖动，与 pointsFromMask 的 fill() 同一套
+ *   手法；预算远大于前景数时 stride < 1 会在同像素附近落多颗抖动粒子，
+ *   观感是笔画更实，不会结块。
+ */
+export function buildPointCloud(source: ShapeSource, options: SampleOptions): PointCloud | null {
+  const budget = Math.max(1, Math.round(options.count));
+
+  let size = 0;
+  let mask: MaskResult | null = null;
+  let data: Uint8ClampedArray | null = null;
+  const candidates = options.size ? [Math.round(options.size)] : GPU_SAMPLE_SIZES;
+  for (const candidate of candidates) {
+    const canvas = renderSource(source, candidate);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    data = ctx.getImageData(0, 0, candidate, candidate).data;
+    const built = buildMask(canvas, options);
+    if (!built) continue;
+    size = candidate;
+    mask = built;
+    if (countForegroundPixels(built) <= budget * 1.05) break;
+  }
+  if (!mask || !data || !size) return null;
+
+  const foreground = mask.foreground;
+  const pool: Array<{ x: number; y: number; order: number }> = [];
+  const startX = Math.max(2, mask.minX);
+  const endX = Math.min(size - 3, mask.maxX);
+  const startY = Math.max(2, mask.minY);
+  const endY = Math.min(size - 3, mask.maxY);
+  for (let y = startY; y <= endY; y += 1) {
+    for (let x = startX; x <= endX; x += 1) {
+      if (!foreground[y * size + x]) continue;
+      pool.push({ x, y, order: morton(x, y) });
+    }
+  }
+  if (!pool.length) return null;
+  pool.sort((a, b) => a.order - b.order);
+
+  const centerX = (mask.minX + mask.maxX) / 2;
+  const centerY = (mask.minY + mask.maxY) / 2;
+  let half = (Math.max(mask.maxX - mask.minX, mask.maxY - mask.minY) / 2) * 1.06;
+  if (half < 1) half = 1;
+
+  const count = budget;
+  const stride = pool.length / count;
+  const jitter = stride * (options.jitter ?? 1.0);
+  const positions = new Float32Array(count * 2);
+  const shade = new Float32Array(count);
+  const colors = new Float32Array(count * 3);
+
+  for (let k = 0; k < count; k += 1) {
+    const item = pool[Math.min(pool.length - 1, Math.floor(k * stride))];
+    const offsetX = (hash(k * 97 + 5) - 0.5) * jitter;
+    const offsetY = (hash(k * 89 + 7) - 0.5) * jitter;
+    positions[k * 2] = (item.x - centerX + offsetX) / half;
+    positions[k * 2 + 1] = (item.y - centerY + offsetY) / half;
+
+    const index = (item.y * size + item.x) * 4;
+    colors[k * 3] = data[index] / 255;
+    colors[k * 3 + 1] = data[index + 1] / 255;
+    colors[k * 3 + 2] = data[index + 2] / 255;
+    shade[k] = clamp(
+      (0.299 * data[index] + 0.587 * data[index + 1] + 0.114 * data[index + 2]) / 255,
+      0,
+      1,
+    );
+  }
+
+  return { positions, shade, colors, count };
+}
+
 export function isMobileLayout(): boolean {
   return window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 }
@@ -607,7 +772,6 @@ export class ParticleMorph {
 
   private width = 0;
   private height = 0;
-  private pixelRatio = 1;
 
   private pointerX = -1e5;
   private pointerY = -1e5;
@@ -816,7 +980,6 @@ export class ParticleMorph {
 
     this.width = width;
     this.height = height;
-    this.pixelRatio = pixelRatio;
 
     if (this.canvas.width === backingWidth && this.canvas.height === backingHeight) return;
     this.canvas.width = backingWidth;

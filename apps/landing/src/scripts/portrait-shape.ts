@@ -83,6 +83,10 @@ const EDGE_PIXELS: ReadonlyArray<readonly [size: number, edges: number]> = [
  *
  * 放开 5% 余量：连续两条曲线之间落点不齐，差几个像素的抽样在观感上没有区别，
  * 但能避免「刚好差 32 个粒子就掉一整档」这种悬崖。
+ *
+ * 【仅 Canvas 2D 兜底引擎消费】GPU 引擎走下面的 PORTRAIT_GPU_SAMPLE：
+ * 它做全量像素采样、不按配额抽样，采样画布按预算自适应（见 buildPointCloud），
+ * 不需要这张查表 —— 同一张人像在 GPU 端直接吃到 512 档的原生细节。
  */
 export function portraitSample(count: number): Omit<SampleOptions, 'count'> {
   const budget = count * 1.05;
@@ -99,13 +103,38 @@ export function portraitSample(count: number): Omit<SampleOptions, 'count'> {
 }
 
 /**
+ * GPU 引擎（fullFrame 全采样）的应用图标采样参数：**1:1 原色还原**。
+ *
+ * 2026-09-11 起从「梯度线稿提取」切换为整图采样：
+ *   - `fullFrame`：图标整张都是采样对象（含暗青底），不再只提线条；
+ *   - `colorMode: 'vertex'`：粒子携带素材本色，图标以原色呈现在深色舞台上；
+ *   - `dotScale: 2.6`：满覆盖需要大点径——点径 2.86px > 点距 ~1.5px，
+ *     alpha 累积 ~95%+，色彩才顶得满（线稿形态则相反，点径必须细）；
+ *   - `driftScale: 0.15`：色面形态的怠速漂移必须压到很低，否则整幅发虚。
+ *
+ * 阈值 26 / edgeRatio 1 / 查表选 size 这些线稿时代的参数仅剩 Canvas 2D
+ * 兜底引擎（portraitSample）还在用——GPU 路径在 fullFrame 下全部不适用。
+ */
+export const PORTRAIT_GPU_SAMPLE: Omit<SampleOptions, 'count'> = {
+  fullFrame: true,
+  colorMode: 'vertex',
+  dotScale: 2.6,
+  driftScale: 0.15,
+};
+
+/**
  * 载入并解码图标素材。
  * 任何失败（网络、解码、尺寸为 0）都返回 null，由调用方按「没有这个形态」优雅降级——
  * 粒子区块不该因为一张可选的图片挂掉。
  *
- * `count` 必须与引擎当前粒子数一致：采样画布要按粒子预算反推，两者不同步会退回虚线。
+ * `count` 必须与引擎当前粒子数一致：Canvas 2D 路径的采样画布要按粒子预算反推，
+ * 两者不同步会退回虚线。GPU 路径传 `sample`（PORTRAIT_GPU_SAMPLE）覆盖默认值。
  */
-export async function loadPortraitShape(url: string, count: number): Promise<MorphShape | null> {
+export async function loadPortraitShape(
+  url: string,
+  count: number,
+  sample: Omit<SampleOptions, 'count'> = portraitSample(count),
+): Promise<MorphShape | null> {
   const image = new Image();
   image.decoding = 'async';
   image.src = url;
@@ -126,6 +155,6 @@ export async function loadPortraitShape(url: string, count: number): Promise<Mor
       width: image.naturalWidth,
       height: image.naturalHeight,
     },
-    sample: portraitSample(count),
+    sample,
   };
 }

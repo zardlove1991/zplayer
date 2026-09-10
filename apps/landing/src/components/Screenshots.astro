@@ -289,3 +289,30 @@ const moduleInfo: Record<string, { color: string; icon: string }> = {
     }
   }
 </style>
+
+<script>
+  // 截图粒子聚合浮现：每张截图进入视口时，以自身像素颜色的粒子收束成原图（一次性）
+  import { revealScreenshot } from '../scripts/reveal-fx';
+
+  const frames = document.querySelectorAll<HTMLElement>('.screenshots-section .screenshot-frame');
+  if (frames.length && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          io.unobserve(entry.target);
+          const frame = entry.target as HTMLElement;
+          const img = frame.querySelector('img');
+          if (!img) continue;
+          if (img.complete && img.naturalWidth) {
+            revealScreenshot(frame, img);
+          } else {
+            img.addEventListener('load', () => revealScreenshot(frame, img), { once: true });
+          }
+        }
+      },
+      { rootMargin: '0px 0px -10% 0px' },
+    );
+    frames.forEach((el) => io.observe(el));
+  }
+</script>

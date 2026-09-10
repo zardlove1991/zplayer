@@ -47,11 +47,17 @@ const { content } = Astro.props;
 
 <script>
   import { ParticleMorph, isMobileLayout } from '../scripts/particle-morph';
-  import type { RGB } from '../scripts/particle-morph';
+  import type { MorphShape, RGB } from '../scripts/particle-morph';
+  import type { MorphEngine, ParticleMorphGpu } from '../scripts/particle-morph-gpu';
   import { brandShapes } from '../scripts/platform-shapes';
-  import { PORTRAIT_SHAPE_KEY, loadPortraitShape } from '../scripts/portrait-shape';
+  import { loadRealisticPlatformShapes } from '../scripts/platform-shapes-real';
+  import {
+    PORTRAIT_SHAPE_KEY,
+    PORTRAIT_GPU_SAMPLE,
+    loadPortraitShape,
+  } from '../scripts/portrait-shape';
 
-  const canvas = document.getElementById('morph-canvas') as HTMLCanvasElement | null;
+  let canvas = document.getElementById('morph-canvas') as HTMLCanvasElement | null;
 
   if (canvas) {
     /**
@@ -68,6 +74,12 @@ const { content } = Astro.props;
       [153, 246, 228],
     ];
 
+    /** GPU 引擎按「素材明度」在双色间映射，色带概念简化为首尾两色 */
+    const GPU_PALETTE: [[number, number, number], [number, number, number]] = [
+      [45, 212, 191],
+      [153, 246, 228],
+    ];
+
     /**
      * 用 key 而不是下标对应形态：人像是位图素材、异步解码，
      * 万一加载失败形态就会少一个，届时下标会整体错位，key 不会。
@@ -78,99 +90,205 @@ const { content } = Astro.props;
       if (key) chipByKey.set(key, chip);
     }
 
-    const init = (): void => {
-      const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-      const saveData = connection?.saveData === true;
+    let morph: MorphEngine | null = null;
+    let gpu: ParticleMorphGpu | null = null;
+    let userPicked = false;
+    /** 滚动驱动模式下，chips 点击 → 平滑滚动到对应形变进度（返回 false 走 goTo 兜底） */
+    let chipScrub: ((index: number) => boolean) | null = null;
+
+    const markActiveChip = (shape: MorphShape): void => {
+      for (const [key, chip] of chipByKey) {
+        chip.setAttribute('aria-pressed', String(key === shape.key));
+      }
+    };
+
+    for (const chip of chipByKey.values()) {
+      chip.addEventListener('click', () => {
+        const key = chip.dataset.morphKey;
+        if (!key || !morph) return;
+        const index = morph.shapesList.findIndex((shape) => shape.key === key);
+        if (index >= 0) {
+          userPicked = true;
+          if (chipScrub?.(index)) return;
+          morph.goTo(index, true);
+        }
+      });
+    }
+
+    /** 人像解码完成后插到轮播最前面，让访客第一眼看到应用图标 */
+    const insertPortrait = (engine: MorphEngine, portrait: MorphShape | null): void => {
+      if (!portrait) {
+        // 素材不可用：藏掉对应按钮，轮播继续用剩下的矢量形态
+        const item = chipByKey.get(PORTRAIT_SHAPE_KEY)?.closest('li');
+        if (item) item.hidden = true;
+        return;
+      }
+      const rest = engine.shapesList.filter((shape) => shape.key !== portrait.key);
+      /*
+       * 通常此刻还没人操作过，人像顺理成章成为第一形态；
+       * 但素材解码慢时访客可能已经点了别的标签，那就维持他选中的那个，
+       * 否则轮播会被硬拽回第一格。
+       */
+      engine.setShapes([portrait, ...rest], { keepActive: userPicked });
+    };
+
+    /** Canvas 2D 兜底引擎：参数与 GPU 版上线前完全一致 */
+    const bootCanvas = (): void => {
+      gpu?.destroy();
+      gpu = null;
+      /*
+       * WebGL2 上下文一旦拿到（哪怕之后丢失）就无法再改回 2d，
+       * 兜底必须用全新画布节点替换旧节点，否则 getContext('2d') 返回 null。
+       */
+      if (!canvas) return;
+      const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+      canvas.replaceWith(fresh);
+      canvas = fresh;
 
       /*
-       * 粒子预算必须显式给，不能像以前那样交给引擎默认值。
-       *
-       * 人像走的是线稿提取，线条连不连续直接取决于「边缘像素数 ≤ 粒子数」：
-       * 预算是 4200 时只能撑起 176 采样画布，7200 才能撑起 256 的细线条。
-       * 采样画布是按这个预算反推的（portraitSample），两边写入同一个变量才不会走散。
+       * 粒子预算必须显式给：人像走线稿提取，线条连不连续直接取决于
+       * 「边缘像素数 ≤ 粒子数」，采样画布是按这个预算反推的（portraitSample）。
        * 省流模式维持小预算：宁可笔触粗，也不要在弱网设备上掉帧。
        */
+      const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+        .connection;
+      const saveData = connection?.saveData === true;
       const count = saveData ? 1400 : isMobileLayout() ? 1600 : 7200;
 
-      const morph = new ParticleMorph(canvas, {
+      const engine = new ParticleMorph(canvas, {
         count,
         autoRotate: !saveData,
         palette: DARK_STAGE_PALETTE,
         bandAlpha: [0.95, 0.8, 0.62],
-        /*
-         * 关掉「形变结束后压暗」的收束效果。
-         *
-         * 引擎默认 paletteDim 是 0.35，即静止态只有起始亮度的 65%（实测色带从
-         * (45,212,191) 掉到 (30,138,124)）。在浅底上这是让落位安静下来的好设计，
-         * 但深底上静止态才是访客主要看到的状态，压暗 35% 会让人像这类线稿发闷。
-         * 真机静止态实测：0 → (45,212,191)、0.15 → (38,180,162)、0.35 → (30,138,124)。
-         */
         paletteDim: 0,
-        /*
-         * 加色混合：深底上的关键一步。默认的 source-over 是「把青色涂上去」，
-         * 粒子重叠处仍然是一层平色；换成 lighter 后重叠处自然叠亮，
-         * 密集区自己就成了光核 —— 不用引入 WebGL 或后处理就有泛光的观感。
-         */
         additive: true,
-        /* 逐粒子尺寸分档：同径点阵像模板，分了档才有颗粒和纵深 */
         sizeSpread: 1,
-        /* 辉光层加强；加色模式下引擎会再补一层更大更淡的光晕 */
         glowAlpha: 0.1,
         glowStrength: 3,
-        onShapeChange: (shape) => {
-          for (const [key, chip] of chipByKey) {
-            chip.setAttribute('aria-pressed', String(key === shape.key));
-          }
-        },
+        onShapeChange: markActiveChip,
       });
-
-      // 是否已经手动点过标签：决定人像解码完成插入时要不要抢占当前形态
-      let userPicked = false;
-
-      for (const [key, chip] of chipByKey) {
-        chip.addEventListener('click', () => {
-          const index = morph.shapesList.findIndex((shape) => shape.key === key);
-          if (index >= 0) {
-            userPicked = true;
-            morph.goTo(index, true);
-          }
-        });
-      }
-
-      // 先用矢量形态起播，不等网络；人像解码完成后插到轮播最前面，让访客第一眼看到应用图标
-      morph.setShapes(brandShapes);
-      morph.start();
+      engine.setShapes(brandShapes);
+      engine.start();
+      morph = engine;
 
       void loadPortraitShape(`${import.meta.env.BASE_URL}app-icon.webp`, count).then((portrait) => {
-        if (!portrait) {
-          // 素材不可用：藏掉对应按钮，轮播继续用剩下的矢量形态
-          const item = chipByKey.get(PORTRAIT_SHAPE_KEY)?.closest('li');
-          if (item) item.hidden = true;
-          return;
-        }
-        const rest = morph.shapesList.filter((shape) => shape.key !== portrait.key);
-        /*
-         * 通常此刻还没人操作过，人像顺理成章成为第一形态；
-         * 但素材解码慢时访客可能已经点了别的标签，那就维持他选中的那个，
-         * 否则轮播会被硬拽回第一格。
-         */
-        morph.setShapes([portrait, ...rest], { keepActive: userPicked });
+        insertPortrait(engine, portrait);
       });
     };
 
-    // 惰性初始化：采样要跑一遍 256×256 像素扫描，放到接近视口时再做，避免拖慢首屏
+    /**
+     * GPU 引擎（首选）：9 万粒子全量采样，应用图标 1:1 原色还原、
+     * 四端形态满覆盖。动态 import 让引擎代码独立成 chunk，不进首屏包。
+     */
+    const bootGpu = async (): Promise<boolean> => {
+      if (!canvas) return false;
+      const { createParticleMorphGpu } = await import('../scripts/particle-morph-gpu');
+      const engine = createParticleMorphGpu(canvas, {
+        /*
+         * 粒子预算按「应用图标 1:1 原色还原」反推：满覆盖形态的覆盖率
+         * ≈ 粒子数 × 点面积 ÷ 形态面积，9 万 × 2.86px 点径 ≈ 167%，
+         * 色彩才能顶满；四端矢量形态粒子变密后笔画更实（dotScale=1 细点径不变）。
+         */
+        count: isMobileLayout() ? 35000 : 90000,
+        autoRotate: true,
+        palette: GPU_PALETTE,
+        dotRadius: 1.1,
+        coreAlpha: 0.9,
+        glowAlpha: 0.06,
+        glowStrength: 1,
+        onShapeChange: markActiveChip,
+        onContextLost: bootCanvas,
+      });
+      if (!engine) return false;
+
+      gpu = engine;
+      morph = engine;
+      engine.setShapes(brandShapes);
+      engine.start();
+
+      /*
+       * 桌面精确指针 → 滚动驱动叙事：滚动进度直接映射为形变进度
+       * （应用图标 → 品牌 → 四端），滚回去粒子按原路径倒着飞。
+       * chips 点击变为「平滑滚动到该形态的进度位」，中途会掠过中间形态的炸散。
+       * 触屏 / 粗指针维持自动轮播（滚动中的 scrub 触控体验差）。
+       */
+      if (window.matchMedia('(pointer: fine)').matches) {
+        engine.setScrubEnabled(true);
+        const section = canvas.closest('section');
+        if (section) {
+          const maxIndex = () => Math.max(1, engine.shapesList.length - 1);
+          const progressOf = (): number => {
+            const rect = section.getBoundingClientRect();
+            const vh = window.innerHeight;
+            return Math.min(1, Math.max(0, (vh - rect.top) / (rect.height + vh)));
+          };
+          const onScroll = (): void => {
+            engine.scrub(progressOf() * maxIndex());
+          };
+          window.addEventListener('scroll', onScroll, { passive: true });
+          onScroll();
+          chipScrub = (index: number) => {
+            const rect = section.getBoundingClientRect();
+            const vh = window.innerHeight;
+            const targetTop = vh - (index / maxIndex()) * (rect.height + vh);
+            window.scrollTo({ top: window.scrollY + (rect.top - targetTop), behavior: 'smooth' });
+            return true;
+          };
+        }
+      }
+
+      void loadPortraitShape(
+        `${import.meta.env.BASE_URL}app-icon.webp`,
+        engine.particleCount,
+        PORTRAIT_GPU_SAMPLE,
+      ).then((portrait) => {
+        insertPortrait(engine, portrait);
+      });
+
+      /*
+       * 真实感平台形态异步就绪后按 key 替换矢量形态（同 key 换素材，
+       * 引擎会废弃旧采样缓存）。截图解码慢时访客可能已在轮播中，
+       * keepActive 维持当前形态不被顶掉；失败则保留矢量形态。
+       */
+      void loadRealisticPlatformShapes(`${import.meta.env.BASE_URL}`).then((realShapes) => {
+        if (!realShapes || gpu !== engine) return;
+        const merged = engine.shapesList.map(
+          (shape) => realShapes.find((real) => real.key === shape.key) ?? shape,
+        );
+        engine.setShapes(merged, { keepActive: true });
+      });
+      return true;
+    };
+
+    // 惰性初始化：采样要跑一遍像素扫描，放到接近视口时再做，避免拖慢首屏
+    const init = async (): Promise<void> => {
+      const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+        .connection;
+      const saveData = connection?.saveData === true;
+
+      // 省流模式不碰 GPU：小预算 Canvas 引擎反而是更合适的选择
+      if (!saveData) {
+        try {
+          if (await bootGpu()) return;
+        } catch (error) {
+          console.warn('[morph] gpu boot failed, falling back to canvas 2d', error);
+        }
+      }
+      bootCanvas();
+    };
+
     if ('IntersectionObserver' in window) {
       const observer = new IntersectionObserver(
         (entries) => {
           if (!entries[0]?.isIntersecting) return;
           observer.disconnect();
-          init();
+          void init();
         },
         { rootMargin: '240px' },
       );
       observer.observe(canvas);
     } else {
-      init();
+      void init();
     }
   }
 </script>
