@@ -63,6 +63,20 @@ const zh: I18nContent = {
       },
     ],
   },
+  morph: {
+    eyebrow: 'Four platforms',
+    title: '一份代码，四端同形',
+    lead: '粒子从应用图标开始，在四端形态之间流动。移动端、Windows、macOS 与 Android TV 共享同一套业务层与适配器，端差异只留在传输、文件系统与界面能力上。',
+    hint: '点击标签切换形态 · 鼠标掠过可拨动粒子',
+    chips: [
+      { key: 'portrait', label: '应用图标' },
+      { key: 'brand', label: '品牌标识' },
+      { key: 'mobile', label: '移动端' },
+      { key: 'windows', label: 'Windows' },
+      { key: 'mac', label: 'macOS' },
+      { key: 'tv', label: 'Android TV' },
+    ],
+  },
   platforms: {
     eyebrow: 'Downloads',
     title: '选择你的客户端',

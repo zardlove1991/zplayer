@@ -63,6 +63,20 @@ const en: I18nContent = {
       },
     ],
   },
+  morph: {
+    eyebrow: 'Four platforms',
+    title: 'One codebase, four shapes',
+    lead: 'The particles start from the app icon and flow between the four shapes. Mobile, Windows, macOS and Android TV share the business layer and one adapter set; differences stay in transport, file system and UI capabilities.',
+    hint: 'Click a label to switch shape · Move the pointer to push the particles',
+    chips: [
+      { key: 'portrait', label: 'App icon' },
+      { key: 'brand', label: 'Brand mark' },
+      { key: 'mobile', label: 'Mobile' },
+      { key: 'windows', label: 'Windows' },
+      { key: 'mac', label: 'macOS' },
+      { key: 'tv', label: 'Android TV' },
+    ],
+  },
   platforms: {
     eyebrow: 'Downloads',
     title: 'Choose your client',

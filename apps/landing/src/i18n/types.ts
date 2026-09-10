@@ -58,6 +58,32 @@ export interface PlatformsContent {
   items: PlatformInfo[];
 }
 
+/** 粒子区块可切换的形态，与脚本侧的 MorphShape.key 一一对应 */
+export type MorphShapeKey =
+  | 'portrait'
+  | 'brand'
+  | 'mobile'
+  | 'windows'
+  | 'mac'
+  | 'tv';
+
+export interface MorphChip {
+  key: MorphShapeKey;
+  label: string;
+}
+
+export interface MorphContent {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  hint: string;
+  /**
+   * 形态切换按钮。用 key 而不是下标来对应形态：
+   * 人像是位图素材、异步加载，加载失败时该形态不存在，用 key 才不会错位。
+   */
+  chips: MorphChip[];
+}
+
 export interface ScreenshotItem {
   file: string;
   caption: string;
@@ -99,6 +125,7 @@ export interface I18nContent {
   nav: NavContent;
   hero: HeroContent;
   features: FeaturesContent;
+  morph: MorphContent;
   platforms: PlatformsContent;
   screenshots: ScreenshotsContent;
   footer: FooterContent;

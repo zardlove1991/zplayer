@@ -1,0 +1,325 @@
+---
+import type { I18nContent } from '../i18n/types';
+
+interface Props {
+  content: I18nContent['morph'];
+}
+
+const { content } = Astro.props;
+---
+
+<section class="section morph-section" aria-labelledby="morph-title">
+  <div class="container">
+    <div class="morph-inner">
+      <div class="morph-copy fade-up">
+        <span class="eyebrow">{content.eyebrow}</span>
+        <h2 id="morph-title" class="section-title">{content.title}</h2>
+        <p class="morph-lead">{content.lead}</p>
+
+        <ul class="morph-chips">
+          {content.chips.map((chip) => (
+            <li>
+              <button
+                type="button"
+                class="morph-chip"
+                data-morph-key={chip.key}
+                aria-pressed="false"
+              >
+                {chip.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <p class="morph-hint">{content.hint}</p>
+      </div>
+
+      <!--
+        舞台尺寸由 CSS 的 aspect-ratio 定死，canvas 绝对定位铺满，
+        采样与绘制都发生在首帧之后，因此不会产生布局偏移（CLS）。
+      -->
+      <div class="morph-stage fade-scale">
+        <canvas id="morph-canvas" aria-hidden="true"></canvas>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { ParticleMorph, isMobileLayout } from '../scripts/particle-morph';
+  import type { RGB } from '../scripts/particle-morph';
+  import { brandShapes } from '../scripts/platform-shapes';
+  import { PORTRAIT_SHAPE_KEY, loadPortraitShape } from '../scripts/portrait-shape';
+
+  const canvas = document.getElementById('morph-canvas') as HTMLCanvasElement | null;
+
+  if (canvas) {
+    /**
+     * 舞台是深色的，配色必须照深底重新定，不能沿用引擎默认值。
+     *
+     * 引擎默认的三段色带（深青/青/亮青）是照浅底配的：最深那段在深底上的
+     * 对比度只有 2.16:1，比放在浅底上（3.10:1）还低，会直接融进背景。
+     * 这里整条色带抬到亮青一侧并加大不透明度，实测最深一段 8.66:1 量级，
+     * 人像与其他形态的轮廓才立得住。
+     */
+    const DARK_STAGE_PALETTE: [RGB, RGB, RGB] = [
+      [45, 212, 191],
+      [94, 234, 212],
+      [153, 246, 228],
+    ];
+
+    /**
+     * 用 key 而不是下标对应形态：人像是位图素材、异步解码，
+     * 万一加载失败形态就会少一个，届时下标会整体错位，key 不会。
+     */
+    const chipByKey = new Map<string, HTMLButtonElement>();
+    for (const chip of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-morph-key]'))) {
+      const key = chip.dataset.morphKey;
+      if (key) chipByKey.set(key, chip);
+    }
+
+    const init = (): void => {
+      const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+      const saveData = connection?.saveData === true;
+
+      /*
+       * 粒子预算必须显式给，不能像以前那样交给引擎默认值。
+       *
+       * 人像走的是线稿提取，线条连不连续直接取决于「边缘像素数 ≤ 粒子数」：
+       * 预算是 4200 时只能撑起 176 采样画布，7200 才能撑起 256 的细线条。
+       * 采样画布是按这个预算反推的（portraitSample），两边写入同一个变量才不会走散。
+       * 省流模式维持小预算：宁可笔触粗，也不要在弱网设备上掉帧。
+       */
+      const count = saveData ? 1400 : isMobileLayout() ? 1600 : 7200;
+
+      const morph = new ParticleMorph(canvas, {
+        count,
+        autoRotate: !saveData,
+        palette: DARK_STAGE_PALETTE,
+        bandAlpha: [0.95, 0.8, 0.62],
+        /*
+         * 关掉「形变结束后压暗」的收束效果。
+         *
+         * 引擎默认 paletteDim 是 0.35，即静止态只有起始亮度的 65%（实测色带从
+         * (45,212,191) 掉到 (30,138,124)）。在浅底上这是让落位安静下来的好设计，
+         * 但深底上静止态才是访客主要看到的状态，压暗 35% 会让人像这类线稿发闷。
+         * 真机静止态实测：0 → (45,212,191)、0.15 → (38,180,162)、0.35 → (30,138,124)。
+         */
+        paletteDim: 0,
+        /*
+         * 加色混合：深底上的关键一步。默认的 source-over 是「把青色涂上去」，
+         * 粒子重叠处仍然是一层平色；换成 lighter 后重叠处自然叠亮，
+         * 密集区自己就成了光核 —— 不用引入 WebGL 或后处理就有泛光的观感。
+         */
+        additive: true,
+        /* 逐粒子尺寸分档：同径点阵像模板，分了档才有颗粒和纵深 */
+        sizeSpread: 1,
+        /* 辉光层加强；加色模式下引擎会再补一层更大更淡的光晕 */
+        glowAlpha: 0.1,
+        glowStrength: 3,
+        onShapeChange: (shape) => {
+          for (const [key, chip] of chipByKey) {
+            chip.setAttribute('aria-pressed', String(key === shape.key));
+          }
+        },
+      });
+
+      // 是否已经手动点过标签：决定人像解码完成插入时要不要抢占当前形态
+      let userPicked = false;
+
+      for (const [key, chip] of chipByKey) {
+        chip.addEventListener('click', () => {
+          const index = morph.shapesList.findIndex((shape) => shape.key === key);
+          if (index >= 0) {
+            userPicked = true;
+            morph.goTo(index, true);
+          }
+        });
+      }
+
+      // 先用矢量形态起播，不等网络；人像解码完成后插到轮播最前面，让访客第一眼看到应用图标
+      morph.setShapes(brandShapes);
+      morph.start();
+
+      void loadPortraitShape(`${import.meta.env.BASE_URL}app-icon.webp`, count).then((portrait) => {
+        if (!portrait) {
+          // 素材不可用：藏掉对应按钮，轮播继续用剩下的矢量形态
+          const item = chipByKey.get(PORTRAIT_SHAPE_KEY)?.closest('li');
+          if (item) item.hidden = true;
+          return;
+        }
+        const rest = morph.shapesList.filter((shape) => shape.key !== portrait.key);
+        /*
+         * 通常此刻还没人操作过，人像顺理成章成为第一形态；
+         * 但素材解码慢时访客可能已经点了别的标签，那就维持他选中的那个，
+         * 否则轮播会被硬拽回第一格。
+         */
+        morph.setShapes([portrait, ...rest], { keepActive: userPicked });
+      });
+    };
+
+    // 惰性初始化：采样要跑一遍 256×256 像素扫描，放到接近视口时再做，避免拖慢首屏
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries[0]?.isIntersecting) return;
+          observer.disconnect();
+          init();
+        },
+        { rootMargin: '240px' },
+      );
+      observer.observe(canvas);
+    } else {
+      init();
+    }
+  }
+</script>
+
+<style>
+  .morph-section {
+    position: relative;
+    background: var(--page);
+  }
+
+  .morph-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+    gap: 72px;
+    align-items: center;
+  }
+
+  .morph-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* 这里改用局部行宽，避免套用 .section-lead 的整段居中栅格 */
+  .morph-lead {
+    max-width: 46ch;
+    margin-top: 20px;
+    font-size: 1.0625rem;
+    line-height: 1.75;
+    color: var(--muted);
+  }
+
+  .morph-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 32px;
+    list-style: none;
+  }
+
+  .morph-chip {
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    background: var(--surface);
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted);
+    transition: all var(--transition-base);
+  }
+
+  .morph-chip:hover {
+    border-color: var(--border-glow);
+    color: var(--accent-dark);
+  }
+
+  .morph-chip[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+  }
+
+  .morph-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 24px;
+    font-size: 0.8125rem;
+    color: var(--muted);
+  }
+
+  /* 提示前的小圆点，与播放器「已就绪」状态灯同形 */
+  .morph-hint::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+    flex-shrink: 0;
+  }
+
+  /*
+   * 舞台是全站唯一的深色面。浅色页面里放一块深色卡片，视觉上成了本屏的锚点；
+   * 更实际的原因是粒子色带在深底上的对比度上限高得多（8.66:1 vs 1.78:1）。
+   * 底色、内发光、描边、投影四件套都是照深底配的，改底色时别只改 background。
+   */
+  .morph-stage {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border: 1px solid rgba(45, 212, 191, 0.16);
+    border-radius: var(--radius-xl);
+    background:
+      radial-gradient(circle at 50% 46%, rgba(45, 212, 191, 0.16) 0%, rgba(45, 212, 191, 0) 62%),
+      #04252a;
+    /* 深色面在浅底上要靠投影「坐实」，直接套 --shadow-md 会显得浮 */
+    box-shadow:
+      0 24px 48px -24px rgba(4, 37, 42, 0.45),
+      0 2px 8px rgba(4, 37, 42, 0.12);
+    overflow: hidden;
+  }
+
+  .morph-stage canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  @media (max-width: 1024px) {
+    .morph-inner {
+      grid-template-columns: 1fr;
+      gap: 48px;
+    }
+
+    .morph-lead {
+      max-width: none;
+    }
+
+    .morph-stage {
+      aspect-ratio: 4 / 3;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .morph-inner {
+      gap: 36px;
+    }
+
+    .morph-lead {
+      font-size: 1rem;
+    }
+
+    .morph-chips {
+      margin-top: 24px;
+      gap: 8px;
+    }
+
+    .morph-chip {
+      padding: 7px 14px;
+      font-size: 0.75rem;
+    }
+
+    .morph-stage {
+      aspect-ratio: 1 / 1;
+      border-radius: var(--radius-lg);
+    }
+  }
+</style>
