@@ -1,7 +1,7 @@
 // apps/desktop/src/pet/main.js
 // Z宝 · AI 助手桌面宠物：透明悬浮窗内的独立渲染逻辑（vanilla JS，无 Vue 依赖）。
 // - 配置从主窗口 Pinia 持久化的 localStorage('ai') 读取，同源共享。
-// - AI 请求走主进程 Node fetch（window.electronAPI.invoke('zplayer:fetch')），彻底绕开 CORS。
+// - AI 请求走主进程 Node fetch 流式转发（window.electronAPI.streamFetch，SSE 增量上屏），彻底绕开 CORS。
 // - 内容推荐：解析 AI 回复里的「类型：《名称》」（电影 / 小说 / 漫画 / 音乐），经主进程桥
 //   复用主窗口对应模块的 search 接口，结果以卡片形式展示在聊天记录里，点击进详情 / 播放音乐。
 import { parseWeatherRaw, classifyWeather, getGreeting, buildSystemHint, suggestPrompts } from './weather-logic'

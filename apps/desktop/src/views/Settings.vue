@@ -474,7 +474,50 @@ function onSelectAIPreset(id: string) {
   aiStore.applyPreset(id)
   aiBaseURL.value = aiStore.baseURL
   aiModel.value = aiStore.model
+  fetchAiModels()
 }
+
+// 模型列表自动获取：选中服务商 / 改完 baseURL 后拉 {baseURL}/models（OpenAI 兼容约定），
+// 拉到列表时「模型 ID」变可搜索下拉（tag 模式仍可手输）；网关不支持 /models 时
+// 静默回退手输，不打扰。请求走主进程 zplayer:fetch 转发，绕开 CORS。
+const aiModelOptions = ref<string[]>([])
+const aiModelsLoading = ref(false)
+
+async function fetchAiModels() {
+  const baseURL = aiBaseURL.value.trim().replace(/\/+$/, '')
+  if (!baseURL || aiModelsLoading.value) return
+  aiModelsLoading.value = true
+  try {
+    const api = (window as any).electronAPI
+    const key = aiApiKey.value.trim()
+    const res = await api.invoke('zplayer:fetch', {
+      url: `${baseURL}/models`,
+      method: 'GET',
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
+      timeout: 15000,
+    })
+    if (!res || res.statusCode < 200 || res.statusCode >= 300) throw new Error(`HTTP ${res?.statusCode}`)
+    const raw = Array.isArray(res.data?.data) ? res.data.data : []
+    aiModelOptions.value = raw
+      .map((m: any) => (typeof m === 'string' ? m : m?.id))
+      .filter((id: unknown) => typeof id === 'string' && !!id.trim())
+      .sort((a: string, b: string) => a.localeCompare(b))
+  }
+  catch {
+    aiModelOptions.value = []
+  }
+  finally {
+    aiModelsLoading.value = false
+  }
+}
+
+// 下拉选项：拉取到的列表在前，当前配置的模型不在列表里时补在最前（保证显示不丢）
+const aiModelSelectOptions = computed(() => {
+  const opts = aiModelOptions.value.map(id => ({ label: id, value: id }))
+  const current = aiModel.value
+  if (current && !opts.some(o => o.value === current)) opts.unshift({ label: current, value: current })
+  return opts
+})
 
 function saveAIConfig() {
   aiStore.setConfig({ baseURL: aiBaseURL.value, model: aiModel.value, apiKey: aiApiKey.value })
@@ -1640,11 +1683,23 @@ function formatBytes(n: number): string {
           <div class="webdav-form">
             <div class="form-row">
               <label class="form-label">接口地址（baseURL）</label>
-              <n-input v-model:value="aiBaseURL" placeholder="https://opencode.ai/zen/go/v1" />
+              <n-input v-model:value="aiBaseURL" placeholder="https://opencode.ai/zen/go/v1" @blur="fetchAiModels" />
             </div>
             <div class="form-row">
-              <label class="form-label">模型 ID</label>
-              <n-input v-model:value="aiModel" placeholder="deepseek-v4-flash" />
+              <label class="form-label">
+                模型 ID
+                <n-button size="tiny" quaternary :loading="aiModelsLoading" title="从服务商拉取可用模型列表" @click.prevent="fetchAiModels">获取列表</n-button>
+              </label>
+              <n-select
+                v-if="aiModelOptions.length"
+                v-model:value="aiModel"
+                :options="aiModelSelectOptions"
+                filterable
+                tag
+                clearable
+                placeholder="选择或输入模型 ID"
+              />
+              <n-input v-else v-model:value="aiModel" placeholder="deepseek-v4-flash" @blur="fetchAiModels" />
             </div>
             <div class="form-row">
               <label class="form-label">API Key</label>
@@ -1654,6 +1709,7 @@ function formatBytes(n: number): string {
               <n-button type="primary" @click="saveAIConfig">保存配置</n-button>
             </div>
           </div>
+          <div class="set-hint">选择服务商或填好地址后会自动拉取模型列表（OpenAI 兼容 /models 接口）；拉不到时手动输入即可。</div>
           <div class="set-hint">OpenCode Go 套餐：在 https://opencode.ai/auth 获取 Key，模型 deepseek-v4-flash，套餐内计费。</div>
           <div class="set-hint">本地 Ollama（http://localhost:11434/v1）可留空 Key。</div>
         </section>
