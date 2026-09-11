@@ -511,11 +511,17 @@ async function fetchAiModels() {
   }
 }
 
-// 下拉选项：拉取到的列表在前，当前配置的模型不在列表里时补在最前（保证显示不丢）
+// 下拉选项：拉到的服务商模型列表优先；没拉到（网关不支持 / 未进过面板）时用内置预设的
+// 模型 ID 兜底，「模型 ID」始终是可搜索下拉；当前配置的模型不在选项里时补最前保证显示不丢。
 const aiModelSelectOptions = computed(() => {
-  const opts = aiModelOptions.value.map(id => ({ label: id, value: id }))
-  const current = aiModel.value
-  if (current && !opts.some(o => o.value === current)) opts.unshift({ label: current, value: current })
+  const ids = aiModelOptions.value.length ? aiModelOptions.value : AI_PRESETS.map(p => p.model)
+  const seen = new Set<string>()
+  const opts: { label: string, value: string }[] = []
+  const push = (id: string) => {
+    if (id && !seen.has(id)) { seen.add(id); opts.push({ label: id, value: id }) }
+  }
+  push(aiModel.value)
+  for (const id of ids) push(id)
   return opts
 })
 
@@ -738,6 +744,9 @@ const activeSection = ref<SettingsSection>(resolveSettingsSection(route.query.se
 watch(() => route.query.section, (s) => {
   activeSection.value = resolveSettingsSection(s) ?? activeSection.value
 })
+
+// 进入 AI 设置面板时自动拉取一次模型列表（失败静默走预设兜底；immediate 覆盖直达 ?section=ai）
+watch(activeSection, (s) => { if (s === 'ai') fetchAiModels() }, { immediate: true })
 
 const themeOptions = computed(() => themeColorOptions)
 const current = computed(() => settingStore.themeColorValue)
@@ -1691,7 +1700,6 @@ function formatBytes(n: number): string {
                 <n-button size="tiny" quaternary :loading="aiModelsLoading" title="从服务商拉取可用模型列表" @click.prevent="fetchAiModels">获取列表</n-button>
               </label>
               <n-select
-                v-if="aiModelOptions.length"
                 v-model:value="aiModel"
                 :options="aiModelSelectOptions"
                 filterable
@@ -1699,7 +1707,6 @@ function formatBytes(n: number): string {
                 clearable
                 placeholder="选择或输入模型 ID"
               />
-              <n-input v-else v-model:value="aiModel" placeholder="deepseek-v4-flash" @blur="fetchAiModels" />
             </div>
             <div class="form-row">
               <label class="form-label">API Key</label>
@@ -1709,7 +1716,7 @@ function formatBytes(n: number): string {
               <n-button type="primary" @click="saveAIConfig">保存配置</n-button>
             </div>
           </div>
-          <div class="set-hint">选择服务商或填好地址后会自动拉取模型列表（OpenAI 兼容 /models 接口）；拉不到时手动输入即可。</div>
+          <div class="set-hint">进入本页会自动拉取当前服务商的模型列表（OpenAI 兼容 /models 接口）；列表外的新模型直接键入即可。</div>
           <div class="set-hint">OpenCode Go 套餐：在 https://opencode.ai/auth 获取 Key，模型 deepseek-v4-flash，套餐内计费。</div>
           <div class="set-hint">本地 Ollama（http://localhost:11434/v1）可留空 Key。</div>
         </section>
