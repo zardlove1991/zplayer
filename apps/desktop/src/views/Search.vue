@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NInput, NEmpty, NSkeleton, NInfiniteScroll, NIcon, NTag } from 'naive-ui'
 import { NRadioGroup, NRadioButton } from 'naive-ui'
@@ -33,7 +33,11 @@ const hotLoading = ref(false)
 const hotType = ref<number>(1) // 1:电影 2:电视剧 3:综艺
 const suggestions = ref<AssociationItem[]>([])
 const showSuggestions = ref(false)
+// 联想浮层只在输入框聚焦时展示（失焦/点击页面其他区域自动收起）
+const inputFocused = ref(false)
 let suggestionTimer: ReturnType<typeof setTimeout> | null = null
+// 请求序号：慢源（豆瓣）晚到的旧响应不得覆盖新关键词的联想结果
+let suggestionSeq = 0
 
 async function loadHot() {
   hotLoading.value = true
@@ -51,19 +55,33 @@ function onKeywordInput() {
   if (suggestionTimer) clearTimeout(suggestionTimer)
   if (!q) { suggestions.value = []; showSuggestions.value = false; return }
   suggestionTimer = setTimeout(async () => {
+    const seq = ++suggestionSeq
     try {
-      suggestions.value = await fetchAssociations(q)
-      showSuggestions.value = suggestions.value.length > 0
+      const list = await fetchAssociations(q)
+      if (seq !== suggestionSeq) return
+      suggestions.value = list
+      showSuggestions.value = list.length > 0
     } catch {
+      if (seq !== suggestionSeq) return
       suggestions.value = []
       showSuggestions.value = false
     }
   }, 300)
 }
 
+function closeSuggestions() {
+  showSuggestions.value = false
+  if (suggestionTimer) { clearTimeout(suggestionTimer); suggestionTimer = null }
+}
+
+// 阻止 mousedown 默认行为：否则先触发 input blur → 浮层卸载 → click 落空
+function onSuggestionMousedown(e: MouseEvent) {
+  e.preventDefault()
+}
+
 function selectSuggestion(kw: string) {
   keyword.value = kw
-  showSuggestions.value = false
+  closeSuggestions()
   handleSearch()
 }
 
@@ -161,8 +179,20 @@ watch(currentAdapter, async () => {
 
 function handleSearch() {
   const q = keyword.value.trim()
-  if (q) router.replace({ path: '/search', query: { q } })
+  if (!q) return
+  closeSuggestions()
+  // 关键词与当前 URL 相同时 router.replace 不会触发路由 watcher，需直接重搜
+  if (String(route.query.q || '') === q) {
+    void doSearch()
+  }
+  else {
+    router.replace({ path: '/search', query: { q } })
+  }
 }
+
+onUnmounted(() => {
+  if (suggestionTimer) clearTimeout(suggestionTimer)
+})
 
 function quickSearch(q: string) {
   keyword.value = q
@@ -205,6 +235,8 @@ watch(hotType, () => loadHot(), { immediate: true })
           clearable
           class="search-input"
           @input="onKeywordInput"
+          @focus="inputFocused = true"
+          @blur="inputFocused = false"
           @keyup.enter="handleSearch"
         >
           <template #prefix><n-icon><SearchOutline /></n-icon></template>
@@ -213,11 +245,12 @@ watch(hotType, () => loadHot(), { immediate: true })
       </div>
 
       <!-- 搜索联想(AssociationItem 的展示字段是 keyword,豆瓣 title/爱奇艺 name 都映射到它) -->
-      <div v-if="showSuggestions && suggestions.length" class="suggestion-dropdown">
+      <div v-if="inputFocused && showSuggestions && suggestions.length" class="suggestion-dropdown">
         <div
           v-for="s in suggestions"
           :key="s.keyword"
           class="suggestion-item"
+          @mousedown.prevent="onSuggestionMousedown"
           @click="selectSuggestion(s.keyword)"
         >
           <span class="suggestion-text">{{ s.keyword }}</span>
