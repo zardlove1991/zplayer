@@ -50,7 +50,10 @@ let mainWindow
 //           且 主窗 ready-to-show（主包解析 + 首帧绘制完成）。通常后者更晚，于是
 // 启动画面多停一会儿（图标已落位 + 不确定进度条），而不是提前露出还没上色的主窗。
 // 另有 SPLASH_MAX_MS 兜底：页面异常/加载失败也不能把主窗永远挡在门外。
-const SPLASH_MAX_MS = 6000
+// 8s 预算推导（渲染层编排上限见 src/boot/main.ts）：boot 页冷加载（慢盘+杀毒
+// 扫描 ~3s）+ waitVisible 2s 兜底 + 收敛 0.95s + 交叉 0.42s ≈ 6.4s —— 旧值 6s
+// 在冷启动上会拦腰掐断动画，恰好复现"随机看不到"。
+const SPLASH_MAX_MS = 8000
 
 let splashWindow = null
 let mainReady = false      // 主窗 ready-to-show

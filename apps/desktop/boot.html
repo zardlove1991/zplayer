@@ -49,10 +49,35 @@
         height: 100%;
         display: block;
         opacity: 1;
-        /* 落位时与真图交叉淡入淡出；时长由 main.ts 对齐（--boot-fade 仅调试慢放时被改写） */
-        transition: opacity var(--boot-fade, 0.62s) ease;
+        /* 落位时与真图交叉淡入淡出；时长由 main.ts 运行时写回（--boot-fade，
+         * 全量/短编排/调试慢放共用一条通道），这里的 0.42s 只是 JS 未跑时的兜底 */
+        transition: opacity var(--boot-fade, 0.42s) ease;
       }
       .boot.landed .boot-canvas {
+        opacity: 0;
+      }
+      /*
+       * 图标幽影：中心区域的"第 0 帧"占位。窗口 show 出来时粒子还散在画面外、
+       * 引擎也在热身，中心若完全空着会像"没加载出来"；一版低透明度 + 轻模糊的
+       * 图标剪影从首帧起就在，粒子飞入时它当"聚拢目标"，真图落位淡入时同步淡出。
+       * 纯 HTML/CSS、零 JS 依赖 —— boot 脚本挂掉时中心也不至于一片空白。
+       */
+      .boot-icon-ghost {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: var(--boot-icon-size, 190px);
+        height: var(--boot-icon-size, 190px);
+        border-radius: 22%;
+        opacity: 0.35;
+        filter: blur(3px) brightness(1.6);
+        /* 淡银色光晕：中心"有个图标位"的语义靠它兜底，光比剪影本身更早被读到 */
+        box-shadow: 0 0 44px rgba(196, 209, 214, 0.14);
+        transition: opacity var(--boot-fade, 0.42s) ease;
+        pointer-events: none;
+      }
+      .boot.landed .boot-icon-ghost {
         opacity: 0;
       }
       /*
@@ -71,8 +96,8 @@
         /* 与 main.ts 采样时的圆角比例一致，粒子剪影与真图才重合 */
         border-radius: 22%;
         opacity: 0;
-        transition: opacity var(--boot-fade, 0.62s) ease,
-          transform var(--boot-fade, 0.62s) cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity var(--boot-fade, 0.42s) ease,
+          transform var(--boot-fade, 0.42s) cubic-bezier(0.22, 1, 0.36, 1);
         pointer-events: none;
       }
       .boot.landed .boot-icon {
@@ -103,60 +128,89 @@
         color: rgba(143, 181, 174, 0.9);
       }
       /*
-       * 落位后主窗可能还没解析完（4.85MB 单包），启动画面还要再停一会儿。
-       * 静止的图标看起来像卡死，用一条不确定进度条表明"还在载入"。
+       * 起搏器脉冲：logo 正下方的银色 ECG 扫描线，启动期间的"心跳"。
+       * 低透明度底衬始终画出完整波形剪影，一段 30% 路径长的银色亮段沿波形
+       * 周期扫过，掠过 QRS 尖峰时读作一次心跳（1.3s/圈 ≈ 安静心率）。
+       * 它取代了原先的不确定进度条 —— 同一个"还在载入"的语义，更贴品牌。
+       * 延迟 0.9s 淡入：不跟粒子飞入抢第一眼的注意力。
        */
-      .boot-bar {
-        width: 132px;
-        height: 2px;
-        border-radius: 2px;
-        background: rgba(45, 212, 191, 0.16);
-        overflow: hidden;
-        opacity: 0;
-        transition: opacity 0.4s ease;
-      }
-      .boot.landed .boot-bar {
-        opacity: 1;
-      }
-      .boot-bar i {
+      .boot-pulse {
         display: block;
-        width: 38%;
-        height: 100%;
-        border-radius: 2px;
-        background: linear-gradient(90deg, rgba(45, 212, 191, 0), #2dd4bf, rgba(45, 212, 191, 0));
-        animation: boot-slide 1.35s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+        width: 150px;
+        height: 18px;
+        opacity: 0;
+        animation: boot-pulse-in 0.6s ease 0.9s forwards;
       }
-      @keyframes boot-slide {
-        0% {
-          transform: translateX(-100%);
-        }
-        100% {
-          transform: translateX(350%);
+      @keyframes boot-pulse-in {
+        to {
+          opacity: 1;
         }
       }
-      /* 无障碍：不做飞入动画，也不做进度条扫动（main.ts 里已跳过 WebGL 初始化） */
+      .boot-pulse-path {
+        fill: none;
+        stroke-width: 1.5;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      .boot-pulse-base {
+        stroke: rgba(196, 209, 214, 0.18);
+      }
+      .boot-pulse-sweep {
+        stroke: url(#boot-pulse-silver);
+        stroke-dasharray: 30 70;
+        animation: boot-pulse-sweep 1.3s linear infinite;
+        filter: drop-shadow(0 0 3px rgba(238, 244, 246, 0.55));
+      }
+      @keyframes boot-pulse-sweep {
+        from {
+          stroke-dashoffset: 0;
+        }
+        to {
+          stroke-dashoffset: -100;
+        }
+      }
+      /* 无障碍：不做飞入动画，脉冲定为一帧静态波形（main.ts 里已跳过 WebGL 初始化） */
       @media (prefers-reduced-motion: reduce) {
         .boot-canvas,
         .boot-icon,
-        .boot-bar {
+        .boot-icon-ghost {
           transition: none;
         }
-        .boot-bar i {
-          width: 100%;
+        .boot-pulse {
           animation: none;
           opacity: 0.55;
+        }
+        .boot-pulse-sweep {
+          animation: none;
         }
       }
     </style>
   </head>
   <body>
     <div class="boot" id="boot">
+      <!-- 幽影在最底层（粒子画布之下），真图在最上层 -->
+      <img class="boot-icon-ghost" src="./icon-192.png" alt="" aria-hidden="true" width="192" height="192" />
       <canvas class="boot-canvas" id="boot-canvas" aria-hidden="true"></canvas>
       <img class="boot-icon" id="boot-icon" src="./icon-192.png" alt="" width="192" height="192" />
       <div class="boot-foot">
+        <!-- pathLength=100 把 dasharray 归一化成百分比，扫过段=路径的 30%；
+             波形：平段 → P 波(小鼓包) → QRS 尖峰 → T 波 → 平段，标准心电图形 -->
+        <svg class="boot-pulse" viewBox="0 0 150 18" aria-hidden="true">
+          <defs>
+            <linearGradient id="boot-pulse-silver" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="150" y2="0">
+              <stop offset="0" stop-color="#eef4f6" stop-opacity="0" />
+              <stop offset="0.3" stop-color="#eef4f6" />
+              <stop offset="0.72" stop-color="#c3d0d6" />
+              <stop offset="1" stop-color="#c3d0d6" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path class="boot-pulse-path boot-pulse-base" pathLength="100"
+                d="M0 9H32L38 9Q40.5 5 43 9L49 9L52.5 2L56.5 16L60 9L67 9Q70.5 6 74 9H150" />
+          <path class="boot-pulse-path boot-pulse-sweep" pathLength="100"
+                d="M0 9H32L38 9Q40.5 5 43 9L49 9L52.5 2L56.5 16L60 9L67 9Q70.5 6 74 9H150" />
+        </svg>
         <span class="boot-word">ZPLAYER</span>
         <p class="boot-status" id="boot-status">正在启动…</p>
-        <span class="boot-bar" aria-hidden="true"><i></i></span>
       </div>
     </div>
     <!-- dev 由 Vite 走 /src/...；生产构建被改写成 ./assets/boot-*.js（base 由插件设为 './'） -->

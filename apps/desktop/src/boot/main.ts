@@ -69,11 +69,43 @@ const TIMING = {
    * 压到 0.95s 后塌缩段仍占 0.6s，动作连贯又不拖沓。
    */
   convergeMs: 950,
-  /** 真图淡入 / 粒子淡出的交叉时长，与 boot.html 里的 CSS transition 对齐 */
-  crossfadeMs: 620,
+  /** 短编排收敛时长：频控触发时用（见 shouldPlayFullShow），观感保留、耗时减半 */
+  convergeMsShort: 560,
+  /**
+   * 真图淡入 / 粒子淡出的交叉时长，运行时经 --boot-fade 写回 boot.html 的 CSS
+   * transition —— JS 收场定时器与 CSS 过渡必须同源，这里改了那边自动跟上。
+   */
+  crossfadeMs: 420,
+  /** 短编排交叉时长 */
+  crossfadeMsShort: 300,
   /** 降级路径：先让静态图标露一下再回话，避免"闪一下就不见了" */
   fallbackHoldMs: 420,
 }
+
+/* ========== 启动频控 ========== */
+
+/**
+ * 完整动画的冷却窗口：窗口内的再次启动走「短编排」（更快收敛 + 更快交棒）。
+ * 每天启动几十次的媒体播放器，同样的开场看到第三次就成负担 —— 动画的边际价值
+ * 随频率递减，完整版留给"当天第一次"就够。localStorage 按来源分区：dev
+ * (http://127.0.0.1:2000) 与 prod(file://) 各自独立计数，互不影响。
+ * 读/写失败一律按完整版处理 —— 频控是体验优化，不能变成启动故障。
+ */
+const FULL_SHOW_INTERVAL_MS = 6 * 60 * 60 * 1000
+const LAST_RUN_KEY = '__zplayer_boot_last_run_at__'
+
+function shouldPlayFullShow(): boolean {
+  try {
+    const now = Date.now()
+    const last = Number(window.localStorage.getItem(LAST_RUN_KEY))
+    window.localStorage.setItem(LAST_RUN_KEY, String(now))
+    return !Number.isFinite(last) || now - last > FULL_SHOW_INTERVAL_MS
+  } catch {
+    return true
+  }
+}
+
+const FULL_SHOW = shouldPlayFullShow()
 
 /**
  * 调试慢放：`boot.html?slow=3` 把形变与交叉淡入按倍数拉长，便于逐帧审阅动画
@@ -85,13 +117,15 @@ const SLOW = (() => {
   return Number.isFinite(v) && v > 1 && v <= 20 ? v : 1
 })()
 
-const CONVERGE_MS = TIMING.convergeMs * SLOW
-const CROSSFADE_MS = TIMING.crossfadeMs * SLOW
+const CONVERGE_MS = (FULL_SHOW ? TIMING.convergeMs : TIMING.convergeMsShort) * SLOW
+const CROSSFADE_MS = (FULL_SHOW ? TIMING.crossfadeMs : TIMING.crossfadeMsShort) * SLOW
 
-if (SLOW !== 1) {
-  // 让 CSS 的交叉淡入跟上慢放，否则粒子层会先淡完、动画还在飞
-  document.documentElement.style.setProperty('--boot-fade', `${CROSSFADE_MS}ms`)
-}
+// 交叉淡入时长无条件写回 CSS（.boot-canvas / .boot-icon 的 transition 都挂在
+// --boot-fade 上）：短编排 300ms 交棒时若样式表还在用 620ms，淡入只走到一半
+// 就被主窗盖掉。之前只在调试慢放时写，漏了这条同源约束。
+document.documentElement.style.setProperty('--boot-fade', `${CROSSFADE_MS}ms`)
+
+console.log('[boot] choreography:', FULL_SHOW ? 'full' : 'short', `slow=x${SLOW}`)
 
 /**
  * 粒子数。图标采样档 192² 的实心面积约 2.85 万像素（见 SAMPLE_SIZE），
@@ -192,6 +226,9 @@ function waitVisible(maxMs = 2000): Promise<void> {
     }
     document.addEventListener('visibilitychange', finish)
     window.setTimeout(finish, maxMs)
+    // 双检：读状态与挂监听之间窗口可能恰好 show —— 翻转事件已错过、开头的
+    // 轮询值又已过期，不补这一查最坏白等 maxMs 才起播。
+    if (document.visibilityState === 'visible') finish()
   })
 }
 
@@ -270,13 +307,14 @@ async function start(): Promise<void> {
     return
   }
 
-  // 3. 先让启动画面的底色/文案落屏、窗口 show 出来，再做后面那次同步采样。
-  //    顺序不能反：transitionStart 在 setShapes→goTo 那一刻定格，hidden 状态下
-  //    初始化引擎会让飞入动画在窗口可见时从中段开始播（见 waitVisible 注释）。
+  // 3. 先让启动画面的底色/文案落屏，再开始后面的重活（首帧之前零阻塞）。
   await nextPaint()
-  await waitVisible()
 
-  // 4. 让粒子形态正好等于真图尺寸 —— 必须在构造引擎前量，因为 scaleFill 只在构造时读一次
+  // 4. 引擎构造 + 取景测量：全是纯计算、不锚定 transitionStart，趁窗口通常还
+  //    没 show 提前做掉 —— show 出来后只剩一次 setShapes（内含 10-40ms 同步
+  //    采样）粒子就能起飞，消掉原先 show 之后干等 shader 编译的一两百毫秒空窗。
+  //    904c39b 修的可见性竞态锚定在 setShapes→goTo，构造提前不触发它。
+  //    scaleFill 只在构造时读一次，测量仍必须在构造引擎前完成。
   const iconRect = iconEl.getBoundingClientRect()
   const canvasRect = canvasEl.getBoundingClientRect()
   const iconSize = Math.min(iconRect.width, iconRect.height) || 190
@@ -297,12 +335,15 @@ async function start(): Promise<void> {
     glowStrength: 1.3,
     drift: 1,
     pointerPush: 0, // 启动画面不接受交互（窗口本身也不聚焦）
+    // 启动画面只有 ~2s 寿命：'default' 避免为它唤醒独显 —— 双显卡笔记本上
+    // high-performance 意味着每次启动多一次 GPU 切换的功耗与唤醒延迟
+    powerPreference: 'default',
     palette: [
       [4, 37, 42],
       [153, 246, 228],
     ],
     // WebGL 上下文运行中丢失（驱动重置 / 双显卡切换）：引擎在 handleContextLost
-    // 里已 preventDefault + 自毁，这里落位交棒即可 —— 不能干等 6s watchdog
+    // 里已 preventDefault + 自毁，这里落位交棒即可 —— 不能干等主进程 8s watchdog
     onContextLost: () => {
       activeEngine = null
       fallback('图形初始化中断，直接进入', 'context-lost')
@@ -328,6 +369,13 @@ async function start(): Promise<void> {
   }
 
   /*
+   * 6. 等窗口真正可见后再 setShapes：transitionStart 在 setShapes→goTo 那一刻
+   * 定格，hidden 状态下初始化会让飞入动画在窗口 show 出来时从中段开始播
+   * （见 waitVisible 注释）。构造/测量已提前到这里之前，可见后零重活。
+   */
+  await waitVisible()
+
+  /*
    * setShapes 内部就会走一次 goTo(0)：此刻 started 还是 false，
    * introScatter 生效 → from 被填成画面外散布。**不要再手动 goTo**：
    * 第二次 goTo 会走 `from.set(this.to)` 分支，把刚填好的散布覆盖成目标位，
@@ -346,7 +394,7 @@ async function start(): Promise<void> {
   engine.start()
   setStatus('正在启动…')
 
-  // 6. 收敛完成 → 交叉淡入淡出 → 停掉 rAF（粒子层已淡出，继续渲染只是白耗电）
+  // 7. 收敛完成 → 交叉淡入淡出 → 停掉 rAF（粒子层已淡出，继续渲染只是白耗电）
   window.setTimeout(() => {
     land()
     window.setTimeout(() => {
@@ -376,8 +424,25 @@ function abortToFallback(reason: string): void {
   fallback(null, reason)
 }
 
-window.addEventListener('error', () => abortToFallback('window-error'))
-window.addEventListener('unhandledrejection', () => abortToFallback('unhandled-rejection'))
+/**
+ * 已知良性错误不中止：Chromium 会把 ResizeObserver 的布局竞争以 window error
+ * 事件抛出（"ResizeObserver loop completed with undelivered notifications"），
+ * 而引擎 start() 恰好挂了 ResizeObserver —— 不滤掉的话，一次布局竞争就会把
+ * 正常飞行的动画掐成静态图标。其余未知错误仍走 abortToFallback：真正的挂死
+ * 有主进程 6→8s watchdog 兜底，但页面自己断总比冻结在粒子半空 6 秒强。
+ */
+const BENIGN_ERROR_PATTERN = /resizeobserver loop/i
+
+window.addEventListener('error', (event) => {
+  if (done) return
+  const message = `${event.message ?? ''} ${event.error instanceof Error ? event.error.message : ''}`
+  if (BENIGN_ERROR_PATTERN.test(message)) return
+  abortToFallback('window-error')
+})
+window.addEventListener('unhandledrejection', () => {
+  if (done) return
+  abortToFallback('unhandled-rejection')
+})
 
 start().catch((err) => {
   console.error('[boot] failed:', err)

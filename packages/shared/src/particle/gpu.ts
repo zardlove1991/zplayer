@@ -54,6 +54,13 @@ export interface ParticleMorphGpuOptions {
   scaleFill?: number;
   /** 设备像素比上限，默认 2 */
   maxPixelRatio?: number;
+  /**
+   * WebGL 上下文电源偏好，默认 'high-performance'。
+   * 短命画布（如启动画面，存活一两秒）应传 'default'：双显卡笔记本上
+   * high-performance 会为一次几秒的动画唤醒独显，功耗与唤醒延迟都不划算；
+   * 长驻的落地页轮播才值得留在高性能 GPU 上。
+   */
+  powerPreference?: WebGLPowerPreference;
   /** 指针排斥强度（CSS 像素），默认 64 */
   pointerPush?: number;
   /**
@@ -251,6 +258,7 @@ export class ParticleMorphGpu implements MorphEngine {
       | 'drift'
       | 'scaleFill'
       | 'maxPixelRatio'
+      | 'powerPreference'
       | 'pointerPush'
       | 'introScatter'
     >
@@ -348,11 +356,13 @@ export class ParticleMorphGpu implements MorphEngine {
   };
 
   constructor(canvas: HTMLCanvasElement, options: ParticleMorphGpuOptions = {}) {
+    // getContext 必须在 this.options 组装前发生，电源偏好从原始 options 单独取
+    const powerPreference = options.powerPreference ?? 'high-performance';
     const gl = canvas.getContext('webgl2', {
       alpha: true,
       premultipliedAlpha: true,
       antialias: false,
-      powerPreference: 'high-performance',
+      powerPreference,
     });
     if (!gl) throw new Error('webgl2 unavailable');
     this.canvas = canvas;
@@ -374,6 +384,7 @@ export class ParticleMorphGpu implements MorphEngine {
       drift: options.drift ?? 1,
       scaleFill: options.scaleFill ?? (this.mobile ? 0.4 : 0.42),
       maxPixelRatio: options.maxPixelRatio ?? 2,
+      powerPreference,
       pointerPush: options.pointerPush ?? 64,
       introScatter: options.introScatter ?? false,
     };
