@@ -63,9 +63,12 @@
     </main>
 
     <script>
-      import { isMobileLayout } from '../../scripts/particle-morph';
-      import { createParticleMorphGpu, type ParticleMorphGpu } from '../../scripts/particle-morph-gpu';
-      import type { MorphShape } from '../../scripts/particle-morph';
+      import {
+        createParticleMorphGpu,
+        isMobileLayout,
+        type MorphShape,
+        type ParticleMorphGpu,
+      } from '@zplayer/shared/particle';
 
       const canvas = document.getElementById('photo-canvas') as HTMLCanvasElement | null;
       const stage = document.getElementById('stage');

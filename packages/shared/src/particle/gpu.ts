@@ -15,14 +15,14 @@
  *   3. 点精灵片元做软圆盘，两层绘制（细亮核心 + 大而淡的光晕）加加色混合，
  *      得到「清晰线条 + 泛光」的观感，不需要泛光后处理。
  *
- * 与 Canvas 2D 引擎（particle-morph.ts）的关系：同一套采样管线（renderSource /
+ * 与 Canvas 2D 引擎（canvas.ts）的关系：同一套采样管线（renderSource /
  * buildMask / Morton 序 + 抖动）、同一套形变数学（错峰弧线 + 径向爆发 + 切向扭转）、
  * 同一套组件接口（setShapes / goTo / start / shapesList），本文件只替换「绘制层」。
  * Canvas 2D 引擎继续保留，作为无 WebGL2 环境（旧 Safari / 老 Android WebView）
  * 的兜底，由组件负责选择与降级。
  */
 
-import { buildPointCloud, isMobileLayout, type MorphShape, type RGB } from './particle-morph';
+import { buildPointCloud, isMobileLayout, type MorphShape, type RGB } from './canvas';
 
 export interface ParticleMorphGpuOptions {
   /** 粒子数，默认按设备取 16000（移动）/ 42000（桌面） */
@@ -56,6 +56,18 @@ export interface ParticleMorphGpuOptions {
   maxPixelRatio?: number;
   /** 指针排斥强度（CSS 像素），默认 64 */
   pointerPush?: number;
+  /**
+   * 首次形变的起点改成「散落」而不是「目标位」，默认 false。
+   *
+   * 默认行为下首次 goTo 的 from 直接复制 to（起点即终点），粒子只会被
+   * 爆发包络推开再回位 —— 观感是「原地炸开再收」，适合落地页轮播的第一帧
+   * （第一眼就该是完整图形，不该等它从别处飞过来）。
+   *
+   * 置 true 时 from 会被填成围绕中心的随机散布（半径约 1.1~1.9 归一化单位，
+   * 多数落在画面外），于是粒子从四周飞入聚成图形 —— 这是**启动画面**要的观感：
+   * 「正在把界面拼出来」。配合 aData 里的弧线与爆发幅，飞行路径自带弧度与错峰。
+   */
+  introScatter?: boolean;
   onShapeChange?: (shape: MorphShape, index: number) => void;
   /** 运行中 WebGL 上下文丢失时回调；组件借此把区块降级到 Canvas 2D 引擎 */
   onContextLost?: () => void;
@@ -70,6 +82,17 @@ export interface MorphEngine {
 }
 
 const TAU = Math.PI * 2;
+
+/**
+ * 确定性伪随机（0..1）。与着色器里 fract(sin(x) * 43758.5453) 同一套风格，
+ * 便于「CPU 生成的散布」和「GPU 里派生的漂移/色调」互相对账。
+ * 用确定性哈希而不是 Math.random：同一份素材每次构造得到同一张散布图，
+ * 出问题时截两次图就能对比，随机源会让视觉回归无法复现。
+ */
+function hash01(seed: number): number {
+  const value = Math.sin(seed * 12.9898) * 43758.5453;
+  return value - Math.floor(value);
+}
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -229,6 +252,7 @@ export class ParticleMorphGpu implements MorphEngine {
       | 'scaleFill'
       | 'maxPixelRatio'
       | 'pointerPush'
+      | 'introScatter'
     >
   >;
   private readonly callbacks: Pick<ParticleMorphGpuOptions, 'onShapeChange' | 'onContextLost'>;
@@ -351,6 +375,7 @@ export class ParticleMorphGpu implements MorphEngine {
       scaleFill: options.scaleFill ?? (this.mobile ? 0.4 : 0.42),
       maxPixelRatio: options.maxPixelRatio ?? 2,
       pointerPush: options.pointerPush ?? 64,
+      introScatter: options.introScatter ?? false,
     };
     this.callbacks = {
       onShapeChange: options.onShapeChange,
@@ -524,7 +549,9 @@ export class ParticleMorphGpu implements MorphEngine {
     if (!cloud) return;
 
     if (!this.started) {
-      this.from.set(cloud.positions);
+      /* 启动画面要的是「从四周飞入聚成图形」，落地页第一帧要的是「直接就是图形」 */
+      if (this.options.introScatter) this.fillScatter(this.from);
+      else this.from.set(cloud.positions);
       this.started = true;
     } else {
       /* 上一形态的目标位直接成为本次起点：形变中段切换会跳过剩余飞行路径，
@@ -565,12 +592,26 @@ export class ParticleMorphGpu implements MorphEngine {
     this.requestFrame();
   }
 
+  /**
+   * 把起始缓冲填成围绕中心的随机散布（归一化坐标，图形本体大致在 ±1 内）。
+   *
+   * 半径取 1.15~1.9：下界保证粒子一开始在图形之外（否则收敛幅度太小看不出来），
+   * 上界配合 uScale 大致落在画面边缘附近 —— 再远就只是「一堆点从很远处赶来」，
+   * 飞行时间被吃在画外，反而看不出汇聚。
+   */
+  private fillScatter(target: Float32Array): void {
+    for (let i = 0; i < this.count; i += 1) {
+      const angle = hash01(i * 131 + 17) * TAU;
+      const radius = 1.15 + hash01(i * 197 + 29) * 0.75;
+      target[i * 2] = Math.cos(angle) * radius;
+      target[i * 2 + 1] = Math.sin(angle) * radius;
+    }
+  }
+
   setPaused(paused: boolean): void {
     this.paused = paused;
     this.requestFrame();
-  }
-
-  /** 运行时调整核心点径（游乐页滑杆用），下一帧即生效 */
+  }  /** 运行时调整核心点径（游乐页滑杆用），下一帧即生效 */
   setDotRadius(value: number): void {
     this.options.dotRadius = clamp(value, 0.5, 6);
     this.requestFrame();

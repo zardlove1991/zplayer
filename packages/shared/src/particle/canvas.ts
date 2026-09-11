@@ -582,7 +582,7 @@ export function buildPoints(source: ShapeSource, options: SampleOptions): Float3
 }
 
 /*
- * ===================== GPU 采样（particle-morph-gpu.ts 消费） =====================
+ * ===================== GPU 采样（gpu.ts 消费） =====================
  *
  * Canvas 2D 引擎的清晰度天花板在「粒子预算 ≥ 边缘像素数」：粒子数被每帧 fill
  * 成本锁死在几千，采样画布只能按预算反推缩小（见 portrait-shape.ts 的查表）。

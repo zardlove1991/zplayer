@@ -12,6 +12,8 @@ declare global {
     maximizeWindow: () => void
     closeWindow: () => void
     isMaximized: () => Promise<boolean>
+    // 启动画面 → 主进程：加载动画播完，可以揭示主窗（electron/main.js 'boot:done'）
+    bootDone: () => Promise<void>
     onMaximizedChange: (callback: (isMaximized: boolean) => void) => () => void
     // WebDAV 同步配置持久化（userData 文件，清缓存不丢）
     getWebDAVConfig: () => Promise<Record<string, any> | null>

@@ -11,6 +11,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 const INVOKE_CHANNEL_PREFIXES = [
   'window-',
   'app:',
+  'boot:',
   'zplayer:',
   'zplayer-cache:',
   'zplayer-novel:',
@@ -57,6 +58,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),
   isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
+
+  // 启动画面 → 主进程：动画已交付完毕，可以揭示主窗（见 src/boot/main.ts）
+  bootDone: () => ipcRenderer.invoke('boot:done'),
 
   // 最大化状态变化监听（主进程 -> 渲染进程）
   onMaximizedChange: (callback) => {

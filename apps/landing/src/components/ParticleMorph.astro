@@ -46,9 +46,14 @@ const { content } = Astro.props;
 </section>
 
 <script>
-  import { ParticleMorph, isMobileLayout } from '../scripts/particle-morph';
-  import type { MorphShape, RGB } from '../scripts/particle-morph';
-  import type { MorphEngine, ParticleMorphGpu } from '../scripts/particle-morph-gpu';
+  import {
+    ParticleMorph,
+    isMobileLayout,
+    type MorphEngine,
+    type MorphShape,
+    type ParticleMorphGpu,
+    type RGB,
+  } from '@zplayer/shared/particle';
   import { brandShapes } from '../scripts/platform-shapes';
   import { loadRealisticPlatformShapes } from '../scripts/platform-shapes-real';
   import {
@@ -182,7 +187,7 @@ const { content } = Astro.props;
      */
     const bootGpu = async (): Promise<boolean> => {
       if (!canvas) return false;
-      const { createParticleMorphGpu } = await import('../scripts/particle-morph-gpu');
+      const { createParticleMorphGpu } = await import('@zplayer/shared/particle');
       const engine = createParticleMorphGpu(canvas, {
         /*
          * 粒子预算按「应用图标 1:1 原色还原」反推：满覆盖形态的覆盖率

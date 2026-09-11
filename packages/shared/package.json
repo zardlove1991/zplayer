@@ -46,6 +46,13 @@
       },
       "types": "./src/wallpaper/index.ts"
     },
+    "./particle": {
+      "import": {
+        "types": "./src/particle/index.ts",
+        "default": "./src/particle/index.ts"
+      },
+      "types": "./src/particle/index.ts"
+    },
     "./music": {
       "import": {
         "types": "./src/music/index.ts",

@@ -8,7 +8,7 @@
  * 整体覆盖率过高的素材（如实心方块）采样后会糊成一块，边缘点占比过低也撑不起轮廓。
  */
 
-import { fillRoundRect, type MorphShape } from './particle-morph';
+import { fillRoundRect, type MorphShape } from '@zplayer/shared/particle';
 
 /** 以 destination-out 挖空内部，形成轮廓而不是实心块 */
 function cut(ctx: CanvasRenderingContext2D, draw: () => void): void {

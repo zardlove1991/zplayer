@@ -10,7 +10,7 @@
  * 任一截图加载失败即返回 null，组件保留矢量形态（优雅降级）。
  */
 
-import type { MorphShape, SampleOptions } from './particle-morph';
+import type { MorphShape, SampleOptions } from '@zplayer/shared/particle';
 import { drawLaptopArt, drawPhoneArt, drawTvArt } from './device-art';
 
 const SHARED: Omit<SampleOptions, 'count'> = {

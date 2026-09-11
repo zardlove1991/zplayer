@@ -48,7 +48,7 @@
  * 与无损源的梯度伪影差异可忽略（平坦区误判 26 vs 24 像素），无需换无损源。
  */
 
-import type { MorphShape, SampleOptions } from './particle-morph';
+import type { MorphShape, SampleOptions } from '@zplayer/shared/particle';
 
 /** 与 i18n 的 morph.chips[].key 对应 */
 export const PORTRAIT_SHAPE_KEY = 'portrait';

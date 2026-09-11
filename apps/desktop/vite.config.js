@@ -56,12 +56,16 @@ export default defineConfig({
   },
   build: {
     // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）
+    //  + 桌面歌词 lyric.html + 启动画面 boot.html（首启加载动画，见 src/boot/main.ts）
     rollupOptions: {
       input: {
-      main: path.resolve(__dirname, 'index.html'),
-      pet: path.resolve(__dirname, 'pet.html'),
+        main: path.resolve(__dirname, 'index.html'),
+        pet: path.resolve(__dirname, 'pet.html'),
         lyric: path.resolve(__dirname, 'lyric.html'),
-    },
+        // 启动画面独立小 chunk：主包（4.85MB）解析期间 Electron 画不出东西，
+        // 页面与脚本必须与主包完全解耦，才能先一步把画面画出来。
+        boot: path.resolve(__dirname, 'boot.html'),
+      },
     },
   },
   server: {

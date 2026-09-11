@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      启动画面 CSP：这个页面不加载任何远程内容，比主窗（index.html）收得更紧 ——
+      没有 'unsafe-eval'（不跑插件引擎），没有 http(s)（不拉封面/直播源）。
+      connect-src 保留 ws: 供 Vite dev 的 HMR 用；生产构建下这条不生效也无害。
+    -->
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws:;" />
+    <title>ZPlayer</title>
+    <style>
+      /*
+       * 启动画面：一个自包含的深色小窗，独立于主包（4.85MB）加载。
+       *
+       * 底色与主窗 backgroundColor 同色（#04252a），两处一致才不会在
+       * 启动画面 → 主窗切换的瞬间闪一下色差。
+       */
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #04252a;
+        color: #d7e7e4;
+        font-family: 'Space Grotesk', system-ui, -apple-system, 'Noto Sans SC', sans-serif;
+        /* 启动画面不该被选中/拖拽，它不是文档 */
+        user-select: none;
+        -webkit-user-drag: none;
+      }
+      .boot {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background:
+          radial-gradient(circle at 50% 46%, rgba(45, 212, 191, 0.14) 0%, rgba(45, 212, 191, 0) 62%),
+          #04252a;
+      }
+      /* 粒子画布铺满整窗：能量成形点由引擎固定在画布中心 */
+      .boot-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        opacity: 1;
+        /* 落位时与真图交叉淡入淡出；时长由 main.ts 对齐（--boot-fade 仅调试慢放时被改写） */
+        transition: opacity var(--boot-fade, 0.62s) ease;
+      }
+      .boot.landed .boot-canvas {
+        opacity: 0;
+      }
+      /*
+       * 图标本体：粒子汇聚完成后淡入叠上去。
+       * 它是「落位」信号而不是加载内容，所以初始 opacity:0 由 CSS 定，
+       * 不依赖 JS —— 无 WebGL2 / reduced-motion 时 main.ts 会直接给它 .landed，
+       * 同样能看到图标，不会白屏。
+       */
+      .boot-icon {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%) scale(0.96);
+        width: var(--boot-icon-size, 190px);
+        height: var(--boot-icon-size, 190px);
+        /* 与 main.ts 采样时的圆角比例一致，粒子剪影与真图才重合 */
+        border-radius: 22%;
+        opacity: 0;
+        transition: opacity var(--boot-fade, 0.62s) ease,
+          transform var(--boot-fade, 0.62s) cubic-bezier(0.22, 1, 0.36, 1);
+        pointer-events: none;
+      }
+      .boot.landed .boot-icon {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+      .boot-foot {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 26px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 7px;
+        pointer-events: none;
+      }
+      .boot-word {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.34em;
+        color: rgba(153, 246, 228, 0.62);
+      }
+      .boot-status {
+        margin: 0;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        color: rgba(143, 181, 174, 0.9);
+      }
+      /*
+       * 落位后主窗可能还没解析完（4.85MB 单包），启动画面还要再停一会儿。
+       * 静止的图标看起来像卡死，用一条不确定进度条表明"还在载入"。
+       */
+      .boot-bar {
+        width: 132px;
+        height: 2px;
+        border-radius: 2px;
+        background: rgba(45, 212, 191, 0.16);
+        overflow: hidden;
+        opacity: 0;
+        transition: opacity 0.4s ease;
+      }
+      .boot.landed .boot-bar {
+        opacity: 1;
+      }
+      .boot-bar i {
+        display: block;
+        width: 38%;
+        height: 100%;
+        border-radius: 2px;
+        background: linear-gradient(90deg, rgba(45, 212, 191, 0), #2dd4bf, rgba(45, 212, 191, 0));
+        animation: boot-slide 1.35s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      @keyframes boot-slide {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(350%);
+        }
+      }
+      /* 无障碍：不做飞入动画，也不做进度条扫动（main.ts 里已跳过 WebGL 初始化） */
+      @media (prefers-reduced-motion: reduce) {
+        .boot-canvas,
+        .boot-icon,
+        .boot-bar {
+          transition: none;
+        }
+        .boot-bar i {
+          width: 100%;
+          animation: none;
+          opacity: 0.55;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="boot" id="boot">
+      <canvas class="boot-canvas" id="boot-canvas" aria-hidden="true"></canvas>
+      <img class="boot-icon" id="boot-icon" src="./icon-192.png" alt="" width="192" height="192" />
+      <div class="boot-foot">
+        <span class="boot-word">ZPLAYER</span>
+        <p class="boot-status" id="boot-status">正在启动…</p>
+        <span class="boot-bar" aria-hidden="true"><i></i></span>
+      </div>
+    </div>
+    <!-- dev 由 Vite 走 /src/...；生产构建被改写成 ./assets/boot-*.js（base 由插件设为 './'） -->
+    <script type="module" src="/src/boot/main.ts"></script>
+  </body>
+</html>

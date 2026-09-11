@@ -40,6 +40,108 @@ console.log('[main] isDev:', isDev, 'VITE_DEV_SERVER_URL:', process.env.VITE_DEV
 
 let mainWindow
 
+// ========== 启动画面（首启加载动画）==========
+// 主窗入口 chunk 4.85MB，Electron 解析执行完之前渲染进程画不出任何东西，而主窗是
+// frame:false（连原生标题栏都没有）→ 首启就是一段空白窗口。用独立小窗 boot.html
+// 盖住它：该页面与主包零依赖（只引 @zplayer/shared/particle 引擎），几 KB 就能先把
+// 画面画出来，粒子从四周飞入聚成应用图标。
+//
+// 揭示时机 = 两个条件都满足：启动画面动画播完（页面经 'boot:done' 回话）
+//           且 主窗 ready-to-show（主包解析 + 首帧绘制完成）。通常后者更晚，于是
+// 启动画面多停一会儿（图标已落位 + 不确定进度条），而不是提前露出还没上色的主窗。
+// 另有 SPLASH_MAX_MS 兜底：页面异常/加载失败也不能把主窗永远挡在门外。
+const SPLASH_MAX_MS = 6000
+
+let splashWindow = null
+let mainReady = false      // 主窗 ready-to-show
+let splashDone = false     // 启动画面回话
+let bootRevealed = false   // 主窗已揭示（启动画面已收场）
+let splashWatchdog = null
+
+function createSplashWindow() {
+  if (splashWindow && !splashWindow.isDestroyed()) return
+  splashWindow = new BrowserWindow({
+    width: 380,
+    height: 380,
+    frame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    // 与 boot.html 的 body 底色同色：页面首帧绘制之前窗口也不会闪白
+    backgroundColor: '#04252a',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  splashWindow.setAlwaysOnTop(true, 'floating')
+  splashWindow.center()
+
+  if (isDev) {
+    splashWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}/boot.html`)
+  }
+  else {
+    splashWindow.loadFile(path.join(__dirname, '../dist/boot.html'))
+  }
+
+  splashWindow.once('ready-to-show', () => {
+    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show()
+  })
+  splashWindow.on('closed', () => { splashWindow = null })
+  // 页面加载失败（文件缺失 / CSP 拦截 / 脚本报错）也必须放行
+  splashWindow.webContents.once('did-fail-load', (_e, code, desc) => {
+    console.warn('[boot] splash load failed:', code, desc)
+    splashDone = true
+    tryRevealBoot()
+  })
+
+  splashWatchdog = setTimeout(() => forceRevealBoot('watchdog'), SPLASH_MAX_MS)
+}
+
+function tryRevealBoot() {
+  if (bootRevealed) return
+  if (!mainReady || !splashDone) return
+  revealBoot()
+}
+
+/** 兜底放行：无论启动画面有没有回话，都要把主窗交出去 */
+function forceRevealBoot(reason) {
+  if (bootRevealed) return
+  console.warn('[boot] force reveal:', reason)
+  mainReady = true
+  revealBoot()
+}
+
+function revealBoot() {
+  if (bootRevealed) return
+  bootRevealed = true
+  if (splashWatchdog) {
+    clearTimeout(splashWatchdog)
+    splashWatchdog = null
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show()
+    mainWindow.focus()
+  }
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    // destroy 而不是 close：close 会走 BrowserWindow 的 close 事件链，这里只想立刻收掉
+    splashWindow.destroy()
+  }
+  splashWindow = null
+}
+
+ipcMain.handle('boot:done', () => {
+  if (bootRevealed) return
+  splashDone = true
+  tryRevealBoot()
+})
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -48,6 +150,11 @@ function createWindow() {
     minHeight: 600,
     frame: false,                      // 无原生边框，配合自定义 TitleBar
     titleBarStyle: 'hidden',
+    // 主窗先隐藏，等 ready-to-show 再到 revealBoot() 里显示：
+    // 否则 4.85MB 单包解析期间会露出一块空白窗口（白底闪屏）
+    show: false,
+    // 与启动画面 / boot.html 同色，窗口出现瞬间不闪色差
+    backgroundColor: '#04252a',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -62,6 +169,23 @@ function createWindow() {
   } else {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
   }
+
+  // 首帧真正画出来才算"就绪"：这是启动画面判断何时可以收场的唯一依据
+  mainWindow.once('ready-to-show', () => {
+    mainReady = true
+    if (bootRevealed) {
+      // 启动画面早已收场（托盘/activate 重开主窗），直接显示
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show()
+    } else {
+      tryRevealBoot()
+    }
+  })
+
+  // 主页面加载失败不能让应用永远停在启动画面上
+  mainWindow.webContents.once('did-fail-load', (_e, code, desc) => {
+    console.warn('[main] main window load failed:', code, desc)
+    forceRevealBoot('main-did-fail-load')
+  })
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -1891,6 +2015,9 @@ app.on('ready', () => {
   // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
   applyTmdbSessionProxy().catch(() => {})
   protocol.handle('zplayer-cache', handleCacheProtocol)
+  // 先立启动画面：它是独立小 chunk（几 KB），几帧内就能出画面；
+  // 主窗随后才去解析 4.85MB 主包，这段空白正好被启动画面盖住。
+  createSplashWindow()
   createWindow()
   initAutoUpdater(() => mainWindow)
   createPetWindow()

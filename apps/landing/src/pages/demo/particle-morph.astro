@@ -3,7 +3,7 @@
  * 粒子形变效果验证页
  *
  * 用途：在不改动正式落地页的前提下，验证 ParticleMorph 引擎的效果与性能。
- * 验证通过后可将 src/scripts/particle-morph.ts 直接接到正式区块组件里，
+ * 验证通过后可将 @zplayer/shared/particle 直接接到正式区块组件里，
  * 本页与 public/demo/ 下的素材可一并删除。
  */
 import '../../styles/global.css';
@@ -92,7 +92,7 @@ import '../../styles/global.css';
     </div>
 
     <script>
-      import { ParticleMorph, type MorphShape } from '../../scripts/particle-morph';
+      import { ParticleMorph, type MorphShape } from '@zplayer/shared/particle';
       import { platformShapes } from '../../scripts/platform-shapes';
 
       const iconUrl = `${import.meta.env.BASE_URL}demo/desktop-icon.png`;
