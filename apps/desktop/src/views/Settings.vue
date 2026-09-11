@@ -40,6 +40,7 @@ import SourceManager from '../components/sources/SourceManager.vue'
 import TvPairingPanel from '../components/TvPairingPanel.vue'
 import { useRoute } from 'vue-router'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
+import TorrentFileSelectModal from '../components/TorrentFileSelectModal.vue'
 import CacheManager from './cache/CacheManager.vue'
 import { useAppUpdater } from '../composables/useAppUpdater'
 import { useTvPairing as useDesktopTvPairing } from '../composables/useTvPairing'
@@ -93,13 +94,48 @@ async function torrentAdd() {
     magnetInput.value = ''
     pickedTorrentName.value = ''
     pickedTorrentBase64 = ''
-    message.success(`「${snap.name}」已添加，开始下载`)
+    message.success(`「${snap.name}」已添加，请勾选要下载的文件`)
     await refreshTorrentTasks()
+    // 选择性下载：确认勾选前不下载任何内容——元数据到手立即弹框交给用户勾选
+    fileModal.value = { show: true, infoHash: snap.infoHash, name: snap.name, files: snap.files ?? [], initialSelected: [] }
   } catch (e: any) {
     torrentAddError.value = e?.message || '添加失败'
   } finally {
     torrentAdding.value = false
   }
+}
+
+// === 文件勾选弹窗（选择性下载）===
+const fileModal = ref<{
+  show: boolean
+  infoHash: string
+  name: string
+  files: TorrentSnapshot['files']
+  initialSelected: string[]
+}>({ show: false, infoHash: '', name: '', files: [], initialSelected: [] })
+
+function openFileModal(task: TorrentRow) {
+  if (!task.files?.length) { message.warning('先续传任务拿到文件列表后再选择'); return }
+  fileModal.value = {
+    show: true,
+    infoHash: task.infoHash,
+    name: task.name,
+    files: task.files,
+    initialSelected: task.files.filter(f => f.isSelected).map(f => f.path),
+  }
+}
+
+async function onFileModalConfirm(wantedPaths: string[]) {
+  const { infoHash } = fileModal.value
+  try {
+    const snap: TorrentSnapshot = await window.electronAPI.invoke('zplayer:torrent:select-files', { infoHash, wantedPaths })
+    const idx = torrentTasks.value.findIndex(t => t.infoHash === infoHash)
+    if (idx !== -1) torrentTasks.value.splice(idx, 1, { ...torrentTasks.value[idx], ...snap })
+    message.success(`已开始下载 ${wantedPaths.length} 个文件`)
+  } catch (e: any) {
+    message.error(e?.message || '更新文件选择失败')
+  }
+  fileModal.value.show = false
 }
 
 async function refreshTorrentTasks() {
@@ -119,6 +155,7 @@ interface TorrentRow {
   error?: string
   downloadSpeed?: number
   peers?: number
+  files?: TorrentSnapshot['files']
 }
 const displayTasks = computed<TorrentRow[]>(() => {
   if (torrentTasks.value.length > 0) return torrentTasks.value
@@ -138,6 +175,8 @@ function torrentStatusText(task: TorrentRow): string {
     case 'error': return task.error || '出错'
     case 'fetching-metadata': return '获取元数据…'
     case 'downloading': {
+      // 选择性下载：没确认过勾选集时是待选状态，不是 0% 下载
+      if (task.files?.length && !task.files.some(f => f.isSelected)) return '等待选择文件'
       const parts = [`下载中 ${Math.round((task.progress ?? 0) * 100)}%`]
       if (task.downloadSpeed) parts.push(`${(task.downloadSpeed / 1024).toFixed(0)} KB/s`)
       if (task.peers) parts.push(`${task.peers} peers`)
@@ -198,8 +237,14 @@ async function torrentResume(infoHash: string) {
         })
     if (!snap) throw new Error(meta?.magnetURI ? '恢复失败' : '缺少 magnet 元数据，无法续传')
     torrentStore.upsertFromSnapshot(snap)
-    message.success(`「${snap.name}」已恢复下载`)
     refreshTorrentTasks()
+    // 没确认过勾选集的任务：弹框补选，否则会一直 0 速度等待
+    if (snap.files?.length && !snap.files.some(f => f.isSelected)) {
+      message.success(`「${snap.name}」已恢复，请勾选要下载的文件`)
+      fileModal.value = { show: true, infoHash: snap.infoHash, name: snap.name, files: snap.files, initialSelected: [] }
+    } else {
+      message.success(`「${snap.name}」已恢复下载`)
+    }
   } catch (e: any) {
     message.error(e?.message || '恢复失败')
   }
@@ -727,7 +772,7 @@ async function copyConfigQR() {
 
 const SETTINGS_SECTIONS = [
   'sources', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'ai', 'torrent',
+  'music', 'novel', 'novel-data', 'cache', 'ai', 'torrent', 'about',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
@@ -1619,6 +1664,9 @@ function formatBytes(n: number): string {
               :show-indicator="false"
             />
             <div class="torrent-task-actions">
+              <n-button size="small" @click="openFileModal(task)">
+                {{ task.files?.length ? `文件 (${task.files.filter(f => f.isSelected).length}/${task.files.length})` : '文件' }}
+              </n-button>
               <n-button
                 v-if="task.status === 'downloading' || task.status === 'fetching-metadata'"
                 size="small"
@@ -1653,6 +1701,16 @@ function formatBytes(n: number): string {
             <n-button size="small" @click="openTorrentDir">打开目录</n-button>
           </div>
         </section>
+
+        <!-- 文件勾选弹框：添加/续传后选择要下载的文件，确认前不下载 -->
+        <TorrentFileSelectModal
+          :show="fileModal.show"
+          :name="fileModal.name"
+          :files="fileModal.files"
+          :initial-selected="fileModal.initialSelected"
+          @confirm="onFileModalConfirm"
+          @close="fileModal.show = false"
+        />
       </div>
 
       <!-- ============ 缓存管理 ============ -->

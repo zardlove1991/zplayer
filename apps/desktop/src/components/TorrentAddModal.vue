@@ -162,6 +162,7 @@ function fmtBytes(n: number): string {
           播放
         </n-button>
       </div>
+      <div class="hint">点「播放」只下载该视频文件；多文件种子的其余文件可到 设置 → 磁力下载 里勾选下载。</div>
       <n-button quaternary @click="emit('close')">
         关闭
       </n-button>

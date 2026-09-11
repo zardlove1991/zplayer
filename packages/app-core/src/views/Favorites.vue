@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { NModal, NIcon } from 'naive-ui'
 import { FilmOutline, TrashOutline } from '@vicons/ionicons5'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
@@ -20,11 +20,13 @@ import { refreshUpdates, useUpdatesStore } from '@zplayer/shared/video'
 defineOptions({ name: 'Favorites' })
 
 const router = useRouter()
+const route = useRoute()
 const favoriteStore = useFavoriteStore()
 const historyStore = useHistoryStore()
 const siteStore = useSiteStore()
 
-const activeTab = ref<'favorites' | 'history'>('favorites')
+// 初始 tab 支持 query 指定（?tab=history，顶栏「继续观看 → 查看全部」深链用）
+const activeTab = ref<'favorites' | 'history'>(route.query.tab === 'history' ? 'history' : 'favorites')
 const showClearModal = ref(false)
 
 // 更新检测：进页静默刷新（30 分钟节流），有新集的收藏排前 + 列表角标

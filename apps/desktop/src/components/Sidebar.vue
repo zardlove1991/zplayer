@@ -4,11 +4,22 @@ import { computed } from 'vue'
 import { NDropdown } from 'naive-ui'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useSyncStore } from '@zplayer/shared/sync'
+import { useAppUpdater } from '../composables/useAppUpdater'
+import { useSidebarCollapsed } from '../composables/useSidebarCollapsed'
 import { onMounted, onUnmounted } from 'vue'
 
 const siteStore = useSiteStore()
 const syncStore = useSyncStore()
 const router = useRouter()
+
+// 收起态：56px 图标栏（顶栏左侧按钮切换，localStorage 记忆）
+const { collapsed } = useSidebarCollapsed()
+
+// 更新红点：有新版本（可下载/下载中/已下载待装）时亮起，点击直达设置关于页
+const updater = useAppUpdater()
+const updatePending = computed(() =>
+  ['available', 'downloading', 'downloaded'].includes(updater.state),
+)
 
 // macOS 原生红绿灯按钮在左上角，需要给品牌区留出避让空间
 const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
@@ -89,7 +100,7 @@ function handleSiteSelect(key: string | number) {
 </script>
 
 <template>
-  <aside class="sidebar -no-drag">
+  <aside class="sidebar -no-drag" :class="{ 'sidebar--collapsed': collapsed }">
     <!-- 品牌 -->
     <div class="brand" :class="{ 'brand--mac': isMac }">
       <span class="brand-mark">Z</span>
@@ -100,7 +111,7 @@ function handleSiteSelect(key: string | number) {
     <div class="sidebar-scroll">
       <!-- 导航 -->
       <nav class="nav">
-        <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
+        <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
@@ -109,7 +120,7 @@ function handleSiteSelect(key: string | number) {
       <!-- 音乐导航 -->
       <div class="nav-group-label">音乐</div>
       <nav class="nav">
-        <RouterLink v-for="item in musicNavItems" :key="item.path" :to="item.path" class="nav-item">
+        <RouterLink v-for="item in musicNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
@@ -118,7 +129,7 @@ function handleSiteSelect(key: string | number) {
       <!-- 漫画导航 -->
       <div class="nav-group-label">漫画</div>
       <nav class="nav">
-        <RouterLink v-for="item in comicNavItems" :key="item.path" :to="item.path" class="nav-item">
+        <RouterLink v-for="item in comicNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
@@ -127,7 +138,7 @@ function handleSiteSelect(key: string | number) {
       <!-- 小说导航 -->
       <div class="nav-group-label">小说</div>
       <nav class="nav">
-        <RouterLink v-for="item in novelNavItems" :key="item.path" :to="item.path" class="nav-item">
+        <RouterLink v-for="item in novelNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
@@ -136,7 +147,7 @@ function handleSiteSelect(key: string | number) {
       <!-- 听 -->
       <div class="nav-group-label">听</div>
       <nav class="nav">
-        <RouterLink v-for="item in audioNavItems" :key="item.path" :to="item.path" class="nav-item">
+        <RouterLink v-for="item in audioNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
           <span class="nav-label">{{ item.label }}</span>
         </RouterLink>
@@ -146,9 +157,11 @@ function handleSiteSelect(key: string | number) {
     <!-- 固定底部：设置 + 当前源/换源 -->
     <div class="sidebar-footer">
       <div class="settings-bottom">
-        <RouterLink to="/settings" class="nav-item">
+        <RouterLink :to="updatePending ? '/settings?section=about' : '/settings'" class="nav-item" :title="collapsed ? '设置' : undefined">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons.settings"></svg>
           <span class="nav-label">设置</span>
+          <!-- 更新红点：发现新版本时提示（不与同步异常 ! 徽标互斥） -->
+          <span v-if="updatePending" class="nav-dot" title="发现新版本，点击查看"></span>
           <!-- 同步异常指示：quota 满 / 上次失败 -->
           <span v-if="syncStore.quotaExceeded" class="nav-badge nav-badge--error" title="远端存储配额已满，自动同步已停用">
             !
@@ -162,14 +175,14 @@ function handleSiteSelect(key: string | number) {
       <!-- 当前源 / 换源 -->
       <div class="source-footer">
         <!-- 无源：引导添加 -->
-        <div v-if="!siteStore.currentSite" class="source-card source-card--add" @click="router.push('/settings?section=sources')">
+        <div v-if="!siteStore.currentSite" class="source-card source-card--add" title="添加 CMS 源" @click="router.push('/settings?section=sources')">
           <span class="source-add">+</span>
           <span class="source-name source-name--add">添加 CMS 源</span>
         </div>
 
         <!-- 有源：hover 弹出换源下拉 -->
         <n-dropdown v-else trigger="hover" :options="siteOptions" placement="top" @select="handleSiteSelect">
-          <div class="source-card source-card--switch">
+          <div class="source-card source-card--switch" :title="siteStore.currentSite.name">
             <span class="source-dot"></span>
             <span class="source-name">{{ siteStore.currentSite.name }}</span>
             <svg width="12" height="12" viewBox="0 0 16 16" class="source-chevron"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -190,7 +203,50 @@ function handleSiteSelect(key: string | number) {
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
   padding: 14px 10px;
+  transition: width 0.2s ease;
 }
+
+/* === 收起态：56px 图标栏（顶栏左侧按钮切换） === */
+.sidebar--collapsed {
+  width: 56px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.sidebar--collapsed .brand {
+  justify-content: center;
+  gap: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+.sidebar--collapsed .brand-name { display: none; }
+.sidebar--collapsed .nav-item {
+  justify-content: center;
+  padding: 9px 0;
+}
+.sidebar--collapsed .nav-label { display: none; }
+/* 分组标题变分隔线 */
+.sidebar--collapsed .nav-group-label {
+  height: 1px;
+  padding: 0;
+  margin: 14px 6px 6px;
+  background: var(--border);
+  font-size: 0;
+  overflow: hidden;
+}
+/* 角标/红点悬浮到图标右上角 */
+.sidebar--collapsed .nav-badge,
+.sidebar--collapsed .nav-dot {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  margin-left: 0;
+}
+.sidebar--collapsed .source-card {
+  padding: 8px 0;
+  justify-content: center;
+}
+.sidebar--collapsed .source-name,
+.sidebar--collapsed .source-chevron { display: none; }
 
 /* === 滚动导航区：窗口过矮时内部滚动，底部设置/换源固定 === */
 .sidebar-scroll {
@@ -334,6 +390,16 @@ function handleSiteSelect(key: string | number) {
   min-width: 0;
 }
 .source-name--add { color: var(--accent); flex: none; }
+
+/* === 更新红点 === */
+.nav-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger, #e74c3c);
+  margin-left: auto;
+}
 
 /* === 设置项同步异常红点 === */
 .nav-badge {

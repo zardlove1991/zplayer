@@ -16,7 +16,7 @@ export interface TorrentEventPayload {
   downloaded?: number
   total?: number
   message?: string
-  files?: Array<{ path: string, name: string, length: number, isVideo: boolean, streamURL: string }>
+  files?: Array<{ path: string, name: string, length: number, isVideo: boolean, isSelected?: boolean, progress?: number, streamURL: string }>
   error?: string
 }
 
@@ -31,7 +31,7 @@ export interface TorrentSnapshot {
   downloadSpeed: number
   peers: number
   error?: string
-  files: Array<{ path: string, name: string, length: number, isVideo: boolean, streamURL: string }>
+  files: Array<{ path: string, name: string, length: number, isVideo: boolean, isSelected?: boolean, progress?: number, streamURL: string }>
   addedAt: number
   lastAccessedAt: number
 }

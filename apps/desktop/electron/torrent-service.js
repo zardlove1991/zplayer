@@ -153,6 +153,26 @@ function isVideoFile(name) {
   return VIDEO_EXTS.test(name)
 }
 
+// 选择性下载：没有「自动选」——磁力常打包多文件，默认全选=流量灾难，单文件也让用户在
+// 弹框里显式确认后再下载（渲染层添加/续传完成后弹框收集勾选，见 TorrentFileSelectModal）。
+// 任务只有确认过的勾选集（selectedPaths）才开始下载；等待勾选期间 0 速度是预期状态。
+
+/** 纯函数：新旧勾选集 diff（保持 wanted 的顺序，去重由调用方保证） */
+export function diffSelection(current, wanted) {
+  const wantedSet = new Set(wanted)
+  const currentSet = new Set(current)
+  return {
+    toSelect: wanted.filter(p => !currentSet.has(p)),
+    toDeselect: current.filter(p => !wantedSet.has(p)),
+  }
+}
+
+function applyFileSelection(torrent, toDeselect, toSelect) {
+  const byPath = new Map(torrent.files.map(f => [f.path, f]))
+  for (const p of toDeselect) byPath.get(p)?.deselect()
+  for (const p of toSelect) byPath.get(p)?.select()
+}
+
 function refreshFiles(task) {
   const t = task.torrent
   if (!t) return
@@ -161,6 +181,8 @@ function refreshFiles(task) {
     name: f.name,
     length: f.length,
     isVideo: isVideoFile(f.name),
+    isSelected: (task.selectedPaths ?? []).includes(f.path),
+    progress: f.progress,
     streamURL: buildStreamUrl(state.port, task.infoHash, f.path),
   }))
 }
@@ -305,6 +327,10 @@ export async function addTorrent(input, opts = {}, broadcastFn) {
   task.torrent = torrent
   task.status = 'downloading'
   task.error = undefined
+  // 文件级选择性下载：webtorrent 元数据到手默认全选，先全不选再只选回用户确认过的
+  // 勾选集（selectedPaths）。没有确认过 → 全不选，等待弹框勾选，0 速度是预期状态
+  task.selectedPaths = (task.selectedPaths ?? []).filter(p => torrent.files.some(f => f.path === p))
+  applyFileSelection(torrent, torrent.files.map(f => f.path), task.selectedPaths)
   refreshFiles(task)
 
   const send = (type, extra = {}) => broadcast(type, { type, infoHash: task.infoHash, name: task.name, ...snapshotFields(task), ...extra })
@@ -363,8 +389,26 @@ export function selectAndStream(infoHash, filePath) {
   const file = task.files.find(f => f.path === filePath)
   if (!file) throw new Error('文件不在该种子内')
   task.lastAccessedAt = Date.now()
-  task.torrent?.files.find(f => f.path === filePath)?.select()
+  // 播放即选择：多文件种子默认全不选，直接点播放也要把目标文件加进勾选集开始下载
+  if (!(task.selectedPaths ?? []).includes(filePath)) {
+    task.selectedPaths = [...(task.selectedPaths ?? []), filePath]
+    task.torrent.files.find(f => f.path === filePath)?.select()
+    refreshFiles(task)
+  }
   return { url: buildStreamUrl(state.port, infoHash, filePath) }
+}
+
+/** 文件勾选（设置页）：增量 select/deselect，已下载内容保留；任务级勾选记录持久到续传 */
+export function setTorrentFileSelection(infoHash, wantedPaths) {
+  const task = findTask(infoHash)
+  if (!task.torrent) throw new Error('任务未在运行，请先续传')
+  const known = new Set(task.files.map(f => f.path))
+  const wanted = [...new Set(wantedPaths)].filter(p => known.has(p))
+  const { toSelect, toDeselect } = diffSelection(task.selectedPaths ?? [], wanted)
+  applyFileSelection(task.torrent, toDeselect, toSelect)
+  task.selectedPaths = wanted
+  refreshFiles(task)
+  return snapshot(task)
 }
 
 /** LRU 访问时间回写（Player detach 时调，不要求任务在播） */

@@ -7,9 +7,14 @@ import { useRouter } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider } from 'naive-ui'
 import Sidebar from './components/Sidebar.vue'
 import ToastHost from '@zplayer/app-core/components/ToastHost.vue'
-import SearchInput from '@zplayer/app-core/components/SearchInput.vue'
 import WindowControls from './components/WindowControls.vue'
 import TopBarWeather from './components/TopBarWeather.vue'
+import TopBarHistory from './components/TopBarHistory.vue'
+import TopBarCache from './components/TopBarCache.vue'
+import TopBarTheme from './components/TopBarTheme.vue'
+import TopBarUpdate from './components/TopBarUpdate.vue'
+import TopBarCalendar from './components/TopBarCalendar.vue'
+import { useSidebarCollapsed } from './composables/useSidebarCollapsed'
 import FooterPlayer from './components/FooterPlayer.vue'
 import AudioMiniBar from './components/audio/AudioMiniBar.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
@@ -43,6 +48,8 @@ import { useThemeOverrides } from '@zplayer/app-core/composables/useThemeOverrid
 
 useThemeColor()
 const { layerStyle, maskStyle } = useWallpaper()
+// 侧栏收起（顶栏左侧按钮切换，localStorage 记忆）
+const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapsed()
 
 const route = useRoute()
 const router = useRouter()
@@ -285,9 +292,16 @@ watch(
             <div class="main-panel">
               <!-- 顶部栏 -->
               <header class="top-bar -drag">
+                <button class="tb-toggle -no-drag" :title="sidebarCollapsed ? '展开菜单' : '收起菜单'" @click="toggleSidebar" aria-label="切换侧栏">
+                  <svg class="tb-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="2.5" />
+                    <path d="M9.5 3v18" />
+                    <!-- 展开态左侧面板填充，收起后空心，一眼区分状态 -->
+                    <path v-if="!sidebarCollapsed" d="M3 5.5A2.5 2.5 0 0 1 5.5 3h4v18h-4A2.5 2.5 0 0 1 3 18.5z" fill="currentColor" stroke="none" opacity="0.22" />
+                  </svg>
+                </button>
                 <div class="tb-spacer"></div>
-                <div class="tb-search"><SearchInput /></div>
-                <div class="tb-controls -no-drag"><TopBarWeather /><WindowControls /></div>
+                <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><TopBarHistory /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
               </header>
 
               <!-- 路由内容 -->
@@ -371,9 +385,38 @@ watch(
   gap: 12px;
   flex-shrink: 0;
 }
-.tb-spacer { width: 0; }
-.tb-search { flex: 1; display: flex; justify-content: center; }
+.tb-spacer { flex: 1; }
+.tb-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+  flex-shrink: 0;
+}
+.tb-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-hover);
+}
+.tb-toggle-icon {
+  width: 17px;
+  height: 17px;
+}
 .tb-controls { display: flex; align-items: center; flex-shrink: 0; }
+.tb-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--border);
+  flex-shrink: 0;
+}
 .content-area { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
 .player-bar {
   height: 64px;

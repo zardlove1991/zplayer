@@ -73,7 +73,7 @@ function goAllHistory() {
 <template>
   <n-popover v-model:show="show" trigger="click" placement="bottom-end" :width="324" :show-arrow="false">
     <template #trigger>
-      <button class="tb-btn" title="继续观看" @click="show = !show">
+      <button class="tb-btn" title="继续观看">
         <n-icon :component="TimeOutline" size="16" />
       </button>
     </template>

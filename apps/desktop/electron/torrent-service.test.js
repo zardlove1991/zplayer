@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseMagnetUri, buildStreamUrl, pickLruVictims, describeMetadataTimeout, collectDiscoveryState, DEFAULT_ANNOUNCE } from './torrent-service'
+import { parseMagnetUri, buildStreamUrl, pickLruVictims, describeMetadataTimeout, collectDiscoveryState, diffSelection, DEFAULT_ANNOUNCE } from './torrent-service'
 
 const FILE = fileURLToPath(import.meta.url)
 
@@ -125,6 +125,18 @@ describe('pickLruVictims（磁盘上限 LRU）', () => {
     const victims = pickLruVictims(entries, sizes, 2 * 1024 ** 3)
     // 需释放 12GB：a(5) → c(4) → d(2) 共 11GB 仍差 1GB，但 b active 豁免且已无候选
     expect(victims).toEqual(['a', 'c', 'd'])
+  })
+})
+
+describe('diffSelection（选择性下载勾选 diff）', () => {
+  it('新增→toSelect，取消→toDeselect，交集不动', () => {
+    const { toSelect, toDeselect } = diffSelection(['/a', '/b'], ['/b', '/c'])
+    expect(toSelect).toEqual(['/c'])
+    expect(toDeselect).toEqual(['/a'])
+  })
+
+  it('全空 diff', () => {
+    expect(diffSelection([], [])).toEqual({ toSelect: [], toDeselect: [] })
   })
 })
 

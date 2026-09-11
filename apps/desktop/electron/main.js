@@ -14,6 +14,7 @@ import {
   resumeTorrent,
   removeTorrent,
   selectAndStream,
+  setTorrentFileSelection,
   stopTorrentService,
   touchTorrent,
 } from './torrent-service'
@@ -960,6 +961,10 @@ ipcMain.handle('zplayer:torrent:pick-file', async () => {
 ipcMain.handle('zplayer:torrent:stream-url', async (_event, { infoHash, filePath }) => {
   await ensureTorrent()
   return selectAndStream(infoHash, filePath)
+})
+ipcMain.handle('zplayer:torrent:select-files', async (_event, { infoHash, wantedPaths }) => {
+  await ensureTorrent()
+  return setTorrentFileSelection(infoHash, Array.isArray(wantedPaths) ? wantedPaths : [])
 })
 ipcMain.handle('zplayer:torrent:touch', async (_event, { infoHash }) => {
   await ensureTorrent()
