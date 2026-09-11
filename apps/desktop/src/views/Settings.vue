@@ -229,7 +229,7 @@ async function torrentResume(infoHash: string) {
   const isLive = torrentTasks.value.some(t => t.infoHash === infoHash)
   try {
     // 在线任务走 resume；重启后的持久化任务（主进程无 state）走 add 重建
-    const snap = isLive
+    const snap: TorrentSnapshot = isLive
       ? await window.electronAPI.invoke('zplayer:torrent:resume', { infoHash })
       : await window.electronAPI.invoke('zplayer:torrent:add', {
           magnetURI: meta?.magnetURI || '',
