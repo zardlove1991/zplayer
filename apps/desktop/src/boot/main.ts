@@ -27,7 +27,12 @@
  * 以上全部在最后调 `signalDone()`；主进程另有兜底超时，双保险。
  */
 
-import { createParticleMorphGpu, type MorphShape, type ShapeSource } from '@zplayer/shared/particle'
+import {
+  createParticleMorphGpu,
+  type MorphEngine,
+  type MorphShape,
+  type ShapeSource,
+} from '@zplayer/shared/particle'
 
 declare global {
   interface Window {
@@ -112,6 +117,9 @@ const canvasEl = document.getElementById('boot-canvas') as HTMLCanvasElement | n
 const iconEl = document.getElementById('boot-icon') as HTMLImageElement | null
 const statusEl = document.getElementById('boot-status')
 
+/** 当前存活的引擎实例：运行期兜底（error / unhandledrejection）要能停掉它的 rAF 循环 */
+let activeEngine: MorphEngine | null = null
+
 function setStatus(text: string): void {
   if (statusEl) statusEl.textContent = text
 }
@@ -161,6 +169,28 @@ function nextPaint(maxMs = 60): Promise<void> {
       resolve()
     }
     requestAnimationFrame(finish)
+    window.setTimeout(finish, maxMs)
+  })
+}
+
+/**
+ * 等窗口真正可见。`transitionStart` 在 goTo（即 setShapes）那一刻定格，而隐藏窗口里
+ * rAF 不派发 —— 若引擎在 hidden 状态下初始化，粒子会在窗口 show 出来的那一刻从
+ * 动画中段开始播（飞入开头被跳过）。引擎初始化必须排在 visible 之后。
+ * maxMs 兜底：宿主环境万一永远不报 visible 也不能把启动挂在半路，
+ * 最坏退化为原行为（中段起播）。
+ */
+function waitVisible(maxMs = 2000): Promise<void> {
+  if (document.visibilityState === 'visible') return Promise.resolve()
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      document.removeEventListener('visibilitychange', finish)
+      resolve()
+    }
+    document.addEventListener('visibilitychange', finish)
     window.setTimeout(finish, maxMs)
   })
 }
@@ -240,8 +270,11 @@ async function start(): Promise<void> {
     return
   }
 
-  // 3. 先让启动画面的底色/文案落屏，再做后面那次同步采样
+  // 3. 先让启动画面的底色/文案落屏、窗口 show 出来，再做后面那次同步采样。
+  //    顺序不能反：transitionStart 在 setShapes→goTo 那一刻定格，hidden 状态下
+  //    初始化引擎会让飞入动画在窗口可见时从中段开始播（见 waitVisible 注释）。
   await nextPaint()
+  await waitVisible()
 
   // 4. 让粒子形态正好等于真图尺寸 —— 必须在构造引擎前量，因为 scaleFill 只在构造时读一次
   const iconRect = iconEl.getBoundingClientRect()
@@ -268,11 +301,19 @@ async function start(): Promise<void> {
       [4, 37, 42],
       [153, 246, 228],
     ],
+    // WebGL 上下文运行中丢失（驱动重置 / 双显卡切换）：引擎在 handleContextLost
+    // 里已 preventDefault + 自毁，这里落位交棒即可 —— 不能干等 6s watchdog
+    onContextLost: () => {
+      activeEngine = null
+      fallback('图形初始化中断，直接进入', 'context-lost')
+    },
   })
   if (!engine) {
     fallback('此设备不支持 WebGL2', 'no-webgl2')
     return
   }
+  // 挂到模块级引用：运行期兜底（window error 等）要能停掉引擎的 rAF 循环
+  activeEngine = engine
 
   const shape: MorphShape = {
     key: 'boot-icon',
@@ -297,6 +338,7 @@ async function start(): Promise<void> {
   // 采样失败时 goTo 会静默返回，active 停在 -1 → 画面永远是空的，必须显式兜底
   if (engine.activeIndex < 0) {
     engine.destroy()
+    activeEngine = null
     fallback('图标采样失败', 'sample-failed')
     return
   }
@@ -309,15 +351,35 @@ async function start(): Promise<void> {
     land()
     window.setTimeout(() => {
       engine.destroy()
+      activeEngine = null
       signalDone('converged')
     }, CROSSFADE_MS)
   }, CONVERGE_MS)
 }
 
-// 任何未捕获异常都直接放行，绝不让启动画面把应用挡在门外
-window.addEventListener('error', () => signalDone('window-error'))
+/* ========== 运行期兜底 ========== */
+
+/**
+ * 未捕获异常 / Promise 拒绝的兜底。不能只 signalDone 了事 —— 只回话不落位的话，
+ * 主窗还没 ready 时启动画面会冻结在粒子半空（没图标、没进度条），观感像卡死。
+ * 这里改走 fallback：图标交叉淡入盖住可能已冻结的粒子层，短暂停留后交棒；
+ * 引擎一并停掉（destroy 幂等，重复调用安全），防止报错中的 rAF 循环继续空转。
+ * 与正常收敛路径全链路幂等：signalDone 幂等、land 类名重复添加无效。
+ */
+function abortToFallback(reason: string): void {
+  try {
+    activeEngine?.destroy()
+  } catch {
+    // 引擎销毁失败不影响交棒
+  }
+  activeEngine = null
+  fallback(null, reason)
+}
+
+window.addEventListener('error', () => abortToFallback('window-error'))
+window.addEventListener('unhandledrejection', () => abortToFallback('unhandled-rejection'))
 
 start().catch((err) => {
   console.error('[boot] failed:', err)
-  fallback(null, 'exception')
+  abortToFallback('exception')
 })
