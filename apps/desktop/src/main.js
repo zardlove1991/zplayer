@@ -1,12 +1,11 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
-import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
-import { setPlatformHttp } from '@zplayer/shared/core'
-import { setPlatformStorage } from '@zplayer/shared/core'
+import { createPersistedState } from 'pinia-plugin-persistedstate'
+import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage } from '@zplayer/shared/core'
 import { useFilm } from '@zplayer/shared/video'
 import { aggregatedSearch } from '@zplayer/shared/novel'
 import { searchComic } from '@zplayer/shared/comic'
-import { getAllMusicPlatforms, getMusicAdapter } from '@zplayer/shared/music'
+import { getAllMusicPlatforms, getMusicAdapter, useMusicStore } from '@zplayer/shared/music'
 import { useMusicPlayer } from './composables/useMusicPlayer'
 import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
 import { createUniGlobal } from './uni-global'
@@ -62,6 +61,8 @@ setAppPlatform({
   },
   // 视频缓存（Electron 本地下载，TV 无此能力）
   videoCache: { EpisodeCacheButton, CacheAllButton },
+  // 详情页豆瓣短评滚动到底自动加载下一页（TV 缺省保留「加载更多」按钮，走焦点导航）
+  detailCommentsInfiniteScroll: true,
   // 卡片 3D 鼠标跟随倾斜（TV 无鼠标，不注入）
   cardTilt: useCardTilt,
   // 直播播放器端差异（desktop 注入 proxyUrl 原样返回 + 原生控制条；TV 仅 proxyUrl 走 /__proxy/）
@@ -95,8 +96,15 @@ setPlatformStorage({
 const app = createApp(App)
 
 const pinia = createPinia()
-// 注册 persist 插件：stores 里的 persist: true 才能把数据持久化到 localStorage
-pinia.use(piniaPluginPersistedstate)
+// 注册 persist 插件：stores 里的 persist: true 才能把数据持久化到 localStorage。
+// 套版本化包装器：已登记 store 走信封 {__v,data} + 逐级迁移；未登记 store 逐字节直通（零行为变化）。
+pinia.use(createPersistedState({
+  storage: createVersionedStorageLike({
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key),
+  }),
+}))
 app.use(pinia)
 app.use(NaiveUi)
 app.use(router)
@@ -107,6 +115,25 @@ setRouter(router)
 window.uni = createUniGlobal()
 
 app.mount('#app')
+
+// Z宝联动：把音乐播放状态广播给宠物窗口（pet.html 读 'music-state' 切肚皮均衡器 +
+// 注入聊天"正在听"上下文）。localStorage 跨窗口共享，与天气快照同一机制；事件驱动无心跳，
+// 主窗口被杀时宠物侧停留在上次状态属已知边界，下次 play/pause 事件即纠正。
+{
+  const musicStore = useMusicStore(pinia)
+  watch(() => musicStore.playing, (playing) => {
+    try {
+      const song = musicStore.currentSong
+      localStorage.setItem('music-state', JSON.stringify({
+        playing: !!playing,
+        title: (song && song.title) || '',
+        artist: (song && song.artist) || '',
+        at: Date.now(),
+      }))
+    }
+    catch { /* 写不进就算了，纯装饰状态 */ }
+  }, { immediate: true })
+}
 
 // 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）
 {

@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
-import { setPlatformHttp, setPlatformStorage } from '@zplayer/shared/core'
+import { createPersistedState } from 'pinia-plugin-persistedstate'
+import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage } from '@zplayer/shared/core'
 import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore } from '@zplayer/shared/music'
 import { TvHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
 import { createUniGlobal } from './uni-global'
@@ -61,8 +61,15 @@ setPlatformStorage({
 const app = createApp(App)
 
 const pinia = createPinia()
-// persist: true 的 shared store 落 localStorage（Android WebView 可用；真机换机/清数据即丢，可接受）
-pinia.use(piniaPluginPersistedstate)
+// persist: true 的 shared store 落 localStorage（Android WebView 可用；真机换机/清数据即丢，可接受）。
+// 套版本化包装器：已登记 store 走信封 {__v,data} + 逐级迁移；未登记 store 逐字节直通（零行为变化）。
+pinia.use(createPersistedState({
+  storage: createVersionedStorageLike({
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key),
+  }),
+}))
 app.use(pinia)
 
 // 音乐内置源默认全量启用（desktop/mobile 靠私有聚合插件写 enabledBuiltinKeys，TV 无该链路；

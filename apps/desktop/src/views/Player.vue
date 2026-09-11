@@ -25,6 +25,10 @@ import { extractDanmakuTracks, extractVariantUrls } from '@zplayer/shared/m3u8'
 import { parseBilibiliDanmakuXml } from '@zplayer/shared/m3u8/bilibili-xml'
 import { makeDPlayerBackend } from '@/utils/danmaku-backend'
 import type { PlayState } from '@zplayer/shared/watch-room'
+import { useSubtitle } from '@/subtitle/useSubtitle'
+import SubtitleSearchModal from '@/components/SubtitleSearchModal.vue'
+import TorrentAddModal from '@/components/TorrentAddModal.vue'
+import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
@@ -45,6 +49,67 @@ const cacheStore = useVideoCacheStore()
 const introSkip = useIntroSkip()
 const showQuickSkip = ref(false)
 const showOutroSkip = ref(false)
+
+// === torrent 模式（route.query.torrent 存在时）===
+const isTorrent = ref(false)
+const showTorrentAdd = ref(false)
+let torrentDetach: (() => void) | null = null
+async function onTorrentPlay(payload: { infoHash: string, filePath: string }) {
+  showTorrentAdd.value = false
+  isTorrent.value = true
+  loading.value = true
+  error.value = ''
+  // 种子播放不属于任何 CMS 条目：清 filmId 防 persistProgress/弹幕 id 写进 CMS 历史；
+  // 作废 CMS 解析会话 + 清集列表（同深链分支）
+  filmId.value = ''
+  resolveSession++
+  skipSession++
+  playUrls.value = []
+  playUrlNames.value = []
+  currentIndex.value = 0
+  const torrentPlayer = useTorrentPlayer()
+  torrentDetach = () => torrentPlayer.detach()
+  try {
+    const url = await torrentPlayer.attach(payload.infoHash, payload.filePath)
+    loading.value = false
+    await initPlayer(url, 0)
+  } catch (e: any) {
+    loading.value = false
+    error.value = e?.message || '磁力任务不可用'
+  }
+}
+
+// === 外挂字幕（desktop 专属，设计：FEATURE-SUBTITLE-TORRENT-DESKTOP-DESIGN.md §一）===
+const subtitle = useSubtitle({
+  getPlayerContainer: () => playerContainer.value,
+  notify: (msg) => message.info(msg),
+})
+const showSubtitleSearch = ref(false)
+const showSubtitleMenu = ref(false)
+function onSubtitleLoad(files: { name: string, bytes: Uint8Array }[]) {
+  subtitle.loadDownloaded(files)
+  showSubtitleSearch.value = false
+}
+// 字幕延迟统一入口（快捷键与弹出菜单共用）
+function adjustSubtitleDelay(delta: number) {
+  const next = Math.max(-30000, Math.min(30000, playerStore.subtitleDelayMs + delta))
+  playerStore.subtitleDelayMs = next
+  message.info(`字幕延迟 ${next >= 0 ? '+' : ''}${next}ms`)
+}
+// 字幕延迟快捷键：[ 延后 -500ms，] 延后 +500ms（写入 store 持久化）
+function onSubtitleHotkey(e: KeyboardEvent) {
+  if (e.key !== '[' && e.key !== ']') return
+  // 输入框（弹幕发送框/搜索框）内打字不触发
+  const t = e.target as HTMLElement | null
+  if (e.isComposing || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) return
+  adjustSubtitleDelay(e.key === ']' ? 500 : -500)
+}
+
+async function onSubtitleDrop(e: DragEvent) {
+  const file = e.dataTransfer?.files?.[0]
+  if (!file) return
+  await subtitle.loadFromFile(file)
+}
 const currentSource = ref<'cache' | 'online'>('online')
 const cacheBusy = ref(false)
 
@@ -253,13 +318,45 @@ onMounted(() => {
   }
 })
 
+onMounted(() => {
+  window.addEventListener('keydown', onSubtitleHotkey)
+
+  // === torrent 分支（route.query.torrent + file）：跳过 CMS 解析链，直连本地流服务 ===
+  const torrentHash = route.query.torrent as string | undefined
+  const torrentFile = route.query.file ? decodeURIComponent(route.query.file as string) : ''
+  if (torrentHash) {
+    isTorrent.value = true
+    loading.value = true
+    error.value = '' // 深链模式第一个 onMounted 必设「没有播放地址」，torrent 分支要清掉
+    // 作废进行中的 CMS 解析会话 + 清 CMS 集列表（防迟到解析顶掉磁力流 / ended 拉回 CMS 下一集）
+    resolveSession++
+    skipSession++
+    playUrls.value = []
+    playUrlNames.value = []
+    currentIndex.value = 0
+    const torrentPlayer = useTorrentPlayer()
+    torrentDetach = () => torrentPlayer.detach()
+    torrentPlayer.attach(torrentHash, torrentFile)
+      .then((url) => {
+        loading.value = false
+        return initPlayer(url, 0)
+      })
+      .catch((e) => {
+        loading.value = false
+        error.value = e?.message || '磁力任务不可用'
+      })
+  }
+})
+
 onUnmounted(() => {
   isPageActive = false
   resolveSession++
   saveProgress()
   scheduleDataSync()
   handoffToMiniPlayer()
-  destroyPlayer()
+  window.removeEventListener('keydown', onSubtitleHotkey)
+  destroyPlayer({ silent: true })
+  torrentDetach?.()
 })
 
 /**
@@ -411,10 +508,14 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       extendOptions: async (options) => {
         // LunaTV 式标记:右键把当前位置记为片头结束点/片尾开始点(全番生效)
         options.contextmenu = [
+          { text: '加载本地字幕…', click: () => subtitle.loadLocal() },
+          { text: '在线搜索字幕…', click: () => { showSubtitleSearch.value = true } },
+          // 无条件出现（extendOptions 求值时 loadedName 恒空，三元会生成死菜单项）；click 内守卫
+          { text: '关闭字幕', click: () => { if (subtitle.loadedName.value) subtitle.dispose() } },
           { text: '标记片头（当前位置）', click: () => markIntroFromCurrent() },
           { text: '标记片尾（当前位置）', click: () => markOutroFromCurrent() },
         ]
-        if (playerStore.danmakuEnabled) {
+        if (playerStore.danmakuEnabled && !isTorrent.value) {
           const api = playerStore.danmakuApi.trim().replace(/\/v3\/?$/i, '').replace(/\/+$/, '')
           options.danmaku = {
             id: currentDanmakuId(),
@@ -515,6 +616,12 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
         const time = video.currentTime
         const duration = video.duration || 0
         if (time <= 0) return
+        // 字幕渲染（overlay 未挂载时惰性挂载）
+        if (!subtitle.overlay.isAttached) {
+          const c = playerContainer.value
+          if (c) subtitle.overlay.attach(c)
+        }
+        subtitle.overlay.tick(time)
         // 快速跳过按钮:无逐片缓存 + 片头区域(<180s)显示;用户拖走/跳过后隐藏。
         if (showQuickSkip.value && (time > 180 || time < 5)) showQuickSkip.value = false
         // 片尾跳过提示:进入片尾区(outro 起点 或 最后 90s)时显示。
@@ -557,6 +664,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       onEndedAutoPlayNext: () => {
         // 房间内非房员:不切下一集,让房员继续跟随房主
         if (isInRoom.value && !isOwner.value) return false
+        if (isTorrent.value) return false // 种子单文件,无 CMS 下一集可接
         if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
           switchEpisode(currentIndex.value + 1)
           return true
@@ -602,6 +710,10 @@ function skipOutro() {
       applyPlanNow()
     }
   }
+  if (isTorrent.value) {
+    if (video) video.pause()
+    return
+  }
   if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
     switchEpisode(currentIndex.value + 1)
   } else {
@@ -621,6 +733,7 @@ function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, s
   if (
     session !== skipSession
     || hasSkippedOutro.value
+    || isTorrent.value
     || outroStartTime == null
     || !playerStore.autoSkipIntroOutro
     || (isInRoom.value && !isOwner.value)
@@ -636,7 +749,14 @@ function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, s
   return true
 }
 
-function destroyPlayer() {
+function destroyPlayer(opts: { silent?: boolean } = {}) {
+  // 换集语义：字幕卸载但偏好保留（设计 §1.5）；页面卸载时 silent 不 toast
+  if (subtitle.loadedName.value && !opts.silent) {
+    subtitle.dispose()
+    message.info('字幕已因切换视频卸载，可重新加载')
+  } else {
+    subtitle.dispose()
+  }
   // 期 3:hls + dp + video handler 统一由 playerLoader.destroy() 接管
   if (playerLoader) {
     playerLoader.destroy()
@@ -767,7 +887,11 @@ const {
       </n-breadcrumb>
 
       <!-- 播放器：容器始终渲染（v-if 会延迟挂载导致 initPlayer 找不到 ref → 死锁转圈） -->
-      <div class="dp-wrap">
+      <div
+        class="dp-wrap"
+        @dragover.prevent
+        @drop.prevent="onSubtitleDrop"
+      >
         <div ref="playerContainer" class="dplayer-host"></div>
 
         <!-- 加载覆盖层 -->
@@ -791,6 +915,62 @@ const {
           跳过片头 {{ playerStore.quickSkipSeconds }}s
         </button>
 
+        <!-- 右上工具组：字幕 / 磁力 + 箭头弹出菜单 -->
+        <div v-if="showSubtitleMenu" class="tools-backdrop" @click="showSubtitleMenu = false"></div>
+        <div class="media-tools">
+          <button class="tool-btn" title="在线搜索字幕" @click="showSubtitleSearch = true">
+            字幕
+          </button>
+          <button class="tool-btn" title="磁力 / 种子播放" @click="showTorrentAdd = true">
+            磁力
+          </button>
+          <button
+            class="tool-btn tool-chevron"
+            :class="{ open: showSubtitleMenu }"
+            title="字幕选项"
+            @click.stop="showSubtitleMenu = !showSubtitleMenu"
+          >
+            <svg width="10" height="10" viewBox="0 0 16 16"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          </button>
+          <div v-if="showSubtitleMenu" class="tools-menu">
+            <button class="menu-item" @click="subtitle.loadLocal(); showSubtitleMenu = false">
+              加载本地字幕…
+            </button>
+            <button class="menu-item" @click="showSubtitleSearch = true; showSubtitleMenu = false">
+              在线搜索字幕…
+            </button>
+            <button
+              class="menu-item"
+              :disabled="!subtitle.loadedName.value"
+              @click="subtitle.dispose(); showSubtitleMenu = false"
+            >
+              关闭字幕{{ subtitle.loadedName.value ? `（${subtitle.loadedName.value}）` : '' }}
+            </button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" @click="adjustSubtitleDelay(-500)">
+              字幕提前 0.5s
+            </button>
+            <button class="menu-item" @click="adjustSubtitleDelay(500)">
+              字幕延后 0.5s（当前 {{ playerStore.subtitleDelayMs >= 0 ? '+' : '' }}{{ playerStore.subtitleDelayMs }}ms）
+            </button>
+          </div>
+        </div>
+
+        <SubtitleSearchModal
+          v-if="showSubtitleSearch"
+          :film-name="filmName"
+          :episode-number="currentIndex + 1"
+          @close="showSubtitleSearch = false"
+          @load="onSubtitleLoad"
+        />
+
+        <TorrentAddModal
+          v-if="showTorrentAdd"
+          :show="true"
+          @close="showTorrentAdd = false"
+          @play="onTorrentPlay"
+        />
+
         <!-- 片尾跳过提示 -->
         <button
           v-if="showOutroSkip"
@@ -813,8 +993,8 @@ const {
         </div>
       </div>
 
-      <!-- 缓存当前集 -->
-      <div class="cache-row">
+      <!-- 缓存当前集（torrent 模式无 CMS 源，不适用） -->
+      <div v-if="!isTorrent" class="cache-row">
         <button
           class="cache-btn"
           :class="{ active: currentSource === 'cache' }"
@@ -832,8 +1012,8 @@ const {
         </div>
       </div>
 
-      <!-- 快捷导航 -->
-      <div class="quick-nav">
+      <!-- 快捷导航（torrent 模式单文件，无选集概念） -->
+      <div v-if="!isTorrent" class="quick-nav">
         <button class="nav-item prev" :class="{ disabled: currentIndex === 0 || syncDisableControls }" @click="prevEpisode">
           <svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
           <span>上一集</span>
@@ -849,7 +1029,7 @@ const {
       </div>
 
       <!-- 选集列表 -->
-      <div v-if="episodesRendered" v-show="showEpisodes" ref="epListRef" class="ep-list">
+      <div v-if="!isTorrent && episodesRendered" v-show="showEpisodes" ref="epListRef" class="ep-list">
         <div class="ep-grid">
           <button
             v-for="ep in episodes"
@@ -960,6 +1140,69 @@ const {
 }
 .quick-skip-btn:hover { background: var(--accent); transform: scale(1.04); }
 .quick-skip-btn:active { transform: scale(0.97); }
+
+/* 右上工具组：字幕 / 磁力 / 弹出菜单 */
+.media-tools {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tools-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+}
+.tool-btn {
+  padding: 5px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, transform 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tool-btn:hover { background: var(--accent); color: #fff; transform: scale(1.04); }
+.tool-btn:active { transform: scale(0.97); }
+.tool-chevron { padding: 5px 8px; }
+.tool-chevron.open { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tool-chevron svg { transition: transform 0.2s; }
+.tool-chevron.open svg { transform: rotate(180deg); }
+
+.tools-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 230px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+}
+.menu-item {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.menu-item:hover:not(:disabled) { background: var(--bg-elevated, rgba(255,255,255,0.06)); }
+.menu-item:disabled { color: var(--text-muted); cursor: default; opacity: 0.55; }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 0; }
 
 /* 片尾跳过提示 */
 .outro-skip-btn {

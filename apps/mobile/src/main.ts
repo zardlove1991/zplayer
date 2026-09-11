@@ -1,4 +1,4 @@
-import { setPlatformHttp, setPlatformStorage  } from '@zplayer/shared/core'
+import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage  } from '@zplayer/shared/core'
 
 import { createPinia } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
@@ -25,12 +25,13 @@ setPlatformStorage({
 })
 
 const pinia = createPinia()
+// persist storage 套版本化包装器：已登记 store 走信封 {__v,data} + 逐级迁移；未登记 store 逐字节直通（零行为变化）
 pinia.use(createPersistedState({
-  storage: {
+  storage: createVersionedStorageLike({
     getItem: (key: string) => uni.getStorageSync(key) || null,
     setItem: (key: string, value: string) => uni.setStorageSync(key, value),
     removeItem: (key: string) => uni.removeStorageSync(key),
-  },
+  }),
 }))
 
 export function createApp() {

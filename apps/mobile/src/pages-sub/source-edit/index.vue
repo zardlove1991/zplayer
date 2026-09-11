@@ -1,7 +1,8 @@
 <script setup lang="ts">
 
-import type { Site } from '@zplayer/shared/video'
+import type { Site, ProbeResult } from '@zplayer/shared/video'
 import type { SiteHealth } from '@/types/site-health'
+import { probeSite, normalizeProbeTarget, findExistingSite, suggestSiteName, summarizeProbeFailure } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useSiteHealth } from '@/composables/useSiteHealth'
 import { onAppJsonFilePicked, startAppJsonFilePick } from '@/utils/app-file-picker'
@@ -46,6 +47,72 @@ async function onTestConnection() {
   }
 }
 
+// ===== 贴 URL 智能装源（粘贴链接自动识别，Stremio addon 式体验）=====
+const showProbePopup = ref(false)
+const probeUrl = ref('')
+const probing = ref(false)
+const probeResult = ref<ProbeResult | null>(null)
+const selectedWinner = ref(0)
+const probeName = ref('')
+
+function openProbe() {
+  showProbePopup.value = true
+}
+
+function closeProbe() {
+  showProbePopup.value = false
+  probeUrl.value = ''
+  probing.value = false
+  probeResult.value = null
+  selectedWinner.value = 0
+  probeName.value = ''
+}
+
+async function startProbe() {
+  if (probing.value) return
+  const check = normalizeProbeTarget(probeUrl.value)
+  if (!check.ok) {
+    uni.showToast({ title: check.reason, icon: 'none' })
+    return
+  }
+  probing.value = true
+  probeResult.value = null
+  try {
+    const result = await probeSite(check.url)
+    probeResult.value = result
+    if (result.winners.length) {
+      selectedWinner.value = 0
+      probeName.value = suggestSiteName(result.url)
+    } else {
+      uni.showToast({ title: '未识别出 CMS 源，可手动填写', icon: 'none' })
+    }
+  } catch (e: any) {
+    uni.showToast({ title: e?.message || '探测失败', icon: 'none' })
+  } finally {
+    probing.value = false
+  }
+}
+
+function applyProbeToForm() {
+  const r = probeResult.value
+  const w = r?.winners[selectedWinner.value]
+  if (!r || !w) return
+  if (findExistingSite(siteStore.sites, r.url, w.type)) {
+    uni.showToast({ title: '该源已存在（仍可通过下方保存强制重复添加）', icon: 'none' })
+  }
+  form.name = probeName.value.trim() || suggestSiteName(r.url)
+  form.url = r.url
+  form.type = w.type
+  // 探测验证时用的 ext 必须原样带回（alist 两种形态 / appys-v2 的 api 就是 ext，
+  // 丢了=保存即废源）。w.ext === '' 也是合法结论（t4-drpys 的 extend= 空参），
+  // hasStringExt 显式标记走 string 通道，不能用真值判断折叠。
+  // 编辑态进来的旧站 ext 在此被探测结果覆盖，属预期（探测就是重新识别该站）。
+  originalStringExt.value = w.ext ?? ''
+  hasStringExt.value = w.ext !== undefined
+  form.ext = {}
+  closeProbe()
+}
+
 const adapterTypes = [
   { label: 'T1 JSON', value: 't1' },
   { label: 'T0 XML', value: 't0' },
@@ -81,13 +148,16 @@ const form = reactive({
   ext: {} as Record<string, any>,
 })
 const bilibiliRid = ref(3)
-// 编辑 string ext 站点时暂存原始 ext(t3 系 API 地址等),保存/预览时原样带回
+// 编辑 string ext 站点时暂存原始 ext(t3 系 API 地址等),保存/预览时原样带回。
+// hasStringExt 显式标记 string 通道激活 —— 空串 '' 是合法 string ext(t4-drpys 的 extend=),
+// 不能用真值判断折叠进 object 通道,否则探测验证过 ext='' 的源保存后变成 '{}' 漂移失效。
 const originalStringExt = ref('')
+const hasStringExt = ref(false)
 
 /** 表单 ext 的最终写回值:bilibili 用 rid;string ext 站点用原始 string;其余用表单 */
 function resolveFormExt(): string | Record<string, any> {
   if (form.type === 'bilibili') return { rid: bilibiliRid.value }
-  if (originalStringExt.value) return originalStringExt.value
+  if (hasStringExt.value) return originalStringExt.value
   return form.ext
 }
 
@@ -122,9 +192,11 @@ onLoad((options: any) => {
       // (2026-09 审查 P1-1)
       if (typeof site.ext === 'string') {
         originalStringExt.value = site.ext
+        hasStringExt.value = true
         form.ext = {}
       } else {
         originalStringExt.value = ''
+        hasStringExt.value = false
         form.ext = site.ext || {}
       }
       if (site.type === 'bilibili') {
@@ -134,6 +206,7 @@ onLoad((options: any) => {
     }
     else {
       originalStringExt.value = ''
+      hasStringExt.value = false
     }
   }
 })
@@ -280,6 +353,12 @@ function goBack() {
     </view>
 
     <view class="form">
+      <view class="probe-entry" @tap="openProbe">
+        <text class="probe-entry-text">
+          粘贴链接自动识别
+        </text>
+        <wd-icon name="arrow-right" size="14px" color="var(--zy-accent)" />
+      </view>
       <view class="field">
         <text class="field-label">
           名称
@@ -385,6 +464,90 @@ function goBack() {
       </view>
       <wd-gap :height="50" />
     </wd-action-sheet>
+
+    <!-- 粘贴链接自动识别弹层 -->
+    <wd-popup v-model="showProbePopup" position="bottom" :safe-area-inset-bottom="true" :z-index="500" custom-style="border-radius: 24rpx 24rpx 0 0; max-height: 80vh;" @close="closeProbe">
+      <view class="probe-sheet">
+        <view class="probe-sheet-head">
+          <text class="probe-sheet-title">
+            粘贴链接自动识别
+          </text>
+          <wd-icon name="close" size="18px" color="var(--zy-text-secondary)" @tap="closeProbe" />
+        </view>
+        <view class="probe-input-row">
+          <input
+            v-model="probeUrl"
+            class="probe-input"
+            placeholder="粘贴源 API 地址…"
+            placeholder-class="field-placeholder"
+            :disabled="probing"
+          >
+          <view class="probe-go" :class="{ busy: probing }" @tap="startProbe">
+            <text class="probe-go-text">
+              {{ probing ? '识别中' : '开始识别' }}
+            </text>
+          </view>
+        </view>
+
+        <view v-if="probing || probeResult" class="probe-attempts">
+          <text
+            v-for="a in probeResult?.attempts ?? []"
+            :key="`${a.type}:${a.form ?? ''}`"
+            class="probe-chip"
+            :class="a.ok ? 'is-ok' : 'is-bad'"
+          >
+            {{ a.type }}{{ a.form ? `·${a.form}` : '' }} {{ a.ok ? `✓ ${a.categoryCount}` : '✗' }}
+          </text>
+        </view>
+
+        <template v-if="probeResult?.winners.length">
+          <view class="probe-winners">
+            <view
+              v-for="(w, i) in probeResult.winners"
+              :key="`${w.type}:${w.form ?? ''}`"
+              class="probe-winner"
+              :class="{ active: selectedWinner === i }"
+              @tap="selectedWinner = i"
+            >
+              <text class="probe-winner-type">
+                {{ w.type }}{{ w.form ? ` · ${w.form}` : '' }}
+              </text>
+              <text class="probe-winner-meta">
+                {{ w.categories.length }} 个分类
+              </text>
+            </view>
+          </view>
+          <view class="field">
+            <text class="field-label">
+              名称
+            </text>
+            <input v-model="probeName" class="field-input" placeholder="站名建议，可改">
+          </view>
+          <view v-if="probeResult.winners[selectedWinner]?.sample.length" class="probe-samples">
+            <text v-for="v in probeResult.winners[selectedWinner]!.sample" :key="v.id" class="probe-sample">
+              {{ v.name }}
+            </text>
+          </view>
+          <view class="probe-apply" @tap="applyProbeToForm">
+            <text class="probe-apply-text">
+              填入表单
+            </text>
+          </view>
+        </template>
+
+        <view v-else-if="probeResult && !probeResult.winners.length" class="probe-fail">
+          <text class="probe-fail-title">
+            未能识别出 CMS 源，逐类型失败原因：
+          </text>
+          <text v-for="line in summarizeProbeFailure(probeResult)" :key="line" class="probe-fail-line">
+            {{ line }}
+          </text>
+          <text class="probe-fail-hint">
+            可关闭弹层改用手动填写表单
+          </text>
+        </view>
+      </view>
+    </wd-popup>
   </view>
 </template>
 
@@ -393,6 +556,163 @@ function goBack() {
   min-height: 100vh;
   background: var(--zy-bg);
 }
+
+/* ===== 贴 URL 智能装源 ===== */
+.probe-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 28rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+  background: color-mix(in srgb, var(--zy-accent) 6%, transparent);
+}
+.probe-entry-text {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--zy-accent);
+}
+.probe-sheet {
+  padding: 28rpx 32rpx calc(28rpx + env(safe-area-inset-bottom));
+}
+.probe-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+.probe-sheet-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+}
+.probe-input-row {
+  display: flex;
+  gap: 16rpx;
+}
+.probe-input {
+  flex: 1;
+  height: 72rpx;
+  padding: 0 20rpx;
+  border-radius: 12rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  font-size: 24rpx;
+  color: var(--zy-text);
+}
+.probe-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 28rpx;
+  border-radius: 12rpx;
+  background: var(--zy-accent);
+}
+.probe-go.busy {
+  opacity: 0.6;
+}
+.probe-go-text {
+  font-size: 24rpx;
+  color: #fff;
+}
+.probe-attempts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 20rpx;
+}
+.probe-chip {
+  font-size: 20rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid var(--zy-border);
+  color: var(--zy-text-secondary);
+}
+.probe-chip.is-ok {
+  color: var(--zy-accent);
+  border-color: color-mix(in srgb, var(--zy-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--zy-accent) 10%, transparent);
+}
+.probe-chip.is-bad {
+  opacity: 0.6;
+}
+.probe-winners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+.probe-winner {
+  padding: 14rpx 20rpx;
+  border-radius: 12rpx;
+  border: 1rpx solid var(--zy-border);
+}
+.probe-winner.active {
+  border-color: var(--zy-accent);
+  background: color-mix(in srgb, var(--zy-accent) 10%, transparent);
+}
+.probe-winner-type {
+  display: block;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+}
+.probe-winner-meta {
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+}
+.probe-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  padding: 0 28rpx 20rpx;
+}
+.probe-sample {
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  background: var(--zy-bg-card);
+  border-radius: 8rpx;
+  padding: 6rpx 14rpx;
+  max-width: 320rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.probe-apply {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80rpx;
+  margin: 10rpx 0 0;
+  border-radius: 12rpx;
+  background: var(--zy-accent);
+}
+.probe-apply-text {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #fff;
+}
+.probe-fail {
+  margin-top: 20rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+.probe-fail-title {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+}
+.probe-fail-line {
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  word-break: break-all;
+}
+.probe-fail-hint {
+  margin-top: 10rpx;
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+}
+
 
 .edit-header {
   display: flex;

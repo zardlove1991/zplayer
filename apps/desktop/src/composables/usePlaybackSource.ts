@@ -47,7 +47,8 @@ export function parseEpisodeUrl(raw: string, index = 0): ParsedEpisodeUrl {
 }
 
 interface PlaybackAdapterLike {
-  getPlayUrl(playFlag: string, playUrl: string): Promise<CmsPlayUrl[]>
+  capabilities: { playUrl: boolean }
+  getPlayUrl?(playFlag: string, playUrl: string): Promise<CmsPlayUrl[]>
 }
 
 export interface PlaybackSourceDeps {
@@ -70,7 +71,7 @@ export async function resolvePlaybackSource(
   let onlineUrl = request.rawUrl
   if (!DIRECT_MEDIA_URL.test(onlineUrl)) {
     const adapter = deps.getAdapter(request.siteId)
-    if (!adapter) throw new Error('找不到可用播放源')
+    if (!adapter?.capabilities.playUrl || !adapter.getPlayUrl) throw new Error('找不到可用播放源')
 
     const results = await adapter.getPlayUrl(request.playFlag, onlineUrl)
     onlineUrl = results.find(item => item.url)?.url || ''

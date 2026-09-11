@@ -4,29 +4,37 @@ import type { CmsVideo } from '../adapters/types'
 export function useFilm() {
   const { currentAdapter, sites, getAdapter } = useSource()
 
+  // Step 2 守卫统一收口：capabilities 声明 + 方法存在双检查，不支持则降级（空/null）而非抛错。
+  // 走 useFilm 的调用方（desktop Player/Search 主路径、缓存按钮、petBridge）自动获得降级。
+
   async function getCategories() {
-    if (!currentAdapter.value) return []
-    return currentAdapter.value.getCategories()
+    const a = currentAdapter.value
+    if (!a?.capabilities.categories || !a.getCategories) return []
+    return a.getCategories()
   }
 
   async function getVideoList(tid: string, page: number, filters?: Record<string, any>) {
-    if (!currentAdapter.value) return null
-    return currentAdapter.value.getVideoList(tid, page, filters)
+    const a = currentAdapter.value
+    if (!a?.capabilities.list || !a.getVideoList) return null
+    return a.getVideoList(tid, page, filters)
   }
 
   async function getVideoDetail(id: string) {
-    if (!currentAdapter.value) return null
-    return currentAdapter.value.getVideoDetail(id)
+    const a = currentAdapter.value
+    if (!a?.capabilities.detail || !a.getVideoDetail) return null
+    return a.getVideoDetail(id)
   }
 
   async function search(keyword: string, page: number) {
-    if (!currentAdapter.value) return null
-    return currentAdapter.value.search(keyword, page)
+    const a = currentAdapter.value
+    if (!a?.capabilities.search || !a.search) return null
+    return a.search(keyword, page)
   }
 
   async function getPlayUrl(playFlag: string, playUrl: string) {
-    if (!currentAdapter.value) return []
-    return currentAdapter.value.getPlayUrl(playFlag, playUrl)
+    const a = currentAdapter.value
+    if (!a?.capabilities.playUrl || !a.getPlayUrl) return []
+    return a.getPlayUrl(playFlag, playUrl)
   }
 
   /**
@@ -42,7 +50,7 @@ export function useFilm() {
     const SEARCH_TIMEOUT_MS = 8000
     const searchOne = async (site: { id: string, name: string }) => {
       const adapter = getAdapter(site.id)
-      if (!adapter) return []
+      if (!adapter?.capabilities.search || !adapter.search) return []
       try {
         const res = await adapter.search(kw, 1)
         return (res?.list || []).slice(0, PER_SOURCE_LIMIT).map(v => ({

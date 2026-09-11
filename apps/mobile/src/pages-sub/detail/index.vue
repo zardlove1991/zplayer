@@ -143,7 +143,7 @@ async function openWork(w: TmdbCreditItem) {
     return
   }
   const adapter = createAdapter(siteStore.currentSite)
-  if (!adapter) {
+  if (!adapter || !adapter.capabilities.search || !adapter.search) {
     searchActor(w.title)
     return
   }
@@ -232,7 +232,10 @@ async function loadDetail() {
   loading.value = true
   try {
     const adapter = createAdapter(siteStore.currentSite)
-    detail.value = await adapter.getVideoDetail(id)
+    // capabilities 守卫：源不支持详情时 detail 置 null（走 catch 同款失败终态）
+    detail.value = adapter.capabilities.detail && adapter.getVideoDetail
+      ? await adapter.getVideoDetail(id)
+      : null
     if (detail.value) {
       const hist = historyStore.history.find(
         h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId,
@@ -417,7 +420,10 @@ async function resolvePlayUrl(playFlag: string, urlPart: string): Promise<string
   if (!siteStore.currentSite) return urlPart
   try {
     const adapter = createAdapter(siteStore.currentSite)
-    const results = await adapter.getPlayUrl(playFlag, urlPart)
+    // capabilities 守卫：源不支持解析时降级为空结果，回落原 URL
+    const results = adapter.capabilities.playUrl && adapter.getPlayUrl
+      ? await adapter.getPlayUrl(playFlag, urlPart)
+      : []
     if (results.length) return results[0].url
   }
   catch (e) {

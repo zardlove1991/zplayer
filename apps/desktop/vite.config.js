@@ -27,7 +27,7 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron',
             rollupOptions: {
-              external: ['electron', 'socket.io'],
+              external: ['electron', 'socket.io', 'webtorrent', 'parse-torrent'],
             },
           },
         },

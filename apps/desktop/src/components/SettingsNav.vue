@@ -8,7 +8,7 @@ import {
   CloudUploadOutline,
   KeyOutline,
   SparklesOutline,
-  DownloadOutline,
+  DownloadOutline, CloudDownloadOutline,
   ServerOutline,
   QrCodeOutline,
   SpeedometerOutline,
@@ -45,6 +45,7 @@ const navGroups: NavGroup[] = [
       { id: 'playback', label: '播放设置', icon: PlayCircleOutline },
       { id: 'tmdb', label: 'TMDB 配置', icon: KeyOutline },
       { id: 'video-data', label: '数据管理', icon: FilmOutline },
+      { id: 'torrent', label: '磁力下载', icon: CloudDownloadOutline },
     ],
   },
   {

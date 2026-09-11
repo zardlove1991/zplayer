@@ -77,4 +77,22 @@ describe('buildSystemHint', () => {
     const w = { city: { city: '广州' }, now: { weather: '暴雨', temp: 25 }, alarms: [{ title: '暴雨红色预警' }] }
     expect(buildSystemHint(w)).toContain('暴雨红色预警')
   })
+
+  it('在放歌 → 注入"正在听"（含歌手）', () => {
+    const hint = buildSystemHint(null, { playing: true, title: '晴天', artist: '周杰伦' })
+    expect(hint).toContain('用户正在听：晴天 - 周杰伦')
+  })
+  it('在放歌但无歌手 → 只注歌名', () => {
+    expect(buildSystemHint(null, { playing: true, title: '晴天', artist: '' })).toContain('用户正在听：晴天')
+  })
+  it('没在放歌 → 不注入"正在听"', () => {
+    expect(buildSystemHint(null, { playing: false, title: '晴天', artist: '周杰伦' })).not.toContain('用户正在听')
+    expect(buildSystemHint(null)).not.toContain('用户正在听')
+  })
+  it('天气 + 音乐同时注入', () => {
+    const w = { city: { city: '广州' }, now: { weather: '晴', temp: 28 }, alarms: [] }
+    const hint = buildSystemHint(w, { playing: true, title: '晴天', artist: '周杰伦' })
+    expect(hint).toContain('广州')
+    expect(hint).toContain('用户正在听：晴天 - 周杰伦')
+  })
 })

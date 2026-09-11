@@ -1,6 +1,6 @@
 import { http } from '@zplayer/shared/core'
 import { cleanDesc } from '@zplayer/shared/core'
-import { normalizeScore, normalizeDoubanId } from './types'
+import { fullCmsCapabilities, normalizeScore, normalizeDoubanId } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 const lienName: Record<string, string> = {
@@ -34,6 +34,7 @@ function getHome(url: string): string {
 const parseApisByApiBase = new Map<string, Record<string, string>>()
 
 export class T3AppYsV2Adapter implements ICmsAdapter {
+  readonly capabilities = fullCmsCapabilities()
   private api: string
   private type: number
 
@@ -84,6 +85,7 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
         director: '',
         desc: cleanDesc(v.vod_blurb || v.vod_content || ''),
         last: v.vod_remarks ?? '',
+        updateTime: Number(v.vod_time) || undefined,
         score: normalizeScore(v.vod_score),
         doubanScore: normalizeScore(v.vod_douban_score),
         doubanId: normalizeDoubanId(v.vod_douban_id ?? v.doubanId),
@@ -144,6 +146,7 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
       director: v.vod_director ?? '',
       desc: cleanDesc(v.vod_blurb ?? v.vod_content ?? ''),
       last: v.vod_remarks ?? '',
+      updateTime: Number(v.vod_time) || undefined,
       score: normalizeScore(v.vod_score),
       doubanScore: normalizeScore(v.vod_douban_score),
       doubanId: normalizeDoubanId(v.vod_douban_id ?? v.doubanId),
@@ -180,6 +183,7 @@ export class T3AppYsV2Adapter implements ICmsAdapter {
         director: '',
         desc: cleanDesc(v.vod_blurb || v.vod_content || ''),
         last: v.vod_remarks ?? '',
+        updateTime: Number(v.vod_time) || undefined,
         score: normalizeScore(v.vod_score),
         doubanScore: normalizeScore(v.vod_douban_score),
         doubanId: normalizeDoubanId(v.vod_douban_id ?? v.doubanId),

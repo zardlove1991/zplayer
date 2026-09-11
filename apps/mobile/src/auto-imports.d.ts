@@ -26,6 +26,7 @@ declare global {
   const bytesToBase64: typeof import('./utils/novel-export')['bytesToBase64']
   const cacheNovelChapter: typeof import('./utils/novel-cache')['cacheNovelChapter']
   const cancelNovelBookDownload: typeof import('./utils/novel-cache')['cancelNovelBookDownload']
+  const classifyUniRequestError: typeof import('./api/http')['classifyUniRequestError']
   const clearCache: typeof import('./utils/cache')['clearCache']
   const clearNovelCache: typeof import('./utils/novel-cache')['clearNovelCache']
   const computed: typeof import('vue')['computed']
@@ -445,6 +446,7 @@ declare module 'vue' {
     readonly bytesToBase64: UnwrapRef<typeof import('./utils/novel-export')['bytesToBase64']>
     readonly cacheNovelChapter: UnwrapRef<typeof import('./utils/novel-cache')['cacheNovelChapter']>
     readonly cancelNovelBookDownload: UnwrapRef<typeof import('./utils/novel-cache')['cancelNovelBookDownload']>
+    readonly classifyUniRequestError: UnwrapRef<typeof import('./api/http')['classifyUniRequestError']>
     readonly clearCache: UnwrapRef<typeof import('./utils/cache')['clearCache']>
     readonly clearNovelCache: UnwrapRef<typeof import('./utils/novel-cache')['clearNovelCache']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>

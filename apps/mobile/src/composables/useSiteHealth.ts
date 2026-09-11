@@ -1,5 +1,6 @@
 import type { Site } from '@zplayer/shared/video'
 import type { HealthStatus, SiteHealth } from '@/types/site-health'
+import { describeHttpError } from '@zplayer/shared/core'
 import { createAdapter, useSiteStore  } from '@zplayer/shared/video'
 
 import { useSiteHealthStore } from '@/stores/site-health'
@@ -30,12 +31,16 @@ export function useSiteHealth() {
       // adapter 都建不出来 → 两个能力都测不了
       capabilities.list = 'fail'
       capabilities.search = 'fail'
-      errors.push(`adapter: ${(err as Error).message}`)
+      errors.push(`adapter: ${describeHttpError(err)}`)
     }
 
     if (adapter) {
       // 能力 1: list（getCategories + getVideoList 真联网，解决 bilibili 假健康）
+      // capabilities 守卫：声明不支持或方法缺失直接记 fail，不发请求
       try {
+        if (!adapter.capabilities.list || !adapter.getCategories || !adapter.getVideoList) {
+          throw new Error('该源不支持分类列表')
+        }
         const cats = await adapter.getCategories()
         categoryCount = cats.length
         if (cats.length > 0)
@@ -44,17 +49,18 @@ export function useSiteHealth() {
       }
       catch (err) {
         capabilities.list = 'fail'
-        errors.push(`list: ${(err as Error).message}`)
+        errors.push(`list: ${describeHttpError(err)}`)
       }
 
       // 能力 2: search（固定关键词「测试」，1 页；空结果也算 ok）
       try {
+        if (!adapter.capabilities.search || !adapter.search) throw new Error('该源不支持搜索')
         await adapter.search('测试', 1)
         capabilities.search = 'ok'
       }
       catch (err) {
         capabilities.search = 'fail'
-        errors.push(`search: ${(err as Error).message}`)
+        errors.push(`search: ${describeHttpError(err)}`)
       }
     }
 

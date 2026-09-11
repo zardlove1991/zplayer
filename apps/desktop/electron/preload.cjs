@@ -44,6 +44,7 @@ const PUSH_CHANNEL_PREFIXES = [
   'global-shortcut:action',
   'lyric:update',
   'zplayer-cache:download-progress',
+  'zplayer:torrent:',
 ]
 function assertPushChannel(channel) {
   if (typeof channel !== 'string' || !PUSH_CHANNEL_PREFIXES.some(p => channel.startsWith(p))) {

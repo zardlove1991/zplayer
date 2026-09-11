@@ -47,7 +47,7 @@ export function usePlaybackSourceResolver() {
     let onlineUrl = request.rawUrl
     if (!DIRECT_MEDIA_URL.test(onlineUrl)) {
       const adapter = getAdapter(request.siteId)
-      if (!adapter) throw new Error('找不到可用播放源')
+      if (!adapter?.capabilities.playUrl || !adapter.getPlayUrl) throw new Error('找不到可用播放源')
       const results = await adapter.getPlayUrl(request.playFlag, onlineUrl)
       onlineUrl = results.find(item => item.url)?.url || ''
       if (!onlineUrl) throw new Error('播放地址解析失败')

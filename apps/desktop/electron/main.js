@@ -6,6 +6,17 @@ import fsp from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { execFileSync } from 'node:child_process'
+import {
+  ensureTorrentService,
+  addTorrent,
+  listTorrents,
+  pauseTorrent,
+  resumeTorrent,
+  removeTorrent,
+  selectAndStream,
+  stopTorrentService,
+  touchTorrent,
+} from './torrent-service'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { createRequire } from 'module'
 import { pipeline } from 'stream/promises'
@@ -881,6 +892,87 @@ ipcMain.handle('zplayer:open-external', async (_event, url) => {
   return true
 })
 
+// ========== IPC：外挂字幕（zplayer:subtitle）==========
+// 字幕文件选择 + 读字节（渲染层无 Node fs）。字节走 base64 过桥，≤5MB 上限。
+ipcMain.handle('zplayer:subtitle:pick-and-read', async () => {
+  const result = await showOpenDialogSafe({
+    properties: ['openFile'],
+    filters: [
+      { name: '字幕文件', extensions: ['srt', 'rt', 'vtt'] },
+      { name: '所有文件', extensions: ['*'] },
+    ],
+  })
+  if (result.canceled || !result.filePaths?.length) return { canceled: true }
+  const filePath = result.filePaths[0]
+  try {
+    const stat = fs.statSync(filePath)
+    if (stat.size > 5 * 1024 * 1024) return { canceled: false, error: '字幕文件超过 5MB 上限' }
+    const bytes = fs.readFileSync(filePath)
+    return {
+      canceled: false,
+      name: path.basename(filePath),
+      sizeBytes: stat.size,
+      base64: bytes.toString('base64'),
+    }
+  } catch (e) {
+    return { canceled: false, error: `读取失败：${e?.message || e}` }
+  }
+})
+
+// ========== IPC：磁力/种子播放（zplayer:torrent）==========
+// 设计：FEATURE-SUBTITLE-TORRENT-DESKTOP-DESIGN.md §二。服务本体在 torrent-service.js（单例）。
+// 合规：只播放用户自备的 magnet/.torrent；无内容发现；任务历史不进 WebDAV 同步。
+const TORRENT_ROOT = () => path.join(app.getPath('userData'), 'torrent-cache')
+
+function broadcastTorrentEvent(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try { mainWindow.webContents.send('zplayer:torrent:event', payload) } catch { /* noop */ }
+  }
+}
+
+async function ensureTorrent() {
+  return ensureTorrentService({ root: TORRENT_ROOT() }, broadcastTorrentEvent)
+}
+
+ipcMain.handle('zplayer:torrent:add', async (_event, input) => {
+  const opts = { root: TORRENT_ROOT(), dht: input?.opts?.dht !== false, diskCapBytes: input?.opts?.diskCapBytes, strategy: input?.opts?.strategy }
+  return addTorrent(input || {}, opts, broadcastTorrentEvent)
+})
+ipcMain.handle('zplayer:torrent:list', async () => listTorrents())
+ipcMain.handle('zplayer:torrent:pause', async (_event, { infoHash }) => pauseTorrent(infoHash))
+ipcMain.handle('zplayer:torrent:resume', async (_event, { infoHash }) => resumeTorrent(infoHash))
+ipcMain.handle('zplayer:torrent:remove', async (_event, { infoHash, deleteData }) => removeTorrent(infoHash, !!deleteData))
+ipcMain.handle('zplayer:torrent:pick-file', async () => {
+  const result = await showOpenDialogSafe({
+    properties: ['openFile'],
+    filters: [{ name: '种子文件', extensions: ['torrent'] }],
+  })
+  if (result.canceled || !result.filePaths?.length) return { canceled: true }
+  const filePath = result.filePaths[0]
+  const stat = fs.statSync(filePath)
+  if (stat.size > 20 * 1024 * 1024) return { canceled: false, error: '种子文件超过 20MB 上限' }
+  return {
+    canceled: false,
+    name: path.basename(filePath),
+    base64: fs.readFileSync(filePath).toString('base64'),
+  }
+})
+ipcMain.handle('zplayer:torrent:stream-url', async (_event, { infoHash, filePath }) => {
+  await ensureTorrent()
+  return selectAndStream(infoHash, filePath)
+})
+ipcMain.handle('zplayer:torrent:touch', async (_event, { infoHash }) => {
+  await ensureTorrent()
+  touchTorrent(infoHash)
+  return true
+})
+ipcMain.handle('zplayer:torrent:open-dir', async () => {
+  const dir = TORRENT_ROOT()
+  fs.mkdirSync(dir, { recursive: true })
+  await shell.openPath(dir)
+  return true
+})
+
 // ========== IPC：视频缓存（zplayer-cache）==========
 // 渲染层无 Node fs 权限，全部文件 IO / 下载 / 磁盘信息走这里。
 // 路径统一是相对 <userData>/zplayer-cache 的逻辑路径（renderer 的 paths.ts 生成），
@@ -1591,6 +1683,13 @@ ipcMain.handle('pet-window:move-by', (_event, delta) => {
   petWindow.setPosition(x + Math.round((delta && delta.dx) || 0), y + Math.round((delta && delta.dy) || 0))
   savePetState()
 })
+// 视线跟随：全局光标位置 + 宠物窗口边界（渲染层据此把瞳孔转向鼠标）
+ipcMain.handle('pet-window:get-cursor', () => {
+  if (!petWindow || petWindow.isDestroyed()) return null
+  const pt = screen.getCursorScreenPoint()
+  const b = petWindow.getBounds()
+  return { x: pt.x, y: pt.y, bounds: { x: b.x, y: b.y, width: b.width, height: b.height } }
+})
 ipcMain.handle('pet-window:open-main', async () => {
   const win = await ensureMainWindow()
   if (win) {
@@ -2101,6 +2200,7 @@ app.on('before-quit', () => {
   stopWatchRoomServer()
   stopTvboxServer()
   stopTvPairingServer()
+  stopTorrentService()
 })
 
 app.on('activate', () => {

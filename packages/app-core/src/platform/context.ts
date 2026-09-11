@@ -83,6 +83,8 @@ export interface AppPlatformConfig {
   /** 首页「未配置源」空态的引导按钮（label + 跳转目标，经 zplayer-nav 派发）。
    * 缺省 → desktop 语义「前往源管理」；TV 注入配对引导（TV 无本机源管理） */
   sourceEmptyAction?: { label: string, target: string }
+  /** 详情页豆瓣短评滚动到底自动加载下一页（desktop 有鼠标滚轮；TV 缺省保留「加载更多」按钮走焦点导航） */
+  detailCommentsInfiniteScroll?: boolean
 }
 
 /** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：

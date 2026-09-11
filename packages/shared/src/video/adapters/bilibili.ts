@@ -1,6 +1,7 @@
 import { http } from '@zplayer/shared/core'
 import { cleanDesc } from '@zplayer/shared/core'
 import { BILI_HEADERS, signedGet } from '@zplayer/shared/core'
+import { fullCmsCapabilities } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 // WBI 签名实现已抽取到 src/utils/wbi-sign.ts，供视频与音乐适配器共享
@@ -25,6 +26,7 @@ function parseVideoItem(item: any) {
     pic: item.pic || item.cover || '',
     desc: cleanDesc(item.description || ''),
     last: pubdate > 0 ? new Date(pubdate * 1000).toISOString().slice(0, 10) : '',
+    updateTime: pubdate > 0 ? pubdate : undefined,
     actor: item.author || item.owner?.name || '',
     year: pubdate > 0 ? String(new Date(pubdate * 1000).getFullYear()) : '',
   }
@@ -85,6 +87,7 @@ const PARTITION_NAMES: Record<number, string> = {
 // --- Adapter ---
 
 export class BilibiliAdapter implements ICmsAdapter {
+  readonly capabilities = fullCmsCapabilities()
   private rid: number
 
   constructor(options?: { rid?: number }) {
@@ -175,6 +178,7 @@ export class BilibiliAdapter implements ICmsAdapter {
       director: '',
       type: v.tname || '',
       last: v.pubdate ? new Date(v.pubdate * 1000).toISOString().slice(0, 10) : '',
+      updateTime: v.pubdate > 0 ? v.pubdate : undefined,
       playFlags,
       playUrls,
     }

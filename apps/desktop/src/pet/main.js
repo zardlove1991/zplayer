@@ -20,6 +20,20 @@ const ICON = {
   hot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4 4 0 1 0 5 0z"/></svg>',
 }
 
+// Z宝迷你头像（聊天空状态用，替代系统 emoji 🤖 —— 品牌一致）
+const MINI_PET_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <line x1="32" y1="9" x2="32" y2="16" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="32" cy="7.5" r="3.6" fill="#f472b6"/>
+  <circle cx="32" cy="37" r="23" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+  <ellipse cx="24.5" cy="34" rx="3.4" ry="4.2" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+  <ellipse cx="39.5" cy="34" rx="3.4" ry="4.2" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+  <circle cx="25.6" cy="35.2" r="1.7" fill="#0f172a"/>
+  <circle cx="40.6" cy="35.2" r="1.7" fill="#0f172a"/>
+  <ellipse cx="18.5" cy="40.5" rx="2.8" ry="1.7" fill="#fda4af" opacity=".75"/>
+  <ellipse cx="45.5" cy="40.5" rx="2.8" ry="1.7" fill="#fda4af" opacity=".75"/>
+  <path d="M27 44 Q 32 48 37 44" fill="none" stroke="#0f172a" stroke-width="1.7" stroke-linecap="round"/>
+</svg>`
+
 
 const $ = (id) => document.getElementById(id)
 
@@ -223,8 +237,8 @@ function createMovieCard(movie) {
     poster.appendChild(badge)
   }
 
+  // 评分只在海报角标展示一次，meta 行只留年份
   const metaParts = []
-  if (movie.score) metaParts.push({ text: movie.score, cls: 'mc-score' })
   if (movie.year) metaParts.push({ text: movie.year })
   const info = makeInfo(movie.name || '未知片名', metaParts, '点击看详情 →')
 
@@ -324,7 +338,7 @@ function render() {
     const empty = document.createElement('div')
     empty.className = 'chat-empty msg--greeting'
     empty.innerHTML = `
-      <div class="empty-avatar">🤖</div>
+      <div class="empty-avatar">${MINI_PET_SVG}</div>
       <div class="empty-greeting">${getGreeting(currentWeather, currentScene)}</div>
       <div class="empty-sub">点下面快捷问法，或直接输入</div>
     `
@@ -420,55 +434,100 @@ async function send() {
   setThinking(true)
   blinkOnce()
 
+  // 流式：经主进程 Node fetch 转发 SSE（streamFetch），delta 增量上屏。
+  // 首 delta 到达前显示思考气泡，到达后移除思考气泡、切到实况气泡；
+  // 完成后统一 render() 重建消息流（推荐卡片也在此时挂载）。
+  let liveRow = null
+  let acc = ''
+  let sseBuf = ''
+
+  const showLive = () => {
+    if (liveRow) return
+    const thinkBubble = listEl.querySelector('.bubble.thinking')
+    if (thinkBubble) thinkBubble.closest('.msg').remove()
+    liveRow = document.createElement('div')
+    liveRow.className = 'msg msg-ai'
+    const bubble = document.createElement('div')
+    bubble.className = 'bubble'
+    liveRow.appendChild(bubble)
+    listEl.appendChild(liveRow)
+    scrollBottom()
+  }
+
+  // SSE 逐行解析：data: {...} 取 choices[0].delta.content（与 shared/ai/client.ts 同约定）
+  const handleSseLine = (line) => {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith(':')) return
+    if (!trimmed.startsWith('data:')) return
+    const data = trimmed.slice(5).trim()
+    if (!data || data === '[DONE]') return
+    try {
+      const delta = JSON.parse(data)?.choices?.[0]?.delta?.content
+      if (typeof delta === 'string' && delta) {
+        acc += delta
+        showLive()
+        liveRow.firstChild.textContent = acc
+        scrollBottom()
+      }
+    }
+    catch { /* 个别网关发非 JSON data 行，忽略 */ }
+  }
+
   try {
-    const res = await window.electronAPI.invoke('zplayer:fetch', {
-      url: config.baseURL.replace(/\/+$/, '') + '/chat/completions',
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [{ role: 'system', content: buildSystemHint(currentWeather) }, ...messages.slice(-30).map(({ role, content }) => ({ role, content }))],
-        stream: false,
-        temperature: 0.7,
-      }),
-      timeout: 120000,
+    await new Promise((resolve, reject) => {
+      window.electronAPI.streamFetch(
+        {
+          url: config.baseURL.replace(/\/+$/, '') + '/chat/completions',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+          },
+          body: JSON.stringify({
+            model: config.model,
+            messages: [{ role: 'system', content: buildSystemHint(currentWeather, musicSnapshot) }, ...messages.slice(-30).map(({ role, content }) => ({ role, content }))],
+            stream: true,
+            temperature: 0.7,
+          }),
+          timeout: 120000,
+        },
+        {
+          onChunk: (chunk) => {
+            sseBuf += chunk
+            let nl
+            while ((nl = sseBuf.indexOf('\n')) >= 0) {
+              handleSseLine(sseBuf.slice(0, nl))
+              sseBuf = sseBuf.slice(nl + 1)
+            }
+          },
+          onDone: () => {
+            if (sseBuf.trim()) handleSseLine(sseBuf.trim())
+            sseBuf = ''
+            resolve()
+          },
+          onError: (err) => reject(err instanceof Error ? err : new Error((err && err.message) || 'AI 流式请求失败')),
+        },
+      )
     })
 
-    if (!res || res.statusCode < 200 || res.statusCode >= 300) {
-      throw new Error(extractError(res && res.data) || `HTTP ${res && res.statusCode}`)
-    }
-    const content = res.data && res.data.choices && res.data.choices[0]
-      && res.data.choices[0].message && res.data.choices[0].message.content
-    if (typeof content !== 'string') throw new Error('返回内容格式异常')
-
-    const msg = { role: 'assistant', content }
+    if (!acc) throw new Error('返回内容为空')
+    const msg = { role: 'assistant', content: acc }
     messages.push(msg)
     reactHappy()
     // 错误提示不做推荐解析；正常回复才尝试按「类型：《名称》」搜索对应模块
-    if (!/^⚠️/.test(content)) {
+    if (!/^⚠️/.test(acc)) {
       await attachRecommendations(msg)
     }
   }
   catch (err) {
     const msg = err && err.message ? err.message : '请求失败，请检查网络或配置'
-    messages.push({ role: 'assistant', content: '⚠️ ' + msg })
+    // 已经上屏一半才断：保留已生成部分，附中断原因
+    messages.push({ role: 'assistant', content: acc ? `${acc}\n\n⚠️ 连接中断：${msg}` : '⚠️ ' + msg })
   }
   finally {
     saveMessages()
     setThinking(false)
   }
-}
-
-function extractError(data) {
-  if (data && typeof data === 'object') {
-    if (typeof data.error === 'string') return data.error
-    if (data.error && typeof data.error.message === 'string') return data.error.message
-    if (typeof data.message === 'string') return data.message
-  }
-  return ''
 }
 
 /* ---------- 天气联动 ---------- */
@@ -490,6 +549,48 @@ function refreshWeather() {
   if (cls.accessory) document.body.classList.add('acc-' + cls.accessory)
 }
 
+/* ---------- 主题 / 音乐状态联动（localStorage 跨窗口共享） ---------- */
+
+// 主窗口外观模式存在 persist 的 setting store（themeMode: 'system' | 'light' | 'dark'）。
+// persist 有版本信封：登记过的 store 是 {__v, data}，未登记的是直通 JSON，两种都要认得。
+function readThemeMode() {
+  try {
+    const raw = localStorage.getItem('setting')
+    if (!raw) return 'system'
+    let obj = JSON.parse(raw)
+    if (obj && typeof obj === 'object' && obj.data && obj.__v !== undefined) obj = obj.data
+    const mode = obj && obj.themeMode
+    return mode === 'dark' || mode === 'light' ? mode : 'system'
+  }
+  catch { return 'system' }
+}
+
+function applyTheme() {
+  const mode = readThemeMode()
+  const systemDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
+  body.classList.toggle('theme-dark', mode === 'dark' || (mode === 'system' && systemDark))
+}
+if (typeof matchMedia === 'function') {
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme) } catch { /* 老内核无 listener */ }
+}
+
+// 主窗口在放歌 → 肚皮屏切均衡器（desktop 主窗口 watch musicStore.playing 写 'music-state'）。
+// 歌名/歌手同时留作聊天的系统提示上下文（buildSystemHint 注入"正在听"）。
+let musicSnapshot = { playing: false, title: '', artist: '' }
+
+function refreshMusicState() {
+  try {
+    const s = JSON.parse(localStorage.getItem('music-state') || 'null')
+    musicSnapshot = {
+      playing: !!(s && s.playing),
+      title: (s && s.title) || '',
+      artist: (s && s.artist) || '',
+    }
+  }
+  catch { musicSnapshot = { playing: false, title: '', artist: '' } }
+  body.classList.toggle('music-playing', musicSnapshot.playing)
+}
+
 /* ---------- 响应式微表情 ---------- */
 
 // 一次性眨眼（发送消息 / 点击卡片触发）
@@ -503,6 +604,77 @@ function reactHappy() {
   body.classList.add('pet--react-happy')
   setTimeout(() => body.classList.remove('pet--react-happy'), 500)
 }
+
+/* ---------- 视线跟随（全局鼠标） ---------- */
+
+// 鼠标多半在宠物窗口外，窗口内 mousemove 拿不到 → 走主进程 screen.getCursorScreenPoint()。
+// 眼球锚点（窗口坐标）：pet-stage 高 220，pet-svg bottom 6 + 高 165，viewBox 0 0 160 172
+// 等比缩到 150px 宽（scale .9375），眼球中心 viewBox(80,70) → 窗口 (width/2, 116.5)。
+const EYE_ANCHOR_Y = 116.5
+const PUPIL_MAX_X = 3.2 // viewBox 单位；pupil r=5 / 眼白 rx=10 内的安全位移
+const PUPIL_MAX_Y = 2.4
+const EYE_IDLE_RESET_MS = 6000
+const EYE_SLEEP_AFTER_MS = 30 * 60 * 1000 // 全局鼠标静止 30 分钟 → 睡觉
+
+const pupilTracks = document.querySelectorAll('.pupil-track')
+let eyeCursorTimer = null
+let eyeLastCursor = null
+let eyeLastMoveAt = Date.now()
+let eyeTrackingDead = false
+let sleeping = false
+
+function setSleep(v) {
+  if (sleeping === v) return
+  sleeping = v
+  body.classList.toggle('pet--sleeping', v)
+  if (v) setPupilOffset(0, 0)
+}
+
+function setPupilOffset(ox, oy) {
+  const t = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px)`
+  for (const el of pupilTracks) el.style.transform = t
+}
+
+async function tickEyeCursor() {
+  if (eyeTrackingDead || !pupilTracks.length) return
+  if (body.classList.contains('chat-open')) return // 聊天展开时 Z宝隐藏，省掉 IPC
+  if (!(window.electronAPI && typeof window.electronAPI.invoke === 'function')) {
+    eyeTrackingDead = true
+    return
+  }
+  try {
+    const cur = await window.electronAPI.invoke('pet-window:get-cursor')
+    if (!cur || !cur.bounds) return
+    const now = Date.now()
+    if (eyeLastCursor && cur.x === eyeLastCursor.x && cur.y === eyeLastCursor.y) {
+      // 鼠标静止一段时间后视线回正；静止 30 分钟 → 睡觉
+      if (now - eyeLastMoveAt > EYE_IDLE_RESET_MS) setPupilOffset(0, 0)
+      if (now - eyeLastMoveAt > EYE_SLEEP_AFTER_MS) setSleep(true)
+      return
+    }
+    eyeLastCursor = { x: cur.x, y: cur.y }
+    eyeLastMoveAt = now
+    setSleep(false)
+    const dx = cur.x - (cur.bounds.x + cur.bounds.width / 2)
+    const dy = cur.y - (cur.bounds.y + EYE_ANCHOR_Y)
+    const len = Math.hypot(dx, dy)
+    if (len < 1) return
+    const k = Math.min(len / 90, 1) // 近处小幅偏移、远处打满，避免鼠标掠过时瞳孔狂转
+    setPupilOffset((dx / len) * k * PUPIL_MAX_X, (dy / len) * k * PUPIL_MAX_Y)
+  }
+  catch {
+    // 主进程无此通道（异常/旧包混跑）时停表，避免报错刷屏
+    eyeTrackingDead = true
+  }
+}
+
+const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function startEyeTracking() {
+  if (REDUCED_MOTION || !pupilTracks.length || eyeCursorTimer) return
+  eyeCursorTimer = setInterval(tickEyeCursor, 70)
+}
+startEyeTracking()
 
 /* ---------- 窗口展开 / 收起 ---------- */
 
@@ -522,14 +694,61 @@ async function toggleChat(force) {
   }
 }
 
-/* ---------- 点 Z宝 开聊 / 拖拽移动 ---------- */
+/* ---------- 点 Z宝 开聊 / 长按摸摸头 / 拖拽移动 ---------- */
 
 const petSvg = $('petSvg')
+const petInner = document.querySelector('.pet-inner')
 let dragState = null
+let holdTimer = null
+let heartTimer = null
+let loveTailTimer = null
+let holdingPet = false
+
+const HOLD_PET_MS = 600
+const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>'
+
+function spawnHearts(n) {
+  if (REDUCED_MOTION) return
+  for (let i = 0; i < n; i++) {
+    const h = document.createElement('div')
+    h.className = 'float-heart'
+    h.style.left = `calc(50% + ${(Math.random() * 56 - 28).toFixed(0)}px)`
+    h.style.top = `${(26 + Math.random() * 24).toFixed(0)}px`
+    h.innerHTML = HEART_SVG
+    h.addEventListener('animationend', () => h.remove())
+    setTimeout(() => h.remove(), 1600) // 兜底：animationend 偶发不触发
+    petInner.appendChild(h)
+  }
+}
+
+function stopHeartRain() {
+  if (heartTimer) { clearInterval(heartTimer); heartTimer = null }
+}
+
+function startPetting() {
+  if (!dragState || dragState.moved) return
+  holdingPet = true
+  body.classList.add('pet--love')
+  clearTimeout(loveTailTimer)
+  spawnHearts(3)
+  heartTimer = setInterval(() => spawnHearts(1), 380)
+}
+
+function stopPetting() {
+  if (!holdingPet) return
+  holdingPet = false
+  stopHeartRain()
+  // 爱心眼停留一小会儿再恢复平常表情
+  loveTailTimer = setTimeout(() => body.classList.remove('pet--love'), 1200)
+}
 
 petSvg.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return
   dragState = { startX: e.screenX, startY: e.screenY, moved: false }
+  setSleep(false)
+  // 一次按压三义：长按不动=摸摸头，位移=拖动，快速松手=点击开聊
+  clearTimeout(holdTimer)
+  holdTimer = setTimeout(startPetting, HOLD_PET_MS)
   try { petSvg.setPointerCapture(e.pointerId) } catch {}
 })
 
@@ -539,6 +758,8 @@ petSvg.addEventListener('pointermove', (e) => {
   const dy = e.screenY - dragState.startY
   if (!dragState.moved && Math.hypot(dx, dy) > 4) {
     dragState.moved = true
+    clearTimeout(holdTimer)
+    body.classList.add('pet--dragging')
   }
   if (dragState.moved) {
     window.electronAPI.invoke('pet-window:move-by', { dx, dy })
@@ -550,9 +771,19 @@ petSvg.addEventListener('pointermove', (e) => {
 function endDrag() {
   if (!dragState) return
   const wasClick = !dragState.moved
+  const wasDrag = dragState.moved
+  const wasPet = holdingPet
   dragState = null
-  // 点 Z宝 = 弹出对话框（始终打开；收起用聊天面板右上角 ✕）
-  if (wasClick) toggleChat(true)
+  clearTimeout(holdTimer)
+  body.classList.remove('pet--dragging')
+  if (wasPet) {
+    stopPetting()
+  }
+  else if (wasClick) {
+    // 点 Z宝 = 弹出对话框（始终打开；收起用聊天面板右上角 ✕）
+    toggleChat(true)
+  }
+  if (wasDrag) blinkOnce()
 }
 petSvg.addEventListener('pointerup', endDrag)
 petSvg.addEventListener('pointercancel', endDrag)
@@ -627,11 +858,15 @@ $('petActions').addEventListener('click', (e) => {
 /* 主窗口设置变化后同步配置（每次展开聊天时已刷新，这里兜底） */
 window.addEventListener('storage', (e) => {
   if (e.key === 'ai') config = loadConfig()
+  else if (e.key === 'setting') applyTheme()
+  else if (e.key === 'music-state') refreshMusicState()
 })
 
 /* ---------- 启动 ---------- */
 
 refreshWeather()
+applyTheme()
+refreshMusicState()
 updateMeta()
 render()
 

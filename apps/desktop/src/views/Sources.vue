@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
-import { AddOutline, FolderOpenOutline, TerminalOutline } from '@vicons/ionicons5'
+import { AddOutline, FolderOpenOutline, TerminalOutline, LinkOutline } from '@vicons/ionicons5'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import { useSiteStore, buildLocalTvboxSites, type Site, type LocalTvboxScript } from '@zplayer/shared/video'
+import { useSiteStore, buildLocalTvboxSites, probeSite, normalizeProbeTarget, findExistingSite, suggestSiteName, summarizeProbeFailure, type Site, type LocalTvboxScript, type ProbeResult } from '@zplayer/shared/video'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -38,6 +38,80 @@ const tvboxDir = ref('')
 const tvboxScripts = ref<LocalTvboxScript[]>([])
 const tvboxScanning = ref(false)
 const tvboxBusy = ref(false)
+
+// === 贴 URL 智能装源（Stremio addon 式安装体验） ===
+const showProbeModal = ref(false)
+const probeUrl = ref('')
+const probing = ref(false)
+const probeResult = ref<ProbeResult | null>(null)
+const selectedWinner = ref(0)
+const probeName = ref('')
+
+function openProbeModal() {
+  showProbeModal.value = true
+}
+
+function resetProbe() {
+  probeUrl.value = ''
+  probing.value = false
+  probeResult.value = null
+  selectedWinner.value = 0
+  probeName.value = ''
+}
+
+async function startProbe() {
+  if (probing.value) return
+  const check = normalizeProbeTarget(probeUrl.value)
+  if (!check.ok) { showToast({ title: check.reason }); return }
+  probing.value = true
+  probeResult.value = null
+  try {
+    const result = await probeSite(check.url)
+    probeResult.value = result
+    if (result.winners.length) {
+      selectedWinner.value = 0
+      probeName.value = suggestSiteName(result.url)
+    } else {
+      showToast({ title: '未识别出 CMS 源，可改用手动填写' })
+    }
+  } catch (e: any) {
+    showToast({ title: e?.message || '探测失败' })
+  } finally {
+    probing.value = false
+  }
+}
+
+const probeWinnerOptions = computed(() =>
+  (probeResult.value?.winners ?? []).map((w, i) => ({
+    value: i,
+    label: `${typeMeta(w.type).label}${w.form ? ' · ' + w.form : ''} · ${w.categories.length} 个分类`,
+  })),
+)
+
+const probeDup = computed(() => {
+  const r = probeResult.value
+  const w = r?.winners[selectedWinner.value]
+  return r && w ? findExistingSite(siteStore.sites, r.url, w.type) : undefined
+})
+
+function confirmProbeAdd() {
+  const r = probeResult.value
+  const w = r?.winners[selectedWinner.value]
+  if (!r || !w) return
+  siteStore.addSite({
+    id: `site_${Date.now()}`,
+    name: probeName.value.trim() || suggestSiteName(r.url),
+    url: r.url,
+    type: w.type,
+    enabled: true,
+    // 探测验证时用的 ext 必须原样入库（alist 两种形态 / appys-v2 的 api 就是 ext，丢了=保存即废源）
+    ext: w.ext,
+  })
+  showToast({ title: '已添加' })
+  scheduleDataSync()
+  showProbeModal.value = false
+  resetProbe()
+}
 const tvboxServer = ref<{ running: boolean, dir: string, port: number, baseUrl: string }>({ running: false, dir: '', port: 0, baseUrl: '' })
 
 // === 测试连接状态 ===
@@ -337,6 +411,10 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
           <n-icon :size="15"><TerminalOutline /></n-icon>
           本地脚本
         </button>
+        <button class="btn-ghost" @click="openProbeModal">
+          <n-icon :size="15"><LinkOutline /></n-icon>
+          粘贴链接安装
+        </button>
         <button class="btn-ghost" @click="showImportModal = true">
           <n-icon :size="15"><FolderOpenOutline /></n-icon>
           JSON 导入
@@ -348,6 +426,27 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
       </template>
     </PageHeader>
     </template>
+
+    <!-- 内嵌模式（设置页）下的操作行：PageHeader 被 v-if 滤掉，按钮组在这里补齐。
+         与上方 PageHeader #side 的按钮保持同步（本地脚本/粘贴链接安装/JSON 导入/添加源）。 -->
+    <div v-else class="actions-row">
+      <button class="btn-ghost" @click="openTvboxModal">
+        <n-icon :size="15"><TerminalOutline /></n-icon>
+        本地脚本
+      </button>
+      <button class="btn-ghost" @click="openProbeModal">
+        <n-icon :size="15"><LinkOutline /></n-icon>
+        粘贴链接安装
+      </button>
+      <button class="btn-ghost" @click="showImportModal = true">
+        <n-icon :size="15"><FolderOpenOutline /></n-icon>
+        JSON 导入
+      </button>
+      <button class="btn-primary" @click="openAdd">
+        <n-icon :size="15"><AddOutline /></n-icon>
+        添加源
+      </button>
+    </div>
 
     <!-- 统计概览 -->
     <div v-if="sites.length" class="source-stats">
@@ -458,6 +557,46 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
       </div>
     </n-modal>
 
+    <!-- 贴 URL 智能装源弹窗 -->
+    <n-modal v-model:show="showProbeModal" preset="dialog" title="粘贴链接安装源" positive-text="添加该源" negative-text="关闭" :positive-button-props="{ disabled: probing || !probeResult?.winners.length }" :loading="probing" @positive-click="confirmProbeAdd" @negative-click="resetProbe" @after-leave="resetProbe">
+      <div class="form-content">
+        <div class="probe-input-row">
+          <n-input v-model:value="probeUrl" :disabled="probing" placeholder="粘贴源 API 地址，如 https://caiji.example.com/api.php/provide/vod" @keydown.enter="startProbe" />
+          <n-button type="primary" :loading="probing" :disabled="probing" @click="startProbe">开始识别</n-button>
+        </div>
+
+        <div v-if="probing || probeResult" class="probe-attempts">
+          <span
+            v-for="a in probeResult?.attempts ?? []"
+            :key="`${a.type}:${a.form ?? ''}`"
+            class="probe-chip"
+            :class="a.ok ? 'is-ok' : 'is-bad'"
+          >{{ typeMeta(a.type).label }}{{ a.form ? '·' + a.form : '' }} {{ a.ok ? `✓ ${a.categoryCount}` : '✗' }}</span>
+        </div>
+
+        <template v-if="probeResult?.winners.length">
+          <div class="form-field">
+            <label class="field-label">识别结果（按分类数排序，可切换）</label>
+            <n-select :value="selectedWinner" :options="probeWinnerOptions" @update:value="v => (selectedWinner = v)" />
+          </div>
+          <div class="form-field">
+            <label class="field-label">名称（建议自动生成，可改）</label>
+            <n-input v-model:value="probeName" />
+          </div>
+          <div v-if="probeResult.winners[selectedWinner]?.sample.length" class="probe-samples">
+            <span v-for="v in probeResult.winners[selectedWinner]!.sample" :key="v.id" class="probe-sample">{{ v.name }}</span>
+          </div>
+          <div v-if="probeDup" class="probe-warning">该源已安装为「{{ probeDup.name }}」，再次添加会产生重复条目</div>
+        </template>
+
+        <div v-else-if="probeResult && !probeResult.winners.length" class="probe-fail">
+          <div class="probe-fail-title">未能识别出 CMS 源，逐类型失败原因：</div>
+          <div v-for="line in summarizeProbeFailure(probeResult)" :key="line" class="probe-fail-line">{{ line }}</div>
+          <div class="probe-fail-hint">可关闭本窗口改用手动填写表单</div>
+        </div>
+      </div>
+    </n-modal>
+
     <!-- 本地 drpy/TVBox 脚本弹窗 -->
     <n-modal v-model:show="showTvboxModal" preset="dialog" title="本地 drpy/TVBox 脚本" positive-text="全部添加" negative-text="关闭" :positive-button-props="{ disabled: !tvboxScripts.length }" :loading="tvboxBusy" @positive-click="addAllTvboxScripts" @negative-click="showTvboxModal = false" :closable="false" :close-on-click-outside="false">
       <div class="form-content">
@@ -494,6 +633,13 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 <style scoped>
 .sources { padding: 24px 28px 32px; }
 .sources--embedded { padding: 0; }
+/* 内嵌模式操作行（PageHeader 被滤掉后的按钮组宿主） */
+.actions-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 16px;
+}
 .mt-16 { margin-top: 64px; }
 
 /* === 统计概览 === */
@@ -676,4 +822,80 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 .ext-js { background: rgba(45,212,191,.14); color: #2dd4bf; }
 .ext-py { background: rgba(250,204,21,.14); color: #facc15; }
 .tvbox-empty { padding: 18px 0; text-align: center; font-size: 12px; color: var(--text-muted); }
+</style>
+
+<style scoped>
+/* 贴 URL 智能装源 */
+.probe-input-row {
+  display: flex;
+  gap: 8px;
+}
+.probe-attempts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.probe-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.probe-chip.is-ok {
+  color: #34d399;
+  border-color: color-mix(in srgb, #34d399 40%, transparent);
+  background: color-mix(in srgb, #34d399 10%, transparent);
+}
+.probe-chip.is-bad {
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+.probe-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.probe-sample {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border-radius: 6px;
+  padding: 3px 8px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.probe-warning {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #f59e0b;
+  background: color-mix(in srgb, #f59e0b 10%, transparent);
+  border: 1px solid color-mix(in srgb, #f59e0b 35%, transparent);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.probe-fail {
+  margin-top: 10px;
+}
+.probe-fail-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+.probe-fail-line {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.7;
+  word-break: break-all;
+}
+.probe-fail-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
 </style>

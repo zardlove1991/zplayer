@@ -7,12 +7,14 @@
 
 import type {
   HttpClient,
+  HttpErrorShape,
   HttpRequestOptions,
   HttpResponse,
   HttpStreamHandlers,
   HttpStreamRequest,
   HttpStreamRequestOptions,
 } from '@zplayer/shared/core'
+import { HttpError } from '@zplayer/shared/core'
 
 // 兼容 re-export：未迁移代码继续 from '@/api/http' 取这些（Task 5 阶段保持 26 个引用方编译）
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
@@ -51,6 +53,28 @@ export function proxyResourceUrl(url: string): string {
 declare const plus: any
 // #endif
 
+// 平台标记（构建期常量，UNI_PLATFORM 被 uni-app 构建时替换；vitest 下为 undefined=false）：
+// cleartext-blocked 判定只在 APP 构建生效——H5 直连 http:// 撞的是 CORS/DNS，
+// errMsg 与 APP 的明文拦截不可区分，不能照搬该规则。不用 #ifdef（vitest 的 esbuild 不认它）。
+const IS_APP_PLATFORM = process.env.UNI_PLATFORM === 'app' || process.env.UNI_PLATFORM === 'app-plus'
+
+/**
+ * uni.request fail 错误分类（纯函数，vitest 直测）。
+ * 诚实判定：只有 timeout 和「APP + http:// 明文」两个高置信组合给专门 kind，
+ * 其余（含 H5 的 CORS 与 DNS 失败——errMsg 同为 request:fail 无 reason）一律 network，
+ * 原始 errMsg 保留进 raw，绝不猜。
+ */
+export function classifyUniRequestError(errMsg: string, url: string, isAppPlatform: boolean): HttpErrorShape {
+  const raw = errMsg || 'request:fail'
+  if (raw.includes('timeout')) {
+    return { kind: 'timeout', url, raw }
+  }
+  if (isAppPlatform && raw.startsWith('request:fail') && url.startsWith('http://')) {
+    return { kind: 'cleartext-blocked', url, raw }
+  }
+  return { kind: 'network', url, raw }
+}
+
 // #ifdef APP-PLUS
 /**
  * APP 端 plus.net.XMLHttpRequest 通道：UA 敏感请求专用（options.userAgent 存在时走此路径）。
@@ -82,7 +106,7 @@ function plusXhrRequest<T>(options: HttpRequestOptions): Promise<HttpResponse<T>
       finish(() => {
         try { xhr.abort() } catch { /* noop */ }
         console.warn('[http:plusXhr] timeout:', tag)
-        reject(new Error('Request timeout'))
+        reject(new HttpError({ kind: 'timeout', url: options.url, raw: 'plusXhr timeout' }))
       })
     }, timeout)
 
@@ -98,17 +122,17 @@ function plusXhrRequest<T>(options: HttpRequestOptions): Promise<HttpResponse<T>
         }
         else {
           console.warn('[http:plusXhr] HTTP', status, '←', tag)
-          reject(new Error(`HTTP ${status}`))
+          reject(new HttpError({ kind: 'http', url: options.url, status, raw: `HTTP ${status}` }))
         }
       })
     }
     xhr.onerror = () => finish(() => {
       console.warn('[http:plusXhr] network error:', tag)
-      reject(new Error('Request failed'))
+      reject(new HttpError({ kind: 'network', url: options.url, raw: 'plusXhr network error' }))
     })
     xhr.ontimeout = () => finish(() => {
       console.warn('[http:plusXhr] timeout:', tag)
-      reject(new Error('Request timeout'))
+      reject(new HttpError({ kind: 'timeout', url: options.url, raw: 'plusXhr timeout' }))
     })
 
     try {
@@ -371,8 +395,9 @@ export class UniHttpClient implements HttpClient {
         },
         fail: (err) => {
           // APP 端明文 HTTP 被系统拦截时 errMsg 往往只有模糊的 request:fail，靠 URL 前缀定位
-          console.error(`[http-fail] ${merged.method || 'GET'} ${merged.url} → ${err.errMsg}`)
-          reject(new Error(err.errMsg || 'Request failed'))
+          const httpErr = new HttpError(classifyUniRequestError(err.errMsg || '', merged.url, IS_APP_PLATFORM))
+          console.error(`[http-fail] ${merged.method || 'GET'} ${merged.url} →`, httpErr.toLogObject())
+          reject(httpErr)
         },
       })
     })

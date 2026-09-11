@@ -17,6 +17,12 @@ export const usePlayerStore = defineStore('player', () => {
   const danmakuEnabled = ref(false)
   const danmakuApi = ref('')
   const danmakuUserId = ref('')
+  // 外挂字幕偏好（desktop 消费，mobile 不读这些字段无副作用；与 danmakuApi 同级同策略）
+  const subtitleFontSize = ref(22) // px
+  const subtitleDelayMs = ref(0) // 正值 = 字幕延后显示
+  const subtitlePreferredLangs = ref<string[]>(['zh'])
+  const opensubtitlesApiKey = ref('')
+  const assrtToken = ref('')
 
   return {
     defaultPlaybackRate,
@@ -29,6 +35,11 @@ export const usePlayerStore = defineStore('player', () => {
     danmakuEnabled,
     danmakuApi,
     danmakuUserId,
+    subtitleFontSize,
+    subtitleDelayMs,
+    subtitlePreferredLangs,
+    opensubtitlesApiKey,
+    assrtToken,
   }
 }, {
   persist: true,

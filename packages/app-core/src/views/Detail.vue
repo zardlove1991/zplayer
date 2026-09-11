@@ -356,7 +356,7 @@ let doubanCommentsSeq = 0
 
 async function loadDoubanComments() {
   const id = doubanCommentsId.value
-  if (!id || doubanCommentsLoading.value) return
+  if (!id || doubanCommentsLoading.value || doubanCommentsDone.value) return
   const seq = ++doubanCommentsSeq
   doubanCommentsLoading.value = true
   doubanCommentsError.value = ''
@@ -399,6 +399,36 @@ watch(doubanCommentsId, () => {
   // 详情加载后自动拉取短评（与 TMDB 演员一致，无需手动点击）
   if (doubanCommentsId.value) startDoubanComments()
 })
+
+// ---- 短评滚动自动加载（desktop 注入 detailCommentsInfiniteScroll；TV 缺省保留「加载更多」按钮走焦点导航）----
+const doubanInfiniteScroll = Boolean(getAppPlatform().detailCommentsInfiniteScroll)
+const doubanSentinelRef = ref<HTMLElement | null>(null)
+let doubanSentinelObserver: IntersectionObserver | null = null
+
+/** 哨兵是否在视口附近（rootMargin 同款 240px，供加载完成后手动复查） */
+function doubanSentinelInView(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect()
+  return r.top < window.innerHeight + 240 && r.bottom > -240
+}
+
+/** 自动加载一页；若加载后哨兵仍在视口内（列表还没撑出滚动条）继续补页，直到撑出或没有更多 */
+async function autoLoadDoubanComments() {
+  await loadDoubanComments()
+  const el = doubanSentinelRef.value
+  if (!el || doubanCommentsDone.value || doubanCommentsError.value || doubanCommentsLoading.value) return
+  if (doubanSentinelInView(el)) autoLoadDoubanComments()
+}
+
+watch(doubanSentinelRef, (el) => {
+  doubanSentinelObserver?.disconnect()
+  doubanSentinelObserver = null
+  if (!el || !doubanInfiniteScroll) return
+  doubanSentinelObserver = new IntersectionObserver((entries) => {
+    if (entries.some(e => e.isIntersecting)) autoLoadDoubanComments()
+  }, { rootMargin: '240px 0px' })
+  doubanSentinelObserver.observe(el)
+})
+onBeforeUnmount(() => doubanSentinelObserver?.disconnect())
 onMounted(() => {
   loadDetail()
   nextTick(bindCastWheel)
@@ -699,8 +729,12 @@ onBeforeUnmount(() => {
             <div v-if="doubanCommentsError" class="douban-comments-error">
               <span class="douban-comments-error-text">{{ doubanCommentsError }}</span>
             </div>
-            <div v-if="!doubanCommentsDone" class="douban-comments-more">
-              <button class="douban-load-btn" data-tv-focus :disabled="doubanCommentsLoading" @click="loadDoubanComments">
+            <div v-if="!doubanCommentsDone" ref="doubanSentinelRef" class="douban-comments-more">
+              <template v-if="doubanInfiniteScroll">
+                <button v-if="doubanCommentsError" class="douban-load-btn" @click="loadDoubanComments">重试</button>
+                <span v-else-if="doubanCommentsLoading" class="douban-comments-loading">加载中…</span>
+              </template>
+              <button v-else class="douban-load-btn" data-tv-focus :disabled="doubanCommentsLoading" @click="loadDoubanComments">
                 {{ doubanCommentsLoading ? '加载中…' : '加载更多' }}
               </button>
             </div>

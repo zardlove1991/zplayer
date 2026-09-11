@@ -100,7 +100,10 @@ async function loadCategories() {
   if (!siteStore.currentSite) return;
   try {
     const adapter = createAdapter(siteStore.currentSite);
-    const cats = await adapter.getCategories();
+    // capabilities 守卫：源不支持分类时降级为仅「推荐」tab（与 catch 分支同终态）
+    const cats = adapter.capabilities.categories && adapter.getCategories
+      ? await adapter.getCategories()
+      : [];
     categories.value = [{ id: REC_TAG, name: '推荐' }, ...cats];
     categoriesLoaded.value = true;
   } catch {
@@ -121,7 +124,10 @@ async function queryList(pageNo: number, _pageSize: number, tabId: string) {
   try {
     const adapter = createAdapter(siteAtStart);
     const tid = tabId === REC_TAG ? '' : tabId;
-    const result = await adapter.getVideoList(tid, pageNo);
+    // capabilities 守卫：源不支持列表时降级为空列表（与 catch 分支同终态）
+    const result = adapter.capabilities.list && adapter.getVideoList
+      ? await adapter.getVideoList(tid, pageNo)
+      : { page: pageNo, pageCount: 0, total: 0, list: [] };
     // 切源竞态守卫:await 期间用户切换源,旧源回包不再写入新源的列表
     // (2026-09 审计 4.10)
     if (siteStore.currentSite?.id !== siteAtStart.id) {

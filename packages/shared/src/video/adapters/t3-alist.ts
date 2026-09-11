@@ -1,3 +1,4 @@
+import { fullCmsCapabilities } from './types'
 import { http } from '@zplayer/shared/core'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
@@ -90,6 +91,7 @@ function getAlistInit(ext: string): Promise<AlistInitState> {
 }
 
 export class T3AlistAdapter implements ICmsAdapter {
+  readonly capabilities = fullCmsCapabilities()
   private server: string = ''
   private headers: Record<string, any> = {}
   private startPage: string = '/'

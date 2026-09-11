@@ -1,3 +1,4 @@
+import { describeHttpError } from '@zplayer/shared/core'
 import { createAdapter, useSiteStore } from '@zplayer/shared/video'
 import type { Site } from '@zplayer/shared/video'
 import { useSiteHealthStore, type SiteHealth } from '@/stores/site-health'
@@ -22,13 +23,16 @@ export function useSiteHealth() {
       adapter = undefined
       capabilities.list = 'fail'
       capabilities.search = 'fail'
-      errors.push(`adapter: ${(error as Error).message}`)
+      errors.push(`adapter: ${describeHttpError(error)}`)
     }
 
     if (adapter) {
       await Promise.all([
         (async () => {
           try {
+            if (!adapter!.capabilities.list || !adapter!.getCategories || !adapter!.getVideoList) {
+              throw new Error('该源不支持分类列表')
+            }
             const categories = await adapter!.getCategories()
             categoryCount = categories.length
             if (categories.length > 0) await adapter!.getVideoList(categories[0].id, 1)
@@ -36,17 +40,18 @@ export function useSiteHealth() {
           }
           catch (error) {
             capabilities.list = 'fail'
-            errors.push(`list: ${(error as Error).message}`)
+            errors.push(`list: ${describeHttpError(error)}`)
           }
         })(),
         (async () => {
           try {
-            await adapter!.search('测试', 1)
+            if (!adapter.capabilities.search || !adapter.search) throw new Error('该源不支持搜索')
+            await adapter.search('测试', 1)
             capabilities.search = 'ok'
           }
           catch (error) {
             capabilities.search = 'fail'
-            errors.push(`search: ${(error as Error).message}`)
+            errors.push(`search: ${describeHttpError(error)}`)
           }
         })(),
       ])

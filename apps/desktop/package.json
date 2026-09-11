@@ -16,27 +16,30 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@tresjs/cientos": "^4.3.0",
+    "@tresjs/core": "^4.3.5",
     "@vicons/ionicons5": "^0.13.0",
     "@zplayer/app-core": "workspace:*",
     "@zplayer/m3u8-strip": "workspace:*",
     "@zplayer/shared": "workspace:*",
     "dplayer": "^1.27.1",
     "electron-updater": "^6.7.0",
+    "fflate": "^0.8.3",
     "hls.js": "^1.6.16",
     "md5": "^2.3.0",
     "naive-ui": "^2.44.1",
     "node-html-parser": "^7.1.0",
+    "parse-torrent": "^11.0.24",
     "pinia": "^3.0.4",
     "pinia-plugin-persistedstate": "^3.2.3",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
+    "three": "^0.170.0",
     "undici": "^7.29.0",
     "vue": "^3.5.11",
     "vue-router": "^4.5.1",
-    "@tresjs/core": "^4.3.5",
-    "@tresjs/cientos": "^4.3.0",
-    "three": "^0.170.0"
+    "webtorrent": "^3.0.21"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.2",
@@ -44,6 +47,7 @@
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vitejs/plugin-vue-jsx": "^4.1.1",
+    "create-torrent": "^6.1.3",
     "cross-env": "^10.1.0",
     "electron": "^40.0.0",
     "electron-builder": "^26.4.0",
@@ -54,7 +58,8 @@
     "vite-plugin-electron": "^0.29.0",
     "vite-plugin-electron-renderer": "^0.14.6",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:"
+    "vue-tsc": "catalog:",
+    "webtorrent-fixtures": "^2.0.3"
   },
   "build": {
     "appId": "com.zplayer.app",

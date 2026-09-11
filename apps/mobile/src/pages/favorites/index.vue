@@ -2,7 +2,7 @@
 // useFavoriteStore 是值(store hook),不能进 import type —— eslint sort-imports 自动
 // 修复曾把它并进 type import,运行时会变 undefined(2026-09 审查发现)
 import type { FavoriteItem, HistoryItem } from '@zplayer/shared/video';
-import { useFavoriteStore, useHistoryStore, useSiteStore } from '@zplayer/shared/video';
+import { refreshUpdates, useFavoriteStore, useHistoryStore, useSiteStore, useUpdatesStore } from '@zplayer/shared/video';
 
 import { handoffPlayUrls } from '@/utils/player-handoff';
 import { scheduleDataSync } from '@/utils/webdav';
@@ -21,6 +21,29 @@ const historyStore = useHistoryStore();
 const { statusBarHeight } = useStatusBar();
 
 const activeTab = ref(0);
+
+// 更新检测：进页静默刷新（30 分钟节流），有新集的剧在列表里标角标
+const updatesStore = useUpdatesStore();
+onShow(() => {
+  updatesStore.ensureSchema();
+  refreshUpdates();
+});
+
+/** 某条目的更新跟踪信息（无则 undefined） */
+function trackedOf(id: string, siteId: string) {
+  return updatesStore.tracked.find(t => t.id === id && t.siteId === siteId);
+}
+/** 收藏 tab 排序：有更新的排前（其余保持原 addedAt 倒序） */
+const sortedFavorites = computed(() => {
+  const list = favoriteStore.favorites;
+  const withUpdate = list.filter(f => (trackedOf(f.id, f.siteId)?.newCount ?? 0) > 0);
+  if (withUpdate.length === 0) return list;
+  return [...withUpdate, ...list.filter(f => !withUpdate.includes(f))];
+});
+function updateFlagOf(id: string, siteId: string): string {
+  const t = trackedOf(id, siteId);
+  return t && t.newCount > 0 ? `更新至第${t.lastEpisodeCount}集` : '';
+}
 
 // 左滑互斥：记录当前展开的 item key；切 tab 自动收起
 const openKey = ref<string | null>(null);
@@ -141,7 +164,7 @@ function deleteHistory(item: HistoryItem) {
       </view>
       <view v-if="favoriteStore.favorites.length" class="list">
         <SwipeRow
-          v-for="item in favoriteStore.favorites"
+          v-for="item in sortedFavorites"
           :key="`${item.id}-${item.siteId}`"
           :item-key="`${item.id}-${item.siteId}`"
           :open-key="openKey"
@@ -155,7 +178,10 @@ function deleteHistory(item: HistoryItem) {
               <text class="item-name">
                 {{ item.name }}
               </text>
-              <text v-if="item.type" class="item-sub">
+              <text v-if="updateFlagOf(item.id, item.siteId)" class="item-update">
+                {{ updateFlagOf(item.id, item.siteId) }} · 有新集
+              </text>
+              <text v-else-if="item.type" class="item-sub">
                 {{ item.type }}
               </text>
             </view>
@@ -193,6 +219,9 @@ function deleteHistory(item: HistoryItem) {
             <view class="item-info">
               <text class="item-name">
                 {{ item.name }}
+              </text>
+              <text v-if="updateFlagOf(item.id, item.siteId)" class="item-update">
+                {{ updateFlagOf(item.id, item.siteId) }}
               </text>
               <text class="item-sub">
                 {{ getSiteName(item.siteId) }} · {{ item.episodeName }}
@@ -259,6 +288,11 @@ function deleteHistory(item: HistoryItem) {
 .tab-btn-text {
   font-size: 24rpx;
   color: var(--zy-text-secondary);
+}
+
+.item-update {
+  font-size: 22rpx;
+  color: var(--zy-accent);
 }
 
 .tab-btn.active .tab-btn-text {

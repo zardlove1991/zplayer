@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { NButton, NSwitch, NSlider, useMessage, NEmpty, NProgress, NAlert, NRadioGroup, NRadio } from 'naive-ui'
+import { computed, ref, watch, onMounted, onActivated } from 'vue'
+import { NButton, NSwitch, NSlider, NInputNumber, useMessage, NEmpty, NProgress, NAlert, NRadioGroup, NRadio } from 'naive-ui'
 import { NInput, NSelect, NIcon, NTag } from 'naive-ui'
+import { useTorrentStore } from '@/stores/torrent'
+import { addTorrent, useTorrentEvents } from '@/composables/useTorrentPlayer'
+import type { TorrentSnapshot } from '@/composables/useTorrentPlayer'
 import { useSettingStore, themeColorOptions, themeModeOptions, isTmdbApiKey } from '@zplayer/shared/video'
 import type { ThemeMode } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -48,6 +51,180 @@ const message = useMessage()
 const settingStore = useSettingStore()
 const playerStore = usePlayerStore()
 const introSkipStore = useIntroSkipStore()
+
+// === 磁力下载（desktop 专属；任务历史不进 WebDAV 云同步）===
+const torrentStore = useTorrentStore()
+const torrentTasks = ref<TorrentSnapshot[]>([])
+const torrentDeleteData = ref(false)
+const torrentDiskCapGb = computed({
+  get: () => Math.round(torrentStore.diskCapBytes / 1024 ** 3),
+  set: (gb: number) => { torrentStore.diskCapBytes = gb * 1024 ** 3 },
+})
+
+// === 添加任务（设置页内直接粘贴磁力 / 选 .torrent，与播放器弹窗共用 addTorrent IPC）===
+const magnetInput = ref('')
+const torrentAdding = ref(false)
+const torrentAddError = ref('')
+const pickedTorrentName = ref('')
+let pickedTorrentBase64 = ''
+const canTorrentSubmit = computed(() => !torrentAdding.value && (magnetInput.value.trim().startsWith('magnet:?') || !!pickedTorrentName.value))
+
+function pickTorrentFile() {
+  window.electronAPI?.invoke('zplayer:torrent:pick-file').then((res) => {
+    if (!res || res.canceled) return
+    if (res.error) { torrentAddError.value = res.error; return }
+    pickedTorrentName.value = res.name
+    pickedTorrentBase64 = res.base64
+    magnetInput.value = ''
+    torrentAddError.value = ''
+  }).catch((e: any) => { torrentAddError.value = e?.message || '选择文件失败' })
+}
+
+async function torrentAdd() {
+  torrentAdding.value = true
+  torrentAddError.value = ''
+  try {
+    // IPC 要等元数据才返回（上限 120s），期间按钮 loading。
+    // 设置页是「批量下载」入口，用 rarest 选片吞吐更高；播放器弹窗走默认 sequential（边下边播）
+    const snap = await addTorrent({
+      magnetURI: magnetInput.value.trim() || undefined,
+      torrentDataBase64: pickedTorrentBase64 || undefined,
+    }, { strategy: 'rarest' })
+    magnetInput.value = ''
+    pickedTorrentName.value = ''
+    pickedTorrentBase64 = ''
+    message.success(`「${snap.name}」已添加，开始下载`)
+    await refreshTorrentTasks()
+  } catch (e: any) {
+    torrentAddError.value = e?.message || '添加失败'
+  } finally {
+    torrentAdding.value = false
+  }
+}
+
+async function refreshTorrentTasks() {
+  try {
+    torrentTasks.value = await window.electronAPI.invoke('zplayer:torrent:list')
+    // 回写 magnetURI 等元数据到持久化 store（重启后续传依据）
+    for (const snap of torrentTasks.value) torrentStore.upsertFromSnapshot(snap)
+  } catch { /* electronAPI 不存在等，静默 */ }
+}
+
+/** 展示列表：主进程在线任务优先；重启后 state 为空 → 回退渲染持久化任务（标记可续传） */
+interface TorrentRow {
+  infoHash: string
+  name: string
+  status: string
+  progress?: number
+  error?: string
+  downloadSpeed?: number
+  peers?: number
+}
+const displayTasks = computed<TorrentRow[]>(() => {
+  if (torrentTasks.value.length > 0) return torrentTasks.value
+  return torrentStore.tasks.map(t => ({
+    infoHash: t.infoHash,
+    name: t.name,
+    status: 'paused',
+    progress: 0,
+    error: t.magnetURI ? undefined : '缺少 magnet 元数据，无法续传',
+  }))
+})
+
+function torrentStatusText(task: TorrentRow): string {
+  switch (task.status) {
+    case 'ready': return '就绪'
+    case 'paused': return '已暂停'
+    case 'error': return task.error || '出错'
+    case 'fetching-metadata': return '获取元数据…'
+    case 'downloading': {
+      const parts = [`下载中 ${Math.round((task.progress ?? 0) * 100)}%`]
+      if (task.downloadSpeed) parts.push(`${(task.downloadSpeed / 1024).toFixed(0)} KB/s`)
+      if (task.peers) parts.push(`${task.peers} peers`)
+      return parts.join(' · ')
+    }
+    default: return ''
+  }
+}
+
+/** 只有暂停/出错的任务显示续传；在途任务重入 resume 没有意义 */
+const torrentResumeVisible = (task: TorrentRow) => task.status === 'paused' || task.status === 'error'
+
+// 实时刷新：progress 事件原地补丁（主进程已节流 1s），其余事件（metadata/ready/error/removed）
+// 低频，直接拉全量快照。订阅在 setup 注册一次，KeepAlive 藏起时也持续更新。
+useTorrentEvents((payload) => {
+  if (payload.type === 'removed') {
+    torrentTasks.value = torrentTasks.value.filter(t => t.infoHash !== payload.infoHash)
+    return
+  }
+  if (payload.type === 'progress') {
+    const idx = torrentTasks.value.findIndex(t => t.infoHash === payload.infoHash)
+    if (idx === -1) return
+    const cur = torrentTasks.value[idx]
+    torrentTasks.value.splice(idx, 1, {
+      ...cur,
+      status: 'downloading',
+      progress: payload.progress ?? cur.progress,
+      downloadSpeed: payload.downloadSpeed ?? cur.downloadSpeed,
+      peers: payload.peers ?? cur.peers,
+    })
+    return
+  }
+  refreshTorrentTasks()
+})
+
+async function torrentPause(infoHash: string) {
+  try {
+    // 主进程销毁 torrent（保留已下载数据），快照带回保存的进度
+    const snap: TorrentSnapshot = await window.electronAPI.invoke('zplayer:torrent:pause', { infoHash })
+    const idx = torrentTasks.value.findIndex(t => t.infoHash === infoHash)
+    if (idx !== -1) torrentTasks.value.splice(idx, 1, { ...torrentTasks.value[idx], ...snap, downloadSpeed: 0, peers: 0 })
+    torrentStore.upsertFromSnapshot(snap)
+  } catch (e: any) {
+    message.error(e?.message || '暂停失败')
+  }
+}
+
+async function torrentResume(infoHash: string) {
+  const meta = torrentStore.tasks.find(t => t.infoHash === infoHash)
+  const isLive = torrentTasks.value.some(t => t.infoHash === infoHash)
+  try {
+    // 在线任务走 resume；重启后的持久化任务（主进程无 state）走 add 重建
+    const snap = isLive
+      ? await window.electronAPI.invoke('zplayer:torrent:resume', { infoHash })
+      : await window.electronAPI.invoke('zplayer:torrent:add', {
+          magnetURI: meta?.magnetURI || '',
+          opts: { dht: torrentStore.dht, diskCapBytes: torrentStore.diskCapBytes },
+        })
+    if (!snap) throw new Error(meta?.magnetURI ? '恢复失败' : '缺少 magnet 元数据，无法续传')
+    torrentStore.upsertFromSnapshot(snap)
+    message.success(`「${snap.name}」已恢复下载`)
+    refreshTorrentTasks()
+  } catch (e: any) {
+    message.error(e?.message || '恢复失败')
+  }
+}
+async function torrentRemove(infoHash: string) {
+  try {
+    await window.electronAPI.invoke('zplayer:torrent:remove', { infoHash, deleteData: torrentDeleteData.value })
+    torrentStore.removeMeta(infoHash)
+    torrentTasks.value = torrentTasks.value.filter(t => t.infoHash !== infoHash)
+  } catch (e: any) {
+    message.error(e?.message || '删除失败')
+  }
+}
+
+onMounted(() => {
+  refreshTorrentTasks()
+})
+// KeepAlive 下 setup 只跑一次：每次进入设置页补拉一次，兜住隐藏期间错过的事件
+onActivated(() => {
+  refreshTorrentTasks()
+})
+
+function openTorrentDir() {
+  window.electronAPI?.invoke('zplayer:torrent:open-dir')
+}
 
 function formatSkipMeta(item: { head?: number; tail?: number }): string {
   const parts: string[] = []
@@ -501,7 +678,7 @@ async function copyConfigQR() {
 
 const SETTINGS_SECTIONS = [
   'sources', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'ai',
+  'music', 'novel', 'novel-data', 'cache', 'ai', 'torrent',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
@@ -1020,6 +1197,48 @@ function formatBytes(n: number): string {
         </section>
 
         <section class="setting-section">
+          <h3 class="section-title">外挂字幕</h3>
+          <div class="set-row">
+            <span class="set-text">字幕字号（px）</span>
+            <div class="slider-wrap">
+              <n-slider v-model:value="playerStore.subtitleFontSize" :min="12" :max="48" :step="2" style="width: 160px;" />
+              <span class="set-val">{{ playerStore.subtitleFontSize }}px</span>
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text">默认延迟（ms，正值延后）</span>
+            <n-input-number v-model:value="playerStore.subtitleDelayMs" :step="100" style="width: 140px;" />
+          </div>
+          <div class="set-row">
+            <span class="set-text">OpenSubtitles API key</span>
+            <div class="row-right">
+              <n-input
+                v-model:value="playerStore.opensubtitlesApiKey"
+                type="password"
+                show-password-on="click"
+                placeholder="opensubtitles.com 申请"
+                clearable
+                style="width: 260px;"
+              />
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text">ASSRT token</span>
+            <div class="row-right">
+              <n-input
+                v-model:value="playerStore.assrtToken"
+                type="password"
+                show-password-on="click"
+                placeholder="assrt.net 申请"
+                clearable
+                style="width: 260px;"
+              />
+            </div>
+          </div>
+          <div class="set-hint">字幕入口在播放器右上角「字幕」按钮或播放器右键菜单；快捷键 [ ] 调整延迟。未配置 key 时在线搜索不显示对应源。</div>
+        </section>
+
+        <section class="setting-section">
           <h3 class="section-title">弹幕</h3>
           <div class="set-row">
             <span class="set-text">启用弹幕</span>
@@ -1303,6 +1522,83 @@ function formatBytes(n: number): string {
           <div class="set-row">
             <span class="set-text">{{ novelHistory.history.length }} 条记录</span>
             <n-button size="small" type="error" ghost :disabled="!novelHistory.history.length" @click="clearNovelHistory">清除</n-button>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ 磁力下载 ============ -->
+      <div v-else-if="activeSection === 'torrent'" class="settings-panel">
+        <h2 class="panel-title font-display">磁力下载</h2>
+
+        <section class="setting-section">
+          <h3 class="section-title">添加任务</h3>
+          <n-input
+            v-model:value="magnetInput"
+            type="textarea"
+            :rows="2"
+            placeholder="粘贴 magnet:?xt=urn:btih:… 链接，或选择 .torrent 文件"
+            :disabled="torrentAdding"
+          />
+          <div class="torrent-add-actions">
+            <n-button size="small" :disabled="torrentAdding || !!pickedTorrentName" @click="pickTorrentFile">
+              {{ pickedTorrentName ? `已选：${pickedTorrentName}` : '选择 .torrent 文件' }}
+            </n-button>
+            <n-button size="small" type="primary" :loading="torrentAdding" :disabled="!canTorrentSubmit" @click="torrentAdd">
+              {{ torrentAdding ? '获取元数据中…' : '添加' }}
+            </n-button>
+          </div>
+          <div v-if="torrentAddError" class="torrent-error">{{ torrentAddError }}</div>
+          <div class="set-hint">元数据获取最多等待 2 分钟；仅播放你自备的种子/磁力，不做任何资源搜索与推荐。</div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">任务列表</h3>
+          <div v-if="displayTasks.length === 0" class="set-hint">暂无任务。在上方粘贴磁力链接或选择 .torrent 文件添加。</div>
+          <div v-for="task in displayTasks" :key="task.infoHash" class="torrent-task">
+            <div class="torrent-task-line">
+              <span class="set-text torrent-name" :title="task.name">{{ task.name }}</span>
+              <span class="set-val torrent-status">{{ torrentStatusText(task) }}</span>
+            </div>
+            <n-progress
+              v-if="task.status === 'downloading' || task.status === 'ready'"
+              type="line"
+              :percentage="Math.round((task.progress ?? 0) * 100)"
+              :height="5"
+              :show-indicator="false"
+            />
+            <div class="torrent-task-actions">
+              <n-button
+                v-if="task.status === 'downloading' || task.status === 'fetching-metadata'"
+                size="small"
+                @click="torrentPause(task.infoHash)"
+              >暂停</n-button>
+              <n-button v-if="torrentResumeVisible(task)" size="small" @click="torrentResume(task.infoHash)">续传</n-button>
+              <n-button size="small" @click="torrentRemove(task.infoHash)">删除</n-button>
+            </div>
+          </div>
+          <div class="set-hint">删除只移除任务；勾选「同时删除文件」才清磁盘数据。任务历史不会进入 WebDAV 云同步。</div>
+          <div class="set-row" style="margin-top: 8px;">
+            <span class="set-text">删除任务时同时删除文件</span>
+            <n-switch v-model:value="torrentDeleteData" />
+          </div>
+        </section>
+
+        <section class="setting-section">
+          <h3 class="section-title">下载设置</h3>
+          <div class="set-row">
+            <span class="set-text">启用 DHT（关闭后仅 tracker 可用）</span>
+            <n-switch v-model:value="torrentStore.dht" />
+          </div>
+          <div class="set-row">
+            <span class="set-text">磁盘缓存上限（GB）</span>
+            <div class="slider-wrap">
+              <n-slider v-model:value="torrentDiskCapGb" :min="1" :max="100" :step="1" style="width: 160px;" />
+              <span class="set-val">{{ torrentDiskCapGb }} GB</span>
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text">数据目录</span>
+            <n-button size="small" @click="openTorrentDir">打开目录</n-button>
           </div>
         </section>
       </div>
@@ -1614,6 +1910,56 @@ function formatBytes(n: number): string {
   gap: 8px;
   flex-shrink: 0;
   margin-left: 16px;
+}
+
+/* ===== 磁力下载 ===== */
+.torrent-add-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+.torrent-error {
+  margin-top: 6px;
+  color: #e88080;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+.torrent-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.torrent-task:last-of-type {
+  border-bottom: none;
+}
+.torrent-task-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.torrent-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.torrent-status {
+  flex-shrink: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.torrent-task-actions {
+  display: flex;
+  gap: 8px;
+  align-self: flex-end;
 }
 
 </style>

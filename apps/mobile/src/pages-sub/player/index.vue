@@ -263,7 +263,10 @@ async function resolveAndPlay(index: number, seek: number = 0) {
 
   try {
     const adapter = createAdapter(siteStore.currentSite);
-    const results = await adapter.getPlayUrl(playFlag.value, urlPart);
+    // capabilities 守卫：源不支持在线解析时降级为空结果（urlPart 本身可能是直链，走下方 fallback）
+    const results = adapter.capabilities.playUrl && adapter.getPlayUrl
+      ? await adapter.getPlayUrl(playFlag.value, urlPart)
+      : [];
     if (results.length) {
       const resolved = results[0];
       // H5 端统一走 /__proxy/(vite dev server 中间件),让 m3u8 改写器(含 ad-strip)
@@ -496,7 +499,9 @@ async function onCacheCurrent() {
   if (!/\.(?:m3u8|mp4|flv|mkv|webm)/.test(urlPart) && siteStore.currentSite) {
     try {
       const adapter = createAdapter(siteStore.currentSite)
-      const results = await adapter.getPlayUrl(playFlag.value, urlPart)
+      const results = adapter.capabilities.playUrl && adapter.getPlayUrl
+        ? await adapter.getPlayUrl(playFlag.value, urlPart)
+        : []
       if (results.length) finalPlayUrl = results[0].url
     } catch {
       uni.showToast({ title: '获取链接失败', icon: 'none' })

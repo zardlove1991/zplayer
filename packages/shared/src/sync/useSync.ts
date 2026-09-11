@@ -273,6 +273,13 @@ function exportStores(): SyncStores {
       adStripEnabled: player.adStripEnabled,
       skipHeadSeconds: player.skipHeadSeconds,
       skipEndSeconds: player.skipEndSeconds,
+      // 外挂字幕偏好 + 在线字幕源凭据 (2026-09-12 加, 用户明确要求跨端同步;
+      // 凭据存用户自己的 WebDAV/Gist, 不经过任何第三方)
+      subtitleFontSize: player.subtitleFontSize,
+      subtitleDelayMs: player.subtitleDelayMs,
+      subtitlePreferredLangs: player.subtitlePreferredLangs,
+      opensubtitlesApiKey: player.opensubtitlesApiKey,
+      assrtToken: player.assrtToken,
     },
     // setting 只同步偏好，不同步 webdavConfig（设备连接信息）和 wallpaper（设备特定）
     setting: {
@@ -338,6 +345,11 @@ function exportScalarTs(): Record<string, Record<string, number>> {
       adStripEnabled: scalarTsFor('player', 'adStripEnabled', player.adStripEnabled),
       skipHeadSeconds: scalarTsFor('player', 'skipHeadSeconds', player.skipHeadSeconds),
       skipEndSeconds: scalarTsFor('player', 'skipEndSeconds', player.skipEndSeconds),
+      subtitleFontSize: scalarTsFor('player', 'subtitleFontSize', player.subtitleFontSize),
+      subtitleDelayMs: scalarTsFor('player', 'subtitleDelayMs', player.subtitleDelayMs),
+      subtitlePreferredLangs: scalarTsFor('player', 'subtitlePreferredLangs', player.subtitlePreferredLangs),
+      opensubtitlesApiKey: scalarTsFor('player', 'opensubtitlesApiKey', player.opensubtitlesApiKey),
+      assrtToken: scalarTsFor('player', 'assrtToken', player.assrtToken),
     },
     setting: {
       themeColorValue: scalarTsFor('setting', 'themeColorValue', setting.themeColorValue),
@@ -374,6 +386,11 @@ function recordSyncedScalars(): void {
   put('player', 'autoSkipIntroOutro', player.autoSkipIntroOutro)
   put('player', 'skipHeadSeconds', player.skipHeadSeconds)
   put('player', 'skipEndSeconds', player.skipEndSeconds)
+  put('player', 'subtitleFontSize', player.subtitleFontSize)
+  put('player', 'subtitleDelayMs', player.subtitleDelayMs)
+  put('player', 'subtitlePreferredLangs', player.subtitlePreferredLangs)
+  put('player', 'opensubtitlesApiKey', player.opensubtitlesApiKey)
+  put('player', 'assrtToken', player.assrtToken)
   put('setting', 'themeColorValue', setting.themeColorValue)
   put('setting', 'wifiOnlyDownload', setting.wifiOnlyDownload)
   put('setting', 'preferCache', setting.preferCache)
@@ -726,6 +743,11 @@ function mergeRemoteStores(
     field('adStripEnabled', remote.player.adStripEnabled, v => player.adStripEnabled = v, () => player.adStripEnabled)
     field('skipHeadSeconds', remote.player.skipHeadSeconds, v => player.skipHeadSeconds = v, () => player.skipHeadSeconds)
     field('skipEndSeconds', remote.player.skipEndSeconds, v => player.skipEndSeconds = v, () => player.skipEndSeconds)
+    field('subtitleFontSize', remote.player.subtitleFontSize, v => player.subtitleFontSize = v, () => player.subtitleFontSize)
+    field('subtitleDelayMs', remote.player.subtitleDelayMs, v => player.subtitleDelayMs = v, () => player.subtitleDelayMs)
+    field('subtitlePreferredLangs', remote.player.subtitlePreferredLangs, v => player.subtitlePreferredLangs = v, () => player.subtitlePreferredLangs)
+    field('opensubtitlesApiKey', remote.player.opensubtitlesApiKey, v => player.opensubtitlesApiKey = v, () => player.opensubtitlesApiKey)
+    field('assrtToken', remote.player.assrtToken, v => player.assrtToken = v, () => player.assrtToken)
   }
 
   if (remote.setting) {
@@ -832,6 +854,11 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
   if (remote.stores.player?.adStripEnabled != null) player.adStripEnabled = remote.stores.player.adStripEnabled
   if (remote.stores.player?.skipHeadSeconds != null) player.skipHeadSeconds = remote.stores.player.skipHeadSeconds
   if (remote.stores.player?.skipEndSeconds != null) player.skipEndSeconds = remote.stores.player.skipEndSeconds
+  if (remote.stores.player?.subtitleFontSize != null) player.subtitleFontSize = remote.stores.player.subtitleFontSize
+  if (remote.stores.player?.subtitleDelayMs != null) player.subtitleDelayMs = remote.stores.player.subtitleDelayMs
+  if (Array.isArray(remote.stores.player?.subtitlePreferredLangs)) player.subtitlePreferredLangs = remote.stores.player.subtitlePreferredLangs
+  if (remote.stores.player?.opensubtitlesApiKey != null) player.opensubtitlesApiKey = remote.stores.player.opensubtitlesApiKey
+  if (remote.stores.player?.assrtToken != null) player.assrtToken = remote.stores.player.assrtToken
   if (remote.stores.setting?.themeColorValue) setting.themeColorValue = remote.stores.setting.themeColorValue
   if (remote.stores.setting?.wifiOnlyDownload != null) setting.wifiOnlyDownload = remote.stores.setting.wifiOnlyDownload
   if (remote.stores.setting?.preferCache != null) setting.preferCache = remote.stores.setting.preferCache

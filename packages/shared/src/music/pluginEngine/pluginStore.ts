@@ -369,8 +369,9 @@ export const useMusicPluginStore = defineStore('musicPlugin', {
     },
   },
 
+  // 不写死 storage: localStorage —— APP 逻辑层无 localStorage（会 ReferenceError 且静默不持久化），
+  // 落回工厂注入的版本化 storage（desktop/tv=localStorage、mobile=uni storage），key 保持不变。
   persist: {
     key: 'zplayer-music-plugins',
-    storage: localStorage,
   },
 })

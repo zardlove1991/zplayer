@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { NModal, NIcon } from 'naive-ui'
 import { FilmOutline, TrashOutline } from '@vicons/ionicons5'
@@ -10,6 +10,7 @@ import { getAppPlatform } from '@zplayer/app-core/platform/context'
 import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video'
 import { useHistoryStore, type HistoryItem } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
+import { refreshUpdates, useUpdatesStore } from '@zplayer/shared/video'
 
 // 收藏/历史页（desktop 与 tv 共用，期 2 下沉）。
 // 端差异经 AppPlatformConfig 注入：imageUrl（TV 受限域转 data-url）与
@@ -25,6 +26,25 @@ const siteStore = useSiteStore()
 
 const activeTab = ref<'favorites' | 'history'>('favorites')
 const showClearModal = ref(false)
+
+// 更新检测：进页静默刷新（30 分钟节流），有新集的收藏排前 + 列表角标
+const updatesStore = useUpdatesStore()
+onActivated(() => {
+  updatesStore.ensureSchema()
+  refreshUpdates()
+})
+
+/** 某收藏/历史条目的更新跟踪信息（无则 undefined） */
+function trackedOf(id: string, siteId: string) {
+  return updatesStore.tracked.find(t => t.id === id && t.siteId === siteId)
+}
+// 收藏 tab 排序：有更新的排前（其余保持原有 addedAt 倒序）
+const sortedFavorites = computed(() => {
+  const list = favoriteStore.favorites
+  const withUpdate = list.filter(f => (trackedOf(f.id, f.siteId)?.newCount ?? 0) > 0)
+  if (withUpdate.length === 0) return list
+  return [...withUpdate, ...list.filter(f => !withUpdate.includes(f))]
+})
 
 const tabs = computed(() => [
   { key: 'favorites', label: '收藏', count: favoriteStore.favorites.length },
@@ -154,7 +174,7 @@ function deleteHistory(item: HistoryItem) {
 
       <div v-else class="poster-grid">
         <div
-          v-for="(item, idx) in favoriteStore.favorites"
+          v-for="(item, idx) in sortedFavorites"
           :key="`${item.id}-${item.siteId}`"
           class="poster-card"
           :style="{ '--i': idx }"
@@ -172,7 +192,12 @@ function deleteHistory(item: HistoryItem) {
           </div>
           <div class="card-meta">
             <div class="card-name">{{ item.name }}</div>
-            <div class="card-sub">{{ item.type ? `${item.type} · ` : '' }}{{ getSiteName(item.siteId) }}</div>
+            <div class="card-sub">
+              {{ item.type ? `${item.type} · ` : '' }}{{ getSiteName(item.siteId) }}
+              <span v-if="(trackedOf(item.id, item.siteId)?.newCount ?? 0) > 0" class="update-flag">
+                更新至第{{ trackedOf(item.id, item.siteId)!.lastEpisodeCount }}集
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -215,6 +240,7 @@ function deleteHistory(item: HistoryItem) {
             <div class="card-extra">
               <span class="card-time">{{ formatTime(item.updatedAt) }}</span>
               <span v-if="item.duration" class="card-progress">{{ formatProgress(item.progress, item.duration) }}</span>
+              <span v-if="(trackedOf(item.id, item.siteId)?.newCount ?? 0) > 0" class="update-flag">有新集</span>
             </div>
           </div>
         </div>
@@ -243,6 +269,16 @@ function deleteHistory(item: HistoryItem) {
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .clear-btn { color: var(--text-secondary); }
+.update-flag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
 .tab-empty { padding: 64px 0; }
 
 /* === 海报网格（auto-fill 自适应，对齐首页） === */

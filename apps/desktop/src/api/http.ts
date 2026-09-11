@@ -4,6 +4,7 @@
 //
 // desktop 代码 import @/api/http（Task 7 @ alias 改 src/），通过下方兼容 re-export 保持编译连续。
 
+import { HttpError, isHttpError } from '@zplayer/shared/core'
 import type {
   HttpClient,
   HttpRequestOptions,
@@ -74,6 +75,28 @@ export function shouldUseIpc(url: string): boolean {
   }
 }
 
+/**
+ * fetch 链路异常分类（纯函数，vitest 直测）。
+ * 诚实判定：AbortError ≡ 超时（web fetch 路径无用户 abort，见下方 fetchRequest）；
+ * 主进程 'Request timeout' 是 main.js 对 IPC 路径 AbortError 的显式映射，同样可靠；
+ * TypeError 'Failed to fetch' 与其他一切失败一律 network——渲染层 session 已注 CORS 头、
+ * 主进程丢弃了 undici cause，DNS/拒连/证书不可区分，原始文本保留进 raw。
+ */
+export function classifyFetchRejection(err: unknown, url: string): HttpError {
+  if (isHttpError(err)) return err
+  const raw = err instanceof Error ? err.message : String(err)
+  if (err instanceof DOMException && err.name === 'AbortError') {
+    return new HttpError({ kind: 'timeout', url, raw: raw || 'AbortError' })
+  }
+  // 用 includes 而非全等：Electron ipcRenderer.invoke 会把 handler 抛的错重新包装成
+  // `Error invoking remote method 'zplayer:fetch': Error: Request timeout`（带前缀），
+  // 全等在生产上永不命中。'Request timeout' 的唯一产出方是 main.js 自家的 AbortError 映射，无误伤面。
+  if (raw.includes('Request timeout')) {
+    return new HttpError({ kind: 'timeout', url, raw })
+  }
+  return new HttpError({ kind: 'network', url, raw })
+}
+
 async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
   let url = options.url
   if (options.params) {
@@ -113,13 +136,19 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   // window.electronAPI.invoke 走 preload contextBridge 透传到 ipcMain.handle('zplayer:fetch')。
   if (shouldUseIpc(url)) {
     console.log(`[ipc-fetch] ${options.method || 'GET'} ${url.substring(0, 120)}`)
-    const result = await window.electronAPI.invoke('zplayer:fetch', {
-      url,
-      method,
-      headers,
-      body,
-      timeout: options.timeout || 12000,
-    })
+    let result: { data: T, statusCode: number }
+    try {
+      result = await window.electronAPI.invoke('zplayer:fetch', {
+        url,
+        method,
+        headers,
+        body,
+        timeout: options.timeout || 12000,
+      })
+    }
+    catch (err) {
+      throw classifyFetchRejection(err, url)
+    }
     const size = typeof result.data === 'string' ? result.data.length : JSON.stringify(result.data).length
     console.log(`[ipc-fetch] → ${result.statusCode} ${size}b ${url.substring(0, 80)}`)
     return { data: result.data as T, statusCode: result.statusCode }
@@ -129,12 +158,19 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), options.timeout || 12000)
   try {
-    const resp = await fetch(url, {
-      method,
-      headers,
-      body,
-      signal: controller.signal,
-    })
+    let resp: Response
+    try {
+      resp = await fetch(url, {
+        method,
+        headers,
+        body,
+        signal: controller.signal,
+      })
+    }
+    catch (err) {
+      // 只包连接建立；resp.json()/text() 的解析错误不属于网络分类，保持原样上抛
+      throw classifyFetchRejection(err, url)
+    }
     const contentType = resp.headers.get('content-type') || ''
     let data: any
     if (contentType.includes('application/json')) {

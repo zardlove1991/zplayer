@@ -26,6 +26,7 @@ function makeEntry(overrides: Partial<CachedEpisode> = {}): CachedEpisode {
 function makeDeps(overrides: Partial<PlaybackSourceDeps> = {}): PlaybackSourceDeps {
   return {
     getAdapter: () => ({
+      capabilities: { categories: true, list: true, detail: true, playUrl: true, search: true },
       getPlayUrl: async () => [{ url: 'https://example.com/resolved.m3u8' }],
     }),
     preferCache: false,
@@ -110,7 +111,10 @@ describe('resolvePlaybackSource', () => {
       playFlag: 'flag',
       rawUrl: 'episode-2',
     }, makeDeps({
-      getAdapter: () => ({ getPlayUrl: async () => [] }),
+      getAdapter: () => ({
+        capabilities: { categories: true, list: true, detail: true, playUrl: true, search: true },
+        getPlayUrl: async () => [],
+      }),
     }))).rejects.toThrow('播放地址解析失败')
   })
 })

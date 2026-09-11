@@ -181,6 +181,10 @@ async function queryList(pageNo: number) {
   }
   try {
     const adapter = createAdapter(siteStore.currentSite)
+    if (!adapter.capabilities.search || !adapter.search) {
+      pagingRef.value?.complete([])
+      return
+    }
     const result = await adapter.search(keyword.value.trim(), pageNo)
     pagingRef.value?.complete(result.list)
   }

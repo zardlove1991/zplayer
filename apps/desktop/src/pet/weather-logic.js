@@ -82,14 +82,21 @@ export function suggestPrompts(scene) {
   return [...fixed, ...dynamic]
 }
 
-/** 构建 AI system hint（注入天气上下文）*/
-export function buildSystemHint(w) {
+/** 构建 AI system hint（注入天气 + 正在播放上下文）*/
+export function buildSystemHint(w, music) {
   const base = '你是 Z宝，ZPlayer 桌面播放器的 AI 助手。回答简洁友好；推荐电影 / 小说 / 漫画 / 音乐时，请每行一个，用「类型：《名称》」格式（音乐可附歌手），例如：\n电影：《流浪地球2》\n小说：《三体》\n漫画：《海贼王》\n音乐：《晴天》周杰伦\n这样 Z宝 就能搜索并展示可点击的卡片。'
-  if (!w?.now) return base
-  const ctx = [
-    `当前天气：${w.city?.city || ''}，${Math.round(w.now.temp)}°，${w.now.weather}`,
-    w.now.aqiName ? `空气${w.now.aqiName}` : null,
-    w.alarms?.length ? `气象预警：${w.alarms[0].title}` : null,
-  ].filter(Boolean).join('，')
-  return `${base}\n\n${ctx}。回答可自然呼应天气（雨天推室内活动、冷天提醒保暖），但不要每句都提。`
+  const parts = []
+  if (w?.now) {
+    const ctx = [
+      `当前天气：${w.city?.city || ''}，${Math.round(w.now.temp)}°，${w.now.weather}`,
+      w.now.aqiName ? `空气${w.now.aqiName}` : null,
+      w.alarms?.length ? `气象预警：${w.alarms[0].title}` : null,
+    ].filter(Boolean).join('，')
+    parts.push(`${ctx}。回答可自然呼应天气（雨天推室内活动、冷天提醒保暖），但不要每句都提。`)
+  }
+  if (music?.playing && music.title) {
+    const track = music.artist ? `${music.title} - ${music.artist}` : music.title
+    parts.push(`用户正在听：${track}。话题相关时可自然提及，不要生硬重复。`)
+  }
+  return parts.length ? `${base}\n\n${parts.join('\n')}` : base
 }
