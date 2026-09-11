@@ -1704,7 +1704,6 @@ function formatBytes(n: number): string {
                 :options="aiModelSelectOptions"
                 filterable
                 tag
-                clearable
                 placeholder="选择或输入模型 ID"
               />
             </div>
