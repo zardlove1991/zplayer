@@ -114,6 +114,26 @@ html[data-wallpaper="on"] {
 ::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
 
+/* ============================================
+ * 焦点环统一
+ * Chromium 默认 :focus-visible 描边颜色跟随 Windows 系统强调色，
+ * 深色 UI 下会渲染成突兀的黄框。全局屏蔽默认 outline，
+ * 键盘焦点改用主题色描边（鼠标点击不匹配 :focus-visible，不出现描边）。
+ * 各组件零散的 outline: none / :focus-visible 补丁（ShowCard、AudioMiniBar、
+ * music-card 等）由本规则统一收口，组件内自定义描边因优先级更高不受影响。
+ * ============================================ */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Naive UI 输入类组件自管焦点视觉（边框变色 / 阴影），
+ * 内部原生 input 和触发器不再叠加描边，避免双层焦点指示 */
+.n-input .n-input__input-el:focus-visible,
+.n-input .n-input__textarea-el:focus-visible,
+.n-base-selection:focus-visible,
+.n-slider-handle-wrapper:focus-visible {
+  outline: none;
+}
+
 /* 通用工具类（.font-display 等已下沉 @zplayer/app-core tokens.css） */
 .-drag { -webkit-app-region: drag; }
 .-no-drag { -webkit-app-region: no-drag; }
