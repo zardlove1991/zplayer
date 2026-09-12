@@ -148,6 +148,29 @@ export const useUpdatesStore = defineStore('video-updates', () => {
   },
 })
 
+/**
+ * 从播放列表算集数：取全部线路的最大值（部分源只同步部分线路，只数首条线路会漏检），
+ * 但只数「集数形」分段（第N集/话/期、纯数字）——电影/综艺源常见「正片线路 + 预告/花絮线路」
+ * 的异构组合，花絮条数往往多于正片，直接 max 会把基线永久抬高、静默漏掉真实更新。
+ * 全部线路都没有集数形分段时回退整条 length 的 max（与旧「首线路 length」行为兼容）。
+ */
+export function episodeCountFromPlayUrls(playUrls: string[][] | undefined): number {
+  if (!playUrls?.length) return 0
+  let max = 0
+  let fallback = 0
+  let matched = false
+  for (const route of playUrls) {
+    if (!Array.isArray(route)) continue
+    if (route.length > fallback) fallback = route.length
+    const epLike = route.filter(seg => /^第?\d+(集|话|期)?$/.test(String(seg ?? '').split('$')[0].trim())).length
+    if (epLike > 0) {
+      matched = true
+      if (epLike > max) max = epLike
+    }
+  }
+  return matched ? max : fallback
+}
+
 /** 单条刷新对比逻辑（纯函数，单测直调）：返回应生成的事件；null = 无更新。 */
 export function diffTrackedItem(
   item: TrackedItem,
@@ -159,9 +182,11 @@ export function diffTrackedItem(
   // 「共 N 集（变少）」的负向事件），基线也不回退（applyFound 只升不降），
   // 否则源恢复集数时会反向误报
   if (found.episodeCount < item.lastEpisodeCount) return null
+  // 只认集数增长。纯「updateTime 变新但集数没涨」多为采集站批量重刮的噪音
+  // （没更新的剧 vod_time 也被整站刷新），不再单独生成事件；
+  // lastUpdateTime 基线仍由 applyFound 上抛，真实更新（集数增长）下一轮照常检出
   const episodeGrew = found.episodeCount > item.lastEpisodeCount && found.episodeCount > 0
-  const timeNewer = found.updateTime !== undefined && (item.lastUpdateTime === undefined || found.updateTime > item.lastUpdateTime)
-  if (!episodeGrew && !timeNewer) return null
+  if (!episodeGrew) return null
   return {
     date: localDate(found.updateTime ?? found.checkedAt / 1000),
     episodeCount: found.episodeCount,
@@ -230,7 +255,7 @@ export async function refreshUpdates(opts: { force?: boolean, now?: number } = {
           const adapter = getAdapter(item.siteId)
           if (!adapter?.capabilities.detail || !adapter.getVideoDetail) continue
           const detail = await adapter.getVideoDetail(item.id)
-          const episodeCount = detail.playUrls?.[0]?.length ?? 0
+          const episodeCount = episodeCountFromPlayUrls(detail.playUrls)
           const found = {
             episodeCount,
             updateTime: detail.updateTime,

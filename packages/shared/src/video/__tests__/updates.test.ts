@@ -4,6 +4,7 @@ import {
   useUpdatesStore,
   refreshUpdates,
   diffTrackedItem,
+  episodeCountFromPlayUrls,
   MAX_TRACKED,
   UPDATES_SCHEMA_VERSION,
   REFRESH_THROTTLE_MS as REFRESH_THROTTLE,
@@ -29,6 +30,21 @@ function detailResp(episodeCount: number, vodTime?: number, remark = '更新至�
     data: {
       code: 1,
       list: [{ vod_id: 1, vod_name: '剧', vod_time: vodTime, vod_remarks: remark, vod_play_from: '线路A', vod_play_url: playUrl }],
+    },
+  }
+}
+
+/** 多线路 detail（MacCMS $$$$ 分隔线路），验证集数取全部线路最大值 */
+function multiRouteResp(routeCounts: number[], vodTime?: number) {
+  const from = routeCounts.map((_, i) => `线路${i}`).join('$$$')
+  const urls = routeCounts
+    .map((n, i) => Array.from({ length: n }, (_, k) => `第${k + 1}集$https://u/${i}-${k}.m3u8`).join('#'))
+    .join('$$$')
+  return {
+    statusCode: 200,
+    data: {
+      code: 1,
+      list: [{ vod_id: 1, vod_name: '剧', vod_time: vodTime, vod_remarks: '', vod_play_from: from, vod_play_url: urls }],
     },
   }
 }
@@ -126,11 +142,11 @@ describe('diffTrackedItem', () => {
     expect(diffTrackedItem({ ...base, lastCheckedAt: 0 }, { episodeCount: 20, checkedAt: 9999 })).toBeNull()
   })
 
-  it('集数增长 / updateTime 变新 → 事件；无变化 → null', () => {
+  it('集数增长 → 事件；纯时间变新（重刮噪音）→ null；无变化 → null', () => {
     const grew = diffTrackedItem(base, { episodeCount: 14, checkedAt: 9999 })
     expect(grew).toMatchObject({ episodeCount: 14, timeSource: 'local' })
-    const newer = diffTrackedItem(base, { episodeCount: 12, updateTime: 2000, checkedAt: 9999 })
-    expect(newer).toMatchObject({ timeSource: 'site', updateTime: 2000 })
+    // 集数没涨只有 vod_time 变新：采集站批量重刮会刷 vod_time，不再单独生成事件（防噪音）
+    expect(diffTrackedItem(base, { episodeCount: 12, updateTime: 2000, checkedAt: 9999 })).toBeNull()
     expect(diffTrackedItem(base, { episodeCount: 12, updateTime: 1000, checkedAt: 9999 })).toBeNull()
   })
 
@@ -147,6 +163,28 @@ describe('diffTrackedItem', () => {
     expect(siteEv.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     const localEv = diffTrackedItem(base, { episodeCount: 13, checkedAt: 9999 })!
     expect(localEv.timeSource).toBe('local')
+  })
+})
+
+describe('episodeCountFromPlayUrls', () => {
+  const seg = (name: string) => `${name}$https://u/x.m3u8`
+
+  it('取全部线路的集数形分段最大值，花絮/预告线路不计入', () => {
+    expect(episodeCountFromPlayUrls([
+      [seg('第1集'), seg('第2集')],
+      [seg('花絮1'), seg('花絮2'), seg('花絮3')],
+    ])).toBe(2)
+    expect(episodeCountFromPlayUrls([
+      [seg('01'), seg('02'), seg('03')],
+      [seg('预告A')],
+    ])).toBe(3)
+  })
+
+  it('无集数形分段时回退整条 length 最大值；空/undefined 为 0', () => {
+    expect(episodeCountFromPlayUrls([[seg('HD中字')], [seg('蓝光'), seg('预告')]])).toBe(2)
+    expect(episodeCountFromPlayUrls([[seg('01'), seg('02')]])).toBe(2)
+    expect(episodeCountFromPlayUrls([])).toBe(0)
+    expect(episodeCountFromPlayUrls(undefined)).toBe(0)
   })
 })
 
@@ -181,6 +219,83 @@ describe('refreshUpdates（mock http 全链路）', () => {
     // markRead 清零
     store.markRead('v1', 's1')
     expect(store.tracked[0].newCount).toBe(0)
+  })
+
+  it('纯时间变新（重刮噪音）不生成事件，但基线上抛；后续集数增长仍照常检出', async () => {
+    let episodeCount = 12
+    let vodTime: number | undefined = 1700000000
+    state.route = () => detailResp(episodeCount, vodTime)
+
+    const favStore = useFavoriteStore()
+    favStore.addFavorite({ id: 'v1', name: '剧', siteId: 's1', addedAt: 100 })
+    const store = useUpdatesStore()
+
+    const now1 = 1_000_000
+    await refreshUpdates({ force: true, now: now1 }) // 首检建基线
+    expect(store.tracked[0].newCount).toBe(0)
+
+    // 重刮：只有 vod_time 变新 → 无事件、无角标，但 lastUpdateTime 基线仍上移
+    vodTime = 1700000100
+    await refreshUpdates({ force: true, now: now1 + REFRESH_THROTTLE + 1000 })
+    expect(store.tracked[0].newCount).toBe(0)
+    expect(store.tracked[0].events).toHaveLength(0)
+    expect(store.tracked[0].lastUpdateTime).toBe(1700000100)
+
+    // 真更新：集数 12 → 13，vodTime 不再变新也照样检出
+    episodeCount = 13
+    await refreshUpdates({ force: true, now: now1 + 2 * (REFRESH_THROTTLE + 1000) })
+    expect(store.tracked[0].newCount).toBe(1)
+    expect(store.tracked[0].events[0].episodeCount).toBe(13)
+  })
+
+  it('集数取全部线路最大值：只有非首线路更新也能检出', async () => {
+    let counts = [12, 12]
+    state.route = () => multiRouteResp(counts)
+
+    const favStore = useFavoriteStore()
+    favStore.addFavorite({ id: 'v1', name: '剧', siteId: 's1', addedAt: 100 })
+    const store = useUpdatesStore()
+
+    const now1 = 1_000_000
+    await refreshUpdates({ force: true, now: now1 })
+    expect(store.tracked[0].lastEpisodeCount).toBe(12)
+
+    // 只有第二条线路更到 14：只数首线路的旧逻辑检不出，max 逻辑照常检出
+    counts = [12, 14]
+    await refreshUpdates({ force: true, now: now1 + REFRESH_THROTTLE + 1000 })
+    expect(store.tracked[0].newCount).toBe(1)
+    expect(store.tracked[0].lastEpisodeCount).toBe(14)
+  })
+
+  it('花絮线路条数多于正片时不抬基线（防静默漏检），正片增长仍检出', async () => {
+    state.route = () => {
+      const zheng = Array.from({ length: 12 }, (_, k) => `第${k + 1}集$https://u/a-${k}.m3u8`).join('#')
+      const hua = Array.from({ length: 30 }, (_, k) => `花絮${k + 1}$https://u/b-${k}.m3u8`).join('#')
+      return {
+        statusCode: 200,
+        data: { code: 1, list: [{ vod_id: 1, vod_name: '剧', vod_time: 1700000000, vod_remarks: '', vod_play_from: '正片$$$花絮', vod_play_url: `${zheng}$$$${hua}` }] },
+      }
+    }
+    const favStore = useFavoriteStore()
+    favStore.addFavorite({ id: 'v1', name: '剧', siteId: 's1', addedAt: 100 })
+    const store = useUpdatesStore()
+
+    const now1 = 1_000_000
+    await refreshUpdates({ force: true, now: now1 })
+    // 旧 max 逻辑会记 30 抬高基线；按集数形分段过滤后正确记 12
+    expect(store.tracked[0].lastEpisodeCount).toBe(12)
+
+    state.route = () => {
+      const zheng = Array.from({ length: 13 }, (_, k) => `第${k + 1}集$https://u/a-${k}.m3u8`).join('#')
+      const hua = Array.from({ length: 30 }, (_, k) => `花絮${k + 1}$https://u/b-${k}.m3u8`).join('#')
+      return {
+        statusCode: 200,
+        data: { code: 1, list: [{ vod_id: 1, vod_name: '剧', vod_time: 1700000000, vod_remarks: '', vod_play_from: '正片$$$花絮', vod_play_url: `${zheng}$$$${hua}` }] },
+      }
+    }
+    await refreshUpdates({ force: true, now: now1 + REFRESH_THROTTLE + 1000 })
+    expect(store.tracked[0].newCount).toBe(1)
+    expect(store.tracked[0].lastEpisodeCount).toBe(13)
   })
 
   it('单源失败不阻塞、只记 lastCheckedAt；in-flight 期间重入被短路', async () => {
