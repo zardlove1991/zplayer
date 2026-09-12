@@ -4,7 +4,7 @@
 //
 // desktop 代码 import @/api/http（Task 7 @ alias 改 src/），通过下方兼容 re-export 保持编译连续。
 
-import { HttpError, isHttpError } from '@zplayer/shared/core'
+import { HttpError, fixVodPicHost, isHttpError } from '@zplayer/shared/core'
 import type {
   HttpClient,
   HttpRequestOptions,
@@ -222,7 +222,8 @@ export function proxyUrl(url: string): string {
 }
 
 export function proxyResourceUrl(url: string): string {
-  return url || ''
+  // 非凡系图床整域轮换但路径不变：收藏/历史持久化的旧域 URL 在渲染期改写救回（见 shared/core pic-host-fix）
+  return fixVodPicHost(url || '')
 }
 // 受限域名图片（如酷狗封面）：走主进程 IPC（zplayer:fetch）拉二进制 → base64 data URL。
 // <img> 直连 Chromium 会撞 DNS 失效 / 证书不匹配 / 防盗链；IPC 路径复用主进程

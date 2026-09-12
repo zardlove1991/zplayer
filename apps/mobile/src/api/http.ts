@@ -14,7 +14,7 @@ import type {
   HttpStreamRequest,
   HttpStreamRequestOptions,
 } from '@zplayer/shared/core'
-import { HttpError } from '@zplayer/shared/core'
+import { HttpError, fixVodPicHost } from '@zplayer/shared/core'
 
 // 兼容 re-export：未迁移代码继续 from '@/api/http' 取这些（Task 5 阶段保持 26 个引用方编译）
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
@@ -46,7 +46,8 @@ export function proxyUrl(url: string): string {
  */
 export function proxyResourceUrl(url: string): string {
   if (!url) return ''
-  return proxyUrl(url)
+  // 非凡系图床换域救老数据（shared/core pic-host-fix），改写后再走 /__proxy/ 包装
+  return proxyUrl(fixVodPicHost(url))
 }
 
 // #ifdef APP-PLUS

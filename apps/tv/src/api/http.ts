@@ -15,6 +15,7 @@ import type {
   HttpRequestOptions,
   HttpResponse,
 } from '@zplayer/shared/core'
+import { fixVodPicHost } from '@zplayer/shared/core'
 
 // 兼容 re-export：从 desktop 复制过来的视图/组件继续 from '@/api/http' 取这些
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
@@ -50,7 +51,8 @@ export function proxyUrl(url: string): string {
  */
 export function proxyResourceUrl(url: string): string {
   if (!url) return ''
-  return proxyUrl(url)
+  // 非凡系图床换域救老数据（shared/core pic-host-fix），改写后再走 /__proxy/ 包装
+  return proxyUrl(fixVodPicHost(url))
 }
 
 export function shouldUseNativeImageFetch(url: string): boolean {
