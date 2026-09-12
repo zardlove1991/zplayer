@@ -74,11 +74,19 @@ function autoScrollTarget(): number | null {
   if (historyEpIndex.value >= 0 && historyEpIndex.value < len) return historyEpIndex.value
   return null
 }
-// 容器是 .content-area(overflow-y:auto)+ 普通 div 布局,不像移动端用 <scroll-view>
-// 因此直接走 scrollIntoView;元素可能异步渲染,最多重试 8 次 × 80ms 兜底
+// 只滚选集网格内部(.eps-grid 自带 max-height+overflow-y:auto);
+// 不能用 scrollIntoView——它会把所有可滚祖先(含外层 .content-area)一起滚,
+// 整页被顶上去,头部海报/标题被推出视口。元素可能异步渲染,最多重试 8 次 × 80ms 兜底
 function scrollToEp(targetIndex: number, attempt = 0) {
   const el = document.getElementById(`ep-${targetIndex}`)
-  if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return }
+  const grid = el?.closest('.eps-grid')
+  if (el && grid instanceof HTMLElement) {
+    const gridRect = grid.getBoundingClientRect()
+    const elRect = el.getBoundingClientRect()
+    const top = grid.scrollTop + elRect.top - gridRect.top - (grid.clientHeight - elRect.height) / 2
+    grid.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+    return
+  }
   if (attempt < 8) setTimeout(() => scrollToEp(targetIndex, attempt + 1), 80)
 }
 
