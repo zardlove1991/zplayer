@@ -101,15 +101,16 @@ async function onUnsubscribe() {
 
 async function onPlayEpisode(ep: AudioEpisode) {
   if (!show.value) return
-  // LRTS VIP 锁定集：UI 层已置灰禁点，这里兜底拦截防外部直链绕过。
+  // VIP 锁定集（LRTS payType / 网易云 fee）：UI 层已置灰禁点，这里兜底拦截防外部直链绕过。
   if (ep.isVip) {
     showToast({ title: '需开通 VIP 后播放', icon: 'error' })
     return
   }
-  // LRTS 单集的 audioUrl 在 adapter fetchEpisodes 时为空字符串（spec §1.3 调研未完成），
-  // 播放前调 fetchPlayUrl 拿直链。失败 toast 提示；占位不影响订阅 store / history / UI 流程。
+  // lrts / netease 单集的 audioUrl 在 adapter fetchEpisodes 时为空字符串，
+  // 播放前按 showId 的 kind 路由到对应 adapter 的 fetchPlayUrl 拿时效直链。
+  // 失败 toast 提示；占位不影响订阅 store / history / UI 流程。
   let playableEp = ep
-  if (!ep.audioUrl && show.value.sourceKind === 'lrts') {
+  if (!ep.audioUrl) {
     try {
       const url = await audio.loadPlayUrl(ep)
       playableEp = { ...ep, audioUrl: url }

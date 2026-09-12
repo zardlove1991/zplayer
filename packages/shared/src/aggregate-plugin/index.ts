@@ -38,9 +38,9 @@ export interface AggregatePluginManifest {
     /** IPTV 直播源（按 id 去重导入，各端 IPTV store 消费） */
     live?: IptvSource[]
     /** M3：音频节目源（按 feedUrl / id upsert 到 audio-subscription store） */
-    audio?: Array<{ feedUrl?: string, id?: string, sourceKind?: 'rss' | 'itunes' | 'lrts', title: string, author?: string, cover?: string }>
+    audio?: Array<{ feedUrl?: string, id?: string, sourceKind?: 'rss' | 'itunes' | 'lrts' | 'netease' | 'ximalaya', title: string, author?: string, cover?: string }>
     /**
-      内置硬编码音频适配器开关（lrts，按 key 启用）。
+      内置硬编码音频适配器开关（lrts / netease，按 key 启用）。
       设计同 musicBuiltins / comicBuiltins：plugin 推 key，主程序按白名单校验后启用对应 adapter。
     */
     audioBuiltins?: Array<{ key: string, name?: string }>
@@ -157,11 +157,13 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
 
   // 音频节目源（2026-08-26 LRTS 改造后）：归一化为 { id, sourceKind, feedUrl?, title, author?, cover? }。
   // 校验：必须有 id（含 `:` 前缀）或 feedUrl；缺 title 丢弃。
-  // 这样 plugin 可以推 RSS 节目 `{ feedUrl, title }` 或 LRTS 节目 `{ id: 'lrts:<bookId>', sourceKind: 'lrts', title }`。
+  // 这样 plugin 可以推 RSS 节目 `{ feedUrl, title }`、LRTS 节目 `{ id: 'lrts:<bookId>', sourceKind: 'lrts', title }`
+  // 或网易云电台 `{ id: 'netease:<radioId>', sourceKind: 'netease', title }`、
+  // 喜马拉雅 `{ id: 'ximalaya:<albumId>', sourceKind: 'ximalaya', title }`。
   const rawAudioSources = Array.isArray(raw.sources?.audio) ? raw.sources.audio : []
   const validAudioSources: Array<{
     id?: string
-    sourceKind?: 'rss' | 'itunes' | 'lrts'
+    sourceKind?: 'rss' | 'itunes' | 'lrts' | 'netease' | 'ximalaya'
     feedUrl?: string
     title: string
     author?: string
@@ -184,7 +186,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
     validAudioSources.push({
       id: hasId ? (a.id as string) : undefined,
       sourceKind: (typeof a.sourceKind === 'string'
-        ? (a.sourceKind as 'rss' | 'itunes' | 'lrts')
+        ? (a.sourceKind as 'rss' | 'itunes' | 'lrts' | 'netease' | 'ximalaya')
         : undefined),
       feedUrl: hasFeedUrl ? (a.feedUrl as string) : undefined,
       title: a.title as string,
@@ -390,7 +392,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
     result.skipped.audio = rawAudioSources.length
   }
 
-  // 内置硬编码音频适配器开关（lrts，按 key 幂等批量启用，复用 musicBuiltins 模式）
+  // 内置硬编码音频适配器开关（lrts / netease，按 key 幂等批量启用，复用 musicBuiltins 模式）
   const audioBuiltinSources = Array.isArray(raw.sources?.audioBuiltins) ? raw.sources.audioBuiltins : []
   try {
     const validAudioBuiltinKeys = audioBuiltinSources

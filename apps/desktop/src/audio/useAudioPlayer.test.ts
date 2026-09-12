@@ -76,6 +76,9 @@ vi.mock('@zplayer/shared/audio', async (importOriginal) => {
     ...actual,
     useAudioHistoryStore: () => historyMock,
     useAudioSettingStore: () => settingMock,
+    // createPlayer 现在会用 useAudio().loadPlayUrl 兜底现取 lrts/netease 直链；
+    // 真实实现走 pinia（本文件不建 pinia，见文件头注释），桩掉即可
+    useAudio: () => ({ loadPlayUrl: vi.fn().mockResolvedValue('') }),
   }
 })
 

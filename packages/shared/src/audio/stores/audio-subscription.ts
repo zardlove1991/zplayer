@@ -12,7 +12,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { AudioShow, AudioSubscriptionItem } from '../types'
-import { makeAudioId } from '../types'
+import { makeAudioId, parseAudioId } from '../types'
 
 export const useAudioSubscriptionStore = defineStore('audio-subscription', () => {
   const subscriptions = ref<Record<string, AudioSubscriptionItem>>({})
@@ -38,7 +38,7 @@ export const useAudioSubscriptionStore = defineStore('audio-subscription', () =>
     const newSubs: Record<string, AudioSubscriptionItem> = {}
     for (const [key, item] of Object.entries(oldSubs)) {
       // 已新格式：跳过
-      if (key.includes(':') && (key.startsWith('rss:') || key.startsWith('itunes:') || key.startsWith('lrts:'))) {
+      if (key.includes(':') && (key.startsWith('rss:') || key.startsWith('itunes:') || key.startsWith('lrts:') || key.startsWith('netease:') || key.startsWith('ximalaya:'))) {
         newSubs[key] = item
         continue
       }
@@ -121,7 +121,7 @@ export const useAudioSubscriptionStore = defineStore('audio-subscription', () =>
     * 单集拉取交由 user 在节目页主动触发（保持 P0 边界）。
     */
   function applyPluginImports(
-    items: Array<{ feedUrl?: string, id?: string, sourceKind?: 'rss' | 'itunes' | 'lrts', title?: string, author?: string, cover?: string }>,
+    items: Array<{ feedUrl?: string, id?: string, sourceKind?: 'rss' | 'itunes' | 'lrts' | 'netease' | 'ximalaya', title?: string, author?: string, cover?: string }>,
   ): { added: number, updated: number, skipped: number } {
     let added = 0
     let updated = 0
@@ -131,15 +131,28 @@ export const useAudioSubscriptionStore = defineStore('audio-subscription', () =>
         skipped++
         continue
       }
-      // 解析 id：优先 item.id；否则按 sourceKind + feedUrl 构造
+      // 解析 id：优先 item.id；否则按 sourceKind + feedUrl 构造（仅 rss/itunes 有 feedUrl 形态；
+      // lrts/netease 必须带 `kind:` 前缀 id，缺前缀直接 skipped——避免落库 id 前缀与 sourceKind
+      // 不一致的腐坏记录（如 rss:xxx + sourceKind:netease，loadEpisodes 路由必失败））
       let id: string | undefined
       if (item.id && item.id.includes(':')) {
+        const parsed = parseAudioId(item.id)
+        if (!parsed || (item.sourceKind && parsed.kind !== item.sourceKind)) {
+          skipped++
+          continue
+        }
         id = item.id
       }
       else if (item.feedUrl && item.feedUrl.trim()) {
-        const kind = item.sourceKind === 'lrts' ? 'lrts'
-          : item.sourceKind === 'itunes' ? 'itunes'
-          : 'rss'
+        const kind = item.sourceKind === 'lrts' || item.sourceKind === 'netease' || item.sourceKind === 'ximalaya'
+          ? null
+          : item.sourceKind === 'itunes'
+            ? 'itunes'
+            : 'rss'
+        if (!kind) {
+          skipped++
+          continue
+        }
         // LRTS 的 sourceId 来自 bookId 而不是 feedUrl；这里 plugin 应该传 id 字段
         id = makeAudioId(kind, item.feedUrl.trim())
       }
@@ -148,11 +161,11 @@ export const useAudioSubscriptionStore = defineStore('audio-subscription', () =>
         continue
       }
       const prev = subscriptions.value[id]
-      // 推断 feedUrl：rss 源必须有 feedUrl；lrts 源不需要
-      const feedUrl = item.sourceKind === 'lrts'
+      // 推断 feedUrl：rss 源必须有 feedUrl；lrts / netease / ximalaya 源不需要（走 adapter 内部路由拿单集）
+      const feedUrl = item.sourceKind === 'lrts' || item.sourceKind === 'netease' || item.sourceKind === 'ximalaya'
         ? ''
         : (item.feedUrl || (prev?.feedUrl) || '')
-      if (!feedUrl && item.sourceKind !== 'lrts') {
+      if (!feedUrl && item.sourceKind !== 'lrts' && item.sourceKind !== 'netease' && item.sourceKind !== 'ximalaya') {
         // rss/itunes 源必须有 feedUrl
         skipped++
         continue

@@ -47,12 +47,21 @@ const subscribing = ref(false)
 const showAddPopover = ref(false)
 
 // ─────────── 订阅事件 ───────────
+/** 识别用户粘贴的内容：喜马拉雅专辑链接/纯数字专辑ID / 其他一律当 RSS feed URL。
+ *  喜马拉雅两种形态：https://www.ximalaya.com/album/123456（可带 .xml 后缀或查询串）、裸 "123456"。 */
+function parseSubscribeInput(raw: string): string {
+  const s = raw.trim()
+  const albumMatch = s.match(/ximalaya\.com\/album\/(\d+)/) ?? s.match(/^(\d{4,})$/)
+  if (albumMatch) return audio.ximalayaId(albumMatch[1])
+  return audio.rssId(s)
+}
+
 async function onSubscribeUrl() {
   const url = feedUrlInput.value.trim()
   if (!url) return
   subscribing.value = true
   try {
-    const show = await audio.subscribeShow(audio.rssId(url))
+    const show = await audio.subscribeShow(parseSubscribeInput(url))
     if (show) {
       showToast({ title: `已订阅：${show.title}`, icon: 'success' })
       feedUrlInput.value = ''
@@ -144,7 +153,7 @@ function clearHistory() {
             <div class="add-popover-title">输入节目 RSS feedUrl</div>
             <n-input
               v-model:value="feedUrlInput"
-              placeholder="https://example.com/podcast.xml"
+              placeholder="RSS 链接 或 喜马拉雅专辑链接/ID"
               :disabled="subscribing"
               clearable
               @keydown.enter="onSubscribeUrl()"

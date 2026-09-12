@@ -61,6 +61,9 @@ const IPC_HOST_PATTERNS = [
   // 授权端点国内直连不稳，走主进程 Node fetch 跟随系统代理（与用户浏览器同路径）。
   // token 只在 Authorization 头里，[ipc-fetch] 日志只打 URL，无泄露面。
   /(^|\.)github\.com$/,
+  // 喜马拉雅 web API（revision/album/*）：页面同源接口不带 CORS 头，
+  // 渲染层跨域 fetch 读不了响应；走主进程 Node fetch 免 CORS。
+  /(^|\.)ximalaya\.com$/,
   /^localhost$/,
   /^127\.0\.0\.1$/,
 ]

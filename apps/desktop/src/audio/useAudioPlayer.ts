@@ -1,9 +1,11 @@
 import { ref, shallowRef, nextTick, watch } from 'vue'
 import {
+  useAudio,
   useAudioHistoryStore,
   useAudioSettingStore,
 } from '@zplayer/shared/audio'
 import type { AudioShow, AudioEpisode } from '@zplayer/shared/audio'
+import { parseAudioId } from '@zplayer/shared/audio'
 import { useAudioEngine, type AudioEngineCallbacks } from '@zplayer/app-core/composables/useAudioEngine'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicStore } from '@zplayer/shared/music'
@@ -47,6 +49,7 @@ function createPlayer() {
   const musicStore = useMusicStore()
   const musicPlayer = useMusicPlayer()
   const tts = useNovelTtsGlobal()
+  const audio = useAudio()
 
   // 单集 / 节目状态（shallowRef 避免深响应，对象替换即可）
   const currentShow = shallowRef<AudioShow | null>(null)
@@ -154,6 +157,8 @@ function createPlayer() {
     show: AudioShow,
     list?: AudioEpisode[],
   ): Promise<void> {
+    // loading 从入口置位：直链现取（lrts/netease 二次获取，超时上限 20s）期间禁用播放交互
+    isLoading.value = true
     // 1. 设置节目 / 单集状态
     if (list && list.length > 0) {
       playlist.value = list
@@ -172,9 +177,29 @@ function createPlayer() {
       try { musicPlayer.stopMusic() } catch { /* noop */ }
     }
 
-    // 3. 解析播放地址：离线优先 → 远程直链
+    // 3. 解析播放地址：离线优先 → 远程直链 → lrts/netease 时效直链现取
     const local = getLocalPlayUrl(episode)
-    const url = local || episode.audioUrl
+    let url = local || episode.audioUrl
+    // lrts / netease 单集的 audioUrl 为空（时效签名直链播放时才取）：
+    // 手动播放路径 AudioShow 已预解析传入；自动连播（next/prev）直接用 playlist
+    // 原始条目会拿到空 URL，这里按 showId 的 kind 路由兜底现取一次。
+    if (!url) {
+      const kind = parseAudioId(episode.showId)?.kind
+      if (kind === 'lrts' || kind === 'netease') {
+        try {
+          url = await audio.loadPlayUrl(episode)
+        }
+        catch (e: any) {
+          showToast({ title: e?.message || '播放 URL 获取失败', icon: 'error' })
+          // 失败不残留：清掉刚写入的单集状态，避免 mini bar 展示不可播条目
+          currentShow.value = null
+          currentEpisode.value = null
+          isLoading.value = false
+          updateMediaSession(show, episode, false)
+          return
+        }
+      }
+    }
 
     // 4. 计算续播 / skipHead 位置
     const showId = show.id

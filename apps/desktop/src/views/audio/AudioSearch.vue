@@ -12,7 +12,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NEmpty, NIcon, NInput, NSpin, NTag } from 'naive-ui'
+import { NButton, NEmpty, NIcon, NInput, NTag } from 'naive-ui'
 import { CloseCircle, HeadsetOutline, SearchOutline, TrashOutline } from '@vicons/ionicons5'
 import {
   useAudio,
@@ -20,6 +20,7 @@ import {
   useAudioSubscriptionStore,
   type AudioShow,
   type LrtsBook,
+  type NeteaseRadio,
 } from '@zplayer/shared/audio'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 import ShowCard from '@/components/audio/ShowCard.vue'
@@ -37,6 +38,7 @@ const searchHistory = useAudioSearchHistoryStore()
 // ─────────── 搜索状态 ───────────
 const searchKeyword = ref('')
 const lrtsResults = ref<LrtsBook[]>([])
+const neteaseResults = ref<NeteaseRadio[]>([])
 const itunesResults = ref<AudioShow[]>([])
 const localMatches = ref<AudioShow[]>([])
 const searchLoading = ref(false)
@@ -49,6 +51,7 @@ const searchEmpty = computed(() =>
   hasSearched.value
   && !searchLoading.value
   && lrtsResults.value.length === 0
+  && neteaseResults.value.length === 0
   && itunesResults.value.length === 0
   && localMatches.value.length === 0,
 )
@@ -60,6 +63,7 @@ async function runSearch(kwOverride?: string) {
   if (kwOverride) searchKeyword.value = kw
   if (!kw) {
     lrtsResults.value = []
+    neteaseResults.value = []
     itunesResults.value = []
     localMatches.value = []
     hasSearched.value = false
@@ -69,15 +73,17 @@ async function runSearch(kwOverride?: string) {
   searchHistory.add(kw)
   // 本地订阅过滤（同步）
   localMatches.value = audio.filterSubscribed(kw)
-  // LRTS 关键词搜索 + iTunes 搜索（并发）
+  // LRTS 关键词搜索 + 网易云电台搜索 + iTunes 搜索（并发；各路自带 try/catch 返 []）
   searchLoading.value = true
   searchError.value = null
   try {
-    const [lrts, itunes] = await Promise.all([
+    const [lrts, netease, itunes] = await Promise.all([
       audio.searchLrtsBooks(kw),
+      audio.searchNeteaseRadios(kw),
       audio.searchPodcasts(kw),
     ])
     lrtsResults.value = lrts
+    neteaseResults.value = netease
     itunesResults.value = itunes
     if (audio.lastError.value) searchError.value = audio.lastError.value
   }
@@ -103,6 +109,12 @@ function goToLrtsShow(book: LrtsBook) {
   void router.push({ name: 'AudioShow', query: { id } })
 }
 
+/** 网易云搜索结果点击：直接跳详情（AudioShow 的 refreshShow 会拉元数据并 upsert）。 */
+function goToNeteaseShow(radio: NeteaseRadio) {
+  const id = audio.neteaseId(radio.id)
+  void router.push({ name: 'AudioShow', query: { id } })
+}
+
 function openShow(show: AudioShow) {
   void router.push({ name: 'AudioShow', query: { id: show.id } })
 }
@@ -125,6 +137,10 @@ function itunesSubId(show: AudioShow): string | null {
 function itunesSubscribed(show: AudioShow): boolean {
   const subId = itunesSubId(show)
   return !!subId && subStore.isSubscribed(subId)
+}
+
+function isNeteaseSubscribed(radioId: number): boolean {
+  return subStore.isSubscribed(audio.neteaseId(radioId))
 }
 
 /** iTunes 搜索结果点击：已订阅跳详情，没订阅过先订阅再跳 */
@@ -164,13 +180,13 @@ watch(() => route.query.q, (q) => {
 
 <template>
   <div class="audio-search main-content">
-    <PageHeader kicker="听" title="搜索" description="懒人听书 + Apple Podcasts + 本地订阅" />
+    <PageHeader kicker="听" title="搜索" description="懒人听书 + 网易云电台 + Apple Podcasts + 本地订阅" />
 
     <!-- 大搜索框 -->
     <div class="search-bar">
       <n-input
         v-model:value="searchKeyword"
-        placeholder="搜索懒人听书、Apple Podcasts 或你的订阅"
+        placeholder="搜索懒人听书、网易云电台、Apple Podcasts 或你的订阅"
         size="large"
         round
         clearable
@@ -203,13 +219,16 @@ watch(() => route.query.q, (q) => {
           </n-tag>
         </div>
       </div>
-      <div v-else class="hero-hint">输入关键词搜索有声书（懒人听书 + Apple Podcasts + 本地订阅）</div>
+      <div v-else class="hero-hint">输入关键词搜索有声书（懒人听书 + 网易云电台 + Apple Podcasts + 本地订阅）</div>
     </div>
 
     <template v-else>
-      <div v-if="searchLoading && !lrtsResults.length && !itunesResults.length && !localMatches.length" class="lrts-loading">
-        <n-spin size="small" />
-        <span>搜索中...</span>
+      <div v-if="searchLoading && !lrtsResults.length && !neteaseResults.length && !itunesResults.length && !localMatches.length" class="grid" aria-hidden="true">
+        <div v-for="i in 12" :key="i" class="sk-card">
+          <div class="sk-cover"></div>
+          <div class="sk-text"></div>
+          <div class="sk-text sk-text--short"></div>
+        </div>
       </div>
       <div v-else-if="searchError" class="lrts-error">
         {{ searchError }}<n-button text type="primary" size="tiny" @click="runSearch()">重试</n-button>
@@ -247,6 +266,27 @@ watch(() => route.query.q, (q) => {
               <div class="lrts-title">{{ book.name }}</div>
               <div class="lrts-meta">{{ book.author }}{{ book.announcer ? ` · ${book.announcer}` : "" }}</div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 网易云电台搜索结果 -->
+      <section v-if="neteaseResults.length" class="result-section">
+        <div class="section-title">
+          <span class="label">网易云电台</span>
+          <span class="count">{{ neteaseResults.length }}</span>
+        </div>
+        <div class="grid">
+          <div v-for="radio in neteaseResults" :key="radio.id" class="card-wrap">
+            <div class="lrts-card" @click="goToNeteaseShow(radio)" role="button" tabindex="0">
+              <div class="lrts-cover">
+                <img v-if="radio.cover" :src="resolveImageSrc(radio.cover)" :alt="radio.name" loading="lazy" />
+                <div v-else class="cover-fallback"><n-icon size="32"><HeadsetOutline /></n-icon></div>
+              </div>
+              <div class="lrts-title">{{ radio.name }}</div>
+              <div class="lrts-meta">{{ radio.author }}{{ radio.category ? ` · ${radio.category}` : "" }}</div>
+            </div>
+            <n-tag v-if="isNeteaseSubscribed(radio.id)" size="small" type="success" class="sub-badge">已订阅</n-tag>
           </div>
         </div>
       </section>
@@ -358,6 +398,20 @@ watch(() => route.query.q, (q) => {
   gap: 14px;
   margin-bottom: 24px;
 }
+
+/* ─── 骨架屏（与 AudioShow/AudioHome sk-* 同视觉语言） ─── */
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.sk-cover { aspect-ratio: 1 / 1; border-radius: var(--radius-sm); background: var(--bg-elevated); }
+.sk-text { height: 12px; border-radius: var(--radius-xs); background: var(--bg-elevated); }
+.sk-text--short { width: 40%; }
 .result-section { margin-bottom: 28px; }
 .section-title {
   display: flex;

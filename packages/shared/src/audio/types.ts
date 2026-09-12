@@ -6,15 +6,15 @@
  * 避免与 music 模块的 MusicSong 字段耦合。
  */
 
-/** 适配器来源类型。rss = 手动 RSS；itunes = Apple Podcasts 发现层（不持久化订阅）；lrts = 懒人听书 API（封闭）。 */
-export type AudioSourceKind = 'rss' | 'itunes' | 'lrts'
+/** 适配器来源类型。rss = 手动 RSS；itunes = Apple Podcasts 发现层（不持久化订阅）；lrts = 懒人听书 API（封闭）；netease = 网易云电台（weapi 公开接口，免登录）；ximalaya = 喜马拉雅（web 端接口，免登录免费内容）。 */
+export type AudioSourceKind = 'rss' | 'itunes' | 'lrts' | 'netease' | 'ximalaya'
 
 /**
   内置硬编码 audio adapter key 白名单（aggregate-plugin audioBuiltins 校验）。
   plugin 推非法 key（如 'unknown-source'）会被过滤掉，不启用。
-  当前内置：lrts（懒人听书）。RSS / iTunes 不算内置（用户手动加 / Apple 发现层）。
+  当前内置：lrts（懒人听书）、netease（网易云电台）、ximalaya（喜马拉雅）。RSS / iTunes 不算内置（用户手动加 / Apple 发现层）。
 */
-export const BUILTIN_AUDIO_SOURCES = ['lrts'] as const
+export const BUILTIN_AUDIO_SOURCES = ['lrts', 'netease', 'ximalaya'] as const
 
 export type BuiltinAudioSourceKey = typeof BUILTIN_AUDIO_SOURCES[number]
 
@@ -27,7 +27,7 @@ export interface AudioShow {
   /** 唯一 id：`kind:sourceId` 字符串。 */
   id: string
   sourceKind: AudioSourceKind
-  /** RSS / iTunes 节目有；LRTS 没有（走 adapter 内部路由拿单集）。LRTS 节目此字段为空字符串。 */
+  /** RSS / iTunes 节目有；LRTS / netease 没有（走 adapter 内部路由拿单集），此字段为空字符串。 */
   feedUrl?: string
   title: string
   author: string
@@ -47,7 +47,7 @@ export interface AudioShow {
 
 /** 单集。 */
 export interface AudioEpisode {
-  /** RSS guid 或 LRTS 单集 id（字符串数字）。 */
+  /** RSS guid / LRTS 单集 id / netease 歌曲 id（mainSong.id，fetchPlayUrl 靠它二次取直链）。 */
   id: string
   /** 引用 AudioShow.id（`kind:sourceId` 字符串）。 */
   showId: string
@@ -135,6 +135,62 @@ export interface ILrtsAdapter {
   searchBooks(keyword: string, pageSize?: number): Promise<LrtsBook[]>
   /** LRTS 单集播放 URL（`/ajax/getListenPath` 签名直链）。 */
   fetchPlayUrl(episode: AudioEpisode): Promise<string>
+}
+
+/**
+  喜马拉雅专用能力接口（XimalayaAdapter implements；其他 adapter 不实现）。
+  通过 duck-typing 检查 adapter 是否实现了 IXimalayaAdapter。
+  播放走专辑 RSS 直链（仅「开通播客分发」的专辑有 RSS）；列表全量免签匿名。
+  2026-09 调研终判：baseInfo 播放接口对自动化环境综合风控，免登录路线不碰。
+*/
+export interface IXimalayaAdapter {
+  /** 单集播放 URL（专辑 RSS enclosure 直链，无签名无时效）。 */
+  fetchPlayUrl(episode: AudioEpisode): Promise<string>
+}
+
+/**
+  网易云电台专用能力接口（NeteaseRadioAdapter implements；其他 adapter 不实现）。
+  通过 duck-typing 检查 adapter 是否实现了 INeteaseRadioAdapter。
+  端点全部免登录（weapi 匿名可调，2026-09 实测）；付费/VIP 节目走 isVip 门禁，不做登录解锁。
+*/
+export interface INeteaseRadioAdapter {
+  /** 网易云电台总榜（weapi/djradio/toplist）。 */
+  fetchToplist(): Promise<NeteaseRadio[]>
+  /** 电台分类列表（weapi/djradio/category/get，运营数据动态拉取，不硬编码）。 */
+  fetchCategories(): Promise<NeteaseRadioCategory[]>
+  /** 分类下的电台列表（分页，weapi/djradio/hot）。cateId 来自 fetchCategories 的 id（如 10001=有声书）。 */
+  fetchCategoryRadios(cateId: number, pageNum?: number, pageSize?: number): Promise<{
+    radios: NeteaseRadio[]
+    total: number
+    hasMore: boolean
+  }>
+  /** 电台搜索（weapi/search/get type=1009）。 */
+  searchRadios(keyword: string, pageSize?: number): Promise<NeteaseRadio[]>
+  /** 单集播放 URL（weapi/song/enhance/player/url 时效签名直链，播放时现取不持久化）。 */
+  fetchPlayUrl(episode: AudioEpisode): Promise<string>
+}
+
+/** 网易云电台分类。 */
+export interface NeteaseRadioCategory {
+  id: number
+  name: string
+}
+
+/** 网易云电台（来自榜单/分类列表/搜索，字段为 weapi 响应的归一化子集）。 */
+export interface NeteaseRadio {
+  id: number
+  name: string
+  /** 主播昵称（dj.nickname）。 */
+  author: string
+  cover: string
+  desc?: string
+  category?: string
+  categoryId?: number
+  /** 节目（单集）数。 */
+  programCount?: number
+  /** 订阅数。 */
+  subCount?: number
+  playCount?: number
 }
 
 /** Apple Podcasts 发现（只用来搜索节目）。不会产生订阅，订阅还是要走 RSS adapter。 */
@@ -249,13 +305,13 @@ export function makeAudioId(kind: AudioSourceKind, sourceId: string | number): s
 }
 
 /** 把 `kind:sourceId` 拆成 (kind, sourceId)。
- * kind 必须是 'rss' | 'itunes' | 'lrts' 之一，否则返回 null（避免 `https://...` 的 `:` 被误切）。
+ * kind 必须是 'rss' | 'itunes' | 'lrts' | 'netease' | 'ximalaya' 之一，否则返回 null（避免 `https://...` 的 `:` 被误切）。
  */
 export function parseAudioId(id: string): { kind: AudioSourceKind, sourceId: string } | null {
   if (typeof id !== 'string') return null
   const idx = id.indexOf(':')
   if (idx <= 0 || idx === id.length - 1) return null
   const kind = id.slice(0, idx) as AudioSourceKind
-  if (kind !== 'rss' && kind !== 'itunes' && kind !== 'lrts') return null
+  if (kind !== 'rss' && kind !== 'itunes' && kind !== 'lrts' && kind !== 'netease' && kind !== 'ximalaya') return null
   return { kind, sourceId: id.slice(idx + 1) }
 }

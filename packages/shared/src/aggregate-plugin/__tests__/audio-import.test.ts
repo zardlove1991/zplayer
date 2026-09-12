@@ -123,6 +123,41 @@ describe('applyAggregatePlugin — audio sources dispatch', () => {
     expect(item?.title).toBe('史上最强炼气期')
   })
 
+  it('网易云电台节目（id + sourceKind=netease）→ 按 id 写入且无需 feedUrl', async () => {
+    const result = await applyAggregatePlugin(buildManifest([
+      { id: 'netease:795072566', sourceKind: 'netease', title: '《孤军》（试听版）', author: '涟音艺声' },
+    ]))
+    expect(result.added.audio).toBe(1)
+    expect(result.skipped.audio).toBe(0)
+    const audioStore = useAudioSubscriptionStore()
+    const item = audioStore.getShow('netease:795072566')
+    expect(item?.sourceKind).toBe('netease')
+    expect(item?.feedUrl).toBe('') // netease 走 adapter 内部路由，无 feedUrl
+    expect(item?.title).toBe('《孤军》（试听版）')
+    expect(item?.subscribed).toBe(true)
+  })
+
+  it('netease 条目缺前缀 id（只有 feedUrl）→ skipped，不落腐坏记录', async () => {
+    const result = await applyAggregatePlugin(buildManifest([
+      { sourceKind: 'netease', feedUrl: 'whatever', title: '坏条目' },
+    ]))
+    expect(result.added.audio).toBe(0)
+    expect(result.skipped.audio).toBe(1)
+    const audioStore = useAudioSubscriptionStore()
+    // 不得出现 id 前缀与 sourceKind 不一致的腐坏记录（rss:xxx + sourceKind:netease）
+    expect(audioStore.getShow('rss:whatever')).toBeUndefined()
+    expect(audioStore.getShow('netease:whatever')).toBeUndefined()
+  })
+
+  it('id 前缀与声明的 sourceKind 不一致 → skipped', async () => {
+    const result = await applyAggregatePlugin(buildManifest([
+      { id: 'lrts:12345', sourceKind: 'netease', title: '前缀冲突' },
+    ]))
+    expect(result.added.audio).toBe(0)
+    expect(result.skipped.audio).toBe(1)
+    expect(useAudioSubscriptionStore().getShow('lrts:12345')).toBeUndefined()
+  })
+
   it('用户已订阅同名 show → 保留 subscribed=true，元数据更新为 plugin 版本', async () => {
     const feedUrl = 'https://a.example.com/feed.xml'
     const audioStore = useAudioSubscriptionStore()
