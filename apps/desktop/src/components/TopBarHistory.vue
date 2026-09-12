@@ -135,7 +135,8 @@ function goAllHistory() {
 .hist-head {
   font-size: 12px;
   font-weight: 700;
-  color: var(--text-muted);
+  /* 同日历浮层：muted 在深色 popover 背景上不可读，用 secondary */
+  color: var(--text-secondary);
   padding: 2px 4px 8px;
 }
 .hist-item {
@@ -180,7 +181,7 @@ function goAllHistory() {
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   margin-top: 2px;
 }
 .hist-dot { opacity: 0.6; }
@@ -200,7 +201,7 @@ function goAllHistory() {
   flex-shrink: 0;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 .hist-all {
   margin-top: 6px;
@@ -218,6 +219,6 @@ function goAllHistory() {
   padding: 18px 0 12px;
   text-align: center;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 </style>
