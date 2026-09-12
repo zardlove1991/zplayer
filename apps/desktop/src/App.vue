@@ -19,6 +19,7 @@ import FooterPlayer from './components/FooterPlayer.vue'
 import AudioMiniBar from './components/audio/AudioMiniBar.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
 import MiniVideoPlayer from './components/MiniVideoPlayer.vue'
+import TorrentClipboardHost from './components/TorrentClipboardHost.vue'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useThemeMode } from '@zplayer/app-core/composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
@@ -327,6 +328,7 @@ watch(
           <ToastHost />
           <MusicPlayer v-model:show="musicPlayerShow" />
           <MiniVideoPlayer />
+          <TorrentClipboardHost />
         </n-notification-provider>
       </n-dialog-provider>
     </n-message-provider>

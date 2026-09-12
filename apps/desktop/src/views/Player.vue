@@ -323,7 +323,8 @@ onMounted(() => {
 
   // === torrent 分支（route.query.torrent + file）：跳过 CMS 解析链，直连本地流服务 ===
   const torrentHash = route.query.torrent as string | undefined
-  const torrentFile = route.query.file ? decodeURIComponent(route.query.file as string) : ''
+  // vue-router 已对 query 值解码一次，这里不要再 decodeURIComponent（文件名含 % 会炸/串文件）
+  const torrentFile = (route.query.file as string) || ''
   if (torrentHash) {
     isTorrent.value = true
     loading.value = true

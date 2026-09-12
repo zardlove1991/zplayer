@@ -13,6 +13,7 @@
 // 互联用，本服务不创建 WebRTC peer。
 
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 
 const VIDEO_EXTS = /\.(mp4|mkv|webm|m4v|mov)$/i
@@ -52,14 +53,16 @@ export function parseMagnetUri(uri) {
   const xts = params.getAll('xt').map(v => v.toLowerCase())
   const btih = xts.find(x => x.startsWith('urn:btih:'))
   if (!btih) throw new Error('magnet 缺少 btih 信息哈希（xt=urn:btih:...）')
+  // dn/tr 用 URLSearchParams 的单次解码结果：再叠 decodeURIComponent 会把裸 % 的名字炸成 URIError
+  const displayName = params.get('dn') ?? ''
   // tr= 原样带回（诊断用：区分「用户指定的 tracker」与「仅内置兜底」两种失败面）
   const trackers = params.getAll('tr')
   let hash = btih.slice('urn:btih:'.length)
   if (/^[0-9a-f]{40}$/.test(hash)) {
-    return { infoHash: hash, displayName: params.get('dn') ? decodeURIComponent(params.get('dn')) : '', trackers }
+    return { infoHash: hash, displayName, trackers }
   }
   if (/^[a-z2-7]{32}$/.test(hash)) {
-    return { infoHash: base32ToHex(hash), displayName: params.get('dn') ? decodeURIComponent(params.get('dn')) : '', trackers }
+    return { infoHash: base32ToHex(hash), displayName, trackers }
   }
   throw new Error('magnet 的 btih 格式无法识别（仅支持 v1 的 40 位 hex 或 32 位 base32）')
 }
@@ -198,8 +201,10 @@ export async function ensureTorrentService(opts = {}, broadcastFn) {
   // UPnP/NAT-PMP 端口映射 webtorrent 默认开启（natUpnp/natPmp ?? true），勿关——可连接性
   // 决定能连到多少 peer（2026-09-12 实测本机路由器映射成功，scripts/check-nat.mjs 可复验）。
   const { default: WebTorrent } = await import('webtorrent')
+  // origin:false 关掉 ACAO 头：本机任意网页扫到端口也无法跨源读取种子库/文件内容
+  // （<video> 播放不走 CORS 不受影响；'*' 默认值等于把种子库暴露给所有本地页面）
   const client = new WebTorrent({ utp: false, dht: opts.dht !== false, maxConns: 200 })
-  const server = client.createServer({ hostname: '127.0.0.1' })
+  const server = client.createServer({ hostname: '127.0.0.1', origin: false })
   const port = await new Promise((resolve, reject) => {
     server.listen(0, '127.0.0.1', () => resolve(server.address().port))
     setTimeout(() => reject(new Error('本地流服务监听超时')), 15_000)
@@ -220,6 +225,11 @@ function findTask(infoHash) {
   const task = state.tasks.get(infoHash)
   if (!task) throw new Error('任务不存在（可能已被删除）')
   return task
+}
+
+/** 只读查询：剪贴板监听去重用——已添加过的 infoHash 不再弹窗（state 未建时视为无） */
+export function hasTorrentTask(infoHash) {
+  try { return validateInfoHash(infoHash) && state.tasks.has(infoHash) } catch { return false }
 }
 
 export async function addTorrent(input, opts = {}, broadcastFn) {
@@ -256,7 +266,11 @@ export async function addTorrent(input, opts = {}, broadcastFn) {
   fs.mkdirSync(dir, { recursive: true })
   await enforceDiskCap(state.opts.diskCapBytes)
 
-  const task = existing ?? {
+  // enforceDiskCap 有多个 await 让出点：两个全新并发 add 同 hash 会双双走到这。
+  // 必须复用先到者已在 map 里的 task 对象——后者覆盖前者会让 duplicate 败者
+  // 恰好占据 map 条目，把该 hash 砖到重启（败者 reject「Cannot add duplicate」落在 map 条目上）
+  const raced = state.tasks.get(infoHash)
+  const task = raced ?? {
     infoHash,
     name: displayName || infoHash,
     magnetURI,
@@ -281,9 +295,12 @@ export async function addTorrent(input, opts = {}, broadcastFn) {
     // 元数据到手前私种标记未知，公共 tracker 对私种只会无效 announce，无害。
     // strategy：sequential（默认）让 piece 按播放顺序到达=边下边播快；rarest 吞吐更高但
     // 开播要等字节 0 的 piece，只给「不立即播放」的批量下载入口用（设置页添加）。
+    // deselect:true（_startAsDeselected）是选择性下载的关键：webtorrent 在元数据到手后会
+    // select(0, N-1) 默认全选（torrent.js），且晚于 'metadata' 事件——事后逐文件 deselect
+    // 会被它整体盖回去（真网探针复现过），必须从构造期就禁掉全选。
     const t = state.client.add(
       magnetURI || Buffer.from(input.torrentDataBase64, 'base64'),
-      { path: dir, announce: DEFAULT_ANNOUNCE, strategy: opts.strategy === 'rarest' ? 'rarest' : 'sequential' },
+      { path: dir, announce: DEFAULT_ANNOUNCE, strategy: opts.strategy === 'rarest' ? 'rarest' : 'sequential', deselect: true },
       () => {},
     )
     // 挂到任务上：元数据等待期用户可暂停，pauseTorrent 靠它把 client 里的 pending 摘掉
@@ -292,18 +309,25 @@ export async function addTorrent(input, opts = {}, broadcastFn) {
       clearTimeout(timer)
       t.removeListener('metadata', onMetadata)
       t.removeListener('error', onError)
-      task.pendingTorrent = null
+      if (task.pendingTorrent === t) task.pendingTorrent = null
     }
     function onMetadata() { cleanup(); resolve(t) }
     function onError(e) {
+      const stillMine = task.pendingTorrent === t
       cleanup()
       // 等待期被暂停：别把 paused 任务标成 error，resolve null（post-await 按 paused 收场）
       if (task.status === 'paused') { resolve(null); return }
+      // 并发重复 add 时败者会被 webtorrent destroy：不是自己的失败就别落状态
+      if (stillMine) {
+        task.status = 'error'
+        task.error = e?.message || '添加失败'
+      }
       reject(e)
     }
     function onTimeout() {
+      const stillMine = task.pendingTorrent === t
       cleanup()
-      if (task.status === 'paused') { resolve(null); return }
+      if (task.status === 'paused' || !stillMine) { resolve(null); return }
       // 僵尸清理：不 remove 的话 torrent 会永远挂在 client 里后台下载，而任务表已标失败。
       // remove 是 async，torrent 已被销毁时以 promise rejection 报「No torrent」，吞掉即可
       state.client.remove(t, { destroyStore: false }, () => {}).catch(() => {})
@@ -321,16 +345,18 @@ export async function addTorrent(input, opts = {}, broadcastFn) {
     if (torrent) state.client.remove(torrent, { destroyStore: false }, () => {}).catch(() => {})
     return snapshot(task)
   }
+  // 并发重复 add 的败者（onTimeout 归属守卫 resolve null）：任务归胜者管，原样返回快照
+  if (!torrent) return snapshot(task)
 
   if (task.magnetURI === '' && torrent.magnetURI) task.magnetURI = torrent.magnetURI
   if (displayName || torrent.name) task.name = displayName || torrent.name
   task.torrent = torrent
   task.status = 'downloading'
   task.error = undefined
-  // 文件级选择性下载：webtorrent 元数据到手默认全选，先全不选再只选回用户确认过的
-  // 勾选集（selectedPaths）。没有确认过 → 全不选，等待弹框勾选，0 速度是预期状态
+  // 文件级选择性下载：deselect:true 让 webtorrent 从构造期就不做默认全选——确认勾选前
+  // 一个字节都不拉。这里只把用户确认过的勾选集 select 回来（无勾选 = 全不选，等待弹框）
   task.selectedPaths = (task.selectedPaths ?? []).filter(p => torrent.files.some(f => f.path === p))
-  applyFileSelection(torrent, torrent.files.map(f => f.path), task.selectedPaths)
+  applyFileSelection(torrent, [], task.selectedPaths)
   refreshFiles(task)
 
   const send = (type, extra = {}) => broadcast(type, { type, infoHash: task.infoHash, name: task.name, ...snapshotFields(task), ...extra })
@@ -349,8 +375,15 @@ export async function addTorrent(input, opts = {}, broadcastFn) {
   // 则标记「无人做种」。判据用 numPeers===0：有 peer 但 0 字节是慢源，不该误标
   setTimeout(() => {
     if (task.torrent && task.torrent.numPeers === 0 && task.status !== 'ready' && task.status !== 'paused') {
+      // 摘掉 torrent 再标 error：否则 resumeTorrent 的 existing.torrent 查重会原样返回
+      // error 快照，续传变成永远「假成功」（点续传有反应但永远不重新发现 peer）
+      const t = task.torrent
+      task.progress = t.progress
+      task.downloadedBytes = t.downloaded
+      task.torrent = null
+      state.client.remove(t, { destroyStore: false }, () => {}).catch(() => {})
       task.status = 'error'
-      task.error = '获取元数据超时：该种子当前无人做种'
+      task.error = '连接 90 秒未发现可用 peer：该种子当前大概率无人做种，可稍后续传重试'
       broadcast('error', { type: 'error', infoHash: task.infoHash, message: task.error })
     }
   }, 90_000)
@@ -480,36 +513,42 @@ export function pickLruVictims(entries, sizes, capBytes) {
   return victims
 }
 
-/** 磁盘上限 LRU：超限时按 lastAccessedAt 升序清掉未在播放的任务 */
+/** 磁盘上限 LRU：超限时按 lastAccessedAt 升序清掉未在播放的任务。
+ *  全异步遍历（readdir/stat 走 fs.promises）：同步 stat 整个缓存树会阻塞主进程，
+ *  卡住正在播放的本地流 Range 请求与全部 IPC。 */
 async function enforceDiskCap(capBytes) {
   if (!state || !capBytes || capBytes <= 0) return
   const entries = []
   const sizes = new Map()
   for (const [infoHash, task] of state.tasks) {
-    entries.push({ infoHash, lastAccessedAt: task.lastAccessedAt, active: !!task.torrent })
-    sizes.set(infoHash, dirSize(taskDir(infoHash)))
+    entries.push({ infoHash, lastAccessedAt: task.lastAccessedAt, active: !!(task.torrent || task.pendingTorrent) })
+    sizes.set(infoHash, await dirSize(taskDir(infoHash)))
   }
   const victims = pickLruVictims(entries, sizes, capBytes)
   for (const infoHash of victims) {
     const task = state.tasks.get(infoHash)
+    // 尺寸计算阶段的多个 await 让出点里，受害者可能被并发续传：删前复检，活着的跳过。
+    // 删除用同步 rm 一次跑完——异步 rm 的多次让出会把窗口拉长到秒级，删到活 torrent 脚下
+    if (task?.torrent || task?.pendingTorrent) continue
     try {
       fs.rmSync(taskDir(infoHash), { recursive: true, force: true })
       state.tasks.delete(infoHash)
       broadcast('warning', { type: 'warning', infoHash, message: `磁盘超限，已自动清理「${task?.name || infoHash}」` })
+      // 补发 removed：渲染层持久化 store 靠它清元数据，否则列表留幽灵「可续传」行
+      broadcast('removed', { type: 'removed', infoHash })
     } catch { /* 清理失败不阻塞后续 */ }
   }
 }
 
-function dirSize(dir, sink, key) {
+async function dirSize(dir) {
   let total = 0
   try {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
       const p = path.join(dir, entry.name)
-      if (entry.isDirectory()) total += dirSize(p, sink, key)
-      else total += fs.statSync(p).size
+      if (entry.isDirectory()) total += await dirSize(p)
+      else { try { total += (await fsp.stat(p)).size } catch { /* 不可读按 0 */ } }
     }
   } catch { /* 不可读按 0 */ }
-  if (key) sink.set(key, total)
   return total
 }
 

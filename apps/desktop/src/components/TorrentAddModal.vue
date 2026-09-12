@@ -2,18 +2,19 @@
 // 磁力/种子添加弹窗：输入 → 元数据 → 下载进度 → 就绪选文件 → 进播放器。
 // 状态机数据来自主进程 zplayer:torrent:event 推送（electronAPI.on 受控订阅桥）。
 import { computed, onUnmounted, ref } from 'vue'
-import { NButton, NInput, NModal, NProgress } from 'naive-ui'
+import { NButton, NCheckbox, NInput, NModal, NProgress } from 'naive-ui'
 import { useTorrentStore } from '@/stores/torrent'
 import { addTorrent, useTorrentEvents } from '@/composables/useTorrentPlayer'
+import type { TorrentSnapshot } from '@/composables/useTorrentPlayer'
 
-const props = defineProps<{ show: boolean }>()
+const props = defineProps<{ show: boolean, initialMagnet?: string }>()
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'play', payload: { infoHash: string, filePath: string }): void
 }>()
 const torrentStore = useTorrentStore()
 
-const magnetInput = ref('')
+const magnetInput = ref(props.initialMagnet ?? '')
 const busy = ref(false)
 const error = ref('')
 const statusText = ref('')
@@ -21,7 +22,20 @@ const progress = ref(0)
 const peers = ref(0)
 const speed = ref(0)
 const infoHash = ref('')
-const readyFiles = ref<Array<{ path: string, name: string, length: number, isVideo: boolean }>>([])
+// 三阶段状态机：input（粘贴/选文件）→ select（勾选要下载的文件）→ play（下载进度 + 播放入口）
+const stage = ref<'input' | 'select' | 'play'>('input')
+const allFiles = ref<TorrentSnapshot['files']>([])
+const checked = ref<Set<string>>(new Set())
+const confirming = ref(false)
+const videoFiles = computed(() => allFiles.value.filter(f => f.isVideo))
+const canConfirmDownload = computed(() => checked.value.size > 0)
+
+function toggleCheck(path: string, val: boolean) {
+  const next = new Set(checked.value)
+  if (val) next.add(path)
+  else next.delete(path)
+  checked.value = next
+}
 
 const canSubmit = computed(() => !busy.value && (magnetInput.value.trim().startsWith('magnet:?') || pickedName.value))
 
@@ -48,16 +62,48 @@ async function start() {
       torrentDataBase64: pickedBase64 || undefined,
     })
     infoHash.value = snap.infoHash
-    statusText.value = snap.status === 'ready' ? '就绪' : snap.status === 'paused' ? '任务已暂停（设置 → 磁力下载 里可续传）' : '获取元数据…'
-    if (snap.files?.length) onReady(snap.infoHash, snap.files)
+    busy.value = false
+    // 开始 ≠ 下载：元数据到手先进入勾选阶段，确认前不下载任何内容
+    if (!snap.files?.length) {
+      if (snap.status === 'paused') statusText.value = '任务已暂停（设置 → 磁力下载 里可续传）'
+      else error.value = '种子内没有文件（元数据异常）'
+      return
+    }
+    allFiles.value = snap.files
+    checked.value = new Set(snap.files.filter(f => f.isSelected).map(f => f.path))
+    stage.value = 'select'
+    statusText.value = ''
   } catch (e: any) {
     error.value = e?.message || '添加失败'
     busy.value = false
   }
 }
 
+async function confirmDownload() {
+  if (!canConfirmDownload.value || !infoHash.value) return
+  confirming.value = true
+  error.value = ''
+  try {
+    const snap: TorrentSnapshot = await window.electronAPI.invoke('zplayer:torrent:select-files', {
+      infoHash: infoHash.value,
+      wantedPaths: [...checked.value],
+    })
+    torrentStore.upsertFromSnapshot(snap)
+    allFiles.value = snap.files ?? allFiles.value
+    stage.value = 'play'
+    statusText.value = `已开始下载 ${checked.value.size} 个文件`
+  } catch (e: any) {
+    error.value = e?.message || '开始下载失败'
+  } finally {
+    confirming.value = false
+  }
+}
+
 function onEvent(payload: any) {
   if (infoHash.value && payload.infoHash !== infoHash.value) return
+  // 未点开始（infoHash 未定）时忽略其他任务的事件——后台任务的错误/进度会污染本弹窗、
+  // 甚至把 busy 改 false。只放行 paused（等元数据期间被设置页暂停是真实场景）
+  if (!infoHash.value && payload.type !== 'paused') return
   switch (payload.type) {
     case 'metadata':
       statusText.value = '获取元数据…'
@@ -84,16 +130,6 @@ function onEvent(payload: any) {
   }
 }
 useTorrentEvents(onEvent)
-
-function onReady(hash: string, files: Array<{ path: string, name: string, length: number, isVideo: boolean, streamURL?: string }>) {
-  const videos = files.filter(f => f.isVideo)
-  if (videos.length === 0) {
-    error.value = '种子内没有可播放的视频文件（mp4/mkv/webm）'
-    busy.value = false
-    return
-  }
-  readyFiles.value = videos
-}
 
 function playFile(file: { path: string }) {
   const name = magnetInput.value.includes('dn=') ? decodeURIComponent(magnetInput.value.match(/dn=([^&]+)/)?.[1] ?? '') : pickedName.value
@@ -122,7 +158,8 @@ function fmtBytes(n: number): string {
     @close="close()"
     @mask-click="close()"
   >
-    <div v-if="!infoHash" class="input-area">
+    <!-- 阶段一：输入链接 -->
+    <div v-if="stage === 'input'" class="input-area">
       <n-input
         v-model:value="magnetInput"
         type="textarea"
@@ -149,20 +186,53 @@ function fmtBytes(n: number): string {
           :show-indicator="false"
         />
       </div>
-      <div class="hint">仅播放你自备的种子/磁力；不做任何资源搜索与推荐。</div>
+      <div class="hint">仅播放你自备的种子/磁力；不做任何资源搜索与推荐。开始后可选择要下载的文件。</div>
     </div>
 
+    <!-- 阶段二：勾选要下载的文件（确认前不下载任何内容） -->
+    <div v-else-if="stage === 'select'" class="select-area">
+      <div v-if="error" class="error-line">{{ error }}</div>
+      <div class="hint">共 {{ allFiles.length }} 个文件，勾选要下载的文件；确认前不会下载任何内容。</div>
+      <div class="select-list">
+        <div v-for="file in allFiles" :key="file.path" class="file-row">
+          <n-checkbox
+            :checked="checked.has(file.path)"
+            @update:checked="(v: boolean) => toggleCheck(file.path, v)"
+          />
+          <span class="file-name" :title="file.path">{{ file.name }}</span>
+          <span class="file-size">{{ fmtBytes(file.length) }}</span>
+        </div>
+      </div>
+      <div class="input-actions">
+        <n-button quaternary @click="emit('close')">取消（暂不下载）</n-button>
+        <n-button type="primary" :disabled="!canConfirmDownload" :loading="confirming" @click="confirmDownload">
+          开始下载（已选 {{ checked.size }} 个）
+        </n-button>
+      </div>
+      <div class="hint">取消则暂不下载，任务可在 设置 → 磁力下载 里继续勾选。</div>
+    </div>
+
+    <!-- 阶段三：下载进度 + 播放入口 -->
     <div v-else class="ready-area">
       <div v-if="error" class="error-line">{{ error }}</div>
-      <div class="status-line">{{ statusText }}</div>
-      <div v-for="file in readyFiles" :key="file.path" class="file-row">
+      <div class="status-line">
+        <div class="status-text">{{ statusText }}</div>
+        <n-progress
+          v-if="progress > 0 && progress < 100"
+          type="line"
+          :percentage="progress"
+          :height="8"
+          :show-indicator="false"
+        />
+      </div>
+      <div v-for="file in videoFiles" :key="file.path" class="file-row">
         <span class="file-name" :title="file.name">{{ file.name }}</span>
         <span class="file-size">{{ fmtBytes(file.length) }}</span>
         <n-button size="small" type="primary" @click="playFile(file)">
           播放
         </n-button>
       </div>
-      <div class="hint">点「播放」只下载该视频文件；多文件种子的其余文件可到 设置 → 磁力下载 里勾选下载。</div>
+      <div class="hint">「播放」边下边播（会自动把该文件加进下载）；未勾选的文件保持不下载，可到 设置 → 磁力下载 里增减。</div>
       <n-button quaternary @click="emit('close')">
         关闭
       </n-button>
@@ -178,6 +248,13 @@ function fmtBytes(n: number): string {
 .status-text { white-space: pre-wrap; }
 .hint { font-size: 11px; color: var(--text-muted); }
 .ready-area { display: flex; flex-direction: column; gap: 10px; }
+.select-area { display: flex; flex-direction: column; gap: 10px; }
+.select-list {
+  max-height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
 .file-row {
   display: flex;
   align-items: center;

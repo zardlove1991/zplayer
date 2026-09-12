@@ -42,6 +42,13 @@ describe('parseMagnetUri', () => {
   it('无 tr= 时 trackers 为空数组', () => {
     expect(parseMagnetUri(`magnet:?xt=urn:btih:${'a'.repeat(40)}`).trackers).toEqual([])
   })
+
+  it('dn 含裸 % 不炸（单次解码，不叠 decodeURIComponent）', () => {
+    const encoded = parseMagnetUri(`magnet:?xt=urn:btih:${'a'.repeat(40)}&dn=100%25.mp4`)
+    expect(encoded.displayName).toBe('100%.mp4')
+    const raw = parseMagnetUri(`magnet:?xt=urn:btih:${'a'.repeat(40)}&dn=100%.mp4`)
+    expect(raw.displayName).toBe('100%.mp4')
+  })
 })
 
 describe('describeMetadataTimeout（超时文案按发现状态分诊）', () => {

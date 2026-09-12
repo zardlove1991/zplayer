@@ -6,9 +6,13 @@
 import { onUnmounted } from 'vue'
 
 export interface TorrentEventPayload {
-  type: 'metadata' | 'progress' | 'ready' | 'warning' | 'error' | 'paused' | 'removed'
+  type: 'metadata' | 'progress' | 'ready' | 'warning' | 'error' | 'paused' | 'clipboard-magnet' | 'removed'
   infoHash: string
   name?: string
+  /** clipboard-magnet 事件携带的完整 magnet 链接 */
+  magnetURI?: string
+  /** clipboard-magnet：该种子已在任务列表（渲染层给提示而不是弹窗） */
+  alreadyAdded?: boolean
   progress?: number
   downloadSpeed?: number
   uploadSpeed?: number

@@ -194,6 +194,8 @@ const torrentResumeVisible = (task: TorrentRow) => task.status === 'paused' || t
 useTorrentEvents((payload) => {
   if (payload.type === 'removed') {
     torrentTasks.value = torrentTasks.value.filter(t => t.infoHash !== payload.infoHash)
+    // LRU 自动清理也走 removed 广播：持久化 store 不同步就会留幽灵「可续传」行
+    torrentStore.removeMeta(payload.infoHash)
     return
   }
   if (payload.type === 'progress') {
@@ -1685,6 +1687,11 @@ function formatBytes(n: number): string {
 
         <section class="setting-section">
           <h3 class="section-title">下载设置</h3>
+          <div class="set-row">
+            <span class="set-text">复制磁力链接时自动弹出添加（剪贴板监听）</span>
+            <n-switch v-model:value="torrentStore.clipboardWatch" />
+          </div>
+          <div class="set-hint">只在剪贴板内容以 magnet:? 开头时触发，其余内容不读取；已添加过的链接不会重复弹出。</div>
           <div class="set-row">
             <span class="set-text">启用 DHT（关闭后仅 tracker 可用）</span>
             <n-switch v-model:value="torrentStore.dht" />

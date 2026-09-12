@@ -23,6 +23,8 @@ export const useTorrentStore = defineStore('torrent', () => {
   const dht = ref(true)
   /** 磁盘上限（字节），默认 10GB */
   const diskCapBytes = ref(10 * 1024 ** 3)
+  /** 剪贴板监听（迅雷式：复制 magnet 链接自动弹出添加弹窗）。默认开，可关 */
+  const clipboardWatch = ref(true)
 
   const newTotal = computed(() => 0) // torrent 无「未读」语义，占位对齐其他 store 形状
 
@@ -64,6 +66,7 @@ export const useTorrentStore = defineStore('torrent', () => {
     tasks,
     dht,
     diskCapBytes,
+    clipboardWatch,
     newTotal,
     upsertFromSnapshot,
     removeMeta,

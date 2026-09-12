@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, Menu, Tray, nativeImage, screen } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, protocol, safeStorage, session, Menu, Tray, nativeImage, screen } from 'electron'
 import { globalShortcut } from 'electron'
 import { shell } from 'electron'
 import fs from 'fs'
@@ -9,7 +9,9 @@ import { execFileSync } from 'node:child_process'
 import {
   ensureTorrentService,
   addTorrent,
+  hasTorrentTask,
   listTorrents,
+  parseMagnetUri,
   pauseTorrent,
   resumeTorrent,
   removeTorrent,
@@ -200,6 +202,11 @@ function createWindow() {
   mainWindow.webContents.once('did-fail-load', (_e, code, desc) => {
     console.warn('[main] main window load failed:', code, desc)
     forceRevealBoot('main-did-fail-load')
+  })
+
+  // 剪贴板磁力触发过任务栏闪灯，聚焦即停
+  mainWindow.on('focus', () => {
+    try { mainWindow.flashFrame(false) } catch { /* noop */ }
   })
 
   mainWindow.on('closed', () => {
@@ -977,6 +984,63 @@ ipcMain.handle('zplayer:torrent:open-dir', async () => {
   await shell.openPath(dir)
   return true
 })
+ipcMain.handle('zplayer:torrent:set-clipboard-watch', async (_event, { enabled }) => {
+  clipboardWatchEnabled = enabled !== false
+  // 重新开启时清掉上次快照，让当前剪贴板立刻参与一次检测
+  lastClipboardText = ''
+  return true
+})
+// 渲染层关掉弹窗且没添加时回调：解除「取消锁」需要它（用户下次复制别的再复制回来要能再弹）
+ipcMain.handle('zplayer:torrent:clipboard-rearm', async (_event, { magnetURI }) => {
+  const uri = String(magnetURI || '')
+  if (uri) dismissedClipboardMagnet = uri
+  lastClipboardText = ''
+  return true
+})
+
+// ========== 剪贴板磁力监听（迅雷式：复制 magnet 链接自动弹出添加弹窗）==========
+// 隐私边界：只匹配以 magnet:? 开头的剪贴板文本且 parseMagnetUri 校验通过才动作，
+// 其余剪贴板内容不解析不存储；链接只在内存比对，永不落盘。
+// 去重语义（无剪贴板序号 API，只能按内容判变化）：
+// - 剪贴板内容没变 → 不重复触发（lastClipboardText）
+// - 弹窗被取消 → dismissedClipboardMagnet 锁住该链接，剪贴板换成任何别的内容即解锁；
+//   防的是「取消 → 内容没变 → 1.5s 后再弹」的死循环
+// - 已添加过的 infoHash → 照发事件但带 alreadyAdded，渲染层给「已在任务中」提示而非沉默
+let clipboardWatchEnabled = true
+let lastClipboardText = ''
+let dismissedClipboardMagnet = ''
+const CLIPBOARD_POLL_MS = 1500
+
+function startMagnetClipboardWatch() {
+  let started = false
+  return () => {
+    if (started) return
+    started = true
+    setInterval(() => {
+      if (!clipboardWatchEnabled) return
+      let text = ''
+      try { text = clipboard.readText() || '' } catch { return }
+      if (!text || text === lastClipboardText) return
+      lastClipboardText = text
+      const trimmed = text.trim()
+      if (!trimmed.startsWith('magnet:?') || trimmed.length > 4096) {
+        // 换成了非 magnet 内容：同样解除取消锁（承诺是「剪贴板换了任何内容即解锁」）
+        dismissedClipboardMagnet = ''
+        return
+      }
+      if (trimmed === dismissedClipboardMagnet) return
+      dismissedClipboardMagnet = '' // 剪贴板换了新内容：解除取消锁
+      let infoHash = ''
+      try { infoHash = parseMagnetUri(trimmed).infoHash } catch { return }
+      // 未聚焦也照发：渲染层常驻打开弹窗，用户回到窗口即见；任务栏闪灯吸引注意
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (!mainWindow.isFocused()) { try { mainWindow.flashFrame(true) } catch { /* noop */ } }
+        broadcastTorrentEvent({ type: 'clipboard-magnet', magnetURI: trimmed, alreadyAdded: hasTorrentTask(infoHash) })
+      }
+    }, CLIPBOARD_POLL_MS)
+  }
+}
+const startMagnetClipboardWatchOnce = startMagnetClipboardWatch()
 
 // ========== IPC：视频缓存（zplayer-cache）==========
 // 渲染层无 Node fs 权限，全部文件 IO / 下载 / 磁盘信息走这里。
@@ -2119,6 +2183,8 @@ if (!gotTheLock) {
 
 app.on('ready', () => {
   setupCorsBypass()
+  // 剪贴板磁力监听：electron clipboard 只在 ready 后可用（迅雷式复制弹出）
+  startMagnetClipboardWatchOnce()
   // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
   applyTmdbSessionProxy().catch(() => {})
   protocol.handle('zplayer-cache', handleCacheProtocol)
