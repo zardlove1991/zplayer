@@ -41,18 +41,16 @@ const hasPrev = computed(() => player.playlistIndex.value > 0)
 const sleepMinutes = computed(() => player.sleepMinutes.value)
 const sleepRemaining = computed(() => player.sleepRemaining.value)
 
-// 进度拖动
-const isDragging = ref(false)
-const dragPercent = ref(0)
-const displayPercent = computed(() => isDragging.value ? dragPercent.value : progressPercent.value)
-
+// 进度拖动：与 FooterPlayer 同款「update:value 实时 seek」模式。
+// NSlider 受控绑定下，若 update:value 不回写值，手柄会被弹回且 change 不触发 → 拖拽失效；
+// 拖动中实时 seek 让 currentTime 跟手（显示自然跟手，无需 isDragging 分支）。
 function onSliderUpdate(v: number | [number, number]) {
   const pct = Array.isArray(v) ? v[0] : v
-  if (isDragging.value) dragPercent.value = pct
+  const time = (pct / 100) * duration.value
+  if (Number.isFinite(time)) player.seekTo(time)
 }
 function onSliderChange(v: number | [number, number]) {
   const pct = Array.isArray(v) ? v[0] : v
-  isDragging.value = false
   const time = (pct / 100) * duration.value
   if (Number.isFinite(time)) player.seekTo(time)
 }
@@ -129,13 +127,12 @@ function onBack() {
 
       <div class="progress">
         <n-slider
-          :value="displayPercent"
+          :value="progressPercent"
           :max="100"
           :step="0.1"
           :tooltip="false"
           @update:value="onSliderUpdate"
           @change="onSliderChange"
-          @dragstart="isDragging = true; dragPercent = progressPercent"
         />
         <div class="time-row">
           <span>{{ fmtTime(currentTime) }}</span>

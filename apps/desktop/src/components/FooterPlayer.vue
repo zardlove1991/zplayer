@@ -111,13 +111,9 @@ const progressPercent = computed(() => {
   return (musicStore.currentTime / musicStore.duration) * 100
 })
 
-// 拖动状态：拖动中用本地值驱动 slider，避免 setInterval 100ms 刷新导致滑块回弹
-const isDragging = ref(false)
-const dragValue = ref(0)
-const sliderValue = computed(() => isDragging.value ? dragValue.value : progressPercent.value)
-
+// update:value 实时 seek：拖动中 currentTime 跟手，显示自然跟手（NSlider 无 drag 事件，
+// 不要引入 isDragging 本地接管——受控值不回写会导致手柄弹回）
 function handleProgressChange(v: number) {
-  if (isDragging.value) dragValue.value = v
   const time = (v / 100) * musicStore.duration
   player.seekTo(time)
 }
@@ -301,12 +297,10 @@ function jumpToReader() {
         <span class="fp-time">{{ fmtTime(musicStore.currentTime) }}</span>
         <n-slider
           class="fp-slider"
-          :value="sliderValue"
+          :value="progressPercent"
           :tooltip="false"
           :disabled="!hasCurrent"
           @update:value="handleProgressChange"
-          @dragstart="isDragging = true"
-          @dragend="isDragging = false"
           :style="{ width: '120px' }"
         />
         <span class="fp-time">{{ fmtTime(musicStore.duration) }}</span>
