@@ -16,7 +16,7 @@
  * 批量下载容错：单章失败不中断整本，失败章节记录到结果，全部结束后汇总。
  */
 
-import { getNovelChapterContent, getNovelChapterPage } from '@zplayer/shared/novel'
+import { fetchNovelChapterTextByAdapter, getNovelAdapter } from '@zplayer/shared/novel'
 import type { NovelBook, NovelChapter } from '@zplayer/shared/novel'
 import { downloadQueue } from './video-cache/queue'
 import {
@@ -39,34 +39,21 @@ import { CACHE_META_SCHEMA_VERSION } from './cache/types'
 import type { NovelCacheMeta } from './cache/types'
 import { useNovelCacheStore } from '@/stores/novel-cache'
 
-/** 章内分页源单章最大页数保护（防止上游异常 totalPages 导致死循环）。 */
-const MAX_CHAPTER_PAGES = 500
-
 // ─── 取正文 ───────────────────────────────────────────────
 
 /**
  * 拉取完整章正文。
- * 优先走章内分页接口（拼接全部页），不支持分页的源走整章接口。
+ * 直接复用 shared 的「分页探测 → 顺序拼页 → 回退整章」实现（MAX 500 页钳制），
+ * 消除与导出流水线双份维护。
  */
 export async function fetchNovelChapterText(
   site: string,
   bookId: string,
   chapter: NovelChapter,
 ): Promise<string> {
-  if (chapter.url) {
-    const first = await getNovelChapterPage(site, chapter.url, 1).catch(() => null)
-    if (first) {
-      const parts = [first.content || '']
-      const total = Math.min(Math.max(1, first.totalPages || 1), MAX_CHAPTER_PAGES)
-      for (let i = 2; i <= total; i++) {
-        const page = await getNovelChapterPage(site, chapter.url, i)
-        if (page?.content) parts.push(page.content)
-        else throw new Error(`第 ${i} 页获取失败`)
-      }
-      return parts.join('\n')
-    }
-  }
-  return getNovelChapterContent(site, bookId, chapter.id, chapter.url)
+  const adapter = getNovelAdapter(site)
+  if (!adapter) throw new Error(`书源 ${site} 不存在`)
+  return fetchNovelChapterTextByAdapter(adapter, bookId, chapter)
 }
 
 // ─── 写盘 / 读盘 ──────────────────────────────────────────
@@ -282,8 +269,13 @@ export interface DownloadBookResult {
   failed: number
   total: number
   canceled: boolean
+  /** 连续多章失败触发熔断时置 true（此时 canceled 同为 true）；已缓存章节保留，重试可续传 */
+  stoppedByFailures?: boolean
   failedChapters: Array<{ title: string, error: string }>
 }
+
+/** 连续失败熔断阈值：并发 2 下 5 连败 ≈ 10 次请求全挂，判定源已死；偶发单章失败不会连中 */
+const MAX_CONSECUTIVE_FAILS = 5
 
 /**
  * 批量缓存整本书。
@@ -295,6 +287,11 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
   const store = useNovelCacheStore()
   const { site, bookId, bookTitle, chapters } = opts
   const episodeKey = `novel:${site}:${bookId}`
+  // 幂等防护：同书已在后台批量下载时拒绝重复入队（双击 / 跨页面重进详情页
+  // 都会造成两批全章 job 并发跑：双倍抓取、进度互相覆盖、结束弹两份提示）
+  if (store.activeBooks.some(b => b.site === site && b.bookId === bookId && b.status === 'downloading')) {
+    return Promise.reject(new Error('该书籍正在缓存中'))
+  }
   // 续下入口清除上次取消标记（与视频 useVideoCache 同约定，防取消后重下同书被 cancelledKeys 静默丢弃）
   downloadQueue.clearCancellation(episodeKey)
   const activeKey = store.startBookDownload({ site, bookId, title: bookTitle }, chapters.length)
@@ -307,6 +304,7 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
     let failed = 0
     let finished = 0
     let canceled = false
+    let consecutiveFails = 0
     const failedChapters: Array<{ title: string, error: string }> = []
     const total = chapters.length
 
@@ -360,6 +358,7 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
         },
         onDone: () => {
           if (canceled) return
+          consecutiveFails = 0
           downloaded++
           finished++
           report()
@@ -373,9 +372,22 @@ export function downloadNovelBook(opts: DownloadBookOptions): Promise<DownloadBo
             resolve({ downloaded, skipped, failed, total, canceled: true, failedChapters })
             return
           }
+          consecutiveFails++
           failed++
           failedChapters.push({ title: chapter.title, error: err.message })
           finished++
+          // 死源熔断：连续多章全失败说明源已不可用，停掉排队章节并终止整本。
+          // 已缓存章节保留（isChapterCached skip 天然支持断点续传）。
+          if (consecutiveFails >= MAX_CONSECUTIVE_FAILS) {
+            canceled = true
+            downloadQueue.cancel(episodeKey)
+            store.finishBookDownload(activeKey, 'failed')
+            resolve({
+              downloaded, skipped, failed, total,
+              canceled: true, stoppedByFailures: true, failedChapters,
+            })
+            return
+          }
           report()
           maybeFinish()
         },

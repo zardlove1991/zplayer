@@ -22,6 +22,8 @@ export interface NovelSearchResult {
   description?: string
   coverUrl?: string
   latestChapter?: string
+  /** 连载状态原文（连载中/已完结/完本…，站点原样文案，UI 用 normalizeNovelStatus 归一） */
+  status?: string
   url?: string
 }
 
@@ -38,6 +40,10 @@ export interface NovelBook {
   latestChapter?: string
   /** 最新章节链接（可选，规则源 latestChapterUrl 解析 href） */
   latestChapterUrl?: string
+  /** 连载状态原文（连载中/已完结/完本…，站点原样文案，UI 用 normalizeNovelStatus 归一） */
+  status?: string
+  /** 最后更新时间原文（可选，规则源 latestUpdateTime 解析；格式因站而异，判定断更用） */
+  lastUpdateTime?: string
   sourceUrl?: string
   chapters: NovelChapter[]
   /**

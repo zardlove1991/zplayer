@@ -4,16 +4,19 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
 import {
   ArrowBackOutline, BookOutline, AddOutline, GridOutline,
-  SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline,
+  SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
 } from '@vicons/ionicons5'
 import {
   getNovelAdapter, resolveBookSources, lookupBook, getNovelBookDetail,
-  preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName, bytesToBase64,
+  preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
-  type NovelBook, type BookLookupHint,
+  normalizeNovelStatus,
+  type NovelBook, type NovelChapter, type BookLookupHint, type NovelExportRecord, type NovelStreamFormat,
 } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
-import { downloadNovelBook, type DownloadBookResult } from '@/utils/novel-cache'
+import { downloadNovelBook, cancelNovelBookDownload, type DownloadBookResult } from '@/utils/novel-cache'
+import { useNovelCacheStore } from '@/stores/novel-cache'
+import { canStreamNovelExport, streamExportNovelBook } from '@/utils/novel-export-stream'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,6 +24,7 @@ const message = useMessage()
 const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
 const exportStore = useNovelExportStore()
+const cacheStore = useNovelCacheStore()
 
 const routeSite = String(route.query.site || '')
 const routeBookId = String(route.query.bookId || '')
@@ -32,12 +36,11 @@ const currentBookId = ref(routeBookId)
 
 const book = ref<NovelBook | null>(null)
 const loading = ref(true)
-const sourceOptions = ref<Array<{ label: string, key: string }>>([])
+const sourceOptions = ref<Array<{ label: string, key: string, bookId?: string }>>([])
 const fallbackTitle = ref(routeTitle)
 const descExpanded = ref(false)
 const exporting = ref(false)
-const downloadingBook = ref<{ done: number, total: number, failed: number } | null>(null)
-const showExportMenu = ref(false)
+const preparingBook = ref(false)
 const exportFormatOptions = [
   { label: 'TXT 纯文本', key: 'txt' },
   { label: 'TXT(GBK)', key: 'txt-gbk' },
@@ -78,11 +81,15 @@ async function refreshSources() {
   sourceOptions.value = all.map((s: any) => ({
     label: getNovelAdapter(s.site)?.name || s.site,
     key: s.site,
+    // 候选来自该源自己的搜索结果，bookId 跨源不通用，换源必须带上它自己的 id
+    bookId: s.bookId || currentBookId.value,
   }))
 }
 
 function onSwitchSource(key: string | number) {
+  const target = sourceOptions.value.find(o => o.key === String(key))
   currentSite.value = String(key)
+  currentBookId.value = target?.bookId || currentBookId.value
   loading.value = true
   getNovelBookDetail(currentSite.value, currentBookId.value)
     .then((data) => {
@@ -96,6 +103,38 @@ function onSwitchSource(key: string | number) {
 }
 
 const isShelf = computed(() => bookshelfStore.isBookmarked(routeSite, routeBookId))
+
+// ─── 缓存 / 导出按钮状态 ──────────────────────────────────
+const canExport = computed(() => !!getNovelAdapter(currentSite.value)?.getChapterContent)
+const canCache = computed(() => {
+  const adapter = getNovelAdapter(currentSite.value)
+  return !!(adapter?.getChapterContent || adapter?.getChapterPage)
+})
+/** 本书已缓存的章节数（磁盘索引为准，含分页源目录尚未加载到的部分） */
+const cachedChapterCount = computed(() => {
+  let n = 0
+  for (const c of Object.values(cacheStore.chapters)) {
+    if (c.site === currentSite.value && c.bookId === currentBookId.value && c.status === 'completed') n++
+  }
+  return n
+})
+/** 后台进行中的本书下载（离开详情页再回来时从这里恢复进度展示） */
+const activeDownload = computed(() =>
+  cacheStore.activeBooks.find(b => b.site === currentSite.value && b.bookId === currentBookId.value && b.status === 'downloading'),
+)
+const bookBusy = computed(() => preparingBook.value || !!activeDownload.value)
+const cacheButtonText = computed(() => {
+  if (preparingBook.value) return '准备目录…'
+  // 下载进度以 store 为准（按 site+bookId 键控，换源后不会把旧书进度挂到新书按钮上）
+  if (activeDownload.value) return `缓存中 ${activeDownload.value.done}/${activeDownload.value.total}`
+  const total = book.value?.totalChapters || book.value?.chapters.length || 0
+  if (cachedChapterCount.value > 0) {
+    return cachedChapterCount.value >= total
+      ? `已缓存 ${cachedChapterCount.value} 章`
+      : `已缓存 ${cachedChapterCount.value}/${total} 章`
+  }
+  return '缓存全书'
+})
 
 function toggleShelf() {
   if (!book.value) return
@@ -122,44 +161,41 @@ function startRead(chapterId = '') {
   router.push({ path: '/novel/reader', query: { site: routeSite, bookId: routeBookId, chapterId: target, title: b?.title || '', author: b?.author || routeAuthor } })
 }
 
-async function exportNovel() {
-  if (exporting.value || !book.value) return
-  if (!getNovelAdapter(currentSite.value)?.getChapterContent) {
-    message.warning('当前源不支持导出正文')
-    return
+/** 取消整本缓存：已抓完的章节保留（与漫画详情页同语义） */
+function cancelCache() {
+  cancelNovelBookDownload(currentSite.value, currentBookId.value)
+  message.info('已取消缓存，已完成的章节会保留')
+}
+
+/** 分页源详情页只给首页 ~100 章，缓存/导出前先补齐完整目录（失败回退现有目录） */
+async function prepareFullChapters(b: NovelBook): Promise<NovelChapter[]> {
+  if ((b.totalPages || 1) <= 1) return b.chapters
+  const msg = message.loading('正在准备目录…', { duration: 0 })
+  try {
+    const all = await preloadNovelAllChapters(currentSite.value, currentBookId.value)
+    return all.length > b.chapters.length ? all : b.chapters
   }
-  showExportMenu.value = true
+  catch { return b.chapters }
+  finally { msg.destroy() }
 }
 
 async function downloadBook() {
-  if (downloadingBook.value || !book.value) return
-  const adapter = getNovelAdapter(currentSite.value)
-  if (!adapter?.getChapterContent && !adapter?.getChapterPage) {
+  if (bookBusy.value || !book.value) return
+  if (!canCache.value) {
     message.warning('当前源不支持缓存正文')
     return
   }
   const b = book.value
-  // 分页源详情页只给首页 ~100 章，先补齐完整目录再缓存
-  let chapters = b.chapters
-  let loadingMsg: ReturnType<typeof message.loading> | null = null
+  // 防重入标志必须在预加载前就置位，否则分页源准备目录的几秒内可双击并发两次整本下载
+  preparingBook.value = true
   try {
-    if ((b.totalPages || 1) > 1) {
-      loadingMsg = message.loading('正在准备目录…', { duration: 0 })
-      try {
-        const all = await preloadNovelAllChapters(currentSite.value, currentBookId.value)
-        if (all.length > chapters.length) chapters = all
-      }
-      catch { /* 预加载失败时用现有目录缓存 */ }
-      finally {
-        loadingMsg?.destroy()
-        loadingMsg = null
-      }
-    }
+    const chapters = await prepareFullChapters(b)
     if (!chapters.length) {
       message.warning('该书暂无章节可缓存')
       return
     }
-    downloadingBook.value = { done: 0, total: chapters.length, failed: 0 }
+    // 进度展示走 store 的 activeDownload（downloadNovelBook 内部逐章 updateBookProgress），
+    // 渲染层不再维护本地进度副本
     const result: DownloadBookResult = await downloadNovelBook({
       site: currentSite.value,
       bookId: currentBookId.value,
@@ -168,27 +204,33 @@ async function downloadBook() {
       coverUrl: b.coverUrl,
       chapters,
       catalog: { ...b, chapters },
-      onProgress: (done, total, failed) => {
-        downloadingBook.value = { done, total, failed }
-      },
     })
+    if (result.stoppedByFailures) {
+      message.error(`连续 ${result.failed} 章抓取失败，已停止缓存；已缓存章节保留，稍后可重试续传`)
+      return
+    }
     if (result.canceled) return
     if (result.failed > 0) {
       message.warning(`缓存完成：${result.downloaded} 章成功 / ${result.failed} 章失败`)
     }
+    else if (result.downloaded === 0) {
+      // 全部命中本地缓存：给 info 而非 success，避免"早已缓存还弹成功"的误导
+      message.info(`全部 ${result.skipped} 章已在本地缓存中`)
+    }
     else {
-      message.success(`缓存完成：共 ${result.downloaded + result.skipped} 章`)
+      message.success(`缓存完成：新下载 ${result.downloaded} 章，共 ${result.downloaded + result.skipped} 章`)
     }
   }
   catch (e: any) {
-    message.error(`缓存失败：${e?.message || e}`)
+    if (e?.message === '该书籍正在缓存中') message.info('该书正在缓存中，请稍候')
+    else message.error(`缓存失败：${e?.message || e}`)
   }
   finally {
-    downloadingBook.value = null
+    preparingBook.value = false
   }
 }
 
-async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
+async function exportNovelAs(format: NovelStreamFormat) {
   if (exporting.value || !book.value) return
   const adapter = getNovelAdapter(currentSite.value)
   if (!adapter?.getChapterContent) {
@@ -199,51 +241,93 @@ async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
   const controller = new AbortController()
   exportAbort = controller
   exporting.value = true
-  // 分页源（sourceB/sourceC 等）详情页只给首页 ~100 章，先补齐完整目录再导出
-  let chapters = b.chapters
   let loadingMsg: ReturnType<typeof message.loading> | null = null
   let lastProgressAt = 0
   try {
-    if ((b.totalPages || 1) > 1) {
-      loadingMsg = message.loading('正在准备目录…', { duration: 0 })
-      try {
-        const all = await preloadNovelAllChapters(currentSite.value, currentBookId.value)
-        if (all.length > chapters.length) chapters = all
-      }
-      catch { /* 预加载失败时用现有目录导出 */ }
-      finally {
-        loadingMsg?.destroy()
-        loadingMsg = null
-      }
-    }
+    const chapters = await prepareFullChapters(b)
     if (controller.signal.aborted) return
     if (!chapters.length) {
       message.warning('该书暂无章节可导出')
       return
     }
-    loadingMsg = message.loading('正在导出 0/' + chapters.length, { duration: 0 })
-    const fetchOptions = {
-      concurrency: 3,
-      signal: controller.signal,
-      onProgress: (done: number, total: number) => {
-        const now = Date.now()
-        // 节流：500ms 内最多刷新一次；最后一章强制刷新，保证进度到位
-        if (now - lastProgressAt < 500 && done < total) return
-        lastProgressAt = now
-        loadingMsg?.destroy()
-        loadingMsg = message.loading('正在导出 ' + done + '/' + total, { duration: 0 })
-      },
-    }
     const title = b.title || '未知书名'
     // 导出格式：txt / txt-gbk 都算 TXT，只是编码不同；epub / html 为二进制单文件
     const encoding: 'utf-8' | 'gbk' = format === 'txt-gbk' ? 'gbk' : 'utf-8'
     const recordFormat: 'txt' | 'epub' | 'html' = format === 'html' ? 'html' : format === 'epub' ? 'epub' : 'txt'
-    let fileName: string
-    let bytes: number
-    let chars: number
-    let exported: number
-    let failed: number
-    let save: () => Promise<{ canceled: boolean; filePath?: string }>
+    const sourceName = adapter.name || currentSite.value
+    const onProgress = (done: number, total: number) => {
+      const now = Date.now()
+      // 节流：500ms 内最多刷新一次；最后一章强制刷新，保证进度到位
+      if (now - lastProgressAt < 500 && done < total) return
+      lastProgressAt = now
+      // 原地更新文本：naive-ui 每次调 message.loading 都会新建一条消息条，
+      // 销毁重建会让顶部提示反复弹入弹出
+      if (loadingMsg) loadingMsg.content = '正在导出 ' + done + '/' + total
+      else loadingMsg = message.loading('正在导出 ' + done + '/' + total, { duration: 0 })
+    }
+
+    const recordBase: Omit<NovelExportRecord, 'id' | 'createdAt' | 'savedPath' | 'note'> = {
+      site: currentSite.value,
+      sourceName,
+      bookId: currentBookId.value,
+      title,
+      author: b.author || '',
+      kind: 'desktop',
+      format: recordFormat,
+      encoding: recordFormat === 'txt' ? encoding : undefined,
+      fileName: exportFileName(format, title),
+      bytes: 0,
+      chars: 0,
+      chapterTotal: chapters.length,
+      chapterExported: 0,
+      chapterFailed: 0,
+    }
+
+    // ── Electron：流式导出。先另存为拿路径（取消 = 零浪费），边抓边写，取消/失败保留半截文件 ──
+    if (canStreamNovelExport()) {
+      const result = await streamExportNovelBook({
+        format,
+        adapter,
+        book: { ...b, chapters },
+        sourceName,
+        signal: controller.signal,
+        onProgress,
+      })
+      if (result.status === 'canceled-dialog') return
+      const record: Omit<NovelExportRecord, 'id' | 'createdAt'> = {
+        ...recordBase,
+        bytes: result.bytes,
+        chars: result.chars,
+        chapterExported: result.exported,
+        chapterFailed: result.failed,
+        savedPath: result.filePath,
+      }
+      if (result.status === 'saved') {
+        message.success((result.failed ? '导出完成（' + result.failed + ' 章失败）：' : '导出完成：') + result.filePath)
+        exportStore.addRecord(record)
+        return
+      }
+      if (result.status === 'aborted') {
+        message.warning(`已取消导出，已写入 ${result.exported}/${chapters.length} 章（半截文件保留）`)
+        exportStore.addRecord({ ...record, note: '已取消导出，保留已写入的半截文件' })
+        return
+      }
+      message.error('导出失败：' + (result.error || '未知错误'))
+      if (result.bytes > 0) {
+        exportStore.addRecord({ ...record, note: '导出失败：' + (result.error || '未知错误') })
+      }
+      return
+    }
+
+    // ── 非 Electron（纯浏览器 dev）：整本内存抓取 + Blob 下载 ──
+    loadingMsg = message.loading('正在导出 0/' + chapters.length, { duration: 0 })
+    const fetchOptions = { concurrency: 3, signal: controller.signal, onProgress }
+    let fileName = recordBase.fileName
+    let bytes = 0
+    let chars = 0
+    let exported = 0
+    let failed = 0
+    let blob: Blob
     if (format === 'epub') {
       const result = await exportNovelToEpub(adapter, { ...b, chapters }, fetchOptions)
       fileName = result.fileName
@@ -251,14 +335,7 @@ async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
       chars = result.chars
       exported = result.exported
       failed = result.failed
-      save = async () => {
-        if (window.electronAPI?.saveNovelEpub) {
-          return window.electronAPI.saveNovelEpub({ defaultName: fileName, base64: bytesToBase64(result.bytes) })
-        }
-        // 非 Electron 环境降级为浏览器下载
-        triggerBrowserDownload(new Blob([result.bytes], { type: 'application/epub+zip' }), fileName)
-        return { canceled: false }
-      }
+      blob = new Blob([result.bytes], { type: 'application/epub+zip' })
     }
     else if (format === 'html') {
       const result = await exportNovelToHtml(adapter, { ...b, chapters }, fetchOptions)
@@ -267,61 +344,29 @@ async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
       chars = result.chars
       exported = result.exported
       failed = result.failed
-      save = async () => {
-        if (window.electronAPI?.saveNovelHtml) {
-          return window.electronAPI.saveNovelHtml({ defaultName: fileName, base64: bytesToBase64(result.bytes) })
-        }
-        triggerBrowserDownload(new Blob([result.bytes], { type: 'text/html;charset=utf-8' }), fileName)
-        return { canceled: false }
-      }
+      blob = new Blob([result.bytes], { type: 'text/html;charset=utf-8' })
     }
     else {
       const result = await exportNovelToTxt(adapter, { ...b, chapters }, { ...fetchOptions, encoding })
-      fileName = sanitizeFileName(title) + '.txt'
       bytes = result.bytes.length
       chars = result.text.length
       exported = result.exported
       failed = result.failed
-      save = async () => {
-        if (window.electronAPI?.saveNovelTxt) {
-          return window.electronAPI.saveNovelTxt({
-            defaultName: fileName,
-            text: result.text,
-            encoding,
-            base64: bytesToBase64(result.bytes),
-          })
-        }
-        // 非 Electron 环境降级为浏览器下载（UTF-8 带 BOM；GBK 直接写字节）
-        triggerBrowserDownload(
-          encoding === 'gbk'
-            ? new Blob([result.bytes], { type: 'text/plain;charset=gbk' })
-            : new Blob(['\ufeff' + result.text], { type: 'text/plain;charset=utf-8' }),
-          fileName,
-        )
-        return { canceled: false }
-      }
+      blob = encoding === 'gbk'
+        ? new Blob([result.bytes], { type: 'text/plain;charset=gbk' })
+        : new Blob(['\ufeff' + result.text], { type: 'text/plain;charset=utf-8' })
     }
-    const res = await save()
-    if (res.canceled) return
-    const isElectron = !!window.electronAPI?.saveNovelTxt
-    message.success((failed ? '导出完成（' + failed + ' 章失败）：' : '导出完成：') + (res.filePath || '已触发浏览器下载'))
+    triggerBrowserDownload(blob, fileName)
+    message.success((failed ? '导出完成（' + failed + ' 章失败）：' : '导出完成：') + '已触发浏览器下载')
     exportStore.addRecord({
-      site: currentSite.value,
-      sourceName: getNovelAdapter(currentSite.value)?.name || currentSite.value,
-      bookId: currentBookId.value,
-      title,
-      author: b.author || '',
-      kind: isElectron ? 'desktop' : 'h5',
-      format: recordFormat,
-      encoding: recordFormat === 'txt' ? encoding : undefined,
+      ...recordBase,
+      kind: 'h5',
       fileName,
-      savedPath: res.filePath,
       bytes,
       chars,
-      chapterTotal: chapters.length,
       chapterExported: exported,
       chapterFailed: failed,
-      note: isElectron ? undefined : '已触发浏览器下载，文件在浏览器默认下载目录',
+      note: '已触发浏览器下载，文件在浏览器默认下载目录',
     })
   }
   catch (e: any) {
@@ -333,6 +378,16 @@ async function exportNovelAs(format: 'txt' | 'txt-gbk' | 'epub' | 'html') {
     exporting.value = false
     if (exportAbort === controller) exportAbort = null
   }
+}
+
+function exportFileName(format: NovelStreamFormat, title: string): string {
+  const base = sanitizeFileName(title)
+  return format === 'epub' ? base + '.epub' : format === 'html' ? base + '.html' : base + '.txt'
+}
+
+/** 导出进行中点击按钮 = 取消导出（半截文件保留） */
+function onExportButtonClick() {
+  if (exporting.value) exportAbort?.abort()
 }
 
 /** 非 Electron 环境降级：Blob + <a download> 浏览器下载 */
@@ -347,8 +402,7 @@ function triggerBrowserDownload(blob: Blob, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 function onExportSelect(key: string | number) {
-  showExportMenu.value = false
-  exportNovelAs(String(key) as 'txt' | 'txt-gbk' | 'epub' | 'html')
+  exportNovelAs(String(key) as NovelStreamFormat)
 }
 
 function goBack() {
@@ -362,6 +416,9 @@ function goToFallbackSearch() {
 
 const showFallback = computed(() => !loading.value && !book.value && !!fallbackTitle.value)
 const lastReadChapter = computed(() => historyStore.getLastChapter(routeSite, routeBookId))
+
+/** 连载状态归类：连载中=强调色徽标，已完结/未知=中性灰 */
+const statusKind = computed(() => normalizeNovelStatus(book.value?.status))
 
 onMounted(async () => {
   await load()
@@ -448,6 +505,12 @@ onUnmounted(() => {
               <div class="hero-author">{{ book.author || routeAuthor || '未知作者' }}</div>
               <div class="hero-meta">
                 <span v-if="book.tags?.length" class="meta-badge">{{ book.tags[0] }}</span>
+                <span
+                  v-if="book.status"
+                  class="meta-badge"
+                  :class="{ 'meta-badge--muted': statusKind !== 'ongoing' }"
+                  :title="book.lastUpdateTime ? `最近更新：${book.lastUpdateTime}` : undefined"
+                >{{ book.status }}</span>
                 <span class="meta-chapter-count">{{ book.totalChapters || book.chapters.length }} 章</span>
               </div>
               <div class="hero-actions">
@@ -470,14 +533,35 @@ onUnmounted(() => {
             <n-icon :component="GridOutline" size="18" />
             <span>目录</span>
           </button>
-          <button class="action-btn" :disabled="downloadingBook !== null" @click="downloadBook">
-            <n-icon :component="SaveOutline" size="18" />
-            <span>{{ downloadingBook ? `缓存中 ${downloadingBook.done}/${downloadingBook.total}` : '缓存全书' }}</span>
+          <button
+            v-if="activeDownload"
+            class="action-btn action-btn--cancel"
+            title="停止缓存，已完成的章节保留"
+            @click="cancelCache"
+          >
+            <n-icon :component="StopOutline" size="18" />
+            <span>取消缓存 {{ activeDownload.done }}/{{ activeDownload.total }}</span>
           </button>
-          <n-dropdown :options="exportFormatOptions" trigger="click" @select="onExportSelect">
-            <button class="action-btn" :disabled="exporting">
-              <n-icon :component="DownloadOutline" size="18" />
-              <span>{{ exporting ? '导出中…' : '导出' }}</span>
+          <button
+            v-else
+            class="action-btn"
+            :disabled="bookBusy || !canCache"
+            :title="canCache ? undefined : '当前源不支持缓存正文'"
+            @click="downloadBook"
+          >
+            <n-icon :component="SaveOutline" size="18" />
+            <span>{{ cacheButtonText }}</span>
+          </button>
+          <n-dropdown :options="exportFormatOptions" trigger="click" :disabled="exporting" @select="onExportSelect">
+            <button
+              class="action-btn"
+              :class="{ 'action-btn--cancel': exporting }"
+              :disabled="!canExport"
+              :title="canExport ? undefined : '当前源不支持导出正文'"
+              @click="onExportButtonClick"
+            >
+              <n-icon :component="exporting ? StopOutline : DownloadOutline" size="18" />
+              <span>{{ exporting ? '取消导出' : '导出' }}</span>
             </button>
           </n-dropdown>
           <n-dropdown :options="sourceOptions" trigger="click" @select="onSwitchSource">
@@ -578,6 +662,11 @@ onUnmounted(() => {
   font-size: 12px; padding: 3px 10px; border-radius: 999px;
   background: var(--accent-bg); color: var(--accent); font-weight: 500;
 }
+/* 已完结/未知状态：中性灰，与连载中的强调色形成视觉区分 */
+.meta-badge--muted {
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--text-secondary);
+}
 .meta-chapter-count { font-size: 13px; color: var(--text-muted); }
 .hero-actions { display: flex; gap: 10px; }
 
@@ -589,6 +678,8 @@ onUnmounted(() => {
   color: var(--text-secondary); font-size: 13px; cursor: pointer; transition: all 0.15s;
 }
 .action-btn:hover { color: var(--text-primary); border-color: var(--border-hover); background: var(--bg-hover); }
+.action-btn--cancel { color: var(--warning, #f5a623); border-color: color-mix(in srgb, var(--warning, #f5a623) 40%, transparent); }
+.action-btn--cancel:hover { color: var(--warning, #f5a623); border-color: var(--warning, #f5a623); background: var(--bg-hover); }
 
 .desc-section { padding: 20px 56px 0; }
 .desc-text { font-size: 14px; line-height: 1.75; color: var(--text-secondary); white-space: pre-line; }

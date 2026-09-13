@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { exportNovelToTxt, sanitizeFileName, utf8ByteLength, encodeNovelText, encodeUtf8 } from './novel-txt-export'
+import { exportNovelToTxt, sanitizeFileName, utf8ByteLength, encodeNovelText, encodeUtf8, fetchNovelChapterTextByAdapter, MAX_CHAPTER_PAGES } from './novel-txt-export'
 import type { INovelAdapter, NovelBook, NovelChapter } from '../adapters/types'
 
 function makeChapter(id: string, title: string, content: string): NovelChapter {
@@ -295,6 +295,146 @@ describe('utf8ByteLength', () => {
     for (const s of samples) {
       expect(utf8ByteLength(s)).toBe(new TextEncoder().encode(s).length)
     }
+  })
+})
+
+// ─── onSlot 有序槽位回调 ────────────────────────────────────
+
+describe('fetchNovelChapters onSlot（有序槽位回调）', () => {
+  it('乱序完成时仍按 index 严格递增触发，失败章也按序到达', async () => {
+    // c2 立即成功、c1 延迟完成、c3 失败 —— 完成序为 2/1/3，onSlot 必须仍按 0,1,2 送达
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(_bookId: string, chapterId: string): Promise<string> {
+        if (chapterId === 'c2') return '第二'
+        if (chapterId === 'c1') {
+          await new Promise(res => setTimeout(res, 30))
+          return '第一'
+        }
+        throw new Error('boom')
+      },
+    }
+    const seen: Array<{ index: number, failed: boolean }> = []
+    await exportNovelToTxt(adapter, book, {
+      onSlot: (slot, index) => seen.push({ index, failed: 'error' in slot }),
+    })
+    expect(seen).toEqual([
+      { index: 0, failed: false },
+      { index: 1, failed: false },
+      { index: 2, failed: true },
+    ])
+  })
+
+  it('失败章不卡洞：首章失败后后续章仍按序送达', async () => {
+    const adapter = makeAdapter({
+      c1: new Error('挂了'),
+      c2: '第二',
+      c3: '第三',
+    })
+    const seen: Array<{ index: number, failed: boolean }> = []
+    const res = await exportNovelToTxt(adapter, book, {
+      onSlot: (slot, index) => seen.push({ index, failed: 'error' in slot }),
+    })
+    expect(seen).toEqual([
+      { index: 0, failed: true },
+      { index: 1, failed: false },
+      { index: 2, failed: false },
+    ])
+    expect(res.failed).toBe(1)
+  })
+})
+
+// ─── fetchNovelChapterTextByAdapter（分页探测统一） ──────────
+
+describe('fetchNovelChapterTextByAdapter', () => {
+  const chapter = makeChapter('c1', '第一章', 'x')
+
+  function makePageAdapter(pages: ((page: number) => string) | null, totalPages?: number) {
+    let calls = 0
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(): Promise<string> {
+        return '整章内容'
+      },
+      async getChapterPage(_url: string, page: number): Promise<{ content: string, totalPages: number }> {
+        calls++
+        if (!pages) throw new Error('page fail')
+        return { content: pages(page), totalPages: totalPages ?? 1 }
+      },
+    }
+    return { adapter, getCalls: () => calls }
+  }
+
+  it('分页源按 totalPages 拼全各页', async () => {
+    const { adapter } = makePageAdapter(page => `第${page}页`, 3)
+    const text = await fetchNovelChapterTextByAdapter(adapter, 'book-1', chapter)
+    expect(text).toBe('第1页\n第2页\n第3页')
+  })
+
+  it('第 1 页探测失败时回退整章接口', async () => {
+    const { adapter } = makePageAdapter(null)
+    const text = await fetchNovelChapterTextByAdapter(adapter, 'book-1', chapter)
+    expect(text).toBe('整章内容')
+  })
+
+  it('章节无 url 时直接走整章接口，不发探测请求', async () => {
+    const { adapter, getCalls } = makePageAdapter(page => `第${page}页`, 2)
+    const text = await fetchNovelChapterTextByAdapter(adapter, 'book-1', { id: 'c1', title: '第一章' })
+    expect(text).toBe('整章内容')
+    expect(getCalls()).toBe(0)
+  })
+
+  it('adapter 无 getChapterPage 能力时行为与旧版一致', async () => {
+    const adapter = makeAdapter({ c1: '整章内容' })
+    const text = await fetchNovelChapterTextByAdapter(adapter, 'book-1', chapter)
+    expect(text).toBe('整章内容')
+  })
+
+  it('totalPages 超过 MAX_CHAPTER_PAGES 时被钳制，不死循环', async () => {
+    const { adapter, getCalls } = makePageAdapter(page => `第${page}页`, 5000)
+    const text = await fetchNovelChapterTextByAdapter(adapter, 'book-1', chapter)
+    expect(getCalls()).toBe(MAX_CHAPTER_PAGES)
+    expect(text).toContain(`第${MAX_CHAPTER_PAGES}页`)
+    expect(text).not.toContain('第501页')
+  })
+
+  it('中途页内容为空时抛「第 N 页获取失败」', async () => {
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(): Promise<string> {
+        return '整章内容'
+      },
+      async getChapterPage(_url: string, page: number): Promise<{ content: string, totalPages: number }> {
+        if (page === 2) return { content: '', totalPages: 3 }
+        return { content: `第${page}页`, totalPages: 3 }
+      },
+    }
+    await expect(fetchNovelChapterTextByAdapter(adapter, 'book-1', chapter)).rejects.toThrow('第 2 页获取失败')
+  })
+
+  it('exportNovelToTxt 经分页探测拿到完整长章（修复 >10 页截断）', async () => {
+    const pages = Array.from({ length: 15 }, (_, i) => `段${i + 1}`)
+    const adapter: INovelAdapter = {
+      key: 'test',
+      name: '测试书源',
+      capabilities: { search: false, detail: false, read: true, rank: false, category: false },
+      async getChapterContent(_bookId: string, chapterId: string): Promise<string> {
+        // 模拟规则源 next-link 递归上限：只有前 10 页
+        return pages.slice(0, 10).join('\n')
+      },
+      async getChapterPage(_url: string, page: number): Promise<{ content: string, totalPages: number }> {
+        return { content: pages[page - 1]!, totalPages: pages.length }
+      },
+    }
+    const single = { ...book, chapters: [makeChapter('c1', '第一章', 'x')] }
+    const res = await exportNovelToTxt(adapter, single)
+    expect(res.text).toContain('段15')
   })
 })
 

@@ -94,10 +94,16 @@ const lastReadInfo = computed(() => {
 })
 
 const continueText = computed(() => {
+  return lastReadInfo.value ? '继续阅读' : '开始阅读'
+})
+
+/** 主 CTA 副标题：读过的显示读到哪章，没读过的显示全书章节数 */
+const continueSub = computed(() => {
   if (lastReadInfo.value) {
-    return `继续阅读 · ${lastReadInfo.value.chapterTitle}`
+    return `第${(lastReadInfo.value.chapterIndex ?? 0) + 1}章 · ${lastReadInfo.value.chapterTitle || ''}`
   }
-  return '开始阅读'
+  const n = book.value?.chapters.length || 0
+  return n ? `共 ${n} 章` : ''
 })
 
 /**
@@ -120,6 +126,8 @@ const displayBook = computed(() => {
     coverUrl: e?.coverUrl || base.coverUrl || '',
     description: e?.description || base.description || '',
     tags: e?.tags?.length ? e.tags : (base.tags || []),
+    // 状态相反：详情实时数据优先（跨源换源后 book 才是当前源的真实状态），榜单快照兜底
+    status: base.status || e?.status || '',
   }
 })
 
@@ -369,21 +377,36 @@ function startReading(chapterIndex?: number, pageIndex?: number) {
 }
 
 async function exportNovel() {
-  if (exporting.value || !book.value) return
+  // 真机诊断：APP 端点击无反应时按此日志定位死在哪个分支
+  console.log('[novel-export] 详情页导出点击', JSON.stringify({ exporting: exporting.value, hasBook: !!book.value, site: site.value }))
+  if (exporting.value || !book.value) {
+    console.warn('[novel-export] 点击被静默拦截', JSON.stringify({ exporting: exporting.value, hasBook: !!book.value }))
+    return
+  }
   if (!getNovelAdapter(site.value)?.getChapterContent) {
     uni.showToast({ title: '当前源不支持导出正文', icon: 'none' })
     return
   }
+  console.log('[novel-export] 打开格式选择 sheet')
   showExportSheet.value = true
 }
 
 function onExportSelect({ index }: { index: number }) {
+  console.log('[novel-export] 选中导出格式', index)
   showExportSheet.value = false
   const act = exportActions[index]
-  if (act) exportNovelAs(act.format, act.encoding)
+  if (act) {
+    // exportNovelAs 是 async：try 之前的同步异常（如运行时缺 API）会变成静默 rejection，
+    // 显式接住让真机上可见
+    exportNovelAs(act.format, act.encoding).catch((e) => {
+      console.error('[novel-export] exportNovelAs 未捕获异常', e)
+      uni.showToast({ title: `导出异常：${e?.message || e}`, icon: 'none' })
+    })
+  }
 }
 
 async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' | 'gbk' = 'utf-8') {
+  console.log('[novel-export] exportNovelAs 开始', format, encoding)
   if (exporting.value || !book.value) return
   const adapter = getNovelAdapter(site.value)
   if (!adapter?.getChapterContent) {
@@ -397,12 +420,15 @@ async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' 
   // 分页源（sourceB/sourceC 等）详情页只给首页 ~100 章，先补齐完整目录再导出
   let chapters = b.chapters
   let lastProgressAt = 0
+  console.log('[novel-export] 目录状态', JSON.stringify({ totalPages: b.totalPages || 1, firstPageChapters: b.chapters.length, hasPageApi: typeof adapter.getChapterPage === 'function' }))
   try {
     if ((b.totalPages || 1) > 1) {
+      console.log('[novel-export] 开始目录预加载')
       uni.showLoading({ title: '正在准备目录…', mask: true })
       try {
         const all = await preloadNovelAllChapters(site.value, bookId.value)
         if (all.length > chapters.length) chapters = all
+        console.log('[novel-export] 目录预加载完成', chapters.length)
       }
       catch { /* 预加载失败时用现有目录导出 */ }
       finally {
@@ -426,6 +452,7 @@ async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' 
       },
     }
     uni.showLoading({ title: `正在导出 0/${  chapters.length}`, mask: true })
+    console.log('[novel-export] 开始抓取正文', chapters.length, '章')
     const title = displayBook.value?.title || b.title || '未知书名'
     const recordBase = {
       site: site.value,
@@ -499,6 +526,7 @@ async function exportNovelAs(format: 'txt' | 'epub' | 'html', encoding: 'utf-8' 
     }
   }
   catch (e: any) {
+    console.error('[novel-export] 导出失败', e)
     if (controller.signal.aborted) return
     uni.hideLoading()
     uni.showToast({ title: e?.message || '导出失败', icon: 'none' })
@@ -629,7 +657,7 @@ onUnload(() => {
       <scroll-view
         scroll-y
         class="content-scroll"
-        :style="{ height: `calc(100vh - ${statusBarHeight}px - 120rpx)` }"
+        :style="{ height: `calc(100vh - ${statusBarHeight}px - 140rpx)` }"
       >
         <!-- Hero：扉页构图——淡墨《水印 + 书影落定 + 宋体书名 + 数据条 -->
         <view class="hero">
@@ -664,9 +692,9 @@ onUnload(() => {
                     章节
                   </text>
                 </view>
-                <view v-if="rankEntry?.status" class="stat">
+                <view v-if="displayBook.status" class="stat">
                   <text class="stat-value stat-value-word">
-                    {{ rankEntry.status }}
+                    {{ displayBook.status }}
                   </text>
                   <text class="stat-label">
                     状态
@@ -757,23 +785,31 @@ onUnload(() => {
         </view>
       </scroll-view>
 
-      <!-- Bottom action bar -->
+      <!-- Bottom action bar：左侧图标功能位 + 右侧主 CTA -->
       <view class="action-bar">
-        <view class="action-btn action-secondary" @tap="toggleBookmark">
-          <text :class="isBookmarked ? 'action-fav-active' : ''">
-            {{ isBookmarked ? '已收藏' : '加入书架' }}
+        <view class="action-cell" @tap="toggleBookmark">
+          <wd-icon
+            :name="isBookmarked ? 'star-filled' : 'star'"
+            size="20px"
+            :color="isBookmarked ? 'var(--zy-accent)' : 'var(--zy-text-dim)'"
+          />
+          <text class="action-cell-label" :class="{ 'action-fav-active': isBookmarked }">
+            {{ isBookmarked ? '已收藏' : '收藏' }}
           </text>
         </view>
         <!-- #ifdef APP-PLUS -->
-        <view class="action-btn action-secondary" @tap="onDownloadBook">
-          <text>{{ downloadButtonText }}</text>
+        <view class="action-cell" @tap="onDownloadBook">
+          <wd-icon name="download" size="20px" color="var(--zy-text-dim)" />
+          <text class="action-cell-label">{{ downloadButtonText }}</text>
         </view>
         <!-- #endif -->
-        <view class="action-btn action-secondary" @tap="exportNovel">
-          <text>{{ exporting ? '导出中…' : '导出' }}</text>
+        <view class="action-cell" @tap="exportNovel">
+          <wd-icon name="share" size="20px" color="var(--zy-text-dim)" />
+          <text class="action-cell-label">{{ exporting ? '导出中…' : '导出' }}</text>
         </view>
-        <view class="action-btn action-primary" @tap="startReading()">
-          <text>{{ continueText }}</text>
+        <view class="action-cta" @tap="startReading()">
+          <text class="action-cta-main">{{ continueText }}</text>
+          <text v-if="continueSub" class="action-cta-sub">{{ continueSub }}</text>
         </view>
       </view>
 
@@ -1145,52 +1181,88 @@ onUnload(() => {
   color: var(--zy-accent);
 }
 
-/* Bottom action bar */
+/* Bottom action bar：左侧图标功能位 + 右侧主 CTA */
 .action-bar {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
   display: flex;
-  gap: 20rpx;
-  padding: 20rpx 32rpx;
-  padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 24rpx;
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
   background: var(--zy-bg);
   border-top: 1rpx solid var(--zy-border);
 }
 
-.action-btn {
-  flex: 1;
-  min-width: 0;
-  height: 88rpx;
+/* 功能位：图标在上 + 小字在下，无框轻量可点区 */
+.action-cell {
+  flex: 0 0 auto;
+  width: 128rpx;
+  height: 104rpx;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  border-radius: 44rpx;
-  font-size: 28rpx;
-  font-weight: 500;
-
-  text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  gap: 4rpx;
+  border-radius: 16rpx;
+  transition: background 0.15s;
 }
 
-.action-secondary {
+.action-cell:active {
   background: var(--zy-bg-card);
-  color: var(--zy-text);
-  border: 1rpx solid var(--zy-border);
 }
 
-.action-primary {
-  flex: 1.5;
-  background: var(--zy-accent);
-  color: #fff;
+.action-cell-label {
+  max-width: 120rpx;
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .action-fav-active {
   color: var(--zy-accent);
+}
+
+/* 主 CTA：两行（主标题 + 章节副标题），渐变强调 */
+.action-cta {
+  flex: 1;
+  min-width: 0;
+  height: 104rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2rpx;
+  border-radius: 52rpx;
+  background: var(--zy-accent);
+  box-shadow: 0 6rpx 20rpx rgba(0, 0, 0, 0.18);
+}
+
+.action-cta:active {
+  opacity: 0.88;
+}
+
+.action-cta-main {
+  max-width: 92%;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-cta-sub {
+  max-width: 92%;
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.78);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Skeleton */

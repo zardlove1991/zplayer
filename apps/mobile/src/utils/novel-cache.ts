@@ -23,7 +23,7 @@
 
 import type { NovelBook, NovelChapter } from '@zplayer/shared/novel'
 import type { NovelCacheMeta } from './cache/types'
-import { getNovelChapterContent, getNovelChapterPage, utf8ByteLength } from '@zplayer/shared/novel'
+import { getNovelAdapter, fetchNovelChapterTextByAdapter, utf8ByteLength } from '@zplayer/shared/novel'
 import { useNovelCacheStore } from '@/stores/novel-cache'
 import {
   ensureDir,
@@ -40,8 +40,7 @@ import {
 } from './cache/paths'
 import { CACHE_META_SCHEMA_VERSION } from './cache/types'
 
-/** 章内分页源单章最大页数保护（防止上游异常 totalPages 导致死循环）。 */
-const MAX_CHAPTER_PAGES = 500
+/** 章内分页源单章最大页数保护由 shared 的 fetchNovelChapterTextByAdapter 负责（MAX 500）。 */
 /** 整本下载并发数（mobile 资源受限：2 跟视频缓存 queue 一致）。 */
 const DOWNLOAD_CONCURRENCY = 2
 
@@ -49,27 +48,16 @@ const DOWNLOAD_CONCURRENCY = 2
 
 /**
  * 拉取完整章正文。
- * 优先走章内分页接口（拼接全部页），不支持分页的源走整章接口。
+ * 薄壳委托 shared 的「分页探测 → 顺序拼页 → 回退整章」实现，与 desktop 缓存 / 导出流水线同源。
  */
 export async function fetchNovelChapterText(
   site: string,
   bookId: string,
   chapter: NovelChapter,
 ): Promise<string> {
-  if (chapter.url) {
-    const first = await getNovelChapterPage(site, chapter.url, 1).catch(() => null)
-    if (first) {
-      const parts = [first.content || '']
-      const total = Math.min(Math.max(1, first.totalPages || 1), MAX_CHAPTER_PAGES)
-      for (let i = 2; i <= total; i++) {
-        const page = await getNovelChapterPage(site, chapter.url, i)
-        if (page?.content) parts.push(page.content)
-        else throw new Error(`第 ${i} 页获取失败`)
-      }
-      return parts.join('\n')
-    }
-  }
-  return getNovelChapterContent(site, bookId, chapter.id, chapter.url)
+  const adapter = getNovelAdapter(site)
+  if (!adapter) throw new Error(`书源 ${site} 不存在`)
+  return fetchNovelChapterTextByAdapter(adapter, bookId, chapter)
 }
 
 // ─── 写盘 / 读盘 ──────────────────────────────────────────

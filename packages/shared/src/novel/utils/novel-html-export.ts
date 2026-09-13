@@ -11,7 +11,7 @@
  *   - 失败章节保留标题 + 「【本章抓取失败】」占位，不中断整本
  */
 import type { INovelAdapter, NovelBook } from '../adapters/types'
-import { fetchNovelChapters, sanitizeFileName, encodeUtf8, type NovelChapterFetchOptions } from './novel-txt-export'
+import { fetchNovelChapters, sanitizeFileName, encodeUtf8, FAILED_CHAPTER_NOTE, type NovelChapterFetchOptions } from './novel-txt-export'
 
 export interface NovelHtmlExportResult {
   /** 完整 HTML 文本 */
@@ -30,7 +30,8 @@ export interface NovelHtmlExportResult {
   chars: number
 }
 
-function escapeHtml(s: string): string {
+/** HTML 转义（legacy 与流式 writer 共用） */
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -39,7 +40,7 @@ function escapeHtml(s: string): string {
 }
 
 /** 正文 → <p> 段落（空行分段，段内换行折叠为空格，与 EPUB 渲染一致） */
-function paragraphsToHtml(content: string): string {
+export function paragraphsToHtml(content: string): string {
   if (!content.trim()) return '<p>【本章内容为空】</p>'
   return content
     .split(/\n{2,}/)
@@ -49,7 +50,7 @@ function paragraphsToHtml(content: string): string {
     .join('\n')
 }
 
-const HTML_CSS = `body { max-width: 46em; margin: 0 auto; padding: 1.5em; line-height: 1.8; color: #222; }
+export const HTML_CSS = `body { max-width: 46em; margin: 0 auto; padding: 1.5em; line-height: 1.8; color: #222; }
 h1 { text-align: center; font-size: 1.6em; }
 .meta { text-align: center; color: #666; margin-bottom: 1.5em; }
 nav.toc { border: 1px solid #ddd; border-radius: 6px; padding: 0.8em 1.2em; margin-bottom: 2em; }
@@ -87,7 +88,7 @@ export async function exportNovelToHtml(
     .map((slot, i) => {
       const chapterTitle = slot.chapter.title || `第 ${i + 1} 章`
       const contentHtml = 'error' in slot
-        ? '<p class="error">【本章抓取失败】</p>'
+        ? `<p class="error">${FAILED_CHAPTER_NOTE}</p>`
         : (chars += slot.content.length, paragraphsToHtml(slot.content))
       return `  <h2 id="chapter-${i + 1}">${escapeHtml(chapterTitle)}</h2>\n${contentHtml}`
     })

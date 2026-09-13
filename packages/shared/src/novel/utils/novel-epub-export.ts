@@ -14,7 +14,7 @@
  * 只要「mimetype」 是第一个条目，主流阅读器（Apple Books / 微信读书 / Calibre）均兼容。
  */
 import type { INovelAdapter, NovelBook } from '../adapters/types'
-import { fetchNovelChapters, sanitizeFileName, encodeUtf8, type NovelChapterFetchOptions } from './novel-txt-export'
+import { fetchNovelChapters, sanitizeFileName, encodeUtf8, concatBytes, FAILED_CHAPTER_NOTE, EMPTY_CHAPTER_NOTE, type NovelChapterFetchOptions } from './novel-txt-export'
 
 export interface NovelEpubExportResult {
   /** EPUB 文件字节 */
@@ -78,17 +78,6 @@ function uint32(v: number): Uint8Array {
   return Uint8Array.from([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff])
 }
 
-function concatBytes(parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((n, p) => n + p.length, 0)
-  const out = new Uint8Array(total)
-  let off = 0
-  for (const p of parts) {
-    out.set(p, off)
-    off += p.length
-  }
-  return out
-}
-
 /** DOS 日期时间（zip 本地头 / 中央目录用） */
 function dosDateTime(date: Date): { time: number; date: number } {
   const year = Math.max(1980, date.getFullYear())
@@ -96,6 +85,75 @@ function dosDateTime(date: Date): { time: number; date: number } {
     date: ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
     time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
   }
+}
+
+/**
+ * 生成单个 entry 的本地文件头 + 文件名 + 数据，以及对应的中央目录记录。
+ * 流式导出（novel-stream-export）逐个 append local、暂存 central，收尾时拼 EOCD。
+ * createZipStored 内部也走本函数，保证两条路径字节级同构。
+ */
+export function zipLocalEntry(entry: ZipEntry, offset: number): { local: Uint8Array; central: Uint8Array } {
+  const nameBytes = encodeUtf8(entry.name)
+  const crc = crc32(entry.data)
+  const { time, date } = dosDateTime(new Date())
+  const dataLen = entry.data.length
+
+  // Local file header
+  const local = concatBytes([
+    uint32(0x04034b50),
+    uint16(20),      // version needed
+    uint16(0),       // flags
+    uint16(0),       // method: stored
+    uint16(time),
+    uint16(date),
+    uint32(crc),
+    uint32(dataLen),
+    uint32(dataLen),
+    uint16(nameBytes.length),
+    uint16(0),       // extra length
+    nameBytes,
+    entry.data,
+  ])
+
+  // Central directory header
+  const central = concatBytes([
+    uint32(0x02014b50),
+    uint16(20),      // version made by
+    uint16(20),      // version needed
+    uint16(0),       // flags
+    uint16(0),       // method: stored
+    uint16(time),
+    uint16(date),
+    uint32(crc),
+    uint32(dataLen),
+    uint32(dataLen),
+    uint16(nameBytes.length),
+    uint16(0),       // extra length
+    uint16(0),       // comment length
+    uint16(0),       // disk number
+    uint16(0),       // internal attrs
+    uint32(0),       // external attrs
+    uint32(offset),
+    nameBytes,
+  ])
+
+  return { local, central }
+}
+
+/** 中央目录 + EOCD 收尾段。totalBytes = 全部 local 段的字节数（即中央目录的起始 offset）。 */
+export function zipCentralEnd(centralParts: Uint8Array[], totalBytes: number, entryCount: number): Uint8Array {
+  const centralDir = concatBytes(centralParts)
+  // End of central directory
+  return concatBytes([
+    uint32(0x06054b50),
+    uint16(0),                       // disk number
+    uint16(0),                       // cd start disk
+    uint16(entryCount),              // entries on this disk
+    uint16(entryCount),              // total entries
+    uint32(centralDir.length),
+    uint32(totalBytes),
+    uint16(0),                       // comment length
+  ])
 }
 
 /**
@@ -108,68 +166,13 @@ export function createZipStored(entries: ZipEntry[]): Uint8Array {
   let offset = 0
 
   for (const entry of entries) {
-    const nameBytes = encodeUtf8(entry.name)
-    const crc = crc32(entry.data)
-    const { time, date } = dosDateTime(new Date())
-    const dataLen = entry.data.length
-
-    // Local file header
-    const local = concatBytes([
-      uint32(0x04034b50),
-      uint16(20),      // version needed
-      uint16(0),       // flags
-      uint16(0),       // method: stored
-      uint16(time),
-      uint16(date),
-      uint32(crc),
-      uint32(dataLen),
-      uint32(dataLen),
-      uint16(nameBytes.length),
-      uint16(0),       // extra length
-      nameBytes,
-      entry.data,
-    ])
+    const { local, central } = zipLocalEntry(entry, offset)
     chunks.push(local)
-
-    // Central directory header
-    centralParts.push(concatBytes([
-      uint32(0x02014b50),
-      uint16(20),      // version made by
-      uint16(20),      // version needed
-      uint16(0),       // flags
-      uint16(0),       // method: stored
-      uint16(time),
-      uint16(date),
-      uint32(crc),
-      uint32(dataLen),
-      uint32(dataLen),
-      uint16(nameBytes.length),
-      uint16(0),       // extra length
-      uint16(0),       // comment length
-      uint16(0),       // disk number
-      uint16(0),       // internal attrs
-      uint32(0),       // external attrs
-      uint32(offset),
-      nameBytes,
-    ]))
-
+    centralParts.push(central)
     offset += local.length
   }
 
-  const centralDir = concatBytes(centralParts)
-  // End of central directory
-  const eocd = concatBytes([
-    uint32(0x06054b50),
-    uint16(0),                       // disk number
-    uint16(0),                       // cd start disk
-    uint16(entries.length),          // entries on this disk
-    uint16(entries.length),          // total entries
-    uint32(centralDir.length),
-    uint32(offset),
-    uint16(0),                       // comment length
-  ])
-
-  return concatBytes([...chunks, centralDir, eocd])
+  return concatBytes([...chunks, zipCentralEnd(centralParts, offset, entries.length)])
 }
 
 // ─── XML 组装 ───────────────────────────────────────────────
@@ -197,8 +200,8 @@ function randomUuid(): string {
 }
 
 /** 章节正文（纯文本）→ 段落 HTML；空正文给占位*/
-function paragraphsToHtml(content: string): string {
-  if (!content) return '<p>【本章内容为空】</p>'
+export function paragraphsToEpubHtml(content: string): string {
+  if (!content) return `<p>${EMPTY_CHAPTER_NOTE}</p>`
   return content
     .split(/\n{2,}/)
     .map(part => part.replace(/\n+/g, ' ').trim())
@@ -207,7 +210,7 @@ function paragraphsToHtml(content: string): string {
     .join('\n')
 }
 
-function chapterXhtml(title: string, bodyHtml: string): string {
+export function chapterXhtml(title: string, bodyHtml: string): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN" lang="zh-CN">
@@ -223,8 +226,75 @@ ${bodyHtml}
 </html>`
 }
 
-const EPUB_CSS = `h1 { text-align: center; font-size: 1.4em; margin: 1em 0; }
+export const EPUB_CSS = `h1 { text-align: center; font-size: 1.4em; margin: 1em 0; }
 p { text-indent: 2em; line-height: 1.7; margin: 0.5em 0; text-align: justify; }`
+
+/** 章节条目 id/文件名规则：chapter-0001.xhtml（legacy 与流式共用，保证 spine/nav 一致） */
+export function epubChapterId(index: number): string {
+  return `chapter-${String(index + 1).padStart(4, '0')}`
+}
+
+export function buildEpubContainerXml(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`
+}
+
+/** content.opf：manifest/spine 只依赖章节数与固定 id 规则，抓取前即可生成（流式 open 段用） */
+export function buildEpubOpf(opts: { title: string; author: string; chapterCount: number }): string {
+  const manifestItems: string[] = [
+    '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+    '    <item id="css" href="style.css" media-type="text/css"/>',
+  ]
+  const spineRefs: string[] = []
+  for (let i = 0; i < opts.chapterCount; i++) {
+    const id = epubChapterId(i)
+    manifestItems.push(`    <item id="${id}" href="${id}.xhtml" media-type="application/xhtml+xml"/>`)
+    spineRefs.push(`    <itemref idref="${id}"/>`)
+  }
+  const modified = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="zh-CN">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:${randomUuid()}</dc:identifier>
+    <dc:title>${escapeXml(opts.title)}</dc:title>
+    ${opts.author ? `<dc:creator>${escapeXml(opts.author)}</dc:creator>` : ''}
+    <dc:language>zh-CN</dc:language>
+    <meta property="dcterms:modified">${escapeXml(modified)}</meta>
+  </metadata>
+  <manifest>
+${manifestItems.join('\n')}
+  </manifest>
+  <spine>
+${spineRefs.join('\n')}
+  </spine>
+</package>`
+}
+
+/** nav.xhtml：只依赖书名与章节标题列表（抓取前已知），流式 open 段用 */
+export function buildEpubNav(opts: { title: string; chapterTitles: string[] }): string {
+  const items = opts.chapterTitles
+    .map((t, i) => `      <li><a href="${epubChapterId(i)}.xhtml">${escapeXml(t)}</a></li>`)
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>${escapeXml(opts.title)}</title>
+</head>
+<body>
+<nav epub:type="toc" id="toc">
+<h1>${escapeXml(opts.title)}</h1>
+<ol>
+${items.join('\n')}
+</ol>
+</nav>
+</body>
+</html>`
+}
 
 /**
  * 导出整本小说为 EPUB 文件字节。
@@ -248,75 +318,27 @@ export async function exportNovelToEpub(
 
   const title = book.title || '未知书名'
   const author = book.author || ''
-  const modified = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
 
-  const manifestItems: string[] = [
-    '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
-    '    <item id="css" href="style.css" media-type="text/css"/>',
-  ]
-  const spineRefs: string[] = []
-  const navItems: string[] = []
   const chapterEntries: ZipEntry[] = []
 
   slots.forEach((slot, i) => {
-    const id = `chapter-${String(i + 1).padStart(4, '0')}`
+    const id = epubChapterId(i)
     const file = `${id}.xhtml`
     const chapterTitle = slot.chapter.title || `第${i + 1} 章`
     const bodyHtml = 'error' in slot
-      ? '<p>【本章抓取失败】</p>'
-      : (chars += slot.content.length, paragraphsToHtml(slot.content))
+      ? `<p>${FAILED_CHAPTER_NOTE}</p>`
+      : (chars += slot.content.length, paragraphsToEpubHtml(slot.content))
     chapterEntries.push({ name: `OEBPS/${file}`, data: encodeUtf8(chapterXhtml(chapterTitle, bodyHtml)) })
-    manifestItems.push(`    <item id="${id}" href="${file}" media-type="application/xhtml+xml"/>`)
-    spineRefs.push(`    <itemref idref="${id}"/>`)
-    navItems.push(`      <li><a href="${file}">${escapeXml(chapterTitle)}</a></li>`)
   })
-
-  const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-  </rootfiles>
-</container>`
-
-  const opfXml = `<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="zh-CN">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="book-id">urn:uuid:${randomUuid()}</dc:identifier>
-    <dc:title>${escapeXml(title)}</dc:title>
-    ${author ? `<dc:creator>${escapeXml(author)}</dc:creator>` : ''}
-    <dc:language>zh-CN</dc:language>
-    <meta property="dcterms:modified">${escapeXml(modified)}</meta>
-  </metadata>
-  <manifest>
-${manifestItems.join('\n')}
-  </manifest>
-  <spine>
-${spineRefs.join('\n')}
-  </spine>
-</package>`
-
-  const navXml = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN" lang="zh-CN">
-<head>
-<meta charset="utf-8"/>
-<title>${escapeXml(title)}</title>
-</head>
-<body>
-<nav epub:type="toc" id="toc">
-<h1>${escapeXml(title)}</h1>
-<ol>
-${navItems.join('\n')}
-</ol>
-</nav>
-</body>
-</html>`
 
   const entries: ZipEntry[] = [
     { name: 'mimetype', data: encodeUtf8('application/epub+zip') },
-    { name: 'META-INF/container.xml', data: encodeUtf8(containerXml) },
-    { name: 'OEBPS/content.opf', data: encodeUtf8(opfXml) },
-    { name: 'OEBPS/nav.xhtml', data: encodeUtf8(navXml) },
+    { name: 'META-INF/container.xml', data: encodeUtf8(buildEpubContainerXml()) },
+    { name: 'OEBPS/content.opf', data: encodeUtf8(buildEpubOpf({ title, author, chapterCount: book.chapters.length })) },
+    {
+      name: 'OEBPS/nav.xhtml',
+      data: encodeUtf8(buildEpubNav({ title, chapterTitles: book.chapters.map((c, i) => c.title || `第${i + 1} 章`) })),
+    },
     { name: 'OEBPS/style.css', data: encodeUtf8(EPUB_CSS) },
     ...chapterEntries,
   ]

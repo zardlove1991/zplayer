@@ -28,6 +28,7 @@ import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } fro
 import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts } from './tvbox-server.js'
 import { getTvPairingServerInfo, startTvPairingServer, stopTvPairingServer } from './tv-pairing-server.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
+import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
 import { synthesizeEdgeTts } from './tts-service.js'
 import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
 
@@ -1412,73 +1413,13 @@ ipcMain.handle('wallpaper-download', async (event, opts) => {
   })
 })
 
-// ========== IPC：小说导出 TXT ==========
-// 渲染层抓完全本后经此保存：主进程弹「另存为」对话框并写 UTF-8（带 BOM，Windows 记事本不乱码）。
-ipcMain.handle('zplayer-novel:save-txt', async (_event, opts) => {
-  const { defaultName = 'novel.txt', text, encoding = 'utf-8', base64 } = opts || {}
-  if (encoding === 'gbk') {
-    // GBK 由渲染层 encodeNovelText 生成字节（Base64），主进程直接写二进制，不能带 UTF-8 BOM
-    if (typeof base64 !== 'string' || !base64) throw new Error('缺少导出数据')
-    const buf = Buffer.from(base64, 'base64')
-    if (!buf.length) throw new Error('导出数据为空')
-    const { canceled, filePath } = await showSaveDialogSafe({
-      title: '导出小说为 TXT(GBK)',
-      defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.txt$/i, '')) + '.txt'),
-      filters: [{ name: 'TXT 文本', extensions: ['txt'] }],
-    })
-    if (canceled || !filePath) return { canceled: true }
-    await fsp.writeFile(filePath, buf)
-    return { canceled: false, filePath }
-  }
-  if (typeof text !== 'string' || !text) throw new Error('缺少导出文本')
-
-  const { canceled, filePath } = await showSaveDialogSafe({
-    title: '导出小说为 TXT',
-    defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.txt$/i, '')) + '.txt'),
-    filters: [{ name: 'TXT 文本', extensions: ['txt'] }],
-  })
-  if (canceled || !filePath) return { canceled: true }
-
-  await fsp.writeFile(filePath, '\ufeff' + text, 'utf8')
-  return { canceled: false, filePath }
-})
-// ========== IPC：小说导出 EPUB ==========
-// 渲染层抓完正文生成 EPUB（stored zip）后以 Base64 传主进程，另存为对话框 + 写二进制。
-ipcMain.handle('zplayer-novel:save-epub', async (_event, opts) => {
-  const { defaultName = 'novel.epub', base64 } = opts || {}
-  if (typeof base64 !== 'string' || !base64) throw new Error('缺少导出数据')
-  const buf = Buffer.from(base64, 'base64')
-  if (!buf.length) throw new Error('导出数据为空')
-
-  const { canceled, filePath } = await showSaveDialogSafe({
-    title: '导出小说为 EPUB',
-    defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.epub$/i, '')) + '.epub'),
-    filters: [{ name: 'EPUB 电子书', extensions: ['epub'] }],
-  })
-  if (canceled || !filePath) return { canceled: true }
-
-  await fsp.writeFile(filePath, buf)
-  return { canceled: false, filePath }
-})
-
-
-// ========== IPC：小说导出 HTML ==========
-// so-novel 三格式之一：单文件网页，走 EPUB 同款二进制通道（Base64 传主进程写盘）。
-ipcMain.handle('zplayer-novel:save-html', async (_event, opts) => {
-  const { defaultName = 'novel.html', base64 } = opts || {}
-  if (typeof base64 !== 'string' || !base64) throw new Error('缺少导出数据')
-  const buf = Buffer.from(base64, 'base64')
-  if (!buf.length) throw new Error('导出数据为空')
-
-  const { canceled, filePath } = await showSaveDialogSafe({
-    title: '导出小说为 HTML',
-    defaultPath: path.join(app.getPath('documents'), safeFileName(defaultName.replace(/\.html$/i, '')) + '.html'),
-    filters: [{ name: 'HTML 网页', extensions: ['html'] }],
-  })
-  if (canceled || !filePath) return { canceled: true }
-
-  await fsp.writeFile(filePath, buf)
-  return { canceled: false, filePath }
+// ========== IPC：小说流式导出 ==========
+// 渲染层先另存为拿到目标路径，边抓章节边推字节（zplayer-novel:export-begin/write/patch/close）。
+// 旧「整本抓完 → base64 一次性写」的 save-txt/epub/html 通道已下线（渲染层是唯一调用方，同步移除）。
+// 句柄注册表/泄漏防护/取消语义见 novel-export-stream.js。
+registerNovelExportStreamHandlers(ipcMain, {
+  showSaveDialog: options => showSaveDialogSafe(options),
+  defaultDir: () => app.getPath('documents'),
 })
 
 ipcMain.on('window-minimize', () => {
@@ -2291,6 +2232,7 @@ app.on('before-quit', () => {
   stopTvboxServer()
   stopTvPairingServer()
   stopTorrentService()
+  void closeAllNovelExportHandles()
 })
 
 app.on('activate', () => {
