@@ -15,23 +15,50 @@ import {
   type ScheduleItem,
   type WeeklyIndex,
 } from '@zplayer/shared/video'
+import {
+  refreshNovelUpdates,
+  useNovelBookshelfStore,
+  useNovelUpdatesStore,
+  getNovelAdapter,
+  type NovelUpdateEvent,
+  type TrackedNovel,
+} from '@zplayer/shared/novel'
+import {
+  refreshComicUpdates,
+  useComicBookshelfStore,
+  useComicUpdatesStore,
+  getComicAdapter,
+  type ComicUpdateEvent,
+  type TrackedComic,
+} from '@zplayer/shared/comic'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 
-// 顶栏追剧日历，两个视图：
+// 顶栏追剧日历，四个视图：
 // 1. 更新动态 = 最近 14 天收藏/看过的剧集更新时间线（updates store，CMS 事后检测）。
 //    CMS 没有未来排片表（store 注释明确「不做、不暗示未来播出表」）。
 // 2. 每周放送 = 收藏剧集匹配 bangumi-data 放送表后的未来周更排期（事前，anical.cn 同类）。
 //    两个象限互补，排期数据集懒加载 + 24h 内存缓存，失败不影响更新动态。
+// 3. 小说速递 = 书架连载小说的章节更新时间线（novel-updates store，与视频更新动态同构）。
+// 4. 漫画速递 = 书架连载漫画的章节更新时间线（comic-updates store，与小说速递同构；
+//    章数 = groups[].chapterCount 加和，规则源 -1 哨兵靠 lastChapter 变化兜底）。
 const router = useRouter()
 const updatesStore = useUpdatesStore()
 const siteStore = useSiteStore()
 const historyStore = useHistoryStore()
+const novelStore = useNovelUpdatesStore()
+const novelShelfStore = useNovelBookshelfStore()
+const comicStore = useComicUpdatesStore()
+const comicShelfStore = useComicBookshelfStore()
 
 const show = ref(false)
-const calTab = ref<'updates' | 'weekly'>('updates')
+const calTab = ref<'updates' | 'weekly' | 'novel' | 'comic'>('updates')
 
-// 角标：有新更新的跟踪项数量（不是事件数，避免一剧多集爆数字）
-const totalNew = computed(() => updatesStore.tracked.filter(t => t.newCount > 0).length)
+// 角标：有新更新的跟踪项数量（视频 + 小说 + 漫画相加；不是事件数，避免一剧多章爆数字）。
+// 小说/漫画排除 finished：完结书不再渲染进速递列表，带着 newCount 只会变成「看不见来源的角标」
+const videoNew = computed(() => updatesStore.tracked.filter(t => t.newCount > 0).length)
+const novelNew = computed(() => novelStore.tracked.filter(t => t.newCount > 0 && t.status !== 'finished').length)
+const comicNew = computed(() => comicStore.tracked.filter(t => t.newCount > 0 && t.status !== 'finished').length)
+const totalNew = computed(() => videoNew.value + novelNew.value + comicNew.value)
 
 interface CalEntry {
   key: string
@@ -109,9 +136,13 @@ function posterStyle(pic?: string) {
 function onShowChange(val: boolean) {
   if (!val) return
   updatesStore.ensureSchema()
+  novelStore.ensureSchema()
+  comicStore.ensureSchema()
   // 打开时静默刷一轮（30 分钟节流内建，收藏页同款调度）
   void refreshUpdates()
   if (calTab.value === 'weekly') void ensureWeekly()
+  if (calTab.value === 'novel') void refreshNovelUpdates()
+  if (calTab.value === 'comic') void refreshComicUpdates()
 }
 
 // ---- 每周放送（bangumi-data 排期匹配）----
@@ -137,6 +168,8 @@ async function ensureWeekly() {
 
 watch(calTab, (tab) => {
   if (tab === 'weekly') void ensureWeekly()
+  if (tab === 'novel') void refreshNovelUpdates()
+  if (tab === 'comic') void refreshComicUpdates()
 })
 
 interface WeeklyRow {
@@ -208,6 +241,185 @@ function retryWeekly() {
   void ensureWeekly()
 }
 
+// ---- 小说速递（书架连载书的章节更新时间线）----
+
+interface NovelEntry {
+  key: string
+  tracked: TrackedNovel
+  event: NovelUpdateEvent
+  /** 上一条（更早的）事件的章数 → 「100 → 102 章」；没有更早事件只报章节名 */
+  prevCount?: number
+  isNew: boolean
+  /** 书源已删/无详情能力：置灰不可点 */
+  alive: boolean
+}
+
+interface NovelDay {
+  date: string
+  label: string
+  entries: NovelEntry[]
+}
+
+function novelText(entry: NovelEntry): string {
+  const e = entry.event
+  if (e.remark) return e.remark
+  if (entry.prevCount && entry.prevCount < e.chapterCount) return `${entry.prevCount} → ${e.chapterCount} 章`
+  return e.chapterCount > 0 ? `共 ${e.chapterCount} 章` : '有章节更新'
+}
+
+const novelDays = computed<NovelDay[]>(() => {
+  const map = new Map<string, NovelEntry[]>()
+  for (const t of novelStore.tracked) {
+    if (t.status === 'finished') continue // 完结书不再进速递
+    const adapter = getNovelAdapter(t.site)
+    const alive = !!adapter?.capabilities.detail
+    t.events.forEach((e: NovelUpdateEvent, idx) => {
+      const prevCount = idx + 1 < t.events.length ? t.events[idx + 1].chapterCount : undefined
+      const list = map.get(e.date) ?? []
+      list.push({
+        key: `${t.id}::${e.date}::${idx}`,
+        tracked: t,
+        event: e,
+        prevCount: prevCount && prevCount > 0 ? prevCount : undefined,
+        isNew: t.newCount > 0,
+        alive,
+      })
+      map.set(e.date, list)
+    })
+  }
+  const todayStr = fmtDate(new Date())
+  const yesterdayStr = fmtDate(new Date(Date.now() - 86400_000))
+  return [...map.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([date, entries]) => {
+      const d = new Date(`${date}T00:00:00`)
+      const label = date === todayStr
+        ? '今天'
+        : date === yesterdayStr
+          ? '昨天'
+          : `${d.getMonth() + 1}月${d.getDate()}日 ${WEEKDAYS[d.getDay()]}`
+      return { date, label, entries }
+    })
+})
+
+// 空态四态，与更新动态同哲学：不做超出数据能力的断言
+type NovelEmptyState = 'none' | 'checking' | 'pending' | 'quiet'
+const novelEmptyState = computed<NovelEmptyState>(() => {
+  if (novelShelfStore.books.length === 0) return 'none'
+  if (novelStore.refreshing) return 'checking'
+  if (novelStore.tracked.some(t => t.lastCheckedAt === 0 && t.status !== 'finished')) return 'pending'
+  return 'quiet'
+})
+
+const NOVEL_EMPTY_TEXT: Record<NovelEmptyState, string> = {
+  none: '加入书架的连载小说会自动出现在这里',
+  checking: '正在检查书架更新…',
+  pending: '还有刚加书架的小说待检查，稍后自动检测',
+  quiet: '暂未检测到章节更新',
+}
+
+function openNovel(entry: NovelEntry) {
+  if (!entry.alive) return
+  show.value = false
+  const t = entry.tracked
+  novelStore.markRead(t.id)
+  // 与书架 goBookDetail 同契约：site/bookId/title/author
+  router.push({ path: '/novel/detail', query: { site: t.site, bookId: t.bookId, title: t.title || '', author: t.author || '' } })
+}
+
+function markAllNovelRead() {
+  novelStore.markAllRead()
+}
+
+// ---- 漫画速递（书架连载漫画的章节更新时间线，与小说速递同构）----
+
+interface ComicEntry {
+  key: string
+  tracked: TrackedComic
+  event: ComicUpdateEvent
+  /** 上一条（更早的）事件的章数 → 「150 → 152 话」；没有更早事件只报章节名 */
+  prevCount?: number
+  isNew: boolean
+  /** 书源已删/无详情能力：置灰不可点 */
+  alive: boolean
+}
+
+interface ComicDay {
+  date: string
+  label: string
+  entries: ComicEntry[]
+}
+
+function comicText(entry: ComicEntry): string {
+  const e = entry.event
+  if (e.remark) return e.remark
+  if (entry.prevCount && entry.prevCount < e.chapterCount) return `${entry.prevCount} → ${e.chapterCount} 话`
+  return e.chapterCount > 0 ? `共 ${e.chapterCount} 话` : '有章节更新'
+}
+
+const comicDays = computed<ComicDay[]>(() => {
+  const map = new Map<string, ComicEntry[]>()
+  for (const t of comicStore.tracked) {
+    if (t.status === 'finished') continue // 完结书不再进速递
+    const adapter = getComicAdapter(t.site)
+    const alive = !!adapter?.capabilities.detail
+    t.events.forEach((e: ComicUpdateEvent, idx) => {
+      const prevCount = idx + 1 < t.events.length ? t.events[idx + 1].chapterCount : undefined
+      const list = map.get(e.date) ?? []
+      list.push({
+        key: `${t.id}::${e.date}::${idx}`,
+        tracked: t,
+        event: e,
+        prevCount: prevCount && prevCount > 0 ? prevCount : undefined,
+        isNew: t.newCount > 0,
+        alive,
+      })
+      map.set(e.date, list)
+    })
+  }
+  const todayStr = fmtDate(new Date())
+  const yesterdayStr = fmtDate(new Date(Date.now() - 86400_000))
+  return [...map.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([date, entries]) => {
+      const d = new Date(`${date}T00:00:00`)
+      const label = date === todayStr
+        ? '今天'
+        : date === yesterdayStr
+          ? '昨天'
+          : `${d.getMonth() + 1}月${d.getDate()}日 ${WEEKDAYS[d.getDay()]}`
+      return { date, label, entries }
+    })
+})
+
+type ComicEmptyState = 'none' | 'checking' | 'pending' | 'quiet'
+const comicEmptyState = computed<ComicEmptyState>(() => {
+  if (comicShelfStore.books.length === 0) return 'none'
+  if (comicStore.refreshing) return 'checking'
+  if (comicStore.tracked.some(t => t.lastCheckedAt === 0 && t.status !== 'finished')) return 'pending'
+  return 'quiet'
+})
+
+const COMIC_EMPTY_TEXT: Record<ComicEmptyState, string> = {
+  none: '加入书架的连载漫画会自动出现在这里',
+  checking: '正在检查书架更新…',
+  pending: '还有刚加书架的漫画待检查，稍后自动检测',
+  quiet: '暂未检测到章节更新',
+}
+
+function openComic(entry: ComicEntry) {
+  if (!entry.alive) return
+  show.value = false
+  const t = entry.tracked
+  comicStore.markRead(t.id)
+  // 与漫画书架 openBook 同契约：site/bookId/title/authors
+  router.push({ path: '/comic/detail', query: { site: t.site, bookId: t.bookId, title: t.title || '', authors: t.authors?.join(' / ') || '' } })
+}
+
+function markAllComicRead() {
+  comicStore.markAllRead()
+}
+
 function openEntry(entry: CalEntry) {
   if (!entry.alive) return
   show.value = false
@@ -258,12 +470,28 @@ const EMPTY_TEXT: Record<EmptyState, string> = {
     <div class="cal-pop">
       <div class="cal-head">
         <span class="cal-title">更新日历</span>
-        <button v-if="calTab === 'updates' && totalNew > 0" class="cal-readall" @click="markAllRead">全部已读</button>
+        <button
+          v-if="calTab === 'updates' && videoNew > 0"
+          class="cal-readall"
+          @click="markAllRead"
+        >全部已读</button>
+        <button
+          v-else-if="calTab === 'novel' && novelNew > 0"
+          class="cal-readall"
+          @click="markAllNovelRead"
+        >全部已读</button>
+        <button
+          v-else-if="calTab === 'comic' && comicNew > 0"
+          class="cal-readall"
+          @click="markAllComicRead"
+        >全部已读</button>
       </div>
 
       <div class="cal-tabs">
         <button class="cal-tab" :class="{ 'cal-tab--on': calTab === 'updates' }" @click="calTab = 'updates'">更新动态</button>
         <button class="cal-tab" :class="{ 'cal-tab--on': calTab === 'weekly' }" @click="calTab = 'weekly'">每周放送</button>
+        <button class="cal-tab" :class="{ 'cal-tab--on': calTab === 'novel' }" @click="calTab = 'novel'">小说速递</button>
+        <button class="cal-tab" :class="{ 'cal-tab--on': calTab === 'comic' }" @click="calTab = 'comic'">漫画速递</button>
       </div>
 
       <!-- 更新动态：过去 14 天 CMS 实际检出的更新 -->
@@ -301,7 +529,7 @@ const EMPTY_TEXT: Record<EmptyState, string> = {
       </template>
 
       <!-- 每周放送：收藏剧集匹配 bangumi-data 后的未来周更排期（事前，与 CMS 检测互补） -->
-      <template v-else>
+      <template v-else-if="calTab === 'weekly'">
         <div v-if="weeklyLoading" class="cal-empty">
           <div>正在加载放送表…</div>
           <div class="cal-empty-sub">首次加载约 1~2MB，之后自动缓存免重复加载</div>
@@ -337,6 +565,76 @@ const EMPTY_TEXT: Record<EmptyState, string> = {
         <div v-else class="cal-empty">
           <div>{{ updatesStore.tracked.length === 0 ? '收藏或观看过的剧集会自动出现在这里' : '收藏里没有匹配到在播新番' }}</div>
           <div v-if="updatesStore.tracked.length" class="cal-empty-sub">放送表仅覆盖动画新番，且需有固定周更排期</div>
+        </div>
+      </template>
+
+      <!-- 小说速递：书架连载书的章节更新时间线（novel-updates store，与更新动态同构） -->
+      <template v-else-if="calTab === 'novel'">
+        <template v-if="novelDays.length">
+          <div class="cal-list">
+            <div v-for="day in novelDays" :key="day.date" class="cal-day">
+              <div class="cal-day-head">{{ day.label }}</div>
+              <div
+                v-for="entry in day.entries"
+                :key="entry.key"
+                class="cal-item"
+                :class="{ 'cal-item--dead': !entry.alive }"
+                @click="openNovel(entry)"
+              >
+                <div class="cal-poster" :style="posterStyle(entry.tracked.coverUrl)"></div>
+                <div class="cal-info">
+                  <div class="cal-name">
+                    {{ entry.tracked.title }}
+                    <span v-if="entry.isNew" class="cal-new-dot" title="有新章节"></span>
+                  </div>
+                  <div class="cal-meta">
+                    <span>{{ novelText(entry) }}</span>
+                    <span v-if="entry.tracked.status === 'ongoing'" class="cal-local-tag">连载中</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cal-foot">打开本页时自动检查书架更新 · 完结书自动停检</div>
+        </template>
+        <div v-else class="cal-empty">
+          <div>{{ NOVEL_EMPTY_TEXT[novelEmptyState] }}</div>
+          <div v-if="novelEmptyState === 'quiet'" class="cal-empty-sub">书架里的小说有新章节时会出现在这里</div>
+        </div>
+      </template>
+
+      <!-- 漫画速递：书架连载漫画的章节更新时间线（comic-updates store，与小说速递同构） -->
+      <template v-else-if="calTab === 'comic'">
+        <template v-if="comicDays.length">
+          <div class="cal-list">
+            <div v-for="day in comicDays" :key="day.date" class="cal-day">
+              <div class="cal-day-head">{{ day.label }}</div>
+              <div
+                v-for="entry in day.entries"
+                :key="entry.key"
+                class="cal-item"
+                :class="{ 'cal-item--dead': !entry.alive }"
+                @click="openComic(entry)"
+              >
+                <div class="cal-poster" :style="posterStyle(entry.tracked.coverUrl)"></div>
+                <div class="cal-info">
+                  <div class="cal-name">
+                    {{ entry.tracked.title }}
+                    <span v-if="entry.isNew" class="cal-new-dot" title="有新章节"></span>
+                  </div>
+                  <div class="cal-meta">
+                    <span>{{ comicText(entry) }}</span>
+                    <span v-if="entry.tracked.status === 'ongoing'" class="cal-local-tag">连载中</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="cal-foot">打开本页时自动检查书架更新 · 完结书自动停检</div>
+        </template>
+        <div v-else class="cal-empty">
+          <div>{{ COMIC_EMPTY_TEXT[comicEmptyState] }}</div>
+          <div v-if="comicEmptyState === 'quiet'" class="cal-empty-sub">书架里的漫画有新章节时会出现在这里</div>
         </div>
       </template>
     </div>

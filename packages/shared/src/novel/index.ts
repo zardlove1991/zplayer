@@ -15,6 +15,7 @@ export * from './stores/novel-source'
 export * from './stores/novel-export'
 export * from './stores/novel-bookmark'
 export * from './stores/novel-source-health'
+export * from './stores/novel-updates'
 
 export * from './composables/useNovel'
 export * from './composables/useNovelRanking'

@@ -11,6 +11,7 @@ export * from './stores/comic-history'
 export * from './stores/comic-setting'
 export * from './stores/comic-source'
 export * from './stores/comic-source-health'
+export * from './stores/comic-updates'
 
 export * from './composables/useComic'
 export * from './composables/useComicSourceHealth'
