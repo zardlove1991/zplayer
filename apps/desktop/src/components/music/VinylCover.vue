@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, type CSSProperties } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type CSSProperties } from 'vue'
 import { useCardTilt } from '@/composables/useCardTilt'
 
 /**
@@ -8,7 +8,8 @@ import { useCardTilt } from '@/composables/useCardTilt'
  * 视觉层次（从底到顶）：
  *   1. 黑胶盘：圆形，盘心是圆形封面（唱片标签位，随盘一起转），无封面时
  *      回退到取色标签。转速由 rAF 循环 JS 驱动，带 rubato 弹性（古典乐式的
- *      缓慢正弦起伏），不用 CSS 线性动画——那是匀速机械感。
+ *      缓慢正弦起伏）；暂停时带唱片机惯性缓缓停稳并完全静止（循环退出），
+ *      播放时缓起。
  *   2. 高光 sheen：静止不转，模拟固定光源打在盘面上的反光。
  *   3. 整个 stage 用 useCardTilt 做 hover 3D 倾斜。
  *
@@ -53,13 +54,14 @@ const labelText = computed(() => {
 
 /** 播放时基础角速度（rad/s）：~13s 一圈，从容不机械 */
 const spinOmegaPlay = (Math.PI * 2) / 13
-/** 暂停时降到 ~1/2.4 速，保持缓慢漂转 */
-const spinOmegaPause = (Math.PI * 2) / 31
 /** rubato 起伏幅度（±18%）与周期（11s）：古典乐演奏式的弹性转速 */
 const RUBATO_AMP = 0.18
 const RUBATO_PERIOD = 11
+/** 启停惯性：速度系数每秒向目标指数靠拢的速率，~1.5s 停稳/起转，像真实唱片机 */
+const SPIN_EASE_RATE = 3
 
 let discAngle = 0
+let discSpeed = 0
 let rafId = 0
 let lastFrameAt = 0
 
@@ -71,9 +73,18 @@ function animate(now: number) {
   rafId = 0
   const dt = Math.min(0.1, Math.max(0, (now - lastFrameAt) / 1000))
   lastFrameAt = now
-  // rubato：基础角速度 × 缓慢正弦起伏
-  const omega = (props.isPlaying ? spinOmegaPlay : spinOmegaPause)
+  // 启停缓动：播放 → 全速，暂停 → 0（角度累积制，起转/停稳相位都连续）
+  const target = props.isPlaying ? 1 : 0
+  discSpeed += (target - discSpeed) * Math.min(1, dt * SPIN_EASE_RATE)
+  if (target === 0 && discSpeed < 0.005) {
+    // 已停稳：暂停期间完全静止，退出循环（零 rAF 开销），恢复播放时 watch 再拉起
+    discSpeed = 0
+    return
+  }
+  // rubato：基础角速度 × 缓慢正弦起伏 × 启停系数
+  const omega = spinOmegaPlay
     * (1 + RUBATO_AMP * Math.sin((Math.PI * 2 * now) / 1000 / RUBATO_PERIOD))
+    * discSpeed
   discAngle += omega * dt
   const disc = discRef.value
   if (disc) disc.style.transform = `rotate(${discAngle.toFixed(4)}rad)`
@@ -90,6 +101,11 @@ function stopLoop() {
   if (rafId) cancelAnimationFrame(rafId)
   rafId = 0
 }
+
+// 暂停 → 循环自然停稳后自行退出；播放 → 重新拉起
+watch(() => props.isPlaying, (playing) => {
+  if (playing) startLoop()
+})
 
 onMounted(() => {
   startLoop()
