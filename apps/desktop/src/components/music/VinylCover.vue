@@ -1,65 +1,98 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type CSSProperties } from 'vue'
+import { computed, onMounted, onUnmounted, ref, type CSSProperties } from 'vue'
 import { useCardTilt } from '@/composables/useCardTilt'
 
 /**
- * 音乐封面 3D 组件。
+ * 黑胶唱片组件（QQ 音乐式）。
  *
  * 视觉层次（从底到顶）：
- *   1. 黑胶盘：圆形，rAF 旋转，播放时 33 RPM（标准唱片转速），暂停时降到 1/6 速。
- *      盘面有同心圆纹路 + 中心彩色标签（跟随主色），黑色 + 反光质感。
- *   2. 封面：方块，居中叠在黑胶标签上方，慢速 Y 轴往返摇摆（播放/hover 时启动）。
- *   3. 整个 stage 用 useCardTilt 做 hover 3D 倾斜（perspective 1100px，比卡片更夸张）。
+ *   1. 黑胶盘：圆形，盘心是圆形封面（唱片标签位，随盘一起转），无封面时
+ *      回退到取色标签。转速由 rAF 循环 JS 驱动，带 rubato 弹性（古典乐式的
+ *      缓慢正弦起伏），不用 CSS 线性动画——那是匀速机械感。
+ *   2. 高光 sheen：静止不转，模拟固定光源打在盘面上的反光。
+ *   3. 整个 stage 用 useCardTilt 做 hover 3D 倾斜。
  *
- * 性能：
- *   - 旋转用 CSS animation（GPU 加速，不会触发 reflow）
- *   - 倾斜用 rAF + transform，不会触发 layout
- *   - 内部所有层都有 will-change: transform
- *
- * 无障碍：
- *   - 触屏 / prefers-reduced-motion → 倾斜自动关闭（useCardTilt 内部判断）
- *   - 黑胶盘在 disabled 情况下也保留旋转（rotation 本身是无障碍友好的视觉反馈，
- *     但用户明确要减少动效时也会被全局 @media 抑制）
+ * 环绕盘缘的动态氛围由播放页的 AlbumFlowBackground（Apple Music 式封面
+ * 流体背景）承担，本组件不再自带粒子/光环。
  */
+
 const props = withDefaults(defineProps<{
-  /** 封面图片 URL（空时显示 ♪ 占位） */
+  /** 封面图片 URL（空时显示取色标签占位） */
   src?: string
-  /** 封面描述，用于 img alt + 黑胶标签文字 */
+  /** 封面描述，用于 img alt + 标签文字 */
   alt?: string
-  /** 边长（px），默认 280 */
-  size?: number
-  /** 是否正在播放；控制黑胶转速 + 是否启动封面摇摆 */
+  /** 是否正在播放；控制黑胶基础转速 */
   isPlaying?: boolean
+  /** 封面取色（rgb()/#hex），驱动盘面染色（CSS 变量） */
+  tint?: string
 }>(), {
   src: '',
   alt: '',
-  size: 280,
   isPlaying: false,
+  tint: '#c8a87c',
 })
 
 const stageRef = ref<HTMLElement | null>(null)
-const tilt = useCardTilt({ maxAngle: 14, scale: 1.04, perspective: 1100 })
+const discRef = ref<HTMLElement | null>(null)
+const tilt = useCardTilt({ maxAngle: 10, scale: 1.03, perspective: 1100 })
 onMounted(() => { if (stageRef.value) tilt.bind(stageRef.value) })
+onUnmounted(() => {
+  stopLoop()
+})
 
 // tilt.style 是 ComputedRef<CSSProperties>,显式取 .value 转成普通对象给 :style 数组绑。
 const tiltStyle = computed<CSSProperties>(() => tilt.style.value)
-
-// 33 RPM = 60/33 ≈ 1.818s/圈；暂停时降到 1/6 让画面不显呆滞
-const spinDuration = computed(() => (props.isPlaying ? '1.818s' : '11s'))
-
-// 封面摇摆：默认关闭，播放 或 hover 时启动
-const coverSwayActive = ref(false)
-watch(() => props.isPlaying, (v) => {
-  if (v) coverSwayActive.value = true
-}, { immediate: true })
-watch(tilt.isHovering, (v) => {
-  if (v) coverSwayActive.value = true
-})
 
 // 标签文字：取前 2 字（中文）或前 2 字符，超长截断
 const labelText = computed(() => {
   const s = props.alt || ''
   return s.length > 2 ? s.slice(0, 2) : s
+})
+
+// ── 黑胶 rubato 转速（JS 驱动，角度累积制）──
+
+/** 播放时基础角速度（rad/s）：~13s 一圈，从容不机械 */
+const spinOmegaPlay = (Math.PI * 2) / 13
+/** 暂停时降到 ~1/2.4 速，保持缓慢漂转 */
+const spinOmegaPause = (Math.PI * 2) / 31
+/** rubato 起伏幅度（±18%）与周期（11s）：古典乐演奏式的弹性转速 */
+const RUBATO_AMP = 0.18
+const RUBATO_PERIOD = 11
+
+let discAngle = 0
+let rafId = 0
+let lastFrameAt = 0
+
+const reducedMotion = typeof window !== 'undefined'
+  && !!window.matchMedia
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function animate(now: number) {
+  rafId = 0
+  const dt = Math.min(0.1, Math.max(0, (now - lastFrameAt) / 1000))
+  lastFrameAt = now
+  // rubato：基础角速度 × 缓慢正弦起伏
+  const omega = (props.isPlaying ? spinOmegaPlay : spinOmegaPause)
+    * (1 + RUBATO_AMP * Math.sin((Math.PI * 2 * now) / 1000 / RUBATO_PERIOD))
+  discAngle += omega * dt
+  const disc = discRef.value
+  if (disc) disc.style.transform = `rotate(${discAngle.toFixed(4)}rad)`
+  rafId = requestAnimationFrame(animate)
+}
+
+function startLoop() {
+  if (rafId || reducedMotion) return
+  lastFrameAt = performance.now()
+  rafId = requestAnimationFrame(animate)
+}
+
+function stopLoop() {
+  if (rafId) cancelAnimationFrame(rafId)
+  rafId = 0
+}
+
+onMounted(() => {
+  startLoop()
 })
 </script>
 
@@ -67,40 +100,37 @@ const labelText = computed(() => {
   <div
     ref="stageRef"
     class="vinyl-stage"
-    :style="[tiltStyle, { '--vinyl-size': size + 'px' }]"
+    role="img"
+    :style="[tiltStyle, { '--tint': tint }]"
     :aria-label="alt || '音乐封面'"
   >
-    <!-- 黑胶盘（最底层，rAF 旋转） -->
-    <div class="vinyl-disc" :style="{ animationDuration: spinDuration }">
-      <!-- 同心圆纹路用伪元素比嵌套 div 更省 DOM -->
-      <div class="vinyl-label">
+    <!-- 黑胶盘（rubato 转速，JS 驱动；盘心圆形封面随盘转） -->
+    <div ref="discRef" class="vinyl-disc">
+      <img
+        v-if="src"
+        :src="src"
+        :alt="alt"
+        class="vinyl-cover-img"
+        draggable="false"
+      />
+      <div v-else class="vinyl-cover-fallback">
+        <span class="vinyl-cover-note" aria-hidden="true">♪</span>
         <span class="vinyl-label-text">{{ labelText }}</span>
       </div>
     </div>
 
-    <!-- 封面（中上层，hover/播放时 Y 轴摇摆） -->
-    <div class="vinyl-cover-wrap" :class="{ sway: coverSwayActive }">
-      <div class="vinyl-cover">
-        <img
-          v-if="src"
-          :src="src"
-          :alt="alt"
-          class="vinyl-cover-img"
-          draggable="false"
-        />
-        <div v-else class="vinyl-cover-empty" aria-hidden="true">♪</div>
-      </div>
-    </div>
+    <!-- 固定光源高光（不随盘旋转） -->
+    <div class="vinyl-sheen" aria-hidden="true" />
   </div>
 </template>
 
 <style scoped>
 .vinyl-stage {
   position: relative;
-  width: var(--vinyl-size, 280px);
-  height: var(--vinyl-size, 280px);
-  /* 入场用 fade，避免切换歌曲时突然出现 */
-  animation: vinyl-in 0.5s ease-out both;
+  width: 100%;
+  height: 100%;
+  /* 入场用 fade + backwards（fill:both 会永久压过 tilt 的 inline transform） */
+  animation: vinyl-in 0.5s ease-out backwards;
 }
 @keyframes vinyl-in {
   from { opacity: 0; transform: scale(0.92); }
@@ -115,109 +145,100 @@ const labelText = computed(() => {
   background:
     repeating-radial-gradient(
       circle at center,
-      transparent 0, transparent 1.4px,
-      rgba(255, 255, 255, 0.045) 1.4px, rgba(255, 255, 255, 0.045) 2.4px
+      transparent 0, transparent 1.5px,
+      rgba(255, 255, 255, 0.04) 1.5px, rgba(255, 255, 255, 0.04) 2.5px
     ),
     radial-gradient(
-      circle at 30% 30%,
-      #2a2a2a 0%, #141414 35%, #050505 70%, #1a1a1a 100%
+      circle at 32% 28%,
+      color-mix(in oklab, var(--tint, #c8a87c) 24%, #17171a) 0%,
+      color-mix(in oklab, var(--tint, #c8a87c) 9%, #0d0d10) 36%,
+      #060607 70%,
+      color-mix(in oklab, var(--tint, #c8a87c) 7%, #121215) 100%
     );
   box-shadow:
-    0 14px 44px rgba(0, 0, 0, 0.55),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
-    inset 0 0 32px rgba(0, 0, 0, 0.7);
-  animation: vinyl-spin linear infinite;
+    0 18px 60px rgba(0, 0, 0, 0.6),
+    0 0 90px -18px var(--tint, #c8a87c),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 0 40px rgba(0, 0, 0, 0.72);
+  /* 转速由 JS（animate 循环）写入 transform，rubato 弹性速度 */
   will-change: transform;
 }
-@keyframes vinyl-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
 
-.vinyl-label {
+/* 盘心圆形封面（唱片标签位），随盘一起旋转 */
+.vinyl-cover-img {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 38%;
-  height: 38%;
+  width: 56%;
+  height: 56%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background:
-    linear-gradient(135deg,
-      var(--accent),
-      color-mix(in oklab, var(--accent) 65%, #000));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow:
-    inset 0 0 0 3px rgba(0, 0, 0, 0.45),
-    inset 0 0 0 5px rgba(255, 255, 255, 0.14),
-    0 0 14px rgba(0, 0, 0, 0.4);
-  overflow: hidden;
-}
-.vinyl-label-text {
-  color: white;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  padding: 4px;
-  text-align: center;
-  /* 文字加一层细描边，增强在彩色背景上的对比度 */
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-/* === 封面 === */
-.vinyl-cover-wrap {
-  position: absolute;
-  inset: 15%; /* 封面占 70%，让黑胶在四角露出 */
-  z-index: 2;
-  transform-style: preserve-3d;
-  transform-origin: center center;
-}
-.vinyl-cover-wrap.sway {
-  animation: cover-sway 7s ease-in-out infinite;
-}
-@keyframes cover-sway {
-  0%   { transform: rotateY(-14deg); }
-  50%  { transform: rotateY(14deg); }
-  100% { transform: rotateY(-14deg); }
-}
-
-.vinyl-cover {
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--bg-elevated);
-  box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.08);
-  will-change: transform;
-}
-.vinyl-cover-img {
-  width: 100%;
-  height: 100%;
   object-fit: cover;
   display: block;
   user-select: none;
   -webkit-user-drag: none;
-}
-.vinyl-cover-empty {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 56px;
-  color: var(--text-muted);
-  background: linear-gradient(145deg, var(--bg-elevated), var(--bg-active));
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 0 0 10px rgba(0, 0, 0, 0.42),
+    0 8px 26px rgba(0, 0, 0, 0.55);
 }
 
-/* === 减少动效兜底（与 useCardTilt 内的判断冗余防护） === */
+/* 无封面回退：取色标签 */
+.vinyl-cover-fallback {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 56%;
+  height: 56%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background:
+    linear-gradient(135deg,
+      var(--tint, #c8a87c),
+      color-mix(in oklab, var(--tint, #c8a87c) 60%, #000));
+  box-shadow:
+    0 0 0 10px rgba(0, 0, 0, 0.42),
+    inset 0 0 0 3px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 5px rgba(255, 255, 255, 0.14);
+  font-size: 30px;
+  color: rgba(255, 255, 255, 0.9);
+}
+.vinyl-cover-note { line-height: 1; }
+.vinyl-label-text {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #fff;
+  padding: 0 8px;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* === 固定光源高光 === */
+.vinyl-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(
+    128deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(255, 255, 255, 0.02) 24%,
+    transparent 44%,
+    transparent 60%,
+    rgba(255, 255, 255, 0.05) 86%
+  );
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+/* === 减少动效兜底（盘面静止） === */
 @media (prefers-reduced-motion: reduce) {
-  .vinyl-stage,
-  .vinyl-disc,
-  .vinyl-cover-wrap {
+  .vinyl-stage {
     animation: none !important;
   }
 }

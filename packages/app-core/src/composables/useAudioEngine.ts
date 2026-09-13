@@ -42,7 +42,8 @@ export function useAudioEngine(callbacks: AudioEngineCallbacks = {}) {
 
     audio.addEventListener('loadedmetadata', () => {
       const dur = audio.duration
-      if (dur && !isNaN(dur)) duration.value = dur
+      // Infinity（未知长度的流式响应）不算数：保持 0，让上层用歌曲元数据时长兜底
+      if (dur && !isNaN(dur) && isFinite(dur)) duration.value = dur
       isLoading.value = false
     })
     audio.addEventListener('durationchange', () => {

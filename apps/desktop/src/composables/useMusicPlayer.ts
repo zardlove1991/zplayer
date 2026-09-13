@@ -143,6 +143,11 @@ function createPlayer() {
     // 互斥：开始音乐前暂停听书（不停止，切回可继续）
     if (tts.isActive.value) tts.pause()
     musicStore.play(song, list)
+    // duration 元数据兜底：部分源/试听流不回 Content-Length（loadedmetadata 拿到
+    // NaN/Infinity），engine.duration 恒 0 → 进度条百分比恒 0、拖动 seek 永远算出
+    // 0 秒。先用歌曲元数据时长垫底，流的真实时长到达后由 engine watch 覆盖。
+    if (song.duration > 0 && Number.isFinite(song.duration))
+      musicStore.updateDuration(song.duration)
     if (options.resumePosition && options.resumePosition > 0)
       musicStore.setResumePosition(options.resumePosition)
     activateMediaSession('music')

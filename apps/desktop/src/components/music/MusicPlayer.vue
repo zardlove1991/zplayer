@@ -17,6 +17,7 @@ import { downloadSong, removeDownloadedSong } from '@/utils/music-download'
 import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import VinylCover from './VinylCover.vue'
+import AlbumFlowBackground from './AlbumFlowBackground.vue'
 import MvPlayerModal from './MvPlayerModal.vue'
 
 const show = defineModel<boolean>('show', { default: false })
@@ -289,6 +290,7 @@ watch(show, (v) => {
 function extractColor(url: string) {
   const img = new Image()
   img.crossOrigin = 'anonymous'
+  img.onerror = () => { coverVisible.value = true }
   img.src = url
   img.onload = () => {
     coverVisible.value = true
@@ -317,7 +319,11 @@ function extractColor(url: string) {
     catch { /* CORS tainted */ }
   }
 }
-watch(coverSrc, (s) => { coverVisible.value = false; if (s) extractColor(s) }, { immediate: true })
+watch(coverSrc, (s) => {
+  coverVisible.value = false
+  if (s) extractColor(s)
+  else coverVisible.value = true // 无封面：直接显示，VinylCover 有取色标签兜底
+}, { immediate: true })
 
 // ── 歌词滚动 ──
 watch(activeIdx, (i) => {
@@ -365,12 +371,13 @@ function onProgressUp() {
 }
 
 // ── 键盘 ──
+// 只处理 Escape。Space / ←→ 与全局快捷键 useMusicShortcuts（FooterPlayer 挂载，
+// window 级）重复：全屏页开着的两个 handler 各 toggle 一次 = 按空格播/暂停连切
+// 抵消，表现为"空格暂停失效"。且这里没有输入框聚焦守卫，歌词搜索框打空格也会
+// 误触发。统一让全局快捷键处理（自带 input/textarea/媒体焦点守卫）。
 function onKey(e: KeyboardEvent) {
   if (!show.value) return
   if (e.key === 'Escape') show.value = false
-  else if (e.key === ' ') { e.preventDefault(); player.togglePlay() }
-  else if (e.key === 'ArrowLeft') player.seekTo(musicStore.currentTime - 5)
-  else if (e.key === 'ArrowRight') player.seekTo(musicStore.currentTime + 5)
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
@@ -380,12 +387,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   <Teleport to="body">
     <Transition name="room">
       <div v-if="show" class="room" :style="{ '--lyric-fs': musicStore.lyricFontSize + 'px' }">
-        <!-- 深空背景 + 缓慢呼吸光 -->
+        <!-- 深空背景 + Apple Music 式封面流体 -->
         <div class="room-sky" />
-        <div
-          class="room-aurora"
-          :style="{ '--glow': albumColor }"
-        />
+        <AlbumFlowBackground class="room-flow" :src="coverSrc || ''" :fallback="albumColor" />
+        <div class="room-scrim" />
 
         <!-- ── 顶栏 ── -->
         <header class="room-top">
@@ -474,10 +479,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <main class="room-body">
           <!-- 封面：像被暖灯照亮的文物 -->
           <section class="room-cover-stage">
-            <div class="room-cover-pedestal" :style="{ '--glow': albumColor }">
-              <div class="room-cover-frame" :class="{ visible: coverVisible }">
-                <VinylCover :src="coverSrc" :alt="musicStore.currentSong?.title || ''" :is-playing="!!musicStore.playing" />
-              </div>
+            <div class="room-cover-glow" :style="{ '--glow': albumColor }" />
+            <div class="room-cover-frame" :class="{ visible: coverVisible }">
+              <VinylCover
+                :src="coverSrc"
+                :alt="musicStore.currentSong?.title || ''"
+                :is-playing="!!musicStore.playing"
+                :tint="albumColor"
+              />
             </div>
             <!-- 封面上方微光 -->
             <div class="room-spotlight" :style="{ '--glow': albumColor }" />
@@ -612,7 +621,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 /* ═══════════════════════════════════════════
    MIDNIGHT LISTENING ROOM
-   配色：深空黑背景 + 封面取色氛围光（aurora/spotlight/pedestal 用 --glow）；
+   配色：深空黑背景 + Apple Music 式封面流体背景（spotlight/cover-glow 用 --glow）；
    交互控件（进度条/播放键/倍速等）统一跟随主题色 --accent
    ═══════════════════════════════════════════ */
 
@@ -638,18 +647,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     #08080d;
 }
 
-/* 封面取色光晕——巨大而缓慢呼吸 */
-.room-aurora {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse 50% 50% at 35% 40%, var(--glow, #c8a87c) 0%, transparent 70%);
-  opacity: 0.12;
-  animation: aurora-breathe 12s ease-in-out infinite;
+/* Apple Music 式封面流体背景（WebGL 画布，失败时透明由 .room-sky 兜底） */
+.room-flow {
+  position: absolute; inset: 0;
+  z-index: 1;
   pointer-events: none;
 }
-@keyframes aurora-breathe {
-  0%, 100% { opacity: 0.08; }
-  50% { opacity: 0.18; }
+/* 流体之上的暗色遮罩：顶部/底部压暗，保证顶栏、控件和歌词可读 */
+.room-scrim {
+  position: absolute; inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(180deg, rgba(5,5,10,0.5) 0%, transparent 22%, transparent 60%, rgba(5,5,10,0.55) 100%),
+    radial-gradient(ellipse 90% 70% at 50% 42%, transparent 35%, rgba(5,5,10,0.45) 100%);
+  pointer-events: none;
 }
 
 /* ── 顶栏 ── */
@@ -730,23 +741,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   background: radial-gradient(ellipse at center, var(--glow, #c8a87c) 0%, transparent 70%);
   opacity: 0.08; pointer-events: none;
 }
-.room-cover-pedestal {
-  padding: 6px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.03);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 32px 64px rgba(0, 0, 0, 0.6),
-    0 0 80px -20px var(--glow, #c8a87c);
+/* 取色氛围光：圆形晕染垫在唱片后面，不再用方形展台（会和圆盘叠出方块轮廓） */
+.room-cover-glow {
+  position: absolute; inset: -18%;
+  background: radial-gradient(circle, var(--glow, #c8a87c) 0%, transparent 62%);
+  opacity: 0.14; pointer-events: none;
+  animation: cover-glow-breathe 10s ease-in-out infinite;
+}
+@keyframes cover-glow-breathe {
+  0%, 100% { opacity: 0.1; }
+  50% { opacity: 0.2; }
 }
 .room-cover-frame {
-  width: clamp(200px, 42vh, 360px); aspect-ratio: 1;
-  border-radius: 12px; overflow: hidden;
-  background: #14141a;
+  position: relative;
+  width: clamp(220px, 44vh, 400px); aspect-ratio: 1;
   opacity: 0; transition: opacity 0.6s ease;
 }
 .room-cover-frame.visible { opacity: 1; }
-.room-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* ── 歌曲元信息 ── */
 .room-song-meta { margin-bottom: clamp(20px, 4vh, 44px); }
 .room-title {
