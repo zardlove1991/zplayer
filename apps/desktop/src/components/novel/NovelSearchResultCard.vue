@@ -2,7 +2,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import { BookOutline, LayersOutline } from '@vicons/ionicons5'
-import type { MergedSearchResult } from '@zplayer/shared/novel'
+import { normalizeNovelStatus, type MergedSearchResult } from '@zplayer/shared/novel'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
 const props = defineProps<{
@@ -63,6 +63,7 @@ function open() {
     <div class="result-body">
       <header class="result-heading">
         <h2 class="result-title">{{ result.title || '未命名小说' }}</h2>
+        <span v-if="result.status" class="status-chip" :class="{ 'status-chip--finished': normalizeNovelStatus(result.status) !== 'ongoing' }">{{ result.status }}</span>
         <span v-if="result.sourceCount > 1" class="multi-source">多源命中</span>
       </header>
       <div class="result-author">{{ result.author || '未知作者' }}</div>
@@ -175,6 +176,24 @@ function open() {
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.status-chip {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.status-chip--finished {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-weight: 500;
 }
 
 .multi-source {

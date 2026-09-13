@@ -17,8 +17,12 @@ import type { HTMLElement } from 'node-html-parser'
 import type { CategoryResult, ChapterPage, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
 import type { ListPageRule, NovelSourceRule, SelectorRule } from '../rule-types'
 import { cleanText, fetchText as platformFetchText, sanitizeDescription } from '../utils'
+import { NOVEL_STATUS_WORDS } from '../../utils/novel-status'
 import { applyFilterTxt, decodeQsbsBase64, normalizeParagraphHtml, stripScriptStyle } from '../text-utils'
 import { parallelWithLimit } from '../../utils/concurrency'
+
+/** 杰奇 CMS 系详情页 OG meta 惯例（与 so-novel 转换器 META.status 同款选择器） */
+const OG_NOVEL_STATUS_META = 'meta[property="og:novel:status"]'
 
 export class RuleBasedAdapter implements INovelAdapter {
   readonly key: string
@@ -94,6 +98,7 @@ export class RuleBasedAdapter implements INovelAdapter {
         author: this.extractText(el, info.author),
         coverUrl: this.extractImage(el, info.image),
         latestChapter: this.extractText(el, info.latestChapter),
+        status: cleanText(this.extractText(el, info.status)) || undefined,
         url: this.resolvePath(href),
       })
     }
@@ -154,6 +159,16 @@ export class RuleBasedAdapter implements INovelAdapter {
     let latestChapterUrl = root && info.latestChapterUrl ? this.extractMetaOrEl(root, info.latestChapterUrl) : ''
     if (latestChapterUrl) latestChapterUrl = this.resolvePath(latestChapterUrl)
 
+    // 连载状态：显式选择器优先；未配置或值不可信时，依次尝试杰奇系 OG meta 惯例
+    // 与「状态：」前缀兜底扫描，词表校验对整条链路生效
+    const statusCandidate = (root && info.status ? this.extractMetaOrEl(root, info.status) : '')
+      || (root ? this.extractMetaOrEl(root, { selector: OG_NOVEL_STATUS_META }) : '')
+    const status = statusCandidate && NOVEL_STATUS_WORDS.test(statusCandidate)
+      ? statusCandidate
+      : (root ? this.extractStatusFallback(root) : '')
+    // 最后更新时间：断更判定的数据源（schema 既有字段，此前未接通）
+    const lastUpdateTime = root && info.latestUpdateTime ? this.extractMetaOrEl(root, info.latestUpdateTime) : ''
+
     return {
       site: this.key,
       bookId,
@@ -167,10 +182,34 @@ export class RuleBasedAdapter implements INovelAdapter {
       sourceUrl: infoUrl || tocUrl,
       latestChapter: latestChapter || undefined,
       latestChapterUrl: latestChapterUrl || undefined,
+      status: cleanText(status) || undefined,
+      lastUpdateTime: cleanText(lastUpdateTime) || undefined,
       chapters,
       totalPages,
       totalChapters,
     }
+  }
+
+  /**
+   * 详情页状态兜底扫描（无 status 选择器的规则源用）：
+   * 遍历短文本节点（≤40 字符）找「状态：」前缀标签，值必须命中连载/完结词表才采信。
+   * 词表校验挡掉「授权状态：VIP」「验证状态：已通过」这类同形不同义的字段，
+   * 简介长段落因长度上限天然被排除。
+   */
+  private extractStatusFallback(root: HTMLElement): string {
+    try {
+      for (const el of root.querySelectorAll('*')) {
+        let own = ''
+        for (const n of el.childNodes) {
+          if (n.nodeType === 3) own += (n as { text?: string }).text || ''
+        }
+        if (!own || own.length > 40) continue
+        const m = own.match(/(?:作品|文章|本书)?状态\s*[：:]\s*([^\s，,。;；、]{1,12})/)
+        if (m && NOVEL_STATUS_WORDS.test(m[1])) return m[1]
+      }
+    }
+    catch { /* 兜底解析失败不影响详情返回 */ }
+    return ''
   }
 
   // ─── 目录分页（杰奇 CMS index_N.html） ──────────────────────

@@ -235,6 +235,7 @@ export function convertSoNovelRule(input: SoNovelRule): NovelSourceRule {
     if (s.cookies) search.cookies = s.cookies
     if (s.category) search.rules.infomation.categories = toSelector(s.category)
     if (s.latestChapter) search.rules.infomation.latestChapter = toSelector(s.latestChapter)
+    if (s.status) search.rules.infomation.status = toSelector(s.status)
     rule.search = search
   }
 
@@ -274,7 +275,10 @@ export function convertSoNovelRule(input: SoNovelRule): NovelSourceRule {
       if (latestChapterUrlSel) {
         info.latestChapterUrl = { ...latestChapterUrlSel, type: 'element', attr: 'href', subPath: true }
       }
-      else info.latestUpdateTime = { selector: META.lastUpdateTime }
+      // 连载状态：仅规则显式声明时映射；缺省不设选择器，交给适配器的 OG meta + 兜底扫描
+      if (b.status) info.status = toSelector(b.status)
+      // 最后更新时间：规则声明优先，缺省回退 OG meta（此前被耦合在 latestChapterUrl 的 else 分支）
+      info.latestUpdateTime = toSelector(b.lastUpdateTime) ?? { selector: META.lastUpdateTime }
       if (b.coverUrl) {
         const cover = toSelector(b.coverUrl)!
         // so-novel 部分规则封面用 img 选择器但漏写 @src（如 sourceImage），统一取 src
@@ -297,6 +301,7 @@ export function convertSoNovelRule(input: SoNovelRule): NovelSourceRule {
       info.categories = { selector: META.category }
       info.latestChapter = { selector: META.latestChapter }
       info.latestUpdateTime = { selector: META.lastUpdateTime }
+      info.status = { selector: META.status }
       info.image = { selector: META.coverUrl }
     }
 

@@ -8,7 +8,7 @@ import type { MergedSearchResult } from '@zplayer/shared/novel'
  *   - Hot search words (追书神器 API)
  *   - Result cards with cover, author, description, multi-source badges
  */
-import { aggregatedSearch } from '@zplayer/shared/novel'
+import { aggregatedSearch, normalizeNovelStatus } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 
 definePage({
@@ -185,6 +185,9 @@ onLoad(() => {
               {{ item.description }}
             </text>
             <view class="result-meta">
+              <text v-if="item.status" class="result-status" :class="{ 'result-status--ongoing': normalizeNovelStatus(item.status) === 'ongoing' }">
+                {{ item.status }}
+              </text>
               <text class="result-site-badge">
                 {{ item.preferredSite }}
               </text>
@@ -391,6 +394,20 @@ onLoad(() => {
   background: rgba(var(--wot-color-theme-rgb), 0.08);
   padding: 4rpx 12rpx;
   border-radius: 6rpx;
+}
+
+.result-status {
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  padding: 4rpx 12rpx;
+  border: 1rpx solid var(--zy-border);
+  border-radius: 6rpx;
+}
+
+/* 连载中：绿色语义色 */
+.result-status--ongoing {
+  color: #3fbf7f;
+  border-color: rgba(63, 191, 127, 0.45);
 }
 
 .result-sources {

@@ -24,6 +24,8 @@ export interface MergedSearchResult {
   description?: string
   coverUrl?: string
   latestChapter?: string
+  /** 连载状态原文（合并时取首个非空源的结果） */
+  status?: string
   /** The site key of the preferred (first) result */
   preferredSite: string
   /** The first (preferred) search result */
@@ -188,6 +190,9 @@ export async function aggregatedSearch(keyword: string): Promise<{
         if (!existing.coverUrl && book.coverUrl) {
           existing.coverUrl = book.coverUrl
         }
+        if (!existing.status && book.status) {
+          existing.status = book.status
+        }
       }
       else {
         mergedMap.set(mergeKey, {
@@ -197,6 +202,7 @@ export async function aggregatedSearch(keyword: string): Promise<{
           description: book.description,
           coverUrl: book.coverUrl,
           latestChapter: book.latestChapter,
+          status: book.status,
           preferredSite: site,
           primary: book,
           sources: [book],

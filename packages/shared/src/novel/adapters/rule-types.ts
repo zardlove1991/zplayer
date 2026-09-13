@@ -42,6 +42,8 @@ export interface SearchRule {
       bookName: SelectorRule
       author: SelectorRule
       pathname: SelectorRule
+      /** 连载状态（可选；缺省时搜索结果不带状态） */
+      status?: SelectorRule
       categories?: SelectorRule
       latestChapter?: SelectorRule
     }
@@ -70,6 +72,11 @@ export interface CatalogRule {
       /** 最新章链接（so-novel book.latestChapterUrl），取 href 属性 */
       latestChapterUrl?: SelectorRule
       latestUpdateTime?: SelectorRule
+      /**
+       * 连载状态（如 "状态：连载中" 所在节点）。
+       * 缺省时适配器按「状态：」前缀兜底扫描详情页短文本节点（值须命中连载/完结词表）
+       */
+      status?: SelectorRule
       description?: SelectorRule
     }
   }

@@ -9,6 +9,7 @@ import {
   getAllNovelAdapters,
   loadCategoryBooks, getNovelCategories, type CategoryBook,
   useNovelSourceStore,
+  normalizeNovelStatus,
 } from '@zplayer/shared/novel'
 import type { Gender, RankKey } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
@@ -114,6 +115,11 @@ function openCategoryBook(book: CategoryBook) {
   if (r) {
     router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
   }
+}
+
+/** 连载状态角标配色：连载中=绿色，已完结/未知=弱化灰 */
+function statusPillClass(status?: string): string {
+  return normalizeNovelStatus(status) === 'ongoing' ? 'book-status--ongoing' : 'book-status--finished'
 }
 
 onMounted(load)
@@ -224,7 +230,8 @@ function onHealthDotClick(siteId: string) {
                 :author="b.author"
                 :latest-chapter="b.resolved?.latestChapter"
               />
-              <span class="book-status">{{ b.resolved ? '已关联' : '解析中…' }}</span>
+              <span v-if="b.status" class="book-status" :class="statusPillClass(b.status)">{{ b.status }}</span>
+              <span class="book-status book-status--resolve">{{ b.resolved ? '已关联' : '解析中…' }}</span>
             </div>
           </div>
         </div>
@@ -268,7 +275,7 @@ function onHealthDotClick(siteId: string) {
                 :author="b.author"
                 :latest-chapter="b.latestChapter"
               />
-              <span class="book-status">{{ b.status }}</span>
+              <span v-if="b.status" class="book-status" :class="statusPillClass(b.status)">{{ b.status }}</span>
             </div>
           </div>
           <!-- 加载更多骨架 -->
@@ -316,6 +323,10 @@ function onHealthDotClick(siteId: string) {
   font-size: 11px; padding: 2px 8px; border-radius: 999px;
   background: rgba(0,0,0,0.55); color: #fff;
 }
+/* 榜单行的解析状态角标挪到左下，右下留给书籍连载状态 */
+.book-status--resolve { right: auto; left: 6px; }
+.book-status--ongoing { color: #6ee7a0; }
+.book-status--finished { color: rgba(255,255,255,0.72); }
 .empty { padding: 80px 0; }
 .empty-hint { font-size: 12px; color: var(--text-muted); }
 .page-actions { display: flex; align-items: center; gap: 12px; }

@@ -107,6 +107,29 @@ describe('convertSoNovelRule', () => {
     expect(r.content?.handler?.decodeQsbsBase64).toBe(true)
   })
 
+  it('status / lastUpdateTime 映射：显式规则优先 + OG meta 回退，不再耦合 latestChapterUrl 分支', () => {
+    const explicit = convertSoNovelRule({
+      ...sourceOg,
+      search: { ...sourceOg.search, status: '.search-status' },
+      book: {
+        ...sourceOg.book,
+        status: '.book-status',
+        lastUpdateTime: '#update-time',
+        latestChapterUrl: '.last a@href',
+      },
+    })
+    expect(explicit.search?.rules.infomation.status?.selector).toBe('.search-status')
+    expect(explicit.catalogs?.rules.infomation.status?.selector).toBe('.book-status')
+    // 声明了 latestChapterUrl 也不丢 lastUpdateTime（旧实现被 else 分支挤掉）
+    expect(explicit.catalogs?.rules.infomation.latestUpdateTime?.selector).toBe('#update-time')
+
+    const fallback = convertSoNovelRule(sourceOg)
+    // 规则未声明 status 时不设选择器，交给适配器 OG meta 惯例 + 「状态：」兜底扫描
+    expect(fallback.search?.rules.infomation.status).toBeUndefined()
+    expect(fallback.catalogs?.rules.infomation.status).toBeUndefined()
+    expect(fallback.catalogs?.rules.infomation.latestUpdateTime?.selector).toBe('meta[property="og:novel:update_time"]')
+  })
+
   it('OG meta 兜底 + paragraphTagClosed + filterTag（OG 测试书源）', () => {
     const r = convertSoNovelRule(sourceOg)
     expect(r.search?.cookies).toBe("waf_sc=''; HMACCOUNT=''")
