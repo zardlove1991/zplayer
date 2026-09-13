@@ -81,6 +81,11 @@ function initPlayer(url: string, seek = 0) {
   destroyPlayer()
   const video = videoEl.value
   if (!video) return
+  // 与大播放器（DPlayer）对齐音量：DPlayer 启动时读 localStorage['dplayer-volume']（无存储
+  // 用默认 0.7，见其 User 类 default 表）套到 video 元素上；小窗是全新 <video>，不读它的话
+  // volume 保持浏览器默认 1.0，切小窗音量会比大窗突然变大（无论用户是否调过音量条）
+  const storedVolume = parseFloat(localStorage.getItem('dplayer-volume') ?? '')
+  video.volume = Number.isFinite(storedVolume) ? Math.min(Math.max(storedVolume, 0), 1) : 0.7
   const playbackSession = ++skipSession
   hasSkippedOutro.value = false
   lastSaveAt = 0
