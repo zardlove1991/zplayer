@@ -16,8 +16,6 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "@tresjs/cientos": "^4.3.0",
-    "@tresjs/core": "^4.3.5",
     "@vicons/ionicons5": "^0.13.0",
     "@zplayer/app-core": "workspace:*",
     "@zplayer/m3u8-strip": "workspace:*",
@@ -35,7 +33,6 @@
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
-    "three": "^0.170.0",
     "undici": "^7.29.0",
     "vue": "^3.5.11",
     "vue-router": "^4.5.1",
