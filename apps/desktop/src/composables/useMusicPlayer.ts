@@ -127,6 +127,9 @@ function createPlayer() {
     musicStore.setResumePosition(restoredPosition > 5 ? restoredPosition : 0)
     musicStore.updateTime(restoredPosition)
     musicStore.updateDuration(0)
+    // 时长元数据兜底：冷启动恢复态在点播放前也要有总时长（否则进度条/拖动仍不可用）
+    if (musicStore.currentSong.duration > 0 && Number.isFinite(musicStore.currentSong.duration))
+      musicStore.updateDuration(musicStore.currentSong.duration)
     musicStore.setStreamUrl('')
     musicStore.setPlaying(false)
   }
