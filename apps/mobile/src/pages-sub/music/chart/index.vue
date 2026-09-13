@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MusicSong } from '@zplayer/shared/music'
 import SongItem from '@/components/music/SongItem.vue'
+import PlaylistPickSheet from '@/components/music/PlaylistPickSheet.vue'
 import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 
 definePage({
@@ -14,6 +15,9 @@ definePage({
 const browse = useMusicBrowse()
 const { playSong } = useMusic()
 const { statusBarHeight } = useStatusBar()
+
+// 加入歌单页面级弹层（SongItem 行内 fixed 弹层在部分上下文会偏出屏幕，统一由页面根承接）
+const pickerSong = ref<MusicSong | null>(null)
 
 const bangId = ref(0)
 const name = ref('')
@@ -92,6 +96,7 @@ onLoad((options) => {
           :song="song"
           :index="idx + 1"
           :playlist="songs"
+          @add="pickerSong = $event"
         />
       </view>
     </scroll-view>
@@ -122,6 +127,8 @@ onLoad((options) => {
       </text>
     </view>
   </view>
+
+  <PlaylistPickSheet :song="pickerSong" @close="pickerSong = null" />
 </template>
 
 <style lang="scss" scoped>

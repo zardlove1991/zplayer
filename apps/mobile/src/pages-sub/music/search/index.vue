@@ -4,6 +4,7 @@ import { resolveMusicSource, searchMvs, useMusicSearchHistoryStore } from '@zpla
 import MvCard from '@/components/music/MvCard.vue'
 import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import SongItem from '@/components/music/SongItem.vue'
+import PlaylistPickSheet from '@/components/music/PlaylistPickSheet.vue'
 import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 import { scheduleDataSync } from '@/utils/webdav'
 
@@ -18,6 +19,9 @@ definePage({
 const historyStore = useMusicSearchHistoryStore()
 const { loadMore } = useMusic()
 const { statusBarHeight } = useStatusBar()
+
+// 加入歌单页面级弹层（SongItem 行内 fixed 弹层在部分上下文会偏出屏幕，统一由页面根承接）
+const pickerSong = ref<MusicSong | null>(null)
 
 const keyword = ref('')
 const results = ref<MusicSong[]>([])
@@ -231,6 +235,7 @@ function onLongPressHistory(kw: string) {
             :key="`${song.source}-${song.id}`"
             :song="song"
             :playlist="results"
+            @add="pickerSong = $event"
           />
         </view>
         <view v-if="loading" class="load-more">
@@ -311,6 +316,8 @@ function onLongPressHistory(kw: string) {
       </view>
     </scroll-view>
   </view>
+
+  <PlaylistPickSheet :song="pickerSong" @close="pickerSong = null" />
 </template>
 
 <style lang="scss" scoped>

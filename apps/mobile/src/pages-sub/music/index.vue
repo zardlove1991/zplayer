@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MusicArtist, MusicMvItem, MusicPlaylist } from '@zplayer/shared/music'
+import type { MusicArtist, MusicMvItem, MusicPlaylist, MusicSong } from '@zplayer/shared/music'
 import type { TabData } from '@/composables/useMusicBrowse'
 import { getMvList, resolveMusicSource } from '@zplayer/shared/music'
 import ArtistCard from '@/components/music/ArtistCard.vue'
@@ -8,6 +8,7 @@ import MvCard from '@/components/music/MvCard.vue'
 import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import PlaylistCard from '@/components/music/PlaylistCard.vue'
 import SongItem from '@/components/music/SongItem.vue'
+import PlaylistPickSheet from '@/components/music/PlaylistPickSheet.vue'
 import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 
 definePage({
@@ -31,6 +32,10 @@ const tabs: { key: TabKey, label: string }[] = [
 // shallowRef：仅作 tab key 标记，无深层响应需求，避免无谓的代理开销
 const activeTab = shallowRef<TabKey>('recommend')
 const swiperCurrent = ref(0)
+
+// 「加入歌单」页面级弹层：SongItem 在 swiper 内（transform 上下文），行内弹层会偏出屏幕，
+// 统一由页面根渲染的 PlaylistPickSheet 承接（song 非 null 即打开）
+const pickerSong = ref<MusicSong | null>(null)
 
 const tabData = ref<Record<Exclude<TabKey, 'mvs'>, TabData | null>>({
   recommend: null,
@@ -313,6 +318,7 @@ onMounted(() => { loadTab('recommend') })
                     :key="`${song.source}-${song.id}`"
                     :song="song"
                     :playlist="tabData.recommend.songs"
+                    @add="pickerSong = $event"
                   />
                 </view>
               </view>
@@ -426,6 +432,9 @@ onMounted(() => { loadTab('recommend') })
         </scroll-view>
       </swiper-item>
     </swiper>
+
+    <!-- 加入歌单：页面级弹层（swiper 外，fixed 恒相对视口，不受 transform 影响） -->
+    <PlaylistPickSheet :song="pickerSong" @close="pickerSong = null" />
   </view>
 </template>
 

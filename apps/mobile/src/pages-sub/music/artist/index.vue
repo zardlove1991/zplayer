@@ -6,6 +6,7 @@ import {
 import MvCard from '@/components/music/MvCard.vue'
 import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import SongItem from '@/components/music/SongItem.vue'
+import PlaylistPickSheet from '@/components/music/PlaylistPickSheet.vue'
 import SongRowSkeleton from '@/components/music/SongRowSkeleton.vue'
 
 definePage({
@@ -18,6 +19,9 @@ definePage({
 
 const { playSong } = useMusic()
 const { statusBarHeight } = useStatusBar()
+
+// 加入歌单页面级弹层（SongItem 行内 fixed 弹层在部分上下文会偏出屏幕，统一由页面根承接）
+const pickerSong = ref<MusicSong | null>(null)
 
 const source = shallowRef('')
 const id = ref('')
@@ -209,6 +213,7 @@ onLoad((options) => {
               :song="song"
               :index="idx + 1"
               :playlist="songs"
+              @add="pickerSong = $event"
             />
           </view>
           <view v-else class="state">
@@ -262,6 +267,8 @@ onLoad((options) => {
       </text>
     </view>
   </view>
+
+  <PlaylistPickSheet :song="pickerSong" @close="pickerSong = null" />
 </template>
 
 <style lang="scss" scoped>
