@@ -50,6 +50,12 @@ export function stopAudioPlayback(): void {
 
 function destroyAudio() {
   if (innerAudio) {
+    // 先 stop 再 destroy：部分 APP 机型对「播放中」实例直接 destroy 不会立即
+    // 停掉原生播放与 onTimeUpdate 定时器，残留回调会打向已置空的 innerAudio
+    try {
+      innerAudio.stop()
+    }
+    catch {}
     try {
       innerAudio.destroy()
     }
@@ -60,32 +66,37 @@ function destroyAudio() {
 
 function ensureAudio(): UniApp.InnerAudioContext {
   if (!innerAudio) {
-    innerAudio = uni.createInnerAudioContext()
-    innerAudio.onTimeUpdate(() => {
-      if (isChangingEpisode || !player) return
-      player.onEngineTimeUpdate(innerAudio!.currentTime, innerAudio!.duration)
+    const ctx = uni.createInnerAudioContext()
+    // 事件守卫：只处理「当前活跃实例」的事件。destroy 后原生侧残留的回调
+    // （模块级 innerAudio 已置 null 或指向新实例）直接丢弃，否则读
+    // innerAudio!.currentTime 抛 TypeError 且每次回调刷屏报错。
+    const isLive = () => innerAudio === ctx
+    ctx.onTimeUpdate(() => {
+      if (isChangingEpisode || !isLive() || !player) return
+      player.onEngineTimeUpdate(ctx.currentTime, ctx.duration)
     })
-    innerAudio.onCanplay(() => {
-      if (isChangingEpisode || !player) return
+    ctx.onCanplay(() => {
+      if (isChangingEpisode || !isLive() || !player) return
       player.onEngineCanplay()
-      player.onEngineDuration(innerAudio!.duration)
+      player.onEngineDuration(ctx.duration)
     })
-    innerAudio.onPlay(() => {
-      if (isChangingEpisode || !player) return
+    ctx.onPlay(() => {
+      if (isChangingEpisode || !isLive() || !player) return
       player.onEnginePlaying()
     })
-    innerAudio.onPause(() => {
-      if (isChangingEpisode || !player) return
+    ctx.onPause(() => {
+      if (isChangingEpisode || !isLive() || !player) return
       player.onEnginePaused()
     })
-    innerAudio.onEnded(() => {
-      if (isChangingEpisode || !player) return
+    ctx.onEnded(() => {
+      if (isChangingEpisode || !isLive() || !player) return
       player.onEngineEnded()
     })
-    innerAudio.onError((err: any) => {
-      if (isChangingEpisode || !player) return
+    ctx.onError((err: any) => {
+      if (isChangingEpisode || !isLive() || !player) return
       player.onEngineError(err)
     })
+    innerAudio = ctx
   }
   return innerAudio
 }

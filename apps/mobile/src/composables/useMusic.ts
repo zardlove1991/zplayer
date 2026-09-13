@@ -241,18 +241,23 @@ let isChangingSong = false
 
 function ensureAudio(): UniApp.InnerAudioContext {
   if (!innerAudio) {
-    innerAudio = uni.createInnerAudioContext()
+    const ctx = uni.createInnerAudioContext()
     const store = useMusicStore()
-    innerAudio.onTimeUpdate(() => {
+    // 事件守卫：只处理「当前活跃实例」的事件。APP 端对播放中的实例 destroy 后，
+    // 原生侧 onTimeUpdate 仍会按 ~200ms 节拍残留回调，此时模块级 innerAudio 已置
+    // null（stopMusic）或指向新实例（切歌）——旧实例事件必须整体丢弃，
+    // 否则读 innerAudio!.currentTime 抛 TypeError 且每次回调刷屏报错。
+    const isLive = () => innerAudio === ctx
+    ctx.onTimeUpdate(() => {
       // 切歌窗口内旧音频残留的 onTimeUpdate 直接丢弃（详见 isChangingSong 注释）
-      if (isChangingSong) return
-      store.updateTime(innerAudio!.currentTime)
+      if (isChangingSong || !isLive()) return
+      store.updateTime(ctx.currentTime)
     })
-    innerAudio.onEnded(() => {
+    ctx.onEnded(() => {
       // 切歌窗口内 audio.stop() 在某些平台会误触发 onEnded，
       // 此时 currentSong 已经被 store.play 改成新歌，pickNext 会选到"新歌的下一首"，
       // 导致嵌套 loadAndPlay，用户点 B 实际听到 C。守门直接忽略。
-      if (isChangingSong) return
+      if (isChangingSong || !isLive()) return
       store.setPlaying(false)
       // 睡眠定时器「播完本曲」→ 停止播放，不连播下一首
       if (sleepAfterCurrent.value) {
@@ -272,26 +277,30 @@ function ensureAudio(): UniApp.InnerAudioContext {
       if (nextSong)
         loadAndPlay(nextSong)
     })
-    innerAudio.onError((err: any) => {
+    ctx.onError((err: any) => {
       // 切歌窗口内 destroy 旧音频可能触发残留的 onError，吞掉避免误弹"播放失败"
-      if (isChangingSong) return
+      if (isChangingSong || !isLive()) return
       store.setPlaying(false)
       console.error('[music] audio error', err)
       uni.showToast({ title: '播放失败', icon: 'none' })
     })
-    innerAudio.onPlay(() => {
+    ctx.onPlay(() => {
+      if (!isLive()) return
       store.setPlaying(true)
       // 播起来后清掉 startTime，避免影响下一次切歌（startTime 是 play() 时读取的一次性偏移）
       // #ifndef H5
-      innerAudio!.startTime = 0
+      ctx.startTime = 0
       // #endif
       // 恢复倍速：destroyAudio 后新建的 context 默认 1x，需要重新应用用户设定的倍速
-      innerAudio!.playbackRate = currentRate.value
+      ctx.playbackRate = currentRate.value
     })
-    innerAudio.onPause(() => store.setPlaying(false))
-    innerAudio.onCanplay(() => {
-      store.updateDuration(innerAudio!.duration)
+    ctx.onPause(() => {
+      if (isLive()) store.setPlaying(false)
     })
+    ctx.onCanplay(() => {
+      if (isLive()) store.updateDuration(ctx.duration)
+    })
+    innerAudio = ctx
   }
   return innerAudio
 }
@@ -301,6 +310,12 @@ function ensureAudio(): UniApp.InnerAudioContext {
  *  仍残留旧值的问题。H5 走 HTMLAudioElement，currentTime 是真 setter，不受影响。 */
 function destroyAudio() {
   if (innerAudio) {
+    // 先 stop 再 destroy：部分 APP 机型对「播放中」实例直接 destroy 不会立即
+    // 停掉原生播放与 onTimeUpdate 定时器，残留回调会打向已置空的 innerAudio
+    try {
+      innerAudio.stop()
+    }
+    catch {}
     try {
       innerAudio.destroy()
     }
