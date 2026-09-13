@@ -1413,6 +1413,84 @@ ipcMain.handle('wallpaper-download', async (event, opts) => {
   })
 })
 
+// ========== IPC：本地 TXT 小说导入 ==========
+// 书架「导入本地 TXT」：主进程选文件 + 解码（UTF-8 优先，失败回退 GBK），
+// 文本持久化在 userData/local-novels/<bookId>.txt（与 zplayer-cache 分离，
+// 不参与 TTL/LRU 清理）；切分索引由渲染层 shared store 管理（pinia persist）。
+const LOCAL_NOVEL_DIR = () => path.join(app.getPath('userData'), 'local-novels')
+const LOCAL_NOVEL_ID_RE = /^[0-9a-f]{16}$/
+
+function localNovelPath(bookId) {
+  if (!LOCAL_NOVEL_ID_RE.test(String(bookId || ''))) throw new Error('非法的本地书 ID')
+  return path.join(LOCAL_NOVEL_DIR(), `${bookId}.txt`)
+}
+
+// UTF-8 严格解码失败（无效序列）→ GBK（Electron 主进程带完整 ICU，TextDecoder 支持）
+function decodeNovelFile(buf) {
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(buf), encoding: 'utf-8' }
+  }
+  catch {
+    try {
+      return { text: new TextDecoder('gbk').decode(buf), encoding: 'gbk' }
+    }
+    catch {
+      throw new Error('无法识别文件编码（仅支持 UTF-8 / GBK）')
+    }
+  }
+}
+
+ipcMain.handle('zplayer-novel:local-pick', async () => {
+  const picked = await showOpenDialogSafe({
+    title: '选择本地 TXT 小说',
+    defaultPath: app.getPath('downloads'),
+    properties: ['openFile'],
+    filters: [{ name: 'TXT 文本', extensions: ['txt', 'text'] }],
+  })
+  if (picked.canceled || !picked.filePaths?.[0]) return { canceled: true }
+  const filePath = picked.filePaths[0]
+  const buf = await fsp.readFile(filePath)
+  const { text, encoding } = decodeNovelFile(buf)
+  return {
+    canceled: false,
+    fileName: path.basename(filePath),
+    sizeBytes: buf.length,
+    encoding,
+    text,
+  }
+})
+
+ipcMain.handle('zplayer-novel:local-save', async (_e, { bookId, text }) => {
+  const target = localNovelPath(bookId)
+  await fsp.mkdir(LOCAL_NOVEL_DIR(), { recursive: true })
+  // 原子写（与 zplayer-cache:write-text 同款 tmp+rename，防半截文件）
+  const tmp = `${target}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  try {
+    await fsp.writeFile(tmp, String(text ?? ''), 'utf8')
+    await fsp.rename(tmp, target)
+  }
+  catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {})
+    throw err
+  }
+  return { filePath: target }
+})
+
+ipcMain.handle('zplayer-novel:local-read', async (_e, { bookId }) => {
+  try {
+    const text = await fsp.readFile(localNovelPath(bookId), 'utf8')
+    return { text }
+  }
+  catch {
+    return { text: null }
+  }
+})
+
+ipcMain.handle('zplayer-novel:local-delete', async (_e, { bookId }) => {
+  await fsp.rm(localNovelPath(bookId), { force: true }).catch(() => {})
+  return { ok: true }
+})
+
 // ========== IPC：小说流式导出 ==========
 // 渲染层先另存为拿到目标路径，边抓章节边推字节（zplayer-novel:export-begin/write/patch/close）。
 // 旧「整本抓完 → base64 一次性写」的 save-txt/epub/html 通道已下线（渲染层是唯一调用方，同步移除）。

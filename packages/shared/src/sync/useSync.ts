@@ -23,6 +23,8 @@ import { useNovelHistoryStore, MAX_HISTORY as NOVEL_HISTORY_MAX } from '../novel
 import { useNovelSourceStore } from '../novel/stores/novel-source'
 import { useNovelBookmarkStore } from '../novel/stores/novel-bookmark'
 import { useNovelSettingStore } from '../novel/stores/novel-setting'
+// 本地导入书不参与同步：全文只存在导入设备上，书架条目同步出去在别的设备打不开
+import { LOCAL_NOVEL_SITE } from '../novel/utils/novel-local-import'
 
 // music stores
 import { useMusicFavoriteStore } from '../music/stores/music-favorite'
@@ -215,7 +217,7 @@ function collectCollectionItems(): Record<string, Record<string, number>> {
   for (const s of site.sites) put('site', SITE_KEY(s), SITE_TS(s))
   for (const f of favorite.favorites) put('favorite', ITEM_KEYS.favorite(f), ITEM_TS.favorite(f))
   for (const h of history.history) put('history', ITEM_KEYS.history(h), ITEM_TS.history(h))
-  for (const b of shelf.books) put('novel-bookshelf', ITEM_KEYS['novel-bookshelf'](b), ITEM_TS['novel-bookshelf'](b))
+  for (const b of shelf.books.filter(b => b.site !== LOCAL_NOVEL_SITE)) put('novel-bookshelf', ITEM_KEYS['novel-bookshelf'](b), ITEM_TS['novel-bookshelf'](b))
   for (const h of novelHistory.history) put('novel-history', ITEM_KEYS['novel-history'](h), ITEM_TS['novel-history'](h))
   for (const r of novelSource.customRules) put('novel-source', ITEM_KEYS['novel-source'](r), ITEM_TS['novel-source'](r))
   for (const b of bookmark.bookmarks) put('novel-bookmark', ITEM_KEYS['novel-bookmark'](b), ITEM_TS['novel-bookmark'](b))
@@ -288,7 +290,7 @@ function exportStores(): SyncStores {
       preferCache: setting.preferCache,
       tmdbApiKey: setting.tmdbApiKey,
     },
-    'novel-bookshelf': { books: novelBookshelf.books },
+    'novel-bookshelf': { books: novelBookshelf.books.filter(b => b.site !== LOCAL_NOVEL_SITE) },
     'novel-history': { history: novelHistory.history },
     'novel-source': { customRules: novelSource.customRules },
     'novel-bookmark': { bookmarks: novelBookmark.bookmarks },
@@ -545,7 +547,7 @@ function mergeRemoteStores(
   if (remote['novel-bookshelf']) {
     const shelf = useNovelBookshelfStore()
     const before = shelf.books.length
-    shelf.books = mergeCollection(shelf.books, remote['novel-bookshelf'].books, {
+    shelf.books = mergeCollection(shelf.books, remote['novel-bookshelf'].books.filter(b => b.site !== LOCAL_NOVEL_SITE), {
       key: ITEM_KEYS['novel-bookshelf'],
       timestamp: ITEM_TS['novel-bookshelf'],
     })
@@ -831,7 +833,11 @@ function applyRemoteReplace(remote: SyncSnapshot): void {
 
   useFavoriteStore().favorites = [...(remote.stores.favorite?.favorites || [])]
   useHistoryStore().history = [...(remote.stores.history?.history || [])]
-  useNovelBookshelfStore().books = [...(remote.stores['novel-bookshelf']?.books || [])]
+  useNovelBookshelfStore().books = [
+    ...(remote.stores['novel-bookshelf']?.books || []).filter(b => b.site !== LOCAL_NOVEL_SITE),
+    // 全量恢复不覆盖本设备的本地导入书（全文只在本机，丢了就真没了）
+    ...useNovelBookshelfStore().books.filter(b => b.site === LOCAL_NOVEL_SITE),
+  ]
   useNovelHistoryStore().history = [...(remote.stores['novel-history']?.history || [])]
   useNovelSourceStore().customRules = [...(remote.stores['novel-source']?.customRules || [])]
   useNovelBookmarkStore().bookmarks = [...(remote.stores['novel-bookmark']?.bookmarks || [])]

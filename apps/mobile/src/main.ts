@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
 import { createSSRApp } from 'vue'
 import { proxyResourceUrl, proxyUrl, streamRequest, UniHttpClient } from './api/http'
+import { setupNovelLocalIO } from './utils/novel-local-io'
 import App from './App.vue'
 import 'uno.css'
 
@@ -16,6 +17,9 @@ setPlatformHttp({
   proxyResourceUrl,
   streamRequest,
 })
+
+// 本地 TXT 导入（site=local 伪书源）的平台 IO：H5 IndexedDB / APP _doc 文件
+setupNovelLocalIO()
 
 // 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync。
 setPlatformStorage({

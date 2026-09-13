@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NButton, NModal, NInput, useMessage, useDialog } from 'naive-ui'
-import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, NOVEL_EXPORT_FORMAT_LABELS, formatNovelExportBytes } from '@zplayer/shared/novel'
+import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, NOVEL_EXPORT_FORMAT_LABELS, formatNovelExportBytes, importLocalNovelFromPicker, deleteLocalNovelBook, LOCAL_NOVEL_SITE } from '@zplayer/shared/novel'
 import type { NovelExportRecord } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -17,14 +17,52 @@ const exportStore = useNovelExportStore()
 const showImport = ref(false)
 const showExport = ref(false)
 const importText = ref('')
+const importingLocal = ref(false)
 
 function openBook(item: any) {
   router.push({ path: '/novel/detail', query: { site: item.site, bookId: item.bookId, title: item.title || '', author: item.author || '' } })
 }
 
 function removeBook(item: any) {
+  // 本地书删除 = 文本 + 索引 + 书架项一起删且不可恢复，补确认弹窗（在线书只动书架记录，不弹）
+  if (item.site === LOCAL_NOVEL_SITE) {
+    dialog.warning({
+      title: '删除本地书',
+      content: `确定删除《${item.title}》的本地文件与书架记录吗？文本不可恢复`,
+      positiveText: '删除',
+      negativeText: '取消',
+      onPositiveClick: () => {
+        deleteLocalNovelBook(item.site, item.bookId)
+        bookshelfStore.removeBook(item.site, item.bookId)
+        scheduleDataSync()
+      },
+    })
+    return
+  }
   bookshelfStore.removeBook(item.site, item.bookId)
   scheduleDataSync()
+}
+
+/** 导入本地 TXT：选文件 → 切分章节 → 存全文 → 上书架（site=local 伪书源，阅读/导出全链路可用） */
+async function importLocalTxt() {
+  if (importingLocal.value) return
+  importingLocal.value = true
+  try {
+    const res = await importLocalNovelFromPicker()
+    if (res.status === 'canceled') {
+      if (res.error) message.warning(res.error)
+      return
+    }
+    if (res.status === 'duplicate') {
+      message.info(`《${res.meta!.title}》已在书架（相同内容不重复导入）`)
+      return
+    }
+    message.success(`已导入《${res.meta!.title}》共 ${res.meta!.chapters.length} 章`)
+    scheduleDataSync()
+  }
+  finally {
+    importingLocal.value = false
+  }
 }
 
 function exportRules() {
@@ -86,6 +124,7 @@ function doImport() {
     <header class="page-header">
       <h1 class="page-title">书架</h1>
       <div class="page-actions">
+        <n-button size="small" :loading="importingLocal" @click="importLocalTxt">导入 TXT</n-button>
         <n-button size="small" @click="exportRules">导出规则</n-button>
         <n-button size="small" @click="showImport = true">导入规则</n-button>
         <n-button size="small" @click="showExport = true">导出记录</n-button>

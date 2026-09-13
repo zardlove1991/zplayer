@@ -15,6 +15,7 @@ import {
   
   loadCategoryBooks,
   novelDotClassFor,
+  normalizeNovelStatus,
   
   
   novelFormatRelativeTime,
@@ -28,8 +29,9 @@ import {
   useNovelHistoryStore,
   useNovelSourceHealth,
   useNovelSourceHealthStore,
-  useNovelSourceStore
-  
+  useNovelSourceStore,
+  importLocalNovelFromPicker,
+  deleteLocalNovelBook
  } from '@zplayer/shared/novel'
  /**
  * 小说首页
@@ -218,11 +220,36 @@ function removeBook(item: BookshelfItem) {
     content: `确定将《${item.title}》从书架移除？`,
     success: (res) => {
       if (res.confirm) {
+        // 本地导入书连带删文本 + 索引（非 local 站点是无副作用的 no-op）
+        deleteLocalNovelBook(item.site, item.bookId)
         bookshelfStore.removeBook(item.site, item.bookId)
         scheduleDataSync()
       }
     },
   })
+}
+
+/** 导入本地 TXT：选文件 → 切分章节 → 存全文 → 上书架（site=local 伪书源） */
+const importingLocal = ref(false)
+async function importLocalTxt() {
+  if (importingLocal.value) return
+  importingLocal.value = true
+  try {
+    const res = await importLocalNovelFromPicker()
+    if (res.status === 'canceled') {
+      if (res.error) uni.showToast({ title: res.error, icon: 'none' })
+      return
+    }
+    if (res.status === 'duplicate') {
+      uni.showToast({ title: `《${res.meta!.title}》已在书架`, icon: 'none' })
+      return
+    }
+    uni.showToast({ title: `已导入《${res.meta!.title}》${res.meta!.chapters.length} 章`, icon: 'success' })
+    scheduleDataSync()
+  }
+  finally {
+    importingLocal.value = false
+  }
 }
 
 function importBookshelf() {
@@ -323,6 +350,7 @@ function toggleShelfSelect(item: BookshelfItem): void {
 }
 
 function enterShelfSelect(): void {
+  console.log('[novel-export] 书架进入多选模式', JSON.stringify({ shelf: shelfList.value.length }))
   shelfSelecting.value = true
 }
 
@@ -344,6 +372,8 @@ function removeSelectedBooks(): void {
     success: (res) => {
       if (!res.confirm) return
       for (const item of shelfSelectedItems.value) {
+        // 本地导入书连带删文本 + 索引（非 local 站点是无副作用的 no-op）
+        deleteLocalNovelBook(item.site, item.bookId)
         bookshelfStore.removeBook(item.site, item.bookId)
       }
       scheduleDataSync()
@@ -354,6 +384,7 @@ function removeSelectedBooks(): void {
 }
 
 function startBatchExport(): void {
+  console.log('[novel-export] 批量导出点击', JSON.stringify({ exporting: shelfExporting.value, selected: shelfSelectedItems.value.length }))
   if (shelfExporting.value) return
   const items = shelfSelectedItems.value
   if (!items.length) {
@@ -369,7 +400,13 @@ function startBatchExport(): void {
         { format: 'epub' },
         { format: 'html' },
       ][res.tapIndex] as { format: 'txt' | 'epub' | 'html'; encoding?: 'utf-8' | 'gbk' }
-      if (act) batchExport(items, act.format, act.encoding)
+      if (act) {
+        batchExport(items, act.format, act.encoding).catch((e) => {
+          console.error('[novel-export] batchExport 未捕获异常', e)
+          uni.hideLoading()
+          uni.showToast({ title: `批量导出异常：${e?.message || e}`, icon: 'none' })
+        })
+      }
     },
   })
 }
@@ -820,7 +857,7 @@ async function onRefreshHealth() {
               <text class="rank-title">
                 {{ book.title }}
               </text>
-              <text v-if="book.status" class="rank-status">
+              <text v-if="book.status" class="rank-status" :class="{ 'rank-status--ongoing': normalizeNovelStatus(book.status) === 'ongoing' }">
                 {{ book.status }}
               </text>
               <text v-if="book.score && book.score !== '0'" class="rank-score">
@@ -883,7 +920,7 @@ async function onRefreshHealth() {
               <text class="rank-title">
                 {{ book.title }}
               </text>
-              <text v-if="book.status" class="rank-status">
+              <text v-if="book.status" class="rank-status" :class="{ 'rank-status--ongoing': normalizeNovelStatus(book.status) === 'ongoing' }">
                 {{ book.status }}
               </text>
             </view>
@@ -961,6 +998,15 @@ async function onRefreshHealth() {
             导入
           </text>
         </view>
+        <!-- APP 平台无系统文件选择能力（classic uni-app 限制），导入 TXT 入口仅 H5 -->
+        <!-- #ifdef H5 -->
+        <view class="shelf-action-btn" @tap="importLocalTxt">
+          <wd-icon name="add" size="16px" color="var(--zy-accent)" />
+          <text class="shelf-action-text">
+            导入TXT
+          </text>
+        </view>
+        <!-- #endif -->
         <view class="shelf-action-btn" @tap="exportBookshelf">
           <wd-icon name="download" size="16px" color="var(--zy-accent)" />
           <text class="shelf-action-text">
@@ -1355,6 +1401,12 @@ async function onRefreshHealth() {
   border: 1rpx solid var(--zy-border);
   border-radius: 6rpx;
   flex-shrink: 0;
+}
+
+/* 连载中：绿色语义色，与已完结的灰形成区分 */
+.rank-status--ongoing {
+  color: #3fbf7f;
+  border-color: rgba(63, 191, 127, 0.45);
 }
 
 .rank-score {

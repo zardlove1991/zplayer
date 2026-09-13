@@ -3,7 +3,7 @@ import { createPinia } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
 import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage } from '@zplayer/shared/core'
 import { useFilm } from '@zplayer/shared/video'
-import { aggregatedSearch } from '@zplayer/shared/novel'
+import { aggregatedSearch, setNovelLocalTextLoader, setNovelLocalPlatformIO } from '@zplayer/shared/novel'
 import { searchComic } from '@zplayer/shared/comic'
 import { getAllMusicPlatforms, getMusicAdapter, useMusicStore } from '@zplayer/shared/music'
 import { useMusicPlayer } from './composables/useMusicPlayer'
@@ -91,6 +91,32 @@ setPlatformStorage({
     try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { console.warn('[storage] setSync failed:', key, e) }
   },
   removeSync: (key) => { localStorage.removeItem(key) },
+})
+
+// 注入本地小说全文读取（本地 TXT 导入的伪书源 site=local 用）：
+// 文本在 userData/local-novels/<bookId>.txt，经主进程 IPC 读回。
+setNovelLocalTextLoader(async (bookId) => {
+  const api = (window).electronAPI
+  if (!api?.invoke) return ''
+  const res = await api.invoke('zplayer-novel:local-read', { bookId })
+  return (res && res.text) || ''
+})
+
+// 注入本地书平台 IO（选文件 / 存取删全文），导入编排 importLocalNovelFromPicker 用
+setNovelLocalPlatformIO({
+  pickFile: async () => {
+    const api = (window).electronAPI
+    if (!api?.invoke) throw new Error('当前环境不支持导入本地书')
+    const res = await api.invoke('zplayer-novel:local-pick')
+    if (!res || res.canceled) return null
+    return { fileName: res.fileName, text: res.text }
+  },
+  saveText: async (bookId, text) => {
+    await (window).electronAPI.invoke('zplayer-novel:local-save', { bookId, text })
+  },
+  deleteText: async (bookId) => {
+    await (window).electronAPI.invoke('zplayer-novel:local-delete', { bookId })
+  },
 })
 
 const app = createApp(App)

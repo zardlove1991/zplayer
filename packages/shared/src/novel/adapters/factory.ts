@@ -6,6 +6,7 @@
 import type { INovelAdapter, NovelSiteDescriptor } from './types'
 import type { NovelSourceRule } from './rule-types'
 import { RuleBasedAdapter } from './sites/rule-based'
+import { localNovelAdapter } from './sites/local'
 import { useNovelSourceStore } from '../stores/novel-source'
 
 // ─── adapter registry ──────────────────────────────────────
@@ -15,6 +16,9 @@ const adapters = new Map<string, INovelAdapter>()
 function register(adapter: INovelAdapter): void {
   adapters.set(adapter.key, adapter)
 }
+
+// 本地导入书伪书源：常驻注册（无网络、无 origin，健康检测自然跳过）
+register(localNovelAdapter)
 
 // ─── 规则书源懒注册 ─────────────────────────────────────────
 
