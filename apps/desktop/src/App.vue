@@ -183,6 +183,14 @@ onMounted(async () => {
   window.addEventListener('focus', syncOnVisible)
   document.addEventListener('visibilitychange', syncOnVisible)
 
+  // 视频全屏播放时桌面宠物暂避：DPlayer 原生 requestFullscreen 后置顶 pet 窗
+  // 会浮在视频上方。进全屏隐藏、退出恢复（主进程只恢复"因全屏藏起的"）。
+  // 本应用里原生 fullscreenchange 只有视频播放器一个来源，天然限定视频场景。
+  document.addEventListener('fullscreenchange', () => {
+    try { window.electronAPI?.invoke?.('pet-window:set-fullscreen', !!document.fullscreenElement) }
+    catch { /* 浏览器 dev（无 electronAPI）或通道异常时静默 */ }
+  })
+
   // 视频缓存：启动时核对 store 与文件系统，异步执行不阻塞首屏
   reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e))
 

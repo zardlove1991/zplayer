@@ -1587,6 +1587,9 @@ async function handleCacheProtocol(request) {
 let petWindow = null
 let tray = null
 let isQuitting = false
+// 全屏播放暂避标记：true = 宠物因进入全屏被本模块隐藏（退出全屏时只恢复这种情况，
+// 用户在设置/宠物菜单里手动藏起的不复活）
+let petHiddenForFullscreen = false
 
 function petStateFile() {
   return path.join(app.getPath('userData'), 'pet-state.json')
@@ -1730,9 +1733,25 @@ function createTray() {
 // ========== 桌面宠物 IPC ==========
 ipcMain.handle('pet-window:toggle', () => togglePetWindow())
 ipcMain.handle('pet-window:hide', () => {
+  // 主动隐藏会取消挂起的"全屏退出恢复"，避免把用户刚手动藏掉的宠物又拉出来
+  petHiddenForFullscreen = false
   if (petWindow && !petWindow.isDestroyed()) petWindow.hide()
 })
 ipcMain.handle('pet-window:show', () => createPetWindow())
+// 视频全屏播放暂避：DPlayer requestFullscreen 时置顶 pet 窗会浮在视频上方。
+// 进入全屏且宠物可见 → 隐藏并记住；退出全屏只恢复"因全屏藏起的"那种情况。
+ipcMain.handle('pet-window:set-fullscreen', (_event, fullscreen) => {
+  if (fullscreen) {
+    if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
+      petWindow.hide()
+      petHiddenForFullscreen = true
+    }
+    return
+  }
+  if (!petHiddenForFullscreen) return
+  petHiddenForFullscreen = false
+  if (petWindow && !petWindow.isDestroyed()) petWindow.show()
+})
 ipcMain.handle('pet-window:set-size', (_event, size) => {
   if (!petWindow || petWindow.isDestroyed()) return
   const w = Math.max(180, Math.round((size && size.width) || 200))
