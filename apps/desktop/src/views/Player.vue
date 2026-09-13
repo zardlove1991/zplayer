@@ -98,11 +98,27 @@ function adjustSubtitleDelay(delta: number) {
 }
 // 字幕延迟快捷键：[ 延后 -500ms，] 延后 +500ms（写入 store 持久化）
 function onSubtitleHotkey(e: KeyboardEvent) {
+  // Esc 收起 DPlayer 弹幕输入条：DPlayer 原生退出途径只有「发送成功」和「点视频遮罩」两种，
+  // 输入条打开期间常规控件（播放/暂停/进度条等）被 .dplayer-controller-comment 整体隐藏
+  if (e.key === 'Escape' && isDanmakuInputOpen()) {
+    closeDanmakuInput()
+    return
+  }
   if (e.key !== '[' && e.key !== ']') return
   // 输入框（弹幕发送框/搜索框）内打字不触发
   const t = e.target as HTMLElement | null
   if (e.isComposing || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) return
   adjustSubtitleDelay(e.key === ']' ? 500 : -500)
+}
+
+/** 弹幕输入条是否打开（打开时控制器带 .dplayer-controller-comment，常规控件被隐藏） */
+function isDanmakuInputOpen(): boolean {
+  return !!playerContainer.value?.querySelector('.dplayer-controller-comment')
+}
+
+function closeDanmakuInput() {
+  // comment 模块挂在 DPlayer 实例上但官方类型未声明（this.comment = new Comment(this)）
+  ;(playerLoader?.player as unknown as { comment?: { hide?: () => void } } | undefined)?.comment?.hide?.()
 }
 
 async function onSubtitleDrop(e: DragEvent) {
@@ -807,6 +823,8 @@ function switchEpisode(index: number) {
 function prevEpisode() { if (currentIndex.value > 0) switchEpisode(currentIndex.value - 1) }
 function nextEpisode() { if (currentIndex.value < playUrls.value.length - 1) switchEpisode(currentIndex.value + 1) }
 function toggleEpisodes() {
+  // 宽屏布局选集面板常驻，中央按钮只作位置指示
+  if (isWideLayout.value) return
   showEpisodes.value = !showEpisodes.value
   if (showEpisodes.value) {
     episodesRendered.value = true
@@ -814,23 +832,73 @@ function toggleEpisodes() {
   }
 }
 
-function scrollCurrentEpisodeIntoView() {
+function isFullscreen() {
+  return typeof document !== 'undefined' && !!document.fullscreenElement
+}
+
+// 全屏播放时列表不可见：跳过滚动只做标记，退出全屏后一次性瞬时回正——
+// 避免全屏期间连播反复白滚 + 退出瞬间视口/列表位置跳变（窗口全屏时宽度突变还会触发布局翻转）
+let pendingEpisodeRecenter = false
+function scrollCurrentEpisodeIntoView(behavior: ScrollBehavior = 'smooth') {
+  if (isFullscreen()) {
+    pendingEpisodeRecenter = true
+    return
+  }
+  pendingEpisodeRecenter = false
   episodeScrollTargetIndex.value = currentIndex.value
   nextTick(() => {
-    const list = epListRef.value
-    if (!list) return
-    const item = list.querySelector<HTMLElement>(`[data-episode-index="${currentIndex.value}"]`)
-    if (!item) return
+    // 双 rAF：等布局/窗口尺寸过渡落定再测量——进出全屏瞬间 100vh 还在变，
+    // 用过渡中间态量出的 rect 会算出超限 scrollTop，被浏览器钳到列表底部
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const list = epListRef.value
+      if (!list || list.clientWidth === 0 || list.clientHeight === 0) return // v-show 隐藏中
+      const item = list.querySelector<HTMLElement>(`[data-episode-index="${currentIndex.value}"]`)
+      if (!item) return
 
-    const listRect = list.getBoundingClientRect()
-    const itemRect = item.getBoundingClientRect()
-    const nextScrollTop = list.scrollTop + itemRect.top - listRect.top - (list.clientHeight - itemRect.height) / 2
-    list.scrollTo({ top: Math.max(0, nextScrollTop), behavior: 'smooth' })
+      // 用 offset 布局坐标而非视口 rect：.ep-list 设 position:relative/sticky 成为 offsetParent，
+      // offsetTop 即列表内容坐标，不受页面滚动 / sticky 吸顶 / 窗口过渡影响；
+      // 当前集在可视范围内就不滚——宽屏/最大化窗口下面板很高，逐集连播几乎总在视野内
+      const visible = item.offsetTop >= list.scrollTop
+        && item.offsetTop + item.offsetHeight <= list.scrollTop + list.clientHeight
+      if (visible) return
+
+      const targetTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2
+      list.scrollTo({ top: Math.max(0, targetTop), behavior })
+    }))
   })
+}
+
+function onDocFullscreenChange() {
+  if (document.fullscreenElement || !pendingEpisodeRecenter) return
+  if (showEpisodes.value || isWideLayout.value) scrollCurrentEpisodeIntoView('auto')
 }
 
 watch(currentIndex, () => {
   if (showEpisodes.value) scrollCurrentEpisodeIntoView()
+})
+
+// === 宽屏左右布局：页面可用宽 ≥1024px 时选集面板常驻右侧（sticky），窄窗口自动退回上下堆叠 ===
+// 判定用页面元素实际宽度（ResizeObserver）而非屏幕分辨率——窗口可任意缩放，侧栏收展也会改变内容区宽度
+const WIDE_LAYOUT_MIN_WIDTH = 1024
+const pageRef = ref<HTMLElement | null>(null)
+const isWideLayout = ref(false)
+let layoutResizeObserver: ResizeObserver | null = null
+watch(isWideLayout, (wide) => {
+  if (!wide) return
+  // 进入宽屏：选集面板常驻可见（v-show 已覆盖），确保已渲染并滚到当前集；不强改 showEpisodes，保留用户收展意图
+  episodesRendered.value = true
+  if (episodeScrollTargetIndex.value !== currentIndex.value) scrollCurrentEpisodeIntoView()
+})
+onMounted(() => {
+  document.addEventListener('fullscreenchange', onDocFullscreenChange)
+  layoutResizeObserver = new ResizeObserver((entries) => {
+    isWideLayout.value = entries[0].contentRect.width >= WIDE_LAYOUT_MIN_WIDTH
+  })
+  if (pageRef.value) layoutResizeObserver.observe(pageRef.value)
+})
+onUnmounted(() => {
+  document.removeEventListener('fullscreenchange', onDocFullscreenChange)
+  layoutResizeObserver?.disconnect()
 })
 
 // === 观影室远程切集（房员跟随房主） ===
@@ -874,8 +942,8 @@ const {
 </script>
 
 <template>
-  <div class="player-page -no-drag">
-    <div class="player-layout">
+  <div ref="pageRef" class="player-page -no-drag">
+    <div class="player-layout" :class="{ 'is-wide': isWideLayout && !isTorrent }">
       <!-- 面包屑：首页 / 片名（回详情）/ 当前集 -->
       <n-breadcrumb class="breadcrumb">
         <n-breadcrumb-item @click="router.push('/')">
@@ -1020,8 +1088,8 @@ const {
           <span>上一集</span>
         </button>
         <button class="nav-item center" :class="{ disabled: syncDisableControls }" @click="toggleEpisodes">
-          <span class="nav-label-main">{{ showEpisodes ? '收起' : '选集' }}</span>
-          <span class="nav-count">{{ currentIndex + 1 }}/{{ playUrls.length }}</span>
+          <span class="nav-label-main">{{ isWideLayout ? `第 ${currentIndex + 1} 集` : (showEpisodes ? '收起' : '选集') }}</span>
+          <span class="nav-count">{{ isWideLayout ? `共 ${playUrls.length} 集` : `${currentIndex + 1}/${playUrls.length}` }}</span>
         </button>
         <button class="nav-item next" :class="{ disabled: currentIndex >= playUrls.length - 1 || syncDisableControls }" @click="nextEpisode">
           <span>下一集</span>
@@ -1029,8 +1097,8 @@ const {
         </button>
       </div>
 
-      <!-- 选集列表 -->
-      <div v-if="!isTorrent && episodesRendered" v-show="showEpisodes" ref="epListRef" class="ep-list">
+      <!-- 选集列表（宽屏布局下常驻右侧，见 .player-layout.is-wide） -->
+      <aside v-if="!isTorrent && episodesRendered" v-show="showEpisodes || isWideLayout" ref="epListRef" class="ep-list side-col">
         <div class="ep-grid">
           <button
             v-for="ep in episodes"
@@ -1044,14 +1112,41 @@ const {
             {{ ep.name || `第${ep.index + 1}集` }}
           </button>
         </div>
-      </div>
+      </aside>
     </div>
   </div>
 </template>
 
 <style scoped>
 .player-page { padding: 24px; }
-.player-layout { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+/* 窄窗口：单列上下堆叠；宽窗口（.is-wide，由 ResizeObserver 按页面可用宽判定，非屏幕分辨率）：
+   左列 = 面包屑/播放器/信息/缓存/导航，右列 = 选集面板常驻 sticky */
+.player-layout {
+  max-width: 1100px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.player-layout.is-wide {
+  max-width: 1520px;
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+/* 宽屏左列各块固定占第 1 列；选集面板独占第 2 列并跨全部 5 行（与左列块数一致） */
+.player-layout.is-wide > :not(.side-col) { grid-column: 1; }
+.player-layout.is-wide > .side-col {
+  grid-column: 2;
+  grid-row: 1 / 6;
+  position: sticky;
+  top: 0;
+  /* 可视高度 = 视口 - 顶栏 48 - 底部播放条 64 - 余量 */
+  max-height: calc(100vh - 136px);
+  padding: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
 
 /* 面包屑 */
 .breadcrumb { margin-bottom: 0; }
@@ -1346,7 +1441,8 @@ const {
 .nav-count { font-size: 11px; color: var(--text-muted); }
 
 /* 选集列表 */
-.ep-list { max-height: 320px; overflow-y: auto; }
+/* position:relative 让列表成为按钮的 offsetParent，滚动定位走 offsetTop 布局坐标（宽屏态为 sticky 同样成立） */
+.ep-list { position: relative; max-height: 320px; overflow-y: auto; }
 .ep-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));

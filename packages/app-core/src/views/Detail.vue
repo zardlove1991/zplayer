@@ -758,11 +758,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .detail { padding: 24px; }
 .mt-24 { margin-top: 96px; }
-.detail-content { max-width: 1000px; margin: 0 auto; }
+.detail-content { max-width: 1200px; margin: 0 auto; }
 
 /* 详情骨架屏 */
 .detail-skeleton {
-  max-width: 1000px;
+  max-width: 1200px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
