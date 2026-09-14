@@ -360,31 +360,33 @@ onBeforeUnmount(() => {
         <span class="tail-value">{{ data.tailNumber }}</span>
       </div>
     </template>
-  </div>
 
-  <!-- 城市选择弹窗 -->
-  <n-modal
-    v-model:show="showCityModal"
-    preset="dialog"
-    title="切换城市"
-    positive-text="确定"
-    negative-text="取消"
-    :positive-button-props="{ disabled: !selectedProvince || !selectedCity }"
-    @positive-click="confirmCity"
-    @negative-click="showCityModal = false"
-  >
-    <div class="city-form">
-      <div v-if="locatePending" class="locate-hint">IP 定位为近似结果，可修改后确认</div>
-      <div class="form-field">
-        <label class="field-label">省份</label>
-        <n-select v-model:value="selectedProvince" :options="provinceOptions" filterable placeholder="选择省份" @update:value="onProvinceChange" />
+    <!-- 城市选择弹窗：必须嵌在根 div 内，保持单根模板。
+         Vue Transition 在包住 KeepAlive 路由时要求子组件是单个 element 节点，
+         多根（含 n-modal 这类 fragment 兄弟）会让 Transition 拒绝动画并吞掉整个组件。 -->
+    <n-modal
+      v-model:show="showCityModal"
+      preset="dialog"
+      title="切换城市"
+      positive-text="确定"
+      negative-text="取消"
+      :positive-button-props="{ disabled: !selectedProvince || !selectedCity }"
+      @positive-click="confirmCity"
+      @negative-click="showCityModal = false"
+    >
+      <div class="city-form">
+        <div v-if="locatePending" class="locate-hint">IP 定位为近似结果，可修改后确认</div>
+        <div class="form-field">
+          <label class="field-label">省份</label>
+          <n-select v-model:value="selectedProvince" :options="provinceOptions" filterable placeholder="选择省份" @update:value="onProvinceChange" />
+        </div>
+        <div class="form-field">
+          <label class="field-label">城市</label>
+          <n-select v-model:value="selectedCity" :options="cityOptions" filterable :disabled="!selectedProvince" placeholder="选择城市" />
+        </div>
       </div>
-      <div class="form-field">
-        <label class="field-label">城市</label>
-        <n-select v-model:value="selectedCity" :options="cityOptions" filterable :disabled="!selectedProvince" placeholder="选择城市" />
-      </div>
-    </div>
-  </n-modal>
+    </n-modal>
+  </div>
 </template>
 
 <style scoped>
