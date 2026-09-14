@@ -25,6 +25,7 @@
     "fflate": "^0.8.3",
     "hls.js": "^1.6.16",
     "md5": "^2.3.0",
+    "morphicons": "^1.7.1",
     "naive-ui": "^2.44.1",
     "node-html-parser": "^7.1.0",
     "parse-torrent": "^11.0.24",

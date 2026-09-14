@@ -5,7 +5,7 @@ import { NIcon, NButton, NSlider, NPopover, NSelect, NPopconfirm } from 'naive-u
 import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
-  VolumeHighOutline, VolumeMuteOutline, ChevronUpOutline,
+  ChevronUpOutline,
   StopOutline, HeadsetOutline, CloseOutline,
   List as QueueIcon, MoonOutline,
   DesktopOutline,
@@ -17,6 +17,22 @@ import { useMusicShortcuts } from '@/composables/useMusicShortcuts'
 import { useFetchImage } from '@/composables/useFetchImage'
 import { useMusicRate } from '@/composables/useMusicRate'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
+import { MorphIcon } from 'morphicons/vue'
+
+// Play / Pause 用 SVG path（d 字符串）喂给 MorphIcon——morphicons 自带 spring
+// physics，在 ▶ ↔ ⏸ 切换时按 2D Procrustes 自动对齐两端并旋转/形变过渡。
+// 这正是 morphicons 的「A↔B 切换」杀手场景；持续动画它不擅长，那种需求用 CSS。
+//
+// 用 lucide 同款 stroke 风格（fill=none + stroke=currentColor）取代原实心填充，
+// 与整个 FooterPlayer 的线条风格一致；按 ctrl-play 的字体色继承即可。
+const PLAY_ICON_D = 'M6 4l14 8-14 8V4z'
+const PAUSE_ICON_D = 'M6 4h4v16H6zM14 4h4v16h-4z'
+
+// 音量按钮 lucide 同款：高音 3 subpath（喇叭主体 + 2 道声波弧），静音 3 subpath
+// （喇叭主体 + 2 道 ✕ 斜线）。1:1 subpath 对齐，morphicons 形变时喇叭主体保持
+// 不动，声波 ↔ 斜线互相形变。
+const VOLUME_HIGH_D = 'M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298zM16 9a5 5 0 0 1 0 6M19.364 18.364a9 9 0 0 0 0-12.728'
+const VOLUME_MUTE_D = 'M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298zm5.5 9.798L21 20M16.5 9.5l5 5'
 
 const musicStore = useMusicStore()
 const { src: footerCover } = useFetchImage(() => musicStore.currentSong?.cover || '')
@@ -284,9 +300,14 @@ function jumpToReader() {
         <n-button quaternary circle size="small" @click="player.prev()" :disabled="!hasCurrent">
           <template #icon><n-icon size="18"><PlaySkipBackOutline /></n-icon></template>
         </n-button>
-        <button class="ctrl-play" @click="player.togglePlay()" :disabled="!hasCurrent">
-          <svg v-if="!isPlaying" width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
-          <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>
+        <button class="ctrl-play" @click="player.togglePlay()" :disabled="!hasCurrent" :aria-label="isPlaying ? '暂停' : '播放'">
+          <MorphIcon
+            :icon="isPlaying ? PAUSE_ICON_D : PLAY_ICON_D"
+            :size="18"
+            :stroke-width="2"
+            spring="snappy"
+            reduced-motion="user"
+          />
         </button>
         <n-button quaternary circle size="small" @click="player.next()" :disabled="!hasCurrent">
           <template #icon><n-icon size="18"><PlaySkipForwardOutline /></n-icon></template>
@@ -376,8 +397,16 @@ function jumpToReader() {
         </n-popover>
         <n-popover trigger="click" placement="top">
           <template #trigger>
-            <n-button quaternary circle size="small">
-              <template #icon><n-icon size="16"><VolumeMuteOutline v-if="isMuted" /><VolumeHighOutline v-else /></n-icon></template>
+            <n-button quaternary circle size="small" :title="isMuted ? '取消静音' : '静音'">
+              <template #icon>
+                <MorphIcon
+                  :icon="isMuted ? VOLUME_MUTE_D : VOLUME_HIGH_D"
+                  :size="16"
+                  :stroke-width="2"
+                  spring="snappy"
+                  reduced-motion="user"
+                />
+              </template>
             </n-button>
           </template>
           <n-slider :value="player.engine.volume.value * 100" @update:value="(v: number) => player.engine.setVolume(v / 100)" :style="{ width: '120px', height: '20px' }" />

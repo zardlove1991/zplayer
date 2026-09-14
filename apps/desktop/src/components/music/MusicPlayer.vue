@@ -7,6 +7,7 @@ import {
   Heart, HeartOutline, ChevronDownOutline, DownloadOutline, CheckmarkCircle, CloudDownloadOutline,
   AddCircleOutline, VideocamOutline, SwapHorizontalOutline,
 } from '@vicons/ionicons5'
+import { MorphIcon } from 'morphicons/vue'
 import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, BUILTIN_MUSIC_SOURCES, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { NSelect } from 'naive-ui'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
@@ -194,6 +195,12 @@ function createPlaylistAndAdd() {
 
 // 播放倍速
 const { rateLabel, cycleMusicRate } = useMusicRate()
+
+// ▶ ↔ ⏸ 切换的 MorphIcon d 字符串（lucide stroke 风格，与 FooterPlayer 保持一致）。
+// 原版用 fill=currentColor 实心填充——morphicons 强制 fill="none"，所以这里改用
+// 同款 lucide 单 path 三角形 + 双竖线，视觉上仍能清楚区分播放/暂停。
+const PLAY_ICON_D = 'M6 4l14 8-14 8V4z'
+const PAUSE_ICON_D = 'M6 4h4v16H6zM14 4h4v16h-4z'
 
 const modeIcon = computed(() => {
   const m: Record<PlayMode, any> = { sequence: ListOutline, 'repeat-one': RepeatOutline, shuffle: ShuffleOutline }
@@ -563,9 +570,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <button
               class="room-play"
               @click="player.togglePlay()"
+              :aria-label="musicStore.playing ? '暂停' : '播放'"
             >
-              <svg v-if="!musicStore.playing" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              <MorphIcon
+                :icon="musicStore.playing ? PAUSE_ICON_D : PLAY_ICON_D"
+                :size="20"
+                :stroke-width="1.8"
+                spring="snappy"
+                reduced-motion="user"
+              />
             </button>
             <button class="room-aux" @click="player.next()">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg>

@@ -14,6 +14,7 @@ import TopBarCache from './components/TopBarCache.vue'
 import TopBarTheme from './components/TopBarTheme.vue'
 import TopBarUpdate from './components/TopBarUpdate.vue'
 import TopBarCalendar from './components/TopBarCalendar.vue'
+import { MorphIcon } from 'morphicons/vue'
 import { useSidebarCollapsed } from './composables/useSidebarCollapsed'
 import FooterPlayer from './components/FooterPlayer.vue'
 import AudioMiniBar from './components/audio/AudioMiniBar.vue'
@@ -56,6 +57,12 @@ const route = useRoute()
 const router = useRouter()
 const musicStore = useMusicStore()
 const musicPlayerShow = ref(false)
+
+// 侧栏 toggle 按钮的 A↔B 图标。两端结构完全对齐（外框 + 中线 + 3 装饰点），
+// morphicons 形变时外框+中线不动，3 个点从左滑到右——比直接换 svg 自然得多。
+// 重新设计：放弃原版「左半填充」的 fill 视觉，改为两侧分布的 3 个圆点 stroke。
+const SIDEBAR_EXPANDED_D = 'M3 5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5zM9.5 3v18M6 7h1M6 12h1M6 17h1'
+const SIDEBAR_COLLAPSED_D = 'M3 5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5zM9.5 3v18M17 7h1M17 12h1M17 17h1'
 const globalShortcutPlayer = useMusicPlayer()
 const tts = useNovelTtsGlobal()
 const audioPlayer = useAudioPlayer()
@@ -302,12 +309,14 @@ watch(
               <!-- 顶部栏 -->
               <header class="top-bar -drag">
                 <button class="tb-toggle -no-drag" :title="sidebarCollapsed ? '展开菜单' : '收起菜单'" @click="toggleSidebar" aria-label="切换侧栏">
-                  <svg class="tb-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="3" width="18" height="18" rx="2.5" />
-                    <path d="M9.5 3v18" />
-                    <!-- 展开态左侧面板填充，收起后空心，一眼区分状态 -->
-                    <path v-if="!sidebarCollapsed" d="M3 5.5A2.5 2.5 0 0 1 5.5 3h4v18h-4A2.5 2.5 0 0 1 3 18.5z" fill="currentColor" stroke="none" opacity="0.22" />
-                  </svg>
+                  <MorphIcon
+                    :icon="sidebarCollapsed ? SIDEBAR_COLLAPSED_D : SIDEBAR_EXPANDED_D"
+                    :size="17"
+                    :stroke-width="1.8"
+                    spring="snappy"
+                    reduced-motion="user"
+                    class="tb-toggle-icon"
+                  />
                 </button>
                 <div class="tb-spacer"></div>
                 <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><TopBarHistory /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
