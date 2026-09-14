@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { NModal, NSelect, NSpin } from 'naive-ui'
+import { NEmpty, NModal, NSelect, NSpin } from 'naive-ui'
 import type { MusicSong, MvDetail } from '@zplayer/shared/music'
 import { getMusicAdapter } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
@@ -20,11 +20,19 @@ const audioPlayer = useAudioPlayer()
 const loading = ref(false)
 const detail = ref<MvDetail | null>(null)
 const quality = ref('')
+/** 加载/解析失败时填入，供空状态分支渲染；保留弹窗由用户手动关闭 */
+const errorMessage = ref('')
 const videoRef = ref<HTMLVideoElement | null>(null)
 /** 打开弹窗时音乐是否在播，关闭时据此恢复 */
 const wasPlaying = ref(false)
 /** 直链带 wsSecret/wsTime 签名有时效，过期时自动重取一次 */
 let retriedOnOpen = false
+
+/** 空状态文案：loading 结束且 currentUrl 为空时展示。区分失败类型给用户可读原因。 */
+const emptyText = computed(() => {
+  if (errorMessage.value) return errorMessage.value
+  return '该 MV 暂无可播放地址（可能为 VIP / 区域限制 / 版权下架）'
+})
 
 const qualityOptions = computed(() => {
   return Object.keys(detail.value?.urls || {})
@@ -60,6 +68,7 @@ function closeFlow() {
   }
   detail.value = null
   quality.value = ''
+  errorMessage.value = ''
 }
 
 // immediate：宿主可能在挂载瞬间就传 show=true（先设 song 再设 show 的网格卡片），
@@ -94,19 +103,23 @@ async function loadDetail() {
   const mvId = props.song.mvId
   if (!mvId) return
   loading.value = true
+  errorMessage.value = ''
   // 换载/重取场景：先停掉旧视频再清数据，避免旧视频音轨与新 MV 叠播
   releaseVideo()
   detail.value = null
+  quality.value = ''
   try {
     const adapter = getMusicAdapter(props.song.source)
     const d = await adapter?.getMvDetail?.(mvId)
-    if (!d || !Object.keys(d.urls).length) throw new Error('MV 无可播放地址')
+    if (!d || !Object.keys(d.urls).length) {
+      errorMessage.value = '该 MV 暂无可播放地址（可能为 VIP / 区域限制 / 版权下架）'
+      return
+    }
     detail.value = d
     quality.value = Object.keys(d.urls).sort((a, b) => Number(b) - Number(a))[0] || ''
   }
   catch (e: any) {
-    showToast({ title: e?.message || 'MV 获取失败', icon: 'error' })
-    show.value = false
+    errorMessage.value = e?.message || 'MV 获取失败，请稍后重试'
   }
   finally {
     loading.value = false
@@ -176,6 +189,9 @@ function onVideoError() {
           />
         </div>
       </template>
+      <div v-else class="mv-empty">
+        <n-empty :description="emptyText" />
+      </div>
     </div>
   </n-modal>
 </template>
@@ -218,4 +234,5 @@ function onVideoError() {
   text-overflow: ellipsis;
 }
 .mv-quality { width: 96px; flex: none; }
+.mv-empty { padding: 40px 0; }
 </style>

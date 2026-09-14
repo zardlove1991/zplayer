@@ -55,10 +55,13 @@ const REFERER = 'http://music.163.com/'
  * 才能让 X-Forwarded-For / X-Real-IP 伪装"看起来像普通国内用户"。
  *
  * 段内末段用 1-254 随机，避免末段 0（网络地址）/ 255（广播地址）。
+ *
+ * 历史踩坑：2026-09 实测发现 116.255.0.0/16 被网易风控拉黑（命中后 weapi/mv/detail
+ * 返回 brs={}，实测 20 次 3 次命中 ≈15% 失败率），该网段滥用历史被记入信誉库。
+ * 已从列表剔除；如遇其他网段被封，由 getMvDetail 的 brs-empty 重试兜底（换 IP 再拉）。
  */
 const CN_IP_RANGES: Array<[number, number, number]> = [
   // 中国电信
-  [116, 255, 0], // 116.255.0.0/16
   [218, 192, 0], // 218.192.0.0/16
   [124, 232, 0], // 124.232.0.0/16
   [183, 14, 0], // 183.14.0.0/16
@@ -261,32 +264,46 @@ export class NeteaseAdapter implements IMusicAdapter {
    * MV 详情（IMusicAdapter.getMvDetail 实现，桌面端「看 MV」入口用）。
    * weapi/mv/detail 的 data.brs 直接携带各清晰度 mp4 直链（wsSecret/wsTime 签名，有时效），
    * 因此调用方每次现取、不要持久化；URL 统一改写 https（CDN 实测支持，规避打包态混合内容拦截）。
+   *
+   * brs-empty 重试：网易云风控会因 X-Real-IP（CN_IP_RANGES 随机）落在被滥用的网段
+   * 而在 code=200 的响应里把 brs 抽空（≈15% 历史失败率，已剔除 116.255.x.x）。
+   * 若仍有网段被封，每次重试 buildHeaders() 重新随机 IP，最多 3 次拿不到就按原错误抛出。
    */
   async getMvDetail(mvId: string): Promise<MvDetail> {
-    const { params, encSecKey } = encryptWeApi(JSON.stringify({ csrf_token: '', id: mvId }))
-    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
-    const data = await this.postRequest<any>(MV_DETAIL_API, body, this.buildHeaders())
-    const mv = data?.data
-    if (data?.code !== 200 || !mv)
-      throw new Error(`MV 详情获取失败 code=${data?.code ?? '?'}`)
+    const MAX_ATTEMPTS = 3
+    let lastError: Error | null = null
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const { params, encSecKey } = encryptWeApi(JSON.stringify({ csrf_token: '', id: mvId }))
+      const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+      const data = await this.postRequest<any>(MV_DETAIL_API, body, this.buildHeaders())
+      const mv = data?.data
+      if (data?.code !== 200 || !mv)
+        throw new Error(`MV 详情获取失败 code=${data?.code ?? '?'}`)
 
-    const urls: Record<string, string> = {}
-    for (const [quality, url] of Object.entries(mv.brs || {})) {
-      if (typeof url === 'string' && url)
-        urls[quality] = url.replace(/^http:/, 'https:')
+      const urls: Record<string, string> = {}
+      for (const [quality, url] of Object.entries(mv.brs || {})) {
+        if (typeof url === 'string' && url)
+          urls[quality] = url.replace(/^http:/, 'https:')
+      }
+      if (Object.keys(urls).length) {
+        return {
+          id: String(mv.id ?? mvId),
+          name: mv.name || '',
+          artist: mv.artistName || '',
+          cover: mv.cover || '',
+          duration: Math.floor((mv.duration || 0) / 1000),
+          urls,
+          playCount: Number(mv.playCount || 0) || undefined,
+        }
+      }
+      // brs 为空：记下错误，下次重试换 IP。code=200 + 空 brs 通常是命中风控黑名单网段。
+      lastError = new Error('MV 无可播放地址')
+      if (attempt < MAX_ATTEMPTS) {
+        await new Promise(r => setTimeout(r, 100 * attempt))
+        continue
+      }
     }
-    if (!Object.keys(urls).length)
-      throw new Error('MV 无可播放地址')
-
-    return {
-      id: String(mv.id ?? mvId),
-      name: mv.name || '',
-      artist: mv.artistName || '',
-      cover: mv.cover || '',
-      duration: Math.floor((mv.duration || 0) / 1000),
-      urls,
-      playCount: Number(mv.playCount || 0) || undefined,
-    }
+    throw lastError || new Error('MV 无可播放地址')
   }
 
   /** mv/first 与 artist/mvs 的条目结构略异（封面 cover vs imgurl），统一映射 */
