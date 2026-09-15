@@ -2,15 +2,21 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon, NPopover, NSlider } from 'naive-ui'
+import { MorphIcon } from 'morphicons/vue'
 import {
-  PlayOutline, PauseOutline,
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ChevronBackOutline, SpeedometerOutline,
-  MoonOutline, VolumeHighOutline, VolumeMuteOutline,
-  HeadsetOutline,
+  MoonOutline, HeadsetOutline,
 } from '@vicons/ionicons5'
 import { useAudioPlayer } from '@/audio/useAudioPlayer'
 import { resolveImageSrc } from '@/composables/useFetchImage'
+
+// 与全项目其他播放/暂停按钮同款（lucide stroke 风格），保证全平台视觉一致
+const PLAY_ICON_D = 'M6 4l14 8-14 8V4z'
+const PAUSE_ICON_D = 'M6 4h4v16H6zM14 4h4v16h-4z'
+// 音量：lucide volume-2 ↔ volume-x，3 subpath 同结构，喇叭主体不动
+const VOLUME_HIGH_D = 'M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298zM16 9a5 5 0 0 1 0 6M19.364 18.364a9 9 0 0 0 0-12.728'
+const VOLUME_MUTE_D = 'M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298zm5.5 9.798L21 20M16.5 9.5l5 5'
 
 defineOptions({ name: 'AudioPlayer' })
 
@@ -145,7 +151,13 @@ function onBack() {
           <n-icon size="26"><PlaySkipBackOutline /></n-icon>
         </button>
         <button class="ctrl ctrl--play" type="button" :aria-label="isPlaying ? '暂停' : '播放'" @click="player.togglePlay()">
-          <n-icon size="32"><PauseOutline v-if="isPlaying" /><PlayOutline v-else /></n-icon>
+          <MorphIcon
+            :icon="isPlaying ? PAUSE_ICON_D : PLAY_ICON_D"
+            :size="32"
+            :stroke-width="1.8"
+            spring="snappy"
+            reduced-motion="user"
+          />
         </button>
         <button class="ctrl ctrl--aux" type="button" :disabled="!hasNext" aria-label="下一集" @click="player.next()">
           <n-icon size="26"><PlaySkipForwardOutline /></n-icon>
@@ -195,7 +207,13 @@ function onBack() {
 
         <div class="vol">
           <button class="aux-btn aux-btn--icon" type="button" :aria-label="volume > 0 ? '静音' : '取消静音'" @click="toggleMute">
-            <n-icon size="16"><VolumeMuteOutline v-if="volume === 0" /><VolumeHighOutline v-else /></n-icon>
+            <MorphIcon
+              :icon="volume === 0 ? VOLUME_MUTE_D : VOLUME_HIGH_D"
+              :size="16"
+              :stroke-width="2"
+              spring="snappy"
+              reduced-motion="user"
+            />
           </button>
           <n-slider
             class="vol-slider"

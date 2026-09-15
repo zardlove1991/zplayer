@@ -2,13 +2,18 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
+import { MorphIcon } from 'morphicons/vue'
 import {
-  PlayOutline, PauseOutline,
   PlaySkipForwardOutline, PlaySkipBackOutline,
   HeadsetOutline,
 } from '@vicons/ionicons5'
 import { useAudioPlayer } from '@/audio/useAudioPlayer'
 import { resolveImageSrc } from '@/composables/useFetchImage'
+
+// 与 FooterPlayer / MusicPlayer 同款 ▶ ↔ ⏸（lucide 单 path 风格，
+// 1 subpath → 2 subpath 都能稳定形变）
+const PLAY_ICON_D = 'M6 4l14 8-14 8V4z'
+const PAUSE_ICON_D = 'M6 4h4v16H6zM14 4h4v16h-4z'
 
 const router = useRouter()
 const player = useAudioPlayer()
@@ -62,7 +67,13 @@ function onExpand() {
         <n-icon size="18"><PlaySkipBackOutline /></n-icon>
       </button>
       <button class="ctrl ctrl-play" type="button" :aria-label="isPlaying ? '暂停' : '播放'" @click="player.togglePlay()">
-        <n-icon size="20"><PauseOutline v-if="isPlaying" /><PlayOutline v-else /></n-icon>
+        <MorphIcon
+          :icon="isPlaying ? PAUSE_ICON_D : PLAY_ICON_D"
+          :size="20"
+          :stroke-width="2"
+          spring="snappy"
+          reduced-motion="user"
+        />
       </button>
       <button class="ctrl" type="button" :disabled="!hasNext" aria-label="下一集" @click="player.next()">
         <n-icon size="18"><PlaySkipForwardOutline /></n-icon>

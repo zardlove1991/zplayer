@@ -2,8 +2,9 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
+import { MorphIcon } from 'morphicons/vue'
 import {
-  ArrowBackOutline, BookOutline, AddOutline, GridOutline,
+  ArrowBackOutline, GridOutline,
   SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
 } from '@vicons/ionicons5'
 import {
@@ -41,6 +42,10 @@ const fallbackTitle = ref(routeTitle)
 const descExpanded = ref(false)
 const exporting = ref(false)
 const preparingBook = ref(false)
+// 书架按钮 morphicons A↔B：已加书 = 书（2 subpath：轮廓 + 中线），未加书 = +（2 subpath：横 + 竖）
+// 两端同 subpath 数——morphicons 形变时两条 subpath 一一对应，2D Procrustes 自动对齐
+const BOOKSHELF_BOOK_D = 'M256 160c16-63.16 76.43-95.41 208-96a15.94 15.94 0 0 1 16 16v288a16 16 0 0 1-16 16c-128 0-177.45 25.81-208 64c-30.37-38-80-64-208-64c-9.88 0-16-8.05-16-17.93V80a15.94 15.94 0 0 1 16-16c131.57.59 192 32.84 208 96zM256 160v288'
+const BOOKSHELF_ADD_D = 'M256 112v288M400 256H112'
 const exportFormatOptions = [
   { label: 'TXT 纯文本', key: 'txt' },
   { label: 'TXT(GBK)', key: 'txt-gbk' },
@@ -519,7 +524,15 @@ onUnmounted(() => {
                   {{ lastReadChapter ? '继续阅读' : '开始阅读' }}
                 </n-button>
                 <n-button size="medium" :type="isShelf ? 'default' : 'primary'" :secondary="isShelf" @click="toggleShelf">
-                  <template #icon><n-icon :component="isShelf ? BookOutline : AddOutline" /></template>
+                  <template #icon>
+                    <MorphIcon
+                      :icon="isShelf ? BOOKSHELF_BOOK_D : BOOKSHELF_ADD_D"
+                      :size="18"
+                      :stroke-width="2"
+                      spring="snappy"
+                      reduced-motion="user"
+                    />
+                  </template>
                   {{ isShelf ? '已在书架' : '加入书架' }}
                 </n-button>
               </div>

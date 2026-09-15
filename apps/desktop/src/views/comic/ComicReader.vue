@@ -2,8 +2,14 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NIcon, NEmpty, useMessage } from 'naive-ui'
-import { ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline, DownloadOutline, MoonOutline, SunnyOutline, SwapHorizontalOutline } from '@vicons/ionicons5'
+import { ArrowBackOutline, ChevronBackOutline, ChevronForwardOutline, DownloadOutline, SwapHorizontalOutline } from '@vicons/ionicons5'
+import { MorphIcon } from 'morphicons/vue'
 import { useComicReader, type ComicReaderHint } from '../../composables/useComicReader'
+
+// 与 TopBarTheme 同款 ☀ ↔ ☾ 自画路径（9 subpath 同结构，1 中心元素 + 8 装饰），
+// morphicons 2D Procrustes 能稳定对齐两端
+const SUN_ICON_D = 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12'
+const MOON_ICON_D = 'M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79zM12 2v1.5M12 20.5v1.5M4.93 4.93l1.06 1.06M18.01 18.01l1.06 1.06M2 12h1.5M20.5 12h1.5M4.93 19.07l1.06-1.06M18.01 5.99l1.06-1.06'
 
 const route = useRoute()
 const router = useRouter()
@@ -129,7 +135,13 @@ onUnmounted(() => {
           :title="isLight ? '切换为夜间' : '切换为日间'"
           @click="toggleBackground"
         >
-          <n-icon :component="isLight ? MoonOutline : SunnyOutline" size="18" />
+          <MorphIcon
+            :icon="isLight ? MOON_ICON_D : SUN_ICON_D"
+            :size="18"
+            :stroke-width="2"
+            spring="snappy"
+            reduced-motion="user"
+          />
         </button>
         <button
           class="topbar-btn"

@@ -238,8 +238,14 @@ function jumpToReader() {
           <template #icon><n-icon size="16"><StopOutline /></n-icon></template>
         </n-button>
         <button class="ctrl-play" @click="toggleTtsPlay" :disabled="ttsTotal === 0" :title="ttsPlaying ? '暂停' : '播放'">
-          <svg v-if="ttsPlaying" width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>
-          <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+          <MorphIcon
+            :icon="ttsPlaying ? PAUSE_ICON_D : PLAY_ICON_D"
+            :size="18"
+            color="#fff"
+            :stroke-width="2"
+            spring="snappy"
+            reduced-motion="user"
+          />
         </button>
       </div>
 

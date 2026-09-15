@@ -9,6 +9,7 @@ import { useMessage } from 'naive-ui'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { parseEpisodeUrl, usePlaybackSourceResolver, type PlaybackSourceResult } from '@/composables/usePlaybackSource'
+import { MorphIcon } from 'morphicons/vue'
 
 /**
  * 全局视频小窗（PC 端）。
@@ -253,6 +254,10 @@ function saveProgressNow() {
 }
 
 // ---- 交互 ----
+// 与全项目其他 ▶ ↔ ⏸ 按钮同款（lucide stroke 风格），保持视觉一致
+const PLAY_ICON_D = 'M6 4l14 8-14 8V4z'
+const PAUSE_ICON_D = 'M6 4h4v16H6zM14 4h4v16h-4z'
+
 function onTogglePlay() {
   const video = videoEl.value
   if (!video) return
@@ -306,8 +311,14 @@ onUnmounted(() => {
     </div>
 
     <button class="mvp-btn mvp-play" title="播放/暂停" @click.stop="onTogglePlay">
-      <svg v-if="playing" width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
-      <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z" /></svg>
+      <MorphIcon
+        :icon="playing ? PAUSE_ICON_D : PLAY_ICON_D"
+        :size="14"
+        color="#fff"
+        :stroke-width="2"
+        spring="snappy"
+        reduced-motion="user"
+      />
     </button>
     <button class="mvp-btn mvp-close" title="关闭小窗" @click.stop="onClose">
       <svg width="10" height="10" viewBox="0 0 24 24" fill="#fff"><path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.3 19.7l-1.41-1.42L9.18 12 2.89 5.71 4.3 4.29 10.59 10.58 16.89 4.3z" /></svg>
