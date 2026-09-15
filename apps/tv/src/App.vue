@@ -25,7 +25,7 @@ const route = useRoute()
 const musicPlayer = useMusicPlayer()
 const musicBarVisible = computed(() => !!musicPlayer.musicStore.currentSong && route.name !== 'MusicNowPlaying')
 
-const { isDark, currentTheme } = useThemeMode()
+const { isDark, currentTheme, setDataTheme } = useThemeMode()
 const settingStore = useSettingStore()
 const { themeOverrides } = useThemeOverrides()
 
@@ -45,13 +45,7 @@ function refreshAggregatePlugin(force = false) {
 }
 
 // 深浅色模式：<html data-theme> 驱动 style.css 里的 --bg-*/--text-* 变量
-watch(
-  isDark,
-  (dark) => {
-    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-  },
-  { immediate: true },
-)
+watch(isDark, (dark) => setDataTheme(dark), { immediate: true })
 
 function refreshOnForeground() {
   if (document.visibilityState === 'visible') {

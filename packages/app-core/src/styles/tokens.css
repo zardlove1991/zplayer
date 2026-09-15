@@ -97,3 +97,38 @@ html[data-theme="light"] {
 .font-display {
   font-family: var(--font-display);
 }
+
+/* ============================================
+ * 主题切换视觉过渡（View Transitions API）
+ * --vt-x / --vt-y 由 useViewTransition 在 pointerdown 时写入，
+ * 默认值 50% 让 TV / 无 pointer 设备的过渡从屏幕中心扩散。
+ * 仅在浏览器实际执行 startViewTransition() 时这两个伪元素存在；
+ * 不支持时浏览器直接 swap 整页（无视觉变化），下面的动画零成本忽略。
+ * ============================================ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 500ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 50%));
+  animation-name: zplayer-vt-circle-in;
+}
+::view-transition-old(root) {
+  animation-name: zplayer-vt-circle-out;
+}
+@keyframes zplayer-vt-circle-in {
+  to { clip-path: circle(150% at var(--vt-x, 50%) var(--vt-y, 50%)); }
+}
+@keyframes zplayer-vt-circle-out {
+  from { clip-path: circle(150% at var(--vt-x, 50%) var(--vt-y, 50%)); }
+  to   { clip-path: circle(0    at var(--vt-x, 50%) var(--vt-y, 50%)); }
+}
+/* 用户偏好 reduce-motion：跳过过渡（与 useViewTransition 的 JS 守卫双保险） */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.01ms;
+  }
+}

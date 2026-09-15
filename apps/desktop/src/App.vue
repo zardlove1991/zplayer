@@ -73,7 +73,7 @@ const showPlayerBar = computed(() =>
 
 const settingStore = useSettingStore()
 const startupUpdater = useAppUpdater()
-const { isDark, currentTheme } = useThemeMode()
+const { isDark, currentTheme, setDataTheme } = useThemeMode()
 
 // TV 跟随配置发布器：播放/音乐/外观偏好变化 → 防抖 PUT 到 WebDAV（TV 端拉取跟随）
 useTvFollowPublisher()
@@ -85,13 +85,7 @@ const { themeOverrides, primaryHex } = useThemeOverrides(() => ({
 }))
 
 // 深浅色模式：<html data-theme> 驱动 style.css 里的 --bg-*/--text-* 变量
-watch(
-  isDark,
-  (dark) => {
-    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-  },
-  { immediate: true },
-)
+watch(isDark, (dark) => setDataTheme(dark), { immediate: true })
 
 const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
   load: loadAggregatePluginFromWebDAV,

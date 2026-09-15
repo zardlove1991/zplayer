@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { darkTheme, lightTheme, type GlobalTheme } from 'naive-ui'
 import { useSettingStore } from '@zplayer/shared/video'
+import { withViewTransition } from './useViewTransition'
 
 /**
  * 系统深色偏好（模块级单例）：监听 matchMedia('(prefers-color-scheme: dark)')。
@@ -47,5 +48,12 @@ export function useThemeMode() {
 
   const currentTheme = computed<GlobalTheme>(() => (isDark.value ? darkTheme : lightTheme))
 
-  return { isDark, currentTheme }
+  function setDataTheme(dark: boolean) {
+    if (typeof document === 'undefined') return
+    withViewTransition(() => {
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+    })
+  }
+
+  return { isDark, currentTheme, setDataTheme }
 }
