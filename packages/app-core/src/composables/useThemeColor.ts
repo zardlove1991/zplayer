@@ -14,9 +14,13 @@ export function useThemeColor() {
   function apply(value: string) {
     const opt = themeColorOptions.find(c => c.value === value)
     const hex = opt?.primary || '#10b981'
+    // 浅主题色（amber/green/orange/pink/red/teal）配深字才能看清；
+    // 写死白字会让这些主题色的 .btn-primary / .brand-mark / --accent 实色块全部变成「白字浅底」。
+    const onPrimary = opt?.onPrimary || '#fff'
     withViewTransition(() => {
       const root = document.documentElement
       root.style.setProperty('--accent', hex)
+      root.style.setProperty('--on-primary', onPrimary)
       root.style.setProperty('--accent-hover', 'color-mix(in oklab, ' + hex + ' 92%, white)')
       root.style.setProperty('--accent-pressed', 'color-mix(in oklab, ' + hex + ' 88%, black)')
       root.style.setProperty('--accent-glow', 'color-mix(in oklab, ' + hex + ' 35%, transparent)')

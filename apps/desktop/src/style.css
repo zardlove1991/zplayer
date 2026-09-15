@@ -134,6 +134,14 @@ html[data-wallpaper="on"] {
   outline: none;
 }
 
+/* naive Button 的实心底色走 --n-color 变量，但 UnoCSS tailwind reset 的
+   `button { background-color: transparent }` 在 desktop 打包序下同样压过它
+   （TV 端 style.css 已有对应补丁 html.zp-tv .n-button）。恢复 --n-color 引用，
+   default 类型的 --n-color 本身就是 transparent，不受影响 */
+.n-button {
+  background-color: var(--n-color);
+}
+
 /* 通用工具类（.font-display 等已下沉 @zplayer/app-core tokens.css） */
 .-drag { -webkit-app-region: drag; }
 .-no-drag { -webkit-app-region: no-drag; }
@@ -162,7 +170,9 @@ html[data-wallpaper="on"] {
   border-radius: var(--radius-md);
   border: none;
   background: var(--accent);
-  color: #fff;
+  /* 文字色跟主题色亮度联动：amber/green/orange/pink/red/teal 用 --on-primary 深字，
+   * blue/purple 用白字。写死 #fff 会让浅主题色按钮文字消失。 */
+  color: var(--on-primary, #fff);
   font-family: var(--font-body);
   font-size: 13px;
   font-weight: 500;

@@ -27,6 +27,11 @@ export function useThemeOverrides(
 
   const themeOverrides = computed<GlobalThemeOverrides>(() => {
     const hex = primaryHex.value
+    // 主题色对应的前景文字色：浅主题色（amber/green/orange/pink/red/teal）
+    // 配深字才有可读性；深主题色（blue/purple）配白字勉强达标。
+    // 写死白字会让 amber/orange 等浅色按钮变成「白字浅色底」基本看不见。
+    const currentOption = themeColorOptions.find(c => c.value === settingStore.themeColorValue)
+    const onPrimary = currentOption?.onPrimary ?? '#fff'
     const base: GlobalThemeOverrides = {
       common: {
         primaryColor: hex,
@@ -36,7 +41,7 @@ export function useThemeOverrides(
         borderRadiusSmall: '6px',
       },
       Button: {
-        textColorPrimary: '#fff',
+        textColorPrimary: onPrimary,
         colorPrimary: hex,
         colorHoverPrimary: hex,
         colorPressedPrimary: hex,
