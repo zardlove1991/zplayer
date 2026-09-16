@@ -79,8 +79,10 @@ function closeFlow() {
   quality.value = ''
 }
 
+// 不能写 `void visible ? a() : b()`：void 优先级高于 ?:，恒走 else（打开时永不加载详情）
 watch(show, (visible) => {
-  void visible ? openFlow() : closeFlow()
+  if (visible) void openFlow()
+  else closeFlow()
 }, { immediate: true })
 
 watch(() => `${props.song.source}:${props.song.id}`, () => {
