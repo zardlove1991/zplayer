@@ -874,7 +874,8 @@ function onDocFullscreenChange() {
 }
 
 watch(currentIndex, () => {
-  if (showEpisodes.value) scrollCurrentEpisodeIntoView()
+  // 宽屏下面板常驻但 showEpisodes 可能为 false，连播时也要跟随当前集
+  if (showEpisodes.value || isWideLayout.value) scrollCurrentEpisodeIntoView()
 })
 
 // === 宽屏左右布局：页面可用宽 ≥1024px 时选集面板常驻右侧（sticky），窄窗口自动退回上下堆叠 ===
@@ -1133,7 +1134,9 @@ const {
   max-width: 1520px;
   grid-template-columns: minmax(0, 1fr) 300px;
 }
-/* 宽屏左列各块固定占第 1 列；选集面板独占第 2 列并跨全部 5 行（与左列块数一致） */
+/* 宽屏左列各块固定占第 1 列；选集面板独占第 2 列并跨全部行。
+   注意只能写死行数（当前左列 5 块）：网格行全是隐式的，1 / -1 的负数
+   只数显式网格、会退化成 span 1。左列增减块数时必须同步这里。 */
 .player-layout.is-wide > :not(.side-col) { grid-column: 1; }
 .player-layout.is-wide > .side-col {
   grid-column: 2;

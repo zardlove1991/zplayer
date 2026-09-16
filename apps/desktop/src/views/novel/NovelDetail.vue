@@ -43,9 +43,11 @@ const descExpanded = ref(false)
 const exporting = ref(false)
 const preparingBook = ref(false)
 // 书架按钮 morphicons A↔B：已加书 = 书（2 subpath：轮廓 + 中线），未加书 = +（2 subpath：横 + 竖）
-// 两端同 subpath 数——morphicons 形变时两条 subpath 一一对应，2D Procrustes 自动对齐
-const BOOKSHELF_BOOK_D = 'M256 160c16-63.16 76.43-95.41 208-96a15.94 15.94 0 0 1 16 16v288a16 16 0 0 1-16 16c-128 0-177.45 25.81-208 64c-30.37-38-80-64-208-64c-9.88 0-16-8.05-16-17.93V80a15.94 15.94 0 0 1 16-16c131.57.59 192 32.84 208 96zM256 160v288'
-const BOOKSHELF_ADD_D = 'M256 112v288M400 256H112'
+// 两端同 subpath 数——morphicons 形变时两条 subpath 一一对应，2D Procrustes 自动对齐。
+// 必须用 24 网格坐标：MorphIcon 硬编码 viewBox="0 0 24 24"，ionicons 的 512 坐标系
+// path 会整条画在视口外（图标不可见）。
+const BOOKSHELF_BOOK_D = 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z'
+const BOOKSHELF_ADD_D = 'M12 5v14M5 12h14'
 const exportFormatOptions = [
   { label: 'TXT 纯文本', key: 'txt' },
   { label: 'TXT(GBK)', key: 'txt-gbk' },
