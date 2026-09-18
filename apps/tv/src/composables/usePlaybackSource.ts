@@ -2,7 +2,8 @@
 // 从 desktop 同名 composable 裁剪的 TV 版：只保留「在线解析」路径
 // （desktop 的本地缓存命中分支依赖 zplayer-cache:* Electron IPC，TV MVP 无缓存体系）。
 import type { CmsPlayUrl } from '@zplayer/shared/video'
-import { useSource } from '@zplayer/shared/video'
+import { resolveMediaFromPlayPage, useSource } from '@zplayer/shared/video'
+import { proxyUrl } from '@/api/http'
 
 const DIRECT_MEDIA_URL = /\.(?:m3u8|mpd|mp4|flv|mkv|webm)(?:[?#]|$)/i
 
@@ -51,6 +52,14 @@ export function usePlaybackSourceResolver() {
       const results = await adapter.getPlayUrl(request.playFlag, onlineUrl)
       onlineUrl = results.find(item => item.url)?.url || ''
       if (!onlineUrl) throw new Error('播放地址解析失败')
+    }
+    // 上游给「播放页」地址（无扩展名，jisu 系 CMS 常见）：抓页提取真实流地址。
+    // TV dev 的页面抓取也走 /__proxy/（浏览器 CORS），Capacitor 原生态 proxyUrl 原样返回
+    if (!DIRECT_MEDIA_URL.test(onlineUrl)) {
+      const resolved = await resolveMediaFromPlayPage(onlineUrl, {
+        fetchImpl: (url, init) => fetch(proxyUrl(url), init),
+      })
+      if (resolved) onlineUrl = resolved
     }
     return { onlineUrl, playbackUrl: onlineUrl }
   }

@@ -5,9 +5,11 @@ import { NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
 import { Home, Videocam } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
-import { useSiteStore } from '@zplayer/shared/video'
+import { useSiteStore, useSourceSwitch, type SourceSwitchCandidate } from '@zplayer/shared/video'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { proxyUrl } from '@/api/http'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
+import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { createDPlayerLoader } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { suspendTvNavigation, resumeTvNavigation, focusFirst, clearTvFocus, focusTvElement } from '@/composables/useTvFocus'
@@ -28,6 +30,7 @@ const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
 const resolvePlaybackSource = usePlaybackSourceResolver()
+const { loadSwitchTarget } = useSourceSwitch()
 
 // === 路由参数 ===
 const filmId = ref('')
@@ -71,6 +74,9 @@ let playerLoader: Awaited<ReturnType<typeof createDPlayerLoader>> | null = null
 const attemptedRouteIndexes = new Set<number>()
 let skipSession = 0
 let resolveSession = 0
+// 当前加载器对应的集号：切集解析失败时旧播放器未销毁，videoEl.currentTime 仍是上一集的，
+// retry/换源取「已看位置」前必须校验一致（否则连播失败会把新集 seek 到上一集片尾 → 连环跳集）
+let playerEpisodeIndex = -1
 // 期 3:onMetadata 写入,onTimeUpdate + autoSkipOutro 读取,提到端外层共享
 let outroStartTime: number | null = null
 let isPageActive = true
@@ -290,6 +296,125 @@ function goVideoDetail() {
   router.push({ path: `/detail/${filmId.value}`, query: { site: siteStore.currentSiteId } })
 }
 
+// === 换源（当前源资源播不出来时，切到其他启用站点的同款资源） ===
+const showSourceSwitch = ref(false)
+const switchingSource = ref(false)
+const errorSwitchButtonRef = ref<HTMLButtonElement | null>(null)
+const osdSwitchButtonRef = ref<HTMLButtonElement | null>(null)
+
+/** 换源区块共用的「当前集已看位置」：播放器加载的不是当前集（切集解析失败残留）时视为无位置。 */
+function currentWatchedTime(): number {
+  if (!videoEl.value || playerEpisodeIndex !== currentIndex.value) return 0
+  return videoEl.value.currentTime || 0
+}
+
+function openSourceSwitch() {
+  showSourceSwitch.value = true
+  // 弹层焦点交给全局引擎（n-modal 打开期间候选自动圈定在弹窗内）
+  resumeTvNavigation()
+}
+
+function closeSourceSwitch() {
+  showSourceSwitch.value = false
+  // 焦点还回去：错误态回重试按钮；OSD 态回换源按钮；播放态重新接管按键
+  if (error.value) {
+    nextTick(() => focusTvElement(errorSwitchButtonRef.value))
+  }
+  else if (showControls.value) {
+    nextTick(() => focusTvElement(osdSwitchButtonRef.value))
+  }
+  else {
+    suspendTvNavigation()
+    clearTvFocus()
+  }
+}
+
+/**
+ * 换源失败的收尾：作废旧解析会话后 loading 可能悬空，无存活播放器（本就在错误态 /
+ * 切集解析中）时用 showPlaybackError 复位并恢复「重试」；播放健康时的主动换源失败只
+ * toast，不打断在播。
+ */
+function recoverFromSwitchFailure(msg: string) {
+  showToast({ title: msg })
+  const hasLivePlayer = playerEpisodeIndex === currentIndex.value && !!videoEl.value && !error.value
+  if (!hasLivePlayer) showPlaybackError(msg)
+}
+
+async function handleSwitchSource(candidate: SourceSwitchCandidate) {
+  if (switchingSource.value) return
+  switchingSource.value = true
+  // 作废旧源 in-flight 解析，防止 await 详情期间旧 URL 抢先 initPlayer
+  resolveSession++
+  // 旧源已播进度先落旧 (id, siteId) 历史键，再切站点语义；新源进度后续自然落新键。
+  // 播放器加载的不是当前集（切集解析失败残留）时不落：旧集位置会写成新集的持久化进度
+  if (playerEpisodeIndex === currentIndex.value) saveProgress()
+  const seek = Math.max(currentWatchedTime(), seekTime.value || 0)
+  try {
+    const target = await loadSwitchTarget(candidate, {
+      name: getEpisodeName(currentIndex.value),
+      index: currentIndex.value,
+    })
+    if (!target) {
+      recoverFromSwitchFailure(`「${candidate.siteName}」详情加载失败，换源未生效`)
+      return
+    }
+
+    // 先校验并重建线路集（新站详情的每条线路都成为 OSD 可切换线路，TV routes 契约），
+    // 校验过了才切站点语义——避免「站点已切、播放状态还是旧源」的不一致中间态
+    const nextRoutes = (target.detail.playFlags || [])
+      .map((flag, index) => ({ flag, urls: target.detail.playUrls[index] || [] }))
+      .filter(item => item.flag && item.urls.length)
+    if (!nextRoutes.length) {
+      recoverFromSwitchFailure(`「${candidate.siteName}」没有可用线路，换源未生效`)
+      return
+    }
+
+    siteStore.setCurrentSite(candidate.siteId)
+    filmId.value = target.detail.id
+    filmName.value = target.detail.name || filmName.value
+    filmPic.value = target.detail.pic || ''
+    playbackRoutes.value = nextRoutes
+    activeRouteIndex.value = 0
+    applyPlaybackRoute(0)
+    currentIndex.value = target.episodeIndex
+    resetRouteAttempts()
+    autoSwitchMessage.value = ''
+    // 同步路由参数（query 契约与 Detail.goPlay 缺省分支一致）。
+    // 注意：TV App.vue 按 fullPath key RouterView，replace 会重挂载本页——实际续播位置
+    // 走的是「旧实例 onUnmounted 的 saveProgress() 落新 (id, siteId, flag, ep) 历史键 →
+    // 新实例 onMounted getProgress 读回」这条隐性链（下方 resolveAndPlay 会被卸载守卫作废，
+    // 只作 replace 未生效时的兜底）。因此 onUnmounted 里 saveProgress 必须先于 destroyPlayer，
+    // 重排会让换源续播静默退化成从头播。
+    router.replace({
+      path: '/player',
+      query: {
+        id: target.detail.id,
+        // name/pic/flag/routes 与 Detail.goPlay 同契约：生产方编码一次，onMounted 会显式 decode 一次
+        name: encodeURIComponent(filmName.value),
+        pic: encodeURIComponent(filmPic.value),
+        index: String(target.episodeIndex),
+        flag: encodeURIComponent(playFlag.value),
+        routes: encodeURIComponent(JSON.stringify(playbackRoutes.value)),
+      },
+    })
+    // 退出弹层/OSD，回播放模式（同 retryPlayback）
+    showSourceSwitch.value = false
+    showControls.value = false
+    showEpisodes.value = false
+    error.value = ''
+    suspendTvNavigation()
+    clearTvFocus()
+    showToast({ title: `已换源：${candidate.siteName} · ${target.episodeName}` })
+    await resolveAndPlay(currentIndex.value, seek)
+  }
+  catch {
+    recoverFromSwitchFailure('换源失败，请重试其他源')
+  }
+  finally {
+    switchingSource.value = false
+  }
+}
+
 // === 解析播放地址 ===
 async function resolveAndPlay(index: number, seek = 0) {
   loading.value = true
@@ -346,6 +471,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
   destroyPlayer()
   const session = ++skipSession
+  playerEpisodeIndex = currentIndex.value
   hasSkippedOutro.value = false
 
   // 播放 URL 过代理：B 站等 CDN 强校验 Referer（desktop 靠 Electron session 注入，TV 没有）。
@@ -476,6 +602,7 @@ function destroyPlayer() {
     playerLoader = null
   }
   videoEl.value = null
+  playerEpisodeIndex = -1
 }
 
 // === 进度保存 ===
@@ -613,6 +740,7 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
           <div class="error-text">{{ error }}</div>
           <div class="error-actions">
             <button v-if="playUrls.length" ref="retryButtonRef" class="error-action" v-tv-focus @click="retryPlayback">重试</button>
+            <button v-if="filmId" ref="errorSwitchButtonRef" class="error-action" v-tv-focus @click="openSourceSwitch">换源播放</button>
             <button v-if="filmId" ref="detailButtonRef" class="error-action" v-tv-focus @click="goVideoDetail">回详情换线路</button>
           </div>
         </div>
@@ -634,6 +762,7 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
               :class="{ active: playerStore.defaultPlaybackRate === rate }"
               @click="setPlaybackRate(rate)"
             >{{ rate }}x</button>
+            <button ref="osdSwitchButtonRef" class="osd-action" v-tv-focus title="切换到其他站点的同款资源" @click="openSourceSwitch">换源</button>
           </div>
           <div v-if="playbackRoutes.length > 1" class="osd-routes">
             <button
@@ -695,6 +824,18 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
         </div>
       </div>
     </div>
+
+    <!-- 换源弹层：n-modal 由 useTvFocus 引擎接管焦点（Esc 只关弹层不退路由） -->
+    <SourceSwitchModal
+      v-if="showSourceSwitch"
+      :show="showSourceSwitch"
+      :film-name="filmName"
+      :current-site-id="siteStore.currentSiteId"
+      :current-site-name="siteStore.currentSite?.name"
+      :switching="switchingSource"
+      @close="closeSourceSwitch"
+      @select="handleSwitchSource"
+    />
   </div>
 </template>
 

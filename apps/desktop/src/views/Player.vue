@@ -11,11 +11,11 @@ import { useIntroSkip, type IntroSkipPlan } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyUrl, proxyResourceUrl } from '@/api/http'
-import { useFilm } from '@zplayer/shared/video'
+import { useFilm, useSourceSwitch, type SourceSwitchCandidate } from '@zplayer/shared/video'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
-import { createDPlayerLoader } from '@zplayer/app-core/utils/createDPlayerLoader'
+import { createDPlayerLoader, looksLikeHls } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { deriveEpisodeKey } from '@/utils/video-cache'
@@ -28,6 +28,7 @@ import type { PlayState } from '@zplayer/shared/watch-room'
 import { useSubtitle } from '@/subtitle/useSubtitle'
 import SubtitleSearchModal from '@/components/SubtitleSearchModal.vue'
 import TorrentAddModal from '@/components/TorrentAddModal.vue'
+import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
@@ -42,6 +43,7 @@ const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
 const videoMiniStore = useVideoMiniPlayerStore()
 const { getPlayUrl } = useFilm()
+const { loadSwitchTarget } = useSourceSwitch()
 const resolvePlaybackSource = usePlaybackSourceResolver()
 const message = useMessage()
 const cache = useVideoCache()
@@ -200,6 +202,9 @@ const episodeScrollTargetIndex = ref(-1)
 const playerContainer = ref<HTMLDivElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
 let playerLoader: Awaited<ReturnType<typeof createDPlayerLoader>> | null = null
+// 当前加载器对应的集号：切集解析失败时旧播放器未销毁，videoEl.currentTime 仍是上一集的，
+// retry/换源取「已看位置」前必须校验一致（否则连播失败会把新集 seek 到上一集片尾 → 连环跳集）
+let playerEpisodeIndex = -1
 let skipSession = 0
 let resolveSession = 0
 let isPageActive = true
@@ -384,6 +389,9 @@ function handoffToMiniPlayer() {
   const video = videoEl.value
   if (!video || !currentPlayUrl.value || error.value || loading.value) return
   const playbackUrl = currentPlaybackUrl.value || currentPlayUrl.value
+  // HLS 判定跟随 createDPlayerLoader 的最终决策（isHls）：无扩展名地址会被盲试 HLS，
+  // 仅按 URL 后缀猜会把正在播的 HLS 流以 video 类型交接给小窗（切页后小窗黑屏）
+  const isHlsPlayback = playerLoader?.isHls ?? looksLikeHls(playbackUrl)
   videoMiniStore.start({
     filmId: filmId.value,
     filmName: filmName.value,
@@ -394,7 +402,7 @@ function handoffToMiniPlayer() {
     episodeName: getEpisodeName(currentIndex.value),
     playUrls: playUrls.value,
     src: playbackUrl,
-    videoType: playbackUrl.includes('.m3u8') || playbackUrl.includes('.mpd') ? 'hls' : 'video',
+    videoType: isHlsPlayback ? 'hls' : 'video',
     currentTime: video.currentTime || 0,
     duration: video.duration || 0,
   })
@@ -511,6 +519,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   destroyPlayer()
   console.log('[player] initPlayer url=', url.slice(0, 120))
   const session = ++skipSession
+  playerEpisodeIndex = currentIndex.value
   hasSkippedOutro.value = false
 
   try {
@@ -780,6 +789,7 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
     playerLoader = null
   }
   videoEl.value = null
+  playerEpisodeIndex = -1
 }
 
 // === 进度保存 ===
@@ -829,6 +839,95 @@ function toggleEpisodes() {
   if (showEpisodes.value) {
     episodesRendered.value = true
     if (episodeScrollTargetIndex.value !== currentIndex.value) scrollCurrentEpisodeIntoView()
+  }
+}
+
+// === 换源（当前源资源播不出来时，切到其他启用站点的同款资源） ===
+const showSourceSwitch = ref(false)
+const switchingSource = ref(false)
+
+/** 换源区块共用的「当前集已看位置」：播放器加载的不是当前集（切集解析失败残留）时视为无位置。 */
+function currentWatchedTime(): number {
+  if (!videoEl.value || playerEpisodeIndex !== currentIndex.value) return 0
+  return videoEl.value.currentTime || 0
+}
+
+/** 错误遮罩里的重试：优先续播已看到的位置（解析失败时 videoEl 为空则退回本次请求的 seek）。 */
+function retryPlayback() {
+  resolveAndPlay(currentIndex.value, Math.max(currentWatchedTime(), seekTime.value || 0))
+}
+
+/**
+ * 换源失败的收尾：作废旧解析会话后 loading 可能悬空，无存活播放器（本就在错误态 /
+ * 切集解析中）时必须复位 loading 并恢复错误遮罩，让「重试」可达；
+ * 播放健康时的主动换源失败只 toast，不用错误遮罩盖住在播视频。
+ */
+function recoverFromSwitchFailure(msg: string) {
+  message.error(msg)
+  const hasLivePlayer = playerEpisodeIndex === currentIndex.value && !!videoEl.value && !error.value
+  if (!hasLivePlayer) {
+    loading.value = false
+    error.value = msg
+  }
+}
+
+async function handleSwitchSource(candidate: SourceSwitchCandidate) {
+  if (switchingSource.value || isTorrent.value) return
+  if (isInRoom.value && !isOwner.value) {
+    message.info('观影室跟随房主中，不能换源')
+    return
+  }
+  switchingSource.value = true
+  // 作废旧源 in-flight 解析（切集失败重试期间点换源等），防止 await 详情期间旧 URL 抢先 initPlayer
+  resolveSession++
+  // 旧源已播进度先落旧 (id, siteId) 历史键，再切站点语义；新源进度后续自然落新键。
+  // 播放器加载的不是当前集（切集解析失败残留）时不落：旧集位置会写成新集的持久化进度
+  if (playerEpisodeIndex === currentIndex.value) saveProgress()
+  const seek = Math.max(currentWatchedTime(), seekTime.value || 0)
+  try {
+    const target = await loadSwitchTarget(candidate, {
+      name: getEpisodeName(currentIndex.value),
+      index: currentIndex.value,
+    })
+    if (!target) {
+      recoverFromSwitchFailure(`「${candidate.siteName}」详情加载失败，换源未生效`)
+      return
+    }
+
+    siteStore.setCurrentSite(candidate.siteId)
+    filmId.value = target.detail.id
+    filmName.value = target.detail.name || filmName.value
+    filmPic.value = target.detail.pic || ''
+    playFlag.value = target.detail.playFlags?.[target.flagIndex] || ''
+    playUrls.value = target.detail.playUrls[target.flagIndex] || []
+    playUrlNames.value = playUrls.value.map((raw) => {
+      const parts = raw.split('$')
+      return parts.length > 1 ? parts[0] : ''
+    })
+    currentIndex.value = target.episodeIndex
+    // 同步路由参数（query 契约与 main.js goPlayer 一致）：刷新 / 迷你窗交接 / 回详情都拿到新源
+    router.replace({
+      path: '/player',
+      query: {
+        id: target.detail.id,
+        // name/pic/flag/urls 与 Detail.goPlayer 同契约：生产方编码一次，onMounted 会显式 decode 一次
+        name: encodeURIComponent(filmName.value),
+        pic: encodeURIComponent(filmPic.value),
+        index: String(target.episodeIndex),
+        flag: encodeURIComponent(playFlag.value),
+        urls: encodeURIComponent(JSON.stringify(playUrls.value)),
+      },
+    })
+    showSourceSwitch.value = false
+    error.value = ''
+    message.success(`已换源：${candidate.siteName} · ${target.episodeName}`)
+    await resolveAndPlay(target.episodeIndex, seek)
+  }
+  catch {
+    recoverFromSwitchFailure('换源失败，请重试其他源')
+  }
+  finally {
+    switchingSource.value = false
   }
 }
 
@@ -911,6 +1010,8 @@ function handleRemoteChange(state: PlayState) {
   const epLabel = state.episode ? ` 第${state.episode}集` : ''
   message.info(`房主切到：${label}${epLabel}`)
   // 直接播放房主 URL，不跳路由 / 不走本地 playUrls
+  // seekTime 同步：retry/换源取「已看位置」兜底时不能退回到上一集残留的 seek
+  seekTime.value = state.currentTime || 0
   initPlayer(state.url, state.currentTime || 0)
   // 尝试更新选集显示（URL 匹配本地列表时）
   const idx = episodes.value.findIndex(e => e.url === state.url)
@@ -970,9 +1071,13 @@ const {
           <div class="loading-text">加载中...</div>
         </div>
 
-        <!-- 错误覆盖层 -->
+        <!-- 错误覆盖层：重试 + 换源（资源播不出来的两条出路） -->
         <div v-else-if="error" class="error-mask">
           <div class="error-text">{{ error }}</div>
+          <div v-if="!isTorrent" class="error-actions">
+            <button class="error-btn" @click="retryPlayback">重试</button>
+            <button class="error-btn primary" @click="showSourceSwitch = true">换源播放</button>
+          </div>
         </div>
 
         <!-- 快速跳过按钮（片头区域浮动） -->
@@ -988,6 +1093,14 @@ const {
         <!-- 右上工具组：字幕 / 磁力 + 箭头弹出菜单 -->
         <div v-if="showSubtitleMenu" class="tools-backdrop" @click="showSubtitleMenu = false"></div>
         <div class="media-tools">
+          <button
+            v-if="!isTorrent"
+            class="tool-btn"
+            title="切换到其他站点的同款资源"
+            @click="showSourceSwitch = true"
+          >
+            换源
+          </button>
           <button class="tool-btn" title="在线搜索字幕" @click="showSubtitleSearch = true">
             字幕
           </button>
@@ -1039,6 +1152,16 @@ const {
           :show="true"
           @close="showTorrentAdd = false"
           @play="onTorrentPlay"
+        />
+
+        <SourceSwitchModal
+          v-if="showSourceSwitch"
+          :film-name="filmName"
+          :current-site-id="siteStore.currentSiteId"
+          :current-site-name="siteStore.currentSite?.name"
+          :switching="switchingSource"
+          @close="showSourceSwitch = false"
+          @select="handleSwitchSource"
         />
 
         <!-- 片尾跳过提示 -->
@@ -1210,12 +1333,30 @@ const {
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 16px;
   background: rgba(0, 0, 0, 0.85);
   z-index: 10;
 }
 .error-text { font-size: 14px; color: var(--danger); }
+.error-actions { display: flex; gap: 10px; }
+.error-btn {
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+.error-btn:hover { background: rgba(255, 255, 255, 0.16); transform: scale(1.04); }
+.error-btn:active { transform: scale(0.97); }
+.error-btn.primary { background: var(--accent); border-color: var(--accent); }
+.error-btn.primary:hover { background: var(--accent); filter: brightness(1.12); }
 
 /* 快速跳过按钮（片头区域） */
 .quick-skip-btn {

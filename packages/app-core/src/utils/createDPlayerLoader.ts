@@ -97,9 +97,14 @@ export interface DPlayerLoader {
   destroy(): void
 }
 
+/** URL 启发式 HLS 判定（.m3u8/.mpd 后缀）。端侧其它需要猜类型的地方统一用这个，别再散写 includes */
+export function looksLikeHls(url: string): boolean {
+  return url.includes('.m3u8') || url.includes('.mpd')
+}
+
 export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Promise<DPlayerLoader> {
   const playbackUrl = opts.proxyUrl(opts.url)
-  const isHls = playbackUrl.includes('.m3u8') || playbackUrl.includes('.mpd')
+  let isHls = looksLikeHls(playbackUrl)
   const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(playbackUrl)
 
   if (isHls && !Hls.isSupported()) {
@@ -107,8 +112,14 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
     throw new Error('当前环境不支持 HLS 播放')
   }
   if (!isHls && !isDirect) {
-    opts.onFatalError?.('暂不支持此播放格式')
-    throw new Error('暂不支持此播放格式')
+    // 无扩展名地址不再直接判死：上游解析链可能漏掉「播放页」转直链（jisu 系包装页），
+    // 或地址本身就是无扩展名的 m3u8。Hls 可用时按 HLS 尝试——hls.js 拉到非 HLS 内容
+    // 会走 fatal error → 端错误遮罩（可重试/换源）；无 Hls 环境维持原报错。
+    if (!Hls.isSupported()) {
+      opts.onFatalError?.('暂不支持此播放格式')
+      throw new Error('暂不支持此播放格式')
+    }
+    isHls = true
   }
 
   let hlsInstance: Hls | null = null

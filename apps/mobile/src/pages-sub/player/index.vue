@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { VideoMiniSession } from '@/stores/video-mini-player';
-import { createAdapter, useHistoryStore , usePlayerStore , useSiteStore  } from '@zplayer/shared/video';
+import type { SourceSwitchCandidate } from '@zplayer/shared/video';
+import { createAdapter, useHistoryStore , usePlayerStore , useSiteStore , useSourceSwitch  } from '@zplayer/shared/video';
 
 
 
@@ -175,6 +176,8 @@ onLoad((options: any) => {
   }
   else {
     loading.value = false;
+    // 无集列表（收藏/历史旧数据路径）：换源是主要出路，给错误遮罩而不是黑屏
+    errorMsg.value = '没有播放地址，可尝试换源播放';
   }
 });
 
@@ -211,15 +214,23 @@ function handoffToMiniPlayer() {
 async function resolveAndPlay(index: number, seek: number = 0) {
   clearUnmuteTimer();
   loading.value = true;
+  // 发起新一次播放尝试即清错误态：上集失败留下的遮罩不能盖住正在加载的新集
+  // （handleLoaded 的清除仍保留，兜 15s 超时后迟到成功的场景）
+  errorMsg.value = '';
   armDirectLoadGuard();
   seekTime.value = seek;
   hasResumed.value = false;
   hlsMuted.value = false;
+  // 复位最近播放位置：lastPlayTime 属于上一轮播放（可能是上一集），
+  // 不复位的话换源/切集失败后的续播 seek 会拿到旧集的片尾位置
+  lastPlayTime.value = 0;
+  lastDuration.value = 0;
 
   // 单集跳转（缓存页只传 1 个 URL，但 index 用的是 epIndex）时 index 可能超界，fallback 到首条
   const rawUrl = playUrls.value[index] || playUrls.value[0];
   if (!rawUrl) {
     loading.value = false;
+    errorMsg.value = '没有播放地址，可尝试换源播放';
     return;
   }
 
@@ -251,13 +262,14 @@ async function resolveAndPlay(index: number, seek: number = 0) {
     catch (e) {
       console.error('直链解析失败:', e);
       loading.value = false;
-      uni.showToast({ title: '视频加载失败', icon: 'none' });
+      errorMsg.value = '视频加载失败，可尝试换源播放';
     }
     return;
   }
 
   if (!siteStore.currentSite) {
     loading.value = false;
+    errorMsg.value = '没有可用视频源，请先在「我的-源管理」添加';
     return;
   }
 
@@ -287,15 +299,21 @@ async function resolveAndPlay(index: number, seek: number = 0) {
       console.log(`[cache-play] adapter分支 source=${playSource.source} type=${videoType.value} playUrl=${playUrl.value.slice(0, 160)}`)
       if (videoType.value === 'hls') hlsMuted.value = true;
     }
+    else {
+      // 源返回了空解析结果：不报错但不播，给错误遮罩指路换源
+      errorMsg.value = '未解析到可播放的地址，可尝试换源播放';
+    }
   } catch (e) {
     console.error('Failed to resolve play URL:', e);
-    uni.showToast({ title: '解析失败', icon: 'none' });
+    errorMsg.value = '解析失败，可尝试换源播放';
   } finally {
     loading.value = false;
   }
 }
 
 function handleLoaded(e: any) {
+  // 迟到成功（15s 超时已置错误遮罩后视频才加载出来）：先清错误态，遮罩不能盖住正在播的画面
+  errorMsg.value = '';
   loading.value = false;
   videoReady.value = true;
   lastDuration.value = typeof e === 'object' && e ? e.duration || 0 : 0;
@@ -322,7 +340,7 @@ function armDirectLoadGuard() {
     directLoadGuard = null;
     if (!loading.value || videoReady.value) return;
     loading.value = false;
-    uni.showToast({ title: '视频加载超时，请稍后重试', icon: 'none' });
+    errorMsg.value = '视频加载超时，可尝试换源播放';
   }, 15000);
 }
 
@@ -332,7 +350,7 @@ function handleVideoError() {
     directLoadGuard = null;
   }
   loading.value = false;
-  uni.showToast({ title: '视频加载失败', icon: 'none' });
+  errorMsg.value = '视频加载失败，可尝试换源播放';
 }
 
 function handleTimeUpdate(e: any) {
@@ -401,6 +419,9 @@ function saveProgress() {
 function switchEpisode(index: number) {
   if (index === currentIndex.value) return;
   saveProgress();
+  // 先停旧视频再改 currentIndex：身份改写后旧播放器若还在 timeupdate / 卸载保存，
+  // 会把旧集进度写进新集的 episodeProgressMap 槽位（成功路径 1~3s 窗口，失败路径无界）
+  playUrl.value = '';
   currentIndex.value = index;
   videoReady.value = false;
   // 恢复目标集已存进度（与初次挂载一致），否则切回看过的集会从头播
@@ -447,6 +468,120 @@ watch(
     if (videoRef.value) videoRef.value.setVideo('playbackRate', rate);
   },
 );
+
+// === 换源（当前源资源播不出来时，切到其他启用站点的同款资源） ===
+// UI 用 wd-popup 底部弹层（惯例同 novel-reader 换源/live 源管理）；提示走 uni.showToast。
+const errorMsg = ref('');
+const showSourceSwitch = ref(false);
+const switchingSource = ref(false);
+const sourceKeyword = ref('');
+const sourceSearching = ref(false);
+const sourceSearchDone = ref(false);
+const sourceCandidates = ref<SourceSwitchCandidate[]>([]);
+const pickedSiteId = ref('');
+const { searchAlternatives, loadSwitchTarget } = useSourceSwitch();
+
+function scoreLabel(score: number): string {
+  if (score >= 100) return '完全匹配';
+  if (score >= 70) return '同名';
+  if (score >= 40) return '可能相关';
+  return '';
+}
+
+function openSourceSwitch() {
+  sourceKeyword.value = filmName.value || sourceKeyword.value;
+  showSourceSwitch.value = true;
+  // 打开即以当前片名搜一次（空结果/换关键词可重搜）
+  if (!sourceCandidates.value.length && !sourceSearching.value) void doSourceSearch();
+}
+
+async function doSourceSearch() {
+  const kw = sourceKeyword.value.trim();
+  if (!kw || sourceSearching.value) return;
+  sourceSearching.value = true;
+  sourceSearchDone.value = false;
+  sourceCandidates.value = [];
+  try {
+    sourceCandidates.value = await searchAlternatives({
+      title: kw,
+      excludeSiteId: siteStore.currentSiteId,
+    });
+  }
+  catch {
+    uni.showToast({ title: '搜索失败，请稍后重试', icon: 'none' });
+  }
+  finally {
+    sourceSearching.value = false;
+    sourceSearchDone.value = true;
+  }
+}
+
+function retryPlayback() {
+  errorMsg.value = '';
+  videoReady.value = false;
+  // 清 playUrl（watch 同步清 preparedSrc 卸载 yb-video）：同 URL 重试时只有值变化才会
+  // 触发 watch 重建播放器，只清 preparedSrc 会在 resolveAndPlay 拿到相同 URL 时不重建
+  playUrl.value = '';
+  const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, currentIndex.value);
+  resolveAndPlay(currentIndex.value, saved > 5 ? saved : 0);
+}
+
+async function handleSwitchSource(candidate: SourceSwitchCandidate) {
+  if (switchingSource.value) return;
+  switchingSource.value = true;
+  pickedSiteId.value = candidate.siteId;
+  uni.showLoading({ title: '正在换源…' });
+  try {
+    // 续播点：timeupdate 记录的最近播放位置（视频挂了也有值），必须在改 currentIndex 之前取
+    const seek = lastPlayTime.value || 0;
+    // 旧源进度先落旧 (id, siteId) 历史键，再切站点语义；新源进度后续自然落新键。
+    // saveProgress 读的是当时的 currentIndex（换源路径在所有 refs 变更前调用），无写错集风险
+    saveProgress();
+    const target = await loadSwitchTarget(candidate, {
+      name: getEpisodeName(currentIndex.value),
+      index: currentIndex.value,
+    });
+    if (!target) {
+      uni.hideLoading();
+      uni.showToast({ title: `「${candidate.siteName}」详情加载失败，换源未生效`, icon: 'none' });
+      return;
+    }
+
+    // 先停掉旧视频（清 playUrl → watch 卸载 yb-video）：改写身份 refs 后旧播放器若还在播，
+    // 其 timeupdate/卸载 saveProgress 会把旧集进度写进新 (siteId, filmId, episode) 历史键
+    playUrl.value = '';
+
+    siteStore.setCurrentSite(candidate.siteId);
+    filmId.value = target.detail.id;
+    filmName.value = target.detail.name || filmName.value;
+    filmPic.value = target.detail.pic || '';
+    playFlag.value = target.detail.playFlags?.[target.flagIndex] || '';
+    playUrls.value = target.detail.playUrls[target.flagIndex] || [];
+    playUrlNames.value = playUrls.value.map((raw: string) => {
+      const parts = raw.split('$');
+      return parts.length > 1 ? parts[0] : '';
+    });
+    currentIndex.value = target.episodeIndex;
+    // 缓存归属站点跟随路由带入的旧 siteId 会指回旧源，清掉回退新 currentSiteId
+    routeSiteId.value = '';
+    videoReady.value = false;
+    errorMsg.value = '';
+    // 候选列表已过期（当前站已切走、片名可能已变）：清空让下次打开强制重搜
+    sourceCandidates.value = [];
+    sourceSearchDone.value = false;
+    showSourceSwitch.value = false;
+    uni.hideLoading();
+    uni.showToast({ title: `已换源：${candidate.siteName} · ${target.episodeName}`, icon: 'none' });
+    await resolveAndPlay(target.episodeIndex, seek);
+  }
+  catch {
+    uni.hideLoading();
+    uni.showToast({ title: '换源失败，请重试其他源', icon: 'none' });
+  }
+  finally {
+    switchingSource.value = false;
+  }
+}
 
 // 视频缓存:info-card 右上角按钮 + 缓存当前集
 function currentEpKey(): string {
@@ -611,6 +746,21 @@ function onCacheCancel() {
           </text>
         </view>
 
+        <!-- 错误遮罩：视频加载失败 / 解析失败时的两条出路（重试 / 换源） -->
+        <view v-else-if="errorMsg" class="loading-mask">
+          <text class="error-mask-text">
+            {{ errorMsg }}
+          </text>
+          <view class="error-actions">
+            <wd-button size="small" plain @tap="retryPlayback">
+              重试
+            </wd-button>
+            <wd-button size="small" type="primary" @tap="openSourceSwitch">
+              换源播放
+            </wd-button>
+          </view>
+        </view>
+
         <view class="back-btn" @tap="goBack">
           <wd-icon name="arrow-left" size="20px" color="var(--zy-text)" />
         </view>
@@ -630,6 +780,12 @@ function onCacheCancel() {
           </text>
           <text v-if="currentSource === 'cache'" class="info-source">
             本地缓存
+          </text>
+        </view>
+        <view class="switch-btn cache-btn" @tap="openSourceSwitch">
+          <wd-icon name="refresh" size="20px" color="var(--zy-accent)" />
+          <text class="cache-btn-label switch-btn-label">
+            换源
           </text>
         </view>
         <!-- #ifdef APP-PLUS -->
@@ -709,6 +865,82 @@ function onCacheCancel() {
         </view>
       </scroll-view>
     </view>
+
+    <!-- 换源弹层：wd-popup bottom（平板铺满形态由 App.vue 全局 .wd-popup--bottom 规则自动限宽） -->
+    <wd-popup
+      v-model="showSourceSwitch"
+      position="bottom"
+      :safe-area-inset-bottom="true"
+      :z-index="500"
+      custom-style="border-radius: 24rpx 24rpx 0 0; max-height: 80vh;"
+      @close="showSourceSwitch = false"
+    >
+      <view class="source-sheet">
+        <view class="source-sheet-header">
+          <text class="source-sheet-title">
+            换源播放
+          </text>
+          <view class="source-sheet-close" @tap="showSourceSwitch = false">
+            <wd-icon name="close" size="20px" color="var(--zy-text-dim)" />
+          </view>
+        </view>
+        <text class="source-sheet-current">
+          当前源：{{ siteStore.currentSite?.name || '未知' }}{{ switchingSource ? ' · 正在切换…' : '' }}
+        </text>
+        <view class="source-sheet-search">
+          <view class="source-sheet-input">
+            <wd-input
+              v-model="sourceKeyword"
+              placeholder="片名关键词"
+              clearable
+              :cursor-spacing="20"
+              confirm-type="search"
+              @confirm="doSourceSearch"
+            />
+          </view>
+          <wd-button size="small" type="primary" :disabled="sourceSearching || !sourceKeyword.trim()" @tap="doSourceSearch">
+            搜索
+          </wd-button>
+        </view>
+
+        <view v-if="sourceSearching" class="source-sheet-loading">
+          <view class="loading-spinner" />
+          <text class="loading-text">
+            正在搜索其他站点…
+          </text>
+        </view>
+        <view v-else-if="!sourceCandidates.length" class="source-sheet-empty">
+          {{ sourceSearchDone ? '其他站点没有搜到同款资源，可修改关键词重试' : '输入片名关键词后搜索' }}
+        </view>
+        <view v-else class="source-list">
+          <view
+            v-for="c in sourceCandidates"
+            :key="`${c.siteId}|${c.video.id}`"
+            class="source-item"
+            :class="{ busy: switchingSource && pickedSiteId === c.siteId }"
+            @tap="handleSwitchSource(c)"
+          >
+            <text class="site-badge">
+              {{ c.siteName }}
+            </text>
+            <view class="source-meta">
+              <text class="source-name">
+                {{ c.video.name }}
+              </text>
+              <text class="source-sub">
+                {{ c.video.year || '' }}{{ c.video.note ? ` · ${c.video.note}` : '' }}
+              </text>
+            </view>
+            <text v-if="scoreLabel(c.score)" class="source-score">
+              {{ scoreLabel(c.score) }}
+            </text>
+            <text v-if="switchingSource && pickedSiteId === c.siteId" class="source-busy">
+              切换中…
+            </text>
+          </view>
+        </view>
+      </view>
+    </wd-popup>
   </view>
 </template>
 <style lang="scss" scoped>
@@ -764,6 +996,22 @@ function onCacheCancel() {
 .loading-text {
   font-size: 24rpx;
   color: rgba(255, 255, 255, 0.5);
+}
+
+/* 错误遮罩（复用 loading-mask 布局） */
+.error-mask-text {
+  font-size: 26rpx;
+  color: var(--zy-danger, #e88080);
+  padding: 0 40rpx;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.error-actions {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin-top: 8rpx;
 }
 
 .back-btn {
@@ -1013,5 +1261,147 @@ function onCacheCancel() {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* 换源入口（复用 cache-btn 竖排样式） */
+.switch-btn-label {
+  color: var(--zy-accent);
+}
+
+/* 换源弹层（wd-popup bottom） */
+.source-sheet {
+  padding: 28rpx 32rpx 36rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.source-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.source-sheet-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--zy-text);
+}
+
+.source-sheet-close {
+  padding: 6rpx;
+  margin-right: -6rpx;
+}
+
+.source-sheet-current {
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+}
+
+.source-sheet-search {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.source-sheet-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.source-sheet-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+  padding: 40rpx 0;
+}
+
+.source-sheet-empty {
+  padding: 32rpx 0;
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+}
+
+.source-list {
+  max-height: 56vh;
+  overflow-y: auto;
+}
+
+.source-item {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 8rpx;
+  border-bottom: 1rpx solid var(--zy-border);
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &.busy {
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  &:active:not(.busy) {
+    background: rgba(var(--zy-accent-rgb), 0.06);
+  }
+}
+
+.site-badge {
+  flex-shrink: 0;
+  max-width: 160rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: var(--zy-accent);
+  background: rgba(var(--zy-accent-rgb), 0.1);
+  border: 1rpx solid rgba(var(--zy-accent-rgb), 0.3);
+  border-radius: 999rpx;
+  padding: 4rpx 16rpx;
+}
+
+.source-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.source-name {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--zy-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-sub {
+  font-size: 20rpx;
+  color: var(--zy-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-score {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  color: var(--zy-text-secondary);
+  background: var(--zy-bg-card-hover, rgba(0, 0, 0, 0.04));
+  border-radius: 999rpx;
+  padding: 4rpx 14rpx;
+}
+
+.source-busy {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  color: var(--zy-accent);
 }
 </style>

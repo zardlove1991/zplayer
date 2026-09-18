@@ -1,5 +1,5 @@
 import type { CmsPlayUrl } from '@zplayer/shared/video'
-import { useSettingStore, useSource } from '@zplayer/shared/video'
+import { resolveMediaFromPlayPage, useSettingStore, useSource } from '@zplayer/shared/video'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import type { CachedEpisode } from '@/stores/video-cache'
 import {
@@ -76,6 +76,14 @@ export async function resolvePlaybackSource(
     const results = await adapter.getPlayUrl(request.playFlag, onlineUrl)
     onlineUrl = results.find(item => item.url)?.url || ''
     if (!onlineUrl) throw new Error('播放地址解析失败')
+  }
+
+  // 上游给「播放页」地址（无扩展名，jisu 系 CMS 常见，如 https://xx/play/abc 返回内嵌
+  // index.m3u8 的 DPlayer 包装页）：抓页提取真实流地址；提取不到维持原地址，
+  // createDPlayerLoader 会按 HLS 尝试，仍失败走端错误遮罩（可换源）
+  if (!DIRECT_MEDIA_URL.test(onlineUrl)) {
+    const resolved = await resolveMediaFromPlayPage(onlineUrl)
+    if (resolved) onlineUrl = resolved
   }
 
   const playbackUrl = onlineUrl

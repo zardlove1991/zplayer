@@ -8,6 +8,7 @@ import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMessage } from 'naive-ui'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
+import { looksLikeHls } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { parseEpisodeUrl, usePlaybackSourceResolver, type PlaybackSourceResult } from '@/composables/usePlaybackSource'
 import { MorphIcon } from 'morphicons/vue'
 
@@ -91,7 +92,10 @@ function initPlayer(url: string, seek = 0) {
   hasSkippedOutro.value = false
   lastSaveAt = 0
 
-  const isHls = url.includes('.m3u8') || url.includes('.mpd')
+  // 与 createDPlayerLoader 决策一致：显式 HLS 后缀，或无扩展名地址（loader 会盲试 HLS）；
+  // 只有明确直链媒体（.mp4 等）才走原生 video.src
+  const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)
+  const isHls = looksLikeHls(url) || (!isDirect && Hls.isSupported())
 
   let outroStartTime: number | null = null
   video.onloadedmetadata = () => {
