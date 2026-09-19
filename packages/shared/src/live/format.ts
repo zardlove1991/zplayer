@@ -79,3 +79,19 @@ export function pruneOrphans(
   }
   return out
 }
+
+/**
+ * EPG 节目名 → 点播搜索关键字。
+ *
+ * EPG 标题常带播出日期/期号后缀（51zmt 实测："今日说法-2026-173"、"开讲啦-2026-29"，
+ * 央视官网 EPG 还有 "新闻联播 20260919" 形态），整串搜点播源命中率低，
+ * 剥掉尾部日期/期号再搜。剥不干净时原样返回，不影响能整串命中的源。
+ */
+export function epgTitleToSearchKeyword(title: string): string {
+  const stripped = title
+    .replace(/[-–—]\s*\d{4}([-\d]*)\s*$/, '')
+    .replace(/[\s-]*\d{4}-\d{1,4}\s*$/, '')
+    .replace(/[\s-]*\d{8}\s*$/, '')
+    .trim()
+  return stripped || title.trim()
+}

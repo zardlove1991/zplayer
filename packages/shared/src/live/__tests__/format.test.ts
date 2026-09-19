@@ -5,6 +5,7 @@ import {
   formatRelativeTime,
   summarizeTestResult,
   pruneOrphans,
+  epgTitleToSearchKeyword,
 } from '../format'
 import type { LiveHealth } from '../types'
 
@@ -134,5 +135,24 @@ describe('live-health/format::pruneOrphans', () => {
     const before = JSON.stringify(results)
     pruneOrphans(results, [])
     expect(JSON.stringify(results)).toBe(before)
+  })
+})
+
+describe('epgTitleToSearchKeyword', () => {
+  it('strips trailing date/episode suffixes (51zmt real-world shapes)', () => {
+    expect(epgTitleToSearchKeyword('今日说法-2026-173')).toBe('今日说法')
+    expect(epgTitleToSearchKeyword('开讲啦-2026-29')).toBe('开讲啦')
+    expect(epgTitleToSearchKeyword('生活早参考-特别节目(生活圈)2026-256')).toBe('生活早参考-特别节目(生活圈)')
+  })
+
+  it('strips bare 8-digit date suffixes and keeps clean titles', () => {
+    expect(epgTitleToSearchKeyword('新闻联播 20260919')).toBe('新闻联播')
+    expect(epgTitleToSearchKeyword('晚间新闻')).toBe('晚间新闻')
+    expect(epgTitleToSearchKeyword('天气预报20260919')).toBe('天气预报')
+  })
+
+  it('never returns empty (falls back to trimmed original)', () => {
+    expect(epgTitleToSearchKeyword('2026')).toBe('2026')
+    expect(epgTitleToSearchKeyword('  战狼2  ')).toBe('战狼2')
   })
 })

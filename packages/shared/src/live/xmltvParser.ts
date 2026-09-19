@@ -175,3 +175,67 @@ export function parseEpg(text: string, fallbackChannelId?: string): EpgProgram[]
   }
   return parseXmltv(trimmed)
 }
+
+/**
+ * 频道名归一化：小写 + 去空白/连字符/点/下划线/间隔号等分隔符。
+ * "CCTV-1" / "CCTV1" / "cctv 1" 归一为同一键 —— m3u 的 tvg-id 与 EPG 的
+ * 频道 id 体系经常对不上（见 parseXmltvChannelNameIndex），靠归一化名做次级匹配。
+ */
+export function normalizeChannelName(name: string): string {
+  return name.toLowerCase().replace(/[\s\-.·_]/g, '')
+}
+
+/**
+ * XMLTV 频道名索引：normalize(display-name) → channel id。
+ *
+ * 现实数据（2026-09-19 用 51zmt e.xml 实测）：m3u 的 tvg-id 是 "CCTV-1"，而 EPG 是
+ * <channel id="1"><display-name>CCTV1</display-name> + <programme channel="1">，
+ * 严格相等匹配得 0 条节目 —— 频道节目单整个为空。display-name 与 tvg-id 归一化后
+ * 通常一致（"CCTV1" vs "CCTV-1"→"cctv1"），epg store 用本索引做次级匹配。
+ * 一个频道可声明多个 display-name（别名），全部入索引；重名首见优先。
+ */
+export function parseXmltvChannelNameIndex(text: string): Record<string, string> {
+  const index: Record<string, string> = {}
+  const OPEN = '<channel'
+  const CLOSE = '</channel>'
+  const NAME_OPEN = '<display-name'
+  const NAME_CLOSE = '</display-name>'
+  let pos = 0
+  for (;;) {
+    const start = text.indexOf(OPEN, pos)
+    if (start === -1) break
+    const tagEnd = text.indexOf('>', start + OPEN.length)
+    if (tagEnd === -1) break
+    const end = text.indexOf(CLOSE, tagEnd + 1)
+    if (end === -1) break
+    pos = end + CLOSE.length
+
+    const attrs = parseXmlAttrs(text.slice(start + OPEN.length, tagEnd))
+    const channelId = attrs.id || ''
+    if (!channelId) continue
+    const body = text.slice(tagEnd + 1, end)
+    let namePos = 0
+    for (;;) {
+      const nameOpen = body.indexOf(NAME_OPEN, namePos)
+      if (nameOpen === -1) break
+      const nameGt = body.indexOf('>', nameOpen)
+      if (nameGt === -1) break
+      const nameEnd = body.indexOf(NAME_CLOSE, nameGt + 1)
+      if (nameEnd === -1) break
+      namePos = nameEnd + NAME_CLOSE.length
+      const key = normalizeChannelName(decodeXmlEntities(body.slice(nameGt + 1, nameEnd)))
+      if (key && index[key] === undefined) index[key] = channelId
+    }
+  }
+  return index
+}
+
+/**
+ * 与 parseEpg 同一套格式嗅探的频道名索引：DIYP JSON 无频道清单（单 id 整单归一），
+ * 返回空索引；XMLTV 走 parseXmltvChannelNameIndex。
+ */
+export function parseEpgChannelNames(text: string): Record<string, string> {
+  const trimmed = text.trim()
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return {}
+  return parseXmltvChannelNameIndex(trimmed)
+}

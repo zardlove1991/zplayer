@@ -39,14 +39,14 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 - **`apps/mobile/`**（uni-app Vue 3 + Vite，H5/APP）— 移动端。源码在 `apps/mobile/src/`。
 - **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
   - 桌面特有：Electron 主进程 IPC（缓存 IO/下载/按类型或整包导出、全局媒体快捷键、更新服务）、观影室、壁纸/天气。缓存导出必须走 `zplayer-cache:export`，由主进程做目录选择、路径边界校验与复制；启动自动更新只检查提醒，不自动下载。
-  - 漫画桌面能力：分类浏览、上下滚动/左右翻页阅读、章节缓存。直播 EPG 过去节目只提示“暂不支持时移”，禁止在客户端硬拼 catchup 签名 URL。
+  - 漫画桌面能力：分类浏览、上下滚动/左右翻页阅读、章节缓存。直播 EPG 过去节目：源声明了 catchup 模板（`Channel.playback`）时走门控回看（`renderCatchupUrl` 渲染模板 → 校验上游返回 `#EXTM3U` → 热切换），无模板源仍提示「暂不支持时移」；任何时候禁止拿旧签名 URL 硬拼 catchup 参数。
 - **`apps/tv/`**（Vue 3 + Vite + Naive UI + Tailwind v4 + Capacitor WebView 壳）— Android TV 端，MVP=视频模块。详见 `apps/tv/README.md`。
   - 渲染层从 desktop 复制裁剪：Electron 依赖（`window.electronAPI`）全有空值守卫，TV 下自然禁用；砍掉缓存/观影室/弹幕/迷你播放器/TVBox/WebDAV/壁纸/宠物/音乐小说漫画。
   - 网络双态（`apps/tv/src/api/http.ts`）：浏览器 dev（含 cap live-reload）走 fetch + `/__proxy/`（vite 中间件，从 mobile 移植精简版）；Capacitor 原生态走 `CapacitorHttp`（替代 desktop `zplayer:fetch` IPC，免 CORS）。**不开** `CapacitorHttp.enabled` 全局 patch（会劫持 hls.js XHR）。
   - TV 焦点导航（`apps/tv/src/composables/useTvFocus.ts`）：`v-tv-focus` 指令 + 方向键几何最近邻 + Enter click + Esc back；hover 交互在 TV 视图里全部补 `.tv-focused` 等价态；播放页 `suspendTvNavigation()` 接管方向键做 seek/音量，菜单键（ContextMenu）呼出选集。
   - 播放 URL 交给 DPlayer/hls.js 前必须过 `proxyUrl()`（B 站 CDN Referer 校验：desktop 靠 Electron session 注入，TV dev 靠 /__proxy/；真机态为已知限制，见 README）。
   - 样式由 UnoCSS 接管（presetWind + `packages/app-core/uno.config.ts`；vite.config 显式指定 configFile），原 Tailwind v4 的 `@tailwindcss/vite` 插件与 devDeps 已移除。广告过滤 loader 与 desktop 同款、import `@zplayer/m3u8-strip` 包源码，算法无漂移。
-- **`packages/shared/`**（mobile + desktop + tv 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）+ `novel` / `comic` / `music` / `audio` / `live` / `sync` / `aggregate-plugin` / `weather` / `watch-room` / `danmaku` / `ai` 等跨端模块（exports 全部指向 src 源码，三端直编免构建）。music/novel 旧记录「暂留 mobile」已过时——均已迁入 shared。
+- **`packages/shared/`**（mobile + desktop + tv 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）+ `novel` / `comic` / `music` / `audio` / `live` / `sync` / `aggregate-plugin` / `weather` / `watch-room` / （exports 全部指向 src 源码，三端直编免构建）。music/novel 旧记录「暂留 mobile」已过时——均已迁入 shared。
 - **`packages/app-core/`**（desktop + tv 共享渲染层）— views（Home/Detail/Favorites/Live/LivePlayer）、components（VideoCard/SearchInput/TabBar/ToastHost…）、composables（useAudioEngine/useThemeColor/useThemeMode/useThemeOverrides）、uni-shim（nav/storage/ui 平台桥）、createDPlayerLoader、styles/tokens.css。exports 指向 src 源码；tv 的 vite 显式指定 `app-core/uno.config.ts`（UnoCSS 默认向上查找不进 packages/）。
 - **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
 
@@ -544,6 +544,8 @@ grep -E "catchup|playback" /tmp/playback.xml | head -5
 **示例 case**（2026-06-27）：用户反驳"之前确实看到过"。查证后是当前 uncommitted 改动才加的 `playProgramAt`，项目历史里没有。但**TV Box 类 APP** 确实普遍支持回看，**支持 catchup-source 的 m3u 源**确实能配合 hls.js 做到。**我之前给绝对结论太快**，应该先让用户验证 m3u 头和 XMLTV，再下结论。
 
 **最重要的提醒**：**不要在没看到 m3u 头和 XMLTV 内容前下掉 `playProgramAt` 过去分支**。先跑上面的诊断命令，看到底能不能做。
+
+**2026-09-19 更新**：桌面/TV（app-core LivePlayer）已落地本节预言的「catchup-source 声明了就能做」分支——**模板门控回看**。`parseM3uSource` 解析 catchup/catchup-source/PLTV 自动 playseek 存入 `Channel.playback`（zyfun 式只存模板不拼 URL），源声明了模板时过去节目可点：`renderCatchupUrl`（`packages/shared/src/live/catchup.ts`）渲染模板 → fetch 校验（10s 超时、响应必须 `#EXTM3U` 开头，403 HTML 不喂 hls.js）→ 热切换；失败/无模板仍提示「暂不支持时移」。仅支持 append/default 两种模式（其余模式返回 null），渲染时钟固定 +08:00（与 parseXmltvTime 缺省时区一致）。mobile 播放页（pages-sub/live-player）2026-09-19 起同一门控策略（uni.request 校验 + proxyUrl），三端行为一致。**本节上文「下掉过去分支」的建议仅适用于无模板源，不要把门控回看拆掉。**
 
 ### APP m3u8 ad-strip pLoader：5 个连锁 bug 叠加让广告永远过滤不掉（2026-07-21）
 

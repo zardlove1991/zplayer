@@ -2,9 +2,52 @@
 // 旧实现的三个坑:属性顺序硬编码(channel→start→stop)、tz 必填(无后缀不匹配)、
 // '+08:00' 冒号格式算出 NaN —— 主流生成器(iptv-org/epg、WebGrab+Plus)的输出整单丢节目。
 import { describe, expect, it } from 'vitest'
-import { parseEpg, parseXmltv, parseXmltvTime } from '../xmltvParser'
+import { normalizeChannelName, parseEpg, parseEpgChannelNames, parseXmltv, parseXmltvChannelNameIndex, parseXmltvTime } from '../xmltvParser'
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+
+// 51zmt 老张 EPG 的真实形态(2026-09-19 实测):数字 channel id + display-name 才是
+// 频道名,m3u 的 tvg-id("CCTV-1")与 channel id("1")对不上,靠本索引次级匹配
+const NUMERIC_ID_XML = `<tv>
+  <channel id="1">
+    <display-name lang="zh">CCTV1</display-name>
+  </channel>
+  <channel id="2">
+    <display-name lang="zh">CCTV2</display-name>
+    <display-name lang="zh">CCTV-2 综合</display-name>
+  </channel>
+  <programme start="20260919000000 +0800" stop="20260919010000 +0800" channel="1"><title>早安中国</title></programme>
+</tv>`
+
+describe('频道名索引(m3u tvg-id ↔ EPG channelId 次级匹配)', () => {
+  it('extracts normalize(display-name) → channel id from numeric-id EPG data', () => {
+    const index = parseXmltvChannelNameIndex(NUMERIC_ID_XML)
+    expect(index.cctv1).toBe('1')
+    expect(index.cctv2).toBe('2')
+    // 同频道多个 display-name(别名)全部入索引
+    expect(index.cctv2综合).toBe('2')
+  })
+
+  it('decodes entities and skips channels without id', () => {
+    const xml = `<tv>
+      <channel><display-name>无ID</display-name></channel>
+      <channel id="5"><display-name>R&amp;D 频道</display-name></channel>
+    </tv>`
+    const index = parseXmltvChannelNameIndex(xml)
+    expect(Object.keys(index)).toEqual(['r&d频道'])
+  })
+
+  it('normalizes separators and case (CCTV-1 / CCTV1 / cctv 1 same key)', () => {
+    expect(normalizeChannelName('CCTV-1')).toBe(normalizeChannelName('CCTV1'))
+    expect(normalizeChannelName('cctv 1')).toBe('cctv1')
+    expect(normalizeChannelName('CCTV.1_综合')).toBe('cctv1综合')
+  })
+
+  it('parseEpgChannelNames sniffs: DIYP JSON gets empty index, XML goes to the index parser', () => {
+    expect(parseEpgChannelNames('{"epg_data":[]}')).toEqual({})
+    expect(parseEpgChannelNames(NUMERIC_ID_XML).cctv1).toBe('1')
+  })
+})
 
 describe('parseXmltvTime 时区容错', () => {
   it('+0800 标准格式', () => {

@@ -166,9 +166,9 @@ export function parseM3uSource(text: string, sourceId: string): { channels: Chan
  *   "default-?playseek=${(b)yyyyMMddHHmmss}-${(e)yyyyMMddHHmmss}"
  *
  * 移动 IPTV（PLTV/TVOD）的 URL 自带 playseek 模板，特殊处理。
- * 当前仅解析存储到 Channel.playback，不用于运行时拼 URL。
+ * 模板渲染成回放 URL 见 catchup.ts 的 renderCatchupUrl（app-core LivePlayer 回看时调用）。
  */
-function resolveCatchup(url: string, mode: string, source: string): string {
+export function resolveCatchup(url: string, mode: string, source: string): string {
   // 移动 IPTV：URL 含 PLTV/TVOD 时自动用 playseek 模板
   if (url.includes('PLTV') || url.includes('TVOD')) {
     return `append-?playseek=\${(b)yyyyMMddHHmmss}-\${(e)yyyyMMddHHmmss}`

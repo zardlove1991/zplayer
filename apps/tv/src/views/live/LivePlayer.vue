@@ -21,12 +21,9 @@ function togglePlayback() {
 }
 
 function reloadCurrentRoute() {
-  const core = sharedRef.value
-  if (!core) return
-  // routes / routeIndex 在父组件视角已 unwrap(ref)
-  const routes = core.routes as Array<{ url: string }>
-  const url = routes[core.routeIndex]?.url
-  if (url) core.loadStream(url)
+  // 走共享内核的回看感知重载：回放中重载 = 当前线路重新渲染同一节目，
+  // 不能直接 loadStream(直播 URL)——那会把回放态（徽标/回退按钮）留在界面上
+  sharedRef.value?.reloadCurrent()
 }
 
 // TV: 菜单键 / M 切换 节目单 ↔ 频道列表

@@ -33,7 +33,8 @@ export interface Channel {
    *   "default-?playseek=${(b)yyyyMMddHHmmss}-${(e)yyyyMMddHHmmss}"
    *
    * 解析自 m3u 头部 #EXTINF 行的 catchup / catchup-source 属性，
-   * 或 #EXTM3U 全局默认。当前仅解析存储，不用于运行时拼 URL
+   * 或 #EXTM3U 全局默认。回放时由 renderCatchupUrl（catchup.ts）渲染成回放 URL，
+   * 仅对声明了模板的源生效；无模板的源维持"暂不支持时移"
    * （详见 AGENTS.md「节目单 tap-jump 跳到过去节目不生效」）。
    */
   playback?: string

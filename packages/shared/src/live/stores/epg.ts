@@ -3,16 +3,26 @@ import { ref } from 'vue'
 import type { EpgProgram } from '../types'
 // 2026-09 审计 2.1:EPG 解析走修复版 xmltvParser(属性乱序/无时区/+08:00 兼容),
 // iptvParser.ts 的旧 parseEpg 被安全钩子拦住无法原地修,收敛后切回。
-import { parseEpg } from '../xmltvParser'
-import { http, getStorageSync, setStorageSync } from '../../core'
+// parseEpgChannelNames/normalizeChannelName:tvg-id 与 EPG channel id 对不上时的
+// 次级匹配链路(2026-09-19,51zmt e.xml 实测 tvg-id="CCTV-1" 严格匹配 0 条)。
+import { normalizeChannelName, parseEpg, parseEpgChannelNames } from '../xmltvParser'
+import { http, getStorageSync, removeStorageSync, setStorageSync } from '../../core'
 
 const CACHE_KEY_PREFIX = 'iptv_epg_cache_'
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 小时
 
-interface EpgCacheEntry {
+/**
+ * 缓存分片元数据。节目本体按「一频道一 key」分片存（每片仅几 KB）：
+ * 旧单 key 全量写会撞 APP 端 1MB 单 key 限额，靠每频道截断续命后跨天就出大事 ——
+ * 截下来的 19 条全是昨天，缓存命中的会话里「今天」节目单整单为空
+ * （2026-09-20 实测复现，即「昨天有节目单今天没了」）。channelIds 缺失
+ * = 旧格式缓存，整体视为失效重新拉取。
+ */
+interface EpgCacheMeta {
   url: string
   fetchedAt: number
-  programs: EpgProgram[]
+  nameIndex?: Record<string, string>
+  channelIds: string[]
 }
 
 function hashUrl(url: string): string {
@@ -27,6 +37,28 @@ export const useEpgStore = defineStore('epg', () => {
   const currentEpgUrl = ref<string>('')
   const lastFetchedAt = ref<number>(0)
   const loadVersion = ref(0)
+  // normalize(EPG display-name) → EPG channelId;查询时的次级匹配索引
+  const nameIndex = ref<Record<string, string>>({})
+  // 已落地的 EPG channelId 集合(非响应式:查询都是方法调用,不进模板依赖)
+  let channelKeySet = new Set<string>()
+
+  function applyPrograms(list: EpgProgram[], index: Record<string, string>) {
+    programs.value = list
+    nameIndex.value = index
+    channelKeySet = new Set(list.map(p => p.channelId))
+  }
+
+  /**
+   * m3u tvg-id → EPG channelId 解析:直查命中优先(两边 id 一致的源零开销),
+   * miss 后按归一化 tvg-id 查 display-name 别名索引。别名必须指向真实存在的
+   * 频道才采用,否则原样返回(保持旧行为:查不到就是查不到)。
+   */
+  function resolveChannelKey(key: string): string {
+    if (!key) return ''
+    if (channelKeySet.has(key)) return key
+    const alias = nameIndex.value[normalizeChannelName(key)]
+    return alias && channelKeySet.has(alias) ? alias : key
+  }
 
   async function ensureLoaded(epgUrl: string) {
     if (!epgUrl) return
@@ -36,14 +68,28 @@ export const useEpgStore = defineStore('epg', () => {
     currentEpgUrl.value = epgUrl
     programs.value = []
 
-    // 1. 尝试 storage 缓存
+    // 1. 尝试 storage 缓存（meta + 每频道分片；任一分片读不到即整体失效重拉）。
+    //    channelIds / nameIndex 缺失 = 旧格式缓存，直接视为失效。
+    const metaKey = CACHE_KEY_PREFIX + hashUrl(epgUrl)
     try {
-      const cached = getStorageSync<EpgCacheEntry>(CACHE_KEY_PREFIX + hashUrl(epgUrl))
-      if (cached && cached.url === epgUrl && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+      const meta = getStorageSync<EpgCacheMeta>(metaKey)
+      if (
+        meta && meta.url === epgUrl && meta.nameIndex && Array.isArray(meta.channelIds)
+        && Date.now() - meta.fetchedAt < CACHE_TTL_MS
+      ) {
         if (version !== loadVersion.value) return
-        programs.value = cached.programs
-        lastFetchedAt.value = cached.fetchedAt
-        return
+        const cached: EpgProgram[] = []
+        let broken = false
+        for (const chId of meta.channelIds) {
+          const list = getStorageSync<EpgProgram[]>(`${metaKey}_${chId}`)
+          if (Array.isArray(list)) cached.push(...list)
+          else { broken = true; break }
+        }
+        if (!broken && cached.length > 0) {
+          applyPrograms(cached, meta.nameIndex)
+          lastFetchedAt.value = meta.fetchedAt
+          return
+        }
       }
     }
     catch {
@@ -57,34 +103,38 @@ export const useEpgStore = defineStore('epg', () => {
       const resp = await http<string>({ url: epgUrl })
       if (version !== loadVersion.value) return
       const parsed = parseEpg(resp.data)
-      programs.value = parsed
+      const names = parseEpgChannelNames(resp.data)
+      applyPrograms(parsed, names)
       lastFetchedAt.value = Date.now()
-      // 3. 写缓存（失败静默）。超大节目单按**频道轮转**截断缓存条数:APP 端单 key 约
-      // 1MB 限额,几万条节目必然写失败白占序列化开销;运行时列表仍是全量。
-      // parseEpg 输出是文档顺序(按频道分组),直接 slice 会偏向靠前频道,重启后尾部
-      // 频道 EPG 静默消失 6 小时(2026-09 审查 P1-2) —— 每频道保底均摊配额
-      const MAX_CACHED_PROGRAMS = 2000
-      let cachedPrograms = parsed
-      if (parsed.length > MAX_CACHED_PROGRAMS) {
+      // 3. 写缓存（失败静默）。按频道分片全量保存、不截断 —— 旧单 key 方案为躲
+      //    APP 1MB 限额截到每频道 19 条，跨天后缓存命中的「今天」节目单整单为空
+      //    （2026-09-20 实测复现）。meta 最后写：中途失败时旧 meta 仍是失效格式，
+      //    读路径会走重新拉取。
+      try {
         const byChannel = new Map<string, EpgProgram[]>()
         for (const p of parsed) {
           const list = byChannel.get(p.channelId)
           if (list) list.push(p)
           else byChannel.set(p.channelId, [p])
         }
-        const perChannel = Math.max(1, Math.floor(MAX_CACHED_PROGRAMS / Math.max(byChannel.size, 1)))
-        cachedPrograms = []
-        for (const list of byChannel.values()) {
-          cachedPrograms.push(...list.slice(0, perChannel))
-          if (cachedPrograms.length >= MAX_CACHED_PROGRAMS) break
+        const oldMeta = getStorageSync<EpgCacheMeta>(metaKey)
+        const channelIds: string[] = []
+        for (const [chId, list] of byChannel) {
+          setStorageSync(`${metaKey}_${chId}`, list)
+          channelIds.push(chId)
         }
-      }
-      try {
-        setStorageSync(CACHE_KEY_PREFIX + hashUrl(epgUrl), {
+        setStorageSync(metaKey, {
           url: epgUrl,
           fetchedAt: lastFetchedAt.value,
-          programs: cachedPrograms,
+          nameIndex: names,
+          channelIds,
         })
+        // 重新同步后频道清单可能变化，清掉不再存在的旧分片
+        if (oldMeta?.channelIds) {
+          for (const chId of oldMeta.channelIds) {
+            if (!byChannel.has(chId)) removeStorageSync(`${metaKey}_${chId}`)
+          }
+        }
       }
       catch {
         // quota 超限等，不影响使用
@@ -103,14 +153,16 @@ export const useEpgStore = defineStore('epg', () => {
 
   function currentProgram(channelId: string): EpgProgram | undefined {
     if (!channelId) return undefined
+    const key = resolveChannelKey(channelId)
     const now = Date.now()
-    return programs.value.find(p => p.channelId === channelId && p.start <= now && p.end > now)
+    return programs.value.find(p => p.channelId === key && p.start <= now && p.end > now)
   }
 
   function nextProgram(channelId: string): EpgProgram | undefined {
     if (!channelId) return undefined
+    const key = resolveChannelKey(channelId)
     const now = Date.now()
-    return programs.value.find(p => p.channelId === channelId && p.start > now)
+    return programs.value.find(p => p.channelId === key && p.start > now)
   }
 
   /**
@@ -137,16 +189,18 @@ export const useEpgStore = defineStore('epg', () => {
   /**
    * 返回某频道某天的所有节目，按 start 升序。
    *
-   * @param channelId - 频道 ID（XMLTV channel="" / m3u tvg-id）
+   * @param channelId - 频道 ID（m3u tvg-id；与 XMLTV channel="" 对不上时按
+   *   归一化 display-name 次级解析，见 resolveChannelKey）
    * @param date - 默认今天（本地时区）
    */
   function programsOf(channelId: string, date?: Date): EpgProgram[] {
     if (!channelId) return []
+    const key = resolveChannelKey(channelId)
     const d = date || new Date()
     const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
     const dayEnd = dayStart + 24 * 60 * 60 * 1000
     return programs.value
-      .filter(p => p.channelId === channelId && p.end > dayStart && p.start < dayEnd)
+      .filter(p => p.channelId === key && p.end > dayStart && p.start < dayEnd)
       .sort((a, b) => a.start - b.start)
   }
 
@@ -160,7 +214,7 @@ export const useEpgStore = defineStore('epg', () => {
 
   function clear() {
     loadVersion.value++
-    programs.value = []
+    applyPrograms([], {})
     currentEpgUrl.value = ''
     lastFetchedAt.value = 0
     error.value = null
@@ -179,6 +233,7 @@ export const useEpgStore = defineStore('epg', () => {
     progress,
     indexedByChannel,
     programsOf,
+    resolveChannelKey,
     clear,
   }
 })

@@ -55,6 +55,11 @@ const epgCurrent = computed(() => {
   return epgStore.indexedByChannel()
 })
 
+// Map 以 EPG 真实 channelId 为键，tvg-id 对不上时按归一化频道名次级解析
+function channelEpgCurrent(ch: Channel) {
+  return epgCurrent.value.get(epgStore.resolveChannelKey(ch.tvgId || ''))
+}
+
 const currentChannels = computed(() =>
   channelStore.channels.filter(channel => channel.iptvSourceId === iptvStore.currentSourceId),
 )
@@ -378,14 +383,14 @@ onActivated(() => {
           </div>
           <div class="channel-info">
             <span class="channel-name">{{ ch.name }}</span>
-            <template v-if="ch.tvgId && epgCurrent.get(ch.tvgId)">
-              <span class="channel-now">{{ epgCurrent.get(ch.tvgId)?.title }}</span>
+            <template v-if="ch.tvgId && channelEpgCurrent(ch)">
+              <span class="channel-now">{{ channelEpgCurrent(ch)?.title }}</span>
               <div class="channel-progress">
                 <!-- 用 key 在节目切换时强制重建（避免旧 width transition 回到 0%） -->
                 <div
-                  :key="ch.tvgId + '-' + epgCurrent.get(ch.tvgId)?.start"
+                  :key="ch.tvgId + '-' + channelEpgCurrent(ch)?.start"
                   class="channel-progress-bar"
-                  :style="{ width: (epgStore.progress(epgCurrent.get(ch.tvgId)) * 100) + '%' }"
+                  :style="{ width: (epgStore.progress(channelEpgCurrent(ch)) * 100) + '%' }"
                 />
               </div>
             </template>

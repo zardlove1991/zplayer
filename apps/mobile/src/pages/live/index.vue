@@ -68,6 +68,11 @@ const epgCurrent = computed(() => {
   return epgStore.indexedByChannel()
 })
 
+// Map 以 EPG 真实 channelId 为键，tvg-id 对不上时按归一化频道名次级解析
+function channelEpgCurrent(ch: Channel) {
+  return epgCurrent.value.get(epgStore.resolveChannelKey(ch.tvgId || ''))
+}
+
 const activeChannels = computed(() => {
   if (!activeGroup.value) return []
   return channelStore.getChannelsByGroup(activeGroup.value)
@@ -77,11 +82,12 @@ function selectGroup(g: string) {
   activeGroup.value = g
 }
 
-async function syncSource(sourceId: string) {
+async function syncSource(sourceId: string, options: { background?: boolean } = {}) {
   const source = iptvStore.sources.find(s => s.id === sourceId)
   if (!source) return
 
-  loading.value = true
+  // 后台模式（过期自动重同步）：频道已在渲染，不打 loading / 不弹 toast / 不抢分组
+  if (!options.background) loading.value = true
   try {
     const resp = await http<string>({ url: source.url })
     // 非 2xx 直接报 HTTP 状态，别把 502 错误页 body 当列表解析成「已加载 0 个频道」
@@ -105,20 +111,29 @@ async function syncSource(sourceId: string) {
       ...(epgUrl ? { epgUrl } : {}),
     })
 
-    if (channels.length) {
+    if (channels.length && !options.background) {
       activeGroup.value = channels[0].group
     }
-    uni.showToast({ title: `已加载 ${channels.length} 个频道`, icon: 'none' })
+    else if (options.background && sourceId === iptvStore.currentSourceId
+      && (!activeGroup.value || !channels.some(c => c.group === activeGroup.value))) {
+      // 浏览中的分组被上游删掉/改名：后台刷新别留空白面板（对齐桌面 syncSource 的守卫）
+      activeGroup.value = channels[0]?.group ?? ''
+    }
+    if (!options.background) {
+      uni.showToast({ title: `已加载 ${channels.length} 个频道`, icon: 'none' })
+    }
 
     if (epgUrl) {
       epgStore.ensureLoaded(epgUrl).catch(() => { /* 静默 */ })
     }
   }
   catch (e: any) {
-    uni.showToast({ title: `加载失败: ${e?.message || '未知错误'}`.slice(0, 40), icon: 'none' })
+    // 后台失败静默留痕（源服务器不可达是常态，别每次切 tab 都弹错误）
+    if (options.background) console.warn('[live] 过期源后台重同步失败:', e?.message || e)
+    else uni.showToast({ title: `加载失败: ${e?.message || '未知错误'}`.slice(0, 40), icon: 'none' })
   }
   finally {
-    loading.value = false
+    if (!options.background) loading.value = false
   }
 }
 
@@ -233,6 +248,9 @@ onUnmounted(() => {
 
 // 旧版本同步的源没有存 epgUrl：补一次同步把它带回来（每源每实例只试一次，tab 页不销毁）
 const epgBackfillTried = new Set<string>()
+// 过期源自动重同步（对齐桌面 Live.vue onActivated）：每源每实例只试一次，
+// 服务器不可达时不要每次切 tab 都白打一发请求
+const staleResyncTried = new Set<string>()
 
 onShow(() => {
   const source = iptvStore.currentSource
@@ -249,7 +267,14 @@ onShow(() => {
     }
     else if (channelStore.channels.some(c => c.iptvSourceId === source.id) && !epgBackfillTried.has(source.id)) {
       epgBackfillTried.add(source.id)
+      staleResyncTried.add(source.id) // 前台同步本身会刷新 lastSyncAt，别再并发一发后台的
       void syncSource(source.id)
+    }
+    // 频道在但源已过期（如隔了多天再打开）：后台静默重同步一次，把 catchup
+    // 模板 / 最新频道分组 / epgUrl 带回来，用户不用记得手动点同步
+    if (isSyncStale(source) && !staleResyncTried.has(source.id) && channelStore.channels.some(c => c.iptvSourceId === source.id)) {
+      staleResyncTried.add(source.id)
+      void syncSource(source.id, { background: true })
     }
   }
   // 立即刷新一次（用户切回来时进度条不要等下一分钟）
@@ -365,16 +390,16 @@ onShow(() => {
             <text class="channel-name">
               {{ ch.name }}
             </text>
-            <template v-if="ch.tvgId && epgCurrent.get(ch.tvgId)">
+            <template v-if="ch.tvgId && channelEpgCurrent(ch)">
               <text class="channel-now">
-                {{ epgCurrent.get(ch.tvgId)?.title }}
+                {{ channelEpgCurrent(ch)?.title }}
               </text>
               <view class="channel-progress">
                 <!-- 用 key 在节目切换时强制重建（避免旧 width transition 到 0%） -->
                 <view
-                  :key="`${ch.tvgId }-${ epgCurrent.get(ch.tvgId)?.start}`"
+                  :key="`${ch.tvgId }-${ channelEpgCurrent(ch)?.start}`"
                   class="channel-progress-bar"
-                  :style="{ width: `${epgStore.progress(epgCurrent.get(ch.tvgId)) * 100 }%` }"
+                  :style="{ width: `${epgStore.progress(channelEpgCurrent(ch)) * 100 }%` }"
                 />
               </view>
             </template>

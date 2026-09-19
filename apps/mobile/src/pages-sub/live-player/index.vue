@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import type { Channel, ChannelRoute, EpgProgram } from '@zplayer/shared/live'
-import { useChannelStore, useEpgStore , useIptvStore  } from '@zplayer/shared/live'
+import {
+  epgTitleToSearchKeyword,
+  isCatchupSupported,
+  renderCatchupUrl,
+  useChannelStore,
+  useEpgStore ,
+  useIptvStore  ,
+} from '@zplayer/shared/live'
 
 
 import { usePlayerStore } from '@zplayer/shared/video'
-import { proxyResourceUrl } from '@/api/http'
+import { proxyResourceUrl, proxyUrl } from '@/api/http'
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue'
 
 definePage({
@@ -35,6 +42,15 @@ const currentProgramInList = computed(() => {
   void nowTick.value
   return programList.value.find(p => p.start <= Date.now() && p.end > Date.now())
 })
+
+function isPastProgram(p: EpgProgram): boolean {
+  void nowTick.value
+  return p.end <= Date.now() && !(currentProgramInList.value && p.start === currentProgramInList.value.start)
+}
+
+function isReplayTarget(p: EpgProgram): boolean {
+  return !!replayProgram.value && replayProgram.value.start === p.start
+}
 // 节目单面板加载/失败态：以 store 状态为准，避免拉取期间把空列表当成「暂无节目数据」
 const epgPanelLoading = computed(() =>
   !!channelTvgId.value && !programList.value.length && epgStore.loading,
@@ -51,6 +67,17 @@ const drawerVisible = ref(false)
 const videoRef = ref<any>(null)
 // 每 60s 触发一次响应式更新（节目切换 / 进度前进）
 const nowTick = ref(Date.now())
+
+// 时移回看（catchup）：与桌面端同一门控策略 —— 源声明了 catchup 模板（Channel.playback）
+// 才放开过去节目回看，模板渲染 + 上游校验见 startReplay；无模板源维持「暂不支持时移」
+const replayProgram = ref<EpgProgram | null>(null)
+const playbackTemplate = computed(() => channelStore.getChannelById(channelId.value)?.playback || '')
+const canReplay = computed(() => isCatchupSupported(playbackTemplate.value))
+// 加载代数：loadStream 每次切流自增；在途回看校验结果若不匹配当前代数则整体丢弃
+// （校验最长 10s，期间切台/回直播/换线的用户操作不能被过期结果覆盖 —— 对齐桌面端 loadToken 守卫）
+let loadGen = 0
+// 回看校验序号：新的 startReplay 使旧的在途校验过期（双击两个过去节目 / 回看中换线）
+let replaySeq = 0
 
 const channelsInGroup = computed(() => {
   if (!channelGroup.value) return []
@@ -96,6 +123,7 @@ function startPlay() {
  * playProgramAt 复用此函数处理 tap 跳转。
  */
 function loadStream(url: string) {
+  loadGen++
   loading.value = true
   loadFailed.value = false
   hlsMuted.value = false
@@ -127,13 +155,11 @@ function loadStream(url: string) {
  * 点节目单 item 跳播：
  * - 当前节目（p.start <= now < p.end）：回到直播流
  * - 未来节目（p.start > now）：toast 提示未开播
- * - 过去节目（p.end <= now）：不支持时移，toast 提示（与桌面端一致）
- *
- * 历史背景：migu_video 等上游 URL 签名是时间绑定的（timestamp / SecurityKey /
- * client_ip），把过去的 playbackbegin/playbackend 拼到为当前直播签的 URL 上，
- * 上游会用旧签名校验新时间窗口 → 403（详见 AGENTS.md「节目单 tap-jump 跳到
- * 过去节目不生效」）。zyfun / LunaTV 等参考实现都不做客户端拼 catchup URL，
- * 这里与桌面端保持同一行为：过去节目点击仅提示，不发起请求。
+ * - 过去节目（p.end <= now）：源声明了 catchup 模板（Channel.playback）才回看 ——
+ *   renderCatchupUrl 渲染模板 → uni.request 校验上游返回 #EXTM3U → loadStream 热切换；
+ *   无模板维持「暂不支持时移」：旧签名拼新时间窗口会被上游 403（AGENTS.md「节目单
+ *   tap-jump 跳到过去节目不生效」），不做客户端硬拼。与桌面端（app-core LivePlayer）
+ *   同一门控策略。
  */
 function playProgramAt(p: EpgProgram) {
   const now = Date.now()
@@ -146,6 +172,7 @@ function playProgramAt(p: EpgProgram) {
   if (p.start <= now && p.end > now) {
     // 当前节目：回到直播流
     uni.showToast({ title: '正在播放', icon: 'none' })
+    replayProgram.value = null
     loadStream(route.url)
     return
   }
@@ -153,8 +180,94 @@ function playProgramAt(p: EpgProgram) {
     uni.showToast({ title: '节目未开播，到点再看', icon: 'none' })
     return
   }
-  // 过去节目：上游签名时间绑定，不做时移（与桌面端一致）
-  uni.showToast({ title: '暂不支持时移，仅支持当前/未来节目', icon: 'none' })
+  if (!canReplay.value) {
+    uni.showToast({ title: '当前源未声明时移回看（catchup），仅支持当前/未来节目', icon: 'none' })
+    return
+  }
+  void startReplay(p)
+}
+
+/** uni.request 取回放清单（APP 逻辑层无 fetch；H5 走 /__proxy/ 免 CORS） */
+function fetchPlaylistText(url: string): Promise<{ statusCode: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: proxyUrl(url),
+      timeout: 10_000,
+      success: res => resolve({ statusCode: res.statusCode || 0, text: typeof res.data === 'string' ? res.data : '' }),
+      fail: err => reject(new Error(err.errMsg || 'request failed')),
+    })
+  })
+}
+
+/**
+ * 回看指定节目：渲染 catchup 模板生成回放 URL，先请求一次校验上游真的返回了
+ * 合法 m3u8 清单（403 HTML 之类不喂给 yb-video），通过后走 v-if swap 切流。
+ * 过期守卫：校验期间任何 loadStream（切台/回直播）或更新的 startReplay（换线/
+ * 点其他过去节目）都会使在途结果作废，过期分支不动 loading/不弹 toast。
+ */
+async function startReplay(p: EpgProgram) {
+  const template = playbackTemplate.value
+  const route = routes.value[routeIndex.value]
+  if (!template || !route?.url) {
+    uni.showToast({ title: '当前源不支持时移回看', icon: 'none' })
+    // 回看中模板被源重同步清掉时会走到这：回退直播，别把回放徽标留在冻结画面上
+    if (replayProgram.value) {
+      replayProgram.value = null
+      startPlay()
+    }
+    return
+  }
+  const rendered = renderCatchupUrl(template, p.start, p.end, route.url)
+  if (!rendered) {
+    uni.showToast({ title: '该源回看模板暂不支持，仅支持当前/未来节目', icon: 'none' })
+    if (replayProgram.value) {
+      replayProgram.value = null
+      startPlay()
+    }
+    return
+  }
+  const seq = ++replaySeq
+  const gen = loadGen
+  loading.value = true
+  loadFailed.value = false
+  try {
+    const { statusCode, text } = await fetchPlaylistText(rendered)
+    if (seq !== replaySeq || gen !== loadGen) return
+    if (!text.trimStart().startsWith('#EXTM3U')) {
+      // 真机排查靠这行：request:fail 本身不区分超时/明文拦截，status + body 头才是关键
+      console.warn(`[live-catchup] 上游未返回有效回看清单: status=${statusCode} body=${text.slice(0, 60)}`)
+      loading.value = false
+      uni.showToast({ title: '上游未返回有效回看流，该时段可能不支持时移', icon: 'none' })
+      if (replayProgram.value) {
+        replayProgram.value = null
+        startPlay()
+      }
+      return
+    }
+    replayProgram.value = p
+    loadStream(rendered)
+  }
+  catch (e) {
+    if (seq !== replaySeq || gen !== loadGen) return
+    console.warn('[live-catchup] 校验请求失败:', rendered, e)
+    loading.value = false
+    uni.showToast({ title: '回看请求失败，暂不支持时移', icon: 'none' })
+    if (replayProgram.value) {
+      replayProgram.value = null
+      startPlay()
+    }
+  }
+}
+
+function backToLive() {
+  replayProgram.value = null
+  startPlay()
+}
+
+/** 无 catchup 的过去节目兜底：去点播源搜这期（标题剥掉日期/期号后缀提高命中） */
+function searchProgramOnDemand(p: EpgProgram) {
+  const keyword = epgTitleToSearchKeyword(p.title) || p.title
+  uni.navigateTo({ url: `/pages-sub/search/index?keyword=${encodeURIComponent(keyword)}` })
 }
 
 let playerTick: ReturnType<typeof setInterval> | null = null
@@ -232,7 +345,9 @@ function retryCurrentStream() {
 function switchRoute(index: number) {
   if (index === routeIndex.value) return
   routeIndex.value = index
-  startPlay()
+  // 回看中换线：用新线路重新渲染同一节目（与桌面端一致）
+  if (replayProgram.value) void startReplay(replayProgram.value)
+  else startPlay()
 }
 
 function switchChannel(ch: Channel) {
@@ -247,6 +362,7 @@ function switchChannel(ch: Channel) {
   routes.value = ch.routes
   routeIndex.value = 0
   channelTvgId.value = ch.tvgId || ''
+  replayProgram.value = null
   startPlay()
   bootstrapEpg()
   drawerVisible.value = false
@@ -393,7 +509,9 @@ watch(
         class="epg-item epg-item-clickable"
         :class="{
           current: currentProgramInList && p.start === currentProgramInList.start,
-          past: p.end <= Date.now() && !(currentProgramInList && p.start === currentProgramInList.start),
+          past: isPastProgram(p),
+          replayable: isPastProgram(p) && canReplay,
+          replaying: isReplayTarget(p),
           future: p.start > Date.now(),
         }"
         @tap="playProgramAt(p)"
@@ -422,6 +540,21 @@ watch(
             ▶ 直播中
           </text>
         </view>
+        <view v-else-if="isReplayTarget(p)" class="epg-replay-badge">
+          <text class="epg-replay-text replaying">
+            ⟲ 回放中
+          </text>
+        </view>
+        <view v-else-if="isPastProgram(p) && canReplay" class="epg-replay-badge">
+          <text class="epg-replay-text">
+            ⟲ 回看
+          </text>
+        </view>
+        <view v-else-if="isPastProgram(p)" class="epg-vod-badge" @tap.stop="searchProgramOnDemand(p)">
+          <text class="epg-vod-text">
+            搜点播
+          </text>
+        </view>
       </view>
     </scroll-view>
 
@@ -434,15 +567,31 @@ watch(
 
     <!-- Channel info bar -->
     <view class="info-bar">
-      <view class="live-badge">
+      <view v-if="replayProgram" class="live-badge replay-badge">
+        <view class="live-dot" />
+        <text class="live-text">
+          回放
+        </text>
+      </view>
+      <view v-else class="live-badge">
         <view class="live-dot" />
         <text class="live-text">
           直播
         </text>
       </view>
-      <text class="info-name">
-        {{ channelName }}
-      </text>
+      <view class="info-text-wrap">
+        <text class="info-name">
+          {{ channelName }}
+        </text>
+        <text v-if="replayProgram" class="info-replay-title">
+          {{ replayProgram.title }}（{{ formatTime(replayProgram.start) }}-{{ formatTime(replayProgram.end) }}）
+        </text>
+      </view>
+      <view v-if="replayProgram" class="back-live-btn" @tap="backToLive">
+        <text class="back-live-text">
+          回到直播
+        </text>
+      </view>
       <text v-if="routeIndex > 0" class="info-route">
         线路{{ routeIndex + 1 }}
       </text>
@@ -614,6 +763,19 @@ watch(
   padding: 4rpx 14rpx;
   background: rgba(239, 68, 68, 0.1);
   border-radius: 8rpx;
+
+  &.replay-badge {
+    background: rgba(245, 158, 11, 0.12);
+
+    .live-dot {
+      background: #f59e0b;
+      animation: none;
+    }
+
+    .live-text {
+      color: #f59e0b;
+    }
+  }
 }
 
 .live-dot {
@@ -635,14 +797,46 @@ watch(
   color: #ef4444;
 }
 
+.info-text-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
 .info-name {
   font-size: 30rpx;
   font-weight: 600;
   color: var(--zy-text);
-  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.info-replay-title {
+  font-size: 22rpx;
+  color: var(--zy-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.back-live-btn {
+  flex-shrink: 0;
+  padding: 8rpx 24rpx;
+  background: var(--zy-bg-card);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 24rpx;
+
+  &:active {
+    background: rgba(var(--zy-accent-rgb), 0.12);
+  }
+}
+
+.back-live-text {
+  font-size: 24rpx;
+  color: var(--zy-accent);
 }
 
 .info-route {
@@ -857,6 +1051,16 @@ watch(
       color: var(--zy-text-dim);
     }
   }
+
+  /* 源声明了 catchup：过去节目更亮一点 + 徽标提示可回看 */
+  &.past.replayable {
+    opacity: 0.8;
+  }
+
+  &.replaying {
+    background: rgba(var(--zy-accent-rgb), 0.06);
+    border-radius: 12rpx;
+  }
 }
 
 .epg-item-clickable {
@@ -918,5 +1122,31 @@ watch(
   font-size: 22rpx;
   color: #ef4444;
   font-weight: 600;
+}
+
+.epg-replay-badge {
+  flex-shrink: 0;
+}
+
+.epg-replay-text {
+  font-size: 22rpx;
+  color: var(--zy-accent);
+  font-weight: 600;
+
+  &.replaying {
+    color: #f59e0b;
+  }
+}
+
+.epg-vod-badge {
+  flex-shrink: 0;
+  padding: 4rpx 14rpx;
+  border: 1rpx solid var(--zy-border);
+  border-radius: 999rpx;
+}
+
+.epg-vod-text {
+  font-size: 22rpx;
+  color: var(--zy-text-secondary);
 }
 </style>

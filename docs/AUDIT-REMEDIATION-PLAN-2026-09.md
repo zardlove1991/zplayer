@@ -71,6 +71,7 @@
   - **5.6 ✅**：rule-based 章节去重 collected.some 线性扫 → 共享 Set（万级章节 O(n²) → O(n)），Set 贯穿 extractChapters 递归与 preloadAllChapters 全部分页。
   - **5.7 ✅**：crossSourceSearch 加 8s 整体超时（Promise.race），慢源不再拖死整页搜索。
   - **5.4 🔹 部分**：epg 缓存写 storage 前截断至 2000 条（防超大节目单必然写失败白占序列化；运行时列表仍全量）。channel store 持久化精简评估结论：需要 per-store storage 注入策略（涉及 persist 插件链），收益限于超大源，挂后续。
+    - **2026-09-20 更新：截断方案整体废弃，勿恢复** —— 均摊配额截到每频道 19 条且 slice 取文档顺序头部，跨天（EPG 只覆盖今明两天）后缓存命中的「今天」节目单整单为空（实测复现：CCTV-1 缓存命中 0 条/全量 33 条）。改 meta + 每频道一 key 分片全量保存（每片几 KB，1MB 单 key 限额同样规避），见 `packages/shared/src/live/stores/epg.ts` 头注与「分片」相关测试。
   - **5.2/5.8 评估结论：延后**。parsePlayInfo×4/parseList×6 收敛与 LWW 字段单一真相源均为纯重构——行为已有 697 用例锁定但改动面大（6 个 adapter + sync 全链），无直接用户可见收益，回归风险大于收益；建议在下次给 adapter 加新字段时顺手收敛。
   - **批次 5 独立复审（2026-09-08）✅ 发现 P0×1 + P1×2 + P2×3，全部修复**：
     - 【P0】preloadAllChapters 双层判重叠加（collectChapterLinks 已把 url 记入共享 seen，合并循环再用 !seen.has 过滤恒 false）→ index_N 分页源丢掉第 2 页起全部章节。修：合并循环直接 push（页内已判重）。新增 2 用例锁死「跨页并入」+「分页边界去重」双向语义。
