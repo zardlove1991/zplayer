@@ -246,6 +246,18 @@ jobs:
             apps/desktop/release/*.exe
           if-no-files-found: warn
 
+      # 内置网盘搜索服务（pansou）二进制：CI runner 无 Docker，走 setup-go + 脚本的 go 直编路径。
+      # 不构建的话 extraResources 缺二进制，安装包里内置服务整体缺失。
+      - name: Setup Go (pansou)
+        if: matrix.target == 'mac' || matrix.target == 'win'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Build pansou binaries
+        if: matrix.target == 'mac' || matrix.target == 'win'
+        run: node scripts/build-pansou.mjs
+
       - name: Build macOS
         if: matrix.target == 'mac'
         run: pnpm build:mac

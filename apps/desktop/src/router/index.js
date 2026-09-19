@@ -40,6 +40,7 @@ import AudioSubscribedView from '../views/audio/AudioSubscribed.vue'
 import LivePlayerView from '../views/live/LivePlayer.vue'
 import WatchRoomView from '../views/watch-room/WatchRoom.vue'
 import WeatherView from '../views/weather/Weather.vue'
+import PanSearchView from '../views/pan/PanSearch.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
@@ -82,6 +83,8 @@ const routes = [
   { path: '/watch-room', name: 'WatchRoom', component: WatchRoomView, meta: { keepAlive: true, title: '观影室' } },
   { path: '/weather', name: 'Weather', component: WeatherView, meta: { keepAlive: true, title: '天气预报' } },
   { path: '/live/player', name: 'LivePlayer', component: LivePlayerView, meta: { title: '直播播放' } },
+  // 网盘聚合搜索（pansou）
+  { path: '/pan', name: 'PanSearch', component: PanSearchView, meta: { keepAlive: true, title: '网盘搜索' } },
   // 听音频模块
   { path: '/audio', name: 'Audio', component: AudioHomeView, meta: { keepAlive: true, title: '听' } },
   { path: '/audio/search', name: 'AudioSearch', component: AudioSearchView, meta: { title: '音频搜索' } },

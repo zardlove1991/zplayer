@@ -27,6 +27,7 @@ import { Readable, Transform } from 'stream'
 import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } from './watch-room-server.js'
 import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts } from './tvbox-server.js'
 import { getTvPairingServerInfo, startTvPairingServer, stopTvPairingServer } from './tv-pairing-server.js'
+import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo } from './pan-service.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
 import { synthesizeEdgeTts } from './tts-service.js'
@@ -900,6 +901,13 @@ ipcMain.handle('zplayer:open-external', async (_event, url) => {
   await shell.openExternal(url)
   return true
 })
+
+// ========== IPC：内置网盘搜索服务（zplayer:pan，pansou 子进程，按需拉起）==========
+// ensure/restart 均无入参：端口/二进制全由主进程内部探测与解析，渲染层只消费返回的 { ok, url, error }。
+// restart 内部完成 stop → 等旧实例退出 → ensure 全流程，渲染层只调一次。
+ipcMain.handle('zplayer:pan:ensure', () => ensurePanService())
+ipcMain.handle('zplayer:pan:status', () => getPanServiceInfo())
+ipcMain.handle('zplayer:pan:restart', () => restartPanService())
 
 // ========== IPC：外挂字幕（zplayer:subtitle）==========
 // 字幕文件选择 + 读字节（渲染层无 Node fs）。字节走 base64 过桥，≤5MB 上限。
@@ -2273,6 +2281,7 @@ app.on('ready', () => {
 // 防止 globalShortcut 泄漏：退出时注销所有快捷键
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  stopPanService() // 内置网盘搜索服务（pansou 子进程）随应用退出
 })
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，

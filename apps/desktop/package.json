@@ -72,7 +72,12 @@
     "directories": {
       "output": "release"
     },
-    "extraResources": [],
+    "extraResources": [
+      {
+        "from": "resources/pansou",
+        "to": "pansou"
+      }
+    ],
     "electronDownload": {
       "mirror": "https://npmmirror.com/mirrors/electron/"
     },

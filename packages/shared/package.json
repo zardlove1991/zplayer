@@ -123,6 +123,13 @@
       },
       "types": "./src/live/index.ts"
     },
+    "./pan": {
+      "import": {
+        "types": "./src/pan/index.ts",
+        "default": "./src/pan/index.ts"
+      },
+      "types": "./src/pan/index.ts"
+    },
     "./danmaku": {
       "import": {
         "types": "./src/danmaku/index.ts",

@@ -12,6 +12,7 @@ import {
   ServerOutline,
   QrCodeOutline,
   SpeedometerOutline,
+  CloudOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -37,6 +38,7 @@ const navGroups: NavGroup[] = [
       { id: 'sync', label: '数据同步', icon: CloudUploadOutline },
       { id: 'config-qr', label: '配置二维码', icon: QrCodeOutline },
       { id: 'ai', label: 'AI 助手', icon: SparklesOutline },
+      { id: 'pan', label: '网盘搜索', icon: CloudOutline },
     ],
   },
   {

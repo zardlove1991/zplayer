@@ -4,3 +4,6 @@ dist-electron
 release
 *.local
 .DS_Store
+
+# 内置 pansou 二进制（约 30MB/个，不入 git；scripts/build-pansou.mjs 构建）
+resources/pansou/pansou-*
