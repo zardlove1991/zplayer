@@ -13,6 +13,7 @@ import {
   QrCodeOutline,
   SpeedometerOutline,
   CloudOutline,
+  SearchOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -48,6 +49,7 @@ const navGroups: NavGroup[] = [
       { id: 'tmdb', label: 'TMDB 配置', icon: KeyOutline },
       { id: 'video-data', label: '数据管理', icon: FilmOutline },
       { id: 'torrent', label: '磁力下载', icon: CloudDownloadOutline },
+      { id: 'magnet-search', label: '磁力搜索', icon: SearchOutline },
     ],
   },
   {

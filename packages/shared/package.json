@@ -130,6 +130,13 @@
       },
       "types": "./src/pan/index.ts"
     },
+    "./torrent-search": {
+      "import": {
+        "types": "./src/torrent-search/index.ts",
+        "default": "./src/torrent-search/index.ts"
+      },
+      "types": "./src/torrent-search/index.ts"
+    },
     "./danmaku": {
       "import": {
         "types": "./src/danmaku/index.ts",

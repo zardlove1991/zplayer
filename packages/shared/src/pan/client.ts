@@ -11,7 +11,7 @@
 // - /api/health 为扁平 gin.H（无信封）；AUTH_ENABLED 随部署配置变化（镜像与源码默认值不一致），
 //   一律以 health 的 auth_enabled 探测结果为准。
 
-import { proxyUrl, useHttpClient } from '../core'
+import { formatDisplayDatetime, normalizeHttpBaseUrl, proxyUrl, useHttpClient } from '../core'
 import { PAN_CLOUD_TYPE_LABELS } from './types'
 import type {
   PanCheckItem, PanCheckResult, PanCloudType, PanConfig, PanHealth,
@@ -41,20 +41,17 @@ const HEALTH_TIMEOUT = 10_000
 const CHECK_TIMEOUT = 30_000
 
 /**
- * 规范化用户输入的服务地址：去空白与尾部 /、缺协议时补 http://、
- * 仅放行 http/https（自建服务常见 host:port 明文写法）。
+ * 规范化用户输入的服务地址：去空白与尾部 /、缺协议时补 http://、仅放行 http/https
+ * （实现在 core/url.ts::normalizeHttpBaseUrl，pan 与 torrent-search 共用）。
  * @throws PanError(kind:'config') 地址为空或协议非法时
  */
 export function normalizePanBaseUrl(input: string): string {
-  let url = input.trim().replace(/\/+$/, '')
-  if (!url) throw new PanError('未配置网盘搜索服务地址', 'config')
-  if (!/^https?:\/\//i.test(url)) {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(url)) {
-      throw new PanError('服务地址仅支持 http/https 协议', 'config')
-    }
-    url = `http://${url}`
+  try {
+    return normalizeHttpBaseUrl(input, { emptyMessage: '未配置网盘搜索服务地址' })
   }
-  return url
+  catch (err) {
+    throw new PanError(err instanceof Error ? err.message : '服务地址无效', 'config')
+  }
 }
 
 /** token 非空时返回 Authorization 头，空 token 返回空对象（避免发出空 Bearer 头） */
@@ -90,15 +87,10 @@ function unwrapEnvelope(body: any): any {
 
 /**
  * RFC3339（pansou time.Time 的 JSON 序列化形态，如 2026-09-01T12:00:00Z）→ "YYYY-MM-DD HH:mm"。
- * 解析失败原样返回（兼容个别插件直接给文本日期）。
+ * 实现在 core/datetime.ts::formatDisplayDatetime（pan 与 torrent-search 共用），解析失败原样返回。
  */
 function formatPanDatetime(raw: unknown): string | undefined {
-  if (typeof raw !== 'string' || !raw.trim()) return undefined
-  const ms = Date.parse(raw)
-  if (Number.isNaN(ms)) return raw
-  const d = new Date(ms)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return formatDisplayDatetime(raw)
 }
 
 /** 判定网盘类型字段（容忍字段名漂移） */

@@ -79,6 +79,14 @@ export function shouldUseIpc(url: string): boolean {
 }
 
 /**
+ * 日志脱敏：仅掩码凭据类 query 值（apikey/token/secret，Torznab 源把凭据放 query）。
+ * 不掩 sign/SecurityKey/timestamp 等流签名参数——AGENTS 排障工作流依赖完整 URL 诊断过期签名。
+ */
+export function redactSecretQuery(url: string): string {
+  return url.replace(/([?&](?:apikey|api_key|token|secret)=)[^&]*/gi, '$1***')
+}
+
+/**
  * fetch 链路异常分类（纯函数，vitest 直测）。
  * 诚实判定：AbortError ≡ 超时（web fetch 路径无用户 abort，见下方 fetchRequest）；
  * 主进程 'Request timeout' 是 main.js 对 IPC 路径 AbortError 的显式映射，同样可靠；
@@ -138,7 +146,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   // 受限域名 → 委托主进程 Node fetch：绕渲染层 forbidden header（Origin/Referer）+ 国内 DNS 污染。
   // window.electronAPI.invoke 走 preload contextBridge 透传到 ipcMain.handle('zplayer:fetch')。
   if (shouldUseIpc(url)) {
-    console.log(`[ipc-fetch] ${options.method || 'GET'} ${url.substring(0, 120)}`)
+    console.log(`[ipc-fetch] ${options.method || 'GET'} ${redactSecretQuery(url).substring(0, 120)}`)
     let result: { data: T, statusCode: number }
     try {
       result = await window.electronAPI.invoke('zplayer:fetch', {
@@ -153,7 +161,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
       throw classifyFetchRejection(err, url)
     }
     const size = typeof result.data === 'string' ? result.data.length : JSON.stringify(result.data).length
-    console.log(`[ipc-fetch] → ${result.statusCode} ${size}b ${url.substring(0, 80)}`)
+    console.log(`[ipc-fetch] → ${result.statusCode} ${size}b ${redactSecretQuery(url).substring(0, 80)}`)
     return { data: result.data as T, statusCode: result.statusCode }
   }
 
