@@ -211,6 +211,15 @@ function createWindow() {
     try { mainWindow.flashFrame(false) } catch { /* noop */ }
   })
 
+  // 渲染层 <a> 的中键/修饰键点击与 window.open 走同一管线：统一外抛到系统浏览器，
+  // 不在应用内繁殖无地址栏裸子窗（新闻模块起首例；左键已由页面 @click.prevent 接管）
+  mainWindow.webContents.setWindowOpenHandler(({ url: popupUrl }) => {
+    if (typeof popupUrl === 'string' && /^https?:\/\//i.test(popupUrl)) {
+      shell.openExternal(popupUrl)
+    }
+    return { action: 'deny' }
+  })
+
   mainWindow.on('closed', () => {
     mainWindow = null
   })
@@ -900,6 +909,87 @@ ipcMain.handle('zplayer:open-external', async (_event, url) => {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false
   await shell.openExternal(url)
   return true
+})
+
+// ========== IPC：新闻阅读器窗口（zplayer:reader，应用内阅读）==========
+// 主进程托管的独立 BrowserWindow 直载文章页。不用 iframe（新闻站普遍 X-Frame-Options
+// 拒绝嵌套会白屏），不开 webviewTag（避免扩大主窗口 guest 页安全面）。
+// 单例复用：再次调用 = 导航 + focus。URL 校验在 open-external 的协议白名单之上，
+// 额外拒绝环回/私网/保留地址与内嵌凭据——新闻外链没有指向内网的合理场景，
+// 防应用窗口被用来静默渲染内网资源（SSRF 式探测）。
+let readerWindow = null
+
+function isPublicHttpUrl(raw) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > 2048) return null
+  let u
+  try {
+    u = new URL(raw)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+  if (u.username || u.password) return null
+  // URL.hostname 对 IPv6 保留方括号；尾点域名（localhost./foo.localhost.）剥离后
+  // 再比对——WHATWG 域名路径会保留尾点，OS 解析仍指向环回
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '')
+  // IPv4-mapped IPv6（[::ffff:192.168.1.1] → 序列化成 ::ffff:c0a8:101，点分正则抓不到）
+  if (host.startsWith('::ffff:')) return null
+  const isLoopback = host === 'localhost' || host.endsWith('.localhost')
+    || host === '::1' || host === '0.0.0.0' || /^127(\.\d+){3}$/.test(host)
+  const isPrivateV4 = /^10(\.\d+){3}$/.test(host)
+    || /^192\.168(\.\d+){2}$/.test(host)
+    || /^172\.(1[6-9]|2\d|3[01])(\.\d+){2}$/.test(host)
+    || /^169\.254(\.\d+){2}$/.test(host)
+  const isReservedV6 = /^(f[cd]|fe[89ab])/.test(host)
+  if (isLoopback || isPrivateV4 || isReservedV6) return null
+  return u.href
+}
+
+function openReaderWindow(url) {
+  if (readerWindow && !readerWindow.isDestroyed()) {
+    readerWindow.loadURL(url).catch(() => {})
+    if (readerWindow.isMinimized()) readerWindow.restore()
+    readerWindow.show()
+    readerWindow.focus()
+    return true
+  }
+  readerWindow = new BrowserWindow({
+    width: 1080,
+    height: 820,
+    minWidth: 560,
+    minHeight: 480,
+    autoHideMenuBar: true,
+    title: '正在加载…',
+    parent: mainWindow,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  readerWindow.once('ready-to-show', () => {
+    if (readerWindow && !readerWindow.isDestroyed()) readerWindow.show()
+  })
+  // 文章内 target=_blank 弹窗不在应用内繁殖：http(s) 的交给系统浏览器，其余拒绝
+  readerWindow.webContents.setWindowOpenHandler(({ url: popupUrl }) => {
+    if (typeof popupUrl === 'string' && /^https?:\/\//i.test(popupUrl)) {
+      shell.openExternal(popupUrl)
+    }
+    return { action: 'deny' }
+  })
+  // 页内点击导航到非公网地址（环回/私网/伪协议）就地拦下，入口校验同标准贯穿全程
+  readerWindow.webContents.on('will-navigate', (event, navUrl) => {
+    if (!isPublicHttpUrl(navUrl)) event.preventDefault()
+  })
+  readerWindow.on('closed', () => { readerWindow = null })
+  readerWindow.loadURL(url).catch(() => {})
+  return true
+}
+
+ipcMain.handle('zplayer:reader:open', (_event, url) => {
+  const safe = isPublicHttpUrl(url)
+  if (!safe) return false
+  return openReaderWindow(safe)
 })
 
 // ========== IPC：内置网盘搜索服务（zplayer:pan，pansou 子进程，按需拉起）==========

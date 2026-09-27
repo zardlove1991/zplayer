@@ -42,6 +42,7 @@ import WatchRoomView from '../views/watch-room/WatchRoom.vue'
 import WeatherView from '../views/weather/Weather.vue'
 import PanSearchView from '../views/pan/PanSearch.vue'
 import MagnetSearchView from '../views/magnet/MagnetSearch.vue'
+import NewsView from '../views/news/NewsView.vue'
 
 const routes = [
   { path: '/', name: 'Home', component: HomeView, meta: { keepAlive: true, title: '首页' } },
@@ -88,6 +89,8 @@ const routes = [
   { path: '/pan', name: 'PanSearch', component: PanSearchView, meta: { keepAlive: true, title: '网盘搜索' } },
   // 磁力搜索（Torznab / torrents-csv，结果接入磁力下载链路）
   { path: '/magnet', name: 'MagnetSearch', component: MagnetSearchView, meta: { keepAlive: true, title: '磁力搜索' } },
+  // 新闻（60s 热榜聚合 + RSS 订阅，条目外链系统浏览器）
+  { path: '/news', name: 'News', component: NewsView, meta: { keepAlive: true, title: '新闻' } },
   // 听音频模块
   { path: '/audio', name: 'Audio', component: AudioHomeView, meta: { keepAlive: true, title: '听' } },
   { path: '/audio/search', name: 'AudioSearch', component: AudioSearchView, meta: { title: '音频搜索' } },

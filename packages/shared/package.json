@@ -137,6 +137,13 @@
       },
       "types": "./src/torrent-search/index.ts"
     },
+    "./news": {
+      "import": {
+        "types": "./src/news/index.ts",
+        "default": "./src/news/index.ts"
+      },
+      "types": "./src/news/index.ts"
+    },
     "./danmaku": {
       "import": {
         "types": "./src/danmaku/index.ts",
