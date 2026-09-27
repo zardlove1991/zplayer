@@ -1754,6 +1754,9 @@ function createTray() {
       mainWindow.show()
       mainWindow.focus()
     }
+    else {
+      createWindow()
+    }
   })
 }
 
@@ -2221,6 +2224,11 @@ if (!gotTheLock) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.show()
       mainWindow.focus()
+    }
+    else {
+      // 主窗口已关闭但应用因桌面宠物托盘常驻：再点快捷方式 = 重新拉起主窗口
+      // （此前缺这个分支，关窗后点桌面图标毫无反应，只能从托盘菜单打开）
+      createWindow()
     }
     const deepUrl = argv.find(a => a.startsWith('zplayer://'))
     if (deepUrl) handleDeepLink(deepUrl)
