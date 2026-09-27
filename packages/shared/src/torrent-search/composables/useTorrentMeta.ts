@@ -8,8 +8,9 @@
 import { ref } from 'vue'
 import type { Ref } from 'vue'
 import { parseReleaseName } from '../client'
+import type { ReleaseNameParts } from '../client'
 import type { TorrentSearchResult } from '../types'
-import { isTmdbApiKey, tmdbFindByImdb, tmdbSearch } from '../../video/tmdb'
+import { isTmdbApiKey, tmdbFindByImdb, tmdbNormName, tmdbSearch } from '../../video/tmdb'
 
 export interface TorrentMeta {
   state: 'loading' | 'ok' | 'none'
@@ -38,6 +39,26 @@ function metaCachePut(key: string, meta: TorrentMeta): void {
   metaCache.set(key, meta)
 }
 
+/**
+ * TMDB 搜索命中与 release 名的文本关联校验：tmdbSearch 是模糊匹配，几乎任何字符串都能
+ * 返回「最近似」条目——错配的海报/简介比没有更糟（用户看到的是「结果和内容对不上」）。
+ * 要求命中条目的中文标题或原始标题与 release 名归一化后互相包含（中英混名靠双向覆盖）。
+ * imdbId 的 /find 路径是精确查找，不需要此校验。
+ */
+export function tmdbHitMatchesRelease(
+  hit: { title?: string, originalTitle?: string },
+  release: ReleaseNameParts,
+): boolean {
+  const nt = tmdbNormName(release.title)
+  if (!nt) return false
+  for (const t of [hit.title, hit.originalTitle]) {
+    const nh = tmdbNormName(t ?? '')
+    if (!nh) continue
+    if (nh === nt || nh.includes(nt) || nt.includes(nh)) return true
+  }
+  return false
+}
+
 export function clearTorrentMetaCache(): void {
   metaCache.clear()
 }
@@ -63,11 +84,12 @@ export function useTorrentMeta(apiKey: () => string) {
         }
       }
       if (!meta) {
-        // release 名解析兜底：apibay 无 imdb 的条目 / torznab 未带 imdbid attr 的条目
+        // release 名解析兜底：apibay 无 imdb 的条目 / torznab 未带 imdbid attr 的条目。
+        // 命中必须过文本关联校验——模糊匹配的「最近似」条目宁可不给海报也不给错的
         const parts = parseReleaseName(r.name)
         if (parts.title.length >= 2) {
           const hit = await tmdbSearch(k, parts.title, parts.year ?? null)
-          if (hit) {
+          if (hit && tmdbHitMatchesRelease(hit, parts)) {
             meta = {
               state: 'ok',
               mediaType: hit.mediaType,

@@ -15,6 +15,7 @@ import {
   CloudOutline,
   SearchOutline,
   NewspaperOutline,
+  TvOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -52,6 +53,7 @@ const navGroups: NavGroup[] = [
       { id: 'video-data', label: '数据管理', icon: FilmOutline },
       { id: 'torrent', label: '磁力下载', icon: CloudDownloadOutline },
       { id: 'magnet-search', label: '磁力搜索', icon: SearchOutline },
+      { id: 'tvbox', label: 'TVBox 导入', icon: TvOutline },
     ],
   },
   {

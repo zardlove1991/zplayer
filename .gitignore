@@ -33,3 +33,7 @@ apps/mobile/android/simpleDemo/build/
 apps/mobile/android/simpleDemo/src/main/assets/apps/
 # dcloud_control.xml 含 appkey + 版本号，由 scripts/build-mobile-apk.sh 生成，不入库
 apps/mobile/android/simpleDemo/src/main/assets/data/dcloud_control.xml
+
+# 会话/运行时产物（2026-09-28 TVBox 提交时补录）
+.superpowers/
+apps/desktop/cache/

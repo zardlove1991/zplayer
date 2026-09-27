@@ -283,3 +283,12 @@ html[data-wallpaper="on"] {
 }
 .nv-skel-text { height: 14px; border-radius: var(--radius-sm); }
 .nv-skel-title { height: 20px; border-radius: var(--radius-sm); }
+
+/* ─── 长下拉菜单限高滚动 ───
+   TVBox 配置导入后源可达 200+，n-dropdown 默认不限高，菜单会撑出窗口
+   （侧栏底部换源 hover 菜单 placement=top，超出屏幕顶部的选项被裁掉）。
+   全局兜底：只有内容超高时才出现滚动，短菜单不受影响。 */
+.n-dropdown-menu {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+}

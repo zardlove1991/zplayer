@@ -46,12 +46,14 @@ function tmdbCachePut<T>(m: Map<string, T>, key: string, val: T): void {
 /** 清空全部会话缓存。测试隔离用（模块级 Map 会跨用例存活，mock 计数会被缓存吃掉）。 */
 export function tmdbClearSessionCaches(): void {
   tmdbSearchCache.clear()
+  tmdbFindCache.clear()
   tmdbCreditsCache.clear()
   tmdbPersonCache.clear()
   tmdbPersonCreditsCache.clear()
 }
 
 const tmdbSearchCache = new Map<string, TmdbSearchResult | null>()
+const tmdbFindCache = new Map<string, TmdbTorrentMeta | null>()
 const tmdbCreditsCache = new Map<string, TmdbCastMember[]>()
 const tmdbPersonCache = new Map<string, Pick<TmdbCastMember, 'bio' | 'birthday' | 'placeOfBirth'>>()
 const tmdbPersonCreditsCache = new Map<string, TmdbCreditItem[]>()
@@ -128,6 +130,21 @@ export interface TmdbSearchResult {
   originalTitle: string
   year: string
   voteAverage: number
+  /** 中文简介（search/multi 自带，可选；磁力搜索卡片等轻场景直接消费，免二次详情请求） */
+  overview?: string
+  /** w185 海报 URL（无海报为空串，可选） */
+  posterUrl?: string
+}
+
+/** /find 精确查找结果（磁力搜索等轻场景消费：海报缩略 + 简介，无演职员） */
+export interface TmdbTorrentMeta {
+  mediaType: 'movie' | 'tv'
+  title: string
+  year: string
+  voteAverage: number
+  overview: string
+  /** w185 海报 URL（无海报为空串） */
+  posterUrl: string
 }
 
 interface TmdbRawResult {
@@ -141,6 +158,7 @@ interface TmdbRawResult {
   first_air_date?: string
   vote_average?: number
   poster_path?: string | null
+  overview?: string
 }
 
 interface TmdbRawSearch {
@@ -384,7 +402,48 @@ function pickBest(pool: Map<string, TmdbPoolItem>): TmdbSearchResult | null {
     originalTitle: best.raw.original_title || best.raw.original_name || '',
     year: (best.raw.release_date || best.raw.first_air_date || '').slice(0, 4),
     voteAverage: best.raw.vote_average || 0,
+    overview: best.raw.overview || undefined,
+    posterUrl: best.raw.poster_path ? `${IMG_BASE}/w185${best.raw.poster_path}` : undefined,
   }
+}
+
+/**
+ * 按 IMDB id 精确查找（/find 端点，单请求，zh-CN）。
+ * 磁力搜索的种子元数据增强入口：apibay 的 imdb 字段 / torznab 的 imdbid attr。
+ * 成功与「确认无结果」都会话级缓存；key 非法直接返回 null（不发请求）。
+ */
+export async function tmdbFindByImdb(apiKey: string, imdbId: string): Promise<TmdbTorrentMeta | null> {
+  const id = imdbId.trim()
+  if (!isTmdbApiKey(apiKey) || !/^tt\d{7,8}$/.test(id))
+    return null
+  if (tmdbFindCache.has(id))
+    return tmdbFindCache.get(id)!
+
+  interface TmdbRawFind {
+    movie_results?: Array<TmdbRawResult>
+    tv_results?: Array<TmdbRawResult>
+  }
+  const data = await tmdbHttp<TmdbRawFind>(`${API_BASE}/find/${encodeURIComponent(id)}`, {
+    api_key: apiKey,
+    external_source: 'imdb_id',
+    language: LANG,
+  }, TMDB_REQUEST_TIMEOUT)
+
+  const toMeta = (raw: TmdbRawResult, mediaType: 'movie' | 'tv'): TmdbTorrentMeta => ({
+    mediaType,
+    title: raw.title || raw.name || '',
+    year: (raw.release_date || raw.first_air_date || '').slice(0, 4),
+    voteAverage: raw.vote_average || 0,
+    overview: raw.overview || '',
+    posterUrl: raw.poster_path ? `${IMG_BASE}/w185${raw.poster_path}` : '',
+  })
+  const meta = data?.movie_results?.[0]
+    ? toMeta(data.movie_results[0], 'movie')
+    : data?.tv_results?.[0]
+      ? toMeta(data.tv_results[0], 'tv')
+      : null
+  tmdbCachePut(tmdbFindCache, id, meta)
+  return meta
 }
 
 /**
