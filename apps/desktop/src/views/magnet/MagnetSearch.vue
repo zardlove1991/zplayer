@@ -4,7 +4,8 @@ import { useRouter } from 'vue-router'
 import { NAlert, NButton, NEmpty, NIcon, NInput, NSkeleton } from 'naive-ui'
 import { SearchOutline, SettingsOutline } from '@vicons/ionicons5'
 import {
-  TORRENT_SOURCE_KIND_LABELS, useTorrentMeta, useTorrentSearch, useTorrentSearchStore,
+  TORRENT_SOURCE_KIND_LABELS, shouldEnrichResult, splitTorrentResultsByRelevance,
+  useTorrentMeta, useTorrentSearch, useTorrentSearchStore,
 } from '@zplayer/shared/torrent-search'
 import type { TorrentSearchResult } from '@zplayer/shared/torrent-search'
 import type { TorrentSourceState } from '@zplayer/shared/torrent-search'
@@ -25,11 +26,18 @@ const {
   search, retrySource, clear,
 } = useTorrentSearch()
 
-// TMDB 元数据增强：key 用户自配（设置 → TMDB 配置），缺失时卡片回退纯种子信息 + 引导提示
+// TMDB 元数据增强：key 用户自配（设置 → TMDB 配置），缺失时卡片回退纯种子信息 + 引导提示。
+// 只增强与关键词文本相关的结果（全 token 命中或带 imdbId）——零相关结果配上海报反而放大错配感
 const tmdbKey = computed(() => settingStore.tmdbApiKey)
 const { metas, ensureMeta } = useTorrentMeta(() => tmdbKey.value)
+
+// 相关性分组：related 主列表 / weak（名字与关键词零文本交集）默认折叠——
+// pansou 的 TG 全文搜索常返回「消息里提到过关键词」的磁力，挂着不折叠会淹没真正相关的结果
+const grouped = computed(() => splitTorrentResultsByRelevance(results.value, lastKw.value))
+const showWeak = ref(false)
 watch(results, (list) => {
-  if (list.length) ensureMeta(list)
+  showWeak.value = false
+  if (list.length) ensureMeta(grouped.value.related.filter(r => shouldEnrichResult(r, lastKw.value)))
 })
 
 // 内置聚合源开箱即用：挂载时未配置 pansou 服务（或已是内置地址段）则自动拉起，
@@ -265,20 +273,47 @@ const emptyText = computed(() => {
       class="center-area scroll-area"
     />
 
-    <!-- 结果列表 -->
+    <!-- 结果列表：related 主列表 + weak（名字与关键词零文本交集）默认折叠 -->
     <div v-else-if="results.length" class="scroll-area">
       <div v-if="!tmdbKey.trim()" class="tmdb-hint flex-shrink-0">
         <span>在</span>
         <button class="tmdb-hint__link" @click="goSettings">设置 → TMDB 配置</button>
         <span>填写 API Key 可为结果匹配海报、中文标题与简介</span>
       </div>
-      <MagnetResultCard
-        v-for="result in results"
-        :key="result.key"
-        :result="result"
-        :meta="metas[result.key]"
-        @download="onDownload"
-      />
+      <template v-if="grouped.weak.length">
+        <MagnetResultCard
+          v-for="result in grouped.related"
+          :key="result.key"
+          :result="result"
+          :meta="metas[result.key]"
+          @download="onDownload"
+        />
+        <button
+          class="weak-toggle"
+          :aria-expanded="showWeak"
+          @click="showWeak = !showWeak"
+        >
+          {{ showWeak ? '收起' : '展开' }} {{ grouped.weak.length }} 条与「{{ lastKw }}」文本不匹配的结果
+        </button>
+        <template v-if="showWeak">
+          <MagnetResultCard
+            v-for="result in grouped.weak"
+            :key="result.key"
+            :result="result"
+            :meta="metas[result.key]"
+            @download="onDownload"
+          />
+        </template>
+      </template>
+      <template v-else>
+        <MagnetResultCard
+          v-for="result in grouped.related"
+          :key="result.key"
+          :result="result"
+          :meta="metas[result.key]"
+          @download="onDownload"
+        />
+      </template>
       <div class="no-more">已展示 {{ results.length }} 条结果</div>
     </div>
 
@@ -476,6 +511,23 @@ const emptyText = computed(() => {
 }
 .tmdb-hint__link:hover { text-decoration: underline; }
 .tmdb-hint__link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
+
+/* 零相关结果折叠开关（与 filter-chip 同族样式） */
+.weak-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.weak-toggle:hover { border-color: var(--border-hover); color: var(--text-primary); }
+.weak-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* 骨架屏（卡片形态与结果卡一致） */
 .skeleton-card {

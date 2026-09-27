@@ -144,6 +144,13 @@
       },
       "types": "./src/news/index.ts"
     },
+    "./tvbox": {
+      "import": {
+        "types": "./src/tvbox/index.ts",
+        "default": "./src/tvbox/index.ts"
+      },
+      "types": "./src/tvbox/index.ts"
+    },
     "./danmaku": {
       "import": {
         "types": "./src/danmaku/index.ts",

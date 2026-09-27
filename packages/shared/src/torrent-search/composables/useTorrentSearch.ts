@@ -60,6 +60,43 @@ function relevanceScore(r: TorrentSearchResult, tokens: string[]): number {
   return hit
 }
 
+/** 结果与关键词是否文本相关（≥1 个 token 命中）。UI 分组/折叠边界。 */
+export function isRelevantResult(r: TorrentSearchResult, kw: string): boolean {
+  return relevanceScore(r, keywordTokens(kw)) >= 1
+}
+
+/**
+ * 是否值得做 TMDB 增强（比展示门槛更严）：名字要命中**全部** token 才配海报——
+ * 否则 "interstellar 2014" 搜索下，一条名字只含 "2014" 的无关种也会被 TMDB 模糊匹配出
+ * 一张"看起来很正规"的无关海报，放大「结果与内容不匹配」的观感。
+ * 例外：带 imdbId（apibay/torznab attr）且 ≥1 token 命中——精确查找不受模糊匹配误导。
+ */
+export function shouldEnrichResult(r: TorrentSearchResult, kw: string): boolean {
+  const tokens = keywordTokens(kw)
+  const score = relevanceScore(r, tokens)
+  if (score >= Math.max(tokens.length, 1)) return true
+  return Boolean(r.imdbId) && score >= 1
+}
+
+/**
+ * 按相关性分组：related（≥1 token 命中）展示为主列表，weak（零命中）折叠。
+ * related 为空时不折叠（全部作为主列表展示——诚实呈现「没有文本匹配」而非空白页）。
+ */
+export function splitTorrentResultsByRelevance(list: TorrentSearchResult[], kw: string): {
+  related: TorrentSearchResult[]
+  weak: TorrentSearchResult[]
+} {
+  const tokens = keywordTokens(kw)
+  if (!tokens.length) return { related: [...list], weak: [] }
+  const related: TorrentSearchResult[] = []
+  const weak: TorrentSearchResult[] = []
+  for (const r of list) {
+    (relevanceScore(r, tokens) >= 1 ? related : weak).push(r)
+  }
+  if (!related.length) return { related: [...list], weak: [] }
+  return { related, weak }
+}
+
 /** 最终排序：相关性降序 → 做种数降序（未知沉底）。 */
 function sortByRelevance(list: TorrentSearchResult[], kw: string): TorrentSearchResult[] {
   const tokens = keywordTokens(kw)

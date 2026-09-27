@@ -1,0 +1,66 @@
+node_modules/
+
+# 本仓库只用 pnpm-lock.yaml；下面两个是误用 npm/yarn 的产物，禁止提交
+package-lock.json
+yarn.lock
+dist/
+.turbo/
+.auto-imports.d.ts
+.components.d.ts
+*.local
+.DS_Store
+.gstack/
+uni_modules/
+
+# build/runtime cache & local artifacts
+.pnpm-store/
+.volta/
+*.m3u
+.claude/
+.codex/
+.workbuddy/
+.playwright-mcp
+.mimosa
+.hbuilderx/
+.zcode/
+
+# uni-app 离线打包
+# DCloud SDK AAR（约 30M）随仓库提交：GitHub Actions 是全新机器，SDK 不在 npm/Maven 上，
+# 随仓库走可让 CI 直接 checkout 拿到，无需外部下载。工程配置与小文件也一并提交。
+apps/mobile/android/build/
+apps/mobile/android/.gradle/
+apps/mobile/android/simpleDemo/build/
+apps/mobile/android/simpleDemo/src/main/assets/apps/
+# dcloud_control.xml 含 appkey + 版本号，由 scripts/build-mobile-apk.sh 生成，不入库
+apps/mobile/android/simpleDemo/src/main/assets/data/dcloud_control.xml
+
+# ===== ↑ 以上同步自 .gitignore（「从 .gitignore 同步」只重写以上部分）=====
+.git/
+.hg/
+.svn/
+bower_components/
+jspm_packages/
+__pycache__/
+site-packages/
+venv/
+coverage/
+htmlcov/
+lcov-report/
+cmakefiles/
+cmake-build-*/
+bazel-*/
+pods/
+deriveddata/
+storybook-static/
+playwright-report/
+test-results/
+allure-results/
+allure-report/
+cdk.out/
+*.egg-info/
+*.dist-info/
+eggs/
+pip-wheel-metadata/
+wheels/
+# ----- ↑ 以上为 ZCode 默认排除规则（自定义规则请写在本行下方，不会被同步/恢复改动）-----
+# 自定义规则写在下方（本行提示可删除）

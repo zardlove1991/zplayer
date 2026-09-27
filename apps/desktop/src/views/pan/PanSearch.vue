@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NButton, NEmpty, NIcon, NInput, NSkeleton, NTag } from 'naive-ui'
 import { SearchOutline, RefreshOutline, SettingsOutline } from '@vicons/ionicons5'
@@ -8,6 +8,7 @@ import {
 } from '@zplayer/shared/pan'
 import type { PanLink, PanSearchItem } from '@zplayer/shared/pan'
 import { addTorrent } from '@/composables/useTorrentPlayer'
+import { useBuiltinPanService } from '@/composables/useBuiltinPanService'
 import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
@@ -22,49 +23,9 @@ const {
   search, checkLink, checkAllLinks, clear,
 } = usePanSearch()
 
-// 内置服务自动拉起：未配置服务地址时走主进程 zplayer:pan:ensure（拉起/收养本地 pansou
-// 并返回 127.0.0.1 地址），成功即写进 store 持久化，用户全程无感；失败才引导去设置。
-const provisioning = ref(false)
-const provisionFailed = ref('')
-
-// 内置服务端口窗口（与 electron/pan-service.js 的 PORT_BASE/PORT_SPAN 保持一致；
-// 端口是探测出来的，跨会话可能变化，挂载时凡内置地址段一律重新 ensure 刷新）
-const BUILTIN_PORT_BASE = 28888
-const BUILTIN_PORT_SPAN = 22
-
-function isBuiltinPanUrl(url: string): boolean {
-  const m = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(url.trim())
-  if (!m) return false
-  const port = Number(m[1])
-  return port >= BUILTIN_PORT_BASE && port < BUILTIN_PORT_BASE + BUILTIN_PORT_SPAN
-}
-
-async function provision() {
-  if (provisioning.value) return
-  provisioning.value = true
-  provisionFailed.value = ''
-  try {
-    const api = (window as any).electronAPI
-    const res = await api?.invoke?.('zplayer:pan:ensure')
-    if (res?.ok && res.url) {
-      panStore.setConfig({ baseURL: res.url })
-    }
-    else {
-      provisionFailed.value = res?.error || '无法启动内置网盘搜索服务'
-    }
-  }
-  catch {
-    provisionFailed.value = '无法启动内置网盘搜索服务'
-  }
-  finally {
-    provisioning.value = false
-  }
-}
-
-onMounted(() => {
-  // 未配置 → 自动拉起；已配置且是内置地址段 → 重新 ensure 刷新端口（自定义地址不碰）
-  if (!panStore.isConfigured || isBuiltinPanUrl(panStore.baseURL)) provision()
-})
+// 内置服务拉起（与磁力搜索共用 useBuiltinPanService）：挂载时未配置或已是内置地址段则 ensure
+const { provisioning, provisionFailed, provision, provisionOnMount } = useBuiltinPanService()
+provisionOnMount()
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 onUnmounted(() => {

@@ -1,0 +1,187 @@
+// packages/shared/src/tvbox/parse.ts
+// TVBox 配置解析与源映射（纯函数，零运行时依赖，vitest 直测）。
+//
+// 契约（2026-09-27 实测 qist/tvbox 两份真实配置，见 spec §1.1）：
+// - csp_ 前缀 api 依赖远程 jar 引擎 → 明确不支持（不在渲染层引入任意代码执行）
+// - drpy 源（type 3 + api=drpy*.min.js + ext=脚本路径）是「客户端引擎」模式：TVBox
+//   下载引擎+脚本在自己沙箱里执行；zplayer 的 t4-drpys 适配器是「服务器模式」
+//   （drpy-node 网关，发 mac-JSON 请求）。把静态引擎文件当服务器用永远拿不到数据
+//   （2026-09-27 实测翻车），本地引擎执行器（另立 spec）落地前先跳过并标注。
+// - api/ext/spider 字符串可能带 ";md5;<32位hex>" 完整性后缀，映射前剥除
+// - 相对路径（./jar/… ./lib/… ./list.txt）相对配置 URL 所在目录解析
+// - lives type 0 是 m3u/txt 清单 URL（live 模块 detectIptvFormat 已通吃两种）；
+//   epg 含 {name}/{date} 模板时与 m3u 头 x-tvg-url 语义不同 → 不导入 epgUrl
+import type { IptvSource, ParsedTvboxConfig, Site, TvboxLiveRaw, TvboxMultiRepoEntry, TvboxSiteRaw, TvboxSkippedEntry } from './types'
+
+export class TvboxParseError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TvboxParseError'
+  }
+}
+
+const MD5_SUFFIX_RE = /;md5;[0-9a-fA-F]{32}$/
+const EPG_TEMPLATE_RE = /\{name\}|\{date\}/i
+
+/** 剥掉 TVBox 资源地址尾部的 ";md5;<32位hex>" 完整性校验后缀（不带该后缀时原样返回） */
+export function stripMd5Suffix(value: string): string {
+  return MD5_SUFFIX_RE.test(value) ? value.replace(MD5_SUFFIX_RE, '') : value
+}
+
+/**
+ * 相对路径 → 绝对 URL（相对配置文件所在目录）。
+ * 已带协议的绝对地址原样返回；无法解析返回空串（调用方据此跳过该源）。
+ */
+export function resolveRelativeUrl(path: string, baseUrl: string): string {
+  const raw = (path ?? '').trim()
+  if (!raw) return ''
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw
+  if (!baseUrl) return ''
+  try {
+    return new URL(raw, baseUrl).toString()
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 解析配置文本。识别两种形态：
+ * - 多仓：顶层 urls = [{url, name}…]（fast.json 系）；子配置 url 相对当前配置地址解析为绝对地址
+ * - 单配置：sites / lives 数组（两者皆可缺省，视为空）
+ */
+export function parseTvboxConfig(text: string, configBaseUrl = ''): ParsedTvboxConfig {
+  let raw: any
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new TvboxParseError('配置内容不是合法 JSON（可能是错误页或网关超时页面）')
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TvboxParseError('配置结构不是 JSON 对象')
+  }
+  if (Array.isArray(raw.urls)) {
+    const entries: TvboxMultiRepoEntry[] = raw.urls
+      .filter((u: any) => u && typeof u.url === 'string' && u.url.trim())
+      .map((u: any) => ({
+        name: typeof u.name === 'string' && u.name.trim() ? u.name.trim() : undefined,
+        url: resolveRelativeUrl(u.url.trim(), configBaseUrl),
+      }))
+      .filter((e: TvboxMultiRepoEntry) => !!e.url)
+    if (entries.length) return { kind: 'multi', entries }
+  }
+  return {
+    kind: 'single',
+    sites: Array.isArray(raw.sites) ? raw.sites.filter((s: any) => s && typeof s === 'object') : [],
+    lives: Array.isArray(raw.lives) ? raw.lives.filter((s: any) => s && typeof s === 'object') : [],
+  }
+}
+
+export type SiteMappingResult =
+  | { ok: true; site: Site }
+  | { ok: false; key: string; name: string; reason: string }
+
+function skipSite(key: string, name: string, reason: string): SiteMappingResult {
+  return { ok: false, key, name, reason }
+}
+
+/** drpy 引擎脚本文件名：drpy2.min.js / drpy.js / drpy3.min.js 等变体都认 */
+const DRPY_ENGINE_RE = /^drpy[^/\\]*\.js$/i
+
+/**
+ * TVBox site → zplayer Site。映射规则见 spec §5：
+ * type 0→t0、type 1→t1（playUrl 折叠进 ext object）、其余（csp_ jar 爬虫 /
+ * drpy 客户端引擎 / 嗅探 / type 4 / 未知）一律跳过并给出原因。
+ */
+export function mapSiteToSite(raw: TvboxSiteRaw, subscriptionId: string, configBaseUrl: string): SiteMappingResult {
+  const key = String(raw?.key ?? '').trim()
+  const name = String(raw?.name ?? '').trim() || key
+  if (!key) return skipSite(key, name, '缺少 key 字段')
+  const api = stripMd5Suffix(String(raw?.api ?? '').trim())
+  if (!api) return skipSite(key, name, '缺少 api 字段')
+  const type = Number(raw?.type)
+  const siteId = `tvbox_${subscriptionId}_${key}`
+  const extRaw = raw?.ext
+
+  if (type === 0 || type === 1) {
+    const url = resolveRelativeUrl(api, configBaseUrl)
+    if (!url) return skipSite(key, name, 'api 无法解析为可用地址')
+    if (type === 0) {
+      return { ok: true, site: { id: siteId, name, url, type: 't0', enabled: true } }
+    }
+    // t1：ext object 透传（factory 消费 playUrl/categories）；TVBox 的 playUrl 是顶层字段，
+    // 折叠进 ext 时让位给 ext 自带的 playUrl（源自带配置更具体）
+    const extObj: Record<string, any> = extRaw && typeof extRaw === 'object' && !Array.isArray(extRaw) ? { ...extRaw } : {}
+    const playUrl = typeof raw?.playUrl === 'string' ? raw.playUrl.trim() : ''
+    if (playUrl && extObj.playUrl === undefined) extObj.playUrl = playUrl
+    return {
+      ok: true,
+      site: { id: siteId, name, url, type: 't1', enabled: true, ext: Object.keys(extObj).length ? extObj : undefined },
+    }
+  }
+
+  if (type === 3) {
+    if (/^csp_/i.test(api)) return skipSite(key, name, '需要 jar 爬虫引擎（csp_）')
+    const apiBase = api.split(/[?#]/)[0].split('/').pop() ?? ''
+    // drpy 是客户端引擎模式（见文件头说明）；t4-drpys 只吃得下服务器模式，先跳过
+    if (DRPY_ENGINE_RE.test(apiBase)) {
+      return skipSite(key, name, 'drpy 客户端引擎源暂不支持（本地引擎开发中）')
+    }
+    return skipSite(key, name, '暂不支持的 type 3 源（嗅探/其它脚本）')
+  }
+
+  if (type === 4) return skipSite(key, name, '暂不支持的 type 4 源')
+  return skipSite(key, name, `未知源类型（type ${String(raw?.type)}）`)
+}
+
+function sanitizeIdPart(input: string): string {
+  const cleaned = input.replace(/[^\w\u4e00-\u9fa5-]+/g, '_').replace(/^_+|_+$/g, '')
+  return cleaned || 'src'
+}
+
+/**
+ * TVBox lives[] → IPTV 源。type 0（m3u/txt 清单）才导入；
+ * epg 仅在不含 {name}/{date} 模板时透传（zplayer EPG 走 m3u 头 x-tvg-url）。
+ */
+export function mapLivesToSources(
+  raws: TvboxLiveRaw[],
+  subscriptionId: string,
+  configBaseUrl: string,
+): { sources: IptvSource[]; skipped: TvboxSkippedEntry[] } {
+  const sources: IptvSource[] = []
+  const skipped: TvboxSkippedEntry[] = []
+  const nameCount = new Map<string, number>()
+
+  raws.forEach((raw, index) => {
+    const name = String(raw?.name ?? '').trim() || `直播源${index + 1}`
+    const type = Number(raw?.type ?? 0)
+    if (type !== 0) {
+      skipped.push({ key: `live_${index}`, name, reason: `暂不支持的直播类型（type ${String(raw?.type)}）` })
+      return
+    }
+    const url = resolveRelativeUrl(String(raw?.url ?? ''), configBaseUrl)
+    if (!/^https?:\/\//i.test(url)) {
+      skipped.push({ key: `live_${index}`, name, reason: '直播清单地址缺失或无法解析' })
+      return
+    }
+    const epgRaw = String(raw?.epg ?? '').trim()
+    const epgUrl = epgRaw && !EPG_TEMPLATE_RE.test(epgRaw)
+      ? (resolveRelativeUrl(epgRaw, configBaseUrl) || undefined)
+      : undefined
+    // lives 没有 key 字段，id 以「清洗后的 name」为锚（同 id 判定与去重计数同键，防止
+    // 'A B'/'A.B' 这类清洗后同 id 的重名互相覆盖——importSources 不报重复，丢源无感知）；
+    // 重名追加序号防撞（id 与 name 同步追加）
+    const idKey = sanitizeIdPart(name)
+    const seq = (nameCount.get(idKey) ?? 0) + 1
+    nameCount.set(idKey, seq)
+    sources.push({
+      id: `tvbox_${subscriptionId}_live_${sanitizeIdPart(name)}${seq > 1 ? `_${seq}` : ''}`,
+      name: seq > 1 ? `${name}@${seq}` : name,
+      url,
+      type: 'remote',
+      enabled: true,
+      epgUrl,
+    })
+  })
+
+  return { sources, skipped }
+}
