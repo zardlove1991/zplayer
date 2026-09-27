@@ -16,6 +16,10 @@ import {
 import { APIBAY_DEFAULT_BASE_URL } from '../types'
 import type { TorrentSearchResult } from '../types'
 import { useTorrentSearch } from '../composables/useTorrentSearch'
+import { tmdbHitMatchesRelease, useTorrentMeta } from '../composables/useTorrentMeta'
+import {
+  shouldEnrichResult, splitTorrentResultsByRelevance,
+} from '../composables/useTorrentSearch'
 import { TORRENT_SEARCH_MAX_HISTORY, useTorrentSearchStore } from '../stores/torrent-search'
 import { usePanStore } from '../../pan/stores/pan'
 
@@ -938,6 +942,74 @@ describe('useTorrentSearch（多源编排）', () => {
 })
 
 // ─────────────────────────── 隐私红线 ───────────────────────────
+
+// ─────────────────────────── 相关性分组与增强门控 ───────────────────────────
+
+describe('splitTorrentResultsByRelevance', () => {
+  const mk = (name: string, contextTitle?: string): TorrentSearchResult => ({
+    key: name, name, sourceId: 's', sourceName: 'S', contextTitle, downloadable: true,
+  })
+
+  it('≥1 token 命中进 related，零命中进 weak', () => {
+    const { related, weak } = splitTorrentResultsByRelevance(
+      [mk('Interstellar.2014.1080p'), mk('Unrelated.Thing.2020', '无关消息'), mk('Random', '提到星际穿越的消息')],
+      '星际穿越',
+    )
+    // 相关：contextTitle 含「星际穿越」；英文 release 名与中文关键词零文本交集 → weak
+    expect(related.map(r => r.name)).toEqual(['Random'])
+    expect(weak.map(r => r.name)).toEqual(['Interstellar.2014.1080p', 'Unrelated.Thing.2020'])
+  })
+
+  it('多 token 关键词：部分命中也算 related（展示门槛 ≥1）', () => {
+    const { related } = splitTorrentResultsByRelevance([mk('2014.Best.Of')], 'interstellar 2014')
+    expect(related).toHaveLength(1)
+  })
+
+  it('related 为空时不折叠（全部作为主列表，诚实呈现零匹配）', () => {
+    const { related, weak } = splitTorrentResultsByRelevance([mk('Foo'), mk('Bar')], '星际穿越')
+    expect(related).toHaveLength(2)
+    expect(weak).toHaveLength(0)
+  })
+
+  it('纯符号关键词（无可分词）不过滤', () => {
+    const { related, weak } = splitTorrentResultsByRelevance([mk('###'), mk('***')], '!!!')
+    expect(related).toHaveLength(2)
+    expect(weak).toHaveLength(0)
+  })
+})
+
+describe('shouldEnrichResult（TMDB 增强门控，比展示门槛更严）', () => {
+  const mk = (name: string, imdbId?: string): TorrentSearchResult => ({
+    key: name, name, sourceId: 's', sourceName: 'S', imdbId, downloadable: true,
+  })
+
+  it('全 token 命中才增强（部分命中不给海报，防无关种被模糊匹配出正规海报）', () => {
+    expect(shouldEnrichResult(mk('Interstellar.2014.1080p'), 'interstellar 2014')).toBe(true)
+    expect(shouldEnrichResult(mk('2014.Best.Of'), 'interstellar 2014')).toBe(false)
+  })
+
+  it('单 token（中文片名）命中即增强', () => {
+    expect(shouldEnrichResult(mk(' totally unrelated '), '星际穿越')).toBe(false)
+    expect(shouldEnrichResult(mk('合集 提到星际穿越'), '星际穿越')).toBe(true)
+  })
+
+  it('带 imdbId 且 ≥1 token 命中：精确查找不受模糊误导，放宽到部分命中', () => {
+    expect(shouldEnrichResult(mk('Interstellar.OST', 'tt0816692'), 'interstellar 2014')).toBe(true)
+    expect(shouldEnrichResult(mk('Totally.Unrelated', 'tt0816692'), 'interstellar 2014')).toBe(false)
+  })
+})
+
+describe('tmdbHitMatchesRelease（TMDB 搜索命中的文本关联校验）', () => {
+  it('中英双向：zh 标题 vs 双语 release 名 / 原始标题包含 release 名', () => {
+    expect(tmdbHitMatchesRelease({ title: '星际穿越', originalTitle: 'Interstellar' }, { title: 'Interstellar' })).toBe(true)
+    expect(tmdbHitMatchesRelease({ title: '星际穿越', originalTitle: 'Interstellar' }, { title: '星际穿越 Interstellar' })).toBe(true)
+    expect(tmdbHitMatchesRelease({ title: '星际穿越', originalTitle: 'Interstellar' }, { title: 'Interstellar Collection' })).toBe(true)
+  })
+  it('不关联的命中拒绝（模糊匹配的「最近似」条目不配海报）', () => {
+    expect(tmdbHitMatchesRelease({ title: '2012', originalTitle: '2012' }, { title: '2014 合集' })).toBe(false)
+    expect(tmdbHitMatchesRelease({ title: '', originalTitle: '' }, { title: 'Interstellar' })).toBe(false)
+  })
+})
 
 describe('隐私红线', () => {
   it('useSync 不得引入 torrent-search（源配置与搜索历史永不出本机）', () => {
