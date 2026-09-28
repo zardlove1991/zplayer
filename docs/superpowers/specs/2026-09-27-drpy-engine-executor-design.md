@@ -109,3 +109,18 @@ PoC：`apps/desktop/scripts/drpy-engine-poc.mjs`（网络源）/ `drpy-engine-po
 7. 引擎 init 支持 `file://` 脚本路径（is_file 分支），本地脚本调试可直接用
 
 M2（detail/search/play + 会话池）与 M3（网关服务 + 映射放开）按本 spec 继续；听书源（音频直链 play 返回）网关层零特殊处理，播放层 URL 探测已有，样本记入 M2 验收。
+
+## 11. M2 实施记录（2026-09-28，已达成）
+
+交付物（`apps/desktop/electron/`）：`drpy-shell.cjs`（壳子注入面模块化）/ `drpy-sandbox.cjs`（每脚本一个独立进程，parentPort + fork-IPC 双传输）/ `drpy-gateway.js`（mac-JSON HTTP 网关 + 会话池 LRU6 + 调用超时击杀 + 引擎/壳子库缓存）；`main.js` 挂 `zplayer:drpy:ensure/status` IPC（代理透传 tmdbProxyProbe 探测结果，缓存落 userData）+ will-quit 清理。
+
+验收（`apps/desktop/scripts/drpy-gateway-test.mjs`，**10/10 全绿**）：health / 受控源 home+category（3 条真数据，字段映射 vod_name/vod_remarks/vod_pic 全对）/ detail（play_from/url）/ search 形态 / 真实源（豆瓣 jsdelivr 脚本经网关→沙箱→引擎→豆瓣全链路）。
+
+M2 新增踩坑：
+1. **网关下载不可用 Node fetch**：undici 走 IPv6 优先撞本机坏 IPv6 → "fetch failed"（壳子 curl 无此问题，happy-eyeballs 回落）——网关 fetchText 也改异步 curl（execFile 数组参数 + `--` 终结符 + 3 次重试，jsdelivr 大文件偶发 reset）
+2. **壳子 req 的 GET 同样带 3 次重试**（同步退避用 Atomics.wait），非 GET 不重试防重复提交
+3. **node 测试传输用 fork 而非 spawn**：spawn 无 IPC 通道（child.send 不存在）；fork 的 stdio 必须含 'ipc'
+4. sandbox 需同时支持 utilityProcess（parentPort）与 fork（process.send）双传输，网关按 `process.versions.electron` 分派——Electron 分支动态 import('electron') 避免纯 node 环境炸掉
+5. 引擎 play 返回的 url/header 形态直接透传（adapter 已兼容 url 数组形态）
+
+M3 清单：tvbox mapper 放开 drpy 分支（`site.url = http://127.0.0.1:<port>/drpy`，`ext = 脚本 URL`，网关 ensure 挂 tvbox 同步前置）+ local-tvbox 复活 + 设置页「支持范围」文案更新 + 引擎地址设置项。

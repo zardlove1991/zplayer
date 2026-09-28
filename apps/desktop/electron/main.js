@@ -28,6 +28,7 @@ import { startWatchRoomServer, stopWatchRoomServer, getWatchRoomServerInfo } fro
 import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts } from './tvbox-server.js'
 import { getTvPairingServerInfo, startTvPairingServer, stopTvPairingServer } from './tv-pairing-server.js'
 import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo } from './pan-service.js'
+import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy-gateway.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
 import { synthesizeEdgeTts } from './tts-service.js'
@@ -998,6 +999,27 @@ ipcMain.handle('zplayer:reader:open', (_event, url) => {
 ipcMain.handle('zplayer:pan:ensure', () => ensurePanService())
 ipcMain.handle('zplayer:pan:status', () => getPanServiceInfo())
 ipcMain.handle('zplayer:pan:restart', () => restartPanService())
+
+// ========== IPC：drpy 本地网关（zplayer:drpy，引擎沙箱会话池，按需拉起）==========
+// 网关把 T4DrpysAdapter 的 mac-JSON 请求翻译成 drpy 引擎调用（见 drpy-gateway.js 头注）。
+// 引擎缓存落 userData/drpy-engine/；代理透传给沙箱（墙外源必需），M2 先取 TMDB 探测结果。
+ipcMain.handle('zplayer:drpy:ensure', async () => {
+  try {
+    let proxy = ''
+    try {
+      const probed = await tmdbProxyProbe()
+      if (probed) proxy = `http://${probed.host}:${probed.port}`
+    } catch { /* 探测失败保持直连 */ }
+    const r = await ensureDrpyGateway({
+      proxy,
+      cacheDir: path.join(app.getPath('userData'), 'drpy-engine'),
+    })
+    return { ok: true, url: `http://127.0.0.1:${r.port}`, adopted: r.adopted }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+})
+ipcMain.handle('zplayer:drpy:status', () => getDrpyGatewayStatus())
 
 // ========== IPC：外挂字幕（zplayer:subtitle）==========
 // 字幕文件选择 + 读字节（渲染层无 Node fs）。字节走 base64 过桥，≤5MB 上限。
@@ -2380,6 +2402,7 @@ app.on('ready', () => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   stopPanService() // 内置网盘搜索服务（pansou 子进程）随应用退出
+  stopDrpyGateway() // drpy 本地网关（引擎沙箱会话池）随应用退出
 })
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，
