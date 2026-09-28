@@ -30,6 +30,7 @@ import { getTvPairingServerInfo, startTvPairingServer, stopTvPairingServer } fro
 import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo } from './pan-service.js'
 import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy-gateway.js'
 import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_EXTENSIONS } from './local-media-service.js'
+import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } from './webdav-media-service.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
 import { synthesizeEdgeTts } from './tts-service.js'
@@ -2440,11 +2441,34 @@ app.on('ready', () => {
 })
 
 // 防止 globalShortcut 泄漏：退出时注销所有快捷键
+// ========== IPC：WebDAV 媒体流代理（zplayer:webdav-media，<video> 无法带认证头）==========
+// 凭据来自渲染层持久化的用户配置，经 register 进主进程内存表（不落盘）；流端点
+// /dav?token=&acc=&path= 附加 Basic 认证转发 + Range 透传。
+ipcMain.handle('zplayer:webdav-media:register', (_e, input) => {
+  try {
+    if (!input || typeof input.baseUrl !== 'string' || !/^https?:\/\//i.test(input.baseUrl)) {
+      return { ok: false, error: 'WebDAV 地址需以 http(s):// 开头' }
+    }
+    if (!input.username || typeof input.password !== 'string') {
+      return { ok: false, error: 'WebDAV 账号信息不完整' }
+    }
+    const r = registerWebDAVAccount({ baseUrl: input.baseUrl, username: input.username, password: input.password })
+    return { ok: true, ...r }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+})
+ipcMain.handle('zplayer:webdav-media:remove', (_e, accId) => {
+  removeWebDAVAccount(String(accId || ''))
+  return { ok: true }
+})
+
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   stopPanService() // 内置网盘搜索服务（pansou 子进程）随应用退出
   stopDrpyGateway() // drpy 本地网关（引擎沙箱会话池）随应用退出
   stopLocalMediaService() // 本地媒体流服务（白名单随服务关闭清空）
+  stopWebDAVMediaService() // WebDAV 媒体流代理（账号表随服务关闭清空）
 })
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，

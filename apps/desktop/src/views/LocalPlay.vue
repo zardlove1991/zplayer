@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// 本地播放：用户选视频文件/文件夹 → 主进程 Range 流服务 → 内联播放 + 列表。
-// v1 最小闭环（选片即播、文件夹即列表）；与大播放器（跳集/字幕/进度）的集成排 v2。
-import { ref } from 'vue'
-import { NButton, NEmpty } from 'naive-ui'
+// 本地播放（双 tab）：本地文件/文件夹（主进程 Range 流服务）+ WebDAV 媒体库
+// （PROPFIND 浏览 + 主进程认证代理流——<video> 无法带 Authorization 头）。
+import { computed, reactive, ref } from 'vue'
+import { NButton, NEmpty, NInput, NTag } from 'naive-ui'
+import type { WebDAVConfig } from '@zplayer/shared/core'
+import { listWebDAVDir, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
 
 interface LocalFile {
   name: string
@@ -10,12 +12,16 @@ interface LocalFile {
   size: number
 }
 
+const tab = ref<'local' | 'webdav'>('local')
+
+// ─── 本地 tab ───
 const files = ref<LocalFile[]>([])
 const folder = ref('')
-const current = ref<LocalFile | null>(null)
-const playUrl = ref('')
+const current = ref<{ label: string, url: string } | null>(null)
 const busy = ref(false)
 const hint = ref('')
+const lastPort = ref(0)
+const lastToken = ref('')
 
 function fmtSize(size: number): string {
   if (!size) return ''
@@ -23,9 +29,6 @@ function fmtSize(size: number): string {
   if (size > 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`
   return `${(size / 1024).toFixed(0)} KB`
 }
-
-const lastPort = ref(0)
-const lastToken = ref('')
 
 async function pick() {
   if (busy.value) return
@@ -42,24 +45,121 @@ async function pick() {
     files.value = res.files
     folder.value = res.folder
     current.value = null
-    playUrl.value = ''
+    lastPort.value = res.port
+    lastToken.value = res.token
     // 选了即播（单文件/文件夹均播第一个，用户可在列表里换）
-    if (res.files.length) play(res.files[0], res.port, res.token)
+    if (res.files.length) playLocal(res.files[0])
   }
   finally {
     busy.value = false
   }
 }
 
-function play(file: LocalFile, port?: number, token?: string) {
-  // port/token 在 pick 响应里；同一会话沿用（服务随应用退出关闭）
-  const p = port ?? lastPort.value
-  const t = token ?? lastToken.value
+function playLocal(file: LocalFile) {
+  const p = lastPort.value
+  const t = lastToken.value
   if (!p || !t) return
-  lastPort.value = p
-  lastToken.value = t
-  current.value = file
-  playUrl.value = `http://127.0.0.1:${p}/media?token=${t}&path=${encodeURIComponent(file.path)}`
+  current.value = { label: folder.value ? `${folder.value} · ${file.name}` : file.name, url: `http://127.0.0.1:${p}/media?token=${t}&path=${encodeURIComponent(file.path)}` }
+}
+
+// ─── WebDAV tab ───
+interface DavAccount extends WebDAVConfig {
+  name: string
+  accId: string
+  port: number
+  token: string
+}
+const davAccounts = ref<DavAccount[]>([])
+const davForm = reactive({ name: '', baseUrl: '', username: '', password: '', remotePath: '/' })
+const davAdding = ref(false)
+const davHint = ref('')
+const davActiveId = ref('')
+const davEntries = ref<WebDAVDirEntry[]>([])
+const davPath = ref('/')
+const davLoading = ref(false)
+const davCurrent = ref<{ label: string, url: string } | null>(null)
+
+const davActive = computed(() => davAccounts.value.find(a => a.accId === davActiveId.value) ?? null)
+const davVideoEntries = computed(() => davEntries.value.filter(e => !e.isDir && WEBDAV_VIDEO_EXTENSIONS.has(e.name.slice(e.name.lastIndexOf('.')).toLowerCase())))
+const davDirEntries = computed(() => davEntries.value.filter(e => e.isDir))
+
+async function addDavAccount() {
+  if (!davForm.baseUrl.trim() || !davForm.username.trim() || davAdding.value) return
+  davAdding.value = true
+  davHint.value = ''
+  try {
+    const api = (window as any).electronAPI
+    const res = await api?.invoke?.('zplayer:webdav-media:register', {
+      baseUrl: davForm.baseUrl.trim(),
+      username: davForm.username.trim(),
+      password: davForm.password,
+    })
+    if (!res?.ok) {
+      davHint.value = res?.error || '注册失败'
+      return
+    }
+    const acc: DavAccount = {
+      accId: res.accId,
+      port: res.port,
+      token: res.token,
+      name: davForm.name.trim() || davForm.baseUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+      url: davForm.baseUrl.trim(),
+      username: davForm.username.trim(),
+      password: davForm.password,
+      remotePath: davForm.remotePath.trim() || '/',
+    }
+    davAccounts.value = [acc, ...davAccounts.value.filter(a => a.accId !== acc.accId)]
+    davActiveId.value = acc.accId
+    davForm.name = ''
+    davForm.password = ''
+    await browseDav('/')
+  }
+  finally {
+    davAdding.value = false
+  }
+}
+
+function davRelPath(path: string): string {
+  // 拼代理 URL：path 为相对 remotePath 的路径（/开头）
+  return path
+}
+
+async function browseDav(path: string) {
+  const acc = davActive.value
+  if (!acc) return
+  davLoading.value = true
+  davHint.value = ''
+  try {
+    // 每次浏览前重注册（确保主进程流服务活着且凭据最新）
+    const reg = await (window as any).electronAPI?.invoke?.('zplayer:webdav-media:register', {
+      baseUrl: acc.url, username: acc.username, password: acc.password,
+    })
+    if (reg?.ok) { acc.port = reg.port; acc.token = reg.token; acc.accId = reg.accId }
+    davPath.value = path
+    const config: WebDAVConfig = { url: acc.url, username: acc.username, password: acc.password, remotePath: (acc.remotePath ?? '/') + path.replace(/^\/+/, '/') }
+    davEntries.value = await listWebDAVDir(config)
+  }
+  catch (err) {
+    davHint.value = err instanceof Error ? err.message : '目录读取失败'
+    davEntries.value = []
+  }
+  finally {
+    davLoading.value = false
+  }
+}
+
+function davUp() {
+  const parts = davPath.value.split('/').filter(Boolean)
+  parts.pop()
+  void browseDav(`/${parts.join('/')}${parts.length ? '/' : ''}`)
+}
+
+function playDav(entry: WebDAVDirEntry) {
+  const acc = davActive.value
+  if (!acc) return
+  const remote = (acc.remotePath ?? '/').replace(/\/+$/, '')
+  const full = `${remote}${entry.href.replace(/\/+$/, '')}`
+  current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(full)}` }
 }
 </script>
 
@@ -67,31 +167,98 @@ function play(file: LocalFile, port?: number, token?: string) {
   <div class="local-page -no-drag">
     <header class="local-header">
       <h1 class="local-title font-display">本地播放</h1>
-      <n-button type="primary" :loading="busy" @click="pick">{{ files.length ? '重新选择' : '选择视频文件或文件夹' }}</n-button>
+      <div class="local-tabs">
+        <n-button :type="tab === 'local' ? 'primary' : 'default'" size="small" @click="tab = 'local'">本地文件</n-button>
+        <n-button :type="tab === 'webdav' ? 'primary' : 'default'" size="small" @click="tab = 'webdav'">WebDAV 网盘</n-button>
+      </div>
     </header>
 
-    <div v-if="hint" class="local-hint">{{ hint }}</div>
-
-    <div v-if="playUrl" class="local-player">
-      <video :src="playUrl" controls autoplay class="local-video" />
-      <div class="local-now">{{ folder ? `${folder} · ` : '' }}{{ current?.name }}</div>
-    </div>
-
-    <section v-if="files.length > 1" class="local-list-section">
-      <h3 class="local-list-title">{{ folder ? '文件夹内的视频' : '文件' }}（{{ files.length }}）</h3>
-      <div
-        v-for="f in files"
-        :key="f.path"
-        class="local-item"
-        :class="{ active: current?.path === f.path }"
-        @click="play(f)"
-      >
-        <span class="local-item-name">{{ f.name }}</span>
-        <span class="local-item-size">{{ fmtSize(f.size) }}</span>
+    <!-- ═══ 本地 tab ═══ -->
+    <template v-if="tab === 'local'">
+      <div class="local-actions">
+        <n-button type="primary" :loading="busy" @click="pick">{{ files.length ? '重新选择' : '选择视频文件或文件夹' }}</n-button>
       </div>
-    </section>
+      <div v-if="hint" class="local-hint">{{ hint }}</div>
+      <div v-if="current" class="local-player">
+        <video :src="current.url" controls autoplay class="local-video" />
+        <div class="local-now">{{ current.label }}</div>
+      </div>
+      <section v-if="files.length > 1" class="local-list-section">
+        <h3 class="local-list-title">{{ folder ? '文件夹内的视频' : '文件' }}（{{ files.length }}）</h3>
+        <div
+          v-for="f in files"
+          :key="f.path"
+          class="local-item"
+          :class="{ active: current?.label === (folder ? `${folder} · ${f.name}` : f.name) }"
+          @click="playLocal(f)"
+        >
+          <span class="local-item-name">{{ f.name }}</span>
+          <span class="local-item-size">{{ fmtSize(f.size) }}</span>
+        </div>
+      </section>
+      <n-empty v-if="!files.length && !hint" description="选择一个视频文件，或含视频的文件夹" class="local-empty" />
+    </template>
 
-    <n-empty v-if="!files.length && !hint" description="选择一个视频文件，或含视频的文件夹" class="local-empty" />
+    <!-- ═══ WebDAV tab ═══ -->
+    <template v-else>
+      <section class="setting-section">
+        <h3 class="local-list-title">添加 WebDAV 账号</h3>
+        <div class="dav-form">
+          <n-input v-model:value="davForm.name" placeholder="名称（可选，如 坚果云）" size="small" />
+          <n-input v-model:value="davForm.baseUrl" placeholder="https://dav.jianguoyun.com/dav/" size="small" />
+          <n-input v-model:value="davForm.username" placeholder="账号" size="small" />
+          <n-input v-model:value="davForm.password" type="password" placeholder="密码/应用密码" size="small" show-password-on="click" />
+          <n-button type="primary" size="small" :loading="davAdding" @click="addDavAccount">连接</n-button>
+        </div>
+        <div v-if="davHint" class="local-hint">{{ davHint }}</div>
+        <div class="set-hint">支持坚果云 / Alist / 任何 WebDAV 网盘（挂载夸克/115/阿里的 Alist 即可直连其文件）。凭据仅存本机。</div>
+      </section>
+
+      <section v-if="davAccounts.length" class="setting-section">
+        <h3 class="local-list-title">账号</h3>
+        <div class="dav-account-row">
+          <n-button
+            v-for="a in davAccounts"
+            :key="a.accId"
+            size="small"
+            :type="davActiveId === a.accId ? 'primary' : 'default'"
+            @click="davActiveId = a.accId; browseDav('/')"
+          >
+            {{ a.name || a.url }}
+          </n-button>
+        </div>
+
+        <template v-if="davActive">
+          <div class="dav-nav">
+            <n-button size="tiny" :disabled="davPath === '/'" @click="davUp">上一级</n-button>
+            <span class="dav-path">{{ davActive.name || davActive.url }}{{ davPath }}</span>
+          </div>
+          <div v-if="davLoading" class="local-hint">读取中…</div>
+          <div class="local-list-section">
+            <div v-for="e in davDirEntries" :key="e.href" class="local-item" @click="browseDav(e.href)">
+              <span class="local-item-name">📁 {{ e.name }}</span>
+            </div>
+            <div
+              v-for="e in davVideoEntries"
+              :key="e.href"
+              class="local-item"
+              :class="{ active: current?.label === `${davActive.name || davActive.url} · ${e.name}` }"
+              @click="playDav(e)"
+            >
+              <span class="local-item-name">🎬 {{ e.name }}</span>
+              <span class="local-item-size">{{ fmtSize(e.size ?? 0) }}</span>
+            </div>
+            <n-empty v-if="!davEntries.length && !davLoading" description="空目录" size="small" class="local-empty" />
+          </div>
+          <div v-if="current" class="local-player">
+            <video :src="current.url" controls autoplay class="local-video" />
+            <div class="local-now">{{ current.label }}</div>
+          </div>
+          <div class="set-hint">仅直接播放浏览器可解码的格式（mp4/webm 等）；mkv 能否播放取决于编码。需转码的文件后续版本支持。</div>
+        </template>
+      </section>
+      <n-empty v-if="!davAccounts.length" description="添加一个 WebDAV 账号开始浏览" class="local-empty" />
+    </template>
   </div>
 </template>
 
@@ -99,10 +266,13 @@ function play(file: LocalFile, port?: number, token?: string) {
 .local-page { padding: 24px 32px; height: 100%; overflow-y: auto; }
 .local-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
 .local-title { font-size: 22px; font-weight: 800; color: var(--text-primary); margin: 0; }
+.local-tabs { display: flex; gap: 8px; }
+.local-actions { margin-bottom: 16px; }
 .local-hint { margin-bottom: 14px; font-size: 13px; color: var(--danger); }
 .local-player { margin-bottom: 22px; }
 .local-video { width: 100%; max-height: 62vh; border-radius: var(--radius-md); background: #000; outline: none; }
 .local-now { margin-top: 8px; font-size: 13px; color: var(--text-secondary); word-break: break-all; }
+.local-list-section { margin-bottom: 18px; }
 .local-list-title { font-size: 14px; font-weight: 700; color: var(--text-secondary); margin: 0 0 10px; }
 .local-item {
   display: flex; justify-content: space-between; gap: 12px;
@@ -113,5 +283,9 @@ function play(file: LocalFile, port?: number, token?: string) {
 .local-item.active { background: var(--bg-active); color: var(--text-primary); }
 .local-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .local-item-size { color: var(--text-muted); flex-shrink: 0; }
-.local-empty { margin-top: 80px; }
+.local-empty { margin-top: 40px; }
+.dav-form { display: flex; flex-direction: column; gap: 8px; max-width: 480px; }
+.dav-account-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.dav-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.dav-path { font-size: 13px; color: var(--text-muted); word-break: break-all; }
 </style>

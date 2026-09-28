@@ -250,6 +250,79 @@ const SYNC_CONFIG_FALLBACK_KEY = 'zplayer:webdav-config'
  * 把 WebDAV 配置写入主进程 userData 文件（不随 localStorage 清空丢失）。
  * 清空站点数据/应用缓存后，启动时仍可据此自动同步恢复。
  */
+/** WebDAV 目录条目（媒体库浏览用） */
+export interface WebDAVDirEntry {
+  /** 相对目录的路径（/开头，已解码），目录以 / 结尾 */
+  href: string
+  name: string
+  isDir: boolean
+  size?: number
+}
+
+/**
+ * PROPFIND 列目录（Depth:1）。XML 解析安全前置：含 DOCTYPE 声明直接拒绝
+ * （内部实体/billion-laughs 防护，2026-09-29 Mimosa 约束），再用 DOMParser
+ * 常规解析（DOMParser 不解析外部实体）。
+ */
+export async function listWebDAVDir(config: WebDAVConfig, dirPath = ''): Promise<WebDAVDirEntry[]> {
+  const base = config.url.replace(/\/+$/, '')
+  const target = `${base}${config.remotePath}${dirPath}`
+  const res = await webdavRequest({
+    url: target.endsWith('/') ? target : `${target}/`,
+    method: 'PROPFIND',
+    headers: {
+      Authorization: basicAuth(config),
+      Depth: '1',
+      'Content-Type': 'application/xml',
+    },
+    body: '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/><D:resourcetype/><D:getcontentlength/></D:prop></D:propfind>',
+    timeout: 15000,
+  })
+  if (res.statusCode === 401) throw new Error('WebDAV 认证失败（401），请检查账号密码')
+  if (res.statusCode >= 400) throw new Error(`WebDAV 目录读取失败：HTTP ${res.statusCode}`)
+  const xml = String(res.data ?? '')
+  if (/<!DOCTYPE/i.test(xml)) throw new Error('WebDAV 响应含 DOCTYPE 声明，已拒绝解析')
+
+  const doc = new DOMParser().parseFromString(xml, 'text/xml')
+  const baseDirHref = decodeHref(`${config.remotePath}${dirPath}`.replace(/\/+$/, '') + '/')
+  const responses = [...doc.getElementsByTagName('*')].filter(el => el.localName === 'response')
+  const entries: WebDAVDirEntry[] = []
+  for (const r of responses) {
+    const hrefEl = [...r.children].find(c => c.localName === 'href')
+    if (!hrefEl) continue
+    const rawHref = hrefEl.textContent ?? ''
+    const decoded = decodeHref(rawHref)
+    // 跳过目录本身（Depth:1 会回含自身）
+    if (baseDirHref && (decoded === baseDirHref || decoded === `/${baseDirHref.replace(/^\/+/, '')}`)) continue
+    const isDir = [...r.getElementsByTagName('*')].some(el => el.localName === 'collection')
+    const displayName = [...r.getElementsByTagName('*')].find(el => el.localName === 'displayname')?.textContent ?? ''
+    const sizeEl = [...r.getElementsByTagName('*')].find(el => el.localName === 'getcontentlength')
+    // 相对路径（去掉 remotePath 前缀）；目录补尾 /
+    let rel = decoded.startsWith('/') ? decoded : `/${decoded}`
+    const prefix = `/${String(config.remotePath ?? '').replace(/^\/+|\/+$/g, '')}`
+    if (prefix !== '/' && rel.startsWith(prefix)) rel = rel.slice(prefix.length) || '/'
+    const name = (displayName && displayName.trim()) || rel.split('/').filter(Boolean).pop() || decoded
+    entries.push({
+      href: rel.endsWith('/') ? rel : `${rel}/`,
+      name,
+      isDir,
+      size: sizeEl ? parseInt(sizeEl.textContent ?? '0', 10) || undefined : undefined,
+    })
+  }
+  return entries
+}
+
+function decodeHref(href: string): string {
+  try {
+    return decodeURIComponent(href)
+  } catch {
+    return href
+  }
+}
+
+/** WebDAV 文件是否大概率可播（扩展名白名单，供浏览 UI 过滤） */
+export const WEBDAV_VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mkv', '.mov', '.avi', '.ts'])
+
 export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
   const api = (window as any).electronAPI
   if (api?.invoke) {
