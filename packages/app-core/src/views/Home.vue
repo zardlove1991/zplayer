@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, onActivated, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
 import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
@@ -7,6 +8,8 @@ import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import { useSource } from '@zplayer/shared/video'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
+import { useHistoryStore } from '@zplayer/shared/video'
+import type { HistoryItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 
 // 首页（desktop 与 tv 共用，期 2 下沉）。
@@ -28,8 +31,43 @@ const REC_TAG = '__rec__'
 const MAX_FILL_PAGES = 4 // 上限 4 页 = 80 张，足够覆盖 4K 屏（3840px 宽约 23 列 × 4 行）
 
 const siteStore = useSiteStore()
-const { currentAdapter } = useSource()
+const { currentAdapter, switchSite } = useSource()
 const { getCategories, getVideoList } = useFilm()
+const historyStore = useHistoryStore()
+const router = useRouter()
+
+// ─── 继续观看（第一档体验补齐）：本地历史中「有进度且未看完」的最近 8 条 ───
+const continueWatching = computed<HistoryItem[]>(() =>
+  historyStore.history
+    .filter((h) => {
+      if (!h.progress || !h.duration) return false
+      return h.progress > 5 && h.progress < h.duration * 0.95
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 8),
+)
+
+function continuePercent(item: HistoryItem): number {
+  if (!item.duration) return 0
+  return Math.min(100, Math.round((item.progress / item.duration) * 100))
+}
+
+/** 历史 → 播放（带完整 playUrls；Player 自行从 history 恢复已看位置） */
+function goHistoryPlay(item: HistoryItem) {
+  if (!item.playUrls?.length) return
+  switchSite(item.siteId)
+  router.push({
+    path: '/player',
+    query: {
+      id: item.id,
+      name: encodeURIComponent(item.name),
+      pic: encodeURIComponent(item.pic || ''),
+      flag: encodeURIComponent(item.playFlag),
+      index: String(item.episodeIndex),
+      urls: encodeURIComponent(JSON.stringify(item.playUrls)),
+    },
+  })
+}
 
 // 默认始终有"推荐" tab（对齐 H5 逻辑：推荐 tab 用空 tid 加载全部视频）
 const categories = ref<{ id: string, name: string }[]>([{ id: REC_TAG, name: '推荐' }])
@@ -263,6 +301,27 @@ const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源
       </template>
     </PageHeader>
 
+    <!-- 继续观看（本地历史中未看完的最近记录） -->
+    <section v-if="continueWatching.length" class="continue-row-wrap">
+      <h2 class="continue-title">继续观看</h2>
+      <div class="continue-row">
+        <button
+          v-for="item in continueWatching"
+          :key="`${item.siteId}:${item.id}`"
+          class="continue-card"
+          data-tv-focus
+          @click="goHistoryPlay(item)"
+        >
+          <span class="continue-poster" :style="item.pic ? { backgroundImage: `url(${item.pic})` } : {}">
+            <span v-if="!item.pic" class="continue-poster-fallback">{{ item.name.slice(0, 2) }}</span>
+          </span>
+          <span class="continue-name">{{ item.name }}</span>
+          <span class="continue-meta">第{{ item.episodeIndex + 1 }}集 · {{ continuePercent(item) }}%</span>
+          <span class="continue-bar"><span class="continue-bar-fill" :style="{ width: `${continuePercent(item)}%` }"></span></span>
+        </button>
+      </div>
+    </section>
+
     <!-- 未配置源 -->
     <div v-if="!currentAdapter" class="empty-wrap">
       <n-empty description="暂无 CMS 源，请先添加">
@@ -434,4 +493,24 @@ const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源
   color: var(--danger);
   font-size: 12px;
 }
+
+/* ─── 继续观看 ─── */
+.continue-row-wrap { margin: 0 0 18px; }
+.continue-title { font-size: 15px; font-weight: 700; color: var(--text-primary); margin: 0 0 10px; }
+.continue-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.continue-card {
+  display: flex; flex-direction: column; gap: 4px; flex: 0 0 132px;
+  background: transparent; border: none; padding: 0; text-align: left; cursor: pointer;
+}
+.continue-card:hover .continue-name { color: var(--accent); }
+.continue-poster {
+  position: relative; width: 132px; height: 190px; border-radius: var(--radius-md);
+  background: var(--bg-active) center/cover no-repeat; display: flex; align-items: center; justify-content: center;
+  margin-bottom: 2px; overflow: hidden;
+}
+.continue-poster-fallback { font-size: 20px; font-weight: 700; color: var(--text-muted); }
+.continue-name { font-size: 12px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.continue-meta { font-size: 11px; color: var(--text-muted); }
+.continue-bar { height: 3px; border-radius: 2px; background: var(--bg-active); overflow: hidden; }
+.continue-bar-fill { display: block; height: 100%; background: var(--accent); }
 </style>
