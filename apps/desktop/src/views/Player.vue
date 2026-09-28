@@ -124,6 +124,37 @@ function hotkeyGuard(e: KeyboardEvent): boolean {
   return e.isComposing || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) || !videoEl.value
 }
 
+// ─── AB 循环（a 键三态：设 A → 设 B 循环 → 取消）───
+const abLoop = ref<{ a: number, b: number | null } | null>(null)
+
+function abLoopToggle() {
+  const video = videoEl.value
+  if (!video) return
+  const time = video.currentTime
+  if (!abLoop.value) {
+    abLoop.value = { a: time, b: null }
+    message.info(`AB 循环：已设 A 点 ${time.toFixed(1)}s（再按设 B 点）`)
+  } else if (abLoop.value.b == null) {
+    if (time <= abLoop.value.a) {
+      message.warning('B 点需大于 A 点，请先拖到 A 点之后')
+      return
+    }
+    abLoop.value = { a: abLoop.value.a, b: time }
+    message.success(`AB 循环中：${abLoop.value.a.toFixed(1)}s ↔ ${time.toFixed(1)}s（再按取消）`)
+  } else {
+    abLoop.value = null
+    message.info('AB 循环已取消')
+  }
+}
+
+// ─── 逐帧步进（, 后退 / . 前进，按 30fps 假设 1/30s）───
+function stepFrame(dir: 1 | -1) {
+  const video = videoEl.value
+  if (!video) return
+  if (!video.paused) video.pause()
+  video.currentTime = Math.min(video.duration || Infinity, Math.max(0, video.currentTime + dir / 30))
+}
+
 function handlePlayerHotkey(e: KeyboardEvent) {
   if (hotkeyGuard(e)) return
   const video = videoEl.value!
@@ -164,6 +195,19 @@ function handlePlayerHotkey(e: KeyboardEvent) {
     case 'P':
       e.preventDefault()
       void togglePiP()
+      break
+    case 'a':
+    case 'A':
+      e.preventDefault()
+      abLoopToggle()
+      break
+    case ',':
+      e.preventDefault()
+      stepFrame(-1)
+      break
+    case '.':
+      e.preventDefault()
+      stepFrame(1)
       break
     default:
       break
@@ -737,6 +781,11 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
         const time = video.currentTime
         const duration = video.duration || 0
         if (time <= 0) return
+        // AB 循环：越过 B 点回跳 A 点（timeupdate 粒度 ~250ms，回跳精度足够观看）
+        if (abLoop.value?.b != null && time >= abLoop.value.b) {
+          video.currentTime = abLoop.value.a
+          return
+        }
         // 字幕渲染（overlay 未挂载时惰性挂载）
         if (!subtitle.overlay.isAttached) {
           const c = playerContainer.value
@@ -921,6 +970,7 @@ function saveProgress() {
 function switchEpisode(index: number) {
   if (index === currentIndex.value) return
   saveProgress()
+  abLoop.value = null // AB 循环不跨集
   currentIndex.value = index
   // 恢复目标集已存进度（与初次挂载一致），否则切回看过的集会从头播
   const saved = historyStore.getProgress(filmId.value, siteStore.currentSiteId, playFlag.value, index)

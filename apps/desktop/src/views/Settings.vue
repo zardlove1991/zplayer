@@ -1792,6 +1792,21 @@ function formatBytes(n: number): string {
         <h2 class="panel-title font-display">播放设置</h2>
 
         <section class="setting-section">
+          <h3 class="section-title">播放页快捷键</h3>
+          <div class="hotkey-grid">
+            <span class="hotkey-key">Space</span><span class="hotkey-desc">播放 / 暂停</span>
+            <span class="hotkey-key">← / →</span><span class="hotkey-desc">快退 / 快进 10 秒</span>
+            <span class="hotkey-key">↑ / ↓</span><span class="hotkey-desc">音量 ±10%</span>
+            <span class="hotkey-key">F</span><span class="hotkey-desc">全屏</span>
+            <span class="hotkey-key">S</span><span class="hotkey-desc">截图（当前帧存 PNG）</span>
+            <span class="hotkey-key">P</span><span class="hotkey-desc">画中画</span>
+            <span class="hotkey-key">A</span><span class="hotkey-desc">AB 循环（设 A → 设 B → 取消）</span>
+            <span class="hotkey-key">, / .</span><span class="hotkey-desc">逐帧后退 / 前进</span>
+            <span class="hotkey-key">[ / ]</span><span class="hotkey-desc">字幕延迟 ±500ms</span>
+          </div>
+        </section>
+
+        <section class="setting-section">
           <h3 class="section-title">播放行为</h3>
           <div class="set-row">
             <span class="set-text">自动播放下一集</span>
@@ -2807,6 +2822,25 @@ function formatBytes(n: number): string {
 }
 .set-text { font-size: 13px; color: var(--text-primary); }
 .set-val { font-size: 13px; color: var(--text-secondary); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.hotkey-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  align-items: center;
+  max-width: 420px;
+}
+.hotkey-key {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-active);
+  border-radius: 4px;
+  padding: 2px 8px;
+  text-align: center;
+  white-space: nowrap;
+}
+.hotkey-desc { font-size: 12px; color: var(--text-secondary); }
 .set-hint { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
 
 .slider-wrap { display: flex; align-items: center; gap: 12px; }
