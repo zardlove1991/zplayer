@@ -99,7 +99,9 @@ function adjustSubtitleDelay(delta: number) {
   playerStore.subtitleDelayMs = next
   message.info(`字幕延迟 ${next >= 0 ? '+' : ''}${next}ms`)
 }
-// 字幕延迟快捷键：[ 延后 -500ms，] 延后 +500ms（写入 store 持久化）
+// 字幕延迟快捷键：[ 延后 -500ms，] 延后 +500ms（写入 store 持久化）。
+// 播放页快捷键层（2026-09-29 第二档小件）：Space 播放/暂停、←/→ ±10s、
+// ↑/↓ 音量 ±10%、F 全屏、S 截图（canvas 下载）、P 画中画。
 function onSubtitleHotkey(e: KeyboardEvent) {
   // Esc 收起 DPlayer 弹幕输入条：DPlayer 原生退出途径只有「发送成功」和「点视频遮罩」两种，
   // 输入条打开期间常规控件（播放/暂停/进度条等）被 .dplayer-controller-comment 整体隐藏
@@ -107,11 +109,101 @@ function onSubtitleHotkey(e: KeyboardEvent) {
     closeDanmakuInput()
     return
   }
-  if (e.key !== '[' && e.key !== ']') return
+  if (e.key !== '[' && e.key !== ']') {
+    handlePlayerHotkey(e)
+    return
+  }
   // 输入框（弹幕发送框/搜索框）内打字不触发
   const t = e.target as HTMLElement | null
   if (e.isComposing || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) return
   adjustSubtitleDelay(e.key === ']' ? 500 : -500)
+}
+
+function hotkeyGuard(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null
+  return e.isComposing || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) || !videoEl.value
+}
+
+function handlePlayerHotkey(e: KeyboardEvent) {
+  if (hotkeyGuard(e)) return
+  const video = videoEl.value!
+  switch (e.key) {
+    case ' ':
+      e.preventDefault()
+      video.paused ? void video.play() : video.pause()
+      break
+    case 'ArrowLeft':
+      e.preventDefault()
+      video.currentTime = Math.max(0, video.currentTime - 10)
+      break
+    case 'ArrowRight':
+      e.preventDefault()
+      video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10)
+      break
+    case 'ArrowUp':
+      e.preventDefault()
+      video.volume = Math.min(1, video.volume + 0.1)
+      break
+    case 'ArrowDown':
+      e.preventDefault()
+      video.volume = Math.max(0, video.volume - 0.1)
+      break
+    case 'f':
+    case 'F': {
+      e.preventDefault()
+      if (document.fullscreenElement) void document.exitFullscreen()
+      else void playerContainer.value?.requestFullscreen?.()
+      break
+    }
+    case 's':
+    case 'S':
+      e.preventDefault()
+      screenshotVideo()
+      break
+    case 'p':
+    case 'P':
+      e.preventDefault()
+      void togglePiP()
+      break
+    default:
+      break
+  }
+}
+
+/** 截图：当前帧 → PNG 下载（canvas 自实现，不依赖播放器内部 API） */
+function screenshotVideo() {
+  const video = videoEl.value
+  if (!video || !video.videoWidth) return
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  canvas.getContext('2d')?.drawImage(video, 0, 0)
+  canvas.toBlob((blob) => {
+    if (!blob) return
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${filmId.value || 'screenshot'}-${Math.round(video.currentTime)}s.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+    message.success('截图已保存')
+  }, 'image/png')
+}
+
+/** 画中画切换（浏览器 PiP；不支持的环境静默提示） */
+async function togglePiP() {
+  const video = videoEl.value
+  if (!video) return
+  try {
+    if ((document as any).pictureInPictureElement) {
+      await (document as any).exitPictureInPicture()
+    } else if (video.requestPictureInPicture) {
+      await video.requestPictureInPicture()
+    } else {
+      message.info('当前环境不支持画中画')
+    }
+  } catch (e: any) {
+    message.info(`画中画不可用：${e?.message || '未知原因'}`)
+  }
 }
 
 /** 弹幕输入条是否打开（打开时控制器带 .dplayer-controller-comment，常规控件被隐藏） */
