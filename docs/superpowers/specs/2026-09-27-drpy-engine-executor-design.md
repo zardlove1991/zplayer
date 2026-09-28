@@ -91,3 +91,21 @@ TVBox 生态里最大的一类源（qist/tvbox 配置中 223/298）是 **drpy �
 - `runMain` 与逐函数调用的关系（优先逐函数；`runMain` 若是完整 HTTP dispatcher 则直接复用）
 - 脚本 rule 的执行入口签名（init 的 extend 参数形态、category 的 filter 传参）
 - play 返回的 `{ url, header }` 与 adapter `parsePlayUrl` 的对齐（含 `resp.url` 数组形态）
+
+## 10. M1 实施记录（2026-09-28，已达成）
+
+PoC：`apps/desktop/scripts/drpy-engine-poc.mjs`（网络源）/ `drpy-engine-poc-local.mjs`（本地受控实验，**真数据通过**——本地静态站 3 条影片经 pdfa/pdfh/pd 提取全链路正确）。
+
+**壳子注入面最终清单（实测锁定，比 spec 预估多三项）**：
+`req(url,obj)`（同步 curl，obj: method/headers/data/buffer=2 返 base64/redirect=0）· `fetch(url,obj)`（=req 别名返 content 字符串，**必须覆盖 Node 异步 fetch**，否则豆瓣类用 fetch 的源拿到 Promise 全空）· `pdfh/pdfa/pd`（cheerio 实现：`&&` 链选择器 + 末段 Text/Html/属性名 + `:n` 索引）· `urljoin/joinUrl`。引擎自带 log/print/模板/jsp-json 解析/CryptoJS，勿重复注入。
+
+**踩坑清单（M2/M3 直接受益）**：
+1. `src/` 源码版引擎需 webpack 构建（import 指向 dist 构建产物），不能直接 import——用**部署版配对**（qist lib：drpy2.min.js + drpy-core-lite.min.js 同目录）
+2. qist 的 `cheerio.min.js` 是 quickjs 向构建，Node 解析失败——壳子 cheerio 从 **drpy-webpack `dist/drpy-core.min.js`**（1.63MB 全量核心，零外部依赖）导出
+3. 引擎 `home/category/detail/search` 返回 **JSON 字符串**（源码注释 @returns {string}），网关需 `JSON.parse` 后按 mac-JSON 形态回填
+4. Node 22 全局 `fetch` 与 drpy 壳子 fetch 同名冲突（异步 Promise vs 同步字符串）——**壳子必须覆盖**
+5. **同进程自伺服死锁**：壳子 req 用 execFileSync 阻塞事件循环，若 HTTP 网关与引擎同进程，curl 等自己响应 = 互相等死——实证「引擎放 utilityProcess、网关放主进程」的架构决策
+6. 站点风控是生态常态（磁力熊 HTTP 436 / 豆瓣 frodo 997，实测 2026-09-28）——网关层对源失败返回结构化占位即可，验收标准里「≥6/10 出数据」已把死源率考虑在内
+7. 引擎 init 支持 `file://` 脚本路径（is_file 分支），本地脚本调试可直接用
+
+M2（detail/search/play + 会话池）与 M3（网关服务 + 映射放开）按本 spec 继续；听书源（音频直链 play 返回）网关层零特殊处理，播放层 URL 探测已有，样本记入 M2 验收。
