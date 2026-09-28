@@ -80,9 +80,11 @@ export function normalizeTorznabEndpoint(input: string): string {
   }
   try {
     const u = new URL(base)
-    for (const k of [...u.searchParams.keys()]) {
-      if (TORZNAB_QUERY_KEYS.has(k.toLowerCase())) u.searchParams.delete(k)
-    }
+    const keysToDelete: string[] = []
+    u.searchParams.forEach((_value, key) => {
+      if (TORZNAB_QUERY_KEYS.has(key.toLowerCase())) keysToDelete.push(key)
+    })
+    for (const k of keysToDelete) u.searchParams.delete(k)
     return u.href
   }
   catch {

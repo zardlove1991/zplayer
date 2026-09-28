@@ -33,6 +33,7 @@ import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_
 import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } from './webdav-media-service.js'
 import { buildResourceHeaders, cancelActiveDownload, downloadWithFetch } from './cache-downloader.js'
 import { listMp4Exportables, exportManifestToMp4, cancelMp4Export } from './cache-export-mp4.js'
+import { searchDlnaDevices, fetchDlnaDeviceDesc, avTransportAction } from './dlna-service.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
 import { synthesizeEdgeTts } from './tts-service.js'
@@ -1417,6 +1418,55 @@ ipcMain.handle('zplayer-cache:scan-metas', async (_e, { path: p, excludeDirs }) 
   return out
 })
 
+// ========== IPC：DLNA 投屏控制端（zplayer:dlna，SSDP 发现 + AVTransport）==========
+// v1 仅支持电视可直接拉取的公网 http(s) URL（本地代理流 127.0.0.1 电视拉不到）。
+ipcMain.handle('zplayer:dlna:search', async () => {
+  try {
+    const devices = await searchDlnaDevices()
+    // 并发拉描述补 friendlyName/controlURL；单个失败跳过
+    const detailed = await Promise.all(devices.map(async (d) => {
+      try {
+        const desc = await fetchDlnaDeviceDesc(d.location)
+        return { location: d.location, usn: d.usn, ...desc }
+      } catch { return null }
+    }))
+    return { ok: true, devices: detailed.filter(Boolean) }
+  } catch (e) {
+    return { ok: false, error: e.message, devices: [] }
+  }
+})
+
+ipcMain.handle('zplayer:dlna:cast', async (_e, { controlURL, url, title }) => {
+  try {
+    if (typeof controlURL !== 'string' || !/^https?:\/\//i.test(controlURL)) throw new Error('设备 controlURL 非法')
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('仅支持投屏公网 http(s) 直链')
+    await avTransportAction(controlURL, 'Set', { url, title })
+    await avTransportAction(controlURL, 'Play')
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+})
+
+ipcMain.handle('zplayer:dlna:control', async (_e, { controlURL, action, positionSeconds }) => {
+  try {
+    if (typeof controlURL !== 'string' || !/^https?:\/\//i.test(controlURL)) throw new Error('设备 controlURL 非法')
+    const act = String(action || '')
+    if (act === 'Seek') {
+      const sec = Math.max(0, Math.round(Number(positionSeconds) || 0))
+      const target = `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
+      await avTransportAction(controlURL, 'Seek', { target })
+    } else if (['Play', 'Pause', 'Stop'].includes(act)) {
+      await avTransportAction(controlURL, act)
+    } else {
+      throw new Error(`未知控制动作：${act}`)
+    }
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+})
+
 // ========== IPC：窗口控制 ==========
 
 // ========== IPC：壁纸下载 ==========
@@ -2386,9 +2436,13 @@ ipcMain.handle('zplayer-cache:mp4:export', async (e, { manifestAbs, outName }) =
       filters: [{ name: 'MP4', extensions: ['mp4'] }],
     })
     if (save.canceled || !save.filePath) return { ok: true, canceled: true }
+    // 立即返回 exportId（渲染层据此映射进度）；完成/失败经 zplayer-cache:mp4:done 推送
+    // ——若 handle await 整个 promise，exportId 要到导出结束才可得，进度映射无从建立
     const { exportId, promise } = exportManifestToMp4({ manifestAbs, outPath: save.filePath }, e.sender)
-    const out = await promise
-    return { ok: true, outPath: out }
+    promise
+      .then(out => e.sender.send('zplayer-cache:mp4:done', { exportId, ok: true, outPath: out }))
+      .catch(err => e.sender.send('zplayer-cache:mp4:done', { exportId, ok: false, error: err.message }))
+    return { ok: true, exportId }
   } catch (err) {
     return { ok: false, error: err.message }
   }

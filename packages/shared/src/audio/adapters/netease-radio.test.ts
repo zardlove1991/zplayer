@@ -43,7 +43,7 @@ function makeAdapter(resp: any) {
 
 /** 取最近一次加密前 payload（JSON 解析）。 */
 function lastPayload<T = any>(): T {
-  const raw = capturedPayloads.at(-1)
+  const raw = capturedPayloads[capturedPayloads.length - 1]
   if (!raw) throw new Error('没有捕获到 weapi payload')
   return JSON.parse(raw) as T
 }

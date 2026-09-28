@@ -76,13 +76,22 @@ async function exportMp4(item: Mp4Exportable) {
   if (!api?.invoke) return
   mp4Exporting.value = [...mp4Exporting.value, item.manifestAbs]
   mp4Progress.value = { ...mp4Progress.value, [item.manifestAbs]: 0 }
-  // 进度推送监听（一次性按需挂）
+  // 进度/完成推送监听（一次性按需挂）；exportId → manifestAbs 反查表保证
+  // 多并发导出进度不串位（handle 立即返回 exportId，完成走 mp4:done 事件）
   if (!mp4ProgressListenerBound.value) {
     mp4ProgressListenerBound.value = true
     api.on?.('zplayer-cache:mp4:progress', (payload: { exportId: string, pct: number }) => {
-      // exportId → manifestAbs 反查（同一时间多为单导出，直接取进行中项）
-      const active = mp4Exporting.value[0]
-      if (active) mp4Progress.value = { ...mp4Progress.value, [active]: payload.pct }
+      const manifestAbs = mp4ExportAbsMap.value[payload.exportId]
+      if (manifestAbs) mp4Progress.value = { ...mp4Progress.value, [manifestAbs]: payload.pct }
+    })
+    api.on?.('zplayer-cache:mp4:done', (payload: { exportId: string, ok: boolean, outPath?: string, error?: string }) => {
+      const manifestAbs = mp4ExportAbsMap.value[payload.exportId]
+      if (payload.ok) message.success(`已导出：${payload.outPath}`)
+      else message.error(payload.error || '导出失败')
+      if (manifestAbs) {
+        mp4Progress.value = { ...mp4Progress.value, [manifestAbs]: 100 }
+        mp4Exporting.value = mp4Exporting.value.filter(p => p !== manifestAbs)
+      }
     })
   }
   try {
@@ -90,18 +99,25 @@ async function exportMp4(item: Mp4Exportable) {
       manifestAbs: item.manifestAbs,
       outName: `${item.showName}-${item.epName}`,
     })
-    if (res?.ok && !res.canceled) message.success(`已导出：${res.outPath}`)
-    if (res?.ok === false) message.error(res.error || '导出失败')
+    if (res?.ok && !res.canceled) {
+      // handle 立即返回 exportId（导出在后台继续），完成经 mp4:done 事件收尾
+      if (res.exportId) mp4ExportAbsMap.value = { ...mp4ExportAbsMap.value, [res.exportId]: item.manifestAbs }
+      else mp4Exporting.value = mp4Exporting.value.filter(p => p !== item.manifestAbs)
+    }
+    if (res?.ok === false) {
+      message.error(res.error || '导出失败')
+      mp4Exporting.value = mp4Exporting.value.filter(p => p !== item.manifestAbs)
+    }
   }
   catch (err) {
     message.error(err instanceof Error ? err.message : '导出失败')
-  }
-  finally {
     mp4Exporting.value = mp4Exporting.value.filter(p => p !== item.manifestAbs)
   }
 }
 
 const mp4ProgressListenerBound = ref(false)
+// exportId → manifestAbs 反查表（多并发导出时进度不串位——查漏补缺修复）
+const mp4ExportAbsMap = ref<Record<string, string>>({})
 onMounted(() => {
   void loadMp4Exportables()
 })

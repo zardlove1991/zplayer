@@ -250,6 +250,72 @@ async function togglePiP() {
   }
 }
 
+// ─── DLNA 投屏（v1：公网直链可投；本地代理流 127.0.0.1 电视拉不到，按钮禁用）───
+const showCastMenu = ref(false)
+const castDevices = ref<{ location: string, controlURL: string, friendlyName: string }[]>([])
+const castSearching = ref(false)
+const castActiveControl = ref('') // 投中设备的 controlURL（投屏中）
+const castError = ref('')
+
+const castable = computed(() => {
+  const url = currentPlayUrl.value
+  return !!url && /^https?:\/\//i.test(url) && !url.includes('127.0.0.1') && !url.includes('localhost')
+})
+
+async function castSearch() {
+  if (castSearching.value) return
+  castSearching.value = true
+  castError.value = ''
+  try {
+    const api = (window as any).electronAPI
+    const res = await api?.invoke?.('zplayer:dlna:search')
+    castDevices.value = res?.devices ?? []
+    if (!castDevices.value.length) castError.value = '未发现局域网 DLNA 设备（确认电视/盒子在同一网络且 DLNA 开启）'
+  } finally {
+    castSearching.value = false
+  }
+}
+
+async function castTo(device: { controlURL: string, friendlyName: string }) {
+  castError.value = ''
+  try {
+    const api = (window as any).electronAPI
+    const res = await api?.invoke?.('zplayer:dlna:cast', {
+      controlURL: device.controlURL,
+      url: currentPlayUrl.value,
+      title: decodeURIComponent(filmName.value || 'zplayer'),
+    })
+    if (res?.ok) {
+      castActiveControl.value = device.controlURL
+      message.success(`已投屏到「${device.friendlyName}」`)
+    } else {
+      castError.value = res?.error || '投屏失败'
+    }
+  } catch (e: any) {
+    castError.value = e?.message || '投屏失败'
+  }
+}
+
+async function castControl(action: 'Play' | 'Pause' | 'Stop') {
+  if (!castActiveControl.value) return
+  const video = videoEl.value
+  const res = await (window as any).electronAPI?.invoke?.('zplayer:dlna:control', {
+    controlURL: castActiveControl.value,
+    action,
+    positionSeconds: video?.currentTime ?? 0,
+  })
+  if (res?.ok) {
+    if (action === 'Stop') { castActiveControl.value = ''; message.info('已停止投屏') }
+  } else {
+    message.error(res?.error || '指令失败')
+  }
+}
+
+function toggleCastMenu() {
+  showCastMenu.value = !showCastMenu.value
+  if (showCastMenu.value) void castSearch()
+}
+
 /** 弹幕输入条是否打开（打开时控制器带 .dplayer-controller-comment，常规控件被隐藏） */
 function isDanmakuInputOpen(): boolean {
   return !!playerContainer.value?.querySelector('.dplayer-controller-comment')
@@ -1238,7 +1304,7 @@ const {
         </button>
 
         <!-- 右上工具组：字幕 / 磁力 + 箭头弹出菜单 -->
-        <div v-if="showSubtitleMenu" class="tools-backdrop" @click="showSubtitleMenu = false"></div>
+        <div v-if="showSubtitleMenu || showCastMenu" class="tools-backdrop" @click="showSubtitleMenu = false; showCastMenu = false"></div>
         <div class="media-tools">
           <button
             v-if="!isTorrent"
@@ -1253,6 +1319,15 @@ const {
           </button>
           <button class="tool-btn" title="磁力 / 种子播放" @click="showTorrentAdd = true">
             磁力
+          </button>
+          <button
+            class="tool-btn"
+            :class="{ active: castActiveControl }"
+            :title="castable ? 'DLNA 投屏到局域网设备' : '本地/代理流暂不支持投屏（仅公网直链）'"
+            :disabled="!castable"
+            @click.stop="toggleCastMenu"
+          >
+            {{ castActiveControl ? '投屏中' : '投屏' }}
           </button>
           <button
             class="tool-btn tool-chevron"
@@ -1283,6 +1358,29 @@ const {
             <button class="menu-item" @click="adjustSubtitleDelay(500)">
               字幕延后 0.5s（当前 {{ playerStore.subtitleDelayMs >= 0 ? '+' : '' }}{{ playerStore.subtitleDelayMs }}ms）
             </button>
+          </div>
+
+          <!-- DLNA 投屏弹层 -->
+          <div v-if="showCastMenu" class="tools-menu cast-menu" @click.stop>
+            <button class="menu-item" :disabled="castSearching" @click.stop="castSearch()">
+              {{ castSearching ? '搜索局域网设备中…' : '刷新设备' }}
+            </button>
+            <div v-if="castError" class="menu-item cast-error">{{ castError }}</div>
+            <button
+              v-for="d in castDevices"
+              :key="d.controlURL"
+              class="menu-item"
+              :class="{ 'cast-active': castActiveControl === d.controlURL }"
+              @click.stop="castTo(d)"
+            >
+              📺 {{ d.friendlyName }}{{ castActiveControl === d.controlURL ? '（投屏中）' : '' }}
+            </button>
+            <template v-if="castActiveControl">
+              <div class="menu-sep"></div>
+              <button class="menu-item" @click.stop="castControl('Pause')">暂停电视播放</button>
+              <button class="menu-item" @click.stop="castControl('Play')">继续电视播放</button>
+              <button class="menu-item" @click.stop="castControl('Stop')">停止投屏</button>
+            </template>
           </div>
         </div>
 
@@ -1761,4 +1859,8 @@ const {
   color: var(--accent);
   font-weight: 600;
 }
+
+.cast-menu { min-width: 260px; max-height: 320px; overflow-y: auto; }
+.cast-error { color: var(--danger); cursor: default; }
+.cast-active { color: var(--accent); font-weight: 600; }
 </style>

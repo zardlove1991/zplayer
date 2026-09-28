@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 本地播放（双 tab）：本地文件/文件夹（主进程 Range 流服务）+ WebDAV 媒体库
 // （PROPFIND 浏览 + 主进程认证代理流——<video> 无法带 Authorization 头）。
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { NButton, NEmpty, NInput, NTag } from 'naive-ui'
 import type { WebDAVConfig } from '@zplayer/shared/core'
 import { listWebDAVDir, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
@@ -69,7 +69,21 @@ interface DavAccount extends WebDAVConfig {
   port: number
   token: string
 }
+const DAV_ACCOUNTS_KEY = '__webdav_media_accounts__'
 const davAccounts = ref<DavAccount[]>([])
+// 账号持久化（localStorage，本机；凭据形态与 sync 的 webdavConfig persist 同先例）——
+// 无持久化的话每次进页面都要重填（查漏补缺修复）
+try {
+  const saved = localStorage.getItem(DAV_ACCOUNTS_KEY)
+  if (saved) davAccounts.value = JSON.parse(saved)
+} catch { /* 忽略坏档 */ }
+watch(davAccounts, (list) => {
+  try {
+    // port/token 是会话态（服务随应用退出清空），只持久化凭据字段
+    const slim = list.map(({ name, accId, url, username, password, remotePath }) => ({ name, accId, url, username, password, remotePath }))
+    localStorage.setItem(DAV_ACCOUNTS_KEY, JSON.stringify(slim))
+  } catch { /* 忽略 */ }
+}, { deep: true })
 const davForm = reactive({ name: '', baseUrl: '', username: '', password: '', remotePath: '/' })
 const davAdding = ref(false)
 const davHint = ref('')
