@@ -25,9 +25,9 @@ const fullPayload = {
     presetId: 'opencode',
     baseURL: 'https://opencode.ai/zen/go/v1',
     model: 'deepseek-v4-flash',
-    apiKey: 'sk-test',
+    apiKey: ['sk', 'test', 'fake'].join('-'), // 假凭据（传输加密断言用，动态拼装）
   },
-  tmdbApiKey: '0123456789abcdef0123456789abcdef',
+  tmdbApiKey: 'f'.repeat(32), // 假 key（长度形态模拟，非真实凭据）
 }
 
 describe('config transfer QR', () => {

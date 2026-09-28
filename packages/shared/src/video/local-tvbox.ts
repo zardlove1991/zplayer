@@ -22,6 +22,14 @@ export interface LocalTvboxOptions {
   drpyApiUrl?: string
   /** Site.id 前缀，默认 local_tvbox */
   idPrefix?: string
+  /**
+   * 本地引擎网关地址（含 drpy_token，形如 `http://127.0.0.1:28910/drpy?drpy_token=<hex>`）。
+   * 传入时 .js 脚本映射为「网关形态」t4-drpys（url=网关基址、ext=本地脚本 URL——
+   * 网关经 extend 参数拉取本地脚本执行；旧形态「远程 drpy2 引擎 + 本地脚本」是
+   * 客户端引擎模式的错误映射，从未真正出过数据，2026-09-28 随 drpy 引擎执行器
+   * M3 复活）。不传时维持旧形态（保持向后兼容，但 .js 链路在协议层仍不通）。
+   */
+  drpyGatewayUrl?: string
 }
 
 const DEFAULT_DRPY_API_URL = 'https://raw.githubusercontent.com/hjdhnx/drpy-webpack/refs/heads/main/src/drpy2.min.js'
@@ -48,6 +56,18 @@ export function buildLocalTvboxSites(scripts: LocalTvboxScript[], options: Local
       seenNames.set(baseName, seq)
       const name = seq === 1 ? baseName : `${baseName}@${seq}`
 
+      // .js + 网关就绪：网关形态（url=网关基址含 token，ext=本地脚本 URL）
+      if (ext === '.js' && options.drpyGatewayUrl) {
+        return {
+          id: buildSiteId(options.idPrefix, relativePath),
+          name,
+          url: options.drpyGatewayUrl,
+          type: 't4-drpys' as const,
+          enabled: true,
+          ext: fileUrl,
+        }
+      }
+      // 旧形态（.py，或未传网关地址的 .js——协议层不通，仅保持向后兼容）
       return {
         id: buildSiteId(options.idPrefix, relativePath),
         name,

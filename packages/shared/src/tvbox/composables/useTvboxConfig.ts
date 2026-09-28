@@ -15,18 +15,29 @@ export function useTvboxConfig() {
   const iptvStore = useIptvStore()
   const inFlight = new Map<string, Promise<TvboxSyncResult>>()
 
-  /** 同一订阅并发同步去重：返回同一个 in-flight promise */
-  function syncSubscription(sub: TvboxSubscription): Promise<TvboxSyncResult> {
+  /**
+   * 同步一个订阅：拉取 → 解析 → 映射 → 落 site/iptv 两个现有 store（importSites /
+   * importSources 都是按 id upsert，重复同步天然幂等）。
+   * 同步语义 v1：只增改不删——配置里消失的源保留在本机，避免误删用户数据。
+   *
+   * @param opts.drpyGatewayUrl 本地引擎网关地址（含 drpy_token，desktop 在同步前经
+   *   zplayer:drpy:ensure 获取；undefined 时 drpy 源跳过并标注——纯函数 mapper 无
+   *   Electron 依赖，由调用方负责网关就绪）
+   */
+  function syncSubscription(
+    sub: TvboxSubscription,
+    opts: { drpyGatewayUrl?: string } = {},
+  ): Promise<TvboxSyncResult> {
     const existing = inFlight.get(sub.id)
     if (existing) return existing
-    const promise = doSync(sub).finally(() => {
+    const promise = doSync(sub, opts.drpyGatewayUrl || '').finally(() => {
       inFlight.delete(sub.id)
     })
     inFlight.set(sub.id, promise)
     return promise
   }
 
-  async function doSync(sub: TvboxSubscription): Promise<TvboxSyncResult> {
+  async function doSync(sub: TvboxSubscription, drpyGatewayUrl: string): Promise<TvboxSyncResult> {
     const text = await fetchTvboxConfig(sub.url)
     const parsed = parseTvboxConfig(text, sub.url)
     if (parsed.kind === 'multi') {
@@ -37,7 +48,7 @@ export function useTvboxConfig() {
     const sites: Site[] = []
     if (sub.importSites) {
       for (const rawSite of parsed.sites) {
-        const mapped = mapSiteToSite(rawSite, sub.id, sub.url)
+        const mapped = mapSiteToSite(rawSite, sub.id, sub.url, drpyGatewayUrl)
         if (mapped.ok) sites.push(mapped.site)
         else skipped.push({ key: mapped.key, name: mapped.name, reason: mapped.reason })
       }

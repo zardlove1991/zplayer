@@ -43,6 +43,7 @@ const navGroups: NavGroup[] = [
       { id: 'ai', label: 'AI 助手', icon: SparklesOutline },
       { id: 'pan', label: '网盘搜索', icon: CloudOutline },
       { id: 'news', label: '新闻', icon: NewspaperOutline },
+      { id: 'emby', label: 'Emby', icon: ServerOutline },
     ],
   },
   {

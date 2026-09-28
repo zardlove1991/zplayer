@@ -138,7 +138,7 @@ describe('mapSiteToSite', () => {
     if (r.ok) expect(r.site.ext).toEqual({ playUrl: 'keep', categories: ['电影'] })
   })
 
-  it('type 3 drpy（实测形态）跳过：客户端引擎模式与 t4-drpys 服务器模式不兼容', () => {
+  it('type 3 drpy：网关未就绪（不传 drpyGatewayUrl）→ 跳过并标注', () => {
     const r = mapSiteToSite({
       key: 'drpy_js_豆瓣', name: '豆瓣', type: 3,
       api: './lib/drpy2.min.js', ext: './js/drpy.js', searchable: 1, quickSearch: 0, changeable: 0,
@@ -146,7 +146,33 @@ describe('mapSiteToSite', () => {
     expect(r).toMatchObject({ ok: false, key: 'drpy_js_豆瓣', reason: expect.stringContaining('drpy') })
   })
 
-  it('type 3 drpy 变体文件名（drpy.js / 绝对引擎 URL）同样跳过', () => {
+  it('type 3 drpy：网关就绪 → t4-drpys（url=网关基址含 token，ext=脚本绝对地址）', () => {
+    const GW = 'http://127.0.0.1:28910/drpy?drpy_token=abc123'
+    const r = mapSiteToSite({
+      key: 'drpy_js_豆瓣', name: '豆瓣', type: 3,
+      api: './lib/drpy2.min.js', ext: './js/drpy.js', searchable: 1, quickSearch: 0, changeable: 0,
+    }, 'sub1', BASE, GW)
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.site).toMatchObject({
+        id: 'tvbox_sub1_drpy_js_豆瓣',
+        url: GW, // adapter 请求时以 params.extend=ext 追加脚本地址（网关分派所需）
+        type: 't4-drpys',
+        ext: 'https://example.com/tvbox/js/drpy.js',
+      })
+    }
+  })
+
+  it('type 3 drpy 网关形态：缺 ext 脚本跳过；网关形态 ext 带 ;md5; 后缀剥除', () => {
+    const GW = 'http://127.0.0.1:28910/drpy?drpy_token=abc123'
+    const noExt = mapSiteToSite({ key: 'd0', name: 'd0', type: 3, api: './lib/drpy2.min.js' }, 's', BASE, GW)
+    expect(noExt).toMatchObject({ ok: false, reason: expect.stringContaining('ext') })
+    const md5 = mapSiteToSite({ key: 'd1', name: 'd1', type: 3, api: './lib/drpy2.min.js', ext: './js/a.js;md5;e58c3a2975d24db4978065ab895cf297' }, 's', BASE, GW)
+    expect(md5.ok).toBe(true)
+    if (md5.ok) expect(md5.site.ext).toBe('https://example.com/tvbox/js/a.js')
+  })
+
+  it('type 3 drpy 变体文件名（drpy.js / 绝对引擎 URL）同样跳过（无网关时）', () => {
     for (const api of ['./lib/drpy.js', 'https://cdn.example.com/drpy2.min.js']) {
       const r = mapSiteToSite({ key: 'd', name: 'd', type: 3, api, ext: './js/a.js' }, 'sub1', BASE)
       expect(r).toMatchObject({ ok: false, reason: expect.stringContaining('drpy') })
@@ -335,6 +361,20 @@ describe('tvbox store + useTvboxConfig', () => {
     expect(r2.sitesAdded).toBe(0)
     expect(siteStore.sites[0].enabled).toBe(false)
     expect(iptvStore.sources[0].enabled).toBe(false)
+  })
+
+  it('drpyGatewayUrl 传递：网关就绪时 drpy 源映射导入（url=网关，ext=脚本地址）', async () => {
+    stubConfigHttp({
+      sites: [{ key: 'd1', name: 'D1', type: 3, api: './lib/drpy2.min.js', ext: './js/a.js' }],
+      lives: [],
+    })
+    const sub = tvboxStore.addSubscription({ name: 't', url: 'https://example.com/tvbox/config.json' })
+    const { syncSubscription } = useTvboxConfig()
+    const GW = 'http://127.0.0.1:28910/drpy?drpy_token=abc123'
+    const r = await syncSubscription(sub, { drpyGatewayUrl: GW })
+    expect(r.sitesAdded).toBe(1)
+    expect(r.skipped).toHaveLength(0)
+    expect(siteStore.sites[0]).toMatchObject({ url: GW, type: 't4-drpys', ext: 'https://example.com/tvbox/js/a.js' })
   })
 
   it('store CRUD：add 默认值 / remove / update', () => {

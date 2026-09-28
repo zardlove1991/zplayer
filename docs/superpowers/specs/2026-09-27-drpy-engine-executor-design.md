@@ -27,7 +27,7 @@ TVBox 生态里最大的一类源（qist/tvbox 配置中 223/298）是 **drpy �
 ## 3. 设计原则
 
 1. **网关翻译，adapter 零改动**：本地 HTTP 服务把 mac-JSON 请求翻译成引擎调用；`t4-drpys` 适配器、tvbox 映射器、换源/历史/收藏全链路无感知
-2. **进程隔离**：脚本 = 任意第三方代码。引擎+脚本跑在 `utilityProcess`（独立进程）里，超时可 kill、崩溃不拖垮主窗口；网关 HTTP 服务留在主进程（照抄 `pan-service.js` 生命周期：按需拉起、127.0.0.1 端口窗口、孤儿收养）
+2. **进程隔离**：脚本 = 任意第三方代码。引擎+脚本跑在 `utilityProcess`（独立进程）里，超时可 kill、崩溃不拖垮主窗口；网关 HTTP 服务留在主进程（照抄 `pan-service.js` 生命周期：按需拉起、127.0.0.1 端口窗口；2026-09-29 审查修正：网关是 in-process server 随进程退出即关，**不存在孤儿实例**——v1 的「孤儿收养」设计描述不适用，v2 已删除）
 3. **引擎缓存、脚本随用随拉**：引擎（+drpy-core-lite.min.js）下载到 `userData/drpy-engine/` 一次缓存（保持相对目录结构，ESM 相对导入才能工作）；脚本按 `extend` URL 每次拉取（TVBox 生态脚本更新频繁），按 URL md5 做进程内缓存
 4. **不引入 jar/pyramid**：本期只做 drpy JS 引擎；pyramid（py）与 jar（csp_）维持跳过
 
@@ -139,3 +139,28 @@ M3 清单：tvbox mapper 放开 drpy 分支（`site.url = http://127.0.0.1:<port
 5. [次要] safePost 包装（会话死后 send 抛错）、测试补 adopted=false 断言 + stopDrpyGateway 收尾（防孤儿实例干扰下次测试）。
 
 已知遗留（不阻塞 M3）：Electron utilityProcess 分支仍只在真实桌面环境首跑时验证（API 面已对照 electron.d.ts 核对：fork 支持 .cjs、on('message') 直收载荷、ParentPort 排队语义、kill 存在）；drpy filters 不透传（adapter 现不消费 filters，UI 无入口，等需要时加）。
+
+## 13. M3 实施记录（2026-09-28，已达成）
+
+**接线形态（adapter 零改动）**：`site.url = 网关基址?drpy_token=<token>`、`site.ext = 脚本 URL`——T4DrpysAdapter 现有的 `params: { extend: this.ext }` 拼接正好把脚本地址以 extend 参数回传网关分派。token **持久化**在 `cacheDir/drpy-engine/gateway-token.txt`（导入的 site.url 内嵌 token 必须跨重启稳定）。
+
+交付：
+- `drpy-gateway.js`：token 持久化（32hex 正则校验存档，写失败退化为会话内临时 token）
+- `parse.ts::mapSiteToSite` 新增第 4 参 `drpyGatewayUrl`：就绪时 drpy 源映射 t4-drpys（url=网关、ext=脚本绝对地址；缺 ext 跳过）；未传保持跳过（shared 无 Electron 依赖，网关就绪由调用方负责）
+- `useTvboxConfig::syncSubscription(sub, { drpyGatewayUrl })` 透传 mapper
+- `Settings.vue::runTvboxSync`：同步前 `zplayer:drpy:ensure` 拼网关地址（失败不阻塞其他源导入）；「支持范围」文案更新（drpy 挪到可导入）
+- `local-tvbox.ts::buildLocalTvboxSites` 新增 `drpyGatewayUrl` 选项：.js 脚本映射网关形态（ext=本地 tvbox-server URL，网关经 extend 拉取本地脚本）；`Sources.vue` 两处调用接线——**local-tvbox 链路就此复活**（旧形态「远程引擎+本地脚本」系客户端引擎模式错映射，从未出过数据）
+
+验收（`apps/desktop/scripts/drpy-m3-e2e.mjs`，**9/9 全绿**）：本地受控站 + 真实 parse.ts 映射 + 真实网关 → 模拟 T4DrpysAdapter 的 URLSearchParams 逐参编码请求 → getCategories（class≥2）/ getVideoList（2 条真数据字段全对）/ getVideoDetail / search 全链路。
+
+M3 踩坑（脚本作者向，写源贴指南用）：
+1. 一级 `js:` 代码必须包 **IIFE**：`$js.toString` 裸语句体在引擎重复 eval 下撞全局词法（`Identifier 'd' has already been declared`）
+2. 匿名 `function(){}` 的 toString 是声明形态，`js:` 前缀 eval 直接 `Function statements require a function name`——用 `(() => {...})()` IIFE 表达式
+3. rule 字符串值内**不允许裸换行**（JS 单引号串语法错，init 整体静默失败 → class/list 全空）
+
+## 14. M3 审查修复记录（2026-09-29，code-reviewer 代理审查 M3 后）
+
+1. **[Important] ensureDrpyGateway 绑定失败留脏状态 + 无并发去重**：`httpServer` 原在 listen 前赋值——listen 拒绝（两个订阅快速连点并发 ensure 竞态，或端口被无关软件抢占）时函数 throw 但 `httpServer` 指向死 server，后续 ensure 早返回 `{ port: 0 }`，**port 0 被持久化进 site store**。修复：listen 成功后才赋值 + 抄 pan-service 的 `pendingEnsure` 去重。
+2. **[Important] 端口/token 漂移静默失败**：原只持久化 token，端口每次重扫——漂移时旧 site.url 全指向死端口/错 token，且 fetchRequest 不抛非 2xx、adapter 只读 class/list → 用户看到「静默空源」。修复：① 端口持久化（gateway-port.txt），扫描优先试持久化端口；② adapter 403（含网关 error body）转语义化错误「请重新同步该订阅」；③ adapter 全部请求 timeout 45s（冷启动首请求要下载引擎+起沙箱，超默认 12s 渲染层超时）。
+3. **措辞修正**：网关是 in-process server 随进程退出即关，「孤儿实例/自然淘汰」说法有误（真实漂移来源 = 双实例 dev+正式版 userData 不同、端口被无关软件占用）；AGENTS/spec 同步修正。
+4. [次要] e2e `adapterGet` 无超时（挂起需手动 Ctrl+C）、mkdtemp workDir 泄漏几 KB——验收脚本可接受，不修。

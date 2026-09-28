@@ -282,35 +282,82 @@ function requestHandler(req, res) {
     .catch((e) => json(502, { error: e.message, code: -1 }))
 }
 
+let pendingEnsure = null
+
 /**
- * 按需拉起网关（端口窗口），返回 { port, token, adopted }。
- * token：本次拉起随机生成，/drpy 请求必须携带（无鉴权 GET 触发「下载并执行
- * 任意脚本」= drive-by 形状，2026-09-28 审查 Important 4）。
- * v2 起不再跨进程收养：token 在新进程重新生成、旧进程无法获知，收养语义失效；
- * 孤儿网关让它占住一个窗口端口自然淘汰（窗口 20 个）。
+ * 按需拉起网关（端口窗口），返回 { port, token, adopted: false }。
+ * token 与端口均**持久化**在 cacheDir/drpy-engine/（gateway-token.txt /
+ * gateway-port.txt）——导入的 site.url 内嵌两者，必须跨重启稳定；扫描时优先试
+ * 持久化端口，漂移（端口被占）才顺延窗口。
+ * /drpy 请求必须携带 token（无鉴权 GET 触发「下载并执行任意脚本」= drive-by
+ * 形状，2026-09-28 审查 Important 4）。
+ * 并发去重照 pan-service 的 pendingEnsure 模式（两个订阅快速连点同步会并发触发
+ * ensure，无去重会竞态出双监听/脏状态——2026-09-29 审查 Important 1）。
+ * 网关是 in-process server，随进程退出即关：**不存在孤儿实例**（v2 注释里
+ * 「孤儿自然淘汰」的说法有误，2026-09-29 审查修正）；真正的漂移来源是双实例
+ * （dev+正式版 userData 不同、token 不同）与端口被无关软件占用。
  */
 export async function ensureDrpyGateway({ proxy = '', cacheDir, engineUrl } = {}) {
   if (httpServer) return { port: currentPort, token: gatewayToken, adopted: false }
+  if (pendingEnsure) return pendingEnsure
+  pendingEnsure = (async () => {
+    try {
+      return await doEnsure({ proxy, cacheDir, engineUrl })
+    } finally {
+      pendingEnsure = null
+    }
+  })()
+  return pendingEnsure
+}
+
+async function doEnsure({ proxy = '', cacheDir, engineUrl } = {}) {
   gatewayProxy = proxy
   gatewayCacheDir = cacheDir || gatewayCacheDir
   if (engineUrl) defaultEngineUrl = engineUrl
-  gatewayToken = crypto.randomBytes(16).toString('hex')
+  const metaDir = path.join(gatewayCacheDir, 'drpy-engine')
 
+  // 持久化 token：同一 cacheDir 的所有拉起共享（site.url 内嵌 token 长期有效）
+  const tokenFile = path.join(metaDir, 'gateway-token.txt')
+  try {
+    const saved = (await fsp.readFile(tokenFile, 'utf8')).trim()
+    if (/^[0-9a-f]{32}$/i.test(saved)) gatewayToken = saved
+  } catch { /* 无存档，下面生成 */ }
+  if (!gatewayToken) {
+    gatewayToken = crypto.randomBytes(16).toString('hex')
+    try {
+      await fsp.mkdir(metaDir, { recursive: true })
+      await fsp.writeFile(tokenFile, gatewayToken, 'utf8')
+    } catch { /* 写失败则本次会话内仍有效（临时 token） */ }
+  }
+
+  // 持久化端口优先：漂移（被占）才顺延窗口顺延
+  let preferred = 0
+  try {
+    const savedPort = parseInt((await fsp.readFile(path.join(metaDir, 'gateway-port.txt'), 'utf8')).trim(), 10)
+    if (savedPort >= PORT_WINDOW.start && savedPort <= PORT_WINDOW.end) preferred = savedPort
+  } catch { /* 无存档 */ }
+  const order = []
+  if (preferred) order.push(preferred)
   for (let p = PORT_WINDOW.start; p <= PORT_WINDOW.end; p++) {
-    const free = await new Promise((resolve) => {
-      const srv = http.createServer()
-      srv.once('error', () => resolve(false))
-      srv.listen(p, '127.0.0.1', () => {
-        srv.close(() => resolve(true))
-      })
+    if (p !== preferred) order.push(p)
+  }
+
+  for (const p of order) {
+    const bound = await new Promise((resolve) => {
+      // listen 成功后才赋值 httpServer——绑定失败（竞态/被占）时保持 null，
+      // 否则后续 ensure 会早返回 { port: 0 } 把 port 0 持久化进 site store
+      // （2026-09-29 审查 Important 1）
+      const srv = http.createServer(requestHandler)
+      srv.once('error', () => resolve(null))
+      srv.listen(p, '127.0.0.1', () => resolve(srv))
     })
-    if (free) {
-      httpServer = http.createServer(requestHandler)
-      await new Promise((resolve, reject) => {
-        httpServer.once('error', reject)
-        httpServer.listen(p, '127.0.0.1', resolve)
-      })
+    if (bound) {
+      httpServer = bound
       currentPort = p
+      try {
+        await fsp.mkdir(metaDir, { recursive: true })
+        await fsp.writeFile(path.join(metaDir, 'gateway-port.txt'), String(p), 'utf8')
+      } catch { /* 端口存档失败不影响运行 */ }
       return { port: p, token: gatewayToken, adopted: false }
     }
   }

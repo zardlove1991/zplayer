@@ -15,6 +15,7 @@ import { useFilm, useSourceSwitch, type SourceSwitchCandidate } from '@zplayer/s
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
+import { embyReportProgress, endEmbyPlayback } from '@zplayer/shared/emby'
 import { createDPlayerLoader, looksLikeHls } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
@@ -374,6 +375,8 @@ onUnmounted(() => {
   isPageActive = false
   resolveSession++
   saveProgress()
+  // Emby 源：结束回报（Stopped + 清会话，服务端标记「已看/继续观看」）
+  endEmbyPlayback(videoEl.value?.currentTime)
   scheduleDataSync()
   handoffToMiniPlayer()
   window.removeEventListener('keydown', onSubtitleHotkey)
@@ -818,6 +821,8 @@ function saveProgress() {
   const time = video.currentTime || 0
   const duration = video.duration || 0
   if (time > 0) persistProgress(time, duration)
+  // Emby 源：服务端进度回报（内置 10s 节流；非 emby 源无会话，函数内自会跳过）
+  if (siteStore.currentSite?.type === 'emby' && time > 0) embyReportProgress(time)
 }
 
 // === 切集 ===

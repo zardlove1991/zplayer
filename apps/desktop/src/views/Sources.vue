@@ -21,12 +21,14 @@ const TYPE_META: Record<string, { label: string, color: string }> = {
   't4-drpys': { label: 'DrpyS', color: '#22d3ee' },
   't4-drpyjs0': { label: 'DrpyJS', color: '#2dd4bf' },
   'bilibili': { label: 'B站', color: '#fb7185' },
+  'emby': { label: 'Emby', color: '#00a4dc' },
 }
 const typeMeta = (t: string) => TYPE_META[t] || { label: t, color: 'var(--text-muted)' }
 
 // === 弹窗状态 ===
 const showAddModal = ref(false)
 const editingId = ref<string | null>(null)
+const editingSite = computed(() => siteStore.sites.find(s => s.id === editingId.value) ?? null)
 const adding = ref(false)
 const showImportModal = ref(false)
 const importText = ref('')
@@ -183,6 +185,18 @@ function openAdd() {
 }
 
 function openEdit(site: Site) {
+  // emby 源的凭据/地址归 设置→Emby 管，编辑对话框仅开放名称（改 type/ext 会生成坏源）
+  if (site.type === 'emby') {
+    editingId.value = site.id
+    form.name = site.name
+    form.url = site.url
+    form.type = site.type
+    form.enabled = site.enabled
+    form.ext = site.ext || ''
+    testResult.value = null
+    showAddModal.value = true
+    return
+  }
   editingId.value = site.id
   form.name = site.name
   form.url = site.url
@@ -352,12 +366,23 @@ async function ensureTvboxServer() {
   } catch { showToast({ title: '本地服务启动失败' }); return null }
 }
 
+/** 本地引擎网关地址（含 token）：.js 脚本源走网关翻译 mac-JSON（M3 复活），
+ *  拉起失败返回空串（此时 js 源退回旧形态，仅作占位不出数据） */
+async function ensureDrpyGatewayUrl(): Promise<string> {
+  try {
+    const res = await window.electronAPI?.invoke?.('zplayer:drpy:ensure')
+    if (res?.ok && res.url && res.token) return `${res.url}/drpy?drpy_token=${res.token}`
+  } catch { /* 忽略，走退路 */ }
+  return ''
+}
+
 async function addTvboxScript(script: LocalTvboxScript) {
   tvboxBusy.value = true
   try {
     const server = await ensureTvboxServer()
     if (!server?.running) return
-    const sites = buildLocalTvboxSites([script], { baseUrl: server.baseUrl })
+    const drpyGatewayUrl = await ensureDrpyGatewayUrl()
+    const sites = buildLocalTvboxSites([script], { baseUrl: server.baseUrl, drpyGatewayUrl })
     if (!sites.length) { showToast({ title: '脚本配置生成失败' }); return }
     const site = sites[0]
     if (siteStore.sites.some(s => s.id === site.id)) {
@@ -377,7 +402,8 @@ async function addAllTvboxScripts() {
   try {
     const server = await ensureTvboxServer()
     if (!server?.running) return
-    const sites = buildLocalTvboxSites(tvboxScripts.value, { baseUrl: server.baseUrl })
+    const drpyGatewayUrl = await ensureDrpyGatewayUrl()
+    const sites = buildLocalTvboxSites(tvboxScripts.value, { baseUrl: server.baseUrl, drpyGatewayUrl })
     const existing = new Set(siteStore.sites.map(s => s.id))
     const fresh = sites.filter(s => !existing.has(s.id))
     for (const site of sites) {
@@ -523,7 +549,11 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
           <n-input v-model:value="form.url" placeholder="https://..." />
         </div>
 
-        <div class="form-field">
+        <div class="form-field" v-if="editingId && editingSite?.type === 'emby'">
+          <label class="field-label">适配器类型</label>
+          <n-input value="Emby（服务器管理在 设置 → Emby）" disabled />
+        </div>
+        <div class="form-field" v-else>
           <label class="field-label">适配器类型</label>
           <n-select v-model:value="form.type" :options="typeOptions" @update:value="syncBilibiliName" />
         </div>

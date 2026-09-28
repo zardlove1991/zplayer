@@ -3,10 +3,10 @@
 //
 // 契约（2026-09-27 实测 qist/tvbox 两份真实配置，见 spec §1.1）：
 // - csp_ 前缀 api 依赖远程 jar 引擎 → 明确不支持（不在渲染层引入任意代码执行）
-// - drpy 源（type 3 + api=drpy*.min.js + ext=脚本路径）是「客户端引擎」模式：TVBox
-//   下载引擎+脚本在自己沙箱里执行；zplayer 的 t4-drpys 适配器是「服务器模式」
-//   （drpy-node 网关，发 mac-JSON 请求）。把静态引擎文件当服务器用永远拿不到数据
-//   （2026-09-27 实测翻车），本地引擎执行器（另立 spec）落地前先跳过并标注。
+// - drpy 源（type 3 + api=drpy*.min.js + ext=脚本路径）是「客户端引擎」模式：
+//   需经本地引擎网关（drpy-gateway，M2 落地）翻译成 mac-JSON 才能被 t4-drpys
+//   适配器消费。mapSiteToSite 的 drpyGatewayUrl 参数就绪时映射为
+//   t4-drpys（url=网关基址含 token，ext=脚本绝对地址）；未就绪时跳过并标注
 // - api/ext/spider 字符串可能带 ";md5;<32位hex>" 完整性后缀，映射前剥除
 // - 相对路径（./jar/… ./lib/… ./list.txt）相对配置 URL 所在目录解析
 // - lives type 0 是 m3u/txt 清单 URL（live 模块 detectIptvFormat 已通吃两种）；
@@ -89,10 +89,22 @@ const DRPY_ENGINE_RE = /^drpy[^/\\]*\.js$/i
 
 /**
  * TVBox site → zplayer Site。映射规则见 spec §5：
- * type 0→t0、type 1→t1（playUrl 折叠进 ext object）、其余（csp_ jar 爬虫 /
- * drpy 客户端引擎 / 嗅探 / type 4 / 未知）一律跳过并给出原因。
+ * type 0→t0、type 1→t1（playUrl 折叠进 ext object）、type 3 drpy→t4-drpys（仅当
+ * drpyGatewayUrl 就绪，见下）、其余（csp_ jar 爬虫/嗅探/type 4/未知）一律跳过并给出原因。
+ *
+ * @param drpyGatewayUrl 本地引擎网关地址（含 drpy_token query，形如
+ *   `http://127.0.0.1:28910/drpy?drpy_token=<hex>`）。桌面端同步前经
+ *   zplayer:drpy:ensure 获取后传入；不传（或空串）时 drpy 源跳过并标注——
+ *   drpy 客户端引擎模式必须经本地网关翻译成 mac-JSON（spec §1.1/§10）。
+ *   生成形态：site.url = 网关基址（adapter 以 params.extend=ext 追加脚本地址，
+ *   正好是网关分派所需的 extend 参数——adapter 零改动）。
  */
-export function mapSiteToSite(raw: TvboxSiteRaw, subscriptionId: string, configBaseUrl: string): SiteMappingResult {
+export function mapSiteToSite(
+  raw: TvboxSiteRaw,
+  subscriptionId: string,
+  configBaseUrl: string,
+  drpyGatewayUrl = '',
+): SiteMappingResult {
   const key = String(raw?.key ?? '').trim()
   const name = String(raw?.name ?? '').trim() || key
   if (!key) return skipSite(key, name, '缺少 key 字段')
@@ -122,9 +134,20 @@ export function mapSiteToSite(raw: TvboxSiteRaw, subscriptionId: string, configB
   if (type === 3) {
     if (/^csp_/i.test(api)) return skipSite(key, name, '需要 jar 爬虫引擎（csp_）')
     const apiBase = api.split(/[?#]/)[0].split('/').pop() ?? ''
-    // drpy 是客户端引擎模式（见文件头说明）；t4-drpys 只吃得下服务器模式，先跳过
     if (DRPY_ENGINE_RE.test(apiBase)) {
-      return skipSite(key, name, 'drpy 客户端引擎源暂不支持（本地引擎开发中）')
+      // drpy 客户端引擎模式：本地网关就绪时映射为 t4-drpys（url=网关基址含 token，
+      // ext=脚本绝对地址——adapter 请求时以 params.extend 回传给网关分派）
+      const extScript = typeof extRaw === 'string'
+        ? (resolveRelativeUrl(stripMd5Suffix(extRaw.trim()), configBaseUrl) || '')
+        : ''
+      if (!drpyGatewayUrl) {
+        return skipSite(key, name, 'drpy 客户端引擎源需本地引擎网关（未就绪）')
+      }
+      if (!extScript) return skipSite(key, name, 'drpy 源缺少脚本地址（ext）')
+      return {
+        ok: true,
+        site: { id: siteId, name, url: drpyGatewayUrl, type: 't4-drpys', enabled: true, ext: extScript },
+      }
     }
     return skipSite(key, name, '暂不支持的 type 3 源（嗅探/其它脚本）')
   }

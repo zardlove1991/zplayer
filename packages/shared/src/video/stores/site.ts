@@ -5,7 +5,7 @@ export interface Site {
   id: string
   name: string
   url: string
-  type: 't0' | 't1' | 't3-alist' | 't3-appys-v2' | 't4-drpys' | 't4-drpyjs0' | 't4-catvod' | 'bilibili'
+  type: 't0' | 't1' | 't3-alist' | 't3-appys-v2' | 't4-drpys' | 't4-drpyjs0' | 't4-catvod' | 'bilibili' | 'emby'
   enabled: boolean
   /** t3/t4 扩展参数；t4-drpys 本地脚本可传字符串 URL */
   ext?: string | Record<string, any>

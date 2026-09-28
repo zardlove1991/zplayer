@@ -29,6 +29,7 @@ import { startTvboxServer, stopTvboxServer, getTvboxServerInfo, scanTvboxScripts
 import { getTvPairingServerInfo, startTvPairingServer, stopTvPairingServer } from './tv-pairing-server.js'
 import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo } from './pan-service.js'
 import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy-gateway.js'
+import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_EXTENSIONS } from './local-media-service.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
 import { synthesizeEdgeTts } from './tts-service.js'
@@ -1020,6 +1021,46 @@ ipcMain.handle('zplayer:drpy:ensure', async () => {
   }
 })
 ipcMain.handle('zplayer:drpy:status', () => getDrpyGatewayStatus())
+
+// ========== IPC：本地媒体播放（zplayer:local，用户显式选片 → Range 流服务）==========
+// 选文件夹：扫描该层视频文件；选单文件：直接注册。路径进白名单（选择即授权），
+// 渲染层拿 token+path 拼 /media 流地址（<video> 无法直接播 file://）。
+ipcMain.handle('zplayer:local:pick', async () => {
+  try {
+    const result = await showOpenDialogSafe({
+      title: '选择视频文件或文件夹',
+      properties: ['openFile', 'openDirectory'],
+      filters: [{ name: '视频', extensions: ['mp4', 'm4v', 'webm', 'mkv', 'mov', 'avi', 'flv', 'ts', 'wmv'] }],
+    })
+    if (result.canceled || !result.filePaths?.length) return { ok: true, canceled: true }
+    const picked = result.filePaths[0]
+    let files = []
+    try {
+      const st = await fsp.stat(picked)
+      if (st.isDirectory()) {
+        const entries = await fsp.readdir(picked, { withFileTypes: true })
+        files = entries
+          .filter(e => e.isFile() && VIDEO_EXTENSIONS.has(path.extname(e.name).toLowerCase()))
+          .map(e => ({ name: e.name, path: path.join(picked, e.name), size: 0 }))
+        // size 补齐（并列 stat，失败置 0）
+        await Promise.all(files.map(async (f) => {
+          try { f.size = (await fsp.stat(f.path)).size } catch { /* 忽略 */ }
+        }))
+        files.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+      } else {
+        files = [{ name: path.basename(picked), path: picked, size: st.size }]
+      }
+    } catch (e) {
+      return { ok: false, error: `读取失败：${e.message}` }
+    }
+    if (!files.length) return { ok: false, error: '该文件夹内没有视频文件' }
+    allowLocalPaths(files.map(f => f.path))
+    const { port, token } = await ensureLocalMediaService()
+    return { ok: true, port, token, files, folder: files.length > 1 ? picked : '' }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+})
 
 // ========== IPC：外挂字幕（zplayer:subtitle）==========
 // 字幕文件选择 + 读字节（渲染层无 Node fs）。字节走 base64 过桥，≤5MB 上限。
@@ -2403,6 +2444,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   stopPanService() // 内置网盘搜索服务（pansou 子进程）随应用退出
   stopDrpyGateway() // drpy 本地网关（引擎沙箱会话池）随应用退出
+  stopLocalMediaService() // 本地媒体流服务（白名单随服务关闭清空）
 })
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，

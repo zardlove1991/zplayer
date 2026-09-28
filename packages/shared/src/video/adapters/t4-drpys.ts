@@ -3,6 +3,10 @@ import { cleanDesc } from '@zplayer/shared/core'
 import { fullCmsCapabilities, normalizeScore, normalizeDoubanId } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
+/** drpy 源的 api 是本地引擎网关（drpy-gateway，127.0.0.1）：冷启动首请求要下载
+ *  引擎+起沙箱，远超默认 12s 渲染层超时（2026-09-29 审查 Important 3） */
+const DRPY_GATEWAY_TIMEOUT = 45_000
+
 export class T4DrpysAdapter implements ICmsAdapter {
   readonly capabilities = fullCmsCapabilities()
   private api: string
@@ -13,8 +17,22 @@ export class T4DrpysAdapter implements ICmsAdapter {
     this.ext = options?.ext || ''
   }
 
+  /** 网关请求包装：45s 超时 + 403（token/端口漂移）转语义化错误——否则
+   *  fetchRequest 不抛非 2xx、adapter 只读 class/list → 用户看到的是
+   *  「静默空源」（2026-09-29 审查 Important 2） */
+  private async gateway<T = any>(params: Record<string, any>): Promise<T> {
+    const res = await http<T>({ url: this.api, params, timeout: DRPY_GATEWAY_TIMEOUT })
+    if (res.statusCode === 403) {
+      const msg = (res.data as any)?.error
+      throw new Error(
+        `drpy 本地引擎网关拒绝访问（令牌失效或端口已变更）${msg ? `：${msg}` : ''}，请到 设置→TVBox 导入 重新同步该订阅`,
+      )
+    }
+    return res.data
+  }
+
   async getCategories(): Promise<CmsCategory[]> {
-    const { data: resp } = await http({ url: this.api, params: { extend: this.ext, filter: true } })
+    const resp = await this.gateway({ extend: this.ext, filter: true })
 
     const rawClassList = Array.isArray(resp?.class) ? resp.class : []
     return rawClassList
@@ -28,25 +46,19 @@ export class T4DrpysAdapter implements ICmsAdapter {
   }
 
   async getVideoList(tid: string, page: number, filters?: Record<string, any>): Promise<CmsVideoList> {
-    const { data: resp } = await http({
-      url: this.api,
-      params: {
-        ac: 'videolist',
-        t: tid,
-        pg: page,
-        extend: this.ext,
-        ...(filters || {}),
-      },
+    const resp = await this.gateway({
+      ac: 'videolist',
+      t: tid,
+      pg: page,
+      extend: this.ext,
+      ...(filters || {}),
     })
 
     return this.parseList(resp, page)
   }
 
   async getVideoDetail(id: string): Promise<CmsVideoDetail> {
-    const { data: resp } = await http({
-      url: this.api,
-      params: { ac: 'detail', ids: id, extend: this.ext },
-    })
+    const resp = await this.gateway({ ac: 'detail', ids: id, extend: this.ext })
 
     const rawList = Array.isArray(resp?.list) ? resp.list : []
     const v = rawList[0]
@@ -76,10 +88,7 @@ export class T4DrpysAdapter implements ICmsAdapter {
   }
 
   async getPlayUrl(playFlag: string, playUrl: string): Promise<CmsPlayUrl[]> {
-    const { data: resp } = await http({
-      url: this.api,
-      params: { extend: this.ext, flag: playFlag, play: playUrl },
-    })
+    const resp = await this.gateway({ extend: this.ext, flag: playFlag, play: playUrl })
 
     const url = (Array.isArray(resp?.url) && resp.url.length > 0 ? resp.url[1] : resp?.url) || ''
     const headers = resp?.header || resp?.headers || {}
@@ -88,10 +97,7 @@ export class T4DrpysAdapter implements ICmsAdapter {
   }
 
   async search(keyword: string, page: number): Promise<CmsVideoList> {
-    const { data: resp } = await http({
-      url: this.api,
-      params: { extend: this.ext, wd: keyword, pg: page },
-    })
+    const resp = await this.gateway({ extend: this.ext, wd: keyword, pg: page })
 
     return this.parseList(resp, page)
   }

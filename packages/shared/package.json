@@ -151,6 +151,13 @@
       },
       "types": "./src/tvbox/index.ts"
     },
+    "./emby": {
+      "import": {
+        "types": "./src/emby/index.ts",
+        "default": "./src/emby/index.ts"
+      },
+      "types": "./src/emby/index.ts"
+    },
     "./danmaku": {
       "import": {
         "types": "./src/danmaku/index.ts",
