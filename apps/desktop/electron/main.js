@@ -31,6 +31,8 @@ import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo 
 import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy-gateway.js'
 import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_EXTENSIONS } from './local-media-service.js'
 import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } from './webdav-media-service.js'
+import { buildResourceHeaders, cancelActiveDownload, downloadWithFetch } from './cache-downloader.js'
+import { listMp4Exportables, exportManifestToMp4, cancelMp4Export } from './cache-export-mp4.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
 import { synthesizeEdgeTts } from './tts-service.js'
@@ -359,32 +361,6 @@ function setupCorsBypass() {
 // 否则 B站/夸克等验 Referer 的源在缓存下载时 403（在线播放正常）。
 // 注意：注入浏览器 UA 对 Cloudflare 站的 API 是自杀（TLS 指纹对不上会被 403），
 // 新接入海外 API 时先 curl 验 UA 敏感性（历史案例见 AGENTS.md AniSkip 排查经验）。
-function buildResourceHeaders(url, extra) {
-  const headers = Object.assign({}, extra || {})
-  if (!Object.keys(headers).some(k => /^User-Agent$/i.test(k))) {
-    headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
-  }
-  try {
-    const u = new URL(url)
-    const host = u.hostname
-    if (!Object.keys(headers).some(k => /^Referer$/i.test(k))) {
-      if (host.includes('bilivideo') || host.includes('bilivideo.cn') || host.includes('akamaized.net') || url.includes('/upgcxcode/')) {
-        headers['Referer'] = 'https://www.bilibili.com'
-      }
-      else if (host.includes('quark.cn')) {
-        headers['Referer'] = 'https://vt.quark.cn/'
-      }
-      else if (host.includes('doubanio.com')) {
-        headers['Referer'] = 'https://www.douban.com/'
-      }
-      else {
-        headers['Referer'] = `${u.protocol}//${host}/`
-      }
-    }
-  } catch {}
-  return headers
-}
-
 // CDN 证书域名不匹配的已知域名（酷狗 mobilecdn/m.kugou.com 等 → CN=*.cdn.myqcloud.com）。
 // Chromium 渲染层 fetch + Node fetch 都会拒绝。走 IPC 时在此临时关闭 TLS 校验。
 const CERT_RELAXED_HOST_PATTERNS = [
@@ -1304,88 +1280,6 @@ ipcMain.handle('zplayer-cache:export', async (_e, { scope = 'all' }) => {
   return { canceled: false, target }
 })
 
-// 进行中的下载 token → AbortController，renderer cancel 时中止。
-const activeDownloads = new Map()
-
-async function downloadWithFetch(url, destAbs, token, timeoutMs, sender) {
-  const controller = new AbortController()
-  activeDownloads.set(token, controller)
-  const tmp = `${destAbs}.part`
-
-  // 断点续传(2026-09 审计 3.7):.part 残留(上次取消/中断)则 Range 续传;上游不支持
-  // Range(返回 200 而非 206)时丢弃旧 part 从头下,避免新旧内容拼接成坏文件。
-  // 音乐流 URL 带签名会轮换,签名变化导致内容不一致的风险仅存在于「错误删除后重下」,
-  // 因此**仅在 abort(用户取消)时保留 part**,其他失败仍删(保守拼接安全)。
-  let baseOffset = 0
-  try {
-    const st = await fsp.stat(tmp)
-    if (st.isFile()) baseOffset = st.size
-  } catch { /* 无 part,从头下 */ }
-
-  // 空闲超时(3.7):原实现是整段下载总时长超时,大文件慢网必陷超时循环;改为每收到
-  // 一个 chunk 就重置,timeoutMs 的语义变成「无数据进展的最长等待」
-  let timer = setTimeout(() => controller.abort(), timeoutMs)
-  const resetIdleTimer = () => {
-    clearTimeout(timer)
-    timer = setTimeout(() => controller.abort(), timeoutMs)
-  }
-  let lastReported = -1
-  try {
-    const headers = buildResourceHeaders(url)
-    if (baseOffset > 0) headers.Range = `bytes=${baseOffset}-`
-    const resp = await fetch(url, {
-      headers,
-      signal: controller.signal,
-      redirect: 'follow',
-    })
-    if (resp.status === 416 && baseOffset > 0) {
-      // part 已是完整文件(上次在 rename 前中断)→ 直接收尾。
-      // rename 失败(目标被杀软/播放器锁住)必须 throw 走失败重试,静默吞掉会按
-      // 成功计数但 destAbs 不存在(2026-09 审查 P2-2)
-      clearTimeout(timer)
-      await fsp.rename(tmp, destAbs)
-      return baseOffset
-    }
-    if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`)
-    if (baseOffset > 0 && resp.status !== 206) baseOffset = 0
-
-    const rangeLen = Number(resp.headers.get('content-length')) || 0
-    const total = rangeLen > 0 ? baseOffset + rangeLen : 0
-
-    let bytes = baseOffset
-    const counter = new Transform({
-      transform(chunk, _enc, cb) {
-        bytes += chunk.length
-        resetIdleTimer()
-        // 进度推送(2026-09 审计 3.1):原实现只计数不发事件,渲染层进度永远 0%。
-        // 每 ≥256KB 推一次,渲染层 music-download.ts 按 token 过滤。
-        if (sender && !sender.isDestroyed() && bytes - lastReported >= 256 * 1024) {
-          lastReported = bytes
-          try { sender.send('zplayer-cache:download-progress', { token, received: bytes, total }) } catch { /* noop */ }
-        }
-        cb(null, chunk)
-      },
-    })
-    await pipeline(
-      Readable.fromWeb(resp.body),
-      counter,
-      fs.createWriteStream(tmp, baseOffset > 0 ? { flags: 'a' } : {}),
-    )
-    try { sender?.send('zplayer-cache:download-progress', { token, received: bytes, total: bytes }) } catch { /* noop */ }
-    await fsp.rename(tmp, destAbs)
-    return bytes
-  }
-  catch (e) {
-    // 用户取消(abort)保留 .part 供下次续传;其余失败删除(保守,防上游内容变化拼接坏文件)
-    if (!controller.signal.aborted) await fsp.rm(tmp, { force: true }).catch(() => {})
-    throw e
-  }
-  finally {
-    clearTimeout(timer)
-    activeDownloads.delete(token)
-  }
-}
-
 ipcMain.handle('zplayer-cache:ensure-dir', async (_e, { path: p }) => {
   await fsp.mkdir(resolveCachePath(p), { recursive: true })
 })
@@ -1455,17 +1349,24 @@ ipcMain.handle('zplayer-cache:move', async (_e, { from, to }) => {
 ipcMain.handle('zplayer-cache:download', async (_e, opts) => {
   const { url, path: p, timeout = 30000, token = '' } = opts || {}
   if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('下载 URL 仅支持 http/https')
+  // 私网/环回地址拒绝（SSRF 防护，2026-09-29 Mimosa）：缓存下载面向公网 CDN，
+  // 局域网资源不走此通道
+  try {
+    const host = new URL(url).hostname
+    if (/^(localhost|127\.|0\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|\[fc|\[fd)/i.test(host)) {
+      throw new Error('下载 URL 不允许指向内网地址')
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message.includes('内网')) throw e
+    throw new Error('下载 URL 非法')
+  }
   const abs = resolveCachePath(p)
   await ensureCacheParent(abs)
   return downloadWithFetch(url, abs, token || `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`, timeout, _e.sender)
 })
 
 ipcMain.handle('zplayer-cache:cancel-download', (_e, { token }) => {
-  const ctrl = activeDownloads.get(token)
-  if (ctrl) {
-    ctrl.abort()
-    activeDownloads.delete(token)
-  }
+  cancelActiveDownload(token)
 })
 
 ipcMain.handle('zplayer-cache:disk-info', async () => {
@@ -2462,6 +2363,38 @@ ipcMain.handle('zplayer:webdav-media:remove', (_e, accId) => {
   removeWebDAVAccount(String(accId || ''))
   return { ok: true }
 })
+
+// ========== IPC：缓存视频导出 mp4（zplayer-cache:mp4，ffmpeg-static remux）==========
+ipcMain.handle('zplayer-cache:mp4:list', async () => {
+  try {
+    return { ok: true, items: await listMp4Exportables(resolveCachePath('zplayer-cache')) }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+})
+
+ipcMain.handle('zplayer-cache:mp4:export', async (e, { manifestAbs, outName }) => {
+  try {
+    if (typeof manifestAbs !== 'string' || !manifestAbs.includes('manifest.m3u8')) {
+      return { ok: false, error: 'manifest 路径非法' }
+    }
+    // 输出位置：系统保存对话框（默认文件名按 剧-集 预填）
+    const suggested = `${(outName || 'export').replace(/[\\/:*?"<>|]+/g, '_')}.mp4`
+    const save = await showSaveDialogSafe({
+      title: '导出 mp4',
+      defaultPath: path.join(app.getPath('videos'), suggested),
+      filters: [{ name: 'MP4', extensions: ['mp4'] }],
+    })
+    if (save.canceled || !save.filePath) return { ok: true, canceled: true }
+    const { exportId, promise } = exportManifestToMp4({ manifestAbs, outPath: save.filePath }, e.sender)
+    const out = await promise
+    return { ok: true, outPath: out }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+})
+
+ipcMain.handle('zplayer-cache:mp4:cancel', (_e, exportId) => ({ ok: cancelMp4Export(exportId) }))
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()

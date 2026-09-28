@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NEmpty, NTabs, NTabPane, NIcon, useMessage } from 'naive-ui'
+import { NButton, NEmpty, NTabs, NTabPane, NIcon, NProgress, useMessage } from 'naive-ui'
 import { MusicalNotesOutline, PlayOutline, TrashOutline, BookOutline, FilmOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
 import { QUALITY_LABEL } from '@zplayer/shared/music'
@@ -38,6 +38,73 @@ const comicStore = useComicCacheStore()
 
 const activeTab = ref<'video' | 'music' | 'novel' | 'comic'>('video')
 const exportingScope = shallowRef<CacheExportScope | null>(null)
+
+// === 导出 mp4（ffmpeg remux，主进程 cache-export-mp4） ===
+interface Mp4Exportable {
+  manifestAbs: string
+  showName: string
+  epDirName: string
+  epName: string
+  sizeHint: number
+}
+const mp4Items = ref<Mp4Exportable[]>([])
+const mp4Loading = ref(false)
+const mp4Exporting = ref<string[]>([])
+const mp4Progress = ref<Record<string, number>>({})
+
+function fmtSize(size: number): string {
+  if (!size) return ''
+  if (size > 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`
+  if (size > 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`
+  return `${(size / 1024).toFixed(0)} KB`
+}
+
+async function loadMp4Exportables() {
+  mp4Loading.value = true
+  try {
+    const api = (window as any).electronAPI
+    const res = await api?.invoke?.('zplayer-cache:mp4:list')
+    mp4Items.value = res?.ok ? res.items : []
+    if (res?.ok === false) message.error(res.error || '扫描失败')
+  } finally {
+    mp4Loading.value = false
+  }
+}
+
+async function exportMp4(item: Mp4Exportable) {
+  const api = (window as any).electronAPI
+  if (!api?.invoke) return
+  mp4Exporting.value = [...mp4Exporting.value, item.manifestAbs]
+  mp4Progress.value = { ...mp4Progress.value, [item.manifestAbs]: 0 }
+  // 进度推送监听（一次性按需挂）
+  if (!mp4ProgressListenerBound.value) {
+    mp4ProgressListenerBound.value = true
+    api.on?.('zplayer-cache:mp4:progress', (payload: { exportId: string, pct: number }) => {
+      // exportId → manifestAbs 反查（同一时间多为单导出，直接取进行中项）
+      const active = mp4Exporting.value[0]
+      if (active) mp4Progress.value = { ...mp4Progress.value, [active]: payload.pct }
+    })
+  }
+  try {
+    const res = await api.invoke('zplayer-cache:mp4:export', {
+      manifestAbs: item.manifestAbs,
+      outName: `${item.showName}-${item.epName}`,
+    })
+    if (res?.ok && !res.canceled) message.success(`已导出：${res.outPath}`)
+    if (res?.ok === false) message.error(res.error || '导出失败')
+  }
+  catch (err) {
+    message.error(err instanceof Error ? err.message : '导出失败')
+  }
+  finally {
+    mp4Exporting.value = mp4Exporting.value.filter(p => p !== item.manifestAbs)
+  }
+}
+
+const mp4ProgressListenerBound = ref(false)
+onMounted(() => {
+  void loadMp4Exportables()
+})
 
 // === 视频 ===
 const sortedShows = computed(() =>
@@ -219,6 +286,34 @@ onMounted(() => {
           <n-button size="small" type="error" ghost :disabled="!sortedShows.length" @click="clearAllVideos">清除全部</n-button>
           </div>
         </div>
+        <!-- 导出 mp4（ffmpeg remux：manifest+分片 → 单文件，无转码） -->
+        <section class="cache-section mp4-export-section">
+          <div class="section-header">
+            <h3 class="section-title font-display">导出 mp4</h3>
+            <n-button size="tiny" quaternary :loading="mp4Loading" @click="loadMp4Exportables">{{ mp4Loading ? '扫描中' : '刷新缓存列表' }}</n-button>
+          </div>
+          <n-empty v-if="!mp4Items.length && !mp4Loading" description="未发现可导出的视频缓存（先在详情页缓存整集）" size="small" />
+          <div v-for="item in mp4Items" :key="item.manifestAbs" class="mp4-item">
+            <div class="mp4-item-info">
+              <div class="mp4-item-name">{{ item.showName }} · {{ item.epName }}</div>
+              <div class="mp4-item-size">{{ fmtSize(item.sizeHint) }}</div>
+              <n-progress
+                v-if="mp4Progress[item.manifestAbs] != null && mp4Progress[item.manifestAbs] < 100"
+                type="line"
+                :percentage="mp4Progress[item.manifestAbs]"
+                :show-indicator="false"
+                style="max-width: 320px;"
+              />
+            </div>
+            <n-button
+              size="tiny"
+              type="primary"
+              :loading="mp4Exporting.includes(item.manifestAbs)"
+              @click="exportMp4(item)"
+            >导出 mp4</n-button>
+          </div>
+          <div class="set-hint">remux 无转码（速度≈拷贝）；mkv 等容器直封装，个别编码不兼容播放器时属预期。</div>
+        </section>
         <section v-if="downloadingShows.length" class="cache-section">
           <div class="section-header">
             <h3 class="section-title font-display">正在下载</h3>
