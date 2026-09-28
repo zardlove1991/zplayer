@@ -119,6 +119,42 @@ describe('RuleBasedAdapter 连载状态解析（getBookDetail）', () => {
   })
 })
 
+describe('RuleBasedAdapter 详情字段 nthchild（extractMetaOrEl）', () => {
+  beforeEach(() => {
+    vi.mocked(fetchText).mockReset()
+  })
+
+  // 站点详情页的作者/状态常是 .info 容器里无 class 标记的第 N 个 <p>，
+  // 只能按序号取 —— extractMetaOrEl 必须与 extractText 一样支持 nthchild（2026-09-29）
+  it('catalogs.infomation 按 nthchild 取无标记 <p> 行，handler 剥前缀', async () => {
+    const rule: NovelSourceRule = {
+      name: 'nth详情站',
+      origin: 'https://nth.novel.test',
+      catalogs: {
+        urlTemplate: 'https://nth.novel.test/book/%s/index.html',
+        idRegex: 'book/(\\d+)',
+        rules: {
+          wrapContainer: { selector: 'dl dd a' },
+          infomation: {
+            author: { selector: '.bd p', nthchild: 2, handler: { replace: '^作者：', replaceValue: '' } },
+            status: { selector: '.bd p', nthchild: 3, handler: { replace: '^.*?状态：', replaceValue: '' } },
+          },
+        },
+      },
+    }
+    const adapter = new RuleBasedAdapter(rule)
+    vi.mocked(fetchText).mockResolvedValue(`<!DOCTYPE html><html><body>
+<div class="bd"><p>分类：玄幻</p><p>类型：长篇</p><p>作者：张三</p><p>状态：在更 - 连载中</p></div>
+<dl><dd><a href='/book/1/100.html'>第1章 开端</a></dd></dl>
+</body></html>`)
+
+    const book = await adapter.getBookDetail('https://nth.novel.test/book/1/')
+
+    expect(book.author).toBe('张三')
+    expect(book.status).toBe('在更 - 连载中')
+  })
+})
+
 describe('RuleBasedAdapter 搜索结果状态解析', () => {
   beforeEach(() => {
     vi.mocked(fetchText).mockReset()

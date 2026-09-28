@@ -592,7 +592,14 @@ export class RuleBasedAdapter implements INovelAdapter {
   }
 
   private extractMetaOrEl(root: HTMLElement, rule: SelectorRule): string {
-    const el = root.querySelector(rule.selector)
+    let el = root.querySelector(rule.selector)
+    // 与 extractText 对齐：详情字段（catalogs.infomation）也支持 nthchild
+    // （站点详情页作者/状态等是 .bookdmore 里无标记的第 N 个 <p>，只能按序号取）
+    if (rule.nthchild !== undefined) {
+      const all = root.querySelectorAll(rule.selector)
+      if (all.length > rule.nthchild)
+        el = all[rule.nthchild]
+    }
     if (!el) return ''
 
     if (rule.type === 'element') {
