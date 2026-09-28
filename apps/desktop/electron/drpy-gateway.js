@@ -136,6 +136,10 @@ async function createSession(scriptUrl) {
   const session = { child, ready: false, queue: Promise.resolve(), lastUsed: Date.now(), pending: new Map() }
   sessions.set(scriptUrl, session)
 
+  // post 安全包装：会话被超时击杀/淘汰后仍可能有排队中的 send 触达已退出子进程
+  // （node fork 分支 send-after-exit 会抛），静默即可——等待者由 exit→failPending 清理
+  const safePost = (m) => { try { post(m) } catch { /* 已退出 */ } }
+
   // 退出清理：该会话全部等待者报错并移除
   const failPending = (why) => {
     for (const [id, p] of session.pending) {
@@ -150,13 +154,15 @@ async function createSession(scriptUrl) {
   const call = (op, args, timeoutMs) => new Promise((resolve, reject) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     const timer = setTimeout(() => {
-      session.pending.delete(id)
-      // 超时击杀：脚本死循环的唯一手段（spec §6）
+      // 超时击杀：脚本死循环的唯一手段（spec §6）。顺序必须是先 failPending（会
+      // reject 并移除 map 里的全部等待者，含本次超时调用——2026-09-28 审查 Critical 2：
+      // 先 delete 会让触发调用的 reject 永远不被调用，session.queue 永久冻结）
       try { child.kill() } catch { /* 忽略 */ }
       failPending(`call ${op} 超时(${timeoutMs}ms)，会话已击杀`)
+      session.pending.delete(id)
     }, timeoutMs)
     session.pending.set(id, { resolve, reject, timer })
-    post({ type: 'call', id, op, args })
+    safePost({ type: 'call', id, op, args })
   })
 
   // 串行化：同会话请求排队（引擎 rule 状态非并发安全）
@@ -176,7 +182,7 @@ async function createSession(scriptUrl) {
     }
   })
 
-  post({ type: 'config', engineDir, coreDir, scriptUrl, proxy: gatewayProxy, engineFile: path.basename(engineFile) })
+  safePost({ type: 'config', engineDir, coreDir, scriptUrl, proxy: gatewayProxy, engineFile: path.basename(engineFile) })
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`沙箱就绪超时(${READY_TIMEOUT_MS}ms)`)), READY_TIMEOUT_MS)
     onMsg((msg) => {
@@ -244,12 +250,16 @@ async function handleDrpyQuery(query) {
 
 // ─────────────────────────── HTTP 服务 ───────────────────────────
 
+/** 每次网关拉起随机生成的访问 token：/drpy 请求必须携带（审查 Important 4——
+ *  无鉴权 GET 会触发「下载并执行任意脚本」，任何网页都能跨源打它 = drive-by 形状）。
+ *  渲染层经 zplayer:drpy:ensure 拿到 token 后随请求带 drpy_token。 */
+let gatewayToken = ''
+
 function requestHandler(req, res) {
   const url = new URL(req.url || '/', 'http://127.0.0.1')
   const json = (code, obj) => {
     res.writeHead(code, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
     })
     res.end(JSON.stringify(obj))
   }
@@ -259,43 +269,32 @@ function requestHandler(req, res) {
   if (!url.pathname.startsWith('/drpy')) {
     return json(404, { error: 'Not Found' })
   }
+  // 常量时间比较防时序侧信道（token 每次拉起随机 32 字节 hex）
+  const got = String(url.searchParams.get('drpy_token') || '')
+  const expect = gatewayToken
+  const okToken = expect.length > 0 && got.length === expect.length
+    && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expect))
+  if (!okToken) {
+    return json(403, { error: '无效的网关令牌（需经 zplayer:drpy:ensure 获取）' })
+  }
   handleDrpyQuery(url.searchParams)
     .then((data) => json(200, data))
     .catch((e) => json(502, { error: e.message, code: -1 }))
 }
 
-async function tryAdopt(port) {
-  return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 300 }, (res) => {
-      let body = ''
-      res.on('data', (c) => { body += c })
-      res.on('end', () => {
-        try {
-          const j = JSON.parse(body)
-          resolve(j.ok && j.ver === GATEWAY_VERSION)
-        } catch {
-          resolve(false)
-        }
-      })
-    })
-    req.on('error', () => resolve(false))
-    req.on('timeout', () => { req.destroy(); resolve(false) })
-  })
-}
-
-/** 按需拉起网关（孤儿收养 + 端口窗口），返回 { port, adopted } */
+/**
+ * 按需拉起网关（端口窗口），返回 { port, token, adopted }。
+ * token：本次拉起随机生成，/drpy 请求必须携带（无鉴权 GET 触发「下载并执行
+ * 任意脚本」= drive-by 形状，2026-09-28 审查 Important 4）。
+ * v2 起不再跨进程收养：token 在新进程重新生成、旧进程无法获知，收养语义失效；
+ * 孤儿网关让它占住一个窗口端口自然淘汰（窗口 20 个）。
+ */
 export async function ensureDrpyGateway({ proxy = '', cacheDir, engineUrl } = {}) {
-  if (httpServer) return { port: currentPort, adopted: false }
+  if (httpServer) return { port: currentPort, token: gatewayToken, adopted: false }
   gatewayProxy = proxy
   gatewayCacheDir = cacheDir || gatewayCacheDir
   if (engineUrl) defaultEngineUrl = engineUrl
-
-  for (let p = PORT_WINDOW.start; p <= PORT_WINDOW.end; p++) {
-    if (await tryAdopt(p)) {
-      currentPort = p
-      return { port: p, adopted: true }
-    }
-  }
+  gatewayToken = crypto.randomBytes(16).toString('hex')
 
   for (let p = PORT_WINDOW.start; p <= PORT_WINDOW.end; p++) {
     const free = await new Promise((resolve) => {
@@ -312,9 +311,10 @@ export async function ensureDrpyGateway({ proxy = '', cacheDir, engineUrl } = {}
         httpServer.listen(p, '127.0.0.1', resolve)
       })
       currentPort = p
-      return { port: p, adopted: false }
+      return { port: p, token: gatewayToken, adopted: false }
     }
   }
+  gatewayToken = ''
   throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 全被占用`)
 }
 
@@ -323,6 +323,7 @@ export function stopDrpyGateway() {
     try { s.child.kill() } catch { /* 忽略 */ }
   }
   sessions.clear()
+  gatewayToken = ''
   if (httpServer) {
     try { httpServer.close() } catch { /* 忽略 */ }
     httpServer = null
@@ -334,6 +335,7 @@ export function getDrpyGatewayStatus() {
   return {
     running: !!httpServer,
     port: currentPort,
+    token: gatewayToken,
     engineUrl: defaultEngineUrl,
     proxy: gatewayProxy,
     sessions: [...sessions.keys()],

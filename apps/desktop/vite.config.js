@@ -84,14 +84,20 @@ export default defineConfig({
 
 // 直接复制 electron/preload.js → dist-electron/preload.js，不做任何编译。
 // vite-plugin-electron 0.29.x 输出 ESM + 乱码，Electron sandbox 无法加载。
+// drpy-sandbox/drpy-shell 同理：utilityProcess.fork 的入口不进 Rollup bundle
+// （gateway 只 require 引用），必须随构建拷到 dist-electron/ 旁（2026-09-28 审查 Critical 1）。
+const COPY_CJS_FILES = ['preload.cjs', 'drpy-sandbox.cjs', 'drpy-shell.cjs']
 function copyPreloadPlugin() {
-  const src = path.resolve(__dirname, 'electron/preload.cjs')
-  const dest = path.resolve(__dirname, 'dist-electron/preload.cjs')
   const copy = () => {
-    fs.mkdirSync(path.dirname(dest), { recursive: true })
-    fs.copyFileSync(src, dest)
-    console.log('[copy-preload] preload.cjs copied to dist-electron/')
+    for (const name of COPY_CJS_FILES) {
+      const src = path.resolve(__dirname, 'electron', name)
+      const dest = path.resolve(__dirname, 'dist-electron', name)
+      fs.mkdirSync(path.dirname(dest), { recursive: true })
+      fs.copyFileSync(src, dest)
+    }
+    console.log('[copy-preload] copied to dist-electron/:', COPY_CJS_FILES.join(' '))
   }
+  const srcs = COPY_CJS_FILES.map(name => path.resolve(__dirname, 'electron', name))
   return {
     name: 'copy-preload',
     configResolved() {
@@ -99,7 +105,7 @@ function copyPreloadPlugin() {
     },
     configureServer(server) {
       server.watcher.on('change', (file) => {
-        if (path.resolve(file) === src) {
+        if (srcs.includes(path.resolve(file))) {
           copy()
           server.ws.send({ type: 'full-reload' })
         }

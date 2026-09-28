@@ -14,6 +14,14 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { installDrpyShell } = require('./drpy-shell.cjs')
 
+// 静音本进程 console（引擎/壳子的 verbose 日志）：stdio 管道若父进程不排水，
+// 写满 ~64KB OS 缓冲会卡死子进程（2026-09-28 审查 Important 3）。诊断信息
+// 一律走 IPC post（result.error / ready / error），不走 stdout/stderr。
+console.log = () => {}
+console.info = () => {}
+console.warn = () => {}
+console.error = () => {}
+
 let engine = null
 let ready = false
 

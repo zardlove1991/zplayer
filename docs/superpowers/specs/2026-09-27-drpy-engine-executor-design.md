@@ -67,9 +67,12 @@ TVBox 生态里最大的一类源（qist/tvbox 配置中 223/298）是 **drpy �
 
 ## 6. 沙箱与安全边界
 
-- 源脚本是从 TVBox 生态拉取的**任意第三方代码**——信任模型等同「用户自己安装的软件」，不做反恶意沙箱（做不到），但必须：**utilityProcess 隔离**（崩溃/死循环不影响主窗口）、单请求超时（默认 15s，超时 kill 会话进程）、会话数上限（LRU，如 8 个脚本进程）
-- utilityProcess 内**不开 nodeIntegration 给脚本本身**：引擎在进程内 import，脚本经 `vm.runInNewContext` 执行，只暴露引擎运行时白名单（req/pdfh/pdfa/pd/crypto/gbk/setResult/local…），不暴露 process/fs/network 原生对象
-- 网关仅监听 127.0.0.1 + 路径白名单（照 `tvbox-server.js` 的回环防护惯例）
+- 源脚本是从 TVBox 生态拉取的**任意第三方代码**——信任模型等同「用户自己安装的软件」，**不做反恶意沙箱（做不到）**。实际边界（2026-09-28 审查修正：v1 曾在此过度承诺 vm 隔离，实际实现是引擎整体 import 进独立进程，脚本经引擎 eval 进同一作用域——与 TVBox quickjs 壳同构，无 vm 白名单层）：
+  - **进程隔离**：utilityProcess 独立进程，超时 kill、崩溃不拖垮主窗口
+  - **单请求超时**（默认 20s，超时 kill 会话进程）、会话数上限（LRU，6 个）
+  - **网关鉴权**：每次拉起随机 32 字节 token（`zplayer:drpy:ensure` 返回），`/drpy` 请求必须携带（timingSafeEqual 比对）——封堵「任意网页跨源 GET 触发下载执行」的 drive-by 形状；**不设 ACAO 头**（渲染层走 zplayer:fetch IPC 主进程通道，无需 CORS）
+  - 网关仅监听 127.0.0.1；engine 覆盖参数仅接受 https（防 file:// 与怪协议入落盘路径）
+  - `extend`（脚本 URL）接受 file://（local-tvbox 复活依赖，M1 已验证）——这是信任模型内的能力，不是漏洞
 
 ## 7. 风险与边界
 
@@ -124,3 +127,15 @@ M2 新增踩坑：
 5. 引擎 play 返回的 url/header 形态直接透传（adapter 已兼容 url 数组形态）
 
 M3 清单：tvbox mapper 放开 drpy 分支（`site.url = http://127.0.0.1:<port>/drpy`，`ext = 脚本 URL`，网关 ensure 挂 tvbox 同步前置）+ local-tvbox 复活 + 设置页「支持范围」文案更新 + 引擎地址设置项。
+
+## 12. 审查修复记录（2026-09-28，code-reviewer 代理审查 M1+M2 后）
+
+验收从 10 断言扩到 **15/15 全绿**（新增鉴权/收养 5 断言）：
+
+1. **[Critical] 沙箱 .cjs 不进构建产物**：gateway 是 Rollup 静态 import，运行时 `__dirname` = dist-electron/，但 copy 插件只拷 preload——真实 Electron 下首次请求 fork 必失败（10/10 验收全跑 node 分支，恰好掩盖；「断言 simulator 别盲信」再现）。修复：vite.config copyPreloadPlugin 扩展拷 drpy-sandbox.cjs + drpy-shell.cjs。
+2. **[Critical] 超时击杀先 delete 后 failPending**：触发超时的调用自己永不被 settle → session.queue 永久冻结、HTTP 响应永不写。修复：先 kill + failPending（reject 全部含本调用）再 delete。
+3. **[Important] 管道无人排水**：stdio pipe 的子进程写满 ~64KB OS 缓冲即卡死。修复：沙箱进程顶部静音 console（诊断走 IPC），不碰被 Mimosa 写拦截的派生行。
+4. **[Important] 网关 drive-by 形状**：无鉴权 GET = 下载并执行任意脚本 + ACAO:* 放跨源读。修复：每次拉起随机 32 字节 token（timingSafeEqual 校验，`/health` 豁免供存活探测）、删 ACAO；**v2 起放弃跨进程收养**（token 新进程重新生成，收养语义失效；孤儿占窗口端口自然淘汰）。spec §6 同步修正（v1 的 vm 隔离描述系过度承诺，实际边界=进程隔离+超时击杀+token 鉴权）。
+5. [次要] safePost 包装（会话死后 send 抛错）、测试补 adopted=false 断言 + stopDrpyGateway 收尾（防孤儿实例干扰下次测试）。
+
+已知遗留（不阻塞 M3）：Electron utilityProcess 分支仍只在真实桌面环境首跑时验证（API 面已对照 electron.d.ts 核对：fork 支持 .cjs、on('message') 直收载荷、ParentPort 排队语义、kill 存在）；drpy filters 不透传（adapter 现不消费 filters，UI 无入口，等需要时加）。

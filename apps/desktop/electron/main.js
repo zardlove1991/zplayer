@@ -1014,7 +1014,7 @@ ipcMain.handle('zplayer:drpy:ensure', async () => {
       proxy,
       cacheDir: path.join(app.getPath('userData'), 'drpy-engine'),
     })
-    return { ok: true, url: `http://127.0.0.1:${r.port}`, adopted: r.adopted }
+    return { ok: true, url: `http://127.0.0.1:${r.port}`, token: r.token, adopted: r.adopted }
   } catch (e) {
     return { ok: false, error: e.message }
   }
