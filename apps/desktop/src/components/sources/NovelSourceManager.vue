@@ -29,10 +29,10 @@ const stats = computed(() => ({
   imported: sites.value.filter(s => s.kind === 'custom').length,
   custom: sites.value.filter(s => s.kind === 'custom').length,
 }))
-/** 可手动切换的「当前书源」：榜单/分类浏览用，空 = 自动按序竞速 */
+/** 可手动切换的「当前书源」：搜索入口优先 + 榜单/分类浏览数据源，空 = 自动按序竞速 */
 const currentSourceOptions = computed(() =>
   sites.value
-    .filter(s => s.capabilities.rank || s.capabilities.category)
+    .filter(s => s.capabilities.search || s.capabilities.rank || s.capabilities.category)
     .map(s => ({ label: `${s.name}（${s.key}）`, value: s.key })),
 )
 function onCurrentSourceChange(value: string | null) {
@@ -103,9 +103,9 @@ function clearRules() {
 
 <template>
   <div class="source-manager">
-    <!-- 当前书源（榜单/分类浏览数据源） -->
+    <!-- 当前书源（搜索入口优先 / 榜单/分类浏览数据源） -->
     <div class="sm-current">
-      <span class="sm-current-label">当前书源（榜单 / 分类）</span>
+      <span class="sm-current-label">当前书源（搜索入口 / 榜单 / 分类）</span>
       <n-select
         :value="novelSource.currentSourceKey"
         :options="currentSourceOptions"
