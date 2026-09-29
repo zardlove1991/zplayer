@@ -6,6 +6,41 @@ import path from 'path'
 import fs from 'fs'
 import electron from 'vite-plugin-electron'
 
+// 直接复制 electron/*.cjs → dist-electron/，不做任何编译。
+// vite-plugin-electron 0.29.x 会把 preload 编译成 ESM（import 语法）并追加乱码，
+// 但 Electron sandbox 预加载脚本必须用 CJS，这里绕过它的编译输出。
+// drpy-sandbox/drpy-shell 同理：utilityProcess.fork 的入口不进 Rollup bundle
+// （gateway 只 require 引用），必须随构建拷到 dist-electron/ 旁（2026-09-28 审查 Critical 1）。
+// 声明必须放在下方 defineConfig(...) 之前：vite 加载本文件时用 esbuild 打包，
+// 顶层 const 会被降为 var，工厂在对象字面量求值期被调用，声明放后面拿到的是 undefined。
+const COPY_CJS_FILES = ['preload.cjs', 'drpy-sandbox.cjs', 'drpy-shell.cjs']
+function copyPreloadPlugin() {
+  const copy = () => {
+    for (const name of COPY_CJS_FILES) {
+      const src = path.resolve(__dirname, 'electron', name)
+      const dest = path.resolve(__dirname, 'dist-electron', name)
+      fs.mkdirSync(path.dirname(dest), { recursive: true })
+      fs.copyFileSync(src, dest)
+    }
+    console.log('[copy-preload] copied to dist-electron/:', COPY_CJS_FILES.join(' '))
+  }
+  const srcs = COPY_CJS_FILES.map(name => path.resolve(__dirname, 'electron', name))
+  return {
+    name: 'copy-preload',
+    configResolved() {
+      copy()
+    },
+    configureServer(server) {
+      server.watcher.on('change', (file) => {
+        if (srcs.includes(path.resolve(file))) {
+          copy()
+          server.ws.send({ type: 'full-reload' })
+        }
+      })
+    },
+  }
+}
+
 // https://vitejs.dev/config/
 // 参考 D:\wlsk\singer-memorial\apps\desktop\vite-plugin-electron 双入口配置。
 // 端口 2000：避开现有 H5 dev 的 9423 / Vite 默认 5173。
@@ -33,8 +68,6 @@ export default defineConfig({
         },
       },
     ]),
-    // vite-plugin-electron 0.29.x 会把 preload 编译成 ESM（import 语法）并追加乱码，
-    // 但 Electron sandbox 预加载脚本必须用 CJS。这里直接复制源文件（已是 CJS）。
     copyPreloadPlugin(),
   ],
   resolve: {
@@ -81,35 +114,3 @@ export default defineConfig({
     },
   },
 })
-
-// 直接复制 electron/preload.js → dist-electron/preload.js，不做任何编译。
-// vite-plugin-electron 0.29.x 输出 ESM + 乱码，Electron sandbox 无法加载。
-// drpy-sandbox/drpy-shell 同理：utilityProcess.fork 的入口不进 Rollup bundle
-// （gateway 只 require 引用），必须随构建拷到 dist-electron/ 旁（2026-09-28 审查 Critical 1）。
-const COPY_CJS_FILES = ['preload.cjs', 'drpy-sandbox.cjs', 'drpy-shell.cjs']
-function copyPreloadPlugin() {
-  const copy = () => {
-    for (const name of COPY_CJS_FILES) {
-      const src = path.resolve(__dirname, 'electron', name)
-      const dest = path.resolve(__dirname, 'dist-electron', name)
-      fs.mkdirSync(path.dirname(dest), { recursive: true })
-      fs.copyFileSync(src, dest)
-    }
-    console.log('[copy-preload] copied to dist-electron/:', COPY_CJS_FILES.join(' '))
-  }
-  const srcs = COPY_CJS_FILES.map(name => path.resolve(__dirname, 'electron', name))
-  return {
-    name: 'copy-preload',
-    configResolved() {
-      copy()
-    },
-    configureServer(server) {
-      server.watcher.on('change', (file) => {
-        if (srcs.includes(path.resolve(file))) {
-          copy()
-          server.ws.send({ type: 'full-reload' })
-        }
-      })
-    },
-  }
-}
