@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, onActivated, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
+import { NEmpty, NSkeleton, NInfiniteScroll, NPopover } from 'naive-ui'
 import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import TabBar from '@zplayer/app-core/components/TabBar.vue'
@@ -47,6 +47,7 @@ const continueWatching = computed<HistoryItem[]>(() =>
     .slice(0, 8),
 )
 
+const cwOpen = ref(false)
 function continuePercent(item: HistoryItem): number {
   if (!item.duration) return 0
   return Math.min(100, Math.round((item.progress / item.duration) * 100))
@@ -294,33 +295,35 @@ const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源
   <div class="home -no-drag">
     <PageHeader kicker="影视中心" title="首页" description="聚合多源影片，按分类快速浏览">
       <template #side>
+        <!-- 继续观看快捷入口（右上角下拉，不占首屏——2026-09-29 按用户反馈重构） -->
+        <n-popover v-if="continueWatching.length" trigger="click" placement="bottom-end" :width="300" :show="cwOpen" @update:show="v => cwOpen = v">
+          <template #trigger>
+            <button class="cw-entry" data-tv-focus>
+              继续观看
+              <span class="cw-badge">{{ continueWatching.length }}</span>
+            </button>
+          </template>
+          <template #header>
+            <span class="cw-header">继续观看</span>
+          </template>
+          <div class="cw-list">
+            <button
+              v-for="item in continueWatching"
+              :key="`${item.siteId}:${item.id}`"
+              class="cw-item"
+              @click="goHistoryPlay(item); cwOpen = false"
+            >
+              <span class="cw-item-name">{{ item.name }}</span>
+              <span class="cw-item-meta">第{{ item.episodeIndex + 1 }}集 · {{ continuePercent(item) }}%</span>
+            </button>
+          </div>
+        </n-popover>
         <span class="source-badge">
           <span class="source-dot"></span>
           {{ siteStore.currentSite?.name || '未选择源' }}
         </span>
       </template>
     </PageHeader>
-
-    <!-- 继续观看（本地历史中未看完的最近记录） -->
-    <section v-if="continueWatching.length" class="continue-row-wrap">
-      <h2 class="continue-title">继续观看</h2>
-      <div class="continue-row">
-        <button
-          v-for="item in continueWatching"
-          :key="`${item.siteId}:${item.id}`"
-          class="continue-card"
-          data-tv-focus
-          @click="goHistoryPlay(item)"
-        >
-          <span class="continue-poster" :style="item.pic ? { backgroundImage: `url(${item.pic})` } : {}">
-            <span v-if="!item.pic" class="continue-poster-fallback">{{ item.name.slice(0, 2) }}</span>
-          </span>
-          <span class="continue-name">{{ item.name }}</span>
-          <span class="continue-meta">第{{ item.episodeIndex + 1 }}集 · {{ continuePercent(item) }}%</span>
-          <span class="continue-bar"><span class="continue-bar-fill" :style="{ width: `${continuePercent(item)}%` }"></span></span>
-        </button>
-      </div>
-    </section>
 
     <!-- 未配置源 -->
     <div v-if="!currentAdapter" class="empty-wrap">
@@ -494,23 +497,27 @@ const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源
   font-size: 12px;
 }
 
-/* ─── 继续观看 ─── */
-.continue-row-wrap { margin: 0 0 18px; }
-.continue-title { font-size: 15px; font-weight: 700; color: var(--text-primary); margin: 0 0 10px; }
-.continue-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
-.continue-card {
-  display: flex; flex-direction: column; gap: 4px; flex: 0 0 132px;
-  background: transparent; border: none; padding: 0; text-align: left; cursor: pointer;
+/* ─── 继续观看快捷入口（右上角下拉） ─── */
+.cw-entry {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--border); background: var(--bg-surface);
+  color: var(--text-primary); font-size: 13px; cursor: pointer;
 }
-.continue-card:hover .continue-name { color: var(--accent); }
-.continue-poster {
-  position: relative; width: 132px; height: 190px; border-radius: var(--radius-md);
-  background: var(--bg-active) center/cover no-repeat; display: flex; align-items: center; justify-content: center;
-  margin-bottom: 2px; overflow: hidden;
+.cw-entry:hover { border-color: var(--accent); color: var(--accent); }
+.cw-badge {
+  min-width: 18px; height: 18px; border-radius: 9px; padding: 0 5px;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
 }
-.continue-poster-fallback { font-size: 20px; font-weight: 700; color: var(--text-muted); }
-.continue-name { font-size: 12px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.continue-meta { font-size: 11px; color: var(--text-muted); }
-.continue-bar { height: 3px; border-radius: 2px; background: var(--bg-active); overflow: hidden; }
-.continue-bar-fill { display: block; height: 100%; background: var(--accent); }
+.cw-header { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.cw-list { display: flex; flex-direction: column; gap: 2px; }
+.cw-item {
+  display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+  padding: 7px 10px; border: none; border-radius: var(--radius-sm);
+  background: transparent; cursor: pointer; text-align: left; width: 100%;
+}
+.cw-item:hover { background: var(--bg-hover); }
+.cw-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-primary); }
+.cw-item-meta { font-size: 11px; color: var(--text-muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
 </style>

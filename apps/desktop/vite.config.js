@@ -11,10 +11,10 @@ import electron from 'vite-plugin-electron'
 // 但 Electron sandbox 预加载脚本必须用 CJS，这里绕过它的编译输出。
 // drpy-sandbox/drpy-shell 同理：utilityProcess.fork 的入口不进 Rollup bundle
 // （gateway 只 require 引用），必须随构建拷到 dist-electron/ 旁（2026-09-28 审查 Critical 1）。
-// 声明必须放在下方 defineConfig(...) 之前：vite 加载本文件时用 esbuild 打包，
-// 顶层 const 会被降为 var，工厂在对象字面量求值期被调用，声明放后面拿到的是 undefined。
-const COPY_CJS_FILES = ['preload.cjs', 'drpy-sandbox.cjs', 'drpy-shell.cjs']
+// vite 加载本文件时用 esbuild 打包：**顶层 const 在打包产物里不可靠**（求值期
+// 可能拿到 undefined，见 copyPreloadPlugin 崩溃），插件用的常量一律内联进工厂函数。
 function copyPreloadPlugin() {
+  const COPY_CJS_FILES = ['preload.cjs', 'drpy-sandbox.cjs', 'drpy-shell.cjs']
   const copy = () => {
     for (const name of COPY_CJS_FILES) {
       const src = path.resolve(__dirname, 'electron', name)
