@@ -62,6 +62,8 @@ export interface LoadRankingOptions {
 // ─── 缓存策略（仅 TTL，存储由 cache 抽象提供） ─────────────
 
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000 // 7 天
+// 空结果短 TTL：新导入书源后，换源/兜底不被旧的权威空缓存钉死（对齐 AniSkip 负缓存教训）
+const EMPTY_CACHE_TTL = 24 * 60 * 60 * 1000 // 1 天
 
 const _defaultCache = localStorageResolveCache()
 
@@ -117,7 +119,9 @@ export async function resolveBookSources(
   const cached = cache.getEntry(key)
   // 兼容旧版单值缓存（result 非数组视为未命中，触发重新搜索）
   if (cached !== undefined && Array.isArray(cached.result)) {
-    if (Date.now() - cached.cachedAt <= CACHE_TTL) return cached.result
+    // 空结果（权威「无书」）用短 TTL，有命中仍 7 天
+    const ttl = cached.result.length > 0 ? CACHE_TTL : EMPTY_CACHE_TTL
+    if (Date.now() - cached.cachedAt <= ttl) return cached.result
   }
 
   const adapters = getSearchableNovelAdapters().filter(a => a.search)

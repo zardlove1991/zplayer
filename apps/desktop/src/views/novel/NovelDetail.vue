@@ -8,7 +8,7 @@ import {
   SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
 } from '@vicons/ionicons5'
 import {
-  getNovelAdapter, resolveBookSources, lookupBook, getNovelBookDetail,
+  getNovelAdapter, peekBookHandoff, resolveBookSources, lookupBook, getNovelBookDetail,
   preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   normalizeNovelStatus,
@@ -82,15 +82,29 @@ async function load() {
 
 async function refreshSources() {
   if (!book.value) return
-  const srcs = await resolveBookSources(book.value.title, book.value.author)
-  const preferred = getNovelAdapter(currentSite.value)
-  const all = srcs.length ? srcs : preferred ? [{ site: currentSite.value }] : []
-  sourceOptions.value = all.map((s: any) => ({
+  const toOption = (s: { site: string, bookId?: string }) => ({
     label: getNovelAdapter(s.site)?.name || s.site,
     key: s.site,
     // 候选来自该源自己的搜索结果，bookId 跨源不通用，换源必须带上它自己的 id
     bookId: s.bookId || currentBookId.value,
-  }))
+  })
+
+  // 搜索页交接的跨源候选先零延迟上屏（含各源自己的 bookId），当前源缺失时补上
+  const handoffSources = peekBookHandoff(routeTitle, routeAuthor)
+  if (handoffSources.length) {
+    const seeded = new Map<string, { site: string, bookId?: string }>()
+    for (const s of handoffSources) if (!seeded.has(s.site)) seeded.set(s.site, s)
+    if (!seeded.has(currentSite.value)) seeded.set(currentSite.value, { site: currentSite.value })
+    sourceOptions.value = [...seeded.values()].map(toOption)
+  }
+
+  // 后台全源重搜只做并集增强（不缩减已上屏候选，避免重搜把候选搜丢）
+  const srcs = await resolveBookSources(book.value.title, book.value.author)
+  const merged = new Map<string, { label: string, key: string, bookId?: string }>()
+  for (const o of sourceOptions.value) merged.set(o.key, o)
+  for (const s of srcs) if (!merged.has(s.site)) merged.set(s.site, toOption(s))
+  if (!merged.has(currentSite.value)) merged.set(currentSite.value, toOption({ site: currentSite.value }))
+  sourceOptions.value = [...merged.values()]
 }
 
 function onSwitchSource(key: string | number) {

@@ -12,7 +12,26 @@ import { getAllNovelAdapters, getNovelAdapter, getSearchableNovelAdapters } from
 import { novelMergeKey } from '../adapters/match'
 import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
 import type { ChapterPage } from '../adapters/types'
+import { useNovelSourceStore } from '../stores/novel-source'
 import { resolveBookSources } from './useNovelRanking'
+
+// ─── 搜索 → 详情 的跨页候选交接（内存态，仅同会话导航有效） ──
+// 搜索页把聚合结果里该书命中的全部跨源候选（各源自带 site+bookId）交给详情页：
+// 换源列表零延迟上屏、换源兜底优先试已知 bookId，避免一进详情就全源重搜。
+// 直链/刷新进入时无交接数据，自然落回原兜底路径；重复读不消费，下次搜索覆盖。
+
+let _bookHandoff: { title: string, author: string, sources: NovelSearchResult[] } | null = null
+
+/** 搜索页跳详情前调用：交接该书全部跨源候选（覆盖上一次交接） */
+export function setBookHandoff(sources: NovelSearchResult[], title: string, author: string): void {
+  _bookHandoff = { title, author: author || '', sources: sources.filter(s => s?.site && s.bookId) }
+}
+
+/** 详情页/兜底读取：title+author 完全一致才返回（非破坏性，可重复读） */
+export function peekBookHandoff(title: string, author: string): NovelSearchResult[] {
+  if (!_bookHandoff || _bookHandoff.title !== title || _bookHandoff.author !== (author || '')) return []
+  return _bookHandoff.sources
+}
 
 // ─── merged search result (for aggregated cross-site search) ────────
 
@@ -109,8 +128,21 @@ export async function lookupBook(
     if (!hint) throw e // 无 hint 直接抛，上层走全失败兜底
   }
 
-  // 2. 原 site 失败 + 有 hint → 调用 resolveBookSources 跨源搜索
-  //    resolveBookSources 内部：并发搜索 → pickBestMatch → 去重排序 → 7 天缓存
+  // 2. 原 site 失败 + 有 hint → 先试搜索页交接的已知候选（免全源重搜）
+  //    候选各源自带 bookId；单个候选失败继续试下一个，全失败再走全源重搜
+  const handoffSources = peekBookHandoff(hint.title, hint.author).filter(s => s.site !== site)
+  for (const cand of handoffSources) {
+    try {
+      const adapter = requireAdapter(cand.site)
+      if (!adapter.getBookDetail) continue
+      const book = await adapter.getBookDetail(cand.bookId)
+      return { book, requestedSite: site, resolvedSite: cand.site, switched: true }
+    }
+    catch { /* 候选源失败，继续下一个 */ }
+  }
+
+  // 3. 交接候选未命中 → resolveBookSources 全源重搜
+  //    resolveBookSources 内部：并发搜索 → pickBestMatch → 去重排序 → 缓存（空结果短 TTL）
   const resolve = __resolveSourcesOverride ?? resolveBookSources
   const sources = await resolve(hint.title, hint.author)
   // 排除原 site（避免同源重试）
@@ -120,7 +152,7 @@ export async function lookupBook(
     throw new Error(`所有源均不可用：${site} 失败，fallback 0 命中`)
   }
 
-  // 3. 取第一个候选拉详情
+  // 4. 取第一个候选拉详情
   const best = fallbackSources[0]
   const adapter = requireAdapter(best.site)
   if (!adapter.getBookDetail) {
@@ -209,6 +241,26 @@ export async function aggregatedSearch(keyword: string): Promise<{
           sourceCount: 1,
         })
       }
+    }
+  }
+
+  // 首选源置顶：源管理选定的当前书源（currentSourceKey）在该书合并组内有候选时，
+  // 优先作为搜索结果入口（preferredSite/primary）——例如把较快的书源排在慢源前。
+  // 榜单/分类对无能力的当前源各自有优雅回退（竞速/换源），此处不影响它们。
+  let preferredKey = ''
+  try {
+    preferredKey = useNovelSourceStore().currentSourceKey || ''
+  }
+  catch { /* Pinia 未就绪（Node 测试环境） */ }
+
+  if (preferredKey) {
+    for (const merged of mergedMap.values()) {
+      if (merged.preferredSite === preferredKey) continue
+      const hit = merged.sources.find(s => s.site === preferredKey)
+      if (!hit) continue
+      merged.primary = hit
+      merged.preferredSite = hit.site
+      merged.sources = [hit, ...merged.sources.filter(s => s !== hit)]
     }
   }
 
