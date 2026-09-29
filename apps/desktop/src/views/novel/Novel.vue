@@ -127,7 +127,12 @@ onMounted(load)
 // 书源健康检测
 const healthStore = useNovelSourceHealthStore()
 const { checkOne } = useNovelSourceHealth()
-const allAdapters = getAllNovelAdapters()
+// KeepAlive 下 setup 只跑一次，裸快照不会刷新：改 computed 并显式依赖 customRules，
+// 拉取插件导入/删除规则书源后无需重启即刷新（getAllNovelAdapters 内部会先同步注册表）
+const allAdapters = computed(() => {
+  void novelSourceStore.customRules
+  return getAllNovelAdapters()
+})
 
 function onHealthDotClick(siteId: string) {
   checkOne(siteId)
