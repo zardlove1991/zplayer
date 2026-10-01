@@ -50,8 +50,9 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
   const ttsVoiceId = ref('')
   const ttsEngine = ref<NovelTtsEngineName>('edge')
 
-  // 分声听书（多角色音色，仅 Edge 引擎生效）：旁白恒用 ttsVoiceId，对话按男/女/童分声
-  const ttsMultiVoice = ref(false)
+  // 分声听书（多角色音色，仅 Edge 引擎生效）：旁白恒用 ttsVoiceId，对话按男/女/童分声。
+  // 默认开启（这就是听书功能的预期形态）；不想要单声的关掉即可
+  const ttsMultiVoice = ref(true)
   const ttsVoiceMale = ref('zh-CN-YunxiNeural')
   const ttsVoiceFemale = ref('zh-CN-XiaoyiNeural')
   const ttsVoiceChild = ref('zh-CN-XiaoyouNeural')

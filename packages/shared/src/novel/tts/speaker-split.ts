@@ -26,6 +26,14 @@ const QUOTE_PAIRS: Record<string, string> = {
   '“': '”',
 }
 
+/** 直引号降级：段内完全没有任何弯引号时才启用（部分书源清洗会把弯引号打成 "）。
+ *  有弯引号的段落里直引号仍按普通字符处理，防止英文引语/英寸符号误判。 */
+const STRAIGHT_QUOTE_PAIRS: Record<string, string> = { ...QUOTE_PAIRS, '"': '"' }
+
+/** 后置归属窗的截断字符类（随直引号降级联动） */
+const QUOTE_CUT_RE = /[「」『』“”]/
+const QUOTE_CUT_RE_STRAIGHT = /[「」『』“”"]/
+
 /** 对话动词 + 前置人名捕获：惰性捕获防「萧炎冷笑道」被拆成 人名「萧炎冷笑」+动词「道」；
  *  人名与动词间允许 ≤2 个标点（「萧炎点点头，道」）；长词在前防短词截胡 */
 const VERB_NAME_RE = /([\u4e00-\u9fff]{1,6}?)[^一-鿿]{0,2}(?:说道|笑道|骂道|问道|答道|喊道|叫道|吼道|叹道|喝道|唱道|念道|回道|开口道|接口道|附和道|冷笑道|冷声道|沉声道|低声道|娇声道|朗声道|高声道|淡淡道|缓缓道|喃喃道|嘀咕|嘟囔|喃喃|急道|忙道|道|说|问|答|喊|叫|吼|叹|喝|念|劝|骂|讲)/g
@@ -153,6 +161,10 @@ function attributeByChildWord(pre: string): SpeakerKind | null {
  * speaker 可能不同不合并）。
  */
 export function splitSpeakerRuns(text: string, overrides: Record<string, SpeakerKind> = {}): SpeakerRun[] {
+  // 直引号降级判定：整段没有任何弯引号才把 " 当对话引号
+  const hasCurly = text.includes('「') || text.includes('『') || text.includes('“')
+  const pairs = hasCurly ? QUOTE_PAIRS : STRAIGHT_QUOTE_PAIRS
+  const cutRe = hasCurly ? QUOTE_CUT_RE : QUOTE_CUT_RE_STRAIGHT
   const runs: SpeakerRun[] = []
   let narrationStart = 0
   let i = 0
@@ -163,7 +175,7 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
 
   while (i < text.length) {
     const open = text[i]!
-    const close = QUOTE_PAIRS[open]
+    const close = pairs[open]
     if (!close) {
       i++
       continue
@@ -185,7 +197,7 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
     pushNarration(quoteOpen)
     const pre = text.slice(Math.max(narrationStart, quoteOpen - 24), quoteOpen)
     // 后置归属窗截断在下一个引号前，防止串到后一句对话
-    const post = (text.slice(closeIdx + 1, closeIdx + 13).split(/[「」『』“”]/)[0]) ?? ''
+    const post = (text.slice(closeIdx + 1, closeIdx + 13).split(cutRe)[0]) ?? ''
     narrationStart = closeIdx + 1
     i = closeIdx + 1
     let kind: SpeakerRun['kind'] = 'unknown'

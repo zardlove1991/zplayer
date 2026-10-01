@@ -890,6 +890,8 @@ curl -s -m 20 "http://localhost:9423/__proxy/<encoded-url>"
 - **说话人分段**：`tts/speaker-split.ts`（纯函数 + 单测）。引号定位对话（「」『』“”，嵌套异型随外层，不成对按普通字符）→ 动词模式提取人名（惰性捕获 + 尾部动作词剥离防「萧炎冷笑道」拆错；人名与动词间允许 ≤2 标点覆盖「萧炎点点头，道」）→ 词表定档（童 includes 优先，男/女 endsWith 短前缀逐级回退，名内代词兜底）→ 他/她代词 → unknown。overrides（角色名子串匹配，store.ttsSpeakerOverrides）优先级最高。
 - **unknown 档音色解析**（`resolveRunVoice`）：提取到人名默认男声；无名（「什么？」「你说呢？」互文式）取旁白对立声部（`edgeVoiceIsFemale` 按内置标签判旁白性别），保证至少与旁白可区分。
 - **预取缓存签名**：entry 从记 `{rate, voice}` 改记 `voiceSig()`（JSON of rate/主语音/plan），方案变更即弃用旧预取；`setSpeakerPlan` 同时清缓存。
-- **接线**：控制器 `setMultiVoice` / `setSpeakerVoice(kind, id)`（暂停期改设置走 settingsDirty 脏位，与 setVoice 同语义）；store 新字段 `ttsMultiVoice / ttsVoiceMale / ttsVoiceFemale / ttsVoiceChild / ttsSpeakerOverrides`（默认 云希/晓伊/晓悠）。引擎在 createEngine 与 switchEngine 后均 syncSpeakerPlan。
+- **接线**：控制器 `setMultiVoice` / `setSpeakerVoice(kind, id)`（暂停期改设置走 settingsDirty 脏位，与 setVoice 同语义）；store 新字段 `ttsMultiVoice / ttsVoiceMale / ttsVoiceFemale / ttsVoiceChild / ttsSpeakerOverrides`（音色默认 云希/晓伊/晓悠；`ttsMultiVoice` **默认开启**——分声就是听书的预期形态）。引擎在 createEngine 与 switchEngine 后均 syncSpeakerPlan。
+- **引号形态覆盖**：`「」『』“”` 直收；段内完全没有弯引号时降级把 `"` 也当对话引号（部分书源清洗会打直弯引号），有弯引号的段落里直引号仍是普通字符（防英文引语误判）。
+- **诊断**：「分声没效果」先看 console 的 `[tts:edge] 多角色分段: N run / M 帧`——run=1 说明该段没识别出对话（多半是书源引号形态没覆盖，把书源给我）；按钮不亮/没有按钮 = 构建没更新。
 - **UI 入口**：mobile 阅读器 TTS dock 展开态「分声」按钮（仅 edge 引擎显示，开启金色高亮 + mini 态 `·分声` 角标）；desktop FooterPlayer「分声」popover（开关 + 男/女/童三个音色下拉，仅 edge 引擎显示）。
 - **已知边界**：① 错判代价只是声音不对，不丢内容；② 段内多 run 是整段合成完才播，超长对话段起播略慢（真机已有深度 2 预取 + APP 预写盘盖住稳态）；③ H5 prod 听书本就不可用（存量限制），分声不改变边界；④ 角色名手动映射（overrides）store 已备、UI 未开放。

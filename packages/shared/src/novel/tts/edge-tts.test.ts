@@ -257,6 +257,47 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
       engine.destroy()
     }
   })
+
+  it('端到端（APP/H5 会话路径）：多角色方案下真实发出的 SSML 帧逐帧换声', async () => {
+    // 无 window（bridge 不可用）+ stub 全局 WebSocket 为 Mock —— 走 ensureSession 常驻会话路径，
+    // 与 APP 逻辑层 / H5 dev 的线上路径同构
+    MockWebSocket.instances = []
+    vi.stubGlobal('WebSocket', MockWebSocket)
+    const engine = new EdgeTtsEngine()
+    try {
+      engine.setSpeakerPlan({
+        enabled: true,
+        maleVoice: 'zh-CN-YunxiNeural',
+        femaleVoice: 'zh-CN-XiaoyiNeural',
+        childVoice: 'zh-CN-XiaoyouNeural',
+        overrides: {},
+      })
+      engine.speak('萧炎冷笑道：「三十年河东！」众人骇然。')
+      await vi.waitFor(() => { expect(MockWebSocket.instances.length).toBe(1) }, { timeout: 2000 })
+      const ws = MockWebSocket.instances[0]!
+      ws.open()
+      // 第一帧（旁白）发出 → 音频+turn.end 驱动后续两帧
+      await vi.waitFor(() => { expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1) }, { timeout: 2000 })
+      ws.emitAudio([1])
+      ws.emitTurnEnd()
+      await vi.waitFor(() => { expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(2) }, { timeout: 2000 })
+      ws.emitAudio([2])
+      ws.emitTurnEnd()
+      await vi.waitFor(() => { expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(3) }, { timeout: 2000 })
+      const voices = ws.sent
+        .filter(s => s.includes('Path:ssml'))
+        .map(s => /voice name='([^']+)'/.exec(s)?.[1])
+      // 旁白(默认主语音) → 对话(unknown+speaker 萧炎 → 男声) → 旁白
+      expect(voices).toEqual(['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural', 'zh-CN-XiaoxiaoNeural'])
+      // 顺序喂完音频，请求按序 resolve（多帧拼接不丢帧）
+      ws.emitAudio([3])
+      ws.emitTurnEnd()
+    }
+    finally {
+      engine.destroy()
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe('EdgeTtsEngine 桥接取消', () => {

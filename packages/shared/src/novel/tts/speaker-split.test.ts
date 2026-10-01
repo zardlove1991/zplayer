@@ -46,6 +46,23 @@ describe('splitSpeakerRuns 引号切分', () => {
     expect(runs[0]!.kind).toBe('female')
     expect(runs[1]!.kind).toBe('narration')
   })
+
+  it('直引号降级：段内没有任何弯引号时 "…" 识别为对话（书源清洗弯引号的兜底）', () => {
+    const runs = splitSpeakerRuns('萧炎说道："站住！"众人一惊。')
+    expect(runs).toHaveLength(3)
+    expect(runs[1]!.text).toBe('"站住！"')
+    expect(runs[1]!.kind).toBe('unknown')
+    expect(runs[1]!.speaker).toBe('萧炎')
+  })
+
+  it('有弯引号的段落里直引号按普通字符（防英文引语误判）', () => {
+    const runs = splitSpeakerRuns('他念了声「WELCOME」，又用英文说了句 "Thank you"。')
+    expect(runs).toHaveLength(3)
+    expect(runs[1]!.kind).not.toBe('narration')
+    // 直引号原样留在旁白文本里，没有被当对话切走
+    expect(runs[2]!.kind).toBe('narration')
+    expect(runs[2]!.text).toContain('"Thank you"')
+  })
 })
 
 describe('splitSpeakerRuns 说话人定档', () => {

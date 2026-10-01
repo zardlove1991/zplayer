@@ -863,12 +863,15 @@ export class EdgeTtsEngine implements NovelTtsEngine {
     const plan = this.plan
     const narrationFemale = edgeVoiceIsFemale(this.voice)
     const messages: string[] = []
-    for (const run of splitSpeakerRuns(clean, plan.overrides)) {
+    const runs = splitSpeakerRuns(clean, plan.overrides)
+    for (const run of runs) {
       const voice = resolveRunVoice(run, plan, this.voice, narrationFemale)
       for (const part of splitTextByByteLength(run.text, this.maxChunkBytes)) {
         messages.push(buildSsmlRequest(part, voice, this.ratePercent))
       }
     }
+    // 诊断：分声听书「没效果」时先看这行——run=1 说明该段没识别出对话（多半是书源引号形态没覆盖）
+    console.log(`[tts:edge] 多角色分段: ${runs.length} run / ${messages.length} 帧（旁白=${this.voice}）`)
     return messages
   }
 
