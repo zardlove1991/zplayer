@@ -47,7 +47,7 @@ const NAME_TAIL_RE = /(?:淡淡|缓缓|微微|轻轻|忽然|突然|连忙|急忙
 /** 名字首部的虚词/介词（「一旁的萧战」「眼前的白发老者」→ 剥掉「的」「前的」） */
 const NAME_HEAD_CHARS = '的了着又便就也才只和与跟同对向朝往从被让给在是把将还都再而亦前后左右中外里旁边'
 
-const FEMALE_SUFFIXES = ['女', '姐', '妹', '嫂', '娘', '婆', '姨', '姑', '婶', '妈', '妃', '后', '姬', '母', '夫人', '小姐', '嬷', '丫头', '姑娘', '少女', '婶子', '婆婆', '奶奶', '姥姥', '丫鬟', '侍女', '妇人', '老妇', '大妈', '大姐', '妹子', '师姐', '师妹', '太后', '皇后', '公主', '娘娘', '母亲', '妈妈', '女子']
+const FEMALE_SUFFIXES = ['女', '姐', '妹', '嫂', '娘', '婆', '姨', '姑', '婶', '妈', '妃', '后', '姬', '母', '妇', '夫人', '小姐', '嬷', '丫头', '姑娘', '少女', '婶子', '婆婆', '奶奶', '姥姥', '丫鬟', '侍女', '妇人', '老妇', '大妈', '大姐', '妹子', '师姐', '师妹', '太后', '皇后', '公主', '娘娘', '母亲', '妈妈', '女子']
 const MALE_SUFFIXES = ['男', '爷', '叔', '伯', '哥', '弟', '兄', '公', '翁', '爹', '爸', '舅', '先生', '公子', '少爷', '陛下', '王爷', '皇上', '太子', '汉子', '老头', '老汉', '老者', '老翁', '大叔', '叔叔', '伯伯', '师兄', '师弟', '师父', '师傅', '师叔', '师伯', '少年', '长老', '大汉', '老爷', '晚辈', '前辈', '父亲', '爸爸', '男子']
 const CHILD_WORDS = ['小孩', '孩子', '孩童', '娃', '童', '小鬼', '奶', '幼', '稚', '豆丁', '丫头', '小妹', '小弟', '小家伙', '娃娃', '幼童', '孩提']
 
@@ -59,6 +59,10 @@ const NAME_STOPWORDS = new Set(['他们', '她们', '它们', '自己', '大家'
 
 /** 旁白窗内强童标记兜底（小孩喊道/小丫头怯生生地问道 等无名写法） */
 const STRONG_CHILD_RE = /(?:小孩|孩子|孩童|娃娃|小家伙|奶娃|小丫头|小女孩|小男孩)[^。！？]{0,12}$/
+
+/** 描述性称谓：常作「望着/看着 X」的宾语（「望着那盘坐的少年，道」——少年不是说话人），
+ *  动词近旁捕获到它们而句首主语又有明确档位时，句首主语优先 */
+const DESCRIPTIVE_NOUNS = ['少年', '老者', '男子', '女子', '老汉', '大汉', '汉子', '老头', '老翁', '公子', '少爷', '姑娘', '妇人', '老妇', '夫人', '青年', '中年人', '少女']
 
 /** 多角色音色方案中 run 实际使用的 voice id。
  *  unknown 档解析：提取到人名 → 先查学习表（键可为名字前缀，如「纳兰」⊂「纳兰嫣然」）
@@ -234,25 +238,33 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
     else {
       let byVerb = attributeByVerbs(pre)
       if (!byVerb.name) byVerb = attributeByVerbs(post)
-      if (byVerb.name && byVerb.kind) {
+      // 句首主语：说话动词前是小节链时（「宫装美妇…望着少年，道」），动词近旁
+      // 捕获常是「望着」的宾语（描述性称谓）而非说话人——主语有档位时优先
+      const lead = attributeByLeadingSubject(pre)
+      // 动词所在小节自带新主语（「云山冷声道」紧邻动词）→ 主语已切换，动词侧优先
+      const lastSentence = (pre.split(/[。！？；!?;]/).pop()) ?? ''
+      const lastSection = (lastSentence.split(/[，、,]/).pop()) ?? ''
+      const subjectSwitch = !!byVerb.name && lastSection.startsWith(byVerb.name)
+      const verbDescriptive = !!byVerb.name && !!byVerb.kind
+        && DESCRIPTIVE_NOUNS.some(d => byVerb.name!.endsWith(d))
+      if (lead && !subjectSwitch && (!byVerb.name || !byVerb.kind || verbDescriptive)) {
+        speaker = lead.name
+        kind = lead.kind
+      }
+      else if (byVerb.name && byVerb.kind) {
         speaker = byVerb.name
         kind = byVerb.kind
       }
+      else if (lead && !subjectSwitch) {
+        speaker = lead.name
+        kind = lead.kind
+      }
+      else if (byVerb.name) {
+        speaker = byVerb.name
+        kind = 'unknown'
+      }
       else {
-        // 主语候选：真说话人离动词太远（隔状语/从句）时动词捕获会拿到垃圾，
-        // 窗口开头的前缀若能过词表则优先
-        const lead = attributeByLeadingSubject(pre)
-        if (lead) {
-          speaker = lead.name
-          kind = lead.kind
-        }
-        else if (byVerb.name) {
-          speaker = byVerb.name
-          kind = 'unknown'
-        }
-        else {
-          kind = attributeByPronoun(pre, post) ?? attributeByChildWord(pre) ?? 'unknown'
-        }
+        kind = attributeByPronoun(pre, post) ?? attributeByChildWord(pre) ?? 'unknown'
       }
     }
     runs.push({ text: text.slice(quoteOpen, closeIdx + 1).trim(), kind, speaker })

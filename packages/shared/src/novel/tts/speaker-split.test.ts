@@ -151,6 +151,20 @@ describe('splitSpeakerRuns 说话人定档', () => {
     expect(splitSpeakerRuns('威严男子沉声道：「放肆。」')[1]!.kind).toBe('male')
     expect(splitSpeakerRuns('红衣女子轻笑道：「公子说笑了。」')[1]!.kind).toBe('female')
   })
+
+  it('长描述句（用户实测二）：望着+描述性宾语不是说话人，句首主语优先（宫装美妇→female）', () => {
+    const runs = splitSpeakerRuns('宫装美妇却是摆了摆手，眼露哀色的望着那盘坐在床榻上的少年，道：“元儿体内之毒，三年爆发一次，又该如何？”')
+    expect(runs).toHaveLength(2)
+    expect(runs[0]!.kind).toBe('narration')
+    expect(runs[1]!.kind).toBe('female')
+    expect(runs[1]!.speaker).toBe('宫装美妇')
+  })
+
+  it('动词小节自带新主语（云山冷声道）→ 动词侧优先，不被句首主语劫持', () => {
+    const runs = splitSpeakerRuns('萧薰儿看向云山，云山冷声道：「退下。」')
+    expect(runs[1]!.speaker).toBe('云山')
+    expect(runs[1]!.kind).toBe('unknown')
+  })
 })
 
 describe('inferSpeakerGenders 自动性别学习', () => {
