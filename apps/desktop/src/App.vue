@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 import { watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { useRouter } from 'vue-router'
@@ -115,6 +115,18 @@ function refreshAggregatePlugin(force = false): Promise<void> {
   if (!settingStore.aggregatePlugin.enabled || !isWebDAVConfigured(settingStore.webdavConfig)) return Promise.resolve()
   return aggregatePluginRefresher.refresh(force)
 }
+
+// 主动轮询插件更新：每 5 分钟一次。ETag 条件请求未变化时 304 近零流量，
+// 配合插件仓库 CI 自动发布实现「push 即生效」，应用常驻也无需重启。
+// 刷新器内部有并发合并 + 节流，与启动/切窗触发共享同一份节流预算。
+const AGGREGATE_POLL_INTERVAL = 5 * 60_000
+let aggregatePollTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  aggregatePollTimer = setInterval(() => { void refreshAggregatePlugin() }, AGGREGATE_POLL_INTERVAL)
+})
+onUnmounted(() => {
+  if (aggregatePollTimer) clearInterval(aggregatePollTimer)
+})
 
 function activeShortcutPlayer() {
   return getActiveMediaSessionKey() === 'audio' ? audioPlayer : globalShortcutPlayer

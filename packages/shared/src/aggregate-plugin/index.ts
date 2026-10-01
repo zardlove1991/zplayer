@@ -423,6 +423,16 @@ export async function loadAggregatePlugin(
   if (code == null) {
     throw new Error(`远端文件 ${filename} 不存在，请先构建并上传聚合插件`)
   }
+  // 桌面端 getter 对 304（内容未变）返回 ''：主动轮询场景静默跳过，不算错误也不写加载统计。
+  // 与 null（文件不存在）严格区分——后者对「手动拉取」仍是要暴露的故障。
+  if (code === '') {
+    return {
+      manifest: { id: 'aggregate-unchanged', name: '插件未变化', version: '0' },
+      total: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
+      added: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
+      skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
+    }
+  }
   const raw = parseAggregatePlugin(code, `webdav:${filename}`)
   const result = await applyAggregatePlugin(raw)
 

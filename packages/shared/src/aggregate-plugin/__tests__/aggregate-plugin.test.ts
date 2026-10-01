@@ -17,6 +17,7 @@ import { useSiteStore } from '../../video'
 import {
   applyAggregatePlugin,
   createAggregatePluginAutoRefresher,
+  loadAggregatePlugin,
   parseAggregatePlugin,
   setAggregateLiveImporter,
   type AggregatePluginLoadResult,
@@ -373,5 +374,23 @@ describe('aggregate-plugin loader', () => {
     expect(comicStore.customRules).toHaveLength(1)
     expect(siteStore.sites).toHaveLength(1)
     expect(musicStore.plugins).toHaveLength(1)
+  })
+})
+
+describe('loadAggregatePlugin 304 未变化', () => {
+  const CONFIG = { url: 'https://dav.test', username: 'u', password: 'p', remotePath: '/sync' }
+
+  it("getter 返回 ''（304 未变）→ 静默返回零变更结果，不抛错", async () => {
+    const getter = vi.fn(async () => '')
+    const result = await loadAggregatePlugin(getter, CONFIG as any, 'zplayer-aggregate.js')
+    expect(getter).toHaveBeenCalledOnce()
+    expect(result.manifest.id).toBe('aggregate-unchanged')
+    expect(result.added).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 })
+  })
+
+  it('getter 返回 null（文件不存在）→ 仍抛「请先构建并上传」', async () => {
+    const getter = vi.fn(async () => null)
+    await expect(loadAggregatePlugin(getter, CONFIG as any, 'zplayer-aggregate.js'))
+      .rejects.toThrow('请先构建并上传聚合插件')
   })
 })

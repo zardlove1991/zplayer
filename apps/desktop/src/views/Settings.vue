@@ -1721,7 +1721,7 @@ function formatBytes(n: number): string {
             </div>
           </div>
           <div v-if="aggregateMessage" class="set-hint" style="margin-top: 12px;">{{ aggregateMessage }}</div>
-          <div class="set-hint">插件会在启动、回到前台或保存相关配置时自动拉取；修改文件名后保存会立即重新拉取。</div>
+          <div class="set-hint">插件会在启动、回到前台、保存相关配置时自动拉取，并每 5 分钟主动检查一次（内容未变化时近零流量）；修改文件名后保存会立即重新拉取。</div>
           <div class="set-hint">构建产物来自私有仓库 zplayer-plugin：pnpm build 后上传 dist/zplayer-aggregate.js。</div>
         </section>
 
