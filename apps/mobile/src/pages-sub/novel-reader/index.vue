@@ -289,6 +289,12 @@ function addSpeakerOverride() {
 const ttsDockExpanded = ref(false)
 
 async function handleChapterEnd() {
+  // 自动翻章开关：autoLoadNext 关闭时读完本章即停听书（与桌面端语义一致；翻页路径本就检查它）
+  if (!settingStore.autoLoadNext) {
+    ttsMode.value = false
+    uni.showToast({ title: '已读完本章（自动翻章已关闭）', icon: 'none' })
+    return
+  }
   if (!book.value || currentChapterIndex.value >= book.value.chapters.length - 1) {
     uni.showToast({ title: '已是最后一章', icon: 'none' })
     ttsMode.value = false

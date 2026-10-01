@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NEmpty, useMessage, NButton, NPagination } from 'naive-ui'
+import { NEmpty, useMessage, NButton, NIcon, NPagination } from 'naive-ui'
+import { ArrowBackOutline } from '@vicons/ionicons5'
 import { useNovelHistoryStore, getNovelBookDetail, getNovelCatalogPage, type NovelBook, type NovelChapter } from '@zplayer/shared/novel'
 
 const route = useRoute()
@@ -60,6 +61,12 @@ function openChapter(c: NovelChapter) {
   router.push({ path: '/novel/reader', query: { site, bookId, chapterId: c.id } })
 }
 
+/** 返回上一级（详情页进来的历史回退）；直开页面无历史时兜底回详情 */
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push({ path: '/novel/detail', query: { site, bookId } })
+}
+
 const currentChapterId = computed(() => historyStore.getLastChapter(site, bookId)?.chapterId || '')
 
 const listEl = ref<HTMLElement | null>(null)
@@ -75,6 +82,12 @@ onMounted(load)
 
 <template>
   <div class="page">
+    <div class="nav-bar">
+      <button class="nav-back" type="button" aria-label="返回" @click="goBack">
+        <n-icon :component="ArrowBackOutline" size="20" />
+      </button>
+    </div>
+
     <header class="page-header">
       <div class="page-title-wrap">
         <h1 class="page-title">{{ book?.title || '目录' }}</h1>
@@ -121,6 +134,15 @@ onMounted(load)
 
 <style scoped>
 .page { padding: 24px 32px; }
+/* 返回上一级：与 ComicDetail/作者页同款导航条 */
+.nav-bar { margin-bottom: 10px; }
+.nav-back {
+  width: 36px; height: 36px; border-radius: var(--radius-md);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
+}
+.nav-back:hover { color: var(--text-primary); border-color: var(--border-hover); }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .page-title-wrap { display: flex; align-items: baseline; gap: 10px; }
 .page-actions { display: flex; gap: 8px; }

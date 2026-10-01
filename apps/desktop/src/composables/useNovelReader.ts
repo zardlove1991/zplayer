@@ -78,6 +78,8 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       const idx = book.value.chapters.findIndex(c => c.id === chapterId)
       if (idx === -1) throw new Error('章节不存在')
       chapter.value = book.value.chapters[idx]
+      // 显式翻章/重开当前章：连续滚动的衔接章作废（新章从顶部读起）
+      clearAppendedSections()
       // 在 upsert 之前读 savedScrollTop（避免被重置覆盖）
       const savedScrollTop = scrollTop || historyStore.getChapterScrollTop(originalSite, originalBookId, chapterId)
       // 章内分页：优先取第 1 页（懒加载后续页），不支持时分页的源一次性拿整章
@@ -190,6 +192,14 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
       && el.scrollTop + el.clientHeight >= el.scrollHeight - 150) {
       loadNextChapterPage()
     }
+
+    // 连续滚动衔接（autoLoadNext 开启）：锚点章分页已拉全 && 距底 600px 内 → 衔接下一章。
+    // 分页未拉全时让位给上面的章内懒加载（避免衔接章插在半章中间）。
+    if (el && settingStore.autoLoadNext && !loading.value && loadedPages.value >= chapterTotalPages.value
+      && el.scrollTop + el.clientHeight >= el.scrollHeight - 600) {
+      void appendNextChapter()
+    }
+    if (el) updateActiveAppended(el)
   }
 
   /** 章内分页懒加载：抓取下一页正文追加到 content */
@@ -229,6 +239,97 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
     if (idx > 0) await openChapter(book.value.chapters[idx - 1].id)
   }
 
+  // ── 连续滚动（autoLoadNext 开启时）：滚近底部自动衔接下一章正文 ──
+  // 衔接章作为独立 section 追加在锚点章之后；视口跨过衔接章标题时当前章跟随切换
+  // （历史进度/TTS/上一章下一章链路都跟着走），openChapter/换源/简繁切换时清空重置。
+  interface NovelAppendedSection { chapter: NovelChapter, content: string }
+  const appendedSections = ref<NovelAppendedSection[]>([])
+  const appendingNext = ref(false)
+  const activeAppendedId = ref<string | null>(null)
+
+  function clearAppendedSections() {
+    appendedSections.value = []
+    activeAppendedId.value = null
+    appendingNext.value = false
+  }
+
+  /** 抓整章正文：网络优先（多页章拼全并写穿缓存），失败回退本地缓存 */
+  async function fetchWholeChapter(next: NovelChapter): Promise<string> {
+    try {
+      const firstPage = next.url ? await getNovelChapterPage(currentSite.value, next.url, 1) : null
+      let text = firstPage?.content || ''
+      const total = firstPage?.totalPages || 1
+      for (let p = 2; p <= Math.min(total, 20); p++) {
+        const page = await getNovelChapterPage(currentSite.value, next.url!, p).catch(() => null)
+        if (!page?.content) break
+        text += `\n${page.content}`
+      }
+      if (text) {
+        saveNovelChapter({
+          site: originalSite,
+          bookId: originalBookId,
+          bookTitle: book.value!.title,
+          author: book.value!.author,
+          coverUrl: book.value!.coverUrl,
+          chapter: next,
+          content: text,
+        }).catch(e => console.warn('[novel-cache] write-through failed:', e))
+        return text
+      }
+    }
+    catch { /* 网络失败回退缓存（离线连续阅读） */ }
+    return await readNovelChapterContent(originalSite, originalBookId, book.value!.title, next).catch(() => '') || ''
+  }
+
+  async function appendNextChapter() {
+    if (!book.value || !chapter.value || appendingNext.value) return
+    const last = appendedSections.value
+    const lastId = last.length ? last[last.length - 1]!.chapter.id : chapter.value.id
+    const idx = book.value.chapters.findIndex(c => c.id === lastId)
+    if (idx === -1 || idx >= book.value.chapters.length - 1) return
+    appendingNext.value = true
+    try {
+      const next = book.value.chapters[idx + 1]!
+      const raw = await fetchWholeChapter(next)
+      if (raw) appendedSections.value.push({ chapter: next, content: toDisplayContent(raw) })
+    }
+    finally {
+      appendingNext.value = false
+    }
+  }
+
+  /** 视口跨过某衔接章标题 → 当前章跟随切换并写阅读历史（进度/TTS/翻章链路跟随视口） */
+  function updateActiveAppended(el: HTMLElement) {
+    if (!appendedSections.value.length) return
+    const containerTop = el.getBoundingClientRect().top
+    const probe = el.scrollTop + el.clientHeight * 0.3
+    let activeId: string | null = null
+    for (const node of Array.from(el.querySelectorAll('[data-append-head]'))) {
+      const top = (node as HTMLElement).getBoundingClientRect().top - containerTop + el.scrollTop
+      if (top <= probe) activeId = node.getAttribute('data-append-head')
+      else break
+    }
+    if (activeId === activeAppendedId.value) return
+    activeAppendedId.value = activeId
+    const sec = appendedSections.value.find(s => s.chapter.id === activeId)
+    if (!sec || !book.value) return
+    chapter.value = sec.chapter
+    const idx = book.value.chapters.findIndex(c => c.id === sec.chapter.id)
+    historyStore.upsert({
+      site: originalSite,
+      bookId: originalBookId,
+      title: book.value.title,
+      author: book.value.author || hint?.author || '',
+      coverUrl: book.value.coverUrl,
+      latestChapter: book.value.latestChapter,
+      sourceUrl: book.value.sourceUrl,
+      chapterId: sec.chapter.id,
+      chapterTitle: sec.chapter.title,
+      chapterIndex: idx,
+      totalChapters: book.value.chapters.length,
+    })
+  }
+
   async function nextChapter() {
     if (!book.value || !chapter.value) return
     const idx = book.value.chapters.findIndex(c => c.id === chapter.value!.id)
@@ -252,6 +353,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
     currentSite.value = newSite
     currentBookId.value = newBookId
     book.value = { ...newBook, chapters }
+    clearAppendedSections()
   }
 
   // 简繁切换：重新加载当前章节（openChapter 会从 history 恢复滚动位置）
@@ -271,6 +373,7 @@ export function useNovelReader(site: string, bookId: string, hint?: BookLookupHi
     book, chapter, content, loading, error, container,
     splitParagraphs, openChapter, onScroll, loadNextChapterPage, prevChapter, nextChapter, settingStore,
     chapterTotalPages, loadedPages, loadingMore,
+    appendedSections, appendingNext,
     originalSite, originalBookId, currentSite, currentBookId,
     switchSource, updateSource,
   }

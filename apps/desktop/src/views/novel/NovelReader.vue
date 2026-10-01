@@ -32,7 +32,7 @@ const routeAuthor = String(route.query.author || '')
 const hint: BookLookupHint | undefined = routeTitle ? { title: routeTitle, author: routeAuthor } : undefined
 
 const reader = useNovelReader(site, bookId, hint)
-const { loading, chapter, content, error, container, openChapter, onScroll, loadNextChapterPage, prevChapter, nextChapter, splitParagraphs, loadingMore, originalSite, originalBookId } = reader
+const { loading, chapter, content, error, container, openChapter, onScroll, loadNextChapterPage, prevChapter, nextChapter, splitParagraphs, loadingMore, appendedSections, appendingNext, originalSite, originalBookId } = reader
 
 const showBookmarks = ref(false)
 const showSettings = ref(false)
@@ -62,6 +62,12 @@ function registerTtsContext() {
 
 async function handleChapterEnd() {
   if (loading.value) return
+  // 自动翻章开关：autoLoadNext 关闭时读完本章即停听书（此前该配置在桌面端无消费点，是死开关）
+  if (!settingStore.autoLoadNext) {
+    tts.stop()
+    message.info('已读完本章（自动翻章已关闭）')
+    return
+  }
   const chapters = reader.book.value?.chapters || []
   const idx = chapter.value ? chapters.findIndex(c => c.id === chapter.value!.id) : -1
   if (!chapters.length || idx >= chapters.length - 1) {
@@ -348,6 +354,17 @@ onUnmounted(() => {
           <!-- 章内分页：接近底部时懒加载下一页 -->
           <div v-if="loadingMore" class="reader-loading-more">加载下一页…</div>
 
+          <!-- 连续滚动衔接章（autoLoadNext 开启时滚近底部自动追加） -->
+          <template v-for="sec in appendedSections" :key="sec.chapter.id">
+            <h1 class="chapter-title chapter-title--appended" :data-append-head="sec.chapter.id">{{ sec.chapter.title }}</h1>
+            <p
+              v-for="(p, i) in splitParagraphs(sec.content)"
+              :key="sec.chapter.id + '-' + i"
+              class="reader-para"
+            >{{ p }}</p>
+          </template>
+          <div v-if="appendingNext" class="reader-loading-more">正在衔接下一章…</div>
+
           <!-- 章节底部导航 -->
           <div class="chapter-nav">
             <button class="nav-chapter-btn" @click="navigateChapter(prevChapter)">
@@ -487,6 +504,12 @@ onUnmounted(() => {
   margin: 0 0 1.8em;
   opacity: 0.9;
   letter-spacing: var(--tracking-tighter);
+}
+/* 连续滚动衔接章标题：与首章标题同款，加大上边距做章节分隔 */
+.chapter-title--appended {
+  margin-top: 72px;
+  padding-top: 24px;
+  border-top: 1px solid color-mix(in oklab, currentColor 14%, transparent);
 }
 .reader-para { margin: 0 0 1em; text-indent: 2em; word-break: break-word; }
 .reader-error { padding: 80px 0; }
