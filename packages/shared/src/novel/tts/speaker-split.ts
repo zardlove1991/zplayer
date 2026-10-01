@@ -255,6 +255,21 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
   return merged
 }
 
+/** 句首主语→本句代词（「纳兰嫣然一袭白裙，她负手而立」）：主语离动词隔小节时
+ *  VERB_NAME_RE 会从「她」重新起匹配导致主语丢失，学习器补这一路候选 */
+const SENTENCE_SUBJECT_PRONOUN_RE = /(?:^|[。！？；…\n])([\u4e00-\u9fff]{2,4})[^。！？\n…]{0,24}?([她他])/g
+
+/** 名字出现次数（indexOf 循环，免 split 分配） */
+function countOccurrences(text: string, name: string): number {
+  let n = 0
+  let idx = text.indexOf(name)
+  while (idx >= 0) {
+    n++
+    idx = text.indexOf(name, idx + name.length)
+  }
+  return n
+}
+
 /**
  * 自动性别学习：章节全文扫描，按「名字 …她/他」的指代共现投票，推断角色性别。
  *
@@ -262,21 +277,40 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
  * 她/他 是比命名惯例更强的性别信号。与词表互补：纯名字（纳兰嫣然）词表判不出，
  * 指代能判出。章节加载时调用一次，结果并入 plan.overrides（手动指定优先于学习结果）。
  *
- * 置信门槛：总票 ≥2 且 多方 ≥ 2×少方，避免偶发指代误学；候选名来自动词模式提取
- * （复用 VERB_NAME_RE），停用名过滤，最多返回 64 个。
+ * 候选名两路：① 动词模式（复用 VERB_NAME_RE，萧炎沉声道）；② 句首主语+本句代词
+ * （SENTENCE_SUBJECT_PRONOUN_RE，覆盖主语隔小节的写法；捕获可能带上后续小节尾字
+ * 如「萧薰儿站」，回缩到全文出现 ≥2 次的最短前缀剥掉——overrides 是子串匹配，
+ * 「萧薰」照样命中「萧薰儿」的归属窗）。
+ * 置信门槛：名字全文出现 ≥2 次、总票 ≥2 且 多方 ≥ 2×少方；停用名过滤，最多 64 个。
  */
 export function inferSpeakerGenders(text: string, limit = 64): Record<string, SpeakerKind> {
   if (!text) return {}
   const names = new Set<string>()
-  for (const m of text.matchAll(VERB_NAME_RE)) {
-    const name = extractName(m[1]!)
-    if (name.length >= 2 && name.length <= 4 && !NAME_STOPWORDS.has(name) && !/[的了她它]/.test(name)) {
-      names.add(name)
+  const addCandidate = (raw: string) => {
+    if (names.size >= limit * 4) return
+    if (raw.length >= 2 && raw.length <= 4 && !NAME_STOPWORDS.has(raw) && !/[的了她它这那就都还很才只我你们个]/.test(raw)) {
+      names.add(raw)
     }
-    if (names.size >= limit * 4) break
+  }
+  for (const m of text.matchAll(VERB_NAME_RE)) addCandidate(extractName(m[1]!))
+  for (const m of text.matchAll(SENTENCE_SUBJECT_PRONOUN_RE)) {
+    const raw = m[1]!
+    // 回缩到出现 ≥2 次的最短前缀（剥掉惰性捕获带上的小节尾字）
+    let added = false
+    for (let len = 2; len <= raw.length; len++) {
+      const prefix = raw.slice(0, len)
+      if (countOccurrences(text, prefix) >= 2) {
+        addCandidate(prefix)
+        added = true
+        break
+      }
+    }
+    if (!added) addCandidate(raw)
   }
   const learned: Record<string, SpeakerKind> = {}
   for (const name of names) {
+    // 只学反复出现的名字：一次性名词组（今日之约 等）不值得给声音
+    if (countOccurrences(text, name) < 2) continue
     let female = 0
     let male = 0
     let idx = text.indexOf(name)

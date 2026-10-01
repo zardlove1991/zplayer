@@ -254,6 +254,11 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
 
   function relearnGenders() {
     learnedGenders.value = inferSpeakerGenders(current.content.value)
+    const learned = learnedGenders.value
+    if (settingStore.ttsMultiVoice && Object.keys(learned).length) {
+      const label = (k: SpeakerKind) => (k === 'male' ? '男' : k === 'female' ? '女' : '童')
+      console.log(`[tts] 本章角色性别: ${Object.entries(learned).map(([n, k]) => `${n}=${label(k)}`).join('、')}`)
+    }
     syncSpeakerPlan()
   }
 

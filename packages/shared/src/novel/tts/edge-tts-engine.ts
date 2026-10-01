@@ -895,14 +895,16 @@ export class EdgeTtsEngine implements NovelTtsEngine {
     const narrationFemale = edgeVoiceIsFemale(this.voice)
     const messages: string[] = []
     const runs = splitSpeakerRuns(clean, plan.overrides)
+    const runLabels: string[] = []
     for (const run of runs) {
       const voice = resolveRunVoice(run, plan, this.voice, narrationFemale)
+      runLabels.push(`${run.kind}${run.speaker ? `(${run.speaker})` : ''}→${voice.replace(/^zh-CN-/, '').replace(/Neural$/, '')}`)
       for (const part of splitTextByByteLength(run.text, this.maxChunkBytes)) {
         messages.push(buildSsmlRequest(part, voice, this.ratePercent))
       }
     }
-    // 诊断：分声听书「没效果」时先看这行——run=1 说明该段没识别出对话（多半是书源引号形态没覆盖）
-    console.log(`[tts:edge] 多角色分段: ${runs.length} run / ${messages.length} 帧（旁白=${this.voice}）`)
+    // 诊断：分声「男女不分」时看这行——每个 run 的档位(角色名)→实际音色一目了然
+    console.log(`[tts:edge] 多角色分段: ${runs.length} run / ${messages.length} 帧（旁白=${this.voice.replace(/^zh-CN-/, '').replace(/Neural$/, '')}）: ${runLabels.join(' | ')}`)
     return messages
   }
 
