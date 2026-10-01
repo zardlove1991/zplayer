@@ -940,7 +940,12 @@ export function parseRuleListPage(html: string, rules: ListPageRule, topN: numbe
       const all = parent.querySelectorAll(rule.selector)
       if (all.length > rule.nthchild) el = all[rule.nthchild]
     }
-    return el?.textContent?.trim() || ''
+    const text = el?.textContent?.trim() || ''
+    // 与搜索/详情解析路径对齐：SelectorRule.handler 后处理（如剥「作者：」前缀）在列表页同样生效
+    if (!rule.handler) return text
+    if (rule.handler.replace)
+      return text.replace(new RegExp(rule.handler.replace, 'g'), rule.handler.replaceValue || '')
+    return text
   }
 
   const extractAttr = (parent: HTMLElement, rule: SelectorRule, attr: string): string => {
