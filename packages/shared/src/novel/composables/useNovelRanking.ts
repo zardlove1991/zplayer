@@ -335,16 +335,13 @@ export async function resolveRankingProgressive(
 ): Promise<void> {
   const cache = options.cache ?? _defaultCache
   await parallelWithLimit(books, options.resolveConcurrency ?? 4, async (entry) => {
-    // 已跨源增强过（>1 源）才跳过；同源快路径预置的单源条目（规则书源榜单/分类
-    // 拉取时 resolvedSources=[自身]）也要补跑跨源解析，否则详情换源永远只有当前源
-    if (entry.resolvedSources.length > 1) return
+    // 同源已 resolved 的不需要跨源解析——跨源增强由详情页换源时按需聚合搜索补全
+    // （30 条榜单 × 全源双查的扫描在几十个规则源下是打爆上游，得不偿失）
+    if (entry.resolved && entry.resolvedSources.length) return
     try {
       const sources = await resolveOneAggregated(entry, cache)
-      if (sources.length) {
-        entry.resolvedSources = sources
-        entry.resolved = sources[0] ?? null
-      }
-      // 空结果：保留原 resolved（同源条目保持可点，不因本次解析失败变灰）
+      entry.resolvedSources = sources
+      entry.resolved = sources[0] ?? null
     }
     catch (e) {
       console.warn('[resolveRankingProgressive] 单条解析失败:', (e as Error)?.message || e)

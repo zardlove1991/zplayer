@@ -8,7 +8,7 @@ import {
   SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
 } from '@vicons/ionicons5'
 import {
-  getNovelAdapter, peekBookHandoff, resolveBookSources, lookupBook, getNovelBookDetail,
+  aggregatedSearch, getNovelAdapter, normalizeNovelKey, peekBookHandoff, lookupBook, getNovelBookDetail,
   preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   normalizeNovelStatus,
@@ -98,13 +98,25 @@ async function refreshSources() {
     sourceOptions.value = [...seeded.values()].map(toOption)
   }
 
-  // 后台全源重搜只做并集增强（不缩减已上屏候选，避免重搜把候选搜丢）
-  const srcs = await resolveBookSources(book.value.title, book.value.author)
-  const merged = new Map<string, { label: string, key: string, bookId?: string }>()
-  for (const o of sourceOptions.value) merged.set(o.key, o)
-  for (const s of srcs) if (!merged.has(s.site)) merged.set(s.site, toOption(s))
-  if (!merged.has(currentSite.value)) merged.set(currentSite.value, toOption({ site: currentSite.value }))
-  sourceOptions.value = [...merged.values()]
+  // 后台跨源增强：用聚合搜索（全源并行、单源 8s 超时、总耗时 ≤8s）而非
+  // resolveBookSources —— 后者逐源两次查询 + 并发 2 + 无超时，几十个规则源要
+  // 跑几十秒，换源列表等不起（榜单/分类进来时交接候选也可能只有当前源）。
+  // 取书名精确匹配的合并组（作者变体分组时兜底取同书名最大组），并集增强。
+  try {
+    const { results } = await aggregatedSearch(book.value.title)
+    const t = normalizeNovelKey(book.value.title)
+    const a = normalizeNovelKey(book.value.author || '')
+    const group
+      = results.find(r => normalizeNovelKey(r.title) === t && normalizeNovelKey(r.author || '') === a)
+        ?? [...results].filter(r => normalizeNovelKey(r.title) === t).sort((x, y) => y.sourceCount - x.sourceCount)[0]
+    const srcs = group?.sources ?? []
+    const merged = new Map<string, { label: string, key: string, bookId?: string }>()
+    for (const o of sourceOptions.value) merged.set(o.key, o)
+    for (const s of srcs) if (!merged.has(s.site)) merged.set(s.site, toOption(s))
+    if (!merged.has(currentSite.value)) merged.set(currentSite.value, toOption({ site: currentSite.value }))
+    sourceOptions.value = [...merged.values()]
+  }
+  catch { /* 增强失败保留已上屏候选 */ }
 }
 
 function onSwitchSource(key: string | number) {
