@@ -262,6 +262,29 @@ function toggleMultiVoice() {
   uni.showToast({ title: next ? '分声开启：对话按男女童分声' : '分声关闭', icon: 'none' })
 }
 
+// 角色音色手动指定（点标签循环 男→女→童→移除；优先于章节自动性别学习）
+const SPEAKER_KIND_LABEL: Record<string, string> = { male: '男', female: '女', child: '童' }
+
+function cycleSpeakerOverride(name: string) {
+  const order: Array<'male' | 'female' | 'child' | null> = ['male', 'female', 'child', null]
+  const cur = ((settingStore.ttsSpeakerOverrides ?? {})[name] ?? null) as 'male' | 'female' | 'child' | null
+  const next = order[(order.indexOf(cur) + 1) % order.length]
+  tts.setSpeakerOverride(name, next)
+}
+
+function addSpeakerOverride() {
+  uni.showModal({
+    title: '指定角色音色',
+    editable: true,
+    placeholderText: '输入角色名（如：纳兰嫣然）',
+    success: (res) => {
+      if (!res.confirm || !res.content?.trim()) return
+      tts.setSpeakerOverride(res.content.trim(), 'male')
+      uni.showToast({ title: '已指定，点标签可切换男/女/童', icon: 'none' })
+    },
+  })
+}
+
 /** 听书浮层展开态（迷你条点击展开完整控制条） */
 const ttsDockExpanded = ref(false)
 
@@ -1756,6 +1779,31 @@ onUnload(() => {
         </view>
       </view>
 
+      <!-- 分声角色指定（仅 Edge + 分声开启时；点击标签循环 男→女→童→移除） -->
+      <view v-if="ttsEngineName === 'edge' && ttsMultiVoice" class="setting-row">
+        <text class="setting-label" :style="{ color: currentTheme.menuText }">
+          分声角色
+        </text>
+        <view class="speaker-tags">
+          <view
+            v-for="(kind, name) in (settingStore.ttsSpeakerOverrides ?? {})"
+            :key="name"
+            class="speaker-tag"
+            :class="`speaker-tag--${kind}`"
+            @tap="cycleSpeakerOverride(String(name))"
+          >
+            <text class="speaker-tag-text">
+              {{ name }}·{{ SPEAKER_KIND_LABEL[kind] }}
+            </text>
+          </view>
+          <view class="speaker-tag speaker-tag--add" @tap="addSpeakerOverride">
+            <text class="speaker-tag-text">
+              ＋指定
+            </text>
+          </view>
+        </view>
+      </view>
+
       <!-- Turn type -->
       <view class="setting-row">
         <text class="setting-label" :style="{ color: currentTheme.menuText }">
@@ -2212,6 +2260,44 @@ onUnload(() => {
   display: flex;
   gap: 20rpx;
 }
+
+/* 分声角色标签 */
+.speaker-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  justify-content: flex-end;
+  max-width: 460rpx;
+}
+
+.speaker-tag {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid rgba(128, 128, 128, 0.35);
+}
+
+/* 男/女/童 三档淡色标识（边框色区分，不依赖主题色） */
+.speaker-tag--male {
+  border-color: #5b8def;
+}
+
+.speaker-tag--female {
+  border-color: #ef5b8d;
+}
+
+.speaker-tag--child {
+  border-color: #e8a838;
+}
+
+.speaker-tag--add {
+  border-style: dashed;
+}
+
+.speaker-tag-text {
+  font-size: 24rpx;
+  color: inherit;
+}
+
 
 .theme-swatch {
   width: 64rpx;

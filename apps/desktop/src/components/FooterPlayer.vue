@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NIcon, NButton, NSlider, NPopover, NSelect, NPopconfirm, NSwitch } from 'naive-ui'
+import { NIcon, NButton, NSlider, NPopover, NSelect, NPopconfirm, NSwitch, NInput } from 'naive-ui'
 import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
@@ -214,6 +214,19 @@ const speakerVoiceModel = (kind: SpeakerKind) => computed({
 const ttsMaleVoiceModel = speakerVoiceModel('male')
 const ttsFemaleVoiceModel = speakerVoiceModel('female')
 const ttsChildVoiceModel = speakerVoiceModel('child')
+// 角色音色手动指定（优先于章节自动性别学习；点 ✕ 移除）
+const SPEAKER_KIND_OPTIONS: Array<{ label: string, value: SpeakerKind }> = [
+  { label: '男', value: 'male' },
+  { label: '女', value: 'female' },
+  { label: '童', value: 'child' },
+]
+const newOverrideName = ref('')
+function addSpeakerOverride() {
+  const name = newOverrideName.value.trim()
+  if (!name) return
+  tts.setSpeakerOverride(name, 'male')
+  newOverrideName.value = ''
+}
 
 function toggleTtsPlay() {
   if (tts.isPlaying.value || tts.isPaused.value) {
@@ -319,6 +332,26 @@ function jumpToReader() {
               <div class="tts-multi-row">
                 <span>孩童</span>
                 <n-select v-model:value="ttsChildVoiceModel" :options="voiceOptions" size="tiny" class="tts-multi-select" />
+              </div>
+              <div class="tts-multi-section">角色指定（识别错时点名纠正，优先于自动学习）</div>
+              <div v-for="(kind, name) in (novelSettingStore.ttsSpeakerOverrides ?? {})" :key="name" class="tts-multi-row">
+                <span class="tts-multi-name" :title="String(name)">{{ name }}</span>
+                <n-select
+                  size="tiny"
+                  class="tts-multi-kind"
+                  :options="SPEAKER_KIND_OPTIONS"
+                  :value="kind"
+                  @update:value="(v: SpeakerKind) => tts.setSpeakerOverride(String(name), v)"
+                />
+                <n-button quaternary size="tiny" :title="'移除指定'" @click="tts.setSpeakerOverride(String(name), null)">
+                  ✕
+                </n-button>
+              </div>
+              <div class="tts-multi-row">
+                <n-input v-model:value="newOverrideName" size="tiny" placeholder="角色名，如：纳兰嫣然" @keyup.enter="addSpeakerOverride" />
+                <n-button size="tiny" @click="addSpeakerOverride">
+                  指定
+                </n-button>
               </div>
             </template>
             <p class="tts-multi-hint">旁白使用主语音；引号内对话按说话人自动分声，仅在线语音可用</p>
@@ -587,5 +620,8 @@ function jumpToReader() {
 .tts-multi-pop { display: flex; flex-direction: column; gap: 8px; min-width: 240px; }
 .tts-multi-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
 .tts-multi-select { width: 150px; }
+.tts-multi-kind { width: 64px; flex-shrink: 0; }
+.tts-multi-name { min-width: 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tts-multi-section { font-size: 11px; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 8px; }
 .tts-multi-hint { margin: 0; font-size: 11px; color: var(--text-muted); max-width: 240px; }
 </style>

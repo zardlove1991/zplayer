@@ -51,6 +51,12 @@ const FEMALE_SUFFIXES = ['女', '姐', '妹', '嫂', '娘', '婆', '姨', '姑',
 const MALE_SUFFIXES = ['男', '爷', '叔', '伯', '哥', '弟', '兄', '公', '翁', '爹', '爸', '舅', '先生', '公子', '少爷', '陛下', '王爷', '皇上', '太子', '汉子', '老头', '老汉', '老者', '老翁', '大叔', '叔叔', '伯伯', '师兄', '师弟', '师父', '师傅', '师叔', '师伯', '少年', '长老', '大汉', '老爷', '晚辈', '前辈', '父亲', '爸爸']
 const CHILD_WORDS = ['小孩', '孩子', '孩童', '娃', '童', '小鬼', '奶', '幼', '稚', '豆丁', '丫头', '小妹', '小弟', '小家伙', '娃娃', '幼童', '孩提']
 
+/** 纯名字的强女性尾字（武侠/玄幻命名惯例：薰儿/嫣然类）。保守清单，误判代价只是声音不对 */
+const FEMALE_NAME_CHARS = ['儿', '嫣', '雪', '菲', '娜', '瑶', '馨', '妍', '蓉', '薇', '彤', '璃', '汐', '媛', '黛', '婷', '玲', '倩', '怡', '岚', '蝶', '蕾', '芝', '娥', '婉', '娴', '婧']
+
+/** 自动性别学习时的停用名（动词捕获会捞到的高频非人名） */
+const NAME_STOPWORDS = new Set(['他们', '她们', '它们', '自己', '大家', '众人', '对方', '两人', '二人', '三人', '几人', '此话', '声音', '心中', '脑海', '身旁', '面前', '身后', '口中', '脸上', '眼中', '时候', '突然', '顿时', '随即', '接着', '然后', '不过', '但是', '可是', '一声', '一句', '这般', '如此', '话音', '双手', '身子', '眼睛'])
+
 /** 旁白窗内强童标记兜底（小孩喊道/小丫头怯生生地问道 等无名写法） */
 const STRONG_CHILD_RE = /(?:小孩|孩子|孩童|娃娃|小家伙|奶娃|小丫头|小女孩|小男孩)[^。！？]{0,12}$/
 
@@ -84,7 +90,7 @@ function extractName(raw: string): string {
   return name
 }
 
-/** 名字 → 档位：童（includes）→ 代词/词表（endsWith，短前缀逐级回退）→ 名内代词 */
+/** 名字 → 档位：童（includes）→ 代词/词表（endsWith，短前缀逐级回退）→ 名内代词 → 女性名尾字 */
 function kindFromName(name: string): SpeakerKind | null {
   if (CHILD_WORDS.some(h => name.includes(h))) return 'child'
   for (let len = name.length; len >= 2; len--) {
@@ -97,6 +103,8 @@ function kindFromName(name: string): SpeakerKind | null {
   // 动作短语里带的代词（「她望着窗外说」「她摇了摇头」）
   if (name.includes('她')) return 'female'
   if (name.includes('他')) return 'male'
+  // 纯名字：强女性尾字（薰儿/嫣然类命名惯例），判不出仍交学习/默认链
+  if (FEMALE_NAME_CHARS.some(c => name.endsWith(c))) return 'female'
   return null
 }
 
@@ -245,4 +253,45 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
     merged.push({ ...run })
   }
   return merged
+}
+
+/**
+ * 自动性别学习：章节全文扫描，按「名字 …她/他」的指代共现投票，推断角色性别。
+ *
+ * 中文小说旁白大量使用「萧薰儿掩口一笑，她眸光流转」式指代——名字后邻近句读内的
+ * 她/他 是比命名惯例更强的性别信号。与词表互补：纯名字（纳兰嫣然）词表判不出，
+ * 指代能判出。章节加载时调用一次，结果并入 plan.overrides（手动指定优先于学习结果）。
+ *
+ * 置信门槛：总票 ≥2 且 多方 ≥ 2×少方，避免偶发指代误学；候选名来自动词模式提取
+ * （复用 VERB_NAME_RE），停用名过滤，最多返回 64 个。
+ */
+export function inferSpeakerGenders(text: string, limit = 64): Record<string, SpeakerKind> {
+  if (!text) return {}
+  const names = new Set<string>()
+  for (const m of text.matchAll(VERB_NAME_RE)) {
+    const name = extractName(m[1]!)
+    if (name.length >= 2 && name.length <= 4 && !NAME_STOPWORDS.has(name) && !/[的了她它]/.test(name)) {
+      names.add(name)
+    }
+    if (names.size >= limit * 4) break
+  }
+  const learned: Record<string, SpeakerKind> = {}
+  for (const name of names) {
+    let female = 0
+    let male = 0
+    let idx = text.indexOf(name)
+    while (idx >= 0) {
+      // 名字后 14 字窗（跨一个句读）内的第一个他/她：本句指代，跨太远会吃到别人句子的代词
+      const pronoun = text.slice(idx + name.length, idx + name.length + 14).match(/[她他]/)?.[0]
+      if (pronoun === '她') female++
+      else if (pronoun === '他') male++
+      idx = text.indexOf(name, idx + name.length)
+    }
+    const total = female + male
+    if (total < 2) continue
+    if (female >= 2 && female >= male * 2) learned[name] = 'female'
+    else if (male >= 2 && male >= female * 2) learned[name] = 'male'
+    if (Object.keys(learned).length >= limit) break
+  }
+  return learned
 }

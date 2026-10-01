@@ -893,5 +893,6 @@ curl -s -m 20 "http://localhost:9423/__proxy/<encoded-url>"
 - **接线**：控制器 `setMultiVoice` / `setSpeakerVoice(kind, id)`（暂停期改设置走 settingsDirty 脏位，与 setVoice 同语义）；store 新字段 `ttsMultiVoice / ttsVoiceMale / ttsVoiceFemale / ttsVoiceChild / ttsSpeakerOverrides`（音色默认 云希/晓伊/晓悠；`ttsMultiVoice` **默认开启**——分声就是听书的预期形态）。引擎在 createEngine 与 switchEngine 后均 syncSpeakerPlan。
 - **引号形态覆盖**：`「」『』“”` 直收；段内完全没有弯引号时降级把 `"` 也当对话引号（部分书源清洗会打直弯引号），有弯引号的段落里直引号仍是普通字符（防英文引语误判）。
 - **诊断**：「分声没效果」先看 console 的 `[tts:edge] 多角色分段: N run / M 帧`——run=1 说明该段没识别出对话（多半是书源引号形态没覆盖，把书源给我）；按钮不亮/没有按钮 = 构建没更新。
+- **性别判定三层链**（2026-10-02 追加，回应「分声了但男女不分」）：① **自动性别学习** `inferSpeakerGenders(chapterText)`——章节加载/换章时全文扫「名字…她/他」指代共现投票（名字后 14 字窗内首个代词，总票≥2 且 多方≥2×少方 才判定，停用名过滤，上限 64 个），结果并入 plan.overrides；② **女性名尾字词表**（`FEMALE_NAME_CHARS`：儿/嫣/雪/菲…纯名字命名惯例兜底）；③ **手动指定 UI**（mobile 设置面板「分声角色」标签点选循环 男→女→童→移除 + uni.showModal editable 输入；desktop 分声 popover 角色指定区）。优先级：手动指定 > 自动学习 > 称谓词表 > 女性尾字 > 代词 > unknown 默认链。
 - **UI 入口**：mobile 阅读器 TTS dock 展开态「分声」按钮（仅 edge 引擎显示，开启金色高亮 + mini 态 `·分声` 角标）；desktop FooterPlayer「分声」popover（开关 + 男/女/童三个音色下拉，仅 edge 引擎显示）。
-- **已知边界**：① 错判代价只是声音不对，不丢内容；② 段内多 run 是整段合成完才播，超长对话段起播略慢（真机已有深度 2 预取 + APP 预写盘盖住稳态）；③ H5 prod 听书本就不可用（存量限制），分声不改变边界；④ 角色名手动映射（overrides）store 已备、UI 未开放。
+- **已知边界**：① 错判代价只是声音不对，不丢内容；② 段内多 run 是整段合成完才播，超长对话段起播略慢（真机已有深度 2 预取 + APP 预写盘盖住稳态）；③ H5 prod 听书本就不可用（存量限制），分声不改变边界；④ 角色名手动映射已开放（mobile 设置面板 + desktop popover）；⑤ 指代稀疏的新角色首章可能学不出，手动指定即可。

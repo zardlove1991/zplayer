@@ -16,7 +16,7 @@
  */
 import { ref, shallowRef, computed, watch, onUnmounted, effectScope, type Ref } from 'vue'
 import {
-  EdgeTtsEngine, WebSpeechTtsEngine, splitParagraphs,
+  EdgeTtsEngine, WebSpeechTtsEngine, splitParagraphs, inferSpeakerGenders,
   type NovelTtsEngine, type NovelTtsVoice,
 } from '../tts'
 import type { SpeakerKind } from '../tts/types'
@@ -64,6 +64,8 @@ export interface NovelTtsController {
   setMultiVoice: (enabled: boolean) => void
   /** 设置分声档位音色（男/女/童） */
   setSpeakerVoice: (kind: SpeakerKind, voiceId: string) => void
+  /** 指定角色音色（手动映射，优先于自动学习）；kind 传 null 移除 */
+  setSpeakerOverride: (name: string, kind: SpeakerKind | null) => void
   /** 替换上下文（换书/换阅读器实例时调用）；不打断正在播放的引擎*/
   setContext: (ctx: NovelTtsReaderContext) => void
   /** 当前上下文（meta / 跳转路由等）*/
@@ -247,13 +249,22 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
 
   // ── 分声听书（多角色音色）：方案整体下发引擎，变更即重读当前段（暂停期记脏位）──
 
+  /** 章节自动性别学习结果（名字→档位）；手动指定（store.ttsSpeakerOverrides）优先于它 */
+  const learnedGenders = ref<Record<string, SpeakerKind>>({})
+
+  function relearnGenders() {
+    learnedGenders.value = inferSpeakerGenders(current.content.value)
+    syncSpeakerPlan()
+  }
+
   function syncSpeakerPlan() {
     engine.setSpeakerPlan?.({
       enabled: settingStore.ttsMultiVoice,
       maleVoice: settingStore.ttsVoiceMale,
       femaleVoice: settingStore.ttsVoiceFemale,
       childVoice: settingStore.ttsVoiceChild,
-      overrides: { ...(settingStore.ttsSpeakerOverrides ?? {}) },
+      // 手动指定覆盖自动学习（spread 顺序：后者优先）
+      overrides: { ...learnedGenders.value, ...(settingStore.ttsSpeakerOverrides ?? {}) },
     })
   }
 
@@ -279,6 +290,17 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     applySettingsAndRestart()
   }
 
+  function setSpeakerOverride(name: string, kind: SpeakerKind | null) {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const map = { ...(settingStore.ttsSpeakerOverrides ?? {}) }
+    if (kind) map[trimmed] = kind
+    else delete map[trimmed]
+    settingStore.ttsSpeakerOverrides = map
+    syncSpeakerPlan()
+    applySettingsAndRestart()
+  }
+
   // 正文整体替换（换章/换源/书架跳转）时：若正在听，自动从新正文开头继续；
   // 分页懒加载（新内容以旧文开头）不打断当前朗读。
   let lastContent = current.content.value
@@ -291,6 +313,8 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     lastContent = newContent
     // 内容未变（如重排/重渲染时先清空再还原）不打断朗读
     if (isAppend || newContent === old) return
+    // 换章/换书：重学本章角色性别（下次合成生效；不打断正在播的当前段）
+    relearnGenders()
     if (isPlaying.value) {
       currentParagraph.value = -1
       speakFrom(0)
@@ -345,6 +369,8 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     context.value = { ...ctx }
     // 换上下文时若正在播放，lastContent 同步为当前文本，避免误判 append/相同内容
     lastContent = current.content.value
+    // 新书/新阅读器：重学本章角色性别
+    relearnGenders()
   }
 
   function close() {
@@ -368,7 +394,7 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
   return {
     voices, voiceId, setVoice,
     rate, setRate,
-    setMultiVoice, setSpeakerVoice,
+    setMultiVoice, setSpeakerVoice, setSpeakerOverride,
     isPlaying, isPaused, currentParagraph, totalParagraphs,
     play, playFrom, pause, toggle, stop,
     engineName, switchEngine,

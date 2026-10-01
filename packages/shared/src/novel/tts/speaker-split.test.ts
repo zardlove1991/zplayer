@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveRunVoice, splitSpeakerRuns } from './speaker-split'
+import { inferSpeakerGenders, resolveRunVoice, splitSpeakerRuns } from './speaker-split'
 
 describe('splitSpeakerRuns 引号切分', () => {
   it('纯旁白 → 单个 narration run', () => {
@@ -110,6 +110,17 @@ describe('splitSpeakerRuns 说话人定档', () => {
     expect(runs[0]!.kind).toBe('unknown')
   })
 
+  it('女性名尾字：萧薰儿 → female（纯名字命名惯例兜底）', () => {
+    const runs = splitSpeakerRuns('萧薰儿淡淡道：「知道了。」')
+    expect(runs[1]!.kind).toBe('female')
+  })
+
+  it('男性名字不被女性尾字误伤（萧炎仍走默认男声链）', () => {
+    const runs = splitSpeakerRuns('萧炎冷笑道：「莫欺少年穷！」')
+    expect(runs[1]!.kind).toBe('unknown')
+    expect(runs[1]!.speaker).toBe('萧炎')
+  })
+
   it('无名对话（互文式）→ unknown 无 speaker，由引擎按旁白对立声部解析', () => {
     const runs = splitSpeakerRuns('「什么？」「你说呢？」')
     expect(runs).toHaveLength(2)
@@ -126,6 +137,27 @@ describe('splitSpeakerRuns 说话人定档', () => {
   it('动作修饰词剥除：点点头/微微一笑 不混入人名', () => {
     expect(splitSpeakerRuns('萧炎点点头，道：「嗯。」')[1]!.speaker).toBe('萧炎')
     expect(splitSpeakerRuns('萧炎微微一笑，道：「巧了。」')[1]!.speaker).toBe('萧炎')
+  })
+})
+
+describe('inferSpeakerGenders 自动性别学习', () => {
+  it('按「名字…她/他」指代投票：萧薰儿→female、萧炎→male', () => {
+    const text = '萧薰儿掩口一笑，她眸光流转。一旁的萧炎皱眉，他冷哼一声。萧薰儿轻声道：「你输了。」她转身就走。萧炎道：「再来。」他盯着她。'
+    expect(inferSpeakerGenders(text)).toEqual({ 萧薰儿: 'female', 萧炎: 'male' })
+  })
+
+  it('置信门槛：总票 <2 或双方打平不判定', () => {
+    // 纳兰嫣然只出现一次且带她 → 票数不足，不学
+    expect(inferSpeakerGenders('纳兰嫣然轻笑，她转身离开。')).toEqual({})
+    // 2:2 打平 → 冲突不判定
+    const mixed = '赵无敌皱眉，他哼了一声。赵无敌掩面，她却笑了。赵无敌又开口，他摇头。赵无敌转身，她拉住他。'
+    expect(inferSpeakerGenders(mixed)).toEqual({})
+  })
+
+  it('停用名与代词捕获不进学习结果', () => {
+    const text = '众人哗然，他们议论纷纷。他们喊道：「什么！」她说完便走，她脚步不停，她头也不回。'
+    const learned = inferSpeakerGenders(text)
+    expect(Object.keys(learned)).toHaveLength(0)
   })
 })
 
