@@ -21,6 +21,7 @@ import NovelSearchView from '../views/novel/NovelSearch.vue'
 import NovelShelfView from '../views/novel/NovelShelf.vue'
 import NovelHistoryView from '../views/novel/NovelHistory.vue'
 import NovelDetailView from '../views/novel/NovelDetail.vue'
+import NovelAuthorView from '../views/novel/NovelAuthor.vue'
 import NovelCatalogView from '../views/novel/NovelCatalog.vue'
 import NovelReaderView from '../views/novel/NovelReader.vue'
 import ComicView from '../views/comic/Comic.vue'
@@ -70,6 +71,7 @@ const routes = [
   { path: '/novel/shelf', name: 'NovelShelf', component: NovelShelfView, meta: { keepAlive: true, title: '书架' } },
   { path: '/novel/history', name: 'NovelHistory', component: NovelHistoryView, meta: { keepAlive: true, title: '阅读历史' } },
   { path: '/novel/detail', name: 'NovelDetail', component: NovelDetailView, meta: { title: '小说详情' } },
+  { path: '/novel/author', name: 'NovelAuthor', component: NovelAuthorView, meta: { title: '作者主页' } },
   { path: '/novel/catalog', name: 'NovelCatalog', component: NovelCatalogView, meta: { title: '小说目录' } },
   { path: '/novel/reader', name: 'NovelReader', component: NovelReaderView, meta: { title: '阅读' } },
   // 漫画模块

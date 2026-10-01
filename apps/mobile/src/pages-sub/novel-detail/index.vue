@@ -168,6 +168,16 @@ function loadRankEntry(): void {
 /** 全失败兜底：书名用于跳搜索 */
 const fallbackTitle = ref('')
 
+/** 作者主页入口：作者名可点（作者来自已加载详情或 URL query 透传兜底） */
+function goAuthorPage() {
+  const name = displayBook.value?.author || routeAuthorHint.value
+  if (!name) {
+    uni.showToast({ title: '暂无作者信息', icon: 'none' })
+    return
+  }
+  uni.navigateTo({ url: `/pages-sub/novel-author/index?name=${encodeURIComponent(name)}` })
+}
+
 /** URL query 透传的作者（源站解析失败时兜底展示，避免详情作者变「未知作者」） */
 const routeAuthorHint = ref('')
 
@@ -680,9 +690,12 @@ onUnload(() => {
               <text class="title">
                 {{ displayBook.title }}
               </text>
-              <text class="author">
-                {{ displayBook.author ? `${displayBook.author} 著` : '未知作者' }}
-              </text>
+              <view class="author-row" @tap="goAuthorPage">
+                <text class="author">
+                  {{ displayBook.author ? `${displayBook.author} 著` : '未知作者' }}
+                </text>
+                <wd-icon v-if="displayBook.author || routeAuthorHint" name="arrow-right" size="12px" color="var(--zy-text-secondary)" />
+              </view>
               <view class="stat-strip">
                 <view class="stat">
                   <text class="stat-value">
@@ -991,6 +1004,13 @@ onUnload(() => {
   color: var(--zy-text);
   line-height: 1.3;
   letter-spacing: 1rpx;
+}
+
+.author-row {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  align-self: flex-start;
 }
 
 .author {

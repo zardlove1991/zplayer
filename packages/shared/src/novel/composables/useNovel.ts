@@ -10,9 +10,12 @@
  */
 import { getAllNovelAdapters, getNovelAdapter, getSearchableNovelAdapters } from '../adapters/factory'
 import { novelMergeKey, normalizeNovelKey } from '../adapters/match'
+import { cleanText } from '../adapters/utils'
 import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
 import type { ChapterPage } from '../adapters/types'
 import { useNovelSourceStore } from '../stores/novel-source'
+import { useNovelSourceHealthStore } from '../stores/novel-source-health'
+import { isNovelHealthStale } from '../utils/novel-health'
 import { resolveBookSources } from './useNovelRanking'
 
 // ─── 搜索 → 详情 的跨页候选交接（内存态，仅同会话导航有效） ──
@@ -40,23 +43,84 @@ export function peekBookHandoff(title: string, author: string): NovelSearchResul
 const _sourceProbeMemo = new Map<string, Promise<NovelSearchResult[]>>()
 
 export function probeBookSources(title: string, author: string): Promise<NovelSearchResult[]> {
-  const key = `${normalizeNovelKey(title)}::${normalizeNovelKey(author)}`
-  if (!normalizeNovelKey(title)) return Promise.resolve([])
+  // 匹配两侧都剥分类前缀：调用方传的书架/榜单原始标题可能带 [玄幻] 前缀，
+  // 而聚合结果的合并标题已剥（mergeSourceBooks）——不剥则这类书换源列表退化为仅当前源
+  const cleanTitle = stripTitleCategoryTags(title)
+  const key = `${normalizeNovelKey(cleanTitle)}::${normalizeNovelKey(author)}`
+  if (!normalizeNovelKey(cleanTitle)) return Promise.resolve([])
   let p = _sourceProbeMemo.get(key)
   if (!p) {
     p = (async () => {
       const { results } = await aggregatedSearch(title)
-      const t = normalizeNovelKey(title)
+      const t = normalizeNovelKey(cleanTitle)
       const a = normalizeNovelKey(author || '')
+      const strippedTitle = (r: MergedSearchResult) => normalizeNovelKey(stripTitleCategoryTags(r.title))
       const group
-        = results.find(r => normalizeNovelKey(r.title) === t && normalizeNovelKey(r.author || '') === a)
-          ?? [...results].filter(r => normalizeNovelKey(r.title) === t).sort((x, y) => y.sourceCount - x.sourceCount)[0]
+        = results.find(r => strippedTitle(r) === t && normalizeNovelKey(r.author || '') === a)
+          ?? [...results].filter(r => strippedTitle(r) === t).sort((x, y) => y.sourceCount - x.sourceCount)[0]
       return group?.sources ?? []
     })()
     _sourceProbeMemo.set(key, p)
     p.catch(() => _sourceProbeMemo.delete(key)) // 失败不缓存，下次重试
   }
   return p
+}
+
+// ─── 作者作品集探测（详情页作者名 hover 预热 / 作者页进页消费，Promise 级 memo） ──
+// 作品集 = aggregatedSearch(作者名) 按作者过滤（桌面端 NovelAuthor.vue）。
+// 与 probeBookSources 同思路：hover 预热与进页共享同一份在途/已完成的聚合搜索；
+// 且渐进快照缓存在 probe 上 —— 晚订阅者（点进作者页时）立即收到最新快照再继续跟进，
+// 冷启动也不等全源落定，第一个快照即可上屏。
+
+export interface AuthorWorksProbe {
+  /** 最终聚合结果（完成即定格；aggregatedSearch 不会 reject） */
+  promise: Promise<AggregatedSearchSnapshot>
+  /** 订阅渐进快照：已有快照时立即回调最新值，之后每个源落定继续推（完成后不再推） */
+  subscribe(cb: (snapshot: AggregatedSearchSnapshot) => void): void
+}
+
+const _authorWorksMemo = new Map<string, AuthorWorksProbe>()
+/** 只留最近 20 个作者（LRU 语义简化为 FIFO 淘汰；条目是小对象集合，防会话级无限增长） */
+const AUTHOR_WORKS_MEMO_MAX = 20
+
+export function probeAuthorWorks(name: string): AuthorWorksProbe {
+  const key = (name || '').trim()
+  if (!key) {
+    const empty: AggregatedSearchSnapshot = { results: [], warnings: {} }
+    return { promise: Promise.resolve(empty), subscribe: () => {} }
+  }
+  const hit = _authorWorksMemo.get(key)
+  if (hit) return hit
+
+  let latest: AggregatedSearchSnapshot | null = null
+  let done = false
+  const listeners = new Set<(s: AggregatedSearchSnapshot) => void>()
+  // 归一化为永不 reject：页面消费方只需 .then（理论路径外异常折叠为空结果 + warning）
+  const promise = aggregatedSearch(key, {
+    onSourceDone: (snapshot) => {
+      latest = snapshot
+      for (const cb of listeners) cb(snapshot)
+    },
+  }).catch((error) => {
+    return { results: [], warnings: { 聚合搜索: (error as Error)?.message || '搜索失败' } }
+  })
+  const probe: AuthorWorksProbe = {
+    promise,
+    subscribe(cb) {
+      if (latest) cb(latest)
+      if (!done) listeners.add(cb)
+    },
+  }
+  promise.then(() => {
+    done = true
+    listeners.clear()
+  })
+  _authorWorksMemo.set(key, probe)
+  if (_authorWorksMemo.size > AUTHOR_WORKS_MEMO_MAX) {
+    const oldest = _authorWorksMemo.keys().next().value
+    if (oldest !== undefined) _authorWorksMemo.delete(oldest)
+  }
+  return probe
 }
 
 // ─── merged search result (for aggregated cross-site search) ────────
@@ -197,88 +261,100 @@ export async function lookupBook(
 /**
  * Search across all registered novel adapters and merge results by (title, author).
  */
-export async function aggregatedSearch(keyword: string): Promise<{
+// ─── 会话级源熔断（不依赖手动健康检测的自动止血层） ──
+// 请求层失败（超时/网络错误/HTTP≥400 —— fetchText 已把 4xx/5xx 转为抛错）一次即跳过
+// 该源 10 分钟；成功即复位。空结果不算失败（正常现象）。小说首页/作者页 hover 逐本
+// 预热都会触发全源搜索，不让死路径源每本书都刷一轮报错。健康门控（1h、手动检测）
+// 之上的一层短冷却；两者任一生效即不发请求。
+const _sourceBreaker = new Map<string, { skipUntil: number }>()
+const SOURCE_BREAKER_COOLDOWN_MS = 10 * 60 * 1000
+
+function sourceBreakerTripped(key: string): boolean {
+  const until = _sourceBreaker.get(key)?.skipUntil || 0
+  if (until <= Date.now()) {
+    if (until) _sourceBreaker.delete(key)
+    return false
+  }
+  return true
+}
+
+function sourceBreakerReport(key: string, ok: boolean): void {
+  if (ok) _sourceBreaker.delete(key)
+  else _sourceBreaker.set(key, { skipUntil: Date.now() + SOURCE_BREAKER_COOLDOWN_MS })
+}
+
+/** 聚合搜索快照（渐进回调与最终返回共用形态；结果对象跨快照共享，消费方整块替换展示数据） */
+export interface AggregatedSearchSnapshot {
   results: MergedSearchResult[]
   warnings: Record<string, string>
-}> {
-  const adapters = getAllNovelAdapters().filter(a => a.capabilities.search)
-  const warnings: Record<string, string> = {}
+}
 
-  // 每个源设 8s 超时，避免单个慢源阻塞整个搜索
-  const SOURCE_TIMEOUT = 8000
+export interface AggregatedSearchOptions {
+  /** 每个源落定后回调当前合并快照（渐进上屏用）；不传则与一次性返回行为完全一致 */
+  onSourceDone?: (snapshot: AggregatedSearchSnapshot) => void
+}
 
-  // Search all adapters in parallel
-  const settled = await Promise.allSettled(
-    adapters.map(async (adapter) => {
-      if (!adapter.search) return { site: adapter.key, books: [] }
-      const books = await Promise.race([
-        adapter.search(keyword),
-        new Promise<NovelSearchResult[]>((_, reject) =>
-          setTimeout(() => reject(new Error('搜索超时')), SOURCE_TIMEOUT),
-        ),
-      ])
-      return { site: adapter.key, books }
-    }),
-  )
+/**
+ * 标题前置分类标签剥离：'[玄幻]斗罗大陆' / '【玄幻】斗罗大陆' → '斗罗大陆'（可连续多段）。
+ * 源站把分类写进书名会破坏跨源合并（同一本 《神澜奇域无双珠》 因 [玄幻]/[盲鱼] 前缀分裂成两卡）
+ * 并污染展示。全剥光时回退原标题（防纯标签型标题变空串）。
+ */
+export function stripTitleCategoryTags(title: string): string {
+  const raw = (title || '').trim()
+  let t = raw
+  while (/^[\[【][^\]】]*[\]】]/.test(t)) t = t.replace(/^[\[【][^\]】]*[\]】]\s*/, '').trim()
+  return t || raw
+}
 
-  // Collect all results
-  const allResults: Array<{ site: string, books: NovelSearchResult[] }> = []
-  for (let i = 0; i < settled.length; i++) {
-    const result = settled[i]
-    if (result.status === 'fulfilled') {
-      allResults.push(result.value)
+/** 最新章文案清洗：剥离源站解析残留的 HTML 属性垃圾（实测形态 'target= _blank尾声'）。 */
+export function sanitizeLatestChapterText(text: string): string {
+  return cleanText((text || '').replace(/target\s*=\s*["']?_blank["']?/gi, ''))
+}
+
+/** 单源书籍合并进共享 Map（按 title+author 合并组原地去重补字段） */
+function mergeSourceBooks(mergedMap: Map<string, MergedSearchResult>, site: string, books: NovelSearchResult[]): void {
+  for (const book of books) {
+    // 标题剥分类前缀后再参与合并键 —— 前缀不同的同书跨源聚成一组，展示用干净标题
+    const title = stripTitleCategoryTags(book.title)
+    const mergeKey = novelMergeKey(title, book.author)
+    const existing = mergedMap.get(mergeKey)
+    if (existing) {
+      existing.sources.push(book)
+      existing.sourceCount++
+      // Prefer a result that has a cover if the first one doesn't
+      if (!existing.coverUrl && book.coverUrl) {
+        existing.coverUrl = book.coverUrl
+      }
+      if (!existing.status && book.status) {
+        existing.status = book.status
+      }
+      if (!existing.latestChapter && book.latestChapter) {
+        existing.latestChapter = sanitizeLatestChapterText(book.latestChapter)
+      }
     }
     else {
-      const adapter = adapters[i]
-      warnings[adapter.name] = result.reason?.message || '搜索失败'
+      mergedMap.set(mergeKey, {
+        key: mergeKey,
+        title,
+        author: book.author,
+        description: book.description,
+        coverUrl: book.coverUrl,
+        latestChapter: book.latestChapter ? sanitizeLatestChapterText(book.latestChapter) : book.latestChapter,
+        status: book.status,
+        preferredSite: site,
+        primary: book,
+        sources: [book],
+        sourceCount: 1,
+      })
     }
   }
+}
 
-  // Merge by normalized (title, author)
-  const mergedMap = new Map<string, MergedSearchResult>()
-
-  for (const { site, books } of allResults) {
-    for (const book of books) {
-      const mergeKey = novelMergeKey(book.title, book.author)
-      const existing = mergedMap.get(mergeKey)
-      if (existing) {
-        existing.sources.push(book)
-        existing.sourceCount++
-        // Prefer a result that has a cover if the first one doesn't
-        if (!existing.coverUrl && book.coverUrl) {
-          existing.coverUrl = book.coverUrl
-        }
-        if (!existing.status && book.status) {
-          existing.status = book.status
-        }
-      }
-      else {
-        mergedMap.set(mergeKey, {
-          key: mergeKey,
-          title: book.title,
-          author: book.author,
-          description: book.description,
-          coverUrl: book.coverUrl,
-          latestChapter: book.latestChapter,
-          status: book.status,
-          preferredSite: site,
-          primary: book,
-          sources: [book],
-          sourceCount: 1,
-        })
-      }
-    }
-  }
-
+/** 首选源置顶 + sourceCount 排序，产出快照/最终结果 */
+function finalizeMergedResults(mergedMap: Map<string, MergedSearchResult>, preferredKey: string): MergedSearchResult[] {
   // 首选源置顶：源管理选定的当前书源（currentSourceKey）在该书合并组内有候选时，
   // 优先作为搜索结果入口（preferredSite/primary）——例如把较快的书源排在慢源前。
-  // 榜单/分类对无能力的当前源各自有优雅回退（竞速/换源），此处不影响它们。
-  let preferredKey = ''
-  try {
-    preferredKey = useNovelSourceStore().currentSourceKey || ''
-  }
-  catch { /* Pinia 未就绪（Node 测试环境） */ }
-
+  // 幂等：渐进快照反复套用无副作用（置顶后命中 skip 分支）。
   if (preferredKey) {
     for (const merged of mergedMap.values()) {
       if (merged.preferredSite === preferredKey) continue
@@ -291,12 +367,76 @@ export async function aggregatedSearch(keyword: string): Promise<{
   }
 
   // Sort by source count (more sources = more popular), then alphabetically
-  const results = Array.from(mergedMap.values()).sort((a, b) => {
+  return Array.from(mergedMap.values()).sort((a, b) => {
     if (b.sourceCount !== a.sourceCount) return b.sourceCount - a.sourceCount
     return a.title.localeCompare(b.title)
   })
+}
 
-  return { results, warnings }
+export async function aggregatedSearch(keyword: string, options?: AggregatedSearchOptions): Promise<AggregatedSearchSnapshot> {
+  // 健康门控：源管理健康检测判「连通失败」或「搜索失败」且结果未过期（1h）的源
+  // 直接跳过，不再每次搜索都白打请求（实测：22biqu 域名停泊 404、wxsy 搜索 403
+  // 反爬、shuhaige 502 限流、xbiquwk 站点变身阶段性 404）。search=fail 也门控是因为
+  // 这类源对聚合搜索零贡献但会刷控制台报错；连通/搜索恢复后重跑健康检测即自动回归。
+  // 健康数据缺失/过期不门控保持原行为；Pinia 未就绪（Node 测试）不门控。
+  let deadSiteIds: Set<string> | undefined
+  try {
+    const healthResults = useNovelSourceHealthStore().results
+    deadSiteIds = new Set(
+      Object.values(healthResults)
+        .filter(h => !isNovelHealthStale(h.siteId, healthResults))
+        .filter(h => h.capabilities?.connect === 'fail' || h.capabilities?.search === 'fail')
+        .map(h => h.siteId),
+    )
+  }
+  catch { /* Pinia 未就绪 */ }
+
+  const adapters = getAllNovelAdapters()
+    .filter(a => a.capabilities.search)
+    .filter(a => !deadSiteIds?.has(a.key))
+  const warnings: Record<string, string> = {}
+
+  // 每个源设 8s 超时，避免单个慢源阻塞整个搜索
+  const SOURCE_TIMEOUT = 8000
+
+  let preferredKey = ''
+  try {
+    preferredKey = useNovelSourceStore().currentSourceKey || ''
+  }
+  catch { /* Pinia 未就绪（Node 测试环境） */ }
+
+  const mergedMap = new Map<string, MergedSearchResult>()
+  const emit = () => {
+    options?.onSourceDone?.({
+      results: finalizeMergedResults(mergedMap, preferredKey),
+      warnings: { ...warnings },
+    })
+  }
+
+  await Promise.allSettled(
+    adapters.map(async (adapter) => {
+      try {
+        // 熔断中：静默跳过（不发请求、不进 warnings —— 报错刷屏正是要消掉的东西）
+        if (sourceBreakerTripped(adapter.key)) return
+        if (!adapter.search) return
+        const books = await Promise.race([
+          adapter.search(keyword),
+          new Promise<NovelSearchResult[]>((_, reject) =>
+            setTimeout(() => reject(new Error('搜索超时')), SOURCE_TIMEOUT),
+          ),
+        ])
+        mergeSourceBooks(mergedMap, adapter.key, books)
+        sourceBreakerReport(adapter.key, true)
+      }
+      catch (error) {
+        warnings[adapter.name] = (error as Error)?.message || '搜索失败'
+        sourceBreakerReport(adapter.key, false)
+      }
+      emit()
+    }),
+  )
+
+  return { results: finalizeMergedResults(mergedMap, preferredKey), warnings }
 }
 
 /**

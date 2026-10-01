@@ -8,7 +8,7 @@ import {
   SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
 } from '@vicons/ionicons5'
 import {
-  getNovelAdapter, peekBookHandoff, probeBookSources, lookupBook, getNovelBookDetail,
+  getNovelAdapter, peekBookHandoff, probeBookSources, probeAuthorWorks, lookupBook, getNovelBookDetail,
   preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   normalizeNovelStatus,
@@ -56,6 +56,19 @@ const exportFormatOptions = [
 ]
 /** 导出进行中的 AbortController；组件卸载时中止，避免离开后仍在后台抓正文 */
 let exportAbort: AbortController | null = null
+
+/** 作者页入口：详情页作者名可点（作者来自已加载详情或路由透传，加载中也有兜底） */
+const heroAuthor = computed(() => book.value?.author || routeAuthor || '')
+
+/** hover 预热作者作品集聚合搜索：点进作者页直接吃到已积累的快照（probeAuthorWorks 会话 memo） */
+function prefetchAuthorWorks() {
+  if (heroAuthor.value) void probeAuthorWorks(heroAuthor.value)
+}
+
+function openAuthorPage() {
+  if (!heroAuthor.value) return
+  router.push({ path: '/novel/author', query: { name: heroAuthor.value } })
+}
 
 async function load() {
   loading.value = true
@@ -533,7 +546,14 @@ onUnmounted(() => {
             </div>
             <div class="hero-info">
               <h1 class="hero-title">{{ book.title }}</h1>
-              <div class="hero-author">{{ book.author || routeAuthor || '未知作者' }}</div>
+              <div
+                v-if="heroAuthor"
+                class="hero-author hero-author--link"
+                title="查看作者主页"
+                @mouseenter="prefetchAuthorWorks"
+                @click="openAuthorPage"
+              >{{ heroAuthor }}</div>
+              <div v-else class="hero-author">未知作者</div>
               <div class="hero-meta">
                 <span v-if="book.tags?.length" class="meta-badge">{{ book.tags[0] }}</span>
                 <span
@@ -696,6 +716,8 @@ onUnmounted(() => {
   color: var(--text-primary); margin-bottom: 8px;
 }
 .hero-author { font-size: 14px; color: var(--text-secondary); margin-bottom: 12px; }
+.hero-author--link { cursor: pointer; width: fit-content; }
+.hero-author--link:hover { color: var(--accent); text-decoration: underline; }
 .hero-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
 .meta-badge {
   font-size: 12px; padding: 3px 10px; border-radius: 999px;

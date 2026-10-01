@@ -39,6 +39,12 @@ export async function fetchText(url: string, options?: FetchOptions): Promise<st
         data: options?.data,
         timeout: options?.timeout || 15000,
       })
+      // HTTP 错误状态直接抛：404（路径死亡/站点变身）/403（反爬）/5xx（限流）的 HTML
+      // 响应对规则解析毫无价值——当数据用只会静默解析出 0 结果，失败还不可感知
+      // （熔断/健康检测/跨源兜底全瞎）。三端实现都填 statusCode，undefined 时 >= 判定自然放行。
+      if (resp.statusCode >= 400) {
+        throw new Error(`HTTP ${resp.statusCode}`)
+      }
       if (typeof resp.data === 'string')
         return resp.data
       return String(resp.data)
