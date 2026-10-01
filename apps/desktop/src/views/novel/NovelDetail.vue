@@ -13,6 +13,7 @@ import {
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   normalizeNovelStatus,
   type NovelBook, type NovelChapter, type BookLookupHint, type NovelExportRecord, type NovelStreamFormat,
+  type NovelSearchResult,
 } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
 import { downloadNovelBook, cancelNovelBookDownload, type DownloadBookResult } from '@/utils/novel-cache'
@@ -38,6 +39,8 @@ const currentBookId = ref(routeBookId)
 const book = ref<NovelBook | null>(null)
 const loading = ref(true)
 const sourceOptions = ref<Array<{ label: string, key: string, bookId?: string }>>([])
+/** 会话级增强 memo：同书（书名::作者）只做一次全源探测（46 源请求不便宜），重复进出详情零请求 */
+const enhanceMemo = new Map<string, NovelSearchResult[]>()
 const fallbackTitle = ref(routeTitle)
 const descExpanded = ref(false)
 const exporting = ref(false)
@@ -103,13 +106,18 @@ async function refreshSources() {
   // 跑几十秒，换源列表等不起（榜单/分类进来时交接候选也可能只有当前源）。
   // 取书名精确匹配的合并组（作者变体分组时兜底取同书名最大组），并集增强。
   try {
-    const { results } = await aggregatedSearch(book.value.title)
-    const t = normalizeNovelKey(book.value.title)
-    const a = normalizeNovelKey(book.value.author || '')
-    const group
-      = results.find(r => normalizeNovelKey(r.title) === t && normalizeNovelKey(r.author || '') === a)
-        ?? [...results].filter(r => normalizeNovelKey(r.title) === t).sort((x, y) => y.sourceCount - x.sourceCount)[0]
-    const srcs = group?.sources ?? []
+    const memoKey = `${book.value.title}::${book.value.author || ''}`
+    let srcs = enhanceMemo.get(memoKey)
+    if (!srcs) {
+      const { results } = await aggregatedSearch(book.value.title)
+      const t = normalizeNovelKey(book.value.title)
+      const a = normalizeNovelKey(book.value.author || '')
+      const group
+        = results.find(r => normalizeNovelKey(r.title) === t && normalizeNovelKey(r.author || '') === a)
+          ?? [...results].filter(r => normalizeNovelKey(r.title) === t).sort((x, y) => y.sourceCount - x.sourceCount)[0]
+      srcs = group?.sources ?? []
+      enhanceMemo.set(memoKey, srcs)
+    }
     const merged = new Map<string, { label: string, key: string, bookId?: string }>()
     for (const o of sourceOptions.value) merged.set(o.key, o)
     for (const s of srcs) if (!merged.has(s.site)) merged.set(s.site, toOption(s))
