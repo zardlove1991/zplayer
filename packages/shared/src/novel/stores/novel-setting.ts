@@ -7,9 +7,11 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import type { SpeakerKind } from '../tts/types'
 import type { ChineseCharSet } from '../utils/chinese-convert'
 
 export type { ChineseCharSet } from '../utils/chinese-convert'
+export type { SpeakerKind } from '../tts/types'
 export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'green'
 export type TurnPageType = 'cover' | 'transition' | 'none'
 export type NovelTtsEngineName = 'web-speech' | 'edge'
@@ -48,6 +50,14 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
   const ttsVoiceId = ref('')
   const ttsEngine = ref<NovelTtsEngineName>('edge')
 
+  // 分声听书（多角色音色，仅 Edge 引擎生效）：旁白恒用 ttsVoiceId，对话按男/女/童分声
+  const ttsMultiVoice = ref(false)
+  const ttsVoiceMale = ref('zh-CN-YunxiNeural')
+  const ttsVoiceFemale = ref('zh-CN-XiaoyiNeural')
+  const ttsVoiceChild = ref('zh-CN-XiaoyouNeural')
+  /** 角色名 → 档位手动映射（子串匹配优先于词表推断；UI 后续开放） */
+  const ttsSpeakerOverrides = ref<Record<string, SpeakerKind>>({})
+
   // Search defaults
   const lastSearchKeyword = ref('')
 
@@ -66,6 +76,11 @@ export const useNovelSettingStore = defineStore('novel-setting', () => {
     ttsRate,
     ttsVoiceId,
     ttsEngine,
+    ttsMultiVoice,
+    ttsVoiceMale,
+    ttsVoiceFemale,
+    ttsVoiceChild,
+    ttsSpeakerOverrides,
     lastSearchKeyword,
     currentFontSizeLabel,
     currentLineHeightLabel,

@@ -19,6 +19,7 @@ import {
   EdgeTtsEngine, WebSpeechTtsEngine, splitParagraphs,
   type NovelTtsEngine, type NovelTtsVoice,
 } from '../tts'
+import type { SpeakerKind } from '../tts/types'
 import type { NovelTtsEngineName } from '../stores/novel-setting'
 import { useNovelHistoryStore } from '../stores/novel-history'
 import { useNovelSettingStore } from '../stores/novel-setting'
@@ -59,6 +60,10 @@ export interface NovelTtsController {
   stop: () => void
   engineName: Ref<NovelTtsEngineName>
   switchEngine: (name: NovelTtsEngineName) => void
+  /** 开关分声听书（多角色音色；仅 Edge 引擎生效，本地引擎自动忽略） */
+  setMultiVoice: (enabled: boolean) => void
+  /** 设置分声档位音色（男/女/童） */
+  setSpeakerVoice: (kind: SpeakerKind, voiceId: string) => void
   /** 替换上下文（换书/换阅读器实例时调用）；不打断正在播放的引擎*/
   setContext: (ctx: NovelTtsReaderContext) => void
   /** 当前上下文（meta / 跳转路由等）*/
@@ -240,6 +245,40 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     restartCurrent()
   }
 
+  // ── 分声听书（多角色音色）：方案整体下发引擎，变更即重读当前段（暂停期记脏位）──
+
+  function syncSpeakerPlan() {
+    engine.setSpeakerPlan?.({
+      enabled: settingStore.ttsMultiVoice,
+      maleVoice: settingStore.ttsVoiceMale,
+      femaleVoice: settingStore.ttsVoiceFemale,
+      childVoice: settingStore.ttsVoiceChild,
+      overrides: { ...(settingStore.ttsSpeakerOverrides ?? {}) },
+    })
+  }
+
+  function applySettingsAndRestart() {
+    if (isPaused.value) {
+      settingsDirty = true
+      return
+    }
+    restartCurrent()
+  }
+
+  function setMultiVoice(enabled: boolean) {
+    settingStore.ttsMultiVoice = enabled
+    syncSpeakerPlan()
+    applySettingsAndRestart()
+  }
+
+  function setSpeakerVoice(kind: SpeakerKind, voiceId: string) {
+    if (kind === 'male') settingStore.ttsVoiceMale = voiceId
+    else if (kind === 'female') settingStore.ttsVoiceFemale = voiceId
+    else settingStore.ttsVoiceChild = voiceId
+    syncSpeakerPlan()
+    applySettingsAndRestart()
+  }
+
   // 正文整体替换（换章/换源/书架跳转）时：若正在听，自动从新正文开头继续；
   // 分页懒加载（新内容以旧文开头）不打断当前朗读。
   let lastContent = current.content.value
@@ -296,6 +335,7 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     engine.destroy()
     settingStore.ttsEngine = name
     engine = createEngine()
+    syncSpeakerPlan()
     refreshVoices()
     if (active) play()
   }
@@ -320,6 +360,7 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
   }
 
   refreshVoices()
+  syncSpeakerPlan()
 
   const isActive = computed(() => isPlaying.value || isPaused.value)
   const hasSession = computed(() => sessionActive.value)
@@ -327,6 +368,7 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
   return {
     voices, voiceId, setVoice,
     rate, setRate,
+    setMultiVoice, setSpeakerVoice,
     isPlaying, isPaused, currentParagraph, totalParagraphs,
     play, playFrom, pause, toggle, stop,
     engineName, switchEngine,

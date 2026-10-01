@@ -879,3 +879,17 @@ curl -s -m 20 "http://localhost:9423/__proxy/<encoded-url>"
 2. **曾经"修过"的端到端链路可能从未真正跑通过**——上一条 2026-09-05 的连接修复被 TextEncoder 挡在前面，等于从未上过真机。验证"某链路已修好"要以"用户侧端到端成功"为准，不是"编译过了/单测过了"。
 3. APP 二进制写盘的可靠路径在本仓库已有定论（`fs.ts`/`novel-export.ts`）：Android 走 plus.android Java bridge 同步写，不要碰 plus.io FileWriter（onwrite race）和 uni.getFileSystemManager（App 不支持）；新增写盘需求先 grep 这两个文件。
 4. `vi.stubGlobal('TextEncoder', undefined)` 可以在 Node 单测里模拟 APP 逻辑层的 API 缺失，给降级路径上"同向量"断言——跨端降级代码必须用这种用例锁死，否则降级分支永远是零覆盖。
+
+### 听书多角色分声（多音色，2026-10-01）
+
+**功能**：旁白/对话分声朗读——旁白用主语音（ttsVoiceId），引号内对话按说话人性别/年龄自动分男/女/童声。仅 Edge 引擎生效（Web Speech 本地语音无此能力），三端共用（shared 引擎层 + 桥/会话天然透传）。
+
+**实现要点**：
+
+- **引擎协议本来支持**：每条 SSML 帧自带 `<voice name>`（`buildSsmlRequest` 逐请求参数），`EdgeSynthesisSession.request(messages)` 一请求多帧顺序合成按序拼接。多角色只是 `buildMessages` 的帧内容变化，传输层（bridge/uni-socket/ws-proxy）与播放层（拼接 MP3 流）零改动。实测一条连接内连续换 3 种音色全部出音频（单帧 0.4~0.8s）。
+- **说话人分段**：`tts/speaker-split.ts`（纯函数 + 单测）。引号定位对话（「」『』“”，嵌套异型随外层，不成对按普通字符）→ 动词模式提取人名（惰性捕获 + 尾部动作词剥离防「萧炎冷笑道」拆错；人名与动词间允许 ≤2 标点覆盖「萧炎点点头，道」）→ 词表定档（童 includes 优先，男/女 endsWith 短前缀逐级回退，名内代词兜底）→ 他/她代词 → unknown。overrides（角色名子串匹配，store.ttsSpeakerOverrides）优先级最高。
+- **unknown 档音色解析**（`resolveRunVoice`）：提取到人名默认男声；无名（「什么？」「你说呢？」互文式）取旁白对立声部（`edgeVoiceIsFemale` 按内置标签判旁白性别），保证至少与旁白可区分。
+- **预取缓存签名**：entry 从记 `{rate, voice}` 改记 `voiceSig()`（JSON of rate/主语音/plan），方案变更即弃用旧预取；`setSpeakerPlan` 同时清缓存。
+- **接线**：控制器 `setMultiVoice` / `setSpeakerVoice(kind, id)`（暂停期改设置走 settingsDirty 脏位，与 setVoice 同语义）；store 新字段 `ttsMultiVoice / ttsVoiceMale / ttsVoiceFemale / ttsVoiceChild / ttsSpeakerOverrides`（默认 云希/晓伊/晓悠）。引擎在 createEngine 与 switchEngine 后均 syncSpeakerPlan。
+- **UI 入口**：mobile 阅读器 TTS dock 展开态「分声」按钮（仅 edge 引擎显示，开启金色高亮 + mini 态 `·分声` 角标）；desktop FooterPlayer「分声」popover（开关 + 男/女/童三个音色下拉，仅 edge 引擎显示）。
+- **已知边界**：① 错判代价只是声音不对，不丢内容；② 段内多 run 是整段合成完才播，超长对话段起播略慢（真机已有深度 2 预取 + APP 预写盘盖住稳态）；③ H5 prod 听书本就不可用（存量限制），分声不改变边界；④ 角色名手动映射（overrides）store 已备、UI 未开放。

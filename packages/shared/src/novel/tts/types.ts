@@ -24,6 +24,22 @@ export interface NovelTtsEngineCallbacks {
   onVoicesChanged?: () => void
 }
 
+/** 多角色音色档位（旁白恒用主语音选择，不设 narration 档） */
+export type SpeakerKind = 'male' | 'female' | 'child'
+
+/**
+ * 多角色音色方案（分声听书）：引擎按段内说话人切 run、逐 run 换声合成。
+ * 本地 Web Speech 引擎不支持（无此能力），实现方按可选方法忽略。
+ */
+export interface NovelTtsSpeakerPlan {
+  enabled: boolean
+  maleVoice: string
+  femaleVoice: string
+  childVoice: string
+  /** 角色名 → 档位（手动指定，优先级高于词表推断） */
+  overrides: Record<string, SpeakerKind>
+}
+
 export interface NovelTtsEngine {
   /** 可用语音列表（可能异步加载，配合 onVoicesChanged 使用） */
   getVoices(): NovelTtsVoice[]
@@ -38,6 +54,8 @@ export interface NovelTtsEngine {
    * speak() 到这段时直接命中缓存，消除段间「等连接+合成」的停顿。
    */
   prefetch?(text: string): void
+  /** 设置多角色音色方案（可选实现：仅在线合成引擎支持，本地引擎忽略） */
+  setSpeakerPlan?(plan: NovelTtsSpeakerPlan): void
   pause(): void
   resume(): void
   stop(): void

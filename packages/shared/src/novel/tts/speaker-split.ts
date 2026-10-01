@@ -1,0 +1,206 @@
+/**
+ * 说话人分段（分声听书核心）：把一个段落切成「旁白 / 男 / 女 / 童」语音 run。
+ *
+ * 规则启发式（零依赖、离线、可单测），错判的代价只是声音不对，不丢内容：
+ * 1. 引号定位对话：「」『』“”——引号内 = 对话，引号外 = 旁白；嵌套异型引号随外层。
+ * 2. 说话人归属：引号前 ~24 字窗内找「X道/说/喊…」模式提取人名（提取不到再看
+ *    引号后 ~12 字窗，覆盖「……」萧炎道 后置写法）；仍无则看窗内 他/她 代词。
+ * 3. 性别/年龄：手动 overrides（角色名子串匹配，用户指定优先）→ 人名词表
+ *    （姐妹嫂娘→女，爷叔哥兄→男，小童娃孩丫头→童）→ 代词 → unknown。
+ * unknown 的音色由引擎解析：提取到了人名默认男声；没名字取旁白音色的对立声部，
+ * 保证无标注对话（「什么？」「你说呢？」）至少与旁白可区分。
+ */
+import type { SpeakerKind } from './types'
+
+export interface SpeakerRun {
+  text: string
+  kind: 'narration' | SpeakerKind | 'unknown'
+  /** 归属到的角色名（overrides 命中键或词表提取名；诊断/unknown 解析用） */
+  speaker?: string
+}
+
+/** 引号对（同型引号不嵌套，首闭即合；异型嵌套随外层 —— 中文小说通行写法） */
+const QUOTE_PAIRS: Record<string, string> = {
+  '「': '」',
+  '『': '』',
+  '“': '”',
+}
+
+/** 对话动词 + 前置人名捕获：惰性捕获防「萧炎冷笑道」被拆成 人名「萧炎冷笑」+动词「道」；
+ *  人名与动词间允许 ≤2 个标点（「萧炎点点头，道」）；长词在前防短词截胡 */
+const VERB_NAME_RE = /([\u4e00-\u9fff]{1,6}?)[^一-鿿]{0,2}(?:说道|笑道|骂道|问道|答道|喊道|叫道|吼道|叹道|喝道|唱道|念道|回道|开口道|接口道|附和道|冷笑道|冷声道|沉声道|低声道|娇声道|朗声道|高声道|淡淡道|缓缓道|喃喃道|嘀咕|嘟囔|喃喃|急道|忙道|道|说|问|答|喊|叫|吼|叹|喝|念|劝|骂|讲)/g
+
+/** 纯动词开头的引言（「说道：『…』」无人名形式） */
+const VERB_ONLY_RE = /^(?:说道|笑道|骂道|问道|答道|喊道|叫道|吼道|叹道|喝道|唱道|念道|回道|开口道|接口道|附和道|冷笑道|冷声道|沉声道|低声道|娇声道|朗声道|高声道|淡淡道|缓缓道|喃喃道|嘀咕|嘟囔|喃喃|急道|忙道|道|说|问|答|喊|叫|吼|叹|喝|念|劝|骂|讲)[^一-鿿]/
+
+/** 人名尾部的动作/修饰/连接词（「萧炎点点头，道」「萧炎却道」→ 剥到只剩名字） */
+const NAME_TAIL_RE = /(?:淡淡|缓缓|微微|轻轻|忽然|突然|连忙|急忙|大声|小声|低声|高声|轻声|冷冷|笑着|接着|随即|顿时|连连|沉声|厉声|柔声|哑声|一笑|点点头|摇摇头|笑了笑|点头|摇头|摆手|咬牙|挑眉|耸肩|咧嘴|苦笑|冷笑|嗤笑|嘿嘿|哈哈|呵呵|地|却|还|都|再|而|便|就|又|才|亦|竟|笑|嗤|嘿)$/
+
+/** 名字首部的虚词/介词（「一旁的萧战」→ 剥掉「的」） */
+const NAME_HEAD_CHARS = '的了着又便就也才只和与跟同对向朝往从被让给在是把将还都再而亦'
+
+const FEMALE_SUFFIXES = ['女', '姐', '妹', '嫂', '娘', '婆', '姨', '姑', '婶', '妈', '妃', '后', '姬', '母', '夫人', '小姐', '嬷', '丫头', '姑娘', '少女', '婶子', '婆婆', '奶奶', '姥姥', '丫鬟', '侍女', '妇人', '老妇', '大妈', '大姐', '妹子', '师姐', '师妹', '太后', '皇后', '公主', '娘娘', '母亲', '妈妈']
+const MALE_SUFFIXES = ['男', '爷', '叔', '伯', '哥', '弟', '兄', '公', '翁', '爹', '爸', '舅', '先生', '公子', '少爷', '陛下', '王爷', '皇上', '太子', '汉子', '老头', '老汉', '老者', '老翁', '大叔', '叔叔', '伯伯', '师兄', '师弟', '师父', '师傅', '师叔', '师伯', '少年', '长老', '大汉', '老爷', '晚辈', '前辈', '父亲', '爸爸']
+const CHILD_WORDS = ['小孩', '孩子', '孩童', '娃', '童', '小鬼', '奶', '幼', '稚', '豆丁', '丫头', '小妹', '小弟', '小家伙', '娃娃', '幼童', '孩提']
+
+/** 旁白窗内强童标记（无名字时的兜底：小家伙笑道/小孩喊道 写法） */
+const STRONG_CHILD_RE = /(?:小孩|孩子|孩童|娃娃|小家伙|奶娃)[^。！？]{0,6}$/
+
+/** 多角色音色方案中 run 实际使用的 voice id（unknown 解析规则见文件头注释） */
+export function resolveRunVoice(
+  run: SpeakerRun,
+  plan: { maleVoice: string, femaleVoice: string, childVoice: string },
+  narrationVoice: string,
+  narrationFemale: boolean,
+): string {
+  if (run.kind === 'narration') return narrationVoice || plan.maleVoice
+  if (run.kind === 'male') return plan.maleVoice || narrationVoice
+  if (run.kind === 'female') return plan.femaleVoice || narrationVoice
+  if (run.kind === 'child') return plan.childVoice || narrationVoice
+  // unknown：提取到人名 → 默认男声（具体角色多为男性视角主角）；无名 → 旁白对立声部
+  if (run.speaker) return plan.maleVoice || narrationVoice
+  return narrationFemale ? (plan.maleVoice || narrationVoice) : (plan.femaleVoice || narrationVoice)
+}
+
+/** 从动词前的汉字串里剥出人名：剥尾部动作/连接词、剥首部虚词，剥完为空视为没提取到 */
+function extractName(raw: string): string {
+  let name = raw
+  while (name.length > 1) {
+    const stripped = name.replace(NAME_TAIL_RE, '')
+    if (stripped === name) break
+    name = stripped
+  }
+  while (name.length > 1 && NAME_HEAD_CHARS.includes(name[0]!)) {
+    name = name.slice(1)
+  }
+  return name
+}
+
+/** 名字 → 档位：童（includes）→ 代词/词表（endsWith，短前缀逐级回退）→ 名内代词 */
+function kindFromName(name: string): SpeakerKind | null {
+  if (CHILD_WORDS.some(h => name.includes(h))) return 'child'
+  for (let len = name.length; len >= 2; len--) {
+    const prefix = name.slice(0, len)
+    if (prefix === '他' || MALE_SUFFIXES.some(h => prefix.endsWith(h))) return 'male'
+    if (prefix === '她' || FEMALE_SUFFIXES.some(h => prefix.endsWith(h))) return 'female'
+  }
+  if (name === '他') return 'male'
+  if (name === '她') return 'female'
+  // 动作短语里带的代词（「她望着窗外说」「她摇了摇头」）
+  if (name.includes('她')) return 'female'
+  if (name.includes('他')) return 'male'
+  return null
+}
+
+/** 窗口文本 → { name?, kind? }：动词模式提取人名，再按词表定档；无人名返回 kind null */
+function attributeByVerbs(pre: string): { name: string | null, kind: SpeakerKind | null } {
+  // 取离引号最近的一次动词匹配（最后一条），人名取动词前紧邻的汉字串
+  let last: RegExpMatchArray | null = null
+  for (const m of pre.matchAll(VERB_NAME_RE)) last = m
+  if (!last) return { name: null, kind: null }
+  const name = extractName(last[1]!)
+  if (!name || VERB_ONLY_RE.test(pre)) return { name: null, kind: null }
+  const kind = kindFromName(name)
+  if (kind) return { name, kind }
+  // 人名带上动作短语（「萧炎挥手道」）→ 缩到前 2 字当 speaker
+  if (name.length > 3) return { name: name.slice(0, 2), kind: null }
+  return { name, kind: null }
+}
+
+/** 全段级 overrides：角色名（子串）命中上下文即生效 */
+function attributeByOverrides(context: string, overrides: Record<string, SpeakerKind>): { speaker: string, kind: SpeakerKind } | null {
+  for (const key of Object.keys(overrides)) {
+    if (key && context.includes(key)) return { speaker: key, kind: overrides[key]! }
+  }
+  return null
+}
+
+/** 代词归属：前置窗取最后出现的 他/她，后置窗取最先出现的（「……」他说） */
+function attributeByPronoun(pre: string, post: string): SpeakerKind | null {
+  const preMatch = pre.match(/[他她][^他她]*$/)
+  if (preMatch) return preMatch[0]!.startsWith('他') ? 'male' : 'female'
+  const postMatch = post.match(/[他她]/)
+  if (postMatch) return postMatch[0] === '他' ? 'male' : 'female'
+  return null
+}
+
+/** 旁白窗内强童标记兜底（小孩喊道/小家伙笑道 等无名写法） */
+function attributeByChildWord(pre: string): SpeakerKind | null {
+  return STRONG_CHILD_RE.test(pre) ? 'child' : null
+}
+
+/**
+ * 段落 → 语音 run 序列。text 应为清洗后的正文（控制字符已替换）。
+ * 引号不成对按普通字符处理，空引号对整体丢弃；相邻同档 run 合并（unknown 因
+ * speaker 可能不同不合并）。
+ */
+export function splitSpeakerRuns(text: string, overrides: Record<string, SpeakerKind> = {}): SpeakerRun[] {
+  const runs: SpeakerRun[] = []
+  let narrationStart = 0
+  let i = 0
+  const pushNarration = (end: number) => {
+    const t = text.slice(narrationStart, end).trim()
+    if (t) runs.push({ text: t, kind: 'narration' })
+  }
+
+  while (i < text.length) {
+    const open = text[i]!
+    const close = QUOTE_PAIRS[open]
+    if (!close) {
+      i++
+      continue
+    }
+    const closeIdx = text.indexOf(close, i + 1)
+    if (closeIdx < 0) {
+      // 引号不成对：当普通字符继续扫
+      i++
+      continue
+    }
+    const inner = text.slice(i + 1, closeIdx)
+    if (!inner.trim()) {
+      // 空引号：不产生对话 run，narrationStart 不动，前后旁白在结尾合成一段
+      i = closeIdx + 1
+      continue
+    }
+    const quoteOpen = i
+    // 引号前旁白（须在 narrationStart 推进前入列）
+    pushNarration(quoteOpen)
+    const pre = text.slice(Math.max(narrationStart, quoteOpen - 24), quoteOpen)
+    // 后置归属窗截断在下一个引号前，防止串到后一句对话
+    const post = (text.slice(closeIdx + 1, closeIdx + 13).split(/[「」『』“”]/)[0]) ?? ''
+    narrationStart = closeIdx + 1
+    i = closeIdx + 1
+    let kind: SpeakerRun['kind'] = 'unknown'
+    let speaker: string | undefined
+    const ctx = pre + text.slice(quoteOpen, closeIdx + 1) + post
+    const byOverride = attributeByOverrides(ctx, overrides)
+    if (byOverride) {
+      kind = byOverride.kind
+      speaker = byOverride.speaker
+    }
+    else {
+      let byVerb = attributeByVerbs(pre)
+      if (!byVerb.name) byVerb = attributeByVerbs(post)
+      if (byVerb.name) {
+        speaker = byVerb.name
+        kind = byVerb.kind ?? 'unknown'
+      }
+      else {
+        kind = attributeByPronoun(pre, post) ?? attributeByChildWord(pre) ?? 'unknown'
+      }
+    }
+    runs.push({ text: text.slice(quoteOpen, closeIdx + 1).trim(), kind, speaker })
+  }
+  pushNarration(text.length)
+
+  const merged: SpeakerRun[] = []
+  for (const run of runs) {
+    const prev = merged[merged.length - 1]
+    if (prev && prev.kind === run.kind && prev.speaker === run.speaker && run.kind !== 'unknown') {
+      prev.text = `${prev.text}${run.text}`
+      continue
+    }
+    merged.push({ ...run })
+  }
+  return merged
+}

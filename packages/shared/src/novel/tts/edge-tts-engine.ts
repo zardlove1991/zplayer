@@ -28,7 +28,8 @@ import {
   createUniAudioPlayer, createUniAudioPlayerFromFile, uniAudioAvailable, writeTempMp3File,
   type UniAudioPlayer,
 } from './app-audio'
-import type { NovelTtsEngine, NovelTtsEngineCallbacks, NovelTtsVoice } from './types'
+import { resolveRunVoice, splitSpeakerRuns } from './speaker-split'
+import type { NovelTtsEngine, NovelTtsEngineCallbacks, NovelTtsSpeakerPlan, NovelTtsVoice } from './types'
 
 // ── 协议常量 ──
 export const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4'
@@ -81,6 +82,11 @@ export const EDGE_VOICES: NovelTtsVoice[] = [
 ]
 
 // ── 纯函数 ──
+
+/** 内置语音表按性别（name 标签含「（女」）判定；unknown 对话取旁白对立声部时用 */
+export function edgeVoiceIsFemale(id: string): boolean {
+  return /（女/.test(EDGE_VOICES.find(v => v.id === id)?.name ?? '')
+}
 
 // ── UTF-8 编解码：优先原生，APP 逻辑层（V8 isolate 无 Web API）降级手写（sync/crypto.ts 同款）──
 
@@ -653,14 +659,16 @@ export class EdgeTtsEngine implements NovelTtsEngine {
   private callbacks: NovelTtsEngineCallbacks
   private voice = DEFAULT_EDGE_VOICE
   private ratePercent = '+0%'
+  /** 多角色音色方案（null = 单声模式）；enabled 时段内按说话人切 run 逐帧换声 */
+  private plan: NovelTtsSpeakerPlan | null = null
   private maxChunkBytes = MAX_CHUNK_BYTES
   private gen = 0
   /** 常驻合成会话（非 bridge 传输）：整场听书一条连接，段间零握手 */
   private session: EdgeSynthesisSession | null = null
-  /** 预取缓存：key = 段落全文，记录合成时的语速/语音（变更后弃用）；file = APP 端预写盘路径 */
+  /** 预取缓存：key = 段落全文，记录合成时的参数签名（语速/主语音/多角色方案，任一变更后弃用）；
+   *  file = APP 端预写盘路径 */
   private prefetches = new Map<string, {
-    rate: string
-    voice: string
+    sig: string
     promise: Promise<Uint8Array | null>
     file?: Promise<string>
   }>()
@@ -688,6 +696,17 @@ export class EdgeTtsEngine implements NovelTtsEngine {
     this.prefetches.clear()
   }
 
+  /** 设置多角色音色方案（分声听书）。方案变更即作废全部预取（旧音频按旧方案合成） */
+  setSpeakerPlan(plan: NovelTtsSpeakerPlan): void {
+    this.plan = { ...plan, overrides: { ...plan.overrides } }
+    this.prefetches.clear()
+  }
+
+  /** 合成参数签名：语速 / 主语音 / 多角色方案任一变化即失效预取缓存 */
+  private voiceSig(): string {
+    return JSON.stringify([this.ratePercent, this.voice, this.plan])
+  }
+
   speak(text: string): void {
     if (!text || (!this.bridgeAvailable() && typeof WebSocket === 'undefined' && !uniSocketAvailable())) return
     this.paused = false
@@ -708,9 +727,8 @@ export class EdgeTtsEngine implements NovelTtsEngine {
   prefetch(text: string): void {
     if (!text || this.prefetches.has(text) || this.prefetches.size >= 3) return
     if (!this.bridgeAvailable() && typeof WebSocket === 'undefined' && !uniSocketAvailable()) return
-    const entry: { rate: string, voice: string, promise: Promise<Uint8Array | null>, file?: Promise<string> } = {
-      rate: this.ratePercent,
-      voice: this.voice,
+    const entry: { sig: string, promise: Promise<Uint8Array | null>, file?: Promise<string> } = {
+      sig: this.voiceSig(),
       promise: Promise.resolve(null),
     }
     entry.promise = this.synthesizeText(text, { priority: false, retry: false })
@@ -813,8 +831,8 @@ export class EdgeTtsEngine implements NovelTtsEngine {
     const entry = this.prefetches.get(text)
     if (!entry) return null
     this.prefetches.delete(text)
-    // 语速/语音已变更：预取音频参数过期，弃用（现场按新参数重合成）
-    if (entry.rate !== this.ratePercent || entry.voice !== this.voice) return null
+    // 合成参数（语速/主语音/多角色方案）已变更：预取音频过期，弃用（现场按新参数重合成）
+    if (entry.sig !== this.voiceSig()) return null
     try {
       const bytes = await entry.promise
       let filePath: string | null = null
@@ -832,14 +850,36 @@ export class EdgeTtsEngine implements NovelTtsEngine {
   }
 
   /**
+   * 段落 → SSML 请求帧序列。单声模式：按 4KB 字节分片（主语音）。
+   * 多角色模式：按说话人切 run，每个 run 一条帧（各自 voice），仍在一个请求里
+   * 顺序合成、按序拼接音频 —— onEnded 仍在段落末尾触发一次，控制器无感知。
+   */
+  private buildMessages(text: string): string[] {
+    const clean = removeIncompatibleCharacters(text)
+    if (!this.plan?.enabled) {
+      return splitTextByByteLength(clean, this.maxChunkBytes)
+        .map(p => buildSsmlRequest(p, this.voice, this.ratePercent))
+    }
+    const plan = this.plan
+    const narrationFemale = edgeVoiceIsFemale(this.voice)
+    const messages: string[] = []
+    for (const run of splitSpeakerRuns(clean, plan.overrides)) {
+      const voice = resolveRunVoice(run, plan, this.voice, narrationFemale)
+      for (const part of splitTextByByteLength(run.text, this.maxChunkBytes)) {
+        messages.push(buildSsmlRequest(part, voice, this.ratePercent))
+      }
+    }
+    return messages
+  }
+
+  /**
    * 合成一段文本为音频字节。null = 文本清洗后为空。
    * bridge（desktop 主进程桥）→ 每次一次性 IPC 合成；否则 → 常驻会话排队
    * （priority = 播放路径插队）。连接建立阶段失败用重连（新 token）重试一次。
    */
   private async synthesizeText(text: string, opts: { priority?: boolean, retry?: boolean } = {}): Promise<Uint8Array | null> {
-    const parts = splitTextByByteLength(removeIncompatibleCharacters(text), this.maxChunkBytes)
-    if (!parts.length) return null
-    const messages = parts.map(p => buildSsmlRequest(p, this.voice, this.ratePercent))
+    const messages = this.buildMessages(text)
+    if (!messages.length) return null
     if (this.bridgeAvailable()) {
       const maxAttempts = opts.retry === false ? 1 : 2
       for (let attempt = 0; attempt < maxAttempts; attempt++) {

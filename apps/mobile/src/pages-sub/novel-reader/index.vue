@@ -253,6 +253,15 @@ function toggleEngine() {
   uni.showToast({ title: next === 'edge' ? '已切换为在线语音' : '已切换为本地语音', icon: 'none' })
 }
 
+// 分声听书（多角色音色）：旁白用主语音，对话按男/女/童分声（仅 Edge 在线引擎支持）
+const ttsMultiVoice = computed(() => settingStore.ttsMultiVoice)
+
+function toggleMultiVoice() {
+  const next = !settingStore.ttsMultiVoice
+  tts.setMultiVoice(next)
+  uni.showToast({ title: next ? '分声开启：对话按男女童分声' : '分声关闭', icon: 'none' })
+}
+
 /** 听书浮层展开态（迷你条点击展开完整控制条） */
 const ttsDockExpanded = ref(false)
 
@@ -1628,7 +1637,7 @@ onUnload(() => {
             {{ ttsParagraph >= 0 ? ttsParagraph + 1 : 0 }}/{{ ttsTotal }}
           </text>
           <text class="tts-mini-sub" :style="{ color: currentTheme.menuText }">
-            {{ ttsVoiceGender === 'male' ? '男声' : '女声' }} · {{ String(ttsRate).replace(/\.?0+$/, '') }}x · 展开
+            {{ ttsVoiceGender === 'male' ? '男声' : '女声' }}{{ ttsMultiVoice ? '·分声' : '' }} · {{ String(ttsRate).replace(/\.?0+$/, '') }}x · 展开
           </text>
         </view>
         <view class="tts-mini-close" @tap="toggleTts">
@@ -1655,6 +1664,11 @@ onUnload(() => {
         <view class="tts-dock-btn" @tap="toggleVoiceGender">
           <text :style="{ color: currentTheme.menuText }">
             {{ ttsVoiceGender === 'male' ? '男声' : '女声' }}
+          </text>
+        </view>
+        <view v-if="ttsEngineName === 'edge'" class="tts-dock-btn" @tap="toggleMultiVoice">
+          <text :style="{ color: ttsMultiVoice ? '#e8a838' : currentTheme.menuText }">
+            分声
           </text>
         </view>
         <view class="tts-dock-btn" @tap="toggleEngine">

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NIcon, NButton, NSlider, NPopover, NSelect, NPopconfirm } from 'naive-ui'
+import { NIcon, NButton, NSlider, NPopover, NSelect, NPopconfirm, NSwitch } from 'naive-ui'
 import {
   PlaySkipForwardOutline, PlaySkipBackOutline,
   ShuffleOutline, RepeatOutline, ListOutline,
@@ -11,7 +11,7 @@ import {
   DesktopOutline,
 } from '@vicons/ionicons5'
 import { useMusicStore, PLAY_MODE_LABEL, QUALITY_LABEL, type PlayMode, type MusicQuality } from '@zplayer/shared/music'
-import { useNovelTtsGlobal, type NovelTtsEngineName } from '@zplayer/shared/novel'
+import { useNovelTtsGlobal, useNovelSettingStore, type NovelTtsEngineName, type SpeakerKind } from '@zplayer/shared/novel'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useMusicShortcuts } from '@/composables/useMusicShortcuts'
 import { useFetchImage } from '@/composables/useFetchImage'
@@ -199,6 +199,22 @@ const ttsVoiceModel = computed({
   set: (val: string) => tts.setVoice(val),
 })
 
+// ── 分声听书（多角色音色）：旁白用主语音，对话按男/女/童分声（仅 Edge 引擎生效）──
+const novelSettingStore = useNovelSettingStore()
+const ttsMultiVoiceModel = computed({
+  get: () => novelSettingStore.ttsMultiVoice,
+  set: (val: boolean) => tts.setMultiVoice(val),
+})
+const speakerVoiceModel = (kind: SpeakerKind) => computed({
+  get: () => kind === 'male'
+    ? novelSettingStore.ttsVoiceMale
+    : kind === 'female' ? novelSettingStore.ttsVoiceFemale : novelSettingStore.ttsVoiceChild,
+  set: (val: string) => tts.setSpeakerVoice(kind, val),
+})
+const ttsMaleVoiceModel = speakerVoiceModel('male')
+const ttsFemaleVoiceModel = speakerVoiceModel('female')
+const ttsChildVoiceModel = speakerVoiceModel('child')
+
 function toggleTtsPlay() {
   if (tts.isPlaying.value || tts.isPaused.value) {
     tts.toggle()
@@ -279,6 +295,35 @@ function jumpToReader() {
           size="small"
           class="tts-voice"
         />
+        <n-popover v-if="ttsEngineModel === 'edge'" trigger="click" placement="top" :show-arrow="false">
+          <template #trigger>
+            <button class="tts-rate" :class="{ 'tts-rate--active': novelSettingStore.ttsMultiVoice }" title="分声听书：对话按男/女/童音色朗读">
+              <span class="tts-rate-label">分声</span>
+              <b>{{ novelSettingStore.ttsMultiVoice ? '开' : '关' }}</b>
+            </button>
+          </template>
+          <div class="tts-multi-pop">
+            <div class="tts-multi-row">
+              <span>分声听书（多角色音色）</span>
+              <n-switch v-model:value="ttsMultiVoiceModel" size="small" />
+            </div>
+            <template v-if="novelSettingStore.ttsMultiVoice">
+              <div class="tts-multi-row">
+                <span>男角色</span>
+                <n-select v-model:value="ttsMaleVoiceModel" :options="voiceOptions" size="tiny" class="tts-multi-select" />
+              </div>
+              <div class="tts-multi-row">
+                <span>女角色</span>
+                <n-select v-model:value="ttsFemaleVoiceModel" :options="voiceOptions" size="tiny" class="tts-multi-select" />
+              </div>
+              <div class="tts-multi-row">
+                <span>孩童</span>
+                <n-select v-model:value="ttsChildVoiceModel" :options="voiceOptions" size="tiny" class="tts-multi-select" />
+              </div>
+            </template>
+            <p class="tts-multi-hint">旁白使用主语音；引号内对话按说话人自动分声，仅在线语音可用</p>
+          </div>
+        </n-popover>
       </div>
     </template>
 
@@ -531,8 +576,16 @@ function jumpToReader() {
   font-size: 12px; cursor: pointer; transition: all 0.15s ease;
 }
 .tts-rate:hover { color: var(--text-primary); border-color: var(--border-hover); background: var(--bg-elevated); }
+.tts-rate--active { color: var(--accent); border-color: var(--accent); }
+.tts-rate--active .tts-rate-label { color: var(--accent); }
 .tts-rate-label { font-size: 11px; color: var(--text-muted); }
 .tts-rate b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .tts-engine { width: 84px; }
 .tts-voice { width: 150px; }
+
+/* 分声听书弹层 */
+.tts-multi-pop { display: flex; flex-direction: column; gap: 8px; min-width: 240px; }
+.tts-multi-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.tts-multi-select { width: 150px; }
+.tts-multi-hint { margin: 0; font-size: 11px; color: var(--text-muted); max-width: 240px; }
 </style>

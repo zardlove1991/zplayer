@@ -3,7 +3,7 @@ import {
   generateSecMsGec, rateToPercent, removeIncompatibleCharacters, escapeXml,
   splitTextByByteLength, buildEdgeWsUrl, buildSsmlRequest, buildSpeechConfigMessage,
   parseAudioFrame, parseTextFrame, edgeDateString, randomUuid, EdgeTtsEngine,
-  EdgeSynthesisSession, utf8Encode, utf8Decode,
+  EdgeSynthesisSession, utf8Encode, utf8Decode, edgeVoiceIsFemale,
   EDGE_VOICES, DEFAULT_EDGE_VOICE,
 } from './edge-tts-engine'
 
@@ -148,6 +148,114 @@ describe('语音列表', () => {
     expect(EDGE_VOICES[0].lang.startsWith('zh')).toBe(true)
     expect(new Set(EDGE_VOICES.map(v => v.id)).size).toBe(EDGE_VOICES.length)
     expect(EDGE_VOICES.filter(v => v.default).length).toBe(1)
+  })
+
+  it('edgeVoiceIsFemale 按内置标签判定（unknown 对话取旁白对立声部用）', () => {
+    expect(edgeVoiceIsFemale('zh-CN-XiaoxiaoNeural')).toBe(true)
+    expect(edgeVoiceIsFemale('zh-CN-YunxiNeural')).toBe(false)
+    expect(edgeVoiceIsFemale('not-exist')).toBe(false)
+  })
+})
+
+describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
+  function withWindow(api: unknown, fn: () => Promise<void> | void) {
+    const prevWindow = (globalThis as any).window
+    ;(globalThis as any).window = { electronAPI: api }
+    return Promise.resolve()
+      .then(fn)
+      .finally(() => {
+        if (prevWindow === undefined) delete (globalThis as any).window
+        else (globalThis as any).window = prevWindow
+      })
+  }
+
+  it('方案开启：段内按说话人切 run 逐帧换声（旁白帧 + 男声对话帧 + 旁白帧）', async () => {
+    let captured: { messages: string[] } | null = null
+    const api = {
+      invoke: (_channel: string, data: unknown) => {
+        captured = data as { messages: string[] }
+        return new Promise(() => { /* 挂起，只关心发出的帧 */ })
+      },
+    }
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(api, async () => {
+        engine.setSpeakerPlan({
+          enabled: true,
+          maleVoice: 'zh-CN-YunxiNeural',
+          femaleVoice: 'zh-CN-XiaoyiNeural',
+          childVoice: 'zh-CN-XiaoyouNeural',
+          overrides: {},
+        })
+        engine.speak('萧炎冷笑道：「三十年河东！」众人骇然。')
+        await vi.waitFor(() => { expect(captured).toBeTruthy() }, { timeout: 2000 })
+        const ssml = captured!.messages.filter(m => m.includes('Path:ssml'))
+        // run 结构：旁白(萧炎冷笑道：) → 对话(unknown+speaker 萧炎 → 男声) → 旁白(众人骇然。)
+        expect(ssml.length).toBe(3)
+        expect(ssml[0]).toContain(`voice name='${DEFAULT_EDGE_VOICE}'`)
+        expect(ssml[1]).toContain("voice name='zh-CN-YunxiNeural'")
+        expect(ssml[2]).toContain(`voice name='${DEFAULT_EDGE_VOICE}'`)
+        // 三帧在同一个 bridge 请求里（一次 IPC 顺序合成拼接）
+        expect(captured!.messages[0]).toContain('Path:speech.config')
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+
+  it('方案关闭：与单声模式行为一致（全部帧用主语音）', async () => {
+    let captured: { messages: string[] } | null = null
+    const api = {
+      invoke: (_channel: string, data: unknown) => {
+        captured = data as { messages: string[] }
+        return new Promise(() => { /* 挂起 */ })
+      },
+    }
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(api, async () => {
+        engine.setSpeakerPlan({
+          enabled: false,
+          maleVoice: 'zh-CN-YunxiNeural',
+          femaleVoice: 'zh-CN-XiaoyiNeural',
+          childVoice: 'zh-CN-XiaoyouNeural',
+          overrides: {},
+        })
+        engine.speak('萧炎冷笑道：「三十年河东！」')
+        await vi.waitFor(() => { expect(captured).toBeTruthy() }, { timeout: 2000 })
+        const ssml = captured!.messages.filter(m => m.includes('Path:ssml'))
+        expect(ssml.length).toBe(1)
+        expect(ssml[0]).toContain(`voice name='${DEFAULT_EDGE_VOICE}'`)
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+
+  it('方案变更作废旧预取：speak 同段文本重新发起合成', async () => {
+    let invokeCount = 0
+    const api = {
+      invoke: (_channel: string, _data: unknown) => {
+        invokeCount++
+        return new Promise(() => { /* 挂起，模拟主进程合成中 */ })
+      },
+    }
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(api, async () => {
+        engine.setSpeakerPlan({ enabled: true, maleVoice: 'zh-CN-YunxiNeural', femaleVoice: 'zh-CN-XiaoyiNeural', childVoice: 'zh-CN-XiaoyouNeural', overrides: {} })
+        engine.prefetch('段落甲')
+        await vi.waitFor(() => { expect(invokeCount).toBe(1) }, { timeout: 2000 })
+        engine.setSpeakerPlan({ enabled: false, maleVoice: 'zh-CN-YunxiNeural', femaleVoice: 'zh-CN-XiaoyiNeural', childVoice: 'zh-CN-XiaoyouNeural', overrides: {} })
+        engine.speak('段落甲')
+        await vi.waitFor(() => { expect(invokeCount).toBe(2) }, { timeout: 2000 })
+      })
+    }
+    finally {
+      engine.destroy()
+    }
   })
 })
 
