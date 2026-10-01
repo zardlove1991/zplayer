@@ -83,6 +83,8 @@ declare module 'dplayer' {
     static version: string
     video: HTMLVideoElement
     options: DPlayerOptions
+    /** 元素引用集合；本工程只用 camareButton（DPlayer 源码拼写即 camare，开启 screenshot 选项后存在） */
+    template: { camareButton?: HTMLDivElement }
     danmaku?: {
       draw(item: { text: string; color: number | string; type?: number; border?: string }): void
       reload(api: DPlayerDanmakuOptions): void

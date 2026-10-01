@@ -5,7 +5,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, execFile } from 'node:child_process'
 import {
   ensureTorrentService,
   addTorrent,
@@ -889,6 +889,120 @@ ipcMain.handle('zplayer:open-external', async (_event, url) => {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false
   await shell.openExternal(url)
   return true
+})
+
+// ========== IPC：截图/GIF 一键分享到微信（zplayer:share）==========
+// 微信 PC 客户端没有对第三方程序开放"直接发送给好友"的 API，业界通行方案
+// （Snipaste/QQ 截图同款）：内容进剪贴板 → 拉起微信（weixin:// 协议）→
+// 用户在聊天窗口 Ctrl+V 发送。图片走 clipboard.writeImage（聊天框粘贴即图）；
+// 文件（GIF 动图/录屏 mp4 等）走剪贴板位图会丢内容语义，改为 PowerShell
+// Set-Clipboard 写 CF_HDROP 文件列表（微信聊天框粘贴文件按其类型发出）。
+function launchWeixin() {
+  // weixin:// 协议由微信客户端注册；未安装/未注册时 openExternal 会 reject
+  return shell.openExternal('weixin://')
+    .then(() => true)
+    .catch((err) => {
+      console.warn('[share] weixin:// 拉起失败（未安装微信或协议未注册）:', err?.message || err)
+      return false
+    })
+}
+
+function sanitizeShareFilename(name) {
+  const safe = String(name ?? '').replace(/[\\/:*?"<>|\r\n]+/g, '_').trim()
+  return (safe || 'zplayer-share').slice(0, 120)
+}
+
+// 渲染层传来的文件名收敛为纯 basename，并断言落点仍在根目录内（防目录分量混入）
+function resolveSharePath(root, filename) {
+  const dir = path.resolve(root)
+  const file = path.resolve(dir, path.basename(sanitizeShareFilename(filename)))
+  if (path.dirname(file) !== dir) return null
+  return file
+}
+
+ipcMain.handle('zplayer:share:weixin-image', async (_event, { dataUrl } = {}) => {
+  if (typeof dataUrl !== 'string' || !/^data:image\/png;base64,/.test(dataUrl)) {
+    return { ok: false, error: '仅支持 PNG dataURL' }
+  }
+  try {
+    clipboard.writeImage(nativeImage.createFromDataURL(dataUrl))
+  }
+  catch (err) {
+    return { ok: false, error: `写入剪贴板失败: ${err?.message || err}` }
+  }
+  return { ok: true, launched: await launchWeixin() }
+})
+
+// 截图即进剪贴板（Snipaste 式：截完不点任何按钮就能去任意窗口 Ctrl+V），
+// 不拉起微信——拉起是「分享到微信」按钮的事
+ipcMain.handle('zplayer:share:copy-image', async (_event, { dataUrl } = {}) => {
+  if (typeof dataUrl !== 'string' || !/^data:image\/png;base64,/.test(dataUrl)) {
+    return { ok: false, error: '仅支持 PNG dataURL' }
+  }
+  try {
+    clipboard.writeImage(nativeImage.createFromDataURL(dataUrl))
+    return { ok: true }
+  }
+  catch (err) {
+    return { ok: false, error: `写入剪贴板失败: ${err?.message || err}` }
+  }
+})
+
+ipcMain.handle('zplayer:share:weixin-file', async (_event, { bytes, filename } = {}) => {
+  // CF_HDROP 写入依赖 PowerShell，mac 上优雅降级（图片分享走 clipboard 不受影响）
+  if (process.platform !== 'win32') {
+    return { ok: false, error: '文件分享到微信暂支持 Windows，请先「保存」后在微信中手动发送' }
+  }
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
+    return { ok: false, error: '文件数据为空' }
+  }
+  let file
+  try {
+    const dir = path.join(app.getPath('temp'), 'zplayer-share')
+    await fsp.mkdir(dir, { recursive: true })
+    file = resolveSharePath(dir, filename)
+    if (!file) return { ok: false, error: '非法文件名' }
+    await fsp.writeFile(file, Buffer.from(bytes))
+    // Electron clipboard 无写文件列表 API，借助系统 PowerShell 写 CF_HDROP；
+    // 单引号内 -LiteralPath 原样解析，内部单引号按 PowerShell 习惯翻倍转义
+    const psCommand = `Set-Clipboard -LiteralPath '${file.replace(/'/g, "''")}'`
+    await new Promise((resolve, reject) => {
+      execFile('powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', psCommand],
+        { timeout: 8000, windowsHide: true },
+        (err) => (err ? reject(err) : resolve(null)))
+    })
+  }
+  catch (err) {
+    return { ok: false, error: `文件分享失败: ${err?.message || err}` }
+  }
+  return { ok: true, launched: await launchWeixin(), path: file }
+})
+
+// 截图/GIF 落盘：渲染层 <a download> 会走 Chromium 下载管道，Electron 在没人
+// setSavePath 时默认弹「另存为」对话框（DownloadItem 文档明确行为），截图不该弹框。
+// 统一由主进程直写系统下载目录，绕开下载管道。
+ipcMain.handle('zplayer:share:save-file', async (_event, { dataUrl, bytes, filename } = {}) => {
+  try {
+    let buf
+    if (typeof dataUrl === 'string' && /^data:image\/png;base64,/.test(dataUrl)) {
+      buf = Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64')
+    }
+    else if (bytes instanceof Uint8Array && bytes.length > 0) {
+      buf = Buffer.from(bytes)
+    }
+    else {
+      return { ok: false, error: '无可保存的数据' }
+    }
+    const file = resolveSharePath(app.getPath('downloads'), filename)
+    if (!file) return { ok: false, error: '非法文件名' }
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, buf)
+    return { ok: true, path: file }
+  }
+  catch (err) {
+    return { ok: false, error: `保存失败: ${err?.message || err}` }
+  }
 })
 
 // ========== IPC：新闻阅读器窗口（zplayer:reader，应用内阅读）==========

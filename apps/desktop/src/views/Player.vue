@@ -3,8 +3,8 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
-import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
-import { Home, Videocam, FilmOutline, Checkmark, EllipsisHorizontal, DownloadOutline } from '@vicons/ionicons5'
+import { NBreadcrumb, NBreadcrumbItem, NIcon, NModal, useMessage } from 'naive-ui'
+import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useIntroSkip, type IntroSkipPlan } from '@zplayer/shared/video'
@@ -31,6 +31,10 @@ import SubtitleSearchModal from '@/components/SubtitleSearchModal.vue'
 import TorrentAddModal from '@/components/TorrentAddModal.vue'
 import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
+import { GifRecorder } from '@/utils/gif-recorder'
+import { encodeGifInWorker } from '@/utils/gif-encode'
+import { VideoRecorder } from '@/utils/video-recorder'
+import { generateSharePoster } from '@/utils/share-poster'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
@@ -201,6 +205,16 @@ function handlePlayerHotkey(e: KeyboardEvent) {
       e.preventDefault()
       abLoopToggle()
       break
+    case 'g':
+    case 'G':
+      e.preventDefault()
+      toggleGifRecord()
+      break
+    case 'r':
+    case 'R':
+      e.preventDefault()
+      toggleVideoRecord()
+      break
     case ',':
       e.preventDefault()
       stepFrame(-1)
@@ -214,23 +228,442 @@ function handlePlayerHotkey(e: KeyboardEvent) {
   }
 }
 
-/** 截图：当前帧 → PNG 下载（canvas 自实现，不依赖播放器内部 API） */
+/** 截图：当前帧 → PNG 自动保存 + 弹出一键分享面板（canvas 自实现，不依赖播放器内部 API） */
 function screenshotVideo() {
   const video = videoEl.value
-  if (!video || !video.videoWidth) return
+  if (!video || !video.videoWidth) {
+    message.warning('视频尚未就绪，无法截图')
+    return
+  }
   const canvas = document.createElement('canvas')
   canvas.width = video.videoWidth
   canvas.height = video.videoHeight
   canvas.getContext('2d')?.drawImage(video, 0, 0)
-  canvas.toBlob((blob) => {
-    if (!blob) return
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `${filmId.value || 'screenshot'}-${Math.round(video.currentTime)}s.png`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-    message.success('截图已保存')
-  }, 'image/png')
+  let dataUrl: string
+  try {
+    dataUrl = canvas.toDataURL('image/png')
+  }
+  catch {
+    // 跨域污染兜底：正常链路不会发生（DPlayer 恒设 crossorigin，能播即 CORS 已过）
+    message.error('截图失败：视频源不允许画布读取')
+    return
+  }
+  const filename = `${filmId.value || 'screenshot'}-${Math.round(video.currentTime)}s.png`
+  openSharePanel({ kind: 'image', dataUrl, filename, busy: false })
+  // 落盘走主进程直写下载目录：<a download> 在 Electron 里没人 setSavePath 时默认弹「另存为」对话框
+  void window.electronAPI?.invoke('zplayer:share:save-file', { dataUrl, filename })
+    .then((res: { ok: boolean, error?: string } | undefined) => {
+      if (res?.ok) message.success('截图已保存到下载目录')
+      else message.error(res?.error || '截图保存失败')
+    })
+    .catch(() => message.error('截图保存失败'))
+  // 截图即进剪贴板（不依赖「分享到微信」按钮），失败才提示不打扰
+  void window.electronAPI?.invoke('zplayer:share:copy-image', { dataUrl })
+    .then((res: { ok: boolean, error?: string } | undefined) => {
+      if (!res?.ok) message.error(res?.error || '剪贴板写入失败')
+    })
+    .catch(() => message.error('剪贴板写入失败'))
+}
+
+// ─── 截图/GIF/录屏 分享面板（微信 PC 无第三方发送 API，一键分享 = 进剪贴板 + 拉起微信 + Ctrl+V）───
+type SharePanelState =
+  | { kind: 'image', dataUrl: string, filename: string, busy: boolean }
+  | { kind: 'gif', blobUrl: string, bytes: Uint8Array, filename: string, busy: boolean }
+  | { kind: 'video', blobUrl: string, blob: Blob, filename: string, busy: boolean }
+const sharePanel = ref<SharePanelState | null>(null)
+
+/** 分享/保存用字节：GIF 编码完就有，视频在用户真点了按钮才从 Blob 提取（录屏文件大，别提前复制一份） */
+async function panelShareBytes(panel: SharePanelState): Promise<Uint8Array | null> {
+  if (panel.kind === 'image') return null
+  if (panel.kind === 'gif') return panel.bytes
+  return new Uint8Array(await panel.blob.arrayBuffer())
+}
+
+async function sharePanelToWeixin() {
+  const panel = sharePanel.value
+  if (!panel || panel.busy) return
+  panel.busy = true
+  try {
+    const payload = panel.kind === 'image'
+      ? { dataUrl: panel.dataUrl }
+      : { bytes: await panelShareBytes(panel), filename: panel.filename }
+    const res = await window.electronAPI?.invoke(
+      panel.kind === 'image' ? 'zplayer:share:weixin-image' : 'zplayer:share:weixin-file',
+      payload,
+    ) as { ok: boolean, launched?: boolean, error?: string } | undefined
+    if (res?.ok) {
+      message.success(res.launched
+        ? '已复制并打开微信，在聊天窗口按 Ctrl+V 粘贴发送'
+        : '已复制到剪贴板（微信未自动打开），打开微信后按 Ctrl+V 粘贴发送')
+      closeSharePanel()
+    }
+    else {
+      message.error(res?.error || '分享失败')
+      panel.busy = false
+    }
+  }
+  catch (e: any) {
+    message.error(`分享失败：${e?.message || '未知原因'}`)
+    panel.busy = false
+  }
+}
+
+async function saveShareFile() {
+  const panel = sharePanel.value
+  if (!panel || panel.kind === 'image' || panel.busy) return
+  panel.busy = true
+  try {
+    const bytes = await panelShareBytes(panel)
+    const res = (await window.electronAPI?.invoke('zplayer:share:save-file', { bytes, filename: panel.filename })) as { ok: boolean, error?: string } | undefined
+    if (res?.ok) message.success(panel.kind === 'gif' ? 'GIF 已保存到下载目录' : '视频已保存到下载目录')
+    else message.error(res?.error || (panel.kind === 'gif' ? 'GIF 保存失败' : '视频保存失败'))
+  }
+  catch (e: any) {
+    message.error(`保存失败：${e?.message || '未知原因'}`)
+  }
+  finally {
+    if (sharePanel.value === panel) panel.busy = false
+  }
+}
+
+function closeSharePanel() {
+  const p = sharePanel.value
+  // gif/video 的 blobUrl 不回收会把整段录制内容钉在内存里（长录屏可达百 MB 级）
+  if (p && (p.kind === 'gif' || p.kind === 'video')) URL.revokeObjectURL(p.blobUrl)
+  sharePanel.value = null
+}
+
+/** 开新面板前先关旧的（防止直接赋值覆盖时泄漏上一个面板的 blobUrl） */
+function openSharePanel(state: SharePanelState) {
+  closeSharePanel()
+  posterModal.value = null
+  sharePanel.value = state
+}
+
+// ─── 海报分享（海报墙：封面装裱 + 扫码跳转当前剧集，复用 zplayer:share 链路）───
+type PosterModalState = { dataUrl: string, filename: string }
+const posterModal = ref<PosterModalState | null>(null)
+const posterAction = ref<'' | 'weixin' | 'save' | 'copy'>('')
+const posterGenerating = ref(false) // 生成中重入守卫：弹窗未开时连点按钮会叠出多个生成任务和 loading toast
+
+function closePosterModal() {
+  posterModal.value = null
+}
+
+async function openPosterShare() {
+  if (!/^https?:\/\//i.test(currentPlayUrl.value)) {
+    message.warning('当前播放源（本地/磁力）没有可扫码的播放地址')
+    return
+  }
+  if (posterModal.value || posterGenerating.value) return
+  closeSharePanel()
+  // 海报弹层 teleport 到 body（全窗口），网页全屏(z-index 100000)与原生全屏下都不可见，先退出
+  try {
+    const dp = playerLoader?.player as { fullScreen?: { isFullScreen?: (t: string) => boolean, cancel?: (t: string) => void } } | undefined
+    if (dp?.fullScreen?.isFullScreen?.('web')) dp.fullScreen.cancel?.('web')
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+  }
+  catch { /* 全屏状态检测失败不阻塞分享 */ }
+  posterAction.value = ''
+  posterGenerating.value = true
+  // 生成过程用轻量 loading toast 反馈，弹窗等成品就绪才打开（没有生成中的空卡片和布局跳动）
+  const loadingMsg = message.loading('海报生成中…', { duration: 0 })
+  const session = skipSession // 生成耗时数秒，期间换集/换源后旧海报不再弹出（skipSession 随 initPlayer 递增）
+  try {
+    const { dataUrl } = await generateSharePoster({
+      title: filmName.value || 'zplayer',
+      episodeLabel: `第 ${currentIndex.value + 1} 集 / 共 ${playUrls.value.length} 集`,
+      sourceName: siteStore.currentSite?.name || '',
+      coverUrl: filmPic.value,
+      qrPayload: currentPlayUrl.value,
+    })
+    loadingMsg.destroy()
+    if (session !== skipSession) return
+    posterModal.value = { dataUrl, filename: `${filmName.value || 'zplayer'}-海报.png` }
+  }
+  catch (e: any) {
+    loadingMsg.destroy()
+    if (session === skipSession) message.error(`海报生成失败：${e?.message || '未知原因'}`)
+  }
+  finally {
+    posterGenerating.value = false
+  }
+}
+
+async function posterShareToWeixin() {
+  const modal = posterModal.value
+  if (!modal || posterAction.value) return
+  posterAction.value = 'weixin'
+  try {
+    const res = (await window.electronAPI?.invoke('zplayer:share:weixin-image', { dataUrl: modal.dataUrl })) as { ok: boolean, launched?: boolean, error?: string } | undefined
+    if (res?.ok) {
+      message.success(res.launched
+        ? '海报已复制并打开微信，在聊天窗口按 Ctrl+V 粘贴发送'
+        : '海报已复制到剪贴板（微信未自动打开），打开微信后按 Ctrl+V 粘贴发送')
+      closePosterModal()
+    }
+    else {
+      message.error(res?.error || '分享失败')
+      posterAction.value = ''
+    }
+  }
+  catch (e: any) {
+    message.error(`分享失败：${e?.message || '未知原因'}`)
+    posterAction.value = ''
+  }
+}
+
+async function posterSave() {
+  const modal = posterModal.value
+  if (!modal || posterAction.value) return
+  posterAction.value = 'save'
+  try {
+    const res = (await window.electronAPI?.invoke('zplayer:share:save-file', { dataUrl: modal.dataUrl, filename: modal.filename })) as { ok: boolean, error?: string } | undefined
+    if (res?.ok) message.success('海报已保存到下载目录')
+    else message.error(res?.error || '海报保存失败')
+  }
+  catch (e: any) {
+    message.error(`保存失败：${e?.message || '未知原因'}`)
+  }
+  finally {
+    posterAction.value = ''
+  }
+}
+
+async function posterCopy() {
+  const modal = posterModal.value
+  if (!modal || posterAction.value) return
+  posterAction.value = 'copy'
+  try {
+    const res = (await window.electronAPI?.invoke('zplayer:share:copy-image', { dataUrl: modal.dataUrl })) as { ok: boolean, error?: string } | undefined
+    if (res?.ok) message.success('海报已复制到剪贴板')
+    else message.error(res?.error || '剪贴板写入失败')
+  }
+  catch (e: any) {
+    message.error(`复制失败：${e?.message || '未知原因'}`)
+  }
+  finally {
+    posterAction.value = ''
+  }
+}
+
+// ─── GIF 录制（滚动缓冲保留"刚刚过去"的画面，右键菜单/G 键开关）───
+const GIF_FPS = 10
+const GIF_MAX_SECONDS = 12
+const gifRecorder = new GifRecorder()
+const gifStatus = ref<{ phase: 'recording', elapsedMs: number } | { phase: 'encoding', progress: number } | null>(null)
+
+function toggleGifRecord() {
+  if (gifStatus.value?.phase === 'recording') {
+    void finishGifRecord()
+    return
+  }
+  if (gifStatus.value) return // 编码中忽略重复触发
+  if (recStatus.value) {
+    message.warning('请先结束正在进行的视频录制')
+    return
+  }
+  const video = videoEl.value
+  if (!video || !video.videoWidth) {
+    message.warning('视频尚未就绪，无法录制 GIF')
+    return
+  }
+  gifRecorder.start(video, {
+    fps: GIF_FPS,
+    maxSeconds: GIF_MAX_SECONDS,
+    onTick: (ms) => {
+      if (gifStatus.value?.phase === 'recording') gifStatus.value.elapsedMs = ms
+    },
+  })
+  gifStatus.value = { phase: 'recording', elapsedMs: 0 }
+  message.info(`开始录制 GIF（保存最近最多 ${GIF_MAX_SECONDS} 秒），再次按 G 或右键菜单结束`)
+}
+
+async function finishGifRecord() {
+  // 换集守卫：编码耗时数秒，期间切集后旧内容不再弹面板（skipSession 随 initPlayer 递增）
+  const session = skipSession
+  const captured = gifRecorder.stop()
+  if (!captured?.frames.length) {
+    gifStatus.value = null
+    message.warning('没有录制到画面')
+    return
+  }
+  gifStatus.value = { phase: 'encoding', progress: 0 }
+  try {
+    const bytes = await encodeGifInWorker(captured.frames, captured.fps, (p) => {
+      if (gifStatus.value?.phase === 'encoding') gifStatus.value.progress = p
+    })
+    if (session !== skipSession) return
+    const filename = `${filmId.value || 'gif'}-${Math.round(videoEl.value?.currentTime ?? 0)}s.gif`
+    const blobUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/gif' }))
+    gifStatus.value = null
+    openSharePanel({ kind: 'gif', blobUrl, bytes, filename, busy: false })
+  }
+  catch (e: unknown) {
+    gifStatus.value = null
+    message.error(`GIF 生成失败：${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+// ─── 视频录制（MediaRecorder 实时录制：右键菜单/R 键开始，再按结束）───
+const VIDEO_MAX_SECONDS = 600
+const videoRecorder = new VideoRecorder()
+const recStatus = ref<{ elapsedMs: number, ext: string } | null>(null)
+
+function toggleVideoRecord() {
+  if (recStatus.value) {
+    void finishVideoRecord()
+    return
+  }
+  if (gifStatus.value) {
+    message.warning('请先结束正在进行的 GIF 录制')
+    return
+  }
+  const video = videoEl.value
+  if (!video || !video.videoWidth) {
+    message.warning('视频尚未就绪，无法录制')
+    return
+  }
+  const ext = videoRecorder.start(video, {
+    onTick: (ms) => {
+      if (!recStatus.value) return
+      recStatus.value.elapsedMs = ms
+      if (ms >= VIDEO_MAX_SECONDS * 1000) void finishVideoRecord()
+    },
+  })
+  if (!ext) {
+    message.error('当前环境不支持视频录制')
+    return
+  }
+  recStatus.value = { elapsedMs: 0, ext }
+  message.info('开始录制视频，再次按 R 或右键菜单结束')
+}
+
+let finishingVideoRecord = false
+async function finishVideoRecord() {
+  if (finishingVideoRecord) return // 时长到点自动结束与手动按 R 的竞态守卫
+  finishingVideoRecord = true
+  try {
+    const session = skipSession
+    const result = await videoRecorder.stop()
+    recStatus.value = null
+    if (!result) {
+      message.warning('没有录制到内容')
+      return
+    }
+    if (session !== skipSession) return // 已换集，旧内容不再弹面板
+    const filename = `${filmId.value || 'record'}-${Math.round(videoEl.value?.currentTime ?? 0)}s.${result.ext}`
+    const blobUrl = URL.createObjectURL(result.blob)
+    openSharePanel({ kind: 'video', blobUrl, blob: result.blob, filename, busy: false })
+  }
+  finally {
+    finishingVideoRecord = false
+  }
+}
+
+/** DPlayer 内置截图按钮接管：clone 换节点移除 DPlayer 自带的「下载 DPlayer.png」监听，
+ * 换成本地截图（片名命名 + 自动保存 + 分享面板）。节点克隆保留图标/气泡样式，
+ * 且必须在 DPlayer 构造完成后做（其监听在构造期注册在原节点上）。 */
+function takeoverDPlayerScreenshotButton() {
+  const btn = playerLoader?.player.template?.camareButton
+  if (!btn) return
+  const clone = btn.cloneNode(true) as HTMLElement
+  btn.replaceWith(clone)
+  clone.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    screenshotVideo()
+  })
+  injectCacheButton(clone)
+  injectPosterShareButton(clone)
+}
+
+/** 海报分享按钮：clone 截图按钮插到它旁边（同组同款渲染，气泡/悬停/图标尺寸零成本对齐），
+ * 只换分享图标与气泡文案。磁力模式无截图按钮时没有注入锚点，海报入口走右键菜单。 */
+function injectPosterShareButton(camare: HTMLElement) {
+  if (!camare.parentElement) return
+  const btn = camare.cloneNode(true) as HTMLElement
+  btn.classList.add('dplayer-poster-icon')
+  btn.setAttribute('data-balloon', '分享海报')
+  const content = btn.querySelector('.dplayer-icon-content')
+  if (content) content.innerHTML = POSTER_SHARE_SVG
+  btn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    openPosterShare()
+  })
+  camare.parentElement.insertBefore(btn, camare.nextSibling)
+}
+
+// Material「share」节点图标：DPlayer 图标全是无 fill 属性的单 path（颜色由 .dplayer svg path{fill:#fff} 接管）
+const POSTER_SHARE_SVG
+  = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+    + '<path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11'
+    + 'c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81'
+    + 'C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16'
+    + 'c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z"/>'
+    + '</svg>'
+
+// ─── 缓存此集按钮（DPlayer 控制栏）：图标随缓存状态切换，气泡文案带下载进度 ───
+const CACHE_ICONS = {
+  // 下载（箭头 + 底托）
+  download: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 4h2v8.2l3.6-3.6L18 10l-6 6-6-6 1.4-1.4L11 12.2V4z"/><path d="M5 18h14v2H5z"/></svg>',
+  // 暂停（下载中，点击=暂停）
+  pause: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z"/></svg>',
+  // 对勾（已缓存 / 本地缓存播放）
+  check: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
+}
+let cacheBtnEl: HTMLElement | null = null
+
+function injectCacheButton(camare: HTMLElement) {
+  // torrent 模式无 CMS 源不适用缓存；播放器每次 initPlayer 重建时随接管流程重新注入
+  if (isTorrent.value || !camare.parentElement) return
+  const btn = camare.cloneNode(true) as HTMLElement
+  btn.classList.add('dplayer-cache-icon')
+  btn.setAttribute('data-balloon', '缓存此集')
+  const content = btn.querySelector('.dplayer-icon-content')
+  if (content) content.innerHTML = CACHE_ICONS.download
+  btn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    onCacheCurrent()
+  })
+  camare.parentElement.insertBefore(btn, camare.nextSibling)
+  cacheBtnEl = btn
+  syncCacheButton()
+}
+
+/** 缓存状态 → 图标与气泡文案（下载中气泡带百分比） */
+function syncCacheButton() {
+  const btn = cacheBtnEl
+  if (!btn) return
+  const e = cacheCurrent.value
+  const p = cacheProgress.value
+  let icon = CACHE_ICONS.download
+  let tip = '缓存此集'
+  if (currentSource.value === 'cache') {
+    icon = CACHE_ICONS.check
+    tip = '本地缓存播放'
+  }
+  else if (e?.status === 'downloading') {
+    icon = CACHE_ICONS.pause
+    tip = p ? `下载中 ${p.percent}%，点击暂停` : '下载中，点击暂停'
+  }
+  else if (e?.status === 'queued') {
+    // queued 时点击走 download() 重入队（clearCancellation 后继续），不是暂停——文案对齐行为
+    icon = CACHE_ICONS.download
+    tip = '排队中，等待下载'
+  }
+  else if (e?.status === 'completed') {
+    icon = CACHE_ICONS.check
+    tip = '已缓存'
+  }
+  else if (e?.status === 'partial') {
+    tip = '未完成，点击继续'
+  }
+  btn.setAttribute('data-balloon', tip)
+  const content = btn.querySelector('.dplayer-icon-content')
+  if (content && content.innerHTML !== icon) content.innerHTML = icon
 }
 
 /** 画中画切换（浏览器 PiP；不支持的环境静默提示） */
@@ -256,6 +689,18 @@ const castDevices = ref<{ location: string, controlURL: string, friendlyName: st
 const castSearching = ref(false)
 const castActiveControl = ref('') // 投中设备的 controlURL（投屏中）
 const castError = ref('')
+
+// ─── 右上工具组收起/展开（默认收起，只留最右小圆标，减少对画面的遮挡）───
+const toolsExpanded = ref(false)
+
+function toggleToolsExpanded() {
+  toolsExpanded.value = !toolsExpanded.value
+  // 收起时连带关掉打开中的弹层，避免菜单悬在收起态的锚点上
+  if (!toolsExpanded.value) {
+    showSubtitleMenu.value = false
+    showCastMenu.value = false
+  }
+}
 
 const castable = computed(() => {
   const url = currentPlayUrl.value
@@ -437,16 +882,6 @@ function cacheCurrentEntry() {
 
 const cacheCurrent = computed(() => cacheCurrentEntry())
 
-const cacheCurrentLabel = computed(() => {
-  if (currentSource.value === 'cache') return '本地缓存播放'
-  const e = cacheCurrent.value
-  if (!e) return '缓存此集'
-  if (e.status === 'downloading') return '下载中，点击暂停'
-  if (e.status === 'completed') return '已缓存'
-  if (e.status === 'partial') return '未完成，点击继续'
-  return '缓存此集'
-})
-
 const cacheProgress = computed(() => {
   const e = cacheCurrent.value
   if (!e || e.status !== 'downloading') return null
@@ -461,17 +896,8 @@ const cacheProgress = computed(() => {
   }
 })
 
-function formatBytes(n: number): string {
-  if (!n) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let i = 0
-  let v = n
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
-}
+// 缓存状态变化同步到控制栏图标按钮（图标/气泡文案），必须在 cacheProgress 声明之后注册
+watch([cacheCurrent, cacheProgress, currentSource], syncCacheButton)
 
 async function onCacheCurrent() {
   const rawUrl = playUrls.value[currentIndex.value]
@@ -737,6 +1163,8 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       adStripLoader,
       // desktop 独有:弹幕 + 右键标记片头/片尾
       extendOptions: async (options) => {
+        // DPlayer 内置截图按钮（接管逻辑见 takeoverDPlayerScreenshotButton）
+        options.screenshot = true
         // LunaTV 式标记:右键把当前位置记为片头结束点/片尾开始点(全番生效)
         options.contextmenu = [
           { text: '加载本地字幕…', click: () => subtitle.loadLocal() },
@@ -745,6 +1173,10 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
           { text: '关闭字幕', click: () => { if (subtitle.loadedName.value) subtitle.dispose() } },
           { text: '标记片头（当前位置）', click: () => markIntroFromCurrent() },
           { text: '标记片尾（当前位置）', click: () => markOutroFromCurrent() },
+          // DPlayer 菜单 DOM 只构建一次，文字改不了；录制状态看播放器左上角角标
+          { text: '录制 GIF（保存最近 12 秒）', click: () => toggleGifRecord() },
+          { text: '录制视频（R 键开关）', click: () => toggleVideoRecord() },
+          { text: '分享海报到微信', click: () => openPosterShare() },
         ]
         if (playerStore.danmakuEnabled && !isTorrent.value) {
           const api = playerStore.danmakuApi.trim().replace(/\/v3\/?$/i, '').replace(/\/+$/, '')
@@ -919,6 +1351,8 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
 
   videoEl.value = playerLoader!.video
+  // 内置相机按钮接本地截图（clone 换节点摘掉 DPlayer 默认「下载 DPlayer.png」回调）
+  takeoverDPlayerScreenshotButton()
 }
 
 /** 快速跳过：跳到 OP 结束区域（+quickSkipSeconds）。尚无片头标记时落点即 head（零成本学习，不覆盖精确标记）。 */
@@ -998,6 +1432,14 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
     playerLoader.destroy()
     playerLoader = null
   }
+  // 截图/GIF/录屏:换集丢弃未完成的录制与分享面板（GIF/视频 blob 一并回收）
+  gifRecorder.dispose()
+  videoRecorder.dispose()
+  gifStatus.value = null
+  recStatus.value = null
+  if (sharePanel.value) closeSharePanel()
+  posterModal.value = null
+  cacheBtnEl = null
   videoEl.value = null
   playerEpisodeIndex = -1
 }
@@ -1303,9 +1745,51 @@ const {
           跳过片头 {{ playerStore.quickSkipSeconds }}s
         </button>
 
-        <!-- 右上工具组：字幕 / 磁力 + 箭头弹出菜单 -->
+        <!-- GIF/视频录制状态角标（菜单文案改不了，录制状态全靠这里） -->
+        <div v-if="gifStatus" class="gif-status-badge">
+          <template v-if="gifStatus.phase === 'recording'">
+            <span class="gif-rec-dot"></span>
+            GIF 录制中 {{ (gifStatus.elapsedMs / 1000).toFixed(1) }}s（保存最近 12 秒）
+          </template>
+          <template v-else>生成 GIF 中 {{ Math.round(gifStatus.progress * 100) }}%</template>
+        </div>
+        <div v-if="recStatus" class="gif-status-badge">
+          <span class="gif-rec-dot"></span>
+          视频录制中 {{ (recStatus.elapsedMs / 1000).toFixed(0) }}s（最长 10 分钟，再按 R 结束）
+        </div>
+
+        <!-- 截图/GIF/录屏 分享面板：微信 PC 无第三方发送 API，一键分享 = 进剪贴板 + 拉起微信 + Ctrl+V -->
+        <div v-if="sharePanel" class="share-mask" @click.self="closeSharePanel">
+          <div class="share-card">
+            <div class="share-title">{{ sharePanel.kind === 'image' ? '截图完成' : sharePanel.kind === 'gif' ? 'GIF 已生成' : '录制完成' }}</div>
+            <div class="share-preview">
+              <video v-if="sharePanel.kind === 'video'" :src="sharePanel.blobUrl" controls></video>
+              <img v-else :src="sharePanel.kind === 'image' ? sharePanel.dataUrl : sharePanel.blobUrl" alt="预览">
+            </div>
+            <div class="share-filename">{{ sharePanel.filename }}</div>
+            <div class="share-actions">
+              <button class="share-btn primary" :disabled="sharePanel.busy" @click="sharePanelToWeixin">
+                {{ sharePanel.busy ? '处理中…' : '分享到微信' }}
+              </button>
+              <button
+                v-if="sharePanel.kind !== 'image'"
+                class="share-btn"
+                :disabled="sharePanel.busy"
+                @click="saveShareFile"
+              >保存{{ sharePanel.kind === 'gif' ? ' GIF' : '视频' }}</button>
+              <button class="share-btn" @click="closeSharePanel">关闭</button>
+            </div>
+            <div class="share-hint">
+              {{ sharePanel.kind === 'image'
+                ? '截图已自动进剪贴板：现在就可以去微信聊天窗口 Ctrl+V 发送；「分享到微信」会再帮你打开微信'
+                : `分享 = ${sharePanel.kind === 'gif' ? 'GIF 文件' : '视频文件'}进剪贴板并自动打开微信，在聊天窗口 Ctrl+V 粘贴发送` }}
+            </div>
+          </div>
+        </div>
+
+        <!-- 右上工具组：默认整组收起，点最右侧小圆标展开（换源/字幕/磁力/投屏/字幕选项） -->
         <div v-if="showSubtitleMenu || showCastMenu" class="tools-backdrop" @click="showSubtitleMenu = false; showCastMenu = false"></div>
-        <div class="media-tools">
+        <div class="media-tools" :class="{ collapsed: !toolsExpanded }">
           <button
             v-if="!isTorrent"
             class="tool-btn"
@@ -1336,6 +1820,13 @@ const {
             @click.stop="showSubtitleMenu = !showSubtitleMenu"
           >
             <svg width="10" height="10" viewBox="0 0 16 16"><path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          </button>
+          <button
+            class="tool-btn tool-toggle"
+            :title="toolsExpanded ? '收起工具' : '展开工具'"
+            @click.stop="toggleToolsExpanded"
+          >
+            <svg width="10" height="10" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
           </button>
           <div v-if="showSubtitleMenu" class="tools-menu">
             <button class="menu-item" @click="subtitle.loadLocal(); showSubtitleMenu = false">
@@ -1431,25 +1922,6 @@ const {
         </div>
       </div>
 
-      <!-- 缓存当前集（torrent 模式无 CMS 源，不适用） -->
-      <div v-if="!isTorrent" class="cache-row">
-        <button
-          class="cache-btn"
-          :class="{ active: currentSource === 'cache' }"
-          :disabled="cacheBusy"
-          @click="onCacheCurrent"
-        >
-          <n-icon v-if="currentSource === 'cache'" :component="Checkmark" :size="16" class="cache-icon" />
-          <n-icon v-else-if="cacheCurrent?.status === 'downloading' || cacheCurrent?.status === 'queued'" :component="EllipsisHorizontal" :size="16" class="cache-icon" />
-          <n-icon v-else :component="DownloadOutline" :size="16" class="cache-icon" />
-          <span>{{ cacheCurrentLabel }}</span>
-        </button>
-        <div v-if="cacheProgress" class="cache-progress">
-          <div class="cache-progress-fill" :style="{ width: `${cacheProgress.percent}%` }"></div>
-          <span class="cache-progress-text">{{ cacheProgress.done }}/{{ cacheProgress.total }} · {{ formatBytes(cacheProgress.bytes) }}</span>
-        </div>
-      </div>
-
       <!-- 快捷导航（torrent 模式单文件，无选集概念） -->
       <div v-if="!isTorrent" class="quick-nav">
         <button class="nav-item prev" :class="{ disabled: currentIndex === 0 || syncDisableControls }" @click="prevEpisode">
@@ -1483,6 +1955,40 @@ const {
         </div>
       </aside>
     </div>
+
+    <!-- 海报分享：n-modal teleport 到 body 全窗口居中（不困在播放器容器里，打开前先退全屏） -->
+    <n-modal
+      :show="!!posterModal"
+      preset="card"
+      title="分享海报"
+      style="width: auto; max-width: 94vw"
+      @close="closePosterModal"
+      @mask-click="closePosterModal"
+    >
+      <div v-if="posterModal" class="poster-body">
+        <div class="poster-preview">
+          <img :src="posterModal.dataUrl" alt="分享海报">
+        </div>
+        <div class="poster-side">
+          <p class="poster-side-desc">封面已装裱成海报墙，扫码直接跳到这一集继续看。</p>
+          <div class="poster-actions">
+            <button class="share-btn primary poster-btn" :disabled="!!posterAction" @click="posterShareToWeixin">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5C4 2.5 2.7 3.4 2.1 4.7L8 7.9l5.9-3.2C13.3 3.4 12 2.5 10.5 2.5h-5zM2 5.7v5.3c0 1.4 1.1 2.5 2.5 2.5h7c1.4 0 2.5-1.1 2.5-2.5V5.7L8 9 2 5.7z" fill="currentColor"/></svg>
+              {{ posterAction === 'weixin' ? '处理中…' : '分享到微信' }}
+            </button>
+            <button class="share-btn poster-btn" :disabled="!!posterAction" @click="posterSave">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v8.6m0 0L4.7 6.8M8 10.1l3.3-3.3M2.5 12.5v1.5h11v-1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              保存海报
+            </button>
+            <button class="share-btn poster-btn text-btn" :disabled="!!posterAction" @click="posterCopy">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="9" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11.5 4V2.8c0-.4-.3-.8-.8-.8H3.8c-.4 0-.8.3-.8.8v8.4c0 .4.3.8.8.8H4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              复制图片
+            </button>
+          </div>
+          <p class="poster-side-foot">二维码指向当前剧集的播放地址；部分源的地址有时效，尽早扫码。</p>
+        </div>
+      </div>
+    </n-modal>
   </div>
 </template>
 
@@ -1626,6 +2132,218 @@ const {
 .quick-skip-btn:hover { background: var(--accent); transform: scale(1.04); }
 .quick-skip-btn:active { transform: scale(0.97); }
 
+/* GIF 录制/生成角标（左上角，避开 DPlayer 控件区） */
+.gif-status-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 12px;
+  z-index: 12;
+  pointer-events: none;
+}
+.gif-rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  animation: gif-rec-blink 1s ease-in-out infinite;
+}
+@keyframes gif-rec-blink { 50% { opacity: 0.25; } }
+
+/* 截图/GIF 分享面板 */
+.share-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.7);
+  z-index: 20;
+}
+.share-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, 86%);
+  max-height: 86%;
+  padding: 18px;
+  border-radius: 12px;
+  background: #1f1f1f;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.share-title { font-size: 15px; font-weight: 700; color: #fff; }
+.share-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #000;
+  overflow: hidden;
+}
+.share-preview img {
+  max-width: 100%;
+  max-height: 46vh;
+  object-fit: contain;
+  display: block;
+}
+.share-preview video {
+  max-width: 100%;
+  max-height: 46vh;
+  display: block;
+}
+.share-filename {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-actions { display: flex; gap: 10px; }
+.share-btn {
+  flex: 1;
+  padding: 9px 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+.share-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); transform: scale(1.03); }
+.share-btn:disabled { opacity: 0.55; cursor: default; }
+.share-btn.primary { background: var(--accent); border-color: transparent; }
+.share-btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
+.share-hint { font-size: 11px; color: rgba(255, 255, 255, 0.4); line-height: 1.5; }
+
+/* 海报分享弹层（n-modal card 提供背景与边框）：海报本体是主角，预览给足尺寸，操作列靠右。
+   img 必须用显式 max-height——n-modal 卡片高度随内容生长，父级没有可参照的 100% 高度 */
+.poster-body {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+}
+.poster-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+.poster-preview img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(52vw, 480px);
+  max-height: min(68vh, 640px);
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+.poster-side {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+.poster-side-title {
+  margin: 0 0 2px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+.poster-side-desc {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.55);
+}
+.poster-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.poster-side-foot {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* 海报弹层按钮：覆盖通用 .share-btn 胶囊，统一圆角 12，三档清晰分层（主 / 次 / 文字），无外发光 */
+.poster-side .share-btn.poster-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease,
+    transform 0.1s ease, filter 0.18s ease;
+}
+.poster-side .share-btn.poster-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.poster-side .share-btn.poster-btn:active:not(:disabled) { transform: translateY(0.5px); }
+.poster-side .share-btn.poster-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* 主：accent 实色 + transparent border */
+.poster-side .share-btn.primary.poster-btn {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.poster-side .share-btn.primary.poster-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--accent);
+}
+
+/* 次：透明背景 + 1px outline border（明显但低权重） */
+.poster-side .share-btn.poster-btn:not(.primary):not(.text-btn) {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.poster-side .share-btn.poster-btn:not(.primary):not(.text-btn):hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+/* 文字按钮：复制图片 / 关闭，最弱权重 */
+.poster-side .share-btn.text-btn.poster-btn {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  border: 1px solid transparent;
+  padding: 7px 14px;
+  font-size: 12px;
+}
+.poster-side .share-btn.text-btn.poster-btn:hover:not(:disabled) {
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.03);
+}
+
 /* 右上工具组：字幕 / 磁力 / 弹出菜单 */
 .media-tools {
   position: absolute;
@@ -1660,6 +2378,20 @@ const {
 .tool-chevron.open { background: var(--accent); color: #fff; border-color: var(--accent); }
 .tool-chevron svg { transition: transform 0.2s; }
 .tool-chevron.open svg { transform: rotate(180deg); }
+
+/* 收起/展开：默认整组收起只留最右小圆标；胶囊淡出+右移（右缘锚定，小圆标位置不动） */
+.tool-toggle { padding: 6px 9px; }
+.tool-toggle svg { transition: transform 0.2s; }
+.media-tools:not(.collapsed) .tool-toggle svg { transform: rotate(180deg); }
+.media-tools .tool-btn {
+  transition: background 0.2s, color 0.2s, transform 0.15s, opacity 0.18s ease, visibility 0.18s;
+}
+.media-tools.collapsed .tool-btn:not(.tool-toggle) {
+  opacity: 0;
+  transform: translateX(8px);
+  visibility: hidden;
+  pointer-events: none;
+}
 
 .tools-menu {
   position: absolute;
@@ -1743,70 +2475,6 @@ const {
 .info-body { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .info-title { font-size: 16px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .info-ep { font-size: 12px; color: var(--accent); font-weight: 500; }
-
-/* 缓存当前集 */
-.cache-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 20px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.cache-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s;
-  flex-shrink: 0;
-}
-.cache-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.cache-btn.active {
-  color: var(--accent);
-  background: var(--accent-bg);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.cache-btn:disabled { opacity: 0.6; cursor: default; }
-.cache-icon {
-  width: 16px;
-  display: inline-flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-  line-height: 1;
-}
-.cache-progress {
-  flex: 1;
-  height: 20px;
-  position: relative;
-  background: var(--bg-elevated);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.cache-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 25%, transparent);
-  transition: width 0.3s ease;
-}
-.cache-progress-text {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
 
 /* 快捷导航 */
 .quick-nav { display: flex; gap: 10px; }
