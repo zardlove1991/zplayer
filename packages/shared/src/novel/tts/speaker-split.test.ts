@@ -77,6 +77,22 @@ describe('splitSpeakerRuns 说话人定档', () => {
     expect(runs[1]!.speaker).toBe('萧薰儿')
   })
 
+  it('overrides 不吃引号内的提及（被谈论的人不是说话人）', () => {
+    const runs = splitSpeakerRuns('小丫头问道：「娘亲，纳兰嫣然厉害吗？」', { 纳兰嫣然: 'female' })
+    expect(runs[1]!.kind).toBe('child')
+    expect(runs[1]!.speaker).not.toBe('纳兰嫣然')
+  })
+
+  it('主语候选兜底：主语隔状语从句离动词太远（小丫头…怯生生地问道 → child）', () => {
+    const runs = splitSpeakerRuns('小丫头拉着母亲的衣角，怯生生地问道：「娘亲，我们能进去吗？」')
+    expect(runs[1]!.kind).toBe('child')
+  })
+
+  it('主语候选不误伤残句窗口（「他疯了！」有人惊呼 → unknown）', () => {
+    const runs = splitSpeakerRuns('「他疯了！」有人惊呼。')
+    expect(runs[0]!.kind).toBe('unknown')
+  })
+
   it('无名对话（互文式）→ unknown 无 speaker，由引擎按旁白对立声部解析', () => {
     const runs = splitSpeakerRuns('「什么？」「你说呢？」')
     expect(runs).toHaveLength(2)

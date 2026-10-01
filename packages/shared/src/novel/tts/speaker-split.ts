@@ -33,8 +33,8 @@ const VERB_NAME_RE = /([\u4e00-\u9fff]{1,6}?)[^一-鿿]{0,2}(?:说道|笑道|骂
 /** 纯动词开头的引言（「说道：『…』」无人名形式） */
 const VERB_ONLY_RE = /^(?:说道|笑道|骂道|问道|答道|喊道|叫道|吼道|叹道|喝道|唱道|念道|回道|开口道|接口道|附和道|冷笑道|冷声道|沉声道|低声道|娇声道|朗声道|高声道|淡淡道|缓缓道|喃喃道|嘀咕|嘟囔|喃喃|急道|忙道|道|说|问|答|喊|叫|吼|叹|喝|念|劝|骂|讲)[^一-鿿]/
 
-/** 人名尾部的动作/修饰/连接词（「萧炎点点头，道」「萧炎却道」→ 剥到只剩名字） */
-const NAME_TAIL_RE = /(?:淡淡|缓缓|微微|轻轻|忽然|突然|连忙|急忙|大声|小声|低声|高声|轻声|冷冷|笑着|接着|随即|顿时|连连|沉声|厉声|柔声|哑声|一笑|点点头|摇摇头|笑了笑|点头|摇头|摆手|咬牙|挑眉|耸肩|咧嘴|苦笑|冷笑|嗤笑|嘿嘿|哈哈|呵呵|地|却|还|都|再|而|便|就|又|才|亦|竟|笑|嗤|嘿)$/
+/** 人名尾部的动作/修饰/连接/状语词（「萧炎点点头，道」「小丫头怯生生地问道」→ 剥到只剩名字） */
+const NAME_TAIL_RE = /(?:淡淡|缓缓|微微|轻轻|忽然|突然|连忙|急忙|大声|小声|低声|高声|轻声|冷冷|笑着|接着|随即|顿时|连连|沉声|厉声|柔声|哑声|一笑|点点头|摇摇头|笑了笑|点头|摇头|摆手|咬牙|挑眉|耸肩|咧嘴|苦笑|冷笑|嗤笑|嘿嘿|哈哈|呵呵|怯生生|小心翼翼|慢悠悠|笑嘻嘻|乐呵呵|气呼呼|气冲冲|急匆匆|恭恭敬敬|毕恭毕敬|结结巴巴|吞吞吐吐|斩钉截铁|一本正经|郑重其事|不紧不慢|不慌不忙|漫不经心|若有所思|意味深长|无可奈何|地|却|还|都|再|而|便|就|又|才|亦|竟|笑|嗤|嘿)$/
 
 /** 名字首部的虚词/介词（「一旁的萧战」→ 剥掉「的」） */
 const NAME_HEAD_CHARS = '的了着又便就也才只和与跟同对向朝往从被让给在是把将还都再而亦'
@@ -43,8 +43,8 @@ const FEMALE_SUFFIXES = ['女', '姐', '妹', '嫂', '娘', '婆', '姨', '姑',
 const MALE_SUFFIXES = ['男', '爷', '叔', '伯', '哥', '弟', '兄', '公', '翁', '爹', '爸', '舅', '先生', '公子', '少爷', '陛下', '王爷', '皇上', '太子', '汉子', '老头', '老汉', '老者', '老翁', '大叔', '叔叔', '伯伯', '师兄', '师弟', '师父', '师傅', '师叔', '师伯', '少年', '长老', '大汉', '老爷', '晚辈', '前辈', '父亲', '爸爸']
 const CHILD_WORDS = ['小孩', '孩子', '孩童', '娃', '童', '小鬼', '奶', '幼', '稚', '豆丁', '丫头', '小妹', '小弟', '小家伙', '娃娃', '幼童', '孩提']
 
-/** 旁白窗内强童标记（无名字时的兜底：小家伙笑道/小孩喊道 写法） */
-const STRONG_CHILD_RE = /(?:小孩|孩子|孩童|娃娃|小家伙|奶娃)[^。！？]{0,6}$/
+/** 旁白窗内强童标记兜底（小孩喊道/小丫头怯生生地问道 等无名写法） */
+const STRONG_CHILD_RE = /(?:小孩|孩子|孩童|娃娃|小家伙|奶娃|小丫头|小女孩|小男孩)[^。！？]{0,12}$/
 
 /** 多角色音色方案中 run 实际使用的 voice id（unknown 解析规则见文件头注释） */
 export function resolveRunVoice(
@@ -107,10 +107,28 @@ function attributeByVerbs(pre: string): { name: string | null, kind: SpeakerKind
   return { name, kind: null }
 }
 
-/** 全段级 overrides：角色名（子串）命中上下文即生效 */
-function attributeByOverrides(context: string, overrides: Record<string, SpeakerKind>): { speaker: string, kind: SpeakerKind } | null {
+/** 主语候选兜底：动词所在句（最后一个句读之后）的首个逗号小节的 3/2/4 字前缀过词表
+ *  （覆盖主语离动词过远、中间隔状语从句的写法：「小丫头拉着母亲的衣角，怯生生地问道」）。
+ *  限定最后一句防吃到窗口里上一句话的主语；前缀过不了词表即自然放弃，无误伤面。 */
+function attributeByLeadingSubject(pre: string): { name: string, kind: SpeakerKind } | null {
+  const sentence = (pre.split(/[。！？；!?;]/).pop()) ?? ''
+  const head = (sentence.split(/[，、,：:…—\s]/)[0]) ?? ''
+  if (!head) return null
+  for (const len of [3, 2, 4]) {
+    if (head.length < len) continue
+    const name = head.slice(0, len)
+    const kind = kindFromName(name)
+    if (kind) return { name, kind }
+  }
+  return null
+}
+
+/** 全段级 overrides：角色名（子串）命中归属窗（引号前旁白 + 引号后叙述）即生效。
+ *  刻意不含引号内文本——对话里「被提及」的名字（「他要打败纳兰嫣然吗？」）不是说话人。 */
+function attributeByOverrides(pre: string, post: string, overrides: Record<string, SpeakerKind>): { speaker: string, kind: SpeakerKind } | null {
+  const ctx = pre + post
   for (const key of Object.keys(overrides)) {
-    if (key && context.includes(key)) return { speaker: key, kind: overrides[key]! }
+    if (key && ctx.includes(key)) return { speaker: key, kind: overrides[key]! }
   }
   return null
 }
@@ -172,8 +190,7 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
     i = closeIdx + 1
     let kind: SpeakerRun['kind'] = 'unknown'
     let speaker: string | undefined
-    const ctx = pre + text.slice(quoteOpen, closeIdx + 1) + post
-    const byOverride = attributeByOverrides(ctx, overrides)
+    const byOverride = attributeByOverrides(pre, post, overrides)
     if (byOverride) {
       kind = byOverride.kind
       speaker = byOverride.speaker
@@ -181,12 +198,25 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
     else {
       let byVerb = attributeByVerbs(pre)
       if (!byVerb.name) byVerb = attributeByVerbs(post)
-      if (byVerb.name) {
+      if (byVerb.name && byVerb.kind) {
         speaker = byVerb.name
-        kind = byVerb.kind ?? 'unknown'
+        kind = byVerb.kind
       }
       else {
-        kind = attributeByPronoun(pre, post) ?? attributeByChildWord(pre) ?? 'unknown'
+        // 主语候选：真说话人离动词太远（隔状语/从句）时动词捕获会拿到垃圾，
+        // 窗口开头的前缀若能过词表则优先
+        const lead = attributeByLeadingSubject(pre)
+        if (lead) {
+          speaker = lead.name
+          kind = lead.kind
+        }
+        else if (byVerb.name) {
+          speaker = byVerb.name
+          kind = 'unknown'
+        }
+        else {
+          kind = attributeByPronoun(pre, post) ?? attributeByChildWord(pre) ?? 'unknown'
+        }
       }
     }
     runs.push({ text: text.slice(quoteOpen, closeIdx + 1).trim(), kind, speaker })

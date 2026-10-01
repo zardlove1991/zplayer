@@ -1637,7 +1637,7 @@ onUnload(() => {
             {{ ttsParagraph >= 0 ? ttsParagraph + 1 : 0 }}/{{ ttsTotal }}
           </text>
           <text class="tts-mini-sub" :style="{ color: currentTheme.menuText }">
-            {{ ttsVoiceGender === 'male' ? '男声' : '女声' }}{{ ttsMultiVoice ? '·分声' : '' }} · {{ String(ttsRate).replace(/\.?0+$/, '') }}x · 展开
+            {{ ttsVoiceGender === 'male' ? '男声' : '女声' }}{{ ttsEngineName === 'edge' && ttsMultiVoice ? '·分声' : '' }} · {{ String(ttsRate).replace(/\.?0+$/, '') }}x · 展开
           </text>
         </view>
         <view class="tts-mini-close" @tap="toggleTts">
