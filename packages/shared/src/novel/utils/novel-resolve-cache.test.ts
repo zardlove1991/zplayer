@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
-import { localStorageResolveCache } from './novel-resolve-cache'
+import { localStorageResolveCache, RESOLVE_CACHE_STORAGE_KEY } from './novel-resolve-cache'
 import { setPlatformStorage, type PlatformStorage } from '../../core'
 
 function memoryBacking(): PlatformStorage & { backing: Map<string, any> } {
@@ -54,7 +54,7 @@ describe('localStorageResolveCache（注入 PlatformStorage 后）', () => {
       const a = localStorageResolveCache()
       a.set('k', [{ site: 'sourceB', bookId: 'b1', title: 'T', author: 'A' }])
       vi.advanceTimersByTime(1100) // PERSIST_DEBOUNCE_MS = 1000
-      expect(impl.backing.get('__novel_rank_resolve_cache__')).toEqual({
+      expect(impl.backing.get(RESOLVE_CACHE_STORAGE_KEY)).toEqual({
         k: { result: [{ site: 'sourceB', bookId: 'b1', title: 'T', author: 'A' }], cachedAt: expect.any(Number) },
       })
       const b = localStorageResolveCache()
@@ -67,7 +67,7 @@ describe('localStorageResolveCache（注入 PlatformStorage 后）', () => {
   it('存量裸 JSON 字符串兼容：uni 对无 envelope 的旧数据原样返回 string', () => {
     const impl = memoryBacking()
     impl.backing.set(
-      '__novel_rank_resolve_cache__',
+      RESOLVE_CACHE_STORAGE_KEY,
       JSON.stringify({ old: { result: [{ site: 's', bookId: 'b', title: 'T', author: 'A' }], cachedAt: 1 } }),
     )
     setPlatformStorage(impl)
@@ -77,7 +77,7 @@ describe('localStorageResolveCache（注入 PlatformStorage 后）', () => {
 
   it('损坏 JSON（string 形态）不抛，当空缓存', () => {
     const impl = memoryBacking()
-    impl.backing.set('__novel_rank_resolve_cache__', '{broken json')
+    impl.backing.set(RESOLVE_CACHE_STORAGE_KEY, '{broken json')
     setPlatformStorage(impl)
     const c = localStorageResolveCache()
     expect(c.getEntry('nonexistent')).toBeUndefined()

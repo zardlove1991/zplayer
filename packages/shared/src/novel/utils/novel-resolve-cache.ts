@@ -23,7 +23,10 @@ export interface ResolveCache {
   clear(): void
 }
 
-const STORAGE_KEY = '__novel_rank_resolve_cache__'
+// v2：旧键下存量「瘦结果」正向缓存（写入时源少/部分源失败）按旧政策冻结 7 天，
+// 导致换源列表只剩单源；升版一次性作废，全量重解后按新政策（全源正常才落盘）重建。
+export const RESOLVE_CACHE_STORAGE_KEY = '__novel_rank_resolve_cache_v2__'
+const STORAGE_KEY = RESOLVE_CACHE_STORAGE_KEY
 /** FIFO 容量上限:旧实现条目永不淘汰,localStorage 单向膨胀直至写满静默失效 */
 const MAX_ENTRIES = 500
 /** 写回去抖:榜单一次加载写 30 条,合并为 1 次 storage 写 */

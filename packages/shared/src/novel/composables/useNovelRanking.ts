@@ -169,11 +169,12 @@ export async function resolveBookSources(
     (a, b) => scoreSource(b, title, author) - scoreSource(a, title, author),
   )
 
-  // 负缓存防污染(AGENTS 2026-08-29 AniSkip 教训:持久化负向结果写错比不缓存还糟):
-  // 「0 命中 + 有源失败」视为假阴性 —— 不落缓存,下次再查,断网不会污染 7 天候选。
-  // 「0 命中 + 全源正常」写权威空缓存(确实无书)。
-  // 「有命中」无论有无源失败都写 —— 命中结果已可用,不因个别源失败丢弃(有意取舍)。
-  if (sorted.length > 0 || errorCount === 0) {
+  // 缓存防污染（AGENTS 2026-08-29 AniSkip 教训：持久化结果写错比不缓存还糟）：
+  // 「有源失败」一律不落缓存 —— 命中结果本次照常返回（可用），但落 7 天会把
+  // 瘦结果冻结一周（源恢复/新导入书源后不再补全，榜单/分类点进详情永远只有
+  // 当前源）；「0 命中 + 有源失败」是假阴性同理不落；「全源正常应答」（无论
+  // 有无命中）才是权威快照，可缓存。
+  if (errorCount === 0) {
     cache.set(key, sorted)
   }
   return sorted
@@ -334,12 +335,16 @@ export async function resolveRankingProgressive(
 ): Promise<void> {
   const cache = options.cache ?? _defaultCache
   await parallelWithLimit(books, options.resolveConcurrency ?? 4, async (entry) => {
-    // 同源已 resolved 的不需要跨源解析
-    if (entry.resolved && entry.resolvedSources.length) return
+    // 已跨源增强过（>1 源）才跳过；同源快路径预置的单源条目（规则书源榜单/分类
+    // 拉取时 resolvedSources=[自身]）也要补跑跨源解析，否则详情换源永远只有当前源
+    if (entry.resolvedSources.length > 1) return
     try {
       const sources = await resolveOneAggregated(entry, cache)
-      entry.resolvedSources = sources
-      entry.resolved = sources[0] ?? null
+      if (sources.length) {
+        entry.resolvedSources = sources
+        entry.resolved = sources[0] ?? null
+      }
+      // 空结果：保留原 resolved（同源条目保持可点，不因本次解析失败变灰）
     }
     catch (e) {
       console.warn('[resolveRankingProgressive] 单条解析失败:', (e as Error)?.message || e)

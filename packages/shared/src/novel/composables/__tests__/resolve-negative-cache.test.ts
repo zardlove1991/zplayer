@@ -91,6 +91,14 @@ describe('resolveBookSources 负缓存防污染', () => {
     expect(setCalls).toEqual(['测试书::测试作者'])
   })
 
+  it('部分源失败但有命中 → 返回命中但不写缓存（瘦结果不冻结 7 天）', async () => {
+    setSearchAdapters([mkAdapter('a', 'hit'), mkAdapter('b', 'error')])
+    const { cache, setCalls } = mkCache()
+    const res = await resolveBookSources('测试书', '测试作者', cache)
+    expect(res).toHaveLength(1)
+    expect(setCalls).toEqual([])
+  })
+
   it('有命中 → 正常写缓存', async () => {
     setSearchAdapters([mkAdapter('a', 'hit'), mkAdapter('b', 'miss')])
     const { cache, setCalls, store } = mkCache()
