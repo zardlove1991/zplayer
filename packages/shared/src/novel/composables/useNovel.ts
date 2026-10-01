@@ -9,7 +9,7 @@
  *   - useNovelAdapter: get raw adapter for advanced usage (rankings, categories, etc.)
  */
 import { getAllNovelAdapters, getNovelAdapter, getSearchableNovelAdapters } from '../adapters/factory'
-import { novelMergeKey } from '../adapters/match'
+import { novelMergeKey, normalizeNovelKey } from '../adapters/match'
 import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
 import type { ChapterPage } from '../adapters/types'
 import { useNovelSourceStore } from '../stores/novel-source'
@@ -31,6 +31,32 @@ export function setBookHandoff(sources: NovelSearchResult[], title: string, auth
 export function peekBookHandoff(title: string, author: string): NovelSearchResult[] {
   if (!_bookHandoff || _bookHandoff.title !== title || _bookHandoff.author !== (author || '')) return []
   return _bookHandoff.sources
+}
+
+// ─── 跨源候选探测（列表 hover 预热 / 详情页消费，Promise 级会话 memo） ──
+// 用聚合搜索按书名精确匹配取同书合并组的全源候选（全源并行、单源 8s 超时）。
+// memo 存 Promise：hover 预热与详情页进页去重共享同一份在途请求，命中即秒出。
+
+const _sourceProbeMemo = new Map<string, Promise<NovelSearchResult[]>>()
+
+export function probeBookSources(title: string, author: string): Promise<NovelSearchResult[]> {
+  const key = `${normalizeNovelKey(title)}::${normalizeNovelKey(author)}`
+  if (!normalizeNovelKey(title)) return Promise.resolve([])
+  let p = _sourceProbeMemo.get(key)
+  if (!p) {
+    p = (async () => {
+      const { results } = await aggregatedSearch(title)
+      const t = normalizeNovelKey(title)
+      const a = normalizeNovelKey(author || '')
+      const group
+        = results.find(r => normalizeNovelKey(r.title) === t && normalizeNovelKey(r.author || '') === a)
+          ?? [...results].filter(r => normalizeNovelKey(r.title) === t).sort((x, y) => y.sourceCount - x.sourceCount)[0]
+      return group?.sources ?? []
+    })()
+    _sourceProbeMemo.set(key, p)
+    p.catch(() => _sourceProbeMemo.delete(key)) // 失败不缓存，下次重试
+  }
+  return p
 }
 
 // ─── merged search result (for aggregated cross-site search) ────────

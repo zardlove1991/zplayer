@@ -8,12 +8,11 @@ import {
   SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
 } from '@vicons/ionicons5'
 import {
-  aggregatedSearch, getNovelAdapter, normalizeNovelKey, peekBookHandoff, lookupBook, getNovelBookDetail,
+  getNovelAdapter, peekBookHandoff, probeBookSources, lookupBook, getNovelBookDetail,
   preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   normalizeNovelStatus,
   type NovelBook, type NovelChapter, type BookLookupHint, type NovelExportRecord, type NovelStreamFormat,
-  type NovelSearchResult,
 } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
 import { downloadNovelBook, cancelNovelBookDownload, type DownloadBookResult } from '@/utils/novel-cache'
@@ -39,8 +38,6 @@ const currentBookId = ref(routeBookId)
 const book = ref<NovelBook | null>(null)
 const loading = ref(true)
 const sourceOptions = ref<Array<{ label: string, key: string, bookId?: string }>>([])
-/** 会话级增强 memo：同书（书名::作者）只做一次全源探测（46 源请求不便宜），重复进出详情零请求 */
-const enhanceMemo = new Map<string, NovelSearchResult[]>()
 const fallbackTitle = ref(routeTitle)
 const descExpanded = ref(false)
 const exporting = ref(false)
@@ -105,19 +102,10 @@ async function refreshSources() {
   // resolveBookSources —— 后者逐源两次查询 + 并发 2 + 无超时，几十个规则源要
   // 跑几十秒，换源列表等不起（榜单/分类进来时交接候选也可能只有当前源）。
   // 取书名精确匹配的合并组（作者变体分组时兜底取同书名最大组），并集增强。
+  // 后台跨源增强：probeBookSources 是共享的 Promise 级 memo（列表页 hover 预热与
+  // 这里消费同一份在途探测），命中即秒出全量候选；未预热也就一次聚合搜索（≤8s）
   try {
-    const memoKey = `${book.value.title}::${book.value.author || ''}`
-    let srcs = enhanceMemo.get(memoKey)
-    if (!srcs) {
-      const { results } = await aggregatedSearch(book.value.title)
-      const t = normalizeNovelKey(book.value.title)
-      const a = normalizeNovelKey(book.value.author || '')
-      const group
-        = results.find(r => normalizeNovelKey(r.title) === t && normalizeNovelKey(r.author || '') === a)
-          ?? [...results].filter(r => normalizeNovelKey(r.title) === t).sort((x, y) => y.sourceCount - x.sourceCount)[0]
-      srcs = group?.sources ?? []
-      enhanceMemo.set(memoKey, srcs)
-    }
+    const srcs = await probeBookSources(routeTitle || book.value.title, routeAuthor || book.value.author || '')
     const merged = new Map<string, { label: string, key: string, bookId?: string }>()
     for (const o of sourceOptions.value) merged.set(o.key, o)
     for (const s of srcs) if (!merged.has(s.site)) merged.set(s.site, toOption(s))
@@ -462,6 +450,8 @@ const lastReadChapter = computed(() => historyStore.getLastChapter(routeSite, ro
 const statusKind = computed(() => normalizeNovelStatus(book.value?.status))
 
 onMounted(async () => {
+  // 跨源探测与详情加载并行起跑（与列表页 hover 预热共享 memo，命中即秒出）
+  if (routeTitle) void probeBookSources(routeTitle, routeAuthor).catch(() => {})
   await load()
   if (book.value) refreshSources()
 })

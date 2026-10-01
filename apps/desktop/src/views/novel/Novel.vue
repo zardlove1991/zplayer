@@ -6,7 +6,7 @@ import {
   RANK_TABS, fetchRankingEntries, resolveRankingProgressive, type RankBook,
   useNovelSourceHealthStore, useNovelSourceHealth,
   novelDotClassFor, novelFormatRelativeTime, summarizeNovelHealth,
-  getAllNovelAdapters, setBookHandoff,
+  getAllNovelAdapters, setBookHandoff, probeBookSources,
   loadCategoryBooks, getNovelCategories, type CategoryBook,
   useNovelSourceStore,
   normalizeNovelStatus,
@@ -51,6 +51,11 @@ function openBook(book: RankBook) {
     setBookHandoff(book.resolvedSources, book.title || '', book.author || '')
     router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
   }
+}
+
+/** 卡片悬停预热跨源候选：详情页进页时 memo 命中即秒出全量换源列表（失败静默） */
+function prefetchSources(title?: string, author?: string) {
+  if (title) void probeBookSources(title, author || '').catch(() => {})
 }
 
 // ─── 分类模式 ──────────────────────────────────────────────
@@ -231,7 +236,7 @@ function onHealthDotClick(siteId: string) {
         <n-empty v-if="!books.length" :description="loadError || '暂无榜单数据'" class="empty" />
         <div v-else class="scroll-area">
           <div class="book-grid">
-            <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)">
+            <div v-for="(b, i) in books" :key="i" class="book-item" @click="openBook(b)" @mouseenter="prefetchSources(b.title, b.author)">
               <span class="book-rank">{{ b.rankIndex }}</span>
               <NovelCard
                 :cover-url="b.coverUrl"
@@ -277,7 +282,7 @@ function onHealthDotClick(siteId: string) {
           @load="handleCategoryLoad"
         >
           <div ref="bookGridRef" class="book-grid">
-            <div v-for="(b, i) in catBooks" :key="'cat' + i" class="book-item" @click="openCategoryBook(b)">
+            <div v-for="(b, i) in catBooks" :key="'cat' + i" class="book-item" @click="openCategoryBook(b)" @mouseenter="prefetchSources(b.title, b.author)">
               <NovelCard
                 :cover-url="b.coverUrl"
                 :title="b.title"
