@@ -36,8 +36,11 @@ export interface NovelTtsSpeakerPlan {
   maleVoice: string
   femaleVoice: string
   childVoice: string
-  /** 角色名 → 档位（手动指定，优先级高于词表推断） */
+  /** 角色名 → 档位（手动指定，窗口子串匹配，优先级最高） */
   overrides: Record<string, SpeakerKind>
+  /** 自动学习表（名字/名字前缀 → 档位）：只用于 unknown 档的角色名匹配，
+   *  不参与窗口子串匹配——常用词被误学时会劫持整段音色 */
+  learned?: Record<string, SpeakerKind>
 }
 
 export interface NovelTtsEngine {

@@ -138,6 +138,19 @@ describe('splitSpeakerRuns 说话人定档', () => {
     expect(splitSpeakerRuns('萧炎点点头，道：「嗯。」')[1]!.speaker).toBe('萧炎')
     expect(splitSpeakerRuns('萧炎微微一笑，道：「巧了。」')[1]!.speaker).toBe('萧炎')
   })
+
+  it('长描述句（用户实测）：说话人描述在引号后 27 字，窗扩到 32 字够到动词（白发老者→male）', () => {
+    const runs = splitSpeakerRuns('「秦师，如今元儿已是十三，一般这个年龄的少年，都已八脉成形，可以开始修炼了，那元儿？」身着明黄袍服的威严男子，期待的望着眼前的白发老者，问道。')
+    expect(runs).toHaveLength(2)
+    expect(runs[0]!.kind).toBe('male')
+    expect(runs[0]!.speaker).toBe('白发老者')
+    expect(runs[1]!.kind).toBe('narration')
+  })
+
+  it('称谓词表补男子/女子', () => {
+    expect(splitSpeakerRuns('威严男子沉声道：「放肆。」')[1]!.kind).toBe('male')
+    expect(splitSpeakerRuns('红衣女子轻笑道：「公子说笑了。」')[1]!.kind).toBe('female')
+  })
 })
 
 describe('inferSpeakerGenders 自动性别学习', () => {
@@ -182,6 +195,14 @@ describe('resolveRunVoice', () => {
     expect(resolveRunVoice(run('male'), plan, 'N', true)).toBe('M')
     expect(resolveRunVoice(run('female'), plan, 'N', false)).toBe('F')
     expect(resolveRunVoice(run('child'), plan, 'N', false)).toBe('C')
+  })
+
+  it('unknown：有 speaker 先查学习表（键可为名字前缀），无线索才默认男声', () => {
+    const plan = { maleVoice: 'M', femaleVoice: 'F', childVoice: 'C', learned: { 纳兰: 'female' as const } }
+    // 纳兰嫣然说话、词表判不出 → 学习表前缀命中 → 女声（而非默认男声）
+    expect(resolveRunVoice(run('unknown', '纳兰嫣然'), plan, 'N', false)).toBe('F')
+    // 不在学习表 → 维持男声默认
+    expect(resolveRunVoice(run('unknown', '萧炎'), plan, 'N', false)).toBe('M')
   })
 
   it('unknown：有 speaker 默认男声；无 speaker 取旁白对立声部', () => {

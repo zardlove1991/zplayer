@@ -44,11 +44,11 @@ const VERB_ONLY_RE = /^(?:说道|笑道|骂道|问道|答道|喊道|叫道|吼�
 /** 人名尾部的动作/修饰/连接/状语词（「萧炎点点头，道」「小丫头怯生生地问道」→ 剥到只剩名字） */
 const NAME_TAIL_RE = /(?:淡淡|缓缓|微微|轻轻|忽然|突然|连忙|急忙|大声|小声|低声|高声|轻声|冷冷|笑着|接着|随即|顿时|连连|沉声|厉声|柔声|哑声|一笑|点点头|摇摇头|笑了笑|点头|摇头|摆手|咬牙|挑眉|耸肩|咧嘴|苦笑|冷笑|嗤笑|嘿嘿|哈哈|呵呵|怯生生|小心翼翼|慢悠悠|笑嘻嘻|乐呵呵|气呼呼|气冲冲|急匆匆|恭恭敬敬|毕恭毕敬|结结巴巴|吞吞吐吐|斩钉截铁|一本正经|郑重其事|不紧不慢|不慌不忙|漫不经心|若有所思|意味深长|无可奈何|地|却|还|都|再|而|便|就|又|才|亦|竟|笑|嗤|嘿)$/
 
-/** 名字首部的虚词/介词（「一旁的萧战」→ 剥掉「的」） */
-const NAME_HEAD_CHARS = '的了着又便就也才只和与跟同对向朝往从被让给在是把将还都再而亦'
+/** 名字首部的虚词/介词（「一旁的萧战」「眼前的白发老者」→ 剥掉「的」「前的」） */
+const NAME_HEAD_CHARS = '的了着又便就也才只和与跟同对向朝往从被让给在是把将还都再而亦前后左右中外里旁边'
 
-const FEMALE_SUFFIXES = ['女', '姐', '妹', '嫂', '娘', '婆', '姨', '姑', '婶', '妈', '妃', '后', '姬', '母', '夫人', '小姐', '嬷', '丫头', '姑娘', '少女', '婶子', '婆婆', '奶奶', '姥姥', '丫鬟', '侍女', '妇人', '老妇', '大妈', '大姐', '妹子', '师姐', '师妹', '太后', '皇后', '公主', '娘娘', '母亲', '妈妈']
-const MALE_SUFFIXES = ['男', '爷', '叔', '伯', '哥', '弟', '兄', '公', '翁', '爹', '爸', '舅', '先生', '公子', '少爷', '陛下', '王爷', '皇上', '太子', '汉子', '老头', '老汉', '老者', '老翁', '大叔', '叔叔', '伯伯', '师兄', '师弟', '师父', '师傅', '师叔', '师伯', '少年', '长老', '大汉', '老爷', '晚辈', '前辈', '父亲', '爸爸']
+const FEMALE_SUFFIXES = ['女', '姐', '妹', '嫂', '娘', '婆', '姨', '姑', '婶', '妈', '妃', '后', '姬', '母', '夫人', '小姐', '嬷', '丫头', '姑娘', '少女', '婶子', '婆婆', '奶奶', '姥姥', '丫鬟', '侍女', '妇人', '老妇', '大妈', '大姐', '妹子', '师姐', '师妹', '太后', '皇后', '公主', '娘娘', '母亲', '妈妈', '女子']
+const MALE_SUFFIXES = ['男', '爷', '叔', '伯', '哥', '弟', '兄', '公', '翁', '爹', '爸', '舅', '先生', '公子', '少爷', '陛下', '王爷', '皇上', '太子', '汉子', '老头', '老汉', '老者', '老翁', '大叔', '叔叔', '伯伯', '师兄', '师弟', '师父', '师傅', '师叔', '师伯', '少年', '长老', '大汉', '老爷', '晚辈', '前辈', '父亲', '爸爸', '男子']
 const CHILD_WORDS = ['小孩', '孩子', '孩童', '娃', '童', '小鬼', '奶', '幼', '稚', '豆丁', '丫头', '小妹', '小弟', '小家伙', '娃娃', '幼童', '孩提']
 
 /** 纯名字的强女性尾字（武侠/玄幻命名惯例：薰儿/嫣然类）。保守清单，误判代价只是声音不对 */
@@ -60,19 +60,30 @@ const NAME_STOPWORDS = new Set(['他们', '她们', '它们', '自己', '大家'
 /** 旁白窗内强童标记兜底（小孩喊道/小丫头怯生生地问道 等无名写法） */
 const STRONG_CHILD_RE = /(?:小孩|孩子|孩童|娃娃|小家伙|奶娃|小丫头|小女孩|小男孩)[^。！？]{0,12}$/
 
-/** 多角色音色方案中 run 实际使用的 voice id（unknown 解析规则见文件头注释） */
+/** 多角色音色方案中 run 实际使用的 voice id。
+ *  unknown 档解析：提取到人名 → 先查学习表（键可为名字前缀，如「纳兰」⊂「纳兰嫣然」）
+ *  再默认男声；无名（「什么？」互文式）→ 旁白对立声部。 */
 export function resolveRunVoice(
   run: SpeakerRun,
-  plan: { maleVoice: string, femaleVoice: string, childVoice: string },
+  plan: { maleVoice: string, femaleVoice: string, childVoice: string, learned?: Record<string, SpeakerKind> },
   narrationVoice: string,
   narrationFemale: boolean,
 ): string {
+  const voiceOf = (kind: SpeakerKind) =>
+    kind === 'male' ? (plan.maleVoice || narrationVoice)
+      : kind === 'female' ? (plan.femaleVoice || narrationVoice)
+        : (plan.childVoice || narrationVoice)
   if (run.kind === 'narration') return narrationVoice || plan.maleVoice
-  if (run.kind === 'male') return plan.maleVoice || narrationVoice
-  if (run.kind === 'female') return plan.femaleVoice || narrationVoice
-  if (run.kind === 'child') return plan.childVoice || narrationVoice
-  // unknown：提取到人名 → 默认男声（具体角色多为男性视角主角）；无名 → 旁白对立声部
-  if (run.speaker) return plan.maleVoice || narrationVoice
+  if (run.kind !== 'unknown') return voiceOf(run.kind)
+  if (run.speaker) {
+    const learned = plan.learned ?? {}
+    const hit = learned[run.speaker]
+      ?? Object.entries(learned).find(([k]) => k && run.speaker!.includes(k))?.[1]
+    if (hit) return voiceOf(hit)
+    // 提取到人名但无任何性别线索：默认男声（具体角色多为男性视角主角）
+    return plan.maleVoice || narrationVoice
+  }
+  // 无名对话：取旁白对立声部，保证至少与旁白可区分
   return narrationFemale ? (plan.maleVoice || narrationVoice) : (plan.femaleVoice || narrationVoice)
 }
 
@@ -163,6 +174,11 @@ function attributeByChildWord(pre: string): SpeakerKind | null {
   return STRONG_CHILD_RE.test(pre) ? 'child' : null
 }
 
+/** 归属窗：说话人描述常是长串（「身着明黄袍服的威严男子，期待的望着眼前的白发老者，
+ *  问道。」从引号尾到动词 27 字）——12 字窗够不着动词会整段判 unknown 落错声部 */
+const PRE_WINDOW = 32
+const POST_WINDOW = 33
+
 /**
  * 段落 → 语音 run 序列。text 应为清洗后的正文（控制字符已替换）。
  * 引号不成对按普通字符处理，空引号对整体丢弃；相邻同档 run 合并（unknown 因
@@ -203,9 +219,9 @@ export function splitSpeakerRuns(text: string, overrides: Record<string, Speaker
     const quoteOpen = i
     // 引号前旁白（须在 narrationStart 推进前入列）
     pushNarration(quoteOpen)
-    const pre = text.slice(Math.max(narrationStart, quoteOpen - 24), quoteOpen)
+    const pre = text.slice(Math.max(narrationStart, quoteOpen - PRE_WINDOW), quoteOpen)
     // 后置归属窗截断在下一个引号前，防止串到后一句对话
-    const post = (text.slice(closeIdx + 1, closeIdx + 13).split(cutRe)[0]) ?? ''
+    const post = (text.slice(closeIdx + 1, closeIdx + POST_WINDOW).split(cutRe)[0]) ?? ''
     narrationStart = closeIdx + 1
     i = closeIdx + 1
     let kind: SpeakerRun['kind'] = 'unknown'

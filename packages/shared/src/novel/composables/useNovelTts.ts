@@ -268,8 +268,10 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
       maleVoice: settingStore.ttsVoiceMale,
       femaleVoice: settingStore.ttsVoiceFemale,
       childVoice: settingStore.ttsVoiceChild,
-      // 手动指定覆盖自动学习（spread 顺序：后者优先）
-      overrides: { ...learnedGenders.value, ...(settingStore.ttsSpeakerOverrides ?? {}) },
+      // 手动指定：窗口子串匹配（用户敲的是真名）；自动学习：只用于 unknown 档
+      // 角色名匹配——合流会让「身着」类误学常用词劫持整段音色
+      overrides: { ...(settingStore.ttsSpeakerOverrides ?? {}) },
+      learned: { ...learnedGenders.value },
     })
   }
 
