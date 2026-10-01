@@ -114,6 +114,9 @@ export function synthesizeEdgeTts({ url, messages }, { signal, timeoutMs = 30_00
       resetTimer()
     }
 
+    // 兜底计时器必须在 TLS 连接前就武装：tls.connect 无默认超时，TCP 黑洞时
+    // connect 回调永远不来，若此时才起 timer 就是无穿无限挂起（renderer 卡死无报错）
+    resetTimer()
     const sock = tls.connect({ host: EDGE_TTS_HOST, port: EDGE_TTS_PORT, servername: EDGE_TTS_HOST }, () => {
       sock.write(headLines.join('\r\n'))
       resetTimer()

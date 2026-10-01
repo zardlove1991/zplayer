@@ -258,8 +258,54 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
     }
   })
 
-  it('端到端（APP/H5 会话路径）：多角色方案下真实发出的 SSML 帧逐帧换声', async () => {
-    // 无 window（bridge 不可用）+ stub 全局 WebSocket 为 Mock —— 走 ensureSession 常驻会话路径，
+  it('合成失败必须可见：超时重试后 onError 报错，不再静默当「本段读完」跳过', async () => {
+    const errors: string[] = []
+    let invokeCount = 0
+    const api = {
+      invoke: (_channel: string, _data: unknown) => {
+        invokeCount++
+        return Promise.resolve({ ok: false, error: 'Edge TTS 连接超时', retryable: false })
+      },
+    }
+    const engine = new EdgeTtsEngine({ onError: (msg) => { errors.push(msg) } })
+    try {
+      await withWindow(api, async () => {
+        engine.speak('测试段落')
+        // 超时/无音频属瞬时错误 → 重试一次（共 2 次 invoke），仍失败则报错
+        await vi.waitFor(() => { expect(errors.length).toBeGreaterThan(0) }, { timeout: 3000 })
+        expect(invokeCount).toBe(2)
+        expect(errors[0]).toContain('超时')
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+
+  it('bridge 路径预取深度限 1：防播放 + 双预取每段 3 次突发握手触发限流', async () => {
+    let invokeCount = 0
+    const api = {
+      invoke: (_channel: string, _data: unknown) => {
+        invokeCount++
+        return new Promise(() => { /* 挂起，模拟合成中 */ })
+      },
+    }
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(api, async () => {
+        engine.prefetch('段落甲')
+        await vi.waitFor(() => { expect(invokeCount).toBe(1) }, { timeout: 2000 })
+        engine.prefetch('段落乙') // bridge 路径已有 1 条在途预取 → 跳过
+        await new Promise(r => setTimeout(r, 80))
+        expect(invokeCount).toBe(1)
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+
+  it('端到端（APP/H5 会话路径）：多角色方案下真实发出的 SSML 帧逐帧换声', async () => {    // 无 window（bridge 不可用）+ stub 全局 WebSocket 为 Mock —— 走 ensureSession 常驻会话路径，
     // 与 APP 逻辑层 / H5 dev 的线上路径同构
     MockWebSocket.instances = []
     vi.stubGlobal('WebSocket', MockWebSocket)

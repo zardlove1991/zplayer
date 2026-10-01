@@ -397,6 +397,12 @@ export function parseAudioFrame(buf: ArrayBuffer): EdgeAudioFrame | null {
 /** 连接建立阶段的失败（可安全地用新 token 重试） */
 class EdgeConnectError extends Error {}
 
+/** 瞬时合成失败：换新连接（新 token）可解——连接失败/握手被拒/超时/服务器挂起没回音频/意外关闭 */
+function isTransientSynthError(err: Error): boolean {
+  return err instanceof EdgeConnectError
+    || /超时|未收到音频|意外关闭|握手被拒|连接失败|连接错误/.test(err.message)
+}
+
 /** 拼接音频分片（浏览器路径包 Blob、APP 路径写临时文件共用） */
 function concatBytes(chunks: Uint8Array[]): Uint8Array {
   const total = chunks.reduce((n, c) => n + c.length, 0)
@@ -723,10 +729,13 @@ export class EdgeTtsEngine implements NovelTtsEngine {
    * speak() 到这段时直接命中，段间只剩起播。
    * APP 端合成完成后立刻预写盘（真机实测 bridge 写盘 ~18KB/s，占段间停顿大头；
    * 预写把它藏进上一段播放时间里，播放时直接播文件）。
+   * bridge 路径每条预取都是一次新的 TLS 握手（无常驻会话），深度限 1——
+   * 播放 + 2 并发预取 = 每段 3 次突发握手，实测会触发 Edge 反突发限流让预取静默失败。
    */
   prefetch(text: string): void {
     if (!text || this.prefetches.has(text) || this.prefetches.size >= 3) return
     if (!this.bridgeAvailable() && typeof WebSocket === 'undefined' && !uniSocketAvailable()) return
+    if (this.bridgeAvailable() && this.prefetches.size >= 1) return
     const entry: { sig: string, promise: Promise<Uint8Array | null>, file?: Promise<string> } = {
       sig: this.voiceSig(),
       promise: Promise.resolve(null),
@@ -752,6 +761,8 @@ export class EdgeTtsEngine implements NovelTtsEngine {
       })
       .catch((err) => {
         this.prefetches.delete(text)
+        // 静默失败会让「卡住没声音」无从排查：预取失败必须留日志（播放路径会现场合成兜底）
+        console.warn(`[tts:edge] 预取合成失败（播放时现场兜底）: ${err instanceof Error ? err.message : err}`)
         throw err
       })
     // 无人消费时吞掉 rejection（消费方 takePrefetched 对同一个 promise 有自己的 catch）
@@ -800,7 +811,13 @@ export class EdgeTtsEngine implements NovelTtsEngine {
         : '[tts:edge] 未命中预取，现场合成（priority 插队）')
       if (isStale()) return
       if (!hit) {
-        const bytes = await this.synthesizeText(text, { priority: true })
+        // 播放路径硬超时：主进程桥 30s/次 × 重试 2 次之外再兜一层，防渲染层被
+        // 挂起的 IPC 永久卡死（真机 2026-10-02：bridge connect 后无下文的无限等待）
+        const bytes = await this.withDeadline(
+          this.synthesizeText(text, { priority: true }),
+          75_000,
+          () => this.abortBridge(),
+        )
         if (isStale()) return
         if (!bytes || !bytes.length) {
           // 文本清洗后为空（防御）：当作本段已读完，直接推进下一段
@@ -824,6 +841,20 @@ export class EdgeTtsEngine implements NovelTtsEngine {
       if (isStale()) return
       this.callbacks.onError?.(err instanceof Error ? err.message : String(err))
     }
+  }
+
+  /** 硬超时包装：到点后执行 cleanup（如 abort 挂起的桥请求）并以错误拒绝，绝不永久挂起 */
+  private withDeadline<T>(promise: Promise<T>, ms: number, cleanup: () => void): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        try { cleanup() } catch { /* noop */ }
+        reject(new Error('Edge TTS 合成超时（已取消挂起请求）'))
+      }, ms)
+      promise.then(
+        (v) => { clearTimeout(timer); resolve(v) },
+        (err) => { clearTimeout(timer); reject(err) },
+      )
+    })
   }
 
   /** 取出并消费该文本的预取结果；预取失败（reject）返回 null，由现场合成兜底 */
@@ -876,38 +907,33 @@ export class EdgeTtsEngine implements NovelTtsEngine {
   }
 
   /**
-   * 合成一段文本为音频字节。null = 文本清洗后为空。
+   * 合成一段文本为音频字节。null 仅表示文本清洗后为空；合成失败一律抛错
+   * （返回 null 会被播放路径误当成「本段读完」静默跳过/卡住，2026-10-02 真机教训）。
    * bridge（desktop 主进程桥）→ 每次一次性 IPC 合成；否则 → 常驻会话排队
-   * （priority = 播放路径插队）。连接建立阶段失败用重连（新 token）重试一次。
+   * （priority = 播放路径插队）。瞬时失败（连接失败/握手被拒/超时/没收到音频）
+   * 用重连（新 token 新连接）重试一次。
    */
   private async synthesizeText(text: string, opts: { priority?: boolean, retry?: boolean } = {}): Promise<Uint8Array | null> {
     const messages = this.buildMessages(text)
     if (!messages.length) return null
-    if (this.bridgeAvailable()) {
-      const maxAttempts = opts.retry === false ? 1 : 2
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const secMsGec = await generateSecMsGec()
-        try {
-          return await this.synthesizeViaBridge(messages, secMsGec, !!opts.priority)
-        }
-        catch (err) {
-          if (err instanceof EdgeConnectError && attempt + 1 < maxAttempts) continue
-          throw err
-        }
-      }
-      return null
-    }
     const maxAttempts = opts.retry === false ? 1 : 2
+    let lastErr: Error | null = null
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
+        if (this.bridgeAvailable()) {
+          const secMsGec = await generateSecMsGec()
+          return await this.synthesizeViaBridge(messages, secMsGec, !!opts.priority)
+        }
         return await this.ensureSession().request(messages, !!opts.priority)
       }
       catch (err) {
-        if (err instanceof EdgeConnectError && attempt + 1 < maxAttempts) continue
-        throw err
+        lastErr = err instanceof Error ? err : new Error(String(err))
+        // 超时/没收到音频/意外关闭历史上不算「连接阶段失败」，但同样是换连接可解的
+        // 瞬时故障（服务器挂起、限流），不重试会让段落静默卡住或被跳过
+        if (!isTransientSynthError(lastErr) || attempt + 1 >= maxAttempts) throw lastErr
       }
     }
-    return null
+    throw lastErr ?? new Error('Edge TTS 合成失败')
   }
 
   private ensureSession(): EdgeSynthesisSession {
@@ -977,9 +1003,9 @@ export class EdgeTtsEngine implements NovelTtsEngine {
         messages: frames,
       }).then((res: any) => {
         if (settled) return
-        settled = true
-        if (this.bridgeAbort === abortFn) this.bridgeAbort = null
         if (res && res.ok && typeof res.audio === 'string' && res.audio.length) {
+          settled = true
+          if (this.bridgeAbort === abortFn) this.bridgeAbort = null
           try {
             resolve(Uint8Array.from(atob(res.audio), c => c.charCodeAt(0)))
           }
@@ -988,6 +1014,9 @@ export class EdgeTtsEngine implements NovelTtsEngine {
           }
           return
         }
+        // 失败路径必须经 fail() 落定（fail 自己管 settled）——先前在进入前就置
+        // settled=true，fail 的守卫直接吞掉 reject，主进程返回 {ok:false} 时渲染层
+        // 永久挂起（2026-10-02 真机「bridge connect 后无下文卡住」的根因）
         fail(res?.error || 'Edge TTS 合成失败', !!(res && res.retryable))
       }).catch((err: unknown) => {
         // IPC 调用本身失败（主进程服务未注册 / 序列化错误）→ 连接阶段失败，允许用新 token 重试
