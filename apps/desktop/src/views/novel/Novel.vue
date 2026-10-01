@@ -6,7 +6,7 @@ import {
   RANK_TABS, fetchRankingEntries, resolveRankingProgressive, type RankBook,
   useNovelSourceHealthStore, useNovelSourceHealth,
   novelDotClassFor, novelFormatRelativeTime, summarizeNovelHealth,
-  getAllNovelAdapters,
+  getAllNovelAdapters, setBookHandoff,
   loadCategoryBooks, getNovelCategories, type CategoryBook,
   useNovelSourceStore,
   normalizeNovelStatus,
@@ -47,6 +47,8 @@ async function load() {
 function openBook(book: RankBook) {
   const r = book.resolved
   if (r) {
+    // 榜单解析已算出全源候选：交接给详情页，换源列表零延迟上屏（与搜索页同语义）
+    setBookHandoff(book.resolvedSources, book.title || '', book.author || '')
     router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
   }
 }
@@ -113,6 +115,8 @@ function switchMode(m: 'rank' | 'category') {
 function openCategoryBook(book: CategoryBook) {
   const r = book.resolved
   if (r) {
+    // 分类解析已算出全源候选：交接给详情页（与榜单/搜索同语义）
+    setBookHandoff(book.resolvedSources, book.title || '', book.author || '')
     router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
   }
 }
