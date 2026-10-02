@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton, NInfiniteScroll } from 'naive-ui'
 import {
@@ -12,6 +12,7 @@ import {
   normalizeNovelStatus,
 } from '@zplayer/shared/novel'
 import type { Gender, RankKey } from '@zplayer/shared/novel'
+import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { useInfiniteScrollGrid } from '../../composables/useInfiniteScrollGrid'
 
@@ -117,6 +118,53 @@ function switchMode(m: 'rank' | 'category') {
   if (m === 'category' && !catBooks.value.length) void reloadCategory()
 }
 
+// ─── tab 条（与首页分类条同款 TabBar：单行横向滚动 + 悬停滚轮横滚） ───
+const rankTabItems = computed(() => rankTabs.map(t => ({ key: t.key, label: t.name })))
+const categoryTabItems = computed(() => NOVEL_CATEGORIES.value.map(c => ({ key: c.id, label: c.name })))
+
+function onRankTabSelect(key: string) {
+  activeRank.value = key as RankKey
+  load()
+}
+
+const categoryBarRef = ref<HTMLElement | null>(null)
+let tabsScroller: HTMLElement | null = null
+
+function onCategoryWheel(e: WheelEvent) {
+  // Ctrl/⌘ + 滚轮是浏览器缩放，放行
+  if (e.ctrlKey || e.metaKey) return
+  const el = tabsScroller
+  if (!el) return
+  // 悬停在 tab 条上时阻断纵向滚动，滚轮只做横向滚动
+  e.preventDefault()
+  const maxLeft = el.scrollWidth - el.clientWidth
+  if (maxLeft <= 0) return
+  const delta = e.deltaY || e.deltaX
+  if (!delta) return
+  const nextLeft = Math.min(Math.max(el.scrollLeft + delta, 0), maxLeft)
+  if (nextLeft === el.scrollLeft) return
+  el.scrollLeft = nextLeft
+}
+
+function bindCategoryWheel() {
+  const bar = categoryBarRef.value
+  if (!bar) return
+  unbindCategoryWheel()
+  tabsScroller = bar.querySelector<HTMLElement>('[role="tablist"]')
+  if (!tabsScroller) return
+  bar.addEventListener('wheel', onCategoryWheel, { passive: false })
+}
+
+function unbindCategoryWheel() {
+  categoryBarRef.value?.removeEventListener('wheel', onCategoryWheel)
+  tabsScroller = null
+}
+
+// TabBar 实例随模式切换 / 分类列表变化重建，重建后重新绑定滚轮
+watch([mode, NOVEL_CATEGORIES], () => nextTick(bindCategoryWheel))
+onMounted(() => nextTick(bindCategoryWheel))
+onBeforeUnmount(unbindCategoryWheel)
+
 function openCategoryBook(book: CategoryBook) {
   const r = book.resolved
   if (r) {
@@ -164,30 +212,20 @@ function onHealthDotClick(siteId: string) {
       </div>
     </header>
 
-    <!-- 榜单模式 tabs -->
-    <div v-if="mode === 'rank'" class="rank-tabs">
-      <button
-        v-for="t in rankTabs"
-        :key="t.key"
-        class="rank-tab"
-        :class="{ 'rank-tab--active': t.key === activeRank }"
-        @click="activeRank = t.key; load()"
-      >
-        {{ t.name }}
-      </button>
-    </div>
-
-    <!-- 分类模式 tabs -->
-    <div v-else class="rank-tabs">
-      <button
-        v-for="c in NOVEL_CATEGORIES"
-        :key="c.id"
-        class="rank-tab"
-        :class="{ 'rank-tab--active': c.id === activeCategory }"
-        @click="selectCategory(c.id)"
-      >
-        {{ c.name }}
-      </button>
+    <!-- 榜单/分类 tabs（与首页分类条同款：单行横向滚动 + 悬停滚轮横滚） -->
+    <div ref="categoryBarRef" class="category-bar">
+      <TabBar
+        v-if="mode === 'rank'"
+        :tabs="rankTabItems"
+        :model-value="activeRank"
+        @update:model-value="onRankTabSelect"
+      />
+      <TabBar
+        v-else-if="NOVEL_CATEGORIES.length"
+        :tabs="categoryTabItems"
+        :model-value="activeCategory"
+        @update:model-value="selectCategory"
+      />
     </div>
 
     <!-- 书源健康状态 -->
@@ -314,14 +352,7 @@ function onHealthDotClick(siteId: string) {
 .page { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-shrink: 0; }
 .page-title { font-family: var(--font-display); font-size: 20px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
-.rank-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-shrink: 0; }
-.rank-tab {
-  padding: 6px 16px; border-radius: 999px; font-size: 13px;
-  background: var(--bg-elevated); color: var(--text-secondary);
-  border: 1px solid var(--border); cursor: pointer; transition: all 0.15s;
-}
-.rank-tab:hover { color: var(--text-primary); border-color: var(--accent); }
-.rank-tab--active { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.category-bar { margin-bottom: 12px; flex-shrink: 0; }
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
 .book-item { position: relative; }
 .book-rank {
