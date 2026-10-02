@@ -6,6 +6,7 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import { pipeline, Transform } from 'stream'
 import { Readable } from 'stream'
+import { matchHeaderPolicy } from './host-policy.js'
 
 /** 进行中的下载 token → AbortController，renderer cancel 时中止。 */
 const activeDownloads = new Map()
@@ -19,7 +20,8 @@ export function cancelActiveDownload(token) {
   return true
 }
 
-/** Basic 资源请求头：补 UA + 按域名补 Referer（B站/夸克/豆瓣有 Referer 校验）。 */
+/** Basic 资源请求头：补默认 UA + 按 host 策略表（electron/host-policy.js）补 Referer
+ * （B站/夸克/豆瓣有 Referer 校验；无命中行时回退 `${protocol}//${host}/`，与原实现一致）。 */
 export function buildResourceHeaders(url, extra) {
   const headers = Object.assign({}, extra || {})
   if (!Object.keys(headers).some(k => /^User-Agent$/i.test(k))) {
@@ -27,17 +29,9 @@ export function buildResourceHeaders(url, extra) {
   }
   try {
     const u = new URL(url)
-    const host = u.hostname
     if (!Object.keys(headers).some(k => /^Referer$/i.test(k))) {
-      if (host.includes('bilivideo') || host.includes('bilivideo.cn') || host.includes('akamaized.net') || url.includes('/upgcxcode/')) {
-        headers['Referer'] = 'https://www.bilibili.com'
-      } else if (host.includes('quark.cn')) {
-        headers['Referer'] = 'https://vt.quark.cn/'
-      } else if (host.includes('doubanio.com')) {
-        headers['Referer'] = 'https://www.douban.com/'
-      } else {
-        headers['Referer'] = `${u.protocol}//${host}/`
-      }
+      const policy = matchHeaderPolicy(url, u.hostname)
+      headers['Referer'] = policy?.referer ?? `${u.protocol}//${u.hostname}/`
     }
   } catch {}
   return headers

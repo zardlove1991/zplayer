@@ -1,0 +1,259 @@
+<!-- 播放设置 section（原 Settings.vue 内联块，2026-10 桌面壳减重抽组件：纯搬运） -->
+<script setup lang="ts">
+import { NButton, NInput, NInputNumber, NSlider, NSwitch } from 'naive-ui'
+import { usePlayerStore, useIntroSkipStore } from '@zplayer/shared/video'
+import { useSettingStore } from '@zplayer/shared/video'
+
+defineOptions({ name: 'PlaybackSettings' })
+
+const playerStore = usePlayerStore()
+const introSkipStore = useIntroSkipStore()
+const settingStore = useSettingStore()
+
+function formatSkipMeta(item: { head?: number; tail?: number }): string {
+  const parts: string[] = []
+  if (item.head != null && item.head > 0) parts.push(`头 ${fmtMarkTime(item.head)}`)
+  if (item.tail != null && item.tail > 0) parts.push(`尾 -${fmtMarkTime(item.tail)}`)
+  return parts.length ? `手动标记（${parts.join(' / ')}）` : '空记录'
+}
+
+function fmtMarkTime(s: number): string {
+  return `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+}
+</script>
+
+<template>
+  <div class="settings-panel">
+    <h2 class="panel-title font-display">播放设置</h2>
+
+    <section class="setting-section">
+      <h3 class="section-title">播放页快捷键</h3>
+      <div class="hotkey-grid">
+        <span class="hotkey-key">Space</span><span class="hotkey-desc">播放 / 暂停</span>
+        <span class="hotkey-key">← / →</span><span class="hotkey-desc">快退 / 快进 10 秒</span>
+        <span class="hotkey-key">↑ / ↓</span><span class="hotkey-desc">音量 ±10%</span>
+        <span class="hotkey-key">F</span><span class="hotkey-desc">全屏</span>
+        <span class="hotkey-key">S</span><span class="hotkey-desc">截图（当前帧存 PNG）</span>
+        <span class="hotkey-key">P</span><span class="hotkey-desc">画中画</span>
+        <span class="hotkey-key">A</span><span class="hotkey-desc">AB 循环（设 A → 设 B → 取消）</span>
+        <span class="hotkey-key">, / .</span><span class="hotkey-desc">逐帧后退 / 前进</span>
+        <span class="hotkey-key">[ / ]</span><span class="hotkey-desc">字幕延迟 ±500ms</span>
+      </div>
+    </section>
+
+    <section class="setting-section">
+      <h3 class="section-title">播放行为</h3>
+      <div class="set-row">
+        <span class="set-text">自动播放下一集</span>
+        <n-switch v-model:value="playerStore.autoPlayNext" />
+      </div>
+      <div class="set-row">
+        <span class="set-text">过滤视频广告（ffzy/feifei/量子资源）</span>
+        <n-switch v-model:value="playerStore.adStripEnabled" />
+      </div>
+      <div class="set-hint" style="margin: -4px 0 8px 0; font-size: 12px;">
+          关闭时不过滤注入广告段, 避免 ffzy 资源在 strip 后 hls.js 跨边界偶发画面冻结。开启后去掉广告但部分剧集可能短暂卡顿, 可随时切换。
+      </div>
+      <div class="set-row">
+        <span class="set-text">优先播放本地缓存</span>
+        <n-switch v-model:value="settingStore.preferCache" />
+      </div>
+    </section>
+
+    <section class="setting-section">
+      <h3 class="section-title">外挂字幕</h3>
+      <div class="set-row">
+        <span class="set-text">字幕字号（px）</span>
+        <div class="slider-wrap">
+          <n-slider v-model:value="playerStore.subtitleFontSize" :min="12" :max="48" :step="2" style="width: 160px;" />
+          <span class="set-val">{{ playerStore.subtitleFontSize }}px</span>
+        </div>
+      </div>
+      <div class="set-row">
+        <span class="set-text">默认延迟（ms，正值延后）</span>
+        <n-input-number v-model:value="playerStore.subtitleDelayMs" :step="100" style="width: 140px;" />
+      </div>
+      <div class="set-row">
+        <span class="set-text">OpenSubtitles API key</span>
+        <div class="row-right">
+          <n-input
+            v-model:value="playerStore.opensubtitlesApiKey"
+            type="password"
+            show-password-on="click"
+            placeholder="opensubtitles.com 申请"
+            clearable
+            style="width: 260px;"
+          />
+        </div>
+      </div>
+      <div class="set-row">
+        <span class="set-text">ASSRT token</span>
+        <div class="row-right">
+          <n-input
+            v-model:value="playerStore.assrtToken"
+            type="password"
+            show-password-on="click"
+            placeholder="assrt.net 申请"
+            clearable
+            style="width: 260px;"
+          />
+        </div>
+      </div>
+      <div class="set-hint">字幕入口在播放器右上角「字幕」按钮或播放器右键菜单；快捷键 [ ] 调整延迟。未配置 key 时在线搜索不显示对应源。</div>
+    </section>
+
+    <section class="setting-section">
+      <h3 class="section-title">弹幕</h3>
+      <div class="set-row">
+        <span class="set-text">启用弹幕</span>
+        <n-switch v-model:value="playerStore.danmakuEnabled" />
+      </div>
+      <div class="set-row">
+        <span class="set-text">弹幕 API 地址</span>
+        <div class="row-right">
+          <n-input v-model:value="playerStore.danmakuApi" placeholder="https://fc.lyz05.cn" clearable style="width: 260px;" />
+        </div>
+      </div>
+      <div class="set-hint">三级 fallback:内嵌(资源站 m3u8 自带,仅 API 留空时尝试)→ 远程(填公共端点如 fc.lyz05.cn,兼容弹弹 play 协议 v2)→ 本地(localStorage 单机,自己发过的才有)。</div>
+      <div class="set-row">
+        <span class="set-text">弹幕昵称</span>
+        <div class="row-right">
+          <n-input v-model:value="playerStore.danmakuUserId" placeholder="观众" clearable style="width: 160px;" />
+        </div>
+      </div>
+      <div class="set-hint">API 留空时使用本地弹幕，填写 DPlayer v3 兼容地址后多端共享；以 /v3/ 结尾也会自动兼容。</div>
+    </section>
+
+    <section class="setting-section">
+      <h3 class="section-title">跳过片头片尾</h3>
+      <div class="set-row">
+        <span class="set-text">自动跳过</span>
+        <n-switch v-model:value="playerStore.autoSkipIntroOutro" />
+      </div>
+      <div class="set-row">
+        <span class="set-text">快速跳过秒数</span>
+        <div class="slider-wrap">
+          <n-slider v-model:value="playerStore.quickSkipSeconds" :min="10" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
+          <span class="set-val">{{ playerStore.quickSkipSeconds }}s</span>
+        </div>
+      </div>
+      <details class="set-advanced">
+        <summary>默认值（没学习过的番）</summary>
+        <div class="set-row">
+          <span class="set-text">跳过片头</span>
+          <div class="slider-wrap">
+            <n-slider v-model:value="playerStore.skipHeadSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
+            <span class="set-val">{{ playerStore.skipHeadSeconds }}s</span>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-text">跳过片尾</span>
+          <div class="slider-wrap">
+            <n-slider v-model:value="playerStore.skipEndSeconds" :min="0" :max="180" :step="5" :disabled="!playerStore.autoSkipIntroOutro" style="width: 160px;" />
+            <span class="set-val">{{ playerStore.skipEndSeconds }}s</span>
+          </div>
+        </div>
+      </details>
+      <details class="set-advanced">
+        <summary>跳过数据管理（{{ introSkipStore.items.length }} 部）</summary>
+        <div v-if="introSkipStore.items.length">
+          <div v-for="item in introSkipStore.items" :key="item.id" class="set-row">
+            <span class="set-text">{{ item.id }}</span>
+            <div class="row-right">
+              <span class="set-val">{{ formatSkipMeta(item) }}</span>
+              <n-button size="tiny" quaternary type="error" @click="introSkipStore.removeSkip(item.id)">删除</n-button>
+            </div>
+          </div>
+          <div class="set-row">
+            <span class="set-text"></span>
+            <n-button size="small" quaternary type="error" @click="introSkipStore.clearSkips()">清空全部</n-button>
+          </div>
+        </div>
+        <div v-else class="set-hint" style="padding: 8px 0;">暂无数据（在播放器右键「标记片头/片尾」或点击跳过按钮后生成）</div>
+      </details>
+      <div class="set-hint">在播放器画面上右键 →「标记片头 / 标记片尾」，把当前播放位置记为该片每一集的片头结束点/片尾开始点；也可以点播放器里的跳过按钮自动记忆。下方默认值只在没有任何标记时生效。</div>
+    </section>
+
+    <section class="setting-section">
+      <h3 class="section-title">默认倍速</h3>
+      <div class="rate-row">
+        <n-button
+          v-for="rate in [0.5, 0.75, 1, 1.25, 1.5, 2]"
+          :key="rate"
+          size="small"
+          :type="playerStore.defaultPlaybackRate === rate ? 'primary' : 'default'"
+          @click="playerStore.defaultPlaybackRate = rate"
+        >
+          {{ rate }}x
+        </n-button>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.settings-panel { padding: 4px 8px; max-width: 680px; }
+.panel-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0 0 28px; letter-spacing: -0.02em; }
+
+.setting-section { margin-bottom: 32px; }
+.section-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); margin: 0 0 14px; }
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.set-text { font-size: 13px; color: var(--text-primary); }
+.set-val { font-size: 13px; color: var(--text-secondary); font-weight: 500; font-variant-numeric: tabular-nums; }
+.set-hint { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+
+.slider-wrap { display: flex; align-items: center; gap: 12px; }
+.row-right { display: flex; align-items: center; gap: 12px; }
+.rate-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.hotkey-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  align-items: center;
+  max-width: 420px;
+}
+.hotkey-key {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-active);
+  border-radius: 4px;
+  padding: 2px 8px;
+  text-align: center;
+  white-space: nowrap;
+}
+.hotkey-desc { font-size: 12px; color: var(--text-secondary); }
+
+/* 折叠的默认值 */
+.set-advanced {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+}
+.set-advanced > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  list-style: none;
+}
+.set-advanced > summary::-webkit-details-marker { display: none; }
+.set-advanced > summary::before {
+  content: '▸ ';
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.set-advanced[open] > summary::before { transform: rotate(90deg); }
+.set-advanced .set-row:first-of-type { margin-top: 10px; }
+.set-advanced .set-row { padding: 8px 0; }
+</style>

@@ -13,65 +13,22 @@ import type {
   HttpStreamRequest,
   HttpStreamRequestOptions,
 } from '@zplayer/shared/core'
+import { hostNeedsIpc } from '../../electron/host-policy.js'
 
 // 兼容 re-export：desktop 代码继续 from '@/api/http' 取这些
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
 export { useHttpClient, http } from '@zplayer/shared/core'
 
-// 受限域名清单：渲染层 web fetch 在这些域名上有问题（夸克反爬 Origin 校验等），
-// 改委托主进程 Node fetch（ipcMain.handle 'zplayer:fetch'，见 main.js）。
+// 受限域名分流：渲染层 web fetch 在这些域名上有问题（夸克反爬 Origin 校验等），
+// 改委托主进程 Node fetch（ipcMain.handle 'zplayer:fetch'，见 electron/ipc-fetch-service.js）。
 // 其他域名继续走渲染层 web fetch —— 保留 session cookie / DevTools 网络面板可见 / HTTP 连接复用。
-// 新增受限源在此扩展即可（pattern 匹配 hostname）。
-const IPC_HOST_PATTERNS = [
-  /(^|\.)quark\.cn$/,
-  // B站 API：Chromium fetch 把 Origin 强制改写成 localhost，B站 WAF 对 /nav 返回 403。
-  // 走 IPC（Node fetch）不注入 Origin，nav 端点即可正常返回 WBI keys。
-  /(^|\.)api\.bilibili\.com$/,
-
-  // 腾讯天气 wis.qq.com：WAF 拒绝任何带 Origin 的请求（实测 Origin: localhost / null 均 403，
-  // 不带 Origin 200）。渲染层 web fetch 自动带 Origin → 走主进程 Node fetch 不注入 Origin。
-  /(^|\.)wis\.qq\.com$/,
-  // 酷狗移动端 API（mobilecdn/m/trackercdn/wwwapi.kugou.com）证书 CN/SAN 与域名不匹配，
-  // Chromium 渲染层 fetch 强制 TLS 校验 → ERR_CERT_COMMON_NAME_INVALID。走 IPC 在主进程处理。
-  /(^|\.)kugou\.com$/,
-  // 拷贝漫画 API：主进程 Node fetch 补 UA/Referer，避免渲染层 fetch 差异。
-  /(^|\.)2024manga\.com$/,
-  // LLM / AI 服务：opencode.ai 等 OpenAI 兼容端点的 CORS preflight 返回非 2xx，
-  // 渲染层 fetch 直接 net::ERR_FAILED。走主进程 Node fetch（zplayer:fetch）彻底绕开 CORS。
-  /(^|\.)opencode\.ai$/,
-  /(^|\.)deepseek\.com$/,
-  /(^|\.)moonshot\.cn$/,
-  /(^|\.)aliyuncs\.com$/,
-  /(^|\.)bigmodel\.cn$/,
-  // TMDB API：国内直连被墙（连接超时），走主进程 zplayer:fetch（main.js 自动走本地代理）
-  /(^|\.)themoviedb\.org$/,
-  // 豆瓣移动端 API（m.douban.com rexxar）：渲染层 web fetch 不能设置 Referer（forbidden header），
-  // API 校验 Referer 缺失直接 400；走主进程 Node fetch（zplayer:fetch）带 Referer 请求。
-  // 头像图床 doubanio.com 由 <img> 经 Chromium 直连加载（不走 HttpClient/IPC），
-  // 此 pattern 仅覆盖极少数经 HttpClient 请求的 doubanio 资源，一并带 Referer 兜底。
-  /(^|\.)douban\.com$/,
-  /(^|\.)doubanio\.com$/,
-  // 音乐 API：网易云/QQ 的 CORS preflight 返回非 2xx（浏览器 POST + 自定义头直接 ERR_FAILED），
-  // 且浏览器会丢弃 Referer（forbidden header），QQ client_search_cp 校验 Referer 否则 400。
-  // 走主进程 Node fetch 可带 Referer/UA 并彻底绕开 CORS。
-  /(^|\.)music\.163\.com$/,
-  /(^|\.)c\.y\.qq\.com$/,
-  /(^|\.)u\.y\.qq\.com$/,
-  // GitHub OAuth Device Flow（github.com/login/*）+ Gist 数据（api.github.com）：
-  // 授权端点国内直连不稳，走主进程 Node fetch 跟随系统代理（与用户浏览器同路径）。
-  // token 只在 Authorization 头里，[ipc-fetch] 日志只打 URL，无泄露面。
-  /(^|\.)github\.com$/,
-  // 喜马拉雅 web API（revision/album/*）：页面同源接口不带 CORS 头，
-  // 渲染层跨域 fetch 读不了响应；走主进程 Node fetch 免 CORS。
-  /(^|\.)ximalaya\.com$/,
-  /^localhost$/,
-  /^127\.0\.0\.1$/,
-]
+// 域名策略单一事实源在 electron/host-policy.js（与主进程可选代理、缓存下载 UA/Referer 同表），
+// 新增受限源在那里加一行即可（pattern 匹配 hostname）。
 
 export function shouldUseIpc(url: string): boolean {
   try {
     const host = new URL(url).hostname
-    return IPC_HOST_PATTERNS.some(p => p.test(host))
+    return hostNeedsIpc(host)
   }
   catch {
     return false
