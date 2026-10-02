@@ -120,7 +120,7 @@
 
 - **~~TTS 传输缝（候选 3）~~ ✅ 已落地（2026-10-02 第二批，真机已验证）**：EdgeTransport 三传输归一 + edge-session.ts 唯一协议状态机 + 主进程哑管道化 + 桌面常驻会话。踩坑（通道表漏 sendText）与真壳 E2E 诊断配方见 AGENTS.md「TTS 传输缝 + 控制器收编」。
 - **~~TTS 控制器 reducer（候选 4）~~ ✅ 已落地（同批）**：novel-tts-reducer.ts 纯状态机（34 用例）+ 两端翻章策略归一为「失败不续播」（用户拍板）。
-- **Player capture 簇出壳（候选 7）**：Player.vue（2534 行）中截图/GIF/录屏/分享/海报 ~400 行 + timeupdate 7 职责管线可抽 `usePlayerCapture` / `usePlaybackTimeline`。**坑：worker 的 import.meta.url 语义随模块位置变化**（见 268b7e252 的 file:// worker 坑），搬动必须单独一批 + GUI 验证；TV 端 1086 行 fork 等这条复用路径。
+- **Player capture 簇出壳（候选 7，设计定稿已出）**：Player.vue（2534 行）中截图/GIF/录屏/分享/海报 ~400 行 + timeupdate 7 职责管线可抽 `usePlayerCapture` / `usePlaybackTimeline`；TV 端 1086 行 fork 等这条复用路径。**设计定稿关键结论（2026-10-02 design-it-twice）**：① worker 路径坑实证降级——运行时是 Blob URL（catch 兜底 data:）与文件位置无关，desktop src `import.meta.url` 0 命中，唯一位置敏感点 gif-encode.ts:9 相对 specifier 搬错是编译期断；**真残余风险是后人把手滑丢 `?worker&inline` 或「现代化」成 new Worker(new URL(...,import.meta.url))（dev 正常、打包 file:// 才炸）**——定稿验收：五个叶子文件零 diff 硬验收 + 打包版录 GIF + GLOSSARY/AGENTS 禁令词条；② 时间轴七段顺序与 early-return 契约逐行等价迁移（否掉 stage 拆函数），AB 回跳与字幕 tick 保持在 resume-wait 之前；③ 三处语义刻意保留：outroStartTime 保持非响应式闭包 let、lastSaveTime 不随换集复位、skipSession 经注入快照不自持计数器。
 - **useNovelSourceSwitcher**：桌面 NovelDetail 下拉 / 移动详情 wd-action-sheet / 移动 reader 菜单三份换源 UI 形态差异大，收编需先抽 UI 抽象，当前收益/风险比低，挂起。
 - **移动端 resolve 缓存对齐**：`apps/mobile/src/utils/novel-resolve-cache.ts` 仍是 v1 键 + 每次 get/set 全表 JSON.parse/stringify（shared 版已 v2 + 去抖持久化 + FIFO 500）；29798cac5 的 v2 失效修复只落在 desktop，移动端旧瘦缓存仍按 7 天 TTL 存活。小改动，可与下批 novel 工作搭车。
 - **settings 共享样式**：`components/settings/*` 间 set-row/webdav-form/magnet-source-row 等小份 scoped 样式副本（对齐仓库 formatBytes 逐文件复制惯例），section 再增多时抽公共样式文件。
@@ -129,13 +129,13 @@
 
 # 第二轮架构深挖候选（2026-10-02，报告 8 候选，4 个活 bug）
 
-来源：`improve-codebase-architecture` 第二轮（扫音乐/听书播放链、缓存/导出/磁力/本地播放、源生命周期全景；完整报告在会话临时目录，本节为持久摘要）。**已定实施顺序**：C12 hotfix → C8+C10 播放链 bug 批 → C14 → 候选 7 → C11 → C13 → C9 → C15。
+来源：`improve-codebase-architecture` 第二轮（扫音乐/听书播放链、缓存/导出/磁力/本地播放、源生命周期全景；完整报告在会话临时目录，本节为持久摘要）。**已定实施顺序**：~~C12 hotfix~~ ✅ 5adfe8cb3 → ~~C8+C10 播放链 bug 批~~ ✅ 269c01b7e → **C14（下一个）** → 候选 7 → C11 → C13 → C9 → C15。候选 7 与 C11 已有 design-it-twice 接口设计定稿（2026-10-02 会话产出，关键结论已摘要进下方对应条目）。
 
-- **C8 播放仲裁（Strong，含活 bug）**：「谁能出声」三处决策（media-session 注册表 / App.vue 快捷键重推 / 9 处两两互斥私约）；**活 bug**：App.vue:243-251 boss-key 派发的 zplayer:boss-key-pause/resume CustomEvent 全仓零监听，实际只写 store 不停引擎（UI 假暂停）。方向：media-session.ts 长成 playback arbiter。
-- **C9 音乐跨源兜底+队列算术下沉 shared（Strong）**：FALLBACK_PRIORITY/tryCrossSource/switchToSource 桌面移动各一份且已漂移（桌面 next() 随机可重摇当前曲、repeat-one 手动切歌原地踏步）；歌曲身份键 7+ 处重推；useMusicPlayer 493 行 0 测试。方向：resolvePlayableSong + 队列算术进 shared/music 与 pickNext 同居。
-- **C10 FooterPlayer 职责归位（Worth exploring，含活 bug）**：应用内音乐快捷键由底栏叶子挂载——听书接管底栏即全部失效、无播放时从不注册；睡眠定时器 ×4；组件直掐 engine 致 MediaSession 过期；~180 行 TTS 控制室嵌在音乐条里。方向：快捷键上移 App 级 + 门面补 setSleepTimer/pauseForTts + TtsFooterPanel 拆分。
-- **C11 视频缓存下载机收编 shared（Strong）**：同一台 m3u8 下载状态机两端各造一台（~3200 行配对；store 仅 7 行差异、6 工具模块字节级相同）；桌面一半零测试且启动 reconcile 跑其上。方向：shared/video-cache + fsIo/network/cover 三注入缝。
-- **C12 缓存导出链（Strong，含活 bug）**：cache-export-mp4.js:120 `return out` 作用域错——mp4 导出成功路径必抛 ReferenceError，文件完整却报「导出失败」（c83e0435a 零测试漏网）；目录导出/scan-metas 内联 main.js。方向：修 bug + 可注入 spawn 补测 + cache-export-service.js。
+- **~~C8 播放仲裁~~ ✅ 已落地（269c01b7e，含 boss-key 活 bug 修复）**：media-session.ts 长成 playback arbiter（YIELD_RULES 规则表唯一事实源），九处两两互斥私约收编；boss-key 死事件删除改 pauseAll() 真停三引擎；恢复不自动续播（与原状一致）。待用户 GUI 验证：boss-key 隐藏真停真续、音乐/听书互斥实际出声。
+- **C9 音乐跨源兜底+队列算术下沉 shared（Strong）**：FALLBACK_PRIORITY/tryCrossSource/switchToSource 桌面移动各一份且已漂移（桌面 next() 随机可重摇当前曲、repeat-one 手动切歌原地踏步）；歌曲身份键 7+ 处重推；useMusicPlayer 已有门面用例（269c01b7e 补），策略下沉仍待做。方向：resolvePlayableSong + 队列算术进 shared/music 与 pickNext 同居。
+- **~~C10 FooterPlayer 职责归位~~ ✅ 已落地（269c01b7e，含快捷键活 bug 修复）**：useMusicShortcuts 上移 App 级常驻（听书接管底栏快捷键不再全灭）；setSleepTimer/pauseForTts/stopForSleep 进门面（睡眠定时器 4→1）；TTS 控制室拆 components/tts/TtsFooterPanel.vue（FooterPlayer 627→376 行）。待用户 GUI 验证：快捷键常驻、定时器到点真停、底栏视觉零变化。
+- **C11 视频缓存下载机收编 shared（Strong，设计定稿已出）**：同一台 m3u8 下载状态机两端各造一台（~3200 行配对；store 仅 7 行差异、6 工具模块字节级相同）；桌面一半零测试且启动 reconcile 跑其上。方向：shared/video-cache + fsIo/network/cover 三注入缝。**设计定稿红线**：paths 派生函数逐字节保留（sanitizeFilename/shortTag(md5).slice(0,6)/showDir『名 (hash6)』/episodeDir『EP##-名』/segments/EPISODE_META_SCHEMA_VERSION=1，老用户缓存必须原样可读，paths.test.ts 随首 commit 迁 shared）；mobile fsIo.downloadBinary 是全场最高危（隔离在独立 commit + move-only + 四分支真机清单）；三 commit 连续落地不隔夜。
+- **~~C12 缓存导出链~~ ✅ hotfix 已落地（5adfe8cb3）**：`return out` 作用域错修复 + listMp4Exportables/命名净化单测；**剩余**：目录导出/scan-metas 抽 cache-export-service.js（可与 C15 搭车）。
 - **C13 源健康四胞胎收编（Strong）**：video(TV 独有)/live/novel/comic 四套同构健康栈 ~729 行；桌面 Sources.vue 零站点健康。方向：createSourceHealthChecker({probe}) + 健康store 工厂，video probe 自 TV 迁入。
 - **C14 useSync 描述符收编（Strong，含活 bug）**：useSync.ts 1224 行，18 域 × 5 处平行枚举；**活 bug**：adStripEnabled 漏记 recordSyncedScalars，本地时间戳塌缩为 0，远端快照可静默回滚本地新开关；site 合并臂两套相等语义；隐私红线 3 份 grep 测试、pan token 零护栏。方向：每域一条描述符 + 通用引擎 + 隐私排除表一处声明。
 - **C15 源生命周期小件合集（Worth exploring）**：upsert 骨架 ×5（novel/comic 逐字相同、tvbox 调用侧补丁 ×2）、builtin 三胞胎注册表、pet bridge ×14 副本、剪贴板磁力监听服务化、watch-room/local-media 补测（LocalPlay 自放 video 标签无进度持久化——第三条「播 URL」路径）、Sidebar navGroups 表。
