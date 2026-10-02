@@ -148,6 +148,7 @@ vi.mock('@zplayer/shared/novel', async (importOriginal) => {
 })
 
 import { useAudioPlayer, resetAudioPlayer } from './useAudioPlayer'
+import { registerPlayer } from '@/composables/media-session'
 
 // ─── 测试数据 ────────────────────────
 function makeShow(): any {
@@ -215,6 +216,19 @@ describe('useAudioPlayer', () => {
   beforeEach(() => {
     resetMocks()
     resetAudioPlayer()
+    // 播放仲裁（media-session）：useAudioPlayer 的三方互斥已改走 arbiter 规则表
+    // （pauseOthers('audio') / yieldTo('audio','tts')），这里注册与生产 controller
+    // 同守卫语义的 music / tts 桩；audio 由被测对象在 createPlayer 里自注册。
+    registerPlayer('music', {
+      isActive: () => !!musicStoreMock.currentSong,
+      pause: () => {},
+      stop: () => { if (musicStoreMock.currentSong) musicPlayerMock.stopMusic() },
+    })
+    registerPlayer('tts', {
+      isActive: () => ttsMock.isActive.value,
+      pause: () => { if (ttsMock.isActive.value) ttsMock.pause() },
+      stop: () => {},
+    })
   })
 
   afterEach(() => {

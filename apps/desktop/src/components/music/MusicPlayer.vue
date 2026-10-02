@@ -378,10 +378,12 @@ function onProgressUp() {
 }
 
 // ── 键盘 ──
-// 只处理 Escape。Space / ←→ 与全局快捷键 useMusicShortcuts（FooterPlayer 挂载，
-// window 级）重复：全屏页开着的两个 handler 各 toggle 一次 = 按空格播/暂停连切
-// 抵消，表现为"空格暂停失效"。且这里没有输入框聚焦守卫，歌词搜索框打空格也会
-// 误触发。统一让全局快捷键处理（自带 input/textarea/媒体焦点守卫）。
+// 只处理 Escape。Space / ←→ 与全局快捷键 useMusicShortcuts（2026-10 起挂载在
+// App.vue 常驻，不随底栏组件生死；此前挂 FooterPlayer 时有「FooterPlayer 卸载 =
+// 快捷键全灭」的坑）重复：全屏页开着的两个 handler 各 toggle 一次 = 按空格播/暂停
+// 连切抵消，表现为"空格暂停失效"。且这里没有输入框聚焦守卫，歌词搜索框打空格
+// 也会误触发。统一让全局快捷键处理（自带 input/textarea/媒体焦点守卫）。
+// 防线保持：本组件永远不要重新注册 Space / 方向键处理。
 function onKey(e: KeyboardEvent) {
   if (!show.value) return
   if (e.key === 'Escape') show.value = false

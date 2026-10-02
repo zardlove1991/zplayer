@@ -31,7 +31,8 @@ import { useNovelSettingStore, useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
 import { useMusicPlayer } from './composables/useMusicPlayer'
 import { useAudioPlayer } from './audio/useAudioPlayer'
-import { getActiveMediaSessionKey } from './composables/media-session'
+import { pauseAll, registerPlayer, getActivePlayer } from './composables/media-session'
+import { useMusicShortcuts } from './composables/useMusicShortcuts'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
@@ -66,6 +67,18 @@ const SIDEBAR_COLLAPSED_D = 'M3 5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5v
 const globalShortcutPlayer = useMusicPlayer()
 const tts = useNovelTtsGlobal()
 const audioPlayer = useAudioPlayer()
+
+// 播放仲裁：TTS 全局单例注册进规则表（music / audio 各自在自己的 composable 里注册）。
+// 注册后 boss-key / 互斥规则才能真停 TTS 引擎。
+registerPlayer('tts', {
+  isActive: () => tts.isActive.value,
+  pause: () => { if (tts.isActive.value) tts.pause() },
+  stop: () => { if (tts.isActive.value) tts.stop() },
+})
+
+// 全局键盘快捷键：App 级常驻挂载（原挂在 FooterPlayer —— 听书接管底栏换 AudioMiniBar
+// 时 FooterPlayer 卸载导致快捷键全灭，且无播放时底栏不渲染、从未注册）。
+useMusicShortcuts(() => globalShortcutPlayer)
 
 const showPlayerBar = computed(() =>
   route.name !== 'Home' || !!musicStore.currentSong || tts.isActive.value || tts.hasSession.value || !!audioPlayer.currentEpisode.value,
@@ -102,13 +115,9 @@ const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
   onError: (e) => console.warn('[aggregate-plugin] refresh failed:', e),
 })
 
-// 三方互斥：music 真在播 → 让 audio 让位（audio 进入时已调 musicPlayer.stopMusic）。
-// 仅在 music 真播（playing=true）时停 audio，避免 page navigation / persist 恢复误伤。
-watch(() => musicStore.playing, (playing) => {
-  if (playing && audioPlayer.currentEpisode.value) {
-    audioPlayer.stop()
-  }
-})
+// 三方互斥（music 真播 → 其它播放器让位）已收编进播放仲裁：useMusicPlayer 内
+// playing watch → pauseOthers('music')，规则表在 composables/media-session.ts。
+// App.vue 不再持有跨播放器直调（audioPlayer.stop / activeShortcutPlayer 已删）。
 
 function refreshAggregatePlugin(force = false): Promise<void> {
   const settingStore = useSettingStore()
@@ -128,26 +137,20 @@ onUnmounted(() => {
   if (aggregatePollTimer) clearInterval(aggregatePollTimer)
 })
 
-function activeShortcutPlayer() {
-  return getActiveMediaSessionKey() === 'audio' ? audioPlayer : globalShortcutPlayer
-}
-
 // 切窗同步节流：坚果云免费版限 600 请求/30 分钟，60s 内多次切窗只同步一次
 const VISIBLE_SYNC_MIN_INTERVAL = 60_000
 let lastVisibleSyncAt = 0
 
 onMounted(async () => {
+  // 全局媒体快捷键（主进程）：路由到当前活跃播放器（arbiter 的 activeKey ?? music），
+  // 原 activeShortcutPlayer() 的同款决策已收编进 arbiter。
   window.electronAPI?.on('global-shortcut:action', ({ action }: { action: string }) => {
-    const shortcutPlayer = activeShortcutPlayer()
-    if (action === 'playPause') void shortcutPlayer.togglePlay()
-    else if (action === 'previous') shortcutPlayer.prev()
-    else if (action === 'next') shortcutPlayer.next()
-    else if (action === 'volumeUp') {
-      shortcutPlayer.engine.setVolume(Math.min(1, shortcutPlayer.engine.volume.value + 0.05))
-    }
-    else if (action === 'volumeDown') {
-      shortcutPlayer.engine.setVolume(Math.max(0, shortcutPlayer.engine.volume.value - 0.05))
-    }
+    const player = getActivePlayer()
+    if (action === 'playPause') void player?.togglePlay?.()
+    else if (action === 'previous') player?.previousTrack?.()
+    else if (action === 'next') player?.nextTrack?.()
+    else if (action === 'volumeUp') player?.nudgeVolume?.(0.05)
+    else if (action === 'volumeDown') player?.nudgeVolume?.(-0.05)
     else if (action === 'togglePlayer') {
       musicPlayerShow.value = !musicPlayerShow.value
     }
@@ -239,15 +242,14 @@ onMounted(async () => {
   comicHealthStore.results = pruneComicHealthOrphans(comicHealthStore.results, getAllComicAdapters().map(a => a.key))
   useComicSourceHealth().checkAllInBackground().catch((e) => console.warn('[comic-health] launch check failed:', e))
 
-  // Boss Key: 主进程隐藏窗口时通知渲染进程暂停播放（音乐 + 视频）
+  // Boss Key: 主进程隐藏窗口时通知渲染进程暂停播放。
+  // 走播放仲裁 pauseAll：真停引擎（音乐/音频/听书）+ MediaSession / store 同步
+  // （各 controller 的 pause 内自理）。原实现只写 musicStore.playing=false（引擎照跑、
+  // 进度继续走、hidden 期间还会 handleEnded 切下一首）且 dispatch 的
+  // zplayer:boss-key-pause/resume CustomEvent 全仓零监听 —— 死通道已删；
+  // 恢复显示不自动续播（原本也没有真实恢复路径），由用户在界面/媒体键手动继续。
   window.electronAPI?.on('boss-key:toggle', (hidden: boolean) => {
-    if (hidden) {
-      // 暂停音乐 + 视频播放（窗口已被隐藏 + 静音，这里确保进度不继续）
-      window.dispatchEvent(new CustomEvent('zplayer:boss-key-pause'))
-      if (musicStore.playing) musicStore.playing = false
-    } else {
-      window.dispatchEvent(new CustomEvent('zplayer:boss-key-resume'))
-    }
+    if (hidden) pauseAll()
   })
 
   // 深链协议: zplayer://search?q=xxx / zplayer://play?url=xxx / zplayer://open?id=xxx

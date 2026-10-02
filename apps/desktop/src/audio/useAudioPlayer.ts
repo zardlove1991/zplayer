@@ -7,26 +7,25 @@ import {
 import type { AudioShow, AudioEpisode } from '@zplayer/shared/audio'
 import { parseAudioId } from '@zplayer/shared/audio'
 import { useAudioEngine, type AudioEngineCallbacks } from '@zplayer/app-core/composables/useAudioEngine'
-import { useMusicPlayer } from '@/composables/useMusicPlayer'
-import { useMusicStore } from '@zplayer/shared/music'
-import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import {
   activateMediaSession,
-  bindMediaSessionController,
   deactivateMediaSession,
+  pauseOthers,
+  registerPlayer,
+  yieldTo,
 } from '@/composables/media-session'
 import { getLocalPlayUrl } from './audio-download'
 
 /**
  * 音频模块 P0 桌面端播放器。
  *
- * 模块级单例 + 复用 useAudioEngine（纯 <audio>）+ 三方互斥 + Media Session。
+ * 模块级单例 + 复用 useAudioEngine（纯 <audio>）+ 播放仲裁 + Media Session。
  *
- * 三方互斥规则（同 useMusicPlayer）：
- * - music / audio 互让：audio 进入 → 先 tts.pause()，再 musicPlayer.stopMusic()；
- *   music 进入 → audio.stop()（由 useMusicPlayer 在 playSong 入口调）。
- * - TTS 优先级最低：music 和 audio 都会触发 tts.pause()。
+ * 三方互斥规则（规则表唯一事实源在 media-session.ts，此处只按 key 触发）：
+ * - audio 进入 → tts pause、music stop（pauseOthers('audio')，守卫在各自 controller）；
+ * - music 真播 → audio stop（useMusicPlayer 内 playing watch → pauseOthers('music')）；
+ * - audio 恢复播放 → tts pause（yieldTo）。
  *
  * history 写入策略：
  * - onTimeUpdate 每 100ms 触发一次（useAudioEngine 内 setInterval），
@@ -46,9 +45,6 @@ const RESUME_THRESHOLD_SEC = 5
 function createPlayer() {
   const historyStore = useAudioHistoryStore()
   const settingStore = useAudioSettingStore()
-  const musicStore = useMusicStore()
-  const musicPlayer = useMusicPlayer()
-  const tts = useNovelTtsGlobal()
   const audio = useAudio()
 
   // 单集 / 节目状态（shallowRef 避免深响应，对象替换即可）
@@ -84,11 +80,29 @@ function createPlayer() {
     navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
   }
 
-  bindMediaSessionController('audio', {
+  // 播放仲裁注册（媒体键路由 + 互斥让位共用）：规则表见 media-session.ts。
+  // pause/stop 自带幂等守卫 —— stop 只在已加载单集时整停（原 App.vue watch 的
+  // currentEpisode 守卫随迁），pause 只在真播时暂停并立即落进度。
+  registerPlayer('audio', {
+    isActive: () => !!currentEpisode.value,
+    pause: () => {
+      if (!engine.isPlaying.value) return
+      engine.pause()
+      if (currentShow.value && currentEpisode.value) {
+        historyStore.upsertProgress(
+          currentShow.value.id,
+          currentEpisode.value.id,
+          engine.currentTime.value,
+          engine.duration.value || 0,
+        )
+      }
+    },
+    stop: () => { if (currentEpisode.value) stop() },
     togglePlay: () => togglePlay(),
     previousTrack: () => prev(),
     nextTrack: () => next(),
     seekTo: time => seekTo(time),
+    nudgeVolume: (delta) => engine.setVolume(Math.min(1, Math.max(0, engine.volume.value + delta))),
   })
 
   const engineCallbacks: AudioEngineCallbacks = {
@@ -171,11 +185,8 @@ function createPlayer() {
     currentShow.value = show
     currentEpisode.value = episode
 
-    // 2. 三方互斥：先停 TTS，再停 music
-    if (tts.isActive.value) tts.pause()
-    if (musicStore.currentSong) {
-      try { musicPlayer.stopMusic() } catch { /* noop */ }
-    }
+    // 2. 三方互斥：规则表 'audio' 行（tts pause / music stop），守卫在各自 controller 注册处
+    pauseOthers('audio')
 
     // 3. 解析播放地址：离线优先 → 远程直链 → lrts/netease 时效直链现取
     const local = getLocalPlayUrl(episode)
@@ -267,8 +278,8 @@ function createPlayer() {
       }
     } else {
       activateMediaSession('audio')
-      // 互斥：暂停 TTS（音乐进入时已经调过 music.stopMusic，互让）
-      if (tts.isActive.value) tts.pause()
+      // 互斥：TTS 让位（规则表 'audio' 行的 tts 列；music 已在 playEpisode 入口整停）
+      yieldTo('audio', 'tts')
       void engine.play()
     }
   }

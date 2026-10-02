@@ -4,11 +4,17 @@ import type { MusicSong, PlayMode } from '@zplayer/shared/music'
 import { useAudioEngine } from '@zplayer/app-core/composables/useAudioEngine'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
-import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { getLocalPlayUrl } from '@/utils/music-download'
 import { useDesktopLyric } from './useDesktopLyric'
-import { activateMediaSession, bindMediaSessionController, deactivateMediaSession } from './media-session'
+import {
+  activateMediaSession,
+  deactivateMediaSession,
+  pauseOthers,
+  registerPlayer,
+  requestFocus,
+  yieldTo,
+} from './media-session'
 
 let instance: ReturnType<typeof createPlayer> | null = null
 
@@ -58,20 +64,83 @@ function createPlayer() {
   const musicStore = useMusicStore()
   const favoriteStore = useMusicFavoriteStore()
   const historyStore = useMusicHistoryStore()
-  const tts = useNovelTtsGlobal()
   const downloadStore = useMusicDownloadStore()
  // P1-1: 桌面歌词 — watch 歌词行变化 → IPC 同步到桌面歌词窗口
  const desktopLyric = useDesktopLyric()
 
-  // P0-5: 睡眠定时器 — "播完本曲"模式：handleEnded 检查此 flag，停止而非播下一首
+  // P0-5: 睡眠定时器 — 收编 FooterPlayer 自持 setInterval + 本文件的 sleepAfterCurrent
+  // flag 两个实现：setSleepTimer(null|0) 关 / (-1) 播完本曲（handleEnded 拦截）/
+  // (>0) N 分钟后整停。sleepRemaining 暴露给底栏做展示（-1 = 本曲后）。
   const sleepAfterCurrent = ref(false)
-  function setSleepAfterCurrent(v: boolean) { sleepAfterCurrent.value = v }
+  const sleepRemaining = ref(0)
+  let sleepTimer: ReturnType<typeof setInterval> | null = null
 
-  bindMediaSessionController('music', {
+  function clearMusicSleepTimer() {
+    if (sleepTimer) {
+      clearInterval(sleepTimer)
+      sleepTimer = null
+    }
+  }
+
+  // ── 播放仲裁（playback arbiter）注册 + 互斥让位 ──
+  // 规则表见 media-session.ts：music 进入 → tts pause / audio stop。
+  // controller 的 pause/stop 自带幂等守卫（与原九处内联守卫同语义）。
+  function pauseForTts() {
+    if (!musicStore.playing) return
+    engine.pause()
+    musicStore.setPlaying(false)
+    if (musicStore.currentSong) updateMediaSession(musicStore.currentSong, false)
+  }
+
+  /** 睡眠到点 / 播完本曲：整停引擎 + store + MediaSession 同步（门面统一出口）。 */
+  function stopForSleep() {
+    engine.stop()
+    musicStore.setPlaying(false)
+    updateMediaSession(musicStore.currentSong, false)
+  }
+
+  /**
+   * 睡眠定时器门面（FooterPlayer 睡眠菜单唯一入口，组件不再自持 interval）：
+   * null / 0 = 关闭；-1 = 播完本曲（handleEnded 拦截）；>0 = N 分钟后整停。
+   */
+  function setSleepTimer(ms: number | null) {
+    clearMusicSleepTimer()
+    sleepAfterCurrent.value = false
+    if (ms === null || ms === 0) {
+      sleepRemaining.value = 0
+      return
+    }
+    if (ms === -1) {
+      sleepRemaining.value = -1
+      sleepAfterCurrent.value = true
+      return
+    }
+    sleepRemaining.value = ms
+    sleepTimer = setInterval(() => {
+      sleepRemaining.value--
+      if (sleepRemaining.value > 0) return
+      clearMusicSleepTimer()
+      sleepRemaining.value = 0
+      stopForSleep()
+    }, 60_000)
+  }
+
+  registerPlayer('music', {
+    isActive: () => !!musicStore.currentSong,
+    pause: () => pauseForTts(),
+    stop: () => { if (musicStore.currentSong) stopMusic() },
     togglePlay: () => void togglePlay(),
     previousTrack: () => prev(),
     nextTrack: () => next(),
     seekTo: time => seekTo(time),
+    nudgeVolume: (delta) => engine.setVolume(Math.min(1, Math.max(0, engine.volume.value + delta))),
+  })
+
+  // music 真播（playing 置 true）时其它播放器让位 —— 原 App.vue watch 的等价迁移：
+  // 动作改走 arbiter 规则表（audio stop 的守卫 currentEpisode 在 controller 内），
+  // 不再跨文件直调 audioPlayer.stop()。pauseOthers 幂等，与播放入口的 requestFocus 重复执行无害。
+  watch(() => musicStore.playing, (playing) => {
+    if (playing) pauseOthers('music')
   })
 
   function updateMediaSession(song: MusicSong | null, playing: boolean) {
@@ -143,8 +212,10 @@ function createPlayer() {
     // 全新的播放意图：清除 overlay 让位状态（否则 MV 弹窗关闭时会误恢复这首新歌）
     overlayPaused.value = false
 
-    // 互斥：开始音乐前暂停听书（不停止，切回可继续）
-    if (tts.isActive.value) tts.pause()
+    // 互斥 + Media Session 接管：规则表 'music' 行（tts pause / audio stop），
+    // 时序与原「入口 tts.pause + store.play 触发 App watch 停 audio」一致（store.play
+    // 同步置 playing=true，watch 实际也在入口触发）。
+    requestFocus('music')
     musicStore.play(song, list)
     // duration 元数据兜底：部分源/试听流不回 Content-Length（loadedmetadata 拿到
     // NaN/Infinity），engine.duration 恒 0 → 进度条百分比恒 0、拖动 seek 永远算出
@@ -153,7 +224,6 @@ function createPlayer() {
       musicStore.updateDuration(song.duration)
     if (options.resumePosition && options.resumePosition > 0)
       musicStore.setResumePosition(options.resumePosition)
-    activateMediaSession('music')
 
    // 0. 离线优先：检查本地缓存
    let streamUrl = ''
@@ -253,7 +323,8 @@ function createPlayer() {
       updateMediaSession(musicStore.currentSong, false)
     }
     else {
-      if (tts.isActive.value) tts.pause()
+      // 互斥：恢复播放前 TTS 让位（规则表 'music' 行的 tts 列；audio 交给 playing watch）
+      yieldTo('music', 'tts')
       const started = await engine.play()
       if (started) {
         musicStore.setPlaying(true)
@@ -303,7 +374,7 @@ function createPlayer() {
   const overlayPaused = ref(false)
 
   function pauseForOverlay(): boolean {
-    if (tts.isActive.value) tts.pause()
+    yieldTo('music', 'tts')
     if (overlayPaused.value) return true
     if (!engine.isPlaying.value) return false
     overlayPaused.value = true
@@ -317,7 +388,7 @@ function createPlayer() {
   async function resumeForOverlay(): Promise<void> {
     if (!overlayPaused.value) return
     overlayPaused.value = false
-    if (tts.isActive.value) tts.pause()
+    yieldTo('music', 'tts')
     const started = await engine.play()
     if (musicStore.currentSong) updateMediaSession(musicStore.currentSong, started)
     if (started) musicStore.setPlaying(true)
@@ -436,12 +507,10 @@ function createPlayer() {
 
   function handleEnded() {
     const { playMode, currentSong } = musicStore
-    // P0-5: 睡眠定时器 "播完本曲" → 停止播放
+    // P0-5: 睡眠定时器 "播完本曲" → 停止播放（走门面 stopForSleep 统一出口）
     if (sleepAfterCurrent.value) {
       sleepAfterCurrent.value = false
-      engine.stop()
-      musicStore.setPlaying(false)
-      updateMediaSession(currentSong, false)
+      stopForSleep()
       return
     }
     if (playMode === 'repeat-one' && currentSong) {
@@ -482,7 +551,10 @@ function createPlayer() {
     cyclePlayMode,
     loadLyrics,
 
-    setSleepAfterCurrent,
+    setSleepTimer,
+    sleepRemaining,
+    pauseForTts,
+    stopForSleep,
     desktopLyric,
   }
 }
