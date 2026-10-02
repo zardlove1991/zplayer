@@ -29,8 +29,8 @@ declare global {
     on: (channel: string, func: (...args: any[]) => void) => () => void
     // 通用 IPC invoke(白名单外通道 throw)
     invoke: (channel: string, data?: any) => Promise<any>
-    // TTS 合成中断(main.js ipcMain.on('zplayer:tts:abort'))
-    abortTts: (requestId: string) => void
+    // TTS 帧推送订阅（Edge TTS 常驻通道，open/send/close 走 invoke；payload 见 shared edge-transport.ts BridgeFramePayload）
+    onTtsFrame: (callback: (payload: unknown) => void) => () => void
     // TV 局域网一键配对（payload 为 PIN 派生密钥加密的 zpcfg3，pin 为 6 位数字）
     startTvPairing: (options: { payload: string, pin: string }) => Promise<TvPairingStatus>
     stopTvPairing: () => Promise<TvPairingStatus>

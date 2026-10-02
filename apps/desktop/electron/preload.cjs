@@ -34,7 +34,8 @@ function assertInvokeChannel(channel) {
 // 通道路径 = electron/ 下 webContents.send 推送通道全集(2026-09 核对):
 //   deep-link:search/open/play、update:*、boss-key:toggle、global-shortcut:action、
 //   lyric:update、zplayer-cache:download-progress(批次 3 已补发送方)。
-// window-maximized-change/tv-pairing:event/zplayer:fetch-stream:* 走下方专用桥,不在此列。
+// window-maximized-change/tv-pairing:event/zplayer:fetch-stream:*/zplayer:tts:frame
+// 走下方专用桥,不在此列。
 // 渲染层调用点(2026-09 审查确认):App.vue(global-shortcut/boss-key/deep-link)、
 // useAppUpdater.ts(update:*)、lyric/main.js(lyric:update)、music-download.ts(download-progress)。
 const PUSH_CHANNEL_PREFIXES = [
@@ -123,8 +124,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener(channel, handler)
   },
 
-  // TTS 合成中断(渲染层唯一残余 send 需求,main.js ipcMain.on('zplayer:tts:abort'))
-  abortTts: (requestId) => ipcRenderer.send('zplayer:tts:abort', requestId),
+  // TTS 帧推送订阅（Edge TTS 常驻通道，2026-10 传输缝重构替代一次性 synthesize+abortTts）。
+  // request 相关联的推送不开进通用 on 白名单，走专用受控桥（签名仿 streamFetch，返回真
+  // unsubscribe）；payload 按 channelId 过滤（shared edge-transport.ts BridgeTransport）。
+  onTtsFrame: (callback) => {
+    const handler = (_event, payload) => callback(payload)
+    ipcRenderer.on('zplayer:tts:frame', handler)
+    return () => ipcRenderer.removeListener('zplayer:tts:frame', handler)
+  },
 
   // 通用 IPC invoke(带白名单;send 透传已删除 —— 无调用方)
   invoke: (channel, data) => {

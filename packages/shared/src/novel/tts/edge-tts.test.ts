@@ -3,9 +3,11 @@ import {
   generateSecMsGec, rateToPercent, removeIncompatibleCharacters, escapeXml,
   splitTextByByteLength, buildEdgeWsUrl, buildSsmlRequest, buildSpeechConfigMessage,
   parseAudioFrame, parseTextFrame, edgeDateString, randomUuid, EdgeTtsEngine,
-  EdgeSynthesisSession, utf8Encode, utf8Decode, edgeVoiceIsFemale,
+  utf8Encode, utf8Decode, edgeVoiceIsFemale,
   EDGE_VOICES, DEFAULT_EDGE_VOICE,
 } from './edge-tts-engine'
+import { EdgeSynthesisSession } from './edge-session'
+import type { EdgeTransport } from './edge-transport'
 
 describe('generateSecMsGec', () => {
   it('固定时间向量（与 rany2/edge-tts 算法一致，.NET SHA256 交叉验证）', async () => {
@@ -157,29 +159,83 @@ describe('语音列表', () => {
   })
 })
 
-describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
-  function withWindow(api: unknown, fn: () => Promise<void> | void) {
-    const prevWindow = (globalThis as any).window
-    ;(globalThis as any).window = { electronAPI: api }
-    return Promise.resolve()
-      .then(fn)
-      .finally(() => {
-        if (prevWindow === undefined) delete (globalThis as any).window
-        else (globalThis as any).window = prevWindow
-      })
-  }
+// ── 测试桩 ──
 
+/** 桌面 FakeBridge：模拟 preload/main 的 TTS 帧桥（zplayer:tts:open/send/close + zplayer:tts:frame 推送），
+ *  形态与 main.js/preload.cjs 真实接线一致，零真实网络 */
+function createFakeBridge(opts: { openError?: string } = {}) {
+  const channels: Array<{ id: string, sent: string[], closed: boolean }> = []
+  const opens: string[] = []
+  const closes: string[] = []
+  let nextId = 1
+  let frameHandler: ((payload: { channelId: string, frame: unknown }) => void) | null = null
+  const api = {
+    invoke: (channel: string, data: any) => {
+      if (channel === 'zplayer:tts:open') {
+        opens.push(String(data.url))
+        if (opts.openError) return Promise.resolve({ ok: false, error: opts.openError })
+        const ch = { id: `ch-${nextId++}`, sent: [] as string[], closed: false }
+        channels.push(ch)
+        return Promise.resolve({ ok: true, channelId: ch.id })
+      }
+      if (channel === 'zplayer:tts:send') {
+        const ch = channels.find(c => c.id === data.channelId)
+        if (ch) ch.sent.push(String(data.text))
+        return Promise.resolve({ ok: true })
+      }
+      if (channel === 'zplayer:tts:close') {
+        closes.push(String(data.channelId))
+        const ch = channels.find(c => c.id === data.channelId)
+        if (ch) ch.closed = true
+        return Promise.resolve({ ok: true })
+      }
+      return Promise.reject(new Error(`fake bridge: unknown channel ${channel}`))
+    },
+    onTtsFrame: (cb: (payload: { channelId: string, frame: unknown }) => void) => {
+      frameHandler = cb
+      return () => { frameHandler = null }
+    },
+  }
+  const ssmlCount = (chIdx = 0) => channels[chIdx]!.sent.filter(s => s.includes('Path:ssml')).length
+  const ssmlVoices = (chIdx = 0) => channels[chIdx]!.sent
+    .filter(s => s.includes('Path:ssml'))
+    .map(s => /voice name='([^']+)'/.exec(s)?.[1])
+  const emitText = (text: string, chIdx = 0) => frameHandler?.({ channelId: channels[chIdx]!.id, frame: { type: 'text', text } })
+  const emitAudio = (payload: number[], chIdx = 0) => {
+    // 与主进程形态一致：audio 载荷 = Edge 二进制帧（2 字节 header 长度 + header + mp3）的 base64
+    const header = 'Path:audio\r\nContent-Type:audio/mpeg\r\n\r\n'
+    const headerBytes = Array.from(header, c => c.charCodeAt(0))
+    const frame = new Uint8Array(2 + headerBytes.length + payload.length)
+    new DataView(frame.buffer).setUint16(0, headerBytes.length)
+    frame.set(headerBytes, 2)
+    frame.set(payload, 2 + headerBytes.length)
+    let bin = ''
+    for (const b of frame) bin += String.fromCharCode(b)
+    frameHandler?.({ channelId: channels[chIdx]!.id, frame: { type: 'audio', data: btoa(bin) } })
+  }
+  const emitTurnEnd = (chIdx = 0) => emitText('Path:turn.end\r\n\r\n', chIdx)
+  return { api, channels, opens, closes, ssmlCount, ssmlVoices, emitText, emitAudio, emitTurnEnd }
+}
+
+function withWindow(api: unknown, fn: () => Promise<void> | void) {
+  const prevWindow = (globalThis as any).window
+  ;(globalThis as any).window = { electronAPI: api }
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (prevWindow === undefined) delete (globalThis as any).window
+      else (globalThis as any).window = prevWindow
+    })
+}
+
+// ── EdgeTtsEngine：桌面 = Session + BridgeTransport（常驻通道，三端同款会话） ──
+
+describe('EdgeTtsEngine 多角色音色（分声听书，桌面桥路径）', () => {
   it('方案开启：段内按说话人切 run 逐帧换声（旁白帧 + 男声对话帧 + 旁白帧）', async () => {
-    let captured: { messages: string[] } | null = null
-    const api = {
-      invoke: (_channel: string, data: unknown) => {
-        captured = data as { messages: string[] }
-        return new Promise(() => { /* 挂起，只关心发出的帧 */ })
-      },
-    }
+    const bridge = createFakeBridge()
     const engine = new EdgeTtsEngine()
     try {
-      await withWindow(api, async () => {
+      await withWindow(bridge.api, async () => {
         engine.setSpeakerPlan({
           enabled: true,
           maleVoice: 'zh-CN-YunxiNeural',
@@ -188,15 +244,22 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
           overrides: {},
         })
         engine.speak('萧炎冷笑道：「三十年河东！」众人骇然。')
-        await vi.waitFor(() => { expect(captured).toBeTruthy() }, { timeout: 2000 })
-        const ssml = captured!.messages.filter(m => m.includes('Path:ssml'))
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(1) }, { timeout: 2000 })
+        bridge.emitAudio([1])
+        bridge.emitTurnEnd()
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(2) }, { timeout: 2000 })
+        bridge.emitAudio([2])
+        bridge.emitTurnEnd()
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(3) }, { timeout: 2000 })
         // run 结构：旁白(萧炎冷笑道：) → 对话(unknown+speaker 萧炎 → 男声) → 旁白(众人骇然。)
-        expect(ssml.length).toBe(3)
-        expect(ssml[0]).toContain(`voice name='${DEFAULT_EDGE_VOICE}'`)
-        expect(ssml[1]).toContain("voice name='zh-CN-YunxiNeural'")
-        expect(ssml[2]).toContain(`voice name='${DEFAULT_EDGE_VOICE}'`)
-        // 三帧在同一个 bridge 请求里（一次 IPC 顺序合成拼接）
-        expect(captured!.messages[0]).toContain('Path:speech.config')
+        expect(bridge.ssmlVoices()).toEqual([
+          DEFAULT_EDGE_VOICE,
+          'zh-CN-YunxiNeural',
+          DEFAULT_EDGE_VOICE,
+        ])
+        // 首帧是 speech.config，全部帧走同一条常驻通道（一次 IPC open，无二次握手）
+        expect(bridge.channels[0]!.sent[0]).toContain('Path:speech.config')
+        expect(bridge.opens.length).toBe(1)
       })
     }
     finally {
@@ -205,16 +268,10 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
   })
 
   it('方案关闭：与单声模式行为一致（全部帧用主语音）', async () => {
-    let captured: { messages: string[] } | null = null
-    const api = {
-      invoke: (_channel: string, data: unknown) => {
-        captured = data as { messages: string[] }
-        return new Promise(() => { /* 挂起 */ })
-      },
-    }
+    const bridge = createFakeBridge()
     const engine = new EdgeTtsEngine()
     try {
-      await withWindow(api, async () => {
+      await withWindow(bridge.api, async () => {
         engine.setSpeakerPlan({
           enabled: false,
           maleVoice: 'zh-CN-YunxiNeural',
@@ -223,10 +280,8 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
           overrides: {},
         })
         engine.speak('萧炎冷笑道：「三十年河东！」')
-        await vi.waitFor(() => { expect(captured).toBeTruthy() }, { timeout: 2000 })
-        const ssml = captured!.messages.filter(m => m.includes('Path:ssml'))
-        expect(ssml.length).toBe(1)
-        expect(ssml[0]).toContain(`voice name='${DEFAULT_EDGE_VOICE}'`)
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(1) }, { timeout: 2000 })
+        expect(bridge.ssmlVoices()).toEqual([DEFAULT_EDGE_VOICE])
       })
     }
     finally {
@@ -234,23 +289,21 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
     }
   })
 
-  it('方案变更作废旧预取：speak 同段文本重新发起合成', async () => {
-    let invokeCount = 0
-    const api = {
-      invoke: (_channel: string, _data: unknown) => {
-        invokeCount++
-        return new Promise(() => { /* 挂起，模拟主进程合成中 */ })
-      },
-    }
+  it('方案变更作废旧预取：speak 同段文本在同一条常驻通道上重新发起合成', async () => {
+    const bridge = createFakeBridge()
     const engine = new EdgeTtsEngine()
     try {
-      await withWindow(api, async () => {
+      await withWindow(bridge.api, async () => {
         engine.setSpeakerPlan({ enabled: true, maleVoice: 'zh-CN-YunxiNeural', femaleVoice: 'zh-CN-XiaoyiNeural', childVoice: 'zh-CN-XiaoyouNeural', overrides: {} })
         engine.prefetch('段落甲')
-        await vi.waitFor(() => { expect(invokeCount).toBe(1) }, { timeout: 2000 })
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(1) }, { timeout: 2000 })
         engine.setSpeakerPlan({ enabled: false, maleVoice: 'zh-CN-YunxiNeural', femaleVoice: 'zh-CN-XiaoyiNeural', childVoice: 'zh-CN-XiaoyouNeural', overrides: {} })
         engine.speak('段落甲')
-        await vi.waitFor(() => { expect(invokeCount).toBe(2) }, { timeout: 2000 })
+        // 在途预取完成后，新方案的重合成请求（priority 队头）在同一条通道上发出
+        bridge.emitAudio([1])
+        bridge.emitTurnEnd()
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(2) }, { timeout: 2000 })
+        expect(bridge.opens.length).toBe(1) // 会话复用：无第二次握手
       })
     }
     finally {
@@ -258,22 +311,16 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
     }
   })
 
-  it('合成失败必须可见：超时重试后 onError 报错，不再静默当「本段读完」跳过', async () => {
+  it('桌面判定走 Session + BridgeTransport：open 失败按瞬时错误重试一次后 onError 报错', async () => {
+    const bridge = createFakeBridge({ openError: 'Edge TTS 连接超时' })
     const errors: string[] = []
-    let invokeCount = 0
-    const api = {
-      invoke: (_channel: string, _data: unknown) => {
-        invokeCount++
-        return Promise.resolve({ ok: false, error: 'Edge TTS 连接超时', retryable: false })
-      },
-    }
     const engine = new EdgeTtsEngine({ onError: (msg) => { errors.push(msg) } })
     try {
-      await withWindow(api, async () => {
+      await withWindow(bridge.api, async () => {
         engine.speak('测试段落')
-        // 超时/无音频属瞬时错误 → 重试一次（共 2 次 invoke），仍失败则报错
+        // 连接失败属瞬时错误 → 用新 token 重连重试一次（共 2 次 open），仍失败则报错
         await vi.waitFor(() => { expect(errors.length).toBeGreaterThan(0) }, { timeout: 3000 })
-        expect(invokeCount).toBe(2)
+        expect(bridge.opens.length).toBe(2)
         expect(errors[0]).toContain('超时')
       })
     }
@@ -282,22 +329,20 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
     }
   })
 
-  it('bridge 路径预取深度限 1：防播放 + 双预取每段 3 次突发握手触发限流', async () => {
-    let invokeCount = 0
-    const api = {
-      invoke: (_channel: string, _data: unknown) => {
-        invokeCount++
-        return new Promise(() => { /* 挂起，模拟合成中 */ })
-      },
-    }
+  it('桌面预取随会话复用：不再有「每预取一次 TLS 握手」的深度限 1（2026-10 会话化的刻意改进）', async () => {
+    const bridge = createFakeBridge()
     const engine = new EdgeTtsEngine()
     try {
-      await withWindow(api, async () => {
+      await withWindow(bridge.api, async () => {
         engine.prefetch('段落甲')
-        await vi.waitFor(() => { expect(invokeCount).toBe(1) }, { timeout: 2000 })
-        engine.prefetch('段落乙') // bridge 路径已有 1 条在途预取 → 跳过
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(1) }, { timeout: 2000 })
+        engine.prefetch('段落乙') // 排进常驻会话队列（不再被 bridge 特例跳过）
         await new Promise(r => setTimeout(r, 80))
-        expect(invokeCount).toBe(1)
+        expect(bridge.ssmlCount()).toBe(1) // 顺序合成：在途段完成前不发送
+        bridge.emitAudio([1])
+        bridge.emitTurnEnd()
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(2) }, { timeout: 2000 })
+        expect(bridge.opens.length).toBe(1) // 两条预取共用一条连接，零额外握手
       })
     }
     finally {
@@ -305,8 +350,69 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
     }
   })
 
-  it('端到端（APP/H5 会话路径）：多角色方案下真实发出的 SSML 帧逐帧换声', async () => {    // 无 window（bridge 不可用）+ stub 全局 WebSocket 为 Mock —— 走 ensureSession 常驻会话路径，
-    // 与 APP 逻辑层 / H5 dev 的线上路径同构
+  it('stop() 关闭主进程通道（session.reset → transport.close → zplayer:tts:close）', async () => {
+    const bridge = createFakeBridge()
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(bridge.api, async () => {
+        engine.speak('测试段落')
+        await vi.waitFor(() => { expect(bridge.opens.length).toBe(1) }, { timeout: 2000 })
+        engine.stop()
+        expect(bridge.closes).toEqual([bridge.channels[0]!.id])
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+})
+
+describe('EdgeTtsEngine 预取（桌面桥路径）', () => {
+  it('speak() 命中预取缓存时不再发起新的合成请求（段间零等待的前提）', async () => {
+    const bridge = createFakeBridge()
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(bridge.api, async () => {
+        engine.prefetch('段落甲')
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(1) }, { timeout: 2000 })
+        engine.speak('段落甲') // 命中缓存 → 不发起新合成
+        await new Promise(r => setTimeout(r, 50))
+        expect(bridge.ssmlCount()).toBe(1)
+        engine.speak('段落乙') // 未命中 → priority 插队
+        bridge.emitAudio([1])
+        bridge.emitTurnEnd()
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(2) }, { timeout: 2000 })
+        expect(bridge.channels[0]!.sent[bridge.channels[0]!.sent.length - 1]).toContain('段落乙')
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+
+  it('stop() 作废全部预取：stop 后 speak 同段文本会重新发起合成', async () => {
+    const bridge = createFakeBridge()
+    const engine = new EdgeTtsEngine()
+    try {
+      await withWindow(bridge.api, async () => {
+        engine.prefetch('段落甲')
+        await vi.waitFor(() => { expect(bridge.ssmlCount()).toBe(1) }, { timeout: 2000 })
+        engine.stop()
+        engine.speak('段落甲')
+        await vi.waitFor(() => { expect(bridge.opens.length).toBe(2) }, { timeout: 2000 })
+        await vi.waitFor(() => { expect(bridge.ssmlCount(1)).toBe(1) }, { timeout: 2000 })
+      })
+    }
+    finally {
+      engine.destroy()
+    }
+  })
+})
+
+describe('EdgeTtsEngine 端到端（APP/H5 会话路径）', () => {
+  it('多角色方案下真实发出的 SSML 帧逐帧换声', async () => {
+    // 无 window（bridge 不可用）+ stub 全局 WebSocket 为 Mock —— 走 BrowserWsTransport +
+    // ensureSession 常驻会话路径，与 APP 逻辑层 / H5 dev 的线上路径同构
     MockWebSocket.instances = []
     vi.stubGlobal('WebSocket', MockWebSocket)
     const engine = new EdgeTtsEngine()
@@ -346,101 +452,19 @@ describe('EdgeTtsEngine 多角色音色（分声听书）', () => {
   })
 })
 
-describe('EdgeTtsEngine 桥接取消', () => {
-  it('stop() 用 electronAPI.abortTts 通知主进程取消（2026-09:通用 send 透传已删,走专用桥）', async () => {
-    const sent: Array<{ channel: string, data: unknown }> = []
-    let invokeCalled = false
-    const api = {
-      invoke: (_channel: string, _data: unknown) => {
-        invokeCalled = true
-        return new Promise(() => { /* 挂起，模拟主进程尚未返回 */ })
-      },
-      abortTts: (requestId: string) => { sent.push({ channel: 'zplayer:tts:abort', data: requestId }) },
-    }
-    const prevWindow = (globalThis as any).window
-    ;(globalThis as any).window = { electronAPI: api }
-    const engine = new EdgeTtsEngine()
-    try {
-      engine.speak('测试段落')
-      await vi.waitFor(() => { expect(invokeCalled).toBe(true) }, { timeout: 2000 })
-      engine.stop()
-      expect(sent).toHaveLength(1)
-      expect(sent[0].channel).toBe('zplayer:tts:abort')
-      expect(String(sent[0].data)).toMatch(/^[0-9a-f]{32}$/)
-    }
-    finally {
-      if (prevWindow === undefined) delete (globalThis as any).window
-      else (globalThis as any).window = prevWindow
-    }
-  })
-})
-
-describe('EdgeTtsEngine 预取', () => {
-  function stubHangingBridge() {
-    let invokeCount = 0
-    const api = {
-      invoke: (_channel: string, _data: unknown) => {
-        invokeCount++
-        return new Promise(() => { /* 挂起，模拟主进程合成中 */ })
-      },
-      send: () => { /* noop */ },
-    }
-    return { api, getCount: () => invokeCount }
-  }
-
-  function withWindow(api: unknown, fn: () => Promise<void> | void) {
-    const prevWindow = (globalThis as any).window
-    ;(globalThis as any).window = { electronAPI: api }
-    return Promise.resolve()
-      .then(fn)
-      .finally(() => {
-        if (prevWindow === undefined) delete (globalThis as any).window
-        else (globalThis as any).window = prevWindow
-      })
-  }
-
-  it('speak() 命中预取缓存时不再发起新的合成请求（段间零等待的前提）', async () => {
-    const { api, getCount } = stubHangingBridge()
-    const engine = new EdgeTtsEngine()
-    try {
-      await withWindow(api, async () => {
-        engine.prefetch('段落甲')
-        await vi.waitFor(() => { expect(getCount()).toBe(1) }, { timeout: 2000 })
-        engine.speak('段落甲') // 命中缓存 → 不发起新合成
-        await new Promise(r => setTimeout(r, 50))
-        expect(getCount()).toBe(1)
-        engine.speak('段落乙') // 未命中 → 现场合成
-        await vi.waitFor(() => { expect(getCount()).toBe(2) }, { timeout: 2000 })
-      })
-    }
-    finally {
-      engine.destroy()
-    }
-  })
-
-  it('stop() 作废全部预取：stop 后 speak 同段文本会重新发起合成', async () => {
-    const { api, getCount } = stubHangingBridge()
-    const engine = new EdgeTtsEngine()
-    try {
-      await withWindow(api, async () => {
-        engine.prefetch('段落甲')
-        await vi.waitFor(() => { expect(getCount()).toBe(1) }, { timeout: 2000 })
-        engine.stop()
-        engine.speak('段落甲')
-        await vi.waitFor(() => { expect(getCount()).toBe(2) }, { timeout: 2000 })
-      })
-    }
-    finally {
-      engine.destroy()
-    }
-  })
-})
-
 // ── EdgeSynthesisSession：常驻连接 + 排队合成 ──
 
-/** 模拟 WebSocket：记录 send 的帧、测试里手动触发 open/error/消息 */
-class MockWebSocket {
+/** 模拟 EdgeTransport / 原始 WebSocket 双形态桩：
+ *  - Session 直连路径（newSession 工厂）：Session 给 onText/onAudio 赋值、调 connect() → open() resolve
+ *  - 浏览器路径（BrowserWsTransport 把它当 raw WebSocket new 出来）：transport 给 onopen/onmessage
+ *    赋值，open() 触发 onopen —— 构造期即登记实例，与旧 MockWebSocket 行为一致 */
+class MockWebSocket implements EdgeTransport {
   static instances: MockWebSocket[] = []
+  onText: ((text: string) => void) | null = null
+  onAudio: ((data: ArrayBuffer) => void) | null = null
+  onError: ((message: string) => void) | null = null
+  onClose: ((message: string) => void) | null = null
+  // raw WebSocket 形态（BrowserWsTransport 赋值）
   onopen: (() => void) | null = null
   onmessage: ((ev: { data: unknown }) => void) | null = null
   onerror: (() => void) | null = null
@@ -448,14 +472,36 @@ class MockWebSocket {
   binaryType = ''
   sent: string[] = []
   closed = false
-  constructor(public url: string) {
+  private resolveConnect: (() => void) | null = null
+  private rejectConnect: ((err: Error) => void) | null = null
+
+  constructor(public url = '') {
     MockWebSocket.instances.push(this)
   }
+
+  connect(_url: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.resolveConnect = resolve
+      this.rejectConnect = reject
+    })
+  }
+
   send(data: string) { this.sent.push(data) }
   close() { this.closed = true }
-  open() { this.onopen?.() }
-  fail() { this.onerror?.() }
-  emitText(text: string) { this.onmessage?.({ data: text }) }
+  open() {
+    if (this.resolveConnect) this.resolveConnect()
+    else this.onopen?.()
+  }
+  fail() {
+    const msg = 'Edge TTS 连接失败（源站限流时请稍后再试）'
+    this.onError?.(msg)
+    this.onerror?.()
+    this.rejectConnect?.(new Error(msg))
+  }
+  emitText(text: string) {
+    if (this.onText) this.onText(text)
+    else this.onmessage?.({ data: text })
+  }
   emitAudio(payload: number[]) {
     const header = 'Path:audio\r\nContent-Type:audio/mpeg\r\n\r\n'
     const headerBytes = Array.from(header, c => c.charCodeAt(0))
@@ -463,7 +509,8 @@ class MockWebSocket {
     new DataView(frame.buffer).setUint16(0, headerBytes.length)
     frame.set(headerBytes, 2)
     frame.set(payload, 2 + headerBytes.length)
-    this.onmessage?.({ data: frame.buffer })
+    if (this.onAudio) this.onAudio(frame.buffer)
+    else this.onmessage?.({ data: frame.buffer })
   }
   emitTurnEnd() { this.emitText('Path:turn.end\r\n\r\n') }
 }
@@ -472,7 +519,7 @@ const ssmlOf = (t: string) => `Path:ssml\r\n\r\n${t}`
 
 function newSession() {
   MockWebSocket.instances = []
-  const session = new EdgeSynthesisSession(url => new MockWebSocket(url) as unknown as WebSocket)
+  const session = new EdgeSynthesisSession(() => ({ transport: new MockWebSocket(), kind: 'mock' }))
   return session
 }
 
@@ -484,8 +531,8 @@ describe('EdgeSynthesisSession（常驻连接）', () => {
     await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(1))
     const ws = MockWebSocket.instances[0]!
     ws.open()
-    expect(ws.sent.some(s => s.includes('Path:speech.config'))).toBe(true)
-    expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1)
+    await vi.waitFor(() => expect(ws.sent.some(s => s.includes('Path:speech.config'))).toBe(true))
+    await vi.waitFor(() => expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1))
     ws.emitAudio([1, 2, 3])
     ws.emitTurnEnd()
     expect(Array.from(await p1)).toEqual([1, 2, 3])
@@ -508,6 +555,7 @@ describe('EdgeSynthesisSession（常驻连接）', () => {
     await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(2))
     const ws2 = MockWebSocket.instances[1]!
     ws2.open()
+    await vi.waitFor(() => expect(ws2.sent.filter(s => s.includes('Path:ssml')).length).toBe(1))
     ws2.emitAudio([9])
     ws2.emitTurnEnd()
     await expect(p2).resolves.toBeInstanceOf(Uint8Array)
@@ -521,6 +569,7 @@ describe('EdgeSynthesisSession（常驻连接）', () => {
     await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(1))
     const ws = MockWebSocket.instances[0]!
     ws.open()
+    await vi.waitFor(() => expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1))
     // 在途段进行中，priority 请求进来
     ws.emitAudio([1])
     const pc = session.request([ssmlOf('直播段')], true)
@@ -548,7 +597,7 @@ describe('EdgeSynthesisSession（常驻连接）', () => {
     await vi.waitFor(() => expect(MockWebSocket.instances.length).toBe(1))
     const ws = MockWebSocket.instances[0]!
     ws.open()
-    expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1)
+    await vi.waitFor(() => expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(1))
     ws.emitAudio([1])
     ws.emitTurnEnd()
     expect(ws.sent.filter(s => s.includes('Path:ssml')).length).toBe(2)

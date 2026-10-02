@@ -35,7 +35,8 @@ import { listMp4Exportables, exportManifestToMp4, cancelMp4Export } from './cach
 import { searchDlnaDevices, fetchDlnaDeviceDesc, avTransportAction } from './dlna-service.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
-import { synthesizeEdgeTts } from './tts-service.js'
+import crypto from 'node:crypto'
+import { openEdgeTtsChannel } from './tts-service.js'
 import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
@@ -363,33 +364,80 @@ function setupCorsBypass() {
 // tmdbProxyProbe / applyTmdbSessionProxy 仍由本文件消费（drpy 网关代理透传 / app ready 预热）。
 registerIpcFetchService()
 
-// ========== IPC：Edge TTS 在线合成（听书） ==========
+// ========== IPC：Edge TTS 传输桥（听书） ==========
 // Electron renderer 的浏览器 WebSocket 无法自定义 Origin/User-Agent，而 Edge TTS 服务器
 // 对 WS 握手做 Origin/UA 白名单校验（仅 chrome-extension Origin + Edg UA 组合放行 101，其余 403），
-// 因此浏览器直连必失败。改由主进程 Node tls 直连（tts-service.js，零依赖），音频 base64 经 IPC 回传。
-// 每个合成会话登记 AbortController，renderer 可经 zplayer:tts:abort 主动取消（stop/换段）。
-const pendingTtsSessions = new Map()
+// 因此握手必须在主进程完成。主进程只做哑管道（TLS 连接 + 伪造头握手 + WS 帧编解码 + 帧透传，
+// 见 tts-service.js），Edge 协议状态机唯一实现在渲染层 EdgeSynthesisSession —— 旧一次性
+// zplayer:tts:synthesize 在主进程数 turn.partIndex（协议逻辑双份），漂移出过
+// 「bridge connect 后无下文」bug，已退役；桌面现在与移动端共用常驻会话（open/send/close）。
+// 音频载荷走 base64：字符串过 ipc + contextBridge 全链路零风险（旧 synthesize 已验证形态），
+// MP3 帧仅 2~8KB，base64 的 1/3 体积开销可忽略。
+const ttsChannels = new Map() // channelId → { senderId, close }
+const ttsSenderCleanupRegistered = new WeakSet()
 
-ipcMain.handle('zplayer:tts:synthesize', async (_event, opts) => {
-  const { requestId } = opts || {}
-  const controller = new AbortController()
-  if (requestId) pendingTtsSessions.set(requestId, controller)
+/** 渲染层销毁（关窗/刷新/崩溃）时清掉它名下全部通道，防 socket 泄漏 */
+function closeTtsChannelsForSender(senderId) {
+  for (const [channelId, ch] of Array.from(ttsChannels)) {
+    if (ch.senderId === senderId) {
+      ttsChannels.delete(channelId)
+      ch.close()
+    }
+  }
+}
+
+ipcMain.handle('zplayer:tts:open', async (event, opts) => {
+  const url = opts && opts.url
+  if (typeof url !== 'string' || !url.startsWith('wss://')) {
+    return { ok: false, error: 'zplayer:tts:open: 需要 wss 地址' }
+  }
+  const sender = event.sender
+  if (!ttsSenderCleanupRegistered.has(sender)) {
+    ttsSenderCleanupRegistered.add(sender)
+    sender.once('destroyed', () => closeTtsChannelsForSender(sender.id))
+  }
+  const channelId = crypto.randomBytes(16).toString('hex')
+  const ch = openEdgeTtsChannel(url, {
+    onFrame: (frame) => {
+      if (sender.isDestroyed()) return
+      const out = frame.type === 'audio'
+        ? { type: 'audio', data: frame.data.toString('base64') }
+        : frame
+      try { sender.send('zplayer:tts:frame', { channelId, frame: out }) } catch { /* 渲染层已销毁 */ }
+    },
+    onDone: (reason) => {
+      ttsChannels.delete(channelId)
+      if (sender.isDestroyed()) return
+      try { sender.send('zplayer:tts:frame', { channelId, frame: { type: 'close', reason } }) } catch { /* noop */ }
+    },
+  })
+  ttsChannels.set(channelId, { senderId: sender.id, close: ch.close, sendText: ch.sendText })
   try {
-    return await synthesizeEdgeTts(opts || {}, { signal: controller.signal, timeoutMs: 30_000 })
+    await ch.ready
+    return { ok: true, channelId }
   }
   catch (err) {
-    // 服务本身不抛错（全部收敛为 { ok:false }），此处兜底防 IPC 层意外异常
-    return { ok: false, error: err && err.message ? err.message : String(err), retryable: false }
-  }
-  finally {
-    if (requestId) pendingTtsSessions.delete(requestId)
+    ttsChannels.delete(channelId)
+    return { ok: false, error: err && err.message ? err.message : String(err) }
   }
 })
 
-ipcMain.on('zplayer:tts:abort', (_event, requestId) => {
-  const controller = pendingTtsSessions.get(requestId)
-  if (controller) controller.abort()
-  pendingTtsSessions.delete(requestId)
+ipcMain.handle('zplayer:tts:send', (event, opts) => {
+  const ch = ttsChannels.get(opts && opts.channelId)
+  if (!ch) return { ok: false, error: 'TTS 通道不存在（可能已关闭）' }
+  if (ch.senderId !== event.sender.id) return { ok: false, error: 'TTS 通道不属于当前窗口' }
+  ch.sendText(String((opts && opts.text) ?? ''))
+  return { ok: true }
+})
+
+ipcMain.handle('zplayer:tts:close', (event, opts) => {
+  const channelId = opts && opts.channelId
+  const ch = ttsChannels.get(channelId)
+  if (ch && ch.senderId === event.sender.id) {
+    ttsChannels.delete(channelId)
+    ch.close()
+  }
+  return { ok: true }
 })
 
 // ========== IPC：WebDAV 同步配置持久化 ==========
