@@ -18,6 +18,7 @@ vi.mock('../../adapters/match', () => ({
 }))
 
 import { getSearchableNovelAdapters } from '../../adapters/factory'
+import { resetSourceGateForTests } from '../../utils/novel-source-gate'
 import { resolveBookSources } from '../useNovelRanking'
 
 function mkAdapter(key: string, behavior: 'hit' | 'miss' | 'error'): INovelAdapter {
@@ -64,6 +65,9 @@ function setSearchAdapters(adapters: INovelAdapter[]) {
 
 beforeEach(() => {
   vi.mocked(getSearchableNovelAdapters).mockReset()
+  // 引擎 A 现在过共享 gate（超时/熔断/健康门控）：清掉上一用例留下的会话熔断，
+  // 否则前序用例失败的源在本用例被静默跳过（负缓存断言本身未变）
+  resetSourceGateForTests()
 })
 
 describe('resolveBookSources 负缓存防污染', () => {
@@ -115,7 +119,8 @@ describe('resolveBookSources 负缓存防污染', () => {
     expect(await resolveBookSources('测试书', '测试作者', cache)).toEqual([])
     expect(setCalls).toEqual([])
 
-    // 网络恢复
+    // 网络恢复（重置会话熔断：上一轮失败已把源 'a' 熔断 10 分钟——gate 引入的会话态）
+    resetSourceGateForTests()
     setSearchAdapters([mkAdapter('a', 'hit')])
     const res = await resolveBookSources('测试书', '测试作者', cache)
     expect(res).toHaveLength(1)

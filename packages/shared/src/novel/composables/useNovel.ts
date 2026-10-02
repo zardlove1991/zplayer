@@ -14,27 +14,13 @@ import { cleanText } from '../adapters/utils'
 import type { INovelAdapter, NovelBook, NovelChapter, NovelSearchResult } from '../adapters/types'
 import type { ChapterPage } from '../adapters/types'
 import { useNovelSourceStore } from '../stores/novel-source'
-import { useNovelSourceHealthStore } from '../stores/novel-source-health'
-import { isNovelHealthStale } from '../utils/novel-health'
+import { isSourceGated, reportSourceOutcome, withSourceTimeout, NOVEL_SOURCE_TIMEOUT_MS } from '../utils/novel-source-gate'
 import { resolveBookSources } from './useNovelRanking'
+import { peekBookHandoff } from './book-handoff'
 
-// ─── 搜索 → 详情 的跨页候选交接（内存态，仅同会话导航有效） ──
-// 搜索页把聚合结果里该书命中的全部跨源候选（各源自带 site+bookId）交给详情页：
-// 换源列表零延迟上屏、换源兜底优先试已知 bookId，避免一进详情就全源重搜。
-// 直链/刷新进入时无交接数据，自然落回原兜底路径；重复读不消费，下次搜索覆盖。
-
-let _bookHandoff: { title: string, author: string, sources: NovelSearchResult[] } | null = null
-
-/** 搜索页跳详情前调用：交接该书全部跨源候选（覆盖上一次交接） */
-export function setBookHandoff(sources: NovelSearchResult[], title: string, author: string): void {
-  _bookHandoff = { title, author: author || '', sources: sources.filter(s => s?.site && s.bookId) }
-}
-
-/** 详情页/兜底读取：title+author 完全一致才返回（非破坏性，可重复读） */
-export function peekBookHandoff(title: string, author: string): NovelSearchResult[] {
-  if (!_bookHandoff || _bookHandoff.title !== title || _bookHandoff.author !== (author || '')) return []
-  return _bookHandoff.sources
-}
+// ─── 搜索 → 详情 的跨页候选交接（keyed handoff，./book-handoff） ──
+// 收编说明：旧「单槽全局变量 + title/author 全等」实现已迁往 book-handoff.ts，
+// 与移动端 storage 通道合并为一个 keyed Map。本文件只保留 lookupBook 兜底消费。
 
 // ─── 跨源候选探测（列表 hover 预热 / 详情页消费，Promise 级会话 memo） ──
 // 用聚合搜索按书名精确匹配取同书合并组的全源候选（全源并行、单源 8s 超时）。
@@ -220,7 +206,8 @@ export async function lookupBook(
 
   // 2. 原 site 失败 + 有 hint → 先试搜索页交接的已知候选（免全源重搜）
   //    候选各源自带 bookId；单个候选失败继续试下一个，全失败再走全源重搜
-  const handoffSources = peekBookHandoff(hint.title, hint.author).filter(s => s.site !== site)
+  const handoffSources = (peekBookHandoff(novelMergeKey(hint.title, hint.author))?.sources ?? [])
+    .filter(s => s.site !== site)
   for (const cand of handoffSources) {
     try {
       const adapter = requireAdapter(cand.site)
@@ -261,28 +248,7 @@ export async function lookupBook(
 /**
  * Search across all registered novel adapters and merge results by (title, author).
  */
-// ─── 会话级源熔断（不依赖手动健康检测的自动止血层） ──
-// 请求层失败（超时/网络错误/HTTP≥400 —— fetchText 已把 4xx/5xx 转为抛错）一次即跳过
-// 该源 10 分钟；成功即复位。空结果不算失败（正常现象）。小说首页/作者页 hover 逐本
-// 预热都会触发全源搜索，不让死路径源每本书都刷一轮报错。健康门控（1h、手动检测）
-// 之上的一层短冷却；两者任一生效即不发请求。
-const _sourceBreaker = new Map<string, { skipUntil: number }>()
-const SOURCE_BREAKER_COOLDOWN_MS = 10 * 60 * 1000
-
-function sourceBreakerTripped(key: string): boolean {
-  const until = _sourceBreaker.get(key)?.skipUntil || 0
-  if (until <= Date.now()) {
-    if (until) _sourceBreaker.delete(key)
-    return false
-  }
-  return true
-}
-
-function sourceBreakerReport(key: string, ok: boolean): void {
-  if (ok) _sourceBreaker.delete(key)
-  else _sourceBreaker.set(key, { skipUntil: Date.now() + SOURCE_BREAKER_COOLDOWN_MS })
-}
-
+// ─── merged search result (for aggregated cross-site search) ────────
 /** 聚合搜索快照（渐进回调与最终返回共用形态；结果对象跨快照共享，消费方整块替换展示数据） */
 export interface AggregatedSearchSnapshot {
   results: MergedSearchResult[]
@@ -374,30 +340,12 @@ function finalizeMergedResults(mergedMap: Map<string, MergedSearchResult>, prefe
 }
 
 export async function aggregatedSearch(keyword: string, options?: AggregatedSearchOptions): Promise<AggregatedSearchSnapshot> {
-  // 健康门控：源管理健康检测判「连通失败」或「搜索失败」且结果未过期（1h）的源
-  // 直接跳过，不再每次搜索都白打请求（实测：22biqu 域名停泊 404、wxsy 搜索 403
-  // 反爬、shuhaige 502 限流、xbiquwk 站点变身阶段性 404）。search=fail 也门控是因为
-  // 这类源对聚合搜索零贡献但会刷控制台报错；连通/搜索恢复后重跑健康检测即自动回归。
-  // 健康数据缺失/过期不门控保持原行为；Pinia 未就绪（Node 测试）不门控。
-  let deadSiteIds: Set<string> | undefined
-  try {
-    const healthResults = useNovelSourceHealthStore().results
-    deadSiteIds = new Set(
-      Object.values(healthResults)
-        .filter(h => !isNovelHealthStale(h.siteId, healthResults))
-        .filter(h => h.capabilities?.connect === 'fail' || h.capabilities?.search === 'fail')
-        .map(h => h.siteId),
-    )
-  }
-  catch { /* Pinia 未就绪 */ }
-
+  // 源可用性 gate（健康门控 + 会话熔断）收敛在 ../utils/novel-source-gate：
+  // 与 resolveBookSources（引擎 A）共用同一套策略，健康检测判死/熔断中的源
+  // 在这里静默跳过（不发请求、不进 warnings —— 报错刷屏正是要消掉的东西）。
   const adapters = getAllNovelAdapters()
     .filter(a => a.capabilities.search)
-    .filter(a => !deadSiteIds?.has(a.key))
   const warnings: Record<string, string> = {}
-
-  // 每个源设 8s 超时，避免单个慢源阻塞整个搜索
-  const SOURCE_TIMEOUT = 8000
 
   let preferredKey = ''
   try {
@@ -416,21 +364,15 @@ export async function aggregatedSearch(keyword: string, options?: AggregatedSear
   await Promise.allSettled(
     adapters.map(async (adapter) => {
       try {
-        // 熔断中：静默跳过（不发请求、不进 warnings —— 报错刷屏正是要消掉的东西）
-        if (sourceBreakerTripped(adapter.key)) return
+        if (isSourceGated(adapter.key)) return
         if (!adapter.search) return
-        const books = await Promise.race([
-          adapter.search(keyword),
-          new Promise<NovelSearchResult[]>((_, reject) =>
-            setTimeout(() => reject(new Error('搜索超时')), SOURCE_TIMEOUT),
-          ),
-        ])
+        const books = await withSourceTimeout(adapter.search(keyword), NOVEL_SOURCE_TIMEOUT_MS, '搜索超时')
         mergeSourceBooks(mergedMap, adapter.key, books)
-        sourceBreakerReport(adapter.key, true)
+        reportSourceOutcome(adapter.key, true)
       }
       catch (error) {
         warnings[adapter.name] = (error as Error)?.message || '搜索失败'
-        sourceBreakerReport(adapter.key, false)
+        reportSourceOutcome(adapter.key, false)
       }
       emit()
     }),

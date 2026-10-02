@@ -74,8 +74,8 @@ function loadAuthorInfo() {
 }
 
 function openBook(result: MergedSearchResult) {
-  // 交接跨源候选给详情页（各源自带 bookId）：换源列表零延迟上屏，免全源重搜
-  setBookHandoff(result.sources, result.title || '', result.author || '')
+  // 整本书对象交接给详情页（各源自带 bookId）：换源列表零延迟上屏，免全源重搜
+  setBookHandoff(result)
   router.push({
     path: '/novel/detail',
     query: {

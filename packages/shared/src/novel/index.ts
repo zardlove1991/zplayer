@@ -19,6 +19,7 @@ export * from './stores/novel-updates'
 export * from './stores/novel-local-books'
 
 export * from './composables/useNovel'
+export * from './composables/book-handoff'
 export * from './composables/useNovelRanking'
 export * from './composables/useNovelCategory'
 export * from './composables/novel-reader-engine'

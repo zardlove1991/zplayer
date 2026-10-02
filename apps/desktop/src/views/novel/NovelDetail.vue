@@ -8,7 +8,7 @@ import {
   SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
 } from '@vicons/ionicons5'
 import {
-  getNovelAdapter, peekBookHandoff, probeBookSources, probeAuthorWorks, lookupBook, getNovelBookDetail,
+  getNovelAdapter, novelMergeKey, peekBookHandoff, probeBookSources, probeAuthorWorks, lookupBook, getNovelBookDetail,
   preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   normalizeNovelStatus,
@@ -103,7 +103,8 @@ async function refreshSources() {
   })
 
   // 搜索页交接的跨源候选先零延迟上屏（含各源自己的 bookId），当前源缺失时补上
-  const handoffSources = peekBookHandoff(routeTitle, routeAuthor)
+  // （keyed handoff：键 = novelMergeKey(title, author)，peek 不清除，详情页可反复进）
+  const handoffSources = peekBookHandoff(novelMergeKey(routeTitle, routeAuthor))?.sources ?? []
   if (handoffSources.length) {
     const seeded = new Map<string, { site: string, bookId?: string }>()
     for (const s of handoffSources) if (!seeded.has(s.site)) seeded.set(s.site, s)

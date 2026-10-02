@@ -13,10 +13,12 @@ import type {NovelTxtSaveResult} from '@/utils/novel-export';
  *   - 换源：通过底部 action-sheet 在所有候选源间切换，切换后重新拉章节；
  *     封面/简介保持不变（仍用榜单数据）。
  *
- * 从榜单进入：novel-home 把 { entry, sources } 写入临时 storage，onLoad 读出后消费并清除。
- * 从书架/历史/搜索进入：无 storage，sources 为空，回退为单源展示。
+ * 从榜单/分类/搜索/作者页进入：来源页把整本书对象（元数据 + 跨源候选 sources）
+ * 写入 shared 的 keyed book-handoff，onLoad 按路由 title/author 的 novelMergeKey
+ * 读出后消费并清除（takeBookHandoff）。
+ * 从书架/历史/直链进入：无交接数据，sources 为空，回退为单源展示。
  */
-import { exportNovelToEpub, exportNovelToHtml, exportNovelToTxt, getNovelAdapter, getNovelBookDetail, lookupBook, preloadNovelAllChapters, sanitizeFileName } from '@zplayer/shared/novel'
+import { exportNovelToEpub, exportNovelToHtml, exportNovelToTxt, getNovelAdapter, getNovelBookDetail, lookupBook, novelMergeKey, preloadNovelAllChapters, sanitizeFileName, takeBookHandoff } from '@zplayer/shared/novel'
 import { useNovelBookshelfStore, useNovelExportStore, useNovelHistoryStore } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 import { useNovelCacheStore } from '@/stores/novel-cache'
@@ -31,9 +33,6 @@ definePage({
     navigationStyle: 'custom',
   },
 })
-
-/** 榜单 → 详情 透传用的临时 storage key（与 novel-home 写入对齐） */
-const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
 
 const bookshelfStore = useNovelBookshelfStore()
 const novelCacheStore = useNovelCacheStore()
@@ -148,20 +147,25 @@ const previewChapters = computed(() => book.value?.chapters.slice(0, 10) || [])
 
 // ─── Data loading ───────────────────────────────────────────
 
-/** 读取榜单透传的 entry + sources（仅首次进入调用，消费后清除） */
+/**
+ * 读取榜单/分类/搜索跳转前写入的 keyed handoff（整本书对象：元数据 + sources；
+ * take 读后即清，等价旧 storage 通道的消费语义，且不会误带上一次未消费的榜单数据）。
+ * 键必须与写入侧一致：novelMergeKey(路由透传 title, author)。
+ */
 function loadRankEntry(): void {
   try {
-    const raw = uni.getStorageSync(RANK_ENTRY_STORAGE_KEY)
-    if (!raw) return
-    const data = JSON.parse(raw)
-    // data 是扁平结构 { title, author, coverUrl, description, ... sources }
-    rankEntry.value = data ?? null
-    sources.value = Array.isArray(data?.sources) ? data.sources : []
-    // 消费即清，避免从别处进入时误带上次榜单数据
-    uni.removeStorageSync(RANK_ENTRY_STORAGE_KEY)
+    const pages = getCurrentPages()
+    const currentPage = pages[pages.length - 1] as any
+    const opts = currentPage?.options || currentPage?.$page?.options
+    const t = opts?.title ? decodeURIComponent(String(opts.title)) : ''
+    const a = opts?.author ? decodeURIComponent(String(opts.author)) : ''
+    const entry = takeBookHandoff(novelMergeKey(t, a))
+    if (!entry) return
+    rankEntry.value = entry
+    sources.value = entry.sources
   }
   catch {
-    // 解析失败忽略，回退到单源展示
+    // 键计算失败：回退到无 handoff 的单源展示（与旧 storage 解析失败同语义）
   }
 }
 

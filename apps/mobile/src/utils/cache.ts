@@ -15,7 +15,6 @@ export const CACHE_STORAGE_KEYS = [
   '__novel_catalog_chapters__',
   '__novel_catalog_target_chapter__',
   '__novel_catalog_target_page__',
-  '__novel_rank_entry__',
   '__novel_search_history__',
 ] as const
 

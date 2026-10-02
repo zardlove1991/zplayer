@@ -18,6 +18,7 @@
 import { getRankableNovelAdapters, getSearchableNovelAdapters } from '../adapters/factory'
 import { normalizeNovelKey, novelMergeKey, pickBestMatch } from '../adapters/match'
 import { localStorageResolveCache, type ResolveCache } from '../utils/novel-resolve-cache'
+import { isSourceGated, reportSourceOutcome, withSourceTimeout, NOVEL_SOURCE_TIMEOUT_MS } from '../utils/novel-source-gate'
 import type { Gender, NovelSearchResult, RankEntry, RankKey, RankOptions } from '../adapters/types'
 import type { INovelAdapter } from '../adapters/types'
 import { parallelWithLimit } from '../utils/concurrency'
@@ -132,6 +133,12 @@ export async function resolveBookSources(
   // error=源查询失败(网络/改版) —— 旧实现把 error 和 miss 都折叠成 null,
   // 导致「全源断网」与「确实无书」无法区分,断网一次就写 7 天权威负缓存。
   const settledRaw = await parallelWithLimit(adapters, 2, async (adapter): Promise<SourceProbe> => {
+    // 共享 gate（超时/熔断/健康门控与引擎 B aggregatedSearch 同源，2026-10 收编）：
+    // 每次源尝试先过 gate。被门控的源计为 error 而不是从列表剔除 —— 这样
+    // errorCount>0 会阻止「部分源被门控时的瘦结果」落权威缓存（29798cac5 教训：
+    // 瘦结果冻结 7 天 = 换源列表只剩单源），缓存写条件语义与收编前完全一致。
+    // 单次查询 8s 超时（旧实现无超时，移动阅读页换源曾被单个挂死源阻塞几十秒以上）。
+    if (isSourceGated(adapter.key)) return { kind: 'error' }
     // 候选查询：书名+作者 完整串优先，失败降级仅书名
     const candidates = [`${title} ${author}`.trim(), title].filter(Boolean)
     const search = adapter.search
@@ -139,13 +146,16 @@ export async function resolveBookSources(
     let errored = false
     for (const q of candidates) {
       try {
-        const results = await search(q)
+        const results = await withSourceTimeout(search(q), NOVEL_SOURCE_TIMEOUT_MS, '搜索超时')
+        // 正常应答（含空结果）即复位熔断；是否命中由 pickBestMatch 决定
+        reportSourceOutcome(adapter.key, true)
         const match = pickBestMatch(results, title, author)
         if (match) return { kind: 'hit', value: match }
       }
       catch {
-        // 单源失败不影响其他源,但必须记账
+        // 单源失败不影响其他源,但必须记账（同时上报共享熔断，10 分钟内引擎 A/B 均跳过）
         errored = true
+        reportSourceOutcome(adapter.key, false)
       }
     }
     return errored ? { kind: 'error' } : { kind: 'miss' }

@@ -38,8 +38,8 @@ const matchedWorks = computed(() => works.value.filter(r => authorNameMatches(r.
 const photoSrc = computed(() => proxyResourceUrl(authorInfo.value?.imageUrl || ''))
 
 function goDetail(result: MergedSearchResult) {
-  // 交接该书已知跨源候选给详情页（各源自带 bookId），换源列表零延迟上屏
-  setBookHandoff(result.sources, result.title || '', result.author || '')
+  // 整本书对象交接给详情页（各源自带 bookId），换源列表零延迟上屏
+  setBookHandoff(result)
   const params = [
     `site=${result.preferredSite}`,
     `bookId=${encodeURIComponent(result.primary.bookId)}`,

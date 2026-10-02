@@ -8,7 +8,7 @@ import type { MergedSearchResult } from '@zplayer/shared/novel'
  *   - Hot search words (追书神器 API)
  *   - Result cards with cover, author, description, multi-source badges
  */
-import { aggregatedSearch, normalizeNovelStatus } from '@zplayer/shared/novel'
+import { aggregatedSearch, normalizeNovelStatus, setBookHandoff } from '@zplayer/shared/novel'
 import { proxyResourceUrl } from '@/api/http'
 
 definePage({
@@ -98,6 +98,10 @@ async function onSearch() {
 }
 
 function goDetail(result: MergedSearchResult) {
+  // 整本书对象（含跨源候选 sources）交接给详情页：换源列表零延迟上屏。
+  // 修复：旧移动端搜索→详情漏写 handoff（桌面搜索页同语义），导致详情页
+  // sources.length<=1 直接 return，换源入口静默隐藏。
+  setBookHandoff(result)
   const params = [
     `site=${result.preferredSite}`,
     `bookId=${encodeURIComponent(result.primary.bookId)}`,

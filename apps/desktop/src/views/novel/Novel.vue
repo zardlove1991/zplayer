@@ -48,8 +48,8 @@ async function load() {
 function openBook(book: RankBook) {
   const r = book.resolved
   if (r) {
-    // 榜单解析已算出全源候选：交接给详情页，换源列表零延迟上屏（与搜索页同语义）
-    setBookHandoff(book.resolvedSources, book.title || '', book.author || '')
+    // 榜单解析已算出全源候选：整本书对象交接给详情页，换源列表零延迟上屏（与搜索页同语义）
+    setBookHandoff(book)
     router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
   }
 }
@@ -168,8 +168,8 @@ onBeforeUnmount(unbindCategoryWheel)
 function openCategoryBook(book: CategoryBook) {
   const r = book.resolved
   if (r) {
-    // 分类解析已算出全源候选：交接给详情页（与榜单/搜索同语义）
-    setBookHandoff(book.resolvedSources, book.title || '', book.author || '')
+    // 分类解析已算出全源候选：整本书对象交接给详情页（与榜单/搜索同语义）
+    setBookHandoff(book)
     router.push({ path: '/novel/detail', query: { site: r.site, bookId: r.bookId, title: book.title || '', author: book.author || '' } })
   }
 }

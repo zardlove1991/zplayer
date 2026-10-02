@@ -107,9 +107,9 @@ async function doSearch(value?: string) {
 }
 
 function openBook(result: MergedSearchResult) {
-  // 交接搜索已算出的跨源候选（各源自带 bookId）给详情页：换源列表零延迟上屏，
+  // 整本书对象交接给详情页（各源自带 bookId）：换源列表零延迟上屏，
   // 换源兜底也优先试这些已知 bookId，免一进详情就全源重搜
-  setBookHandoff(result.sources, result.title || '', result.author || '')
+  setBookHandoff(result)
   router.push({
     path: '/novel/detail',
     query: {

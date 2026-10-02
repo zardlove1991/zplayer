@@ -23,6 +23,7 @@ import {
   RANK_TABS,
   resolveRankingProgressive,
   sanitizeFileName,
+  setBookHandoff,
   summarizeNovelHealth,
   useNovelBookshelfStore,
   useNovelExportStore,
@@ -162,29 +163,17 @@ watch(currentTab, (tab) => {
 /** 切换男女频 / 榜单时按需加载 */
 watch([gender, currentRankKey], () => refreshCurrentRank())
 
-/** 榜单 → 详情 透传用的临时 storage key（与 novel-detail 读取对齐） */
-const RANK_ENTRY_STORAGE_KEY = '__novel_rank_entry__'
+/** 榜单/分类 → 详情 的书籍交接走 shared 的 keyed book-handoff（不再落 storage 单槽） */
 
 /**
-* 点击榜单 item：
- *   - 有可读源候选：把榜单元数据 + 所有候选源写入临时 storage，
- *   - 有可读源候选：把榜单元数据 + 所有候选源写入临时 storage，
+* 点击榜单/分类 item（两入口合并）：
+ *   - 有可读源候选：整本书对象（元数据 + 跨源候选 sources）写入 keyed handoff，
  *     跳详情页用默认（最优）源进入；详情页可"换源"
  *   - 无候选：跳搜索页用书名搜
  */
-function onRankItemClick(book: RankBook): void {
+function openNovelBookDetail(book: RankBook | CategoryBook): void {
   if (book.resolved && book.resolvedSources.length) {
-    uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
-      title: book.title,
-      author: book.author,
-      coverUrl: book.coverUrl,
-      description: book.description,
-      category: book.category,
-      status: book.status,
-      score: book.score,
-      tags: book.tags,
-      sources: book.resolvedSources,
-    }))
+    setBookHandoff(book)
     const def = book.resolved // 默认 = resolvedSources[0]
     uni.navigateTo({
       url: `/pages-sub/novel-detail/index?site=${def.site}&bookId=${encodeURIComponent(def.bookId)}&title=${encodeURIComponent(book.title || '')}&author=${encodeURIComponent(book.author || '')}`,
@@ -195,6 +184,10 @@ function onRankItemClick(book: RankBook): void {
     const q = book.author ? `${book.title} ${book.author}` : book.title
     uni.navigateTo({ url: `/pages-sub/novel-search/index?keyword=${encodeURIComponent(q)}` })
   }
+}
+
+function onRankItemClick(book: RankBook): void {
+  openNovelBookDetail(book)
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -655,29 +648,9 @@ function loadMoreCategory(): void {
   loadCategory(true)
 }
 
-/** 点击分类书籍 → 进入详情（同榜单逻辑） */
+/** 点击分类书籍 → 进入详情（与榜单同一入口 openNovelBookDetail） */
 function onCategoryBookClick(book: CategoryBook): void {
-  if (book.resolved && book.resolvedSources.length) {
-    uni.setStorageSync(RANK_ENTRY_STORAGE_KEY, JSON.stringify({
-      title: book.title,
-      author: book.author,
-      coverUrl: book.coverUrl,
-      description: book.description,
-      category: book.category,
-      status: book.status,
-      score: book.score,
-      tags: book.tags,
-      sources: book.resolvedSources,
-    }))
-    const def = book.resolved
-    uni.navigateTo({
-      url: `/pages-sub/novel-detail/index?site=${def.site}&bookId=${encodeURIComponent(def.bookId)}&title=${encodeURIComponent(book.title || '')}&author=${encodeURIComponent(book.author || '')}`,
-    })
-  }
-  else {
-    const q = book.author ? `${book.title} ${book.author}` : book.title
-    uni.navigateTo({ url: `/pages-sub/novel-search/index?keyword=${encodeURIComponent(q)}` })
-  }
+  openNovelBookDetail(book)
 }
 
 // ─── Lifecycle ──────────────────────────────────────────────
