@@ -43,14 +43,14 @@ const scrollProgress = ref(0)
 
 const musicPlayer = useMusicPlayer()
 const tts = useNovelTtsGlobal()
-const { isPlaying: ttsPlaying, isPaused: ttsPaused, currentParagraph: ttsParagraph, totalParagraphs: ttsTotal } = tts
+const { currentParagraph: ttsParagraph, totalParagraphs: ttsTotal } = tts
 const ttsMode = computed(() => tts.isActive.value)
 
 function registerTtsContext() {
   tts.setContext({
     content,
     getProgressKey: () => (chapter.value ? { site: originalSite, bookId: originalBookId, chapterId: chapter.value.id } : null),
-    onChapterEnd: handleChapterEnd,
+    goNextChapter,
     onError: (msg) => message.error(`听书失败：${msg}`),
     getMeta: () => (chapter.value ? {
       bookTitle: reader.book.value?.title || routeTitle || '听书',
@@ -60,20 +60,22 @@ function registerTtsContext() {
   })
 }
 
-async function handleChapterEnd() {
-  if (loading.value) return
+/**
+ * 章末自动翻章（控制器章末挂起后调用）：页面只负责「怎么加载下一章」，
+ * 返回 false / 抛错控制器即停止听书；true 由控制器按新章保存进度续播。
+ */
+async function goNextChapter(): Promise<boolean> {
+  if (loading.value) return false
   // 自动翻章开关：autoLoadNext 关闭时读完本章即停听书（此前该配置在桌面端无消费点，是死开关）
   if (!settingStore.autoLoadNext) {
-    tts.stop()
     message.info('已读完本章（自动翻章已关闭）')
-    return
+    return false
   }
   const chapters = reader.book.value?.chapters || []
   const idx = chapter.value ? chapters.findIndex(c => c.id === chapter.value!.id) : -1
   if (!chapters.length || idx >= chapters.length - 1) {
     message.info('已是最后一章')
-    tts.stop()
-    return
+    return false
   }
   try {
     await nextChapter()
@@ -81,17 +83,15 @@ async function handleChapterEnd() {
   catch (err) {
     // 兜底：openChapter 内部通常吞错，这里防止未捕获 rejection 导致听书静默停止
     message.error(`自动翻章失败：${err instanceof Error ? err.message : String(err)}`)
-    tts.stop()
-    return
+    return false
   }
   // openChapter 失败时只写 error.value（不抛错）：此时章节/正文未真正更新，
-  // 若继续 play() 会拿旧章节文本按新章节 key 记进度，必须停下等用户手动翻章
+  // 返回 false 让控制器停止听书（继续播会拿旧章节文本按新章节 key 记进度）
   if (error.value) {
     message.error(`自动翻章失败：${error.value}`)
-    tts.stop()
-    return
+    return false
   }
-  tts.play()
+  return true
 }
 
 async function cacheCurrentChapter() {
@@ -122,18 +122,12 @@ async function cacheCurrentChapter() {
   }
 }
 
-async function navigateChapter(fn: () => Promise<void>) {
-  const wasListening = ttsPlaying.value || ttsPaused.value
-  tts.stop()
-  try {
+/** 用户翻章（上一章/下一章/键盘）：先停/后续播策略统一在控制器——成功且刚才在听才续播，失败不续播 */
+function navigateChapter(fn: () => Promise<void>) {
+  return tts.navigateChapter(async () => {
     await fn()
-  }
-  finally {
-    // 无论翻章成功/失败都恢复播放：成功则从新章保存的听书进度续听；
-    // 失败则正文未变，但 stop() 已把 currentParagraph 重置为 -1，
-    // play() 会按旧章 key 读回已保存的段落进度继续。
-    if (wasListening) tts.play()
-  }
+    return !error.value
+  })
 }
 
 function toggleTts() {

@@ -2,13 +2,18 @@
  * 听书（TTS）composable —— 桌面端 + 移动端共用。
  *
  * 引擎：共享包里的 EdgeTtsEngine（Edge TTS 在线合成，默认）+ WebSpeechTtsEngine（Web Speech API 本地合成）。
- * 状态机：逐段朗读 → onEnded 推进下一段 → 本章读完回调 onChapterEnd（页面负责翻章并再次 play()）。
+ * 编排：novel-tts-reducer.ts 纯状态机（reduce(state, event) → { state, commands }），
+ *       本文件只是薄绑定层——store 在这里取（保持 setup 上下文正确）、引擎在这里造、
+ *       reducer 产出的 commands 在这里执行；段落游标/播放态/settingsDirty/章末挂起等
+ *       编排决策全部在 reducer，本文件不含 if(isPlaying) 类业务分支。
+ * 章末续播策略（2026-10-02 统一）：章末调页面注入的 goNextChapter()，resolve true 才续播；
+ *       false / reject / 抛错一律停止听书（桌面旧「失败也续播」语义废除）。
  * 进度：段落索引持久化到 novel-history.chapterProgressMap[chapterId].ttsParagraphIndex，
  *       与阅读滚动进度（scrollTop）隔离；语速/语音/引擎持久化到 novel-setting。
  *
- * 架构（v2，全局媒体条支持）：
+ * 架构（v3，全局媒体条支持）：
  *  - createNovelTtsController(options)：可替换上下文的控制器。上下文（content / getProgressKey /
- *    onChapterEnd / meta / getReaderRoute）可随时 setContext 替换，用于把听书状态提升到全局。
+ *    goNextChapter / meta / getReaderRoute）可随时 setContext 替换，用于把听书状态提升到全局。
  *  - useNovelTts(options)：页面级便捷封装 = createNovelTtsController + 组件卸载时销毁引擎
  *    （移动端阅读器仍用页面级实例）。
  *  - useNovelTtsGlobal()：桌面端全局单例。阅读器开启听书时 setContext 注册，离开页面不销毁，
@@ -23,15 +28,19 @@ import type { SpeakerKind } from '../tts/types'
 import type { NovelTtsEngineName } from '../stores/novel-setting'
 import { useNovelHistoryStore } from '../stores/novel-history'
 import { useNovelSettingStore } from '../stores/novel-setting'
+import {
+  createTtsControllerState, reduceTts,
+  type TtsControllerCommand, type TtsControllerEvent, type TtsControllerState,
+} from './novel-tts-reducer'
 
 export interface UseNovelTtsOptions {
   /** 章节正文（ref，直接传 reader.content）*/
   content: Ref<string>
   /** 当前进度 key（chapterId 变化时用于保存/恢复听书位置）*/
   getProgressKey: () => { site: string, bookId: string, chapterId: string } | null
-  /** 本章朗读完毕回调（页面负责翻章并再次 play）*/
-  onChapterEnd: () => void | Promise<void>
-  /** 引擎出错回调（网络失败/本地语音不可用等）；页面用于提示用户，失败后 composable 会自动停止*/
+  /** 章末加载下一章（页面只负责「怎么加载」）：resolve true 才续播；false/reject/抛错一律停止听书 */
+  goNextChapter: () => boolean | Promise<boolean>
+  /** 引擎出错回调（网络失败/本地语音不可用等）；失败后控制器自动停止*/
   onError?: (msg: string) => void
 }
 
@@ -66,6 +75,8 @@ export interface NovelTtsController {
   setSpeakerVoice: (kind: SpeakerKind, voiceId: string) => void
   /** 指定角色音色（手动映射，优先于自动学习）；kind 传 null 移除 */
   setSpeakerOverride: (name: string, kind: SpeakerKind | null) => void
+  /** 用户主动翻章/换源包装：先停听书，加载成功（resolve true）且刚才在听才续播；失败不续播 */
+  navigateChapter: (fn: () => boolean | Promise<boolean>) => Promise<void>
   /** 替换上下文（换书/换阅读器实例时调用）；不打断正在播放的引擎*/
   setContext: (ctx: NovelTtsReaderContext) => void
   /** 当前上下文（meta / 跳转路由等）*/
@@ -80,6 +91,16 @@ export interface NovelTtsController {
   destroy: () => void
 }
 
+/** 引擎可选能力补默认 no-op：消掉编排路径上的可选链，不改 tts/ 引擎内部实现 */
+type FullNovelTtsEngine = NovelTtsEngine & Required<Pick<NovelTtsEngine, 'prefetch' | 'setSpeakerPlan'>>
+
+function withEngineDefaults(engine: NovelTtsEngine): FullNovelTtsEngine {
+  const e = engine as FullNovelTtsEngine
+  if (!e.prefetch) e.prefetch = () => {}
+  if (!e.setSpeakerPlan) e.setSpeakerPlan = () => {}
+  return e
+}
+
 export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsController {
   const historyStore = useNovelHistoryStore()
   const settingStore = useNovelSettingStore()
@@ -87,23 +108,30 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
   let current: NovelTtsReaderContext = { ...initial }
   const context = shallowRef<NovelTtsReaderContext | null>(null)
 
+  // —— reducer 状态 = 唯一事实源；对外 ref 只是响应式镜像 ——
+  let state: TtsControllerState = createTtsControllerState({ content: current.content.value })
   const isPlaying = ref(false)
   const isPaused = ref(false)
   const currentParagraph = ref(-1)
   const sessionActive = ref(false)
+
+  function syncState() {
+    isPlaying.value = state.isPlaying
+    isPaused.value = state.isPaused
+    currentParagraph.value = state.paragraphIndex
+    sessionActive.value = state.sessionActive
+  }
+
   const rate = ref(settingStore.ttsRate || 1)
   const voices = ref<NovelTtsVoice[]>([])
   const voiceId = ref(settingStore.ttsVoiceId || '')
 
   const totalParagraphs = computed(() => splitParagraphs(current.content.value).length)
 
-  // 暂停期间修改语速/语音时置位：恢复播放时用新设置重读当前段，
-  // 否则 resume 会继续用旧语速/语音，直到下一段才生效。
-  let settingsDirty = false
+  // —— 引擎（构建/销毁留在绑定层；编排不感知实例）——
 
-  // —— 内部函数统一声明在 engine 之前 ——
-  // 注意：WebSpeechTtsEngine 构造函数不会同步回调 onVoicesChanged/onEnded/onError，
-  // 所有回调只会在 engine 赋值完成后的异步事件中触发。
+  let engine: FullNovelTtsEngine
+
   function refreshVoices() {
     voices.value = engine.getVoices()
     if (voiceId.value && voices.value.some(v => v.id === voiceId.value)) {
@@ -120,150 +148,13 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     }
   }
 
-  function saveProgress() {
-    const key = current.getProgressKey()
-    if (!key || currentParagraph.value < 0) return
-    historyStore.saveTtsParagraph(key.site, key.bookId, key.chapterId, currentParagraph.value)
-  }
-
-  function speakFrom(index: number) {
-    const list = splitParagraphs(current.content.value)
-    if (!list.length) return
-    const i = Math.max(0, Math.min(index, list.length - 1))
-    currentParagraph.value = i
-    isPaused.value = false
-    isPlaying.value = true
-    sessionActive.value = true
-    settingsDirty = false
-    engine.setRate(rate.value)
-    engine.speak(list[i])
-    // 段间停顿优化：播放本段的同时后台合成下两段（深度 2 对抗高 RTT 网络），读完后无缝衔接
-    engine.prefetch?.(list[i + 1] ?? '')
-    engine.prefetch?.(list[i + 2] ?? '')
-    saveProgress()
-  }
-
-  function handleUtteranceEnded() {
-    const list = splitParagraphs(current.content.value)
-    const next = currentParagraph.value + 1
-    if (next < list.length) {
-      currentParagraph.value = next
-      engine.speak(list[next])
-      engine.prefetch?.(list[next + 1] ?? '')
-      engine.prefetch?.(list[next + 2] ?? '')
-      saveProgress()
-    }
-    else {
-      // 本章读完：先把进度落到最后一段再清空，重开书点"继续"时会立即触发翻章，
-      // 而不是回退到倒数第二段重读一遍。
-      if (currentParagraph.value >= 0) {
-        currentParagraph.value = list.length - 1
-        saveProgress()
-      }
-      isPlaying.value = false
-      isPaused.value = false
-      currentParagraph.value = -1
-      // onChapterEnd 可能返回 Promise（页面翻章是 async）：吞掉 rejection 防 unhandled rejection
-      void Promise.resolve(current.onChapterEnd()).catch((err) => {
-        console.warn('[tts] 章节结束回调失败:', err)
-      })
-    }
-  }
-
-  function play() {
-    const list = splitParagraphs(current.content.value)
-    if (!list.length) return
-    if (isPaused.value) {
-      isPaused.value = false
-      if (settingsDirty && currentParagraph.value >= 0 && currentParagraph.value < list.length) {
-        settingsDirty = false
-        engine.speak(list[currentParagraph.value])
-        return
-      }
-      engine.resume()
-      return
-    }
-    let start = currentParagraph.value
-    if (start < 0) {
-      const key = current.getProgressKey()
-      const saved = key ? historyStore.getTtsParagraph(key.site, key.bookId, key.chapterId) : -1
-      start = saved >= 0 && saved < list.length ? saved : 0
-    }
-    speakFrom(start)
-  }
-
-  function playFrom(index: number) {
-    if (index < 0) return
-    speakFrom(index)
-  }
-
-  function pause() {
-    if (!isPlaying.value) return
-    engine.pause()
-    isPaused.value = true
-  }
-
-  function toggle() {
-    if (isPaused.value) { play(); return }
-    if (isPlaying.value) { pause(); return }
-    play()
-  }
-
-  function stop() {
-    engine.stop()
-    isPlaying.value = false
-    isPaused.value = false
-    currentParagraph.value = -1
-    settingsDirty = false
-  }
-
-  function restartCurrent() {
-    if (!isPlaying.value || isPaused.value || currentParagraph.value < 0) return
-    const list = splitParagraphs(current.content.value)
-    if (currentParagraph.value < list.length) {
-      engine.speak(list[currentParagraph.value])
-    }
-  }
-
-  function setRate(r: number) {
-    rate.value = r
-    settingStore.ttsRate = r
-    engine.setRate(r)
-    if (isPaused.value) {
-      settingsDirty = true
-      return
-    }
-    restartCurrent()
-  }
-
-  function setVoice(id: string) {
-    voiceId.value = id
-    settingStore.ttsVoiceId = id
-    engine.setVoice(id)
-    if (isPaused.value) {
-      settingsDirty = true
-      return
-    }
-    restartCurrent()
-  }
-
   // ── 分声听书（多角色音色）：方案整体下发引擎，变更即重读当前段（暂停期记脏位）──
 
   /** 章节自动性别学习结果（名字→档位）；手动指定（store.ttsSpeakerOverrides）优先于它 */
   const learnedGenders = ref<Record<string, SpeakerKind>>({})
 
-  function relearnGenders() {
-    learnedGenders.value = inferSpeakerGenders(current.content.value)
-    const learned = learnedGenders.value
-    if (settingStore.ttsMultiVoice && Object.keys(learned).length) {
-      const label = (k: SpeakerKind) => (k === 'male' ? '男' : k === 'female' ? '女' : '童')
-      console.log(`[tts] 本章角色性别: ${Object.entries(learned).map(([n, k]) => `${n}=${label(k)}`).join('、')}`)
-    }
-    syncSpeakerPlan()
-  }
-
   function syncSpeakerPlan() {
-    engine.setSpeakerPlan?.({
+    engine.setSpeakerPlan({
       enabled: settingStore.ttsMultiVoice,
       maleVoice: settingStore.ttsVoiceMale,
       femaleVoice: settingStore.ttsVoiceFemale,
@@ -275,26 +166,189 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     })
   }
 
-  function applySettingsAndRestart() {
-    if (isPaused.value) {
-      settingsDirty = true
-      return
+  function relearnGenders() {
+    learnedGenders.value = inferSpeakerGenders(current.content.value)
+    const learned = learnedGenders.value
+    if (settingStore.ttsMultiVoice && Object.keys(learned).length) {
+      const label = (k: SpeakerKind) => (k === 'male' ? '男' : k === 'female' ? '女' : '童')
+      console.log(`[tts] 本章角色性别: ${Object.entries(learned).map(([n, k]) => `${n}=${label(k)}`).join('、')}`)
     }
-    restartCurrent()
+    syncSpeakerPlan()
+  }
+
+  function buildEngine(): FullNovelTtsEngine {
+    // 注意：WebSpeechTtsEngine 构造函数不会同步回调 onVoicesChanged/onEnded/onError，
+    // 所有回调只会在 engine 赋值完成后的异步事件中触发。
+    if (settingStore.ttsEngine === 'edge') {
+      return withEngineDefaults(new EdgeTtsEngine({
+        onEnded: () => dispatch({ type: 'utteranceEnded', total: totalParagraphs.value }),
+        onError: (msg) => {
+          console.warn('[tts] 引擎错误:', msg)
+          // Edge 在线合成受网络/地区/限流影响，失败时提示可切本地语音兜底
+          dispatch({ type: 'utteranceFailed', message: `${msg}（可在听书条切换本地语音）` })
+        },
+      }))
+    }
+    return withEngineDefaults(new WebSpeechTtsEngine({
+      onEnded: () => dispatch({ type: 'utteranceEnded', total: totalParagraphs.value }),
+      onError: (msg) => {
+        console.warn('[tts] 引擎错误:', msg)
+        dispatch({ type: 'utteranceFailed', message: msg })
+      },
+      onVoicesChanged: refreshVoices,
+    }))
+  }
+
+  // —— 事件入 → reducer → 命令出 → 执行（绑定层唯一编排通道）——
+
+  function dispatch(event: TtsControllerEvent) {
+    const transition = reduceTts(state, event)
+    state = transition.state
+    syncState()
+    execute(transition.commands)
+  }
+
+  function execute(commands: TtsControllerCommand[]) {
+    for (const cmd of commands) {
+      switch (cmd.type) {
+        case 'speak': {
+          const list = splitParagraphs(current.content.value)
+          if (cmd.index < 0 || cmd.index >= list.length) break
+          if (cmd.syncRate) engine.setRate(rate.value)
+          engine.speak(list[cmd.index])
+          break
+        }
+        case 'prefetch': {
+          const list = splitParagraphs(current.content.value)
+          engine.prefetch(list[cmd.index] ?? '')
+          break
+        }
+        case 'pause':
+          engine.pause()
+          break
+        case 'resume':
+          engine.resume()
+          break
+        case 'stop':
+          engine.stop()
+          break
+        case 'saveProgress':
+          saveProgress(cmd.index)
+          break
+        case 'advanceChapter':
+          runChapterAdvance()
+          break
+        case 'play':
+          play()
+          break
+        case 'syncRate':
+          engine.setRate(rate.value)
+          break
+        case 'syncVoice':
+          engine.setVoice(cmd.voiceId)
+          break
+        case 'syncSpeakerPlan':
+          syncSpeakerPlan()
+          break
+        case 'relearnGenders':
+          relearnGenders()
+          break
+        case 'refreshVoices':
+          refreshVoices()
+          break
+        case 'recreateEngine':
+          recreateEngine(cmd.name)
+          break
+        case 'destroyEngine':
+          engine.destroy()
+          break
+        case 'notifyError':
+          current.onError?.(cmd.message)
+          break
+      }
+    }
+  }
+
+  function saveProgress(index: number) {
+    const key = current.getProgressKey()
+    if (!key || index < 0) return
+    historyStore.saveTtsParagraph(key.site, key.bookId, key.chapterId, index)
+  }
+
+  function resolveSavedIndex(): number {
+    const key = current.getProgressKey()
+    return key ? historyStore.getTtsParagraph(key.site, key.bookId, key.chapterId) : -1
+  }
+
+  /**
+   * 章末自动翻章：调页面注入的 goNextChapter（页面只负责「怎么加载」），
+   * resolve true → 按新章保存进度续播；false / reject / 抛错 → 停止听书（失败不续播）。
+   */
+  function runChapterAdvance() {
+    void Promise.resolve()
+      .then(() => current.goNextChapter())
+      .then((ok) => {
+        dispatch({ type: 'chapterAdvanced', ok: !!ok, total: totalParagraphs.value, savedIndex: resolveSavedIndex() })
+      })
+      .catch((err) => {
+        console.warn('[tts] 章节结束回调失败:', err)
+        dispatch({ type: 'chapterAdvanced', ok: false, total: totalParagraphs.value, savedIndex: -1 })
+      })
+  }
+
+  function recreateEngine(name: NovelTtsEngineName) {
+    engine.destroy()
+    settingStore.ttsEngine = name
+    engine = buildEngine()
+  }
+
+  // —— 对外方法：全部 = 组装事件 + dispatch ——
+  // 注意：对外字段与方法签名与收编前保持一致，两端页面调用方式不变。
+
+  function play() {
+    dispatch({ type: 'playRequested', total: totalParagraphs.value, savedIndex: resolveSavedIndex() })
+  }
+
+  function playFrom(index: number) {
+    dispatch({ type: 'playFromRequested', index, total: totalParagraphs.value })
+  }
+
+  function pause() {
+    dispatch({ type: 'pauseRequested' })
+  }
+
+  function toggle() {
+    if (isPaused.value) { play(); return }
+    if (isPlaying.value) { pause(); return }
+    play()
+  }
+
+  function stop() {
+    dispatch({ type: 'stopRequested' })
+  }
+
+  function setRate(r: number) {
+    rate.value = r
+    settingStore.ttsRate = r
+    dispatch({ type: 'rateChanged', total: totalParagraphs.value })
+  }
+
+  function setVoice(id: string) {
+    voiceId.value = id
+    settingStore.ttsVoiceId = id
+    dispatch({ type: 'voiceChanged', voiceId: id, total: totalParagraphs.value })
   }
 
   function setMultiVoice(enabled: boolean) {
     settingStore.ttsMultiVoice = enabled
-    syncSpeakerPlan()
-    applySettingsAndRestart()
+    dispatch({ type: 'speakerPlanChanged', total: totalParagraphs.value })
   }
 
-  function setSpeakerVoice(kind: SpeakerKind, voiceId: string) {
-    if (kind === 'male') settingStore.ttsVoiceMale = voiceId
-    else if (kind === 'female') settingStore.ttsVoiceFemale = voiceId
-    else settingStore.ttsVoiceChild = voiceId
-    syncSpeakerPlan()
-    applySettingsAndRestart()
+  function setSpeakerVoice(kind: SpeakerKind, id: string) {
+    if (kind === 'male') settingStore.ttsVoiceMale = id
+    else if (kind === 'female') settingStore.ttsVoiceFemale = id
+    else settingStore.ttsVoiceChild = id
+    dispatch({ type: 'speakerPlanChanged', total: totalParagraphs.value })
   }
 
   function setSpeakerOverride(name: string, kind: SpeakerKind | null) {
@@ -304,97 +358,60 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     if (kind) map[trimmed] = kind
     else delete map[trimmed]
     settingStore.ttsSpeakerOverrides = map
-    syncSpeakerPlan()
-    applySettingsAndRestart()
+    dispatch({ type: 'speakerPlanChanged', total: totalParagraphs.value })
   }
-
-  // 正文整体替换（换章/换源/书架跳转）时：若正在听，自动从新正文开头继续；
-  // 分页懒加载（新内容以旧文开头）不打断当前朗读。
-  let lastContent = current.content.value
-  watch(() => current.content.value, (newContent) => {
-    // 清空重排（mobile 先置 '' 再 nextTick 还原）时保留 lastContent；
-    // 还原同内容时 newContent === old 成立，不打断朗读。
-    if (!newContent) return
-    const old = lastContent
-    const isAppend = old && newContent.startsWith(old) && newContent.length > old.length
-    lastContent = newContent
-    // 内容未变（如重排/重渲染时先清空再还原）不打断朗读
-    if (isAppend || newContent === old) return
-    // 换章/换书：重学本章角色性别（下次合成生效；不打断正在播的当前段）
-    relearnGenders()
-    if (isPlaying.value) {
-      currentParagraph.value = -1
-      speakFrom(0)
-    }
-  })
-
-  const engineName = computed<NovelTtsEngineName>(() => settingStore.ttsEngine)
-
-  function createEngine(): NovelTtsEngine {
-    if (settingStore.ttsEngine === 'edge') {
-      return new EdgeTtsEngine({
-        onEnded: handleUtteranceEnded,
-        onError: (msg) => {
-          console.warn('[tts] 引擎错误:', msg)
-          // Edge 在线合成受网络/地区/限流影响，失败时提示可切本地语音兜底
-          current.onError?.(msg + '（可在听书条切换本地语音）')
-          stop()
-        },
-      })
-    }
-    return new WebSpeechTtsEngine({
-      onEnded: handleUtteranceEnded,
-      onError: (msg) => {
-        console.warn('[tts] 引擎错误:', msg)
-        current.onError?.(msg)
-        stop()
-      },
-      onVoicesChanged: refreshVoices,
-    })
-  }
-
-  let engine: NovelTtsEngine = createEngine()
 
   /**
-   * 切换引擎：先停旧引擎，再销毁并重建；若正在听书则从已保存进度自动续播。
-   * 语音列表按新引擎刷新（Edge 静态 / Web Speech 异步 voiceschanged）。
+   * 用户主动翻章/换源（上一章/下一章/目录跳转/换源）：先停听书，
+   * 加载成功且刚才在听才续播；失败（false / reject / 抛错）不续播。
+   * —— 统一两端翻章续播策略：桌面旧「失败也续播」语义废除（2026-10-02）。
    */
+  async function navigateChapter(fn: () => boolean | Promise<boolean>) {
+    const wasActive = state.isPlaying || state.isPaused
+    if (wasActive) dispatch({ type: 'stopRequested' })
+    let ok = false
+    try {
+      ok = await fn()
+    }
+    catch {
+      // 页面内部已提示；这里防未捕获 rejection
+    }
+    if (wasActive && ok) play()
+  }
+
   function switchEngine(name: NovelTtsEngineName) {
     if (settingStore.ttsEngine === name) return
-    const active = isPlaying.value || isPaused.value
-    stop()
-    engine.destroy()
-    settingStore.ttsEngine = name
-    engine = createEngine()
-    syncSpeakerPlan()
-    refreshVoices()
-    if (active) play()
+    dispatch({ type: 'engineSwitchRequested', name })
   }
 
   function setContext(ctx: NovelTtsReaderContext) {
     current = { ...ctx }
     context.value = { ...ctx }
-    // 换上下文时若正在播放，lastContent 同步为当前文本，避免误判 append/相同内容
-    lastContent = current.content.value
-    // 新书/新阅读器：重学本章角色性别
-    relearnGenders()
+    // 换上下文只同步正文快照 + 重学性别，不打断正在播放的引擎
+    dispatch({ type: 'contextChanged', content: current.content.value })
   }
 
   function close() {
-    stop()
-    sessionActive.value = false
+    dispatch({ type: 'closeRequested' })
     context.value = null
   }
 
   function destroy() {
     // 页面级实例卸载时：先停播放状态再销毁引擎，避免状态残留
-    stop()
-    engine.destroy()
+    dispatch({ type: 'destroyRequested' })
   }
+
+  engine = buildEngine()
+
+  // 正文整体替换（换章/换源/书架跳转）vs 分页懒加载追加的判定在 reducer（lastContent 快照）
+  watch(() => current.content.value, (newContent) => {
+    dispatch({ type: 'contentChanged', content: newContent, total: totalParagraphs.value })
+  })
 
   refreshVoices()
   syncSpeakerPlan()
 
+  const engineName = computed<NovelTtsEngineName>(() => settingStore.ttsEngine)
   const isActive = computed(() => isPlaying.value || isPaused.value)
   const hasSession = computed(() => sessionActive.value)
 
@@ -405,6 +422,7 @@ export function createNovelTtsController(initial: UseNovelTtsOptions): NovelTtsC
     isPlaying, isPaused, currentParagraph, totalParagraphs,
     play, playFrom, pause, toggle, stop,
     engineName, switchEngine,
+    navigateChapter,
     setContext, context, isActive, hasSession, close,
     destroy,
   }
@@ -434,7 +452,7 @@ export function useNovelTtsGlobal(): NovelTtsController {
     globalTts = scope.run(() => createNovelTtsController({
       content: ref(''),
       getProgressKey: () => null,
-      onChapterEnd: () => {},
+      goNextChapter: () => false,
     })) ?? null
   }
   return globalTts as NovelTtsController

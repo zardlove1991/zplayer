@@ -174,7 +174,7 @@ const tts = useNovelTts({
         chapterId: book.value.chapters[currentChapterIndex.value]?.id || '',
       }
     : null),
-  onChapterEnd: handleChapterEnd,
+  goNextChapter: goNextChapterForTts,
   onError: (msg) => uni.showToast({ title: `听书失败：${  msg}`, icon: 'none' }),
 })
 const {
@@ -288,39 +288,28 @@ function addSpeakerOverride() {
 /** 听书浮层展开态（迷你条点击展开完整控制条） */
 const ttsDockExpanded = ref(false)
 
-async function handleChapterEnd() {
+/**
+ * 章末自动翻章（控制器章末挂起后调用）：页面只负责「怎么加载下一章」，
+ * 返回 false / 抛错控制器即停止听书；true 由控制器按新章保存进度续播。
+ */
+async function goNextChapterForTts(): Promise<boolean> {
   // 自动翻章开关：autoLoadNext 关闭时读完本章即停听书（与桌面端语义一致；翻页路径本就检查它）
   if (!settingStore.autoLoadNext) {
     ttsMode.value = false
     uni.showToast({ title: '已读完本章（自动翻章已关闭）', icon: 'none' })
-    return
+    return false
   }
   if (!book.value || currentChapterIndex.value >= book.value.chapters.length - 1) {
     uni.showToast({ title: '已是最后一章', icon: 'none' })
     ttsMode.value = false
-    return
+    return false
   }
   const ok = await loadChapter(currentChapterIndex.value + 1, 0)
   if (!ok) {
     uni.showToast({ title: '自动翻章失败，请手动翻章', icon: 'none' })
     ttsMode.value = false
-    return
   }
-  tts.play()
-}
-
-async function navigateChapter(fn: () => Promise<boolean>) {
-  const wasListening = ttsPlaying.value || ttsPaused.value
-  tts.stop()
-  try {
-    const ok = await fn()
-    // 翻章成功才续播：mobile loadChapter 失败时 currentChapterIndex 已前移，
-    // 若仍 play() 会用新章 key 读旧正文，进度会记错章节。
-    if (wasListening && ok) tts.play()
-  }
-  catch {
-    // loadChapter / switchSource 内部已吞错提示，这里防止未捕获 rejection
-  }
+  return ok
 }
 
 function playFromCurrentPage() {
@@ -371,7 +360,7 @@ async function switchSource(newSite: string, newBookId: string) {
   showSourceSwitch.value = false
   showMenu.value = false
 
-  await navigateChapter(async () => {
+  await tts.navigateChapter(async () => {
     // 先保存当前阅读进度
     saveProgress()
 
@@ -964,12 +953,12 @@ function goPrevPage() {
 
 function goNextChapter() {
   if (!book.value || currentChapterIndex.value >= book.value.chapters.length - 1) return
-  navigateChapter(() => loadChapter(currentChapterIndex.value + 1, 0))
+  tts.navigateChapter(() => loadChapter(currentChapterIndex.value + 1, 0))
 }
 
 function goPrevChapter() {
   if (!book.value || currentChapterIndex.value <= 0) return
-  navigateChapter(() => loadChapter(currentChapterIndex.value - 1))
+  tts.navigateChapter(() => loadChapter(currentChapterIndex.value - 1))
 }
 
 // ─── 离线缓存本章 ──────────────────────────────────────────
@@ -1336,7 +1325,7 @@ onShow(() => {
     uni.removeStorageSync('__novel_catalog_target_chapter__')
     const targetPage = uni.getStorageSync('__novel_catalog_target_page__') || 0
     uni.removeStorageSync('__novel_catalog_target_page__')
-    navigateChapter(() => loadChapter(Number(targetChapter), Number(targetPage)))
+    tts.navigateChapter(() => loadChapter(Number(targetChapter), Number(targetPage)))
   }
 })
 
