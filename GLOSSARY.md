@@ -19,6 +19,11 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **服务模块惯例**：主进程可测能力抽成 `electron/<name>-service.js` + 薄注册（先例：pan-service / drpy-gateway / update-service / shortcuts-service / torrent-service / tts-service / ipc-fetch-service）。
 - **Settings section 模块**：`components/settings/<名字>Settings.vue`，own 自己的 store；Settings.vue 只剩 SettingsNav + activeSection 分发（169 行）。新增设置面板照此模式，不往 Settings.vue 回填。
 
-## 押后概念（见 docs/backlog.md「架构深挖押后项」）
+## 听书 / TTS
 
-- **EdgeTransport**：Edge TTS 传输缝候选接口（Bridge / uni-socket / H5 代理 / 浏览器 WS 四 adapter），turn 状态机收敛回已测试的 EdgeSynthesisSession；待传输语义决策 + 真机验证。
+- **EdgeTransport**：Edge TTS 传输哑管道 interface（`novel/tts/edge-transport.ts`），三实现：Bridge（桌面 IPC 帧桥）/ UniSocket（APP）/ BrowserWs（浏览器，H5 dev 分流同实现）。协议状态机唯一实现在 `edge-session.ts`（EdgeSynthesisSession）；主进程 tts-service.js 只做 TLS + 伪造头握手 + WS 帧编解码 + 帧透传。2026-10-02 落地。
+- **TTS 编排 reducer**：`novel/tts/../composables/novel-tts-reducer.ts` 纯状态机（reduce(state, event) → { state, commands }），useNovelTts.ts 是薄绑定；翻章续播策略「失败不续播」经 goNextChapter 注入归一。2026-10-02 落地。
+
+## 押后概念（见 docs/backlog.md「架构深挖押后项」「第二轮候选」）
+
+- **播放仲裁（playback arbiter）**：第二轮候选 8 的目标概念——「谁能出声」的注册表 + requestFocus + pauseOthers，收编 9 处两两互斥私约；未落地。
