@@ -1,6 +1,49 @@
-# 视频缓存模块待开发功能 backlog
+# 开发路线索引（从哪里继续开发 —— 2026-10-02 深夜更新，唯一入口）
 
-> 2026-07-27 讨论的 3 个待开发功能。明天继续开发。
+> 旧内容（2026-07-27 视频缓存三功能）已全部完成（批量下载随缓存机落地、mp4 导出见 c83e0435a + 5adfe8cb3），归档见文末。
+
+## ✅ 今天已落库（9 笔提交，工作区干净）
+
+| 批次 | 提交 | 内容 |
+|---|---|---|
+| 架构深挖第一批 | 3e1967d25 / 3a1ba3de8 / 2bb867735 | novel 换源链收编（book-handoff + source-gate）+ 桌面壳减重（Settings 20 section 拆组件 / host-policy 一张表 / ipc-fetch-service） |
+| TTS 第二批 | 5cd65a12e / 2a74078fd / b80acff5c | EdgeTransport 传输缝 + 主进程哑管道 + 桌面常驻会话；控制器纯 reducer + 失败不续播 |
+| 活 bug hotfix | 5adfe8cb3 | 缓存 mp4 导出成功路径 ReferenceError（导出不再假报失败） |
+| 播放链批 | 269c01b7e / ccd234405 | playback arbiter 收编九处互斥 + boss-key/快捷键两活 bug 修复 + TtsFooterPanel 拆分 |
+| 设计定稿 | f5fc6292c | 候选 7 / C11 接口设计落仓 `docs/superpowers/specs/2026-10-02-player-capture-and-video-cache-design.md` |
+
+## 👀 等你验证（都在日常使用路径上，无需专门测试）
+
+- **桌面听书**：已恢复（你已确认）。真机回归点：连续听多段看「命中预取缓存」日志、分声、**翻章续播现在是「失败不续播」**（刻意变化）。
+- **移动 APP 听书**：UniSocket 传输已重写收编，**真机还没验**——出声/预取/分声走一遍。
+- **桌面 boss-key**：隐藏窗口音乐/听书**真停**（原来 UI 假暂停），恢复手动续播（无自动续播，与原状一致）。
+- **桌面应用内音乐快捷键**：听书接管底栏时**不再失效**；空格/方向键随时可用。
+- **睡眠定时器**：底栏菜单三态（关/播完本曲/N 分钟）到点真停。
+- **缓存 mp4 导出**：成功导出现在正确显示成功（原来必报失败）。
+- **移动搜索→详情**：换源列表应显示跨源候选（第一批修的漏接）。
+- **FooterPlayer / TTS 控制室**：视觉应零变化（纯搬运）。
+
+## ▶️ 开发队列（按序做，细节点进对应条目）
+
+1. **C14 useSync 描述符收编** ← **下一个**。1224 行 18 域 × 5 处枚举；**活 bug：adStripEnabled 漏记可让本地设置被远端静默回滚**。详情见下方「第二轮架构深挖候选」C14 条。
+2. **候选 7 Player capture/timeline 出壳**。**设计定稿已出**（`docs/superpowers/specs/2026-10-02-player-capture-and-video-cache-design.md`）——worker 坑已实证降级（Blob URL），照定稿四步走即可，含打包态录 GIF 回归。
+3. **C11 视频缓存机收编 shared**（~3200 行两端配对归一）。**设计定稿同文件**——三 commit 连续落地、paths 逐字节兼容红线、mobile 写盘隔离。
+4. **C13 源健康四胞胎收编**（createSourceHealthChecker 工厂，顺手给桌面补视频源健康）。
+5. **C9 音乐跨源兜底 + 队列算术下沉 shared**（桌面 next() 漂移修复）。
+6. **C15 小件合集**（可拆三小流并行：electron pet bridge/剪贴板/watch-room 补测 ∥ shared upsert 骨架/builtin 注册表 ∥ Sidebar 表格化；C12 剩余的 cache-export-service 搭车）。
+
+挂起项（收益/风险比低，勿主动捡）：useNovelSourceSwitcher 三端换源 UI 收编。搭车小件：移动端 resolve 缓存 v1→v2 对齐（与 novel 批搭车）。
+
+## 📋 状态记录在哪
+
+- 本文件「架构深挖押后项」+「第二轮架构深挖候选」= 候选全文与红线。
+- AGENTS.md = 架构约定（新模块条目、踩坑教训、诊断配方）。
+- GLOSSARY.md = 术语表（新概念先登记再使用）。
+- 术语对应的实施细节：`docs/superpowers/specs/` 设计文档。
+
+---
+
+# 视频缓存模块待开发功能 backlog（2026-07-27，已完结归档）
 
 ## 状态
 
