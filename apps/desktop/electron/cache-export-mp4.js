@@ -63,10 +63,10 @@ export async function listMp4Exportables(cacheDir) {
   return out
 }
 
-function sanitizeOutName(showName, epName) {
+/** 输出文件名净化（showName-epName；非法字符替换为 _，限长 120） */
+export function sanitizeOutName(showName, epName) {
   return `${showName}-${epName}`.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120)
 }
-void sanitizeOutName // 保留：输出命名规则备用（自动命名模式）
 
 /**
  * 导出单个 manifest → mp4（渲染层经保存对话框确定完整输出路径）。
@@ -117,7 +117,7 @@ export function exportManifestToMp4({ manifestAbs, outPath }, sender) {
         reject(new Error(`ffmpeg 启动失败：${e.message}`))
       })
     })
-    return out
+    return outPath
   })()
   return { exportId, promise }
 }
