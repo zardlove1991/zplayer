@@ -112,3 +112,15 @@
 
 - 用户偏好:**不 commit,统一提交**(每个 task 不 commit,最后用户自己组织)
 - 真机撞问题:贴 log 给我,我帮定位
+---
+
+# 架构深挖押后项（2026-10-02）
+
+来源：`improve-codebase-architecture` 架构审查（7 候选，本批落地候选 1/2/5/6，全仓门禁 lint / typecheck / test / desktop build 全绿）。押后原因均为需真机验证或需独立设计决策，勿混入其他批次。
+
+- **TTS 传输缝（候选 3）**：`edge-tts-engine.ts`（1153 行）的 WS 帧解析与 turn 顺序拼接在主进程 `tts-service.js` 重写了一份（parseBinaryFrame / turn.end 排序），已漂移过一次（2026-10-02「bridge connect 后无下文」bug 正落在此）。方向：`EdgeTransport` 接口（Bridge / uni-socket / H5 代理 / BrowserWs 四 adapter）+ turn 状态机收敛回已测试的 EdgeSynthesisSession。**需真机听书验证，单独一批**。
+- **TTS 控制器 reducer（候选 4）**：`useNovelTts.ts`（441 行，唯一零测试层）握 settingsDirty / append-vs-replace / prefetch 配对 / 章末进度钉住；且两端自动翻章续播策略已语义分叉（桌面失败也续播 NovelReader.vue:124-137、移动失败不续播 novel-reader:312-323，需先拍板哪个对）。方向：纯 reducer（mirror novel-reader-engine 先例）+ `goNextChapter` 注入归一。
+- **Player capture 簇出壳（候选 7）**：Player.vue（2534 行）中截图/GIF/录屏/分享/海报 ~400 行 + timeupdate 7 职责管线可抽 `usePlayerCapture` / `usePlaybackTimeline`。**坑：worker 的 import.meta.url 语义随模块位置变化**（见 268b7e252 的 file:// worker 坑），搬动必须单独一批 + GUI 验证；TV 端 1086 行 fork 等这条复用路径。
+- **useNovelSourceSwitcher**：桌面 NovelDetail 下拉 / 移动详情 wd-action-sheet / 移动 reader 菜单三份换源 UI 形态差异大，收编需先抽 UI 抽象，当前收益/风险比低，挂起。
+- **移动端 resolve 缓存对齐**：`apps/mobile/src/utils/novel-resolve-cache.ts` 仍是 v1 键 + 每次 get/set 全表 JSON.parse/stringify（shared 版已 v2 + 去抖持久化 + FIFO 500）；29798cac5 的 v2 失效修复只落在 desktop，移动端旧瘦缓存仍按 7 天 TTL 存活。小改动，可与下批 novel 工作搭车。
+- **settings 共享样式**：`components/settings/*` 间 set-row/webdav-form/magnet-source-row 等小份 scoped 样式副本（对齐仓库 formatBytes 逐文件复制惯例），section 再增多时抽公共样式文件。

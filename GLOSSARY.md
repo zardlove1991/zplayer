@@ -1,0 +1,24 @@
+# GLOSSARY
+
+zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，不要另造同义词。新概念落地时在此登记。
+
+## 小说 / 换源链
+
+- **换源（source switch）**：同一本书在多个书源间切换阅读；候选来自跨源搜索合并。
+- **书籍交接（book handoff）**：列表页（搜索/榜单/分类/作者）跳详情前，把整本书对象（元数据 + 跨源候选 sources）交给详情页的机制。唯一实现 `packages/shared/src/novel/composables/book-handoff.ts`，键 = novelMergeKey；peek 非破坏、take 读后即清。2026-10-02 收编前的三通道（useNovel 单槽全局变量 / 移动端 `__novel_rank_entry__` storage / URL query）已删——新交接入口一律走这里，不要再开通道。
+- **novelMergeKey**：书名+作者的归一化合并键（`novel/adapters/match.ts`），聚合搜索分组、书籍交接、pickBestMatch 共用同一算法。
+- **候选引擎**：为换源拉「这本书还有哪些源有」的两个执行形态——**引擎 A** `resolveBookSources`（逐源双查 + 并发限流 + 7 天解析缓存，服务榜单/分类渐进批量解析）与**引擎 B** `aggregatedSearch`（全源并行 + 合并 + 会话 memo，服务详情/搜索/hover 预热）。执行形态允许两个并存，**策略只许一个**。
+- **源可用性 gate（novel-source-gate）**：超时（8s）/ 会话熔断（请求层失败一次跳 10 分钟）/ 健康门控（源管理检测结果 fail 1h 内跳过）的唯一实现（`novel/utils/novel-source-gate.ts`）。引擎 A/B 都过同一 gate；**任何打书源请求的新路径禁止绕过 gate 直连 adapter**。
+- **负缓存策略**：resolve 解析结果「全部失败不落盘、瘦结果不冻结」（errorCount===0 才落缓存）的写入条件，`resolve-negative-cache.test.ts` 锁定，属硬资产不许弱化。
+- **分声**：听书多角色换声（旁白/对话按性别/年龄分音色），`novel/tts/speaker-split.ts` 纯函数（deep module 标杆）。
+
+## 桌面
+
+- **host 策略表（host-policy）**：「哪个 host 要特殊对待」的唯一事实源 `apps/desktop/electron/host-policy.js`——逐 host 一行（pattern × needsIpc × needsProxy × ua × referer × reason）。渲染层 IPC 分流（`api/http.ts`）、主进程可选代理探测、缓存下载器头注入（`cache-downloader.js`）都消费它；类型在相邻 `host-policy.d.ts`（tsconfig 未开 allowJs），加字段需同步维护。
+- **ipc-fetch-service**：`zplayer:fetch` / `fetch-stream:start/abort` 的主进程服务（`electron/ipc-fetch-service.js`），main.js 只留薄注册。
+- **服务模块惯例**：主进程可测能力抽成 `electron/<name>-service.js` + 薄注册（先例：pan-service / drpy-gateway / update-service / shortcuts-service / torrent-service / tts-service / ipc-fetch-service）。
+- **Settings section 模块**：`components/settings/<名字>Settings.vue`，own 自己的 store；Settings.vue 只剩 SettingsNav + activeSection 分发（169 行）。新增设置面板照此模式，不往 Settings.vue 回填。
+
+## 押后概念（见 docs/backlog.md「架构深挖押后项」）
+
+- **EdgeTransport**：Edge TTS 传输缝候选接口（Bridge / uni-socket / H5 代理 / 浏览器 WS 四 adapter），turn 状态机收敛回已测试的 EdgeSynthesisSession；待传输语义决策 + 真机验证。

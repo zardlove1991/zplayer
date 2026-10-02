@@ -40,6 +40,7 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 - **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
   - 桌面特有：Electron 主进程 IPC（缓存 IO/下载/按类型或整包导出、全局媒体快捷键、更新服务）、观影室、壁纸/天气。缓存导出必须走 `zplayer-cache:export`，由主进程做目录选择、路径边界校验与复制；启动自动更新只检查提醒，不自动下载。
   - 漫画桌面能力：分类浏览、上下滚动/左右翻页阅读、章节缓存。直播 EPG 过去节目：源声明了 catchup 模板（`Channel.playback`）时走门控回看（`renderCatchupUrl` 渲染模板 → 校验上游返回 `#EXTM3U` → 热切换），无模板源仍提示「暂不支持时移」；任何时候禁止拿旧签名 URL 硬拼 catchup 参数。
+  - 桌面壳减重（2026-10-02）：Settings.vue 只剩 SettingsNav + activeSection 分发（169 行），20 个 section 各为 `components/settings/<名字>Settings.vue`、own 自己的 store，跨 store 序列化走 `components/settings/config-transfer.ts`——**新增设置面板照此模式，不要往 Settings.vue 回填**。「哪个 host 要特殊对待」（渲染层 IPC 分流 / 主进程可选代理 / 逐 host UA·Referer）唯一事实源在 `electron/host-policy.js`（渲染层类型来自相邻 `host-policy.d.ts`，加字段需同步），接新受管 host = 表里加一行 + 同步 d.ts；`zplayer:fetch` / `fetch-stream` 在 `electron/ipc-fetch-service.js`（生命周期照 pan-service 惯例，main.js 只留薄注册，23 条单测）。
 - **`apps/tv/`**（Vue 3 + Vite + Naive UI + Tailwind v4 + Capacitor WebView 壳）— Android TV 端，MVP=视频模块。详见 `apps/tv/README.md`。
   - 渲染层从 desktop 复制裁剪：Electron 依赖（`window.electronAPI`）全有空值守卫，TV 下自然禁用；砍掉缓存/观影室/弹幕/迷你播放器/TVBox/WebDAV/壁纸/宠物/音乐小说漫画。
   - 网络双态（`apps/tv/src/api/http.ts`）：浏览器 dev（含 cap live-reload）走 fetch + `/__proxy/`（vite 中间件，从 mobile 移植精简版）；Capacitor 原生态走 `CapacitorHttp`（替代 desktop `zplayer:fetch` IPC，免 CORS）。**不开** `CapacitorHttp.enabled` 全局 patch（会劫持 hls.js XHR）。
@@ -100,6 +101,8 @@ Site（Pinia store, @zplayer/shared/video）
 - **`packages/shared/src/novel/stores/novel-source.ts`** — 只保存已导入规则；内置清单不存在，私有 `zplayer-plugin` 导入后也会落到 `customRules`。
 - **`packages/shared/src/novel/composables/useNovel.ts`** — 页面层封装：`aggregatedSearch`（跨源搜索合并）、`getNovelBookDetail`、`getNovelChapterContent`。
 - **`packages/shared/src/novel/composables/useNovelRanking.ts`** — 排行榜协调层：`loadRanking(gender, rank)` 拉榜 + 并发解析可读源（带缓存 + 并发限流）。
+- **`packages/shared/src/novel/composables/book-handoff.ts`** — 书籍跨页交接（2026-10 收编）：列表页跳详情前 `setBookHandoff(book)` 交接整本书对象，详情页 `peekBookHandoff`（非破坏可重复读）/`takeBookHandoff`（读后即清）按 `novelMergeKey(title, author)` 读取。内存 Map（FIFO 50、零平台依赖）取代旧「useNovel 单槽全局变量 + 移动端 `__novel_rank_entry__` storage 通道」双通道——移动搜索→详情换源列表静默隐藏与陈旧槽位误带由此根除。**新交接入口一律走这里，不要再开通道**。
+- **`packages/shared/src/novel/utils/novel-source-gate.ts`** — 源可用性 gate（2026-10 收编）：单源超时 8s / 会话熔断（请求层失败一次跳 10 分钟）/ 健康门控（源管理检测 fail 1h 内跳过）的唯一实现。引擎 A（resolveBookSources 渐进解析）与引擎 B（aggregatedSearch 全源并行）共用：执行形态允许两个，**策略只许一个**——任何一端探测到源死，另一端 10 分钟内不再白打。**给换源链加新调用点禁止绕过 gate 直连 adapter**；resolve 缓存的负缓存写入条件（errorCount===0 才落）由 `resolve-negative-cache.test.ts` 锁定，不许弱化。
 
 ### Composables 层
 
