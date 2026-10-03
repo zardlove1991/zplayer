@@ -25,8 +25,8 @@
 
 ## ▶️ 开发队列（按序做，细节点进对应条目）
 
-1. **C14 useSync 描述符收编** ← **下一个**。1224 行 18 域 × 5 处枚举；**活 bug：adStripEnabled 漏记可让本地设置被远端静默回滚**。详情见下方「第二轮架构深挖候选」C14 条。
-2. **候选 7 Player capture/timeline 出壳**。**设计定稿已出**（`docs/superpowers/specs/2026-10-02-player-capture-and-video-cache-design.md`）——worker 坑已实证降级（Blob URL），照定稿四步走即可，含打包态录 GIF 回归。
+1. ~~**C14 useSync 描述符收编**~~ ✅ 已落地（域描述符 `domains.ts` 唯一事实源 + 六处引擎消费；adStripEnabled 回滚活 bug 修复；隐私排除表一处声明含 pan 护栏）。
+2. **候选 7 Player capture/timeline 出壳** ← **下一个**。**设计定稿已出**（`docs/superpowers/specs/2026-10-02-player-capture-and-video-cache-design.md`）——worker 坑已实证降级（Blob URL），照定稿四步走即可，含打包态录 GIF 回归。
 3. **C11 视频缓存机收编 shared**（~3200 行两端配对归一）。**设计定稿同文件**——三 commit 连续落地、paths 逐字节兼容红线、mobile 写盘隔离。
 4. **C13 源健康四胞胎收编**（createSourceHealthChecker 工厂，顺手给桌面补视频源健康）。
 5. **C9 音乐跨源兜底 + 队列算术下沉 shared**（桌面 next() 漂移修复）。
@@ -172,7 +172,7 @@
 
 # 第二轮架构深挖候选（2026-10-02，报告 8 候选，4 个活 bug）
 
-来源：`improve-codebase-architecture` 第二轮（扫音乐/听书播放链、缓存/导出/磁力/本地播放、源生命周期全景；完整报告在会话临时目录，本节为持久摘要）。**已定实施顺序**：~~C12 hotfix~~ ✅ 5adfe8cb3 → ~~C8+C10 播放链 bug 批~~ ✅ 269c01b7e → **C14（下一个）** → 候选 7 → C11 → C13 → C9 → C15。候选 7 与 C11 已有 design-it-twice 接口设计定稿（2026-10-02 会话产出，关键结论已摘要进下方对应条目）。
+来源：`improve-codebase-architecture` 第二轮（扫音乐/听书播放链、缓存/导出/磁力/本地播放、源生命周期全景；完整报告在会话临时目录，本节为持久摘要）。**已定实施顺序**：~~C12 hotfix~~ ✅ 5adfe8cb3 → ~~C8+C10 播放链 bug 批~~ ✅ 269c01b7e → ~~C14~~ ✅ → 候选 7（下一个）→ C11 → C13 → C9 → C15。候选 7 与 C11 已有 design-it-twice 接口设计定稿（2026-10-02 会话产出，关键结论已摘要进下方对应条目）。
 
 - **~~C8 播放仲裁~~ ✅ 已落地（269c01b7e，含 boss-key 活 bug 修复）**：media-session.ts 长成 playback arbiter（YIELD_RULES 规则表唯一事实源），九处两两互斥私约收编；boss-key 死事件删除改 pauseAll() 真停三引擎；恢复不自动续播（与原状一致）。待用户 GUI 验证：boss-key 隐藏真停真续、音乐/听书互斥实际出声。
 - **C9 音乐跨源兜底+队列算术下沉 shared（Strong）**：FALLBACK_PRIORITY/tryCrossSource/switchToSource 桌面移动各一份且已漂移（桌面 next() 随机可重摇当前曲、repeat-one 手动切歌原地踏步）；歌曲身份键 7+ 处重推；useMusicPlayer 已有门面用例（269c01b7e 补），策略下沉仍待做。方向：resolvePlayableSong + 队列算术进 shared/music 与 pickNext 同居。
@@ -180,5 +180,5 @@
 - **C11 视频缓存下载机收编 shared（Strong，设计定稿已出）**：同一台 m3u8 下载状态机两端各造一台（~3200 行配对；store 仅 7 行差异、6 工具模块字节级相同）；桌面一半零测试且启动 reconcile 跑其上。方向：shared/video-cache + fsIo/network/cover 三注入缝。**设计定稿红线**：paths 派生函数逐字节保留（sanitizeFilename/shortTag(md5).slice(0,6)/showDir『名 (hash6)』/episodeDir『EP##-名』/segments/EPISODE_META_SCHEMA_VERSION=1，老用户缓存必须原样可读，paths.test.ts 随首 commit 迁 shared）；mobile fsIo.downloadBinary 是全场最高危（隔离在独立 commit + move-only + 四分支真机清单）；三 commit 连续落地不隔夜。
 - **~~C12 缓存导出链~~ ✅ hotfix 已落地（5adfe8cb3）**：`return out` 作用域错修复 + listMp4Exportables/命名净化单测；**剩余**：目录导出/scan-metas 抽 cache-export-service.js（可与 C15 搭车）。
 - **C13 源健康四胞胎收编（Strong）**：video(TV 独有)/live/novel/comic 四套同构健康栈 ~729 行；桌面 Sources.vue 零站点健康。方向：createSourceHealthChecker({probe}) + 健康store 工厂，video probe 自 TV 迁入。
-- **C14 useSync 描述符收编（Strong，含活 bug）**：useSync.ts 1224 行，18 域 × 5 处平行枚举；**活 bug**：adStripEnabled 漏记 recordSyncedScalars，本地时间戳塌缩为 0，远端快照可静默回滚本地新开关；site 合并臂两套相等语义；隐私红线 3 份 grep 测试、pan token 零护栏。方向：每域一条描述符 + 通用引擎 + 隐私排除表一处声明。
+- **~~C14 useSync 描述符收编~~ ✅ 已落地（2026-10-03）**：18 域描述符 `domains.ts::SYNC_DOMAINS`（13 集合 + 1 字符串数组 + 4 标量）为唯一事实源，六处消费（快照导出/key 收集/标量 ts/标量 record/增量合并/全量恢复）全部描述符驱动，useSync.ts 只留编排（push 哈希/目录确认/串行队列/防抖）；**活 bug 修复**：adStripEnabled 补进标量 record（export/record 同源生成，漏记结构上不可能），LWW 传播 + 不回滚回归锁死；site/novel-source 手写臂收编进 `mergeCollectionDetailed`，统计口径统一为墓碑过滤前 key 计数（仅同步提示文案层差异，数据零变化）；隐私排除表 `SYNC_PRIVACY_EXCLUSIONS` 一处声明（emby/tvbox/torrent-search/news/pan），`privacy-exclusion.test.ts` 三层断言补齐 pan token 护栏；快照 v2 格式零变化，shared 1354 用例全过。
 - **C15 源生命周期小件合集（Worth exploring）**：upsert 骨架 ×5（novel/comic 逐字相同、tvbox 调用侧补丁 ×2）、builtin 三胞胎注册表、pet bridge ×14 副本、剪贴板磁力监听服务化、watch-room/local-media 补测（LocalPlay 自放 video 标签无进度持久化——第三条「播 URL」路径）、Sidebar navGroups 表。

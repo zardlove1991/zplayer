@@ -14,6 +14,22 @@ export interface CollectionMergeOptions<T> {
    * 返回合并了 map 的最终 item。
    */
   mergeMaps?: (base: T, mergee: T) => T
+  /**
+   * 远端条目进入合并前先归一化（浅拷贝 + 补默认字段）。site 域用它把
+   * `{ ...r, updatedAt: r.updatedAt || 0 }` 的归一化留在域描述符里。
+   */
+  normalizeRemote?: (item: T) => T
+}
+
+export interface MergeOutcome<T> {
+  items: T[]
+  /** 远端带来了本地没有的 key 数（墓碑过滤前统计）。 */
+  added: number
+  /**
+   * 同 key 且远端严格较新（无 mergeMaps 时）的覆盖次数。
+   * 带 mergeMaps 的域恒为 0——深合并域历来只统计 added，保持原口径。
+   */
+  updated: number
 }
 
 export function mergeCollection<T>(
@@ -21,14 +37,28 @@ export function mergeCollection<T>(
   remote: T[],
   opts: CollectionMergeOptions<T>,
 ): T[] {
+  return mergeCollectionDetailed(local, remote, opts).items
+}
+
+/** mergeCollection 的带统计版本：同步引擎用它生成 MergeStats（site/novel-source 手写臂的口径）。 */
+export function mergeCollectionDetailed<T>(
+  local: T[],
+  remote: T[],
+  opts: CollectionMergeOptions<T>,
+): MergeOutcome<T> {
   const map = new Map<string, T>()
   for (const item of local) map.set(opts.key(item), item)
+  const normalize = opts.normalizeRemote ?? ((x: T) => x)
 
-  for (const r of remote) {
+  let added = 0
+  let updated = 0
+  for (const raw of remote) {
+    const r = normalize(raw)
     const k = opts.key(r)
     const l = map.get(k)
     if (!l) {
       map.set(k, r)
+      added++
       continue
     }
     // 同 key 冲突
@@ -41,11 +71,14 @@ export function mergeCollection<T>(
     } else if (opts.timestamp) {
       const lt = opts.timestamp(l)
       const rt = opts.timestamp(r)
-      if (rt > lt) map.set(k, r)
+      if (rt > lt) {
+        map.set(k, r)
+        updated++
+      }
     }
     // 无 timestamp + 无 mergeMaps：保留 local（first-write-wins）
   }
-  return [...map.values()]
+  return { items: [...map.values()], added, updated }
 }
 
 /** 合并字符串数组（去重，保持 local 顺序优先）。 */
