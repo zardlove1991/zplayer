@@ -1,9 +1,9 @@
 /**
- * 视频缓存路径生成 + episodeKey 推导 + plus.io 沙盒根。
+ * 视频缓存路径生成 + episodeKey 推导 + 缓存根。
  *
  * 目录结构（用户友好优先，少嵌套；type 不分目录，m3u8 / html 文件名天然不冲突）：
  *
- *   <userData>/zplayer-cache/
+ *   <缓存根>/
  *   └── <剧名> (<6位hash>)/
  *       └── EP<两位>-<集名>/
  *           ├── manifest.m3u8       (HLS 类型)
@@ -14,20 +14,28 @@
  * 同名剧冲突：剧名后用 videoId 的 6 位 hash 区分（用户能看到剧名，hash 仅防冲突）。
  * 删除单集：删 `<剧目录>/EP<两位>-<集名>/` 整目录。
  *
- * 所有路径都是相对于 userData/zplayer-cache 的逻辑路径（不包含绝对前缀）。
- * 真实 IO 委托主进程 IPC（fs.ts），路径仍以 `zplayer-cache/` 开头便于主进程拼根。
+ * 所有路径都是相对于缓存根的逻辑路径（不含平台前缀）。
+ * **数据兼容红线**：本文件的派生函数（sanitizeFilename/shortTag/showDir/episodeDir/
+ * segments 5 位零填充/EPISODE_META_SCHEMA_VERSION=1）决定老用户磁盘目录名，
+ * 逐字节改动 = 老缓存全灭；paths.test.ts 全路径断言锁死，勿动。
+ *
+ * 缓存根经平台注入（platform.ts 的 fsIo.cacheRoot）：
+ * - desktop 'zplayer-cache'（主进程 userData/zplayer-cache，IPC/播放协议拼真实路径）
+ * - mobile  '_doc/zplayer/下载'（plus.io 沙盒，5+ runtime 别名）
  */
 
 import md5 from 'md5'
+import { getVideoCachePlatform } from './platform'
 
 /**
- * 桌面端缓存根：主进程 `app.getPath('userData')/zplayer-cache`。
- * 这里返回逻辑目录名 `zplayer-cache`，主进程 IPC / 播放协议负责拼真实绝对路径。
- * 选 userData 而非下载目录：HLS 分片 + manifest 对用户无直接价值，
- * 且 userData 无需额外权限、卸载自动清理。
+ * 缓存根（逻辑目录名，经 fsIo 注入返回各端原值）。
+ * desktop: 'zplayer-cache' —— 主进程 `app.getPath('userData')/zplayer-cache`。
+ *   选 userData 而非下载目录：HLS 分片 + manifest 对用户无直接价值，
+ *   且 userData 无需额外权限、卸载自动清理。
+ * mobile: '_doc/zplayer/下载' —— plus.io 沙盒（零权限、卸载自动清理）。
  */
 export function cacheRoot(): string {
-  return 'zplayer-cache'
+  return getVideoCachePlatform().fsIo.cacheRoot()
 }
 
 /**

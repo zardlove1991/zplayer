@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CachedEpisode } from '@/stores/video-cache';
-import type {ScanResult} from '@/utils/cache-video/reconcile';
+import type {ScanResult} from '@zplayer/shared/video-cache';
 import { getAllComicAdapters, pruneComicHealthOrphans, useComicSourceHealth, useComicSourceHealthStore } from '@zplayer/shared/comic';
 import { DEFAULT_WEBDAV_CONFIG, isWebDAVConfigured } from '@zplayer/shared/core';
 
@@ -16,9 +16,9 @@ import { useSiteHealthStore } from '@/stores/site-health';
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
 import { isMetered, isNonMetered } from '@/utils/cache-video/network';
-import { cacheRoot, deriveEpisodeKey, EPISODE_META_SCHEMA_VERSION, episodeDir, episodeMetaPath, m3u8LocalManifestPath } from '@/utils/cache-video/paths';
+import { cacheRoot, deriveEpisodeKey, EPISODE_META_SCHEMA_VERSION, episodeDir, episodeMetaPath, m3u8LocalManifestPath } from '@zplayer/shared/video-cache';
 import { patchEpisodeMeta } from '@/utils/cache-video/persist';
-import { reconcileEntry  } from '@/utils/cache-video/reconcile';
+import { reconcileEntry  } from '@zplayer/shared/video-cache';
 import { pruneOrphans } from '@/utils/site-health';
 import { createSyncTransport } from '@/utils/webdav';
 

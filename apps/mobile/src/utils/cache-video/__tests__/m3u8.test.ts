@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseM3U8, rewriteM3U8 } from '../m3u8'
+import { parseM3U8, rewriteM3U8 } from '@zplayer/shared/video-cache'
 
 const SAMPLE_VOD = `#EXTM3U
 #EXT-X-VERSION:3

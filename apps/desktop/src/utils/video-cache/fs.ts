@@ -9,29 +9,8 @@
  * 主进程负责拼绝对路径并做目录穿越校验。
  */
 
-/** _meta.json 内容。记录一条缓存的全部身份 + 续下信息。 */
-export interface EpisodeMeta {
-  schemaVersion: number
-  siteId: string
-  videoId: string
-  videoName: string
-  epIndex: number
-  epName: string
-  playFlag: string
-  playUrl: string
-  pic?: string
-  type: 'm3u8' | 'html'
-  status: 'downloading' | 'completed' | 'partial' | 'corrupted' | 'failed'
-  segmentCount?: number
-  downloadedSegments?: number
-  totalBytes?: number
-  segmentUris?: string[]
-  startedAt: number
-  completedAt?: number
-  updatedAt: number
-  interruptReason?: 'user' | 'network' | null
-  error?: string
-}
+/** _meta.json 内容。记录一条缓存的全部身份 + 续下信息。（定义收编 shared types，C11） */
+import type { EpisodeMeta } from '@zplayer/shared/video-cache'
 
 const CACHE_CHANNELS = {
   ensureDir: 'zplayer-cache:ensure-dir',

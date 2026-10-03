@@ -10,6 +10,16 @@ const mem = new Map<string, string>()
   get length() { return mem.size },
 }
 
+// video-cache 平台缝（C11）：纯 Node 测试环境注册 desktop 契约桩。
+// 真实注册在 src/main.js（renderer 入口）；这里只服务测试里的路径派生/磁盘值。
+import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
+setVideoCachePlatform({
+  fsIo: {
+    cacheRoot: () => 'zplayer-cache',
+    readDiskInfo: async () => ({ total: 0, free: 0 }),
+  },
+})
+
 // Node 没有 navigator / MediaMetadata —— useAudioPlayer 的 Media Session 调用要 stub。
 if (typeof (globalThis as any).navigator === 'undefined') {
   class FakeMediaMetadata {

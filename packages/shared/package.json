@@ -123,6 +123,13 @@
       },
       "types": "./src/live/index.ts"
     },
+    "./video-cache": {
+      "import": {
+        "types": "./src/video-cache/index.ts",
+        "default": "./src/video-cache/index.ts"
+      },
+      "types": "./src/video-cache/index.ts"
+    },
     "./pan": {
       "import": {
         "types": "./src/pan/index.ts",
@@ -183,6 +190,7 @@
   "dependencies": {
     "@noble/ciphers": "^1.2.0",
     "@noble/hashes": "^1.7.1",
+    "@zplayer/m3u8-strip": "workspace:*",
     "crypto-js": "^4.2.0",
     "fast-xml-parser": "^5.8.0",
     "md5": "^2.3.0",

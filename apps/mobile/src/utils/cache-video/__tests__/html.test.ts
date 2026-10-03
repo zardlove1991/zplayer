@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractResourceRefs, rewriteHtmlRefs } from '../html'
+import { extractResourceRefs, rewriteHtmlRefs } from '@zplayer/shared/video-cache'
 
 const SAMPLE_HTML = `<!doctype html>
 <html>

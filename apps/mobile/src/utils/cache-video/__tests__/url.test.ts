@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveAbsoluteUrl } from '../url'
+import { resolveAbsoluteUrl } from '@zplayer/shared/video-cache'
 
 describe('cache-video/url::resolveAbsoluteUrl', () => {
   const BASE = 'https://cdn.example.com/v/playlist.m3u8'
@@ -60,7 +60,8 @@ describe('cache-video/url::resolveAbsoluteUrl', () => {
       delete (globalThis as any).URL
       try {
         // 重新 import 才能拿到检测后的行为；使用动态 import 拿到同一份模块的多次求值
-        const mod = await import(`../url?cache=${Date.now()}`)
+        // （C11 收编后模块在 @zplayer/shared/video-cache，query buster 强制重新求值 HAS_URL_GLOBAL）
+        const mod = await import(/* @vite-ignore */ `@zplayer/shared/video-cache?cache=${Date.now()}`)
         const resolve = mod.resolveAbsoluteUrl
         expect(resolve('seg0.ts', BASE)).toBe('https://cdn.example.com/v/seg0.ts')
         expect(resolve('../img/foo.png', 'https://cdn.example.com/sub/page.html'))

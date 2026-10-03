@@ -7,7 +7,7 @@
  */
 
 import { downloadBinary, ensureDir, fileExists } from './fs'
-import { showCoverPath } from './paths'
+import { showCoverPath } from '@zplayer/shared/video-cache'
 
 /** in-flight Promise 缓存。key = `${siteId}::${videoId}`（剧级）。 */
 const coverDownloadInFlight = new Map<string, Promise<void>>()

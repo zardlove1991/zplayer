@@ -5,7 +5,7 @@ import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
 import { formatBytes } from '@/utils/cache'
 import { checkShowCoverExists } from '@/utils/cache-video/cover'
 import { toFileUrl } from '@/utils/cache-video/fs'
-import { showCoverPath } from '@/utils/cache-video/paths'
+import { showCoverPath } from '@zplayer/shared/video-cache'
 
 // #ifdef APP-PLUS
 declare const plus: any

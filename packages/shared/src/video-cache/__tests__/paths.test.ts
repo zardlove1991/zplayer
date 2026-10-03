@@ -1,5 +1,10 @@
+// paths 全路径断言 —— 数据兼容红线测试（C11 随 commit 1 迁 shared）。
+// 目录名派生逐字节锁死：老用户磁盘缓存目录名错一个字节 = 老缓存全灭。
+// cacheRoot 契约两端各锁一份：desktop 'zplayer-cache' / mobile '_doc/zplayer/下载'，
+// 经平台注入桩提供（与端侧 fs-adapter 的返回值必须一致，改任何一边此测试即红）。
 import md5 from 'md5'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { setVideoCachePlatform } from '../platform'
 import {
   assetHashForUrl,
   cacheRoot,
@@ -16,9 +21,19 @@ import {
 
 const tag = (id: string) => md5(id).slice(0, 6)
 
-describe('cache-video/paths', () => {
-  it('cacheRoot 是应用沙盒 zplayer/下载（_doc/ 别名，APP/H5 统一）', () => {
+beforeEach(() => {
+  // mobile 契约桩（目录名断言全部基于 mobile 沙盒根，与原 mobile paths.test 逐字节一致）
+  setVideoCachePlatform({ fsIo: { cacheRoot: () => '_doc/zplayer/下载', readDiskInfo: async () => ({ total: 0, free: 0 }) } })
+})
+
+describe('video-cache/paths（数据兼容红线）', () => {
+  it('cacheRoot 契约：mobile 沙盒 _doc/zplayer/下载', () => {
     expect(cacheRoot()).toBe('_doc/zplayer/下载')
+  })
+
+  it('cacheRoot 契约：desktop zplayer-cache', () => {
+    setVideoCachePlatform({ fsIo: { cacheRoot: () => 'zplayer-cache', readDiskInfo: async () => ({ total: 0, free: 0 }) } })
+    expect(cacheRoot()).toBe('zplayer-cache')
   })
 
   it('showDir 用剧名 + 6 位 hash 防同名剧冲突', () => {

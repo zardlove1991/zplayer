@@ -1,4 +1,6 @@
 import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage  } from '@zplayer/shared/core'
+import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
+import { videoCachePlatform } from './utils/cache-video/fs-adapter'
 
 import { createPinia } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
@@ -17,6 +19,10 @@ setPlatformHttp({
   proxyResourceUrl,
   streamRequest,
 })
+
+// 注入 video-cache 平台缝（C11）：缓存根 '_doc/zplayer/下载'（plus.io 沙盒）+ 磁盘探测。
+// 必须在任何 store/queue 使用前（模块顶层，与 setPlatformHttp 同位）。
+setVideoCachePlatform(videoCachePlatform)
 
 // 本地 TXT 导入（site=local 伪书源）的平台 IO：H5 IndexedDB / APP _doc 文件
 setupNovelLocalIO()

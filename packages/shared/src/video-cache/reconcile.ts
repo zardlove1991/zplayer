@@ -1,4 +1,3 @@
-import type { EpisodeMeta } from './fs'
 /**
  * 启动校准:对单个 entry 扫盘校准真实状态。
  *
@@ -7,7 +6,7 @@ import type { EpisodeMeta } from './fs'
  *
  * 详见 docs/superpowers/specs/2026-07-27-video-cache-resume-design.md 章节 6。
  */
-import type { CachedEpisode } from '@/stores/video-cache'
+import type { CachedEpisode, EpisodeMeta } from './types'
 
 export interface ScanResult {
   /** segments/ 目录下的段 index 列表(m3u8 用)。HTML 类型调用方返回空数组。 */
@@ -80,7 +79,7 @@ export async function reconcileEntry(
     return buildResult(entry, {
       status: 'partial',
       downloadedSegments: downloaded,
-      interruptReason: entry.interruptReason ?? 'network',
+      interruptReason: (entry.interruptReason ?? 'network') as EntryPatch['interruptReason'],
     })
   }
 
@@ -91,7 +90,7 @@ export async function reconcileEntry(
     return buildResult(entry, {
       status: 'partial',
       downloadedSegments: downloaded,
-      interruptReason: entry.interruptReason ?? 'network',
+      interruptReason: (entry.interruptReason ?? 'network') as EntryPatch['interruptReason'],
     })
   }
 
@@ -102,7 +101,7 @@ export async function reconcileEntry(
     return buildResult(entry, {
       status: 'partial',
       downloadedSegments: downloaded,
-      interruptReason: entry.interruptReason ?? 'network',
+      interruptReason: (entry.interruptReason ?? 'network') as EntryPatch['interruptReason'],
     })
   }
 
@@ -141,14 +140,14 @@ function toMeta(entry: CachedEpisode): EpisodeMeta {
     playUrl: entry.playUrl,
     pic: entry.pic,
     type: entry.type,
-    status: entry.status,
+    status: entry.status as EpisodeMeta['status'],
     totalBytes: entry.totalBytes,
     segmentCount: entry.segmentCount,
     downloadedSegments: entry.downloadedSegments,
     startedAt: entry.startedAt,
     completedAt: entry.status === 'completed' ? entry.updatedAt : undefined,
     updatedAt: entry.updatedAt,
-    interruptReason: entry.interruptReason ?? null,
+    interruptReason: (entry.interruptReason ?? null) as EpisodeMeta['interruptReason'],
     error: entry.error,
   }
 }

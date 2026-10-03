@@ -1,12 +1,9 @@
-export * from './ad-filter'
-export * from './cover'
-export * from './disk'
-export * from './enqueue'
+// 移动端 barrel：纯函数/类型/store 已收编 shared（C11），此处转发共享包；
+// 机制层（fs/queue/enqueue/cover/disk/probe）commit 2 迁走后本 barrel 删除。
+export * from '@zplayer/shared/video-cache'
 export * from './fs'
-export * from './html'
-export * from './m3u8'
-export * from './paths'
-export * from './persist'
+export * from './enqueue'
+export * from './disk'
 export * from './probe'
+export * from './cover'
 export { downloadQueue } from './queue'
-export * from './url'

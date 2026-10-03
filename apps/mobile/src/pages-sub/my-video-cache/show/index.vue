@@ -6,7 +6,7 @@ import { useVideoCache } from '@/composables/useVideoCache'
 import { useVideoCacheStore } from '@/stores/video-cache'
 import { checkShowCoverExists } from '@/utils/cache-video/cover'
 import { toFileUrl } from '@/utils/cache-video/fs'
-import { showCoverPath } from '@/utils/cache-video/paths'
+import { showCoverPath } from '@zplayer/shared/video-cache'
 import CacheItem from '../components/CacheItem.vue'
 
 definePage({

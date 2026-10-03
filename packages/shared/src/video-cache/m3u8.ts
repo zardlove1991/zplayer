@@ -166,5 +166,5 @@ export function rewriteM3U8(
     out.push(segmentRelPath(seg.index))
   }
   if (parsed.isVOD) out.push('#EXT-X-ENDLIST')
-  return `${out.join('\n')  }\n`
+  return out.join('\n') + '\n'
 }

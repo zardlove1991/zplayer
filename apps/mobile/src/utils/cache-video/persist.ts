@@ -4,7 +4,7 @@
  * catch / cancel / 启动校准写盘统一走这里(DRY)。
  * 详见 docs/superpowers/specs/2026-07-27-video-cache-resume-design.md 章节 5。
  */
-import type { EpisodeMeta } from './fs'
+import type { EpisodeMeta } from '@zplayer/shared/video-cache'
 import { readEpisodeMeta, writeEpisodeMeta } from './fs'
 
 /**

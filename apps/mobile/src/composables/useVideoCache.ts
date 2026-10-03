@@ -14,10 +14,9 @@
  * 不直接触碰 plus.io 文件系统(除通过 queue 移动文件)。
  */
 
-import type { CachedEpisode } from '@/stores/video-cache'
-import type { EpisodeMeta } from '@/utils/cache-video/fs'
+import type { CachedEpisode, EpisodeMeta } from '@zplayer/shared/video-cache'
 import { useSettingStore } from '@zplayer/shared/video'
-import { useVideoCacheStore } from '@/stores/video-cache'
+import { useVideoCacheStore } from '@zplayer/shared/video-cache'
 import {
   assetHashForUrl,
   cacheRoot,
@@ -45,8 +44,8 @@ import {
   writeTextFile,
 } from '@/utils/cache-video'
 import { ensureShowCover } from '@/utils/cache-video/cover'
-import { getCurrentNetworkType, isMetered } from '@/utils/cache-video/network'
-import { EPISODE_META_SCHEMA_VERSION } from '@/utils/cache-video/paths'
+import { getCurrentNetworkType, isMetered } from '../utils/cache-video/network'
+import { EPISODE_META_SCHEMA_VERSION } from '@zplayer/shared/video-cache'
 
 // #ifdef APP-PLUS
 declare const plus: any

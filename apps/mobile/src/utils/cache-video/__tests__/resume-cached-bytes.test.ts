@@ -10,6 +10,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
+import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
 
 // 项目用 unplugin-auto-import 把 Vue API 注入到全局,但 vitest 不开 auto-import。
 // store 里裸用 ref()/computed() 会 ReferenceError —— 这里手动 patch globalThis。
@@ -17,6 +18,15 @@ import { computed, ref } from 'vue'
 // 这里重排为:import 全部置顶 + 语句前置分号,语义不变。)
 ;(globalThis as any).ref = ref
 ;(globalThis as any).computed = computed
+
+// C11：store 的 refreshDiskInfo 走平台注入。本文件的动态 import 经过 vitest mocker
+// 的独立模块图（test-setup 的注册到不了），必须在同域注册 mobile 契约桩。
+setVideoCachePlatform({
+  fsIo: {
+    cacheRoot: () => '_doc/zplayer/下载',
+    readDiskInfo: async () => ({ total: 0, free: 0 }),
+  },
+})
 
 // useVideoCache.ts 内部 helper(fetchPlayText / fetchMediaPlaylist)用裸 uni.request,
 // downloadHtml 也用 —— vitest 环境没 uni 全局,这里 stub 一个最小 mock 让函数能走到我们 mock 的 fs。
@@ -69,7 +79,8 @@ const fakeFs = {
 // mock 整个 @/utils/cache-video 桶 —— 把函数替成可控 spy,但保留 paths.ts 真实导出
 // (paths.ts 是纯函数无副作用,测试期望的 destPath 字符串格式要真实)
 vi.mock('@/utils/cache-video', async () => {
-  const realPaths = await vi.importActual<any>('@/utils/cache-video/paths')
+  // C11：paths 派生函数在共享包（'@/utils/cache-video/paths' 已删）
+  const realPaths = await vi.importActual<any>('@zplayer/shared/video-cache')
   return {
     ...realPaths,
     detectCacheType: fakeFs.detectCacheType,
@@ -101,8 +112,9 @@ vi.mock('@/utils/cache-video/cover', () => ({
 }))
 
 // 动态 import —— 必须放在 vi.mock 之后,让模块初始化时拿到 mock
-const { useVideoCacheStore } = await import('@/stores/video-cache')
-const { useVideoCache } = await import('@/composables/useVideoCache')
+// （C11：store 定义在共享包；vitest mocker 对 '@/stores/video-cache' shim 的动态解析有问题，直连共享包）
+const { useVideoCacheStore } = await import('@zplayer/shared/video-cache')
+const { useVideoCache } = await import('../../../composables/useVideoCache')
 
 beforeEach(() => {
   setActivePinia(createPinia())

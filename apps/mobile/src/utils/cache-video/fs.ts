@@ -481,36 +481,9 @@ export function getFileSize(path: string): Promise<number> {
 }
 
 /** _meta.json 内容。记录一条缓存的全部身份 + 续下信息。
- *  启动扫盘读 _meta.json → 重建 store.entries,store 持久化只是缓存索引。 */
-export interface EpisodeMeta {
-  /** schema 版本,未来字段演进时用。当前 = EPISODE_META_SCHEMA_VERSION */
-  schemaVersion: number
-  // === 身份字段(从 store entry 镜像)===
-  siteId: string
-  videoId: string
-  videoName: string
-  epIndex: number
-  epName: string
-  playFlag: string
-  playUrl: string
-  /** CMS 源站封面 URL(外网),CacheItem 渲染时优先读本地 _cover.jpg,缺失走这个 */
-  pic?: string
-  type: 'm3u8' | 'html'
-  // === 续下字段 ===
-  status: 'downloading' | 'completed' | 'partial' | 'corrupted' | 'failed'
-  segmentCount?: number
-  downloadedSegments?: number
-  totalBytes?: number
-  /** m3u8 段 URI 列表(仅 type=m3u8)。续下时跟新 m3u8 对比,不一致全删重下。 */
-  segmentUris?: string[]
-  // === 时间戳 ===
-  startedAt: number
-  completedAt?: number
-  updatedAt: number
-  /** 中断原因(供 UI 文案):'user'=主动取消,'network'=网络中断,null=非中断 */
-  interruptReason?: 'user' | 'network' | null
-  error?: string
-}
+ *  启动扫盘读 _meta.json → 重建 store.entries,store 持久化只是缓存索引。
+ *  （定义收编 shared types，C11） */
+import type { EpisodeMeta } from '@zplayer/shared/video-cache'
 
 /** 读单个 episode 目录的 _meta.json。返回 null = 不存在或解析失败。 */
 export async function readEpisodeMeta(metaPath: string): Promise<EpisodeMeta | null> {

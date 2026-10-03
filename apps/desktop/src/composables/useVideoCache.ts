@@ -41,7 +41,7 @@ import {
   patchEpisodeMeta,
   EPISODE_META_SCHEMA_VERSION,
 } from '@/utils/video-cache'
-import type { EpisodeMeta } from '@/utils/video-cache/fs'
+import type { EpisodeMeta } from '@zplayer/shared/video-cache'
 import { ensureShowCover } from '@/utils/video-cache/cover'
 import { getCurrentNetworkType } from '@/utils/video-cache/network'
 

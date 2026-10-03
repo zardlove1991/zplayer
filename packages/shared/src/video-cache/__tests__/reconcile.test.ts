@@ -1,4 +1,4 @@
-import type { CachedEpisode } from '@/stores/video-cache'
+import type { CachedEpisode } from '../types'
 import { describe, expect, it, vi } from 'vitest'
 import { reconcileEntry } from '../reconcile'
 
@@ -28,7 +28,7 @@ function makeEntry(overrides: Partial<CachedEpisode> = {}): CachedEpisode {
 
 const all10 = Array.from({ length: 10 }, (_, i) => i)
 
-describe('cache-video/reconcile reconcileEntry', () => {
+describe('video-cache/reconcile reconcileEntry', () => {
   it('孤儿 downloading + m3u8 + 段部分下 → partial + 校准段数', async () => {
     const entry = makeEntry({ status: 'downloading', segmentCount: 10 })
     const scanFn = vi.fn().mockResolvedValue({ segmentIndices: [0, 1, 2, 3], manifestExists: false })

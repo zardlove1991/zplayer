@@ -6,7 +6,7 @@ import type { ShowAgg } from '@/composables/useVideoCache'
 import { useVideoCache } from '@/composables/useVideoCache'
 import { useSiteStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
-import { showDir, showCoverPath } from '@/utils/video-cache/paths'
+import { showDir, showCoverPath } from '@zplayer/shared/video-cache'
 import { toFileUrl, openCachePath } from '@/utils/video-cache/fs'
 import { useVideoCacheStore } from '@/stores/video-cache'
 

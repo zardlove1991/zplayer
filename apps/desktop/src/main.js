@@ -8,6 +8,8 @@ import { searchComic } from '@zplayer/shared/comic'
 import { getAllMusicPlatforms, getMusicAdapter, useMusicStore } from '@zplayer/shared/music'
 import { useMusicPlayer } from './composables/useMusicPlayer'
 import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
+import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
+import { videoCachePlatform } from './utils/video-cache/fs-adapter'
 import { createUniGlobal } from './uni-global'
 import './style.css'
 // UnoCSS 按需生成的虚拟样式表（shortcuts/theme 见 packages/app-core/uno.config.ts）
@@ -33,6 +35,10 @@ setPlatformHttp({
   proxyResourceUrl,
   streamRequest,
 })
+
+// 注入 video-cache 平台缝（C11）：缓存根 'zplayer-cache' + statfs 磁盘探测。
+// 必须在任何 store/queue 使用前（模块顶层，与 setPlatformHttp 同位）。
+setVideoCachePlatform(videoCachePlatform)
 
 // 注入 AppPlatformConfig：app-core 共享视图的平台差异。
 // imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；

@@ -12,6 +12,7 @@ export default defineConfig({
       'src/utils/live-health/__tests__/**/*.test.ts',
       'src/api/__tests__/**/*.test.ts',
     ],
+    setupFiles: ['./test-setup.ts'],
     environment: 'node',
     globals: false,
     passWithNoTests: true,
