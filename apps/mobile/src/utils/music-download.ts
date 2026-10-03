@@ -198,6 +198,6 @@ export async function isLocalFileIntact(song: MusicSong): Promise<boolean> {
   }
 }
 
-export { MUSIC_CACHE_ROOT } from './cache/paths'
+export { musicCacheRoot } from './cache/paths'
 export { QUALITY_LABEL } from '@zplayer/shared/music'
 export type { MusicQuality } from '@zplayer/shared/music'

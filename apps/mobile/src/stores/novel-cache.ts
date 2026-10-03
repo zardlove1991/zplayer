@@ -14,7 +14,7 @@ import { defineStore } from 'pinia'
  */
 import { computed, ref } from 'vue'
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs'
-import { NOVEL_CACHE_ROOT } from '@/utils/cache/paths'
+import { novelCacheRoot } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isNovelCacheMeta } from '@/utils/cache/types'
 
 export interface CachedNovelChapter {
@@ -206,7 +206,7 @@ export const useNovelCacheStore = defineStore('novel-cache', () => {
    */
   async function reconcile(): Promise<void> {
     try {
-      const metas = (await scanAllEpisodeMetas(NOVEL_CACHE_ROOT)) as unknown as NovelCacheMeta[]
+      const metas = (await scanAllEpisodeMetas(novelCacheRoot())) as unknown as NovelCacheMeta[]
       const next: Record<string, CachedNovelChapter> = {}
       for (const meta of metas) {
         if (!isNovelCacheMeta(meta)) continue

@@ -13,7 +13,7 @@ import { defineStore } from 'pinia'
  */
 import { computed, ref } from 'vue'
 import { scanAllEpisodeMetas } from '@/utils/cache-video/fs'
-import { MUSIC_CACHE_ROOT } from '@/utils/cache/paths'
+import { musicCacheRoot } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isMusicCacheMeta } from '@/utils/cache/types'
 
 export type DownloadStatus = 'downloading' | 'completed' | 'failed'
@@ -122,7 +122,7 @@ export const useMusicDownloadStore = defineStore('music-download', () => {
    */
   async function reconcile(): Promise<void> {
     try {
-      const metas = (await scanAllEpisodeMetas(MUSIC_CACHE_ROOT)) as unknown as MusicCacheMeta[]
+      const metas = (await scanAllEpisodeMetas(musicCacheRoot())) as unknown as MusicCacheMeta[]
       const next: Record<string, DownloadedSong> = {}
       for (const meta of metas) {
         if (!isMusicCacheMeta(meta)) continue

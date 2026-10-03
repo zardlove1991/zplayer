@@ -5,7 +5,7 @@
  * 视频与音乐是用户显式下载，不参与自动清理。
  */
 import { listDir, readTextFile, removeDirRecursively } from './video-cache/fs'
-import { COMIC_CACHE_ROOT, NOVEL_CACHE_ROOT, shortTag } from './cache/paths'
+import { comicCacheRoot, novelCacheRoot, shortTag } from './cache/paths'
 import { isComicCacheMeta, isNovelCacheMeta } from './cache/types'
 import { useNovelCacheStore } from '@/stores/novel-cache'
 import { useComicCacheStore } from '@/stores/comic-cache'
@@ -140,8 +140,8 @@ export async function cleanCacheOrphanDirs(): Promise<number> {
   for (const item of comicStore.activeBooks) {
     activeTags.add(shortTag(`${item.site}:${item.comicId}`))
   }
-  return await cleanRoot(NOVEL_CACHE_ROOT, 'novel', activeTags)
-    + await cleanRoot(COMIC_CACHE_ROOT, 'comic', activeTags)
+  return await cleanRoot(novelCacheRoot(), 'novel', activeTags)
+    + await cleanRoot(comicCacheRoot(), 'comic', activeTags)
 }
 
 export async function maintainReadingCaches(policy: CacheMaintenancePolicy): Promise<CacheMaintenanceResult> {

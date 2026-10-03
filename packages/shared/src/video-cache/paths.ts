@@ -39,6 +39,24 @@ export function cacheRoot(): string {
 }
 
 /**
+ * 各业务缓存子根（惰性函数：调用期才求值）。
+ * 历史教训：曾按 `export const MUSIC_CACHE_ROOT = \`${cacheRoot()}/music\`` 做模块级常量，
+ * import 期即调 cacheRoot，必然早于入口的 setVideoCachePlatform 注册 → 启动即炸
+ * （2026-10-03 真机撞上）。任何路径派生不得在模块顶层求值。
+ */
+export function musicCacheRoot(): string {
+  return `${cacheRoot()}/music`
+}
+
+export function novelCacheRoot(): string {
+  return `${cacheRoot()}/novel`
+}
+
+export function comicCacheRoot(): string {
+  return `${cacheRoot()}/comic`
+}
+
+/**
  * 文件名清理：去文件系统非法字符 + 截长 80 字符 + 空名兜底。
  * 用于剧名 / 集名直接作为目录片段时的安全化。
  */

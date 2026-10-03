@@ -28,7 +28,7 @@ import {
   writeTextFile,
 } from './video-cache/fs'
 import {
-  NOVEL_CACHE_ROOT,
+  novelCacheRoot,
   novelBookDir,
   novelChapterContentPath,
   novelChapterDir,
@@ -153,9 +153,9 @@ export async function findNovelBookDir(
   if (title) return novelBookDir(site, bookId, title)
   const tag = shortTag(`${site}:${bookId}`)
   try {
-    const names = await listDir(NOVEL_CACHE_ROOT)
+    const names = await listDir(novelCacheRoot())
     const hit = names.find(n => n.endsWith(`(${tag})`))
-    return hit ? `${NOVEL_CACHE_ROOT}/${hit}` : null
+    return hit ? `${novelCacheRoot()}/${hit}` : null
   }
   catch {
     return null
@@ -445,7 +445,7 @@ export async function clearNovelCache(): Promise<void> {
   for (const dl of store.activeBooks) {
     downloadQueue.cancel(`novel:${dl.site}:${dl.bookId}`)
   }
-  await removeDirRecursively(NOVEL_CACHE_ROOT).catch(() => {})
+  await removeDirRecursively(novelCacheRoot()).catch(() => {})
   store.clear()
 }
 
@@ -454,4 +454,4 @@ export function isNovelChapterCached(site: string, bookId: string, chapterId: st
   return useNovelCacheStore().isChapterCached(site, bookId, chapterId)
 }
 
-export { NOVEL_CACHE_ROOT }
+export { novelCacheRoot }

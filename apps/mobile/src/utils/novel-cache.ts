@@ -32,7 +32,7 @@ import {
   writeTextFile,
 } from './cache-video/fs'
 import {
-  NOVEL_CACHE_ROOT,
+  novelCacheRoot,
   novelBookDir,
   novelChapterContentPath,
   novelChapterDir,
@@ -364,7 +364,7 @@ export async function clearNovelCache(): Promise<void> {
   for (const dl of store.activeBooks) {
     cancelNovelBookDownload(dl.site, dl.bookId)
   }
-  removeDirRecursively(NOVEL_CACHE_ROOT)
+  removeDirRecursively(novelCacheRoot())
   store.clear()
 }
 
@@ -373,4 +373,4 @@ export function isNovelChapterCached(site: string, bookId: string, chapterId: st
   return useNovelCacheStore().isChapterCached(site, bookId, chapterId)
 }
 
-export { NOVEL_CACHE_ROOT }
+export { novelCacheRoot }

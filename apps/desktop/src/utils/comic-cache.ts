@@ -29,7 +29,7 @@ import {
   writeTextFile,
 } from './video-cache/fs'
 import {
-  COMIC_CACHE_ROOT,
+  comicCacheRoot,
   comicBookDir,
   comicChapterContentPath,
   comicChapterDir,
@@ -121,9 +121,9 @@ async function findComicBookDir(site: string, comicId: string, title?: string): 
   if (title) return comicBookDir(site, comicId, title)
   try {
     const tag = shortTag(`${site}:${comicId}`)
-    const names = await listDir(COMIC_CACHE_ROOT)
+    const names = await listDir(comicCacheRoot())
     const hit = names.find(name => name.endsWith(`(${tag})`))
-    return hit ? `${COMIC_CACHE_ROOT}/${hit}` : null
+    return hit ? `${comicCacheRoot()}/${hit}` : null
   }
   catch {
     return null
@@ -417,7 +417,7 @@ export async function clearComicCache(): Promise<void> {
   for (const download of store.activeBooks) {
     downloadQueue.cancel(`comic:${download.site}:${download.comicId}`)
   }
-  await removeDirRecursively(COMIC_CACHE_ROOT).catch(() => {})
+  await removeDirRecursively(comicCacheRoot()).catch(() => {})
   store.clear()
 }
 
@@ -425,4 +425,4 @@ export function isComicChapterCached(site: string, comicId: string, chapterId: s
   return useComicCacheStore().isChapterCached(site, comicId, chapterId)
 }
 
-export { COMIC_CACHE_ROOT }
+export { comicCacheRoot }

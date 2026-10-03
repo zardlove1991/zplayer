@@ -3,8 +3,8 @@
 // cacheRoot 契约两端各锁一份：desktop 'zplayer-cache' / mobile '_doc/zplayer/下载'，
 // 经平台注入桩提供（与端侧 fs-adapter 的返回值必须一致，改任何一边此测试即红）。
 import md5 from 'md5'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { setVideoCachePlatform } from '../platform'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetVideoCachePlatformForTests, setVideoCachePlatform } from '../platform'
 import {
   assetHashForUrl,
   cacheRoot,
@@ -109,5 +109,25 @@ describe('video-cache/paths（数据兼容红线）', () => {
   it('同名剧不同 videoId 产生不同目录（hash 防冲突）', () => {
     expect(showDir('天龙八部', 'siteA-vid1'))
       .not.toBe(showDir('天龙八部', 'siteB-vid2'))
+  })
+
+  it('业务子根惰性求值：未注册平台时导入模块不炸、调用才炸（2026-10-03 启动炸机回归）', async () => {
+    // 回归：utils/cache/paths 曾用 `export const X = \`${cacheRoot()}/music\`` 模块级常量，
+    // import 期即调 cacheRoot → 必然早于入口注册 → 应用启动即炸。
+    // 锁死：路径派生模块在未注册状态下可安全 import，只有调用 cacheRoot/子根函数才要求注册。
+    vi.resetModules()
+    resetVideoCachePlatformForTests()
+    try {
+      // query buster 强制重求值（运行时合法，TS 无该说明符类型）
+      // @ts-expect-error 查询串动态导入无类型声明
+      const mod = await import('../paths?import-safety')
+      expect(() => mod.cacheRoot()).toThrow(/平台未注册/)
+      expect(() => mod.musicCacheRoot()).toThrow(/平台未注册/)
+      expect(() => mod.showDir('剧', 'id')).toThrow(/平台未注册/)
+    }
+    finally {
+      // 恢复注册态，别污染后续用例
+      setVideoCachePlatform({ fsIo: { cacheRoot: () => '_doc/zplayer/下载', readDiskInfo: async () => ({ total: 0, free: 0 }) } })
+    }
   })
 })

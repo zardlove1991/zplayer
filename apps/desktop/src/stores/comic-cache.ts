@@ -7,7 +7,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { scanAllEpisodeMetas } from '@/utils/video-cache/fs'
-import { COMIC_CACHE_ROOT } from '@/utils/cache/paths'
+import { comicCacheRoot } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isComicCacheMeta } from '@/utils/cache/types'
 import type { ComicCacheMeta } from '@/utils/cache/types'
 
@@ -192,7 +192,7 @@ export const useComicCacheStore = defineStore('comic-cache', () => {
 
   async function reconcile(): Promise<void> {
     try {
-      const metas = await scanAllEpisodeMetas(COMIC_CACHE_ROOT)
+      const metas = await scanAllEpisodeMetas(comicCacheRoot())
       const next: Record<string, CachedComicChapter> = {}
       for (const meta of metas) {
         if (!isComicCacheMeta(meta)) continue

@@ -25,7 +25,7 @@ import {
 } from './video-cache/fs'
 import { enqueueEpisode } from './video-cache/enqueue'
 import {
-  MUSIC_CACHE_ROOT,
+  musicCacheRoot,
   musicSongDir,
   musicSongFilePath,
   musicSongMetaPath,
@@ -245,9 +245,9 @@ export async function isLocalFileIntact(song: MusicSong): Promise<boolean> {
  */
 export async function migrateMusicLayout(): Promise<void> {
   try {
-    const artistDirs = await listDir(MUSIC_CACHE_ROOT)
+    const artistDirs = await listDir(musicCacheRoot())
     for (const artistDir of artistDirs) {
-      const artistPath = `${MUSIC_CACHE_ROOT}/${artistDir}`
+      const artistPath = `${musicCacheRoot()}/${artistDir}`
       let names: string[]
       try {
         names = await listDir(artistPath)
@@ -344,6 +344,6 @@ export async function migrateMusicLayout(): Promise<void> {
   }
 }
 
-export { MUSIC_CACHE_ROOT }
+export { musicCacheRoot }
 export { QUALITY_LABEL } from '@zplayer/shared/music'
 export type { MusicQuality } from '@zplayer/shared/music'

@@ -26,9 +26,11 @@
 
 import md5 from 'md5'
 import type { MusicSong } from '@zplayer/shared/music'
-import { cacheRoot, sanitizeFilename } from '@zplayer/shared/video-cache'
+import { cacheRoot, comicCacheRoot, musicCacheRoot, novelCacheRoot, sanitizeFilename } from '@zplayer/shared/video-cache'
 
 export { sanitizeFilename }
+// 业务缓存子根改为惰性函数（C11 热修：模块级常量在 import 期调 cacheRoot，早于平台注册）
+export { comicCacheRoot, musicCacheRoot, novelCacheRoot } from '@zplayer/shared/video-cache'
 
 /** 6 位 hash 后缀，防同名冲突（跨站同名歌/书很常见）。 */
 export function shortTag(id: string): string {
@@ -36,17 +38,13 @@ export function shortTag(id: string): string {
   return md5(id).slice(0, 6)
 }
 
-export const MUSIC_CACHE_ROOT = `${cacheRoot()}/music`
-export const NOVEL_CACHE_ROOT = `${cacheRoot()}/novel`
-export const COMIC_CACHE_ROOT = `${cacheRoot()}/comic`
-
 // ========== 音乐 ==========
 
 /** 单曲目录：`zplayer-cache/music/<歌手>/<歌名> (<6位hash>)` */
 export function musicSongDir(song: Pick<MusicSong, 'id' | 'title' | 'artist'>): string {
   const artist = sanitizeFilename(song.artist || '未知歌手')
   const title = sanitizeFilename(song.title || '未知歌曲')
-  return `${MUSIC_CACHE_ROOT}/${artist}/${title} (${shortTag(song.id)})`
+  return `${musicCacheRoot()}/${artist}/${title} (${shortTag(song.id)})`
 }
 
 /** 音频文件路径：`<单曲目录>/song.<ext>` */
@@ -66,7 +64,7 @@ export function musicSongMetaPath(song: Pick<MusicSong, 'id' | 'title' | 'artist
 
 /** 书目录：`zplayer-cache/novel/<书名> (<6位hash>)` */
 export function novelBookDir(site: string, bookId: string, title: string): string {
-  return `${NOVEL_CACHE_ROOT}/${sanitizeFilename(title)} (${shortTag(`${site}:${bookId}`)})`
+  return `${novelCacheRoot()}/${sanitizeFilename(title)} (${shortTag(`${site}:${bookId}`)})`
 }
 
 /** 章节目录：`<书目录>/<章节名> (<6位hash>)` — hash 防同名章节互相覆盖 */
@@ -106,7 +104,7 @@ export function novelChapterContentPath(
 
 /** 漫画书目录：`zplayer-cache/comic/<漫画名> (<6位hash>)` */
 export function comicBookDir(site: string, comicId: string, title: string): string {
-  return `${COMIC_CACHE_ROOT}/${sanitizeFilename(title)} (${shortTag(`${site}:${comicId}`)})`
+  return `${comicCacheRoot()}/${sanitizeFilename(title)} (${shortTag(`${site}:${comicId}`)})`
 }
 
 /** 章节目录：`<漫画目录>/<章节名> (<6位hash>)` */
