@@ -33,7 +33,7 @@ import {
   mergeRemoteFromDomains,
   recordSyncedScalarsFromDomains,
 } from './domains'
-import type { SyncSnapshot, SyncResult } from './types'
+import type { SyncSnapshot, SyncResult, MergeStats } from './types'
 
 const SCHEMA_VERSION = 2
 const LEGACY_SCHEMA_VERSION = 1
@@ -259,7 +259,7 @@ export function useSync(transport: SyncTransport) {
   }
 
   /** 下载 + 合并：从 WebDAV 拉远程快照，merge 到本地 store。 */
-  async function pull(): Promise<{ added: number; updated: number; unchanged: number }> {
+  async function pull(): Promise<MergeStats> {
     if (!isConfigured.value) throw new Error(notConfiguredError.value)
 
     const raw = await transport.download(config.value, SYNC_FILENAME)

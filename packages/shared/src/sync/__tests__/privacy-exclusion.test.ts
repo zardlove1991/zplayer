@@ -10,8 +10,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { SYNC_PRIVACY_EXCLUSIONS, SYNC_DOMAINS } from '../domains'
-import { exportStoresFromDomains } from '../domains'
+import { SYNC_PRIVACY_EXCLUSIONS, SYNC_DOMAINS, exportStoresFromDomains } from '../domains'
 
 const USESYNC_SOURCE = readFileSync(new URL('../useSync.ts', import.meta.url), 'utf8')
 const DOMAINS_SOURCE = readFileSync(new URL('../domains.ts', import.meta.url), 'utf8')

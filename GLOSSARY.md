@@ -18,6 +18,8 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **ipc-fetch-service**：`zplayer:fetch` / `fetch-stream:start/abort` 的主进程服务（`electron/ipc-fetch-service.js`），main.js 只留薄注册。
 - **服务模块惯例**：主进程可测能力抽成 `electron/<name>-service.js` + 薄注册（先例：pan-service / drpy-gateway / update-service / shortcuts-service / torrent-service / tts-service / ipc-fetch-service）。
 - **Settings section 模块**：`components/settings/<名字>Settings.vue`，own 自己的 store；Settings.vue 只剩 SettingsNav + activeSection 分发（169 行）。新增设置面板照此模式，不往 Settings.vue 回填。
+- **capture 簇**：桌面播放页截图/GIF/录屏/微信分享面板/海报分享 + DPlayer 工具栏按钮注入（clone 截图按钮换监听，cache 先 poster 后）的唯一编排 `composables/usePlayerCapture.ts`；utils 五叶子（gif-encode/gif-recorder/video-recorder/share-poster/gif-encode.worker）零改动是硬承诺。禁令：新 capture 能力进 usePlayerCapture，勿回填 Player.vue；gif-encode.ts 的 import 尾缀 `?worker&inline` 是 file:// 打包生存条件（运行时 Blob URL 优先、data: URL 兜底），禁改写为 `new Worker(new URL(..., import.meta.url))` 形态（dev http 正常、打包 file:// 才炸）。2026-10-03 落地（候选 7）。
+- **时间轴管线**：桌面播放页 timeupdate 七段顺序敏感链（AB 回跳 → 字幕 tick → 快跳隐藏 → 片尾提示 → resume-wait → autoSkipOutro → OP 自动跳 → 5s 节流落盘）+ AB 循环/OP·片尾两级降级计划，唯一实现 `composables/usePlaybackTimeline.ts`（resolveStartAt 纯函数锁起播点）。禁令：七段顺序与 early-return 即契约勿重排；outroStartTime 保持普通 let（热路径非响应式）、lastSaveTime 不随换集复位、skipSession 经 deps.session() 注入快照，三处现状语义勿「修」。2026-10-03 落地（候选 7）。
 
 ## 听书 / TTS
 

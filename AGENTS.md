@@ -38,7 +38,7 @@ zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 
 - **`apps/mobile/`**（uni-app Vue 3 + Vite，H5/APP）— 移动端。源码在 `apps/mobile/src/`。
 - **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
-  - 桌面特有：Electron 主进程 IPC（缓存 IO/下载/按类型或整包导出、全局媒体快捷键、更新服务）、观影室、壁纸/天气。缓存导出必须走 `zplayer-cache:export`，由主进程做目录选择、路径边界校验与复制；启动自动更新只检查提醒，不自动下载。
+  - 桌面特有：Electron 主进程 IPC（缓存 IO/下载/按类型或整包导出、全局媒体快捷键、更新服务）、观影室、壁纸/天气。缓存导出必须走 `zplayer-cache:export`，由主进程做目录选择、路径边界校验与复制；启动自动更新只检查提醒，不自动下载。播放页 capture 簇（截图/GIF/录屏/分享面板/海报 + DPlayer 工具栏注入）唯一编排在 `composables/usePlayerCapture.ts`、时间轴七段管线（AB/OP·片尾/跳过/落盘节流）唯一编排 `composables/usePlaybackTimeline.ts`（见 GLOSSARY 词条与禁令）；新能力进 composable，勿回填 Player.vue。
   - 漫画桌面能力：分类浏览、上下滚动/左右翻页阅读、章节缓存。直播 EPG 过去节目：源声明了 catchup 模板（`Channel.playback`）时走门控回看（`renderCatchupUrl` 渲染模板 → 校验上游返回 `#EXTM3U` → 热切换），无模板源仍提示「暂不支持时移」；任何时候禁止拿旧签名 URL 硬拼 catchup 参数。
   - 桌面壳减重（2026-10-02）：Settings.vue 只剩 SettingsNav + activeSection 分发（169 行），20 个 section 各为 `components/settings/<名字>Settings.vue`、own 自己的 store，跨 store 序列化走 `components/settings/config-transfer.ts`——**新增设置面板照此模式，不要往 Settings.vue 回填**。「哪个 host 要特殊对待」（渲染层 IPC 分流 / 主进程可选代理 / 逐 host UA·Referer）唯一事实源在 `electron/host-policy.js`（渲染层类型来自相邻 `host-policy.d.ts`，加字段需同步），接新受管 host = 表里加一行 + 同步 d.ts；`zplayer:fetch` / `fetch-stream` 在 `electron/ipc-fetch-service.js`（生命周期照 pan-service 惯例，main.js 只留薄注册，23 条单测）。
 - **`apps/tv/`**（Vue 3 + Vite + Naive UI + Tailwind v4 + Capacitor WebView 壳）— Android TV 端，MVP=视频模块。详见 `apps/tv/README.md`。

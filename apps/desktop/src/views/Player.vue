@@ -7,7 +7,7 @@ import { NBreadcrumb, NBreadcrumbItem, NIcon, NModal, useMessage } from 'naive-u
 import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
-import { useIntroSkip, type IntroSkipPlan } from '@zplayer/shared/video'
+import { useIntroSkip } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyUrl, proxyResourceUrl } from '@/api/http'
@@ -27,14 +27,12 @@ import { parseBilibiliDanmakuXml } from '@zplayer/shared/m3u8/bilibili-xml'
 import { makeDPlayerBackend } from '@/utils/danmaku-backend'
 import type { PlayState } from '@zplayer/shared/watch-room'
 import { useSubtitle } from '@/subtitle/useSubtitle'
+import { usePlaybackTimeline } from '@/composables/usePlaybackTimeline'
 import SubtitleSearchModal from '@/components/SubtitleSearchModal.vue'
 import TorrentAddModal from '@/components/TorrentAddModal.vue'
 import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
-import { GifRecorder } from '@/utils/gif-recorder'
-import { encodeGifInWorker } from '@/utils/gif-encode'
-import { VideoRecorder } from '@/utils/video-recorder'
-import { generateSharePoster } from '@/utils/share-poster'
+import { usePlayerCapture } from '@/composables/usePlayerCapture'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
@@ -54,8 +52,6 @@ const message = useMessage()
 const cache = useVideoCache()
 const cacheStore = useVideoCacheStore()
 const introSkip = useIntroSkip()
-const showQuickSkip = ref(false)
-const showOutroSkip = ref(false)
 
 // === torrent 模式（route.query.torrent 存在时）===
 const isTorrent = ref(false)
@@ -128,28 +124,7 @@ function hotkeyGuard(e: KeyboardEvent): boolean {
   return e.isComposing || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) || !videoEl.value
 }
 
-// ─── AB 循环（a 键三态：设 A → 设 B 循环 → 取消）───
-const abLoop = ref<{ a: number, b: number | null } | null>(null)
-
-function abLoopToggle() {
-  const video = videoEl.value
-  if (!video) return
-  const time = video.currentTime
-  if (!abLoop.value) {
-    abLoop.value = { a: time, b: null }
-    message.info(`AB 循环：已设 A 点 ${time.toFixed(1)}s（再按设 B 点）`)
-  } else if (abLoop.value.b == null) {
-    if (time <= abLoop.value.a) {
-      message.warning('B 点需大于 A 点，请先拖到 A 点之后')
-      return
-    }
-    abLoop.value = { a: abLoop.value.a, b: time }
-    message.success(`AB 循环中：${abLoop.value.a.toFixed(1)}s ↔ ${time.toFixed(1)}s（再按取消）`)
-  } else {
-    abLoop.value = null
-    message.info('AB 循环已取消')
-  }
-}
+// ─── AB 循环 / OP·片尾计划 / timeupdate 七段管线：见 composables/usePlaybackTimeline.ts ───
 
 // ─── 逐帧步进（, 后退 / . 前进，按 30fps 假设 1/30s）───
 function stepFrame(dir: 1 | -1) {
@@ -228,381 +203,7 @@ function handlePlayerHotkey(e: KeyboardEvent) {
   }
 }
 
-/** 截图：当前帧 → PNG 自动保存 + 弹出一键分享面板（canvas 自实现，不依赖播放器内部 API） */
-function screenshotVideo() {
-  const video = videoEl.value
-  if (!video || !video.videoWidth) {
-    message.warning('视频尚未就绪，无法截图')
-    return
-  }
-  const canvas = document.createElement('canvas')
-  canvas.width = video.videoWidth
-  canvas.height = video.videoHeight
-  canvas.getContext('2d')?.drawImage(video, 0, 0)
-  let dataUrl: string
-  try {
-    dataUrl = canvas.toDataURL('image/png')
-  }
-  catch {
-    // 跨域污染兜底：正常链路不会发生（DPlayer 恒设 crossorigin，能播即 CORS 已过）
-    message.error('截图失败：视频源不允许画布读取')
-    return
-  }
-  const filename = `${filmId.value || 'screenshot'}-${Math.round(video.currentTime)}s.png`
-  openSharePanel({ kind: 'image', dataUrl, filename, busy: false })
-  // 落盘走主进程直写下载目录：<a download> 在 Electron 里没人 setSavePath 时默认弹「另存为」对话框
-  void window.electronAPI?.invoke('zplayer:share:save-file', { dataUrl, filename })
-    .then((res: { ok: boolean, error?: string } | undefined) => {
-      if (res?.ok) message.success('截图已保存到下载目录')
-      else message.error(res?.error || '截图保存失败')
-    })
-    .catch(() => message.error('截图保存失败'))
-  // 截图即进剪贴板（不依赖「分享到微信」按钮），失败才提示不打扰
-  void window.electronAPI?.invoke('zplayer:share:copy-image', { dataUrl })
-    .then((res: { ok: boolean, error?: string } | undefined) => {
-      if (!res?.ok) message.error(res?.error || '剪贴板写入失败')
-    })
-    .catch(() => message.error('剪贴板写入失败'))
-}
-
-// ─── 截图/GIF/录屏 分享面板（微信 PC 无第三方发送 API，一键分享 = 进剪贴板 + 拉起微信 + Ctrl+V）───
-type SharePanelState =
-  | { kind: 'image', dataUrl: string, filename: string, busy: boolean }
-  | { kind: 'gif', blobUrl: string, bytes: Uint8Array, filename: string, busy: boolean }
-  | { kind: 'video', blobUrl: string, blob: Blob, filename: string, busy: boolean }
-const sharePanel = ref<SharePanelState | null>(null)
-
-/** 分享/保存用字节：GIF 编码完就有，视频在用户真点了按钮才从 Blob 提取（录屏文件大，别提前复制一份） */
-async function panelShareBytes(panel: SharePanelState): Promise<Uint8Array | null> {
-  if (panel.kind === 'image') return null
-  if (panel.kind === 'gif') return panel.bytes
-  return new Uint8Array(await panel.blob.arrayBuffer())
-}
-
-async function sharePanelToWeixin() {
-  const panel = sharePanel.value
-  if (!panel || panel.busy) return
-  panel.busy = true
-  try {
-    const payload = panel.kind === 'image'
-      ? { dataUrl: panel.dataUrl }
-      : { bytes: await panelShareBytes(panel), filename: panel.filename }
-    const res = await window.electronAPI?.invoke(
-      panel.kind === 'image' ? 'zplayer:share:weixin-image' : 'zplayer:share:weixin-file',
-      payload,
-    ) as { ok: boolean, launched?: boolean, error?: string } | undefined
-    if (res?.ok) {
-      message.success(res.launched
-        ? '已复制并打开微信，在聊天窗口按 Ctrl+V 粘贴发送'
-        : '已复制到剪贴板（微信未自动打开），打开微信后按 Ctrl+V 粘贴发送')
-      closeSharePanel()
-    }
-    else {
-      message.error(res?.error || '分享失败')
-      panel.busy = false
-    }
-  }
-  catch (e: any) {
-    message.error(`分享失败：${e?.message || '未知原因'}`)
-    panel.busy = false
-  }
-}
-
-async function saveShareFile() {
-  const panel = sharePanel.value
-  if (!panel || panel.kind === 'image' || panel.busy) return
-  panel.busy = true
-  try {
-    const bytes = await panelShareBytes(panel)
-    const res = (await window.electronAPI?.invoke('zplayer:share:save-file', { bytes, filename: panel.filename })) as { ok: boolean, error?: string } | undefined
-    if (res?.ok) message.success(panel.kind === 'gif' ? 'GIF 已保存到下载目录' : '视频已保存到下载目录')
-    else message.error(res?.error || (panel.kind === 'gif' ? 'GIF 保存失败' : '视频保存失败'))
-  }
-  catch (e: any) {
-    message.error(`保存失败：${e?.message || '未知原因'}`)
-  }
-  finally {
-    if (sharePanel.value === panel) panel.busy = false
-  }
-}
-
-function closeSharePanel() {
-  const p = sharePanel.value
-  // gif/video 的 blobUrl 不回收会把整段录制内容钉在内存里（长录屏可达百 MB 级）
-  if (p && (p.kind === 'gif' || p.kind === 'video')) URL.revokeObjectURL(p.blobUrl)
-  sharePanel.value = null
-}
-
-/** 开新面板前先关旧的（防止直接赋值覆盖时泄漏上一个面板的 blobUrl） */
-function openSharePanel(state: SharePanelState) {
-  closeSharePanel()
-  posterModal.value = null
-  sharePanel.value = state
-}
-
-// ─── 海报分享（海报墙：封面装裱 + 扫码跳转当前剧集，复用 zplayer:share 链路）───
-type PosterModalState = { dataUrl: string, filename: string }
-const posterModal = ref<PosterModalState | null>(null)
-const posterAction = ref<'' | 'weixin' | 'save' | 'copy'>('')
-const posterGenerating = ref(false) // 生成中重入守卫：弹窗未开时连点按钮会叠出多个生成任务和 loading toast
-
-function closePosterModal() {
-  posterModal.value = null
-}
-
-async function openPosterShare() {
-  if (!/^https?:\/\//i.test(currentPlayUrl.value)) {
-    message.warning('当前播放源（本地/磁力）没有可扫码的播放地址')
-    return
-  }
-  if (posterModal.value || posterGenerating.value) return
-  closeSharePanel()
-  // 海报弹层 teleport 到 body（全窗口），网页全屏(z-index 100000)与原生全屏下都不可见，先退出
-  try {
-    const dp = playerLoader?.player as { fullScreen?: { isFullScreen?: (t: string) => boolean, cancel?: (t: string) => void } } | undefined
-    if (dp?.fullScreen?.isFullScreen?.('web')) dp.fullScreen.cancel?.('web')
-    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-  }
-  catch { /* 全屏状态检测失败不阻塞分享 */ }
-  posterAction.value = ''
-  posterGenerating.value = true
-  // 生成过程用轻量 loading toast 反馈，弹窗等成品就绪才打开（没有生成中的空卡片和布局跳动）
-  const loadingMsg = message.loading('海报生成中…', { duration: 0 })
-  const session = skipSession // 生成耗时数秒，期间换集/换源后旧海报不再弹出（skipSession 随 initPlayer 递增）
-  try {
-    const { dataUrl } = await generateSharePoster({
-      title: filmName.value || 'zplayer',
-      episodeLabel: `第 ${currentIndex.value + 1} 集 / 共 ${playUrls.value.length} 集`,
-      sourceName: siteStore.currentSite?.name || '',
-      coverUrl: filmPic.value,
-      qrPayload: currentPlayUrl.value,
-    })
-    loadingMsg.destroy()
-    if (session !== skipSession) return
-    posterModal.value = { dataUrl, filename: `${filmName.value || 'zplayer'}-海报.png` }
-  }
-  catch (e: any) {
-    loadingMsg.destroy()
-    if (session === skipSession) message.error(`海报生成失败：${e?.message || '未知原因'}`)
-  }
-  finally {
-    posterGenerating.value = false
-  }
-}
-
-async function posterShareToWeixin() {
-  const modal = posterModal.value
-  if (!modal || posterAction.value) return
-  posterAction.value = 'weixin'
-  try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:weixin-image', { dataUrl: modal.dataUrl })) as { ok: boolean, launched?: boolean, error?: string } | undefined
-    if (res?.ok) {
-      message.success(res.launched
-        ? '海报已复制并打开微信，在聊天窗口按 Ctrl+V 粘贴发送'
-        : '海报已复制到剪贴板（微信未自动打开），打开微信后按 Ctrl+V 粘贴发送')
-      closePosterModal()
-    }
-    else {
-      message.error(res?.error || '分享失败')
-      posterAction.value = ''
-    }
-  }
-  catch (e: any) {
-    message.error(`分享失败：${e?.message || '未知原因'}`)
-    posterAction.value = ''
-  }
-}
-
-async function posterSave() {
-  const modal = posterModal.value
-  if (!modal || posterAction.value) return
-  posterAction.value = 'save'
-  try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:save-file', { dataUrl: modal.dataUrl, filename: modal.filename })) as { ok: boolean, error?: string } | undefined
-    if (res?.ok) message.success('海报已保存到下载目录')
-    else message.error(res?.error || '海报保存失败')
-  }
-  catch (e: any) {
-    message.error(`保存失败：${e?.message || '未知原因'}`)
-  }
-  finally {
-    posterAction.value = ''
-  }
-}
-
-async function posterCopy() {
-  const modal = posterModal.value
-  if (!modal || posterAction.value) return
-  posterAction.value = 'copy'
-  try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:copy-image', { dataUrl: modal.dataUrl })) as { ok: boolean, error?: string } | undefined
-    if (res?.ok) message.success('海报已复制到剪贴板')
-    else message.error(res?.error || '剪贴板写入失败')
-  }
-  catch (e: any) {
-    message.error(`复制失败：${e?.message || '未知原因'}`)
-  }
-  finally {
-    posterAction.value = ''
-  }
-}
-
-// ─── GIF 录制（滚动缓冲保留"刚刚过去"的画面，右键菜单/G 键开关）───
-const GIF_FPS = 10
-const GIF_MAX_SECONDS = 12
-const gifRecorder = new GifRecorder()
-const gifStatus = ref<{ phase: 'recording', elapsedMs: number } | { phase: 'encoding', progress: number } | null>(null)
-
-function toggleGifRecord() {
-  if (gifStatus.value?.phase === 'recording') {
-    void finishGifRecord()
-    return
-  }
-  if (gifStatus.value) return // 编码中忽略重复触发
-  if (recStatus.value) {
-    message.warning('请先结束正在进行的视频录制')
-    return
-  }
-  const video = videoEl.value
-  if (!video || !video.videoWidth) {
-    message.warning('视频尚未就绪，无法录制 GIF')
-    return
-  }
-  gifRecorder.start(video, {
-    fps: GIF_FPS,
-    maxSeconds: GIF_MAX_SECONDS,
-    onTick: (ms) => {
-      if (gifStatus.value?.phase === 'recording') gifStatus.value.elapsedMs = ms
-    },
-  })
-  gifStatus.value = { phase: 'recording', elapsedMs: 0 }
-  message.info(`开始录制 GIF（保存最近最多 ${GIF_MAX_SECONDS} 秒），再次按 G 或右键菜单结束`)
-}
-
-async function finishGifRecord() {
-  // 换集守卫：编码耗时数秒，期间切集后旧内容不再弹面板（skipSession 随 initPlayer 递增）
-  const session = skipSession
-  const captured = gifRecorder.stop()
-  if (!captured?.frames.length) {
-    gifStatus.value = null
-    message.warning('没有录制到画面')
-    return
-  }
-  gifStatus.value = { phase: 'encoding', progress: 0 }
-  try {
-    const bytes = await encodeGifInWorker(captured.frames, captured.fps, (p) => {
-      if (gifStatus.value?.phase === 'encoding') gifStatus.value.progress = p
-    })
-    if (session !== skipSession) return
-    const filename = `${filmId.value || 'gif'}-${Math.round(videoEl.value?.currentTime ?? 0)}s.gif`
-    const blobUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/gif' }))
-    gifStatus.value = null
-    openSharePanel({ kind: 'gif', blobUrl, bytes, filename, busy: false })
-  }
-  catch (e: unknown) {
-    gifStatus.value = null
-    message.error(`GIF 生成失败：${e instanceof Error ? e.message : String(e)}`)
-  }
-}
-
-// ─── 视频录制（MediaRecorder 实时录制：右键菜单/R 键开始，再按结束）───
-const VIDEO_MAX_SECONDS = 600
-const videoRecorder = new VideoRecorder()
-const recStatus = ref<{ elapsedMs: number, ext: string } | null>(null)
-
-function toggleVideoRecord() {
-  if (recStatus.value) {
-    void finishVideoRecord()
-    return
-  }
-  if (gifStatus.value) {
-    message.warning('请先结束正在进行的 GIF 录制')
-    return
-  }
-  const video = videoEl.value
-  if (!video || !video.videoWidth) {
-    message.warning('视频尚未就绪，无法录制')
-    return
-  }
-  const ext = videoRecorder.start(video, {
-    onTick: (ms) => {
-      if (!recStatus.value) return
-      recStatus.value.elapsedMs = ms
-      if (ms >= VIDEO_MAX_SECONDS * 1000) void finishVideoRecord()
-    },
-  })
-  if (!ext) {
-    message.error('当前环境不支持视频录制')
-    return
-  }
-  recStatus.value = { elapsedMs: 0, ext }
-  message.info('开始录制视频，再次按 R 或右键菜单结束')
-}
-
-let finishingVideoRecord = false
-async function finishVideoRecord() {
-  if (finishingVideoRecord) return // 时长到点自动结束与手动按 R 的竞态守卫
-  finishingVideoRecord = true
-  try {
-    const session = skipSession
-    const result = await videoRecorder.stop()
-    recStatus.value = null
-    if (!result) {
-      message.warning('没有录制到内容')
-      return
-    }
-    if (session !== skipSession) return // 已换集，旧内容不再弹面板
-    const filename = `${filmId.value || 'record'}-${Math.round(videoEl.value?.currentTime ?? 0)}s.${result.ext}`
-    const blobUrl = URL.createObjectURL(result.blob)
-    openSharePanel({ kind: 'video', blobUrl, blob: result.blob, filename, busy: false })
-  }
-  finally {
-    finishingVideoRecord = false
-  }
-}
-
-/** DPlayer 内置截图按钮接管：clone 换节点移除 DPlayer 自带的「下载 DPlayer.png」监听，
- * 换成本地截图（片名命名 + 自动保存 + 分享面板）。节点克隆保留图标/气泡样式，
- * 且必须在 DPlayer 构造完成后做（其监听在构造期注册在原节点上）。 */
-function takeoverDPlayerScreenshotButton() {
-  const btn = playerLoader?.player.template?.camareButton
-  if (!btn) return
-  const clone = btn.cloneNode(true) as HTMLElement
-  btn.replaceWith(clone)
-  clone.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    screenshotVideo()
-  })
-  injectCacheButton(clone)
-  injectPosterShareButton(clone)
-}
-
-/** 海报分享按钮：clone 截图按钮插到它旁边（同组同款渲染，气泡/悬停/图标尺寸零成本对齐），
- * 只换分享图标与气泡文案。磁力模式无截图按钮时没有注入锚点，海报入口走右键菜单。 */
-function injectPosterShareButton(camare: HTMLElement) {
-  if (!camare.parentElement) return
-  const btn = camare.cloneNode(true) as HTMLElement
-  btn.classList.add('dplayer-poster-icon')
-  btn.setAttribute('data-balloon', '分享海报')
-  const content = btn.querySelector('.dplayer-icon-content')
-  if (content) content.innerHTML = POSTER_SHARE_SVG
-  btn.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    openPosterShare()
-  })
-  camare.parentElement.insertBefore(btn, camare.nextSibling)
-}
-
-// Material「share」节点图标：DPlayer 图标全是无 fill 属性的单 path（颜色由 .dplayer svg path{fill:#fff} 接管）
-const POSTER_SHARE_SVG
-  = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-    + '<path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11'
-    + 'c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81'
-    + 'C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16'
-    + 'c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z"/>'
-    + '</svg>'
+// ─── 截图/GIF/录屏/分享面板/海报：唯一编排在 composables/usePlayerCapture.ts ───
 
 // ─── 缓存此集按钮（DPlayer 控制栏）：图标随缓存状态切换，气泡文案带下载进度 ───
 const CACHE_ICONS = {
@@ -779,53 +380,6 @@ async function onSubtitleDrop(e: DragEvent) {
 const currentSource = ref<'cache' | 'online'>('online')
 const cacheBusy = ref(false)
 
-/** 当前生效的跳过区间（标记/切集时刷新，timeupdate 消费）。 */
-const livePlan = ref<IntroSkipPlan | null>(null)
-
-/** 本集片尾自动跳过起点（initPlayer / 标记动作共同读写）。 */
-let outroStartTime: number | null = null
-
-const fmtMark = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
-
-function canAutoSkipNow() {
-  return playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)
-}
-
-/** 标记 / 切集后重算当前生效区间（两级降级：番级标记 > 全局默认）。 */
-function applyPlanNow() {
-  const video = videoEl.value
-  if (!video) return
-  const duration = video.duration
-  const plan = introSkip.getPlan(filmName.value, Number.isFinite(duration) ? duration : 0)
-  livePlan.value = plan
-  outroStartTime = canAutoSkipNow() && plan.ed ? plan.ed.start : null
-  showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value) && playerStore.autoSkipIntroOutro
-}
-
-// LunaTV 式标记：当前位置 = 片头结束点 / 片尾开始点（记录到番，全剧集生效）
-function markIntroFromCurrent() {
-  const video = videoEl.value
-  if (!video) return
-  const time = video.currentTime
-  if (!Number.isFinite(time) || time <= 0) return
-  introSkip.recordBehavior(filmName.value, Math.round(time))
-  applyPlanNow()
-  playerLoader?.player.notice(`已标记片头结束点 ${fmtMark(time)}，本番所有剧集生效`)
-}
-
-function markOutroFromCurrent() {
-  const video = videoEl.value
-  if (!video) return
-  const duration = video.duration
-  const time = video.currentTime
-  if (!Number.isFinite(duration) || !Number.isFinite(time) || time <= 0 || time >= duration) return
-  const tail = Math.max(1, Math.round(duration - time))
-  introSkip.recordBehavior(filmName.value, undefined, tail)
-  // 当前已播到新片尾起点之内时，本集不因这次标记立即切集
-  if (canAutoSkipNow() && time >= duration - tail) hasSkippedOutro.value = true
-  applyPlanNow()
-  playerLoader?.player.notice(`已标记片尾起点 -${fmtMark(tail)}，本番所有剧集生效`)
-}
 // === 路由参数 ===
 const filmId = ref('')
 const filmName = ref('')
@@ -834,11 +388,8 @@ const playFlag = ref('')
 const playUrls = ref<string[]>([])
 const playUrlNames = ref<string[]>([])
 const currentIndex = ref(0)
-const seekTime = ref(0)
 const currentPlayUrl = ref('')
 const currentPlaybackUrl = ref('')
-const hasResumed = ref(false)
-const hasSkippedOutro = ref(false)
 
 // === 播放器状态 ===
 const loading = ref(true)
@@ -857,6 +408,81 @@ let skipSession = 0
 let resolveSession = 0
 let isPageActive = true
 const playerReady = ref(true)
+
+// === 时间轴管线（AB 循环/OP·片尾计划/七段 timeupdate，候选 7 出壳）===
+// seekTime 单例由 composable 持有；resolveAndPlay 写（resetForEpisode）、
+// handleRemoteChange 写（远程同步）、retry/换源读、onMetadata 写 startAt。
+const timeline = usePlaybackTimeline({
+  getVideo: () => videoEl.value,
+  getPlayer: () => playerLoader?.player ?? null,
+  playerStore,
+  introSkip,
+  session: () => skipSession,
+  filmName: () => filmName.value,
+  playerNotice: (msg) => playerLoader?.player.notice(msg),
+  // 字幕惰性挂载页面适配：overlay 未挂载则 attach(playerContainer) 再 tick
+  ensureSubtitle: (time) => {
+    if (!subtitle.overlay.isAttached) {
+      const c = playerContainer.value
+      if (c) subtitle.overlay.attach(c)
+    }
+    subtitle.overlay.tick(time)
+  },
+  persistProgress,
+  isTorrent: () => isTorrent.value,
+  roomFollower: () => isInRoom.value && !isOwner.value,
+  hasNextEpisode: () => currentIndex.value < playUrls.value.length - 1,
+  gotoNextEpisode: () => switchEpisode(currentIndex.value + 1),
+  notify: (msg, kind) => message[kind](msg),
+})
+const {
+  abLoop,
+  seekTime,
+  showQuickSkip,
+  showOutroSkip,
+  abLoopToggle,
+  markIntroFromCurrent,
+  markOutroFromCurrent,
+  quickSkip,
+  skipOutro,
+} = timeline
+
+// === capture 簇（截图/GIF/录屏/分享面板/海报 + DPlayer 工具栏注入，候选 7 出壳）===
+// 缓存按钮（video-cache 域）留页面，经 extendToolbar 钩子挂进同一条 clone 链（cache 先 poster 后）。
+const capture = usePlayerCapture({
+  getVideo: () => videoEl.value,
+  getPlayer: () => playerLoader?.player ?? null,
+  session: () => skipSession,
+  filmId: () => filmId.value,
+  filmName: () => filmName.value,
+  filmPic: () => filmPic.value,
+  episodeIndex: () => currentIndex.value,
+  episodeCount: () => playUrls.value.length,
+  playUrl: () => currentPlayUrl.value,
+  siteName: () => siteStore.currentSite?.name || '',
+  notify: (kind, msg) => message[kind](msg),
+  notifyLoading: msg => message.loading(msg, { duration: 0 }),
+  extendToolbar: camare => injectCacheButton(camare),
+})
+const {
+  gifStatus,
+  recStatus,
+  sharePanel,
+  posterModal,
+  posterAction,
+  posterGenerating,
+  screenshotVideo,
+  toggleGifRecord,
+  toggleVideoRecord,
+  openPosterShare,
+  sharePanelToWeixin,
+  saveShareFile,
+  closeSharePanel,
+  posterShareToWeixin,
+  posterSave,
+  posterCopy,
+  closePosterModal,
+} = capture
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
@@ -1043,8 +669,7 @@ function handoffToMiniPlayer() {
 async function resolveAndPlay(index: number, seek = 0) {
   loading.value = true
   error.value = ''
-  hasResumed.value = false
-  seekTime.value = seek
+  timeline.resetForEpisode(seek)
 
   const ep = episodes.value[index]
   if (!ep) { loading.value = false; return }
@@ -1151,7 +776,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   console.log('[player] initPlayer url=', url.slice(0, 120))
   const session = ++skipSession
   playerEpisodeIndex = currentIndex.value
-  hasSkippedOutro.value = false
+  timeline.beginEpisode()
 
   try {
     playerLoader = await createDPlayerLoader({
@@ -1163,7 +788,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       adStripLoader,
       // desktop 独有:弹幕 + 右键标记片头/片尾
       extendOptions: async (options) => {
-        // DPlayer 内置截图按钮（接管逻辑见 takeoverDPlayerScreenshotButton）
+        // DPlayer 内置截图按钮（接管逻辑见 usePlayerCapture.takeoverToolbar）
         options.screenshot = true
         // LunaTV 式标记:右键把当前位置记为片头结束点/片尾开始点(全番生效)
         options.contextmenu = [
@@ -1249,79 +874,14 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
         }
         return options
       },
-      // onloadedmetadata(composable 已设 playbackRate)
+      // onloadedmetadata(composable 已设 playbackRate)：loading 复位是页面态，plan 装载在时间轴 composable
       onMetadata: ({ video, player }) => {
         loading.value = false
-        const duration = video.duration
-        // 两级降级:番级手动标记 > 全局默认值
-        const plan = introSkip.getPlan(filmName.value, duration)
-        livePlan.value = plan
-        const canAutoSkip = playerStore.autoSkipIntroOutro && (!isInRoom.value || isOwner.value)
-
-        let startAt = seek
-        outroStartTime = canAutoSkip && plan.ed ? plan.ed.start : null
-        // 起播跳过 + 续播不闪跳:续播点在 OP 区间内 → 直接起播于 op.end
-        if (canAutoSkip && plan.op && Number.isFinite(duration)) {
-          const opEnd = Math.min(plan.op.end, duration - 1)
-          if (opEnd > 0) startAt = Math.max(startAt, opEnd)
-        }
-        seekTime.value = startAt
-        // 已续播到片尾时不再立刻切集,让用户把这一段看完。
-        hasSkippedOutro.value = outroStartTime != null && startAt >= outroStartTime
-        if (startAt > 0 && Number.isFinite(duration)) player.seek(startAt)
-
-        // 兜底教学按钮:尚无手动标记时显示
-        showQuickSkip.value = !introSkip.hasPerFilmData(filmName.value) && playerStore.autoSkipIntroOutro
-        showOutroSkip.value = false
+        timeline.onMetadata({ video, player, seek })
       },
-      // ontimeupdate:端独有全部时间相关逻辑
+      // ontimeupdate:端独有全部时间相关逻辑（七段管线收编进 usePlaybackTimeline）
       onTimeUpdate: ({ video, player }) => {
-        const time = video.currentTime
-        const duration = video.duration || 0
-        if (time <= 0) return
-        // AB 循环：越过 B 点回跳 A 点（timeupdate 粒度 ~250ms，回跳精度足够观看）
-        if (abLoop.value?.b != null && time >= abLoop.value.b) {
-          video.currentTime = abLoop.value.a
-          return
-        }
-        // 字幕渲染（overlay 未挂载时惰性挂载）
-        if (!subtitle.overlay.isAttached) {
-          const c = playerContainer.value
-          if (c) subtitle.overlay.attach(c)
-        }
-        subtitle.overlay.tick(time)
-        // 快速跳过按钮:无逐片缓存 + 片头区域(<180s)显示;用户拖走/跳过后隐藏。
-        if (showQuickSkip.value && (time > 180 || time < 5)) showQuickSkip.value = false
-        // 片尾跳过提示:进入片尾区(outro 起点 或 最后 90s)时显示。
-        const outroThreshold = outroStartTime ?? (duration > 0 ? duration - 90 : null)
-        showOutroSkip.value = playerStore.autoSkipIntroOutro
-          && outroThreshold != null
-          && time >= outroThreshold - 5
-          && time < duration - 1
-        // 等待 seek 完成
-        if (seekTime.value > 0 && !hasResumed.value) {
-          if (time >= seekTime.value * 0.5) hasResumed.value = true
-          return
-        }
-        if (autoSkipOutro(video, outroStartTime, skipSession)) return
-        // op 区间自动跳(livePlan 支持数据迟到生效)
-        const live = livePlan.value
-        if (
-          live?.op
-          && playerStore.autoSkipIntroOutro
-          && (!isInRoom.value || isOwner.value)
-          && time >= live.op.start
-          && time < live.op.end - 5
-        ) {
-          player.seek(live.op.end)
-          showQuickSkip.value = false
-          return
-        }
-        // 每 5s 保存进度
-        const now = Date.now()
-        if (now - lastSaveTime < 5000) return
-        lastSaveTime = now
-        persistProgress(time, video.duration || 0)
+        timeline.onTimeUpdate({ video, player })
       },
       onFatalError: (msg) => {
         error.value = msg
@@ -1352,71 +912,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
 
   videoEl.value = playerLoader!.video
   // 内置相机按钮接本地截图（clone 换节点摘掉 DPlayer 默认「下载 DPlayer.png」回调）
-  takeoverDPlayerScreenshotButton()
-}
-
-/** 快速跳过：跳到 OP 结束区域（+quickSkipSeconds）。尚无片头标记时落点即 head（零成本学习，不覆盖精确标记）。 */
-function quickSkip() {
-  const video = videoEl.value
-  if (!video || !Number.isFinite(video.duration)) return
-  const target = Math.min(video.currentTime + playerStore.quickSkipSeconds, video.duration - 1)
-  // 期 3:playerLoader 持有 DPlayer 实例,seek 走 player.seek(target)
-  playerLoader?.player.seek(target)
-  if (!introSkip.hasMark(filmName.value, 'head')) {
-    introSkip.recordBehavior(filmName.value, Math.round(target))
-    applyPlanNow()
-  }
-  showQuickSkip.value = false
-}
-
-/** 片尾跳过：tail = duration - currentTime；最后一集或关闭自动下一集时暂停。 */
-function skipOutro() {
-  showOutroSkip.value = false
-  const video = videoEl.value
-  if (video && Number.isFinite(video.duration)) {
-    // 尚无片尾标记时记忆本次位置；已有精确标记不覆盖
-    if (!introSkip.hasMark(filmName.value, 'tail')) {
-      introSkip.recordBehavior(filmName.value, undefined, Math.round(video.duration - video.currentTime))
-      applyPlanNow()
-    }
-  }
-  if (isTorrent.value) {
-    if (video) video.pause()
-    return
-  }
-  if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
-    switchEpisode(currentIndex.value + 1)
-  } else {
-    if (video) video.pause()
-  }
-}
-
-/** 标记后让当前这一集立即吃到新区间（播放器未初始化时静默跳过）。 */
-function applyPlanNowIfPlayerReady() {
-  const video = videoEl.value
-  if (video && Number.isFinite(video.duration) && video.duration > 0) {
-    applyPlanNow()
-  }
-}
-
-function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, session: number): boolean {
-  if (
-    session !== skipSession
-    || hasSkippedOutro.value
-    || isTorrent.value
-    || outroStartTime == null
-    || !playerStore.autoSkipIntroOutro
-    || (isInRoom.value && !isOwner.value)
-  ) return false
-  if (video.currentTime < outroStartTime || !Number.isFinite(video.duration)) return false
-
-  hasSkippedOutro.value = true
-  video.pause()
-  persistProgress(outroStartTime, video.duration)
-  if (playerStore.autoPlayNext && currentIndex.value < playUrls.value.length - 1) {
-    switchEpisode(currentIndex.value + 1)
-  }
-  return true
+  capture.takeoverToolbar()
 }
 
 function destroyPlayer(opts: { silent?: boolean } = {}) {
@@ -1432,21 +928,14 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
     playerLoader.destroy()
     playerLoader = null
   }
-  // 截图/GIF/录屏:换集丢弃未完成的录制与分享面板（GIF/视频 blob 一并回收）
-  gifRecorder.dispose()
-  videoRecorder.dispose()
-  gifStatus.value = null
-  recStatus.value = null
-  if (sharePanel.value) closeSharePanel()
-  posterModal.value = null
+  // 截图/GIF/录屏:换集丢弃未完成的录制与分享面板（GIF/视频 blob 一并回收，走 closeSharePanel 路径）
+  capture.reset()
   cacheBtnEl = null
   videoEl.value = null
   playerEpisodeIndex = -1
 }
 
 // === 进度保存 ===
-let lastSaveTime = 0
-
 function persistProgress(time: number, duration: number) {
   if (!filmId.value) return
   historyStore.upsert({
@@ -1654,6 +1143,8 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('fullscreenchange', onDocFullscreenChange)
   layoutResizeObserver?.disconnect()
+  timeline.dispose()
+  capture.dispose()
 })
 
 // === 观影室远程切集（房员跟随房主） ===

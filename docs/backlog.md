@@ -26,8 +26,8 @@
 ## ▶️ 开发队列（按序做，细节点进对应条目）
 
 1. ~~**C14 useSync 描述符收编**~~ ✅ 已落地（域描述符 `domains.ts` 唯一事实源 + 六处引擎消费；adStripEnabled 回滚活 bug 修复；隐私排除表一处声明含 pan 护栏）。
-2. **候选 7 Player capture/timeline 出壳** ← **下一个**。**设计定稿已出**（`docs/superpowers/specs/2026-10-02-player-capture-and-video-cache-design.md`）——worker 坑已实证降级（Blob URL），照定稿四步走即可，含打包态录 GIF 回归。
-3. **C11 视频缓存机收编 shared**（~3200 行两端配对归一）。**设计定稿同文件**——三 commit 连续落地、paths 逐字节兼容红线、mobile 写盘隔离。
+2. ~~**候选 7 Player capture/timeline 出壳**~~ ✅ 已落地（2026-10-03）：`usePlaybackTimeline`（七段管线 + resolveStartAt 纯函数 + 11 条锁序单测）与 `usePlayerCapture`（capture 簇 + takeoverToolbar）双 composable，五叶子零 diff 硬验收达成，build 后 dist 内联 worker 构造在位、无独立 worker chunk，Player.vue 2534→2025 行；**待人工 GUI 回归**（AB 循环/快跳/片尾跳/截图/GIF/录屏/海报 + 打包版录 GIF 全流程）。
+3. **C11 视频缓存机收编 shared** ← **下一个**（~3200 行两端配对归一）。**设计定稿同文件**——三 commit 连续落地、paths 逐字节兼容红线、mobile 写盘隔离。
 4. **C13 源健康四胞胎收编**（createSourceHealthChecker 工厂，顺手给桌面补视频源健康）。
 5. **C9 音乐跨源兜底 + 队列算术下沉 shared**（桌面 next() 漂移修复）。
 6. **C15 小件合集**（可拆三小流并行：electron pet bridge/剪贴板/watch-room 补测 ∥ shared upsert 骨架/builtin 注册表 ∥ Sidebar 表格化；C12 剩余的 cache-export-service 搭车）。
@@ -163,7 +163,7 @@
 
 - **~~TTS 传输缝（候选 3）~~ ✅ 已落地（2026-10-02 第二批，真机已验证）**：EdgeTransport 三传输归一 + edge-session.ts 唯一协议状态机 + 主进程哑管道化 + 桌面常驻会话。踩坑（通道表漏 sendText）与真壳 E2E 诊断配方见 AGENTS.md「TTS 传输缝 + 控制器收编」。
 - **~~TTS 控制器 reducer（候选 4）~~ ✅ 已落地（同批）**：novel-tts-reducer.ts 纯状态机（34 用例）+ 两端翻章策略归一为「失败不续播」（用户拍板）。
-- **Player capture 簇出壳（候选 7，设计定稿已出）**：Player.vue（2534 行）中截图/GIF/录屏/分享/海报 ~400 行 + timeupdate 7 职责管线可抽 `usePlayerCapture` / `usePlaybackTimeline`；TV 端 1086 行 fork 等这条复用路径。**设计定稿关键结论（2026-10-02 design-it-twice）**：① worker 路径坑实证降级——运行时是 Blob URL（catch 兜底 data:）与文件位置无关，desktop src `import.meta.url` 0 命中，唯一位置敏感点 gif-encode.ts:9 相对 specifier 搬错是编译期断；**真残余风险是后人把手滑丢 `?worker&inline` 或「现代化」成 new Worker(new URL(...,import.meta.url))（dev 正常、打包 file:// 才炸）**——定稿验收：五个叶子文件零 diff 硬验收 + 打包版录 GIF + GLOSSARY/AGENTS 禁令词条；② 时间轴七段顺序与 early-return 契约逐行等价迁移（否掉 stage 拆函数），AB 回跳与字幕 tick 保持在 resume-wait 之前；③ 三处语义刻意保留：outroStartTime 保持非响应式闭包 let、lastSaveTime 不随换集复位、skipSession 经注入快照不自持计数器。
+- **~~Player capture 簇出壳（候选 7）~~ ✅ 已落地（2026-10-03）**：Player.vue 2534→2025 行，`usePlayerCapture` / `usePlaybackTimeline` 双 composable 照定稿落地（五叶子零 diff、七段管线逐行等价迁移 + 锁序单测、resolveStartAt 纯函数、三处语义刻意保留、GLOSSARY/AGENTS 禁令词条已落）。TV 复用路径保留：usePlaybackTimeline 的 skip/session/quickSkipSeconds 均为注入位，TV 接入=传 getPlaybackSkipPlan 适配器 + 关闭 AB/字幕/快跳/标记特性位，属独立后续批（两套计划模型 IntroSkipPlan{op,ed,source} 与 PlaybackSkipPlan{startAt,outroStartTime} 不强行 union）。
 - **useNovelSourceSwitcher**：桌面 NovelDetail 下拉 / 移动详情 wd-action-sheet / 移动 reader 菜单三份换源 UI 形态差异大，收编需先抽 UI 抽象，当前收益/风险比低，挂起。
 - **移动端 resolve 缓存对齐**：`apps/mobile/src/utils/novel-resolve-cache.ts` 仍是 v1 键 + 每次 get/set 全表 JSON.parse/stringify（shared 版已 v2 + 去抖持久化 + FIFO 500）；29798cac5 的 v2 失效修复只落在 desktop，移动端旧瘦缓存仍按 7 天 TTL 存活。小改动，可与下批 novel 工作搭车。
 - **settings 共享样式**：`components/settings/*` 间 set-row/webdav-form/magnet-source-row 等小份 scoped 样式副本（对齐仓库 formatBytes 逐文件复制惯例），section 再增多时抽公共样式文件。
@@ -172,7 +172,7 @@
 
 # 第二轮架构深挖候选（2026-10-02，报告 8 候选，4 个活 bug）
 
-来源：`improve-codebase-architecture` 第二轮（扫音乐/听书播放链、缓存/导出/磁力/本地播放、源生命周期全景；完整报告在会话临时目录，本节为持久摘要）。**已定实施顺序**：~~C12 hotfix~~ ✅ 5adfe8cb3 → ~~C8+C10 播放链 bug 批~~ ✅ 269c01b7e → ~~C14~~ ✅ → 候选 7（下一个）→ C11 → C13 → C9 → C15。候选 7 与 C11 已有 design-it-twice 接口设计定稿（2026-10-02 会话产出，关键结论已摘要进下方对应条目）。
+来源：`improve-codebase-architecture` 第二轮（扫音乐/听书播放链、缓存/导出/磁力/本地播放、源生命周期全景；完整报告在会话临时目录，本节为持久摘要）。**已定实施顺序**：~~C12 hotfix~~ ✅ 5adfe8cb3 → ~~C8+C10 播放链 bug 批~~ ✅ 269c01b7e → ~~C14~~ ✅ → ~~候选 7~~ ✅ → C11（下一个）→ C13 → C9 → C15。候选 7 与 C11 已有 design-it-twice 接口设计定稿（2026-10-02 会话产出，关键结论已摘要进下方对应条目）。
 
 - **~~C8 播放仲裁~~ ✅ 已落地（269c01b7e，含 boss-key 活 bug 修复）**：media-session.ts 长成 playback arbiter（YIELD_RULES 规则表唯一事实源），九处两两互斥私约收编；boss-key 死事件删除改 pauseAll() 真停三引擎；恢复不自动续播（与原状一致）。待用户 GUI 验证：boss-key 隐藏真停真续、音乐/听书互斥实际出声。
 - **C9 音乐跨源兜底+队列算术下沉 shared（Strong）**：FALLBACK_PRIORITY/tryCrossSource/switchToSource 桌面移动各一份且已漂移（桌面 next() 随机可重摇当前曲、repeat-one 手动切歌原地踏步）；歌曲身份键 7+ 处重推；useMusicPlayer 已有门面用例（269c01b7e 补），策略下沉仍待做。方向：resolvePlayableSong + 队列算术进 shared/music 与 pickNext 同居。
