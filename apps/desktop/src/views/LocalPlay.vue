@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 本地播放（双 tab）：本地文件/文件夹（主进程 Range 流服务）+ WebDAV 媒体库
 // （PROPFIND 浏览 + 主进程认证代理流——<video> 无法带 Authorization 头）。
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { NButton, NEmpty, NInput, NTag } from 'naive-ui'
 import type { WebDAVConfig } from '@zplayer/shared/core'
 import { listWebDAVDir, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
@@ -13,6 +13,57 @@ interface LocalFile {
 }
 
 const tab = ref<'local' | 'webdav'>('local')
+
+// ─── 播放进度持久化（C15 补测项：自放 <video> 此前无进度记忆，第三条「播 URL」路径）───
+// localStorage 单键多条目（LRU 50）；resumeKey 用稳定标识（本地=文件路径，WebDAV=账号+远端路径），
+// 不能用播放 URL——port/token 是会话态，跨会话会变。
+const RESUME_KEY = '__local_play_resume__'
+const videoEl = ref<HTMLVideoElement | null>(null)
+let resumeKey = ''
+let lastSaveAt = 0
+
+interface LocalResumeEntry { time: number, duration: number, updatedAt: number }
+
+function loadResumeMap(): Record<string, LocalResumeEntry> {
+  try { return JSON.parse(localStorage.getItem(RESUME_KEY) || '{}') } catch { return {} }
+}
+
+function saveResume(k: string, time: number, duration: number) {
+  if (!k || time < 5) return
+  try {
+    const map = loadResumeMap()
+    map[k] = { time, duration, updatedAt: Date.now() }
+    const entries = Object.entries(map).sort((a, b) => b[1].updatedAt - a[1].updatedAt).slice(0, 50)
+    localStorage.setItem(RESUME_KEY, JSON.stringify(Object.fromEntries(entries)))
+  } catch { /* 忽略 */ }
+}
+
+function onVideoTimeUpdate() {
+  const v = videoEl.value
+  if (!v) return
+  const now = Date.now()
+  if (now - lastSaveAt < 5000) return // 5s 节流（与 Player.persistProgress 同节奏）
+  lastSaveAt = now
+  saveResume(resumeKey, v.currentTime || 0, v.duration || 0)
+}
+
+/** 换视频 / 关页前冲刷：节流窗口内的最后几秒不丢（Player.vue onUnmounted 保存同款兜底）。 */
+function flushResume() {
+  const v = videoEl.value
+  if (!v || !resumeKey) return
+  lastSaveAt = Date.now()
+  saveResume(resumeKey, v.currentTime || 0, v.duration || 0)
+}
+
+function onVideoLoadedMetadata() {
+  const v = videoEl.value
+  if (!v) return
+  const saved = loadResumeMap()[resumeKey]
+  // 有效续播点：>30s 且未播到尾部（最后 10s 内重头，避免「看完重进卡片尾」）
+  if (saved && saved.time > 30 && (!saved.duration || saved.time < saved.duration - 10)) {
+    v.currentTime = saved.time
+  }
+}
 
 // ─── 本地 tab ───
 const files = ref<LocalFile[]>([])
@@ -59,6 +110,8 @@ function playLocal(file: LocalFile) {
   const p = lastPort.value
   const t = lastToken.value
   if (!p || !t) return
+  flushResume() // 上一条视频节流窗口内的尾巴落盘
+  resumeKey = `local:${file.path}`
   current.value = { label: folder.value ? `${folder.value} · ${file.name}` : file.name, url: `http://127.0.0.1:${p}/media?token=${t}&path=${encodeURIComponent(file.path)}` }
 }
 
@@ -171,10 +224,14 @@ function davUp() {
 function playDav(entry: WebDAVDirEntry) {
   const acc = davActive.value
   if (!acc) return
+  flushResume() // 上一条视频节流窗口内的尾巴落盘
   const remote = (acc.remotePath ?? '/').replace(/\/+$/, '')
   const full = `${remote}${entry.href.replace(/\/+$/, '')}`
+  resumeKey = `dav:${acc.accId}:${full}`
   current.value = { label: `${acc.name || acc.url} · ${entry.name}`, url: `http://127.0.0.1:${acc.port}/dav?token=${acc.token}&acc=${acc.accId}&path=${encodeURIComponent(full)}` }
 }
+
+onUnmounted(flushResume)
 </script>
 
 <template>
@@ -194,7 +251,7 @@ function playDav(entry: WebDAVDirEntry) {
       </div>
       <div v-if="hint" class="local-hint">{{ hint }}</div>
       <div v-if="current" class="local-player">
-        <video :src="current.url" controls autoplay class="local-video" />
+        <video ref="videoEl" :src="current.url" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
         <div class="local-now">{{ current.label }}</div>
       </div>
       <section v-if="files.length > 1" class="local-list-section">
@@ -265,7 +322,7 @@ function playDav(entry: WebDAVDirEntry) {
             <n-empty v-if="!davEntries.length && !davLoading" description="空目录" size="small" class="local-empty" />
           </div>
           <div v-if="current" class="local-player">
-            <video :src="current.url" controls autoplay class="local-video" />
+            <video ref="videoEl" :src="current.url" controls autoplay class="local-video" @timeupdate="onVideoTimeUpdate" @loadedmetadata="onVideoLoadedMetadata" />
             <div class="local-now">{{ current.label }}</div>
           </div>
           <div class="set-hint">仅直接播放浏览器可解码的格式（mp4/webm 等）；mkv 能否播放取决于编码。需转码的文件后续版本支持。</div>

@@ -65,7 +65,10 @@ export const useSiteStore = defineStore('site', () => {
     return JSON.stringify(left) === JSON.stringify(right)
   }
 
-  function importSites(data: Site[]): SiteImportResult {
+  function importSites(data: Site[], opts: { preserveDisabled?: boolean } = {}): SiteImportResult {
+    // preserveDisabled（tvbox 重同步用）：已存在且被用户手动停用的源不复活——
+    // incoming 的 enabled 强制保持 false。其余导入方（手动批量/聚合插件）默认 incoming-wins。
+    const preserveDisabled = opts.preserveDisabled === true
     const result = { added: 0, updated: 0 }
     for (const site of data) {
       const index = sites.value.findIndex(s => s.id === site.id)
@@ -74,8 +77,11 @@ export const useSiteStore = defineStore('site', () => {
         result.added++
         continue
       }
-      if (isSameSite(sites.value[index], site)) continue
-      sites.value[index] = { ...site, updatedAt: site.updatedAt || Date.now() }
+      const incoming = preserveDisabled && sites.value[index].enabled === false
+        ? { ...site, enabled: false }
+        : site
+      if (isSameSite(sites.value[index], incoming)) continue
+      sites.value[index] = { ...incoming, updatedAt: incoming.updatedAt || Date.now() }
       result.updated++
     }
     if (!currentSiteId.value && sites.value.length > 0) {

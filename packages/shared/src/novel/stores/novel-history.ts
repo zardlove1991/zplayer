@@ -9,6 +9,7 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { upsertHistoryItem } from '../../core/history-upsert'
 
 export interface ChapterProgress {
   /** Reading progress as a fraction 0-1 within the chapter (for scroll position) */
@@ -63,48 +64,34 @@ export const useNovelHistoryStore = defineStore('novel-history', () => {
    * Upsert a history entry. If the book already exists, its position is moved
    * to the front and chapter progress is merged. The chapterProgressMap for
    * the current chapter is always updated.
+   * 结构收编进 core/history-upsert 共享骨架（与 comic-history 同构）；本店特有：
+   * 当前章补 0 进度占位（finalize）+ 可选元数据防御合并（跨端调用方可能只传部分字段）。
    */
   function upsert(item: Omit<NovelHistoryItem, 'id' | 'updatedAt' | 'chapterProgressMap'> & { chapterProgressMap?: Record<string, ChapterProgress> }): void {
-    const id = makeId(item.site, item.bookId)
-    const idx = history.value.findIndex(h => h.id === id)
-
-    if (idx !== -1) {
-      const existing = history.value[idx]
-      // Merge chapter progress maps
-      const mergedMap = { ...existing.chapterProgressMap, ...item.chapterProgressMap }
-      // Remove from current position, will be unshifted to front
-      history.value.splice(idx, 1)
-
-      const entry: NovelHistoryItem = {
-        ...item,
-        id,
-        updatedAt: Date.now(),
-        chapterProgressMap: mergedMap,
-      }
-      // Always record current chapter progress
-      if (item.chapterId && !entry.chapterProgressMap[item.chapterId]) {
-        entry.chapterProgressMap[item.chapterId] = { progress: 0 }
-      }
-      history.value.unshift(entry)
-    }
-    else {
-      const chapterProgressMap = item.chapterProgressMap || {}
-      if (item.chapterId && !chapterProgressMap[item.chapterId]) {
-        chapterProgressMap[item.chapterId] = { progress: 0 }
-      }
-
-      history.value.unshift({
-        ...item,
-        id,
-        updatedAt: Date.now(),
-        chapterProgressMap,
-      })
-    }
-
-    // Cap history length
-    if (history.value.length > MAX_HISTORY) {
-      history.value.splice(MAX_HISTORY)
-    }
+    upsertHistoryItem(
+      history.value,
+      { ...item, id: makeId(item.site, item.bookId) } as NovelHistoryItem,
+      {
+        cap: MAX_HISTORY,
+        fallback: {
+          title: 'truthy',
+          author: 'truthy',
+          description: 'notNull',
+          coverUrl: 'notNull',
+          latestChapter: 'notNull',
+          sourceUrl: 'notNull',
+          chapterIndex: 'truthy',
+          totalChapters: 'truthy',
+        },
+        finalize: (entry) => {
+          // Always record current chapter progress
+          if (item.chapterId && !entry.chapterProgressMap[item.chapterId]) {
+            entry.chapterProgressMap[item.chapterId] = { progress: 0 }
+          }
+          return entry
+        },
+      },
+    )
   }
 
   /** Get the last read chapter ID for a book, or null. */

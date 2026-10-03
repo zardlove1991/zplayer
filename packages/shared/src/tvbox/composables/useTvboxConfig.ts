@@ -61,16 +61,10 @@ export function useTvboxConfig() {
       skipped.push(...mappedLives.skipped)
     }
 
-    // importSites/importSources 都是 incoming-wins：重同步前把用户手动停用过的源
-    // 的 enabled 保留下来，否则每次同步都会把停用源复活回 true
-    const sitesResult = siteStore.importSites(sites.map((s) => {
-      const existing = siteStore.sites.find(x => x.id === s.id)
-      return existing?.enabled === false ? { ...s, enabled: false } : s
-    }))
-    const livesResult = iptvStore.importSources(lives.map((src) => {
-      const existing = iptvStore.sources.find(x => x.id === src.id)
-      return existing?.enabled === false ? { ...src, enabled: false } : src
-    }))
+    // enabled 保留语义已下沉到 importSites/importSources 的 preserveDisabled 选项：
+    // 重同步不复活用户手动停用过的源（其余导入方仍 incoming-wins）。
+    const sitesResult = siteStore.importSites(sites, { preserveDisabled: true })
+    const livesResult = iptvStore.importSources(lives, { preserveDisabled: true })
     const result: TvboxSyncResult = {
       sitesAdded: sitesResult.added,
       sitesUpdated: sitesResult.updated,

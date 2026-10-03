@@ -172,72 +172,58 @@ app.mount('#app')
 
 // Z宝 桌面宠物桥：pet 窗口经主进程 executeJavaScript 调用这里，
 // 复用主窗口的 Pinia site store / shared adapter 搜索当前站点，并跳转详情。
+// 搜索桥通用骨架（C15 收编）：空参短路 → 搜索 → 截前 3 条 → DTO → 失败静默 []。
+// 四路搜索（影视/小说/漫画/音乐）只有取数与 DTO 映射不同，勿再复制整个 try/catch 骨架。
+function petSearch(name, fetchList, toDto) {
+  return async (keyword) => {
+    try {
+      const kw = String(keyword || '').trim()
+      if (!kw) return []
+      const list = await fetchList(kw)
+      return (list || []).slice(0, 3).map(toDto)
+    }
+    catch (err) {
+      console.warn(`[petBridge] ${name} failed:`, err)
+      return []
+    }
+  }
+}
+
 window.__petBridge = {
-  async searchMovie(keyword) {
-    try {
-      const kw = String(keyword || '').trim()
-      if (!kw) return []
-      const { search } = useFilm()
-      const res = await search(kw, 1)
-      const list = (res && res.list) || []
-      return list.slice(0, 3).map((item) => ({
-        id: item.id,
-        name: item.name,
-        pic: item.pic,
-        year: item.year || '',
-        area: item.area || '',
-        score: item.score || item.doubanScore || '',
-        desc: item.desc || '',
-      }))
-    }
-    catch (err) {
-      console.warn('[petBridge] searchMovie failed:', err)
-      return []
-    }
-  },
-  async searchNovel(keyword) {
-    try {
-      const kw = String(keyword || '').trim()
-      if (!kw) return []
-      const { results } = await aggregatedSearch(kw)
-      return results.slice(0, 3).map((r) => ({
-        site: r.preferredSite,
-        bookId: r.primary.bookId,
-        title: r.title,
-        author: r.author,
-        cover: r.coverUrl || '',
-        desc: r.description || '',
-        sourceCount: r.sourceCount,
-      }))
-    }
-    catch (err) {
-      console.warn('[petBridge] searchNovel failed:', err)
-      return []
-    }
-  },
-  async searchComic(keyword) {
-    try {
-      const kw = String(keyword || '').trim()
-      if (!kw) return []
-      const list = await searchComic(kw)
-      return list.slice(0, 3).map((item) => ({
-        site: item.site,
-        bookId: item.bookId,
-        title: item.title,
-        cover: item.coverUrl || '',
-        authors: (item.authors || []).join(' / '),
-        lastChapter: item.lastChapter || '',
-      }))
-    }
-    catch (err) {
-      console.warn('[petBridge] searchComic failed:', err)
-      return []
-    }
-  },
-  async searchMusic(keyword) {
-    try {
-      const kw = String(keyword || '').trim()
-      if (!kw) return []
+  searchMovie: petSearch('searchMovie',
+    async kw => ((await useFilm().search(kw, 1))?.list) || [],
+    item => ({
+      id: item.id,
+      name: item.name,
+      pic: item.pic,
+      year: item.year || '',
+      area: item.area || '',
+      score: item.score || item.doubanScore || '',
+      desc: item.desc || '',
+    })),
+  searchNovel: petSearch('searchNovel',
+    async kw => (await aggregatedSearch(kw)).results || [],
+    r => ({
+      site: r.preferredSite,
+      bookId: r.primary.bookId,
+      title: r.title,
+      author: r.author,
+      cover: r.coverUrl || '',
+      desc: r.description || '',
+      sourceCount: r.sourceCount,
+    })),
+  searchComic: petSearch('searchComic',
+    kw => searchComic(kw),
+    item => ({
+      site: item.site,
+      bookId: item.bookId,
+      title: item.title,
+      cover: item.coverUrl || '',
+      authors: (item.authors || []).join(' / '),
+      lastChapter: item.lastChapter || '',
+    })),
+  searchMusic: petSearch('searchMusic',
+    async (kw) => {
       const platforms = getAllMusicPlatforms()
       const all = await Promise.allSettled(platforms.map(async (p) => {
         try {
@@ -260,22 +246,18 @@ window.__petBridge = {
           merged.push(s)
         }
       }
-      return merged.slice(0, 3).map((s) => ({
-        id: s.id,
-        source: s.source,
-        title: s.title,
-        artist: s.artist,
-        album: s.album || '',
-        cover: s.cover || '',
-        duration: s.duration || 0,
-        vip: !!s.vip,
-      }))
-    }
-    catch (err) {
-      console.warn('[petBridge] searchMusic failed:', err)
-      return []
-    }
-  },
+      return merged
+    },
+    s => ({
+      id: s.id,
+      source: s.source,
+      title: s.title,
+      artist: s.artist,
+      album: s.album || '',
+      cover: s.cover || '',
+      duration: s.duration || 0,
+      vip: !!s.vip,
+    })),
   openDetail(id) {
     if (!id) return
     router.push({ path: '/detail/' + encodeURIComponent(String(id)) })

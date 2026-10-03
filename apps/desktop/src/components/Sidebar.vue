@@ -31,43 +31,62 @@ function onNav(e: Event) {
 onMounted(() => window.addEventListener('zplayer-nav', onNav))
 onUnmounted(() => window.removeEventListener('zplayer-nav', onNav))
 
-const navItems = [
-  { path: '/', icon: 'home', label: '首页' },
-  { path: '/search', icon: 'search', label: '搜索' },
-  { path: '/favorites', icon: 'star', label: '收藏' },
-  { path: '/live', icon: 'live', label: '直播' },
-  { path: '/local', icon: 'folder', label: '本地播放' },
-  { path: '/watch-room', icon: 'users', label: '观影室' },
-]
-
-const musicNavItems = [
-  { path: '/music', icon: 'music', label: '音乐库' },
-  { path: '/music/search', icon: 'search', label: '音乐搜索' },
-  { path: '/music/mine', icon: 'heart', label: '我的音乐' },
-]
-
-const comicNavItems = [
-  { path: '/comic', icon: 'book-open', label: '漫画库' },
-  { path: '/comic/category', icon: 'layout-grid', label: '漫画分类' },
-  { path: '/comic/search', icon: 'search', label: '漫画搜索' },
-  { path: '/comic/ranking', icon: 'star', label: '漫画排行' },
-  { path: '/comic/shelf', icon: 'library', label: '书架' },
-  { path: '/comic/history', icon: 'clock', label: '阅读历史' },
-]
-const novelNavItems = [
-  { path: '/novel', icon: 'book', label: '小说库' },
-  { path: '/novel/search', icon: 'search', label: '小说搜索' },
-  { path: '/novel/shelf', icon: 'library', label: '书架' },
-  { path: '/novel/history', icon: 'clock', label: '阅读历史' },
-]
-const audioNavItems = [
-  { path: '/audio', icon: 'headphones', label: '节目库' },
-  { path: '/audio/search', icon: 'search', label: '音频搜索' },
-]
-const toolNavItems = [
-  { path: '/pan', icon: 'cloud', label: '网盘搜索' },
-  { path: '/magnet', icon: 'magnet', label: '磁力搜索' },
-  { path: '/news', icon: 'newspaper', label: '新闻' },
+// 导航分组表（唯一事实源）：label 为空的首组无组标题，其余组渲染 nav-group-label。
+// 新增导航项/分组 = 在这里加一行，勿在模板里复制粘贴新的 group 块。
+const navGroups: Array<{ label?: string, items: Array<{ path: string, icon: string, label: string }> }> = [
+  {
+    items: [
+      { path: '/', icon: 'home', label: '首页' },
+      { path: '/search', icon: 'search', label: '搜索' },
+      { path: '/favorites', icon: 'star', label: '收藏' },
+      { path: '/live', icon: 'live', label: '直播' },
+      { path: '/local', icon: 'folder', label: '本地播放' },
+      { path: '/watch-room', icon: 'users', label: '观影室' },
+    ],
+  },
+  {
+    label: '音乐',
+    items: [
+      { path: '/music', icon: 'music', label: '音乐库' },
+      { path: '/music/search', icon: 'search', label: '音乐搜索' },
+      { path: '/music/mine', icon: 'heart', label: '我的音乐' },
+    ],
+  },
+  {
+    label: '漫画',
+    items: [
+      { path: '/comic', icon: 'book-open', label: '漫画库' },
+      { path: '/comic/category', icon: 'layout-grid', label: '漫画分类' },
+      { path: '/comic/search', icon: 'search', label: '漫画搜索' },
+      { path: '/comic/ranking', icon: 'star', label: '漫画排行' },
+      { path: '/comic/shelf', icon: 'library', label: '书架' },
+      { path: '/comic/history', icon: 'clock', label: '阅读历史' },
+    ],
+  },
+  {
+    label: '小说',
+    items: [
+      { path: '/novel', icon: 'book', label: '小说库' },
+      { path: '/novel/search', icon: 'search', label: '小说搜索' },
+      { path: '/novel/shelf', icon: 'library', label: '书架' },
+      { path: '/novel/history', icon: 'clock', label: '阅读历史' },
+    ],
+  },
+  {
+    label: '听',
+    items: [
+      { path: '/audio', icon: 'headphones', label: '节目库' },
+      { path: '/audio/search', icon: 'search', label: '音频搜索' },
+    ],
+  },
+  {
+    label: '资源',
+    items: [
+      { path: '/pan', icon: 'cloud', label: '网盘搜索' },
+      { path: '/magnet', icon: 'magnet', label: '磁力搜索' },
+      { path: '/news', icon: 'newspaper', label: '新闻' },
+    ],
+  },
 ]
 
 // 线性图标（Lucide 风格）：stroke=currentColor 随主题色变化
@@ -119,58 +138,16 @@ function handleSiteSelect(key: string | number) {
 
     <!-- 可滚动导航区：窗口过矮时内部滚动，底部设置/换源固定 -->
     <div class="sidebar-scroll">
-      <!-- 导航 -->
-      <nav class="nav">
-        <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
-          <span class="nav-label">{{ item.label }}</span>
-        </RouterLink>
-      </nav>
-
-      <!-- 音乐导航 -->
-      <div class="nav-group-label">音乐</div>
-      <nav class="nav">
-        <RouterLink v-for="item in musicNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
-          <span class="nav-label">{{ item.label }}</span>
-        </RouterLink>
-      </nav>
-
-      <!-- 漫画导航 -->
-      <div class="nav-group-label">漫画</div>
-      <nav class="nav">
-        <RouterLink v-for="item in comicNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
-          <span class="nav-label">{{ item.label }}</span>
-        </RouterLink>
-      </nav>
-
-      <!-- 小说导航 -->
-      <div class="nav-group-label">小说</div>
-      <nav class="nav">
-        <RouterLink v-for="item in novelNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
-          <span class="nav-label">{{ item.label }}</span>
-        </RouterLink>
-      </nav>
-
-      <!-- 听 -->
-      <div class="nav-group-label">听</div>
-      <nav class="nav">
-        <RouterLink v-for="item in audioNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
-          <span class="nav-label">{{ item.label }}</span>
-        </RouterLink>
-      </nav>
-
-      <!-- 资源（网盘聚合搜索） -->
-      <div class="nav-group-label">资源</div>
-      <nav class="nav">
-        <RouterLink v-for="item in toolNavItems" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
-          <span class="nav-label">{{ item.label }}</span>
-        </RouterLink>
-      </nav>
+      <!-- 导航（分组数据驱动，见 navGroups 表） -->
+      <template v-for="group in navGroups" :key="group.label ?? 'main'">
+        <div v-if="group.label" class="nav-group-label">{{ group.label }}</div>
+        <nav class="nav">
+          <RouterLink v-for="item in group.items" :key="item.path" :to="item.path" class="nav-item" :title="collapsed ? item.label : undefined">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[item.icon]"></svg>
+            <span class="nav-label">{{ item.label }}</span>
+          </RouterLink>
+        </nav>
+      </template>
     </div>
 
     <!-- 固定底部：设置 + 当前源/换源 -->

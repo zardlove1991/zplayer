@@ -33,7 +33,9 @@ export const useIptvStore = defineStore('iptv', () => {
     return JSON.stringify(left) === JSON.stringify(right)
   }
 
-  function importSources(list: IptvSource[]): IptvImportResult {
+  function importSources(list: IptvSource[], opts: { preserveDisabled?: boolean } = {}): IptvImportResult {
+    // preserveDisabled（tvbox 重同步用）：已存在且被用户手动停用的源不复活。
+    const preserveDisabled = opts.preserveDisabled === true
     const result = { added: 0, updated: 0 }
     for (const src of list) {
       if (!src?.id) continue
@@ -46,10 +48,13 @@ export const useIptvStore = defineStore('iptv', () => {
         }
         continue
       }
-      if (isSameSource(sources.value[index], src)) continue
+      const incoming = preserveDisabled && sources.value[index].enabled === false
+        ? { ...src, enabled: false }
+        : src
+      if (isSameSource(sources.value[index], incoming)) continue
       sources.value[index] = {
-        ...src,
-        lastSyncAt: src.lastSyncAt ?? sources.value[index].lastSyncAt,
+        ...incoming,
+        lastSyncAt: incoming.lastSyncAt ?? sources.value[index].lastSyncAt,
       }
       result.updated++
     }

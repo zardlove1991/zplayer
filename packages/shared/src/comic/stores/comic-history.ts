@@ -9,6 +9,7 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { upsertHistoryItem } from '../../core/history-upsert'
 
 export interface ComicChapterProgress {
   /** 章节内滚动进度 0-1（桌面阅读器用 scrollTop 换算） */
@@ -56,43 +57,26 @@ export const useComicHistoryStore = defineStore('comic-history', () => {
   /**
    * Upsert a history entry. If the book already exists, its position is moved
    * to the front and chapter progress is merged.
+   * 结构收编进 core/history-upsert 共享骨架（与 novel-history 同构）。
    */
   function upsert(item: Omit<ComicHistoryItem, 'id' | 'updatedAt' | 'chapterProgressMap'> & { chapterProgressMap?: Record<string, ComicChapterProgress> }): void {
-    const id = makeId(item.site, item.bookId)
-    const idx = history.value.findIndex(h => h.id === id)
-
-    if (idx !== -1) {
-      const existing = history.value[idx]
-      const mergedMap = { ...existing.chapterProgressMap, ...item.chapterProgressMap }
-      history.value.splice(idx, 1)
-      history.value.unshift({
-        ...existing,
-        ...item,
-        id,
-        // 元数据防御性合并：调用方可能只传部分字段（如 mobile reader 无封面/目录序号），
+    upsertHistoryItem(
+      history.value,
+      { ...item, id: makeId(item.site, item.bookId) } as ComicHistoryItem,
+      {
+        cap: MAX_HISTORY,
+        // 元数据防御合并：调用方可能只传部分字段（如 mobile reader 无封面/目录序号），
         // 避免 undefined / 0 覆盖已有值导致跨端历史封面、最新章节信息丢失。
-        title: item.title || existing.title,
-        authors: item.authors ?? existing.authors,
-        coverUrl: item.coverUrl ?? existing.coverUrl,
-        lastChapter: item.lastChapter ?? existing.lastChapter,
-        chapterIndex: item.chapterIndex || existing.chapterIndex,
-        totalChapters: item.totalChapters || existing.totalChapters,
-        chapterProgressMap: mergedMap,
-        updatedAt: Date.now(),
-      })
-    }
-    else {
-      history.value.unshift({
-        ...item,
-        id,
-        chapterProgressMap: item.chapterProgressMap || {},
-        updatedAt: Date.now(),
-      })
-    }
-
-    if (history.value.length > MAX_HISTORY) {
-      history.value.splice(MAX_HISTORY)
-    }
+        fallback: {
+          title: 'truthy',
+          authors: 'notNull',
+          coverUrl: 'notNull',
+          lastChapter: 'notNull',
+          chapterIndex: 'truthy',
+          totalChapters: 'truthy',
+        },
+      },
+    )
   }
 
   function getLastChapter(site: string, bookId: string): ComicHistoryItem | null {

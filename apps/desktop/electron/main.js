@@ -38,6 +38,8 @@ import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from '.
 import crypto from 'node:crypto'
 import { openEdgeTtsChannel } from './tts-service.js'
 import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
+import { registerClipboardWatchService, startMagnetClipboardWatch } from './clipboard-watch-service.js'
+import { registerPetBridgeService } from './pet-bridge-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
 // 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
@@ -897,63 +899,12 @@ ipcMain.handle('zplayer:torrent:open-dir', async () => {
   await shell.openPath(dir)
   return true
 })
-ipcMain.handle('zplayer:torrent:set-clipboard-watch', async (_event, { enabled }) => {
-  clipboardWatchEnabled = enabled !== false
-  // 重新开启时清掉上次快照，让当前剪贴板立刻参与一次检测
-  lastClipboardText = ''
-  return true
+// 剪贴板磁力监听（开关/rearm IPC + 轮询实现）收编在 clipboard-watch-service.js（C15）
+registerClipboardWatchService({
+  getMainWindow: () => mainWindow,
+  broadcastTorrentEvent,
+  hasTorrentTask,
 })
-// 渲染层关掉弹窗且没添加时回调：解除「取消锁」需要它（用户下次复制别的再复制回来要能再弹）
-ipcMain.handle('zplayer:torrent:clipboard-rearm', async (_event, { magnetURI }) => {
-  const uri = String(magnetURI || '')
-  if (uri) dismissedClipboardMagnet = uri
-  lastClipboardText = ''
-  return true
-})
-
-// ========== 剪贴板磁力监听（迅雷式：复制 magnet 链接自动弹出添加弹窗）==========
-// 隐私边界：只匹配以 magnet:? 开头的剪贴板文本且 parseMagnetUri 校验通过才动作，
-// 其余剪贴板内容不解析不存储；链接只在内存比对，永不落盘。
-// 去重语义（无剪贴板序号 API，只能按内容判变化）：
-// - 剪贴板内容没变 → 不重复触发（lastClipboardText）
-// - 弹窗被取消 → dismissedClipboardMagnet 锁住该链接，剪贴板换成任何别的内容即解锁；
-//   防的是「取消 → 内容没变 → 1.5s 后再弹」的死循环
-// - 已添加过的 infoHash → 照发事件但带 alreadyAdded，渲染层给「已在任务中」提示而非沉默
-let clipboardWatchEnabled = true
-let lastClipboardText = ''
-let dismissedClipboardMagnet = ''
-const CLIPBOARD_POLL_MS = 1500
-
-function startMagnetClipboardWatch() {
-  let started = false
-  return () => {
-    if (started) return
-    started = true
-    setInterval(() => {
-      if (!clipboardWatchEnabled) return
-      let text = ''
-      try { text = clipboard.readText() || '' } catch { return }
-      if (!text || text === lastClipboardText) return
-      lastClipboardText = text
-      const trimmed = text.trim()
-      if (!trimmed.startsWith('magnet:?') || trimmed.length > 4096) {
-        // 换成了非 magnet 内容：同样解除取消锁（承诺是「剪贴板换了任何内容即解锁」）
-        dismissedClipboardMagnet = ''
-        return
-      }
-      if (trimmed === dismissedClipboardMagnet) return
-      dismissedClipboardMagnet = '' // 剪贴板换了新内容：解除取消锁
-      let infoHash = ''
-      try { infoHash = parseMagnetUri(trimmed).infoHash } catch { return }
-      // 未聚焦也照发：渲染层常驻打开弹窗，用户回到窗口即见；任务栏闪灯吸引注意
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        if (!mainWindow.isFocused()) { try { mainWindow.flashFrame(true) } catch { /* noop */ } }
-        broadcastTorrentEvent({ type: 'clipboard-magnet', magnetURI: trimmed, alreadyAdded: hasTorrentTask(infoHash) })
-      }
-    }, CLIPBOARD_POLL_MS)
-  }
-}
-const startMagnetClipboardWatchOnce = startMagnetClipboardWatch()
 
 // ========== IPC：视频缓存（zplayer-cache）==========
 // 渲染层无 Node fs 权限，全部文件 IO / 下载 / 磁盘信息走这里。
@@ -1694,139 +1645,8 @@ ipcMain.handle('pet-window:open-main', async () => {
   }
 })
 
-// 桌面宠物桥：在 mainWindow 渲染进程执行 window.__petBridge（搜索 / 打开详情）
-ipcMain.handle('pet-window:search-movie', async (_event, keyword) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return []
-    const kw = String(keyword || '').trim()
-    if (!kw) return []
-    const js = 'window.__petBridge ? window.__petBridge.searchMovie(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
-    const result = await win.webContents.executeJavaScript(js, true)
-    if (result && result.__error) return []
-    return Array.isArray(result) ? result : []
-  }
-  catch (err) {
-    console.warn('[main] pet search-movie failed:', err)
-    return []
-  }
-})
-ipcMain.handle('pet-window:open-detail', async (_event, payload) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return
-    win.show()
-    win.focus()
-    const id = payload && (payload.id || payload)
-    if (!id) return
-    await win.webContents.executeJavaScript(
-      'window.__petBridge ? window.__petBridge.openDetail(' + JSON.stringify(String(id)) + ') : null',
-      true,
-    )
-  }
-  catch (err) {
-    console.warn('[main] pet open-detail failed:', err)
-  }
-})
-
-// 桌面宠物桥：在主窗口渲染进程执行 window.__petBridge（小说 / 漫画 / 音乐搜索 + 详情跳转 + 直接播放）
-ipcMain.handle('pet-window:search-novel', async (_event, keyword) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return []
-    const kw = String(keyword || '').trim()
-    if (!kw) return []
-    const js = 'window.__petBridge ? window.__petBridge.searchNovel(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
-    const result = await win.webContents.executeJavaScript(js, true)
-    if (result && result.__error) return []
-    return Array.isArray(result) ? result : []
-  }
-  catch (err) {
-    console.warn('[main] pet search-novel failed:', err)
-    return []
-  }
-})
-ipcMain.handle('pet-window:search-comic', async (_event, keyword) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return []
-    const kw = String(keyword || '').trim()
-    if (!kw) return []
-    const js = 'window.__petBridge ? window.__petBridge.searchComic(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
-    const result = await win.webContents.executeJavaScript(js, true)
-    if (result && result.__error) return []
-    return Array.isArray(result) ? result : []
-  }
-  catch (err) {
-    console.warn('[main] pet search-comic failed:', err)
-    return []
-  }
-})
-ipcMain.handle('pet-window:search-music', async (_event, keyword) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return []
-    const kw = String(keyword || '').trim()
-    if (!kw) return []
-    const js = 'window.__petBridge ? window.__petBridge.searchMusic(' + JSON.stringify(kw) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
-    const result = await win.webContents.executeJavaScript(js, true)
-    if (result && result.__error) return []
-    return Array.isArray(result) ? result : []
-  }
-  catch (err) {
-    console.warn('[main] pet search-music failed:', err)
-    return []
-  }
-})
-ipcMain.handle('pet-window:open-novel-detail', async (_event, payload) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return
-    win.show()
-    win.focus()
-    if (!payload || !payload.site || !payload.bookId) return
-    await win.webContents.executeJavaScript(
-      'window.__petBridge ? window.__petBridge.openNovelDetail(' + JSON.stringify(payload) + ') : null',
-      true,
-    )
-  }
-  catch (err) {
-    console.warn('[main] pet open-novel-detail failed:', err)
-  }
-})
-ipcMain.handle('pet-window:open-comic-detail', async (_event, payload) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return
-    win.show()
-    win.focus()
-    if (!payload || !payload.site || !payload.bookId) return
-    await win.webContents.executeJavaScript(
-      'window.__petBridge ? window.__petBridge.openComicDetail(' + JSON.stringify(payload) + ') : null',
-      true,
-    )
-  }
-  catch (err) {
-    console.warn('[main] pet open-comic-detail failed:', err)
-  }
-})
-ipcMain.handle('pet-window:play-music', async (_event, song) => {
-  try {
-    const win = await ensureMainWindow()
-    if (!win) return false
-    win.show()
-    win.focus()
-    if (!song || !song.id) return false
-    const js = 'window.__petBridge ? window.__petBridge.playMusic(' + JSON.stringify(song) + ') : Promise.resolve({ __error: "bridge-not-ready" })'
-    const result = await win.webContents.executeJavaScript(js, true)
-    if (result && result.__error) return false
-    return result === true
-  }
-  catch (err) {
-    console.warn('[main] pet play-music failed:', err)
-    return false
-  }
-})
+// 桌面宠物桥：8 个桥接 IPC 表驱动收编在 pet-bridge-service.js（C15）
+registerPetBridgeService({ ensureMainWindow })
 // ========== IPC: 自动更新 ==========
 ipcMain.handle('update:check', () => checkForUpdates())
 ipcMain.handle('update:download', () => startDownloadUpdate())
@@ -2116,7 +1936,7 @@ if (!gotTheLock) {
 app.on('ready', () => {
   setupCorsBypass()
   // 剪贴板磁力监听：electron clipboard 只在 ready 后可用（迅雷式复制弹出）
-  startMagnetClipboardWatchOnce()
+  startMagnetClipboardWatch()
   // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
   applyTmdbSessionProxy().catch(() => {})
   protocol.handle('zplayer-cache', handleCacheProtocol)

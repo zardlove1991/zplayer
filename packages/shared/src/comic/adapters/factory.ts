@@ -12,6 +12,7 @@ import { CopyMangaAdapter } from './sites/copymanga'
 import { RELA_SITES, RELA_WEB } from './sites/rela'
 import { RuleBasedComicAdapter } from './sites/rule-based'
 import { useComicSourceStore } from '../stores/comic-source'
+import { syncBuiltinAdapters as syncBuiltinAdaptersShared } from '../../core/adapter-registry'
 
 /** 默认漫画源（历史/书架/健康检测的兜底 key）。 */
 export const DEFAULT_COMIC_SITE = 'copymanga'
@@ -76,25 +77,13 @@ function syncBuiltinAdapters(): void {
     // Pinia not ready (pure Node test env) - skip
     enabledKeys = []
   }
-  const enabled = new Set<string>(enabledKeys)
-
-  // 注销已停用（或不再内置）的适配器
-  for (const key of _builtinKeys) {
-    if (!enabled.has(key)) {
-      adapters.delete(key)
-      _builtinKeys.delete(key)
-    }
-  }
-
-  // 注册新启用（幂等；已存在的 key 不覆盖，避免与规则源冲突）
-  for (const key of enabled) {
-    if (_builtinKeys.has(key) || adapters.has(key)) continue
-    const adapter = createBuiltinAdapter(key)
-    if (adapter) {
-      register(adapter)
-      _builtinKeys.add(key)
-    }
-  }
+  // diff 启停骨架收编自 core/adapter-registry（与 music factory 同构，防再次漂移）
+  syncBuiltinAdaptersShared({
+    adapters,
+    builtinKeys: _builtinKeys,
+    enabledKeys,
+    createBuiltinAdapter,
+  })
 }
 
 // ──── 规则漫画源懒注册 ────

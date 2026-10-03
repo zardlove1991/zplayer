@@ -8,6 +8,7 @@ import { NeteaseAdapter } from './netease'
 import { QianqianAdapter } from './qianqian'
 import { QqAdapter } from './qq'
 import { useMusicPluginStore } from '../pluginEngine/pluginStore'
+import { syncBuiltinAdapters as syncBuiltinAdaptersShared } from '../../core/adapter-registry'
 
 const adapters: Map<string, IMusicAdapter> = new Map()
 let initialized = false
@@ -50,25 +51,13 @@ function syncBuiltinAdapters(): void {
     // Pinia not ready (pure Node test env) - skip
     enabledKeys = []
   }
-  const enabled = new Set<string>(enabledKeys)
-
-  // 注销已停用（或不再内置）的适配器
-  for (const key of _builtinKeys) {
-    if (!enabled.has(key)) {
-      adapters.delete(key)
-      _builtinKeys.delete(key)
-    }
-  }
-
-  // 注册新启用（幂等；已存在的 key 不覆盖，避免与插件源冲突）
-  for (const key of enabled) {
-    if (_builtinKeys.has(key) || adapters.has(key)) continue
-    const adapter = createBuiltinAdapter(key)
-    if (adapter) {
-      register(adapter)
-      _builtinKeys.add(key)
-    }
-  }
+  // diff 启停骨架收编自 core/adapter-registry（与 comic factory 同构，防再次漂移）
+  syncBuiltinAdaptersShared({
+    adapters,
+    builtinKeys: _builtinKeys,
+    enabledKeys,
+    createBuiltinAdapter,
+  })
 }
 
 /** 插件-based adapter（从 pluginStore 读取已安装并启用的插件）。 */
