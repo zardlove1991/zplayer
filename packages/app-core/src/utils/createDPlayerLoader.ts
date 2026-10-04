@@ -1,6 +1,10 @@
-import Hls from 'hls.js'
+// hls.js / dplayer 的「值」必须在调用时动态 import：本模块被 Player.vue / MiniVideoPlayer
+// 等静态引用，顶部 import 会把两个播放器大件拖进首屏 chunk（约 1.5MB+）。
+// 类型引用走 import type（编译期擦除，不影响 bundle）。
 import type { PlaylistLoaderConstructor } from 'hls.js'
-import DPlayer, { type DPlayerOptions } from 'dplayer'
+import type HlsJs from 'hls.js'
+import type DPlayer from 'dplayer'
+import type { DPlayerOptions } from 'dplayer'
 
 /**
  * DPlayer + hls.js customType 跨端装配骨架（desktop / tv 共用）。
@@ -103,6 +107,12 @@ export function looksLikeHls(url: string): boolean {
 }
 
 export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Promise<DPlayerLoader> {
+  // 播放器大件按需加载（见文件头注释）；两个 import 并行
+  const [{ default: Hls }, { default: DPlayer }] = await Promise.all([
+    import('hls.js'),
+    import('dplayer'),
+  ])
+
   const playbackUrl = opts.proxyUrl(opts.url)
   let isHls = looksLikeHls(playbackUrl)
   const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(playbackUrl)
@@ -122,7 +132,7 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
     isHls = true
   }
 
-  let hlsInstance: Hls | null = null
+  let hlsInstance: HlsJs | null = null
   // destroy 后 in-flight 的致命错误不再上抛（端已切集/卸载,旧实例回调属过期会话）
   let destroyed = false
 

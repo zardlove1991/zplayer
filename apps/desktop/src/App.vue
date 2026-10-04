@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { onMounted, onUnmounted } from 'vue'
 import { watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
@@ -16,12 +16,6 @@ import TopBarUpdate from './components/TopBarUpdate.vue'
 import TopBarCalendar from './components/TopBarCalendar.vue'
 import { MorphIcon } from 'morphicons/vue'
 import { useSidebarCollapsed } from './composables/useSidebarCollapsed'
-import FooterPlayer from './components/FooterPlayer.vue'
-import AudioMiniBar from './components/audio/AudioMiniBar.vue'
-import MusicPlayer from './components/music/MusicPlayer.vue'
-import MiniVideoPlayer from './components/MiniVideoPlayer.vue'
-import TorrentClipboardHost from './components/TorrentClipboardHost.vue'
-import SharePosterModal from './components/SharePosterModal.vue'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useThemeMode } from '@zplayer/app-core/composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
@@ -49,6 +43,15 @@ import { autoSyncOnLaunch } from '@zplayer/shared/sync'
 import { createSyncTransport, loadPersistedGitHubConfig, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
 import { useThemeOverrides } from '@zplayer/app-core/composables/useThemeOverrides'
+
+// 全局挂载的重型组件（播放器/弹窗类）异步化：不进首屏 chunk，不阻塞主包解析与首帧渲染。
+// MiniVideoPlayer 的 hls.js、MusicPlayer 的音频链、FooterPlayer 等随之拆到各自按需 chunk。
+const FooterPlayer = defineAsyncComponent(() => import('./components/FooterPlayer.vue'))
+const AudioMiniBar = defineAsyncComponent(() => import('./components/audio/AudioMiniBar.vue'))
+const MusicPlayer = defineAsyncComponent(() => import('./components/music/MusicPlayer.vue'))
+const MiniVideoPlayer = defineAsyncComponent(() => import('./components/MiniVideoPlayer.vue'))
+const TorrentClipboardHost = defineAsyncComponent(() => import('./components/TorrentClipboardHost.vue'))
+const SharePosterModal = defineAsyncComponent(() => import('./components/SharePosterModal.vue'))
 
 useThemeColor()
 const { layerStyle, maskStyle } = useWallpaper()

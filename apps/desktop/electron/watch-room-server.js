@@ -10,7 +10,8 @@ import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { app } from 'electron'
-import { Server as SocketIOServer } from 'socket.io'
+// socket.io 仅观影室用到：动态 import（startWatchRoomServer 内），避免主进程
+// bundle 启动即加载 socket.io 全家桶（external 运行时解析，功能不变）
 
 const CLEAR_STATE_TIMEOUT = 30 * 1000
 const DELETE_ROOM_TIMEOUT = 5 * 60 * 1000
@@ -518,6 +519,7 @@ export async function startWatchRoomServer(options = {}) {
 
   const host = lan ? '0.0.0.0' : '127.0.0.1'
   const server = createServer()
+  const { Server: SocketIOServer } = await import('socket.io')
   const nextIo = new SocketIOServer(server, {
     cors: { origin: true, credentials: true },
   })
