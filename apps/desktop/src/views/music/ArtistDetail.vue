@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NEmpty, NIcon, NInput, NSkeleton } from 'naive-ui'
-import { SearchOutline } from '@vicons/ionicons5'
+import { NButton, NEmpty, NIcon, NInput, NSkeleton } from 'naive-ui'
+import { SearchOutline, ShareSocialOutline } from '@vicons/ionicons5'
 import { useMusicFavoriteStore, type MusicSong, type MusicMvItem } from '@zplayer/shared/music'
-import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useMusicPlayer, resolveMusicForShare } from '@/composables/useMusicPlayer'
+import { useSharePoster } from '@/composables/useSharePoster'
 import { useArtistDetail } from '@/composables/useArtistDetail'
 import { useMusicAlbumStore } from '@/stores/music-album'
 import { scheduleDataSync } from '@/utils/webdav'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import MusicDetailHeader from '@/components/music/MusicDetailHeader.vue'
 import MusicTabs from '@zplayer/app-core/components/TabBar.vue'
@@ -21,6 +23,9 @@ const router = useRouter()
 const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
 const albumStore = useMusicAlbumStore()
+const { openShare } = useSharePoster()
+// TV / 非 Electron 环境没有局域网分享服务，分享按钮直接隐藏
+const canShare = !!window.electronAPI
 
 const {
   artistName,
@@ -100,6 +105,36 @@ function toggleFavorite(song: MusicSong) {
   scheduleDataSync()
 }
 
+// ── 局域网分享：歌手全量已加载歌曲推手机（海报二维码 → 手机选歌，audio 走 share-server /stream 代理）──
+
+/** 手机点播第 epIndex 首：与桌面播放同链取流（原源 → 跨源兜底，VIP/版权歌在桌面就是换源播的） */
+async function resolveSongForShare(songList: MusicSong[], epIndex: number): Promise<{ url: string, lyric?: string }> {
+  const song = songList[epIndex]
+  if (!song || song.isCollection) throw new Error('该歌曲不支持手机点播')
+  return resolveMusicForShare(song)
+}
+
+function shareArtist() {
+  if (loading.value) {
+    showToast({ title: '歌手歌曲尚未加载完成', icon: 'warning' })
+    return
+  }
+  if (!allSongs.value.length) {
+    showToast({ title: '暂无可分享的歌曲', icon: 'warning' })
+    return
+  }
+  // 快照捕获：resolver 与 items 同源，切到别的歌手后不会让手机点播错位到新列表
+  const list = allSongs.value
+  void openShare({
+    kind: 'music',
+    title: artistName.value || '歌手详情',
+    sourceName: sourceName.value,
+    coverUrl: artistAvatar.value,
+    items: list.map(s => ({ name: s.title + (s.artist ? ` · ${s.artist}` : '') })),
+    resolver: epIndex => resolveSongForShare(list, epIndex),
+  })
+}
+
 function onViewModeChange(key: string) {
   // 白名单：非已知 key 一律回落歌曲列表
   viewMode.value = key === 'albums' || key === 'mvs' ? key : 'list'
@@ -163,6 +198,10 @@ watch(
         :model-value="viewMode"
         @update:model-value="onViewModeChange"
       />
+      <n-button v-if="canShare" size="small" class="artist-share" @click="shareArtist">
+        <template #icon><n-icon><ShareSocialOutline /></n-icon></template>
+        分享
+      </n-button>
     </div>
 
     <section v-if="viewMode === 'list'" class="tab-pane">
@@ -254,6 +293,7 @@ watch(
   flex: 1 1 280px;
   max-width: 460px;
 }
+.artist-share { margin-left: auto; flex-shrink: 0; }
 
 .pagination-row {
   display: flex;

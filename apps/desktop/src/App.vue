@@ -21,6 +21,7 @@ import AudioMiniBar from './components/audio/AudioMiniBar.vue'
 import MusicPlayer from './components/music/MusicPlayer.vue'
 import MiniVideoPlayer from './components/MiniVideoPlayer.vue'
 import TorrentClipboardHost from './components/TorrentClipboardHost.vue'
+import SharePosterModal from './components/SharePosterModal.vue'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { useThemeMode } from '@zplayer/app-core/composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
@@ -354,6 +355,9 @@ watch(
           <MusicPlayer v-model:show="musicPlayerShow" />
           <MiniVideoPlayer />
           <TorrentClipboardHost />
+          <!-- 全局海报分享弹层：useSharePoster 单例驱动（播放页/首页卡片等入口共享），
+               位于 provider 树内以便把 message API 注册给分享桥 -->
+          <SharePosterModal />
         </n-notification-provider>
       </n-dialog-provider>
     </n-message-provider>

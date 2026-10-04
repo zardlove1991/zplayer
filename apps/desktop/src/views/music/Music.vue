@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { NEmpty, NSkeleton, NIcon } from 'naive-ui'
-import { PlayOutline, MusicalNotesOutline } from '@vicons/ionicons5'
+import { PlayOutline, MusicalNotesOutline, ShareSocialOutline } from '@vicons/ionicons5'
 import { RouterLink } from 'vue-router'
 import {
   getHotPlaylists, getHotSongs, getHotArtists, getMusicAdapter, getTopLists,
@@ -10,8 +10,10 @@ import {
   useMusicFavoriteStore,
   type MusicSong, type MusicPlaylist, type MusicArtist, type MusicMvItem,
 } from '@zplayer/shared/music'
-import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { useMusicPlayer, resolveMusicForShare } from '@/composables/useMusicPlayer'
+import { useSharePoster } from '@/composables/useSharePoster'
 import { scheduleDataSync } from '@/utils/webdav'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import MusicTabs from '@zplayer/app-core/components/TabBar.vue'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import MvCard from '@/components/music/MvCard.vue'
@@ -223,6 +225,49 @@ function sourceName(source: string): string {
   return getMusicAdapter(source)?.getDisplayName() || source
 }
 
+// ── 卡片悬浮分享（推荐歌单/热门榜单）：免进详情页直接分享整单 ──
+// 取歌与详情页同链（getPlaylistSongs / getHotSongs），点播解析走 resolveMusicStreamForShare
+// （原源 → 跨源兜底，与桌面播放同权）；TV / 非 Electron 环境不渲染分享按钮。
+const canShare = !!window.electronAPI
+const { openShare } = useSharePoster()
+const sharingCardKey = ref('')
+
+async function shareMusicCard(item: MusicPlaylist, kind: 'playlist' | 'chart') {
+  if (!canShare || sharingCardKey.value) return
+  const source = item.source || 'netease'
+  sharingCardKey.value = `${kind}:${item.id}`
+  try {
+    const songs: MusicSong[] = kind === 'playlist'
+      ? (await getMusicAdapter(source)?.getPlaylistSongs?.(item.id, 100)) || []
+      : await getHotSongs(source, 100, item.id ? Number(item.id) : undefined)
+    if (!songs.length) {
+      showToast({ title: '该歌单暂无可分享的歌曲', icon: 'warning' })
+      return
+    }
+    // 快照捕获：resolver 与 items 同源（整单歌曲数组），取歌后页面刷新不影响已生成海报
+    const list = songs
+    await openShare({
+      kind: 'music',
+      title: item.name || (kind === 'playlist' ? '歌单' : '榜单'),
+      sourceName: sourceName(source),
+      coverUrl: item.cover || list[0]?.cover || '',
+      episodeLabel: item.trackCount ? `共 ${item.trackCount} 首` : `共 ${list.length} 首`,
+      items: list.map(s => ({ name: s.title + (s.artist ? ` · ${s.artist}` : '') })),
+      resolver: async (epIndex) => {
+        const song = list[epIndex]
+        if (!song || song.isCollection) throw new Error('该歌曲不支持手机点播')
+        return await resolveMusicForShare(song)
+      },
+    })
+  }
+  catch (e: any) {
+    showToast({ title: `获取歌曲失败：${e?.message || e}`, icon: 'error' })
+  }
+  finally {
+    sharingCardKey.value = ''
+  }
+}
+
 onMounted(() => {
   loadPlaylists(); loadTopCharts()
   artistObserver = new IntersectionObserver((entries) => {
@@ -282,6 +327,15 @@ onBeforeUnmount(() => {
             <img v-if="item.cover" :src="resolveImageSrc(item.cover)" loading="lazy" decoding="async" :alt="item.name" />
             <div v-else class="card-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
             <span class="card-play"><n-icon size="18"><PlayOutline /></n-icon></span>
+            <button
+              v-if="canShare"
+              class="card-share"
+              title="分享歌单，手机扫码选歌"
+              :disabled="sharingCardKey === `playlist:${item.id}`"
+              @click.stop.prevent="shareMusicCard(item, 'playlist')"
+            >
+              <n-icon size="14"><ShareSocialOutline /></n-icon>
+            </button>
           </div>
           <div class="card-body">
             <div class="card-title">{{ item.name }}</div>
@@ -314,6 +368,15 @@ onBeforeUnmount(() => {
             <img v-if="item.cover" :src="resolveImageSrc(item.cover)" loading="lazy" decoding="async" :alt="item.name" />
             <div v-else class="card-cover-empty"><n-icon><MusicalNotesOutline /></n-icon></div>
             <span class="card-play"><n-icon size="18"><PlayOutline /></n-icon></span>
+            <button
+              v-if="canShare"
+              class="card-share"
+              title="分享榜单，手机扫码选歌"
+              :disabled="sharingCardKey === `chart:${item.id}`"
+              @click.stop.prevent="shareMusicCard(item, 'chart')"
+            >
+              <n-icon size="14"><ShareSocialOutline /></n-icon>
+            </button>
           </div>
           <div class="card-body">
             <div class="card-title">{{ item.name }}</div>
@@ -594,6 +657,35 @@ onBeforeUnmount(() => {
   opacity: 1;
   transform: translateY(0);
 }
+/* 悬浮分享入口（推荐歌单/热门榜单卡片，desktop 专属 canShare 才渲染）：与 .card-play 同族
+   的 hover 双态，落右上角与播放按钮对角；@click.stop.prevent 防触发卡片跳转 */
+.card-share {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 0.18s, transform 0.18s, background 0.15s;
+}
+.music-card:hover .card-share,
+.music-card:focus-visible .card-share {
+  opacity: 1;
+  transform: scale(1);
+}
+.card-share:hover:not(:disabled) { background: var(--accent); }
+.card-share:disabled { opacity: 0.6; cursor: default; }
 
 .card-body { padding: 10px 2px 0; }
 .card-title {

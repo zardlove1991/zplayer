@@ -24,6 +24,7 @@ import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { scheduleDataSync } from '@/utils/webdav'
 import { useCardTilt } from '@/composables/useCardTilt'
+import { openVideoCardShare } from '@/composables/useSharePoster'
 import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
 import CacheAllButton from '@/components/detail/CacheAllButton.vue'
 
@@ -71,6 +72,10 @@ setAppPlatform({
   detailCommentsInfiniteScroll: true,
   // 卡片 3D 鼠标跟随倾斜（TV 无鼠标，不注入）
   cardTilt: useCardTilt,
+  // 卡片悬浮分享入口（desktop 专属，TV 不注入 → 卡片按钮自然隐藏）：委托全局海报分享桥
+  // openVideoCardShare（详情拉取 → parseEpisodeUrl 拆集 → openShare，见 useSharePoster.ts）；
+  // opts.siteId 供收藏/历史条目按各自来源站解析
+  cardShare: (film, opts) => openVideoCardShare(film, opts),
   // 直播播放器端差异（desktop 注入 proxyUrl 原样返回 + 原生控制条；TV 仅 proxyUrl 走 /__proxy/）
   // 观影室集成不在此处注入,走事件总线（useLiveSync 在 desktop 薄壳桥接,见 apps/desktop/src/views/live/LivePlayer.vue）
   livePlayer: {

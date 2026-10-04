@@ -60,6 +60,40 @@ async function tryCrossSource(song: MusicSong, quality: import('@zplayer/shared/
   })
 }
 
+/**
+ * 局域网分享点播解析（useSharePoster 的 music resolver 消费）：与 playSong 取流链对齐，
+ * 但跳过本地缓存——手机放不了桌面本地文件。原源 getStreamUrl 失败（VIP/版权受限歌曲
+ * 常见）走跨源竞速兜底，保证「桌面能播的手机就能播」。歌词跟随实际出流的歌
+ * （跨源换歌后原文歌词对不上），LRC 原文交由分享页解析渲染。
+ */
+export async function resolveMusicForShare(song: MusicSong, quality?: import('@zplayer/shared/music').MusicQuality): Promise<{ url: string, lyric: string }> {
+  const q = quality || useMusicStore().preferredQuality
+  let url = ''
+  let lyricSong: MusicSong = song
+  const adapter = getMusicAdapter(song.source)
+  if (adapter) {
+    try {
+      url = await adapter.getStreamUrl(song.id, q) || ''
+    }
+    catch { /* 原源失败走跨源兜底 */ }
+  }
+  if (!url) {
+    const fallback = await tryCrossSource(song, q)
+    if (fallback?.url) {
+      url = fallback.url
+      lyricSong = fallback.song
+    }
+  }
+  if (!url) throw new Error('播放地址解析失败：原源与跨源兜底均无可用地址（多为版权受限歌曲）')
+  let lyric = ''
+  try {
+    const data = await fetchLyricsWithFallback(lyricSong)
+    lyric = data?.rawLrc || ''
+  }
+  catch { /* 歌词拿不到不影响播放 */ }
+  return { url, lyric }
+}
+
 function createPlayer() {
   const musicStore = useMusicStore()
   const favoriteStore = useMusicFavoriteStore()

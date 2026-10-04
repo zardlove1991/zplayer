@@ -29,6 +29,7 @@ import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo 
 import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy-gateway.js'
 import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_EXTENSIONS } from './local-media-service.js'
 import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } from './webdav-media-service.js'
+import { prepareShare, stopShareServer, handleShareResolveReply } from './share-server.js'
 import { buildResourceHeaders, cancelActiveDownload, downloadWithFetch } from './cache-downloader.js'
 import { registerIpcFetchService, tmdbProxyProbe, applyTmdbSessionProxy } from './ipc-fetch-service.js'
 import { listMp4Exportables, exportManifestToMp4, cancelMp4Export } from './cache-export-mp4.js'
@@ -550,6 +551,35 @@ ipcMain.handle('zplayer:open-external', async (_event, url) => {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false
   await shell.openExternal(url)
   return true
+})
+
+// ========== IPC：海报墙局域网分享（zplayer:share:prepare，share-server.js）==========
+// 渲染层生成海报时把整剧集数列表推给主进程，主进程确保 LAN 服务运行并返回
+// 「选集页」链接作为海报二维码 payload（手机同 Wi-Fi 扫码 → 选集 → 媒体流经
+// /stream 代理回桌面）。失败时渲染层回退为裸播放地址二维码，不阻塞海报生成。
+ipcMain.handle('zplayer:share:prepare', async (event, payload) => {
+  try {
+    const result = await prepareShare(payload, event.sender)
+    if (result.ok) {
+      // 成功也打日志：二维码里落的是哪个 IP:端口，一眼可核对是否热点/路由器网段
+      console.log(`[share-server] 选集页已生成: ${result.url}`)
+    }
+    else {
+      const epCount = Array.isArray(payload?.items) ? payload.items.length
+        : Array.isArray(payload?.episodes) ? payload.episodes.length : 'N/A'
+      console.warn(`[share-server] prepare 被拒绝: ${result.error}（episodes=${epCount}, currentIndex=${payload?.currentIndex ?? 'N/A'}）`)
+    }
+    return result
+  }
+  catch (err) {
+    console.warn('[share-server] prepare 异常:', err?.message || err)
+    return { ok: false, error: err?.message || '局域网分享服务启动失败' }
+  }
+})
+
+// 手机点播的解析回传（播放页渲染层解析完真实地址后 invoke 回来，接力给挂起的 /api/resolve）
+ipcMain.handle('zplayer:share:resolve-reply', (_event, payload) => {
+  handleShareResolveReply(payload)
 })
 
 // ========== IPC：截图/GIF 一键分享到微信（zplayer:share）==========
@@ -2049,6 +2079,7 @@ app.on('will-quit', () => {
   stopDrpyGateway() // drpy 本地网关（引擎沙箱会话池）随应用退出
   stopLocalMediaService() // 本地媒体流服务（白名单随服务关闭清空）
   stopWebDAVMediaService() // WebDAV 媒体流代理（账号表随服务关闭清空）
+  stopShareServer() // 海报墙局域网分享服务（集数 LRU 与 token 随服务关闭失效）
 })
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，

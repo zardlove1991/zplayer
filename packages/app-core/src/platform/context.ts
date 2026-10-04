@@ -77,6 +77,10 @@ export interface AppPlatformConfig {
   videoCache?: DetailCacheParts
   /** 卡片 3D 鼠标跟随倾斜（desktop 注入 useCardTilt 工厂；TV 缺省无倾斜） */
   cardTilt?: CardTiltFactory
+  /** 列表卡片悬浮分享入口（desktop 注入全局海报分享桥 openVideoCardShare；
+   * TV 无分享桥缺省不注入 → VideoCard 不渲染分享按钮）。opts.siteId：收藏/历史条目
+   * 属于各自来源站，传入后用该站 adapter 解析（缺省 = 当前站） */
+  cardShare?: (film: import('@zplayer/shared/video').CmsVideo, opts?: { siteId?: string }) => void
   /** 直播播放器端差异注入（desktop 全注入；TV 仅 proxyUrl 走 /__proxy/）。
    * 缺省 → 共享 LivePlayer 退化为基本功能:无 URL 代理、无速率同步、无远程切台 */
   livePlayer?: LivePlayerHooks

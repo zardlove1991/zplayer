@@ -2,7 +2,7 @@
 import { ref, computed, onActivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NModal, NIcon } from 'naive-ui'
-import { FilmOutline, TrashOutline } from '@vicons/ionicons5'
+import { FilmOutline, TrashOutline, ShareSocialOutline } from '@vicons/ionicons5'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import EmptyState from '@zplayer/app-core/components/EmptyState.vue'
@@ -146,6 +146,13 @@ function deleteHistory(item: HistoryItem) {
   historyStore.removeHistory(item.id, item.siteId)
   getAppPlatform().syncAfterMutation?.()
 }
+
+// ── 卡片悬浮分享（desktop 专属：platform.cardShare 注入才渲染，TV 自然隐藏）──
+// 收藏/历史条目属于各自来源站（不一定是当前站），siteId 随 opts 透传给分享桥按源解析
+const cardShare = getAppPlatform().cardShare
+function shareCard(item: FavoriteItem | HistoryItem) {
+  cardShare?.({ id: item.id, name: item.name, pic: item.pic }, { siteId: item.siteId })
+}
 </script>
 
 <template>
@@ -188,6 +195,9 @@ function deleteHistory(item: HistoryItem) {
               <span class="empty-title">{{ item.name }}</span>
             </div>
             <div class="poster-shade"></div>
+            <button v-if="cardShare" class="card-share" title="分享海报，手机扫码选集" @click.stop="shareCard(item)">
+              <n-icon :size="14"><ShareSocialOutline /></n-icon>
+            </button>
             <button class="card-delete" data-tv-focus @click.stop="deleteFavorite(item)" title="移除">
               <n-icon :size="14"><TrashOutline /></n-icon>
             </button>
@@ -232,6 +242,9 @@ function deleteHistory(item: HistoryItem) {
               <span class="empty-title">{{ item.name }}</span>
             </div>
             <div class="poster-shade"></div>
+            <button v-if="cardShare" class="card-share" title="分享海报，手机扫码选集" @click.stop="shareCard(item)">
+              <n-icon :size="14"><ShareSocialOutline /></n-icon>
+            </button>
             <button class="card-delete" data-tv-focus @click.stop="deleteHistory(item)" title="移除">
               <n-icon :size="14"><TrashOutline /></n-icon>
             </button>
@@ -381,6 +394,31 @@ function deleteHistory(item: HistoryItem) {
 .poster-card:hover .card-delete,
 .poster-card.tv-focused .card-delete { opacity: 1; transform: scale(1); }
 .card-delete:hover { background: color-mix(in oklab, var(--danger) 90%, transparent); color: #fff; }
+
+/* 悬浮分享入口（desktop 专属 cardShare 注入才渲染）：与 .card-delete 同族，右移并排 */
+.card-share {
+  position: absolute;
+  top: 8px;
+  right: 40px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0,0,0,0.55);
+  backdrop-filter: blur(4px);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: all 0.2s;
+  z-index: 2;
+}
+.poster-card:hover .card-share,
+.poster-card.tv-focused .card-share { opacity: 1; transform: scale(1); }
+.card-share:hover { background: var(--accent); color: #fff; }
 
 /* 观看进度条（细线 + 发光圆点） */
 .poster-progress {

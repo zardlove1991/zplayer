@@ -133,6 +133,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('zplayer:tts:frame', handler)
   },
 
+  // 海报墙分享解析请求（手机点播 → 主进程转发渲染层解析，useSharePoster 全局单例监听；
+  // 结果经 invoke('zplayer:share:resolve-reply', { reqId, url } | { reqId, content } |
+  // { reqId, error }) 回传主进程——video/music 回 url，novel 回 content）。
+  // 专用受控桥（同 onTtsFrame），不进通用 on 白名单；返回真 unsubscribe。
+  onShareResolve: (callback) => {
+    const handler = (_event, payload) => callback(payload)
+    ipcRenderer.on('zplayer:share:resolve-request', handler)
+    return () => ipcRenderer.removeListener('zplayer:share:resolve-request', handler)
+  },
+
   // 通用 IPC invoke(带白名单;send 透传已删除 —— 无调用方)
   invoke: (channel, data) => {
     assertInvokeChannel(channel)

@@ -5,10 +5,11 @@ import { NButton, NDropdown, NEmpty, NIcon, useMessage } from 'naive-ui'
 import { MorphIcon } from 'morphicons/vue'
 import {
   ArrowBackOutline, GridOutline,
-  SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline,
+  SwapHorizontalOutline, PlayCircleOutline, DownloadOutline, SaveOutline, StopOutline, ShareSocialOutline,
 } from '@vicons/ionicons5'
 import {
   getNovelAdapter, novelMergeKey, peekBookHandoff, probeBookSources, probeAuthorWorks, lookupBook, getNovelBookDetail,
+  getNovelChapterContent,
   preloadNovelAllChapters, exportNovelToTxt, exportNovelToEpub, exportNovelToHtml, sanitizeFileName,
   useNovelBookshelfStore, useNovelHistoryStore, useNovelExportStore,
   normalizeNovelStatus,
@@ -18,6 +19,7 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { downloadNovelBook, cancelNovelBookDownload, type DownloadBookResult } from '@/utils/novel-cache'
 import { useNovelCacheStore } from '@/stores/novel-cache'
 import { canStreamNovelExport, streamExportNovelBook } from '@/utils/novel-export-stream'
+import { useSharePoster } from '@/composables/useSharePoster'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,6 +28,7 @@ const bookshelfStore = useNovelBookshelfStore()
 const historyStore = useNovelHistoryStore()
 const exportStore = useNovelExportStore()
 const cacheStore = useNovelCacheStore()
+const { openShare } = useSharePoster()
 
 const routeSite = String(route.query.site || '')
 const routeBookId = String(route.query.bookId || '')
@@ -460,6 +463,54 @@ function goToFallbackSearch() {
 const showFallback = computed(() => !loading.value && !book.value && !!fallbackTitle.value)
 const lastReadChapter = computed(() => historyStore.getLastChapter(routeSite, routeBookId))
 
+// ─── 局域网分享（手机扫码选章阅读）──────────────────────────
+/** 仅 Electron 壳有分享 IPC，纯浏览器 dev 下隐藏入口 */
+const hasElectronApi = !!window.electronAPI
+
+/**
+ * 手机点播按 epIndex 取章节正文（分享桥 resolve-reply 契约：novel 回 { content } 纯文本）。
+ * chapters/site/bookId 是分享那一刻的快照闭包——之后换源或重载列表不影响已生成海报的解析
+ * （海报里的章节列表就是这份快照，epIndex 只对它有意义）。
+ */
+async function resolveShareChapter(chapters: NovelChapter[], site: string, bookId: string, epIndex: number): Promise<{ content: string }> {
+  const chapter = chapters[epIndex]
+  if (!chapter) throw new Error(`第 ${epIndex + 1} 章不存在`)
+  let content: string
+  try {
+    content = await getNovelChapterContent(site, bookId, chapter.id, chapter.url)
+  }
+  catch (e: any) {
+    throw new Error(`第 ${epIndex + 1} 章正文获取失败：${e?.message || e}`)
+  }
+  if (!content) throw new Error(`第 ${epIndex + 1} 章正文为空`)
+  return { content }
+}
+
+/** 页头分享入口：整本书章节全量推给局域网选集页（服务端按自身上限截断），海报生成走全局弹窗 */
+async function openNovelShare() {
+  const b = book.value
+  if (!b || !b.chapters.length) return
+  const site = b.site
+  const bookId = b.bookId
+  // 分页源详情只给首页 ~100 章：分享前先补齐完整目录（同缓存/导出的 prepareFullChapters 口径）
+  const chapters = await prepareFullChapters(b)
+  if (!chapters.length) return
+  const total = b.totalChapters && b.totalChapters > chapters.length ? b.totalChapters : chapters.length
+  // 阅读进度按章节 id 对齐到本次分享的章节快照（换源后旧源进度 id 对不上 → 不标当前章）
+  const lastChapterId = lastReadChapter.value?.chapterId
+  const readIndex = lastChapterId ? chapters.findIndex(c => c.id === lastChapterId) : -1
+  void openShare({
+    kind: 'novel',
+    title: b.title || fallbackTitle.value || 'zplayer',
+    sourceName: getNovelAdapter(site)?.name || site,
+    coverUrl: b.coverUrl || '',
+    currentIndex: readIndex >= 0 ? readIndex : undefined,
+    episodeLabel: readIndex >= 0 ? `第 ${readIndex + 1} 章 / 共 ${total} 章` : `共 ${total} 章`,
+    items: chapters.map(c => ({ name: c.title, url: c.url || c.id })),
+    resolver: epIndex => resolveShareChapter(chapters, site, bookId, epIndex),
+  })
+}
+
 /** 连载状态归类：连载中=强调色徽标，已完结/未知=中性灰 */
 const statusKind = computed(() => normalizeNovelStatus(book.value?.status))
 
@@ -481,6 +532,15 @@ onUnmounted(() => {
     <div class="nav-bar">
       <button class="nav-back" @click="goBack">
         <n-icon :component="ArrowBackOutline" size="20" />
+      </button>
+      <button
+        v-if="hasElectronApi"
+        class="nav-share"
+        title="生成分享海报，手机扫码选章阅读（需同一局域网）"
+        :disabled="!book || !book.chapters.length"
+        @click="openNovelShare"
+      >
+        <n-icon :component="ShareSocialOutline" size="20" />
       </button>
     </div>
 
@@ -671,14 +731,15 @@ onUnmounted(() => {
 <style scoped>
 .detail-page { position: relative; min-height: 100%; padding-bottom: 40px; }
 
-.nav-bar { padding: 16px 24px 0; }
-.nav-back {
+.nav-bar { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px 0; }
+.nav-back, .nav-share {
   width: 36px; height: 36px; border-radius: var(--radius-md);
   display: flex; align-items: center; justify-content: center;
   background: var(--bg-elevated); border: 1px solid var(--border);
   color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
 }
-.nav-back:hover { color: var(--text-primary); border-color: var(--border-hover); }
+.nav-back:hover, .nav-share:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-hover); }
+.nav-share:disabled { opacity: 0.4; cursor: default; }
 
 .hero {
   position: relative; overflow: hidden;

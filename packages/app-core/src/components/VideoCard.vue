@@ -35,6 +35,14 @@ const tilt = tiltFactory ? tiltFactory({ maxAngle: 9, scale: 1.03, perspective: 
 const tiltRef = ref<HTMLElement | null>(null)
 onMounted(() => { if (tilt && tiltRef.value) tilt.bind(tiltRef.value) })
 
+// 悬浮分享入口（desktop 专属：platform.cardShare 注入才渲染；TV 缺省不注入自然隐藏，
+// 也就没有 TV 焦点树里多一个候选的问题）。@click.stop 防误触 goDetail。
+const cardShare = getAppPlatform().cardShare
+function onCardShare() {
+  if (!cardShare) return
+  cardShare(props.film)
+}
+
 // tilt.style 是 ComputedRef<CSSProperties>（见 platform/context.ts CardTiltInstance）。
 // 这里取 .value 转成普通对象给模板绑 :style；未注入 → 空对象,无 transform。
 const tiltStyle = computed<CSSProperties>(() => tilt?.style?.value ?? {})
@@ -52,11 +60,20 @@ const tiltStyle = computed<CSSProperties>(() => tilt?.style?.value ?? {})
           <div v-if="!film.pic" class="poster-empty">
             <n-icon :size="30" class="empty-icon"><FilmOutline /></n-icon>
           </div>
-          <!-- 焦点遮罩 + 播放按钮（.tv-focused / :hover 双态） -->
+          <!-- 焦点遮罩 + 播放按钮（.tv-focused / :hover 双态）；右上悬浮分享入口仅 desktop 注入时渲染 -->
           <div class="poster-overlay">
             <div class="play-btn">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
             </div>
+            <button
+              v-if="cardShare"
+              class="share-entry"
+              title="分享海报"
+              aria-label="分享海报"
+              @click.stop="onCardShare"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z"/></svg>
+            </button>
           </div>
         </div>
         <span v-if="film.last" class="poster-badge">{{ film.last }}</span>
@@ -155,6 +172,34 @@ const tiltStyle = computed<CSSProperties>(() => tilt?.style?.value ?? {})
 }
 .poster-card:hover .play-btn,
 .poster-card.tv-focused .play-btn {
+  transform: scale(1);
+}
+
+/* 悬浮分享入口（desktop 专属，platform.cardShare 注入才渲染）：与 .play-btn 同族——
+   圆形按钮 + hover/.tv-focused 双态浮现 + 同款弹性 scale；遮罩层整体透明度随
+   .poster-overlay 的 hover 过渡，这里只补按钮自身的浮起动画与 accent 悬停底色 */
+.share-entry {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transform: scale(0.8);
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.3, 1.4), background 0.15s;
+}
+.share-entry:hover {
+  background: var(--accent);
+}
+.poster-card:hover .share-entry,
+.poster-card.tv-focused .share-entry {
   transform: scale(1);
 }
 

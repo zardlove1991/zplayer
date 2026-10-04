@@ -1,8 +1,11 @@
 // usePlayerCapture —— 桌面播放页「capture 簇」composable（候选 7 出壳，2026-10-03）。
 //
-// 截图 / GIF 录制 / 视频录屏 / 微信分享面板 / 海报分享 + DPlayer 工具栏按钮注入的唯一编排。
+// 截图 / GIF 录制 / 视频录屏 / 微信分享面板 + DPlayer 工具栏按钮注入的唯一编排。
 // 从 views/Player.vue 纯位移收编；utils/gif-encode.ts、gif-recorder.ts、video-recorder.ts、
 // share-poster.ts、workers/gif-encode.worker.ts 五叶子文件零改动（git diff --stat 不得出现）。
+// 海报分享（2026-10-04）收编为全局分享桥 useSharePoster 的委托实现——生成/弹窗/手机点播
+// 解析分派都在桥里（与首页卡片等入口共享同一弹窗），本文件只留播放页语境的入口守卫、
+// 退全屏、集数条目与解析闭包组装。
 //
 // 关键链序（注释原样随行，勿动）：
 //   ① takeoverToolbar 必须在 DPlayer 构造完成后执行（其「下载 DPlayer.png」监听注册在构造期
@@ -15,12 +18,13 @@
 //      不得直接置 null；openSharePanel 前置 closeSharePanel、openPosterShare 前置 closeSharePanel
 //      的双面板互斥保持（并存会泄漏）。
 //   ⑤ session() 快照守卫三调用点（海报生成 / GIF 编码 / 录屏收尾）：耗时数秒的操作在入口取
-//      deps.session() 快照，完成时比对，换集后旧产物不再弹面板。
+//      deps.session() 快照，完成时比对，换集后旧产物不再弹面板（海报经 entry.isStale 传给桥）。
 import { ref } from 'vue'
 import { GifRecorder } from '@/utils/gif-recorder'
 import { encodeGifInWorker } from '@/utils/gif-encode'
 import { VideoRecorder } from '@/utils/video-recorder'
-import { generateSharePoster } from '@/utils/share-poster'
+import { useSharePoster, type ShareEntry } from './useSharePoster'
+import { usePlaybackSourceResolver } from './usePlaybackSource'
 
 /** DPlayer 实例的最小使用面（工具栏注入锚点 + 海报弹层前的 web 全屏退出）。 */
 export interface CapturePlayer {
@@ -45,6 +49,13 @@ export interface PlayerCaptureDeps {
   episodeCount: () => number
   playUrl: () => string
   siteName: () => string
+  /** 整剧集数列表（仅 http 源，与播放列表同序；index = playUrls 原始列表位次）——
+   * 海报局域网选集页的数据源。混播列表（本地/磁力集被滤掉）里 currentIndex 映射到
+   * 过滤后位次、resolver 的缓存 key 都靠 index 还原 */
+  shareEpisodes: () => Array<{ name: string, url: string, index: number }>
+  /** 海报分享解析上下文（resolver 闭包携带 siteId/videoId/playFlag，手机点播按 epIndex 直取）。
+   * 缺省 → 海报仍可生成，但局域网选集页的播放页形态点播解析不可用 */
+  shareResolveContext?: () => { siteId: string, videoId: string, playFlag: string }
   notify: (kind: CaptureNotifyKind, msg: string) => void
   /** naive-ui message.loading 返回可 destroy 对象（海报生成 loading toast） */
   notifyLoading: (msg: string) => { destroy: () => void }
@@ -58,10 +69,17 @@ type SharePanelState =
   | { kind: 'gif', blobUrl: string, bytes: Uint8Array, filename: string, busy: boolean }
   | { kind: 'video', blobUrl: string, blob: Blob, filename: string, busy: boolean }
 
-// ─── 海报分享（海报墙：封面装裱 + 扫码跳转当前剧集，复用 zplayer:share 链路）───
-type PosterModalState = { dataUrl: string, filename: string }
+// ─── 海报分享（海报墙：封面装裱 + 双形态二维码，复用 zplayer:share 链路）───
+// 二维码两种指向：lan = 局域网选集页（share-server.js，手机同 Wi-Fi 扫码可整剧选集
+// 播放）；raw = 当前剧集裸播放地址（原行为，局域网服务不可用时的兜底）。局域网服务
+// 不可用时回退 raw 并 toast 原因（回退必须可观察，真机排查靠它），海报弹窗内可随时
+// 切换（切换即重新生成海报）。
+// （2026-10-04 起：状态与生成/弹窗在全局分享桥 useSharePoster，见文件头与 openPosterShare。）
 
 export function usePlayerCapture(deps: PlayerCaptureDeps) {
+  // 全局分享桥单例（弹窗四态与 resolver 注册表在其模块作用域，与其它入口共享）
+  const poster = useSharePoster()
+
   // ─── 截图：当前帧 → PNG 自动保存 + 弹出一键分享面板（canvas 自实现，不依赖播放器内部 API） ───
   function screenshotVideo() {
     const video = deps.getVideo()
@@ -162,19 +180,45 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     sharePanel.value = null
   }
 
-  /** 开新面板前先关旧的（防止直接赋值覆盖时泄漏上一个面板的 blobUrl） */
+  /** 开新面板前先关旧的（防止直接赋值覆盖时泄漏上一个面板的 blobUrl）；
+   * 顺手关全局海报弹层（原双面板互斥语义，海报弹窗现为全局单例） */
   function openSharePanel(state: SharePanelState) {
     closeSharePanel()
-    posterModal.value = null
+    poster.closePosterModal()
     sharePanel.value = state
   }
 
-  const posterModal = ref<PosterModalState | null>(null)
-  const posterAction = ref<'' | 'weixin' | 'save' | 'copy'>('')
-  const posterGenerating = ref(false) // 生成中重入守卫：弹窗未开时连点按钮会叠出多个生成任务和 loading toast
+  // ─── 海报分享（委托全局分享桥 useSharePoster，2026-10-04 收编）───
+  // 弹窗四态（posterModal/posterAction/posterGenerating/posterQrMode）与弹窗操作
+  // （切形态/微信/保存/复制/关闭）全部来自桥的模块级单例；这里只留播放页语境：
+  // 本地/磁力源守卫、双面板互斥、退全屏、集数条目与手机点播解析闭包的组装。
 
-  function closePosterModal() {
-    posterModal.value = null
+  /**
+   * 手机点播解析闭包：携带 siteId/videoId/playFlag/集列表，按 epIndex 直取
+   * （resolve-request 契约已不携带 rawUrl，不再按 rawUrl 反查集数）。走
+   * usePlaybackSource 解析链（含 jisu 播放页形态抓页提取），回传在线地址供 /stream 代理
+   * （preferCache 命中时 onlineUrl 取缓存条目里存的下载前直链，同样是可代理的在线 URL）。
+   */
+  function buildShareResolver(
+    ctx: { siteId: string, videoId: string, playFlag: string },
+    episodes: Array<{ name: string, url: string, index: number }>,
+  ): NonNullable<ShareEntry['resolver']> {
+    const resolveSource = usePlaybackSourceResolver()
+    return async (epIndex) => {
+      const ep = episodes[epIndex]
+      if (!ep) throw new Error('集数不存在')
+      const source = await resolveSource({
+        siteId: ctx.siteId,
+        videoId: ctx.videoId,
+        // 传原始位次（playUrls 列表）：缓存 key = `${playFlag}#${epIndex}` 与播放页
+        // 口径一致——混播列表被滤集让位次前移，按过滤位次会撞错集的本地缓存
+        epIndex: ep.index,
+        playFlag: ctx.playFlag,
+        rawUrl: ep.url,
+      })
+      if (!source.onlineUrl) throw new Error('播放地址解析失败')
+      return { url: source.onlineUrl }
+    }
   }
 
   async function openPosterShare() {
@@ -182,7 +226,7 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
       deps.notify('warning', '当前播放源（本地/磁力）没有可扫码的播放地址')
       return
     }
-    if (posterModal.value || posterGenerating.value) return
+    if (poster.posterModal.value || poster.posterGenerating.value) return
     closeSharePanel()
     // 海报弹层 teleport 到 body（全窗口），网页全屏(z-index 100000)与原生全屏下都不可见，先退出
     try {
@@ -191,87 +235,24 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
       else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
     }
     catch { /* 全屏状态检测失败不阻塞分享 */ }
-    posterAction.value = ''
-    posterGenerating.value = true
-    // 生成过程用轻量 loading toast 反馈，弹窗等成品就绪才打开（没有生成中的空卡片和布局跳动）
-    const loadingMsg = deps.notifyLoading('海报生成中…')
-    const session = deps.session() // 生成耗时数秒，期间换集/换源后旧海报不再弹出（skipSession 随 initPlayer 递增）
-    try {
-      const { dataUrl } = await generateSharePoster({
-        title: deps.filmName() || 'zplayer',
-        episodeLabel: `第 ${deps.episodeIndex() + 1} 集 / 共 ${deps.episodeCount()} 集`,
-        sourceName: deps.siteName(),
-        coverUrl: deps.filmPic(),
-        qrPayload: deps.playUrl(),
-      })
-      loadingMsg.destroy()
-      if (session !== deps.session()) return
-      posterModal.value = { dataUrl, filename: `${deps.filmName() || 'zplayer'}-海报.png` }
-    }
-    catch (e: any) {
-      loadingMsg.destroy()
-      if (session === deps.session()) deps.notify('error', `海报生成失败：${e?.message || '未知原因'}`)
-    }
-    finally {
-      posterGenerating.value = false
-    }
-  }
-
-  async function posterShareToWeixin() {
-    const modal = posterModal.value
-    if (!modal || posterAction.value) return
-    posterAction.value = 'weixin'
-    try {
-      const res = (await window.electronAPI?.invoke('zplayer:share:weixin-image', { dataUrl: modal.dataUrl })) as { ok: boolean, launched?: boolean, error?: string } | undefined
-      if (res?.ok) {
-        deps.notify('success', res.launched
-          ? '海报已复制并打开微信，在聊天窗口按 Ctrl+V 粘贴发送'
-          : '海报已复制到剪贴板（微信未自动打开），打开微信后按 Ctrl+V 粘贴发送')
-        closePosterModal()
-      }
-      else {
-        deps.notify('error', res?.error || '分享失败')
-        posterAction.value = ''
-      }
-    }
-    catch (e: any) {
-      deps.notify('error', `分享失败：${e?.message || '未知原因'}`)
-      posterAction.value = ''
-    }
-  }
-
-  async function posterSave() {
-    const modal = posterModal.value
-    if (!modal || posterAction.value) return
-    posterAction.value = 'save'
-    try {
-      const res = (await window.electronAPI?.invoke('zplayer:share:save-file', { dataUrl: modal.dataUrl, filename: modal.filename })) as { ok: boolean, error?: string } | undefined
-      if (res?.ok) deps.notify('success', '海报已保存到下载目录')
-      else deps.notify('error', res?.error || '海报保存失败')
-    }
-    catch (e: any) {
-      deps.notify('error', `保存失败：${e?.message || '未知原因'}`)
-    }
-    finally {
-      posterAction.value = ''
-    }
-  }
-
-  async function posterCopy() {
-    const modal = posterModal.value
-    if (!modal || posterAction.value) return
-    posterAction.value = 'copy'
-    try {
-      const res = (await window.electronAPI?.invoke('zplayer:share:copy-image', { dataUrl: modal.dataUrl })) as { ok: boolean, error?: string } | undefined
-      if (res?.ok) deps.notify('success', '海报已复制到剪贴板')
-      else deps.notify('error', res?.error || '剪贴板写入失败')
-    }
-    catch (e: any) {
-      deps.notify('error', `复制失败：${e?.message || '未知原因'}`)
-    }
-    finally {
-      posterAction.value = ''
-    }
+    const episodes = deps.shareEpisodes()
+    // deps.episodeIndex() 指向 playUrls 原始列表，episodes 已滤成仅 http 集——本地/磁力
+    // 混播时被滤掉的集会让位次前移，必须映射到过滤后列表的位置（rawPayloadOf 与服务端
+    // cfg.current 都按此位次取集）；映射不到（异常态）给 undefined，两侧统一回退 0
+    const shareIndex = episodes.findIndex(ep => ep.index === deps.episodeIndex())
+    const ctx = deps.shareResolveContext?.()
+    const sessionAtOpen = deps.session() // 生成耗时数秒，期间换集/换源后旧海报不再弹出（entry.isStale → 桥）
+    await poster.openShare({
+      kind: 'video',
+      title: deps.filmName() || 'zplayer',
+      sourceName: deps.siteName(),
+      coverUrl: deps.filmPic(),
+      currentIndex: shareIndex >= 0 ? shareIndex : undefined,
+      episodeLabel: `第 ${deps.episodeIndex() + 1} 集 / 共 ${deps.episodeCount()} 集`,
+      items: episodes,
+      resolver: ctx ? buildShareResolver(ctx, episodes) : undefined,
+      isStale: () => sessionAtOpen !== deps.session(),
+    })
   }
 
   // ─── GIF 录制（滚动缓冲保留"刚刚过去"的画面，右键菜单/G 键开关）───
@@ -431,14 +412,15 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     camare.parentElement.insertBefore(btn, camare.nextSibling)
   }
 
-  /** 换集/关播放器：丢弃未完成的录制与分享面板（GIF/视频 blob 一并回收，走 closeSharePanel 路径） */
+  /** 换集/关播放器：丢弃未完成的录制与分享面板（GIF/视频 blob 一并回收，走 closeSharePanel 路径），
+   * 并关全局海报弹层（本页打开的分享会话随播放页终止） */
   function reset() {
     gifRecorder.dispose()
     videoRecorder.dispose()
     gifStatus.value = null
     recStatus.value = null
     if (sharePanel.value) closeSharePanel()
-    posterModal.value = null
+    poster.closePosterModal()
   }
 
   /** 页面卸载终局清理 */
@@ -447,25 +429,27 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
   }
 
   return {
-    // 六 ref
+    // 六 ref（海报四 ref 为全局分享桥的模块级单例，原样透出保持导出形状兼容）
     gifStatus,
     recStatus,
     sharePanel,
-    posterModal,
-    posterAction,
-    posterGenerating,
+    posterModal: poster.posterModal,
+    posterAction: poster.posterAction,
+    posterGenerating: poster.posterGenerating,
+    posterQrMode: poster.posterQrMode,
     // 方法
     screenshotVideo,
     toggleGifRecord,
     toggleVideoRecord,
     openPosterShare,
+    switchPosterQrMode: poster.switchPosterQrMode,
     sharePanelToWeixin,
     saveShareFile,
     closeSharePanel,
-    posterShareToWeixin,
-    posterSave,
-    posterCopy,
-    closePosterModal,
+    posterShareToWeixin: poster.posterShareToWeixin,
+    posterSave: poster.posterSave,
+    posterCopy: poster.posterCopy,
+    closePosterModal: poster.closePosterModal,
     takeoverToolbar,
     reset,
     dispose,

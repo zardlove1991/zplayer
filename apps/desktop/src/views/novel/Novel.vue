@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton, NInfiniteScroll } from 'naive-ui'
+import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton, NIcon, NInfiniteScroll } from 'naive-ui'
+import { ShareSocialOutline } from '@vicons/ionicons5'
 import {
   RANK_TABS, fetchRankingEntries, resolveRankingProgressive, type RankBook,
   useNovelSourceHealthStore, useNovelSourceHealth,
@@ -15,9 +16,24 @@ import type { Gender, RankKey } from '@zplayer/shared/novel'
 import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { useInfiniteScrollGrid } from '../../composables/useInfiniteScrollGrid'
+import { openNovelBookShare } from '@/composables/useSharePoster'
 
 const router = useRouter()
 const novelSourceStore = useNovelSourceStore()
+
+// ── 卡片悬浮分享（榜单/分类）：resolved（已关联）才有 site/bookId，未解析卡不给按钮 ──
+// 章节目录与正文在点播时由 openNovelBookShare / resolver 按需拉取，卡片只交 site+bookId。
+const canShare = !!window.electronAPI
+const sharingBookKey = ref('')
+
+function shareNovelCard(key: string, b: { resolved: { site: string, bookId: string } | null, title?: string, coverUrl?: string }) {
+  const r = b.resolved
+  if (!r || sharingBookKey.value) return
+  sharingBookKey.value = key
+  void openNovelBookShare({ site: r.site, bookId: r.bookId, title: b.title, coverUrl: b.coverUrl })
+    .finally(() => { sharingBookKey.value = '' })
+}
+
 const gender = ref<Gender>('male')
 const activeRank = ref<RankKey>('hot')
 const loading = ref(false)
@@ -284,6 +300,15 @@ function onHealthDotClick(siteId: string) {
               />
               <span v-if="b.status" class="book-status" :class="statusPillClass(b.status)">{{ b.status }}</span>
               <span class="book-status book-status--resolve">{{ b.resolved ? '已关联' : '解析中…' }}</span>
+              <button
+                v-if="canShare && b.resolved"
+                class="book-share"
+                title="分享小说，手机扫码选章阅读"
+                :disabled="sharingBookKey === `rank:${i}`"
+                @click.stop="shareNovelCard(`rank:${i}`, b)"
+              >
+                <n-icon size="14"><ShareSocialOutline /></n-icon>
+              </button>
             </div>
           </div>
         </div>
@@ -328,6 +353,15 @@ function onHealthDotClick(siteId: string) {
                 :latest-chapter="b.latestChapter"
               />
               <span v-if="b.status" class="book-status" :class="statusPillClass(b.status)">{{ b.status }}</span>
+              <button
+                v-if="canShare && b.resolved"
+                class="book-share"
+                title="分享小说，手机扫码选章阅读"
+                :disabled="sharingBookKey === `cat:${i}`"
+                @click.stop="shareNovelCard(`cat:${i}`, b)"
+              >
+                <n-icon size="14"><ShareSocialOutline /></n-icon>
+              </button>
             </div>
           </div>
           <!-- 加载更多骨架 -->
@@ -355,6 +389,35 @@ function onHealthDotClick(siteId: string) {
 .category-bar { margin-bottom: 12px; flex-shrink: 0; }
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
 .book-item { position: relative; }
+/* 悬浮分享入口（榜单/分类卡片，desktop 专属 canShare 才渲染）：resolved（已关联）才有
+   site/bookId 所以按钮随 b.resolved 条件出现；与榜单角标（左上）对角落右上 */
+.book-share {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 0.18s, transform 0.18s, background 0.15s;
+}
+.book-item:hover .book-share,
+.book-item:focus-within .book-share {
+  opacity: 1;
+  transform: scale(1);
+}
+.book-share:hover:not(:disabled) { background: var(--accent); }
+.book-share:disabled { opacity: 0.6; cursor: default; }
 .book-rank {
   position: absolute; top: -6px; left: -6px; z-index: 1;
   width: 24px; height: 24px; border-radius: 8px;

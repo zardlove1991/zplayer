@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
-import { NBreadcrumb, NBreadcrumbItem, NIcon, NModal, useMessage } from 'naive-ui'
+import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -460,6 +460,19 @@ const capture = usePlayerCapture({
   episodeCount: () => playUrls.value.length,
   playUrl: () => currentPlayUrl.value,
   siteName: () => siteStore.currentSite?.name || '',
+  // 集数 url 必须经 parseEpisodeUrl 拆「第N集$url」复合串（CMS MAC 格式集名在 $ 前）——
+  // 直接用 playUrls 原始串做 http 过滤会把全部集数滤成空，主进程收到空列表拒绝分享
+  // index = playUrls 原始位次，供 usePlayerCapture 把 currentIndex 映射到过滤后列表
+  shareEpisodes: () => playUrls.value
+    .map((raw, i) => ({ name: getEpisodeName(i), url: parseEpisodeUrl(raw, i).url, index: i }))
+    .filter(ep => /^https?:\/\//i.test(ep.url)), // 非 http 集（本地/磁力混播）直接不进分享
+  // 手机点播解析闭包上下文：resolver 按 epIndex 直取本页集列表并走 resolvePlaybackSource 链
+  // （海报墙分享桥全局监听 onShareResolve，按 shareId 分派；本页不再自订 onShareResolve）
+  shareResolveContext: () => ({
+    siteId: siteStore.currentSiteId || '',
+    videoId: filmId.value,
+    playFlag: playFlag.value,
+  }),
   notify: (kind, msg) => message[kind](msg),
   notifyLoading: msg => message.loading(msg, { duration: 0 }),
   extendToolbar: camare => injectCacheButton(camare),
@@ -468,9 +481,6 @@ const {
   gifStatus,
   recStatus,
   sharePanel,
-  posterModal,
-  posterAction,
-  posterGenerating,
   screenshotVideo,
   toggleGifRecord,
   toggleVideoRecord,
@@ -478,10 +488,6 @@ const {
   sharePanelToWeixin,
   saveShareFile,
   closeSharePanel,
-  posterShareToWeixin,
-  posterSave,
-  posterCopy,
-  closePosterModal,
 } = capture
 
 // === 派生 ===
@@ -1447,39 +1453,8 @@ const {
       </aside>
     </div>
 
-    <!-- 海报分享：n-modal teleport 到 body 全窗口居中（不困在播放器容器里，打开前先退全屏） -->
-    <n-modal
-      :show="!!posterModal"
-      preset="card"
-      title="分享海报"
-      style="width: auto; max-width: 94vw"
-      @close="closePosterModal"
-      @mask-click="closePosterModal"
-    >
-      <div v-if="posterModal" class="poster-body">
-        <div class="poster-preview">
-          <img :src="posterModal.dataUrl" alt="分享海报">
-        </div>
-        <div class="poster-side">
-          <p class="poster-side-desc">封面已装裱成海报墙，扫码直接跳到这一集继续看。</p>
-          <div class="poster-actions">
-            <button class="share-btn primary poster-btn" :disabled="!!posterAction" @click="posterShareToWeixin">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5C4 2.5 2.7 3.4 2.1 4.7L8 7.9l5.9-3.2C13.3 3.4 12 2.5 10.5 2.5h-5zM2 5.7v5.3c0 1.4 1.1 2.5 2.5 2.5h7c1.4 0 2.5-1.1 2.5-2.5V5.7L8 9 2 5.7z" fill="currentColor"/></svg>
-              {{ posterAction === 'weixin' ? '处理中…' : '分享到微信' }}
-            </button>
-            <button class="share-btn poster-btn" :disabled="!!posterAction" @click="posterSave">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v8.6m0 0L4.7 6.8M8 10.1l3.3-3.3M2.5 12.5v1.5h11v-1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              保存海报
-            </button>
-            <button class="share-btn poster-btn text-btn" :disabled="!!posterAction" @click="posterCopy">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="9" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11.5 4V2.8c0-.4-.3-.8-.8-.8H3.8c-.4 0-.8.3-.8.8v8.4c0 .4.3.8.8.8H4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-              复制图片
-            </button>
-          </div>
-          <p class="poster-side-foot">二维码指向当前剧集的播放地址；部分源的地址有时效，尽早扫码。</p>
-        </div>
-      </div>
-    </n-modal>
+    <!-- 海报分享弹层已收编为全局 SharePosterModal（App.vue 挂载，useSharePoster 单例驱动）；
+         本页 openPosterShare（右键菜单/工具栏按钮）经 usePlayerCapture 委托进同一弹窗 -->
   </div>
 </template>
 
@@ -1717,123 +1692,6 @@ const {
 .share-btn.primary { background: var(--accent); border-color: transparent; }
 .share-btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 .share-hint { font-size: 11px; color: rgba(255, 255, 255, 0.4); line-height: 1.5; }
-
-/* 海报分享弹层（n-modal card 提供背景与边框）：海报本体是主角，预览给足尺寸，操作列靠右。
-   img 必须用显式 max-height——n-modal 卡片高度随内容生长，父级没有可参照的 100% 高度 */
-.poster-body {
-  display: flex;
-  align-items: stretch;
-  gap: 18px;
-}
-.poster-preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-}
-.poster-preview img {
-  display: block;
-  width: auto;
-  height: auto;
-  max-width: min(52vw, 480px);
-  max-height: min(68vh, 640px);
-  object-fit: contain;
-  border-radius: 12px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-}
-.poster-side {
-  width: 220px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 10px;
-}
-.poster-side-title {
-  margin: 0 0 2px;
-  font-size: 17px;
-  font-weight: 600;
-  color: #fff;
-  letter-spacing: 0.02em;
-  line-height: 1.3;
-}
-.poster-side-desc {
-  margin: 0 0 14px;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.55);
-}
-.poster-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.poster-side-foot {
-  margin: 10px 0 0;
-  font-size: 11px;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.4);
-}
-
-/* 海报弹层按钮：覆盖通用 .share-btn 胶囊，统一圆角 12，三档清晰分层（主 / 次 / 文字），无外发光 */
-.poster-side .share-btn.poster-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 9px 14px;
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease,
-    transform 0.1s ease, filter 0.18s ease;
-}
-.poster-side .share-btn.poster-btn svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-.poster-side .share-btn.poster-btn:active:not(:disabled) { transform: translateY(0.5px); }
-.poster-side .share-btn.poster-btn:disabled { opacity: 0.5; cursor: default; }
-
-/* 主：accent 实色 + transparent border */
-.poster-side .share-btn.primary.poster-btn {
-  background: var(--accent);
-  color: #fff;
-  font-weight: 600;
-  border: 1px solid transparent;
-}
-.poster-side .share-btn.primary.poster-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
-  background: var(--accent);
-}
-
-/* 次：透明背景 + 1px outline border（明显但低权重） */
-.poster-side .share-btn.poster-btn:not(.primary):not(.text-btn) {
-  background: transparent;
-  color: rgba(255, 255, 255, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
-.poster-side .share-btn.poster-btn:not(.primary):not(.text-btn):hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #fff;
-}
-
-/* 文字按钮：复制图片 / 关闭，最弱权重 */
-.poster-side .share-btn.text-btn.poster-btn {
-  background: transparent;
-  color: rgba(255, 255, 255, 0.55);
-  border: 1px solid transparent;
-  padding: 7px 14px;
-  font-size: 12px;
-}
-.poster-side .share-btn.text-btn.poster-btn:hover:not(:disabled) {
-  color: rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.03);
-}
 
 /* 右上工具组：字幕 / 磁力 / 弹出菜单 */
 .media-tools {
