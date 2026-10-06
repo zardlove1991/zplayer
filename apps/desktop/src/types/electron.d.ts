@@ -31,10 +31,10 @@ declare global {
     invoke: (channel: string, data?: any) => Promise<any>
     // TTS 帧推送订阅（Edge TTS 常驻通道，open/send/close 走 invoke；payload 见 shared edge-transport.ts BridgeFramePayload）
     onTtsFrame: (callback: (payload: unknown) => void) => () => void
-    // 海报墙分享解析请求（手机点播 → 主进程转发渲染层；按 shareId 查 useSharePoster 注册表
-    // 分派给对应 entry 的 resolver，解析完 invoke zplayer:share:resolve-reply 回传：
-    // { reqId, url } | { reqId, content } | { reqId, error }）
-    onShareResolve: (callback: (payload: { reqId: string, shareId: string, epIndex: number }) => void) => () => void
+    // 海报墙分享解析/命令请求（手机点播 → 主进程转发播放页渲染层；按 shareId 查 useSharePoster
+    // 注册表分派。载荷 { reqId, shareId, epIndex?, cmd? }——cmd 分支为遥控/进度/投屏命令；
+    // 处理完 invoke zplayer:share:resolve-reply 回传 {reqId,url|content|pages|state|error}）
+    onShareResolve: (callback: (payload: { reqId: string, shareId: string, epIndex?: number, cmd?: { type: string, value?: number } }) => void) => () => void
     // TV 局域网一键配对（payload 为 PIN 派生密钥加密的 zpcfg3，pin 为 6 位数字）
     startTvPairing: (options: { payload: string, pin: string }) => Promise<TvPairingStatus>
     stopTvPairing: () => Promise<TvPairingStatus>

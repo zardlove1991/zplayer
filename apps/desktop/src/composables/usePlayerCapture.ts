@@ -35,6 +35,15 @@ export interface CapturePlayer {
   }
 }
 
+/** 手机遥控命令载荷（/api/remote cmd 参数；progress 附加 t/dur 秒） */
+export interface ShareRemoteCommand {
+  type: 'state' | 'toggle' | 'seek' | 'seekBy' | 'volume' | 'episode' | 'progress' | 'dlna-search' | 'dlna-cast'
+  value?: number
+  ep?: number
+  t?: number
+  dur?: number
+}
+
 export type CaptureNotifyKind = 'info' | 'warning' | 'success' | 'error'
 
 export interface PlayerCaptureDeps {
@@ -56,6 +65,13 @@ export interface PlayerCaptureDeps {
   /** 海报分享解析上下文（resolver 闭包携带 siteId/videoId/playFlag，手机点播按 epIndex 直取）。
    * 缺省 → 海报仍可生成，但局域网选集页的播放页形态点播解析不可用 */
   shareResolveContext?: () => { siteId: string, videoId: string, playFlag: string }
+  /** 手机遥控命令执行器（share-server /api/remote → 渲染层桥执行）：播放/暂停/seek/音量/
+   * 换集/进度回写/投 DLNA。缺省 → 遥控页提示「未接入遥控」 */
+  shareCommandHandler?: (cmd: ShareRemoteCommand) => Promise<{
+    playing?: boolean, currentTime?: number, duration?: number, volume?: number,
+    episodeIndex?: number, episodeCount?: number, episodeName?: string,
+    devices?: Array<{ name: string, controlURL: string }>,
+  } | void>
   notify: (kind: CaptureNotifyKind, msg: string) => void
   /** naive-ui message.loading 返回可 destroy 对象（海报生成 loading toast） */
   notifyLoading: (msg: string) => { destroy: () => void }
@@ -241,6 +257,9 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     // cfg.current 都按此位次取集）；映射不到（异常态）给 undefined，两侧统一回退 0
     const shareIndex = episodes.findIndex(ep => ep.index === deps.episodeIndex())
     const ctx = deps.shareResolveContext?.()
+    const commandHandler = deps.shareCommandHandler
+      ? (cmd: ShareRemoteCommand) => deps.shareCommandHandler!(cmd)
+      : undefined
     const sessionAtOpen = deps.session() // 生成耗时数秒，期间换集/换源后旧海报不再弹出（entry.isStale → 桥）
     await poster.openShare({
       kind: 'video',
@@ -251,6 +270,7 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
       episodeLabel: `第 ${deps.episodeIndex() + 1} 集 / 共 ${deps.episodeCount()} 集`,
       items: episodes,
       resolver: ctx ? buildShareResolver(ctx, episodes) : undefined,
+      commandHandler,
       isStale: () => sessionAtOpen !== deps.session(),
     })
   }

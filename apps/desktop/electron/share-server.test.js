@@ -796,6 +796,93 @@ describe('comic 分享（/api/pages 图片路由 + 页面 + kind 边界）', () 
   })
 })
 
+describe('遥控命令桥（/api/remote + /remote 页）', () => {
+  const remoteServer = createShareServer({
+    port: 0,
+    resolveLanAddresses: () => ['127.0.0.1'],
+    resolveTimeoutMs: 300,
+    requestCmd: (request) => {
+      const cmd = request.cmd
+      if (cmd.type === 'state') {
+        remoteServer.onResolveResult(request.reqId, {
+          state: { playing: true, currentTime: 12.5, duration: 100, volume: 0.8, episodeIndex: 1, episodeCount: 2, episodeName: '第2集' },
+        })
+      }
+      else if (cmd.type === 'dlna-search') {
+        remoteServer.onResolveResult(request.reqId, { state: { playing: false, devices: [{ name: '客厅电视', controlURL: 'http://tv/desc.xml' }] } })
+      }
+      else if (cmd.type === 'dlna-cast') {
+        return // 不回传：挂起上限/超时用例用（白名单内的无回执类型）
+      }
+      else {
+        remoteServer.onResolveResult(request.reqId, { state: { playing: false, currentTime: 0, duration: 100 } })
+      }
+    },
+  })
+  const token = remoteServer.token
+  let shareId = ''
+
+  afterAll(() => remoteServer.stop())
+
+  it('prepare + /remote 页（仅 video；其他 kind 落过期页）', async () => {
+    await remoteServer.start()
+    const v = remoteServer.prepare({ kind: 'video', title: '遥控测试', currentIndex: 1, items: [{ name: '第1集', url: 'https://cdn.x.com/1.m3u8' }, { name: '第2集', url: 'https://cdn.x.com/2.m3u8' }] })
+    shareId = v.id
+    const page = await fetch(`http://127.0.0.1:${remoteServer.port}/remote/${shareId}?token=${token}`)
+    expect(page.status).toBe(200)
+    const html = await page.text()
+    expect(html).toContain(`/api/remote?token=${token}&share=${shareId}`)
+    expect(html).toContain('cast-btn')
+    const m = remoteServer.prepare({ kind: 'music', title: 'm', items: [{ name: '歌' }] })
+    expect((await fetch(`http://127.0.0.1:${remoteServer.port}/remote/${m.id}?token=${token}`)).status).toBe(404)
+  })
+
+  it('state 命令：回执渲染层 state 快照透传', async () => {
+    const cmd = encodeURIComponent(JSON.stringify({ type: 'state' }))
+    const res = await fetch(`http://127.0.0.1:${remoteServer.port}/api/remote?token=${token}&share=${shareId}&cmd=${cmd}`)
+    expect(res.status).toBe(200)
+    const st = (await res.json()).state
+    expect(st.playing).toBe(true)
+    expect(st.episodeIndex).toBe(1)
+    expect(st.episodeName).toBe('第2集')
+  })
+
+  it('dlna-search：devices 透传', async () => {
+    const cmd = encodeURIComponent(JSON.stringify({ type: 'dlna-search' }))
+    const st = (await (await fetch(`http://127.0.0.1:${remoteServer.port}/api/remote?token=${token}&share=${shareId}&cmd=${cmd}`)).json()).state
+    expect(st.devices).toEqual([{ name: '客厅电视', controlURL: 'http://tv/desc.xml' }])
+  })
+
+  it('命令挂起上限 + 超时语义 + 未知分享 404 + 非 video 400', async () => {
+    const hang = encodeURIComponent(JSON.stringify({ type: 'dlna-cast' }))
+    const t1 = fetch(`http://127.0.0.1:${remoteServer.port}/api/remote?token=${token}&share=${shareId}&cmd=${hang}`)
+    const t2 = fetch(`http://127.0.0.1:${remoteServer.port}/api/remote?token=${token}&share=${shareId}&cmd=${hang}`)
+    const r1 = await t1
+    // 第一个挂起占用中，第二个立即被并发上限拒（MAX_PENDING_RESOLVES）
+    expect((await t2).status).toBe(502)
+    expect((await r1.json()).error).toContain('超时')
+    const bad = await fetch(`http://127.0.0.1:${remoteServer.port}/api/remote?token=${token}&share=00000000&cmd=%7B%22type%22%3A%22state%22%7D`)
+    expect(bad.status).toBe(404)
+  })
+
+  it('cmd.type 白名单：未知类型 400（不转发渲染层）', async () => {
+    const evil = encodeURIComponent(JSON.stringify({ type: 'eval-js' }))
+    const res = await fetch(`http://127.0.0.1:${remoteServer.port}/api/remote?token=${token}&share=${shareId}&cmd=${evil}`)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('命令无效')
+  })
+
+  it('progress 载荷校验：负数/非整数/t>dur 全 400；合法 progress 200 即回（fire-and-forget）', async () => {
+    const send = (obj) => fetch(`http://127.0.0.1:${remoteServer.port}/api/remote?token=${token}&share=${shareId}&cmd=${encodeURIComponent(JSON.stringify(obj))}`)
+    expect((await send({ type: 'progress', ep: -1, t: 5 })).status).toBe(400)
+    expect((await send({ type: 'progress', ep: 0, t: 1.5 })).status).toBe(400)
+    expect((await send({ type: 'progress', ep: 0, t: 700, dur: 600 })).status).toBe(400)
+    const ok = await send({ type: 'progress', ep: 1, t: 45, dur: 600 })
+    expect(ok.status).toBe(200)
+    expect(((await ok.json()).state)).toBeNull()
+  })
+})
+
 describe('分享生命周期管理（list/revoke/root/manifest/icon/离线横幅）', () => {
   const mgr = createShareServer({
     port: 0,

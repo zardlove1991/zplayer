@@ -34,11 +34,20 @@ function fakeFetchUpstream(url, init) {
   return Promise.resolve(new Response('not found', { status: 404 }))
 }
 
-// ── 假渲染层解析桥：resolveScripts 按 `${shareId}:${epIndex}` 预登记回传内容 ──
+// ── 假渲染层解析桥：resolveScripts 按 `${shareId}:${epIndex}` 预登记解析回传；
+//    cmdScripts 按 `${shareId}:${cmd.type}` 预登记命令回执（遥控/进度分支）──
 const forwardLog = []
 const resolveScripts = new Map()
+const cmdScripts = new Map()
 function fakeRequestResolve(request) {
   forwardLog.push(request)
+  // 命令分支（载荷含 cmd）：按 shareId+type 查回执表
+  if (request.cmd) {
+    const script = cmdScripts.get(`${request.shareId}:${request.cmd.type}`)
+    if (!script) return
+    setTimeout(() => server.onResolveResult(request.reqId, script), 20)
+    return
+  }
   const script = resolveScripts.get(`${request.shareId}:${request.epIndex}`)
   if (!script) return // 永不回传 → 超时分支
   setTimeout(() => server.onResolveResult(request.reqId, script), 20)
@@ -50,6 +59,7 @@ const server = createShareServer({
   resolveHostname: async () => [{ address: '93.184.216.34', family: 4 }], // 假域名 → 公网地址放行
   resolveTimeoutMs: 300, // 超时用例不必等满 12s
   requestResolve: fakeRequestResolve,
+  requestCmd: fakeRequestResolve, // 命令与解析共用同一假桥（载荷按 cmd 字段区分）
   fetchUpstream: fakeFetchUpstream,
 })
 const token = server.token
@@ -319,6 +329,35 @@ let videoId = ''
   const revokeAgain = await (await getJson(`/api/shares/revoke?token=${token}&id=${a.id}`)).data
   check('revoke 失效（列表消失/扫码 404/重复 revoke ok:false）',
     revoked.ok === true && !afterRevoke.shares.some(s => s.id === a.id) && dead.status === 404 && revokeAgain.ok === false)
+}
+
+// ── 5.9 遥控命令桥：/remote 页 + /api/remote（state/seek/换集/进度/投屏）──
+{
+  console.log('[smoke] 遥控命令桥')
+  const v = server.prepare({ kind: 'video', title: '遥控冒烟', currentIndex: 0, items: [{ name: '第1集', url: M3U8_URL }, { name: '第2集', url: M3U8_URL }] })
+  const vid = v.id
+  const page = await fetch(`${BASE}/remote/${vid}?token=${token}`)
+  const pageHtml = await page.text()
+  check('remote 页 200：cmdUrl 注入 + 传输/音量/投屏控件',
+    page.status === 200
+    && pageHtml.includes(`/api/remote?token=${token}&share=${vid}`)
+    && pageHtml.includes('cast-btn') && pageHtml.includes('volume'))
+
+  resolveScripts.set(`${vid}:state`, { state: { playing: true, currentTime: 30, duration: 600, volume: 0.7, episodeIndex: 0, episodeCount: 2, episodeName: '第1集' } })
+  cmdScripts.set(`${vid}:state`, { state: { playing: true, currentTime: 30, duration: 600, volume: 0.7, episodeIndex: 0, episodeCount: 2, episodeName: '第1集' } })
+  const stateCmd = await getJson(`/api/remote?token=${token}&share=${vid}&cmd=${encodeURIComponent(JSON.stringify({ type: 'state' }))}`)
+  check('state 命令回执状态快照', stateCmd.res.status === 200 && stateCmd.data.state?.playing === true && stateCmd.data.state?.duration === 600)
+
+  cmdScripts.set(`${vid}:seek`, { state: { playing: true, currentTime: 120, duration: 600 } })
+  const seekCmd = await getJson(`/api/remote?token=${token}&share=${vid}&cmd=${encodeURIComponent(JSON.stringify({ type: 'seek', value: 120 }))}`)
+  check('seek 命令回执', seekCmd.res.status === 200 && seekCmd.data.state != null)
+
+  const progCmd = await getJson(`/api/remote?token=${token}&share=${vid}&cmd=${encodeURIComponent(JSON.stringify({ type: 'progress', ep: 1, t: 45, dur: 600 }))}`)
+  check('progress 命令（fire-and-forget 回执被丢）', progCmd.res.status === 200 && forwardLog.some(f => f.cmd?.type === 'progress'))
+
+  const musicShare = server.prepare({ kind: 'music', title: '非视频', items: [{ name: '歌' }] })
+  const reject = await getJson(`/api/remote?token=${token}&share=${musicShare.id}&cmd=${encodeURIComponent(JSON.stringify({ type: 'state' }))}`)
+  check('非 video 分享 → 400', reject.res.status === 400)
 }
 
 // ── 6. 跨 kind 边界与未知分享 ──

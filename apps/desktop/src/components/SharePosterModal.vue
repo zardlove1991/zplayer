@@ -35,6 +35,14 @@ registerSharePosterMessageApi(useMessage())
     <div v-if="posterModal" class="poster-body">
       <div class="poster-preview">
         <img :src="posterModal.dataUrl" alt="分享海报">
+        <button
+          class="qr-refresh"
+          title="刷新二维码（分享被淘汰/失效后重新生成）"
+          :disabled="posterGenerating"
+          @click="refreshPosterQr"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.3 6.6A5.5 5.5 0 1 0 13.9 9M13.5 2.6v3.2h-3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
       <div class="poster-side">
         <p class="poster-side-desc">封面已装裱成海报墙，扫码直接跳到这一集继续看。</p>
@@ -54,10 +62,6 @@ registerSharePosterMessageApi(useMessage())
           <button class="share-btn poster-btn text-btn" :disabled="posterGenerating" @click="switchPosterQrMode">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5A5 5 0 0 1 12 3.6M13.5 10.5A5 5 0 0 1 4 12.4M12 1.2v2.6h-2.6M4 14.8v-2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             {{ posterQrMode === 'lan' ? '二维码改用播放地址' : '二维码改用局域网选集页' }}
-          </button>
-          <button class="share-btn poster-btn text-btn" :disabled="posterGenerating" @click="refreshPosterQr" title="分享超过 8 个被淘汰或手动失效后，重新生成一个可用的二维码">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.3 6.6A5.5 5.5 0 1 0 13.9 9M13.5 2.6v3.2h-3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            刷新二维码
           </button>
         </div>
         <p class="poster-side-foot">{{ posterQrMode === 'lan'
@@ -92,6 +96,37 @@ registerSharePosterMessageApi(useMessage())
   border-radius: 12px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
 }
+
+/* 二维码刷新（悬浮海报右上角的小圆钮）：hover 浮现，生成中禁用 */
+.poster-preview { position: relative; }
+.qr-refresh {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+  color: rgba(255, 255, 255, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 0.15s, transform 0.15s, background 0.15s, color 0.15s;
+}
+.poster-preview:hover .qr-refresh,
+.qr-refresh:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+.qr-refresh svg { width: 15px; height: 15px; }
+.qr-refresh:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.qr-refresh:disabled { opacity: 0.4; cursor: default; }
 .poster-side {
   width: 220px;
   flex-shrink: 0;

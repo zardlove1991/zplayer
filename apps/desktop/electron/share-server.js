@@ -373,6 +373,22 @@ const READER_CSS = `
 /* 沉浸模式：藏起工具条/设置面板/底部导航/进度线，纯正文（#progress 是 #reader 的兄弟节点，用兄弟选择器） */
 #reader.immersive #reader-bar, #reader.immersive #reader-settings, #reader.immersive .nav-row { display: none; }
 #reader.immersive ~ #progress { display: none; }
+/* 翻页模式：正文横向分栏（每栏一屏）+ JS 翻页。
+   多栏数学：column-width 必须 == 滚动容器 clientWidth，横向 padding 必须为 0——
+   若容器有横向 padding，可用宽 < 100vw 会退化成单栏（正文被 overflow-y 裁掉，不分页）。
+   段落左右内边距由 p 自带（栏内缩进），不放在容器上。 */
+#reader.turn-page #content {
+  position: absolute; top: 52px; left: 0; right: 0; bottom: 0;
+  max-width: none; padding: 14px 0 24px;
+  overflow-x: auto; overflow-y: hidden;
+  column-width: 100vw; column-gap: 0; column-fill: auto;
+  scroll-behavior: smooth;
+}
+#reader.turn-page #content p { padding: 0 20px; }
+#reader.turn-page .tap-zone { display: none; }
+#reader.turn-page .nav-row { display: none; } /* 换章走点击分区边界，底部导航在分栏流里无处安放 */
+#reader.turn-page ~ #progress { display: none; }
+#reader.immersive.turn-page #content { top: 0; }
 #reader-settings { display: none; position: absolute; top: 52px; left: 0; right: 0; z-index: 6; padding: 12px 16px; background: var(--r-menu); border-bottom: 1px solid var(--r-border); }
 #reader-settings.open { display: block; }
 .theme-chips { display: flex; gap: 8px; }
@@ -417,7 +433,7 @@ ${bodyHtml}
 /** 视频页增强样式：控制芯片（倍速/连播，悬浮于画面右上）+ 双击 seek 浮动提示 */
 const WATCH_CSS = `
 #vchips { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; gap: 6px; }
-.v-chip { appearance: none; border: none; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; padding: 5px 10px; cursor: pointer; }
+.v-chip { appearance: none; border: none; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; padding: 5px 10px; cursor: pointer; text-decoration: none; }
 .v-chip.off { color: rgba(255,255,255,.5); }
 #seek-flash { position: absolute; top: 50%; transform: translateY(-50%); z-index: 3; font-size: 24px; font-weight: 700; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.65); opacity: 0; pointer-events: none; }
 #seek-flash.left { left: 16%; }
@@ -434,6 +450,7 @@ export function buildWatchHtml(cfg, head) {
 <div id="player-box">
   <video id="video" controls playsinline preload="metadata"></video>
   <div id="vchips">
+    <a id="remote-chip" class="v-chip" href="${''}">遥控</a>
     <button id="rate-chip" class="v-chip">倍速 1x</button>
     <button id="autonext-chip" class="v-chip">连播 开</button>
   </div>
@@ -458,6 +475,21 @@ export function buildWatchHtml(cfg, head) {
   var lastTapX = 0
   var lastPosSave = 0
   var wakeLock = null
+
+  // ── 手机观看进度上报（fire-and-forget cmd，30s 节流 + 暂停/播完即时上报；桌面写回播放历史）──
+  var lastProgressPush = 0
+  function pushProgress(immediate) {
+    if (!cfg.cmdUrl || !Number.isFinite(video.currentTime)) return
+    var now = Date.now()
+    if (!immediate && now - lastProgressPush < 30000) return
+    lastProgressPush = now
+    fetch(cfg.cmdUrl + '&cmd=' + encodeURIComponent(JSON.stringify({
+      type: 'progress',
+      ep: state.current,
+      t: Math.floor(video.currentTime),
+      dur: Number.isFinite(video.duration) ? Math.floor(video.duration) : 0,
+    }))).catch(function () {})
+  }
 
   // ── 电脑健康检测：休眠/断开时给明确状态而不是无限缓冲 ──
   var offline = false
@@ -579,6 +611,10 @@ export function buildWatchHtml(cfg, head) {
     try { localStorage.setItem('zplayer:share-video-autonext', on ? '1' : '0') } catch (e) {}
   }
   document.getElementById('autonext-chip').addEventListener('click', function () { applyAutoNext(!autoNext) })
+  // 遥控入口：跳 /remote（手机当桌面播放器遥控器）；href 服务端注入后置空占位
+  var remoteChip = document.getElementById('remote-chip')
+  if (cfg.remoteUrl) remoteChip.href = cfg.remoteUrl
+  else remoteChip.style.display = 'none'
   // 启动恢复偏好（倍率档 / 连播开关）
   var savedRate = Number((function () { try { return localStorage.getItem('zplayer:share-video-rate') } catch (e) { return null } })() || '0')
   rateIdx = Number.isFinite(savedRate) && savedRate >= 0 && savedRate < RATES.length ? savedRate : 0
@@ -628,6 +664,7 @@ export function buildWatchHtml(cfg, head) {
   video.onpause = function () {
     releaseWake()
     if (Number.isFinite(video.currentTime)) savePos(state.current, video.currentTime)
+    pushProgress(true) // 暂停即时上报进度（写回桌面播放历史）
   }
   video.onstalled = function () { note('网络较慢，缓冲中…') }
   video.addEventListener('timeupdate', function () {
@@ -635,6 +672,7 @@ export function buildWatchHtml(cfg, head) {
       lastPosSave = Date.now()
       savePos(state.current, video.currentTime)
     }
+    pushProgress(false) // 30s 节流上报
   })
   video.addEventListener('loadedmetadata', function () {
     // 续播恢复：metadata 就绪后跳到上次位置（片尾 15s 内不续，当作看完）
@@ -648,6 +686,7 @@ export function buildWatchHtml(cfg, head) {
   video.addEventListener('ended', function () {
     savePos(state.current, 0)
     releaseWake()
+    pushProgress(true) // 播完即上报（桌面历史标完）
     if (autoNext && state.current < state.list.length - 1) {
       flash('自动连播 · 下一集', 'right')
       play(state.current + 1)
@@ -1217,6 +1256,7 @@ export function buildNovelHtml(cfg, head) {
     </div>
     <div class="autonext-row">
       <button id="autonext-toggle" class="font-btn">自动加载下一章：开</button>
+      <button id="turn-toggle" class="font-btn">翻页模式：滚动</button>
     </div>
   </div>
   <div id="content"></div>
@@ -1235,7 +1275,7 @@ export function buildNovelHtml(cfg, head) {
 <script>
 (function () {
   var cfg = window.__SHARE__ || {}
-  var state = { list: [], current: cfg.current || 0, fontIdx: 1, scrollPos: {}, autoNext: true, loadingChapter: false, scrolledSinceOpen: false }
+  var state = { list: [], current: cfg.current || 0, fontIdx: 1, scrollPos: {}, hScroll: {}, autoNext: true, loadingChapter: false, scrolledSinceOpen: false, turn: 'scroll' }
   var msg = document.getElementById('msg')
   var statusEl = document.getElementById('net-status')
   var epsBox = document.getElementById('eps')
@@ -1291,6 +1331,8 @@ export function buildNovelHtml(cfg, head) {
     contentBox.style.fontSize = FONT_STEPS[idx] + 'px'
     document.getElementById('font-label').textContent = FONT_STEPS[idx] + 'px'
     savePref('zplayer:share-reader-font', String(idx))
+    // 翻页模式下字号变更引起分栏重排，横向位置归零避免停在页缝
+    if (state.turn === 'page') contentBox.scrollLeft = 0
   }
 
   function markActive() {
@@ -1318,8 +1360,11 @@ export function buildNovelHtml(cfg, head) {
   function openChapter(index) {
     var item = state.list[index]
     if (!item) return
-    // 章内滚动位置记下（返回本章续读）
-    if (!reader.hidden) state.scrollPos[state.current] = window.scrollY
+    // 章内位置记下（返回本章续读）：滚动模式存纵向位置，翻页模式存横向页位置
+    if (!reader.hidden) {
+      state.scrollPos[state.current] = window.scrollY
+      if (state.turn === 'page') state.hScroll[state.current] = contentBox.scrollLeft
+    }
     state.current = index
     markActive()
     state.loadingChapter = true
@@ -1335,10 +1380,13 @@ export function buildNovelHtml(cfg, head) {
       hideMsg()
       document.getElementById('reader-title').textContent = item.name || ('第' + (index + 1) + '章')
       renderContent(data.content)
+      // 翻页模式：新章从第一屏开始（renderContent 替换内容后 scrollWidth 变化）
+      if (state.turn === 'page') contentBox.scrollLeft = 0
       epsBox.hidden = true
       reader.hidden = false
-      // 断点续读：本章此前读到过（翻回再看）则恢复滚动位置
+      // 断点续读：本章此前读到过（翻回再看）则恢复位置（滚动模式纵向 / 翻页模式横向）
       window.scrollTo(0, state.scrollPos[index] || 0)
+      if (state.turn === 'page') contentBox.scrollLeft = state.hScroll[index] || 0
       updateProgress()
       state.loadingChapter = false
       state.scrolledSinceOpen = false
@@ -1350,7 +1398,10 @@ export function buildNovelHtml(cfg, head) {
   }
 
   function showChapters() {
-    if (!reader.hidden) state.scrollPos[state.current] = window.scrollY
+    if (!reader.hidden) {
+      state.scrollPos[state.current] = window.scrollY
+      if (state.turn === 'page') state.hScroll[state.current] = contentBox.scrollLeft
+    }
     reader.hidden = true
     epsBox.hidden = false
     updateProgress() // 回目录清掉章内进度线
@@ -1438,6 +1489,46 @@ export function buildNovelHtml(cfg, head) {
   }
   document.getElementById('autonext-toggle').addEventListener('click', function () { applyAutoNext(!state.autoNext) })
   applyAutoNext(loadPref('zplayer:share-novel-autonext', '1') !== '0')
+  // ── 翻页模式（mobile turnPage 伪翻页）：横向分栏 + 点击分区翻页，首/末页边界切章 ──
+  function applyTurn(mode) {
+    state.turn = mode === 'page' ? 'page' : 'scroll'
+    reader.classList.toggle('turn-page', state.turn === 'page')
+    document.getElementById('turn-toggle').textContent = '翻页模式：' + (state.turn === 'page' ? '翻页' : '滚动')
+    savePref('zplayer:share-reader-turn', state.turn)
+    if (state.turn === 'page') contentBox.scrollLeft = 0
+  }
+  document.getElementById('turn-toggle').addEventListener('click', function () { applyTurn(state.turn === 'page' ? 'scroll' : 'page') })
+  applyTurn(loadPref('zplayer:share-reader-turn', 'scroll'))
+  /** 翻页模式步进：±一屏；首屏左翻=上一章、末屏右翻=下一章（与点击分区翻章语义衔接） */
+  function pageStep(dir) {
+    var w = contentBox.clientWidth
+    var max = contentBox.scrollWidth - w
+    if (max <= 0) {
+      // 单屏章：边界即章界
+      if (dir < 0 && state.current > 0) openChapter(state.current - 1)
+      else if (dir > 0 && state.current < state.list.length - 1) openChapter(state.current + 1)
+      return
+    }
+    var target = contentBox.scrollLeft + dir * w
+    if (dir > 0 && target >= max - 4) {
+      if (state.current < state.list.length - 1) openChapter(state.current + 1)
+      return
+    }
+    if (dir < 0 && contentBox.scrollLeft <= 4) {
+      if (state.current > 0) openChapter(state.current - 1)
+      return
+    }
+    contentBox.scrollLeft = Math.min(Math.max(target, 0), max)
+  }
+  // 分区覆盖层在翻页模式已隐藏：点击直接落在正文上（横向滑动归原生滚动）
+  contentBox.addEventListener('click', function (e) {
+    if (state.turn !== 'page' || reader.hidden) return
+    var x = e.clientX
+    var w = window.innerWidth
+    if (x < w * 0.3) pageStep(-1)
+    else if (x > w * 0.7) pageStep(1)
+    else reader.classList.toggle('immersive')
+  })
   // 点击分区（同 mobile 阅读器）：左/右 30% 翻章，中间 40% 沉浸模式（显隐工具条）
   document.getElementById('zone-left').addEventListener('click', function () {
     if (state.current > 0) openChapter(state.current - 1)
@@ -1665,6 +1756,287 @@ export function buildComicHtml(cfg, head) {
 </script>`, head)
 }
 
+const REMOTE_CSS = `
+body { background: radial-gradient(1200px 600px at 50% -10%, #1c2333 0%, #0d0d12 55%) fixed; }
+#player-box { padding: 0 16px 12px; background: transparent; }
+/* 当前播放卡片：玻璃拟态 */
+#now-card { max-width: 460px; margin: 0 auto 14px; text-align: center; padding: 16px 20px 14px; border-radius: 16px; background: rgba(244,241,232,.05); border: 1px solid rgba(244,241,232,.09); backdrop-filter: blur(10px); }
+#now-name { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#now-ep { font-size: 12px; color: rgba(244,241,232,.55); margin-top: 5px; }
+/* 进度行 */
+#seek-row { display: flex; align-items: center; gap: 10px; max-width: 460px; margin: 0 auto 2px; }
+#seek-row span { font-size: 11px; color: rgba(244,241,232,.55); min-width: 36px; font-variant-numeric: tabular-nums; }
+#seek { flex: 1; appearance: none; height: 5px; border-radius: 3px; background: linear-gradient(to right, #5b8cff 0%, #5b8cff var(--played, 0%), rgba(244,241,232,.18) var(--played, 0%)); outline: none; cursor: pointer; }
+#seek::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+#seek::-moz-range-thumb { width: 16px; height: 16px; border: none; border-radius: 50%; background: #fff; }
+#seek::-moz-range-progress { height: 5px; border-radius: 3px; background: #5b8cff; }
+/* 传输条：±10s 为细圆环字键，播放键为主题色大圆 + 辉光，整体上下呼吸留白 */
+#transport { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 16px 0 14px; }
+.t-btn { appearance: none; border: none; background: transparent; color: #f4f1e8; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; padding: 8px 6px; border-radius: 12px; transition: background .15s, transform .1s; }
+.t-btn:hover { background: rgba(244,241,232,.06); }
+.t-btn:active { transform: scale(.94); }
+.t-btn .btn-label { font-size: 10px; color: rgba(244,241,232,.5); margin-top: 2px; }
+.t-btn.big { width: 72px; height: 72px; border-radius: 50%; background: linear-gradient(145deg, #6b9aff, #4a7df5); color: #fff; box-shadow: 0 8px 26px rgba(91,140,255,.45), inset 0 1px 0 rgba(255,255,255,.25); margin: 0 6px; }
+.t-btn.big:hover { background: linear-gradient(145deg, #7ba6ff, #5b8cff); }
+.t-btn.big:active { transform: scale(.94); box-shadow: 0 4px 14px rgba(91,140,255,.4); }
+.t-btn:disabled { opacity: .3; cursor: default; }
+.t-btn:disabled:hover { background: transparent; }
+/* 音量行 */
+#volume-row { display: flex; align-items: center; gap: 12px; max-width: 460px; margin: 0 auto 14px; padding: 10px 16px; border-radius: 14px; background: rgba(244,241,232,.05); border: 1px solid rgba(244,241,232,.09); }
+#volume-row .t-btn { font-size: 17px; padding: 4px; }
+#volume { flex: 1; appearance: none; height: 5px; border-radius: 3px; background: linear-gradient(to right, #f4f1e8 var(--vol, 100%), rgba(244,241,232,.18) var(--vol, 100%)); outline: none; cursor: pointer; }
+#volume::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; border-radius: 50%; background: #f4f1e8; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+#volume::-moz-range-thumb { width: 15px; height: 15px; border: none; border-radius: 50%; background: #f4f1e8; }
+/* 投屏 */
+#cast-row { max-width: 460px; margin: 0 auto 14px; text-align: center; }
+#cast-btn { appearance: none; border: 1px solid rgba(244,241,232,.18); background: rgba(244,241,232,.05); color: rgba(244,241,232,.85); border-radius: 999px; padding: 8px 18px; font-size: 12px; cursor: pointer; transition: background .15s, border-color .15s; }
+#cast-btn:hover { background: rgba(244,241,232,.1); border-color: rgba(244,241,232,.3); }
+#cast-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.cast-dev { appearance: none; border: 1px solid rgba(244,241,232,.14); background: rgba(244,241,232,.05); color: inherit; border-radius: 12px; padding: 12px 14px; font-size: 13px; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: background .15s, border-color .15s; }
+.cast-dev::before { content: '📺'; font-size: 16px; }
+.cast-dev:hover:not(:disabled) { background: rgba(91,140,255,.12); border-color: rgba(91,140,255,.4); }
+.cast-dev:disabled { opacity: .4; }
+/* 选集 */
+#eps .ep.active { background: #5b8cff; border-color: #5b8cff; color: #fff; font-weight: 600; }
+#net-status { position: fixed; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 6; }
+#msg { position: fixed; z-index: 7; }`
+
+/**
+ * 遥控页（/remote/:id，仅视频分享）：手机当桌面播放器遥控器。
+ * 状态轮询（2.5s cmd state + 每次操作后即时刷新）驱动 UI；命令经 /api/remote →
+ * 渲染层桥执行（播放/暂停/seek/音量/换集/进度回写/投 DLNA）。
+ */
+export function buildRemoteHtml(cfg, head) {
+  const json = pageCfgJson(cfg)
+  return pageShell('zplayer · 遥控', REMOTE_CSS, `<header>
+  <h1 id="film-title">zplayer 遥控</h1>
+  <p class="meta">控制电脑上正在播放的内容；需电脑停留在播放页</p>
+</header>
+<div id="player-box">
+  <div id="now-card">
+    <div id="now-name">—</div>
+    <div id="now-ep">获取状态中…</div>
+  </div>
+  <div id="seek-row">
+    <span id="cur-time">0:00</span>
+    <input id="seek" type="range" min="0" max="100" value="0" step="0.1">
+    <span id="dur-time">0:00</span>
+  </div>
+  <div id="transport">
+    <button id="prev-btn" class="t-btn" title="上一集">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6 6h2v12H6zM9.5 12l8.5 6V6z"/></svg>
+    </button>
+    <button id="back10-btn" class="t-btn" title="后退10秒">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 5a7 7 0 1 1-6.4 4.2"/><path d="M5 4.5v4.3h4.3" /></svg>
+      <span class="btn-label">10s</span>
+    </button>
+    <button id="play-btn" class="t-btn big" title="播放/暂停">
+      <svg id="ic-play" viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      <svg id="ic-pause" viewBox="0 0 24 24" width="30" height="30" fill="currentColor" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+    </button>
+    <button id="fwd10-btn" class="t-btn" title="前进10秒">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 5a7 7 0 1 0 6.4 4.2"/><path d="M19 4.5v4.3h-4.3"/></svg>
+      <span class="btn-label">10s</span>
+    </button>
+    <button id="next-btn" class="t-btn" title="下一集">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+    </button>
+  </div>
+  <div id="volume-row">
+    <button id="mute-btn" class="t-btn" title="静音">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path id="mute-wave" d="M16.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <input id="volume" type="range" min="0" max="100" value="100">
+  </div>
+  <div id="cast-row">
+    <button id="cast-btn">投到电视（DLNA）</button>
+    <div id="cast-list" hidden></div>
+  </div>
+  <div id="net-status"></div>
+  <div id="msg"></div>
+</div>
+<div id="eps"></div>
+<script>window.__SHARE__ = ${json};</script>
+<script>
+(function () {
+  var cfg = window.__SHARE__ || {}
+  var state = { list: [], current: -1, polling: null, seeking: false, lastVol: -1 }
+  var msg = document.getElementById('msg')
+  var statusEl = document.getElementById('net-status')
+  var seek = document.getElementById('seek')
+  var playBtn = document.getElementById('play-btn')
+  var volume = document.getElementById('volume')
+
+  function showMsg(text) { msg.textContent = text; msg.style.display = 'flex' }
+  function hideMsg() { msg.style.display = 'none' }
+  function note(text) { if (statusEl) statusEl.textContent = text || '' }
+
+  function fmt(sec) {
+    if (!Number.isFinite(sec) || sec < 0) sec = 0
+    var m = Math.floor(sec / 60)
+    var s = Math.floor(sec % 60)
+    return m + ':' + (s < 10 ? '0' : '') + s
+  }
+
+  function sendCmd(cmd) {
+    return fetch(cfg.cmdUrl + '&cmd=' + encodeURIComponent(JSON.stringify(cmd))).then(function (r) {
+      return r.json().catch(function () { return {} }).then(function (j) {
+        if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status))
+        return j
+      })
+    })
+  }
+
+  function renderState(st) {
+    if (!st) return
+    state.current = st.episodeIndex
+    state.lastDuration = st.duration
+    // 播放键 SVG 双态切换（切勿 textContent = '' 清空按钮——会把两个 SVG 子节点从 DOM 里删掉）
+    document.getElementById('ic-play').style.display = st.playing ? 'none' : 'block'
+    document.getElementById('ic-pause').style.display = st.playing ? 'block' : 'none'
+    // 剧名（初始为 cfg 标题兜底「—」，首轮状态到达即回填）
+    var nameEl = document.getElementById('now-name')
+    if (nameEl && !nameEl.dataset.filled) {
+      nameEl.textContent = cfg.title || 'zplayer'
+      nameEl.setAttribute('data-filled', '1')
+    }
+    document.getElementById('now-ep').textContent =
+      '第 ' + (st.episodeIndex + 1) + ' / ' + st.episodeCount + ' 集' + (st.episodeName ? ' · ' + st.episodeName : '')
+    if (!state.seeking) {
+      document.getElementById('cur-time').textContent = fmt(st.currentTime)
+      document.getElementById('dur-time').textContent = fmt(st.duration)
+      if (st.duration > 0) {
+        var pct = (st.currentTime / st.duration) * 100
+        seek.value = String(pct)
+        seek.style.setProperty('--played', pct.toFixed(2) + '%') // 填充渐变跟随
+      }
+    }
+    if (state.lastVol !== st.volume && !volumeDrag) {
+      state.lastVol = st.volume
+      var vol = Math.round((st.volume || 0) * 100)
+      volume.value = String(vol)
+      volume.style.setProperty('--vol', vol + '%')
+      var wave = document.getElementById('mute-wave')
+      if (wave) wave.style.display = vol === 0 ? 'none' : 'block'
+    }
+    if (state.list.length) {
+      var btns = document.querySelectorAll('.ep')
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', Number(btns[i].getAttribute('data-index')) === st.episodeIndex)
+      }
+    }
+    // 投屏设备列表（dlna-search 的回执带 devices；点选投当前集）
+    if (Array.isArray(st.devices)) {
+      var list = document.getElementById('cast-list')
+      list.textContent = ''
+      if (!st.devices.length) {
+        var none = document.createElement('p')
+        none.className = 'lyric-empty'
+        none.textContent = '未发现设备：确认电视与电脑同一网络且支持 DLNA'
+        list.appendChild(none)
+      }
+      st.devices.forEach(function (d, i) {
+        var b = document.createElement('button')
+        b.className = 'cast-dev'
+        b.textContent = d.name || ('设备' + (i + 1))
+        b.addEventListener('click', function () {
+          b.disabled = true
+          act({ type: 'dlna-cast', value: i }).then(function () {
+            list.hidden = true
+          })
+        })
+        list.appendChild(b)
+      })
+      list.hidden = false
+    }
+  }
+
+  function refresh() {
+    return sendCmd({ type: 'state' }).then(function (j) { renderState(j.state) }).catch(function (e) {
+      note(e.message)
+    })
+  }
+
+  function act(cmd) {
+    note('执行中…')
+    return sendCmd(cmd).then(function (j) {
+      note('')
+      hideMsg()
+      renderState(j.state)
+    }).catch(function (e) {
+      note('')
+      showMsg('命令失败：' + e.message + '\\n请确认电脑端停留在播放页')
+    })
+  }
+
+  var volumeDrag = false
+  playBtn.addEventListener('click', function () { act({ type: 'toggle' }) })
+  document.getElementById('back10-btn').addEventListener('click', function () { act({ type: 'seekBy', value: -10 }) })
+  document.getElementById('fwd10-btn').addEventListener('click', function () { act({ type: 'seekBy', value: 10 }) })
+  document.getElementById('prev-btn').addEventListener('click', function () { act({ type: 'episode', value: Math.max(0, state.current - 1) }) })
+  document.getElementById('next-btn').addEventListener('click', function () { act({ type: 'episode', value: state.current + 1 }) })
+  document.getElementById('mute-btn').addEventListener('click', function () { act({ type: 'volume', value: state.lastVol > 0 ? 0 : 1 }) })
+  seek.addEventListener('input', function () {
+    state.seeking = true
+    seek.style.setProperty('--played', seek.value + '%') // 拖动实时填色
+  })
+  seek.addEventListener('change', function () {
+    state.seeking = false
+    act({ type: 'seek', value: (Number(seek.value) / 100) * (state.lastDuration || 0) })
+  })
+  volume.addEventListener('input', function () {
+    volumeDrag = true
+    volume.style.setProperty('--vol', volume.value + '%')
+  })
+  volume.addEventListener('change', function () {
+    volumeDrag = false
+    act({ type: 'volume', value: Number(volume.value) / 100 })
+  })
+
+  // 投屏：搜索 → 选设备投当前集（经桌面 DLNA）
+  document.getElementById('cast-btn').addEventListener('click', function () {
+    var list = document.getElementById('cast-list')
+    if (!list.hidden) { list.hidden = true; return }
+    note('搜索局域网投屏设备…')
+    act({ type: 'dlna-search' }).then(function () { note('') }).catch(function () {})
+  })
+
+  fetch(cfg.episodesUrl).then(function (r) { return r.ok ? r.json() : Promise.reject(new Error(String(r.status))) }).then(function (data) {
+    state.list = data.episodes || []
+    var box = document.getElementById('eps')
+    if (!state.list.length) return
+    var label = document.createElement('p')
+    label.className = 'ep-label'
+    label.textContent = '选集：点集在电脑上切换播放'
+    box.appendChild(label)
+    var grid = document.createElement('div')
+    grid.className = 'eps-grid'
+    state.list.forEach(function (ep, i) {
+      var b = document.createElement('button')
+      b.className = 'ep'
+      b.setAttribute('data-index', String(i))
+      b.textContent = ep.name || ('第' + (i + 1) + '集')
+      b.addEventListener('click', function () { act({ type: 'episode', value: i }) })
+      grid.appendChild(b)
+    })
+    box.appendChild(grid)
+  }).catch(function () {})
+
+  // 状态轮询（页面隐藏时暂停轮询省电）
+  function startPolling() {
+    if (state.polling) return
+    state.polling = setInterval(function () {
+      if (!document.hidden) refresh()
+    }, 2500)
+    refresh()
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refresh()
+  })
+  startPolling()
+})()
+</script>`, head)
+}
 const EXPIRED_HTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -1682,13 +2054,24 @@ body { background: #0d0d12; color: rgba(244,241,232,.7); font-family: -apple-sys
 
 /** 按 share.kind 出对应自包含页（四页共用现有风格与状态行；cfg 只带路由与游标，不带地址）。
  *  headExtra：PWA-lite（manifest/图标/apple 元数据，添加到主屏后全屏打开；SW 需 https，局域网 http 不注册属已知边界） */
-function buildPageHtml(share, id, token) {
+function buildPageHtml(share, id, token, isRemoteEntry) {
   const head = `<link rel="manifest" href="/manifest.webmanifest?token=${token}">
 <link rel="icon" href="/icon.svg?token=${token}">
 <meta name="theme-color" content="#0d0d12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`
   const health = { healthUrl: `/health?token=${token}` }
+  // /remote 入口（路由层已保证仅视频分享会走到这里）
+  if (isRemoteEntry) {
+    return buildRemoteHtml({
+      cmdUrl: `/api/remote?token=${token}&share=${id}`,
+      title: share.title,
+      episodesUrl: `/api/episodes/${id}?token=${token}`,
+      current: share.currentIndex,
+      coverUrl: share.coverUrl,
+      ...health,
+    }, head)
+  }
   if (share.kind === 'music') {
     return buildMusicHtml({
       episodesUrl: `/api/episodes/${id}?token=${token}`,
@@ -1722,6 +2105,8 @@ function buildPageHtml(share, id, token) {
     current: share.currentIndex,
     shareId: id,
     coverUrl: share.coverUrl,
+    remoteUrl: `/remote/${id}?token=${token}`,
+    cmdUrl: `/api/remote?token=${token}&share=${id}`,
     ...health,
   }, head)
 }
@@ -1734,6 +2119,8 @@ function buildPageHtml(share, id, token) {
  * @param {() => string[]} [options.resolveLanAddresses] 局域网地址解析（测试注入 127.0.0.1）
  * @param {(host: string) => Promise<Array<{address: string, family: number}>>} [options.resolveHostname] DNS 解析（测试注入假解析）
  * @param {({reqId: string, shareId: string, epIndex: number}) => void} [options.requestResolve] 渲染层解析请求出口
+ * @param {({reqId: string, shareId: string, cmd: object}) => void} [options.requestCmd] 遥控/进度/投屏命令出口
+ *   （命令与解析共用 zplayer:share:resolve-request 通道：cmd 分支按载荷含 cmd 字段区分）
  *   （非直链媒体地址 / 章节正文：转发渲染层解析，payload 即 zplayer:share:resolve-request
  *   通道消息本身——不带原始地址，渲染层按 shareId 查自己注册的 resolver；
  *   结果经实例 onResolveResult 回传 {url} 或 {content} 或 {error}）
@@ -1955,6 +2342,29 @@ export function createShareServer(options = {}) {
     })
   }
 
+  /** 遥控/进度/投屏命令：同一挂起表与并发上限，渲染层回 {reqId, state}（progress 回空 state 也结算） */
+  function waitRendererCmd(shareId, cmd) {
+    if (pendingResolves.size >= MAX_PENDING_RESOLVES) {
+      return Promise.resolve({ error: '命令过多，请稍后再试' })
+    }
+    const reqId = crypto.randomBytes(8).toString('hex')
+    return new Promise((settle) => {
+      const timer = setTimeout(() => {
+        pendingResolves.delete(reqId)
+        settle({ error: '遥控超时：请确认电脑端停留在播放页' })
+      }, resolveTimeoutMs)
+      pendingResolves.set(reqId, { settle, timer })
+      try {
+        options.requestCmd({ reqId, shareId, cmd })
+      }
+      catch (e) {
+        clearTimeout(timer)
+        pendingResolves.delete(reqId)
+        settle({ error: e?.message || '命令发送失败' })
+      }
+    })
+  }
+
   /** 活跃分享列表（实例方法与 /api/shares 路由共用；url 带当前局域网出口 + token） */
   function listLocalShares() {
     const lan = resolveLan()[0] || '127.0.0.1'
@@ -2047,6 +2457,62 @@ export function createShareServer(options = {}) {
         return
       }
       await handleStream(req, res, target)
+      return
+    }
+
+    // 遥控/进度/投屏统一命令路由（仅视频分享；同一 pendingResolves 表，渲染层回传 {reqId, state}）。
+    // 仅 GET：HEAD 也不放行——stateChanging 命令不该被任何探测性请求触发
+    if (url.pathname === '/api/remote') {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { error: 'method not allowed' })
+        return
+      }
+      const shareId = String(url.searchParams.get('share') || '')
+      const share = shares.get(shareId)
+      if (!share) {
+        sendJson(res, 404, { error: '分享不存在或已过期' })
+        return
+      }
+      if (share.kind !== 'video') {
+        sendJson(res, 400, { error: '仅视频分享支持遥控' })
+        return
+      }
+      let cmd
+      try { cmd = JSON.parse(url.searchParams.get('cmd') || '{}') } catch { cmd = null }
+      // type 白名单（纵深防御：渲染层 handler 是 if/else 白名单式，这里双保险防将来改派发时未知 type 漏过）
+      const CMD_TYPES = ['state', 'toggle', 'seek', 'seekBy', 'volume', 'episode', 'progress', 'dlna-search', 'dlna-cast']
+      if (!cmd || typeof cmd !== 'object' || CMD_TYPES.indexOf(cmd.type) < 0) {
+        sendJson(res, 400, { error: '命令无效' })
+        return
+      }
+      // progress 载荷轻校验：ep/t/dur 必须是非负整数（写桌面播放历史的数据不能被污染成垃圾）
+      if (cmd.type === 'progress') {
+        const okNum = v => Number.isInteger(v) && v >= 0
+        if (!okNum(cmd.ep) || !okNum(cmd.t) || (cmd.dur !== undefined && !okNum(cmd.dur)) || (cmd.dur && cmd.t > cmd.dur)) {
+          sendJson(res, 400, { error: '进度数据无效' })
+          return
+        }
+      }
+      if (!options.requestCmd) {
+        sendJson(res, 503, { error: '桌面端未接入遥控' })
+        return
+      }
+      // progress 是 fire-and-forget（手机观看进度回写桌面历史）：转发即成功，不挂起等回执
+      // ——渲染层每 30s/暂停/播完各发一次，等 300ms 超时是纯浪费还伴 502 日志噪音
+      if (cmd.type === 'progress') {
+        try { options.requestCmd({ reqId: crypto.randomBytes(8).toString('hex'), shareId, cmd }) }
+        catch (e) {
+          console.warn(`[share-server] progress 转发失败 share=${shareId}: ${e?.message || e}`)
+        }
+        sendJson(res, 200, { state: null })
+        return
+      }
+      const result = await waitRendererCmd(shareId, cmd)
+      if (result.error) {
+        sendJson(res, 502, { error: result.error })
+        return
+      }
+      sendJson(res, 200, { state: result.state || null })
       return
     }
 
@@ -2175,9 +2641,10 @@ export function createShareServer(options = {}) {
       return
     }
 
-    // 分享页与列表：/watch·/music·/read·/comic 四个路径都只是入口别名，出哪种页由 share.kind
-    // 决定（扫码老链接 /watch 打开音乐/小说/漫画分享同样照常服务）
-    const pageMatch = url.pathname.match(/^\/(?:watch|music|read|comic)\/([0-9a-f]{8})$/) || url.pathname.match(/^\/api\/episodes\/([0-9a-f]{8})$/)
+    // 分享页与列表：/watch·/music·/read·/comic·/remote 五个路径都只是入口别名，出哪种页由
+    // share.kind 决定（/remote 仅视频分享有内容，其余 kind 落过期页）；扫码老链接照常服务
+    const pageMatch = url.pathname.match(/^\/(?:watch|music|read|comic|remote)\/([0-9a-f]{8})$/) || url.pathname.match(/^\/api\/episodes\/([0-9a-f]{8})$/)
+    const isRemoteEntry = url.pathname.startsWith('/remote/')
     const wantJson = url.pathname.startsWith('/api/episodes/')
     if (!pageMatch) {
       if (wantJson) sendJson(res, 404, { error: 'share not found' })
@@ -2204,7 +2671,12 @@ export function createShareServer(options = {}) {
       return
     }
 
-    sendText(res, 200, buildPageHtml(share, pageMatch[1], token), 'text/html; charset=utf-8')
+    // /remote 入口：非视频分享没有遥控内容，直接落过期页
+    if (isRemoteEntry && share.kind !== 'video') {
+      sendText(res, 404, EXPIRED_HTML, 'text/html; charset=utf-8')
+      return
+    }
+    sendText(res, 200, buildPageHtml(share, pageMatch[1], token, isRemoteEntry), 'text/html; charset=utf-8')
   }
 
   function listenOn(port) {
@@ -2316,7 +2788,11 @@ export function createShareServer(options = {}) {
       state.port = 0
       shares.clear()
       contentKeys.clear()
-      for (const [, pending] of pendingResolves) clearTimeout(pending.timer)
+      // 在途挂起全部结算（服务停了还悬着的 Promise 永远不落——响应随连接销毁，但别漏 settle）
+      for (const [, pending] of pendingResolves) {
+        clearTimeout(pending.timer)
+        pending.settle({ error: '分享服务已停止' })
+      }
       pendingResolves.clear()
     },
 
@@ -2373,7 +2849,10 @@ let resolveBridgeSender = null
 function defaultRequestResolve(request) {
   const sender = resolveBridgeSender
   if (!sender || sender.isDestroyed()) {
-    instance?.onResolveResult(request.reqId, { error: '桌面端未就绪，请在电脑上重新生成海报' })
+    // 播放页已关闭：解析与遥控命令必须立即回终态（手机秒得「未就绪」而不是等满超时）；
+    // 唯一例外是 progress——fire-and-forget 无挂起可结算，静默丢弃即可
+    const fireAndForget = request.cmd && request.cmd.type === 'progress'
+    if (!fireAndForget) instance?.onResolveResult(request.reqId, { error: '桌面端未就绪，请在电脑上重新生成海报' })
     return
   }
   sender.send('zplayer:share:resolve-request', request)
@@ -2384,7 +2863,7 @@ export async function ensureShareServer() {
   if (instance) return instance
   if (pendingEnsure) return pendingEnsure
   pendingEnsure = (async () => {
-    const created = createShareServer({ requestResolve: defaultRequestResolve })
+    const created = createShareServer({ requestResolve: defaultRequestResolve, requestCmd: defaultRequestResolve })
     try {
       await created.start()
       instance = created
@@ -2420,6 +2899,8 @@ export function handleShareResolveReply(payload) {
     lyric: typeof payload.lyric === 'string' ? payload.lyric : undefined,
     content: typeof payload.content === 'string' ? payload.content : undefined,
     pages: Array.isArray(payload.pages) ? payload.pages.filter(p => typeof p === 'string' && !!p) : undefined,
+    // 遥控命令回执：渲染层执行后的桌面播放状态快照（命令路由消费）
+    state: payload.state && typeof payload.state === 'object' ? payload.state : undefined,
     error: typeof payload.error === 'string' ? payload.error : undefined,
   })
 }

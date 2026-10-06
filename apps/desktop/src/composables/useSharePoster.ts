@@ -39,6 +39,17 @@ export interface ShareEntry {
   items: Array<{ name: string, url?: string }>
   /** 手机点播按 epIndex 解析真实内容（video/music 回 url 可带 lyric、novel 回 content、comic 回 pages）；缺省 → 点播解析不可用 */
   resolver?: (epIndex: number) => Promise<{ url: string, lyric?: string } | { content: string } | { pages: string[] }>
+  /** 手机遥控命令执行器（仅视频分享；返回桌面播放状态快照。progress 类命令只需执行不需回执） */
+  commandHandler?: (cmd: {
+    type: 'state' | 'toggle' | 'seek' | 'seekBy' | 'volume' | 'episode' | 'progress' | 'dlna-search' | 'dlna-cast'
+    value?: number
+    ep?: number
+    t?: number
+    dur?: number
+  }) => Promise<{
+    playing?: boolean, currentTime?: number, duration?: number, volume?: number,
+    episodeIndex?: number, episodeCount?: number, episodeName?: string, devices?: Array<{ name: string, controlURL: string }>,
+  } | void>
   /** 陈旧守卫（渲染层自用，不进 IPC payload）：海报生成耗时数秒，返回 true 时丢弃成品不弹窗 */
   isStale?: () => boolean
 }
@@ -89,18 +100,19 @@ function notifyLoading(msg: string): { destroy: () => void } {
   return messageApi ? messageApi.loading(msg, { duration: 0 }) : { destroy: () => {} }
 }
 
-// ─── resolver 注册表（shareId → resolver，Map 保序 = FIFO LRU）───
+// ─── resolver 注册表（shareId → resolver + 可选命令执行器，Map 保序 = FIFO LRU）───
 type ShareResolver = NonNullable<ShareEntry['resolver']>
-const resolvers = new Map<string, ShareResolver>()
+type ShareCommandHandler = NonNullable<ShareEntry['commandHandler']>
+const resolvers = new Map<string, { resolver: ShareResolver, commandHandler?: ShareCommandHandler }>()
 
-function registerResolver(shareId: string, resolver: ShareResolver) {
+function registerResolver(shareId: string, resolver: ShareResolver, commandHandler?: ShareCommandHandler) {
   if (!shareId) {
     // 老主进程 prepare 响应不带 id：海报仍可生成，但手机点播解析无从分派
     console.warn('[share-poster] prepare 响应缺 shareId，手机点播解析不可用')
     return
   }
   resolvers.delete(shareId) // 重注册先删再插 = 刷新为最新
-  resolvers.set(shareId, resolver)
+  resolvers.set(shareId, { resolver, commandHandler })
   while (resolvers.size > MAX_REGISTERED_RESOLVERS) {
     const oldest = resolvers.keys().next().value
     if (oldest === undefined) break
@@ -108,20 +120,41 @@ function registerResolver(shareId: string, resolver: ShareResolver) {
   }
 }
 
-/** onShareResolve 载荷（2026-10 契约）：不再携带 rawUrl，按 shareId 查注册表分派 */
+/** onShareResolve 载荷：{reqId, shareId, epIndex} 解析分支；{reqId, shareId, cmd} 遥控命令分支 */
 interface ShareResolveRequestPayload {
   reqId: string
   shareId: string
-  epIndex: number
+  epIndex?: number
+  cmd?: Parameters<NonNullable<ShareEntry['commandHandler']>>[0]
 }
 
 async function dispatchResolveRequest(payload: ShareResolveRequestPayload) {
   const reqId = payload?.reqId
   if (!reqId) return
+  const registered = resolvers.get(String(payload.shareId || ''))
+  // 命令分支：遥控/进度/投屏（progress 是 fire-and-forget，桌面无挂起等待回执）
+  const cmd = payload.cmd
+  if (cmd) {
+    const handler = registered?.commandHandler
+    if (!handler) {
+      if (cmd.type !== 'progress') {
+        await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, error: '桌面端未接入遥控' }).catch(() => {})
+      }
+      return
+    }
+    try {
+      const state = await handler(cmd)
+      // progress 无挂起等待（回执被丢弃也无碍），其余命令必须回执
+      await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, state: state || {} })
+    }
+    catch (e: any) {
+      await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, error: e?.message || '命令执行失败' }).catch(() => {})
+    }
+    return
+  }
   try {
-    const resolver = resolvers.get(String(payload.shareId || ''))
-    if (!resolver) throw new Error('分享不存在或已过期，请在电脑上重新生成海报')
-    const result = await resolver(Number(payload.epIndex) || 0)
+    if (!registered) throw new Error('分享不存在或已过期，请在电脑上重新生成海报')
+    const result = await registered.resolver(Number(payload.epIndex) || 0)
     if ('url' in result && result.url) {
       await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, url: result.url, lyric: result.lyric })
     }
@@ -178,7 +211,7 @@ async function resolveQrPayload(mode: PosterQrMode, entry: ShareEntry): Promise<
       items: entry.items,
     })) as { ok: boolean, url?: string, id?: string, error?: string } | undefined
     if (res?.ok && res.url) {
-      if (entry.resolver) registerResolver(res.id || '', entry.resolver)
+      if (entry.resolver) registerResolver(res.id || '', entry.resolver, entry.commandHandler)
       return { mode: 'lan', payload: res.url }
     }
     const reason = res?.error || '局域网选集服务未响应'

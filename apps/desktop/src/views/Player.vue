@@ -32,7 +32,7 @@ import SubtitleSearchModal from '@/components/SubtitleSearchModal.vue'
 import TorrentAddModal from '@/components/TorrentAddModal.vue'
 import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
-import { usePlayerCapture } from '@/composables/usePlayerCapture'
+import { usePlayerCapture, type ShareRemoteCommand } from '@/composables/usePlayerCapture'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
@@ -473,6 +473,82 @@ const capture = usePlayerCapture({
     videoId: filmId.value,
     playFlag: playFlag.value,
   }),
+  // 手机遥控命令执行器（/remote 页 → /api/remote → 分享桥分发到这里）：状态快照/传输/音量/
+  // 换集/进度回写/投 DLNA 全部操作本页播放器实例；进度写回复用 persistProgress。
+  // 位次映射：手机侧 ep 是过滤后列表（仅 http 集）的位次，本页 playUrls 是原始列表——
+  // 换集/回写必须经 shareEpisodes 映射回原始位次（混播列表错位同 currentIndex 规约）
+  shareCommandHandler: async (cmd: ShareRemoteCommand) => {
+    const video = videoEl.value
+    const shareEps = shareEpisodesRaw()
+    const origIndexOf = (filteredIdx: number) => shareEps[filteredIdx]?.index
+    const filteredNow = shareEps.findIndex(e => e.index === currentIndex.value) // 桌面当前集 → 过滤位次（回执口径）
+    if (!video) return { playing: false, currentTime: 0, duration: 0, volume: 1, episodeIndex: filteredNow, episodeCount: shareEps.length, episodeName: getEpisodeName(currentIndex.value) }
+    if (cmd.type === 'state') {
+      // 空转：只回状态
+    }
+    else if (cmd.type === 'toggle') {
+      if (video.paused) await video.play().catch(() => {})
+      else video.pause()
+    }
+    else if (cmd.type === 'seek' && Number.isFinite(video.duration)) {
+      video.currentTime = Math.min(Math.max(cmd.value || 0, 0), video.duration)
+    }
+    else if (cmd.type === 'seekBy') {
+      video.currentTime = Math.max(0, video.currentTime + (cmd.value || 0))
+    }
+    else if (cmd.type === 'volume') {
+      video.volume = Math.min(Math.max(cmd.value ?? 1, 0), 1)
+    }
+    else if (cmd.type === 'episode') {
+      const filtered = cmd.value || 0
+      const target = origIndexOf(filtered)
+      if (target === undefined || target === currentIndex.value) {
+        // 越界或就是当前集：直接回当前状态
+      }
+      else if (target >= 0 && target < playUrls.value.length) {
+        switchEpisode(target)
+        // 换集是异步解析链，状态轮询几拍后自然对齐；此处先回切换后上下文
+        return {
+          playing: true, currentTime: 0, duration: 0, volume: video.volume,
+          episodeIndex: filtered, episodeCount: shareEps.length, episodeName: getEpisodeName(target),
+        }
+      }
+    }
+    else if (cmd.type === 'progress') {
+      // 手机观看进度写回桌面播放历史（与本地观看同一张历史表）：
+      // ep 必须映射回原始位次——按桌面 currentIndex 写会污染桌面正在看的集
+      const orig = origIndexOf(cmd.ep || 0)
+      if (filmId.value && orig !== undefined && (cmd.t || 0) > 0) {
+        persistProgressAt(orig, cmd.t || 0, cmd.dur || 0)
+      }
+      return // fire-and-forget：回执被服务端丢弃
+    }
+    else if (cmd.type === 'dlna-search') {
+      const res = (await window.electronAPI?.invoke('zplayer:dlna:search')) as { ok: boolean, devices?: Array<{ friendlyName?: string, controlURL: string }> }
+      return {
+        playing: !video.paused, currentTime: video.currentTime, duration: video.duration, volume: video.volume,
+        episodeIndex: filteredNow, episodeCount: shareEps.length, episodeName: getEpisodeName(currentIndex.value),
+        devices: (res.devices || []).map(d => ({ name: d.friendlyName || 'DLNA 设备', controlURL: d.controlURL })),
+      }
+    }
+    else if (cmd.type === 'dlna-cast') {
+      // 手机选中的是列表位次：从最近一次 search 缓存取 controlURL 投当前集在线地址
+      const res = (await window.electronAPI?.invoke('zplayer:dlna:search')) as { ok: boolean, devices?: Array<{ friendlyName?: string, controlURL: string }> }
+      const dev = (res.devices || [])[cmd.value || 0]
+      if (!dev?.controlURL) throw new Error('设备不存在，请重新搜索')
+      const cast = (await window.electronAPI?.invoke('zplayer:dlna:cast', {
+        controlURL: dev.controlURL,
+        url: currentPlayUrl.value,
+        title: `${filmName.value} · ${getEpisodeName(currentIndex.value)}`,
+      })) as { ok: boolean, error?: string }
+      if (!cast?.ok) throw new Error(cast?.error || '投屏失败')
+      message.success('已投到电视')
+    }
+    return {
+      playing: !video.paused, currentTime: video.currentTime, duration: video.duration, volume: video.volume,
+      episodeIndex: filteredNow, episodeCount: shareEps.length, episodeName: getEpisodeName(currentIndex.value),
+    }
+  },
   notify: (kind, msg) => message[kind](msg),
   notifyLoading: msg => message.loading(msg, { duration: 0 }),
   extendToolbar: camare => injectCacheButton(camare),
@@ -958,6 +1034,11 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
 
 // === 进度保存 ===
 function persistProgress(time: number, duration: number) {
+  persistProgressAt(currentIndex.value, time, duration)
+}
+
+/** 指定集写入（手机遥控 progress 回写用：ep 是过滤后位次经映射后的原始位次） */
+function persistProgressAt(epIndex: number, time: number, duration: number) {
   if (!filmId.value) return
   historyStore.upsert({
     id: filmId.value,
@@ -965,13 +1046,20 @@ function persistProgress(time: number, duration: number) {
     pic: filmPic.value,
     siteId: siteStore.currentSiteId,
     playFlag: playFlag.value,
-    episodeIndex: currentIndex.value,
-    episodeName: getEpisodeName(currentIndex.value),
+    episodeIndex: epIndex,
+    episodeName: getEpisodeName(epIndex),
     playUrls: playUrls.value,
     progress: time,
     duration,
     updatedAt: Date.now(),
   })
+}
+
+/** 手机侧过滤位次 → playUrls 原始位次（shareCommandHandler 的换集/回写映射用） */
+function shareEpisodesRaw(): Array<{ index: number, url: string }> {
+  return playUrls.value
+    .map((raw, i) => ({ index: i, url: parseEpisodeUrl(raw, i).url }))
+    .filter(ep => /^https?:\/\//i.test(ep.url))
 }
 
 function saveProgress() {
