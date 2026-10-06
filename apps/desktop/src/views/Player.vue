@@ -787,8 +787,12 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   playerEpisodeIndex = currentIndex.value
   timeline.beginEpisode()
 
+  // loader 不直接赋 playerLoader：赋值必须发生在下方 session 守卫之后——
+  // 否则挂起更久的迟到实例（如内嵌弹幕 fetch 秒级挂起）返回时会覆盖 B 的活实例
+  // 引用并自毁，playerLoader 永久指向残骸，活实例无人销毁。
+  let loader: Awaited<ReturnType<typeof createDPlayerLoader>> | null = null
   try {
-    playerLoader = await createDPlayerLoader({
+    loader = await createDPlayerLoader({
       container,
       url,
       seek,
@@ -920,14 +924,14 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
 
   // await 窗口守卫:createDPlayerLoader 现在首行动态 import hls/dplayer（必经 await）,
-  // 窗口内用户可能已切集/换线路/卸载页面——迟到的实例若照常接管,旧实例无人销毁,
-  // 两个 DPlayer 挂同一 container（DOM 叠加 + 双音频）。过期实例就地销毁。
-  const created = playerLoader
-  if (!created || session !== skipSession) {
-    try { created?.destroy() } catch {}
+  // 窗口内用户可能已切集/换线路/卸载页面——过期的「本次实例」就地销毁,
+  // 防止两个 DPlayer 挂同一 container（DOM 叠加 + 双音频）。
+  if (!loader || session !== skipSession) {
+    try { loader?.destroy() } catch {}
     return
   }
-  videoEl.value = created.video
+  playerLoader = loader
+  videoEl.value = loader.video
   // 内置相机按钮接本地截图（clone 换节点摘掉 DPlayer 默认「下载 DPlayer.png」回调）
   capture.takeoverToolbar()
 }

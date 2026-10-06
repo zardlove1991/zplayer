@@ -476,6 +476,10 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   const session = ++skipSession
   playerEpisodeIndex = currentIndex.value
   hasSkippedOutro.value = false
+  // loader 不直接赋 playerLoader：赋值必须发生在下方 session 守卫之后——
+  // 否则挂起更久的迟到实例返回时会覆盖新会话的活实例引用并自毁，
+  // playerLoader 永久指向残骸，活实例无人销毁。
+  let loader: Awaited<ReturnType<typeof createDPlayerLoader>> | null = null
 
   // 播放 URL 过代理：B 站等 CDN 强校验 Referer（desktop 靠 Electron session 注入，TV 没有）。
   // 浏览器 dev → /__proxy/（vite 中间件补 Referer + m3u8 广告过滤改写）；
@@ -486,7 +490,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   // onFatalError(→ handlePlaybackFailure,已切线路)再 throw;catch 里据此区分是否需要补失败处理
   const attemptedBefore = attemptedRouteIndexes.size
   try {
-    playerLoader = await createDPlayerLoader({
+    loader = await createDPlayerLoader({
       container,
       url,
       seek,
@@ -578,14 +582,14 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
 
   // await 窗口守卫:createDPlayerLoader 现在首行动态 import hls/dplayer（必经 await）,
-  // 窗口内用户可能已切集/切线路——迟到的实例若照常接管,旧实例无人销毁,
-  // 两个 DPlayer 挂同一 container（DOM 叠加 + 双音频）。过期实例就地销毁。
-  const created = playerLoader
-  if (!created || session !== skipSession) {
-    try { created?.destroy() } catch {}
+  // 窗口内用户可能已切集/切线路——过期的「本次实例」就地销毁,
+  // 防止两个 DPlayer 挂同一 container（DOM 叠加 + 双音频）。
+  if (!loader || session !== skipSession) {
+    try { loader?.destroy() } catch {}
     return
   }
-  videoEl.value = created.video
+  playerLoader = loader
+  videoEl.value = loader.video
 }
 
 function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, session: number): boolean {
