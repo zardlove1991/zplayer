@@ -88,6 +88,10 @@ export interface CreateDPlayerLoaderOptions {
   onWaiting?: OnVideoEvent
   onPlaying?: OnVideoEvent
   onCanPlay?: OnVideoEvent
+  /** DPlayer 内置 hotkey（Space/←→/↑↓，document 级、player.focus 时生效）。默认 true。
+   * 端播放页有自己的快捷键层时必须传 false：两层同时 toggle 会互相抵消
+   * （document 先于 window 冒泡——DPlayer 暂停后端 handler 又 play 回去，空格看似失效）。 */
+  hotkey?: boolean
 }
 
 export interface DPlayerLoader {
@@ -169,6 +173,7 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
     theme: opts.accent ?? currentAccentColor(),
     autoplay: false,
     volume: 0.7,
+    hotkey: opts.hotkey ?? true,
     video: {
       url: playbackUrl,
       type: isHls ? 'customHls' : 'normal',

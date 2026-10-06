@@ -138,7 +138,18 @@ const pinia = createPinia()
 pinia.use(createPersistedState({
   storage: createVersionedStorageLike({
     getItem: key => localStorage.getItem(key),
-    setItem: (key, value) => localStorage.setItem(key, value),
+    setItem: (key, value) => {
+      try {
+        localStorage.setItem(key, value)
+      }
+      catch (e) {
+        // 配额溢出（history 条目含全集 playUrls，500 条上限 ≈ 数 MB，与 novel-cache 等
+        // 同池竞争 10MB/origin）不能让异常沿 pinia $subscribe 传回 mutation 调用点——
+        // timeupdate 的 5s 节流保存会反复炸业务回调；吞掉后内存态本次会话仍正常，
+        // 仅重启丢失。console.error 留下「进度没存上」的现场，不许纯静默。
+        console.error('[persist] localStorage 写入失败（疑似配额溢出），本次会话数据未持久化:', key, e)
+      }
+    },
     removeItem: key => localStorage.removeItem(key),
   }),
 }))

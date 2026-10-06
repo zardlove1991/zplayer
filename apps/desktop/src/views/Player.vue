@@ -678,6 +678,11 @@ onMounted(() => {
 
 onMounted(() => {
   window.addEventListener('keydown', onSubtitleHotkey)
+  // 退出兜底：Cmd+Q/关机时主进程只清子进程服务（before-quit/will-quit），WebContents 直接
+  // 销毁，Vue 组件树不拆卸——onUnmounted 的 saveProgress 不执行，进度只能靠 5s 节流
+  // （丢最近 ≤5s）。beforeunload 在文档卸载期仍可跑同步代码，localStorage.setItem 同步落盘，
+  // 把退出丢进度压到 ≈0（kill -9 除外）。
+  window.addEventListener('beforeunload', saveProgress)
 
   // === torrent 分支（route.query.torrent + file）：跳过 CMS 解析链，直连本地流服务 ===
   const torrentHash = route.query.torrent as string | undefined
@@ -719,6 +724,7 @@ onUnmounted(() => {
   scheduleDataSync()
   handoffToMiniPlayer()
   window.removeEventListener('keydown', onSubtitleHotkey)
+  window.removeEventListener('beforeunload', saveProgress)
   destroyPlayer({ silent: true })
   torrentDetach?.()
 })
@@ -785,6 +791,9 @@ async function resolveAndPlay(index: number, seek = 0) {
     if (!isPageActive || requestSession !== resolveSession) return
     error.value = e.message || '解析失败'
     loading.value = false
+    // 解析失败时旧实例还在播：错误遮罩下漏声，且污染窗口（见 persistProgress 错集守卫）
+    // 会持续到用户操作为止——暂停旧实例把窗口关掉；重试链会 destroy 后重建，不受影响
+    videoEl.value?.pause()
   }
 }
 
@@ -875,6 +884,10 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       // desktop:Electron 完整 Chromium 直连,不需要代理
       proxyUrl: u => u,
       adStripLoader,
+      // 快捷键层（onSubtitleHotkey → handlePlayerHotkey）已全权接管 Space/方向键,
+      // DPlayer 内置 hotkey 必须关:点过播放器后 player.focus=true,两层同按一次空格
+      // 会「DPlayer 暂停 → 本层又 play」互相抵消,表现为空格暂停失效
+      hotkey: false,
       // desktop 独有:弹幕 + 右键标记片头/片尾
       extendOptions: async (options) => {
         // DPlayer 内置截图按钮（接管逻辑见 usePlayerCapture.takeoverToolbar）
@@ -1034,6 +1047,13 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
 
 // === 进度保存 ===
 function persistProgress(time: number, duration: number) {
+  // 错集守卫：切集后 currentIndex 已指向新集而旧 video 尚未销毁（解析窗口，解析失败时
+  // 窗口无限期），此刻旧集 timeupdate 的节流保存会把旧集位置写进新集条目——若在开播前
+  // 退出则永久污染，下次续播跳到旧集的某个位置。playerEpisodeIndex 是当前 video 实际
+  // 属于的集（initPlayer 赋值），两者不一致 = video 与集号错位，不写。
+  // 切集兜底 saveProgress 在 currentIndex 变更前调用，不受影响；手机遥控回写走
+  // persistProgressAt（调用方显式给集号）也不经过这里。
+  if (playerEpisodeIndex !== currentIndex.value) return
   persistProgressAt(currentIndex.value, time, duration)
 }
 

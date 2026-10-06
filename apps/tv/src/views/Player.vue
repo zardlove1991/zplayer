@@ -168,6 +168,10 @@ onMounted(() => {
   suspendTvNavigation()
   clearTvFocus()
   window.addEventListener('keydown', onTvKey, true)
+  // 退出兜底：App 退到后台被杀 / WebView 销毁时 Vue 组件树不拆卸，onUnmounted 的
+  // saveProgress 不执行，进度只能靠 5s 节流。beforeunload 在文档卸载期仍可跑同步代码，
+  // localStorage.setItem 同步落盘，把退出丢进度压到 ≈0（强杀除外）。
+  window.addEventListener('beforeunload', saveProgress)
 
   if (!applyPlaybackRoute(initialRouteIndex)) {
     showPlaybackError('没有播放地址')
@@ -191,6 +195,7 @@ onUnmounted(() => {
   saveProgress()
   destroyPlayer()
   window.removeEventListener('keydown', onTvKey, true)
+  window.removeEventListener('beforeunload', saveProgress)
   resumeTvNavigation()
 })
 
@@ -261,6 +266,10 @@ function showPlaybackError(message: string) {
   loading.value = false
   buffering.value = false
   playing.value = false
+  // 所有线路都失败后的终态：暂停旧实例（错误遮罩下不该漏声，旧集 timeupdate 的节流
+  // 保存也会把进度错写进 currentIndex 已指向的集，见 persistProgress 错集守卫）。
+  // 自动换线过程中不暂停——switchPlaybackRoute 还要用 currentTime 续播新线路。
+  videoEl.value?.pause()
   showControls.value = true
   resumeTvNavigation()
   nextTick(() => focusTvElement((playUrls.value.length ? retryButtonRef : detailButtonRef).value))
@@ -497,6 +506,9 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       // TV dev 走 /__proxy/,Capacitor 原生态 proxyUrl 原样返回
       proxyUrl,
       adStripLoader,
+      // onTvKey 已接管 Enter/方向键（window capture 阶段），DPlayer 内置 hotkey 必须关：
+      // 两层同按会叠加（方向键 ±10s + DPlayer ±5s、音量双份 ±10%）
+      hotkey: false,
       onMetadata: ({ video, player }) => {
         loading.value = false
         autoSwitchMessage.value = ''
@@ -624,6 +636,10 @@ function destroyPlayer() {
 let lastSaveTime = 0
 
 function persistProgress(time: number, duration: number) {
+  // 错集守卫（对齐 desktop）：切集后 currentIndex 已指向新集而旧 video 尚未销毁（解析
+  // 窗口，解析失败时窗口无限期），旧集 timeupdate 的节流保存会把旧集位置写进新集条目，
+  // 开播前退出则永久污染。playerEpisodeIndex 是当前 video 实际属于的集（initPlayer 赋值）。
+  if (playerEpisodeIndex !== currentIndex.value) return
   if (!filmId.value) return
   historyStore.upsert({
     id: filmId.value,
