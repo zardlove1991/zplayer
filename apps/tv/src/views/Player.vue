@@ -185,6 +185,9 @@ onMounted(() => {
 onUnmounted(() => {
   isPageActive = false
   resolveSession++
+  // 作废在飞的 createDPlayerLoader：卸载后返回的实例走 initPlayer 的 await 窗口守卫就地销毁，
+  // 不再向游离 DOM 挂 DPlayer
+  skipSession++
   saveProgress()
   destroyPlayer()
   window.removeEventListener('keydown', onTvKey, true)
@@ -574,7 +577,15 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
     return
   }
 
-  videoEl.value = playerLoader!.video
+  // await 窗口守卫:createDPlayerLoader 现在首行动态 import hls/dplayer（必经 await）,
+  // 窗口内用户可能已切集/切线路——迟到的实例若照常接管,旧实例无人销毁,
+  // 两个 DPlayer 挂同一 container（DOM 叠加 + 双音频）。过期实例就地销毁。
+  const created = playerLoader
+  if (!created || session !== skipSession) {
+    try { created?.destroy() } catch {}
+    return
+  }
+  videoEl.value = created.video
 }
 
 function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, session: number): boolean {

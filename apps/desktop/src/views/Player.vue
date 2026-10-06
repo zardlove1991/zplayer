@@ -634,6 +634,9 @@ onMounted(() => {
 onUnmounted(() => {
   isPageActive = false
   resolveSession++
+  // 作废在飞的 createDPlayerLoader：卸载后返回的实例走 initPlayer 的 await 窗口守卫就地销毁，
+  // 不再向游离 DOM 挂 DPlayer
+  skipSession++
   saveProgress()
   // Emby 源：结束回报（Stopped + 清会话，服务端标记「已看/继续观看」）
   endEmbyPlayback(videoEl.value?.currentTime)
@@ -916,7 +919,15 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
     return
   }
 
-  videoEl.value = playerLoader!.video
+  // await 窗口守卫:createDPlayerLoader 现在首行动态 import hls/dplayer（必经 await）,
+  // 窗口内用户可能已切集/换线路/卸载页面——迟到的实例若照常接管,旧实例无人销毁,
+  // 两个 DPlayer 挂同一 container（DOM 叠加 + 双音频）。过期实例就地销毁。
+  const created = playerLoader
+  if (!created || session !== skipSession) {
+    try { created?.destroy() } catch {}
+    return
+  }
+  videoEl.value = created.video
   // 内置相机按钮接本地截图（clone 换节点摘掉 DPlayer 默认「下载 DPlayer.png」回调）
   capture.takeoverToolbar()
 }

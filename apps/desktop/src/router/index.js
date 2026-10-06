@@ -91,3 +91,15 @@ const router = createRouter({
 })
 
 export default router
+
+// 懒加载新增失败面：动态 chunk 加载失败（包损坏/磁盘错误等，极低概率）时
+// 路由切换会静默卡死。兜底：重载一次重取全部 chunk，sessionStorage 防失败循环。
+let reloadAttempted = false
+router.onError((error, to) => {
+  console.error('[router] navigation failed:', to?.fullPath, error)
+  if (!reloadAttempted && !sessionStorage.getItem('__router_reload__')) {
+    reloadAttempted = true
+    try { sessionStorage.setItem('__router_reload__', '1') } catch {}
+    window.location.reload()
+  }
+})
