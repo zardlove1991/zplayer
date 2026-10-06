@@ -29,6 +29,7 @@ import PanSettings from '../components/settings/PanSettings.vue'
 import MagnetSearchSettings from '../components/settings/MagnetSearchSettings.vue'
 import TvboxSettings from '../components/settings/TvboxSettings.vue'
 import EmbySettings from '../components/settings/EmbySettings.vue'
+import ShareSettings from '../components/settings/ShareSettings.vue'
 import NewsSettings from '../components/settings/NewsSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
 import type { AiTransferInput, SyncTransferSnapshot } from '../components/settings/config-transfer'
@@ -73,7 +74,7 @@ const tmdbTransfer = ref<string>(settingStore.tmdbApiKey)
 
 const SETTINGS_SECTIONS = [
   'sources', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'tvbox', 'news', 'emby', 'about',
+  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'tvbox', 'news', 'emby', 'share', 'about',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
@@ -138,6 +139,7 @@ function goSection(section: string) {
         <MagnetSearchSettings v-else-if="activeSection === 'magnet-search'" />
         <TvboxSettings v-else-if="activeSection === 'tvbox'" />
         <EmbySettings v-else-if="activeSection === 'emby'" />
+        <ShareSettings v-else-if="activeSection === 'share'" />
         <NewsSettings v-else-if="activeSection === 'news'" />
         <AboutSettings v-else />
       </KeepAlive>

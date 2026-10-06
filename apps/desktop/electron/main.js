@@ -29,7 +29,7 @@ import { ensurePanService, restartPanService, stopPanService, getPanServiceInfo 
 import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy-gateway.js'
 import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_EXTENSIONS } from './local-media-service.js'
 import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } from './webdav-media-service.js'
-import { prepareShare, stopShareServer, handleShareResolveReply } from './share-server.js'
+import { prepareShare, stopShareServer, handleShareResolveReply, listActiveShares, revokeShareById } from './share-server.js'
 import { buildResourceHeaders, cancelActiveDownload, downloadWithFetch } from './cache-downloader.js'
 import { registerIpcFetchService, tmdbProxyProbe, applyTmdbSessionProxy } from './ipc-fetch-service.js'
 import { listMp4Exportables, exportManifestToMp4, cancelMp4Export } from './cache-export-mp4.js'
@@ -581,6 +581,10 @@ ipcMain.handle('zplayer:share:prepare', async (event, payload) => {
 ipcMain.handle('zplayer:share:resolve-reply', (_event, payload) => {
   handleShareResolveReply(payload)
 })
+
+// 扫码分享管理（设置页「扫码分享」面板）：活跃列表 + 单个失效
+ipcMain.handle('zplayer:share:list', () => listActiveShares())
+ipcMain.handle('zplayer:share:revoke', (_event, payload) => revokeShareById(payload?.id))
 
 // ========== IPC：截图/GIF 一键分享到微信（zplayer:share）==========
 // 微信 PC 客户端没有对第三方程序开放"直接发送给好友"的 API，业界通行方案

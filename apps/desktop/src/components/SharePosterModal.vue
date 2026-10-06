@@ -15,6 +15,7 @@ const {
   posterSave,
   posterCopy,
   switchPosterQrMode,
+  refreshPosterQr,
   closePosterModal,
 } = useSharePoster()
 
@@ -53,6 +54,10 @@ registerSharePosterMessageApi(useMessage())
           <button class="share-btn poster-btn text-btn" :disabled="posterGenerating" @click="switchPosterQrMode">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5A5 5 0 0 1 12 3.6M13.5 10.5A5 5 0 0 1 4 12.4M12 1.2v2.6h-2.6M4 14.8v-2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             {{ posterQrMode === 'lan' ? '二维码改用播放地址' : '二维码改用局域网选集页' }}
+          </button>
+          <button class="share-btn poster-btn text-btn" :disabled="posterGenerating" @click="refreshPosterQr" title="分享超过 8 个被淘汰或手动失效后，重新生成一个可用的二维码">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.3 6.6A5.5 5.5 0 1 0 13.9 9M13.5 2.6v3.2h-3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            刷新二维码
           </button>
         </div>
         <p class="poster-side-foot">{{ posterQrMode === 'lan'

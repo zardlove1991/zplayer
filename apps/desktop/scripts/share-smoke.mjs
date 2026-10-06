@@ -1,8 +1,9 @@
 // 局域网分享服务多类型（video/music/novel/comic）端到端冒烟（plain node，零 Electron 依赖）：
 // createShareServer 注入 fetchUpstream / resolveLanAddresses / resolveHostname / requestResolve
 // 假件，服务真实监听临时端口，手机侧用真 fetch 打真实 HTTP 往返（风格照 drpy-gateway-test.mjs）。
-// 覆盖：三种 kind 的 prepare→页面→列表；/api/resolve 直链快路径与渲染层解析两条路径；
-// /api/content 正文（512KB 上限）；token 门禁；上游 host 门禁拒绝；m3u8 改写与二进制段透传。
+// 覆盖：四种 kind 的 prepare→页面→列表；/api/resolve 直链快路径与渲染层解析两条路径；
+// /api/content 正文（512KB 上限）；/api/pages 漫画图片代理化；token 门禁；上游 host 门禁拒绝；
+// m3u8 改写与二进制段透传；生命周期（list/revoke/内容去重/root 302/manifest/icon/健康横幅）。
 // 用法：node scripts/share-smoke.mjs（全过退出码 0，任何一项 FAIL 退出码 1）
 import { createShareServer } from '../electron/share-server.js'
 
@@ -273,6 +274,51 @@ let videoId = ''
   resolveScripts.set(`${cid}:1`, { error: '桌面端解析失败' })
   const err = await getJson(`/api/pages?token=${token}&share=${cid}&ep=1`)
   check('api/pages 渲染层 error → 502 透传原因', err.res.status === 502 && err.data.error === '桌面端解析失败')
+}
+
+// ── 5.8 生命周期：list/revoke/去重/root 跳转/manifest/icon/健康检测 ──
+{
+  console.log('[smoke] 生命周期：list/revoke/去重/root/manifest/health')
+  const a = server.prepare({ kind: 'video', title: '生命周期A', currentIndex: 0, items: [{ name: '第1集', url: 'https://cdn.example.com/dir/1.m3u8' }] })
+  check('生命周期 prepare ok', a.ok)
+
+  const listed = await (await getJson(`/api/shares?token=${token}`)).data
+  check('api/shares 列表含新分享（title/kind/createdAt 齐全）',
+    listed.shares.some(s => s.id === a.id && s.kind === 'video' && s.title === '生命周期A' && s.createdAt > 0))
+
+  // 内容去重：同内容（换初始集）复用 shareId，不新增条目
+  const a2 = server.prepare({ kind: 'video', title: '生命周期A', currentIndex: 0, items: [{ name: '第1集', url: 'https://cdn.example.com/dir/1.m3u8' }] })
+  const afterDedup = await (await getJson(`/api/shares?token=${token}`)).data
+  check('同内容 prepare 去重（复用 shareId）', a2.ok && a2.id === a.id && afterDedup.shares.filter(s => s.title === '生命周期A').length === 1)
+
+  // root：有分享 302 到最新一条
+  const root = await fetch(`${BASE}/?token=${token}`, { redirect: 'manual' })
+  const latest = (await (await getJson(`/api/shares?token=${token}`)).data).shares.slice(-1)[0]
+  check('root 302 → 最新分享', root.status === 302 && root.headers.get('location') === latest.url)
+
+  // manifest + icon
+  const manifest = await (await getJson(`/manifest.webmanifest?token=${token}`)).data
+  check('manifest 字段齐全（standalone/start_url/icon）',
+    manifest.start_url === `/?token=${token}` && manifest.display === 'standalone' && manifest.icons[0].src.includes('/icon.svg'))
+  const icon = await fetch(`${BASE}/icon.svg?token=${token}`)
+  check('icon.svg 200', icon.status === 200 && (await icon.text()).includes('<svg'))
+
+  // 健康检测端点
+  const health = await (await getJson(`/health?token=${token}`)).data
+  check('health 端点（横幅轮询用）', health.ok === true)
+
+  // 页面带离线横幅 + 检测脚本 + manifest 链接
+  const pageHtml = await (await fetch(a.url)).text()
+  check('页面含离线横幅/检测脚本/manifest 链接',
+    pageHtml.includes('id="offline-banner"') && pageHtml.includes('checkHealth') && pageHtml.includes('rel="manifest"'))
+
+  // revoke：列表消失 + 扫码 404 + 再 revoke ok:false
+  const revoked = await (await getJson(`/api/shares/revoke?token=${token}&id=${a.id}`)).data
+  const afterRevoke = await (await getJson(`/api/shares?token=${token}`)).data
+  const dead = await fetch(a.url)
+  const revokeAgain = await (await getJson(`/api/shares/revoke?token=${token}&id=${a.id}`)).data
+  check('revoke 失效（列表消失/扫码 404/重复 revoke ok:false）',
+    revoked.ok === true && !afterRevoke.shares.some(s => s.id === a.id) && dead.status === 404 && revokeAgain.ok === false)
 }
 
 // ── 6. 跨 kind 边界与未知分享 ──

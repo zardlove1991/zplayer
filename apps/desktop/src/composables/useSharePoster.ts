@@ -255,6 +255,14 @@ async function switchPosterQrMode() {
   if (lastEntry) await generatePoster(next, lastEntry)
 }
 
+/** 刷新二维码：同一 entry 重新 prepare（新 shareId 挪到 LRU 最新位 + 重注册 resolver），
+ * 二维码/选集页立即恢复可用。老海报被 LRU 淘汰或手动失效后用它救回 */
+async function refreshPosterQr() {
+  if (!posterModal.value || posterGenerating.value || !lastEntry) return
+  posterAction.value = ''
+  await generatePoster(posterQrMode.value, lastEntry)
+}
+
 async function posterShareToWeixin() {
   const modal = posterModal.value
   if (!modal || posterAction.value) return
@@ -500,6 +508,7 @@ export function useSharePoster(): {
   posterQrMode: typeof posterQrMode
   openShare: typeof openShare
   switchPosterQrMode: typeof switchPosterQrMode
+  refreshPosterQr: typeof refreshPosterQr
   posterShareToWeixin: typeof posterShareToWeixin
   posterSave: typeof posterSave
   posterCopy: typeof posterCopy
@@ -512,6 +521,7 @@ export function useSharePoster(): {
     posterQrMode,
     openShare,
     switchPosterQrMode,
+    refreshPosterQr,
     posterShareToWeixin,
     posterSave,
     posterCopy,

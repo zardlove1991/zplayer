@@ -795,3 +795,107 @@ describe('comic 分享（/api/pages 图片路由 + 页面 + kind 边界）', () 
     expect((await fetch(`http://127.0.0.1:${comicServer.port}/api/pages?token=${token}&share=00000000&ep=0`)).status).toBe(404)
   })
 })
+
+describe('分享生命周期管理（list/revoke/root/manifest/icon/离线横幅）', () => {
+  const mgr = createShareServer({
+    port: 0,
+    resolveLanAddresses: () => ['127.0.0.1'],
+    requestResolve: (request) => {
+      mgr.onResolveResult(request.reqId, { url: 'https://cdn.x.com/a.m3u8' })
+    },
+  })
+  const token = mgr.token
+
+  afterAll(() => mgr.stop())
+
+  it('listShares：登记后列出（kind/title/createdAt/url 带 token）', async () => {
+    await mgr.start()
+    const r = mgr.prepare({ kind: 'video', title: '管理测试', currentIndex: 0, items: [{ name: '第1集', url: 'https://cdn.x.com/1.m3u8' }] })
+    const list = mgr.listShares()
+    expect(list).toHaveLength(1)
+    expect(list[0].id).toBe(r.id)
+    expect(list[0].kind).toBe('video')
+    expect(list[0].title).toBe('管理测试')
+    expect(list[0].createdAt).toBeGreaterThan(0)
+    expect(list[0].url).toContain(`/watch/${r.id}?token=${token}`)
+  })
+
+  it('api/shares：GET 列表（token 门控）+ revoke 失效后列表与扫码同步消失', async () => {
+    const r = mgr.prepare({ kind: 'music', title: '待失效', items: [{ name: '歌' }] })
+    const listed = await (await fetch(`http://127.0.0.1:${mgr.port}/api/shares?token=${token}`)).json()
+    expect(listed.shares.map(s => s.id)).toContain(r.id)
+    expect((await fetch(`http://127.0.0.1:${mgr.port}/api/shares`)).status).toBe(403)
+    const revoked = await (await fetch(`http://127.0.0.1:${mgr.port}/api/shares/revoke?token=${token}&id=${r.id}`)).json()
+    expect(revoked.ok).toBe(true)
+    expect(mgr.listShares().some(s => s.id === r.id)).toBe(false)
+    // 失效后扫码 → 404 过期页
+    expect((await fetch(r.url)).status).toBe(404)
+  })
+
+  it('root：无分享落引导页；有分享 302 到最新一条', async () => {
+    const none = await fetch(`http://127.0.0.1:${mgr.port}/?token=${token}`, { redirect: 'manual' })
+    if (mgr.listShares().length === 0) {
+      expect(none.status).toBe(200)
+      expect(await none.text()).toContain('还没有活跃的分享')
+    }
+    const r = mgr.prepare({ kind: 'novel', title: '跳转目标', items: [{ name: '第一章', url: 'ch-1' }] })
+    const redir = await fetch(`http://127.0.0.1:${mgr.port}/?token=${token}`, { redirect: 'manual' })
+    expect(redir.status).toBe(302)
+    expect(redir.headers.get('location')).toBe(r.url)
+  })
+
+  it('manifest + icon：token 门控、manifest 字段齐全、icon 为 svg', async () => {
+    expect((await fetch(`http://127.0.0.1:${mgr.port}/manifest.webmanifest`)).status).toBe(403)
+    const m = await (await fetch(`http://127.0.0.1:${mgr.port}/manifest.webmanifest?token=${token}`)).json()
+    expect(m.start_url).toBe(`/?token=${token}`)
+    expect(m.display).toBe('standalone')
+    expect(m.icons[0].src).toContain('/icon.svg')
+    const icon = await fetch(`http://127.0.0.1:${mgr.port}/icon.svg?token=${token}`)
+    expect(icon.status).toBe(200)
+    expect(await icon.text()).toContain('<svg')
+  })
+
+  it('页面带离线横幅 + 健康检测脚本 + manifest 链接', async () => {
+    const r = mgr.prepare({ kind: 'video', title: '横幅检查', currentIndex: 0, items: [{ name: '第1集', url: 'https://cdn.x.com/1.m3u8' }] })
+    const html = await (await fetch(r.url)).text()
+    expect(html).toContain('id="offline-banner"')
+    expect(html).toContain('checkHealth')
+    expect(html).toContain('rel="manifest"')
+    expect(html).toContain('电脑可能已休眠')
+  })
+
+  it('prepare 内容去重：同内容复用 shareId（不搅动 LRU），失效后重建为新 id', async () => {
+    const dedupe = createShareServer({ port: 0, resolveLanAddresses: () => ['127.0.0.1'] })
+    await dedupe.start()
+    const a1 = dedupe.prepare({ kind: 'video', title: '剧A', currentIndex: 0, items: [{ name: '第1集', url: 'https://cdn.x.com/a1.m3u8' }] })
+    const b = dedupe.prepare({ kind: 'video', title: '剧B', currentIndex: 0, items: [{ name: '第1集', url: 'https://cdn.x.com/b1.m3u8' }] })
+    const a2 = dedupe.prepare({ kind: 'video', title: '剧A', currentIndex: 2, items: [{ name: '第1集', url: 'https://cdn.x.com/a1.m3u8' }] })
+    // 同内容（currentIndex 不同也算同内容）→ 复用 id、初始集校准、不新增条目
+    expect(a2.id).toBe(a1.id)
+    expect(dedupe.listShares()).toHaveLength(2)
+    expect(dedupe.listShares().find(s => s.id === a1.id).url).toBe(a2.url)
+    // 失效后再 prepare 同内容 → 重建为新 id
+    dedupe.revokeShare(a1.id)
+    const a3 = dedupe.prepare({ kind: 'video', title: '剧A', currentIndex: 0, items: [{ name: '第1集', url: 'https://cdn.x.com/a1.m3u8' }] })
+    expect(a3.id).not.toBe(a1.id)
+    expect(b.url).not.toBe(a3.url)
+    dedupe.stop()
+  })
+
+  it('prepare 去重不搅动 LRU：重复生成同一内容不会淘汰其他分享', async () => {
+    const churn = createShareServer({ port: 0, resolveLanAddresses: () => ['127.0.0.1'] })
+    await churn.start()
+    const first = churn.prepare({ kind: 'video', title: '最早的', items: [{ name: '第1集', url: 'https://cdn.x.com/f.m3u8' }] })
+    for (let i = 0; i < 3; i++) {
+      churn.prepare({ kind: 'video', title: ' filler' + i, items: [{ name: '第1集', url: 'https://cdn.x.com/f' + i + '.m3u8' }] })
+    }
+    // 反复重新生成同一部剧（刷新二维码场景）
+    for (let i = 0; i < 5; i++) {
+      churn.prepare({ kind: 'video', title: '反复生成', items: [{ name: '第1集', url: 'https://cdn.x.com/r.m3u8' }] })
+    }
+    const titles = churn.listShares().map(s => s.title)
+    expect(titles).toContain('最早的') // 未被反复生成的内容挤掉
+    expect(churn.listShares().find(s => s.id === first.id)).toBeDefined()
+    churn.stop()
+  })
+})

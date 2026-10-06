@@ -16,6 +16,7 @@ import {
   SearchOutline,
   NewspaperOutline,
   TvOutline,
+  ShareSocialOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -44,6 +45,7 @@ const navGroups: NavGroup[] = [
       { id: 'pan', label: '网盘搜索', icon: CloudOutline },
       { id: 'news', label: '新闻', icon: NewspaperOutline },
       { id: 'emby', label: 'Emby', icon: ServerOutline },
+      { id: 'share', label: '扫码分享', icon: ShareSocialOutline },
     ],
   },
   {

@@ -391,18 +391,24 @@ function pageCfgJson(cfg) {
 }
 
 /** 页面骨架（doctype/head/共享样式 + 追加样式），body 内容由各页自带 */
-function pageShell(title, extraCss, bodyHtml) {
+function pageShell(title, extraCss, bodyHtml, headExtra) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title}</title>
+${headExtra || ''}
 <style>
 ${PAGE_CSS}${extraCss}
 </style>
+<style>
+/* 四页共享：电脑离线横幅（健康检测失败时显示，setOffline 各页自控） */
+#offline-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 9; padding: 8px 14px; text-align: center; font-size: 12px; line-height: 1.6; background: #b45309; color: #fff; }
+</style>
 </head>
 <body>
+<div id="offline-banner" hidden>电脑可能已休眠、锁屏或离开了同一 Wi-Fi，播放可能中断</div>
 ${bodyHtml}
 </body>
 </html>`
@@ -419,7 +425,7 @@ const WATCH_CSS = `
 #seek-flash.show { animation: seekflash .7s ease; }
 @keyframes seekflash { 0% { opacity: 0 } 25% { opacity: 1 } 100% { opacity: 0 } }`
 
-export function buildWatchHtml(cfg) {
+export function buildWatchHtml(cfg, head) {
   const json = pageCfgJson(cfg)
   return pageShell('zplayer · 选集', WATCH_CSS, `<header>
   <h1 id="film-title">zplayer</h1>
@@ -452,6 +458,21 @@ export function buildWatchHtml(cfg) {
   var lastTapX = 0
   var lastPosSave = 0
   var wakeLock = null
+
+  // ── 电脑健康检测：休眠/断开时给明确状态而不是无限缓冲 ──
+  var offline = false
+  function setOffline(v) {
+    if (v === offline) return
+    offline = v
+    var b = document.getElementById('offline-banner')
+    if (b) b.hidden = !v
+  }
+  function checkHealth() {
+    if (document.hidden || !cfg.healthUrl) return
+    fetch(cfg.healthUrl, { cache: 'no-store' }).then(function (r) { setOffline(!r.ok) }).catch(function () { setOffline(true) })
+  }
+  setInterval(checkHealth, 10000)
+  checkHealth()
 
   function fmt(sec) {
     if (!Number.isFinite(sec) || sec < 0) sec = 0
@@ -784,7 +805,7 @@ export function buildWatchHtml(cfg) {
       '<p class="fatal">分享不存在、已过期，或电脑上的 zplayer 已关闭。<br>请在电脑上重新生成海报后扫码。</p>'
   })
 })()
-</script>`)
+</script>`, head)
 }
 
 /**
@@ -800,7 +821,7 @@ export function buildWatchHtml(cfg) {
  * 锁屏控制、播完自动连播。歌曲列表保留在下方，正在播高亮 + 滚动跟随。
  * 点播经 /api/resolve（渲染层解析流地址 + 顺带回传 LRC 原文），audio 走 /stream 代理。
  */
-export function buildMusicHtml(cfg) {
+export function buildMusicHtml(cfg, head) {
   const json = pageCfgJson(cfg)
   return pageShell('zplayer · 音乐分享', MUSIC_CSS, `<header>
   <h1 id="film-title">zplayer</h1>
@@ -853,6 +874,21 @@ export function buildMusicHtml(cfg) {
   var icPause = document.getElementById('ic-pause')
   var seeking = false
   var coverOk = false
+
+  // ── 电脑健康检测：休眠/断开时给明确状态而不是无限缓冲 ──
+  var offline = false
+  function setOffline(v) {
+    if (v === offline) return
+    offline = v
+    var b = document.getElementById('offline-banner')
+    if (b) b.hidden = !v
+  }
+  function checkHealth() {
+    if (document.hidden || !cfg.healthUrl) return
+    fetch(cfg.healthUrl, { cache: 'no-store' }).then(function (r) { setOffline(!r.ok) }).catch(function () { setOffline(true) })
+  }
+  setInterval(checkHealth, 10000)
+  checkHealth()
 
   function showMsg(text) { msg.textContent = text; msg.style.display = 'flex' }
   function hideMsg() { msg.style.display = 'none' }
@@ -1143,7 +1179,7 @@ export function buildMusicHtml(cfg) {
       '<p class="fatal">分享不存在、已过期，或电脑上的 zplayer 已关闭。<br>请在电脑上重新生成海报后扫码。</p>'
   })
 })()
-</script>`)
+</script>`, head)
 }
 
 /**
@@ -1154,7 +1190,7 @@ export function buildMusicHtml(cfg) {
  * 正文按 \n 逐行 textContent 分段渲染，绝不 innerHTML（正文来自桌面端解析的任意源页面，
  * 必须当不可信内容处理）。
  */
-export function buildNovelHtml(cfg) {
+export function buildNovelHtml(cfg, head) {
   const json = pageCfgJson(cfg)
   return pageShell('zplayer · 小说分享', NOVEL_CSS + READER_CSS, `<header>
   <h1 id="film-title">zplayer</h1>
@@ -1206,6 +1242,21 @@ export function buildNovelHtml(cfg) {
   var reader = document.getElementById('reader')
   var contentBox = document.getElementById('content')
   var progress = document.getElementById('progress')
+
+  // ── 电脑健康检测：休眠/断开时给明确状态而不是无限缓冲 ──
+  var offline = false
+  function setOffline(v) {
+    if (v === offline) return
+    offline = v
+    var b = document.getElementById('offline-banner')
+    if (b) b.hidden = !v
+  }
+  function checkHealth() {
+    if (document.hidden || !cfg.healthUrl) return
+    fetch(cfg.healthUrl, { cache: 'no-store' }).then(function (r) { setOffline(!r.ok) }).catch(function () { setOffline(true) })
+  }
+  setInterval(checkHealth, 10000)
+  checkHealth()
 
   var FONT_STEPS = [16, 18, 20, 22, 24, 28]
   var THEME_KEYS = ['light', 'sepia', 'green', 'dark']
@@ -1400,7 +1451,7 @@ export function buildNovelHtml(cfg) {
     reader.classList.toggle('immersive')
   })
 })()
-</script>`)
+</script>`, head)
 }
 
 const COMIC_CSS = `
@@ -1423,7 +1474,7 @@ const COMIC_CSS = `
  * 漫画分享页：章节列表 → 点话取图片页（/api/pages 回相对代理路径数组）→ 竖向图片流
  * （原生 loading=lazy 逐屏加载，图片经 /stream 代理带 UA/Referer/门禁）。
  */
-export function buildComicHtml(cfg) {
+export function buildComicHtml(cfg, head) {
   const json = pageCfgJson(cfg)
   return pageShell('zplayer · 漫画分享', COMIC_CSS, `<header>
   <h1 id="film-title">zplayer</h1>
@@ -1448,12 +1499,27 @@ export function buildComicHtml(cfg) {
 <script>
 (function () {
   var cfg = window.__SHARE__ || {}
-  var state = { list: [], current: cfg.current || 0, autoNext: true, loadingChapter: false, scrolledSinceOpen: false }
+  var state = { list: [], current: cfg.current || 0, autoNext: true, loadingChapter: false, scrolledSinceOpen: false, preloaded: {} }
   var msg = document.getElementById('msg')
   var statusEl = document.getElementById('net-status')
   var epsBox = document.getElementById('eps')
   var reader = document.getElementById('reader')
   var pagesBox = document.getElementById('pages')
+
+  // ── 电脑健康检测：休眠/断开时给明确状态而不是无限缓冲 ──
+  var offline = false
+  function setOffline(v) {
+    if (v === offline) return
+    offline = v
+    var b = document.getElementById('offline-banner')
+    if (b) b.hidden = !v
+  }
+  function checkHealth() {
+    if (document.hidden || !cfg.healthUrl) return
+    fetch(cfg.healthUrl, { cache: 'no-store' }).then(function (r) { setOffline(!r.ok) }).catch(function () { setOffline(true) })
+  }
+  setInterval(checkHealth, 10000)
+  checkHealth()
 
   function showMsg(text) { msg.textContent = text; msg.style.display = 'flex' }
   function hideMsg() { msg.style.display = 'none' }
@@ -1477,6 +1543,11 @@ export function buildComicHtml(cfg) {
     markActive()
     state.loadingChapter = true
     note('加载章节图片…')
+    // 预加载命中：上一话打开时已后台取好本话图片列表，跳过 /api/pages 往返
+    if (state.preloaded[index]) {
+      renderPages(state.preloaded[index], item, index)
+      return
+    }
     fetch(cfg.pagesUrl + '&ep=' + index).then(function (r) {
       return r.json().catch(function () { return {} }).then(function (j) {
         if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status))
@@ -1484,28 +1555,43 @@ export function buildComicHtml(cfg) {
       })
     }).then(function (data) {
       if (!data.pages || !data.pages.length) throw new Error((data && data.error) || '章节图片为空')
-      note('')
-      hideMsg()
-      document.getElementById('reader-title').textContent = item.name || ('第' + (index + 1) + '话')
-      pagesBox.textContent = ''
-      for (var i = 0; i < data.pages.length; i++) {
-        var img = document.createElement('img')
-        img.loading = 'lazy'
-        img.decoding = 'async'
-        img.alt = '第' + (i + 1) + '页'
-        img.src = data.pages[i]
-        pagesBox.appendChild(img)
-      }
-      epsBox.hidden = true
-      reader.hidden = false
-      window.scrollTo(0, 0)
-      state.loadingChapter = false
-      state.scrolledSinceOpen = false
+      if (state.current !== index) return
+      renderPages(data.pages, item, index)
     }).catch(function (e) {
       note('')
       state.loadingChapter = false
       showMsg('章节图片加载失败：' + ((e && e.message) || '未知原因') + '\\n请确认电脑上的 zplayer 正在运行')
     })
+  }
+
+  function renderPages(pages, item, index) {
+    note('')
+    hideMsg()
+    document.getElementById('reader-title').textContent = item.name || ('第' + (index + 1) + '话')
+    pagesBox.textContent = ''
+    for (var i = 0; i < pages.length; i++) {
+      var img = document.createElement('img')
+      img.loading = 'lazy'
+      img.decoding = 'async'
+      img.alt = '第' + (i + 1) + '页'
+      img.src = pages[i]
+      pagesBox.appendChild(img)
+    }
+    epsBox.hidden = true
+    reader.hidden = false
+    window.scrollTo(0, 0)
+    state.loadingChapter = false
+    state.scrolledSinceOpen = false
+    preloadNext(index)
+  }
+
+  /** 后台预取下一话图片列表（自动连话/手动翻话秒开；失败静默不影响当前阅读） */
+  function preloadNext(index) {
+    var next = index + 1
+    if (next >= state.list.length || state.preloaded[next]) return
+    fetch(cfg.pagesUrl + '&ep=' + next).then(function (r) { return r.ok ? r.json() : null }).then(function (j) {
+      if (j && j.pages && j.pages.length) state.preloaded[next] = j.pages
+    }).catch(function () {})
   }
 
   function showChapters() {
@@ -1576,7 +1662,7 @@ export function buildComicHtml(cfg) {
     }
   }, { passive: true })
 })()
-</script>`)
+</script>`, head)
 }
 
 const EXPIRED_HTML = `<!doctype html>
@@ -1594,22 +1680,31 @@ body { background: #0d0d12; color: rgba(244,241,232,.7); font-family: -apple-sys
 
 // ========== 服务本体（createShareServer 可注入依赖，vitest 直测） ==========
 
-/** 按 share.kind 出对应自包含页（三页共用现有风格与状态行；cfg 只带路由与游标，不带地址） */
+/** 按 share.kind 出对应自包含页（四页共用现有风格与状态行；cfg 只带路由与游标，不带地址）。
+ *  headExtra：PWA-lite（manifest/图标/apple 元数据，添加到主屏后全屏打开；SW 需 https，局域网 http 不注册属已知边界） */
 function buildPageHtml(share, id, token) {
+  const head = `<link rel="manifest" href="/manifest.webmanifest?token=${token}">
+<link rel="icon" href="/icon.svg?token=${token}">
+<meta name="theme-color" content="#0d0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`
+  const health = { healthUrl: `/health?token=${token}` }
   if (share.kind === 'music') {
     return buildMusicHtml({
       episodesUrl: `/api/episodes/${id}?token=${token}`,
       resolveUrl: `/api/resolve?token=${token}&share=${id}`,
       current: share.currentIndex,
       coverUrl: share.coverUrl,
-    })
+      ...health,
+    }, head)
   }
   if (share.kind === 'novel') {
     return buildNovelHtml({
       episodesUrl: `/api/episodes/${id}?token=${token}`,
       contentUrl: `/api/content?token=${token}&share=${id}`,
       current: share.currentIndex,
-    })
+      ...health,
+    }, head)
   }
   if (share.kind === 'comic') {
     return buildComicHtml({
@@ -1617,7 +1712,8 @@ function buildPageHtml(share, id, token) {
       pagesUrl: `/api/pages?token=${token}&share=${id}`,
       current: share.currentIndex,
       coverUrl: share.coverUrl,
-    })
+      ...health,
+    }, head)
   }
   return buildWatchHtml({
     episodesUrl: `/api/episodes/${id}?token=${token}`,
@@ -1626,7 +1722,8 @@ function buildPageHtml(share, id, token) {
     current: share.currentIndex,
     shareId: id,
     coverUrl: share.coverUrl,
-  })
+    ...health,
+  }, head)
 }
 
 /**
@@ -1649,8 +1746,10 @@ export function createShareServer(options = {}) {
   const resolveHostname = options.resolveHostname || (host => dns.promises.lookup(host, { all: true }))
   const resolveTimeoutMs = options.resolveTimeoutMs || RESOLVE_TIMEOUT_MS
   const token = crypto.randomBytes(16).toString('hex')
-  /** id → { kind, title, sourceName, coverUrl, currentIndex, items }（Map 保序 = LRU） */
+  /** id → { kind, title, ..., contentKey, createdAt }（Map 保序 = LRU） */
   const shares = new Map()
+  /** 内容指纹 → shareId（重复 prepare 复用同一分享，不搅动 LRU） */
+  const contentKeys = new Map()
   /** reqId → { settle, timer }：等渲染层解析回传的挂起表（/api/resolve 与 /api/content 共用） */
   const pendingResolves = new Map()
   const state = { server: null, port: 0, hlsBuffer: undefined } // hlsBuffer: undefined=未读 null=缺失
@@ -1856,6 +1955,18 @@ export function createShareServer(options = {}) {
     })
   }
 
+  /** 活跃分享列表（实例方法与 /api/shares 路由共用；url 带当前局域网出口 + token） */
+  function listLocalShares() {
+    const lan = resolveLan()[0] || '127.0.0.1'
+    return [...shares.entries()].map(([id, s]) => ({
+      id,
+      kind: s.kind,
+      title: s.title,
+      createdAt: s.createdAt,
+      url: `http://${lan}:${state.port}/${KIND_PAGE_PATH[s.kind]}/${id}?token=${token}`,
+    }))
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url || '/', 'http://localhost')
     if (!checkToken(url)) {
@@ -1869,6 +1980,52 @@ export function createShareServer(options = {}) {
 
     if (url.pathname === '/health') {
       sendJson(res, 200, { ok: true, service: 'zplayer-share' })
+      return
+    }
+
+    // 分享生命周期管理（设置页）：列表 + 单个失效（GET + token，与全服路由风格一致）。
+    // 直接用闭包内 shares（不能引用模块级 instance——直持实例的测试环境它是 null）
+    if (url.pathname === '/api/shares') {
+      sendJson(res, 200, { shares: listLocalShares() })
+      return
+    }
+    if (url.pathname === '/api/shares/revoke') {
+      const id = String(url.searchParams.get('id') || '')
+      sendJson(res, 200, { ok: shares.delete(id) })
+      return
+    }
+
+    // 根路径（主屏图标/PWA start_url）：有活跃分享 302 到最新一条，否则落简版引导页
+    if (url.pathname === '/') {
+      const latest = listLocalShares()
+      if (latest.length) {
+        res.writeHead(302, { Location: latest[latest.length - 1].url })
+        res.end()
+        return
+      }
+      sendText(res, 200, '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>zplayer 分享</title></head><body style="background:#0d0d12;color:rgba(244,241,232,.7);font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;font-size:14px;line-height:1.9"><div>还没有活跃的分享。<br>请在电脑上的 zplayer 生成分享海报后扫码。</div></body></html>', 'text/html; charset=utf-8')
+      return
+    }
+
+    // PWA-lite：manifest + SVG 图标（添加到主屏后独立窗口打开；SW 需 https 属已知边界）
+    if (url.pathname === '/manifest.webmanifest') {
+      const manifest = {
+        name: 'zplayer 分享',
+        short_name: 'zplayer',
+        start_url: `/?token=${token}`,
+        scope: '/',
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#0d0d12',
+        theme_color: '#0d0d12',
+        icons: [{ src: `/icon.svg?token=${token}`, sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+      }
+      sendText(res, 200, JSON.stringify(manifest), 'application/manifest+json; charset=utf-8')
+      return
+    }
+    if (url.pathname === '/icon.svg') {
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0d0d12"/><path d="M150 150h180a92 92 0 0 1 0 184h-52l86 62v46H150v-60h148l-92-66a92 92 0 0 1 34-166z" fill="#5b8cff"/><circle cx="170" cy="396" r="26" fill="#5b8cff"/></svg>'
+      sendText(res, 200, svg, 'image/svg+xml')
       return
     }
 
@@ -2093,6 +2250,8 @@ export function createShareServer(options = {}) {
     /**
      * 登记一部待分享的剧，返回选集页链接（二维码 payload）。
      * 服务未启动时拒绝（正常入口 prepareShare 先 ensure；防御直接持有实例的调用方）。
+     * 内容去重：同一内容重复生成（刷新二维码/反复点分享）复用现有 shareId——不搅动 LRU
+     * 淘汰别的还在用的分享，且老二维码保持有效（语义上「刷新」不该换锁）。
      */
     prepare(payload) {
       if (!state.server) return { ok: false, error: '局域网分享服务未启动' }
@@ -2100,11 +2259,29 @@ export function createShareServer(options = {}) {
       if (!normalized.ok) return normalized
       const lan = resolveLan()
       if (!lan.length) return { ok: false, error: '未检测到局域网 IPv4 地址，设备可能未联网' }
+      const contentKey = normalized.value.kind + '|' + normalized.value.title
+        + '|' + normalized.value.items.map(it => it.url || it.name).join('|')
+      const existingId = contentKeys.get(contentKey)
+      if (existingId && shares.has(existingId)) {
+        const existing = shares.get(existingId)
+        existing.currentIndex = normalized.value.currentIndex // 校准初始集（同一内容换了集再生成）
+        shares.delete(existingId)
+        shares.set(existingId, existing) // LRU 顺位刷新
+        return {
+          ok: true,
+          id: existingId,
+          url: `http://${lan[0]}:${state.port}/${KIND_PAGE_PATH[existing.kind]}/${existingId}?token=${token}`,
+          lanHost: lan[0],
+        }
+      }
       let id = ''
       do { id = crypto.randomBytes(4).toString('hex') } while (shares.has(id))
-      shares.set(id, normalized.value)
+      shares.set(id, { ...normalized.value, contentKey, createdAt: Date.now() })
+      contentKeys.set(contentKey, id)
       while (shares.size > MAX_SHARES) {
         const oldest = shares.keys().next().value
+        const evicted = shares.get(oldest)
+        if (evicted) contentKeys.delete(evicted.contentKey)
         shares.delete(oldest)
       }
       return {
@@ -2116,6 +2293,19 @@ export function createShareServer(options = {}) {
       }
     },
 
+    /** 活跃分享列表（设置页管理界面用；url 供一键复制） */
+    listShares() {
+      return listLocalShares()
+    },
+
+    /** 失效一个分享（QR 泄露/用完即弃）；renderer 侧 resolver 留待 LRU 自然淘汰，无泄漏面 */
+    revokeShare(id) {
+      const key = String(id || '')
+      const evicted = shares.get(key)
+      if (evicted) contentKeys.delete(evicted.contentKey)
+      return shares.delete(key)
+    },
+
     stop() {
       if (state.server) {
         const server = state.server
@@ -2125,6 +2315,7 @@ export function createShareServer(options = {}) {
       }
       state.port = 0
       shares.clear()
+      contentKeys.clear()
       for (const [, pending] of pendingResolves) clearTimeout(pending.timer)
       pendingResolves.clear()
     },
@@ -2231,6 +2422,16 @@ export function handleShareResolveReply(payload) {
     pages: Array.isArray(payload.pages) ? payload.pages.filter(p => typeof p === 'string' && !!p) : undefined,
     error: typeof payload.error === 'string' ? payload.error : undefined,
   })
+}
+
+/** 设置页管理面：活跃分享列表（服务未运行返回空列表） */
+export function listActiveShares() {
+  return instance ? instance.listShares() : []
+}
+
+/** 设置页管理面：失效单个分享 */
+export function revokeShareById(id) {
+  return instance ? instance.revokeShare(id) : false
 }
 
 export function stopShareServer() {
