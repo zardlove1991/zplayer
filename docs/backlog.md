@@ -27,10 +27,10 @@
 
 1. ~~**C14 useSync 描述符收编**~~ ✅ 已落地（域描述符 `domains.ts` 唯一事实源 + 六处引擎消费；adStripEnabled 回滚活 bug 修复；隐私排除表一处声明含 pan 护栏）。
 2. ~~**候选 7 Player capture/timeline 出壳**~~ ✅ 已落地（2026-10-03）：`usePlaybackTimeline`（七段管线 + resolveStartAt 纯函数 + 11 条锁序单测）与 `usePlayerCapture`（capture 簇 + takeoverToolbar）双 composable，五叶子零 diff 硬验收达成，build 后 dist 内联 worker 构造在位、无独立 worker chunk，Player.vue 2534→2025 行；**待人工 GUI 回归**（AB 循环/快跳/片尾跳/截图/GIF/录屏/海报 + 打包版录 GIF 全流程）。
-3. **C11 视频缓存机收编 shared**（~3200 行两端配对归一）——**2026-10-07 用户拍板暂缓**：体量大怕改坏，C13/C9 先行；重启时 gate 不变 = commit 2 真机四分支清单（下载一集/下载中取消/取消续下/封面落位）。**设计定稿同文件**——三 commit 连续落地、paths 逐字节兼容红线、mobile 写盘隔离。**commit 1 已落地（d5f589e，2026-10-03）**：纯函数 5 件 + 类型单源 + store + 平台注入点（fsIo.cacheRoot/readDiskInfo 两缝）落 `@zplayer/shared/video-cache`，两端 barrel 改「转发 shared + 保留机制模块」中间态（mobile 11/13 消费文件零改动），store 换转发 shim；mobile queue/enqueue/cover/disk **零触碰**；paths 全路径断言（两端 cacheRoot 契约）+ reconcile 10 用例迁 shared；验证三端 1390/253/99 全绿 + verify:ploader ✓。**commit 2（机制层，唯一动 mobile 写盘）合入 gate = 真机四分支清单（下载一集/取消/续下/封面落位）**；偏差：persist 依赖 fs 文本 IO 随 commit 2 迁（设计稿 commit 1 清单不可行）。
-4. ~~**C13 源健康四胞胎收编**~~ ✅ 已落地（2026-10-07，详见第二轮候选 C13 条；桌面顺手补上视频源健康）。
-5. ~~**C9 音乐跨源兜底 + 队列算术下沉 shared**~~ ✅ 已落地（2026-10-07，90a81aa，详见第二轮候选 C9 条）。
-6. ~~**C15 小件合集**~~ ✅ 已落地（2026-10-03，详见第二轮候选 C15 条）；**cache-export-service 搭车项顺延**——C11 定稿红线「desktop 主进程 scan-metas 与 zplayer-cache:// 协议零改动」且 export/scan-metas 与其余 12 个 cache IPC 共享路径校验工具，部分抽取是撕裂，C11 落地后再评估。
+3. **~~C11 视频缓存机收编 shared~~ ✅ 已全部落库（4 commit，2026-10-08）**：`d5f589ef7` commit 1 底座（2026-10-03）+ `9704a6fab` commit 2 机制层（fs-core/queue/persist/enqueue/probe/cover/network 七模块 + 两端 fs-adapter + 跨域消费者改道）+ `342458a72` commit 3 编排层（use-video-cache + 两端编排副本删净 + 视图重导）+ `b271863d9` commit 4 store shim 删净 + 跨域 store/mobile App 改道。设计定稿见 `docs/superpowers/specs/2026-10-02-player-capture-and-video-cache-design.md` C11 节。**用户真机验证闸门（未验）**：mobile 四分支（下载/取消/续下/封面落位）+ 两端老缓存可播；刻意行为变化需发版说明——CANCELLED_REASON 文案「cancelled」→「用户已取消」、段 URI 变化全量重下对 mobile 从「仅非 downloading 中断才删」收紧为无条件删。**押后**：boot reconcile 编排收编为注入 scanFn 的共享 helper（两端扫描器结构不同）；TV 端（Capacitor WebView）视频缓存接入（tv/src 零依赖，属增量非迁移）。
+4. **~~C13 源健康四胞胎收编~~ ✅ 已落地**（2026-10-07，详见第二轮候选 C13 条；桌面顺手补上视频源健康）。
+5. **~~C9 音乐跨源兜底 + 队列算术下沉 shared~~ ✅ 已落地**（2026-10-07，90a81aa，详见第二轮候选 C9 条）。
+6. **~~C15 小件合集~~ ✅ 已落地**（2026-10-03，详见第二轮候选 C15 条）；**cache-export-service 搭车项顺延**——C11 定稿红线「desktop 主进程 scan-metas 与 zplayer-cache:// 协议零改动」且 export/scan-metas 与其余 12 个 cache IPC 共享路径校验工具，部分抽取是撕裂，C11 落地后再评估。
 
 挂起项（收益/风险比低，勿主动捡）：useNovelSourceSwitcher 三端换源 UI 收编。搭车小件：移动端 resolve 缓存 v1→v2 对齐（与 novel 批搭车）。
 
