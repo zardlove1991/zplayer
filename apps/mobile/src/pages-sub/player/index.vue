@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { VideoMiniSession } from '@/stores/video-mini-player';
 import type { SourceSwitchCandidate } from '@zplayer/shared/video';
-import { createAdapter, useHistoryStore , usePlayerStore , useSiteStore , useSourceSwitch  } from '@zplayer/shared/video';
+import { createAdapter, useFavoriteStore, useHistoryStore , usePlayerStore , useSiteStore , useSourceSwitch  } from '@zplayer/shared/video';
 
 
 
@@ -72,6 +72,21 @@ const filmId = ref('');
 const filmName = ref('');
 const filmPic = ref('');
 const playFlag = ref('');
+
+const favoriteStore = useFavoriteStore();
+// 收藏（详情页同款口径：按 (id, siteId) 切换）
+const isFav = computed(() => filmId.value ? favoriteStore.isFavorite(filmId.value, siteStore.currentSiteId) : false);
+function toggleFavorite() {
+  if (!filmId.value) return;
+  favoriteStore.toggleFavorite({
+    id: filmId.value,
+    name: filmName.value,
+    pic: filmPic.value,
+    siteId: siteStore.currentSiteId,
+    addedAt: Date.now(),
+  });
+  scheduleDataSync();
+}
 // 缓存归属站点：从缓存页进入时由路由带入（那条缓存记录当初存在哪个站点下），
 // 详情页进入时为空 → 回退全局 currentSiteId。缓存查找必须用它，否则全局选中站点
 // 与缓存记录站点不一致时会 lookup 落空 → 误播在线地址。
@@ -782,6 +797,12 @@ function onCacheCancel() {
             本地缓存
           </text>
         </view>
+        <view class="cache-btn fav-btn" :class="{ 'is-fav': isFav }" @tap="toggleFavorite">
+          <wd-icon :name="isFav ? 'star-filled' : 'star'" size="20px" :color="isFav ? '#ffffff' : 'var(--zy-text-secondary)'" />
+          <text class="cache-btn-label">
+            {{ isFav ? '已收藏' : '收藏' }}
+          </text>
+        </view>
         <view class="switch-btn cache-btn" @tap="openSourceSwitch">
           <wd-icon name="refresh" size="20px" color="var(--zy-accent)" />
           <text class="cache-btn-label switch-btn-label">
@@ -1103,6 +1124,30 @@ function onCacheCancel() {
   color: var(--zy-text-secondary);
   font-family: 'SF Mono', monospace;
   white-space: nowrap;
+}
+
+/* 收藏按钮：cache-btn 盒型 + 详情页点亮语言（渐变底 + 星星弹跳） */
+.cache-btn.fav-btn {
+  &.is-fav {
+    background: linear-gradient(135deg, var(--zy-accent) 0%, var(--zy-accent-dark) 100%);
+    border-color: transparent;
+    box-shadow: 0 2rpx 12rpx rgba(var(--zy-accent-rgb), 0.4);
+
+    .cache-btn-label {
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    /* 收藏点亮瞬间星星弹跳（收藏图标全局统一） */
+    :deep(.wd-icon) {
+      animation: fav-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+  }
+}
+
+@keyframes fav-pop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
 }
 
 /* 缓存实时进度条：当前剧集在 downloading 时显示在 info-card 下方 */

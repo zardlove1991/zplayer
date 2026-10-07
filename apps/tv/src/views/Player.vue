@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
 import { Home, Videocam } from '@vicons/ionicons5'
-import { useHistoryStore } from '@zplayer/shared/video'
+import { useFavoriteStore, useHistoryStore } from '@zplayer/shared/video'
 import { getPlaybackSkipPlan, usePlayerStore } from '@zplayer/shared/video'
 import { useSiteStore, useSourceSwitch, type SourceSwitchCandidate } from '@zplayer/shared/video'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
@@ -29,6 +29,7 @@ const router = useRouter()
 const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
+const favoriteStore = useFavoriteStore()
 const resolvePlaybackSource = usePlaybackSourceResolver()
 const { loadSwitchTarget } = useSourceSwitch()
 
@@ -50,6 +51,19 @@ const seekTime = ref(0)
 const currentPlayUrl = ref('')
 const hasResumed = ref(false)
 const hasSkippedOutro = ref(false)
+
+// === 收藏（详情页同款口径：按 (id, siteId) 切换；tv 无 WebDAV 同步，本地落库即可）===
+const isFav = computed(() => filmId.value ? favoriteStore.isFavorite(filmId.value, siteStore.currentSiteId) : false)
+function toggleFavorite() {
+  if (!filmId.value) return
+  favoriteStore.toggleFavorite({
+    id: filmId.value,
+    name: filmName.value,
+    pic: filmPic.value,
+    siteId: siteStore.currentSiteId,
+    addedAt: Date.now(),
+  })
+}
 
 // === 播放器状态 ===
 const loading = ref(true)
@@ -817,6 +831,17 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
           <div class="info-title font-display">{{ filmName || '加载中...' }}</div>
           <div class="info-ep">{{ getEpisodeName(currentIndex) }}</div>
         </div>
+        <button
+          v-if="filmId"
+          v-tv-focus
+          class="fav-btn"
+          :class="{ 'is-fav': isFav }"
+          :title="isFav ? '取消收藏' : '收藏'"
+          @click="toggleFavorite"
+        >
+          <span v-if="isFav">★</span>
+          <span v-else>☆</span>
+        </button>
         <div class="tv-key-hint">OK 播放/暂停 · ←→ 快退/快进 · ↑↓ 音量 · 返回键 显示快捷操作</div>
       </div>
 
@@ -1057,6 +1082,30 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
 .info-body { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .info-title { font-size: 16px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .info-ep { font-size: 12px; color: var(--accent); font-weight: 500; }
+.fav-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.fav-btn:hover, .fav-btn.tv-focused { border-color: var(--accent); color: var(--accent); }
+.fav-btn.is-fav {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 4px 12px color-mix(in oklab, var(--accent) 30%, transparent);
+}
 .tv-key-hint {
   margin-left: auto;
   font-size: 11px;

@@ -9,6 +9,7 @@ import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useIntroSkip } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
+import { useFavoriteStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyUrl, proxyResourceUrl } from '@/api/http'
 import { useFilm, useSourceSwitch, type SourceSwitchCandidate } from '@zplayer/shared/video'
@@ -44,6 +45,7 @@ const router = useRouter()
 const historyStore = useHistoryStore()
 const playerStore = usePlayerStore()
 const siteStore = useSiteStore()
+const favoriteStore = useFavoriteStore()
 const videoMiniStore = useVideoMiniPlayerStore()
 const { getPlayUrl } = useFilm()
 const { loadSwitchTarget } = useSourceSwitch()
@@ -390,6 +392,20 @@ const playUrlNames = ref<string[]>([])
 const currentIndex = ref(0)
 const currentPlayUrl = ref('')
 const currentPlaybackUrl = ref('')
+
+// === 收藏（详情页同款口径：按 (id, siteId) 切换；torrent 模式清了 filmId 自然隐藏）===
+const isFav = computed(() => filmId.value ? favoriteStore.isFavorite(filmId.value, siteStore.currentSiteId) : false)
+function toggleFavorite() {
+  if (!filmId.value) return
+  favoriteStore.toggleFavorite({
+    id: filmId.value,
+    name: filmName.value,
+    pic: filmPic.value,
+    siteId: siteStore.currentSiteId,
+    addedAt: Date.now(),
+  })
+  scheduleDataSync()
+}
 
 // === 播放器状态 ===
 const loading = ref(true)
@@ -1540,6 +1556,16 @@ const {
           <div class="info-title font-display">{{ filmName || '加载中...' }}</div>
           <div class="info-ep">{{ getEpisodeName(currentIndex) }}</div>
         </div>
+        <button
+          v-if="filmId && !isTorrent"
+          class="fav-btn"
+          :class="{ 'is-fav': isFav }"
+          :title="isFav ? '取消收藏' : '收藏'"
+          @click="toggleFavorite"
+        >
+          <span v-if="isFav">★</span>
+          <span v-else>☆</span>
+        </button>
       </div>
 
       <!-- 快捷导航（torrent 模式单文件，无选集概念） -->
@@ -1947,6 +1973,32 @@ const {
 .info-body { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .info-title { font-size: 16px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .info-ep { font-size: 12px; color: var(--accent); font-weight: 500; }
+.fav-btn {
+  margin-left: auto;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.fav-btn:hover, .fav-btn.tv-focused { border-color: var(--accent); color: var(--accent); }
+.fav-btn.is-fav {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 4px 12px color-mix(in oklab, var(--accent) 30%, transparent);
+}
 
 /* 快捷导航 */
 .quick-nav { display: flex; gap: 10px; }
