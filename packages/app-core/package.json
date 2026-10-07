@@ -98,13 +98,8 @@
     "./src/styles/tokens.css": "./src/styles/tokens.css"
   },
   "dependencies": {
-    "naive-ui": "^2.41.0",
-    "@vicons/ionicons5": "^0.13.0",
-    "vue-router": "^4.5.0",
-    "hls.js": "^1.6.16",
-    "@zplayer/shared": "workspace:*",
     "@zplayer/m3u8-strip": "workspace:*",
-    "unocss": "^0.65.0"
+    "@zplayer/shared": "workspace:*"
   },
   "peerDependencies": {
     "vue": "^3.5.0",
@@ -112,6 +107,11 @@
     "pinia-plugin-persistedstate": "^3.2.1"
   },
   "devDependencies": {
+    "hls.js": "^1.6.16",
+    "naive-ui": "^2.41.0",
+    "@vicons/ionicons5": "^0.13.0",
+    "unocss": "^0.65.0",
+    "vue-router": "^4.5.0",
     "typescript": "catalog:"
   }
 }
