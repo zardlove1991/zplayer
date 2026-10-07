@@ -385,7 +385,7 @@ function healthText(siteId: string): string {
             size="tiny"
             quaternary
             v-tv-focus
-            :loading="siteHealthStore.isSiteChecking(site.id)"
+            :loading="siteHealthStore.isCheckingId(site.id)"
             :disabled="!site.enabled || checkingAny"
             @click="checkSite(site)"
           >测速</n-button>

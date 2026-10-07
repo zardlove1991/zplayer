@@ -1,47 +1,9 @@
-import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { createSourceHealthStore } from '../../core/source-health'
 import type { ComicSourceHealth } from '../types/comic-health'
 
 export type { ComicHealthStatus, ComicSourceHealth, ComicCapabilityStatus } from '../types/comic-health'
 
-/**
- * 漫画源健康检测 Store。
- *
- * 与视频源 site-health store 结构对齐：
- *   - results: 持久化的检测结果
- *   - isChecking: in-flight 标记，不持久化
- */
-export const useComicSourceHealthStore = defineStore('comic-source-health', () => {
-  const results = ref<Record<string, ComicSourceHealth>>({})
-  const isChecking = ref<Record<string, boolean>>({})
-
-  function setResult(record: ComicSourceHealth): void {
-    results.value[record.siteId] = record
-  }
-
-  function setChecking(siteId: string, value: boolean): void {
-    if (value) isChecking.value[siteId] = true
-    else delete isChecking.value[siteId]
-  }
-
-  function isSiteChecking(siteId: string): boolean {
-    return !!isChecking.value[siteId]
-  }
-
-  function clearAll(): void {
-    results.value = {}
-  }
-
-  return {
-    results,
-    isChecking,
-    setResult,
-    setChecking,
-    isSiteChecking,
-    clearAll,
-  }
-}, {
-  persist: {
-    paths: ['results'],
-  },
+/** 漫画源健康 store（C13 收编：骨架在 core/source-health，store id 保持原值零迁移） */
+export const useComicSourceHealthStore = createSourceHealthStore<ComicSourceHealth>('comic-source-health', {
+  recordKey: record => record.siteId,
 })

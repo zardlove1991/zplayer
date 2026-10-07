@@ -540,7 +540,7 @@ onShow(() => {
           检测于 {{ formatRelativeTime(liveHealthContent.checkedAt) }}
         </view>
         <view class="health-actions">
-          <wd-button size="small" plain :loading="liveHealthStore.isSourceChecking(liveHealthDotSourceId)" @tap="onRefreshFromPopover">
+          <wd-button size="small" plain :loading="liveHealthStore.isCheckingId(liveHealthDotSourceId)" @tap="onRefreshFromPopover">
             重新检测
           </wd-button>
         </view>

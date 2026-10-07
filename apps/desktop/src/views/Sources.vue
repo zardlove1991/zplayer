@@ -3,9 +3,11 @@ import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
 import { AddOutline, FolderOpenOutline, TerminalOutline, LinkOutline } from '@vicons/ionicons5'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import { useSiteStore, buildLocalTvboxSites, probeSite, normalizeProbeTarget, findExistingSite, suggestSiteName, summarizeProbeFailure, type Site, type LocalTvboxScript, type ProbeResult } from '@zplayer/shared/video'
+import { useSiteStore, buildLocalTvboxSites, probeSite, normalizeProbeTarget, findExistingSite, suggestSiteName, summarizeProbeFailure, summarizeSiteHealth, siteHealthDotClassFor, isSiteHealthStale, type Site, type SiteHealth, type LocalTvboxScript, type ProbeResult } from '@zplayer/shared/video'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useSiteHealth } from '@/composables/useSiteHealth'
+import { useSiteHealthStore } from '@/stores/site-health'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -115,6 +117,42 @@ function confirmProbeAdd() {
   resetProbe()
 }
 const tvboxServer = ref<{ running: boolean, dir: string, port: number, baseUrl: string }>({ running: false, dir: '', port: 0, baseUrl: '' })
+
+// === 源健康（C13 补齐：视频源健康检测，probe/骨架唯一实现在 shared/video）===
+const { checkOne, checkAllInBackground, checkOneInline } = useSiteHealth()
+const healthStore = useSiteHealthStore()
+const checkingAny = computed(() => Object.keys(healthStore.isChecking).length > 0)
+
+function healthOf(siteId: string): SiteHealth | undefined {
+  return healthStore.results[siteId]
+}
+// 色点委托 shared format（stale 自动降级灰点，与 mobile 同口径）
+function healthDotClass(siteId: string): string {
+  return siteHealthDotClassFor(siteId, healthStore.results).replace('dot-', '')
+}
+function healthText(siteId: string): string {
+  const result = healthOf(siteId)
+  if (!result) return '未测速'
+  // 记录超 1h 过期：文案与色点同步降级，避免「灰点 + 健康 · Xms」自相矛盾
+  if (isSiteHealthStale(siteId, healthStore.results)) return '已过期 · 点击测速刷新'
+  if (result.status === 'healthy') return `健康 · ${result.latencyMs || 0}ms`
+  if (result.status === 'degraded') return `部分可用 · ${result.latencyMs || 0}ms`
+  if (result.status === 'unhealthy') return '不可用'
+  return '未测速'
+}
+async function checkSite(site: Site) {
+  const result = await checkOne(site.id)
+  if (!result) return
+  showToast({
+    title: result.status === 'unhealthy' ? `${site.name} 不可用` : `${site.name} ${summarizeSiteHealth(result)}`,
+    icon: result.status === 'unhealthy' ? 'error' : 'success',
+  })
+}
+async function checkAllSites() {
+  if (checkingAny.value) return
+  await checkAllInBackground()
+  showToast({ title: '源检测完成' })
+}
 
 // === 测试连接状态 ===
 const testing = ref(false)
@@ -257,20 +295,21 @@ async function testConnection() {
   testing.value = true
   testResult.value = null
   try {
-    // 简单的连通性测试：请求 URL 看是否能拿到响应
-    const testUrl = form.type === 'bilibili' ? 'https://api.bilibili.com/x/web-interface/nav' : form.url
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 8000)
-    const resp = await fetch(testUrl, { method: 'GET', signal: ctrl.signal, mode: 'cors' })
-    clearTimeout(timer)
-    if (resp.ok || resp.status === 301 || resp.status === 302 || resp.type === 'opaque') {
-      testResult.value = { ok: true, msg: '连接成功' }
-    } else {
-      testResult.value = { ok: false, msg: `HTTP ${resp.status}` }
-    }
+    // C13：走 shared 视频健康探测（adapter 级 list+search 真联网实测，经注入 HTTP 通道
+    // 含 host-policy IPC 分流）。替换原裸 fetch——原实现把任何异常（含 DNS 失败）都判
+    // 「已响应（可能被 CORS 拦截）」，成功判定失真且绕开 CORS/超时体系。
+    const preview = {
+      id: '__preview__',
+      name: form.name || '预览源',
+      type: form.type,
+      url: form.url,
+      enabled: true,
+      ext: form.type === 'bilibili' ? { rid: bilibiliRid.value } : form.ext,
+    } as unknown as Site
+    const result = await checkOneInline(preview)
+    testResult.value = { ok: result.status !== 'unhealthy', msg: summarizeSiteHealth(result) }
   } catch (e: any) {
-    // CORS 失败也可能是通的（API 存在但不许跨域）
-    testResult.value = { ok: true, msg: '已响应（可能被 CORS 拦截）' }
+    testResult.value = { ok: false, msg: e?.message || '检测失败' }
   } finally {
     testing.value = false
   }
@@ -445,6 +484,9 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
           <n-icon :size="15"><FolderOpenOutline /></n-icon>
           JSON 导入
         </button>
+        <button v-if="sites.length" class="btn-ghost" :disabled="checkingAny" @click="checkAllSites">
+          全部测速
+        </button>
         <button class="btn-primary" @click="openAdd">
           <n-icon :size="15"><AddOutline /></n-icon>
           添加源
@@ -467,6 +509,9 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
       <button class="btn-ghost" @click="showImportModal = true">
         <n-icon :size="15"><FolderOpenOutline /></n-icon>
         JSON 导入
+      </button>
+      <button v-if="sites.length" class="btn-ghost" :disabled="checkingAny" @click="checkAllSites">
+        全部测速
       </button>
       <button class="btn-primary" @click="openAdd">
         <n-icon :size="15"><AddOutline /></n-icon>
@@ -523,6 +568,18 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         </div>
 
         <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区 · ' + (typeof site.ext === 'object' ? (site.ext?.rid || '音乐') : '音乐') : site.url }}</div>
+
+        <div class="health-line">
+          <span class="health-dot" :class="healthDotClass(site.id)"></span>
+          <span class="health-text">{{ healthText(site.id) }}</span>
+          <n-button
+            size="tiny"
+            quaternary
+            :loading="healthStore.isCheckingId(site.id)"
+            :disabled="!site.enabled || checkingAny"
+            @click="checkSite(site)"
+          >测速</n-button>
+        </div>
 
         <div class="card-foot">
           <span class="status-dot" :class="{ on: site.enabled }"></span>
@@ -793,6 +850,34 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
   text-overflow: ellipsis;
   padding-left: 4px;
   border-left: 2px solid var(--border);
+}
+
+/* 源健康行（C13 补齐，样式对齐 TV Sources.vue） */
+.health-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin: -3px 0 0 4px;
+}
+.health-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-disabled);
+}
+.health-dot.healthy { background: var(--success); }
+.health-dot.degraded { background: #f59e0b; }
+.health-dot.unhealthy { background: var(--danger); }
+.health-text {
+  min-width: 0;
+  flex: 1;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 卡片底部：状态 + 操作 */

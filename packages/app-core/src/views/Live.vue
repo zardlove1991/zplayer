@@ -467,7 +467,7 @@ onActivated(() => {
                 size="tiny"
                 type="primary"
                 quaternary
-                :loading="liveHealthStore.isSourceChecking(src.id)"
+                :loading="liveHealthStore.isCheckingId(src.id)"
                 @click="checkOne(src.id)"
               >
                 重新检测
@@ -495,8 +495,8 @@ onActivated(() => {
               quaternary
               circle
               data-tv-focus
-              :loading="liveHealthStore.isSourceChecking(src.id)"
-              :disabled="liveHealthStore.isSourceChecking(src.id)"
+              :loading="liveHealthStore.isCheckingId(src.id)"
+              :disabled="liveHealthStore.isCheckingId(src.id)"
               title="健康检测"
               @click="checkOne(src.id)"
             >

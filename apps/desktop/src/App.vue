@@ -30,6 +30,9 @@ import { pauseAll, registerPlayer, getActivePlayer } from './composables/media-s
 import { useMusicShortcuts } from './composables/useMusicShortcuts'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
+import { useSiteStore, pruneSiteHealthOrphans } from '@zplayer/shared/video'
+import { useSiteHealthStore } from './stores/site-health'
+import { useSiteHealth } from './composables/useSiteHealth'
 import { reconcileVideoCacheOnBoot } from './composables/reconcile-video-cache'
 import { useAppUpdater } from './composables/useAppUpdater'
 import { isWebDAVConfigured } from '@zplayer/shared/core'
@@ -245,6 +248,10 @@ onMounted(async () => {
   const comicHealthStore = useComicSourceHealthStore()
   comicHealthStore.results = pruneComicHealthOrphans(comicHealthStore.results, getAllComicAdapters().map(a => a.key))
   useComicSourceHealth().checkAllInBackground().catch((e) => console.warn('[comic-health] launch check failed:', e))
+  // 视频源健康检测：清理孤儿 + 后台全量检测（C13 补齐，对齐 novel/comic 启动行为）
+  const siteHealthStore = useSiteHealthStore()
+  siteHealthStore.results = pruneSiteHealthOrphans(siteHealthStore.results, useSiteStore().sites.map(s => s.id))
+  useSiteHealth().checkAllInBackground().catch((e) => console.warn('[video-health] launch check failed:', e))
 
   // Boss Key: 主进程隐藏窗口时通知渲染进程暂停播放。
   // 走播放仲裁 pauseAll：真停引擎（音乐/音频/听书）+ MediaSession / store 同步

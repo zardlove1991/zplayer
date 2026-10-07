@@ -266,7 +266,7 @@ function onHealthDotClick(siteId: string) {
             <div v-else class="tt-unknown">未检测</div>
             <n-button
               size="tiny"
-              :loading="healthStore.isSiteChecking(adapter.key)"
+              :loading="healthStore.isCheckingId(adapter.key)"
               @click="checkOne(adapter.key)"
             >重新检测</n-button>
           </div>

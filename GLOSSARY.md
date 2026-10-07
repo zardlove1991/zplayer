@@ -32,6 +32,11 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **歌曲身份键（isSameSong）**：id+source 双字段相等的唯一比较口径（`music/match.ts`），队列定位/当前曲高亮/去重一律经它；持久化字符串键（下载记录 `${source}:${id}`）是存储格式，不在此收编范围。2026-10-07 落地（C9）。
 - **队列算术（pickNext）**：播放模式→下一首的纯计算，唯一实现在 shared `music/stores/music.ts`（repeat-one 仅 auto 重复当前曲、shuffle 过滤当前曲、顺序到边界返回 null 不环绕）；播放副作用（playSong/loadAndPlay）在端侧 composable。desktop/TV 的平行漂移版已删（C9 修随机重摇当前曲、repeat-one 手动切歌原地踏步两 bug）。
 
+## 源健康（C13）
+
+- **源健康内核（source-health）**：四域（video/live/novel/comic）源健康检测骨架的唯一实现 `packages/shared/src/core/source-health.ts` 三工厂——`createSourceHealthStore`（results/isChecking + persist ['results']，**store id 由域传原值**，persist 键零迁移）、`createSourceHealthChecker`（runCheck / checkOne in-flight 短路 / checkAllInBackground CONCURRENCY=2）、`createSourceHealthFormat`（isStale/dotClassFor/formatRelativeTime/summarize/pruneOrphans，1h/24h）。差异全经注入：probe（域能力探测，**契约不向骨架抛错**）、buildRecord（字段名差异）、fillStaleOnly（novel 特有后台只补缺失/超 1h）。**红线**：各域 store id 与记录字段名不许变（persist 兼容 + novel gate 门控契约押在其上）。
+- **源健康 probe 契约**：probe 自行捕获全部可预期失败（含「能力都不支持」的总体失败），不向骨架抛错；错误由骨架统一拼「能力名: 」前缀、extraErrors 在前能力错误按 key 序在后，`error = errors.join(' | ')`。worker pool 对 probe 违约有单源兜底（不阻塞队列），但那属 bug 信号不是语义。
+
 ## 押后概念（见 docs/backlog.md「架构深挖押后项」「第二轮候选」）
 
 - **播放仲裁（playback arbiter）**：第二轮候选 8 的目标概念——「谁能出声」的注册表 + requestFocus + pauseOthers，收编 9 处两两互斥私约。✅ 2026-10-03 落地（desktop media-session.ts，YIELD_RULES 规则表唯一事实源）。

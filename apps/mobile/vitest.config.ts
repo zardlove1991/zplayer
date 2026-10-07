@@ -9,7 +9,6 @@ export default defineConfig({
     include: [
       'src/utils/cache-video/__tests__/**/*.test.ts',
       'src/utils/site-health/__tests__/**/*.test.ts',
-      'src/utils/live-health/__tests__/**/*.test.ts',
       'src/api/__tests__/**/*.test.ts',
     ],
     setupFiles: ['./test-setup.ts'],

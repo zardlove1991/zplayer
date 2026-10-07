@@ -1143,7 +1143,7 @@ async function onRefreshHealth() {
           检测于 {{ novelFormatRelativeTime(healthSheetContent.checkedAt) }}
         </view>
         <view class="health-actions" @tap="onRefreshHealth">
-          <wd-button size="small" plain :loading="healthStore.isSiteChecking(healthSheetSiteId)">
+          <wd-button size="small" plain :loading="healthStore.isCheckingId(healthSheetSiteId)">
             重新检测
           </wd-button>
         </view>

@@ -654,7 +654,7 @@ function goBack() {
           检测于 {{ novelFormatRelativeTime(novelHealthContent.checkedAt) }}
         </view>
         <view class="health-actions" @tap="refreshNovelHealth">
-          <wd-button size="small" plain :loading="novelHealthStore.isSiteChecking(novelHealthSheetSiteId)">
+          <wd-button size="small" plain :loading="novelHealthStore.isCheckingId(novelHealthSheetSiteId)">
             重新检测
           </wd-button>
         </view>
@@ -695,7 +695,7 @@ function goBack() {
           检测于 {{ comicFormatRelativeTime(comicHealthContent.checkedAt) }}
         </view>
         <view class="health-actions" @tap="refreshComicHealth">
-          <wd-button size="small" plain :loading="comicHealthStore.isSiteChecking(comicHealthSheetSiteId)">
+          <wd-button size="small" plain :loading="comicHealthStore.isCheckingId(comicHealthSheetSiteId)">
             重新检测
           </wd-button>
         </view>
