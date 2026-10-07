@@ -236,9 +236,14 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
     key: s => s.id,
     ts: s => s.updatedAt || 0,
     normalizeRemote: r => ({ ...r, updatedAt: r.updatedAt || 0 }),
+    // emby 站点不同步到其他端：凭据（accessToken/userId）仅存本机 emby store
+    //（见 SYNC_PRIVACY_EXCLUSIONS 的 emby 行），mobile/TV 无凭据，收到即死源。
+    // 只过滤远端侧（filterItem/replaceList）——本地 list() 不过滤，合并输出保留
+    // 本机已配的 emby 站，桌面全量恢复也不会丢。
+    filterItem: s => s.type !== 'emby',
     extraExport: () => ({ currentSiteId: useSiteStore().currentSiteId }),
     afterMerge: remoteSection => restoreSiteCurrentId(remoteSection?.currentSiteId),
-    replaceList: items => items.map(s => ({ ...s })),
+    replaceList: items => items.filter(s => s.type !== 'emby').map(s => ({ ...s })),
     afterReplace: remoteSection => restoreSiteCurrentId(remoteSection?.currentSiteId),
   },
   {

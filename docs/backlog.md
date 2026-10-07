@@ -189,21 +189,13 @@
 
 # 第三轮架构深挖候选（2026-10-07，三路侦察：新收编点漂移/未扫领域/测试债+mobile 健康度）
 
-前两轮 8 候选已清完（C11 暂缓除外）。本轮 19 个候选按 建议×成本 排序，**待用户定序**：
+前两轮 8 候选已清完（C11 暂缓除外）。**第一批（活 bug + 清理 7 项）已落地 2026-10-07**：#1 switchToSource 守卫（随 mobile 小件批 a6bd589）、#2 emby Site 同步过滤（filterItem + replaceList，导出/合并/恢复三侧生效，本机 list() 不过滤保桌面存活 + privacy-exclusion 测试断言）、#3 TV 时长兜底两处、#4 聚合补检 video/live（checker `checkAllInBackground({fillStaleOnly})` opts 覆盖——video/live 平时全量、补检只测缺失/过期）、#5 mobile 离线完整性校验（isLocalFileIntact + 坏记录删除回落在线源）、#6 死依赖 14 个（mobile 12：alova 系×3/@vueuse×2/flv.js/strnum/path-expression-matcher/commitlint×2/@resvg/cross-env；desktop 2：create-torrent/webtorrent-fixtures；**保留** dayjs=插件沙箱运行时依赖、crypto-js/md5/node-html-parser/fast-xml-parser=shared CJS optimizeDeps 引用）+ vite AutoImport preset 同步清理、#7 crossSourceSearch 死代码删除、#8 live pruneOrphans 接线（mobile live 页 + app-core Live.vue）。剩余候选按原编号：
 
-## 活 bug 修复（低风险先行）
+## 活 bug（#1/#2/#3/#4/#5 已清）
 
-1. **mobile switchToSource 补 requestId 守卫**（已修，并入 mobile 小件批工作区）——换源搜索秒级慢操作，等待中点别的歌会被抢占（desktop/TV 均有守卫，mobile 漏）。+6 行。
-2. **emby Site 同步泄漏到 mobile/TV（死源）**：sync 的 site 域全量同步含 `emby_<serverId>`，但 mobile/TV 无 emby 凭据——选中即抛错。修 = site 域 list() 过滤 type==='emby'（一行 filter + privacy-exclusion 测试补断言；注意先核 replaceList 全量替换语义防误删）。小。
-3. **TV 缺时长元数据兜底**：desktop 已修的「试听流不回 Content-Length → 进度条恒 0」在 TV 复现（playSong/冷启动恢复两处各 +2 行）。
-4. **聚合插件 onLoaded 补检缺 video/live**：两端 onLoaded 只补 novel/comic，新增视频/直播源本次启动必漏检。两端各 +4~6 行。
-5. **mobile 离线播放缺文件完整性校验**：`isLocalFileIntact` 已实现但零消费，缓存文件被系统清理后直接播损坏路径且跳过兜底（desktop 同场景自动回落在线源）。+8~12 行，建议真机一次。
+**#2 已知迁移边界（一轮审核定档，不改）**：修复前已通过旧版同步收到 emby 站点的设备，其本地 emby 站不会因本次修复自动消失（无墓碑可传播——导出/收集侧均过滤，删除无从感知）；影响面=曾用桌面 emby + 开同步 + 再更新 mobile 的存量设备，健康度低。手动在 mobile 源管理删除即可；新增设备/新站点不受影响。`restoreSiteCurrentId` 已验证对被过滤 id 有存在性守卫（远端 currentSiteId 指向 emby 站时回落首个可用源）。
 
-## 清理类（零风险）
-
-6. **mobile 死依赖清理**：`pnpm remove` alova 系/@vueuse/dayjs/crypto-js/node-html-parser/strnum/path-expression-matcher/flv.js（uni_modules 用静态文件）/`@resvg/resvg-js`/commitlint/cross-env + desktop 的 create-torrent/webtorrent-fixtures——一次清完跑 typecheck/build 验证。零消费已 grep 逐行验证。
-7. **mobile crossSourceSearch 死代码**（-20 行，唯一 getAllMusicPlatforms 消费点，语义是 shared crossSourceSearchPage 的旧版）。
-8. **live pruneOrphans 零消费**：mobile live 页 onShow 顺手接线（+3 行）或删导出。
+## 清理（#6/#7/#8 已清）
 
 ## 测试债（纯增量）
 
@@ -251,4 +243,4 @@
 
 **遗留动作**：Mimosa finding-ledger 对已删除产物 findings 的陈旧回放（不校验文件存在性）会持续拦 AI 的 git commit；根因是扫描范围包含不入 git 的构建产物——建议用户在 Mimosa 侧把 `dist-electron/`/`dist/` 加入扫描排除，或将本节定档作为处置依据标记这批 findings。用户本人终端的 git commit 不经过该 hook，不受影响。**L2 收尾复查补两条（同日，产物被 dev/build 重建后新行号）**：`:23337` = 壁纸下载 `extFromUrl` 的 `RegExp.exec`（从 URL 提取扩展名的纯静态正则，`exec`→命令注入关键词撞车，本仓第 3 次同型实证）；`:23501` = `zplayer-cache://` Range 头解析 `/^bytes=(\d*)-(\d*)$/.exec`（同款纯数字分组正则）。均无命令执行面，不为此改动非本批源码的 `.exec(` 写法。**L2 再补三条（批次 2 产物新行号 1125/1223/1541）**：① `:1125` = pan-service `startPanProcess`——「executable 由环境变量决定」系误读：`Object.assign({}, process.env, …)` 只是把环境**透传给子进程**，executable 是 `resolvePanBinary()` 按平台名从**硬编码候选表**选出的固定文件，shell:false + 参数常量；② `:1223` = drpy-gateway 的 curl 下载器——参数数组含 `n.push("--", e)` **正是 L2 建议的 `--` 结束选项防御**，URL 另有 https 域白名单校验，3 次重试/代理常量；③ `:1541` = webdav-media-service 流代理——「SSRF」不成立：请求目标是**用户自己在桌面配置的 WebDAV 服务器**（本机应用与用户同信任域，非远程攻击者可控），token 正则+精确比对、acc 账号内存白名单、path 强制 `/` 前缀 + `startsWith(baseUrl)` 边界校验。三条全部维持不改。
 
-**Mimosa 根治：项目安全策略排除产物目录（2026-10-07 晚）**：勘探结论——Mimosa 1.0.3 无公开 ignore 配置（README 4 个 env 全是 failure-mode/status；payload AES-256-GCM 加密+签名校验不可 patch；MCP/commands 无 exclude 与 findings 处置入口），**不尊重 .gitignore**（`apps/mobile/android/` 419MB 离线打包基座与 `dist-electron/` 均被扫）。正规入口 = `mimosa policy init` 生成的 `.mimosa/security-policy.json` `threatModel.exclusions`（**字符串数组**，object 形态会被 `policy check` 拒绝），已排除三目录：`apps/mobile/android/`（离线打包基座，www 为预编译 webview 资产，parseHlsConfig 系 pLoader 设计功能）、`apps/desktop/dist-electron/`（主进程 bundle，内联改名致数据流断裂重报）、`apps/desktop/dist/`。该文件在 gitignore 的 `.mimosa/` 内 = 机器本机配置跨会话持久、不入库（克隆后需重新 init+排除）。误报依据沿用上文定档；若后续 gate 仍报这些目录，按定档处置并升级为对插件官方的 ignore/gitignore 支持诉求。
+**Mimosa 根治：项目安全策略排除产物目录（2026-10-07 晚）**：勘探结论——Mimosa 1.0.3 无公开 ignore 配置（README 4 个 env 全是 failure-mode/status；payload AES-256-GCM 加密+签名校验不可 patch；MCP/commands 无 exclude 与 findings 处置入口），**不尊重 .gitignore**（`apps/mobile/android/` 419MB 离线打包基座与 `dist-electron/` 均被扫）。正规入口 = `mimosa policy init` 生成的 `.mimosa/security-policy.json` `threatModel.exclusions`（**字符串数组**，object 形态会被 `policy check` 拒绝），已排除三目录：`apps/mobile/android/`（离线打包基座，www 为预编译 webview 资产，parseHlsConfig 系 pLoader 设计功能）、`apps/desktop/dist-electron/`（主进程 bundle，内联改名致数据流断裂重报）、`apps/desktop/dist/`。该文件在 gitignore 的 `.mimosa/` 内 = 机器本机配置跨会话持久、不入库（克隆后需重新 init+排除）。误报依据沿用上文定档；若后续 gate 仍报这些目录，按定档处置并升级为对插件官方的 ignore/gitignore 支持诉求。**深探补记（同日）**：① `mimosa scan <dir>` 显式目标无视策略排除（用户显式要求优先，属预期）；② gate 是否尊重 exclusions 待自然提交观察（当日两笔均 enobufs 放行无法区分）；③ finding 级处置的 `mimosa validate` Oracle 有防绕过设计——「静态闭环证据不是 ledger 最新完整批次，拒绝被无关批次遮蔽后升级」，旧 finding 无法补验，`ledger checkpoint` 不解决；④ 已建 checkpoint `cp-ef5fac753691e1448e14f2dd`（covered=77）。**实操结论：每批提交的解锁配方 = `security_scan_start` 新封印扫描（~13s）→ `git add`（拦截会连复合命令回滚，必须单独跑）→ `git commit`**；根治升级路径 = 向插件官方诉求「尊重 .gitignore / path exclusions / finding triage 入口」。

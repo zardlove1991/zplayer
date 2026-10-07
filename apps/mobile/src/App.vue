@@ -8,6 +8,7 @@ import { autoSyncOnLaunch } from '@zplayer/shared/sync';
 
 
 import { usePlayerStore, useSettingStore , useSiteStore  } from '@zplayer/shared/video';
+import { useLiveHealth } from '@zplayer/shared/live';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { useTheme } from '@/composables/useTheme';
 import { useVideoCache } from '@zplayer/shared/video-cache';
@@ -31,6 +32,15 @@ const aggregatePluginRefresher = createAggregatePluginAutoRefresher({
     if (result.added.comic > 0) {
       useComicSourceHealth().checkAllInBackground()
         .catch(e => console.warn('[comic-health] post-aggregate check failed:', e));
+    }
+    // video/live 新增源补检（fillStaleOnly 只测缺失/过期——新源无记录必测，老源不打全量）
+    if (result.added.video > 0) {
+      useSiteHealth().checkAllInBackground({ fillStaleOnly: true })
+        .catch(e => console.warn('[video-health] post-aggregate check failed:', e));
+    }
+    if (result.added.live > 0) {
+      useLiveHealth().checkAllInBackground({ fillStaleOnly: true })
+        .catch(e => console.warn('[live-health] post-aggregate check failed:', e));
     }
   },
   onError: (e) => console.warn('[aggregate-plugin] refresh failed:', e),

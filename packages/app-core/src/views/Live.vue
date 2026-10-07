@@ -12,7 +12,7 @@ import { useEpgStore } from '@zplayer/shared/live'
 import { useLiveHealthStore } from '@zplayer/shared/live'
 import { useLiveSourceSync } from '@zplayer/shared/live'
 import { useLiveHealth } from '@zplayer/shared/live'
-import { dotClassFor, formatRelativeTime, summarizeTestResult } from '@zplayer/shared/live'
+import { dotClassFor, formatRelativeTime, pruneOrphans, summarizeTestResult } from '@zplayer/shared/live'
 import { getAppPlatform, type ChannelSpeedResult } from '@zplayer/app-core/platform/context'
 
 // 直播中心（desktop 与 tv 共用，期 2 下沉）。
@@ -265,6 +265,8 @@ onMounted(() => {
   epgTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 60_000)
+  // 先清已删源的孤儿健康记录再后台检测（对齐 video/novel/comic 启动约定）
+  liveHealthStore.results = pruneOrphans(liveHealthStore.results, iptvStore.sources.map(s => s.id))
   checkAllInBackground()
 })
 

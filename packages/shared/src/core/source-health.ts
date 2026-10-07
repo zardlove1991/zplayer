@@ -220,12 +220,15 @@ export function createSourceHealthChecker<TSite, THealth extends SourceHealthRec
   /**
    * 启动后台检测：CONCURRENCY=2 worker pool，fire-and-forget。
    * fillStaleOnly=true 时只补缺失/超 1h 的记录（novel 原行为）。
+   * opts.fillStaleOnly 覆盖 config 默认——聚合插件导入后补检新源用
+   * （video/live 平时全量重测，补检场景只测缺失/过期，不打全量）。
    */
-  async function checkAllInBackground(): Promise<void> {
+  async function checkAllInBackground(opts?: { fillStaleOnly?: boolean }): Promise<void> {
     const store = config.useStore()
     const candidates = config.listCandidates()
     if (!candidates.length) return
-    const queue = config.fillStaleOnly
+    const fillStaleOnly = opts?.fillStaleOnly ?? config.fillStaleOnly ?? false
+    const queue = fillStaleOnly
       ? candidates.filter(site => isSourceHealthRecordStale(store.results[config.getId(site)]))
       : [...candidates]
     if (!queue.length) return
