@@ -78,6 +78,10 @@
       {
         "from": "resources/pansou",
         "to": "pansou"
+      },
+      {
+        "from": "node_modules/hls.js/dist/hls.min.js",
+        "to": "hls/hls.min.js"
       }
     ],
     "electronDownload": {

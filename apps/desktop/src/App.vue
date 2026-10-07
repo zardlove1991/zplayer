@@ -197,13 +197,9 @@ onMounted(async () => {
   // 启动已同步一次，记为切窗节流基线
   lastVisibleSyncAt = Date.now()
 
-  // 聚合插件：启动强制拉取；窗口回前台时由 refresher 节流刷新（失败静默，不阻塞首屏）
-  // 加载晚于下方的 health check，新增的源这里补一次检测，否则这次启动不会被检测。
-  // 整体延后到首屏 idle（批次 3 错峰）：顺序约束保持「三路健康检测在先、聚合拉取在后」，
-  // 聚合新增源的补检仍走 onLoaded 回调（语义不变）。
-  scheduleBootIdleWork(() => {
-    refreshAggregatePlugin(true)
-  })
+  // 聚合插件：启动强制拉取；窗口回前台时由 refresher 节流刷新（失败静默，不阻塞首屏）。
+  // 与下方启动重活同入一个 idle 队列（批次 3 错峰），顺序约束保持「三路健康检测
+  // 在先、聚合拉取在后」——聚合新增源的补检仍走 onLoaded 回调（语义不变）。
 
   // 切回窗口时拉取远端变更（如另一端删除的历史/收藏），60s 节流 + 防抖合并
   const syncOnVisible = () => {
@@ -227,7 +223,8 @@ onMounted(async () => {
   })
 
   // ── 启动后台任务错峰（批次 3）：磁盘扫盘 + 源健康全量检测延后到首屏 idle。
-  // 前置依赖已就绪（WebDAV 配置恢复在上方同步 await 完成），顺序保持原相对次序。
+  // 前置依赖已就绪（WebDAV 配置恢复在上方同步 await 完成），顺序保持原相对次序；
+  // 聚合插件拉取排在健康检测之后（见上方注释的补检语义约束）。
   scheduleBootIdleWork(() => {
     // 视频缓存：启动时核对 store 与文件系统
     reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e))
@@ -267,6 +264,9 @@ onMounted(async () => {
     const siteHealthStore = useSiteHealthStore()
     siteHealthStore.results = pruneSiteHealthOrphans(siteHealthStore.results, useSiteStore().sites.map(s => s.id))
     useSiteHealth().checkAllInBackground().catch((e) => console.warn('[video-health] launch check failed:', e))
+
+    // 聚合插件启动强制拉取（排在健康检测之后——补检语义约束，见上方注释）
+    refreshAggregatePlugin(true)
   })
 
   // Boss Key: 主进程隐藏窗口时通知渲染进程暂停播放。
