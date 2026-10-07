@@ -13,7 +13,7 @@ import { defineStore } from 'pinia'
  *   （扫所有 _meta.json，过滤 mediaType='novel'）
  */
 import { computed, ref } from 'vue'
-import { scanAllEpisodeMetas } from '@/utils/cache-video/fs'
+import { scanAllEpisodeMetas } from '@zplayer/shared/video-cache'
 import { novelCacheRoot } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isNovelCacheMeta } from '@/utils/cache/types'
 

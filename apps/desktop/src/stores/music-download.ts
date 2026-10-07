@@ -1,7 +1,7 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import type { MusicSong, MusicQuality } from '@zplayer/shared/music'
-import { scanAllEpisodeMetas } from '@/utils/video-cache/fs'
+import { scanAllEpisodeMetas } from '@zplayer/shared/video-cache'
 import { musicCacheRoot } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isMusicCacheMeta } from '@/utils/cache/types'
 

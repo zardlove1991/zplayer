@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { CachedEpisode } from '@/stores/video-cache';
-import type {ScanResult} from '@zplayer/shared/video-cache';
+import type { CachedEpisode, ScanResult } from '@zplayer/shared/video-cache';
 import { getAllComicAdapters, pruneComicHealthOrphans, useComicSourceHealth, useComicSourceHealthStore } from '@zplayer/shared/comic';
 import { DEFAULT_WEBDAV_CONFIG, isWebDAVConfigured } from '@zplayer/shared/core';
 
@@ -11,13 +10,10 @@ import { autoSyncOnLaunch } from '@zplayer/shared/sync';
 import { usePlayerStore, useSettingStore , useSiteStore  } from '@zplayer/shared/video';
 import { useSiteHealth } from '@/composables/useSiteHealth';
 import { useTheme } from '@/composables/useTheme';
-import { useVideoCache } from '@/composables/useVideoCache';
+import { useVideoCache } from '@zplayer/shared/video-cache';
 import { useSiteHealthStore } from '@/stores/site-health';
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin';
-import { scanAllEpisodeMetas } from '@/utils/cache-video/fs';
-import { isMetered, isNonMetered } from '@/utils/cache-video/network';
-import { cacheRoot, deriveEpisodeKey, EPISODE_META_SCHEMA_VERSION, episodeDir, episodeMetaPath, m3u8LocalManifestPath } from '@zplayer/shared/video-cache';
-import { patchEpisodeMeta } from '@/utils/cache-video/persist';
+import { cacheRoot, deriveEpisodeKey, EPISODE_META_SCHEMA_VERSION, episodeDir, episodeMetaPath, isMetered, isNonMetered, m3u8LocalManifestPath, patchEpisodeMeta, scanAllEpisodeMetas } from '@zplayer/shared/video-cache';
 import { reconcileEntry  } from '@zplayer/shared/video-cache';
 import { pruneOrphans } from '@/utils/site-health';
 import { createSyncTransport } from '@/utils/webdav';
@@ -303,7 +299,7 @@ async function persistReconcileResult(entry: CachedEpisode, result: { meta: any 
 //    2026-07-27: 快路径也走 reconcileEntry,校准每条 entry 真实状态(段数 + manifest)
 async function reconcileVideoCacheOnBoot() {
   // #ifdef APP-PLUS
-  const { useVideoCacheStore } = await import('@/stores/video-cache')
+  const { useVideoCacheStore } = await import('@zplayer/shared/video-cache')
   const store = useVideoCacheStore()
   store.pruneRemovedKeys()
 

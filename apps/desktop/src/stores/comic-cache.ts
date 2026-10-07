@@ -6,7 +6,7 @@
  */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { scanAllEpisodeMetas } from '@/utils/video-cache/fs'
+import { scanAllEpisodeMetas } from '@zplayer/shared/video-cache'
 import { comicCacheRoot } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isComicCacheMeta } from '@/utils/cache/types'
 import type { ComicCacheMeta } from '@/utils/cache/types'

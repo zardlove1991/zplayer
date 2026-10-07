@@ -12,7 +12,7 @@ import { defineStore } from 'pinia'
  * - active 下载只有 status + 错误信息（无 receivedBytes / totalBytes）
  */
 import { computed, ref } from 'vue'
-import { scanAllEpisodeMetas } from '@/utils/cache-video/fs'
+import { scanAllEpisodeMetas } from '@zplayer/shared/video-cache'
 import { musicCacheRoot } from '@/utils/cache/paths'
 import { CACHE_META_SCHEMA_VERSION, isMusicCacheMeta } from '@/utils/cache/types'
 
