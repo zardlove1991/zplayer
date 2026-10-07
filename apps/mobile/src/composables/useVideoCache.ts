@@ -33,7 +33,6 @@ import {
   m3u8LocalManifestPath,
   m3u8SegmentPath,
   parseM3U8,
-  patchEpisodeMeta,
   readEpisodeMeta,
   removeDirRecursively,
   resolveAssetRelativePath,
@@ -43,6 +42,8 @@ import {
   writeEpisodeMeta,
   writeTextFile,
 } from '@/utils/cache-video'
+// patchEpisodeMeta 不在 cache-video barrel（C11 收编后只落在 persist），App.vue 同款直接路径导入
+import { patchEpisodeMeta } from '@/utils/cache-video/persist'
 import { ensureShowCover } from '@/utils/cache-video/cover'
 import { getCurrentNetworkType, isMetered } from '../utils/cache-video/network'
 import { EPISODE_META_SCHEMA_VERSION } from '@zplayer/shared/video-cache'

@@ -14,7 +14,7 @@ import AutoImport from 'unplugin-auto-import/vite'
 import { defineConfig, loadEnv  } from 'vite'
 
 import { defaultRewriteUri, stripM3u8Ads } from '../../packages/m3u8-strip/src'
-import { EDGE_FORGED_HEADERS } from '../../packages/shared/src/novel/tts/edge-tts-engine'
+import { EDGE_FORGED_HEADERS } from '../../packages/shared/src/novel/tts/edge-transport'
 
 /**
  * m3u8 文本改写 (H5 dev 兜底): 调用 packages/m3u8-strip 的 stripM3u8Ads 做广告过滤 + URI 重写。
