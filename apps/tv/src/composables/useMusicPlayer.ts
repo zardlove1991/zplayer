@@ -44,6 +44,9 @@ function createPlayer() {
     musicStore.setResumePosition(restoredPosition > 5 ? restoredPosition : 0)
     musicStore.updateTime(restoredPosition)
     musicStore.updateDuration(0)
+    // 时长元数据兜底：冷启动恢复态在点播放前也要有总时长（否则进度条/拖动仍不可用）
+    if (musicStore.currentSong.duration > 0 && Number.isFinite(musicStore.currentSong.duration))
+      musicStore.updateDuration(musicStore.currentSong.duration)
     musicStore.setStreamUrl('')
     musicStore.setPlaying(false)
   }
@@ -59,6 +62,11 @@ function createPlayer() {
     }
     overlayPaused.value = false
     musicStore.play(song, list)
+    // duration 元数据兜底：部分源/试听流不回 Content-Length（loadedmetadata 拿到
+    // NaN/Infinity），engine.duration 恒 0 → 进度条百分比恒 0、拖动 seek 永远算出
+    // 0 秒。先用歌曲元数据时长垫底，流的真实时长到达后由 engine watch 覆盖。
+    if (song.duration > 0 && Number.isFinite(song.duration))
+      musicStore.updateDuration(song.duration)
     if (options.resumePosition && options.resumePosition > 0)
       musicStore.setResumePosition(options.resumePosition)
 

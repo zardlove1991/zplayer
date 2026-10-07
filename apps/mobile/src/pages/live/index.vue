@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Channel  } from '@zplayer/shared/live'
-import { detectIptvFormat, dotClassFor , formatRelativeTime , isSyncStale , parseM3uSource , parseTxtSource, useChannelStore, useEpgStore , useIptvStore , useLiveHealth, useLiveHealthStore  } from '@zplayer/shared/live'
+import { detectIptvFormat, dotClassFor , formatRelativeTime , isSyncStale , parseM3uSource , parseTxtSource, pruneOrphans, useChannelStore, useEpgStore , useIptvStore , useLiveHealth, useLiveHealthStore  } from '@zplayer/shared/live'
 
 
 
@@ -188,8 +188,11 @@ function formatSyncTime(ts?: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** 启动后执行后台健康检测（fire-and-forget） */
+/** 启动后执行后台健康检测（fire-and-forget）。先清已删源的孤儿记录（对齐 video/novel/comic 启动约定） */
 function startBackgroundHealthCheck() {
+  const iptvStore = useIptvStore()
+  const liveHealthStore = useLiveHealthStore()
+  liveHealthStore.results = pruneOrphans(liveHealthStore.results, iptvStore.sources.map(s => s.id))
   checkAllInBackground()
 }
 

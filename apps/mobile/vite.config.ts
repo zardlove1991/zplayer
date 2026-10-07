@@ -459,12 +459,9 @@ export default async ({ mode }: { mode: string }) => {
       }),
       Uni(),
       AutoImport({
-        imports: ['vue', '@vueuse/core', 'pinia', 'uni-app', {
+        imports: ['vue', 'pinia', 'uni-app', {
           from: 'wot-design-uni',
           imports: ['useToast', 'useMessage', 'useNotify'],
-        }, {
-          from: 'alova/client',
-          imports: ['usePagination', 'useRequest'],
         }],
         dts: 'src/auto-imports.d.ts',
         dirs: ['src/composables', 'src/stores', 'src/utils', 'src/api'],

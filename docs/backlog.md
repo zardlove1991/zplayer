@@ -189,21 +189,11 @@
 
 # 第三轮架构深挖候选（2026-10-07，三路侦察：新收编点漂移/未扫领域/测试债+mobile 健康度）
 
-前两轮 8 候选已清完（C11 暂缓除外）。本轮 19 个候选按 建议×成本 排序，**待用户定序**：
+前两轮 8 候选已清完（C11 暂缓除外）。**第一批（活 bug + 清理 7 项）已落地 2026-10-07**：#1 switchToSource 守卫（随 mobile 小件批 a6bd589）、#2 emby Site 同步过滤（filterItem + replaceList，导出/合并/恢复三侧生效，本机 list() 不过滤保桌面存活 + privacy-exclusion 测试断言）、#3 TV 时长兜底两处、#4 聚合补检 video/live（checker `checkAllInBackground({fillStaleOnly})` opts 覆盖——video/live 平时全量、补检只测缺失/过期）、#5 mobile 离线完整性校验（isLocalFileIntact + 坏记录删除回落在线源）、#6 死依赖 14 个（mobile 12：alova 系×3/@vueuse×2/flv.js/strnum/path-expression-matcher/commitlint×2/@resvg/cross-env；desktop 2：create-torrent/webtorrent-fixtures；**保留** dayjs=插件沙箱运行时依赖、crypto-js/md5/node-html-parser/fast-xml-parser=shared CJS optimizeDeps 引用）+ vite AutoImport preset 同步清理、#7 crossSourceSearch 死代码删除、#8 live pruneOrphans 接线（mobile live 页 + app-core Live.vue）。剩余候选按原编号：
 
-## 活 bug 修复（低风险先行）
+## 活 bug（#1/#2/#3/#4/#5 已清）
 
-1. **mobile switchToSource 补 requestId 守卫**（已修，并入 mobile 小件批工作区）——换源搜索秒级慢操作，等待中点别的歌会被抢占（desktop/TV 均有守卫，mobile 漏）。+6 行。
-2. **emby Site 同步泄漏到 mobile/TV（死源）**：sync 的 site 域全量同步含 `emby_<serverId>`，但 mobile/TV 无 emby 凭据——选中即抛错。修 = site 域 list() 过滤 type==='emby'（一行 filter + privacy-exclusion 测试补断言；注意先核 replaceList 全量替换语义防误删）。小。
-3. **TV 缺时长元数据兜底**：desktop 已修的「试听流不回 Content-Length → 进度条恒 0」在 TV 复现（playSong/冷启动恢复两处各 +2 行）。
-4. **聚合插件 onLoaded 补检缺 video/live**：两端 onLoaded 只补 novel/comic，新增视频/直播源本次启动必漏检。两端各 +4~6 行。
-5. **mobile 离线播放缺文件完整性校验**：`isLocalFileIntact` 已实现但零消费，缓存文件被系统清理后直接播损坏路径且跳过兜底（desktop 同场景自动回落在线源）。+8~12 行，建议真机一次。
-
-## 清理类（零风险）
-
-6. **mobile 死依赖清理**：`pnpm remove` alova 系/@vueuse/dayjs/crypto-js/node-html-parser/strnum/path-expression-matcher/flv.js（uni_modules 用静态文件）/`@resvg/resvg-js`/commitlint/cross-env + desktop 的 create-torrent/webtorrent-fixtures——一次清完跑 typecheck/build 验证。零消费已 grep 逐行验证。
-7. **mobile crossSourceSearch 死代码**（-20 行，唯一 getAllMusicPlatforms 消费点，语义是 shared crossSourceSearchPage 的旧版）。
-8. **live pruneOrphans 零消费**：mobile live 页 onShow 顺手接线（+3 行）或删导出。
+## 清理（#6/#7/#8 已清）
 
 ## 测试债（纯增量）
 

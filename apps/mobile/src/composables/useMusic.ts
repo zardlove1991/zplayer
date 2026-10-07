@@ -1,5 +1,5 @@
 import type { MusicSong } from '@zplayer/shared/music'
-import { buildSearchKeyword, crossSourceSearchPage, fetchLyricsWithFallback, getAllMusicPlatforms, getMusicAdapter, isSameSong, matchSong, PLAY_MODE_LABEL, tryCrossSource, useMusicHistoryStore , useMusicStore  } from '@zplayer/shared/music'
+import { buildSearchKeyword, crossSourceSearchPage, fetchLyricsWithFallback, getMusicAdapter, isSameSong, matchSong, PLAY_MODE_LABEL, tryCrossSource, useMusicHistoryStore , useMusicStore  } from '@zplayer/shared/music'
 
 
 import { ref } from 'vue'
@@ -113,13 +113,23 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   destroyAudio()
   const audio = ensureAudio()
 
-  // 0. 离线优先：已下载到本地的歌直接用本地 file:// URL，跳过网络 + 跨源
+  // 0. 离线优先：已下载到本地的歌直接用本地 file:// URL，跳过网络 + 跨源。
+  // 完整性校验（对齐 desktop）：meta 在、音频文件可能已被系统清理工具删掉——
+  // 直接播损坏路径会 onError「播放失败」且跳过原源/跨源兜底；校验失败即删记录回落在线源。
   let streamUrl = ''
   let lyricSong: MusicSong = song
   const musicDownloadStore = useMusicDownloadStore()
   if (musicDownloadStore.isDownloaded(song)) {
-    const localUrl = getLocalPlayUrl(song)
-    if (localUrl) streamUrl = localUrl
+    const { isLocalFileIntact, removeDownloadedSong } = await import('@/utils/music-download')
+    if (requestId !== playbackRequestSeq) return false
+    const intact = await isLocalFileIntact(song).catch(() => false)
+    if (requestId !== playbackRequestSeq) return false
+    if (intact) {
+      streamUrl = getLocalPlayUrl(song) || ''
+    }
+    else {
+      await removeDownloadedSong(song).catch(() => {})
+    }
   }
 
   if (!streamUrl) {
@@ -463,33 +473,9 @@ export function useMusic() {
   }
 
   /**
-   * 跨源并发搜索：所有注册音乐源同时搜同一关键词，合并结果。
-   * 与跨源换源（tryCrossSource）语义不同——这里不播放、不换源，只是"想看所有源的结果"。
-   * 每源最多保留 20 条，避免某个返回极多的源把列表刷屏。
-   */
-  async function crossSourceSearch(keyword: string): Promise<MusicSong[]> {
-    const kw = keyword.trim()
-    if (!kw) return []
-    const PER_SOURCE_LIMIT = 20
-    const sources = getAllMusicPlatforms()
-    const results = await Promise.all(
-      sources.map(async (p) => {
-        const adapter = getMusicAdapter(p.source)
-        if (!adapter) return []
-        try {
-          const list = await adapter.search(kw)
-          return list.slice(0, PER_SOURCE_LIMIT)
-        }
-        catch {
-          return []
-        }
-      }),
-    )
-    return results.flat()
-  }
-
-  /**
    * 跨源搜索分页：「加载更多」用。委托 shared 层 crossSourceSearchPage。
+   *（原 crossSourceSearch 非分页版 2026-10 第三轮清理删除：零消费，语义是
+   * crossSourceSearchPage(kw, 1) 的旧版；音乐搜索页实际走 shared 分页版。）
    */
   async function loadMore(keyword: string, page: number) {
     return crossSourceSearchPage(keyword, page)
@@ -520,7 +506,6 @@ export function useMusic() {
     switchToSource,
     seekTo,
     search,
-    crossSourceSearch,
     loadMore,
     cyclePlayMode,
     refreshLyrics,

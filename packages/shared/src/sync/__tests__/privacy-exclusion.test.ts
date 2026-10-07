@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 import { SYNC_PRIVACY_EXCLUSIONS, SYNC_DOMAINS, exportStoresFromDomains } from '../domains'
+import { useSiteStore } from '../../video/stores/site'
 
 const USESYNC_SOURCE = readFileSync(new URL('../useSync.ts', import.meta.url), 'utf8')
 const DOMAINS_SOURCE = readFileSync(new URL('../domains.ts', import.meta.url), 'utf8')
@@ -53,5 +54,30 @@ describe('sync 隐私排除表', () => {
     }
     // pan Token 零护栏的运行时补齐：pan store 永不出现在快照里
     expect(Object.keys(exportStoresFromDomains())).not.toContain('pan')
+  })
+
+  it('emby 站点指针不进同步快照（凭据仅本机，mobile/TV 收到即死源）', () => {
+    const siteStore = useSiteStore()
+    siteStore.sites = [
+      { id: 's1', name: '普通源', url: 'https://a.test/api.php', type: 't1', enabled: true, ext: '', updatedAt: 1 },
+      { id: 'emby_x', name: '我的 Emby', url: 'https://emby.test', type: 'emby', enabled: true, ext: { serverId: 'srv1' }, updatedAt: 2 },
+    ] as any
+
+    // 导出侧：快照不含 emby 站点
+    const snap = exportStoresFromDomains() as any
+    const exported: any[] = snap.site?.sites ?? []
+    expect(exported.some((s: any) => s.type === 'emby')).toBe(false)
+    expect(exported.some((s: any) => s.id === 's1')).toBe(true)
+
+    // 合并侧：远端旧快照（含 emby，如历史备份）合并后不写入本端；
+    // 本机已有 emby 站在合并/恢复后存活（list() 不过滤本地侧）
+    const siteDomain = SYNC_DOMAINS.find(d => d.name === 'site') as any
+    expect(siteDomain.filterItem({ type: 'emby' })).toBe(false)
+    expect(siteDomain.filterItem({ type: 't1' })).toBe(true)
+    const restored: any[] = siteDomain.replaceList!([
+      { id: 's1', name: '普通源', type: 't1' },
+      { id: 'emby_old', name: '旧备份里的 Emby', type: 'emby' },
+    ] as any[])
+    expect(restored.some((s: any) => s.type === 'emby')).toBe(false)
   })
 })
