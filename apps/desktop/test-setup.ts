@@ -12,12 +12,34 @@ const mem = new Map<string, string>()
 
 // video-cache 平台缝（C11）：纯 Node 测试环境注册 desktop 契约桩。
 // 真实注册在 src/main.js（renderer 入口）；这里只服务测试里的路径派生/磁盘值。
+// commit 2 扩机制缝后桩补齐全缝（机制 IO 测试各自 mock fsIo，这里给空实现）。
 import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
 setVideoCachePlatform({
   fsIo: {
     cacheRoot: () => 'zplayer-cache',
     readDiskInfo: async () => ({ total: 0, free: 0 }),
+    ensureDir: async () => {},
+    writeTextFile: async () => {},
+    readTextFile: async () => null,
+    fileExists: async () => false,
+    listDir: async () => [],
+    removeDirRecursively: async () => {},
+    downloadBinary: async () => 0,
+    cancelDownload: async () => {},
+    scanMetas: async () => [],
   },
+  httpIo: {
+    fetchText: async () => ({ statusCode: 200, data: '' }),
+    headContentType: async () => undefined,
+  },
+  networkIo: {
+    getCurrentNetworkType: async () => 'wifi',
+  },
+  ui: {
+    confirmMeteredDownload: async () => true,
+  },
+  isSupported: () => true,
+  legacyCacheDirs: () => [],
 })
 
 // Node 没有 navigator / MediaMetadata —— useAudioPlayer 的 Media Session 调用要 stub。

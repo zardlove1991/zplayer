@@ -1,14 +1,29 @@
 /**
- * 通用下载队列 —— 跨 m3u8 分片与 HTML 资源共用（桌面端）。
+ * 通用下载队列 —— 跨 m3u8 分片与 HTML 资源共用（C11 收编，desktop 版基座）。
  *
  * 与移动端同构：全局 concurrency=2、按 episodeKey 整体取消、单文件超时、
  * 失败指数退避重试 3 次（1s/2s/4s）、暂停/恢复。
  *
- * 平台差异：单文件下载委托主进程 IPC（fs.ts::downloadBinary），
- * 主进程 fetch 流式写盘并支持按 token 取消。
+ * 平台差异：单文件下载走 fsIo.downloadBinary / 取消走 fsIo.cancelDownload
+ * （desktop 主进程 IPC 流式写盘并支持按 token 取消；mobile adapter 吸收
+ * uni.downloadFile + 祖父 getDirectory + moveTo 的 quirk-safe 模式）。
+ *
+ * 以 desktop 版为基座的行为修复随迁（mobile 原版没有，2026-09 审计有据）：
+ * ① enqueue():boolean 拒收 —— 集在探测阶段已被取消时返回 false，
+ *    调用方（enqueueEpisode）按取消失败收场，否则任务在用户取消后照常开跑；
+ * ② cancel 的 pending-cancelled 就地剔除 —— pending job 永远不会进 runOne
+ *    （其 finally 才会 cleanupFinished），不剔除则 jobs/pendingEpisodeKeys
+ *    只增不减（2026-09 审计 3.4）；
+ * ③ runOne catch 里 cancelledKeys 命中时必须落 status='cancelled' 让 finally
+ *    清理 —— 否则 return 时 status 仍是 'running'，while 条件仍真 → 无延迟
+ *    网络死循环 + 并发槽泄漏（2026-09 审查 P1-1）。
+ *
+ * clearCancellation 不在 enqueueEpisode 内部调用 —— 必须由 download() 入口负责：
+ * cancel 可能在探测阶段（enqueue 之前）触发，enqueueEpisode 若再 clear
+ * 会把刚记下的取消标记清掉，导致暂停无效。
  */
 
-import { cancelDownload, downloadBinary } from './fs'
+import { getVideoCachePlatform } from './platform'
 
 export interface DownloadJob {
   episodeKey: string
@@ -42,7 +57,7 @@ function sleep(ms: number) {
 
 async function downloadOnce(job: InternalJob): Promise<number> {
   if (job.run) return job.run({ token: job.token })
-  return downloadBinary(job.url, job.destPath, job.timeoutMs ?? TIMEOUT_MS, job.token)
+  return getVideoCachePlatform().fsIo.downloadBinary(job.url, job.destPath, job.timeoutMs ?? TIMEOUT_MS, job.token)
 }
 
 class DownloadQueueImpl {
@@ -75,9 +90,10 @@ class DownloadQueueImpl {
     for (const j of this.jobs) {
       if (j.episodeKey !== episodeKey) continue
       if (j.status === 'running') {
-        void cancelDownload(j.token).catch(() => {})
+        void getVideoCachePlatform().fsIo.cancelDownload(j.token).catch(() => {})
         j.status = 'cancelled'
-      } else if (j.status === 'pending') {
+      }
+      else if (j.status === 'pending') {
         // pending-cancelled 永远不会进 runOne(其 finally 才会 cleanupFinished),
         // 就地剔除,否则 jobs/pendingEpisodeKeys 只增不减(2026-09 审计 3.4)
         pendingCancelled.push(j)

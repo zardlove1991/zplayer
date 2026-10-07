@@ -5,6 +5,7 @@
 import md5 from 'md5'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetVideoCachePlatformForTests, setVideoCachePlatform } from '../platform'
+import { makeTestPlatform } from './make-platform'
 import {
   assetHashForUrl,
   cacheRoot,
@@ -21,9 +22,14 @@ import {
 
 const tag = (id: string) => md5(id).slice(0, 6)
 
+/** 全缝契约桩（paths 只消费 fsIo.cacheRoot；机制缝给空实现满足接口）。 */
+function stubPlatform(cacheRootValue: string) {
+  setVideoCachePlatform(makeTestPlatform({ fsIo: { cacheRoot: () => cacheRootValue } }))
+}
+
 beforeEach(() => {
   // mobile 契约桩（目录名断言全部基于 mobile 沙盒根，与原 mobile paths.test 逐字节一致）
-  setVideoCachePlatform({ fsIo: { cacheRoot: () => '_doc/zplayer/下载', readDiskInfo: async () => ({ total: 0, free: 0 }) } })
+  stubPlatform('_doc/zplayer/下载')
 })
 
 describe('video-cache/paths（数据兼容红线）', () => {
@@ -32,7 +38,7 @@ describe('video-cache/paths（数据兼容红线）', () => {
   })
 
   it('cacheRoot 契约：desktop zplayer-cache', () => {
-    setVideoCachePlatform({ fsIo: { cacheRoot: () => 'zplayer-cache', readDiskInfo: async () => ({ total: 0, free: 0 }) } })
+    stubPlatform('zplayer-cache')
     expect(cacheRoot()).toBe('zplayer-cache')
   })
 
@@ -127,7 +133,7 @@ describe('video-cache/paths（数据兼容红线）', () => {
     }
     finally {
       // 恢复注册态，别污染后续用例
-      setVideoCachePlatform({ fsIo: { cacheRoot: () => '_doc/zplayer/下载', readDiskInfo: async () => ({ total: 0, free: 0 }) } })
+      stubPlatform('_doc/zplayer/下载')
     }
   })
 })

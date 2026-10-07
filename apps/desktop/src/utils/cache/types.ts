@@ -5,7 +5,7 @@
  * - mediaType 区分视频 / 音乐 / 小说 / 漫画
  * - 主进程 scan-metas 已能递归读取全部 `_meta.json`，零改动即可全局重建索引
  *
- * 视频沿用 `utils/video-cache/fs.ts::EpisodeMeta`（缺省 mediaType 视为 'video'），
+ * 视频沿用 `@zplayer/shared/video-cache` 的 EpisodeMeta（缺省 mediaType 视为 'video'），
  * 不强制改造成本类型，保持向后兼容。
  */
 

@@ -1,17 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * fs.ts 的 timeout 兜底测试。
+ * fs-adapter 的 timeout 兜底测试（C11 收编后测端侧 adapter 本体——plus.io 实现随
+ * 机制层收编由 shared fs-core/queue 编排，但 plus.io 超时防护是端侧 quirk，留在 mobile）。
  *
  * 背景: PLUS runtime 的 plus.io.FileWriter.onwrite / getDirectory 在某些场景下
  * 会静默 hang (同 [[APP m3u8 Custom pLoader Fix]] memory 提到的 race condition),
- * 不带 timeout 会让 `useVideoCache.download` 永远 await 不返回 → 缓存 entry
- * 一直卡在 'downloading'。这里验证 writeTextFile / ensureDir 在 onwrite /
- * getDirectory 都不 fire 的情况下, 能在指定 ms 后 reject 暴露真实错误。
- *
- * 跑测时通过 vi.stubGlobal('process.env.UNI_PLATFORM', 'app') 模拟 APP-PLUS,
- * 让 #ifdef APP-PLUS 分支被采用。H5/Node 环境下 fs.ts 函数是 noop resolve,
- * 无法模拟 hang。
+ * 不带 timeout 会让 `download` 永远 await 不返回 → 缓存 entry 一直卡在 'downloading'。
+ * 这里验证 writeTextFile / ensureDir 在 onwrite / getDirectory 都不 fire 的情况下,
+ * 能在指定 ms 后 reject 暴露真实错误。
  */
 
 const mockPlusIo = {
@@ -20,27 +17,25 @@ const mockPlusIo = {
   // 兜底: 如果测试需要 okCb 走 resolve path
 }
 
+const { videoCachePlatform } = await import('../fs-adapter')
+
 beforeEach(() => {
   mockPlusIo.resolveLocalFileSystemURL.mockReset()
-  vi.resetModules()
-  // 让 #ifdef APP-PLUS 编译时把 + 'app' 的分支带上
-  vi.stubGlobal('process', { ...process, env: { ...process.env, UNI_PLATFORM: 'app' } })
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('cache-video/fs writeTextFile timeout', () => {
+describe('cache-video/fs-adapter writeTextFile timeout', () => {
   it('rejects with timeout error when plus.io callbacks never fire', async () => {
     // plus.io 完全不 fire 回调 → 模拟 hang
-    vi.stubGlobal('plus', { io: mockPlusIo })
+    vi.stubGlobal('plus', { os: { name: 'iOS' }, io: mockPlusIo })
     mockPlusIo.resolveLocalFileSystemURL.mockReturnValue(undefined)
 
-    const { writeTextFile } = await import('../fs')
     const start = Date.now()
     await expect(
-      writeTextFile('_doc/foo/bar.txt', 'hello', 100),
+      videoCachePlatform.fsIo.writeTextFile('_doc/foo/bar.txt', 'hello', 100),
     ).rejects.toThrow(/timeout after 100ms/)
     const elapsed = Date.now() - start
     // 100ms ±50ms 浮动 (CI 慢时可能更宽)
@@ -64,14 +59,14 @@ describe('cache-video/fs writeTextFile timeout', () => {
       },
     }
     vi.stubGlobal('plus', {
+      os: { name: 'iOS' },
       io: {
         resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb({ getFile: (_n: string, _o: any, cb: any) => cb(fakeEntry) }),
       },
     })
 
-    const { writeTextFile } = await import('../fs')
     await expect(
-      writeTextFile('_doc/foo/bar.txt', 'hello', 1000),
+      videoCachePlatform.fsIo.writeTextFile('_doc/foo/bar.txt', 'hello', 1000),
     ).resolves.toBeUndefined()
   })
 
@@ -91,14 +86,14 @@ describe('cache-video/fs writeTextFile timeout', () => {
       },
     }
     vi.stubGlobal('plus', {
+      os: { name: 'iOS' },
       io: {
         resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb({ getFile: (_n: string, _o: any, cb: any) => cb(fakeEntry) }),
       },
     })
 
-    const { writeTextFile } = await import('../fs')
     await expect(
-      writeTextFile('_doc/foo/bar.txt', 'hello', 100),
+      videoCachePlatform.fsIo.writeTextFile('_doc/foo/bar.txt', 'hello', 100),
     ).rejects.toThrow(/timeout/)
 
     // 等 600ms 让"晚到的 onwrite"触发,确认无 unhandled rejection
@@ -106,15 +101,14 @@ describe('cache-video/fs writeTextFile timeout', () => {
   })
 })
 
-describe('cache-video/fs ensureDir timeout', () => {
+describe('cache-video/fs-adapter ensureDir timeout', () => {
   it('rejects with timeout error when path resolve and _doc resolve both hang', async () => {
     vi.stubGlobal('plus', { io: mockPlusIo })
     mockPlusIo.resolveLocalFileSystemURL.mockReturnValue(undefined)
 
-    const { ensureDir } = await import('../fs')
     const start = Date.now()
     await expect(
-      ensureDir('_doc/foo/bar', 100),
+      videoCachePlatform.fsIo.ensureDir('_doc/foo/bar', 100),
     ).rejects.toThrow(/timeout after 100ms/)
     const elapsed = Date.now() - start
     expect(elapsed).toBeGreaterThanOrEqual(80)
@@ -133,7 +127,6 @@ describe('cache-video/fs ensureDir timeout', () => {
         resolveLocalFileSystemURL: (_p: string, okCb: any) => okCb(makeDir()),
       },
     })
-    const { ensureDir } = await import('../fs')
-    await expect(ensureDir('_doc/exists/sub/deep', 1000)).resolves.toBeUndefined()
+    await expect(videoCachePlatform.fsIo.ensureDir('_doc/exists/sub/deep', 1000)).resolves.toBeUndefined()
   })
 })

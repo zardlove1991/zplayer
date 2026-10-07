@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { isMetered, isNonMetered } from '../network'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { isMetered, isNonMetered, getCurrentNetworkType } from '../network'
+import { resetVideoCachePlatformForTests, setVideoCachePlatform } from '../platform'
+import { makeTestPlatform } from './make-platform'
 
-describe('cache-video/network', () => {
+describe('video-cache/network', () => {
   describe('isNonMetered', () => {
     it('wifi 和 ethernet 算非计费', () => {
       expect(isNonMetered('wifi')).toBe(true)
@@ -33,6 +35,16 @@ describe('cache-video/network', () => {
       for (const t of ['wifi', 'ethernet', '2g', '3g', '4g', '5g', 'unknown']) {
         expect(isMetered(t)).toBe(!isNonMetered(t))
       }
+    })
+  })
+
+  describe('getCurrentNetworkType（走 networkIo 注入）', () => {
+    beforeEach(() => resetVideoCachePlatformForTests())
+    afterEach(() => resetVideoCachePlatformForTests())
+
+    it('透传 adapter 返回值（desktop 恒 wifi / mobile uni 探测）', async () => {
+      setVideoCachePlatform(makeTestPlatform({ networkIo: { getCurrentNetworkType: async () => '4g' } }))
+      await expect(getCurrentNetworkType()).resolves.toBe('4g')
     })
   })
 })

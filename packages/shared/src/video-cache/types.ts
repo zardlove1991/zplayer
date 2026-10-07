@@ -40,8 +40,10 @@ export interface EpisodeMeta {
   startedAt: number
   completedAt?: number
   updatedAt: number
-  /** 中断原因(供 UI 文案):'user'=主动取消,'network'=网络中断,null=非中断 */
-  interruptReason?: 'user' | 'network' | null
+  /** 中断原因(供 UI 文案):'user'=主动取消,'network'=网络中断,'wifi'=scope B 流量保护
+   *  （mobile 实际会把 'wifi' 写进 _meta.json —— 类型按真实磁盘格式收口，字节不变），
+   *  null=非中断 */
+  interruptReason?: 'user' | 'network' | 'wifi' | null
   error?: string
 }
 

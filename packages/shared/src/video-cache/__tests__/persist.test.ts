@@ -1,18 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { readEpisodeMeta, writeEpisodeMeta } from '../fs'
 import { patchEpisodeMeta } from '../persist'
 
-vi.mock('../fs', () => ({
+vi.mock('../fs-core', () => ({
   readEpisodeMeta: vi.fn(),
   writeEpisodeMeta: vi.fn(),
 }))
 
-describe('cache-video/persist patchEpisodeMeta', () => {
+// mock 后动态导入，断言用 mock 形态（经 unknown 中转绕开与真实签名的重叠检查）
+const { readEpisodeMeta, writeEpisodeMeta } = (await import('../fs-core')) as unknown as {
+  readEpisodeMeta: ReturnType<typeof vi.fn>
+  writeEpisodeMeta: ReturnType<typeof vi.fn>
+}
+
+describe('video-cache/persist patchEpisodeMeta', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('读失败(prev=null)→ 静默跳过,不写', async () => {
-    vi.mocked(readEpisodeMeta).mockResolvedValue(null)
+    readEpisodeMeta.mockResolvedValue(null)
 
     await patchEpisodeMeta('_doc/foo/_meta.json', { status: 'partial' })
 
@@ -34,8 +39,8 @@ describe('cache-video/persist patchEpisodeMeta', () => {
       startedAt: 1000,
       updatedAt: 1000,
     }
-    vi.mocked(readEpisodeMeta).mockResolvedValue(prev)
-    vi.mocked(writeEpisodeMeta).mockResolvedValue(undefined)
+    readEpisodeMeta.mockResolvedValue(prev)
+    writeEpisodeMeta.mockResolvedValue(undefined)
 
     await patchEpisodeMeta('_doc/foo/_meta.json', {
       status: 'partial',
@@ -55,8 +60,8 @@ describe('cache-video/persist patchEpisodeMeta', () => {
   })
 
   it('写失败 → 抛错给调用方(catch/cancel 决定 fallback)', async () => {
-    vi.mocked(readEpisodeMeta).mockResolvedValue({ status: 'downloading' } as any)
-    vi.mocked(writeEpisodeMeta).mockRejectedValue(new Error('disk full'))
+    readEpisodeMeta.mockResolvedValue({ status: 'downloading' } as any)
+    writeEpisodeMeta.mockRejectedValue(new Error('disk full'))
 
     await expect(patchEpisodeMeta('path', { status: 'partial' })).rejects.toThrow('disk full')
   })

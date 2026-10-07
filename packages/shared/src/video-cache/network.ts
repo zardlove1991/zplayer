@@ -1,7 +1,12 @@
 /**
- * 网络类型判断 + uni.getNetworkType 封装。
+ * 网络类型判断 + 获取（C11 收编）。
  * scope A（下载前检查）和 scope B（下载中切换）共用，避免逻辑重复。
+ *
+ * isMetered/isNonMetered 两端逐字相同（纯函数）；getCurrentNetworkType 平台差异
+ * 走 networkIo 注入（desktop 恒 'wifi' 不计费流量 / mobile uni.getNetworkType
+ * 失败兜底 'unknown' 保守按计费处理）。
  */
+import { getVideoCachePlatform } from './platform'
 
 /** 非计费网络类型（不触发流量保护）：wifi + ethernet（有线，平板/盒子插网线）。 */
 export function isNonMetered(networkType: string): boolean {
@@ -18,17 +23,9 @@ export function isMetered(networkType: string): boolean {
 }
 
 /**
- * 获取当前网络类型（uni.getNetworkType 的 Promise 封装）。
- * 失败兜底 'unknown'（保守，让 scope A/B 按移动网络处理）。
- *
- * 注：uni 在 APP/H5 运行时存在，vitest 单测不 import 此函数（只测纯函数）。
+ * 获取当前网络类型（平台差异在 adapter）。
+ * mobile 失败兜底 'unknown'（保守，让 scope A/B 按移动网络处理）。
  */
-export function getCurrentNetworkType(): Promise<string> {
-  return new Promise((resolve) => {
-    uni.getNetworkType({
-      // @ts-expect-error uni-app 类型在测试环境缺失
-      success: (res: { networkType: string }) => resolve(res.networkType || 'unknown'),
-      fail: () => resolve('unknown'),
-    })
-  })
+export async function getCurrentNetworkType(): Promise<string> {
+  return getVideoCachePlatform().networkIo.getCurrentNetworkType()
 }

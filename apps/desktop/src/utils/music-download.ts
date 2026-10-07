@@ -7,7 +7,7 @@
  *       ├── song.<ext>
  *       └── _meta.json          ← MusicCacheMeta，mediaType: 'music'
  *
- * 下载走通用 downloadQueue（utils/video-cache/queue），与视频共用并发槽位；
+ * 下载走通用 downloadQueue（@zplayer/shared/video-cache），与视频共用并发槽位；
  * 通过显式 token 关联主进程进度事件（与视频模块同一套 IPC）。
  */
 
@@ -15,15 +15,15 @@ import type { MusicSong, MusicQuality } from '@zplayer/shared/music'
 import { getMusicAdapter } from '@zplayer/shared/music'
 import {
   ensureDir,
+  enqueueEpisode,
   fileExists,
   listDir,
-  moveFile,
   readTextFile,
   removeDirRecursively,
-  toFileUrl,
   writeTextFile,
-} from './video-cache/fs'
-import { enqueueEpisode } from './video-cache/enqueue'
+} from '@zplayer/shared/video-cache'
+// moveFile/toFileUrl 是桌面专属（zplayer-cache:// 协议 / 主进程 rename），不进 shared 缝
+import { moveFile, toFileUrl } from './video-cache/fs-adapter'
 import {
   musicCacheRoot,
   musicSongDir,

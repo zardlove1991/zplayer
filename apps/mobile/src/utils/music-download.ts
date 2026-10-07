@@ -20,15 +20,9 @@ import type { MusicQuality, MusicSong } from '@zplayer/shared/music'
 import type { MusicCacheMeta } from './cache/types'
 import { getMusicAdapter } from '@zplayer/shared/music'
 import { useMusicDownloadStore } from '@/stores/music-download'
-import { enqueueEpisode } from './cache-video/enqueue'
-import {
-  ensureDir,
-  getFileSize,
-  readTextFile,
-  removeDirRecursively,
-  toFileUrl,
-  writeTextFile,
-} from './cache-video/fs'
+import { enqueueEpisode, ensureDir, readTextFile, removeDirRecursively, writeTextFile } from '@zplayer/shared/video-cache'
+// getFileSize/toFileUrl 是移动端专属（file:// 转换 / plus.io 元数据），不进 shared 缝
+import { getFileSize, toFileUrl } from './cache-video/fs-adapter'
 import {
   musicSongDir,
   musicSongFilePath,

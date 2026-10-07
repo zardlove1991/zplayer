@@ -18,15 +18,15 @@
 
 import { fetchNovelChapterTextByAdapter, getNovelAdapter } from '@zplayer/shared/novel'
 import type { NovelBook, NovelChapter } from '@zplayer/shared/novel'
-import { downloadQueue } from './video-cache/queue'
 import {
+  downloadQueue,
   ensureDir,
   fileExists,
   listDir,
   readTextFile,
   removeDirRecursively,
   writeTextFile,
-} from './video-cache/fs'
+} from '@zplayer/shared/video-cache'
 import {
   novelCacheRoot,
   novelBookDir,

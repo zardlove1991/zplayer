@@ -4,7 +4,7 @@
  * 策略计算是纯函数（可单测）；执行器只做目录删除和 store 索引同步。
  * 视频与音乐是用户显式下载，不参与自动清理。
  */
-import { listDir, readTextFile, removeDirRecursively } from './video-cache/fs'
+import { listDir, readTextFile, removeDirRecursively } from '@zplayer/shared/video-cache'
 import { comicCacheRoot, novelCacheRoot, shortTag } from './cache/paths'
 import { isComicCacheMeta, isNovelCacheMeta } from './cache/types'
 import { useNovelCacheStore } from '@/stores/novel-cache'

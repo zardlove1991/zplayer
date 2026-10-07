@@ -10,7 +10,7 @@
  *           └── _meta.json                   ← NovelCacheMeta，mediaType: 'novel'
  *
  * 跟 desktop 差异：
- * - fs 走 cache-video/fs.ts 的 plus.io + Android Java bridge（不像 desktop Electron IPC）
+ * - fs 走 shared fsIo（mobile 实现在 cache-video/fs-adapter 的 plus.io + Android Java bridge，不像 desktop Electron IPC）
  * - mobile cache-video queue 不支持自定义 run，downloadNovelBook 自带并发池（concurrency=2）
  * - findNovelBookDir 不扫目录（mobile fs 没 listDir），改用 store.getBookTitle（reconcile 重建索引）
  *
@@ -30,7 +30,7 @@ import {
   readTextFile,
   removeDirRecursively,
   writeTextFile,
-} from './cache-video/fs'
+} from '@zplayer/shared/video-cache'
 import {
   novelCacheRoot,
   novelBookDir,

@@ -17,17 +17,18 @@ import {
   type ComicChapterContent,
   type ComicPage,
 } from '@zplayer/shared/comic'
-import { downloadQueue } from './video-cache/queue'
 import {
   downloadBinary,
+  downloadQueue,
   ensureDir,
   fileExists,
   listDir,
   readTextFile,
   removeDirRecursively,
-  toFileUrl,
   writeTextFile,
-} from './video-cache/fs'
+} from '@zplayer/shared/video-cache'
+// toFileUrl 是桌面专属（zplayer-cache:// 协议），不进 shared 缝
+import { toFileUrl } from './video-cache/fs-adapter'
 import {
   comicCacheRoot,
   comicBookDir,

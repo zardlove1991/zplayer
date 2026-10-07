@@ -4,14 +4,14 @@ import type {NovelTxtEncoding} from '@zplayer/shared/novel';
  *
  * H5：Blob + <a download> 触发浏览器下载（TXT 带 UTF-8 BOM，Windows 记事本打开不乱码；
  *     EPUB 为 application/epub+zip 二进制）。
- * APP-PLUS：写入 _doc/novels/<fileName>（复用 cache-video/fs 的 Android Java IO bridge，
+ * APP-PLUS：写入 _doc/novels/<fileName>（复用 cache-video/fs-adapter 的 Android Java IO bridge，
  *     TXT 走文本写（GBK 走 Base64→byte[] 二进制写），EPUB/HTML 走 Base64→byte[] 直写；iOS 降级 plus.io FileWriter/Blob）。
  *
- * 说明：cache-video/fs 注释建议通用 IO 迁到 src/utils/plus-io.ts，这里直接复用现有
- *   实现避免重复维护 Android bridge；后续若多模块共用可再整体抽离。
+ * 说明：C11 收编后 ensureDir/writeTextFile 走 shared fsIo（mobile 实现在 fs-adapter），
+ *   这里直接复用现有实现避免重复维护 Android bridge；后续若多模块共用可再整体抽离。
  */
 import { encodeNovelText,  sanitizeFileName } from '@zplayer/shared/novel'
-import { ensureDir, writeTextFile } from '@/utils/cache-video/fs'
+import { ensureDir, writeTextFile } from '@zplayer/shared/video-cache'
 
 // #ifdef APP-PLUS
 declare const plus: any

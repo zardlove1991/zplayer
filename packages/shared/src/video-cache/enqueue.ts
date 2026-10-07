@@ -1,5 +1,5 @@
 /**
- * 集级下载协调 —— 把一组下载项入队,等待全部完成或第一个错误。
+ * 集级下载协调 —— 把一组下载项入队,等待全部完成或第一个错误（C11 收编，desktop 版基座）。
  *
  * 职责:
  * - 入队 items 到 downloadQueue
@@ -11,6 +11,10 @@
  *
  * 故意抽离 useVideoCache:race condition 修复逻辑只活在一处,
  * 未来加新类型(MP4 / 直播)只需复用本函数。
+ *
+ * token/timeoutMs 透传消费面（desktop 基座原样保留）：music-download 传
+ * token+timeoutMs=120_000（单曲几十 MB，主进程超时是固定时长而非空闲超时）、
+ * comic-cache/novel-cache 传 run 自定义执行体（token 仅联动队列取消）。
  */
 
 import { downloadQueue } from './queue'
@@ -43,6 +47,9 @@ export interface EnqueueResult {
  * 失败时已 reject 的 Promise 不会再次变更状态 — 调用方无需担心
  * "后续 onDone 误触发 resolve"这种 race condition。
  *
+ * clearCancellation 由 download() 入口负责：若在此处清，cancel 在 downloadM3U8
+ * 探测阶段（enqueue 之前）触发时，这里会把刚记下的取消标记清掉 → 暂停无效。
+ *
  * @throws 第一个失败的 Error
  */
 export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResult> {
@@ -53,8 +60,6 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
   }
 
   console.log(`[cache-queue] enqueueEpisode ${episodeKey} 入队 ${items.length} 个 job`)
-  // clearCancellation 由 download() 入口负责：若在此处清，cancel 在 downloadM3U8
-  // 探测阶段（enqueue 之前）触发时，这里会把刚记下的取消标记清掉 → 暂停无效。
 
   return new Promise<EnqueueResult>((resolve, reject) => {
     let cachedBytes = 0

@@ -15,7 +15,7 @@
 
 import type { MusicSong } from '@zplayer/shared/music'
 import md5 from 'md5'
-import { cacheRoot, comicCacheRoot, musicCacheRoot, novelCacheRoot, sanitizeFilename } from '@zplayer/shared/video-cache'
+import { comicCacheRoot, musicCacheRoot, novelCacheRoot, sanitizeFilename } from '@zplayer/shared/video-cache'
 
 export { sanitizeFilename }
 

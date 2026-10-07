@@ -2,7 +2,7 @@
  * 本地 TXT 小说导入 —— mobile 平台 IO（选文件 / 全文存取删）。
  *
  * 存储位置（与 zplayer-cache 分离，不参与缓存清理）：
- *   - APP-PLUS：_doc/novel-local/<bookId>/book.txt（cache-video/fs，删除走 removeDirRecursively）
+ *   - APP-PLUS：_doc/novel-local/<bookId>/book.txt（shared fsIo，mobile 实现在 cache-video/fs-adapter，删除走 removeDirRecursively）
  *   - H5：IndexedDB（localStorage 配额放不下整本书；库名 zplayer-local-novels/store texts）
  *
  * 编码检测：UTF-8 优先，检出替换符 \uFFFD 再按 GBK 重读一次。
@@ -10,7 +10,7 @@
  * 已知限制：classic uni-app 的 App 平台没有 uni.chooseFile（仅 H5/uni-app x 支持），
  * APP 端 pickFile 如实报错；导入入口按钮也只在 H5 渲染（见 novel-home 书架工具栏）。
  */
-import { ensureDir, readTextFile, removeDirRecursively, writeTextFile } from './cache-video/fs'
+import { ensureDir, readTextFile, removeDirRecursively, writeTextFile } from '@zplayer/shared/video-cache'
 import { setNovelLocalPlatformIO, setNovelLocalTextLoader } from '@zplayer/shared/novel'
 
 const LOCAL_DIR = '_doc/novel-local'

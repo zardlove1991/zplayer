@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // 必须在 import enqueueEpisode 之前 hoist — vi.mock 在 module 初始化时替换 downloadQueue
+// （mobile 版迁移 + desktop 基座适配：fake enqueue 返回 boolean、无 clearCancellation 调用）
 const { fakeJobs, fakeQueue } = vi.hoisted(() => {
   interface Job {
     episodeKey: string
@@ -14,8 +15,9 @@ const { fakeJobs, fakeQueue } = vi.hoisted(() => {
   return {
     fakeJobs,
     fakeQueue: {
-      enqueue: (job: Omit<Job, 'status'>) => {
+      enqueue: (job: Omit<Job, 'status'>): boolean => {
         fakeJobs.push({ ...job, status: 'pending' })
+        return true
       },
       cancel: (key: string) => {
         // 模拟真实 queue 行为:标记 cancelled 但保留在数组中,
@@ -24,8 +26,6 @@ const { fakeJobs, fakeQueue } = vi.hoisted(() => {
           if (j.episodeKey === key) j.status = 'cancelled'
         }
       },
-      // 真实 queue 的 clearCancellation 行为:删除 episodeKey 的取消标记(用于续下场景)。
-      clearCancellation: (_key: string) => {},
     },
   }
 })
@@ -39,7 +39,7 @@ beforeEach(() => {
   fakeJobs.length = 0
 })
 
-describe('cache-video/enqueue::enqueueEpisode', () => {
+describe('video-cache/enqueue::enqueueEpisode', () => {
   it('empty items resolves with zeros immediately', async () => {
     const result = await enqueueEpisode({ episodeKey: 'e', items: [] })
     expect(result).toEqual({ cachedBytes: 0, done: 0, total: 0 })
@@ -73,7 +73,7 @@ describe('cache-video/enqueue::enqueueEpisode', () => {
   })
 
   it('onProgress fires on each done with cumulative count', async () => {
-    const seen: Array<{ done: number; total: number; bytes: number }> = []
+    const seen: Array<{ done: number, total: number, bytes: number }> = []
     const promise = enqueueEpisode({
       episodeKey: 'ep1',
       items: [
@@ -156,5 +156,15 @@ describe('cache-video/enqueue::enqueueEpisode', () => {
     // 等 catch handler 跑完
     await new Promise(r => setTimeout(r, 0))
     expect(rejectCount).toBe(1)
+  })
+
+  it('队列拒收（探测窗口已被取消）→ 整集按取消失败收场（desktop 基座行为）', async () => {
+    const enqueueSpy = vi.spyOn(fakeQueue, 'enqueue').mockReturnValueOnce(false)
+    await expect(enqueueEpisode({
+      episodeKey: 'ep-reject',
+      items: [{ url: 'a', destPath: 'p/a' }],
+    })).rejects.toThrow('cancelled')
+    expect(enqueueSpy).toHaveBeenCalledTimes(1)
+    enqueueSpy.mockRestore()
   })
 })
