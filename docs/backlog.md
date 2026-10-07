@@ -187,14 +187,14 @@
 
 ---
 
-# 桌面端启动性能押后项（2026-10-04）
+# 桌面端启动性能押后项（2026-10-04，批次 2/3 已于 2026-10-07 落地：beea5ab + 66414ee）
 
-来源：桌面端「打包后卡/白屏长」性能批次（批次 1 已落地，批次 2/3 视用户 arm64 原生版体感再定）。
+来源：桌面端「打包后卡/白屏长」性能批次（批次 1 已落地，批次 2/3 视用户 arm64 原生版体感再定——用户确认后 2026-10-07 实施）。
 
-- **已落地（本批）**：mac arch 调序 arm64 优先（实测用户装 arm64 版后不卡，Rosetta 根因确认。注：electron-builder 的 latest-mac.yml 顶层 path 仍按内部 arch 枚举序指 x64，但 electron-updater 6.x MacUpdater.filterFilesForArch 在 arm64 Mac 上自动只取 arm64 产物、GitHub release 资产按名排序 arm64 天然在前，三处兜底下用户不会拿到错包）；44 路由视图懒加载（仅 Home 静态）；createDPlayerLoader 动态 import hls.js/dplayer（async 工厂，调用点本就 await 零适配）；App.vue 六个全局重组件 defineAsyncComponent；watch-room-server socket.io 改动态 import。首屏 chunk 5.38MB→3.68MB，主进程 bundle 839KB→606KB，hls(525KB)/DPlayer(300KB)/44 视图全为按需 chunk。审核：preview 冒烟 8 路由 + KeepAlive 组件级标记验证（weather 缓存命中同一 DOM 实例 / player 非 keepAlive 正确重建）+ 首屏静态链穷举（hls/dplayer 零残留）+ TV typecheck/build 回归 + electron-builder 双架构打包实测。
-- **批次 2（安装包瘦身，暂缓）**：asar 157MB/20459 文件——`files: node_modules/**/*` 全量打入构建工具链（tsx 20.8MB、esbuild+@esbuild 19MB、@unocss、highlight.js、@babel）；app-core 把 unocss 声明为 dependency 需挪 devDependencies；files 加确定性排除清单 + 装机全功能冒烟（播放/磁力/pan/drpy/观影室——external 运行时模块漏排除会在这几处炸）。预期 DMG 174MB→~110MB。
-- **批次 3（运行时错峰，暂缓）**：VideoCard 海报 IntersectionObserver 懒加载（首屏最多 80 张 background-image 无懒加载，每张请求过 `<all_urls>` webRequest 主进程回调）；App.vue onMounted 后台任务错峰（缓存扫盘/源健康全量检测/聚合插件刷新延后至首屏后）；宠物窗口改 petEnabled 才创建；setupCorsBypass webRequest filter 排除 file://。
-- **naive-ui 按需化（独立立项）**：main 剩余 3.68MB 的大头是 naive-ui 全量注册拖进来的 highlight.js/lodash/date-fns（~2MB）；`app.use(NaiveUi)` → unplugin-vue-components 按需涉及全项目模板与 useMessage/useDialog 调用方式改造，收益 ~1.5MB 首屏解析量，风险面大另立批次。
+- **已落地（批次 1，19f8461）**：mac arch 调序 arm64 优先（实测用户装 arm64 版后不卡，Rosetta 根因确认。注：electron-builder 的 latest-mac.yml 顶层 path 仍按内部 arch 枚举序指 x64，但 electron-updater 6.x MacUpdater.filterFilesForArch 在 arm64 Mac 上自动只取 arm64 产物、GitHub release 资产按名排序 arm64 天然在前，三处兜底下用户不会拿到错包）；44 路由视图懒加载（仅 Home 静态）；createDPlayerLoader 动态 import hls.js/dplayer（async 工厂，调用点本就 await 零适配）；App.vue 六个全局重组件 defineAsyncComponent；watch-room-server socket.io 改动态 import。首屏 chunk 5.38MB→3.68MB，主进程 bundle 839KB→606KB，hls(525KB)/DPlayer(300KB)/44 视图全为按需 chunk。审核：preview 冒烟 8 路由 + KeepAlive 组件级标记验证（weather 缓存命中同一 DOM 实例 / player 非 keepAlive 正确重建）+ 首屏静态链穷举（hls/dplayer 零残留）+ TV typecheck/build 回归 + electron-builder 双架构打包实测。
+- **~~批次 2（安装包瘦身）~~ ✅ 已落地（66414ee）**：desktop/app-core 依赖重分类（dependencies 只留主进程运行时 5 件 + iconv-lite 补齐——修现网 bug：未声明致 asar 缺包、打包态 GBK 表单编码静默失效；渲染层 15 库 + electron-updater（bundle 已内联）+ @zplayer/* 源码包挪 devDeps；app-core 的 unocss 挪 devDeps 断掉 tsx/esbuild/@babel ~30MB 工具链根因）+ build.files 删 node_modules 全量倾倒改生产闭包收集。实测：**app.asar 157MB→36.7MB、unpacked 73MB→53MB、.app 492MB→352MB**（DMG 预期 174MB→~110-120MB）。验收：asar 清单核对（关键 7 包在位/闭包外零混入/渲染层库零泄漏，13 个 optional 原生可选包缺席与收编前一致）+ 打包 .app 启动冒烟（[boot] converged + 0 缺模块错误）+ TV build/desktop 308 回归。**下次发版前需回归**：检查更新流程（electron-updater 走 bundle 内联）+ 磁力/pan/drpy/观影室 lazy start（asar 闭包核对已静态覆盖）。
+- **~~批次 3（运行时错峰）~~ ✅ 已落地（beea5ab）**：VideoCard 海报 IntersectionObserver 懒加载（desktop+tv 共用，rootMargin 200px 一次性触发，老引擎直接显示）；App.vue 启动后台任务（缓存扫盘 ×3 + 源健康三路 + 聚合插件拉取）延后 requestIdleCallback（timeout 4s 兜底），「三路健康在先、聚合拉取在后」顺序保持、onLoaded 补检语义不变，WebDAV 配置恢复留前；宠物窗口按需创建（启动不再无条件建，petEnabled 渲染层持久化、开启即 show 拉起、关闭改 pet-window:close 真销毁）；setupCorsBypass 两回调对 file:// 短路（zplayer-cache:// 保留覆盖——缓存分片 fetch 依赖注入 ACAO）。GUI 冒烟：preview 路由 + 打包 .app 启动（见批次 2）。
+- **naive-ui 按需化（独立立项，优先级下降）**：~~main 剩余 3.68MB 的大头是 naive-ui 全量注册拖进来的 highlight.js/lodash/date-fns（~2MB）~~——批次 2 后这些包已不进 asar，剩余收益仅首屏解析量（bundle 内 ~2MB），`app.use(NaiveUi)` → unplugin-vue-components 按需涉及全项目模板与 useMessage/useDialog 调用方式改造，风险面大收益缩水，保持另立批次且优先级降低。
 
 # Mimosa L3 拦截项源码级复核定档（2026-10-07）
 
