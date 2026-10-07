@@ -1,6 +1,6 @@
 import { ref, watch, nextTick } from 'vue'
-import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong } from '@zplayer/shared/music'
-import type { MusicSong, PlayMode } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong, tryCrossSource, isSameSong } from '@zplayer/shared/music'
+import type { MusicSong } from '@zplayer/shared/music'
 import { useAudioEngine } from '@zplayer/app-core/composables/useAudioEngine'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -18,52 +18,18 @@ import {
 
 let instance: ReturnType<typeof createPlayer> | null = null
 
-const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian', 'bilibili']
+// 播放请求序号：慢的旧 playSong/switchToSource（跨源兜底要等全源搜索，秒级）
+// 不得劫持后续新请求——TV 版同款守卫（2026-10-07 二轮审核回移植）。stopMusic
+// 自增使在途请求全部过期。
+let playbackRequestSeq = 0
 
-async function tryCrossSource(song: MusicSong, quality: import('@zplayer/shared/music').MusicQuality): Promise<{ song: MusicSong, url: string } | null> {
-  if (song.isCollection) return null
-  if (!song.title) return null
-  const keyword = buildSearchKeyword(song)
-
-  const adapters = FALLBACK_PRIORITY
-    .map(src => getMusicAdapter(src))
-    .filter((ad): ad is NonNullable<typeof ad> => !!ad && ad.source !== song.source)
-
-  if (!adapters.length) return null
-
-  // 竞速模式：所有源同时发起搜索，任一源率先匹配成功 + 拿到播放地址即返回。
-  // 不再用 Promise.all 等最慢的源（可能 timeout 12s），大幅减少用户感知的卡顿。
-  return new Promise((resolve) => {
-    let remaining = adapters.length
-    let resolved = false
-    const done = () => { if (!resolved && --remaining === 0) resolve(null) }
-
-    for (const ad of adapters) {
-      ad.search(keyword)
-        .then(async (songs) => {
-          if (resolved) return
-          if (!songs.length) { done(); return }
-          const match = matchSong(songs, song, ad.source !== 'bilibili')
-          if (!match) { done(); return }
-          try {
-            const url = await ad.getStreamUrl(match.id, quality)
-            if (url && !resolved) {
-              resolved = true
-              resolve({ song: { ...match }, url })
-            }
-          }
-          catch {}
-          done()
-        })
-        .catch(done)
-    }
-  })
-}
+// 跨源兜底已收编 shared tryCrossSource（2026-10 C9）：原竞速漂移版删除，
+// 与 mobile 对齐为「并发搜索 + 按优先级顺序选中」。
 
 /**
  * 局域网分享点播解析（useSharePoster 的 music resolver 消费）：与 playSong 取流链对齐，
  * 但跳过本地缓存——手机放不了桌面本地文件。原源 getStreamUrl 失败（VIP/版权受限歌曲
- * 常见）走跨源竞速兜底，保证「桌面能播的手机就能播」。歌词跟随实际出流的歌
+ * 常见）走跨源兜底（shared tryCrossSource，优先级顺序选中），保证「桌面能播的手机就能播」。歌词跟随实际出流的歌
  * （跨源换歌后原文歌词对不上），LRC 原文交由分享页解析渲染。
  */
 export async function resolveMusicForShare(song: MusicSong, quality?: import('@zplayer/shared/music').MusicQuality): Promise<{ url: string, lyric: string }> {
@@ -128,6 +94,9 @@ function createPlayer() {
 
   /** 睡眠到点 / 播完本曲：整停引擎 + store + MediaSession 同步（门面统一出口）。 */
   function stopForSleep() {
+    // 整停语义与 stopMusic 一致：使在途的 playSong 全部过期（睡眠到点后，
+    // 迟到的兜底结果不得再起播）
+    playbackRequestSeq++
     engine.stop()
     musicStore.setPlaying(false)
     updateMediaSession(musicStore.currentSong, false)
@@ -238,6 +207,7 @@ function createPlayer() {
   }
 
   async function playSong(song: MusicSong, list?: MusicSong[], options: { resumePosition?: number } = {}) {
+    const requestId = ++playbackRequestSeq
     if (song.isCollection) {
       showToast({ title: '请进入合集详情页选择分P', icon: 'warning' })
       return
@@ -265,7 +235,9 @@ function createPlayer() {
     if (downloadStore.isDownloaded(song)) {
       // P1: 验证本地文件确实存在，缓存目录可能被手动清理
       const { isLocalFileIntact, removeDownloadedSong } = await import('@/utils/music-download')
+      if (requestId !== playbackRequestSeq) return
       const intact = await isLocalFileIntact(song).catch(() => false)
+      if (requestId !== playbackRequestSeq) return
       if (intact) {
         streamUrl = getLocalPlayUrl(song) || ''
       } else {
@@ -280,15 +252,19 @@ function createPlayer() {
       if (adapter) {
         try {
           const url = await adapter.getStreamUrl(song.id, quality)
+          if (requestId !== playbackRequestSeq) return
           if (url) streamUrl = url
         }
-        catch {}
+        catch {
+          if (requestId !== playbackRequestSeq) return
+        }
       }
     }
 
     // 2. 本地无缓存 + 原源失败 → 跨源换源兜底
     if (!streamUrl) {
       const fallback = await tryCrossSource(song, quality)
+      if (requestId !== playbackRequestSeq) return
       if (fallback) {
         streamUrl = fallback.url
         lyricSong = fallback.song
@@ -299,6 +275,7 @@ function createPlayer() {
 
     // 3. 仍无地址 → 放弃
     if (!streamUrl) {
+      if (requestId !== playbackRequestSeq) return
       musicStore.setPlaying(false)
       showToast({ title: '无法获取播放地址', icon: 'error' })
       return
@@ -308,7 +285,9 @@ function createPlayer() {
     try {
       musicStore.setStreamUrl(streamUrl)
       await engine.loadAudio(streamUrl)
+      if (requestId !== playbackRequestSeq) return
       const started = await engine.play()
+      if (requestId !== playbackRequestSeq) return
       if (!started) {
         musicStore.setStreamUrl('')
         musicStore.setPlaying(false)
@@ -328,13 +307,16 @@ function createPlayer() {
       updateMediaSession(song, true)
     }
     catch (e: any) {
+      if (requestId !== playbackRequestSeq) return
       showToast({ title: `播放失败: ${e.message || '未知错误'}`, icon: 'error' })
       musicStore.setPlaying(false)
     }
 
     // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
     fetchLyricsWithFallback(lyricSong)
-      .then(lyric => musicStore.setLyric(lyric.rawLrc, lyric.translation))
+      .then((lyric) => {
+        if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation)
+      })
       .catch(() => {})
   }
 
@@ -389,6 +371,7 @@ function createPlayer() {
   }
 
   function stopMusic() {
+    playbackRequestSeq++
     deactivateMediaSession('music')
     engine.stop()
     musicStore.setPlaying(false)
@@ -431,31 +414,36 @@ function createPlayer() {
   /**
    * 手动换源：在目标源搜同名歌并接管当前播放（保留播放进度）。
    * 队列一致性：用 match 同位替换 playlist 里的原歌——next/prev/removeFromQueue
-   * 按 id+source 双字段定位，同位替换后依然成立。currentSong 也换成 match，
+   * 按 isSameSong（id+source 双字段）定位，同位替换后依然成立。currentSong 也换成 match，
    * 源标/下载/MV 入口等 UI 反映实际播放源。
    */
   async function switchToSource(targetSource: string): Promise<'ok' | 'nomatch' | 'same' | 'fail'> {
     const cur = musicStore.currentSong
     if (!cur || cur.isCollection) return 'fail'
     if (cur.source === targetSource) return 'same'
+    const requestId = ++playbackRequestSeq
     // 换源 = 用户直接接管播放，清除 overlay 让位状态
     overlayPaused.value = false
     const adapter = getMusicAdapter(targetSource)
     if (!adapter) return 'fail'
     try {
       const songs = await adapter.search(buildSearchKeyword(cur))
+      if (requestId !== playbackRequestSeq) return 'fail'
       const match = matchSong(songs, cur, targetSource !== 'bilibili')
       if (!match) return 'nomatch'
       const url = await adapter.getStreamUrl(match.id, musicStore.preferredQuality)
+      if (requestId !== playbackRequestSeq) return 'fail'
       if (!url) return 'fail'
 
       const pos = musicStore.currentTime
-      const idx = musicStore.playlist.findIndex(s => s.id === cur.id && s.source === cur.source)
+      const idx = musicStore.playlist.findIndex(s => isSameSong(s, cur))
       if (idx >= 0) musicStore.playlist.splice(idx, 1, match)
       musicStore.play(match)
       musicStore.setStreamUrl(url)
       await engine.loadAudio(url)
+      if (requestId !== playbackRequestSeq) return 'fail'
       const started = await engine.play()
+      if (requestId !== playbackRequestSeq) return 'fail'
       if (!started) {
         musicStore.setPlaying(false)
         updateMediaSession(match, false)
@@ -471,7 +459,9 @@ function createPlayer() {
       historyStore.add(match)
       scheduleDataSync()
       fetchLyricsWithFallback(match)
-        .then(lyric => musicStore.setLyric(lyric.rawLrc, lyric.translation))
+        .then((lyric) => {
+          if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation)
+        })
         .catch(() => {})
       return 'ok'
     }
@@ -480,31 +470,17 @@ function createPlayer() {
     }
   }
 
+  /** 手动下一首/上一首：模式算术在 store（pickNext/prev，与 mobile 同源共享）——
+   *  repeat-one 手动切歌进顺序下一首（修复原地踏步）、随机不重摇当前曲（修复
+   *  均匀抽样可命中当前曲）、顺序到边界返回 null 不环绕（与 mobile 对齐）。 */
   function next() {
-    const { currentSong, playlist, playMode } = musicStore
-    if (!currentSong || !playlist.length) return
-    const idx = playlist.findIndex(s => s.id === currentSong.id && s.source === currentSong.source)
-    let nextIdx: number
-    if (playMode === 'shuffle') {
-      nextIdx = Math.floor(Math.random() * playlist.length)
-    }
-    else if (playMode === 'repeat-one') {
-      nextIdx = idx
-    }
-    else {
-      nextIdx = idx + 1
-      if (nextIdx >= playlist.length) nextIdx = 0
-    }
-    playSong(playlist[nextIdx], playlist)
+    const song = musicStore.pickNext({ auto: false })
+    if (song) void playSong(song, musicStore.playlist)
   }
 
   function prev() {
-    const { currentSong, playlist } = musicStore
-    if (!currentSong || !playlist.length) return
-    let idx = playlist.findIndex(s => s.id === currentSong.id && s.source === currentSong.source)
-    if (idx <= 0) idx = playlist.length - 1
-    else idx = idx - 1
-    playSong(playlist[idx], playlist)
+    const song = musicStore.prev()
+    if (song) void playSong(song, musicStore.playlist)
   }
 
   /** 「下一首播放」：无当前歌直接播，否则插到当前歌之后 */
@@ -525,7 +501,7 @@ function createPlayer() {
     const song = musicStore.playlist[index]
     if (!song) return
     const cur = musicStore.currentSong
-    const isCurrent = !!cur && cur.id === song.id && cur.source === song.source
+    const isCurrent = !!cur && isSameSong(cur, song)
     musicStore.removeAt(index)
     if (!isCurrent) return
     const nextSong = musicStore.playlist[Math.min(index, musicStore.playlist.length - 1)]
@@ -534,9 +510,7 @@ function createPlayer() {
   }
 
   function cyclePlayMode() {
-    const modes: PlayMode[] = ['sequence', 'repeat-one', 'shuffle']
-    const idx = modes.indexOf(musicStore.playMode)
-    musicStore.playMode = modes[(idx + 1) % modes.length]
+    musicStore.cyclePlayMode()
   }
 
   function handleEnded() {
@@ -548,12 +522,21 @@ function createPlayer() {
       return
     }
     if (playMode === 'repeat-one' && currentSong) {
+      // 单曲循环自然播完：seek(0) 重播，不重新取流（pickNext({auto:true}) 语义
+      // 与此等价，但那会走 playSong 全链重解析，这里刻意短路）
       engine.seek(0)
       engine.play().catch(() => {})
+      return
     }
-    else {
-      next()
+    // 连播按模式算术选下一首（随机排除当前曲，与 mobile 同源）；顺序到末尾
+    // 返回 null → 干净停止（mobile 同款语义，原环绕回队首行为随收编移除）
+    const nextSong = musicStore.pickNext({ auto: true })
+    if (nextSong) {
+      void playSong(nextSong, musicStore.playlist)
+      return
     }
+    musicStore.setPlaying(false)
+    updateMediaSession(currentSong, false)
   }
 
   async function loadLyrics(song: MusicSong, force = true) {

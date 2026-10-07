@@ -9,7 +9,7 @@ import {
   List as QueueIcon, MoonOutline,
   DesktopOutline,
 } from '@vicons/ionicons5'
-import { useMusicStore, PLAY_MODE_LABEL, QUALITY_LABEL, type PlayMode, type MusicQuality } from '@zplayer/shared/music'
+import { useMusicStore, PLAY_MODE_LABEL, QUALITY_LABEL, isSameSong, type PlayMode, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useFetchImage } from '@/composables/useFetchImage'
@@ -36,6 +36,12 @@ const VOLUME_MUTE_D = 'M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1
 const musicStore = useMusicStore()
 const { src: footerCover } = useFetchImage(() => musicStore.currentSong?.cover || '')
 const player = useMusicPlayer()
+
+/** 队列条目当前曲高亮（身份键统一走 isSameSong） */
+function isActiveSong(song: MusicSong): boolean {
+  const cur = musicStore.currentSong
+  return !!cur && isSameSong(cur, song)
+}
 
 const emit = defineEmits<{ expand: [] }>()
 
@@ -244,7 +250,7 @@ function toggleMute() {
               v-for="(song, idx) in musicStore.playlist"
               :key="`${song.source}:${song.id}`"
               class="queue-item"
-              :class="{ active: song.id === musicStore.currentSong?.id && song.source === musicStore.currentSong?.source }"
+              :class="{ active: isActiveSong(song) }"
               @click="playFromQueue(idx)"
             >
               <span class="queue-idx">{{ idx + 1 }}</span>

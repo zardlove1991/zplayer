@@ -26,6 +26,12 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **EdgeTransport**：Edge TTS 传输哑管道 interface（`novel/tts/edge-transport.ts`），三实现：Bridge（桌面 IPC 帧桥）/ UniSocket（APP）/ BrowserWs（浏览器，H5 dev 分流同实现）。协议状态机唯一实现在 `edge-session.ts`（EdgeSynthesisSession）；主进程 tts-service.js 只做 TLS + 伪造头握手 + WS 帧编解码 + 帧透传。2026-10-02 落地。
 - **TTS 编排 reducer**：`novel/tts/../composables/novel-tts-reducer.ts` 纯状态机（reduce(state, event) → { state, commands }），useNovelTts.ts 是薄绑定；翻章续播策略「失败不续播」经 goNextChapter 注入归一。2026-10-02 落地。
 
+## 音乐 / 播放链
+
+- **跨源兜底（tryCrossSource）**：原源取不到播放地址（VIP/版权）时按 FALLBACK_PRIORITY 到其他源搜同名歌接力的唯一实现 `packages/shared/src/music/cross-source.ts`（并发搜索 + 优先级顺序选中，B 站宽松匹配）。三端播放链 + 桌面下载链/分享解析共用；调用方负责 toast 与歌词跟随实际出流的歌。2026-10-07 落地（C9，desktop/TV 竞速漂移版删除）。
+- **歌曲身份键（isSameSong）**：id+source 双字段相等的唯一比较口径（`music/match.ts`），队列定位/当前曲高亮/去重一律经它；持久化字符串键（下载记录 `${source}:${id}`）是存储格式，不在此收编范围。2026-10-07 落地（C9）。
+- **队列算术（pickNext）**：播放模式→下一首的纯计算，唯一实现在 shared `music/stores/music.ts`（repeat-one 仅 auto 重复当前曲、shuffle 过滤当前曲、顺序到边界返回 null 不环绕）；播放副作用（playSong/loadAndPlay）在端侧 composable。desktop/TV 的平行漂移版已删（C9 修随机重摇当前曲、repeat-one 手动切歌原地踏步两 bug）。
+
 ## 押后概念（见 docs/backlog.md「架构深挖押后项」「第二轮候选」）
 
-- **播放仲裁（playback arbiter）**：第二轮候选 8 的目标概念——「谁能出声」的注册表 + requestFocus + pauseOthers，收编 9 处两两互斥私约；未落地。
+- **播放仲裁（playback arbiter）**：第二轮候选 8 的目标概念——「谁能出声」的注册表 + requestFocus + pauseOthers，收编 9 处两两互斥私约。✅ 2026-10-03 落地（desktop media-session.ts，YIELD_RULES 规则表唯一事实源）。

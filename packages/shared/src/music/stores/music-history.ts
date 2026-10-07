@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
+import { isSameSong } from '../match'
 
 export interface MusicHistoryItem {
   id: string
@@ -26,7 +27,7 @@ export const useMusicHistoryStore = defineStore('music-history', () => {
   function add(song: MusicSong) {
     // Remove existing entry for same song+source
     history.value = history.value.filter(
-      (h: MusicHistoryItem) => !(h.id === song.id && h.source === song.source),
+      (h: MusicHistoryItem) => !isSameSong(h, song),
     )
     history.value.unshift({
       id: song.id,

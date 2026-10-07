@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
+import { isSameSong } from '../match'
 import type { MusicQuality } from '../adapters/types'
 export type { MusicQuality }
 export { QUALITY_LABEL } from '../adapters/types'
@@ -160,7 +161,7 @@ export const useMusicStore = defineStore('music', () => {
   /** 顺序下一首（仅指针，不触发播放副作用） */
   function next(): MusicSong | null {
     if (!currentSong.value || !playlist.value.length) return null
-    const idx = playlist.value.findIndex((s: MusicSong) => s.id === currentSong.value!.id && s.source === currentSong.value!.source)
+    const idx = playlist.value.findIndex((s: MusicSong) => isSameSong(s, currentSong.value!))
     if (idx < 0 || idx >= playlist.value.length - 1) return null
     return playlist.value[idx + 1]
   }
@@ -168,7 +169,7 @@ export const useMusicStore = defineStore('music', () => {
   /** 顺序上一首（仅指针，不触发播放副作用） */
   function prev(): MusicSong | null {
     if (!currentSong.value || !playlist.value.length) return null
-    const idx = playlist.value.findIndex((s: MusicSong) => s.id === currentSong.value!.id && s.source === currentSong.value!.source)
+    const idx = playlist.value.findIndex((s: MusicSong) => isSameSong(s, currentSong.value!))
     if (idx <= 0) return null
     return playlist.value[idx - 1]
   }
@@ -191,10 +192,12 @@ export const useMusicStore = defineStore('music', () => {
     if (playMode.value === 'shuffle') {
       if (playlist.value.length === 1)
         return currentSong.value
-      let cand = currentSong.value
-      while (cand.id === currentSong.value.id && cand.source === currentSong.value.source)
-        cand = playlist.value[Math.floor(Math.random() * playlist.value.length)]
-      return cand
+      // 过滤掉当前曲后均匀抽样：分布与「重摇排除」等价，但队列全是同一首的
+      // 重复项时 while 重摇永不退出（UI 冻结），过滤式必然终止
+      const pool = playlist.value.filter((s: MusicSong) => !isSameSong(s, currentSong.value!))
+      if (!pool.length)
+        return currentSong.value
+      return pool[Math.floor(Math.random() * pool.length)]
     }
     return next()
   }
@@ -217,7 +220,7 @@ export const useMusicStore = defineStore('music', () => {
       return
     }
     const cur = currentSong.value
-    const idx = playlist.value.findIndex((s: MusicSong) => s.id === cur.id && s.source === cur.source)
+    const idx = playlist.value.findIndex((s: MusicSong) => isSameSong(s, cur))
     playlist.value.splice(idx + 1, 0, song)
   }
 

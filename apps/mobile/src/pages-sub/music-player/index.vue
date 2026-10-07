@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { PlayMode } from '@zplayer/shared/music'
-import { findActiveLyricIndex, getAllMusicPlatforms, getMusicAdapter, parseLyrics } from '@zplayer/shared/music'
+import type { MusicSong, PlayMode } from '@zplayer/shared/music'
+import { findActiveLyricIndex, getAllMusicPlatforms, getMusicAdapter, isSameSong, parseLyrics } from '@zplayer/shared/music'
 import { MUSIC_RATES } from '@/composables/useMusic'
 import { formatTime } from '@/utils/format-time'
 
@@ -194,12 +194,18 @@ function removeFromQueue(idx: number) {
   const song = musicStore.playlist[idx]
   if (!song) return
   const cur = musicStore.currentSong
-  const isCurrent = !!cur && cur.id === song.id && cur.source === song.source
+  const isCurrent = !!cur && isSameSong(cur, song)
   musicStore.removeAt(idx)
   if (!isCurrent) return
   const nextSong = musicStore.playlist[Math.min(idx, musicStore.playlist.length - 1)]
   if (nextSong) void playSong(nextSong, musicStore.playlist)
   else stopMusic()
+}
+
+/** 队列条目当前曲高亮（身份键统一走 isSameSong） */
+function isActiveSong(song: MusicSong): boolean {
+  const cur = musicStore.currentSong
+  return !!cur && isSameSong(cur, song)
 }
 
 function clearQueueAll() {
@@ -503,7 +509,7 @@ function onMoreSleep() {
             v-for="(song, idx) in musicStore.playlist"
             :key="`${song.source}:${song.id}`"
             class="queue-item"
-            :class="{ active: song.id === musicStore.currentSong?.id && song.source === musicStore.currentSong?.source }"
+            :class="{ active: isActiveSong(song) }"
             @tap="playFromQueue(idx)"
           >
             <text class="queue-idx">

@@ -1,5 +1,5 @@
 import type { MusicSong } from '@zplayer/shared/music'
-import { buildSearchKeyword, crossSourceSearchPage, fetchLyricsWithFallback, getAllMusicPlatforms, getMusicAdapter, matchSong, PLAY_MODE_LABEL, useMusicHistoryStore , useMusicStore  } from '@zplayer/shared/music'
+import { buildSearchKeyword, crossSourceSearchPage, fetchLyricsWithFallback, getAllMusicPlatforms, getMusicAdapter, isSameSong, matchSong, PLAY_MODE_LABEL, tryCrossSource, useMusicHistoryStore , useMusicStore  } from '@zplayer/shared/music'
 
 
 import { ref } from 'vue'
@@ -177,56 +177,9 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   return true
 }
 
-/**
- * 跨源换源：用「歌名 + 歌手」在其他源搜同名歌，返回第一个能拿到播放地址的。
- * 返回值是「实际用来播放的同名歌」+ 流地址，供 loadAndPlay 接管播放与歌词。
- */
-/**
- * 换源优先级：华语流行场景按「曲库大小 × 免费可播率 × 音频质量」排定，
- * 传统音乐源在前，B 站（视频提取音频，质量/匹配差）最后兜底。
- * QQ 通常作为原源不在列；原源命中列表中某源时换源会自动跳过它。
- */
-const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian', 'bilibili']
-
-async function tryCrossSource(song: MusicSong, quality: import('@zplayer/shared/music').MusicQuality): Promise<{ song: MusicSong, url: string } | null> {
-  // 合集项不参与跨源：合集标题太宽泛（如「周杰伦 100 首精选合集」），
-  // 跨源匹配无意义且会被错误换源到无关歌曲
-  if (song.isCollection) return null
-  if (!song.title) return null
-  const keyword = buildSearchKeyword(song)
-
-  // 按优先级取候选源（排除原源），并发搜索；Promise.all 保持输入顺序，
-  // 故下方遍历仍是优先级顺序——即便低优先级源先返回也不会被抢先选中
-  const adapters = FALLBACK_PRIORITY
-    .map(src => getMusicAdapter(src))
-    .filter((ad): ad is NonNullable<typeof ad> => !!ad && ad.source !== song.source)
-
-  const searched = await Promise.all(
-    adapters.map(async (ad) => {
-      try {
-        return { adapter: ad, songs: await ad.search(keyword) }
-      }
-      catch {
-        return null
-      }
-    }),
-  )
-
-  // 按优先级顺序逐源匹配并取地址，第一个成功即返回
-  for (const r of searched) {
-    if (!r || !r.songs.length) continue
-    // B 站走宽松匹配（接受 UP 主自制/翻唱），其它源严格匹配
-    const match = matchSong(r.songs, song, r.adapter.source !== 'bilibili')
-    if (!match) continue
-    try {
-      const url = await r.adapter.getStreamUrl(match.id, quality)
-      if (url)
-        return { song: { ...match }, url }
-    }
-    catch {}
-  }
-  return null
-}
+// 跨源换源 tryCrossSource 已收编 shared（@zplayer/shared/music，2026-10 C9）——
+// 并发搜索 + 按 FALLBACK_PRIORITY 顺序选中（本端原实现即该语义，desktop/TV 的
+// 竞速漂移版随之消除）。loadAndPlay / switchToSource 直接消费 shared 版。
 
 
 /** 上次播放时记录的 src，供 APP 端 seekTo (stop+play) 时复用。
@@ -355,7 +308,7 @@ export function useMusic() {
       const match = matchSong(songs, cur, targetSource !== 'bilibili')
       if (!match) return 'nomatch'
       const pos = musicStore.currentTime
-      const idx = musicStore.playlist.findIndex(s => s.id === cur.id && s.source === cur.source)
+      const idx = musicStore.playlist.findIndex(s => isSameSong(s, cur))
       if (idx >= 0) musicStore.playlist.splice(idx, 1, match)
       const ok = await loadAndPlay(match)
       if (!ok) return 'fail'
@@ -493,7 +446,7 @@ export function useMusic() {
 
   /**
    * 跨源并发搜索：所有注册音乐源同时搜同一关键词，合并结果。
-   * 与模块内 tryCrossSource 语义不同——这里不播放、不换源，只是"想看所有源的结果"。
+   * 与跨源换源（tryCrossSource）语义不同——这里不播放、不换源，只是"想看所有源的结果"。
    * 每源最多保留 20 条，避免某个返回极多的源把列表刷屏。
    */
   async function crossSourceSearch(keyword: string): Promise<MusicSong[]> {

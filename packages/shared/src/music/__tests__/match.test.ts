@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeTitle, primaryArtistOf, buildSearchKeyword, matchSong } from '../match'
+import { normalizeTitle, primaryArtistOf, buildSearchKeyword, matchSong, isSameSong } from '../match'
 import type { MusicSong } from '../adapters/types'
 
 const mk = (o: Partial<MusicSong>): MusicSong => ({
@@ -72,5 +72,16 @@ describe('matchSong 宽松模式（B 站）', () => {
       mk({ id: 'c1', title: '【翻唱】晴天 - UP主', artist: 'UP主', duration: 0 }),
     ], original, false)
     expect(hit?.id).toBe('c1')
+  })
+})
+
+describe('isSameSong 身份键', () => {
+  it('id + source 双字段相等才算同一首', () => {
+    expect(isSameSong(mk({ id: 'a', source: 'kuwo' }), mk({ id: 'a', source: 'kuwo' }))).toBe(true)
+    expect(isSameSong(mk({ id: 'a', source: 'kuwo' }), mk({ id: 'a', source: 'kugou' }))).toBe(false)
+    expect(isSameSong(mk({ id: 'a', source: 'kuwo' }), mk({ id: 'b', source: 'kuwo' }))).toBe(false)
+  })
+  it('同 id 同 source 的不同对象实例视为同一首（队列同位替换后定位不丢）', () => {
+    expect(isSameSong(mk({ id: 'a', source: 'kuwo', title: '旧标题' }), mk({ id: 'a', source: 'kuwo', title: '新标题' }))).toBe(true)
   })
 })

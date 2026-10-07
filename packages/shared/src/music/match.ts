@@ -54,6 +54,15 @@ export function matchSong(candidates: MusicSong[], original: MusicSong, strict =
   })
 }
 
+/**
+ * 歌曲身份键：id + source 双字段相等。队列定位 / 当前曲高亮 / 去重的唯一比较
+ * 口径——收编（2026-10 C9）前全仓 11+ 处裸比较，新代码不要再写内联比较。
+ * 注意：持久化键（下载记录 `${source}:${id}` 等）是存储格式，不在此收编范围。
+ */
+export function isSameSong(a: Pick<MusicSong, 'id' | 'source'>, b: Pick<MusicSong, 'id' | 'source'>): boolean {
+  return a.id === b.id && a.source === b.source
+}
+
 export interface ParsedPlaylistLink {
   source: string
   id: string

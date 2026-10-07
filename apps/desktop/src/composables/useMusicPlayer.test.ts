@@ -32,6 +32,40 @@ const musicStoreMock: any = reactive({
   insertAfterCurrent: vi.fn(),
   removeAt: vi.fn(),
   clearQueue: vi.fn(),
+  cyclePlayMode: vi.fn(() => {
+    const order = ['sequence', 'repeat-one', 'shuffle']
+    const idx = order.indexOf(musicStoreMock.playMode)
+    musicStoreMock.playMode = order[(idx + 1) % order.length]
+    return musicStoreMock.playMode
+  }),
+  // store 队列算术镜像（真实实现在 shared stores/music.ts，三端 C9 起共用）。
+  // 门面 next/prev/handleEnded 的接线测试需要它有真实语义。
+  next: vi.fn(() => {
+    const { currentSong, playlist } = musicStoreMock
+    if (!currentSong || !playlist.length) return null
+    const idx = playlist.findIndex((s: any) => s.id === currentSong.id && s.source === currentSong.source)
+    if (idx < 0 || idx >= playlist.length - 1) return null
+    return playlist[idx + 1]
+  }),
+  prev: vi.fn(() => {
+    const { currentSong, playlist } = musicStoreMock
+    if (!currentSong || !playlist.length) return null
+    const idx = playlist.findIndex((s: any) => s.id === currentSong.id && s.source === currentSong.source)
+    if (idx <= 0) return null
+    return playlist[idx - 1]
+  }),
+  pickNext: vi.fn(({ auto }: { auto: boolean }) => {
+    const { currentSong, playlist, playMode } = musicStoreMock
+    if (!currentSong || !playlist.length) return null
+    if (playMode === 'repeat-one' && auto) return currentSong
+    if (playMode === 'shuffle') {
+      if (playlist.length === 1) return currentSong
+      const pool = playlist.filter((s: any) => !(s.id === currentSong.id && s.source === currentSong.source))
+      if (!pool.length) return currentSong
+      return pool[Math.floor(Math.random() * pool.length)]
+    }
+    return musicStoreMock.next()
+  }),
 })
 
 vi.mock('@zplayer/shared/music', () => ({
@@ -46,6 +80,9 @@ vi.mock('@zplayer/shared/music', () => ({
   fetchLyricsWithFallback: vi.fn(async () => ({ rawLrc: '', translation: '' })),
   buildSearchKeyword: vi.fn(() => 'kw'),
   matchSong: vi.fn(() => null),
+  // C9 收编：跨源兜底上移 shared，门面经此接线；isSameSong 给真实实现（纯比较）
+  tryCrossSource: vi.fn(async () => null),
+  isSameSong: (a: any, b: any) => a.id === b.id && a.source === b.source,
   PLAY_MODE_LABEL: { sequence: '顺序', 'repeat-one': '单曲', shuffle: '随机' },
   QUALITY_LABEL: {},
 }))
@@ -108,6 +145,8 @@ vi.mock('./useDesktopLyric', () => ({
 }))
 
 import { useMusicPlayer } from './useMusicPlayer'
+import { fetchLyricsWithFallback, getMusicAdapter, tryCrossSource } from '@zplayer/shared/music'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import {
   getActiveMediaSessionKey,
   getActivePlayer,
@@ -123,6 +162,7 @@ function resetState() {
   musicStoreMock.currentSong = null
   musicStoreMock.playlist = []
   musicStoreMock.playing = false
+  musicStoreMock.playMode = 'sequence'
   musicStoreMock.duration = 0
   musicStoreMock.currentTime = 0
   musicStoreMock.play.mockClear()
@@ -318,5 +358,224 @@ describe('useMusicPlayer 门面（睡眠定时器 / pauseForTts / stopForSleep /
     engineState.volume.value = 0.98
     getActivePlayer()?.nudgeVolume?.(0.05)
     expect(fakeEngine.setVolume).toHaveBeenLastCalledWith(1)
+  })
+})
+
+describe('useMusicPlayer 队列算术接线 + 跨源兜底接线（C9 收编）', () => {
+  beforeEach(() => {
+    const nav = (globalThis as any).navigator
+    if (nav && !nav.mediaSession) {
+      nav.mediaSession = {
+        metadata: null,
+        playbackState: 'none',
+        setActionHandler: vi.fn(),
+        setPositionState: vi.fn(),
+      }
+    }
+    if (typeof (globalThis as any).MediaMetadata === 'undefined') {
+      ;(globalThis as any).MediaMetadata = class {
+        title = ''
+        artist = ''
+        album = ''
+        artwork: any[] = []
+        constructor(init: any = {}) { Object.assign(this, init) }
+      }
+    }
+    resetState()
+    vi.mocked(showToast).mockClear()
+    vi.mocked(tryCrossSource).mockClear()
+  })
+
+  it('手动下一首（顺序中间）→ 播下一首', () => {
+    const p = useMusicPlayer()
+    const songs = [makeSong(), { ...makeSong(), id: 's2' }, { ...makeSong(), id: 's3' }]
+    musicStoreMock.playlist = songs
+    musicStoreMock.currentSong = songs[0]
+
+    p.next()
+
+    expect(musicStoreMock.play).toHaveBeenCalledWith(songs[1], expect.anything())
+  })
+
+  it('随机模式不重摇当前曲（C9 bug① 回归：Math.random=0 旧实现会命中当前曲）', () => {
+    const p = useMusicPlayer()
+    const s1 = makeSong()
+    const s2 = { ...makeSong(), id: 's2' }
+    musicStoreMock.playlist = [s1, s2]
+    musicStoreMock.currentSong = s1
+    musicStoreMock.playMode = 'shuffle'
+    const spy = vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    p.next()
+    spy.mockRestore()
+
+    expect(musicStoreMock.play).toHaveBeenCalledWith(s2, expect.anything())
+  })
+
+  it('repeat-one 手动下一首进顺序下一首，不再原地踏步（C9 bug② 回归）', () => {
+    const p = useMusicPlayer()
+    const s1 = makeSong()
+    const s2 = { ...makeSong(), id: 's2' }
+    musicStoreMock.playlist = [s1, s2]
+    musicStoreMock.currentSong = s1
+    musicStoreMock.playMode = 'repeat-one'
+
+    p.next()
+
+    expect(musicStoreMock.play).toHaveBeenCalledWith(s2, expect.anything())
+  })
+
+  it('顺序末尾手动下一首：无动作不环绕（与 mobile 对齐）', () => {
+    const p = useMusicPlayer()
+    musicStoreMock.playlist = [makeSong()]
+    musicStoreMock.currentSong = musicStoreMock.playlist[0]
+    musicStoreMock.playMode = 'sequence'
+
+    p.next()
+
+    expect(musicStoreMock.play).not.toHaveBeenCalled()
+  })
+
+  it('首曲手动上一首：无动作不环绕（与 mobile 对齐）', () => {
+    const p = useMusicPlayer()
+    const s1 = makeSong()
+    const s2 = { ...makeSong(), id: 's2' }
+    musicStoreMock.playlist = [s1, s2]
+    musicStoreMock.currentSong = s1
+
+    p.prev()
+
+    expect(musicStoreMock.play).not.toHaveBeenCalled()
+  })
+
+  it('cyclePlayMode 委托 store（删除门面本地 modes 数组副本）', () => {
+    const p = useMusicPlayer()
+    musicStoreMock.playMode = 'sequence'
+    p.cyclePlayMode()
+    expect(musicStoreMock.playMode).toBe('repeat-one')
+  })
+
+  it('handleEnded：repeat-one 自然播完 seek(0) 重播，不重新取流', () => {
+    const p = useMusicPlayer()
+    musicStoreMock.currentSong = makeSong()
+    musicStoreMock.playlist = [makeSong()]
+    musicStoreMock.playMode = 'repeat-one'
+
+    engineCallbacks.onEnded?.()
+
+    expect(fakeEngine.seek).toHaveBeenCalledWith(0)
+    expect(fakeEngine.play).toHaveBeenCalledOnce()
+    expect(musicStoreMock.play).not.toHaveBeenCalled()
+    expect(fakeEngine.loadAudio).not.toHaveBeenCalled()
+  })
+
+  it('handleEnded：顺序中间自动连播下一首（随机模式同路径）', () => {
+    const p = useMusicPlayer()
+    const s1 = makeSong()
+    const s2 = { ...makeSong(), id: 's2' }
+    musicStoreMock.playlist = [s1, s2]
+    musicStoreMock.currentSong = s1
+    musicStoreMock.playMode = 'sequence'
+
+    engineCallbacks.onEnded?.()
+
+    expect(musicStoreMock.play).toHaveBeenCalledWith(s2, expect.anything())
+  })
+
+  it('handleEnded：顺序末尾 → 干净停止 setPlaying(false)，不环绕（与 mobile 对齐）', () => {
+    const p = useMusicPlayer()
+    musicStoreMock.currentSong = makeSong()
+    musicStoreMock.playlist = [makeSong()]
+    musicStoreMock.playMode = 'sequence'
+
+    engineCallbacks.onEnded?.()
+
+    expect(musicStoreMock.setPlaying).toHaveBeenCalledWith(false)
+    expect(musicStoreMock.play).not.toHaveBeenCalled()
+  })
+
+  it('playSong 原源失败 → shared tryCrossSource 兜底接线（URL/提示/歌词源跟随）', async () => {
+    const p = useMusicPlayer()
+    const song = makeSong()
+    const fallbackSong = { ...makeSong(), id: 'fb1', source: 'kuwo' }
+    vi.mocked(getMusicAdapter).mockImplementationOnce(() => ({
+      source: 'netease',
+      getDisplayName: () => 'netease',
+      getStreamUrl: vi.fn(async () => ''),
+    }) as any)
+    vi.mocked(tryCrossSource).mockResolvedValueOnce({ song: fallbackSong, url: 'https://fallback.example/url' })
+
+    await p.playSong(song, [song])
+
+    expect(tryCrossSource).toHaveBeenCalledWith(song, 'high')
+    expect(fakeEngine.loadAudio).toHaveBeenCalledWith('https://fallback.example/url')
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining('已切换到') }))
+    expect(fetchLyricsWithFallback).toHaveBeenCalledWith(fallbackSong)
+  })
+
+  it('playSong 并发竞态：慢的旧请求解析完成后不得劫持新歌（requestId 守卫，TV 版同款）', async () => {
+    const p = useMusicPlayer()
+    const songA = { ...makeSong(), id: 'A' }
+    const songB = { ...makeSong(), id: 'B' }
+    let releaseA!: (url: string) => void
+    const gate = new Promise<string>((r) => { releaseA = r })
+    // A 的原源取流挂起在 gate；B 立即成功（C9 后兜底等待窗口秒级，守卫必须掐断迟到链）
+    vi.mocked(getMusicAdapter).mockImplementation(() => ({
+      source: 'netease',
+      getDisplayName: () => 'netease',
+      getStreamUrl: vi.fn(async (songId: string) => (songId === 'A' ? gate : 'https://b.example/url')),
+    }) as any)
+    try {
+      const pa = p.playSong(songA, [songA, songB])
+      const pb = p.playSong(songB, [songA, songB])
+      await pb
+
+      expect(fakeEngine.loadAudio).toHaveBeenCalledWith('https://b.example/url')
+
+      releaseA('https://a.example/url')
+      await pa
+
+      expect(fakeEngine.loadAudio).not.toHaveBeenCalledWith('https://a.example/url')
+      expect(musicStoreMock.setStreamUrl).toHaveBeenLastCalledWith('https://b.example/url')
+      expect(fakeEngine.play).toHaveBeenCalledOnce()
+    }
+    finally {
+      // 恢复默认桩，避免污染后续用例
+      vi.mocked(getMusicAdapter).mockImplementation(() => ({
+        source: 'kuwo',
+        getDisplayName: () => 'kuwo',
+        getStreamUrl: vi.fn(async () => 'https://stream.example/url'),
+      }) as any)
+    }
+  })
+
+  it('stopMusic/stopForSleep 使在途 playSong 过期：睡眠到点后迟到的兜底不得再起播', async () => {
+    const p = useMusicPlayer()
+    const songA = { ...makeSong(), id: 'A' }
+    let releaseA!: (url: string) => void
+    const gate = new Promise<string>((r) => { releaseA = r })
+    vi.mocked(getMusicAdapter).mockImplementation(() => ({
+      source: 'netease',
+      getDisplayName: () => 'netease',
+      getStreamUrl: vi.fn(async (songId: string) => (songId === 'A' ? gate : 'https://stream.example/url')),
+    }) as any)
+    try {
+      const pa = p.playSong(songA, [songA])
+
+      p.stopForSleep()
+      releaseA('https://stream.example/url')
+      await pa
+
+      // 整停后迟到解析：不得 loadAudio / 不得置 playing
+      expect(fakeEngine.loadAudio).not.toHaveBeenCalled()
+      expect(musicStoreMock.playing).toBe(false)
+    }
+    finally {
+      vi.mocked(getMusicAdapter).mockImplementation(() => ({
+        source: 'kuwo',
+        getDisplayName: () => 'kuwo',
+        getStreamUrl: vi.fn(async () => 'https://stream.example/url'),
+      }) as any)
+    }
   })
 })

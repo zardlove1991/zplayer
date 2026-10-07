@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { NSkeleton, NEmpty, NButton, NIcon } from 'naive-ui'
 import { DownloadOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
-import { useMusicStore, useMusicFavoriteStore } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, isSameSong } from '@zplayer/shared/music'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { downloadSong } from '@/utils/music-download'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
@@ -44,7 +44,7 @@ const downloadStore = useMusicDownloadStore()
 
 function isActive(song: MusicSong): boolean {
   const current = musicStore.currentSong
-  return !!current && current.id === song.id && current.source === song.source
+  return !!current && isSameSong(current, song)
 }
 
 function isFavorite(song: MusicSong): boolean {
