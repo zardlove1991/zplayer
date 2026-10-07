@@ -7,6 +7,8 @@ import { NAlert, NButton, NInput, NRadio, NRadioGroup, NSwitch, useMessage } fro
 import { useSettingStore } from '@zplayer/shared/video'
 import { isWebDAVConfigured, isGitHubConfigured } from '@zplayer/shared/core'
 import type { GitHubConfig, SyncBackendId } from '@zplayer/shared/core'
+import { useNovelSourceHealth } from '@zplayer/shared/novel'
+import { useComicSourceHealth } from '@zplayer/shared/comic'
 import {
   useSync, useSyncStore,
   requestDeviceCode, pollDeviceToken, isDeviceFlowConfigured,
@@ -75,6 +77,15 @@ async function loadAggregate() {
     const text = `小说 +${a.novel}/${t.novel} · 漫画 +${a.comic}/${t.comic} · 视频 +${a.video}/${t.video} · 直播 +${a.live}/${t.live} · 音乐 +${a.music}/${t.music}`
     aggregateMessage.value = `导入成功：${text}（跳过 ${result.skipped.novel + result.skipped.comic + result.skipped.video + result.skipped.live + result.skipped.music} 个已存在）`
     message.success(`导入成功：${text}`)
+    // 手动导入后补检新源健康（对齐 App.vue 自动刷新路径；fillStaleOnly 只测缺失/过期，老源不重测）
+    if (a.novel > 0) {
+      useNovelSourceHealth().checkAllInBackground()
+        .catch(e => console.warn('[novel-health] post-import check failed:', e))
+    }
+    if (a.comic > 0) {
+      useComicSourceHealth().checkAllInBackground()
+        .catch(e => console.warn('[comic-health] post-import check failed:', e))
+    }
   }
   catch (e: any) {
     aggregateMessage.value = e?.message || '导入失败'

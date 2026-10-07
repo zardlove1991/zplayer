@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NEmpty, NInput, NModal, NSelect, NTag, useMessage } from 'naive-ui'
+import { NButton, NEmpty, NInput, NModal, NPopover, NSelect, NTag, useMessage } from 'naive-ui'
 import { AddOutline, ShareOutline, TrashOutline } from '@vicons/ionicons5'
-import { useNovelSourceStore, getAllNovelSites, type NovelSiteDescriptor } from '@zplayer/shared/novel'
+import { useNovelSourceStore, getAllNovelSites, useNovelSourceHealthStore, useNovelSourceHealth, novelDotClassFor, summarizeNovelHealth, novelFormatRelativeTime, type NovelSiteDescriptor } from '@zplayer/shared/novel'
 
 const novelSource = useNovelSourceStore()
 const message = useMessage()
+
+// === 源健康（C13 收编：健康栈在 shared，桌面源管理面板对齐 mobile 补 UI）===
+const healthStore = useNovelSourceHealthStore()
+const { checkOne } = useNovelSourceHealth()
 
 /** 规则源 key = origin 清洗（与 shared RuleBasedAdapter 保持一致） */
 function ruleKeyFromOrigin(origin: string): string {
@@ -146,6 +150,23 @@ function clearRules() {
     <div v-if="sites.length" class="sm-list">
       <div v-for="site in sites" :key="site.key" class="sm-row">
         <div class="sm-row-main">
+          <n-popover trigger="click" placement="top">
+            <template #trigger>
+              <span class="health-dot" :class="novelDotClassFor(site.key, healthStore.results)" />
+            </template>
+            <div class="health-tooltip">
+              <template v-if="healthStore.results[site.key]">
+                <div class="tt-status">{{ summarizeNovelHealth(healthStore.results[site.key]) }}</div>
+                <div class="tt-time">检测于 {{ novelFormatRelativeTime(healthStore.results[site.key].checkedAt) }}</div>
+              </template>
+              <div v-else class="tt-unknown">未检测</div>
+              <n-button
+                size="tiny"
+                :loading="healthStore.isCheckingId(site.key)"
+                @click="checkOne(site.key)"
+              >重新检测</n-button>
+            </div>
+          </n-popover>
           <span class="sm-name">{{ site.name }}</span>
           <n-tag v-if="site.key === novelSource.currentSourceKey" size="small" :bordered="false" type="primary">当前</n-tag>
           <n-tag size="small" :bordered="false" :color="{ color: `color-mix(in srgb, ${KIND_META[site.kind].color} 14%, transparent)`, textColor: KIND_META[site.kind].color }">
@@ -213,6 +234,22 @@ function clearRules() {
   border-radius: var(--radius-md);
 }
 .sm-row-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* 源健康点（对齐 Novel.vue 阅读页 pill 的 dot 口径） */
+.health-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-disabled);
+  cursor: pointer;
+}
+.health-dot.dot-healthy { background: var(--success); }
+.health-dot.dot-degraded { background: #f59e0b; }
+.health-dot.dot-unhealthy { background: var(--danger); }
+.health-tooltip { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 260px; }
+.tt-status { font-size: 12px; color: var(--text-primary); word-break: break-all; }
+.tt-time { font-size: 11px; color: var(--text-muted); }
+.tt-unknown { font-size: 12px; color: var(--text-muted); }
 .sm-name { font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sm-key { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .sm-row-side { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
