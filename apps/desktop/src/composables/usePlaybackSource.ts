@@ -1,13 +1,9 @@
 import type { CmsPlayUrl } from '@zplayer/shared/video'
 import { resolveMediaFromPlayPage, useSettingStore, useSource } from '@zplayer/shared/video'
-import { useVideoCacheStore } from '@/stores/video-cache'
-import type { CachedEpisode } from '@/stores/video-cache'
-import {
-  deriveEpisodeKey,
-  fileExists,
-  m3u8LocalManifestPath,
-  toFileUrl,
-} from '@/utils/video-cache'
+import type { CachedEpisode } from '@zplayer/shared/video-cache'
+import { deriveEpisodeKey, fileExists, m3u8LocalManifestPath, useVideoCacheStore } from '@zplayer/shared/video-cache'
+// toFileUrl 是桌面专属（zplayer-cache:// 协议），不进 shared 缝
+import { toFileUrl } from '@/utils/video-cache/fs-adapter'
 
 const DIRECT_MEDIA_URL = /\.(?:m3u8|mpd|mp4|flv|mkv|webm)(?:[?#]|$)/i
 

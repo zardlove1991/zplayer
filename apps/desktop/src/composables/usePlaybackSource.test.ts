@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CachedEpisode } from '@/stores/video-cache'
+import type { CachedEpisode } from '@zplayer/shared/video-cache'
 import { parseEpisodeUrl, resolvePlaybackSource, type PlaybackSourceDeps } from './usePlaybackSource'
 
 function makeEntry(overrides: Partial<CachedEpisode> = {}): CachedEpisode {

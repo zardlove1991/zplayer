@@ -205,7 +205,7 @@ function goToCacheManager() {
 }
 onMounted(async () => {
   // #ifdef APP-PLUS
-  const { useVideoCacheStore } = await import('@/stores/video-cache')
+  const { useVideoCacheStore } = await import('@zplayer/shared/video-cache')
   const { formatBytes } = await import('@/utils/cache')
   const store = useVideoCacheStore()
   videoCacheSize.value = formatBytes(store.totalBytes)

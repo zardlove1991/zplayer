@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import type { CachedEpisode } from '@/stores/video-cache'
+import type { CachedEpisode } from '@zplayer/shared/video-cache'
 import { proxyResourceUrl } from '@/api/http'
-import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
+import { CANCELLED_REASON, checkShowCoverExists, showCoverPath, useVideoCache } from '@zplayer/shared/video-cache'
 import { formatBytes } from '@/utils/cache'
-import { checkShowCoverExists } from '@/utils/cache-video/cover'
-import { toFileUrl } from '@/utils/cache-video/fs'
-import { showCoverPath } from '@zplayer/shared/video-cache'
+// toFileUrl 是移动端专属（file:// 转换），C11 收编后落在 fs-adapter
+import { toFileUrl } from '@/utils/cache-video/fs-adapter'
 
 // #ifdef APP-PLUS
 declare const plus: any

@@ -7,9 +7,7 @@ import { createAdapter, doubanGetComments , matchLocalVideoByTitle, splitCreditN
 
 
 
-import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache'
-import { useVideoCacheStore } from '@/stores/video-cache'
-import { deriveEpisodeKey } from '@/utils/cache-video'
+import { CANCELLED_REASON, deriveEpisodeKey, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { preloadDoubanAvatars } from '@/utils/douban-avatar'
 import { handoffPlayUrls } from '@/utils/player-handoff'
 import { scheduleDataSync } from '@/utils/webdav'

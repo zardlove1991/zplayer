@@ -6,8 +6,8 @@
  * 2. schemaVersion 已对 → 快路径：仅按 store 现有 entries 核对目录存在性 + 校准状态。
  */
 
-import { useVideoCacheStore } from '@/stores/video-cache'
-import type { CachedEpisode } from '@/stores/video-cache'
+import { useVideoCacheStore } from '@zplayer/shared/video-cache'
+import type { CachedEpisode, ScanResult } from '@zplayer/shared/video-cache'
 import {
   cacheRoot,
   deriveEpisodeKey,
@@ -20,8 +20,7 @@ import {
   patchEpisodeMeta,
   reconcileEntry,
   scanAllEpisodeMetas,
-} from '@/utils/video-cache'
-import type { ScanResult } from '@/utils/video-cache'
+} from '@zplayer/shared/video-cache'
 
 function parseSegmentIndices(names: string[]): number[] {
   const out: number[] = []

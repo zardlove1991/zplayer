@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useVideoCache, CANCELLED_REASON } from '@/composables/useVideoCache'
-import { useVideoCacheStore } from '@/stores/video-cache'
-import { deriveEpisodeKey } from '@/utils/video-cache'
+import { CANCELLED_REASON, deriveEpisodeKey, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { useFilm, useSiteStore } from '@zplayer/shared/video'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
 import { useMessage } from 'naive-ui'

@@ -44,6 +44,8 @@ export * from './cover'
 export * from './network'
 export * from './probe'
 export { useVideoCacheStore } from './stores/video-cache'
+export { useVideoCache, CANCELLED_REASON } from './use-video-cache'
+export type { BatchController, ShowAgg } from './use-video-cache'
 
 // namespace 聚合（命名冲突排查用；常规消费直接用具名导出）
 export { types, platform, paths, url, m3u8, html, adFilter, reconcile, fsCore, network, probe, store }

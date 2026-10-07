@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import type { CachedEpisode } from '@/stores/video-cache'
+import type { CachedEpisode } from '@zplayer/shared/video-cache'
 import { proxyResourceUrl } from '@/api/http'
 import { useCacheQuota } from '@/composables/useCacheQuota'
-import { useVideoCache } from '@/composables/useVideoCache'
-import { useVideoCacheStore } from '@/stores/video-cache'
-import { checkShowCoverExists } from '@/utils/cache-video/cover'
-import { toFileUrl } from '@/utils/cache-video/fs'
-import { showCoverPath } from '@zplayer/shared/video-cache'
+import { checkShowCoverExists, showCoverPath, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
+// toFileUrl 是移动端专属（file:// 转换），C11 收编后落在 fs-adapter
+import { toFileUrl } from '@/utils/cache-video/fs-adapter'
 import CacheItem from '../components/CacheItem.vue'
 
 definePage({

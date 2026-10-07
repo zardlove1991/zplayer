@@ -1,57 +1,63 @@
 /**
- * 视频缓存入口 composable —— 给详情页/播放页/缓存页面使用。
+ * 视频缓存入口 composable —— C11 收编唯一实现（desktop 骨架 + mobile 增量）。
  *
  * 责任:
  * - 启动下载(判定类型 → 创建目录 → 派发任务 → 写清单/索引)
- * - 查询状态
- * - 删除单集
- * - 取消下载中
+ * - 查询状态 / 单集取消 / 整剧删除 / 批量下载
+ * - scope A 流量保护确认 / scope B 网络切换暂停（pauseAllForWifi）
+ * - 剧聚合展示数据
  *
- * 文件 IO 与集级下载协调已抽出:
- * - 文件操作: src/utils/cache-video/fs.ts
- * - 集级 race condition 处理: src/utils/cache-video/enqueue.ts
+ * 结构说明（设计定稿 C11 推荐方案）：
+ * - 骨架取 desktop 版；mobile 的 pauseAllForWifi / BatchController.cancel('user'|'wifi') /
+ *   模块级 batchStates（修跨实例取消失灵）并入了骨架。
+ * - desktop 独有的行为修复随迁（mobile 原版没有，均有审计编号）：
+ *   ① wipedBytes + 段 URI 变化无条件删目录重下（downloadM3U8，2026-09 审计 3.5）
+ *   ② batch worker 失败后清理 queued 僵尸（2026-09 审查）
+ *   ③ clearAll 停批量 + 逐剧删（只删视频 show 目录，不动 music/novel/comic 子根
+ *      —— mobile 旧版整根删会连带删掉音乐/小说/漫画缓存，本版随之修复）
+ *   ④ networkGuard 带 navigator.onLine 检查（typeof 守卫随行）
+ *   ⑤ CANCELLED_REASON 文案统一为 '用户已取消'（原 desktop 'cancelled'）
+ * - IO 全走 fsIo/httpIo/networkIo/ui 注入（platform.ts），shared 源码零 #ifdef。
  *
- * 不直接触碰 plus.io 文件系统(除通过 queue 移动文件)。
+ * 文件 IO 与集级下载协调: fs-core / queue / enqueue（本包）。
  */
 
-import type { CachedEpisode, EpisodeMeta } from '@zplayer/shared/video-cache'
-import { useSettingStore } from '@zplayer/shared/video'
-import { useVideoCacheStore } from '@zplayer/shared/video-cache'
+import { computed, ref } from 'vue'
+import { useSettingStore } from '../video'
+import { getVideoCachePlatform } from './platform'
+import { useVideoCacheStore } from './stores/video-cache'
+import type { CachedEpisode, EpisodeMeta } from './types'
+import type { ParsedM3U8 } from './m3u8'
+import { detectCacheType } from './probe'
+import { parseM3U8, rewriteM3U8 } from './m3u8'
+import { filterAdsFromM3u8 } from './ad-filter'
+import { extractResourceRefs, rewriteHtmlRefs } from './html'
 import {
-  assetHashForUrl,
-  cacheRoot,
-  detectCacheType,
-  downloadQueue,
-  enqueueEpisode,
   ensureDir,
+  listDir,
+  parseSegmentIndices,
+  readEpisodeMeta,
+  removeDirRecursively,
+  writeEpisodeMeta,
+  writeTextFile,
+} from './fs-core'
+import { patchEpisodeMeta } from './persist'
+import { downloadQueue } from './queue'
+import { enqueueEpisode } from './enqueue'
+import { ensureShowCover } from './cover'
+import { getCurrentNetworkType, isMetered } from './network'
+import {
+  EPISODE_META_SCHEMA_VERSION,
+  assetHashForUrl,
   episodeDir,
   episodeMetaPath,
-  extractResourceRefs,
-  filterAdsFromM3u8,
   htmlAssetPath,
   htmlLocalIndexPath,
   m3u8LocalManifestPath,
   m3u8SegmentPath,
-  parseM3U8,
-  readEpisodeMeta,
-  removeDirRecursively,
   resolveAssetRelativePath,
-  rewriteHtmlRefs,
-  rewriteM3U8,
   showDir,
-  writeEpisodeMeta,
-  writeTextFile,
-} from '@/utils/cache-video'
-// patchEpisodeMeta 不在 cache-video barrel（C11 收编后只落在 persist），App.vue 同款直接路径导入
-import { patchEpisodeMeta } from '@/utils/cache-video/persist'
-import { ensureShowCover } from '@/utils/cache-video/cover'
-import { getCurrentNetworkType, isMetered } from '../utils/cache-video/network'
-import { EPISODE_META_SCHEMA_VERSION } from '@zplayer/shared/video-cache'
-
-// #ifdef APP-PLUS
-declare const plus: any
-declare const uni: any
-// #endif
+} from './paths'
 
 interface DownloadInput {
   siteId: string
@@ -62,49 +68,154 @@ interface DownloadInput {
   epKey: string
   playFlag: string
   playUrl: string
-  /** CMS 源站封面 URL(外网)。download 时一并下到 episode/_cover.jpg,失败兜底不影响整集。 */
+  /** CMS 源站封面 URL（外网）。download 时一并下到 show/_cover.jpg，失败不影响整集。 */
   pic?: string
+}
+
+/** master → media playlist 解析的最大递归层数。
+ *  限制为 2 是因为正常 CDN 不会 master→master→media；超限多半是死循环或重定向环。 */
+const MASTER_RESOLVE_MAX_DEPTH = 2
+
+/** 抓 playUrl 源文本（m3u8 / HTML）。走 httpIo 注入：desktop zplayer:fetch IPC /
+ *  mobile uni.request。15s 超时语义为 desktop 原值。 */
+async function fetchPlayText(playUrl: string): Promise<string> {
+  const res = await getVideoCachePlatform().httpIo.fetchText(playUrl, 15000)
+  if (res.statusCode < 200 || res.statusCode >= 300) throw new Error(`HTTP ${res.statusCode}`)
+  if (typeof res.data !== 'string') throw new Error('响应不是文本')
+  return res.data
+}
+
+/**
+ * 抓 playUrl 并返回真正的 media playlist（已解析）。
+ *
+ * - 普通 media playlist：fetch + parseM3U8 后直接返回（允许 `#EXT-X-PLAYLIST-TYPE:VOD` 或 `#EXT-X-ENDLIST`）
+ * - master playlist：按 BANDWIDTH 选最大变体 fetch + parse；如返回的仍是 master 再解析一次（深度受限）
+ * - 其它：抛错由调用方处理
+ */
+async function fetchMediaPlaylist(playUrl: string, depth = 0): Promise<ParsedM3U8> {
+  let text = await fetchPlayText(playUrl)
+  let parsed = parseM3U8(text, playUrl)
+
+  if (parsed.isMaster) {
+    if (depth >= MASTER_RESOLVE_MAX_DEPTH) {
+      throw new Error('主播放列表嵌套过深，疑似死循环')
+    }
+    if (parsed.variants.length === 0) {
+      throw new Error('主播放列表无变体')
+    }
+    // 选 BANDWIDTH 最大的变体；同 bandwidth 时取第一个（按列出顺序）。BANDWIDTH 缺失时退到第一个变体。
+    const variants = [...parsed.variants]
+    const best = variants.sort((a, b) => (b.bandwidth ?? -1) - (a.bandwidth ?? -1))[0]
+    parsed = await fetchMediaPlaylist(best.uri, depth + 1)
+  }
+  else {
+    // leaf（media playlist）：过滤 feifei/ffzy 系广告段，非 ad-CDN 原样返回。
+    const filteredText = filterAdsFromM3u8(text, playUrl)
+    if (filteredText !== text) {
+      const before = (text.match(/#EXTINF:/g) || []).length
+      const after = (filteredText.match(/#EXTINF:/g) || []).length
+      console.log(`[cache-dl] 广告过滤: ${before} → ${after} 段(移除 ${before - after} 广告)`)
+      text = filteredText
+      parsed = parseM3U8(filteredText, playUrl)
+    }
+  }
+
+  // VOD 判定：EXT-X-ENDLIST 或 EXT-X-PLAYLIST-TYPE:VOD 都算；
+  // 否则按直播流拒绝（包含 EVENT —— event 流段数会随事件推进增长，缓存非稳定资源）
+  if (!parsed.isVOD) {
+    throw new Error('直播流不支持缓存')
+  }
+  return parsed
+}
+
+/**
+ * 速率采样（EMA 平滑）。每次 onProgress 调一次。dt 至少 0.3s 才重新算瞬时速率 ——
+ * 段下载频率 100-500ms 不等，短窗口内 cachedBytes delta 太小会产生抖动尖刺。
+ * α=0.4 让最近 1-2 秒的权重更高（EMA 半衰期 ~1.4s）。
+ * entry 字段会被 reactive 化，UI 直接读 recentSpeedBps 渲染；下载完成/失败时
+ * 不需要清零，CacheItem 只在 status='downloading' 时显示。
+ */
+function sampleRateBps(entry: CachedEpisode): void {
+  const now = Date.now()
+  const prevAt = entry.lastSpeedTickAt ?? 0
+  const prevBytes = entry.lastSpeedTickBytes ?? entry.cachedBytes
+  const dt = (now - prevAt) / 1000
+  if (dt < 0.3) return
+  const instant = (entry.cachedBytes - prevBytes) / dt
+  if (!Number.isFinite(instant) || instant < 0) return
+  entry.recentSpeedBps = entry.recentSpeedBps == null
+    ? instant
+    : entry.recentSpeedBps * 0.6 + instant * 0.4
+  entry.lastSpeedTickAt = now
+  entry.lastSpeedTickBytes = entry.cachedBytes
+}
+
+/** per-show 批量任务控制器（模块级 batchStates 消费）。 */
+export interface BatchController {
+  cancelled: boolean
+  /** 取消来源;null=未被取消(或因磁盘不足自停)。用于把结果 reason 归一成 CANCELLED_REASON */
+  cancelReason: 'user' | 'wifi' | null
+  cancel: (reason?: 'user' | 'wifi') => void
+}
+
+/**
+ * 「用户主动取消」的统一 reason 文案 —— UI 层约定:见到这个 reason 就**不 toast**
+ * (用户自己点的取消,ShowCard/CacheItem 已给过反馈,再弹一次是噪音)。
+ *
+ * 必须归一:queue.cancel 抛的是 `new Error('cancelled')`,原样透到 toast 会显示
+ * 英文 "cancelled"(2026-07-29 用户反馈"取消批量下载会有提示 cancelled 出来")。
+ * C11 收编取 mobile 值 '用户已取消'（desktop 旧值 'cancelled' 随之统一，行为修复⑤）。
+ */
+export const CANCELLED_REASON = '用户已取消'
+
+/**
+ * per-show 批量任务控制器表。showKey = `${siteId}::${videoId}`
+ * ⚠️ 必须是模块级(useVideoCache 函数体外)—— C11 收编自 mobile（行为修复⑥，修
+ * desktop 跨实例取消失灵）：App.vue / detail / ShowCard 各自调 useVideoCache() 拿到
+ * 不同函数实例,但 batchStates 跨调用共享,才能让 cancelAllBatches(App.vue 调)操作到
+ * batchDownload(detail 注册)的 controller。
+ *
+ * 必须是 ref<Map>,不是普通 Map:ShowCard 的 `hasActiveBatch = computed(() => isBatchRunning(...))`
+ * 依赖 track batchStates 的 .has()。普通 Map 的 set/delete 不会触发 reactive 依赖,
+ * computed 缓存会"卡死"在首次求值状态 —— batchStates 空时打开页面 → 按钮永远不显示;
+ * batchStates 非空时打开页面 → 按钮永远显示。前者坑最致命(2026-07-28 用户报"批量取消按钮都
+ * 不见了")。改 ref<Map> 后所有 .value.set/.delete/.has 都触发响应式,computed 正确重算。
+ */
+const batchStates = ref(new Map<string, BatchController>())
+
+function showKeyOf(siteId: string, videoId: string): string {
+  return `${siteId}::${videoId}`
 }
 
 export function useVideoCache() {
   const store = useVideoCacheStore()
 
   function isSupported(): boolean {
-    // #ifdef APP-PLUS
-    return true
-    // #endif
-    return false
+    return getVideoCachePlatform().isSupported()
   }
 
   /**
    * scope A 流量保护一次确认。返回 true=允许下载(WiFi / 开关 OFF / 移动网络已确认);
    * false=用户取消。批量入口(详情页 / ShowCard)调一次,之后逐集 download 走 skipWifiCheck。
+   * 确认弹窗走 ui 注入：desktop 注入恒 true（不计费流量，语义不变），mobile 弹 uni.showModal。
    */
   async function ensureWifiConfirmed(): Promise<boolean> {
     const settingStore = useSettingStore()
     if (!settingStore.wifiOnlyDownload) return true
     const networkType = await getCurrentNetworkType()
     if (!isMetered(networkType)) return true
-    const { confirm } = await uni.showModal({
-      title: '当前使用移动网络',
-      content: '下载将消耗较多流量,是否继续?',
-      confirmText: '继续下载',
-      cancelText: '取消',
-    })
-    return confirm
+    return getVideoCachePlatform().ui.confirmMeteredDownload()
   }
 
   /**
-   * 入口网络 guard:`networkType === 'none'` 直接 reject 避免穿透到 HEAD 失败 →
-   * "当前源不支持缓存" 误导文案。返回 ok=true 继续走,ok=false 带 reason 让调用方
-   * 直接 toast。
-   *
-   * - 移动网络(4g/5g)不归这里管,scope A 的 ensureWifiConfirmed 单独走流量保护弹窗
-   * - unknown 视作通(让 HEAD 自己报错,避免误伤网络探测偶发抖动)
+   * 入口网络 guard（desktop 版：带 navigator.onLine 检查，typeof 守卫随行）。
+   * `networkType === 'none'` 直接 reject 避免穿透到 HEAD 失败 → "当前源不支持缓存"
+   * 误导文案。移动网络(4g/5g)不归这里管,scope A 的 ensureWifiConfirmed 单独走流量
+   * 保护弹窗；unknown 视作通(让 HEAD 自己报错,避免误伤网络探测偶发抖动)。
    */
-  async function networkGuard(): Promise<{ ok: true } | { ok: false; reason: string }> {
+  async function networkGuard(): Promise<{ ok: true } | { ok: false, reason: string }> {
     const networkType = await getCurrentNetworkType()
-    if (networkType === 'none') {
+    if (networkType === 'none' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       return { ok: false, reason: '无网络,请检查网络后重试' }
     }
     return { ok: true }
@@ -112,8 +223,8 @@ export function useVideoCache() {
 
   async function download(
     input: DownloadInput,
-    opts?: { skipWifiCheck?: boolean; skipNetworkCheck?: boolean },
-  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+    opts?: { skipWifiCheck?: boolean, skipNetworkCheck?: boolean },
+  ): Promise<{ ok: true } | { ok: false, reason: string }> {
     if (!isSupported()) return { ok: false, reason: '当前平台不支持视频缓存' }
 
     // === 入口网络 guard: 完全无网络早 fail,避免穿透到 HEAD 失败 → "当前源不支持缓存" 误导 ===
@@ -131,7 +242,11 @@ export function useVideoCache() {
     }
     // 防御性 resume(scope B 用 cancel 不清 queue.paused,但 pause 粘性会让 tick 不拉 job → 卡死)
     downloadQueue.resume()
-    // === scope A 结束 ===
+
+    // 续下入口清除上次取消标记。clearCancellation 必须在这里而非 enqueueEpisode 里——
+    // cancel 可能在 downloadM3U8 探测阶段（enqueue 之前）触发，enqueueEpisode 若再 clear
+    // 会把刚记下的取消标记清掉，导致暂停无效。
+    downloadQueue.clearCancellation(input.epKey)
 
     // 磁盘严重不足时直接拒绝（阈值由 store.diskCriticalBytes 控制）。
     const diskBlock = await store.checkDiskBeforeDownload()
@@ -195,8 +310,7 @@ export function useVideoCache() {
         if (e.interruptReason !== 'user') e.interruptReason = 'network'
         e.error = (err as Error).message
       }
-      // 同步写 _meta.json（决策 A 改法 B + 决策 E await）：read → patch → write。
-      // 写失败静默 fallback（决策 B，启动校准兜底）。
+      // 同步写 _meta.json（读 → patch → 写）。写失败静默 fallback（启动校准兜底）。
       try {
         const metaPath = episodeMetaPath(input.videoName, input.videoId, input.epIndex, input.epName)
         let downloaded: number | undefined
@@ -217,6 +331,7 @@ export function useVideoCache() {
       }
       // 主动中断(cancel() 写 interruptReason='user',流量保护写 'wifi';queue 抛的是英文
       // 'cancelled')→ 归一成 CANCELLED_REASON,UI 层见到它就静默,不把内部错误文案 toast 出来。
+      // 'wifi' 分支随 pauseAllForWifi 收编（mobile 原语义，desktop 旧版只认 'user'）。
       const aborted = e?.interruptReason === 'user' || e?.interruptReason === 'wifi'
       return { ok: false, reason: aborted ? CANCELLED_REASON : (err as Error).message }
     }
@@ -231,8 +346,6 @@ export function useVideoCache() {
     if (parsed.segments.length === 0 || parsed.segments.length > 5000) throw new Error('段数异常')
 
     // 提前同步 segmentCount 到 store entry,让 UI 进度条立刻显示 "0/N" 而不是等首段下完。
-    // 否则在 ensureDir / readEpisodeMeta / scanDownloadedSegments 这几步(可能慢/卡顿),
-    // cacheProgress computed 因 total=0 返回 null,进度条不出现。
     const e0 = store.lookup(input.siteId, input.videoId, input.epKey)
     if (e0) e0.segmentCount = parsed.segments.length
 
@@ -244,8 +357,6 @@ export function useVideoCache() {
     console.log(`[cache-dl] ${input.epKey} ensureDir done`)
 
     // 2. 写 _meta.json(status=downloading)——磁盘 source of truth,启动扫盘靠它重建 store。
-    //    在抓源/下段之前写,保证哪怕后续步骤崩溃,启动时也能识别这一集的身份。
-    const segmentUris = parsed.segments.map(s => s.uri)
     const meta: EpisodeMeta = {
       schemaVersion: EPISODE_META_SCHEMA_VERSION,
       siteId: input.siteId,
@@ -260,14 +371,12 @@ export function useVideoCache() {
       status: 'downloading',
       segmentCount: parsed.segments.length,
       downloadedSegments: 0,
-      segmentUris,
+      segmentUris: parsed.segments.map(s => s.uri),
       startedAt: Date.now(),
       updatedAt: Date.now(),
     }
-    // 3. 续下判定:对比新 m3u8 与 _meta.json 里的 segmentUris。
-    //    远端段数组如果变了(插广告/重编码),强行按数组下标续下会导致播放错位。
-    //    不一致 → 整个 episode 目录全删,从新 m3u8 重下。
-    //    顺序：先读旧 meta 做判定，再写新 meta。先写后读会读到刚写入的自己 → resume 恒 true。
+    // 3. 续下判定:对比新 m3u8 与 _meta.json 里的 segmentUris。顺序不能反：先写后读会
+    //    读到刚写入的自己 → resume 恒 true，远端段变化时无法删目录重下。
     console.log(`[cache-dl] ${input.epKey} readEpisodeMeta start`)
     const prevMeta = await readEpisodeMeta(metaPath)
     console.log(`[cache-dl] ${input.epKey} readEpisodeMeta done: ${prevMeta ? `status=${prevMeta.status} segUris=${prevMeta.segmentUris?.length ?? 0}` : 'null'}`)
@@ -277,14 +386,21 @@ export function useVideoCache() {
       const same = parsed.segments.every((s, i) => s.uri === prevMeta.segmentUris![i])
       if (same) resume = true
     }
-    if (!resume && prevMeta && prevMeta.status !== 'downloading') {
-      // 只在原本非 downloading 状态(即之前下过部分)且段 URI 变了才删重下;
-      // 首次下载 prevMeta 是刚写的 downloading,不进这条
+    // 行为修复①（desktop→mobile，2026-09 审计 3.5）：段列表与上次不一致(上游换源/换切片)
+    // 时，无论上次是否 downloading 中断都删目录全量重下 —— 否则下方 scanDownloadedSegments
+    // 按序号 skip 旧段，新旧两版切片拼接成坏视频。resume=true(段列表一致)才走续下；
+    // 旧版 meta 无 segmentUris 同样无法保证一致，统一重下。（mobile 旧版只对
+    // prevMeta.status !== 'downloading' 删目录，已随收编归一为无条件删。）
+    let wipedBytes = false
+    if (!resume && prevMeta) {
       console.log(`[cache-dl] ${input.epKey} segmentUri 变化,删除旧目录全量重下`)
-      removeDirRecursively(dir)
+      await removeDirRecursively(dir)
       await ensureDir(dir)
       await ensureDir(`${dir}/segments`)
       await writeEpisodeMeta(metaPath, meta)
+      // 删目录重下时 store 里残留的旧 cachedBytes 必须归零 —— 否则 resumeBaseBytes 取旧值,
+      // UI/totalBytes 显示 = 旧目录字节 + 新下载字节的虚高值(2026-09 审查 P1-2)
+      wipedBytes = true
     }
 
     // 4. 扫盘跳过已下段:扫描 segments/ 目录里实际存在的段文件。
@@ -294,10 +410,8 @@ export function useVideoCache() {
     const todo = parsed.segments.filter(seg => !skipSet.has(seg.index))
     console.log(`[cache-dl] ${input.epKey} 总 ${parsed.segments.length} 段,已下 ${skipSet.size} 段,需下 ${todo.length} 段`)
 
-    // 触发封面下载(并行,不阻塞视频分片下载) —— 封面图就 1 张,比 N 段分片快得多,
-    // 跟分片下载同时进行,等视频下完时封面大概率已落盘。完成后用 coverPromise 兜底 await,
-    // 确保 coverPromise resolve 时才算整集完成(失败 swallow,不阻塞 status=completed 写入)。
-    console.log(`[cache-dl] ${input.epKey} 启动封面下载(并行,pic=${input.pic ? '有' : '空'})`)
+    // 触发封面下载(并行,不阻塞视频分片下载)。完成后用 coverPromise 兜底 await,
+    // 确保整集完成时封面也已落盘（失败 swallow,不阻塞 status=completed 写入）。
     const coverPromise = ensureShowCover(input.siteId, input.videoId, input.videoName, input.pic)
       .catch((coverErr) => {
         console.warn(`[cache-cover] ${input.epKey} ensureShowCover 异常(不影响整集): ${(coverErr as Error).message}`)
@@ -309,7 +423,7 @@ export function useVideoCache() {
       // 重建)。enqueueEpisode 的 onProgress 给的 cachedBytes 只累加本次入队 job 的字节(从 0
       // 起),直接覆盖会把上次会话的字节清零 → 卡片上"视频大小"从 0 重新算。必须把初始快照
       // 加上本次累计,保证断断续续下完的总字节数连续累计。
-      const resumeBaseBytes = store.lookup(input.siteId, input.videoId, input.epKey)?.cachedBytes ?? 0
+      const resumeBaseBytes = wipedBytes ? 0 : (store.lookup(input.siteId, input.videoId, input.epKey)?.cachedBytes ?? 0)
       await enqueueEpisode({
         episodeKey: input.epKey,
         items: todo.map(seg => ({
@@ -322,24 +436,21 @@ export function useVideoCache() {
             e.cachedBytes = resumeBaseBytes + cachedBytes
             e.downloadedSegments = skipSet.size + done
             e.segmentCount = parsed.segments.length
-            // 速率采样(EMA):dt 至少 0.3s 才算瞬时速率,避免段频次抖动;
-            // α=0.4 让最近 1-2 秒的权重更高,响应延时不卡。
             sampleRateBps(e)
           }
         },
       })
     }
 
-    // 6. 写本地清单(manifest.m3u8)供播放器 file:// 直接加载
-    //    段引用必须用 `segments/00000.ts`(子目录 + 无前缀),跟 m3u8SegmentPath 落盘路径
-    //    完全一致 —— 之前用 `segments00000.ts`(无 / + 前缀)导致 HLS 播放器找不到段。
+    // 6. 写本地清单(manifest.m3u8) 供播放器直接加载。段引用必须用 `segments/00000.ts`
+    //    (子目录 + 无前缀),跟 m3u8SegmentPath 落盘路径完全一致 —— 之前用
+    //    `segments00000.ts`(无 / + 前缀)导致 HLS 播放器找不到段。
     const manifest = rewriteM3U8(parsed, i => `segments/${String(i).padStart(5, '0')}.ts`)
     const sampleSegRef = `segments/${String(parsed.segments[0]?.index ?? 0).padStart(5, '0')}.ts`
     console.log(`[cache-dl] ${input.epKey} 写 manifest (段引用示例: ${sampleSegRef}, 共 ${parsed.segments.length} 段)`)
     await writeTextFile(m3u8LocalManifestPath(input.videoName, input.videoId, input.epIndex, input.epName), manifest)
 
-    // 7. 等封面下载完成(并行已启动,这里只是兜底 await —— 视频分片下完时封面大概率已落盘)
-    console.log(`[cache-dl] ${input.epKey} 进入第 7 步:等待 coverPromise 完成`)
+    // 7. 等封面下载完成(并行已启动,这里只是兜底 await)
     await coverPromise
 
     // 8. 更新 _meta.json status=completed + 标 store entry 完成
@@ -351,7 +462,6 @@ export function useVideoCache() {
     await writeEpisodeMeta(metaPath, meta)
 
     const e = store.lookup(input.siteId, input.videoId, input.epKey)
-    console.log(`[cache-dl] downloadM3U8 全部完成, lookup命中=${!!e} 标 completed (共 ${parsed.segments.length} 段)`)
     if (e) {
       e.status = 'completed'
       e.downloadedSegments = parsed.segments.length
@@ -361,16 +471,15 @@ export function useVideoCache() {
   }
 
   async function downloadHtml(input: DownloadInput): Promise<void> {
-    // 1. 抓 HTML
-    const res: any = await new Promise((resolve, reject) => {
-      uni.request({ url: input.playUrl, success: resolve, fail: reject })
-    })
+    // 1. 抓 HTML（desktop 20s 超时语义原值；mobile uni.request 不支持超时参数，忽略之）
+    const res = await getVideoCachePlatform().httpIo.fetchText(input.playUrl, 20000)
     if (res.statusCode < 200 || res.statusCode >= 300) throw new Error(`HTML HTTP ${res.statusCode}`)
     if (typeof res.data !== 'string') throw new Error('响应不是 HTML 文本')
+    const html = res.data
     // 字符数上限 5 MiB(中文 utf-8 约 1.6 MiB 字节,足够大多数嵌入页)
-    if (res.data.length > 5 * 1024 * 1024) throw new Error('HTML 过大 (>5 MiB)')
+    if (html.length > 5 * 1024 * 1024) throw new Error('HTML 过大 (>5 MiB)')
 
-    const refs = extractResourceRefs(res.data, input.playUrl)
+    const refs = extractResourceRefs(html, input.playUrl)
     if (refs.length > 200) throw new Error('引用资源过多 (>200)')
 
     // 2. 创建目录
@@ -392,7 +501,7 @@ export function useVideoCache() {
       pic: input.pic,
       type: 'html',
       status: 'downloading',
-      totalBytes: res.data.length,
+      totalBytes: html.length,
       startedAt: Date.now(),
       updatedAt: Date.now(),
     }
@@ -409,7 +518,7 @@ export function useVideoCache() {
       }
     })
 
-    // 触发封面下载(并行,不阻塞视频资源抓取)
+    // 触发封面下载(并行,不阻塞资源抓取)
     const coverPromise = ensureShowCover(input.siteId, input.videoId, input.videoName, input.pic)
       .catch((coverErr) => {
         console.warn(`[cache-cover] ${input.epKey} ensureShowCover 异常(不影响整集): ${(coverErr as Error).message}`)
@@ -420,12 +529,12 @@ export function useVideoCache() {
       items,
       onProgress: (_done, _total, cachedBytes) => {
         const e = store.lookup(input.siteId, input.videoId, input.epKey)
-        if (e) e.cachedBytes = res.data.length + cachedBytes
+        if (e) e.cachedBytes = html.length + cachedBytes
       },
     })
 
     // 5. 改写并写 index.html
-    const rewritten = rewriteHtmlRefs(res.data, urlMap, input.playUrl)
+    const rewritten = rewriteHtmlRefs(html, urlMap, input.playUrl)
     await writeTextFile(htmlLocalIndexPath(input.videoName, input.videoId, input.epIndex, input.epName), rewritten)
 
     // 6. 等封面下载完成(并行已启动,这里只是兜底 await)
@@ -450,20 +559,20 @@ export function useVideoCache() {
     if (!e) return
     e.status = 'partial'
     e.interruptReason = 'user'
-    // 决策 D：fire-and-forget 写盘。cancel 同步语义，UI 不等 IO；启动校准兜底。
+    // fire-and-forget 写盘。cancel 同步语义，UI 不等 IO；启动校准兜底。
     const metaPath = episodeMetaPath(e.videoName, e.videoId, e.epIndex, e.epName)
     patchEpisodeMeta(metaPath, { status: 'partial', interruptReason: 'user' })
       .then(() => console.log(`[cache-dl] cancel 写盘 ${epKey}`))
-      .catch(err => console.warn(`[cache-dl] cancel 写盘失败（启动校准兜底）: ${err}`))
+      .catch((err: unknown) => console.warn(`[cache-dl] cancel 写盘失败（启动校准兜底）: ${err}`))
   }
 
   /**
-   * scope B 触发时调用：取消所有下载 + 标记 entries。
+   * scope B 触发时调用：取消所有下载 + 标记 entries（mobile 增量随收编）。
    * - 只在有 downloading entries 时执行（避免无谓 cancel）
    * - 用 cancel（非 pause）：清 queue 里该 ep 的 pending/running job + 设 cancelledKeys。
    *   若只 pause 不清 job，续下时 resume() 会拉起旧 pending job + 新 enqueueEpisode 又入队
    *   → 重复下载同段 + 两个 downloadM3U8 async 竞争。cancel 跟 onPause 一致，
-   *   续下时 enqueueEpisode 内部 clearCancellation 清标记后干净入队。
+   *   续下时 download() 入口 clearCancellation 清标记后干净入队。
    * - 代价：在途 running 分片被 abort（浪费半个分片），可接受。
    * - downloading entries → partial + interruptReason='wifi' + 写 _meta.json（fire-and-forget）
    * - App.vue onNetworkStatusChange 监听器调用此函数，不直接摸 store
@@ -479,7 +588,7 @@ export function useVideoCache() {
       e.interruptReason = 'wifi'
       const metaPath = episodeMetaPath(e.videoName, e.videoId, e.epIndex, e.epName)
       patchEpisodeMeta(metaPath, { status: 'partial', interruptReason: 'wifi' })
-        .catch(err => console.warn(`[wifi-only] 写盘失败 ${e.key}:`, err))
+        .catch((err: unknown) => console.warn(`[wifi-only] 写盘失败 ${e.key}:`, err))
     }
   }
 
@@ -498,12 +607,12 @@ export function useVideoCache() {
    */
   async function batchDownload(
     inputs: DownloadInput[],
-    opts: { concurrency?: number; skipWifiCheck?: boolean; showKey: string },
-  ): Promise<Array<{ key: string; ok: boolean; reason?: string }>> {
+    opts: { concurrency?: number, skipWifiCheck?: boolean, showKey: string },
+  ): Promise<Array<{ key: string, ok: boolean, reason?: string }>> {
     const concurrency = Math.min(opts.concurrency ?? 3, inputs.length || 1)
-    console.log(`[batch] 开始 showKey=${opts.showKey} inputs=${inputs.length} concurrency=${concurrency} skipWifiCheck=${opts.skipWifiCheck}`)
+    console.log(`[batch] 开始 showKey=${opts.showKey} inputs=${inputs.length} concurrency=${concurrency}`)
 
-    // 入口网络 guard: 一次探测覆盖整批,避免每集 download 重复调 uni.getNetworkType
+    // 入口网络 guard: 一次探测覆盖整批,避免每集 download 重复调 getCurrentNetworkType
     const net = await networkGuard()
     if (!net.ok) {
       console.warn(`[batch] 入口网络检查失败: ${net.reason}`)
@@ -532,11 +641,11 @@ export function useVideoCache() {
           updatedAt: Date.now(),
           lastAccessedAt: Date.now(),
         })
-        console.log(`[batch] 预创建 queued epKey=${input.epKey}`)
       }
     }
 
-    // ② controller
+    // ② controller（cancel('user'|'wifi') 语义随 mobile 收编：wifi 时 downloading 交给
+    //    pauseAllForWifi 统一处理，避免 interruptReason 冲突）
     const ctrl: BatchController = {
       cancelled: false,
       cancelReason: null,
@@ -557,7 +666,7 @@ export function useVideoCache() {
               e.interruptReason = 'user'
               const metaPath = episodeMetaPath(e.videoName, e.videoId, e.epIndex, e.epName)
               patchEpisodeMeta(metaPath, { status: 'partial', interruptReason: 'user' })
-                .catch((err: any) => console.warn(`[batch] cancel 写盘失败 ${e.key}:`, err))
+                .catch((err: unknown) => console.warn(`[batch] cancel 写盘失败 ${e.key}:`, err))
             }
           }
           else if (e.status === 'queued') {
@@ -572,7 +681,7 @@ export function useVideoCache() {
     console.log(`[batch] 注册 controller showKey=${opts.showKey}(当前共 ${batchStates.value.size} 个批量)`)
 
     // ③ worker pool
-    const results: Array<{ key: string; ok: boolean; reason?: string }> = []
+    const results: Array<{ key: string, ok: boolean, reason?: string }> = []
     let idx = 0
     async function worker() {
       while (!ctrl.cancelled && idx < inputs.length) {
@@ -588,10 +697,15 @@ export function useVideoCache() {
         const r = await download(input, { skipNetworkCheck: true, skipWifiCheck: opts.skipWifiCheck })
         console.log(`[batch] 集完成 epKey=${input.epKey} ok=${r.ok}${r.ok ? '' : ` reason=${r.reason}`}`)
         results.push({ key: input.epKey, ok: r.ok, reason: r.ok ? undefined : r.reason })
-        // 磁盘不足 → 停整批(后续集也会失败,无谓重试)
-        if (!r.ok && r.reason && r.reason.includes('磁盘')) {
-          console.warn(`[batch] 磁盘不足,停整批 epKey=${input.epKey} reason=${r.reason}`)
-          ctrl.cancelled = true
+        if (!r.ok) {
+          // 行为修复②（desktop→mobile）：download() early return（磁盘不足/源不支持）不改
+          // entry 状态，上面预创建的 queued 占位会残留成"排队中"僵尸，清掉它。
+          const zombie = store.lookup(input.siteId, input.videoId, input.epKey)
+          if (zombie && zombie.status === 'queued') {
+            store.remove(input.siteId, input.videoId, input.epKey)
+          }
+          // 磁盘不足 → 停整批(后续集也会失败,无谓重试)
+          if (r.reason && r.reason.includes('磁盘')) ctrl.cancelled = true
         }
       }
     }
@@ -609,12 +723,11 @@ export function useVideoCache() {
     }
 
     const okCount = results.filter(r => r.ok).length
-    const failCount = results.length - okCount
-    console.log(`[batch] 完成 showKey=${opts.showKey} ok=${okCount} 失败=${failCount} cancelled=${ctrl.cancelled}`)
+    console.log(`[batch] 完成 showKey=${opts.showKey} ok=${okCount} 失败=${results.length - okCount} cancelled=${ctrl.cancelled}`)
     return results
   }
 
-  /** ShowCard「取消下载」调。 */
+  /** ShowCard「取消下载」调（reason 参数随 mobile 收编，desktop 调用点缺省 'user' 兼容）。 */
   function cancelBatch(siteId: string, videoId: string, reason: 'user' | 'wifi' = 'user'): void {
     const key = showKeyOf(siteId, videoId)
     const ctrl = batchStates.value.get(key)
@@ -647,7 +760,7 @@ export function useVideoCache() {
   async function resumeShow(
     siteId: string,
     videoId: string,
-  ): Promise<Array<{ key: string; ok: boolean; reason?: string }>> {
+  ): Promise<Array<{ key: string, ok: boolean, reason?: string }>> {
     const eps = store.lookupShow(siteId, videoId).filter(e => e.status === 'partial')
     console.log(`[cache-resume-show] ${siteId}::${videoId} 批量续下 ${eps.length} 集`)
     if (!eps.length) return []
@@ -685,25 +798,35 @@ export function useVideoCache() {
     store.removeShow(siteId, videoId)
   }
 
-  function clearAll(): void {
-    removeDirRecursively(cacheRoot())
+  /**
+   * 清空视频缓存 —— 行为修复③（desktop→mobile）：只删视频 show 目录 + 停批量，
+   * 不动 music/novel/comic 等其他类型子根。（mobile 旧版 removeDirRecursively(cacheRoot())
+   * 整根删会连带删掉音乐/小说/漫画缓存；desktop 版逐剧删随收编归一。）
+   */
+  async function clearAll(): Promise<void> {
+    cancelAllBatches()
+    const all = store.lookupAll()
+    for (const e of all) downloadQueue.cancel(e.key)
+    const dirs = new Set<string>()
+    for (const e of all) dirs.add(showDir(e.videoName, e.videoId))
+    await Promise.all(Array.from(dirs).map(dir => removeDirRecursively(dir)))
     store.clearAll()
   }
 
   /**
-   * 清理 v1 旧缓存目录。幂等：removeDirRecursively 对不存在的目录 no-op，
-   * 首次删掉后再调只是一次快速失败的 FS 查询，无需持久化标记。
+   * 清理 v1 旧缓存目录（platform.legacyCacheDirs：desktop 空数组恒 no-op /
+   * mobile ['_doc/zplayer-cache-video']）。幂等：removeDirRecursively 对不存在的目录
+   * no-op，首次删掉后再调只是一次快速失败的 FS 查询，无需持久化标记。
    */
   function cleanupLegacyCache(): void {
     if (!isSupported()) return
-    // ponytail: v1 旧根，删净后即恒 no-op；几个版本后可整体移除
-    removeDirRecursively('_doc/zplayer-cache-video')
+    for (const dir of getVideoCachePlatform().legacyCacheDirs()) removeDirRecursively(dir)
   }
 
   /** 全部缓存条目（数组），供列表页消费，避免页面直接摸 store。 */
   const entries = computed(() => store.lookupAll())
 
-  /** 剧聚合列表(供缓存主页 ShowCard 用)。按 (siteId, videoId) 分组,
+  /** 剧聚合列表（供缓存主页 ShowCard 用）。按 (siteId, videoId) 分组,
    *  聚合集数/状态/字节,按 lastAccessedAt 降序。 */
   const shows = computed<ShowAgg[]>(() => {
     const map = new Map<string, ShowAgg>()
@@ -774,248 +897,9 @@ export interface ShowAgg {
   lastAccessedAt: number
 }
 
-/** per-show 批量任务控制器。 */
-interface BatchController {
-  cancelled: boolean
-  /** 取消来源;null=未被取消(或因磁盘不足自停)。用于把结果 reason 归一成 CANCELLED_REASON */
-  cancelReason: 'user' | 'wifi' | null
-  cancel: (reason?: 'user' | 'wifi') => void
-}
-
-/**
- * 「用户主动取消」的统一 reason 文案 —— UI 层约定:见到这个 reason 就**不 toast**
- * (用户自己点的取消,ShowCard/CacheItem 已给过反馈,再弹一次是噪音)。
- *
- * 必须归一:queue.cancel 抛的是 `new Error('cancelled')`,原样透到 toast 会显示
- * 英文 "cancelled"(2026-07-29 用户反馈"取消批量下载会有提示 cancelled 出来")。
- */
-export const CANCELLED_REASON = '用户已取消'
-
-/**
- * per-show 批量任务控制器。showKey = `${siteId}::${videoId}`
- * ⚠️ 必须是模块级(useVideoCache 函数体外):App.vue / detail / ShowCard 各自调
- * useVideoCache() 拿到不同函数实例,但 batchStates 跨调用共享,才能让 cancelAllBatches
- * (App.vue 调)操作到 batchDownload(detail 注册)的 controller。
- *
- * 必须是 ref<Map>,不是普通 Map:ShowCard 的 `hasActiveBatch = computed(() => isBatchRunning(...))`
- * 依赖 track batchStates 的 .has()。普通 Map 的 set/delete 不会触发 reactive 依赖,
- * computed 缓存会"卡死"在首次求值状态 —— batchStates 空时打开页面 → 按钮永远不显示;
- * batchStates 非空时打开页面 → 按钮永远显示。前者坑最致命(2026-07-28 用户报"批量取消按钮都
- * 不见了")。改 ref<Map> 后所有 .value.set/.delete/.has 都触发响应式,computed 正确重算。
- */
-const batchStates = ref(new Map<string, BatchController>())
-
-function showKeyOf(siteId: string, videoId: string): string {
-  return `${siteId}::${videoId}`
-}
-
-/**
- * 速率采样(EMA 平滑)。
- *
- * 每次 onProgress 调一次。dt 至少 0.3s 才重新算瞬时速率 —— 段下载频率 100-500ms 不等,
- * 短窗口内 cachedBytes delta 太小会产生抖动尖刺(几百 KB/s 跳到几 MB/s)。
- * α=0.4 让最近 1-2 秒权重更高(EMA 半衰期 ~1.4s),既能反映真实网络波动,也不会闪。
- *
- * entry 字段会被 reactive 化,CacheItem.vue 直接读 `entry.recentSpeedBps` 渲染。
- * 下载完成/失败时不需要清零,CacheItem 只在 status='downloading' 时显示。
- */
-function sampleRateBps(entry: CachedEpisode): void {
-  const now = Date.now()
-  const prevAt = entry.lastSpeedTickAt ?? 0
-  const prevBytes = entry.lastSpeedTickBytes ?? entry.cachedBytes
-  const dt = (now - prevAt) / 1000
-  if (dt < 0.3) return
-  const instant = (entry.cachedBytes - prevBytes) / dt
-  if (!Number.isFinite(instant) || instant < 0) return
-  entry.recentSpeedBps = entry.recentSpeedBps == null
-    ? instant
-    : entry.recentSpeedBps * 0.6 + instant * 0.4
-  entry.lastSpeedTickAt = now
-  entry.lastSpeedTickBytes = entry.cachedBytes
-}
-
-/**
- * 抓 playUrl 源文本(m3u8 文本 / HTML 字符串)。
- * 提取为模块私有 helper,避免 downloadM3U8 / downloadHtml 重复 uni.request 包装。
- */
-async function fetchPlayText(playUrl: string): Promise<string> {
-  const res: any = await new Promise((resolve, reject) => {
-    uni.request({ url: playUrl, success: resolve, fail: reject })
-  })
-  if (res.statusCode < 200 || res.statusCode >= 300) throw new Error(`HTTP ${res.statusCode}`)
-  if (typeof res.data !== 'string') throw new Error('响应不是文本')
-  return res.data
-}
-
-/** 单集 m3u8 续下 meta 已废弃 —— 改用 _meta.json(episodeMetaPath)统一存身份+续下字段。
- *  旧代码 readEpisodeM3u8Meta / writeEpisodeM3u8Meta 已删除。 */
-
-/** 扫盘：返回已完成段 index 列表。
- *  实现：读 segments/ 目录,匹配 00001.ts 文件名。
- *  续下时跳过这些已下段,只下 todo 段。
- *
- *  Android 走 java.io.File.list() 同步列目录 —— plus.io.DirectoryReader.readEntries() 在
- *  5+ runtime 上两个 bug(实测 2026-07-27):
- *    1) 空目录 / 不存在路径有时永不回调,timeout 兜底白白等 10s
- *    2) 有时反复返回同一批 entries 不返回 [],readBatch 死循环刷屏
- *  java.io.File.list() 同步、无回调链、HTML5 FileSystem API quirk 全部绕开,实测稳。
- *  iOS 没 Java bridge,降级 plus.io.DirectoryReader,但加 seen-tracking + MAX_ITERATIONS
- *  防死循环。
- */
-async function scanDownloadedSegments(dir: string, timeoutMs = 10000): Promise<number[]> {
-  // #ifdef APP-PLUS
-  const segDirPath = `${dir}/segments`
-  if (plus.os && plus.os.name === 'Android') {
-    const names = (await listDirViaAndroidIO(segDirPath)) || []
-    const indices = parseSegmentIndices(names)
-    console.log(`[cache-dl] scanSegments (JavaIO) ${segDirPath} 扫到 ${names.length} 文件,匹配 ${indices.length} 段: names=[${names.slice(0, 5).join(', ')}${names.length > 5 ? '...' : ''}]`)
-    return indices
-  }
-  // iOS 兜底：plus.io.DirectoryReader + seen-tracking 防 readEntries 死循环
-  return new Promise<number[]>((resolve) => {
-    let settled = false
-    const finish = (v: number[]) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(v)
-    }
-    const timer = setTimeout(() => {
-      console.warn(`[cache-dl] scanSegments (iOS fallback) ${segDirPath} timeout after ${timeoutMs}ms,当作空目录`)
-      finish([])
-    }, timeoutMs)
-    plus.io.resolveLocalFileSystemURL(
-      segDirPath,
-      (segEntry: any) => {
-        const reader = segEntry.createReader()
-        const all: string[] = []
-        const seen = new Set<string>()
-        let iterations = 0
-        const MAX_ITERATIONS = 100
-        const readBatch = () => {
-          if (++iterations > MAX_ITERATIONS) {
-            console.warn(`[cache-dl] scanSegments (iOS fallback) 超过 ${MAX_ITERATIONS} 次迭代,终止`)
-            return finish(parseSegmentIndices(all))
-          }
-          reader.readEntries(
-            (entries: any[]) => {
-              let newCount = 0
-              for (const e of entries) {
-                const name = e.name
-                if (!seen.has(name)) {
-                  seen.add(name)
-                  all.push(name)
-                  newCount++
-                }
-              }
-              // plus.io quirk: 同一目录扫完应该返回 [],但实际反复返回同一批 → 用 newCount
-              // 检测:这批没新条目就视为扫完。Spec-compliant 路径靠 entries.length === 0 触发。
-              if (!entries.length || newCount === 0) {
-                const indices = parseSegmentIndices(all)
-                console.log(`[cache-dl] scanSegments (iOS fallback) ${segDirPath} 扫到 ${all.length} 文件,匹配 ${indices.length} 段 (iter=${iterations})`)
-                return finish(indices)
-              }
-              readBatch()
-            },
-            (err: any) => {
-              console.warn(`[cache-dl] scanSegments (iOS fallback) readEntries err: ${err?.message || err}`)
-              finish(parseSegmentIndices(all))
-            },
-          )
-        }
-        readBatch()
-      },
-      () => finish([]),
-    )
-  })
-  // #endif
-  // #ifndef APP-PLUS
-  return Promise.resolve([])
-  // #endif
-}
-
-/**
- * Android 同步列目录 —— 用 plus.android bridge 调 java.io.File.list(),无回调链,绕开
- * plus.io.DirectoryReader 的 hang / 死循环 quirk(2026-07-27 实测 readEntries 反复返回
- * 同一批 entries 不返回 [],readBatch 死循环刷屏)。
- *
- * 失败返回 null,调用方降级 plus.io。绝对路径(以 / 开头)直接用,不走 convertLocalFileSystemURL
- * (后者只对 _doc/ 等相对路径映射,绝对路径可能再拼一次前缀)。
- */
-function listDirViaAndroidIO(dirPath: string): Promise<string[] | null> {
-  return new Promise((resolve) => {
-    try {
-      const File = plus.android.importClass('java.io.File')
-      const absPath = dirPath.charAt(0) === '/' ? dirPath : plus.io.convertLocalFileSystemURL(dirPath)
-      const dir = new File(absPath)
-      if (!dir.exists() || !dir.isDirectory()) return resolve([])
-      const names = dir.list()
-      resolve(names || [])
-    }
-    catch (e) {
-      console.warn(`[cache-dl] listDirViaAndroidIO 失败: ${(e as Error).message}`)
-      resolve(null)
-    }
-  })
-}
-
-/** 段文件名 → index。匹配 segments00001.ts，partial 文件被过滤。 */
-function parseSegmentIndices(names: string[]): number[] {
-  const out: number[] = []
-  // 段文件名格式 `00000.ts`(在 segments/ 子目录下,无前缀),跟 m3u8SegmentPath 一致。
-  // 之前用 `^segments(\d{5})\.ts$` 匹配 `segments00000.ts` 永远扫不到 → 续下失效。
-  const re = /^(\d{5})\.ts$/
-  for (const n of names) {
-    const m = re.exec(n)
-    if (m) out.push(Number.parseInt(m[1], 10))
-  }
-  return out
-}
-
-/** master → media playlist 解析的最大递归层数。
- *  限制为 2 是因为正常 CDN 不会 master→master→media；超限多半是死循环或重定向环。 */
-const MASTER_RESOLVE_MAX_DEPTH = 2
-
-/**
- * 抓 playUrl 并返回真正的 media playlist（已解析）。
- *
- * - 普通 media playlist：fetch + parseM3U8 后直接返回（允许 `#EXT-X-PLAYLIST-TYPE:VOD` 或 `#EXT-X-ENDLIST`）
- * - master playlist：按 BANDWIDTH 选最大变体 fetch + parse；如返回的仍是 master 再解析一次（深度受限）
- * - 其它：抛错由调用方处理
- */
-async function fetchMediaPlaylist(playUrl: string, depth = 0): Promise<import('@/utils/cache-video').ParsedM3U8> {
-  let text = await fetchPlayText(playUrl)
-  let parsed = parseM3U8(text, playUrl)
-
-  if (parsed.isMaster) {
-    if (depth >= MASTER_RESOLVE_MAX_DEPTH) {
-      throw new Error('主播放列表嵌套过深，疑似死循环')
-    }
-    if (parsed.variants.length === 0) {
-      throw new Error('主播放列表无变体')
-    }
-    // 选 BANDWIDTH 最大的变体；同 bandwidth 时取第一个（按列出顺序）。BANDWIDTH 缺失时退到第一个变体。
-    const variants = [...parsed.variants]
-    const best = variants.sort((a, b) => (b.bandwidth ?? -1) - (a.bandwidth ?? -1))[0]
-    parsed = await fetchMediaPlaylist(best.uri, depth + 1)
-  }
-  else {
-    // leaf(media playlist):过滤广告段(feifei/ffzy)。非 ad-CDN 原样返回(filterAdsFromM3u8 内部降级)。
-    const filteredText = filterAdsFromM3u8(text, playUrl)
-    if (filteredText !== text) {
-      const before = (text.match(/#EXTINF:/g) || []).length
-      const after = (filteredText.match(/#EXTINF:/g) || []).length
-      console.log(`[cache-dl] 广告过滤: ${before} → ${after} 段(移除 ${before - after} 广告)`)
-      text = filteredText
-      parsed = parseM3U8(filteredText, playUrl)
-    }
-  }
-
-  // VOD 判定：EXT-X-ENDLIST 或 EXT-X-PLAYLIST-TYPE:VOD 都算；
-  // 否则按直播流拒绝（包含 EVENT —— event 流段数会随事件推进增长，缓存非稳定资源）
-  if (!parsed.isVOD) {
-    throw new Error('直播流不支持缓存')
-  }
-
-  return parsed
+/** 扫盘：返回已完成段 index 列表。读 segments/ 目录 + parseSegmentIndices 归一
+ *  （mobile 的 Android java.io / iOS seen-tracking 平台分支在 fsIo.listDir adapter）。 */
+async function scanDownloadedSegments(dir: string): Promise<number[]> {
+  const names = await listDir(`${dir}/segments`).catch(() => [])
+  return parseSegmentIndices(names)
 }

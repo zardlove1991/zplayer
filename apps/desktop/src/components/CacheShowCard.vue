@@ -2,13 +2,11 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, useMessage } from 'naive-ui'
-import type { ShowAgg } from '@/composables/useVideoCache'
-import { useVideoCache } from '@/composables/useVideoCache'
+import type { ShowAgg } from '@zplayer/shared/video-cache'
+import { showDir, showCoverPath, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { useSiteStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
-import { showDir, showCoverPath } from '@zplayer/shared/video-cache'
-import { toFileUrl, openCachePath } from '@/utils/video-cache/fs'
-import { useVideoCacheStore } from '@/stores/video-cache'
+import { toFileUrl, openCachePath } from '@/utils/video-cache/fs-adapter'
 
 const props = defineProps<{
   show: ShowAgg

@@ -4,8 +4,7 @@
 import { computed } from 'vue'
 import { NButton, useMessage } from 'naive-ui'
 import { useSiteStore, useHistoryStore, useFavoriteStore } from '@zplayer/shared/video'
-import { useVideoCache } from '../../composables/useVideoCache'
-import { useVideoCacheStore } from '../../stores/video-cache'
+import { useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { scheduleDataSync } from '../../utils/webdav'
 
 defineOptions({ name: 'VideoDataSettings' })

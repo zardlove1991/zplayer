@@ -7,12 +7,10 @@ import { createAdapter, useFavoriteStore, useHistoryStore , usePlayerStore , use
 
 import { isH5Dev, proxyResourceUrl, proxyUrl } from '@/api/http';
 import { useCachedVideoPlayer } from '@/composables/useCachedVideoPlayer';
-import { CANCELLED_REASON, useVideoCache } from '@/composables/useVideoCache';
-import { useVideoCacheStore } from '@/stores/video-cache';
+import { CANCELLED_REASON, deriveEpisodeKey, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache';
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player';
 import YbVideo from '@/uni_modules/yingbing-video/components/yb-video/yb-video.vue';
 import { formatBytes } from '@/utils/cache';
-import { deriveEpisodeKey } from '@/utils/cache-video';
 import { buildPLoaderString } from '@/utils/m3u8-ad-strip/ploader-string';
 import { takeHandoffPlayUrls } from '@/utils/player-handoff';
 import { scheduleDataSync } from '@/utils/webdav';

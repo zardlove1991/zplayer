@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui'
 import CacheManager from './cache/CacheManager.vue'
-import { openCachePath } from '@/utils/video-cache/fs'
+import { openCachePath } from '@/utils/video-cache/fs-adapter'
 
 defineOptions({ name: 'Cache' })
 

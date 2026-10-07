@@ -18,7 +18,7 @@ import { proxyResourceUrl } from '@/api/http'
 import { useMusic } from '@/composables/useMusic'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { useNovelCacheStore } from '@/stores/novel-cache'
-import { useVideoCacheStore } from '@/stores/video-cache'
+import { useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { removeDownloadedSong } from '@/utils/music-download'
 import { removeNovelBook } from '@/utils/novel-cache'
 

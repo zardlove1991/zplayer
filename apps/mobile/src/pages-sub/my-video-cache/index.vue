@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useVideoCacheStore } from '@/stores/video-cache'
+import { useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import QuotaBar from './components/QuotaBar.vue'
 import ShowCard from './components/ShowCard.vue'
 

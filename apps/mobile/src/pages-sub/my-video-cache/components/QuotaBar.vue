@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useCacheQuota } from '@/composables/useCacheQuota'
-import { useVideoCache } from '@/composables/useVideoCache'
+import { useVideoCache } from '@zplayer/shared/video-cache'
 
 /** 清空后要通知父页刷新磁盘剩余 —— 否则「剩余」数字停在清空前的值。
  *  单根节点(.quota)是必须的:fragment 根会让 uni-app 丢掉父级 @removed 监听。 */

@@ -1,5 +1,4 @@
-import { useVideoCacheStore } from '@/stores/video-cache'
-import { htmlLocalIndexPath, m3u8LocalManifestPath } from '@/utils/cache-video'
+import { htmlLocalIndexPath, m3u8LocalManifestPath, useVideoCacheStore } from '@zplayer/shared/video-cache'
 
 export interface PlaybackSource {
   type: 'hls' | 'webview' | 'online'

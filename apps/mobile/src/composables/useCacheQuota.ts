@@ -1,4 +1,4 @@
-import { useVideoCacheStore } from '@/stores/video-cache'
+import { useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { formatBytes, formatStorageBytes } from '@/utils/cache'
 
 /**
