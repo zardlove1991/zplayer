@@ -9,6 +9,10 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { stopAudioPlayback } from './useAudioPlayer'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
+// 播放请求序号：慢的旧 loadAndPlay（跨源兜底要等全源搜索，秒级）不得劫持后续
+// 新歌——desktop/TV 版同款守卫（2026-10 C9 遗留项移植）。stopMusic/睡眠到点自增
+// 使在途请求全部过期。
+let playbackRequestSeq = 0
 /** 模块级睡眠定时器状态（跨 useMusic 实例共享） */
 const sleepAfterCurrent = ref(false)
 let sleepTimerId: ReturnType<typeof setTimeout> | null = null
@@ -89,6 +93,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
     uni.showToast({ title: '请进入合集详情页选择分P', icon: 'none' })
     return false
   }
+  const requestId = ++playbackRequestSeq
 
   // 全新的播放意图：清除 overlay 让位状态（否则 MV 页返回时会误恢复这首新歌）
   overlayPaused = false
@@ -123,9 +128,12 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
     if (adapter) {
       try {
         const url = await adapter.getStreamUrl(song.id, store.preferredQuality)
+        if (requestId !== playbackRequestSeq) return false
         if (url) streamUrl = url
       }
-      catch {}
+      catch {
+        if (requestId !== playbackRequestSeq) return false
+      }
     }
     else {
       console.warn('[music] 原音乐源缺失，尝试跨源换源', { source: song.source, title: song.title })
@@ -134,6 +142,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
     // 2. 原源失败 → 跨源换源兜底
     if (!streamUrl) {
       const fallback = await tryCrossSource(song, store.preferredQuality)
+      if (requestId !== playbackRequestSeq) return false
       if (fallback) {
         streamUrl = fallback.url
         lyricSong = fallback.song
@@ -171,7 +180,10 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 
   // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
   fetchLyricsWithFallback(lyricSong)
-    .then(lyric => store.setLyric(lyric.rawLrc, lyric.translation))
+    .then((lyric) => {
+      // 迟到歌词不得覆盖新歌界面（desktop 版同点位守卫）
+      if (requestId === playbackRequestSeq) store.setLyric(lyric.rawLrc, lyric.translation)
+    })
     .catch(() => {})
 
   return true
@@ -299,12 +311,16 @@ export function useMusic() {
     const cur = musicStore.currentSong
     if (!cur || cur.isCollection) return 'fail'
     if (cur.source === targetSource) return 'same'
+    // 换源搜索是秒级慢操作：等待中点了别的歌时，本请求过期返回 fail 不打扰
+    // （desktop/TV 同款守卫；内部 loadAndPlay(match) 会二次自增 seq，迟到即被拒）
+    const requestId = ++playbackRequestSeq
     // 换源 = 用户直接接管播放，清除 overlay 让位状态
     overlayPaused = false
     const adapter = getMusicAdapter(targetSource)
     if (!adapter) return 'fail'
     try {
       const songs = await adapter.search(buildSearchKeyword(cur))
+      if (requestId !== playbackRequestSeq) return 'fail'
       const match = matchSong(songs, cur, targetSource !== 'bilibili')
       if (!match) return 'nomatch'
       const pos = musicStore.currentTime
@@ -333,6 +349,7 @@ export function useMusic() {
 
   /** 停止播放 + 销毁音频实例 + 清空 store（MiniPlayer 关闭按钮） */
   function stopMusic() {
+    playbackRequestSeq++ // 整停语义：使在途 loadAndPlay 全部过期
     destroyAudio()
     innerAudio = null
     lastSrc = ''
@@ -384,6 +401,7 @@ export function useMusic() {
       sleepTimerId = setTimeout(() => {
         const audio = innerAudio
         if (audio) { audio.stop(); musicStore.setPlaying(false) }
+        playbackRequestSeq++ // 睡眠到点整停：迟到的兜底结果不得再起播
         sleepTimerId = null
         sleepRemaining.value = 0
       }, minutes * 60 * 1000)
