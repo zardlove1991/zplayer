@@ -148,6 +148,14 @@ onUnmounted(() => {
 const VISIBLE_SYNC_MIN_INTERVAL = 60_000
 let lastVisibleSyncAt = 0
 
+// 启动后台任务错峰（批次 3）：首屏 idle 再执行磁盘扫盘/全量网络检测。
+// requestIdleCallback 带上限兜底（浏览器 tab 后台时不会永远搁置），老引擎回退 setTimeout。
+function scheduleBootIdleWork(fn: () => void): void {
+  const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }
+  if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(fn, { timeout: 4000 })
+  else window.setTimeout(fn, 2500)
+}
+
 onMounted(async () => {
   // 全局媒体快捷键（主进程）：路由到当前活跃播放器（arbiter 的 activeKey ?? music），
   // 原 activeShortcutPlayer() 的同款决策已收编进 arbiter。
@@ -190,8 +198,12 @@ onMounted(async () => {
   lastVisibleSyncAt = Date.now()
 
   // 聚合插件：启动强制拉取；窗口回前台时由 refresher 节流刷新（失败静默，不阻塞首屏）
-  // 加载晚于下方的 health check，新增的源这里补一次检测，否则这次启动不会被检测
-  refreshAggregatePlugin(true)
+  // 加载晚于下方的 health check，新增的源这里补一次检测，否则这次启动不会被检测。
+  // 整体延后到首屏 idle（批次 3 错峰）：顺序约束保持「三路健康检测在先、聚合拉取在后」，
+  // 聚合新增源的补检仍走 onLoaded 回调（语义不变）。
+  scheduleBootIdleWork(() => {
+    refreshAggregatePlugin(true)
+  })
 
   // 切回窗口时拉取远端变更（如另一端删除的历史/收藏），60s 节流 + 防抖合并
   const syncOnVisible = () => {
@@ -214,44 +226,48 @@ onMounted(async () => {
     catch { /* 浏览器 dev（无 electronAPI）或通道异常时静默 */ }
   })
 
-  // 视频缓存：启动时核对 store 与文件系统，异步执行不阻塞首屏
-  reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e))
+  // ── 启动后台任务错峰（批次 3）：磁盘扫盘 + 源健康全量检测延后到首屏 idle。
+  // 前置依赖已就绪（WebDAV 配置恢复在上方同步 await 完成），顺序保持原相对次序。
+  scheduleBootIdleWork(() => {
+    // 视频缓存：启动时核对 store 与文件系统
+    reconcileVideoCacheOnBoot().catch((e) => console.warn('[video-cache] reconcile failed:', e))
 
-  // 音乐缓存：先迁移旧布局再扫盘重建（磁盘 _meta.json 是 source of truth）
-  const musicDownloadStore = useMusicDownloadStore()
-  migrateMusicLayout()
-    .then(() => musicDownloadStore.reconcile())
-    .catch((e) => console.warn('[music-cache] reconcile failed:', e))
+    // 音乐缓存：先迁移旧布局再扫盘重建（磁盘 _meta.json 是 source of truth）
+    const musicDownloadStore = useMusicDownloadStore()
+    migrateMusicLayout()
+      .then(() => musicDownloadStore.reconcile())
+      .catch((e) => console.warn('[music-cache] reconcile failed:', e))
 
-  // 小说 / 漫画缓存：先扫盘重建索引，再按策略做 TTL + LRU + 孤儿目录清理
-  const novelCacheStore = useNovelCacheStore()
-  const comicCacheStore = useComicCacheStore()
-  Promise.all([novelCacheStore.reconcile(), comicCacheStore.reconcile()])
-    .then(async () => {
-      const cachePolicyStore = useCachePolicyStore()
-      if (!cachePolicyStore.autoClean) return
-      const result = await maintainReadingCaches({
-        ttlDays: cachePolicyStore.ttlDays,
-        maxBytes: cachePolicyStore.maxBytes,
+    // 小说 / 漫画缓存：先扫盘重建索引，再按策略做 TTL + LRU + 孤儿目录清理
+    const novelCacheStore = useNovelCacheStore()
+    const comicCacheStore = useComicCacheStore()
+    Promise.all([novelCacheStore.reconcile(), comicCacheStore.reconcile()])
+      .then(async () => {
+        const cachePolicyStore = useCachePolicyStore()
+        if (!cachePolicyStore.autoClean) return
+        const result = await maintainReadingCaches({
+          ttlDays: cachePolicyStore.ttlDays,
+          maxBytes: cachePolicyStore.maxBytes,
+        })
+        cachePolicyStore.recordRun(
+          `启动清理 ${result.removedCount} 章，孤儿目录 ${result.removedOrphanDirs} 个`,
+        )
       })
-      cachePolicyStore.recordRun(
-        `启动清理 ${result.removedCount} 章，孤儿目录 ${result.removedOrphanDirs} 个`,
-      )
-    })
-    .catch((e: unknown) => console.warn('[reading-cache] maintenance failed:', e))
+      .catch((e: unknown) => console.warn('[reading-cache] maintenance failed:', e))
 
-  // 小说书源健康检测：清理孤儿 + 后台全量检测
-  const novelHealthStore = useNovelSourceHealthStore()
-  novelHealthStore.results = pruneNovelHealthOrphans(novelHealthStore.results, getAllNovelAdapters().map(a => a.key))
-  useNovelSourceHealth().checkAllInBackground().catch((e) => console.warn('[novel-health] launch check failed:', e))
-  // 漫画源健康检测：清理孤儿 + 后台全量检测
-  const comicHealthStore = useComicSourceHealthStore()
-  comicHealthStore.results = pruneComicHealthOrphans(comicHealthStore.results, getAllComicAdapters().map(a => a.key))
-  useComicSourceHealth().checkAllInBackground().catch((e) => console.warn('[comic-health] launch check failed:', e))
-  // 视频源健康检测：清理孤儿 + 后台全量检测（C13 补齐，对齐 novel/comic 启动行为）
-  const siteHealthStore = useSiteHealthStore()
-  siteHealthStore.results = pruneSiteHealthOrphans(siteHealthStore.results, useSiteStore().sites.map(s => s.id))
-  useSiteHealth().checkAllInBackground().catch((e) => console.warn('[video-health] launch check failed:', e))
+    // 小说书源健康检测：清理孤儿 + 后台全量检测
+    const novelHealthStore = useNovelSourceHealthStore()
+    novelHealthStore.results = pruneNovelHealthOrphans(novelHealthStore.results, getAllNovelAdapters().map(a => a.key))
+    useNovelSourceHealth().checkAllInBackground().catch((e) => console.warn('[novel-health] launch check failed:', e))
+    // 漫画源健康检测：清理孤儿 + 后台全量检测
+    const comicHealthStore = useComicSourceHealthStore()
+    comicHealthStore.results = pruneComicHealthOrphans(comicHealthStore.results, getAllComicAdapters().map(a => a.key))
+    useComicSourceHealth().checkAllInBackground().catch((e) => console.warn('[comic-health] launch check failed:', e))
+    // 视频源健康检测：清理孤儿 + 后台全量检测（C13 补齐，对齐 novel/comic 启动行为）
+    const siteHealthStore = useSiteHealthStore()
+    siteHealthStore.results = pruneSiteHealthOrphans(siteHealthStore.results, useSiteStore().sites.map(s => s.id))
+    useSiteHealth().checkAllInBackground().catch((e) => console.warn('[video-health] launch check failed:', e))
+  })
 
   // Boss Key: 主进程隐藏窗口时通知渲染进程暂停播放。
   // 走播放仲裁 pauseAll：真停引擎（音乐/音频/听书）+ MediaSession / store 同步

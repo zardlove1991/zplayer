@@ -85,7 +85,8 @@ function saveAIConfig() {
 function onTogglePet(enabled: boolean) {
   const api = (window as any).electronAPI
   if (!api?.invoke) return
-  api.invoke(enabled ? 'pet-window:show' : 'pet-window:hide')
+  // 关闭即销毁（批次 3）：只 hide 的话窗口进程仍在；开启经 pet-window:show 自动重建
+  api.invoke(enabled ? 'pet-window:show' : 'pet-window:close')
 }
 
 onActivated(() => {

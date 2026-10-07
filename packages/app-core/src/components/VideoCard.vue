@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, type CSSProperties } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type CSSProperties } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { FilmOutline } from '@vicons/ionicons5'
@@ -46,6 +46,46 @@ function onCardShare() {
 // tilt.style 是 ComputedRef<CSSProperties>（见 platform/context.ts CardTiltInstance）。
 // 这里取 .value 转成普通对象给模板绑 :style；未注入 → 空对象,无 transform。
 const tiltStyle = computed<CSSProperties>(() => tilt?.style?.value ?? {})
+
+// 海报懒加载：首屏可达 ~100 张卡（NInfiniteScroll viewport-fill 补页上限 4 页），
+// 立即设 background-image 会同时发起全部海报请求。进入视口前 200px 才下发真实
+// URL，一次性（触发即断开）；无 pic / 无 IntersectionObserver（老 WebView）直接显示。
+const posterRef = ref<HTMLElement | null>(null)
+const posterVisible = ref(false)
+let posterObserver: IntersectionObserver | null = null
+
+function observePoster() {
+  if (posterVisible.value || !props.film.pic || !posterRef.value) return
+  if (typeof IntersectionObserver === 'undefined') {
+    posterVisible.value = true
+    return
+  }
+  posterObserver?.disconnect()
+  posterObserver = new IntersectionObserver((entries) => {
+    if (entries.some(e => e.isIntersecting)) {
+      posterVisible.value = true
+      posterObserver?.disconnect()
+      posterObserver = null
+    }
+  }, { rootMargin: '200px' })
+  posterObserver.observe(posterRef.value!)
+}
+
+onMounted(observePoster)
+// 卡片复用（同组件实例换 film）时：可见态直接显示新 pic，不可见态重新观察
+watch(() => props.film.pic, () => {
+  if (posterVisible.value) return
+  observePoster()
+})
+onUnmounted(() => {
+  posterObserver?.disconnect()
+  posterObserver = null
+})
+const posterStyle = computed<CSSProperties>(() =>
+  props.film.pic && posterVisible.value
+    ? { backgroundImage: `url(${getAppPlatform().imageUrl(props.film.pic)})` }
+    : {},
+)
 </script>
 
 <template>
@@ -54,8 +94,9 @@ const tiltStyle = computed<CSSProperties>(() => tilt?.style?.value ?? {})
       <!-- 海报 -->
       <div class="poster-wrap">
         <div
+          ref="posterRef"
           class="poster-img"
-          :style="film.pic ? { backgroundImage: `url(${getAppPlatform().imageUrl(film.pic)})` } : {}"
+          :style="posterStyle"
         >
           <div v-if="!film.pic" class="poster-empty">
             <n-icon :size="30" class="empty-icon"><FilmOutline /></n-icon>

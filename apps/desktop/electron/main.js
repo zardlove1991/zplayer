@@ -298,6 +298,13 @@ function setupCorsBypass() {
 
   // 出站请求：按需注入 Referer / User-Agent
   session.defaultSession.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
+    // file://（本应用自身页面/静态资源）是同源加载，且出站头注入分支均不命中——
+    // 原样放行，省掉每个本地资源一次的回调开销（zplayer-cache:// 不能排除：缓存分片
+    // fetch 依赖下方 onHeadersReceived 注入的 ACAO 头）
+    if (details.url.startsWith('file://')) {
+      callback({ requestHeaders: details.requestHeaders })
+      return
+    }
     const headers = details.requestHeaders
     const url = details.url
 
@@ -347,6 +354,11 @@ function setupCorsBypass() {
   // 否则上游自带 Access-Control-Allow-Origin 时两个键并存，浏览器收到
   // '*, *, *' 多值 → 直接 CORS 拒绝（"multiple values, but only one is allowed"）。
   session.defaultSession.webRequest.onHeadersReceived(filter, (details, callback) => {
+    // file:// 同源静态资源不需要 CORS 头（zplayer-cache:// 保留覆盖，见上）
+    if (details.url.startsWith('file://')) {
+      callback({ responseHeaders: details.responseHeaders })
+      return
+    }
     const responseHeaders = details.responseHeaders || {}
     for (const key of Object.keys(responseHeaders)) {
       if (key.toLowerCase().startsWith('access-control-')) {
@@ -1631,6 +1643,14 @@ ipcMain.handle('pet-window:hide', () => {
   if (petWindow && !petWindow.isDestroyed()) petWindow.hide()
 })
 ipcMain.handle('pet-window:show', () => createPetWindow())
+// 设置开关关闭 → 销毁窗口（仅 hide 只省显示不省进程）。petEnabled 持久化在渲染层，
+// 下次启动由 src/main.js 按 petEnabled 决定是否重新拉起。
+ipcMain.handle('pet-window:close', () => {
+  // 销毁等同主动关闭：取消挂起的"全屏退出恢复"，避免重建后被误恢复
+  petHiddenForFullscreen = false
+  if (petWindow && !petWindow.isDestroyed()) petWindow.destroy()
+  petWindow = null
+})
 // 视频全屏播放暂避：DPlayer requestFullscreen 时置顶 pet 窗会浮在视频上方。
 // 进入全屏且宠物可见 → 隐藏并记住；退出全屏只恢复"因全屏藏起的"那种情况。
 ipcMain.handle('pet-window:set-fullscreen', (_event, fullscreen) => {
@@ -1979,7 +1999,9 @@ app.on('ready', () => {
   createSplashWindow()
   createWindow()
   initAutoUpdater(() => mainWindow)
-  createPetWindow()
+  // 宠物窗口按需创建（批次 3 错峰）：petEnabled 在渲染层持久化，主进程启动期读不到。
+  // 开启时渲染层启动即 invoke('pet-window:show') 拉起（src/main.js），关闭则永不创建——
+  // 省掉每次冷启动一个隐藏渲染进程 + pet.html 加载。
   createTray()
   registerDeepLink()
 
