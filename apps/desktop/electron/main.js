@@ -1118,7 +1118,7 @@ ipcMain.handle('zplayer-cache:move', async (_e, { from, to }) => {
 })
 
 ipcMain.handle('zplayer-cache:download', async (_e, opts) => {
-  const { url, path: p, timeout = 30000, token = '' } = opts || {}
+  const { url, path: p, timeout = 30000, token = '', keepPart = false } = opts || {}
   if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('下载 URL 仅支持 http/https')
   // 私网/环回地址拒绝（SSRF 防护，2026-09-29 Mimosa）：缓存下载面向公网 CDN，
   // 局域网资源不走此通道
@@ -1133,7 +1133,7 @@ ipcMain.handle('zplayer-cache:download', async (_e, opts) => {
   }
   const abs = resolveCachePath(p)
   await ensureCacheParent(abs)
-  return downloadWithFetch(url, abs, token || `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`, timeout, _e.sender)
+  return downloadWithFetch(url, abs, token || `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`, timeout, _e.sender, keepPart)
 })
 
 ipcMain.handle('zplayer-cache:cancel-download', (_e, { token }) => {

@@ -58,14 +58,16 @@ export function parseSegmentIndices(names: string[]): number[] {
 }
 
 /** 二进制下载便捷封装（等价于旧端侧 fs.ts::downloadBinary 的模块函数形态）。
- *  跨域消费者（comic-cache 等）直接调用；视频分片走 queue（token 关联取消）。 */
+ *  跨域消费者（comic-cache 等）直接调用；视频分片走 queue（token 关联取消）。
+ *  opts.keepPart 语义见 platform.ts::VideoCacheFsIo.downloadBinary。 */
 export function downloadBinary(
   url: string,
   destPath: string,
   timeoutMs?: number,
   token?: string,
+  opts?: { keepPart?: boolean },
 ): Promise<number> {
-  return getVideoCachePlatform().fsIo.downloadBinary(url, destPath, timeoutMs, token)
+  return getVideoCachePlatform().fsIo.downloadBinary(url, destPath, timeoutMs, token, opts)
 }
 
 // ==================== 文件 IO 便捷封装（等价于旧端侧 fs.ts 的模块函数形态） ====================

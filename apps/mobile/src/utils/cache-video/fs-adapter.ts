@@ -599,7 +599,16 @@ const pendingDownloads = new Map<string, { abort: () => void, reject: (e: Error)
  * 改成: 先 resolve 祖父目录(EP 目录,必然存在),再 getDirectory(create:true)
  * 拿 segments/ 的 entry —— 不存在就建,存在就拿,语义明确,绕开 quirk。
  */
-function downloadBinaryImpl(url: string, destPath: string, timeoutMs = DEFAULT_DOWNLOAD_TIMEOUT_MS, token = ''): Promise<number> {
+function downloadBinaryImpl(
+  url: string,
+  destPath: string,
+  timeoutMs = DEFAULT_DOWNLOAD_TIMEOUT_MS,
+  token = '',
+  _opts?: { keepPart?: boolean },
+): Promise<number> {
+  // _opts.keepPart 仅 desktop 消费：uni.downloadFile → moveTo 是整下覆盖语义，
+  // 无 .part / Range / 追加写概念（plus.android 分块追加属高风险原生桥改造，
+  // mobile 已调通链路不动）——忽略即整下重试，不假装续传。
   // #ifdef APP-PLUS
   return new Promise<number>((resolve, reject) => {
     let settled = false
@@ -911,7 +920,7 @@ export const videoCachePlatform: VideoCachePlatform = {
       // #endif
       return Promise.resolve()
     },
-    downloadBinary: (url, destPath, timeoutMs, token) => downloadBinaryImpl(url, destPath, timeoutMs, token),
+    downloadBinary: (url, destPath, timeoutMs, token, opts) => downloadBinaryImpl(url, destPath, timeoutMs, token, opts),
     cancelDownload: token => cancelDownloadImpl(token),
     scanMetas: rootPath => scanMetasImpl(rootPath),
   },

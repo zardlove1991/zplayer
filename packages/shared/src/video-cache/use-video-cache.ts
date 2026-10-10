@@ -430,6 +430,8 @@ export function useVideoCache() {
           url: seg.uri,
           destPath: m3u8SegmentPath(input.videoName, input.videoId, input.epIndex, input.epName, seg.index),
         })),
+        // VOD 段内容稳定（同 URL 同字节），失败保留 .part 供队列重试/用户续下 Range 续传
+        keepPart: true,
         onProgress: (done, total, cachedBytes) => {
           const e = store.lookup(input.siteId, input.videoId, input.epKey)
           if (e) {
@@ -527,6 +529,8 @@ export function useVideoCache() {
     await enqueueEpisode({
       episodeKey: input.epKey,
       items,
+      // 站点静态资源（js/css/图片）内容稳定，同段下载语义
+      keepPart: true,
       onProgress: (_done, _total, cachedBytes) => {
         const e = store.lookup(input.siteId, input.videoId, input.epKey)
         if (e) e.cachedBytes = html.length + cachedBytes

@@ -31,11 +31,21 @@ export interface VideoCacheFsIo {
   removeDirRecursively(path: string): Promise<void>
   /**
    * 下载远程 URL 到指定路径（二进制），返回下载字节数，失败 reject。
-   * desktop：主进程 IPC 流式写盘（zplayer-cache:download）。
+   * desktop：主进程 IPC 流式写盘（zplayer-cache:download）——`.part` 断点续传
+   * 内建（stat .part → Range 续传；416=part 已完整直接收尾；200-非-206 丢旧 part
+   * 防拼接坏文件），keepPart 让**非取消失败**也保留 .part 供下次续传。
    * mobile：吸收 queue.ts:39-107 已真机验证的 uni.downloadFile + 祖父 getDirectory(create:true)
    * + moveTo + getMetadata 模式（quirk-safe），token → task Map 供 cancelDownload 取消。
+   * opts.keepPart 仅 desktop 消费：mobile 无追加写语义（uni.downloadFile 整下覆盖），
+   * 忽略即整下重试，不假装续传。
    */
-  downloadBinary(url: string, destPath: string, timeoutMs?: number, token?: string): Promise<number>
+  downloadBinary(
+    url: string,
+    destPath: string,
+    timeoutMs?: number,
+    token?: string,
+    opts?: { keepPart?: boolean },
+  ): Promise<number>
   /** 取消一次进行中的下载（按 token 匹配，无则忽略）。 */
   cancelDownload(token: string): Promise<void>
   /**

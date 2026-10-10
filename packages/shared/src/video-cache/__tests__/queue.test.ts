@@ -79,6 +79,30 @@ describe('video-cache/queue（desktop 基座）', () => {
     vi.useRealTimers()
   })
 
+  it('keepPart 标记透传 fsIo.downloadBinary 第五参（视频断点续传 opt-in）', async () => {
+    const jKeep = job('ep-keep', { keepPart: true })
+    downloadQueue.enqueue(jKeep)
+    await tick()
+    expect(fsIo.downloadBinary).toHaveBeenLastCalledWith(
+      jKeep.url,
+      jKeep.destPath,
+      30000, // 默认 TIMEOUT_MS
+      expect.any(String), // 自动生成 token dl-N
+      { keepPart: true },
+    )
+
+    const jDefault = job('ep-default')
+    downloadQueue.enqueue(jDefault)
+    await tick()
+    expect(fsIo.downloadBinary).toHaveBeenLastCalledWith(
+      jDefault.url,
+      jDefault.destPath,
+      30000,
+      expect.any(String),
+      { keepPart: false }, // 不传即 false：音乐等签名轮换流维持「失败删 .part」保守语义
+    )
+  })
+
   it('① 拒收：cancelledKeys 命中的集 enqueue 返回 false', async () => {
     downloadQueue.cancel('ep-x')
     const j = job('ep-x')
@@ -134,6 +158,7 @@ describe('video-cache/queue（desktop 基座）', () => {
     const j = job('ep-token', { token: 'music:s1', timeoutMs: 120_000 })
     downloadQueue.enqueue(j)
     await tick()
-    expect(fsIo.downloadBinary).toHaveBeenCalledWith(j.url, j.destPath, 120_000, 'music:s1')
+    // 音乐不传 keepPart → { keepPart: false }：失败删 .part 防签名轮换流拼接坏文件
+    expect(fsIo.downloadBinary).toHaveBeenCalledWith(j.url, j.destPath, 120_000, 'music:s1', { keepPart: false })
   })
 })
