@@ -23,6 +23,9 @@ export const usePlayerStore = defineStore('player', () => {
   const subtitlePreferredLangs = ref<string[]>(['zh'])
   const opensubtitlesApiKey = ref('')
   const assrtToken = ref('')
+  // 画面顶部裁剪（desktop 消费）：siteId → 0~0.15，裁掉烧录在画面顶部的广告横幅。
+  // 等比放大裁剪（不变形，左右边缘各微损 p/2）；0 = 不裁。按站点记忆——不同源广告条高度不同。
+  const cropTopBySite = ref<Record<string, number>>({})
 
   return {
     defaultPlaybackRate,
@@ -40,6 +43,7 @@ export const usePlayerStore = defineStore('player', () => {
     subtitlePreferredLangs,
     opensubtitlesApiKey,
     assrtToken,
+    cropTopBySite,
   }
 }, {
   persist: true,

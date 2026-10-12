@@ -75,6 +75,10 @@ export interface PlayerCaptureDeps {
   notify: (kind: CaptureNotifyKind, msg: string) => void
   /** naive-ui message.loading 返回可 destroy 对象（海报生成 loading toast） */
   notifyLoading: (msg: string) => { destroy: () => void }
+  /** 画面顶部裁剪比例（0~0.15，与显示层 usePlayerCrop 同源）：截图/GIF 同步裁掉
+   *  烧录在帧里的顶部广告横幅；缺省 0。录制成片始终为原始画面（captureStream 抓
+   *  原始解码帧，要裁需 canvas 中转——录屏掉帧刚修完，不引入该风险） */
+  cropTop?: () => number
   /** 缓存按钮注入（video-cache 域留页面，经此钩子挂进同一条 clone 链） */
   extendToolbar?: (camareClone: HTMLElement) => void
 }
@@ -103,10 +107,13 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
       deps.notify('warning', '视频尚未就绪，无法截图')
       return
     }
+    // 顶部裁剪与显示层同源：源区域跳过顶部 p，输出高度同步缩（截图所见即画面所得）
+    const cropTop = Math.min(Math.max(deps.cropTop?.() ?? 0, 0), 0.5)
+    const srcH = video.videoHeight * (1 - cropTop)
     const canvas = document.createElement('canvas')
     canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    canvas.getContext('2d')?.drawImage(video, 0, 0)
+    canvas.height = Math.round(srcH)
+    canvas.getContext('2d')?.drawImage(video, 0, video.videoHeight * cropTop, video.videoWidth, srcH, 0, 0, video.videoWidth, canvas.height)
     let dataUrl: string
     try {
       dataUrl = canvas.toDataURL('image/png')
@@ -299,6 +306,7 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     gifRecorder.start(video, {
       fps: GIF_FPS,
       maxSeconds: GIF_MAX_SECONDS,
+      cropTop: deps.cropTop?.() ?? 0,
       onTick: (ms) => {
         if (gifStatus.value?.phase === 'recording') gifStatus.value.elapsedMs = ms
       },
