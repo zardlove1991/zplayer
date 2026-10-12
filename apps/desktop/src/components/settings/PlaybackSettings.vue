@@ -184,7 +184,7 @@ function fmtMarkTime(s: number): string {
         </div>
       </div>
       <div v-if="shieldRuleError" class="set-hint" style="color: #e5484d;">{{ shieldRuleError }}</div>
-      <div class="set-hint">文本 = 不区分大小写的子串匹配；正则 = JS 正则（自动加 i 标志）。规则与开关在下一次打开播放页时生效。</div>
+      <div class="set-hint">文本 = 不区分大小写的子串匹配；正则 = JS 正则（自动加 i 标志，≤128 字符，保持结构简单——嵌套量词如 (a+)+ 遇到恶意长弹幕会卡顿）。规则与开关在下一次打开播放页时生效。</div>
     </section>
 
     <section class="setting-section">

@@ -28,6 +28,9 @@ export function validateShieldPattern(
   kind: DanmakuShieldRule['kind'],
 ): string | null {
   if (!pattern.trim()) return '规则内容不能为空'
+  // 长度上限（ReDoS 启发式防线）：超长正则本身即滥用信号，正常屏蔽词远短于此；
+  // 嵌套量词灾难回溯是更深的已知边界（见批次 B 审核记录），Worker+超时防护后置
+  if (pattern.length > 128) return '规则过长（≤128 字符）'
   if (kind === 'regex') {
     try {
       void new RegExp(pattern, 'i')

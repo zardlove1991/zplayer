@@ -25,6 +25,11 @@ describe('validateShieldPattern', () => {
     expect(validateShieldPattern('[unclosed', 'regex')).toMatch(/正则不合法/)
     expect(validateShieldPattern('ok(\\d+)?', 'regex')).toBeNull()
   })
+
+  it('超长规则拒绝（ReDoS 启发式防线，审核补）', () => {
+    expect(validateShieldPattern('a'.repeat(129), 'text')).toMatch(/过长/)
+    expect(validateShieldPattern('a'.repeat(128), 'text')).toBeNull()
+  })
 })
 
 describe('createShieldMatcher / applyDanmakuShield', () => {
