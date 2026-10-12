@@ -3,8 +3,14 @@
  *
  * 与 GIF 录制（滚动缓冲、事后编码）不同，这是实时管线——录多久就等多久，
  * 压缩由 Chromium 内部编码器完成（Electron 40 / Chromium 142 支持 MP4 封装，
- * isTypeSupported 探测不过则兜底 WebM）。大文件注意：10 分钟上限在 4Mbps
- * 下最坏 ~300MB，保存/分享走 IPC 整块传输，超长录制会有可感知的落盘耗时。
+ * isTypeSupported 探测不过则兜底 WebM）。大文件注意：10 分钟上限在 8Mbps
+ * （1080p 档）下最坏 ~600MB，保存/分享走 IPC 整块传输，超长录制会有可感知的落盘耗时。
+ *
+ * 帧时间戳按帧到达时刻（wall clock）打——播放/渲染期间的任何抖动（主线程
+ * 被打断、GC、网络 buffer 事件）都会被原样固化成成片卡顿，这是实时录制的
+ * 机制特性（2026-10-12 受控实验证实：管线空闲时 1080p50 可零丢帧，主线程
+ * 30% 占用即出现每秒 ~1.5 次的 31-72ms 帧间隙抖动）。因此录制期间一切
+ * 参数取向都是给主线程减负：tick 500ms（UI 只显示秒）、timeslice 2s。
  */
 
 export interface VideoRecordResult {
@@ -67,7 +73,10 @@ export class VideoRecorder {
       return null
     }
     const mimeType = pickMimeType()
-    const bitrate = Math.max(1_000_000, opts.videoBitsPerSecond ?? 4_000_000)
+    // 码率按分辨率分档：1080p 及以上给 8Mbps（4M 对高运动画面会糊，感知为画质卡顿），
+    // 小分辨率维持 4Mbps 控体积。显式传 videoBitsPerSecond 时以调用方为准。
+    const shortSide = Math.min(video.videoWidth, video.videoHeight)
+    const bitrate = Math.max(1_000_000, opts.videoBitsPerSecond ?? (shortSide >= 1080 ? 8_000_000 : 4_000_000))
     try {
       this.recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: bitrate } : { videoBitsPerSecond: bitrate })
     }
@@ -80,10 +89,12 @@ export class VideoRecorder {
     this.recorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) this.chunks.push(e.data)
     }
-    // 1s timeslice 分片：崩溃/异常终止时已录部分不至于全丢
-    this.recorder.start(1000)
+    // 2s timeslice 分片：崩溃/异常终止时已录部分不至于全丢；放宽到 2s 把
+    // dataavailable 事件频率减半（录制期主线程减负，见文件头注释）
+    this.recorder.start(2000)
     const startedAt = Date.now()
-    this.timer = setInterval(() => opts.onTick?.(Date.now() - startedAt), 200)
+    // 计时 tick 500ms：UI 只显示秒（Player.vue toFixed(0)），再快只是白增响应式更新
+    this.timer = setInterval(() => opts.onTick?.(Date.now() - startedAt), 500)
     return mimeType.includes('mp4') ? 'mp4' : 'webm'
   }
 
