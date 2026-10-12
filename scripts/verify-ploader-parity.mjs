@@ -35,10 +35,12 @@ const { stripM3u8Ads } = await import(pathToFileURL(join(tmp, 'utils.mjs')).href
 const { buildPLoaderString } = await import(pathToFileURL(join(tmp, 'ploader.mjs')).href)
 
 // eval buildPLoaderString 得 pLoader class (同 renderjs/iframe 的 new Function 求值路径)
+// 批次 C 起有两个变体: 通用层关 (默认链) / 通用层开 (实验链)
 const PLoader = (new Function('return ' + buildPLoaderString('', true)))()
+const PLoaderGeneric = (new Function('return ' + buildPLoaderString('', true, true)))()
 
 // mock XMLHttpRequest: pLoader.load 内部用 XHR fetch playlist, 这里直接喂样本文本
-function ploaderStrip(text, hostname) {
+function ploaderStrip(text, hostname, PLoaderClass = PLoader) {
   let captured
   let error
   globalThis.XMLHttpRequest = function () {
@@ -49,7 +51,7 @@ function ploaderStrip(text, hostname) {
     this.send = function () { if (this.onload) this.onload() }
     this.abort = function () {}
   }
-  new PLoader({}).load(
+  new PLoaderClass({}).load(
     { url: `https://${hostname}/x.m3u8`, responseType: '' },
     {},
     { onSuccess: e => { captured = e.data }, onError: e => { error = e } },
@@ -205,12 +207,88 @@ const samples = [
   },
 ]
 
+// ── 批次 C:通用 DISC 分组层样例 (generic: true → utils 传 genericGroups + PLoaderGeneric 双端对齐) ──
+// 均匀 52-DISC 正片形态 (ffzy 实测 2026-07-23): 各组 ~5 段 ~21s 相近 —— Kazumi 原版
+// 「首末组 <30s」会确定性切掉片头片尾, 主导性守卫 (最长组 ≥50% 总时长) 必须整体跳过。
+const uniformGroups = (n, segs, dur) =>
+  Array.from({ length: n }, (_, g) =>
+    Array.from({ length: segs }, (_, s) => `#EXTINF:${dur},\nseg-u${g}-${s}.ts\n`).join(''),
+  ).join('#EXT-X-DISCONTINUITY\n')
+// 未知域贴片形态: 大主导内容块 + 首末贴片小块 (守卫通过 → 删贴片)
+const prePostRoll = '#EXTM3U\n#EXT-X-VERSION:3\n'
+  + '#EXTINF:2.0,\npre1.ts\n#EXTINF:2.0,\npre2.ts\n#EXTINF:2.0,\npre3.ts\n#EXTINF:2.0,\npre4.ts\n'
+  + '#EXT-X-DISCONTINUITY\n'
+  + Array.from({ length: 200 }, (_, i) => `#EXTINF:4.2,\nmain-${i}.ts\n`).join('')
+  + '#EXT-X-DISCONTINUITY\n'
+  + '#EXTINF:5.0,\npost1.ts\n#EXTINF:5.0,\npost2.ts\n#EXTINF:5.0,\npost3.ts\n'
+  + '#EXT-X-ENDLIST\n'
+// 中插式 SSAI: 内容被广告切成三个可比块, 无 ≥50% 主导块 —— 守卫跳过 (保守取舍锁定)
+const midRollSsai = '#EXTM3U\n#EXT-X-VERSION:3\n'
+  + Array.from({ length: 100 }, (_, i) => `#EXTINF:4.2,\nc1-${i}.ts\n`).join('')
+  + '#EXT-X-DISCONTINUITY\n#EXTINF:2.0,\nad1.ts\n#EXTINF:2.0,\nad2.ts\n#EXTINF:2.0,\nad3.ts\n'
+  + '#EXT-X-DISCONTINUITY\n'
+  + Array.from({ length: 100 }, (_, i) => `#EXTINF:4.2,\nc2-${i}.ts\n`).join('')
+  + '#EXT-X-DISCONTINUITY\n#EXTINF:2.0,\nad4.ts\n#EXTINF:2.0,\nad5.ts\n'
+  + '#EXT-X-DISCONTINUITY\n'
+  + Array.from({ length: 100 }, (_, i) => `#EXTINF:4.2,\nc3-${i}.ts\n`).join('')
+  + '#EXT-X-ENDLIST\n'
+
+samples.push(
+  {
+    name: '通用层 均匀 52-DISC 正片 (generic on 应 strip 0 — 主导性守卫第一红线样例)',
+    hostname: 'unknown-ad-cdn.test',
+    generic: true,
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n' + uniformGroups(52, 5, '4.200') + '#EXT-X-ENDLIST\n',
+    expectStrip: 0,
+  },
+  {
+    name: '通用层 未知域首末贴片 (generic on 应 strip 7 — 200段主导块+4/3段贴片)',
+    hostname: 'unknown-ad-cdn.test',
+    generic: true,
+    text: prePostRoll,
+    expectStrip: 7,
+  },
+  {
+    name: '通用层 同清单开关关闭 (应 strip 0 — 默认零变化)',
+    hostname: 'unknown-addn.test',
+    generic: false,
+    text: prePostRoll.replace(/main-/g, 'main2-'),
+    expectStrip: 0,
+  },
+  {
+    name: '通用层 无 DISC 单组 (generic on 应 strip 0)',
+    hostname: 'unknown-ad-cdn.test',
+    generic: true,
+    text: '#EXTM3U\n#EXTINF:4.2,\ns1.ts\n#EXTINF:4.2,\ns2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 0,
+  },
+  {
+    name: '通用层 中插 SSAI 无主导块 (generic on 应 strip 0 — 守卫保守取舍锁定)',
+    hostname: 'unknown-ad-cdn.test',
+    generic: true,
+    text: midRollSsai,
+    expectStrip: 0,
+  },
+  {
+    name: '白名单域 generic on 不影响签名链 (play9 4pod 应仍 18 — 构造性零回归)',
+    hostname: 'vip.ffzy-play9.test',
+    generic: true,
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + POD_5SEG(1) + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + AD_ONLINE6_DRIFT + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + POD_5SEG(3) + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-DISCONTINUITY\n' + AD_ONLINE6_ROTATED + '#EXT-X-DISCONTINUITY\n'
+      + CONTENT_SEG(5) + '#EXT-X-ENDLIST\n',
+    expectStrip: 18,
+  },
+)
+
 console.log('=== ploader-string vs m3u8-strip 一致性验证 ===\n')
 let fail = 0
 for (const s of samples) {
   const baseUrl = `https://${s.hostname}/x.m3u8`
-  const utilsOut = stripM3u8Ads(s.text, { baseUrl, hostname: s.hostname, rewriteUri: l => l, logTag: 'verify' })
-  const ploaderOut = ploaderStrip(s.text, s.hostname)
+  const utilsOut = stripM3u8Ads(s.text, { baseUrl, hostname: s.hostname, rewriteUri: l => l, logTag: 'verify', genericGroups: s.generic === true })
+  const ploaderOut = ploaderStrip(s.text, s.hostname, s.generic ? PLoaderGeneric : PLoader)
   const utilsStripped = seg(s.text) - seg(utilsOut)
   const ploaderStripped = seg(s.text) - seg(ploaderOut)
   const ok = utilsStripped === ploaderStripped && utilsStripped === s.expectStrip

@@ -13,6 +13,10 @@ export const usePlayerStore = defineStore('player', () => {
   // 边界拼接会偶发画面冻结 (用户报告 2026-08-24), 关闭时不 strip, 接受看广告。
   // 开关持久化 (pinia persist), 用户可独立控制。
   const adStripEnabled = ref(false)
+  // 实验性:通用广告过滤 (批次 C, desktop 消费)。依赖 adStripEnabled 总开关;仅对
+  // 非白名单域生效 (DISC 分组统计 + 主导性守卫, 严格过半才判定, Kazumi hls_ad_filter 式)
+  // ——护栏外新广告域自动覆盖。默认关:通用层有残余误删风险, 灰度观察。
+  const adStripGenericEnabled = ref(false)
   const skipHeadSeconds = ref(0)
   const skipEndSeconds = ref(0)
   const danmakuEnabled = ref(false)
@@ -40,6 +44,7 @@ export const usePlayerStore = defineStore('player', () => {
     autoSkipIntroOutro,
     quickSkipSeconds,
     adStripEnabled,
+    adStripGenericEnabled,
     skipHeadSeconds,
     skipEndSeconds,
     danmakuEnabled,

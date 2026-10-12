@@ -101,22 +101,46 @@ mobile eslint 0 errors、typecheck 无新增（baseline 之外零涉及）。**�
 
 **回滚**：transform 参数可选、默认关 + 空规则快路径，revert 即净。
 
-## 批次 C：广告过滤护栏版（方向 2，高敏感，独立批）
+## 批次 C：广告过滤护栏版（方向 2，2026-10-12 已落地）
 
-**范围**：discontinuity 分组统计作通用第二层，带主导性守卫；签名层保留为快路径。
+**实施实录**（两条范围决策，均比原计划更保守）：
+1. **通用层只覆盖非白名单域**——白名单域（ffzy/feifei/量子）的签名/脊柱/量子/帧率链
+   字节不动（`stripM3u8Ads` 白名单路径未改），通用层不对其保下的正片二次判决；
+   「play9 样例零回归」由构造保证（parity + 单测双重锁定）。
+2. **主导性守卫取严格过半（>50%）而非 ≥50%**——单测抓到恰好 50/50 两组时 `≥` 会放行
+   「末组 <30s」删掉一半内容；严格过半 = 真主导才判定（两等块/均匀分段全跳过）。
 
-**施工顺序（严格分层，每层独立可回退）**：
-1. **包层**：`packages/m3u8-strip/src/index.ts` 加分组统计（最长组 ≥50% 总时长才判定；首末组 <30s / 任意组 <10s 沿用 Kazumi 阈值但全部在守卫之后）+ 单测
-2. **回归层**：`apps/mobile/scripts/verify-ploader-parity.mjs` 加通用层样例——**均匀分段正片（ffzy 52-DISC 形态）零误删**为第一样例；现有漂移/旋转/半包夹样例断言不受影响
-3. **桌面接线**：`apps/desktop/src/utils/m3u8-ad-strip/ad-strip-loader.ts` 接第二层 + 设置开关「实验性：通用广告过滤」**默认 off**（`PlaybackSettings.vue` 或广告过滤面板）
-4. **mobile ploader**：`apps/mobile/src/utils/m3u8-ad-strip/ploader-string.ts` 内联副本同步（零反引号约束）——**真机 gate 通过前不进 pLoader 默认链**
+**动文件**：
+- `packages/m3u8-strip/src/index.ts` — `StripOptions.genericGroups`（默认 false）+
+  `stripAdGroupsByDiscontinuity`（Kazumi 三阈值 + 主导性守卫，导出供测试/parity）+
+  `stripM3u8AdsGeneric`（非白名单域独立路径：分组统计 → strip → 失效 DISC 清理 → 重写）
+- `packages/m3u8-strip/src/__tests__/index.test.ts` — +7 用例（默认关零变化/贴片正删/
+  **均匀 52-DISC 零误删第一红线**/中插 SSAI 不判定/白名单构造性零回归/50/50 与单组 no-op）
+- `scripts/verify-ploader-parity.mjs` — +6 样例（generic: true 走 PLoaderGeneric 变体），
+  22/22 绿；**施工中自查修掉一个脚本 bug**：mock 函数体 `new PLoader({})` 写死没跟随
+  新增的类参数（首跑 1 fail 的根因，探针证明 IIFE 本身无问题后定位）
+- `packages/app-core/src/utils/ad-strip-loader.ts`（desktop/TV 共用）— `readAdStripGenericEnabled()`
+  （store → localStorage 兜底，照 readAdStripEnabled 模式）+ `genericGroups` 透传
+  （仅 adStripEnabled 开时才进 stripM3u8Ads，总开关优先）
+- `packages/shared/src/video/stores/player.ts` — `adStripGenericEnabled`（默认 false，
+  desktop 消费同 danmaku 字段模式）
+- `apps/desktop/src/components/settings/PlaybackSettings.vue` — 「实验性：通用广告过滤
+  （未知源）」开关（总开关开启才显示）+ 语义 hint
+- `apps/mobile/src/utils/m3u8-ad-strip/ploader-string.ts` — `buildPLoaderString` 第三参
+  `genericGroups`（**默认 false 休眠**，两个调用方零改动）+ IIFE 内联副本（零反引号，
+  与包实现算法一致；真机 gate 通过前不进 pLoader 默认链，mobile 也无设置入口）
 
-**验收**：
-1. `node apps/mobile/scripts/verify-ploader-parity.mjs` 全绿 + `pnpm --filter @zplayer/m3u8-strip test`
-2. 真实 URL 复跑：ffzy play9 样例 `2168→2150` 不变（零回归）；构造多组 DISC 样例命中通用层
-3. **真机四分支**：ffzy 广告域（签名层照常）/ 非 ad 白名单域（无变化）/ 均匀分段正片源（片头片尾完整）/ 开关关闭（行为与当前完全一致）
+**语义边界（守卫的代价，如实记录）**：中插式 SSAI（内容被广告切成多个可比块、无过半
+主导块）不判定——防误删优先；该形态在白名单域由签名/脊柱层管，通用域由残留哨兵留档。
 
-**回滚**：开关默认 off = 零行为变化；算法层 revert 独立干净。
+**验证**：m3u8-strip 46/46、parity 22/22（16 存量样例零变化）、shared 1517、
+shared/desktop/TV typecheck 绿、mobile 基线 27 错误不含 ploader 且 eslint 干净。
+**待桌面实测**：总开关+实验开关双开 → 未知源贴片被滤（console 见 `generic DISC-group
+layer removed`）；ffzy play9 播放不变；双关任一关闭行为与当前完全一致。**mobile 真机
+四分支清单**（若将来接设置入口再验）。
+
+**回滚**：全链默认关（store 字段 false / opts undefined / IIFE 参数 false），任何一层
+revert 即净。
 
 ## 批次 D：规则解析 diagnostics（方向 4，UX 参照 Miru 日志窗口——第八轮补充）
 

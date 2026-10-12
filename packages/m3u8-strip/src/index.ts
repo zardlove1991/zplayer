@@ -69,6 +69,16 @@ export interface StripOptions {
   rewriteUri: (line: string) => string
   /** 调试日志 tag, 默认 'm3u8-ad-strip' */
   logTag?: string
+  /**
+   * 实验性:通用广告过滤 (批次 C, 默认 false)。仅对**非白名单域**生效——护栏外的
+   * 新广告域自动覆盖, 无需改代码加域名。白名单域 (ffzy/feifei/量子) 不走此层:
+   * 签名/脊柱/量子/帧率链已覆盖且更精确, 通用层不对其保下的正片二次判决。
+   *
+   * 算法 = Kazumi hls_ad_filter 式 DISC 分组统计 + 主导性守卫 (严格过半 >50%), 详见
+   * stripAdGroupsByDiscontinuity。语义边界: 中插式 SSAI (内容被广告切成多个可比块,
+   * 无过半主导块) 会被守卫跳过——防误删优先, 该形态由残留哨兵留档观察。
+   */
+  genericGroups?: boolean
 }
 
 /**
@@ -80,8 +90,12 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
   const { baseUrl, hostname, rewriteUri, logTag = 'm3u8-ad-strip' } = opts
   const lines = text.split('\n')
 
-  // 非白名单域: 纯 URI 重写
-  if (!isAdCdn(hostname)) return lines.map(rewriteUri).join('\n')
+  // 非白名单域: 默认纯 URI 重写。批次 C 实验开关开启时走通用 DISC 分组层 (仅非白名单域,
+  // 白名单域的精确链不重复跑——ffzy play9 零回归的构造性保证)。
+  if (!isAdCdn(hostname)) {
+    if (!opts.genericGroups) return lines.map(rewriteUri).join('\n')
+    return stripM3u8AdsGeneric(text, lines, baseUrl, hostname, rewriteUri, logTag)
+  }
 
   // 广告注入器时长模式 (按广告注入器特征逐个枚举, 时长组合是唯一可靠特征)。
   //
@@ -312,6 +326,104 @@ export function stripM3u8Ads(text: string, opts: StripOptions): string {
     }
   }
 
+  return out.join('\n')
+}
+
+// ==================== 批次 C:通用 DISC 分组层 (实验开关, 仅非白名单域) ====================
+//
+// 算法蓝本 Kazumi utils/m3u8_ad_filter.dart (mimics FFmpeg hls_ad_filter), 加一道
+// 主导性守卫。判定流程:
+//   1. 按 DISC 分组 (analyzeDiscBlocks, ≥2 组才继续);
+//   2. 主导性守卫: 最长组时长**严格大于**全清单总时长 50% 才进入判定 —— 均匀分段
+//      形态 (ffzy 52-DISC, 各组 ~20s 相近) 最长组占比 ~1/N 远低于 50%, 整体跳过,
+//      防「首末组 <30s」规则切掉片头片尾 (Kazumi 原版在 ffzy 均匀形态上的确定性误删,
+//      见 docs/KAZUMI-COMPARATIVE-STUDY-2026-10.md §三 误伤推演); 恰好 50/50 的两组
+//      (无严格主导) 同样跳过, 否则「末组 <30s」会删掉一半内容 (单测锁定)。
+//   3. 广告组判定 (全部相对最长组, 跳过最长组自身):
+//      - 时长 < 最长组 30%; 或
+//      - 首组/末组 且 < 30s; 或
+//      - 任意组 且 < 10s (几乎必然是广告)。
+// 语义边界 (守卫的代价, 防误删优先): 中插式 SSAI (内容被广告切成多个可比块,
+// 无 ≥50% 主导块) 不判定——该形态由白名单域的签名/脊柱层管, 通用域由残留哨兵留档。
+
+/** 主导性守卫: 最长组时长须**严格大于**全清单总时长的该比例 (真主导, 50/50 跳过) */
+const GENERIC_DOMINANCE_RATIO = 0.5
+/** 非最长组时长 < 最长组的该比例 → 广告 (Kazumi 同款) */
+const GENERIC_SHORT_RATIO = 0.3
+/** 首组/末组时长 < 该秒数 → 广告 (Kazumi 同款) */
+const GENERIC_EDGE_MAX_SECS = 30
+/** 任意组时长 < 该秒数 → 广告 (Kazumi 同款) */
+const GENERIC_ABS_MIN_SECS = 10
+
+/**
+ * 通用 DISC 分组统计层核心 (纯函数)。往 stripSet 里标记广告组的行 (EXTINF + 紧跟
+ * URL 行), 返回剥离的 segment 数。已标记段从组时长中剔除 (防御性: 理论上本层只
+ * 在独立路径调用, stripSet 初始为空)。导出供单测与 parity 对齐。
+ */
+export function stripAdGroupsByDiscontinuity(
+  blocks: DiscBlockInfo[],
+  stripSet: Set<number>,
+): number {
+  const live = blocks
+    .map((b) => {
+      const liveSegs = b.segs.filter(s => !stripSet.has(s.lineIdx))
+      return { segs: liveSegs, dur: liveSegs.reduce((a, s) => a + s.dur, 0) }
+    })
+    .filter(b => b.segs.length > 0)
+  if (live.length <= 1) return 0
+
+  const totalDur = live.reduce((a, b) => a + b.dur, 0)
+  let maxIdx = 0
+  for (let i = 1; i < live.length; i++) {
+    if (live[i].dur > live[maxIdx].dur) maxIdx = i
+  }
+  if (live[maxIdx].dur <= totalDur * GENERIC_DOMINANCE_RATIO) return 0
+
+  let removed = 0
+  for (let i = 0; i < live.length; i++) {
+    if (i === maxIdx) continue
+    const dur = live[i].dur
+    const isAd = dur < live[maxIdx].dur * GENERIC_SHORT_RATIO
+      || ((i === 0 || i === live.length - 1) && dur < GENERIC_EDGE_MAX_SECS)
+      || dur < GENERIC_ABS_MIN_SECS
+    if (!isAd) continue
+    for (const s of live[i].segs) {
+      stripSet.add(s.lineIdx)
+      stripSet.add(s.lineIdx + 1)
+      removed++
+    }
+  }
+  return removed
+}
+
+/** 通用层的独立处理路径 (非白名单域 + genericGroups 开): 分组统计 → strip → 失效 DISC 清理 → 重写。 */
+function stripM3u8AdsGeneric(
+  text: string,
+  lines: string[],
+  baseUrl: string,
+  hostname: string,
+  rewriteUri: (line: string) => string,
+  logTag: string,
+): string {
+  const extinfIdx: number[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (/^#EXTINF:/.test(lines[i].trim())) extinfIdx.push(i)
+  }
+  if (extinfIdx.length < 2) return lines.map(rewriteUri).join('\n')
+
+  const stripSet = new Set<number>()
+  const removed = stripAdGroupsByDiscontinuity(analyzeDiscBlocks(text), stripSet)
+  if (removed === 0) return lines.map(rewriteUri).join('\n')
+
+  const staleDisc = collectStaleDiscontinuityLines(lines, extinfIdx, stripSet)
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (stripSet.has(i)) continue
+    if (staleDisc.has(i)) continue
+    out.push(rewriteUri(lines[i]))
+  }
+  const short = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
+  console.log(`[${logTag}] generic DISC-group layer removed ${removed} segments from ${short} (experimental, ${hostname})`)
   return out.join('\n')
 }
 

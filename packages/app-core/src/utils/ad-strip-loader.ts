@@ -59,6 +59,27 @@ function readAdStripEnabled(): boolean {
   }
 }
 
+/**
+ * 实验性:通用广告过滤 (批次 C, playerStore.adStripGenericEnabled, 默认 false)。
+ * 读法与 readAdStripEnabled 同款 (store → localStorage 兜底)。仅对非白名单域生效
+ * (新广告域自动覆盖);白名单域仍走精确签名链。依赖 adStripEnabled 总开关 (loader
+ * 层总开关关闭时根本不会调 stripM3u8Ads)。
+ */
+function readAdStripGenericEnabled(): boolean {
+  try {
+    return !!(usePlayerStore() as any)?.adStripGenericEnabled
+  } catch {
+    try {
+      const raw = localStorage.getItem('player')
+      if (!raw) return false
+      const parsed = JSON.parse(raw)
+      return !!parsed?.adStripGenericEnabled
+    } catch {
+      return false
+    }
+  }
+}
+
 function makeLoadStats(): any {
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
   return {
@@ -132,6 +153,8 @@ export function createAdStripLoader(): PlaylistLoaderConstructor | undefined {
                   hostname,
                   rewriteUri: (l: string) => defaultRewriteUri(l, realUrl, (u: string) => u),
                   logTag: 'ad-strip',
+                  // 批次 C 实验开关:非白名单域的通用 DISC 分组层 (主导性守卫, 默认关)
+                  genericGroups: readAdStripGenericEnabled(),
                 })
               : // 关闭: 只做 URI 重写 (等价 stripM3u8Ads 非 ad-CDN fallback)
                 text.split('\n').map((l: string) => defaultRewriteUri(l, realUrl, (u: string) => u)).join('\n')

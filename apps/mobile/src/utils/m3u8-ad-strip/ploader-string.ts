@@ -36,13 +36,16 @@
  * 完整设计见 docs/PLAYER-ADSTRIP-UNIFY-SPEC.md。
  */
 
-export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false): string {
+export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false, genericGroups = false): string {
   return `(function () {
   var PROXY_PREFIX = ${JSON.stringify(proxyPrefix)}
   // 广告过滤开关 (2026-08-24 加): 用户在 playerStore.adStripEnabled 控制。
   // false → 只做 URI 重写 (等价 stripM3u8Ads 非 ad-CDN fallback, 不 strip)
   // true  → 跑完整 strip + URI 重写 (白名单域匹配广告模式签名)
   var AD_STRIP_ENABLED = ${JSON.stringify(adStripEnabled)}
+  // 批次 C 实验开关: 通用 DISC 分组层 (仅非白名单域)。默认 false 休眠——真机 gate
+  // 通过前不进 pLoader 默认链 (调用方尚未传参)。与 index.ts::genericGroups 同步。
+  var GENERIC_GROUPS_ENABLED = ${JSON.stringify(genericGroups)}
 
   // 开关关闭时的 fallback: 跳过 strip, 仅 URI 重写
   function rewriteOnly(text, baseUrl) {
@@ -135,6 +138,72 @@ export function buildPLoaderString(proxyPrefix: string, adStripEnabled = false):
     var logTag = opts.logTag || 'm3u8-ad-strip'
     var lines = text.split('\\n')
     if (!isAdCdn(hostname)) {
+      // 批次 C 通用 DISC 分组层 (与 index.ts::stripM3u8AdsGeneric 一致, 改那边同步改这里;
+      // 算法常量/守卫见 index.ts::stripAdGroupsByDiscontinuity 注释)。零反引号 (IIFE 在
+      // 外层 template literal 内), 一切自包含。
+      if (!GENERIC_GROUPS_ENABLED) {
+        return lines.map(rewriteUri).join('\\n')
+      }
+      var gExtinf = []
+      for (var ge = 0; ge < lines.length; ge++) {
+        if (/^#EXTINF:/.test(lines[ge].trim())) gExtinf.push(ge)
+      }
+      if (gExtinf.length >= 2) {
+        // 按 DISC 分块 (语义与 analyzeDiscBlocks 一致: DISC 在两个 segment 之间才算边界)
+        var gBlocks = []
+        var gCur = null
+        for (var gi = 0; gi < lines.length; gi++) {
+          var gT = lines[gi].trim()
+          if (gT.indexOf('#EXTINF:') === 0) {
+            if (!gCur) { gCur = { lineIdx: [], dur: 0 }; gBlocks.push(gCur) }
+            var gM = gT.match(/^#EXTINF:([0-9.]+)/)
+            var gDur = gM ? parseFloat(gM[1]) : 999
+            gCur.lineIdx.push(gi)
+            gCur.dur += gDur
+          } else if (gT === '#EXT-X-DISCONTINUITY' && gCur && gCur.lineIdx.length > 0) {
+            gCur = null
+          }
+        }
+        if (gBlocks.length > 1) {
+          var gTotal = 0
+          var gMaxI = 0
+          for (var gb = 0; gb < gBlocks.length; gb++) {
+            gTotal += gBlocks[gb].dur
+            if (gBlocks[gb].dur > gBlocks[gMaxI].dur) gMaxI = gb
+          }
+          // 主导性守卫: 最长组严格大于总时长 50% 才判定 (均匀分段形态整体跳过,
+          // 防片头片尾误删; 恰好 50/50 同样跳过, 与 index.ts 单测锁定语义一致)
+          if (gBlocks[gMaxI].dur > gTotal * 0.5) {
+            var gStrip = {}
+            var gRemoved = 0
+            for (var gb2 = 0; gb2 < gBlocks.length; gb2++) {
+              if (gb2 === gMaxI) continue
+              var gD = gBlocks[gb2].dur
+              var gIsAd = gD < gBlocks[gMaxI].dur * 0.3
+                || ((gb2 === 0 || gb2 === gBlocks.length - 1) && gD < 30)
+                || gD < 10
+              if (!gIsAd) continue
+              for (var gs = 0; gs < gBlocks[gb2].lineIdx.length; gs++) {
+                gStrip[gBlocks[gb2].lineIdx[gs]] = true
+                gStrip[gBlocks[gb2].lineIdx[gs] + 1] = true
+                gRemoved++
+              }
+            }
+            if (gRemoved > 0) {
+              var gStale = collectStaleDiscontinuityLines(lines, gExtinf, gStrip)
+              var gOut = []
+              for (var go = 0; go < lines.length; go++) {
+                if (gStrip[go]) continue
+                if (gStale[go]) continue
+                gOut.push(rewriteUri(lines[go]))
+              }
+              var gShort = baseUrl.split('?')[0].split('/').pop() || 'm3u8'
+              console.log('[' + logTag + '] generic DISC-group layer removed ' + gRemoved + ' segments from ' + gShort + ' (experimental, ' + hostname + ')')
+              return gOut.join('\\n')
+            }
+          }
+        }
+      }
       return lines.map(rewriteUri).join('\\n')
     }
     // 广告注入器时长模式 (与 index.ts::AD_PATTERNS 保持一致, 改那边同步改这里)

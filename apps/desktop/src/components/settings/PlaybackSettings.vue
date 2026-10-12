@@ -85,6 +85,13 @@ function fmtMarkTime(s: number): string {
         <span class="set-text">过滤视频广告（ffzy/feifei/量子资源）</span>
         <n-switch v-model:value="playerStore.adStripEnabled" />
       </div>
+      <div v-if="playerStore.adStripEnabled" class="set-row">
+        <span class="set-text">实验性：通用广告过滤（未知源）</span>
+        <n-switch v-model:value="playerStore.adStripGenericEnabled" />
+      </div>
+      <div v-if="playerStore.adStripEnabled && playerStore.adStripGenericEnabled" class="set-hint" style="margin: -4px 0 8px 0; font-size: 12px;">
+          对未知源按 discontinuity 分组统计过滤贴片广告（须有严格过半时长的主导内容块才判定，防误删）。已知源（ffzy/feifei/量子）仍走精确签名链不受影响；中插广告形态不判定（保守取舍）。
+      </div>
       <div class="set-hint" style="margin: -4px 0 8px 0; font-size: 12px;">
           关闭时不过滤注入广告段, 避免 ffzy 资源在 strip 后 hls.js 跨边界偶发画面冻结。开启后去掉广告但部分剧集可能短暂卡顿, 可随时切换。
       </div>
