@@ -20,7 +20,8 @@ import { embyReportProgress, endEmbyPlayback } from '@zplayer/shared/emby'
 import { createDPlayerLoader, looksLikeHls } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { CANCELLED_REASON, deriveEpisodeKey, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
-import { createDanmakuClient } from '@zplayer/shared/danmaku'
+import { applyDanmakuShield, createDanmakuClient, mergeDuplicateDanmakus } from '@zplayer/shared/danmaku'
+import type { DanmakuItem } from '@zplayer/shared/danmaku'
 import { extractDanmakuTracks, extractVariantUrls } from '@zplayer/shared/m3u8'
 import { parseBilibiliDanmakuXml } from '@zplayer/shared/m3u8/bilibili-xml'
 import { makeDPlayerBackend } from '@/utils/danmaku-backend'
@@ -844,6 +845,27 @@ function currentDanmakuId(): string {
 }
 
 /**
+ * 弹幕治理管道（批次 B）：屏蔽 → 合并。顺序=被屏蔽内容不计入合并计数（屏蔽优先于展示）。
+ * read() 在播放页构造时调用一次——规则/开关在此刻读取，变更对下一次 read（换集/下次进页）
+ * 生效，当前正在播的一集不回溯（DPlayer 无重灌弹幕 API，实时回溯属深水区不做）。
+ */
+function danmakuGovernancePipeline(items: DanmakuItem[]): DanmakuItem[] {
+  let out = applyDanmakuShield(items, playerStore.danmakuShieldRules)
+  const shielded = items.length - out.length
+  if (playerStore.danmakuMergeEnabled) {
+    const before = out.length
+    out = mergeDuplicateDanmakus(out, { windowSeconds: playerStore.danmakuMergeWindowSeconds })
+    if (shielded || out.length !== before) {
+      console.log(`[danmaku] 治理管道: 拉取 ${items.length} → 屏蔽 ${shielded} → 合并 ${before} → ${out.length}`)
+    }
+  }
+  else if (shielded) {
+    console.log(`[danmaku] 治理管道: 拉取 ${items.length} → 屏蔽 ${shielded}`)
+  }
+  return out
+}
+
+/**
  * 内嵌弹幕拉取 —— 递归跟进 master → variant playlist,最多 3 层,扫出弹幕轨道
  *
  * playlist 结构(ffzy / ly166 等)都是 master → variant 两层:
@@ -1001,17 +1023,17 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
               const fileName = `${filmName.value} ${episodeName}`.trim()
               const id = await danmakuClient.matchByName(fileName)
               const remoteMatchId = id ?? filmName.value
-              options.apiBackend = makeDPlayerBackend(danmakuClient, remoteMatchId)
+              options.apiBackend = makeDPlayerBackend(danmakuClient, remoteMatchId, danmakuGovernancePipeline)
             }
             else {
               // 本地:直接用 currentDanmakuId() 作 storage key
-              options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId)
+              options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId, danmakuGovernancePipeline)
             }
             return options
           }
 
           // 3) 内嵌走完:直接用 matchId = currentDanmakuId()(与 localStorage 体系对齐)
-          options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId)
+          options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId, danmakuGovernancePipeline)
         }
         return options
       },

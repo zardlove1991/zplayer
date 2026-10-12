@@ -13,11 +13,17 @@ import type { DanmakuClient, DanmakuItem } from '@zplayer/shared/danmaku'
 export function makeDPlayerBackend(
   client: DanmakuClient,
   matchId: string,
+  /** 弹幕治理管道（可选）：read 拉取后先过管道再喂 DPlayer。闭包内在调用时读
+   *  store 状态——规则/开关变更对下一次 read（换集/下次进播放页）生效。 */
+  transform?: (items: DanmakuItem[]) => DanmakuItem[],
 ): DPlayerApiBackend {
   return {
     read({ success, error }) {
       client.getComments(matchId)
-        .then(items => success(items.map(toDPlayerItem)))
+        .then((items) => {
+          const finalItems = transform ? transform(items) : items
+          return success(finalItems.map(toDPlayerItem))
+        })
         .catch((e: unknown) => error?.(e instanceof Error ? e.message : '弹幕读取失败'))
     },
     send({ data, success, error }) {

@@ -50,24 +50,43 @@ mobile eslint 0 errors、typecheck 无新增（baseline 之外零涉及）。**�
 
 **真机清单（mobile，本次仅签名兼容无行为变化——可选验一把下载/续下不回归即可）**。
 
-## 批次 B：弹幕屏蔽规则 + 重复弹幕合并（方向 10，第六轮扩充）
+## 批次 B：弹幕屏蔽规则 + 重复弹幕合并（方向 10，2026-10-12 已落地）
 
-**范围**：本地屏蔽规则（正则/文本）+ 重复弹幕合并 + 桌面弹幕管道接线 + 设置面板。同步域后置。
+**实施实录**（与原计划两处偏差，均有先例依据）：
+- 设置字段落在 **playerStore**（`danmakuShieldRules` / `danmakuMergeEnabled` 默认关 /
+  `danmakuMergeWindowSeconds` 默认 10s）而非新开 danmaku store——弹幕设置既有先例
+  `danmakuApi` 就在 playerStore（「desktop 消费，mobile 不读无副作用」同款注释），
+  `persist: true` 自动持久化，避免同域双 store；
+- 「即时生效」边界如实收窄：`read()` 在播放页构造时调用一次，规则/开关变更对
+  **下一次 read（换集/下次进页）**生效，当前正在播的一集不回溯（DPlayer 无重灌弹幕
+  API，实时回溯属深水区不做；设置面板 hint 已注明）。
 
 **动文件**：
-- `packages/shared/src/danmaku/shield.ts`（新增）— 规则校验（非法正则拒绝）+ 匹配器（预编译缓存，纯函数可测）
-- `packages/shared/src/danmaku/dedupe.ts`（新增）— 重复弹幕合并（Kazumi `mergeDuplicateDanmakus` 算法移植：全角→半角/去空白标点/叠字折叠到 3/小写归一化 + 时间窗分组 + 「第一条 x N」合并，纯函数）
-- `packages/shared/src/danmaku/` store（持久化规则列表 + 合并开关/时间窗设置，含 enabled 开关）
-- `apps/desktop/src/utils/danmaku-backend.ts` / `apps/desktop/src/views/Player.vue` — 拉取后先合并后屏蔽（或先屏蔽后合并，以「屏蔽优先于展示」定序并在注释说明），规则/开关变更即时生效
-- `apps/desktop/src/components/settings/PlaybackSettings.vue` — 弹幕区加规则编辑（列表增删 + 启用开关）+「合并重复弹幕」开关与时间窗调节
+- `packages/shared/src/danmaku/shield.ts`（新增）— `DanmakuShieldRule`（text/regex/enabled）
+  + `validateShieldPattern`（空规则/非法正则拦截）+ `createShieldMatcher`（预编译缓存、
+  无生效规则返回 null 快路径、store 混入非法正则 warn 跳过不炸）+ `applyDanmakuShield`
+- `packages/shared/src/danmaku/dedupe.ts`（新增）— Kazumi `mergeDuplicateDanmakus` 移植：
+  归一化（全角→半角/去空白标点/叠字折叠到 3/小写）+ 相邻间隔时间窗聚类 +
+  「第一条 x N」type=1 置顶；**与 Kazumi 刻意分歧**：纯标点/表情弹幕原样透传不互相合并
+  （Kazumi 会把「。。。」和「！！」并进同一空 key 组）
+- `packages/shared/src/danmaku/index.ts` — 导出两模块
+- `packages/shared/src/video/stores/player.ts` — 三字段（见上）
+- `apps/desktop/src/utils/danmaku-backend.ts` — `makeDPlayerBackend` 增可选 `transform`
+  参数（不传 = 现行为零变化）
+- `apps/desktop/src/views/Player.vue` — `danmakuGovernancePipeline`（**屏蔽 → 合并**顺序：
+  被屏蔽内容不计入合并计数；console.log 治理统计可观察）挂到全部三个装配点
+  （public / local / embedded）
+- `apps/desktop/src/components/settings/PlaybackSettings.vue` — 弹幕区加「合并重复弹幕」
+  开关 + 时间窗（1-120s）+ 屏蔽规则列表（增删/文本-正则切换/行内启停/失焦正则校验）
+- `__tests__/shield.test.ts`（8 例）+ `__tests__/dedupe.test.ts`（11 例，含管道顺序集成例）
 
-**不做**：跨端同步（SYNC_DOMAINS 不动，蓝本的 LWW/墓碑设计留给同步批次）；mobile/TV 不接；不发弹幕。
+**不做**（与计划一致）：跨端同步（SYNC_DOMAINS 不动）；mobile/TV 不接；不发弹幕。
 
-**验收**：
-1. 单测：匹配器（文本/正则命中、大小写、非法正则拦截、空规则零开销）+ 合并器（全角变体/叠字折叠归并为同组、时间窗外不合并、单条原样、多条出「x N」、无重复时输出恒等）
-2. 桌面实测：播放中添加规则 → 后续弹幕即时过滤；同一句刷屏弹幕合并显示「原文 x N」；两开关互相独立
+**验证**：shared 全量 1516 绿（弹幕域 27/27）；shared + desktop typecheck 绿。
+**待桌面实测**：配一条屏蔽词 → 下次进播放页弹幕被滤（console 见 `[danmaku] 治理管道`）；
+开合并 → 刷屏句显示「原文 x N」置顶；两开关互相独立。
 
-**回滚**：纯新增模块 + 一处管道过滤调用点，revert 即净。
+**回滚**：transform 参数可选、默认关 + 空规则快路径，revert 即净。
 
 ## 批次 C：广告过滤护栏版（方向 2，高敏感，独立批）
 

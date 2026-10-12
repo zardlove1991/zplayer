@@ -1,14 +1,48 @@
 <!-- 播放设置 section（原 Settings.vue 内联块，2026-10 桌面壳减重抽组件：纯搬运） -->
 <script setup lang="ts">
-import { NButton, NInput, NInputNumber, NSlider, NSwitch } from 'naive-ui'
+import { NButton, NInput, NInputNumber, NSelect, NSlider, NSwitch } from 'naive-ui'
+import { ref } from 'vue'
 import { usePlayerStore, useIntroSkipStore } from '@zplayer/shared/video'
 import { useSettingStore } from '@zplayer/shared/video'
+import { validateShieldPattern } from '@zplayer/shared/danmaku'
+import type { DanmakuShieldRule } from '@zplayer/shared/danmaku'
 
 defineOptions({ name: 'PlaybackSettings' })
 
 const playerStore = usePlayerStore()
 const introSkipStore = useIntroSkipStore()
 const settingStore = useSettingStore()
+
+// ── 弹幕治理（批次 B）：屏蔽规则 + 重复合并 ──
+const shieldRuleError = ref('')
+const shieldKindOptions = [
+  { label: '文本', value: 'text' },
+  { label: '正则', value: 'regex' },
+]
+
+function addShieldRule() {
+  shieldRuleError.value = ''
+  playerStore.danmakuShieldRules.push({
+    id: `dml-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    pattern: '',
+    kind: 'text',
+    enabled: true,
+  })
+}
+
+function removeShieldRule(id: string) {
+  shieldRuleError.value = ''
+  playerStore.danmakuShieldRules = playerStore.danmakuShieldRules.filter(r => r.id !== id)
+}
+
+/** 行失焦校验：正则非法就地提示（不阻断编辑，条目保留待改；空行由匹配器直接跳过） */
+function validateShieldRuleRow(rule: DanmakuShieldRule) {
+  if (!rule.pattern.trim()) {
+    shieldRuleError.value = ''
+    return
+  }
+  shieldRuleError.value = validateShieldPattern(rule.pattern, rule.kind) ?? ''
+}
 
 function formatSkipMeta(item: { head?: number; tail?: number }): string {
   const parts: string[] = []
@@ -122,6 +156,35 @@ function fmtMarkTime(s: number): string {
         </div>
       </div>
       <div class="set-hint">API 留空时使用本地弹幕，填写 DPlayer v3 兼容地址后多端共享；以 /v3/ 结尾也会自动兼容。</div>
+
+      <div class="set-row">
+        <span class="set-text">合并重复弹幕</span>
+        <n-switch v-model:value="playerStore.danmakuMergeEnabled" />
+      </div>
+      <div v-if="playerStore.danmakuMergeEnabled" class="set-row">
+        <span class="set-text">合并时间窗（秒）</span>
+        <div class="row-right">
+          <n-input-number v-model:value="playerStore.danmakuMergeWindowSeconds" :min="1" :max="120" size="small" style="width: 130px;" />
+        </div>
+      </div>
+      <div class="set-hint">时间窗内同一句弹幕（忽略全角/半角、空格标点与叠字差异）合并为「第一条 x N」置顶显示。</div>
+
+      <div class="set-row">
+        <span class="set-text">屏蔽规则</span>
+        <div class="row-right">
+          <n-button size="small" dashed @click="addShieldRule">添加规则</n-button>
+        </div>
+      </div>
+      <div v-for="rule in playerStore.danmakuShieldRules" :key="rule.id" class="set-row" style="gap: 8px;">
+        <n-input v-model:value="rule.pattern" placeholder="要屏蔽的内容" size="small" style="flex: 1;" @blur="validateShieldRuleRow(rule)" />
+        <div class="row-right" style="display: flex; align-items: center; gap: 8px;">
+          <n-select v-model:value="rule.kind" size="small" :options="shieldKindOptions" style="width: 92px;" />
+          <n-switch v-model:value="rule.enabled" size="small" />
+          <n-button size="small" quaternary type="error" @click="removeShieldRule(rule.id)">删除</n-button>
+        </div>
+      </div>
+      <div v-if="shieldRuleError" class="set-hint" style="color: #e5484d;">{{ shieldRuleError }}</div>
+      <div class="set-hint">文本 = 不区分大小写的子串匹配；正则 = JS 正则（自动加 i 标志）。规则与开关在下一次打开播放页时生效。</div>
     </section>
 
     <section class="setting-section">

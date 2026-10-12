@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { DanmakuShieldRule } from '../../danmaku/shield'
 
 export const usePlayerStore = defineStore('player', () => {
   const defaultPlaybackRate = ref(1.0)
@@ -17,6 +18,12 @@ export const usePlayerStore = defineStore('player', () => {
   const danmakuEnabled = ref(false)
   const danmakuApi = ref('')
   const danmakuUserId = ref('')
+  // 弹幕治理（批次 B，desktop 消费，mobile 不读这些字段无副作用；与 danmakuApi 同级同策略）：
+  // 屏蔽规则（文本子串/正则）+ 重复弹幕合并。合默认关——纯 additive，不默认改变存量用户弹幕展示。
+  const danmakuShieldRules = ref<DanmakuShieldRule[]>([])
+  const danmakuMergeEnabled = ref(false)
+  /** 合并时间窗（秒）：窗内同文本（忽略全半角/空白标点/叠字差异）合并为「第一条 x N」 */
+  const danmakuMergeWindowSeconds = ref(10)
   // 外挂字幕偏好（desktop 消费，mobile 不读这些字段无副作用；与 danmakuApi 同级同策略）
   const subtitleFontSize = ref(22) // px
   const subtitleDelayMs = ref(0) // 正值 = 字幕延后显示
@@ -38,6 +45,9 @@ export const usePlayerStore = defineStore('player', () => {
     danmakuEnabled,
     danmakuApi,
     danmakuUserId,
+    danmakuShieldRules,
+    danmakuMergeEnabled,
+    danmakuMergeWindowSeconds,
     subtitleFontSize,
     subtitleDelayMs,
     subtitlePreferredLangs,
