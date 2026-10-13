@@ -124,6 +124,10 @@ const userDir = mkdtempSync(path.join(os.tmpdir(), 'zp-ext-profile-'))
 const debugPort = 9333 + Math.floor(Math.random() * 100)
 const chromeProc = spawn(CHROME, [
   '--headless=new',
+  // 受限运行环境（沙箱代理内）Chrome 子进程自身沙箱初始化失败（Operation not permitted）
+  // → GPU/Network 进程连崩 → FATAL "GPU process isn't usable" 自爆 SIGTRAP。CFT 一次性
+  // profile + 本地假流 + 无用户数据，禁 Chrome 沙箱无风险。
+  '--no-sandbox',
   `--remote-debugging-port=${debugPort}`,
   `--user-data-dir=${userDir}`,
   `--load-extension=${DIST}`,
@@ -264,10 +268,14 @@ try {
   const hitCount = await waitFor(cdp, `(document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelectorAll('.zp-hit') || []).length`, 10000, '换源候选渲染')
   check('换源候选面板渲染（带分数）', Number(hitCount) >= 1, hitCount)
 
-  // 批3 控制条按钮：换源 + 桌面端接力存在
-  const controlsText = await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-controls')?.textContent || ''`)
-  check('控制条含「换源」按钮', controlsText.includes('换源'), controlsText)
-  check('控制条含「桌面端」接力按钮', controlsText.includes('桌面端'), '')
+  // 批3 header 按钮（批4 播放器换 DPlayer，控制条归 DPlayer；换源/桌面端挪进 header）：
+  // 换源 + 桌面端接力存在
+  const headerText = await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-header')?.textContent || ''`)
+  check('header 含「换源」按钮', headerText.includes('换源'), headerText)
+  check('header 含「桌面端」接力按钮', headerText.includes('桌面端'), '')
+  // 批4：DPlayer 容器已挂进 shadow root
+  const dpMounted = await evalJs(cdp, `!!document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.dplayer')`)
+  check('DPlayer 容器挂载', dpMounted === true)
 
   // 播放推进断言（1s 后 currentTime > 0）
   await new Promise(r => setTimeout(r, 1200))

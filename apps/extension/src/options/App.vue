@@ -5,9 +5,12 @@ import { probeSite } from '@zplayer/shared/video'
 import type { Site } from '@zplayer/shared/video'
 import {
   loadSites,
+  mapZplayerJsonSites,
   newManualSiteId,
+  parsePastedJson,
   removeSites,
   saveSites,
+  subscriptionIdFromJson,
   subscriptionIdFromUrl,
   toggleSite,
   upsertSites,
@@ -98,6 +101,38 @@ async function probe() {
   }
 }
 
+// ---------- 配置文本导入（TVBox 订阅 URL 与 JSON 粘贴共用管线） ----------
+/**
+ * 单仓配置文本 → mapSiteToSite 逐条映射 → upsert。
+ * drpy 网关插件侧没有 → 该类源跳过并标注；重复导入幂等（id 由 subId+key 锚定）。
+ */
+async function importConfigText(text: string, subId: string, baseUrl: string): Promise<string> {
+  let parsed: ReturnType<typeof parseTvboxConfig>
+  try {
+    parsed = parseTvboxConfig(text, baseUrl)
+  }
+  catch (err) {
+    return `✗ ${err instanceof Error ? err.message : String(err)}`
+  }
+  if (parsed.kind === 'multi') {
+    return '多仓配置暂不支持：请打开仓库内的单仓地址直接导入'
+  }
+  const mapped: Site[] = []
+  const skipped: { name: string, reason: string }[] = []
+  for (const raw of parsed.sites) {
+    const r = mapSiteToSite(raw, subId, baseUrl, '') // drpy 网关插件侧没有 → 该类源跳过并标注
+    if (r.ok) mapped.push(r.site)
+    else skipped.push({ name: r.name, reason: r.reason })
+  }
+  if (!mapped.length) {
+    return `0 个可用源（${skipped.length} 个被跳过）。常见原因：drpy 引擎源需桌面端网关、type 4/csp_ 不支持${skipped.length ? `。示例：${skipped.slice(0, 3).map(s => `${s.name}（${s.reason}）`).join('、')}` : ''}`
+  }
+  const before = sites.value.length
+  sites.value = await persist(upsertSites(sites.value, mapped))
+  const added = sites.value.length - before
+  return `✓ 导入 ${mapped.length} 个源（新增 ${added}）· 跳过 ${skipped.length} 个${skipped.length ? `：${skipped.slice(0, 3).map(s => `${s.name}（${s.reason}）`).join('、')}${skipped.length > 3 ? ' 等' : ''}` : ''}。重复导入同一订阅幂等。`
+}
+
 // ---------- TVBox 订阅导入 ----------
 const tvboxUrl = ref('')
 const importing = ref(false)
@@ -113,33 +148,55 @@ async function importTvbox() {
   importSummary.value = '拉取配置中…'
   try {
     const text = await fetchTvboxConfig(url)
-    const parsed = parseTvboxConfig(text, url)
-    if (parsed.kind === 'multi') {
-      importSummary.value = '多仓配置暂不支持：请打开仓库内的单仓地址直接导入'
-      return
-    }
-    const subId = subscriptionIdFromUrl(url)
-    const mapped: Site[] = []
-    const skipped: { name: string, reason: string }[] = []
-    for (const raw of parsed.sites) {
-      const r = mapSiteToSite(raw, subId, url, '') // drpy 网关插件侧没有 → 该类源跳过并标注
-      if (r.ok) mapped.push(r.site)
-      else skipped.push({ name: r.name, reason: r.reason })
-    }
-    if (!mapped.length) {
-      importSummary.value = `0 个可用源（${skipped.length} 个被跳过）。常见原因：drpy 引擎源需桌面端网关、type 4/csp_ 不支持`
-      return
-    }
-    const before = sites.value.length
-    sites.value = await persist(upsertSites(sites.value, mapped))
-    importSummary.value = `✓ 导入 ${mapped.length} 个源（新增 ${sites.value.length - before}）· 跳过 ${skipped.length} 个${skipped.length ? `：${skipped.slice(0, 3).map(s => `${s.name}（${s.reason}）`).join('、')}${skipped.length > 3 ? ' 等' : ''}` : ''}。重复导入同一订阅幂等。`
-    tvboxUrl.value = ''
+    importSummary.value = await importConfigText(text, subscriptionIdFromUrl(url), url)
+    if (importSummary.value.startsWith('✓')) tvboxUrl.value = ''
   }
   catch (err) {
     importSummary.value = `✗ ${err instanceof Error ? err.message : String(err)}`
   }
   finally {
     importing.value = false
+  }
+}
+
+// ---------- JSON 配置导入（粘贴） ----------
+const jsonText = ref('')
+const jsonImporting = ref(false)
+const jsonSummary = ref('')
+
+async function importJson() {
+  const raw = jsonText.value.trim()
+  if (!raw) {
+    jsonSummary.value = '先粘贴 JSON 配置文本'
+    return
+  }
+  jsonImporting.value = true
+  jsonSummary.value = '解析中…'
+  try {
+    const pasted = parsePastedJson(raw)
+    if (pasted.kind === 'error') {
+      jsonSummary.value = `✗ ${pasted.reason}`
+      return
+    }
+    if (pasted.kind === 'zplayer') {
+      const { sites: mapped, skipped } = mapZplayerJsonSites(pasted.sites, subscriptionIdFromJson(raw))
+      if (!mapped.length) {
+        jsonSummary.value = `✗ 0 个可用源（${skipped.length} 个被跳过）：${skipped.slice(0, 3).map(s => `${s.name}（${s.reason}）`).join('、')}`
+        return
+      }
+      const before = sites.value.length
+      sites.value = await persist(upsertSites(sites.value, mapped))
+      const added = sites.value.length - before
+      jsonSummary.value = `✓ 导入 ${mapped.length} 个源（新增 ${added}）· 跳过 ${skipped.length} 个${skipped.length ? `：${skipped.slice(0, 3).map(s => `${s.name}（${s.reason}）`).join('、')}${skipped.length > 3 ? ' 等' : ''}` : ''}。重复导入幂等。`
+      jsonText.value = ''
+      return
+    }
+    // tvbox 形状：订阅 id 用内容哈希（同内容幂等，不同内容不撞 id）；无 baseUrl，相对路径 api 由映射器逐条跳过
+    jsonSummary.value = await importConfigText(pasted.text, subscriptionIdFromJson(raw), '')
+    if (jsonSummary.value.startsWith('✓')) jsonText.value = ''
+  }
+  finally {
+    jsonImporting.value = false
   }
 }
 
@@ -208,6 +265,16 @@ async function onToggleAdStrip(enabled: boolean) {
     </section>
 
     <section>
+      <h2>JSON 配置导入（粘贴）</h2>
+      <p class="hint">直接粘贴配置文本，两种格式通吃：TVBox 单仓配置（{"sites":[…]}/多仓 urls）、zplayer 源数组（[{"name","url","type"}]）。内容哈希锚定 id，同内容重复导入幂等。</p>
+      <textarea v-model="jsonText" class="json-box" rows="5" placeholder='{"sites":[{"key":"量子","name":"量子资源","type":1,"api":"https://cj.lziapi.com/vod"}]}  或  [{"name":"量子资源","url":"https://cj.lziapi.com/vod","type":"t1"}]'></textarea>
+      <div class="row">
+        <button type="button" :disabled="jsonImporting" @click="importJson">{{ jsonImporting ? '导入中…' : '导入 JSON' }}</button>
+      </div>
+      <p v-if="jsonSummary" class="note">{{ jsonSummary }}</p>
+    </section>
+
+    <section>
       <h2>源列表（{{ sites.length }}）</h2>
       <p v-if="loading">加载中…</p>
       <p v-else-if="!sites.length" class="hint">还没有源。上面任选一种方式添加。</p>
@@ -256,6 +323,8 @@ h2 { font-size: 15px; margin: 24px 0 8px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .row input, .row select { min-width: 0; }
 .grow { flex: 1; }
+.json-box { width: 100%; box-sizing: border-box; font: 12px/1.5 ui-monospace, Menlo, monospace;
+  padding: 8px; border: 1px solid #ddd; border-radius: 6px; resize: vertical; }
 .note { color: #666; margin: 6px 0 0; white-space: pre-wrap; }
 .note.error { color: #d63031; }
 table { width: 100%; border-collapse: collapse; margin-top: 8px; }

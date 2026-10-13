@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { BackgroundResponse, SearchHit, TabStatusReply } from '../shared/messages'
 
 const keyword = ref('')
@@ -7,6 +7,8 @@ const searching = ref(false)
 const hits = ref<SearchHit[]>([])
 const status = ref('')
 const sourceCount = ref(0)
+// 「还没有可用源」态：状态行追加可点的「去加源 →」直达 options
+const noSources = computed(() => status.value.includes('还没有可用源'))
 
 // 当前页接管状态（popup 第二入口，批3）
 const pageStatus = ref<TabStatusReply | null>(null)
@@ -77,7 +79,7 @@ function openOptions() {
   <div class="popup">
     <div class="head">
       <span class="brand">zplayer</span>
-      <button class="ghost" title="源管理" @click="openOptions">源管理</button>
+      <button class="ghost" title="添加 / 管理 CMS 源与 TVBox 订阅" @click="openOptions">⚙ 源管理 / 加源</button>
     </div>
 
     <div v-if="pageStatusLoading" class="page-status loading">检测当前页…</div>
@@ -94,7 +96,10 @@ function openOptions() {
       <input v-model="keyword" type="search" placeholder="搜剧名 / 电影…" />
       <button type="submit" :disabled="searching || !keyword.trim()">{{ searching ? '…' : '搜索' }}</button>
     </form>
-    <p v-if="status" class="status">{{ status }}</p>
+    <p v-if="status" class="status">
+      {{ status }}
+      <a v-if="noSources" class="add-src-link" href="#" @click.prevent="openOptions">去加源 →</a>
+    </p>
     <ul class="results">
       <li v-for="hit in hits" :key="hit.siteId + hit.video.id">
         <img v-if="hit.video.pic" :src="hit.video.pic" loading="lazy" alt="" />
@@ -108,7 +113,7 @@ function openOptions() {
         </div>
       </li>
     </ul>
-    <p v-if="!searching && !status" class="empty">聚合搜索你的全部 CMS 源</p>
+    <p v-if="!searching && !status" class="empty">聚合搜索你的全部 CMS 源<br /><a class="add-src-link" href="#" @click.prevent="openOptions">还没有源？去源管理添加 →</a></p>
   </div>
 </template>
 
@@ -127,7 +132,10 @@ function openOptions() {
 .searchbar input { flex: 1; min-width: 0; }
 button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
-.ghost { background: none; border: 1px solid #ccc; border-radius: 4px; padding: 2px 8px; }
+.ghost { all: unset; cursor: pointer; background: #1a4d8f; color: #fff; border-radius: 999px;
+  padding: 4px 12px; font-size: 12px; font-weight: 600; }
+.ghost:hover { background: #2260b3; }
+.add-src-link { color: #1a4d8f; font-weight: 600; margin-left: 6px; white-space: nowrap; }
 .status { color: #888; margin: 8px 0 4px; }
 .results { list-style: none; margin: 0; padding: 0; }
 .results li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eee; }
