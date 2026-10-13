@@ -39,6 +39,13 @@
       },
       "types": "./src/video/index.ts"
     },
+    "./video/utils/title-normalize": {
+      "import": {
+        "types": "./src/video/utils/title-normalize.ts",
+        "default": "./src/video/utils/title-normalize.ts"
+      },
+      "types": "./src/video/utils/title-normalize.ts"
+    },
     "./wallpaper": {
       "import": {
         "types": "./src/wallpaper/index.ts",

@@ -1,0 +1,36 @@
+// MV3 manifest（CRXJS 驱动构建：content script / popup / options / service worker 全从此文件生成产物）。
+// 图标刻意省略——chrome-extensions skill 强制规则 #1：引用的图标必须是真实存在且尺寸正确的文件，
+// 生成不了就整个省略（Chrome 用默认图标），绝不引用不存在的文件。
+import type { ManifestV3Export } from '@crxjs/vite-plugin'
+
+export default {
+  manifest_version: 3,
+  name: 'zplayer 接管助手',
+  description: '在任意剧集页接管播放器：识别内容，从聚合源直接播。批1：源管理 + 搜索。',
+  version: '0.1.0',
+  // dev 模式加载（chrome://extensions → 开发者模式 → 加载已解压 dist/），
+  // 不上 Chrome Web Store（VIP 场景与商店政策互斥，spec §1.1）
+  action: {
+    default_popup: 'src/popup/index.html',
+    default_title: 'zplayer',
+  },
+  options_ui: {
+    page: 'src/options/index.html',
+    open_in_tab: true,
+  },
+  background: {
+    service_worker: 'src/background/index.ts',
+    type: 'module',
+  },
+  // 批2 实装识别 + 浮条 + 覆盖层；批1 只验证 CRXJS content script 构建链路
+  content_scripts: [
+    {
+      matches: ['<all_urls>'],
+      js: ['src/content/index.ts'],
+      run_at: 'document_idle',
+    },
+  ],
+  permissions: ['storage'],
+  // CMS 源域名不可预知 + 批2 要在任意剧集页注入，只能全量；无商店审核顾虑（spec §1.1）
+  host_permissions: ['<all_urls>'],
+} satisfies ManifestV3Export
