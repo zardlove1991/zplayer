@@ -156,6 +156,26 @@ async function persist(next: Site[]): Promise<Site[]> {
   await saveSites(next)
   return next
 }
+
+// ---------- 设置开关（批3：浮条显隐 / 广告过滤） ----------
+const pillEnabled = ref(true)
+const adStripEnabled = ref(true)
+
+onMounted(async () => {
+  const got = await chrome.storage.local.get(['zplayer:pill-enabled', 'zplayer:ad-strip'])
+  if (typeof got?.['zplayer:pill-enabled'] === 'boolean') pillEnabled.value = got['zplayer:pill-enabled']
+  if (typeof got?.['zplayer:ad-strip'] === 'boolean') adStripEnabled.value = got['zplayer:ad-strip']
+})
+
+async function onTogglePill(enabled: boolean) {
+  pillEnabled.value = enabled
+  await chrome.storage.local.set({ 'zplayer:pill-enabled': enabled })
+}
+
+async function onToggleAdStrip(enabled: boolean) {
+  adStripEnabled.value = enabled
+  await chrome.storage.local.set({ 'zplayer:ad-strip': enabled })
+}
 </script>
 
 <template>
@@ -206,8 +226,27 @@ async function persist(next: Site[]): Promise<Site[]> {
         </tbody>
       </table>
     </section>
+
+    <section>
+      <h2>设置</h2>
+      <div class="toggles">
+        <label>
+          <input :checked="pillEnabled" type="checkbox" @change="onTogglePill(($event.target as HTMLInputElement).checked)" />
+          剧集页显示接管浮条（关闭后仍可从插件弹窗接管）
+        </label>
+        <label>
+          <input :checked="adStripEnabled" type="checkbox" @change="onToggleAdStrip(($event.target as HTMLInputElement).checked)" />
+          m3u8 广告过滤（ffzy/feifei 等广告 CDN 时长签名剥离）
+        </label>
+      </div>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.toggles { display: flex; flex-direction: column; gap: 8px; }
+.toggles label { display: flex; align-items: center; gap: 8px; }
+</style>
 
 <style scoped>
 .page { max-width: 860px; margin: 0 auto; padding: 24px 16px; font-size: 14px; }

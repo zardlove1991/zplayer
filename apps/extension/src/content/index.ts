@@ -1,11 +1,15 @@
-// content script 入口（批2）：识别 → 浮条 → 接管覆盖层。
+// content script 入口（批2+批3）：识别 → 浮条 → 接管覆盖层；popup 第二接管入口（tab 消息）；
+// 浮条显示开关（chrome.storage zplayer:pill-enabled，默认开，onChanged 实时生效——只管浮条，
+// popup 入口不受影响）。
 // SPA 站（爱优腾芒全是）URL/标题随路由变——不重载页面，1.5s 轮询 href+title 变化重识别。
-// 浮条与覆盖层都走 closed shadow root，防站点 CSS 污染与选择器冲突。
+// 浮条与覆盖层都走 open shadow root（DevTools 可查、冒烟可驱动；closed 防不了 host 被移除）。
 import { recognize } from '../recognition'
+import type { Recognition } from '../recognition'
 import { mountTakeoverOverlay } from './overlay'
+import type { TabStatusReply } from '../shared/messages'
+import { isTabRequest } from '../shared/messages'
 
 const PILL_HOST_ID = 'zplayer-ext-pill-host'
-const OVERLAY_FLAG = '__zplayerExtTakeoverActive'
 
 // 诊断锚点（AGENTS 教训：注入类问题全靠真机 console 分层定位）
 console.info('[zp-ext] content script loaded:', location.host)
@@ -14,17 +18,36 @@ let lastUrl = ''
 let lastTitle = ''
 let dismissedForUrl = '' // 用户点 × 的页面不再弹（同 URL 会话内）
 let overlayHandle: { destroy: () => void } | null = null
+let lastRec: Recognition | null = null
+let pillEnabled = true
+
+// 浮条开关：先读初值再首轮识别（否则首轮 recheck 在异步读完成前跑，默认开的浮条已经弹了）；
+// onChanged 实时生效后续变更
+;(async () => {
+  try {
+    const got = await chrome.storage.local.get('zplayer:pill-enabled')
+    if (typeof got?.['zplayer:pill-enabled'] === 'boolean') pillEnabled = got['zplayer:pill-enabled']
+  }
+  catch { /* 读不到按默认开 */ }
+  recheck()
+})()
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes['zplayer:pill-enabled']) {
+    pillEnabled = changes['zplayer:pill-enabled'].newValue !== false
+    if (!pillEnabled) removePill()
+    else recheck()
+  }
+})
 
 function removePill() {
   document.getElementById(PILL_HOST_ID)?.remove()
 }
 
-function showPill(rec: { title: string, episode?: number, confidence: string }) {
+function showPill(rec: Recognition) {
   removePill()
   const host = document.createElement('div')
   host.id = PILL_HOST_ID
   host.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;'
-  // open 而非 closed：理由同 overlay（DevTools 可查、browser-smoke 可驱动；closed 防不了 host 被移除）
   const shadow = host.attachShadow({ mode: 'open' })
   shadow.innerHTML = `
     <style>
@@ -48,16 +71,19 @@ function showPill(rec: { title: string, episode?: number, confidence: string }) 
   const root = shadow.querySelector('.pill') as HTMLElement
   root.querySelector('.take')?.addEventListener('click', () => {
     removePill()
-    if (!overlayHandle) {
-      overlayHandle = mountTakeoverOverlay(rec as any)
-      ;(window as any)[OVERLAY_FLAG] = true
-    }
+    startTakeover()
   })
   root.querySelector('.dismiss')?.addEventListener('click', () => {
     dismissedForUrl = location.href
     removePill()
   })
   document.documentElement.appendChild(host)
+}
+
+function startTakeover() {
+  if (!overlayHandle && lastRec) {
+    overlayHandle = mountTakeoverOverlay(lastRec)
+  }
 }
 
 function escapeHtml(s: string): string {
@@ -68,18 +94,19 @@ function recheck() {
   const url = location.href
   const title = document.title
   if (url === lastUrl && title === lastTitle) return
+  if (overlayHandle) return // 接管进行中，浮条不抢戏；也不记 lastUrl——关掉覆盖层后浮条能重新出现
   lastUrl = url
   lastTitle = title
-
-  if (overlayHandle) return // 接管进行中，浮条不抢戏
   if (dismissedForUrl === url) {
     removePill()
+    lastRec = null
     return
   }
 
   const rec = recognize(url, title)
   console.info('[zp-ext] recheck:', title.slice(0, 40), '→', rec ? `${rec.title}#${rec.episode ?? '-'}/${rec.confidence}` : 'null')
-  if (rec && rec.title) {
+  lastRec = rec
+  if (rec && rec.title && pillEnabled) {
     showPill(rec)
   }
   else {
@@ -87,10 +114,22 @@ function recheck() {
   }
 }
 
-// 初始 lastUrl/lastTitle 保持空串：首轮 recheck 必然通过「变化」守卫进入识别。
-// （曾经在这里预赋 location.href/document.title 再调 recheck——首轮被守卫弹回，
-//  静态页直进永远不识别，SPA 站也要等路由变化才醒，浏览器冒烟逮住的真 bug。）
-recheck()
+// popup 第二接管入口（chrome.tabs.sendMessage 定向到本 tab）
+chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: TabStatusReply | { ok: true }) => void) => {
+  if (!isTabRequest(msg)) return
+  if (msg.type === 'get-status') {
+    sendResponse({ recognition: lastRec, overlayActive: !!overlayHandle })
+  }
+  else if (msg.type === 'takeover') {
+    removePill()
+    startTakeover()
+    sendResponse({ ok: true })
+  }
+  // 同步 sendResponse，无需 return true
+})
+
+// 首轮 recheck 在上方「读开关」的 async IIFE 里跑（保证 pillEnabled 已知）；
+// 曾经在这里直接调 recheck——异步读完成前首轮已弹浮条，开关关了也不消失（浏览器冒烟逮住）。
 setInterval(recheck, 1500)
 
 // 站点整页跳转/刷新前的收尾无需处理（content script 随页面销毁）；

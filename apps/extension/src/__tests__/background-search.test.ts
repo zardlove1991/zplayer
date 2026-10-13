@@ -47,6 +47,8 @@ describe('background 聚合搜索编排', () => {
             listener = fn
           },
         },
+        // background 模块顶层还会注册 takeover Port 监听（本文件不测它，占位即可）
+        onConnect: { addListener: () => {} },
       },
       storage: {
         local: {

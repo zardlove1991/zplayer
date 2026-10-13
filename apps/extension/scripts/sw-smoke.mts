@@ -87,6 +87,11 @@ let listener: ((msg: unknown, sender: unknown, sendResponse: (r: unknown) => voi
         listener = fn
       },
     },
+    onConnect: {
+      addListener: (fn: (port: any) => void) => {
+        ;(globalThis as any).__zpOnConnect = fn
+      },
+    },
   },
   storage: {
     local: {
@@ -203,6 +208,47 @@ try {
 
   const rp5 = await resolvePlay(siteId, '404')
   check('视频不存在如实报错', rp5?.ok === false, rp5?.error)
+
+  // ---------- ⑥ takeover Port：自动选优全链（构建产物，episode 集号对齐端到端） ----------
+  function runTakeover(req: { keyword: string, episode?: number }): Promise<any[]> {
+    return new Promise((resolve, reject) => {
+      const onConnect = (globalThis as any).__zpOnConnect as ((port: any) => void) | undefined
+      if (!onConnect) {
+        reject(new Error('onConnect 未注册'))
+        return
+      }
+      const sent: any[] = []
+      let reqListener: ((m: unknown) => void) | undefined
+      const port: any = {
+        name: 'takeover',
+        onMessage: { addListener: (fn: (m: unknown) => void) => { reqListener = fn } },
+        postMessage: (m: unknown) => {
+          sent.push(m)
+          if ((m as any).type === 'done') resolve(sent)
+        },
+        disconnect: () => {},
+      }
+      onConnect(port)
+      if (!reqListener) {
+        reject(new Error('SW 未在 port 上注册 onMessage'))
+        return
+      }
+      reqListener(req)
+      setTimeout(() => reject(new Error('takeover 15s 超时')), 15000)
+    })
+  }
+
+  const tk = await runTakeover({ keyword: '测试', episode: 2 })
+  const tkDone = tk.find((m: any) => m.type === 'done') as any
+  check('takeover 自动选优 done ok', tkDone?.ok === true)
+  check('episode=2 集号对齐到第 2 集（带 sign 直链）', tkDone?.url === 'https://cdn.example.com/s2/index.m3u8?sign=x', tkDone?.url)
+  check('chosen 回传候选信息', tkDone?.chosen?.siteId === siteId)
+  check('换源候选列表带回（带分数）', Array.isArray(tkDone?.candidates) && tkDone.candidates.length >= 1 && tkDone.candidates[0].score > 0)
+  check('进度事件流式回传', tk.some((m: any) => m.type === 'progress' && m.tried === 1))
+
+  const tkFail = await runTakeover({ keyword: '不存在的片名xyz' })
+  const tkFailDone = tkFail.find((m: any) => m.type === 'done') as any
+  check('无命中 takeover 如实失败', tkFailDone?.ok === false)
 }
 catch (err) {
   failures.push(`异常退出：${err instanceof Error ? err.stack || err.message : String(err)}`)

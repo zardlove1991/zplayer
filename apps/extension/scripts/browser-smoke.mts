@@ -38,7 +38,11 @@ catch (err) {
 }
 const streamFiles = new Map<string, Buffer>()
 for (const f of await readdir(tmp)) {
-  streamFiles.set(`/${f}`, await readFile(path.join(tmp, f)))
+  const buf = await readFile(path.join(tmp, f))
+  streamFiles.set(`/${f}`, buf)
+  // 两集别名：playlist 内 segment 相对路径按 playlist URL 解析，别名目录要整份映射
+  streamFiles.set(`/ep1/${f}`, buf)
+  streamFiles.set(`/ep2/${f}`, buf)
 }
 
 // ---------- 2. 本地服务：假剧集页 + 假 CMS + HLS ----------
@@ -70,7 +74,7 @@ const server = createServer(async (req, res) => {
           vod_id: 101,
           vod_name: '测试连续剧',
           vod_play_from: 'ffzy',
-          vod_play_url: `第1集$${base}/index.m3u8`,
+          vod_play_url: `第1集$${base}/ep1/index.m3u8#第2集$${base}/ep2/index.m3u8`,
         }],
       }))
       return
@@ -243,36 +247,27 @@ try {
   const pillText = await waitFor(cdp, `document.getElementById('zplayer-ext-pill-host')?.shadowRoot?.querySelector('.name')?.textContent || ''`, 5000, '浮条文案')
   check('浮条文案含剧名与集数', /测试连续剧/.test(String(pillText)) && /第\s*3\s*集/.test(String(pillText)), pillText)
 
-  // 点「接管播放」→ 覆盖层
+  // 点「接管播放」→ 覆盖层（批3：接管即自动选优，无需手动点候选）
   await evalJs(cdp, `document.getElementById('zplayer-ext-pill-host')?.shadowRoot?.querySelector('.take')?.click()`)
   await waitFor(cdp, `!!document.getElementById('zplayer-ext-overlay-host')`, 8000, '覆盖层挂载')
   check('接管覆盖层挂载', true)
 
-  // 候选列表（假 CMS 搜索结果）
-  let hitCount: unknown
-  try {
-    hitCount = await waitFor(cdp, `(document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelectorAll('.zp-hit') || []).length`, 12000, '候选列表渲染')
-  }
-  catch (err) {
-    // 现场：覆盖层状态行 + 侧栏文本 + SW 是否存活（/json/list 里的 service_worker target）
-    const status = await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-status')?.textContent || '(无)'`)
-    const side = await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-side-list')?.textContent?.slice(0, 120) || '(无)'`)
-    const swTargets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
-    cdp.consoleLog.push(`[overlay-status] ${status}`)
-    cdp.consoleLog.push(`[overlay-side] ${side}`)
-    cdp.consoleLog.push(`[sw-targets] ${swTargets.filter((t: any) => t.type === 'service_worker').map((t: any) => t.url).join(', ') || '(无 SW target!)'}`)
-    throw err
-  }
-  check('候选列表渲染（假 CMS 命中 1 条）', Number(hitCount) === 1, hitCount)
-
-  // 点候选 → resolve-play → hls.js 播放真实流
-  await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-hit')?.click()`)
+  // 自动选优（takeover Port）→ resolve → hls.js 播放真实流
   const videoState = await waitFor(cdp, `(() => {
     const v = document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('video')
     if (!v) return null
     return v.readyState >= 2 && Number.isFinite(v.duration) ? { duration: v.duration, w: v.videoWidth, h: v.videoHeight } : null
-  })()`, 20000, '视频出画面（readyState≥2 + duration）')
-  check('视频真实出画面（hls.js + 本地流）', Number(videoState?.duration) >= 9 && Number(videoState?.w) === 640, videoState)
+  })()`, 25000, '自动选优出画面（readyState≥2 + duration）')
+  check('自动选优真实出画面（hls.js + 本地流）', Number(videoState?.duration) >= 9 && Number(videoState?.w) === 640, videoState)
+
+  // 换源候选（带分数）在侧栏渲染
+  const hitCount = await waitFor(cdp, `(document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelectorAll('.zp-hit') || []).length`, 10000, '换源候选渲染')
+  check('换源候选面板渲染（带分数）', Number(hitCount) >= 1, hitCount)
+
+  // 批3 控制条按钮：换源 + 桌面端接力存在
+  const controlsText = await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-controls')?.textContent || ''`)
+  check('控制条含「换源」按钮', controlsText.includes('换源'), controlsText)
+  check('控制条含「桌面端」接力按钮', controlsText.includes('桌面端'), '')
 
   // 播放推进断言（1s 后 currentTime > 0）
   await new Promise(r => setTimeout(r, 1200))
@@ -280,7 +275,7 @@ try {
   check('播放推进（currentTime > 0）', Number(t) > 0, t)
 
   const statusText = await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-status')?.textContent`)
-  check('状态行含「播放中」与集数', /播放中/.test(String(statusText)) && /1\/1/.test(String(statusText)), statusText)
+  check('状态行含「播放中」与集数', /播放中/.test(String(statusText)) && /第\s*1\/\d+\s*集/.test(String(statusText)), statusText)
 
   // 覆盖层定位在原播放器矩形上
   const covered = await evalJs(cdp, `(() => {
@@ -300,6 +295,128 @@ try {
   await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-close')?.click()`)
   await waitFor(cdp, `!document.getElementById('zplayer-ext-overlay-host')`, 5000, '覆盖层移除')
   check('关闭后覆盖层移除', true)
+
+  // ---------- 批3：浮条开关（关闭 → 重进页面不弹浮条） ----------
+  await cdp.send('Page.navigate', { url: `chrome-extension://${extId}/src/options/index.html` })
+  await waitFor(cdp, `!!document.querySelector('#app')`, 8000, 'options 页（开关轮）')
+  await evalJs(cdp, `chrome.storage.local.set({ 'zplayer:pill-enabled': false }).then(() => true)`)
+
+  await cdp.send('Page.navigate', { url: `${base}/episode.html` })
+  await new Promise(r => setTimeout(r, 2500)) // recheck 轮询 1.5s，留足时间观察「不该出现」的浮条
+  const pillGone = await evalJs(cdp, `!document.getElementById('zplayer-ext-pill-host')`)
+  check('浮条开关关闭后不弹（识别仍运行）', pillGone === true)
+
+  // 还原默认开（不留脏状态）
+  await cdp.send('Page.navigate', { url: `chrome-extension://${extId}/src/options/index.html` })
+  await waitFor(cdp, `!!document.querySelector('#app')`, 8000, 'options 页（还原）')
+  await evalJs(cdp, `chrome.storage.local.set({ 'zplayer:pill-enabled': true }).then(() => true)`)
+
+  // ---------- 批3 审核：popup 第二入口 + 选集切换 + 换源点击 ----------
+  // 回到剧集页，浮条重新出现
+  await cdp.send('Page.navigate', { url: `${base}/episode.html` })
+  await waitFor(cdp, `!!document.getElementById('zplayer-ext-pill-host')`, 10000, '浮条（popup 轮）')
+
+  // popup 以「后台标签」打开（还原真实时序：episode 页保持 active，popup 查 active tab 才能拿到它）
+  const browserWsUrl = (await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json()).webSocketDebuggerUrl
+  const bws = new WebSocket(browserWsUrl)
+  await new Promise<void>((res, rej) => { bws.onopen = () => res(); bws.onerror = () => rej(new Error('browser WS 连接失败')) })
+  let bseq = 0
+  const bPending = new Map<number, (v: any) => void>()
+  bws.onmessage = (ev: MessageEvent) => {
+    const msg = JSON.parse(String(ev.data))
+    if (msg.id && bPending.has(msg.id)) {
+      bPending.get(msg.id)!(msg.result)
+      bPending.delete(msg.id)
+    }
+  }
+  const bSend = (method: string, params: Record<string, unknown> = {}) => new Promise<any>((resolve) => {
+    const id = ++bseq
+    bPending.set(id, resolve)
+    bws.send(JSON.stringify({ id, method, params }))
+  })
+  const created = await bSend('Target.createTarget', { url: `chrome-extension://${extId}/src/popup/index.html`, background: true })
+
+  // 等 popup 页 target 出现并连接第二个会话
+  let popupTarget: any
+  for (let i = 0; i < 30 && !popupTarget; i++) {
+    const list = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()
+    popupTarget = list.find((t: any) => t.type === 'page' && String(t.url).includes('/src/popup/'))
+    if (!popupTarget) await new Promise(r => setTimeout(r, 300))
+  }
+  if (!popupTarget) throw new Error('popup 页 target 未出现')
+
+  const popupCdp = await (async () => {
+    const ws = new WebSocket(popupTarget.webSocketDebuggerUrl)
+    await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = () => rej(new Error('popup WS 失败')) })
+    let seq = 0
+    const pending = new Map<number, { resolve: (v: any) => void, reject: (e: Error) => void }>()
+    ws.onmessage = (ev: MessageEvent) => {
+      const msg = JSON.parse(String(ev.data))
+      if (msg.id && pending.has(msg.id)) {
+        const p = pending.get(msg.id)!
+        pending.delete(msg.id)
+        if (msg.error) p.reject(new Error(msg.error.message))
+        else p.resolve(msg.result)
+      }
+    }
+    const send = (method: string, params: Record<string, unknown> = {}) => new Promise<any>((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, { resolve, reject })
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+    return { send, eval: async (expr: string) => {
+      const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })
+      return r?.result?.value
+    }, close: () => ws.close() }
+  })()
+  await popupCdp.send('Runtime.enable')
+
+  const popupTakeoverText = await (async () => {
+    for (let i = 0; i < 20; i++) {
+      const t = await popupCdp.eval(`document.querySelector('.page-status')?.textContent || ''`)
+      if (t && t.includes('测试连续剧')) return t
+      await new Promise(r => setTimeout(r, 300))
+    }
+    return ''
+  })()
+  check('popup 显示当前页识别结果（active tab 命中）', popupTakeoverText.includes('测试连续剧'), popupTakeoverText)
+
+  // 点 popup 的「接管当前页」→ 主标签页浮层挂起并自动选优出画面
+  await popupCdp.eval(`document.querySelector('.takeover')?.click()`)
+  const popupVideoState = await waitFor(cdp, `(() => {
+    const v = document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('video')
+    if (!v) return null
+    return v.readyState >= 2 && Number.isFinite(v.duration) ? { d: v.duration } : null
+  })()`, 25000, 'popup 入口自动选优出画面')
+  check('popup 入口接管成功并出画面', Number(popupVideoState?.d) >= 9, popupVideoState)
+
+  // 选集切换：点第 2 集 → 状态行第 2/2 集、视频重新就绪
+  await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelectorAll('.zp-ep')[1]?.click()`)
+  const ep2Status = await waitFor(cdp, `(() => {
+    const s = document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-status')?.textContent || ''
+    return s.includes('2/2') ? s : ''
+  })()`, 20000, '选集切换到第 2 集')
+  check('选集网格切换到第 2 集', ep2Status.includes('2/2'), ep2Status)
+  const ep2Video = await waitFor(cdp, `(() => {
+    const v = document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('video')
+    return v && v.readyState >= 2 ? 1 : null
+  })()`, 15000, '第 2 集重新就绪')
+  check('第 2 集重新出画面', ep2Video === 1)
+
+  // 换源候选点击（单候选=当前源）：重播回到第 1 集（episodeNumber 对齐：识别的是第 3 集，
+  // 集号对齐不上回退第 1 集）
+  await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-hit')?.click()`)
+  const switchBackStatus = await waitFor(cdp, `(() => {
+    const s = document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-status')?.textContent || ''
+    return s.includes('1/2') ? s : ''
+  })()`, 20000, '换源点击重播')
+  check('换源候选点击重播（集号对齐回退第 1 集）', switchBackStatus.includes('1/2'), switchBackStatus)
+
+  // 收尾：关覆盖层 + 关 popup 标签
+  await evalJs(cdp, `document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelector('.zp-close')?.click()`)
+  await bSend('Target.closeTarget', { targetId: created.targetId }).catch(() => { /* 已关 */ })
+  popupCdp.close()
+  bws.close()
 
   cdp.close()
 }
