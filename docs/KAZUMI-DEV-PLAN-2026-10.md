@@ -139,6 +139,23 @@ shared/desktop/TV typecheck 绿、mobile 基线 27 错误不含 ploader 且 esli
 layer removed`）；ffzy play9 播放不变；双关任一关闭行为与当前完全一致。**mobile 真机
 四分支清单**（若将来接设置入口再验）。
 
+**独立审核记录（2026-10-13，四线升级法）**：
+1. **全文字节比对**（parity 原来只比段数——URI 重写两侧设计不同所致；失效 DISC 清理的
+   双端分歧在段数上不可见但对 hls.js 解码有害）：对齐重写函数后比全文 3 形态
+   （贴片/三贴片中夹/守卫跳过）全部一致 ✓；
+2. **阈值边界探测**：30% 精确边界正确（恰 30% 留、略小删，严格 `<` 生效）；探针自身两处
+   设计错误（漏 `!`、未隔离规则——主导 ≥100s 时 30% 规则先于边缘规则兜住）如实记录，
+   非实现问题；
+3. **变异验证 → 抓到 parity 真盲区**：`SHORT_RATIO` 0.3→0.4 变异后 parity 仍全绿——
+   存量样例都离阈值很远，**阈值漂移不会被 parity 抓住**。修复：+2 阈值邻接样例
+   （130s 组 vs 420s 主导=30% 邻接；25s 贴片 vs 80s 主导=边缘规则唯一独立作用域，
+   主导 ≥100s 时 30% 规则会先兜住故用短 clip），回环验证两个阈值分别变异 → 各自精准
+   红 → 还原全绿。parity 现 24/24；
+4. **设置链路复核**：readAdStripGenericEnabled 的 localStorage 兜底 key 'player' 与
+   persistedstate 默认（store $id）一致，照 2026-08 起在产的 readAdStripEnabled 同款 ✓。
+
+**审核产出**：parity +2 变异灵敏样例（scripts/verify-ploader-parity.mjs）；实现层零改动。
+
 **回滚**：全链默认关（store 字段 false / opts undefined / IIFE 参数 false），任何一层
 revert 即净。
 

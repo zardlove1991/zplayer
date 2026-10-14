@@ -281,6 +281,30 @@ samples.push(
       + CONTENT_SEG(5) + '#EXT-X-ENDLIST\n',
     expectStrip: 18,
   },
+  // ── 阈值邻接样例（批次 C 审核补）：样例贴近阈值, 包层阈值被误改时双端分歧 → parity 红 ──
+  // SHORT_RATIO 邻接: 中间组 130s ≥ 主导 420s 的 30%(=126) → 不删; 阈值误改 0.4(=168) 会删 → 红
+  {
+    name: '通用层 30% 阈值邻接: 130s 组 vs 420s 主导 (应 strip 0 — 变异灵敏样例)',
+    hostname: 'unknown-ad-cdn.test',
+    generic: true,
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n'
+      + Array.from({ length: 100 }, (_, i) => `#EXTINF:4.2,\nmain-${i}.ts\n`).join('')
+      + '#EXT-X-DISCONTINUITY\n#EXTINF:65.0,\nmid-1.ts\n#EXTINF:65.0,\nmid-2.ts\n#EXT-X-ENDLIST\n',
+    expectStrip: 0,
+  },
+  // EDGE 规则邻接 (短 clip 是 edge 规则的独立作用域——主导 ≥100s 时 30% 规则先兜住):
+  // 贴片 25s: ≥主导 80s 的 30%(=24) 走不了 30% 规则, 只能靠「首末组 <30s」删; 阈值误改 20 会留 → 红
+  {
+    name: '通用层 边缘 30s 阈值邻接: 25s 贴片 vs 80s 主导 (应 strip 5 — 变异灵敏样例)',
+    hostname: 'unknown-ad-cdn.test',
+    generic: true,
+    text: '#EXTM3U\n#EXT-X-VERSION:3\n'
+      + Array.from({ length: 5 }, (_, i) => `#EXTINF:5.0,\npre-${i}.ts\n`).join('')
+      + '#EXT-X-DISCONTINUITY\n'
+      + Array.from({ length: 40 }, (_, i) => `#EXTINF:2.0,\nmain-${i}.ts\n`).join('')
+      + '#EXT-X-ENDLIST\n',
+    expectStrip: 5,
+  },
 )
 
 console.log('=== ploader-string vs m3u8-strip 一致性验证 ===\n')
