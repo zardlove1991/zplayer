@@ -29,6 +29,7 @@ import { useVideoCacheStore } from './stores/video-cache'
 import type { CachedEpisode, EpisodeMeta } from './types'
 import type { ParsedM3U8 } from './m3u8'
 import { detectCacheType } from './probe'
+import { parallelWithLimit } from '../core/concurrency'
 import { parseM3U8, rewriteM3U8 } from './m3u8'
 import { filterAdsFromM3u8 } from './ad-filter'
 import { extractResourceRefs, rewriteHtmlRefs } from './html'
@@ -684,23 +685,23 @@ export function useVideoCache() {
     batchStates.value.set(opts.showKey, ctrl)
     console.log(`[batch] 注册 controller showKey=${opts.showKey}(当前共 ${batchStates.value.size} 个批量)`)
 
-    // ③ worker pool
-    const results: Array<{ key: string, ok: boolean, reason?: string }> = []
-    let idx = 0
-    async function worker() {
-      while (!ctrl.cancelled && idx < inputs.length) {
-        const input = inputs[idx++]
-        console.log(`[batch] worker 取集 epKey=${input.epKey} idx=${idx - 1}/${inputs.length}`)
+    // ③ worker pool（批次 E 收敛到 parallelWithLimit）：shouldContinue 拉取门 =
+    // 原 while(!ctrl.cancelled) 语义——取消后不再派发新集，in-flight 集自然完成。
+    // worker 返回结果对象，收集到的数组按输入位序（原实现按完成序 push，消费方
+    // 只做计数/过滤，位序更对齐）。
+    const results = await parallelWithLimit(
+      inputs,
+      concurrency,
+      async (input) => {
+        console.log(`[batch] worker 取集 epKey=${input.epKey}`)
         // 已缓存集(之前单集下过 / 别处在下)→ 幂等跳过,不计失败(避免 toast「失败 N 集」误导)
         const existing = store.lookup(input.siteId, input.videoId, input.epKey)
         if (existing && (existing.status === 'downloading' || existing.status === 'completed')) {
-          console.log(`[batch] worker 跳过已缓存 epKey=${input.epKey} status=${existing!.status}`)
-          results.push({ key: input.epKey, ok: true, reason: '已在缓存中' })
-          continue
+          console.log(`[batch] worker 跳过已缓存 epKey=${input.epKey} status=${existing.status}`)
+          return { key: input.epKey, ok: true, reason: '已在缓存中' }
         }
         const r = await download(input, { skipNetworkCheck: true, skipWifiCheck: opts.skipWifiCheck })
         console.log(`[batch] 集完成 epKey=${input.epKey} ok=${r.ok}${r.ok ? '' : ` reason=${r.reason}`}`)
-        results.push({ key: input.epKey, ok: r.ok, reason: r.ok ? undefined : r.reason })
         if (!r.ok) {
           // 行为修复②（desktop→mobile）：download() early return（磁盘不足/源不支持）不改
           // entry 状态，上面预创建的 queued 占位会残留成"排队中"僵尸，清掉它。
@@ -711,9 +712,13 @@ export function useVideoCache() {
           // 磁盘不足 → 停整批(后续集也会失败,无谓重试)
           if (r.reason && r.reason.includes('磁盘')) ctrl.cancelled = true
         }
-      }
-    }
-    await Promise.all(Array.from({ length: concurrency }, () => worker()))
+        return { key: input.epKey, ok: r.ok, reason: r.ok ? undefined : r.reason }
+      },
+      { shouldContinue: () => !ctrl.cancelled },
+    ).then(rs => rs.filter(r => r !== undefined))
+    // ↑ shouldContinue 早停时 parallelWithLimit 返回稀疏数组（未派发项是运行时洞，
+    //   类型上不可见）——过滤成与原实现等价的「仅已执行项」列表：for...of 对洞
+    //   yield undefined 会炸，length 会把未派发项算进失败数（审核修复，2026-10-14）
 
     batchStates.value.delete(opts.showKey)
 

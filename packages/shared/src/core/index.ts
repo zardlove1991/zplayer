@@ -17,5 +17,6 @@ export * from './url'
 export * from './webdav'
 export * from './github'
 export * from './rule-diagnostics'
+export * from './concurrency'
 // 副作用：登记各持久化 store 的 schema 迁移（import @zplayer/shared/core 即生效，三个 main 不必各自记得）
 import './persist-migrations'

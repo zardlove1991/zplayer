@@ -195,14 +195,54 @@ desktop typecheck 立刻暴露——类型检查抓住自己的漏）;②全量�
 
 **方向 8（共享规则内核）挂在本批之后**：诊断通道稳定运行一轮后，三处 selector 求值收口时接口一次到位。
 
-## 批次 E：并发原语收编（方向 6，可在任意两批间穿插）
+## 批次 E：并发原语收编（方向 6，2026-10-14 已落地）
 
-**范围**：`packages/shared/src/core/concurrency/` 新增 `singleFlight` / `workerPool` / `rateLimiter` 三原语（各 ~30 行纯函数 + 单测），替换/收敛五个消费点：
-- `useFilm.ts` 跨源搜索加 singleFlight（同关键词并发去重）
-- `useTorrentSearch.ts:197` 裸 `Promise.all` 收敛
-- `site-probe.ts:250` / `comic-updates.ts:236` / `use-video-cache.ts:712` 三处手写 worker pool 换统一实现（**并发语义逐一对齐**：COMIC_REFRESH_CONCURRENCY、集级 concurrency 默认 3 等）
+**实施实录**（与原计划一处修正）：池原语**已存在**——`novel/utils/concurrency.ts::parallelWithLimit`
+（novel 域路径但通用形态，novel 三处已在用）。故不另起 `core/concurrency/` 目录从零写，
+而是**晋升 + 补齐**：实现挪到 `core/concurrency.ts`（唯一事实源），novel 原路径留 re-export
+垫片（三个既有 import 方零改动）。
 
-**验收**：`pnpm test` 全绿；三处收敛点行为等价（并发上限、取消语义不变）；useFilm 同关键词连点只发一轮请求。
+**动文件**：
+- `packages/shared/src/core/concurrency.ts`（新）——`parallelWithLimit`（+可选 `shouldContinue`
+  拉取门：false 后不再派发新任务、in-flight 自然完成——批量下载 cancel 语义靠它精确保持）+
+  `createSingleFlight`（同 key 共享 in-flight Promise，settle 清理，错误共享）+
+  `createRateLimiter`（相邻启动间隔 ≥ period，串行排队；**当前无消费方**，预置原语+测试锁
+  语义，后续按需接入——如实记录）；core index 导出
+- `packages/shared/src/novel/utils/concurrency.ts` —— 改 re-export 垫片
+- `video/composables/useFilm.ts` —— 模块级 singleFlight 包 crossSourceSearch：**同关键词
+  连点/多组件并发只打一轮**（共享结果数组按引用，消费方只读）；8s race 语义不动
+- `torrent-search/composables/useTorrentSearch.ts` —— 裸 `Promise.all` → `parallelWithLimit`
+  上限 6（**有意的行为变化**：源 >6 时防突发；结果渐进更新语义不变，如实记录）
+- `video/site-probe.ts` —— 手写游标池 → parallelWithLimit 逐项判定：break/排空语义映射为
+  「条件不满足记 skipped」（attempts 内容不变、顺序可能不同——只做 UI 展示与聚合无顺序语义）
+- `comic/stores/comic-updates.ts` —— 手写池 → parallelWithLimit（COMIC_REFRESH_CONCURRENCY=2
+  不变，逐项语义逐字保留）
+- `video-cache/use-video-cache.ts` —— 批量下载池 → parallelWithLimit + `shouldContinue:
+  !ctrl.cancelled`（取消后不再派发新集、in-flight 自然完成 = 原 while 语义）；**结果序从完成序
+  变输入位序**——已核两端消费方（CacheAllButton / mobile detail）只做 `filter(r=>r.ok).length`
+  计数，无顺序依赖
+- `core/__tests__/concurrency.test.ts` —— +7 用例（singleFlight 去重/错误共享/再起飞、
+  rateLimiter 间隔/失败不堵队列、shouldContinue 拉取门、limit=1 保序回归）
+
+**验证**：shared 全量 1534（+7）；shared/desktop/TV typecheck 绿；mobile 27 基线不变。
+novel 既有 concurrency.test.ts 经垫片照常绿。**待实测（轻）**：搜索页连点同一关键词
+观察网络面板只出一轮请求；批量缓存取消行为不变。
+
+**独立审核记录（2026-10-14，抓到一个真 bug 并修复）**：
+1. **稀疏数组洞 bug（审核主线发现）**：`shouldContinue` 早停后 `parallelWithLimit` 返回
+   带洞的稀疏数组——use-video-cache 取消路径 `for...of` 遍历结果（数组迭代器**不跳洞**，
+   yield undefined）→ 第 727 行 `r.ok` 直接 TypeError 崩溃；且 `results.length` 把未派发项
+   算进失败数（toast 误报「N 集暂不支持缓存」）。**修复**：池结果 `.filter(r => r !== undefined)`
+   归一回「仅已执行项」+ 原语契约测试锁定（洞语义显式断言，消费方必须过滤）；
+2. **singleFlight 共享引用隔离**：并发调用方共享同一结果数组引用（原语义各自独立）——
+   useFilm 出口加 shallow copy per caller，排序/过滤互不干扰；
+3. **变异验证**：去掉 singleFlight 的 settle 清理 → 「再起飞」用例 ×2 精准红 → 还原绿；
+4. **等价性证据**：site-probe.test.ts / use-video-cache.test.ts（存量）经收敛后照常绿；
+   cursor 无残留；comic-updates 逐项语义逐字比对无漂移；
+5. 复验：shared 1535（+1 契约用例）、shared/desktop/TV typecheck 0 错、mobile typecheck
+   0 错（低于 27 基线——存量债务向好，非本批引入）。
+
+**回滚**：五消费点各自独立可 revert；垫片保证 novel 侧永不感知。
 
 ## 批次 F：追番状态机 4 态（方向 5，做前重排）
 

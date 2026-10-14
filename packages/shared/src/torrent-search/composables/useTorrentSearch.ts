@@ -13,6 +13,7 @@ import type { TorrentSearchResult, TorrentSearchSourceKind } from '../types'
 import { useTorrentSearchStore } from '../stores/torrent-search'
 // 内置聚合源的服务地址/令牌跟网盘搜索页同一份配置（pansou 实例全局唯一），实时取避免双写漂移
 import { usePanStore } from '../../pan/stores/pan'
+import { parallelWithLimit } from '../../core/concurrency'
 
 /** 单个源的运行状态（UI 源状态条 + 失败重试） */
 export interface TorrentSourceState {
@@ -194,7 +195,9 @@ export function useTorrentSearch() {
       return
     }
 
-    await Promise.all(targets.map(src => runSource(src, kw, seq)))
+    // 源级并发收敛（批次 E）：原裸 Promise.all 全并发；上限 6 防突发
+    // （结果渐进更新语义不变——runSource 内部各自落 results）
+    await parallelWithLimit(targets, 6, src => runSource(src, kw, seq))
     if (seq !== searchSeq) return
     loading.value = false
     // 先相关性（沾边结果沉底）再热度（做种数），settle 后统一排不闪烁
