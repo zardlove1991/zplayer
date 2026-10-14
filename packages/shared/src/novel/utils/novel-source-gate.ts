@@ -57,6 +57,56 @@ export function reportSourceOutcome(siteKey: string, ok: boolean): void {
   else _sourceBreaker.set(siteKey, { skipUntil: Date.now() + SOURCE_BREAKER_COOLDOWN_MS })
 }
 
+// ─── 熔断可见性（批次 D：源诊断面板消费——gate 静默跳过时用户不知道源为什么没数据） ──
+
+export interface GatedSourceInfo {
+  key: string
+  /** breaker=会话熔断（可解除）；health=源管理健康检测判 fail（1h，去源管理重新检测） */
+  reason: 'breaker' | 'health'
+  /** breaker：冷却截止时间戳；health：0 */
+  until: number
+}
+
+/**
+ * 列出当前被门控的源（健康门控或会话熔断）。入参传已知源 key 列表
+ * （面板从 novel-source store 的 customRules 取），返回按 reason 分类明细。
+ */
+export function listGatedSources(siteKeys: string[]): GatedSourceInfo[] {
+  const out: GatedSourceInfo[] = []
+  for (const key of siteKeys) {
+    let reason: GatedSourceInfo['reason'] | null = null
+    let until = 0
+    try {
+      const healthResults = useNovelSourceHealthStore().results
+      const h = healthResults[key]
+      if (
+        h && !isNovelHealthStale(key, healthResults)
+        && (h.capabilities?.connect === 'fail' || h.capabilities?.search === 'fail')
+      ) reason = 'health'
+    }
+    catch { /* Pinia 未就绪：健康层不门控 */ }
+    if (!reason) {
+      const skipUntil = _sourceBreaker.get(key)?.skipUntil || 0
+      if (skipUntil > Date.now()) {
+        reason = 'breaker'
+        until = skipUntil
+      }
+    }
+    if (reason) out.push({ key, reason, until })
+  }
+  return out
+}
+
+/** 解除单源会话熔断（健康门控不在此清——那是源管理检测的结果，去那边重新检测）。 */
+export function clearSourceBreaker(siteKey: string): void {
+  _sourceBreaker.delete(siteKey)
+}
+
+/** 解除全部会话熔断（面板「重载规则源」组合动作的一部分）。 */
+export function clearAllSourceBreakers(): void {
+  _sourceBreaker.clear()
+}
+
 /**
  * 单源请求超时包装：超时以 Error(label) 拒绝；输家 promise 挂 no-op catch
  * 防止迟到 reject 变成 unhandled rejection；计时器在 settle 后清理。

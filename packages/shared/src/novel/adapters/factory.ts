@@ -27,7 +27,7 @@ const _customRuleKeys = new Set<string>()
 /** updatedAt 快照：规则重导（LWW 更新）后据此替换旧 adapter 实例 */
 const _customRuleVersions = new Map<string, number>()
 
-function ruleKeyFromOrigin(origin: string): string {
+export function ruleKeyFromOrigin(origin: string): string {
   return origin
     .replace(/^https?:\/\//, '')
     .replace(/[./]/g, '_')

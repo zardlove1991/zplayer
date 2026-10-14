@@ -22,6 +22,7 @@ import type {
   ComicSelectorRule, ComicSourceRule,
 } from '../rule-types'
 import { extractScriptJson, fetchText, getByPath, looseJsonParse, sanitizeDescription } from '../utils'
+import { beginRuleDiag, diagNet, diagNote, endRuleDiag, type RuleDiagSession } from '../../../core/rule-diagnostics'
 
 /** 目录分页大小（getChapters 按此切片，缓存内切片无额外请求） */
 const CHAPTER_PAGE_SIZE = 200
@@ -58,12 +59,62 @@ export class RuleBasedComicAdapter implements IComicAdapter {
     }
   }
 
+  // ─── 诊断（批次 D）：text() 网络扼点 + withDiag 操作包装 + extract 未命中计数 ───
+
+  private _diag: RuleDiagSession | null = null
+
+  private text(url: string, options?: Parameters<typeof fetchText>[1]): Promise<string> {
+    const s = this._diag
+    if (!s) return fetchText(url, options)
+    const t0 = Date.now()
+    return fetchText(url, options).then(
+      (html) => {
+        diagNet(s, url, Date.now() - t0, true, `${html.length}B`)
+        return html
+      },
+      (e) => {
+        diagNet(s, url, Date.now() - t0, false, (e as Error)?.message)
+        throw e
+      },
+    )
+  }
+
+  /** 操作级诊断包装（同源并发时 session 单槽可能混记，诊断粒度可接受——与 novel 引擎同款）。 */
+  private async withDiag<T>(op: string, fn: () => Promise<T>): Promise<T> {
+    const s = beginRuleDiag({ domain: 'comic', source: this.key, sourceName: this.name, op })
+    const prev = this._diag
+    this._diag = s
+    try {
+      const r = await fn()
+      const detail = Array.isArray(r) ? `${r.length} 项`
+        : r && typeof r === 'object' && 'pages' in (r as Record<string, unknown>)
+          ? `${(r as unknown as { pages: unknown[] }).pages.length} 图`
+          : '完成'
+      endRuleDiag(s, true, detail)
+      return r
+    }
+    catch (e) {
+      endRuleDiag(s, false, (e as Error)?.message || String(e))
+      throw e
+    }
+    finally {
+      this._diag = prev
+    }
+  }
+
+  private miss(key: string): void {
+    diagNote(this._diag, key)
+  }
+
   // ─── Search ────────────────────────────────────────────────
 
   async search(keyword: string, page = 1): Promise<ComicListItem[]> {
     if (!this.rule.search) return []
+    return this.withDiag('search', () => this.searchImpl(keyword, page))
+  }
 
-    const { pathname, method, query, rules, cookies, pageParam } = this.rule.search
+  private async searchImpl(keyword: string, page: number): Promise<ComicListItem[]> {
+    const { pathname, method, query, rules, cookies, pageParam } = this.rule.search!
     let url = this.buildUrl(pathname, query, keyword)
     if (pageParam && page > 1) url = this.appendQuery(url, pageParam, String(page))
     const headers = cookies ? { Cookie: this.parseCookies(cookies) } : undefined
@@ -73,7 +124,7 @@ export class RuleBasedComicAdapter implements IComicAdapter {
       html = await this.fetchPost(url, query, keyword, headers)
     }
     else {
-      html = await fetchText(url, { headers })
+      html = await this.text(url, { headers })
     }
     if (!html) return []
 
@@ -85,8 +136,11 @@ export class RuleBasedComicAdapter implements IComicAdapter {
 
   async getBookDetail(bookId: string): Promise<ComicBook> {
     if (!this.rule.catalogs) throw new Error(`${this.name}: 不支持详情查询`)
+    return this.withDiag('detail', () => this.getBookDetailImpl(bookId))
+  }
 
-    const { rules, urlTemplate, idRegex } = this.rule.catalogs
+  private async getBookDetailImpl(bookId: string): Promise<ComicBook> {
+    const { rules, urlTemplate, idRegex } = this.rule.catalogs!
 
     // 详情页 URL：bookId 是完整 URL 直接用；否则尝试按目录模板拼
     const detailUrl = bookId.startsWith('http')
@@ -104,8 +158,8 @@ export class RuleBasedComicAdapter implements IComicAdapter {
 
     // 并行抓详情页 + 目录页；单页失败不阻塞整体
     const [detailHtml, tocHtml] = await Promise.all([
-      infoUrl ? fetchText(infoUrl).catch(() => '') : Promise.resolve(''),
-      tocUrl !== infoUrl ? fetchText(tocUrl).catch(() => '') : Promise.resolve(''),
+      infoUrl ? this.text(infoUrl).catch(() => '') : Promise.resolve(''),
+      tocUrl !== infoUrl ? this.text(tocUrl).catch(() => '') : Promise.resolve(''),
     ])
 
     if (!detailHtml && !tocHtml) throw new Error(`${this.name}: 获取详情页失败`)
@@ -149,7 +203,10 @@ export class RuleBasedComicAdapter implements IComicAdapter {
 
   async getChapters(bookId: string, groupId: string, page = 1): Promise<ComicChapter[]> {
     if (!this.rule.catalogs) return []
+    return this.withDiag('chapters', () => this.getChaptersImpl(bookId, groupId, page))
+  }
 
+  private async getChaptersImpl(bookId: string, groupId: string, page: number): Promise<ComicChapter[]> {
     let all = this.chaptersCache.get(bookId)
     if (!all) {
       // 未缓存：先拉详情（详情页即目录页），失败返回空
@@ -172,11 +229,14 @@ export class RuleBasedComicAdapter implements IComicAdapter {
 
   async getChapterContent(bookId: string, chapterId: string): Promise<ComicChapterContent> {
     if (!this.rule.content) throw new Error(`${this.name}: 不支持阅读`)
+    return this.withDiag('content', () => this.getChapterContentImpl(bookId, chapterId))
+  }
 
-    const content = this.rule.content
+  private async getChapterContentImpl(bookId: string, chapterId: string): Promise<ComicChapterContent> {
+    const content = this.rule.content!
     const chapterUrl = this.resolveChapterUrl(chapterId, content)
 
-    const html = await fetchText(chapterUrl).catch((e: any) => {
+    const html = await this.text(chapterUrl).catch((e: any) => {
       throw new Error(`${this.name}: 获取正文失败：${e?.message || e}`)
     })
     if (!html) throw new Error(`${this.name}: 获取正文失败`)
@@ -234,13 +294,17 @@ export class RuleBasedComicAdapter implements IComicAdapter {
     if (!this.rule.rank) return []
     // 无分页配置的榜单：第一页即全部，第二页返回空（停止「加载更多」）
     if (page > 1 && !this.rule.rank.pageParam && !this.rule.rank.pathname.includes('%p')) return []
+    return this.withDiag('rank', () => this.getRankingImpl(page))
+  }
 
-    const url = this.buildRankUrl(this.rule.rank, page)
-    const html = await fetchText(url).catch(() => '')
+  private async getRankingImpl(page: number): Promise<ComicListItem[]> {
+    const url = this.buildRankUrl(this.rule.rank!, page)
+    const html = await this.text(url).catch(() => '')
     if (!html) return []
 
     const root = parse(html)
-    return this.extractListItems(root, this.rule.rank.rules.wrapContainer.selector, this.rule.rank.rules.infomation)
+    const rankRule = this.rule.rank!
+    return this.extractListItems(root, rankRule.rules.wrapContainer.selector, rankRule.rules.infomation)
   }
 
   // ─── Home ──────────────────────────────────────────────────
@@ -248,11 +312,14 @@ export class RuleBasedComicAdapter implements IComicAdapter {
   async getHome(): Promise<ComicHomeResult> {
     const home: ComicHomeResult = { weeklyFree: [], weeklyUpdates: [] }
     if (!this.rule.home) return home
+    return this.withDiag('home', () => this.getHomeImpl(home))
+  }
 
-    for (const section of this.rule.home.sections) {
+  private async getHomeImpl(home: ComicHomeResult): Promise<ComicHomeResult> {
+    for (const section of this.rule.home!.sections) {
       const pathname = section.pathname.startsWith('/') ? section.pathname : `/${section.pathname}`
       const url = `${this.origin}${pathname}`
-      const html = await fetchText(url).catch(() => '')
+      const html = await this.text(url).catch(() => '')
       if (!html) continue
       const root = parse(html)
       home[section.key] = this.extractListItems(root, section.rules.wrapContainer.selector, section.rules.infomation)
@@ -315,7 +382,7 @@ export class RuleBasedComicAdapter implements IComicAdapter {
         : 'application/json',
       ...extraHeaders,
     }
-    return fetchText(url, { method: 'POST', data, headers })
+    return this.text(url, { method: 'POST', data, headers })
   }
 
   /** 解析 so-novel 风格 cookies：{k: v} → k=v; ...；原始 Cookie 串去引号 */
@@ -392,6 +459,7 @@ export class RuleBasedComicAdapter implements IComicAdapter {
       if (all.length > rule.nthchild)
         el = all[rule.nthchild]
     }
+    if (!el) this.miss(`选择器未命中 ${rule.selector}`)
     let text = el?.textContent?.trim() || ''
     text = this.applyHandler(text, rule)
     return text
@@ -404,7 +472,9 @@ export class RuleBasedComicAdapter implements IComicAdapter {
       if (all.length > rule.nthchild)
         el = all[rule.nthchild]
     }
+    if (!el) this.miss(`选择器未命中 ${rule.selector}`)
     let val = el?.getAttribute(attr) || ''
+    if (el && !val) this.miss(`attr 空 ${attr} @${rule.selector}`)
     if (rule.subPath && val && !val.startsWith('http'))
       val = `${this.rule.origin}${val}`
     return val
@@ -418,7 +488,10 @@ export class RuleBasedComicAdapter implements IComicAdapter {
   private extractMetaOrEl(root: HTMLElement, rule?: ComicSelectorRule): string {
     if (!rule) return ''
     const el = root.querySelector(rule.selector)
-    if (!el) return ''
+    if (!el) {
+      this.miss(`选择器未命中 ${rule.selector}`)
+      return ''
+    }
 
     if (rule.type === 'element') {
       let val = rule.attr ? (el.getAttribute(rule.attr) || '') : (el.textContent || '')
@@ -502,7 +575,7 @@ export class RuleBasedComicAdapter implements IComicAdapter {
       const redirectHref = redirectEl?.getAttribute('href')
       if (redirectHref) {
         const nextUrl = this.resolveUrlRelative(redirectHref, currentUrl)
-        const nextHtml = await fetchText(nextUrl).catch(() => '')
+        const nextHtml = await this.text(nextUrl).catch(() => '')
         if (nextHtml) {
           const nextRoot = parse(nextHtml)
           return this.extractChapters(nextRoot, nextUrl, collected, depth + 1)
@@ -539,7 +612,7 @@ export class RuleBasedComicAdapter implements IComicAdapter {
           ? `${this.rule.origin}${new URL(currentUrl).pathname}${nextPath}`
           : this.resolveUrlRelative(nextPath, currentUrl)
         if (nextUrl && nextUrl !== currentUrl) {
-          const nextHtml = await fetchText(nextUrl).catch(() => '')
+          const nextHtml = await this.text(nextUrl).catch(() => '')
           if (nextHtml) {
             const nextRoot = parse(nextHtml)
             return this.extractChapters(nextRoot, nextUrl, collected, depth + 1)
@@ -615,7 +688,7 @@ export class RuleBasedComicAdapter implements IComicAdapter {
         const idx = i++
         const url = urls[idx]
         try {
-          const html = await fetchText(url)
+          const html = await this.text(url)
           results[idx] = html ? { url, root: parse(html) } : undefined
         }
         catch {
@@ -686,7 +759,7 @@ export class RuleBasedComicAdapter implements IComicAdapter {
 
     let html = ''
     try {
-      html = await fetchText(url)
+      html = await this.text(url)
     }
     catch {
       return []

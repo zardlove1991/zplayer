@@ -17,6 +17,7 @@ import type { HTMLElement } from 'node-html-parser'
 import type { CategoryResult, ChapterPage, INovelAdapter, NovelBook, NovelCapabilities, NovelCategory, NovelChapter, NovelSearchResult, RankEntry, RankOptions } from '../types'
 import type { ListPageRule, NovelSourceRule, SelectorRule } from '../rule-types'
 import { cleanText, fetchText as platformFetchText, sanitizeDescription } from '../utils'
+import { beginRuleDiag, diagNet, diagNote, endRuleDiag, type RuleDiagSession } from '../../../core/rule-diagnostics'
 import { NOVEL_STATUS_WORDS } from '../../utils/novel-status'
 import { applyFilterTxt, decodeQsbsBase64, normalizeParagraphHtml, stripScriptStyle } from '../text-utils'
 import { parallelWithLimit } from '../../utils/concurrency'
@@ -59,15 +60,73 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (this.rule.charset === 'gbk' && typeof TextDecoder === 'undefined') {
       return Promise.reject(new Error(`书源「${this.rule.name}」要求 GBK 编码，当前环境（APP 端）不支持 GBK 解码，请使用桌面端或更换 UTF-8 书源`))
     }
-    return platformFetchText(url, options)
+    // 诊断 net 通道（批次 D）：无活跃 session 时零开销直通
+    const s = this._diag
+    if (!s) return platformFetchText(url, options)
+    const t0 = Date.now()
+    return platformFetchText(url, options).then(
+      (html) => {
+        diagNet(s, url, Date.now() - t0, true, `${html.length}B`)
+        return html
+      },
+      (e) => {
+        diagNet(s, url, Date.now() - t0, false, (e as Error)?.message)
+        throw e
+      },
+    )
+  }
+
+  // ─── 诊断 session（批次 D）：withDiag 包公开操作，extract 未命中计数进 session ───
+
+  private _diag: RuleDiagSession | null = null
+
+  /**
+   * 操作级诊断包装：session 生命周期 = 本次调用；net 事件即时推、未命中聚合成
+   * 结束 summary。同源并发操作时 session 单槽可能混记（同源同规则，诊断粒度可接受）。
+   */
+  private async withDiag<T>(op: string, fn: () => Promise<T>): Promise<T> {
+    const s = beginRuleDiag({ domain: 'novel', source: this.key, sourceName: this.name, op })
+    const prev = this._diag
+    this._diag = s
+    try {
+      const r = await fn()
+      endRuleDiag(s, true, this.describeDiagResult(op, r))
+      return r
+    }
+    catch (e) {
+      endRuleDiag(s, false, (e as Error)?.message || String(e))
+      throw e
+    }
+    finally {
+      this._diag = prev
+    }
+  }
+
+  private describeDiagResult(op: string, r: unknown): string {
+    if (Array.isArray(r)) return `${r.length} 项`
+    if (typeof r === 'string') return `${r.length} 字`
+    if (r && typeof r === 'object' && 'totalPages' in (r as Record<string, unknown>)) {
+      return `共 ${(r as { totalPages: number }).totalPages} 页`
+    }
+    if (r && typeof r === 'object' && 'chapters' in (r as Record<string, unknown>)) {
+      return `${(r as { chapters: unknown[] }).chapters.length} 章`
+    }
+    return '完成'
+  }
+
+  private miss(key: string): void {
+    diagNote(this._diag, key)
   }
 
   // ─── Search ────────────────────────────────────────────────
 
   async search(keyword: string): Promise<NovelSearchResult[]> {
     if (!this.rule.search) return []
+    return this.withDiag('search', () => this.searchImpl(keyword))
+  }
 
-    const { pathname, method, query, rules, cookies } = this.rule.search
+  private async searchImpl(keyword: string): Promise<NovelSearchResult[]> {
+    const { pathname, method, query, rules, cookies } = this.rule.search!
     const url = this.buildUrl(pathname, query, keyword)
     const headers = cookies ? { Cookie: this.parseCookies(cookies) } : undefined
 
@@ -110,8 +169,11 @@ export class RuleBasedAdapter implements INovelAdapter {
 
   async getBookDetail(bookId: string): Promise<NovelBook> {
     if (!this.rule.catalogs) throw new Error(`${this.name}: 不支持详情查询`)
+    return this.withDiag('detail', () => this.getBookDetailImpl(bookId))
+  }
 
-    const { rules } = this.rule.catalogs
+  private async getBookDetailImpl(bookId: string): Promise<NovelBook> {
+    const { rules } = this.rule.catalogs!
     const { tocUrl, infoUrl } = this.resolveCatalogUrls(bookId)
 
     // 并行抓详情页 + 目录页；单页失败不阻塞整体
@@ -291,7 +353,11 @@ export class RuleBasedAdapter implements INovelAdapter {
    */
   async preloadAllChapters(bookId: string): Promise<NovelChapter[]> {
     if (!this.rule.catalogs) return []
-    const { rules } = this.rule.catalogs
+    return this.withDiag('catalog-preload', () => this.preloadAllChaptersImpl(bookId))
+  }
+
+  private async preloadAllChaptersImpl(bookId: string): Promise<NovelChapter[]> {
+    const { rules } = this.rule.catalogs!
     const { tocUrl } = this.resolveCatalogUrls(bookId)
 
     const page1Html = await this.text(tocUrl).catch(() => '')
@@ -338,7 +404,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (!this.rule.content) throw new Error(`${this.name}: 不支持阅读`)
     if (!chapterUrl) throw new Error(`${this.name}: chapter URL is required`)
 
-    return this.extractContentRecursive(chapterUrl, this.rule.content.rules, 0, new Set())
+    return this.withDiag('content', () => this.extractContentRecursive(chapterUrl, this.rule.content!.rules, 0, new Set()))
   }
 
   /**
@@ -350,7 +416,11 @@ export class RuleBasedAdapter implements INovelAdapter {
   async getChapterPage(chapterUrl: string, page: number, options?: { timeout?: number, retries?: number }): Promise<ChapterPage> {
     if (!this.rule.content) throw new Error(`${this.name}: 不支持阅读`)
     if (!chapterUrl) throw new Error(`${this.name}: chapter URL is required`)
-    const { rules } = this.rule.content
+    return this.withDiag('content', () => this.getChapterPageImpl(chapterUrl, page, options))
+  }
+
+  private async getChapterPageImpl(chapterUrl: string, page: number, options?: { timeout?: number, retries?: number }): Promise<ChapterPage> {
+    const { rules } = this.rule.content!
 
     // 未配置章内分页字段 → 整章返回（等价 getChapterContent，阅读器整章渲染）
     if (!rules.subPageUrl) {
@@ -367,6 +437,7 @@ export class RuleBasedAdapter implements INovelAdapter {
     if (rules.pageCountPattern) {
       const m = html.match(new RegExp(rules.pageCountPattern))
       if (m?.[1]) totalPages = Math.min(Math.max(1, Number.parseInt(m[1], 10) || 1), 30)
+      else this.miss(`正则未匹配 pageCountPattern ${rules.pageCountPattern}`)
     }
     return { content: this.extractPageText(html, rules), totalPages }
   }
@@ -388,7 +459,11 @@ export class RuleBasedAdapter implements INovelAdapter {
   async getRankings(opts: RankOptions): Promise<RankEntry[]> {
     const rule = this.rule.rank
     if (!rule) return []
+    return this.withDiag('rank', () => this.getRankingsImpl(opts))
+  }
 
+  private async getRankingsImpl(opts: RankOptions): Promise<RankEntry[]> {
+    const rule = this.rule.rank!
     const { rank, topN = 30 } = opts
     const page = rule.pages[rank as keyof typeof rule.pages] || rule.pages.hot
     const url = this.resolvePath(page)
@@ -416,6 +491,11 @@ export class RuleBasedAdapter implements INovelAdapter {
   async getCategoryBooks(categoryId: string, page = 1, topN?: number): Promise<CategoryResult> {
     const rule = this.rule.category
     if (!rule) throw new Error(`${this.name}: 不支持分类浏览`)
+    return this.withDiag('category', () => this.getCategoryBooksImpl(categoryId, page, topN))
+  }
+
+  private async getCategoryBooksImpl(categoryId: string, page: number, topN?: number): Promise<CategoryResult> {
+    const rule = this.rule.category!
 
     // 兼容旧版规则：早期分类 id 带 'list' 前缀（如 'list1'），模板 /list{s}/ 需要纯数字路径片段
     const sid = normalizeCategoryId(categoryId)
@@ -516,8 +596,9 @@ export class RuleBasedAdapter implements INovelAdapter {
   private extractBookId(bookId: string, idRegex?: string): string {
     if (idRegex) {
       try {
-        const m = new RegExp(idRegex).exec(bookId)
+        const m = bookId.match(new RegExp(idRegex))
         if (m?.[1]) return m[1]
+        this.miss(`正则未匹配 idRegex ${idRegex}`)
       }
       catch { /* 非法正则回退 */ }
     }
@@ -568,6 +649,7 @@ export class RuleBasedAdapter implements INovelAdapter {
       if (all.length > rule.nthchild)
         el = all[rule.nthchild]
     }
+    if (!el) this.miss(`选择器未命中 ${rule.selector}`)
     let text = el?.textContent?.trim() || ''
     text = this.applyHandler(text, rule)
     return text
@@ -580,7 +662,9 @@ export class RuleBasedAdapter implements INovelAdapter {
       if (all.length > rule.nthchild)
         el = all[rule.nthchild]
     }
+    if (!el) this.miss(`选择器未命中 ${rule.selector}`)
     let val = el?.getAttribute(attr) || ''
+    if (el && !val) this.miss(`attr 空 ${attr} @${rule.selector}`)
     if (rule.subPath && val && !val.startsWith('http'))
       val = `${this.rule.origin}${val}`
     return val
@@ -600,7 +684,10 @@ export class RuleBasedAdapter implements INovelAdapter {
       if (all.length > rule.nthchild)
         el = all[rule.nthchild]
     }
-    if (!el) return ''
+    if (!el) {
+      this.miss(`选择器未命中 ${rule.selector}`)
+      return ''
+    }
 
     if (rule.type === 'element') {
       let val = rule.attr ? (el.getAttribute(rule.attr) || '') : (el.textContent || '')

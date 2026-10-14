@@ -159,19 +159,39 @@ layer removed`）；ffzy play9 播放不变；双关任一关闭行为与当前�
 **回滚**：全链默认关（store 字段 false / opts undefined / IIFE 参数 false），任何一层
 revert 即净。
 
-## 批次 D：规则解析 diagnostics（方向 4，UX 参照 Miru 日志窗口——第八轮补充）
+## 批次 D：规则解析 diagnostics（方向 4，2026-10-14 已落地）
 
-**范围**：novel/comic rule-based 引擎加 `diagnostics: string[]` 通道（选择器未命中 / attr 为空 / 正则未匹配 / 图片 URL 被过滤），规则调试面板展示。
+**实施实录**（UX 按 Miru 日志窗口定稿落地；与原计划一处偏差：独立 danmaku filter store 未开——
+弹幕设置落在 playerStore 是批次 B 已定先例，同理诊断事件流是模块级单例非 store）：
 
-**动文件**：`packages/shared/src/novel/adapters/sites/rule-based.ts`、`packages/shared/src/comic/adapters/sites/rule-based.ts`（通道加在现有 extractText/extractAttr 旁，**不做内核合并**）、设置/源管理处加调试面板。
+**动文件**：
+- `packages/shared/src/core/rule-diagnostics.ts`（新增，core index 导出）——环形 300 条事件流
+  （net/summary/error 三类）+ engine 侧 session 聚合（未命中按 key 计数 top6，防一次搜索
+  上百条目刷穿环形）+ 订阅。内存会话级，不持久化不进 sync
+- `packages/shared/src/novel/adapters/sites/rule-based.ts` —— withDiag 包装 7 个公开操作
+  （search/detail/content×2/rank/category/catalog-preload）+ `text()` 网络扼点（无 session
+  零开销直通）+ extract 三助手未命中计数 + idRegex/pageCountPattern 正则未匹配
+- `packages/shared/src/comic/adapters/sites/rule-based.ts` —— 同款 6 操作（search/detail/
+  chapters/content/rank/home）+ **新增 `this.text()` 扼点替换 11 处裸 fetchText**（novel
+  本就有扼点，comic 是补齐）+ extract 未命中
+- `packages/shared/src/novel/utils/novel-source-gate.ts` —— `listGatedSources`（breaker/health
+  分因 + 剩余时间）/`clearSourceBreaker`/`clearAllSourceBreakers`；novel index 补 gate 导出
+- `packages/shared/src/novel/adapters/factory.ts` —— `ruleKeyFromOrigin` 转导出（面板映射 origin→gate key）
+- `apps/desktop/src/components/settings/RuleDebugSettings.vue`（新增）——「源诊断」面板：
+  被门控书源列表（breaker 可解除/health 提示去源管理重检）+「重载规则源」（novel/comic
+  syncCustomRuleAdapters + 清全部熔断——改规则立即生效本就是 registry 访问时 sync 的既有
+  语义，按钮是其显式入口）+ 事件流（kind 过滤/实时订阅/清空）
+- `apps/desktop/src/views/Settings.vue` + `SettingsNav.vue` —— `rule-debug` 区段接入（资源组）
 
-**调试面板 UX（照 Miru 扩展日志窗口形态，第八轮定稿）**：
-1. 双通道日志：规则步骤日志（每步选择器命中/未命中 + 原因）+ 网络请求日志（URL/状态/耗时），按请求配对展示；
-2. 熔断可见性：列出当前被 novel-source-gate 熔断的源 + 原因 + 「解除熔断」按钮（现在 gate 静默跳过，用户不知道源为什么没数据）；
-3. 「重载此源」按钮（重新 ensureRuleAdapters），改完规则立刻可测（Miru 目录热重载的等价物）；
-4. 错误一律进 diagnostics 通道而非吞掉（Miru `runExtension` 统一包装互证）。
+**验证**：shared 全量 1527（+10：core 环 5 / gate 可见性 2 / novel 引擎集成 3——含
+wrapContainer 全空=反爬页形态与网络失败形态）；shared/desktop/TV typecheck 绿；
+mobile 27 基线不变。**施工中两个坑如实记录**：①「重载」编辑曾漏发（计划了没提交，
+desktop typecheck 立刻暴露——类型检查抓住自己的漏）;②全量测试在仓库根裸跑 vitest
+触发 aggregate-plugin 假失败（已知坑复发，换 shared 目录跑即绿）。
+**待桌面实测**：设置→源诊断：门控列表与解除；触发一次小说/漫画搜索看事件流
+（NET 逐请求 + summary 未命中计数）。
 
-**验收**：引擎单测（正常规则零诊断；坏选择器产出可读诊断）；真实规则站实测——失效源能看出「哪一步没命中」；被熔断源在面板可见且可解除。
+**回滚**：诊断是纯 additive 观测面（无 session 零开销、不改任何返回值）；面板 revert 即净。
 
 **方向 8（共享规则内核）挂在本批之后**：诊断通道稳定运行一轮后，三处 selector 求值收口时接口一次到位。
 
