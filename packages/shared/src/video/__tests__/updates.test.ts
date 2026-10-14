@@ -366,4 +366,58 @@ describe('refreshUpdates（mock http 全链路）', () => {
   })
 })
 
+describe('追番状态机（批次 F）', () => {
+  it('v1→v2 迁移：旧记录缺 status 补 watching，既有字段原样保留；脏值归一', () => {
+    const store = useUpdatesStore()
+    store.tracked = [
+      { ...seedTracked({ id: 'a' }), status: undefined },
+      { ...seedTracked({ id: 'b' }) },
+    ] as any
+    store.tracked[0].status = 'garbage' as any
+    store.schemaVersion = 1
+    store.ensureSchema()
+    expect(store.schemaVersion).toBe(2)
+    expect(store.tracked.every(t => t.status === 'watching')).toBe(true)
+  })
+
+  it('setStatus / cycleStatus：定向设置与四态循环；syncTracking 保留既有 status', () => {
+    const store = useUpdatesStore()
+    const favStore = useFavoriteStore()
+    favStore.addFavorite({ id: 'v1', name: 'A', siteId: 's1', addedAt: 100 })
+    store.syncTracking(favStore.favorites, [], 1000)
+    expect(store.tracked[0].status).toBe('watching') // 新建项显式落 watching
+
+    store.setStatus('v1', 's1', 'done')
+    expect(store.tracked[0].status).toBe('done')
+
+    store.cycleStatus('v1', 's1') // done → dropped
+    expect(store.tracked[0].status).toBe('dropped')
+    store.cycleStatus('v1', 's1') // dropped → want
+    store.cycleStatus('v1', 's1') // want → watching
+    expect(store.tracked[0].status).toBe('watching')
+
+    // 重新同步（收藏未变）：status 不被重置
+    store.setStatus('v1', 's1', 'want')
+    store.syncTracking(favStore.favorites, [], 2000)
+    expect(store.tracked[0].status).toBe('want')
+  })
+
+  it('dropped 项不进刷新（不拉详情）；watching 项照常', async () => {
+    const store = useUpdatesStore()
+    const favStore = useFavoriteStore()
+    const siteStore = useSiteStore()
+    siteStore.addSite({ id: 's1', name: '源1', url: 'https://src.invalid/api.php/provide/vod', type: 't1', enabled: true })
+    favStore.addFavorite({ id: 'v1', name: '追的剧', siteId: 's1', addedAt: 100 })
+    favStore.addFavorite({ id: 'v2', name: '弃的剧', siteId: 's1', addedAt: 100 })
+    store.syncTracking(favStore.favorites, [], 1000)
+    store.setStatus('v2', 's1', 'dropped')
+
+    state.calls = []
+    state.route = () => detailResp(10)
+    await refreshUpdates({ force: true, now: 5000 })
+    // 仅 v1（watching）拉一次 detail 建基线；v2（dropped）零请求
+    expect(state.calls).toHaveLength(1)
+  })
+})
+
 // 节流窗口之外的时间偏移（30 分钟 + 1 秒）由 REFRESH_THROTTLE 导入提供

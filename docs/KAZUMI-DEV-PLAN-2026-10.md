@@ -244,13 +244,34 @@ novel 既有 concurrency.test.ts 经垫片照常绿。**待实测（轻）**：�
 
 **回滚**：五消费点各自独立可 revert；垫片保证 novel 侧永不感知。
 
-## 批次 F：追番状态机 4 态（方向 5，做前重排）
+## 批次 F：追番状态机 4 态（方向 5，2026-10-14 已落地）
 
-**范围**：`TrackedItem.status` 挂 `'want' | 'watching' | 'done' | 'dropped'` + `UPDATES_SCHEMA_VERSION` 1→2 迁移 + 合并视图 composable（参考 TopBarCalendar 的 `siteId::id` 归并，先例已在）。
+**实施实录**（开工前提修正，利好）：`video-updates` **不在 SYNC_DOMAINS 云同步域**——
+原计划最担心的「v2 快照只增不改/v1 兼容读」红线实际不牵连云同步，status 是端本地字段
+（store 头注释「WebDAV 同步」说法过时，已修正）。防御性设计仍按红线标准做：字段可选 +
+`normalizeWatchStatus` 读取归一（将来若进 sync 域即满足「只增」）。
 
-**风险与约束**：updates store 进 sync 域——**v2 快照格式只增不改**，v1 数据必须兼容读（旧记录缺 status 默认 `'watching'`）；`FavoriteItem`/`TrackedItem` 合并视图是纯派生层，不动存储。
+**动文件**：
+- `video/stores/updates.ts` —— `WatchStatus` 四态（want/watching/done/dropped；不做搁置/
+  抛弃全集，聚合播放器无社区场景）+ `TrackedItem.status?` + `UPDATES_SCHEMA_VERSION` 1→2
+  （ensureSchema 低版本迁移补默认 'watching'，高版本弃读守卫不变）+ `setStatus`/`cycleStatus`
+  + syncTracking 新建项显式落 'watching'/保留项不动 + **refreshUpdates 过滤 dropped**（弃番
+  不拉详情不占刷新预算，事件与基线保留切回即在；done 仍刷新——续季提醒值得留）+
+  **顺手收敛 refreshUpdates 的手写游标池**（批次 E 清单外的同款第 6 池 → parallelWithLimit）
+- `core/persist-migrations.ts` —— 信封登记抬 v2（0→2/1→2 恒等，真迁移在 ensureSchema，
+  沿既有设计注记）
+- `video/composables/useTrackedBoard.ts`（新，video index 导出）——**合并视图纯派生层**：
+  收藏∪历史∪跟踪按 `siteId::id` 归一（TopBarCalendar 视图级归并的通用化下沉），
+  `mergeTrackedBoard` 纯函数 + `useTrackedBoard` 组合式（含 byStatus 分组）——给将来
+  追番面板/移动端复用，不动存储
+- `apps/desktop/src/components/TopBarCalendar.vue` —— 更新动态行加状态徽标（单击循环
+  想/在/完/弃，四态配色，弃=红+删除线），`@click.stop` 不触发打开详情
 
-**决策点**：A-E 落地后按剩余人力决定做不做；不做也不阻塞任何批次。
+**验证**：shared 全量 1542（+7：迁移归一/setStatus+cycle+syncTracking 保留/dropped 零请求/
+合并视图 4 例含跨源不误并与脏值归中）；四端 typecheck 基线内。**待桌面实测**：日历更新动态
+行点状态徽标循环切换；弃番后打开日历不再刷新该剧。
+**决策点兑现**：「按剩余人力决定」→ 用户拍板做。移动端状态入口未接（合并在
+useTrackedBoard 就绪，UI 后续按需）。
 
 ## 可选批次 G：trace.moe 截图识番（方向 11，待拍板）
 

@@ -2,7 +2,8 @@
 // 追剧日历（Stremio Calendar 的 CMS 现实版）：跟踪集 = 收藏 ∪ 历史去重，定期拉详情
 // 生成「最近更新时间线」。CMS 协议没有未来排片表，只有 vod_time（最后更新时间）——
 // 所以这是「过去 14 天更新了什么」，不是「未来播出表」（设计：FEATURE-CW-CALENDAR-SOURCE-PROBE-DESIGN.md §二）。
-// 注意：track/update 事件全在 store 内（走 pinia 持久化 + WebDAV 同步）；
+// 注意：track/update 事件全在 store 内（走 pinia 本地持久化；**不在 SYNC_DOMAINS 云同步域**，
+// 状态字段（批次 F）因此是端本地的——旧头注释的「WebDAV 同步」说法已修正）。
 // 网络刷新调度 refreshUpdates 在同文件导出（涉及并发与节流，不进 store state）。
 
 import { defineStore } from 'pinia'
@@ -13,6 +14,7 @@ import type { HistoryItem } from './history'
 import { useHistoryStore } from './history'
 import { useSiteStore } from './site'
 import { useSource } from '../composables/useSource'
+import { parallelWithLimit } from '../../core/concurrency'
 
 export interface UpdateEvent {
   /** 'YYYY-MM-DD' 本地时区；timeSource='local' 时取检查日 */
@@ -41,6 +43,22 @@ export interface TrackedItem {
   newCount: number
   /** 新事件 unshift，上限 14 条（≈14 天时间线） */
   events: UpdateEvent[]
+  /**
+   * 追番状态（批次 F，v2 schema）。**可选字段 = 快照只增不改**：旧记录/sync 未带此字段时
+   * 读取侧统一归一为 'watching'（normalizeWatchStatus），写入侧 syncTracking 新建项显式落 'watching'。
+   * 'dropped' 项不再刷新网络（弃番不占刷新预算）；'done' 仍刷新（续季提醒值得保留）。
+   */
+  status?: WatchStatus
+}
+
+/** 追番四态（批次 F；不做搁置/抛弃全集——聚合播放器无社区评分场景，见研究文档方向 5） */
+export type WatchStatus = 'want' | 'watching' | 'done' | 'dropped'
+
+export const WATCH_STATUSES: WatchStatus[] = ['want', 'watching', 'done', 'dropped']
+
+/** 状态归一：缺省/非法持久化值 → 'watching'（防御手改 localStorage 的脏数据） */
+export function normalizeWatchStatus(v: unknown): WatchStatus {
+  return WATCH_STATUSES.includes(v as WatchStatus) ? v as WatchStatus : 'watching'
 }
 
 export const MAX_TRACKED = 200
@@ -50,8 +68,8 @@ export const EVENT_MAX_AGE_DAYS = 14
 export const REFRESH_THROTTLE_MS = 30 * 60 * 1000
 /** 详情拉取并发上限（对源站友好；单点失败不阻塞整轮） */
 export const REFRESH_CONCURRENCY = 2
-/** schema 版本：结构演进时 +1 并在 ensureSchema 补迁移（后续接 storage-schema 信封机制） */
-export const UPDATES_SCHEMA_VERSION = 1
+/** schema 版本：结构演进时 +1 并在 ensureSchema 补迁移（信封层登记见 core/persist-migrations.ts） */
+export const UPDATES_SCHEMA_VERSION = 2
 
 const TRACK_KEY = (id: string, siteId: string) => `${siteId}::${id}`
 
@@ -68,8 +86,9 @@ export const useUpdatesStore = defineStore('video-updates', () => {
   const schemaVersion = ref(UPDATES_SCHEMA_VERSION)
 
   /**
-   * 读取守卫（persist hydrate 后调一次）：持久化版本高于代码 = 降级运行，
-   * 旧代码读不懂新结构，弃读保底并报错（不静默错读）；低于代码当前只有 v1 无迁移。
+   * 读取守卫（persist hydrate 后调一次）：
+   * - 持久化版本高于代码 = 降级运行，旧代码读不懂新结构，弃读保底并报错（不静默错读）；
+   * - 低于代码（v1→v2）：补 status 默认 'watching'——只增不改，其余字段原样保留。
    */
   function ensureSchema(): void {
     if (schemaVersion.value > UPDATES_SCHEMA_VERSION) {
@@ -79,6 +98,9 @@ export const useUpdatesStore = defineStore('video-updates', () => {
       tracked.value = []
       schemaVersion.value = UPDATES_SCHEMA_VERSION
       return
+    }
+    if (schemaVersion.value < UPDATES_SCHEMA_VERSION) {
+      for (const t of tracked.value) t.status = normalizeWatchStatus(t.status)
     }
     schemaVersion.value = UPDATES_SCHEMA_VERSION
   }
@@ -117,6 +139,7 @@ export const useUpdatesStore = defineStore('video-updates', () => {
         lastCheckedAt: 0,
         newCount: 0,
         events: [],
+        status: 'watching',
       })
     }
     tracked.value = next
@@ -131,6 +154,20 @@ export const useUpdatesStore = defineStore('video-updates', () => {
     for (const t of tracked.value) t.newCount = 0
   }
 
+  /** 设置追番状态（批次 F）。弃番项 refreshUpdates 不再拉详情（事件与基线保留，切回即在）。 */
+  function setStatus(id: string, siteId: string, status: WatchStatus): void {
+    const t = tracked.value.find(x => x.id === id && x.siteId === siteId)
+    if (t) t.status = status
+  }
+
+  /** 状态轮换（UI 单击循环用）：want → watching → done → dropped → want */
+  function cycleStatus(id: string, siteId: string): void {
+    const t = tracked.value.find(x => x.id === id && x.siteId === siteId)
+    if (!t) return
+    const cur = normalizeWatchStatus(t.status)
+    t.status = WATCH_STATUSES[(WATCH_STATUSES.indexOf(cur) + 1) % WATCH_STATUSES.length]
+  }
+
   return {
     tracked,
     lastRefreshAt,
@@ -140,6 +177,8 @@ export const useUpdatesStore = defineStore('video-updates', () => {
     syncTracking,
     markRead,
     markAllRead,
+    setStatus,
+    cycleStatus,
   }
 }, {
   // refreshing 是运行时标志，不持久化
@@ -242,34 +281,38 @@ export async function refreshUpdates(opts: { force?: boolean, now?: number } = {
 
   store.refreshing = true
   try {
-    const items = [...store.tracked]
-    let cursor = 0
-    const worker = async () => {
-      while (cursor < items.length) {
-        const item = items[cursor++]
-        const checkedAt = Date.now()
-        try {
-          // 已删源 getAdapter 返 null；禁用源按设计跳过（不拉详情不生成事件）
-          const site = siteById.get(item.siteId)
-          if (!site?.enabled) continue
-          const adapter = getAdapter(item.siteId)
-          if (!adapter?.capabilities.detail || !adapter.getVideoDetail) continue
-          const detail = await adapter.getVideoDetail(item.id)
-          const episodeCount = episodeCountFromPlayUrls(detail.playUrls)
-          const found = {
-            episodeCount,
-            updateTime: detail.updateTime,
-            remark: detail.last,
-            checkedAt,
-          }
-          applyFound(item, diffTrackedItem(item, found), found)
-        } catch {
-          // 单点失败：只记检查时间，不生成事件，不阻塞其他项
-          item.lastCheckedAt = checkedAt
-        }
-      }
+    // 弃番（dropped）不再拉详情：不占刷新预算；事件与基线保留，切回 watching 即恢复。
+    // done 仍刷新——续季/合集更新值得提醒。跟踪集本身不动（syncTracking 已跑）。
+    const items = [...store.tracked].filter(t => normalizeWatchStatus(t.status) !== 'dropped')
+    if (items.length === 0) {
+      store.lastRefreshAt = now
+      return
     }
-    await Promise.all(Array.from({ length: Math.min(REFRESH_CONCURRENCY, items.length) }, worker))
+    // 并发收敛（批次 F 顺手）：refreshUpdates 的手写游标池是批次 E 清单外的同款形态，
+    // 逐项语义与 comic-updates 相同（单点失败只记 lastCheckedAt 不生成事件不阻塞）
+    await parallelWithLimit(items, REFRESH_CONCURRENCY, async (item) => {
+      const checkedAt = Date.now()
+      try {
+        // 已删源 getAdapter 返 null；禁用源按设计跳过（不拉详情不生成事件）
+        const site = siteById.get(item.siteId)
+        if (!site?.enabled) return
+        const adapter = getAdapter(item.siteId)
+        if (!adapter?.capabilities.detail || !adapter.getVideoDetail) return
+        const detail = await adapter.getVideoDetail(item.id)
+        const episodeCount = episodeCountFromPlayUrls(detail.playUrls)
+        const found = {
+          episodeCount,
+          updateTime: detail.updateTime,
+          remark: detail.last,
+          checkedAt,
+        }
+        applyFound(item, diffTrackedItem(item, found), found)
+      }
+      catch {
+        // 单点失败：只记检查时间，不生成事件，不阻塞其他项
+        item.lastCheckedAt = checkedAt
+      }
+    })
     store.lastRefreshAt = opts.now ?? Date.now()
   } finally {
     store.refreshing = false
