@@ -289,6 +289,17 @@ function goSources() {
   window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: action.target }))
 }
 const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源管理'
+
+/** 批次 H：onboarding 次级行内入口（electronAPI 探测 desktop——有设置页可深链；TV 无设置页裁剪） */
+const onboardSecondaryLinks = typeof window !== 'undefined' && !!(window as unknown as { electronAPI?: unknown }).electronAPI
+  ? [
+      { label: '导入 TVBox 订阅', target: '/settings?section=tvbox' },
+      { label: '导入聚合插件', target: '/settings?section=sync' },
+    ]
+  : []
+function goOnboard(target: string) {
+  window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: target }))
+}
 </script>
 
 <template>
@@ -325,11 +336,20 @@ const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源
       </template>
     </PageHeader>
 
-    <!-- 未配置源 -->
+    <!-- 未配置源：空态即引导（批次 H——不做向导：常驻可复得，加源成功后就地消散） -->
     <div v-if="!currentAdapter" class="empty-wrap">
-      <n-empty description="暂无 CMS 源，请先添加">
+      <n-empty description="zplayer 不内置任何内容源。源由你添加，数据只存在你的设备上。">
         <template #extra>
-          <button class="btn-primary" data-tv-focus @click="goSources">{{ sourceEmptyLabel }}</button>
+          <div class="onboard-actions">
+            <button class="btn-primary" data-tv-focus @click="goSources">{{ sourceEmptyLabel }}</button>
+            <button
+              v-for="l in onboardSecondaryLinks"
+              :key="l.target"
+              class="onboard-secondary"
+              data-tv-focus
+              @click="goOnboard(l.target)"
+            >{{ l.label }}</button>
+          </div>
         </template>
       </n-empty>
     </div>
@@ -415,11 +435,22 @@ const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源
   flex-shrink: 0;
 }
 
+/* 批次 H：onboarding 分级入口——主 CTA + 次级行内（非对称层级，禁三等卡） */
+.onboard-actions { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.onboard-secondary {
+  font-size: 13px;
+  padding: 4px 12px;
+  border: 1px solid var(--zy-border, #3a3a3a);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--zy-text, inherit);
+  cursor: pointer;
+}
+.onboard-secondary:hover { opacity: 1; border-color: var(--zy-accent, #7c6ff0); }
 .empty-wrap {
   flex: 1;
   min-height: 0;
-  display: flex;
-  align-items: center;
+  display: flex;  align-items: center;
   justify-content: center;
 }
 
