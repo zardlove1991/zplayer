@@ -31,7 +31,16 @@ export function cleanTraceMoeTitle(filename: string): string {
   let s = noExt.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim()
   // 去尾部「 - 03」「 - 03v2」集数尾巴（裸数字尾巴不剥——「Ocean's 12」是片名）
   s = s.replace(/\s+-\s+\d+(?:v\d+)?\s*$/i, '').trim()
-  return s || noExt
+  if (s) return s
+  // 全括号形态（日式命名 [DmzJ][Kuragehime][02][x264_AAC]）：标题本身就在括号里——
+  // 取「最长内容段」当标题（冒烟实测形态；hash 样纯 hex 段天然短不会赢）
+  const segs = [...noExt.matchAll(/\[([^\]]+)\]|\(([^)]+)\)/g)]
+    .map(m => m[1] || m[2] || '')
+    .filter(t => t && !/^[0-9a-f]{8,}$/i.test(t) && !/^\d[\d_|-]*$/.test(t))
+  if (segs.length) {
+    return segs.reduce((a, b) => (b.length > a.length ? b : a))
+  }
+  return noExt
 }
 
 /** 秒 → m:ss 展示 */

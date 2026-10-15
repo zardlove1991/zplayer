@@ -303,6 +303,17 @@ result[]{anilist/filename/episode/from/to/similarity/video/image}，HTTP 200 带
 管道补「desktop 套件也要跑」）。
 **待实测**：截图 → 面板「识图」→ 动画结果（免 key 立即可验）；Vision 带配 key 后验通用画面。
 
+**独立审核记录（2026-10-15，三线）**：
+1. **真实 API 全链路冒烟**（provider 代码 esbuild 编译后真跑，非 curl）：FormData 构建 →
+   trace.moe 实测响应 → 解析/清洗/subtitle 全过；**抓到真缺陷**——日式全括号命名
+   （`[DmzJ][Kuragehime][02][x264_AAC]`）清洗为空触发回退返回满屏括号原文，修复为
+   「取最长括号内容段当标题」（冒烟复验 Kuragehime/Naruto Shippuuden 正确取出，hash 段/
+   纯数字段过滤防误选）+ 4 个真实形态清洗用例；
+2. **变异验证**：相似度阈值 0.6→0.95 → fixture 测试精准红 → 还原绿（阈值锁死）；
+3. **注册表测试补盲**（审核发现 runFrameIdentify 无测试）：未配置方不参与/失败方 error
+   回报不 reject 整体/永挂方被 30s 预算打断（假定时器）+2 用例。vision 契约仍待用户带 key
+   实测（代码内标注保留）。desktop 全量 323（+2）、typecheck 0 错。
+
 ## 后置
 
 - **方向 7（计费网络降级）**：等移动端有空档；`uni.getNetworkType` 探测 + hls.js `maxBufferLength` 降档，网络切换时的播放器状态处理要单独设计

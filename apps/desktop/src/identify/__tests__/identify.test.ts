@@ -3,9 +3,56 @@
  * trace.moe fixture = 2026-10-15 curl 实测真实形状（icon.png 误命中两条动画）；
  * Vision fixture = v1 REST 文档形态（无 key，待用户实测校准的标注同源）。
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { cleanTraceMoeTitle, fmtTimestamp, parseTraceMoeResponse } from '../trace-moe'
 import { parseVisionResponse } from '../google-vision'
+import { runFrameIdentify, IDENTIFY_TIMEOUT_MS, type FrameIdentifyProvider } from '../index'
+
+describe('runFrameIdentify 注册表（审核补：单方失败/超时/未配置不拖垮）', () => {
+  const ok: FrameIdentifyProvider = {
+    id: 'ok', label: '可用方',
+    available: () => true,
+    identify: async () => [{ provider: 'ok', title: '命中' }],
+  }
+  const bad: FrameIdentifyProvider = {
+    id: 'bad', label: '失败方',
+    available: () => true,
+    identify: async () => { throw new Error('网络错误') },
+  }
+  const off: FrameIdentifyProvider = {
+    id: 'off', label: '未配置',
+    available: () => false,
+    identify: async () => [],
+  }
+
+  it('未配置方不参与；失败方以 error 回报不 reject 整体；成功方结果正常', async () => {
+    const out = await runFrameIdentify([ok, bad, off], new Uint8Array([1]))
+    expect(out).toHaveLength(2) // off 不参与
+    expect(out.find(g => g.provider === 'bad')!.error).toBe('网络错误')
+    expect(out.find(g => g.provider === 'ok')!.results[0].title).toBe('命中')
+  })
+
+  it('超时保护：永挂提供方被 30s 预算打断成 error，不卡死整体收尾', async () => {
+    vi.useFakeTimers()
+    try {
+      const slow: FrameIdentifyProvider = {
+        id: 'slow', label: '慢方',
+        available: () => true,
+        identify: () => new Promise<never>(() => { /* 永挂 */ }),
+      }
+      const p = runFrameIdentify([slow, ok], new Uint8Array([1]))
+      const assertion = p.then((out) => {
+        expect(out.find(g => g.provider === 'slow')!.error).toBe('timeout')
+        expect(out.find(g => g.provider === 'ok')!.results[0].title).toBe('命中')
+      })
+      await vi.advanceTimersByTimeAsync(IDENTIFY_TIMEOUT_MS + 100)
+      await assertion
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('trace-moe 解析', () => {
   const FIXTURE = {
@@ -52,10 +99,12 @@ describe('trace-moe 解析', () => {
     expect(() => parseTraceMoeResponse({ error: 'Failed to process image' })).toThrow('Failed to process image')
   })
 
-  it('标题清洗边界：裸数字尾巴是片名不剥；全被剥掉回退去扩展名', () => {
+  it('标题清洗边界：裸数字尾巴是片名不剥；全括号形态取最长内容段（冒烟实测 DmzJ/Naruto 命名）', () => {
     expect(cleanTraceMoeTitle('[SubsPlease] Yomi no Tsugai - 03v2 (720p) [63CA236E].mkv')).toBe('Yomi no Tsugai')
     expect(cleanTraceMoeTitle("Ocean's 12.mp4")).toBe("Ocean's 12")
-    expect(cleanTraceMoeTitle('[Only Group].mkv')).toBe('[Only Group]')
+    expect(cleanTraceMoeTitle('[DmzJ][Kuragehime][02][x264_AAC][BDRip][Full-HD].mp4')).toBe('Kuragehime')
+    expect(cleanTraceMoeTitle('[XFSUB][Naruto Shippuuden][673_453][BIG5][x264 1280x720 AAC].mp4')).toBe('Naruto Shippuuden')
+    expect(cleanTraceMoeTitle('[63CA236E8F2A][0123456789AB].mp4')).toBe('[63CA236E8F2A][0123456789AB].mp4'.replace(/\.[a-z0-9]{2,4}$/i, ''))
     expect(fmtTimestamp(796.296)).toBe('13:16')
     expect(fmtTimestamp(undefined)).toBe('')
   })
