@@ -300,6 +300,10 @@ const onboardSecondaryLinks = typeof window !== 'undefined' && !!(window as unkn
 function goOnboard(target: string) {
   window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: target }))
 }
+
+/** 三轮审核修：导入链路只 importSites 不设 currentSiteId——「有源未选」要与「无源」分开说话 */
+const siteCount = computed(() => siteStore.sites.length)
+const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAdapter.value)
 </script>
 
 <template>
@@ -336,14 +340,19 @@ function goOnboard(target: string) {
       </template>
     </PageHeader>
 
-    <!-- 未配置源：空态即引导（批次 H——不做向导：常驻可复得，加源成功后就地消散） -->
+    <!-- 未配置源：空态即引导（批次 H——不做向导：常驻可复得，加源成功后就地消散）。
+         状态分支（三轮审核修）：导入链路不设 currentSiteId——「已有源但未选中」时
+         文案必须指向侧栏选择，不能再说「不内置任何内容源」对刚导入的用户撒谎 -->
     <div v-if="!currentAdapter" class="empty-wrap">
-      <n-empty description="zplayer 不内置任何内容源。源由你添加，数据只存在你的设备上。">
+      <n-empty :description="hasSitesButNoneSelected
+        ? `已有 ${siteCount} 个源，去左侧边栏选择一个开始浏览`
+        : 'zplayer 不内置任何内容源。源由你添加，数据只存在你的设备上。'">
         <template #extra>
           <div class="onboard-actions">
-            <button class="btn-primary" data-tv-focus @click="goSources">{{ sourceEmptyLabel }}</button>
+            <button v-if="!hasSitesButNoneSelected" class="btn-primary" data-tv-focus @click="goSources">{{ sourceEmptyLabel }}</button>
             <button
               v-for="l in onboardSecondaryLinks"
+              v-show="!hasSitesButNoneSelected"
               :key="l.target"
               class="onboard-secondary"
               data-tv-focus
