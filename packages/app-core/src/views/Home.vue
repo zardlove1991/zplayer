@@ -440,13 +440,13 @@ function goOnboard(target: string) {
 .onboard-secondary {
   font-size: 13px;
   padding: 4px 12px;
-  border: 1px solid var(--zy-border, #3a3a3a);
+  border: 1px solid var(--border-color, #3a3a3a);
   border-radius: 8px;
   background: transparent;
-  color: var(--zy-text, inherit);
+  color: var(--text-secondary, inherit);
   cursor: pointer;
 }
-.onboard-secondary:hover { opacity: 1; border-color: var(--zy-accent, #7c6ff0); }
+.onboard-secondary:hover { opacity: 1; border-color: var(--accent, #7c6ff0); background: var(--bg-hover, transparent); }
 .empty-wrap {
   flex: 1;
   min-height: 0;
