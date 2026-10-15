@@ -34,6 +34,9 @@ export const usePlayerStore = defineStore('player', () => {
   const subtitlePreferredLangs = ref<string[]>(['zh'])
   const opensubtitlesApiKey = ref('')
   const assrtToken = ref('')
+  // 截图识片（批次 G，desktop 消费）：Google Cloud Vision WEB_DETECTION 的用户 key
+  // （trace.moe 动画识别免 key 恒可用；此 key 只影响通用识图的可用性）
+  const identifyVisionApiKey = ref('')
   // 画面顶部裁剪（desktop 消费）：siteId → 0~0.15，裁掉烧录在画面顶部的广告横幅。
   // 等比放大裁剪（不变形，左右边缘各微损 p/2）；0 = 不裁。按站点记忆——不同源广告条高度不同。
   const cropTopBySite = ref<Record<string, number>>({})
@@ -58,6 +61,7 @@ export const usePlayerStore = defineStore('player', () => {
     subtitlePreferredLangs,
     opensubtitlesApiKey,
     assrtToken,
+    identifyVisionApiKey,
     cropTopBySite,
   }
 }, {

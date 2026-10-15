@@ -474,6 +474,7 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     sharePanelToWeixin,
     saveShareFile,
     closeSharePanel,
+    panelShareBytes,
     posterShareToWeixin: poster.posterShareToWeixin,
     posterSave: poster.posterSave,
     posterCopy: poster.posterCopy,

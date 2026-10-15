@@ -141,6 +141,20 @@ function fmtMarkTime(s: number): string {
         </div>
       </div>
       <div class="set-hint">字幕入口在播放器右上角「字幕」按钮或播放器右键菜单；快捷键 [ ] 调整延迟。未配置 key 时在线搜索不显示对应源。</div>
+      <div class="set-row">
+        <span class="set-text">识图 API key（Google Vision）</span>
+        <div class="row-right">
+          <n-input
+            v-model:value="playerStore.identifyVisionApiKey"
+            type="password"
+            show-password-on="click"
+            placeholder="console.cloud.google.com 申请（可选）"
+            clearable
+            style="width: 260px;"
+          />
+        </div>
+      </div>
+      <div class="set-hint">截图面板「识图」按钮：动画场景走 trace.moe（免 key）；影视/通用画面走 Google Vision WEB_DETECTION（需此 key，免费额度约 1000 次/月）。不填则只识别动画。</div>
     </section>
 
     <section class="setting-section">

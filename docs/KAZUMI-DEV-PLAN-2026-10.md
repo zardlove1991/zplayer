@@ -273,13 +273,35 @@ novel 既有 concurrency.test.ts 经垫片照常绿。**待实测（轻）**：�
 **决策点兑现**：「按剩余人力决定」→ 用户拍板做。移动端状态入口未接（合并在
 useTrackedBoard 就绪，UI 后续按需）。
 
-## 可选批次 G：trace.moe 截图识番（方向 11，待拍板）
+## 可选批次 G：trace.moe 截图识番（方向 11，2026-10-15 已落地并扩展为多提供方识图）
 
-**范围**：桌面截图分享面板加「识番」——截图 PNG 字节 POST trace.moe `/search`，结果小弹层（番名/集数/相似度）+「搜索本片」按钮喂现有跨源搜索。
+**用户诉求升级**：不只 anime，「识别的更多比较好」+ 可扩展。调研（2026-10-15）：
+anime 免费公开 API 唯 trace.moe；影视/剧集无主流免费 API（VidScio/WMIT/traceclips 均消费级
+App 无公开 API）；程序化通用方案 = **Google Cloud Vision WEB_DETECTION**（用户自带 key，
+与 OpenSubtitles/ASSRT key 同模式）。trace.moe 契约已 curl 实测锁定（multipart image=@file →
+result[]{anilist/filename/episode/from/to/similarity/video/image}，HTTP 200 带 error 字段的业务
+失败路径）；Vision 契约按 v1 REST 稳定形态实现、**待用户带 key 实测校准**。
 
-**前置**：实施前 curl 实测 API 契约（文档站 JS 渲染抓不到；无 token 速率限制待实测，超限则加 token 或降频）。**动文件**：`apps/desktop/src/composables/usePlayerCapture.ts`（面板按钮）+ 新增 `apps/desktop/src/utils/anime-trace.ts`（API 客户端）。
+**架构（可扩展注册表）**：
+- `apps/desktop/src/identify/index.ts` —— `FrameIdentifyProvider` 接口（available/identify）+
+  `runFrameIdentify`（并行 allSettled 语义 + 30s 超时，单方失败不拖垮）+ `bytesToBase64`。
+  **新提供方 = 实现接口 + registry 加一行**（SerpApi Google Lens / SauceNAO 将来按此接入）
+- `identify/trace-moe.ts` —— 动画提供方（免 key 恒可用）+ `parseTraceMoeResponse`/
+  `cleanTraceMoeTitle`（`[组] 标题 - 03v2 (720p) [hash]` 清洗；裸数字尾巴不剥——「Ocean's 12」
+  是片名）纯函数
+- `identify/google-vision.ts` —— 通用提供方（bestGuessLabels 优先 + webEntities ≥0.5 去重 +
+  匹配页面 title 缺省用 host）+ 解析纯函数
+- `composables/useFrameIdentify.ts` —— UI 编排唯一处（AGENTS 禁令遵守）
+- `Player.vue` 截图分享面板加「识图」按钮（仅 image 态）+ 结果分组区（命中帧缩略图/标题/
+  集数·时间·相似度，「搜索」喂 `/search?q=`、「打开」webUrl）；换集/关面板 reset
+- `playerStore.identifyVisionApiKey` + PlaybackSettings key 输入（不填则只识别动画）
+- `identify/__tests__/identify.test.ts` —— 5 用例，trace.moe fixture 用 curl 实测真实形状
 
-**回滚**：纯 additive 单按钮，revert 即净。
+**验证**：desktop 全量 321（含识片 5）、shared 1542、四端 typecheck 基线内。
+**顺手修一个批次 A 漏网**：desktop fs-adapter 契约测试断言 IPC payload 未含 keepPart——
+批次 A 只跑了 shared 套件没跑 desktop 的，该测试自批次 A 起就该红（如实记录：批次验证
+管道补「desktop 套件也要跑」）。
+**待实测**：截图 → 面板「识图」→ 动画结果（免 key 立即可验）；Vision 带配 key 后验通用画面。
 
 ## 后置
 

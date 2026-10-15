@@ -33,6 +33,7 @@ import TorrentAddModal from '@/components/TorrentAddModal.vue'
 import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
 import { usePlayerCapture, type ShareRemoteCommand } from '@/composables/usePlayerCapture'
+import { useFrameIdentify, identifySearchQuery } from '@/composables/useFrameIdentify'
 import { usePlayerCrop } from '@/composables/usePlayerCrop'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
@@ -603,7 +604,23 @@ const {
   sharePanelToWeixin,
   saveShareFile,
   closeSharePanel,
+  panelShareBytes,
 } = capture
+
+// === 截图识片（批次 G）：编排唯一在 useFrameIdentify，此处只接面板 ===
+const identify = useFrameIdentify()
+async function identifyPanelImage(): Promise<void> {
+  const panel = sharePanel.value
+  if (!panel) return
+  const bytes = await panelShareBytes(panel)
+  await identify.identify(bytes)
+}
+function identifySearch(title: string): void {
+  identify.reset()
+  closeSharePanel()
+  router.push({ path: '/search', query: { q: identifySearchQuery(title) } })
+}
+watch(sharePanel, p => !p && identify.reset())
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
@@ -1453,6 +1470,9 @@ const {
             </div>
             <div class="share-filename">{{ sharePanel.filename }}</div>
             <div class="share-actions">
+              <button v-if="sharePanel.kind === 'image'" class="share-btn" :disabled="identify.identifying.value" @click="identifyPanelImage">
+                {{ identify.identifying.value ? '识别中…' : '识图' }}
+              </button>
               <button class="share-btn primary" :disabled="sharePanel.busy" @click="sharePanelToWeixin">
                 {{ sharePanel.busy ? '处理中…' : '分享到微信' }}
               </button>
@@ -1468,6 +1488,23 @@ const {
               {{ sharePanel.kind === 'image'
                 ? '截图已自动进剪贴板：现在就可以去微信聊天窗口 Ctrl+V 发送；「分享到微信」会再帮你打开微信'
                 : `分享 = ${sharePanel.kind === 'gif' ? 'GIF 文件' : '视频文件'}进剪贴板并自动打开微信，在聊天窗口 Ctrl+V 粘贴发送` }}
+            </div>
+            <!-- 识图结果（批次 G）：分组展示，标题可搜索/链接可打开 -->
+            <div v-if="identify.groups.value.length || identify.identifyError.value" class="identify-box">
+              <div v-for="g in identify.groups.value" :key="g.provider" class="identify-group">
+                <div class="identify-group-label">{{ g.label }}<span v-if="g.error" class="identify-err"> {{ g.error }}</span></div>
+                <div v-for="(r, i) in g.results" :key="i" class="identify-row">
+                  <img v-if="r.imageUrl" class="identify-thumb" :src="r.imageUrl" alt="" referrerpolicy="no-referrer">
+                  <div class="identify-info">
+                    <div class="identify-title">{{ r.title }}</div>
+                    <div v-if="r.subtitle" class="identify-sub">{{ r.subtitle }}</div>
+                  </div>
+                  <button class="share-btn" @click="identifySearch(r.title)">搜索</button>
+                  <a v-if="r.webUrl" class="share-btn identify-link" :href="r.webUrl" target="_blank" rel="noopener">打开</a>
+                </div>
+                <div v-if="!g.results.length && !g.error" class="identify-sub">无结果</div>
+              </div>
+              <div v-if="identify.identifyError.value" class="identify-sub">{{ identify.identifyError.value }}</div>
             </div>
           </div>
         </div>
@@ -1921,6 +1958,17 @@ const {
 .share-btn.primary { background: var(--accent); border-color: transparent; }
 .share-btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 .share-hint { font-size: 11px; color: rgba(255, 255, 255, 0.4); line-height: 1.5; }
+/* 识图结果（批次 G） */
+.identify-box { margin-top: 10px; max-height: 180px; overflow-y: auto; text-align: left; }
+.identify-group + .identify-group { margin-top: 8px; }
+.identify-group-label { font-size: 11px; color: rgba(255, 255, 255, 0.55); margin-bottom: 4px; }
+.identify-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.identify-thumb { width: 40px; height: 24px; object-fit: cover; border-radius: 3px; flex: none; }
+.identify-info { flex: 1; min-width: 0; }
+.identify-title { font-size: 12px; color: rgba(255, 255, 255, 0.9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.identify-sub { font-size: 10px; color: rgba(255, 255, 255, 0.45); }
+.identify-err { color: #e5484d; }
+.identify-link { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* 右上工具组：字幕 / 磁力 / 弹出菜单 */
 .media-tools {
