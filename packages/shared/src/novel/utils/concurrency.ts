@@ -1,18 +1,6 @@
-/** 限制并发数的并行执行器（纯函数，跨模块复用）。 */
-export async function parallelWithLimit<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  if (limit < 1) throw new RangeError('limit must be ≥ 1')
-  const results: R[] = new Array(items.length)
-  let cursor = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const i = cursor++
-      results[i] = await worker(items[i], i)
-    }
-  })
-  await Promise.all(workers)
-  return results
-}
+/**
+ * 兼容垫片：并发原语唯一事实源已晋升至 core/concurrency（批次 E——video/comic/
+ * video-cache/torrent 等跨域消费方不应从 novel 域路径 import）。此处保留 re-export，
+ * novel 域三个既有 import 方（useNovelRanking / useNovelCategory / rule-based）零改动。
+ */
+export { parallelWithLimit, createSingleFlight, createRateLimiter } from '../../core/concurrency'

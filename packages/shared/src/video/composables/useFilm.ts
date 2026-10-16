@@ -1,5 +1,9 @@
 import { useSource } from './useSource'
+import { createSingleFlight } from '../../core/concurrency'
 import type { CmsVideo } from '../adapters/types'
+
+/** 模块级 single-flight：同关键词并发搜索共享同一轮请求（连点/多组件同时触发只打一轮）。 */
+const crossSourceSearchFlight = createSingleFlight()
 
 export function useFilm() {
   const { currentAdapter, sites, getAdapter } = useSource()
@@ -44,6 +48,11 @@ export function useFilm() {
   async function crossSourceSearch(keyword: string): Promise<{ source: string, sourceId: string, video: CmsVideo }[]> {
     const kw = keyword.trim()
     if (!kw) return []
+    // shallow copy per caller：共享的是「一轮请求」，不共享可变结果引用（并发调用方各自排序/过滤互不干扰，与收敛前语义一致）
+    return crossSourceSearchFlight(kw, () => crossSourceSearchRun(kw)).then(list => [...list])
+  }
+
+  async function crossSourceSearchRun(kw: string): Promise<{ source: string, sourceId: string, video: CmsVideo }[]> {
     const PER_SOURCE_LIMIT = 20
     // 整体超时(2026-09 审计 5.7):最慢的源(冷启动 WBI / 慢 alist)不能拖死整页搜索;
     // 超时直接返回空结果(确定性语义,部分结果不聚合),被抛弃的搜索请求自行结束后丢弃

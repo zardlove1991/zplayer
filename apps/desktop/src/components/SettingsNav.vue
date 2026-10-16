@@ -17,6 +17,7 @@ import {
   NewspaperOutline,
   TvOutline,
   ShareSocialOutline,
+  BugOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -30,6 +31,7 @@ const navGroups: NavGroup[] = [
     label: '资源',
     items: [
       { id: 'sources', label: '源管理', icon: ServerOutline },
+      { id: 'rule-debug', label: '源诊断', icon: BugOutline },
     ],
   },
 

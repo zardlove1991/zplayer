@@ -10,8 +10,10 @@ import {
   useUpdatesStore,
   loadWeeklySchedule,
   matchSchedule,
+  normalizeWatchStatus,
   type UpdateEvent,
   type TrackedItem,
+  type WatchStatus,
   type ScheduleItem,
   type WeeklyIndex,
 } from '@zplayer/shared/video'
@@ -221,8 +223,19 @@ const weeklyGroups = computed<WeeklyGroup[]>(() => {
   return groups
 })
 
-function openWeekly(row: WeeklyRow) {
-  if (!row.alive) return
+// ---- 追番状态（批次 F）：更新动态行单击循环 ----
+const STATUS_LABEL: Record<WatchStatus, string> = { want: '想看', watching: '在看', done: '看完', dropped: '弃' }
+
+function statusOf(entry: CalEntry): WatchStatus {
+  const t = updatesStore.tracked.find(x => x.id === entry.id && x.siteId === entry.siteId)
+  return normalizeWatchStatus(t?.status)
+}
+
+function cycleStatusOf(entry: CalEntry): void {
+  updatesStore.cycleStatus(entry.id, entry.siteId)
+}
+
+function openWeekly(row: WeeklyRow) {  if (!row.alive) return
   show.value = false
   updatesStore.markRead(row.tracked.id, row.tracked.siteId)
   if (row.tracked.siteId !== siteStore.currentSiteId) siteStore.setCurrentSite(row.tracked.siteId)
@@ -518,6 +531,13 @@ const EMPTY_TEXT: Record<EmptyState, string> = {
                     <span v-if="entry.local" class="cal-local-tag" title="源站未提供更新时间，日期为本机检查日">今日发现</span>
                   </div>
                 </div>
+                <!-- 追番状态（批次 F）：单击循环 想/在/完/弃；弃番不再刷新但保留时间线 -->
+                <button
+                  class="cal-status"
+                  :class="`cal-status--${statusOf(entry)}`"
+                  :title="`追番状态：${STATUS_LABEL[statusOf(entry)]}（点击切换）`"
+                  @click.stop="cycleStatusOf(entry)"
+                >{{ STATUS_LABEL[statusOf(entry)] }}</button>
               </div>
             </div>
           </div>
@@ -828,6 +848,22 @@ const EMPTY_TEXT: Record<EmptyState, string> = {
   background: var(--bg-hover);
   font-size: 10px;
 }
+/* 追番状态徽标（批次 F）：单击循环，四态配色区分 */
+.cal-status {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border: none;
+  border-radius: 4px;
+  font-size: 10px;
+  cursor: pointer;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+.cal-status--watching { color: #4cc38a; }
+.cal-status--want { color: #7c6ff0; }
+.cal-status--done { color: var(--text-secondary); }
+.cal-status--dropped { color: #e5484d; text-decoration: line-through; }
 .cal-empty {
   padding: 24px 0 16px;
   text-align: center;

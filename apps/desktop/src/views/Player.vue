@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
-import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
+import { NBreadcrumb, NBreadcrumbItem, NIcon, NSlider, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -20,7 +20,8 @@ import { embyReportProgress, endEmbyPlayback } from '@zplayer/shared/emby'
 import { createDPlayerLoader, looksLikeHls } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { CANCELLED_REASON, deriveEpisodeKey, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
-import { createDanmakuClient } from '@zplayer/shared/danmaku'
+import { applyDanmakuShield, createDanmakuClient, mergeDuplicateDanmakus } from '@zplayer/shared/danmaku'
+import type { DanmakuItem } from '@zplayer/shared/danmaku'
 import { extractDanmakuTracks, extractVariantUrls } from '@zplayer/shared/m3u8'
 import { parseBilibiliDanmakuXml } from '@zplayer/shared/m3u8/bilibili-xml'
 import { makeDPlayerBackend } from '@/utils/danmaku-backend'
@@ -32,6 +33,8 @@ import TorrentAddModal from '@/components/TorrentAddModal.vue'
 import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
 import { usePlayerCapture, type ShareRemoteCommand } from '@/composables/usePlayerCapture'
+import { useFrameIdentify, identifySearchQuery } from '@/composables/useFrameIdentify'
+import { usePlayerCrop } from '@/composables/usePlayerCrop'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
@@ -294,12 +297,31 @@ const castError = ref('')
 // ─── 右上工具组收起/展开（默认收起，只留最右小圆标，减少对画面的遮挡）───
 const toolsExpanded = ref(false)
 
+// ─── 画面顶部裁剪（烧录在帧里的广告横幅：等比放大上移裁出可视区，按站点记忆）───
+const showCropMenu = ref(false)
+// 无站点上下文（磁力/直链播放 currentSiteId 为空）共用 _default 档，读写同 key
+const cropTopSiteKey = computed(() => siteStore.currentSiteId || '_default')
+const cropTopPercent = computed(() => playerStore.cropTopBySite[cropTopSiteKey.value] ?? 0)
+
+function setCropTop(percent: number) {
+  playerStore.cropTopBySite[cropTopSiteKey.value] = Math.min(Math.max(percent, 0), 15) / 100
+}
+
+function toggleCropMenu() {
+  showCropMenu.value = !showCropMenu.value
+  if (showCropMenu.value) {
+    showSubtitleMenu.value = false
+    showCastMenu.value = false
+  }
+}
+
 function toggleToolsExpanded() {
   toolsExpanded.value = !toolsExpanded.value
   // 收起时连带关掉打开中的弹层，避免菜单悬在收起态的锚点上
   if (!toolsExpanded.value) {
     showSubtitleMenu.value = false
     showCastMenu.value = false
+    showCropMenu.value = false
   }
 }
 
@@ -463,6 +485,8 @@ const {
 
 // === capture 簇（截图/GIF/录屏/分享面板/海报 + DPlayer 工具栏注入，候选 7 出壳）===
 // 缓存按钮（video-cache 域）留页面，经 extendToolbar 钩子挂进同一条 clone 链（cache 先 poster 后）。
+// 画面顶部裁剪：显示层 transform（换集 DPlayer 整树重建后由 initPlayer 重新 attach）
+const crop = usePlayerCrop({ cropTop: () => cropTopPercent.value })
 const capture = usePlayerCapture({
   getVideo: () => videoEl.value,
   getPlayer: () => playerLoader?.player ?? null,
@@ -566,6 +590,8 @@ const capture = usePlayerCapture({
   notify: (kind, msg) => message[kind](msg),
   notifyLoading: msg => message.loading(msg, { duration: 0 }),
   extendToolbar: camare => injectCacheButton(camare),
+  // 截图/GIF 同步顶部裁剪（与显示层同一比例；录制成片保持原始画面）
+  cropTop: () => cropTopPercent.value,
 })
 const {
   gifStatus,
@@ -578,7 +604,23 @@ const {
   sharePanelToWeixin,
   saveShareFile,
   closeSharePanel,
+  panelShareBytes,
 } = capture
+
+// === 截图识片（批次 G）：编排唯一在 useFrameIdentify，此处只接面板 ===
+const identify = useFrameIdentify()
+async function identifyPanelImage(): Promise<void> {
+  const panel = sharePanel.value
+  if (!panel) return
+  const bytes = await panelShareBytes(panel)
+  await identify.identify(bytes)
+}
+function identifySearch(title: string): void {
+  identify.reset()
+  closeSharePanel()
+  router.push({ path: '/search', query: { q: identifySearchQuery(title) } })
+}
+watch(sharePanel, p => !p && identify.reset())
 
 // === 派生 ===
 const episodes = computed(() => playUrls.value.map((raw, i) => {
@@ -820,6 +862,27 @@ function currentDanmakuId(): string {
 }
 
 /**
+ * 弹幕治理管道（批次 B）：屏蔽 → 合并。顺序=被屏蔽内容不计入合并计数（屏蔽优先于展示）。
+ * read() 在播放页构造时调用一次——规则/开关在此刻读取，变更对下一次 read（换集/下次进页）
+ * 生效，当前正在播的一集不回溯（DPlayer 无重灌弹幕 API，实时回溯属深水区不做）。
+ */
+function danmakuGovernancePipeline(items: DanmakuItem[]): DanmakuItem[] {
+  let out = applyDanmakuShield(items, playerStore.danmakuShieldRules)
+  const shielded = items.length - out.length
+  if (playerStore.danmakuMergeEnabled) {
+    const before = out.length
+    out = mergeDuplicateDanmakus(out, { windowSeconds: playerStore.danmakuMergeWindowSeconds })
+    if (shielded || out.length !== before) {
+      console.log(`[danmaku] 治理管道: 拉取 ${items.length} → 屏蔽 ${shielded} → 合并 ${before} → ${out.length}`)
+    }
+  }
+  else if (shielded) {
+    console.log(`[danmaku] 治理管道: 拉取 ${items.length} → 屏蔽 ${shielded}`)
+  }
+  return out
+}
+
+/**
  * 内嵌弹幕拉取 —— 递归跟进 master → variant playlist,最多 3 层,扫出弹幕轨道
  *
  * playlist 结构(ffzy / ly166 等)都是 master → variant 两层:
@@ -917,6 +980,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
           // DPlayer 菜单 DOM 只构建一次，文字改不了；录制状态看播放器左上角角标
           { text: '录制 GIF（保存最近 12 秒）', click: () => toggleGifRecord() },
           { text: '录制视频（R 键开关）', click: () => toggleVideoRecord() },
+          { text: '画面顶部裁剪…', click: () => { toolsExpanded.value = true; toggleCropMenu() } },
           { text: '分享海报到微信', click: () => openPosterShare() },
         ]
         if (playerStore.danmakuEnabled && !isTorrent.value) {
@@ -976,17 +1040,17 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
               const fileName = `${filmName.value} ${episodeName}`.trim()
               const id = await danmakuClient.matchByName(fileName)
               const remoteMatchId = id ?? filmName.value
-              options.apiBackend = makeDPlayerBackend(danmakuClient, remoteMatchId)
+              options.apiBackend = makeDPlayerBackend(danmakuClient, remoteMatchId, danmakuGovernancePipeline)
             }
             else {
               // 本地:直接用 currentDanmakuId() 作 storage key
-              options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId)
+              options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId, danmakuGovernancePipeline)
             }
             return options
           }
 
           // 3) 内嵌走完:直接用 matchId = currentDanmakuId()(与 localStorage 体系对齐)
-          options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId)
+          options.apiBackend = makeDPlayerBackend(danmakuClient, videoMatchId, danmakuGovernancePipeline)
         }
         return options
       },
@@ -1035,6 +1099,8 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
   playerLoader = loader
   videoEl.value = loader.video
+  // 顶部裁剪重放：换集 DPlayer destroy 整树重建，transform 内联样式已随旧 video 丢失
+  crop.attach(loader.video)
   // 内置相机按钮接本地截图（clone 换节点摘掉 DPlayer 默认「下载 DPlayer.png」回调）
   capture.takeoverToolbar()
 }
@@ -1054,6 +1120,7 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
   }
   // 截图/GIF/录屏:换集丢弃未完成的录制与分享面板（GIF/视频 blob 一并回收，走 closeSharePanel 路径）
   capture.reset()
+  crop.dispose()
   cacheBtnEl = null
   videoEl.value = null
   playerEpisodeIndex = -1
@@ -1288,6 +1355,7 @@ onUnmounted(() => {
   layoutResizeObserver?.disconnect()
   timeline.dispose()
   capture.dispose()
+  crop.dispose()
 })
 
 // === 观影室远程切集（房员跟随房主） ===
@@ -1402,6 +1470,9 @@ const {
             </div>
             <div class="share-filename">{{ sharePanel.filename }}</div>
             <div class="share-actions">
+              <button v-if="sharePanel.kind === 'image'" class="share-btn" :disabled="identify.identifying.value" @click="identifyPanelImage">
+                {{ identify.identifying.value ? '识别中…' : '识图' }}
+              </button>
               <button class="share-btn primary" :disabled="sharePanel.busy" @click="sharePanelToWeixin">
                 {{ sharePanel.busy ? '处理中…' : '分享到微信' }}
               </button>
@@ -1418,11 +1489,28 @@ const {
                 ? '截图已自动进剪贴板：现在就可以去微信聊天窗口 Ctrl+V 发送；「分享到微信」会再帮你打开微信'
                 : `分享 = ${sharePanel.kind === 'gif' ? 'GIF 文件' : '视频文件'}进剪贴板并自动打开微信，在聊天窗口 Ctrl+V 粘贴发送` }}
             </div>
+            <!-- 识图结果（批次 G）：分组展示，标题可搜索/链接可打开 -->
+            <div v-if="identify.groups.value.length || identify.identifyError.value" class="identify-box">
+              <div v-for="g in identify.groups.value" :key="g.provider" class="identify-group">
+                <div class="identify-group-label">{{ g.label }}<span v-if="g.error" class="identify-err"> {{ g.error }}</span></div>
+                <div v-for="(r, i) in g.results" :key="i" class="identify-row">
+                  <img v-if="r.imageUrl" class="identify-thumb" :src="r.imageUrl" alt="" referrerpolicy="no-referrer">
+                  <div class="identify-info">
+                    <div class="identify-title">{{ r.title }}</div>
+                    <div v-if="r.subtitle" class="identify-sub">{{ r.subtitle }}</div>
+                  </div>
+                  <button class="share-btn" @click="identifySearch(r.title)">搜索</button>
+                  <a v-if="r.webUrl" class="share-btn identify-link" :href="r.webUrl" target="_blank" rel="noopener">打开</a>
+                </div>
+                <div v-if="!g.results.length && !g.error" class="identify-sub">无结果</div>
+              </div>
+              <div v-if="identify.identifyError.value" class="identify-sub">{{ identify.identifyError.value }}</div>
+            </div>
           </div>
         </div>
 
-        <!-- 右上工具组：默认整组收起，点最右侧小圆标展开（换源/字幕/磁力/投屏/字幕选项） -->
-        <div v-if="showSubtitleMenu || showCastMenu" class="tools-backdrop" @click="showSubtitleMenu = false; showCastMenu = false"></div>
+        <!-- 右上工具组：默认整组收起，点最右侧小圆标展开（换源/字幕/磁力/投屏/裁剪/字幕选项） -->
+        <div v-if="showSubtitleMenu || showCastMenu || showCropMenu" class="tools-backdrop" @click="showSubtitleMenu = false; showCastMenu = false; showCropMenu = false"></div>
         <div class="media-tools" :class="{ collapsed: !toolsExpanded }">
           <button
             v-if="!isTorrent"
@@ -1446,6 +1534,14 @@ const {
             @click.stop="toggleCastMenu"
           >
             {{ castActiveControl ? '投屏中' : '投屏' }}
+          </button>
+          <button
+            class="tool-btn"
+            :class="{ active: cropTopPercent > 0 }"
+            title="裁掉画面顶部烧录的广告横幅（按站点记忆）"
+            @click.stop="toggleCropMenu"
+          >
+            {{ cropTopPercent > 0 ? `裁剪 ${Math.round(cropTopPercent * 100)}%` : '裁剪' }}
           </button>
           <button
             class="tool-btn tool-chevron"
@@ -1483,6 +1579,29 @@ const {
             <button class="menu-item" @click="adjustSubtitleDelay(500)">
               字幕延后 0.5s（当前 {{ playerStore.subtitleDelayMs >= 0 ? '+' : '' }}{{ playerStore.subtitleDelayMs }}ms）
             </button>
+          </div>
+
+          <!-- 画面顶部裁剪弹层：等比放大裁掉烧录在帧里的顶部广告横幅 -->
+          <div v-if="showCropMenu" class="tools-menu crop-menu" @click.stop>
+            <div class="crop-head">
+              <span>画面顶部裁剪</span>
+              <span class="crop-value">{{ (cropTopPercent * 100).toFixed(1) }}%</span>
+            </div>
+            <n-slider
+              :value="cropTopPercent * 100"
+              :min="0"
+              :max="15"
+              :step="0.5"
+              :tooltip="false"
+              @update:value="setCropTop"
+            />
+            <div class="crop-actions">
+              <button class="menu-item" :disabled="cropTopPercent <= 0" @click="setCropTop(0)">重置</button>
+              <button class="menu-item" @click="showCropMenu = false">完成</button>
+            </div>
+            <div class="crop-note">
+              裁掉画面顶部烧录的广告横幅（等比放大，左右边缘各微裁约一半比例）。截图 / GIF 同步裁剪；录制成片为原始画面。按站点记忆。
+            </div>
           </div>
 
           <!-- DLNA 投屏弹层 -->
@@ -1839,6 +1958,17 @@ const {
 .share-btn.primary { background: var(--accent); border-color: transparent; }
 .share-btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 .share-hint { font-size: 11px; color: rgba(255, 255, 255, 0.4); line-height: 1.5; }
+/* 识图结果（批次 G） */
+.identify-box { margin-top: 10px; max-height: 180px; overflow-y: auto; text-align: left; }
+.identify-group + .identify-group { margin-top: 8px; }
+.identify-group-label { font-size: 11px; color: rgba(255, 255, 255, 0.55); margin-bottom: 4px; }
+.identify-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.identify-thumb { width: 40px; height: 24px; object-fit: cover; border-radius: 3px; flex: none; }
+.identify-info { flex: 1; min-width: 0; }
+.identify-title { font-size: 12px; color: rgba(255, 255, 255, 0.9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.identify-sub { font-size: 10px; color: rgba(255, 255, 255, 0.45); }
+.identify-err { color: #e5484d; }
+.identify-link { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* 右上工具组：字幕 / 磁力 / 弹出菜单 */
 .media-tools {
@@ -1916,6 +2046,24 @@ const {
 .menu-item:hover:not(:disabled) { background: var(--bg-elevated, rgba(255,255,255,0.06)); }
 .menu-item:disabled { color: var(--text-muted); cursor: default; opacity: 0.55; }
 .menu-sep { height: 1px; background: var(--border); margin: 4px 0; }
+
+/* 画面顶部裁剪弹层 */
+.crop-menu {
+  min-width: 280px;
+  padding: 12px 14px;
+  gap: 10px;
+}
+.crop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.crop-value { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.crop-actions { display: flex; gap: 6px; }
+.crop-actions .menu-item { flex: 1; text-align: center; border: 1px solid var(--border); }
+.crop-note { font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
 
 /* 片尾跳过提示 */
 .outro-skip-btn {

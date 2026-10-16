@@ -39,6 +39,10 @@ export interface DownloadJob {
   /** 显式 token（可选）。不传时队列自动生成 dl-N。
    *  音乐等需要预知 token 关联主进程进度事件的场景可传入。 */
   token?: string
+  /** 失败时保留断点文件供重试续传（desktop .part；mobile 忽略）。
+   *  仅内容稳定的 VOD 资源开（视频段/静态页面资源）——重试同 URL 同内容，
+   *  Range 拼接安全；签名轮换的转码流（音乐）勿开，不同解析批次字节可能不同。 */
+  keepPart?: boolean
 }
 
 interface InternalJob extends DownloadJob {
@@ -57,7 +61,13 @@ function sleep(ms: number) {
 
 async function downloadOnce(job: InternalJob): Promise<number> {
   if (job.run) return job.run({ token: job.token })
-  return getVideoCachePlatform().fsIo.downloadBinary(job.url, job.destPath, job.timeoutMs ?? TIMEOUT_MS, job.token)
+  return getVideoCachePlatform().fsIo.downloadBinary(
+    job.url,
+    job.destPath,
+    job.timeoutMs ?? TIMEOUT_MS,
+    job.token,
+    { keepPart: job.keepPart === true },
+  )
 }
 
 class DownloadQueueImpl {

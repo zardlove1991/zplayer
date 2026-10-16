@@ -1,0 +1,30 @@
+{
+  "name": "@zplayer/extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "smoke": "tsx scripts/sw-smoke.mts",
+    "smoke:browser": "tsx scripts/browser-smoke.mts"
+  },
+  "dependencies": {
+    "@zplayer/m3u8-strip": "workspace:*",
+    "@zplayer/shared": "workspace:*",
+    "dplayer": "^1.27.1",
+    "hls.js": "^1.6.16",
+    "vue": "^3.5.11"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^3.0.0",
+    "@types/chrome": "^0.0.280",
+    "@types/node": "catalog:",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "catalog:",
+    "vite": "^6.0.0",
+    "vitest": "catalog:",
+    "vue-tsc": "catalog:"
+  }
+}

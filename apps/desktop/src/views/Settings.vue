@@ -14,6 +14,7 @@ import SourceManager from '../components/sources/SourceManager.vue'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
 import AppearanceSettings from '../components/settings/AppearanceSettings.vue'
+import RuleDebugSettings from '../components/settings/RuleDebugSettings.vue'
 import ShortcutsSettings from '../components/settings/ShortcutsSettings.vue'
 import SyncSettings from '../components/settings/SyncSettings.vue'
 import ConfigQrSettings from '../components/settings/ConfigQrSettings.vue'
@@ -73,7 +74,7 @@ const aiTransfer = ref<AiTransferInput>({
 const tmdbTransfer = ref<string>(settingStore.tmdbApiKey)
 
 const SETTINGS_SECTIONS = [
-  'sources', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
+  'sources', 'rule-debug', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
   'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'tvbox', 'news', 'emby', 'share', 'about',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
@@ -115,6 +116,7 @@ function goSection(section: string) {
           <h2 class="panel-title font-display">源管理</h2>
           <SourceManager />
         </div>
+        <RuleDebugSettings v-else-if="activeSection === 'rule-debug'" />
         <AppearanceSettings v-else-if="activeSection === 'appearance'" />
         <ShortcutsSettings v-else-if="activeSection === 'shortcuts'" />
         <div v-else-if="activeSection === 'wallpaper'" class="settings-panel">
@@ -148,14 +150,21 @@ function goSection(section: string) {
 </template>
 
 <style scoped>
+/* 高度锁死在 content-area 内、两栏各自内滚：左导航（23 项，小窗口下高过视口）
+   与右内容不再作为整体把外层 .content-area 撑出整页滚动 */
 .settings-page {
   display: flex;
   gap: 24px;
   padding: 24px;
   height: 100%;
+  overflow: hidden;
 }
 
-.settings-sidebar { width: 196px; flex-shrink: 0; }
+.settings-sidebar {
+  width: 196px;
+  flex-shrink: 0;
+  overflow-y: auto;
+}
 
 .settings-main {
   flex: 1;

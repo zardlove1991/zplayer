@@ -4,6 +4,8 @@ import { createPublicDanmakuClient } from './public-client'
 import { createEmbeddedDanmakuClient } from './embedded-client'
 
 export * from './types'
+export * from './shield'
+export * from './dedupe'
 
 /**
  * 工厂函数:根据 kind 选 local / public / embedded 实现

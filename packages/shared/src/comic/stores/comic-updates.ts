@@ -16,6 +16,7 @@ import { useComicBookshelfStore, type ComicBookshelfItem } from './comic-bookshe
 import { getComicAdapter } from '../adapters/factory'
 import type { ComicBook } from '../adapters/types'
 import { normalizeNovelStatus, type NovelStatusKind } from '../../novel/utils/novel-status'
+import { parallelWithLimit } from '../../core/concurrency'
 
 export interface ComicUpdateEvent {
   /** 'YYYY-MM-DD' 本地时区（= 本轮检查日；漫画源无可靠站方时间） */
@@ -210,30 +211,28 @@ export async function refreshComicUpdates(opts: { force?: boolean, now?: number 
   store.refreshing = true
   try {
     const items = store.tracked.filter(t => t.status !== 'finished')
-    let cursor = 0
-    const worker = async () => {
-      while (cursor < items.length) {
-        const item = items[cursor++]
-        const checkedAt = Date.now()
-        try {
-          // 已删源 getComicAdapter 返 undefined；无 detail 能力的源跳过（拉不到详情生成不了事件）
-          const adapter = getComicAdapter(item.site)
-          if (!adapter?.capabilities.detail || !adapter.getBookDetail) continue
-          const detail = await adapter.getBookDetail(item.bookId)
-          const found = {
-            chapterCount: chapterCountFromComicBook(detail),
-            lastChapter: detail.lastChapter,
-            statusKind: normalizeNovelStatus(detail.status),
-            checkedAt,
-          }
-          applyComicFound(item, diffComicItem(item, found), found)
-        } catch {
-          // 单点失败：只记检查时间，不生成事件，不阻塞其他项
-          item.lastCheckedAt = checkedAt
+    // 并发收敛（批次 E）：原手写游标池 → parallelWithLimit，逐项语义不变
+    // （单点失败只记 lastCheckedAt 不生成事件不阻塞其他项；无 detail 能力源跳过）
+    await parallelWithLimit(items, COMIC_REFRESH_CONCURRENCY, async (item) => {
+      const checkedAt = Date.now()
+      try {
+        // 已删源 getComicAdapter 返 undefined；无 detail 能力的源跳过（拉不到详情生成不了事件）
+        const adapter = getComicAdapter(item.site)
+        if (!adapter?.capabilities.detail || !adapter.getBookDetail) return
+        const detail = await adapter.getBookDetail(item.bookId)
+        const found = {
+          chapterCount: chapterCountFromComicBook(detail),
+          lastChapter: detail.lastChapter,
+          statusKind: normalizeNovelStatus(detail.status),
+          checkedAt,
         }
+        applyComicFound(item, diffComicItem(item, found), found)
       }
-    }
-    await Promise.all(Array.from({ length: Math.min(COMIC_REFRESH_CONCURRENCY, items.length) }, worker))
+      catch {
+        // 单点失败：只记检查时间，不生成事件，不阻塞其他项
+        item.lastCheckedAt = checkedAt
+      }
+    })
     store.lastRefreshAt = opts.now ?? Date.now()
   } finally {
     store.refreshing = false

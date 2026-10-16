@@ -33,6 +33,9 @@ export interface EnqueueOptions {
   token?: string
   /** 单文件超时（毫秒），透传给队列 job。不传时用默认。 */
   timeoutMs?: number
+  /** 失败保留断点文件供重试/续下续传（透传给 job.keepPart）。视频段/静态资源开、
+   *  音乐勿开（签名轮换流拼接会坏文件）。语义详 queue.ts::DownloadJob.keepPart。 */
+  keepPart?: boolean
 }
 
 export interface EnqueueResult {
@@ -93,6 +96,7 @@ export async function enqueueEpisode(opts: EnqueueOptions): Promise<EnqueueResul
         destPath: item.destPath,
         token: opts.token,
         timeoutMs: opts.timeoutMs,
+        keepPart: opts.keepPart,
         onDone: (bytes) => {
           if (cancelled) return
           cachedBytes += bytes

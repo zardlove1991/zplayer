@@ -72,4 +72,6 @@ registerPersistSchema('novel-source', { version: 1, migrations: { 0: migrateNove
 // video-updates：F2 日历 store 自带 state 内 schemaVersion 守卫（updates.ts ensureSchema），
 // 信封层登记恒等迁移只为拿到降级备份/拒绝能力（设计：FEATURE-CW-CALENDAR-SOURCE-PROBE-DESIGN.md §2.5-6）。
 // 注意：将来写真迁移时必须参考 payload 内的 schemaVersion 字段（存量 state 均带 schemaVersion:1）。
-registerPersistSchema('video-updates', { version: 1, migrations: { 0: d => d } })
+// 批次 F v2（status 字段）：真迁移仍在 ensureSchema（按 payload schemaVersion 补默认），
+// 信封 0→2/1→2 均恒等——v1 存量在 hydrate 后首次 ensureSchema 时归一。
+registerPersistSchema('video-updates', { version: 2, migrations: { 0: d => d, 1: d => d } })

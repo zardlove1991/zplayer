@@ -77,8 +77,15 @@ export const videoCachePlatform: VideoCachePlatform = {
     // 主进程递归删除（幂等：不存在也 resolve）
     removeDirRecursively: path => invoke(CACHE_CHANNELS.removeDir, { path }),
     // 主进程 fetch 流式写盘。返回下载字节数，失败 reject（HTTP 非 2xx / 超时 / 取消）。
-    downloadBinary: (url, destPath, timeoutMs = 30000, token = '') =>
-      invoke<number>(CACHE_CHANNELS.download, { url, path: destPath, timeout: timeoutMs, token }),
+    // opts.keepPart：非取消失败保留 .part 供断点续传（视频 VOD 任务开，音乐签名流勿开）。
+    downloadBinary: (url, destPath, timeoutMs = 30000, token = '', opts) =>
+      invoke<number>(CACHE_CHANNELS.download, {
+        url,
+        path: destPath,
+        timeout: timeoutMs,
+        token,
+        keepPart: opts?.keepPart === true,
+      }),
     cancelDownload: token => invoke(CACHE_CHANNELS.cancelDownload, { token }),
     /**
      * 主进程递归找 _meta.json（scan-metas 通道零改动红线）。

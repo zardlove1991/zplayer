@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { resolveRelativeUrl } from '../index'
 import { stripM3u8Ads } from '../index'
 import { analyzeDiscBlocks } from '../index'
+import { stripAdGroupsByDiscontinuity } from '../index'
 
 /**
  * resolveRelativeUrl + AI fallback (framerate + prefix) 回归测试。
@@ -705,5 +706,95 @@ describe('m3u8-ad-strip::0-hit warning gate', () => {
     finally {
       warn.mockRestore()
     }
+  })
+})
+
+/**
+ * 批次 C: 通用 DISC 分组层 (实验开关 genericGroups, 仅非白名单域)。
+ * 算法 = Kazumi hls_ad_filter 式分组统计 + 主导性守卫 (≥50%)。
+ * 守卫红线: 均匀分段形态 (ffzy 52-DISC) Kazumi 原版「首末组 <30s」会确定性切掉
+ * 片头片尾 —— 守卫必须整体跳过 (docs/KAZUMI-COMPARATIVE-STUDY-2026-10.md §三)。
+ */
+describe('m3u8-ad-strip::generic DISC-group layer', () => {
+  const identityRewrite = (line: string) => line
+  const opts = (hostname: string, generic = false) => ({
+    baseUrl: `https://${hostname}/x/mixed.m3u8`,
+    hostname,
+    rewriteUri: identityRewrite,
+    genericGroups: generic,
+  })
+  const segs = (t: string, name: string) => (t.match(new RegExp(`^${name}`, 'gm')) || []).length
+
+  const prePostRoll = [
+    '#EXTM3U', '#EXT-X-VERSION:3',
+    '#EXTINF:2.0,', 'pre1.ts', '#EXTINF:2.0,', 'pre2.ts', '#EXTINF:2.0,', 'pre3.ts', '#EXTINF:2.0,', 'pre4.ts',
+    '#EXT-X-DISCONTINUITY',
+    ...Array.from({ length: 200 }, (_, i) => ['#EXTINF:4.2,', `main-${i}.ts`] as const).flat(),
+    '#EXT-X-DISCONTINUITY',
+    '#EXTINF:5.0,', 'post1.ts', '#EXTINF:5.0,', 'post2.ts', '#EXTINF:5.0,', 'post3.ts',
+    '#EXT-X-ENDLIST',
+  ].join('\n')
+
+  it('默认关:非白名单域纯 URI 重写,零段被删', () => {
+    const out = stripM3u8Ads(prePostRoll, opts('unknown-ad-cdn.test'))
+    expect(out).toContain('pre1.ts')
+    expect(out).toContain('post3.ts')
+    expect(segs(out, 'main-')).toBe(200)
+  })
+
+  it('开启:主导块 + 首末贴片被删(4+3 段),主导块完整保留', () => {
+    const out = stripM3u8Ads(prePostRoll, opts('unknown-ad-cdn.test', true))
+    expect(out).not.toContain('pre1.ts')
+    expect(out).not.toContain('post3.ts')
+    expect(segs(out, 'main-')).toBe(200)
+  })
+
+  it('开启:均匀 52-DISC 正片形态零误删(主导性守卫第一红线)', () => {
+    const uniform = [
+      '#EXTM3U', '#EXT-X-VERSION:3',
+      ...Array.from({ length: 52 }, (_, g) => [
+        ...Array.from({ length: 5 }, (_, s) => ['#EXTINF:4.200,', `u${g}-${s}.ts`] as const).flat(),
+        '#EXT-X-DISCONTINUITY',
+      ] as const).flat(),
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+    const out = stripM3u8Ads(uniform, opts('unknown-ad-cdn.test', true))
+    expect(segs(out, 'u')).toBe(260)
+  })
+
+  it('开启:中插 SSAI 无主导块不判定(守卫保守取舍)', () => {
+    const ssai = [
+      '#EXTM3U', '#EXT-X-VERSION:3',
+      ...Array.from({ length: 100 }, (_, i) => ['#EXTINF:4.2,', `c1-${i}.ts`] as const).flat(),
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:2.0,', 'ad1.ts', '#EXTINF:2.0,', 'ad2.ts',
+      '#EXT-X-DISCONTINUITY',
+      ...Array.from({ length: 100 }, (_, i) => ['#EXTINF:4.2,', `c2-${i}.ts`] as const).flat(),
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+    const out = stripM3u8Ads(ssai, opts('unknown-ad-cdn.test', true))
+    expect(out).toContain('ad1.ts')
+  })
+
+  it('开启:白名单域不受影响,仍走精确签名链(play9 4pod 构造性零回归)', () => {
+    const play9 = [
+      '#EXTM3U', '#EXT-X-VERSION:3',
+      ...Array.from({ length: 5 }, (_, i) => ['#EXTINF:4.200,', `k1-${i}.ts`] as const).flat(),
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:4.867,', 'p1.ts', '#EXTINF:3.333,', 'p2.ts', '#EXTINF:6.367,', 'p3.ts', '#EXTINF:2.100,', 'p4.ts', '#EXTINF:2.967,', 'p5.ts',
+      '#EXT-X-DISCONTINUITY',
+      ...Array.from({ length: 5 }, (_, i) => ['#EXTINF:4.200,', `k2-${i}.ts`] as const).flat(),
+      '#EXT-X-ENDLIST',
+    ].join('\n')
+    const off = stripM3u8Ads(play9, opts('vip.ffzy-play9.test'))
+    const on = stripM3u8Ads(play9, opts('vip.ffzy-play9.test', true))
+    expect(off).toBe(on)
+    expect(on).not.toContain('p1.ts')
+  })
+
+  it('stripAdGroupsByDiscontinuity 核心:无 DISC 单组 / 两组 50/50 均 no-op', () => {
+    expect(stripAdGroupsByDiscontinuity(analyzeDiscBlocks('#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts'), new Set())).toBe(0)
+    const halfHalf = '#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:4,\nc.ts\n#EXTINF:4,\nd.ts'
+    expect(stripAdGroupsByDiscontinuity(analyzeDiscBlocks(halfHalf), new Set())).toBe(0)
   })
 })

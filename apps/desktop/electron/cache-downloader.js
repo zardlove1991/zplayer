@@ -39,9 +39,12 @@ export function buildResourceHeaders(url, extra) {
 
 /**
  * 下载到本地（断点续传 + 空闲超时 + 进度推送）。
+ * @param {boolean} keepPart 非取消失败也保留 .part（视频 VOD 任务 opt-in）：队列重试
+ *   （1s/2s/4s，同 URL 同内容，Range 拼接安全）与用户续下都能从断点继续。默认 false
+ *   维持音乐等签名轮换流的保守语义——不同解析批次字节可能不同，拼接会坏文件。
  * @returns 实际落盘字节数
  */
-export async function downloadWithFetch(url, destAbs, token, timeoutMs, sender) {
+export async function downloadWithFetch(url, destAbs, token, timeoutMs, sender, keepPart = false) {
   const controller = new AbortController()
   activeDownloads.set(token, controller)
   const tmp = `${destAbs}.part`
@@ -107,8 +110,9 @@ export async function downloadWithFetch(url, destAbs, token, timeoutMs, sender) 
     await fsp.rename(tmp, destAbs)
     return bytes
   } catch (e) {
-    // 用户取消(abort)保留 .part 供下次续传;其余失败删除(保守,防上游内容变化拼接坏文件)
-    if (!controller.signal.aborted) await fsp.rm(tmp, { force: true }).catch(() => {})
+    // 用户取消(abort)恒保留 .part 供下次续传;其余失败仅 keepPart（视频 VOD opt-in）
+    // 时保留 —— 保守删除防上游内容变化拼接坏文件（音乐签名 URL 轮换的默认防线）
+    if (!controller.signal.aborted && !keepPart) await fsp.rm(tmp, { force: true }).catch(() => {})
     throw e
   } finally {
     clearTimeout(timer)

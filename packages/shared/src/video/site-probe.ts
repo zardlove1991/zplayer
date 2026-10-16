@@ -9,6 +9,7 @@
 import type { CmsCategory, CmsVideo } from './adapters/types'
 import { createAdapter } from './adapters/factory'
 import { describeHttpError, isHttpError } from '../core/http-error'
+import { parallelWithLimit } from '../core/concurrency'
 import type { Site } from './stores/site'
 
 export type ProbeableType = Exclude<Site['type'], 'bilibili'>
@@ -178,7 +179,6 @@ export async function probeSite(rawUrl: string, opts: ProbeOptions = {}): Promis
   const attempts: ProbeAttempt[] = []
   // okResults 与 attempts 分离：attempt 面向 UI（不带 cats 大对象），winners 需要完整分类
   const okResults = new Map<string, { spec: AttemptSpec, categories: CmsCategory[], ms: number }>()
-  let cursor = 0
 
   async function runAttempt(spec: AttemptSpec): Promise<ProbeAttempt> {
     const t0 = Date.now()
@@ -226,17 +226,12 @@ export async function probeSite(rawUrl: string, opts: ProbeOptions = {}): Promis
     })
   }
 
-  async function worker(): Promise<void> {
-    while (cursor < specs.length) {
-      const remaining = deadline - Date.now()
-      if (remaining <= 0 || okResults.size > 0) break
-      const spec = specs[cursor++]
-      const attempt = await withTimeout(runAttempt(spec), spec, Math.min(timeoutMs, remaining))
-      attempts.push(attempt)
-    }
-    // 收尾：队列里剩下的按中断原因记 skipped
-    while (cursor < specs.length) {
-      const spec = specs[cursor++]
+  // 并发收敛（批次 E）：原手写游标池的 break/排空语义映射为逐项判定——
+  // 条件不满足时该项记 skipped（与原「break 后排空」产出相同内容，顺序可能不同，
+  // attempts 只做 UI 展示与聚合，无顺序语义）
+  await parallelWithLimit(specs, concurrency, async (spec) => {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0 || okResults.size > 0) {
       attempts.push({
         type: spec.type,
         form: spec.form,
@@ -244,10 +239,10 @@ export async function probeSite(rawUrl: string, opts: ProbeOptions = {}): Promis
         ms: 0,
         error: okResults.size > 0 ? 'skipped：已有可用结果' : 'skipped：探测预算耗尽',
       })
+      return
     }
-  }
-
-  await Promise.all(Array.from({ length: Math.min(concurrency, specs.length) }, worker))
+    attempts.push(await withTimeout(runAttempt(spec), spec, Math.min(timeoutMs, remaining)))
+  })
 
   // winners：categoryCount 降序、同分 ms 升序，最多 3 个；各自补样例（失败为空不回滚资格）
   const winners: ProbeWinner[] = []

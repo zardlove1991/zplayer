@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { DanmakuShieldRule } from '../../danmaku/shield'
 
 export const usePlayerStore = defineStore('player', () => {
   const defaultPlaybackRate = ref(1.0)
@@ -12,17 +13,33 @@ export const usePlayerStore = defineStore('player', () => {
   // 边界拼接会偶发画面冻结 (用户报告 2026-08-24), 关闭时不 strip, 接受看广告。
   // 开关持久化 (pinia persist), 用户可独立控制。
   const adStripEnabled = ref(false)
+  // 实验性:通用广告过滤 (批次 C, desktop 消费)。依赖 adStripEnabled 总开关;仅对
+  // 非白名单域生效 (DISC 分组统计 + 主导性守卫, 严格过半才判定, Kazumi hls_ad_filter 式)
+  // ——护栏外新广告域自动覆盖。默认关:通用层有残余误删风险, 灰度观察。
+  const adStripGenericEnabled = ref(false)
   const skipHeadSeconds = ref(0)
   const skipEndSeconds = ref(0)
   const danmakuEnabled = ref(false)
   const danmakuApi = ref('')
   const danmakuUserId = ref('')
+  // 弹幕治理（批次 B，desktop 消费，mobile 不读这些字段无副作用；与 danmakuApi 同级同策略）：
+  // 屏蔽规则（文本子串/正则）+ 重复弹幕合并。合默认关——纯 additive，不默认改变存量用户弹幕展示。
+  const danmakuShieldRules = ref<DanmakuShieldRule[]>([])
+  const danmakuMergeEnabled = ref(false)
+  /** 合并时间窗（秒）：窗内同文本（忽略全半角/空白标点/叠字差异）合并为「第一条 x N」 */
+  const danmakuMergeWindowSeconds = ref(10)
   // 外挂字幕偏好（desktop 消费，mobile 不读这些字段无副作用；与 danmakuApi 同级同策略）
   const subtitleFontSize = ref(22) // px
   const subtitleDelayMs = ref(0) // 正值 = 字幕延后显示
   const subtitlePreferredLangs = ref<string[]>(['zh'])
   const opensubtitlesApiKey = ref('')
   const assrtToken = ref('')
+  // 截图识片（批次 G，desktop 消费）：Google Cloud Vision WEB_DETECTION 的用户 key
+  // （trace.moe 动画识别免 key 恒可用；此 key 只影响通用识图的可用性）
+  const identifyVisionApiKey = ref('')
+  // 画面顶部裁剪（desktop 消费）：siteId → 0~0.15，裁掉烧录在画面顶部的广告横幅。
+  // 等比放大裁剪（不变形，左右边缘各微损 p/2）；0 = 不裁。按站点记忆——不同源广告条高度不同。
+  const cropTopBySite = ref<Record<string, number>>({})
 
   return {
     defaultPlaybackRate,
@@ -30,16 +47,22 @@ export const usePlayerStore = defineStore('player', () => {
     autoSkipIntroOutro,
     quickSkipSeconds,
     adStripEnabled,
+    adStripGenericEnabled,
     skipHeadSeconds,
     skipEndSeconds,
     danmakuEnabled,
     danmakuApi,
     danmakuUserId,
+    danmakuShieldRules,
+    danmakuMergeEnabled,
+    danmakuMergeWindowSeconds,
     subtitleFontSize,
     subtitleDelayMs,
     subtitlePreferredLangs,
     opensubtitlesApiKey,
     assrtToken,
+    identifyVisionApiKey,
+    cropTopBySite,
   }
 }, {
   persist: true,

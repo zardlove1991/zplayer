@@ -1,14 +1,48 @@
 <!-- 播放设置 section（原 Settings.vue 内联块，2026-10 桌面壳减重抽组件：纯搬运） -->
 <script setup lang="ts">
-import { NButton, NInput, NInputNumber, NSlider, NSwitch } from 'naive-ui'
+import { NButton, NInput, NInputNumber, NSelect, NSlider, NSwitch } from 'naive-ui'
+import { ref } from 'vue'
 import { usePlayerStore, useIntroSkipStore } from '@zplayer/shared/video'
 import { useSettingStore } from '@zplayer/shared/video'
+import { validateShieldPattern } from '@zplayer/shared/danmaku'
+import type { DanmakuShieldRule } from '@zplayer/shared/danmaku'
 
 defineOptions({ name: 'PlaybackSettings' })
 
 const playerStore = usePlayerStore()
 const introSkipStore = useIntroSkipStore()
 const settingStore = useSettingStore()
+
+// ── 弹幕治理（批次 B）：屏蔽规则 + 重复合并 ──
+const shieldRuleError = ref('')
+const shieldKindOptions = [
+  { label: '文本', value: 'text' },
+  { label: '正则', value: 'regex' },
+]
+
+function addShieldRule() {
+  shieldRuleError.value = ''
+  playerStore.danmakuShieldRules.push({
+    id: `dml-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    pattern: '',
+    kind: 'text',
+    enabled: true,
+  })
+}
+
+function removeShieldRule(id: string) {
+  shieldRuleError.value = ''
+  playerStore.danmakuShieldRules = playerStore.danmakuShieldRules.filter(r => r.id !== id)
+}
+
+/** 行失焦校验：正则非法就地提示（不阻断编辑，条目保留待改；空行由匹配器直接跳过） */
+function validateShieldRuleRow(rule: DanmakuShieldRule) {
+  if (!rule.pattern.trim()) {
+    shieldRuleError.value = ''
+    return
+  }
+  shieldRuleError.value = validateShieldPattern(rule.pattern, rule.kind) ?? ''
+}
 
 function formatSkipMeta(item: { head?: number; tail?: number }): string {
   const parts: string[] = []
@@ -50,6 +84,13 @@ function fmtMarkTime(s: number): string {
       <div class="set-row">
         <span class="set-text">过滤视频广告（ffzy/feifei/量子资源）</span>
         <n-switch v-model:value="playerStore.adStripEnabled" />
+      </div>
+      <div v-if="playerStore.adStripEnabled" class="set-row">
+        <span class="set-text">实验性：通用广告过滤（未知源）</span>
+        <n-switch v-model:value="playerStore.adStripGenericEnabled" />
+      </div>
+      <div v-if="playerStore.adStripEnabled && playerStore.adStripGenericEnabled" class="set-hint" style="margin: -4px 0 8px 0; font-size: 12px;">
+          对未知源按 discontinuity 分组统计过滤贴片广告（须有严格过半时长的主导内容块才判定，防误删）。已知源（ffzy/feifei/量子）仍走精确签名链不受影响；中插广告形态不判定（保守取舍）。
       </div>
       <div class="set-hint" style="margin: -4px 0 8px 0; font-size: 12px;">
           关闭时不过滤注入广告段, 避免 ffzy 资源在 strip 后 hls.js 跨边界偶发画面冻结。开启后去掉广告但部分剧集可能短暂卡顿, 可随时切换。
@@ -100,6 +141,20 @@ function fmtMarkTime(s: number): string {
         </div>
       </div>
       <div class="set-hint">字幕入口在播放器右上角「字幕」按钮或播放器右键菜单；快捷键 [ ] 调整延迟。未配置 key 时在线搜索不显示对应源。</div>
+      <div class="set-row">
+        <span class="set-text">识图 API key（Google Vision）</span>
+        <div class="row-right">
+          <n-input
+            v-model:value="playerStore.identifyVisionApiKey"
+            type="password"
+            show-password-on="click"
+            placeholder="console.cloud.google.com 申请（可选）"
+            clearable
+            style="width: 260px;"
+          />
+        </div>
+      </div>
+      <div class="set-hint">截图面板「识图」按钮：动画场景走 trace.moe（免 key）；影视/通用画面走 Google Vision WEB_DETECTION（需此 key，免费额度约 1000 次/月）。不填则只识别动画。</div>
     </section>
 
     <section class="setting-section">
@@ -122,6 +177,35 @@ function fmtMarkTime(s: number): string {
         </div>
       </div>
       <div class="set-hint">API 留空时使用本地弹幕，填写 DPlayer v3 兼容地址后多端共享；以 /v3/ 结尾也会自动兼容。</div>
+
+      <div class="set-row">
+        <span class="set-text">合并重复弹幕</span>
+        <n-switch v-model:value="playerStore.danmakuMergeEnabled" />
+      </div>
+      <div v-if="playerStore.danmakuMergeEnabled" class="set-row">
+        <span class="set-text">合并时间窗（秒）</span>
+        <div class="row-right">
+          <n-input-number v-model:value="playerStore.danmakuMergeWindowSeconds" :min="1" :max="120" size="small" style="width: 130px;" />
+        </div>
+      </div>
+      <div class="set-hint">时间窗内同一句弹幕（忽略全角/半角、空格标点与叠字差异）合并为「第一条 x N」置顶显示。</div>
+
+      <div class="set-row">
+        <span class="set-text">屏蔽规则</span>
+        <div class="row-right">
+          <n-button size="small" dashed @click="addShieldRule">添加规则</n-button>
+        </div>
+      </div>
+      <div v-for="rule in playerStore.danmakuShieldRules" :key="rule.id" class="set-row" style="gap: 8px;">
+        <n-input v-model:value="rule.pattern" placeholder="要屏蔽的内容" size="small" style="flex: 1;" @blur="validateShieldRuleRow(rule)" />
+        <div class="row-right" style="display: flex; align-items: center; gap: 8px;">
+          <n-select v-model:value="rule.kind" size="small" :options="shieldKindOptions" style="width: 92px;" />
+          <n-switch v-model:value="rule.enabled" size="small" />
+          <n-button size="small" quaternary type="error" @click="removeShieldRule(rule.id)">删除</n-button>
+        </div>
+      </div>
+      <div v-if="shieldRuleError" class="set-hint" style="color: #e5484d;">{{ shieldRuleError }}</div>
+      <div class="set-hint">文本 = 不区分大小写的子串匹配；正则 = JS 正则（自动加 i 标志，≤128 字符，保持结构简单——嵌套量词如 (a+)+ 遇到恶意长弹幕会卡顿）。规则与开关在下一次打开播放页时生效。</div>
     </section>
 
     <section class="setting-section">

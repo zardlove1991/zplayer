@@ -12,6 +12,9 @@ import {
   resetSourceGateForTests,
   NOVEL_SOURCE_TIMEOUT_MS,
   SOURCE_BREAKER_COOLDOWN_MS,
+  listGatedSources,
+  clearSourceBreaker,
+  clearAllSourceBreakers,
 } from '../novel-source-gate'
 import { useNovelSourceHealthStore } from '../../stores/novel-source-health'
 import { NOVEL_STALE_MS } from '../novel-health'
@@ -102,5 +105,42 @@ describe('novel-source-gate（健康门控 × 健康 store，C13 契约验收面
     finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('novel-source-gate 熔断可见性（批次 D：源诊断面板消费面）', () => {
+  beforeEach(() => {
+    resetSourceGateForTests()
+  })
+
+  it('listGatedSources：breaker 条目带 until，健康 fail 带 reason=health，未门控源不出现', () => {
+    const store = useNovelSourceHealthStore()
+    store.setResult(seedRecord('dead-health', { status: 'unhealthy', capabilities: { connect: 'fail' } as any }))
+
+    reportSourceOutcome('dead-breaker', false)
+
+    const gated = listGatedSources(['dead-health', 'dead-breaker', 'alive'])
+    const reasons = Object.fromEntries(gated.map(g => [g.key, g.reason]))
+    expect(reasons['dead-health']).toBe('health')
+    expect(reasons['dead-breaker']).toBe('breaker')
+    expect(gated.find(g => g.key === 'dead-breaker')!.until).toBeGreaterThan(Date.now())
+    expect(gated.find(g => g.key === 'alive')).toBeUndefined()
+  })
+
+  it('clearSourceBreaker / clearAllSourceBreakers：解除后不再列出（健康门控不受影响）', () => {
+    const store = useNovelSourceHealthStore()
+    store.setResult(seedRecord('h1', { status: 'unhealthy', capabilities: { connect: 'fail' } as any }))
+    reportSourceOutcome('b1', false)
+    reportSourceOutcome('b2', false)
+
+    clearSourceBreaker('b1')
+    let keys = listGatedSources(['h1', 'b1', 'b2']).map(g => g.key)
+    expect(keys).toContain('h1')
+    expect(keys).toContain('b2')
+    expect(keys).not.toContain('b1')
+
+    clearAllSourceBreakers()
+    keys = listGatedSources(['h1', 'b1', 'b2']).map(g => g.key)
+    expect(keys).toEqual(['h1'])
   })
 })
