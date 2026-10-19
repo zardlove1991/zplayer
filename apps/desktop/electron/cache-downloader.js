@@ -4,8 +4,12 @@
 // 断点续传 / 空闲超时 / 进度推送 语义见 downloadWithFetch 内注释（2026-09 审计 3.1/3.7/3.8）。
 import fs from 'fs'
 import fsp from 'fs/promises'
-import { pipeline, Transform } from 'stream'
+import { Transform } from 'stream'
 import { Readable } from 'stream'
+// pipeline 必须取 promises 版：'stream' 导出的是回调版（末参须为 function），
+// await pipeline(...) 会立即抛 ERR_INVALID_ARG_TYPE——2026-10-19 修复拆出重构时
+// 误把两行 import 合并引入的回归（此前 import { pipeline } from 'stream/promises'）
+import { pipeline } from 'stream/promises'
 import { matchHeaderPolicy } from './host-policy.js'
 
 /** 进行中的下载 token → AbortController，renderer cancel 时中止。 */

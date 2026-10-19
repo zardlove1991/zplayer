@@ -319,6 +319,7 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
       // 维持排除（设备特定 / 同步引导配置，既有注释红线）；下面是纯偏好 ----
       { name: 'themeMode', get: (s: any) => s.themeMode, set: (s: any, v) => s.themeMode = v, acceptRemote: v => !!v },
       { name: 'petEnabled', get: (s: any) => s.petEnabled, set: (s: any, v) => s.petEnabled = v },
+      // 变异验证占位删除标记
       { name: 'autoCheckUpdates', get: (s: any) => s.autoCheckUpdates, set: (s: any, v) => s.autoCheckUpdates = v },
     ],
   },

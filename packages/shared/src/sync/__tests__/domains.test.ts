@@ -119,3 +119,38 @@ describe('domains：adStripEnabled 字段级 LWW（C14 活 bug 回归）', () =>
     expect(usePlayerStore().adStripEnabled).toBe(true)
   })
 })
+
+/**
+ * 配置类同步字段全清单快照（2026-10-16 审计后锁）：期望表与 SYNC_DOMAINS 实际
+ * 对齐——未来漏登记新配置字段 / 误删既有字段，本断言直接红（「配置类的都同步」
+ * 的机械化防线；新增字段 = 先在这里加期望，再在 domains.ts 登记）。
+ */
+describe('SYNC_DOMAINS 标量域字段清单（配置类防漏网）', () => {
+  it('player/setting/novel-setting/comic-setting 的字段集与期望表完全一致', async () => {
+    const { SYNC_DOMAINS } = await import('../domains')
+    const expected: Record<string, string[]> = {
+      player: [
+        'defaultPlaybackRate', 'autoPlayNext', 'autoSkipIntroOutro', 'adStripEnabled',
+        'skipHeadSeconds', 'skipEndSeconds', 'subtitleFontSize', 'subtitleDelayMs',
+        'subtitlePreferredLangs', 'opensubtitlesApiKey', 'assrtToken',
+        // 2026-10-16 补登记
+        'quickSkipSeconds', 'adStripGenericEnabled',
+        'danmakuEnabled', 'danmakuApi', 'danmakuUserId',
+        'danmakuShieldRules', 'danmakuMergeEnabled', 'danmakuMergeWindowSeconds',
+        'cropTopBySite', 'identifyVisionApiKey',
+      ],
+      setting: ['themeColorValue', 'wifiOnlyDownload', 'preferCache', 'tmdbApiKey',
+        'themeMode', 'petEnabled', 'autoCheckUpdates'],
+      'novel-setting': ['fontSize', 'lineHeight', 'readerTheme', 'turnPageType', 'autoLoadNext',
+        'charSet', 'ttsRate', 'ttsEngine', 'ttsMultiVoice',
+        'ttsVoiceMale', 'ttsVoiceFemale', 'ttsVoiceChild', 'ttsSpeakerOverrides'],
+      'comic-setting': ['readerBackground', 'lastSearchKeyword', 'readingMode'],
+    }
+    for (const [name, fields] of Object.entries(expected)) {
+      const def = SYNC_DOMAINS.find(d => d.name === name)
+      expect(def, `域 ${name} 缺失`).toBeDefined()
+      const actual = (def as any).fields.map((f: any) => f.name).sort()
+      expect(actual, `域 ${name} 字段漂移`).toEqual([...fields].sort())
+    }
+  })
+})
