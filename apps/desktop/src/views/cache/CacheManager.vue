@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NEmpty, NTabs, NTabPane, NIcon, NProgress, useMessage } from 'naive-ui'
-import { MusicalNotesOutline, PlayOutline, TrashOutline, BookOutline, FilmOutline } from '@vicons/ionicons5'
+import { NButton, NTabs, NTabPane, NIcon, useMessage } from 'naive-ui'
+import { MusicalNotesOutline, PlayOutline, TrashOutline, BookOutline, FilmOutline, ChevronDownOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
 import { QUALITY_LABEL } from '@zplayer/shared/music'
 import { useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
@@ -17,6 +17,7 @@ import { useNovelCacheStore } from '@/stores/novel-cache'
 import type { CachedNovelBook } from '@/stores/novel-cache'
 import { removeNovelBook, clearNovelCache, readNovelBookCatalog } from '@/utils/novel-cache'
 import CacheShowCard from '@/components/CacheShowCard.vue'
+import EmptyState from '@zplayer/app-core/components/EmptyState.vue'
 import CachePolicyCard from '@/components/cache/CachePolicyCard.vue'
 import ComicCachePanel from '@/components/cache/ComicCachePanel.vue'
 import { useComicCacheStore } from '@/stores/comic-cache'
@@ -51,13 +52,6 @@ const mp4Loading = ref(false)
 const mp4Exporting = ref<string[]>([])
 const mp4Progress = ref<Record<string, number>>({})
 
-function fmtSize(size: number): string {
-  if (!size) return ''
-  if (size > 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`
-  if (size > 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`
-  return `${(size / 1024).toFixed(0)} KB`
-}
-
 async function loadMp4Exportables() {
   mp4Loading.value = true
   try {
@@ -85,9 +79,16 @@ async function exportMp4(item: Mp4Exportable) {
     })
     api.on?.('zplayer-cache:mp4:done', (payload: { exportId: string, ok: boolean, outPath?: string, error?: string }) => {
       const manifestAbs = mp4ExportAbsMap.value[payload.exportId]
+      const canceled = manifestAbs != null && mp4CancelRequested.value.has(manifestAbs)
       if (payload.ok) message.success(`已导出：${payload.outPath}`)
+      else if (canceled) message.info('已取消导出')
       else message.error(payload.error || '导出失败')
       if (manifestAbs) {
+        if (canceled) {
+          const next = new Set(mp4CancelRequested.value)
+          next.delete(manifestAbs)
+          mp4CancelRequested.value = next
+        }
         mp4Progress.value = { ...mp4Progress.value, [manifestAbs]: 100 }
         mp4Exporting.value = mp4Exporting.value.filter(p => p !== manifestAbs)
       }
@@ -117,6 +118,45 @@ async function exportMp4(item: Mp4Exportable) {
 const mp4ProgressListenerBound = ref(false)
 // exportId → manifestAbs 反查表（多并发导出时进度不串位——查漏补缺修复）
 const mp4ExportAbsMap = ref<Record<string, string>>({})
+const mp4ExportIdByAbs = computed(() => {
+  const m: Record<string, string> = {}
+  for (const [eid, abs] of Object.entries(mp4ExportAbsMap.value)) m[abs] = eid
+  return m
+})
+// 用户点了取消的导出（mp4:done 到达时区分「已取消」与「失败」提示）
+const mp4CancelRequested = ref<Set<string>>(new Set())
+
+// 按剧分组展示（与「已缓存」区块的组织方式对齐）；组内按 EP 序号排
+interface Mp4Group { showName: string, items: Mp4Exportable[], totalSize: number }
+const mp4Groups = computed<Mp4Group[]>(() => {
+  const map = new Map<string, Mp4Exportable[]>()
+  for (const it of mp4Items.value) {
+    const list = map.get(it.showName)
+    if (list) list.push(it)
+    else map.set(it.showName, [it])
+  }
+  return [...map.entries()].map(([showName, items]) => ({
+    showName,
+    items: items.slice().sort((a, b) => a.epDirName.localeCompare(b.epDirName, undefined, { numeric: true })),
+    totalSize: items.reduce((sum, i) => sum + (i.sizeHint || 0), 0),
+  }))
+})
+const foldedShows = ref<Set<string>>(new Set())
+function toggleMp4Fold(showName: string) {
+  const next = new Set(foldedShows.value)
+  if (next.has(showName)) next.delete(showName)
+  else next.add(showName)
+  foldedShows.value = next
+}
+function isMp4Exporting(item: Mp4Exportable) {
+  return mp4Exporting.value.includes(item.manifestAbs)
+}
+async function cancelMp4(item: Mp4Exportable) {
+  const exportId = mp4ExportIdByAbs.value[item.manifestAbs]
+  if (!exportId) return
+  mp4CancelRequested.value = new Set([...mp4CancelRequested.value, item.manifestAbs])
+  try { await (window as any).electronAPI?.invoke?.('zplayer-cache:mp4:cancel', exportId) } catch { /* 收尾由 mp4:done 兜底 */ }
+}
 onMounted(() => {
   void loadMp4Exportables()
 })
@@ -301,34 +341,6 @@ onMounted(() => {
           <n-button size="small" type="error" ghost :disabled="!sortedShows.length" @click="clearAllVideos">清除全部</n-button>
           </div>
         </div>
-        <!-- 导出 mp4（ffmpeg remux：manifest+分片 → 单文件，无转码） -->
-        <section class="cache-section mp4-export-section">
-          <div class="section-header">
-            <h3 class="section-title font-display">导出 mp4</h3>
-            <n-button size="tiny" quaternary :loading="mp4Loading" @click="loadMp4Exportables">{{ mp4Loading ? '扫描中' : '刷新缓存列表' }}</n-button>
-          </div>
-          <n-empty v-if="!mp4Items.length && !mp4Loading" description="未发现可导出的视频缓存（先在详情页缓存整集）" size="small" />
-          <div v-for="item in mp4Items" :key="item.manifestAbs" class="mp4-item">
-            <div class="mp4-item-info">
-              <div class="mp4-item-name">{{ item.showName }} · {{ item.epName }}</div>
-              <div class="mp4-item-size">{{ fmtSize(item.sizeHint) }}</div>
-              <n-progress
-                v-if="mp4Progress[item.manifestAbs] != null && mp4Progress[item.manifestAbs] < 100"
-                type="line"
-                :percentage="mp4Progress[item.manifestAbs]"
-                :show-indicator="false"
-                style="max-width: 320px;"
-              />
-            </div>
-            <n-button
-              size="tiny"
-              type="primary"
-              :loading="mp4Exporting.includes(item.manifestAbs)"
-              @click="exportMp4(item)"
-            >导出 mp4</n-button>
-          </div>
-          <div class="set-hint">remux 无转码（速度≈拷贝）；mkv 等容器直封装，个别编码不兼容播放器时属预期。</div>
-        </section>
         <section v-if="downloadingShows.length" class="cache-section">
           <div class="section-header">
             <h3 class="section-title font-display">正在下载</h3>
@@ -359,6 +371,52 @@ onMounted(() => {
           </div>
         </section>
 
+        <!-- 导出 mp4（ffmpeg remux：manifest+分片 → 单文件，无转码）；无可导出项时整块隐藏，空态交给上方 EmptyState -->
+        <section v-if="mp4Loading || mp4Items.length" class="cache-section mp4-export-section">
+          <div class="section-header">
+            <h3 class="section-title font-display">导出 MP4</h3>
+            <span class="section-count">{{ mp4Items.length }}</span>
+            <n-button class="mp4-refresh" size="small" quaternary :loading="mp4Loading" @click="loadMp4Exportables">刷新</n-button>
+          </div>
+          <div v-if="mp4Loading && !mp4Groups.length" class="mp4-skel-list">
+            <div v-for="i in 3" :key="i" class="mp4-skel-row">
+              <div class="mp4-skel mp4-skel-name"></div>
+              <div class="mp4-skel mp4-skel-bar"></div>
+            </div>
+          </div>
+          <div v-else class="mp4-groups">
+            <div v-for="group in mp4Groups" :key="group.showName" class="mp4-group">
+              <button
+                class="mp4-group-head"
+                type="button"
+                :aria-expanded="!foldedShows.has(group.showName)"
+                @click="toggleMp4Fold(group.showName)"
+              >
+                <n-icon class="mp4-fold" :class="{ folded: foldedShows.has(group.showName) }"><ChevronDownOutline /></n-icon>
+                <span class="mp4-group-name">{{ group.showName }}</span>
+                <span class="mp4-group-meta">{{ group.items.length }} 集 · {{ formatBytes(group.totalSize) }}</span>
+              </button>
+              <div v-if="!foldedShows.has(group.showName)" class="mp4-rows">
+                <div v-for="item in group.items" :key="item.manifestAbs" class="mp4-row">
+                  <div class="mp4-row-name" :title="item.epName">{{ item.epName }}</div>
+                  <div v-if="isMp4Exporting(item)" class="mp4-row-progress">
+                    <div class="mp4-row-track">
+                      <div class="mp4-row-fill" :style="{ width: `${mp4Progress[item.manifestAbs] || 0}%` }"></div>
+                    </div>
+                    <span class="mp4-row-pct">{{ mp4Progress[item.manifestAbs] || 0 }}%</span>
+                  </div>
+                  <div v-else class="mp4-row-size">{{ formatBytes(item.sizeHint) }}</div>
+                  <div class="mp4-row-actions">
+                    <n-button v-if="!isMp4Exporting(item)" size="small" type="primary" ghost @click="exportMp4(item)">导出</n-button>
+                    <n-button v-else size="small" type="warning" ghost @click="cancelMp4(item)">取消</n-button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="set-hint">remux 无转码（速度约等于文件拷贝）；mkv 等容器直封装，个别编码不兼容播放器时属预期。</div>
+        </section>
+
         <div v-if="!sortedShows.length" class="cache-empty">
           <EmptyState
             :icon="FilmOutline"
@@ -367,7 +425,6 @@ onMounted(() => {
             action-label="去浏览影片"
             :action-handler="() => router.push('/')"
           />
-          <p class="cache-empty-hint">在影片详情页或播放页点击「缓存」，下载后即可离线观看</p>
         </div>
       </n-tab-pane>
 
@@ -423,7 +480,6 @@ onMounted(() => {
             action-label="去音乐库"
             :action-handler="() => router.push('/music')"
           />
-          <p class="cache-empty-hint">在歌曲列表点击下载按钮，即可离线收听</p>
         </div>
       </n-tab-pane>
 
@@ -477,11 +533,10 @@ onMounted(() => {
           <EmptyState
             :icon="BookOutline"
             title="还没有小说缓存"
-            hint="阅读器设置里打开自动缓存，下次开书直接读，不用再走流量"
+            hint="详情页可「缓存全书」，阅读页可「缓存本章」；开启自动缓存后开书直接读，不用再走流量"
             action-label="去书架看看"
             :action-handler="() => router.push('/novel')"
           />
-          <p class="cache-empty-hint">详情页「缓存全书」批量缓存 / 阅读页「缓存本章」单章缓存</p>
         </div>
       </n-tab-pane>
 
@@ -593,6 +648,106 @@ onMounted(() => {
   gap: 12px;
 }
 
+/* 导出 mp4（按剧分组 + 集行；进度条复用全页 6px 胶囊语言） */
+.mp4-export-section { gap: 10px; }
+.mp4-refresh { margin-left: auto; }
+.mp4-groups { display: flex; flex-direction: column; }
+.mp4-group + .mp4-group { margin-top: 2px; }
+.mp4-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: none;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  transition: background 0.14s;
+}
+.mp4-group-head:hover { background: var(--bg-hover); }
+.mp4-fold {
+  color: var(--text-muted);
+  font-size: 14px;
+  transition: transform 0.15s;
+  flex-shrink: 0;
+}
+.mp4-fold.folded { transform: rotate(-90deg); }
+.mp4-group-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp4-group-meta {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.mp4-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 4px 28px;
+}
+.mp4-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px auto;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  transition: background 0.14s;
+}
+.mp4-row:hover { background: var(--bg-hover); }
+.mp4-row-name {
+  font-size: 13px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp4-row-size {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.mp4-row-progress { display: flex; align-items: center; gap: 8px; }
+.mp4-row-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.mp4-row-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+.mp4-row-pct {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+}
+.mp4-row-actions { display: flex; justify-content: flex-end; }
+.mp4-skel-list { display: flex; flex-direction: column; gap: 2px; }
+.mp4-skel-row { display: flex; align-items: center; gap: 14px; padding: 8px 10px; }
+.mp4-skel { height: 12px; border-radius: 6px; background: var(--bg-elevated); }
+.mp4-skel-name { width: 36%; }
+.mp4-skel-bar { width: 18%; }
+.set-hint { font-size: 12px; color: var(--text-muted); }
+
 /* 音乐下载列表 */
 .tab-toolbar {
   display: flex;
@@ -685,17 +840,11 @@ onMounted(() => {
   color: var(--text-muted);
 }
 
-/* 空状态 */
+/* 空状态（EmptyState 自带 56px 垂直留白与 hint，容器不再叠加） */
 .cache-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 72px 24px;
-}
-.cache-empty-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
 }
 </style>
