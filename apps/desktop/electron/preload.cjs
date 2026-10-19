@@ -31,13 +31,15 @@ function assertInvokeChannel(channel) {
 }
 
 // 主进程 → 渲染层推送事件白名单(受控订阅桥,签名与原通用 on 一致)。
-// 通道路径 = electron/ 下 webContents.send 推送通道全集(2026-09 核对):
+// 通道路径 = electron/ 下 webContents.send / sender.send 推送通道全集:
 //   deep-link:search/open/play、update:*、boss-key:toggle、global-shortcut:action、
-//   lyric:update、zplayer-cache:download-progress(批次 3 已补发送方)。
-// window-maximized-change/tv-pairing:event/zplayer:fetch-stream:*/zplayer:tts:frame
-// 走下方专用桥,不在此列。
-// 渲染层调用点(2026-09 审查确认):App.vue(global-shortcut/boss-key/deep-link)、
-// useAppUpdater.ts(update:*)、lyric/main.js(lyric:update)、music-download.ts(download-progress)。
+//   lyric:update、zplayer-cache:download-progress、zplayer-cache:mp4:progress|done
+//   (cache-export-mp4.js / main.js:2092)。
+// window-maximized-change/tv-pairing:event/zplayer:fetch-stream:*/zplayer:tts:frame/
+// zplayer:share:resolve-request 走下方专用桥,不在此列。
+// 渲染层调用点:App.vue(global-shortcut/boss-key/deep-link)、useAppUpdater.ts(update:*)、
+// lyric/main.js(lyric:update)、music-download.ts(download-progress)、
+// CacheManager.vue(mp4:progress/done)。
 const PUSH_CHANNEL_PREFIXES = [
   'deep-link:',
   'update:',
@@ -45,6 +47,7 @@ const PUSH_CHANNEL_PREFIXES = [
   'global-shortcut:action',
   'lyric:update',
   'zplayer-cache:download-progress',
+  'zplayer-cache:mp4:',
   'zplayer:torrent:',
 ]
 function assertPushChannel(channel) {
