@@ -70,6 +70,8 @@ setAppPlatform({
   videoCache: { EpisodeCacheButton, CacheAllButton },
   // 详情页豆瓣短评滚动到底自动加载下一页（TV 缺省保留「加载更多」按钮，走焦点导航）
   detailCommentsInfiniteScroll: true,
+  // 详情页选集「已看」角标（TV 缺省不显示）
+  watchedEpisodeBadge: true,
   // 卡片 3D 鼠标跟随倾斜（TV 无鼠标，不注入）
   cardTilt: useCardTilt,
   // 卡片悬浮分享入口（desktop 专属，TV 不注入 → 卡片按钮自然隐藏）：委托全局海报分享桥

@@ -89,6 +89,8 @@ export interface AppPlatformConfig {
   sourceEmptyAction?: { label: string, target: string }
   /** 详情页豆瓣短评滚动到底自动加载下一页（desktop 有鼠标滚轮；TV 缺省保留「加载更多」按钮走焦点导航） */
   detailCommentsInfiniteScroll?: boolean
+  /** 详情页选集「已看」角标（desktop 注入；TV 缺省不显示，纯展示无焦点交互） */
+  watchedEpisodeBadge?: boolean
 }
 
 /** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：

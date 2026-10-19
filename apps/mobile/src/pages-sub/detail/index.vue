@@ -174,6 +174,13 @@ const historyEpIndex = computed(() => {
   return hist?.episodeIndex ?? -1
 })
 
+// 「已看」角标（与 desktop 同一判定：history store 的阈值口径）。批量下载模式不显示，减少干扰
+const watchedEpIndexes = computed(() => {
+  if (!detail.value) return new Set<number>()
+  const flag = detail.value.playFlags[activeFlagIndex.value]
+  return historyStore.watchedEpisodeIndexes(detail.value.id, siteStore.currentSiteId, flag)
+})
+
 const ctaLabel = computed(() => {
   if (historyEpIndex.value < 0 || historyEpIndex.value >= episodes.value.length) return '立即播放'
   const ep = episodes.value[historyEpIndex.value]
@@ -734,6 +741,9 @@ async function onDownloadSelected() {
               <text class="ep-name">
                 {{ ep.name || `第${ep.index + 1}集` }}
               </text>
+              <view v-if="!batchMode && watchedEpIndexes.has(ep.index)" class="ep-watched">
+                <text>已看</text>
+              </view>
               <!-- 选中勾(仅批量模式) -->
               <view v-if="batchMode" class="ep-check" :class="{ checked: selectedEps.has(ep.index) }">
                 <wd-icon v-if="selectedEps.has(ep.index)" name="check" size="14px" color="#fff" />
@@ -1375,7 +1385,8 @@ async function onDownloadSelected() {
 
 .ep {
   position: relative;
-  padding: 20rpx 0;
+  /* 顶部留白给「已看」胶囊（160rpx 窄卡片放角落会撞居中集名，垂直分层避让） */
+  padding: 34rpx 0 16rpx;
   text-align: center;
   background: var(--zy-bg-card);
   border-radius: 12rpx;
@@ -1403,6 +1414,23 @@ async function onDownloadSelected() {
   font-size: 24rpx;
   color: var(--zy-text);
   line-height: 1.3;
+}
+
+/* 「已看」胶囊（与 desktop 同款语义）：绿色文字直给，避免与右上角缓存图标混淆；
+   深浅主题共用 #22c55e（desktop --success 同值，mobile 无语义色 token） */
+.ep-watched {
+  position: absolute;
+  top: 5rpx;
+  left: 6rpx;
+  padding: 3rpx 8rpx;
+  font-size: 18rpx;
+  line-height: 1.2;
+  font-weight: 600;
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1rpx solid rgba(34, 197, 94, 0.4);
+  border-radius: 999rpx;
+  pointer-events: none;
 }
 
 /* Cache badge (absolute, top-right) */

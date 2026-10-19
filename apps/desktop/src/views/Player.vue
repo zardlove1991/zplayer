@@ -627,6 +627,12 @@ const episodes = computed(() => playUrls.value.map((raw, i) => {
   return { index: i, ...parseEpisodeUrl(raw, i) }
 }))
 
+// 「已看」角标数据源：该集有 ≥30s 或 ≥80% 完成度的进度记录（阈值在 history store）
+const watchedEpIndexes = computed(() => {
+  if (!filmId.value) return new Set<number>()
+  return historyStore.watchedEpisodeIndexes(filmId.value, siteStore.currentSiteId, playFlag.value)
+})
+
 function getEpisodeName(index: number): string {
   return playUrlNames.value[index] || episodes.value[index]?.name || `第${index + 1}集`
 }
@@ -1713,6 +1719,10 @@ const {
             :title="ep.name"
             @click="switchEpisode(ep.index)"
           >
+            <span
+              v-if="watchedEpIndexes.has(ep.index)"
+              class="ep-watched"
+            >已看</span>
             {{ ep.name || `第${ep.index + 1}集` }}
           </button>
         </div>
@@ -2176,6 +2186,7 @@ const {
   gap: 8px;
 }
 .ep {
+  position: relative;
   padding: 10px 8px;
   text-align: center;
   border-radius: var(--radius-sm);
@@ -2188,6 +2199,23 @@ const {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 「已看」角标：左上角小胶囊（文字直给，避免小勾图标被误读成「已下载」），
+   success 色区别于当前集 accent 高亮。胶囊贴角落不挤居中的集名；
+   .ep 自身 position:relative 不改变其 offsetParent（只由祖先决定），滚动定位 offsetTop 不受影响 */
+.ep-watched {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  padding: 2px 5px;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--success);
+  background: color-mix(in oklab, var(--success) 18%, transparent);
+  border: 1px solid color-mix(in oklab, var(--success) 40%, transparent);
+  border-radius: 999px;
+  pointer-events: none;
 }
 .ep:hover:not(.disabled) { border-color: var(--accent); color: var(--accent); }
 .ep.disabled { opacity: 0.35; pointer-events: none; }

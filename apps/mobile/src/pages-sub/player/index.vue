@@ -117,6 +117,12 @@ const episodes = computed(() => playUrls.value.map((raw, index) => {
   };
 }));
 
+// 「已看」角标（与 desktop 同一判定：history store 的阈值口径）
+const watchedEpIndexes = computed(() => {
+  if (!filmId.value) return new Set<number>();
+  return historyStore.watchedEpisodeIndexes(filmId.value, siteStore.currentSiteId, playFlag.value);
+});
+
 // playUrl → preparedSrc 联动 (见 prepareSrc 注释)
 // (注意: watch 必须在 playUrl 声明之后, 避免 TDZ 报 ReferenceError)
 watch(() => playUrl.value, (newUrl) => {
@@ -880,6 +886,9 @@ function onCacheCancel() {
             <text class="ep-name">
               {{ ep.name }}
             </text>
+            <view v-if="watchedEpIndexes.has(ep.index)" class="ep-watched">
+              <text>已看</text>
+            </view>
           </view>
         </view>
       </scroll-view>
@@ -1268,8 +1277,10 @@ function onCacheCancel() {
 }
 
 .ep {
+  position: relative;
   min-height: 78rpx;
-  padding: 14rpx 12rpx;
+  /* 顶部留白给「已看」胶囊（160rpx 窄卡片放角落会撞居中集名，垂直分层避让） */
+  padding: 28rpx 12rpx 14rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1304,6 +1315,22 @@ function onCacheCancel() {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* 「已看」胶囊（与 desktop/详情页同款语义）：绿色文字直给，避免小勾图标被误读成「已缓存」 */
+.ep-watched {
+  position: absolute;
+  top: 5rpx;
+  left: 6rpx;
+  padding: 3rpx 8rpx;
+  font-size: 18rpx;
+  line-height: 1.2;
+  font-weight: 600;
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1rpx solid rgba(34, 197, 94, 0.4);
+  border-radius: 999rpx;
+  pointer-events: none;
 }
 
 /* 换源入口（复用 cache-btn 竖排样式） */

@@ -25,6 +25,10 @@ export interface HistoryItem {
 // 导出供 sync 合并后统一截断用(单端 add() 只管本端上限,多端并集会超)
 export const MAX_HISTORY = 500
 
+/** 「已看」判定：进度 ≥30s，或时长已知时完成度 ≥80%。误点几秒的集不算看过（无手动清除入口，宁缺勿滥） */
+const WATCHED_MIN_SECONDS = 30
+const WATCHED_MIN_RATIO = 0.8
+
 export const useHistoryStore = defineStore('history', () => {
   const history = ref<HistoryItem[]>([])
 
@@ -61,6 +65,21 @@ export const useHistoryStore = defineStore('history', () => {
     return ep?.progress ?? 0
   }
 
+  /** 某片某线路下「已看过」的集号集合（选集列表角标用），阈值见 WATCHED_MIN_* 常量 */
+  function watchedEpisodeIndexes(id: string, siteId: string, playFlag: string): Set<number> {
+    const item = history.value.find(
+      h => h.id === id && h.siteId === siteId && h.playFlag === playFlag,
+    )
+    if (!item?.episodeProgressMap) return new Set()
+    const watched = new Set<number>()
+    for (const [idx, ep] of Object.entries(item.episodeProgressMap)) {
+      const done = ep.progress >= WATCHED_MIN_SECONDS
+        || (ep.duration > 0 && ep.progress / ep.duration >= WATCHED_MIN_RATIO)
+      if (done) watched.add(Number(idx))
+    }
+    return watched
+  }
+
   function removeHistory(id: string, siteId: string) {
     history.value = history.value.filter(h => !(h.id === id && h.siteId === siteId))
   }
@@ -73,6 +92,7 @@ export const useHistoryStore = defineStore('history', () => {
     history,
     upsert,
     getProgress,
+    watchedEpisodeIndexes,
     removeHistory,
     clearHistory,
   }

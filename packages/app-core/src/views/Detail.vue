@@ -98,6 +98,14 @@ const historyEpIndex = computed(() => {
   return hist?.episodeIndex ?? -1
 })
 
+// 「已看」角标（desktop 注入；TV 缺省不显示）。看过 = 该集有 ≥30s 或 ≥80% 完成度的进度记录
+const showWatchedBadge = Boolean(getAppPlatform().watchedEpisodeBadge)
+const watchedEpIndexes = computed(() => {
+  if (!detail.value) return new Set<number>()
+  const flag = detail.value.playFlags[activeFlagIndex.value]
+  return historyStore.watchedEpisodeIndexes(detail.value.id, siteStore.currentSiteId, flag)
+})
+
 watch(() => episodes.value.length, (len) => {
   if (!len) return
   const target = autoScrollTarget()
@@ -622,6 +630,10 @@ onBeforeUnmount(() => {
               @click="goPlay(ep.index)"
             >
               <span class="ep-name">{{ ep.name }}</span>
+              <span
+                v-if="showWatchedBadge && watchedEpIndexes.has(ep.index)"
+                class="ep-watched"
+              >已看</span>
               <component
                 :is="videoCache.EpisodeCacheButton"
                 v-if="videoCache"
@@ -1014,6 +1026,22 @@ onBeforeUnmount(() => {
 .ep.history { border-left: 3px solid var(--accent); background: var(--accent-bg); }
 .ep.history .ep-name { color: var(--accent); }
 .ep-name { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 「已看」角标：左上角小胶囊。文字直给避免与小勾图标混淆（易误读成「已下载」），
+   success 色区别于当前集的 accent 高亮；胶囊贴角落不挤居中的集名 */
+.ep-watched {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  padding: 2px 5px;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--success);
+  background: color-mix(in oklab, var(--success) 18%, transparent);
+  border: 1px solid color-mix(in oklab, var(--success) 40%, transparent);
+  border-radius: 999px;
+  pointer-events: none;
+}
 .ep-cache {
   position: absolute;
   top: 5px;
