@@ -288,6 +288,21 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
       { name: 'subtitlePreferredLangs', get: (s: any) => s.subtitlePreferredLangs, set: (s: any, v) => s.subtitlePreferredLangs = v, acceptRemote: v => Array.isArray(v) },
       { name: 'opensubtitlesApiKey', get: (s: any) => s.opensubtitlesApiKey, set: (s: any, v) => s.opensubtitlesApiKey = v },
       { name: 'assrtToken', get: (s: any) => s.assrtToken, set: (s: any, v) => s.assrtToken = v },
+      // ---- 漏网补登记（2026-10-16 配置类同步审计）----
+      { name: 'quickSkipSeconds', get: (s: any) => s.quickSkipSeconds, set: (s: any, v) => s.quickSkipSeconds = v },
+      { name: 'adStripGenericEnabled', get: (s: any) => s.adStripGenericEnabled, set: (s: any, v) => s.adStripGenericEnabled = v },
+      { name: 'danmakuEnabled', get: (s: any) => s.danmakuEnabled, set: (s: any, v) => s.danmakuEnabled = v },
+      // danmakuApi 是公共端点地址（fc.lyz05.cn 等），danmakuUserId 是弹幕昵称——配置类非私密凭据
+      { name: 'danmakuApi', get: (s: any) => s.danmakuApi, set: (s: any, v) => s.danmakuApi = v },
+      { name: 'danmakuUserId', get: (s: any) => s.danmakuUserId, set: (s: any, v) => s.danmakuUserId = v },
+      // 弹幕治理（批次 B）：屏蔽规则是用户配置（存用户自己的 WebDAV，与字幕源凭据同姿态）
+      { name: 'danmakuShieldRules', get: (s: any) => s.danmakuShieldRules, set: (s: any, v) => s.danmakuShieldRules = v, acceptRemote: v => Array.isArray(v) },
+      { name: 'danmakuMergeEnabled', get: (s: any) => s.danmakuMergeEnabled, set: (s: any, v) => s.danmakuMergeEnabled = v },
+      { name: 'danmakuMergeWindowSeconds', get: (s: any) => s.danmakuMergeWindowSeconds, set: (s: any, v) => s.danmakuMergeWindowSeconds = v, acceptRemote: v => typeof v === 'number' && v > 0 },
+      // 画面顶部裁剪：按站点的显示偏好（siteId → 比例），跨端一致体验
+      { name: 'cropTopBySite', get: (s: any) => s.cropTopBySite, set: (s: any, v) => s.cropTopBySite = v, acceptRemote: v => !!v && typeof v === 'object' },
+      // 识图 Vision key：跟随 opensubtitles/assrt 凭据先例（用户自有 WebDAV，不经过第三方）
+      { name: 'identifyVisionApiKey', get: (s: any) => s.identifyVisionApiKey, set: (s: any, v) => s.identifyVisionApiKey = v },
     ],
   },
   {
@@ -300,6 +315,11 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
       { name: 'wifiOnlyDownload', get: (s: any) => s.wifiOnlyDownload, set: (s: any, v) => s.wifiOnlyDownload = v },
       { name: 'preferCache', get: (s: any) => s.preferCache, set: (s: any, v) => s.preferCache = v },
       { name: 'tmdbApiKey', get: (s: any) => s.tmdbApiKey, set: (s: any, v) => s.tmdbApiKey = v },
+      // ---- 漏网补登记（2026-10-16）：wallpaper*/webdav/github/syncBackend/aggregatePlugin
+      // 维持排除（设备特定 / 同步引导配置，既有注释红线）；下面是纯偏好 ----
+      { name: 'themeMode', get: (s: any) => s.themeMode, set: (s: any, v) => s.themeMode = v, acceptRemote: v => !!v },
+      { name: 'petEnabled', get: (s: any) => s.petEnabled, set: (s: any, v) => s.petEnabled = v },
+      { name: 'autoCheckUpdates', get: (s: any) => s.autoCheckUpdates, set: (s: any, v) => s.autoCheckUpdates = v },
     ],
   },
   // ---- novel ----
@@ -359,6 +379,16 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
       { name: 'readerTheme', get: (s: any) => s.readerTheme, set: (s: any, v) => s.readerTheme = v, acceptRemote: v => !!v },
       { name: 'turnPageType', get: (s: any) => s.turnPageType, set: (s: any, v) => s.turnPageType = v, acceptRemote: v => !!v },
       { name: 'autoLoadNext', get: (s: any) => s.autoLoadNext, set: (s: any, v) => s.autoLoadNext = v },
+      // ---- 漏网补登记（2026-10-16）：ttsVoiceId（引擎本地音色 id）与 lastSearchKeyword
+      // （运行态）不同步；音色名是可移植的引擎枚举，跨端一致 ----
+      { name: 'charSet', get: (s: any) => s.charSet, set: (s: any, v) => s.charSet = v, acceptRemote: v => !!v },
+      { name: 'ttsRate', get: (s: any) => s.ttsRate, set: (s: any, v) => s.ttsRate = v, acceptRemote: v => typeof v === 'number' && v > 0 },
+      { name: 'ttsEngine', get: (s: any) => s.ttsEngine, set: (s: any, v) => s.ttsEngine = v, acceptRemote: v => !!v },
+      { name: 'ttsMultiVoice', get: (s: any) => s.ttsMultiVoice, set: (s: any, v) => s.ttsMultiVoice = v },
+      { name: 'ttsVoiceMale', get: (s: any) => s.ttsVoiceMale, set: (s: any, v) => s.ttsVoiceMale = v, acceptRemote: v => !!v },
+      { name: 'ttsVoiceFemale', get: (s: any) => s.ttsVoiceFemale, set: (s: any, v) => s.ttsVoiceFemale = v, acceptRemote: v => !!v },
+      { name: 'ttsVoiceChild', get: (s: any) => s.ttsVoiceChild, set: (s: any, v) => s.ttsVoiceChild = v, acceptRemote: v => !!v },
+      { name: 'ttsSpeakerOverrides', get: (s: any) => s.ttsSpeakerOverrides, set: (s: any, v) => s.ttsSpeakerOverrides = v, acceptRemote: v => !!v && typeof v === 'object' },
     ],
   },
   // ---- music ----
@@ -430,6 +460,7 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
     store: () => useComicSettingStore(),
     fields: [
       { name: 'readerBackground', get: (s: any) => s.readerBackground, set: (s: any, v) => s.readerBackground = v, acceptRemote: v => !!v },
+      { name: 'readingMode', get: (s: any) => s.readingMode, set: (s: any, v) => s.readingMode = v, acceptRemote: v => !!v },
       { name: 'lastSearchKeyword', get: (s: any) => s.lastSearchKeyword, set: (s: any, v) => s.lastSearchKeyword = v },
     ],
   },

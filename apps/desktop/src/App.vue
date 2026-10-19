@@ -14,6 +14,7 @@ import TopBarCache from './components/TopBarCache.vue'
 import TopBarTheme from './components/TopBarTheme.vue'
 import TopBarUpdate from './components/TopBarUpdate.vue'
 import TopBarCalendar from './components/TopBarCalendar.vue'
+import IdentifyEntry from './components/IdentifyEntry.vue'
 import { MorphIcon } from 'morphicons/vue'
 import { useSidebarCollapsed } from './composables/useSidebarCollapsed'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
@@ -364,7 +365,7 @@ watch(
                   />
                 </button>
                 <div class="tb-spacer"></div>
-                <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><TopBarHistory /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
+                <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><IdentifyEntry /><TopBarHistory /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
               </header>
 
               <!-- 路由内容 -->
