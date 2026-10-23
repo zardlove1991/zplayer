@@ -100,14 +100,12 @@ export const useEpgStore = defineStore('epg', () => {
     loading.value = true
     error.value = null
     try {
-      // .xml.gz 源必须按二进制拉取：fetch/uni.request 不会自动解压「作为文件下载的 gz」
-      // （Content-Encoding: gzip 那种响应体压缩由传输层透明处理，不走这里）。
-      // 只对 .gz 走二进制——普通 XML 保留文本路径，避免丢掉 desktop IPC 的 GBK 探测。
-      // gz 载荷常见数 MB～数十 MB，显式放宽超时（各端默认 12-15s 对 .xml 文本够用）。
-      const wantsBytes = /\.gz(?:[?#]|$)/i.test(epgUrl)
-      const resp = wantsBytes
-        ? await http<ArrayBuffer | Uint8Array>({ url: epgUrl, responseType: 'arraybuffer', timeout: 60_000 })
-        : await http<string>({ url: epgUrl })
+      // 统一按二进制拉取：gz 靠 decodeEpgText 的 1f 8b 魔数嗅探，与 URL 扩展名无关——
+      // 无扩展名的 gz 端点走文本路径会把压缩字节按文本解码 → 整单静默为空。
+      // （文本路径的 GBK 探测只覆盖 desktop IPC 受限域名，EPG 源不走 IPC；
+      //  GBK XML 由 decodeEpgText 的 XML 声明嗅探兜底。）
+      // 大载荷显式放宽超时（各端默认 12-15s 对 .xml 文本够用，gz 常见数 MB～数十 MB）。
+      const resp = await http<ArrayBuffer | Uint8Array>({ url: epgUrl, responseType: 'arraybuffer', timeout: 60_000 })
       if (version !== loadVersion.value) return
       // 一次解压，两个解析器复用（几十 MB 的 gz 不该解两遍）
       const text = decodeEpgText(resp.data)

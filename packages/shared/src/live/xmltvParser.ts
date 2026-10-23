@@ -99,7 +99,8 @@ function bytesToText(bytes: Uint8Array): string {
  * （store 两个解析器各调一次，几十 MB 的 gz 不该解压两遍）：
  * - string 原样返回；
  * - `1f 8b` 魔数 → pako gunzip（坏 gz 回退按明文解码，不让解析直接炸）；
- * - 其余字节按 UTF-8 解码。
+ * - 其余字节按 UTF-8 解码；XML 声明了非 UTF-8 编码（GBK 等，声明本身在 ASCII 区可读）
+ *   且本环境 TextDecoder 支持该编码时按声明解码——EPG 统一字节拉取后这是 GBK 源的唯一兜底。
  */
 export function decodeEpgText(input: EpgPayload): string {
   if (typeof input === 'string')
@@ -114,7 +115,31 @@ export function decodeEpgText(input: EpgPayload): string {
       // 魔数对但内容坏：按明文兜底，交解析器产出空结果而不是抛错
     }
   }
+  const declared = sniffXmlEncoding(bytes)
+  if (declared) {
+    try { return new TextDecoder(declared).decode(bytes) }
+    catch { /* 本环境不支持该编码 → UTF-8 兜底（EPG 生态 UTF-8 为主） */ }
+  }
   return bytesToText(bytes)
+}
+
+/**
+ * 从 XML 声明里读 encoding 标签值（如 gbk）。声明限定文档最前 256 字节（ASCII 区）。
+ * 零正则实现（文件头约束）：indexOf 定位 encoding=，下一字符为引号定界符则读到闭合引号。
+ * UTF-8 变体返回 null（调用方直接走默认 UTF-8 路径，不构造无谓的 TextDecoder）。
+ */
+function sniffXmlEncoding(bytes: Uint8Array): string | null {
+  const head = bytesToText(bytes.subarray(0, 256))
+  const marker = head.indexOf('encoding=')
+  if (marker === -1) return null
+  const i = marker + 'encoding='.length
+  const delim = head[i]
+  if (delim !== '"' && delim !== '\'') return null
+  const end = head.indexOf(delim, i + 1)
+  if (end === -1) return null
+  const label = head.slice(i + 1, end).toLowerCase()
+  if (!label || label === 'utf-8' || label === 'utf8') return null
+  return label
 }
 
 function decodeXmlEntities(s: string): string {

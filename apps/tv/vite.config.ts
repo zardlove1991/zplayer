@@ -73,7 +73,9 @@ function corsProxyPlugin(): Plugin {
           }
 
           const controller = new AbortController()
-          const timer = setTimeout(() => controller.abort(), 12000)
+          // EPG .gz 等大载荷对齐 epg store 的 60s 超时——12s 会在慢链路上截断多 MB 下载
+          const isBigGz = /\.gz(?:[?#]|$)/i.test(targetUrl)
+          const timer = setTimeout(() => controller.abort(), isBigGz ? 60000 : 12000)
           try {
             const resp = await fetch(targetUrl, {
               method: req.method || 'GET',

@@ -135,14 +135,31 @@ describe('useEpgStore', () => {
     expect(store.programs.map(p => p.title)).toEqual(['gz 节目'])
   })
 
-  it('uses the text path for plain .xml（零回归）', async () => {
-    mocks.http.mockResolvedValue({ data: '<tv/>', statusCode: 200 })
+  it('无扩展名 gz 端点同样按二进制拉取并解压（魔数嗅探不依赖 URL 扩展名）', async () => {
+    const gz = new Uint8Array(readFileSync(new URL('../../__tests__/fixtures/epg-sample.xml.gz', import.meta.url)))
+    mocks.http.mockResolvedValue({ data: gz, statusCode: 200 })
+    mocks.parseEpg.mockReturnValue([numericIdProgram('无扩展名 gz 节目')])
+    const store = useEpgStore()
+
+    await store.ensureLoaded('https://epg.test/api?full=1')
+
+    // 旧实现按 .gz 扩展名门控二进制拉取——无扩展名 gz 走文本路径 → 压缩字节按文本解码 → 整单为空
+    expect(mocks.http).toHaveBeenCalledWith(expect.objectContaining({ responseType: 'arraybuffer', timeout: 60_000 }))
+    const parsedInput = mocks.parseEpg.mock.calls[0]![0] as string
+    expect(parsedInput).toContain('<programme')
+    expect(store.programs.map(p => p.title)).toEqual(['无扩展名 gz 节目'])
+  })
+
+  it('plain .xml 也统一走字节路径：UTF-8 字节照常解出文本（统一语义零回归）', async () => {
+    mocks.http.mockResolvedValue({ data: new TextEncoder().encode('<tv/>'), statusCode: 200 })
     mocks.parseEpg.mockReturnValue([numericIdProgram('xml 节目')])
     const store = useEpgStore()
 
     await store.ensureLoaded('https://epg.test/e.xml')
 
-    expect(mocks.http).toHaveBeenCalledWith({ url: 'https://epg.test/e.xml' })
+    expect(mocks.http).toHaveBeenCalledWith(expect.objectContaining({ responseType: 'arraybuffer' }))
+    const parsedInput = mocks.parseEpg.mock.calls[0]![0] as string
+    expect(parsedInput).toBe('<tv/>')
     expect(store.programs.map(p => p.title)).toEqual(['xml 节目'])
   })
 

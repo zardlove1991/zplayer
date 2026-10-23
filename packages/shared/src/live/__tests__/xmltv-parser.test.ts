@@ -187,6 +187,24 @@ describe('EPG gzip 载荷（批次 A1）', () => {
     expect(() => decodeEpgText(broken)).not.toThrow()
     expect(parseXmltv(broken)).toEqual([])
   })
+
+  it('decodeEpgText：GBK 声明字节按声明解码（XML 声明在 ASCII 区可读）', () => {
+    // '<?xml version="1.0" encoding="gbk"?><tv>中文</tv>' 的 GBK 字节：
+    // ASCII 区逐字节 + 中文两字手放 GBK 双字节（中=D6D0 文=CEC4），避免测试依赖 iconv-lite
+    const gbk = new Uint8Array([
+      ...new TextEncoder().encode('<?xml version="1.0" encoding="gbk"?><tv>'),
+      0xd6, 0xd0, 0xce, 0xc4,
+      ...new TextEncoder().encode('</tv>'),
+    ])
+    expect(decodeEpgText(gbk)).toContain('中文')
+    // TextDecoder 不支持的环境（老 webview）按 UTF-8 兜底不抛——node 全 ICU 下走声明路径
+    expect(() => decodeEpgText(gbk)).not.toThrow()
+  })
+
+  it('decodeEpgText：UTF-8 声明 / 无声明维持 UTF-8 路径（不被声明嗅探误伤）', () => {
+    const utf8Declared = new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8"?><tv>节目</tv>')
+    expect(decodeEpgText(utf8Declared)).toContain('节目')
+  })
 })
 
 describe('畸形数字实体（批次 A1，安全解码）', () => {

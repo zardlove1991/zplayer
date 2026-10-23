@@ -303,7 +303,10 @@ function corsProxyPlugin(): Plugin {
           // LLM 聊天 API（OpenCode Go / DeepSeek 等）非流式响应可能超过 12s，放宽到 120s。
           const LLM_PROXY_TIMEOUT_MS = 120000
           const isLLMHost = /opencode\.ai|deepseek\.com|moonshot\.cn|dashscope\.aliyuncs\.com|bigmodel\.cn|localhost:11434/i.test(targetUrl)
-          const proxyTimeout = isLLMHost ? LLM_PROXY_TIMEOUT_MS : 12000
+          // EPG .gz 等大载荷对齐 epg store 的 60s 超时——12s 会在慢链路上截断多 MB 下载，
+          // dev 环境 gz EPG 永远拉不完（epg store 放宽的 timeout 到不了 proxy 这层）
+          const isBigGz = /\.gz(?:[?#]|$)/i.test(targetUrl)
+          const proxyTimeout = isLLMHost ? LLM_PROXY_TIMEOUT_MS : isBigGz ? 60000 : 12000
           const controller = new AbortController()
           const timer = setTimeout(() => controller.abort(), proxyTimeout)
           try {
