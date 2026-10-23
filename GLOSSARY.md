@@ -36,6 +36,8 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 
 - **备注三态归一（formatRemarks）**：CMS `vod_remarks`（「全34集 / 34集全 / 第34集已完结」说的是同一件事）归一为 `全N集 / 更新至N集 / 已完结` 三态的唯一实现 `packages/shared/src/video/utils/remarks.ts`（幂等；「剧终」不单认「终」防「终极版」误判；非集数备注原样返回）。`compactRemarks` 供换源候选行压宽度、`inferGroupRemarks` 供跨源聚合组内推断（总集数 > 完结 > 进度）。2026-10-23 落地（LibreTV 批次 A3）。
 - **线路智能默认（pickPreferredFlagIndex）**：默认选线路优先含 `.m3u8` 直链的那条（采集源第一条常是 `share/<hex>` 网页中转页，少一跳解析少一类失败面），均无回退 0，唯一实现 `packages/shared/src/video/utils/pick-flag.ts`。判定面留在上游原始 URL（代理包装后 sign 参数会毁尾字符）。消费方：app-core Detail + useSourceSwitch（历史/?flag= 显式线路仍优先）。2026-10-23 落地（批次 A2）。
+- **搜索相关性口径（search-relevance）**：跨源搜索「宁空勿错」过滤的唯一实现 `packages/shared/src/video/utils/search-relevance.ts`——`normalizeSearchTitle`（去空白/标点/符号+小写，与 intro-skip 的 title-normalize、TMDB 的 cleanTmdbKeyword 刻意不合并）、`parseSeasonSuffix` 两侧不对称（查询侧「庆余年2」无空格也认季、标题侧必须有空格防「电影2」误判）、数字完整命中（防第 2 季配 12）、多词 AND、`sortSearchResults` 精确优先排序（名称→源名，稳定）。**换源链禁用**（useSourceSwitch 传 `relevance: 'off'`，宁滥勿缺靠打分器）。2026-10-23 落地（批次 B）。
+- **crossSourceSearch flight 语义**：同关键词并发只打一轮网络（`useFilm.ts` 的 `inflightRounds`，手写不用 createSingleFlight；flight key = `kw::relevance`，同词不同口径不打同一轮）。三条约定：**回调只归发起方**（onSource/onSummary 跟随者收不到）；**signal 不进网络轮次**（发起方 abort 拿已完成并集返回，轮次跑完供跟随者，跟随者自带更宽兜底）；**轮次参数跟发起方走**（perSourceTimeoutMs，跟随者的不生效）。2026-10-23 落地（批次 B）。
 
 ## 源健康（C13）
 

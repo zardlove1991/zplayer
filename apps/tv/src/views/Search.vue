@@ -30,6 +30,8 @@ const hasMore = ref(true)
 const loadingMore = ref(false)
 const searchMode = ref<'single' | 'cross'>('cross')
 const crossResults = ref<{ source: string, sourceId: string, video: any }[]>([])
+// 请求序号：聚合搜索换词守卫（见 doCrossSearch）
+let crossSearchSeq = 0
 const hasMultipleSources = computed(() => siteStore.enabledSites.length > 1)
 
 // 热搜榜 + 搜索联想
@@ -121,6 +123,8 @@ const showHero = computed(() => !searched.value || (!loading.value && !hasResult
 async function doCrossSearch() {
   const q = keyword.value.trim()
   if (!q) return
+  // 请求序号：批次 B 把轮次寿命拉长到 ~10s+，旧关键词晚到的并集不得覆写新搜索（存量竞态加固）
+  const seq = ++crossSearchSeq
   loading.value = true
   searched.value = true
   crossResults.value = []
@@ -128,12 +132,17 @@ async function doCrossSearch() {
   hasMore.value = false
   try {
     saveHistory(q)
-    crossResults.value = await crossSourceSearch(q)
+    const hits = await crossSourceSearch(q)
+    if (seq !== crossSearchSeq) return
+    crossResults.value = hits
   } catch {
+    if (seq !== crossSearchSeq) return
     crossResults.value = []
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (seq === crossSearchSeq) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 

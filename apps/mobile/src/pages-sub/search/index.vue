@@ -27,23 +27,29 @@ type SearchMode = 'cross' | 'single'
 const searchMode = ref<SearchMode>(siteStore.enabledSites.length > 1 ? 'cross' : 'single')
 const hasMultipleSources = computed(() => siteStore.enabledSites.length > 1)
 
-// ─── 聚合搜索（一次性并发全部源，每源限 20 条，不分页） ───
+// ─── 聚合搜索（一次性并发全部源，每源限 60 条 + 逐源死线，不分页） ───
 interface CrossItem { source: string, sourceId: string, video: CmsVideo }
 const crossResults = ref<CrossItem[]>([])
 const crossLoading = ref(false)
+// 请求序号：批次 B 把轮次寿命拉长到 ~10s+，旧关键词晚到的并集不得覆写新搜索（存量竞态加固）
+let crossSearchSeq = 0
 
 async function doCrossSearch(q: string) {
+  const seq = ++crossSearchSeq
   searched.value = true
   crossResults.value = []
   crossLoading.value = true
   try {
-    crossResults.value = await crossSourceSearch(q)
+    const hits = await crossSourceSearch(q)
+    if (seq !== crossSearchSeq) return
+    crossResults.value = hits
   }
   catch {
+    if (seq !== crossSearchSeq) return
     crossResults.value = []
   }
   finally {
-    crossLoading.value = false
+    if (seq === crossSearchSeq) crossLoading.value = false
   }
 }
 

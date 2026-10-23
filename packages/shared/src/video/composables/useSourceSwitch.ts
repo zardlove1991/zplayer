@@ -137,8 +137,10 @@ export function useSourceSwitch() {
   const { crossSourceSearch } = useFilm()
 
   /**
-   * 跨启用站搜同款：复用 crossSourceSearch（每源 20 条 / 整体 8s 超时），
+   * 跨启用站搜同款：复用 crossSourceSearch（逐源死线 + 多页抓取），
    * 打分过滤 0 分、按分数降序、每站每片去重。
+   * 相关性过滤显式关（relevance: 'off'）：换源宁滥勿缺——搜索侧「宁空勿错」的口径
+   * 会把「同名但带季数/年份后缀」的候选滤掉，换源场景靠下方打分器兜底排序更安全。
    */
   async function searchAlternatives(opts: {
     title: string
@@ -149,7 +151,7 @@ export function useSourceSwitch() {
     const title = opts.title?.trim()
     if (!title)
       return []
-    const hits = await crossSourceSearch(title)
+    const hits = await crossSourceSearch(title, { relevance: 'off' })
     const seen = new Set<string>()
     return hits
       .filter(h => h.video?.name && h.sourceId !== opts.excludeSiteId)

@@ -5,19 +5,18 @@ import { NInput, NEmpty, NSkeleton, NInfiniteScroll, NIcon, NTag } from 'naive-u
 import { NRadioGroup, NRadioButton } from 'naive-ui'
 import { SearchOutline, CloseCircle } from '@vicons/ionicons5'
 import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
-import { useFilm } from '@zplayer/shared/video'
+import { useFilm, sortSearchResults, CROSS_SEARCH_MAX_TOTAL } from '@zplayer/shared/video'
 import { useSource } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { fetchHotSearch, fetchAssociations } from '@zplayer/shared/video'
-import type { HotSearchItem, AssociationItem, CmsVideo } from '@zplayer/shared/video'
+import type { HotSearchItem, AssociationItem, CmsVideo, SourceSearchOutcome } from '@zplayer/shared/video'
 import { useInfiniteScrollGrid } from '../composables/useInfiniteScrollGrid'
 
 defineOptions({ name: 'Search' })
 
 const router = useRouter()
 const route = useRoute()
-const { search } = useFilm()
-const { crossSourceSearch } = useFilm()
+const { search, crossSourceSearch, retrySourceSearch } = useFilm()
 const { currentAdapter } = useSource()
 const siteStore = useSiteStore()
 
@@ -26,6 +25,63 @@ const searched = ref(false)
 const searchMode = ref<'single' | 'cross'>('cross')
 const crossResults = ref<{ source: string, sourceId: string, video: CmsVideo }[]>([])
 const hasMultipleSources = computed(() => siteStore.enabledSites.length > 1)
+
+// ─── 聚合搜索渐进渲染（批次 B）：逐源死线 + 上屏即渲染 + 状态条 + 失败源重试 ───
+interface SourceChip {
+  siteId: string
+  siteName: string
+  status: 'pending' | 'ok' | 'failed'
+  timedOut?: boolean
+  count: number
+  error?: string
+  /** 该源当前列表批次来自一次成功交付（主轮或重试）：主轮终值到达时保护重试成果（审查 R1） */
+  deliveredOk?: boolean
+}
+const sourceChips = ref<SourceChip[]>([])
+const resultsTruncated = ref(false)
+const retryingSiteId = ref<string | null>(null)
+// 换关键词/卸载时 abort 上一轮；每个轮次一个新 controller，兼作代际 token（审查 B1/R2：
+// 旧轮 abort 后的返回值/晚到的重试批次都拿它校验，防止覆写新搜索状态）
+let crossAbort: AbortController | null = null
+/** 本轮查询词：渐进 merge 的排序口径用轮次词，而非输入框实时值（审查 S2） */
+let crossQuery = ''
+/** 主轮 onSummary 的终态 outcomes（R1 判断「重试成功的源在主轮里是否失败」） */
+let lastSummaryOutcomes: SourceSearchOutcome[] = []
+
+function applySourceOutcome(outcome: SourceSearchOutcome) {
+  // 渐进 merge：该源旧批次整体替换为新批次，再全量重排（≤300 条排序开销可忽略；
+  // 与引擎终值同一排序口径，最终覆盖时不闪变）
+  const kept = crossResults.value.filter(h => h.sourceId !== outcome.siteId)
+  crossResults.value = sortSearchResults(kept.concat(outcome.list), crossQuery).slice(0, CROSS_SEARCH_MAX_TOTAL)
+  const chip = sourceChips.value.find(c => c.siteId === outcome.siteId)
+  if (chip) {
+    chip.status = outcome.ok ? 'ok' : 'failed'
+    chip.timedOut = outcome.timedOut
+    chip.count = outcome.list.length
+    chip.error = outcome.error
+    if (outcome.ok) chip.deliveredOk = true
+  }
+}
+
+const crossReadyCount = computed(() => sourceChips.value.filter(c => c.status !== 'pending').length)
+const crossFailedChips = computed(() => sourceChips.value.filter(c => c.status === 'failed'))
+const showCrossStatus = computed(() => searched.value && searchMode.value === 'cross' && sourceChips.value.length > 0)
+
+async function retrySource(siteId: string) {
+  const q = crossQuery || keyword.value.trim()
+  if (!q || retryingSiteId.value) return
+  retryingSiteId.value = siteId
+  const round = crossAbort // 代际：重试慢源期间用户换词则丢弃结果（审查 R2）
+  const chip = sourceChips.value.find(c => c.siteId === siteId)
+  if (chip) chip.status = 'pending'
+  try {
+    const outcome = await retrySourceSearch(siteId, q)
+    if (outcome && crossAbort === round) applySourceOutcome(outcome)
+  }
+  finally {
+    retryingSiteId.value = null
+  }
+}
 
 // 热搜榜 + 搜索联想
 const hotItems = ref<HotSearchItem[]>([])
@@ -146,15 +202,53 @@ async function doCrossSearch() {
   const q = keyword.value.trim()
   if (!q) return
   searched.value = true
+  saveHistory(q)
   crossResults.value = []
+  // B2：切聚合模式时清掉旧单源结果，防 v-else-if 分支链被旧列表遮蔽（TV 同款）
+  results.value = []
+  hasMore.value = false
+  resultsTruncated.value = false
+  // abort 上一轮并换新代际 token：旧轮的 onSource 批次停发，返回值/finally 也不再落屏（审查 B1）
+  crossAbort?.abort()
+  const round = new AbortController()
+  crossAbort = round
+  crossQuery = q
+  lastSummaryOutcomes = []
+  const snapshot = siteStore.enabledSites
+  sourceChips.value = snapshot.map(s => ({ siteId: s.id, siteName: s.name, status: 'pending', count: 0 }))
   loading.value = true
   try {
-    saveHistory(q)
-    crossResults.value = await crossSourceSearch(q)
-  } catch {
-    crossResults.value = []
-  } finally {
-    loading.value = false
+    // 渐进回调驱动上屏；最终 await 值与渐进状态同口径（同排序同截断），覆盖不闪变
+    const final = await crossSourceSearch(q, {
+      signal: round.signal,
+      onSource: applySourceOutcome,
+      onSummary: (s) => {
+        resultsTruncated.value = s.truncated
+        lastSummaryOutcomes = s.outcomes
+      },
+    })
+    // B1：abort 同步 resolve 旧轮的 await 续体——换词后落在这里的是旧关键词快照，直接丢弃
+    if (crossAbort !== round) return
+    // R1：重试已成功、但主轮终态仍失败的源，终值里是空批——保留重试成果不被整体覆盖
+    const keepSites = new Set(
+      sourceChips.value
+        .filter(c => c.deliveredOk && !lastSummaryOutcomes.find(o => o.siteId === c.siteId)?.ok)
+        .map(c => c.siteId),
+    )
+    if (keepSites.size) {
+      const kept = crossResults.value.filter(h => keepSites.has(h.sourceId))
+      const rest = final.filter(h => !keepSites.has(h.sourceId))
+      crossResults.value = sortSearchResults(rest.concat(kept), q).slice(0, CROSS_SEARCH_MAX_TOTAL)
+    }
+    else {
+      crossResults.value = final
+    }
+  }
+  catch {
+    if (crossAbort === round) crossResults.value = []
+  }
+  finally {
+    if (crossAbort === round) loading.value = false
   }
 }
 
@@ -192,6 +286,7 @@ function handleSearch() {
 
 onUnmounted(() => {
   if (suggestionTimer) clearTimeout(suggestionTimer)
+  crossAbort?.abort()
 })
 
 function quickSearch(q: string) {
@@ -267,6 +362,23 @@ watch(hotType, () => loadHot(), { immediate: true })
       </n-radio-group>
     </div>
 
+    <!-- 聚合搜索状态条（批次 B）：已就绪进度 + 失败/超时源可点重试 + 截断提示 -->
+    <div v-if="showCrossStatus" class="cross-status">
+      <span class="status-text">
+        {{ crossReadyCount }}/{{ sourceChips.length }} 源就绪<template v-if="loading">…</template>
+      </span>
+      <button
+        v-for="chip in crossFailedChips"
+        :key="chip.siteId"
+        class="retry-chip"
+        :title="chip.error || ''"
+        @click="retrySource(chip.siteId)"
+      >
+        {{ chip.siteName }}·{{ chip.timedOut ? '超时' : '失败' }}{{ retryingSiteId === chip.siteId ? '…' : '↻' }}
+      </button>
+      <span v-if="resultsTruncated" class="status-truncated">结果较多，仅显示前 {{ CROSS_SEARCH_MAX_TOTAL }} 条</span>
+    </div>
+
     <!-- 错误提示 / 空结果（hero 区域：热搜 + 历史） -->
     <div v-if="showHero" class="hero-area">
       <!-- 搜索历史 -->
@@ -325,8 +437,8 @@ watch(hotType, () => loadHot(), { immediate: true })
     </div>
 
     <template v-else>
-      <!-- 首屏骨架屏 -->
-      <div v-if="loading && !results.length" class="scroll-area">
+      <!-- 首屏骨架屏（聚合模式渐进渲染期间已有批次时不显示，避免闪骨架） -->
+      <div v-if="loading && (searchMode === 'single' ? !results.length : !crossResults.length)" class="scroll-area">
         <div class="poster-grid">
           <div v-for="i in SKELETON_COUNT" :key="i" class="skeleton-card">
             <n-skeleton animated height="0" :sharp="false" style="padding-bottom: 150%;" class="skeleton-img" />
@@ -335,9 +447,9 @@ watch(hotType, () => loadHot(), { immediate: true })
         </div>
       </div>
 
-      <!-- 无限滚动结果 -->
+      <!-- 无限滚动结果（single 模式专属；cross 模式防旧单源列表遮蔽聚合结果——审查 B2） -->
       <n-infinite-scroll
-        v-else-if="results.length > 0"
+        v-else-if="searchMode === 'single' && results.length > 0"
         ref="scrollAreaRef"
         class="scroll-area"
         :distance="300"
@@ -519,6 +631,44 @@ watch(hotType, () => loadHot(), { immediate: true })
   margin-bottom: 12px;
 }
 .mode-toggle.compact { margin-bottom: 0; }
+
+/* === 聚合搜索状态条（批次 B）=== */
+.cross-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 2px 0 10px;
+}
+.status-text {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.retry-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 10px;
+  font-size: 11px;
+  color: var(--warning);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: border-color 0.15s;
+}
+.retry-chip:hover { border-color: var(--accent); }
+.status-truncated {
+  font-size: 11px;
+  color: var(--text-muted);
+}
 
 .cross-card-wrap { position: relative; }
 .cross-source-tag {
