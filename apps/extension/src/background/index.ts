@@ -9,10 +9,12 @@
 // takeover（批3）：自动选优走 chrome.runtime.connect Port 流式回传进度（候选 k/N）——
 // 降级链逐候选试 detail→集数对齐→解析，首个成功开播；全失败如实回带分数候选列表供手动换源。
 import { createAdapter, resolveMediaFromPlayPage, scoreVideoMatch } from '@zplayer/shared/video'
+import { bytesToBase64 } from '@zplayer/shared/core'
 import { installExtensionHttp } from '../shared/http'
 import type {
   BackgroundRequest,
   BackgroundResponse,
+  RelayFetchResponse,
   ResolvePlayEpisode,
   ScoredCandidate,
   SearchHit,
@@ -134,7 +136,39 @@ async function resolvePlay(siteId: string, videoId: string, episodeIndex?: numbe
   }
 }
 
-chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: BackgroundResponse) => void) => {
+/**
+ * relay-fetch 流转发（P0-1 CORS 修复，spec docs/EXT-CORS-STREAM-RELAY-SPEC.md §3.2）：
+ * content script 的 hls.js 拉流请求转发到 SW fetch（host_permissions 豁免 CORS/mixed content）。
+ * 段可能较大（数 MB），超时宽于 API 的 12s；非 2xx 原样上抛保留 hls.js 自身重试语义。
+ */
+async function relayFetch(url: string, responseType: 'text' | 'arraybuffer'): Promise<RelayFetchResponse> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 20000)
+  try {
+    let resp: Response
+    try {
+      resp = await fetch(url, { signal: controller.signal })
+    }
+    catch (err) {
+      // SW fetch 无用户 abort 面，AbortError ≡ 20s 超时；原始文本保留给 loader 侧诊断
+      const raw = err instanceof Error ? err.message : String(err)
+      return { ok: false, status: 0, error: raw || 'fetch failed' }
+    }
+    if (!resp.ok) {
+      return { ok: false, status: resp.status, error: `HTTP ${resp.status}` }
+    }
+    // MV3 消息通道 JSON 序列化：ArrayBuffer 直接回传会被化成 {}，段数据以 base64 过通道
+    const data = responseType === 'text'
+      ? await resp.text()
+      : bytesToBase64(new Uint8Array(await resp.arrayBuffer()))
+    return { ok: true, status: resp.status, data }
+  }
+  finally {
+    clearTimeout(timer)
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: BackgroundResponse | RelayFetchResponse) => void) => {
   if (!isBackgroundRequest(msg)) return
   const req = msg as BackgroundRequest
   ;(async () => {
@@ -142,6 +176,9 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: B
       if (req.type === 'search') {
         const { hits, sourceCount, timedOut } = await crossSearch(req.keyword)
         sendResponse({ ok: true, hits, sourceCount, timedOut })
+      }
+      else if (req.type === 'relay-fetch') {
+        sendResponse(await relayFetch(req.url, req.responseType))
       }
       else {
         const r = await resolvePlay(req.siteId, req.videoId, req.episodeIndex, req.episodeNumber)

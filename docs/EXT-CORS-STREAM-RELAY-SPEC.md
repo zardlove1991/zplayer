@@ -1,6 +1,6 @@
 # EXT 接管播放器 CORS/mixed-content 架构修复 Spec（SW 流转发）
 
-> 状态：spec 定稿，待实施。对应 2026-10-23 code review P0-1。
+> 状态：**已实施**（2026-10-23）。实施中三处实况与原稿的偏差已回写（§3.2 base64 通道、§3.3 loader 三字段、§3.5 stats 契约），均为向下修正。
 > 范围：`apps/extension`。前置阅读：`apps/extension/src/content/ad-strip-loader.ts`、`src/background/index.ts`、`src/shared/http.ts`。
 
 ## 1. 问题
@@ -52,18 +52,20 @@ hls.js (content script)
 export type RelayFetchRequest = {
   type: 'relay-fetch'
   url: string
-  /** 'text' → 回传 string；'arraybuffer' → 回传 ArrayBuffer（结构化克隆） */
+  /** 'text' → 回传响应体字符串；'arraybuffer' → 回传 base64 字符串 */
   responseType: 'text' | 'arraybuffer'
 }
 
 export type RelayFetchResponse =
-  | { ok: true; status: number; data: string | ArrayBuffer }
+  | { ok: true; status: number; data: string }
   | { ok: false; status: number; error: string }
 
 isBackgroundRequest 增加 'relay-fetch' 判别。
 ```
 
 `BackgroundRequest` 联合类型追加 `RelayFetchRequest`；SW `onMessage` 分支新增 `relayFetch(req)`。
+
+**【实施修正】MV3 消息通道是 JSON 序列化，不是结构化克隆**——`sendResponse` 回传 `ArrayBuffer` 会被化成 `{}`，hls.js 收到空数据无限重试（浏览器冒烟抓到：同一分片被请求 7 次）。段数据以 **base64 字符串**过通道（`bytesToBase64`/`base64ToBytes`，shared/core/binary.ts；编码分块 btoa，spread 大数组会栈溢出）。
 
 ### 3.2 SW 侧 handler（`background/index.ts`）
 
@@ -89,8 +91,10 @@ async function relayFetch(url: string, responseType: 'text' | 'arraybuffer') {
 现有 `createAdStripLoader()` 的两分支全部改为走 relay：
 
 - **playlist（responseType 非 arraybuffer）**：`sendMessage({ responseType: 'text' })` → 成功后**先 ad-strip 再 onSuccess**（`stripM3u8Ads` + `defaultRewriteUri` 逻辑原样保留，输入从 `xhr.responseText` 换成回传 string）。
-- **段/密钥（responseType === 'arraybuffer'）**：不再回退 `DefaultLoader`（它同样是 content script 的 fetch，照样被 CORS 拦——这是当前实现的隐性 bug），`sendMessage({ responseType: 'arraybuffer' })` → 原样 `onSuccess({ url, data })`。
-- `onSuccess` 传完整 `makeLoadStats()`（hls.js 1.x 要求，现有实现已对，照搬）。
+- **段/密钥（responseType === 'arraybuffer'）**：不再回退 `DefaultLoader`（它同样是 content script 的 fetch，照样被 CORS 拦——这是当前实现的隐性 bug），`sendMessage({ responseType: 'arraybuffer' })` → base64 解码回 ArrayBuffer → `onSuccess({ url, data })`。
+- **【实施修正】loader 三字段必须全接 relay**：hls.js 的 `pLoader` 只覆盖 playlist，段请求走 `fLoader`，key/兜底走 `loader`（`fLoader || config.loader` 的解析顺序，hls.js 源码 21799-21835 行）。overlay.ts 三字段全传同一工厂——只漏一个字段就是半个黑屏（冒烟首跑抓到：m3u8 通了、`index0.ts` 被 CORS 拦）。
+- `onSuccess` 传完整 LoadStats 结构（现有实现已对，照搬）。
+- **【实施修正】loader 实例必须暴露 `stats` / `context` 属性**：hls.js 的 FragmentLoader/PlaylistLoader 包装层 `get stats() { return this.loader.stats }` 直接读自定义 loader 实例属性，abr 的 `_abandonRulesCheck` 在加载进行中读 `stats.loading.start` / `loaded===total` / `aborted`——缺实例属性抛 `Cannot read properties of undefined` 炸掉整个管线。load 时重置 stats 并记 `loading.start`，成功补 `end/loaded/total`，abort 置 `aborted`。
 - `abort()` 语义：消息通道无 per-request abort 面——收到 `onSuccess/onError` 前的 abort 只置 `this._aborted = true`，回调落地时检查丢弃（迟到的成功不再喂 hls.js）。SW 侧 20s 超时兜底释放连接。
 
 ### 3.4 hls.js 版本契约
@@ -101,18 +105,19 @@ extension 用 hls.js **1.6.16**（`package.json`），回调签名为 1.x 体系
 
 | 风险 | 评估 |
 |---|---|
-| ArrayBuffer 经 sendMessage 传输开销（结构化克隆拷贝） | ts 段典型 1–5 MB，Chrome messages 上限 64 MB，单次拷贝 <10ms 级；顺序拉流非热点路径，可接受 |
+| ~~ArrayBuffer 经 sendMessage 结构化克隆传输~~ → **base64 过通道**（JSON 序列化，~1.33 倍膨胀） | ts 段典型 1–5 MB，单次编解码 <10ms 级；顺序拉流非热点路径，实测冒烟无感知。若未来 4K 大段出现抖动再升级为专用 Port 流水线 |
 | 每请求一次 sendMessage 通道建立 | 每秒最多 1–2 个段请求，Chrome 事件驱动 SW 唤醒粒度足够；若实测抖动再升级为专用 Port 流水线（协议不变，只换传输层） |
 | SW 硬顶 5 分钟 / 回收 | 单请求 20s 超时 + 有 in-flight fetch 时 SW 保活；断链行为已定义（onError 降级） |
 | 广告过滤输入源从 XHR 换成 relay 回传 | `stripM3u8Ads` 是纯函数，输入只是 string，无耦合；回归由 §5 测试锁 |
 
 ## 5. 测试计划
 
-- **单测（node，新增 `__tests__/relay-loader.test.ts`）**：
-  - `relay-fetch` 消息映射：playlist 分支 strip 后 onSuccess、段分支透传 arraybuffer、非 2xx → onError、迟到回调丢弃（abort 后 onSuccess 不再喂）。
-  - SW handler：2xx / 非 2xx / fetch 抛错三态（从真实 onMessage 入口打，mock global fetch）。
-- **冒烟（`scripts/browser-smoke.mts` 扩展）**：加载已解压扩展 → 接管一个 http:// m3u8 源 → 断言 SW console 出现 relay-fetch 请求且 video `readyState ≥ 2`。
-- **真机回归**：https 宿主页 + http 源（原必挂场景）→ 能播；换源/选集/关闭重开覆盖层全链路。
+- **单测（node，已落地）**：
+  - `__tests__/background-relay.test.ts`（4 用例）：relay-fetch 消息映射四态（text / base64 / 非 2xx / SW fetch 抛错），从真实 onMessage 入口打。
+  - `__tests__/relay-loader.test.ts`（8 用例）：playlist strip / 段 base64 解码透传 / SW 拒 / 通道断 / abort 迟到丢弃 / 开关关闭不剥 / **loader 实例 stats+context 契约** / stripM3u8Ads 真实输出对照锚点。
+  - `shared/core/__tests__/binary.test.ts`：bytesToBase64 分块（30 万字节不栈溢出）+ roundtrip。
+- **冒烟（`scripts/browser-smoke.mts`，已落地）**：双 server 架构——假剧集页/CMS 在 :portA，流文件在 **:portB 跨域且无 CORS 头**。出画面 + cdnHits 含 .m3u8 与 .ts 即证明 relay 链路端到端生效（content script 直拉会被 CORS 拦死）。
+- **真机待验证**：https 宿主页 + http:// 源（原必挂场景）；广告域（ffzy/feifei）真实源的 strip 效果。
 
 ## 6. 实施切分
 

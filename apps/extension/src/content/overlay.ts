@@ -168,7 +168,15 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
             try { hls.destroy() }
             catch { /* 已断 */ }
           }
-          const inst = new Hls({ pLoader: createAdStripLoader() })
+          // loader 三字段全接 relay（P0-1）：pLoader=playlist / fLoader=ts 段 / loader=兜底
+          // （AES key 等）——content script 的任何直连（XHR/fetch）都以宿主页 origin 发出，
+          // 跨域 CDN 会被 CORS 拦（host_permissions 不豁免），只漏一个字段就是半个黑屏。
+          // 同一工厂按 responseType 分流（playlist text + strip / 段 arraybuffer 透传）。
+          const inst = new Hls({
+            pLoader: createAdStripLoader(),
+            fLoader: createAdStripLoader(),
+            loader: createAdStripLoader(),
+          })
           hls = inst
           inst.loadSource(url)
           inst.attachMedia(video)

@@ -74,7 +74,7 @@ const server = createServer(async (req, res) => {
           vod_id: 101,
           vod_name: '测试连续剧',
           vod_play_from: 'ffzy',
-          vod_play_url: `第1集$${base}/ep1/index.m3u8#第2集$${base}/ep2/index.m3u8`,
+          vod_play_url: `第1集$${cdnBase}/ep1/index.m3u8#第2集$${cdnBase}/ep2/index.m3u8`,
         }],
       }))
       return
@@ -99,6 +99,28 @@ const server = createServer(async (req, res) => {
 await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
 const port = (server.address() as { port: number }).port
 const base = `http://127.0.0.1:${port}`
+
+// ---------- 2b. 跨域 CDN（P0-1 回归锚点）：流文件专用，刻意不带任何 CORS 头 ----------
+// 页面在 :port，流在 :cdnPort——同 host 不同 port 即跨域。content script 旧 XHR pLoader
+// 直拉会被 CORS 拦死（host_permissions 不豁免 content script）；只有经 SW relay-fetch
+// 才拉得到 → 「出画面 + cdnHits 有 .ts」即证明 relay 链路端到端生效。
+const cdnHits: string[] = []
+const cdnServer = createServer((req, res) => {
+  const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname
+  const buf = streamFiles.get(pathname)
+  if (!buf) {
+    res.statusCode = 404
+    res.end()
+    return
+  }
+  cdnHits.push(pathname)
+  console.log(`[cdn] ${req.method} ${pathname}`) // 诊断：relay 链路请求到达现场
+  res.statusCode = 200
+  res.setHeader('content-type', pathname.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t')
+  res.end(buf)
+})
+await new Promise<void>(resolve => cdnServer.listen(0, '127.0.0.1', resolve))
+const cdnBase = `http://127.0.0.1:${(cdnServer.address() as { port: number }).port}`
 
 // 修正：流地址直接用 base（服务已 listen，闭包引用在请求期可用）
 
@@ -262,7 +284,8 @@ try {
     if (!v) return null
     return v.readyState >= 2 && Number.isFinite(v.duration) ? { duration: v.duration, w: v.videoWidth, h: v.videoHeight } : null
   })()`, 25000, '自动选优出画面（readyState≥2 + duration）')
-  check('自动选优真实出画面（hls.js + 本地流）', Number(videoState?.duration) >= 9 && Number(videoState?.w) === 640, videoState)
+  check('自动选优真实出画面（hls.js + 跨域 CDN 流）', Number(videoState?.duration) >= 9 && Number(videoState?.w) === 640, videoState)
+  check('流请求到达无 CORS 头的跨域 CDN（经 SW relay，直拉会被拦）', cdnHits.some(h => h.endsWith('.m3u8')) && cdnHits.some(h => h.endsWith('.ts')), cdnHits)
 
   // 换源候选（带分数）在侧栏渲染
   const hitCount = await waitFor(cdp, `(document.getElementById('zplayer-ext-overlay-host')?.shadowRoot?.querySelectorAll('.zp-hit') || []).length`, 10000, '换源候选渲染')
@@ -443,6 +466,8 @@ finally {
   try { chromeProc.kill('SIGKILL') }
   catch { /* 已退出 */ }
   server.close()
+  try { cdnServer.close() }
+  catch { /* 已关 */ }
   try { rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }
   catch { /* Chrome 句柄未释放干净，留给系统清理 */ }
   try { rmSync(userDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }

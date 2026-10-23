@@ -39,6 +39,20 @@ export type BackgroundRequest
         /** 识别出的「第N集」集号（手动换源保持集数，episodeIndex 缺省时对齐用） */
         episodeNumber?: number
       }
+    /**
+     * content script hls.js 流转发（P0-1 CORS 修复，spec docs/EXT-CORS-STREAM-RELAY-SPEC.md）：
+     * content script 的 fetch/XHR 以宿主页 origin 发出（host_permissions 不豁免），
+     * 每个拉流请求经此消息转发 SW fetch（豁免 CORS + mixed content）。
+     */
+    | { type: 'relay-fetch'; url: string; responseType: 'text' | 'arraybuffer' }
+
+export type RelayFetchResponse =
+  /**
+   * data：text 形态为响应体字符串；arraybuffer 形态为 base64 字符串——
+   * MV3 消息通道 JSON 序列化，ArrayBuffer 直接回传会被化成 {}
+   */
+  | { ok: true; status: number; data: string }
+  | { ok: false; status: number; error: string }
 
 export type BackgroundResponse =
   | { ok: true; hits: SearchHit[]; sourceCount: number; timedOut: boolean }
@@ -88,7 +102,7 @@ export interface TabStatusReply {
 export function isBackgroundRequest(msg: unknown): msg is BackgroundRequest {
   if (!msg || typeof msg !== 'object') return false
   const type = (msg as { type?: unknown }).type
-  return type === 'search' || type === 'resolve-play'
+  return type === 'search' || type === 'resolve-play' || type === 'relay-fetch'
 }
 
 export function isTabRequest(msg: unknown): msg is TabRequest {
