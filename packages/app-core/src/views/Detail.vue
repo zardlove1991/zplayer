@@ -3,7 +3,7 @@ import { ref, computed, onMounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NBreadcrumb, NBreadcrumbItem, NIcon, NSkeleton } from 'naive-ui'
 import { Home, ArrowBackOutline, FilmOutline, PersonOutline, ThumbsUpOutline } from '@vicons/ionicons5'
-import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments } from '@zplayer/shared/video'
+import { useFilm, splitCreditNames, useSettingStore, useTmdbEnrich, matchLocalVideoByTitle, doubanGetComments, pickPreferredFlagIndex, formatRemarks } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
@@ -40,6 +40,10 @@ let detailSession = 0
 const videoCache = getAppPlatform().videoCache
 
 const videoId = computed(() => route.params.id as string)
+
+// 头部备注归一（批次 A3）：跨源「全34集 / 34集全 / 第34集已完结」统一口径。
+// 非集数备注（HD国语 / 年份 / 评分）原样显示。
+const detailRemarks = computed(() => formatRemarks(detail.value?.last))
 
 // 当前线路的集数
 const episodes = computed(() => {
@@ -251,6 +255,9 @@ async function loadDetail() {
     detail.value = await getVideoDetail(id)
     if (session !== detailSession) return
     if (detail.value) {
+      // 默认线路：优先含 .m3u8 直链的线路（采集源第一条常是 share/<hex> 中转页，
+      // 少一跳解析 = 少一类失败面）；历史记录的显式线路仍优先。
+      activeFlagIndex.value = pickPreferredFlagIndex(detail.value.playUrls)
       // 自动定位到 ?flag= 显式线路，否则回退历史线路
       const hist = historyStore.history.find(h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId)
       const flag = pendingFlag.value || hist?.playFlag || ''
@@ -542,7 +549,7 @@ onBeforeUnmount(() => {
               <span v-if="detail.type" class="pill">{{ detail.type }}</span>
               <span v-if="detail.year" class="pill">{{ detail.year }}</span>
               <span v-if="detail.area" class="pill">{{ detail.area }}</span>
-              <span v-if="detail.last" class="pill dim">{{ detail.last }}</span>
+              <span v-if="detailRemarks" class="pill dim">{{ detailRemarks }}</span>
             </div>
           </div>
         </div>

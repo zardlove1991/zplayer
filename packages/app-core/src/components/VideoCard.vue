@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { FilmOutline } from '@vicons/ionicons5'
 import type { CmsVideo } from '@zplayer/shared/video'
+import { formatRemarks } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 
 // 影片海报卡片（desktop 与 tv 共用，期 2 下沉）。端差异经 AppPlatformConfig 注入：
@@ -81,6 +82,10 @@ onUnmounted(() => {
   posterObserver?.disconnect()
   posterObserver = null
 })
+// 角标备注归一（批次 A3）：「全34集 / 34集全 / 第34集已完结」统一成同一种文案，
+// 非集数备注（HD国语 / bilibili 日期 / alist 大小）原样保留。
+const remarkText = computed(() => formatRemarks(props.film.last))
+
 const posterStyle = computed<CSSProperties>(() =>
   props.film.pic && posterVisible.value
     ? { backgroundImage: `url(${getAppPlatform().imageUrl(props.film.pic)})` }
@@ -117,7 +122,7 @@ const posterStyle = computed<CSSProperties>(() =>
             </button>
           </div>
         </div>
-        <span v-if="film.last" class="poster-badge">{{ film.last }}</span>
+        <span v-if="remarkText" class="poster-badge">{{ remarkText }}</span>
       </div>
       <!-- 信息 -->
       <div class="meta">

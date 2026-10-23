@@ -59,18 +59,30 @@ export function shouldUseNativeImageFetch(url: string): boolean {
   return USE_NATIVE_HTTP && /^https?:\/\//i.test(url)
 }
 
-async function nativeRequest<T>(url: string, method: string, headers: Record<string, string>, body: string | undefined, timeout: number): Promise<HttpResponse<T>> {
+/** 二进制响应（responseType='arraybuffer'）：CapacitorHttp 原生层回 base64 字符串，还原成字节。 */
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+async function nativeRequest<T>(url: string, method: string, headers: Record<string, string>, body: string | undefined, timeout: number, responseType?: 'text' | 'arraybuffer'): Promise<HttpResponse<T>> {
   const { CapacitorHttp } = await import('@capacitor/core')
   const resp = await CapacitorHttp.request({
     url,
     method,
     headers,
+    ...(responseType === 'arraybuffer' ? { responseType: 'arraybuffer' as const } : {}),
     // GET 带 data 在部分原生实现里会报错，只在有 body 的方法上传
     ...(method !== 'GET' && method !== 'HEAD' && body !== undefined ? { data: body } : {}),
     connectTimeout: timeout,
     readTimeout: timeout,
   })
-  // CapacitorHttp 按 content-type 自动解析：application/json → 对象，其余 → string
+  // CapacitorHttp 按 content-type 自动解析：application/json → 对象，其余 → string；
+  // responseType='arraybuffer' 时回 base64 字符串（见 nativeResourceAsDataUrl 同款），还原成字节
+  if (responseType === 'arraybuffer' && typeof resp.data === 'string')
+    return { data: base64ToBytes(resp.data) as any, statusCode: resp.status }
   return { data: resp.data as T, statusCode: resp.status }
 }
 
@@ -112,7 +124,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   // 原生态：CapacitorHttp 直连（无 CORS，Referer/UA 可设）
   if (USE_NATIVE_HTTP) {
     console.log(`[tv-http] ${method} ${url.substring(0, 120)}`)
-    return nativeRequest<T>(url, method, headers, body, timeout)
+    return nativeRequest<T>(url, method, headers, body, timeout, options.responseType)
   }
 
   // 浏览器 dev：/__proxy/ 转发（幂等，adapter 已包过前缀的 URL 不会二次包装）
@@ -127,7 +139,11 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     })
     const contentType = resp.headers.get('content-type') || ''
     let data: any
-    if (contentType.includes('application/json')) {
+    if (options.responseType === 'arraybuffer') {
+      // 二进制响应（EPG .xml.gz 等）：不经文本嗅探，直接交字节
+      data = new Uint8Array(await resp.arrayBuffer())
+    }
+    else if (contentType.includes('application/json')) {
       data = await resp.json()
     }
     else {

@@ -4,6 +4,10 @@ import type { DanmakuShieldRule } from '../../danmaku/shield'
 
 export const usePlayerStore = defineStore('player', () => {
   const defaultPlaybackRate = ref(1.0)
+  // 音量记忆（批次 A4，desktop 消费）：默认 0.7 与 createDPlayerLoader 的
+  // baseOptions.volume 现硬编码值一致。**刻意不进 SYNC_DOMAINS**——音量属设备相关
+  // （桌面音箱 / 耳机 / 电视音量各不相同），跨设备同步只会把远端设备的音量静默搬过来。
+  const volume = ref(0.7)
   const autoPlayNext = ref(true)
   const autoSkipIntroOutro = ref(false)
   /** 快速跳过秒数（播放器「▶ 90s」按钮跳过 OP 的秒数，动漫 OP 几乎都是 90s）。 */
@@ -43,6 +47,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   return {
     defaultPlaybackRate,
+    volume,
     autoPlayNext,
     autoSkipIntroOutro,
     quickSkipSeconds,

@@ -14,6 +14,14 @@
 // 2. start/stop 时区后缀可选(XMLTV 标准允许省略),缺省按 +0800 兜底(国内 IPTV 主流时区)。
 // 3. tz '+08:00' 冒号格式容错(旧实现 slice 出 ':0' 算出 NaN → 节目被静默丢弃);
 //    另支持 'UTC'/'GMT' 字面量。
+//
+// 批次 A1(2026-10,对标 LibreTV src/lib/xmltv.ts):接受二进制载荷,`1f 8b` 魔数
+// 自动 gunzip——大量真实 EPG 源是 `.xml.gz`,fetch 对 .gz 不自动解压,旧实现把
+// 压缩字节按文本解析,节目单整单为空。解压用 shared 既有依赖 pako(node:zlib 是
+// 服务端专属,mobile APP 逻辑层没有;DecompressionStream 同样不是各端都有)。
+// 刻意不抄 LibreTV 的「只保留未来 24h」窗口裁剪——zplayer 有 catchup 回看,
+// 必须保留过去节目。
+import { ungzip } from 'pako'
 import type { EpgProgram } from './types'
 import { parseDiypJson } from './iptvParser'
 
@@ -35,14 +43,144 @@ function replaceAllSimple(s: string, from: string, to: string): string {
   return out
 }
 
+/** EPG 载荷：解析器既接受文本，也接受二进制（`.xml.gz` 原始字节）。 */
+export type EpgPayload = string | ArrayBuffer | Uint8Array
+
+/** `<![CDATA[ ... ]]>` 包裹的标题/显示名（部分生成器用 CDATA 防转义）。 */
+function stripCdata(s: string): string {
+  const t = s.trim()
+  if (t.startsWith('<![CDATA[') && t.endsWith(']]>'))
+    return t.slice(9, -3)
+  return s
+}
+
+/**
+ * UTF-8 字节 → 文本。TextDecoder 各端不一定有（mobile APP 逻辑层没有 DOM），
+ * 手写兜底解码器；非法序列输出 U+FFFD，绝不抛。
+ */
+function bytesToText(bytes: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') {
+    try { return new TextDecoder('utf-8').decode(bytes) }
+    catch { /* 老环境退化到手写解码 */ }
+  }
+  let out = ''
+  let i = 0
+  while (i < bytes.length) {
+    const b0 = bytes[i++]!
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0)
+      continue
+    }
+    let need = 0
+    let cp = 0
+    let min = 0
+    if ((b0 & 0xe0) === 0xc0) { need = 1; cp = b0 & 0x1f; min = 0x80 }
+    else if ((b0 & 0xf0) === 0xe0) { need = 2; cp = b0 & 0x0f; min = 0x800 }
+    else if ((b0 & 0xf8) === 0xf0) { need = 3; cp = b0 & 0x07; min = 0x10000 }
+    else { out += '�'; continue }
+    let ok = true
+    for (let k = 0; k < need; k++) {
+      const b = bytes[i + k]
+      if (b === undefined || (b & 0xc0) !== 0x80) { ok = false; break }
+      cp = (cp << 6) | (b & 0x3f)
+    }
+    if (!ok || cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+      out += '�'
+      continue
+    }
+    i += need
+    out += String.fromCodePoint(cp)
+  }
+  return out
+}
+
+/**
+ * EPG 载荷 → 文本。取一次解压结果供 parseEpg / parseEpgChannelNames 复用
+ * （store 两个解析器各调一次，几十 MB 的 gz 不该解压两遍）：
+ * - string 原样返回；
+ * - `1f 8b` 魔数 → pako gunzip（坏 gz 回退按明文解码，不让解析直接炸）；
+ * - 其余字节按 UTF-8 解码。
+ */
+export function decodeEpgText(input: EpgPayload): string {
+  if (typeof input === 'string')
+    return input
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    try {
+      const out = ungzip(bytes, { to: 'string' })
+      return typeof out === 'string' ? out : bytesToText(out as Uint8Array)
+    }
+    catch {
+      // 魔数对但内容坏：按明文兜底，交解析器产出空结果而不是抛错
+    }
+  }
+  return bytesToText(bytes)
+}
+
 function decodeXmlEntities(s: string): string {
   // 每类实体全局替换(旧实现带 /g;漏了会把「R&D&amp;I」这类多实体标题只解一半)
-  // &amp; 放最后,与旧实现顺序一致,避免 &amp;lt; 被二次解码
-  let out = replaceAllSimple(s, '&lt;', '<')
+  // 数字实体先解(&#123; / &#x1F;),畸形码点返回空串而非 RangeError
+  let out = decodeNumericEntities(stripCdata(s))
+  out = replaceAllSimple(out, '&lt;', '<')
   out = replaceAllSimple(out, '&gt;', '>')
   out = replaceAllSimple(out, '&quot;', '"')
   out = replaceAllSimple(out, '&apos;', "'")
   out = replaceAllSimple(out, '&amp;', '&')
+  return out
+}
+
+function isHexBody(s: string): boolean {
+  if (!s) return false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false
+  }
+  return true
+}
+
+function isDecimalBody(s: string): boolean {
+  if (!s) return false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!
+    if (c < '0' || c > '9') return false
+  }
+  return true
+}
+
+/**
+ * 数字字符实体解码(手写扫描,保持本文件零正则字面量的约定)。
+ * 畸形实体(`&#x110000;` / 代理区 / `&#abc;`)输出空串——LibreTV 口径:
+ * 单条脏数据不该让整份 EPG 抛 RangeError。
+ */
+function decodeNumericEntities(s: string): string {
+  if (s.indexOf('&#') === -1) return s
+  let out = ''
+  let i = 0
+  while (i < s.length) {
+    const amp = s.indexOf('&#', i)
+    if (amp === -1) {
+      out += s.slice(i)
+      break
+    }
+    out += s.slice(i, amp)
+    const semi = s.indexOf(';', amp + 2)
+    if (semi === -1) {
+      out += s.slice(amp)
+      break
+    }
+    const body = s.slice(amp + 2, semi)
+    let cp = -1
+    if ((body[0] === 'x' || body[0] === 'X') && isHexBody(body.slice(1))) {
+      cp = Number.parseInt(body.slice(1), 16)
+    } else if (isDecimalBody(body)) {
+      cp = Number.parseInt(body, 10)
+    }
+    // 越界码点 / 代理区 → 丢弃（输出空串），保持与 LibreTV safeCodePoint 一致
+    if (cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)) {
+      out += String.fromCodePoint(cp)
+    }
+    i = semi + 1
+  }
   return out
 }
 
@@ -126,14 +264,15 @@ function extractTitle(body: string): string {
 }
 
 /**
- * XMLTV 节目单解析器。
+ * XMLTV 节目单解析器。接受文本或二进制载荷（`.xml.gz` 自动解压，见 decodeEpgText）。
  *
  * 节目块示例：
  *   <programme channel="CCTV1综合" start="20260627000000 +0800" stop="20260627000500 +0800">
  *     <title lang="zh">自然中国</title>
  *   </programme>
  */
-export function parseXmltv(text: string): EpgProgram[] {
+export function parseXmltv(input: EpgPayload): EpgProgram[] {
+  const text = decodeEpgText(input)
   const programs: EpgProgram[] = []
   const OPEN = '<programme'
   const CLOSE = '</programme>'
@@ -165,11 +304,12 @@ export function parseXmltv(text: string): EpgProgram[] {
 /**
  * 自动检测格式并解析 EPG 节目单 (XMLTV / DIYP JSON)。
  *
- * 与 iptvParser.ts 的 parseEpg 同签名:JSON 探测走 DIYP(复用旧实现,格式稳定),
- * 其余走本文件修复版 parseXmltv。epg store 与 live/index.ts 的显式导出指向这里。
+ * 与 iptvParser.ts 的 parseEpg 同签名(多接受二进制载荷):JSON 探测走 DIYP(复用
+ * 旧实现,格式稳定),其余走本文件修复版 parseXmltv。epg store 与 live/index.ts
+ * 的显式导出指向这里。
  */
-export function parseEpg(text: string, fallbackChannelId?: string): EpgProgram[] {
-  const trimmed = text.trim()
+export function parseEpg(input: EpgPayload, fallbackChannelId?: string): EpgProgram[] {
+  const trimmed = decodeEpgText(input).trim()
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     return parseDiypJson(trimmed, fallbackChannelId)
   }
@@ -234,8 +374,8 @@ export function parseXmltvChannelNameIndex(text: string): Record<string, string>
  * 与 parseEpg 同一套格式嗅探的频道名索引：DIYP JSON 无频道清单（单 id 整单归一），
  * 返回空索引；XMLTV 走 parseXmltvChannelNameIndex。
  */
-export function parseEpgChannelNames(text: string): Record<string, string> {
-  const trimmed = text.trim()
+export function parseEpgChannelNames(input: EpgPayload): Record<string, string> {
+  const trimmed = decodeEpgText(input).trim()
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) return {}
   return parseXmltvChannelNameIndex(trimmed)
 }

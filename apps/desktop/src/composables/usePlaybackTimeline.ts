@@ -65,6 +65,10 @@ export interface TimelineTimeUpdateCtx {
 /**
  * 起播点计算（Player.vue onMetadata plan 段的纯函数化，供单测锁行为）：
  * 续播点在 OP 区间内 → 直接起播于 op.end（续播不闪跳）；canAutoSkip=false 或无 OP 计划时原值返回。
+ *
+ * 片尾 2s 内不续播（批次 A5，LibreTV player-shell.tsx:115-118 同口径）：续播点落在
+ * duration-2 之后时从 0 起播——否则一进播放器就触发 ended → 自动连播/片尾跳过，
+ * 用户看到的是一进就跳集。只有 duration 已就绪（loadedmetadata）才做这个判断。
  */
 export function resolveStartAt(
   plan: IntroSkipPlan | null,
@@ -73,6 +77,9 @@ export function resolveStartAt(
   canAutoSkip: boolean,
 ): number {
   let startAt = seek
+  if (Number.isFinite(duration) && duration > 0 && startAt >= duration - 2) {
+    startAt = 0
+  }
   if (canAutoSkip && plan?.op && Number.isFinite(duration)) {
     const opEnd = Math.min(plan.op.end, duration - 1)
     if (opEnd > 0) startAt = Math.max(startAt, opEnd)

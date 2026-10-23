@@ -1,8 +1,9 @@
 // XMLTV EPG 解析兼容性回归(2026-09 审计 2.1)。
 // 旧实现的三个坑:属性顺序硬编码(channel→start→stop)、tz 必填(无后缀不匹配)、
 // '+08:00' 冒号格式算出 NaN —— 主流生成器(iptv-org/epg、WebGrab+Plus)的输出整单丢节目。
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { normalizeChannelName, parseEpg, parseEpgChannelNames, parseXmltv, parseXmltvChannelNameIndex, parseXmltvTime } from '../xmltvParser'
+import { decodeEpgText, normalizeChannelName, parseEpg, parseEpgChannelNames, parseXmltv, parseXmltvChannelNameIndex, parseXmltvTime } from '../xmltvParser'
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 
@@ -150,5 +151,51 @@ describe('parseEpg 格式分发', () => {
     const xml = `<tv><programme start="20260627000000" stop="20260627000500" channel="CCTV1"><title>节目</title></programme></tv>`
     const list = parseEpg(xml)
     expect(list).toHaveLength(1)
+  })
+})
+
+// 批次 A1：`.xml.gz` EPG 源（真实 gzip 字节 fixture，node zlib 生成）。
+// fetch/uni.request 不会自动解压「作为文件下载的 gz」，旧实现按文本解析 → 整单为空。
+describe('EPG gzip 载荷（批次 A1）', () => {
+  const GZ_BYTES = new Uint8Array(readFileSync(new URL('./fixtures/epg-sample.xml.gz', import.meta.url)))
+
+  it('fixture 确实是 gzip 魔数', () => {
+    expect(GZ_BYTES[0]).toBe(0x1f)
+    expect(GZ_BYTES[1]).toBe(0x8b)
+  })
+
+  it('Uint8Array 输入自动 gunzip，节目与频道索引都解出', () => {
+    const list = parseXmltv(GZ_BYTES)
+    expect(list).toHaveLength(3)
+    expect(list.map(p => p.channelId)).toEqual(['1', '2', '1'])
+    // 数字实体 + CDATA 标题（生成器扩展形态）
+    expect(list[0].title).toBe('早安中国 早安')
+    expect(list[1].title).toBe('第一时间 & 财经')
+    expect(parseEpgChannelNames(GZ_BYTES).cctv2综合).toBe('2')
+  })
+
+  it('ArrayBuffer 输入同一路径', () => {
+    const ab = GZ_BYTES.buffer.slice(GZ_BYTES.byteOffset, GZ_BYTES.byteOffset + GZ_BYTES.byteLength)
+    expect(parseXmltv(ab)).toHaveLength(3)
+  })
+
+  it('decodeEpgText：非 gz 字节按 UTF-8 解码；坏 gz 不抛', () => {
+    const plain = new TextEncoder().encode('<tv><programme channel="1" start="20260627000000" stop="20260627000500"><title>节目</title></programme></tv>')
+    expect(decodeEpgText(plain)).toContain('节目')
+    // 魔数对但内容坏：兜底成明文（解析结果为空），绝不抛
+    const broken = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff, 0xff])
+    expect(() => decodeEpgText(broken)).not.toThrow()
+    expect(parseXmltv(broken)).toEqual([])
+  })
+})
+
+describe('畸形数字实体（批次 A1，安全解码）', () => {
+  it('越界码点 / 代理区丢弃，不抛 RangeError；合法十进制与十六进制正常解码', () => {
+    const xml = `<tv><programme start="20260627000000 +0800" stop="20260627000500 +0800" channel="1">`
+      + `<title>A&#x110000;B&#55296;C&#x4E2D;D&#25991;E&#abc;F</title></programme></tv>`
+    const list = parseXmltv(xml)
+    expect(list).toHaveLength(1)
+    // 非法实体 = 空串；合法实体 = 对应字符
+    expect(list[0].title).toBe('ABC中D文EF')
   })
 })

@@ -19,7 +19,7 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **服务模块惯例**：主进程可测能力抽成 `electron/<name>-service.js` + 薄注册（先例：pan-service / drpy-gateway / update-service / shortcuts-service / torrent-service / tts-service / ipc-fetch-service）。
 - **Settings section 模块**：`components/settings/<名字>Settings.vue`，own 自己的 store；Settings.vue 只剩 SettingsNav + activeSection 分发（169 行）。新增设置面板照此模式，不往 Settings.vue 回填。
 - **capture 簇**：桌面播放页截图/GIF/录屏/微信分享面板/海报分享 + DPlayer 工具栏按钮注入（clone 截图按钮换监听，cache 先 poster 后）的唯一编排 `composables/usePlayerCapture.ts`；utils 五叶子（gif-encode/gif-recorder/video-recorder/share-poster/gif-encode.worker）零改动是硬承诺。禁令：新 capture 能力进 usePlayerCapture，勿回填 Player.vue；gif-encode.ts 的 import 尾缀 `?worker&inline` 是 file:// 打包生存条件（运行时 Blob URL 优先、data: URL 兜底），禁改写为 `new Worker(new URL(..., import.meta.url))` 形态（dev http 正常、打包 file:// 才炸）。2026-10-03 落地（候选 7）。
-- **时间轴管线**：桌面播放页 timeupdate 七段顺序敏感链（AB 回跳 → 字幕 tick → 快跳隐藏 → 片尾提示 → resume-wait → autoSkipOutro → OP 自动跳 → 5s 节流落盘）+ AB 循环/OP·片尾两级降级计划，唯一实现 `composables/usePlaybackTimeline.ts`（resolveStartAt 纯函数锁起播点）。禁令：七段顺序与 early-return 即契约勿重排；outroStartTime 保持普通 let（热路径非响应式）、lastSaveTime 不随换集复位、skipSession 经 deps.session() 注入快照，三处现状语义勿「修」。2026-10-03 落地（候选 7）。
+- **时间轴管线**：桌面播放页 timeupdate 七段顺序敏感链（AB 回跳 → 字幕 tick → 快跳隐藏 → 片尾提示 → resume-wait → autoSkipOutro → OP 自动跳 → 5s 节流落盘）+ AB 循环/OP·片尾两级降级计划，唯一实现 `composables/usePlaybackTimeline.ts`（resolveStartAt 纯函数锁起播点，含片尾 2s 内不续播口径——续播点 ≥ duration-2 从 0 起播，防一进页触发 ended 连环跳集，2026-10-23 批次 A5 补）。禁令：七段顺序与 early-return 即契约勿重排；outroStartTime 保持普通 let（热路径非响应式）、lastSaveTime 不随换集复位、skipSession 经 deps.session() 注入快照，三处现状语义勿「修」。2026-10-03 落地（候选 7）。
 
 ## 听书 / TTS
 
@@ -31,6 +31,11 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 - **跨源兜底（tryCrossSource）**：原源取不到播放地址（VIP/版权）时按 FALLBACK_PRIORITY 到其他源搜同名歌接力的唯一实现 `packages/shared/src/music/cross-source.ts`（并发搜索 + 优先级顺序选中，B 站宽松匹配）。三端播放链 + 桌面下载链/分享解析共用；调用方负责 toast 与歌词跟随实际出流的歌。2026-10-07 落地（C9，desktop/TV 竞速漂移版删除）。
 - **歌曲身份键（isSameSong）**：id+source 双字段相等的唯一比较口径（`music/match.ts`），队列定位/当前曲高亮/去重一律经它；持久化字符串键（下载记录 `${source}:${id}`）是存储格式，不在此收编范围。2026-10-07 落地（C9）。
 - **队列算术（pickNext）**：播放模式→下一首的纯计算，唯一实现在 shared `music/stores/music.ts`（repeat-one 仅 auto 重复当前曲、shuffle 过滤当前曲、顺序到边界返回 null 不环绕）；播放副作用（playSong/loadAndPlay）在端侧 composable。desktop/TV 的平行漂移版已删（C9 修随机重摇当前曲、repeat-one 手动切歌原地踏步两 bug）。
+
+## 视频 / CMS 展示口径
+
+- **备注三态归一（formatRemarks）**：CMS `vod_remarks`（「全34集 / 34集全 / 第34集已完结」说的是同一件事）归一为 `全N集 / 更新至N集 / 已完结` 三态的唯一实现 `packages/shared/src/video/utils/remarks.ts`（幂等；「剧终」不单认「终」防「终极版」误判；非集数备注原样返回）。`compactRemarks` 供换源候选行压宽度、`inferGroupRemarks` 供跨源聚合组内推断（总集数 > 完结 > 进度）。2026-10-23 落地（LibreTV 批次 A3）。
+- **线路智能默认（pickPreferredFlagIndex）**：默认选线路优先含 `.m3u8` 直链的那条（采集源第一条常是 `share/<hex>` 网页中转页，少一跳解析少一类失败面），均无回退 0，唯一实现 `packages/shared/src/video/utils/pick-flag.ts`。判定面留在上游原始 URL（代理包装后 sign 参数会毁尾字符）。消费方：app-core Detail + useSourceSwitch（历史/?flag= 显式线路仍优先）。2026-10-23 落地（批次 A2）。
 
 ## 源健康（C13）
 

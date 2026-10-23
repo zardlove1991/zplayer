@@ -62,6 +62,20 @@ describe('resolveStartAt（onMetadata 起播点纯函数）', () => {
     expect(resolveStartAt({ op: { start: 10, end: 2000 }, source: 'behavior' }, 1000, 50, true)).toBe(999)
     expect(resolveStartAt({ op: { start: 0, end: 0 }, source: 'behavior' }, 1000, 50, true)).toBe(50)
   })
+
+  it('片尾 2s 内不续播（批次 A5）：续播点 >= duration-2 → 从 0 开始', () => {
+    expect(resolveStartAt(null, 1000, 1000, true)).toBe(0)
+    expect(resolveStartAt(null, 1000, 999, true)).toBe(0)
+    expect(resolveStartAt(null, 1000, 998, true)).toBe(0)
+    expect(resolveStartAt(null, 1000, 997, true)).toBe(997)
+    // duration 未知（NaN/0）时不做片尾判断，维持原值
+    expect(resolveStartAt(null, Number.NaN, 500, true)).toBe(500)
+    expect(resolveStartAt(null, 0, 500, true)).toBe(500)
+  })
+
+  it('片尾续播点 + OP 自动跳过：重置到 0 后仍按 OP 计划起播于 op.end', () => {
+    expect(resolveStartAt(opPlan, 1000, 999, true)).toBe(90)
+  })
 })
 
 describe('onTimeUpdate 七段锁序', () => {

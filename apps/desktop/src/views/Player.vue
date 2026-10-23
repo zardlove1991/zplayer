@@ -445,6 +445,70 @@ let resolveSession = 0
 let isPageActive = true
 const playerReady = ref(true)
 
+// === 音量记忆（批次 A4）===
+// 音量变更来源：方向键上下、DPlayer 音量条、手机遥控 volume 命令、系统媒体键——
+// 全部落到 video.volume。节流写回 store（拖动音量条会连发 volumechange）。
+//
+// DPlayer 1.27.1 的恢复机制坑（min.js 实证）：构造时 Settings.init 读
+// localStorage['dplayer-volume']，**存在即覆盖 options.volume**——只注入 option
+// 在有存量 key 时根本不生效；且方向键/遥控改的是 video.volume，不经过 DPlayer 的
+// volume() 持久化路径。因此 store 为唯一事实源，DPlayer 的 key 当作它的恢复机制
+// 来播种/镜像（MiniVideoPlayer 也读这个 key，见其 :86 注释）。
+let volumePersistTimer: ReturnType<typeof setTimeout> | null = null
+const volumeBound = new WeakSet<HTMLVideoElement>()
+
+/** 播种/迁移：老安装 DPlayer key 有值 → 采纳进 store（一次性迁移）；无值 → 用 store 值播种。 */
+function seedDPlayerVolume(): void {
+  let stored: number | null = null
+  try {
+    const raw = localStorage.getItem('dplayer-volume')
+    if (raw != null) {
+      const v = Number.parseFloat(raw)
+      if (Number.isFinite(v)) stored = Math.min(1, Math.max(0, v))
+    }
+  }
+  catch { /* localStorage 不可用（罕见），按无值处理 */ }
+  if (stored != null && Math.abs(stored - playerStore.volume) > 0.001) {
+    playerStore.volume = stored
+  }
+  else if (stored == null) {
+    try { localStorage.setItem('dplayer-volume', String(playerStore.volume)) }
+    catch { /* noop */ }
+  }
+}
+
+/** 立即落盘一次音量（store + DPlayer key 镜像）；防抖未决与 flush 共用同一写法。 */
+function writeVolumeNow(video: HTMLVideoElement): void {
+  if (!Number.isFinite(video.volume)) return
+  const next = Math.min(1, Math.max(0, video.volume))
+  if (Math.abs(next - playerStore.volume) > 0.001) playerStore.volume = next
+  // 镜像到 DPlayer 的 key：换集/切小窗时它读这个值恢复（不镜像则方向键调的音量丢失）
+  try { localStorage.setItem('dplayer-volume', String(next)) }
+  catch { /* noop */ }
+}
+
+/** flush 待写的音量（destroyPlayer 首行调用）：用户调音量后 400ms 内切集/换集时，
+ *  防抖还没落盘——不 flush 的话 seedDPlayerVolume 读到旧值，本集按旧音量播。 */
+function flushVolumePersist(): void {
+  if (!volumePersistTimer) return
+  clearTimeout(volumePersistTimer)
+  volumePersistTimer = null
+  const video = videoEl.value
+  if (video) writeVolumeNow(video)
+}
+
+function bindVolumePersistence(video: HTMLVideoElement) {
+  if (volumeBound.has(video)) return
+  volumeBound.add(video)
+  video.addEventListener('volumechange', () => {
+    if (volumePersistTimer) clearTimeout(volumePersistTimer)
+    volumePersistTimer = setTimeout(() => {
+      volumePersistTimer = null
+      writeVolumeNow(video)
+    }, 400)
+  })
+}
+
 // === 时间轴管线（AB 循环/OP·片尾计划/七段 timeupdate，候选 7 出壳）===
 // seekTime 单例由 composable 持有；resolveAndPlay 写（resetForEpisode）、
 // handleRemoteChange 写（远程同步）、retry/换源读、onMetadata 写 startAt。
@@ -973,6 +1037,10 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       hotkey: false,
       // desktop 独有:弹幕 + 右键标记片头/片尾
       extendOptions: async (options) => {
+        // 音量记忆：先播种 DPlayer 的 localStorage key（它构造时会读并覆盖 options.volume），
+        // 再显式注入 option 兜无 key 场景（见 seedDPlayerVolume 注释）
+        seedDPlayerVolume()
+        options.volume = Math.min(1, Math.max(0, playerStore.volume))
         // DPlayer 内置截图按钮（接管逻辑见 usePlayerCapture.takeoverToolbar）
         options.screenshot = true
         // LunaTV 式标记:右键把当前位置记为片头结束点/片尾开始点(全番生效)
@@ -1064,6 +1132,8 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
       onMetadata: ({ video, player }) => {
         loading.value = false
         timeline.onMetadata({ video, player, seek })
+        // 音量记忆：监听本实例的音量变化（含方向键/遥控/系统媒体键）
+        bindVolumePersistence(video)
       },
       // ontimeupdate:端独有全部时间相关逻辑（七段管线收编进 usePlaybackTimeline）
       onTimeUpdate: ({ video, player }) => {
@@ -1112,6 +1182,9 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
 }
 
 function destroyPlayer(opts: { silent?: boolean } = {}) {
+  // 音量防抖 flush 必须在 videoEl 被清空前（本函数尾部置 null）：换集/换源/卸载
+  // 三条路径都经这里，用户刚调的音量不能丢
+  flushVolumePersist()
   // 换集语义：字幕卸载但偏好保留（设计 §1.5）；页面卸载时 silent 不 toast
   if (subtitle.loadedName.value && !opts.silent) {
     subtitle.dispose()

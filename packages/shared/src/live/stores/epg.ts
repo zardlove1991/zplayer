@@ -5,7 +5,7 @@ import type { EpgProgram } from '../types'
 // iptvParser.ts 的旧 parseEpg 被安全钩子拦住无法原地修,收敛后切回。
 // parseEpgChannelNames/normalizeChannelName:tvg-id 与 EPG channel id 对不上时的
 // 次级匹配链路(2026-09-19,51zmt e.xml 实测 tvg-id="CCTV-1" 严格匹配 0 条)。
-import { normalizeChannelName, parseEpg, parseEpgChannelNames } from '../xmltvParser'
+import { decodeEpgText, normalizeChannelName, parseEpg, parseEpgChannelNames } from '../xmltvParser'
 import { http, getStorageSync, removeStorageSync, setStorageSync } from '../../core'
 
 const CACHE_KEY_PREFIX = 'iptv_epg_cache_'
@@ -100,10 +100,19 @@ export const useEpgStore = defineStore('epg', () => {
     loading.value = true
     error.value = null
     try {
-      const resp = await http<string>({ url: epgUrl })
+      // .xml.gz 源必须按二进制拉取：fetch/uni.request 不会自动解压「作为文件下载的 gz」
+      // （Content-Encoding: gzip 那种响应体压缩由传输层透明处理，不走这里）。
+      // 只对 .gz 走二进制——普通 XML 保留文本路径，避免丢掉 desktop IPC 的 GBK 探测。
+      // gz 载荷常见数 MB～数十 MB，显式放宽超时（各端默认 12-15s 对 .xml 文本够用）。
+      const wantsBytes = /\.gz(?:[?#]|$)/i.test(epgUrl)
+      const resp = wantsBytes
+        ? await http<ArrayBuffer | Uint8Array>({ url: epgUrl, responseType: 'arraybuffer', timeout: 60_000 })
+        : await http<string>({ url: epgUrl })
       if (version !== loadVersion.value) return
-      const parsed = parseEpg(resp.data)
-      const names = parseEpgChannelNames(resp.data)
+      // 一次解压，两个解析器复用（几十 MB 的 gz 不该解两遍）
+      const text = decodeEpgText(resp.data)
+      const parsed = parseEpg(text)
+      const names = parseEpgChannelNames(text)
       applyPrograms(parsed, names)
       lastFetchedAt.value = Date.now()
       // 3. 写缓存（失败静默）。按频道分片全量保存、不截断 —— 旧单 key 方案为躲

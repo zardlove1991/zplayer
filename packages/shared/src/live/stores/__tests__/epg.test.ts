@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { EpgProgram } from '../../types'
@@ -54,18 +55,20 @@ describe('useEpgStore', () => {
 
   it('ignores a stale response after switching to another EPG URL', async () => {
     const store = useEpgStore()
-    const pending: Record<string, (programs: EpgProgram[]) => void> = {}
+    // http 回原始载荷（字符串），parseEpg 才是产出节目的那一步——批次 A1 后 store 会先
+    // 把响应体解码成文本（.gz 解压），mock 必须返回真实契约形态（文本/字节），不能直接返回节目数组。
+    const pending: Record<string, () => void> = {}
     mocks.http.mockImplementation(({ url }: { url: string }) => new Promise((resolve) => {
-      pending[url] = (programs: EpgProgram[]) => resolve({ data: programs, statusCode: 200 })
+      pending[url] = () => resolve({ data: url, statusCode: 200 })
     }))
-    mocks.parseEpg.mockImplementation(data => data as EpgProgram[])
+    mocks.parseEpg.mockImplementation((data: string) => [program(data.includes('a.xml') ? 'A' : 'B')])
 
     const first = store.ensureLoaded('https://epg.test/a.xml')
     const second = store.ensureLoaded('https://epg.test/b.xml')
 
-    pending['https://epg.test/b.xml']([program('B')])
+    pending['https://epg.test/b.xml']!()
     await second
-    pending['https://epg.test/a.xml']([program('A')])
+    pending['https://epg.test/a.xml']!()
     await first
 
     expect(store.currentEpgUrl).toBe('https://epg.test/b.xml')
@@ -74,9 +77,9 @@ describe('useEpgStore', () => {
 
   it('clear cancels a pending EPG request and stops loading', async () => {
     const store = useEpgStore()
-    let resolveRequest: (value: { data: EpgProgram[], statusCode: number }) => void = () => {}
+    let resolveRequest: (value: { data: string, statusCode: number }) => void = () => {}
     mocks.http.mockReturnValue(new Promise(resolve => (resolveRequest = resolve)))
-    mocks.parseEpg.mockImplementation(data => data as EpgProgram[])
+    mocks.parseEpg.mockImplementation(() => [])
 
     const pending = store.ensureLoaded('https://epg.test/a.xml')
     expect(store.loading).toBe(true)
@@ -84,7 +87,7 @@ describe('useEpgStore', () => {
     store.clear()
     expect(store.loading).toBe(false)
 
-    resolveRequest({ data: [program('A')], statusCode: 200 })
+    resolveRequest({ data: '<tv/>', statusCode: 200 })
     await pending
 
     expect(store.currentEpgUrl).toBe('')
@@ -114,6 +117,33 @@ describe('useEpgStore', () => {
     // 别名指向不存在的频道 → 原样返回,保持旧行为
     expect(store.resolveChannelKey('CCTV-99')).toBe('CCTV-99')
     expect(store.resolveChannelKey('GHOST')).toBe('GHOST')
+  })
+
+  it('fetches .xml.gz as binary and decodes gzip before parsing（批次 A1）', async () => {
+    const gz = new Uint8Array(readFileSync(new URL('../../__tests__/fixtures/epg-sample.xml.gz', import.meta.url)))
+    mocks.http.mockResolvedValue({ data: gz, statusCode: 200 })
+    mocks.parseEpg.mockReturnValue([numericIdProgram('gz 节目')])
+    const store = useEpgStore()
+
+    await store.ensureLoaded('https://epg.test/e.xml.gz')
+
+    // .gz 源必须要求二进制响应，否则压缩字节按文本解析 → 整单为空
+    expect(mocks.http).toHaveBeenCalledWith(expect.objectContaining({ responseType: 'arraybuffer' }))
+    // decodeEpgText（真实实现）已把 gz 解成 XML 文本再交给解析器
+    const parsedInput = mocks.parseEpg.mock.calls[0]![0] as string
+    expect(parsedInput).toContain('<programme')
+    expect(store.programs.map(p => p.title)).toEqual(['gz 节目'])
+  })
+
+  it('uses the text path for plain .xml（零回归）', async () => {
+    mocks.http.mockResolvedValue({ data: '<tv/>', statusCode: 200 })
+    mocks.parseEpg.mockReturnValue([numericIdProgram('xml 节目')])
+    const store = useEpgStore()
+
+    await store.ensureLoaded('https://epg.test/e.xml')
+
+    expect(mocks.http).toHaveBeenCalledWith({ url: 'https://epg.test/e.xml' })
+    expect(store.programs.map(p => p.title)).toEqual(['xml 节目'])
   })
 
   /** 内存版 storage，模拟真实 localStorage：setStorageSync/getStorageSync 同一张表 */

@@ -22,6 +22,13 @@ export interface HttpRequestOptions {
    * 且生产 H5 没有 /__proxy/ 路由）。不支持该字段的实现忽略即可。
    */
   skipProxy?: boolean
+  /**
+   * 响应体形态。默认 'text'（保持各端既有 JSON/文本嗅探）。
+   * 'arraybuffer' 用于二进制响应（EPG `.xml.gz` 等）：data 为 ArrayBuffer 或
+   * Uint8Array（各端实现不同，调用方统一走 `decodeEpgText` 这类解码入口）。
+   * 不支持该字段的实现忽略即可（退化回 text）。
+   */
+  responseType?: 'text' | 'arraybuffer'
 }
 
 export interface HttpResponse<T = any> {

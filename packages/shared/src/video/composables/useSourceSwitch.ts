@@ -4,6 +4,7 @@
 import { useFilm } from './useFilm'
 import { useSource } from './useSource'
 import { cleanTmdbKeyword, tmdbNormName } from '../tmdb'
+import { pickPreferredFlagIndex } from '../utils/pick-flag'
 import type { CmsVideo, CmsVideoDetail } from '../adapters/types'
 
 export interface SourceSwitchCandidate {
@@ -18,7 +19,7 @@ export interface SourceSwitchTarget {
   siteId: string
   siteName: string
   detail: CmsVideoDetail
-  /** 目标站使用的线路下标（当前恒取第 1 条线路；线路名跨站无对齐意义） */
+  /** 目标站使用的线路下标（与详情页同一口径：优先 m3u8 直链线路；线路名跨站无对齐意义） */
   flagIndex: number
   episodeIndex: number
   episodeName: string
@@ -189,7 +190,8 @@ export function useSourceSwitch() {
       return null
     }
     const playUrls = detail?.playUrls || []
-    const eps = playUrls[0] || []
+    const flagIndex = pickPreferredFlagIndex(playUrls)
+    const eps = playUrls[flagIndex] || []
     if (!detail || !eps.length)
       return null
 
@@ -224,7 +226,7 @@ export function useSourceSwitch() {
       siteId: candidate.siteId,
       siteName: candidate.siteName,
       detail,
-      flagIndex: 0,
+      flagIndex,
       episodeIndex,
       episodeName: parsed[episodeIndex].name,
     }

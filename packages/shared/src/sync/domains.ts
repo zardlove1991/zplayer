@@ -273,6 +273,8 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
     store: () => usePlayerStore(),
     fields: [
       { name: 'defaultPlaybackRate', get: (s: any) => s.defaultPlaybackRate, set: (s: any, v) => s.defaultPlaybackRate = v },
+      // 刻意不同步：volume 属设备相关（桌面音箱 / 耳机 / 电视音量不同），
+      // 跨设备同步会把远端设备的音量静默搬过来（player store 内有同名注释）。
       { name: 'autoPlayNext', get: (s: any) => s.autoPlayNext, set: (s: any, v) => s.autoPlayNext = v },
       { name: 'autoSkipIntroOutro', get: (s: any) => s.autoSkipIntroOutro, set: (s: any, v) => s.autoSkipIntroOutro = v },
       // adStripEnabled: 广告过滤开关 (2026-08-24 加), 用户偏好跨端同步。

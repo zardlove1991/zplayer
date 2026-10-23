@@ -90,6 +90,8 @@ function plusXhrRequest<T>(options: HttpRequestOptions): Promise<HttpResponse<T>
   return new Promise((resolve, reject) => {
     const xhr = new plus.net.XMLHttpRequest()
     let settled = false
+    // EPG .xml.gz 等二进制响应：responseText 在 arraybuffer 模式下不可读（会抛 InvalidStateError）
+    const wantBinary = options.responseType === 'arraybuffer'
     const timeout = options.timeout || 15000
     // 诊断：UA 通道是 APP 端 LRTS 可用的关键路径。真机排障靠这行区分
     // 「请求走了哪个通道 / UA 是否 setRequestHeader 成功 / 上游返回什么」，
@@ -116,6 +118,10 @@ function plusXhrRequest<T>(options: HttpRequestOptions): Promise<HttpResponse<T>
       const status = xhr.status || 0
       finish(() => {
         if (status >= 200 && status < 300) {
+          if (wantBinary) {
+            resolve({ data: xhr.response as T, statusCode: status })
+            return
+          }
           // 与 uni.request 默认 dataType:'json' 行为对齐：能 parse 就 parse，失败保持文本
           let data: any = xhr.responseText
           try { data = JSON.parse(data) } catch { /* 保持文本 */ }
@@ -138,6 +144,9 @@ function plusXhrRequest<T>(options: HttpRequestOptions): Promise<HttpResponse<T>
 
     try {
       xhr.open(options.method || 'GET', options.url)
+      if (wantBinary) {
+        try { xhr.responseType = 'arraybuffer' } catch { /* 老 WebView 不支持则退化 */ }
+      }
       for (const [k, v] of Object.entries(options.headers || {})) {
         try { xhr.setRequestHeader(k, v) } catch (e: any) {
           // 单个 header 失败不阻断请求，但必须留痕——UA 丢失会导致上游 483
@@ -384,6 +393,7 @@ export class UniHttpClient implements HttpClient {
         data: merged.data,
         header: merged.headers,
         timeout: merged.timeout || 15000,
+        responseType: merged.responseType === 'arraybuffer' ? 'arraybuffer' : 'text',
         success: (res) => {
           // 非 2xx 不 reject（业务层按 statusCode 处理），但留痕供真机排查
           if (res.statusCode < 200 || res.statusCode >= 300) {

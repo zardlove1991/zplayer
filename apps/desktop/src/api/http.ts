@@ -65,6 +65,14 @@ export function classifyFetchRejection(err: unknown, url: string): HttpError {
   return new HttpError({ kind: 'network', url, raw })
 }
 
+/** IPC 二进制响应（responseType='arraybuffer'）：主进程回 base64，渲染层还原成字节。 */
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
 async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
   let url = options.url
   if (options.params) {
@@ -112,10 +120,14 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
         headers,
         body,
         timeout: options.timeout || 12000,
+        responseType: options.responseType,
       })
     }
     catch (err) {
       throw classifyFetchRejection(err, url)
+    }
+    if (options.responseType === 'arraybuffer' && typeof result.data === 'string') {
+      result.data = base64ToBytes(result.data) as any
     }
     const size = typeof result.data === 'string' ? result.data.length : JSON.stringify(result.data).length
     console.log(`[ipc-fetch] → ${result.statusCode} ${size}b ${redactSecretQuery(url).substring(0, 80)}`)
@@ -141,7 +153,11 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     }
     const contentType = resp.headers.get('content-type') || ''
     let data: any
-    if (contentType.includes('application/json')) {
+    if (options.responseType === 'arraybuffer') {
+      // 二进制响应（EPG .xml.gz 等）：不经文本嗅探，直接交字节
+      data = new Uint8Array(await resp.arrayBuffer())
+    }
+    else if (contentType.includes('application/json')) {
       data = await resp.json()
     }
     else {

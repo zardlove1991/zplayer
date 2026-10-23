@@ -400,9 +400,14 @@ async function handleSwitchSource(candidate: SourceSwitchCandidate) {
     filmName.value = target.detail.name || filmName.value
     filmPic.value = target.detail.pic || ''
     playbackRoutes.value = nextRoutes
-    activeRouteIndex.value = 0
-    applyPlaybackRoute(0)
-    currentIndex.value = target.episodeIndex
+    // A2 对齐：loadSwitchTarget 的集数对齐线路（优先 m3u8 直链，批次 A2 起可能不是第 0 条）
+    // 按 flag 名定位同一条线路再播——否则「集数对齐的线路 ≠ 实际播放的线路」，多线路源
+    // （量子/非凡，恰是 A2 目标源）会错集或缺集。miss（该线路被空过滤掉）回退第 0 条，
+    // 且集号按实际线路长度钳位。
+    const wantedFlag = target.detail.playFlags?.[target.flagIndex] || ''
+    const routeIdx = Math.max(0, nextRoutes.findIndex(r => r.flag === wantedFlag))
+    applyPlaybackRoute(routeIdx)
+    currentIndex.value = Math.max(0, Math.min(target.episodeIndex, playUrls.value.length - 1))
     resetRouteAttempts()
     autoSwitchMessage.value = ''
     // 同步路由参数（query 契约与 Detail.goPlay 缺省分支一致）。
