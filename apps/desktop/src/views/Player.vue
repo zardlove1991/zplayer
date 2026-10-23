@@ -1175,6 +1175,9 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
   playerLoader = loader
   videoEl.value = loader.video
+  // 音量持久化提前绑：onMetadata 之前用户按方向键调的音量会因无监听而丢
+  //（bindVolumePersistence 幂等，onMetadata 里的再次绑定被守卫拦掉）
+  bindVolumePersistence(loader.video)
   // 顶部裁剪重放：换集 DPlayer destroy 整树重建，transform 内联样式已随旧 video 丢失
   crop.attach(loader.video)
   // 内置相机按钮接本地截图（clone 换节点摘掉 DPlayer 默认「下载 DPlayer.png」回调）
