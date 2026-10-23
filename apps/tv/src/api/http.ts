@@ -15,7 +15,7 @@ import type {
   HttpRequestOptions,
   HttpResponse,
 } from '@zplayer/shared/core'
-import { fixVodPicHost } from '@zplayer/shared/core'
+import { base64ToBytes, fixVodPicHost } from '@zplayer/shared/core'
 
 // 兼容 re-export：从 desktop 复制过来的视图/组件继续 from '@/api/http' 取这些
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
@@ -57,14 +57,6 @@ export function proxyResourceUrl(url: string): string {
 
 export function shouldUseNativeImageFetch(url: string): boolean {
   return USE_NATIVE_HTTP && /^https?:\/\//i.test(url)
-}
-
-/** 二进制响应（responseType='arraybuffer'）：CapacitorHttp 原生层回 base64 字符串，还原成字节。 */
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64)
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out
 }
 
 async function nativeRequest<T>(url: string, method: string, headers: Record<string, string>, body: string | undefined, timeout: number, responseType?: 'text' | 'arraybuffer'): Promise<HttpResponse<T>> {

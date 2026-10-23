@@ -1,6 +1,8 @@
 // packages/shared/src/core/index.ts
 // shared/core barrel: 跨端 HTTP 抽象 + 注入点 + WBI 签名 + 通用工具。video/music 子模块在 Task 6 / Phase 2 加。
 export * from './types'
+
+export * from './binary'
 // 副作用：APP 逻辑层缺 AbortController 时安装最小垫片（必须在任何业务使用前）
 import './abort-shim'
 export * from './http'

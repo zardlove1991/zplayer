@@ -145,7 +145,16 @@ function plusXhrRequest<T>(options: HttpRequestOptions): Promise<HttpResponse<T>
     try {
       xhr.open(options.method || 'GET', options.url)
       if (wantBinary) {
-        try { xhr.responseType = 'arraybuffer' } catch { /* 老 WebView 不支持则退化 */ }
+        try { xhr.responseType = 'arraybuffer' }
+        catch (e: any) {
+          // 老 WebView 不支持 arraybuffer：静默退化成文本乱码会 resolve 出不可诊断的空结果
+          // （EPG gz 整单为空且无 error），显式 reject 让错误可见。真机专属路径，vitest 不可达。
+          finish(() => {
+            console.warn('[http:plusXhr] responseType arraybuffer unsupported:', tag)
+            reject(new HttpError({ kind: 'network', url: options.url, raw: `arraybuffer unsupported: ${e?.message || ''}` }))
+          })
+          return
+        }
       }
       for (const [k, v] of Object.entries(options.headers || {})) {
         try { xhr.setRequestHeader(k, v) } catch (e: any) {

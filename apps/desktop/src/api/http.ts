@@ -4,7 +4,7 @@
 //
 // desktop 代码 import @/api/http（Task 7 @ alias 改 src/），通过下方兼容 re-export 保持编译连续。
 
-import { HttpError, fixVodPicHost, isHttpError } from '@zplayer/shared/core'
+import { HttpError, base64ToBytes, fixVodPicHost, isHttpError, logSizeOf } from '@zplayer/shared/core'
 import type {
   HttpClient,
   HttpRequestOptions,
@@ -65,14 +65,6 @@ export function classifyFetchRejection(err: unknown, url: string): HttpError {
   return new HttpError({ kind: 'network', url, raw })
 }
 
-/** IPC 二进制响应（responseType='arraybuffer'）：主进程回 base64，渲染层还原成字节。 */
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64)
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out
-}
-
 async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
   let url = options.url
   if (options.params) {
@@ -129,7 +121,7 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     if (options.responseType === 'arraybuffer' && typeof result.data === 'string') {
       result.data = base64ToBytes(result.data) as any
     }
-    const size = typeof result.data === 'string' ? result.data.length : JSON.stringify(result.data).length
+    const size = logSizeOf(result.data)
     console.log(`[ipc-fetch] → ${result.statusCode} ${size}b ${redactSecretQuery(url).substring(0, 80)}`)
     return { data: result.data as T, statusCode: result.statusCode }
   }
