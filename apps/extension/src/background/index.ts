@@ -144,7 +144,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: B
         sendResponse({ ok: true, hits, sourceCount, timedOut })
       }
       else {
-        const r = await resolvePlay(req.siteId, req.videoId, req.episodeIndex)
+        const r = await resolvePlay(req.siteId, req.videoId, req.episodeIndex, req.episodeNumber)
         sendResponse({ ok: true, kind: 'resolve-play', ...r })
       }
     }

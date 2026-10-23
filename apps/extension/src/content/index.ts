@@ -82,7 +82,16 @@ function showPill(rec: Recognition) {
 
 function startTakeover() {
   if (!overlayHandle && lastRec) {
-    overlayHandle = mountTakeoverOverlay(lastRec)
+    overlayHandle = mountTakeoverOverlay(lastRec, {
+      // 用户点 ✕ 关闭后：清句柄，插件在本 tab 保持可用（popup 可再接管、浮条可重现）
+      onDestroyed: () => {
+        overlayHandle = null
+        // lastUrl/lastTitle 已记录当前页，不重置则 recheck 直接 return、浮条永不重现
+        lastUrl = ''
+        lastTitle = ''
+        recheck()
+      },
+    })
   }
 }
 

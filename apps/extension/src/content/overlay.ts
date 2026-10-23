@@ -51,7 +51,7 @@ function mirrorDPlayerCss(shadow: ShadowRoot): boolean {
   return true
 }
 
-export function mountTakeoverOverlay(rec: Recognition): OverlayHandle {
+export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () => void } = {}): OverlayHandle {
   // 广告过滤开关（chrome.storage 异步读好缓存进 loader 模块变量——load() 是同步热路径）
   chrome.storage.local.get('zplayer:ad-strip').then((got) => {
     if (typeof got?.['zplayer:ad-strip'] === 'boolean') setAdStripEnabled(got['zplayer:ad-strip'])
@@ -198,7 +198,7 @@ export function mountTakeoverOverlay(rec: Recognition): OverlayHandle {
     catch { /* 已断 */ }
     setStatus('解析播放地址…')
     try {
-      const resp = await sendBg({ type: 'resolve-play', siteId, videoId, episodeIndex: opts.episodeIndex })
+      const resp = await sendBg({ type: 'resolve-play', siteId, videoId, episodeIndex: opts.episodeIndex, episodeNumber: opts.episodeNumber })
       if (destroyed) return
       if (!resp?.ok || !('kind' in resp) || resp.kind !== 'resolve-play') {
         setStatus(`⚠ ${resp?.ok === false ? resp.error : '解析失败'}`)
@@ -319,6 +319,8 @@ export function mountTakeoverOverlay(rec: Recognition): OverlayHandle {
     window.removeEventListener('resize', updatePos)
     window.removeEventListener('scroll', updatePos, true)
     host.remove()
+    // 通知调用方（content 清 overlayHandle + 重识别）——不通知则插件在本 tab 永久失能
+    opts.onDestroyed?.()
   }
   closeBtn.addEventListener('click', destroy)
 

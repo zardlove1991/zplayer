@@ -30,7 +30,15 @@ export interface ScoredCandidate {
 
 export type BackgroundRequest
   = | { type: 'search'; keyword: string }
-    | { type: 'resolve-play'; siteId: string; videoId: string; episodeIndex?: number }
+    | {
+        type: 'resolve-play'
+        siteId: string
+        videoId: string
+        /** 选集网格点击的显式下标 */
+        episodeIndex?: number
+        /** 识别出的「第N集」集号（手动换源保持集数，episodeIndex 缺省时对齐用） */
+        episodeNumber?: number
+      }
 
 export type BackgroundResponse =
   | { ok: true; hits: SearchHit[]; sourceCount: number; timedOut: boolean }
