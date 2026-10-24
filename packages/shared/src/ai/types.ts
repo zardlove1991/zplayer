@@ -29,6 +29,25 @@ export interface AiChatMessage {
   content: string
 }
 
+/** OpenAI 兼容多模态分段（发给视觉模型的图片输入） */
+export interface AiImagePart {
+  type: 'image_url'
+  image_url: { url: string }
+}
+
+export interface AiTextPart {
+  type: 'text'
+  text: string
+}
+
+export type AiContentPart = AiTextPart | AiImagePart
+
+/** 多模态消息（content 为分段数组）；仅非流式 chatCompletion 支持 */
+export interface AiVisionMessage {
+  role: AiChatRole
+  content: AiContentPart[]
+}
+
 /** 一条历史会话（对话线程） */
 export interface AiSession {
   id: string
@@ -55,6 +74,8 @@ export interface AiChatOptions {
   maxTokens?: number
   /** 请求超时（毫秒），默认 120000 */
   timeout?: number
+  /** 追加进请求体的服务商私有字段（如思考预算/推理档位等），与其余字段平级合并 */
+  extraBody?: Record<string, any>
 }
 
 /** 流式对话补全参数 */

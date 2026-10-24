@@ -5,7 +5,10 @@
 
 import { getPlatformHttp, proxyUrl, useHttpClient } from '../core'
 import type { HttpStreamHandlers, HttpStreamRequestOptions } from '../core'
-import type { AiChatMessage, AiChatOptions, AiChatResult, AiConfig, AiStreamOptions } from './types'
+import type { AiChatMessage, AiChatOptions, AiChatResult, AiConfig, AiStreamOptions, AiVisionMessage } from './types'
+
+/** 请求体消息：纯文本（聊天/会话）或多模态分段（视觉模型识图） */
+export type AiRequestMessage = AiChatMessage | AiVisionMessage
 
 export class AiError extends Error {
   statusCode?: number
@@ -24,13 +27,15 @@ function isLocalBaseURL(baseURL: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(baseURL)
 }
 
-function extractErrorMessage(body: any): string {
+function extractErrorMessage(body: any): { message: string, code?: unknown } {
   if (body && typeof body === 'object') {
-    if (typeof body.error === 'string') return body.error
-    if (body.error && typeof body.error.message === 'string') return body.error.message
-    if (typeof body.message === 'string') return body.message
+    if (typeof body.error === 'string') return { message: body.error }
+    if (body.error && typeof body.error.message === 'string') {
+      return { message: body.error.message, code: (body.error as any).code }
+    }
+    if (typeof body.message === 'string') return { message: body.message }
   }
-  return ''
+  return { message: '' }
 }
 
 function normalizeUsage(usage: any) {
@@ -45,13 +50,14 @@ function normalizeUsage(usage: any) {
 /** 校验配置并构造请求（非流式 / 流式共用）。 */
 function validateAndBuildRequest(
   config: AiConfig,
-  messages: AiChatMessage[],
+  messages: readonly AiRequestMessage[],
   options: AiChatOptions,
   stream: boolean,
 ): { url: string; headers: Record<string, string>; body: Record<string, any> } {
   const baseURL = config.baseURL.trim().replace(/\/+$/, '')
   if (!baseURL) throw new AiError('未配置 AI 服务地址（baseURL）')
-  const apiKey = config.apiKey.trim()
+  // 兼容误粘贴：用户把响应示例里的「Bearer xxx」整段当 key 存进来时剥掉前缀
+  const apiKey = config.apiKey.trim().replace(/^bearer\s+/i, '')
   if (!apiKey && !isLocalBaseURL(baseURL)) throw new AiError('未配置 API Key，请先在设置中填写')
   const model = config.model.trim()
   if (!model) throw new AiError('未配置模型 ID（model）')
@@ -64,6 +70,7 @@ function validateAndBuildRequest(
   }
   if (options.temperature !== undefined) body.temperature = options.temperature
   if (options.maxTokens !== undefined) body.max_tokens = options.maxTokens
+  if (options.extraBody) Object.assign(body, options.extraBody)
 
   return {
     url,
@@ -81,7 +88,7 @@ function validateAndBuildRequest(
  */
 export async function chatCompletion(
   config: AiConfig,
-  messages: AiChatMessage[],
+  messages: readonly AiRequestMessage[],
   options: AiChatOptions = {},
 ): Promise<AiChatResult> {
   const { url, headers, body } = validateAndBuildRequest(config, messages, options, false)
@@ -102,8 +109,11 @@ export async function chatCompletion(
 
   const status = res.statusCode
   if (status < 200 || status >= 300) {
+    const { message: apiMsg, code } = extractErrorMessage(res.data)
     throw new AiError(
-      extractErrorMessage(res.data) || `AI 请求失败（HTTP ${status}）`,
+      apiMsg
+        ? `${apiMsg}${code != null ? `（错误码 ${code}）` : ''}`
+        : `AI 请求失败（HTTP ${status}）`,
       { statusCode: status, body: res.data },
     )
   }

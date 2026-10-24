@@ -160,6 +160,8 @@ watch([aiPresetId, aiBaseURL, aiModel, aiApiKey], () => {
       </div>
       <div class="set-hint">进入本页会自动拉取当前服务商的模型列表（OpenAI 兼容 /models 接口）；列表外的新模型直接键入即可。</div>
       <div class="set-hint">OpenCode Go 套餐：在 https://opencode.ai/auth 获取 Key，模型 deepseek-v4-flash，套餐内计费。</div>
+      <div class="set-hint">智谱开放平台：在 https://bigmodel.cn/usercenter/proj-mgmt/apikeys 注册获取 Key，glm-4.7-flash / glm-4.6v-flash 均免费。</div>
+      <div class="set-hint">识图（播放器截图识别）与 AI 助手用同一份模型配置，需模型支持图片输入（智谱 glm-4.6v-flash / glm-5.3-flash、通义 qwen-vl-plus 等）；DeepSeek 等纯文本模型识图会失败。</div>
       <div class="set-hint">本地 Ollama（http://localhost:11434/v1）可留空 Key。</div>
     </section>
   </div>

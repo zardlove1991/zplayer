@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cleanTraceMoeTitle, fmtTimestamp, parseTraceMoeResponse } from '../trace-moe'
 import { parseVisionResponse } from '../google-vision'
+import { parseAiVisionAnswer } from '../ai-vision'
 import { runFrameIdentify, IDENTIFY_TIMEOUT_MS, type FrameIdentifyProvider } from '../index'
 
 describe('runFrameIdentify 注册表（审核补：单方失败/超时/未配置不拖垮）', () => {
@@ -52,6 +53,42 @@ describe('runFrameIdentify 注册表（审核补：单方失败/超时/未配置
       vi.useRealTimers()
     }
   })
+
+  it('onSettled 渐进回调：每方 settle 立即上报，成败形态与终值一致', async () => {
+    const seen: string[] = []
+    const out = await runFrameIdentify([ok, bad], new Uint8Array([1]), (g) => {
+      seen.push(`${g.provider}:${g.error ?? g.results[0]?.title ?? ''}`)
+    })
+    expect(out).toHaveLength(2)
+    expect(seen).toHaveLength(2)
+    expect(seen).toContain('ok:命中')
+    expect(seen).toContain('bad:网络错误')
+  })
+
+  it('provider 自带 timeoutMs 覆盖全局预算：全局 30s 到点不误杀声明了更长预算的慢方', async () => {
+    vi.useFakeTimers()
+    try {
+      const slow60s: FrameIdentifyProvider = {
+        id: 'slow60s', label: '慢方60s', timeoutMs: 60000,
+        available: () => true,
+        identify: () => new Promise<never>(() => { /* 永挂 */ }),
+      }
+      const p = runFrameIdentify([slow60s, ok], new Uint8Array([1]))
+      const assertion = p.then((out) => {
+        expect(out.find(g => g.provider === 'slow60s')!.error).toBe('timeout')
+        expect(out.find(g => g.provider === 'ok')!.results[0].title).toBe('命中')
+      })
+      await vi.advanceTimersByTimeAsync(IDENTIFY_TIMEOUT_MS + 100)
+      // 全局 30s 预算到点：60s 慢方必须仍未被打断
+      const settledEarly = await Promise.race([p.then(() => false), Promise.resolve(true)])
+      expect(settledEarly).toBe(true)
+      await vi.advanceTimersByTimeAsync(60000 - IDENTIFY_TIMEOUT_MS)
+      await assertion
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('trace-moe 解析', () => {
@@ -86,11 +123,11 @@ describe('trace-moe 解析', () => {
     ],
   }
 
-  it('过滤低相似度；标题清洗；集数/时间/相似度拼 subtitle；预览/链接透传', () => {
+  it('过滤低相似度；标题清洗；集数/时间/相似度拼 subtitle（<90% 标低置信）；预览/链接透传', () => {
     const out = parseTraceMoeResponse(FIXTURE)
     expect(out).toHaveLength(1)
     expect(out[0].title).toBe('Yomi no Tsugai')
-    expect(out[0].subtitle).toBe('第 3 集 · 13:16 · 89%')
+    expect(out[0].subtitle).toBe('第 3 集 · 13:16 · 89%（低置信）')
     expect(out[0].imageUrl).toContain('api.trace.moe/image/')
     expect(out[0].webUrl).toContain('api.trace.moe/video/')
   })
@@ -142,5 +179,39 @@ describe('google-vision 解析', () => {
   it('responses[0].error → 抛可读错误；空 webDetection → []', () => {
     expect(() => parseVisionResponse({ responses: [{ error: { message: 'API key not valid' } }] })).toThrow('API key not valid')
     expect(parseVisionResponse({})).toEqual([])
+  })
+})
+
+describe('ai-vision 解析（与 AI 助手同源配置，直接用当前 model）', () => {
+  it('剥围栏 JSON → 候选映射（原名/集数/置信度），最多 3 条', () => {
+    const out = parseAiVisionAnswer(
+      '```json\n{"candidates":['
+      + '{"title":"斗破苍穹","original":"Battle Through the Heavens","episode":3,"confidence":"high"},'
+      + '{"title":"完美世界","original":"","episode":null,"confidence":"low"},'
+      + '{"title":"第三条","original":"","episode":4,"confidence":"medium"},'
+      + '{"title":"第四条被截断"}'
+      + ']}\n```',
+    )
+    expect(out).toHaveLength(3)
+    expect(out[0].title).toBe('斗破苍穹')
+    expect(out[0].subtitle).toBe('Battle Through the Heavens · 第 3 集 · 置信度高')
+    expect(out[1].subtitle).toBe('置信度低')
+    expect(out[2].subtitle).toBe('第 4 集 · 置信度中')
+  })
+
+  it('字段宽容：集数字符串「3」可解析；confidence 未知值不给副标题；空 original 不重复显示', () => {
+    const out = parseAiVisionAnswer('{"candidates":[{"title":"斗破苍穹 年番","original":"斗破苍穹 年番","episode":"3","confidence":"maybe"}]}')
+    expect(out[0].subtitle).toBe('第 3 集')
+  })
+
+  it('非 JSON 纯文本兜底：《片名》提取优先，其次首个短行', () => {
+    expect(parseAiVisionAnswer('这张截图出自《斗破苍穹》的第三年。')[0].title).toBe('斗破苍穹')
+    expect(parseAiVisionAnswer('看画面应该是凡人修仙传')[0].title).toBe('看画面应该是凡人修仙传')
+  })
+
+  it('空候选 → []（面板显示无结果）；空内容/纯垃圾输出 → 抛带原文片段的可读错误', () => {
+    expect(parseAiVisionAnswer('{"candidates":[]}')).toEqual([])
+    expect(() => parseAiVisionAnswer('   ')).toThrow('AI 返回内容为空')
+    expect(() => parseAiVisionAnswer('抱歉，我无法识别这张图片，因为它太模糊了，我建议您提供更清晰的截图再试一次，这样我才能给出准确的答案。')).toThrow('AI 返回格式无法解析：「抱歉，我无法识别这张图片')
   })
 })

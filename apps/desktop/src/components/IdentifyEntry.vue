@@ -60,7 +60,7 @@ function searchInApp(title: string): void {
 </script>
 
 <template>
-  <button class="tb-icon-btn" title="识别本地截图（或直接 Ctrl+V 粘贴图片；动画走 trace.moe，通用可配 Google Vision）" @click="pick">
+  <button class="tb-icon-btn" title="识别本地截图（或直接 Ctrl+V 粘贴图片；日本动画走 trace.moe，国产/通用走 AI 视觉与 Google Vision，后者需在设置中配置）" @click="pick">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
       <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /><path d="M11 8v6M8 11h6" />
     </svg>

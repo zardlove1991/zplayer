@@ -75,18 +75,32 @@ describe('chatCompletion', () => {
     })
   })
 
-  it('非 2xx 抛 AiError 并解析 error.message', async () => {
+  it('非 2xx 抛 AiError 并解析 error.message；服务商错误码透出便于鉴权排障', async () => {
     fake.requestImpl = async () => ({
       statusCode: 401,
-      data: { error: { message: 'Invalid API key' } },
+      data: { error: { code: '1002', message: '令牌已过期或验证不正确' } },
     })
 
     await expect(
       chatCompletion(
-        { baseURL: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4-flash', apiKey: 'bad' },
+        { baseURL: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.6v-flash', apiKey: 'bad' },
         [{ role: 'user', content: 'hi' }],
       ),
-    ).rejects.toMatchObject({ name: 'AiError', statusCode: 401, message: 'Invalid API key' })
+    ).rejects.toMatchObject({ name: 'AiError', statusCode: 401, message: '令牌已过期或验证不正确（错误码 1002）' })
+  })
+
+  it('apiKey 误带 Bearer 前缀时自动剥除，避免双前缀被上游拒认证', async () => {
+    let captured: HttpRequestOptions | undefined
+    fake.requestImpl = async (options) => {
+      captured = options
+      return { data: openAIResponse('ok'), statusCode: 200 }
+    }
+
+    await chatCompletion(
+      { baseURL: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.6v-flash', apiKey: 'Bearer sk-real-key' },
+      [{ role: 'user', content: 'hi' }],
+    )
+    expect(captured!.headers!.Authorization).toBe('Bearer sk-real-key')
   })
 
   it('未配置 API Key（非本地）时抛错', async () => {
@@ -111,6 +125,50 @@ describe('chatCompletion', () => {
     )
     expect(called).toBe(true)
     expect(result.content).toBe('local')
+  })
+
+  it('多模态消息（视觉模型识图）分段数组原样进入请求体', async () => {
+    let captured: HttpRequestOptions | undefined
+    fake.requestImpl = async (options) => {
+      captured = options
+      return { data: openAIResponse('{"candidates":[]}'), statusCode: 200 }
+    }
+
+    await chatCompletion(
+      { baseURL: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.6v-flash', apiKey: 'sk-test' },
+      [
+        { role: 'system', content: '识别助手' },
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+            { type: 'text', text: '识别这张截图' },
+          ],
+        },
+      ],
+    )
+
+    const messages = captured!.data!.messages as any[]
+    expect(messages[1].content[0]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } })
+    expect(messages[1].content[1]).toEqual({ type: 'text', text: '识别这张截图' })
+    expect(captured!.data!.model).toBe('glm-4.6v-flash')
+  })
+
+  it('extraBody 与请求体平级合并（服务商私有字段，如 GLM thinking）', async () => {
+    let captured: HttpRequestOptions | undefined
+    fake.requestImpl = async (options) => {
+      captured = options
+      return { data: openAIResponse('ok'), statusCode: 200 }
+    }
+
+    await chatCompletion(
+      { baseURL: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.6v-flash', apiKey: 'sk-test' },
+      [{ role: 'user', content: 'hi' }],
+      { extraBody: { thinking: { type: 'disabled' } } },
+    )
+
+    expect(captured!.data!.thinking).toEqual({ type: 'disabled' })
+    expect(captured!.data!.stream).toBe(false)
   })
 
   it('返回格式异常抛 AiError', async () => {
@@ -334,12 +392,12 @@ describe('useAiStore 模型选项', () => {
   it('modelOptions = 预设 + 常用 + 当前配置，按 model 去重', () => {
     const store = useAiStore()
     store.setConfig({ model: 'my-custom-1' })
-    store.addCustomModel('glm-4-flash') // 与预设 glm 重复
+    store.addCustomModel('glm-4.7-flash') // 与预设 glm 重复
     store.addCustomModel('my-custom-1') // 与当前重复
     store.addCustomModel('another-model')
 
     const models = store.modelOptions.map(o => o.model)
-    expect(models.filter(m => m === 'glm-4-flash').length).toBe(1)
+    expect(models.filter(m => m === 'glm-4.7-flash').length).toBe(1)
     expect(models.filter(m => m === 'my-custom-1').length).toBe(1)
     expect(models).toContain('another-model')
     expect(models).toContain('deepseek-v4-flash')

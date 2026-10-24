@@ -59,10 +59,13 @@ export function parseTraceMoeResponse(data: TraceMoeResponse): IdentifyResult[] 
     .slice(0, 5)
     .map((it) => {
       const ep = Array.isArray(it.episode) ? it.episode[0] : it.episode
+      // <90% 标低置信：库里没有的画面（如国产动画）也会聚到 ~0.89 的最近邻噪声带，
+      // 不标会把误报衬得像真命中（2026-10-24 国产 3D 动画实测 5 条全 89% 全错）
+      const lowConfidence = (it.similarity ?? 0) < 0.9 ? '（低置信）' : ''
       const parts = [
         ep != null ? `第 ${ep} 集` : '',
         fmtTimestamp(it.from),
-        it.similarity != null ? `${Math.round(it.similarity * 100)}%` : '',
+        it.similarity != null ? `${Math.round(it.similarity * 100)}%${lowConfidence}` : '',
       ].filter(Boolean)
       return {
         provider: 'trace-moe',
@@ -78,7 +81,7 @@ export function parseTraceMoeResponse(data: TraceMoeResponse): IdentifyResult[] 
 export function createTraceMoeProvider(fetchImpl: typeof fetch = window.fetch.bind(window)): FrameIdentifyProvider {
   return {
     id: 'trace-moe',
-    label: '动画场景（trace.moe）',
+    label: '动画场景（trace.moe，仅日本动画）',
     available: () => true,
     async identify(bytes: Uint8Array): Promise<IdentifyResult[]> {
       void bytesToBase64 // 保持与 index 的依赖关系可见（实际编码在 Vision 侧用）

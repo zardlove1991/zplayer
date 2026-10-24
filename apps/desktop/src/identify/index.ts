@@ -31,9 +31,19 @@ export interface FrameIdentifyProvider {
   /** false = 未配置不可用（如缺 key），UI 不显示该组 */
   available(): boolean
   identify(bytes: Uint8Array): Promise<IdentifyResult[]>
+  /** 单方识别预算（毫秒），缺省 IDENTIFY_TIMEOUT_MS；慢方（视觉大模型思考时长方差大）可放宽 */
+  timeoutMs?: number
 }
 
 export const IDENTIFY_TIMEOUT_MS = 30000
+
+/** 单方识别的收尾结果（成功带 results，失败带 error） */
+export interface IdentifyGroupResult {
+  provider: string
+  label: string
+  error?: string
+  results: IdentifyResult[]
+}
 
 /** bytes → 无前缀 base64（Vision API 要 content 字段） */
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -45,23 +55,28 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin)
 }
 
-/** 并行跑全部可用提供方；单方失败不拖垮整体（以 error 结果回报）。 */
+/** 并行跑全部可用提供方；单方失败不拖垮整体（以 error 结果回报）。
+ *  onSettled 渐进回调：每方 settle 立即上报（快方先上屏，不等慢方——trace.moe 秒回、AI 视觉慢几十秒）。 */
 export async function runFrameIdentify(
   providers: FrameIdentifyProvider[],
   bytes: Uint8Array,
-): Promise<{ provider: string, label: string, error?: string, results: IdentifyResult[] }[]> {
+  onSettled?: (group: IdentifyGroupResult) => void,
+): Promise<IdentifyGroupResult[]> {
   const usable = providers.filter(p => p.available())
-  return Promise.all(usable.map(async p => {
+  return Promise.all(usable.map(async (p) => {
+    let group: IdentifyGroupResult
     try {
       const results = await Promise.race([
         p.identify(bytes),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('timeout')), IDENTIFY_TIMEOUT_MS)),
+          setTimeout(() => reject(new Error('timeout')), p.timeoutMs ?? IDENTIFY_TIMEOUT_MS)),
       ])
-      return { provider: p.id, label: p.label, results }
+      group = { provider: p.id, label: p.label, results }
     }
     catch (e) {
-      return { provider: p.id, label: p.label, error: (e as Error)?.message || String(e), results: [] }
+      group = { provider: p.id, label: p.label, error: (e as Error)?.message || String(e), results: [] }
     }
+    onSettled?.(group)
+    return group
   }))
 }

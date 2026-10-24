@@ -39,8 +39,9 @@ export const AI_PRESETS: AiPreset[] = [
     id: 'glm',
     name: '智谱 GLM',
     baseURL: 'https://open.bigmodel.cn/api/paas/v4',
-    model: 'glm-4-flash',
-    keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+    model: 'glm-4.7-flash',
+    keyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
+    note: 'glm-4.7-flash / 视觉 glm-4.6v-flash 均免费',
   },
   {
     id: 'ollama',
