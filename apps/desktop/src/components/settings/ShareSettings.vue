@@ -23,8 +23,9 @@ const revokingId = ref('')
 async function load() {
   loading.value = true
   try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:list')) as { shares?: ShareItem[] } | undefined
-    items.value = res?.shares || []
+    // zplayer:share:list 返回裸数组 ShareItem[]（main.js 侧无信封包装）
+    const res = (await window.electronAPI?.invoke('zplayer:share:list')) as ShareItem[] | undefined
+    items.value = Array.isArray(res) ? res : []
   }
   catch { items.value = [] }
   finally { loading.value = false }
@@ -68,7 +69,11 @@ onActivated(load)
       电脑生成的分享海报（局域网选集页）显示在这里；最多同时 8 个，超出自动淘汰最旧的。
       手机与电脑需在同一 Wi-Fi。
     </p>
-    <n-empty v-if="!loading && !items.length" description="暂无活跃分享" size="small" class="share-empty" />
+    <n-empty v-if="!loading && !items.length" description="暂无活跃分享" size="small" class="share-empty">
+      <template #extra>
+        <span class="share-empty-hint">在视频 / 音乐 / 小说 / 漫画的卡片或播放页点「分享」生成后，会显示在这里</span>
+      </template>
+    </n-empty>
     <div v-else class="share-list">
       <div v-for="item in items" :key="item.id" class="share-item">
         <div class="share-info">
@@ -97,8 +102,13 @@ onActivated(load)
 </template>
 
 <style scoped>
+/* 面板骨架：与其它 19 个 settings/<名字>Settings.vue 一致自带一份
+   （Settings.vue 的 scoped 骨架只透到子组件根节点，管不到这里的 h2.panel-title） */
+.settings-panel { padding: 4px 8px; max-width: 680px; }
+.panel-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0 0 28px; letter-spacing: -0.02em; }
 .share-desc { font-size: 12.5px; line-height: 1.7; color: var(--text-secondary); margin: -18px 0 16px; }
 .share-empty { margin: 24px 0; }
+.share-empty-hint { font-size: 12px; color: var(--text-muted); }
 .share-list { display: flex; flex-direction: column; gap: 10px; }
 .share-item {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
