@@ -182,12 +182,14 @@ try {
   const ctx1: any = await page.evaluate(`location.href`)
   check('旅程一：options 页打开', String(ctx1).includes('options/index.html'), `${ctx1} ${nav1?.result?.errorText ? `(nav: ${nav1.result.errorText})` : ''}`)
 
-  const clickRet: any = await page.evaluate(`(() => { const b = document.querySelector('.mod button.btn.primary'); if (!b) return 'NO-BUTTON'; b.click(); return 'CLICKED:' + b.textContent })()`)
+  // Naive 化后的选择器：主按钮 = 同步卡（首个 .mod）里的 primary 型 n-button；
+  // 反馈 = n-alert；桌面层条目 = data-table 行
+  const clickRet: any = await page.evaluate(`(() => { const b = document.querySelector('.mod .n-button--primary-type'); if (!b) return 'NO-BUTTON'; b.click(); return 'CLICKED:' + b.textContent })()`)
   console.log(`  同步按钮点击: ${clickRet}`)
   // 等 summary 落定（✓/✗ 开头），「探测中…」是进行态不算
-  const summary: any = await pollUntil(page, `(() => { const t = document.querySelector('.mod .note')?.textContent || ''; return /^[✓✗]/.test(t) ? t : '' })()`, 20000)
+  const summary: any = await pollUntil(page, `(() => { const t = document.querySelector('.mod .n-alert')?.textContent || ''; return /^[✓✗]/.test(t) ? t : '' })()`, 20000)
   check('旅程一：同步 summary 落定为 ✓（真实 UI 反馈）', typeof summary === 'string' && summary.includes('✓'), summary)
-  const deskRows: any = await pollUntil(page, `document.querySelectorAll('.row-desktop').length`, 5000)
+  const deskRows: any = await pollUntil(page, `document.querySelectorAll('.n-data-table .n-data-table-tr').length`, 5000)
   check('旅程一：桌面层表格渲染出条目', Number(deskRows) > 0, deskRows)
 
   // ================= 旅程二：假剧集页 → 真点浮条接管 → 候选出条目 =================

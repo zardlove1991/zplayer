@@ -11,10 +11,12 @@
     "smoke:browser": "tsx scripts/browser-smoke.mts"
   },
   "dependencies": {
+    "@vicons/ionicons5": "^0.13.0",
     "@zplayer/m3u8-strip": "workspace:*",
     "@zplayer/shared": "workspace:*",
     "dplayer": "^1.27.1",
     "hls.js": "^1.6.16",
+    "naive-ui": "^2.45.3",
     "vue": "^3.5.11"
   },
   "devDependencies": {

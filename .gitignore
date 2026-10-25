@@ -37,3 +37,6 @@ apps/mobile/android/simpleDemo/src/main/assets/data/dcloud_control.xml
 # 会话/运行时产物（2026-09-28 TVBox 提交时补录）
 .superpowers/
 apps/desktop/cache/
+
+# 架构/UI 评审与诊断脚本的临时截图
+.zp-*-shot.png
