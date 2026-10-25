@@ -26,12 +26,46 @@ const sourceCount = ref(0)
 // 「还没有可用源」态：状态行追加可点的「去加源 →」直达 options
 const noSources = computed(() => status.value.includes('还没有可用源'))
 
+// 搜索结果会话级持久化：popup 每次打开都是新实例，内存结果关闭即丢——
+// 存 chrome.storage.session（浏览器会话级），重开 popup 原样恢复（关键词/结果/状态）。
+// 注意：reactive 数组嵌在对象字面量里时，chrome.storage 序列化会把它变成
+// {"0":{…}} 形态的对象（顶层传数组则不会）——必须 JSON 往返成纯数组（2026-10-25 实测）。
+const SEARCH_CACHE_KEY = 'zplayer:popup-search'
+async function saveSearchCache() {
+  try {
+    const plain = JSON.parse(JSON.stringify({
+      keyword: keyword.value,
+      hits: hits.value,
+      sourceCount: sourceCount.value,
+      status: status.value,
+    }))
+    await chrome.storage.session.set({ [SEARCH_CACHE_KEY]: plain })
+  }
+  catch { /* session 存储不可用不影响当前展示 */ }
+}
+
 // 当前页接管状态（popup 第二入口，批3）
 const pageStatus = ref<TabStatusReply | null>(null)
 const pageStatusLoading = ref(true)
 const takingOver = ref(false)
 
 onMounted(async () => {
+  // 恢复上次搜索（会话级）：先于接管状态检测，避免恢复内容被清。
+  // 防御：历史形态的 hits 可能是 {"0":{…}} 对象（见上），Object.values 兜底还原。
+  try {
+    const got = await chrome.storage.session.get(SEARCH_CACHE_KEY)
+    const cached = got?.[SEARCH_CACHE_KEY] as { keyword: string, hits: SearchHit[] | Record<string, SearchHit>, sourceCount: number, status: string } | undefined
+    const restoredHits = cached
+      ? Array.isArray(cached.hits) ? cached.hits : Object.values(cached.hits ?? {})
+      : []
+    if (restoredHits.length) {
+      keyword.value = cached!.keyword || ''
+      hits.value = restoredHits as SearchHit[]
+      sourceCount.value = cached!.sourceCount || 0
+      status.value = cached!.status || ''
+    }
+  }
+  catch { /* session 存储不可用时按全新实例 */ }
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     if (tab?.id != null) {
@@ -77,6 +111,7 @@ async function doSearch() {
       : resp.sourceCount === 0
         ? '还没有可用源，去设置里加源'
         : `0 条结果（${resp.sourceCount} 个源）`
+    await saveSearchCache()
   }
   catch (err) {
     status.value = `搜索失败：${err instanceof Error ? err.message : String(err)}`
@@ -140,8 +175,8 @@ async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
         </n-button>
       </div>
 
-      <div v-if="pageStatusLoading" class="deck muted">检测当前页…</div>
-      <div v-else-if="pageStatus?.recognition" class="deck rec" :class="{ corner: !pageStatus.overlayActive }">
+      <n-card v-if="pageStatusLoading" size="small" class="deck muted">检测当前页…</n-card>
+      <n-card v-else-if="pageStatus?.recognition" size="small" class="deck rec" :class="{ corner: !pageStatus.overlayActive }">
         <div class="deck-info">
           <i class="led" :class="pageStatus.overlayActive ? 'on' : 'pulse'"></i>
           <div class="page-title">《{{ pageStatus.recognition.title }}》{{ pageStatus.recognition.episode ? ` 第${pageStatus.recognition.episode}集` : '' }}</div>
@@ -150,8 +185,8 @@ async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
           {{ takingOver ? '接管中…' : '接管当前页' }}
         </n-button>
         <n-tag v-else size="small" :bordered="false" type="success">已接管</n-tag>
-      </div>
-      <div v-else class="deck muted">当前页未识别出剧集内容</div>
+      </n-card>
+      <n-card v-else size="small" class="deck muted">当前页未识别出剧集内容</n-card>
 
       <form class="searchbar" @submit.prevent="doSearch">
         <n-input v-model:value="keyword" type="text" placeholder="搜剧名 / 电影…" class="mono" :input-props="{ enterkeyhint: 'search' }" @keyup.enter="doSearch" />
@@ -217,11 +252,14 @@ async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
 .brand { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 10.5px; font-weight: 600;
   letter-spacing: .22em; color: var(--fg-faint); }
 
-.deck { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 10px;
-  background: #0c131b; border: 1px solid var(--line); border-radius: 4px; position: relative; }
+/* deck 容器交由 n-card（主题给边框/背景/圆角），这里只留变体与内部排布 */
+.deck { margin-bottom: 10px; }
+.deck :deep(.n-card__content) { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.deck.rec.corner { position: relative; }
 .deck.rec.corner::before { content: ''; position: absolute; top: -1px; left: -1px; width: 12px; height: 12px;
   border-top: 2px solid var(--cyan); border-left: 2px solid var(--cyan); }
-.deck.muted { justify-content: center; color: var(--fg-faint); font-size: 12px; }
+.deck.muted { color: var(--fg-faint); font-size: 12px; }
+.deck.muted :deep(.n-card__content) { justify-content: center; }
 .deck-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .page-title { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .led { width: 7px; height: 7px; border-radius: 50%; background: #2a3644; flex: none; }

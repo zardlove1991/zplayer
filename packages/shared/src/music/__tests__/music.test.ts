@@ -76,6 +76,7 @@ describe('music play store', () => {
       volume: 1,
       lyricFontSize: 16,
       lyricOffset: 0,
+      lyric3dTilt: false,
     })
   })
 

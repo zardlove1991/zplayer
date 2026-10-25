@@ -223,6 +223,46 @@ try {
   const shotPath = path.resolve(new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), '../.zp-overlay-shot.png')
   const shot: any = await page.send('Page.captureScreenshot', { format: 'png' })
   writeFileSync(shotPath, Buffer.from(shot.result.data, 'base64'))
+
+  // ================= 旅程三：popup 搜索结果会话级持久化 =================
+  // popup 每次打开都是新实例——搜索结果存 chrome.storage.session，关闭重开应原样恢复
+  const openNewPage = async (url: string) => {
+    const { targetId: tid } = await browser.send('Target.createTarget', { url })
+    await sleep(600)
+    const ts: Target[] = await (await fetch(`http://127.0.0.1:${dbgPort}/json/list`)).json()
+    const t = ts.find(x => x.targetId === tid)
+    if (!t?.webSocketDebuggerUrl) throw new Error('popup tab 未创建')
+    const c = connect(t.webSocketDebuggerUrl)
+    await c.opened
+    await c.send('Page.enable')
+    return { conn: c, targetId: tid }
+  }
+
+  const popup1 = await openNewPage(`chrome-extension://${extId}/src/popup/index.html`)
+  await sleep(1200)
+  // Naive NInput 是事件驱动：DOM 设值 + 冒泡 input 事件 → v-model 更新
+  await popup1.conn.evaluate(`(() => {
+    const i = document.querySelector('.searchbar input')
+    if (!i) return 'NO-INPUT'
+    i.value = '测试连续剧'
+    i.dispatchEvent(new Event('input', { bubbles: true }))
+    return 'SET'
+  })()`)
+  await popup1.conn.evaluate(`document.querySelector('.searchbar .n-button--primary-type')?.click()`)
+  const p1Hits: any = await pollUntil(popup1.conn, `document.querySelectorAll('.results li').length`, 15000)
+  check('旅程三：popup 搜索出结果', Number(p1Hits) > 0, p1Hits)
+  await browser.send('Target.closeTarget', { targetId: popup1.targetId })
+  await sleep(600)
+
+  const popup2 = await openNewPage(`chrome-extension://${extId}/src/popup/index.html`)
+  await sleep(1200)
+  const dump2: any = await popup2.conn.evaluate(`chrome.storage.session.get(null).then(v => JSON.stringify(v).slice(0, 200)).catch(e => 'ERR ' + e.message)`, true)
+  console.log(`  popup2 session dump: ${dump2}`)
+  const p2Hits: any = await popup2.conn.evaluate(`document.querySelectorAll('.results li').length`)
+  const p2Kw: any = await popup2.conn.evaluate(`document.querySelector('.searchbar input')?.value`)
+  check('旅程三：重开 popup 搜索结果恢复（会话持久化）', Number(p2Hits) > 0 && p2Kw === '测试连续剧', `${p2Hits} 行 / 关键词 "${p2Kw}"`)
+  await browser.send('Target.closeTarget', { targetId: popup2.targetId }).catch(() => {})
+
   console.log(`  覆盖层截图: ${shotPath}`)
 
   await browser.send('Target.closeTarget', { targetId }).catch(() => {})

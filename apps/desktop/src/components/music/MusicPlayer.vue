@@ -475,6 +475,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               <button class="room-font-btn" @click="musicStore.setLyricFontSize(musicStore.lyricFontSize - 1)" title="歌词字号-">A-</button>
               <button class="room-font-btn" @click="musicStore.setLyricFontSize(musicStore.lyricFontSize + 1)" title="歌词字号+">A+</button>
             </span>
+            <!-- 歌词 3D 倾斜展示开关（剪映「3D倾斜歌词」风格） -->
+            <span class="room-font-controls">
+              <button
+                class="room-font-btn room-3d-btn"
+                :class="{ active: musicStore.lyric3dTilt }"
+                @click="musicStore.setLyric3dTilt(!musicStore.lyric3dTilt)"
+                :title="musicStore.lyric3dTilt ? '3D 倾斜歌词 · 已开启，点击关闭' : '3D 倾斜歌词 · 点击开启'"
+              >3D</button>
+            </span>
             <span class="room-font-controls">
               <button class="room-font-btn" @click="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)" title="歌词提前 0.5s">−</button>
               <span class="room-offset-val" :class="{ show: musicStore.lyricOffset !== 0 }">{{ musicStore.lyricOffset > 0 ? '+' : '' }}{{ musicStore.lyricOffset }}s</span>
@@ -514,7 +523,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             </div>
 
             <!-- 歌词 -->
-            <div class="room-lyric-box" ref="lyricsRef">
+            <div class="room-lyric-box" :class="{ tilt3d: musicStore.lyric3dTilt }" ref="lyricsRef">
               <div v-if="!lyrics.length" class="room-lyric-empty">
                 <span v-if="hasSong && lyricLoading">正在获取歌词…</span>
                 <template v-else-if="hasSong">
@@ -527,6 +536,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
                 :key="i"
                 class="room-lyric-item"
                 :class="{ on: i === activeIdx }"
+                :style="{ '--d': Math.min(Math.abs(i - activeIdx), 12) }"
                 @click="player.seekTo(line.time)"
               >
                 <p class="room-lyric-line" :class="{ on: i === activeIdx }">{{ line.text }}</p>
@@ -732,6 +742,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   padding: 2px 4px; transition: color 0.15s;
 }
 .room-font-btn:hover { color: rgba(255, 255, 255, 0.9); }
+.room-font-btn.active { color: var(--accent, #c8a87c); font-weight: 600; }
 .room-offset-val {
   font-size: 10px; color: rgba(255, 255, 255, 0.3);
   min-width: 30px; text-align: center; font-variant-numeric: tabular-nums;
@@ -843,6 +854,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: #fff;
   font-weight: 500;
   text-shadow: 0 0 24px rgba(255,255,255,0.15);
+}
+
+/* ── 3D 倾斜歌词（可选项，剪映「3D倾斜歌词」风格）──
+   歌词面绕左缘立起，右侧向纵深退去（rotateY）+ 顶边微后仰（rotateX）；
+   行级伪纵深：离当前行越远（--d，模板按行距写入、12 封顶）越靠右、越小、越暗。
+   overflow 滚动容器会把子级 3D 压平，行级只做 scale/translateX 伪纵深，不碰 translateZ。
+   rotateY 不改纵向坐标，歌词自动滚动按 getBoundingClientRect 求中心的算法不受影响。 */
+.room-lyric-box { transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1); }
+.room-lyric-box.tilt3d {
+  transform: perspective(1100px) rotateY(-15deg) rotateX(2deg);
+  transform-origin: left center;
+  will-change: transform;
+}
+.room-lyric-box.tilt3d .room-lyric-item {
+  transform: translateX(calc(var(--d, 0) * 2px)) scale(calc(1 - var(--d, 0) * 0.012));
+  transform-origin: left center;
+  opacity: calc(1 - var(--d, 0) * 0.05);
 }
 
 /* ── 底部控制 ── */

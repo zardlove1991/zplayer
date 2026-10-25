@@ -53,6 +53,8 @@ export const useMusicStore = defineStore('music', () => {
   const lyricFontSize = ref(16)
   /** 歌词时间偏移（秒），正=延后显示，负=提前显示。默认 0。 */
   const lyricOffset = ref(0)
+  /** 全屏播放器歌词 3D 倾斜展示（剪映「3D倾斜歌词」风格）。默认关。 */
+  const lyric3dTilt = ref(false)
   let lastResumePositionSave = 0
 
   // Pinia setup store 会把普通 ref 归入 $state；即使 persist paths 排除了
@@ -128,6 +130,10 @@ export const useMusicStore = defineStore('music', () => {
 
   function setLyricOffset(offset: number) {
     lyricOffset.value = Math.max(-10, Math.min(10, Math.round(offset * 10) / 10))
+  }
+
+  function setLyric3dTilt(v: boolean) {
+    lyric3dTilt.value = v
   }
 
   /** 保存重启后需要恢复的进度位置 */
@@ -239,6 +245,7 @@ export const useMusicStore = defineStore('music', () => {
    volume,
    lyricFontSize,
     lyricOffset,
+    lyric3dTilt,
    play,
     togglePlay,
     setPlaying,
@@ -250,6 +257,7 @@ export const useMusicStore = defineStore('music', () => {
    setPreferredQuality,
    setLyricFontSize,
     setLyricOffset,
+    setLyric3dTilt,
    setResumePosition,
     cyclePlayMode,
     next,
@@ -293,6 +301,7 @@ export const useMusicStore = defineStore('music', () => {
       'volume',
       'lyricFontSize',
       'lyricOffset',
+      'lyric3dTilt',
     ],
   },
 })
