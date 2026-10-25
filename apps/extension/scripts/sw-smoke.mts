@@ -95,7 +95,11 @@ let listener: ((msg: unknown, sender: unknown, sendResponse: (r: unknown) => voi
   },
   storage: {
     local: {
-      get: async (key: string) => Object.fromEntries([[key, store.get(key)]]),
+      // loadSites 按数组 key 一次读两层（本地/桌面），桩按数组语义逐 key 应答
+      get: async (keys: string | string[]) => {
+        const arr = Array.isArray(keys) ? keys : [keys]
+        return Object.fromEntries(arr.map(k => [k, store.get(k)]))
+      },
       set: async (obj: Record<string, unknown>) => {
         for (const [k, v] of Object.entries(obj)) store.set(k, v)
       },

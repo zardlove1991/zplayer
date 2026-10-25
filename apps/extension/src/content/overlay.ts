@@ -1,14 +1,8 @@
-// 覆盖层播放器（批2+批3，批4 换 DPlayer）：站内播放器正上方盖 shadow DOM 容器。
-// 播放器从手写 overlay 换成 DPlayer 1.27.1（与 desktop 播放页同款观感：完整控制条/倍速面板/
-// 音量/全屏/快捷键），自定义功能（换源侧栏、桌面端接力）挂在 header，不塞 DPlayer 控制栏。
-// HLS 走 DPlayer video.customType 自定义驱动（DPlayer 1.27.1 对 pluginOptions.hls 浅合并
-// 会丢 pLoader——desktop Player.vue 同款教训），pLoader 即 m3u8 广告剥离。
-// DPlayer 样式打包在 UMD JS 里由 style-loader 注入 document.head，进不了 shadow DOM——
-// 挂载时从 head 镜像一份 .dplayer 规则进 shadow root（幂等）。
+// 覆盖层主编排（批2-批4）：站内播放器正上方盖 shadow DOM 容器——定位、header（状态/换源/
+// 桌面端接力/关闭）、takeover Port 接线、同步桌面源动作、深链接力。
+// 职责已拆分：播放器生命周期 → overlay-player.ts（DPlayer + hls + 广告剥离 + 样式镜像）；
+// 换源侧栏渲染 → overlay-panel.ts（纯入参出参）；DOM 构造器 → dom.ts。
 // 原播放器只 pause 不 remove（防站点 JS 异常）；关闭即拆 host 还原。
-import Hls from 'hls.js'
-import DPlayer from 'dplayer'
-import type { DPlayerOptions } from 'dplayer'
 import type {
   BackgroundResponse,
   ResolvePlayEpisode,
@@ -16,39 +10,20 @@ import type {
   TakeoverPortMessage,
 } from '../shared/messages'
 import type { Recognition } from '../recognition'
-import { createAdStripLoader, setAdStripEnabled } from './ad-strip-loader'
+import { setAdStripEnabled } from './ad-strip-loader'
+import { DEEP_LINK_ACTIONS, DEEP_LINK_SCHEME } from '@zplayer/shared/extension-bridge/contracts'
+import { el, waveSvg } from './dom'
+import { createOverlayPlayer, mirrorDPlayerCss } from './overlay-player'
+import { renderPanel } from './overlay-panel'
 
 const HOST_ID = 'zplayer-ext-overlay-host'
-const NATIVE_MEDIA_RE = /\.(mp4|mkv|webm|flv)(?:[?#]|$)/i
-// DPlayer 设置齿轮内置倍速面板，档位对齐桌面端常用集
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
 
 function sendBg(msg: unknown): Promise<BackgroundResponse> {
   return chrome.runtime.sendMessage(msg)
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  if (cls) node.className = cls
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
 interface OverlayHandle {
   destroy: () => void
-}
-
-/** DPlayer 样式从 document.head 镜像进 shadow root（style-loader 注入 head，shadow 内不可见） */
-function mirrorDPlayerCss(shadow: ShadowRoot): boolean {
-  if (shadow.querySelector('style[data-zp-dplayer]')) return true
-  const src = Array.from(document.head.querySelectorAll('style'))
-    .find(s => (s.textContent || '').includes('.dplayer'))
-  if (!src?.textContent) return false
-  const st = document.createElement('style')
-  st.dataset.zpDplayer = '1'
-  st.textContent = src.textContent
-  shadow.appendChild(st)
-  return true
 }
 
 export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () => void } = {}): OverlayHandle {
@@ -94,13 +69,15 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
   shadow.appendChild(root)
 
   const header = el('div', 'zp-header')
+  const wave = el('span', 'zp-wave')
+  wave.innerHTML = waveSvg(34, 10)
   const titleEl = el('span', 'zp-title', `zplayer 接管 ·《${rec.title}》`)
   const statusEl = el('span', 'zp-status', '准备中…')
   // 批3 按钮：换源（侧栏显隐）+ 桌面端接力（zplayer:// 深链，未装由浏览器如实提示）
   const switchBtn = el('button', 'zp-btn', '换源')
   const relayBtn = el('button', 'zp-btn', '🖥 桌面端')
   const closeBtn = el('button', 'zp-btn zp-close', '✕ 关闭')
-  header.append(titleEl, statusEl, switchBtn, relayBtn, closeBtn)
+  header.append(wave, titleEl, statusEl, switchBtn, relayBtn, closeBtn)
 
   const body = el('div', 'zp-body')
   const playerBox = el('div', 'zp-player')
@@ -112,101 +89,58 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
 
   root.append(header, body)
 
-  // ---------- 播放器状态 ----------
-  let player: DPlayer | null = null
-  let hls: Hls | null = null
+  // ---------- 编排状态 ----------
   let destroyed = false
   let currentUrl = ''
-  let currentRate = 1
   let currentEpisodes: ResolvePlayEpisode[] = []
   // 当前选中候选（供选集切换复用 siteId/videoId）
   let activeSiteId = ''
   let activeVideoId = ''
   let candidates: ScoredCandidate[] = []
+  // takeover Port 生命周期归 overlay 管；「同步桌面源后重跑」= 断旧口重连新口（见 wireTakeoverPort），
+  // 绝不走 destroy()——destroy 会触发 onDestroyed 清 handle、浮条闪回
+  let port: chrome.runtime.Port | null = null
+  // 首轮搜索完成前空态不显示按钮（区分「正在找」与「找完了没有」）
+  let searched = false
+  let syncing = false
 
   function setStatus(text: string) {
     statusEl.textContent = text
   }
 
-  function destroyPlayer() {
-    if (hls) {
-      try { hls.destroy() }
-      catch { /* 已断 */ }
-      hls = null
-    }
-    if (player) {
-      try { player.destroy() }
-      catch { /* 已断 */ }
-      player = null
-    }
+  // ---------- 播放器（seam：overlay-player） ----------
+  const player = createOverlayPlayer(playerBox, shadow, {
+    onFatal: msg => setStatus(`⚠ 播放失败：${msg}`),
+  })
+
+  function renderSidePanel(currentIndex: number) {
+    renderPanel(sideList, {
+      candidates,
+      episodes: currentEpisodes,
+      currentIndex,
+      activeSiteId,
+      activeVideoId,
+      searched,
+    }, {
+      onCandidate: (siteId, videoId) => { void resolveAndPlay(siteId, videoId, { episodeNumber: rec.episode }) },
+      onEpisode: (index) => { if (activeSiteId && activeVideoId) void resolveAndPlay(activeSiteId, activeVideoId, { episodeIndex: index }) },
+      onSyncDesktop: btn => { void runDesktopSync(btn) },
+      onOpenOptions: () => {
+        // 扩展重载瞬间 sendMessage 会同步 throw（context invalidated）——sync throw 也要接住
+        Promise.resolve()
+          .then(() => sendBg({ type: 'open-options' }))
+          .catch(() => setStatus('⚠ 打开源管理失败'))
+      },
+    })
   }
 
-  function playUrl(url: string) {
-    destroyPlayer()
-    currentUrl = url
-    mirrorDPlayerCss(shadow) // 镜像兜底：极端时序下挂载时 head 还没有
-    if (!url) {
-      setStatus('⚠ 无可播地址')
-      return
-    }
-    // mp4/mkv/webm/flv 直链走 DPlayer 原生；其余（m3u8/未知扩展名）走 customHls + ad-strip
-    const useHls = !NATIVE_MEDIA_RE.test(url) && Hls.isSupported()
-    const options: DPlayerOptions = {
-      container: playerBox,
-      lang: 'zh-cn',
-      theme: '#8ab4f8',
-      autoplay: false,
-      volume: 1,
-      hotkey: true,
-      playbackSpeed: SPEEDS,
-      video: { url, type: useHls ? 'customHls' : 'normal' },
-    }
-    if (useHls) {
-      options.video!.customType = {
-        customHls: (video: HTMLVideoElement) => {
-          if (hls) {
-            try { hls.destroy() }
-            catch { /* 已断 */ }
-          }
-          // loader 三字段全接 relay（P0-1）：pLoader=playlist / fLoader=ts 段 / loader=兜底
-          // （AES key 等）——content script 的任何直连（XHR/fetch）都以宿主页 origin 发出，
-          // 跨域 CDN 会被 CORS 拦（host_permissions 不豁免），只漏一个字段就是半个黑屏。
-          // 同一工厂按 responseType 分流（playlist text + strip / 段 arraybuffer 透传）。
-          const inst = new Hls({
-            pLoader: createAdStripLoader(),
-            fLoader: createAdStripLoader(),
-            loader: createAdStripLoader(),
-          })
-          hls = inst
-          inst.loadSource(url)
-          inst.attachMedia(video)
-          // 静音启动过自动播放策略，500ms 后出声（desktop 同款）
-          inst.on(Hls.Events.MANIFEST_PARSED, () => {
-            video.muted = true
-            video.play().catch(() => { /* 等用户点播放 */ })
-            setTimeout(() => { video.muted = false }, 500)
-          })
-          inst.on(Hls.Events.ERROR, (_e, data) => {
-            if (data.fatal && !destroyed && hls === inst) setStatus(`⚠ 播放失败：${data.details || data.type}`)
-          })
-        },
-      }
-    }
-    player = new DPlayer(options)
-    const video = player.video
-    video.playbackRate = currentRate
-    video.onratechange = () => { currentRate = video.playbackRate }
-    // 直链没有 customHls 里的静音自启链路，这里补一拍（接管动作自带 user activation）
-    if (!useHls) video.play().catch(() => { /* 等用户点播放 */ })
-  }
-
-  async function resolveAndPlay(siteId: string, videoId: string, opts: { episodeIndex?: number, episodeNumber?: number } = {}) {
+  async function resolveAndPlay(siteId: string, videoId: string, episode: { episodeIndex?: number, episodeNumber?: number } = {}) {
     // 手动选源/选集 = 用户已做决定：掐断在途的自动选优 Port，迟到的 done 不再覆盖用户选择
     try { port?.disconnect() }
     catch { /* 已断 */ }
     setStatus('解析播放地址…')
     try {
-      const resp = await sendBg({ type: 'resolve-play', siteId, videoId, episodeIndex: opts.episodeIndex, episodeNumber: opts.episodeNumber })
+      const resp = await sendBg({ type: 'resolve-play', siteId, videoId, episodeIndex: episode.episodeIndex, episodeNumber: episode.episodeNumber })
       if (destroyed) return
       if (!resp?.ok || !('kind' in resp) || resp.kind !== 'resolve-play') {
         setStatus(`⚠ ${resp?.ok === false ? resp.error : '解析失败'}`)
@@ -218,49 +152,11 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
       titleEl.textContent = `zplayer 接管 ·《${resp.name || rec.title}》`
       setStatus(`播放中 · 第 ${resp.currentIndex + 1}/${resp.episodes.length} 集 · ${resp.resolvedVia === 'direct' ? '直链' : resp.resolvedVia === 'playUrl' ? '已解析' : '播放页提取'}`)
       renderSidePanel(resp.currentIndex)
-      playUrl(resp.url)
+      currentUrl = resp.url
+      player.play(resp.url)
     }
     catch (err) {
       setStatus(`⚠ ${err instanceof Error ? err.message : String(err)}`)
-    }
-  }
-
-  function renderSidePanel(currentIndex: number) {
-    sideList.textContent = ''
-
-    // 换源候选（带分数）
-    sideList.append(el('div', 'zp-side-title', `换源候选（${candidates.length}）`))
-    if (!candidates.length) {
-      sideList.append(el('div', 'zp-empty', '没有候选。'))
-    }
-    for (const cand of candidates) {
-      const item = el('div', 'zp-hit')
-      if (cand.siteId === activeSiteId && cand.videoId === activeVideoId) item.classList.add('zp-hit-cur')
-      const name = el('div', 'zp-hit-name', cand.videoName)
-      const sub = el('div', 'zp-hit-sub')
-      sub.append(el('span', 'zp-hit-src', cand.siteName))
-      if (cand.year) sub.append(el('span', '', cand.year))
-      sub.append(el('span', 'zp-hit-score', `匹配 ${cand.score}`))
-      if (cand.last) sub.append(el('span', '', cand.last))
-      item.append(name, sub)
-      item.addEventListener('click', () => {
-        resolveAndPlay(cand.siteId, cand.videoId, { episodeNumber: rec.episode })
-      })
-      sideList.append(item)
-    }
-
-    // 选集（解析成功后才有）
-    if (currentEpisodes.length) {
-      sideList.append(el('div', 'zp-side-title', `选集（${currentEpisodes.length}）`))
-      const grid = el('div', 'zp-eps-grid')
-      currentEpisodes.forEach((ep, i) => {
-        const btn = el('button', i === currentIndex ? 'zp-ep zp-ep-cur' : 'zp-ep', ep.name)
-        btn.addEventListener('click', () => {
-          if (activeSiteId && activeVideoId) resolveAndPlay(activeSiteId, activeVideoId, { episodeIndex: i })
-        })
-        grid.append(btn)
-      })
-      sideList.append(grid)
     }
   }
 
@@ -275,55 +171,109 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
       return
     }
     // 未装桌面端：浏览器弹「打开 zplayer？」原生提示，取消即可——不做安装检测
-    location.href = `zplayer://play?url=${encodeURIComponent(currentUrl)}&name=${encodeURIComponent(titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title)}`
+    location.href = `${DEEP_LINK_SCHEME}://${DEEP_LINK_ACTIONS.play}?url=${encodeURIComponent(currentUrl)}&name=${encodeURIComponent(titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title)}`
   })
 
-  // ---------- 挂载 + 自动选优（takeover Port） ----------
+  // ---------- takeover Port 接线（自动选优 + 降级链，进度流式） ----------
+  /**
+   * 建立/重建 takeover Port 并发起自动选优。重跑场景（同步桌面源后）复用同一个 overlay：
+   * 断旧口 → 重置候选/选集/当前源 → 连新口重发初始请求——不销毁不重建 DOM。
+   * 监听器带 port 归属校验（port !== p 的迟到消息直接丢弃），旧口迟到的 done 不会污染新一轮。
+   */
+  function wireTakeoverPort() {
+    try { port?.disconnect() }
+    catch { /* 已断 */ }
+    candidates = []
+    currentEpisodes = []
+    activeSiteId = ''
+    activeVideoId = ''
+    searched = false
+    setStatus('自动寻找中…')
+    renderSidePanel(-1)
+    const p = chrome.runtime.connect({ name: 'takeover' })
+    port = p
+    // SW 被杀/5 分钟硬顶：Port 断开，状态行不能永远停在「自动寻找 · 第 k/N 源」
+    p.onDisconnect.addListener(() => {
+      if (destroyed || port !== p) return
+      setStatus('⚠ 后台服务中断（浏览器回收），请重新接管或手动从候选选择')
+    })
+    p.onMessage.addListener((msg: TakeoverPortMessage) => {
+      if (destroyed || port !== p) return
+      if (msg.type === 'progress') {
+        setStatus(`自动寻找 · 第 ${msg.tried}/${msg.total} 源 · ${msg.siteName}`)
+      }
+      else if (msg.type === 'candidates') {
+        searched = true
+        candidates = [...msg.candidates]
+        renderSidePanel(-1)
+      }
+      else if (msg.type === 'done') {
+        searched = true
+        if (msg.ok) {
+          candidates = [...msg.candidates]
+          activeSiteId = msg.chosen.siteId
+          activeVideoId = msg.chosen.videoId
+          currentEpisodes = msg.episodes
+          titleEl.textContent = `zplayer 接管 ·《${msg.name || rec.title}》`
+          setStatus(`播放中 · ${msg.chosen.siteName} · 第 ${msg.currentIndex + 1}/${msg.episodes.length} 集 · ${msg.resolvedVia === 'direct' ? '直链' : msg.resolvedVia === 'playUrl' ? '已解析' : '播放页提取'}`)
+          renderSidePanel(msg.currentIndex)
+          currentUrl = msg.url
+          player.play(msg.url)
+        }
+        else {
+          setStatus(`⚠ ${msg.error}`)
+          candidates = [...msg.candidates]
+          renderSidePanel(-1)
+        }
+      }
+    })
+    p.postMessage({ keyword: rec.title, episode: rec.episode })
+  }
+
+  /** 空态「同步桌面源」按钮：SW 拉取 → 有源则原地重跑接管，无源/失败如实显示 */
+  async function runDesktopSync(btn: HTMLButtonElement) {
+    if (syncing) return
+    syncing = true
+    btn.disabled = true
+    btn.textContent = '同步中…'
+    try {
+      const resp = await sendBg({ type: 'sync-desktop-sites' })
+      if (destroyed) return
+      if (!resp?.ok || !('kind' in resp) || resp.kind !== 'sync-desktop-sites') {
+        setStatus(`⚠ 同步失败：${resp && resp.ok === false ? resp.error : '响应异常'}`)
+        return
+      }
+      if (!resp.count) {
+        setStatus(`⚠ 桌面端没有可同步的源${resp.skipped.length ? `（跳过 ${resp.skipped.length} 个，如：${resp.skipped[0].name}——${resp.skipped[0].reason}）` : ''}`)
+        return
+      }
+      setStatus(`已同步 ${resp.count} 个源，正在重试…`)
+      wireTakeoverPort()
+    }
+    catch (err) {
+      if (!destroyed) setStatus(`⚠ 同步失败：${err instanceof Error ? err.message : String(err)}`)
+    }
+    finally {
+      syncing = false
+      // wireTakeoverPort 已重渲染侧栏（按钮节点被替换），还原无害
+      btn.disabled = false
+      btn.textContent = '⟳ 同步桌面源'
+    }
+  }
+
+  // ---------- 挂载 + takeover Port 接线 ----------
   document.documentElement.appendChild(host)
   // 原播放器全部暂停（不 remove，防站点脚本异常）
   document.querySelectorAll('video').forEach(v => v.pause())
 
-  const port = chrome.runtime.connect({ name: 'takeover' })
-  // SW 被杀/5 分钟硬顶：Port 断开，状态行不能永远停在「自动寻找 · 第 k/N 源」
-  port.onDisconnect.addListener(() => {
-    if (destroyed) return
-    setStatus('⚠ 后台服务中断（浏览器回收），请重新接管或手动从候选选择')
-  })
-  port.onMessage.addListener((msg: TakeoverPortMessage) => {
-    if (destroyed) return
-    if (msg.type === 'progress') {
-      setStatus(`自动寻找 · 第 ${msg.tried}/${msg.total} 源 · ${msg.siteName}`)
-    }
-    else if (msg.type === 'candidates') {
-      candidates = msg.candidates
-      renderSidePanel(-1)
-    }
-    else if (msg.type === 'done') {
-      if (msg.ok) {
-        candidates = msg.candidates
-        activeSiteId = msg.chosen.siteId
-        activeVideoId = msg.chosen.videoId
-        currentEpisodes = msg.episodes
-        titleEl.textContent = `zplayer 接管 ·《${msg.name || rec.title}》`
-        setStatus(`播放中 · ${msg.chosen.siteName} · 第 ${msg.currentIndex + 1}/${msg.episodes.length} 集 · ${msg.resolvedVia === 'direct' ? '直链' : msg.resolvedVia === 'playUrl' ? '已解析' : '播放页提取'}`)
-        renderSidePanel(msg.currentIndex)
-        playUrl(msg.url)
-      }
-      else {
-        setStatus(`⚠ ${msg.error}`)
-        candidates = msg.candidates
-        renderSidePanel(-1)
-      }
-    }
-  })
-  port.postMessage({ keyword: rec.title, episode: rec.episode })
+  wireTakeoverPort()
 
   function destroy() {
     if (destroyed) return
     destroyed = true
-    try { port.disconnect() }
+    try { port?.disconnect() }
     catch { /* 已断 */ }
-    destroyPlayer()
+    player.destroy()
     window.removeEventListener('resize', updatePos)
     window.removeEventListener('scroll', updatePos, true)
     host.remove()
@@ -352,32 +302,54 @@ function pickLargestVideo(): HTMLVideoElement | null {
 }
 
 const STYLES = `
-.zp-root { all: initial; display: flex; flex-direction: column; width: 100%; height: 100%;
-  background: #0b0f14; color: #e8eaed; font: 13px/1.5 system-ui, -apple-system, sans-serif;
-  border-radius: 8px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); }
-.zp-header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #141b24; }
-.zp-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zp-status { color: #8ab4f8; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: right; }
-.zp-btn { all: unset; cursor: pointer; padding: 2px 10px; border-radius: 4px; background: #1f2a37; color: #e8eaed; font-size: 12px; flex: none; }
-.zp-btn:hover { background: #2a3a4d; }
-.zp-close { color: #ff6b6b; }
+/* 午夜调谐台（与 options/popup 同一设计语言）：墨蓝黑 / 磷光青 / 等宽读数 / 取景框角标 */
+.zp-root { all: initial; position: relative; display: flex; flex-direction: column; width: 100%; height: 100%;
+  background: #0b0f14; color: #dde7f0; font: 13px/1.5 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  border-radius: 6px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); border: 1px solid #1b2836; }
+.zp-root::before, .zp-root::after { content: ''; position: absolute; width: 14px; height: 14px;
+  z-index: 3; pointer-events: none; opacity: .85; }
+.zp-root::before { top: 0; left: 0; border-top: 2px solid #56d4ff; border-left: 2px solid #56d4ff; }
+.zp-root::after { bottom: 0; right: 0; border-bottom: 2px solid #56d4ff; border-right: 2px solid #56d4ff; }
+.zp-header { display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: #0c131b;
+  border-bottom: 1px solid #1b2836; }
+.zp-wave { display: inline-flex; flex: none; }
+.zp-wave svg { width: 34px; height: 10px; stroke: #56d4ff; stroke-width: 1.5; fill: none; opacity: .85; }
+.zp-title { font-weight: 700; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zp-status { color: #8fa1b3; font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace; font-size: 11px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: right; }
+.zp-btn { all: unset; cursor: pointer; padding: 3px 11px; border-radius: 4px; background: transparent;
+  border: 1px solid #24344a; color: #dde7f0; font-size: 12px; font-weight: 600; flex: none; transition: all .15s; }
+.zp-btn:hover { border-color: #56d4ff; color: #56d4ff; }
+.zp-btn:active { transform: translateY(1px); }
+.zp-close { color: #ff6b6b; border-color: transparent; }
+.zp-close:hover { color: #ff6b6b; border-color: rgba(255,107,107,.4); }
 .zp-body { flex: 1; display: flex; min-height: 0; }
 .zp-player { flex: 1; min-width: 0; position: relative; background: #000; }
 .zp-player .dplayer { width: 100%; height: 100%; }
-.zp-side { width: 230px; flex: none; background: #10161d; border-left: 1px solid #1c2630; display: flex; flex-direction: column; min-height: 0; }
+.zp-side { width: 240px; flex: none; background: #0a1017; border-left: 1px solid #1b2836; display: flex; flex-direction: column; min-height: 0; }
 .zp-side-hidden { display: none; }
-.zp-side-title { padding: 8px 10px 4px; font-size: 12px; color: #9aa0a6; font-weight: 600; }
+.zp-side-title { padding: 9px 11px 4px; font-size: 10.5px; color: #5c6f82; font-weight: 700; letter-spacing: .14em; }
+.zp-side-title::before { content: '▍'; color: #56d4ff; margin-right: 2px; }
 .zp-side-list { flex: 1; overflow-y: auto; padding: 0 6px 8px; }
-.zp-hit { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-.zp-hit:hover { background: #1a2430; }
-.zp-hit-cur { background: #14324f; }
-.zp-hit-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zp-hit-sub { display: flex; gap: 6px; flex-wrap: wrap; color: #9aa0a6; font-size: 11px; margin-top: 2px; }
-.zp-hit-src { color: #8ab4f8; }
-.zp-hit-score { color: #f5c26b; }
-.zp-empty { color: #9aa0a6; padding: 10px; font-size: 12px; }
+.zp-hit { padding: 7px 9px; border-radius: 4px; cursor: pointer; border-left: 2px solid transparent; transition: background .12s, border-color .12s; }
+.zp-hit:hover { background: rgba(86,212,255,.05); border-left-color: #56d4ff; }
+.zp-hit-cur { background: rgba(86,212,255,.09); border-left-color: #56d4ff; }
+.zp-hit-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zp-hit-sub { display: flex; gap: 6px; flex-wrap: wrap; color: #8fa1b3; font-size: 11px; margin-top: 2px;
+  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace; }
+.zp-hit-src { color: #56d4ff; }
+.zp-hit-score { color: #c9d6e2; }
+.zp-empty { color: #8fa1b3; padding: 10px; font-size: 12px; }
+.zp-empty-actions { display: flex; gap: 6px; padding: 2px 10px 12px; }
+.zp-action-btn { all: unset; cursor: pointer; background-color: #0e7ec2;
+  background-image: linear-gradient(180deg, #1191d8, #0e7ec2); color: #fff; border-radius: 4px;
+  padding: 5px 13px; font-size: 12px; font-weight: 700; flex: none; transition: background .15s, transform .15s, opacity .15s; }
+.zp-action-btn:hover { background-color: #1494d6; }
+.zp-action-btn:active { transform: translateY(1px); }
+.zp-action-btn:disabled { opacity: .6; cursor: default; }
 .zp-eps-grid { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 2px 8px; }
-.zp-ep { all: unset; cursor: pointer; background: #1f2a37; border-radius: 4px; padding: 2px 8px; font-size: 12px; color: #e8eaed; }
-.zp-ep:hover { background: #2a3a4d; }
-.zp-ep-cur { background: #1a4d8f; }
+.zp-ep { all: unset; cursor: pointer; background: #111a24; border: 1px solid #24344a; border-radius: 4px;
+  padding: 2px 9px; font-size: 12px; color: #dde7f0; transition: all .12s; }
+.zp-ep:hover { border-color: #56d4ff; color: #56d4ff; }
+.zp-ep-cur { background: #0e7ec2; border-color: transparent; color: #fff; }
 `

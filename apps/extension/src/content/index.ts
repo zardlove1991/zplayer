@@ -51,18 +51,23 @@ function showPill(rec: Recognition) {
   const shadow = host.attachShadow({ mode: 'open' })
   shadow.innerHTML = `
     <style>
-      .pill { all: initial; display: flex; align-items: center; gap: 8px; background: #0b0f14ee;
-        color: #e8eaed; font: 13px/1.4 system-ui, -apple-system, sans-serif; padding: 8px 8px 8px 14px;
-        border-radius: 999px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
-      .label { color: #8ab4f8; font-weight: 600; }
+      .pill { all: initial; display: flex; align-items: center; gap: 8px; background: #0c131bf2;
+        color: #dde7f0; font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+        padding: 8px 8px 8px 14px; border-radius: 999px; box-shadow: 0 4px 16px rgba(0,0,0,.45);
+        border: 1px solid #24344a; }
+      .wave { display: inline-flex; }
+      .wave svg { width: 30px; height: 9px; stroke: #56d4ff; stroke-width: 1.5; fill: none; opacity: .85; }
+      .label { color: #56d4ff; font-weight: 700; letter-spacing: .04em; }
       .name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .take { all: unset; cursor: pointer; background: #1a4d8f; color: #fff; border-radius: 999px;
-        padding: 4px 14px; font-size: 12px; font-weight: 600; }
-      .take:hover { background: #2260b3; }
-      .dismiss { all: unset; cursor: pointer; color: #9aa0a6; font-size: 14px; padding: 0 6px; }
-      .dismiss:hover { color: #fff; }
+      .take { all: unset; cursor: pointer; background-color: #0e7ec2;
+        background-image: linear-gradient(180deg, #1191d8, #0e7ec2); color: #fff; border-radius: 4px;
+        padding: 5px 14px; font-size: 12px; font-weight: 700; transition: background .15s; }
+      .take:hover { background-color: #1494d6; }
+      .dismiss { all: unset; cursor: pointer; color: #5c6f82; font-size: 14px; padding: 0 6px; }
+      .dismiss:hover { color: #dde7f0; }
     </style>
     <div class="pill">
+      <span class="wave"><svg viewBox="0 0 44 12" aria-hidden="true"><polyline points="0,6 6,6 9,1 13,11 17,3 21,9 25,6 30,6 33,2 37,10 41,6 44,6"/></svg></span>
       <span class="label">zplayer 可接管</span>
       <span class="name">《${escapeHtml(rec.title)}》${rec.episode ? ` 第${rec.episode}集` : ''}${rec.confidence === 'medium' ? '（疑似）' : ''}</span>
       <button class="take">接管播放</button>

@@ -45,6 +45,14 @@ export type BackgroundRequest
      * 每个拉流请求经此消息转发 SW fetch（豁免 CORS + mixed content）。
      */
     | { type: 'relay-fetch'; url: string; responseType: 'text' | 'arraybuffer' }
+    /**
+     * 一键同步桌面源：探测本机 zplayer 桌面端的源同步桥（契约常量见
+     * @zplayer/shared/extension-bridge/contracts），拉 Site[] 整层替换进
+     * zplayer:desktop-sites。options 页与接管覆盖层空态共用这一条通道。
+     */
+    | { type: 'sync-desktop-sites' }
+    /** 打开源管理页（content script 无 chrome.runtime.openOptionsPage，经 SW 代开） */
+    | { type: 'open-options' }
 
 export type RelayFetchResponse =
   /**
@@ -68,6 +76,16 @@ export type BackgroundResponse =
       /** url 的最终来源：direct=getPlayUrl 前 DIRECT 命中；playUrl=adapter 解析；playPage=播放页抓取 */
       resolvedVia: 'direct' | 'playUrl' | 'playPage' | 'raw'
     }
+  | {
+      ok: true
+      kind: 'sync-desktop-sites'
+      /** 同步落库的源数（过滤后） */
+      count: number
+      /** 被跳过的条目及原因（emby / 桌面端停用 / 非 http(s)） */
+      skipped: { name: string, reason: string }[]
+      syncedAt: number
+    }
+  | { ok: true; kind: 'open-options' }
   | { ok: false; error: string }
 
 /** takeover Port 消息（content → SW 请求 / SW → content 进度与结果） */
@@ -103,6 +121,7 @@ export function isBackgroundRequest(msg: unknown): msg is BackgroundRequest {
   if (!msg || typeof msg !== 'object') return false
   const type = (msg as { type?: unknown }).type
   return type === 'search' || type === 'resolve-play' || type === 'relay-fetch'
+    || type === 'sync-desktop-sites' || type === 'open-options'
 }
 
 export function isTabRequest(msg: unknown): msg is TabRequest {

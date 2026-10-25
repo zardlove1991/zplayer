@@ -47,3 +47,13 @@ zplayer 领域词汇表。架构讨论、提交信息、报告用这里的词，
 ## 押后概念（见 docs/backlog.md「架构深挖押后项」「第二轮候选」）
 
 - **播放仲裁（playback arbiter）**：第二轮候选 8 的目标概念——「谁能出声」的注册表 + requestFocus + pauseOthers，收编 9 处两两互斥私约。✅ 2026-10-03 落地（desktop media-session.ts，YIELD_RULES 规则表唯一事实源）。
+
+## 浏览器插件（apps/extension）
+
+- **接管（takeover）**：在宿主站剧集页用插件覆盖层原地替换站内播放器的动作。入口三个：浮条按钮 / popup「接管当前页」/ 覆盖层空态重试；编排唯一入口 `content/overlay.ts::mountTakeoverOverlay`，选优编排在 `background/index.ts::autoSelect`。
+- **换源候选（candidates）**：跨源搜索命中并打分（scoreVideoMatch > 0）后的按分数降序列表，每站每片去重；覆盖层侧栏与 popup 共用同一消费口径。
+- **逐源死线（per-source deadline）**：聚合搜索/选优的超时语义——每个源独立 race 死线（搜索 5s），超时只丢该源、保留其余源已完成结果；**禁止回退为「全局超时全弃」**（32 真源下会把快源结果清零，爱奇艺真页复现）。
+- **渐进式选优（progressive select）**：autoSelect 不等全量搜索——逐源落定立刻打分广播候选，精确命中（满分）立即开试，非精确给 700ms 宽限窗让快源一起到位；尝试与搜索并行、后到结果实时补进候选列表。
+- **源桥（extension-bridge）**：桌面端暴露源清单给插件的 localhost 只读通道（`electron/extension-bridge-service.js`，端口窗 29070-29089，推送缓存 + executeJavaScript 按需拉双保险）；插件侧探测/拉取在 `shared/desktop-sync.ts`。契约常量单一事实源 `packages/shared/src/extension-bridge/contracts.ts`。
+- **深链接力（deep link relay）**：覆盖层「桌面端」按钮把当前流经 `zplayer://play?url=` 交给桌面端继续播。冷启动 = 主进程暂存 argv URL、渲染层 onMounted 主动拉取（`zplayer:deep-link:take`）；热启动 = second-instance 按主框加载状态直推或转暂存。
+- **双层源存储（two-layer sites）**：插件 chrome.storage 的本地层 `zplayer:sites`（编辑唯一写入面）+ 桌面层 `zplayer:desktop-sites`（同步整层替换）；`loadSites()` 合并（id + url|type 双键去重、本地优先）。红线：options 编辑面绝不把合并列表写回本地层。

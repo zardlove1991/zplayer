@@ -1,0 +1,119 @@
+// 覆盖层播放器生命周期（深 seam）：DPlayer 1.27.1 + hls.js customType + 广告剥离 loader
+// + 静音自启 + 倍速记忆。接口只有 play(url) / destroy()——调用方不感知 DPlayer 内部。
+// HLS 走 DPlayer video.customType 自定义驱动（DPlayer 1.27.1 对 pluginOptions.hls 浅合并
+// 会丢 pLoader——desktop Player.vue 同款教训），pLoader 即 m3u8 广告剥离。
+// DPlayer 样式打包在 UMD JS 里由 style-loader 注入 document.head，进不了 shadow DOM——
+// 从 head 镜像一份 .dplayer 规则进 shadow root（幂等）。
+import Hls from 'hls.js'
+import DPlayer from 'dplayer'
+import type { DPlayerOptions } from 'dplayer'
+import { createAdStripLoader } from './ad-strip-loader'
+
+const NATIVE_MEDIA_RE = /\.(mp4|mkv|webm|flv)(?:[?#]|$)/i
+// DPlayer 设置齿轮内置倍速面板，档位对齐桌面端常用集
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
+
+/** DPlayer 样式从 document.head 镜像进 shadow root（style-loader 注入 head，shadow 内不可见） */
+export function mirrorDPlayerCss(shadow: ShadowRoot): boolean {
+  if (shadow.querySelector('style[data-zp-dplayer]')) return true
+  const src = Array.from(document.head.querySelectorAll('style'))
+    .find(s => (s.textContent || '').includes('.dplayer'))
+  if (!src?.textContent) return false
+  const st = document.createElement('style')
+  st.dataset.zpDplayer = '1'
+  st.textContent = src.textContent
+  shadow.appendChild(st)
+  return true
+}
+
+export interface OverlayPlayer {
+  /** 播放新地址：native 直链走 DPlayer 原生，其余走 customHls + 广告剥离 */
+  play(url: string): void
+  destroy(): void
+}
+
+export function createOverlayPlayer(
+  container: HTMLElement,
+  shadow: ShadowRoot,
+  opts: { onFatal: (msg: string) => void },
+): OverlayPlayer {
+  let player: DPlayer | null = null
+  let hls: Hls | null = null
+  let currentRate = 1
+
+  function destroyPlayer() {
+    if (hls) {
+      try { hls.destroy() }
+      catch { /* 已断 */ }
+      hls = null
+    }
+    if (player) {
+      try { player.destroy() }
+      catch { /* 已断 */ }
+      player = null
+    }
+  }
+
+  function play(url: string) {
+    destroyPlayer()
+    mirrorDPlayerCss(shadow) // 镜像兜底：极端时序下挂载时 head 还没有
+    if (!url) {
+      opts.onFatal('无可播地址')
+      return
+    }
+    // mp4/mkv/webm/flv 直链走 DPlayer 原生；其余（m3u8/未知扩展名）走 customHls + ad-strip
+    const useHls = !NATIVE_MEDIA_RE.test(url) && Hls.isSupported()
+    const options: DPlayerOptions = {
+      container,
+      lang: 'zh-cn',
+      theme: '#56d4ff',
+      autoplay: false,
+      volume: 1,
+      hotkey: true,
+      playbackSpeed: SPEEDS,
+      video: { url, type: useHls ? 'customHls' : 'normal' },
+    }
+    if (useHls) {
+      options.video!.customType = {
+        customHls: (video: HTMLVideoElement) => {
+          if (hls) {
+            try { hls.destroy() }
+            catch { /* 已断 */ }
+          }
+          // loader 三字段全接 relay（P0-1）：pLoader=playlist / fLoader=ts 段 / loader=兜底
+          // （AES key 等）——content script 的任何直连（XHR/fetch）都以宿主页 origin 发出，
+          // 跨域 CDN 会被 CORS 拦（host_permissions 不豁免），只漏一个字段就是半个黑屏。
+          // 同一工厂按 responseType 分流（playlist text + strip / 段 arraybuffer 透传）。
+          const inst = new Hls({
+            pLoader: createAdStripLoader(),
+            fLoader: createAdStripLoader(),
+            loader: createAdStripLoader(),
+          })
+          hls = inst
+          inst.loadSource(url)
+          inst.attachMedia(video)
+          // 静音启动过自动播放策略，500ms 后出声（desktop 同款）
+          inst.on(Hls.Events.MANIFEST_PARSED, () => {
+            video.muted = true
+            video.play().catch(() => { /* 等用户点播放 */ })
+            setTimeout(() => { video.muted = false }, 500)
+          })
+          inst.on(Hls.Events.ERROR, (_e, data) => {
+            if (data.fatal && hls === inst) opts.onFatal(`播放失败：${data.details || data.type}`)
+          })
+        },
+      }
+    }
+    player = new DPlayer(options)
+    const video = player.video
+    video.playbackRate = currentRate
+    video.onratechange = () => { currentRate = video.playbackRate }
+    // 直链没有 customHls 里的静音自启链路，这里补一拍（接管动作自带 user activation）
+    if (!useHls) video.play().catch(() => { /* 等用户点播放 */ })
+  }
+
+  return {
+    play,
+    destroy: destroyPlayer,
+  }
+}

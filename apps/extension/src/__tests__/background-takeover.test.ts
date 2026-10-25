@@ -15,7 +15,7 @@ import { createAdapter } from '@zplayer/shared/video'
 
 const mockedCreateAdapter = vi.mocked(createAdapter)
 
-const state = { sites: [] as Site[] }
+const state = { sites: [] as Site[], desktopSites: [] as Site[] }
 let onMessageListener: ((msg: unknown, sender: unknown, sendResponse: (r: unknown) => void) => unknown) | undefined
 let onConnectHandler: ((port: any) => void) | undefined
 
@@ -49,7 +49,16 @@ describe('takeover Port 自动选优', () => {
       },
       storage: {
         local: {
-          get: async (key: string) => ({ [key]: state.sites }),
+          // loadSites 现按数组 key 一次读两层（本地/桌面），桩要按数组语义逐 key 应答
+          get: async (keys: string | string[]) => {
+            const arr = Array.isArray(keys) ? keys : [keys]
+            const out: Record<string, unknown> = {}
+            for (const k of arr) {
+              if (k === 'zplayer:sites') out[k] = state.sites
+              else if (k === 'zplayer:desktop-sites') out[k] = state.desktopSites
+            }
+            return out
+          },
         },
       },
     }

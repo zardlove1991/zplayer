@@ -1,14 +1,15 @@
 // service worker：聚合搜索编排 + adapter 宿主 + 集数解析（resolve-play）+ 自动选优（takeover Port）。
 // SW 是临时的（~30s 无活动被杀）——按 chrome-extensions skill 规则 #7，状态不进全局变量，
-// 每次搜索/解析从 chrome.storage 现读源列表。跨源并发语义照抄 desktop useFilm().crossSourceSearch：
-// 每源 20 条 / 整体 8s 超时（超时丢弃部分结果，确定性语义）/ capabilities.search 门控 / 单源失败静默空。
+// 每次搜索/解析从 chrome.storage 现读源列表。跨源并发语义：每源 20 条 / 逐源 5s 死线
+// （超时只丢该源、保留其余源已完成结果——对齐 desktop 批次 B，2026-10-25 真爱奇艺页复现
+// 旧「整体超时全弃」语义在 32 真源下清零快源结果）/ capabilities.search 门控 / 单源失败静默空。
 //
 // resolve-play 解析链与 desktop usePlaybackSource::resolvePlaybackSource 同源：
 // DIRECT 直通 → adapter.getPlayUrl → resolveMediaFromPlayPage（shared，播放页抓流兜底）。
 //
 // takeover（批3）：自动选优走 chrome.runtime.connect Port 流式回传进度（候选 k/N）——
 // 降级链逐候选试 detail→集数对齐→解析，首个成功开播；全失败如实回带分数候选列表供手动换源。
-import { createAdapter, resolveMediaFromPlayPage, scoreVideoMatch } from '@zplayer/shared/video'
+import { createAdapter, resolveMediaFromPlayPage } from '@zplayer/shared/video'
 import { bytesToBase64 } from '@zplayer/shared/core'
 import { installExtensionHttp } from '../shared/http'
 import type {
@@ -24,11 +25,16 @@ import type {
 import { isBackgroundRequest } from '../shared/messages'
 import { DIRECT_MEDIA_URL, episodeNumberFromName, parseEpisodeCompound } from '../shared/episodes'
 import { enabledSites, loadSites } from '../shared/sites'
+import { syncDesktopSites } from '../shared/desktop-sync'
+import { createProgressiveSearch } from './progressive-search'
 
 installExtensionHttp()
 
 const PER_SOURCE_LIMIT = 20
-const SEARCH_TIMEOUT_MS = 8000
+/** 逐源死线（对齐 desktop 批次 B 语义）：超时只丢该源、保留其余源已完成的结果。
+ *  搜索是廉价探针，5s 内答不上的 CMS 端点对「接管秒开」没有价值（detail/resolve 各有
+ *  自己的超时不受此限）；配合 mergeSites 的端点去重把首次接管压回 ~5s（2026-10-25）。 */
+const PER_SOURCE_TIMEOUT_MS = 5000
 /** 自动选优最多尝试的候选数（按分数降序取前 N——全量试完太慢，8 个覆盖绝大多数场景） */
 const TAKEOVER_MAX_CANDIDATES = 8
 
@@ -54,17 +60,18 @@ async function crossSearch(keyword: string): Promise<{ hits: SearchHit[], source
   const sites = enabledSites(await loadSites())
 
   let timedOut = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const results = await Promise.race([
-    Promise.all(sites.map(s => searchOne(s, kw))),
-    new Promise<SearchHit[][]>((resolve) => {
-      timer = setTimeout(() => {
+  const timers: ReturnType<typeof setTimeout>[] = []
+  // 逐源死线 race：慢源被击落只损失自己（timedOut 标记），快源结果全部保留
+  const results = await Promise.all(sites.map(s => Promise.race([
+    searchOne(s, kw),
+    new Promise<SearchHit[]>((resolve) => {
+      timers.push(setTimeout(() => {
         timedOut = true
-        resolve(sites.map(() => [] as SearchHit[]))
-      }, SEARCH_TIMEOUT_MS)
+        resolve([])
+      }, PER_SOURCE_TIMEOUT_MS))
     }),
-  ])
-  if (timer) clearTimeout(timer)
+  ])))
+  for (const t of timers) clearTimeout(t)
   return { hits: results.flat(), sourceCount: sites.length, timedOut }
 }
 
@@ -180,6 +187,16 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: B
       else if (req.type === 'relay-fetch') {
         sendResponse(await relayFetch(req.url, req.responseType))
       }
+      else if (req.type === 'sync-desktop-sites') {
+        // 一键同步桌面源（options 页与接管空态共用）；必须在 resolve-play 兜底 else 之前
+        const r = await syncDesktopSites()
+        sendResponse({ ok: true, kind: 'sync-desktop-sites', count: r.count, skipped: r.skipped, syncedAt: r.syncedAt })
+      }
+      else if (req.type === 'open-options') {
+        // content script 无 chrome.runtime.openOptionsPage，SW 代开
+        await chrome.runtime.openOptionsPage()
+        sendResponse({ ok: true, kind: 'open-options' })
+      }
       else {
         const r = await resolvePlay(req.siteId, req.videoId, req.episodeIndex, req.episodeNumber)
         sendResponse({ ok: true, kind: 'resolve-play', ...r })
@@ -221,61 +238,63 @@ async function autoSelect(port: chrome.runtime.Port, req: TakeoverRequest): Prom
     return
   }
 
-  const { hits, timedOut } = await crossSearch(keyword)
-  // 打分过滤 0 分、按分数降序、每站每片去重（语义照抄 useSourceSwitch().searchAlternatives）
-  const seen = new Set<string>()
-  const candidates: ScoredCandidate[] = hits
-    .filter(h => h.video?.name)
-    .map(h => ({
-      siteId: h.siteId,
-      siteName: h.siteName,
-      videoId: h.video.id,
-      videoName: h.video.name,
-      year: h.video.year,
-      last: h.video.last,
-      score: scoreVideoMatch(keyword, h.video as any),
-    }))
-    .filter(c => c.score > 0)
-    .filter((c) => {
-      const key = `${c.siteId}|${c.videoId}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    .sort((a, b) => b.score - a.score)
+  const sites = enabledSites(await loadSites())
+  const ps = createProgressiveSearch(sites, keyword, {
+    deadlineMs: PER_SOURCE_TIMEOUT_MS,
+    searchOne,
+    onCandidates: cands => post(port, { type: 'candidates', candidates: [...cands] }),
+  })
 
-  post(port, { type: 'candidates', candidates })
-
-  const trying = candidates.slice(0, TAKEOVER_MAX_CANDIDATES)
-  for (let i = 0; i < trying.length; i++) {
-    const cand = trying[i]
-    post(port, { type: 'progress', tried: i + 1, total: trying.length, siteName: cand.siteName })
+  // 尝试循环：firstViable 后按分数开试（takeNext 与 waitForNew 同步相邻，无丢信号窗口）
+  await ps.firstViable()
+  const tried = new Set<string>()
+  let chosen: ScoredCandidate | null = null
+  let result: Awaited<ReturnType<typeof resolvePlay>> | null = null
+  while (!result) {
+    const cand = ps.takeNext(tried)
+    if (!cand) {
+      if (ps.searchOver) break
+      await ps.waitForNew()
+      continue
+    }
+    if (tried.size >= TAKEOVER_MAX_CANDIDATES) break
+    tried.add(`${cand.siteId}|${cand.videoId}`)
+    const remaining = ps.candidates.filter(c => !tried.has(`${c.siteId}|${c.videoId}`)).length
+    post(port, { type: 'progress', tried: tried.size, total: tried.size + remaining, siteName: cand.siteName })
     try {
       const r = await resolvePlay(cand.siteId, cand.videoId, undefined, req.episode)
-      post(port, {
-        type: 'done',
-        ok: true,
-        url: r.url,
-        name: r.name,
-        episodes: r.episodes,
-        currentIndex: r.currentIndex,
-        resolvedVia: r.resolvedVia,
-        chosen: cand,
-        candidates,
-      })
-      return
+      result = r
+      chosen = cand
     }
     catch {
       // 该候选不可用（详情挂/无集/解析失败）——降级下一个，不中断
     }
   }
+  ps.destroy()
 
-  const why = timedOut
-    ? '搜索整体超时（最慢源拖死，可重试）。'
-    : !hits.length
-      ? '源里没有这部内容。试试在源管理里加源，或换个关键词。'
-      : !candidates.length
-        ? `搜到 ${hits.length} 条结果但没有标题匹配的（0 分候选全部过滤）。`
-        : `已试 ${trying.length} 个候选都不可用（详情失败或无集）。可手动从候选列表选择。`
-  post(port, { type: 'done', ok: false, error: why, candidates })
+  if (result && chosen) {
+    post(port, {
+      type: 'done',
+      ok: true,
+      url: result.url,
+      name: result.name,
+      episodes: result.episodes,
+      currentIndex: result.currentIndex,
+      resolvedVia: result.resolvedVia,
+      chosen,
+      candidates: [...ps.candidates],
+    })
+    return
+  }
+
+  const why = ps.timedOut && !ps.hitCount
+    ? '部分源超时且没有可用结果（可重试）。'
+    : ps.timedOut
+      ? '部分源超时（已用其余源的可用结果，可重试）。'
+      : !ps.hitCount
+        ? '源里没有这部内容，或还没有配置源。可点「同步桌面源」从桌面端一键拉取。'
+        : !ps.candidates.length
+          ? `搜到 ${ps.hitCount} 条结果但没有标题匹配的（0 分候选全部过滤）。`
+          : `已试 ${tried.size} 个候选都不可用（详情失败或无集）。可手动从候选列表选择。`
+  post(port, { type: 'done', ok: false, error: why, candidates: [...ps.candidates] })
 }

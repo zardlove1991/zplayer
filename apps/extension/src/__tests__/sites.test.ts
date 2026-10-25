@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { Site } from '@zplayer/shared/video'
 import {
   enabledSites,
+  mapDesktopSitesPayload,
   mapZplayerJsonSites,
+  mergeSites,
   parsePastedJson,
   removeSites,
   subscriptionIdFromJson,
@@ -149,5 +151,62 @@ describe('mapZplayerJsonSites', () => {
     expect(sites[0].enabled).toBe(false)
     expect(sites[0].ext).toEqual({ playUrl: 'https://p' })
     expect(sites[1].ext).toBeUndefined()
+  })
+})
+
+describe('mergeSites（两层合并口径）', () => {
+  it('id 去重、本地层优先、本地在前桌面在后', () => {
+    const local = [s('a'), s('b')]
+    const desktop = [s('b', { name: '桌面同名b' }), s('c'), s('d')]
+    const out = mergeSites(local, desktop)
+    expect(out.map(x => x.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(out.find(x => x.id === 'b')?.name).toBe('b') // 本地副本赢
+  })
+
+  it('两层都空 → 空数组；单层空 → 另一层原样', () => {
+    expect(mergeSites([], [])).toEqual([])
+    expect(mergeSites([], [s('x')]).map(x => x.id)).toEqual(['x'])
+    expect(mergeSites([s('y')], []).map(x => x.id)).toEqual(['y'])
+  })
+
+  it('url|type 端点去重：不同 id 同一端点只搜一次（本地层优先）', () => {
+    // 粘贴导入（json_ id）/ 桌面同步（uuid id）三路来源会把同一端点带成多份
+    const local = [s('json_a', { url: 'https://cj.example.com/vod' })]
+    const desktop = [s('uuid-1', { url: 'https://CJ.example.com/vod/' }), s('uuid-2', { url: 'https://other.example.com/api' })]
+    const out = mergeSites(local, desktop)
+    expect(out.map(x => x.id)).toEqual(['json_a', 'uuid-2']) // 同端点（含大小写/尾斜杠差异）的 uuid-1 被去重
+  })
+})
+
+describe('mapDesktopSitesPayload（桌面载荷过滤面）', () => {
+  it('emby / 桌面停用 / 非 http(s) / 未知 type 跳过并给原因，合法条目收', () => {
+    const { sites, skipped } = mapDesktopSitesPayload([
+      { id: 'ok1', name: '量子', url: 'https://cj.example.com/vod', type: 't1', enabled: true, ext: { playUrl: 'p' } },
+      { id: 'ok2', name: '无enabled字段', url: 'https://ok2.example.com', type: 't0' },
+      { id: 'emb', name: 'Emby', url: 'https://e.example.com', type: 'emby', enabled: true },
+      { id: 'off', name: '停用', url: 'https://o.example.com', type: 't1', enabled: false },
+      { id: 'bad', name: '坏url', url: 'notaurl', type: 't1', enabled: true },
+      { id: 'unk', name: '怪type', url: 'https://u.example.com', type: 't9', enabled: true },
+    ])
+    expect(sites.map(x => x.id)).toEqual(['ok1', 'ok2'])
+    expect(sites[0].ext).toEqual({ playUrl: 'p' })
+    expect(sites[0].enabled).toBe(true)
+    expect(skipped.map(x => x.name)).toEqual(['Emby', '停用', '坏url', '怪type'])
+    expect(skipped[0].reason).toContain('Emby 凭据只在桌面端')
+    expect(skipped[1].reason).toContain('桌面端已停用')
+  })
+
+  it('层内 id 重复静默去重；缺 id 跳过；非数组载荷给 skipped 原因', () => {
+    const dup = mapDesktopSitesPayload([
+      { id: 'x', name: 'a', url: 'https://x.example.com', type: 't1', enabled: true },
+      { id: 'x', name: 'b', url: 'https://x.example.com', type: 't1', enabled: true },
+      { name: '无id', url: 'https://n.example.com', type: 't1', enabled: true },
+    ])
+    expect(dup.sites).toHaveLength(1)
+    expect(dup.skipped.map(x => x.name)).toEqual(['无id'])
+
+    const bad = mapDesktopSitesPayload({ nope: true })
+    expect(bad.sites).toHaveLength(0)
+    expect(bad.skipped[0].reason).toContain('不是数组')
   })
 })

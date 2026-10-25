@@ -1,6 +1,6 @@
 // SW 消息路径编排测试：从真实 chrome.runtime.onMessage listener 入口打（不为测试改生产代码）。
 // 锁五条语义：capabilities.search 门控 / 每源 20 条截断 / 单源失败静默空结果不拖垮全局 /
-// 禁用源不参与 / 8s 整体超时丢弃部分结果（timedOut 如实上报）。
+// 禁用源不参与 / 逐源 5s 死线只丢该源（timedOut 如实上报）。
 //
 // background 模块顶层只求值一次（动态 import 有模块缓存），listener 注册进首个 chrome stub——
 // 所以 stub 全文件单例，用可变 state.sites 换每个用例的数据，不重建 chrome 对象。
@@ -21,7 +21,7 @@ import { createAdapter } from '@zplayer/shared/video'
 
 const mockedCreateAdapter = vi.mocked(createAdapter)
 
-const state = { sites: [] as Site[] }
+const state = { sites: [] as Site[], desktopSites: [] as Site[] }
 let listener: ((msg: unknown, sender: unknown, sendResponse: (r: unknown) => void) => unknown) | undefined
 
 function invokeSearch(keyword: string, onResponse?: (r: unknown) => void): unknown {
@@ -52,7 +52,16 @@ describe('background 聚合搜索编排', () => {
       },
       storage: {
         local: {
-          get: async (key: string) => ({ [key]: state.sites }),
+          // loadSites 现按数组 key 一次读两层（本地/桌面），桩要按数组语义逐 key 应答
+          get: async (keys: string | string[]) => {
+            const arr = Array.isArray(keys) ? keys : [keys]
+            const out: Record<string, unknown> = {}
+            for (const k of arr) {
+              if (k === 'zplayer:sites') out[k] = state.sites
+              else if (k === 'zplayer:desktop-sites') out[k] = state.desktopSites
+            }
+            return out
+          },
         },
       },
     }
@@ -122,24 +131,56 @@ describe('background 聚合搜索编排', () => {
     expect(mockedCreateAdapter).not.toHaveBeenCalled()
   })
 
-  it('8s 整体超时：丢弃部分结果、全部置空、timedOut 如实上报（确定性语义）', async () => {
+  it('逐源死线：慢源被击落只丢自己，快源结果保留；timedOut 如实上报', async () => {
+    vi.useFakeTimers()
+    state.sites = [site('fast'), site('slow'), site('also-slow')]
+
+    mockedCreateAdapter.mockImplementation(((s: Site) => {
+      if (s.id === 'fast') {
+        return {
+          capabilities: { search: true },
+          search: async () => ({ list: [{ id: 'v1', name: '测试连续剧' }] }),
+        }
+      }
+      // 慢源永不 resolve：被逐源死线击落
+      return {
+        capabilities: { search: true },
+        search: () => new Promise(() => {}),
+      }
+    }) as any)
+
+    let reply: any
+    invokeSearch('测试', (r) => {
+      reply = r
+    })
+    await vi.advanceTimersByTimeAsync(5000)
+    await vi.waitFor(() => expect(reply).toBeDefined())
+    expect(reply.ok).toBe(true)
+    expect(reply.timedOut).toBe(true)
+    expect(reply.sourceCount).toBe(3)
+    expect(reply.hits).toHaveLength(1) // 快源结果存活（旧「整体超时全弃」语义下这里是 0）
+    expect(reply.hits[0].siteId).toBe('fast')
+    vi.useRealTimers()
+  })
+
+  it('全部源都慢 → 击落后空结果 + timedOut（确定性语义）', async () => {
     vi.useFakeTimers()
     state.sites = [site('slow'), site('also-slow')]
 
     mockedCreateAdapter.mockImplementation((() => ({
       capabilities: { search: true },
-      search: () => new Promise(() => {}), // 永不 resolve：模拟冷启动最慢源
+      search: () => new Promise(() => {}),
     })) as any)
 
     let reply: any
     invokeSearch('x', (r) => {
       reply = r
     })
-    await vi.advanceTimersByTimeAsync(8000)
+    await vi.advanceTimersByTimeAsync(5000)
     await vi.waitFor(() => expect(reply).toBeDefined())
     expect(reply.ok).toBe(true)
     expect(reply.timedOut).toBe(true)
-    expect(reply.hits).toHaveLength(0) // 部分结果不聚合
+    expect(reply.hits).toHaveLength(0)
     expect(reply.sourceCount).toBe(2)
     vi.useRealTimers()
   })

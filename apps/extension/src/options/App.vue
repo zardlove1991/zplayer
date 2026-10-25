@@ -4,7 +4,9 @@ import { fetchTvboxConfig, mapSiteToSite, parseTvboxConfig } from '@zplayer/shar
 import { probeSite } from '@zplayer/shared/video'
 import type { Site } from '@zplayer/shared/video'
 import {
-  loadSites,
+  loadDesktopSites,
+  loadDesktopSyncedAt,
+  loadLocalSites,
   mapZplayerJsonSites,
   newManualSiteId,
   parsePastedJson,
@@ -17,6 +19,7 @@ import {
   validateManualSiteInput,
 } from '../shared/sites'
 import { installExtensionHttp } from '../shared/http'
+import type { BackgroundResponse } from '../shared/messages'
 
 // options 页自己也要注入 http：fetchTvboxConfig/probeSite 都走 useHttpClient
 installExtensionHttp()
@@ -33,11 +36,19 @@ const SITE_TYPES: { value: Site['type'], label: string }[] = [
   { value: 'emby', label: 'emby' },
 ]
 
+// 编辑面只装本地层（F1）：persist 永远只写 zplayer:sites——绝不把合并列表写回本地层，
+// 否则桌面层被本地副本遮蔽、桌面端删掉的源在插件里永远清不掉。
 const sites = ref<Site[]>([])
 const loading = ref(true)
+// 桌面层只读展示（由「同步桌面源」整层替换管理，本页不提供编辑面）
+const desktopSites = ref<Site[]>([])
+const desktopSyncedAt = ref(0)
 
 onMounted(async () => {
-  sites.value = await loadSites()
+  const [local, desktop, syncedAt] = await Promise.all([loadLocalSites(), loadDesktopSites(), loadDesktopSyncedAt()])
+  sites.value = local
+  desktopSites.value = desktop
+  desktopSyncedAt.value = syncedAt
   loading.value = false
 })
 
@@ -200,6 +211,62 @@ async function importJson() {
   }
 }
 
+// 文件导入 = 读文本进 jsonText 走同一条 importJson 管线（剪贴板通道的第二形态）
+async function onPickJsonFile(ev: Event) {
+  const file = (ev.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try {
+    jsonText.value = await file.text()
+    await importJson()
+  }
+  catch (err) {
+    jsonSummary.value = `✗ 读取文件失败：${err instanceof Error ? err.message : String(err)}`
+  }
+  finally {
+    ;(ev.target as HTMLInputElement).value = '' // 同名文件可重复选
+  }
+}
+
+// ---------- 桌面端同步（options 入口；与接管覆盖层空态共用同一条 SW 消息，单实现双入口） ----------
+const desktopSyncing = ref(false)
+const syncSummary = ref('')
+
+function fmtSyncedAt(ts: number): string {
+  if (!ts) return '从未同步'
+  const d = new Date(ts)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+async function syncDesktop() {
+  if (desktopSyncing.value) return
+  desktopSyncing.value = true
+  syncSummary.value = '探测桌面端中…（127.0.0.1，需桌面端在本机运行）'
+  try {
+    const resp = (await chrome.runtime.sendMessage({ type: 'sync-desktop-sites' })) as BackgroundResponse | undefined
+    if (!resp?.ok || !('kind' in resp) || resp.kind !== 'sync-desktop-sites') {
+      syncSummary.value = `✗ ${resp && resp.ok === false ? resp.error : '响应异常'}`
+      return
+    }
+    desktopSites.value = await loadDesktopSites()
+    desktopSyncedAt.value = resp.syncedAt
+    syncSummary.value = resp.count
+      ? `✓ 已同步 ${resp.count} 个源${resp.skipped.length ? ` · 跳过 ${resp.skipped.length} 个（如：${resp.skipped[0].name}——${resp.skipped[0].reason}）` : ''}。drpy 类源需桌面端运行中。`
+      : `桌面端没有可同步的源${resp.skipped.length ? `（跳过 ${resp.skipped.length} 个，如：${resp.skipped[0].name}——${resp.skipped[0].reason}）` : ''}`
+  }
+  catch (err) {
+    syncSummary.value = `✗ ${err instanceof Error ? err.message : String(err)}`
+  }
+  finally {
+    desktopSyncing.value = false
+  }
+}
+
+// summary 文案按 ✓/✗ 前缀自动着色（沿用既有前缀约定）
+function noteClass(s: string): string {
+  return s.startsWith('✓') ? 'ok' : s.startsWith('✗') ? 'err' : ''
+}
+
 // ---------- 源列表 ----------
 async function onToggle(site: Site, enabled: boolean) {
   sites.value = await persist(toggleSite(sites.value, site.id, enabled))
@@ -237,73 +304,128 @@ async function onToggleAdStrip(enabled: boolean) {
 
 <template>
   <div class="page">
-    <h1>zplayer 接管助手 · 源管理</h1>
-    <p class="hint">插件不带任何内置源。手动添加 CMS API，或粘贴 TVBox 订阅链接批量导入。导好的源供搜索与（批2）页面接管使用。</p>
+    <div class="atmo" aria-hidden="true"></div>
 
-    <section>
-      <h2>手动添加</h2>
+    <header class="masthead">
+      <div class="brand-row">
+        <svg class="wave" viewBox="0 0 44 12" aria-hidden="true">
+          <polyline points="0,6 6,6 9,1 13,11 17,3 21,9 25,6 30,6 33,2 37,10 41,6 44,6" />
+        </svg>
+        <span class="brand">zplayer 接管助手</span>
+      </div>
+      <h1>源管理</h1>
+      <p class="lede">插件不带任何内置源。装了 zplayer 桌面端就点「从桌面端同步」一键拉取；否则手动添加 CMS API，或粘贴 TVBox 订阅链接批量导入。</p>
+      <div class="meters">
+        <span class="meter"><i class="led" :class="{ on: sites.length > 0 }"></i>本地源 <b>{{ sites.length }}</b></span>
+        <span class="meter"><i class="led" :class="{ on: desktopSites.length > 0 }"></i>桌面源 <b>{{ desktopSites.length }}</b></span>
+      </div>
+    </header>
+
+    <section class="mod">
+      <div class="mod-head"><h2>从桌面端同步</h2></div>
+      <p class="hint">本机运行 zplayer 桌面端时点下方按钮一键拉取源列表（桌面端「设置 → 浏览器插件」可看通道状态）。同步不成功时改用剪贴板：桌面端「设置 → 浏览器插件 → 复制源清单」，然后到「JSON 配置导入」粘贴。仅在桌面端启用的源会同步；Emby 源带本机凭据不同步。drpy 类源需桌面端保持运行。</p>
+      <div class="row">
+        <button type="button" class="btn primary" :disabled="desktopSyncing" @click="syncDesktop">
+          <i v-if="desktopSyncing" class="spin" aria-hidden="true"></i>{{ desktopSyncing ? '同步中…' : '⟳ 同步桌面源' }}
+        </button>
+        <span v-if="desktopSites.length || desktopSyncedAt" class="readout">已同步 {{ desktopSites.length }} · {{ fmtSyncedAt(desktopSyncedAt) }}</span>
+      </div>
+      <p v-if="syncSummary" class="note" :class="noteClass(syncSummary)">{{ syncSummary }}</p>
+    </section>
+
+    <section class="mod">
+      <div class="mod-head"><h2>手动添加</h2></div>
       <form class="row" @submit.prevent="addSite">
         <input v-model="form.name" placeholder="源名称（如：量子资源）" />
-        <input v-model="form.url" placeholder="CMS API 地址 http(s)://" class="grow" />
+        <input v-model="form.url" placeholder="CMS API 地址 http(s)://" class="grow mono" />
         <select v-model="form.type">
           <option v-for="t in SITE_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
         </select>
-        <button type="button" :disabled="probing" @click="probe">{{ probing ? '探测中…' : '探测定型' }}</button>
-        <button type="submit">添加</button>
+        <button type="button" class="btn" :disabled="probing" @click="probe">{{ probing ? '探测中…' : '探测定型' }}</button>
+        <button type="submit" class="btn primary">添加</button>
       </form>
-      <p v-if="probeNote" class="note">{{ probeNote }}</p>
-      <p v-if="formError" class="note error">{{ formError }}</p>
+      <p v-if="probeNote" class="note" :class="noteClass(probeNote)">{{ probeNote }}</p>
+      <p v-if="formError" class="note err">{{ formError }}</p>
     </section>
 
-    <section>
-      <h2>TVBox 订阅导入</h2>
+    <section class="mod">
+      <div class="mod-head"><h2>TVBox 订阅导入</h2></div>
       <form class="row" @submit.prevent="importTvbox">
-        <input v-model="tvboxUrl" placeholder="订阅 URL http(s)://" class="grow" />
-        <button type="submit" :disabled="importing">{{ importing ? '导入中…' : '导入' }}</button>
+        <input v-model="tvboxUrl" placeholder="订阅 URL http(s)://" class="grow mono" />
+        <button type="submit" class="btn primary" :disabled="importing">{{ importing ? '导入中…' : '导入' }}</button>
       </form>
-      <p v-if="importSummary" class="note">{{ importSummary }}</p>
+      <p v-if="importSummary" class="note" :class="noteClass(importSummary)">{{ importSummary }}</p>
     </section>
 
-    <section>
-      <h2>JSON 配置导入（粘贴）</h2>
+    <section class="mod">
+      <div class="mod-head"><h2>JSON 配置导入</h2></div>
       <p class="hint">直接粘贴配置文本，两种格式通吃：TVBox 单仓配置（{"sites":[…]}/多仓 urls）、zplayer 源数组（[{"name","url","type"}]）。内容哈希锚定 id，同内容重复导入幂等。</p>
-      <textarea v-model="jsonText" class="json-box" rows="5" placeholder='{"sites":[{"key":"量子","name":"量子资源","type":1,"api":"https://cj.lziapi.com/vod"}]}  或  [{"name":"量子资源","url":"https://cj.lziapi.com/vod","type":"t1"}]'></textarea>
+      <textarea v-model="jsonText" class="json-box mono" rows="5" placeholder='{"sites":[{"key":"量子","name":"量子资源","type":1,"api":"https://cj.lziapi.com/vod"}]}  或  [{"name":"量子资源","url":"https://cj.lziapi.com/vod","type":"t1"}]'></textarea>
       <div class="row">
-        <button type="button" :disabled="jsonImporting" @click="importJson">{{ jsonImporting ? '导入中…' : '导入 JSON' }}</button>
+        <button type="button" class="btn primary" :disabled="jsonImporting" @click="importJson">{{ jsonImporting ? '导入中…' : '导入 JSON' }}</button>
+        <input type="file" accept=".json,application/json,text/plain" class="file-input" @change="onPickJsonFile" />
       </div>
-      <p v-if="jsonSummary" class="note">{{ jsonSummary }}</p>
+      <p v-if="jsonSummary" class="note" :class="noteClass(jsonSummary)">{{ jsonSummary }}</p>
     </section>
 
-    <section>
-      <h2>源列表（{{ sites.length }}）</h2>
-      <p v-if="loading">加载中…</p>
-      <p v-else-if="!sites.length" class="hint">还没有源。上面任选一种方式添加。</p>
-      <table v-else>
-        <thead>
-          <tr><th>启用</th><th>名称</th><th>类型</th><th>地址</th><th></th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="site in sites" :key="site.id">
-            <td><input :checked="site.enabled !== false" type="checkbox" @change="onToggle(site, ($event.target as HTMLInputElement).checked)" /></td>
-            <td>{{ site.name }}</td>
-            <td><code>{{ site.type }}</code></td>
-            <td class="url">{{ site.url }}</td>
-            <td><button @click="onRemove(site)">删除</button></td>
-          </tr>
-        </tbody>
-      </table>
+    <section class="mod">
+      <div class="mod-head">
+        <h2>源列表</h2>
+        <span v-if="desktopSites.length" class="readout">另有桌面同步 {{ desktopSites.length }}</span>
+      </div>
+      <p v-if="loading" class="hint">加载中…</p>
+      <div v-else-if="!sites.length && !desktopSites.length" class="empty">
+        <svg class="wave big" viewBox="0 0 44 12" aria-hidden="true"><polyline points="0,6 6,6 9,1 13,11 17,3 21,9 25,6 30,6 33,2 37,10 41,6 44,6" /></svg>
+        <p>还没有源。上面任选一种方式添加，或从桌面端同步。</p>
+      </div>
+      <div v-if="sites.length" class="strip-table">
+        <table>
+          <thead>
+            <tr><th class="col-chk"></th><th class="col-idx">#</th><th>名称</th><th class="col-type">类型</th><th>地址</th><th class="col-act"></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="(site, i) in sites" :key="site.id" :class="{ off: site.enabled === false }">
+              <td class="col-chk"><input class="chk" :checked="site.enabled !== false" type="checkbox" @change="onToggle(site, ($event.target as HTMLInputElement).checked)" /></td>
+              <td class="col-idx mono">{{ String(i + 1).padStart(2, '0') }}</td>
+              <td class="cell-name">{{ site.name }}</td>
+              <td class="col-type"><code>{{ site.type }}</code></td>
+              <td class="url mono" :title="site.url">{{ site.url }}</td>
+              <td class="col-act"><button class="btn danger" @click="onRemove(site)">删除</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <template v-if="desktopSites.length">
+        <div class="sub-head"><span class="badge">桌面</span>桌面端同步的源（{{ desktopSites.length }}）</div>
+        <p class="hint">由「同步桌面源」整层管理：桌面端删除后重新同步即消失，这里不提供编辑。与上面手动加的源同名同 id 时以手动为准。</p>
+        <div class="strip-table">
+          <table>
+            <thead>
+              <tr><th class="col-idx">#</th><th>名称</th><th class="col-type">类型</th><th>地址</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="(site, i) in desktopSites" :key="site.id" class="row-desktop">
+                <td class="col-idx mono">{{ String(i + 1).padStart(2, '0') }}</td>
+                <td class="cell-name">{{ site.name }}</td>
+                <td class="col-type"><code>{{ site.type }}</code></td>
+                <td class="url mono" :title="site.url">{{ site.url }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
     </section>
 
-    <section>
-      <h2>设置</h2>
+    <section class="mod">
+      <div class="mod-head"><h2>设置</h2></div>
       <div class="toggles">
-        <label>
-          <input :checked="pillEnabled" type="checkbox" @change="onTogglePill(($event.target as HTMLInputElement).checked)" />
-          剧集页显示接管浮条（关闭后仍可从插件弹窗接管）
+        <label class="switch-row">
+          <input class="switch" :checked="pillEnabled" type="checkbox" @change="onTogglePill(($event.target as HTMLInputElement).checked)" />
+          <span class="switch-label">剧集页显示接管浮条<em>关闭后仍可从插件弹窗接管</em></span>
         </label>
-        <label>
-          <input :checked="adStripEnabled" type="checkbox" @change="onToggleAdStrip(($event.target as HTMLInputElement).checked)" />
-          m3u8 广告过滤（ffzy/feifei 等广告 CDN 时长签名剥离）
+        <label class="switch-row">
+          <input class="switch" :checked="adStripEnabled" type="checkbox" @change="onToggleAdStrip(($event.target as HTMLInputElement).checked)" />
+          <span class="switch-label">m3u8 广告过滤<em>ffzy/feifei 等广告 CDN 时长签名剥离</em></span>
         </label>
       </div>
     </section>
@@ -311,24 +433,151 @@ async function onToggleAdStrip(enabled: boolean) {
 </template>
 
 <style scoped>
-.toggles { display: flex; flex-direction: column; gap: 8px; }
-.toggles label { display: flex; align-items: center; gap: 8px; }
-</style>
+/* ===== 午夜调谐台（midnight tuner deck）=====
+   墨蓝黑底 / 荧光青磷光强调 / 视finder 四角括号 / 模块编号 / 等宽读数。
+   不引外部字体（国内网络+离线）：字符感来自 Cascadia/Consolas 等宽、微标签字距、色彩纪律。 */
+.page {
+  --ink0: #070b10; --ink1: #0c131b; --ink2: #111a24; --well: #0a1017;
+  --line: #1b2836; --line2: #24344a;
+  --fg: #dde7f0; --fg-dim: #8fa1b3; --fg-faint: #6b7f94;
+  --cyan: #56d4ff; --cyan-ink: #0e7ec2; --amber: #ffb454; --green: #3ddc84; --red: #ff6b6b;
+  position: relative; max-width: 880px; margin: 0 auto; padding: 34px 22px 64px;
+  color: var(--fg); background: var(--ink0); min-height: 100vh;
+  font: 14px/1.65 system-ui, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  color-scheme: dark;
+}
+.mono { font-family: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Courier New', monospace; }
 
-<style scoped>
-.page { max-width: 860px; margin: 0 auto; padding: 24px 16px; font-size: 14px; }
-h1 { font-size: 20px; }
-h2 { font-size: 15px; margin: 24px 0 8px; }
-.hint { color: #999; }
+/* 氛围层：顶部一束极淡青光，替代死黑底色（无扫描线、无辉光） */
+.atmo { position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(720px 300px at 50% -80px, rgba(86, 212, 255, .06), transparent 70%);
+}
+.masthead, .mod { position: relative; z-index: 1; }
+
+/* ===== 头部：品牌行 + 大标题 + 仪表 ===== */
+.masthead { margin-bottom: 30px; }
+.brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.wave { width: 40px; height: 11px; stroke: var(--cyan); stroke-width: 1.5; fill: none; opacity: .85; }
+.wave.big { width: 88px; height: 24px; }
+.brand { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; font-weight: 600;
+  letter-spacing: .2em; color: #6b7f94; }
+.masthead h1 { font-size: 30px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 8px; color: #eef4f9; }
+.lede { color: var(--fg-dim); font-size: 13px; max-width: 620px; margin: 0 0 16px; }
+.meters { display: flex; gap: 10px; }
+.meter { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .06em;
+  color: var(--fg-dim); border: 1px solid var(--line); border-radius: 4px; padding: 5px 12px;
+  background: rgba(12, 19, 27, .7); }
+.meter b { font-family: 'Cascadia Mono', Consolas, monospace; color: var(--fg); font-size: 12px; }
+
+/* LED：语义状态点（有源/无源），实色无辉光 */
+.led { width: 7px; height: 7px; border-radius: 50%; background: #2a3644; flex: none; }
+.led.on { background: var(--green); }
+
+/* ===== 模块卡：发丝描边 + 入场逐级浮现（reduced-motion 降级见文件尾） ===== */
+.mod { background-color: #0d141d; border: 1px solid var(--line); border-radius: 4px;
+  padding: 20px 22px; margin-bottom: 14px;
+  animation: rise .45s cubic-bezier(.2, .7, .3, 1) both; }
+.mod:nth-of-type(1) { animation-delay: .03s; }
+.mod:nth-of-type(2) { animation-delay: .09s; }
+.mod:nth-of-type(3) { animation-delay: .15s; }
+.mod:nth-of-type(4) { animation-delay: .21s; }
+.mod:nth-of-type(5) { animation-delay: .27s; }
+.mod:nth-of-type(6) { animation-delay: .33s; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+.mod-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.mod-head h2 { font-size: 14.5px; font-weight: 700; letter-spacing: .04em; margin: 0; color: var(--fg); }
+.mod-head .readout, .readout { margin-left: auto; font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px; color: #6b7f94; }
+.row .readout { margin-left: 2px; align-self: center; }
+
+.hint { color: var(--fg-dim); font-size: 12.5px; line-height: 1.75; margin: 0 0 12px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .row input, .row select { min-width: 0; }
 .grow { flex: 1; }
-.json-box { width: 100%; box-sizing: border-box; font: 12px/1.5 ui-monospace, Menlo, monospace;
-  padding: 8px; border: 1px solid #ddd; border-radius: 6px; resize: vertical; }
-.note { color: #666; margin: 6px 0 0; white-space: pre-wrap; }
-.note.error { color: #d63031; }
-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; }
-td.url { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #888; }
-code { background: #f2f2f2; border-radius: 3px; padding: 1px 4px; font-size: 12px; }
+
+input, select, textarea {
+  background: var(--well); color: var(--fg); border: 1px solid var(--line); border-radius: 4px;
+  padding: 9px 12px; font: inherit; outline: none; transition: border-color .15s, box-shadow .15s; }
+input:focus, select:focus, textarea:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(86, 212, 255, .1); }
+input::placeholder, textarea::placeholder { color: #6b7f94; }
+select { cursor: pointer; }
+
+/* 按钮：青色实底主按钮 / 线框次级 / 幽灵红危险；:active 物理下压 */
+.btn { all: unset; box-sizing: border-box; cursor: pointer; padding: 8px 16px; border-radius: 4px;
+  background: var(--ink2); border: 1px solid var(--line2); color: var(--fg);
+  font-size: 12.5px; font-weight: 600; letter-spacing: .03em; transition: all .15s;
+  display: inline-flex; align-items: center; gap: 7px; }
+.btn:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background-color: var(--cyan-ink); border-color: transparent; color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+.btn.primary:hover:not(:disabled) { color: #fff; background-color: #1494d6; }
+.btn.danger { background: transparent; border-color: transparent; color: var(--red); padding: 4px 10px; }
+.btn.danger:hover { border-color: rgba(255, 107, 107, .4); background: rgba(255, 107, 107, .08); }
+.spin { width: 11px; height: 11px; border: 2px solid rgba(255, 255, 255, .35); border-top-color: #fff;
+  border-radius: 50%; animation: rot .7s linear infinite; }
+@keyframes rot { to { transform: rotate(360deg) } }
+
+.json-box { width: 100%; box-sizing: border-box; font-size: 12px; line-height: 1.7;
+  padding: 11px; border-radius: 4px; resize: vertical; margin-bottom: 10px; }
+.file-input { font-size: 12px; color: var(--fg-faint); max-width: 240px; }
+
+.note { color: var(--fg-dim); margin: 12px 0 0; font-size: 12.5px; white-space: pre-wrap;
+  border-left: 2px solid var(--line2); padding-left: 10px; }
+.note.ok { color: var(--green); border-left-color: var(--green); }
+.note.err { color: var(--red); border-left-color: var(--red); }
+
+/* ===== 频道条列表：编号 / 类型芯片 / 等宽地址，行悬浮左缘亮条 ===== */
+.strip-table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; padding: 6px 10px; font-size: 10px; font-weight: 600; color: var(--fg-faint);
+  letter-spacing: .14em; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 10px; border-bottom: 1px solid rgba(27, 40, 54, .5); font-size: 13px; vertical-align: middle; }
+tbody tr { transition: background .12s, box-shadow .12s; }
+tbody tr:hover { background: rgba(86, 212, 255, .045); box-shadow: inset 2px 0 0 var(--cyan); }
+tbody tr:last-child td { border-bottom: none; }
+tr.off .cell-name, tr.off .url { opacity: .45; }
+.col-chk { width: 34px; }
+.col-idx { width: 34px; }
+.col-type { width: 92px; }
+.col-act { width: 56px; text-align: right; }
+.cell-name { font-weight: 600; white-space: nowrap; }
+td.url { max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--fg-dim); font-size: 11.5px; }
+code { background: rgba(86, 212, 255, .1); color: var(--cyan); border-radius: 4px; padding: 2px 7px;
+  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
+.row-desktop td { color: var(--fg-dim); }
+.row-desktop .cell-name { font-weight: 500; color: var(--fg); }
+
+.sub-head { display: flex; align-items: center; font-size: 13px; font-weight: 700; margin: 20px 0 6px; }
+.badge { display: inline-flex; margin-right: 8px; padding: 1px 8px; border-radius: 4px;
+  background: rgba(86, 212, 255, .12); border: 1px solid rgba(86, 212, 255, .3); color: var(--cyan);
+  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 10px; letter-spacing: .12em; }
+
+.empty { text-align: center; padding: 26px 0 20px; border: 1px dashed var(--line2); border-radius: 4px; }
+.empty .wave { opacity: .5; margin-bottom: 6px; }
+.empty p { color: var(--fg-faint); font-size: 12.5px; margin: 6px 0 0; }
+
+/* ===== 开关：checkbox 纯 CSS 改造（形状规则的唯一例外：开关轨道全圆） ===== */
+.toggles { display: flex; flex-direction: column; gap: 14px; }
+.switch-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.switch { appearance: none; -webkit-appearance: none; width: 38px; height: 20px; margin: 0; flex: none;
+  border-radius: 999px; background: #1c2937; border: 1px solid var(--line2); position: relative;
+  cursor: pointer; transition: background .18s, border-color .18s; }
+.switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: #7d8fa2; transition: transform .18s, background .18s; }
+.switch:checked { background: rgba(86, 212, 255, .22); border-color: var(--cyan); }
+.switch:checked::before { transform: translateX(18px); background: var(--cyan); }
+.switch-label { font-size: 13px; display: flex; flex-direction: column; gap: 1px; }
+.switch-label em { font-style: normal; font-size: 11px; color: #6b7f94; }
+
+.chk { accent-color: var(--cyan); width: 15px; height: 15px; cursor: pointer; }
+
+/* 动效降级：系统偏好减少动效时，入场动画与悬浮过渡直接关闭 */
+@media (prefers-reduced-motion: reduce) {
+  .mod { animation: none; }
+  * { transition-duration: .01ms !important; }
+}
 </style>
