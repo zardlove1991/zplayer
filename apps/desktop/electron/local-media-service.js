@@ -10,13 +10,15 @@ import crypto from 'node:crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
+import { LOCAL_SERVICE_PORTS, bindFirstFree, createPendingEnsure } from './local-service-kit.js'
 
-const PORT_WINDOW = { start: 29010, end: 29029 }
+const PORT_WINDOW = LOCAL_SERVICE_PORTS.localMedia
 const TOKEN_RE = /^[0-9a-f]{32}$/
 
 let httpServer = null
 let currentPort = 0
 let token = ''
+const ensureGuard = createPendingEnsure()
 
 /** 用户显式选择过的文件路径白名单（选择动作即授权） */
 const allowedPaths = new Set()
@@ -100,23 +102,20 @@ export function allowLocalPaths(paths) {
   }
 }
 
-/** 按需拉起服务（端口窗口），返回 { port, token } */
+/** 按需拉起服务（端口窗口），返回 { port, token }。并发去重经 kit（修双绑竞态）。 */
 export async function ensureLocalMediaService() {
   if (httpServer) return { port: currentPort, token }
-  for (let p = PORT_WINDOW.start; p <= PORT_WINDOW.end; p++) {
-    const bound = await new Promise((resolve) => {
-      const srv = http.createServer(handleRequest)
-      srv.once('error', () => resolve(null))
-      srv.listen(p, '127.0.0.1', () => resolve(srv))
+  return ensureGuard.guardedRun(async () => {
+    const bound = await bindFirstFree({
+      createServer: () => http.createServer(handleRequest),
+      window: PORT_WINDOW,
     })
-    if (bound) {
-      httpServer = bound
-      currentPort = p
-      token = crypto.randomBytes(16).toString('hex')
-      return { port: p, token }
-    }
-  }
-  throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 全被占用`)
+    if (!bound) throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 全被占用`)
+    httpServer = bound.server
+    currentPort = bound.port
+    token = crypto.randomBytes(16).toString('hex')
+    return { port: bound.port, token }
+  })
 }
 
 export function stopLocalMediaService() {

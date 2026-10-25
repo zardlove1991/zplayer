@@ -6,6 +6,7 @@ import { createServer } from 'http'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
+import { createSerialGate, closeServer } from './local-service-kit.js'
 
 const SCAN_EXTENSIONS = new Set(['.js', '.py'])
 const SERVED_EXTENSIONS = new Set(['.js', '.py', '.json'])
@@ -13,6 +14,10 @@ const SERVED_EXTENSIONS = new Set(['.js', '.py', '.json'])
 let httpServer = null
 let currentDir = ''
 let currentPort = 0
+// start 串行化（N5 修竞态）：并发 startTvboxServer 旧实现会各自 listen(0) 淘汰赛，
+// 落败的 server 无句柄泄漏监听——串行门保证「先 stop 旧实例再建新实例」不并发执行。
+// 用串行不用 pendingEnsure 去重：每次 start 参数（目录）可能不同，去重会吞掉参数更新的启动。
+const startGate = createSerialGate()
 
 function mimeFor(filePath) {
   const ext = path.extname(filePath).toLowerCase()
@@ -36,7 +41,11 @@ function safeResolve(root, requestPath) {
   return target
 }
 
-export async function startTvboxServer(dir) {
+export function startTvboxServer(dir) {
+  return startGate.run(() => doStartTvboxServer(dir))
+}
+
+async function doStartTvboxServer(dir) {
   await stopTvboxServer()
   const root = path.resolve(String(dir || ''))
   try {
@@ -107,18 +116,8 @@ export async function stopTvboxServer() {
   currentDir = ''
   currentPort = 0
   if (!server) return getTvboxServerInfo()
-  await new Promise((resolve) => {
-    let settled = false
-    const done = () => {
-      if (settled) return
-      settled = true
-      resolve()
-    }
-    server.close(() => done())
-    // 长连接可能阻塞 close，主动断开
-    if (typeof server.closeAllConnections === 'function') server.closeAllConnections()
-    setTimeout(done, 1000)
-  })
+  // close 三态（回调 / 主动断连 / 超时兜底）经 local-service-kit，原语义不变
+  await closeServer(server, 1000)
   return getTvboxServerInfo()
 }
 

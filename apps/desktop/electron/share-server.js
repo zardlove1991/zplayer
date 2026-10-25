@@ -39,11 +39,12 @@ import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { buildResourceHeaders } from './cache-downloader.js'
+import { LOCAL_SERVICE_PORTS, bindFirstFree, createPendingEnsure } from './local-service-kit.js'
 
 // 本模块是 ESM：无 CJS 的 __dirname，需从 import.meta.url 推导（同 pan-service 做法）
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-const PORT_WINDOW = { start: 29050, end: 29069 }
+const PORT_WINDOW = LOCAL_SERVICE_PORTS.share
 const TOKEN_RE = /^[0-9a-f]{32}$/
 
 const MAX_SHARES = 8 // LRU：同时可分享的条目数（海报是逐次生成的，8 个足够回扫）
@@ -2680,20 +2681,24 @@ export function createShareServer(options = {}) {
     sendText(res, 200, buildPageHtml(share, pageMatch[1], token, isRemoteEntry), 'text/html; charset=utf-8')
   }
 
+  function createRequestListener() {
+    return (req, res) => {
+      handle(req, res).catch((e) => {
+        // 顶层兜底：未预期异常（上游响应体中断、客户端中途断连触发 abort 让
+        // arrayBuffer() reject 等）绝不能以 unhandledRejection 击穿主进程
+        console.warn('[share-server] 请求处理异常:', e?.message || e)
+        try {
+          if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end()
+        }
+        catch { /* 连接已死，无从应答 */ }
+      })
+    }
+  }
+
   function listenOn(port) {
     return new Promise((resolve, reject) => {
-      const server = http.createServer((req, res) => {
-        handle(req, res).catch((e) => {
-          // 顶层兜底：未预期异常（上游响应体中断、客户端中途断连触发 abort 让
-          // arrayBuffer() reject 等）绝不能以 unhandledRejection 击穿主进程
-          console.warn('[share-server] 请求处理异常:', e?.message || e)
-          try {
-            if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
-            res.end()
-          }
-          catch { /* 连接已死，无从应答 */ }
-        })
-      })
+      const server = http.createServer(createRequestListener())
       server.once('error', reject)
       server.listen(port, '0.0.0.0', () => resolve(server))
     })
@@ -2710,11 +2715,14 @@ export function createShareServer(options = {}) {
         state.server = await listenOn(options.port) // 0 = 临时端口（测试）
       }
       else {
-        for (let p = PORT_WINDOW.start; p <= PORT_WINDOW.end && !state.server; p++) {
-          try { state.server = await listenOn(p) }
-          catch { /* 端口被占，试下一个 */ }
-        }
-        if (!state.server) throw new Error(`端口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 均被占用，无法启动局域网分享服务`)
+        // 窗口扫描经 kit 的 bindFirstFree（0.0.0.0：手机从任意网卡 IP 进得来）
+        const bound = await bindFirstFree({
+          createServer: () => http.createServer(createRequestListener()),
+          window: PORT_WINDOW,
+          host: '0.0.0.0',
+        })
+        if (!bound) throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 均被占用，无法启动局域网分享服务`)
+        state.server = bound.server
       }
       state.port = state.server.address().port
       return state.port
@@ -2838,7 +2846,7 @@ function readHlsAsset() {
 // ========== 模块级单例（main.js 消费面） ==========
 
 let instance = null
-let pendingEnsure = null
+const ensureGuard = createPendingEnsure()
 /** 最近一次 prepare 的调用方 webContents（播放页/阅读页）——手机点播解析请求经它转发渲染层 */
 let resolveBridgeSender = null
 
@@ -2859,23 +2867,16 @@ function defaultRequestResolve(request) {
   sender.send('zplayer:share:resolve-request', request)
 }
 
-/** 确保服务运行（并发调用共用同一个 pending Promise，不重复监听，同 pan-service 惯例） */
+/** 确保服务运行（并发调用共用同一个 pending Promise，不重复监听，经 local-service-kit） */
 export async function ensureShareServer() {
   if (instance) return instance
-  if (pendingEnsure) return pendingEnsure
-  pendingEnsure = (async () => {
+  return ensureGuard.guardedRun(async () => {
     const created = createShareServer({ requestResolve: defaultRequestResolve, requestCmd: defaultRequestResolve })
-    try {
-      await created.start()
-      instance = created
-      console.log(`[share-server] 局域网分享服务已启动 :${created.port}`)
-      return created
-    }
-    finally {
-      pendingEnsure = null
-    }
-  })()
-  return pendingEnsure
+    await created.start()
+    instance = created
+    console.log(`[share-server] 局域网分享服务已启动 :${created.port}`)
+    return created
+  })
 }
 
 /**

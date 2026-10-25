@@ -9,13 +9,15 @@
 //   - path 仅允许同账号 baseUrl 下的相对路径（拼回 base 后必须以其开头）
 import http from 'http'
 import crypto from 'node:crypto'
+import { LOCAL_SERVICE_PORTS, bindFirstFree, createPendingEnsure } from './local-service-kit.js'
 
-const PORT_WINDOW = { start: 29030, end: 29049 }
+const PORT_WINDOW = LOCAL_SERVICE_PORTS.webdav
 const TOKEN_RE = /^[0-9a-f]{32}$/
 
 let httpServer = null
 let currentPort = 0
 let token = ''
+const ensureGuard = createPendingEnsure()
 
 /** accId → { baseUrl, auth }（auth 为 Basic 凭据字符串） */
 const accounts = new Map()
@@ -62,21 +64,19 @@ function handleRequest(req, res) {
 
 /** 注册/更新账号（凭据来自渲染层持久化的用户配置），返回流服务句柄 { port, token, accId } */
 export async function registerWebDAVAccount(input) {
-  if (httpServer) {
-    // 已在跑：直接注册账号
-  } else {
-    let bound = null
-    for (let p = PORT_WINDOW.start; p <= PORT_WINDOW.end && !bound; p++) {
-      bound = await new Promise((resolve) => {
-        const srv = http.createServer(handleRequest)
-        srv.once('error', () => resolve(null))
-        srv.listen(p, '127.0.0.1', () => resolve(srv))
+  if (!httpServer) {
+    // 懒拉起经 kit（并发去重修双绑竞态）
+    await ensureGuard.guardedRun(async () => {
+      if (httpServer) return
+      const bound = await bindFirstFree({
+        createServer: () => http.createServer(handleRequest),
+        window: PORT_WINDOW,
       })
-    }
-    if (!bound) throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 全被占用`)
-    httpServer = bound
-    currentPort = bound.address().port
-    token = crypto.randomBytes(16).toString('hex')
+      if (!bound) throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 全被占用`)
+      httpServer = bound.server
+      currentPort = bound.port
+      token = crypto.randomBytes(16).toString('hex')
+    })
   }
   const accId = crypto.createHash('sha256').update(`${input.baseUrl}|${input.username}`).digest('hex').slice(0, 16)
   const auth = Buffer.from(`${input.username}:${input.password}`, 'utf8').toString('base64')

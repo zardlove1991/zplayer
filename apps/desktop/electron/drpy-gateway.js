@@ -10,6 +10,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { LOCAL_SERVICE_PORTS, bindFirstFree, createPendingEnsure } from './local-service-kit.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SANDBOX_PATH = path.join(__dirname, 'drpy-sandbox.cjs')
@@ -19,7 +20,7 @@ export const DEFAULT_ENGINE_URL = 'https://cdn.jsdelivr.net/gh/qist/tvbox@master
 /** 壳子依赖库（drpy-shell 的 cheerio 来源）：全引擎共享一份 */
 const SHELL_CORE_URL = 'https://cdn.jsdelivr.net/gh/hjdhnx/drpy-webpack@main/dist/drpy-core.min.js'
 
-const PORT_WINDOW = { start: 28910, end: 28929 }
+const PORT_WINDOW = LOCAL_SERVICE_PORTS.drpy
 const GATEWAY_VERSION = 'drpy-gateway-1'
 const SESSION_MAX = 6
 const READY_TIMEOUT_MS = 45_000
@@ -282,7 +283,7 @@ function requestHandler(req, res) {
     .catch((e) => json(502, { error: e.message, code: -1 }))
 }
 
-let pendingEnsure = null
+const ensureGuard = createPendingEnsure()
 
 /**
  * 按需拉起网关（端口窗口），返回 { port, token, adopted: false }。
@@ -291,7 +292,7 @@ let pendingEnsure = null
  * 持久化端口，漂移（端口被占）才顺延窗口。
  * /drpy 请求必须携带 token（无鉴权 GET 触发「下载并执行任意脚本」= drive-by
  * 形状，2026-09-28 审查 Important 4）。
- * 并发去重照 pan-service 的 pendingEnsure 模式（两个订阅快速连点同步会并发触发
+ * 并发去重经 local-service-kit 的 pendingEnsure（两个订阅快速连点同步会并发触发
  * ensure，无去重会竞态出双监听/脏状态——2026-09-29 审查 Important 1）。
  * 网关是 in-process server，随进程退出即关：**不存在孤儿实例**（v2 注释里
  * 「孤儿自然淘汰」的说法有误，2026-09-29 审查修正）；真正的漂移来源是双实例
@@ -299,15 +300,7 @@ let pendingEnsure = null
  */
 export async function ensureDrpyGateway({ proxy = '', cacheDir, engineUrl } = {}) {
   if (httpServer) return { port: currentPort, token: gatewayToken, adopted: false }
-  if (pendingEnsure) return pendingEnsure
-  pendingEnsure = (async () => {
-    try {
-      return await doEnsure({ proxy, cacheDir, engineUrl })
-    } finally {
-      pendingEnsure = null
-    }
-  })()
-  return pendingEnsure
+  return ensureGuard.guardedRun(() => doEnsure({ proxy, cacheDir, engineUrl }))
 }
 
 async function doEnsure({ proxy = '', cacheDir, engineUrl } = {}) {
@@ -330,39 +323,32 @@ async function doEnsure({ proxy = '', cacheDir, engineUrl } = {}) {
     } catch { /* 写失败则本次会话内仍有效（临时 token） */ }
   }
 
-  // 持久化端口优先：漂移（被占）才顺延窗口顺延
+  // 持久化端口优先：漂移（被占）才顺延窗口
   let preferred = 0
   try {
     const savedPort = parseInt((await fsp.readFile(path.join(metaDir, 'gateway-port.txt'), 'utf8')).trim(), 10)
     if (savedPort >= PORT_WINDOW.start && savedPort <= PORT_WINDOW.end) preferred = savedPort
   } catch { /* 无存档 */ }
-  const order = []
-  if (preferred) order.push(preferred)
-  for (let p = PORT_WINDOW.start; p <= PORT_WINDOW.end; p++) {
-    if (p !== preferred) order.push(p)
-  }
 
-  for (const p of order) {
-    const bound = await new Promise((resolve) => {
-      // listen 成功后才赋值 httpServer——绑定失败（竞态/被占）时保持 null，
-      // 否则后续 ensure 会早返回 { port: 0 } 把 port 0 持久化进 site store
-      // （2026-09-29 审查 Important 1）
-      const srv = http.createServer(requestHandler)
-      srv.once('error', () => resolve(null))
-      srv.listen(p, '127.0.0.1', () => resolve(srv))
-    })
-    if (bound) {
-      httpServer = bound
-      currentPort = p
-      try {
-        await fsp.mkdir(metaDir, { recursive: true })
-        await fsp.writeFile(path.join(metaDir, 'gateway-port.txt'), String(p), 'utf8')
-      } catch { /* 端口存档失败不影响运行 */ }
-      return { port: p, token: gatewayToken, adopted: false }
-    }
+  // 窗口扫描经 kit 的 bindFirstFree（preferred 优先 + 逐候选现造 server 试绑即保留）：
+  // 绑定失败（竞态/被占）返回 null 时 httpServer 保持不变——否则后续 ensure 会早返回
+  // { port: 0 } 把 port 0 持久化进 site store（2026-09-29 审查 Important 1）
+  const bound = await bindFirstFree({
+    createServer: () => http.createServer(requestHandler),
+    window: PORT_WINDOW,
+    preferred,
+  })
+  if (!bound) {
+    gatewayToken = ''
+    throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 全被占用`)
   }
-  gatewayToken = ''
-  throw new Error(`端口窗口 ${PORT_WINDOW.start}-${PORT_WINDOW.end} 全被占用`)
+  httpServer = bound.server
+  currentPort = bound.port
+  try {
+    await fsp.mkdir(metaDir, { recursive: true })
+    await fsp.writeFile(path.join(metaDir, 'gateway-port.txt'), String(bound.port), 'utf8')
+  } catch { /* 端口存档失败不影响运行 */ }
+  return { port: bound.port, token: gatewayToken, adopted: false }
 }
 
 export function stopDrpyGateway() {

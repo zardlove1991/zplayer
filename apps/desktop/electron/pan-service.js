@@ -15,11 +15,11 @@
 // 模块内常量端口窗口的整数探测并做范围校验，均无用户输入参与。
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import net from 'net'
 import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'node:url'
 import { app } from 'electron'
+import { LOCAL_SERVICE_PORTS, isPortFree, createPendingEnsure } from './local-service-kit.js'
 
 // 只读系统命令的 Promise 化调用（固定二进制 + 参数列表，无 shell；netstat/lsof 查端口归属用）
 const execFileP = promisify(execFile)
@@ -27,9 +27,9 @@ const execFileP = promisify(execFile)
 // 本模块是 ESM：无 CJS 的 __dirname，需从 import.meta.url 推导（同 main.js 做法）
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-// 候选端口窗口：28888 起连探 22 个，避开常用服务端口
-const PORT_BASE = 28888
-const PORT_SPAN = 22
+// 候选端口窗口：28888 起连探 22 个（窗口账本唯一事实源在 local-service-kit.js）
+const PORT_BASE = LOCAL_SERVICE_PORTS.pan.start
+const PORT_SPAN = LOCAL_SERVICE_PORTS.pan.end - LOCAL_SERVICE_PORTS.pan.start + 1
 const PORT_MAX = 65535
 const START_TIMEOUT = 15_000
 const HEALTH_INTERVAL = 300
@@ -41,7 +41,7 @@ const PANSOU_PLUGINS = 'labi,zhizhen,shandian,duoduo,muou,wanou,pansearch,hunhep
 let child = null
 let childPort = 0
 let adopted = false // 当前服务是收养的孤儿实例（无子进程句柄，重启需按端口杀）
-let pendingEnsure = null
+const ensureGuard = createPendingEnsure()
 
 function binaryName() {
   const arch = process.arch === 'arm64' ? 'arm64' : 'amd64'
@@ -68,16 +68,6 @@ function resolvePanBinary() {
     catch { /* resourcesPath 不可访问等场景，跳过 */ }
   }
   return null
-}
-
-/** 探测端口是否可绑定（空闲） */
-function isPortFree(port) {
-  return new Promise((resolve) => {
-    const server = net.createServer()
-    server.once('error', () => resolve(false))
-    server.once('listening', () => server.close(() => resolve(true)))
-    server.listen(port, '127.0.0.1')
-  })
 }
 
 /** GET /api/health 是否 2xx（孤儿收养与启动就绪共用） */
@@ -154,8 +144,7 @@ async function ensurePanService() {
   if (childPort && await isPanHealthy(childPort)) {
     return { ok: true, url: `http://127.0.0.1:${childPort}` }
   }
-  if (pendingEnsure) return pendingEnsure
-  pendingEnsure = (async () => {
+  return ensureGuard.guardedRun(async () => {
     try {
       // 1) 孤儿收养：端口被占但响应健康 → 视为我们的内置服务（上次未清理干净的）
       const adopt = await pickPort({ requireFree: false })
@@ -180,11 +169,7 @@ async function ensurePanService() {
     catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : '内置网盘搜索服务启动失败' }
     }
-    finally {
-      pendingEnsure = null
-    }
-  })()
-  return pendingEnsure
+  })
 }
 
 /**
