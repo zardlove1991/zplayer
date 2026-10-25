@@ -84,6 +84,21 @@ export type RelayResult
   = | { via: 'bridge' }
     | { via: 'protocol' }
     | { via: 'error', message: string }
+/**
+ * 收藏/观看记录推送：源桥 POST /api/collection（桌面渲染层合并进 history/favorite
+ * store，随桌面既有 WebDAV 同步管道上传）。桥不可达返回 false（调用方保留脏标记，
+ * 随下次播放/收藏动作重试）。
+ */
+export async function pushCollectionToDesktop(payload: unknown): Promise<boolean> {
+  const base = await probeDesktopBridge()
+  if (!base) return false
+  const resp = await fetch(`${base}/api/collection`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).catch(() => null)
+  return !!resp?.ok
+}
 
 /**
  * 桌面端接力：解析出的直链交给桌面播放。优先走源桥 HTTP 直连（POST /api/play）——

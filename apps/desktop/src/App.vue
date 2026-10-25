@@ -31,7 +31,7 @@ import { pauseAll, registerPlayer, getActivePlayer } from './composables/media-s
 import { useMusicShortcuts } from './composables/useMusicShortcuts'
 import { useNovelSourceHealthStore, useNovelSourceHealth, pruneNovelHealthOrphans, getAllNovelAdapters } from '@zplayer/shared/novel'
 import { useComicSourceHealthStore, useComicSourceHealth, pruneComicHealthOrphans, getAllComicAdapters } from '@zplayer/shared/comic'
-import { useSiteStore, pruneSiteHealthOrphans } from '@zplayer/shared/video'
+import { useSiteStore, pruneSiteHealthOrphans, useHistoryStore, useFavoriteStore } from '@zplayer/shared/video'
 import { useSiteHealthStore } from './stores/site-health'
 import { useSiteHealth } from './composables/useSiteHealth'
 import { useLiveHealth } from '@zplayer/shared/live'
@@ -310,6 +310,26 @@ onMounted(async () => {
     })
   }
   window.electronAPI?.on('deep-link:play', playDeepLink)
+  // 浏览器插件收藏/观看记录合并（源桥 POST /api/collection → 主进程转发）：合并进
+  // history/favorite store 后走既有 WebDAV 同步管道上传（插件不碰 WebDAV，凭据不出桌面端）
+  window.electronAPI?.on('zplayer:ext-collection:merge', (payload: {
+    history?: Array<Parameters<ReturnType<typeof useHistoryStore>['upsert']>[0]>
+    favorites?: { action: 'add' | 'remove', item: { id: string, siteId: string, name: string, pic?: string, addedAt: number } }[]
+  }) => {
+    try {
+      const historyStore = useHistoryStore()
+      for (const item of payload.history ?? []) historyStore.upsert(item)
+      const favoriteStore = useFavoriteStore()
+      for (const fav of payload.favorites ?? []) {
+        if (fav.action === 'add') favoriteStore.addFavorite(fav.item)
+        else favoriteStore.removeFavorite(fav.item.id, fav.item.siteId)
+      }
+      if (payload.history?.length || payload.favorites?.length) scheduleDataSync()
+    }
+    catch (e) {
+      console.warn('[ext-collection] merge failed:', e)
+    }
+  })
   // 冷启动深链：Windows 首实例 argv 的 zplayer:// 由主进程暂存（推模型在冷启动
   // did-finish-load 时序下不可靠），这里就绪后主动拉取。无暂存/非 electron 环境返回 null。
   try {

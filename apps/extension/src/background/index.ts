@@ -25,7 +25,8 @@ import type {
 import { isBackgroundRequest } from '../shared/messages'
 import { DIRECT_MEDIA_URL, episodeNumberFromName, parseEpisodeCompound } from '../shared/episodes'
 import { enabledSites, loadSites } from '../shared/sites'
-import { syncDesktopSites } from '../shared/desktop-sync'
+import { syncDesktopSites, relayPlaybackToDesktop, pushCollectionToDesktop } from '../shared/desktop-sync'
+import { collectCollectionPayload, markCollectionPushed, scheduleCollectionPush } from '../shared/watch-state'
 import { createProgressiveSearch } from './progressive-search'
 
 installExtensionHttp()
@@ -196,6 +197,25 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: B
         // content script 无 chrome.runtime.openOptionsPage，SW 代开
         await chrome.runtime.openOptionsPage()
         sendResponse({ ok: true, kind: 'open-options' })
+      }
+      else if (req.type === 'sync-collection-push') {
+        // 收藏/观看记录推送：content/扩展页无法直连本机桥（CORS），SW fetch 豁免代发。
+        // 无脏数据或桌面端未运行时如实返回，脏标记保留由调用方择机重试。
+        const payload = await collectCollectionPayload()
+        if (!payload) {
+          sendResponse({ ok: true, kind: 'sync-collection-push', pushed: false })
+          return
+        }
+        const pushed = await pushCollectionToDesktop(payload)
+        if (pushed) await markCollectionPushed()
+        sendResponse({ ok: true, kind: 'sync-collection-push', pushed })
+      }
+      else if (req.type === 'relay-desktop-play') {
+        // 桌面端接力：源桥 HTTP 直连优先（无原生确认框），未运行回落协议冷启动
+        const r = await relayPlaybackToDesktop(req.url, req.name)
+        sendResponse(r.via === 'error'
+          ? { ok: false, error: r.message }
+          : { ok: true, kind: 'relay-desktop-play', via: r.via })
       }
       else {
         const r = await resolvePlay(req.siteId, req.videoId, req.episodeIndex, req.episodeNumber)

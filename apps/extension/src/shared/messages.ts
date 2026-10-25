@@ -55,6 +55,13 @@ export type BackgroundRequest
     | { type: 'sync-desktop-sites' }
     /** 打开源管理页（content script 无 chrome.runtime.openOptionsPage，经 SW 代开） */
     | { type: 'open-options' }
+    /**
+     * 收藏/观看记录推送（overlay/player 页在 content/扩展页上下文，无法直连本机桥）：
+     * background 用 SW fetch（host_permissions 豁免）探测源桥并 POST /api/collection。
+     */
+    | { type: 'sync-collection-push' }
+    /** 桌面端接力（SW 代发：源桥 HTTP 直连优先，未运行回落 zplayer:// 协议冷启动） */
+    | { type: 'relay-desktop-play', url: string, name: string }
 
 export type RelayFetchResponse =
   /**
@@ -88,6 +95,8 @@ export type BackgroundResponse =
       syncedAt: number
     }
   | { ok: true; kind: 'open-options' }
+  | { ok: true; kind: 'relay-desktop-play'; via: 'bridge' | 'protocol' }
+  | { ok: true; kind: 'sync-collection-push'; pushed: boolean }
   | { ok: false; error: string }
 
 /** takeover Port 消息（content → SW 请求 / SW → content 进度与结果） */
@@ -124,6 +133,7 @@ export function isBackgroundRequest(msg: unknown): msg is BackgroundRequest {
   const type = (msg as { type?: unknown }).type
   return type === 'search' || type === 'resolve-play' || type === 'relay-fetch'
     || type === 'sync-desktop-sites' || type === 'open-options'
+    || type === 'sync-collection-push' || type === 'relay-desktop-play'
 }
 
 export function isTabRequest(msg: unknown): msg is TabRequest {

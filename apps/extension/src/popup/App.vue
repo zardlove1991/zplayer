@@ -141,8 +141,11 @@ async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
     }
     const url = encodeURIComponent(resp.url)
     const name = encodeURIComponent(resp.name || hit.video.name)
+    // siteId/videoId 随行：全页播放器的观看记录需要与桌面 HistoryItem 同键（id+siteId）
+    const siteId = encodeURIComponent(hit.siteId)
+    const videoId = encodeURIComponent(hit.video.id)
     if (target === 'browser') {
-      await chrome.tabs.create({ url: chrome.runtime.getURL(`src/player/index.html?url=${url}&name=${name}`) })
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`src/player/index.html?url=${url}&name=${name}&siteId=${siteId}&videoId=${videoId}`) })
       window.close()
       return
     }

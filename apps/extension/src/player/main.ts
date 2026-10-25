@@ -5,10 +5,13 @@
 import { el } from '../content/dom'
 import { createOverlayPlayer } from '../content/overlay-player'
 import { setAdStripEnabled } from '../content/ad-strip-loader'
+import { scheduleCollectionPush, upsertWatchProgress } from '../shared/watch-state'
 
 const params = new URLSearchParams(location.search)
 const url = params.get('url') || ''
 const name = params.get('name') || 'zplayer 播放'
+const siteId = params.get('siteId') || ''
+const videoId = params.get('videoId') || ''
 document.title = `${name} · zplayer`
 
 // 广告过滤开关与覆盖层同口径（chrome.storage 异步读进 loader 模块变量）
@@ -32,6 +35,21 @@ const player = createOverlayPlayer(container, {
   onFatal: (msg) => {
     statusEl.textContent = `⚠ ${msg}`
     statusEl.classList.add('err')
+  },
+  // 观看进度节流（10s 一拍）→ 本地记录 + 会话推送（与覆盖层同口径；siteId/videoId 随行时才记）
+  onProgress: (progress, duration) => {
+    if (!siteId || !videoId || !url) return
+    void upsertWatchProgress({
+      id: videoId,
+      siteId,
+      name,
+      episodeIndex: 0,
+      episodeName: '第1集',
+      url,
+      progress,
+      duration,
+    })
+    scheduleCollectionPush(() => { chrome.runtime.sendMessage({ type: 'sync-collection-push' }).catch(() => {}) })
   },
 })
 

@@ -49,6 +49,92 @@ function setExtBridgePlayHandler(handler) {
   playHandler = handler
 }
 
+/** 注册收藏/观看记录合并分发器：payload {history, favorites} → 渲染层合并进 store */
+let collectionHandler = null
+function setExtBridgeCollectionHandler(handler) {
+  collectionHandler = handler
+}
+
+/** 收藏/观看记录白名单清洗：字段收敛 + 长度截断 + 容量上限，防任意字段注入桌面 store */
+function sanitizeCollectionPayload(payload) {
+  const out = {}
+  if (Array.isArray(payload?.history)) {
+    out.history = payload.history.slice(0, 100).map((h) => {
+      const epMap = {}
+      if (h?.episodeProgressMap && typeof h.episodeProgressMap === 'object') {
+        for (const [k, v] of Object.entries(h.episodeProgressMap).slice(0, 200)) {
+          const idx = Number(k)
+          if (Number.isInteger(idx) && v && typeof v === 'object') {
+            epMap[idx] = { progress: Number(v.progress) || 0, duration: Number(v.duration) || 0 }
+          }
+        }
+      }
+      return {
+        id: String(h?.id ?? '').slice(0, 200),
+        name: String(h?.name ?? '').slice(0, 200),
+        // pic 只收 http(s)（渲染层 <img> 直载，防 javascript: 等伪协议注入）
+        ...(typeof h?.pic === 'string' && /^https?:\/\//i.test(h.pic) ? { pic: h.pic.slice(0, 500) } : {}),
+        siteId: String(h?.siteId ?? '').slice(0, 200),
+        playFlag: String(h?.playFlag ?? '直链').slice(0, 50),
+        episodeIndex: Number.isInteger(h?.episodeIndex) ? h.episodeIndex : 0,
+        episodeName: String(h?.episodeName ?? '').slice(0, 100),
+        playUrls: Array.isArray(h?.playUrls)
+          ? h.playUrls.filter(u => /^https?:\/\//i.test(String(u))).slice(0, 20).map(u => String(u))
+          : [],
+        progress: Number(h?.progress) || 0,
+        duration: Number(h?.duration) || 0,
+        updatedAt: Number(h?.updatedAt) || 0,
+        episodeProgressMap: epMap,
+      }
+    }).filter(h => h.id && h.siteId)
+  }
+  if (Array.isArray(payload?.favorites)) {
+    out.favorites = payload.favorites.slice(0, 100).map((f) => {
+      const item = f?.item ?? {}
+      return {
+        action: f?.action === 'remove' ? 'remove' : 'add',
+        item: {
+          id: String(item?.id ?? '').slice(0, 200),
+          name: String(item?.name ?? '').slice(0, 200),
+          ...(typeof item?.pic === 'string' && /^https?:\/\//i.test(item.pic) ? { pic: item.pic.slice(0, 500) } : {}),
+          siteId: String(item?.siteId ?? '').slice(0, 200),
+          addedAt: Number(item?.addedAt) || 0,
+        },
+      }
+    }).filter(f => f.item.id && f.item.siteId)
+  }
+  return out
+}
+
+/** /api/collection 分发：清洗后交 collectionHandler（渲染层合并进 history/favorite store） */
+async function handleCollectionRequest(req, res, send) {
+  try {
+    const host = req.headers.host || ''
+    if (!HOSTNAME_RE.test(host)) return send(403, { ok: false, error: 'forbidden host' })
+    const cors = corsHeadersFor(req)
+    if (!collectionHandler) return send(503, { ok: false, error: '合并分发器未就绪' }, cors)
+    let body = ''
+    for await (const chunk of req) body += chunk
+    let payload
+    try {
+      payload = JSON.parse(body || '{}')
+    }
+    catch {
+      return send(400, { ok: false, error: 'body 不是合法 JSON' }, cors)
+    }
+    const cleaned = sanitizeCollectionPayload(payload)
+    const hasHistory = Array.isArray(cleaned.history) && cleaned.history.length > 0
+    const hasFavorites = Array.isArray(cleaned.favorites) && cleaned.favorites.length > 0
+    // 注意空数组是 truthy——必须按长度判定，否则清洗后为空载荷会 200 空转发
+    if (!hasHistory && !hasFavorites) return send(400, { ok: false, error: '无有效的收藏/观看记录' }, cors)
+    const result = await collectionHandler(cleaned)
+    send(result?.ok ? 200 : 502, result?.ok ? { ok: true } : { ok: false, error: result?.error || '合并分发失败' }, cors)
+  }
+  catch (err) {
+    send(500, { ok: false, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 /**
  * 从主窗口渲染层现场拉 Site[]（JSON 字符串经 executeJavaScript 过 IPC，绕开 Vue proxy
  * 结构化克隆问题）。3s 超时防挂起；页面未就绪/异常返回 null（调用方回退缓存）。
@@ -198,6 +284,11 @@ function handleRequest(req, res) {
     handlePlayRequest(req, res, send)
     return
   }
+  // /api/collection 异步化（收藏/观看记录合并：清洗后分发渲染层 store）
+  if (req.method === 'POST' && new URL(url, 'http://127.0.0.1').pathname === '/api/collection') {
+    handleCollectionRequest(req, res, send)
+    return
+  }
   try {
     // DNS rebinding 防线：Host 不是本机回环域名直接拒（见头部安全姿态）
     const host = req.headers.host || ''
@@ -293,4 +384,4 @@ function getExtBridgeStatus() {
   }
 }
 
-export { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, getExtBridgeStatus, SERVICE_ID }
+export { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, setExtBridgeCollectionHandler, getExtBridgeStatus, SERVICE_ID }

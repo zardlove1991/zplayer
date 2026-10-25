@@ -34,7 +34,7 @@ export interface OverlayPlayer {
 
 export function createOverlayPlayer(
   container: HTMLElement,
-  opts: { onFatal: (msg: string) => void, shadow?: ShadowRoot | null },
+  opts: { onFatal: (msg: string) => void, shadow?: ShadowRoot | null, onProgress?: (progress: number, duration: number) => void },
 ): OverlayPlayer {
   let player: DPlayer | null = null
   let hls: Hls | null = null
@@ -109,6 +109,19 @@ export function createOverlayPlayer(
     const video = player.video
     video.playbackRate = currentRate
     video.onratechange = () => { currentRate = video.playbackRate }
+    // 观看进度节流回调（10s 一拍，供观看记录/同步用；duration 未知时不出拍）
+    if (opts.onProgress) {
+      const onProgress = opts.onProgress
+      let lastTick = -1
+      video.addEventListener('timeupdate', () => {
+        if (!(video.duration > 0)) return
+        const tick = Math.floor(video.currentTime / 10)
+        if (tick !== lastTick) {
+          lastTick = tick
+          onProgress(video.currentTime, video.duration)
+        }
+      })
+    }
     // 直链没有 customHls 里的静音自启链路，这里补一拍（接管动作自带 user activation）
     if (!useHls) video.play().catch(() => { /* 等用户点播放 */ })
   }

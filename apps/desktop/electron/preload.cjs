@@ -42,6 +42,7 @@ function assertInvokeChannel(channel) {
 // CacheManager.vue(mp4:progress/done)。
 const PUSH_CHANNEL_PREFIXES = [
   'deep-link:',
+  'zplayer:ext-collection:',
   'update:',
   'boss-key:toggle',
   'global-shortcut:action',

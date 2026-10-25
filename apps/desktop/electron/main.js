@@ -42,7 +42,7 @@ import { openEdgeTtsChannel } from './tts-service.js'
 import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
 import { registerClipboardWatchService, startMagnetClipboardWatch } from './clipboard-watch-service.js'
 import { registerPetBridgeService } from './pet-bridge-service.js'
-import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, getExtBridgeStatus } from './extension-bridge-service.js'
+import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, setExtBridgeCollectionHandler, getExtBridgeStatus } from './extension-bridge-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
 // 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
@@ -819,6 +819,14 @@ setExtBridgePlayHandler((url, name) => {
     win.webContents.send('deep-link:play', { url, name })
     return { ok: true }
   })
+})
+// 收藏/观看记录合并分发：插件源桥 POST /api/collection → 渲染层合并进 history/favorite
+// store → 随桌面既有 WebDAV 同步管道上传（凭据不出桌面端）
+setExtBridgeCollectionHandler((payload) => {
+  const w = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  if (!w) return { ok: false, error: '主窗口未就绪' }
+  w.webContents.send('zplayer:ext-collection:merge', payload)
+  return { ok: true }
 })
 
 // 冷启动深链拉取：渲染层就绪后主动取走暂存的 zplayer:// URL（只认 play 动作 + http(s) 校验

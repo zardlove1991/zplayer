@@ -11,6 +11,7 @@ import {
   setExtBridgeSites,
   setExtBridgeSitesProvider,
   setExtBridgePlayHandler,
+  setExtBridgeCollectionHandler,
   getExtBridgeStatus,
 } from './extension-bridge-service.js'
 
@@ -129,6 +130,46 @@ describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
     expect(err.status).toBe(502)
     expect((await err.json()).error).toContain('主窗口未就绪')
     setExtBridgePlayHandler(null)
+  })
+
+  it('POST /api/collection：白名单清洗 + 分发到 collectionHandler', async () => {
+    const received = []
+    setExtBridgeCollectionHandler(async (payload) => {
+      received.push(payload)
+      return { ok: true }
+    })
+    const res = await fetch(`${base}/api/collection`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        history: [{
+          id: 'v1', name: '测试连续剧', pic: 'javascript:alert(1)', siteId: 's1', playFlag: '直链',
+          episodeIndex: 1, episodeName: '第2集', playUrls: ['https://cdn.example.com/b.m3u8', 'file:///evil'],
+          progress: 300, duration: 1800, updatedAt: 123, evilField: 'drop',
+          episodeProgressMap: { 1: { progress: 300, duration: 1800 }, bad: 'x' },
+        }],
+        favorites: [{ action: 'add', item: { id: 'v2', siteId: 's1', name: '剧2', addedAt: 5 } }],
+        evil: 'drop',
+      }),
+    })
+    expect(res.status).toBe(200)
+    const sent = received[0]
+    expect(sent.history).toHaveLength(1)
+    expect(sent.history[0]).not.toHaveProperty('evilField')
+    expect(sent.history[0].pic).toBeUndefined() // 非 http(s) pic 被剥
+    expect(sent.history[0].playUrls).toEqual(['https://cdn.example.com/b.m3u8']) // file:// 被滤
+    expect(Object.keys(sent.history[0].episodeProgressMap)).toEqual(['1'])
+    expect(sent.favorites[0].action).toBe('add')
+    expect(sent.evil).toBeUndefined()
+
+    // 全部清洗后为空（history 缺 id + favorites 空）→ 400
+    const empty = await fetch(`${base}/api/collection`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ history: [{ siteId: 's1' }], favorites: [] }),
+    })
+    expect(empty.status).toBe(400)
+    setExtBridgeCollectionHandler(null)
   })
 
   it('按需拉取器（双保险）：provider 现场拉的新鲜数据优先于推送缓存', async () => {

@@ -11,11 +11,11 @@ import type {
 } from '../shared/messages'
 import type { Recognition } from '../recognition'
 import { setAdStripEnabled } from './ad-strip-loader'
-import { DEEP_LINK_ACTIONS, DEEP_LINK_SCHEME } from '@zplayer/shared/extension-bridge/contracts'
-import { relayPlaybackToDesktop } from '../shared/desktop-sync'
+import { DEEP_LINK_SCHEME } from '@zplayer/shared/extension-bridge/contracts'
 import { el, waveSvg } from './dom'
 import { createOverlayPlayer, mirrorDPlayerCss } from './overlay-player'
 import { renderPanel } from './overlay-panel'
+import { isExtFavorite, scheduleCollectionPush, toggleExtFavorite, upsertWatchProgress } from '../shared/watch-state'
 
 const HOST_ID = 'zplayer-ext-overlay-host'
 
@@ -74,11 +74,12 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
   wave.innerHTML = waveSvg(34, 10)
   const titleEl = el('span', 'zp-title', `zplayer 接管 ·《${rec.title}》`)
   const statusEl = el('span', 'zp-status', '准备中…')
-  // 批3 按钮：换源（侧栏显隐）+ 桌面端接力（zplayer:// 深链，未装由浏览器如实提示）
+  // 批3 按钮：换源（侧栏显隐）+ 收藏（同步到桌面端）+ 桌面端接力 + 关闭
   const switchBtn = el('button', 'zp-btn', '换源')
+  const favBtn = el('button', 'zp-btn', '☆ 收藏')
   const relayBtn = el('button', 'zp-btn', '🖥 桌面端')
   const closeBtn = el('button', 'zp-btn zp-close', '✕ 关闭')
-  header.append(wave, titleEl, statusEl, switchBtn, relayBtn, closeBtn)
+  header.append(wave, titleEl, statusEl, favBtn, switchBtn, relayBtn, closeBtn)
 
   const body = el('div', 'zp-body')
   const playerBox = el('div', 'zp-player')
@@ -94,6 +95,9 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
   let destroyed = false
   let currentUrl = ''
   let currentEpisodes: ResolvePlayEpisode[] = []
+  let currentEpisodeIdx = 0
+  let currentVideoName = ''
+  let currentVideoPic = ''
   // 当前选中候选（供选集切换复用 siteId/videoId）
   let activeSiteId = ''
   let activeVideoId = ''
@@ -110,7 +114,26 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
   }
 
   // ---------- 播放器（seam：overlay-player） ----------
-  const player = createOverlayPlayer(playerBox, { shadow, onFatal: msg => setStatus(`⚠ 播放失败：${msg}`) })
+  const player = createOverlayPlayer(playerBox, {
+    shadow,
+    onFatal: msg => setStatus(`⚠ 播放失败：${msg}`),
+    // 观看进度节流（10s 一拍）→ 本地记录 + 5s 防抖经 SW 推送桌面端（随桌面 WebDAV 同步上传）
+    onProgress: (progress, duration) => {
+      if (destroyed || !activeSiteId || !activeVideoId || !currentUrl) return
+      void upsertWatchProgress({
+        id: activeVideoId,
+        siteId: activeSiteId,
+        name: currentVideoName || rec.title,
+        ...(currentVideoPic ? { pic: currentVideoPic } : {}),
+        episodeIndex: currentEpisodeIdx,
+        episodeName: currentEpisodes[currentEpisodeIdx]?.name || '',
+        url: currentUrl,
+        progress,
+        duration,
+      })
+      scheduleCollectionPush(() => { chrome.runtime.sendMessage({ type: 'sync-collection-push' }).catch(() => {}) })
+    },
+  })
 
   function renderSidePanel(currentIndex: number) {
     renderPanel(sideList, {
@@ -148,11 +171,15 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
       activeSiteId = siteId
       activeVideoId = videoId
       currentEpisodes = resp.episodes
+      currentEpisodeIdx = resp.currentIndex
+      currentVideoName = resp.name || rec.title
+      currentVideoPic = candidates.find(c => c.siteId === siteId && c.videoId === videoId)?.pic || ''
       titleEl.textContent = `zplayer 接管 ·《${resp.name || rec.title}》`
       setStatus(`播放中 · 第 ${resp.currentIndex + 1}/${resp.episodes.length} 集 · ${resp.resolvedVia === 'direct' ? '直链' : resp.resolvedVia === 'playUrl' ? '已解析' : '播放页提取'}`)
       renderSidePanel(resp.currentIndex)
       currentUrl = resp.url
       player.play(resp.url)
+      void refreshFavBtn()
     }
     catch (err) {
       setStatus(`⚠ ${err instanceof Error ? err.message : String(err)}`)
@@ -164,20 +191,49 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
     side.classList.toggle('zp-side-hidden')
   })
 
+  async function refreshFavBtn() {
+    if (!activeSiteId || !activeVideoId) { favBtn.textContent = '☆ 收藏'; return }
+    const fav = await isExtFavorite(activeVideoId, activeSiteId).catch(() => false)
+    if (!destroyed) favBtn.textContent = fav ? '★ 已收藏' : '☆ 收藏'
+  }
+
+  favBtn.addEventListener('click', () => {
+    if (!activeSiteId || !activeVideoId) {
+      setStatus('⚠ 播放开始后才能收藏')
+      return
+    }
+    const name = currentVideoName || rec.title
+    void toggleExtFavorite({
+      id: activeVideoId,
+      siteId: activeSiteId,
+      name,
+      ...(currentVideoPic ? { pic: currentVideoPic } : {}),
+      addedAt: Date.now(),
+    })
+      .then((nowFav) => {
+        void refreshFavBtn()
+        setStatus(nowFav ? '★ 已加入收藏（将同步到桌面端）' : '已取消收藏（将同步到桌面端）')
+        scheduleCollectionPush(() => { chrome.runtime.sendMessage({ type: 'sync-collection-push' }).catch(() => {}) })
+      })
+      .catch(() => setStatus('⚠ 收藏失败'))
+  })
+
   relayBtn.addEventListener('click', () => {
     if (!/^https?:\/\//i.test(currentUrl)) {
       setStatus('⚠ 当前无可接力地址（等播放开始后再试）')
       return
     }
     setStatus('发送到桌面端中…')
-    void relayPlaybackToDesktop(currentUrl, titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title)
-      .then((r) => {
-        if (r.via === 'bridge') setStatus('✓ 已发送到桌面端播放')
-        else if (r.via === 'protocol') {
-          // 桌面端未运行：协议唤起冷启动（浏览器弹系统确认框——平台边界）
-          location.href = `${DEEP_LINK_SCHEME}://${DEEP_LINK_ACTIONS.play}?url=${encodeURIComponent(currentUrl)}&name=${encodeURIComponent(titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title)}`
+    // content script 直连本机桥会被 CORS 拦（host_permissions 不豁免 content script）——
+    // 经 SW 代发：源桥 HTTP 直连优先（无原生确认框），桌面未运行回落协议冷启动
+    sendBg({ type: 'relay-desktop-play', url: currentUrl, name: titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title })
+      .then((resp) => {
+        if (!resp?.ok || !('kind' in resp) || resp.kind !== 'relay-desktop-play') {
+          setStatus(`⚠ 接力失败：${resp && resp.ok === false ? resp.error : '响应异常'}`)
+          return
         }
-        else setStatus(`⚠ ${r.message}`)
+        if (resp.via === 'bridge') setStatus('✓ 已发送到桌面端播放')
+        else setStatus('已唤起桌面端（浏览器可能弹出系统确认框）')
       })
       .catch(err => setStatus(`⚠ 接力失败：${err instanceof Error ? err.message : String(err)}`))
   })
@@ -222,11 +278,15 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
           activeSiteId = msg.chosen.siteId
           activeVideoId = msg.chosen.videoId
           currentEpisodes = msg.episodes
+          currentEpisodeIdx = msg.currentIndex
+          currentVideoName = msg.name || rec.title
+          currentVideoPic = msg.candidates.find(c => c.siteId === msg.chosen.siteId && c.videoId === msg.chosen.videoId)?.pic || ''
           titleEl.textContent = `zplayer 接管 ·《${msg.name || rec.title}》`
           setStatus(`播放中 · ${msg.chosen.siteName} · 第 ${msg.currentIndex + 1}/${msg.episodes.length} 集 · ${msg.resolvedVia === 'direct' ? '直链' : msg.resolvedVia === 'playUrl' ? '已解析' : '播放页提取'}`)
           renderSidePanel(msg.currentIndex)
           currentUrl = msg.url
           player.play(msg.url)
+          void refreshFavBtn()
         }
         else {
           setStatus(`⚠ ${msg.error}`)
@@ -285,6 +345,8 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
     window.removeEventListener('resize', updatePos)
     window.removeEventListener('scroll', updatePos, true)
     host.remove()
+    // 收尾：有未推送的收藏/观看记录就立即冲洗一次（fire-and-forget，SW 唤醒代发）
+    try { chrome.runtime.sendMessage({ type: 'sync-collection-push' }).catch(() => {}) } catch { /* 上下文已失效 */ }
     // 通知调用方（content 清 overlayHandle + 重识别）——不通知则插件在本 tab 永久失能
     opts.onDestroyed?.()
   }
