@@ -5,7 +5,7 @@ import { NInput, NEmpty, NSkeleton, NInfiniteScroll, NIcon, NTag } from 'naive-u
 import { NRadioGroup, NRadioButton } from 'naive-ui'
 import { SearchOutline, CloseCircle } from '@vicons/ionicons5'
 import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
-import { useFilm } from '@zplayer/shared/video'
+import { useFilm, useCrossSearchSession } from '@zplayer/shared/video'
 import { useSource } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { fetchHotSearch, fetchAssociations } from '@zplayer/shared/video'
@@ -17,7 +17,6 @@ defineOptions({ name: 'Search' })
 const router = useRouter()
 const route = useRoute()
 const { search } = useFilm()
-const { crossSourceSearch } = useFilm()
 const { currentAdapter } = useSource()
 const siteStore = useSiteStore()
 
@@ -29,9 +28,12 @@ const currentPage = ref(1)
 const hasMore = ref(true)
 const loadingMore = ref(false)
 const searchMode = ref<'single' | 'cross'>('cross')
-const crossResults = ref<{ source: string, sourceId: string, video: any }[]>([])
-// 请求序号：聚合搜索换词守卫（见 doCrossSearch）
-let crossSearchSeq = 0
+// 聚合搜索（N1 收编）：编排全在 shared 会话——换词代际/渐进上屏归它管，本页零守卫
+const {
+  results: crossResults,
+  loading: crossLoading,
+  run: runCrossSearch,
+} = useCrossSearchSession()
 const hasMultipleSources = computed(() => siteStore.enabledSites.length > 1)
 
 // 热搜榜 + 搜索联想
@@ -118,32 +120,18 @@ const hasResults = computed(() => {
   if (searchMode.value === 'cross') return searched.value && crossResults.value.length > 0
   return searched.value && results.value.length > 0
 })
-const showHero = computed(() => !searched.value || (!loading.value && !hasResults.value))
+// 单源模式用本页 loading；聚合模式用会话 loading（终值/代际归会话管）
+const isLoading = computed(() => (searchMode.value === 'cross' ? crossLoading.value : loading.value))
+const showHero = computed(() => !searched.value || (!isLoading.value && !hasResults.value))
 
 async function doCrossSearch() {
   const q = keyword.value.trim()
   if (!q) return
-  // 请求序号：批次 B 把轮次寿命拉长到 ~10s+，旧关键词晚到的并集不得覆写新搜索（存量竞态加固）
-  const seq = ++crossSearchSeq
-  loading.value = true
   searched.value = true
-  crossResults.value = []
   results.value = []
   hasMore.value = false
-  try {
-    saveHistory(q)
-    const hits = await crossSourceSearch(q)
-    if (seq !== crossSearchSeq) return
-    crossResults.value = hits
-  } catch {
-    if (seq !== crossSearchSeq) return
-    crossResults.value = []
-  } finally {
-    if (seq === crossSearchSeq) {
-      loading.value = false
-      loadingMore.value = false
-    }
-  }
+  saveHistory(q)
+  await runCrossSearch(q)
 }
 
 async function doSearch(page = 1, append = false) {
@@ -310,7 +298,7 @@ watch(hotType, () => loadHot(), { immediate: true })
           </div>
         </div>
 
-        <div v-if="searched && !loading && !hasResults" class="no-result">
+        <div v-if="searched && !isLoading && !hasResults" class="no-result">
           <!-- NEmpty 无 #description slot,描述走默认 slot -->
           <NEmpty>
             <span class="no-result-text">未找到「{{ keyword }}」相关影片</span>
@@ -319,8 +307,8 @@ watch(hotType, () => loadHot(), { immediate: true })
         <div v-if="!searched && history.length === 0" class="hero-hint">输入关键词开始搜索</div>
       </div>
 
-      <!-- 首屏骨架屏 -->
-      <div v-if="loading" class="scroll-area">
+      <!-- 首屏骨架屏（聚合模式渐进上屏：首批到位即渲染，与 desktop 同款） -->
+      <div v-if="isLoading && (searchMode === 'single' ? !results.length : !crossResults.length)" class="scroll-area">
         <div class="poster-grid">
           <div v-for="i in SKELETON_COUNT" :key="i" class="skeleton-card">
             <n-skeleton animated height="0" :sharp="false" style="padding-bottom: 150%;" class="skeleton-img" />

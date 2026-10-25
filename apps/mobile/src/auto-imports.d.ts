@@ -243,29 +243,22 @@ declare module 'vue' {
   interface ComponentCustomProperties {
     readonly AGGREGATE_PLUGIN_PLATFORM: UnwrapRef<typeof import('./utils/aggregate-plugin')['AGGREGATE_PLUGIN_PLATFORM']>
     readonly CACHE_STORAGE_KEYS: UnwrapRef<typeof import('./utils/cache')['CACHE_STORAGE_KEYS']>
-    readonly CANCELLED_REASON: UnwrapRef<typeof import('./composables/useVideoCache')['CANCELLED_REASON']>
     readonly DEFAULT_AGGREGATE_FILENAME: UnwrapRef<typeof import('./utils/aggregate-plugin')['DEFAULT_AGGREGATE_FILENAME']>
-    readonly EPISODE_META_FILENAME: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['EPISODE_META_FILENAME']>
-    readonly EPISODE_META_SCHEMA_VERSION: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['EPISODE_META_SCHEMA_VERSION']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
     readonly MUSIC_RATES: UnwrapRef<typeof import('./composables/useMusic')['MUSIC_RATES']>
     readonly QUALITY_LABEL: UnwrapRef<typeof import('./utils/music-download')['QUALITY_LABEL']>
     readonly SHELL_MAX_DEVICE_WIDTH: UnwrapRef<typeof import('./utils/tablet')['SHELL_MAX_DEVICE_WIDTH']>
     readonly UniHttpClient: UnwrapRef<typeof import('./api/http')['UniHttpClient']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
-    readonly adFilter: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['adFilter']>
     readonly applyAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['applyAggregatePlugin']>
-    readonly assetHashForUrl: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['assetHashForUrl']>
     readonly basicAuth: UnwrapRef<typeof import('./utils/webdav')['basicAuth']>
     readonly buildWebDAVUrl: UnwrapRef<typeof import('./utils/webdav')['buildWebDAVUrl']>
     readonly bytesToBase64: UnwrapRef<typeof import('./utils/novel-export')['bytesToBase64']>
     readonly cacheNovelChapter: UnwrapRef<typeof import('./utils/novel-cache')['cacheNovelChapter']>
-    readonly cacheRoot: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['cacheRoot']>
     readonly cancelNovelBookDownload: UnwrapRef<typeof import('./utils/novel-cache')['cancelNovelBookDownload']>
     readonly classifyUniRequestError: UnwrapRef<typeof import('./api/http')['classifyUniRequestError']>
     readonly clearCache: UnwrapRef<typeof import('./utils/cache')['clearCache']>
     readonly clearNovelCache: UnwrapRef<typeof import('./utils/novel-cache')['clearNovelCache']>
-    readonly comicCacheRoot: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['comicCacheRoot']>
     readonly computed: UnwrapRef<typeof import('vue')['computed']>
     readonly createAggregatePluginAutoRefresher: UnwrapRef<typeof import('./utils/aggregate-plugin')['createAggregatePluginAutoRefresher']>
     readonly createApp: UnwrapRef<typeof import('vue')['createApp']>
@@ -276,18 +269,12 @@ declare module 'vue' {
     readonly defineAsyncComponent: UnwrapRef<typeof import('vue')['defineAsyncComponent']>
     readonly defineComponent: UnwrapRef<typeof import('vue')['defineComponent']>
     readonly defineStore: UnwrapRef<typeof import('pinia')['defineStore']>
-    readonly deriveEpisodeKey: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['deriveEpisodeKey']>
     readonly downloadNovelBook: UnwrapRef<typeof import('./utils/novel-cache')['downloadNovelBook']>
     readonly downloadSong: UnwrapRef<typeof import('./utils/music-download')['downloadSong']>
     readonly effectScope: UnwrapRef<typeof import('vue')['effectScope']>
     readonly ensureAppJsonFilePicker: UnwrapRef<typeof import('./utils/app-file-picker')['ensureAppJsonFilePicker']>
     readonly ensureWebDAVDir: UnwrapRef<typeof import('./utils/webdav')['ensureWebDAVDir']>
-    readonly episodeCoverPath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['episodeCoverPath']>
-    readonly episodeDir: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['episodeDir']>
-    readonly episodeMetaPath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['episodeMetaPath']>
-    readonly extractResourceRefs: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/html')['extractResourceRefs']>
     readonly fetchNovelChapterText: UnwrapRef<typeof import('./utils/novel-cache')['fetchNovelChapterText']>
-    readonly filterAdsFromM3u8: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/ad-filter')['filterAdsFromM3u8']>
     readonly formatBytes: UnwrapRef<typeof import('./utils/cache')['formatBytes']>
     readonly formatDateTime: UnwrapRef<typeof import('./utils/format-time')['formatDateTime']>
     readonly formatDuration: UnwrapRef<typeof import('./utils/format-time')['formatDuration']>
@@ -300,13 +287,9 @@ declare module 'vue' {
     readonly getLocalPlayUrl: UnwrapRef<typeof import('./utils/music-download')['getLocalPlayUrl']>
     readonly getShellLeft: UnwrapRef<typeof import('./utils/tablet')['getShellLeft']>
     readonly getShellWidth: UnwrapRef<typeof import('./utils/tablet')['getShellWidth']>
-    readonly getVideoCachePlatform: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['getVideoCachePlatform']>
     readonly getWebDAVText: UnwrapRef<typeof import('./utils/webdav')['getWebDAVText']>
     readonly h: UnwrapRef<typeof import('vue')['h']>
     readonly handoffPlayUrls: UnwrapRef<typeof import('./utils/player-handoff')['handoffPlayUrls']>
-    readonly html: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['html']>
-    readonly htmlAssetPath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['htmlAssetPath']>
-    readonly htmlLocalIndexPath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['htmlLocalIndexPath']>
     readonly http: UnwrapRef<typeof import('./api/http')['http']>
     readonly importConfigFromQR: UnwrapRef<typeof import('./utils/config-import')['importConfigFromQR']>
     readonly inject: UnwrapRef<typeof import('vue')['inject']>
@@ -319,9 +302,6 @@ declare module 'vue' {
     readonly isRef: UnwrapRef<typeof import('vue')['isRef']>
     readonly loadAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['loadAggregatePlugin']>
     readonly loadAggregatePluginFromWebDAV: UnwrapRef<typeof import('./utils/aggregate-plugin')['loadAggregatePluginFromWebDAV']>
-    readonly m3u8: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['m3u8']>
-    readonly m3u8LocalManifestPath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['m3u8LocalManifestPath']>
-    readonly m3u8SegmentPath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['m3u8SegmentPath']>
     readonly mapActions: UnwrapRef<typeof import('pinia')['mapActions']>
     readonly mapGetters: UnwrapRef<typeof import('pinia')['mapGetters']>
     readonly mapState: UnwrapRef<typeof import('pinia')['mapState']>
@@ -371,9 +351,6 @@ declare module 'vue' {
     readonly onUpdated: UnwrapRef<typeof import('vue')['onUpdated']>
     readonly onWatcherCleanup: UnwrapRef<typeof import('vue')['onWatcherCleanup']>
     readonly parseAggregatePlugin: UnwrapRef<typeof import('./utils/aggregate-plugin')['parseAggregatePlugin']>
-    readonly parseM3U8: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/m3u8')['parseM3U8']>
-    readonly paths: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['paths']>
-    readonly platform: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['platform']>
     readonly preloadDoubanAvatars: UnwrapRef<typeof import('./utils/douban-avatar')['preloadDoubanAvatars']>
     readonly provide: UnwrapRef<typeof import('vue')['provide']>
     readonly proxyResourceUrl: UnwrapRef<typeof import('./api/http')['proxyResourceUrl']>
@@ -382,20 +359,12 @@ declare module 'vue' {
     readonly reactive: UnwrapRef<typeof import('vue')['reactive']>
     readonly readNovelChapterContent: UnwrapRef<typeof import('./utils/novel-cache')['readNovelChapterContent']>
     readonly readonly: UnwrapRef<typeof import('vue')['readonly']>
-    readonly reconcile: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['reconcile']>
-    readonly reconcileEntry: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/reconcile')['reconcileEntry']>
     readonly ref: UnwrapRef<typeof import('vue')['ref']>
     readonly removeDownloadedSong: UnwrapRef<typeof import('./utils/music-download')['removeDownloadedSong']>
     readonly removeNovelBook: UnwrapRef<typeof import('./utils/novel-cache')['removeNovelBook']>
-    readonly resetVideoCachePlatformForTests: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['resetVideoCachePlatformForTests']>
-    readonly resolveAbsoluteUrl: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/url')['resolveAbsoluteUrl']>
-    readonly resolveAssetRelativePath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['resolveAssetRelativePath']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
-    readonly rewriteHtmlRefs: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/html')['rewriteHtmlRefs']>
-    readonly rewriteM3U8: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/m3u8')['rewriteM3U8']>
     readonly rpx2px: UnwrapRef<typeof import('./utils/tablet')['rpx2px']>
     readonly safeDecodeNovelId: UnwrapRef<typeof import('./utils/novel-url')['safeDecodeNovelId']>
-    readonly sanitizeFilename: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['sanitizeFilename']>
     readonly saveNovelBookCatalog: UnwrapRef<typeof import('./utils/novel-cache')['saveNovelBookCatalog']>
     readonly saveNovelChapter: UnwrapRef<typeof import('./utils/novel-cache')['saveNovelChapter']>
     readonly saveNovelEpub: UnwrapRef<typeof import('./utils/novel-export')['saveNovelEpub']>
@@ -405,17 +374,12 @@ declare module 'vue' {
     readonly setActivePinia: UnwrapRef<typeof import('pinia')['setActivePinia']>
     readonly setAggregateLiveImporter: UnwrapRef<typeof import('./utils/aggregate-plugin')['setAggregateLiveImporter']>
     readonly setMapStoreSuffix: UnwrapRef<typeof import('pinia')['setMapStoreSuffix']>
-    readonly setVideoCachePlatform: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['setVideoCachePlatform']>
     readonly setupNovelLocalIO: UnwrapRef<typeof import('./utils/novel-local-io')['setupNovelLocalIO']>
     readonly shallowReactive: UnwrapRef<typeof import('vue')['shallowReactive']>
     readonly shallowReadonly: UnwrapRef<typeof import('vue')['shallowReadonly']>
     readonly shallowRef: UnwrapRef<typeof import('vue')['shallowRef']>
-    readonly shortTag: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['shortTag']>
-    readonly showCoverPath: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['showCoverPath']>
-    readonly showDir: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/paths')['showDir']>
     readonly startAppJsonFilePick: UnwrapRef<typeof import('./utils/app-file-picker')['startAppJsonFilePick']>
     readonly stopAudioPlayback: UnwrapRef<typeof import('./composables/useAudioPlayer')['stopAudioPlayback']>
-    readonly store: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['store']>
     readonly storeToRefs: UnwrapRef<typeof import('pinia')['storeToRefs']>
     readonly streamRequest: UnwrapRef<typeof import('./api/http')['streamRequest']>
     readonly takeHandoffPlayUrls: UnwrapRef<typeof import('./utils/player-handoff')['takeHandoffPlayUrls']>
@@ -425,10 +389,8 @@ declare module 'vue' {
     readonly toRefs: UnwrapRef<typeof import('vue')['toRefs']>
     readonly toValue: UnwrapRef<typeof import('vue')['toValue']>
     readonly triggerRef: UnwrapRef<typeof import('vue')['triggerRef']>
-    readonly types: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['types']>
     readonly uniResolveCache: UnwrapRef<typeof import('./utils/novel-resolve-cache')['uniResolveCache']>
     readonly unref: UnwrapRef<typeof import('vue')['unref']>
-    readonly url: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['url']>
     readonly useAttrs: UnwrapRef<typeof import('vue')['useAttrs']>
     readonly useAudioPlayer: UnwrapRef<typeof import('./composables/useAudioPlayer')['useAudioPlayer']>
     readonly useCacheQuota: UnwrapRef<typeof import('./composables/useCacheQuota')['useCacheQuota']>
@@ -453,8 +415,6 @@ declare module 'vue' {
     readonly useTemplateRef: UnwrapRef<typeof import('vue')['useTemplateRef']>
     readonly useTheme: UnwrapRef<typeof import('./composables/useTheme')['useTheme']>
     readonly useToast: UnwrapRef<typeof import('wot-design-uni')['useToast']>
-    readonly useVideoCache: UnwrapRef<typeof import('./composables/useVideoCache')['useVideoCache']>
-    readonly useVideoCacheStore: UnwrapRef<typeof import('../../../packages/shared/src/video-cache/index')['useVideoCacheStore']>
     readonly useVideoMiniPlayerStore: UnwrapRef<typeof import('./stores/video-mini-player')['useVideoMiniPlayerStore']>
     readonly watch: UnwrapRef<typeof import('vue')['watch']>
     readonly watchEffect: UnwrapRef<typeof import('vue')['watchEffect']>

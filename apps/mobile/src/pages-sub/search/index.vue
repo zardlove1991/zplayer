@@ -7,7 +7,7 @@ import type { AssociationItem, CmsVideo, HotSearchItem } from '@zplayer/shared/v
  * - 搜索历史（本地持久化，可单删/清空）+ 热搜榜（电影/剧集/综艺）+ 搜索联想（300ms 防抖）
  * - 当前源模式保留 z-paging 分页加载
  */
-import { createAdapter, fetchAssociations, fetchHotSearch, useFilm, useSiteStore } from '@zplayer/shared/video'
+import { createAdapter, fetchAssociations, fetchHotSearch, useCrossSearchSession, useSiteStore } from '@zplayer/shared/video'
 definePage({
   style: {
     navigationBarTitleText: '',
@@ -16,7 +16,6 @@ definePage({
 })
 
 const siteStore = useSiteStore()
-const { crossSourceSearch } = useFilm()
 
 const keyword = ref('')
 const pagingRef = ref<any>(null)
@@ -27,30 +26,18 @@ type SearchMode = 'cross' | 'single'
 const searchMode = ref<SearchMode>(siteStore.enabledSites.length > 1 ? 'cross' : 'single')
 const hasMultipleSources = computed(() => siteStore.enabledSites.length > 1)
 
-// ─── 聚合搜索（一次性并发全部源，每源限 60 条 + 逐源死线，不分页） ───
-interface CrossItem { source: string, sourceId: string, video: CmsVideo }
-const crossResults = ref<CrossItem[]>([])
-const crossLoading = ref(false)
-// 请求序号：批次 B 把轮次寿命拉长到 ~10s+，旧关键词晚到的并集不得覆写新搜索（存量竞态加固）
-let crossSearchSeq = 0
+// ─── 聚合搜索（N1 收编）：编排全在 shared 会话——换词代际/渐进上屏/失败源重试归它管，
+// 本页零守卫零本地状态，绑定 results/loading 即获得渐进渲染 ───
+const {
+  results: crossResults,
+  loading: crossLoading,
+  run: runCrossSearch,
+  reset: resetCrossSearch,
+} = useCrossSearchSession()
 
 async function doCrossSearch(q: string) {
-  const seq = ++crossSearchSeq
   searched.value = true
-  crossResults.value = []
-  crossLoading.value = true
-  try {
-    const hits = await crossSourceSearch(q)
-    if (seq !== crossSearchSeq) return
-    crossResults.value = hits
-  }
-  catch {
-    if (seq !== crossSearchSeq) return
-    crossResults.value = []
-  }
-  finally {
-    if (seq === crossSearchSeq) crossLoading.value = false
-  }
+  await runCrossSearch(q)
 }
 
 // ─── 搜索历史（uni storage 持久化，语义同 PC：最新在前、去重、上限 12） ───
@@ -167,7 +154,7 @@ watch(searchMode, () => {
 
 function onClear() {
   films.value = []
-  crossResults.value = []
+  resetCrossSearch()
   searched.value = false
   showSuggestions.value = false
 }
@@ -347,9 +334,9 @@ onReady(() => {
       </view>
     </view>
 
-    <!-- 聚合搜索结果：带源标签，点击带 site 进详情 -->
+    <!-- 聚合搜索结果：带源标签，点击带 site 进详情（渐进上屏——首批到位即渲染，与 desktop 同款） -->
     <template v-else-if="searchMode === 'cross'">
-      <view v-if="crossLoading" class="film-grid">
+      <view v-if="crossLoading && !crossResults.length" class="film-grid">
         <view v-for="i in 9" :key="i" class="skel-card">
           <view class="skel-img" />
           <view class="skel-line" />
