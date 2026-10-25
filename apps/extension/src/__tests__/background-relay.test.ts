@@ -8,9 +8,10 @@ let listener: ((msg: unknown, sender: unknown, sendResponse: (r: unknown) => voi
 const fetchMock = vi.fn()
 
 function invokeRelay(msg: Record<string, unknown>): Promise<any> {
-  if (!listener) throw new Error('listener 未注册')
+  const fn = listener
+  if (!fn) throw new Error('listener 未注册')
   return new Promise((resolve) => {
-    listener({ type: 'relay-fetch', ...msg }, {}, (r) => resolve(r))
+    fn({ type: 'relay-fetch', ...msg }, {}, (r) => resolve(r))
   })
 }
 

@@ -96,7 +96,9 @@ export function createOverlayPlayer(
           // 同一工厂按 responseType 分流（playlist text + strip / 段 arraybuffer 透传）。
           const inst = new Hls({
             pLoader: createAdStripLoader(),
-            fLoader: createAdStripLoader(),
+            // fLoader 期望 FragmentLoader 构造器——工厂签名标的是 Playlist 型（hls.js 类型
+            // 对三字段实际同构，运行时同一类按 responseType 分流），此处断言收窄
+            fLoader: createAdStripLoader() as unknown as Hls['config']['fLoader'],
             loader: createAdStripLoader(),
           })
           hls = inst
