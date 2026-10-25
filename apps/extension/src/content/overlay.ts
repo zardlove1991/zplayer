@@ -110,6 +110,7 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
   let syncing = false
 
   function setStatus(text: string) {
+    if (destroyed) return
     statusEl.textContent = text
   }
 
