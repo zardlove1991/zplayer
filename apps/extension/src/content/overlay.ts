@@ -325,16 +325,21 @@ const STYLES = `
 .zp-player { flex: 1; min-width: 0; position: relative; background: #000; }
 /* DPlayer 1.27.1 把 dplayer 类加在容器元素自身（非子元素）——选择器必须是同元素 */
 .zp-player.dplayer { width: 100%; height: 100%; }
-.zp-side { width: 240px; flex: none; background: #0a1017; border-left: 1px solid #1b2836; display: flex; flex-direction: column; min-height: 0; }
+.zp-side { width: 264px; flex: none; background: #0a1017; border-left: 1px solid #1b2836; display: flex; flex-direction: column; min-height: 0; }
 .zp-side-hidden { display: none; }
 .zp-side-title { padding: 9px 11px 4px; font-size: 10.5px; color: #5c6f82; font-weight: 700; letter-spacing: .14em; }
 .zp-side-title::before { content: '▍'; color: #56d4ff; margin-right: 2px; }
 .zp-side-list { flex: 1; overflow-y: auto; padding: 0 6px 8px; }
-.zp-hit { padding: 7px 9px; border-radius: 4px; cursor: pointer; border-left: 2px solid transparent; transition: background .12s, border-color .12s; }
+.zp-hit { display: flex; gap: 8px; padding: 7px 8px; border-radius: 4px; cursor: pointer;
+  border-left: 2px solid transparent; transition: background .12s, border-color .12s; }
 .zp-hit:hover { background: rgba(86,212,255,.05); border-left-color: #56d4ff; }
 .zp-hit-cur { background: rgba(86,212,255,.09); border-left-color: #56d4ff; }
+.zp-hit-poster { width: 42px; height: 56px; object-fit: cover; border-radius: 3px; flex: none;
+  border: 1px solid #1b2836; background: #111a24; }
+.zp-hit-poster-empty { background: linear-gradient(135deg, #111a24, #0a1017); }
+.zp-hit-body { min-width: 0; flex: 1; align-self: center; }
 .zp-hit-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zp-hit-sub { display: flex; gap: 6px; flex-wrap: wrap; color: #8fa1b3; font-size: 11px; margin-top: 2px;
+.zp-hit-sub { display: flex; gap: 6px; flex-wrap: wrap; color: #8fa1b3; font-size: 11px; margin-top: 3px;
   font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace; }
 .zp-hit-src { color: #56d4ff; }
 .zp-hit-score { color: #c9d6e2; }
@@ -346,9 +351,12 @@ const STYLES = `
 .zp-action-btn:hover { background-color: #1494d6; }
 .zp-action-btn:active { transform: translateY(1px); }
 .zp-action-btn:disabled { opacity: .6; cursor: default; }
-.zp-eps-grid { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 2px 8px; }
+/* 选集网格：自适应等宽大芯片（触控友好），当前集实底高亮 */
+.zp-eps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 5px; padding: 4px 2px 8px; }
 .zp-ep { all: unset; cursor: pointer; background: #111a24; border: 1px solid #24344a; border-radius: 4px;
-  padding: 2px 9px; font-size: 12px; color: #dde7f0; transition: all .12s; }
+  padding: 6px 0; font-size: 12px; color: #dde7f0; text-align: center; transition: all .12s;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zp-ep:hover { border-color: #56d4ff; color: #56d4ff; }
-.zp-ep-cur { background: #0e7ec2; border-color: transparent; color: #fff; }
+.zp-ep:active { transform: translateY(1px); }
+.zp-ep-cur { background: #0e7ec2; border-color: transparent; color: #fff; font-weight: 700; }
 `

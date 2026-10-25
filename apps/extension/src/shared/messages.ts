@@ -23,6 +23,8 @@ export interface ScoredCandidate {
   siteName: string
   videoId: string
   videoName: string
+  /** 海报缩略图（换源侧栏候选卡展示；search 命中自带） */
+  pic?: string
   year?: string
   last?: string
   score: number

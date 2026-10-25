@@ -72,6 +72,7 @@ export function createProgressiveSearch(
         siteName: r.hit.siteName,
         videoId: r.video.id,
         videoName: r.hit.video.name,
+        pic: r.hit.video.pic,
         year: r.hit.video.year,
         last: r.hit.video.last,
         score: r.score,

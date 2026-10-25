@@ -46,13 +46,28 @@ export function renderPanel(list: HTMLElement, state: PanelState, handlers: Pane
   for (const cand of state.candidates) {
     const item = el('div', 'zp-hit')
     if (cand.siteId === state.activeSiteId && cand.videoId === state.activeVideoId) item.classList.add('zp-hit-cur')
-    const name = el('div', 'zp-hit-name', cand.videoName)
+    // 海报缩略图：search 命中自带；无图回退占位块
+    if (cand.pic) {
+      const img = document.createElement('img')
+      img.className = 'zp-hit-poster'
+      img.src = cand.pic
+      img.loading = 'lazy'
+      img.alt = ''
+      img.addEventListener('error', () => img.replaceWith(el('div', 'zp-hit-poster zp-hit-poster-empty')), { once: true })
+      item.append(img)
+    }
+    else {
+      item.append(el('div', 'zp-hit-poster zp-hit-poster-empty'))
+    }
+    const body = el('div', 'zp-hit-body')
+    body.append(el('div', 'zp-hit-name', cand.videoName))
     const sub = el('div', 'zp-hit-sub')
     sub.append(el('span', 'zp-hit-src', cand.siteName))
     if (cand.year) sub.append(el('span', '', cand.year))
     sub.append(el('span', 'zp-hit-score', `匹配 ${cand.score}`))
     if (cand.last) sub.append(el('span', '', cand.last))
-    item.append(name, sub)
+    body.append(sub)
+    item.append(body)
     item.addEventListener('click', () => { handlers.onCandidate(cand.siteId, cand.videoId) })
     list.append(item)
   }
