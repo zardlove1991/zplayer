@@ -30,10 +30,10 @@ import { ensureDrpyGateway, stopDrpyGateway, getDrpyGatewayStatus } from './drpy
 import { allowLocalPaths, ensureLocalMediaService, stopLocalMediaService, VIDEO_EXTENSIONS } from './local-media-service.js'
 import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } from './webdav-media-service.js'
 import { prepareShare, stopShareServer, handleShareResolveReply, listActiveShares, revokeShareById } from './share-server.js'
-import { buildResourceHeaders, cancelActiveDownload, downloadWithFetch } from './cache-downloader.js'
+import { buildResourceHeaders } from './cache-downloader.js'
+import { registerCacheSchemePrivileges, registerCacheProtocol, registerCacheIpc } from './cache-protocol-service.js'
 import { registerIpcFetchService, tmdbProxyProbe, applyTmdbSessionProxy } from './ipc-fetch-service.js'
 import { DEEP_LINK_ACTIONS } from '@zplayer/shared/extension-bridge/contracts'
-import { listMp4Exportables, exportManifestToMp4, cancelMp4Export } from './cache-export-mp4.js'
 import { searchDlnaDevices, fetchDlnaDeviceDesc, avTransportAction } from './dlna-service.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
 import { registerNovelExportStreamHandlers, closeAllNovelExportHandles } from './novel-export-stream.js'
@@ -44,20 +44,9 @@ import { registerClipboardWatchService, startMagnetClipboardWatch } from './clip
 import { registerPetBridgeService } from './pet-bridge-service.js'
 import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, setExtBridgeCollectionHandler, getExtBridgeStatus } from './extension-bridge-service.js'
 
-// 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
-// 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: 'zplayer-cache',
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      stream: true,
-      bypassCSP: true,
-    },
-  },
-])
+// 自定义缓存协议 zplayer-cache:// 的特权注册（模块顶层、app ready 前）收编在
+// cache-protocol-service.js，main.js 只留薄注册。
+registerCacheSchemePrivileges()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // vite-plugin-electron 在 dev 时注入 VITE_DEV_SERVER_URL；production 走 dist/index.html
@@ -1000,240 +989,9 @@ registerClipboardWatchService({
 })
 
 // ========== IPC：视频缓存（zplayer-cache）==========
-// 渲染层无 Node fs 权限，全部文件 IO / 下载 / 磁盘信息走这里。
-// 路径统一是相对 <userData>/zplayer-cache 的逻辑路径（renderer 的 paths.ts 生成），
-// 主进程拼绝对路径并做目录穿越校验。
-function cacheRootDir() {
-  return path.join(app.getPath('userData'), 'zplayer-cache')
-}
-
-function resolveCachePath(logicalPath) {
-  const raw = String(logicalPath || '')
-  const root = cacheRootDir()
-  const joined = path.isAbsolute(raw) ? raw : path.resolve(root, raw)
-  const rel = path.relative(root, joined)
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new Error(`非法缓存路径: ${raw}`)
-  }
-  return joined
-}
-
-async function ensureCacheParent(abs) {
-  await fsp.mkdir(path.dirname(abs), { recursive: true })
-}
-
-// 打开缓存目录到系统文件管理器。logicalPath 为相对 cacheRoot 的逻辑路径。
-ipcMain.handle('zplayer-cache:open-path', async (_e, { path: p }) => {
-  const abs = resolveCachePath(p)
-  await fsp.mkdir(abs, { recursive: true }).catch(() => {})
-  const result = await shell.openPath(abs)
-  return result || ''
-})
-
-const CACHE_EXPORT_SCOPES = {
-  all: { target: 'zplayer-cache' },
-  video: { target: 'zplayer-video-cache', excludeDirs: ['music', 'novel', 'comic'] },
-  music: { target: 'zplayer-music-cache', subdir: 'music' },
-  novel: { target: 'zplayer-novel-cache', subdir: 'novel' },
-  comic: { target: 'zplayer-comic-cache', subdir: 'comic' },
-}
-
-// 导出缓存到用户选择的外部目录。目标不能落在缓存根内，避免缓存自复制。
-ipcMain.handle('zplayer-cache:export', async (_e, { scope = 'all' }) => {
-  const exportScope = CACHE_EXPORT_SCOPES[scope] || CACHE_EXPORT_SCOPES.all
-  const source = resolveCachePath(exportScope.subdir ? `zplayer-cache/${exportScope.subdir}` : 'zplayer-cache')
-  const sourceStat = await fsp.stat(source).catch(() => null)
-  if (!sourceStat) throw new Error('缓存不存在')
-  if (!sourceStat.isDirectory()) throw new Error('缓存目录无效')
-
-  const picked = await showOpenDialogSafe({
-    title: '选择缓存导出目录',
-    defaultPath: app.getPath('downloads'),
-    properties: ['openDirectory', 'createDirectory'],
-  })
-  if (picked.canceled || !picked.filePaths?.[0]) return { canceled: true }
-
-  const destinationRoot = path.resolve(picked.filePaths[0])
-  const cacheRoot = cacheRootDir()
-  const relativeToCache = path.relative(cacheRoot, destinationRoot)
-  if (!relativeToCache || relativeToCache === '..' || (!relativeToCache.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeToCache))) {
-    throw new Error('导出目录不能位于应用缓存目录内')
-  }
-
-  const target = path.join(destinationRoot, exportScope.target)
-  await fsp.mkdir(destinationRoot, { recursive: true })
-  const targetExists = await fsp.stat(target).then(() => true).catch(() => false)
-  if (targetExists) throw new Error('目标目录已存在，请换一个导出目录')
-
-  const stagingTarget = `${target}.exporting-${process.pid}-${Date.now()}`
-  try {
-    if (exportScope.subdir || !exportScope.excludeDirs) {
-      await fsp.cp(source, stagingTarget, {
-        recursive: true,
-        force: false,
-        errorOnExist: true,
-        verbatimSymlinks: true,
-      })
-    }
-    else {
-      const entries = await fsp.readdir(source, { withFileTypes: true })
-      const videoEntries = entries.filter(entry => !exportScope.excludeDirs.includes(entry.name))
-      if (!videoEntries.length) throw new Error('该类型暂无可导出缓存')
-      await fsp.mkdir(stagingTarget, { recursive: true })
-      for (const entry of videoEntries) {
-        await fsp.cp(
-          path.join(source, entry.name),
-          path.join(stagingTarget, entry.name),
-          { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true },
-        )
-      }
-    }
-    await fsp.rename(stagingTarget, target)
-  }
-  catch (error) {
-    await fsp.rm(stagingTarget, { recursive: true, force: true }).catch(() => {})
-    throw error
-  }
-
-  return { canceled: false, target }
-})
-
-ipcMain.handle('zplayer-cache:ensure-dir', async (_e, { path: p }) => {
-  await fsp.mkdir(resolveCachePath(p), { recursive: true })
-})
-
-ipcMain.handle('zplayer-cache:write-text', async (_e, { path: p, content }) => {
-  const abs = resolveCachePath(p)
-  await ensureCacheParent(abs)
-  // 原子写(2026-09 审计 3.8):直接 writeFile 写一半崩溃会留截断 JSON(_meta.json 损坏
-  // → scan-metas 跳过 → 该剧集目录变孤儿占盘)。tmp + rename 保证可见即完整。
-  const tmp = `${abs}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  try {
-    await fsp.writeFile(tmp, String(content ?? ''), 'utf8')
-    await fsp.rename(tmp, abs)
-  }
-  catch (e) {
-    await fsp.rm(tmp, { force: true }).catch(() => {})
-    throw e
-  }
-})
-
-ipcMain.handle('zplayer-cache:read-text', async (_e, { path: p }) => {
-  try {
-    return await fsp.readFile(resolveCachePath(p), 'utf8')
-  }
-  catch {
-    return null
-  }
-})
-
-ipcMain.handle('zplayer-cache:exists', async (_e, { path: p }) => {
-  try {
-    await fsp.stat(resolveCachePath(p))
-    return true
-  }
-  catch {
-    return false
-  }
-})
-
-ipcMain.handle('zplayer-cache:list-dir', async (_e, { path: p }) => {
-  try {
-    const entries = await fsp.readdir(resolveCachePath(p), { withFileTypes: true })
-    return entries.map(e => e.name)
-  }
-  catch {
-    return []
-  }
-})
-
-ipcMain.handle('zplayer-cache:remove-dir', async (_e, { path: p }) => {
-  await fsp.rm(resolveCachePath(p), { recursive: true, force: true })
-})
-
-ipcMain.handle('zplayer-cache:move', async (_e, { from, to }) => {
-  const fromAbs = resolveCachePath(from)
-  const toAbs = resolveCachePath(to)
-  await ensureCacheParent(toAbs)
-  try {
-    await fsp.rename(fromAbs, toAbs)
-  }
-  catch {
-    await fsp.cp(fromAbs, toAbs, { recursive: true, force: true })
-    await fsp.rm(fromAbs, { recursive: true, force: true })
-  }
-})
-
-ipcMain.handle('zplayer-cache:download', async (_e, opts) => {
-  const { url, path: p, timeout = 30000, token = '', keepPart = false } = opts || {}
-  if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('下载 URL 仅支持 http/https')
-  // 私网/环回地址拒绝（SSRF 防护，2026-09-29 Mimosa）：缓存下载面向公网 CDN，
-  // 局域网资源不走此通道
-  try {
-    const host = new URL(url).hostname
-    if (/^(localhost|127\.|0\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|\[fc|\[fd)/i.test(host)) {
-      throw new Error('下载 URL 不允许指向内网地址')
-    }
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('内网')) throw e
-    throw new Error('下载 URL 非法')
-  }
-  const abs = resolveCachePath(p)
-  await ensureCacheParent(abs)
-  return downloadWithFetch(url, abs, token || `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`, timeout, _e.sender, keepPart)
-})
-
-ipcMain.handle('zplayer-cache:cancel-download', (_e, { token }) => {
-  cancelActiveDownload(token)
-})
-
-ipcMain.handle('zplayer-cache:disk-info', async () => {
-  try {
-    const root = cacheRootDir()
-    await fsp.mkdir(root, { recursive: true })
-    const stats = await fsp.statfs(root)
-    return {
-      total: stats.blocks * stats.bsize,
-      free: stats.bavail * stats.bsize,
-    }
-  }
-  catch {
-    return { total: 0, free: 0 }
-  }
-})
-
-ipcMain.handle('zplayer-cache:scan-metas', async (_e, { path: p, excludeDirs }) => {
-  const root = resolveCachePath(p || 'zplayer-cache')
-  // 顶层目录黑名单：video reconcile 扫整个 cacheRoot 时跳过 music/novel/comic
-  // 子树（全局缓存统一后这三类各有自己的 reconcile，避免重复扫几千个 _meta.json）。
-  const exclude = new Set(Array.isArray(excludeDirs) ? excludeDirs : [])
-  const out = []
-  async function walk(dir, depth = 0) {
-    let names
-    try {
-      names = await fsp.readdir(dir, { withFileTypes: true })
-    }
-    catch {
-      return
-    }
-    for (const ent of names) {
-      const full = path.join(dir, ent.name)
-      if (ent.isDirectory()) {
-        // 仅顶层应用黑名单（depth=0），子目录照常递归
-        if (depth === 0 && exclude.has(ent.name)) continue
-        await walk(full, depth + 1)
-      }
-      else if (ent.isFile() && ent.name === '_meta.json') {
-        try {
-          out.push(JSON.parse(await fsp.readFile(full, 'utf8')))
-        }
-        catch {}
-      }
-    }
-  }
-  await walk(root)
-  return out
-})
+// 文件 IO / 下载 / 磁盘信息 / 目录导出 / mp4 remux 全部收编 cache-protocol-service.js
+//（纯逻辑在 cache-fs.js 单测直锁），main.js 只留薄注册。
+registerCacheIpc({ showOpenDialogSafe, showSaveDialogSafe })
 
 // ========== IPC：DLNA 投屏控制端（zplayer:dlna，SSDP 发现 + AVTransport）==========
 // v1 仅支持电视可直接拉取的公网 http(s) URL（本地代理流 127.0.0.1 电视拉不到）。
@@ -1450,85 +1208,6 @@ ipcMain.on('window-close', () => {
 ipcMain.handle('window-is-maximized', () => {
   return mainWindow?.isMaximized() || false
 })
-
-// ========== zplayer-cache:// 协议 ==========
-// 把本地缓存文件以流式 Response 提供给渲染层，支持 Range（HLS 分段 / 视频 seek）。
-const CACHE_MIME = {
-  '.m3u8': 'application/vnd.apple.mpegurl',
-  '.ts': 'video/mp2t',
-  '.html': 'text/html; charset=utf-8',
-  '.htm': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
-  '.mp4': 'video/mp4',
-  '.webm': 'video/webm',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ttf': 'font/ttf',
-}
-
-function mimeFromPath(p) {
-  return CACHE_MIME[path.extname(p).toLowerCase()] || 'application/octet-stream'
-}
-
-async function handleCacheProtocol(request) {
-  try {
-    const url = new URL(request.url)
-    if (url.hostname !== 'local') return new Response('Not found', { status: 404 })
-    const logical = decodeURIComponent(url.pathname).replace(/^\/+/, '')
-    const abs = resolveCachePath(logical)
-    const stat = await fsp.stat(abs)
-    if (!stat.isFile()) return new Response('Not found', { status: 404 })
-
-    const headers = {
-      'content-type': mimeFromPath(abs),
-      'accept-ranges': 'bytes',
-      'access-control-allow-origin': '*',
-    }
-    const range = request.headers.get('range')
-    if (range) {
-      const m = /^bytes=(\d*)-(\d*)$/.exec(range)
-      if (m) {
-        let start, end
-        if (m[1]) {
-          start = parseInt(m[1], 10)
-          end = m[2] ? Math.min(parseInt(m[2], 10), stat.size - 1) : stat.size - 1
-        }
-        else if (m[2]) {
-          // suffix range: bytes=-N → 取最后 N 字节（之前误返回前 N 字节）
-          const len = parseInt(m[2], 10)
-          start = Math.max(0, stat.size - len)
-          end = stat.size - 1
-        }
-        else {
-          start = 0
-          end = stat.size - 1
-        }
-        if (start >= 0 && start < stat.size && start <= end) {
-          headers['content-range'] = `bytes ${start}-${end}/${stat.size}`
-          headers['content-length'] = String(end - start + 1)
-          return new Response(
-            Readable.toWeb(fs.createReadStream(abs, { start, end })),
-            { status: 206, headers },
-          )
-        }
-      }
-    }
-
-    headers['content-length'] = String(stat.size)
-    return new Response(Readable.toWeb(fs.createReadStream(abs)), { status: 200, headers })
-  }
-  catch {
-    return new Response('Not found', { status: 404 })
-  }
-}
 
 // ========== 桌面宠物（AI 助手悬浮窗） ==========
 // Z宝：透明无边框、置顶、跳过任务栏的独立小窗，常驻桌面。
@@ -2060,7 +1739,7 @@ app.on('ready', () => {
   startMagnetClipboardWatch()
   // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
   applyTmdbSessionProxy().catch(() => {})
-  protocol.handle('zplayer-cache', handleCacheProtocol)
+  registerCacheProtocol() // zplayer-cache:// 协议（收编 cache-protocol-service.js）
   // 先立启动画面：它是独立小 chunk（几 KB），几帧内就能出画面；
   // 主窗随后才去解析 4.85MB 主包，这段空白正好被启动画面盖住。
   createSplashWindow()
@@ -2129,42 +1808,6 @@ ipcMain.handle('zplayer:webdav-media:remove', (_e, accId) => {
   removeWebDAVAccount(String(accId || ''))
   return { ok: true }
 })
-
-// ========== IPC：缓存视频导出 mp4（zplayer-cache:mp4，ffmpeg-static remux）==========
-ipcMain.handle('zplayer-cache:mp4:list', async () => {
-  try {
-    return { ok: true, items: await listMp4Exportables(resolveCachePath('zplayer-cache')) }
-  } catch (e) {
-    return { ok: false, error: e.message }
-  }
-})
-
-ipcMain.handle('zplayer-cache:mp4:export', async (e, { manifestAbs, outName }) => {
-  try {
-    if (typeof manifestAbs !== 'string' || !manifestAbs.includes('manifest.m3u8')) {
-      return { ok: false, error: 'manifest 路径非法' }
-    }
-    // 输出位置：系统保存对话框（默认文件名按 剧-集 预填）
-    const suggested = `${(outName || 'export').replace(/[\\/:*?"<>|]+/g, '_')}.mp4`
-    const save = await showSaveDialogSafe({
-      title: '导出 mp4',
-      defaultPath: path.join(app.getPath('videos'), suggested),
-      filters: [{ name: 'MP4', extensions: ['mp4'] }],
-    })
-    if (save.canceled || !save.filePath) return { ok: true, canceled: true }
-    // 立即返回 exportId（渲染层据此映射进度）；完成/失败经 zplayer-cache:mp4:done 推送
-    // ——若 handle await 整个 promise，exportId 要到导出结束才可得，进度映射无从建立
-    const { exportId, promise } = exportManifestToMp4({ manifestAbs, outPath: save.filePath }, e.sender)
-    promise
-      .then(out => e.sender.send('zplayer-cache:mp4:done', { exportId, ok: true, outPath: out }))
-      .catch(err => e.sender.send('zplayer-cache:mp4:done', { exportId, ok: false, error: err.message }))
-    return { ok: true, exportId }
-  } catch (err) {
-    return { ok: false, error: err.message }
-  }
-})
-
-ipcMain.handle('zplayer-cache:mp4:cancel', (_e, exportId) => ({ ok: cancelMp4Export(exportId) }))
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
