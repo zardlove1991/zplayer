@@ -21,6 +21,9 @@ describe('background relay-fetch（SW 流转发）', () => {
         onMessage: { addListener: (fn: typeof listener) => { listener = fn } },
         onConnect: { addListener: () => {} },
       },
+      contextMenus: { removeAll: (cb?: () => void) => cb?.(), create: () => {}, onClicked: { addListener: () => {} } },
+      action: { openPopup: async () => {} },
+      tabs: { sendMessage: async () => {} },
       storage: {
         local: { get: async () => ({}) },
       },

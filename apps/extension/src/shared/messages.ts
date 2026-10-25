@@ -128,6 +128,14 @@ export interface TabStatusReply {
   overlayActive: boolean
 }
 
+/** 右键菜单动作字面量（SW contextMenus.onClicked 分发） */
+export const CONTEXT_MENU_IDS = {
+  /** 选中文本 → 打开 popup 搜索该词（popup 经 sessionStorage 词接管） */
+  searchSelection: 'zp-search-selection',
+  /** 页面任意处 → 接管当前页（等价浮条按钮） */
+  takeoverPage: 'zp-takeover-page',
+} as const
+
 export function isBackgroundRequest(msg: unknown): msg is BackgroundRequest {
   if (!msg || typeof msg !== 'object') return false
   const type = (msg as { type?: unknown }).type

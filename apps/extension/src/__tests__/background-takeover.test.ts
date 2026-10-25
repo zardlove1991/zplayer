@@ -47,6 +47,9 @@ describe('takeover Port 自动选优', () => {
         onMessage: { addListener: (fn: typeof onMessageListener) => { onMessageListener = fn } },
         onConnect: { addListener: (fn: typeof onConnectHandler) => { onConnectHandler = fn } },
       },
+      contextMenus: { removeAll: (cb?: () => void) => cb?.(), create: () => {}, onClicked: { addListener: () => {} } },
+      action: { openPopup: async () => {} },
+      tabs: { sendMessage: async () => {} },
       storage: {
         local: {
           // loadSites 现按数组 key 一次读两层（本地/桌面），桩要按数组语义逐 key 应答

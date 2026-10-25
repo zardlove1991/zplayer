@@ -51,6 +51,17 @@ const pageStatusLoading = ref(true)
 const takingOver = ref(false)
 
 onMounted(async () => {
+  // 右键菜单「用 zplayer 搜索」：SW 存 pending-search 后 openPopup——这里取出即自动搜
+  try {
+    const got = await chrome.storage.session.get('zplayer:pending-search')
+    const pending = got?.['zplayer:pending-search']
+    if (typeof pending === 'string' && pending.trim()) {
+      keyword.value = pending.trim()
+      await chrome.storage.session.remove('zplayer:pending-search')
+      void doSearch()
+    }
+  }
+  catch { /* session 存储不可用忽略 */ }
   // 恢复上次搜索（会话级）：先于接管状态检测，避免恢复内容被清。
   // 防御：历史形态的 hits 可能是 {"0":{…}} 对象（见上），Object.values 兜底还原。
   try {

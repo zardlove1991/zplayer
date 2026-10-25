@@ -40,7 +40,7 @@ export default {
       run_at: 'document_idle',
     },
   ],
-  permissions: ['storage'],
+  permissions: ['storage', 'contextMenus'],
   // CMS 源域名不可预知 + 批2 要在任意剧集页注入，只能全量；无商店审核顾虑（spec §1.1）。
   // 127.0.0.1 显式条目：Chrome 138+ LNA 对扩展 fetch 本机回环的拦截对显式声明更宽容
   // （<all_urls> 通配与 LNA 检查的交互在 2026-10-24 验证中；见 win-cdp-sync-probe.mts）

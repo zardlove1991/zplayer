@@ -50,6 +50,9 @@ describe('background 聚合搜索编排', () => {
         // background 模块顶层还会注册 takeover Port 监听（本文件不测它，占位即可）
         onConnect: { addListener: () => {} },
       },
+      contextMenus: { removeAll: (cb?: () => void) => cb?.(), create: () => {}, onClicked: { addListener: () => {} } },
+      action: { openPopup: async () => {} },
+      tabs: { sendMessage: async () => {} },
       storage: {
         local: {
           // loadSites 现按数组 key 一次读两层（本地/桌面），桩要按数组语义逐 key 应答

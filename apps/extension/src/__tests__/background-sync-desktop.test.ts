@@ -42,6 +42,9 @@ describe('background sync-desktop-sites（onMessage 路径）', () => {
         onConnect: { addListener: () => {} },
         openOptionsPage: async () => {},
       },
+        contextMenus: { removeAll: (cb?: () => void) => cb?.(), create: () => {}, onClicked: { addListener: () => {} } },
+        action: { openPopup: async () => {} },
+        tabs: { sendMessage: async () => {} },
       storage: {
         local: {
           get: async (keys: string | string[]) => {

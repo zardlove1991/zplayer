@@ -22,7 +22,7 @@ import type {
   TakeoverPortMessage,
   TakeoverRequest,
 } from '../shared/messages'
-import { isBackgroundRequest } from '../shared/messages'
+import { isBackgroundRequest, CONTEXT_MENU_IDS } from '../shared/messages'
 import { DIRECT_MEDIA_URL, episodeNumberFromName, parseEpisodeCompound } from '../shared/episodes'
 import { enabledSites, loadSites } from '../shared/sites'
 import { syncDesktopSites, relayPlaybackToDesktop, pushCollectionToDesktop } from '../shared/desktop-sync'
@@ -250,6 +250,43 @@ function post(port: chrome.runtime.Port, msg: TakeoverPortMessage): void {
   }
   catch { /* 对端已断开（用户提前关覆盖层）——静默 */ }
 }
+
+// ---------- 右键菜单快捷入口 ----------
+// SW 随时被杀，contextMenus.create 重复注册会抛错——整段 try/catch 幂等（每次 SW 冷启重跑）。
+try {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: CONTEXT_MENU_IDS.searchSelection,
+      title: '用 zplayer 搜索「%s」',
+      contexts: ['selection'],
+    })
+    chrome.contextMenus.create({
+      id: CONTEXT_MENU_IDS.takeoverPage,
+      title: '接管此页面的播放器',
+      contexts: ['page', 'video', 'frame'],
+    })
+  })
+}
+catch { /* 已注册（SW 复活）/ API 不可用——非致命 */ }
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (!tab || tab.id == null || tab.id < 0) return
+  const tabId = tab.id
+  if (info.menuItemId === CONTEXT_MENU_IDS.searchSelection) {
+    const kw = String(info.selectionText || '').trim().slice(0, 60)
+    if (!kw) return
+    // 选区搜索：词经 session storage 接力，openPopup 拉起 popup 自动搜
+    chrome.storage.session.set({ 'zplayer:pending-search': kw })
+      .then(() => chrome.action.openPopup?.())
+      .catch(() => { /* openPopup 不可用（少数版本）——用户点工具栏图标时词仍在 */ })
+  }
+  else if (info.menuItemId === CONTEXT_MENU_IDS.takeoverPage) {
+    // 与浮条「接管播放」同链路：content script 的 takeover 处理器自己判识别态
+    chrome.tabs.sendMessage(tabId, { type: 'takeover' }).catch(() => {
+      // 无 content script（chrome:// 页/扩展页）——静默
+    })
+  }
+})
 
 async function autoSelect(port: chrome.runtime.Port, req: TakeoverRequest): Promise<void> {
   const keyword = (req.keyword || '').trim()
