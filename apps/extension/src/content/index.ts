@@ -3,7 +3,7 @@
 // popup 入口不受影响）。
 // SPA 站（爱优腾芒全是）URL/标题随路由变——不重载页面，1.5s 轮询 href+title 变化重识别。
 // 浮条与覆盖层都走 open shadow root（DevTools 可查、冒烟可驱动；closed 防不了 host 被移除）。
-import { recognize } from '../recognition'
+import { recognize, recognizeFromMeta } from '../recognition'
 import type { Recognition } from '../recognition'
 import { mountTakeoverOverlay } from './overlay'
 import type { TabStatusReply } from '../shared/messages'
@@ -104,8 +104,27 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c] || c)
 }
 
-function recheck() {
-  const url = location.href
+/** 结构化元数据采集（识别兜底用）：JSON-LD / og:title / description */
+function collectPageMeta() {
+  const jsonLd: string[] = []
+  try {
+    for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+      const text = (s.textContent || '').trim()
+      if (text && text.length < 20000) jsonLd.push(text)
+    }
+  }
+  catch { /* 站点 CSP 等形态 */ }
+  const metaContent = (prop: string) =>
+    document.querySelector(`meta[property="${prop}"]`)?.getAttribute('content') || ''
+  return {
+    jsonLd,
+    ogTitle: metaContent('og:title'),
+    ogSiteName: metaContent('og:site_name'),
+    metaDescription: document.querySelector('meta[name="description"]')?.getAttribute('content') || '',
+  }
+}
+
+function recheck() {  const url = location.href
   const title = document.title
   if (url === lastUrl && title === lastTitle) return
   if (overlayHandle) return // 接管进行中，浮条不抢戏；也不记 lastUrl——关掉覆盖层后浮条能重新出现
@@ -117,7 +136,11 @@ function recheck() {
     return
   }
 
-  const rec = recognize(url, title)
+  // 两级识别：document.title 启发式（四级站 high / 通用 medium）未命中时，
+  // 用页面结构化元数据兜底（JSON-LD VideoEpisode/TVEpisode > TVSeries > og:title）。
+  // 元数据采集放兜底路径（不是每次 recheck 都采）——querySelectorAll 在热路径有成本。
+  let rec = recognize(url, title)
+  if (!rec) rec = recognizeFromMeta(url, collectPageMeta())
   console.info('[zp-ext] recheck:', title.slice(0, 40), '→', rec ? `${rec.title}#${rec.episode ?? '-'}/${rec.confidence}` : 'null')
   lastRec = rec
   if (rec && rec.title && pillEnabled) {

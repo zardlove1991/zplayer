@@ -210,8 +210,23 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
       ...(currentVideoPic ? { pic: currentVideoPic } : {}),
       addedAt: Date.now(),
     })
-      .then((nowFav) => {
+      .then(async (nowFav) => {
         void refreshFavBtn()
+        // 单集收藏粒度：收藏动作同时落一条观看进度（当前集+已看进度）——桌面端收藏页
+        // 点开时 Detail 读历史「继续播放第 N 集」直达收藏的那集，收藏条目本身零 schema 变更。
+        if (nowFav && currentEpisodes[currentEpisodeIdx] && currentUrl) {
+          await upsertWatchProgress({
+            id: activeVideoId,
+            siteId: activeSiteId,
+            name,
+            ...(currentVideoPic ? { pic: currentVideoPic } : {}),
+            episodeIndex: currentEpisodeIdx,
+            episodeName: currentEpisodes[currentEpisodeIdx].name || '',
+            url: currentUrl,
+            progress: player.currentProgress,
+            duration: player.currentDuration,
+          }).catch(() => {})
+        }
         setStatus(nowFav ? '★ 已加入收藏（将同步到桌面端）' : '已取消收藏（将同步到桌面端）')
         scheduleCollectionPush(() => { chrome.runtime.sendMessage({ type: 'sync-collection-push' }).catch(() => {}) })
       })

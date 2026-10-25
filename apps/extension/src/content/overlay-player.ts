@@ -30,6 +30,9 @@ export interface OverlayPlayer {
   /** 播放新地址：native 直链走 DPlayer 原生，其余走 customHls + 广告剥离 */
   play(url: string): void
   destroy(): void
+  /** 当前播放位置/时长（收藏落进度用；未开播为 0） */
+  readonly currentProgress: number
+  readonly currentDuration: number
 }
 
 export function createOverlayPlayer(
@@ -39,6 +42,10 @@ export function createOverlayPlayer(
   let player: DPlayer | null = null
   let hls: Hls | null = null
   let currentRate = 1
+  let currentProgress = 0
+  let currentDuration = 0
+  // onProgress 10s 一拍的拍号（-1 = 下一拍必出）；收藏即时取值走 currentProgress 不经它
+  let lastTick = -1
   // shadow 上下文（覆盖层）才需要镜像 DPlayer 样式；扩展全页播放器样式在 head 原生生效
   const shadow = opts.shadow ?? null
 
@@ -57,6 +64,8 @@ export function createOverlayPlayer(
 
   function play(url: string) {
     destroyPlayer()
+    currentProgress = 0
+    currentDuration = 0
     if (shadow) mirrorDPlayerCss(shadow) // 镜像兜底：极端时序下挂载时 head 还没有
     if (!url) {
       opts.onFatal('无可播地址')
@@ -110,18 +119,18 @@ export function createOverlayPlayer(
     video.playbackRate = currentRate
     video.onratechange = () => { currentRate = video.playbackRate }
     // 观看进度节流回调（10s 一拍，供观看记录/同步用；duration 未知时不出拍）
-    if (opts.onProgress) {
-      const onProgress = opts.onProgress
-      let lastTick = -1
-      video.addEventListener('timeupdate', () => {
-        if (!(video.duration > 0)) return
+    // 同时持续刷新 currentProgress/currentDuration 供收藏时即时取值
+    video.addEventListener('timeupdate', () => {
+      currentProgress = video.currentTime
+      if (video.duration > 0) currentDuration = video.duration
+      if (opts.onProgress) {
         const tick = Math.floor(video.currentTime / 10)
-        if (tick !== lastTick) {
+        if (tick !== lastTick && video.duration > 0) {
           lastTick = tick
-          onProgress(video.currentTime, video.duration)
+          opts.onProgress(video.currentTime, video.duration)
         }
-      })
-    }
+      }
+    })
     // 直链没有 customHls 里的静音自启链路，这里补一拍（接管动作自带 user activation）
     if (!useHls) video.play().catch(() => { /* 等用户点播放 */ })
   }
@@ -129,5 +138,7 @@ export function createOverlayPlayer(
   return {
     play,
     destroy: destroyPlayer,
+    get currentProgress() { return currentProgress },
+    get currentDuration() { return currentDuration },
   }
 }

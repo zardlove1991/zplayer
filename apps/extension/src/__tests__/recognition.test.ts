@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractEpisode, recognize } from '../recognition'
+import { extractEpisode, recognize, recognizeFromMeta } from '../recognition'
 
 describe('四站内置规则（high 置信度）', () => {
   it.each([
@@ -71,5 +71,39 @@ describe('extractEpisode 单独形态', () => {
     ['没有数字', undefined],
   ])('%s → %s', (text, expected) => {
     expect(extractEpisode(text)).toBe(expected)
+  })
+})
+
+describe('recognizeFromMeta（结构化元数据兜底）', () => {
+  it('JSON-LD VideoEpisode：partOfSeries.name 剧名 + episodeNumber 权威集数', () => {
+    const ld = JSON.stringify({
+      '@type': 'VideoEpisode',
+      name: '第5集',
+      episodeNumber: 5,
+      partOfSeries: { '@type': 'TVSeries', name: '测试连续剧' },
+    })
+    const rec = recognizeFromMeta('https://x.example.com/v/9.html', { jsonLd: [ld] })
+    expect(rec).toMatchObject({ title: '测试连续剧', episode: 5, confidence: 'medium' })
+  })
+
+  it('@graph 嵌套数组解析；TVSeries 无集数 → null（防文章页误报）', () => {
+    const ld = JSON.stringify({ '@graph': [{ '@type': 'TVSeries', name: '测试连续剧' }] })
+    expect(recognizeFromMeta('https://x.example.com/v/9.html', { jsonLd: [ld] })).toBeNull()
+  })
+
+  it('TVSeries + og:title 带集数：og 补集数', () => {
+    const ld = JSON.stringify({ '@type': 'TVSeries', name: '测试连续剧' })
+    const rec = recognizeFromMeta('https://x.example.com/v/9.html', { jsonLd: [ld], ogTitle: '测试连续剧 第3集 - 某站' })
+    expect(rec).toMatchObject({ title: '测试连续剧', episode: 3 })
+  })
+
+  it('无 JSON-LD 时 og:title 兜底；四大 VIP 站不掺和（返回 null 让 high 规则管）', () => {
+    const rec = recognizeFromMeta('https://x.example.com/v/9.html', { ogTitle: '孤注一掷 第2集' })
+    expect(rec).toMatchObject({ title: '孤注一掷', episode: 2 })
+    expect(recognizeFromMeta('https://www.iqiyi.com/v_abc.html', { ogTitle: '任意 第2集' })).toBeNull()
+  })
+
+  it('非法 JSON-LD 跳过不炸；运营位纯文案无集数 → null', () => {
+    expect(recognizeFromMeta('https://x.example.com/v/9.html', { jsonLd: ['{broken'], ogTitle: '会员限时折扣' })).toBeNull()
   })
 })
