@@ -46,6 +46,13 @@
       },
       "types": "./src/video/utils/title-normalize.ts"
     },
+    "./extension-bridge/contracts": {
+      "import": {
+        "types": "./src/extension-bridge/contracts.ts",
+        "default": "./src/extension-bridge/contracts.ts"
+      },
+      "types": "./src/extension-bridge/contracts.ts"
+    },
     "./wallpaper": {
       "import": {
         "types": "./src/wallpaper/index.ts",

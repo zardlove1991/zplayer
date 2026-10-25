@@ -124,6 +124,45 @@ export function scoreVideoMatch(
   return score
 }
 
+/**
+ * 聚合搜索候选的统一打分管线（换源/接管共用的唯一实现）：
+ * filter 片名非空 → scoreVideoMatch → score>0 过滤 → 站点片对去重 → 分数降序 → 截断。
+ * 泛型保留调用方的条目形状（桌面带完整 video 对象、插件扁平候选），返回 items & { score }。
+ * 此前是 desktop searchAlternatives 与插件 autoSelect.absorb 的手抄两份，细节已漂移
+ * （excludeSiteId / 去重键差异）——2026-10-25 收编，改打分规则只动这里。
+ */
+export interface RankSearchHitInput {
+  siteId: string
+  video: Pick<CmsVideo, 'id' | 'name' | 'year' | 'originName'>
+}
+
+export function rankSearchHits<K extends RankSearchHitInput>(
+  keyword: string,
+  items: K[],
+  opts?: { excludeSiteId?: string, year?: string, limit?: number },
+): Array<K & { score: number }> {
+  const title = keyword?.trim()
+  if (!title)
+    return []
+  const seen = new Set<string>()
+  return items
+    .filter(item => item.video?.name && item.siteId !== opts?.excludeSiteId)
+    .map(item => ({
+      ...item,
+      score: scoreVideoMatch(title, item.video, opts?.year),
+    }))
+    .filter(c => c.score > 0)
+    .filter((c) => {
+      const key = `${c.siteId}|${c.video.id}`
+      if (seen.has(key))
+        return false
+      seen.add(key)
+      return true
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, opts?.limit ?? Number.POSITIVE_INFINITY)
+}
+
 /** 集号指纹：抽集名里的数字段拼接并去掉前导零（「第03集」→「2」归一为「2」），跨站零填充差异对齐；无数字返回空串。 */
 function episodeNumberKey(name: string): string {
   const digits = name.match(/\d+/g)
@@ -152,25 +191,12 @@ export function useSourceSwitch() {
     if (!title)
       return []
     const hits = await crossSourceSearch(title, { relevance: 'off' })
-    const seen = new Set<string>()
-    return hits
-      .filter(h => h.video?.name && h.sourceId !== opts.excludeSiteId)
-      .map(h => ({
-        siteId: h.sourceId,
-        siteName: h.source,
-        video: h.video,
-        score: scoreVideoMatch(title, h.video, opts.year),
-      }))
-      .filter(c => c.score > 0)
-      .filter((c) => {
-        const key = `${c.siteId}|${c.video.id}`
-        if (seen.has(key))
-          return false
-        seen.add(key)
-        return true
-      })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, opts.limit ?? 12)
+    // 打分管线唯一实现 rankSearchHits（桌面/插件共用，改打分规则勿在此处回填）
+    return rankSearchHits(
+      title,
+      hits.map(h => ({ siteId: h.sourceId, siteName: h.source, video: h.video })),
+      { excludeSiteId: opts.excludeSiteId, year: opts.year, limit: opts.limit ?? 12 },
+    )
   }
 
   /**
