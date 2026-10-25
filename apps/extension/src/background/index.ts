@@ -25,7 +25,7 @@ import type {
 import { isBackgroundRequest, CONTEXT_MENU_IDS } from '../shared/messages'
 import { DIRECT_MEDIA_URL, episodeNumberFromName, parseEpisodeCompound } from '../shared/episodes'
 import { enabledSites, loadSites } from '../shared/sites'
-import { syncDesktopSites, relayPlaybackToDesktop, pushCollectionToDesktop } from '../shared/desktop-sync'
+import { syncDesktopSites, relayPlaybackToDesktop, pushCollectionToDesktop, fetchContinueWatch } from '../shared/desktop-sync'
 import { collectCollectionPayload, markCollectionPushed, scheduleCollectionPush } from '../shared/watch-state'
 import { createProgressiveSearch } from './progressive-search'
 
@@ -216,6 +216,11 @@ chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse: (r: B
         sendResponse(r.via === 'error'
           ? { ok: false, error: r.message }
           : { ok: true, kind: 'relay-desktop-play', via: r.via })
+      }
+      else if (req.type === 'fetch-continue-watch') {
+        // 拉桌面在播条目（popup 反向接力）；桥不可达回空列表（调用方隐藏卡片）
+        const items = await fetchContinueWatch()
+        sendResponse({ ok: true, kind: 'fetch-continue-watch', items: items ?? [] })
       }
       else {
         const r = await resolvePlay(req.siteId, req.videoId, req.episodeIndex, req.episodeNumber)

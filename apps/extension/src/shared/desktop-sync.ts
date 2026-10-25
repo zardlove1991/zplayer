@@ -100,6 +100,30 @@ export async function pushCollectionToDesktop(payload: unknown): Promise<boolean
   return !!resp?.ok
 }
 
+/** 桌面在播条目（popup 反向接力）：桥不可达返回 null */
+export interface DesktopContinueItem {
+  id: string
+  name: string
+  pic?: string
+  siteId: string
+  playFlag: string
+  episodeIndex: number
+  episodeName: string
+  progress: number
+  duration: number
+  updatedAt: number
+  playUrls: string[]
+}
+
+export async function fetchContinueWatch(): Promise<DesktopContinueItem[] | null> {
+  const base = await probeDesktopBridge()
+  if (!base) return null
+  const r = await fetchJson(`${base}/api/continue-watch`, 4000)
+  if (!r || r.status !== 200) return null
+  const body = (r.body && typeof r.body === 'object' ? r.body : {}) as { items?: DesktopContinueItem[] }
+  return Array.isArray(body.items) ? body.items : []
+}
+
 /**
  * 桌面端接力：解析出的直链交给桌面播放。优先走源桥 HTTP 直连（POST /api/play）——
  * 无 zplayer:// 协议的浏览器原生确认框，且有真实送达反馈；桥不可达（桌面端未运行）

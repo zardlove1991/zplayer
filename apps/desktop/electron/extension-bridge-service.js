@@ -55,6 +55,62 @@ function setExtBridgeCollectionHandler(handler) {
   collectionHandler = handler
 }
 
+/** 「桌面在播」按需拉（executeJavaScript 调渲染层 __zpContinueWatchProvider）：3s 超时防挂起 */
+async function pullContinueWatch() {
+  if (!sitesProvider) return null
+  try {
+    const wc = sitesProvider()
+    if (!wc || !wc.executeJavaScript) return null
+    const json = await Promise.race([
+      wc.executeJavaScript('window.__zpContinueWatchProvider ? window.__zpContinueWatchProvider() : null', true),
+      new Promise(resolve => setTimeout(() => resolve(null), 3000)),
+    ])
+    if (typeof json !== 'string' || !json) return null
+    const parsed = JSON.parse(json)
+    if (!Array.isArray(parsed)) return null
+    return parsed
+  }
+  catch {
+    return null
+  }
+}
+
+/** /api/continue-watch：桌面 history 最近在播（插件 popup 反向接力）。只吐插件需要的字段 */
+async function handleContinueWatchRequest(req, res, send) {
+  try {
+    const host = req.headers.host || ''
+    if (!HOSTNAME_RE.test(host)) return send(403, { ok: false, error: 'forbidden host' })
+    const cors = corsHeadersFor(req)
+    const list = await pullContinueWatch()
+    const items = Array.isArray(list) ? list.slice(0, 8).map((h) => ({
+      id: String(h?.id ?? '').slice(0, 200),
+      name: String(h?.name ?? '').slice(0, 200),
+      ...(typeof h?.pic === 'string' && /^https?:\/\//i.test(h.pic) ? { pic: h.pic.slice(0, 500) } : {}),
+      siteId: String(h?.siteId ?? '').slice(0, 200),
+      playFlag: String(h?.playFlag ?? '').slice(0, 50),
+      episodeIndex: Number.isInteger(h?.episodeIndex) ? h.episodeIndex : 0,
+      episodeName: String(h?.episodeName ?? '').slice(0, 100),
+      progress: Number(h?.progress) || 0,
+      duration: Number(h?.duration) || 0,
+      updatedAt: Number(h?.updatedAt) || 0,
+      // playUrls 是「第N集$url」复合串形态——按「含 http(s) URL 段」收（整串 ^https 校验
+      // 会把全部复合串滤光，2026-10-25 桥测试实报），file:/javascript: 伪协议仍被拒
+      playUrls: Array.isArray(h?.playUrls)
+        ? h.playUrls.filter((u) => {
+            const raw = String(u)
+            if (/^(file|javascript|data|blob):/i.test(raw)) return false
+            const seg = raw.includes('$') ? raw.slice(raw.indexOf('$') + 1) : raw
+            return /^https?:\/\//i.test(seg)
+          }).slice(0, 20).map(u => String(u))
+        : [],
+    })).filter(h => h.id && h.siteId) : []
+    send(200, { ok: true, service: SERVICE_ID, items }, cors)
+  }
+  catch (err) {
+    send(500, { ok: false, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 /** 收藏/观看记录白名单清洗：字段收敛 + 长度截断 + 容量上限，防任意字段注入桌面 store */
 function sanitizeCollectionPayload(payload) {
   const out = {}
@@ -287,6 +343,11 @@ function handleRequest(req, res) {
   // /api/collection 异步化（收藏/观看记录合并：清洗后分发渲染层 store）
   if (req.method === 'POST' && new URL(url, 'http://127.0.0.1').pathname === '/api/collection') {
     handleCollectionRequest(req, res, send)
+    return
+  }
+  // /api/continue-watch 异步化（桌面在播：插件 popup 反向接力）
+  if (req.method === 'GET' && new URL(url, 'http://127.0.0.1').pathname === '/api/continue-watch') {
+    handleContinueWatchRequest(req, res, send)
     return
   }
   try {

@@ -132,8 +132,7 @@ describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
     setExtBridgePlayHandler(null)
   })
 
-  it('POST /api/collection：白名单清洗 + 分发到 collectionHandler', async () => {
-    const received = []
+  it('POST /api/collection：白名单清洗 + 分发到 collectionHandler', async () => {    const received = []
     setExtBridgeCollectionHandler(async (payload) => {
       received.push(payload)
       return { ok: true }
@@ -170,6 +169,32 @@ describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
     })
     expect(empty.status).toBe(400)
     setExtBridgeCollectionHandler(null)
+  })
+
+  it('GET /api/continue-watch：按需拉 provider，字段清洗只吐接力所需', async () => {
+    setExtBridgeSitesProvider(() => ({
+      executeJavaScript: async () => JSON.stringify([
+        {
+          id: 'v1', name: '测试连续剧', pic: 'javascript:evil', siteId: 's1', playFlag: 'ffzy',
+          episodeIndex: 2, episodeName: '第3集', progress: 300, duration: 1800, updatedAt: 123,
+          playUrls: ['第3集$https://cdn.example.com/c.m3u8', 'file:///evil'],
+        },
+        { nope: true }, // 缺 id/siteId → 滤除
+      ]),
+    }))
+    try {
+      const res = await fetch(`${base}/api/continue-watch`)
+      const body = await res.json()
+      expect(body.ok).toBe(true)
+      expect(body.items).toHaveLength(1)
+      const item = body.items[0]
+      expect(item.pic).toBeUndefined() // 非 http(s) pic 剥除
+      expect(item.playUrls).toEqual(['第3集$https://cdn.example.com/c.m3u8'])
+      expect(item.episodeIndex).toBe(2)
+    }
+    finally {
+      setExtBridgeSitesProvider(null)
+    }
   })
 
   it('按需拉取器（双保险）：provider 现场拉的新鲜数据优先于推送缓存', async () => {

@@ -16,7 +16,7 @@ import './style.css'
 import 'uno.css'
 import App from './App.vue'
 import router from './router'
-import { useSettingStore, useSiteStore } from '@zplayer/shared/video'
+import { useSettingStore, useSiteStore, useHistoryStore } from '@zplayer/shared/video'
 
 // Naive UI + 图标
 import NaiveUi from 'naive-ui'
@@ -203,6 +203,13 @@ app.mount('#app')
   watch(() => siteStore.sites, pushSitesToBridge, { deep: true })
   pushSitesToBridge()
   ;(window).__zpSitesProvider = () => JSON.stringify(siteStore.sites)
+}
+
+// 桥「桌面在播」按需拉取器：插件 popup 反向接力用。返回桌面 history store 最近
+// N 条（含集/进度/playUrls），插件拿到后可解析同集直链接力到浏览器播放或转发桌面。
+{
+  const historyStore = useHistoryStore()
+  ;(window).__zpContinueWatchProvider = () => JSON.stringify(historyStore.history.slice(0, 8))
 }
 
 // 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）

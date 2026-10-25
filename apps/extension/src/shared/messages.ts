@@ -62,6 +62,8 @@ export type BackgroundRequest
     | { type: 'sync-collection-push' }
     /** 桌面端接力（SW 代发：源桥 HTTP 直连优先，未运行回落 zplayer:// 协议冷启动） */
     | { type: 'relay-desktop-play', url: string, name: string }
+    /** 拉桌面在播条目（popup 反向接力；桥不可达回 null） */
+    | { type: 'fetch-continue-watch' }
 
 export type RelayFetchResponse =
   /**
@@ -97,6 +99,7 @@ export type BackgroundResponse =
   | { ok: true; kind: 'open-options' }
   | { ok: true; kind: 'relay-desktop-play'; via: 'bridge' | 'protocol' }
   | { ok: true; kind: 'sync-collection-push'; pushed: boolean }
+  | { ok: true; kind: 'fetch-continue-watch'; items: import('./desktop-sync').DesktopContinueItem[] }
   | { ok: false; error: string }
 
 /** takeover Port 消息（content → SW 请求 / SW → content 进度与结果） */
@@ -142,6 +145,7 @@ export function isBackgroundRequest(msg: unknown): msg is BackgroundRequest {
   return type === 'search' || type === 'resolve-play' || type === 'relay-fetch'
     || type === 'sync-desktop-sites' || type === 'open-options'
     || type === 'sync-collection-push' || type === 'relay-desktop-play'
+    || type === 'fetch-continue-watch'
 }
 
 export function isTabRequest(msg: unknown): msg is TabRequest {

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import type { BackgroundResponse, SearchHit, TabStatusReply } from '../shared/messages'
 import { naiveTheme, naiveThemeOverrides } from '../theme'
 import { relayPlaybackToDesktop } from '../shared/desktop-sync'
+import type { DesktopContinueItem } from '../shared/desktop-sync'
 import {
   NButton,
   NConfigProvider,
@@ -133,6 +134,58 @@ async function doSearch() {
   }
 }
 
+// 桌面在播（反向接力）：popup 打开时拉桌面 history 最近条目；▶ 解析同集直链在浏览器播
+const continueItems = ref<DesktopContinueItem[]>([])
+const continueLoading = ref(true)
+const continuePlaying = ref(false)
+
+async function loadContinueWatch() {
+  continueLoading.value = true
+  try {
+    const resp = (await chrome.runtime.sendMessage({ type: 'fetch-continue-watch' })) as undefined | { ok: true, kind: 'fetch-continue-watch', items: DesktopContinueItem[] } | { ok: false, error: string }
+    if (resp && 'ok' in resp && resp.ok && 'kind' in resp && resp.kind === 'fetch-continue-watch') {
+      continueItems.value = resp.items
+    }
+    else continueItems.value = []
+  }
+  catch { continueItems.value = [] }
+  finally { continueLoading.value = false }
+}
+
+/** ▶ 浏览器接力：桌面条目拿 playUrls（复合串「第N集$url」），解析目标集直链后播放 */
+async function continueInBrowser(item: DesktopContinueItem) {
+  if (continuePlaying.value) return
+  continuePlaying.value = true
+  status.value = `解析「${item.name}」第 ${item.episodeIndex + 1} 集…`
+  try {
+    const resp: BackgroundResponse = await chrome.runtime.sendMessage({ type: 'resolve-play', siteId: item.siteId, videoId: item.id, episodeIndex: item.episodeIndex })
+    if (!resp?.ok || !('kind' in resp) || resp.kind !== 'resolve-play') {
+      status.value = `接力失败：${resp && resp.ok === false ? resp.error : '解析失败'}`
+      return
+    }
+    const url = encodeURIComponent(resp.url)
+    const name = encodeURIComponent(resp.name || item.name)
+    await chrome.tabs.create({ url: chrome.runtime.getURL(`src/player/index.html?url=${url}&name=${name}&siteId=${encodeURIComponent(item.siteId)}&videoId=${encodeURIComponent(item.id)}`) })
+    window.close()
+  }
+  catch (err) {
+    status.value = `接力失败：${err instanceof Error ? err.message : String(err)}`
+  }
+  finally { continuePlaying.value = false }
+}
+
+onMounted(() => { void loadContinueWatch() })
+
+function fmtAgo(ts: number): string {
+  if (!ts) return ''
+  const mins = Math.floor((Date.now() - ts) / 60000)
+  if (mins < 1) return '刚刚'
+  if (mins < 60) return `${mins} 分钟前`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
+}
+
 function openOptions() {
   chrome.runtime.openOptionsPage()
 }
@@ -209,6 +262,26 @@ async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
       </n-card>
       <n-card v-else size="small" class="deck muted">当前页未识别出剧集内容</n-card>
 
+      <!-- 桌面在播（反向接力）：桌面端 history 最近条目 → 浏览器接力播放 -->
+      <n-card v-if="continueItems.length" size="small" class="deck continue" title="桌面在播">
+        <div class="cw-list">
+          <div v-for="item in continueItems" :key="item.siteId + item.id" class="cw-item">
+            <img v-if="item.pic" :src="item.pic" loading="lazy" alt="" />
+            <div class="meta">
+              <p class="name">{{ item.name }}</p>
+              <p class="sub">
+                <span class="src">第 {{ item.episodeIndex + 1 }} 集</span>
+                <span v-if="item.duration > 0" class="mono">{{ Math.floor(item.progress / 60) }}/{{ Math.floor(item.duration / 60) }}分</span>
+                <span>{{ fmtAgo(item.updatedAt) }}</span>
+              </p>
+            </div>
+            <n-button size="tiny" quaternary title="解析同集直链并在浏览器播放" :disabled="continuePlaying" @click="continueInBrowser(item)">
+              <template #icon><n-icon><PlayCircleOutline /></n-icon></template>
+            </n-button>
+          </div>
+        </div>
+      </n-card>
+
       <form class="searchbar" @submit.prevent="doSearch">
         <n-input v-model:value="keyword" type="text" placeholder="搜剧名 / 电影…" class="mono" :input-props="{ enterkeyhint: 'search' }" @keyup.enter="doSearch" />
         <n-button type="primary" :loading="searching" :disabled="!keyword.trim()" @click="doSearch">
@@ -283,6 +356,16 @@ async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
 .deck.muted :deep(.n-card__content) { justify-content: center; }
 .deck-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .page-title { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 桌面在播列表：紧凑条目（海报/名集进度/▶ 接力按钮） */
+.deck.continue :deep(.n-card__content) { display: block; padding: 6px 8px; }
+.deck.continue :deep(.n-card-header) { padding: 8px 12px 2px; }
+.cw-list { display: flex; flex-direction: column; }
+.cw-item { display: flex; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid rgba(27, 40, 54, .5); }
+.cw-item:last-child { border-bottom: none; }
+.cw-item img { width: 32px; height: 43px; object-fit: cover; border-radius: 2px; flex: none;
+  border: 1px solid var(--line, #1b2836); background: #0c131b; }
+.cw-item .meta { min-width: 0; flex: 1; }
 .led { width: 7px; height: 7px; border-radius: 50%; background: #2a3644; flex: none; }
 .led.on { background: var(--green); }
 .led.pulse { background: var(--cyan); animation: breathe 1.6s ease-in-out infinite; }
