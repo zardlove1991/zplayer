@@ -16,7 +16,7 @@ import './style.css'
 import 'uno.css'
 import App from './App.vue'
 import router from './router'
-import { useSettingStore } from '@zplayer/shared/video'
+import { useSettingStore, useSiteStore } from '@zplayer/shared/video'
 
 // Naive UI + 图标
 import NaiveUi from 'naive-ui'
@@ -183,6 +183,26 @@ app.mount('#app')
     }
     catch { /* 写不进就算了，纯装饰状态 */ }
   }, { immediate: true })
+}
+
+// 浏览器插件源同步桥：渲染层 watch site store（deep）把 Site[] 推给主进程缓存
+// （启动即推 + 变更即推），主进程 localhost 只读服务吐给插件「一键同步桌面源」。
+// 推送模型无挂起语义：electronAPI 缺失（纯浏览器跑 desktop 前端）静默跳过。
+// 双保险第二道：主进程同步请求可经 executeJavaScript 调 __zpSitesProvider 现场拉
+// （JSON.stringify 显式序列化，绕开 Vue reactive proxy 的结构化克隆问题）。
+{
+  const siteStore = useSiteStore(pinia)
+  const pushSitesToBridge = () => {
+    try {
+      // JSON 往返成纯对象再过 contextBridge：reactive proxy 的结构化克隆在个别 Electron
+      // 版本会抛 "An object could not be cloned"（与 provider 的 stringify 同一理由）
+      window.electronAPI?.invoke('zplayer:ext-bridge:sites:set', JSON.parse(JSON.stringify(siteStore.sites)))
+    }
+    catch { /* 推不进不重试：下一次 store 变更会再推；还有按需拉兜底 */ }
+  }
+  watch(() => siteStore.sites, pushSitesToBridge, { deep: true })
+  pushSitesToBridge()
+  ;(window).__zpSitesProvider = () => JSON.stringify(siteStore.sites)
 }
 
 // 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）

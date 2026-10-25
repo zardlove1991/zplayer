@@ -297,8 +297,8 @@ onMounted(async () => {
   window.electronAPI?.on('deep-link:open', (payload: { id: string }) => {
     router.push({ path: '/detail', query: { id: payload.id } })
   })
-  // deep-link:play(2026-09 审计 3.2:主进程有发送方、渲染层无消费者,外部唤起只开窗不播)
-  window.electronAPI?.on('deep-link:play', (payload: { url: string, name?: string }) => {
+  // deep-link:play(2026-09 审计 3.2 时渲染层无消费者,外部唤起只开窗不播;后补)
+  const playDeepLink = (payload: { url: string, name?: string }) => {
     // url 已在主进程限 http/https;直链单集播放(带媒体扩展名的直链可无站点直接播)
     router.push({
       path: '/player',
@@ -308,7 +308,15 @@ onMounted(async () => {
         ...(payload.name ? { name: encodeURIComponent(payload.name) } : {}),
       },
     })
-  })
+  }
+  window.electronAPI?.on('deep-link:play', playDeepLink)
+  // 冷启动深链：Windows 首实例 argv 的 zplayer:// 由主进程暂存（推模型在冷启动
+  // did-finish-load 时序下不可靠），这里就绪后主动拉取。无暂存/非 electron 环境返回 null。
+  try {
+    const deep = await window.electronAPI?.invoke('zplayer:deep-link:take') as { url: string, name?: string } | null | undefined
+    if (deep?.url) playDeepLink(deep)
+  }
+  catch { /* electronAPI 缺失（纯浏览器跑桌面端前端）静默 */ }
 })
 
 // 标量偏好变更后自动同步（播放器设置、主题、小说阅读器设置）

@@ -32,6 +32,7 @@ import { registerWebDAVAccount, removeWebDAVAccount, stopWebDAVMediaService } fr
 import { prepareShare, stopShareServer, handleShareResolveReply, listActiveShares, revokeShareById } from './share-server.js'
 import { buildResourceHeaders, cancelActiveDownload, downloadWithFetch } from './cache-downloader.js'
 import { registerIpcFetchService, tmdbProxyProbe, applyTmdbSessionProxy } from './ipc-fetch-service.js'
+import { DEEP_LINK_ACTIONS } from '@zplayer/shared/extension-bridge/contracts'
 import { listMp4Exportables, exportManifestToMp4, cancelMp4Export } from './cache-export-mp4.js'
 import { searchDlnaDevices, fetchDlnaDeviceDesc, avTransportAction } from './dlna-service.js'
 import { initAutoUpdater, checkForUpdates, startDownloadUpdate, cancelDownloadUpdate, installUpdate, getUpdateStatus } from './update-service.js'
@@ -41,6 +42,7 @@ import { openEdgeTtsChannel } from './tts-service.js'
 import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
 import { registerClipboardWatchService, startMagnetClipboardWatch } from './clipboard-watch-service.js'
 import { registerPetBridgeService } from './pet-bridge-service.js'
+import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, getExtBridgeStatus } from './extension-bridge-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
 // 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
@@ -274,13 +276,12 @@ async function showOpenDialogSafe(options) {
 // 确保主窗口存在且页面加载完成（桌面宠物复用主窗口搜索 / 路由时使用）
 function ensureMainWindow() {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), 15000)
-    const done = () => {
-      clearTimeout(timer)
-      resolve(mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
-    }
+    const done = () => resolve(mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
     if (mainWindow && !mainWindow.isDestroyed()) {
-      if (!mainWindow.webContents.isLoading()) { done(); return }
+      // 必须用 isLoadingMainFrame（主框）而非 isLoading（含全部子资源）——后者在主框
+      // did-finish-load 后仍为 true（图片/字体继续流式加载），导致此处 once('did-finish-load')
+      // 等第二次永不触发 → 15s 超时 resolve(null)（插件深链冷启动 2026-10-25 实报）。
+      if (!mainWindow.webContents.isLoadingMainFrame()) { done(); return }
       mainWindow.webContents.once('did-finish-load', done)
       return
     }
@@ -799,6 +800,33 @@ ipcMain.handle('zplayer:reader:open', (_event, url) => {
 ipcMain.handle('zplayer:pan:ensure', () => ensurePanService())
 ipcMain.handle('zplayer:pan:status', () => getPanServiceInfo())
 ipcMain.handle('zplayer:pan:restart', () => restartPanService())
+
+// ========== IPC：浏览器插件源同步桥（zplayer:ext-bridge，localhost 只读服务）==========
+// 顶层同步注册（F3）：渲染层 bootstrap 一跑就会推 sites:set，此时 HTTP 监听可能还没起
+// （ready 后才 ensure）——先落缓存不丢推送，服务稍后起来自然吐到快照上。
+ipcMain.handle('zplayer:ext-bridge:sites:set', (_event, payload) => setExtBridgeSites(payload))
+ipcMain.handle('zplayer:ext-bridge:status', () => getExtBridgeStatus())
+// 按需拉取器（推送缓存的双保险）：同步请求到达时若要新鲜数据，经 executeJavaScript
+// 调主窗口 window.__zpSitesProvider 现场取（pet-bridge 同惯例）。getter 延迟解引用 mainWindow。
+setExtBridgeSitesProvider(() => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null))
+
+// 冷启动深链拉取：渲染层就绪后主动取走暂存的 zplayer:// URL（只认 play 动作 + http(s) 校验
+// 与 handleDeepLink 同口径），主进程不做任何时机投递。
+ipcMain.handle('zplayer:deep-link:take', () => {
+  const raw = pendingDeepLinkUrl
+  pendingDeepLinkUrl = null
+  if (!raw) return null
+  try {
+    const parsed = new URL(raw)
+    if (parsed.hostname.toLowerCase() !== 'play') return null
+    const url = parsed.searchParams.get('url')
+    if (!url || !/^https?:\/\//i.test(url)) return null
+    return { url, name: parsed.searchParams.get('name') || '' }
+  }
+  catch {
+    return null
+  }
+})
 
 // ========== IPC：drpy 本地网关（zplayer:drpy，引擎沙箱会话池，按需拉起）==========
 // 网关把 T4DrpysAdapter 的 mac-JSON 请求翻译成 drpy 引擎调用（见 drpy-gateway.js 头注）。
@@ -1922,23 +1950,29 @@ ipcMain.handle('tv-pairing:status', () => getTvPairingServerInfo())
 //   zplayer://play?url=<encoded-url>      → 播放指定视频 URL
 //   zplayer://search?q=<keyword>           → 搜索关键词
 //   zplayer://open?id=<vod-id>             → 打开详情页
+// 浏览器插件/深链：Windows 冷启动时协议 URL 在首实例 argv（second-instance 只覆盖热启动）。
+// 主进程只暂存不投递——渲染层 App.vue onMounted 主动 invoke take 拉取（推模型在冷启动的
+// did-finish-load 时序下不可靠：子资源让 isLoading 长期 true / once 挂载竞态，2026-10-25 实测）。
+let pendingDeepLinkUrl = process.argv.find(a => a.startsWith('zplayer://')) || null
+
 function handleDeepLink(deepUrl) {
   try {
     const u = new URL(deepUrl)
     const action = u.hostname.toLowerCase()
     const params = u.searchParams
     ensureMainWindow().then((win) => {
-      if (!win) return
+      if (!win) { console.log('[deep-link] handle:', action, '→ ensureMainWindow 无窗口'); return }
+      console.log('[deep-link] handle:', action, '→ send', action === 'play' ? (params.get('url') || '').slice(0, 60) : '')
       win.show()
       win.focus()
-      if (action === 'play') {
+      if (action === DEEP_LINK_ACTIONS.play) {
         const url = params.get('url')
         // 只放行 http/https,防 file:/javascript: 等协议被播放器拉起(2026-09 审计 3.2)
         if (url && /^https?:\/\//i.test(url)) win.webContents.send('deep-link:play', { url, name: params.get('name') || '' })
-      } else if (action === 'search') {
+      } else if (action === DEEP_LINK_ACTIONS.search) {
         const q = params.get('q')
         if (q) win.webContents.send('deep-link:search', { keyword: q })
-      } else if (action === 'open') {
+      } else if (action === DEEP_LINK_ACTIONS.open) {
         const id = params.get('id')
         if (id) win.webContents.send('deep-link:open', { id })
       }
@@ -1951,7 +1985,10 @@ function handleDeepLink(deepUrl) {
 function registerDeepLink() {
   if (process.defaultApp) {
     if (process.argv.length >= 2) {
-      app.setAsDefaultProtocolClient('zplayer', process.execPath, [process.argv[1]])
+      // argv[1] 在 dev 下是相对路径（electron .）——必须 resolve 成绝对路径再写注册表。
+      // 否则协议唤起时 CWD=system32，'.' 解析到 system32（用户实报 Error launching app:
+      // Unable to find Electron app at C:\WINDOWS\system32）。
+      app.setAsDefaultProtocolClient('zplayer', process.execPath, [path.resolve(process.argv[1])])
     }
   } else {
     app.setAsDefaultProtocolClient('zplayer')
@@ -1983,12 +2020,23 @@ if (!gotTheLock) {
       createWindow()
     }
     const deepUrl = argv.find(a => a.startsWith('zplayer://'))
-    if (deepUrl) handleDeepLink(deepUrl)
+    if (deepUrl) {
+      // 主框已加载完成 → 渲染层监听器必然已挂载，直推；否则（窗口重建中/启动中）
+      // 暂存给渲染层 onMounted 的 deep-link:take 拉取——直接推会撞上监听器未挂载丢消息。
+      ensureMainWindow()
+        .then((win) => {
+          if (win) handleDeepLink(deepUrl)
+          else pendingDeepLinkUrl = deepUrl
+        })
+        .catch(() => { pendingDeepLinkUrl = deepUrl })
+    }
   })
 }
 
 app.on('ready', () => {
   setupCorsBypass()
+  // 插件源同步桥：ready 即拉起（插件随时会来探测，不按需）
+  ensureExtBridgeService().catch(() => {})
   // 剪贴板磁力监听：electron clipboard 只在 ready 后可用（迅雷式复制弹出）
   startMagnetClipboardWatch()
   // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
@@ -2106,6 +2154,7 @@ app.on('will-quit', () => {
   stopLocalMediaService() // 本地媒体流服务（白名单随服务关闭清空）
   stopWebDAVMediaService() // WebDAV 媒体流代理（账号表随服务关闭清空）
   stopShareServer() // 海报墙局域网分享服务（集数 LRU 与 token 随服务关闭失效）
+  stopExtBridgeService() // 浏览器插件源同步桥（localhost 只读服务）随应用退出
 })
 
 // 酷狗移动端 API（mobilecdn.kugou.com / m.kugou.com 等）证书 CN/SAN 与请求域名不匹配，

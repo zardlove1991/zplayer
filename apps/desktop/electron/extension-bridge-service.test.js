@@ -1,0 +1,139 @@
+// apps/desktop/electron/extension-bridge-service.test.js
+// 插件源同步桥：推送缓存形状校验（纯函数）+ 真服务路由往返（临时拉起真端口窗口，
+// 真 HTTP 请求断言 /health 标识、/api/sites 快照、Host 防线、无 CORS 头、405/404）。
+// 服务零 electron 依赖（只 node:http/net），无需 mock 直接 import。
+
+import { describe, it, expect, afterAll } from 'vitest'
+import http from 'node:http'
+import {
+  ensureExtBridgeService,
+  stopExtBridgeService,
+  setExtBridgeSites,
+  setExtBridgeSitesProvider,
+  getExtBridgeStatus,
+} from './extension-bridge-service.js'
+
+describe('setExtBridgeSites（推送缓存形状校验）', () => {
+  it('非数组 payload 拒绝', () => {
+    expect(setExtBridgeSites(undefined).ok).toBe(false)
+    expect(setExtBridgeSites({ sites: [] }).ok).toBe(false)
+  })
+
+  it('id 非字符串条目被剔除，合法条目字段规范化', () => {
+    const r = setExtBridgeSites([
+      { id: 'a', name: '源A', url: 'https://a.example/api.php', type: 't1', enabled: true },
+      { id: 123, name: '坏条目' },
+      null,
+      { id: 'b', name: '源B', url: 'https://b.example', type: 't0' }, // enabled 缺省 → true
+      { id: 'c', name: '源C', url: 'https://c.example', type: 't4-drpys', ext: { extend: 'x.js' } },
+      { id: 'd', name: '源D', url: 'https://d.example', type: 't0', ext: ['数组要丢'] },
+    ])
+    expect(r).toEqual({ ok: true, count: 4 })
+    const status = getExtBridgeStatus()
+    expect(status.sites).toBe(4)
+  })
+})
+
+describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
+  let base = ''
+  let started = false
+
+  it('ensure 返回 ok+url；重复/并发 ensure 幂等同地址', async () => {
+    const [a, b] = await Promise.all([ensureExtBridgeService(), ensureExtBridgeService()])
+    expect(a.ok).toBe(true)
+    expect(b.ok).toBe(true)
+    expect(a.url).toBe(b.url)
+    const again = await ensureExtBridgeService()
+    expect(again.url).toBe(a.url)
+    base = a.url
+    started = true
+  })
+
+  it('/health 带 service 标识与缓存源数（插件探测认别面）', async () => {
+    const res = await fetch(`${base}/health`)
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.ok).toBe(true)
+    expect(body.service).toBe('zplayer-ext-bridge')
+    expect(body.sites).toBe(4)
+    // 刻意无 CORS 头：普通网页跨源读不到（插件 SW 是 host_permissions 豁免的唯一消费方）
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('/api/sites 吐推送缓存快照', async () => {
+    const res = await fetch(`${base}/api/sites`)
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.ok).toBe(true)
+    expect(body.sites.map(s => s.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(body.sites[2].ext).toEqual({ extend: 'x.js' })
+    expect(body.sites[3].ext).toBeUndefined()
+    // 推送更新后快照跟随（整层替换语义）
+    setExtBridgeSites([{ id: 'x', name: '新', url: 'https://x.example', type: 't1', enabled: true }])
+    const res2 = await fetch(`${base}/api/sites`)
+    expect((await res2.json()).sites.map(s => s.id)).toEqual(['x'])
+  })
+
+  it('伪造 Host（DNS rebinding 形态）→ 403', async () => {
+    const code = await new Promise((resolve) => {
+      const url = new URL(`${base}/health`)
+      const req = http.request({ host: url.hostname, port: url.port, path: '/health', headers: { host: 'evil.example.com' } }, (r) => {
+        r.resume()
+        r.on('end', () => resolve(r.statusCode))
+      })
+      req.on('error', () => resolve(0))
+      req.end()
+    })
+    expect(code).toBe(403)
+  })
+
+  it('非 GET → 405；未知路径 → 404', async () => {
+    const post = await fetch(`${base}/api/sites`, { method: 'POST' })
+    expect(post.status).toBe(405)
+    const notFound = await fetch(`${base}/nope`)
+    expect(notFound.status).toBe(404)
+  })
+
+  it('按需拉取器（双保险）：provider 现场拉的新鲜数据优先于推送缓存', async () => {
+    // 推缓存是旧数据（1 条），provider 拉到 2 条 → /api/sites 回 2 条且缓存刷新
+    setExtBridgeSites([{ id: 'stale', name: '旧', url: 'https://stale.example.com', type: 't1', enabled: true }])
+    setExtBridgeSitesProvider(() => ({
+      executeJavaScript: async () => JSON.stringify([
+        { id: 'fresh1', name: '新1', url: 'https://f1.example.com', type: 't1', enabled: true },
+        { id: 'fresh2', name: '新2', url: 'https://f2.example.com', type: 't0' },
+      ]),
+    }))
+    try {
+      const res = await fetch(`${base}/api/sites`)
+      const body = await res.json()
+      expect(body.sites.map(s => s.id)).toEqual(['fresh1', 'fresh2'])
+      expect(getExtBridgeStatus().sites).toBe(2) // 缓存已随拉取刷新
+    }
+    finally {
+      setExtBridgeSitesProvider(null) // 还原：后续用例不受影响
+    }
+  })
+
+  it('provider 拉/失败/窗口未就绪 → 回退推送缓存', async () => {
+    setExtBridgeSites([{ id: 'cached', name: '缓存', url: 'https://c.example.com', type: 't1', enabled: true }])
+    // provider 抛错
+    setExtBridgeSitesProvider(() => { throw new Error('window gone') })
+    let body = await (await fetch(`${base}/api/sites`)).json()
+    expect(body.sites.map(s => s.id)).toEqual(['cached'])
+    // provider 返回无 webContents（窗口未就绪）
+    setExtBridgeSitesProvider(() => null)
+    body = await (await fetch(`${base}/api/sites`)).json()
+    expect(body.sites.map(s => s.id)).toEqual(['cached'])
+    // executeJavaScript 返回非 JSON 字符串（页面异常）
+    setExtBridgeSitesProvider(() => ({ executeJavaScript: async () => 'not-json{{{', }))
+    body = await (await fetch(`${base}/api/sites`)).json()
+    expect(body.sites.map(s => s.id)).toEqual(['cached'])
+    setExtBridgeSitesProvider(null)
+  })
+
+  afterAll(async () => {
+    if (started) stopExtBridgeService()
+    const status = getExtBridgeStatus()
+    expect(status.running).toBe(false)
+  })
+})

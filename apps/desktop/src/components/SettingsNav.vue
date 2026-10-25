@@ -17,6 +17,7 @@ import {
   NewspaperOutline,
   TvOutline,
   ShareSocialOutline,
+  ExtensionPuzzleOutline,
   BugOutline,
 } from '@vicons/ionicons5'
 
@@ -48,6 +49,7 @@ const navGroups: NavGroup[] = [
       { id: 'news', label: '新闻', icon: NewspaperOutline },
       { id: 'emby', label: 'Emby', icon: ServerOutline },
       { id: 'share', label: '扫码分享', icon: ShareSocialOutline },
+      { id: 'extension-bridge', label: '浏览器插件', icon: ExtensionPuzzleOutline },
     ],
   },
   {

@@ -12,7 +12,8 @@
 //
 // 设计边界：仅局域网可用（异地扫码是死链，海报弹窗可切换回裸播放地址二维码）。
 // 端口窗口 29050-29069（pan 28888-28909 / drpy 28910-28929 / local-media 29010-29029 /
-// webdav 29030-29049 之后），生命周期照 pan-service 惯例（按需拉起 + will-quit 清理）。
+// webdav 29030-29049 之后；extension-bridge 29070-29089 见 extension-bridge-service.js），
+// 生命周期照 pan-service 惯例（按需拉起 + will-quit 清理）。
 //
 // 安全模型（同 webdav/local-media 家族惯例）：
 //   - token 每次服务拉起随机（32hex），全部路由先过 token 校验（timingSafeEqual）
