@@ -34,12 +34,13 @@ export interface OverlayPlayer {
 
 export function createOverlayPlayer(
   container: HTMLElement,
-  shadow: ShadowRoot,
-  opts: { onFatal: (msg: string) => void },
+  opts: { onFatal: (msg: string) => void, shadow?: ShadowRoot | null },
 ): OverlayPlayer {
   let player: DPlayer | null = null
   let hls: Hls | null = null
   let currentRate = 1
+  // shadow 上下文（覆盖层）才需要镜像 DPlayer 样式；扩展全页播放器样式在 head 原生生效
+  const shadow = opts.shadow ?? null
 
   function destroyPlayer() {
     if (hls) {
@@ -56,7 +57,7 @@ export function createOverlayPlayer(
 
   function play(url: string) {
     destroyPlayer()
-    mirrorDPlayerCss(shadow) // 镜像兜底：极端时序下挂载时 head 还没有
+    if (shadow) mirrorDPlayerCss(shadow) // 镜像兜底：极端时序下挂载时 head 还没有
     if (!url) {
       opts.onFatal('无可播地址')
       return

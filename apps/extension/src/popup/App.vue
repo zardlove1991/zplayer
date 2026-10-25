@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { BackgroundResponse, SearchHit, TabStatusReply } from '../shared/messages'
-
 const keyword = ref('')
 const searching = ref(false)
 const hits = ref<SearchHit[]>([])
@@ -73,6 +72,37 @@ async function doSearch() {
 function openOptions() {
   chrome.runtime.openOptionsPage()
 }
+
+// 结果双途径打开：先 resolve-play 解析直链（search 命中只有 id，无直链），再
+// ▶ 浏览器新标签页全页播放器播放 / 🖥 桌面端深链接力。解析失败如实显示在状态行。
+const resolving = ref(false)
+async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
+  if (resolving.value) return
+  resolving.value = true
+  status.value = `解析直链中…（${hit.video.name}）`
+  try {
+    const resp: BackgroundResponse = await chrome.runtime.sendMessage({ type: 'resolve-play', siteId: hit.siteId, videoId: hit.video.id })
+    if (!resp?.ok || !('kind' in resp) || resp.kind !== 'resolve-play') {
+      status.value = `解析失败：${resp && resp.ok === false ? resp.error : '未知错误'}`
+      return
+    }
+    const url = encodeURIComponent(resp.url)
+    const name = encodeURIComponent(resp.name || hit.video.name)
+    if (target === 'browser') {
+      await chrome.tabs.create({ url: chrome.runtime.getURL(`src/player/index.html?url=${url}&name=${name}`) })
+    }
+    else {
+      location.href = `zplayer://play?url=${url}&name=${name}`
+    }
+    window.close()
+  }
+  catch (err) {
+    status.value = `解析失败：${err instanceof Error ? err.message : String(err)}`
+  }
+  finally {
+    resolving.value = false
+  }
+}
 </script>
 
 <template>
@@ -120,6 +150,10 @@ function openOptions() {
             <span v-if="hit.video.year" class="mono">{{ hit.video.year }}</span>
             <span v-if="hit.video.last" class="last">{{ hit.video.last }}</span>
           </p>
+        </div>
+        <div class="acts">
+          <button class="act" title="解析直链并在浏览器新标签页播放" :disabled="resolving" @click="openHit(hit, 'browser')">▶</button>
+          <button class="act" title="解析直链并交给桌面端播放" :disabled="resolving" @click="openHit(hit, 'desktop')">🖥</button>
         </div>
       </li>
     </ul>
@@ -213,6 +247,12 @@ function openOptions() {
 .sub { margin: 4px 0 0; color: var(--fg-faint); font-size: 11.5px; display: flex; gap: 7px; flex-wrap: wrap; }
 .src { color: var(--cyan); }
 .last { color: var(--amber, #ffb454); }
+.acts { display: flex; flex-direction: column; gap: 4px; align-self: center; flex: none; }
+.act { all: unset; cursor: pointer; background: #111a24; border: 1px solid #24344a;
+  color: var(--fg); border-radius: 4px; padding: 4px 8px; font-size: 11px; transition: all .15s; text-align: center; }
+.act:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+.act:active:not(:disabled) { transform: translateY(1px); }
+.act:disabled { opacity: .5; cursor: default; }
 
 .empty { text-align: center; margin-top: 22px; padding: 14px 0 10px; border: 1px dashed var(--line2); border-radius: 4px; }
 .empty p { color: var(--fg-faint); margin: 6px 0; }

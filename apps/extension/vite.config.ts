@@ -9,4 +9,13 @@ export default defineConfig({
   server: {
     port: 2002,
   },
+  build: {
+    // manifest 之外的自定义扩展页（popup 结果的「浏览器播放」新标签页）
+    // —— CRXJS 只构建 manifest 引用的条目，自建页要显式进 input
+    rollupOptions: {
+      input: {
+        player: 'src/player/index.html',
+      },
+    },
+  },
 })

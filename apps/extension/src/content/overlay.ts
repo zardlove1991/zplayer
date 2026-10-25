@@ -109,9 +109,7 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
   }
 
   // ---------- 播放器（seam：overlay-player） ----------
-  const player = createOverlayPlayer(playerBox, shadow, {
-    onFatal: msg => setStatus(`⚠ 播放失败：${msg}`),
-  })
+  const player = createOverlayPlayer(playerBox, { shadow, onFatal: msg => setStatus(`⚠ 播放失败：${msg}`) })
 
   function renderSidePanel(currentIndex: number) {
     renderPanel(sideList, {
@@ -325,7 +323,8 @@ const STYLES = `
 .zp-close:hover { color: #ff6b6b; border-color: rgba(255,107,107,.4); }
 .zp-body { flex: 1; display: flex; min-height: 0; }
 .zp-player { flex: 1; min-width: 0; position: relative; background: #000; }
-.zp-player .dplayer { width: 100%; height: 100%; }
+/* DPlayer 1.27.1 把 dplayer 类加在容器元素自身（非子元素）——选择器必须是同元素 */
+.zp-player.dplayer { width: 100%; height: 100%; }
 .zp-side { width: 240px; flex: none; background: #0a1017; border-left: 1px solid #1b2836; display: flex; flex-direction: column; min-height: 0; }
 .zp-side-hidden { display: none; }
 .zp-side-title { padding: 9px 11px 4px; font-size: 10.5px; color: #5c6f82; font-weight: 700; letter-spacing: .14em; }

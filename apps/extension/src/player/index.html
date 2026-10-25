@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>zplayer 播放</title>
+    <style>
+      /* 午夜调谐台同源：全页播放器（popup 结果「浏览器播放」的新标签页） */
+      html, body { margin: 0; background: #070b10; }
+      .pj-root { position: fixed; inset: 0; display: flex; flex-direction: column;
+        background: #0b0f14; color: #dde7f0; border-top: 2px solid #56d4ff;
+        font: 13px/1.5 system-ui, 'Segoe UI', 'Microsoft YaHei UI', sans-serif; }
+      .pj-header { display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+        background: #0c131b; border-bottom: 1px solid #1b2836; }
+      .pj-header svg { width: 30px; height: 9px; stroke: #56d4ff; stroke-width: 1.5; fill: none; opacity: .85; }
+      .pj-name { font-weight: 700; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pj-status { margin-left: auto; color: #8fa1b3; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
+      .pj-status.err { color: #ff6b6b; }
+      .pj-player { flex: 1; min-height: 0; position: relative; background: #000; }
+      .pj-player.dplayer { width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
