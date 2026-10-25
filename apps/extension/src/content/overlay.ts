@@ -12,6 +12,7 @@ import type {
 import type { Recognition } from '../recognition'
 import { setAdStripEnabled } from './ad-strip-loader'
 import { DEEP_LINK_ACTIONS, DEEP_LINK_SCHEME } from '@zplayer/shared/extension-bridge/contracts'
+import { relayPlaybackToDesktop } from '../shared/desktop-sync'
 import { el, waveSvg } from './dom'
 import { createOverlayPlayer, mirrorDPlayerCss } from './overlay-player'
 import { renderPanel } from './overlay-panel'
@@ -168,8 +169,17 @@ export function mountTakeoverOverlay(rec: Recognition, opts: { onDestroyed?: () 
       setStatus('⚠ 当前无可接力地址（等播放开始后再试）')
       return
     }
-    // 未装桌面端：浏览器弹「打开 zplayer？」原生提示，取消即可——不做安装检测
-    location.href = `${DEEP_LINK_SCHEME}://${DEEP_LINK_ACTIONS.play}?url=${encodeURIComponent(currentUrl)}&name=${encodeURIComponent(titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title)}`
+    setStatus('发送到桌面端中…')
+    void relayPlaybackToDesktop(currentUrl, titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title)
+      .then((r) => {
+        if (r.via === 'bridge') setStatus('✓ 已发送到桌面端播放')
+        else if (r.via === 'protocol') {
+          // 桌面端未运行：协议唤起冷启动（浏览器弹系统确认框——平台边界）
+          location.href = `${DEEP_LINK_SCHEME}://${DEEP_LINK_ACTIONS.play}?url=${encodeURIComponent(currentUrl)}&name=${encodeURIComponent(titleEl.textContent?.replace(/^zplayer 接管 ·《|》$/g, '') || rec.title)}`
+        }
+        else setStatus(`⚠ ${r.message}`)
+      })
+      .catch(err => setStatus(`⚠ 接力失败：${err instanceof Error ? err.message : String(err)}`))
   })
 
   // ---------- takeover Port 接线（自动选优 + 降级链，进度流式） ----------

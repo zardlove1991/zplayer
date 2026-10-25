@@ -10,6 +10,7 @@ import {
   stopExtBridgeService,
   setExtBridgeSites,
   setExtBridgeSitesProvider,
+  setExtBridgePlayHandler,
   getExtBridgeStatus,
 } from './extension-bridge-service.js'
 
@@ -94,6 +95,42 @@ describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
     expect(notFound.status).toBe(404)
   })
 
+  it('POST /api/play：校验 url + 分发到 playHandler', async () => {
+    const received = []
+    setExtBridgePlayHandler(async (url, name) => {
+      received.push({ url, name })
+      return { ok: true }
+    })
+    const ok = await fetch(`${base}/api/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://cdn.example.com/s1.m3u8', name: '测试剧' }),
+    })
+    expect(ok.status).toBe(200)
+    expect((await ok.json()).ok).toBe(true)
+    expect(received).toEqual([{ url: 'https://cdn.example.com/s1.m3u8', name: '测试剧' }])
+
+    // 非 http(s) url 拒绝（与 handleDeepLink 同口径，防 file:/javascript: 被播放器拉起）
+    const bad = await fetch(`${base}/api/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'file:///etc/passwd' }),
+    })
+    expect(bad.status).toBe(400)
+    expect(received).toHaveLength(1)
+
+    // handler 报错 → 502 如实回传
+    setExtBridgePlayHandler(async () => { throw new Error('主窗口未就绪') })
+    const err = await fetch(`${base}/api/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://x.example.com/a.m3u8' }),
+    })
+    expect(err.status).toBe(502)
+    expect((await err.json()).error).toContain('主窗口未就绪')
+    setExtBridgePlayHandler(null)
+  })
+
   it('按需拉取器（双保险）：provider 现场拉的新鲜数据优先于推送缓存', async () => {
     // 推缓存是旧数据（1 条），provider 拉到 2 条 → /api/sites 回 2 条且缓存刷新
     setExtBridgeSites([{ id: 'stale', name: '旧', url: 'https://stale.example.com', type: 't1', enabled: true }])
@@ -114,8 +151,7 @@ describe('真服务路由（ensure 拉起 + 真 HTTP 往返）', () => {
     }
   })
 
-  it('provider 拉/失败/窗口未就绪 → 回退推送缓存', async () => {
-    setExtBridgeSites([{ id: 'cached', name: '缓存', url: 'https://c.example.com', type: 't1', enabled: true }])
+  it('provider 拉/失败/窗口未就绪 → 回退推送缓存', async () => {    setExtBridgeSites([{ id: 'cached', name: '缓存', url: 'https://c.example.com', type: 't1', enabled: true }])
     // provider 抛错
     setExtBridgeSitesProvider(() => { throw new Error('window gone') })
     let body = await (await fetch(`${base}/api/sites`)).json()

@@ -35,10 +35,18 @@ let cachedSites = []
 /** 渲染层按需拉取器（pet-bridge 惯例：executeJavaScript 调主窗口全局函数）。推缓存是第一道，
  *  拉取是第二道——推送链路断（sites:0 疑团，2026-10-24）时同步仍可用。 */
 let sitesProvider = null
+/** 深链播放分发器（main.js 注入：ensureMainWindow → webContents.send('deep-link:play')）。
+ *  插件「桌面端接力」走 HTTP 直连（无 zplayer:// 协议的原生确认框）。 */
+let playHandler = null
 
 /** 注册按需拉取器：getWebContents 返回主窗口 webContents（或 null=窗口未就绪/已销毁） */
 function setExtBridgeSitesProvider(provider) {
   sitesProvider = provider
+}
+
+/** 注册播放分发器：返回 { ok } 或 { ok:false, error } */
+function setExtBridgePlayHandler(handler) {
+  playHandler = handler
 }
 
 /**
@@ -131,6 +139,45 @@ async function handleSitesRequest(req, res, send) {
   }
 }
 
+/**
+ * /api/play 深链播放分发：body {url, name} → 校验 http/https（与 handleDeepLink 同口径）
+ * → playHandler（main.js 注入，ensureMainWindow → webContents.send('deep-link:play')）。
+ * 替代 zplayer:// 协议唤起：插件侧 HTTP 直连无浏览器原生确认框，且有真实送达反馈。
+ */
+async function handlePlayRequest(req, res, send) {
+  try {
+    const host = req.headers.host || ''
+    if (!HOSTNAME_RE.test(host)) return send(403, { ok: false, error: 'forbidden host' })
+    const cors = corsHeadersFor(req)
+    if (!playHandler) return send(503, { ok: false, error: '播放分发器未就绪' }, cors)
+    let body = ''
+    for await (const chunk of req) body += chunk
+    let parsed
+    try {
+      parsed = JSON.parse(body || '{}')
+    }
+    catch {
+      return send(400, { ok: false, error: 'body 不是合法 JSON' }, cors)
+    }
+    const targetUrl = typeof parsed.url === 'string' ? parsed.url : ''
+    const name = typeof parsed.name === 'string' ? parsed.name : ''
+    // 与 handleDeepLink 同口径：只放行 http/https，防 file:/javascript: 被播放器拉起
+    if (!/^https?:\/\//i.test(targetUrl)) return send(400, { ok: false, error: 'url 缺失或非 http(s)://' }, cors)
+    let result
+    try {
+      result = await playHandler(targetUrl, name.slice(0, 200))
+    }
+    catch (err) {
+      // 分发器失败（主窗口未就绪等）按上游失败语义 502，与 500（框架异常）区分
+      return send(502, { ok: false, error: err instanceof Error ? err.message : String(err) }, cors)
+    }
+    send(result?.ok ? 200 : 502, result?.ok ? { ok: true } : { ok: false, error: result?.error || '播放分发失败' }, cors)
+  }
+  catch (err) {
+    send(500, { ok: false, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 function handleRequest(req, res) {
   const send = (code, body, extraHeaders) => {
     res.statusCode = code
@@ -144,6 +191,11 @@ function handleRequest(req, res) {
   const url = req.url || '/'
   if (req.method === 'GET' && new URL(url, 'http://127.0.0.1').pathname === '/api/sites') {
     handleSitesRequest(req, res, send)
+    return
+  }
+  // /api/play 异步化（深链播放分发：替代 zplayer:// 协议唤起，绕开浏览器原生确认框）
+  if (req.method === 'POST' && new URL(url, 'http://127.0.0.1').pathname === '/api/play') {
+    handlePlayRequest(req, res, send)
     return
   }
   try {
@@ -241,4 +293,4 @@ function getExtBridgeStatus() {
   }
 }
 
-export { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, getExtBridgeStatus, SERVICE_ID }
+export { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, getExtBridgeStatus, SERVICE_ID }

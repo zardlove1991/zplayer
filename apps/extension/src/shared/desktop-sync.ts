@@ -79,3 +79,30 @@ export async function syncDesktopSites(): Promise<DesktopSyncResult> {
   await saveDesktopSites(sites, syncedAt)
   return { count: sites.length, skipped, syncedAt }
 }
+
+export type RelayResult
+  = | { via: 'bridge' }
+    | { via: 'protocol' }
+    | { via: 'error', message: string }
+
+/**
+ * 桌面端接力：解析出的直链交给桌面播放。优先走源桥 HTTP 直连（POST /api/play）——
+ * 无 zplayer:// 协议的浏览器原生确认框，且有真实送达反馈；桥不可达（桌面端未运行）
+ * 回落 zplayer:// 协议唤起（冷启动路径，浏览器会弹系统确认框——平台边界，无法避免）。
+ * url 由调用方保证 http/https（桥服务侧再做同口径校验）。
+ */
+export async function relayPlaybackToDesktop(url: string, name: string): Promise<RelayResult> {
+  if (!/^https?:\/\//i.test(url)) return { via: 'error', message: '无可接力的 http(s) 地址（等播放开始后再试）' }
+  const base = await probeDesktopBridge()
+  if (base) {
+    const resp = await fetch(`${base}/api/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url, name }),
+    }).catch(() => null)
+    if (resp?.ok) return { via: 'bridge' }
+    const errText = resp ? `桌面端拒绝（HTTP ${resp.status}）` : '桌面端无响应'
+    return { via: 'error', message: errText }
+  }
+  return { via: 'protocol' }
+}

@@ -660,6 +660,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: rgba(255,255,255,0.85);
   font-family: -apple-system, 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
   user-select: none; -webkit-user-select: none;
+  /* 显式退出窗口拖拽区：App.vue 外壳 top-bar 的 -webkit-app-region: drag 是窗口级
+     掩码（平铺 union/minus、无视 DOM 层叠），teleport 到 body 的全屏层顶栏恰好
+     落进那 48px 条带时，按钮点击会被拖拽区整条吞掉（表现为“都点不动”）。 */
+  -webkit-app-region: no-drag;
 }
 
 /* ── 深空背景 ── */

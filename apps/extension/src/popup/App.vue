@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { BackgroundResponse, SearchHit, TabStatusReply } from '../shared/messages'
 import { naiveTheme, naiveThemeOverrides } from '../theme'
+import { relayPlaybackToDesktop } from '../shared/desktop-sync'
 import {
   NButton,
   NConfigProvider,
@@ -142,10 +143,16 @@ async function openHit(hit: SearchHit, target: 'browser' | 'desktop') {
     const name = encodeURIComponent(resp.name || hit.video.name)
     if (target === 'browser') {
       await chrome.tabs.create({ url: chrome.runtime.getURL(`src/player/index.html?url=${url}&name=${name}`) })
+      window.close()
+      return
     }
-    else {
-      location.href = `zplayer://play?url=${url}&name=${name}`
+    // 桌面端：源桥 HTTP 直连优先（无原生确认框）；未运行回落协议唤起（冷启动）
+    const relay = await relayPlaybackToDesktop(resp.url, resp.name || hit.video.name)
+    if (relay.via === 'error') {
+      status.value = `桌面端播放失败：${relay.message}`
+      return
     }
+    if (relay.via === 'protocol') location.href = `zplayer://play?url=${url}&name=${name}`
     window.close()
   }
   catch (err) {

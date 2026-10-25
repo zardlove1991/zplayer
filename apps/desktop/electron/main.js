@@ -42,7 +42,7 @@ import { openEdgeTtsChannel } from './tts-service.js'
 import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './shortcuts-service.js'
 import { registerClipboardWatchService, startMagnetClipboardWatch } from './clipboard-watch-service.js'
 import { registerPetBridgeService } from './pet-bridge-service.js'
-import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, getExtBridgeStatus } from './extension-bridge-service.js'
+import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, getExtBridgeStatus } from './extension-bridge-service.js'
 
 // 自定义缓存协议：zplayer-cache://local/<逻辑路径>。必须在 app ready 前注册特权，
 // 否则渲染层 <video>/<img>/fetch 无法访问（secure + stream 让 HLS 分片与 seek 可用）。
@@ -809,6 +809,17 @@ ipcMain.handle('zplayer:ext-bridge:status', () => getExtBridgeStatus())
 // 按需拉取器（推送缓存的双保险）：同步请求到达时若要新鲜数据，经 executeJavaScript
 // 调主窗口 window.__zpSitesProvider 现场取（pet-bridge 同惯例）。getter 延迟解引用 mainWindow。
 setExtBridgeSitesProvider(() => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null))
+// 深链播放分发器：插件「桌面端接力」HTTP 直连（POST /api/play）→ 主框 webContents.send
+// ——与 zplayer://handleDeepLink 同口径（http/https 校验在桥服务侧已做），无浏览器原生确认框
+setExtBridgePlayHandler((url, name) => {
+  return ensureMainWindow().then((win) => {
+    if (!win) return { ok: false, error: '主窗口未就绪' }
+    win.show()
+    win.focus()
+    win.webContents.send('deep-link:play', { url, name })
+    return { ok: true }
+  })
+})
 
 // 冷启动深链拉取：渲染层就绪后主动取走暂存的 zplayer:// URL（只认 play 动作 + http(s) 校验
 // 与 handleDeepLink 同口径），主进程不做任何时机投递。
