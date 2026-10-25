@@ -207,9 +207,9 @@
 
 12. **mobile onLaunch 错峰**：desktop scheduleBootIdleWork 模式推广——mobile 现状全是立即重活（扫盘×3+三路健康+聚合拉取，启动瞬间 ~6 路网络）。APP 端 setTimeout 2500 即可。**需 APP 真机冷启动 gate**。
 13. **TV 启动健康检测缺位**：TV 无自动检测（首启健康点恒 unknown，useFastestSource 空转）——补 video 域启动检测（排首帧后）+ TV 真机看启动期网络。
-14. **desktop main.js 继续抽 service**（现 2153 行/99 handler/已抽 18 个）：性价比最高 = cache-protocol-service（~350 行，安全语义最重最值得独立测试）；次选 novel-local-service（~200 行）/config-crypto-service（~70 行）。
+14. **~~desktop main.js 继续抽 service~~ ✅ 首选已落地（2026-10-25 第四轮 N6）**：`cache-protocol-service.js`（zplayer-cache:// 协议 + 16 个 zplayer-cache:* IPC）+ 纯逻辑 `cache-fs.js`（resolveCachePath 穿越/scanMetas/exportCacheScope/parseRangeHeader，24 条单测直锁——**安全守卫首次获得直接测试面**）；C12 顺延的目录导出/scan-metas 随批清零；main.js 2163→1864 行，三处薄注册（顶层 scheme 特权/ready 协议/加载段 IPC）。**附带环境发现（裸 Electron 对照实证，非本仓问题）**：Electron 40 下 file:// 页面 fetch/XHR 跨源打自定义 scheme 在渲染层被丢弃（handler 不命中），`<video>`/no-cors 子资源正常——打包态 hls.js 经 XHR 拉缓存分片若依赖此通路需另查（dev http 源正常）。次选 novel-local/config-crypto 未动。
 15. **generateId 五胞胎收编 core**（crypto.randomUUID 降级模式抄了 5 份，~20 行）。
-16. **desktop 三本地服务提 local-service-kit**（pan-service/drpy-gateway/tvbox-server 829 行中 60-80 行重复骨架：pendingEnsure 去重/端口窗口探测/close 语义三态——**收形状不收时序**，历轮修复密集区的语义逐条保留；tvbox-server 顺带补 pendingEnsure 竞态）。
+16. **~~desktop 三本地服务提 local-service-kit~~ ✅ 已落地（2026-10-25 第四轮 N5，范围扩至六服务）**：`electron/local-service-kit.js`（LOCAL_SERVICE_PORTS 端口账本一张表 + isPortFree/bindFirstFree/createPendingEnsure/createSerialGate/closeServer，12 条单测含账本不重叠 integrity）；改道 pan/drpy/local-media/webdav/share/tvbox 六服务——**local-media/webdav 顺带补 pendingEnsure（原为零去重的潜伏双绑竞态）、tvbox 走 serial gate（listen(0) 并发 start 双绑泄漏，用串行不用去重：参数可能不同）+ close 三态上移**；收形状不收时序（孤儿收养/killPortOwner/exit 归属校验/持久化端口语义逐条保留在各服务）；extension-bridge 在途豁免（账本先占位，落地后回补采用）。
 17. **emby 进度小窗交接断裂**：切小窗后 Emby 服务端进度冻结 + 会话抖动——上报职责随 videoMiniStore 交接或 handoff 跳过 endEmbyPlayback。中风险（会话状态机），带测试改。
 18. **三端取流段收编 shared（C16 候选）**：playSong 的 offline→原源→跨源→放弃 判定段三端逐行同构——抽 `resolvePlayStream(song, quality, opts)`，守卫留端侧。净 -50~60 行 + 单测。
 19. **novel 章节会话骨架收编**（大工程，**建议不做专门重构**——两端注释自认移植、写穿语义逐条保留成本高，下一轮触碰 novel 功能时顺势收编；若做先补 mobile loadChapter 特征化测试）。
