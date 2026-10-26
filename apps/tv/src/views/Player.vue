@@ -12,6 +12,7 @@ import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePla
 import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { createDPlayerLoader } from '@zplayer/app-core/utils/createDPlayerLoader'
+import { usePlaybackRecovery } from '@zplayer/app-core/composables/usePlaybackRecovery'
 import { suspendTvNavigation, resumeTvNavigation, focusFirst, clearTvFocus, focusTvElement } from '@/composables/useTvFocus'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
@@ -289,8 +290,9 @@ function showPlaybackError(message: string) {
   nextTick(() => focusTvElement((playUrls.value.length ? retryButtonRef : detailButtonRef).value))
 }
 
-function handlePlaybackFailure(message: string) {
-  if (!isPageActive) return
+/** 致命错误兜底：切下一条可用线路；返回是否切走（无线路可切落错误遮罩收 false）。 */
+function handlePlaybackFailure(message: string): boolean {
+  if (!isPageActive) return false
   attemptedRouteIndexes.add(activeRouteIndex.value)
   const next = nextRouteIndex()
   if (next >= 0) {
@@ -301,9 +303,10 @@ function handlePlaybackFailure(message: string) {
     buffering.value = true
     playing.value = false
     switchPlaybackRoute(next, Math.max(0, videoEl.value?.currentTime || currentTime.value), true)
-    return
+    return true
   }
   showPlaybackError(playbackRoutes.value.length > 1 ? `${message}，已尝试所有线路` : message)
+  return false
 }
 
 function retryPlayback() {
@@ -567,6 +570,11 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
         persistProgress(time, video.duration || 0)
       },
       onFatalError: handlePlaybackFailure,
+    // 批次 D 恢复链：hls fatal 走退避重试/媒体恢复（决策器 shared PlaybackRecovery），
+    // switch-source 决策在 TV 落到 handlePlaybackFailure（自动切线路 = TV 的「换源」形态）。
+    // onPlay 不接（TV 已用 onPlay 维持 playing 态；playbackStarted 由 frag-buffered 置位）
+    onHlsError: recovery.onHlsError,
+    onHealthy: recovery.onHealthy,
       // onended 无条件先行:进度最后落盘 + 复位缓冲态(对齐下沉前 tv 行为)
       onEnded: () => {
         saveProgress()
@@ -621,7 +629,23 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
   playerLoader = loader
   videoEl.value = loader.video
+  // 恢复链新会话（批次 D）：旧退避定时器作废、失败计数归零
+  recovery.bindSession()
 }
+
+// === 播放错误自动恢复链（批次 D）===
+// TV 只接 retry / recover-media；switch-source 的「换源」形态 = 切线路：autoSwitchSource
+// 直接走 handlePlaybackFailure 的切线链——有下一条线路就算接力成功返回 true，无线路
+// 返回 false 回终态。（此前 `async () => false` 桩会先弹「正在自动换源…」再立刻报
+// 「自动换源失败请手动」，跟切线链实际切走的事实互相打架。）
+// onPlay 不接（TV 已用 onPlay 维持 playing 态；playbackStarted 由 frag-buffered 置位）
+const recovery = usePlaybackRecovery({
+  hint: msg => showToast({ title: msg }),
+  setTerminalError: (msg) => { handlePlaybackFailure(msg) },
+  autoSwitchSource: (reason) => Promise.resolve(handlePlaybackFailure(reason)),
+  isAutoSwitchBlocked: () => false,
+  blockReason: () => '',
+})
 
 function autoSkipOutro(video: HTMLVideoElement, outroStartTime: number | null, session: number): boolean {
   if (
@@ -647,6 +671,8 @@ function destroyPlayer() {
     playerLoader.destroy()
     playerLoader = null
   }
+  // 恢复链退避定时器作废（下一次 initPlayer 成功后 bindSession 重建）
+  recovery.dispose()
   videoEl.value = null
   playerEpisodeIndex = -1
 }

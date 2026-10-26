@@ -13,6 +13,9 @@
 //
 // 隐私红线：SYNC_PRIVACY_EXCLUSIONS 是「永不同步的模块」唯一声明表，
 // __tests__/privacy-exclusion.test.ts 读取本表对 sync 引擎源码做引用断言。
+// 刻意不同步的 store 登记（有理由，勿随手补进 SYNC_DOMAINS）：
+// - video-quality（批次 C）：画质是设备无关的流信息，进 sync 只膨胀快照；
+// - player.volume（批次 A4）：音量设备相关，见 player store 注释。
 
 import type { SyncSnapshot, SyncStores, MergeStats } from './types'
 import {

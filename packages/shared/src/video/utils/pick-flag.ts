@@ -12,9 +12,21 @@
 const DIRECT_M3U8 = /\.m3u8(?:[?#]|$)/i
 
 /** 集条目形如「第01集$https://host/index.m3u8」；无 `$` 时整串即 URL。 */
-function episodeUrlOf(raw: string): string {
+export function episodeUrlOf(raw: string): string {
   const idx = raw.indexOf('$')
   return idx === -1 ? raw : raw.slice(idx + 1)
+}
+
+/**
+ * 集条目「名称$URL」解析（useSourceSwitch 的测速 playUrl 与 loadSwitchTarget 集对齐
+ * 共用，防多副本漂移）。无 `$` 时 name 用 fallback、整串即 URL；URL 含字面 `$`
+ * （sign 参数等）完整保留——indexOf 口径，split('$')[1] 会把 sign 后段截掉。
+ */
+export function parseEpisodeEntry(raw: string, fallbackName: string): { name: string, url: string } {
+  const idx = raw.indexOf('$')
+  if (idx === -1)
+    return { name: fallbackName, url: raw }
+  return { name: raw.slice(0, idx), url: raw.slice(idx + 1) }
 }
 
 function lineHasDirectM3u8(episodes: unknown): boolean {

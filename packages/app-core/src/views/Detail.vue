@@ -295,6 +295,9 @@ function goPlay(episodeIndex: number) {
     name: encodeURIComponent(detail.value.name),
     pic: encodeURIComponent(detail.value.pic || ''),
     index: String(episodeIndex),
+    // 年份：供播放页换源面板的同名翻拍区分（scoreVideoMatch 年份一致 +15；
+    // 此前 year 从未传到 Player，打分分支是死代码——批次 C 审查 R2）
+    year: encodeURIComponent(detail.value.year || ''),
   }
   // 端注入跳播放器（desktop Player 只吃当前线路 urls+flag，由注入方做转换）
   const goPlayer = getAppPlatform().goPlayer

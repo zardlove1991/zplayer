@@ -4,7 +4,7 @@
 // 返回键(Esc)只关弹层不退路由；行内候选用原生 button + v-tv-focus 保持遥控器可达。
 import { computed, onMounted, ref } from 'vue'
 import { NButton, NInput, NModal } from 'naive-ui'
-import { useSourceSwitch, type SourceSwitchCandidate } from '@zplayer/shared/video'
+import { useSourceSwitch, compactRemarks, type SourceSwitchCandidate } from '@zplayer/shared/video'
 
 const props = defineProps<{
   show: boolean
@@ -35,6 +35,11 @@ const error = ref('')
 const searched = ref(false)
 const items = ref<SourceSwitchCandidate[]>([])
 const pickedSiteId = ref('')
+
+/** 候选行备注（批次 C）：compactRemarks 压宽度；adapter 只填 last，note 兜底。 */
+function rowRemark(c: SourceSwitchCandidate): string | undefined {
+  return compactRemarks(c.video.last || c.video.note)
+}
 
 function scoreLabel(score: number): string {
   if (score >= 100) return '完全匹配'
@@ -112,7 +117,7 @@ onMounted(doSearch)
         <span class="site-badge">{{ c.siteName }}</span>
         <span class="source-meta">
           <span class="source-name" :title="c.video.name">{{ c.video.name }}</span>
-          <span class="source-sub">{{ c.video.year || '' }}<template v-if="c.video.note"> · {{ c.video.note }}</template></span>
+          <span class="source-sub">{{ c.video.year || '' }}<template v-if="rowRemark(c)"> · {{ rowRemark(c) }}</template></span>
         </span>
         <span v-if="scoreLabel(c.score)" class="source-score">{{ scoreLabel(c.score) }}</span>
         <span v-if="switching && pickedSiteId === c.siteId" class="source-busy">切换中…</span>

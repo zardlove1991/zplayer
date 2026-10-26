@@ -12,12 +12,14 @@ import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyUrl, proxyResourceUrl } from '@/api/http'
-import { useFilm, useSourceSwitch, type SourceSwitchCandidate } from '@zplayer/shared/video'
+import { useFilm, useSourceSwitch, type SourceSwitchCandidate, type CandidateMeasure } from '@zplayer/shared/video'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { embyReportProgress, endEmbyPlayback } from '@zplayer/shared/emby'
 import { createDPlayerLoader, looksLikeHls } from '@zplayer/app-core/utils/createDPlayerLoader'
+import { usePlaybackRecovery } from '@zplayer/app-core/composables/usePlaybackRecovery'
+import { bindPlaybackQuality } from '@/utils/quality-probe'
 import { CANCELLED_REASON, deriveEpisodeKey, useVideoCache, useVideoCacheStore } from '@zplayer/shared/video-cache'
 import { usePlaySync } from '@/composables/usePlaySync'
 import { applyDanmakuShield, createDanmakuClient, mergeDuplicateDanmakus } from '@zplayer/shared/danmaku'
@@ -49,7 +51,7 @@ const siteStore = useSiteStore()
 const favoriteStore = useFavoriteStore()
 const videoMiniStore = useVideoMiniPlayerStore()
 const { getPlayUrl } = useFilm()
-const { loadSwitchTarget } = useSourceSwitch()
+const { loadSwitchTarget, searchAlternatives } = useSourceSwitch()
 const resolvePlaybackSource = usePlaybackSourceResolver()
 const message = useMessage()
 const cache = useVideoCache()
@@ -406,6 +408,8 @@ const cacheBusy = ref(false)
 const filmId = ref('')
 const filmName = ref('')
 const filmPic = ref('')
+/** 片年份（?year= query）：换源面板打分用，翻拍同名区分 */
+const filmYear = ref('')
 const playFlag = ref('')
 const playUrls = ref<string[]>([])
 const playUrlNames = ref<string[]>([])
@@ -456,6 +460,10 @@ const playerReady = ref(true)
 // 来播种/镜像（MiniVideoPlayer 也读这个 key，见其 :86 注释）。
 let volumePersistTimer: ReturnType<typeof setTimeout> | null = null
 const volumeBound = new WeakSet<HTMLVideoElement>()
+
+// 画质实测回写（批次 C）：videoHeight 经 loadedmetadata/resize 上报 video-quality store
+// （from:'play'，merge 取 max 防 ABR 起播低档低估）；换源后 currentSiteId 已切，ctx 动态取
+let qualityDetach: (() => void) | null = null
 
 /** 播种/迁移：老安装 DPlayer key 有值 → 采纳进 store（一次性迁移）；无值 → 用 store 值播种。 */
 function seedDPlayerVolume(): void {
@@ -780,6 +788,8 @@ onMounted(() => {
   filmId.value = (route.query.id as string) || (route.params.id as string) || ''
   filmName.value = decodeURIComponent((route.query.name as string) || '')
   filmPic.value = decodeURIComponent((route.query.pic as string) || '')
+  // 年份：换源面板同名翻拍区分用（scoreVideoMatch +15）；历史页/小窗等入口没带时缺省不加分
+  filmYear.value = decodeURIComponent((route.query.year as string) || '')
   playFlag.value = decodeURIComponent((route.query.flag as string) || '')
   currentIndex.value = Number(route.query.index || 0)
 
@@ -1134,6 +1144,9 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
         timeline.onMetadata({ video, player, seek })
         // 音量记忆：监听本实例的音量变化（含方向键/遥控/系统媒体键）
         bindVolumePersistence(video)
+        // 画质实测：loadedmetadata 时 videoHeight 已就绪，ABR 升档经 resize 追报
+        qualityDetach?.()
+        qualityDetach = bindPlaybackQuality(video, () => ({ siteId: siteStore.currentSiteId || '', vodId: filmId.value }))
       },
       // ontimeupdate:端独有全部时间相关逻辑（七段管线收编进 usePlaybackTimeline）
       onTimeUpdate: ({ video, player }) => {
@@ -1143,6 +1156,11 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
         error.value = msg
         loading.value = false
       },
+      // 批次 D 恢复链注入：hls fatal 全部走结构化回调（退避重试/媒体恢复/自动换源决策
+      // 在 usePlaybackRecovery），onFatalError 继续服务非 hls 路径（格式不支持/构造失败）
+      onHlsError: recovery.onHlsError,
+      onHealthy: recovery.onHealthy,
+      onPlay: recovery.onPlay,
       // onended 无条件先行:最后一集 / autoPlayNext 关闭时这是进度最后落盘机会
       onEnded: saveProgress,
       onEndedAutoPlayNext: () => {
@@ -1175,6 +1193,8 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   }
   playerLoader = loader
   videoEl.value = loader.video
+  // 恢复链新会话：旧退避定时器作废、失败计数归零（换集/换源重建 loader 即重置）
+  recovery.bindSession()
   // 音量持久化提前绑：onMetadata 之前用户按方向键调的音量会因无监听而丢
   //（bindVolumePersistence 幂等，onMetadata 里的再次绑定被守卫拦掉）
   bindVolumePersistence(loader.video)
@@ -1188,6 +1208,11 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
   // 音量防抖 flush 必须在 videoEl 被清空前（本函数尾部置 null）：换集/换源/卸载
   // 三条路径都经这里，用户刚调的音量不能丢
   flushVolumePersist()
+  // 画质实测监听同步摘除（video 元素随 DPlayer destroy 一起走，双保险）
+  qualityDetach?.()
+  qualityDetach = null
+  // 恢复链退避定时器作废（下一次 initPlayer 成功后 bindSession 重建）
+  recovery.dispose()
   // 换集语义：字幕卸载但偏好保留（设计 §1.5）；页面卸载时 silent 不 toast
   if (subtitle.loadedName.value && !opts.silent) {
     subtitle.dispose()
@@ -1307,7 +1332,70 @@ function recoverFromSwitchFailure(msg: string) {
   }
 }
 
-async function handleSwitchSource(candidate: SourceSwitchCandidate) {
+// === 播放错误自动恢复链（批次 D）：决策在 shared PlaybackRecovery，执行编排在这 ===
+// 提示两级：过程性 hint（DPlayer notice）走恢复动作；终态才用 error 遮罩。
+// 自动换源只一次（防风暴），阻断态（观影室跟随/DLNA 投屏）提示后回终态。
+/**
+ * 等在途手动切换收尾，返回站点是否被切走。不等会在 searchAlternatives / 切换窗口里
+ * 撞 handleSwitchSource 的 switchingSource 保护而误报「自动换源失败」（TOCTOU——
+ * 自动链等了 10s 候选，用户恰在此窗口点了手动换源）；用户切走了 = 接力成功。
+ */
+function waitManualSwitchDone(): Promise<boolean> {
+  const fromSiteId = siteStore.currentSiteId
+  return new Promise((resolve) => {
+    const stop = watch(switchingSource, (v) => {
+      if (v) return
+      stop()
+      resolve(siteStore.currentSiteId !== fromSiteId)
+    })
+    // 调用方刚检查过 true，这里兜底注册前已收尾的竞态（防御，同步代码本无窗口）
+    if (!switchingSource.value) {
+      stop()
+      resolve(false)
+    }
+  })
+}
+
+async function autoSwitchSource(reason: string): Promise<boolean> {
+  // handleSwitchSource 内部也有观影室守卫；这里前置返回 false 让编排层给出正确终态
+  if (isTorrent.value) return false
+  if ((isInRoom.value && !isOwner.value) || castActiveControl.value) return false
+  try {
+    if (switchingSource.value && await waitManualSwitchDone()) return true
+    const candidates = await searchAlternatives({
+      title: filmName.value,
+      year: filmYear.value || undefined,
+      excludeSiteId: siteStore.currentSiteId || undefined,
+      limit: 5,
+    })
+    if (!candidates.length) {
+      message.warning(`没有其他可用源（${reason}）`)
+      return false
+    }
+    // search 窗口里用户也可能点了手动切换：同样等收尾，别撞保护误报失败
+    if (switchingSource.value && await waitManualSwitchDone()) return true
+    // 匹配分第一候选（批次 C 的测速结果随面板生命周期，自动链等不起一轮测速）
+    await handleSwitchSource(candidates[0])
+    // handleSwitchSource 失败不 throw（内部 recoverFromSwitchFailure），按站点是否真切换判定
+    return siteStore.currentSiteId === candidates[0].siteId
+  }
+  catch {
+    return false
+  }
+}
+
+const recovery = usePlaybackRecovery({
+  hint: msg => playerLoader?.player.notice(msg),
+  setTerminalError: (msg) => {
+    error.value = msg
+    loading.value = false
+  },
+  autoSwitchSource,
+  isAutoSwitchBlocked: () => (isInRoom.value && !isOwner.value) || !!castActiveControl.value,
+  blockReason: () => (isInRoom.value && !isOwner.value ? '观影室跟随房主中' : '投屏播放中'),
+})
+
+async function handleSwitchSource(candidate: SourceSwitchCandidate, measure?: CandidateMeasure) {
   if (switchingSource.value || isTorrent.value) return
   if (isInRoom.value && !isOwner.value) {
     message.info('观影室跟随房主中，不能换源')
@@ -1321,10 +1409,11 @@ async function handleSwitchSource(candidate: SourceSwitchCandidate) {
   if (playerEpisodeIndex === currentIndex.value) saveProgress()
   const seek = Math.max(currentWatchedTime(), seekTime.value || 0)
   try {
+    // 面板测速已拉过的详情直接透传，省一轮重复 getVideoDetail（慢源 1-5s）
     const target = await loadSwitchTarget(candidate, {
       name: getEpisodeName(currentIndex.value),
       index: currentIndex.value,
-    })
+    }, measure?.detail)
     if (!target) {
       recoverFromSwitchFailure(`「${candidate.siteName}」详情加载失败，换源未生效`)
       return
@@ -1334,6 +1423,7 @@ async function handleSwitchSource(candidate: SourceSwitchCandidate) {
     filmId.value = target.detail.id
     filmName.value = target.detail.name || filmName.value
     filmPic.value = target.detail.pic || ''
+    filmYear.value = target.detail.year || ''
     playFlag.value = target.detail.playFlags?.[target.flagIndex] || ''
     playUrls.value = target.detail.playUrls[target.flagIndex] || []
     playUrlNames.value = playUrls.value.map((raw) => {
@@ -1349,6 +1439,7 @@ async function handleSwitchSource(candidate: SourceSwitchCandidate) {
         // name/pic/flag/urls 与 Detail.goPlayer 同契约：生产方编码一次，onMounted 会显式 decode 一次
         name: encodeURIComponent(filmName.value),
         pic: encodeURIComponent(filmPic.value),
+        year: encodeURIComponent(filmYear.value),
         index: String(target.episodeIndex),
         flag: encodeURIComponent(playFlag.value),
         urls: encodeURIComponent(JSON.stringify(playUrls.value)),
@@ -1728,6 +1819,7 @@ const {
         <SourceSwitchModal
           v-if="showSourceSwitch"
           :film-name="filmName"
+          :year="filmYear"
           :current-site-id="siteStore.currentSiteId"
           :current-site-name="siteStore.currentSite?.name"
           :switching="switchingSource"
