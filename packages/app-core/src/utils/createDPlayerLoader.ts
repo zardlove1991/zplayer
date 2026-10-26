@@ -1,6 +1,9 @@
 // hls.js / dplayer 的「值」必须在调用时动态 import：本模块被 Player.vue / MiniVideoPlayer
 // 等静态引用，顶部 import 会把两个播放器大件拖进首屏 chunk（约 1.5MB+）。
 // 类型引用走 import type（编译期擦除，不影响 bundle）。
+// describeHlsError 是 shared/video 的纯文案函数（app-core views 已有 barrel 先例），
+// 不引入播放器大件。
+import { describeHlsError } from '@zplayer/shared/video'
 import type { PlaylistLoaderConstructor } from 'hls.js'
 import type HlsJs from 'hls.js'
 import type DPlayer from 'dplayer'
@@ -55,6 +58,30 @@ export type OnEnded = (ctx: DPlayerLoaderContext) => void
 export type OnEndedAutoPlayNext = (ctx: DPlayerLoaderContext) => boolean
 export type OnVideoEvent = () => void
 
+/** hls 致命错误的结构化上报（批次 D）：决策器在调用方（usePlaybackRecovery），loader 只透传不解释。 */
+export interface HlsErrorDetail {
+  /** hls.js ErrorTypes 字面量：'networkError' | 'mediaError' | 'otherError' */
+  type: string
+  /** hls.js ErrorDetails 字面量（manifestLoadError / fragLoadError / …） */
+  details: string
+  /** 人话文案（shared describeHlsError） */
+  message: string
+}
+
+/**
+ * hls 恢复动作（由 loader 封装，**hls 实例不外泄**）：
+ * 内部沿用 loader 的过期会话守卫（destroyed / hlsInstance 已被替换），迟到动作静默丢弃。
+ */
+export interface HlsRecoveryActions {
+  /** 延时重载播放列表（不重建实例）；delayMs=0 立即。 */
+  startLoad(delayMs: number): void
+  /** 媒体恢复链：swapAudio=true 时先 swapAudioCodec 再 recoverMediaError（hls.js 官方推荐链）。 */
+  recoverMedia(swapAudio: boolean): void
+}
+
+export type OnHlsError = (detail: HlsErrorDetail, actions: HlsRecoveryActions) => void
+export type OnHealthy = (kind: 'frag-loaded' | 'frag-buffered') => void
+
 export interface CreateDPlayerLoaderOptions {
   container: HTMLElement
   url: string
@@ -69,8 +96,21 @@ export interface CreateDPlayerLoaderOptions {
   onMetadata: OnMetadata
   /** ontimeupdate 端独有处理（autoSkipOutro + 5s saveProgress + quickSkip 等） */
   onTimeUpdate: OnTimeUpdate
-  /** 致命错误回调;默认 '播放出错'。HLS 不支持 / 格式不支持时也走这里 */
+  /** 致命错误回调;默认 '播放出错'。HLS 不支持 / 格式不支持时也走这里。
+   * 注入 onHlsError 后 **hls 路径不再走本回调**（含 video.onerror 元素级重复通知，
+   * 见下方 onerror 处理；决策与提示由 onHlsError 侧接管），本回调继续服务非 hls
+   * 环境（不支持 HLS / 格式不识别）与未注入方。 */
   onFatalError?: OnFatalError
+  /**
+   * hls 致命错误的结构化上报 + 恢复动作（批次 D）。注入后 hls fatal 全部走这里，
+   * 退避重试 / 媒体恢复 / 换源决策由调用方（PlaybackRecovery 决策器）做。
+   */
+  onHlsError?: OnHlsError
+  /**
+   * 播放链路健康信号（批次 D）：frag-loaded = 分片取回（网络或缓存命中），
+   * frag-buffered = 分片真正进 MSE buffer（视频轨可渲染，「黑屏有声」假死判愈的唯一信号）。
+   */
+  onHealthy?: OnHealthy
   /** onended 端独有处理（无条件先于自动连播判断）。端内 saveProgress 等:
    * 最后一集 / autoPlayNext 关闭时不会切集,进度只能靠这里落盘（timeupdate 5s 节流会停在 ~99%） */
   onEnded?: OnEnded
@@ -157,10 +197,46 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
       // 500ms 后取消静音(规避自动播放策略限制,desktop/tv 同款策略)
       setTimeout(() => { video.muted = false }, 500)
     })
+    if (opts.onHealthy) {
+      // 计数清零信号（决策器 markHealthy）：网络或本地缓存命中都会发 FRAG_LOADED
+      instance.on(Hls.Events.FRAG_LOADED, () => { opts.onHealthy!('frag-loaded') })
+      // 分片真正进 MSE buffer（视频轨可渲染）——「黑屏有声」假死判愈的唯一信号
+      instance.on(Hls.Events.FRAG_BUFFERED, () => { opts.onHealthy!('frag-buffered') })
+    }
     instance.on(Hls.Events.ERROR, (_e, data) => {
       // 过期会话守卫:destroy 途中/实例已被替换的 in-flight 错误丢弃,
       // 避免打到新 session 上触发多余的自动换线
       if (!data.fatal || destroyed || hlsInstance !== instance) return
+      if (opts.onHlsError) {
+        // 批次 D:结构化上报 + 恢复动作封装（hls 实例不外泄，动作内部沿用同一过期会话守卫）
+        const type = String(data.type || '')
+        const details = String(data.details || '')
+        const actions: HlsRecoveryActions = {
+          startLoad(delayMs) {
+            if (destroyed || hlsInstance !== instance) return
+            if (delayMs > 0) {
+              setTimeout(() => {
+                if (!destroyed && hlsInstance === instance) {
+                  try { instance.startLoad() } catch { /* 实例已不可用,过期会话自然丢弃 */ }
+                }
+              }, delayMs)
+            }
+            else {
+              try { instance.startLoad() } catch { /* noop */ }
+            }
+          },
+          recoverMedia(swapAudio) {
+            if (destroyed || hlsInstance !== instance) return
+            try {
+              if (swapAudio) instance.swapAudioCodec()
+              instance.recoverMediaError()
+            }
+            catch { /* 恢复动作失败:错误会再次上报,由决策器走下一档 */ }
+          },
+        }
+        opts.onHlsError({ type, details, message: describeHlsError(type, details) }, actions)
+        return
+      }
       opts.onFatalError?.('播放出错')
     })
     instance.loadSource(url)
@@ -227,6 +303,15 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
   }
 
   video.onerror = () => {
+    // 批次 D 契约：注入 onHlsError 后，hls 会话的致命错误由 hls.js ERROR(fatal) →
+    // 恢复链独占处理。video.onerror 是同一错误（MEDIA_ERR_DECODE 等）的元素级重复
+    // 通知——直通 onFatalError 会在恢复进行中盖错误遮罩（desktop error.value 无人清）
+    // 或销毁 loader 掐死刚做出的 recoverMedia 决策（TV），故静默丢弃。
+    // 非 hls（直链/原生）与未注入 onHlsError 的调用方保持原直通行为。
+    if (isHls && opts.onHlsError) {
+      console.debug('[loader] video.onerror dropped in hls session (hls fatal path owns it)')
+      return
+    }
     opts.onFatalError?.('播放出错')
   }
 

@@ -23,6 +23,10 @@
       "import": { "types": "./src/composables/useThemeOverrides.ts", "default": "./src/composables/useThemeOverrides.ts" },
       "types": "./src/composables/useThemeOverrides.ts"
     },
+    "./composables/usePlaybackRecovery": {
+      "import": { "types": "./src/composables/usePlaybackRecovery.ts", "default": "./src/composables/usePlaybackRecovery.ts" },
+      "types": "./src/composables/usePlaybackRecovery.ts"
+    },
     "./components/SearchInput.vue": {
       "import": { "types": "./src/components/SearchInput.vue", "default": "./src/components/SearchInput.vue" },
       "types": "./src/components/SearchInput.vue"

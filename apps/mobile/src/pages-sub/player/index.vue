@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { VideoMiniSession } from '@/stores/video-mini-player';
 import type { SourceSwitchCandidate } from '@zplayer/shared/video';
-import { createAdapter, useFavoriteStore, useHistoryStore , usePlayerStore , useSiteStore , useSourceSwitch  } from '@zplayer/shared/video';
+import { createAdapter, useFavoriteStore, useHistoryStore , usePlayerStore , useSiteStore , useSourceSwitch, compactRemarks  } from '@zplayer/shared/video';
 
 
 
@@ -956,7 +956,7 @@ function onCacheCancel() {
                 {{ c.video.name }}
               </text>
               <text class="source-sub">
-                {{ c.video.year || '' }}{{ c.video.note ? ` · ${c.video.note}` : '' }}
+                {{ c.video.year || '' }}{{ compactRemarks(c.video.last || c.video.note) ? ` · ${compactRemarks(c.video.last || c.video.note)}` : '' }}
               </text>
             </view>
             <text v-if="scoreLabel(c.score)" class="source-score">

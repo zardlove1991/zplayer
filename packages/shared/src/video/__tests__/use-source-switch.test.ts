@@ -44,8 +44,22 @@ vi.mock('@zplayer/shared/video', async (importOriginal) => {
   return { ...actual, createAdapter: (site: { id: string }) => stubAdapters[site.id] ?? null }
 })
 
-import { useSourceSwitch, scoreVideoMatch } from '../composables/useSourceSwitch'
+import { useSourceSwitch, scoreVideoMatch, sortCandidatesBySpeed } from '../composables/useSourceSwitch'
+import { episodeUrlOf, parseEpisodeEntry } from '../utils/pick-flag'
 import { useSiteStore } from '../stores/site'
+
+describe('pick-flag 集条目共享解析（防多副本漂移）', () => {
+  it('episodeUrlOf：无 $ 整串即 URL；URL 含字面 $ 完整保留（indexOf 口径）', () => {
+    expect(episodeUrlOf('https://x/a.m3u8')).toBe('https://x/a.m3u8')
+    // split('$')[1] 会把 sign 后段截掉——测速与集对齐必须同口径
+    expect(episodeUrlOf('第01集$https://x/index.m3u8?sign=ab$c')).toBe('https://x/index.m3u8?sign=ab$c')
+  })
+
+  it('parseEpisodeEntry：name+url 对齐；无 $ 时 name 用 fallback、整串即 URL', () => {
+    expect(parseEpisodeEntry('第02集$u2', '第X集')).toEqual({ name: '第02集', url: 'u2' })
+    expect(parseEpisodeEntry('u-only', '第1集')).toEqual({ name: '第1集', url: 'u-only' })
+  })
+})
 
 describe('scoreVideoMatch 片名打分', () => {
   it('精确 / 包含 / 原名 / 无交集 四档', () => {
@@ -130,5 +144,76 @@ describe('useSourceSwitch', () => {
     const siteC = list.find(c => c.siteId === 'siteC')!
     await expect(loadSwitchTarget(siteB)).resolves.toBeNull()
     await expect(loadSwitchTarget(siteC)).resolves.toBeNull()
+  })
+
+  it('measureCandidates（批次 C）：ok 计时 + 集数 + 首集地址；失败收敛不抛；预中止返回空', async () => {
+    const { searchAlternatives, measureCandidates } = useSourceSwitch()
+    const list = await searchAlternatives({ title: '庆余年', excludeSiteId: 'cur' })
+    const siteA = list.find(c => c.siteId === 'siteA')!
+    const siteB = list.find(c => c.siteId === 'siteB')!
+    const siteC = list.find(c => c.siteId === 'siteC')!
+
+    const measures = await measureCandidates([siteA, siteB, siteC])
+    const mA = measures.get(`${siteA.siteId}|${siteA.video.id}`)!
+    const mB = measures.get(`${siteB.siteId}|${siteB.video.id}`)!
+    const mC = measures.get(`${siteC.siteId}|${siteC.video.id}`)!
+    // siteA：详情正常 → ok + 3 集 + 首集地址（第01集$url1 → url1）
+    expect(mA.ok).toBe(true)
+    expect(mA.episodes).toBe(3)
+    expect(mA.playUrl).toBe('url1')
+    expect(typeof mA.ms).toBe('number')
+    // siteB：detail 抛网络错 → 失败收敛
+    expect(mB.ok).toBe(false)
+    expect(mB.error).toBe('network boom')
+    // siteC：无 detail 能力 → 失败收敛
+    expect(mC.ok).toBe(false)
+    expect(mC.error).toContain('不支持')
+    // 预先中止 → 全部跳过
+    const aborted = new AbortController()
+    aborted.abort()
+    expect(await measureCandidates([siteA], { signal: aborted.signal })).toEqual(new Map())
+  })
+
+  it('measureCandidates：ok 附带 detail（点击切换透传复用，免重复请求）', async () => {
+    const { searchAlternatives, measureCandidates } = useSourceSwitch()
+    const [candidate] = await searchAlternatives({ title: '庆余年', excludeSiteId: 'cur' })
+    const measures = await measureCandidates([candidate])
+    const m = measures.get(`${candidate.siteId}|${candidate.video.id}`)!
+    expect(m.ok).toBe(true)
+    expect(m.detail?.name).toBe('庆余年')
+    expect(m.detail?.playUrls[0]).toHaveLength(3)
+  })
+
+  it('loadSwitchTarget：透传测速 detail 跳过重复 getVideoDetail（集数对齐用透传数据）', async () => {
+    const { searchAlternatives, loadSwitchTarget } = useSourceSwitch()
+    const [candidate] = await searchAlternatives({ title: '庆余年', excludeSiteId: 'cur' })
+    // stub 重新拉只会给 3 集——拿到 4 集 = 用了透传数据，没走网络
+    const preloaded = {
+      id: candidate.video.id, name: '庆余年', year: '2019',
+      playFlags: ['线路1'],
+      playUrls: [['第01集$u1', '第02集$u2', '第03集$u3', '第04集$u4']],
+    } as any
+    const target = await loadSwitchTarget(candidate, { name: '第03集', index: 2 }, preloaded)
+    expect(target?.detail.playUrls[0]).toHaveLength(4)
+    expect(target?.episodeIndex).toBe(2)
+    expect(target?.episodeName).toBe('第03集')
+  })
+
+  it('sortCandidatesBySpeed（批次 C）：ok 按耗时升序 → 失败有集数垫底 → 其余最后；稳定', async () => {
+    const { searchAlternatives } = useSourceSwitch()
+    const list = await searchAlternatives({ title: '庆余年', excludeSiteId: 'cur' })
+    const bySite = (id: string) => list.find(c => c.siteId === id)!
+    const mk = (siteId: string, m: any) => [`${siteId}|${bySite(siteId).video.id}`, m] as const
+
+    const measures = new Map([
+      mk('siteA', { ok: true, ms: 900, episodes: 3 }),
+      mk('siteB', { ok: false, error: '超时', episodes: 3 }), // 失败但有集数 → 垫底可切
+      mk('siteC', { ok: true, ms: 120, episodes: 2 }),
+    ])
+    const sorted = sortCandidatesBySpeed(list, measures)
+    // siteC(120ms) → siteA(900ms) → siteB（失败有集数）；「a2 无交集」不在 list
+    expect(sorted.map(c => c.siteId)).toEqual(['siteC', 'siteA', 'siteB'])
+    // 无测速结果 → 保持原匹配分序
+    expect(sortCandidatesBySpeed(list, new Map()).map(c => c.siteId)).toEqual(list.map(c => c.siteId))
   })
 })
