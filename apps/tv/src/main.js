@@ -3,6 +3,8 @@ import { createPinia } from 'pinia'
 import { createPersistedState } from 'pinia-plugin-persistedstate'
 import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage } from '@zplayer/shared/core'
 import { BUILTIN_MUSIC_SOURCES, useMusicPluginStore } from '@zplayer/shared/music'
+// emby store 自绑定 server-lookup（adapter 已与 pinia 解耦，启动期必须加载注册）
+import '@zplayer/shared/emby'
 import { TvHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
 import { createUniGlobal } from './uni-global'
 import { installTvFocus } from './composables/useTvFocus'

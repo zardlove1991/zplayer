@@ -3,6 +3,7 @@
 // 隐私红线，同 torrent-search 先例，__tests__ 有防回归断言）。
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { bindEmbyServerLookup } from '../server-lookup'
 import { bindEmbyServerResolver } from '../progress'
 import type { EmbyServer } from '../types'
 
@@ -85,3 +86,9 @@ export const useEmbyStore = defineStore('emby', () => {
 }, {
   persist: true,
 })
+
+// server-lookup 缝的模块加载期自绑定（deferred 闭包，首调 useEmbyStore() 才触 pinia）。
+// adapter 已与 pinia 解耦（video/adapters/emby.ts 经 lookupEmbyServer 取凭据），
+// app 入口 import 本模块即注册绑定；CLI 无 pinia 环境不加载本模块 → 绑定缺席 →
+// adapter 抛「服务器不存在」由调用方按凭据不可得处理。
+bindEmbyServerLookup((serverId: string) => useEmbyStore().servers.find(s => s.id === serverId))

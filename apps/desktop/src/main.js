@@ -19,6 +19,9 @@ import 'uno.css'
 import App from './App.vue'
 import router from './router'
 import { useSettingStore, useSiteStore, useHistoryStore } from '@zplayer/shared/video'
+// emby store 自绑定 server-lookup（adapter 已与 pinia 解耦，启动期必须加载注册，
+// 否则 emby 源探测/播放报「服务器不存在」）
+import '@zplayer/shared/emby'
 
 // Naive UI + 图标
 import NaiveUi from 'naive-ui'

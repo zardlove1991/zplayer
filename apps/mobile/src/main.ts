@@ -1,4 +1,6 @@
 import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage  } from '@zplayer/shared/core'
+// emby store 自绑定 server-lookup（adapter 已与 pinia 解耦，启动期必须加载注册）
+import '@zplayer/shared/emby'
 import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
 import { videoCachePlatform } from './utils/cache-video/fs-adapter'
 

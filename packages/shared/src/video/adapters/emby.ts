@@ -9,7 +9,7 @@ import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter
 import {
   embyImageUrl, embyStreamUrl, fetchEpisodes, fetchItemById, fetchItems, fetchPlaybackInfo, fetchSeasons, fetchViews,
 } from '../../emby/client'
-import { useEmbyStore } from '../../emby/stores/emby'
+import { lookupEmbyServer } from '../../emby/server-lookup'
 import { beginEmbyPlayback } from '../../emby/progress'
 import type { EmbyItem } from '../../emby/types'
 
@@ -26,7 +26,7 @@ export class EmbyAdapter implements ICmsAdapter {
   }
 
   private server() {
-    const server = useEmbyStore().servers.find(s => s.id === this.serverId)
+    const server = lookupEmbyServer(this.serverId)
     if (!server) throw new Error('Emby 服务器不存在（已被移除？）')
     if (!server.accessToken || !server.userId) {
       throw new Error('Emby 服务器未登录或登录已失效，请到 设置→Emby 重新登录')
