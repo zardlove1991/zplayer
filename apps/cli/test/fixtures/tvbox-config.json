@@ -1,0 +1,11 @@
+{
+  "sites": [
+    { "key": "ff1", "name": "非凡", "type": 1, "api": "https://api.ff.example/api.php/provide/vod" },
+    { "key": "dr1", "name": "drpy源", "type": 3, "api": "https://raw.example/drpy2.min.js", "ext": "https://raw.example/x.js" },
+    { "key": "csp1", "name": "csp源", "type": 3, "api": "csp_XPathMac" },
+    { "key": "t4x", "name": "type4", "type": 4, "api": "https://x.example/t4.json" }
+  ],
+  "lives": [
+    { "name": "示例直播", "type": 0, "url": "https://live.example/channels.m3u", "epg": "https://epg.example/{name}" }
+  ]
+}
