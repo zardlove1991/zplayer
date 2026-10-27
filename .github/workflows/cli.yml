@@ -1,0 +1,95 @@
+name: cli
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '发布 npm（需要 NPM_TOKEN secret 与 @zplayer scope 所有权；无 scope 时改 name 为 zplayer-cli 并先 npm view 确认）'
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 门禁① cli-kit 纯 Node import
+        run: pnpm --filter @zplayer/shared verify:cli-kit
+      - name: cli 测试（假服务，零联网）
+        run: pnpm --filter @zplayer/cli test
+      - name: cli 构建（内置门禁② metafile 断言）
+        run: pnpm --filter @zplayer/cli build
+      - name: builtin/sources.json 不得被 git 跟踪（spec §13.4）
+        run: |
+          tracked=$(git ls-files apps/cli/builtin/sources.json)
+          if [ -n "$tracked" ]; then
+            echo "内置源包被提交进 git：$tracked"
+            exit 1
+          fi
+
+  compile:
+    if: github.event.inputs.publish == 'true'
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            out: zplayer-cli-linux-x64
+          - os: macos-latest
+            target: macos-arm64
+            out: zplayer-cli-macos-arm64
+          - os: windows-latest
+            target: windows-x64
+            out: zplayer-cli-win-x64.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: bun compile（define 注入内置包）
+        shell: bash
+        run: |
+          DEFINE=$(node apps/cli/scripts/builtin-define.mjs)
+          bun build apps/cli/src/main.ts --compile --target=bun-${{ matrix.target }} --outfile "apps/cli/dist/${{ matrix.out }}" --define "__BUILTIN_SOURCES__=$DEFINE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.out }}
+          path: apps/cli/dist/${{ matrix.out }}
+
+  publish:
+    if: github.event.inputs.publish == 'true'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @zplayer/cli build
+      - run: npm publish --access public
+        working-directory: apps/cli
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

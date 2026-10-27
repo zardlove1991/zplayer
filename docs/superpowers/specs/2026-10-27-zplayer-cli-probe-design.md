@@ -1,7 +1,7 @@
 # ZPlayer CLI（v1：源探针）设计
 
 - 日期：2026-10-27
-- 状态：设计定稿，待实施
+- 状态：已实施（2026-10-27，v1；计划与执行记录：docs/superpowers/plans/2026-10-27-zplayer-cli-probe.md）
 - 术语：见 `CONTEXT.md` §9（SourceDomain / Probe / Observation / ProbeReport / SourceProvider / SourcePack）
 - 前置决策：`docs/adr/0003-cli-ts-reuse-shared-not-go.md`（TS 复用 shared，不用 Go）
 

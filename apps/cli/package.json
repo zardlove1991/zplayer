@@ -7,6 +7,16 @@
   "bin": {
     "zplayer": "./dist/cli.js"
   },
+  "files": [
+    "dist/cli.js",
+    "dist/cli.js.map",
+    "builtin/sources.example.json",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "prepublishOnly": "pnpm build",
   "engines": {
     "node": ">=20"
   },
