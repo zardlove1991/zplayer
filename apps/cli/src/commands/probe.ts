@@ -32,7 +32,11 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
     return process.exitCode ?? 0
   }
   catch (err: any) {
-    if (err?.name === 'CommanderError') return err.exitCode === 0 ? 0 : 2
+    // esbuild 打包会把 commander 类改名（CommanderError→CommanderError2），err.name 不可靠；
+    // 按 code 前缀鸭子类型判（commander.* 全系错误码），help/version 0、其余用法错 2
+    if (err && typeof err.code === 'string' && err.code.startsWith('commander.')) {
+      return err.exitCode === 0 ? 0 : 2
+    }
     io.stderr(`${err instanceof Error ? err.message : err}\n`)
     return 2
   }

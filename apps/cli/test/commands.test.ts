@@ -49,4 +49,11 @@ describe('source/config 命令', () => {
   it('未知命令退出码 2', async () => {
     expect(await runCli(['nonsense'])).toBe(2)
   })
+
+  it('--help 退出码 0 且不漏错误文本（esbuild 改名后 err.name 不可靠）', async () => {
+    const errLines: string[] = []
+    const code = await runCli(['--help'], { stdout: () => {}, stderr: (s: string) => errLines.push(s) })
+    expect(code).toBe(0)
+    expect(errLines.join('')).not.toContain('outputHelp')
+  })
 })

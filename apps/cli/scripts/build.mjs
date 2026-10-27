@@ -34,7 +34,11 @@ const result = await build({
   format: 'esm',
   sourcemap: 'external',
   metafile: true,
-  banner: { js: '#!/usr/bin/env node' },
+  banner: {
+    // CJS 依赖（commander）打进 ESM 输出后其 require('node:events') 需要真实 require：
+    // esbuild ESM 输出不带 require，注入 createRequire shim 兜住（esbuild 官方 workaround）
+    js: '#!/usr/bin/env node\nimport { createRequire as __createRequire } from "node:module";\nconst require = __createRequire(import.meta.url);',
+  },
   define: { __BUILTIN_SOURCES__: defineValue },
 })
 
