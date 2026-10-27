@@ -1,5 +1,5 @@
 import { fullCmsCapabilities } from './types'
-import { http } from '@zplayer/shared/core'
+import { http } from '../../core/http'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 
 /** init 产出的运行时状态(按 ext 指纹模块级共享,同源同凭据天然合理)。 */

@@ -1,6 +1,6 @@
-import { http } from '@zplayer/shared/core'
-import { cleanDesc } from '@zplayer/shared/core'
-import { BILI_HEADERS, signedGet } from '@zplayer/shared/core'
+import { http } from '../../core/http'
+import { cleanDesc } from '../../core/utils'
+import { BILI_HEADERS, signedGet } from '../../core/wbi-sign'
 import { fullCmsCapabilities } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 

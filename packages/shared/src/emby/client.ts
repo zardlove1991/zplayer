@@ -8,7 +8,7 @@
 //   header X-Emby-Authorization: MediaBrowser Client="zplayer", Device="...", DeviceId="<id>", Version="..."
 //   body { Username, Pw, Password }（Emby 读 Password、Jellyfin 读 Pw——双发）
 //   → { AccessToken, User: { Id, Name } }；后续请求带 X-Emby-Token。
-import { proxyUrl, useHttpClient } from '../core'
+import { proxyUrl, useHttpClient } from '../core/http'
 import { EmbyError } from './types'
 import type { EmbyAuthResult, EmbyItem, EmbyItemsPage, EmbyPlaybackInfo } from './types'
 

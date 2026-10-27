@@ -2,7 +2,7 @@
 // Emby 服务端播放进度回报：Playing（起播）/ Progress（节流上报位置）/ Stopped（结束并清会话）。
 // 会话由 adapter 的 getPlayUrl 成功后 beginEmbyPlayback 建立；Player 的进度收口
 // （saveProgress/卸载）调用 reportProgress/reportStopped。Emby PositionTicks = 秒 × 1e7。
-import { proxyUrl, useHttpClient } from '../core'
+import { proxyUrl, useHttpClient } from '../core/http'
 import type { EmbyServer } from './types'
 
 interface EmbyPlaybackSession {

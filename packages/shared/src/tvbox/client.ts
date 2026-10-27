@@ -1,7 +1,7 @@
 // packages/shared/src/tvbox/client.ts
 // TVBox 配置拉取客户端（照 pan/client.ts 惯例：useHttpClient 注入点 + proxyUrl，
 // desktop 直连；mobile H5 经 /__proxy/）。解析在 parse.ts（纯函数），本文件只管传输。
-import { proxyUrl, useHttpClient } from '../core'
+import { proxyUrl, useHttpClient } from '../core/http'
 import { TvboxParseError } from './parse'
 
 export type TvboxFetchErrorKind = 'network' | 'http' | 'parse'

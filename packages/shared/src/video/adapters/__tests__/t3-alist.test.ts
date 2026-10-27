@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fakeHttp = vi.fn()
 
-vi.mock('@zplayer/shared/core', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('@zplayer/shared/core')>()
+vi.mock('../../../core/http', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../core/http')>()
   return { ...mod, http: fakeHttp }
 })
 

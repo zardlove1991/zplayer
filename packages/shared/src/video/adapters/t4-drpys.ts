@@ -1,5 +1,5 @@
-import { http } from '@zplayer/shared/core'
-import { cleanDesc } from '@zplayer/shared/core'
+import { http } from '../../core/http'
+import { cleanDesc } from '../../core/utils'
 import { fullCmsCapabilities, normalizeScore, normalizeDoubanId } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 

@@ -3,7 +3,7 @@
 // 模型映射：getCategories=媒体库 Views、getVideoList=Items 分页、
 // getVideoDetail=Item(+Series 季集组装)、getPlayUrl=PlaybackInfo DirectStream 直链。
 // 凭据经 ext.serverId 从 emby store 读取（spec：2026-09-29-emby-client-design.md §2）。
-import { cleanDesc } from '@zplayer/shared/core'
+import { cleanDesc } from '../../core/utils'
 import { fullCmsCapabilities, normalizeScore } from './types'
 import type { CmsCategory, CmsPlayUrl, CmsVideoDetail, CmsVideoList, ICmsAdapter } from './types'
 import {
