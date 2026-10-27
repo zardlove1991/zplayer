@@ -4,6 +4,7 @@
 import { Command } from 'commander'
 import { registerConfigCommand } from './config'
 import { registerSourceCommand } from './source'
+import { registerPackCommand } from './pack'
 
 export interface CliIo {
   stdout: (s: string) => void
@@ -21,6 +22,7 @@ export function createProgram(io: CliIo): Command {
   program.configureOutput({ writeOut: io.stdout, writeErr: io.stderr })
   registerConfigCommand(program, io)
   registerSourceCommand(program, io)
+  registerPackCommand(program, io)
   return program
 }
 
