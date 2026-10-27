@@ -6,7 +6,7 @@ import { installNodePlatformHttp } from './platform/node-fetch-client'
 
 installNodePlatformHttp()
 
-import { runCli } from './commands/probe'
+import { runCli, defaultIo } from './commands/probe'
 
-const exitCode = await runCli(process.argv.slice(2))
+const exitCode = await runCli(process.argv.slice(2), defaultIo)
 process.exit(exitCode)
