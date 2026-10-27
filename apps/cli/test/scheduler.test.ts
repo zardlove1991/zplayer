@@ -20,6 +20,13 @@ describe('withRetry（重试纪律：只认网络错误，4xx/5xx 永不重试�
     expect(calls).toBe(1)
   })
 
+  it('非 HttpError 的业务异常（adapter 解析错等）不重试（spec：只对网络错误重试）', async () => {
+    const s = new ProbeScheduler({ concurrency: 4, retries: 2 })
+    let calls = 0
+    await expect(s.withRetry('h', () => { calls++; return Promise.reject(new Error('Video not found')) })).rejects.toThrow('Video not found')
+    expect(calls).toBe(1)
+  })
+
   it('网络错误按 retries 重试，成功即返回', async () => {
     const s = new ProbeScheduler({ concurrency: 4, retries: 2 })
     let calls = 0

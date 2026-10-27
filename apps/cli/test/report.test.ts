@@ -66,4 +66,17 @@ describe('renderTable', () => {
     } as any)
     expect(table).toContain('2/3')
   })
+
+  it('error 列尊重 options.redact（表格默认输出也要脱敏）', () => {
+    const table = renderTable({
+      generatedAt: '', toolVersion: '0.1.0', options: OPTS,
+      providers: [], conflicts: [],
+      summary: { total: 1, ok: 0, degraded: 0, fail: 1, skipped: 0 },
+      observations: [
+        { ...videoObs('fail'), reason: undefined, error: '[network] https://a/x?token=SECRET 连接失败' },
+      ],
+    } as any)
+    expect(table).not.toContain('SECRET')
+    expect(table).toContain('token=***')
+  })
 })

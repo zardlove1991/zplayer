@@ -1,8 +1,7 @@
 // apps/cli/src/probe/scheduler.ts
 // 并发/超时/每主机限流/deadline（spec §7.5）。重试只认网络错误（HttpError.kind !== 'http'），
 // 4xx/5xx 永不重试——重试会掩盖真实不稳定。
-import { parallelWithLimit } from '@zplayer/shared/cli-kit'
-import type { HttpError } from '@zplayer/shared/cli-kit'
+import { HttpError, parallelWithLimit } from '@zplayer/shared/cli-kit'
 
 export interface SchedulerOptions {
   concurrency: number
@@ -34,9 +33,11 @@ export class ProbeScheduler {
     return parallelWithLimit(items, this.concurrency, worker)
   }
 
+  /** 只认传输层失败（HttpError 且非 'http' kind）：业务异常（adapter 解析错等）不重试。 */
   isRetryable(err: unknown): boolean {
-    const kind = (err as HttpError | undefined)?.kind
-    return kind === undefined || kind === 'network' || kind === 'timeout' || kind === 'cors' || kind === 'cleartext-blocked'
+    if (!(err instanceof HttpError)) return false
+    const kind = err.kind
+    return kind === 'network' || kind === 'timeout' || kind === 'cors' || kind === 'cleartext-blocked'
   }
 
   /** 每主机闸 + 网络错误重试（指数退避 300ms×2^i）。 */

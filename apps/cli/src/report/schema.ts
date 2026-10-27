@@ -88,6 +88,7 @@ const LATENCY_PAD = 9
 
 export function renderTable(report: ProbeReport & { cleartextCount?: number }): string {
   const lines: string[] = []
+  const redact = report.options.redact
   lines.push(`STATUS   NAME               TYPE      LATENCY  CHECKS            ERROR`)
   for (const o of report.observations) {
     if (o.entity !== 'source') continue
@@ -96,7 +97,10 @@ export function renderTable(report: ProbeReport & { cleartextCount?: number }): 
     const type = o.type.padEnd(TYPE_PAD)
     const latency = o.status === 'skipped' ? '—'.padEnd(LATENCY_PAD) : `${o.latencyMs}ms`.padEnd(LATENCY_PAD)
     const checks = summarizeChecks(o).padEnd(18)
-    const error = o.reason ?? o.error ?? ''
+    const rawError = o.reason ?? o.error ?? ''
+    // 表格是 TTY 默认输出：error/reason 可能含 adapter 抛出的完整 URL（HttpError message），
+    // 与 renderJson 同样受 options.redact 管辖
+    const error = redact ? redactText(rawError) : rawError
     lines.push(`${status}${name}${type}${latency}${checks}${error}`)
   }
   lines.push('')
