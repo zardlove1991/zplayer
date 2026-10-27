@@ -1,6 +1,7 @@
 // apps/cli/src/commands/source.ts
 import type { Command } from 'commander'
 import { addSubscription, loadConfig, removeSubscription } from '../config/store'
+import { redactUrl } from '../redact'
 import type { CliIo } from './probe'
 
 const KINDS = ['auto', 'tvbox', 'm3u', 'txt'] as const
@@ -28,7 +29,7 @@ export function registerSourceCommand(program: Command, io: CliIo): void {
         return
       }
       const e = addSubscription(url, { name: opts.name, kind: opts.kind as (typeof KINDS)[number] })
-      io.stdout(`已登记：${e.id}  ${e.name}  ${e.url}\n`)
+      io.stdout(`已登记：${e.id}  ${e.name}  ${redactUrl(e.url)}\n`)
     })
 
   source.command('remove <idOrUrl>').description('移除订阅')

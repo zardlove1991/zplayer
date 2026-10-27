@@ -62,6 +62,13 @@ export function createSubscriptionProvider(
             text = cached.text
             notes.push(`订阅 ${sub.name} 拉取失败（${redactText(err instanceof Error ? err.message : String(err))}），使用过期缓存（stale）`)
           }
+          else if (sub.kind === 'm3u' || sub.kind === 'txt') {
+            // 显式清单 kind：拉取失败也产条目——探测层如实报 fail（否则退出码 1 不可达，
+            // 死订阅静默消失会让「存在 fail」语义失效）
+            notes.push(`订阅 ${sub.name} 拉取失败（${redactText(err instanceof Error ? err.message : String(err))}），仍按清单探测（预期 fail）`)
+            liveEntries.push({ id: `sub_${sub.id}`, name: sub.name, url: sub.url, type: 'remote' })
+            continue
+          }
           else {
             notes.push(`订阅 ${sub.name} 拉取失败：${redactText(err instanceof Error ? err.message : String(err))}`)
             continue
@@ -83,6 +90,17 @@ export function createSubscriptionProvider(
               }
               else {
                 skippedCount++
+                // drpy 类 skip 以 t4-drpys 条目进 pack：引擎在任何请求前给 skipped
+                // local-gateway-required（spec §6.3「如实记为 skipped 并在报告里汇总」）。
+                // url 用不可达占位（仅作合并去重键，引擎 skip 先于一切网络请求）。
+                if (mapped.reason.includes('本地引擎网关')) {
+                  videoEntries.push({
+                    id: mapped.key ? `tvbox_${sub.id}_${mapped.key}` : `tvbox_${sub.id}_drpy_${skippedCount}`,
+                    name: mapped.name,
+                    url: `http://drpy.gateway.invalid/${sub.id}/${skippedCount}`,
+                    type: 't4-drpys',
+                  })
+                }
               }
             }
             const mappedLives = mapLivesToSources(parsed.lives, sub.id, sub.url)

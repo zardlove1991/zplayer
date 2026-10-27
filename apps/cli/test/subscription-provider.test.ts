@@ -59,8 +59,10 @@ describe('subscription provider', () => {
     )
     const { pack, notes } = await provider.load(loadOpts)
     const video = pack.domains.video ?? []
-    expect(video).toHaveLength(1)
+    // t1 映射 + drpy 以 t4-drpys 占位条目进 pack（引擎给 skipped local-gateway-required）
+    expect(video).toHaveLength(2)
     expect(video[0]).toMatchObject({ id: 'tvbox_s1_ff1', type: 't1', url: 'https://api.ff.example/api.php/provide/vod' })
+    expect(video.find(v => v.type === 't4-drpys')).toMatchObject({ id: 'tvbox_s1_dr1', name: 'drpy源' })
     const live = pack.domains.live ?? []
     expect(live).toHaveLength(1)
     expect(live[0].epgUrl).toBeUndefined()

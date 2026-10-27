@@ -13,6 +13,8 @@ export interface LiveProbeOptions {
   /** null = 全部探；N = stride 均匀抽样（确定性，可 diff） */
   channelSample: number | null
   timeoutChannelMs: number
+  /** false = 跳过频道探活（--no-channels：源级只走解析，频道数>0 记 ok；报告 options.channels 可归因） */
+  probeChannels?: boolean
 }
 
 export interface ChannelObservation {
@@ -114,6 +116,16 @@ export async function probeLiveSource(
     ? Math.ceil(total / opts.channelSample)
     : 1
   const sampled = step > 1 ? channels.filter((_, i) => i % step === 0) : channels
+
+  if (opts.probeChannels === false) {
+    return {
+      entity: 'source', domain: 'live', sourceId: source.id, name: source.name,
+      status: 'ok', cleartext,
+      latencyMs: Date.now() - started, checkedAt,
+      channelStats: { total, ok: 0, fail: 0 },
+      channels: [],
+    }
+  }
 
   const channelObs: ChannelObservation[] = []
   let okCount = 0
