@@ -1,0 +1,87 @@
+import { createServer, type Server } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { installNodePlatformHttp } from '../src/platform/node-fetch-client'
+import { probeLiveSource } from '../src/probe/live'
+import { ProbeScheduler } from '../src/probe/scheduler'
+
+installNodePlatformHttp()
+
+let server: Server
+let base = ''
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x')
+    if (u.pathname === '/good.m3u8') {
+      res.writeHead(206, { 'content-type': 'application/vnd.apple.mpegurl' })
+      res.end('#EXTM3U\n#EXTINF:4,\nseg.ts\n')
+    }
+    else if (u.pathname === '/list.m3u') {
+      const text = readFileSync(join(__dirname, 'fixtures', 'providers.m3u'), 'utf8')
+        .replace(/<ALIVE1>/g, `${base}/good.m3u8`)
+        .replace(/<DEAD1>/g, `${base}/gone.m3u8`)
+      res.writeHead(200, { 'content-type': 'audio/x-mpegurl' })
+      res.end(text)
+    }
+    else if (u.pathname === '/empty.m3u') { res.writeHead(200); res.end('#EXTM3U\n') }
+    else if (u.pathname === '/garbage') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>not a playlist</html>') }
+    else { res.writeHead(404); res.end() }
+  })
+  await new Promise<void>(r => server.listen(0, () => r()))
+  base = `http://127.0.0.1:${(server.address() as any).port}`
+})
+
+afterAll(async () => {
+  await new Promise<void>(r => server.close(() => r()))
+})
+
+const scheduler = new ProbeScheduler({ concurrency: 8, retries: 0 })
+const opts = { channelSample: null, timeoutChannelMs: 8000 }
+
+describe('probeLiveSource', () => {
+  it('m3u 解析 + 频道探活 + 源级聚合（2/3 ok → degraded）', async () => {
+    const obs = await probeLiveSource(
+      { id: 'l1', name: 'L1', url: `${base}/list.m3u`, type: 'remote', enabled: true },
+      opts,
+      scheduler,
+    )
+    expect(obs.channelStats.total).toBe(3)
+    expect(obs.channelStats.ok).toBe(2)
+    expect(obs.status).toBe('degraded') // 2/3 = 66.7%
+    expect(obs.channels.filter(c => c.status === 'ok')).toHaveLength(2)
+    expect(obs.entity).toBe('source')
+    // 多线路兜底：Multi-Route 第 1 条死、第 2 条活 → ok
+    const multi = obs.channels.find(c => c.channelName === 'Multi-Route')
+    expect(multi?.status).toBe('ok')
+    expect(multi?.routeIndex).toBe(1)
+  })
+
+  it('0 频道 = fail no-channels（空表头与垃圾 HTML 同走此径，spec §7.3）', async () => {
+    expect((await probeLiveSource({ id: 'l2', name: 'E', url: `${base}/empty.m3u`, type: 'remote', enabled: true }, opts, scheduler)).reason).toBe('no-channels')
+    expect((await probeLiveSource({ id: 'l3', name: 'G', url: `${base}/garbage`, type: 'remote', enabled: true }, opts, scheduler)).reason).toBe('no-channels')
+  })
+
+  it('channelSample stride 抽样（3 频道取 1 → 只探第 1 个）', async () => {
+    const obs = await probeLiveSource(
+      { id: 'l4', name: 'L4', url: `${base}/list.m3u`, type: 'remote', enabled: true },
+      { ...opts, channelSample: 1 },
+      scheduler,
+    )
+    expect(obs.channels).toHaveLength(1)
+    expect(obs.channels[0].channelName).toBe('Alive-1')
+  })
+
+  it('频道级观测带 parentSourceId 与 cleartext', async () => {
+    const obs = await probeLiveSource(
+      { id: 'l5', name: 'L5', url: `${base}/list.m3u`, type: 'remote', enabled: true },
+      opts,
+      scheduler,
+    )
+    const ok1 = obs.channels.find(c => c.channelName === 'Alive-1')!
+    expect(ok1.parentSourceId).toBe('l5')
+    expect(ok1.entity).toBe('channel')
+    expect(ok1.cleartext).toBe(true)
+  })
+})
