@@ -75,3 +75,19 @@ ADR 存放于 `docs/adr/`，记录「为什么不这么做」的 load-bearing �
 
 - `docs/adr/0001-audio-source-unified-id.md` — 音频源统一 id 模型（kind:sourceId），全量升级路径。
 - `docs/adr/0002-audio-builtin-adapter-pattern.md` — 硬编码 adapter + plugin 推 key，复用 musicBuiltins 模式。
+- `docs/adr/0003-cli-ts-reuse-shared-not-go.md` — CLI 用 TypeScript 复用 shared，不用 Go。
+
+## 9. 探针词汇（2026-10-27 CLI 立项）
+
+- **SourceDomain（源域）** = 源所属的业务域，取值 `video` / `live` / `music` / `novel` / `audio`。**避**：不加限定地说「源」——本项目至少五个域，各自 adapter 与配置形状都不同，泛指会导致跨域设计错位。
+- **Probe（探针）** = 对**已拥有**的源发起一次带意图的请求并记录观测值。按意图分三种种别，互不替代：
+  - **存活探针（liveness probe）** = 只问「还活着吗、多慢」。
+  - **能力探针（capability probe）** = 问「支持什么」：分类/搜索/详情/线路可播性。
+  - **内容探针（content probe）** = 给定意图（片名），问「你有没有、哪条线路能播」。
+- **SourceDiscovery（源发现）** = 扩大已知源集合的能力。**与 Probe 无共享语义**：Probe 的输入是源，SourceDiscovery 的输入是「候选清单从哪来」这一供应链问题。**避**：把源发现叫成「探针」。
+- **Observation（观测）** = 探针单次执行的结果记录，四态 `ok` / `degraded` / `fail` / `skipped`，带 `latencyMs` 与 `checkedAt`。观测是**时间点快照**，不是源的状态本身——源状态由多次观测聚合得出。**避**：把一次观测直接写成 `enabled: false`。**避**：把 `skipped` 并入 `fail`——「无法探测」与「探测失败」是两件事，混同会污染统计与退出码。
+- **ProbeDepth（探测深度）** = 探针一次执行走到第几层，`L0` 可达 / `L1` 拉列表 / `L2` 自洽搜索 + 详情 / `L3` 播放地址可访问。深度是**观测成本旋钮**，不是源属性。**避**：把深度写成源的元数据。
+- **SelfConsistencySearch（自洽搜索）** = 用源自己的第一条内容标题去搜它自己，必须能搜回来。它检验「搜索链路 + 索引 + 解析」三者一致，而不是「这个源有没有某部片」。**避**：用固定关键词探所有源（会把「源里没这片」误判为「搜索坏了」）。
+- **ProbeReport（观测报告）** = 一次探针运行的全部 Observation 集合，可序列化、可 diff。CLI 的核心产物是报告，不是副作用。
+- **SourceProvider（源供应方）** = 向 Probe 提供候选源清单的来源，取三种：`builtin`（随 CLI 分发的内置包）/ `subscription`（用户配置的远端订阅）/ `webdav`（App 同步快照）。三者输出同一种源清单形状，下游合并去重后走同一条探针管线。**避**：把某一种供应方写进探针引擎——供应方是输入插件，不是引擎分支。
+- **SourcePack（源包）** = 一份可分发、可版本化、带元数据的源清单集合（区别于裸 `Site[]`）。`builtin` 与 `subscription` 消费的都是 SourcePack。**避**：把 SourcePack 直接等同于 `Site[]`——元数据（版本、来源、更新时间、质量标签）是包的一部分。
