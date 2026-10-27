@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NInput, NEmpty, NSkeleton, NInfiniteScroll, NIcon, NTag } from 'naive-ui'
+import { NInput, NEmpty, NSkeleton, NInfiniteScroll, NIcon, NTag, useMessage } from 'naive-ui'
 import { NRadioGroup, NRadioButton } from 'naive-ui'
 import { SearchOutline, CloseCircle } from '@vicons/ionicons5'
 import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
 import { useFilm, useCrossSearchSession, CROSS_SEARCH_MAX_TOTAL } from '@zplayer/shared/video'
 import { useSource } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
-import { fetchHotSearch, fetchAssociations } from '@zplayer/shared/video'
-import type { HotSearchItem, AssociationItem, CmsVideo } from '@zplayer/shared/video'
+import { fetchHotSearch, fetchAssociations, isSourceSearchDisabled } from '@zplayer/shared/video'
+import type { HotSearchItem, AssociationItem, CmsVideo, SourceSearchOutcome } from '@zplayer/shared/video'
 import { useInfiniteScrollGrid } from '../composables/useInfiniteScrollGrid'
+import { useSiteHealthStore } from '@/stores/site-health'
+import { useSiteHealth } from '@/composables/useSiteHealth'
 
 defineOptions({ name: 'Search' })
 
@@ -19,6 +21,32 @@ const route = useRoute()
 const { search } = useFilm()
 const { currentAdapter } = useSource()
 const siteStore = useSiteStore()
+const message = useMessage()
+
+// ─── 批次 E：搜索自动停用阶梯（desktop 专属接线；mobile/TV 共用函数默认零记录）───
+const healthStore = useSiteHealthStore()
+const { recordSearchOutcomes } = useSiteHealth()
+/** 参与聚合搜索的站点：用户启用 − 自动停用（不改 site.enabled 勾选意图） */
+const activeSites = computed(() =>
+  siteStore.enabledSites.filter(s => !isSourceSearchDisabled(healthStore.results[s.id])),
+)
+/** 因连续搜索失败被自动暂停的站点数（状态条透出） */
+const disabledSourceCount = computed(() =>
+  siteStore.enabledSites.filter(s => isSourceSearchDisabled(healthStore.results[s.id])).length,
+)
+
+/** 搜索轮次收尾落健康并分级提示。 */
+function handleSearchHealth(outcomes: SourceSearchOutcome[]) {
+  const newly = recordSearchOutcomes(outcomes)
+  if (!newly.length) return
+  const names = newly.map(s => s.siteName).join('、')
+  if (newly.some(s => s.permanent)) {
+    message.error(`${names} 连续搜索失败，已长期暂停（可在源管理一键恢复）`)
+  }
+  else {
+    message.warning(`${names} 连续搜索失败，已自动暂停（可在源管理恢复）`)
+  }
+}
 
 const keyword = ref('')
 const searched = ref(false)
@@ -38,7 +66,13 @@ const {
   run: runCrossSearch,
   retrySource,
   abort: abortCrossSearch,
-} = useCrossSearchSession()
+} = useCrossSearchSession({
+  // 批次 E：搜索前滤掉自动停用源（不改用户勾选），轮次收尾落健康阶梯；
+  // chips 快照用过滤后列表（不参与搜索的源不出现在状态条）。mobile/TV 不传 deps，行为零变化。
+  siteFilter: site => !isSourceSearchDisabled(healthStore.results[site.id]),
+  recordHealth: handleSearchHealth,
+  listSites: () => activeSites.value,
+})
 const showCrossStatus = computed(() => searched.value && searchMode.value === 'cross' && sourceChips.value.length > 0)
 
 // 热搜榜 + 搜索联想
@@ -166,7 +200,8 @@ async function doCrossSearch() {
   // B2：切聚合模式时清掉旧单源结果，防 v-else-if 分支链被旧列表遮蔽（TV 同款）
   results.value = []
   hasMore.value = false
-  // 换词代际/渐进上屏/失败源重试/截断提示全由 shared 会话编排（N1 收编）
+  // 换词代际/渐进上屏/失败源重试/截断提示全由 shared 会话编排（N1 收编）；
+  // 批次 E 的 siteFilter/recordHealth/chips 快照经 session deps 注入（desktop 专属）
   await runCrossSearch(q)
 }
 
@@ -295,6 +330,7 @@ watch(hotType, () => loadHot(), { immediate: true })
         {{ chip.siteName }}·{{ chip.timedOut ? '超时' : '失败' }}{{ retryingSiteId === chip.siteId ? '…' : '↻' }}
       </button>
       <span v-if="resultsTruncated" class="status-truncated">结果较多，仅显示前 {{ CROSS_SEARCH_MAX_TOTAL }} 条</span>
+      <span v-if="disabledSourceCount > 0" class="status-disabled">{{ disabledSourceCount }} 源已自动停用</span>
     </div>
 
     <!-- 错误提示 / 空结果（hero 区域：热搜 + 历史） -->
@@ -586,6 +622,10 @@ watch(hotType, () => loadHot(), { immediate: true })
 .status-truncated {
   font-size: 11px;
   color: var(--text-muted);
+}
+.status-disabled {
+  font-size: 11px;
+  color: var(--warning);
 }
 
 .cross-card-wrap { position: relative; }

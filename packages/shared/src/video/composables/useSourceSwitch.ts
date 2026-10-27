@@ -280,11 +280,19 @@ export function useSourceSwitch() {
     year?: string
     excludeSiteId?: string
     limit?: number
+    /** 批次 E：桌面侧落搜索健康阶梯（shared 默认零记录） */
+    recordHealth?: (outcomes: import('./useFilm').SourceSearchOutcome[]) => void
+    /** 批次 E：桌面侧过滤搜索自动停用源（mobile/TV 不传） */
+    siteFilter?: (site: { id: string, name: string, type: string }) => boolean
   }): Promise<SourceSwitchCandidate[]> {
     const title = opts.title?.trim()
     if (!title)
       return []
-    const hits = await crossSourceSearch(title, { relevance: 'off' })
+    const hits = await crossSourceSearch(title, {
+      relevance: 'off',
+      ...(opts.recordHealth ? { recordHealth: opts.recordHealth } : {}),
+      ...(opts.siteFilter ? { siteFilter: opts.siteFilter } : {}),
+    })
     // 打分管线唯一实现 rankSearchHits（桌面/插件共用，改打分规则勿在此处回填）
     return rankSearchHits(
       title,

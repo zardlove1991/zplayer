@@ -3,7 +3,7 @@ import { ref, reactive, computed } from 'vue'
 import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
 import { AddOutline, FolderOpenOutline, TerminalOutline, LinkOutline } from '@vicons/ionicons5'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import { useSiteStore, buildLocalTvboxSites, probeSite, normalizeProbeTarget, findExistingSite, suggestSiteName, summarizeProbeFailure, summarizeSiteHealth, siteHealthDotClassFor, isSiteHealthStale, type Site, type SiteHealth, type LocalTvboxScript, type ProbeResult } from '@zplayer/shared/video'
+import { useSiteStore, buildLocalTvboxSites, probeSite, normalizeProbeTarget, findExistingSite, suggestSiteName, summarizeProbeFailure, summarizeSiteHealth, siteHealthDotClassFor, isSiteHealthStale, isSourceSearchDisabled, describeSourceDisable, type Site, type SiteHealth, type LocalTvboxScript, type ProbeResult } from '@zplayer/shared/video'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
 import { useSiteHealth } from '@/composables/useSiteHealth'
@@ -119,7 +119,7 @@ function confirmProbeAdd() {
 const tvboxServer = ref<{ running: boolean, dir: string, port: number, baseUrl: string }>({ running: false, dir: '', port: 0, baseUrl: '' })
 
 // === 源健康（C13 补齐：视频源健康检测，probe/骨架唯一实现在 shared/video）===
-const { checkOne, checkAllInBackground, checkOneInline } = useSiteHealth()
+const { checkOne, checkAllInBackground, checkOneInline, restoreSource } = useSiteHealth()
 const healthStore = useSiteHealthStore()
 const checkingAny = computed(() => Object.keys(healthStore.isChecking).length > 0)
 
@@ -139,6 +139,14 @@ function healthText(siteId: string): string {
   if (result.status === 'degraded') return `部分可用 · ${result.latencyMs || 0}ms`
   if (result.status === 'unhealthy') return '不可用'
   return '未测速'
+}
+/** 批次 E：是否因连续搜索失败被自动停用 */
+function autoDisabledText(siteId: string): string | null {
+  return describeSourceDisable(healthStore.results[siteId])
+}
+function restoreDisabled(site: Site) {
+  restoreSource(site.id)
+  showToast({ title: `${site.name} 已恢复，下次搜索重新参与` })
 }
 async function checkSite(site: Site) {
   const result = await checkOne(site.id)
@@ -572,6 +580,10 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         <div class="health-line">
           <span class="health-dot" :class="healthDotClass(site.id)"></span>
           <span class="health-text">{{ healthText(site.id) }}</span>
+          <template v-if="autoDisabledText(site.id)">
+            <span class="auto-disabled-badge">已自动停用（{{ autoDisabledText(site.id) }}）</span>
+            <n-button size="tiny" quaternary @click="restoreDisabled(site)">恢复</n-button>
+          </template>
           <n-button
             size="tiny"
             quaternary
@@ -870,6 +882,17 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 .health-dot.healthy { background: var(--success); }
 .health-dot.degraded { background: #f59e0b; }
 .health-dot.unhealthy { background: var(--danger); }
+/* 批次 E：搜索失败自动停用徽标 */
+.auto-disabled-badge {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
+  font-size: 10px;
+  white-space: nowrap;
+}
 .health-text {
   min-width: 0;
   flex: 1;

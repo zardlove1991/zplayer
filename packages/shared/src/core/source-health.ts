@@ -73,6 +73,113 @@ export function isSourceHealthRecordStale(record?: SourceHealthRecordBase): bool
   return Date.now() - record.checkedAt > SOURCE_HEALTH_STALE_MS
 }
 
+// ─── 搜索健康阶梯（批次 E：LibreTV 搜索自动停用）───
+//
+// 与能力探测同一条健康记录、不同字段（阶梯字段全部可选，老记录缺字段 = 未记录）。
+// 语义（LibreTV store.ts 同款）：
+// - 连续搜索失败 ≥2 次 → 自动停用；停用时长按「第几次被停用」阶梯加重
+//   30 分钟 → 24 小时 → 长期（仅手动恢复）；
+// - 成功一次降一级（而非清零）——偶发抽风的源自己降回来，从未成功的死源才升顶；
+// - 停用期到期后 failStreak 从 1 重计（「停用 + 恢复」打断连续性）；
+// - 超过 7 天未参与搜索 → 阶梯惩罚整体作废（含长期停用，给死源重新证明自己的机会）；
+// - 只做「搜索参与过滤」，不改用户勾选的 site.enabled（勾选意图保留）。
+// 到期/作废都是懒实现：读写时按 now 计算，没有定时器。
+
+/** 连续搜索失败达到该次数触发自动停用。 */
+export const SOURCE_SEARCH_FAIL_THRESHOLD = 2
+/** 停用时长阶梯（按第 N 次停用取值；超出阶梯 = 长期）。 */
+export const SOURCE_SEARCH_DISABLE_LADDER_MS = [30 * 60 * 1000, 24 * 60 * 60 * 1000] as const
+/** 长期停用哨兵（Number.MAX_SAFE_INTEGER，JSON 持久化安全；`> now` 恒真）。 */
+export const SOURCE_SEARCH_DISABLED_PERMANENT = Number.MAX_SAFE_INTEGER
+/** 超过该时长未参与搜索 → 阶梯惩罚整体作废。 */
+export const SOURCE_SEARCH_INVALIDATE_MS = 7 * 24 * 60 * 60 * 1000
+
+/** 搜索健康阶梯字段（挂在域健康记录上，全部可选）。 */
+export interface SourceSearchHealthState {
+  /** 当前连续搜索失败次数（成功后清零） */
+  failStreak?: number
+  /** 已被自动停用的累计次数（阶梯等级；成功一次 -1） */
+  disableLevel?: number
+  /** 停用到期时间戳；SOURCE_SEARCH_DISABLED_PERMANENT = 长期 */
+  disabledUntil?: number
+  /** 最近一次参与搜索的时间（7 天作废判据；能力探测不更新） */
+  lastOutcomeAt?: number
+}
+
+/** 当前是否处于自动停用中（懒判定：到期 / 超 7 天未参与 都算已恢复）。 */
+export function isSourceSearchDisabled(record?: SourceSearchHealthState, now = Date.now()): boolean {
+  if (!record?.disabledUntil)
+    return false
+  if (record.lastOutcomeAt && now - record.lastOutcomeAt > SOURCE_SEARCH_INVALIDATE_MS)
+    return false
+  return record.disabledUntil > now
+}
+
+/**
+ * 把一次搜索成败写进搜索健康状态，返回新记录（不 mutate 入参）。
+ * 泛型保留域记录上的其它字段（status/capabilities/…原样带回）。
+ */
+export function applySearchOutcome<T extends SourceSearchHealthState>(
+  record: T | undefined,
+  ok: boolean,
+  now = Date.now(),
+): T {
+  const next = { ...(record ?? {}) } as T
+
+  // 7 天未参与搜索：惩罚整体作废，本次从干净状态重算
+  if (next.lastOutcomeAt && now - next.lastOutcomeAt > SOURCE_SEARCH_INVALIDATE_MS) {
+    delete next.failStreak
+    delete next.disableLevel
+    delete next.disabledUntil
+  }
+
+  if (ok) {
+    next.failStreak = 0
+    // 成功降一级而非清零：下一次停用时长更短，连续成功会一路回到 30 分钟档
+    next.disableLevel = Math.max(0, (next.disableLevel ?? 0) - 1)
+    next.disabledUntil = undefined
+  }
+  else {
+    // 停用期到期后的失败从 1 重计：停用 + 恢复打断连续性（不然一次失败又直接升级）
+    if (
+      next.disabledUntil
+      && next.disabledUntil !== SOURCE_SEARCH_DISABLED_PERMANENT
+      && next.disabledUntil <= now
+    ) {
+      next.failStreak = 0
+      next.disabledUntil = undefined
+    }
+    next.failStreak = (next.failStreak ?? 0) + 1
+    if (next.failStreak >= SOURCE_SEARCH_FAIL_THRESHOLD) {
+      const level = (next.disableLevel ?? 0) + 1
+      next.disableLevel = level
+      next.disabledUntil = level > SOURCE_SEARCH_DISABLE_LADDER_MS.length
+        ? SOURCE_SEARCH_DISABLED_PERMANENT
+        : now + SOURCE_SEARCH_DISABLE_LADDER_MS[level - 1]
+      // 停用的源不再参与搜索 → failStreak 归零，到期后从 1 重计
+      next.failStreak = 0
+    }
+  }
+
+  next.lastOutcomeAt = now
+  return next
+}
+
+/** 停用文案（UI 用）；未停用返回 null。 */
+export function describeSourceDisable(
+  record?: SourceSearchHealthState,
+  now = Date.now(),
+): string | null {
+  if (!isSourceSearchDisabled(record, now))
+    return null
+  if (record!.disabledUntil === SOURCE_SEARCH_DISABLED_PERMANENT)
+    return '长期（仅手动恢复）'
+  const remainMs = Math.max(0, record!.disabledUntil! - now)
+  if (remainMs < 60 * 60 * 1000)
+    return `${Math.max(1, Math.ceil(remainMs / (60 * 1000)))} 分钟后自动恢复`
+  return `${Math.ceil(remainMs / (60 * 60 * 1000))} 小时后自动恢复`
+}
+
 /** 工厂生成的健康 store 的结构接口（checker 经它消费，不依赖具体 store id） */
 export interface SourceHealthStoreApi<THealth extends SourceHealthRecordBase> {
   results: Record<string, THealth>
@@ -159,6 +266,12 @@ export interface SourceHealthCheckerConfig<TSite, THealth extends SourceHealthRe
   isEnabled?: (site: TSite) => boolean
   /** 后台全量只补缺失/超 1h 的记录（novel 特有行为，显式保留；默认 false 全量重测） */
   fillStaleOnly?: boolean
+  /**
+   * 写入 store 前与旧记录合并（批次 E）：桌面视频域用它保留搜索阶梯字段——
+   * 能力探测产出的是全新记录，直接覆盖会把 failStreak/disabledUntil 抹掉。
+   * 缺省 = 整体覆盖（其余域行为零变化）。
+   */
+  mergeRecord?: (fresh: THealth, prev: THealth | undefined) => THealth
 }
 
 /**
@@ -209,7 +322,8 @@ export function createSourceHealthChecker<TSite, THealth extends SourceHealthRec
     store.setChecking(id, true)
     try {
       const result = await runCheck(site)
-      store.setResult(result)
+      const prev = store.results[id]
+      store.setResult(config.mergeRecord ? config.mergeRecord(result, prev) : result)
       return result
     }
     finally {

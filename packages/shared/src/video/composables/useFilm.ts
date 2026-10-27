@@ -59,6 +59,17 @@ export interface CrossSourceSearchOpts {
    * emby/alist 搜索本来就精确，过滤会误杀）；'off' = 全关（换源链宁滥勿缺，有打分器兜底）。
    */
   relevance?: 'auto' | 'off'
+  /**
+   * 每源结算后的批量回调（批次 E：桌面侧落搜索健康阶梯）。**只归当轮发起方**，
+   * 在网络轮次跑完（所有源 settle，含超时/失败）后一次性交付全部 outcomes。
+   * shared 默认零记录——mobile/TV 不传，行为零变化。
+   */
+  recordHealth?: (outcomes: SourceSearchOutcome[]) => void
+  /**
+   * 站点过滤（批次 E：桌面搜索前过滤「自动停用」源）。提供时参与 flight key 隔离——
+   * 带过滤的轮次与不带过滤的轮次结果集不同，不能互相搭车。
+   */
+  siteFilter?: (site: { id: string, name: string, type: string }) => boolean
 }
 
 /** 每源条数上限（多页合并去重过滤后截断）。 */
@@ -242,7 +253,7 @@ export function useFilm() {
   async function runRound(kw: string, opts: CrossSourceSearchOpts | undefined, state: RoundState): Promise<CrossSearchHit[]> {
     const perSourceTimeoutMs = opts?.perSourceTimeoutMs ?? DEFAULT_PER_SOURCE_TIMEOUT_MS
     const relevanceMode = opts?.relevance ?? 'auto'
-    const siteList = [...sites.value]
+    const siteList = opts?.siteFilter ? sites.value.filter(s => opts.siteFilter!(s)) : [...sites.value]
     const dispatch = (o: SourceSearchOutcome) => {
       if (opts?.signal?.aborted) return
       opts?.onSource?.(o)
@@ -254,6 +265,9 @@ export function useFilm() {
       state.outcomes.push(outcome)
       dispatch(outcome)
     }))
+    // 批次 E：搜索健康回调（只归发起方——runRound 只拿发起方 opts）。放在轮次收尾，
+    // 保证超时/失败源的 outcome 也在内；页面已卸载也照常落库（健康是全局记录）。
+    opts?.recordHealth?.([...state.outcomes])
     const sorted = sortSearchResults(state.settled, kw)
     state.finalList = sorted.slice(0, MAX_TOTAL)
     state.truncated = sorted.length > MAX_TOTAL
@@ -273,9 +287,10 @@ export function useFilm() {
     if (!kw) return []
 
     // flight key 并入 relevance（审查 R3）：换源链（off）与搜索页（auto）同词并发时口径不同，
-    // 不区分会互相搭车——搜索页搭上 off 轮看到无关片名 / 换源链搭上 auto 轮被「宁空勿错」滤掉候选
+    // 不区分会互相搭车——搜索页搭上 off 轮看到无关片名 / 换源链搭上 auto 轮被「宁空勿错」滤掉候选。
+    // 批次 E：带 siteFilter 的轮次（桌面过滤自动停用源）同样不与全量轮共享——结果集不同。
     const relevanceMode = opts?.relevance ?? 'auto'
-    const flightKey = `${kw}::${relevanceMode}`
+    const flightKey = `${kw}::${relevanceMode}${opts?.siteFilter ? '::filtered' : ''}`
     let entry = inflightRounds.get(flightKey)
     const isOriginator = !entry
     if (!entry) {

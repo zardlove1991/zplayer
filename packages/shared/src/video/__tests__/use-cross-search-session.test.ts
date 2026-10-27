@@ -255,3 +255,59 @@ describe('abort / reset 生命周期', () => {
     expect(s.results.value).toEqual([]) // 清空后晚到不回填
   })
 })
+
+describe('批次 E 注入缝：siteFilter / recordHealth / listSites', () => {
+  it('siteFilter/recordHealth 透传给引擎；chips 用 listSites 快照（不含被滤掉的源）', async () => {
+    addSites([{ id: 'keep' }, { id: 'drop' }, { id: 'off', enabled: false }])
+    const { engine, rounds } = makeFakeEngine()
+    const siteFilter = vi.fn((site: { id: string }) => site.id !== 'drop')
+    const recordHealth = vi.fn()
+    const s = useCrossSearchSession({
+      engine,
+      siteFilter,
+      recordHealth,
+      listSites: () => [{ id: 'keep', name: '源keep' }],
+    })
+
+    const p = s.run('kw')
+    const opts = rounds[0]!.opts
+    expect(opts.siteFilter).toBe(siteFilter)
+    expect(opts.recordHealth).toBe(recordHealth)
+    // chips 快照来自 listSites：drop/off 都不出现
+    expect(s.chips.value.map(c => c.siteId)).toEqual(['keep'])
+
+    rounds[0]!.resolve([hit('keep', 'k1', 'kw')])
+    await p
+  })
+
+  it('不传 deps：siteFilter/recordHealth 均不下发（mobile/TV 零变化红线）', async () => {
+    addSites([{ id: 'a' }])
+    const { engine, rounds } = makeFakeEngine()
+    const s = useCrossSearchSession({ engine })
+    const p = s.run('kw')
+    expect(rounds[0]!.opts.siteFilter).toBeUndefined()
+    expect(rounds[0]!.opts.recordHealth).toBeUndefined()
+    rounds[0]!.resolve([hit('a', 'a1', 'kw')])
+    await p
+  })
+
+  it('retrySource 成功交付时 recordHealth 吃到单源 outcome（审查 #3）', async () => {
+    addSites([{ id: 'a' }])
+    const { engine, rounds, retries } = makeFakeEngine()
+    const recordHealth = vi.fn()
+    const s = useCrossSearchSession({ engine, recordHealth })
+
+    const p = s.run('kw')
+    rounds[0]!.opts.onSource!(outcome('a', false, []))
+    rounds[0]!.resolve([])
+    await p
+
+    const r = s.retrySource('a')
+    retries[0]!.resolve(outcome('a', true, [hit('a', 'x', 'kw')]))
+    await r
+    expect(recordHealth).toHaveBeenCalledTimes(1)
+    expect(recordHealth.mock.calls[0]![0]).toHaveLength(1)
+    expect(recordHealth.mock.calls[0]![0][0]!.siteId).toBe('a')
+    expect(recordHealth.mock.calls[0]![0][0]!.ok).toBe(true)
+  })
+})

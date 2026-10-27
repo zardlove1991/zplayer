@@ -36,6 +36,8 @@ export interface SyncStores {
   'comic-history'?: { history: any[] }
   'comic-setting'?: Record<string, any>
   'intro-skip'?: { items: any[] }
+  /** 频道收藏（批次 F）：最近观看刻意不在快照里（设备本地） */
+  'live-favorite'?: { favorites: any[] }
   [key: string]: any
 }
 

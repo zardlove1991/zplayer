@@ -7,6 +7,7 @@
 import { computed, ref } from 'vue'
 import {
   candidateKey,
+  isSourceSearchDisabled,
   sortCandidatesBySpeed,
   useSourceSwitch,
   useVideoQualityStore,
@@ -16,6 +17,8 @@ import {
 } from '@zplayer/shared/video'
 import { parallelWithLimit } from '@zplayer/shared/core'
 import { probeQualityEntry } from '../utils/quality-probe'
+import { useSiteHealthStore } from '@/stores/site-health'
+import { useSiteHealth } from './useSiteHealth'
 
 export interface SourceSwitchRow {
   candidate: SourceSwitchCandidate
@@ -37,6 +40,8 @@ export function useSourceSwitchPanel(opts: () => {
 }) {
   const { searchAlternatives, measureCandidates } = useSourceSwitch()
   const qualityStore = useVideoQualityStore()
+  const healthStore = useSiteHealthStore()
+  const { recordSearchOutcomes } = useSiteHealth()
 
   const keyword = ref(opts().filmName)
   const phase = ref<SourceSwitchPhase>('idle')
@@ -99,6 +104,9 @@ export function useSourceSwitchPanel(opts: () => {
         title: kw,
         year: opts().year,
         excludeSiteId: opts().currentSiteId,
+        // 批次 E：换源链与搜索页共用健康阶梯——搜索前跳过自动停用源、轮次收尾落成败
+        siteFilter: site => !isSourceSearchDisabled(healthStore.results[site.id]),
+        recordHealth: outcomes => { recordSearchOutcomes(outcomes) },
       })
       if (signal.aborted) return
       if (!candidates.length) {

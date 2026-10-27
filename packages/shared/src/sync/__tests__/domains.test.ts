@@ -3,7 +3,7 @@
 //    锁死 adStripEnabled 漏记 recordSyncedScalars 导致「本地设置被远端静默回滚」的活 bug（C14）。
 // 2. adStripEnabled 字段级 LWW 端到端传播。
 // 3. 远端旧快照不回滚本地新改动。
-// 4. SYNC_DOMAINS 与 exportStores 输出域名单一致（18 域）。
+// 4. SYNC_DOMAINS 与 exportStores 输出域名单一致（19 域，批次 F +live-favorite）。
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -71,9 +71,9 @@ describe('domains：标量 record/export 枚举一致性', () => {
     }
   })
 
-  it('SYNC_DOMAINS 名单与 exportStores 输出域一致（18 域）', () => {
+  it('SYNC_DOMAINS 名单与 exportStores 输出域一致（19 域）', () => {
     const names = SYNC_DOMAINS.map(d => d.name)
-    expect(names).toHaveLength(18)
+    expect(names).toHaveLength(19)
     expect(new Set(names)).toEqual(new Set(Object.keys(exportStoresFromDomains())))
   })
 })

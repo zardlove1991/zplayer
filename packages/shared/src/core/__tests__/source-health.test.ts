@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import {
+  applySearchOutcome,
   computeSourceHealthStatus,
   createSourceHealthChecker,
   createSourceHealthFormat,
   createSourceHealthStore,
+  describeSourceDisable,
   isSourceHealthRecordStale,
+  isSourceSearchDisabled,
+  SOURCE_SEARCH_DISABLED_PERMANENT,
+  SOURCE_SEARCH_INVALIDATE_MS,
 } from '../source-health'
 import type { SourceHealthRecordBase, SourceProbeOutcome } from '../source-health'
 
@@ -278,5 +283,99 @@ describe('createSourceHealthFormat（format 五件套）', () => {
     const out = fmt.pruneOrphans(results, ['b'])
     expect(Object.keys(out)).toEqual(['b'])
     expect(JSON.stringify(results)).toBe(before)
+  })
+})
+
+describe('搜索健康阶梯（批次 E）', () => {
+  const T0 = 1_700_000_000_000
+  const MIN = 60 * 1000
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+
+  it('连续失败 2 次触发停用：第 1 次 30 分钟、第 2 次 24 小时、第 3 次长期', () => {
+    let r = applySearchOutcome(undefined, false, T0)
+    expect(r.failStreak).toBe(1)
+    expect(isSourceSearchDisabled(r, T0)).toBe(false)
+
+    r = applySearchOutcome(r, false, T0 + MIN)
+    expect(r.disableLevel).toBe(1)
+    expect(r.disabledUntil).toBe(T0 + MIN + 30 * MIN)
+    expect(isSourceSearchDisabled(r, T0 + 2 * MIN)).toBe(true)
+    expect(describeSourceDisable(r, T0 + 2 * MIN)).toContain('分钟后自动恢复')
+
+    // 30 分钟到期后重新参与，再连续失败两次 → 第 2 档 24 小时
+    const expireAt = T0 + MIN + 30 * MIN
+    let r2 = applySearchOutcome(r, false, expireAt)
+    expect(r2.failStreak).toBe(1) // 到期重计：不是续上停用前的 streak
+    r2 = applySearchOutcome(r2, false, expireAt + MIN)
+    expect(r2.disableLevel).toBe(2)
+    expect(r2.disabledUntil).toBe(expireAt + MIN + 24 * HOUR)
+    expect(describeSourceDisable(r2, expireAt + 2 * MIN)).toContain('小时后自动恢复')
+
+    // 24 小时到期后再两次失败 → 第 3 档长期
+    const expire2 = expireAt + MIN + 24 * HOUR
+    let r3 = applySearchOutcome(r2, false, expire2)
+    r3 = applySearchOutcome(r3, false, expire2 + MIN)
+    expect(r3.disableLevel).toBe(3)
+    expect(r3.disabledUntil).toBe(SOURCE_SEARCH_DISABLED_PERMANENT)
+    expect(describeSourceDisable(r3, expire2 + 2 * MIN)).toContain('长期')
+    expect(isSourceSearchDisabled(r3, expire2 + 6 * DAY)).toBe(true)
+    // 长期停用也会被「7 天未参与搜索」作废（给死源重新证明自己的机会）
+    expect(isSourceSearchDisabled(r3, expire2 + SOURCE_SEARCH_INVALIDATE_MS + DAY)).toBe(false)
+  })
+
+  it('成功一次降一级（不清零）：死源升降返回 30 分钟档', () => {
+    let r = applySearchOutcome(undefined, false, T0)
+    r = applySearchOutcome(r, false, T0 + 1) // level 1
+    // 手动恢复后成功：level 1 → 0
+    r = applySearchOutcome(r, true, T0 + 2)
+    expect(r.failStreak).toBe(0)
+    expect(r.disableLevel).toBe(0)
+    r = applySearchOutcome(r, false, T0 + 3)
+    r = applySearchOutcome(r, false, T0 + 4)
+    expect(r.disableLevel).toBe(1)
+  })
+
+  it('停用中成功一次：清停用态并降一级', () => {
+    let r = applySearchOutcome(undefined, false, T0)
+    r = applySearchOutcome(r, false, T0 + 1)
+    expect(isSourceSearchDisabled(r, T0 + 2)).toBe(true)
+    r = applySearchOutcome(r, true, T0 + 3)
+    expect(isSourceSearchDisabled(r, T0 + 4)).toBe(false)
+    expect(r.disableLevel).toBe(0)
+  })
+
+  it('超过 7 天未参与搜索：惩罚整体作废（含长期停用）', () => {
+    let r = applySearchOutcome(undefined, false, T0)
+    r = applySearchOutcome(r, false, T0 + 1)
+    r = applySearchOutcome(r, false, T0 + 1 + 30 * MIN)
+    r = applySearchOutcome(r, false, T0 + 2 + 30 * MIN)
+    r = applySearchOutcome(r, false, T0 + 3 + 30 * MIN + 24 * HOUR)
+    r = applySearchOutcome(r, false, T0 + 4 + 30 * MIN + 24 * HOUR)
+    expect(r.disabledUntil).toBe(SOURCE_SEARCH_DISABLED_PERMANENT)
+
+    // lastOutcomeAt ≈ T0 + 1.02 天 → 取 T0 + 9 天确保跨过 7 天窗口
+    const stale = T0 + 9 * DAY
+    expect(isSourceSearchDisabled(r, stale)).toBe(false) // 懒作废：过滤层先放行
+    const revived = applySearchOutcome(r, false, stale)
+    expect(revived.disableLevel).toBeUndefined()
+    expect(revived.failStreak).toBe(1) // 作废后本次失败从 1 起算
+  })
+
+  it('7 天内持续参与：长期停用保持', () => {
+    let r = { failStreak: 0, disableLevel: 3, disabledUntil: SOURCE_SEARCH_DISABLED_PERMANENT, lastOutcomeAt: T0 }
+    expect(isSourceSearchDisabled(r as any, T0 + 6 * DAY)).toBe(true)
+    // 手动恢复（清记录）后成功
+    r = applySearchOutcome(undefined, true, T0 + 6 * DAY) as any
+    expect(isSourceSearchDisabled(r, T0 + 6 * DAY)).toBe(false)
+  })
+
+  it('不带可选字段的老记录：成功/失败都不抛，字段按需补齐', () => {
+    const legacy: import('../source-health').SourceSearchHealthState & { status: 'healthy', checkedAt: number }
+      = { status: 'healthy', checkedAt: T0 }
+    const ok = applySearchOutcome(legacy, true, T0 + 1)
+    expect(ok.status).toBe('healthy')
+    expect(ok.failStreak).toBe(0)
+    expect(isSourceSearchDisabled(legacy, T0)).toBe(false)
   })
 })

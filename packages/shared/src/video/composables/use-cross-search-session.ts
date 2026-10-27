@@ -26,6 +26,16 @@ import { sortSearchResults } from '../utils/search-relevance'
 /** 依赖注入缝：测试注入桩引擎，生产默认真实 useFilm。 */
 export interface CrossSearchSessionDeps {
   engine?: Pick<ReturnType<typeof useFilm>, 'crossSourceSearch' | 'retrySourceSearch'>
+  /**
+   * 批次 E（desktop 专属）：搜索参与过滤——自动停用源不参与轮次。传入即透传给引擎
+   * crossSourceSearch（siteFilter 进 flight key，带过滤轮次与全量轮次不互相搭车）。
+   * mobile/TV 不传 = 全量轮次，行为零变化。
+   */
+  siteFilter?: (site: { id: string, name: string, type: string }) => boolean
+  /** 批次 E：轮次收尾 + 手动重试的每源成败落库（desktop 传 recordSearchOutcomes 的包装）。 */
+  recordHealth?: (outcomes: SourceSearchOutcome[]) => void
+  /** 批次 E：chips 快照的站点列表（desktop 传「启用 − 自动停用」后的列表；缺省 enabledSites）。 */
+  listSites?: () => Array<{ id: string, name: string }>
 }
 
 /** 状态条芯片：逐源就绪状态（desktop/TV/mobile 渲染口径共用）。 */
@@ -92,7 +102,8 @@ export function useCrossSearchSession(deps: CrossSearchSessionDeps = {}) {
     lastSummaryOutcomes = []
     results.value = []
     truncated.value = false
-    chips.value = siteStore.enabledSites.map(s => ({ siteId: s.id, siteName: s.name, status: 'pending', count: 0 }))
+    const snapshot = deps.listSites ? deps.listSites() : siteStore.enabledSites
+    chips.value = snapshot.map(s => ({ siteId: s.id, siteName: s.name, status: 'pending', count: 0 }))
     loading.value = true
     try {
       // 渐进回调驱动上屏；最终 await 值与渐进状态同口径（同排序同截断），覆盖不闪变。
@@ -105,6 +116,8 @@ export function useCrossSearchSession(deps: CrossSearchSessionDeps = {}) {
           truncated.value = s.truncated
           lastSummaryOutcomes = s.outcomes
         },
+        ...(deps.siteFilter ? { siteFilter: deps.siteFilter } : {}),
+        ...(deps.recordHealth ? { recordHealth: deps.recordHealth } : {}),
       })
       // B1：abort 同步 resolve 旧轮的 await 续体——换词后落在这里的是旧关键词快照，直接丢弃
       if (currentAbort !== round) return []
@@ -146,7 +159,12 @@ export function useCrossSearchSession(deps: CrossSearchSessionDeps = {}) {
     if (chip) chip.status = 'pending'
     try {
       const outcome = await film.retrySourceSearch(siteId, q)
-      if (outcome && currentAbort === round) applySourceOutcome(outcome)
+      if (outcome && currentAbort === round) {
+        applySourceOutcome(outcome)
+        // 批次 E（审查 #3）：手动重试也是一次真实搜索成败——成功要清 failStreak，
+        // 否则「重试明明成功、下次失败仍按连败升级」跟阶梯目标矛盾
+        deps.recordHealth?.([outcome])
+      }
     }
     finally {
       retryingSiteId.value = null

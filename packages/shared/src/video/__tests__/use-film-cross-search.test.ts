@@ -369,3 +369,41 @@ describe('retrySourceSearch 单源重试', () => {
     expect(await film.retrySourceSearch('不存在', 'kw')).toBeNull()
   })
 })
+
+describe('批次 E：搜索健康接线（recordHealth / siteFilter）', () => {
+  it('recordHealth 只在轮次收尾交付全部 outcomes（含失败/超时源）', async () => {
+    vi.useFakeTimers()
+    addSites([{ id: 'oksrc' }, { id: 'deadsrc' }])
+    const kw = 'health-outcomes'
+    stubSearch('oksrc', async () => ({ page: 1, pageCount: 1, total: 1, list: [kvod(kw, 'o1')] }))
+    stubSearch('deadsrc', async () => { throw new Error('boom') })
+
+    const film = useFilm()
+    const batches: any[][] = []
+    await film.crossSourceSearch(kw, { recordHealth: o => batches.push(o) })
+    expect(batches).toHaveLength(1)
+    expect(batches[0].map(o => o.siteId).sort()).toEqual(['deadsrc', 'oksrc'])
+    expect(batches[0].find(o => o.siteId === 'deadsrc')?.ok).toBe(false)
+  })
+
+  it('siteFilter 排除站点：不参与网络轮次，也不出现在 outcomes', async () => {
+    addSites([{ id: 'keep' }, { id: 'drop' }])
+    const kw = 'health-filter'
+    let droppedAsked = 0
+    stubSearch('keep', async () => ({ page: 1, pageCount: 1, total: 1, list: [kvod(kw, 'k1')] }))
+    stubSearch('drop', async () => {
+      droppedAsked++
+      return { page: 1, pageCount: 1, total: 1, list: [kvod(kw, 'd1')] }
+    })
+
+    const film = useFilm()
+    const batches: any[][] = []
+    const hits = await film.crossSourceSearch(kw, {
+      siteFilter: site => site.id !== 'drop',
+      recordHealth: o => batches.push(o),
+    })
+    expect(hits.map(h => h.video.id)).toEqual(['k1'])
+    expect(droppedAsked).toBe(0)
+    expect(batches[0].map(o => o.siteId)).toEqual(['keep'])
+  })
+})

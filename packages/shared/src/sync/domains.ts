@@ -30,6 +30,8 @@ import { useSyncStore } from './store'
 
 // video stores
 import { useSiteStore } from '../video/stores/site'
+// live stores
+import { useLiveFavoriteStore } from '../live/stores/live-favorite'
 import { useFavoriteStore } from '../video/stores/favorite'
 import { useHistoryStore, MAX_HISTORY as VIDEO_HISTORY_MAX } from '../video/stores/history'
 import { usePlayerStore } from '../video/stores/player'
@@ -327,6 +329,20 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
       // 变异验证占位删除标记
       { name: 'autoCheckUpdates', get: (s: any) => s.autoCheckUpdates, set: (s: any, v) => s.autoCheckUpdates = v },
     ],
+  },
+  // ---- live ----
+  // 频道收藏（批次 F）：URL 主键 + name/group/iptvSourceId 回退匹配（重 sync URL 轮换
+  // 后收藏标记不丢）。最近观看刻意不进 sync——「最近在哪台设备看的」跨设备无意义
+  //（stores/live-favorite.ts 有同名注释）。
+  {
+    kind: 'collection',
+    name: 'live-favorite',
+    listField: 'favorites',
+    list: () => useLiveFavoriteStore().favorites,
+    write: items => { useLiveFavoriteStore().favorites = items },
+    key: f => f.url,
+    ts: f => f.addedAt || 0,
+    cap: 500,
   },
   // ---- novel ----
   {

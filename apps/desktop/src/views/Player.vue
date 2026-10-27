@@ -10,6 +10,9 @@ import { usePlayerStore } from '@zplayer/shared/video'
 import { useIntroSkip } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
+import { isSourceSearchDisabled } from '@zplayer/shared/video'
+import { useSiteHealthStore } from '@/stores/site-health'
+import { useSiteHealth } from '@/composables/useSiteHealth'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyUrl, proxyResourceUrl } from '@/api/http'
 import { useFilm, useSourceSwitch, type SourceSwitchCandidate, type CandidateMeasure } from '@zplayer/shared/video'
@@ -52,6 +55,9 @@ const favoriteStore = useFavoriteStore()
 const videoMiniStore = useVideoMiniPlayerStore()
 const { getPlayUrl } = useFilm()
 const { loadSwitchTarget, searchAlternatives } = useSourceSwitch()
+// 批次 E：自动换源链的搜索健康接线（siteFilter + recordHealth）
+const healthStore = useSiteHealthStore()
+const { recordSearchOutcomes } = useSiteHealth()
 const resolvePlaybackSource = usePlaybackSourceResolver()
 const message = useMessage()
 const cache = useVideoCache()
@@ -1367,6 +1373,10 @@ async function autoSwitchSource(reason: string): Promise<boolean> {
       year: filmYear.value || undefined,
       excludeSiteId: siteStore.currentSiteId || undefined,
       limit: 5,
+      // 批次 E：自动换源链与搜索页/换源面板同口径——跳过自动停用源 + 轮次收尾落健康
+      //（死源最该被阶梯拦住的就是这条自动恢复路径）
+      siteFilter: site => !isSourceSearchDisabled(healthStore.results[site.id]),
+      recordHealth: outcomes => { recordSearchOutcomes(outcomes) },
     })
     if (!candidates.length) {
       message.warning(`没有其他可用源（${reason}）`)

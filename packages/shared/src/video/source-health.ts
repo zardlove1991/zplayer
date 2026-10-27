@@ -21,12 +21,13 @@ import type {
   SourceHealthRecordBase,
   SourceHealthStoreApi,
   SourceProbeOutcome,
+  SourceSearchHealthState,
 } from '../core/source-health'
 
 export type HealthStatus = SourceHealthRecordBase['status']
 export type CapabilityStatus = 'ok' | 'fail'
 
-export interface SiteHealth extends SourceHealthRecordBase {
+export interface SiteHealth extends SourceHealthRecordBase, SourceSearchHealthState {
   siteId: string
   categoryCount?: number
   /** 能力分项。缺键 = 未探测（向后兼容老记录，见 docs/SITE-HEALTH-CAPABILITIES-SPEC.md） */
@@ -91,6 +92,10 @@ async function probeSiteHealth(site: Site): Promise<SourceProbeOutcome> {
 /** 视频源健康检测器工厂：各端传入自己的健康 store（id 保持原值） */
 export function createSiteHealthChecker(
   useHealthStore: () => SourceHealthStoreApi<SiteHealth>,
+  opts: {
+    /** 写入前合并旧记录（批次 E：桌面保留搜索阶梯字段；mobile/TV 不传=整体覆盖） */
+    mergeRecord?: (fresh: SiteHealth, prev: SiteHealth | undefined) => SiteHealth
+  } = {},
 ) {
   return createSourceHealthChecker<Site, SiteHealth>({
     useStore: useHealthStore,
@@ -108,6 +113,7 @@ export function createSiteHealthChecker(
     getId: site => site.id,
     listCandidates: () => useSiteStore().enabledSites,
     isEnabled: site => site.enabled,
+    ...(opts.mergeRecord ? { mergeRecord: opts.mergeRecord } : {}),
   })
 }
 
@@ -123,3 +129,14 @@ export const isSiteHealthStale = siteHealthFormat.isStale
 export const siteHealthDotClassFor = siteHealthFormat.dotClassFor
 export const formatSiteHealthRelativeTime = siteHealthFormat.formatRelativeTime
 export { SOURCE_HEALTH_STALE_MS as SITE_HEALTH_STALE_MS, SOURCE_HEALTH_EXPIRED_MS as SITE_HEALTH_EXPIRED_MS } from '../core/source-health'
+/** 搜索自动停用阶梯（批次 E）：UI 与桌面搜索链直接从 @zplayer/shared/video 取 */
+export {
+  applySearchOutcome,
+  describeSourceDisable,
+  isSourceSearchDisabled,
+  SOURCE_SEARCH_DISABLE_LADDER_MS,
+  SOURCE_SEARCH_DISABLED_PERMANENT,
+  SOURCE_SEARCH_FAIL_THRESHOLD,
+  SOURCE_SEARCH_INVALIDATE_MS,
+} from '../core/source-health'
+export type { SourceSearchHealthState } from '../core/source-health'

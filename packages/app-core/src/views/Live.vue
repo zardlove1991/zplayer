@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NEmpty, NIcon, NInput, NModal, NPopover, NSpin, useMessage } from 'naive-ui'
-import { Add, PulseOutline, Refresh, TrashOutline, TvOutline } from '@vicons/ionicons5'
+import { NButton, NEmpty, NIcon, NInput, NModal, NPopover, NRadioGroup, NRadioButton, NSpin, useMessage } from 'naive-ui'
+import { Add, DownloadOutline, PulseOutline, Refresh, SpeedometerOutline, Star, StarOutline, TrashOutline, TvOutline } from '@vicons/ionicons5'
 import type { Channel } from '@zplayer/shared/live'
 import { isSyncStale } from '@zplayer/shared/live'
 import type { LiveHealth } from '@zplayer/shared/live'
+import { serializeM3u } from '@zplayer/shared/live'
 import { useIptvStore } from '@zplayer/shared/live'
 import { useChannelStore } from '@zplayer/shared/live'
 import { useEpgStore } from '@zplayer/shared/live'
 import { useLiveHealthStore } from '@zplayer/shared/live'
+import { useLiveFavoriteStore, buildFavoriteIndex, matchesFavoriteIndex } from '@zplayer/shared/live'
+import { useChannelProbeStore } from '@zplayer/shared/live'
+import { isChannelProbeAvailable, useChannelProbe } from '@zplayer/shared/live'
 import { useLiveSourceSync } from '@zplayer/shared/live'
 import { useLiveHealth } from '@zplayer/shared/live'
 import { dotClassFor, formatRelativeTime, pruneOrphans, summarizeTestResult } from '@zplayer/shared/live'
@@ -22,6 +26,10 @@ import { getAppPlatform, type ChannelSpeedResult } from '@zplayer/app-core/platf
 //   （NPopover 焦点穿透风险）。
 // - channelPageSize：tv 100（1000+ 频道全量挂焦点候选会逐键卡顿，分组内分页 +
 //   「加载更多」）；desktop 缺省全量渲染。
+// 批次 F（频道探活/收藏/导出 M3U）同样按注入降级：探活 transport 由端侧
+// setChannelProbeTransport 注入（desktop 有、tv/mobile 暂无 → probeAvailable=false，
+// 测活按钮与 chip 不渲染）；收藏星/三视图/导出两端共用（tv 可用遥控焦点操作
+// fav-btn / probe-chip，视图切换 n-radio 焦点适配后置）。
 // TV 焦点用 data-tv-focus 属性标记（desktop 无副作用），.tv-focused 态与 :hover
 // 并列（desktop 空匹配）。
 
@@ -32,9 +40,17 @@ const iptvStore = useIptvStore()
 const channelStore = useChannelStore()
 const epgStore = useEpgStore()
 const liveHealthStore = useLiveHealthStore()
+const liveFavoriteStore = useLiveFavoriteStore()
+const probeStore = useChannelProbeStore()
 const { checkOne, checkAllInBackground } = useLiveHealth()
 const { syncSource: syncLiveSource, whenSourceSynced, syncingSourceIds } = useLiveSourceSync()
 const message = useMessage()
+
+// ─── 批次 F：频道探活 + 频道收藏/最近 + 导出 M3U ───
+// 探活传输层由端侧注入（desktop main.js installChannelProbeTransport；TV/mobile
+// 暂不注入 → probeAvailable=false，测活入口与探活列都不渲染，行为可预期降级）。
+const probeAvailable = isChannelProbeAvailable()
+const { probeResultOf, probeOne, probeMany, cancelBatch: cancelProbeBatch, batchProgress } = useChannelProbe()
 
 const loading = shallowRef(false)
 const activeGroup = ref('')
@@ -84,6 +100,104 @@ watch(activeGroup, () => {
 })
 function loadMoreChannels() {
   visibleCount.value += PAGE_SIZE
+}
+
+// ─── 批次 F：三视图（全部=分组双栏 / 收藏 / 最近）───
+const viewMode = ref<'all' | 'favorite' | 'recent'>('all')
+
+/** 收藏索引（审查 #7）：频道行逐台判断收藏态走 Set O(1)，不逐台线性扫收藏表 */
+const favIndex = computed(() => buildFavoriteIndex(liveFavoriteStore.favorites))
+
+function isFav(ch: Channel): boolean {
+  return matchesFavoriteIndex(favIndex.value, ch)
+}
+
+/** 收藏频道（当前源内；URL 主键 + name/group/iptvSourceId 回退匹配，见 live-favorite store） */
+const favoriteChannels = computed(() =>
+  currentChannels.value.filter(c => matchesFavoriteIndex(favIndex.value, c)),
+)
+
+/** 最近观看：已知频道用真身（保 EPG/多线路/收藏面），URL 已不在任何源里的降级伪频道（仅可播） */
+const recentChannels = computed<Channel[]>(() =>
+  liveFavoriteStore.recents.map((r) => {
+    const known = channelStore.channels.find(c => c.routes.some(rt => rt.url === r.url))
+    return known ?? {
+      id: `recent::${r.url}`,
+      name: r.name,
+      group: r.group,
+      routes: [{ url: r.url }],
+      iptvSourceId: r.iptvSourceId,
+    }
+  }),
+)
+
+/** 当前视图的渲染列表（all=分组内分页；favorite/recent=扁平全量） */
+const listChannels = computed<Channel[]>(() => {
+  if (viewMode.value === 'favorite') return favoriteChannels.value
+  if (viewMode.value === 'recent') return recentChannels.value
+  return visibleChannels.value
+})
+
+function toggleFav(ch: Channel): void {
+  const url = ch.routes[0]?.url
+  if (!url) return
+  const on = liveFavoriteStore.toggleFavorite({ url, name: ch.name, group: ch.group, iptvSourceId: ch.iptvSourceId })
+  message.info(on ? `已收藏「${ch.name}」` : `已取消收藏「${ch.name}」`)
+}
+
+// ─── 批次 F：频道探活（transport 注入端可用）───
+function probeOf(ch: Channel) {
+  return probeResultOf(ch.id)
+}
+
+/** 探活 chip 的悬浮说明（结论 + 耗时 + 吞吐 + 原因 + 可重测）。 */
+function probeTitle(ch: Channel): string {
+  if (probeStore.isProbing(ch.id)) return '测活中…'
+  const r = probeOf(ch)
+  if (!r) return '点击测活（入口 → master → 分片三级校验 + 吞吐采样）'
+  const verdict = { ok: '可播', slow: '可达但吞吐不足（限速）', dead: '不可播', unknown: '未知' }[r.status]
+  const parts = [`结论：${verdict}`]
+  if (r.latencyMs != null) parts.push(`耗时 ${r.latencyMs}ms`)
+  if (r.bitrateKbps != null) parts.push(`吞吐 ~${r.bitrateKbps} kbps`)
+  if (r.error) parts.push(r.error)
+  parts.push('点击重测')
+  return parts.join(' · ')
+}
+
+/** 点探活结果即重测该频道（失败结论 2 分钟 TTL，允许快速重试）。 */
+async function probeChannelNow(ch: Channel): Promise<void> {
+  if (!probeAvailable || probeStore.isProbing(ch.id)) return
+  await probeOne(ch)
+}
+
+async function runBatchProbe(): Promise<void> {
+  if (!probeAvailable || batchProgress.value.running) return
+  await probeMany(currentChannels.value)
+}
+
+// ─── 批次 F：导出 M3U（当前视图口径；收藏视图导收藏、其余导当前源全部）───
+function exportM3uFile(): void {
+  const list = viewMode.value === 'all' ? currentChannels.value : listChannels.value
+  if (!list.length) {
+    message.warning('暂无可导出的频道')
+    return
+  }
+  const blob = new Blob([serializeM3u(list)], { type: 'audio/x-mpegurl' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  const safeName = (iptvStore.currentSource?.name || 'live').replace(/[\\/:*?"<>|\s]+/g, '_')
+  a.download = `zplayer-${safeName}.m3u`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  message.success(`已导出 ${list.length} 个频道（可供 VLC / PotPlayer 使用）`)
+}
+
+function pushRecentOf(channel: Channel): void {
+  const url = channel.routes[0]?.url
+  if (url)
+    liveFavoriteStore.pushRecent({ url, name: channel.name, group: channel.group, iptvSourceId: channel.iptvSourceId })
 }
 
 const isCurrentSourceSyncing = computed(() => syncingSourceIds.value.has(iptvStore.currentSourceId))
@@ -248,6 +362,7 @@ async function playChannel(ch: Channel) {
     message.warning('频道线路不存在，请刷新直播源')
     return
   }
+  pushRecentOf(channel)
   router.push({
     name: 'LivePlayer',
     query: {
@@ -267,6 +382,14 @@ onMounted(() => {
   }, 60_000)
   // 先清已删源的孤儿健康记录再后台检测（对齐 video/novel/comic 启动约定）
   liveHealthStore.results = pruneOrphans(liveHealthStore.results, iptvStore.sources.map(s => s.id))
+  // 探活结果孤儿清理：重 sync 后 id 变化的旧结论作废（channel store 持久化，启动时即有数据）。
+  // 「最近」视图的伪频道键（recent::<url>）一并保留——它们不在 channels 表里但不该被清（审查 #4）；
+  // 随 recents（上限 20、URL 去重）自然更替，不会无限膨胀。
+  if (channelStore.channels.length || liveFavoriteStore.recents.length)
+    probeStore.pruneOrphans([
+      ...channelStore.channels.map(c => c.id),
+      ...liveFavoriteStore.recents.map(r => `recent::${r.url}`),
+    ])
   checkAllInBackground()
 })
 
@@ -275,6 +398,8 @@ onUnmounted(() => {
     clearInterval(epgTimer)
     epgTimer = null
   }
+  // 批量测活在途即中止（结果已出的保留）
+  cancelProbeBatch()
 })
 
 onActivated(() => {
@@ -309,6 +434,27 @@ onActivated(() => {
       </div>
       <div class="live-header-actions">
         <span class="live-badge"><span class="live-dot"></span>直播</span>
+        <n-radio-group v-if="channelStore.channels.length" v-model:value="viewMode" size="small" class="view-toggle">
+          <n-radio-button value="all">全部</n-radio-button>
+          <!-- 计数与收藏视图同口径（当前源）——全局收藏数会跟下方列表对不上（审查 #5） -->
+          <n-radio-button value="favorite">收藏{{ favoriteChannels.length || '' }}</n-radio-button>
+          <n-radio-button value="recent">最近{{ liveFavoriteStore.recents.length || '' }}</n-radio-button>
+        </n-radio-group>
+        <n-button
+          v-if="probeAvailable && currentChannels.length"
+          size="small"
+          quaternary
+          data-tv-focus
+          :loading="batchProgress.running"
+          @click="batchProgress.running ? cancelProbeBatch() : runBatchProbe()"
+        >
+          <template #icon><n-icon><SpeedometerOutline /></n-icon></template>
+          {{ batchProgress.running ? `测活 ${batchProgress.done}/${batchProgress.total}` : '批量测活' }}
+        </n-button>
+        <n-button v-if="channelStore.channels.length" size="small" quaternary data-tv-focus @click="exportM3uFile">
+          <template #icon><n-icon><DownloadOutline /></n-icon></template>
+          导出
+        </n-button>
         <n-button size="small" type="primary" data-tv-focus @click="openSourceManager">
           <template #icon><n-icon><Add /></n-icon></template>
           添加源
@@ -350,10 +496,10 @@ onActivated(() => {
       <p class="loading-text">正在加载频道...</p>
     </div>
 
-    <!-- 双栏：左分组 + 右频道（焦点几何最近邻天然支持左右穿越） -->
+    <!-- 双栏：左分组 + 右频道（焦点几何最近邻天然支持左右穿越）；收藏/最近视图扁平无分组栏 -->
     <div v-else class="live-body">
-      <!-- Left: group sidebar -->
-      <div class="group-sidebar">
+      <!-- Left: group sidebar（全部视图专属） -->
+      <div v-if="viewMode === 'all'" class="group-sidebar">
         <button
           v-for="g in currentGroups"
           :key="g"
@@ -370,7 +516,7 @@ onActivated(() => {
       <!-- Right: channel list -->
       <div class="channel-panel">
         <div
-          v-for="ch in visibleChannels"
+          v-for="ch in listChannels"
           :key="ch.id"
           class="channel-item"
           :class="{ playing: playingChannelId === ch.id }"
@@ -397,8 +543,37 @@ onActivated(() => {
               </div>
             </template>
           </div>
+          <span v-if="probeOf(ch)?.codec" class="codec-tag" title="H.265 编码，部分设备可能不支持硬解">H.265</span>
+          <template v-if="probeAvailable">
+            <button
+              class="probe-chip"
+              :class="`probe-${probeOf(ch)?.status ?? 'unknown'}`"
+              :title="probeTitle(ch)"
+              data-tv-focus
+              @click.stop="probeChannelNow(ch)"
+            >
+              <span v-if="probeStore.isProbing(ch.id)" class="speed-loading"><NSpin :size="10" /></span>
+              <template v-else-if="probeOf(ch)">
+                <span v-if="probeOf(ch)!.status === 'slow'">限速</span>
+                <span v-else-if="probeOf(ch)!.timedOut">超时</span>
+                <span v-else-if="probeOf(ch)!.status === 'dead'">失效</span>
+                <span v-else-if="probeOf(ch)!.bitrateKbps">{{ (probeOf(ch)!.bitrateKbps! / 1000).toFixed(1) }}M</span>
+                <span v-else>正常</span>
+              </template>
+              <span v-else>测活</span>
+            </button>
+          </template>
           <span v-if="ch.routes.length > 1" class="channel-routes">{{ ch.routes.length }}线</span>
-          <template v-if="speedTestEnabled">
+          <button
+            class="fav-btn"
+            :class="{ on: isFav(ch) }"
+            :title="isFav(ch) ? '取消收藏' : '收藏频道'"
+            data-tv-focus
+            @click.stop="toggleFav(ch)"
+          >
+            <n-icon :size="13"><Star v-if="isFav(ch)" /><StarOutline v-else /></n-icon>
+          </button>
+          <template v-if="speedTestEnabled && viewMode === 'all'">
             <span
               v-if="channelSpeeds.get(ch.id)"
               class="channel-speed"
@@ -421,14 +596,18 @@ onActivated(() => {
           <span v-if="playingChannelId === ch.id" class="playing-indicator"><span class="playing-dot" /></span>
         </div>
         <button
-          v-if="PAGE_SIZE && activeChannels.length > visibleCount"
+          v-if="PAGE_SIZE && viewMode === 'all' && activeChannels.length > visibleCount"
           class="load-more"
           data-tv-focus
           @click="loadMoreChannels"
         >
           加载更多（{{ visibleCount }}/{{ activeChannels.length }}）
         </button>
-        <n-empty v-if="!activeChannels.length" description="该分组暂无频道" class="group-empty" />
+        <n-empty
+          v-if="!listChannels.length"
+          :description="viewMode === 'favorite' ? '还没有收藏的频道（点击频道行 ★ 收藏）' : viewMode === 'recent' ? '还没有观看记录' : '该分组暂无频道'"
+          class="group-empty"
+        />
       </div>
     </div>
 
@@ -779,6 +958,55 @@ onActivated(() => {
   border-radius: 999px;
   flex-shrink: 0;
 }
+
+/* ─── 批次 F：探活 chip / H.265 徽标 / 收藏星 ─── */
+.view-toggle { flex-shrink: 0; }
+.probe-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+.probe-chip:hover, .probe-chip.tv-focused { border-color: var(--accent); color: var(--text-primary); }
+.probe-chip.probe-ok { color: var(--health-ok, #4caf50); border-color: color-mix(in srgb, var(--health-ok, #4caf50) 40%, transparent); }
+.probe-chip.probe-slow { color: var(--health-warn, #ffa726); border-color: color-mix(in srgb, var(--health-warn, #ffa726) 40%, transparent); }
+.probe-chip.probe-dead { color: var(--health-bad, #f44336); border-color: color-mix(in srgb, var(--health-bad, #f44336) 40%, transparent); }
+.codec-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #c084fc;
+  border: 1px solid color-mix(in srgb, #c084fc 45%, transparent);
+  background: color-mix(in srgb, #c084fc 10%, transparent);
+}
+.fav-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.fav-btn:hover, .fav-btn.tv-focused { color: var(--warning); background: var(--bg-hover); }
+.fav-btn.on { color: var(--warning); }
 .channel-speed {
   font-size: 10px;
   font-weight: 600;

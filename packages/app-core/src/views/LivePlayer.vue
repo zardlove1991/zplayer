@@ -11,6 +11,7 @@ import {
   renderCatchupUrl,
   useChannelStore,
   useEpgStore,
+  useLiveFavoriteStore,
 } from '@zplayer/shared/live'
 import { usePlayerStore } from '@zplayer/shared/video'
 import {
@@ -38,6 +39,7 @@ const router = useRouter()
 const playerStore = usePlayerStore()
 const channelStore = useChannelStore()
 const epgStore = useEpgStore()
+const liveFavoriteStore = useLiveFavoriteStore()
 const message = useMessage()
 
 const hooks = getAppPlatform().livePlayer ?? {}
@@ -444,6 +446,7 @@ function switchRoute(index: number) {
 
 function switchChannel(ch: Channel) {
   if (ch.id === channelId.value) return
+  prevChannel = snapshotCurrentChannel() ?? prevChannel
   channelName.value = ch.name
   channelId.value = ch.id
   channelGroup.value = ch.group
@@ -452,6 +455,80 @@ function switchChannel(ch: Channel) {
   channelTvgId.value = ch.tvgId || ''
   replayProgram.value = null
   startPlay()
+  showOsd(ch.name)
+  pushRecentOfCurrent()
+}
+
+// ─── 批次 F：切台 OSD + Backspace 上一台 + 最近观看 ───
+
+/** 切台 OSD（LibreTV 同款 2.5s 自动消失） */
+const osdText = ref('')
+let osdTimer: ReturnType<typeof setTimeout> | null = null
+function showOsd(text: string) {
+  osdText.value = text
+  if (osdTimer) clearTimeout(osdTimer)
+  osdTimer = setTimeout(() => { osdText.value = '' }, 2500)
+}
+
+interface PrevChannelSnapshot {
+  id: string
+  name: string
+  group: string
+  tvgId: string
+  routes: ChannelRoute[]
+  routeIndex: number
+}
+
+/** 单槽上一台记忆（LibreTV Backspace 同款）：切台压栈当前台，Backspace 互换一次 */
+let prevChannel: PrevChannelSnapshot | null = null
+
+function snapshotCurrentChannel(): PrevChannelSnapshot | null {
+  if (!channelId.value || !routes.value.length) return null
+  return {
+    id: channelId.value,
+    name: channelName.value,
+    group: channelGroup.value,
+    tvgId: channelTvgId.value,
+    routes: [...routes.value],
+    routeIndex: routeIndex.value,
+  }
+}
+
+function applyChannelSnapshot(s: PrevChannelSnapshot) {
+  channelName.value = s.name
+  channelId.value = s.id
+  channelGroup.value = s.group
+  routes.value = s.routes
+  routeIndex.value = s.routeIndex
+  channelTvgId.value = s.tvgId
+  replayProgram.value = null
+}
+
+/** 最近观看落库（URL 去重、上限 20，Live 页「最近」视图消费） */
+function pushRecentOfCurrent() {
+  const url = routes.value[routeIndex.value]?.url || routes.value[0]?.url
+  if (!url || !channelId.value) return
+  const iptvSourceId = channelStore.getChannelById(channelId.value)?.iptvSourceId || ''
+  liveFavoriteStore.pushRecent({ url, name: channelName.value, group: channelGroup.value, iptvSourceId })
+}
+
+function goPrevChannel() {
+  if (!prevChannel) return
+  const target = prevChannel
+  prevChannel = snapshotCurrentChannel() // 互换：再按一次 Backspace 可切回
+  applyChannelSnapshot(target)
+  startPlay()
+  showOsd(target.name)
+  pushRecentOfCurrent()
+}
+
+/** Backspace 上一台（desktop nativeControls 态；输入框内退格不劫持；观影室跟随态禁用） */
+function onKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Backspace' || !hooks.nativeControls || syncDisableControls.value) return
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  e.preventDefault()
+  goPrevChannel()
 }
 
 function goBack() {
@@ -466,6 +543,7 @@ function handleRemoteChannelChange(state: import('@zplayer/shared/watch-room').L
   // 本机有该频道时同步元信息（选中态 / 组 / EPG）
   const ch = channelsInGroup.value.find((x: Channel) => x.id === state.channelId)
   if (ch) {
+    prevChannel = snapshotCurrentChannel() ?? prevChannel
     channelName.value = ch.name
     channelId.value = ch.id
     channelGroup.value = ch.group
@@ -477,6 +555,18 @@ function handleRemoteChannelChange(state: import('@zplayer/shared/watch-room').L
   // 已知限制：房员收到的是房主渲染好的回放 URL，但本端无 replayProgram，徽标仍显示「直播」。
   // 语义同步需扩展 LiveState schema，暂不做——房员本就禁用本地控件，失败走「等待房主切换」。
   loadStream(state.channelUrl, { resetAttemptedRoutes: true })
+  showOsd(state.channelName || ch?.name || '频道')
+  // 最近观看按房主广播的 state 落库——ch 未命中本地频道表时本机 refs 还是上一台，
+  // 走 pushRecentOfCurrent 会把旧台记成新观看（审查 #1）
+  if (state.channelUrl && state.channelName) {
+    const known = ch ?? channelStore.channels.find(c => c.routes.some(rt => rt.url === state.channelUrl))
+    liveFavoriteStore.pushRecent({
+      url: state.channelUrl,
+      name: state.channelName,
+      group: known?.group || channelGroup.value,
+      iptvSourceId: known?.iptvSourceId || '',
+    })
+  }
 }
 
 let unsubscribeRemote: (() => void) | null = null
@@ -504,6 +594,7 @@ onMounted(() => {
     return
   }
   startPlay()
+  pushRecentOfCurrent()
 
   // 60s 触发节目单响应式更新（进度前进 / 节目切换）
   playerTick = setInterval(() => {
@@ -519,6 +610,8 @@ onMounted(() => {
   unsubscribeRemote = subscribeLiveRemote(handleRemoteChannelChange)
   // syncDisableControls 状态由 useLiveSync 推送
   window.addEventListener(LIVE_REMOTE_DISABLE_EVENT, onDisableChanged)
+  // Backspace 上一台（批次 F，desktop nativeControls 态）
+  window.addEventListener('keydown', onKeydown)
 })
 
 onUnmounted(() => {
@@ -530,10 +623,15 @@ onUnmounted(() => {
     clearInterval(dvrTimer)
     dvrTimer = null
   }
+  if (osdTimer) {
+    clearTimeout(osdTimer)
+    osdTimer = null
+  }
   destroyPlayer()
   unsubscribeRemote?.()
   unsubscribeRemote = null
   window.removeEventListener(LIVE_REMOTE_DISABLE_EVENT, onDisableChanged)
+  window.removeEventListener('keydown', onKeydown)
 })
 
 // 暴露 channel refs / playUrl 给端外层桥接（desktop 用 useLiveSync 监听）
@@ -581,6 +679,11 @@ defineExpose({
         <div v-else-if="error" class="error-mask">
           <span class="error-text">{{ error }}</span>
         </div>
+
+        <!-- 切台 OSD（批次 F）：2.5s 自动消失 -->
+        <transition name="osd-fade">
+          <div v-if="osdText" class="channel-osd">{{ osdText }}</div>
+        </transition>
 
         <div class="player-topbar">
           <button class="back-btn" data-tv-focus title="返回" @click="goBack">
@@ -781,6 +884,28 @@ defineExpose({
   z-index: 10;
 }
 .error-text { font-size: 14px; color: var(--danger); }
+
+/* 切台 OSD（批次 F）：右上角浮现 2.5s，pointer-events 穿透不挡控制条 */
+.channel-osd {
+  position: absolute;
+  top: 56px;
+  right: 18px;
+  z-index: 12;
+  max-width: 60%;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+.osd-fade-enter-active, .osd-fade-leave-active { transition: opacity 0.25s, transform 0.25s; }
+.osd-fade-enter-from, .osd-fade-leave-to { opacity: 0; transform: translateY(-6px); }
 
 .player-topbar {
   position: absolute;
