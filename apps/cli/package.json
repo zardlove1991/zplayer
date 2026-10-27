@@ -1,0 +1,29 @@
+{
+  "name": "@zplayer/cli",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "zplayer CLI：与 App 同源逻辑的视频/直播源探针",
+  "bin": {
+    "zplayer": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@zplayer/shared": "workspace:*",
+    "commander": "^14.0.0",
+    "string-width": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "esbuild": "^0.25.0",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -24,3 +24,7 @@ export * from './sync/types'
 export * from './sync/crypto'
 // 来自 pinia store 文件的类型只能 type-only re-export（编译期擦除，不进模块图）
 export type { Site } from './video/stores/site'
+// 类型增强（等价 shared/src/global.d.ts 的作用域）：export type 把 store 文件拖进 CLI 的
+// tsc 程序后，其 { persist: true } 选项需要本增强才合法。type-only —— 编译期擦除，
+// 不会把插件拉进运行时 bundle（门禁②兜底）。
+import type {} from 'pinia-plugin-persistedstate'
