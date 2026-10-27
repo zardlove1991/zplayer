@@ -8,7 +8,8 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:cli-kit": "tsx scripts/verify-cli-kit.mts"
   },
   "exports": {
     ".": {
@@ -24,6 +25,13 @@
         "default": "./src/core/index.ts"
       },
       "types": "./src/core/index.ts"
+    },
+    "./cli-kit": {
+      "import": {
+        "types": "./src/cli-kit.ts",
+        "default": "./src/cli-kit.ts"
+      },
+      "types": "./src/cli-kit.ts"
     },
     "./ai": {
       "import": {
@@ -219,6 +227,7 @@
   "devDependencies": {
     "@types/md5": "^2.3.6",
     "@types/pako": "^2.0.3",
+    "tsx": "^4.19.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
