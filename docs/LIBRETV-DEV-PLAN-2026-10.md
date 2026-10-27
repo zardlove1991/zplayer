@@ -199,7 +199,7 @@ LibreTV 两条实测教训对照 zplayer 现状：①「删除广告段但保留
 
 ---
 
-## 批次 G（独立立项，可选）：首页内容发现层
+## 批次 G（独立立项，可选）：首页内容发现层（2026-10-27 已落地）
 
 ### LibreTV 对标依据
 - 三选一推荐源（douban / bangumi / hot-list），用户选择优先于部署者默认（touched 标记）；`src/lib/douban.ts`——服务端直连 `movie.douban.com/j/search_subjects` + 豆瓣 Referer + Chrome UA、失败降级公共代理、缓存 10min；`douban-weekly.ts`——60s API 影视榜单（豆瓣周榜 + 百度热播），六榜单 id 白名单、脏数据丢弃、主备实例回退、缓存 1h。

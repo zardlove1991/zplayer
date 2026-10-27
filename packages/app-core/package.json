@@ -27,6 +27,11 @@
       "import": { "types": "./src/composables/usePlaybackRecovery.ts", "default": "./src/composables/usePlaybackRecovery.ts" },
       "types": "./src/composables/usePlaybackRecovery.ts"
     },
+    "./components/DiscoverRail.vue": {
+      "import": { "types": "./src/components/DiscoverRail.vue", "default": "./src/components/DiscoverRail.vue" },
+      "types": "./src/components/DiscoverRail.vue",
+      "default": "./src/components/DiscoverRail.vue"
+    },
     "./components/SearchInput.vue": {
       "import": { "types": "./src/components/SearchInput.vue", "default": "./src/components/SearchInput.vue" },
       "types": "./src/components/SearchInput.vue"

@@ -5,10 +5,12 @@ import { NEmpty, NSkeleton, NInfiniteScroll, NPopover } from 'naive-ui'
 import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import TabBar from '@zplayer/app-core/components/TabBar.vue'
+import DiscoverRail from '@zplayer/app-core/components/DiscoverRail.vue'
 import { useSource } from '@zplayer/shared/video'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useHistoryStore } from '@zplayer/shared/video'
+import { useDiscoverStore } from '@zplayer/shared/video'
 import type { HistoryItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 
@@ -34,6 +36,7 @@ const siteStore = useSiteStore()
 const { currentAdapter, switchSite } = useSource()
 const { getCategories, getVideoList } = useFilm()
 const historyStore = useHistoryStore()
+const discoverStore = useDiscoverStore()
 const router = useRouter()
 
 // ─── 继续观看（第一档体验补齐）：本地历史中「有进度且未看完」的最近 8 条 ───
@@ -310,6 +313,15 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   <div class="home -no-drag">
     <PageHeader kicker="影视中心" title="首页" description="聚合多源影片，按分类快速浏览">
       <template #side>
+        <!-- 发现入口（批次 G，用户反馈「再隐蔽一点」）：收起态正文零占用，
+             入口只活在 header 这里——展开后正文渲染 DiscoverRail，收起按钮在 rail 头部 -->
+        <button
+          v-if="discoverStore.enabled && currentAdapter && discoverStore.collapsed"
+          class="discover-entry"
+          data-tv-focus
+          title="展开首页发现（热榜 / 豆瓣分类）"
+          @click="discoverStore.collapsed = false"
+        >发现 ▾</button>
         <!-- 继续观看快捷入口（右上角下拉，不占首屏——2026-09-29 按用户反馈重构） -->
         <n-popover v-if="continueWatching.length" trigger="click" placement="bottom-end" :width="300" :show="cwOpen" @update:show="v => cwOpen = v">
           <template #trigger>
@@ -342,8 +354,10 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 
     <!-- 未配置源：空态即引导（批次 H——不做向导：常驻可复得，加源成功后就地消散）。
          状态分支（三轮审核修）：导入链路不设 currentSiteId——「已有源但未选中」时
-         文案必须指向侧栏选择，不能再说「不内置任何内容源」对刚导入的用户撒谎 -->
+         文案必须指向侧栏选择，不能再说「不内置任何内容源」对刚导入的用户撒谎。
+         批次 G：发现区块当空态首屏内容——没配源也有热榜可看，点条目引导去配源 -->
     <div v-if="!currentAdapter" class="empty-wrap">
+      <DiscoverRail v-if="discoverStore.enabled" variant="empty" />
       <n-empty :description="hasSitesButNoneSelected
         ? `已有 ${siteCount} 个源，去左侧边栏选择一个开始浏览`
         : 'zplayer 不内置任何内容源。源由你添加，数据只存在你的设备上。'">
@@ -364,6 +378,9 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
     </div>
 
     <template v-else>
+      <!-- 发现区块（批次 G）：外部榜单内容层，不依赖任何配置源；设置里可关 -->
+      <DiscoverRail v-if="discoverStore.enabled" />
+
       <!-- 分类 tabs -->
       <div ref="categoryBarRef" class="category-bar">
         <TabBar :tabs="categoryTabs" v-model="activeCategory" />
@@ -543,6 +560,18 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   padding: 6px 12px; border-radius: var(--radius-md);
   border: 1px solid var(--border); background: var(--bg-surface);
   color: var(--text-primary); font-size: 13px; cursor: pointer;
+}
+
+/* 发现入口（批次 G）：比继续观看更低调——无边框 ghost 小字，hover 才浮出底色 */
+.discover-entry {
+  display: inline-flex; align-items: center;
+  padding: 6px 10px; border-radius: var(--radius-md);
+  border: none; background: transparent;
+  color: var(--text-muted); font-size: 12px; cursor: pointer;
+  font-family: inherit; transition: all 0.15s;
+}
+.discover-entry:hover, .discover-entry.tv-focused {
+  color: var(--accent); background: var(--bg-hover, transparent);
 }
 .cw-entry:hover { border-color: var(--accent); color: var(--accent); }
 .cw-badge {

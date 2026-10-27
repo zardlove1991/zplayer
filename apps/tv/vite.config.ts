@@ -54,6 +54,11 @@ function corsProxyPlugin(): Plugin {
             forwardHeaders['referer'] = 'https://vt.quark.cn/'
             forwardHeaders['user-agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
           }
+          // 豆瓣分类浏览（批次 G discover）：movie.douban.com 校验豆瓣域 Referer + Chrome UA
+          if (targetUrl.includes('movie.douban.com/j/search_subjects')) {
+            forwardHeaders['referer'] = 'https://movie.douban.com/explore'
+            forwardHeaders['user-agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          }
           // 豆瓣移动端 API 校验 Referer，缺失直接 400
           if (targetUrl.includes('m.douban.com')) {
             forwardHeaders['referer'] = 'https://m.douban.com/'
