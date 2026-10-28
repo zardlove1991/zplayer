@@ -20,6 +20,7 @@ import {
   ShareSocialOutline,
   ExtensionPuzzleOutline,
   BugOutline,
+  GlobeOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -52,6 +53,7 @@ const navGroups: NavGroup[] = [
       { id: 'emby', label: 'Emby', icon: ServerOutline },
       { id: 'share', label: '扫码分享', icon: ShareSocialOutline },
       { id: 'extension-bridge', label: '浏览器插件', icon: ExtensionPuzzleOutline },
+      { id: 'network', label: '网络', icon: GlobeOutline },
     ],
   },
   {

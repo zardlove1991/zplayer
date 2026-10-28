@@ -65,6 +65,53 @@ export function classifyFetchRejection(err: unknown, url: string): HttpError {
   return new HttpError({ kind: 'network', url, raw })
 }
 
+// ===== 主进程 IPC fetch（受限域名直走 + DoH 降级重试共用） =====
+
+/**
+ * 经主进程 Node fetch 发请求（undici 已挂 DoH lookup，见 electron/doh-service.js）。
+ * 返回 { data, statusCode }；网络/超时错误经 classifyFetchRejection 包装上抛。
+ */
+async function viaIpcFetch<T = any>(
+  url: string,
+  method: string,
+  headers: Record<string, string>,
+  body: string | undefined,
+  options: HttpRequestOptions,
+): Promise<HttpResponse<T>> {
+  let result: { data: T, statusCode: number }
+  try {
+    result = await window.electronAPI.invoke('zplayer:fetch', {
+      url,
+      method,
+      headers,
+      body,
+      timeout: options.timeout || 12000,
+      responseType: options.responseType,
+    })
+  }
+  catch (err) {
+    throw classifyFetchRejection(err, url)
+  }
+  if (options.responseType === 'arraybuffer' && typeof result.data === 'string') {
+    result.data = base64ToBytes(result.data) as any
+  }
+  return { data: result.data as T, statusCode: result.statusCode }
+}
+
+// DoH 开关面：模块级懒取一次（进程生命周期内配置只随重启变），失败按禁用处理
+let dohReroutePromise: Promise<boolean> | null = null
+function isDohRerouteEnabled(): Promise<boolean> {
+  dohReroutePromise ??= (window.electronAPI?.invoke('zplayer:doh:get') as Promise<any>)
+    .then(cfg => !!cfg?.active)
+    .catch(() => false)
+  return dohReroutePromise
+}
+
+/** 测试专用：清掉 DoH 开关面的懒取缓存（配置随重启变，生产路径无需重置）。 */
+export function resetDohRerouteForTest(): void {
+  dohReroutePromise = null
+}
+
 async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
   let url = options.url
   if (options.params) {
@@ -104,26 +151,10 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
   // window.electronAPI.invoke 走 preload contextBridge 透传到 ipcMain.handle('zplayer:fetch')。
   if (shouldUseIpc(url)) {
     console.log(`[ipc-fetch] ${options.method || 'GET'} ${redactSecretQuery(url).substring(0, 120)}`)
-    let result: { data: T, statusCode: number }
-    try {
-      result = await window.electronAPI.invoke('zplayer:fetch', {
-        url,
-        method,
-        headers,
-        body,
-        timeout: options.timeout || 12000,
-        responseType: options.responseType,
-      })
-    }
-    catch (err) {
-      throw classifyFetchRejection(err, url)
-    }
-    if (options.responseType === 'arraybuffer' && typeof result.data === 'string') {
-      result.data = base64ToBytes(result.data) as any
-    }
+    const result = await viaIpcFetch<T>(url, method, headers, body, options)
     const size = logSizeOf(result.data)
     console.log(`[ipc-fetch] → ${result.statusCode} ${size}b ${redactSecretQuery(url).substring(0, 80)}`)
-    return { data: result.data as T, statusCode: result.statusCode }
+    return result
   }
 
   // 其他域名 → 渲染层 web fetch：cookie 自带、DevTools 网络面板可见、HTTP 连接复用。
@@ -141,7 +172,15 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     }
     catch (err) {
       // 只包连接建立；resp.json()/text() 的解析错误不属于网络分类，保持原样上抛
-      throw classifyFetchRejection(err, url)
+      const classified = classifyFetchRejection(err, url)
+      // DoH 开启时网络层失败 → 降级主进程重试一次：渲染层 fetch 走 Chromium network
+      // service 的系统解析，污染域名在这层 connection refused（Chromium DoH 命令行开关
+      // 实测空操作，见 electron/doh-service.js 文件头），主进程 undici 带 DoH 能救回。
+      if (classified.kind === 'network' && await isDohRerouteEnabled()) {
+        console.log(`[ipc-fetch] doh-fallback ${options.method || 'GET'} ${redactSecretQuery(url).substring(0, 120)}`)
+        return viaIpcFetch<T>(url, method, headers, body, options)
+      }
+      throw classified
     }
     const contentType = resp.headers.get('content-type') || ''
     let data: any

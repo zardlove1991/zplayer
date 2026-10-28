@@ -34,6 +34,7 @@ import ShareSettings from '../components/settings/ShareSettings.vue'
 import ExtensionBridgeSettings from '../components/settings/ExtensionBridgeSettings.vue'
 import NewsSettings from '../components/settings/NewsSettings.vue'
 import DiscoverSettings from '../components/settings/DiscoverSettings.vue'
+import NetworkSettings from '../components/settings/NetworkSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
 import type { AiTransferInput, SyncTransferSnapshot } from '../components/settings/config-transfer'
 
@@ -77,7 +78,7 @@ const tmdbTransfer = ref<string>(settingStore.tmdbApiKey)
 
 const SETTINGS_SECTIONS = [
   'sources', 'rule-debug', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'tvbox', 'discover', 'news', 'emby', 'share', 'extension-bridge', 'about',
+  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'tvbox', 'discover', 'news', 'emby', 'share', 'extension-bridge', 'network', 'about',
 ] as const
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
@@ -147,6 +148,7 @@ function goSection(section: string) {
         <ExtensionBridgeSettings v-else-if="activeSection === 'extension-bridge'" />
         <DiscoverSettings v-else-if="activeSection === 'discover'" />
         <NewsSettings v-else-if="activeSection === 'news'" />
+        <NetworkSettings v-else-if="activeSection === 'network'" />
         <AboutSettings v-else />
       </KeepAlive>
     </main>

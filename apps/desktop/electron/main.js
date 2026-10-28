@@ -43,6 +43,11 @@ import { getGlobalShortcuts, initGlobalShortcuts, setGlobalShortcuts } from './s
 import { registerClipboardWatchService, startMagnetClipboardWatch } from './clipboard-watch-service.js'
 import { registerPetBridgeService } from './pet-bridge-service.js'
 import { ensureExtBridgeService, stopExtBridgeService, setExtBridgeSites, setExtBridgeSitesProvider, setExtBridgePlayHandler, setExtBridgeCollectionHandler, getExtBridgeStatus } from './extension-bridge-service.js'
+import { initDohService } from './doh-service.js'
+
+// DoH 解析（dns 污染网络下采集站被换到拦截 IP）：Chromium 开关必须 app ready 前 append，
+// undici dispatcher 也是启动期装配（配置只读一次，改动重启生效）——放在模块顶层。
+initDohService()
 
 // 自定义缓存协议 zplayer-cache:// 的特权注册（模块顶层、app ready 前）收编在
 // cache-protocol-service.js，main.js 只留薄注册。

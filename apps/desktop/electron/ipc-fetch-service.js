@@ -21,6 +21,7 @@ import { ipcMain, session } from 'electron'
 import { createRequire } from 'module'
 import { execFileSync } from 'node:child_process'
 import { buildResourceHeaders } from './cache-downloader.js'
+import { getDohConnectOptions } from './doh-service.js'
 import { hostNeedsProxy } from './host-policy.js'
 
 // ========== 纯函数（vitest 直测，无 Electron 依赖） ==========
@@ -122,8 +123,14 @@ const _rq = createRequire(import.meta.url)
 const { Agent: UndiciAgent } = _rq('undici')
 let _relaxedDispatcher = null
 function getRelaxedDispatcher() {
-  if (!_relaxedDispatcher)
-    _relaxedDispatcher = new UndiciAgent({ connect: RELAXED_TLS_CONNECT_OPTS })
+  if (!_relaxedDispatcher) {
+    // DoH 启用时 per-request dispatcher 也得挂同一 lookup（自定义 dispatcher 会绕过
+    // global dispatcher，见 doh-service.js 文件头第 2 层说明）；启动期装配，配置只读一次
+    const dohConnect = getDohConnectOptions()
+    _relaxedDispatcher = new UndiciAgent({
+      connect: dohConnect ? { ...RELAXED_TLS_CONNECT_OPTS, lookup: dohConnect.lookup } : RELAXED_TLS_CONNECT_OPTS,
+    })
+  }
   return _relaxedDispatcher
 }
 
