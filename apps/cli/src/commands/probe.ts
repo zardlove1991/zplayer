@@ -5,6 +5,7 @@
 import { Command, InvalidArgumentError } from 'commander'
 import { createRequire } from 'node:module'
 import { loadConfig, resolveCredentials } from '../config/store'
+import { DEFAULT_DOH_ENDPOINT, installDohResolver } from '../platform/doh'
 import { setVerboseLogging } from '../platform/node-fetch-client'
 import { applyStrictMobile } from '../probe/judge'
 import { probeLiveSource } from '../probe/live'
@@ -77,6 +78,8 @@ interface ProbeArgs {
   strict: boolean
   strictMobile: boolean
   verbose: boolean
+  /** --dns [url]：true = 用默认 DoH 端点；string = 自定义端点；undefined = 不启用 */
+  dns?: boolean | string
 }
 
 // 数字/时长类 flag 统一严格解析（parseArg 抛 InvalidArgumentError → runCli 退出码 2）：
@@ -118,6 +121,7 @@ export function registerProbeCommand(program: Command, io: CliIo): void {
     .option('--no-redact', '关闭 URL 凭据脱敏（默认开）')
     .option('--strict', 'degraded 也返回非 0', false)
     .option('--strict-mobile', '明文 http 源降级 degraded（模拟移动端限制）', false)
+    .option('--dns [url]', `用 DoH 解析绕过本地 DNS 污染（默认 ${DEFAULT_DOH_ENDPOINT}）`)
     .option('--verbose', '打印每个请求', false)
     .action(async (args: ProbeArgs) => {
       process.exitCode = await runProbe(args, io)
@@ -137,6 +141,21 @@ async function confirm(question: string): Promise<boolean> {
 
 async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
   setVerboseLogging(args.verbose)
+
+  // --dns：DoH 解析（必须在任何网络请求之前安装，provider / 探针共用全局 dispatcher）
+  if (args.dns) {
+    const endpoint = typeof args.dns === 'string' ? args.dns : DEFAULT_DOH_ENDPOINT
+    try {
+      const u = new URL(endpoint)
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('protocol')
+    }
+    catch {
+      io.stderr(`--dns 需要合法的 http(s) URL，收到：${endpoint}\n`)
+      return 2
+    }
+    installDohResolver(endpoint, { verbose: args.verbose })
+    io.stderr(`[dns] 使用 DoH：${endpoint}\n`)
+  }
 
   // --no-redact：TTY 二次确认（spec §10.3）
   if (!args.redact && process.stdout.isTTY) {

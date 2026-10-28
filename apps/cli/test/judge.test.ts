@@ -27,6 +27,8 @@ describe('judgeVideo', () => {
   it('搜索不自洽 = degraded search-no-self-hit；搜索抛错 = degraded search-error', () => {
     expect(judgeVideo({ ...OK_VIDEO, search: { hits: 0, selfHit: false } })).toEqual({ status: 'degraded', reason: 'search-no-self-hit' })
     expect(judgeVideo({ ...OK_VIDEO, search: { error: '解析失败' } })).toEqual({ status: 'degraded', reason: 'search-error' })
+    // 空目录（前 5 个分类全空）≠ 搜索接口坏了，单独报 no-anchor
+    expect(judgeVideo({ ...OK_VIDEO, search: { error: 'no-anchor' } })).toEqual({ status: 'degraded', reason: 'no-anchor' })
   })
 
   it('详情空 = degraded detail-empty', () => {

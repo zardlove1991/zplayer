@@ -132,8 +132,19 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
       // 重复请求既多一次往返，两次列表刷新还会让锚点错位
       let anchorList: CmsVideoList | undefined
       try {
-        anchorList = await scheduler.withRetry(hostOf(site.url), () => adapter.getVideoList!(categories[0]!.id, 1))
-        const first = anchorList.list[0]
+        // 锚点必须取非空分类：不少源的首个分类就是空列表（如 ffzy 电影片 total=0，
+        // 后面分类上千条）。只认 categories[0] 会把健康源误判成 search-error。
+        // 最多扫 10 个分类（空目录源不必无限试），取首个非空的作为锚点。
+        // 10 的依据：无尽资源前 5 个分类全空、第 6 个才有内容（实测 2026-10-28）。
+        for (const cat of categories.slice(0, 10)) {
+          const list = await scheduler.withRetry(hostOf(site.url), () => adapter.getVideoList!(cat.id, 1))
+          if (list.list.length) {
+            anchorList = list
+            break
+          }
+          anchorList ??= list
+        }
+        const first = anchorList?.list[0]
         if (!first?.name) {
           facts.search = { error: 'no-anchor' }
         }

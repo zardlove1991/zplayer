@@ -31,6 +31,9 @@ export function judgeVideo(facts: VideoFacts): Verdict {
     if (facts.capabilities?.search === false || facts.capabilities?.detail === false) {
       return { status: 'skipped', reason: 'capability-not-declared' }
     }
+    // no-anchor = 前 5 个分类全空，拿不到搜索锚点：源能取分类但内容为空，
+    // 与「搜索接口报错」是两回事，分开报免得把空目录源当成搜索坏了
+    if (facts.search?.error === 'no-anchor') return { status: 'degraded', reason: 'no-anchor' }
     if (facts.search?.error) return { status: 'degraded', reason: 'search-error' }
     if (facts.search && facts.search.selfHit === false) return { status: 'degraded', reason: 'search-no-self-hit' }
     if (facts.detail?.error) return { status: 'degraded', reason: 'detail-empty' }
