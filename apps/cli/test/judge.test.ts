@@ -63,6 +63,13 @@ describe('judgeLiveSource', () => {
     expect(judgeLiveSource({ channelCount: 10, probed: 10, okCount: 3 }).status).toBe('degraded')
     expect(judgeLiveSource({ channelCount: 10, probed: 10, okCount: 2 }).status).toBe('fail')
   })
+  it('抽样时分母是 probed 不是 channelCount（200 频道抽 10 个全活 ≠ fail）', () => {
+    // 修复前：okCount/channelCount = 10/200 = 5% → 恒 fail；抽得越少越像全挂
+    expect(judgeLiveSource({ channelCount: 200, probed: 10, okCount: 10 }).status).toBe('ok')
+    expect(judgeLiveSource({ channelCount: 200, probed: 10, okCount: 2 }).status).toBe('fail')
+    // probed 缺省（0）时回退 channelCount，全量路径行为不变
+    expect(judgeLiveSource({ channelCount: 10, probed: 0, okCount: 5 }).status).toBe('degraded')
+  })
 })
 
 describe('applyStrictMobile', () => {

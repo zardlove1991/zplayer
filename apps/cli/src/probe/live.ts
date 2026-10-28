@@ -8,6 +8,7 @@ import { httpProbe } from '../platform/node-fetch-client'
 import type { ProbeStatus } from './judge'
 import { judgeLiveSource } from './judge'
 import type { ProbeScheduler } from './scheduler'
+import { hostOf, isCleartext } from './url'
 
 export interface LiveProbeOptions {
   /** null = 全部探；N = stride 均匀抽样（确定性，可 diff） */
@@ -41,26 +42,9 @@ export interface LiveSourceObservation {
   cleartext: boolean
   latencyMs: number
   checkedAt: string
-  channelStats: { total: number, ok: number, fail: number }
+  /** ok/fail 只在探过频道时填写；--no-channels 时只有 total（ok:0/N 会读成「全挂」） */
+  channelStats: { total: number, ok?: number, fail?: number }
   channels: ChannelObservation[]
-}
-
-function isCleartext(url: string): boolean {
-  try {
-    return new URL(url).protocol === 'http:'
-  }
-  catch {
-    return false
-  }
-}
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host
-  }
-  catch {
-    return url
-  }
 }
 
 async function fetchPlaylistText(url: string, timeoutMs: number, scheduler: ProbeScheduler): Promise<string> {
@@ -110,22 +94,23 @@ export async function probeLiveSource(
     }
   }
 
-  // stride 均匀抽样（确定性，可 diff）：step = ceil(total/N)，取 i*step 位序
   const total = channels.length
+  // --no-channels 早退须在抽样计算之前——跳过路径只读 total，不该为 5000 频道白跑 filter
+  if (opts.probeChannels === false) {
+    return {
+      entity: 'source', domain: 'live', sourceId: source.id, name: source.name,
+      status: 'ok', reason: 'channels-skipped', cleartext,
+      latencyMs: Date.now() - started, checkedAt,
+      channelStats: { total },
+      channels: [],
+    }
+  }
+
+  // stride 均匀抽样（确定性，可 diff）：step = ceil(total/N)，取 i*step 位序
   const step = opts.channelSample && opts.channelSample > 0 && opts.channelSample < total
     ? Math.ceil(total / opts.channelSample)
     : 1
   const sampled = step > 1 ? channels.filter((_, i) => i % step === 0) : channels
-
-  if (opts.probeChannels === false) {
-    return {
-      entity: 'source', domain: 'live', sourceId: source.id, name: source.name,
-      status: 'ok', cleartext,
-      latencyMs: Date.now() - started, checkedAt,
-      channelStats: { total, ok: 0, fail: 0 },
-      channels: [],
-    }
-  }
 
   const channelObs: ChannelObservation[] = []
   let okCount = 0

@@ -309,7 +309,7 @@ export interface LivePackEntry {
 
 ### 6.2 `builtin`
 
-- 运行时读取 `builtin/sources.json`（通过 `import.meta.dirname` 定位或构建期内联）。
+- **实现注记：注入方式为 esbuild `define`（`__BUILTIN_SOURCES__` 字符串常量内联进 bundle），不是运行时读文件**——单二进制形态（P9）下产物没有可依赖的文件系统路径，define 是两种分发形态（npm/单二进制）的唯一交集。
 - 文件缺失 / 解析失败 / checksum 不匹配 → **返回空包 + stderr 警告**，不崩溃（fork 者构建出空包是合法状态）。
 - 真实清单**不进 git**；发布构建前由 `scripts/inject-builtin-pack.mjs` 从 `ZPLAYER_PACK_SOURCE`（本地路径或 HTTPS URL）拉取、校验 schema、写入 `builtin/sources.json`。
 - 公开仓库只提交 `sources.example.json`（空 domains），保证 `pnpm build` 在没有私货时也能跑通。
@@ -372,7 +372,7 @@ export interface LivePackEntry {
 
 | 深度 | video 动作             | live 动作                      |
 | -- | -------------------- | ---------------------------- |
-| L0 | TCP/HTTP 可达（GET 根路径） | 订阅地址可达                       |
+| L0 | TCP/HTTP 可达（GET 源的 API URL 本身——探的就是用户配置的端点，比「根路径」更有意义） | 订阅地址可达                       |
 | L1 | `getCategories()` 非空 | m3u 解析出频道数 > 0               |
 | L2 | L1 + 自洽搜索 + 取一条详情    | 抽样频道探活（默认全部，`--channel-sample N` 限流） |
 | L3 | L2 + 首个播放地址可访问       | 频道级 L2 + content-type 校验     |
@@ -432,7 +432,7 @@ const selfHit = relevant.some(v => isSearchRelevant(v.name ?? '', list[0].name))
 | type           | 处理                                                                                                  |
 | -------------- | --------------------------------------------------------------------------------------------------- |
 | `t4-drpys`     | adapter 指向 `127.0.0.1` 本地 drpy 网关。CLI 场景无网关 → `skipped`，`reason: 'local-gateway-required'`，不计入 fail |
-| `emby`         | `ext` 缺 API key → `skipped`，`reason: 'credentials-required'`；有 key 则正常探                             |
+| `emby`         | v1 一律 `skipped`，`reason: 'credentials-required'`（实现比原设计更保守：原设计「有 key 则正常探」，但 emby 探测需要完整凭据集，v1 不做区分） |
 | `bilibili`     | WBI 签名走 shared；只发 1 次请求，避免触发风控；失败一律 `degraded` 不 `fail`                                             |
 | 其余 t0/t1/t3/t4 | 标准流程                                                                                                |
 
@@ -460,15 +460,16 @@ cleartext: boolean   // url 协议是 http: 时为 true
    format = detectIptvFormat(text)              // 'm3u' | 'txt'
    channels = format === 'm3u' ? parseM3uSource(text, source.id).channels
                                : parseTxtSource(text, source.id)
-2. channels.forEach(probeChannel)   // 并发受限，按主机限流
-3. 源级聚合：okRatio = okChannels / totalChannels
+2. channels.forEach(probeChannel)   // 并发受限，按主机限流（抽样时只对 sampled 逐个探）
+3. 源级聚合：okRatio = okChannels / probedChannels   // 分母是实际探过的数，不是 total
+                                                     // —— 200 频道抽 10 个全活 ≠ fail
 ```
 
 - **m3u 和 txt 都要支持**。`detectIptvFormat` / `parseTxtSource` 已在 `live/iptvParser.ts` 里（353 行，零依赖），TVBox 的 `lives` 也常常指向 txt 清单。
 - 频道探活：`GET Range: bytes=0-0`，超时 8s，判定同上。
 - **不解析 EPG**（v1）：EPG 拉取是另一个数量级的请求量，且不影响「能不能看」。
 - **源级状态**：`ok` ≥ 70%，`degraded` 30–70%，`fail` < 30%；**解析出 0 频道 = 源级 `fail`**（`reason: 'no-channels'`，L1 就没过，不进入频道探活，也不会除以零）。
-- **报告层级**：频道级 Observation 带 `parentSourceId`，源级 Observation 是聚合结果（带 `channelStats: { total, ok, fail }`）。`summary` **只统计源级实体**，不把频道数混进去——否则一个 200 频道的订阅会让 `total` 爆掉。
+- **报告层级**：频道级 Observation 带 `parentSourceId`，源级 Observation 是聚合结果（带 `channelStats: { total, ok?, fail? }`——ok/fail 只在探过频道时填写，`--no-channels` 时只有 total 且源级 `reason: 'channels-skipped'`，否则 `ok:0/N` 会被读成「全挂」）。`summary` **只统计源级实体**，不把频道数混进去——否则一个 200 频道的订阅会让 `total` 爆掉。
 
 ### 7.4 judge.ts（纯函数）
 
@@ -619,14 +620,16 @@ Options:
   --deadline <dur>                           全局截止（默认 5m）
   --refresh                                  忽略订阅缓存
   --include-disabled                         连 enabled:false 的源一起正常探测（Observation 标记 disabled: true）
-  --channels / --no-channels                 是否输出频道级 Observation（默认输出）
+  --no-channels                              关闭频道级探活与输出（默认开；commander v14 不认
+                                             '--x / --no-x' 联合声明，negation 只能单独声明）
   --json | --table                           输出格式
-  --redact / --no-redact                     URL 脱敏（默认开）
+  --no-redact                                关闭 URL 脱敏（默认开；TTY 下二次确认）
   --strict                                   degraded 也返回非 0
   --strict-mobile                            http:// 源降级为 degraded（模拟移动端限制）
   --verbose                                  打印每个请求
-  --no-color
 ```
+
+（v1 输出无颜色，`--no-color` 无意义，不设此 flag。）
 
 命令里**不再提供位置参数式的 `probe builtin`**，供应方统一由 `--from` 指定——两套写法并存只会制造歧义。
 

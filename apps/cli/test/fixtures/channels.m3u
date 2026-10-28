@@ -1,0 +1,5 @@
+#EXTM3U
+#EXTINF:-1 group-title="央视",CCTV-1
+https://stream.example/cctv1.m3u8
+#EXTINF:-1 group-title="央视",CCTV-5
+https://stream.example/cctv5.m3u8

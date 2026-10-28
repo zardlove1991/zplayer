@@ -16,6 +16,9 @@ uni_modules/
 .pnpm-store/
 .volta/
 *.m3u
+# CLI 测试 fixture 是代码的一部分（live-probe.test.ts 读它），豁免误吞——
+# 曾因本规则被吞导致 fresh clone 必挂 6 用例
+!apps/cli/test/fixtures/*.m3u
 .claude/
 .codex/
 .workbuddy/

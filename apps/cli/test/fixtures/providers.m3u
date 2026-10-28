@@ -1,0 +1,9 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="alive1" group-title="测试",Alive-1
+<ALIVE1>
+#EXTINF:-1 tvg-id="dead1" group-title="测试",Dead-1
+<DEAD1>
+#EXTINF:-1 tvg-id="multi1" group-title="测试",Multi-Route
+<DEAD1>
+#EXTINF:-1 tvg-id="multi1" group-title="测试",Multi-Route
+<ALIVE1>

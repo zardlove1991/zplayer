@@ -100,6 +100,17 @@ describe('probe e2e（subscription provider + 双域引擎）', () => {
     expect(code).toBe(2)
   })
 
+  it('--no-channels：options.channels=false、无频道 obs、live 源 reason=channels-skipped', async () => {
+    lines.length = 0
+    expect(await runCli(['probe', '--from', 'subscription', '--no-channels', '--json'], io)).toBe(0)
+    const report = JSON.parse(lines.join(''))
+    expect(report.options.channels).toBe(false) // commander v14 不认 '--x / --no-x' 联写，只能单独声明 --no-x
+    expect(report.observations.some((o: any) => o.entity === 'channel')).toBe(false)
+    const live = report.observations.find((o: any) => o.domain === 'live')
+    expect(live.reason).toBe('channels-skipped')
+    expect(live.channelStats.ok).toBeUndefined() // ok:0/N 会读成「全挂」
+  })
+
   it('--from webdav 全 provider 失败 → 退出码 3', async () => {
     await runCli(['config', 'set', 'webdav.endpoint', `${base}/nowhere/`], io)
     const code = await runCli(['probe', '--from', 'webdav', '--json'], io)

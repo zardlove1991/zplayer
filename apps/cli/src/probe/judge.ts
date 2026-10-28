@@ -52,11 +52,13 @@ export interface LiveSourceFacts {
   okCount: number
 }
 
-/** 源级聚合：ok ≥70% / 30–70% degraded / <30% fail；0 频道 = fail（不除零）。 */
+/** 源级聚合：ok ≥70% / 30–70% degraded / <30% fail；0 频道 = fail（不除零）。
+ *  分母是 probed（抽样时只算探过的）——用 channelCount 会让 200 频道抽 10 个的源恒 fail。 */
 export function judgeLiveSource(facts: LiveSourceFacts): Verdict {
   if (facts.parseError) return { status: 'fail', reason: 'parse-error' }
   if (facts.channelCount === 0) return { status: 'fail', reason: 'no-channels' }
-  const ratio = facts.okCount / facts.channelCount
+  const denom = facts.probed || facts.channelCount
+  const ratio = facts.okCount / denom
   if (ratio >= 0.7) return { status: 'ok' }
   if (ratio >= 0.3) return { status: 'degraded' }
   return { status: 'fail' }

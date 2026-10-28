@@ -122,7 +122,8 @@ function summarizeChecks(o: any): string {
   const parts: string[] = []
   if (o.domain === 'live') {
     const st = o.channelStats
-    if (st) parts.push(`ch:${st.ok}/${st.total}`)
+    if (st?.ok != null) parts.push(`ch:${st.ok}/${st.total}`)
+    else if (st) parts.push(`ch:-/${st.total}`)
   }
   else {
     if (o.checks?.categories) parts.push(`cat:${o.checks.categories.count ?? '—'}`)

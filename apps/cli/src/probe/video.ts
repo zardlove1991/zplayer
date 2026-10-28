@@ -11,6 +11,7 @@ import { parseEpisodeCompound } from './episode'
 import type { ProbeStatus } from './judge'
 import { judgeVideo } from './judge'
 import type { ProbeScheduler } from './scheduler'
+import { hostOf, isCleartext } from './url'
 
 export interface VideoProbeOptions {
   depth: 0 | 1 | 2 | 3
@@ -44,24 +45,6 @@ export interface VideoObservation {
 
 const HTML_CT_RE = /text\/html/i
 const DIRECT_MEDIA_RE = /\.(?:m3u8|mpd|mp4|flv|mkv|webm)(?:[?#]|$)/i
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host
-  }
-  catch {
-    return url
-  }
-}
-
-export function isCleartext(url: string): boolean {
-  try {
-    return new URL(url).protocol === 'http:'
-  }
-  catch {
-    return false
-  }
-}
 
 export async function probeVideoSource(site: Site, opts: VideoProbeOptions, scheduler: ProbeScheduler): Promise<VideoObservation> {
   const base: VideoObservation = {
@@ -145,9 +128,12 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
       if (!caps.detail) facts.capabilities!.detail = false
     }
     else {
+      // L2 全程共用一次 getVideoList：搜索锚点与详情锚点必须同源，
+      // 重复请求既多一次往返，两次列表刷新还会让锚点错位
+      let anchorList: CmsVideoList | undefined
       try {
-        const list: CmsVideoList = await scheduler.withRetry(hostOf(site.url), () => adapter.getVideoList!(categories[0]!.id, 1))
-        const first = list.list[0]
+        anchorList = await scheduler.withRetry(hostOf(site.url), () => adapter.getVideoList!(categories[0]!.id, 1))
+        const first = anchorList.list[0]
         if (!first?.name) {
           facts.search = { error: 'no-anchor' }
         }
@@ -164,10 +150,9 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
         facts.search = { error: describeHttpError(err) }
       }
 
-      if (!facts.search?.error) {
+      if (!facts.search?.error && anchorList) {
         try {
-          const list: CmsVideoList = await scheduler.withRetry(hostOf(site.url), () => adapter.getVideoList!(categories[0]!.id, 1))
-          const first = list.list[0]
+          const first = anchorList.list[0]
           if (first) {
             const detail = await scheduler.withRetry(hostOf(site.url), () => adapter.getVideoDetail!(first.id))
             facts.detail = { playUrlCount: detail.playUrls?.length ?? 0, lineCount: detail.playFlags?.length ?? 0 }

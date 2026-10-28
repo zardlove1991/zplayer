@@ -71,6 +71,9 @@ describe('probeLiveSource', () => {
     )
     expect(obs.channels).toHaveLength(1)
     expect(obs.channels[0].channelName).toBe('Alive-1')
+    // 源级聚合分母是 probed（1），不是 total（3）——修复前 1/3 被误判 degraded
+    expect(obs.status).toBe('ok')
+    expect(obs.channelStats).toEqual({ total: 3, ok: 1, fail: 0 })
   })
 
   it('频道级观测带 parentSourceId 与 cleartext', async () => {

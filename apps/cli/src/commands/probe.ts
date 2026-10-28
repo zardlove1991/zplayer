@@ -2,7 +2,7 @@
 // runCli：可测入口（e2e 直接 import）。命令内部错误走 process.exitCode = 2，
 // runCli 收口返回 process.exitCode；commander 的 help/version 退出码 0、用法错误 2。
 // 注意：esbuild 打包会把 commander 类改名（CommanderError→CommanderError2），err.name 不可靠。
-import { Command } from 'commander'
+import { Command, InvalidArgumentError } from 'commander'
 import { createRequire } from 'node:module'
 import { loadConfig, resolveCredentials } from '../config/store'
 import { setVerboseLogging } from '../platform/node-fetch-client'
@@ -62,12 +62,12 @@ interface ProbeArgs {
   from: string
   domain: string
   deep: boolean
-  samples: string
-  channelSample: string
-  retries: string
-  concurrency: string
-  timeout: string
-  deadline: string
+  samples: number
+  channelSample: number | null
+  retries: number
+  concurrency: number
+  timeout: number
+  deadline: number
   refresh: boolean
   includeDisabled: boolean
   channels: boolean
@@ -77,14 +77,24 @@ interface ProbeArgs {
   strict: boolean
   strictMobile: boolean
   verbose: boolean
-  color: boolean
 }
 
-function parseDuration(s: string, fallback: number): number {
-  const m = s.match(/^(\d+)(ms|s|m)?$/)
-  if (!m) return fallback
+// 数字/时长类 flag 统一严格解析（parseArg 抛 InvalidArgumentError → runCli 退出码 2）：
+// 不做「非法输入静默回退默认值」——用户 --deadline 5min 拼错单位却按 5m 跑，比报错更危险
+function intArg(min: number): (v: string) => number {
+  return (v) => {
+    const n = Number(v)
+    if (!Number.isInteger(n) || n < min) throw new InvalidArgumentError(`必须是 ≥${min} 的整数，收到：${v}`)
+    return n
+  }
+}
+
+/** 数字 + 可选单位 ms/s/m（无单位 = ms）；非法格式直接报错 */
+function durationArg(v: string): number {
+  const m = v.match(/^(\d+)(ms|s|m)?$/)
+  if (!m) throw new InvalidArgumentError(`格式：数字 + 可选单位 ms/s/m（如 10s、5m），收到：${v}`)
   const n = Number(m[1])
-  return m[2] === 'm' ? n * 60_000 : m[2] === 's' ? n * 1000 : m[2] === 'ms' ? n : n
+  return m[2] === 'm' ? n * 60_000 : m[2] === 's' ? n * 1000 : n
 }
 
 export function registerProbeCommand(program: Command, io: CliIo): void {
@@ -92,22 +102,23 @@ export function registerProbeCommand(program: Command, io: CliIo): void {
     .option('--from <provider>', 'builtin|subscription|webdav|all', 'all')
     .option('--domain <domain>', 'video|live|all', 'all')
     .option('--deep', 'L3 深度', false)
-    .option('--samples <n>', '延迟采样次数', '1')
-    .option('--channel-sample <n>', 'live 频道抽样数（默认全部探）', '')
-    .option('--retries <n>', '网络错误重试次数（4xx/5xx 永不重试）', '0')
-    .option('--concurrency <n>', '全局并发（上限 64）', '8')
-    .option('--timeout <dur>', '单请求超时（如 10s）', '10s')
-    .option('--deadline <dur>', '全局截止（如 5m）', '5m')
+    .option('--samples <n>', '延迟采样次数', intArg(1), 1)
+    .option('--channel-sample <n>', 'live 频道抽样数（默认全部探）', intArg(1), null)
+    .option('--retries <n>', '网络错误重试次数（4xx/5xx 永不重试）', intArg(0), 0)
+    .option('--concurrency <n>', '全局并发（上限 64）', intArg(1), 8)
+    .option('--timeout <dur>', '单请求超时（如 10s）', durationArg, 10_000)
+    .option('--deadline <dur>', '全局截止（如 5m）', durationArg, 300_000)
     .option('--refresh', '忽略订阅缓存', false)
     .option('--include-disabled', '连停用源一起探测（Observation 标记 disabled）', false)
-    .option('--channels / --no-channels', '频道级探活与输出', true)
+    // commander v14 不认 '--x / --no-x' 联合写法（实测 args 变 {'/': true}，x 恒 undefined，
+    // 曾导致：默认脱敏失效 + 频道 obs 永不进报告 + options 字段缺失）。只能单独声明 --no-x（默认 true）。
+    .option('--no-channels', '关闭频道级探活与输出（默认开）')
     .option('--json', 'JSON 输出（非 TTY 默认）', false)
     .option('--table', '表格输出（TTY 默认）', false)
-    .option('--redact / --no-redact', 'URL 凭据脱敏', true)
+    .option('--no-redact', '关闭 URL 凭据脱敏（默认开）')
     .option('--strict', 'degraded 也返回非 0', false)
     .option('--strict-mobile', '明文 http 源降级 degraded（模拟移动端限制）', false)
     .option('--verbose', '打印每个请求', false)
-    .option('--no-color', '关闭颜色', false)
     .action(async (args: ProbeArgs) => {
       process.exitCode = await runProbe(args, io)
     })
@@ -137,16 +148,14 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
   }
 
   const depth: 0 | 1 | 2 | 3 = args.deep ? 3 : 2
-  const timeoutMs = parseDuration(args.timeout, 10_000)
-  const deadlineMs = parseDuration(args.deadline, 300_000)
   const options: ReportOptions = {
     depth,
-    samples: Math.max(1, Number(args.samples) || 1),
-    channelSample: args.channelSample ? Math.max(1, Number(args.channelSample)) : null,
-    retries: Math.max(0, Number(args.retries) || 0),
-    timeoutMs,
-    deadlineMs,
-    concurrency: Math.max(1, Number(args.concurrency) || 8),
+    samples: args.samples,
+    channelSample: args.channelSample,
+    retries: args.retries,
+    timeoutMs: args.timeout,
+    deadlineMs: args.deadline,
+    concurrency: args.concurrency,
     includeDisabled: args.includeDisabled,
     channels: args.channels,
     strictMobile: args.strictMobile,
@@ -179,7 +188,7 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
     })
   }
   if (selected.includes('subscription') && cfg.subscriptions.length) {
-    providerDefs.push({ id: 'subscription', make: () => createSubscriptionProvider(cfg.subscriptions, { refresh: args.refresh, timeoutMs }) })
+    providerDefs.push({ id: 'subscription', make: () => createSubscriptionProvider(cfg.subscriptions, { refresh: args.refresh, timeoutMs: args.timeout }) })
   }
   if (selected.includes('builtin')) {
     providerDefs.push({ id: 'builtin', make: () => createBuiltinProvider() })
@@ -195,7 +204,7 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
   let failedProviders = 0
   for (const def of providerDefs) {
     try {
-      const { pack, notes } = await def.make().load({ refresh: args.refresh, timeoutMs, credentials: credentials as any })
+      const { pack, notes } = await def.make().load({ refresh: args.refresh, timeoutMs: args.timeout, credentials: credentials as any })
       providers.push({
         id: def.id,
         packVersion: pack.packVersion,
@@ -220,7 +229,7 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
   const scheduler = new ProbeScheduler({
     concurrency: options.concurrency,
     retries: options.retries,
-    deadlineAt: Date.now() + deadlineMs,
+    deadlineAt: Date.now() + args.deadline,
   })
 
   const sourceObs: any[] = []
@@ -272,7 +281,7 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
     }
     const obs = await probeLiveSource(src, {
       channelSample: options.channelSample,
-      timeoutChannelMs: Math.min(timeoutMs, 10_000),
+      timeoutChannelMs: Math.min(args.timeout, 10_000),
       probeChannels: options.channels,
     }, scheduler)
     if (obs.cleartext && obs.status !== 'skipped') cleartextCount++
