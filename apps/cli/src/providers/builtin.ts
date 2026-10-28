@@ -73,7 +73,14 @@ export function createBuiltinProvider(): SourceProvider {
       }
 
       if (pack.checksum) {
-        const actual = createHash('sha256').update(canonicalJson(pack.domains)).digest('hex')
+        // 口径必须与 scripts/inject-builtin-pack.mjs 一致：对**原始** domains 数组做 canonical JSON。
+        // sanitizeSiteEntries 会补齐归一字段（ext/note/enabled 即使缺省也占键），拿归一后的
+        // 条目算 sha256 与注入值必然不等，真实源包会被误判成篡改而整包丢弃。
+        const rawDomains = {
+          video: Array.isArray(parsed?.domains?.video) ? parsed.domains.video : [],
+          live: Array.isArray(parsed?.domains?.live) ? parsed.domains.live : [],
+        }
+        const actual = createHash('sha256').update(canonicalJson(rawDomains)).digest('hex')
         if (actual !== pack.checksum) {
           return {
             pack: emptyPack(),

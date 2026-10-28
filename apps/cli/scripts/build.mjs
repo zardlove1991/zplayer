@@ -21,8 +21,11 @@ catch {
   packText = readFileSync(examplePath, 'utf8')
   console.warn('[build] builtin/sources.json 不存在，使用空示例包（fork 未注入属合法状态）')
 }
-// define 值必须是合法 JS 字符串字面量（先 parse 校验再 stringify，防注入）
-const defineValue = JSON.stringify(JSON.parse(packText))
+// define 值必须是**字符串**（provider 走 typeof === 'string' 探测）：esbuild 会把 define 值
+// 当 JSON 解析，直接 stringify 解析后的对象会注入成对象字面量 → typeof 为 'object' → 空包。
+// 先 parse 校验 JSON 合法性（防注入），再 stringify 原始文本得到 JSON 字符串字面量。
+JSON.parse(packText)
+const defineValue = JSON.stringify(packText)
 
 mkdirSync(join(appRoot, 'dist'), { recursive: true })
 const result = await build({

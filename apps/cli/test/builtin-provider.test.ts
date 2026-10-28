@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createBuiltinProvider, setBuiltinPackForTest } from '../src/providers/builtin'
+import { canonicalJson, createBuiltinProvider, setBuiltinPackForTest } from '../src/providers/builtin'
 
 afterEach(() => setBuiltinPackForTest(null))
 
@@ -39,6 +40,44 @@ describe('builtin provider', () => {
     const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
     expect(p.domains.video ?? []).toEqual([])
     expect(notes.length).toBeGreaterThan(0)
+  })
+
+  it('真实注入包的 checksum 通过（口径与 inject-builtin-pack.mjs 一致）', async () => {
+    // 模拟注入脚本：对原始 domains 算 checksum，条目不带 ext/note/enabled 归一字段
+    const domains = {
+      video: [
+        { id: 'v1', name: 'V1', url: 'https://v1/api.php/provide/vod', type: 't1' },
+        { id: 'v2', name: 'V2', url: 'https://v2/api.php/provide/vod/?ac=list', type: 't1', enabled: true },
+      ],
+      live: [{ id: 'l1', name: 'L1', url: 'https://l1/channels.m3u', type: 'remote' }],
+    }
+    const checksum = createHash('sha256').update(canonicalJson(domains)).digest('hex')
+    setBuiltinPackForTest(JSON.stringify({
+      schemaVersion: 1,
+      packVersion: '2026.10.28',
+      generatedAt: '2026-10-28T00:00:00.000Z',
+      domains,
+      checksum,
+    }))
+    const provider = createBuiltinProvider()
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    expect(notes).toEqual([])
+    expect(p.domains.video).toHaveLength(2)
+    expect(p.domains.live).toHaveLength(1)
+  })
+
+  it('checksum 被篡改 → 空包 + 警告', async () => {
+    const domains = { video: [{ id: 'v1', name: 'V1', url: 'https://v1/vod', type: 't1' }], live: [] }
+    const checksum = createHash('sha256').update(canonicalJson(domains)).digest('hex')
+    setBuiltinPackForTest(JSON.stringify({
+      ...pack,
+      domains: { video: [{ id: 'v1', name: 'V1', url: 'https://v1/CHANGED', type: 't1' }], live: [] },
+      checksum,
+    }))
+    const provider = createBuiltinProvider()
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    expect(p.domains.video ?? []).toEqual([])
+    expect(notes.join(' ')).toMatch(/checksum 不匹配/)
   })
 
   it('schema 脏条目被丢弃（无 url / 未知 type），计数进 notes', async () => {
