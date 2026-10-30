@@ -70,4 +70,11 @@ describe('DoH 降级重试（fetchRequest web 路径）', () => {
       .rejects.toMatchObject({ kind: 'network' })
     expect(invoke.mock.calls.every(c => c[0] === 'zplayer:doh:get')).toBe(true)
   })
+
+  it('electronAPI 不存在（preload 挂了）→ 开关面按禁用处理，网络失败仍抛分类错误而非 undefined.then', async () => {
+    ;(globalThis as any).window = {}
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(new FetchHttpClient().request({ url: 'https://a.example/x', method: 'GET' }))
+      .rejects.toMatchObject({ kind: 'network' })
+  })
 })

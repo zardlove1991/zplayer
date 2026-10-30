@@ -154,10 +154,17 @@ function installDohDispatcher(endpoint) {
   console.log('[doh] Node fetch dispatcher 已挂 DoH lookup:', endpoint)
 }
 
-/** per-request Agent 合并用：未启用返回 null（调用方保持原 connect 选项不变）。 */
+/** per-request Agent 合并用：未启用返回 null（调用方保持原 connect 选项不变）。
+ *  lookup 按 endpoint 缓存复用：每次新建会让 global dispatcher 与宽松证书 per-request
+ *  dispatcher 各持独立 DoH 缓存（同一主机重复查询、重复延迟）。配置随 zplayer:doh:set
+ *  更新（needsRestart 提示），endpoint 变了才重建。 */
+let cachedLookup = null
 export function getDohConnectOptions() {
   if (!currentConfig.enabled || !dispatcherInstalled) return null
-  return { lookup: createDohLookup(currentConfig.endpoint) }
+  if (!cachedLookup || cachedLookup.endpoint !== currentConfig.endpoint) {
+    cachedLookup = { endpoint: currentConfig.endpoint, lookup: createDohLookup(currentConfig.endpoint) }
+  }
+  return { lookup: cachedLookup.lookup }
 }
 
 /** 渲染层降级重试的开关面：zplayer:doh:get 消费，未初始化时按禁用处理。 */

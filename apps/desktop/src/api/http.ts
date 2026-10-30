@@ -101,7 +101,11 @@ async function viaIpcFetch<T = any>(
 // DoH 开关面：模块级懒取一次（进程生命周期内配置只随重启变），失败按禁用处理
 let dohReroutePromise: Promise<boolean> | null = null
 function isDohRerouteEnabled(): Promise<boolean> {
-  dohReroutePromise ??= (window.electronAPI?.invoke('zplayer:doh:get') as Promise<any>)
+  // electronAPI?.invoke 在 electronAPI 缺失（preload 挂载失败）时是 undefined，
+  // 直接 .then 会同步抛 TypeError 替换掉外层已分类的网络错误——必须显式兜 Promise
+  dohReroutePromise ??= (window.electronAPI
+    ? (window.electronAPI.invoke('zplayer:doh:get') as Promise<any>)
+    : Promise.resolve(undefined))
     .then(cfg => !!cfg?.active)
     .catch(() => false)
   return dohReroutePromise
