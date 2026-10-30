@@ -25,10 +25,19 @@ interface CacheEntry {
 const cache = new Map<string, CacheEntry>()
 const MIN_TTL_MS = 30_000
 const MAX_TTL_MS = 300_000
+/** 负缓存 TTL：失败/空答案短暂记忆，避免 NXDOMAIN 源逐连接重查 DoH。 */
+const NEG_TTL_MS = 30_000
+/** 端点熔断：DoH 端点连续 N 次网络错误 → 冷却期内全部直接回退系统解析。
+ *  场景：doh.pub 被防火墙挡时每个 hostname 首查都付 5s 超时，200 源挂数分钟。 */
+const BREAKER_THRESHOLD = 3
+const BREAKER_COOLDOWN_MS = 30_000
 
-/** 测试用：清空解析缓存。 */
+const endpointHealth = new Map<string, { fails: number, openUntil: number }>()
+
+/** 测试用：清空解析缓存与端点熔断状态。 */
 export function clearDohCache(): void {
   cache.clear()
+  endpointHealth.clear()
 }
 
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
@@ -51,15 +60,28 @@ export async function resolveHostIps(
   const hit = cache.get(key)
   if (hit && hit.expiresAt > Date.now()) return hit.ips
 
+  // 端点熔断冷却期：不逐 hostname 重试 DoH（负缓存与熔断同刻过期，冷却结束一起重试）
+  const health = endpointHealth.get(endpoint)
+  if (health && health.openUntil > Date.now()) {
+    cache.set(key, { ips: [], expiresAt: health.openUntil })
+    return []
+  }
+
   const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}name=${encodeURIComponent(hostname)}&type=A`
   try {
     const resp = await fetch(url, {
       headers: { accept: 'application/dns-json' },
       signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000),
     })
-    if (!resp.ok) return []
+    if (!resp.ok) {
+      cache.set(key, { ips: [], expiresAt: Date.now() + NEG_TTL_MS })
+      return []
+    }
     const body = await resp.json() as DohJsonResponse
-    if (body.Status !== undefined && body.Status !== 0) return []
+    if (body.Status !== undefined && body.Status !== 0) {
+      cache.set(key, { ips: [], expiresAt: Date.now() + NEG_TTL_MS })
+      return []
+    }
     const answers = Array.isArray(body.Answer) ? body.Answer : []
     const ips: string[] = []
     let minTtl = MAX_TTL_MS
@@ -69,11 +91,21 @@ export async function resolveHostIps(
       if (!ips.includes(a.data)) ips.push(a.data)
       if (typeof a.TTL === 'number') minTtl = Math.min(minTtl, a.TTL * 1000)
     }
-    if (!ips.length) return []
+    if (!ips.length) {
+      cache.set(key, { ips: [], expiresAt: Date.now() + NEG_TTL_MS })
+      return []
+    }
+    endpointHealth.delete(endpoint) // 成功即清零失败计数
     cache.set(key, { ips, expiresAt: Date.now() + Math.min(Math.max(minTtl, MIN_TTL_MS), MAX_TTL_MS) })
     return ips
   }
   catch {
+    // 只有网络错误才是端点不可达信号（NXDOMAIN/非 200 是端点正常工作，不走熔断）
+    const h = endpointHealth.get(endpoint) ?? { fails: 0, openUntil: 0 }
+    h.fails++
+    if (h.fails >= BREAKER_THRESHOLD) h.openUntil = Date.now() + BREAKER_COOLDOWN_MS
+    endpointHealth.set(endpoint, h)
+    cache.set(key, { ips: [], expiresAt: Math.max(Date.now() + NEG_TTL_MS, h.openUntil) })
     return []
   }
 }

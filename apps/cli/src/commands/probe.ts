@@ -276,10 +276,11 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
   const videoSites = args.domain === 'live'
     ? []
     : merged.video.filter(s => args.includeDisabled || s.enabled !== false)
-  await scheduler.mapSources(videoSites, async (site) => {
+  // 用 mapSources 的有序返回值（输入序）而非 worker 内副作用 push（完成序）：
+  // 报告宣称确定性可 diff，观测顺序必须不随完成时序漂移
+  const videoResults = await scheduler.mapSources(videoSites, async (site): Promise<any> => {
     if (scheduler.isPastDeadline()) {
-      sourceObs.push({ ...deadlineSkip('video'), sourceId: site.id, name: site.name, type: site.type })
-      return
+      return { ...deadlineSkip('video'), sourceId: site.id, name: site.name, type: site.type }
     }
     const obs = await probeVideoSource(site, {
       depth,
@@ -288,15 +289,15 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
       includeDisabled: options.includeDisabled,
     }, scheduler)
     if (obs.cleartext && obs.status !== 'skipped') cleartextCount++
-    sourceObs.push(obs)
+    return obs
   })
+  sourceObs.push(...videoResults)
 
   // 5. live 域（源级必做；频道探活受 --channels）
   const liveSources = args.domain === 'video' ? [] : merged.live
-  await scheduler.mapSources(liveSources, async (src) => {
+  const liveResults = await scheduler.mapSources(liveSources, async (src): Promise<any> => {
     if (scheduler.isPastDeadline()) {
-      sourceObs.push({ ...deadlineSkip('live'), sourceId: src.id, name: src.name, type: 'remote' })
-      return
+      return { ...deadlineSkip('live'), sourceId: src.id, name: src.name }
     }
     const obs = await probeLiveSource(src, {
       channelSample: options.channelSample,
@@ -311,8 +312,9 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
     }
     channelObs.push(...obs.channels)
     obs.channels = []
-    sourceObs.push(obs)
+    return obs
   })
+  sourceObs.push(...liveResults)
 
   // 6. 报告 + 输出 + 退出码
   const require0 = createRequire(import.meta.url)

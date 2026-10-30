@@ -24,6 +24,21 @@ const plainSnapshot = {
   },
 }
 
+// 非 http(s) url（ftp:）必须被拒——与 builtin/注入脚本同走 sanitizeSiteEntries 的 ^https?:// 口径
+const dirtyUrlSnapshot = {
+  version: 2,
+  deviceId: 'test',
+  exportedAt: Date.now(),
+  stores: {
+    site: {
+      sites: [
+        { id: 'ftp1', name: 'FTP源', url: 'ftp://ftp.example/vod', type: 't1' },
+        { id: 'ok1', name: '正常源', url: 'https://ok.example/vod', type: 't1' },
+      ],
+    },
+  },
+}
+
 beforeAll(async () => {
   const cipherV1 = await encryptSnapshot('pass123', JSON.stringify(plainSnapshot))
   const cipherV2 = await encryptSnapshotGzip('pass123', JSON.stringify(plainSnapshot))
@@ -39,6 +54,7 @@ beforeAll(async () => {
       res.end(body)
     }
     if (req.url?.includes('/plain/zplayer-sync.json')) send(JSON.stringify(plainSnapshot))
+    else if (req.url?.includes('/dirty2/zplayer-sync.json')) send(JSON.stringify(dirtyUrlSnapshot))
     else if (req.url?.includes('/v1/zplayer-sync.json')) send(cipherV1)
     else if (req.url?.includes('/v2/zplayer-sync.json')) send(cipherV2)
     else if (req.url?.includes('/locked/zplayer-sync.json')) send(JSON.stringify(plainSnapshot))
@@ -67,6 +83,14 @@ describe('webdav provider', () => {
     expect(video.find(v => v.id === 's2')?.enabled).toBe(false)
     expect(notes.join(' ')).toMatch(/直播源不在同步快照内/)
     expect(pack.domains.live ?? []).toEqual([])
+  })
+
+  it('非 http(s) url（ftp:）条目拒绝——与 builtin 同一 sanitize 口径，不接受任意字符串 url', async () => {
+    const { pack, notes } = await p('dirty2').load(loadOpts)
+    const video = pack.domains.video ?? []
+    expect(video).toHaveLength(1)
+    expect(video[0]?.id).toBe('ok1')
+    expect(notes.join(' ')).toMatch(/脏条目 1 个丢弃/)
   })
 
   it('v1/v2 加密快照带密码解密成功', async () => {

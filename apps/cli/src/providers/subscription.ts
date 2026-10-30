@@ -45,7 +45,6 @@ export function createSubscriptionProvider(
 
       for (const sub of subs) {
         let text: string
-        let stale = false
         try {
           const cached = readCache(sub.url)
           if (!refresh && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
@@ -74,7 +73,6 @@ export function createSubscriptionProvider(
             continue
           }
         }
-        if (stale) notes.push(`订阅 ${sub.name} 缓存已过期（stale）`)
 
         try {
           if (looksLikeTvbox(text)) {

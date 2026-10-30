@@ -15,8 +15,10 @@ const channelObs = (status: string) => ({
   entity: 'channel', domain: 'live', sourceId: 'l1', parentSourceId: 'l1', channelName: status, routeIndex: 0,
   status, cleartext: false, latencyMs: 1, checkedAt: '2026-10-27T00:00:00.000Z', error: null,
 })
+// 与 probeLiveSource 的 LiveSourceObservation 真实形态一致：没有 type 字段
+// （曾手动塞过 type:'remote'，掩盖了 renderTable 对 live 观测崩溃的 bug）
 const liveSourceObs = (status: string) => ({
-  entity: 'source', domain: 'live', sourceId: `live-${status}`, name: `live-${status}`, type: 'remote', status,
+  entity: 'source', domain: 'live', sourceId: `live-${status}`, name: `live-${status}`, status,
   cleartext: false, latencyMs: 5, checkedAt: '2026-10-27T00:00:00.000Z',
   channelStats: { total: 3, ok: 2, fail: 1 }, channels: [],
 })

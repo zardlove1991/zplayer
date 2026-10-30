@@ -17,11 +17,17 @@ export class ProbeScheduler {
   readonly retries: number
   readonly deadlineAt?: number
   private gate = createHostGate(4)
+  /** 全局网络闸：所有 withRetry 请求（不分 host）共享，钳住总在途 socket 数。
+   *  固定 key 让 hostGate 退化为纯信号量。获取顺序先全局后每主机（粗→细），
+   *  避免「持细闸等粗闸」的队头阻塞。没有它，live 域源级 mapSources 内嵌
+   *  频道级 mapSources 会让在途请求峰值 = concurrency × concurrency。 */
+  private netGate: ReturnType<typeof createHostGate>
 
   constructor(opts: SchedulerOptions) {
     this.concurrency = Math.max(1, Math.min(opts.concurrency, MAX_CONCURRENCY))
     this.retries = Math.max(0, opts.retries)
     this.deadlineAt = opts.deadlineAt
+    this.netGate = createHostGate(this.concurrency)
   }
 
   isPastDeadline(): boolean {
@@ -40,13 +46,13 @@ export class ProbeScheduler {
     return kind === 'network' || kind === 'timeout' || kind === 'cors' || kind === 'cleartext-blocked'
   }
 
-  /** 每主机闸 + 网络错误重试（指数退避 300ms×2^i）。 */
+  /** 全局闸 → 每主机闸 + 网络错误重试（指数退避 300ms×2^i）。 */
   async withRetry<R>(host: string, fn: () => Promise<R>): Promise<R> {
     const attempts = this.retries + 1
     let lastErr: unknown
     for (let i = 0; i < attempts; i++) {
       try {
-        return await this.gate.run(host, fn)
+        return await this.netGate.run('__all__', () => this.gate.run(host, fn))
       }
       catch (err) {
         lastErr = err

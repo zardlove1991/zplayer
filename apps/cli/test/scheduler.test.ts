@@ -56,6 +56,29 @@ describe('deadline', () => {
   })
 })
 
+describe('全局并发（嵌套 mapSources 不放大）', () => {
+  it('源级 worker 内再开频道级池时，同时在途的网络请求 ≤ concurrency（不出现 concurrency²）', async () => {
+    // 复现 live 探测的真实结构：mapSources(sources) 的 worker 内部 mapSources(channels)，
+    // 每个频道任务经 withRetry 发一个「网络请求」。全局在途请求数必须被 concurrency 钳住
+    // （code-review 2026-10-30：原实现每层各开 parallelWithLimit(concurrency)，峰值 = 并发×并发）。
+    const s = new ProbeScheduler({ concurrency: 4, retries: 0 })
+    let cur = 0
+    let peak = 0
+    let n = 0
+    const job = () => s.withRetry(`h${n++ % 7}`, async () => { // 错开 host，绕开每主机限 4，纯测全局闸
+      cur++
+      peak = Math.max(peak, cur)
+      await new Promise(r => setTimeout(r, 15))
+      cur--
+      return 'ok'
+    })
+    await s.mapSources([1, 2, 3, 4], async () => { // 4 个源
+      await s.mapSources([1, 2, 3, 4], job) // 每源 4 个频道任务
+    })
+    expect(peak).toBeLessThanOrEqual(4) // 修前 peak = 16
+  })
+})
+
 describe('createHostGate', () => {
   it('同 host 并发 ≤ limit；不同 host 互不影响', async () => {
     const gate = createHostGate(2)

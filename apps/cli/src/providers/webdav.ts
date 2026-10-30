@@ -4,11 +4,10 @@
 // 已知限制（spec §13.2 决策）：SYNC_DOMAINS 无 iptv 域，live 恒空 + notes 明示。
 import { decryptRemoteContent } from '@zplayer/shared/cli-kit'
 import { NodeFetchHttpClient } from '../platform/node-fetch-client'
-import type { ProviderLoadResult, SitePackEntry, SourcePack, SourceProvider } from './types'
-import { ProviderError } from './types'
+import type { ProviderLoadResult, SourcePack, SourceProvider } from './types'
+import { ProviderError, sanitizeSiteEntries } from './types'
 
 const SYNC_FILENAME = 'zplayer-sync.json' // = shared/sync/transport.ts::SYNC_FILENAME（不在 cli-kit 白名单，登记孪生）
-const SITE_TYPES = ['t0', 't1', 't3-alist', 't3-appys-v2', 't4-drpys', 't4-drpyjs0', 't4-catvod', 'bilibili', 'emby']
 
 export interface WebdavProviderConfig {
   endpoint: string
@@ -56,15 +55,9 @@ export function createWebdavProvider(cfg: WebdavProviderConfig): SourceProvider 
       }
 
       const rawSites: any[] = Array.isArray(snapshot?.stores?.site?.sites) ? snapshot.stores.site.sites : []
-      const video: SitePackEntry[] = []
-      for (const s of rawSites) {
-        if (!s
-          || typeof s.id !== 'string' || !s.id
-          || typeof s.name !== 'string' || !s.name
-          || typeof s.url !== 'string' || !s.url
-          || !(SITE_TYPES as string[]).includes(String(s.type))) continue
-        video.push({ id: s.id, name: s.name, url: s.url, type: s.type, ext: s.ext, enabled: s.enabled !== false })
-      }
+      // 校验口径与 builtin/注入脚本同源（SITE_TYPES + ^https?:// + trim）：
+      // 同一份快照不应因 provider 不同而产出不同包。enabled 缺省 undefined，merge 层 ?? true 兜底。
+      const { entries: video, dropped } = sanitizeSiteEntries(rawSites)
       const pack: SourcePack = {
         schemaVersion: 1,
         packVersion: `sync-${new Date(Number(snapshot?.exportedAt) || Date.now()).toISOString()}`,
@@ -75,7 +68,7 @@ export function createWebdavProvider(cfg: WebdavProviderConfig): SourceProvider 
         pack,
         notes: [
           '直播源不在同步快照内（SYNC_DOMAINS 无 iptv 域，见 spec §13.2）',
-          `快照 video 源 ${video.length} 个（脏条目 ${rawSites.length - video.length} 个丢弃）`,
+          `快照 video 源 ${video.length} 个（脏条目 ${dropped} 个丢弃）`,
         ],
       }
     },

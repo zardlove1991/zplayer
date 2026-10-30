@@ -94,7 +94,8 @@ export function renderTable(report: ProbeReport & { cleartextCount?: number }): 
     if (o.entity !== 'source') continue
     const status = o.status.padEnd(STATUS_PAD)
     const name = padEndWidth(o.disabled ? `[disabled] ${o.name}` : o.name, NAME_WIDTH)
-    const type = o.type.padEnd(TYPE_PAD)
+    // type 只有 video 观测有（site.type）；live 观测没有该字段，回退 domain（显示 'live'）
+    const type = (o.type ?? o.domain ?? '').padEnd(TYPE_PAD)
     const latency = o.status === 'skipped' ? '—'.padEnd(LATENCY_PAD) : `${o.latencyMs}ms`.padEnd(LATENCY_PAD)
     const checks = summarizeChecks(o).padEnd(18)
     const rawError = o.reason ?? o.error ?? ''

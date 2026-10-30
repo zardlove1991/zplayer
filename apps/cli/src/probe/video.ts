@@ -123,11 +123,11 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
   }
 
   if (depth >= 2 && facts.categories?.count) {
-    if (!caps.search || !caps.detail || !adapter.search || !adapter.getVideoDetail || !adapter.getVideoList) {
-      if (!caps.search) facts.capabilities!.search = false
-      if (!caps.detail) facts.capabilities!.detail = false
-    }
-    else {
+    // 能力「声明了」但方法不在 = 能力不可用，同样置 false（judgeVideo 判 skipped）。
+    // 只认 caps 声明的话，caps.search=true 而方法缺失会落进「无事实 = ok」的绿色误报。
+    if (!caps.search || !adapter.search) facts.capabilities!.search = false
+    if (!caps.detail || !adapter.getVideoDetail || !adapter.getVideoList) facts.capabilities!.detail = false
+    if (facts.capabilities!.search !== false && facts.capabilities!.detail !== false) {
       // L2 全程共用一次 getVideoList：搜索锚点与详情锚点必须同源，
       // 重复请求既多一次往返，两次列表刷新还会让锚点错位
       let anchorList: CmsVideoList | undefined
