@@ -55,6 +55,15 @@ describe('mergePacks', () => {
     expect(conflicts).toHaveLength(1)
   })
 
+  it('live id 撞但 url 不同：两条都留，低优先级 id 加 @provider 后缀（与 video 同守卫）', () => {
+    const { live } = mergePacks([
+      packWith('subscription', [], [{ id: 'sub_x', name: 'A', url: 'https://l1.com/ch.m3u', type: 'remote' }]),
+      packWith('builtin', [], [{ id: 'sub_x', name: 'B', url: 'https://l2.com/ch.m3u', type: 'remote' }]),
+    ])
+    expect(live).toHaveLength(2)
+    expect(live.map(l => l.id).sort()).toEqual(['sub_x', 'sub_x@builtin'])
+  })
+
   it('enabled 透传（webdav 停用源保持 enabled:false 给引擎过滤）', () => {
     const { video } = mergePacks([packWith('webdav', [{ ...base, enabled: false }])])
     expect(video[0].enabled).toBe(false)

@@ -100,11 +100,14 @@ export function mergePacks(
       }
       return
     }
+    let liveId = entry.id
+    if (usedLiveIds.has(liveId)) liveId = `${liveId}@${providerId}`
+    usedLiveIds.add(liveId)
     live.set(key, {
       providerId,
       value: {
-        // id 撞名与 video 同守卫：不同 provider 产出不同 URL 但同 id 时都保留，低优先级 id 加后缀
-        id: usedLiveIds.has(entry.id) ? `${entry.id}@${providerId}` : entry.id,
+        // id 撞名与 video 同守卫（最终 id 入集合）：不同 provider 产出不同 URL 但同 id 时都保留，低优先级 id 加后缀
+        id: liveId,
         name: entry.name,
         url: entry.url,
         type: 'remote',
@@ -112,6 +115,5 @@ export function mergePacks(
         epgUrl: entry.epgUrl,
       },
     })
-    usedLiveIds.add(entry.id)
   }
 }
