@@ -306,8 +306,10 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
       { name: 'danmakuShieldRules', get: (s: any) => s.danmakuShieldRules, set: (s: any, v) => s.danmakuShieldRules = v, acceptRemote: v => Array.isArray(v) },
       { name: 'danmakuMergeEnabled', get: (s: any) => s.danmakuMergeEnabled, set: (s: any, v) => s.danmakuMergeEnabled = v },
       { name: 'danmakuMergeWindowSeconds', get: (s: any) => s.danmakuMergeWindowSeconds, set: (s: any, v) => s.danmakuMergeWindowSeconds = v, acceptRemote: v => typeof v === 'number' && v > 0 },
-      // 画面顶部裁剪：按站点的显示偏好（siteId → 比例），跨端一致体验
-      { name: 'cropTopBySite', get: (s: any) => s.cropTopBySite, set: (s: any, v) => s.cropTopBySite = v, acceptRemote: v => !!v && typeof v === 'object' },
+      // 一键去水印：按站点的框选区域（siteId → WatermarkRegion[]），跨端一致体验
+      { name: 'watermarkRegionsBySite', get: (s: any) => s.watermarkRegionsBySite, set: (s: any, v) => s.watermarkRegionsBySite = v, acceptRemote: v => !!v && typeof v === 'object' },
+      // 去水印处理方式（全局偏好）：擦除/模糊
+      { name: 'watermarkPatchMode', get: (s: any) => s.watermarkPatchMode, set: (s: any, v) => s.watermarkPatchMode = v, acceptRemote: v => v === 'inpaint' || v === 'blur' },
       // 识图 Vision key：跟随 opensubtitles/assrt 凭据先例（用户自有 WebDAV，不经过第三方）
       { name: 'identifyVisionApiKey', get: (s: any) => s.identifyVisionApiKey, set: (s: any, v) => s.identifyVisionApiKey = v },
     ],

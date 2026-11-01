@@ -1,8 +1,10 @@
 // usePlayerCapture —— 桌面播放页「capture 簇」composable（候选 7 出壳，2026-10-03）。
 //
 // 截图 / GIF 录制 / 视频录屏 / 微信分享面板 + DPlayer 工具栏按钮注入的唯一编排。
-// 从 views/Player.vue 纯位移收编；utils/gif-encode.ts、gif-recorder.ts、video-recorder.ts、
-// share-poster.ts、workers/gif-encode.worker.ts 五叶子文件零改动（git diff --stat 不得出现）。
+// 从 views/Player.vue 纯位移收编（2026-10-03 候选 7）。「utils 五叶子零改动」是那次出壳
+// 重构的验收基准，非永久禁令——gif-recorder.ts 自 2026-10-12 起承载抓帧期画面处理（现为
+// 去水印逐帧补丁，见 GLOSSARY「一键去水印」词条），video-recorder.ts 亦于同日被录屏掉帧
+// 修复（501ef8f5e）动过；gif-encode / share-poster / gif-encode.worker 自出壳零改动。
 // 海报分享（2026-10-04）收编为全局分享桥 useSharePoster 的委托实现——生成/弹窗/手机点播
 // 解析分派都在桥里（与首页卡片等入口共享同一弹窗），本文件只留播放页语境的入口守卫、
 // 退全屏、集数条目与解析闭包组装。
@@ -20,9 +22,11 @@
 //   ⑤ session() 快照守卫三调用点（海报生成 / GIF 编码 / 录屏收尾）：耗时数秒的操作在入口取
 //      deps.session() 快照，完成时比对，换集后旧产物不再弹面板（海报经 entry.isStale 传给桥）。
 import { ref } from 'vue'
+import type { WatermarkPatchMode, WatermarkRegion } from '@zplayer/shared/video'
 import { GifRecorder } from '@/utils/gif-recorder'
 import { encodeGifInWorker } from '@/utils/gif-encode'
 import { VideoRecorder } from '@/utils/video-recorder'
+import { applyWatermarkPatch } from '@/utils/watermark-geometry'
 import { useSharePoster, type ShareEntry } from './useSharePoster'
 import { usePlaybackSourceResolver } from './usePlaybackSource'
 
@@ -75,10 +79,12 @@ export interface PlayerCaptureDeps {
   notify: (kind: CaptureNotifyKind, msg: string) => void
   /** naive-ui message.loading 返回可 destroy 对象（海报生成 loading toast） */
   notifyLoading: (msg: string) => { destroy: () => void }
-  /** 画面顶部裁剪比例（0~0.15，与显示层 usePlayerCrop 同源）：截图/GIF 同步裁掉
-   *  烧录在帧里的顶部广告横幅；缺省 0。录制成片始终为原始画面（captureStream 抓
-   *  原始解码帧，要裁需 canvas 中转——录屏掉帧刚修完，不引入该风险） */
-  cropTop?: () => number
+  /** 去水印区域（归一化，与显示层 usePlayerWatermark 同源）：截图/GIF 同步打补丁（默认
+   *  擦除，可切模糊），缺省空。录制成片始终为原始画面（captureStream 抓原始解码帧——
+   *  录屏掉帧刚修完，不引入 canvas 中转风险） */
+  watermarkRegions?: () => WatermarkRegion[]
+  /** 去水印处理方式（全局偏好，与显示层同源），缺省 inpaint */
+  watermarkPatchMode?: () => WatermarkPatchMode
   /** 缓存按钮注入（video-cache 域留页面，经此钩子挂进同一条 clone 链） */
   extendToolbar?: (camareClone: HTMLElement) => void
 }
@@ -107,13 +113,17 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
       deps.notify('warning', '视频尚未就绪，无法截图')
       return
     }
-    // 顶部裁剪与显示层同源：源区域跳过顶部 p，输出高度同步缩（截图所见即画面所得）
-    const cropTop = Math.min(Math.max(deps.cropTop?.() ?? 0, 0), 0.5)
-    const srcH = video.videoHeight * (1 - cropTop)
+    // 基底画完整帧 + 逐区域按 mode 擦除/模糊补丁（与显示层同一份归一化区域，canvas 按内在分辨率换算）
     const canvas = document.createElement('canvas')
     canvas.width = video.videoWidth
-    canvas.height = Math.round(srcH)
-    canvas.getContext('2d')?.drawImage(video, 0, video.videoHeight * cropTop, video.videoWidth, srcH, 0, 0, video.videoWidth, canvas.height)
+    canvas.height = video.videoHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      deps.notify('error', '截图失败：画布不可用')
+      return
+    }
+    ctx.drawImage(video, 0, 0)
+    applyWatermarkPatch(ctx, video, deps.watermarkRegions?.() ?? [], canvas.width, canvas.height, deps.watermarkPatchMode?.() ?? 'inpaint')
     let dataUrl: string
     try {
       dataUrl = canvas.toDataURL('image/png')
@@ -306,7 +316,8 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     gifRecorder.start(video, {
       fps: GIF_FPS,
       maxSeconds: GIF_MAX_SECONDS,
-      cropTop: deps.cropTop?.() ?? 0,
+      regions: deps.watermarkRegions?.() ?? [],
+      patchMode: deps.watermarkPatchMode?.() ?? 'inpaint',
       onTick: (ms) => {
         if (gifStatus.value?.phase === 'recording') gifStatus.value.elapsedMs = ms
       },

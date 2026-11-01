@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DPlayerOptions } from 'dplayer'
 import md5 from 'md5'
-import { NBreadcrumb, NBreadcrumbItem, NIcon, NSlider, useMessage } from 'naive-ui'
+import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
@@ -16,6 +16,7 @@ import { useSiteHealth } from '@/composables/useSiteHealth'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyUrl, proxyResourceUrl } from '@/api/http'
 import { useFilm, useSourceSwitch, type SourceSwitchCandidate, type CandidateMeasure } from '@zplayer/shared/video'
+import type { WatermarkRegion } from '@zplayer/shared/video'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
@@ -39,7 +40,7 @@ import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { useTorrentPlayer } from '@/composables/useTorrentPlayer'
 import { usePlayerCapture, type ShareRemoteCommand } from '@/composables/usePlayerCapture'
 import { useFrameIdentify, identifySearchQuery } from '@/composables/useFrameIdentify'
-import { usePlayerCrop } from '@/composables/usePlayerCrop'
+import { usePlayerWatermark } from '@/composables/usePlayerWatermark'
 
 // 广告过滤 loader：hls.js 请求 playlist 时即时 strip + URI 重写（见 ad-strip-loader.ts）。
 // 播放器走 DPlayer customType（自定义 HLS 驱动），不再走 DPlayer pluginOptions：
@@ -305,22 +306,40 @@ const castError = ref('')
 // ─── 右上工具组收起/展开（默认收起，只留最右小圆标，减少对画面的遮挡）───
 const toolsExpanded = ref(false)
 
-// ─── 画面顶部裁剪（烧录在帧里的广告横幅：等比放大上移裁出可视区，按站点记忆）───
-const showCropMenu = ref(false)
+// ─── 一键去水印（烧录在帧里的台标/二维码/字幕组文字：框选区域擦除或模糊遮盖，按站点记忆）───
 // 无站点上下文（磁力/直链播放 currentSiteId 为空）共用 _default 档，读写同 key
-const cropTopSiteKey = computed(() => siteStore.currentSiteId || '_default')
-const cropTopPercent = computed(() => playerStore.cropTopBySite[cropTopSiteKey.value] ?? 0)
+const watermarkSiteKey = computed(() => siteStore.currentSiteId || '_default')
+const watermarkRegions = computed(() => playerStore.watermarkRegionsBySite[watermarkSiteKey.value] ?? [])
 
-function setCropTop(percent: number) {
-  playerStore.cropTopBySite[cropTopSiteKey.value] = Math.min(Math.max(percent, 0), 15) / 100
+function setWatermarkRegions(regions: WatermarkRegion[]) {
+  playerStore.watermarkRegionsBySite[watermarkSiteKey.value] = regions
 }
 
-function toggleCropMenu() {
-  showCropMenu.value = !showCropMenu.value
-  if (showCropMenu.value) {
+function removeWatermarkRegion(index: number) {
+  setWatermarkRegions(watermarkRegions.value.filter((_, i) => i !== index))
+}
+
+/** 区域列表的人类描述（位置九宫格词 + 宽高占比），弹层里区分多个区域用 */
+function describeRegion(region: WatermarkRegion): string {
+  const cx = region.x + region.w / 2
+  const cy = region.y + region.h / 2
+  const hPos = cx < 1 / 3 ? '左' : cx > 2 / 3 ? '右' : '中'
+  const vPos = cy < 1 / 3 ? '上' : cy > 2 / 3 ? '下' : '中'
+  return `${hPos}${vPos} · 宽${Math.round(region.w * 100)}% 高${Math.round(region.h * 100)}%`
+}
+
+const showWatermarkMenu = ref(false)
+function toggleWatermarkMenu() {
+  showWatermarkMenu.value = !showWatermarkMenu.value
+  if (showWatermarkMenu.value) {
     showSubtitleMenu.value = false
     showCastMenu.value = false
   }
+}
+
+function startWatermarkSelect() {
+  showWatermarkMenu.value = false
+  wm.startSelect()
 }
 
 function toggleToolsExpanded() {
@@ -329,7 +348,8 @@ function toggleToolsExpanded() {
   if (!toolsExpanded.value) {
     showSubtitleMenu.value = false
     showCastMenu.value = false
-    showCropMenu.value = false
+    showWatermarkMenu.value = false
+    wm.exitSelect()
   }
 }
 
@@ -563,8 +583,14 @@ const {
 
 // === capture 簇（截图/GIF/录屏/分享面板/海报 + DPlayer 工具栏注入，候选 7 出壳）===
 // 缓存按钮（video-cache 域）留页面，经 extendToolbar 钩子挂进同一条 clone 链（cache 先 poster 后）。
-// 画面顶部裁剪：显示层 transform（换集 DPlayer 整树重建后由 initPlayer 重新 attach）
-const crop = usePlayerCrop({ cropTop: () => cropTopPercent.value })
+// 一键去水印：显示层擦除（默认）/模糊覆盖（换集 DPlayer 整树重建后由 initPlayer 重新 attach）
+const wm = usePlayerWatermark({
+  regions: () => watermarkRegions.value,
+  setRegions: setWatermarkRegions,
+  patchMode: () => playerStore.watermarkPatchMode,
+  notify: msg => message.info(msg),
+})
+const wmSelecting = wm.selecting
 const capture = usePlayerCapture({
   getVideo: () => videoEl.value,
   getPlayer: () => playerLoader?.player ?? null,
@@ -668,8 +694,9 @@ const capture = usePlayerCapture({
   notify: (kind, msg) => message[kind](msg),
   notifyLoading: msg => message.loading(msg, { duration: 0 }),
   extendToolbar: camare => injectCacheButton(camare),
-  // 截图/GIF 同步顶部裁剪（与显示层同一比例；录制成片保持原始画面）
-  cropTop: () => cropTopPercent.value,
+  // 截图/GIF 同步去水印（与显示层同一份归一化区域 + 同一处理方式；录制成片保持原始画面）
+  watermarkRegions: () => watermarkRegions.value,
+  watermarkPatchMode: () => playerStore.watermarkPatchMode,
 })
 const {
   gifStatus,
@@ -1070,7 +1097,7 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
           // DPlayer 菜单 DOM 只构建一次，文字改不了；录制状态看播放器左上角角标
           { text: '录制 GIF（保存最近 12 秒）', click: () => toggleGifRecord() },
           { text: '录制视频（R 键开关）', click: () => toggleVideoRecord() },
-          { text: '画面顶部裁剪…', click: () => { toolsExpanded.value = true; toggleCropMenu() } },
+          { text: '去水印…', click: () => { toolsExpanded.value = true; toggleWatermarkMenu() } },
           { text: '分享海报到微信', click: () => openPosterShare() },
         ]
         if (playerStore.danmakuEnabled && !isTorrent.value) {
@@ -1204,8 +1231,8 @@ async function initPlayer(url: string, seek = 0, retry = 0) {
   // 音量持久化提前绑：onMetadata 之前用户按方向键调的音量会因无监听而丢
   //（bindVolumePersistence 幂等，onMetadata 里的再次绑定被守卫拦掉）
   bindVolumePersistence(loader.video)
-  // 顶部裁剪重放：换集 DPlayer destroy 整树重建，transform 内联样式已随旧 video 丢失
-  crop.attach(loader.video)
+  // 去水印覆盖层重放：换集 DPlayer destroy 整树重建，覆盖层已随旧树丢失
+  wm.attach(loader.video)
   // 内置相机按钮接本地截图（clone 换节点摘掉 DPlayer 默认「下载 DPlayer.png」回调）
   capture.takeoverToolbar()
 }
@@ -1233,7 +1260,7 @@ function destroyPlayer(opts: { silent?: boolean } = {}) {
   }
   // 截图/GIF/录屏:换集丢弃未完成的录制与分享面板（GIF/视频 blob 一并回收，走 closeSharePanel 路径）
   capture.reset()
-  crop.dispose()
+  wm.dispose()
   cacheBtnEl = null
   videoEl.value = null
   playerEpisodeIndex = -1
@@ -1538,7 +1565,7 @@ onUnmounted(() => {
   layoutResizeObserver?.disconnect()
   timeline.dispose()
   capture.dispose()
-  crop.dispose()
+  wm.dispose()
 })
 
 // === 观影室远程切集（房员跟随房主） ===
@@ -1692,8 +1719,8 @@ const {
           </div>
         </div>
 
-        <!-- 右上工具组：默认整组收起，点最右侧小圆标展开（换源/字幕/磁力/投屏/裁剪/字幕选项） -->
-        <div v-if="showSubtitleMenu || showCastMenu || showCropMenu" class="tools-backdrop" @click="showSubtitleMenu = false; showCastMenu = false; showCropMenu = false"></div>
+        <!-- 右上工具组：默认整组收起，点最右侧小圆标展开（换源/字幕/磁力/投屏/去水印/字幕选项） -->
+        <div v-if="showSubtitleMenu || showCastMenu || showWatermarkMenu" class="tools-backdrop" @click="showSubtitleMenu = false; showCastMenu = false; showWatermarkMenu = false"></div>
         <div class="media-tools" :class="{ collapsed: !toolsExpanded }">
           <button
             v-if="!isTorrent"
@@ -1720,11 +1747,11 @@ const {
           </button>
           <button
             class="tool-btn"
-            :class="{ active: cropTopPercent > 0 }"
-            title="裁掉画面顶部烧录的广告横幅（按站点记忆）"
-            @click.stop="toggleCropMenu"
+            :class="{ active: watermarkRegions.length > 0 }"
+            title="框选并擦除/遮盖烧录在画面里的台标/二维码/广告水印（按站点记忆）"
+            @click.stop="toggleWatermarkMenu"
           >
-            {{ cropTopPercent > 0 ? `裁剪 ${Math.round(cropTopPercent * 100)}%` : '裁剪' }}
+            {{ watermarkRegions.length ? `去水印 ${watermarkRegions.length}` : '去水印' }}
           </button>
           <button
             class="tool-btn tool-chevron"
@@ -1764,26 +1791,32 @@ const {
             </button>
           </div>
 
-          <!-- 画面顶部裁剪弹层：等比放大裁掉烧录在帧里的顶部广告横幅 -->
-          <div v-if="showCropMenu" class="tools-menu crop-menu" @click.stop>
-            <div class="crop-head">
-              <span>画面顶部裁剪</span>
-              <span class="crop-value">{{ (cropTopPercent * 100).toFixed(1) }}%</span>
+          <!-- 一键去水印弹层：框选区域按处理方式（擦除/模糊）处理烧录在画面里的台标/二维码/广告水印 -->
+          <div v-if="showWatermarkMenu" class="tools-menu wm-menu" @click.stop>
+            <div class="wm-head">
+              <span>去水印</span>
+              <span class="wm-count">{{ watermarkRegions.length ? `${watermarkRegions.length} 个区域` : '未设置' }}</span>
             </div>
-            <n-slider
-              :value="cropTopPercent * 100"
-              :min="0"
-              :max="15"
-              :step="0.5"
-              :tooltip="false"
-              @update:value="setCropTop"
-            />
-            <div class="crop-actions">
-              <button class="menu-item" :disabled="cropTopPercent <= 0" @click="setCropTop(0)">重置</button>
-              <button class="menu-item" @click="showCropMenu = false">完成</button>
+            <div class="wm-mode-row">
+              <span class="wm-mode-label">处理方式</span>
+              <div class="wm-mode-opts">
+                <button class="wm-mode-btn" :class="{ on: playerStore.watermarkPatchMode === 'inpaint' }" @click="playerStore.watermarkPatchMode = 'inpaint'">擦除</button>
+                <button class="wm-mode-btn" :class="{ on: playerStore.watermarkPatchMode === 'blur' }" @click="playerStore.watermarkPatchMode = 'blur'">模糊</button>
+              </div>
             </div>
-            <div class="crop-note">
-              裁掉画面顶部烧录的广告横幅（等比放大，左右边缘各微裁约一半比例）。截图 / GIF 同步裁剪；录制成片为原始画面。按站点记忆。
+            <button class="menu-item wm-primary" :disabled="wmSelecting" @click="startWatermarkSelect">
+              框选水印区域
+            </button>
+            <div v-for="(region, i) in watermarkRegions" :key="i" class="wm-region-row">
+              <span class="wm-region-label">区域 {{ i + 1 }}（{{ describeRegion(region) }}）</span>
+              <button class="wm-region-del" @click="removeWatermarkRegion(i)">删除</button>
+            </div>
+            <div class="wm-actions">
+              <button class="menu-item" :disabled="!watermarkRegions.length" @click="setWatermarkRegions([])">全部清除</button>
+              <button class="menu-item" @click="showWatermarkMenu = false">完成</button>
+            </div>
+            <div class="wm-note">
+              擦除 = 按区域周边画面重建（背景平缓时文字近乎无痕）；模糊 = 高斯糊住（复杂背景兜底）。截图 / GIF 同步处理；录制成片为原始画面。区域按站点记忆，处理方式全局记忆。大区域逐帧擦除较吃性能，尽量框小。
             </div>
           </div>
 
@@ -2235,23 +2268,66 @@ const {
 .menu-item:disabled { color: var(--text-muted); cursor: default; opacity: 0.55; }
 .menu-sep { height: 1px; background: var(--border); margin: 4px 0; }
 
-/* 画面顶部裁剪弹层 */
-.crop-menu {
+/* 一键去水印弹层 */
+.wm-menu {
   min-width: 280px;
   padding: 12px 14px;
   gap: 10px;
 }
-.crop-head {
+.wm-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   font-size: 13px;
   color: var(--text-primary);
 }
-.crop-value { font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.crop-actions { display: flex; gap: 6px; }
-.crop-actions .menu-item { flex: 1; text-align: center; border: 1px solid var(--border); }
-.crop-note { font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
+.wm-count { color: var(--text-muted); }
+.wm-mode-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.wm-mode-label { font-size: 12px; color: var(--text-secondary, var(--text-muted)); }
+.wm-mode-opts { display: flex; gap: 4px; }
+.wm-mode-btn {
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 3px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.wm-mode-btn.on {
+  border-color: var(--accent, rgba(255,255,255,0.3));
+  color: var(--accent, #fff);
+}
+.wm-primary {
+  text-align: center;
+  border: 1px solid var(--accent, rgba(255,255,255,0.2));
+  color: var(--accent, #fff);
+}
+.wm-region-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary, var(--text-muted));
+}
+.wm-region-del {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.wm-region-del:hover { color: #e88080; }
+.wm-actions { display: flex; gap: 6px; }
+.wm-actions .menu-item { flex: 1; text-align: center; border: 1px solid var(--border); }
+.wm-note { font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
 
 /* 片尾跳过提示 */
 .outro-skip-btn {

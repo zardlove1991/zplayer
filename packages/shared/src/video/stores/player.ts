@@ -2,6 +2,19 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { DanmakuShieldRule } from '../../danmaku/shield'
 
+/** 去水印处理方式：inpaint = delogo 式边界插值擦除（默认，文字真正消失，平缓背景近乎无痕）；
+ *  blur = 高斯模糊遮盖（复杂运动背景的兜底，实现最稳）。 */
+export type WatermarkPatchMode = 'inpaint' | 'blur'
+
+/** 去水印区域：相对「实际画面」（<video> 元素盒内 contain 后真正有内容的部分）的归一化坐标（0~1）。
+ *  归一化到画面而非元素盒，窗口缩放/全屏/换集间稳定，显示层与截图/GIF canvas 共用同一份数据。 */
+export interface WatermarkRegion {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export const usePlayerStore = defineStore('player', () => {
   const defaultPlaybackRate = ref(1.0)
   // 音量记忆（批次 A4，desktop 消费）：默认 0.7 与 createDPlayerLoader 的
@@ -41,9 +54,12 @@ export const usePlayerStore = defineStore('player', () => {
   // 截图识片（批次 G，desktop 消费）：Google Cloud Vision WEB_DETECTION 的用户 key
   // （trace.moe 动画识别免 key 恒可用；此 key 只影响通用识图的可用性）
   const identifyVisionApiKey = ref('')
-  // 画面顶部裁剪（desktop 消费）：siteId → 0~0.15，裁掉烧录在画面顶部的广告横幅。
-  // 等比放大裁剪（不变形，左右边缘各微损 p/2）；0 = 不裁。按站点记忆——不同源广告条高度不同。
-  const cropTopBySite = ref<Record<string, number>>({})
+  // 一键去水印（desktop 消费）：siteId → 框选的水印区域列表（WatermarkRegion，归一化到
+  // 实际画面）。显示层按 watermarkPatchMode 擦除（默认）/模糊遮盖，截图/GIF canvas 补丁
+  // 同源同 mode；按站点记忆——水印是源站 branding（台标/二维码/横幅），同源位置稳定，跨集复用。
+  const watermarkRegionsBySite = ref<Record<string, WatermarkRegion[]>>({})
+  // 去水印处理方式（全局偏好，非按站点）：擦除（inpaint）默认，模糊（blur）兜底
+  const watermarkPatchMode = ref<WatermarkPatchMode>('inpaint')
 
   return {
     defaultPlaybackRate,
@@ -67,7 +83,8 @@ export const usePlayerStore = defineStore('player', () => {
     opensubtitlesApiKey,
     assrtToken,
     identifyVisionApiKey,
-    cropTopBySite,
+    watermarkRegionsBySite,
+    watermarkPatchMode,
   }
 }, {
   persist: true,

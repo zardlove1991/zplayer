@@ -137,7 +137,7 @@ describe('SYNC_DOMAINS 标量域字段清单（配置类防漏网）', () => {
         'quickSkipSeconds', 'adStripGenericEnabled',
         'danmakuEnabled', 'danmakuApi', 'danmakuUserId',
         'danmakuShieldRules', 'danmakuMergeEnabled', 'danmakuMergeWindowSeconds',
-        'cropTopBySite', 'identifyVisionApiKey',
+        'watermarkRegionsBySite', 'watermarkPatchMode', 'identifyVisionApiKey',
       ],
       setting: ['themeColorValue', 'wifiOnlyDownload', 'preferCache', 'tmdbApiKey',
         'themeMode', 'petEnabled', 'autoCheckUpdates'],
