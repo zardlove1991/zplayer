@@ -27,6 +27,7 @@ beforeAll(async () => {
     }
     else if (u.pathname === '/empty.m3u') { res.writeHead(200); res.end('#EXTM3U\n') }
     else if (u.pathname === '/garbage') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>not a playlist</html>') }
+    else if (u.pathname === '/hang') { /* 挂起不响应：timeoutMs 穿透回归用例 */ }
     else { res.writeHead(404); res.end() }
   })
   await new Promise<void>(r => server.listen(0, () => r()))
@@ -38,7 +39,7 @@ afterAll(async () => {
 })
 
 const scheduler = new ProbeScheduler({ concurrency: 8, retries: 0 })
-const opts = { channelSample: null, timeoutChannelMs: 8000 }
+const opts = { channelSample: null, timeoutMs: 8000 }
 
 describe('probeLiveSource', () => {
   it('m3u 解析 + 频道探活 + 源级聚合（2/3 ok → degraded）', async () => {
@@ -86,5 +87,17 @@ describe('probeLiveSource', () => {
     expect(ok1.parentSourceId).toBe('l5')
     expect(ok1.entity).toBe('channel')
     expect(ok1.cleartext).toBe(true)
+  })
+
+  it('timeoutMs 穿透清单拉取：挂起端点在自定义短超时下 fail（不再硬编码 10s）', async () => {
+    const started = Date.now()
+    const obs = await probeLiveSource(
+      { id: 'l6', name: 'H', url: `${base}/hang`, type: 'remote', enabled: true },
+      { channelSample: null, timeoutMs: 300 },
+      scheduler,
+    )
+    expect(obs.status).toBe('fail')
+    expect(obs.reason).toBe('parse-error')
+    expect(Date.now() - started).toBeLessThan(2000) // 300ms 超时生效，10s 硬编码则必超此界
   })
 })

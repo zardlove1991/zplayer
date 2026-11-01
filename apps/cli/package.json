@@ -1,6 +1,5 @@
 {
   "name": "@zplayer/cli",
-  "private": true,
   "version": "0.1.0",
   "type": "module",
   "description": "zplayer CLI：与 App 同源逻辑的视频/直播源探针",

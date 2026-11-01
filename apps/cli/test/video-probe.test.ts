@@ -35,6 +35,7 @@ beforeAll(async () => {
       res.writeHead(206, { 'content-type': 'application/vnd.apple.mpegurl' })
       res.end('#EXTM3U\n#EXTINF:4,\nseg.ts\n')
     }
+    else if (u.pathname === '/hang') { /* 挂起不响应：timeoutMs 穿透回归用例 */ }
     else { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}') }
   })
   await new Promise<void>(r => server.listen(0, () => r()))
@@ -46,7 +47,7 @@ afterAll(async () => {
 })
 
 const scheduler = new ProbeScheduler({ concurrency: 8, retries: 0 })
-const opts = { depth: 3 as const, samples: 1, strictMobile: false, includeDisabled: false }
+const opts = { depth: 3 as const, samples: 1, strictMobile: false, includeDisabled: false, timeoutMs: 10_000 }
 
 describe('probeVideoSource', () => {
   it('t1 源 L3 全链 ok（复合串拆分 + 直链播放地址 206/mpegurl）', async () => {
@@ -108,5 +109,15 @@ describe('probeVideoSource', () => {
     )
     expect(obs.status).toBe('degraded')
     expect(obs.reason).toBe('cleartext-blocked-on-mobile')
+  })
+
+  it('timeoutMs 穿透 L0：挂起端点在自定义短超时下 fail timeout（不再硬编码 10s）', async () => {
+    const obs = await probeVideoSource(
+      { id: 'hang', name: 'H', url: `${base}/hang`, type: 't1', enabled: true },
+      { ...opts, depth: 0, timeoutMs: 300 },
+      scheduler,
+    )
+    expect(obs.status).toBe('fail')
+    expect(obs.reason).toBe('timeout')
   })
 })

@@ -18,6 +18,8 @@ export interface VideoProbeOptions {
   samples: number
   strictMobile: boolean
   includeDisabled: boolean
+  /** 单请求超时（--timeout）：L0 采样 / L3 播放探测 / 播放页兜底共用 */
+  timeoutMs: number
 }
 
 export interface VideoObservation {
@@ -77,7 +79,7 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
   let l0Status: number | undefined
   for (let i = 0; i < Math.max(1, opts.samples); i++) {
     try {
-      const r = await scheduler.withRetry(hostOf(site.url), () => httpProbe(site.url, { timeoutMs: 10_000 }))
+      const r = await scheduler.withRetry(hostOf(site.url), () => httpProbe(site.url, { timeoutMs: opts.timeoutMs }))
       latencies.push(r.latencyMs)
       l0Status = r.status
     }
@@ -167,7 +169,7 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
           if (first) {
             const detail = await scheduler.withRetry(hostOf(site.url), () => adapter.getVideoDetail!(first.id))
             facts.detail = { playUrlCount: detail.playUrls?.length ?? 0, lineCount: detail.playFlags?.length ?? 0 }
-            if (depth >= 3) facts.play = await probePlay(detail, adapter, scheduler)
+            if (depth >= 3) facts.play = await probePlay(detail, adapter, scheduler, opts.timeoutMs)
           }
         }
         catch (err) {
@@ -194,6 +196,7 @@ async function probePlay(
   detail: { playFlags: string[], playUrls: string[][] },
   adapter: ICmsAdapter,
   scheduler: ProbeScheduler,
+  timeoutMs: number,
 ): Promise<{ ok?: boolean, status?: number, error?: string }> {
   const raw = detail.playUrls?.[0]?.[0]
   if (!raw) return { ok: false, error: 'no-play-url' }
@@ -213,14 +216,14 @@ async function probePlay(
     }
   }
   if (!DIRECT_MEDIA_RE.test(target)) {
-    const viaPage = await resolveMediaFromPlayPage(parsed.url, { timeoutMs: 8000 })
+    const viaPage = await resolveMediaFromPlayPage(parsed.url, { timeoutMs })
     if (viaPage) {
       target = viaPage
       header = undefined
     }
   }
   try {
-    const r = await scheduler.withRetry(hostOf(target), () => httpProbe(target, { headers: header, timeoutMs: 10_000 }))
+    const r = await scheduler.withRetry(hostOf(target), () => httpProbe(target, { headers: header, timeoutMs }))
     const ok = r.status >= 200 && r.status < 300
       && (r.contentType ? !HTML_CT_RE.test(r.contentType) : true)
     return { ok, status: r.status }

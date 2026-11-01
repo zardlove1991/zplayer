@@ -22,7 +22,7 @@ import { probeVideoSource } from '../src/probe/video'
 import { ProbeScheduler } from '../src/probe/scheduler'
 
 const scheduler = new ProbeScheduler({ concurrency: 4, retries: 0 })
-const opts = { depth: 3 as const, samples: 1, strictMobile: false, includeDisabled: false }
+const opts = { depth: 3 as const, samples: 1, strictMobile: false, includeDisabled: false, timeoutMs: 10_000 }
 const site = { id: 't1x', name: 'T1', url: 'http://x/api.php/provide/vod', type: 't1' as const, enabled: true }
 
 describe('能力/方法不匹配防护', () => {

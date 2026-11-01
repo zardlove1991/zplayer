@@ -287,6 +287,7 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
       samples: options.samples,
       strictMobile: options.strictMobile,
       includeDisabled: options.includeDisabled,
+      timeoutMs: args.timeout,
     }, scheduler)
     if (obs.cleartext && obs.status !== 'skipped') cleartextCount++
     return obs
@@ -301,7 +302,7 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
     }
     const obs = await probeLiveSource(src, {
       channelSample: options.channelSample,
-      timeoutChannelMs: Math.min(args.timeout, 10_000),
+      timeoutMs: args.timeout,
       probeChannels: options.channels,
     }, scheduler)
     if (obs.cleartext && obs.status !== 'skipped') cleartextCount++

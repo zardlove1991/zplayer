@@ -13,7 +13,8 @@ import { hostOf, isCleartext } from './url'
 export interface LiveProbeOptions {
   /** null = 全部探；N = stride 均匀抽样（确定性，可 diff） */
   channelSample: number | null
-  timeoutChannelMs: number
+  /** 单请求超时（--timeout）：清单拉取与频道探活共用 */
+  timeoutMs: number
   /** false = 跳过频道探活（--no-channels：源级只走解析，频道数>0 记 ok；报告 options.channels 可归因） */
   probeChannels?: boolean
 }
@@ -67,7 +68,7 @@ export async function probeLiveSource(
   let parseError: string | undefined
   let channels: Channel[] = []
   try {
-    const text = await fetchPlaylistText(source.url, 10_000, scheduler)
+    const text = await fetchPlaylistText(source.url, opts.timeoutMs, scheduler)
     const format = detectIptvFormat(text)
     channels = format === 'm3u'
       ? parseM3uSource(text, source.id).channels
@@ -142,7 +143,7 @@ async function probeChannel(
   for (let i = 0; i < routes.length; i++) {
     const route = routes[i]!
     try {
-      const r = await scheduler.withRetry(hostOf(route.url), () => httpProbe(route.url, { timeoutMs: opts.timeoutChannelMs }))
+      const r = await scheduler.withRetry(hostOf(route.url), () => httpProbe(route.url, { timeoutMs: opts.timeoutMs }))
       const playable = r.status >= 200 && r.status < 300
         && (r.contentType ? !/text\/html|application\/json/i.test(r.contentType) : true)
       if (playable) {
