@@ -5,6 +5,7 @@ import { NIcon, NPopover } from 'naive-ui'
 import { TimeOutline, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore, useSiteStore, type HistoryItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
+import { useTopBarDragBypass } from '../composables/useTopBarDragBypass'
 
 // 顶栏「继续观看」快捷入口：浮层列出最近几条历史，点条目零跳转续播
 const router = useRouter()
@@ -12,6 +13,8 @@ const historyStore = useHistoryStore()
 const siteStore = useSiteStore()
 
 const show = ref(false)
+// 弹层打开期间顶栏条带临时 no-drag：否则标题栏空白点击被拖拽区吞掉，点空白关不掉
+useTopBarDragBypass(show)
 const MAX_ITEMS = 5
 
 // 同一部剧多线路会各存一条 (id, siteId, playFlag)，浮层按 id+siteId 去重只留最近一条

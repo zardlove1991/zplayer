@@ -34,6 +34,7 @@ import {
   type TrackedComic,
 } from '@zplayer/shared/comic'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
+import { useTopBarDragBypass } from '../composables/useTopBarDragBypass'
 
 // 顶栏追剧日历，四个视图：
 // 1. 更新动态 = 最近 14 天收藏/看过的剧集更新时间线（updates store，CMS 事后检测）。
@@ -53,6 +54,8 @@ const comicStore = useComicUpdatesStore()
 const comicShelfStore = useComicBookshelfStore()
 
 const show = ref(false)
+// 弹层打开期间顶栏条带临时 no-drag：否则标题栏空白点击被拖拽区吞掉，点空白关不掉
+useTopBarDragBypass(show)
 const calTab = ref<'updates' | 'weekly' | 'novel' | 'comic'>('updates')
 
 // 角标：有新更新的跟踪项数量（视频 + 小说 + 漫画相加；不是事件数，避免一剧多章爆数字）。

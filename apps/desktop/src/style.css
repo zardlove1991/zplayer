@@ -150,7 +150,9 @@ html[data-wallpaper="on"] {
    初始值 none 不参与——.top-bar 的 -drag 会吞掉盖在它上面的所有层落在那 48px 条带里的
    鼠标事件（DOM 层叠无效，组件内须显式 no-drag 打洞，见 MusicPlayer .room）。
    teleport 到 body 的 Naive UI 覆盖层（弹窗/抽屉/下拉）统一显式退出拖拽区，
-   防止弹层打开期间顶部条带内点击/悬停被窗口拖拽区吞掉。 */
+   防止弹层打开期间顶部条带内点击/悬停被窗口拖拽区吞掉。
+   顶栏弹层打开期间把 .top-bar 整条临时切 no-drag（否则条带点击被吞、弹层点空白关不掉）
+   的动态打洞见 composables/useTopBarDragBypass.ts。 */
 body > .n-modal-container,
 body > .n-drawer-container,
 body > .v-binder-follower-container {
