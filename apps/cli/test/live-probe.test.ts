@@ -57,6 +57,31 @@ beforeAll(async () => {
       res.writeHead(200, { 'content-type': 'video/mp4' })
       res.end('xx')
     }
+    else if (u.pathname === '/slow.m3u') {
+      res.writeHead(200, { 'content-type': 'audio/x-mpegurl' })
+      res.end(['#EXTM3U', '#EXTINF:-1 g,Dribble', `${base}/dribble.m3u8`, '#EXTINF:-1 g,Reset-After-Head', `${base}/reset-after-head.m3u8`, ''].join('\n'))
+    }
+    else if (u.pathname === '/dribble.m3u8') {
+      // 慢滴：逐字节 flush，模拟动态生成清单的分块输出（httpProbe 单块 read 会不足 #EXTM3U 前缀）
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
+      const body = '#EXTM3U\n#EXTINF:4,\nseg.ts\n'
+      let i = 0
+      const timer = setInterval(() => {
+        if (i >= body.length) {
+          clearInterval(timer)
+          res.end()
+          return
+        }
+        res.write(body[i++])
+      }, 3)
+      res.on('close', () => clearInterval(timer))
+    }
+    else if (u.pathname === '/reset-after-head.m3u8') {
+      // 头到手后掐断：firstChunk undefined → 跳过嗅探仅凭头判定（不伪装成 not-m3u8-body）
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
+      res.flushHeaders()
+      setTimeout(() => res.destroy(), 10)
+    }
     else if (u.pathname === '/hang') { /* 挂起不响应：timeoutMs 穿透回归用例 */ }
     else { res.writeHead(404); res.end() }
   })
@@ -147,5 +172,19 @@ describe('probeLiveSource', () => {
     expect(byName['Redirect-Placeholder']!.status).toBe('fail')
     expect(byName['Redirect-Placeholder']!.error).toContain('placeholder-redirect')
     expect(obs.status).toBe('degraded') // 1/3 ok
+  })
+
+  it('httpProbe 契约回归：慢滴分块累积后嗅探仍过；读体失败跳过嗅探仅凭头判定', async () => {
+    const obs = await probeLiveSource(
+      { id: 'l8', name: 'SLOW', url: `${base}/slow.m3u`, type: 'remote', enabled: true },
+      opts,
+      scheduler,
+    )
+    const byName = Object.fromEntries(obs.channels.map(c => [c.channelName, c]))
+    // 单块 read 不足前缀的慢滴清单：累积读（≤16KB）后 #EXTM3U 前缀校验通过 → ok
+    expect(byName['Dribble']!.status).toBe('ok')
+    // 头 200 + mpegurl 但读体被掐（firstChunk undefined）：跳过嗅探按头判定 ok，不报 not-m3u8-body
+    expect(byName['Reset-After-Head']!.status).toBe('ok')
+    expect(obs.status).toBe('ok')
   })
 })

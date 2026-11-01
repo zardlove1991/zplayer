@@ -73,7 +73,7 @@ function p(subPath: string, creds: { username?: string, password?: string, syncP
   return createWebdavProvider(cfg)
 }
 
-const loadOpts = { refresh: true, timeoutMs: 5000, credentials: {} }
+const loadOpts = { refresh: true, timeoutMs: 5000 }
 
 describe('webdav provider', () => {
   it('明文快照直读；脏条目丢弃；enabled 透传；live 恒空 + note', async () => {

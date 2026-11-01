@@ -94,7 +94,9 @@ export interface HttpProbeResult {
   contentType: string
   finalUrl: string
   latencyMs: number
-  /** 首块原始字节（读一块即 cancel，通常 ≤16KB）；清单 #EXTM3U 前缀嗅探用，媒体请求无语义 */
+  /** 首块原始字节：累积读至多 16KB（批次 F readPrefix 同模式，防慢滴/分块 flush 上游单块不足前缀）。
+   *  成功读到 body 时恒为数组（空 body = 空数组，清单嗅探按 fail，与批次 F 一致）；
+   *  undefined = 读体失败或无 body（消费方跳过内容嗅探，仅凭头判定）。媒体请求无语义。 */
   firstChunk?: Uint8Array
 }
 
@@ -104,8 +106,18 @@ export interface HttpProbeResult {
  * （HttpResponse 没有 headers/finalUrl/首块语义，与 quality-probe / channel-probe-transport 同款取舍）。
  * redirect: 'follow'（fetch 默认），只看最终响应。
  * range 默认 true（直链媒体防整段拉取）；清单探活传 false——严格 Range 截断会把 m3u8
- * 回成 1-2 字节让 #EXTM3U 嗅探失效（批次 F 结论），不带 Range 时靠首块即断流兜住内存。
+ * 回成 1-2 字节让 #EXTM3U 嗅探失效（批次 F 结论），不带 Range 时靠累积读前缀（≤16KB）即断流兜住内存。
  */
+function concatChunks(parts: Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total)
+  let off = 0
+  for (const p of parts) {
+    out.set(p, off)
+    off += p.length
+  }
+  return out
+}
+
 export async function httpProbe(
   url: string,
   opts: { headers?: Record<string, string>, timeoutMs?: number, range?: boolean } = {},
@@ -126,12 +138,28 @@ export async function httpProbe(
   try {
     const reader = resp.body?.getReader()
     if (reader) {
-      const { value } = await reader.read()
-      firstChunk = value ?? undefined
+      // 累积读前缀至 16KB 或流结束（单块可能不足 #EXTM3U 前缀——动态生成清单先吐几字节、
+      // gzip flush 边界、慢滴服务器）；中途 abort/重置保留已到手的部分，全失败 = undefined
+      const parts: Uint8Array[] = []
+      let total = 0
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (value?.length) {
+            parts.push(value)
+            total += value.length
+          }
+          if (done || total >= 16_384) break
+        }
+        firstChunk = concatChunks(parts, total)
+      }
+      catch {
+        if (total) firstChunk = concatChunks(parts, total)
+      }
       reader.cancel().catch(() => {})
     }
   }
-  catch { /* 头已到手，读体失败不影响判定 */ }
+  catch { /* 头已到手，读体失败不影响判定：firstChunk 缺省，消费方跳过嗅探仅凭头判定 */ }
   return {
     status: resp.status,
     contentType: (resp.headers.get('content-type') ?? '').toLowerCase(),

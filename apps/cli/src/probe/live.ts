@@ -160,8 +160,9 @@ async function probeChannel(
         lastError = `error-content-type(HTTP ${r.status})`
         continue
       }
-      if (isM3u8Url(route.url) || r.contentType.includes('mpegurl')) {
-        const body = new TextDecoder().decode(r.firstChunk ?? new Uint8Array())
+      // firstChunk undefined = 读体失败（头到手后超时/重置）：无法嗅探，按 httpProbe 契约仅凭头判定，不伪装成内容错误
+      if ((isM3u8Url(route.url) || r.contentType.includes('mpegurl')) && r.firstChunk !== undefined) {
+        const body = new TextDecoder().decode(r.firstChunk)
         if (!isM3u8Body(body)) {
           // 200 + mpegurl 头但正文是 HTML 错误页/空——不少源这么干，只看头会假 ok
           lastError = `not-m3u8-body(HTTP ${r.status})`
@@ -178,9 +179,11 @@ async function probeChannel(
       lastError = err instanceof Error ? err.message : String(err)
     }
   }
+  const lastRoute = routes[routes.length - 1]
   return {
     entity: 'channel', domain: 'live', sourceId, parentSourceId: sourceId,
     channelName: channel.name, routeIndex: Math.max(0, routes.length - 1), status: 'fail',
-    cleartext: isCleartext(routes[0]?.url ?? ''), latencyMs: 0, checkedAt: new Date().toISOString(), error: lastError,
+    // cleartext 与 routeIndex/lastError 同指末次尝试线路，字段间自洽
+    cleartext: isCleartext(lastRoute?.url ?? ''), latencyMs: 0, checkedAt: new Date().toISOString(), error: lastError,
   }
 }

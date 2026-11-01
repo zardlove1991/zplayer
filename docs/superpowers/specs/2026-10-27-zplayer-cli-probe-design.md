@@ -466,7 +466,7 @@ cleartext: boolean   // url 协议是 http: 时为 true
 ```
 
 - **m3u 和 txt 都要支持**。`detectIptvFormat` / `parseTxtSource` 已在 `live/iptvParser.ts` 里（353 行，零依赖），TVBox 的 `lives` 也常常指向 txt 清单。
-- 频道探活：`GET Range: bytes=0-0`，超时 8s，判定同上。
+- 频道探活（2026-11-01 修订，对齐批次 F `live/channel-probe.ts`）：GET **不带 Range**——严格 Range 截断会把 m3u8 回成 1-2 字节使清单嗅探失效（批次 F 实测结论），内存由「读前缀即断流」兜住；判定四件套，四个纯函数与 `live/channel-probe.ts` 同一实现（经 cli-kit 复用零漂移）：2xx → `isPlaceholderUrl` 占位重定向拦截（仅重定向时判，防误伤同路径）→ content-type 拒 HTML/JSON → 清单形态（URL 含 .m3u8 或 content-type 含 mpegurl）`#EXTM3U` 前缀嗅探（剥 BOM，读体失败时跳过嗅探仅凭头判定）。CLI 只做单级入口判定，不做 manifest→variant→segment 三级穿透（探针要轻，每频道请求量差 3 倍）。
 - **不解析 EPG**（v1）：EPG 拉取是另一个数量级的请求量，且不影响「能不能看」。
 - **源级状态**：`ok` ≥ 70%，`degraded` 30–70%，`fail` < 30%；**解析出 0 频道 = 源级 `fail`**（`reason: 'no-channels'`，L1 就没过，不进入频道探活，也不会除以零）。
 - **报告层级**：频道级 Observation 带 `parentSourceId`，源级 Observation 是聚合结果（带 `channelStats: { total, ok?, fail? }`——ok/fail 只在探过频道时填写，`--no-channels` 时只有 total 且源级 `reason: 'channels-skipped'`，否则 `ok:0/N` 会被读成「全挂」）。`summary` **只统计源级实体**，不把频道数混进去——否则一个 200 频道的订阅会让 `total` 爆掉。
@@ -492,7 +492,7 @@ type Status = 'ok' | 'degraded' | 'fail' | 'skipped'
 ### 7.5 scheduler.ts
 
 - 全局并发：默认 8，`--concurrency N`（上限 64）。
-- 单请求超时：默认 10s（video）、8s（live channel），`--timeout 10s`。
+- 单请求超时：`--timeout` 统一（默认 10s）——video L0 采样 / L3 播放探测 / 播放页兜底与 live 清单拉取 / 频道探活全部收参生效，无静默封顶（总量由 `--deadline` / `--channel-sample` 兜底，报告 `options.timeoutMs` 如实记录）。
 - **每主机并发上限 4**：避免对同一 CDN 形成小规模压测。
 - 重试：默认 0；`--retries 1` 时只对网络错误重试，HTTP 4xx/5xx 不重试（重试会掩盖真实不稳定）。
 - 全局截止：默认 5 分钟，`--deadline`；超时后未开始的源记 `skipped`，`reason: 'deadline'`。

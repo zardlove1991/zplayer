@@ -373,7 +373,7 @@ git commit -m "feat(shared): @zplayer/shared/cli-kit 纯净子入口（CLI P0）
   - `installNodePlatformHttp(): void` —— main/测试启动第一件事。
   - `class NodeFetchHttpClient implements HttpClient`。
   - `DEFAULT_UA: string`。
-  - `httpProbe(url: string, opts?: { headers?: Record<string,string>, timeoutMs?: number }): Promise<{ status: number, contentType: string, finalUrl: string, latencyMs: number }>` —— GET + `Range: bytes=0-0`，读一个 chunk 即 cancel；L3/频道探活/WebDAV 用。
+  - `httpProbe(url: string, opts?: { headers?: Record<string,string>, timeoutMs?: number, range?: boolean }): Promise<{ status: number, contentType: string, finalUrl: string, latencyMs: number, firstChunk?: Uint8Array }>` —— GET（默认带 `Range: bytes=0-0`，清单探活传 `range: false` 不带），累积读前缀至多 16KB 即 cancel、首块随结果返回（undefined = 读体失败，消费方跳过内容嗅探仅凭头判定）；L3/频道探活/WebDAV 用。
   - `runCli(argv: string[], io?: { stdout?, stderr? }): Promise<number>` —— 可测入口（Task 14 e2e 直接 import）。
 
 - [ ] **Step 1: 包骨架**
@@ -2968,7 +2968,7 @@ git commit -m "feat(cli): video 探测引擎 L0-L3（capabilities 判据/自洽�
   - `probeLiveSource(source: IptvSource, opts: LiveProbeOptions, scheduler: ProbeScheduler): Promise<LiveSourceObservation>`（含频道级 observations）
   - `interface LiveSourceObservation { entity: 'source', domain: 'live', sourceId: string, name: string, status: ProbeStatus, reason?: string, cleartext: boolean, latencyMs: number, checkedAt: string, channelStats: { total: number, ok: number, fail: number }, channels: ChannelObservation[] }`
   - `interface ChannelObservation { entity: 'channel', domain: 'live', sourceId: string, parentSourceId: string, channelName: string, routeIndex: number, status: 'ok' | 'fail', cleartext: boolean, latencyMs: number, checkedAt: string, error?: string | null }`
-  - 算法（spec §7.3 逐字）：fetch text（JSON 预 parse 对象回转 string）→ `detectIptvFormat` → `parseM3uSource(text, source.id).channels` / `parseTxtSource(text, source.id)` → 频道逐个 `httpProbe(route.url, 8s)`（**多线路取前 3 条逐条兜底**，任一 ok 即 ok——与 desktop 批次 F probeOne 同口径）→ `--channel-sample N` 时 stride 均匀抽样（`step = ceil(total/N)`，取 `i*step` 位序，确定性可 diff）→ 源级 `judgeLiveSource`。频道 probe 的 Range 用 httpProbe 默认 bytes=0-0（spec §7.3）。
+  - 算法（spec §7.3 逐字）：fetch text（JSON 预 parse 对象回转 string）→ `detectIptvFormat` → `parseM3uSource(text, source.id).channels` / `parseTxtSource(text, source.id)` → 频道逐个 `httpProbe(route.url, 8s)`（**多线路取前 3 条逐条兜底**，任一 ok 即 ok——与 desktop 批次 F probeOne 同口径）→ `--channel-sample N` 时 stride 均匀抽样（`step = ceil(total/N)`，取 `i*step` 位序，确定性可 diff）→ 源级 `judgeLiveSource`。频道 probe 传 `range: false` 不带 Range（2026-11-01 修订，spec §7.3：严格 Range 截断使清单嗅探失效）。
   - 解析异常 → 源级 `fail('parse-error')`。
 
 - [ ] **Step 1: 写失败测试**

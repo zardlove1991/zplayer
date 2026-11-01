@@ -22,6 +22,11 @@ beforeAll(async () => {
       res.writeHead(req.headers.range ? 206 : 200, { 'content-type': 'video/mp4' })
       res.end(Buffer.alloc(1024, 7))
     }
+    else if (u.pathname === '/empty-m3u8') { res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' }); res.end() }
+    else if (u.pathname === '/small-m3u8') {
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
+      res.end('#EXTM3U\n#EXTINF:4,\nseg.ts\n')
+    }
     else { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html></html>') }
   })
   await new Promise<void>(r => server.listen(0, () => r()))
@@ -71,5 +76,13 @@ describe('httpProbe', () => {
     expect(r.contentType).toContain('video/mp4')
     expect(r.latencyMs).toBeGreaterThanOrEqual(0)
     expect(r.finalUrl).toContain('/range')
+  })
+
+  it('firstChunk 契约：成功读到 body 恒为数组（空 body = 空数组，非 undefined）；内容可解码', async () => {
+    const r1 = await httpProbe(`${baseUrl}/empty-m3u8`)
+    expect(r1.firstChunk).toBeInstanceOf(Uint8Array)
+    expect(r1.firstChunk!.length).toBe(0)
+    const r2 = await httpProbe(`${baseUrl}/small-m3u8`, { range: false })
+    expect(new TextDecoder().decode(r2.firstChunk!)).toContain('#EXTM3U')
   })
 })

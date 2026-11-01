@@ -146,7 +146,7 @@ export function createSubscriptionProvider(
   }
 }
 
-/** tvbox 形态探测：JSON.parse 成功且含 sites/lives/urls 键（多仓 v1 不跟进，按非 tvbox 落清单判定）。 */
+/** tvbox 形态探测：JSON.parse 成功且含 sites/lives/urls 键（纯多仓由 looksLikeMultiRepo 先行拦截，不再落清单判定）。 */
 function looksLikeTvbox(text: string): boolean {
   let parsed: any
   try {
