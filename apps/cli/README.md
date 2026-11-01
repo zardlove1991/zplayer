@@ -27,5 +27,5 @@ ZPLAYER_PACK_SOURCE=<路径|URL> node scripts/inject-builtin-pack.mjs
 - shared 消费唯一入口：`@zplayer/shared/cli-kit`（纯净白名单子入口）
 - 门禁：`pnpm --filter @zplayer/shared verify:cli-kit`（纯 Node import）+ build 期 esbuild metafile（无 vue/pinia/persist-migrations/abort-shim）
 - 退出码：0 全 ok/skipped · 1 存在 fail（--strict 下 degraded 也算）· 2 用法/配置错 · 3 全部供应方加载失败
-- `--dns`：本机 DNS 被污染时（域名只解析到拦截 IP、浏览器能开但 CLI 打不开）用 DoH 绕开；解析失败自动回退系统解析
+- `--dns`：本机 DNS 被污染时（域名只解析到拦截 IP、浏览器能开但 CLI 打不开）用 DoH 绕开；解析失败自动回退系统解析。端点建议 https（`http://` 端点的 DNS 查询明文传输，仅本地测试用）
 - WebDAV 凭据优先级：`ZPLAYER_WEBDAV_PASSWORD` / `ZPLAYER_SYNC_PASSWORD` / `ZPLAYER_WEBDAV_USERNAME` > config

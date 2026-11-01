@@ -223,7 +223,7 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
   let failedProviders = 0
   for (const def of providerDefs) {
     try {
-      const { pack, notes } = await def.make().load({ refresh: args.refresh, timeoutMs: args.timeout, credentials: credentials as any })
+      const { pack, notes } = await def.make().load({ refresh: args.refresh, timeoutMs: args.timeout })
       providers.push({
         id: def.id,
         packVersion: pack.packVersion,
@@ -307,9 +307,9 @@ async function runProbe(args: ProbeArgs, io: CliIo): Promise<number> {
     }, scheduler)
     if (obs.cleartext && obs.status !== 'skipped') cleartextCount++
     if (options.strictMobile) {
-      const sm = applyStrictMobile(obs.status, obs.cleartext)
+      const sm = applyStrictMobile({ status: obs.status, reason: obs.reason }, obs.cleartext)
       obs.status = sm.status
-      obs.reason = sm.reason ?? obs.reason
+      obs.reason = sm.reason
     }
     channelObs.push(...obs.channels)
     obs.channels = []

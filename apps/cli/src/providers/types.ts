@@ -8,7 +8,6 @@ export type ProviderId = 'builtin' | 'subscription' | 'webdav'
 export interface LoadOptions {
   refresh: boolean
   timeoutMs: number
-  credentials: Record<string, string>
 }
 
 export interface SourcePack {

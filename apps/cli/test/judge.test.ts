@@ -75,10 +75,11 @@ describe('judgeLiveSource', () => {
 })
 
 describe('applyStrictMobile', () => {
-  it('cleartext + ok → degraded cleartext-blocked-on-mobile', () => {
-    expect(applyStrictMobile('ok', true)).toEqual({ status: 'degraded', reason: 'cleartext-blocked-on-mobile' })
-    expect(applyStrictMobile('ok', false)).toEqual({ status: 'ok' })
-    expect(applyStrictMobile('fail', true)).toEqual({ status: 'fail' }) // 只降级 ok
-    expect(applyStrictMobile('skipped', true)).toEqual({ status: 'skipped' })
+  it('cleartext + ok → degraded cleartext-blocked-on-mobile；非 ok 原样透传（reason 保留）', () => {
+    expect(applyStrictMobile({ status: 'ok' }, true)).toEqual({ status: 'degraded', reason: 'cleartext-blocked-on-mobile' })
+    expect(applyStrictMobile({ status: 'ok', reason: 'x' }, false)).toEqual({ status: 'ok', reason: 'x' })
+    expect(applyStrictMobile({ status: 'fail', reason: 'network-error' }, true)).toEqual({ status: 'fail', reason: 'network-error' }) // 只降级 ok
+    expect(applyStrictMobile({ status: 'degraded', reason: 'search-error' }, true)).toEqual({ status: 'degraded', reason: 'search-error' }) // degraded reason 不被抹
+    expect(applyStrictMobile({ status: 'skipped' }, true)).toEqual({ status: 'skipped' })
   })
 })

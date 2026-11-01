@@ -19,7 +19,7 @@ describe('builtin provider', () => {
   it('加载合法包', async () => {
     setBuiltinPackForTest(JSON.stringify(pack))
     const provider = createBuiltinProvider()
-    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000 })
     expect(p.domains.video).toHaveLength(1)
     expect(p.packVersion).toBe('2026.10.27')
     expect(notes).toEqual([])
@@ -28,7 +28,7 @@ describe('builtin provider', () => {
   it('未注入 define（源码态）→ 空包 + 警告，不抛', async () => {
     setBuiltinPackForTest(null)
     const provider = createBuiltinProvider()
-    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000 })
     expect(p.domains.video ?? []).toEqual([])
     expect(p.domains.live ?? []).toEqual([])
     expect(notes.join(' ')).toMatch(/内置包/)
@@ -37,7 +37,7 @@ describe('builtin provider', () => {
   it('坏 JSON → 空包 + 警告', async () => {
     setBuiltinPackForTest('{not json')
     const provider = createBuiltinProvider()
-    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000 })
     expect(p.domains.video ?? []).toEqual([])
     expect(notes.length).toBeGreaterThan(0)
   })
@@ -60,7 +60,7 @@ describe('builtin provider', () => {
       checksum,
     }))
     const provider = createBuiltinProvider()
-    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000 })
     expect(notes).toEqual([])
     expect(p.domains.video).toHaveLength(2)
     expect(p.domains.live).toHaveLength(1)
@@ -75,7 +75,7 @@ describe('builtin provider', () => {
       checksum,
     }))
     const provider = createBuiltinProvider()
-    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000 })
     expect(p.domains.video ?? []).toEqual([])
     expect(notes.join(' ')).toMatch(/checksum 不匹配/)
   })
@@ -92,7 +92,7 @@ describe('builtin provider', () => {
       },
     }))
     const provider = createBuiltinProvider()
-    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000, credentials: {} })
+    const { pack: p, notes } = await provider.load({ refresh: false, timeoutMs: 1000 })
     expect(p.domains.video).toHaveLength(1)
     expect(p.domains.video![0].id).toBe('ok')
     expect(notes.join(' ')).toMatch(/丢弃 video 2/)

@@ -31,12 +31,12 @@ interface WithProvider<T> {
 
 export function mergePacks(
   packs: Array<{ id: ProviderId, pack: SourcePack }>,
-  _opts: { includeDisabledVideo?: boolean } = {},
 ): { video: Site[], live: IptvSource[], conflicts: ConflictRecord[] } {
   const conflicts: ConflictRecord[] = []
   const video = new Map<string, WithProvider<Site>>()
   const usedVideoIds = new Set<string>()
   const live = new Map<string, WithProvider<IptvSource>>()
+  const usedLiveIds = new Set<string>()
 
   for (const { id: providerId, pack } of packs) {
     for (const entry of pack.domains.video ?? []) {
@@ -103,7 +103,8 @@ export function mergePacks(
     live.set(key, {
       providerId,
       value: {
-        id: entry.id,
+        // id 撞名与 video 同守卫：不同 provider 产出不同 URL 但同 id 时都保留，低优先级 id 加后缀
+        id: usedLiveIds.has(entry.id) ? `${entry.id}@${providerId}` : entry.id,
         name: entry.name,
         url: entry.url,
         type: 'remote',
@@ -111,5 +112,6 @@ export function mergePacks(
         epgUrl: entry.epgUrl,
       },
     })
+    usedLiveIds.add(entry.id)
   }
 }

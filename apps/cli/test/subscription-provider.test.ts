@@ -28,6 +28,10 @@ beforeAll(async () => {
       res.end(m3uStatus === 200 ? fixture('channels.m3u') : '')
     }
     else if (u.pathname === '/ch.txt') { res.writeHead(200); res.end(fixture('channels.txt')) }
+    else if (u.pathname === '/multi.json') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ urls: [{ url: 'https://a.example/config.json', name: 'A' }] }))
+    }
     else if (u.pathname === '/garbage') { res.writeHead(200); res.end('<html>gateway error page</html>') }
     else { res.writeHead(404); res.end() }
   })
@@ -49,7 +53,7 @@ afterEach(() => {
   m3uStatus = 200
 })
 
-const loadOpts = { refresh: true, timeoutMs: 5000, credentials: {} }
+const loadOpts = { refresh: true, timeoutMs: 5000 }
 
 describe('subscription provider', () => {
   it('tvbox 配置：t1 映射、drpy/csp/type4 进 skipped notes、lives 导出（{name} 模板 epg 丢弃）', async () => {
@@ -110,7 +114,7 @@ describe('subscription provider', () => {
     cache.fetchedAt = Date.now() - 31 * 60 * 1000
     writeFileSync(cacheFile, JSON.stringify(cache))
     m3uStatus = 404 // 掐上游
-    const { pack, notes } = await provider.load({ refresh: false, timeoutMs: 5000, credentials: {} })
+    const { pack, notes } = await provider.load({ refresh: false, timeoutMs: 5000 })
     expect(pack.domains.live).toHaveLength(1) // stale 缓存兜住
     expect(notes.join(' ')).toMatch(/stale/)
 
@@ -118,8 +122,20 @@ describe('subscription provider', () => {
       [{ id: 's6', name: 'S6', url: `${base}/never-cached.m3u`, kind: 'auto' }],
       { refresh: false, timeoutMs: 5000 },
     )
-    const { pack: p6, notes: n6 } = await providerNoCache.load({ refresh: false, timeoutMs: 5000, credentials: {} })
+    const { pack: p6, notes: n6 } = await providerNoCache.load({ refresh: false, timeoutMs: 5000 })
     expect(p6.domains.live ?? []).toHaveLength(0)
     expect(n6.join(' ')).toMatch(/S6/)
+  })
+
+  it('纯多仓（顶层 urls 无 sites/lives）→ 准确报「多仓 v1 不跟进」，不落清单判定的「解析失败」', async () => {
+    const provider = createSubscriptionProvider(
+      [{ id: 's7', name: 'S7', url: `${base}/multi.json`, kind: 'auto' }],
+      { refresh: true, timeoutMs: 5000 },
+    )
+    const { pack, notes } = await provider.load(loadOpts)
+    expect(pack.domains.live ?? []).toHaveLength(0)
+    expect(pack.domains.video ?? []).toHaveLength(0)
+    expect(notes.join(' ')).toMatch(/多仓配置（顶层 urls），v1 不跟进/)
+    expect(notes.join(' ')).not.toMatch(/解析失败/)
   })
 })

@@ -109,7 +109,11 @@ export function createSubscriptionProvider(
             continue
           }
 
-          // 非 tvbox：kind=tvbox 明确报错；m3u/txt/auto 走清单判定 + 解析验证
+          // 非 tvbox：多仓（顶层 urls）先行拦下报准确原因；kind=tvbox 明确报错；m3u/txt/auto 走清单判定
+          if (looksLikeMultiRepo(text)) {
+            notes.push(`订阅 ${sub.name} 是多仓配置（顶层 urls），v1 不跟进`)
+            continue
+          }
           if (sub.kind === 'tvbox') {
             notes.push(`订阅 ${sub.name} 不是合法 TVBox 配置（JSON 解析失败或缺 sites/lives）；原文前 200 字符：${redactText(text.slice(0, 200))}`)
             continue
@@ -154,4 +158,18 @@ function looksLikeTvbox(text: string): boolean {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
   if ('urls' in parsed && !('sites' in parsed)) return false
   return 'sites' in parsed || 'lives' in parsed
+}
+
+/** 纯多仓：顶层 urls 数组且无 sites/lives——looksLikeTvbox 不认它，会落到 m3u/txt 解析
+ *  得到含糊的「解析失败」，此处先行拦下报准确的「多仓 v1 不跟进」。 */
+function looksLikeMultiRepo(text: string): boolean {
+  let parsed: any
+  try {
+    parsed = JSON.parse(text)
+  }
+  catch {
+    return false
+  }
+  return !!parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    && Array.isArray(parsed.urls) && !('sites' in parsed) && !('lives' in parsed)
 }

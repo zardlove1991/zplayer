@@ -8,7 +8,7 @@ export function registerPackCommand(program: Command, io: CliIo): void {
 
   pack.command('info').description('显示内置包元信息与 checksum')
     .action(async () => {
-      const { pack: p, notes } = await createBuiltinProvider().load({ refresh: false, timeoutMs: 0, credentials: {} })
+      const { pack: p, notes } = await createBuiltinProvider().load({ refresh: false, timeoutMs: 0 })
       io.stdout(`packVersion : ${p.packVersion}\n`)
       io.stdout(`generatedAt : ${p.generatedAt}\n`)
       io.stdout(`maintainer  : ${p.maintainer ?? '—'}\n`)

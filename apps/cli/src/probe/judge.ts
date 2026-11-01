@@ -67,8 +67,9 @@ export function judgeLiveSource(facts: LiveSourceFacts): Verdict {
   return { status: 'fail' }
 }
 
-/** --strict-mobile：明文 http 源在 CLI 所在机器上确实通（不改 fail/degraded 事实），只把 ok 降级。 */
-export function applyStrictMobile(status: ProbeStatus, cleartext: boolean): Verdict {
-  if (status === 'ok' && cleartext) return { status: 'degraded', reason: 'cleartext-blocked-on-mobile' }
-  return { status }
+/** --strict-mobile：明文 http 源在 CLI 所在机器上确实通（不改 fail/degraded 事实），只把 ok 降级。
+ *  收 Verdict 返回 Verdict：非 ok 分支原样透传，degraded 已有 reason 不被抹掉——video/live 两域同走此函数。 */
+export function applyStrictMobile(verdict: Verdict, cleartext: boolean): Verdict {
+  if (verdict.status === 'ok' && cleartext) return { status: 'degraded', reason: 'cleartext-blocked-on-mobile' }
+  return verdict
 }

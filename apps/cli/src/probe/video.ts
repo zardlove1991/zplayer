@@ -8,8 +8,8 @@ import {
 import type { CmsCategory, CmsVideoList, ICmsAdapter, Site } from '@zplayer/shared/cli-kit'
 import { httpProbe } from '../platform/node-fetch-client'
 import { parseEpisodeCompound } from './episode'
+import { applyStrictMobile, judgeVideo } from './judge'
 import type { ProbeStatus } from './judge'
-import { judgeVideo } from './judge'
 import type { ProbeScheduler } from './scheduler'
 import { hostOf, isCleartext } from './url'
 
@@ -181,10 +181,9 @@ export async function probeVideoSource(site: Site, opts: VideoProbeOptions, sche
 
   let verdict = judgeVideo(facts)
   if (site.type === 'bilibili' && verdict.status === 'fail') verdict = { status: 'degraded', reason: verdict.reason }
-  if (opts.strictMobile) {
-    if (verdict.status === 'ok' && base.cleartext) verdict = { status: 'degraded', reason: 'cleartext-blocked-on-mobile' }
-  }
-  return { ...base, status: verdict.status, reason: verdict.reason, latencyMs, checks: buildChecks(facts) }
+  if (opts.strictMobile) verdict = applyStrictMobile(verdict, base.cleartext)
+  // depth 记实际执行档位：bilibili 被钳到 L1 时如实反映，不回显用户原始 --deep
+  return { ...base, status: verdict.status, reason: verdict.reason, latencyMs, checks: buildChecks(facts), depth }
 }
 
 /**
@@ -236,7 +235,13 @@ async function probePlay(
 function buildChecks(facts: Parameters<typeof judgeVideo>[0]): VideoObservation['checks'] {
   const checks: VideoObservation['checks'] = {}
   if (facts.depth >= 1) {
-    checks.categories = { ok: facts.categories?.error ? false : true, count: facts.categories?.count, reason: facts.categories?.error }
+    // capability-not-declared 路径 facts.categories 为 undefined：ok 记 null（未探），
+    // 与 search/detail 的 null 口径一致，不给 skipped 源挂绿色 checks
+    checks.categories = {
+      ok: facts.categories ? (facts.categories.error ? false : true) : null,
+      count: facts.categories?.count,
+      reason: facts.categories?.error,
+    }
   }
   if (facts.depth >= 2) {
     checks.search = {
