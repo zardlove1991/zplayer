@@ -157,11 +157,17 @@ async function batchDownload() {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
-}
-.song-panel-head {
+  /* 列轨唯一事实源：表头与歌行经 subgrid 共享同一组列轨，操作列按全表最宽内容统一解析。
+     各行独立成 grid 时 auto 操作列按行内内容各算各的（VIP/MV/下载态按钮数不同），
+     会把歌曲/专辑弹性列挤得各行错位。列轨变化（如窄屏收起专辑）只改这里。 */
   display: grid;
   grid-template-columns: 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px minmax(130px, auto);
   column-gap: 14px;
+}
+.song-panel > * { grid-column: 1 / -1; }
+.song-panel-head {
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
@@ -173,8 +179,17 @@ async function batchDownload() {
   color: var(--text-muted);
 }
 .sp-col--actions { text-align: right; }
+/* 时长数值右对齐（.si-duration 同款），表头标签对齐同一右边缘 */
+.sp-col--duration { text-align: right; }
 .song-list {
-  --song-grid: 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px minmax(130px, auto);
+  --song-grid: subgrid;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+.song-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
 }
 .song-empty { padding: 48px 0; }
 .song-row--draggable { cursor: grab; }
@@ -193,11 +208,8 @@ async function batchDownload() {
 .sort-btn { margin-left: 4px; }
 
 @media (max-width: 1024px) {
-  .song-panel-head {
+  .song-panel {
     grid-template-columns: 32px 46px minmax(0, 1fr) 52px minmax(130px, auto);
-  }
-  .song-list {
-    --song-grid: 32px 46px minmax(0, 1fr) 52px minmax(130px, auto);
   }
   .sp-col--album { display: none; }
 }

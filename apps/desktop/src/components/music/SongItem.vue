@@ -290,7 +290,9 @@ function createAndAdd() {
 <style scoped>
 .song-item {
   display: grid;
+  /* 列轨由外层 MusicSongList 经 --song-grid 下发（subgrid 与表头共享）；无外层 grid 的独立用法走 fallback 列轨 */
   grid-template-columns: var(--song-grid, 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) 52px minmax(130px, auto));
+  grid-column: 1 / -1;
   column-gap: 14px;
   align-items: center;
   padding: 7px 16px;
