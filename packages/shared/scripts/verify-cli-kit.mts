@@ -11,6 +11,7 @@ const required = [
   'isSearchRelevant', 'filterRelevantResults', 'resolveMediaFromPlayPage',
   'fetchTvboxConfig', 'TvboxFetchError', 'parseTvboxConfig', 'mapSiteToSite', 'mapLivesToSources',
   'detectIptvFormat', 'parseM3uSource', 'parseTxtSource',
+  'isM3u8Url', 'isM3u8Body', 'isErrorContentType', 'isPlaceholderUrl',
   'decryptRemoteContent', 'isSyncStale',
 ] as const
 

@@ -20,6 +20,9 @@ export * from './tvbox/parse'
 export * from './tvbox/client'
 export * from './live/iptvParser'
 export * from './live/types'
+// channel-probe 的纯函数判定层（CLI live 探活复用同一实现，防与批次 F 判定漂移；
+// 该文件零 import 全自包含，编排器 probeOne/probeMany 不外泄——CLI 单级入口判定够用）
+export { isM3u8Url, isM3u8Body, isErrorContentType, isPlaceholderUrl } from './live/channel-probe'
 export * from './sync/types'
 export * from './sync/crypto'
 // 来自 pinia store 文件的类型只能 type-only re-export（编译期擦除，不进模块图）

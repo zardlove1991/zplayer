@@ -94,20 +94,24 @@ export interface HttpProbeResult {
   contentType: string
   finalUrl: string
   latencyMs: number
+  /** 首块原始字节（读一块即 cancel，通常 ≤16KB）；清单 #EXTM3U 前缀嗅探用，媒体请求无语义 */
+  firstChunk?: Uint8Array
 }
 
 /**
- * 探针专用轻量 GET（L0/L3/频道探活/WebDAV）：带 Range: bytes=0-0，读一个 chunk 即 cancel
+ * 探针专用轻量 GET（L0/L3/频道探活/WebDAV）：读一个 chunk 即 cancel
  * （防忽略 Range 的上游把整段媒体拉进内存）。判定所需字段与 HttpClient 接口解耦
- * （HttpResponse 没有 headers/finalUrl，与 quality-probe / channel-probe-transport 同款取舍）。
+ * （HttpResponse 没有 headers/finalUrl/首块语义，与 quality-probe / channel-probe-transport 同款取舍）。
  * redirect: 'follow'（fetch 默认），只看最终响应。
+ * range 默认 true（直链媒体防整段拉取）；清单探活传 false——严格 Range 截断会把 m3u8
+ * 回成 1-2 字节让 #EXTM3U 嗅探失效（批次 F 结论），不带 Range 时靠首块即断流兜住内存。
  */
 export async function httpProbe(
   url: string,
-  opts: { headers?: Record<string, string>, timeoutMs?: number } = {},
+  opts: { headers?: Record<string, string>, timeoutMs?: number, range?: boolean } = {},
 ): Promise<HttpProbeResult> {
   const started = Date.now()
-  const headers = { 'User-Agent': DEFAULT_UA, Range: 'bytes=0-0', ...(opts.headers ?? {}) }
+  const headers = { ...(opts.range === false ? {} : { Range: 'bytes=0-0' }), 'User-Agent': DEFAULT_UA, ...(opts.headers ?? {}) }
   let resp: Response
   try {
     resp = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000) })
@@ -118,10 +122,12 @@ export async function httpProbe(
     throw HttpError.from(err, url)
   }
   logRequest('GET', url, resp.status)
+  let firstChunk: Uint8Array | undefined
   try {
     const reader = resp.body?.getReader()
     if (reader) {
-      await reader.read()
+      const { value } = await reader.read()
+      firstChunk = value ?? undefined
       reader.cancel().catch(() => {})
     }
   }
@@ -131,6 +137,7 @@ export async function httpProbe(
     contentType: (resp.headers.get('content-type') ?? '').toLowerCase(),
     finalUrl: resp.url || url,
     latencyMs: Date.now() - started,
+    firstChunk,
   }
 }
 

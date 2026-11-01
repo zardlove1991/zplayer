@@ -27,6 +27,36 @@ beforeAll(async () => {
     }
     else if (u.pathname === '/empty.m3u') { res.writeHead(200); res.end('#EXTM3U\n') }
     else if (u.pathname === '/garbage') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>not a playlist</html>') }
+    else if (u.pathname === '/hard.m3u') {
+      res.writeHead(200, { 'content-type': 'audio/x-mpegurl' })
+      res.end([
+        '#EXTM3U',
+        '#EXTINF:-1 g,Fake-M3u8',
+        `${base}/fake.m3u8`,
+        '#EXTINF:-1 g,Bom-M3u8',
+        `${base}/bom.m3u8`,
+        '#EXTINF:-1 g,Redirect-Placeholder',
+        `${base}/redir-error`,
+        '',
+      ].join('\n'))
+    }
+    else if (u.pathname === '/fake.m3u8') {
+      // 200 + mpegurl 头但正文是 HTML 错误页：只看头会假 ok，#EXTM3U 前缀嗅探兜住
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
+      res.end('<html>token expired</html>')
+    }
+    else if (u.pathname === '/bom.m3u8') {
+      res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' })
+      res.end('\uFEFF#EXTM3U\n#EXTINF:4,\nseg.ts\n')
+    }
+    else if (u.pathname === '/redir-error') {
+      res.writeHead(302, { location: `${base}/error_1.mp4` })
+      res.end()
+    }
+    else if (u.pathname === '/error_1.mp4') {
+      res.writeHead(200, { 'content-type': 'video/mp4' })
+      res.end('xx')
+    }
     else if (u.pathname === '/hang') { /* 挂起不响应：timeoutMs 穿透回归用例 */ }
     else { res.writeHead(404); res.end() }
   })
@@ -99,5 +129,23 @@ describe('probeLiveSource', () => {
     expect(obs.status).toBe('fail')
     expect(obs.reason).toBe('parse-error')
     expect(Date.now() - started).toBeLessThan(2000) // 300ms 超时生效，10s 硬编码则必超此界
+  })
+
+  it('频道判定对齐批次 F：假 m3u8 嗅探 / BOM 容错 / 占位重定向拦截', async () => {
+    const obs = await probeLiveSource(
+      { id: 'l7', name: 'HARD', url: `${base}/hard.m3u`, type: 'remote', enabled: true },
+      opts,
+      scheduler,
+    )
+    const byName = Object.fromEntries(obs.channels.map(c => [c.channelName, c]))
+    // 200 + mpegurl 头但正文 HTML → 嗅探拒（此前判 ok 的假阳性）
+    expect(byName['Fake-M3u8']!.status).toBe('fail')
+    expect(byName['Fake-M3u8']!.error).toContain('not-m3u8-body')
+    // BOM 剥除后 #EXTM3U 前缀校验通过（stripBom 同一实现）
+    expect(byName['Bom-M3u8']!.status).toBe('ok')
+    // token 失效 302 → error_1.mp4（200 合法媒体）→ 占位重定向拦截
+    expect(byName['Redirect-Placeholder']!.status).toBe('fail')
+    expect(byName['Redirect-Placeholder']!.error).toContain('placeholder-redirect')
+    expect(obs.status).toBe('degraded') // 1/3 ok
   })
 })

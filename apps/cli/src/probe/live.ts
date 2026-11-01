@@ -2,7 +2,7 @@
 // live 域探针（spec §7.3）：fetch 清单 → detectIptvFormat → parseM3u/parseTxt →
 // 频道逐个 httpProbe（多线路前 3 条逐条兜底，批次 F probeOne 同口径）→ 源级聚合。
 // 不解析 EPG（v1：请求量另一数量级，不影响「能不能看」）。
-import { detectIptvFormat, parseM3uSource, parseTxtSource, useHttpClient } from '@zplayer/shared/cli-kit'
+import { detectIptvFormat, isErrorContentType, isM3u8Body, isM3u8Url, isPlaceholderUrl, parseM3uSource, parseTxtSource, useHttpClient } from '@zplayer/shared/cli-kit'
 import type { Channel, IptvSource } from '@zplayer/shared/cli-kit'
 import { httpProbe } from '../platform/node-fetch-client'
 import type { ProbeStatus } from './judge'
@@ -143,17 +143,36 @@ async function probeChannel(
   for (let i = 0; i < routes.length; i++) {
     const route = routes[i]!
     try {
-      const r = await scheduler.withRetry(hostOf(route.url), () => httpProbe(route.url, { timeoutMs: opts.timeoutMs }))
-      const playable = r.status >= 200 && r.status < 300
-        && (r.contentType ? !/text\/html|application\/json/i.test(r.contentType) : true)
-      if (playable) {
-        return {
-          entity: 'channel', domain: 'live', sourceId, parentSourceId: sourceId,
-          channelName: channel.name, routeIndex: i, status: 'ok',
-          cleartext: isCleartext(route.url), latencyMs: r.latencyMs, checkedAt: new Date().toISOString(), error: null,
+      // range:false：清单不带 Range（批次 F 结论——严格截断把 m3u8 回成 1-2 字节嗅探失效），
+      // 内存由首块即断流兜住。判定四件套与 shared/live/channel-probe.ts 同一实现（cli-kit
+      // 复用零漂移）：2xx + 占位重定向拦截 + content-type 拒 HTML/JSON + 清单形态 #EXTM3U 前缀嗅探
+      const r = await scheduler.withRetry(hostOf(route.url), () => httpProbe(route.url, { timeoutMs: opts.timeoutMs, range: false }))
+      if (r.status < 200 || r.status >= 300) {
+        lastError = `HTTP ${r.status}`
+        continue
+      }
+      if (isPlaceholderUrl(r.finalUrl, route.url)) {
+        // token 失效 302 到 error_*.mp4 等 200 合法媒体（批次 F：仅重定向时判，同路径不误伤）
+        lastError = `placeholder-redirect(${r.finalUrl})`
+        continue
+      }
+      if (isErrorContentType(r.contentType)) {
+        lastError = `error-content-type(HTTP ${r.status})`
+        continue
+      }
+      if (isM3u8Url(route.url) || r.contentType.includes('mpegurl')) {
+        const body = new TextDecoder().decode(r.firstChunk ?? new Uint8Array())
+        if (!isM3u8Body(body)) {
+          // 200 + mpegurl 头但正文是 HTML 错误页/空——不少源这么干，只看头会假 ok
+          lastError = `not-m3u8-body(HTTP ${r.status})`
+          continue
         }
       }
-      lastError = `HTTP ${r.status}`
+      return {
+        entity: 'channel', domain: 'live', sourceId, parentSourceId: sourceId,
+        channelName: channel.name, routeIndex: i, status: 'ok',
+        cleartext: isCleartext(route.url), latencyMs: r.latencyMs, checkedAt: new Date().toISOString(), error: null,
+      }
     }
     catch (err) {
       lastError = err instanceof Error ? err.message : String(err)
@@ -161,7 +180,7 @@ async function probeChannel(
   }
   return {
     entity: 'channel', domain: 'live', sourceId, parentSourceId: sourceId,
-    channelName: channel.name, routeIndex: 0, status: 'fail',
+    channelName: channel.name, routeIndex: Math.max(0, routes.length - 1), status: 'fail',
     cleartext: isCleartext(routes[0]?.url ?? ''), latencyMs: 0, checkedAt: new Date().toISOString(), error: lastError,
   }
 }
