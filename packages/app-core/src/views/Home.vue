@@ -13,6 +13,7 @@ import { useHistoryStore } from '@zplayer/shared/video'
 import { useDiscoverStore } from '@zplayer/shared/video'
 import type { HistoryItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
+import emptyIllustration from '../assets/empty-illustration.svg?raw'
 
 // 首页（desktop 与 tv 共用，期 2 下沉）。
 // 布局刻意不依赖 Tailwind：desktop 的 vite 没配 @tailwindcss/vite，utility 类实际
@@ -306,6 +307,12 @@ function goOnboard(target: string) {
 
 /** 三轮审核修：导入链路只 importSites 不设 currentSiteId——「有源未选」要与「无源」分开说话 */
 const siteCount = computed(() => siteStore.sites.length)
+
+/** 空结果情境出口：分类无数据时给「回推荐 / 去换源」（单源换源无意义，多源才显示） */
+const canBackRec = computed(() => activeCategory.value !== REC_TAG)
+function backToRec() {
+  activeCategory.value = REC_TAG
+}
 const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAdapter.value)
 </script>
 
@@ -399,8 +406,15 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
         </div>
       </div>
 
-      <!-- 空结果 -->
-      <n-empty v-else-if="!videoList.length" description="暂无内容" />
+      <!-- 空结果：用户手绘线稿的分层 SVG 空态（五组独立动画）+ 情境出口 -->
+      <div v-else-if="!videoList.length" class="empty-state">
+        <div class="empty-art" aria-hidden="true" v-html="emptyIllustration"></div>
+        <p class="empty-caption">暂无内容</p>
+        <div class="empty-actions">
+          <button v-if="canBackRec" class="empty-btn is-primary" data-tv-focus @click="backToRec">回推荐</button>
+          <button v-if="siteCount > 1" class="empty-btn" data-tv-focus @click="goSources">去换源</button>
+        </div>
+      </div>
 
       <!-- 无限滚动海报网格（scroll-shell 定高，n-infinite-scroll 内部滚动） -->
       <div v-else ref="scrollShellRef" class="scroll-shell">
@@ -478,6 +492,155 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   min-height: 0;
   display: flex;  align-items: center;
   justify-content: center;
+}
+
+/* 空结果（分类无数据）：灰色单线稿少女（透明分层 SVG）+ 霓虹辉光氛围 + 分部件错峰动画。
+   双层 drop-shadow 让细线发出柔光；path 描边加粗补足矢量化后的纤细感；
+   五组按 弧线→少女→波形→音符→星点 顺序错峰入场，入场完毕才接循环动画；
+   transform-box: fill-box 让 transform-origin 相对各自元素而非整个画布 */
+.empty-state {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.empty-state::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(46% 52% at 50% 45%, rgba(10, 22, 24, 0.55), rgba(0, 0, 0, 0) 72%);
+  pointer-events: none;
+}
+.empty-art {
+  position: relative;
+  filter: drop-shadow(0 0 5px rgba(150, 160, 175, 0.4)) drop-shadow(0 0 20px rgba(120, 140, 150, 0.22));
+}
+.empty-art :deep(svg) {
+  display: block;
+  width: 300px;
+  height: auto;
+}
+.empty-art :deep(path) {
+  stroke: #8a93a3;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.empty-art :deep(#zp-arc) {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: part-in 1s ease both, empty-sway 7s ease-in-out 1.8s infinite;
+}
+.empty-art :deep(#zp-girl) {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: part-in 1.2s ease 0.3s both, empty-float 5.5s ease-in-out 1.8s infinite;
+}
+.empty-art :deep(#zp-wave) {
+  animation: part-in 1s ease 0.6s both;
+}
+/* 波形走中心线 polyline（pathLength=1 归一化）：dashoffset 1→0 逐笔画出、保持、→-1 从尾擦除 */
+.empty-art :deep(#zp-wave polyline) {
+  fill: none;
+  stroke: #8a93a3;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: wave-draw 5.2s ease-in-out 2s infinite;
+}
+.empty-art :deep(#zp-note) {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: part-in 1s ease 0.9s both, empty-nod 3.4s ease-in-out 2s infinite;
+}
+/* 星点逐颗差异化：入场与闪烁都按序错峰 */
+.empty-art :deep(#zp-dots path) {
+  animation: part-in 1s ease 1.2s both, empty-twinkle 3s ease-in-out 2.2s infinite;
+}
+.empty-art :deep(#zp-dots path:nth-of-type(2)) { animation-delay: 1.35s, 2.7s; }
+.empty-art :deep(#zp-dots path:nth-of-type(3)) { animation-delay: 1.5s, 3.2s; }
+.empty-art :deep(#zp-dots path:nth-of-type(4)) { animation-delay: 1.65s, 2.4s; }
+.empty-art :deep(#zp-dots path:nth-of-type(5)) { animation-delay: 1.8s, 3.6s; }
+.empty-art :deep(#zp-dots path:nth-of-type(6)) { animation-delay: 1.95s, 3s; }
+.empty-actions {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  animation: part-in 1s ease 1.5s both;
+}
+.empty-btn {
+  font-size: 12px;
+  padding: 5px 14px;
+  border: 1px solid var(--border-color, #3a3a3a);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.empty-btn:hover {
+  border-color: var(--accent, #7c6ff0);
+  color: var(--text-primary);
+  background: var(--bg-hover, transparent);
+}
+.empty-btn.is-primary {
+  border-color: var(--accent, #7c6ff0);
+  color: var(--text-primary);
+}
+.empty-caption {
+  position: relative;
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  color: var(--text-secondary);
+  animation: part-in 1s ease 1.35s both;
+}
+:global(html[data-theme="light"]) .empty-state::before {
+  background: radial-gradient(46% 52% at 50% 45%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 72%);
+}
+:global(html[data-theme="light"]) .empty-art {
+  filter: drop-shadow(0 0 5px rgba(70, 80, 92, 0.3)) drop-shadow(0 0 18px rgba(70, 80, 92, 0.18));
+}
+@keyframes part-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes empty-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes empty-sway {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(2.2deg); }
+}
+@keyframes wave-draw {
+  0% { stroke-dashoffset: 1; }
+  30% { stroke-dashoffset: 0; }
+  62% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -1; }
+}
+@keyframes empty-nod {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-5px) rotate(-4deg); }
+}
+@keyframes empty-twinkle {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .empty-art :deep(#zp-girl),
+  .empty-art :deep(#zp-arc),
+  .empty-art :deep(#zp-wave),
+  .empty-art :deep(#zp-wave polyline),
+  .empty-art :deep(#zp-note),
+  .empty-art :deep(#zp-dots path),
+  .empty-actions,
+  .empty-caption {
+    animation: none;
+  }
 }
 
 /* === 分类 bar（sticky 钉在顶部，滚动时内容从下方穿过） === */
