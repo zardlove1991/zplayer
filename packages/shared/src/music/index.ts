@@ -6,6 +6,9 @@
 export * from './adapters/factory'
 export * from './adapters/types'
 
+export * from './gain'
+export * from './volume-controller'
+
 export * from './stores/music'
 export * from './stores/netease-device'
 export * from './stores/music-favorite'
