@@ -1,21 +1,14 @@
 // ========== 缓存视频导出 mp4（Electron 主进程） ==========
-// 扫视频缓存树里的本地 manifest（<cache>/<剧>/EPxx-集名/manifest.m3u8，分片为
-// 同目录相对路径），经 ffmpeg-static -c copy remux 成 mp4（无转码、速度快）。
+// 扫视频缓存树里的本地 manifest（<cache>/<剧>/EPxx-集名>/manifest.m3u8，分片为
+// 同目录相对路径），经 ffmpeg -c copy remux 成 mp4（无转码、速度快）。
 // 进度经 stderr time= 行解析 → webContents.send 推送；支持取消（kill）。
+// ffmpeg 二进制不随安装包分发（省 25-80MB）：四级解析见 ffmpeg-resolver.js，
+// 首次导出时可能触发一次性下载（~25MB），导出按钮的等待态会自然覆盖。
 import { spawn } from 'child_process'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-
-let ffmpegPath = ''
-async function resolveFfmpegPath() {
-  if (ffmpegPath) return ffmpegPath
-  // ESM 下 ffmpeg-static 的默认导出即二进制绝对路径（external 后运行时 require）
-  const mod = await import('ffmpeg-static')
-  ffmpegPath = mod.default || mod
-  if (!ffmpegPath) throw new Error('ffmpeg 二进制缺失（ffmpeg-static 安装异常）')
-  return ffmpegPath
-}
+import { resolveFfmpegPath } from './ffmpeg-resolver.js'
 
 const activeExports = new Map() // exportId → { child, sender }
 
