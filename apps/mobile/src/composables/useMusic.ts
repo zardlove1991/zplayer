@@ -205,11 +205,11 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   // 4. 播放（currentSong 保持原歌，只换播放地址）
   const proxied = proxyAudioUrl(streamUrl)
   store.setStreamUrl(proxied)
-  // 控制器就位：同步均衡开关 + 恢复静态音量（新曲淡入留给 T6）
+  // 控制器就位：同步均衡开关 + 新曲起播电平 0（play 后淡入）
   const ctl = ensureVolumeCtl()
   ctl.setNormalize(store.normalizeVolume)
   ctl.cancelFade()
-  ctl.applyNow()
+  ctl.fadeTo(0, 0) // 新曲起播电平 0，play 后淡入
   // #ifndef H5
   // 必须在 audio.src 之前设 startTime：iOS AVAudioPlayer / Android MediaPlayer
   // 的 uni-app 桥在 src 赋值时就锁定 startTime，src 之后赋的 startTime 会被忽略，
@@ -221,6 +221,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   lastSrc = proxied
   isChangingSong = false // 解锁切歌窗口，让新音频的 onTimeUpdate 正常写 currentTime
   audio.play()
+  ctl.fadeTo(1, 260) // 新曲 260ms 淡入（gen 超越旧 fade，取消其 pause 回调）
   // 只有成功拿到播放地址才写入最近播放
   useMusicHistoryStore().add(song)
   scheduleDataSync()
@@ -400,7 +401,8 @@ export function useMusic() {
 
   /** 停止播放 + 销毁音频实例 + 清空 store（MiniPlayer 关闭按钮） */
   function stopMusic() {
-    playbackRequestSeq++ // 整停语义：使在途 loadAndPlay 全部过期
+    playbackRequestSeq++ // 整停语义：使在途 loadAndPlay 的 requestId 全部过期
+    volumeCtl?.cancelFade() // 淡出回调里的 pause/淡入不再打向已销毁的音频
     destroyAudio()
     innerAudio = null
     lastSrc = ''
@@ -477,12 +479,28 @@ export function useMusic() {
       return
     }
     if (audio.src) {
-      if (musicStore.playing)
-        audio.pause()
-      else
+      if (musicStore.playing) {
+        // 暂停：先 180ms 淡出再 pause（直切在部分机型有「噗」声）
+        const ctl = ensureVolumeCtl()
+        musicStore.setPlaying(false) // UI 立即反馈，不等淡出
+        if (volumeWorks) {
+          ctl.fadeTo(0, 180, () => {
+            audio.pause()
+          })
+        }
+        else {
+          audio.pause()
+        }
+      }
+      else {
+        // 显式置位：淡出未完的 180ms 窗口内快速点播放时，audio.play() 对
+        // 「还在播的实例」是 no-op、onPlay 不触发——靠回调置位会把 store
+        // 卡在 playing=false 而声音在播。这里直接置真，onPlay 再置一次无害。
+        musicStore.setPlaying(true)
         audio.play()
+        ensureVolumeCtl().fadeTo(1, 260) // 新 fade 以 gen 超越旧 fade，取消其 pause 回调
+      }
     }
-    musicStore.togglePlay()
   }
 
   function seekTo(seconds: number) {
@@ -502,7 +520,12 @@ export function useMusic() {
     if (musicStore.playing) {
       audio.stop()
       audio.src = lastSrc
+      audio.startTime = seconds
+      // stop 是瞬时硬切，淡出无意义；从 0 归零再淡入——若从当前 fadeLevel（通常 1）
+      // 直接 fadeTo(1,100)，span<0.001 走「立即生效」分支，听不到任何渐变
+      ensureVolumeCtl().fadeTo(0, 0)
       audio.play()
+      ensureVolumeCtl().fadeTo(1, 100) // 短淡入遮重建起播的爆音
     }
     // #endif
   }

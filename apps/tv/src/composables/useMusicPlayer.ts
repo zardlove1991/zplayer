@@ -135,6 +135,9 @@ function createPlayer() {
     // 4. 播放
     try {
       musicStore.setStreamUrl(streamUrl)
+      // 新曲起播电平 0，engine.play() 成功后 260ms 淡入
+      volumeCtl.cancelFade()
+      volumeCtl.fadeTo(0, 0)
       await engine.loadAudio(streamUrl)
       if (requestId !== playbackRequestSeq) return
       const started = await engine.play()
@@ -145,6 +148,7 @@ function createPlayer() {
         showToast({ title: '播放失败，请稍后重试', icon: 'error' })
         return
       }
+      volumeCtl.fadeTo(1, 260)
       // 冷启动恢复：seek 到上次播放位置
       // (先取局部变量:闭包里 options.resumePosition 的窄化会丢失)
       const resumePos = options.resumePosition
@@ -181,11 +185,16 @@ function createPlayer() {
       return
     }
     if (engine.isPlaying.value) {
-      engine.pause()
+      // 暂停：先 180ms 淡出再 pause（直切在部分机型有「噗」声）；UI 立即反馈
       musicStore.setPlaying(false)
+      volumeCtl.fadeTo(0, 180, () => engine.pause())
     }
     else {
+      // 淡出未完时快速续播：新 fade 以 gen 超越旧 fade，取消其 pause 回调
+      volumeCtl.cancelFade()
       const started = await engine.play()
+      if (started)
+        volumeCtl.fadeTo(1, 260)
       musicStore.setPlaying(started)
     }
   }
