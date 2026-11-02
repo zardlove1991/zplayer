@@ -317,7 +317,7 @@ git commit -m "feat(music): eapi 伪装完整化——PC 客户端字段补齐 +
 
 **Files:**
 - Modify: `packages/shared/src/music/adapters/types.ts`（`MusicStreamInfo` 类型 + `IMusicAdapter` 可选方法）
-- Modify: `packages/shared/src/music/adapters/netease.ts`（重构 `getEAPIDownloadUrl` → `fetchEapiStreamItem`，实现 `getStreamInfo`，`getStreamUrl` 收敛为薄封装）
+- Modify: `packages/shared/src/music/adapters/netease.ts`（`getEAPIDownloadUrl` → `fetchEapiStreamItem`、`getWeApiDownloadUrl` → `fetchWeapiStreamItem`，删除本地 `NeteaseStreamItem`，实现 `getStreamInfo`，`getStreamUrl` 收敛为薄封装）
 - Test: `packages/shared/src/music/__tests__/netease-stream.test.ts`（扩展）
 
 - [ ] **Step 1: 写失败测试**
@@ -422,8 +422,16 @@ export interface MusicStreamInfo {
   peak?: number
   /** 服务端实际下发音质档（如 lossless；可能低于请求档） */
   level?: string
+  /** 容器格式（mp3/flac…），诊断用 */
+  type?: string
+  /** 文件字节数，诊断用 */
+  size?: number
 }
 ```
+
+> **字段必须与 `pickNeteaseStream` 的返回形状完全一致**（含 `type` / `size`）——测试里 `expect(info).toEqual({ url, gain, peak, level, type: undefined, size: undefined })` 是 6 键全等断言，少声明一个字段就会因多出 key 而误判。
+
+同时把 `netease.ts` 里本地定义的 `NeteaseStreamItem`（当前 `netease.ts:88`）**删掉**，改为从 `./types` import `MusicStreamInfo`，`pickNeteaseStream` 的返回类型写成 `MusicStreamInfo | null`——两个接口字段完全重复，不维护两份。`NeteaseStreamItem` 全仓只有 `netease.ts` 自己用（已 grep 确认），删除无外部影响。
 
 `IMusicAdapter` 接口（`getStreamUrl` 声明之后）加可选方法：
 
@@ -434,14 +442,15 @@ export interface MusicStreamInfo {
 
 - [ ] **Step 4: netease 实现**
 
-`netease.ts`：
+`netease.ts`（**起点是 T1/T2 提交后的现状**：`getEAPIDownloadUrl`（`:273`）与 `getWeApiDownloadUrl`（`:263`）都已经内部调 `pickNeteaseStream(...)?.url` 做了试听拦截 + https 强转）：
 
-1. import 加 `import type { MusicStreamInfo } from './types'`（并入现有 type import 行）。
-2. 把 `getEAPIDownloadUrl` 整个方法**替换**为下面两个方法（`getWeApiDownloadUrl` 不动）：
+1. import 加 `import type { MusicStreamInfo } from './types'`（并入现有 type import 行），并删除本地 `NeteaseStreamItem` 接口，`pickNeteaseStream` 返回类型改为 `MusicStreamInfo | null`。
+2. 把 `getEAPIDownloadUrl` **替换**为 `fetchEapiStreamItem`，把 `getWeApiDownloadUrl` **替换**为 `fetchWeapiStreamItem` —— 两者都从「返回 `string | null`」改成「返回 `MusicStreamInfo | null`」，即**保留各自的 `pickNeteaseStream` 调用**（试听拦截这一道闸只能有一处，不能上移到循环外）：
+3. 新增 `getStreamInfo`，按 eapi → weapi 降级链串起来：
 
 ```ts
-  /** eapi 取流原始响应项；请求失败返回 null（判定交给 pickNeteaseStream） */
-  private async fetchEapiStreamItem(songId: string, level: string): Promise<any | null> {
+  /** eapi 取流项；失败返回 null（试听拦截/https 强转由 pickNeteaseStream 统一判定） */
+  private async fetchEapiStreamItem(songId: string, level: string): Promise<MusicStreamInfo | null> {
     const payload = JSON.stringify({
       ids: [Number.parseInt(songId, 10)],
       level,
@@ -452,25 +461,31 @@ export interface MusicStreamInfo {
     const body = `params=${encodeURIComponent(eparams)}`
     try {
       const data = await this.postRequest<any>(DOWNLOAD_EAPI, body, this.buildHeaders())
-      return data?.data?.[0] ?? null
+      return pickNeteaseStream(data?.data?.[0])
     }
     catch {
       return null
     }
   }
 
-  /** 带元数据取流：eapi（gain/peak）→ weapi 降级链（仅 url）→ null */
+  /** weapi 取流项（配置了 br）；失败抛错由调用方 catch 继续试下一档 */
+  private async fetchWeapiStreamItem(songId: string, br: number): Promise<MusicStreamInfo | null> {
+    const { params, encSecKey } = encryptWeApi(JSON.stringify({ ids: [songId], br }))
+    const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    const data = await this.postRequest<any>(DOWNLOAD_WEAPI, body, this.buildHeaders())
+    return pickNeteaseStream(data?.data?.[0])
+  }
+
+  /** 带元数据取流：eapi（含 gain/peak）→ weapi 降级链 → null */
   async getStreamInfo(songId: string, quality: MusicQuality = 'standard'): Promise<MusicStreamInfo | null> {
-    const level = NeteaseAdapter.QUALITY_LEVEL[quality]
-    const item = await this.fetchEapiStreamItem(songId, level)
-    const s = pickNeteaseStream(item)
-    if (s)
-      return s
+    const eapi = await this.fetchEapiStreamItem(songId, NeteaseAdapter.QUALITY_LEVEL[quality])
+    if (eapi)
+      return eapi
     for (const br of NeteaseAdapter.QUALITY_BITRATE[quality]) {
       try {
-        const url = await this.getWeApiDownloadUrl(songId, br)
-        if (url)
-          return { url }
+        const weapi = await this.fetchWeapiStreamItem(songId, br)
+        if (weapi)
+          return weapi
       }
       catch {}
     }
@@ -478,7 +493,9 @@ export interface MusicStreamInfo {
   }
 ```
 
-3. `getStreamUrl` 替换为薄封装（保持 throw 语义，`useMusic.ts` 等调用方的 catch 分支不变）：
+> 注意 `getWeApiDownloadUrl` 里原有的两段注释（试听片段为什么拦、http 为什么强转）要**一起搬到 `pickNeteaseStream` 的调用点/定义处**，别在重构中丢掉——它们是 T1 那次修复的现场笔记。
+
+4. `getStreamUrl` 替换为薄封装（保持 throw 语义，`useMusic.ts` 等调用方的 catch 分支不变）：
 
 ```ts
   async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
@@ -2214,5 +2231,12 @@ git commit -m "docs(music): mygo 对齐批次收尾——CLAUDE.md 约定回写 
 | 14 | 性能 | 全行词级渲染 = APP 端 3000+ DOM 节点（现状约 100） | 用户选定：仅 active±1 行词级，其余整行（T8/T9 同步） |
 
 **审核新增项**：T4 补「fade 进行中 dispose」用例；T5 加 Step 6（cross-source 透传 gain/peak，用户选定现在做）；T5 步骤号顺延（S7 = 回归验证）。
+
+**第三轮修正**（2026-11-02，T1/T2 落地后回读真实代码，2 项已修入 T3 上文）：
+
+| # | 级别 | 发现 | 修复 |
+|---|---|---|---|
+| 15 | P0 | 计划写于 T1 之前：假定 `getEAPIDownloadUrl` / `getWeApiDownloadUrl` 返回**裸响应项**，但 T1 已把 `pickNeteaseStream` 的调用下沉进这两个方法（都返回 `...?.url`）。照旧计划执行会把试听拦截拆散、漏掉一侧 | Step 4 重写：两个方法改名为 `fetchEapiStreamItem` / `fetchWeapiStreamItem`，各自**保留** `pickNeteaseStream` 调用，只把返回类型从 `string \| null` 拓宽为 `MusicStreamInfo \| null` |
+| 16 | P0 | `MusicStreamInfo` 只声明 `url/gain/peak/level` 4 字段，但 T3 Step 1 的断言是 `toEqual` 6 键全等（含 `type` / `size`）——按计划实现必挂 | `MusicStreamInfo` 补齐 `type?` / `size?`；删掉 `netease.ts` 本地重复的 `NeteaseStreamItem`，`pickNeteaseStream` 直接返回 `MusicStreamInfo` |
 
 **遗留风险**（接受）：① `vi.mock('@zplayer/shared/core')` 在 shared 自引用包内的解析——若失败，回退方案是给 `postRequest` 加 protected 注入缝；② APP 端 `InnerAudioContext.volume` 支持度——`volumeWorks` 降级旗标兜底，行为退化为现状直切；③ YRC 行时间与歌声的同步精度受 timeupdate 节拍（~250ms）限制，快速 Rap 会跳字——接受（mygo 同为轮询驱动）。
