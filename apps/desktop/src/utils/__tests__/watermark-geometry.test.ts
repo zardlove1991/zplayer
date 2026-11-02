@@ -202,9 +202,10 @@ describe('inpaintFill（delogo 擦除核）', () => {
     for (let x = text.x; x < text.x + text.w; x++) {
       const p = (text.y + 10) * W * 4 + x * 4 // 中间行
       const r = data[p]
-      expect(r).toBeGreaterThanOrEqual(lR - 2)
-      expect(r).toBeLessThanOrEqual(rR + 2)
-      expect(r).toBeGreaterThanOrEqual(prev)
+      // 调和解 + 纹理噪点（环亮度 std≈9 → 幅度 ≈2.7）：单调/夹值都留噪点余量
+      expect(r).toBeGreaterThanOrEqual(lR - 10)
+      expect(r).toBeLessThanOrEqual(rR + 10)
+      expect(r).toBeGreaterThanOrEqual(prev - 7)
       prev = r
     }
     // 区域内/边界环之外零改动
@@ -216,6 +217,72 @@ describe('inpaintFill（delogo 擦除核）', () => {
         expect(data[p]).toBe(before[p])
         expect(data[p + 1]).toBe(before[p + 1])
         expect(data[p + 2]).toBe(before[p + 2])
+      }
+    }
+  })
+
+  it('大区域降采样求解：结果仍单调有界，文字消失', () => {
+    // nx=580 > SOLVE_MAX_EDGE=320 触发降采样网格 + 双线性回填路径
+    const W2 = 700
+    const H2 = 60
+    const data = new Uint8ClampedArray(W2 * H2 * 4)
+    for (let y = 0; y < H2; y++) {
+      for (let x = 0; x < W2; x++) {
+        const p = (y * W2 + x) * 4
+        const inText = x >= 200 && x < 500 && y >= 15 && y < 45
+        data[p] = inText ? 255 : Math.round((x * 255) / 699)
+        data[p + 1] = inText ? 255 : 50
+        data[p + 2] = inText ? 255 : 90
+        data[p + 3] = 255
+      }
+    }
+    inpaintFill(data, W2, H2, 60, 10, 580, 40)
+    const lR = Math.round((59 * 255) / 699)
+    const rR = Math.round((640 * 255) / 699)
+    let prev = -1
+    for (let x = 60; x < 640; x++) {
+      const r = data[(30 * W2 + x) * 4] // 中间行（原文字区）
+      expect(r).toBeGreaterThanOrEqual(lR - 20)
+      expect(r).toBeLessThanOrEqual(rR + 20)
+      expect(r).toBeGreaterThanOrEqual(prev - 13)
+      prev = r
+    }
+    // 原文字中心像素不再是白色（渐变背景处插值 ≈ 127）
+    const c = (30 * W2 + 350) * 4
+    expect(data[c]).toBeLessThan(210)
+  })
+
+  it('warm-start：边界变化后从上一帧解重收敛，与冷解一致', () => {
+    const text = { x: 30, y: 10, w: 40, h: 20 }
+    const mk = (off: number) => {
+      const d = new Uint8ClampedArray(W * H * 4)
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const p = (y * W + x) * 4
+          const inText = x >= text.x && x < text.x + text.w && y >= text.y && y < text.y + text.h
+          d[p] = inText ? 255 : x * 2 + off
+          d[p + 1] = inText ? 255 : 40
+          d[p + 2] = inText ? 255 : 80
+          d[p + 3] = 255
+        }
+      }
+      return d
+    }
+    const warm = new Uint8ClampedArray(40 * 20 * 4) // 全 0：alpha 哨兵未置位 → 首帧冷启动
+    const d1 = mk(0)
+    inpaintFill(d1, W, H, text.x, text.y, text.w, text.h, { warm })
+    expect(warm[3]).toBe(255) // 首帧后 warm 已填充
+    const d2 = mk(12)
+    const cold = mk(12)
+    inpaintFill(cold, W, H, text.x, text.y, text.w, text.h)
+    const wd = mk(12)
+    inpaintFill(wd, W, H, text.x, text.y, text.w, text.h, { warm, iterations: 12 })
+    for (let j = 0; j < 20; j++) {
+      for (let i = 0; i < 40; i++) {
+        const p = ((text.y + j) * W + text.x + i) * 4
+        expect(Math.abs(wd[p] - cold[p])).toBeLessThanOrEqual(12)
+        expect(Math.abs(wd[p + 1] - cold[p + 1])).toBeLessThanOrEqual(12)
+        expect(Math.abs(wd[p + 2] - cold[p + 2])).toBeLessThanOrEqual(12)
       }
     }
   })

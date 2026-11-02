@@ -3,12 +3,13 @@
 // 用途：台标/二维码/广告横幅/字幕组文字烧录在视频帧里，m3u8 广告过滤无解。用户框选任意
 // 水印区域，按处理方式遮盖/擦除（watermark-geometry.ts）：
 //   - blur：CSS backdrop-filter 高斯模糊（GPU，零循环）——文字能量还在，留糊痕，兜底用；
-//   - inpaint（默认）：delogo 式边界插值擦除——per-region <canvas> + requestVideoFrameCallback
-//     逐帧「drawImage → inpaintFill → putImageData」，文字被抠掉、背景重建。canvas 内尺 =
-//     视频内在分辨率的 padded 区（含 1px 真实边界环防接缝），CSS 定位到 padded 显示盒——
-//     内在分辨率数学与窗口尺寸无关，窗口缩放/全屏经 renderRegions 全量重建（重建层的首帧
-//     由 startInpaintLoop 同步绘制兜底，暂停态也立即生效）。截图/GIF 走 applyWatermarkPatch
-//     同一份归一化区域 + 同一 mode（见 watermark-geometry.ts 头注释）。
+//   - inpaint（默认）：调和场擦除（delogo 一次性加权插值的升级）——per-region <canvas> +
+//     requestVideoFrameCallback 逐帧「drawImage → inpaintFill（warm-start）→ putImageData」，
+//     文字被抠掉、背景重建，与边界 C0 连续无条纹。canvas 内尺 = 视频内在分辨率的 padded 区
+//     （含 1px 真实边界环防接缝），CSS 定位到 padded 显示盒——内在分辨率数学与窗口尺寸无关，
+//     窗口缩放/全屏经 renderRegions 全量重建（重建层的首帧由 startInpaintLoop 同步绘制兜底，
+//     暂停态也立即生效）。截图/GIF 走 applyWatermarkPatch 同一份归一化区域 + 同一 mode
+//     （见 watermark-geometry.ts 头注释）。
 //
 // DOM 放置（必须）：覆盖层插在 video 之后（.dplayer-video-wrap 内、弹幕/字幕之前）——
 // 模糊/擦除只盖画面不盖字幕弹幕；原生/网页全屏目标是 DPlayer container（min.js 实证
@@ -61,6 +62,8 @@ interface InpaintLayer {
   oy: number
   iw: number
   ih: number
+  /** 上一帧内区解（iw*ih*4 RGBA）——warm-start 逐帧复用，运动背景平滑重收敛 */
+  warm: Uint8ClampedArray
 }
 
 export function usePlayerWatermark(opts: PlayerWatermarkOptions) {
@@ -98,7 +101,7 @@ export function usePlayerWatermark(opts: PlayerWatermarkOptions) {
     for (const l of inpaintLayers) {
       l.ctx.drawImage(v, l.px0, l.py0, l.bw, l.bh, 0, 0, l.bw, l.bh)
       const img = l.ctx.getImageData(0, 0, l.bw, l.bh)
-      inpaintFill(img.data, l.bw, l.bh, l.ox, l.oy, l.iw, l.ih)
+      inpaintFill(img.data, l.bw, l.bh, l.ox, l.oy, l.iw, l.ih, { warm: l.warm })
       l.ctx.putImageData(img, 0, 0)
     }
   }
@@ -189,7 +192,7 @@ export function usePlayerWatermark(opts: PlayerWatermarkOptions) {
       const box = regionToBoxPx(rect, region)
       canvas.style.cssText = `position:absolute;left:${box.x - (sx - px0) * scaleDx}px;top:${box.y - (sy - py0) * scaleDy}px;width:${bw * scaleDx}px;height:${bh * scaleDy}px;`
       layer.appendChild(canvas)
-      inpaintLayers.push({ ctx: cctx, px0, py0, bw, bh, ox: sx - px0, oy: sy - py0, iw: sw, ih: sh })
+      inpaintLayers.push({ ctx: cctx, px0, py0, bw, bh, ox: sx - px0, oy: sy - py0, iw: sw, ih: sh, warm: new Uint8ClampedArray(sw * sh * 4) })
     }
     startInpaintLoop(v)
   }
