@@ -3,6 +3,7 @@ import type { MusicQuality, LyricData, SearchResult } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
+import { useNeteaseDeviceStore } from '../stores/netease-device'
 
 const LINUX_API = 'https://music.163.com/api/linux/forward'
 const DOWNLOAD_WEAPI = 'https://music.163.com/weapi/song/enhance/player/url'
@@ -97,7 +98,7 @@ export interface NeteaseStreamItem {
 }
 
 /**
- * eapi/weapi 取流响应单项 → 可播流信息；不可播返回 null。
+ * eapi 取流响应单项 → 可播流信息；不可播返回 null。
  * 不可播 = 无 URL，或 freeTrialInfo 非 null（无 VIP 会话时网易对 VIP 歌下发
  * 30s 试听地址——绝不能当正常歌播，否则跨源兜底误判成功、用户听 30s 断）。
  * http:// 强制 https://（ATS/cleartext，见 CLAUDE.md 排查经验）。
@@ -130,6 +131,28 @@ export class NeteaseAdapter implements IMusicAdapter {
       'Referer': REFERER,
       'X-Real-IP': randomIP(),
       'X-Forwarded-For': randomIP(),
+    }
+  }
+
+  /**
+   * eapi 请求 header（伪装 PC 客户端）。字段对齐 mygo-cloudmusic eapi.go eapiPost：
+   * appver/osver/versioncode/channel/resolution 齐全 + deviceId 跨会话稳定。
+   * 旧实现把 header 序列化成字符串再嵌入 payload，被外层 JSON.stringify 二次
+   * 转义（header: "{\"os\"...}"），服务端大概率当缺省处理——本方法传对象修正。
+   */
+  private buildEapiHeader(): Record<string, string> {
+    return {
+      os: 'pc',
+      appver: '3.1.17.204416',
+      osver: 'Microsoft-Windows-10-Professional-build-19045-64bit',
+      channel: 'netease',
+      deviceId: useNeteaseDeviceStore().ensure(),
+      versioncode: '140',
+      mobilename: '',
+      buildver: String(Math.floor(Date.now() / 1000)),
+      resolution: '1920x1080',
+      requestId: `${Date.now()}_${String(Date.now() % 10000).padStart(4, '0')}`,
+      __csrf: '',
     }
   }
 
@@ -248,12 +271,11 @@ export class NeteaseAdapter implements IMusicAdapter {
   }
 
   private async getEAPIDownloadUrl(songId: string, quality: string): Promise<string | null> {
-    const headerJson = '{"os":"pc","appver":"","osver":"","deviceId":"pyncm!","requestId":"12345678"}'
     const payload = JSON.stringify({
       ids: [Number.parseInt(songId, 10)],
       level: quality,
       encodeType: 'flac',
-      header: headerJson,
+      header: this.buildEapiHeader(),
     })
     const eparams = encryptEApi(DOWNLOAD_EAPI, payload)
     const body = `params=${encodeURIComponent(eparams)}`
