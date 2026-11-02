@@ -75,6 +75,21 @@ export interface LyricData {
   translation?: string
 }
 
+/** 取流扩展信息：url 之外的流元数据，仅部分源（当前 netease）能提供 */
+export interface MusicStreamInfo {
+  url: string
+  /** ReplayGain 风格响度修正（dB）。正数=该歌偏安静需要放大 */
+  gain?: number
+  /** 峰值（0~1 满刻度），用于给均衡增益设上限防削波 */
+  peak?: number
+  /** 服务端实际下发音质档（如 lossless；可能低于请求档） */
+  level?: string
+  /** 容器格式（mp3/flac…），诊断用 */
+  type?: string
+  /** 文件字节数，诊断用 */
+  size?: number
+}
+
 export interface IMusicAdapter {
   readonly source: string
   getDisplayName(): string
@@ -82,6 +97,8 @@ export interface IMusicAdapter {
   /** 搜索分页（page 从 1 开始）。不实现的 adapter 回退到 search() 单页。 */
   searchPage?(keyword: string, page: number): Promise<SearchResult>
   getStreamUrl(songId: string, quality?: MusicQuality): Promise<string>
+  /** 可选扩展：带流元数据（gain/peak/level）取流。未实现的源由调用方回落 getStreamUrl */
+  getStreamInfo?(songId: string, quality?: MusicQuality): Promise<MusicStreamInfo | null>
   getLyrics(songId: string): Promise<LyricData>
   getSongById(id: string): Promise<MusicSong>
   getRecommendedPlaylists?(): Promise<MusicPlaylist[]>

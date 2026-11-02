@@ -108,3 +108,42 @@ describe('NeteaseAdapter 取流链路拦截', () => {
     await expect(adapter.getStreamUrl('1', 'standard')).resolves.toBe('https://m804.music.126.net/x.mp3')
   })
 })
+
+describe('NeteaseAdapter.getStreamInfo（T3：带元数据取流）', () => {
+  const adapter = new NeteaseAdapter()
+
+  it('eapi 命中：返回 url + gain/peak/level（6 键全等）', async () => {
+    eapiItem = { url: 'https://a/x.flac', gain: -7.13, peak: 0.51, level: 'lossless', freeTrialInfo: null }
+    const info = await adapter.getStreamInfo('299', 'high')
+    expect(info).toEqual({
+      url: 'https://a/x.flac',
+      gain: -7.13,
+      peak: 0.51,
+      level: 'lossless',
+      type: undefined,
+      size: undefined,
+    })
+  })
+
+  it('eapi 返回试听片段 → 回落 weapi 降级链（无 gain）', async () => {
+    eapiItem = { url: 'https://trial/x.mp3', freeTrialInfo: { start: 0, end: 30000 } }
+    weapiQueue = [{ url: 'https://weapi/fallback.mp3', freeTrialInfo: null }]
+    const info = await adapter.getStreamInfo('1', 'standard')
+    expect(info!.url.startsWith('https://weapi/')).toBe(true)
+    expect(info!.gain).toBeUndefined()
+  })
+
+  it('eapi 网络异常 → weapi 降级链兜底', async () => {
+    eapiItem = new Error('HTTP 500')
+    weapiQueue = [{ url: 'https://weapi/fallback.mp3', freeTrialInfo: null }]
+    const info = await adapter.getStreamInfo('1', 'standard')
+    expect(info!.url.startsWith('https://weapi/')).toBe(true)
+  })
+
+  it('全链失败返回 null；getStreamUrl 对应 throw', async () => {
+    eapiItem = new Error('HTTP 500')
+    weapiQueue = [] // beforeEach 兜底响应 { url: '' } → 全链不可播
+    await expect(adapter.getStreamInfo('1', 'standard')).resolves.toBeNull()
+    await expect(adapter.getStreamUrl('1', 'standard')).rejects.toThrow('无法获取播放地址')
+  })
+})

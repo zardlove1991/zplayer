@@ -1,5 +1,5 @@
 import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail, MusicPlaylistDetail, MusicMvItem, MusicMvPage } from './types'
-import type { MusicQuality, LyricData, SearchResult } from './types'
+import type { MusicQuality, LyricData, SearchResult, MusicStreamInfo } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
 import { encryptLinux, encryptWeApi, encryptEApi } from './netease-crypto'
@@ -84,26 +84,13 @@ function randomIP(): string {
   return `${a}.${b}.${c}.${d}`
 }
 
-/** eapi song/enhance/player/url/v1 响应 data[0] 的可播子集 */
-export interface NeteaseStreamItem {
-  url: string
-  /** ReplayGain 风格响度修正（dB），正数=偏安静需放大；音量均衡消费 */
-  gain?: number
-  /** 峰值（0~1 满刻度），均衡增益上限用（防削波） */
-  peak?: number
-  /** 服务端实际下发音质档（可能低于请求档） */
-  level?: string
-  type?: string
-  size?: number
-}
-
 /**
  * eapi 取流响应单项 → 可播流信息；不可播返回 null。
  * 不可播 = 无 URL，或 freeTrialInfo 非 null（无 VIP 会话时网易对 VIP 歌下发
  * 30s 试听地址——绝不能当正常歌播，否则跨源兜底误判成功、用户听 30s 断）。
  * http:// 强制 https://（ATS/cleartext，见 CLAUDE.md 排查经验）。
  */
-export function pickNeteaseStream(item: any): NeteaseStreamItem | null {
+export function pickNeteaseStream(item: any): MusicStreamInfo | null {
   if (!item || typeof item.url !== 'string' || !item.url)
     return null
   if (item.freeTrialInfo != null)
@@ -240,40 +227,48 @@ export class NeteaseAdapter implements IMusicAdapter {
     super: [320000, 192000, 128000],
   }
 
-  async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
-    const level = NeteaseAdapter.QUALITY_LEVEL[quality]
-    const bitrates = NeteaseAdapter.QUALITY_BITRATE[quality]
-    // eapi 按用户偏好音质请求
-    try {
-      const url = await this.getEAPIDownloadUrl(songId, level)
-      if (url) return url
-    }
-    catch {}
-    // weapi 降级链
-    for (const br of bitrates) {
+  /**
+   * 带元数据取流：eapi（含 gain/peak）→ weapi 降级链 → null。
+   * getStreamUrl 是它的薄封装（保持 throw 语义，调用方 catch 分支不变）。
+   */
+  async getStreamInfo(songId: string, quality: MusicQuality = 'standard'): Promise<MusicStreamInfo | null> {
+    const eapi = await this.fetchEapiStreamItem(songId, NeteaseAdapter.QUALITY_LEVEL[quality])
+    if (eapi)
+      return eapi
+    // weapi 降级链：fetchWeapiStreamItem 失败抛错，逐档 catch 继续试下一 br
+    for (const br of NeteaseAdapter.QUALITY_BITRATE[quality]) {
       try {
-        const url = await this.getWeApiDownloadUrl(songId, br)
-        if (url) return url
+        const weapi = await this.fetchWeapiStreamItem(songId, br)
+        if (weapi)
+          return weapi
       }
       catch {}
     }
+    return null
+  }
+
+  async getStreamUrl(songId: string, quality: MusicQuality = 'standard'): Promise<string> {
+    const info = await this.getStreamInfo(songId, quality)
+    if (info?.url)
+      return info.url
     throw new Error('无法获取播放地址')
   }
 
-  private async getWeApiDownloadUrl(songId: string, br: number): Promise<string | null> {
+  private async fetchWeapiStreamItem(songId: string, br: number): Promise<MusicStreamInfo | null> {
     const { params, encSecKey } = encryptWeApi(JSON.stringify({ ids: [songId], br }))
     const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
     const data = await this.postRequest<any>(DOWNLOAD_WEAPI, body, this.buildHeaders())
     // 与 eapi 同一道闸：weapi 端点同样会下发 freeTrialInfo 试听片段（fee=1 无登录
     // / fee=8 高 br 档），拦截后返回 null 让上层 for 循环继续试下一档 br；
     // http→https 强转也与 eapi 路径一致（ATS/cleartext，APP 端明文被静默拦截）
-    return pickNeteaseStream(data?.data?.[0])?.url || null
+    return pickNeteaseStream(data?.data?.[0])
   }
 
-  private async getEAPIDownloadUrl(songId: string, quality: string): Promise<string | null> {
+  /** eapi 取流项；失败返回 null（试听拦截/https 强转由 pickNeteaseStream 统一判定） */
+  private async fetchEapiStreamItem(songId: string, level: string): Promise<MusicStreamInfo | null> {
     const payload = JSON.stringify({
       ids: [Number.parseInt(songId, 10)],
-      level: quality,
+      level,
       encodeType: 'flac',
       header: this.buildEapiHeader(),
     })
@@ -281,7 +276,7 @@ export class NeteaseAdapter implements IMusicAdapter {
     const body = `params=${encodeURIComponent(eparams)}`
     try {
       const data = await this.postRequest<any>(DOWNLOAD_EAPI, body, this.buildHeaders())
-      return pickNeteaseStream(data?.data?.[0])?.url || null
+      return pickNeteaseStream(data?.data?.[0])
     }
     catch {
       return null
