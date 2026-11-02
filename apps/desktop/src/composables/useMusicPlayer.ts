@@ -347,7 +347,7 @@ function createPlayer() {
     // 5. 歌词：实际播放源优先，取不到时自动跨源搜索同名歌的歌词
     fetchLyricsWithFallback(lyricSong)
       .then((lyric) => {
-        if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation)
+        if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
       })
       .catch(() => {})
   }
@@ -503,7 +503,7 @@ function createPlayer() {
       scheduleDataSync()
       fetchLyricsWithFallback(match)
         .then((lyric) => {
-          if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation)
+          if (requestId === playbackRequestSeq) musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
         })
         .catch(() => {})
       return 'ok'
@@ -585,7 +585,7 @@ function createPlayer() {
   async function loadLyrics(song: MusicSong, force = true) {
     try {
       const lyric = await fetchLyricsWithFallback(song, force)
-      musicStore.setLyric(lyric.rawLrc, lyric.translation)
+      musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
     }
     catch {
       musicStore.setLyric('')

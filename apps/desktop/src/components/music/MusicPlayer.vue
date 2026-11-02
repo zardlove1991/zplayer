@@ -258,7 +258,7 @@ async function applyLyricFromSource(item: { source: string, song: MusicSong, loa
   try {
     const lyric = await ad.getLyrics(item.song.id)
     if (lyric.rawLrc) {
-      musicStore.setLyric(lyric.rawLrc, lyric.translation)
+      musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
       showLyricSearch.value = false
     }
   } catch {}

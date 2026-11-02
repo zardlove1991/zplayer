@@ -8,6 +8,7 @@ export * from './adapters/types'
 
 export * from './gain'
 export * from './volume-controller'
+export * from './word-lyrics'
 
 export * from './stores/music'
 export * from './stores/netease-device'

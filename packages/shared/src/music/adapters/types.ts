@@ -73,6 +73,8 @@ export const QUALITY_LABEL: Record<MusicQuality, string> = {
 export interface LyricData {
   rawLrc: string
   translation?: string
+  /** 网易逐字歌词（YRC）原始文本；仅 netease 源可能下发，其他源恒空 */
+  yrc?: string
 }
 
 /** 取流扩展信息：url 之外的流元数据，仅部分源（当前 netease）能提供 */

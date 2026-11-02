@@ -166,7 +166,7 @@ function createPlayer() {
     fetchLyricsWithFallback(lyricSong)
       .then(lyric => {
         if (requestId === playbackRequestSeq) {
-          musicStore.setLyric(lyric.rawLrc, lyric.translation)
+          musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
         }
       })
       .catch(() => {})
@@ -281,7 +281,7 @@ function createPlayer() {
       fetchLyricsWithFallback(match)
         .then(lyric => {
           if (requestId === playbackRequestSeq) {
-            musicStore.setLyric(lyric.rawLrc, lyric.translation)
+            musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
           }
         })
         .catch(() => {})
@@ -350,7 +350,7 @@ function createPlayer() {
   async function loadLyrics(song: MusicSong, force = true) {
     try {
       const lyric = await fetchLyricsWithFallback(song, force)
-      musicStore.setLyric(lyric.rawLrc, lyric.translation)
+      musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
     }
     catch {
       musicStore.setLyric('')

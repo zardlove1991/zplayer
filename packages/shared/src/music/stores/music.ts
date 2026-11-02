@@ -42,6 +42,8 @@ export const useMusicStore = defineStore('music', () => {
   const lyricText = ref('')
   /** 歌词翻译（网易云 tlyric / QQ 音乐 trans），无翻译时为空字符串 */
   const lyricTranslation = ref('')
+  /** 逐字歌词原文（YRC，仅 netease）。瞬态不持久化，与 lyricText 同生命周期 */
+  const wordLyricYrc = ref('')
   /** 用户偏好音质，驱动 adapter.getStreamUrl 选档 */
   const preferredQuality = ref<MusicQuality>('standard')
   /** 音量均衡（netease gain/peak 响度归一）。默认关——不改变现有用户响度习惯 */
@@ -81,6 +83,7 @@ export const useMusicStore = defineStore('music', () => {
     duration.value = 0
     lyricText.value = ''
     lyricTranslation.value = ''
+    wordLyricYrc.value = ''
     resumePosition.value = 0
     lastResumePositionSave = 0
     if (list)
@@ -113,9 +116,10 @@ export const useMusicStore = defineStore('music', () => {
     streamUrl.value = url
   }
 
-  function setLyric(text: string, translation?: string) {
+  function setLyric(text: string, translation?: string, yrc?: string) {
     lyricText.value = text
     lyricTranslation.value = translation || ''
+    wordLyricYrc.value = yrc || ''
   }
 
   function setPlayMode(mode: PlayMode) {
@@ -166,6 +170,7 @@ export const useMusicStore = defineStore('music', () => {
     streamUrl.value = ''
     lyricText.value = ''
     lyricTranslation.value = ''
+    wordLyricYrc.value = ''
     resumePosition.value = 0
     lastResumePositionSave = 0
   }
@@ -245,6 +250,7 @@ export const useMusicStore = defineStore('music', () => {
     streamUrl,
     lyricText,
     lyricTranslation,
+    wordLyricYrc,
    preferredQuality,
    normalizeVolume,
    resumePosition,

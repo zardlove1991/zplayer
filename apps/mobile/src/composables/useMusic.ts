@@ -230,7 +230,7 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   fetchLyricsWithFallback(lyricSong)
     .then((lyric) => {
       // 迟到歌词不得覆盖新歌界面（desktop 版同点位守卫）
-      if (requestId === playbackRequestSeq) store.setLyric(lyric.rawLrc, lyric.translation)
+      if (requestId === playbackRequestSeq) store.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
     })
     .catch(() => {})
 
@@ -555,7 +555,7 @@ export function useMusic() {
     if (!song) return
     try {
       const lyric = await fetchLyricsWithFallback(song, force)
-      musicStore.setLyric(lyric.rawLrc, lyric.translation)
+      musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
     }
     catch {}
   }

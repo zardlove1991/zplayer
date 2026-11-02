@@ -9,6 +9,8 @@ const LINUX_API = 'https://music.163.com/api/linux/forward'
 const DOWNLOAD_WEAPI = 'https://music.163.com/weapi/song/enhance/player/url'
 const DOWNLOAD_EAPI = 'https://interface3.music.163.com/eapi/song/enhance/player/url/v1'
 const LYRIC_API = 'https://music.163.com/weapi/song/lyric'
+/** eapi song/lyric/v1：逐字歌词（YRC）仅客户端 API 下发 */
+const LYRIC_V1_EAPI = 'https://interface3.music.163.com/eapi/song/lyric/v1'
 const SONG_DETAIL_API = 'https://music.163.com/weapi/v1/song/detail'
 const PLAYLIST_DETAIL_API = 'https://music.163.com/weapi/v6/playlist/detail'
 /** 官方榜清单（与移动端 useMusicBrowse 的 OFFICIAL_CHARTS 保持一致；id 即 playlist id） */
@@ -291,14 +293,41 @@ export class NeteaseAdapter implements IMusicAdapter {
       tv: -1,
     }))
     const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
+    // yrc 请求不能被 weapi 失败连带吞掉：拆成 .catch(() => null) + 判空，
+    // weapi 挂了仍把 yrc 空串归一 undefined（空字段不进歌词缓存）
+    const [data, yrc] = await Promise.all([
+      this.postRequest<any>(LYRIC_API, body, this.buildHeaders()).catch(() => null),
+      this.fetchYrc(songId).catch(() => ''),
+    ])
+    if (!data)
+      return { rawLrc: '' }
+    const rawLrc = data?.lrc?.lyric || ''
+    const translation = data?.tlyric?.lyric || ''
+    return { rawLrc, translation: translation || undefined, yrc: yrc || undefined }
+  }
+
+  /** eapi song/lyric/v1 拿逐字歌词（YRC 仅客户端 API 下发）。失败静默空串 */
+  private async fetchYrc(songId: string): Promise<string> {
+    const payload = JSON.stringify({
+      id: Number.parseInt(songId, 10),
+      cp: false,
+      tv: 0,
+      lv: 0,
+      rv: 0,
+      kv: 0,
+      yv: 0,
+      ytv: 0,
+      yrv: 0,
+      header: this.buildEapiHeader(),
+    })
+    const eparams = encryptEApi(LYRIC_V1_EAPI, payload)
+    const body = `params=${encodeURIComponent(eparams)}`
     try {
-      const data = await this.postRequest<any>(LYRIC_API, body, this.buildHeaders())
-      const rawLrc = data?.lrc?.lyric || ''
-      const translation = data?.tlyric?.lyric || ''
-      return { rawLrc, translation: translation || undefined }
+      const data = await this.postRequest<any>(LYRIC_V1_EAPI, body, this.buildHeaders())
+      return typeof data?.yrc?.lyric === 'string' ? data.yrc.lyric : ''
     }
     catch {
-      return { rawLrc: '' }
+      return ''
     }
   }
 
