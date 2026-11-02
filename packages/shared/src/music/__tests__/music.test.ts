@@ -71,6 +71,7 @@ describe('music play store', () => {
       playlist: [song],
       playing: true,
       preferredQuality: 'standard',
+      normalizeVolume: false,
       resumePosition: 20,
       playMode: 'sequence',
       volume: 1,
