@@ -480,7 +480,7 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 .onboard-secondary {
   font-size: 13px;
   padding: 4px 12px;
-  border: 1px solid var(--border-color, #3a3a3a);
+  border: 1px solid var(--border-hover);
   border-radius: 8px;
   background: transparent;
   color: var(--text-secondary, inherit);
@@ -494,8 +494,9 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   justify-content: center;
 }
 
-/* 空结果（分类无数据）：灰色单线稿少女（透明分层 SVG）+ 霓虹辉光氛围 + 分部件错峰动画。
-   双层 drop-shadow 让细线发出柔光；path 描边加粗补足矢量化后的纤细感；
+/* 空结果（分类无数据）：单线稿少女（透明分层 SVG）+ 分部件错峰动画。
+   深浅两套外观走 tokens.css 的 --empty-ink / --empty-halo / --empty-glow：
+   深色是霓虹描边（双层 drop-shadow 柔光 + 暗色聚光），浅色是纸面墨线（无光晕 + 白色光池）。
    五组按 弧线→少女→波形→音符→星点 顺序错峰入场，入场完毕才接循环动画；
    transform-box: fill-box 让 transform-origin 相对各自元素而非整个画布 */
 .empty-state {
@@ -512,20 +513,23 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(46% 52% at 50% 45%, rgba(10, 22, 24, 0.55), rgba(0, 0, 0, 0) 72%);
+  background: var(--empty-halo);
   pointer-events: none;
 }
 .empty-art {
   position: relative;
-  filter: drop-shadow(0 0 5px rgba(150, 160, 175, 0.4)) drop-shadow(0 0 20px rgba(120, 140, 150, 0.22));
+  filter: var(--empty-glow);
 }
 .empty-art :deep(svg) {
   display: block;
   width: 300px;
   height: auto;
 }
+/* SVG 根上的 fill 是深色固定值，这里用 CSS 同时接管 fill + stroke，
+   让墨色跟随主题（浅色主题压深，细线在浅底上才看得出） */
 .empty-art :deep(path) {
-  stroke: #8a93a3;
+  fill: var(--empty-ink);
+  stroke: var(--empty-ink);
   stroke-width: 2.4;
   stroke-linejoin: round;
 }
@@ -545,7 +549,7 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 /* 波形走中心线 polyline（pathLength=1 归一化）：dashoffset 1→0 逐笔画出、保持、→-1 从尾擦除 */
 .empty-art :deep(#zp-wave polyline) {
   fill: none;
-  stroke: #8a93a3;
+  stroke: var(--empty-ink);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -575,7 +579,7 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 .empty-btn {
   font-size: 12px;
   padding: 5px 14px;
-  border: 1px solid var(--border-color, #3a3a3a);
+  border: 1px solid var(--border-hover);
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
@@ -597,12 +601,6 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   letter-spacing: 0.12em;
   color: var(--text-secondary);
   animation: part-in 1s ease 1.35s both;
-}
-:global(html[data-theme="light"]) .empty-state::before {
-  background: radial-gradient(46% 52% at 50% 45%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 72%);
-}
-:global(html[data-theme="light"]) .empty-art {
-  filter: drop-shadow(0 0 5px rgba(70, 80, 92, 0.3)) drop-shadow(0 0 18px rgba(70, 80, 92, 0.18));
 }
 @keyframes part-in {
   from { opacity: 0; transform: translateY(12px); }
