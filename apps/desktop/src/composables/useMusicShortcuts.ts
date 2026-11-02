@@ -93,10 +93,11 @@ export function useMusicShortcuts(getPlayer: () => PlayerInstance) {
  return
  }
 
- // Ctrl/Cmd + M → 静音切换（user 因子：写 store，控制器合成下发）
+ // Ctrl/Cmd + M → 静音切换（user 因子读写：引擎输出=store² 且暂停时为 0，按引擎判会
+ // 把「暂停」当「静音」、恢复时把暂停期读到的 0/旧输出写回 store 造成塌缩——终审 4）
  if (mod && (e.key === 'm' || e.key === 'M')) {
  e.preventDefault()
- player.setVolume(engine.volume.value > 0 ? 0 : 1)
+ player.setVolume(musicStore.volume > 0 ? 0 : 1)
  return
  }
 

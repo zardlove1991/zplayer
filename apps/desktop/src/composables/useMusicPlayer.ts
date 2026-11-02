@@ -242,6 +242,8 @@ function createPlayer() {
 
     // 全新的播放意图：清除 overlay 让位状态（否则 MV 弹窗关闭时会误恢复这首新歌）
     overlayPaused.value = false
+    // 新播放意图先清上一曲均衡（离线缓存/无 getStreamInfo 的源不经过取流点，终审 6）
+    volumeCtl.setTrackGain(undefined, undefined)
 
     // 互斥 + Media Session 接管：规则表 'music' 行（tts pause / audio stop），
     // 时序与原「入口 tts.pause + store.play 触发 App watch 停 audio」一致（store.play
@@ -484,14 +486,22 @@ function createPlayer() {
       if (requestId !== playbackRequestSeq) return 'fail'
       const match = matchSong(songs, cur, targetSource !== 'bilibili')
       if (!match) return 'nomatch'
-      const url = await (adapter.getStreamInfo
-        ? adapter.getStreamInfo(match.id, musicStore.preferredQuality).then(info => {
-            volumeCtl.setTrackGain(info?.gain, info?.peak)
-            return info?.url || ''
-          })
-        : adapter.getStreamUrl(match.id, musicStore.preferredQuality))
-      if (requestId !== playbackRequestSeq) return 'fail'
+      // gain 写入必须在 requestId 守卫之后：过期请求的解析不得覆盖新曲元数据（终审 5）
+      let url = ''
+      if (adapter.getStreamInfo) {
+        const info = await adapter.getStreamInfo(match.id, musicStore.preferredQuality)
+        if (requestId !== playbackRequestSeq) return 'fail'
+        url = info?.url || ''
+        volumeCtl.setTrackGain(info?.gain, info?.peak)
+      }
+      else {
+        url = await adapter.getStreamUrl(match.id, musicStore.preferredQuality)
+        if (requestId !== playbackRequestSeq) return 'fail'
+        volumeCtl.setTrackGain(undefined, undefined) // 无 getStreamInfo 的源：清上一曲残留（终审 6）
+      }
       if (!url) return 'fail'
+      // 暂停态换源时 fade 电平可能停在 0；在途 pause 淡出回调也不得打向新流（终审 7）
+      volumeCtl.cancelFade()
 
       const pos = musicStore.currentTime
       const idx = musicStore.playlist.findIndex(s => isSameSong(s, cur))

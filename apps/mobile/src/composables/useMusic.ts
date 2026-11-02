@@ -121,6 +121,8 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
 
   // 全新的播放意图：清除 overlay 让位状态（否则 MV 页返回时会误恢复这首新歌）
   overlayPaused = false
+  // 新播放意图先清上一曲均衡（离线缓存/无 getStreamInfo 的源不经过取流点，终审 6）
+  ensureVolumeCtl().setTrackGain(undefined, undefined)
 
   // 三方互斥（music → audio 方向）：音乐起播前停掉音频节目播放。
   // audio 侧起播时会调 stopMusic（audio → music 方向），两侧对称。

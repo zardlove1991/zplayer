@@ -230,6 +230,7 @@ function onLongPressHistory(kw: string) {
           confirm-type="search"
           placeholder="搜索歌曲、歌手"
           placeholder-class="search-placeholder"
+          @input="onInput"
           @confirm="onConfirm"
         >
         <view v-if="keyword" class="clear-btn" @tap="onClearKeyword">
