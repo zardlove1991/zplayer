@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { MusicMvItem, MusicSong } from '@zplayer/shared/music'
-import { resolveMusicSource, searchMvs, useMusicSearchHistoryStore } from '@zplayer/shared/music'
+import type { MusicMvItem, MusicSong, MusicSuggestion } from '@zplayer/shared/music'
+import { getMusicAdapter, resolveMusicSource, searchMvs, useMusicSearchHistoryStore, useSearchSuggest } from '@zplayer/shared/music'
 import MvCard from '@/components/music/MvCard.vue'
 import MvGridSkeleton from '@/components/music/MvGridSkeleton.vue'
 import SongItem from '@/components/music/SongItem.vue'
@@ -26,6 +26,41 @@ const pickerSong = ref<MusicSong | null>(null)
 const keyword = ref('')
 const results = ref<MusicSong[]>([])
 const loading = ref(false)
+
+// ── 搜索联想（netease suggest/web；防抖/gen 守卫在 shared useSearchSuggest）──
+const neteaseAdapter = getMusicAdapter('netease')
+const { suggestions, loading: suggestLoading, onInput: onSuggestInput, dismiss: dismissSuggest } = useSearchSuggest(
+  kw => neteaseAdapter?.searchSuggest ? neteaseAdapter.searchSuggest(kw) : Promise.resolve([]),
+)
+
+/** 输入态 = 有关键词但尚未提交搜索（默认态/结果态之外的第三态） */
+const hasSearched = ref(false)
+const suggesting = computed(() => !!keyword.value.trim() && !hasSearched.value)
+
+const KIND_LABEL: Record<MusicSuggestion['kind'], string> = {
+  song: '单曲',
+  artist: '歌手',
+  album: '专辑',
+  playlist: '歌单',
+}
+
+/** 联想项点击：单曲→以歌名发起搜索；歌手/歌单→跳详情页；专辑→降级搜索 */
+function onSuggestTap(s: MusicSuggestion) {
+  dismissSuggest()
+  if (s.kind === 'song') {
+    doSearch(s.name)
+    return
+  }
+  if (s.kind === 'artist') {
+    uni.navigateTo({ url: `/pages-sub/music/artist/index?id=${s.id}` })
+    return
+  }
+  if (s.kind === 'playlist') {
+    uni.navigateTo({ url: `/pages-sub/music/playlist/index?id=${s.id}` })
+    return
+  }
+  doSearch(s.name)
+}
 const hasMore = ref(false)
 let currentPage = 1
 
@@ -92,6 +127,8 @@ async function doSearch(kw?: string) {
   keyword.value = word
   historyStore.add(word)
   scheduleDataSync()
+  hasSearched.value = true
+  dismissSuggest()
   loading.value = true
   currentPage = 1
   mvPage = 1
@@ -133,7 +170,11 @@ function onInput(e: { detail: { value: string } }) {
     loading.value = false
     mvLoading.value = false
     resultView.value = 'songs'
+    hasSearched.value = false
+    dismissSuggest()
+    return
   }
+  onSuggestInput(e.detail.value)
 }
 
 function onConfirm() { doSearch() }
@@ -141,6 +182,8 @@ function onConfirm() { doSearch() }
 function onClearKeyword() {
   keyword.value = ''
   results.value = []
+  hasSearched.value = false
+  dismissSuggest()
 }
 
 function onClearHistory() {
@@ -192,8 +235,27 @@ function onLongPressHistory(kw: string) {
       </view>
     </view>
 
+    <!-- 输入态：联想（对齐 mygo：第一项固定「搜索 'q'」，其后按网易权重序） -->
+    <scroll-view v-if="suggesting" scroll-y class="suggest-panel">
+      <view class="suggest-item" @tap="doSearch(keyword)">
+        <text class="suggest-main">搜索“{{ keyword.trim() }}”</text>
+      </view>
+      <view v-if="suggestLoading" class="suggest-item suggest-muted">正在联想…</view>
+      <view
+        v-for="s in suggestions"
+        :key="s.kind + s.id"
+        class="suggest-item"
+        @tap="onSuggestTap(s)"
+      >
+        <text class="suggest-main">{{ s.name }}</text>
+        <text v-if="s.detail" class="suggest-sub">{{ s.detail }}</text>
+        <text class="suggest-kind">{{ KIND_LABEL[s.kind] }}</text>
+      </view>
+      <view v-if="!suggestLoading && !suggestions.length" class="suggest-item suggest-muted">暂无联想</view>
+    </scroll-view>
+
     <!-- 搜索结果 -->
-    <scroll-view v-if="keyword" scroll-y class="results-scroll">
+    <scroll-view v-else-if="keyword && hasSearched" scroll-y class="results-scroll">
       <!-- 结果类型切换（单曲 / MV） -->
       <view v-if="!loading && (results.length || mvResults.length)" class="view-toggle">
         <view class="view-chip" :class="{ active: resultView === 'songs' }" @tap="switchResultView('songs')">
@@ -327,6 +389,54 @@ function onLongPressHistory(kw: string) {
   flex-direction: column;
   background: var(--zy-bg);
   overflow: hidden;
+}
+
+/* ── 搜索联想面板（输入态） ── */
+.suggest-panel {
+  flex: 1;
+  min-height: 0;
+  padding: 8rpx 0;
+}
+
+.suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 20rpx 24rpx;
+
+  &:active { opacity: 0.6; }
+}
+
+.suggest-main {
+  flex: 1;
+  font-size: 28rpx;
+  color: var(--zy-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggest-sub {
+  flex-shrink: 1;
+  font-size: 24rpx;
+  color: var(--zy-text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggest-kind {
+  flex-shrink: 0;
+  font-size: 22rpx;
+  color: var(--zy-text-dim);
+  border: 1rpx solid var(--zy-border);
+  border-radius: 6rpx;
+  padding: 2rpx 8rpx;
+}
+
+.suggest-muted {
+  color: var(--zy-text-dim);
+  font-size: 26rpx;
 }
 
 .search-header {
