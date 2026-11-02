@@ -8,7 +8,7 @@ import {
   AddCircleOutline, VideocamOutline, SwapHorizontalOutline,
 } from '@vicons/ionicons5'
 import { MorphIcon } from 'morphicons/vue'
-import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, parseLyrics, findActiveLyricIndex, QUALITY_LABEL, getMusicAdapter, BUILTIN_MUSIC_SOURCES, LYRIC_FALLBACK_PRIORITY, type PlayMode, type LyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, findActiveLyricIndex, buildWordLines, QUALITY_LABEL, getMusicAdapter, BUILTIN_MUSIC_SOURCES, LYRIC_FALLBACK_PRIORITY, type PlayMode, type WordLyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { NSelect } from 'naive-ui'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useFetchImage } from '@/composables/useFetchImage'
@@ -72,38 +72,17 @@ const isFav = computed(() => {
   const s = musicStore.currentSong
   return s ? favoriteStore.isFavorite(s.id, s.source) : false
 })
-const lyrics = computed<LyricLine[]>(() => parseLyrics(musicStore.lyricText))
-const translationLines = computed<LyricLine[]>(() => parseLyrics(musicStore.lyricTranslation))
-const hasTranslation = computed(() => translationLines.value.length > 0)
+/** 逐字行：YRC 优先，行级推算降级；翻译已并入 wordLines（line.translation） */
+const wordLines = computed<WordLyricLine[]>(() =>
+  buildWordLines(musicStore.lyricText, musicStore.lyricTranslation, musicStore.wordLyricYrc))
 
-/** 按时间戳查找翻译：歌词时间 + 1.5s 窗口内匹配翻译行 */
-const translationMap = computed<Map<number, string>>(() => {
-  const map = new Map<number, string>()
-  for (const line of translationLines.value) {
-    map.set(Math.round(line.time), line.text)
-  }
-  return map
-})
-
-function getTranslation(time: number): string {
-  // 精确匹配 ±0.5s 窗口
-  for (let dt = 0; dt <= 500; dt += 100) {
-    const t1 = Math.round((time + dt / 1000) * 10) / 10
-    const exact = translationMap.value.get(Math.round(t1))
-    if (exact) return exact
-  }
-  // 退化为最近的前一条翻译
-  let best = ''
-  let bestTime = -1
-  for (const line of translationLines.value) {
-    if (line.time <= time + 0.5 && line.time > bestTime) {
-      bestTime = line.time
-      best = line.text
-    }
-  }
-  return best
+/** 该行第 wi 个词在 t 时刻是否已唱（行级推算词同样适用） */
+function isWordSung(line: WordLyricLine, wi: number, t: number): boolean {
+  if (wi < line.words.length - 1)
+    return t >= line.words[wi].start
+  return t >= line.words[wi].start || t >= line.end // 末词以行推进兜底
 }
-const activeIdx = computed(() => findActiveLyricIndex(lyrics.value, musicStore.currentTime + musicStore.lyricOffset))
+const activeIdx = computed(() => findActiveLyricIndex(wordLines.value, musicStore.currentTime + musicStore.lyricOffset))
 const { src: coverSrc } = useFetchImage(() => musicStore.currentSong?.cover || '')
 const hasSong = computed(() => !!musicStore.currentSong)
 
@@ -287,7 +266,7 @@ function retryLyrics() {
 
 // ── 全屏打开时歌词为空 → 自动多源获取（走 10 分钟缓存；手动点击才 force）──
 watch(show, (v) => {
-  if (v && !lyrics.value.length && musicStore.currentSong) {
+  if (v && !wordLines.value.length && musicStore.currentSong) {
     lyricLoading.value = true
     player.loadLyrics(musicStore.currentSong, false).finally(() => { lyricLoading.value = false })
   }
@@ -533,7 +512,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
             <!-- 歌词 -->
             <div class="room-lyric-box" :class="{ tilt3d: musicStore.lyric3dTilt }" ref="lyricsRef">
-              <div v-if="!lyrics.length" class="room-lyric-empty">
+              <div v-if="!wordLines.length" class="room-lyric-empty">
                 <span v-if="hasSong && lyricLoading">正在获取歌词…</span>
                 <template v-else-if="hasSong">
                   <span class="room-lyric-empty-main clickable" @click="retryLyrics">暂无歌词 · 点击重新获取</span>
@@ -541,19 +520,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
                 </template>
               </div>
               <div
-                v-for="(line, i) in lyrics"
+                v-for="(line, i) in wordLines"
                 :key="i"
                 class="room-lyric-item"
                 :class="{ on: i === activeIdx }"
                 :style="{ '--d': Math.min(Math.abs(i - activeIdx), 12) }"
                 @click="player.seekTo(line.time)"
               >
-                <p class="room-lyric-line" :class="{ on: i === activeIdx }">{{ line.text }}</p>
+                <!-- active±1 词级渲染，其余整行单节点；翻译随行（wordLines 已并入） -->
+                <p v-if="Math.abs(i - activeIdx) <= 1" class="room-lyric-line" :class="{ on: i === activeIdx }">
+                  <span
+                    v-for="(w, wi) in line.words"
+                    :key="wi"
+                    class="lyric-word"
+                    :class="{ sung: i < activeIdx || (i === activeIdx && isWordSung(line, wi, musicStore.currentTime + musicStore.lyricOffset)) }"
+                  >{{ w.text }}</span>
+                </p>
+                <p v-else class="room-lyric-line" :class="{ on: i === activeIdx }">{{ line.text }}</p>
                 <p
-                  v-if="hasTranslation && getTranslation(line.time)"
+                  v-if="line.translation"
                   class="room-lyric-trans"
                   :class="{ on: i === activeIdx }"
-                >{{ getTranslation(line.time) }}</p>
+                >{{ line.translation }}</p>
               </div>
             </div>
           </section>
@@ -867,6 +855,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: #fff;
   font-weight: 500;
   text-shadow: 0 0 24px rgba(255,255,255,0.15);
+}
+
+/* 逐字歌词：active±1 行词级渲染，已唱词渐亮 */
+.lyric-word {
+  color: inherit;
+  transition: color 0.18s ease;
+}
+
+.room-lyric-line.on .lyric-word.sung {
+  color: #fff;
+  font-weight: 500;
 }
 
 /* ── 3D 倾斜歌词（可选项，剪映「3D倾斜歌词」风格）──
