@@ -19,6 +19,7 @@ export * from './stores/music-playlist'
 export * from './stores/mini-player'
 
 export * from './composables/useMusicLyrics'
+export * from './composables/useSearchSuggest'
 export * from './match'
 export * from './cross-source'
 export * from './mv-bilibili'

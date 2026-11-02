@@ -92,12 +92,23 @@ export interface MusicStreamInfo {
   size?: number
 }
 
+/** 搜索联想项（输入过程中实时返回；跨源聚合留给调用方，本类型单源单条） */
+export interface MusicSuggestion {
+  kind: 'song' | 'artist' | 'album' | 'playlist'
+  id: string
+  name: string
+  /** 副标题：歌手名 / 创建者昵称等 */
+  detail?: string
+}
+
 export interface IMusicAdapter {
   readonly source: string
   getDisplayName(): string
   search(keyword: string): Promise<MusicSong[]>
   /** 搜索分页（page 从 1 开始）。不实现的 adapter 回退到 search() 单页。 */
   searchPage?(keyword: string, page: number): Promise<SearchResult>
+  /** 可选扩展：输入联想（220ms 防抖由 useSearchSuggest 统一处理） */
+  searchSuggest?(keyword: string): Promise<MusicSuggestion[]>
   getStreamUrl(songId: string, quality?: MusicQuality): Promise<string>
   /** 可选扩展：带流元数据（gain/peak/level）取流。未实现的源由调用方回落 getStreamUrl */
   getStreamInfo?(songId: string, quality?: MusicQuality): Promise<MusicStreamInfo | null>

@@ -1,4 +1,4 @@
-import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail, MusicPlaylistDetail, MusicMvItem, MusicMvPage } from './types'
+import type { IMusicAdapter, MusicSong, MusicPlaylist, MusicArtist, ArtistSongPage, MvDetail, MusicPlaylistDetail, MusicMvItem, MusicMvPage, MusicSuggestion } from './types'
 import type { MusicQuality, LyricData, SearchResult, MusicStreamInfo } from './types'
 import { useHttpClient } from '@zplayer/shared/core'
 import { UA_PC } from './types'
@@ -282,6 +282,42 @@ export class NeteaseAdapter implements IMusicAdapter {
     }
     catch {
       return null
+    }
+  }
+
+  /**
+   * 搜索联想（web API 明文 GET，无需加密——对齐 mygo search_suggest.go；
+   * 接口字段 order 是网易的类型权重序，结果按它重排并截 10 条）
+   */
+  async searchSuggest(keyword: string): Promise<MusicSuggestion[]> {
+    try {
+      const res = await useHttpClient().request<any>({
+        url: `https://music.163.com/api/search/suggest/web?s=${encodeURIComponent(keyword)}`,
+        method: 'GET',
+        headers: this.buildHeaders(),
+      })
+      const r = res?.data?.result || {}
+      const byKind: Record<string, MusicSuggestion[]> = {}
+      byKind.songs = (r.songs || []).map((s: any) => ({
+        kind: 'song',
+        id: String(s.id),
+        name: s.name || '',
+        detail: (s.artists || []).map((a: any) => a.name).join(', '),
+      }))
+      byKind.artists = (r.artists || []).map((a: any) => ({ kind: 'artist', id: String(a.id), name: a.name || '' }))
+      byKind.albums = (r.albums || []).map((a: any) => ({ kind: 'album', id: String(a.id), name: a.name || '', detail: a.artist?.name }))
+      byKind.playlists = (r.playlists || []).map((p: any) => ({ kind: 'playlist', id: String(p.id), name: p.name || '', detail: p.creator?.nickname }))
+      const out: MusicSuggestion[] = []
+      for (const k of [...(Array.isArray(r.order) ? r.order : []), 'songs', 'artists', 'albums', 'playlists']) {
+        if (byKind[k]) {
+          out.push(...byKind[k])
+          delete byKind[k] // order 与默认序重叠时只取一次
+        }
+      }
+      return out.slice(0, 10)
+    }
+    catch {
+      return []
     }
   }
 
