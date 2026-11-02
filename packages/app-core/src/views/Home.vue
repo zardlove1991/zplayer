@@ -518,6 +518,8 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 }
 .empty-art {
   position: relative;
+  /* SVG 根是 fill="currentColor"，墨色只在这里定义，深浅主题只换 --empty-ink */
+  color: var(--empty-ink);
   filter: var(--empty-glow);
 }
 .empty-art :deep(svg) {
@@ -525,11 +527,9 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   width: 300px;
   height: auto;
 }
-/* SVG 根上的 fill 是深色固定值，这里用 CSS 同时接管 fill + stroke，
-   让墨色跟随主题（浅色主题压深，细线在浅底上才看得出） */
+/* fill 由 SVG 根的 currentColor 继承下来，stroke 再描一圈补足矢量化后的纤细感 */
 .empty-art :deep(path) {
-  fill: var(--empty-ink);
-  stroke: var(--empty-ink);
+  stroke: currentColor;
   stroke-width: 2.4;
   stroke-linejoin: round;
 }
@@ -549,7 +549,7 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 /* 波形走中心线 polyline（pathLength=1 归一化）：dashoffset 1→0 逐笔画出、保持、→-1 从尾擦除 */
 .empty-art :deep(#zp-wave polyline) {
   fill: none;
-  stroke: var(--empty-ink);
+  stroke: currentColor;
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -570,11 +570,13 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 .empty-art :deep(#zp-dots path:nth-of-type(4)) { animation-delay: 1.65s, 2.4s; }
 .empty-art :deep(#zp-dots path:nth-of-type(5)) { animation-delay: 1.8s, 3.6s; }
 .empty-art :deep(#zp-dots path:nth-of-type(6)) { animation-delay: 1.95s, 3s; }
+/* 文案与出口先于插画入场（0.5s / 0.65s）：插画是装饰，可以慢慢画；
+   按钮若等到 1.5s 才可见，TV 遥控器可能在看不见时就把焦点移上去了 */
 .empty-actions {
   position: relative;
   display: flex;
   gap: 10px;
-  animation: part-in 1s ease 1.5s both;
+  animation: part-in 1s ease 0.65s both;
 }
 .empty-btn {
   font-size: 12px;
@@ -600,7 +602,7 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
   font-size: 14px;
   letter-spacing: 0.12em;
   color: var(--text-secondary);
-  animation: part-in 1s ease 1.35s both;
+  animation: part-in 1s ease 0.5s both;
 }
 @keyframes part-in {
   from { opacity: 0; transform: translateY(12px); }

@@ -58,10 +58,12 @@
   /* === 骨架屏占位底色 === */
   --skeleton-bg: rgba(255, 255, 255, 0.06);
 
-  /* === 空态线稿（Home 空结果插画）：深色 = 霓虹描边 === */
+  /* === 空态线稿（Home 空结果插画）：深色 = 霓虹描边，辉光染主题色 === */
   --empty-ink: #8a93a3;
   --empty-halo: radial-gradient(46% 52% at 50% 45%, rgba(10, 22, 24, 0.55), rgba(0, 0, 0, 0) 72%);
-  --empty-glow: drop-shadow(0 0 5px rgba(150, 160, 175, 0.4)) drop-shadow(0 0 20px rgba(120, 140, 150, 0.22));
+  --empty-glow:
+    drop-shadow(0 0 5px color-mix(in oklab, var(--accent) 35%, #8a93a3))
+    drop-shadow(0 0 20px color-mix(in oklab, var(--accent) 20%, transparent));
 }
 
 /* ============================================
