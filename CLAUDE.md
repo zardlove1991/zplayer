@@ -69,6 +69,7 @@ Site（Pinia store, @zplayer/shared/video）
 - **已迁移到基类的适配器**：`migu`、`qianqian`（通过 `this.http.get/post` 发请求）。
 - **未迁移的适配器**：`kugou`、`qq`、`kuwo`、`netease`（有自定义 `request` 方法直接调 `uni.request`，需显式 `import { proxyUrl } from '@/api/http'`）。`bilibili` 使用 WBI 签名 + `http()` 函数。
 - **2026-06-15 主页 3 tab 重构**：`netease` 实现了 `getHotPlaylists`（推荐 tab 歌单源）；`kuwo` 实现了 `getHotArtists` / `getArtistHotSongs` / `getPlaylistSongs`（歌手/榜单/歌单 tab 数据源，榜单数据从 bangId 拉取）。两个适配器都只暴露「能用的」方法，其他 adapter 暂不实现。
+- **2026-11 mygo 对齐批次**：`netease.ts` 新增可选扩展 `getStreamInfo`（url + gain/peak/level，eapi 通道；`freeTrialInfo` 试听片段判不可播）；eapi header 走 `buildEapiHeader()`（PC 客户端伪装 + `netease-device` store 持久化 52 位 deviceId，**不得再硬编码**）。音量三因子（user²×均衡×fade）由 `createVolumeController` 统一合成，三端接线于各自 useMusicPlayer（desktop/tv 走 `lastAppliedVolume` 守卫防反向回写塌缩）；逐字歌词 `word-lyrics.ts`（YRC 优先/行级推算降级/翻译 1.5s 就近挂载且只填空行），`setLyric` 三参（text, translation, yrc）；搜索联想 `useSearchSuggest`（220ms 防抖 + gen 守卫），mobile/desktop 搜索页已接。
 
 ### 小说模块
 

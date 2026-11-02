@@ -132,7 +132,7 @@ API（`radio.go`）：FM `/api/v1/radio/get` `{mode: DEFAULT|FAMILIAR|EXPLORE, l
 
 | 批次 | 项 | 计划 |
 |---|---|---|
-| **P0（本期）** | 试听拦截 / eapi+device / gain·peak 音量均衡 / 淡入淡出 / YRC 逐字歌词 / 搜索建议 | `docs/superpowers/plans/2026-11-02-music-experience-mygo-parity.md` |
+| **P0（本期）** | 试听拦截 / eapi+device / gain·peak 音量均衡 / 淡入淡出 / YRC 逐字歌词 / 搜索建议 | `docs/superpowers/plans/2026-11-02-music-experience-mygo-parity.md`——**已完成（2026-11-03，T1-T13 全量落地）** |
 | P1-a | 已播缓存（播放即缓存 + LRU） | Plan B（素材 §3.7） |
 | P1-b | 扫码登录 → 私人 FM/心动模式 | Plan C（素材 §3.8/§3.9） |
 | P2 | 播客转写 / 律动频谱 / 后台播放 | 观察 |
