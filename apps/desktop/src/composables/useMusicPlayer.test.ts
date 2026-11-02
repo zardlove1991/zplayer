@@ -85,6 +85,17 @@ vi.mock('@zplayer/shared/music', () => ({
   isSameSong: (a: any, b: any) => a.id === b.id && a.source === b.source,
   PLAY_MODE_LABEL: { sequence: '顺序', 'repeat-one': '单曲', shuffle: '随机' },
   QUALITY_LABEL: {},
+  // T5 音量合成器接线存根：方法全部 no-op，setUser 转发 apply 保持「setUser → engine.setVolume」链路可断言
+  createVolumeController: (apply: (v: number) => void) => ({
+    setUser: (v: number) => apply(v),
+    setTrackGain: () => {},
+    setNormalize: () => {},
+    fadeTo: () => {},
+    cancelFade: () => {},
+    currentVolume: () => 1,
+    applyNow: () => apply(1),
+    dispose: () => {},
+  }),
 }))
 
 const engineState = {
@@ -348,16 +359,15 @@ describe('useMusicPlayer 门面（睡眠定时器 / pauseForTts / stopForSleep /
     expect((globalThis as any).navigator.mediaSession.playbackState).toBe('playing')
   })
 
-  it('nudgeVolume：经 arbiter 活跃控制器在当前音量上步进并夹紧到 [0,1]（App 全局快捷键路径）', () => {
+  it('nudgeVolume 外部音量走 user 因子（musicStore.volume）——引擎空间直写塌缩回归锁', () => {
     useMusicPlayer()
-    engineState.volume.value = 0.8
+    musicStoreMock.volume = 0.8
     getActivePlayer()?.nudgeVolume?.(0.05)
-    // 0.8 + 0.05 = 0.8500000000000001（浮点），公式与原 App.vue 快捷键完全一致，只验夹紧不验舍入
-    expect(fakeEngine.setVolume.mock.lastCall?.[0]).toBeCloseTo(0.85)
-
-    engineState.volume.value = 0.98
-    getActivePlayer()?.nudgeVolume?.(0.05)
-    expect(fakeEngine.setVolume).toHaveBeenLastCalledWith(1)
+    expect(musicStoreMock.volume).toBeCloseTo(0.85)
+    getActivePlayer()?.nudgeVolume?.(10)
+    expect(musicStoreMock.volume).toBe(1) // clamp high
+    getActivePlayer()?.nudgeVolume?.(-10)
+    expect(musicStoreMock.volume).toBe(0) // clamp low
   })
 })
 

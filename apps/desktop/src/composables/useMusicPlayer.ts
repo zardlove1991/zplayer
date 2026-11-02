@@ -1,6 +1,6 @@
 import { ref, watch, nextTick } from 'vue'
 import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong, tryCrossSource, isSameSong, createVolumeController } from '@zplayer/shared/music'
-import type { MusicSong, VolumeController, MusicStreamInfo } from '@zplayer/shared/music'
+import type { MusicSong, VolumeController } from '@zplayer/shared/music'
 import { useAudioEngine } from '@zplayer/app-core/composables/useAudioEngine'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -136,7 +136,8 @@ function createPlayer() {
     previousTrack: () => prev(),
     nextTrack: () => next(),
     seekTo: time => seekTo(time),
-    nudgeVolume: (delta) => engine.setVolume(Math.min(1, Math.max(0, engine.volume.value + delta))),
+    nudgeVolume,
+    setVolume,
   })
 
   // music 真播（playing 置 true）时其它播放器让位 —— 原 App.vue watch 的等价迁移：
@@ -205,6 +206,16 @@ function createPlayer() {
   })
   volumeCtl.setNormalize(musicStore.normalizeVolume)
   watch(() => musicStore.normalizeVolume, on => volumeCtl.setNormalize(on))
+
+  /** 外部音量入口必须走 user 因子（musicStore.volume → 控制器合成下发），禁止
+   *  engine.setVolume 直写——合成非线性（user²×均衡×fade），引擎空间的输出值
+   *  被当作用户音量回写会单调塌缩到 0（审查 F1） */
+  function nudgeVolume(delta: number) {
+    musicStore.volume = Math.min(1, Math.max(0, musicStore.volume + delta))
+  }
+  function setVolume(v: number) {
+    musicStore.volume = Math.min(1, Math.max(0, v))
+  }
 
   // ── 冷启动恢复 ──
   // Electron 重启后 store 从 persist 恢复 currentSong / playlist / resumePosition / playMode，
@@ -444,7 +455,13 @@ function createPlayer() {
     yieldTo('music', 'tts')
     const started = await engine.play()
     if (musicStore.currentSong) updateMediaSession(musicStore.currentSong, started)
-    if (started) musicStore.setPlaying(true)
+    if (started) {
+      // fade 电平可能停在 0（overlay 打开撞上 180ms 淡出窗等时序）：
+      // 恢复前先超越旧 fade 再淡入，防「进度在走但没有声音」（审查 F2）
+      volumeCtl.cancelFade()
+      volumeCtl.fadeTo(1, 260)
+      musicStore.setPlaying(true)
+    }
   }
 
   /**
@@ -467,16 +484,14 @@ function createPlayer() {
       if (requestId !== playbackRequestSeq) return 'fail'
       const match = matchSong(songs, cur, targetSource !== 'bilibili')
       if (!match) return 'nomatch'
-      let streamInfo: MusicStreamInfo | null = null
       const url = await (adapter.getStreamInfo
-        ? adapter.getStreamInfo(match.id, musicStore.preferredQuality).then((info) => {
-            streamInfo = info
+        ? adapter.getStreamInfo(match.id, musicStore.preferredQuality).then(info => {
+            volumeCtl.setTrackGain(info?.gain, info?.peak)
             return info?.url || ''
           })
         : adapter.getStreamUrl(match.id, musicStore.preferredQuality))
       if (requestId !== playbackRequestSeq) return 'fail'
       if (!url) return 'fail'
-      volumeCtl.setTrackGain(streamInfo?.gain, streamInfo?.peak)
 
       const pos = musicStore.currentTime
       const idx = musicStore.playlist.findIndex(s => isSameSong(s, cur))
@@ -492,6 +507,9 @@ function createPlayer() {
         updateMediaSession(match, false)
         return 'fail'
       }
+      // 暂停态换源时 fade 电平可能停在 0：恢复电平再淡入，防静音播放（审查 F2）
+      volumeCtl.cancelFade()
+      volumeCtl.fadeTo(1, 260)
       musicStore.setPlaying(true)
       if (pos > 3) {
         musicStore.setResumePosition(pos)
@@ -610,6 +628,8 @@ function createPlayer() {
     prev,
     cyclePlayMode,
     loadLyrics,
+    nudgeVolume,
+    setVolume,
 
     setSleepTimer,
     sleepRemaining,

@@ -141,9 +141,11 @@ const modeIcon = computed(() => {
 const isMuted = computed(() => player.engine.volume.value === 0)
 let lastVolume = 1
 function toggleMute() {
+  // 外部音量入口走 user 因子（player.setVolume → store），引擎空间直写会被
+  // 反向 watch 当作用户音量平方回写、单调塌缩（审查 F1）
   const vol = player.engine.volume.value
-  if (vol > 0) { lastVolume = vol; player.engine.setVolume(0) }
-  else player.engine.setVolume(lastVolume)
+  if (vol > 0) { lastVolume = vol; player.setVolume(0) }
+  else player.setVolume(lastVolume)
 }
 </script>
 
@@ -284,7 +286,7 @@ function toggleMute() {
             </template>
           </n-button>
         </template>
-        <n-slider :value="player.engine.volume.value * 100" @update:value="(v: number) => player.engine.setVolume(v / 100)" :style="{ width: '120px', height: '20px' }" />
+        <n-slider :value="player.engine.volume.value * 100" @update:value="(v: number) => player.setVolume(v / 100)" :style="{ width: '120px', height: '20px' }" />
       </n-popover>
       <n-button quaternary circle size="small" @click="emit('expand')" title="展开播放器">
         <template #icon><n-icon size="16"><ChevronUpOutline /></n-icon></template>

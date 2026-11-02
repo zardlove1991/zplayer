@@ -40,6 +40,8 @@ export interface PlaybackArbiterController extends Partial<MediaSessionPlayerCon
   pause(): void
   stop(): void
   nudgeVolume?(delta: number): void
+  /** 外部静音/滑杆/快捷键音量入口：写 user 因子（store），非引擎空间直写 */
+  setVolume?(v: number): void
 }
 
 /** 让位动作：pause = 可续暂停；stop = 整停清状态。 */

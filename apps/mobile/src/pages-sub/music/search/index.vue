@@ -163,6 +163,9 @@ async function loadMoreResults() {
 
 function onInput(e: { detail: { value: string } }) {
   keyword.value = e.detail.value
+  // 再次输入即回到联想态（与 desktop 同语义，审查 F4：否则联想只对首次搜索生效）
+  if (keyword.value.trim())
+    hasSearched.value = false
   // 清空关键词：重置为默认态（历史 + 热门）
   if (!keyword.value) {
     results.value = []

@@ -71,6 +71,10 @@ function resumeForOverlay(): void {
   const store = useMusicStore()
   const audio = innerAudio
   if (audio && (audio.src || lastSrc)) {
+    // fade 电平可能停在 0（暂停淡出完成/被让位打断）：恢复前先超越旧 fade
+    // 再淡入，防「进度在走但没有声音」（审查 F2）
+    ensureVolumeCtl().cancelFade()
+    ensureVolumeCtl().fadeTo(1, 260)
     audio.play()
     store.setPlaying(true)
   }

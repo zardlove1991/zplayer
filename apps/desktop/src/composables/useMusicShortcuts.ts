@@ -72,17 +72,17 @@ export function useMusicShortcuts(getPlayer: () => PlayerInstance) {
  return
  }
 
- // Ctrl/Cmd + ↑ → 音量 +5%
+ // Ctrl/Cmd + ↑ → 音量 +5%（user 因子：写 store，控制器合成下发）
  if (mod && e.key === 'ArrowUp') {
  e.preventDefault()
- engine.setVolume(Math.min(1, engine.volume.value + 0.05))
+ player.nudgeVolume(0.05)
  return
  }
 
  // Ctrl/Cmd + ↓ → 音量 -5%
  if (mod && e.key === 'ArrowDown') {
  e.preventDefault()
- engine.setVolume(Math.max(0, engine.volume.value - 0.05))
+ player.nudgeVolume(-0.05)
  return
  }
 
@@ -93,11 +93,10 @@ export function useMusicShortcuts(getPlayer: () => PlayerInstance) {
  return
  }
 
- // Ctrl/Cmd + M → 静音切换
+ // Ctrl/Cmd + M → 静音切换（user 因子：写 store，控制器合成下发）
  if (mod && (e.key === 'm' || e.key === 'M')) {
  e.preventDefault()
- const vol = engine.volume.value
- engine.setVolume(vol > 0 ? 0 : 1)
+ player.setVolume(engine.volume.value > 0 ? 0 : 1)
  return
  }
 

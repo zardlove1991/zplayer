@@ -1,6 +1,6 @@
 import { ref, watch, nextTick } from 'vue'
 import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong, tryCrossSource, isSameSong, createVolumeController } from '@zplayer/shared/music'
-import type { MusicSong, VolumeController, MusicStreamInfo } from '@zplayer/shared/music'
+import type { MusicSong, VolumeController } from '@zplayer/shared/music'
 import { useAudioEngine } from '@zplayer/app-core/composables/useAudioEngine'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
@@ -247,16 +247,14 @@ function createPlayer() {
       if (requestId !== playbackRequestSeq) return 'fail'
       const match = matchSong(songs, cur, targetSource !== 'bilibili')
       if (!match) return 'nomatch'
-      let streamInfo: MusicStreamInfo | null = null
       const url = await (adapter.getStreamInfo
-        ? adapter.getStreamInfo(match.id, musicStore.preferredQuality).then((info) => {
-            streamInfo = info
+        ? adapter.getStreamInfo(match.id, musicStore.preferredQuality).then(info => {
+            volumeCtl.setTrackGain(info?.gain, info?.peak)
             return info?.url || ''
           })
         : adapter.getStreamUrl(match.id, musicStore.preferredQuality))
       if (requestId !== playbackRequestSeq) return 'fail'
       if (!url) return 'fail'
-      volumeCtl.setTrackGain(streamInfo?.gain, streamInfo?.peak)
 
       const pos = musicStore.currentTime
       const idx = musicStore.playlist.findIndex(s => isSameSong(s, cur))
@@ -271,6 +269,9 @@ function createPlayer() {
         musicStore.setPlaying(false)
         return 'fail'
       }
+      // 暂停态换源时 fade 电平可能停在 0：恢复电平再淡入，防静音播放（审查 F2）
+      volumeCtl.cancelFade()
+      volumeCtl.fadeTo(1, 260)
       musicStore.setPlaying(true)
       if (pos > 3) {
         musicStore.setResumePosition(pos)
