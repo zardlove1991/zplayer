@@ -83,6 +83,40 @@ function randomIP(): string {
   return `${a}.${b}.${c}.${d}`
 }
 
+/** eapi song/enhance/player/url/v1 响应 data[0] 的可播子集 */
+export interface NeteaseStreamItem {
+  url: string
+  /** ReplayGain 风格响度修正（dB），正数=偏安静需放大；音量均衡消费 */
+  gain?: number
+  /** 峰值（0~1 满刻度），均衡增益上限用（防削波） */
+  peak?: number
+  /** 服务端实际下发音质档（可能低于请求档） */
+  level?: string
+  type?: string
+  size?: number
+}
+
+/**
+ * eapi/weapi 取流响应单项 → 可播流信息；不可播返回 null。
+ * 不可播 = 无 URL，或 freeTrialInfo 非 null（无 VIP 会话时网易对 VIP 歌下发
+ * 30s 试听地址——绝不能当正常歌播，否则跨源兜底误判成功、用户听 30s 断）。
+ * http:// 强制 https://（ATS/cleartext，见 CLAUDE.md 排查经验）。
+ */
+export function pickNeteaseStream(item: any): NeteaseStreamItem | null {
+  if (!item || typeof item.url !== 'string' || !item.url)
+    return null
+  if (item.freeTrialInfo != null)
+    return null
+  return {
+    url: item.url.replace(/^http:\/\//, 'https://'),
+    gain: typeof item.gain === 'number' ? item.gain : undefined,
+    peak: typeof item.peak === 'number' ? item.peak : undefined,
+    level: typeof item.level === 'string' && item.level ? item.level : undefined,
+    type: typeof item.type === 'string' ? item.type.toLowerCase() : undefined,
+    size: typeof item.size === 'number' ? item.size : undefined,
+  }
+}
+
 export class NeteaseAdapter implements IMusicAdapter {
   readonly source = 'netease'
 
@@ -207,7 +241,10 @@ export class NeteaseAdapter implements IMusicAdapter {
     const { params, encSecKey } = encryptWeApi(JSON.stringify({ ids: [songId], br }))
     const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
     const data = await this.postRequest<any>(DOWNLOAD_WEAPI, body, this.buildHeaders())
-    return data?.data?.[0]?.url || null
+    // 与 eapi 同一道闸：weapi 端点同样会下发 freeTrialInfo 试听片段（fee=1 无登录
+    // / fee=8 高 br 档），拦截后返回 null 让上层 for 循环继续试下一档 br；
+    // http→https 强转也与 eapi 路径一致（ATS/cleartext，APP 端明文被静默拦截）
+    return pickNeteaseStream(data?.data?.[0])?.url || null
   }
 
   private async getEAPIDownloadUrl(songId: string, quality: string): Promise<string | null> {
@@ -222,7 +259,7 @@ export class NeteaseAdapter implements IMusicAdapter {
     const body = `params=${encodeURIComponent(eparams)}`
     try {
       const data = await this.postRequest<any>(DOWNLOAD_EAPI, body, this.buildHeaders())
-      return data?.data?.[0]?.url || null
+      return pickNeteaseStream(data?.data?.[0])?.url || null
     }
     catch {
       return null
