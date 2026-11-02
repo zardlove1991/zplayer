@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MusicSong, PlayMode } from '@zplayer/shared/music'
-import { findActiveLyricIndex, getAllMusicPlatforms, getMusicAdapter, isSameSong, parseLyrics } from '@zplayer/shared/music'
+import { findActiveLyricIndex, buildWordLines, getAllMusicPlatforms, getMusicAdapter, isSameSong } from '@zplayer/shared/music'
+import type { WordLyricLine } from '@zplayer/shared/music'
 import { MUSIC_RATES } from '@/composables/useMusic'
 import { formatTime } from '@/utils/format-time'
 
@@ -45,24 +46,15 @@ function onSleepLongPress() {
   uni.showToast({ title: '已取消', icon: 'none' })
 }
 
-// ── 歌词翻译：解析翻译 LRC，按时间戳匹配 ──
-const translationLines = computed(() => parseLyrics(musicStore.lyricTranslation))
-const hasTranslation = computed(() => translationLines.value.length > 0)
-const translationMap = computed(() => {
-  const m = new Map<number, string>()
-  for (const line of translationLines.value) {
-    m.set(Math.round(line.time), line.text)
-  }
-  return m
-})
-function getTranslation(time: number): string | undefined {
-  const exact = translationMap.value.get(Math.round(time))
-  if (exact) return exact
-  // 容差 1 秒：翻译时间轴可能和原版有微小偏差
-  for (const line of translationLines.value) {
-    if (Math.abs(line.time - time) <= 1) return line.text
-  }
-  return undefined
+// ── 逐字歌词：YRC 优先，行级推算降级；翻译已并入 wordLines（line.translation） ──
+const wordLines = computed(() =>
+  buildWordLines(musicStore.lyricText, musicStore.lyricTranslation, musicStore.wordLyricYrc))
+
+/** 该行第 wi 个词在 t 时刻是否已唱（行级推算词同样适用） */
+function isWordSung(line: WordLyricLine, wi: number, t: number): boolean {
+  if (wi < line.words.length - 1)
+    return t >= line.words[wi].start
+  return t >= line.words[wi].start || t >= line.end // 末词以行推进兜底
 }
 
 // ── 歌词字号：CSS 变量驱动 ──
@@ -95,12 +87,10 @@ const coverStyle = computed(() => {
   return cover ? { backgroundImage: `url(${cover})` } : {}
 })
 
-const parsedLyrics = computed(() => parseLyrics(musicStore.lyricText))
-
 /** 全屏打开时歌词为空 → 自动多源获取（走 10 分钟缓存；手动点击才 force） */
 const lyricLoading = ref(false)
 onShow(() => {
-  if (!parsedLyrics.value.length && musicStore.currentSong) {
+  if (!wordLines.value.length && musicStore.currentSong) {
     lyricLoading.value = true
     refreshLyrics().finally(() => { lyricLoading.value = false })
   }
@@ -111,7 +101,7 @@ function onRetryLyrics() {
   refreshLyrics(true)
 }
 
-const activeLyricIdx = computed(() => findActiveLyricIndex(parsedLyrics.value, musicStore.currentTime + musicStore.lyricOffset))
+const activeLyricIdx = computed(() => findActiveLyricIndex(wordLines.value, musicStore.currentTime + musicStore.lyricOffset))
 
 const activeLyricId = computed(() => activeLyricIdx.value < 0 ? '' : `lyric-${activeLyricIdx.value}`)
 
@@ -148,7 +138,7 @@ function onSliderChange(e: any) {
 }
 
 function onLyricTap(idx: number) {
-  const line = parsedLyrics.value[idx]
+  const line = wordLines.value[idx]
   if (line) seekTo(line.time)
 }
 
@@ -335,7 +325,7 @@ function onMoreSleep() {
       <swiper-item>
         <scroll-view scroll-y class="lyrics-scroll" :scroll-into-view="activeLyricId" scroll-with-animation>
           <view class="lyrics-pad-top" />
-          <view v-if="!parsedLyrics.length" class="lyrics-empty" @tap="onRetryLyrics">
+          <view v-if="!wordLines.length" class="lyrics-empty" @tap="onRetryLyrics">
             <text class="lyrics-empty-text">
               {{ lyricLoading ? '正在获取歌词…' : '暂无歌词' }}
             </text>
@@ -344,18 +334,25 @@ function onMoreSleep() {
             </text>
           </view>
           <view
-            v-for="(line, idx) in parsedLyrics"
+            v-for="(line, idx) in wordLines"
             :id="`lyric-${idx}`"
             :key="idx"
             class="lyric-line"
             :class="{ active: idx === activeLyricIdx }"
             @tap="onLyricTap(idx)"
           >
-            <text class="lyric-text">
-              {{ line.text }}
-            </text>
-            <text v-if="hasTranslation && getTranslation(line.time)" class="lyric-translation">
-              {{ getTranslation(line.time) }}
+            <!-- active±1 行：词级渲染（逐字点亮只发生在这里）；其余行整行单节点（节点数与行级持平） -->
+            <view v-if="Math.abs(idx - activeLyricIdx) <= 1" class="lyric-words">
+              <text
+                v-for="(w, wi) in line.words"
+                :key="wi"
+                class="lyric-word"
+                :class="{ sung: idx < activeLyricIdx || (idx === activeLyricIdx && isWordSung(line, wi, musicStore.currentTime + musicStore.lyricOffset)) }"
+              >{{ w.text }}</text>
+            </view>
+            <text v-else class="lyric-text">{{ line.text }}</text>
+            <text v-if="line.translation" class="lyric-translation">
+              {{ line.translation }}
             </text>
           </view>
           <view class="lyrics-pad-bottom" />
@@ -838,6 +835,26 @@ function onMoreSleep() {
 .lyric-line.active .lyric-text {
   color: var(--zy-accent);
   font-size: calc(var(--lyric-fs, 16px) * 2);
+  font-weight: 600;
+}
+
+/* 逐字歌词：active±1 行词级渲染，已唱词渐亮 */
+.lyric-words {
+  display: inline;
+}
+
+.lyric-word {
+  font-size: calc(var(--lyric-fs, 16px) * 1.75);
+  color: var(--zy-text);
+  transition: color 0.18s ease;
+}
+
+.lyric-line.active .lyric-word {
+  font-size: calc(var(--lyric-fs, 16px) * 2);
+}
+
+.lyric-line.active .lyric-word.sung {
+  color: var(--zy-accent);
   font-weight: 600;
 }
 
