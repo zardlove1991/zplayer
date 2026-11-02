@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { NInput, NIcon, NTag, NEmpty, NSkeleton, NInfiniteScroll } from 'naive-ui'
 import { SearchOutline, CloseOutline } from '@vicons/ionicons5'
 import {
   crossSourceSearchPage, useMusicFavoriteStore, useMusicSearchHistoryStore,
-  getMusicAdapter, searchMvs, resolveMusicSource,
-  type MusicSong, type MusicMvItem,
+  getMusicAdapter, searchMvs, resolveMusicSource, useSearchSuggest,
+  type MusicSong, type MusicMvItem, type MusicSuggestion,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useInfiniteScrollGrid } from '@/composables/useInfiniteScrollGrid'
@@ -23,6 +24,41 @@ const favoriteStore = useMusicFavoriteStore()
 const searchHistory = useMusicSearchHistoryStore()
 const keyword = ref('')
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+// ── 搜索联想（netease suggest/web；防抖/gen 守卫在 shared useSearchSuggest）──
+const router = useRouter()
+const neteaseAdapter = getMusicAdapter('netease')
+const { suggestions, loading: suggestLoading, onInput: onSuggestInput, dismiss: dismissSuggest } = useSearchSuggest(
+  kw => neteaseAdapter?.searchSuggest ? neteaseAdapter.searchSuggest(kw) : Promise.resolve([]),
+)
+/** 已提交搜索（联想面板让位结果）；再输入即回联想态 */
+const hasSubmitted = ref(false)
+
+const KIND_LABEL: Record<MusicSuggestion['kind'], string> = {
+  song: '单曲',
+  artist: '歌手',
+  album: '专辑',
+  playlist: '歌单',
+}
+
+/** 联想项点击：单曲→以歌名搜索；歌手/歌单→详情页；专辑→降级搜索 */
+function onSuggestTap(s: MusicSuggestion) {
+  dismissSuggest()
+  if (s.kind === 'song') {
+    doSearch(s.name)
+    return
+  }
+  if (s.kind === 'artist') {
+    router.push({ path: '/music/artist', query: { id: s.id, name: s.name } })
+    return
+  }
+  if (s.kind === 'playlist') {
+    // desktop 暂无歌单详情路由（歌单从 MusicMine/云歌单进），降级为名称搜索
+    doSearch(s.name)
+    return
+  }
+  doSearch(s.name)
+}
 
 // P1-2: 筛选
 const activeSourceFilter = ref<string>('all')
@@ -126,8 +162,12 @@ async function doSearch(kwOverride?: string) {
     mvHasMore.value = false
     mvLoading.value = false
     lastMvKeyword.value = ''
+    hasSubmitted.value = false
+    dismissSuggest()
     return
   }
+  hasSubmitted.value = true
+  dismissSuggest()
   // 每次新搜索都重置筛选条件
   activeSourceFilter.value = 'all'
   hideVip.value = false
@@ -142,6 +182,10 @@ async function doSearch(kwOverride?: string) {
 }
 
 function onInput() {
+  // 再次输入即回到联想态（400ms 自动搜索命中后 hasSubmitted 置真、面板让位结果）
+  if (keyword.value.trim())
+    hasSubmitted.value = false
+  onSuggestInput(keyword.value)
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => doSearch(), 400)
 }
@@ -205,6 +249,25 @@ function playMv(mv: MusicMvItem) {
     >
       <template #prefix><n-icon><SearchOutline /></n-icon></template>
     </n-input>
+
+    <!-- 输入态：联想浮层（对齐 mygo：第一项固定「搜索 'q'」，其后按网易权重序） -->
+    <div v-if="keyword.trim() && !hasSubmitted" class="suggest-panel">
+      <div class="suggest-item" @click="doSearch(keyword)">
+        <span class="suggest-main">搜索“{{ keyword.trim() }}”</span>
+      </div>
+      <div v-if="suggestLoading" class="suggest-item suggest-muted">正在联想…</div>
+      <div
+        v-for="s in suggestions"
+        :key="s.kind + s.id"
+        class="suggest-item"
+        @click="onSuggestTap(s)"
+      >
+        <span class="suggest-main">{{ s.name }}</span>
+        <span v-if="s.detail" class="suggest-sub">{{ s.detail }}</span>
+        <span class="suggest-kind">{{ KIND_LABEL[s.kind] }}</span>
+      </div>
+      <div v-if="!suggestLoading && !suggestions.length" class="suggest-item suggest-muted">暂无联想</div>
+    </div>
 
     <!-- P0-1: 搜索历史 -->
     <div v-if="!loading && !results.length && !mvResults.length && searchHistory.history.length" class="search-history flex-shrink-0">
@@ -338,6 +401,59 @@ function playMv(mv: MusicMvItem) {
 }
 
 .search-input { max-width: 640px; margin-bottom: 16px; flex-shrink: 0; }
+
+/* ── 搜索联想浮层（输入态） ── */
+.suggest-panel {
+  max-width: 640px;
+  width: 100%;
+  margin-bottom: 16px;
+  background: var(--n-color, var(--zy-bg-card, #fff));
+  border: 1px solid var(--zy-border, rgba(255,255,255,0.08));
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.suggest-item:hover {
+  background: rgba(128,128,128,0.08);
+}
+
+.suggest-main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggest-sub {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.55;
+  font-size: 12px;
+}
+
+.suggest-kind {
+  flex-shrink: 0;
+  font-size: 12px;
+  opacity: 0.55;
+  border: 1px solid var(--zy-border, rgba(255,255,255,0.08));
+  border-radius: 4px;
+  padding: 1px 8px;
+}
+
+.suggest-muted { opacity: 0.55; }
 
 /* 搜索历史 */
 .search-history { max-width: 640px; margin-bottom: 20px; flex-shrink: 0; }
