@@ -13,6 +13,8 @@ export const FALLBACK_PRIORITY = ['kuwo', 'kugou', 'migu', 'netease', 'qianqian'
 export interface CrossSourceFallback {
   song: MusicSong
   url: string
+  /** 兜底源带出的均衡元数据（仅兜底源实现 getStreamInfo 且返回 gain 时有值） */
+  gainInfo?: { gain?: number, peak?: number }
 }
 
 /**
@@ -63,10 +65,18 @@ export async function tryCrossSource(
     // B 站走宽松匹配（接受 UP 主自制/翻唱），其它源严格匹配
     const match = matchSong(r.songs, song, r.adapter.source !== 'bilibili')
     if (!match) continue
+    // gainInfo 逐候选重置：前一轮候选设置了 gain 但没拿到 URL 时不能泄漏到命中结果
+    let gainInfo: { gain?: number, peak?: number } | undefined
     try {
-      const url = await r.adapter.getStreamUrl(match.id, quality)
+      const url = await (r.adapter.getStreamInfo
+        ? r.adapter.getStreamInfo(match.id, quality).then((info) => {
+            if (info?.gain != null)
+              gainInfo = { gain: info.gain, peak: info.peak }
+            return info?.url || ''
+          })
+        : r.adapter.getStreamUrl(match.id, quality))
       if (url)
-        return { song: { ...match }, url }
+        return { song: { ...match }, url, gainInfo }
     }
     catch {}
   }

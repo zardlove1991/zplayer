@@ -1,5 +1,6 @@
 import type { MusicSong } from '@zplayer/shared/music'
-import { buildSearchKeyword, crossSourceSearchPage, fetchLyricsWithFallback, getMusicAdapter, isSameSong, matchSong, PLAY_MODE_LABEL, tryCrossSource, useMusicHistoryStore , useMusicStore  } from '@zplayer/shared/music'
+import { buildSearchKeyword, createVolumeController, crossSourceSearchPage, fetchLyricsWithFallback, getMusicAdapter, isSameSong, matchSong, PLAY_MODE_LABEL, tryCrossSource, useMusicHistoryStore , useMusicStore  } from '@zplayer/shared/music'
+import type { VolumeController } from '@zplayer/shared/music'
 
 
 import { ref } from 'vue'
@@ -9,6 +10,25 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { stopAudioPlayback } from './useAudioPlayer'
 
 let innerAudio: UniApp.InnerAudioContext | null = null
+/** 音量三因子合成器（user 恒 1——mobile 页内无音量条，走系统音量；服务均衡 + 淡入淡出） */
+let volumeCtl: VolumeController | null = null
+/** 音量写入是否可用：个别 APP webview 不支持 InnerAudioContext.volume，首次失败后跳过 */
+let volumeWorks = true
+
+function ensureVolumeCtl(): VolumeController {
+  if (!volumeCtl) {
+    volumeCtl = createVolumeController((v) => {
+      if (!innerAudio || !volumeWorks) return
+      try {
+        innerAudio.volume = v
+      }
+      catch {
+        volumeWorks = false // 不支持则静默放弃（淡入淡出退化为直切，不破坏播放）
+      }
+    })
+  }
+  return volumeCtl
+}
 // 播放请求序号：慢的旧 loadAndPlay（跨源兜底要等全源搜索，秒级）不得劫持后续
 // 新歌——desktop/TV 版同款守卫（2026-10 C9 遗留项移植）。stopMusic/睡眠到点自增
 // 使在途请求全部过期。
@@ -137,9 +157,19 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
     const adapter = getMusicAdapter(song.source)
     if (adapter) {
       try {
-        const url = await adapter.getStreamUrl(song.id, store.preferredQuality)
-        if (requestId !== playbackRequestSeq) return false
-        if (url) streamUrl = url
+        if (adapter.getStreamInfo) {
+          const info = await adapter.getStreamInfo(song.id, store.preferredQuality)
+          if (requestId !== playbackRequestSeq) return false
+          if (info?.url) {
+            streamUrl = info.url
+            ensureVolumeCtl().setTrackGain(info.gain, info.peak)
+          }
+        }
+        else {
+          const url = await adapter.getStreamUrl(song.id, store.preferredQuality)
+          if (requestId !== playbackRequestSeq) return false
+          if (url) streamUrl = url
+        }
       }
       catch {
         if (requestId !== playbackRequestSeq) return false
@@ -156,6 +186,8 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
       if (fallback) {
         streamUrl = fallback.url
         lyricSong = fallback.song
+        // 兜底源带均衡元数据时透传（netease 兜底）；不带时传 undefined 重置
+        ensureVolumeCtl().setTrackGain(fallback.gainInfo?.gain, fallback.gainInfo?.peak)
         const name = getMusicAdapter(fallback.song.source)?.getDisplayName() || fallback.song.source
         uni.showToast({ title: `已切换到${name}`, icon: 'none' })
       }
@@ -173,6 +205,11 @@ async function loadAndPlay(song: MusicSong, list?: MusicSong[]): Promise<boolean
   // 4. 播放（currentSong 保持原歌，只换播放地址）
   const proxied = proxyAudioUrl(streamUrl)
   store.setStreamUrl(proxied)
+  // 控制器就位：同步均衡开关 + 恢复静态音量（新曲淡入留给 T6）
+  const ctl = ensureVolumeCtl()
+  ctl.setNormalize(store.normalizeVolume)
+  ctl.cancelFade()
+  ctl.applyNow()
   // #ifndef H5
   // 必须在 audio.src 之前设 startTime：iOS AVAudioPlayer / Android MediaPlayer
   // 的 uni-app 桥在 src 赋值时就锁定 startTime，src 之后赋的 startTime 会被忽略，
@@ -296,6 +333,10 @@ function destroyAudio() {
     }
     catch {}
     innerAudio = null
+  }
+  if (volumeCtl) {
+    volumeCtl.dispose()
+    volumeCtl = null
   }
 }
 
@@ -496,6 +537,12 @@ export function useMusic() {
     catch {}
   }
 
+  /** 音量均衡开关：store persist + 控制器即时生效 */
+  function setNormalizeVolume(on: boolean) {
+    musicStore.setNormalizeVolume(on)
+    ensureVolumeCtl().setNormalize(on)
+  }
+
   return {
     musicStore,
     playSong,
@@ -514,5 +561,6 @@ export function useMusic() {
     getMusicRate,
     setSleepTimer,
     getSleepState,
+    setNormalizeVolume,
   }
 }

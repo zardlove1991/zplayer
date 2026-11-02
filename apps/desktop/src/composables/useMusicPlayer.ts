@@ -1,6 +1,6 @@
 import { ref, watch, nextTick } from 'vue'
-import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong, tryCrossSource, isSameSong } from '@zplayer/shared/music'
-import type { MusicSong } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, useMusicHistoryStore, getMusicAdapter, fetchLyricsWithFallback, buildSearchKeyword, matchSong, tryCrossSource, isSameSong, createVolumeController } from '@zplayer/shared/music'
+import type { MusicSong, VolumeController, MusicStreamInfo } from '@zplayer/shared/music'
 import { useAudioEngine } from '@zplayer/app-core/composables/useAudioEngine'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -185,10 +185,26 @@ function createPlayer() {
     }
   })
 
-  // 音量持久化：store ↔ engine 双向同步
-  engine.setVolume(musicStore.volume)
-  watch(() => musicStore.volume, (v) => engine.setVolume(v))
-  watch(() => engine.volume.value, (v) => { if (Math.abs(v - musicStore.volume) > 0.01) musicStore.volume = v })
+  // 音量合成器：user² × 均衡 × fade，apply 写引擎。lastApplied 守卫防反向回写死循环：
+  // engine.setVolume 会同步更新 engine.volume ref，反向 watch 必须区分「自己 apply 的
+  // 合成值」与「外部改动」（键盘音量快捷键走 engine.setVolume），否则塌缩死循环
+  let lastAppliedVolume = -1
+  const volumeCtl: VolumeController = createVolumeController((v) => {
+    lastAppliedVolume = v
+    engine.setVolume(v)
+  })
+  volumeCtl.setUser(musicStore.volume)
+  watch(() => musicStore.volume, v => volumeCtl.setUser(v))
+  watch(() => engine.volume.value, (v) => {
+    // 只回写「非自己 apply 的值」：键盘快捷键等外部音量改动 → 同步进 store；
+    // 自己 apply 的合成值（== lastAppliedVolume）跳过
+    if (Math.abs(v - lastAppliedVolume) > 0.005) {
+      musicStore.volume = v
+      volumeCtl.setUser(v)
+    }
+  })
+  volumeCtl.setNormalize(musicStore.normalizeVolume)
+  watch(() => musicStore.normalizeVolume, on => volumeCtl.setNormalize(on))
 
   // ── 冷启动恢复 ──
   // Electron 重启后 store 从 persist 恢复 currentSong / playlist / resumePosition / playMode，
@@ -251,9 +267,19 @@ function createPlayer() {
       const adapter = getMusicAdapter(song.source)
       if (adapter) {
         try {
-          const url = await adapter.getStreamUrl(song.id, quality)
-          if (requestId !== playbackRequestSeq) return
-          if (url) streamUrl = url
+          if (adapter.getStreamInfo) {
+            const info = await adapter.getStreamInfo(song.id, quality)
+            if (requestId !== playbackRequestSeq) return
+            if (info?.url) {
+              streamUrl = info.url
+              volumeCtl.setTrackGain(info.gain, info.peak)
+            }
+          }
+          else {
+            const url = await adapter.getStreamUrl(song.id, quality)
+            if (requestId !== playbackRequestSeq) return
+            if (url) streamUrl = url
+          }
         }
         catch {
           if (requestId !== playbackRequestSeq) return
@@ -268,6 +294,8 @@ function createPlayer() {
       if (fallback) {
         streamUrl = fallback.url
         lyricSong = fallback.song
+        // 兜底源带均衡元数据时透传（netease 兜底）；不带时传 undefined 重置
+        volumeCtl.setTrackGain(fallback.gainInfo?.gain, fallback.gainInfo?.peak)
         const name = getMusicAdapter(fallback.song.source)?.getDisplayName() || fallback.song.source
         showToast({ title: `已切换到${name}`, icon: 'info' })
       }
@@ -431,9 +459,16 @@ function createPlayer() {
       if (requestId !== playbackRequestSeq) return 'fail'
       const match = matchSong(songs, cur, targetSource !== 'bilibili')
       if (!match) return 'nomatch'
-      const url = await adapter.getStreamUrl(match.id, musicStore.preferredQuality)
+      let streamInfo: MusicStreamInfo | null = null
+      const url = await (adapter.getStreamInfo
+        ? adapter.getStreamInfo(match.id, musicStore.preferredQuality).then((info) => {
+            streamInfo = info
+            return info?.url || ''
+          })
+        : adapter.getStreamUrl(match.id, musicStore.preferredQuality))
       if (requestId !== playbackRequestSeq) return 'fail'
       if (!url) return 'fail'
+      volumeCtl.setTrackGain(streamInfo?.gain, streamInfo?.peak)
 
       const pos = musicStore.currentTime
       const idx = musicStore.playlist.findIndex(s => isSameSong(s, cur))

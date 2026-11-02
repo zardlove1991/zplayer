@@ -484,6 +484,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
                 :title="musicStore.lyric3dTilt ? '3D 倾斜歌词 · 已开启，点击关闭' : '3D 倾斜歌词 · 点击开启'"
               >3D</button>
             </span>
+            <!-- 音量均衡（netease gain/peak 响度归一）开关：watch 管线同步进控制器 -->
+            <span class="room-font-controls">
+              <button
+                class="room-font-btn"
+                :class="{ active: musicStore.normalizeVolume }"
+                @click="musicStore.setNormalizeVolume(!musicStore.normalizeVolume)"
+                :title="musicStore.normalizeVolume ? '音量均衡 · 已开启（响度归一）' : '音量均衡 · 点击开启'"
+              >均衡</button>
+            </span>
             <span class="room-font-controls">
               <button class="room-font-btn" @click="musicStore.setLyricOffset(musicStore.lyricOffset - 0.5)" title="歌词提前 0.5s">−</button>
               <span class="room-offset-val" :class="{ show: musicStore.lyricOffset !== 0 }">{{ musicStore.lyricOffset > 0 ? '+' : '' }}{{ musicStore.lyricOffset }}s</span>

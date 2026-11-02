@@ -130,6 +130,24 @@ describe('tryCrossSource（跨源兜底，shared 收编版）', () => {
     const fallback = await tryCrossSource(mkSong(), 'standard', { getAdapter: () => undefined })
     expect(fallback).toBeNull()
   })
+
+  it('兜底源实现 getStreamInfo → 返回值带 gainInfo（音量均衡透传）', async () => {
+    const kuwo = mkAdapter('kuwo', { songs: [mkSong({ id: 'k1', source: 'kuwo' })], url: '' })
+    ;(kuwo as any).getStreamInfo = vi.fn(async () => ({ url: 'https://kuwo/x.mp3', gain: -5.5, peak: 0.7 }))
+    const kugou = mkAdapter('kugou', { songs: [mkSong({ id: 'g1', source: 'kugou' })], url: '' })
+    const fallback = await tryCrossSource(mkSong(), 'standard', { getAdapter: registry({ kuwo, kugou }) })
+    expect(fallback).not.toBeNull()
+    expect(fallback!.url).toBe('https://kuwo/x.mp3')
+    expect(fallback!.gainInfo).toEqual({ gain: -5.5, peak: 0.7 })
+  })
+
+  it('兜底源无 getStreamInfo（或返回无 gain）→ gainInfo 缺省', async () => {
+    const kuwo = mkAdapter('kuwo', { songs: [mkSong({ id: 'k1', source: 'kuwo' })], url: '' })
+    ;(kuwo as any).getStreamInfo = vi.fn(async () => ({ url: 'https://kuwo/x.mp3' }))
+    const fallback = await tryCrossSource(mkSong(), 'standard', { getAdapter: registry({ kuwo }) })
+    expect(fallback).not.toBeNull()
+    expect(fallback!.gainInfo).toBeUndefined()
+  })
 })
 
 describe('barrel 导出面（@zplayer/shared/music）', () => {

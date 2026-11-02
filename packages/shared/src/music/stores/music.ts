@@ -44,6 +44,8 @@ export const useMusicStore = defineStore('music', () => {
   const lyricTranslation = ref('')
   /** 用户偏好音质，驱动 adapter.getStreamUrl 选档 */
   const preferredQuality = ref<MusicQuality>('standard')
+  /** 音量均衡（netease gain/peak 响度归一）。默认关——不改变现有用户响度习惯 */
+  const normalizeVolume = ref(false)
   /** 重启后恢复播放进度（秒），播放成功后 seek 到此位置 */
   const resumePosition = ref(0)
   const playMode = ref<PlayMode>('sequence')
@@ -122,6 +124,10 @@ export const useMusicStore = defineStore('music', () => {
 
   function setPreferredQuality(q: MusicQuality) {
     preferredQuality.value = q
+  }
+
+  function setNormalizeVolume(on: boolean) {
+    normalizeVolume.value = on
   }
 
   function setLyricFontSize(size: number) {
@@ -240,6 +246,7 @@ export const useMusicStore = defineStore('music', () => {
     lyricText,
     lyricTranslation,
    preferredQuality,
+   normalizeVolume,
    resumePosition,
    playMode,
    volume,
@@ -255,6 +262,7 @@ export const useMusicStore = defineStore('music', () => {
     setLyric,
    setPlayMode,
    setPreferredQuality,
+   setNormalizeVolume,
    setLyricFontSize,
     setLyricOffset,
     setLyric3dTilt,
@@ -296,6 +304,7 @@ export const useMusicStore = defineStore('music', () => {
       'playlist',
       'playing',
       'preferredQuality',
+      'normalizeVolume',
       'resumePosition',
       'playMode',
       'volume',
