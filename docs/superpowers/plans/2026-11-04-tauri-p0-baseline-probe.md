@@ -29,7 +29,7 @@ rustc --version
 cargo --version
 ```
 
-预期：Node 为 20 或更高，pnpm 为 9.9.0，Rust 可正常编译。缺少 Rust 时先安装 stable 工具链；Windows 需已安装 WebView2 与 MSVC Build Tools，macOS 需 Xcode Command Line Tools。
+预期：Node 为 20 或更高，pnpm 为 9.9.0，Rust 可正常编译。缺少 Rust 时先安装 stable 工具链；Windows 需已安装 WebView2 与 MSVC Build Tools，macOS 需 Xcode Command Line Tools（macOS 工具链仅在设备到位后需要——当前验证平台仅 Windows，见 spec「平台现状」）。
 
 - [ ] 确认工作区只有本任务变更，并确认当前分支不是正在做无关功能的分支。
 
@@ -861,6 +861,8 @@ pnpm dev:desktop:tauri
 
 多窗口测试按固定顺序执行：在 main 写入时间戳 → 在 secondary 读取并核对同值 → 关闭两个窗口并重启 → 再次读取。浏览器直连媒体与 Rust HTTP 必须分行记录，不能用 Rust 请求成功替代 WebView 媒体成功。
 
+无 macOS 设备期间（spec「平台现状」）：macOS 列统一填「未测（无设备）」，Windows 列必须逐行有实测值；表尾显式登记 macOS 欠账——不把未测写成通过，也不因缺列阻塞 P0 收口。
+
 - [ ] **Step 3: 用 curl 交叉验证 Range 服务之外的测试 URL**
 
 对远程 MP4 执行：
@@ -899,7 +901,7 @@ cargo test --manifest-path apps/desktop-tauri/src-tauri/Cargo.toml
 pnpm build:desktop:tauri
 ```
 
-预期：Electron 基线无新增失败；Tauri 探针编译与 Rust 测试通过；双平台结果文档覆盖规格中的全部 P0 项目。
+预期：Electron 基线无新增失败；Tauri 探针编译与 Rust 测试通过；结果文档 **Windows 列全覆盖 + macOS 欠账显式登记**（无设备期间不阻塞 P0 收口）。
 
 - [ ] **Step 6: 提交 P0 结论**
 

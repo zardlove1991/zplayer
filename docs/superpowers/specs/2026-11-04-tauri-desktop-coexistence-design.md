@@ -113,6 +113,8 @@ Electron 当前通过 `session.webRequest` 全局改写 Origin、Referer、UA、
 
 ## 5. 分阶段开发计划
 
+> **平台现状（2026-11-05）**：当前仅有 Windows 真机可用。各阶段的 macOS 项一律按「CI 编译级验证 + 交互验收欠账」处理——macOS 不阻塞任何阶段推进，欠账登记在 `docs/desktop/tauri-p0-baseline.md`；拿到 macOS 设备或接入 CI macOS runner 后按同口径补测。**未完成 macOS 交互验收前不产出 Tauri macOS 发布包**（Windows 包不受影响）。
+
 ### P0：基线与风险探针（3～5 人日）
 
 **任务**
@@ -125,7 +127,7 @@ Electron 当前通过 `session.webRequest` 全局改写 Origin、Referer、UA、
 
 **完成门槛**
 
-- 两种桌面系统均有实测记录。
+- Windows 实测记录完整；macOS 按上方「平台现状」欠账登记，不阻塞。
 - 至少一条 HLS、一条 MP4 和一条需要自定义请求头的链路有明确可行路径。
 - 未知项有对应探针结果，不带着核心媒体不确定性进入大规模渲染层搬迁。
 
@@ -158,7 +160,7 @@ Electron 当前通过 `session.webRequest` 全局改写 Origin、Referer、UA、
 
 **完成门槛**
 
-- macOS 与 Windows 开发构建均可启动。
+- Windows 开发构建可启动；macOS 至少通过 CI `cargo test` + `tauri build --no-bundle` 编译级验证。
 - 核心数据在重启后仍存在，且与 Electron 数据目录无交叉。
 - 浏览、搜索、详情、收藏、历史与 WebDAV 基础同步通过真实应用验收。
 - Electron 的开发与发布命令保持原样。
@@ -174,7 +176,7 @@ Electron 当前通过 `session.webRequest` 全局改写 Origin、Referer、UA、
 
 **完成门槛**
 
-- 样例矩阵在 macOS、Windows 真实 Tauri 应用通过。
+- 样例矩阵在 Windows 真实 Tauri 应用通过；macOS 交互矩阵欠账登记。
 - 播放、暂停、seek、切集、退出后无残留音频或请求。
 - 广告过滤样例仍满足现有 segment、DISC、ENDLIST 与双端 loader 一致性约束。
 
@@ -271,7 +273,7 @@ Electron 当前通过 `session.webRequest` 全局改写 Origin、Referer、UA、
 
 ### 7.2 真实应用验收矩阵
 
-每个发布候选至少在 macOS 与 Windows 验证：
+Windows 发布候选必须完整验证；macOS 在有设备前不产出发布候选（欠账登记）：
 
 - 首次启动、重启、数据持久化与 WebDAV 同步。
 - 源管理、搜索、详情、收藏、历史。
@@ -309,6 +311,7 @@ P0～P6 初步规划约 **45～80 人日**，以一名熟悉仓库的开发者�
 | 风险 | 应对 |
 |---|---|
 | 系统 WebView 与 Chromium 网络/媒体行为不同 | P0 真机探针；API 与浏览器资源分流；固定跨平台媒体样例 |
+| 暂无 macOS 设备，WKWebView 差异无法真机暴露 | CI macOS runner 编译级验证；交互矩阵欠账登记，拿到设备后补测；补测完成前不发布 macOS 包 |
 | Node 服务重写成本失控 | 先抽服务协议；优先 sidecar 复用；逐服务 ADR 决策 |
 | 抽共享渲染层导致 Electron 大范围回归 | Electron 适配器先包现有 IPC；阶段内不改主进程业务；每步运行现有回归 |
 | Range/缓存协议只能读整文件导致播放与续传失效 | 将 206、Content-Range、取消与 token 作为契约和测试的一等能力 |

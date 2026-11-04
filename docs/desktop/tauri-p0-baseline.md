@@ -2,7 +2,7 @@
 
 - 测量版本：`apps/desktop` **1.1.8**，被测 commit **9ccba3e2f**（feat/tauri-p0-baseline-probe 分支）
 - 测量设备：**i7-13700KF / 15.8 GB RAM / Windows 11（build 26300）x64**
-- macOS 侧：本仓库当前只有 Windows 真机可用；macOS 列在拿到设备时按同口径补测（见文末「macOS 补测清单」）。
+- macOS 侧：本仓库当前只有 Windows 真机可用（2026-11-05 确认，spec 已按「平台现状」改为 Windows 先行 + macOS 欠账）。可选加速：接入 GitHub Actions `macos-latest` runner 做 `cargo test` + `tauri build --no-bundle` 编译级验证（公开仓库免费）；交互级矩阵仍需真机，见文末「macOS 补测清单」。
 
 ## 功能样例
 
