@@ -1,11 +1,12 @@
 // apps/desktop/src/utils/webdav.ts
 // desktop 端 WebDAV 客户端 + SyncTransport 实现。
 // 优先走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制）；
-// electronAPI 不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
+// legacy 服务不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
 
 import type { GitHubConfig, WebDAVConfig } from '@zplayer/shared/core'
 import { createGistTransport, scheduleSync, StorageQuotaExceededError, type SyncBackendConfig, type SyncTransport } from '@zplayer/shared/sync'
 import { useSettingStore } from '@zplayer/shared/video'
+import { getDesktopPlatform } from '@/platform/current'
 
 /** UTF-8 安全 base64（btoa 只接受 Latin-1，中文账号/密码会抛错）。 */
 function utf8ToBase64(str: string): string {
@@ -37,7 +38,7 @@ interface RawResponse {
  * WebDAV 请求统一入口。
  * Electron 桌面端走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制；
  * 否则坚果云等 WebDAV 服务会拒绝渲染层 Chromium 的 OPTIONS 预检）。
- * electronAPI 不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
+ * legacy 服务不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
  */
 async function webdavRequest(opts: {
   url: string
@@ -46,9 +47,8 @@ async function webdavRequest(opts: {
   body?: string
   timeout?: number
 }): Promise<RawResponse> {
-  const api = (window as any).electronAPI
-  if (api?.invoke) {
-    return (await api.invoke('zplayer:fetch', {
+  if (getDesktopPlatform().capabilities.legacyServices) {
+    return (await getDesktopPlatform().legacy.invoke('zplayer:fetch', {
       url: opts.url,
       method: opts.method,
       headers: opts.headers,
@@ -334,9 +334,8 @@ function decodeHref(href: string): string {
 export const WEBDAV_VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mkv', '.mov', '.avi', '.ts'])
 
 export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
-  const api = (window as any).electronAPI
-  if (api?.invoke) {
-    await api.invoke('zplayer:webdav-config:set', config)
+  if (getDesktopPlatform().capabilities.legacyServices) {
+    await getDesktopPlatform().legacy.invoke('zplayer:webdav-config:set', config)
     return
   }
   // 非 Electron 环境（纯浏览器调试）降级 localStorage
@@ -350,10 +349,9 @@ export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
 
 /** 从 userData 文件读取持久化 WebDAV 配置（无则 null）。 */
 export async function loadPersistedWebDAVConfig(): Promise<WebDAVConfig | null> {
-  const api = (window as any).electronAPI
-  if (api?.invoke) {
+  if (getDesktopPlatform().capabilities.legacyServices) {
     try {
-      const saved = await api.invoke('zplayer:webdav-config:get')
+      const saved = await getDesktopPlatform().legacy.invoke<WebDAVConfig | null>('zplayer:webdav-config:get')
       return saved && saved.url ? saved as WebDAVConfig : null
     }
     catch {
@@ -377,9 +375,8 @@ const GITHUB_CONFIG_FALLBACK_KEY = 'zplayer:github-config'
  * 启动时 loadPersistedGitHubConfig 恢复，清空 localStorage 后仍可自动同步。
  */
 export async function persistGitHubConfig(config: GitHubConfig): Promise<void> {
-  const api = (window as any).electronAPI
-  if (api?.invoke) {
-    await api.invoke('zplayer:github-config:set', config)
+  if (getDesktopPlatform().capabilities.legacyServices) {
+    await getDesktopPlatform().legacy.invoke('zplayer:github-config:set', config)
     return
   }
   try {
@@ -392,10 +389,9 @@ export async function persistGitHubConfig(config: GitHubConfig): Promise<void> {
 
 /** 从 userData 文件读取持久化 GitHub 配置（无则 null）。判据是 token。 */
 export async function loadPersistedGitHubConfig(): Promise<GitHubConfig | null> {
-  const api = (window as any).electronAPI
-  if (api?.invoke) {
+  if (getDesktopPlatform().capabilities.legacyServices) {
     try {
-      const saved = await api.invoke('zplayer:github-config:get')
+      const saved = await getDesktopPlatform().legacy.invoke<GitHubConfig | null>('zplayer:github-config:get')
       return saved && saved.token ? saved as GitHubConfig : null
     }
     catch {

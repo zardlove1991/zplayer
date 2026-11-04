@@ -15,6 +15,7 @@ import { useSiteHealthStore } from '@/stores/site-health'
 import { useSiteHealth } from '@/composables/useSiteHealth'
 import { scheduleDataSync } from '@/utils/webdav'
 import { proxyUrl, proxyResourceUrl } from '@/api/http'
+import { getDesktopPlatform } from '@/platform/current'
 import { useFilm, useSourceSwitch, type SourceSwitchCandidate, type CandidateMeasure } from '@zplayer/shared/video'
 import type { WatermarkRegion } from '@zplayer/shared/video'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from '@/composables/usePlaybackSource'
@@ -363,8 +364,7 @@ async function castSearch() {
   castSearching.value = true
   castError.value = ''
   try {
-    const api = (window as any).electronAPI
-    const res = await api?.invoke?.('zplayer:dlna:search')
+    const res = await getDesktopPlatform().legacy.invoke<any>('zplayer:dlna:search')
     castDevices.value = res?.devices ?? []
     if (!castDevices.value.length) castError.value = '未发现局域网 DLNA 设备（确认电视/盒子在同一网络且 DLNA 开启）'
   } finally {
@@ -375,8 +375,7 @@ async function castSearch() {
 async function castTo(device: { controlURL: string, friendlyName: string }) {
   castError.value = ''
   try {
-    const api = (window as any).electronAPI
-    const res = await api?.invoke?.('zplayer:dlna:cast', {
+    const res = await getDesktopPlatform().legacy.invoke<any>('zplayer:dlna:cast', {
       controlURL: device.controlURL,
       url: currentPlayUrl.value,
       title: decodeURIComponent(filmName.value || 'zplayer'),
@@ -395,7 +394,7 @@ async function castTo(device: { controlURL: string, friendlyName: string }) {
 async function castControl(action: 'Play' | 'Pause' | 'Stop') {
   if (!castActiveControl.value) return
   const video = videoEl.value
-  const res = await (window as any).electronAPI?.invoke?.('zplayer:dlna:control', {
+  const res = await getDesktopPlatform().legacy.invoke<any>('zplayer:dlna:control', {
     controlURL: castActiveControl.value,
     action,
     positionSeconds: video?.currentTime ?? 0,
@@ -666,7 +665,7 @@ const capture = usePlayerCapture({
       return // fire-and-forget：回执被服务端丢弃
     }
     else if (cmd.type === 'dlna-search') {
-      const res = (await window.electronAPI?.invoke('zplayer:dlna:search')) as { ok: boolean, devices?: Array<{ friendlyName?: string, controlURL: string }> }
+      const res = (await getDesktopPlatform().legacy.invoke('zplayer:dlna:search')) as { ok: boolean, devices?: Array<{ friendlyName?: string, controlURL: string }> }
       return {
         playing: !video.paused, currentTime: video.currentTime, duration: video.duration, volume: video.volume,
         episodeIndex: filteredNow, episodeCount: shareEps.length, episodeName: getEpisodeName(currentIndex.value),
@@ -675,10 +674,10 @@ const capture = usePlayerCapture({
     }
     else if (cmd.type === 'dlna-cast') {
       // 手机选中的是列表位次：从最近一次 search 缓存取 controlURL 投当前集在线地址
-      const res = (await window.electronAPI?.invoke('zplayer:dlna:search')) as { ok: boolean, devices?: Array<{ friendlyName?: string, controlURL: string }> }
+      const res = (await getDesktopPlatform().legacy.invoke('zplayer:dlna:search')) as { ok: boolean, devices?: Array<{ friendlyName?: string, controlURL: string }> }
       const dev = (res.devices || [])[cmd.value || 0]
       if (!dev?.controlURL) throw new Error('设备不存在，请重新搜索')
-      const cast = (await window.electronAPI?.invoke('zplayer:dlna:cast', {
+      const cast = (await getDesktopPlatform().legacy.invoke('zplayer:dlna:cast', {
         controlURL: dev.controlURL,
         url: currentPlayUrl.value,
         title: `${filmName.value} · ${getEpisodeName(currentIndex.value)}`,

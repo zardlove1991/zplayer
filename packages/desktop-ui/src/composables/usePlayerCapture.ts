@@ -23,6 +23,7 @@
 //      deps.session() 快照，完成时比对，换集后旧产物不再弹面板（海报经 entry.isStale 传给桥）。
 import { ref } from 'vue'
 import type { WatermarkPatchMode, WatermarkRegion } from '@zplayer/shared/video'
+import { getDesktopPlatform } from '@/platform/current'
 import { GifRecorder } from '@/utils/gif-recorder'
 import { encodeGifInWorker } from '@/utils/gif-encode'
 import { VideoRecorder } from '@/utils/video-recorder'
@@ -136,14 +137,14 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     const filename = `${deps.filmId() || 'screenshot'}-${Math.round(video.currentTime)}s.png`
     openSharePanel({ kind: 'image', dataUrl, filename, busy: false })
     // 落盘走主进程直写下载目录：<a download> 在 Electron 里没人 setSavePath 时默认弹「另存为」对话框
-    void window.electronAPI?.invoke('zplayer:share:save-file', { dataUrl, filename })
+    void getDesktopPlatform().legacy.invoke<{ ok: boolean, error?: string } | undefined>('zplayer:share:save-file', { dataUrl, filename })
       .then((res: { ok: boolean, error?: string } | undefined) => {
         if (res?.ok) deps.notify('success', '截图已保存到下载目录')
         else deps.notify('error', res?.error || '截图保存失败')
       })
       .catch(() => deps.notify('error', '截图保存失败'))
     // 截图即进剪贴板（不依赖「分享到微信」按钮），失败才提示不打扰
-    void window.electronAPI?.invoke('zplayer:share:copy-image', { dataUrl })
+    void getDesktopPlatform().legacy.invoke<{ ok: boolean, error?: string } | undefined>('zplayer:share:copy-image', { dataUrl })
       .then((res: { ok: boolean, error?: string } | undefined) => {
         if (!res?.ok) deps.notify('error', res?.error || '剪贴板写入失败')
       })
@@ -167,7 +168,7 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
       const payload = panel.kind === 'image'
         ? { dataUrl: panel.dataUrl }
         : { bytes: await panelShareBytes(panel), filename: panel.filename }
-      const res = await window.electronAPI?.invoke(
+      const res = await getDesktopPlatform().legacy.invoke(
         panel.kind === 'image' ? 'zplayer:share:weixin-image' : 'zplayer:share:weixin-file',
         payload,
       ) as { ok: boolean, launched?: boolean, error?: string } | undefined
@@ -194,7 +195,7 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     panel.busy = true
     try {
       const bytes = await panelShareBytes(panel)
-      const res = (await window.electronAPI?.invoke('zplayer:share:save-file', { bytes, filename: panel.filename })) as { ok: boolean, error?: string } | undefined
+      const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:save-file', { bytes, filename: panel.filename })) as { ok: boolean, error?: string } | undefined
       if (res?.ok) deps.notify('success', panel.kind === 'gif' ? 'GIF 已保存到下载目录' : '视频已保存到下载目录')
       else deps.notify('error', res?.error || (panel.kind === 'gif' ? 'GIF 保存失败' : '视频保存失败'))
     }

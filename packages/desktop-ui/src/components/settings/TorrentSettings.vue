@@ -8,6 +8,7 @@ import { NButton, NInput, NProgress, NSlider, NSwitch, useMessage } from 'naive-
 import { useTorrentStore } from '../../stores/torrent'
 import { addTorrent, useTorrentEvents } from '../../composables/useTorrentPlayer'
 import type { TorrentSnapshot } from '../../composables/useTorrentPlayer'
+import { getDesktopPlatform } from '@/platform/current'
 
 defineOptions({ name: 'TorrentSettings' })
 
@@ -31,7 +32,7 @@ let pickedTorrentBase64 = ''
 const canTorrentSubmit = computed(() => !torrentAdding.value && (magnetInput.value.trim().startsWith('magnet:?') || !!pickedTorrentName.value))
 
 function pickTorrentFile() {
-  window.electronAPI?.invoke('zplayer:torrent:pick-file').then((res) => {
+  getDesktopPlatform().legacy.invoke<any>('zplayer:torrent:pick-file').then((res) => {
     if (!res || res.canceled) return
     if (res.error) { torrentAddError.value = res.error; return }
     pickedTorrentName.value = res.name
@@ -88,7 +89,7 @@ function openFileModal(task: TorrentRow) {
 async function onFileModalConfirm(wantedPaths: string[]) {
   const { infoHash } = fileModal.value
   try {
-    const snap: TorrentSnapshot = await window.electronAPI.invoke('zplayer:torrent:select-files', { infoHash, wantedPaths })
+    const snap: TorrentSnapshot = await getDesktopPlatform().legacy.invoke<TorrentSnapshot>('zplayer:torrent:select-files', { infoHash, wantedPaths })
     const idx = torrentTasks.value.findIndex(t => t.infoHash === infoHash)
     if (idx !== -1) torrentTasks.value.splice(idx, 1, { ...torrentTasks.value[idx], ...snap })
     message.success(`已开始下载 ${wantedPaths.length} 个文件`)
@@ -100,10 +101,10 @@ async function onFileModalConfirm(wantedPaths: string[]) {
 
 async function refreshTorrentTasks() {
   try {
-    torrentTasks.value = await window.electronAPI.invoke('zplayer:torrent:list')
+    torrentTasks.value = await getDesktopPlatform().legacy.invoke<TorrentSnapshot[]>('zplayer:torrent:list')
     // 回写 magnetURI 等元数据到持久化 store（重启后续传依据）
     for (const snap of torrentTasks.value) torrentStore.upsertFromSnapshot(snap)
-  } catch { /* electronAPI 不存在等，静默 */ }
+  } catch { /* 平台桥不可用等，静默 */ }
 }
 
 /** 展示列表：主进程在线任务优先；重启后 state 为空 → 回退渲染持久化任务（标记可续传） */
@@ -177,7 +178,7 @@ useTorrentEvents((payload) => {
 async function torrentPause(infoHash: string) {
   try {
     // 主进程销毁 torrent（保留已下载数据），快照带回保存的进度
-    const snap: TorrentSnapshot = await window.electronAPI.invoke('zplayer:torrent:pause', { infoHash })
+    const snap: TorrentSnapshot = await getDesktopPlatform().legacy.invoke<TorrentSnapshot>('zplayer:torrent:pause', { infoHash })
     const idx = torrentTasks.value.findIndex(t => t.infoHash === infoHash)
     if (idx !== -1) torrentTasks.value.splice(idx, 1, { ...torrentTasks.value[idx], ...snap, downloadSpeed: 0, peers: 0 })
     torrentStore.upsertFromSnapshot(snap)
@@ -192,8 +193,8 @@ async function torrentResume(infoHash: string) {
   try {
     // 在线任务走 resume；重启后的持久化任务（主进程无 state）走 add 重建
     const snap: TorrentSnapshot = isLive
-      ? await window.electronAPI.invoke('zplayer:torrent:resume', { infoHash })
-      : await window.electronAPI.invoke('zplayer:torrent:add', {
+      ? await getDesktopPlatform().legacy.invoke<TorrentSnapshot>('zplayer:torrent:resume', { infoHash })
+      : await getDesktopPlatform().legacy.invoke<TorrentSnapshot>('zplayer:torrent:add', {
           magnetURI: meta?.magnetURI || '',
           opts: { dht: torrentStore.dht, diskCapBytes: torrentStore.diskCapBytes },
         })
@@ -213,7 +214,7 @@ async function torrentResume(infoHash: string) {
 }
 async function torrentRemove(infoHash: string) {
   try {
-    await window.electronAPI.invoke('zplayer:torrent:remove', { infoHash, deleteData: torrentDeleteData.value })
+    await getDesktopPlatform().legacy.invoke('zplayer:torrent:remove', { infoHash, deleteData: torrentDeleteData.value })
     torrentStore.removeMeta(infoHash)
     torrentTasks.value = torrentTasks.value.filter(t => t.infoHash !== infoHash)
   } catch (e: any) {
@@ -231,7 +232,7 @@ onActivated(() => {
 })
 
 function openTorrentDir() {
-  window.electronAPI?.invoke('zplayer:torrent:open-dir')
+  getDesktopPlatform().legacy.invoke('zplayer:torrent:open-dir')
 }
 </script>
 

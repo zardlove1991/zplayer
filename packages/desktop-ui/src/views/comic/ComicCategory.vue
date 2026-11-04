@@ -13,6 +13,7 @@ import {
 } from '@zplayer/shared/comic'
 import ComicCard from '../../components/comic/ComicCard.vue'
 import { openComicCardShare } from '@/composables/useSharePoster'
+import { getDesktopPlatform } from '@/platform/current'
 import { useInfiniteScrollGrid } from '../../composables/useInfiniteScrollGrid'
 
 defineOptions({ name: 'ComicCategory' })
@@ -99,7 +100,7 @@ function changeSite(value: string | number) {
 }
 
 // ── 卡片悬浮分享（desktop 专属）：拉章节目录 → 海报，手机扫码选话看图 ──
-const canShare = !!window.electronAPI
+const canShare = getDesktopPlatform().capabilities.legacyServices
 const sharingComicKey = ref('')
 function shareComic(item: ComicListItem, key: string) {
   if (sharingComicKey.value) return

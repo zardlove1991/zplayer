@@ -4,6 +4,7 @@ import { NIcon, NTag } from 'naive-ui'
 import { CopyOutline, OpenOutline, DownloadOutline, ShieldCheckmarkOutline } from '@vicons/ionicons5'
 import { PAN_CLOUD_TYPE_LABELS, PAN_LINK_STATE_LABELS } from '@zplayer/shared/pan'
 import type { PanLink, PanLinkState, PanSearchItem } from '@zplayer/shared/pan'
+import { getDesktopPlatform } from '@/platform/current'
 
 const props = defineProps<{
   item: PanSearchItem
@@ -65,8 +66,10 @@ async function copyLink(link: PanLink) {
 
 function openLink(link: PanLink) {
   // 系统默认浏览器打开：Electron IPC，未注入时降级 window.open
-  const api = (window as any).electronAPI
-  Promise.resolve(api?.invoke?.('zplayer:open-external', link.url))
+  const invoked = getDesktopPlatform().capabilities.legacyServices
+    ? getDesktopPlatform().legacy.invoke('zplayer:open-external', link.url)
+    : undefined
+  Promise.resolve(invoked)
     .then((handled: unknown) => {
       if (!handled) window.open(link.url, '_blank', 'noopener')
     })

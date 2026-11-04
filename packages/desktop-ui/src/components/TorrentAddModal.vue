@@ -6,6 +6,7 @@ import { NButton, NCheckbox, NInput, NModal, NProgress } from 'naive-ui'
 import { useTorrentStore } from '@/stores/torrent'
 import { addTorrent, useTorrentEvents } from '@/composables/useTorrentPlayer'
 import type { TorrentSnapshot } from '@/composables/useTorrentPlayer'
+import { getDesktopPlatform } from '@/platform/current'
 
 const props = defineProps<{ show: boolean, initialMagnet?: string }>()
 const emit = defineEmits<{
@@ -43,7 +44,7 @@ const pickedName = ref('')
 let pickedBase64 = ''
 
 function pickTorrentFile() {
-  window.electronAPI?.invoke('zplayer:torrent:pick-file').then((res) => {
+  getDesktopPlatform().legacy.invoke<any>('zplayer:torrent:pick-file').then((res) => {
     if (!res || res.canceled) return
     if (res.error) { error.value = res.error; return }
     pickedName.value = res.name
@@ -84,7 +85,7 @@ async function confirmDownload() {
   confirming.value = true
   error.value = ''
   try {
-    const snap: TorrentSnapshot = await window.electronAPI.invoke('zplayer:torrent:select-files', {
+    const snap: TorrentSnapshot = await getDesktopPlatform().legacy.invoke<TorrentSnapshot>('zplayer:torrent:select-files', {
       infoHash: infoHash.value,
       wantedPaths: [...checked.value],
     })

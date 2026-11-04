@@ -4,6 +4,7 @@
 // detach 只回写 LRU 访问时间，不暂停下载（任务在主进程继续；要停/删去设置的磁力下载区）。
 
 import { onUnmounted } from 'vue'
+import { getDesktopPlatform } from '@/platform/current'
 
 export interface TorrentEventPayload {
   type: 'metadata' | 'progress' | 'ready' | 'warning' | 'error' | 'paused' | 'clipboard-magnet' | 'removed'
@@ -41,8 +42,8 @@ export interface TorrentSnapshot {
 }
 
 export function useTorrentEvents(handler: (payload: TorrentEventPayload) => void) {
-  if (!window.electronAPI) return
-  const unsubscribe = window.electronAPI.on('zplayer:torrent:event', (payload: TorrentEventPayload) => handler(payload))
+  if (!getDesktopPlatform().capabilities.legacyServices) return
+  const unsubscribe = getDesktopPlatform().legacy.on('zplayer:torrent:event', (payload: TorrentEventPayload) => handler(payload))
   onUnmounted(() => unsubscribe())
 }
 
@@ -51,14 +52,14 @@ export function useTorrentPlayer() {
 
   async function attach(infoHash: string, filePath: string): Promise<string> {
     currentInfoHash = infoHash
-    const res = await window.electronAPI.invoke('zplayer:torrent:stream-url', { infoHash, filePath })
+    const res = await getDesktopPlatform().legacy.invoke<{ url: string }>('zplayer:torrent:stream-url', { infoHash, filePath })
     return res.url
   }
 
   function detach(): void {
-    if (currentInfoHash && window.electronAPI) {
+    if (currentInfoHash && getDesktopPlatform().capabilities.legacyServices) {
       // detach 仅回写访问时间（LRU 依据），不暂停任务
-      window.electronAPI.invoke('zplayer:torrent:touch', { infoHash: currentInfoHash }).catch(() => {})
+      getDesktopPlatform().legacy.invoke('zplayer:torrent:touch', { infoHash: currentInfoHash }).catch(() => {})
     }
     currentInfoHash = null
   }
@@ -72,7 +73,7 @@ export async function addTorrent(
   extra?: { strategy?: 'rarest' | 'sequential' },
 ): Promise<TorrentSnapshot> {
   const torrentStore = (await import('@/stores/torrent')).useTorrentStore()
-  const snap: TorrentSnapshot = await window.electronAPI.invoke('zplayer:torrent:add', {
+  const snap: TorrentSnapshot = await getDesktopPlatform().legacy.invoke<TorrentSnapshot>('zplayer:torrent:add', {
     ...input,
     opts: {
       dht: torrentStore.dht,
@@ -85,5 +86,5 @@ export async function addTorrent(
 }
 
 export async function listTorrents(): Promise<TorrentSnapshot[]> {
-  return window.electronAPI.invoke('zplayer:torrent:list')
+  return getDesktopPlatform().legacy.invoke<TorrentSnapshot[]>('zplayer:torrent:list')
 }

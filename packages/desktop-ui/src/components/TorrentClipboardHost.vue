@@ -8,6 +8,7 @@ import { useMessage } from 'naive-ui'
 import TorrentAddModal from './TorrentAddModal.vue'
 import { useTorrentStore } from '@/stores/torrent'
 import { useTorrentEvents } from '@/composables/useTorrentPlayer'
+import { getDesktopPlatform } from '@/platform/current'
 
 const router = useRouter()
 const torrentStore = useTorrentStore()
@@ -60,7 +61,7 @@ function onClose() {
   // 关掉且没添加：通知主进程解除触发快照。否则剪贴板内容没变时（lastClipboardText 相同）
   // 同一条链接再复制也不会再弹——正是「第二次失效」的来源
   if (initialMagnet.value) {
-    window.electronAPI?.invoke('zplayer:torrent:clipboard-rearm', { magnetURI: initialMagnet.value }).catch(() => {})
+    getDesktopPlatform().legacy.invoke('zplayer:torrent:clipboard-rearm', { magnetURI: initialMagnet.value }).catch(() => {})
   }
 }
 
@@ -73,10 +74,10 @@ function onPlay(payload: { infoHash: string, filePath: string }) {
 }
 
 onMounted(() => {
-  window.electronAPI?.invoke('zplayer:torrent:set-clipboard-watch', { enabled: torrentStore.clipboardWatch }).catch(() => {})
+  getDesktopPlatform().legacy.invoke('zplayer:torrent:set-clipboard-watch', { enabled: torrentStore.clipboardWatch }).catch(() => {})
 })
 watch(() => torrentStore.clipboardWatch, (v) => {
-  window.electronAPI?.invoke('zplayer:torrent:set-clipboard-watch', { enabled: v }).catch(() => {})
+  getDesktopPlatform().legacy.invoke('zplayer:torrent:set-clipboard-watch', { enabled: v }).catch(() => {})
 })
 onUnmounted(() => stopPendingTimer())
 </script>

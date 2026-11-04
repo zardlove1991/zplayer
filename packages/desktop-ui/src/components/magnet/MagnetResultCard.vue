@@ -4,6 +4,7 @@ import { NButton, NIcon, NTag } from 'naive-ui'
 import { CopyOutline, DownloadOutline, OpenOutline } from '@vicons/ionicons5'
 import type { TorrentSearchResult } from '@zplayer/shared/torrent-search'
 import type { TorrentMeta } from '@zplayer/shared/torrent-search'
+import { getDesktopPlatform } from '@/platform/current'
 
 const props = defineProps<{
   result: TorrentSearchResult
@@ -65,8 +66,10 @@ async function copyText(text?: string) {
 
 function openPage(url: string) {
   // 系统默认浏览器打开：Electron IPC，未注入时降级 window.open（同 PanResultCard）
-  const api = (window as any).electronAPI
-  Promise.resolve(api?.invoke?.('zplayer:open-external', url))
+  const invoked = getDesktopPlatform().capabilities.legacyServices
+    ? getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
+    : undefined
+  Promise.resolve(invoked)
     .then((handled: unknown) => {
       if (!handled) window.open(url, '_blank', 'noopener')
     })

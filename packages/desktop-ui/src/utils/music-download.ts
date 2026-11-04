@@ -34,6 +34,7 @@ import { CACHE_META_SCHEMA_VERSION } from './cache/types'
 import type { MusicCacheMeta } from './cache/types'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
+import { getDesktopPlatform } from '@/platform/current'
 
 /** 从流 URL 猜测文件扩展名 */
 function guessExtension(url: string, source: string): string {
@@ -111,13 +112,14 @@ export async function downloadSong(
 
   // P0: 下载进度 — 用唯一 token 关联主进程进度事件
   const dlToken = `music-${key}-${Date.now()}`
-  const api = (window as any).electronAPI
   let offProgress: (() => void) | null = null
   const progressHandler = (payload: { token: string, received: number, total: number }) => {
     if (payload.token !== dlToken) return
     store.updateProgress(key, payload.received, payload.total)
   }
-  if (api?.on) offProgress = api.on('zplayer-cache:download-progress', progressHandler)
+  if (getDesktopPlatform().capabilities.legacyServices) {
+    offProgress = getDesktopPlatform().legacy.on('zplayer-cache:download-progress', progressHandler)
+  }
 
   try {
     // 1. 取流地址（原源 → 跨源兜底）

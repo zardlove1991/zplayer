@@ -47,6 +47,7 @@ import { maintainReadingCaches } from './utils/cache-maintenance'
 import { autoSyncOnLaunch } from '@zplayer/shared/sync'
 import { createSyncTransport, loadPersistedGitHubConfig, loadPersistedWebDAVConfig, scheduleDataSync } from '@/utils/webdav'
 import { createAggregatePluginAutoRefresher, loadAggregatePluginFromWebDAV } from '@/utils/aggregate-plugin'
+import { getDesktopPlatform } from '@/platform/current'
 import { useThemeOverrides } from '@zplayer/app-core/composables/useThemeOverrides'
 
 // 全局挂载的重型组件（播放器/弹窗类）异步化：不进首屏 chunk，不阻塞主包解析与首帧渲染。
@@ -170,7 +171,7 @@ function scheduleBootIdleWork(fn: () => void): void {
 onMounted(async () => {
   // 全局媒体快捷键（主进程）：路由到当前活跃播放器（arbiter 的 activeKey ?? music），
   // 原 activeShortcutPlayer() 的同款决策已收编进 arbiter。
-  window.electronAPI?.on('global-shortcut:action', ({ action }: { action: string }) => {
+  getDesktopPlatform().legacy.on('global-shortcut:action', ({ action }: { action: string }) => {
     const player = getActivePlayer()
     if (action === 'playPause') void player?.togglePlay?.()
     else if (action === 'previous') player?.previousTrack?.()
@@ -229,8 +230,8 @@ onMounted(async () => {
   // 会浮在视频上方。进全屏隐藏、退出恢复（主进程只恢复"因全屏藏起的"）。
   // 本应用里原生 fullscreenchange 只有视频播放器一个来源，天然限定视频场景。
   document.addEventListener('fullscreenchange', () => {
-    try { window.electronAPI?.invoke?.('pet-window:set-fullscreen', !!document.fullscreenElement) }
-    catch { /* 浏览器 dev（无 electronAPI）或通道异常时静默 */ }
+    try { getDesktopPlatform().legacy.invoke('pet-window:set-fullscreen', !!document.fullscreenElement) }
+    catch { /* 无桥（浏览器 dev）或通道异常时静默 */ }
   })
 
   // ── 启动后台任务错峰（批次 3）：磁盘扫盘 + 源健康全量检测延后到首屏 idle。
@@ -286,15 +287,15 @@ onMounted(async () => {
   // 进度继续走、hidden 期间还会 handleEnded 切下一首）且 dispatch 的
   // zplayer:boss-key-pause/resume CustomEvent 全仓零监听 —— 死通道已删；
   // 恢复显示不自动续播（原本也没有真实恢复路径），由用户在界面/媒体键手动继续。
-  window.electronAPI?.on('boss-key:toggle', (hidden: boolean) => {
+  getDesktopPlatform().legacy.on('boss-key:toggle', (hidden: boolean) => {
     if (hidden) pauseAll()
   })
 
   // 深链协议: zplayer://search?q=xxx / zplayer://play?url=xxx / zplayer://open?id=xxx
-  window.electronAPI?.on('deep-link:search', (payload: { keyword: string }) => {
+  getDesktopPlatform().legacy.on('deep-link:search', (payload: { keyword: string }) => {
     router.push({ path: '/search', query: { q: payload.keyword } })
   })
-  window.electronAPI?.on('deep-link:open', (payload: { id: string }) => {
+  getDesktopPlatform().legacy.on('deep-link:open', (payload: { id: string }) => {
     router.push({ path: '/detail', query: { id: payload.id } })
   })
   // deep-link:play(2026-09 审计 3.2 时渲染层无消费者,外部唤起只开窗不播;后补)
@@ -309,10 +310,10 @@ onMounted(async () => {
       },
     })
   }
-  window.electronAPI?.on('deep-link:play', playDeepLink)
+  getDesktopPlatform().legacy.on('deep-link:play', playDeepLink)
   // 浏览器插件收藏/观看记录合并（源桥 POST /api/collection → 主进程转发）：合并进
   // history/favorite store 后走既有 WebDAV 同步管道上传（插件不碰 WebDAV，凭据不出桌面端）
-  window.electronAPI?.on('zplayer:ext-collection:merge', (payload: {
+  getDesktopPlatform().legacy.on('zplayer:ext-collection:merge', (payload: {
     history?: Array<Parameters<ReturnType<typeof useHistoryStore>['upsert']>[0]>
     favorites?: { action: 'add' | 'remove', item: { id: string, siteId: string, name: string, pic?: string, addedAt: number } }[]
   }) => {
@@ -333,10 +334,10 @@ onMounted(async () => {
   // 冷启动深链：Windows 首实例 argv 的 zplayer:// 由主进程暂存（推模型在冷启动
   // did-finish-load 时序下不可靠），这里就绪后主动拉取。无暂存/非 electron 环境返回 null。
   try {
-    const deep = await window.electronAPI?.invoke('zplayer:deep-link:take') as { url: string, name?: string } | null | undefined
+    const deep = await getDesktopPlatform().legacy.invoke('zplayer:deep-link:take') as { url: string, name?: string } | null | undefined
     if (deep?.url) playDeepLink(deep)
   }
-  catch { /* electronAPI 缺失（纯浏览器跑桌面端前端）静默 */ }
+  catch { /* legacy 桥缺失（纯浏览器跑桌面端前端）静默 */ }
 })
 
 // 标量偏好变更后自动同步（播放器设置、主题、小说阅读器设置）

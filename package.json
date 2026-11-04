@@ -24,7 +24,8 @@
     "build:desktop:tauri": "turbo run build:tauri --filter=zplayer-desktop-tauri",
     "build:landing": "turbo run build --filter=@zplayer/landing",
     "lint": "turbo run lint",
-    "test": "turbo run test",
+    "test": "turbo run test && pnpm verify:desktop-platform",
+    "verify:desktop-platform": "node --test scripts/verify-desktop-platform-boundary.test.mjs && node scripts/verify-desktop-platform-boundary.mjs",
     "typecheck": "turbo run typecheck --filter=!@zplayer/mobile",
     "typecheck:all": "turbo run typecheck",
     "verify:ad-strip": "node --test scripts/parity-toggle-test.mjs"

@@ -1,5 +1,8 @@
 import type { DesktopPlatform } from '@zplayer/desktop-ui'
-import { DesktopPlatformError } from '@zplayer/desktop-ui'
+import type { TvPairingEvent } from '../types/electron'
+// DesktopPlatformError 走深路径 import：barrel 会静态引出 createDesktopApp（App.vue/router/样式全图），
+// 把 boot/pet/lyric 薄入口 chunk 从几 KB 膨胀为主窗体积（批次 A 实测风险）
+import { DesktopPlatformError } from '../../../../packages/desktop-ui/src/platform/types'
 import { setEdgeTtsBridge } from '@zplayer/shared/novel'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 
@@ -34,7 +37,13 @@ export function createElectronPlatform(): DesktopPlatform {
   }
   const legacy: DesktopPlatform['legacy'] = {
     invoke: (channel, data) => api().invoke(channel, data),
-    on: (channel, callback) => api().on(channel, callback),
+    // zplayer:share:resolve-request 与 tv-pairing:event 走 preload 具名受控桥（不进通用 on 白名单）；
+    // 具名桥的 payload 形态更窄（d.ts 按主进程 handler 定型），回调按 unknown 透传保通用性
+    on: (channel, callback) => {
+      if (channel === 'zplayer:share:resolve-request') return api().onShareResolve(callback as (payload: unknown) => void)
+      if (channel === 'tv-pairing:event') return api().onTvPairingEvent(callback as unknown as (event: TvPairingEvent) => void)
+      return api().on(channel, callback)
+    },
   }
   const network: DesktopPlatform['network'] = {
     request: async (options) => {

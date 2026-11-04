@@ -9,6 +9,7 @@ import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import NewsSourceTabs from '@/components/news/NewsSourceTabs.vue'
 import NewsListRow from '@/components/news/NewsListRow.vue'
 import NewsCoverCard from '@/components/news/NewsCoverCard.vue'
+import { getDesktopPlatform } from '@/platform/current'
 
 defineOptions({ name: 'NewsView' })
 
@@ -62,8 +63,10 @@ const loadingFirst = computed(() =>
 function openUrl(url?: string) {
   if (!url) return
   // 系统默认浏览器打开：Electron IPC，未注入时降级 window.open（同 PanResultCard / MagnetSearch）
-  const api = (window as any).electronAPI
-  Promise.resolve(api?.invoke?.('zplayer:open-external', url))
+  const invoked = getDesktopPlatform().capabilities.legacyServices
+    ? getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
+    : undefined
+  Promise.resolve(invoked)
     .then((handled: unknown) => {
       if (!handled) window.open(url, '_blank', 'noopener')
     })
@@ -77,8 +80,10 @@ function openWithMode(url?: string) {
     openUrl(url)
     return
   }
-  const api = (window as any).electronAPI
-  Promise.resolve(api?.invoke?.('zplayer:reader:open', url))
+  const invoked = getDesktopPlatform().capabilities.legacyServices
+    ? getDesktopPlatform().legacy.invoke('zplayer:reader:open', url)
+    : undefined
+  Promise.resolve(invoked)
     .then((handled: unknown) => {
       if (!handled) openUrl(url)
     })

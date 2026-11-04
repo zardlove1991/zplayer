@@ -52,6 +52,7 @@ export type DesktopEventChannel =
   | `deep-link:${string}` | `zplayer:ext-collection:${string}` | `update:${string}`
   | 'boss-key:toggle' | 'global-shortcut:action' | 'lyric:update'
   | 'zplayer-cache:download-progress' | `zplayer-cache:mp4:${string}` | `zplayer:torrent:${string}`
+  | 'zplayer:share:resolve-request' | 'tv-pairing:event'
 
 /** P1 仅用于收编既有高级服务；新功能不得新增到这里。 */
 export interface DesktopLegacyBridge {

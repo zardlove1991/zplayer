@@ -4,6 +4,7 @@ import { reactive, ref } from 'vue'
 import { NButton, NCheckbox, NEmpty, NInput, NSwitch, useMessage } from 'naive-ui'
 import { fetchTvboxConfig, parseTvboxConfig, useTvboxConfig, useTvboxStore } from '@zplayer/shared/tvbox'
 import type { TvboxMultiRepoEntry, TvboxSubscription } from '@zplayer/shared/tvbox'
+import { getDesktopPlatform } from '@/platform/current'
 
 defineOptions({ name: 'TvboxSettings' })
 
@@ -88,8 +89,7 @@ async function runTvboxSync(sub: TvboxSubscription) {
     // drpy 客户端引擎源需要本地引擎网关（M3）：同步前按需拉起，失败不阻塞其他源导入
     let drpyGatewayUrl = ''
     try {
-      const api = (window as any).electronAPI
-      const res = await api?.invoke?.('zplayer:drpy:ensure')
+      const res = await getDesktopPlatform().legacy.invoke<{ ok?: boolean, url?: string, token?: string }>('zplayer:drpy:ensure')
       if (res?.ok && res.url && res.token) drpyGatewayUrl = `${res.url}/drpy?drpy_token=${res.token}`
     } catch { /* 网关不可用时 drpy 源按「未就绪」跳过 */ }
     const r = await syncTvboxSubscription(sub, { drpyGatewayUrl })

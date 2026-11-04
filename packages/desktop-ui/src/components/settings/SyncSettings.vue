@@ -17,6 +17,7 @@ import {
 } from '@zplayer/shared/sync'
 import { DEFAULT_AGGREGATE_FILENAME, loadAggregatePlugin } from '@/utils/aggregate-plugin'
 import { createSyncTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, persistGitHubConfig } from '@/utils/webdav'
+import { getDesktopPlatform } from '@/platform/current'
 import { useTvPairing as useDesktopTvPairing } from '../../composables/useTvPairing'
 import TvPairingPanel from '../TvPairingPanel.vue'
 import { buildTvPairingPayload } from './config-transfer'
@@ -222,8 +223,7 @@ function cancelDeviceFlow() {
 
 async function openExternalUrl(url: string) {
   try {
-    const api = (window as any).electronAPI
-    const handled = await api?.invoke?.('zplayer:open-external', url)
+    const handled = await getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
     if (!handled) window.open(url, '_blank', 'noopener')
   } catch {
     window.open(url, '_blank', 'noopener')
@@ -309,8 +309,7 @@ async function openNutstoreWeb() {
   // 必须走 Web UI。Electron 里 window.open 只会开无地址栏的子窗，走系统浏览器。
   const url = 'https://www.jianguoyun.com/#/fileManager'
   try {
-    const api = (window as any).electronAPI
-    const handled = await api?.invoke?.('zplayer:open-external', url)
+    const handled = await getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
     if (!handled) window.open(url, '_blank', 'noopener')
   } catch {
     window.open(url, '_blank', 'noopener')

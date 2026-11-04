@@ -7,6 +7,7 @@
 import { onActivated, ref } from 'vue'
 import { NButton, useMessage } from 'naive-ui'
 import { useSiteStore } from '@zplayer/shared/video'
+import { getDesktopPlatform } from '@/platform/current'
 
 interface BridgeStatus {
   running: boolean
@@ -23,7 +24,7 @@ const copiedCount = ref(0)
 async function load() {
   loading.value = true
   try {
-    const res = (await window.electronAPI?.invoke('zplayer:ext-bridge:status')) as BridgeStatus | undefined
+    const res = (await getDesktopPlatform().legacy.invoke('zplayer:ext-bridge:status')) as BridgeStatus | undefined
     status.value = res || { running: false, url: '', sites: 0 }
   }
   catch {

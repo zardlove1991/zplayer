@@ -18,6 +18,7 @@
 //   - 二维码形态偏好 localStorage 记忆（zplayer:poster-qr-mode），弹窗内可切换（切换即重生成）；
 //   - 海报生成复用 utils/share-poster.ts（候选 7 叶子文件零改动）。
 import { ref } from 'vue'
+import { getDesktopPlatform } from '@/platform/current'
 import { generateSharePoster } from '@/utils/share-poster'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from './usePlaybackSource'
 import { useSiteStore, useSource } from '@zplayer/shared/video'
@@ -138,17 +139,17 @@ async function dispatchResolveRequest(payload: ShareResolveRequestPayload) {
     const handler = registered?.commandHandler
     if (!handler) {
       if (cmd.type !== 'progress') {
-        await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, error: '桌面端未接入遥控' }).catch(() => {})
+        await getDesktopPlatform().legacy.invoke('zplayer:share:resolve-reply', { reqId, error: '桌面端未接入遥控' }).catch(() => {})
       }
       return
     }
     try {
       const state = await handler(cmd)
       // progress 无挂起等待（回执被丢弃也无碍），其余命令必须回执
-      await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, state: state || {} })
+      await getDesktopPlatform().legacy.invoke('zplayer:share:resolve-reply', { reqId, state: state || {} })
     }
     catch (e: any) {
-      await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, error: e?.message || '命令执行失败' }).catch(() => {})
+      await getDesktopPlatform().legacy.invoke('zplayer:share:resolve-reply', { reqId, error: e?.message || '命令执行失败' }).catch(() => {})
     }
     return
   }
@@ -156,20 +157,20 @@ async function dispatchResolveRequest(payload: ShareResolveRequestPayload) {
     if (!registered) throw new Error('分享不存在或已过期，请在电脑上重新生成海报')
     const result = await registered.resolver(Number(payload.epIndex) || 0)
     if ('url' in result && result.url) {
-      await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, url: result.url, lyric: result.lyric })
+      await getDesktopPlatform().legacy.invoke('zplayer:share:resolve-reply', { reqId, url: result.url, lyric: result.lyric })
     }
     else if ('content' in result && result.content) {
-      await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, content: result.content })
+      await getDesktopPlatform().legacy.invoke('zplayer:share:resolve-reply', { reqId, content: result.content })
     }
     else if ('pages' in result && result.pages?.length) {
-      await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, pages: result.pages })
+      await getDesktopPlatform().legacy.invoke('zplayer:share:resolve-reply', { reqId, pages: result.pages })
     }
     else {
       throw new Error('解析结果为空')
     }
   }
   catch (e: any) {
-    await window.electronAPI?.invoke('zplayer:share:resolve-reply', { reqId, error: e?.message || '解析失败' }).catch(() => {})
+    await getDesktopPlatform().legacy.invoke('zplayer:share:resolve-reply', { reqId, error: e?.message || '解析失败' }).catch(() => {})
   }
 }
 
@@ -179,7 +180,7 @@ let resolveListenerInstalled = false
 function ensureResolveListener() {
   if (resolveListenerInstalled) return
   resolveListenerInstalled = true
-  window.electronAPI?.onShareResolve?.((payload) => {
+  getDesktopPlatform().legacy.on('zplayer:share:resolve-request', (payload) => {
     void dispatchResolveRequest(payload as ShareResolveRequestPayload)
   })
 }
@@ -202,7 +203,7 @@ async function resolveQrPayload(mode: PosterQrMode, entry: ShareEntry): Promise<
   // 没有条目就没有可推给主进程的数据（prepare 必拒），直接按 raw 形态走
   if (mode === 'raw' || !entry.items.length) return { mode: 'raw', payload: raw }
   try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:prepare', {
+    const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:prepare', {
       kind: entry.kind,
       title: entry.title || 'zplayer',
       sourceName: entry.sourceName || '',
@@ -301,7 +302,7 @@ async function posterShareToWeixin() {
   if (!modal || posterAction.value) return
   posterAction.value = 'weixin'
   try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:weixin-image', { dataUrl: modal.dataUrl })) as { ok: boolean, launched?: boolean, error?: string } | undefined
+    const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:weixin-image', { dataUrl: modal.dataUrl })) as { ok: boolean, launched?: boolean, error?: string } | undefined
     if (res?.ok) {
       notify('success', res.launched
         ? '海报已复制并打开微信，在聊天窗口按 Ctrl+V 粘贴发送'
@@ -324,7 +325,7 @@ async function posterSave() {
   if (!modal || posterAction.value) return
   posterAction.value = 'save'
   try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:save-file', { dataUrl: modal.dataUrl, filename: modal.filename })) as { ok: boolean, error?: string } | undefined
+    const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:save-file', { dataUrl: modal.dataUrl, filename: modal.filename })) as { ok: boolean, error?: string } | undefined
     if (res?.ok) notify('success', '海报已保存到下载目录')
     else notify('error', res?.error || '海报保存失败')
   }
@@ -341,7 +342,7 @@ async function posterCopy() {
   if (!modal || posterAction.value) return
   posterAction.value = 'copy'
   try {
-    const res = (await window.electronAPI?.invoke('zplayer:share:copy-image', { dataUrl: modal.dataUrl })) as { ok: boolean, error?: string } | undefined
+    const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:copy-image', { dataUrl: modal.dataUrl })) as { ok: boolean, error?: string } | undefined
     if (res?.ok) notify('success', '海报已复制到剪贴板')
     else notify('error', res?.error || '剪贴板写入失败')
   }

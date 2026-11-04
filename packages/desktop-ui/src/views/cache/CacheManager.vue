@@ -12,6 +12,7 @@ import { removeDownloadedSong } from '@/utils/music-download'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 import { openCachePath } from '@/utils/video-cache/fs-adapter'
+import { getDesktopPlatform } from '@/platform/current'
 import { useNovelHistoryStore } from '@zplayer/shared/novel'
 import { useNovelCacheStore } from '@/stores/novel-cache'
 import type { CachedNovelBook } from '@/stores/novel-cache'
@@ -55,8 +56,9 @@ const mp4Progress = ref<Record<string, number>>({})
 async function loadMp4Exportables() {
   mp4Loading.value = true
   try {
-    const api = (window as any).electronAPI
-    const res = await api?.invoke?.('zplayer-cache:mp4:list')
+    // capability 判定（原 window 桥判定收编）：legacy 不可用时 res=undefined，列表静默为空（原降级语义）
+    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+    const res = await legacy?.invoke<any>('zplayer-cache:mp4:list')
     mp4Items.value = res?.ok ? res.items : []
     if (res?.ok === false) message.error(res.error || '扫描失败')
   } finally {
@@ -65,19 +67,18 @@ async function loadMp4Exportables() {
 }
 
 async function exportMp4(item: Mp4Exportable) {
-  const api = (window as any).electronAPI
-  if (!api?.invoke) return
+  if (!getDesktopPlatform().capabilities.legacyServices) return
   mp4Exporting.value = [...mp4Exporting.value, item.manifestAbs]
   mp4Progress.value = { ...mp4Progress.value, [item.manifestAbs]: 0 }
   // 进度/完成推送监听（一次性按需挂）；exportId → manifestAbs 反查表保证
   // 多并发导出进度不串位（handle 立即返回 exportId，完成走 mp4:done 事件）
   if (!mp4ProgressListenerBound.value) {
     mp4ProgressListenerBound.value = true
-    api.on?.('zplayer-cache:mp4:progress', (payload: { exportId: string, pct: number }) => {
+    getDesktopPlatform().legacy.on('zplayer-cache:mp4:progress', (payload: { exportId: string, pct: number }) => {
       const manifestAbs = mp4ExportAbsMap.value[payload.exportId]
       if (manifestAbs) mp4Progress.value = { ...mp4Progress.value, [manifestAbs]: payload.pct }
     })
-    api.on?.('zplayer-cache:mp4:done', (payload: { exportId: string, ok: boolean, outPath?: string, error?: string }) => {
+    getDesktopPlatform().legacy.on('zplayer-cache:mp4:done', (payload: { exportId: string, ok: boolean, outPath?: string, error?: string }) => {
       const manifestAbs = mp4ExportAbsMap.value[payload.exportId]
       const canceled = manifestAbs != null && mp4CancelRequested.value.has(manifestAbs)
       if (payload.ok) message.success(`已导出：${payload.outPath}`)
@@ -95,7 +96,7 @@ async function exportMp4(item: Mp4Exportable) {
     })
   }
   try {
-    const res = await api.invoke('zplayer-cache:mp4:export', {
+    const res = await getDesktopPlatform().legacy.invoke<any>('zplayer-cache:mp4:export', {
       manifestAbs: item.manifestAbs,
       outName: `${item.showName}-${item.epName}`,
     })
@@ -155,7 +156,7 @@ async function cancelMp4(item: Mp4Exportable) {
   const exportId = mp4ExportIdByAbs.value[item.manifestAbs]
   if (!exportId) return
   mp4CancelRequested.value = new Set([...mp4CancelRequested.value, item.manifestAbs])
-  try { await (window as any).electronAPI?.invoke?.('zplayer-cache:mp4:cancel', exportId) } catch { /* 收尾由 mp4:done 兜底 */ }
+  try { await getDesktopPlatform().legacy.invoke('zplayer-cache:mp4:cancel', exportId) } catch { /* 收尾由 mp4:done 兜底 */ }
 }
 onMounted(() => {
   void loadMp4Exportables()
@@ -218,10 +219,8 @@ async function exportCache(scope: CacheExportScope = 'all') {
   if (exportingScope.value) return
   exportingScope.value = scope
   try {
-    const api = window.electronAPI
-    if (!api?.invoke) throw new Error('缓存导出仅支持桌面端')
-    // preload.invoke 未暴露泛型参数,返回类型用 as 定型
-    const result = await api.invoke('zplayer-cache:export', { scope }) as { canceled?: boolean, target?: string }
+    if (!getDesktopPlatform().capabilities.legacyServices) throw new Error('缓存导出仅支持桌面端')
+    const result = await getDesktopPlatform().legacy.invoke('zplayer-cache:export', { scope }) as { canceled?: boolean, target?: string }
     if (result?.canceled) return
     if (!result?.target) throw new Error('缓存导出失败')
     message.success(`${scope === 'all' ? '全部缓存' : '该类型缓存'}已导出到：${result.target}`)

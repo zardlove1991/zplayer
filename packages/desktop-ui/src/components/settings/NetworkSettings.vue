@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { NButton, NInput, NSwitch, useMessage } from 'naive-ui'
+import { getDesktopPlatform } from '@/platform/current'
 
 defineOptions({ name: 'NetworkSettings' })
 
@@ -17,7 +18,7 @@ const saving = ref(false)
 
 onMounted(async () => {
   try {
-    const cfg = await window.electronAPI?.invoke('zplayer:doh:get') as { enabled: boolean, endpoint: string } | undefined
+    const cfg = await getDesktopPlatform().legacy.invoke('zplayer:doh:get') as { enabled: boolean, endpoint: string } | undefined
     if (cfg) {
       enabled.value = cfg.enabled
       endpoint.value = cfg.endpoint
@@ -45,7 +46,7 @@ async function saveDohConfig() {
   }
   saving.value = true
   try {
-    const res = await window.electronAPI?.invoke('zplayer:doh:set', { enabled: enabled.value, endpoint: ep }) as { ok: boolean } | undefined
+    const res = await getDesktopPlatform().legacy.invoke('zplayer:doh:set', { enabled: enabled.value, endpoint: ep }) as { ok: boolean } | undefined
     if (res?.ok) message.success('已保存，重启应用后生效')
     else message.error('保存失败')
   }

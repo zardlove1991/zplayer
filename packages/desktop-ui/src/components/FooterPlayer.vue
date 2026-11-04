@@ -14,6 +14,7 @@ import { useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useFetchImage } from '@/composables/useFetchImage'
 import { useMusicRate } from '@/composables/useMusicRate'
+import { getDesktopPlatform } from '@/platform/current'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { MorphIcon } from 'morphicons/vue'
 import TtsFooterPanel from './tts/TtsFooterPanel.vue'
@@ -84,9 +85,8 @@ function clearQueue() {
 // P1-1: 桌面歌词窗口
 const desktopLyricOn = ref(false)
 async function toggleDesktopLyric() {
-  const api = (window as any).electronAPI
-  if (!api?.invoke) return
-  desktopLyricOn.value = await api.invoke('lyric-window:toggle')
+  if (!getDesktopPlatform().capabilities.legacyServices) return
+  desktopLyricOn.value = await getDesktopPlatform().legacy.invoke<boolean>('lyric-window:toggle')
   player.desktopLyric?.syncVisibility?.()
 }
 

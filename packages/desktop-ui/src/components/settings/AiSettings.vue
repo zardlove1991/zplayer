@@ -7,6 +7,7 @@ import { computed, ref, watch, onActivated } from 'vue'
 import { NButton, NInput, NSelect, NSwitch, useMessage } from 'naive-ui'
 import { useSettingStore } from '@zplayer/shared/video'
 import { useAiStore, AI_PRESETS } from '@zplayer/shared/ai'
+import { getDesktopPlatform } from '@/platform/current'
 import type { AiTransferInput } from './config-transfer'
 
 defineOptions({ name: 'AiSettings' })
@@ -40,9 +41,8 @@ async function fetchAiModels() {
   if (!baseURL || aiModelsLoading.value) return
   aiModelsLoading.value = true
   try {
-    const api = (window as any).electronAPI
     const key = aiApiKey.value.trim()
-    const res = await api.invoke('zplayer:fetch', {
+    const res = await getDesktopPlatform().legacy.invoke<any>('zplayer:fetch', {
       url: `${baseURL}/models`,
       method: 'GET',
       headers: key ? { Authorization: `Bearer ${key}` } : {},
@@ -83,10 +83,9 @@ function saveAIConfig() {
 }
 
 function onTogglePet(enabled: boolean) {
-  const api = (window as any).electronAPI
-  if (!api?.invoke) return
+  if (!getDesktopPlatform().capabilities.legacyServices) return
   // 关闭即销毁（批次 3）：只 hide 的话窗口进程仍在；开启经 pet-window:show 自动重建
-  api.invoke(enabled ? 'pet-window:show' : 'pet-window:close')
+  getDesktopPlatform().legacy.invoke(enabled ? 'pet-window:show' : 'pet-window:close')
 }
 
 onActivated(() => {

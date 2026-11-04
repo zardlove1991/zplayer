@@ -5,6 +5,7 @@
 
 import { onMounted, ref } from 'vue'
 import { usePanStore } from '@zplayer/shared/pan'
+import { getDesktopPlatform } from '@/platform/current'
 
 // 内置服务端口窗口（与 electron/pan-service.js 的 PORT_BASE/PORT_SPAN 保持一致；
 // 端口是探测出来的，跨会话可能变化，挂载时凡内置地址段一律重新 ensure 刷新）
@@ -28,8 +29,8 @@ export function useBuiltinPanService() {
     provisioning.value = true
     provisionFailed.value = ''
     try {
-      const api = (window as any).electronAPI
-      const res = await api?.invoke?.('zplayer:pan:ensure')
+      const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+      const res = await legacy?.invoke<{ ok?: boolean, url?: string, error?: string }>('zplayer:pan:ensure')
       if (res?.ok && res.url) {
         panStore.setConfig({ baseURL: res.url })
       }

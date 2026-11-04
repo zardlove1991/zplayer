@@ -9,6 +9,7 @@ import {
   type WallpaperCategory,
   type WallpaperItem,
 } from '@zplayer/shared/wallpaper'
+import { getDesktopPlatform } from '@/platform/current'
 
 const settingStore = useSettingStore()
 const message = useMessage()
@@ -140,9 +141,8 @@ async function downloadWallpaper(wp: WallpaperItem) {
   if (downloadingUrl.value) return
   downloadingUrl.value = wp.url
   try {
-    const api = (window as any).electronAPI
-    if (!api?.invoke) throw new Error('当前环境不支持本地下载')
-    const result = await api.invoke('wallpaper-download', { url: wp.url, title: wp.title })
+    if (!getDesktopPlatform().capabilities.legacyServices) throw new Error('当前环境不支持本地下载')
+    const result = await getDesktopPlatform().legacy.invoke<{ canceled?: boolean }>('wallpaper-download', { url: wp.url, title: wp.title })
     if (result?.canceled) return
     message.success('壁纸已保存到本地')
   } catch (e: any) {

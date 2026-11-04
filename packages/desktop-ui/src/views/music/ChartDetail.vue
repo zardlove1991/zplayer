@@ -10,6 +10,7 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import MusicDetailHeader from '@/components/music/MusicDetailHeader.vue'
+import { getDesktopPlatform } from '@/platform/current'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,7 +18,7 @@ const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
 const { openShare } = useSharePoster()
 // TV / 非 Electron 环境没有局域网分享服务，分享按钮直接隐藏
-const canShare = !!window.electronAPI
+const canShare = getDesktopPlatform().capabilities.legacyServices
 
 const songs = ref<MusicSong[]>([])
 const loading = ref(false)

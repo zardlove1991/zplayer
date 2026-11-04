@@ -9,7 +9,7 @@ import { getAllMusicPlatforms, getMusicAdapter, useMusicStore } from '@zplayer/s
 import { useMusicPlayer } from '../composables/useMusicPlayer'
 import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from '../api/http'
 import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
-import { setDesktopPlatform } from '../platform/current'
+import { setDesktopPlatform, getDesktopPlatform } from '../platform/current'
 import type { DesktopPlatform } from '../platform/types'
 // 频道探活传输层（批次 F）：渲染层 fetch 实现 shared ChannelProbeTransport
 import { installChannelProbeTransport } from '../utils/channel-probe-transport'
@@ -81,10 +81,10 @@ setAppPlatform({
   imageUrl: proxyResourceUrl,
   syncAfterMutation: scheduleDataSync,
   // 频道测速走 Electron IPC（TV 无此能力，共享 Live 页不渲染测速入口）。
-  // electronAPI 缺失（如纯浏览器跑 desktop 前端）时降级为失败结果，避免 throw。
-  liveSpeedTest: url => (window.electronAPI?.invoke
-    ? window.electronAPI.invoke('zplayer:channel-speed-test', url)
-    : Promise.resolve({ ok: false, error: 'electronAPI unavailable' })),
+  // legacy 桥不可用（如纯浏览器跑 desktop 前端）时降级为失败结果，避免 throw。
+  liveSpeedTest: url => (getDesktopPlatform().capabilities.legacyServices
+    ? getDesktopPlatform().legacy.invoke('zplayer:channel-speed-test', url)
+    : Promise.resolve({ ok: false, error: 'legacy bridge unavailable' })),
   // 源健康详情用 NPopover（TV 因焦点穿透风险关闭）
   liveHealthPopover: true,
   // 详情页跳播放器：desktop Player 只吃当前线路 urls+flag，从共享页给的全线路 routes 降解
@@ -121,7 +121,7 @@ setAppPlatform({
 })
 
 // 注入本地小说全文读取（本地 TXT 导入的伪书源 site=local 用）：
-// 文本在 userData/local-novels/<bookId>.txt，经平台 novel 桥读写（Task 6：不再读 electronAPI）。
+// 文本在 userData/local-novels/<bookId>.txt，经平台 novel 桥读写（Task 6 收编）。
 setNovelLocalTextLoader(async (bookId) => {
   return await platform.novel.readText(bookId)
 })
@@ -192,7 +192,7 @@ app.mount('#app')
 
 // 浏览器插件源同步桥：渲染层 watch site store（deep）把 Site[] 推给主进程缓存
 // （启动即推 + 变更即推），主进程 localhost 只读服务吐给插件「一键同步桌面源」。
-// 推送模型无挂起语义：electronAPI 缺失（纯浏览器跑 desktop 前端）静默跳过。
+// 推送模型无挂起语义：legacy 桥不可用（纯浏览器跑 desktop 前端）静默跳过（外层 try/catch 兜住）。
 // 双保险第二道：主进程同步请求可经 executeJavaScript 调 __zpSitesProvider 现场拉
 // （JSON.stringify 显式序列化，绕开 Vue reactive proxy 的结构化克隆问题）。
 {
@@ -201,7 +201,7 @@ app.mount('#app')
     try {
       // JSON 往返成纯对象再过 contextBridge：reactive proxy 的结构化克隆在个别 Electron
       // 版本会抛 "An object could not be cloned"（与 provider 的 stringify 同一理由）
-      window.electronAPI?.invoke('zplayer:ext-bridge:sites:set', JSON.parse(JSON.stringify(siteStore.sites)))
+      getDesktopPlatform().legacy.invoke('zplayer:ext-bridge:sites:set', JSON.parse(JSON.stringify(siteStore.sites)))
     }
     catch { /* 推不进不重试：下一次 store 变更会再推；还有按需拉兜底 */ }
   }
@@ -220,9 +220,8 @@ app.mount('#app')
 // 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）
 {
   const s = useSettingStore()
-  if (s.petEnabled) {
-    const api = (window).electronAPI
-    if (api?.invoke) api.invoke('pet-window:show')
+  if (s.petEnabled && getDesktopPlatform().capabilities.legacyServices) {
+    getDesktopPlatform().legacy.invoke('pet-window:show')
   }
 }
 

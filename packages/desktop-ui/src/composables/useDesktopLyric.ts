@@ -1,7 +1,6 @@
 import { watch, ref } from 'vue'
 import { useMusicStore, parseLyrics, findActiveLyricIndex } from '@zplayer/shared/music'
-
-const api = (typeof window !== 'undefined') ? (window as any).electronAPI : null
+import { getDesktopPlatform } from '@/platform/current'
 
 /**
  * 桌面歌词同步：监听 musicStore 的歌词 + 当前时间，
@@ -17,9 +16,9 @@ export function useDesktopLyric() {
   const windowVisible = ref(false)
   // FooterPlayer toggle 时调用 invoke，我们缓存一份状态避免每 400ms 无脑推送
   async function syncVisibility() {
-    if (!api?.invoke) return
+    if (!getDesktopPlatform().capabilities.legacyServices) return
     try {
-      windowVisible.value = await api.invoke('lyric-window:is-visible')
+      windowVisible.value = await getDesktopPlatform().legacy.invoke<boolean>('lyric-window:is-visible')
     } catch {
       windowVisible.value = false
     }
@@ -28,14 +27,14 @@ export function useDesktopLyric() {
   syncVisibility()
 
   function pushLyric() {
-    if (!api?.invoke || !windowVisible.value) return
+    if (!getDesktopPlatform().capabilities.legacyServices || !windowVisible.value) return
 
     const text = musicStore.lyricText
     const song = musicStore.currentSong
     const time = musicStore.currentTime
 
     if (!text || !song) {
-      api.invoke('lyric-window:send-lyric', {
+      getDesktopPlatform().legacy.invoke('lyric-window:send-lyric', {
         song: null,
         currentLine: '',
         nextLine: '',
@@ -49,7 +48,7 @@ export function useDesktopLyric() {
     const currentLine = (activeIdx >= 0 && lines[activeIdx]) ? lines[activeIdx].text : ''
     const nextLine = (activeIdx >= 0 && lines[activeIdx + 1]) ? lines[activeIdx + 1].text : ''
 
-    api.invoke('lyric-window:send-lyric', {
+    getDesktopPlatform().legacy.invoke('lyric-window:send-lyric', {
       song: { title: song.title, artist: song.artist },
       currentLine,
       nextLine,

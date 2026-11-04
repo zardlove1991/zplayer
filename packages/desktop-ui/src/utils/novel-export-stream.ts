@@ -14,6 +14,8 @@ import {
   createNovelStreamWriter, fetchNovelChapters,
   type INovelAdapter, type NovelBook, type NovelStreamFormat,
 } from '@zplayer/shared/novel'
+import { getDesktopPlatform } from '@/platform/current'
+import type { DesktopInvokeChannel } from '@/platform/types'
 
 export type NovelExportFormat = NovelStreamFormat
 
@@ -32,15 +34,14 @@ const NOVEL_EXPORT_STREAM_CHANNELS = {
   close: 'zplayer-novel:export-close',
 } as const
 
-function invoke<T = any>(channel: string, data?: any): Promise<T> {
-  const api = (window as any).electronAPI
-  if (!api?.invoke) throw new Error('当前环境不支持流式导出（缺少 electronAPI）')
-  return api.invoke(channel, data) as Promise<T>
+function invoke<T = any>(channel: DesktopInvokeChannel, data?: any): Promise<T> {
+  if (!getDesktopPlatform().capabilities.legacyServices) throw new Error('当前环境不支持流式导出（legacy 服务不可用）')
+  return getDesktopPlatform().legacy.invoke<T>(channel, data) as Promise<T>
 }
 
 /** Electron 渲染层才走流式；纯浏览器 dev 环境回落整本内存 + Blob 下载 */
 export function canStreamNovelExport(): boolean {
-  return !!((window as any).electronAPI?.invoke)
+  return getDesktopPlatform().capabilities.legacyServices
 }
 
 /** 弹另存为并打开句柄；用户取消返回 null（此时未抓任何内容，调用方静默返回即可） */

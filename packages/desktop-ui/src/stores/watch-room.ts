@@ -16,6 +16,7 @@ import type {
 } from '@zplayer/shared/watch-room'
 import { WATCH_ROOM_STORAGE_KEY } from '@zplayer/shared/watch-room'
 import { watchRoomSocketManager, type WatchRoomSocket } from '@/utils/watch-room-socket'
+import { getDesktopPlatform } from '@/platform/current'
 
 const ROOM_INFO_TTL = 24 * 60 * 60 * 1000
 
@@ -82,12 +83,11 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
     connecting.value = true
     lastError.value = ''
     try {
-      const api = (window as any).electronAPI
-      if (!api?.invoke) {
+      if (!getDesktopPlatform().capabilities.legacyServices) {
         lastError.value = '当前环境不支持内嵌服务器（需 Electron）'
         return false
       }
-      const res = await api.invoke('watch-room:server:start', {
+      const res = await getDesktopPlatform().legacy.invoke('watch-room:server:start', {
         port: embeddedPort.value,
         lan: embeddedLan.value,
       }) as (EmbeddedServerInfo & { error?: string }) | null
@@ -111,9 +111,8 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
   async function stopEmbedded() {
     await disconnect()
     try {
-      const api = (window as any).electronAPI
-      if (api?.invoke) {
-        serverInfo.value = await api.invoke('watch-room:server:stop')
+      if (getDesktopPlatform().capabilities.legacyServices) {
+        serverInfo.value = await getDesktopPlatform().legacy.invoke<EmbeddedServerInfo>('watch-room:server:stop')
       }
     }
     catch { /* 忽略 */ }
@@ -122,9 +121,8 @@ export const useWatchRoomStore = defineStore('watch-room', () => {
 
   async function refreshServerStatus() {
     try {
-      const api = (window as any).electronAPI
-      if (api?.invoke) {
-        serverInfo.value = await api.invoke('watch-room:server:status')
+      if (getDesktopPlatform().capabilities.legacyServices) {
+        serverInfo.value = await getDesktopPlatform().legacy.invoke<EmbeddedServerInfo>('watch-room:server:status')
       }
     }
     catch { /* 忽略 */ }

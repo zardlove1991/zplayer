@@ -4,6 +4,7 @@
 
 import { ref, watch } from 'vue'
 import { usePlayerStore } from '@zplayer/shared/video'
+import { getDesktopPlatform } from '@/platform/current'
 import { decodeSubtitleBytes, toVttCues } from './convert'
 import type { VttCue } from './convert'
 import { SubtitleOverlay } from './overlay'
@@ -73,18 +74,19 @@ export function useSubtitle(options: {
 
   /** 本地文件：走主进程文件选择 + 读字节（base64 过桥） */
   async function loadLocal(): Promise<void> {
-    if (!window.electronAPI) {
+    if (!getDesktopPlatform().capabilities.legacyServices) {
       options.notify('仅桌面端支持')
       return
     }
-    const res = await window.electronAPI.invoke('zplayer:subtitle:pick-and-read')
+    const res = await getDesktopPlatform().legacy.invoke<{ canceled: boolean, name?: string, base64?: string, error?: string }>('zplayer:subtitle:pick-and-read')
     if (!res || res.canceled) return
     if (res.error) {
       options.notify(res.error)
       return
     }
-    const bytes = Uint8Array.from(atob(res.base64), c => c.charCodeAt(0))
-    applyLoadResult(loadFromBytes(res.name, bytes))
+    // base64/name 在 canceled/error 分支后必然存在（main.js handler 契约）
+    const bytes = Uint8Array.from(atob(res.base64!), c => c.charCodeAt(0))
+    applyLoadResult(loadFromBytes(res.name!, bytes))
   }
 
   /** 拖拽进入：渲染层直接读 File 字节，零新增权限面 */

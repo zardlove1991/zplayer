@@ -35,7 +35,8 @@ pnpm --filter @zplayer/m3u8-strip test        # m3u8-strip 单元测试（17 cas
 zplayer 是 **Turborepo + pnpm workspace monorepo**，包含：
 
 - **`apps/mobile/`**（uni-app Vue 3 + Vite，H5/APP）— 移动端。源码在 `apps/mobile/src/`。
-- **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端。源码在 `apps/desktop/src/`。
+- **`apps/desktop/`**（Electron + Vue 3 + Vite + Naive UI + Tailwind v4）— 桌面端 Electron 壳：主进程 + 平台适配器薄入口（渲染层在 `packages/desktop-ui`）。
+- **`packages/desktop-ui/`**（desktop + tauri 双壳共享渲染层）— 桌面专属页面/组件/bootstrap 与强类型平台契约（DesktopPlatform 注入缝）。**边界**：UI/shared/app-core 禁止直接读 `window.electronAPI` 或 Tauri 全局 API（`pnpm verify:desktop-platform` 强制）；核心能力走领域接口，legacy 通道面仅承接 P1 存量高级服务，新功能禁加 legacy 调用。
 - **`packages/shared/`**（mobile + desktop 共享业务）— `core`（HTTP 抽象 + `setPlatformHttp` 注入点 + WBI 签名 + 通用工具）+ `video`（10 adapter + 5 store + 2 composable）。music/novel 暂留 mobile（Phase 2/3 才搬）。
 - **`packages/m3u8-strip/`**（纯算法零依赖）— m3u8 广告过滤（stripM3u8Ads/defaultRewriteUri/extractHostname 等）。
 

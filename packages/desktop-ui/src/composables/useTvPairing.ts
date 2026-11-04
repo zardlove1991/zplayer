@@ -1,7 +1,31 @@
 import { computed, onUnmounted, shallowRef } from 'vue'
 import { encodeConfigTransferWithPin } from '@zplayer/shared/sync'
 import type { ConfigTransferPayload } from '@zplayer/shared/sync'
-import type { TvPairingEvent, TvPairingStatus } from '../../../../apps/desktop/src/types/electron'
+import { getDesktopPlatform } from '@/platform/current'
+
+/**
+ * TV 配对载荷/事件形态（机械搬迁期就地内联，形状复制自
+ * apps/desktop/src/types/electron.d.ts 的同名导出；原跨包 type import 已删除）
+ */
+export interface TvPairingStatus {
+  running: boolean
+  pin?: string
+  port?: number
+  instanceId?: string
+  expiresAt?: number
+  addresses?: string[]
+  broadcastError?: string
+  stopReason?: string
+  error?: string
+}
+
+export interface TvPairingEvent {
+  type: 'started' | 'completed' | 'stopped' | 'error'
+  status: TvPairingStatus
+  deviceName?: string
+  address?: string
+  reason?: string
+}
 
 /** 均匀生成 6 位 PIN（拒绝采样避免模偏差），渲染层生成后经 IPC 交给主进程校验 */
 function generatePairingPin(): string {
@@ -44,8 +68,7 @@ export function useTvPairing(buildPayload: () => ConfigTransferPayload) {
   }
 
   async function start() {
-    const api = window.electronAPI
-    if (!api?.startTvPairing || starting.value) return
+    if (!getDesktopPlatform().capabilities.legacyServices || starting.value) return
 
     starting.value = true
     errorMessage.value = ''
@@ -55,7 +78,7 @@ export function useTvPairing(buildPayload: () => ConfigTransferPayload) {
       // 主进程与网络链路都不接触明文 payload，PIN 只经人工跨屏输入抵达 TV
       const pin = generatePairingPin()
       const encoded = await encodeConfigTransferWithPin(buildPayload(), pin)
-      const nextStatus = await api.startTvPairing({ payload: encoded, pin })
+      const nextStatus = await getDesktopPlatform().legacy.invoke<TvPairingStatus>('tv-pairing:start', { payload: encoded, pin })
       if (!nextStatus.running) {
         errorMessage.value = nextStatus.error || '配对服务启动失败'
         status.value = null
@@ -80,10 +103,11 @@ export function useTvPairing(buildPayload: () => ConfigTransferPayload) {
 
   async function stop() {
     finishStatus()
-    await window.electronAPI?.stopTvPairing?.()
+    const platform = getDesktopPlatform()
+    if (platform.capabilities.legacyServices) await platform.legacy.invoke('tv-pairing:stop')
   }
 
-  const removeListener = window.electronAPI?.onTvPairingEvent?.((event: TvPairingEvent) => {
+  function onPairingEvent(event: TvPairingEvent) {
     if (event.type === 'completed') {
       completedDevice.value = event.deviceName || 'ZPlayer TV'
       errorMessage.value = ''
@@ -97,12 +121,18 @@ export function useTvPairing(buildPayload: () => ConfigTransferPayload) {
     if (event.type === 'stopped' && event.reason === 'too-many-attempts') {
       finishStatus('PIN 错误次数过多，请重新发起')
     }
-  })
+  }
+
+  const pairingPlatform = getDesktopPlatform()
+  const removeListener = pairingPlatform.capabilities.legacyServices
+    ? pairingPlatform.legacy.on<TvPairingEvent>('tv-pairing:event', onPairingEvent)
+    : undefined
 
   onUnmounted(() => {
     clearCountdown()
     removeListener?.()
-    void window.electronAPI?.stopTvPairing?.()
+    const platform = getDesktopPlatform()
+    if (platform.capabilities.legacyServices) void platform.legacy.invoke('tv-pairing:stop')
   })
 
   return {

@@ -17,13 +17,14 @@ import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { useInfiniteScrollGrid } from '../../composables/useInfiniteScrollGrid'
 import { openNovelBookShare } from '@/composables/useSharePoster'
+import { getDesktopPlatform } from '@/platform/current'
 
 const router = useRouter()
 const novelSourceStore = useNovelSourceStore()
 
 // ── 卡片悬浮分享（榜单/分类）：resolved（已关联）才有 site/bookId，未解析卡不给按钮 ──
 // 章节目录与正文在点播时由 openNovelBookShare / resolver 按需拉取，卡片只交 site+bookId。
-const canShare = !!window.electronAPI
+const canShare = getDesktopPlatform().capabilities.legacyServices
 const sharingBookKey = ref('')
 
 function shareNovelCard(key: string, b: { resolved: { site: string, bookId: string } | null, title?: string, coverUrl?: string }) {

@@ -4,6 +4,7 @@
 import { onActivated, ref } from 'vue'
 import { NButton, NEmpty, NIcon, useMessage } from 'naive-ui'
 import { CopyOutline, TrashOutline } from '@vicons/ionicons5'
+import { getDesktopPlatform } from '@/platform/current'
 
 interface ShareItem {
   id: string
@@ -24,7 +25,7 @@ async function load() {
   loading.value = true
   try {
     // zplayer:share:list 返回裸数组 ShareItem[]（main.js 侧无信封包装）
-    const res = (await window.electronAPI?.invoke('zplayer:share:list')) as ShareItem[] | undefined
+    const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:list')) as ShareItem[] | undefined
     items.value = Array.isArray(res) ? res : []
   }
   catch { items.value = [] }
@@ -40,7 +41,7 @@ function fmtTime(ts: number) {
 async function revoke(item: ShareItem) {
   revokingId.value = item.id
   try {
-    await window.electronAPI?.invoke('zplayer:share:revoke', { id: item.id })
+    await getDesktopPlatform().legacy.invoke('zplayer:share:revoke', { id: item.id })
     message.success(`已失效「${item.title}」，扫码将提示分享过期`)
     await load()
   }

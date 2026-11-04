@@ -25,6 +25,8 @@
 | **adapter-factory seam** | `createAdapter` / `getMusicAdapter` / `getNovelAdapter` | 按 `Site.type` / `source` 分发实例 | ✅ 统一 |
 | **source-selection seam** | factory 的 `getXxx(source)` 函数 | browse/search 层选源 | ⚠️ browse 层钉死单源，名实不符 |
 | **rule-based seam**（小说） | `RuleBasedAdapter` 解释 JSON 规则 | 零代码添加书源 | ✅ 统一 |
+| **desktop-platform seam** | `packages/desktop-ui/src/platform`（`DesktopPlatform` 注入缝） | Electron 适配器（`apps/desktop/src/platform/electron.ts`，唯一 electronAPI 生产豁免）；Tauri 适配器（P2，放 `apps/desktop-tauri`） | ✅ P1 统一（legacy 通道面承接存量高级服务，新功能禁加） |
+| **legacy service bridge** | `DesktopLegacyBridge.invoke/on`（通道白名单联合类型） | P1 存量高级服务（Torrent/分享/TV 配对/网盘/扩展桥/观影室） | ⚠️ 过渡面：P5 逐项领域化，新功能禁新增 legacy 通道 |
 
 ## 3. 模块深度原则（deep vs shallow）
 

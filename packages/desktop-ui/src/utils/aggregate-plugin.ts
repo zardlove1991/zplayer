@@ -1,6 +1,6 @@
 // apps/desktop/src/utils/aggregate-plugin.ts
 // 桌面端聚合插件加载器薄壳：公共逻辑在 @zplayer/shared/aggregate-plugin，
-// 这里只注入桌面端 WebDAV 文本下载（electronAPI 主进程 fetch，无 CORS 预检）。
+// 这里只注入桌面端 WebDAV 文本下载（legacy 桥主进程 fetch，无 CORS 预检）。
 // 插件格式见私有仓库 zplayer-plugin 的 src/index.ts（platform: 'zplayer-aggregate'）。
 
 import { getWebDAVText } from '@/utils/webdav'

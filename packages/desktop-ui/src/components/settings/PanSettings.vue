@@ -6,6 +6,7 @@ import {
   usePanStore, invalidatePanHealthCache, normalizePanBaseUrl, panHealth, panLogin,
   PAN_ALL_CLOUD_TYPES, PAN_CLOUD_TYPE_LABELS, PanError,
 } from '@zplayer/shared/pan'
+import { getDesktopPlatform } from '@/platform/current'
 
 defineOptions({ name: 'PanSettings' })
 
@@ -25,8 +26,7 @@ async function ensureBuiltinPanService(restart: boolean) {
   if (panSvcStarting.value) return undefined
   panSvcStarting.value = true
   try {
-    const api = (window as any).electronAPI
-    const res = await api?.invoke?.(restart ? 'zplayer:pan:restart' : 'zplayer:pan:ensure')
+    const res = await getDesktopPlatform().legacy.invoke<{ ok?: boolean, url?: string, error?: string }>(restart ? 'zplayer:pan:restart' : 'zplayer:pan:ensure')
     if (res?.ok && res.url) {
       panSvcHint.value = `内置服务运行中：${res.url}`
       return res

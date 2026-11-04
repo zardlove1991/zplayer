@@ -5,6 +5,7 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { NButton, NEmpty, NInput, NTag } from 'naive-ui'
 import type { WebDAVConfig } from '@zplayer/shared/core'
 import { listWebDAVDir, WEBDAV_VIDEO_EXTENSIONS, type WebDAVDirEntry } from '@/utils/webdav'
+import { getDesktopPlatform } from '@/platform/current'
 
 interface LocalFile {
   name: string
@@ -86,8 +87,9 @@ async function pick() {
   busy.value = true
   hint.value = ''
   try {
-    const api = (window as any).electronAPI
-    const res = await api?.invoke?.('zplayer:local:pick')
+    // capability 判定（原 window 桥判定收编）：legacy 不可用时 res=undefined，仍走下方 !res?.ok 降级分支
+    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+    const res = await legacy?.invoke<any>('zplayer:local:pick')
     if (!res?.ok) {
       hint.value = res?.error || '选择失败'
       return
@@ -155,8 +157,8 @@ async function addDavAccount() {
   davAdding.value = true
   davHint.value = ''
   try {
-    const api = (window as any).electronAPI
-    const res = await api?.invoke?.('zplayer:webdav-media:register', {
+    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+    const res = await legacy?.invoke<any>('zplayer:webdav-media:register', {
       baseUrl: davForm.baseUrl.trim(),
       username: davForm.username.trim(),
       password: davForm.password,
@@ -197,8 +199,9 @@ async function browseDav(path: string) {
   davLoading.value = true
   davHint.value = ''
   try {
-    // 每次浏览前重注册（确保主进程流服务活着且凭据最新）
-    const reg = await (window as any).electronAPI?.invoke?.('zplayer:webdav-media:register', {
+    // 每次浏览前重注册（确保主进程流服务活着且凭据最新）；legacy 不可用时 reg=undefined，跳过重注册继续浏览
+    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+    const reg = await legacy?.invoke<any>('zplayer:webdav-media:register', {
       baseUrl: acc.url, username: acc.username, password: acc.password,
     })
     if (reg?.ok) { acc.port = reg.port; acc.token = reg.token; acc.accId = reg.accId }

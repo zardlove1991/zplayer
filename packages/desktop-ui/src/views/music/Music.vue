@@ -19,6 +19,7 @@ import MusicSongList from '@/components/music/MusicSongList.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 import { resolveImageSrc } from '@/composables/useFetchImage'
+import { getDesktopPlatform } from '@/platform/current'
 
 const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
@@ -228,7 +229,7 @@ function sourceName(source: string): string {
 // ── 卡片悬浮分享（推荐歌单/热门榜单）：免进详情页直接分享整单 ──
 // 取歌与详情页同链（getPlaylistSongs / getHotSongs），点播解析走 resolveMusicStreamForShare
 // （原源 → 跨源兜底，与桌面播放同权）；TV / 非 Electron 环境不渲染分享按钮。
-const canShare = !!window.electronAPI
+const canShare = getDesktopPlatform().capabilities.legacyServices
 const { openShare } = useSharePoster()
 const sharingCardKey = ref('')
 

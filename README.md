@@ -45,6 +45,7 @@ ZPlayer 是一个个人向的跨端媒体工作台：用同一套业务层驱动
 | `apps/desktop` | Electron + Vue 3 + Naive UI + Tailwind CSS 桌面端 |
 | `apps/landing` | Astro 静态站点，推广页（中英双语 + GitHub Pages 部署） |
 | `packages/shared` | 跨端业务层：adapter、store、composable 与领域工具 |
+| `packages/desktop-ui` | 桌面共享渲染层（Electron/Tauri 双壳复用）：强类型平台契约 + 边界防漂检查 |
 | `packages/m3u8-strip` | 零依赖 m3u8 广告过滤与 URL 重写算法 |
 | `zplayer-plugin`（私有仓库） | 聚合源插件构建仓库，产物经 WebDAV 分发加载；主仓库仅保留加载器 |
 

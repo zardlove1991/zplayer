@@ -8,6 +8,7 @@
  * 海报主色从封面采样：墙面辉光、eyebrow 短棒都由封面自身颜色点亮，每部片气质不同。
  */
 import { toDataURL } from 'qrcode'
+import { getDesktopPlatform } from '@/platform/current'
 
 export interface PosterOptions {
   title: string
@@ -38,7 +39,7 @@ const INK_FAINT = 'rgba(244, 241, 232, 0.42)'
 async function loadCoverDataUrl(url: string): Promise<string | null> {
   if (!url) return null
   try {
-    const res = (await window.electronAPI?.invoke('zplayer:fetch', {
+    const res = (await getDesktopPlatform().legacy.invoke('zplayer:fetch', {
       url,
       responseType: 'arraybuffer',
       timeout: 15000,

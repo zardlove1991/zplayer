@@ -8,6 +8,7 @@ import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { scheduleDataSync } from '@/utils/webdav'
 import { useSiteHealth } from '@/composables/useSiteHealth'
 import { useSiteHealthStore } from '@/stores/site-health'
+import { getDesktopPlatform } from '@/platform/current'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -381,21 +382,21 @@ function openTvboxModal() {
 }
 
 async function refreshTvboxStatus() {
-  if (!window.electronAPI) return
+  if (!getDesktopPlatform().capabilities.legacyServices) return
   try {
-    const res = await window.electronAPI.invoke('tvbox:server-status')
+    const res = await getDesktopPlatform().legacy.invoke<any>('tvbox:server-status')
     if (res?.info) tvboxServer.value = res.info
   } catch {}
 }
 
 async function chooseTvboxDir() {
-  if (!window.electronAPI) { showToast({ title: '仅桌面端可用' }); return }
+  if (!getDesktopPlatform().capabilities.legacyServices) { showToast({ title: '仅桌面端可用' }); return }
   tvboxScanning.value = true
   try {
-    const pick = await window.electronAPI.invoke('tvbox:select-directory')
+    const pick = await getDesktopPlatform().legacy.invoke<any>('tvbox:select-directory')
     if (pick.canceled || !pick.path) return
     tvboxDir.value = pick.path
-    const scan = await window.electronAPI.invoke('tvbox:scan-scripts', pick.path)
+    const scan = await getDesktopPlatform().legacy.invoke<any>('tvbox:scan-scripts', pick.path)
     if (!scan.ok) { showToast({ title: scan.error || '扫描失败' }); return }
     tvboxScripts.value = scan.scripts || []
     if (tvboxScripts.value.length === 0) showToast({ title: '未发现 .js/.py 脚本' })
@@ -403,10 +404,10 @@ async function chooseTvboxDir() {
 }
 
 async function ensureTvboxServer() {
-  if (!window.electronAPI || !tvboxDir.value) return null
+  if (!getDesktopPlatform().capabilities.legacyServices || !tvboxDir.value) return null
   if (tvboxServer.value.running && tvboxServer.value.dir === tvboxDir.value) return tvboxServer.value
   try {
-    const res = await window.electronAPI.invoke('tvbox:start-server', tvboxDir.value)
+    const res = await getDesktopPlatform().legacy.invoke<any>('tvbox:start-server', tvboxDir.value)
     tvboxServer.value = res.info
     if (!res.ok) { showToast({ title: res.error || '本地服务启动失败' }); return null }
     return res.info
@@ -417,7 +418,7 @@ async function ensureTvboxServer() {
  *  拉起失败返回空串（此时 js 源退回旧形态，仅作占位不出数据） */
 async function ensureDrpyGatewayUrl(): Promise<string> {
   try {
-    const res = await window.electronAPI?.invoke?.('zplayer:drpy:ensure')
+    const res = await getDesktopPlatform().legacy.invoke<any>('zplayer:drpy:ensure')
     if (res?.ok && res.url && res.token) return `${res.url}/drpy?drpy_token=${res.token}`
   } catch { /* 忽略，走退路 */ }
   return ''
@@ -463,9 +464,9 @@ async function addAllTvboxScripts() {
 }
 
 async function stopTvboxServer() {
-  if (!window.electronAPI) return
+  if (!getDesktopPlatform().capabilities.legacyServices) return
   try {
-    const res = await window.electronAPI.invoke('tvbox:stop-server')
+    const res = await getDesktopPlatform().legacy.invoke<any>('tvbox:stop-server')
     if (res?.info) tvboxServer.value = res.info
     showToast({ title: '本地服务已停止' })
   } catch {}

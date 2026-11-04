@@ -17,6 +17,7 @@ import MusicPagination from '@/components/music/MusicPagination.vue'
 import AlbumCard from '@/components/music/AlbumCard.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
+import { getDesktopPlatform } from '@/platform/current'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,7 +26,7 @@ const favoriteStore = useMusicFavoriteStore()
 const albumStore = useMusicAlbumStore()
 const { openShare } = useSharePoster()
 // TV / 非 Electron 环境没有局域网分享服务，分享按钮直接隐藏
-const canShare = !!window.electronAPI
+const canShare = getDesktopPlatform().capabilities.legacyServices
 
 const {
   artistName,

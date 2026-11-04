@@ -20,6 +20,7 @@ import { downloadNovelBook, cancelNovelBookDownload, type DownloadBookResult } f
 import { useNovelCacheStore } from '@/stores/novel-cache'
 import { canStreamNovelExport, streamExportNovelBook } from '@/utils/novel-export-stream'
 import { useSharePoster } from '@/composables/useSharePoster'
+import { getDesktopPlatform } from '@/platform/current'
 
 const route = useRoute()
 const router = useRouter()
@@ -465,7 +466,7 @@ const lastReadChapter = computed(() => historyStore.getLastChapter(routeSite, ro
 
 // ─── 局域网分享（手机扫码选章阅读）──────────────────────────
 /** 仅 Electron 壳有分享 IPC，纯浏览器 dev 下隐藏入口 */
-const hasElectronApi = !!window.electronAPI
+const hasElectronApi = getDesktopPlatform().capabilities.legacyServices
 
 /**
  * 手机点播按 epIndex 取章节正文（分享桥 resolve-reply 契约：novel 回 { content } 纯文本）。
