@@ -329,14 +329,12 @@ export class NeteaseAdapter implements IMusicAdapter {
       tv: -1,
     }))
     const body = `params=${encodeURIComponent(params)}&encSecKey=${encodeURIComponent(encSecKey)}`
-    // yrc 请求不能被 weapi 失败连带吞掉：拆成 .catch(() => null) + 判空，
-    // weapi 挂了仍把 yrc 空串归一 undefined（空字段不进歌词缓存）
+    // yrc 请求不能被 weapi 失败连带吞掉：weapi 挂了 data 为 null，可选链兜出
+    // 空 lrc/translation，yrc 原样保留（buildWordLines 直接以 YRC 渲染逐字歌词）
     const [data, yrc] = await Promise.all([
       this.postRequest<any>(LYRIC_API, body, this.buildHeaders()).catch(() => null),
       this.fetchYrc(songId).catch(() => ''),
     ])
-    if (!data)
-      return { rawLrc: '' }
     const rawLrc = data?.lrc?.lyric || ''
     const translation = data?.tlyric?.lyric || ''
     return { rawLrc, translation: translation || undefined, yrc: yrc || undefined }

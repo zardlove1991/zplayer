@@ -110,7 +110,8 @@ async function doFetchLyrics(song: MusicSong, force: boolean): Promise<LyricData
   if (!force) {
     const cachedPrimary = lyricCacheGet(primaryKey)
     if (cachedPrimary !== undefined) {
-      if (cachedPrimary.rawLrc) return cachedPrimary
+      // yrc-only（weapi 歌词挂了但 YRC 在）也算正结果，不重取不兜底
+      if (cachedPrimary.rawLrc || cachedPrimary.yrc) return cachedPrimary
       primarySkipped = true
     }
   }
@@ -124,7 +125,7 @@ async function doFetchLyrics(song: MusicSong, force: boolean): Promise<LyricData
       lrc = { rawLrc: '' }
     }
     lyricCacheSet(primaryKey, lrc)
-    if (lrc.rawLrc.trim()) return lrc
+    if (lrc.rawLrc.trim() || lrc.yrc) return lrc
   }
 
   // 合集项/无标题不适合跨源搜索（标题太宽泛，命中无意义）
@@ -165,7 +166,7 @@ async function doFetchLyrics(song: MusicSong, force: boolean): Promise<LyricData
     if (!match) continue
     try {
       const text = await r.adapter.getLyrics(match.id)
-      if (text.rawLrc.trim()) {
+      if (text.rawLrc.trim() || text.yrc) {
         lyricCacheSet(fallbackKey, text)
         return text
       }

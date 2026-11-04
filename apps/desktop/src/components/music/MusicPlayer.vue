@@ -8,7 +8,7 @@ import {
   AddCircleOutline, VideocamOutline, SwapHorizontalOutline,
 } from '@vicons/ionicons5'
 import { MorphIcon } from 'morphicons/vue'
-import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, findActiveLyricIndex, buildWordLines, QUALITY_LABEL, getMusicAdapter, BUILTIN_MUSIC_SOURCES, LYRIC_FALLBACK_PRIORITY, type PlayMode, type WordLyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
+import { useMusicStore, useMusicFavoriteStore, useMusicPlaylistStore, MAX_PLAYLISTS, PLAY_MODE_LABEL, findActiveLyricIndex, buildWordLines, isWordSung, QUALITY_LABEL, getMusicAdapter, BUILTIN_MUSIC_SOURCES, LYRIC_FALLBACK_PRIORITY, type PlayMode, type WordLyricLine, type MusicQuality, type MusicSong } from '@zplayer/shared/music'
 import { NSelect } from 'naive-ui'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useFetchImage } from '@/composables/useFetchImage'
@@ -76,12 +76,6 @@ const isFav = computed(() => {
 const wordLines = computed<WordLyricLine[]>(() =>
   buildWordLines(musicStore.lyricText, musicStore.lyricTranslation, musicStore.wordLyricYrc))
 
-/** 该行第 wi 个词在 t 时刻是否已唱（行级推算词同样适用） */
-function isWordSung(line: WordLyricLine, wi: number, t: number): boolean {
-  if (wi < line.words.length - 1)
-    return t >= line.words[wi].start
-  return t >= line.words[wi].start || t >= line.end // 末词以行推进兜底
-}
 const activeIdx = computed(() => findActiveLyricIndex(wordLines.value, musicStore.currentTime + musicStore.lyricOffset))
 const { src: coverSrc } = useFetchImage(() => musicStore.currentSong?.cover || '')
 const hasSong = computed(() => !!musicStore.currentSong)
@@ -236,7 +230,7 @@ async function applyLyricFromSource(item: { source: string, song: MusicSong, loa
   item.loading = true
   try {
     const lyric = await ad.getLyrics(item.song.id)
-    if (lyric.rawLrc) {
+    if (lyric.rawLrc || lyric.yrc) {
       musicStore.setLyric(lyric.rawLrc, lyric.translation, lyric.yrc)
       showLyricSearch.value = false
     }

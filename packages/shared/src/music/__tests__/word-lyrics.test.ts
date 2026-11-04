@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildWordLines, parseYRC, spreadWords } from '../word-lyrics'
+import type { WordLyricLine } from '../word-lyrics'
+import { buildWordLines, isWordSung, parseYRC, spreadWords } from '../word-lyrics'
 
 describe('parseYRC', () => {
   it('解析行/词时间轴，词间空格并入前词', () => {
@@ -69,5 +70,35 @@ describe('buildWordLines', () => {
     const lines = buildWordLines('[00:01.00]A\n[00:02.00]B', '[00:01.10]甲\n[00:01.20]乙', '')
     expect(lines[0].translation).toBe('甲')
     expect(lines[1].translation).toBe('乙')
+  })
+})
+
+describe('isWordSung', () => {
+  const line: WordLyricLine = {
+    time: 10,
+    end: 12,
+    text: '甲乙丙',
+    words: [
+      { text: '甲', start: 10, end: 10.4 },
+      { text: '乙', start: 10.6, end: 11 },
+      // 末词贴行尾（词 end 溢出行 end——YRC 行 dur 短于词时间轴时的常态）
+      { text: '丙', start: 11.8, end: 12.1 },
+    ],
+    timed: true,
+  }
+
+  it('非末词按词起点判定', () => {
+    expect(isWordSung(line, 0, 10)).toBe(true)
+    expect(isWordSung(line, 1, 10.5)).toBe(false)
+    expect(isWordSung(line, 1, 10.6)).toBe(true)
+  })
+
+  it('末词在行尾 grace 窗内点亮（旧 `|| t >= line.end` 恒被词 start 吸收，兜底从未生效）', () => {
+    expect(isWordSung(line, 2, 11.6)).toBe(true) // < start(11.8) 但进入 line.end-0.5(11.5) 窗口
+  })
+
+  it('末词窗外不提前：grace 窗起点前仍按词起点判定', () => {
+    expect(isWordSung(line, 2, 11.4)).toBe(false)
+    expect(isWordSung(line, 2, 11.85)).toBe(true)
   })
 })

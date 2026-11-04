@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { MusicSong, PlayMode } from '@zplayer/shared/music'
-import { findActiveLyricIndex, buildWordLines, getAllMusicPlatforms, getMusicAdapter, isSameSong } from '@zplayer/shared/music'
-import type { WordLyricLine } from '@zplayer/shared/music'
+import { findActiveLyricIndex, buildWordLines, getAllMusicPlatforms, getMusicAdapter, isSameSong, isWordSung } from '@zplayer/shared/music'
 import { MUSIC_RATES } from '@/composables/useMusic'
 import { formatTime } from '@/utils/format-time'
 
@@ -49,13 +48,6 @@ function onSleepLongPress() {
 // ── 逐字歌词：YRC 优先，行级推算降级；翻译已并入 wordLines（line.translation） ──
 const wordLines = computed(() =>
   buildWordLines(musicStore.lyricText, musicStore.lyricTranslation, musicStore.wordLyricYrc))
-
-/** 该行第 wi 个词在 t 时刻是否已唱（行级推算词同样适用） */
-function isWordSung(line: WordLyricLine, wi: number, t: number): boolean {
-  if (wi < line.words.length - 1)
-    return t >= line.words[wi].start
-  return t >= line.words[wi].start || t >= line.end // 末词以行推进兜底
-}
 
 // ── 歌词字号：CSS 变量驱动 ──
 const lyricFsStyle = computed(() => ({

@@ -112,6 +112,25 @@ export function spreadWords(text: string, start: number, end: number): LyricWord
   })
 }
 
+/** 行尾 grace 窗（秒）：末词最晚在行结束前这么多时点亮，见 isWordSung 末词分支 */
+const LAST_WORD_TAIL_GRACE_S = 0.5
+
+/**
+ * 该行第 wi 个词在 t 时刻是否已唱（行级推算词同样适用）。
+ * 末词除词起点外，再以「行尾 grace 窗」兜底：距行结束不足 0.5s 时视为已唱。
+ * 不能写成 `|| t >= line.end`——那是死条件：line.end 恒晚于末词 start，t 攒到
+ * line.end 前必先满足词 start（且行 end≈下一行起点，真到了早切行）。YRC 行
+ * dur 常短于词时间轴（末词贴行尾/溢出），无兜底时末词会黑到切行瞬间才跳亮。
+ */
+export function isWordSung(line: WordLyricLine, wi: number, t: number): boolean {
+  const w = line.words[wi]
+  if (!w)
+    return false
+  if (wi < line.words.length - 1)
+    return t >= w.start
+  return t >= w.start || t >= line.end - LAST_WORD_TAIL_GRACE_S
+}
+
 /** 组装逐字行：YRC 优先，降级行级推算；翻译就近挂载（1.5s 容差，只填空行） */
 export function buildWordLines(lrc: string, translation: string, yrc: string): WordLyricLine[] {
   let lines = yrc ? parseYRC(yrc) : []

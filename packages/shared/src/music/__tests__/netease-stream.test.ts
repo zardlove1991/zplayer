@@ -147,3 +147,20 @@ describe('NeteaseAdapter.getStreamInfo（T3：带元数据取流）', () => {
     await expect(adapter.getStreamUrl('1', 'standard')).rejects.toThrow('无法获取播放地址')
   })
 })
+
+describe('NeteaseAdapter.getLyrics（yrc 不被 weapi 失败连带吞掉）', () => {
+  const adapter = new NeteaseAdapter()
+
+  it('weapi 歌词失败 → 保留 eapi 拉到的 YRC（rawLrc 空、yrc 在）', async () => {
+    const YRC = '[10200,6000](10200,600,0)一'
+    requestMock.mockImplementation(async (opts: any) => {
+      if (opts.url.includes('/eapi/'))
+        return { statusCode: 200, data: { yrc: { lyric: YRC } } }
+      throw new Error('HTTP 500') // weapi song/lyric 端点失败
+    })
+    const lyric = await adapter.getLyrics('1')
+    expect(lyric.rawLrc).toBe('')
+    expect(lyric.translation).toBeUndefined()
+    expect(lyric.yrc).toBe(YRC)
+  })
+})

@@ -152,4 +152,20 @@ describe('fetchLyricsWithFallback', () => {
     expect((await fetchLyricsWithFallback(mk({ id: '1', title: '合集', artist: '', isCollection: true }))).rawLrc).toBe('')
     expect(vi.mocked(ad.search)).not.toHaveBeenCalled()
   })
+
+  it('原源 yrc-only（weapi 歌词失败但 YRC 在）→ 直接返回，不触发跨源搜索；二次调用命中 yrc-only 缓存', async () => {
+    clearLyricCache()
+    const YRC = '[10200,6000](10200,600,0)一'
+    const ad = fakeAdapter('netease', { rawLrc: '', yrc: YRC })
+    mockGetMusicAdapter.mockReturnValue(ad)
+    const song = mk({ id: '1', title: '晴天', artist: '周杰伦' })
+    const lrc = await fetchLyricsWithFallback(song)
+    expect(lrc.rawLrc).toBe('')
+    expect(lrc.yrc).toBe(YRC)
+    expect(vi.mocked(ad.search)).not.toHaveBeenCalled()
+    // 缓存判定认 yrc：yrc-only 结果是正结果，二次调用直接返回（不重打原源、不跑兜底）
+    await fetchLyricsWithFallback(song)
+    expect(vi.mocked(ad.getLyrics)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(ad.search)).not.toHaveBeenCalled()
+  })
 })
