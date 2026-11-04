@@ -228,11 +228,17 @@ export interface DesktopLegacyBridge {
   on<T = unknown>(channel: DesktopEventChannel, callback: (payload: T) => void): Unsubscribe
 }
 
+export interface DesktopBootBridge {
+  /** 启动画面完成回调；Electron 实现包 preload 具名方法 bootDone（invoke 'boot:done'）。 */
+  done(): Promise<void>
+}
+
 export interface DesktopPlatform {
   capabilities: Readonly<DesktopCapabilities>
   network: DesktopNetworkBridge
   window: DesktopWindowBridge
   novel: DesktopNovelBridge
+  boot: DesktopBootBridge
   videoCache: VideoCachePlatform
   legacy: DesktopLegacyBridge
 }
@@ -279,10 +285,15 @@ git commit -m "feat(desktop): 建立共享 UI 包与平台契约"
 ### Task 2: 用 Electron 适配器实现契约并锁定 IPC 行为
 
 **Files:**
+- Modify: `apps/desktop/package.json`
 - Create: `apps/desktop/src/platform/electron.ts`
 - Test: `apps/desktop/src/platform/electron.test.ts`
 - Read: `apps/desktop/electron/preload.cjs`
 - Read: `apps/desktop/src/utils/video-cache/fs-adapter.ts`
+
+- [ ] **Step 0: 声明 workspace 依赖**
+
+在 `apps/desktop/package.json` 的 devDependencies 增加 `"@zplayer/desktop-ui": "workspace:*"` 并 `pnpm install`——本任务的类型导入与测试都要解析该包，不能等到 Task 3 Step 5 才声明。
 
 - [ ] **Step 1: 写 Electron 请求与事件契约测试**
 
@@ -367,6 +378,9 @@ export function createElectronPlatform(): DesktopPlatform {
       close: () => api().closeWindow(),
       isMaximized: () => api().isMaximized(),
       onMaximizedChange: callback => api().onMaximizedChange(callback),
+    },
+    boot: {
+      done: () => api().bootDone(),
     },
     novel: {
       pickFile: async () => {
@@ -518,10 +532,10 @@ apps/desktop/electron/ipc-fetch-service.test.js:
 
 - [ ] **Step 5: 声明渲染依赖并安装**
 
-先在 `apps/desktop/package.json` 的 devDependencies 增加 `"@zplayer/desktop-ui": "workspace:*"`，再执行：
+`@zplayer/desktop-ui` 的 workspace 依赖已在 Task 2 Step 0 声明，本步骤只补渲染依赖：
 
 ```bash
-pnpm --filter @zplayer/desktop-ui add @vicons/ionicons5@^0.13.0 dplayer@^1.27.1 fflate@^0.8.3 gifenc@^1.5.0 hls.js@^1.6.16 md5@^2.3.0 morphicons@^1.7.1 node-html-parser@^7.1.0 qrcode@^1.5.4 socket.io-client@^4.8.1
+pnpm --filter @zplayer/desktop-ui add @vicons/ionicons5@^0.13.0 dplayer@^1.27.1 fflate@^0.8.3 gifenc@^1.0.3 hls.js@^1.6.16 md5@^2.3.0 morphicons@^1.7.1 node-html-parser@^7.1.0 qrcode@^1.5.4 socket.io-client@^4.8.1
 pnpm --filter @zplayer/desktop-ui add -D @types/md5@^2.3.6 @types/qrcode@^1.5.6 @unocss/vite unocss@^0.65.0
 pnpm install
 ```
@@ -738,6 +752,8 @@ const body = typeof response.data === 'string' ? JSON.parse(response.data) : res
 ```
 
 保留原 URL 与后续 status/city 校验，避免把平台解耦和上游 HTTP 支持策略混在一次行为变更中。
+
+实现后立即验证桌面真实网络路径：`rg -n "ip-api" apps/desktop/electron/host-policy.js` 确认是否被 hostNeedsIpc 覆盖；未覆盖时 `pnpm dev:desktop` 手工验证天气定位能拿到城市。若渲染层 fetch 因 CORS/明文 http 失败，把 ip-api.com 按「表里加一行」惯例加进 host-policy needsIpc（唯一事实源的既定扩展方式，不算破坏「不改主进程行为」边界）——不要留一条只有 mock 测试护体的路径。
 
 - [ ] **Step 4: 实现 Edge TTS 显式桥注入**
 
@@ -1009,7 +1025,7 @@ const unsubscribe = getDesktopPlatform().legacy.on<TorrentEventPayload>(
 )
 ```
 
-专用 `streamFetch`、`onTtsFrame`、`onShareResolve`、TV pairing 和 WebDAV 配置分别提升为 `platform.stream`、`platform.share`、`platform.tvPairing`、`platform.webdav`；不得把它们降回无类型 `any`。现有接口返回类型从各调用文件提取到 `platform/service-types.ts`，由调用方和 Electron 适配器共同引用。
+专用 `streamFetch`、`onTtsFrame`、`onShareResolve`、TV pairing 和 WebDAV 配置分别提升为 `platform.stream`、`platform.share`、`platform.tvPairing`、`platform.webdav`；不得把它们降回无类型 `any`。先在 `platform/types.ts` 写出这四个接口的契约（照 Task 1 模式：接口 + 错误语义，boot 桥同款），Electron 适配器再实现——不允许先写调用点再倒推类型。现有接口返回类型从各调用文件提取到 `platform/service-types.ts`，由调用方和 Electron 适配器共同引用。
 
 涉及文件由以下命令生成并逐项勾选，不允许遗漏：
 
@@ -1071,6 +1087,7 @@ git commit -m "refactor(desktop): 收编高级服务桥与多窗口平台入口"
 - Create: `scripts/verify-desktop-platform-boundary.mjs`
 - Modify: `package.json`
 - Modify: `README.md`
+- Modify: `AGENTS.md`
 - Modify: `CLAUDE.md`
 - Modify: `CONTEXT.md`
 - Create: `docs/adr/0005-dual-desktop-shell-platform-contracts.md`
@@ -1154,6 +1171,8 @@ if (isMain) {
 "verify:desktop-platform": "node --test scripts/verify-desktop-platform-boundary.test.mjs && node scripts/verify-desktop-platform-boundary.mjs"
 ```
 
+同时把根 `test` 脚本改为 `"turbo run test && pnpm verify:desktop-platform"`——防漂检查进入默认测试管道，而不是孤立脚本。
+
 - [ ] **Step 4: 运行边界检查与完整回归**
 
 ```bash
@@ -1173,7 +1192,7 @@ pnpm build:shared
 
 运行 `pnpm dev:desktop`，至少验证：
 
-1. 主窗启动、设置导航、源管理、搜索、详情与播放。
+1. 主窗启动、设置导航、源管理、搜索、详情与播放、天气定位（Task 5 网络路径改动的回归项）。
 2. 收藏/历史重启持久化，WebDAV 配置读取与同步。
 3. HLS 广告过滤、音乐播放/歌词、小说/漫画阅读。
 4. 缓存下载/取消/离线播放、本地小说读取。
@@ -1197,10 +1216,12 @@ README 增加 `packages/desktop-ui` 与双壳职责；CLAUDE 增加：
 
 CONTEXT 增加 `desktop-platform seam` 和 `legacy service bridge` 的定义；ADR 0005 记录为何不复制前端、为何保留 Electron IPC、为何高级服务在 P5 才领域化。
 
+AGENTS.md 同步（本仓的 agent 架构日志，不更新会误导后续会话）：① host-policy「唯一事实源」位置改为 `packages/desktop-ui/src/platform/host-policy.js`（主进程经相对 import 引用，渲染层 `@/platform/host-policy.js`）；② 登记新包 `packages/desktop-ui` 与双壳边界（UI/shared/app-core 禁止 electronAPI/Tauri API，legacy 通道面只收编 P1 存量）；③ 命令区登记 `pnpm verify:desktop-platform`。
+
 - [ ] **Step 7: 提交防漂与文档**
 
 ```bash
-git add package.json scripts/verify-desktop-platform-boundary.mjs scripts/verify-desktop-platform-boundary.test.mjs README.md CLAUDE.md CONTEXT.md docs/adr/0005-dual-desktop-shell-platform-contracts.md
+git add package.json scripts/verify-desktop-platform-boundary.mjs scripts/verify-desktop-platform-boundary.test.mjs README.md AGENTS.md CLAUDE.md CONTEXT.md docs/adr/0005-dual-desktop-shell-platform-contracts.md
 git commit -m "docs: 固化桌面双壳平台边界与防漂检查"
 ```
 

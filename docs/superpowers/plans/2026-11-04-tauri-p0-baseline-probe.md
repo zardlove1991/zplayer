@@ -185,7 +185,7 @@ export default defineConfig({
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   server: {
     host: host || '127.0.0.1',
-    port: 2001,
+    port: 2011,
     strictPort: true,
     watch: { ignored: ['**/src-tauri/**'] },
   },
@@ -289,7 +289,7 @@ pub fn run() {
   "identifier": "com.zplayer.tauri",
   "build": {
     "beforeDevCommand": "pnpm dev:web",
-    "devUrl": "http://127.0.0.1:2001",
+    "devUrl": "http://127.0.0.1:2011",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
@@ -340,7 +340,7 @@ pnpm install
 pnpm dev:desktop:tauri
 ```
 
-预期：Vite 只监听 2001，Tauri 窗口显示 `Tauri probe shell ready`；Electron 的 2000 端口与命令不受影响。
+预期：Vite 只监听 2011，Tauri 窗口显示 `Tauri probe shell ready`；Electron dev（2000）与 TV dev（2001）均不受影响——2011 是刻意避开两者的空闲端口（`apps/tv/vite.config.ts` 已占用 2001 作 TV dev），勿改回 2001。
 
 - [ ] **Step 5: 验证前端与 Rust 构建**
 
@@ -351,7 +351,7 @@ cargo test --manifest-path apps/desktop-tauri/src-tauri/Cargo.toml
 pnpm build:desktop:tauri
 ```
 
-预期：全部通过；`build:tauri` 只编译应用，不生成安装包。
+预期：全部通过；`build:tauri` 只编译应用，不生成安装包。若 Windows 编译期报 icon 缺失（tauri-build 会把图标嵌进 exe 资源，与 `--no-bundle` 无关），执行 `pnpm --filter zplayer-desktop-tauri exec tauri icon ../desktop/build/icon.png` 生成 `src-tauri/icons/`，把 `bundle.icon` 改为 `["icons/icon.ico"]` 后重试。
 
 - [ ] **Step 6: 提交探针壳**
 
@@ -457,7 +457,13 @@ pub async fn probe_http(input: ProbeHttpInput) -> Result<ProbeHttpOutput, String
         if matches!(name.to_ascii_lowercase().as_str(), "host" | "content-length" | "connection" | "transfer-encoding" | "upgrade") {
             return Err(format!("探针禁止请求头: {name}"));
         }
-        request = request.header(&name, &value);
+        // reqwest header() 的 bound 是 HeaderName: TryFrom<K>，动态字符串必须显式解析，
+        // 不能直接传 &String（顺带把非可见 ASCII 的值挡在校验层）。
+        let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+            .map_err(|e| format!("无效请求头名称 {name}: {e}"))?;
+        let header_value = reqwest::header::HeaderValue::from_str(&value)
+            .map_err(|e| format!("无效请求头值 {name}: {e}"))?;
+        request = request.header(header_name, header_value);
     }
     if let Some(body) = input.body {
         request = request.body(body);
@@ -670,7 +676,7 @@ git commit -m "test(desktop): 添加 Tauri 本地媒体 Range 探针"
 
 **Files:**
 - Modify: `apps/desktop-tauri/src/main.ts`
-- Modify: `apps/desktop-tauri/src-tauri/tauri.conf.json`
+- Create: `apps/desktop-tauri/src/vite-env.d.ts`
 
 - [ ] **Step 1: 写入完整探针页面逻辑**
 
@@ -771,24 +777,14 @@ document.querySelector('#storage-read')!.addEventListener('click', () => {
 })
 ```
 
-- [ ] **Step 2: 允许自定义协议的 Windows 主机形式**
-
-将 `tauri.conf.json` 中完整的 `csp` 字符串设为：
-
-```json
-"csp": "default-src 'self'; img-src 'self' data: https: http:; media-src 'self' https: http: zplayerprobe:; connect-src 'self' https: http: ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
-```
-
-Windows 的 `http://zplayerprobe.localhost` 已被 `http:` 覆盖，无需额外放开其他主机。
-
-- [ ] **Step 3: 验证前端构建**
+- [ ] **Step 2: 验证前端构建并补最小类型声明**
 
 ```bash
 pnpm --filter zplayer-desktop-tauri typecheck
 pnpm --filter zplayer-desktop-tauri build
 ```
 
-预期：TypeScript 与 Vite 构建通过。在 `src/vite-env.d.ts` 为 P0 实际使用的 FLV API 添加最小声明：
+预期：TypeScript 与 Vite 构建通过。在新建的 `src/vite-env.d.ts` 为 P0 实际使用的 FLV API 添加最小声明：
 
 ```ts
 declare module 'flv.js' {
@@ -809,12 +805,12 @@ declare module 'flv.js' {
 }
 ```
 
-该声明只覆盖探针实际调用面；P1/P3 正式渲染层沿用项目现有媒体类型，不把探针声明复制到 shared。
+该声明只覆盖探针实际调用面；P1/P3 正式渲染层沿用项目现有媒体类型，不把探针声明复制到 shared。CSP 已在 Task 2 的 `tauri.conf.json` 配好（`media-src` 含 `zplayerprobe:`，`http:` 覆盖 Windows 的 `http://zplayerprobe.localhost` 主机形式），本任务不再改动。
 
-- [ ] **Step 4: 提交探针 UI**
+- [ ] **Step 3: 提交探针 UI**
 
 ```bash
-git add apps/desktop-tauri/src apps/desktop-tauri/src-tauri/tauri.conf.json
+git add apps/desktop-tauri/src
 git commit -m "test(desktop): 接入 Tauri 网络与媒体探针页面"
 ```
 
