@@ -1,7 +1,7 @@
 import { computed, onUnmounted, shallowRef } from 'vue'
 import { encodeConfigTransferWithPin } from '@zplayer/shared/sync'
 import type { ConfigTransferPayload } from '@zplayer/shared/sync'
-import type { TvPairingEvent, TvPairingStatus } from '../types/electron'
+import type { TvPairingEvent, TvPairingStatus } from '../../../../apps/desktop/src/types/electron'
 
 /** 均匀生成 6 位 PIN（拒绝采样避免模偏差），渲染层生成后经 IPC 交给主进程校验 */
 function generatePairingPin(): string {

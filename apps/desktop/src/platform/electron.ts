@@ -1,5 +1,5 @@
 import type { DesktopPlatform } from '@zplayer/desktop-ui'
-import { videoCachePlatform } from '../utils/video-cache/fs-adapter'
+import { videoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 
 export function createElectronPlatform(): DesktopPlatform {
   const api = () => {

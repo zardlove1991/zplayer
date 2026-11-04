@@ -6,7 +6,10 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
-    ".": { "types": "./src/index.ts", "default": "./src/index.ts" },
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
     "./entries/main": "./src/main.js",
     "./entries/pet": "./src/pet/main.js",
     "./entries/lyric": "./src/lyric/main.js",
@@ -17,9 +20,19 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@vicons/ionicons5": "^0.13.0",
     "@zplayer/app-core": "workspace:*",
     "@zplayer/m3u8-strip": "workspace:*",
-    "@zplayer/shared": "workspace:*"
+    "@zplayer/shared": "workspace:*",
+    "dplayer": "^1.27.1",
+    "fflate": "^0.8.3",
+    "gifenc": "^1.0.3",
+    "hls.js": "^1.6.16",
+    "md5": "^2.3.0",
+    "morphicons": "^1.7.1",
+    "node-html-parser": "^7.1.0",
+    "qrcode": "^1.5.4",
+    "socket.io-client": "^4.8.1"
   },
   "peerDependencies": {
     "naive-ui": "^2.44.1",
@@ -29,6 +42,8 @@
     "vue-router": "^4.5.1"
   },
   "devDependencies": {
+    "@types/md5": "^2.3.6",
+    "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vitejs/plugin-vue-jsx": "^4.1.1",
     "naive-ui": "^2.44.1",

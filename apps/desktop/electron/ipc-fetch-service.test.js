@@ -11,7 +11,7 @@ import {
   decodeIpcFetchBody,
   shouldRelaxCert,
 } from './ipc-fetch-service.js'
-import { hostNeedsIpc, hostNeedsProxy, matchHeaderPolicy, HOST_POLICY } from './host-policy.js'
+import { hostNeedsIpc, hostNeedsProxy, matchHeaderPolicy, HOST_POLICY } from '../../../packages/desktop-ui/src/platform/host-policy.js'
 import { buildResourceHeaders } from './cache-downloader.js'
 
 describe('isHttpUrl（scheme 白名单，2026-09 审计 3.10）', () => {

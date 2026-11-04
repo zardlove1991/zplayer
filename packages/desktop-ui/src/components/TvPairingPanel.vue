@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NButton, NTag } from 'naive-ui'
-import type { TvPairingStatus } from '../types/electron'
+import type { TvPairingStatus } from '../../../../apps/desktop/src/types/electron'
 
 const props = defineProps<{
   status: TvPairingStatus | null

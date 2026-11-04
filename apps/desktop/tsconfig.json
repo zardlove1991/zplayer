@@ -16,9 +16,9 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["../../packages/desktop-ui/src/*", "./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "electron/**/*.js", "../../packages/shared/src/**/*.d.ts", "../../packages/app-core/src/**/*.d.ts"],
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "electron/**/*.js", "../../packages/desktop-ui/src/**/*.ts", "../../packages/desktop-ui/src/**/*.d.ts", "../../packages/desktop-ui/src/**/*.tsx", "../../packages/desktop-ui/src/**/*.vue", "../../packages/shared/src/**/*.d.ts", "../../packages/app-core/src/**/*.d.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

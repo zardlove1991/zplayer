@@ -15,5 +15,5 @@
     "noUnusedParameters": false,
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "../../packages/shared/src/**/*.d.ts"]
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "../../packages/shared/src/**/*.d.ts", "../../packages/app-core/src/**/*.d.ts"]
 }

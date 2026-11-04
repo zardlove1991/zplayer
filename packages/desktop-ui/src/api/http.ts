@@ -13,7 +13,7 @@ import type {
   HttpStreamRequest,
   HttpStreamRequestOptions,
 } from '@zplayer/shared/core'
-import { hostNeedsIpc } from '../../electron/host-policy.js'
+import { hostNeedsIpc } from '@/platform/host-policy.js'
 
 // 兼容 re-export：desktop 代码继续 from '@/api/http' 取这些
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'

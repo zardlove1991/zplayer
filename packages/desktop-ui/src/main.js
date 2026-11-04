@@ -1,0 +1,359 @@
+import { createApp, watch } from 'vue'
+import { createPinia } from 'pinia'
+import { createPersistedState } from 'pinia-plugin-persistedstate'
+import { createVersionedStorageLike, setPlatformHttp, setPlatformStorage } from '@zplayer/shared/core'
+import { useFilm } from '@zplayer/shared/video'
+import { aggregatedSearch, setNovelLocalTextLoader, setNovelLocalPlatformIO } from '@zplayer/shared/novel'
+import { searchComic } from '@zplayer/shared/comic'
+import { getAllMusicPlatforms, getMusicAdapter, useMusicStore } from '@zplayer/shared/music'
+import { useMusicPlayer } from './composables/useMusicPlayer'
+import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
+import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
+import { videoCachePlatform } from './utils/video-cache/fs-adapter'
+// 频道探活传输层（批次 F）：渲染层 fetch 实现 shared ChannelProbeTransport
+import { installChannelProbeTransport } from './utils/channel-probe-transport'
+import { createUniGlobal } from './uni-global'
+import './style.css'
+// UnoCSS 按需生成的虚拟样式表（shortcuts/theme 见 packages/app-core/uno.config.ts）
+import 'uno.css'
+import App from './App.vue'
+import router from './router'
+import { useSettingStore, useSiteStore, useHistoryStore } from '@zplayer/shared/video'
+// emby store 自绑定 server-lookup（adapter 已与 pinia 解耦，启动期必须加载注册，
+// 否则 emby 源探测/播放报「服务器不存在」）
+import '@zplayer/shared/emby'
+
+// Naive UI + 图标
+import NaiveUi from 'naive-ui'
+import { setRouter } from '@zplayer/app-core/uni-shim/nav'
+import { setAppPlatform } from '@zplayer/app-core/platform/context'
+import { scheduleDataSync } from '@/utils/webdav'
+import { useCardTilt } from '@/composables/useCardTilt'
+import { openVideoCardShare } from '@/composables/useSharePoster'
+import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
+import CacheAllButton from '@/components/detail/CacheAllButton.vue'
+
+// 注入 PlatformHttp：FetchHttpClient fetch 包装（Electron 完整 Chromium 无 CORS/ATS，请求直连），
+// proxyUrl/proxyResourceUrl 原样返回（无需 /__proxy/）。任何 store/adapter 调用 http 前执行（模块顶层最早）。
+setPlatformHttp({
+  client: new FetchHttpClient(),
+  proxyUrl,
+  proxyResourceUrl,
+  streamRequest,
+})
+
+// 注入 video-cache 平台缝（C11）：缓存根 'zplayer-cache' + statfs 磁盘探测。
+// 必须在任何 store/queue 使用前（模块顶层，与 setPlatformHttp 同位）。
+setVideoCachePlatform(videoCachePlatform)
+
+// 注入频道探活传输层（批次 F）：Live 页分片级探活入口由此可用（TV/mobile 不注入则入口隐藏）。
+installChannelProbeTransport()
+
+// 注入 AppPlatformConfig：app-core 共享视图的平台差异。
+// imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；
+// syncAfterMutation 挂 WebDAV 同步（tv 端不注入，共享视图用 ?. 跳过）。
+setAppPlatform({
+  imageUrl: proxyResourceUrl,
+  syncAfterMutation: scheduleDataSync,
+  // 频道测速走 Electron IPC（TV 无此能力，共享 Live 页不渲染测速入口）。
+  // electronAPI 缺失（如纯浏览器跑 desktop 前端）时降级为失败结果，避免 throw。
+  liveSpeedTest: url => (window.electronAPI?.invoke
+    ? window.electronAPI.invoke('zplayer:channel-speed-test', url)
+    : Promise.resolve({ ok: false, error: 'electronAPI unavailable' })),
+  // 源健康详情用 NPopover（TV 因焦点穿透风险关闭）
+  liveHealthPopover: true,
+  // 详情页跳播放器：desktop Player 只吃当前线路 urls+flag，从共享页给的全线路 routes 降解
+  goPlayer: ({ base, playFlags, playUrls, activeFlagIndex }) => {
+    const flag = playFlags[activeFlagIndex] || ''
+    router.push({
+      path: '/player',
+      query: {
+        ...base,
+        flag: encodeURIComponent(flag),
+        urls: encodeURIComponent(JSON.stringify(playUrls[activeFlagIndex] || [])),
+      },
+    })
+  },
+  // 视频缓存（Electron 本地下载，TV 无此能力）
+  videoCache: { EpisodeCacheButton, CacheAllButton },
+  // 详情页豆瓣短评滚动到底自动加载下一页（TV 缺省保留「加载更多」按钮，走焦点导航）
+  detailCommentsInfiniteScroll: true,
+  // 详情页选集「已看」角标（TV 缺省不显示）
+  watchedEpisodeBadge: true,
+  // 卡片 3D 鼠标跟随倾斜（TV 无鼠标，不注入）
+  cardTilt: useCardTilt,
+  // 卡片悬浮分享入口（desktop 专属，TV 不注入 → 卡片按钮自然隐藏）：委托全局海报分享桥
+  // openVideoCardShare（详情拉取 → parseEpisodeUrl 拆集 → openShare，见 useSharePoster.ts）；
+  // opts.siteId 供收藏/历史条目按各自来源站解析
+  cardShare: (film, opts) => openVideoCardShare(film, opts),
+  // 直播播放器端差异（desktop 注入 proxyUrl 原样返回 + 原生控制条；TV 仅 proxyUrl 走 /__proxy/）
+  // 观影室集成不在此处注入,走事件总线（useLiveSync 在 desktop 薄壳桥接,见 apps/desktop/src/views/live/LivePlayer.vue）
+  livePlayer: {
+    proxyUrl: url => url,
+    // desktop 薄壳无 #player-actions 操作栏,原生控制条补回暂停/音量/全屏（TV 有焦点导航不注入）
+    nativeControls: true,
+  },
+})
+
+// 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync。
+setPlatformStorage({
+  getSync: (key) => {
+    try {
+      const raw = localStorage.getItem(key)
+      if (raw == null) return null
+      try {
+        return JSON.parse(raw)
+      } catch {
+        return raw // 历史裸字符串（如旧版直接 setItem 的 device-id）原样返回，避免一次性换 id
+      }
+    } catch { return null }
+  },
+  setSync: (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { console.warn('[storage] setSync failed:', key, e) }
+  },
+  removeSync: (key) => { localStorage.removeItem(key) },
+})
+
+// 注入本地小说全文读取（本地 TXT 导入的伪书源 site=local 用）：
+// 文本在 userData/local-novels/<bookId>.txt，经主进程 IPC 读回。
+setNovelLocalTextLoader(async (bookId) => {
+  const api = (window).electronAPI
+  if (!api?.invoke) return ''
+  const res = await api.invoke('zplayer-novel:local-read', { bookId })
+  return (res && res.text) || ''
+})
+
+// 注入本地书平台 IO（选文件 / 存取删全文），导入编排 importLocalNovelFromPicker 用
+setNovelLocalPlatformIO({
+  pickFile: async () => {
+    const api = (window).electronAPI
+    if (!api?.invoke) throw new Error('当前环境不支持导入本地书')
+    const res = await api.invoke('zplayer-novel:local-pick')
+    if (!res || res.canceled) return null
+    return { fileName: res.fileName, text: res.text }
+  },
+  saveText: async (bookId, text) => {
+    await (window).electronAPI.invoke('zplayer-novel:local-save', { bookId, text })
+  },
+  deleteText: async (bookId) => {
+    await (window).electronAPI.invoke('zplayer-novel:local-delete', { bookId })
+  },
+})
+
+const app = createApp(App)
+
+const pinia = createPinia()
+// 注册 persist 插件：stores 里的 persist: true 才能把数据持久化到 localStorage。
+// 套版本化包装器：已登记 store 走信封 {__v,data} + 逐级迁移；未登记 store 逐字节直通（零行为变化）。
+pinia.use(createPersistedState({
+  storage: createVersionedStorageLike({
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => {
+      try {
+        localStorage.setItem(key, value)
+      }
+      catch (e) {
+        // 配额溢出（history 条目含全集 playUrls，500 条上限 ≈ 数 MB，与 novel-cache 等
+        // 同池竞争 10MB/origin）不能让异常沿 pinia $subscribe 传回 mutation 调用点——
+        // timeupdate 的 5s 节流保存会反复炸业务回调；吞掉后内存态本次会话仍正常，
+        // 仅重启丢失。console.error 留下「进度没存上」的现场，不许纯静默。
+        console.error('[persist] localStorage 写入失败（疑似配额溢出），本次会话数据未持久化:', key, e)
+      }
+    },
+    removeItem: key => localStorage.removeItem(key),
+  }),
+}))
+app.use(pinia)
+app.use(NaiveUi)
+app.use(router)
+
+// 把 router 注入 uni-shim/nav，让复制过来的 composable 若调用 uni.navigateTo 也能走 vue-router
+setRouter(router)
+// 注入 window.uni：组合 uni-shim（nav/ui/storage），让 shared/video + desktop views/ 调用 uni.xxx 走 shim
+window.uni = createUniGlobal()
+
+app.mount('#app')
+
+// Z宝联动：把音乐播放状态广播给宠物窗口（pet.html 读 'music-state' 切肚皮均衡器 +
+// 注入聊天"正在听"上下文）。localStorage 跨窗口共享，与天气快照同一机制；事件驱动无心跳，
+// 主窗口被杀时宠物侧停留在上次状态属已知边界，下次 play/pause 事件即纠正。
+{
+  const musicStore = useMusicStore(pinia)
+  watch(() => musicStore.playing, (playing) => {
+    try {
+      const song = musicStore.currentSong
+      localStorage.setItem('music-state', JSON.stringify({
+        playing: !!playing,
+        title: (song && song.title) || '',
+        artist: (song && song.artist) || '',
+        at: Date.now(),
+      }))
+    }
+    catch { /* 写不进就算了，纯装饰状态 */ }
+  }, { immediate: true })
+}
+
+// 浏览器插件源同步桥：渲染层 watch site store（deep）把 Site[] 推给主进程缓存
+// （启动即推 + 变更即推），主进程 localhost 只读服务吐给插件「一键同步桌面源」。
+// 推送模型无挂起语义：electronAPI 缺失（纯浏览器跑 desktop 前端）静默跳过。
+// 双保险第二道：主进程同步请求可经 executeJavaScript 调 __zpSitesProvider 现场拉
+// （JSON.stringify 显式序列化，绕开 Vue reactive proxy 的结构化克隆问题）。
+{
+  const siteStore = useSiteStore(pinia)
+  const pushSitesToBridge = () => {
+    try {
+      // JSON 往返成纯对象再过 contextBridge：reactive proxy 的结构化克隆在个别 Electron
+      // 版本会抛 "An object could not be cloned"（与 provider 的 stringify 同一理由）
+      window.electronAPI?.invoke('zplayer:ext-bridge:sites:set', JSON.parse(JSON.stringify(siteStore.sites)))
+    }
+    catch { /* 推不进不重试：下一次 store 变更会再推；还有按需拉兜底 */ }
+  }
+  watch(() => siteStore.sites, pushSitesToBridge, { deep: true })
+  pushSitesToBridge()
+  ;(window).__zpSitesProvider = () => JSON.stringify(siteStore.sites)
+}
+
+// 桥「桌面在播」按需拉取器：插件 popup 反向接力用。返回桌面 history store 最近
+// N 条（含集/进度/playUrls），插件拿到后可解析同集直链接力到浏览器播放或转发桌面。
+{
+  const historyStore = useHistoryStore()
+  ;(window).__zpContinueWatchProvider = () => JSON.stringify(historyStore.history.slice(0, 8))
+}
+
+// 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）
+{
+  const s = useSettingStore()
+  if (s.petEnabled) {
+    const api = (window).electronAPI
+    if (api?.invoke) api.invoke('pet-window:show')
+  }
+}
+
+// Z宝 桌面宠物桥：pet 窗口经主进程 executeJavaScript 调用这里，
+// 复用主窗口的 Pinia site store / shared adapter 搜索当前站点，并跳转详情。
+// 搜索桥通用骨架（C15 收编）：空参短路 → 搜索 → 截前 3 条 → DTO → 失败静默 []。
+// 四路搜索（影视/小说/漫画/音乐）只有取数与 DTO 映射不同，勿再复制整个 try/catch 骨架。
+function petSearch(name, fetchList, toDto) {
+  return async (keyword) => {
+    try {
+      const kw = String(keyword || '').trim()
+      if (!kw) return []
+      const list = await fetchList(kw)
+      return (list || []).slice(0, 3).map(toDto)
+    }
+    catch (err) {
+      console.warn(`[petBridge] ${name} failed:`, err)
+      return []
+    }
+  }
+}
+
+window.__petBridge = {
+  searchMovie: petSearch('searchMovie',
+    async kw => ((await useFilm().search(kw, 1))?.list) || [],
+    item => ({
+      id: item.id,
+      name: item.name,
+      pic: item.pic,
+      year: item.year || '',
+      area: item.area || '',
+      score: item.score || item.doubanScore || '',
+      desc: item.desc || '',
+    })),
+  searchNovel: petSearch('searchNovel',
+    async kw => (await aggregatedSearch(kw)).results || [],
+    r => ({
+      site: r.preferredSite,
+      bookId: r.primary.bookId,
+      title: r.title,
+      author: r.author,
+      cover: r.coverUrl || '',
+      desc: r.description || '',
+      sourceCount: r.sourceCount,
+    })),
+  searchComic: petSearch('searchComic',
+    kw => searchComic(kw),
+    item => ({
+      site: item.site,
+      bookId: item.bookId,
+      title: item.title,
+      cover: item.coverUrl || '',
+      authors: (item.authors || []).join(' / '),
+      lastChapter: item.lastChapter || '',
+    })),
+  searchMusic: petSearch('searchMusic',
+    async (kw) => {
+      const platforms = getAllMusicPlatforms()
+      const all = await Promise.allSettled(platforms.map(async (p) => {
+        try {
+          const adapter = getMusicAdapter(p.source)
+          if (!adapter) return []
+          return await adapter.search(kw)
+        }
+        catch {
+          return []
+        }
+      }))
+      const seen = new Set()
+      const merged = []
+      for (const r of all) {
+        if (r.status !== 'fulfilled') continue
+        for (const s of r.value) {
+          const key = `${s.source}:${s.id}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          merged.push(s)
+        }
+      }
+      return merged
+    },
+    s => ({
+      id: s.id,
+      source: s.source,
+      title: s.title,
+      artist: s.artist,
+      album: s.album || '',
+      cover: s.cover || '',
+      duration: s.duration || 0,
+      vip: !!s.vip,
+    })),
+  openDetail(id) {
+    if (!id) return
+    router.push({ path: '/detail/' + encodeURIComponent(String(id)) })
+  },
+  openNovelDetail(payload) {
+    if (!payload || !payload.site || !payload.bookId) return
+    router.push({
+      path: '/novel/detail',
+      query: {
+        site: payload.site,
+        bookId: payload.bookId,
+        title: payload.title || '',
+        author: payload.author || '',
+      },
+    })
+  },
+  openComicDetail(payload) {
+    if (!payload || !payload.site || !payload.bookId) return
+    router.push({
+      path: '/comic/detail',
+      query: {
+        site: payload.site,
+        bookId: payload.bookId,
+        title: payload.title || '',
+        authors: payload.authors || '',
+      },
+    })
+  },
+  async playMusic(song) {
+    try {
+      if (!song || !song.id) return false
+      await useMusicPlayer().playSong(song)
+      return true
+    }
+    catch (err) {
+      console.warn('[petBridge] playMusic failed:', err)
+      return false
+    }
+  },
+}

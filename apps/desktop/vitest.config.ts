@@ -8,7 +8,10 @@ export default defineConfig({
     host: '127.0.0.1',
   },
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: [
+      { find: /^@\/platform\/electron$/, replacement: fileURLToPath(new URL('./src/platform/electron.ts', import.meta.url)) },
+      { find: '@', replacement: fileURLToPath(new URL('../../packages/desktop-ui/src', import.meta.url)) },
+    ],
   },
   test: {
     environment: 'node',

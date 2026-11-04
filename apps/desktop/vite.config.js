@@ -74,7 +74,7 @@ export default defineConfig({
     alias: {
       // @/ 指向 src/（Task 7 monorepo: data/ 视频副本删除，改用 @zplayer/shared/*）。
       // 注意：alias 是全局的 —— @zplayer/app-core 包内禁止写 '@/xxx'，否则会被解析成 apps/desktop/src/xxx。
-      '@': path.resolve(__dirname, 'src'),
+      '@': path.resolve(__dirname, '../../packages/desktop-ui/src'),
     },
     // Monorepo: shared 与 desktop 各自装了一份 pinia（peer 解析不同），生产构建会把两份 Pinia 打进同一 bundle。
     // createPinia/app.use 注册到一份实例，而 shared 的 store 用另一份实例的 activePinia，导致 undefined._s 黑屏。
@@ -85,7 +85,7 @@ export default defineConfig({
   optimizeDeps: {
     // app-core 是 workspace 源码包（exports 直接指向 .ts / .vue），必须排除预打包：
     // esbuild 预打包不会走 plugin-vue，包内 SearchInput.vue 会解析失败。
-    exclude: ['@zplayer/app-core'],
+    exclude: ['@zplayer/app-core', '@zplayer/desktop-ui'],
   },
   build: {
     // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）

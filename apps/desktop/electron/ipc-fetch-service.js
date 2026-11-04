@@ -22,7 +22,7 @@ import { createRequire } from 'module'
 import { execFileSync } from 'node:child_process'
 import { buildResourceHeaders } from './cache-downloader.js'
 import { getDohConnectOptions } from './doh-service.js'
-import { hostNeedsProxy } from './host-policy.js'
+import { hostNeedsProxy } from '../../../packages/desktop-ui/src/platform/host-policy.js'
 
 // ========== 纯函数（vitest 直测，无 Electron 依赖） ==========
 

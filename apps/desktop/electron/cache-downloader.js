@@ -10,7 +10,7 @@ import { Readable } from 'stream'
 // await pipeline(...) 会立即抛 ERR_INVALID_ARG_TYPE——2026-10-19 修复拆出重构时
 // 误把两行 import 合并引入的回归（此前 import { pipeline } from 'stream/promises'）
 import { pipeline } from 'stream/promises'
-import { matchHeaderPolicy } from './host-policy.js'
+import { matchHeaderPolicy } from '../../../packages/desktop-ui/src/platform/host-policy.js'
 
 /** 进行中的下载 token → AbortController，renderer cancel 时中止。 */
 const activeDownloads = new Map()
