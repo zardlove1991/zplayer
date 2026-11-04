@@ -534,6 +534,49 @@ importers:
         specifier: ^4.5.0
         version: 4.6.4(vue@3.5.40(typescript@5.5.4))
 
+  packages/desktop-ui:
+    dependencies:
+      '@zplayer/app-core':
+        specifier: workspace:*
+        version: link:../app-core
+      '@zplayer/m3u8-strip':
+        specifier: workspace:*
+        version: link:../m3u8-strip
+      '@zplayer/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@vitejs/plugin-vue':
+        specifier: ^5.2.1
+        version: 5.2.4(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))
+      '@vitejs/plugin-vue-jsx':
+        specifier: ^4.1.1
+        version: 4.2.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))
+      naive-ui:
+        specifier: ^2.44.1
+        version: 2.45.3(vue@3.5.40(typescript@5.5.4))
+      pinia:
+        specifier: ^3.0.4
+        version: 3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4))
+      pinia-plugin-persistedstate:
+        specifier: ^3.2.3
+        version: 3.2.3(pinia@3.0.4(patch_hash=7nxknmnimojsdkj7if5qffk5li)(typescript@5.5.4)(vue@3.5.40(typescript@5.5.4)))
+      typescript:
+        specifier: 'catalog:'
+        version: 5.5.4
+      vitest:
+        specifier: 'catalog:'
+        version: 2.1.9(@types/node@26.1.2)(happy-dom@21.0.4(bufferutil@4.1.0)(utf-8-validate@6.0.6))(jsdom@16.7.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+      vue:
+        specifier: ^3.5.11
+        version: 3.5.40(typescript@5.5.4)
+      vue-router:
+        specifier: ^4.5.1
+        version: 4.6.4(vue@3.5.40(typescript@5.5.4))
+      vue-tsc:
+        specifier: 'catalog:'
+        version: 2.2.12(typescript@5.5.4)
+
   packages/m3u8-strip:
     devDependencies:
       typescript:
@@ -12836,6 +12879,17 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@vitejs/plugin-vue-jsx@4.2.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
+    dependencies:
+      '@babel/core': 7.29.7
+      '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7)
+      '@rolldown/pluginutils': 1.0.1
+      '@vue/babel-plugin-jsx': 1.5.0(@babel/core@7.29.7)
+      vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+      vue: 3.5.40(typescript@5.5.4)
+    transitivePeerDependencies:
+      - supports-color
+
   '@vitejs/plugin-vue-jsx@4.2.0(vite@6.4.3(@types/node@26.1.2)(jiti@2.7.0)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)(tsx@4.23.5)(yaml@2.9.0))(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       '@babel/core': 7.29.7
@@ -12848,6 +12902,11 @@ snapshots:
       - supports-color
 
   '@vitejs/plugin-vue@5.1.0(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
+    dependencies:
+      vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
+      vue: 3.5.40(typescript@5.5.4)
+
+  '@vitejs/plugin-vue@5.2.4(vite@5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0))(vue@3.5.40(typescript@5.5.4))':
     dependencies:
       vite: 5.4.21(@types/node@26.1.2)(lightningcss@1.32.0)(sass@1.78.0)(terser@5.49.0)
       vue: 3.5.40(typescript@5.5.4)
