@@ -29,6 +29,10 @@ httpbin 回显确认），hls.js/flv.js 走完整 CORS（ACAO + OPTIONS 预检�
    （`%LOCALAPPDATA%\com.zplayer.tauri`）、独立 dev 端口（2011 vs 2000/2001）。双端并存无端口/目录冲突。
 7. **macOS**：全部分流决策标注「Windows 实测」；WKWebView 差异（尤其 blob:/CSP/ATS 对明文 http 的差异）
    在拿到设备或 CI macOS runner 后补测，未补测前不发 macOS 包。
+8. **探针壳红线（P1 审核 F 落实）**：`--remote-debugging-port=9333` 仅限 P0 探针 dev 使用，
+   **P2 起必须用 `cfg!(debug_assertions)` 门控或从 conf 移除**，不得流入任何可发布构建（开放 CDP 端口
+   允许本地进程附着 WebView）；`probe_http` 无 HostGate（私网/localhost 门禁）是探针 by-design
+   （本就要探用户配置的源），未来若复用为通用桥必须先移植 share-server 的 HostGate 语义。
 
 ## 后果
 

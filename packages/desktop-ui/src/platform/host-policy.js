@@ -20,6 +20,7 @@
 // 注意：needsProxy 原实现用 /i（main.js PROXY_OPTIONAL_HOST_PATTERNS），needsIpc 原实现大小写
 // 敏感。hostname 一律来自 `new URL(url).hostname`，WHATWG URL 规范化为小写，/i 与否不可观测，
 // 统一按 IPC 原样（无 /i）保留，行为不变。
+// 迁移后新增行（均有意识变更并同步测试锁值）：2026-11-05 ip-api.com（P1 审核 R2，天气定位明文 HTTP）。
 export const HOST_POLICY = [
   // ===== 渲染层 IPC 分流 + 主进程可选代理（原 http.ts IPC_HOST_PATTERNS 20 条 + main.js 2 条）=====
   {

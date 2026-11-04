@@ -112,7 +112,7 @@ setAppPlatform({
   // opts.siteId 供收藏/历史条目按各自来源站解析
   cardShare: (film, opts) => openVideoCardShare(film, opts),
   // 直播播放器端差异（desktop 注入 proxyUrl 原样返回 + 原生控制条；TV 仅 proxyUrl 走 /__proxy/）
-  // 观影室集成不在此处注入,走事件总线（useLiveSync 在 desktop 薄壳桥接,见 apps/desktop/src/views/live/LivePlayer.vue）
+  // 观影室集成不在此处注入,走事件总线（useLiveSync 在 desktop 薄壳桥接,见 views/live/LivePlayer.vue）
   livePlayer: {
     proxyUrl: url => url,
     // desktop 薄壳无 #player-actions 操作栏,原生控制条补回暂停/音量/全屏（TV 有焦点导航不注入）
