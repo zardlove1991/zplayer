@@ -1,15 +1,12 @@
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { getDesktopPlatform } from '@/platform/current'
+import type { UpdatePayload as PlatformUpdatePayload } from '@/platform/types'
 
 type UpdaterState = 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
 
-interface UpdatePayload {
+/** 端内扩展字段（available）+ 平台载荷合并；apply 以平台形态为准 */
+interface UpdatePayload extends PlatformUpdatePayload {
   state?: UpdaterState
-  currentVersion?: string
-  latestVersion?: string
-  releaseNotes?: string
-  progress?: number
-  error?: string
-  portable?: boolean
   available?: boolean
 }
 
@@ -25,9 +22,9 @@ export function useAppUpdater() {
 
   const cleanups: Array<() => void> = []
 
-  function apply(payload?: UpdatePayload) {
+  function apply(payload?: PlatformUpdatePayload) {
     if (!payload || typeof payload !== 'object') return
-    if (payload.state) state.value = payload.state
+    if (payload.state) state.value = payload.state as UpdaterState
     if (typeof payload.currentVersion === 'string') currentVersion.value = payload.currentVersion
     if (typeof payload.latestVersion === 'string') latestVersion.value = payload.latestVersion
     if (typeof payload.releaseNotes === 'string') releaseNotes.value = payload.releaseNotes
@@ -37,19 +34,17 @@ export function useAppUpdater() {
   }
 
   async function refresh() {
-    const api = window.electronAPI
-    if (!api?.invoke) return
-    try { apply(await api.invoke('update:status')) } catch {}
+    if (!getDesktopPlatform().capabilities.updater) return
+    try { apply(await getDesktopPlatform().updater.status()) } catch {}
   }
 
   async function check() {
-    const api = window.electronAPI
-    if (!api?.invoke || checking.value) return
+    if (!getDesktopPlatform().capabilities.updater || checking.value) return
     checking.value = true
     state.value = 'checking'
     error.value = ''
     try {
-      apply(await api.invoke('update:check'))
+      apply(await getDesktopPlatform().updater.check())
     } catch (e: any) {
       state.value = 'error'
       error.value = e?.message || '检查更新失败'
@@ -59,38 +54,23 @@ export function useAppUpdater() {
   }
 
   async function download() {
-    const api = window.electronAPI
-    if (!api?.invoke) return
-    try { apply(await api.invoke('update:download')) } catch {}
+    if (!getDesktopPlatform().capabilities.updater) return
+    try { apply(await getDesktopPlatform().updater.download()) } catch {}
   }
 
   async function cancel() {
-    const api = window.electronAPI
-    if (!api?.invoke) return
-    try { apply(await api.invoke('update:cancel')) } catch {}
+    if (!getDesktopPlatform().capabilities.updater) return
+    try { apply(await getDesktopPlatform().updater.cancel()) } catch {}
   }
 
   async function install() {
-    const api = window.electronAPI
-    if (!api?.invoke) return
-    try { await api.invoke('update:install') } catch {}
+    if (!getDesktopPlatform().capabilities.updater) return
+    try { await getDesktopPlatform().updater.install() } catch {}
   }
 
   function bind() {
-    const api = window.electronAPI
-    if (!api?.on) return
-    const channels = [
-      'update:checking',
-      'update:available',
-      'update:not-available',
-      'update:download-progress',
-      'update:downloaded',
-      'update:error',
-    ] as const
-    for (const channel of channels) {
-      const off = api.on(channel, (payload) => apply(payload))
-      cleanups.push(off)
-    }
+    const off = getDesktopPlatform().updater.onEvent(payload => apply(payload))
+    cleanups.push(off)
     refresh()
   }
 

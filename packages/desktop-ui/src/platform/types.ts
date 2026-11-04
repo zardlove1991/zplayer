@@ -64,12 +64,50 @@ export interface DesktopBootBridge {
   done(): Promise<void>
 }
 
+/** SSE 流式请求（AI 对话等）：preload 具名方法 streamFetch，返回中止句柄。 */
+export interface DesktopStreamBridge {
+  streamFetch(
+    options: { url: string, method: string, headers: Record<string, string>, body: string, timeout: number },
+    handlers: { onChunk(chunk: string): void, onDone(): void, onError(err: Error): void },
+  ): { abort(): void }
+}
+
+/** 更新器载荷（useAppUpdater apply 的入参形态，字段全部可选渐进生效） */
+export interface UpdatePayload {
+  state?: string
+  currentVersion?: string
+  latestVersion?: string
+  releaseNotes?: string
+  progress?: number
+  error?: string
+  portable?: boolean
+}
+
+export interface DesktopUpdaterBridge {
+  status(): Promise<UpdatePayload>
+  check(): Promise<UpdatePayload>
+  download(): Promise<UpdatePayload>
+  cancel(): Promise<UpdatePayload>
+  install(): Promise<void>
+  /** 六个更新事件统一归一为 payload 回调；返回解绑函数 */
+  onEvent(callback: (payload: UpdatePayload) => void): Unsubscribe
+}
+
+/** 全局快捷键读写（GlobalShortcutsConfig 形态由 store 侧定型，桥保持宽松） */
+export interface DesktopShortcutBridge {
+  get(): Promise<{ config: any, status: any }>
+  set(config: any): Promise<{ ok: boolean, error?: string, config?: any, status?: any }>
+}
+
 export interface DesktopPlatform {
   capabilities: Readonly<DesktopCapabilities>
   network: DesktopNetworkBridge
   window: DesktopWindowBridge
   novel: DesktopNovelBridge
   boot: DesktopBootBridge
+  stream: DesktopStreamBridge
+  updater: DesktopUpdaterBridge
+  shortcuts: DesktopShortcutBridge
   videoCache: VideoCachePlatform
   legacy: DesktopLegacyBridge
 }

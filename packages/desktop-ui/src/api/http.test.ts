@@ -1,14 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { FetchHttpClient } from './http'
+import { setDesktopPlatform } from '@/platform/current'
+import type { DesktopPlatform } from '@/platform/types'
 
-// http.ts 现在按域名分流：受限域名（见 IPC_HOST_PATTERNS）走 IPC 委托主进程 Node fetch，
-// 其他域名走渲染层 web fetch。vitest node 环境无 window/fetch，stub 出来并 mock 两条路径，
-// 断言各自被调用 + body 序列化（两条路径共用序列化逻辑）。
+// http.ts 按域名分流：受限域名（host-policy needsIpc）走平台网络桥（Task 6 起经
+// getDesktopPlatform().network，Electron 适配器再映射 zplayer:fetch 通道——通道映射
+// 断言在 apps/desktop/src/platform/electron.test.ts），其他域名走渲染层 web fetch。
+// vitest node 环境无 window/fetch，stub 平台与 fetch 并断言各自被调用 + body 序列化。
+const networkRequest = vi.fn(async () => ({ statusCode: 200, data: {} }))
+
 beforeEach(() => {
-  ;(globalThis as any).window = globalThis
-  ;(globalThis as any).electronAPI = {
-    invoke: vi.fn(async () => ({ statusCode: 200, data: {} })),
-  }
+  networkRequest.mockClear()
+  setDesktopPlatform({
+    network: { request: networkRequest },
+  } as unknown as DesktopPlatform)
   ;(globalThis as any).fetch = vi.fn(async () => ({
     status: 200,
     headers: new Headers({ 'content-type': 'application/json' }),
@@ -18,35 +23,28 @@ beforeEach(() => {
 })
 
 describe('FetchHttpClient body 编码', () => {
-  it('受限域名（夸克）走 IPC + URLSearchParams', async () => {
+  it('受限域名（夸克）走平台网络桥 + URLSearchParams', async () => {
     const client = new FetchHttpClient()
     await client.post('https://vt.quark.cn/search', { submit: '', type: 'articlename', s: '斗破苍穹' }, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     })
-    const invokeCalls = (globalThis as any).electronAPI.invoke.mock.calls
-    const fetchCalls = (globalThis as any).fetch.mock.calls
-    expect(invokeCalls.length).toBe(1)
-    expect(fetchCalls.length).toBe(0)
-    expect(invokeCalls[0][0]).toBe('zplayer:fetch')
-    expect(invokeCalls[0][1].body).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
+    const calls = networkRequest.mock.calls
+    expect(calls.length).toBe(1)
+    expect(calls[0][0].url).toBe('https://vt.quark.cn/search')
+    expect(calls[0][0].data).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
   })
 
-  it('腾讯天气（wis.qq.com）走 IPC 绕 Origin 校验', async () => {
+  it('腾讯天气（wis.qq.com）走平台网络桥绕 Origin 校验', async () => {
     const client = new FetchHttpClient()
     await client.get('https://wis.qq.com/weather/common?source=xw&province=北京&city=北京')
-    const invokeCalls = (globalThis as any).electronAPI.invoke.mock.calls
-    const fetchCalls = (globalThis as any).fetch.mock.calls
-    expect(invokeCalls.length).toBe(1)
-    expect(fetchCalls.length).toBe(0)
-    expect(invokeCalls[0][0]).toBe('zplayer:fetch')
+    expect(networkRequest.mock.calls.length).toBe(1)
   })
 
   it('非受限域名走渲染层 web fetch + JSON', async () => {
     const client = new FetchHttpClient()
     await client.post('https://api.example.com/x', { a: 1 })
-    const invokeCalls = (globalThis as any).electronAPI.invoke.mock.calls
     const fetchCalls = (globalThis as any).fetch.mock.calls
-    expect(invokeCalls.length).toBe(0)
+    expect(networkRequest.mock.calls.length).toBe(0)
     expect(fetchCalls.length).toBe(1)
     const [, init] = fetchCalls[0]
     expect(init.method).toBe('POST')

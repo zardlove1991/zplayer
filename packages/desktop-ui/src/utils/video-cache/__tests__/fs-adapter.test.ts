@@ -1,35 +1,40 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createVideoCachePlatform, toFileUrl } from '../fs-adapter'
+import type { DesktopCapabilities, DesktopLegacyBridge, DesktopNetworkBridge } from '@/platform/types'
 
 /**
- * 桌面端 fsIo adapter 测试（C11 commit 3 新增，桌面首个 video-cache 测试之外的
- * adapter 契约锁）：mock window.electronAPI.invoke，验证通道名与 payload 形状
+ * 桌面端 fsIo adapter 测试（C11 commit 3，P1 Task 6 起改工厂构造）：
+ * mock legacy.invoke，验证通道名与 payload 形状
  * （主进程 zplayer-cache:* 契约零改动红线的渲染侧锁）+ toFileUrl 编码 + 磁盘探测兜底。
  */
 
 const invoke = vi.fn()
 
-beforeEach(() => {
-  invoke.mockReset()
-  ;(globalThis as any).window = { electronAPI: { invoke } }
-})
-
-afterEach(() => {
-  vi.restoreAllMocks()
-  delete (globalThis as any).window
-})
-
-async function importAdapter() {
-  return import('../fs-adapter')
+function buildPlatform(overrides?: Partial<DesktopCapabilities>) {
+  const bridge: DesktopLegacyBridge = { invoke: invoke as any, on: vi.fn(() => vi.fn()) }
+  const network = {
+    request: vi.fn(), getDohConfig: vi.fn(), setDohConfig: vi.fn(), speedTest: vi.fn(),
+  } as unknown as DesktopNetworkBridge
+  const capabilities: DesktopCapabilities = {
+    settingsNavigation: true,
+    videoCache: true,
+    localNovel: true,
+    updater: true,
+    globalShortcuts: true,
+    legacyServices: true,
+    ...overrides,
+  }
+  return createVideoCachePlatform(bridge, network, capabilities)
 }
 
 describe('desktop fs-adapter fsIo 契约', () => {
   it('cacheRoot 契约：zplayer-cache（数据兼容红线，主进程按此拼 userData）', async () => {
-    const { videoCachePlatform } = await importAdapter()
+    const videoCachePlatform = buildPlatform()
     expect(videoCachePlatform.fsIo.cacheRoot()).toBe('zplayer-cache')
   })
 
   it('ensureDir/writeTextFile/readTextFile/fileExists/listDir 通道名与 payload', async () => {
-    const { videoCachePlatform } = await importAdapter()
+    const videoCachePlatform = buildPlatform()
     invoke.mockResolvedValue(null)
     await videoCachePlatform.fsIo.ensureDir('a/b')
     expect(invoke).toHaveBeenCalledWith('zplayer-cache:ensure-dir', { path: 'a/b' })
@@ -44,7 +49,7 @@ describe('desktop fs-adapter fsIo 契约', () => {
   })
 
   it('downloadBinary 透传 url/path/timeout/token/keepPart（默认 30s / false），cancelDownload 按 token', async () => {
-    const { videoCachePlatform } = await importAdapter()
+    const videoCachePlatform = buildPlatform()
     invoke.mockResolvedValue(123)
     const bytes = await videoCachePlatform.fsIo.downloadBinary('http://x/s.ts', 'a/00000.ts')
     expect(bytes).toBe(123)
@@ -60,7 +65,7 @@ describe('desktop fs-adapter fsIo 契约', () => {
   })
 
   it('scanMetas 透传 excludeDirs（video reconcile 排除 music/novel/comic 子树）', async () => {
-    const { videoCachePlatform } = await importAdapter()
+    const videoCachePlatform = buildPlatform()
     invoke.mockResolvedValue([])
     await videoCachePlatform.fsIo.scanMetas('zplayer-cache', ['music', 'novel', 'comic'])
     expect(invoke).toHaveBeenCalledWith('zplayer-cache:scan-metas', {
@@ -70,28 +75,25 @@ describe('desktop fs-adapter fsIo 契约', () => {
   })
 
   it('readDiskInfo：IPC 失败兜底 { total: 0, free: 0 }（不抛）', async () => {
-    const { videoCachePlatform } = await importAdapter()
+    const videoCachePlatform = buildPlatform()
     invoke.mockRejectedValueOnce(new Error('statfs failed'))
     await expect(videoCachePlatform.fsIo.readDiskInfo()).resolves.toEqual({ total: 0, free: 0 })
     invoke.mockResolvedValueOnce({ total: 1, free: 2 })
     await expect(videoCachePlatform.fsIo.readDiskInfo()).resolves.toEqual({ total: 1, free: 2 })
   })
 
-  it('toFileUrl 编码路径段为 zplayer-cache:// URL（中文/空格/括号）', async () => {
-    const { toFileUrl } = await importAdapter()
+  it('toFileUrl 编码路径段为 zplayer-cache:// URL（中文/空格/括号）', () => {
     expect(toFileUrl('zplayer-cache/剧 (a1b2c3)/EP01-第一集/manifest.m3u8'))
       .toBe(`zplayer-cache://local/zplayer-cache/${encodeURIComponent('剧')}%20(${encodeURIComponent('a1b2c3')})/${encodeURIComponent('EP01-第一集')}/manifest.m3u8`)
   })
 
-  it('isSupported：无 electronAPI 时 false（download() 早退依据）', async () => {
-    const { videoCachePlatform } = await importAdapter()
-    expect(videoCachePlatform.isSupported()).toBe(true)
-    ;(globalThis as any).window = {}
-    expect(videoCachePlatform.isSupported()).toBe(false)
+  it('isSupported：capabilities.videoCache 关闭时 false（download() 早退依据）', () => {
+    expect(buildPlatform().isSupported()).toBe(true)
+    expect(buildPlatform({ videoCache: false }).isSupported()).toBe(false)
   })
 
   it('scope A 确认恒 true（桌面不计费流量，语义不变）', async () => {
-    const { videoCachePlatform } = await importAdapter()
+    const videoCachePlatform = buildPlatform()
     await expect(videoCachePlatform.ui.confirmMeteredDownload()).resolves.toBe(true)
   })
 })

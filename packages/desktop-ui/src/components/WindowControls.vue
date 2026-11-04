@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { getDesktopPlatform } from '@/platform/current'
 
 const isMaximized = ref(false)
 const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
 
-async function refresh() { isMaximized.value = await window.electronAPI?.isMaximized() || false }
+async function refresh() { isMaximized.value = await getDesktopPlatform().window.isMaximized() || false }
 onMounted(async () => {
   await refresh()
-  window.electronAPI?.onMaximizedChange?.(refresh)
+  // 与旧行为一致：订阅不退订（组件与窗口同生命周期）
+  getDesktopPlatform().window.onMaximizedChange(refresh)
 })
 
-function minimize() { window.electronAPI?.minimizeWindow?.() }
-async function maximize() { window.electronAPI?.maximizeWindow?.(); await refresh() }
-function close() { window.electronAPI?.closeWindow?.() }
+function minimize() { getDesktopPlatform().window.minimize() }
+async function maximize() { getDesktopPlatform().window.maximize(); await refresh() }
+function close() { getDesktopPlatform().window.close() }
 </script>
 
 <template>

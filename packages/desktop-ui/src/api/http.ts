@@ -14,6 +14,8 @@ import type {
   HttpStreamRequestOptions,
 } from '@zplayer/shared/core'
 import { hostNeedsIpc } from '@/platform/host-policy.js'
+import { getDesktopPlatform } from '@/platform/current'
+import { DesktopPlatformError } from '@/platform/types'
 
 // 兼容 re-export：desktop 代码继续 from '@/api/http' 取这些
 export type { HttpClient, HttpRequestOptions, HttpResponse } from '@zplayer/shared/core'
@@ -52,6 +54,11 @@ export function redactSecretQuery(url: string): string {
  */
 export function classifyFetchRejection(err: unknown, url: string): HttpError {
   if (isHttpError(err)) return err
+  // 平台桥错误（Task 6）：适配器已映射稳定错误码；超时由错误消息判定（与 Electron 前缀判定同语义）
+  if (err instanceof DesktopPlatformError) {
+    const kind = err.message.includes('Request timeout') ? 'timeout' : 'network'
+    return new HttpError({ kind, url, raw: err.message })
+  }
   const raw = err instanceof Error ? err.message : String(err)
   if (err instanceof DOMException && err.name === 'AbortError') {
     return new HttpError({ kind: 'timeout', url, raw: raw || 'AbortError' })
@@ -80,14 +87,14 @@ async function viaIpcFetch<T = any>(
 ): Promise<HttpResponse<T>> {
   let result: { data: T, statusCode: number }
   try {
-    result = await window.electronAPI.invoke('zplayer:fetch', {
+    result = await getDesktopPlatform().network.request({
       url,
       method,
       headers,
-      body,
+      data: body,
       timeout: options.timeout || 12000,
       responseType: options.responseType,
-    })
+    }) as { data: T, statusCode: number }
   }
   catch (err) {
     throw classifyFetchRejection(err, url)
@@ -101,11 +108,8 @@ async function viaIpcFetch<T = any>(
 // DoH 开关面：模块级懒取一次（进程生命周期内配置只随重启变），失败按禁用处理
 let dohReroutePromise: Promise<boolean> | null = null
 function isDohRerouteEnabled(): Promise<boolean> {
-  // electronAPI?.invoke 在 electronAPI 缺失（preload 挂载失败）时是 undefined，
-  // 直接 .then 会同步抛 TypeError 替换掉外层已分类的网络错误——必须显式兜 Promise
-  dohReroutePromise ??= (window.electronAPI
-    ? (window.electronAPI.invoke('zplayer:doh:get') as Promise<any>)
-    : Promise.resolve(undefined))
+  // 平台桥未注入（preload 挂载失败/纯浏览器）时按禁用处理，与旧 electronAPI 缺失语义一致
+  dohReroutePromise ??= getDesktopPlatform().network.getDohConfig()
     .then(cfg => !!cfg?.active)
     .catch(() => false)
   return dohReroutePromise
@@ -262,14 +266,16 @@ export function fetchResourceAsDataUrl(url: string): Promise<string> {
   }
   const task = (async (): Promise<string> => {
     try {
-      const result = await window.electronAPI.invoke('zplayer:fetch', {
+      const result = await getDesktopPlatform().network.request({
         url,
         method: 'GET',
+        data: undefined,
+        headers: {},
         responseType: 'arraybuffer',
         timeout: 15000,
       })
       if (result && result.statusCode >= 200 && result.statusCode < 300 && result.data) {
-        const mime = String(result.contentType || '').split(';')[0].trim() || 'image/jpeg'
+        const mime = String((result as any).contentType || '').split(';')[0].trim() || 'image/jpeg'
         return `data:${mime};base64,${result.data}`
       }
       // 非 2xx：从缓存移除，下次重新尝试 IPC（避免一次 404 永久占槽）
@@ -383,7 +389,7 @@ function ipcStreamRequest(
   timeout: number,
   handlers: HttpStreamHandlers,
 ): HttpStreamRequest {
-  const stop = window.electronAPI.streamFetch(
+  const stop = getDesktopPlatform().stream.streamFetch(
     { url, method: 'POST', headers, body, timeout },
     {
       onChunk: (chunk: string) => handlers.onChunk(chunk),
@@ -391,5 +397,5 @@ function ipcStreamRequest(
       onError: (err: Error) => handlers.onError(err),
     },
   )
-  return { abort: () => stop() }
+  return { abort: () => stop.abort() }
 }

@@ -1,5 +1,6 @@
 import { reactive, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
+import { getDesktopPlatform } from '@/platform/current'
 
 export type GlobalShortcutAction =
   | 'playPause'
@@ -66,12 +67,12 @@ export const useGlobalShortcutsStore = defineStore('global-shortcuts-config', ()
   }
 
   async function load() {
-    const api = window.electronAPI
-    if (!api?.invoke || loading.value) return
+    const platform = getDesktopPlatform()
+    if (!platform.capabilities.globalShortcuts || loading.value) return
     loading.value = true
     try {
       // preload.invoke 未暴露泛型参数,返回类型用 as 定型
-      const result = await api.invoke('shortcuts:get') as {
+      const result = await platform.shortcuts.get() as {
         config: GlobalShortcutsConfig
         status: Partial<GlobalShortcutRegistrationStatus>
       }
@@ -87,15 +88,12 @@ export const useGlobalShortcutsStore = defineStore('global-shortcuts-config', ()
   }
 
   async function save(next: GlobalShortcutsConfig = { ...config }) {
-    const api = window.electronAPI
-    if (!api?.invoke || saving.value) return false
+    const platform = getDesktopPlatform()
+    if (!platform.capabilities.globalShortcuts || saving.value) return false
     saving.value = true
     try {
       // preload.invoke 未暴露泛型参数,返回类型用 as 定型
-      const result = await api.invoke(
-        'shortcuts:set',
-        next,
-      ) as {
+      const result = await platform.shortcuts.set(next) as {
         ok: boolean
         error?: string
         config: GlobalShortcutsConfig

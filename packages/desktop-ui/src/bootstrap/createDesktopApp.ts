@@ -121,28 +121,19 @@ setAppPlatform({
 })
 
 // 注入本地小说全文读取（本地 TXT 导入的伪书源 site=local 用）：
-// 文本在 userData/local-novels/<bookId>.txt，经主进程 IPC 读回。
+// 文本在 userData/local-novels/<bookId>.txt，经平台 novel 桥读写（Task 6：不再读 electronAPI）。
 setNovelLocalTextLoader(async (bookId) => {
-  const api = (window).electronAPI
-  if (!api?.invoke) return ''
-  const res = await api.invoke('zplayer-novel:local-read', { bookId })
-  return (res && res.text) || ''
+  return await platform.novel.readText(bookId)
 })
 
 // 注入本地书平台 IO（选文件 / 存取删全文），导入编排 importLocalNovelFromPicker 用
 setNovelLocalPlatformIO({
-  pickFile: async () => {
-    const api = (window).electronAPI
-    if (!api?.invoke) throw new Error('当前环境不支持导入本地书')
-    const res = await api.invoke('zplayer-novel:local-pick')
-    if (!res || res.canceled) return null
-    return { fileName: res.fileName, text: res.text }
+  pickFile: () => platform.novel.pickFile(),
+  saveText: async (bookId: string, text: string) => {
+    await platform.novel.saveText(bookId, text)
   },
-  saveText: async (bookId, text) => {
-    await (window).electronAPI.invoke('zplayer-novel:local-save', { bookId, text })
-  },
-  deleteText: async (bookId) => {
-    await (window).electronAPI.invoke('zplayer-novel:local-delete', { bookId })
+  deleteText: async (bookId: string) => {
+    await platform.novel.deleteText(bookId)
   },
 })
 

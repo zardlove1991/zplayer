@@ -1,8 +1,10 @@
 // apps/desktop/src/api/__tests__/doh-fallback.test.ts
-// DoH 降级重试：web fetch 网络失败 + DoH 开启 → 经 zplayer:fetch 走主进程重试一次；
-// DoH 关闭 / 非网络错误不降级。window.electronAPI 与 global fetch 均为本文件内桩。
+// DoH 降级重试：web fetch 网络失败 + DoH 开启 → 经平台网络桥重试一次；
+// DoH 关闭 / 非网络错误不降级。平台桥与 global fetch 均为本文件内桩（P1 Task 6 起走契约）。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FetchHttpClient, resetDohRerouteForTest } from '../http'
+import { setDesktopPlatform } from '@/platform/current'
+import type { DesktopPlatform } from '@/platform/types'
 
 type InvokePayload = { url: string, method: string, headers: Record<string, string>, body?: string }
 
@@ -12,14 +14,18 @@ function stubEnv(opts: { dohActive: boolean, webFetch: () => Promise<Response>, 
     if (opts.ipcError) throw opts.ipcError
     return opts.ipcResult ?? { data: { from: 'ipc' }, statusCode: 200 }
   })
-  ;(globalThis as any).window = { electronAPI: { invoke } }
+  setDesktopPlatform({
+    network: {
+      getDohConfig: () => invoke('zplayer:doh:get'),
+      request: options => invoke('zplayer:fetch', options as InvokePayload),
+    },
+  } as unknown as DesktopPlatform)
   vi.stubGlobal('fetch', vi.fn(opts.webFetch))
   return { invoke }
 }
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  delete (globalThis as any).window
   resetDohRerouteForTest()
 })
 
