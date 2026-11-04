@@ -18,7 +18,7 @@ describe('global shortcuts store', () => {
       },
       shortcuts: {
         get: () => invoke('shortcuts:get'),
-        set: (config) => invoke('shortcuts:set', config),
+        set: (config: any) => invoke('shortcuts:set', config),
       },
     } as unknown as DesktopPlatform)
   }

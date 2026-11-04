@@ -9,7 +9,7 @@ import type { DesktopPlatform } from '@/platform/types'
 type InvokePayload = { url: string, method: string, headers: Record<string, string>, body?: string }
 
 function stubEnv(opts: { dohActive: boolean, webFetch: () => Promise<Response>, ipcResult?: { data: any, statusCode: number }, ipcError?: Error }) {
-  const invoke = vi.fn(async (channel: string, _payload: InvokePayload) => {
+  const invoke = vi.fn(async (channel: string, _payload?: InvokePayload) => {
     if (channel === 'zplayer:doh:get') return { active: opts.dohActive }
     if (opts.ipcError) throw opts.ipcError
     return opts.ipcResult ?? { data: { from: 'ipc' }, statusCode: 200 }
@@ -17,7 +17,7 @@ function stubEnv(opts: { dohActive: boolean, webFetch: () => Promise<Response>, 
   setDesktopPlatform({
     network: {
       getDohConfig: () => invoke('zplayer:doh:get'),
-      request: options => invoke('zplayer:fetch', options as InvokePayload),
+      request: (options: InvokePayload) => invoke('zplayer:fetch', options),
     },
   } as unknown as DesktopPlatform)
   vi.stubGlobal('fetch', vi.fn(opts.webFetch))

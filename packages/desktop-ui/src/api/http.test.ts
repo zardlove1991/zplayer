@@ -7,7 +7,7 @@ import type { DesktopPlatform } from '@/platform/types'
 // getDesktopPlatform().network，Electron 适配器再映射 zplayer:fetch 通道——通道映射
 // 断言在 apps/desktop/src/platform/electron.test.ts），其他域名走渲染层 web fetch。
 // vitest node 环境无 window/fetch，stub 平台与 fetch 并断言各自被调用 + body 序列化。
-const networkRequest = vi.fn(async () => ({ statusCode: 200, data: {} }))
+const networkRequest = vi.fn(async (_options?: Record<string, unknown>) => ({ statusCode: 200, data: {} }))
 
 beforeEach(() => {
   networkRequest.mockClear()
