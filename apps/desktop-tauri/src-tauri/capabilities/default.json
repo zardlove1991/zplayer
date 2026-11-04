@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-capability",
+  "description": "P0 仅允许主窗口使用核心 API；探针命令由 Rust handler 显式暴露",
+  "windows": ["main", "secondary"],
+  "permissions": ["core:default"]
+}
