@@ -27,9 +27,9 @@
 | 指标 | 结果（3 次中位数） | 备注 |
 | --- | --- | --- |
 | 安装包字节数 | **118,301,368**（≈112.8 MB，`ZPlayer-Setup-1.1.8.exe`） | electron-builder NSIS x64，compression=maximum |
-| 冷启动秒数 | 待测（×3 需真机点击） | 双击安装版 exe；`Get-Process ZPlayer*` 收集全部进程 |
-| 空闲 5 分钟内存 | 待测（×3 需真机） | 主窗打开不动 5 分钟后测 |
-| 播放 5 分钟内存 | 待测（Windows: `Get-Process ZPlayer*`） | 播放任一视频 5 分钟后测 |
+| 冷启动秒数 | Tauri 探针 871/**728**/714ms；Electron 沙箱 281/**266**/263ms（口径=spawn→CDP 就绪，可交互的近似下界） | 双击安装版口径留待人工补测 |
+| 空闲 5 分钟内存 | Electron 沙箱 ≈**690 MB**（6 进程） | Tauri 空闲未单测 |
+| 播放 5 分钟内存 | Tauri **762→754 MB**（9 进程，HLS 634s 流 ~5min，稳定无增长） | Electron 播放未测（沙箱无源，需人工点播） |
 
 ### Windows 实测记录
 

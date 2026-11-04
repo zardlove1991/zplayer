@@ -11,10 +11,10 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "ZPlayer Tauri Probe", "width": 1100, "height": 760 },
-      { "label": "secondary", "title": "ZPlayer Tauri Storage Probe", "width": 720, "height": 560 }
+      { "label": "main", "title": "ZPlayer Tauri Probe", "width": 1100, "height": 760, "additionalBrowserArgs": "--remote-debugging-port=9333" },
+      { "label": "secondary", "title": "ZPlayer Tauri Storage Probe", "width": 720, "height": 560, "additionalBrowserArgs": "--remote-debugging-port=9333" }
     ],
-    "security": { "csp": "default-src 'self'; img-src 'self' data: https: http:; media-src 'self' https: http: zplayerprobe:; connect-src 'self' https: http: ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'" }
+    "security": { "csp": "default-src 'self'; img-src 'self' data: https: http:; media-src 'self' blob: https: http: zplayerprobe:; connect-src 'self' https: http: ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'" }
   },
   "bundle": { "active": false, "icon": ["icons/icon.ico"] }
 }
