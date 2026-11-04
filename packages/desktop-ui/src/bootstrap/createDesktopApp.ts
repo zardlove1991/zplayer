@@ -6,18 +6,19 @@ import { useFilm } from '@zplayer/shared/video'
 import { aggregatedSearch, setNovelLocalTextLoader, setNovelLocalPlatformIO } from '@zplayer/shared/novel'
 import { searchComic } from '@zplayer/shared/comic'
 import { getAllMusicPlatforms, getMusicAdapter, useMusicStore } from '@zplayer/shared/music'
-import { useMusicPlayer } from './composables/useMusicPlayer'
-import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from './api/http'
+import { useMusicPlayer } from '../composables/useMusicPlayer'
+import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from '../api/http'
 import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
-import { videoCachePlatform } from './utils/video-cache/fs-adapter'
+import { setDesktopPlatform } from '../platform/current'
+import type { DesktopPlatform } from '../platform/types'
 // 频道探活传输层（批次 F）：渲染层 fetch 实现 shared ChannelProbeTransport
-import { installChannelProbeTransport } from './utils/channel-probe-transport'
-import { createUniGlobal } from './uni-global'
-import './style.css'
+import { installChannelProbeTransport } from '../utils/channel-probe-transport'
+import { createUniGlobal } from '../uni-global'
+import '../style.css'
 // UnoCSS 按需生成的虚拟样式表（shortcuts/theme 见 packages/app-core/uno.config.ts）
 import 'uno.css'
-import App from './App.vue'
-import router from './router'
+import App from '../App.vue'
+import router from '../router'
 import { useSettingStore, useSiteStore, useHistoryStore } from '@zplayer/shared/video'
 // emby store 自绑定 server-lookup（adapter 已与 pinia 解耦，启动期必须加载注册，
 // 否则 emby 源探测/播放报「服务器不存在」）
@@ -35,21 +36,44 @@ import CacheAllButton from '@/components/detail/CacheAllButton.vue'
 
 // 注入 PlatformHttp：FetchHttpClient fetch 包装（Electron 完整 Chromium 无 CORS/ATS，请求直连），
 // proxyUrl/proxyResourceUrl 原样返回（无需 /__proxy/）。任何 store/adapter 调用 http 前执行（模块顶层最早）。
-setPlatformHttp({
-  client: new FetchHttpClient(),
-  proxyUrl,
-  proxyResourceUrl,
-  streamRequest,
-})
+export { runDesktopBootstrap } from './runDesktopBootstrap'
+import { runDesktopBootstrap } from './runDesktopBootstrap'
 
-// 注入 video-cache 平台缝（C11）：缓存根 'zplayer-cache' + statfs 磁盘探测。
-// 必须在任何 store/queue 使用前（模块顶层，与 setPlatformHttp 同位）。
-setVideoCachePlatform(videoCachePlatform)
+export function createDesktopApp(platform: DesktopPlatform) {
+  runDesktopBootstrap({
+    setPlatform: () => setDesktopPlatform(platform),
+    setHttp: () => setPlatformHttp({ client: new FetchHttpClient(), proxyUrl, proxyResourceUrl, streamRequest }),
+    setStorage: () => setPlatformStorage(createLocalStoragePlatform()),
+  })
+  setVideoCachePlatform(platform.videoCache)
+  return mountDesktopApplication(platform)
+}
 
-// 注入频道探活传输层（批次 F）：Live 页分片级探活入口由此可用（TV/mobile 不注入则入口隐藏）。
-installChannelProbeTransport()
+export function createLocalStoragePlatform() {
+  return {
+    getSync: (key: string) => {
+      try {
+        const raw = localStorage.getItem(key)
+        if (raw == null) return null
+        try {
+          return JSON.parse(raw)
+        } catch {
+          return raw // 历史裸字符串（如旧版直接 setItem 的 device-id）原样返回，避免一次性换 id
+        }
+      } catch { return null }
+    },
+    setSync: (key: string, value: string) => {
+      try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { console.warn('[storage] setSync failed:', key, e) }
+    },
+    removeSync: (key: string) => { localStorage.removeItem(key) },
+  }
+}
 
-// 注入 AppPlatformConfig：app-core 共享视图的平台差异。
+export function mountDesktopApplication(platform: DesktopPlatform) {
+  // 注入频道探活传输层（批次 F）：Live 页分片级探活入口由此可用（TV/mobile 不注入则入口隐藏）。
+  installChannelProbeTransport()
+
+  // 注入 AppPlatformConfig：app-core 共享视图的平台差异。
 // imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；
 // syncAfterMutation 挂 WebDAV 同步（tv 端不注入，共享视图用 ?. 跳过）。
 setAppPlatform({
@@ -93,25 +117,6 @@ setAppPlatform({
     // desktop 薄壳无 #player-actions 操作栏,原生控制条补回暂停/音量/全屏（TV 有焦点导航不注入）
     nativeControls: true,
   },
-})
-
-// 注入 PlatformStorage：EPG 缓存等 shared store 内部调 getStorageSync/setStorageSync。
-setPlatformStorage({
-  getSync: (key) => {
-    try {
-      const raw = localStorage.getItem(key)
-      if (raw == null) return null
-      try {
-        return JSON.parse(raw)
-      } catch {
-        return raw // 历史裸字符串（如旧版直接 setItem 的 device-id）原样返回，避免一次性换 id
-      }
-    } catch { return null }
-  },
-  setSync: (key, value) => {
-    try { localStorage.setItem(key, JSON.stringify(value)) } catch (e) { console.warn('[storage] setSync failed:', key, e) }
-  },
-  removeSync: (key) => { localStorage.removeItem(key) },
 })
 
 // 注入本地小说全文读取（本地 TXT 导入的伪书源 site=local 用）：
@@ -233,8 +238,8 @@ app.mount('#app')
 // 复用主窗口的 Pinia site store / shared adapter 搜索当前站点，并跳转详情。
 // 搜索桥通用骨架（C15 收编）：空参短路 → 搜索 → 截前 3 条 → DTO → 失败静默 []。
 // 四路搜索（影视/小说/漫画/音乐）只有取数与 DTO 映射不同，勿再复制整个 try/catch 骨架。
-function petSearch(name, fetchList, toDto) {
-  return async (keyword) => {
+function petSearch(name: string, fetchList: (kw: string) => Promise<any[]>, toDto: (item: any) => unknown) {
+  return async (keyword: string) => {
     try {
       const kw = String(keyword || '').trim()
       if (!kw) return []
@@ -317,11 +322,11 @@ window.__petBridge = {
       duration: s.duration || 0,
       vip: !!s.vip,
     })),
-  openDetail(id) {
+  openDetail(id: unknown) {
     if (!id) return
     router.push({ path: '/detail/' + encodeURIComponent(String(id)) })
   },
-  openNovelDetail(payload) {
+  openNovelDetail(payload: any) {
     if (!payload || !payload.site || !payload.bookId) return
     router.push({
       path: '/novel/detail',
@@ -333,7 +338,7 @@ window.__petBridge = {
       },
     })
   },
-  openComicDetail(payload) {
+  openComicDetail(payload: any) {
     if (!payload || !payload.site || !payload.bookId) return
     router.push({
       path: '/comic/detail',
@@ -345,7 +350,7 @@ window.__petBridge = {
       },
     })
   },
-  async playMusic(song) {
+  async playMusic(song: any) {
     try {
       if (!song || !song.id) return false
       await useMusicPlayer().playSong(song)
@@ -356,4 +361,7 @@ window.__petBridge = {
       return false
     }
   },
+  }
+
+  return { app, pinia, router }
 }

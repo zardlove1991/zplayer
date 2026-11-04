@@ -1,1 +1,4 @@
-import '@zplayer/desktop-ui/entries/main'
+import { createDesktopApp } from '@zplayer/desktop-ui'
+import { createElectronPlatform } from './platform/electron'
+
+createDesktopApp(createElectronPlatform())

@@ -10,7 +10,6 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./entries/main": "./src/main.js",
     "./entries/pet": "./src/pet/main.js",
     "./entries/lyric": "./src/lyric/main.js",
     "./entries/boot": "./src/boot/main.ts"
