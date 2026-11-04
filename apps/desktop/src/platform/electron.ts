@@ -1,4 +1,5 @@
 import type { DesktopPlatform } from '@zplayer/desktop-ui'
+import { setEdgeTtsBridge } from '@zplayer/shared/novel'
 import { videoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 
 export function createElectronPlatform(): DesktopPlatform {
@@ -6,6 +7,15 @@ export function createElectronPlatform(): DesktopPlatform {
     if (!window.electronAPI) throw new Error('Electron preload 未就绪')
     return window.electronAPI
   }
+  // Edge TTS 显式桥（P1 Task 5）：shared 不再嗅探 electronAPI；桥方法惰性调 api()，
+  // 未注入/非 Electron 环境下 bridgeAvailable()=false 自然回退其他传输
+  setEdgeTtsBridge({
+    open: url => api().invoke('zplayer:tts:open', { url }),
+    send: (channelId, text) => api().invoke('zplayer:tts:send', { channelId, text }),
+    close: channelId => api().invoke('zplayer:tts:close', { channelId }),
+    // preload 的 onTtsFrame 载荷声明为 unknown（宽松 d.ts）；运行时实为 BridgeFramePayload（见 preload.cjs 注释）
+    onFrame: callback => api().onTtsFrame(callback as unknown as (payload: unknown) => void),
+  })
   return {
     capabilities: {
       settingsNavigation: true,

@@ -77,6 +77,7 @@ export function mountDesktopApplication(platform: DesktopPlatform) {
 // imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；
 // syncAfterMutation 挂 WebDAV 同步（tv 端不注入，共享视图用 ?. 跳过）。
 setAppPlatform({
+  settingsNavigation: platform.capabilities.settingsNavigation,
   imageUrl: proxyResourceUrl,
   syncAfterMutation: scheduleDataSync,
   // 频道测速走 Electron IPC（TV 无此能力，共享 Live 页不渲染测速入口）。

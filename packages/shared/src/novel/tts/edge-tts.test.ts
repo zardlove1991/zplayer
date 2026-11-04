@@ -7,6 +7,7 @@ import {
   EDGE_VOICES, DEFAULT_EDGE_VOICE,
 } from './edge-tts-engine'
 import { EdgeSynthesisSession } from './edge-session'
+import { setEdgeTtsBridge } from './edge-transport'
 import type { EdgeTransport } from './edge-transport'
 
 describe('generateSecMsGec', () => {
@@ -217,15 +218,18 @@ function createFakeBridge(opts: { openError?: string } = {}) {
   return { api, channels, opens, closes, ssmlCount, ssmlVoices, emitText, emitAudio, emitTurnEnd }
 }
 
+/** P1 Task 5 起桥走显式注入：把假 IPC 适配成 EdgeTtsBridge 注入，测试体保持原语义 */
 function withWindow(api: unknown, fn: () => Promise<void> | void) {
-  const prevWindow = (globalThis as any).window
-  ;(globalThis as any).window = { electronAPI: api }
+  const a = api as { invoke: (channel: string, data: any) => Promise<unknown>, onTtsFrame: (cb: (payload: import('./edge-transport').BridgeFramePayload) => void) => () => void }
+  setEdgeTtsBridge({
+    open: url => a.invoke('zplayer:tts:open', { url }),
+    send: (id, text) => a.invoke('zplayer:tts:send', { channelId: id, text }),
+    close: id => a.invoke('zplayer:tts:close', { channelId: id }),
+    onFrame: cb => a.onTtsFrame(cb),
+  })
   return Promise.resolve()
     .then(fn)
-    .finally(() => {
-      if (prevWindow === undefined) delete (globalThis as any).window
-      else (globalThis as any).window = prevWindow
-    })
+    .finally(() => setEdgeTtsBridge(null))
 }
 
 // ── EdgeTtsEngine：桌面 = Session + BridgeTransport（常驻通道，三端同款会话） ──

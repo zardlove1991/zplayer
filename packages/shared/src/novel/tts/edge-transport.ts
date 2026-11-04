@@ -89,10 +89,7 @@ export function h5ProxyWsUrl(url: string): string {
  */
 export function bridgeAvailable(): boolean {
   try {
-    const api = (typeof window !== 'undefined' ? (window as unknown as { electronAPI?: Record<string, unknown> }).electronAPI : undefined)
-    return !!api
-      && typeof api.invoke === 'function'
-      && typeof api.onTtsFrame === 'function'
+    return !!edgeTtsBridge
   }
   catch {
     return false
@@ -137,16 +134,20 @@ interface ElectronTtsApi {
   onTtsFrame: (cb: (payload: BridgeFramePayload) => void) => () => void
 }
 
-function electronTtsApi(): ElectronTtsApi | null {
-  try {
-    const api = (typeof window !== 'undefined' ? (window as unknown as { electronAPI?: Partial<ElectronTtsApi> }).electronAPI : undefined)
-    if (api && typeof api.invoke === 'function' && typeof api.onTtsFrame === 'function') {
-      return api as ElectronTtsApi
-    }
-  }
-  catch { /* noop */ }
-  return null
+/**
+ * Edge TTS 显式桥（P1 Task 5）：shared 不再嗅探 window.electronAPI——桌面壳启动期注入，
+ * 其他端不注入则自然回退 uni-socket / browser-ws。Electron 实现映射原 zplayer:tts:open/send/close
+ * 与 onTtsFrame（主进程零改动）。
+ */
+export interface EdgeTtsBridge {
+  open(url: string): Promise<{ ok?: boolean, channelId?: string, error?: string }>
+  send(channelId: string, text: string): Promise<{ ok?: boolean, error?: string } | void>
+  close(channelId: string): Promise<unknown>
+  onFrame(callback: (payload: BridgeFramePayload) => void): () => void
 }
+
+let edgeTtsBridge: EdgeTtsBridge | null = null
+export function setEdgeTtsBridge(bridge: EdgeTtsBridge | null): void { edgeTtsBridge = bridge }
 
 /** base64 → 字节（desktop 渲染层是完整 Chromium，atob 必有；APP 逻辑层不走此传输） */
 function base64ToUint8(b64: string): Uint8Array {
@@ -173,8 +174,8 @@ export class BridgeTransport implements EdgeTransport {
   private unsubscribe: (() => void) | null = null
 
   connect(url: string): Promise<void> {
-    const api = electronTtsApi()
-    if (!api) return Promise.reject(new Error('electronAPI 无 TTS 帧桥（preload 未升级）'))
+    const bridge = edgeTtsBridge
+    if (!bridge) return Promise.reject(new Error('Edge TTS 桥未注入'))
     return new Promise((resolve, reject) => {
       let settled = false
       const fail = (msg: string) => {
@@ -184,8 +185,8 @@ export class BridgeTransport implements EdgeTransport {
         reject(new Error(msg))
       }
       // 先订阅帧推送再发起 open：握手成功后主进程立即开始推帧，晚订阅会丢 speech.config 响应
-      this.unsubscribe = api.onTtsFrame(payload => this.handleFrame(payload))
-      void api.invoke('zplayer:tts:open', { url }).then((res) => {
+      this.unsubscribe = bridge.onFrame(payload => this.handleFrame(payload))
+      void bridge.open(url).then((res) => {
         if (settled) return
         const r = res as { ok?: boolean, channelId?: string, error?: string }
         if (r?.ok && typeof r.channelId === 'string' && r.channelId) {
@@ -204,9 +205,10 @@ export class BridgeTransport implements EdgeTransport {
   }
 
   send(text: string): void {
+    const bridge = edgeTtsBridge
     const id = this.channelId
-    if (!id) return
-    void electronTtsApi()?.invoke('zplayer:tts:send', { channelId: id, text })
+    if (!bridge || !id) return
+    void bridge.send(id, text)
       .then((res) => {
         // 主进程返回 ok:false（通道已关 / 不属于本窗口）也要 failConnection，否则 Session 挂到 30s 超时
         const r = res as { ok?: boolean, error?: string } | undefined
@@ -224,11 +226,12 @@ export class BridgeTransport implements EdgeTransport {
   }
 
   close(): void {
+    const bridge = edgeTtsBridge
     const id = this.channelId
     this.channelId = null
-    if (id) {
+    if (bridge && id) {
       try {
-        void electronTtsApi()?.invoke('zplayer:tts:close', { channelId: id }).catch(() => { /* 通道可能已没了 */ })
+        void bridge.close(id).catch(() => { /* 通道可能已没了 */ })
       }
       catch { /* noop */ }
     }

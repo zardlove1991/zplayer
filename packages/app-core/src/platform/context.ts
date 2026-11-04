@@ -91,6 +91,8 @@ export interface AppPlatformConfig {
   detailCommentsInfiniteScroll?: boolean
   /** 详情页选集「已看」角标（desktop 注入；TV 缺省不显示，纯展示无焦点交互） */
   watchedEpisodeBadge?: boolean
+  /** desktop 系壳有设置页（设置导航/深链入口用）。TV/mobile 不注入时隐藏桌面设置深链。 */
+  settingsNavigation?: boolean
 }
 
 /** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：

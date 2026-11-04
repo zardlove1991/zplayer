@@ -1,5 +1,6 @@
 export * from './types'
 export * from './text'
 export * from './speaker-split'
+export * from './edge-transport'
 export { WebSpeechTtsEngine } from './web-speech-engine'
 export { EdgeTtsEngine } from './edge-tts-engine'

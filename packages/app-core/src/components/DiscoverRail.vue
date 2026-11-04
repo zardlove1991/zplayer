@@ -106,9 +106,9 @@ function searchFor(item: DiscoverItem) {
   window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: target }))
 }
 
-/** 「换源」深链 desktop 专属：TV Settings 无 discover section（审查 #4） */
-const canOpenSettings = typeof window !== 'undefined'
-  && !!(window as unknown as { electronAPI?: unknown }).electronAPI
+/** 「换源」深链 desktop 专属：TV Settings 无 discover section（审查 #4）——
+ *  走 app-core capability（settingsNavigation），不再嗅探 Electron 全局 */
+const canOpenSettings = getAppPlatform().settingsNavigation === true
 function goDiscoverSettings() {
   window.dispatchEvent(new CustomEvent('zplayer-nav', { detail: '/settings?section=discover' }))
 }

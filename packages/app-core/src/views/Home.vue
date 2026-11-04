@@ -294,8 +294,8 @@ function goSources() {
 }
 const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源管理'
 
-/** 批次 H：onboarding 次级行内入口（electronAPI 探测 desktop——有设置页可深链；TV 无设置页裁剪） */
-const onboardSecondaryLinks = typeof window !== 'undefined' && !!(window as unknown as { electronAPI?: unknown }).electronAPI
+/** 批次 H：onboarding 次级行内入口（capability 判定 desktop——有设置页可深链；TV 无设置页裁剪） */
+const onboardSecondaryLinks = getAppPlatform().settingsNavigation === true
   ? [
       { label: '导入 TVBox 订阅', target: '/settings?section=tvbox' },
       { label: '导入聚合插件', target: '/settings?section=sync' },

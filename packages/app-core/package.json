@@ -5,7 +5,9 @@
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "scripts": {},
+  "scripts": {
+    "test": "vitest run --passWithNoTests"
+  },
   "exports": {
     "./composables/useAudioEngine": {
       "import": { "types": "./src/composables/useAudioEngine.ts", "default": "./src/composables/useAudioEngine.ts" },
@@ -121,6 +123,7 @@
     "@vicons/ionicons5": "^0.13.0",
     "unocss": "^0.65.0",
     "vue-router": "^4.5.0",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
