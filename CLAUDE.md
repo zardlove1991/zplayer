@@ -674,3 +674,22 @@ node -e 'import("./src/utils/m3u8-ad-strip/index.ts").then(({stripM3u8Ads})=>{co
 
 2. **0-命中现场留档**（`index.ts::recordStripMiss` + `ploader-string.ts` IIFE 内同名逻辑）：白名单域跑出 0 段 = 大概率又漂了。自动把 `{baseUrl, hostname, extinfDurs}` 环形存 20 条进 storage（`utils/index.ts` 走 `uni.setStorageSync`、pLoader 走裸 `localStorage` 因为 webview 看不到 `uni`）。下次同源失效直接 `readStripMissLog()` 看哪几段时长变了，不用等用户贴 URL。失败一律 `try/catch` 静默——留档是诊断辅助，绝不影响播放。
    - 注意 ploader-string 的留档块**全用字符串拼接、零反引号**（IIFE 在外层 template literal 内，反引号会闭合外层，见上面 7-bug #6 坑），且不能 import（webview 看不见父模块），一切自包含。
+
+## Skill routing
+
+When the user's request matches an available skill, invoke it via the Skill tool. Route only to skills in the session's available-skills list; answer directly for quick questions or small scoped edits.
+
+Key routing rules:
+- Product ideas/brainstorming → invoke /office-hours
+- Strategy/scope → invoke /plan-ceo-review
+- Architecture → invoke /plan-eng-review
+- Design system/plan review → invoke /design-consultation or /plan-design-review
+- Full review pipeline → invoke /autoplan
+- Bugs/errors → invoke /investigate, unless one read-only check confirms the cause and a narrow fix (then fix it and run the focused test)
+- QA/testing site behavior → invoke /qa or /qa-only
+- Code review/diff check → invoke /review
+- Visual polish → invoke /design-review
+- Ship/deploy/PR → invoke /ship or /land-and-deploy
+- Save progress → invoke /context-save
+- Resume context → invoke /context-restore
+- Author a backlog-ready spec/issue → invoke /spec
