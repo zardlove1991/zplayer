@@ -222,11 +222,11 @@ function createFakeBridge(opts: { openError?: string } = {}) {
 function withWindow(api: unknown, fn: () => Promise<void> | void) {
   const a = api as { invoke: (channel: string, data: any) => Promise<unknown>, onTtsFrame: (cb: (payload: import('./edge-transport').BridgeFramePayload) => void) => () => void }
   setEdgeTtsBridge({
-    open: url => a.invoke('zplayer:tts:open', { url }),
-    send: (id, text) => a.invoke('zplayer:tts:send', { channelId: id, text }),
-    close: id => a.invoke('zplayer:tts:close', { channelId: id }),
-    onFrame: cb => a.onTtsFrame(cb),
-  })
+    open: (url: string) => a.invoke('zplayer:tts:open', { url }),
+    send: (id: string, text: string) => a.invoke('zplayer:tts:send', { channelId: id, text }),
+    close: (id: string) => a.invoke('zplayer:tts:close', { channelId: id }),
+    onFrame: (cb: (payload: import('./edge-transport').BridgeFramePayload) => void) => a.onTtsFrame(cb),
+  } as unknown as import('./edge-transport').EdgeTtsBridge)
   return Promise.resolve()
     .then(fn)
     .finally(() => setEdgeTtsBridge(null))

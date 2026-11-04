@@ -116,8 +116,8 @@ describe('hostNeedsIpc（原 http.ts IPC_HOST_PATTERNS 语义迁移）', () => {
     expect(hostNeedsIpc('evil-quark.cn')).toBe(false)
   })
 
-  it('表内 needsIpc 行数 = 20（与原 IPC_HOST_PATTERNS 逐条对应，不增不减）', () => {
-    expect(HOST_POLICY.filter(r => r.needsIpc).length).toBe(20)
+  it('表内 needsIpc 行数 = 21（原 20 条 + P1 审核 R2 落实的 ip-api.com 天气定位行）', () => {
+    expect(HOST_POLICY.filter(r => r.needsIpc).length).toBe(21)
   })
 })
 

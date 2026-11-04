@@ -20,7 +20,10 @@ pnpm build:tv     # TV 前端构建（vite → dist；Android 壳另需 cd apps/
 pnpm lint         # ESLint 检查（turbo run lint）
 pnpm lint:fix     # ESLint 自动修复
 pnpm type-check   # vue-tsc --noEmit（turbo run typecheck）
-pnpm test         # Vitest（turbo run test）
+pnpm test         # Vitest（turbo run test）+ 桌面平台边界防漂检查（verify:desktop-platform）
+pnpm dev:desktop:tauri   # Tauri 探针壳 dev（端口 2011，P0）
+pnpm build:desktop:tauri # Tauri 探针 release 编译（--no-bundle）
+pnpm verify:desktop-platform  # 桌面双壳平台边界防漂检查（UI/shared/app-core 禁 electronAPI/__TAURI__）
 ```
 
 单包命令：

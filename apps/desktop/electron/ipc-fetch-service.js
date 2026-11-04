@@ -141,7 +141,7 @@ function getRelaxedDispatcher() {
 //   - zplayer:fetch（Node undici）→ ProxyAgent 走代理（API 请求）
 //   - 渲染层 <img>（Chromium）→ session PAC 仅对 themoviedb.org 走代理（演员照片）
 // 探测用 CONNECT 握手验证：端口必须能代理访问 api.themoviedb.org:443 才算可用。
-// 代理域名清单在 electron/host-policy.js（needsProxy 行），此处只负责探测与接管。
+// 代理域名清单在 packages/desktop-ui/src/platform/host-policy.js（needsProxy 行），此处只负责探测与接管。
 const TMDB_PROXY_PORTS = [7890, 7897, 10809, 2080, 33210, 20171, 8889]
 
 // Windows 注册表「Internet Settings」子键（读系统代理开关/地址用，固定常量）

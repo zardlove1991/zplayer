@@ -1,9 +1,10 @@
 import type { DesktopPlatform } from '@zplayer/desktop-ui'
 import type { TvPairingEvent } from '../types/electron'
-// DesktopPlatformError 走深路径 import：barrel 会静态引出 createDesktopApp（App.vue/router/样式全图），
-// 把 boot/pet/lyric 薄入口 chunk 从几 KB 膨胀为主窗体积（批次 A 实测风险）
+// DesktopPlatformError 与 setEdgeTtsBridge 都走深路径 import：barrel（desktop-ui 或
+// shared/novel）会静态引出 createDesktopApp / novel 全图（9 store+adapter factory 顶层副作用），
+// 把 boot/pet/lyric 薄入口 chunk 从几 KB 膨胀为主窗体积（全量审核 R1/R2 落实）
 import { DesktopPlatformError } from '../../../../packages/desktop-ui/src/platform/types'
-import { setEdgeTtsBridge } from '@zplayer/shared/novel'
+import { setEdgeTtsBridge } from '@zplayer/shared/novel/tts/edge-transport'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 
 export function createElectronPlatform(): DesktopPlatform {
@@ -11,11 +12,11 @@ export function createElectronPlatform(): DesktopPlatform {
     if (!window.electronAPI) throw new Error('Electron preload 未就绪')
     return window.electronAPI
   }
-  // IPC 错误 → 稳定平台错误码：取消语义按消息启发式判定，其余归 network（retryable）
+  // IPC 错误 → 稳定平台错误码：取消语义按消息启发式判定；retryable 仅 network 为 true（取消不可重试）
   function toNetworkPlatformError(error: unknown): DesktopPlatformError {
     const message = error instanceof Error ? error.message : String(error)
     const code = /cancelled|canceled/i.test(message) ? 'cancelled' : 'network'
-    return new DesktopPlatformError(code, message, true)
+    return new DesktopPlatformError(code, message, code === 'network')
   }
   // Edge TTS 显式桥（P1 Task 5）：shared 不再嗅探 electronAPI；桥方法惰性调 api()，
   // 未注入/非 Electron 环境下 bridgeAvailable()=false 自然回退其他传输
@@ -26,14 +27,21 @@ export function createElectronPlatform(): DesktopPlatform {
     // preload 的 onTtsFrame 载荷声明为 unknown（宽松 d.ts）；运行时实为 BridgeFramePayload（见 preload.cjs 注释）
     onFrame: callback => api().onTtsFrame(callback as unknown as (payload: unknown) => void),
   })
-  // 三件套提为局部常量：videoCache 工厂与 platform 字段共用同一组桥实例（防循环引用）
+  // 三件套提为局部常量：videoCache 工厂与 platform 字段共用同一组桥实例（防循环引用）。
+  // capabilities 用「preload 桥存在性」一次性探测：Electron 渲染层 preload 恒先于脚本执行
+  // （= true，与迁移前的 presence 判定等价）；纯浏览器跑 dist/dev 时为 false，
+  // 使「legacy 不可用」降级分支（webdav 降级/canShare 门控/本地播放降级）保持可达——
+  // 全量审核 R3-P1：硬编码 true 会把全部降级语义变成死代码。
+  const bridgePresent = (() => {
+    try { return !!window.electronAPI?.invoke } catch { return false }
+  })()
   const capabilities = {
-    settingsNavigation: true,
-    videoCache: true,
-    localNovel: true,
-    updater: true,
-    globalShortcuts: true,
-    legacyServices: true,
+    settingsNavigation: bridgePresent,
+    videoCache: bridgePresent,
+    localNovel: bridgePresent,
+    updater: bridgePresent,
+    globalShortcuts: bridgePresent,
+    legacyServices: bridgePresent,
   }
   const legacy: DesktopPlatform['legacy'] = {
     invoke: (channel, data) => api().invoke(channel, data),

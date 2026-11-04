@@ -103,6 +103,13 @@
       },
       "types": "./src/novel/index.ts"
     },
+    "./novel/tts/edge-transport": {
+      "import": {
+        "types": "./src/novel/tts/edge-transport.ts",
+        "default": "./src/novel/tts/edge-transport.ts"
+      },
+      "types": "./src/novel/tts/edge-transport.ts"
+    },
     "./sync": {
       "import": {
         "types": "./src/sync/index.ts",

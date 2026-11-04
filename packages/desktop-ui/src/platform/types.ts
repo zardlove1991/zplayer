@@ -21,6 +21,11 @@ export interface DesktopCapabilities {
 }
 
 export interface DesktopNetworkBridge {
+  /**
+   * 普通请求。responseType:'arraybuffer' 时实现端约定：Electron 主进程回 base64 字符串
+   * （ipc-fetch-service 语义），调用方负责 base64ToBytes 还原（见 desktop-ui api/http.ts）；
+   * 第二实现（Tauri）必须在契约层对齐该形态或在桥内还原为字节。
+   */
   request(options: HttpRequestOptions): Promise<HttpResponse>
   getDohConfig(): Promise<{ active?: boolean, enabled: boolean, endpoint: string } | undefined>
   setDohConfig(config: { enabled: boolean, endpoint: string }): Promise<{ ok: boolean }>

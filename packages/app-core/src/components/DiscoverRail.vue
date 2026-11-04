@@ -9,7 +9,7 @@
 // 2. 加载失败且无条目时**整块不渲染**（含 header——静默隐藏，不做重试风暴）；
 //    收起态不发起请求，也就无所谓失败——header 即发现入口；
 // 3. TV：卡片/tab 挂 data-tv-focus；「换源」深链 desktop 专属（TV Settings 无 discover
-//    section，electronAPI 探测，Home.vue onboardSecondaryLinks 同款先例）。
+//    section，settingsNavigation capability 判定，Home.vue onboardSecondaryLinks 同款先例）。
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import TabBar from './TabBar.vue'
 import { NSkeleton } from 'naive-ui'

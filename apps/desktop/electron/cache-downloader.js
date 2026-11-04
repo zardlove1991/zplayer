@@ -24,7 +24,7 @@ export function cancelActiveDownload(token) {
   return true
 }
 
-/** Basic 资源请求头：补默认 UA + 按 host 策略表（electron/host-policy.js）补 Referer
+/** Basic 资源请求头：补默认 UA + 按 host 策略表（packages/desktop-ui/src/platform/host-policy.js）补 Referer
  * （B站/夸克/豆瓣有 Referer 校验；无命中行时回退 `${protocol}//${host}/`，与原实现一致）。 */
 export function buildResourceHeaders(url, extra) {
   const headers = Object.assign({}, extra || {})

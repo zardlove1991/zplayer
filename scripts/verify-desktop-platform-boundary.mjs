@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 
 const ROOTS = ['packages/desktop-ui/src', 'packages/shared/src', 'packages/app-core/src']
 const SOURCE = new Set(['.ts', '.tsx', '.js', '.jsx', '.vue'])
-const FORBIDDEN = /\belectronAPI\b|@tauri-apps\/(?:api|plugin-)/
+const FORBIDDEN = /\belectronAPI\b|@tauri-apps\/(?:api|plugin-)|\b__TAURI(?:_INTERNALS)?__\b/
 
 export function findForbiddenBridgeReferences(text, file) {
   return text.split('\n').flatMap((line, index) => {

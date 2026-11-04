@@ -13,11 +13,11 @@ const EDGE_URL = 'wss://speech.platform.bing.com/consumer/speech/synthesize/read
 function withWindow(api: unknown, fn: () => Promise<void> | void) {
   const a = api as { invoke: (channel: string, data: any) => Promise<unknown>, onTtsFrame: (cb: (payload: BridgeFramePayload) => void) => () => void }
   setEdgeTtsBridge({
-    open: url => a.invoke('zplayer:tts:open', { url }),
-    send: (id, text) => a.invoke('zplayer:tts:send', { channelId: id, text }),
-    close: id => a.invoke('zplayer:tts:close', { channelId: id }),
-    onFrame: cb => a.onTtsFrame(cb),
-  })
+    open: (url: string) => a.invoke('zplayer:tts:open', { url }),
+    send: (id: string, text: string) => a.invoke('zplayer:tts:send', { channelId: id, text }),
+    close: (id: string) => a.invoke('zplayer:tts:close', { channelId: id }),
+    onFrame: (cb: (payload: BridgeFramePayload) => void) => a.onTtsFrame(cb),
+  } as unknown as import('./edge-transport').EdgeTtsBridge)
   return Promise.resolve()
     .then(fn)
     .finally(() => setEdgeTtsBridge(null))
@@ -65,18 +65,23 @@ afterEach(() => {
 })
 
 describe('环境嗅探', () => {
-  it('electronAPI invoke+onTtsFrame 齐备 → bridge（半接线 preload 不算）', () => {
-    expect(bridgeAvailable()).toBe(false) // 无 window
+  it('未注入桥 → 不判 bridge（P1 Task 5 起桥走显式注入，不再嗅探 electronAPI）', () => {
+    expect(bridgeAvailable()).toBe(false) // 无注入
     expect(detectEdgeTransportKind()).toBe('browser-ws')
   })
 
-  it('只有 invoke 没有 onTtsFrame → 不判 bridge（退化浏览器路径而非静默失败）', () => {
-    ;(globalThis as any).window = { electronAPI: { invoke: () => {} } }
+  it('注入空桥对象 → bridge（是否半接线由桥实现自身保证，嗅探已删）', () => {
+    setEdgeTtsBridge({
+      open: async () => ({ ok: true, channelId: 'x' }),
+      send: async () => ({}),
+      close: async () => ({}),
+      onFrame: () => () => {},
+    })
     try {
-      expect(bridgeAvailable()).toBe(false)
+      expect(bridgeAvailable()).toBe(true)
     }
     finally {
-      delete (globalThis as any).window
+      setEdgeTtsBridge(null)
     }
   })
 

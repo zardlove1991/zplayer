@@ -11,6 +11,9 @@ beforeEach(() => {
     minimizeWindow: vi.fn(), maximizeWindow: vi.fn(), closeWindow: vi.fn(),
     isMaximized: vi.fn(async () => false), onMaximizedChange: vi.fn(() => vi.fn()),
     bootDone: vi.fn(async () => undefined),
+    streamFetch: vi.fn(() => vi.fn()),
+    onShareResolve: vi.fn(() => vi.fn()),
+    onTvPairingEvent: vi.fn(() => vi.fn()),
   } })
 })
 
@@ -29,4 +32,48 @@ it('legacy 事件返回真实解绑函数', () => {
   const unsubscribe = platform.legacy.on('boss-key:toggle', () => {})
   unsubscribe()
   expect(off).toHaveBeenCalledOnce()
+})
+
+it('具名桥路由：share resolve-request 与 tv-pairing:event 不进通用 on', () => {
+  const platform = createElectronPlatform()
+  const api = window.electronAPI
+  platform.legacy.on('zplayer:share:resolve-request', () => {})
+  expect(api.onShareResolve).toHaveBeenCalledOnce()
+  expect(api.on).not.toHaveBeenCalledWith('zplayer:share:resolve-request', expect.anything())
+  platform.legacy.on('tv-pairing:event', () => {})
+  expect(api.onTvPairingEvent).toHaveBeenCalledOnce()
+  expect(api.on).not.toHaveBeenCalledWith('tv-pairing:event', expect.anything())
+  // 其余通道照常走通用 on
+  platform.legacy.on('boss-key:toggle', () => {})
+  expect(api.on).toHaveBeenCalledWith('boss-key:toggle', expect.anything())
+})
+
+it('capabilities 按 preload 桥存在性探测（审核 R3：降级分支可达性）', () => {
+  const platform = createElectronPlatform()
+  expect(platform.capabilities.legacyServices).toBe(true)
+  vi.stubGlobal('window', {})
+  const browserPlatform = createElectronPlatform()
+  expect(browserPlatform.capabilities.legacyServices).toBe(false)
+})
+
+it('toNetworkPlatformError：cancelled 不可重试、network 可重试', async () => {
+  invoke.mockRejectedValue(new Error('user cancelled'))
+  const platform = createElectronPlatform()
+  await expect(platform.network.request({ url: 'https://x' })).rejects.toMatchObject({ code: 'cancelled', retryable: false })
+  invoke.mockRejectedValue(new Error('Request timeout'))
+  await expect(platform.network.request({ url: 'https://x' })).rejects.toMatchObject({ code: 'network', retryable: true })
+})
+
+it('stream 桥把 preload stop() 包装成 { abort() }，boot 桥映射 bootDone', () => {
+  const stop = vi.fn()
+  ;(window.electronAPI.streamFetch as any).mockReturnValue(stop)
+  const platform = createElectronPlatform()
+  const handle = platform.stream.streamFetch(
+    { url: 'u', method: 'POST', headers: {}, body: '', timeout: 1 },
+    { onChunk: () => {}, onDone: () => {}, onError: () => {} },
+  )
+  handle.abort()
+  expect(stop).toHaveBeenCalledOnce()
+  platform.boot.done()
+  expect(window.electronAPI.bootDone).toHaveBeenCalledOnce()
 })

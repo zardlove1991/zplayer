@@ -48,7 +48,18 @@ export const HOST_POLICY = [
     needsProxy: false,
     ua: null,
     referer: null,
-    reason: 'WAF 拒绝任何带 Origin 的请求',
+    reason: '腾讯天气 WAF 拒 Origin',
+  },
+  {
+    // 天气定位降级 ip-api.com（2026-11-05 P1 审核 R2 落实）：免费版仅明文 HTTP，此前渲染层
+    // fetch 靠 Electron session 的 ACAO 注入碰巧可通（P2 Tauri 无 webRequest 必死）。
+    // 走 needsIpc 主进程 fetch，三端行为确定性一致。
+    pattern: /(^|\.)ip-api\.com$/,
+    needsIpc: true,
+    needsProxy: false,
+    ua: null,
+    referer: null,
+    reason: '天气定位明文 HTTP 端点，走主进程 fetch 免 CORS/混合内容',
   },
   {
     // 酷狗移动端 API（mobilecdn/m/trackercdn/wwwapi.kugou.com）证书 CN/SAN 与域名不匹配，
