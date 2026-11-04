@@ -41,7 +41,7 @@ describe('DoH 降级重试（fetchRequest web 路径）', () => {
     expect(r.data).toEqual({ ok: 1, via: 'ipc' })
     const fetchCalls = invoke.mock.calls.filter(c => c[0] === 'zplayer:fetch')
     expect(fetchCalls).toHaveLength(1)
-    expect(fetchCalls[0]![1].url).toBe('https://poisoned.example/api')
+    expect(fetchCalls[0]![1]!.url).toBe('https://poisoned.example/api')
   })
 
   it('DoH 关闭 → 网络失败直接上抛，不调主进程', async () => {

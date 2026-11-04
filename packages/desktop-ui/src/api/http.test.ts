@@ -30,8 +30,8 @@ describe('FetchHttpClient body 编码', () => {
     })
     const calls = networkRequest.mock.calls
     expect(calls.length).toBe(1)
-    expect(calls[0]![0].url).toBe('https://vt.quark.cn/search')
-    expect(calls[0]![0].data).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
+    expect(calls[0]![0]!.url).toBe('https://vt.quark.cn/search')
+    expect(calls[0]![0]!.data).toBe('submit=&type=articlename&s=%E6%96%97%E7%A0%B4%E8%8B%8D%E7%A9%B9')
   })
 
   it('腾讯天气（wis.qq.com）走平台网络桥绕 Origin 校验', async () => {
