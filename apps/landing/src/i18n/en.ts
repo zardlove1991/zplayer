@@ -7,24 +7,29 @@ const en: I18nContent = {
   },
   nav: {
     features: 'Features',
+    architecture: 'Platforms',
     platforms: 'Downloads',
     preview: 'Preview',
     source: 'Source',
+    download: 'Download latest',
     switch: '中文',
   },
   hero: {
-    eyebrow: 'User-configured sources · No hosted media',
-    title: 'Cross-platform media workbench',
-    lead: 'Keep Video, music, novels, comics, and live channels in one workbench. You bring the sources; ZPlayer keeps playback and reading close at hand.',
+    eyebrow: 'USER-CONFIGURED SOURCES · NO HOSTED MEDIA',
+    title: 'Five media types,',
+    titleAccent: 'one workbench',
+    lead: 'Keep video, music, novels, comics, and live channels in one workbench. You bring the sources; ZPlayer keeps playback and reading close at hand.',
     primaryCta: 'Download latest',
     secondaryCta: 'View source',
-    note: 'Installers are published in the zplayer-release repository',
-    highlights: [
-      { label: 'Media types', value: '5' },
-      { label: 'Clients', value: 'Mobile + Desktop' },
-      { label: 'Sources', value: 'User managed' },
+    note: 'INSTALLERS PUBLISHED AT GITHUB.COM/ZARDLOVE1991/ZPLAYER-RELEASE',
+    stats: [
+      { value: '05', label: 'Media types' },
+      { value: '04', label: 'Client shapes' },
+      { value: '01', label: 'Shared core' },
     ],
-    imageAlt: 'Illustration of ZPlayer desktop and mobile interfaces',
+    desktopAlt: 'ZPlayer desktop video library interface',
+    mobileAlt: 'ZPlayer mobile home interface',
+    windowTitle: 'ZPLAYER — VIDEO LIBRARY',
   },
   features: {
     eyebrow: 'Core modules',
@@ -63,19 +68,21 @@ const en: I18nContent = {
       },
     ],
   },
-  morph: {
-    eyebrow: 'Four platforms',
+  arch: {
+    eyebrow: 'ONE BUSINESS LAYER',
     title: 'One codebase, four shapes',
-    lead: 'The particles start from the app icon and flow between the four shapes. Mobile, Windows, macOS and Android TV share the business layer and one adapter set; differences stay in transport, file system and UI capabilities.',
-    hint: 'Click a label to switch shape · Move the pointer to push the particles',
-    chips: [
-      { key: 'portrait', label: 'App icon' },
-      { key: 'brand', label: 'Brand mark' },
-      { key: 'mobile', label: 'Mobile' },
-      { key: 'windows', label: 'Windows' },
-      { key: 'mac', label: 'macOS' },
-      { key: 'tv', label: 'Android TV' },
+    lead: 'Mobile, Windows, macOS and Android TV share one business layer and adapter set; platform differences stay in transport, file system and UI capabilities.',
+    clientsLabel: 'UI / APPS',
+    clients: ['Android App', 'Windows', 'macOS', 'Android TV'],
+    sharedLabel: 'PACKAGES/SHARED',
+    shared: [
+      { key: 'composables', value: 'State & business' },
+      { key: 'domain adapters', value: 'Protocol parsing' },
+      { key: 'HttpClient', value: 'Transport abstraction' },
     ],
+    sourcesLabel: 'USER-CONFIGURED SOURCES',
+    sources: ['CMS / Bilibili video', 'Music sources', 'Book / comic sources', 'IPTV subscriptions'],
+    caption: 'DIFFERENCES STAY IN TRANSPORT · FILE SYSTEM · UI CAPABILITIES',
   },
   platforms: {
     eyebrow: 'Downloads',
@@ -113,49 +120,38 @@ const en: I18nContent = {
         artifacts: ['Watch room', 'WebDAV sync', 'Media shortcuts'],
       },
     ],
+    note: 'ANDROID TV BUILDS AND OLDER VERSIONS LIVE IN THE RELEASE REPO · SOURCE GITHUB.COM/ZARDLOVE1991/ZPLAYER',
   },
   screenshots: {
-    eyebrow: 'Interface Preview',
-    title: 'Real desktop interface',
-    lead: 'All screenshots are from the actual ZPlayer desktop client, showcasing the complete workflow across five media modules.',
-    modules: {
-      video: {
-        title: 'Video Module',
-        items: [
-          { file: 'video-home.jpg', caption: 'Video home: category nav + thumbnail grid', alt: 'Video home interface' },
-          { file: 'video-detail.jpg', caption: 'Video detail: episode list + info + favorites', alt: 'Video detail interface' },
-          { file: 'video-player.jpg', caption: 'Player: danmaku + controls + playback speed', alt: 'Video player interface' },
-        ],
-      },
-      live: {
-        title: 'Live Module',
-        items: [
-          { file: 'live-home.jpg', caption: 'Live home: channel grid + groups', alt: 'Live home interface' },
-          { file: 'live-player.jpg', caption: 'Live player: EPG guide + time-shift', alt: 'Live player interface' },
-        ],
-      },
-      music: {
-        title: 'Music Module',
-        items: [
-          { file: 'music-home.jpg', caption: 'Music home: Featured / Artists / Playlists', alt: 'Music home interface' },
-          { file: 'music-player.jpg', caption: 'Music player: scrolling lyrics + controls', alt: 'Music player interface' },
-        ],
-      },
-      novel: {
-        title: 'Novel Module',
-        items: [
-          { file: 'novel-bookshelf.jpg', caption: 'Novel bookshelf: cover grid + progress', alt: 'Novel bookshelf interface' },
-          { file: 'novel-reader.jpg', caption: 'Reader: table of contents + bookmarks + settings', alt: 'Novel reader interface' },
-        ],
-      },
-      comic: {
-        title: 'Comic Module',
-        items: [
-          { file: 'comic-bookshelf.jpg', caption: 'Comic bookshelf: grid layout + updates', alt: 'Comic bookshelf interface' },
-          { file: 'comic-reader.jpg', caption: 'Comic reader: strip scroll / page flip', alt: 'Comic reader interface' },
-        ],
-      },
+    eyebrow: 'LIVE UI PREVIEW',
+    title: 'Real UI, not mockups',
+    lead: 'Every frame below comes from the actual ZPlayer desktop client, covering the core module workflows.',
+    featured: {
+      file: 'live-player.jpg',
+      key: 'LIVE',
+      caption: 'Live playback · EPG guide & channel navigation',
+      alt: 'Live player interface',
     },
+    side: [
+      {
+        file: 'music-home.jpg',
+        key: 'MUSIC',
+        caption: 'Music home · Charts / artists / playlists',
+        alt: 'Music home interface',
+      },
+      {
+        file: 'comic-bookshelf.jpg',
+        key: 'COMIC',
+        caption: 'Comic bookshelf · Chapter progress & updates',
+        alt: 'Comic bookshelf interface',
+      },
+    ],
+  },
+  cta: {
+    eyebrow: 'READY WHEN YOU ARE',
+    title: 'You bring the sources, ZPlayer keeps them close',
+    primaryCta: 'Download latest',
+    secondaryCta: 'View source',
   },
   footer: {
     tagline: 'Personal cross-platform media workbench',

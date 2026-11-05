@@ -7,24 +7,29 @@ const zh: I18nContent = {
   },
   nav: {
     features: '功能',
+    architecture: '四端',
     platforms: '下载',
     preview: '界面',
     source: '源代码',
+    download: '下载最新版',
     switch: 'English',
   },
   hero: {
-    eyebrow: '用户自配置 · 不托管内容',
-    title: '跨端媒体工作台',
+    eyebrow: 'USER-CONFIGURED SOURCES · NO HOSTED MEDIA',
+    title: '五类媒体，收进',
+    titleAccent: '同一个工作台',
     lead: '把视频、音乐、小说、漫画与直播放进同一个工作台。源由你导入，进度、收藏与设置跟随你的使用习惯。',
     primaryCta: '下载最新版',
     secondaryCta: '查看源代码',
-    note: '安装包发布在 zplayer-release 仓库',
-    highlights: [
-      { label: '媒体类型', value: '5 类' },
-      { label: '客户端', value: '移动 + 桌面' },
-      { label: '源配置', value: '用户自主' },
+    note: 'INSTALLERS PUBLISHED AT GITHUB.COM/ZARDLOVE1991/ZPLAYER-RELEASE',
+    stats: [
+      { value: '05', label: '媒体类型' },
+      { value: '04', label: '客户端形态' },
+      { value: '01', label: '共享业务层' },
     ],
-    imageAlt: 'ZPlayer 桌面端与移动端界面示意图',
+    desktopAlt: 'ZPlayer 桌面端视频库界面',
+    mobileAlt: 'ZPlayer 移动端首页界面',
+    windowTitle: 'ZPLAYER — 视频库 · 量子资源',
   },
   features: {
     eyebrow: 'Core modules',
@@ -63,19 +68,21 @@ const zh: I18nContent = {
       },
     ],
   },
-  morph: {
-    eyebrow: 'Four platforms',
+  arch: {
+    eyebrow: 'ONE BUSINESS LAYER',
     title: '一份代码，四端同形',
-    lead: '粒子从应用图标开始，在四端形态之间流动。移动端、Windows、macOS 与 Android TV 共享同一套业务层与适配器，端差异只留在传输、文件系统与界面能力上。',
-    hint: '点击标签切换形态 · 鼠标掠过可拨动粒子',
-    chips: [
-      { key: 'portrait', label: '应用图标' },
-      { key: 'brand', label: '品牌标识' },
-      { key: 'mobile', label: '移动端' },
-      { key: 'windows', label: 'Windows' },
-      { key: 'mac', label: 'macOS' },
-      { key: 'tv', label: 'Android TV' },
+    lead: '移动端、Windows、macOS 与 Android TV 共享同一套业务层与适配器；端差异只留在传输、文件系统与界面能力上。',
+    clientsLabel: 'UI / APPS',
+    clients: ['移动端 Android', 'Windows', 'macOS', 'Android TV'],
+    sharedLabel: 'PACKAGES/SHARED',
+    shared: [
+      { key: 'composables', value: '状态与业务' },
+      { key: 'domain adapters', value: '协议解析' },
+      { key: 'HttpClient', value: '传输抽象' },
     ],
+    sourcesLabel: 'USER-CONFIGURED SOURCES',
+    sources: ['视频源 CMS / B 站', '音乐源', '书源 / 漫画源', 'IPTV 订阅'],
+    caption: '端差异只保留在 TRANSPORT · FILE SYSTEM · UI CAPABILITIES',
   },
   platforms: {
     eyebrow: 'Downloads',
@@ -113,49 +120,38 @@ const zh: I18nContent = {
         artifacts: ['观影室', 'WebDAV 同步', '全局媒体快捷键'],
       },
     ],
+    note: 'ANDROID TV 构建与历史版本见发布仓库 · 源码 GITHUB.COM/ZARDLOVE1991/ZPLAYER',
   },
   screenshots: {
-    eyebrow: '界面预览',
-    title: '真实桌面端界面',
-    lead: '以下截图全部来自 ZPlayer 桌面端真实界面，展示五大媒体模块的完整使用流程。',
-    modules: {
-      video: {
-        title: '视频模块',
-        items: [
-          { file: 'video-home.jpg', caption: '视频首页：分类导航 + 缩略图网格', alt: '视频首页界面' },
-          { file: 'video-detail.jpg', caption: '视频详情：选集列表 + 简介 + 收藏', alt: '视频详情界面' },
-          { file: 'video-player.jpg', caption: '播放器：弹幕 + 控制栏 + 倍速', alt: '视频播放界面' },
-        ],
-      },
-      live: {
-        title: '直播模块',
-        items: [
-          { file: 'live-home.jpg', caption: '直播首页：频道网格 + 分组', alt: '直播首页界面' },
-          { file: 'live-player.jpg', caption: '直播播放：EPG 节目单 + 时移回看', alt: '直播播放界面' },
-        ],
-      },
-      music: {
-        title: '音乐模块',
-        items: [
-          { file: 'music-home.jpg', caption: '音乐首页：推荐 / 歌手 / 歌单三大 Tab', alt: '音乐首页界面' },
-          { file: 'music-player.jpg', caption: '音乐播放：歌词滚动 + 播放控件', alt: '音乐播放界面' },
-        ],
-      },
-      novel: {
-        title: '小说模块',
-        items: [
-          { file: 'novel-bookshelf.jpg', caption: '小说书架：封面网格 + 阅读进度', alt: '小说书架界面' },
-          { file: 'novel-reader.jpg', caption: '阅读器：目录 + 书签 + 字号设置', alt: '小说阅读器界面' },
-        ],
-      },
-      comic: {
-        title: '漫画模块',
-        items: [
-          { file: 'comic-bookshelf.jpg', caption: '漫画书架：网格布局 + 更新标记', alt: '漫画书架界面' },
-          { file: 'comic-reader.jpg', caption: '漫画阅读：条漫滚动 / 页漫翻页', alt: '漫画阅读器界面' },
-        ],
-      },
+    eyebrow: 'LIVE UI PREVIEW',
+    title: '真实界面，不是效果图',
+    lead: '以下画面全部来自 ZPlayer 桌面端真实界面，展示核心模块的完整使用链路。',
+    featured: {
+      file: 'live-player.jpg',
+      key: 'LIVE',
+      caption: '直播播放 · EPG 节目单与频道导航',
+      alt: '直播播放界面',
     },
+    side: [
+      {
+        file: 'music-home.jpg',
+        key: 'MUSIC',
+        caption: '音乐首页 · 榜单 / 歌手 / 歌单',
+        alt: '音乐首页界面',
+      },
+      {
+        file: 'comic-bookshelf.jpg',
+        key: 'COMIC',
+        caption: '漫画书架 · 章节进度与更新标记',
+        alt: '漫画书架界面',
+      },
+    ],
+  },
+  cta: {
+    eyebrow: 'READY WHEN YOU ARE',
+    title: '源由你配置，体验由 ZPlayer 打理',
+    primaryCta: '下载最新版',
+    secondaryCta: '查看源代码',
   },
   footer: {
     tagline: '个人向跨端媒体工作台',

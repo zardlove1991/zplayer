@@ -4,13 +4,15 @@ export type PlatformKind = 'mobile' | 'desktop-windows' | 'desktop-mac';
 
 export interface NavContent {
   features: string;
+  architecture: string;
   platforms: string;
   preview: string;
   source: string;
+  download: string;
   switch: string;
 }
 
-export interface HeroHighlight {
+export interface HeroStat {
   label: string;
   value: string;
 }
@@ -18,12 +20,15 @@ export interface HeroHighlight {
 export interface HeroContent {
   eyebrow: string;
   title: string;
+  titleAccent: string;
   lead: string;
   primaryCta: string;
   secondaryCta: string;
   note: string;
-  highlights: HeroHighlight[];
-  imageAlt: string;
+  stats: HeroStat[];
+  desktopAlt: string;
+  mobileAlt: string;
+  windowTitle: string;
 }
 
 export interface FeatureItem {
@@ -56,6 +61,25 @@ export interface PlatformsContent {
   title: string;
   lead: string;
   items: PlatformInfo[];
+  note: string;
+}
+
+export interface ArchRow {
+  key: string;
+  value: string;
+}
+
+export interface ArchContent {
+  eyebrow: string;
+  title: string;
+  lead: string;
+  clientsLabel: string;
+  clients: string[];
+  sharedLabel: string;
+  shared: ArchRow[];
+  sourcesLabel: string;
+  sources: string[];
+  caption: string;
 }
 
 /** 粒子区块可切换的形态，与脚本侧的 MorphShape.key 一一对应 */
@@ -84,28 +108,27 @@ export interface MorphContent {
   chips: MorphChip[];
 }
 
-export interface ScreenshotItem {
+export interface ScreenshotShot {
   file: string;
+  key: string;
   caption: string;
   alt: string;
-}
-
-export interface ScreenshotModule {
-  title: string;
-  items: ScreenshotItem[];
 }
 
 export interface ScreenshotsContent {
   eyebrow: string;
   title: string;
   lead: string;
-  modules: {
-    video: ScreenshotModule;
-    live: ScreenshotModule;
-    music: ScreenshotModule;
-    novel: ScreenshotModule;
-    comic: ScreenshotModule;
-  };
+  /** 首图（大）+ 右侧两张小图 */
+  featured: ScreenshotShot;
+  side: ScreenshotShot[];
+}
+
+export interface CtaContent {
+  eyebrow: string;
+  title: string;
+  primaryCta: string;
+  secondaryCta: string;
 }
 
 export interface FooterContent {
@@ -125,8 +148,10 @@ export interface I18nContent {
   nav: NavContent;
   hero: HeroContent;
   features: FeaturesContent;
-  morph: MorphContent;
+  morph?: MorphContent;
+  arch: ArchContent;
   platforms: PlatformsContent;
   screenshots: ScreenshotsContent;
+  cta: CtaContent;
   footer: FooterContent;
 }

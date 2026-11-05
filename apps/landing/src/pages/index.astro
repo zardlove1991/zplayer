@@ -1,8 +1,9 @@
 ---
+import Architecture from '../components/Architecture.astro';
 import Features from '../components/Features.astro';
+import FinalCta from '../components/FinalCta.astro';
 import Footer from '../components/Footer.astro';
 import Hero from '../components/Hero.astro';
-import ParticleMorph from '../components/ParticleMorph.astro';
 import Platforms from '../components/Platforms.astro';
 import Screenshots from '../components/Screenshots.astro';
 import SiteHeader from '../components/SiteHeader.astro';
@@ -15,9 +16,10 @@ import zh from '../i18n/zh';
   <main id="main">
     <Hero content={zh.hero} />
     <Features content={zh.features} />
-    <ParticleMorph content={zh.morph} />
-    <Platforms content={zh.platforms} />
+    <Architecture content={zh.arch} />
     <Screenshots content={zh.screenshots} />
+    <Platforms content={zh.platforms} />
+    <FinalCta content={zh.cta} />
   </main>
   <Footer content={zh.footer} />
 </BaseLayout>

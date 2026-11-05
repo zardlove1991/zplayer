@@ -1,61 +1,57 @@
-@import '@fontsource/outfit/300.css';
-@import '@fontsource/outfit/400.css';
-@import '@fontsource/outfit/600.css';
-@import '@fontsource/outfit/700.css';
-@import '@fontsource/outfit/800.css';
-@import '@fontsource/space-grotesk/300.css';
-@import '@fontsource/space-grotesk/400.css';
-@import '@fontsource/space-grotesk/500.css';
-@import '@fontsource/space-grotesk/700.css';
+@import '@fontsource/chakra-petch/600.css';
+@import '@fontsource/chakra-petch/700.css';
+@import '@fontsource/instrument-sans/400.css';
+@import '@fontsource/instrument-sans/500.css';
+@import '@fontsource/instrument-sans/600.css';
+@import '@fontsource/instrument-sans/700.css';
+@import '@fontsource/fragment-mono/400.css';
 
 :root {
-  color-scheme: light;
-  /* Light minimal palette */
-  --page-deep: #f1f5f9;
-  --page: #ffffff;
-  --surface: #ffffff;
-  --surface-elevated: #f8fafc;
-  --surface-glass: rgba(255, 255, 255, 0.78);
-  --ink: #0f172a;
-  --ink-dim: #334155;
-  --muted: #64748b;  /* slate-500，白底对比度 ~4.8:1 */
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --border-glow: rgba(13, 148, 136, 0.35);
+  color-scheme: dark;
+  /* Violet Void — dark centered platform palette */
+  --page: #0a0a0f;
+  --surface: #101019;
+  --surface-2: #171722;
+  --surface-glass: rgba(10, 10, 15, 0.72);
+  --ink: #f2f2f8;
+  --ink-dim: #c9c9da;
+  --muted: #a2a2b8;
+  --faint: #6e6e85;
+  --border: #23233a;
+  --border-strong: #34344f;
 
-  /* Accent - restrained teal */
-  --accent: #0d9488;
-  --accent-glow: rgba(13, 148, 136, 0.12);
-  --accent-soft: #f0fdfa;
-  --accent-dark: #0f766e;
+  /* Neon accents */
+  --accent: #582cff;
+  --accent-2: #bf40ff;
+  --accent-3: #00f2ff;
   --accent-contrast: #ffffff;
+  --accent-soft: rgba(88, 44, 255, 0.12);
 
-  /* Module-specific colors (light-tuned) */
-  --cyan: #0d9488;
-  --cyan-glow: rgba(13, 148, 136, 0.08);
-  --coral: #e11d48;
-  --coral-glow: rgba(225, 29, 72, 0.08);
-  --violet: #7c3aed;
-  --violet-glow: rgba(124, 58, 237, 0.08);
-  --green: #16a34a;
-  --green-glow: rgba(22, 163, 74, 0.08);
-  --orange: #ea580c;
-  --orange-glow: rgba(234, 88, 12, 0.08);
+  /* Module colors */
+  --mod-video: #582cff;
+  --mod-music: #bf40ff;
+  --mod-book: #00f2ff;
+  --mod-comic: #a85cff;
+  --mod-live: #33e6d9;
 
-  /* Soft light shadows */
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 16px 48px rgba(15, 23, 42, 0.1);
-  --shadow-accent: 0 8px 24px rgba(13, 148, 136, 0.25);
-  --shadow-coral: 0 8px 24px rgba(225, 29, 72, 0.15);
+  /* Broad, softly diffused shadows only */
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 6px 40px rgba(0, 0, 0, 0.35);
+  --shadow-window:
+    0 24px 90px rgba(0, 0, 0, 0.5),
+    0 6px 24px rgba(0, 0, 0, 0.35);
 
   /* Spacing & layout */
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
-  --max-width: 1280px;
-  --section-gap: 120px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --max-width: 1240px;
+  --section-gap: 112px;
+
+  /* Type */
+  --font-display: 'Chakra Petch', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-body: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'Fragment Mono', 'PingFang SC', 'Microsoft YaHei', monospace;
 
   /* Transitions */
   --transition-fast: 150ms ease;
@@ -79,7 +75,7 @@ body {
   min-height: 100vh;
   background: var(--page);
   color: var(--ink);
-  font-family: 'Space Grotesk', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-family: var(--font-body);
   font-size: 1rem;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -103,7 +99,7 @@ a {
 }
 
 a:hover {
-  color: var(--accent);
+  color: var(--accent-3);
 }
 
 button {
@@ -115,7 +111,9 @@ button {
 
 :focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--accent);
+  box-shadow:
+    0 0 0 2px var(--page),
+    0 0 0 4px var(--accent);
   border-radius: 2px;
 }
 
@@ -129,6 +127,10 @@ button {
 .section {
   padding-block: var(--section-gap);
   position: relative;
+}
+
+.section + .section {
+  border-top: 1px solid var(--border);
 }
 
 .section-head {
@@ -147,41 +149,91 @@ button {
 
 .eyebrow {
   display: inline-block;
-  padding: 6px 14px;
-  border: 1px solid #ccfbf1;
-  border-radius: 100px;
-  color: var(--accent-dark);
-  font-family: 'Outfit', sans-serif;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.25em;
   text-transform: uppercase;
-  background: var(--accent-soft);
+  color: var(--accent-3);
 }
 
 .section-title {
-  margin-top: 24px;
-  font-family: 'Outfit', sans-serif;
-  font-size: clamp(2rem, 3.4vw, 2.75rem);
-  line-height: 1.15;
+  margin-top: 18px;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.4vw, 2.6rem);
+  line-height: 1.2;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.01em;
   color: var(--ink);
   text-wrap: balance;
 }
 
 .section-lead {
-  margin-top: 20px;
+  margin-top: 18px;
   color: var(--muted);
-  font-size: 1.125rem;
+  font-size: 1.0625rem;
   line-height: 1.7;
   max-width: 600px;
   text-wrap: pretty;
 }
 
 ::selection {
-  background: #99f6e4;
-  color: #134e4a;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* Shared buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 32px;
+  border-radius: var(--radius-lg);
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1;
+  transition:
+    transform var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast),
+    filter var(--transition-fast);
+}
+
+.btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.btn-primary:hover {
+  color: var(--accent-contrast);
+  filter: brightness(1.18);
+  transform: translateY(-1px);
+}
+
+.btn-ghost {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.btn-ghost:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+/* Neon streak decoration — horizontal blurred light bands behind content */
+.streak {
+  position: absolute;
+  height: 4px;
+  border-radius: 999px;
+  pointer-events: none;
 }
 
 /* Fade-up animation */
@@ -219,30 +271,6 @@ button {
   transition-delay: var(--stagger, 0ms);
 }
 
-/* Ambient animations */
-@keyframes pulse-ring {
-  0% {
-    box-shadow: 0 0 0 0 rgba(13, 148, 136, 0.35);
-  }
-  70% {
-    box-shadow: 0 0 0 7px rgba(13, 148, 136, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(13, 148, 136, 0);
-  }
-}
-
-@keyframes drift {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(0, -14px, 0) scale(1.05);
-  }
-}
-
-/* Loading spinner animation */
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -307,20 +335,6 @@ button {
   .fade-scale {
     opacity: 1;
     transform: none;
-  }
-
-  /* 组件内由父级 .is-visible 触发的渐入元素，减弱动效时直接可见 */
-  .highlight,
-  .screenshot-card,
-  .module-line {
-    opacity: 1 !important;
-    transform: none !important;
-    transition: none !important;
-  }
-
-  .eyebrow-dot,
-  .visual-glow {
-    animation: none !important;
   }
 }
 

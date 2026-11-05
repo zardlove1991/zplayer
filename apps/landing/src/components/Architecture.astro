@@ -1,0 +1,174 @@
+---
+import type { I18nContent } from '../i18n/types';
+
+interface Props {
+  content: I18nContent['arch'];
+}
+
+const { content } = Astro.props;
+---
+
+<section id="architecture" class="section" aria-labelledby="arch-title">
+  <div class="container">
+    <div class="section-head center">
+      <span class="eyebrow eyebrow-alt fade-up">{content.eyebrow}</span>
+      <h2 id="arch-title" class="section-title fade-up" style="--stagger: 100ms">{content.title}</h2>
+      <p class="section-lead fade-up" style="--stagger: 200ms">{content.lead}</p>
+    </div>
+
+    <div class="flow fade-up" style="--stagger: 280ms">
+      <div class="box">
+        <span class="box-label">{content.clientsLabel}</span>
+        <div class="chip-grid">
+          {content.clients.map((c) => <span class="chip">{c}</span>)}
+        </div>
+      </div>
+
+      <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="5" y1="12" x2="19" y2="12" />
+        <polyline points="12 5 19 12 12 19" />
+      </svg>
+
+      <div class="box box-core">
+        <span class="box-label core-label">{content.sharedLabel}</span>
+        {
+          content.shared.map((row) => (
+            <div class="shared-row">
+              <span class="shared-key">{row.key}</span>
+              <span class="shared-value">{row.value}</span>
+            </div>
+          ))
+        }
+      </div>
+
+      <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="5" y1="12" x2="19" y2="12" />
+        <polyline points="12 5 19 12 12 19" />
+      </svg>
+
+      <div class="box">
+        <span class="box-label">{content.sourcesLabel}</span>
+        <div class="chip-grid">
+          {content.sources.map((s) => <span class="chip">{s}</span>)}
+        </div>
+      </div>
+    </div>
+
+    <p class="arch-caption fade-up" style="--stagger: 360ms">{content.caption}</p>
+  </div>
+</section>
+
+<style>
+  .eyebrow-alt {
+    color: var(--accent-2);
+  }
+
+  .flow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    max-width: 1080px;
+    margin-inline: auto;
+  }
+
+  .box {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 22px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+  }
+
+  .box-label {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.16em;
+    color: var(--faint);
+  }
+
+  .chip-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .chip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--ink);
+    text-align: center;
+  }
+
+  .arrow {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    color: var(--accent-3);
+  }
+
+  .box-core {
+    border-color: rgba(88, 44, 255, 0.4);
+    background: rgba(88, 44, 255, 0.08);
+  }
+
+  .core-label {
+    color: var(--accent-2);
+  }
+
+  .shared-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .shared-key {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--ink);
+  }
+
+  .shared-value {
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  .arch-caption {
+    margin-top: 36px;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.12em;
+    color: var(--faint);
+  }
+
+  @media (max-width: 960px) {
+    .flow {
+      flex-direction: column;
+      max-width: 480px;
+    }
+
+    .box {
+      width: 100%;
+    }
+
+    .arrow {
+      transform: rotate(90deg);
+    }
+  }
+</style>

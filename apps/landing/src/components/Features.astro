@@ -4,7 +4,7 @@ import IconComic from './icons/IconComic.astro';
 import IconLive from './icons/IconLive.astro';
 import IconMusic from './icons/IconMusic.astro';
 import IconVideo from './icons/IconVideo.astro';
-import type { FeatureIcon, FeatureItem, I18nContent } from '../i18n/types';
+import type { FeatureIcon, I18nContent } from '../i18n/types';
 
 interface Props {
   content: I18nContent['features'];
@@ -20,211 +20,163 @@ const icons = {
   live: IconLive,
 } satisfies Record<FeatureIcon, typeof IconVideo>;
 
-const colors: Record<FeatureIcon, { bg: string; glow: string; text: string }> = {
-  video: { bg: 'var(--cyan-glow)', glow: 'var(--cyan)', text: 'var(--cyan)' },
-  music: { bg: 'var(--coral-glow)', glow: 'var(--coral)', text: 'var(--coral)' },
-  book: { bg: 'var(--violet-glow)', glow: 'var(--violet)', text: 'var(--violet)' },
-  comic: { bg: 'var(--green-glow)', glow: 'var(--green)', text: 'var(--green)' },
-  live: { bg: 'var(--orange-glow)', glow: 'var(--orange)', text: 'var(--orange)' },
+const colors: Record<FeatureIcon, string> = {
+  video: 'var(--mod-video)',
+  music: 'var(--mod-music)',
+  book: 'var(--mod-book)',
+  comic: 'var(--mod-comic)',
+  live: 'var(--mod-live)',
 };
 ---
 
-<section id="features" class="section features-section" aria-labelledby="features-title">
+<section id="features" class="section" aria-labelledby="features-title">
   <div class="container">
-    <div class="section-head center fade-up">
-      <span class="eyebrow">{content.eyebrow}</span>
-      <h2 id="features-title" class="section-title">{content.title}</h2>
-      <p class="section-lead">{content.lead}</p>
+    <div class="section-head center">
+      <span class="eyebrow fade-up">{content.eyebrow}</span>
+      <h2 id="features-title" class="section-title fade-up" style="--stagger: 100ms">{content.title}</h2>
+      <p class="section-lead fade-up" style="--stagger: 200ms">{content.lead}</p>
     </div>
 
-    <div class="features-grid">
-      {content.items.map((item: FeatureItem, index: number) => {
-        const Icon = icons[item.icon];
-        const color = colors[item.icon];
-        return (
-          <article
-            class="feature-card fade-up"
-            style={`--card-delay: ${index * 80}ms; --card-color: ${color.glow}; --card-bg: ${color.bg}; --card-solid: ${color.text}`}
-          >
-            <div class="feature-icon" style={`background: ${color.bg}; color: ${color.text}`}>
-              <Icon size={26} />
+    <div class="rows fade-up" style="--stagger: 280ms">
+      {
+        content.items.map((item, i) => {
+          const Icon = icons[item.icon];
+          return (
+            <div class="row" style={`--mc: ${colors[item.icon]}`}>
+              <span class="row-index">{String(i + 1).padStart(2, '0')}</span>
+              <span class="row-icon" aria-hidden="true">
+                <Icon />
+              </span>
+              <div class="row-text">
+                <h3 class="row-title">{item.title}</h3>
+                <p class="row-desc">{item.desc}</p>
+              </div>
+              <div class="row-caps">
+                {item.capabilities.map((cap) => (
+                  <span class="cap">{cap}</span>
+                ))}
+              </div>
             </div>
-            <h3 class="feature-title">{item.title}</h3>
-            <p class="feature-desc">{item.desc}</p>
-            <ul class="feature-caps" aria-label={item.title + ' capabilities'}>
-              {item.capabilities.map((cap) => (
-                <li class="cap-tag">{cap}</li>
-              ))}
-            </ul>
-          </article>
-        );
-      })}
+          );
+        })
+      }
     </div>
   </div>
 </section>
 
 <style>
-  .features-section {
-    position: relative;
-    background: var(--surface-elevated);
-  }
-
-  .features-grid {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 20px;
-    position: relative;
-  }
-
-  .feature-card {
-    grid-column: span 2;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    min-height: 300px;
-    padding: 32px;
+  .rows {
+    max-width: 1080px;
+    margin-inline: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--surface);
-    box-shadow: var(--shadow-sm);
-    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    overflow: hidden;
   }
 
-  /* First two cards span 3 columns each */
-  .feature-card:nth-child(1),
-  .feature-card:nth-child(2) {
-    grid-column: span 3;
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    padding: 26px 32px;
+    transition: background var(--transition-base);
   }
 
-  .feature-card:hover {
-    transform: translateY(-4px);
-    border-color: var(--border-strong);
-    box-shadow: var(--shadow-lg);
+  .row + .row {
+    border-top: 1px solid var(--border);
   }
 
-  /* hover 时顶边被模块色「播放」填充，呼应进度条母题 */
-  .feature-card::before {
-    content: '';
-    position: absolute;
-    top: -1px;
-    left: 28px;
-    right: 28px;
-    height: 2px;
-    border-radius: 999px;
-    background: var(--card-solid, var(--accent));
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  .row:hover {
+    background: var(--surface-2);
   }
 
-  .feature-card:hover::before {
-    transform: scaleX(1);
+  .row-index {
+    flex-shrink: 0;
+    width: 48px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    letter-spacing: 0.08em;
+    color: var(--faint);
   }
 
-  /* Feature icon chip */
-  .feature-icon {
+  .row-icon {
     display: grid;
     place-items: center;
-    width: 52px;
-    height: 52px;
-    margin-bottom: 22px;
-    border-radius: 14px;
-    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    flex-shrink: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--mc) 12%, transparent);
+    color: var(--mc);
   }
 
-  .feature-card:hover .feature-icon {
-    transform: scale(1.08) translateY(-2px);
+  .row-icon :global(svg) {
+    width: 22px;
+    height: 22px;
   }
 
-  .feature-title {
-    font-family: 'Outfit', sans-serif;
-    font-size: 1.375rem;
-    font-weight: 700;
-    line-height: 1.3;
+  .row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .row-title {
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
+    font-weight: 600;
     color: var(--ink);
-    margin: 0 0 10px 0;
   }
 
-  .feature-desc {
-    font-size: 0.9375rem;
-    line-height: 1.65;
+  .row-desc {
+    font-size: 0.875rem;
+    line-height: 1.6;
     color: var(--muted);
-    margin: 0 0 auto 0;
   }
 
-  .feature-caps {
+  .row-caps {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
-    margin-top: 24px;
-    list-style: none;
+    max-width: 320px;
   }
 
-  .cap-tag {
-    padding: 5px 12px;
+  .cap {
+    padding: 6px 12px;
     border: 1px solid var(--border);
-    border-radius: 100px;
-    background: var(--surface-elevated);
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: 0.75rem;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
     color: var(--muted);
-    transition: all var(--transition-fast);
+    white-space: nowrap;
   }
 
-  .feature-card:hover .cap-tag {
-    border-color: var(--card-color, var(--accent));
-    color: var(--card-color, var(--accent));
-  }
-
-  /* Animation delay */
-  .fade-up[style*="--card-delay"] {
-    transition-delay: var(--card-delay, 0ms);
-  }
-
-  /* Responsive */
-  @media (max-width: 1100px) {
-    .features-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  @media (max-width: 860px) {
+    .row {
+      flex-wrap: wrap;
+      gap: 16px;
+      padding: 22px 24px;
     }
 
-    .feature-card,
-    .feature-card:nth-child(1),
-    .feature-card:nth-child(2) {
-      grid-column: span 1;
+    .row-caps {
+      justify-content: flex-start;
+      max-width: none;
+      width: 100%;
+      padding-left: 76px;
     }
   }
 
-  @media (max-width: 768px) {
-    .features-grid {
-      grid-template-columns: 1fr;
+  @media (max-width: 560px) {
+    .row-index {
+      display: none;
     }
 
-    .feature-card {
-      min-height: auto;
-      padding: 26px;
+    .row-caps {
+      padding-left: 64px;
     }
   }
 </style>
-
-<script>
-  // 五卡图标粒子聚合：卡片进入视口时，图标由散点收束成形（一次性，reduced-motion 跳过）
-  import { revealSvgIcon } from '../scripts/reveal-fx';
-
-  const icons = document.querySelectorAll<HTMLElement>('.features-grid .feature-icon');
-  if (icons.length && 'IntersectionObserver' in window) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          io.unobserve(entry.target);
-          const host = entry.target as HTMLElement;
-          const svg = host.querySelector('svg');
-          if (svg) void revealSvgIcon(host, svg, getComputedStyle(host).color);
-        }
-      },
-      { rootMargin: '0px 0px -8% 0px' },
-    );
-    icons.forEach((el) => io.observe(el));
-  }
-</script>
