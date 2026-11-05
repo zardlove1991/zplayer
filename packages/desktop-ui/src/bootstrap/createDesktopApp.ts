@@ -200,10 +200,12 @@ app.mount('#app')
   const pushSitesToBridge = () => {
     try {
       // JSON 往返成纯对象再过 contextBridge：reactive proxy 的结构化克隆在个别 Electron
-      // 版本会抛 "An object could not be cloned"（与 provider 的 stringify 同一理由）
+      // 版本会抛 "An object could not be cloned"（与 provider 的 stringify 同一理由）。
+      // .catch 兜 legacy 桥的 async reject（try/catch 只能抓同步 throw——Tauri stub 实测踩过）
       getDesktopPlatform().legacy.invoke('zplayer:ext-bridge:sites:set', JSON.parse(JSON.stringify(siteStore.sites)))
+        .catch(() => { /* 推不进不重试：下一次 store 变更会再推；还有按需拉兜底 */ })
     }
-    catch { /* 推不进不重试：下一次 store 变更会再推；还有按需拉兜底 */ }
+    catch { /* 同步错误（序列化失败等）同上不重试 */ }
   }
   watch(() => siteStore.sites, pushSitesToBridge, { deep: true })
   pushSitesToBridge()

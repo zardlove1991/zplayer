@@ -55,7 +55,7 @@ pub fn validate_http_url(raw: &str) -> Result<Url, String> {
 pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String> {
     let url = validate_http_url(&input.url)?;
     let method = input.method.to_uppercase();
-    if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "PROPFIND" | "PROPPATCH" | "MKCOL" | "DELETE") {
+    if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "PROPFIND" | "PROPPATCH" | "MKCOL") {
         return Err("不允许的 HTTP 方法".into());
     }
     let client = reqwest::Client::builder()

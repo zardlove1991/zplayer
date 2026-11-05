@@ -4,7 +4,6 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
-use tauri::Emitter;
 use tauri::Manager;
 
 // ── 窗口控制 ──

@@ -28,9 +28,15 @@ export function createTauriPlatform(): DesktopPlatform {
     return new DesktopPlatformError(code, message, code === 'network')
   }
 
+  // legacy 桩语义与真桥对齐：invoke 走 async reject（调用方的 .catch 链能兜住——
+  // 同步 throw 会绕过 .catch 变未捕获异常，TorrentClipboardHost 实测踩过）；on 是对
+  // 不存在事件源的订阅，no-op 解绑 + warn 提示开发者（P5 接线后替换）。
   const legacyStub: DesktopLegacyBridge = {
-    invoke: () => unsupported('高级服务'),
-    on: () => unsupported('高级服务事件'),
+    invoke: async () => unsupported('高级服务'),
+    on: (channel) => {
+      console.warn(`[tauri] legacy 事件通道 ${String(channel)} 在 P2 壳未接线（P5 对齐）`)
+      return () => {}
+    },
   }
 
   return {

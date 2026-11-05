@@ -69,6 +69,8 @@ export function useAppUpdater() {
   }
 
   function bind() {
+    // capability 关闭（Tauri P2 无更新器）时整段跳过，避免 onEvent 抛 unsupported 成启动期未捕获异常
+    if (!getDesktopPlatform().capabilities.updater) return
     const off = getDesktopPlatform().updater.onEvent(payload => apply(payload))
     cleanups.push(off)
     refresh()

@@ -171,7 +171,7 @@ function scheduleBootIdleWork(fn: () => void): void {
 onMounted(async () => {
   // 全局媒体快捷键（主进程）：路由到当前活跃播放器（arbiter 的 activeKey ?? music），
   // 原 activeShortcutPlayer() 的同款决策已收编进 arbiter。
-  getDesktopPlatform().legacy.on('global-shortcut:action', ({ action }: { action: string }) => {
+  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('global-shortcut:action', ({ action }: { action: string }) => {
     const player = getActivePlayer()
     if (action === 'playPause') void player?.togglePlay?.()
     else if (action === 'previous') player?.previousTrack?.()
@@ -287,15 +287,15 @@ onMounted(async () => {
   // 进度继续走、hidden 期间还会 handleEnded 切下一首）且 dispatch 的
   // zplayer:boss-key-pause/resume CustomEvent 全仓零监听 —— 死通道已删；
   // 恢复显示不自动续播（原本也没有真实恢复路径），由用户在界面/媒体键手动继续。
-  getDesktopPlatform().legacy.on('boss-key:toggle', (hidden: boolean) => {
+  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('boss-key:toggle', (hidden: boolean) => {
     if (hidden) pauseAll()
   })
 
   // 深链协议: zplayer://search?q=xxx / zplayer://play?url=xxx / zplayer://open?id=xxx
-  getDesktopPlatform().legacy.on('deep-link:search', (payload: { keyword: string }) => {
+  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('deep-link:search', (payload: { keyword: string }) => {
     router.push({ path: '/search', query: { q: payload.keyword } })
   })
-  getDesktopPlatform().legacy.on('deep-link:open', (payload: { id: string }) => {
+  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('deep-link:open', (payload: { id: string }) => {
     router.push({ path: '/detail', query: { id: payload.id } })
   })
   // deep-link:play(2026-09 审计 3.2 时渲染层无消费者,外部唤起只开窗不播;后补)
@@ -310,10 +310,10 @@ onMounted(async () => {
       },
     })
   }
-  getDesktopPlatform().legacy.on('deep-link:play', playDeepLink)
+  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('deep-link:play', playDeepLink)
   // 浏览器插件收藏/观看记录合并（源桥 POST /api/collection → 主进程转发）：合并进
   // history/favorite store 后走既有 WebDAV 同步管道上传（插件不碰 WebDAV，凭据不出桌面端）
-  getDesktopPlatform().legacy.on('zplayer:ext-collection:merge', (payload: {
+  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('zplayer:ext-collection:merge', (payload: {
     history?: Array<Parameters<ReturnType<typeof useHistoryStore>['upsert']>[0]>
     favorites?: { action: 'add' | 'remove', item: { id: string, siteId: string, name: string, pic?: string, addedAt: number } }[]
   }) => {
