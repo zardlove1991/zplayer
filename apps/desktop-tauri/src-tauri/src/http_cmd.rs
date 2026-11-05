@@ -3,12 +3,22 @@
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::Duration;
+use std::sync::LazyLock;
 use url::Url;
 
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
+/// 全局复用连接池（不设总超时——按请求经 RequestBuilder::timeout 指定）；
+/// 每请求新建 Client 会丢 TLS 会话复用（受限域名逐请求握手的实测浪费）。
+static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .build()
+        .expect("reqwest client build")
+});
+
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HttpFetchInput {
     pub url: String,
     #[serde(default = "default_method")]
@@ -55,18 +65,15 @@ pub fn validate_http_url(raw: &str) -> Result<Url, String> {
 pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String> {
     let url = validate_http_url(&input.url)?;
     let method = input.method.to_uppercase();
-    if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "PROPFIND" | "PROPPATCH" | "MKCOL") {
+    if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "OPTIONS" | "PROPFIND" | "PROPPATCH" | "MKCOL") {
         return Err("不允许的 HTTP 方法".into());
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(input.timeout_ms))
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut request = client.request(
-        reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?,
-        url,
-    );
+    let mut request = HTTP_CLIENT
+        .request(
+            reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?,
+            url,
+        )
+        .timeout(std::time::Duration::from_millis(input.timeout_ms));
     for (name, value) in &input.headers {
         let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|e| format!("无效请求头名称 {name}: {e}"))?;

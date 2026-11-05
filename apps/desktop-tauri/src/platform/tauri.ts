@@ -4,7 +4,7 @@
 // 按 spec P2 范围 capability 关闭（P4/P5 逐项对齐），对应调用抛稳定错误。
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { DesktopPlatform, DesktopInvokeChannel, DesktopEventChannel, Unsubscribe, DesktopLegacyBridge } from '@zplayer/desktop-ui'
+import type { DesktopPlatform, DesktopLegacyBridge } from '@zplayer/desktop-ui'
 import { DesktopPlatformError } from '@zplayer/desktop-ui'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 
@@ -16,14 +16,20 @@ export function createTauriPlatform(): DesktopPlatform {
     updater: false,
     globalShortcuts: false,
     legacyServices: false,
+    // WebView2 无 ACAO 注入（Electron 靠 session.webRequest）：全部 HTTP 走 Rust http_fetch
+    forceNetworkBridge: true,
   }
 
   function unsupported(what: string): never {
     throw new DesktopPlatformError('unsupported', `${what}（Tauri 壳 P4/P5 对齐后开放）`, false)
   }
-  // IPC/Rust 错误 → 稳定错误码（与 Electron 适配器同语义）
+  // IPC/Rust 错误 → 稳定错误码（与 Electron 适配器同语义）；reqwest 超时映射为
+  // 'Request timeout' 前缀——desktop-ui 的超时分类启发式依赖该文案（Electron 主进程同约定）
   function toPlatformError(error: unknown): DesktopPlatformError {
     const message = error instanceof Error ? error.message : String(error)
+    if (/timed out|deadline has elapsed/i.test(message)) {
+      return new DesktopPlatformError('network', `Request timeout: ${message}`, true)
+    }
     const code = /cancelled|canceled/i.test(message) ? 'cancelled' : 'network'
     return new DesktopPlatformError(code, message, code === 'network')
   }

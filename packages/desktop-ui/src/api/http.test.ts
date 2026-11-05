@@ -60,4 +60,15 @@ describe('FetchHttpClient body 编码', () => {
     expect(fetchCalls[0][1].method).toBe('HEAD')
     expect(fetchCalls[0][1].body).toBeUndefined()
   })
+
+  it('forceNetworkBridge（Tauri 等无 ACAO 壳）→ 非 policy 域也全量走网络桥（P2 审核 R3-P0 回归锁）', async () => {
+    setDesktopPlatform({
+      capabilities: { forceNetworkBridge: true },
+      network: { request: networkRequest },
+    } as unknown as DesktopPlatform)
+    const client = new FetchHttpClient()
+    await client.get('https://no-acao.example.com/api') // 不在 host-policy 表内的域
+    expect(networkRequest.mock.calls.length).toBe(1)
+    expect((globalThis as any).fetch.mock.calls.length).toBe(0)
+  })
 })

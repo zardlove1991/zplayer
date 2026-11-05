@@ -33,6 +33,11 @@ httpbin 回显确认），hls.js/flv.js 走完整 CORS（ACAO + OPTIONS 预检�
    **P2 起必须用 `cfg!(debug_assertions)` 门控或从 conf 移除**，不得流入任何可发布构建（开放 CDP 端口
    允许本地进程附着 WebView）；`probe_http` 无 HostGate（私网/localhost 门禁）是探针 by-design
    （本就要探用户配置的源），未来若复用为通用桥必须先移植 share-server 的 HostGate 语义。
+9. **P2 发布门槛（第二轮审核 R2 落实，2026-11-06）**：① Tauri `config_store` 当前明文落盘
+   WebDAV 密码/GitHub token——发布前必须加密（Windows DPAPI 等，对齐 Electron safeStorage
+   基线，main.js 2026-09 审计 2.4.4 同款）；② http_fetch 的 64MiB 响应上限是相对 Electron
+   （无上限）的刻意窄化，超限硬报错；③ SettingsNav 六组 P5 死 section（磁力/TVBox/分享/网络/插件/缓存）
+   在 Tauri 可见但功能未接线，P5 逐项对齐时按 capability 过滤。
 
 ## 后果
 

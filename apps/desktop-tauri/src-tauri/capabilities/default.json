@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-capability",
-  "description": "P0 仅允许主窗口使用核心 API；探针命令由 Rust handler 显式暴露",
-  "windows": ["main", "secondary"],
+  "description": "P2 核心壳：主窗口使用核心 API；应用命令在 core:default 下可直接 invoke（P0 实证）",
+  "windows": ["main"],
   "permissions": ["core:default"]
 }

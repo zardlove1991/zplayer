@@ -18,6 +18,9 @@ export interface DesktopCapabilities {
   updater: boolean
   globalShortcuts: boolean
   legacyServices: boolean
+  /** 无 ACAO 注入的壳（Tauri）：http 层把全部请求分流到平台网络桥（Rust fetch 无 CORS）。
+   *  Electron 缺省 false——靠 session.webRequest 注入 ACAO，渲染层 fetch 直连即可。 */
+  forceNetworkBridge?: boolean
 }
 
 export interface DesktopNetworkBridge {

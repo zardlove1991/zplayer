@@ -24,6 +24,9 @@ onMounted(async () => {
       endpoint.value = cfg.endpoint
     }
   }
+  catch {
+    // DoH 桥不可用（Tauri P2 等壳）→ 保持缺省态
+  }
   finally {
     loading.value = false
   }

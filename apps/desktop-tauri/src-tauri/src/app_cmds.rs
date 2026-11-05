@@ -37,16 +37,12 @@ pub fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, String>
 
 // ── 本地小说（appData/local-novels/<bookId>.txt） ──
 
-/// bookId 严格校验：仅字母数字/连字符/下划线/CJK；含任何其他字符（含路径分隔符）即拒绝。
+/// bookId 与 Electron 主进程 LOCAL_NOVEL_ID_RE 对齐（16 位 hex 指纹）——
+/// 同时消除 Windows 保留名（con/nul）与路径分隔符风险。
 pub fn sanitize_book_id(raw: &str) -> Result<String, String> {
-    if raw.is_empty() || raw.len() > 120 {
-        return Err("bookId 为空或过长".into());
-    }
-    let ok = raw.chars().all(|c| {
-        c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c)
-    });
+    let ok = raw.len() == 16 && raw.chars().all(|c| c.is_ascii_hexdigit());
     if !ok {
-        return Err("非法 bookId".into());
+        return Err("非法 bookId（应为 16 位 hex）".into());
     }
     Ok(raw.to_string())
 }
@@ -67,8 +63,8 @@ pub struct NovelPickResult {
 pub async fn novel_local_pick() -> Result<Option<NovelPickResult>, String> {
     let picked = tauri::async_runtime::spawn_blocking(|| {
         rfd::FileDialog::new()
-            .add_filter("文本文件", &["txt"])
-        .pick_file()
+            .add_filter("文本文件", &["txt", "text"])
+            .pick_file()
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -77,7 +73,18 @@ pub async fn novel_local_pick() -> Result<Option<NovelPickResult>, String> {
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("读取失败: {e}"))?;
+    // 与 Electron 主进程同语义：严格 UTF-8 失败回退 GBK（中文小说 TXT 常见编码）
+    let bytes = std::fs::read(&path).map_err(|e| format!("读取失败: {e}"))?;
+    let text = match String::from_utf8(bytes.clone()) {
+        Ok(text) => text,
+        Err(_) => {
+            let (decoded, _, had_errors) = encoding_rs::GBK.decode(&bytes);
+            if had_errors {
+                return Err("读取失败: 文件既不是 UTF-8 也不是 GBK 编码".into());
+            }
+            decoded.into_owned()
+        }
+    };
     Ok(Some(NovelPickResult { file_name, text }))
 }
 
@@ -96,7 +103,7 @@ pub fn novel_local_save(app: tauri::AppHandle, book_id: String, text: String) ->
     let id = sanitize_book_id(&book_id)?;
     let dir = local_novels_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{id}.txt")), text).map_err(|e| format!("写入失败: {e}"))
+    write_atomic(dir.join(format!("{id}.txt")), text.as_bytes())
 }
 
 #[tauri::command]
@@ -119,6 +126,16 @@ fn config_store_path(app: &tauri::AppHandle, key: &str) -> Result<PathBuf, Strin
     Ok(base.join("config-store").join(format!("{key}.json")))
 }
 
+/// tmp + rename 原子写（对齐 Electron main.js「防半截文件」语义）；4MiB 序列化上限。
+pub fn write_atomic(path: PathBuf, bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err("内容超过 4MiB 上限".into());
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("写入失败: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("落盘失败: {e}"))
+}
+
 #[tauri::command]
 pub fn config_store_get(app: tauri::AppHandle, key: String) -> Result<Option<Value>, String> {
     let path = config_store_path(&app, &key)?;
@@ -136,7 +153,7 @@ pub fn config_store_set(app: tauri::AppHandle, key: String, value: Value) -> Res
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let raw = serde_json::to_string(&value).map_err(|e| e.to_string())?;
-    std::fs::write(&path, raw).map_err(|e| format!("写入失败: {e}"))
+    write_atomic(path, raw.as_bytes())
 }
 
 // ── 外链 / boot ──
@@ -161,14 +178,16 @@ mod tests {
     use super::sanitize_book_id;
 
     #[test]
-    fn sanitize_rejects_traversal_and_separators() {
+    fn sanitize_rejects_non_hex_and_wrong_length() {
         assert!(sanitize_book_id("../etc/passwd").is_err());
-        assert!(sanitize_book_id("a/b\\c").is_err());
+        assert!(sanitize_book_id("con").is_err());
         assert!(sanitize_book_id("").is_err());
+        assert!(sanitize_book_id("小说-abc_123").is_err());
+        assert!(sanitize_book_id("0123456789abcdefg").is_err());
     }
 
     #[test]
-    fn sanitize_allows_alnum_cjk_dash_underscore() {
-        assert_eq!(sanitize_book_id("小说-abc_123").unwrap(), "小说-abc_123");
+    fn sanitize_allows_16_hex_fingerprint() {
+        assert_eq!(sanitize_book_id("0123456789abcdef").unwrap(), "0123456789abcdef");
     }
 }

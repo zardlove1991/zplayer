@@ -155,9 +155,10 @@ async function fetchRequest<T = any>(options: HttpRequestOptions): Promise<HttpR
     }
   }
 
-  // 受限域名 → 委托主进程 Node fetch：绕渲染层 forbidden header（Origin/Referer）+ 国内 DNS 污染。
-  // window.electronAPI.invoke 走 preload contextBridge 透传到 ipcMain.handle('zplayer:fetch')。
-  if (shouldUseIpc(url)) {
+  // 受限域名 → 委托平台网络桥：绕渲染层 forbidden header（Origin/Referer）+ DNS 污染 +
+  // CORS（Tauri 等 forceNetworkBridge 壳无 ACAO 注入，全部请求走 Rust fetch）。
+  // Electron 走 preload contextBridge 透传到 ipcMain.handle('zplayer:fetch')。
+  if (shouldUseIpc(url) || getDesktopPlatform().capabilities?.forceNetworkBridge === true) {
     console.log(`[ipc-fetch] ${options.method || 'GET'} ${redactSecretQuery(url).substring(0, 120)}`)
     const result = await viaIpcFetch<T>(url, method, headers, body, options)
     const size = logSizeOf(result.data)

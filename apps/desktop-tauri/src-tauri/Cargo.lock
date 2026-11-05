@@ -5369,6 +5369,7 @@ name = "zplayer-desktop-tauri"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "encoding_rs",
  "open",
  "reqwest 0.12.28",
  "rfd",
