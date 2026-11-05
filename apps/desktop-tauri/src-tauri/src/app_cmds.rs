@@ -61,34 +61,39 @@ pub struct NovelPickResult {
 
 #[tauri::command]
 pub async fn novel_local_pick() -> Result<Option<NovelPickResult>, String> {
-    let picked = tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new()
+    // 对话框 + 整文件读取 + GBK 解码全部进 spawn_blocking（数 MB 文本的磁盘 IO
+    // 不占 tokio worker——审核 H-P2-2）
+    let picked = tauri::async_runtime::spawn_blocking(|| -> Result<Option<NovelPickResult>, String> {
+        let Some(path) = rfd::FileDialog::new()
             .add_filter("文本文件", &["txt", "text"])
             .pick_file()
+        else {
+            return Ok(None)
+        };
+        let file_name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // 与 Electron 主进程同语义：严格 UTF-8 失败回退 GBK（中文小说 TXT 常见编码）
+        let bytes = std::fs::read(&path).map_err(|e| format!("读取失败: {e}"))?;
+        let text = match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(err) => {
+                let (decoded, _, had_errors) = encoding_rs::GBK.decode(err.as_bytes());
+                if had_errors {
+                    return Err("读取失败: 文件既不是 UTF-8 也不是 GBK 编码".into());
+                }
+                decoded.into_owned()
+            }
+        };
+        Ok(Some(NovelPickResult { file_name, text }))
     })
     .await
     .map_err(|e| e.to_string())?;
-    let Some(path) = picked else { return Ok(None) };
-    let file_name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // 与 Electron 主进程同语义：严格 UTF-8 失败回退 GBK（中文小说 TXT 常见编码）
-    let bytes = std::fs::read(&path).map_err(|e| format!("读取失败: {e}"))?;
-    let text = match String::from_utf8(bytes.clone()) {
-        Ok(text) => text,
-        Err(_) => {
-            let (decoded, _, had_errors) = encoding_rs::GBK.decode(&bytes);
-            if had_errors {
-                return Err("读取失败: 文件既不是 UTF-8 也不是 GBK 编码".into());
-            }
-            decoded.into_owned()
-        }
-    };
-    Ok(Some(NovelPickResult { file_name, text }))
+    picked
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn novel_local_read(app: tauri::AppHandle, book_id: String) -> Result<Option<String>, String> {
     let id = sanitize_book_id(&book_id)?;
     let path = local_novels_dir(&app)?.join(format!("{id}.txt"));
@@ -98,15 +103,16 @@ pub fn novel_local_read(app: tauri::AppHandle, book_id: String) -> Result<Option
     Ok(Some(std::fs::read_to_string(&path).map_err(|e| format!("读取失败: {e}"))?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn novel_local_save(app: tauri::AppHandle, book_id: String, text: String) -> Result<(), String> {
     let id = sanitize_book_id(&book_id)?;
     let dir = local_novels_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    write_atomic(dir.join(format!("{id}.txt")), text.as_bytes())
+    // 上限与 Electron 对齐（32MiB；网文 TXT 常见 5-20MB，审核 H-P1-1）
+    write_atomic(dir.join(format!("{id}.txt")), text.as_bytes(), 32 * 1024 * 1024)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn novel_local_delete(app: tauri::AppHandle, book_id: String) -> Result<(), String> {
     let id = sanitize_book_id(&book_id)?;
     let path = local_novels_dir(&app)?.join(format!("{id}.txt"));
@@ -126,17 +132,21 @@ fn config_store_path(app: &tauri::AppHandle, key: &str) -> Result<PathBuf, Strin
     Ok(base.join("config-store").join(format!("{key}.json")))
 }
 
-/// tmp + rename 原子写（对齐 Electron main.js「防半截文件」语义）；4MiB 序列化上限。
-pub fn write_atomic(path: PathBuf, bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() > 4 * 1024 * 1024 {
-        return Err("内容超过 4MiB 上限".into());
+/// tmp + rename 原子写（对齐 Electron main.js「防半截文件」语义；rename 失败清 tmp）。
+pub fn write_atomic(path: PathBuf, bytes: &[u8], max_bytes: usize) -> Result<(), String> {
+    if bytes.len() > max_bytes {
+        return Err("内容超过大小上限".into());
     }
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes).map_err(|e| format!("写入失败: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("落盘失败: {e}"))
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("落盘失败: {e}"))
+    }
+    Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn config_store_get(app: tauri::AppHandle, key: String) -> Result<Option<Value>, String> {
     let path = config_store_path(&app, &key)?;
     if !path.exists() {
@@ -146,14 +156,14 @@ pub fn config_store_get(app: tauri::AppHandle, key: String) -> Result<Option<Val
     serde_json::from_str(&raw).map(Some).map_err(|e| format!("解析失败: {e}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn config_store_set(app: tauri::AppHandle, key: String, value: Value) -> Result<(), String> {
     let path = config_store_path(&app, &key)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let raw = serde_json::to_string(&value).map_err(|e| e.to_string())?;
-    write_atomic(path, raw.as_bytes())
+    write_atomic(path, raw.as_bytes(), 4 * 1024 * 1024)
 }
 
 // ── 外链 / boot ──
