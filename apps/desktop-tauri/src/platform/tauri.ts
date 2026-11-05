@@ -1,0 +1,114 @@
+// TauriPlatform —— DesktopPlatform 契约的 Tauri 实现（P2 核心壳）。
+// 桥面：network→Rust http_fetch / window→窗口命令+maximize 事件 / novel→本地小说命令 /
+// credentialStore→config_store / boot→no-op；updater/shortcuts/stream/videoCache/legacy
+// 按 spec P2 范围 capability 关闭（P4/P5 逐项对齐），对应调用抛稳定错误。
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import type { DesktopPlatform, DesktopInvokeChannel, DesktopEventChannel, Unsubscribe, DesktopLegacyBridge } from '@zplayer/desktop-ui'
+import { DesktopPlatformError } from '@zplayer/desktop-ui'
+import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
+
+export function createTauriPlatform(): DesktopPlatform {
+  const capabilities = {
+    settingsNavigation: true,
+    videoCache: false,
+    localNovel: true,
+    updater: false,
+    globalShortcuts: false,
+    legacyServices: false,
+  }
+
+  function unsupported(what: string): never {
+    throw new DesktopPlatformError('unsupported', `${what}（Tauri 壳 P4/P5 对齐后开放）`, false)
+  }
+  // IPC/Rust 错误 → 稳定错误码（与 Electron 适配器同语义）
+  function toPlatformError(error: unknown): DesktopPlatformError {
+    const message = error instanceof Error ? error.message : String(error)
+    const code = /cancelled|canceled/i.test(message) ? 'cancelled' : 'network'
+    return new DesktopPlatformError(code, message, code === 'network')
+  }
+
+  const legacyStub: DesktopLegacyBridge = {
+    invoke: () => unsupported('高级服务'),
+    on: () => unsupported('高级服务事件'),
+  }
+
+  return {
+    capabilities,
+    network: {
+      request: async (options) => {
+        try {
+          return await invoke('http_fetch', {
+            input: {
+              url: options.url,
+              method: options.method || 'GET',
+              headers: options.headers || {},
+              body: options.data,
+              timeoutMs: options.timeout || 12000,
+              responseType: options.responseType,
+            },
+          })
+        }
+        catch (err) {
+          throw toPlatformError(err)
+        }
+      },
+      // DoH 是 Electron 主进程专属能力（undici dispatcher）；Tauri P2 无对应面，按禁用处理
+      getDohConfig: async () => undefined,
+      setDohConfig: async () => ({ ok: false }),
+      speedTest: url => invoke('http_fetch', { input: { url, method: 'GET', timeoutMs: 6000 } }).then(r => (r as any)?.data),
+    },
+    window: {
+      minimize: () => { void invoke('window_minimize') },
+      maximize: () => { void invoke('window_maximize_toggle') },
+      close: () => { void invoke('window_close') },
+      isMaximized: () => invoke<boolean>('window_is_maximized'),
+      onMaximizedChange: (callback) => {
+        // Rust 侧 Resized → emit 'zplayer:window:maximized-changed'（payload bool）
+        const un = listen<boolean>('zplayer:window:maximized-changed', (event) => {
+          callback(event.payload)
+        })
+        return () => { void un.then(off => off()) }
+      },
+    },
+    novel: {
+      pickFile: async () => {
+        const result = await invoke<{ fileName: string, text: string } | null>('novel_local_pick')
+        return result ? { fileName: result.fileName, text: result.text } : null
+      },
+      readText: async bookId => (await invoke<string | null>('novel_local_read', { bookId })) || '',
+      saveText: (bookId, text) => invoke('novel_local_save', { bookId, text }),
+      deleteText: bookId => invoke('novel_local_delete', { bookId }),
+    },
+    boot: {
+      done: () => invoke('boot_done'),
+    },
+    stream: {
+      streamFetch: () => unsupported('AI 流式对话'),
+    },
+    updater: {
+      status: async () => unsupported('更新器'),
+      check: async () => unsupported('更新器'),
+      download: async () => unsupported('更新器'),
+      cancel: async () => unsupported('更新器'),
+      install: async () => unsupported('更新器'),
+      onEvent: () => unsupported('更新器事件'),
+    },
+    shortcuts: {
+      get: () => unsupported('全局快捷键'),
+      set: () => unsupported('全局快捷键'),
+    },
+    credentialStore: {
+      get: key => invoke('config_store_get', { key }),
+      set: (key, value) => invoke('config_store_set', { key, value }),
+    },
+    // videoCache：capability false（P4 对齐），用工厂 + 抛错 legacy 桩装配满足契约类型
+    videoCache: createVideoCachePlatform(legacyStub, {
+      request: options => invoke('http_fetch', { input: { url: options.url, method: options.method || 'GET', headers: options.headers || {}, body: options.data, timeoutMs: options.timeout || 12000 } }),
+      getDohConfig: async () => undefined,
+      setDohConfig: async () => ({ ok: false }),
+      speedTest: async () => unsupported('测速'),
+    }, capabilities),
+    legacy: legacyStub,
+  }
+}

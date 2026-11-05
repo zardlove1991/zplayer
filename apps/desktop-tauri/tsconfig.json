@@ -6,7 +6,24 @@
     "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "strict": true,
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "paths": { "@/*": ["../../packages/desktop-ui/src/*"] }
   },
-  "include": ["src"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.d.ts",
+    "src/**/*.vue",
+    "../../packages/desktop-ui/src/**/*.ts",
+    "../../packages/desktop-ui/src/**/*.d.ts",
+    "../../packages/desktop-ui/src/**/*.tsx",
+    "../../packages/desktop-ui/src/**/*.vue",
+    "../../packages/shared/src/**/*.d.ts",
+    "../../packages/app-core/src/**/*.d.ts"
+  ]
 }
