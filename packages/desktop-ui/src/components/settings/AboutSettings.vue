@@ -1,13 +1,16 @@
 <!-- 关于 section（原 Settings.vue 内联块，2026-10 桌面壳减重抽组件：纯搬运） -->
 <script setup lang="ts">
+import { computed } from 'vue'
 import { NButton, NProgress, NSwitch } from 'naive-ui'
 import { useSettingStore } from '@zplayer/shared/video'
 import { useAppUpdater } from '../../composables/useAppUpdater'
+import { getDesktopPlatform } from '@/platform/current'
 
 defineOptions({ name: 'AboutSettings' })
 
 const settingStore = useSettingStore()
 const updater = useAppUpdater()
+const updaterAvailable = computed(() => getDesktopPlatform().capabilities.updater)
 </script>
 
 <template>
@@ -18,7 +21,7 @@ const updater = useAppUpdater()
       <div class="about-card">
         <div class="about-logo">Z</div>
         <div class="about-name font-display">ZPlayer Desktop</div>
-        <div class="about-ver">v{{ updater.currentVersion || '1.1.1' }} · Electron + Vue 3</div>
+        <div class="about-ver">v{{ updater.currentVersion || '1.1.1' }} · Vue 3</div>
       </div>
 
       <div class="update-card">
@@ -27,7 +30,7 @@ const updater = useAppUpdater()
             <div class="update-title">应用更新</div>
             <div class="update-sub" v-if="updater.latestVersion">最新 v{{ updater.latestVersion }}</div>
           </div>
-          <n-button size="small" type="primary" :loading="updater.checking" :disabled="updater.state === 'downloading' || updater.state === 'downloaded'" @click="updater.check()">检查更新</n-button>
+          <n-button size="small" type="primary" :loading="updater.checking" :disabled="updater.state === 'downloading' || updater.state === 'downloaded' || !updaterAvailable" :title="updaterAvailable ? '' : '当前版本不支持自动更新'" @click="updater.check()">检查更新</n-button>
         </div>
 
         <div class="set-row">

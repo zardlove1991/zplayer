@@ -4,7 +4,7 @@
 // 按 spec P2 范围 capability 关闭（P4/P5 逐项对齐），对应调用抛稳定错误。
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { DesktopPlatform, DesktopLegacyBridge } from '@zplayer/desktop-ui'
+import type { DesktopPlatform, DesktopLegacyBridge, DesktopInvokeChannel } from '@zplayer/desktop-ui'
 import { DesktopPlatformError } from '@zplayer/desktop-ui'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 
@@ -21,7 +21,8 @@ export function createTauriPlatform(): DesktopPlatform {
   }
 
   function unsupported(what: string): never {
-    throw new DesktopPlatformError('unsupported', `${what}（Tauri 壳 P4/P5 对齐后开放）`, false)
+    // 用户可见文案（toast/弹窗直出）：不用开发计划语言（审核 I-P1-8）
+    throw new DesktopPlatformError('unsupported', `${what}在此版本暂未开放`, false)
   }
   // IPC/Rust 错误 → 稳定错误码（与 Electron 适配器同语义）；reqwest 超时映射为
   // 'Request timeout' 前缀——desktop-ui 的超时分类启发式依赖该文案（Electron 主进程同约定）
@@ -37,8 +38,16 @@ export function createTauriPlatform(): DesktopPlatform {
   // legacy 桩语义与真桥对齐：invoke 走 async reject（调用方的 .catch 链能兜住——
   // 同步 throw 会绕过 .catch 变未捕获异常，TorrentClipboardHost 实测踩过）；on 是对
   // 不存在事件源的订阅，no-op 解绑 + warn 提示开发者（P5 接线后替换）。
+  // zplayer:open-external 是 Tauri 能真实服务的通道（Rust open_external 已注册）：
+  // 磁力/网盘/新闻/同步页六处外链入口全走它，blanket reject 会退化成死链 window.open。
   const legacyStub: DesktopLegacyBridge = {
-    invoke: async () => unsupported('高级服务'),
+    invoke: async <T>(channel: DesktopInvokeChannel, data?: unknown): Promise<T> => {
+      if (channel === 'zplayer:open-external') {
+        await invoke('open_external', { raw: data as string })
+        return true as T
+      }
+      unsupported('高级服务')
+    },
     on: (channel) => {
       console.warn(`[tauri] legacy 事件通道 ${String(channel)} 在 P2 壳未接线（P5 对齐）`)
       return () => {}

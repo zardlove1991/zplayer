@@ -393,7 +393,7 @@ watch(
                     class="tb-toggle-icon"
                   />
                 </button>
-                <div class="tb-spacer"></div>
+                <div class="tb-spacer" data-tauri-drag-region></div>
                 <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><IdentifyEntry /><TopBarHistory /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
               </header>
 

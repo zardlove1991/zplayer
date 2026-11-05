@@ -211,8 +211,14 @@ function formatDate(ts: number): string {
 }
 
 async function openCacheFolder() {
-  const err = await openCachePath('zplayer-cache')
-  if (err) console.warn('[cache] openCachePath:', err)
+  try {
+    const err = await openCachePath('zplayer-cache')
+    // 平台未开放（Tauri P2 等壳）时 err 为错误消息或 reject——给用户反馈而非静默（审核 I-P0）
+    if (err) message.warning(err)
+  }
+  catch (err) {
+    message.warning(err instanceof Error ? err.message : String(err))
+  }
 }
 
 async function exportCache(scope: CacheExportScope = 'all') {

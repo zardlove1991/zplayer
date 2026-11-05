@@ -91,7 +91,7 @@ async function pick() {
     const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
     const res = await legacy?.invoke<any>('zplayer:local:pick')
     if (!res?.ok) {
-      hint.value = res?.error || '选择失败'
+      hint.value = res?.error || '本地播放需要桌面服务，此版本暂未开放'
       return
     }
     if (res.canceled) return
@@ -164,7 +164,7 @@ async function addDavAccount() {
       password: davForm.password,
     })
     if (!res?.ok) {
-      davHint.value = res?.error || '注册失败'
+      davHint.value = res?.error || 'WebDAV 媒体需要桌面服务，此版本暂未开放'
       return
     }
     const acc: DavAccount = {

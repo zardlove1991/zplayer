@@ -367,7 +367,12 @@ async function castSearch() {
     const res = await getDesktopPlatform().legacy.invoke<any>('zplayer:dlna:search')
     castDevices.value = res?.devices ?? []
     if (!castDevices.value.length) castError.value = '未发现局域网 DLNA 设备（确认电视/盒子在同一网络且 DLNA 开启）'
-  } finally {
+  }
+  catch (err) {
+    // 平台未开放 DLNA（Tauri P2）等桥错误：弹层给明确文案而非静默无反应（审核 I-P0）
+    castError.value = err instanceof Error ? err.message : String(err)
+  }
+  finally {
     castSearching.value = false
   }
 }

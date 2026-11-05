@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "decorations": false }
+      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600, "decorations": false }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: https: http:; media-src 'self' blob: https: http:; connect-src 'self' https: http: ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
