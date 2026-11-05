@@ -101,6 +101,11 @@ export function createElectronPlatform(): DesktopPlatform {
       get: () => api().invoke('shortcuts:get'),
       set: config => api().invoke('shortcuts:set', config),
     },
+    // 凭据桥：映射主进程既有通道（与 legacy 形态逐字节一致；P2 契约演进，Tauri 用 appData JSON 实现）
+    credentialStore: {
+      get: key => api().invoke(key === 'webdav' ? 'zplayer:webdav-config:get' : 'zplayer:github-config:get'),
+      set: (key, value) => api().invoke(key === 'webdav' ? 'zplayer:webdav-config:set' : 'zplayer:github-config:set', value),
+    },
     window: {
       minimize: () => api().minimizeWindow(),
       maximize: () => api().maximizeWindow(),

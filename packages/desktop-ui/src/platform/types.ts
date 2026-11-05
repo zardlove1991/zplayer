@@ -105,6 +105,17 @@ export interface DesktopShortcutBridge {
   set(config: any): Promise<{ ok: boolean, error?: string, config?: any, status?: any }>
 }
 
+/** 凭据/敏感配置持久化（P2 契约演进，spec §3.2 DesktopCredentialStore 的最小面）。
+ *  Electron 实现映射主进程 userData 文件（zplayer:webdav-config:* / zplayer:github-config:*，
+ *  通道与 payload 与 legacy 形态逐字节一致）；Tauri 实现为 appData 下的 JSON 文件。
+ *  桥不可用（纯浏览器）时由调用方降级 localStorage。 */
+export type DesktopCredentialKey = 'webdav' | 'github'
+
+export interface DesktopCredentialBridge {
+  get(key: DesktopCredentialKey): Promise<any>
+  set(key: DesktopCredentialKey, value: any): Promise<void>
+}
+
 export interface DesktopPlatform {
   capabilities: Readonly<DesktopCapabilities>
   network: DesktopNetworkBridge
@@ -114,6 +125,7 @@ export interface DesktopPlatform {
   stream: DesktopStreamBridge
   updater: DesktopUpdaterBridge
   shortcuts: DesktopShortcutBridge
+  credentialStore: DesktopCredentialBridge
   videoCache: VideoCachePlatform
   legacy: DesktopLegacyBridge
 }

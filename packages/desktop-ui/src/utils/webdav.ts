@@ -7,6 +7,7 @@ import type { GitHubConfig, WebDAVConfig } from '@zplayer/shared/core'
 import { createGistTransport, scheduleSync, StorageQuotaExceededError, type SyncBackendConfig, type SyncTransport } from '@zplayer/shared/sync'
 import { useSettingStore } from '@zplayer/shared/video'
 import { getDesktopPlatform } from '@/platform/current'
+import { DesktopPlatformError } from '@/platform/types'
 
 /** UTF-8 安全 base64（btoa 只接受 Latin-1，中文账号/密码会抛错）。 */
 function utf8ToBase64(str: string): string {
@@ -36,9 +37,10 @@ interface RawResponse {
 
 /**
  * WebDAV 请求统一入口。
- * Electron 桌面端走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制；
- * 否则坚果云等 WebDAV 服务会拒绝渲染层 Chromium 的 OPTIONS 预检）。
- * legacy 服务不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
+ * legacyServices（Electron）：走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制；
+ * 否则坚果云等 WebDAV 服务会拒绝渲染层 Chromium 的 OPTIONS 预检）——P2 起通道原样保留。
+ * 其他平台（Tauri）：走 platform.network.request（Rust fetch，同样无 CORS/预检），
+ * DesktopPlatformError = 请求真失败不降级（避免双请求）；纯浏览器（无桥）降级渲染层 fetch。
  */
 async function webdavRequest(opts: {
   url: string
@@ -55,6 +57,21 @@ async function webdavRequest(opts: {
       body: opts.body,
       timeout: opts.timeout || 12000,
     })) as RawResponse
+  }
+
+  try {
+    return (await getDesktopPlatform().network.request({
+      url: opts.url,
+      method: opts.method,
+      headers: opts.headers,
+      data: opts.body,
+      timeout: opts.timeout || 12000,
+    })) as RawResponse
+  }
+  catch (err) {
+    // 平台桥抛 DesktopPlatformError = 请求真失败（服务端拒/网络断），不降级；
+    // 其他错误 = 纯浏览器无桥，降级渲染层 fetch
+    if (err instanceof DesktopPlatformError) throw err
   }
 
   const controller = new AbortController()
@@ -334,11 +351,13 @@ function decodeHref(href: string): string {
 export const WEBDAV_VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mkv', '.mov', '.avi', '.ts'])
 
 export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
-  if (getDesktopPlatform().capabilities.legacyServices) {
-    await getDesktopPlatform().legacy.invoke('zplayer:webdav-config:set', config)
+  // 凭据走领域桥（Electron=主进程 userData 文件，通道与 legacy 形态逐字节一致；
+  // Tauri=appData JSON；桥不可用（纯浏览器）降级 localStorage）
+  try {
+    await getDesktopPlatform().credentialStore.set('webdav', config)
     return
   }
-  // 非 Electron 环境（纯浏览器调试）降级 localStorage
+  catch { /* 纯浏览器：无凭据桥 */ }
   try {
     localStorage.setItem(SYNC_CONFIG_FALLBACK_KEY, JSON.stringify(config))
   }
@@ -349,19 +368,9 @@ export async function persistWebDAVConfig(config: WebDAVConfig): Promise<void> {
 
 /** 从 userData 文件读取持久化 WebDAV 配置（无则 null）。 */
 export async function loadPersistedWebDAVConfig(): Promise<WebDAVConfig | null> {
-  if (getDesktopPlatform().capabilities.legacyServices) {
-    try {
-      const saved = await getDesktopPlatform().legacy.invoke<WebDAVConfig | null>('zplayer:webdav-config:get')
-      return saved && saved.url ? saved as WebDAVConfig : null
-    }
-    catch {
-      return null
-    }
-  }
   try {
-    const raw = localStorage.getItem(SYNC_CONFIG_FALLBACK_KEY)
-    const parsed = raw ? JSON.parse(raw) as WebDAVConfig : null
-    return parsed?.url ? parsed : null
+    const saved = await getDesktopPlatform().credentialStore.get('webdav')
+    return saved && saved.url ? saved as WebDAVConfig : null
   }
   catch {
     return null
@@ -375,10 +384,12 @@ const GITHUB_CONFIG_FALLBACK_KEY = 'zplayer:github-config'
  * 启动时 loadPersistedGitHubConfig 恢复，清空 localStorage 后仍可自动同步。
  */
 export async function persistGitHubConfig(config: GitHubConfig): Promise<void> {
-  if (getDesktopPlatform().capabilities.legacyServices) {
-    await getDesktopPlatform().legacy.invoke('zplayer:github-config:set', config)
+  // 同 persistWebDAVConfig：领域桥优先，纯浏览器降级 localStorage
+  try {
+    await getDesktopPlatform().credentialStore.set('github', config)
     return
   }
+  catch { /* 纯浏览器：无凭据桥 */ }
   try {
     localStorage.setItem(GITHUB_CONFIG_FALLBACK_KEY, JSON.stringify(config))
   }
@@ -389,19 +400,9 @@ export async function persistGitHubConfig(config: GitHubConfig): Promise<void> {
 
 /** 从 userData 文件读取持久化 GitHub 配置（无则 null）。判据是 token。 */
 export async function loadPersistedGitHubConfig(): Promise<GitHubConfig | null> {
-  if (getDesktopPlatform().capabilities.legacyServices) {
-    try {
-      const saved = await getDesktopPlatform().legacy.invoke<GitHubConfig | null>('zplayer:github-config:get')
-      return saved && saved.token ? saved as GitHubConfig : null
-    }
-    catch {
-      return null
-    }
-  }
   try {
-    const raw = localStorage.getItem(GITHUB_CONFIG_FALLBACK_KEY)
-    const parsed = raw ? JSON.parse(raw) as GitHubConfig : null
-    return parsed?.token ? parsed : null
+    const saved = await getDesktopPlatform().credentialStore.get('github')
+    return saved && saved.token ? saved as GitHubConfig : null
   }
   catch {
     return null
