@@ -6,313 +6,135 @@ interface Props {
 }
 
 const { content } = Astro.props;
-const screenshotPath = `${import.meta.env.BASE_URL}pic`;
-const moduleOrder = ['video', 'live', 'music', 'novel', 'comic'] as const;
-
-// 辅助函数：将 .jpg 替换为 .webp
-const getWebpPath = (jpgPath: string) => jpgPath.replace('.jpg', '.webp');
-
-// Module icons as inline SVG (no emoji per taste-skill guidelines)
-const moduleIcons = {
-  video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
-  live: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>`,
-  music: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
-  novel: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
-  comic: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6"/><path d="M9 15h6"/><path d="M9 12h6"/></svg>`,
-};
-
-const moduleInfo: Record<string, { color: string; icon: string }> = {
-  video: { color: 'var(--cyan)', icon: moduleIcons.video },
-  live: { color: 'var(--coral)', icon: moduleIcons.live },
-  music: { color: 'var(--orange)', icon: moduleIcons.music },
-  novel: { color: 'var(--violet)', icon: moduleIcons.novel },
-  comic: { color: 'var(--green)', icon: moduleIcons.comic },
-};
+const picBase = `${import.meta.env.BASE_URL}pic`;
+const webp = (file: string) => file.replace('.jpg', '.webp');
 ---
 
-<section id="preview" class="section screenshots-section" aria-labelledby="preview-title">
+<section id="preview" class="section" aria-labelledby="preview-title">
   <div class="container">
-    <div class="section-head fade-up">
-      <span class="eyebrow">{content.eyebrow}</span>
-      <h2 id="preview-title" class="section-title">{content.title}</h2>
-      <p class="section-lead">{content.lead}</p>
+    <div class="section-head center">
+      <span class="eyebrow fade-up">{content.eyebrow}</span>
+      <h2 id="preview-title" class="section-title fade-up" style="--stagger: 100ms">{content.title}</h2>
+      <p class="section-lead fade-up" style="--stagger: 200ms">{content.lead}</p>
     </div>
 
-    <div class="modules-container">
-      {moduleOrder.map((moduleKey, moduleIndex) => {
-        const module = content.modules[moduleKey];
-        if (!module) return null;
+    <div class="shot-grid">
+      <figure class="shot shot-featured fade-scale" style="--stagger: 260ms">
+        <div class="shot-frame">
+          <picture>
+            <source srcset={`${picBase}/${webp(content.featured.file)}`} type="image/webp" />
+            <img src={`${picBase}/${content.featured.file}`} alt={content.featured.alt} width="2400" height="1600" loading="lazy" decoding="async" />
+          </picture>
+        </div>
+        <figcaption class="shot-caption">
+          <span class="shot-key">{content.featured.key}</span>
+          <span class="shot-text">{content.featured.caption}</span>
+        </figcaption>
+      </figure>
 
-        const info = moduleInfo[moduleKey];
-
-        return (
-          <div class="screenshot-module fade-up" style={`--module-delay: ${moduleIndex * 150}ms`}>
-            <div class="module-header">
-              <span class="module-icon" style={`color: ${info.color}`} set:html={info.icon} />
-              <h3 class="module-title">{module.title}</h3>
-              <div class="module-line" style={`--mod-color: ${info.color}`} aria-hidden="true">
-                <span class="module-line-fill"></span>
+      <div class="shot-side">
+        {
+          content.side.map((shot, i) => (
+            <figure class="shot fade-scale" style={`--stagger: ${340 + i * 80}ms`}>
+              <div class="shot-frame">
+                <picture>
+                  <source srcset={`${picBase}/${webp(shot.file)}`} type="image/webp" />
+                  <img src={`${picBase}/${shot.file}`} alt={shot.alt} width="2400" height="1600" loading="lazy" decoding="async" />
+                </picture>
               </div>
-            </div>
-
-            <div class="screenshot-grid" data-items={module.items.length}>
-              {module.items.map((item, itemIndex) => (
-                <figure class="screenshot-card" style={`--item-delay: ${itemIndex * 80}ms`}>
-                  <div class="screenshot-frame">
-                    <div class="frame-border"></div>
-                    <picture>
-                      <source
-                        srcset={`${screenshotPath}/${getWebpPath(item.file)}`}
-                        type="image/webp"
-                      />
-                      <img
-                        src={`${screenshotPath}/${item.file}`}
-                        alt={item.alt}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    </picture>
-                  </div>
-                  <figcaption class="screenshot-caption">{item.caption}</figcaption>
-                </figure>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+              <figcaption class="shot-caption">
+                <span class="shot-key">{shot.key}</span>
+                <span class="shot-text">{shot.caption}</span>
+              </figcaption>
+            </figure>
+          ))
+        }
+      </div>
     </div>
   </div>
 </section>
 
 <style>
-  .screenshots-section {
-    position: relative;
-    background: var(--surface-elevated);
-  }
-
-  .modules-container {
+  .shot-grid {
     display: flex;
-    flex-direction: column;
-    gap: 64px;
-    margin-top: 48px;
+    gap: 16px;
+    max-width: 1088px;
+    margin-inline: auto;
   }
 
-  /* Module header */
-  .module-header {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin-bottom: 26px;
+  .shot {
+    min-width: 0;
   }
 
-  .module-icon {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .module-icon :global(svg) {
-    width: 20px;
-    height: 20px;
-  }
-
-  .module-title {
-    font-family: 'Outfit', sans-serif;
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--ink);
-    margin: 0;
-  }
-
-  /* 模块时间线：常驻轨道 + 进入视口后模块色填充带播放头，呼应播放进度条母题 */
-  .module-line {
-    position: relative;
+  .shot-featured {
     flex: 1;
-    height: 2px;
-    border-radius: 999px;
-    background: var(--border);
   }
 
-  .module-line-fill {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--mod-color, var(--accent)) 0%, transparent 92%);
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 1s cubic-bezier(0.16, 1, 0.3, 1) 0.25s;
-  }
-
-  .module-line-fill::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    top: 50%;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--mod-color, var(--accent));
-    border: 2px solid var(--surface);
-    box-shadow: 0 0 0 1px var(--mod-color, var(--accent));
-    transform: translate(4px, -50%);
-    opacity: 0;
-    transition: opacity 0.3s ease 0.9s;
-  }
-
-  .screenshot-module.is-visible .module-line-fill {
-    transform: scaleX(1);
-  }
-
-  .screenshot-module.is-visible .module-line-fill::after {
-    opacity: 1;
-  }
-
-  /* Screenshot grid */
-  .screenshot-grid {
-    display: grid;
-    gap: 24px;
-    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  }
-
-  /* Video module: 3 items, 3 columns */
-  .screenshot-grid[data-items="3"] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  /* 2 items modules: 2 columns */
-  .screenshot-grid[data-items="2"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .screenshot-card {
+  .shot-side {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    /* 逐张渐入：由所属 .screenshot-module.is-visible 触发，--item-delay 级联 */
-    opacity: 0;
-    transform: translateY(20px);
-    transition:
-      opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1) var(--item-delay, 0ms),
-      transform 0.65s cubic-bezier(0.16, 1, 0.3, 1) var(--item-delay, 0ms);
+    gap: 16px;
+    width: 352px;
+    flex-shrink: 0;
   }
 
-  .screenshot-module.is-visible .screenshot-card {
-    opacity: 1;
-    transform: translateY(0);
-    /* 入场结束后清掉级联延迟，后续状态变化即时响应 */
-    transition-delay: 0ms;
-  }
-
-  .screenshot-frame {
-    position: relative;
-    aspect-ratio: 16 / 10;
-    border-radius: var(--radius-md);
+  .shot-frame {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
     overflow: hidden;
-    background: var(--page-deep);
-    box-shadow: var(--shadow-md);
-    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    background: var(--surface);
+    transition: border-color var(--transition-base);
   }
 
-  .frame-border {
-    position: absolute;
-    inset: 0;
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    border-radius: inherit;
-    pointer-events: none;
-    z-index: 2;
+  .shot:hover .shot-frame {
+    border-color: var(--border-strong);
   }
 
-  .screenshot-card:hover .screenshot-frame {
-    transform: translateY(-4px);
-    box-shadow: var(--shadow-lg);
-  }
-
-  .screenshot-frame img {
+  .shot-frame img {
     width: 100%;
-    height: 100%;
+    height: auto;
+  }
+
+  .shot-featured .shot-frame img {
+    aspect-ratio: 720 / 468;
     object-fit: cover;
-    transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
-  .screenshot-card:hover .screenshot-frame img {
-    transform: scale(1.03);
+  .shot-side .shot-frame img {
+    aspect-ratio: 352 / 226;
+    object-fit: cover;
   }
 
-  .screenshot-caption {
-    font-size: 0.875rem;
-    line-height: 1.5;
+  .shot-caption {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .shot-key {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.16em;
+    color: var(--accent-3);
+  }
+
+  .shot-text {
+    font-size: 0.8125rem;
     color: var(--muted);
-    text-align: center;
-    padding: 0 8px;
   }
 
-  /* Stagger delays */
-  .fade-up[style*="--module-delay"] {
-    transition-delay: var(--module-delay, 0ms);
-  }
-
-  /* Responsive */
-  @media (max-width: 1200px) {
-    .screenshot-grid[data-items="3"] {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 768px) {
-    .modules-container {
-      gap: 48px;
+  @media (max-width: 900px) {
+    .shot-grid {
+      flex-direction: column;
     }
 
-    .screenshot-grid {
-      grid-template-columns: 1fr !important;
+    .shot-side {
+      width: 100%;
     }
 
-    .module-header {
-      flex-wrap: wrap;
-    }
-
-    .module-line {
-      display: none;
-    }
-
-    .module-title {
-      font-size: 1.25rem;
-    }
-
-    .screenshot-frame {
-      aspect-ratio: 16 / 9;
+    .shot-side .shot-frame img {
+      aspect-ratio: 720 / 468;
     }
   }
 </style>
-
-<script>
-  // 截图粒子聚合浮现：每张截图进入视口时，以自身像素颜色的粒子收束成原图（一次性）
-  import { revealScreenshot } from '../scripts/reveal-fx';
-
-  const frames = document.querySelectorAll<HTMLElement>('.screenshots-section .screenshot-frame');
-  if (frames.length && 'IntersectionObserver' in window) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          io.unobserve(entry.target);
-          const frame = entry.target as HTMLElement;
-          const img = frame.querySelector('img');
-          if (!img) continue;
-          if (img.complete && img.naturalWidth) {
-            revealScreenshot(frame, img);
-          } else {
-            img.addEventListener('load', () => revealScreenshot(frame, img), { once: true });
-          }
-        }
-      },
-      { rootMargin: '0px 0px -10% 0px' },
-    );
-    frames.forEach((el) => io.observe(el));
-  }
-</script>

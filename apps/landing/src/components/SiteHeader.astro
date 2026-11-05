@@ -1,5 +1,6 @@
 ---
 import type { I18nContent, Locale } from '../i18n/types';
+import { siteUrls } from '../site';
 
 interface Props {
   content: I18nContent['nav'];
@@ -18,7 +19,6 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" role="presentation">
           <path d="M7 4.7 18 12 7 19.3z" fill="currentColor" />
-          <path d="M3.4 17.2h2.2v2H3.4zM18.4 4.8h2.2v2h-2.2z" fill="currentColor" opacity=".7" />
         </svg>
       </span>
       <span class="brand-text">ZPlayer</span>
@@ -26,13 +26,28 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
 
     <nav aria-label="Primary">
       <a href="#features" class="nav-link">{content.features}</a>
+      <a href="#architecture" class="nav-link">{content.architecture}</a>
       <a href="#preview" class="nav-link">{content.preview}</a>
       <a href="#platforms" class="nav-link">{content.platforms}</a>
     </nav>
 
     <div class="actions">
+      <a class="icon-link" href={siteUrls.project} target="_blank" rel="noopener noreferrer" aria-label={content.source}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+          <path d="M9 18c-4.51 2-5-2-7-2" />
+        </svg>
+      </a>
       <a class="lang-link" href={switchHref} hreflang={locale === 'zh' ? 'en' : 'zh-CN'}>
         <span class="lang-text">{content.switch}</span>
+      </a>
+      <a class="dl-link" href={siteUrls.releases} target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>{content.download}</span>
       </a>
     </div>
   </div>
@@ -55,7 +70,7 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
   }
 
   .site-header.is-scrolled {
-    box-shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.14);
+    box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.5);
   }
 
   /* 播放进度条样式的滚动进度：轨道通栏，填充带播放头圆点 */
@@ -74,7 +89,7 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     width: 0;
     height: 100%;
     border-radius: 0 999px 999px 0;
-    background: linear-gradient(90deg, var(--accent-dark) 0%, var(--accent) 100%);
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent-2) 60%, var(--accent-3) 100%);
     will-change: width;
   }
 
@@ -86,9 +101,9 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--accent-3);
     border: 2px solid var(--page);
-    box-shadow: 0 0 0 1px rgba(13, 148, 136, 0.35);
+    box-shadow: 0 0 0 1px rgba(0, 242, 255, 0.35);
     transform: translateY(-50%);
   }
 
@@ -113,37 +128,37 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     display: flex;
     align-items: center;
     gap: 12px;
-    font-family: 'Outfit', sans-serif;
+    font-family: var(--font-display);
     font-weight: 700;
     font-size: 1.125rem;
+    letter-spacing: 0.03em;
     color: var(--ink);
     transition: opacity var(--transition-fast);
   }
 
   .brand:hover {
     opacity: 0.8;
+    color: var(--ink);
   }
 
   .brand-mark {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    background: var(--accent);
-    color: var(--accent-contrast);
-    box-shadow: var(--shadow-sm);
-    transition: all var(--transition-base);
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    color: #fff;
+    transition: filter var(--transition-base);
   }
 
   .brand:hover .brand-mark {
-    background: var(--accent-dark);
-    box-shadow: var(--shadow-md);
+    filter: brightness(1.2);
   }
 
   .brand-mark svg {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
   }
 
   nav {
@@ -153,7 +168,7 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
 
   nav a {
     position: relative;
-    font-family: 'Space Grotesk', sans-serif;
+    font-family: var(--font-body);
     font-size: 0.875rem;
     font-weight: 500;
     color: var(--muted);
@@ -168,7 +183,7 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     left: 0;
     width: 0;
     height: 1px;
-    background: var(--accent);
+    background: var(--accent-3);
     transition: width var(--transition-base);
   }
 
@@ -180,19 +195,12 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     width: 100%;
   }
 
-  /* 当前页面高亮 (通过 JS 添加，或手动) */
   nav a.active {
-    color: var(--accent);
+    color: var(--accent-3);
   }
 
   nav a.active::after {
     width: 100%;
-  }
-
-  /* 为所有导航链接添加平滑过渡 */
-  nav a::after,
-  nav a.active::after {
-    transition: width var(--transition-base);
   }
 
   .actions {
@@ -201,25 +209,80 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
     gap: 12px;
   }
 
+  .icon-link {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--muted);
+    border-radius: var(--radius-md);
+    transition:
+      color var(--transition-fast),
+      background var(--transition-fast);
+  }
+
+  .icon-link:hover {
+    color: var(--ink);
+    background: var(--surface-2);
+  }
+
+  .icon-link svg {
+    width: 18px;
+    height: 18px;
+  }
+
   .lang-link {
     display: inline-flex;
     align-items: center;
-    height: 40px;
-    padding: 0 16px;
+    height: 36px;
+    padding: 0 14px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    font-family: 'Space Grotesk', sans-serif;
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--ink-dim);
     background: var(--surface);
-    box-shadow: var(--shadow-sm);
-    transition: all var(--transition-base);
+    transition:
+      border-color var(--transition-base),
+      color var(--transition-base);
   }
 
   .lang-link:hover {
-    border-color: var(--accent);
-    color: var(--accent-dark);
+    border-color: var(--border-strong);
+    color: var(--ink);
+  }
+
+  .dl-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: var(--radius-md);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--accent-contrast);
+    background: var(--accent);
+    transition:
+      filter var(--transition-base),
+      transform var(--transition-fast);
+  }
+
+  .dl-link:hover {
+    color: var(--accent-contrast);
+    filter: brightness(1.18);
+    transform: translateY(-1px);
+  }
+
+  .dl-link svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  @media (max-width: 900px) {
+    nav {
+      display: none;
+    }
   }
 
   @media (max-width: 768px) {
@@ -228,18 +291,18 @@ const switchHref = locale === 'zh' ? `${import.meta.env.BASE_URL}en/` : import.m
       min-height: 64px;
     }
 
-    nav {
+    .dl-link span {
       display: none;
     }
 
+    .dl-link {
+      padding: 0 12px;
+    }
+  }
+
+  @media (max-width: 480px) {
     .brand-text {
       display: none;
-    }
-
-    .lang-link {
-      height: 36px;
-      padding: 0 12px;
-      font-size: 0.75rem;
     }
   }
 </style>

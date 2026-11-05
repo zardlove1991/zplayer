@@ -11,158 +11,120 @@ const { content } = Astro.props;
 
 <footer class="footer">
   <div class="container">
-    <div class="footer-content">
-      <div class="footer-brand">
-        <a class="brand-link" href={import.meta.env.BASE_URL}>
-          <span class="brand-icon">Z</span>
-          <span class="brand-name">ZPlayer</span>
-        </a>
-        <p class="tagline">{content.tagline}</p>
-      </div>
+    <div class="footer-row">
+      <a class="brand-link" href={import.meta.env.BASE_URL}>
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" role="presentation">
+            <path d="M7 4.7 18 12 7 19.3z" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="brand-name">ZPlayer</span>
+        <span class="tagline">· {content.tagline}</span>
+      </a>
 
       <nav class="footer-nav" aria-label="Repository links">
-        <div class="nav-group">
-          <h4 class="nav-title">Repository</h4>
-          <a href={siteUrls.project} target="_blank" rel="noopener noreferrer">{content.project}</a>
-          <a href={siteUrls.releaseRepo} target="_blank" rel="noopener noreferrer">{content.releases}</a>
-        </div>
-        <div class="nav-group">
-          <h4 class="nav-title">Legal</h4>
-          <a href={siteUrls.license} target="_blank" rel="noopener noreferrer">{content.license}</a>
-        </div>
+        <a href={siteUrls.project} target="_blank" rel="noopener noreferrer">{content.project}</a>
+        <a href={siteUrls.releaseRepo} target="_blank" rel="noopener noreferrer">{content.releases}</a>
+        <a href={siteUrls.license} target="_blank" rel="noopener noreferrer">{content.license}</a>
       </nav>
     </div>
 
-    <div class="footer-bottom">
-      <p class="disclaimer">{content.disclaimer}</p>
-      <p class="copyright">{content.copyright}</p>
-    </div>
+    <p class="disclaimer">{content.disclaimer}</p>
+
+    <p class="copyright">{content.copyright} · BUILT FOR THE ONES WHO BRING THEIR OWN SOURCES</p>
   </div>
 </footer>
 
 <style>
   .footer {
-    position: relative;
-    padding: 72px 0 40px;
     border-top: 1px solid var(--border);
-    background: var(--page);
+    padding-block: 44px 52px;
   }
 
-  .footer-content {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 60px;
-    margin-bottom: 48px;
-  }
-
-  .footer-brand {
+  .footer-row {
     display: flex;
-    flex-direction: column;
-    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
   }
 
   .brand-link {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
-    width: fit-content;
-    font-family: 'Outfit', sans-serif;
-    font-weight: 700;
-    font-size: 1.25rem;
-    color: var(--ink);
-    transition: opacity var(--transition-fast);
+    gap: 10px;
+    color: var(--muted);
+    font-size: 0.8125rem;
   }
 
   .brand-link:hover {
-    opacity: 0.75;
+    color: var(--ink);
   }
 
-  .brand-icon {
+  .brand-mark {
     display: grid;
     place-items: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    background: var(--accent);
-    color: var(--accent-contrast);
-    font-size: 1.125rem;
-    font-weight: 800;
-    box-shadow: var(--shadow-sm);
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    color: #fff;
+  }
+
+  .brand-mark svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .brand-name {
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--ink);
   }
 
   .tagline {
-    font-size: 0.9375rem;
     color: var(--muted);
-    line-height: 1.6;
-    max-width: 320px;
   }
 
   .footer-nav {
     display: flex;
-    gap: 48px;
-    justify-content: flex-start;
+    gap: 28px;
   }
 
-  .nav-group {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .nav-title {
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+  .footer-nav a {
+    font-size: 0.8125rem;
     color: var(--muted);
-    margin: 0;
   }
 
-  .nav-group a {
-    font-size: 0.875rem;
-    color: var(--ink-dim);
-    transition: color var(--transition-fast);
-  }
-
-  .nav-group a:hover {
-    color: var(--accent-dark);
-  }
-
-  .footer-bottom {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-top: 32px;
-    border-top: 1px solid var(--border);
+  .footer-nav a:hover {
+    color: var(--ink);
   }
 
   .disclaimer {
-    font-size: 0.8125rem;
-    color: var(--muted);
-    line-height: 1.6;
-    max-width: 800px;
+    margin-top: 24px;
+    max-width: 720px;
+    font-size: 0.75rem;
+    line-height: 1.7;
+    color: var(--faint);
   }
 
   .copyright {
-    font-size: 0.75rem;
-    color: var(--muted);
-    opacity: 0.7;
+    margin-top: 20px;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.12em;
+    color: var(--faint);
   }
 
-  @media (max-width: 768px) {
-    .footer {
-      padding: 56px 0 32px;
-    }
-
-    .footer-content {
-      grid-template-columns: 1fr;
-      gap: 40px;
+  @media (max-width: 640px) {
+    .footer-row {
+      flex-direction: column;
+      align-items: flex-start;
     }
 
     .footer-nav {
-      flex-direction: column;
-      gap: 32px;
+      flex-wrap: wrap;
+      gap: 16px;
     }
   }
 </style>
