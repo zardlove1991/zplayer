@@ -1,7 +1,7 @@
 {
   "app": {
     "windows": [
-      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "additionalBrowserArgs": "--remote-debugging-port=9333" }
+      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "decorations": false, "additionalBrowserArgs": "--remote-debugging-port=9333" }
     ]
   }
 }

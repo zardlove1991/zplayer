@@ -382,7 +382,7 @@ watch(
             <!-- 右侧主面板 -->
             <div class="main-panel">
               <!-- 顶部栏 -->
-              <header class="top-bar -drag">
+              <header class="top-bar -drag" data-tauri-drag-region>
                 <button class="tb-toggle -no-drag" :title="sidebarCollapsed ? '展开菜单' : '收起菜单'" @click="toggleSidebar" aria-label="切换侧栏">
                   <MorphIcon
                     :icon="sidebarCollapsed ? SIDEBAR_COLLAPSED_D : SIDEBAR_EXPANDED_D"
