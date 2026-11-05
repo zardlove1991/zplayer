@@ -1,4 +1,4 @@
-import type { DesktopPlatform } from '@zplayer/desktop-ui'
+import type { DesktopPlatform, DesktopCredentialKey } from '@zplayer/desktop-ui'
 import type { TvPairingEvent } from '../types/electron'
 // DesktopPlatformError 与 setEdgeTtsBridge 都走深路径 import：barrel（desktop-ui 或
 // shared/novel）会静态引出 createDesktopApp / novel 全图（9 store+adapter factory 顶层副作用），
@@ -101,11 +101,18 @@ export function createElectronPlatform(): DesktopPlatform {
       get: () => api().invoke('shortcuts:get'),
       set: config => api().invoke('shortcuts:set', config),
     },
-    // 凭据桥：映射主进程既有通道（与 legacy 形态逐字节一致；P2 契约演进，Tauri 用 appData JSON 实现）
-    credentialStore: {
-      get: key => api().invoke(key === 'webdav' ? 'zplayer:webdav-config:get' : 'zplayer:github-config:get'),
-      set: (key, value) => api().invoke(key === 'webdav' ? 'zplayer:webdav-config:set' : 'zplayer:github-config:set', value),
-    },
+    // 凭据桥：映射主进程既有通道（与 legacy 形态逐字节一致；P2 契约演进，Tauri 用 appData JSON 实现）。
+    // 查表而非三元：DesktopCredentialKey 扩第三键时此处类型报错，防凭据静默串台（审核 R1-P2-2）
+    credentialStore: (() => {
+      const channels: Record<DesktopCredentialKey, { get: string, set: string }> = {
+        webdav: { get: 'zplayer:webdav-config:get', set: 'zplayer:webdav-config:set' },
+        github: { get: 'zplayer:github-config:get', set: 'zplayer:github-config:set' },
+      }
+      return {
+        get: key => api().invoke(channels[key].get),
+        set: (key, value) => api().invoke(channels[key].set, value),
+      }
+    })(),
     window: {
       minimize: () => api().minimizeWindow(),
       maximize: () => api().maximizeWindow(),

@@ -77,3 +77,16 @@ it('stream 桥把 preload stop() 包装成 { abort() }，boot 桥映射 bootDone
   platform.boot.done()
   expect(window.electronAPI.bootDone).toHaveBeenCalledOnce()
 })
+
+it('credentialStore 通道映射：webdav/github get 无 payload、set 直传配置（审核 R1-P2 回归锁）', async () => {
+  invoke.mockResolvedValue({ url: 'https://dav.x', token: 't' })
+  const platform = createElectronPlatform()
+  await platform.credentialStore.get('webdav')
+  expect(invoke).toHaveBeenLastCalledWith('zplayer:webdav-config:get')
+  await platform.credentialStore.get('github')
+  expect(invoke).toHaveBeenLastCalledWith('zplayer:github-config:get')
+  await platform.credentialStore.set('webdav', { url: 'https://dav.x', username: 'u', password: 'p' })
+  expect(invoke).toHaveBeenLastCalledWith('zplayer:webdav-config:set', { url: 'https://dav.x', username: 'u', password: 'p' })
+  await platform.credentialStore.set('github', { token: 't' })
+  expect(invoke).toHaveBeenLastCalledWith('zplayer:github-config:set', { token: 't' })
+})

@@ -1,4 +1,4 @@
-// apps/desktop/src/utils/webdav.ts
+// packages/desktop-ui/src/utils/webdav.ts
 // desktop 端 WebDAV 客户端 + SyncTransport 实现。
 // 优先走主进程 zplayer:fetch（Node fetch，无 CORS/预检限制）；
 // legacy 服务不可用时（如纯浏览器调试 dev server）降级渲染层 fetch。
@@ -69,9 +69,10 @@ async function webdavRequest(opts: {
     })) as RawResponse
   }
   catch (err) {
-    // 平台桥抛 DesktopPlatformError = 请求真失败（服务端拒/网络断），不降级；
-    // 其他错误 = 纯浏览器无桥，降级渲染层 fetch
-    if (err instanceof DesktopPlatformError) throw err
+    // forceNetworkBridge 壳（Tauri）抛 DPE = 请求真失败，不降级（避免双请求）；
+    // Electron 纯浏览器场景：适配器把「preload 未就绪」也包成 DPE，但 forceNetworkBridge=false
+    // → 按无桥处理，降级渲染层 fetch（审核 R1-P1：判据必须按桥能力而非错误类型）
+    if (err instanceof DesktopPlatformError && getDesktopPlatform().capabilities?.forceNetworkBridge === true) throw err
   }
 
   const controller = new AbortController()

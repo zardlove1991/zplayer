@@ -307,7 +307,7 @@ export function streamRequest(
   const body = typeof options.data === 'string' ? options.data : JSON.stringify(options.data)
   const timeout = options.timeout ?? 120000
 
-  if (shouldUseIpc(url)) {
+  if (shouldUseIpc(url) || getDesktopPlatform().capabilities?.forceNetworkBridge === true) {
     return ipcStreamRequest(url, headers, body, timeout, handlers)
   }
   return webStreamRequest(url, headers, body, timeout, options.signal, handlers)
