@@ -7,6 +7,9 @@ use serde::Deserialize;
 use std::sync::LazyLock;
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+/// 缺省 UA：对齐 http_cmd.rs 的口径（m.lrts.me 等上游对无 UA 请求 500/403 实测；
+/// reqwest 缺省完全不发 UA 头，比非浏览器 UA 更糟）。显式 a 参数仍优先。
+const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Debug, Deserialize)]
 pub struct StreamQuery {
@@ -16,7 +19,7 @@ pub struct StreamQuery {
     /// 按 host-policy 注入的 Referer（可选）
     #[serde(default)]
     pub r: Option<String>,
-    /// 按 host-policy 注入的 User-Agent（可选，缺省走 reqwest 无 UA）
+    /// 按 host-policy 注入的 User-Agent（可选，缺省补 Chrome UA 对齐 Electron 渲染层身份）
     #[serde(default)]
     pub a: Option<String>,
 }
@@ -50,11 +53,13 @@ pub async fn handle_stream(query: StreamQuery, range: Option<String>) -> Result<
     let mut request = HTTP_CLIENT
         .request(reqwest::Method::GET, url.clone())
         .timeout(std::time::Duration::from_millis(30000));
-    if let Some(ua) = &query.a {
-        let value = reqwest::header::HeaderValue::from_str(ua)
-            .map_err(|e| format!("无效 UA: {e}"))?;
-        request = request.header(reqwest::header::USER_AGENT, value);
-    }
+    // UA 缺省补 Chrome UA：reqwest 缺省完全不发 UA 头（比非浏览器 UA 更糟），m.lrts.me
+    // 等验 UA 的上游对无 UA 请求 500/403 实测；Electron 渲染层 fetch 自带 Chromium UA，
+    // 双壳媒体请求身份对齐。显式 a 参数（host-policy 行配置）仍优先。
+    let ua = query.a.clone().unwrap_or_else(|| DEFAULT_UA.to_string());
+    let value = reqwest::header::HeaderValue::from_str(&ua)
+        .map_err(|e| format!("无效 UA: {e}"))?;
+    request = request.header(reqwest::header::USER_AGENT, value);
     if let Some(referer) = &query.r {
         let value = reqwest::header::HeaderValue::from_str(referer)
             .map_err(|e| format!("无效 Referer: {e}"))?;
@@ -79,22 +84,43 @@ pub async fn handle_stream(query: StreamQuery, range: Option<String>) -> Result<
         .get(tauri::http::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    // m3u8 清单：相对 URI 重写为绝对（base=真实上游 URL）。广告过滤改写后的
-    // 相对 URI（url_N/xxx）经 hls.js 相对解析会落在代理自身上（自代理递归），
-    // 必须在代理侧打平为绝对 URI——所有 m3u8 代理的标配。
+    // m3u8 清单判定：content-type / 路径级 .m3u8（大小写不敏感、query 剥离）/ 首块
+    // #EXTM3U 内容嗅探，三重兜底（审计 P1：ffzy share/<hex> 无后缀且 content-type
+    // 不可信的清单形态靠嗅探兜住，勿只信 URL/头）。
+    // 相对 URI 重写为绝对，base = 重定向后的最终 URL（审计 P1：签名 URL 302 到 CDN
+    // 边缘节点是常态，用重定向前 URL 当 base 会把分片绝对化到错误 host → 404）。
+    // 广告过滤改写后的相对 URI（url_N/xx）经 hls.js 相对解析落在代理自身上（自代理
+    // 递归），必须在代理侧打平——所有 m3u8 代理的标配。
     let ct_lower = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
-    if ct_lower.contains("mpegurl") || query.target.ends_with(".m3u8") {
+    let path_is_m3u8 = url.path().to_ascii_lowercase().ends_with(".m3u8");
+    let sniffed = sniff_extm3u(&bytes);
+    let mut rewritten = false;
+    if ct_lower.contains("mpegurl") || path_is_m3u8 || sniffed {
+        let base = response.url().clone();
         let body = String::from_utf8_lossy(&bytes).into_owned();
-        let absolutized = absolutize_m3u8(&body, &url);
-        bytes = absolutized.into_bytes();
+        let absolutized = absolutize_m3u8(&body, &base);
+        if absolutized.as_bytes() != bytes {
+            bytes = absolutized.into_bytes();
+            rewritten = true;
+        }
     }
     let mut builder = tauri::http::Response::builder()
         .status(status.as_u16())
         .header(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(tauri::http::header::ACCESS_CONTROL_ALLOW_HEADERS, "*")
         .header(tauri::http::header::ACCEPT_RANGES, "bytes");
-    for key in [&tauri::http::header::CONTENT_TYPE, &tauri::http::header::CONTENT_RANGE, &tauri::http::header::CONTENT_LENGTH] {
-        if let Some(v) = resp_headers.get(key) {
+    // 改写过的清单不透传上游 CONTENT_LENGTH/CONTENT_RANGE（审计 P1：绝对化只加长 body，
+    // 按声明长度交付会被 WebView2 截断 → hls.js 拿到半截清单；未改写响应原样透传）。
+    let header_keys: [tauri::http::HeaderName; 3] = [
+        tauri::http::header::CONTENT_TYPE,
+        tauri::http::header::CONTENT_RANGE,
+        tauri::http::header::CONTENT_LENGTH,
+    ];
+    for key in header_keys {
+        if rewritten && key != tauri::http::header::CONTENT_TYPE {
+            continue;
+        }
+        if let Some(v) = resp_headers.get(&key) {
             if let Ok(v) = v.to_str() {
                 builder = builder.header(key, v);
             }
@@ -127,6 +153,17 @@ fn absolutize_m3u8(body: &str, base: &url::Url) -> String {
         }
     }
     out
+}
+
+/// 首块 #EXTM3U 内容嗅探（剥 BOM、容忍前导空白，只看前 64 字节）。
+/// TS 分片首字节 0x47、mp4 是 ftyp box，误判面为零。
+fn sniff_extm3u(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(64)];
+    let head = head.strip_prefix(&[0xEF_u8, 0xBB, 0xBF][..]).unwrap_or(head);
+    match std::str::from_utf8(head) {
+        Ok(s) => s.trim_start().starts_with("#EXTM3U"),
+        Err(_) => false,
+    }
 }
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -168,5 +205,44 @@ mod tests {
     #[test]
     fn validate_rejects_non_http() {
         assert!(validate_target("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn absolutize_resolves_relative_uris_against_final_base() {
+        let base = url::Url::parse("http://cdn-edge.example/x/live.m3u8").unwrap();
+        let body = "#EXTM3U\n#EXTINF:6.0,\nseg0.ts\n#EXT-X-ENDLIST\n";
+        let out = absolutize_m3u8(body, &base);
+        assert!(out.contains("http://cdn-edge.example/x/seg0.ts"));
+        assert!(out.contains("#EXTINF:6.0,"));
+        assert!(out.contains("#EXT-X-ENDLIST"));
+    }
+
+    #[test]
+    fn absolutize_preserves_absolute_and_join_failures() {
+        let base = url::Url::parse("http://cdn.example/a/b.m3u8").unwrap();
+        let body = "#EXTM3U\nhttps://other.example/s.ts\n:not%20a%url\n";
+        let out = absolutize_m3u8 (body, &base);
+        assert!(out.contains("https://other.example/s.ts"));
+        assert!(out.contains(":not%20a%url"));
+    }
+
+    #[test]
+    fn sniff_accepts_bom_and_indent_and_rejects_ts_and_html() {
+        let bom = [0xEF_u8, 0xBB, 0xBF];
+        let m = b"#EXTM3U\nseg0.ts\n".to_vec();
+        let mut with_bom = bom.to_vec();
+        with_bom.extend_from_slice(&m);
+        assert!(sniff_extm3u(&with_bom));
+        assert!(sniff_extm3u(b"\n\n#EXTM3U\n"));
+        assert!(!sniff_extm3u(b"\x47\x40\x00\x10 rest-of-ts-packet"));
+        assert!(!sniff_extm3u(b"<html><body>403</body></html>"));
+    }
+
+    #[test]
+    fn path_check_strips_query_and_case_insensitive() {
+        let u = url::Url::parse("https://h/x/live.M3U8?sign=abc").unwrap();
+        assert!(u.path().to_ascii_lowercase().ends_with(".m3u8"));
+        let u2 = url::Url::parse("https://h/share/abc123def4").unwrap();
+        assert!(!u2.path().to_ascii_lowercase().ends_with(".m3u8"));
     }
 }
