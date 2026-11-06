@@ -40,7 +40,7 @@ fn default_timeout() -> u64 { 12000 }
 #[serde(rename_all = "camelCase")]
 pub struct HttpFetchOutput {
     pub status_code: u16,
-    pub data: String,
+    pub data: serde_json::Value,
     pub content_type: Option<String>,
     pub etag: Option<String>,
     pub date: Option<String>,
@@ -108,12 +108,70 @@ pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String
         }
         bytes.extend_from_slice(&chunk);
     }
+    // arraybuffer → base64（渲染层 base64ToBytes 还原）；文本/JSON → 对齐 Electron
+    // ipc-fetch 的 decodeIpcFetchBody 语义：JSON 解析为对象、非 JSON 按 charset（含
+    // HTML meta 嗅探）解码——adapter 层 `resp.list` 直接解构依赖 data 是对象。
     let data = if input.response_type.as_deref() == Some("arraybuffer") {
-        base64::engine::general_purpose::STANDARD.encode(&bytes)
+        serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(&bytes))
     } else {
-        String::from_utf8_lossy(&bytes).into_owned()
+        decode_body_like_ipc_fetch(&bytes, content_type.as_deref())
     };
     Ok(HttpFetchOutput { status_code, data, content_type, etag, date })
+}
+
+/// 与 Electron 渲染层 web fetch（http.ts fetchRequest 的响应处理）同语义的解码：
+/// ① Content-Type 含 json → JSON.parse；② 否则按 charset（含 HTML meta 嗅探）解码文本，
+/// 且文本 trimmed 后以 { / [ 开头时同样 JSON.parse（ffzy 等 JSON-in-text/html 源的
+/// 实际依赖路径——adapter 层 `resp.list` 直接解构依赖 data 是对象）。
+fn decode_body_like_ipc_fetch(bytes: &[u8], content_type: Option<&str>) -> serde_json::Value {
+    let ct = content_type.unwrap_or("").to_ascii_lowercase();
+    if ct.contains("application/json") || ct.contains("+json") {
+        return serde_json::from_slice(bytes)
+            .unwrap_or(serde_json::Value::String(String::from_utf8_lossy(bytes).into_owned()));
+    }
+    let text = decode_text_by_charset(bytes, &ct);
+    let trimmed = text.trim();
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return serde_json::from_str(trimmed)
+            .unwrap_or(serde_json::Value::String(text));
+    }
+    serde_json::Value::String(text)
+}
+
+fn decode_text_by_charset(bytes: &[u8], ct: &str) -> String {
+    let mut charset = String::new();
+    if let Some(idx) = ct.find("charset=") {
+        let tail = ct[idx + 8..].trim_start();
+        let end = tail.find(|c: char| c == ';' || c == '"' || c == '\'').unwrap_or(tail.len());
+        charset = tail[..end].trim_matches('"').trim_matches('\'').to_string();
+    }
+    if charset.is_empty() || charset == "utf-8" || charset == "utf8" {
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
+        if let Some(meta_idx) = head.find("<meta") {
+            if let Some(rel) = head[meta_idx..].find("charset=") {
+                let tail = head[meta_idx + rel + 8..].trim_start();
+                let end = tail.find(|c: char| c == '"' || c == '\'' || c == '>' || c.is_whitespace()).unwrap_or(tail.len());
+                let cand = tail[..end].to_ascii_lowercase();
+                if !cand.is_empty() && cand != "utf-8" && cand != "utf8" {
+                    charset = cand;
+                }
+            }
+        }
+    }
+    if charset.is_empty() || charset == "utf-8" || charset == "utf8" {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    match encoding_rs::Encoding::for_label(charset.as_bytes()) {
+        Some(enc) => {
+            let (decoded, _, had_errors) = enc.decode(bytes);
+            if had_errors {
+                String::from_utf8_lossy(bytes).into_owned()
+            } else {
+                decoded.into_owned()
+            }
+        }
+        None => String::from_utf8_lossy(bytes).into_owned(),
+    }
 }
 
 #[cfg(test)]
