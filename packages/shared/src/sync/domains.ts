@@ -51,6 +51,8 @@ import { LOCAL_NOVEL_SITE } from '../novel/utils/novel-local-import'
 import { useMusicFavoriteStore } from '../music/stores/music-favorite'
 import { useMusicHistoryStore, MAX_HISTORY as MUSIC_HISTORY_MAX } from '../music/stores/music-history'
 import { useMusicSearchHistoryStore } from '../music/stores/music-search-history'
+import { useMusicPluginStore } from '../music/pluginEngine/pluginStore'
+import { useComicSourceStore } from '../comic/stores/comic-source'
 import {
   useMusicPlaylistStore,
   MAX_SONGS_PER_PLAYLIST,
@@ -455,6 +457,25 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
     list: () => useMusicSearchHistoryStore().history,
     write: items => { useMusicSearchHistoryStore().history = items },
     cap: 10,
+  },
+  // ---- 内置适配器启用键（私有聚合插件 musicBuiltins/comicBuiltins 写入的用户配置，
+  // ---- 跨壳跟随：Tauri 等新壳无插件时经同步拿到启用集，音乐/漫画内置源即刻可用。
+  // ---- 只同步启用键数组（用户配置），不同步插件本体（私有仓库 URL 不出本机）。
+  {
+    kind: 'string-list',
+    name: 'music-builtin-keys',
+    listField: 'enabledBuiltinKeys',
+    list: () => useMusicPluginStore().enabledBuiltinKeys,
+    write: items => { useMusicPluginStore().enabledBuiltinKeys = items },
+    cap: 20,
+  },
+  {
+    kind: 'string-list',
+    name: 'comic-builtin-keys',
+    listField: 'enabledBuiltinKeys',
+    list: () => useComicSourceStore().enabledBuiltinKeys,
+    write: items => { useComicSourceStore().enabledBuiltinKeys = items },
+    cap: 20,
   },
   // ---- comic ----
   {
