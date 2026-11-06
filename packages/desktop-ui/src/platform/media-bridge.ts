@@ -8,6 +8,8 @@ import { matchHeaderPolicy } from './host-policy.js'
 export const STREAM_PROXY_ORIGIN = 'http://zplayerstream.localhost'
 
 export function buildStreamProxyUrl(url: string): string {
+  // 幂等守卫：已是代理 URL 直接原样返回（loader 链上多处改写，二次包会自代理死循环）
+  if (url.startsWith(STREAM_PROXY_ORIGIN)) return url
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return url

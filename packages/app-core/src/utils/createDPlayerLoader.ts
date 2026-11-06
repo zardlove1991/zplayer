@@ -195,11 +195,14 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
     // 媒体资源桥：动态子类包一层 load()（先改写 context.url 再走原 loader）——
     // pLoader（广告过滤清单加载器）原样保留在链上，不复制广告过滤算法。
     // 三处覆盖：loader（默认）/ fLoader（分片）/ pLoader（清单），媒体清单与分片全走桥。
+    // 幂等由 media-bridge 侧守卫（已是代理 URL 原样返回），此处再挡一层。
     const mediaStream = getAppPlatform().mediaStreamUrl
     const rewrite = (u: unknown) => {
       try {
-        const r = mediaStream ? mediaStream(String(u)) : ''
-        return r && r !== u ? r : String(u)
+        const s = String(u)
+        if (!mediaStream || s.includes('zplayerstream.localhost')) return s
+        const r = mediaStream(s)
+        return r && r !== s ? r : s
       } catch {
         return String(u)
       }

@@ -48,7 +48,7 @@ pub fn text_response(status: u16, body: String) -> tauri::http::Response<Vec<u8>
 pub async fn handle_stream(query: StreamQuery, range: Option<String>) -> Result<tauri::http::Response<Vec<u8>>, String> {
     let url = validate_target(&query.target)?;
     let mut request = HTTP_CLIENT
-        .request(reqwest::Method::GET, url)
+        .request(reqwest::Method::GET, url.clone())
         .timeout(std::time::Duration::from_millis(30000));
     if let Some(ua) = &query.a {
         let value = reqwest::header::HeaderValue::from_str(ua)
@@ -75,6 +75,19 @@ pub async fn handle_stream(query: StreamQuery, range: Option<String>) -> Result<
         }
         bytes.extend_from_slice(&chunk);
     }
+    let content_type = resp_headers
+        .get(tauri::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    // m3u8 清单：相对 URI 重写为绝对（base=真实上游 URL）。广告过滤改写后的
+    // 相对 URI（url_N/xxx）经 hls.js 相对解析会落在代理自身上（自代理递归），
+    // 必须在代理侧打平为绝对 URI——所有 m3u8 代理的标配。
+    let ct_lower = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
+    if ct_lower.contains("mpegurl") || query.target.ends_with(".m3u8") {
+        let body = String::from_utf8_lossy(&bytes).into_owned();
+        let absolutized = absolutize_m3u8(&body, &url);
+        bytes = absolutized.into_bytes();
+    }
     let mut builder = tauri::http::Response::builder()
         .status(status.as_u16())
         .header(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
@@ -88,6 +101,32 @@ pub async fn handle_stream(query: StreamQuery, range: Option<String>) -> Result<
         }
     }
     builder.body(bytes).map_err(|e| e.to_string())
+}
+
+/// m3u8 清单相对 URI → 绝对 URI（base = 真实上游清单 URL）。
+/// 行级处理：`#` 开头（tag/注释）原样保留；其余非空行按 url join 解析。
+/// 边界：#EXT-X-KEY/#EXT-X-MAP 的 URI="..." 属性内相对 URI 本期不重写（mux 样例无加密）。
+fn absolutize_m3u8(body: &str, base: &url::Url) -> String {
+    let mut out = String::with_capacity(body.len() + 512);
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        match base.join(trimmed) {
+            Ok(abs) => {
+                out.push_str(abs.as_str());
+                out.push('\n');
+            }
+            Err(_) => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out
 }
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
