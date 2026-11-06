@@ -9,6 +9,7 @@ import { useMessage } from 'naive-ui'
 import { useVideoMiniPlayerStore } from '@/stores/video-mini-player'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { looksLikeHls } from '@zplayer/app-core/utils/createDPlayerLoader'
+import { getAppPlatform } from '@zplayer/app-core/platform/context'
 import { parseEpisodeUrl, usePlaybackSourceResolver, type PlaybackSourceResult } from '@/composables/usePlaybackSource'
 import { MorphIcon } from 'morphicons/vue'
 
@@ -96,6 +97,10 @@ function initPlayer(url: string, seek = 0) {
   // 只有明确直链媒体（.mp4 等）才走原生 video.src
   const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(url)
   const isHls = looksLikeHls(url) || (!isDirect && Hls.isSupported())
+  // P3 媒体资源桥（forceNetworkBridge 壳）：http(s) 媒体 URL 改写到 zplayerstream 代取。
+  // Electron/TV 缺省原样返回；zplayer-cache:// 等本地协议不匹配正则天然放行。
+  const mediaStreamUrl = getAppPlatform().mediaStreamUrl
+  const playbackUrl = mediaStreamUrl && /^https?:\/\//i.test(url) ? mediaStreamUrl(url) : url
 
   let outroStartTime: number | null = null
   video.onloadedmetadata = () => {
@@ -139,11 +144,11 @@ function initPlayer(url: string, seek = 0) {
     instance.on(Hls.Events.ERROR, (_e, data) => {
       if (data.fatal) playing.value = false
     })
-    instance.loadSource(url)
+    instance.loadSource(playbackUrl)
     instance.attachMedia(video)
   }
   else {
-    video.src = url
+    video.src = playbackUrl
     video.muted = true
     video.play().catch(() => {})
     scheduleUnmute()

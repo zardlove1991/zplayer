@@ -8,6 +8,20 @@
 // 一级只做 master playlist（多码率源的 STREAM-INF）。单码率源（大量采集站）master
 // 里什么都没有，SPS 分片下沉解析是二级（后置）——如实显示「未知」，播放后实测回写。
 import { parseBestHeight, useVideoQualityStore } from '@zplayer/shared/video'
+import { getDesktopPlatform } from '../platform/current'
+
+/** 画质探测可用性：forceNetworkBridge 壳（Tauri）渲染层 fetch 必 CORS 失败、结论以
+ *  「失败」短 TTL 落库误导徽标——入口直接关死（徽标停在「未测到」琥珀态，不落库）。
+ *  P4 探测下沉走 Rust 桥后放开。平台未注入（仅 desktop-ui 单测环境，生产壳恒注入）
+ *  沿用可用语义，不打断既有单测。 */
+export function isQualityProbeAvailable(): boolean {
+  try {
+    return getDesktopPlatform().capabilities.forceNetworkBridge !== true
+  }
+  catch {
+    return true
+  }
+}
 
 /** m3u8 读取上限：master playlist 通常 < 1KB，64KB 足够且不为整包买单。 */
 const M3U8_MAX_BYTES = 64 * 1024

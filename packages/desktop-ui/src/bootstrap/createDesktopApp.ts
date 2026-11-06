@@ -43,7 +43,16 @@ import { runDesktopBootstrap } from './runDesktopBootstrap'
 export function createDesktopApp(platform: DesktopPlatform) {
   runDesktopBootstrap({
     setPlatform: () => setDesktopPlatform(platform),
-    setHttp: () => setPlatformHttp({ client: new FetchHttpClient(), proxyUrl, proxyResourceUrl, streamRequest }),
+    // streamRequest 只在 stream 桥真实可用（Electron preload）的壳注入：未注入时
+    // shared/ai 自动降级非流式（client 对「注入但返回 undefined」是硬失败、「未注入」
+    // 才降级——契约见 shared/ai client.ts:148/263）。Tauri stream 桥 P5 前抛 unsupported，
+    // 注入会把降级链打断成用户可见报错（审计 C-P2）。
+    setHttp: () => setPlatformHttp({
+      client: new FetchHttpClient(),
+      proxyUrl,
+      proxyResourceUrl,
+      streamRequest: platform.capabilities.legacyServices ? streamRequest : undefined,
+    }),
     setStorage: () => setPlatformStorage(createLocalStoragePlatform()),
   })
   setVideoCachePlatform(platform.videoCache)
@@ -72,7 +81,9 @@ export function createLocalStoragePlatform() {
 
 export function mountDesktopApplication(platform: DesktopPlatform) {
   // 注入频道探活传输层（批次 F）：Live 页分片级探活入口由此可用（TV/mobile 不注入则入口隐藏）。
-  installChannelProbeTransport()
+  // forceNetworkBridge 壳（Tauri）不注入——渲染层 fetch 探活必 CORS 失败把频道全部
+  // 误判「失效」（审计 C-P1）；P4 下沉走 Rust 桥后再开。
+  if (!platform.capabilities.forceNetworkBridge) installChannelProbeTransport()
 
   // 注入 AppPlatformConfig：app-core 共享视图的平台差异。
 // imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；

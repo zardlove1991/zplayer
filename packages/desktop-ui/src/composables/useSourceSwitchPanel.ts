@@ -16,7 +16,7 @@ import {
   type SourceSwitchCandidate,
 } from '@zplayer/shared/video'
 import { parallelWithLimit } from '@zplayer/shared/core'
-import { probeQualityEntry } from '../utils/quality-probe'
+import { isQualityProbeAvailable, probeQualityEntry } from '../utils/quality-probe'
 import { useSiteHealthStore } from '@/stores/site-health'
 import { useSiteHealth } from './useSiteHealth'
 
@@ -64,6 +64,7 @@ export function useSourceSwitchPanel(opts: () => {
    * 失败结论（2 分钟 TTL）允许重探——「未测到」多半是瞬时原因，重测/面板重开值得再试。
    */
   async function probeQuality(rowsToProbe: SourceSwitchRow[], signal: AbortSignal) {
+    if (!isQualityProbeAvailable()) return
     await parallelWithLimit(
       rowsToProbe.filter((r) => {
         const cached = qualityStore.get(r.candidate.siteId, r.candidate.video.id)
@@ -154,6 +155,7 @@ export function useSourceSwitchPanel(opts: () => {
   /** 徽标失败态重试：只重探画质（测速结论不动）。走主轮 signal，关面板即中止。 */
   async function retryQuality(row: SourceSwitchRow) {
     if (row.qualityProbing || loading.value) return
+    if (!isQualityProbeAvailable()) return
     // 无可探地址（测速失败/未测）不写「未知」占位——30 天长结论会把该源饿死在
     // 后续批量重探之外（probeQuality 只挑 !cached || cached.error 的行）
     if (!row.measure?.playUrl) return

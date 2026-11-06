@@ -179,8 +179,12 @@ function initPlayer(url: string, retry: number, token: number) {
   // 挂 play/pause 监听 → 反映 playing ref（端外层通过 isPlayingGetter 拿响应式状态）
   video.onplay = () => { if (token === loadToken.value) playing.value = true }
   video.onpause = () => { if (token === loadToken.value) playing.value = false }
-  // TV dev 走 /__proxy/，desktop 原样返回（详见 main.js livePlayer.proxyUrl）
-  const playbackUrl = proxyUrlFn(url)
+  // TV dev 走 /__proxy/，desktop 原样返回（详见 main.js livePlayer.proxyUrl）；
+  // P3 媒体资源桥（forceNetworkBridge 壳）再改写到 zplayerstream 代取协议——
+  // Electron/TV 缺省无 mediaStreamUrl 原样返回（TV 已走自身 /__proxy/）。
+  const mediaStreamUrl = getAppPlatform().mediaStreamUrl
+  const base = proxyUrlFn(url)
+  const playbackUrl = mediaStreamUrl && /^https?:\/\//i.test(base) ? mediaStreamUrl(base) : base
   if (videoType.value === 'hls') {
     if (!Hls.isSupported()) {
       error.value = '当前环境不支持 HLS 播放'

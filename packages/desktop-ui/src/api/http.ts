@@ -296,7 +296,8 @@ export function fetchResourceAsDataUrl(url: string): Promise<string> {
 /**
  * 流式请求传输层（AI SSE 用）：受限域名走主进程 Node fetch 流式转发（IPC），
  * 其余域名走渲染层 web fetch（Electron 完整 Chromium，session.webRequest 已注入 CORS 头）。
- * 未实现（IPC 不可用）时返回 undefined → shared/ai 自动降级为非流式。
+ * 本函数只应在 stream 桥真实可用的壳注入（createDesktopApp 按 legacyServices 门控）：
+ * 「未注入」shared/ai 才自动降级非流式；注入后返回 undefined 是硬失败（client.ts 契约）。
  */
 export function streamRequest(
   options: HttpStreamRequestOptions,
