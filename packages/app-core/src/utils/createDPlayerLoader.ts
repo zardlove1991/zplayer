@@ -225,10 +225,15 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
           }
         }
       : opts.adStripLoader
+    // hls config 的 loader 三键（pLoader/loader/fLoader）只在有实例时出现——显式
+    // `undefined` 键会被 hls.js mergeConfig（Babel objectSpread2 逐键 defineProperty）
+    // 覆盖掉默认 loader（config.loader = undefined → 首分片 `new undefined()` 崩，
+    // Electron/TV 主播放链全挂）。pLoader 有 `|| Loader` 兜底但同样不显式带 undefined 键。
+    // 四种组合：Electron（adStrip、无桥）→ {pLoader}；Tauri（adStrip+桥）→ 三键齐；
+    // 桥无 adStrip → {loader,fLoader}；纯浏览器全无 → {}。
     const instance = new Hls({
-      pLoader: bridgedPlaylist as PlaylistLoaderConstructor | undefined,
-      loader: bridgedFragment as never,
-      fLoader: bridgedFragment as never,
+      ...(bridgedPlaylist ? { pLoader: bridgedPlaylist as PlaylistLoaderConstructor } : {}),
+      ...(mediaStream ? { loader: bridgedFragment as never, fLoader: bridgedFragment as never } : {}),
       // Electron 完整 Chromium / Capacitor WebView 都允许自动播放;先静音启动,装好流后再出声
       autoStartLoad: true,
     })
