@@ -67,6 +67,7 @@ export function createTauriPlatform(): DesktopPlatform {
               body: options.data,
               timeoutMs: options.timeout || 12000,
               responseType: options.responseType,
+              userAgent: options.userAgent,
             },
           })
         }

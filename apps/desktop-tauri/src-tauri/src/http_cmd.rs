@@ -31,6 +31,11 @@ pub struct HttpFetchInput {
     pub timeout_ms: u64,
     #[serde(default)]
     pub response_type: Option<String>,
+    /// 显式 UA（mobile userAgent 通道）；缺省补 Chrome UA——Electron 渲染层 fetch
+    /// 自带 Chromium UA，Tauri 全量分流后由这里补齐同等身份（m.lrts.me 等对
+    /// 非浏览器 UA 返回 500，端到端验收实测）。
+    #[serde(default)]
+    pub user_agent: Option<String>,
 }
 
 fn default_method() -> String { "GET".into() }
@@ -74,6 +79,8 @@ pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String
             url,
         )
         .timeout(std::time::Duration::from_millis(input.timeout_ms));
+    let ua = input.user_agent.clone().unwrap_or_else(|| "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".into());
+    request = request.header(reqwest::header::USER_AGENT, reqwest::header::HeaderValue::from_str(&ua).map_err(|e| e.to_string())?);
     for (name, value) in &input.headers {
         let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|e| format!("无效请求头名称 {name}: {e}"))?;
