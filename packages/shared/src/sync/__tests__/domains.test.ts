@@ -71,9 +71,9 @@ describe('domains：标量 record/export 枚举一致性', () => {
     }
   })
 
-  it('SYNC_DOMAINS 名单与 exportStores 输出域一致（21 域，P2 +music/comic-builtin-keys）', () => {
+  it('SYNC_DOMAINS 名单与 exportStores 输出域一致（22 域，P2 +music/comic-builtin-keys+iptv）', () => {
     const names = SYNC_DOMAINS.map(d => d.name)
-    expect(names).toHaveLength(21)
+    expect(names).toHaveLength(22)
     expect(new Set(names)).toEqual(new Set(Object.keys(exportStoresFromDomains())))
   })
 })

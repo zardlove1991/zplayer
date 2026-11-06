@@ -32,6 +32,7 @@ import { useSyncStore } from './store'
 import { useSiteStore } from '../video/stores/site'
 // live stores
 import { useLiveFavoriteStore } from '../live/stores/live-favorite'
+import { useIptvStore } from '../live/stores/iptv'
 import { useFavoriteStore } from '../video/stores/favorite'
 import { useHistoryStore, MAX_HISTORY as VIDEO_HISTORY_MAX } from '../video/stores/history'
 import { usePlayerStore } from '../video/stores/player'
@@ -347,6 +348,21 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
     key: f => f.url,
     ts: f => f.addedAt || 0,
     cap: 500,
+  },
+  {
+    // 直播源清单（IPTV/m3u/TXT）：URL+EPG 配置无凭据（与历史 playUrls 同级），跨壳跟随。
+    // currentSourceId 随域恢复（对齐 site 域的 currentSiteId 模式）。
+    kind: 'collection',
+    name: 'iptv',
+    listField: 'sources',
+    list: () => useIptvStore().sources,
+    write: items => { useIptvStore().sources = items },
+    key: s => s.id,
+    ts: s => s.lastSyncAt || 0,
+    extraExport: () => ({ currentSourceId: useIptvStore().currentSourceId }),
+    afterMerge: remoteSection => { if (remoteSection?.currentSourceId) useIptvStore().currentSourceId = remoteSection.currentSourceId },
+    replaceList: items => items.map(s => ({ ...s })),
+    afterReplace: remoteSection => { if (remoteSection?.currentSourceId) useIptvStore().currentSourceId = remoteSection.currentSourceId },
   },
   // ---- novel ----
   {
