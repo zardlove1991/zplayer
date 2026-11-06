@@ -3,6 +3,7 @@
 // ADR 0004 红线全部移除——探针实现不得复用为生产接口。
 mod app_cmds;
 mod http_cmd;
+mod stream_protocol;
 
 use tauri::Emitter;
 use tauri::Manager;
@@ -10,6 +11,26 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("zplayerstream", |_ctx, request, responder| {
+            // 媒体资源桥（P3）：hls.js/flv.js 的 m3u8/分片统一改写到本协议，
+            // Rust reqwest 代取（Range 透传 + Referer/UA 按 host-policy 经查询参数注入）。
+            // Windows 实际形态 http://zplayerstream.localhost/?u=...&r=...&a=...
+            let uri = request.uri().to_string();
+            let range = request
+                .headers()
+                .get("Range")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string());
+            tauri::async_runtime::spawn(async move {
+                let response = match stream_protocol::parse_stream_request(&uri, range.as_deref()) {
+                    Ok((query, range)) => {
+                        stream_protocol::handle_stream(query, range).await.unwrap_or_else(|e| stream_protocol::text_response(502, format!("媒体桥: {e}")))
+                    }
+                    Err(e) => stream_protocol::text_response(400, format!("媒体桥: {e}")),
+                };
+                responder.respond(response);
+            });
+        })
         .invoke_handler(tauri::generate_handler![
             http_cmd::http_fetch,
             app_cmds::window_minimize,

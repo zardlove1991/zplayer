@@ -93,6 +93,10 @@ export interface AppPlatformConfig {
   watchedEpisodeBadge?: boolean
   /** desktop 系壳有设置页（设置导航/深链入口用）。TV/mobile 不注入时隐藏桌面设置深链。 */
   settingsNavigation?: boolean
+  /** 媒体资源桥（P3，Tauri 等 forceNetworkBridge 壳）：hls.js/flv.js 的清单与分片
+   *  请求改写到壳内流式代取协议（Range + 策略 Referer/UA）。Electron/TV 不注入
+   *  （渲染层直连即可）。 */
+  mediaStreamUrl?: (url: string) => string
 }
 
 /** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：

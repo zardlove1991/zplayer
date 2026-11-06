@@ -33,10 +33,13 @@ const { src: avatarSrc } = useFetchImage(() => props.avatar)
       <h1 class="detail-title">{{ title }}</h1>
       <p class="detail-sub">{{ subtitle || (loading ? '加载中…' : `${count} 首歌曲`) }}</p>
     </div>
-    <n-button v-if="count > 0 && !loading" type="primary" class="play-all" @click="emit('playAll')">
-      <template #icon><n-icon><PlayCircleOutline /></n-icon></template>
-      播放全部
-    </n-button>
+    <div class="header-actions">
+      <n-button v-if="count > 0 && !loading" type="primary" @click="emit('playAll')">
+        <template #icon><n-icon><PlayCircleOutline /></n-icon></template>
+        播放全部
+      </n-button>
+      <slot name="actions" />
+    </div>
   </header>
 </template>
 
@@ -104,5 +107,5 @@ const { src: avatarSrc } = useFetchImage(() => props.avatar)
   font-size: 12px;
   color: var(--text-muted);
 }
-.play-all { margin-left: auto; flex-shrink: 0; }
+.header-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 </style>

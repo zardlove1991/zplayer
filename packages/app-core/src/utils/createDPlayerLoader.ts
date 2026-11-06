@@ -4,6 +4,7 @@
 // describeHlsError 是 shared/video 的纯文案函数（app-core views 已有 barrel 先例），
 // 不引入播放器大件。
 import { describeHlsError } from '@zplayer/shared/video'
+import { getAppPlatform } from '../platform/context'
 import type { PlaylistLoaderConstructor } from 'hls.js'
 import type HlsJs from 'hls.js'
 import type DPlayer from 'dplayer'
@@ -157,9 +158,15 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
     import('dplayer'),
   ])
 
-  const playbackUrl = opts.proxyUrl(opts.url)
-  let isHls = looksLikeHls(playbackUrl)
-  const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(playbackUrl)
+  const rawUrl = opts.proxyUrl(opts.url)
+  let isHls = looksLikeHls(rawUrl)
+  const isDirect = /\.(?:mp4|webm|mkv|ogg|flv)/i.test(rawUrl)
+
+  // P3 媒体资源桥（Tauri 等 forceNetworkBridge 壳）：媒体请求全量改写到
+  // zplayerstream 协议（Rust reqwest 代取，Range + 策略 Referer/UA）。检测用原 URL
+  // （.m3u8 扩展名/格式判断），改写只对 http(s) 生效（本地/缓存协议原样放行）。
+  const mediaStream = getAppPlatform().mediaStreamUrl
+  const playbackUrl = mediaStream && /^https?:\/\//i.test(rawUrl) ? mediaStream(rawUrl) : rawUrl
 
   if (isHls && !Hls.isSupported()) {
     opts.onFatalError?.('当前环境不支持 HLS 播放')
@@ -185,8 +192,40 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
       try { hlsInstance.destroy() } catch {}
       hlsInstance = null
     }
+    // 媒体资源桥：动态子类包一层 load()（先改写 context.url 再走原 loader）——
+    // pLoader（广告过滤清单加载器）原样保留在链上，不复制广告过滤算法。
+    // 三处覆盖：loader（默认）/ fLoader（分片）/ pLoader（清单），媒体清单与分片全走桥。
+    const mediaStream = getAppPlatform().mediaStreamUrl
+    const rewrite = (u: unknown) => {
+      try {
+        const r = mediaStream ? mediaStream(String(u)) : ''
+        return r && r !== u ? r : String(u)
+      } catch {
+        return String(u)
+      }
+    }
+    let bridgedFragment: unknown
+    if (mediaStream) {
+      const Base = (Hls as unknown as { DefaultConfig: { loader: any } }).DefaultConfig.loader
+      bridgedFragment = class extends Base {
+        load(context: { url?: string }, config: unknown, callbacks: unknown) {
+          context.url = rewrite(context.url)
+          return super.load(context, config, callbacks)
+        }
+      }
+    }
+    const bridgedPlaylist = mediaStream && opts.adStripLoader
+      ? class extends (opts.adStripLoader as any) {
+          load(context: { url?: string }, config: unknown, callbacks: unknown) {
+            context.url = rewrite(context.url)
+            return super.load(context, config, callbacks)
+          }
+        }
+      : opts.adStripLoader
     const instance = new Hls({
-      pLoader: opts.adStripLoader,
+      pLoader: bridgedPlaylist as PlaylistLoaderConstructor | undefined,
+      loader: bridgedFragment as never,
+      fLoader: bridgedFragment as never,
       // Electron 完整 Chromium / Capacitor WebView 都允许自动播放;先静音启动,装好流后再出声
       autoStartLoad: true,
     })

@@ -29,6 +29,7 @@ import NaiveUi from 'naive-ui'
 import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { scheduleDataSync } from '@/utils/webdav'
+import { buildStreamProxyUrl } from '@/platform/media-bridge'
 import { useCardTilt } from '@/composables/useCardTilt'
 import { openVideoCardShare } from '@/composables/useSharePoster'
 import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
@@ -78,6 +79,8 @@ export function mountDesktopApplication(platform: DesktopPlatform) {
 // syncAfterMutation 挂 WebDAV 同步（tv 端不注入，共享视图用 ?. 跳过）。
 setAppPlatform({
   settingsNavigation: platform.capabilities.settingsNavigation,
+  // 媒体资源桥（P3）：Tauri 等 forceNetworkBridge 壳把媒体清单/分片改写到流式代取协议
+  mediaStreamUrl: platform.capabilities.forceNetworkBridge ? buildStreamProxyUrl : undefined,
   imageUrl: proxyResourceUrl,
   syncAfterMutation: scheduleDataSync,
   // 频道测速走 Electron IPC（TV 无此能力，共享 Live 页不渲染测速入口）。
