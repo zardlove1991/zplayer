@@ -7,6 +7,8 @@ export interface ThemeColorOption {
   name: string;
   value: string;
   primary: string;
+  /** 第二强调色；缺省由 useThemeColor 回退为 primary，旧主题保持单色。 */
+  secondary?: string;
   /** primary 上的文字色：按与白/黑的 contrast 选，预设随 primary 一起下发，
    * 避免运行时再算一遍。浅主题色（amber/green/orange/pink/red/teal）配深字
    * 才对得起 WCAG AA，深主题色（blue/purple）配白字勉强达标。
@@ -23,6 +25,7 @@ export const themeColorOptions: ThemeColorOption[] = [
   { name: '紫罗兰', value: 'purple', primary: '#8b5cf6', onPrimary: '#ffffff' },
   { name: '烈焰红', value: 'red', primary: '#ef4444', onPrimary: '#1a1d23' },
   { name: '青碧色', value: 'teal', primary: '#14b8a6', onPrimary: '#1a1d23' },
+  { name: '蓝紫', value: 'blue-violet', primary: '#4F7CFF', secondary: '#8A5CFF', onPrimary: '#080B14' },
 ];
 
 export type ThemeMode = 'light' | 'dark' | 'system';

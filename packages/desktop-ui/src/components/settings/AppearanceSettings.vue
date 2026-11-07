@@ -12,6 +12,11 @@ const settingStore = useSettingStore()
 const themeOptions = computed(() => themeColorOptions)
 const current = computed(() => settingStore.themeColorValue)
 function setTheme(value: string) { settingStore.setThemeColor(value) }
+function swatchBackground(opt: { primary: string, secondary?: string }) {
+  return opt.secondary
+    ? `linear-gradient(135deg, ${opt.primary} 0 50%, ${opt.secondary} 50% 100%)`
+    : opt.primary
+}
 
 const themeMode = computed(() => settingStore.themeMode)
 function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
@@ -24,15 +29,18 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
     <section class="setting-section">
       <h3 class="section-title">主题色</h3>
       <div class="swatch-row">
-        <div
+        <button
           v-for="opt in themeOptions"
           :key="opt.value"
+          type="button"
           class="swatch"
           :class="{ active: current === opt.value }"
-          :style="{ background: opt.primary }"
+          :style="{ background: swatchBackground(opt) }"
+          :aria-label="opt.name"
+          :aria-pressed="current === opt.value"
           :title="opt.name"
           @click="setTheme(opt.value)"
-        ></div>
+        ></button>
       </div>
       <div class="set-hint">当前：{{ themeOptions.find(c => c.value === current)?.name }}</div>
     </section>
@@ -94,12 +102,16 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
 .swatch-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatch {
   width: 34px; height: 34px;
+  padding: 0;
   border-radius: var(--radius-md);
   border: 2px solid transparent;
+  color: transparent;
+  font: inherit;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
   position: relative;
 }
+.swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .swatch:hover { transform: scale(1.1); }
 .swatch.active {
   border-color: var(--text-primary);

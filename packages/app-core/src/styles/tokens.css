@@ -24,6 +24,9 @@
 
   /* === 动态主题色（默认 green，由 useThemeColor 按所选颜色注入） === */
   --accent: #10b981;
+  --accent-secondary: var(--accent);
+  --accent-gradient: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+  --accent-text: var(--accent);
   --accent-hover: color-mix(in oklab, #10b981 92%, white);
   --accent-pressed: color-mix(in oklab, #10b981 88%, black);
   --accent-glow: color-mix(in oklab, #10b981 35%, transparent);
@@ -33,6 +36,7 @@
   --danger: #ef4444;
   --warning: #f59e0b;
   --success: #22c55e;
+  --rating: #ffc94d;
 
   /* === 健康状态指示器 (Material 色系) === */
   --health-ok: #4caf50;
@@ -51,6 +55,20 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
+
+  /* === 间距 === */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+
+  /* === 动效 === */
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* === 字距（默认值；TV 无外字时直接回退，避免端差异） === */
   --tracking-tighter: -0.02em;
@@ -87,6 +105,9 @@ html[data-theme="light"] {
   --border: rgba(15, 23, 42, 0.08);
   --border-hover: rgba(15, 23, 42, 0.14);
   --border-active: rgba(15, 23, 42, 0.2);
+
+  /* 浅色下实色文字需压深，保证对比度。 */
+  --accent-text: color-mix(in oklab, var(--accent) 72%, #17233f);
 
   /* === 阴影（浅色下更浅） === */
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
