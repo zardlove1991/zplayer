@@ -22,7 +22,7 @@ test('renders the English landing page under /en/', async () => {
 
   assert.match(html, /<html lang="en">/);
   assert.match(html, /Cross-platform media workbench/);
-  assert.match(html, /Video, music, novels, comics, and live channels/);
+  assert.match(html, /video, music, novel, comic, and live sources/);
 });
 
 test('uses the GitHub Pages base path for generated assets and metadata', async () => {
