@@ -43,3 +43,7 @@ apps/desktop/cache/
 
 # 架构/UI 评审与诊断脚本的临时截图
 .zp-*-shot.png
+
+# E2E（@zplayer/e2e）运行产物
+apps/e2e/test-results/
+apps/e2e/playwright-report/
