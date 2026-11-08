@@ -180,6 +180,22 @@ function toggleIndex(i: number) {
 
 const today = computed(() => data.value?.daily[0] || null)
 
+/** 7 天预报头部的日期区间提示（设计稿 Weather Hint 同款）。 */
+const weekRange = computed(() => {
+  const list = data.value?.daily || []
+  if (!list.length) return ''
+  return `${monthDay(list[0].date)} – ${monthDay(list[list.length - 1].date)}`
+})
+
+/** 预警条配色随预警级别：红/橙/黄/蓝，未识别回退琥珀。 */
+function alarmTone(level: string): string {
+  if (level.includes('红')) return '#ef5350'
+  if (level.includes('橙')) return '#ffa726'
+  if (level.includes('黄')) return '#f5c86b'
+  if (level.includes('蓝')) return '#64b5f6'
+  return '#f5c86b'
+}
+
 onMounted(() => {
   if (!store.city) store.setCity({ province: '北京', city: '北京' })
   void load()
@@ -194,17 +210,16 @@ onBeforeUnmount(() => {
 <template>
   <div class="weather-page -no-drag">
     <header class="weather-header">
-      <div class="weather-header-copy">
-        <span class="weather-kicker">生活工具</span>
-        <span class="weather-sep">/</span>
+      <div class="weather-title-group">
         <h1 class="page-title font-display">天气预报</h1>
-        <span class="weather-sep weather-sep-dot">·</span>
-        <p class="weather-desc">实时天气 · 24 小时逐小时 · 7 天预报</p>
+        <span v-if="data" class="weather-location">{{ data.city.city }} · {{ data.city.province }}</span>
+        <span v-if="data" class="weather-updated">更新于 {{ formatTime(data.updatedAt) }}</span>
+        <span v-else class="weather-updated">实时天气 · 24 小时逐小时 · 7 天预报</span>
       </div>
       <div class="weather-header-actions">
-        <n-button size="small" quaternary :loading="locating" @click="onLocate">自动定位</n-button>
-        <n-button size="small" quaternary @click="openCityPicker">切换城市</n-button>
-        <n-button size="small" secondary :loading="store.loading" @click="onRefresh">刷新</n-button>
+        <button type="button" class="hd-chip" :disabled="locating" @click="onLocate">{{ locating ? '定位中…' : '自动定位' }}</button>
+        <button type="button" class="hd-chip" @click="openCityPicker">切换城市</button>
+        <button type="button" class="hd-chip hd-chip--accent" :disabled="store.loading" @click="onRefresh">{{ store.loading ? '刷新中…' : '刷新' }}</button>
       </div>
     </header>
 
@@ -247,69 +262,79 @@ onBeforeUnmount(() => {
 
     <!-- 主内容 -->
     <template v-else-if="data">
-      <!-- 气象预警 -->
-      <div v-if="data.alarms.length" class="alarm-bar">
-        <div class="alarm-content">
-          <div v-for="(alarm, i) in data.alarms" :key="i" class="alarm-item">
-            <span class="alarm-title">{{ alarm.title }}</span>
-            <span class="alarm-level">{{ alarm.level }}</span>
-            <span class="alarm-text">{{ alarm.text }}</span>
-          </div>
-        </div>
+      <!-- 气象预警（配色随级别红/橙/黄/蓝） -->
+      <div v-for="(alarm, i) in data.alarms" :key="i" class="alarm-bar" :style="{ '--alarm-tone': alarmTone(alarm.level) }">
+        <span class="alarm-title">{{ alarm.title }}</span>
+        <span class="alarm-level">{{ alarm.level }}</span>
+        <span class="alarm-text">{{ alarm.text }}</span>
       </div>
 
-      <!-- 当前天气 -->
-      <section class="card now-card">
-        <div class="now-left">
-          <div class="now-city">
-            <span class="now-city-name">{{ data.city.city }}</span>
-            <span class="now-city-province">{{ data.city.province }}</span>
-          </div>
-          <div class="now-weather">
-            <n-icon class="now-emoji" :component="WEATHER_ICON_COMPONENTS[weatherIcon(data.now.weather)]" size="32" />
+      <!-- 当前天气（设计稿 Current Conditions 渐变主卡 + 空气与日照卡并排） -->
+      <section class="now-row">
+        <section class="card now-card">
+          <span class="now-eyebrow">现在 · {{ data.city.city }}</span>
+          <div class="now-temp">{{ Math.round(data.now.temp) }}°</div>
+          <div class="now-condition">
+            <n-icon :component="WEATHER_ICON_COMPONENTS[weatherIcon(data.now.weather)]" size="20" />
             <span>{{ data.now.weather }}</span>
           </div>
+          <div v-if="today" class="now-highlow">最高 {{ Math.round(today.tempMax) }}° / 最低 {{ Math.round(today.tempMin) }}°</div>
           <div class="now-meta">
-            <span v-if="data.now.windDir">风向 {{ data.now.windDir }} {{ data.now.windScale }}</span>
+            <span v-if="data.now.windDir">{{ data.now.windDir }} {{ data.now.windScale }} 级</span>
             <span v-if="data.now.humidity != null">湿度 {{ data.now.humidity }}%</span>
-            <span v-if="data.now.aqi != null">AQI {{ data.now.aqi }}</span>
           </div>
-        </div>
-        <div class="now-right">
-          <div class="now-temp">{{ Math.round(data.now.temp) }}°</div>
-          <div v-if="data.now.aqiName" class="aqi-badge">
-            <span class="aqi-name" :style="{ color: aqiColor(data.now.aqiName) }">{{ data.now.aqiName }}</span>
+        </section>
+        <section class="card air-card">
+          <div class="air-head">
+            <h3 class="section-title font-display">空气与日照</h3>
+            <span v-if="data.now.aqi != null" class="air-aqi" :style="{ color: aqiColor(data.now.aqiName) }">AQI {{ data.now.aqi }} · {{ data.now.aqiName }}</span>
           </div>
-        </div>
-        <div class="now-footer">
-          <span v-if="today && today.sunrise" class="sun-text">日出 {{ today.sunrise }}</span>
-          <span v-if="today && today.sunset" class="sun-text">日落 {{ today.sunset }}</span>
-          <span class="updated-text">更新于 {{ formatTime(data.updatedAt) }}</span>
-        </div>
+          <div class="air-grid">
+            <div class="air-item">
+              <span class="air-label">湿度</span>
+              <span class="air-value">{{ data.now.humidity != null ? data.now.humidity + '%' : '--' }}</span>
+            </div>
+            <div class="air-item">
+              <span class="air-label">气压</span>
+              <span class="air-value">{{ data.now.pressure != null ? data.now.pressure + ' hPa' : '--' }}</span>
+            </div>
+            <div class="air-item">
+              <span class="air-label">能见度</span>
+              <span class="air-value">{{ data.now.visibility != null ? data.now.visibility + ' km' : '--' }}</span>
+            </div>
+          </div>
+          <div class="air-sun">
+            <span>日出 {{ today?.sunrise || '--' }}</span>
+            <span>日落 {{ today?.sunset || '--' }}</span>
+          </div>
+        </section>
       </section>
 
       <!-- 24 小时 -->
       <section class="card">
         <div class="section-header">
           <h3 class="section-title font-display">24 小时预报</h3>
+          <span class="section-hint">气温与风力 · 未来 24 小时</span>
         </div>
         <div ref="hourlyScrollRef" class="hourly-scroll">
           <div class="hourly-list">
-            <div v-for="(h, i) in data.hourly" :key="i" class="hourly-item">
-              <span class="hourly-time">{{ h.time }}</span>
+            <div v-for="(h, i) in data.hourly" :key="i" class="hourly-item" :class="{ 'is-now': i === 0 }">
+              <span class="hourly-time">{{ i === 0 ? '现在' : h.time }}</span>
               <n-icon class="hourly-emoji" :component="WEATHER_ICON_COMPONENTS[weatherIcon(h.weather)]" size="18" />
               <span class="hourly-temp">{{ Math.round(h.temp) }}°</span>
-              <span class="hourly-wind">{{ h.windScale }}</span>
+              <span class="hourly-wind">{{ h.windScale }} 级</span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 7 天预报 -->
-      <section class="card">
-        <div class="section-header">
-          <h3 class="section-title font-display">7 天预报</h3>
-        </div>
+      <!-- 7 天 + 生活指数（设计稿双栏底部行） -->
+      <div class="bottom-row">
+        <section class="card daily-card">
+          <div class="section-header">
+            <h3 class="section-title font-display">7 天预报</h3>
+            <span class="section-hint">{{ weekRange }}</span>
+          </div>
         <div class="daily-list">
           <div v-for="d in data.daily" :key="d.date" class="daily-row">
             <div class="daily-left">
@@ -330,13 +355,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </section>
+        </section>
 
-      <!-- 生活指数 -->
-      <section v-if="data.indices.length" class="card">
-        <div class="section-header">
-          <h3 class="section-title font-display">生活指数</h3>
-        </div>
+        <!-- 生活指数（设计稿「今日生活建议」） -->
+        <section v-if="data.indices.length" class="card life-card">
+          <div class="section-header">
+            <h3 class="section-title font-display">今日生活建议</h3>
+          </div>
         <div class="index-grid">
           <div
             v-for="(item, i) in data.indices"
@@ -352,7 +377,8 @@ onBeforeUnmount(() => {
             <div v-if="expandedIndex === i && item.detail" class="index-detail">{{ item.detail }}</div>
           </div>
         </div>
-      </section>
+        </section>
+      </div>
 
       <!-- 尾号限行 -->
       <div v-if="data.tailNumber" class="tail-bar">
@@ -391,69 +417,85 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .weather-page {
-  padding: 24px;
-  max-width: 980px;
-  margin: 0 auto;
+  padding: 24px 28px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .weather-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 2px;
+  gap: 12px;
 }
-.weather-header-copy {
+.weather-title-group {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.weather-kicker {
-  flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.weather-sep {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.weather-sep-dot {
-  font-size: 14px;
 }
 .page-title {
-  flex-shrink: 0;
   margin: 0;
   font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 25px;
+  font-weight: 700;
   letter-spacing: var(--tracking-tighter);
   color: var(--text-primary);
 }
-.weather-desc {
-  margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
+.weather-location {
+  font-size: 13px;
   color: var(--text-secondary);
+  white-space: nowrap;
+}
+.weather-updated {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 .weather-header-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  margin-left: auto;
+}
+/* 设计稿 Locate/Change City $surface 胶囊 + Refresh $accent 实心 */
+.hd-chip {
+  height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.hd-chip:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+.hd-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.hd-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hd-chip--accent {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+.hd-chip--accent:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-hover);
+  color: var(--on-primary);
 }
 
 .card {
@@ -463,135 +505,153 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md);
 }
 
-/* 气象预警 */
+/* 气象预警（配色随级别，--alarm-tone 由模板注入） */
 .alarm-bar {
-  padding: 14px 18px;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  background: var(--warning-bg);
-  border: 1px solid var(--warning-border);
-  border-radius: var(--radius-md);
-}
-.alarm-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.alarm-item {
-  display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
-  font-size: 12px;
-  line-height: 1.6;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--alarm-tone) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--alarm-tone) 25%, transparent);
 }
 .alarm-title {
+  font-size: 13px;
   font-weight: 700;
-  color: var(--warning-fg);
+  color: var(--alarm-tone);
 }
 .alarm-level {
+  font-size: 11px;
   font-weight: 600;
-  color: var(--warning-fg);
-  background: var(--warning-bg-strong);
+  color: var(--alarm-tone);
+  background: color-mix(in srgb, var(--alarm-tone) 15%, transparent);
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 11px;
 }
 .alarm-text {
-  color: var(--text-secondary);
   flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-/* 当前天气 */
-.now-card {
+/* 当前天气（设计稿 Current Conditions 渐变主卡 + Air and Sunlight 卡） */
+.now-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px 24px;
+  gap: 14px;
+  align-items: stretch;
 }
-.now-left {
+.now-card {
   flex: 1;
-  min-width: 220px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 8px;
+  padding: 24px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  background: linear-gradient(90deg, #15233B, #101A2C);
 }
-.now-city {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.now-city-name {
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--text-primary);
-}
-.now-city-province {
+.now-eyebrow {
   font-size: 12px;
-  color: var(--text-muted);
+  color: #AAB3FF;
+  letter-spacing: 0.04em;
 }
-.now-weather {
+.now-temp {
+  font-size: 62px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-primary);
+  letter-spacing: var(--tracking-tighter);
+  font-variant-numeric: tabular-nums;
+}
+.now-condition {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 15px;
-  color: var(--text-secondary);
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
-.now-emoji {
-  font-size: 18px;
+.now-highlow {
+  font-size: 12px;
+  color: #B1BDCE;
+  font-variant-numeric: tabular-nums;
 }
 .now-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
   font-size: 12px;
-  color: var(--text-muted);
+  color: #B1BDCE;
 }
-.now-right {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.now-temp {
-  font-size: 48px;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--text-primary);
-  letter-spacing: var(--tracking-tighter);
-  font-variant-numeric: tabular-nums;
-}
-.aqi-badge {
+.air-card {
+  flex: 0 0 380px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 16px;
 }
-.aqi-name {
-  font-size: 14px;
-  font-weight: 700;
-}
-.now-footer {
-  flex-basis: 100%;
+.air-head {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.air-aqi {
   font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.air-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.air-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.air-label {
+  font-size: 11px;
   color: var(--text-muted);
 }
-.updated-text {
-  margin-left: auto;
+.air-value {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.air-sun {
+  display: flex;
+  gap: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* section */
 .section-header {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   margin-bottom: 14px;
 }
+.section-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .section-title {
   margin: 0;
   font-size: 15px;
@@ -622,40 +682,59 @@ onBeforeUnmount(() => {
 }
 .hourly-list {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   min-width: max-content;
 }
 .hourly-item {
   flex-shrink: 0;
-  width: 74px;
+  width: 76px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 12px 6px;
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
 }
+.hourly-item.is-now {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.hourly-item.is-now .hourly-time {
+  color: #AAB3FF;
+}
 .hourly-time {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
-.hourly-emoji {
-  font-size: 22px;
-}
 .hourly-temp {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 .hourly-wind {
   font-size: 11px;
   color: var(--text-muted);
 }
 
-/* 7 天 */
+/* 7 天 + 生活指数（设计稿双栏底部行） */
+.bottom-row {
+  display: flex;
+  gap: 14px;
+  align-items: stretch;
+}
+.daily-card {
+  flex: 1;
+  min-width: 0;
+  border-radius: 16px;
+}
+.life-card {
+  flex: 0 0 380px;
+  border-radius: 16px;
+}
 .daily-list {
   display: flex;
   flex-direction: column;
@@ -664,7 +743,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 0;
+  padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
 .daily-row:last-child {
@@ -677,13 +756,14 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 .daily-day {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
 }
 .daily-date {
   font-size: 11px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .daily-weather {
   flex: 1;
@@ -693,12 +773,11 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .daily-emoji {
-  font-size: 18px;
-  flex-shrink: 0;
+  color: #AAB3FF;
 }
 .daily-text {
-  font-size: 13px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  color: #B1BDCE;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -709,9 +788,10 @@ onBeforeUnmount(() => {
   align-items: baseline;
   gap: 6px;
   justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
 }
 .temp-max {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -732,23 +812,26 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* 生活指数 */
+/* 生活建议 2 列网格（设计稿 Life Indices） */
 .index-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
 }
 .index-item {
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  border-radius: 10px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
 }
 .index-item:hover {
-  border-color: var(--accent);
-  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-elevated));
+}
+.index-item--open {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .index-head {
   display: flex;
@@ -757,19 +840,19 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .index-name {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-primary);
 }
 .index-level {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--accent);
+  color: #AAB3FF;
   white-space: nowrap;
 }
 .index-detail {
-  margin-top: 8px;
-  font-size: 12px;
+  margin-top: 6px;
+  font-size: 11px;
   color: var(--text-secondary);
   line-height: 1.6;
 }
