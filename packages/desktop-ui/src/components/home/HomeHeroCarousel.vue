@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { NSelect } from 'naive-ui'
 import { DISCOVER_DOUBAN_TAGS, fetchDoubanSubjects, useDiscoverStore } from '@zplayer/shared/video'
 import type { DiscoverDoubanType, DiscoverItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
@@ -44,6 +45,28 @@ function setType(type: DiscoverDoubanType) {
   if (!DISCOVER_DOUBAN_TAGS[type].includes(store.doubanTag)) {
     store.doubanTag = DISCOVER_DOUBAN_TAGS[type][0]!
   }
+}
+
+const tagOptions = computed(() => DISCOVER_DOUBAN_TAGS[store.doubanType].map(tag => ({ label: tag, value: tag })))
+
+// 触发器覆写成与 hero 控件同套的胶囊暗底描边；下拉菜单本体不吃这份覆写，
+// teleport 出去后跟随全局暗色主题渲染。形状按 Select themeOverrides prop 结构检查。
+const heroSelectTheme = {
+  peers: {
+    InternalSelection: {
+      borderRadius: '999px',
+      color: 'rgba(8,11,20,.62)',
+      colorActive: 'rgba(8,11,20,.62)',
+      colorDisabled: 'rgba(8,11,20,.62)',
+      border: '1px solid rgba(255,255,255,.2)',
+      borderHover: '1px solid rgba(255,255,255,.4)',
+      borderActive: '1px solid rgba(255,255,255,.55)',
+      borderFocus: '1px solid rgba(255,255,255,.55)',
+      textColor: '#fff',
+      arrowColor: '#c9d2e3',
+      heightMedium: '32px',
+    },
+  },
 }
 
 watch(() => [store.doubanType, store.doubanTag] as const, load, { immediate: true })
@@ -127,14 +150,17 @@ function markCoverFailed(url: string) {
         <button type="button" class="hero-search" @click="searchCurrent">查找片源</button>
       </div>
       <div class="hero-controls">
-        <button type="button" :aria-pressed="store.doubanType === 'movie'" @click="setType('movie')">电影</button>
-        <button type="button" :aria-pressed="store.doubanType === 'tv'" @click="setType('tv')">剧集</button>
-        <label>
-          <span class="sr-only">豆瓣分类</span>
-          <select v-model="store.doubanTag" aria-label="豆瓣分类">
-            <option v-for="tag in DISCOVER_DOUBAN_TAGS[store.doubanType]" :key="tag" :value="tag">{{ tag }}</option>
-          </select>
-        </label>
+        <button type="button" class="hero-type" :class="{ active: store.doubanType === 'movie' }" :aria-pressed="store.doubanType === 'movie'" @click="setType('movie')">电影</button>
+        <button type="button" class="hero-type" :class="{ active: store.doubanType === 'tv' }" :aria-pressed="store.doubanType === 'tv'" @click="setType('tv')">剧集</button>
+        <n-select
+          v-model:value="store.doubanTag"
+          class="hero-tag-select"
+          :options="tagOptions"
+          :consistent-menu-width="false"
+          :theme-overrides="heroSelectTheme"
+          aria-label="豆瓣分类"
+          placement="bottom-end"
+        />
       </div>
       <div class="hero-dots">
         <button
@@ -164,13 +190,15 @@ function markCoverFailed(url: string) {
 .hero-search { min-height: 36px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent-gradient); color: var(--on-primary); font-weight: 700; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out); }
 .hero-search:active { transform: scale(.98); }
 .hero-controls { position: absolute; top: 14px; right: var(--space-4); display: flex; gap: var(--space-2); }
-.hero-controls button, .hero-controls select { min-height: 32px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; background: rgba(8,11,20,.62); color: #fff; padding: 0 var(--space-3); }
+.hero-controls button { min-height: 32px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; background: rgba(8,11,20,.62); color: #fff; padding: 0 var(--space-3); cursor: pointer; transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out); }
+.hero-controls button:hover { border-color: rgba(255,255,255,.4); }
+.hero-controls button.active { border-color: transparent; background: var(--accent-gradient); color: var(--on-primary); font-weight: 600; }
+.hero-tag-select { width: 104px; }
 .hero-dots { position: absolute; right: 18px; bottom: var(--space-4); display: flex; gap: 6px; }
 .hero-dot { width: 20px; height: 20px; padding: 7px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .hero-dot::after { content: ''; display: block; width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.35); }
 .hero-dot.active::after { width: 14px; background: #fff; }
-.home-hero button:focus-visible, .home-hero select:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.home-hero button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .hero-skeleton { display: grid; place-items: center; height: 100%; background: var(--bg-elevated); color: var(--text-secondary); }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
 @media (prefers-reduced-motion: reduce) { .home-hero * { scroll-behavior: auto; transition: none; } }
 </style>
