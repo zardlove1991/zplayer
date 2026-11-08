@@ -127,6 +127,13 @@ const activeRangeIndex = ref(0)
 watch(() => episodeRanges.value.length, (n) => {
   if (activeRangeIndex.value >= n) activeRangeIndex.value = 0
 })
+// 超长剧（如千集动漫）区间太多：>8 段时 chips 平铺会挤爆头部，降级为紧凑步进器
+const RANGE_CHIPS_MAX = 8
+const useRangeStepper = computed(() => episodeRanges.value.length > RANGE_CHIPS_MAX)
+const currentRangeLabel = computed(() => {
+  const r = episodeRanges.value[activeRangeIndex.value]
+  return r ? `${r.start + 1}–${r.end + 1}` : ''
+})
 const displayedEpisodes = computed(() => {
   const r = episodeRanges.value[activeRangeIndex.value]
   return r ? episodes.value.slice(r.start, r.end + 1) : episodes.value
@@ -668,7 +675,7 @@ onBeforeUnmount(() => {
           <div class="eps-header">
             <span class="eps-title font-display">选集</span>
             <div class="eps-actions">
-              <div v-if="episodeRanges.length" class="eps-ranges">
+              <div v-if="episodeRanges.length && !useRangeStepper" class="eps-ranges">
                 <button
                   v-for="(r, i) in episodeRanges"
                   :key="i"
@@ -677,6 +684,15 @@ onBeforeUnmount(() => {
                   data-tv-focus
                   @click="activeRangeIndex = i"
                 >{{ r.start + 1 }}–{{ r.end + 1 }}</button>
+              </div>
+              <div v-else-if="useRangeStepper" class="eps-stepper">
+                <button class="stepper-btn" :disabled="activeRangeIndex === 0" data-tv-focus aria-label="上一段" @click="activeRangeIndex--">
+                  <svg width="12" height="12" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                </button>
+                <span class="stepper-label">{{ currentRangeLabel }}</span>
+                <button class="stepper-btn" :disabled="activeRangeIndex === episodeRanges.length - 1" data-tv-focus aria-label="下一段" @click="activeRangeIndex++">
+                  <svg width="12" height="12" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                </button>
               </div>
               <span class="eps-count">{{ episodes.length }} 集</span>
               <component
@@ -698,12 +714,16 @@ onBeforeUnmount(() => {
               data-tv-focus
               @click="goPlay(ep.index)"
             >
-              <span class="ep-num">{{ ep.index + 1 }}</span>
+              <span class="ep-num" :class="{ watched: showWatchedBadge && watchedEpIndexes.has(ep.index) }">{{ ep.index + 1 }}</span>
               <span class="ep-name">{{ ep.name }}</span>
-              <span
+              <svg
                 v-if="showWatchedBadge && watchedEpIndexes.has(ep.index)"
-                class="ep-watched"
-              >已看</span>
+                class="ep-check"
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                aria-label="已看"
+              ><path d="M2 6.5L4.8 9 10 3.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span v-if="epProgressPct(ep.index) != null" class="ep-progress" aria-hidden="true">
                 <span class="ep-progress-value" :style="{ width: (epProgressPct(ep.index) ?? 0) + '%' }"></span>
               </span>
@@ -1151,7 +1171,7 @@ onBeforeUnmount(() => {
 }
 /* Episodes */
 .eps-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); white-space: nowrap; flex-shrink: 0; }
 .eps-count { font-size: 12px; color: var(--text-muted); }
 .eps-actions { display: flex; align-items: center; gap: 12px; }
 /* 区间 chips（设计稿 Episode Ranges：$surface 容器 + $surface2 active 中性态） */
@@ -1184,6 +1204,45 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   font-weight: 600;
 }
+/* 超长剧步进器（>8 段时替代 chips，永远一行放得下） */
+.eps-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+}
+.stepper-btn {
+  width: 26px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.stepper-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.stepper-label {
+  min-width: 64px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .cache-all-btn {
   font-size: 12px;
   color: var(--accent);
@@ -1192,6 +1251,7 @@ onBeforeUnmount(() => {
   padding: 5px 12px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s;
 }
 .cache-all-btn:hover:not(:disabled), .cache-all-btn.tv-focused:not(:disabled) { border-color: var(--accent); background: var(--accent-bg); }
@@ -1260,21 +1320,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 「已看」角标：左上角小胶囊。文字直给避免与小勾图标混淆（易误读成「已下载」），
-   success 色区别于当前集的 accent 高亮；胶囊贴角落不挤居中的集名 */
-.ep-watched {
-  position: absolute;
-  top: 3px;
-  left: 4px;
-  padding: 2px 5px;
-  font-size: 10px;
-  line-height: 1;
-  font-weight: 600;
+/* 「已看」状态：集号变 success 绿 + 对勾（千集剧下绿胶囊是纯噪音，色+图标双编码足够） */
+.ep-num.watched {
   color: var(--success);
-  background: color-mix(in oklab, var(--success) 18%, transparent);
-  border: 1px solid color-mix(in oklab, var(--success) 40%, transparent);
-  border-radius: 999px;
-  pointer-events: none;
+}
+.ep-check {
+  color: var(--success);
+  flex-shrink: 0;
 }
 .ep-cache {
   position: absolute;
