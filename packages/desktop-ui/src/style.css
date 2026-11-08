@@ -11,8 +11,9 @@
 /* 平台差异：桌面端专属变量 */
 :root {
   /* === 字体 === */
-  --font-display: 'Outfit', system-ui, sans-serif;
-  --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+  /* 中文走系统字体回退（Noto Sans SC / 平台 system-ui），不加载远程字体避免阻塞首屏 */
+  --font-display: 'Outfit', 'Noto Sans SC', system-ui, sans-serif;
+  --font-body: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, sans-serif;
   --text-h1: 32px;
   --text-h2: 24px;
   --text-h3: 18px;

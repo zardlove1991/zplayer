@@ -33,10 +33,10 @@ import EmbySettings from '../components/settings/EmbySettings.vue'
 import ShareSettings from '../components/settings/ShareSettings.vue'
 import ExtensionBridgeSettings from '../components/settings/ExtensionBridgeSettings.vue'
 import NewsSettings from '../components/settings/NewsSettings.vue'
-import DiscoverSettings from '../components/settings/DiscoverSettings.vue'
 import NetworkSettings from '../components/settings/NetworkSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
 import type { AiTransferInput, SyncTransferSnapshot } from '../components/settings/config-transfer'
+import { resolveSettingsSection, type SettingsSection } from './settings-sections'
 
 defineOptions({ name: 'Settings' })
 
@@ -76,20 +76,9 @@ const aiTransfer = ref<AiTransferInput>({
 })
 const tmdbTransfer = ref<string>(settingStore.tmdbApiKey)
 
-const SETTINGS_SECTIONS = [
-  'sources', 'rule-debug', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'tvbox', 'discover', 'news', 'emby', 'share', 'extension-bridge', 'network', 'about',
-] as const
-type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
-
+// section 白名单与深链解析在 settings-sections.ts：旧 discover 深链解析为 null，
+// 初始分区回退默认值（外观设置）。
 const route = useRoute()
-function resolveSettingsSection(value: unknown): SettingsSection | null {
-  if (typeof value !== 'string') return null
-  // 兼容旧版「聚合插件」独立设置页深链。
-  const section = value === 'aggregate-plugin' ? 'sync' : value
-  return (SETTINGS_SECTIONS as readonly string[]).includes(section) ? section as SettingsSection : null
-}
-
 const activeSection = ref<SettingsSection>(resolveSettingsSection(route.query.section) ?? 'appearance')
 
 watch(() => route.query.section, (s) => {
@@ -146,7 +135,6 @@ function goSection(section: string) {
         <EmbySettings v-else-if="activeSection === 'emby'" />
         <ShareSettings v-else-if="activeSection === 'share'" />
         <ExtensionBridgeSettings v-else-if="activeSection === 'extension-bridge'" />
-        <DiscoverSettings v-else-if="activeSection === 'discover'" />
         <NewsSettings v-else-if="activeSection === 'news'" />
         <NetworkSettings v-else-if="activeSection === 'network'" />
         <AboutSettings v-else />

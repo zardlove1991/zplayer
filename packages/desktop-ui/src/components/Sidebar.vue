@@ -191,14 +191,14 @@ function handleSiteSelect(key: string | number) {
 
 <style scoped>
 .sidebar {
-  width: 210px;
+  width: 232px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
-  padding: 14px 10px;
+  padding: 20px 14px 16px;
   transition: width 0.2s ease;
 }
 
@@ -299,32 +299,30 @@ function handleSiteSelect(key: string | number) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  min-height: 34px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   text-decoration: none;
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
-  transition: all 0.15s;
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
   position: relative;
 }
 .nav-item:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+/* 选中态吃蓝紫渐变令牌，深色底上用 --on-primary 保证对比度 */
 .nav-item.router-link-active {
-  background: var(--accent-bg);
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent);
+  background: var(--accent-gradient);
+  color: var(--on-primary);
+  box-shadow: 0 4px 14px var(--accent-glow);
 }
-.nav-item.router-link-active::before {
-  content: '';
-  position: absolute;
-  left: 0; top: 50%;
-  transform: translateY(-50%);
-  width: 3px; height: 18px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
+.nav-item.router-link-active::before { display: none; }
+.nav-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .nav-icon {
   width: 17px;
