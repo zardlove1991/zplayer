@@ -758,6 +758,37 @@ const currentEpisodePct = computed(() => {
   return pct > 0 && pct < 100 ? pct : null
 })
 
+// 选集面板区间分段（与详情页同规则：>50 集按 50 一段；侧栏 300px 内 chips ≤8 / 步进器 >8）
+const EP_RANGE_SIZE = 50
+const episodeRanges = computed(() => {
+  const len = episodes.value.length
+  if (len <= EP_RANGE_SIZE) return [] as Array<{ start: number, end: number }>
+  const ranges: Array<{ start: number, end: number }> = []
+  for (let i = 0; i < len; i += EP_RANGE_SIZE) {
+    ranges.push({ start: i, end: Math.min(i + EP_RANGE_SIZE, len) - 1 })
+  }
+  return ranges
+})
+const activeRangeIndex = ref(0)
+watch(() => episodeRanges.value.length, (n) => {
+  if (activeRangeIndex.value >= n) activeRangeIndex.value = 0
+})
+const useRangeStepper = computed(() => episodeRanges.value.length > 8)
+const currentRangeLabel = computed(() => {
+  const r = episodeRanges.value[activeRangeIndex.value]
+  return r ? `${r.start + 1}–${r.end + 1}` : ''
+})
+const displayedEpisodes = computed(() => {
+  const r = episodeRanges.value[activeRangeIndex.value]
+  return r ? episodes.value.slice(r.start, r.end + 1) : episodes.value
+})
+/** 当前集所在区间对齐：切集/连播跨段时列表自动跟着翻段 */
+function setRangeFor(index: number) {
+  if (!episodeRanges.value.length) return
+  const idx = episodeRanges.value.findIndex(r => index >= r.start && index <= r.end)
+  if (idx >= 0) activeRangeIndex.value = idx
+}
+
 // 顶栏面包屑（topBarNavigation 缝）：首页 / 片名(→详情) / 第N集
 watch([filmName, currentIndex, filmId], () => {
   setPageNav({
@@ -1529,6 +1560,8 @@ function isFullscreen() {
 // 避免全屏期间连播反复白滚 + 退出瞬间视口/列表位置跳变（窗口全屏时宽度突变还会触发布局翻转）
 let pendingEpisodeRecenter = false
 function scrollCurrentEpisodeIntoView(behavior: ScrollBehavior = 'smooth') {
+  // 区间分段：先把当前集所在区间切出来（切集/连播跨段时列表自动翻段），下方 nextTick/rAF 等重渲染
+  setRangeFor(currentIndex.value)
   if (isFullscreen()) {
     pendingEpisodeRecenter = true
     return
@@ -1951,9 +1984,32 @@ const {
 
       <!-- 选集列表（宽屏布局下常驻右侧，见 .player-layout.is-wide） -->
       <aside v-if="!isTorrent && episodesRendered" v-show="showEpisodes || isWideLayout" ref="epListRef" class="ep-list side-col">
+        <!-- 面板头（设计稿 Episode Panel Header）：标题 + 总数 + 区间控制 -->
+        <div class="ep-panel-head">
+          <span class="ep-panel-title font-display">选集</span>
+          <span class="ep-panel-count">{{ playUrls.length }} 集</span>
+          <div v-if="episodeRanges.length && !useRangeStepper" class="ep-panel-ranges">
+            <button
+              v-for="(r, i) in episodeRanges"
+              :key="i"
+              class="ep-range"
+              :class="{ active: i === activeRangeIndex }"
+              @click="activeRangeIndex = i"
+            >{{ r.start + 1 }}–{{ r.end + 1 }}</button>
+          </div>
+          <div v-else-if="useRangeStepper" class="eps-stepper">
+            <button class="stepper-btn" :disabled="activeRangeIndex === 0" aria-label="上一段" @click="activeRangeIndex--">
+              <svg width="11" height="11" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+            </button>
+            <span class="stepper-label">{{ currentRangeLabel }}</span>
+            <button class="stepper-btn" :disabled="activeRangeIndex === episodeRanges.length - 1" aria-label="下一段" @click="activeRangeIndex++">
+              <svg width="11" height="11" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+        </div>
         <div class="ep-grid">
           <button
-            v-for="ep in episodes"
+            v-for="ep in displayedEpisodes"
             :key="ep.index"
             :data-episode-index="ep.index"
             class="ep"
@@ -1961,12 +2017,9 @@ const {
             :title="ep.name"
             @click="switchEpisode(ep.index)"
           >
-            <span class="ep-badge">{{ ep.index + 1 }}</span>
+            <span class="ep-badge" :class="{ watched: watchedEpIndexes.has(ep.index) }">{{ ep.index + 1 }}</span>
             <span class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</span>
-            <span
-              v-if="watchedEpIndexes.has(ep.index)"
-              class="ep-watched"
-            >已看</span>
+            <svg v-if="watchedEpIndexes.has(ep.index)" class="ep-check" width="11" height="11" viewBox="0 0 12 12" aria-label="已看"><path d="M2 6.5L4.8 9 10 3.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <svg v-if="ep.index === currentIndex" class="ep-playing" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5l7 4.5-7 4.5V1.5z" fill="currentColor"/></svg>
           </button>
         </div>
@@ -2520,16 +2573,104 @@ const {
   cursor: pointer;
   transition: all 0.15s;
 }
-/* 「已看」角标：行内小胶囊（success 色，区别于当前集 accent 高亮） */
-.ep-watched {
-  padding: 2px 5px;
-  font-size: 10px;
-  line-height: 1;
+/* 面板头（设计稿 Episode Panel Header）：标题 + 总数 + 区间控制 */
+.ep-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+.ep-panel-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.ep-panel-count {
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ep-panel-ranges {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  min-width: 0;
+  overflow-x: auto;
+}
+.ep-range {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.ep-range:hover { color: var(--text-primary); }
+.ep-range.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
+/* 步进器（>8 段降级，与详情页同规则） */
+.eps-stepper {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  flex-shrink: 0;
+}
+.stepper-btn {
+  width: 24px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.stepper-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.stepper-btn:disabled { opacity: 0.35; cursor: default; }
+.stepper-label {
+  min-width: 52px;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
+  white-space: nowrap;
+}
+/* 宽屏面板：头部吸顶（滚动容器是 aside 自身，负 margin 盖掉 12px 面板 padding） */
+.player-layout.is-wide .ep-panel-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: -12px -12px 8px;
+  padding: 12px 12px 6px;
+  background: var(--bg-surface);
+}
+/* 「已看」状态降噪：集号 badge 变绿 + 对勾（千集剧下绿胶囊是纯噪音） */
+.ep-badge.watched {
   color: var(--success);
-  background: color-mix(in oklab, var(--success) 18%, transparent);
-  border: 1px solid color-mix(in oklab, var(--success) 40%, transparent);
-  border-radius: 999px;
+  background: color-mix(in oklab, var(--success) 12%, var(--bg-elevated));
+}
+.ep-check {
+  color: var(--success);
   flex-shrink: 0;
 }
 .ep:hover:not(.disabled) { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text-primary); }
