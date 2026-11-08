@@ -768,7 +768,7 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 .cw-item-meta { font-size: 11px; color: var(--text-muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
 /* === desktop redesign（画板 ZPlayer Redesign）：仅 desktop 注入时生效 === */
-.home--redesign { padding: var(--space-5) var(--space-7) var(--space-6); gap: 18px; }
+.home--redesign { padding: var(--space-5) var(--space-7) var(--space-6); gap: var(--space-5); }
 .home--redesign .home-section-head { flex-shrink: 0; display: flex; align-items: center; min-height: 28px; }
 .home--redesign .home-section-head h2 { margin: 0; color: var(--text-primary); font-size: 16px; }
 .home--redesign .category-bar { position: static; margin: 0; padding: 0; background: transparent; }
