@@ -109,13 +109,15 @@ onBeforeUnmount(() => {
 function searchCurrent() {
   if (current.value) router.push(`/search?q=${encodeURIComponent(current.value.title)}`)
 }
-function coverUrl(item: DiscoverItem) {
-  return item.cover && !failedCovers.value.has(item.cover)
-    ? getAppPlatform().imageUrl(item.cover)
-    : ''
+// 豆瓣分类接口给的是 s_ratio 小图（~130px 宽），hero 全宽横幅直接用会放大约 9 倍糊成色块；
+// 同一路径存在 m/l 大图档，升到 l_ratio 后放大降到 ~2.5x。l 缺图时 @error 走渐变兜底。
+function heroCoverUrl(item: DiscoverItem) {
+  if (!item.cover) return ''
+  const large = item.cover.replace('/view/photo/s_ratio_poster/', '/view/photo/l_ratio_poster/')
+  return !failedCovers.value.has(large) ? getAppPlatform().imageUrl(large) : ''
 }
 function markCoverFailed(url: string) {
-  failedCovers.value = new Set(failedCovers.value).add(url)
+  if (url) failedCovers.value = new Set(failedCovers.value).add(url)
 }
 </script>
 
@@ -133,11 +135,11 @@ function markCoverFailed(url: string) {
     <div v-if="loading" class="hero-skeleton">正在加载豆瓣推荐…</div>
     <template v-else-if="current">
       <img
-        v-if="coverUrl(current)"
+        v-if="heroCoverUrl(current)"
         class="hero-bg"
-        :src="coverUrl(current)"
+        :src="heroCoverUrl(current)"
         alt=""
-        @error="markCoverFailed(current.cover!)"
+        @error="markCoverFailed(heroCoverUrl(current))"
       >
       <div class="hero-scrim"></div>
       <div class="hero-content">
@@ -180,7 +182,7 @@ function markCoverFailed(url: string) {
 
 <style scoped>
 .home-hero { position: relative; flex: 0 0 168px; height: 168px; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--accent-gradient); color: #fff; }
-.hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 28%; }
+.hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
 .hero-scrim { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,11,20,.96) 0%, rgba(8,11,20,.76) 48%, rgba(8,11,20,.12) 100%); }
 .hero-content { position: absolute; left: var(--space-6); bottom: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
 .hero-kicker { color: #c9d2e3; font-size: 11px; }
