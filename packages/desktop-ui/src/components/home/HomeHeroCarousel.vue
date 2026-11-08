@@ -183,11 +183,13 @@ function markCoverFailed(url: string) {
 <style scoped>
 .home-hero { position: relative; flex: 0 0 168px; height: 168px; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--accent-gradient); color: #fff; }
 .hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
-.hero-scrim { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,11,20,.96) 0%, rgba(8,11,20,.76) 48%, rgba(8,11,20,.12) 100%); }
+/* 天气页同款语言：照片全幅可见（均匀轻遮罩压暗，不吃掉画面），
+   文字可读性靠底部局部渐变 + 文字阴影兜底，不再用左半边实心黑墙。 */
+.hero-scrim { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(8,11,20,.66) 0%, rgba(8,11,20,0) 62%), rgba(8,11,20,.46); }
 .hero-content { position: absolute; left: var(--space-6); bottom: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
-.hero-kicker { color: #c9d2e3; font-size: 11px; }
-.hero-title { margin: 0; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 24px; }
-.hero-meta { display: flex; gap: var(--space-3); color: #c9d2e3; font-size: 12px; }
+.hero-kicker { color: #c9d2e3; font-size: 11px; text-shadow: 0 1px 10px rgba(8,11,20,.6); }
+.hero-title { margin: 0; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 24px; text-shadow: 0 2px 14px rgba(8,11,20,.6); }
+.hero-meta { display: flex; gap: var(--space-3); color: #c9d2e3; font-size: 12px; text-shadow: 0 1px 8px rgba(8,11,20,.6); }
 .hero-rating { color: var(--rating); }
 .hero-search { min-height: 36px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent-gradient); color: var(--on-primary); font-weight: 700; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out); }
 .hero-search:active { transform: scale(.98); }
