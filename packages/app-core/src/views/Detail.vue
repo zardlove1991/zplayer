@@ -590,7 +590,7 @@ onBeforeUnmount(() => {
         </n-breadcrumb>
       </div>
 
-      <!-- Hero（设计稿 Cinematic Hero：背景=完整海报按高呈现锚定右侧 + 可读性渐变 + 信息 + 操作行） -->
+      <!-- Hero（设计稿 Cinematic Hero 双层：暗化氛围底 + 左侧清晰海报卡 + 信息 + 操作行） -->
       <div class="hero">
         <div class="hero-backdrop" :style="heroBackdropUrl ? { backgroundImage: `url(${getAppPlatform().imageUrl(heroBackdropUrl)})` } : {}" aria-hidden="true"></div>
         <div class="hero-shade" aria-hidden="true"></div>
@@ -599,6 +599,7 @@ onBeforeUnmount(() => {
           <span class="rating-label">{{ scoreBadge.label }}</span>
         </div>
         <div class="hero-body">
+          <div class="poster" :style="heroBackdropUrl ? { backgroundImage: `url(${getAppPlatform().imageUrl(heroBackdropUrl)})` } : {}" aria-hidden="true"></div>
           <div class="hero-meta">
             <div class="title-row">
               <h1 class="detail-title font-display">{{ detail.name }}</h1>
@@ -949,21 +950,31 @@ onBeforeUnmount(() => {
   margin-bottom: 20px;
   min-height: 320px;
 }
-/* 背景按高度完整呈现（竖版海报不再被 cover 切成一条），锚定右侧；文字区在左 */
+/* 背景层：同一张大图压暗做氛围纹理（只当色块不当主体，清晰度由左侧海报卡承担） */
 .hero-backdrop {
   position: absolute;
   inset: 0;
-  background-size: auto 100%;
-  background-position: right center;
-  background-repeat: no-repeat;
-  filter: saturate(1.05);
+  background-size: cover;
+  background-position: center 20%;
+  filter: brightness(.32) saturate(1.1);
 }
 .hero-shade {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(0deg, rgba(7, 11, 18, .38) 0%, rgba(7, 11, 18, 0) 26%),
-    linear-gradient(90deg, rgba(7, 11, 18, .97) 0%, rgba(7, 11, 18, .88) 40%, rgba(7, 11, 18, .38) 66%, rgba(7, 11, 18, .02) 100%);
+    linear-gradient(0deg, rgba(7, 11, 18, .55) 0%, rgba(7, 11, 18, 0) 32%),
+    linear-gradient(90deg, rgba(7, 11, 18, .96) 0%, rgba(7, 11, 18, .8) 45%, rgba(7, 11, 18, .3) 100%);
+}
+/* 海报卡（设计稿 Poster Artwork 176×264 r12）：2:3 卡装 2:3 海报=整张完整呈现，l_ratio 保清晰 */
+.poster {
+  width: 176px;
+  height: 264px;
+  border-radius: 12px;
+  background-color: var(--bg-elevated);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
 }
 .rating-badge {
   position: absolute;
