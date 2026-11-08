@@ -141,6 +141,11 @@ const scoreText = computed(() => {
   if (d.score) return `评分 ${d.score}`
   return ''
 })
+/** 评分徽标（设计稿 Rating Badge）：大数值 + 小标签，从 scoreText 拆出纯数值与标签。 */
+const scoreBadge = computed(() => {
+  const m = scoreText.value.match(/^(豆瓣|评分)\s*(.+)$/)
+  return m ? { value: m[2], label: m[1] === '豆瓣' ? '豆瓣评分' : '评分' } : null
+})
 
 const actorList = computed(() => splitCreditNames(detail.value?.actor || ''))
 
@@ -527,8 +532,14 @@ onBeforeUnmount(() => {
         </n-breadcrumb>
       </div>
 
-      <!-- Hero -->
+      <!-- Hero（设计稿 Cinematic Hero：剧照全幅底 + 可读性渐变 + 海报 + 信息 + 操作行） -->
       <div class="hero">
+        <div class="hero-backdrop" :style="detail.pic ? { backgroundImage: `url(${getAppPlatform().imageUrl(detail.pic)})` } : {}" aria-hidden="true"></div>
+        <div class="hero-shade" aria-hidden="true"></div>
+        <div v-if="scoreBadge" class="rating-badge">
+          <span class="rating-value">{{ scoreBadge.value }}</span>
+          <span class="rating-label">{{ scoreBadge.label }}</span>
+        </div>
         <div class="hero-body">
           <div class="poster" :style="detail.pic ? { backgroundImage: `url(${getAppPlatform().imageUrl(detail.pic)})` } : {}">
             <div v-if="!detail.pic" class="poster-empty"><n-icon :component="FilmOutline" size="32" /></div>
@@ -536,49 +547,42 @@ onBeforeUnmount(() => {
           <div class="hero-meta">
             <div class="title-row">
               <h1 class="detail-title font-display">{{ detail.name }}</h1>
+            </div>
+            <div class="meta-row">
+              <template v-if="scoreText"><span class="score-star">★</span><span class="meta-strong">{{ scoreText }}</span></template>
+              <template v-if="tmdbScoreText"><span class="meta-dot"></span><span class="tmdb-score">{{ tmdbScoreText }}</span></template>
+              <template v-if="detail.type"><span class="meta-dot"></span><span>{{ detail.type }}</span></template>
+              <template v-if="detail.year"><span class="meta-dot"></span><span>{{ detail.year }}</span></template>
+              <template v-if="detail.area"><span class="meta-dot"></span><span>{{ detail.area }}</span></template>
+              <span v-if="detailRemarks" class="pill dim">{{ detailRemarks }}</span>
+            </div>
+            <div v-if="episodes.length" class="hero-actions">
+              <button class="play-cta" data-tv-focus @click="playCta">
+                <svg width="18" height="18" viewBox="0 0 20 20"><path d="M6 4l10 6-10 6V4z" fill="currentColor"/></svg>
+                <span class="cta-text">{{ ctaLabel }}</span>
+                <span class="cta-sub">共 {{ episodes.length }} 集</span>
+              </button>
               <button class="fav-btn" :class="{ 'is-fav': isFav }" data-tv-focus @click="toggleFavorite" :title="isFav ? '取消收藏' : '收藏'">
                 <span v-if="isFav">★</span>
                 <span v-else>☆</span>
               </button>
             </div>
-            <div v-if="scoreText || tmdbScoreText" class="score-row">
-              <template v-if="scoreText">
-              <span class="score-star">★</span>
-              <span class="score-text">{{ scoreText }}</span>
-              </template>
-              <span v-if="tmdbScoreText" class="tmdb-score">{{ tmdbScoreText }}</span>
-            </div>
-            <div class="meta-pills">
-              <span v-if="detail.type" class="pill">{{ detail.type }}</span>
-              <span v-if="detail.year" class="pill">{{ detail.year }}</span>
-              <span v-if="detail.area" class="pill">{{ detail.area }}</span>
-              <span v-if="detailRemarks" class="pill dim">{{ detailRemarks }}</span>
-            </div>
           </div>
         </div>
       </div>
 
-      <!-- Play CTA -->
-      <div v-if="episodes.length" class="cta-bar">
-        <button class="play-cta" data-tv-focus @click="playCta">
-          <svg width="20" height="20" viewBox="0 0 20 20"><path d="M6 4l10 6-10 6V4z" fill="currentColor"/></svg>
-          <span class="cta-text">{{ ctaLabel }}</span>
-          <span class="cta-sub">共 {{ episodes.length }} 集</span>
-        </button>
-      </div>
-
       <!-- Content -->
       <div class="content">
-        <!-- Description -->
-        <div v-if="detail.desc" class="section">
-          <p class="desc">{{ shortDesc }}</p>
-          <button v-if="detail.desc.length > 80" class="desc-toggle" data-tv-focus @click="descExpanded = !descExpanded">
-            {{ descExpanded ? '收起' : '展开' }}
-          </button>
-        </div>
+        <!-- 简介 + 演职员（设计稿 Synopsis and Credits 单卡） -->
+        <div v-if="detail.desc || detail.director || detail.actor" class="info-card">
+          <div v-if="detail.desc" class="section">
+            <p class="desc">{{ shortDesc }}</p>
+            <button v-if="detail.desc.length > 80" class="desc-toggle" data-tv-focus @click="descExpanded = !descExpanded">
+              {{ descExpanded ? '收起' : '展开' }}
+            </button>
+          </div>
 
-        <!-- Credits -->
-        <div v-if="detail.director || detail.actor" class="credits">
+          <div v-if="detail.director || detail.actor" class="credits">
           <div v-if="detail.director" class="credit-row">
             <span class="credit-label">导演</span>
             <span class="credit-value">{{ detail.director }}</span>
@@ -595,6 +599,7 @@ onBeforeUnmount(() => {
               >{{ actor }}</button>
             </div>
           </div>
+        </div>
         </div>
 
 
@@ -852,34 +857,131 @@ onBeforeUnmount(() => {
 .breadcrumb { margin-bottom: 16px; }
 .breadcrumb :deep(.n-breadcrumb-item__link) { cursor: pointer; }
 
-/* Hero */
-.hero { margin-bottom: 16px; }
-.hero-body { display: flex; gap: 20px; align-items: flex-end; }
+/* Hero（设计稿 Cinematic Hero：剧照全幅底 + 可读性渐变 + 海报 + 信息 + 操作行） */
+.hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #121826;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 20px;
+}
+.hero-backdrop {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center 20%;
+  filter: brightness(.72) saturate(1.05);
+}
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, rgba(7, 11, 18, .82) 0%, rgba(7, 11, 18, 0) 45%),
+    linear-gradient(90deg, rgba(7, 11, 18, .95) 0%, rgba(7, 11, 18, .55) 48%, rgba(7, 11, 18, .15) 100%);
+}
+.rating-badge {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: rgba(10, 15, 24, .7);
+}
+.rating-value {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--rating);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.rating-label {
+  font-size: 11px;
+  color: #B1BDCE;
+}
+.hero-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 24px;
+  align-items: flex-end;
+  padding: 32px;
+}
 .poster {
-  width: 160px;
-  height: 224px;
-  border-radius: var(--radius-lg);
+  width: 176px;
+  height: 264px;
+  border-radius: 12px;
   background-color: var(--bg-elevated);
   background-size: cover;
   background-position: center;
   flex-shrink: 0;
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .poster-empty { font-size: 36px; opacity: 0.15; }
-.hero-meta { flex: 1; display: flex; flex-direction: column; gap: 12px; padding-bottom: 4px; }
+.hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 4px;
+}
 .title-row { display: flex; align-items: center; gap: 12px; }
-.detail-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0; letter-spacing: -0.02em; line-height: 1.2; flex: 1; }
-.fav-btn {
-  width: 36px;
-  height: 36px;
+.detail-title {
+  font-size: 32px;
+  font-weight: 800;
+  color: #F5F7FA;
+  margin: 0;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+/* 元数据行（设计稿 Metadata：点分隔文本 + 备注 chip） */
+.meta-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #B1BDCE;
+}
+.meta-dot {
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 18px;
+  background: rgba(255, 255, 255, .35);
+}
+.meta-dot:first-child { display: none; }
+.meta-strong {
+  color: #F5F7FA;
+  font-weight: 700;
+}
+.score-star { color: var(--rating); font-size: 14px; line-height: 1; }
+.tmdb-score { color: #B1BDCE; font-size: 13px; font-weight: 600; }
+.pill {
+  font-size: 11px;
+  font-weight: 500;
+  color: #B1BDCE;
+  background: rgba(255, 255, 255, .06);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.hero-actions { display: flex; align-items: center; gap: 12px; }
+.fav-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(17, 23, 37, .8);
+  color: #D4DAE8;
+  font-size: 19px;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -891,45 +993,31 @@ onBeforeUnmount(() => {
 .fav-btn.is-fav {
   background: var(--accent);
   border-color: transparent;
-  color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 4px 12px color-mix(in oklab, var(--accent) 30%, transparent);
+  color: var(--on-primary, #fff);
 }
 
-.meta-pills { display: flex; gap: 8px; flex-wrap: wrap; }
-.score-row { display: flex; align-items: center; gap: 6px; }
-.score-star { color: #f7a93b; font-size: 16px; line-height: 1; }
-.score-text { color: #f7a93b; font-size: 15px; font-weight: 700; line-height: 1; }
-.pill {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--accent);
-  background: var(--accent-bg);
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
-}
-.pill.dim { color: var(--text-secondary); background: var(--bg-elevated); border-color: var(--border); }
-
-/* CTA */
-.cta-bar { margin-bottom: 20px; }
+/* 主 CTA（hero 操作行内 46px 渐变胶囊，设计稿 Continue Playing） */
 .play-cta {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
-  padding: 16px 24px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  background: var(--accent);
-  color: #fff;
+  min-height: 46px;
+  padding: 0 24px;
+  border-radius: 11px;
+  border: none;
+  background: var(--accent-gradient, var(--accent));
+  color: var(--on-primary, #fff);
+  font-weight: 700;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 6px 18px color-mix(in oklab, var(--accent) 30%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 6px 18px color-mix(in oklab, var(--accent) 30%, transparent);
 }
-.play-cta:hover, .play-cta.tv-focused { transform: scale(0.99); box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent), 0 8px 22px color-mix(in oklab, var(--accent) 30%, transparent); }
-.play-cta:active { transform: scale(0.97); }
-.cta-text { font-size: 16px; font-weight: 700; }
-.cta-sub { font-size: 12px; opacity: 0.7; margin-left: auto; }
+.play-cta:hover, .play-cta.tv-focused {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 8px 22px color-mix(in oklab, var(--accent) 38%, transparent);
+}
+.play-cta:active { transform: scale(0.98); }
+.cta-text { font-size: 15px; font-weight: 700; }
+.cta-sub { font-size: 12px; opacity: 0.75; }
 
 /* Content */
 .content { display: flex; flex-direction: column; gap: 20px; }
@@ -945,14 +1033,19 @@ onBeforeUnmount(() => {
   margin-top: 4px;
 }
 
+.info-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+}
 .credits {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+}
+.credits + .credits, .info-card .section + .credits {
+  margin-top: 14px;
 }
 .credit-row { display: flex; gap: 12px; }
 .credit-label { font-size: 12px; color: var(--text-muted); flex-shrink: 0; width: 36px; padding-top: 4px; }
@@ -990,13 +1083,11 @@ onBeforeUnmount(() => {
   transition: all 0.2s;
 }
 .flag.active {
-  color: #fff;
-  background: var(--accent);
-  border-color: transparent;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 2px 6px color-mix(in oklab, var(--accent) 25%, transparent);
 }
-
 /* Episodes */
 .eps-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
