@@ -7,7 +7,9 @@ import { useHistoryStore, useSiteStore, type HistoryItem } from '@zplayer/shared
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 import { useTopBarDragBypass } from '../composables/useTopBarDragBypass'
 
-// 顶栏「继续观看」快捷入口：浮层列出最近几条历史，点条目零跳转续播
+// 顶栏「继续观看」快捷入口：浮层列出最近几条历史，点条目零跳转续播。
+// expanded 仅桌面首页顶栏传入，把纯图标升级为「图标 + 文字 + 真实条数」。
+const props = withDefaults(defineProps<{ expanded?: boolean }>(), { expanded: false })
 const router = useRouter()
 const historyStore = useHistoryStore()
 const siteStore = useSiteStore()
@@ -76,8 +78,17 @@ function goAllHistory() {
 <template>
   <n-popover v-model:show="show" trigger="click" placement="bottom-end" :width="324" :show-arrow="false">
     <template #trigger>
-      <button class="tb-btn" title="继续观看">
+      <button
+        class="tb-btn"
+        :class="{ 'tb-btn--expanded': props.expanded }"
+        :aria-label="props.expanded ? `继续观看，${recent.length} 条记录` : '继续观看'"
+        :title="props.expanded ? undefined : '继续观看'"
+      >
         <n-icon :component="TimeOutline" size="16" />
+        <template v-if="props.expanded">
+          <span class="tb-history-label">继续观看</span>
+          <span v-if="recent.length" class="tb-history-count">{{ recent.length }}</span>
+        </template>
       </button>
     </template>
 
@@ -129,6 +140,38 @@ function goAllHistory() {
   background: var(--bg-hover);
   color: var(--text-primary);
   box-shadow: inset 0 0 0 1px var(--border-hover);
+}
+/* 首页顶栏：纯图标升级为「图标 + 文字 + 条数」胶囊 */
+.tb-btn--expanded {
+  width: auto;
+  height: 36px;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+}
+.tb-btn--expanded:hover {
+  box-shadow: none;
+  border-color: var(--border-hover);
+}
+.tb-history-label {
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.tb-history-count {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-gradient);
+  color: var(--on-primary);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .hist-pop {

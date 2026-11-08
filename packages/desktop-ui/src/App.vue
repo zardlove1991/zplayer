@@ -10,6 +10,7 @@ import ToastHost from '@zplayer/app-core/components/ToastHost.vue'
 import WindowControls from './components/WindowControls.vue'
 import TopBarWeather from './components/TopBarWeather.vue'
 import TopBarHistory from './components/TopBarHistory.vue'
+import HomeSearchBox from './components/home/HomeSearchBox.vue'
 import TopBarCache from './components/TopBarCache.vue'
 import TopBarTheme from './components/TopBarTheme.vue'
 import TopBarUpdate from './components/TopBarUpdate.vue'
@@ -382,7 +383,8 @@ watch(
             <!-- 右侧主面板 -->
             <div class="main-panel">
               <!-- 顶部栏 -->
-              <header class="top-bar -drag" data-tauri-drag-region>
+              <!-- 首页顶栏加高并显示标题与搜索；其余页面保持 48px 紧凑条 -->
+              <header class="top-bar -drag" :class="{ 'top-bar--home': route.name === 'Home' }" data-tauri-drag-region>
                 <button class="tb-toggle -no-drag" :title="sidebarCollapsed ? '展开菜单' : '收起菜单'" @click="toggleSidebar" aria-label="切换侧栏">
                   <MorphIcon
                     :icon="sidebarCollapsed ? SIDEBAR_COLLAPSED_D : SIDEBAR_EXPANDED_D"
@@ -393,8 +395,16 @@ watch(
                     class="tb-toggle-icon"
                   />
                 </button>
-                <div class="tb-spacer" data-tauri-drag-region></div>
-                <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><IdentifyEntry /><TopBarHistory /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
+                <!-- v-show 而非 v-if：搜索框的 Ctrl/Cmd+K 监听要跨路由常驻 -->
+                <div v-show="route.name === 'Home'" class="tb-home-context -no-drag">
+                  <div class="tb-home-title">
+                    <strong>首页</strong>
+                    <span>聚合多源影片 · 按分类快速浏览</span>
+                  </div>
+                  <HomeSearchBox />
+                </div>
+                <div v-show="route.name !== 'Home'" class="tb-spacer" data-tauri-drag-region></div>
+                <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><IdentifyEntry /><TopBarHistory :expanded="route.name === 'Home'" /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
               </header>
 
               <!-- 路由内容 -->
@@ -483,6 +493,40 @@ watch(
   flex-shrink: 0;
 }
 .tb-spacer { flex: 1; }
+.top-bar--home { height: 64px; gap: 16px; }
+.tb-home-context {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex: 1;
+  min-width: 0;
+}
+.tb-home-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.tb-home-title strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.tb-home-title span {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 窄窗口逐级收缩：先隐藏副标题，再收起续播文字，避免横向溢出 */
+@media (max-width: 1200px) {
+  .tb-home-title span { display: none; }
+}
+@media (max-width: 1000px) {
+  .tb-home-context { gap: 12px; }
+  .tb-controls :deep(.tb-history-label) { display: none; }
+}
 .tb-toggle {
   display: flex;
   align-items: center;
