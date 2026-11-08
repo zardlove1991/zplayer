@@ -13,6 +13,10 @@
       "import": { "types": "./src/composables/useAudioEngine.ts", "default": "./src/composables/useAudioEngine.ts" },
       "types": "./src/composables/useAudioEngine.ts"
     },
+    "./composables/usePageNavTitle": {
+      "import": { "types": "./src/composables/usePageNavTitle.ts", "default": "./src/composables/usePageNavTitle.ts" },
+      "types": "./src/composables/usePageNavTitle.ts"
+    },
     "./composables/useThemeColor": {
       "import": { "types": "./src/composables/useThemeColor.ts", "default": "./src/composables/useThemeColor.ts" },
       "types": "./src/composables/useThemeColor.ts"

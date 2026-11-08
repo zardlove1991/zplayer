@@ -91,6 +91,8 @@ export function mountDesktopApplication(platform: DesktopPlatform) {
 // syncAfterMutation 挂 WebDAV 同步（tv 端不注入，共享视图用 ?. 跳过）。
 setAppPlatform({
   settingsNavigation: platform.capabilities.settingsNavigation,
+  // 顶栏承载页面导航（返回+面包屑上收）；TV/mobile 缺省 undefined → 页内导航条照旧
+  topBarNavigation: true,
   // 媒体资源桥（P3）：Tauri 等 forceNetworkBridge 壳把媒体清单/分片改写到流式代取协议
   mediaStreamUrl: platform.capabilities.forceNetworkBridge ? buildStreamProxyUrl : undefined,
   imageUrl: proxyResourceUrl,

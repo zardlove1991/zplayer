@@ -101,6 +101,9 @@ export interface AppPlatformConfig {
   watchedEpisodeBadge?: boolean
   /** desktop 系壳有设置页（设置导航/深链入口用）。TV/mobile 不注入时隐藏桌面设置深链。 */
   settingsNavigation?: boolean
+  /** 顶栏承载页面导航（返回+面包屑）：desktop 注入 true 后，页面内容不再渲染页内导航条，
+   *  导航上收到桌面顶栏（设计稿 Video Detail Topbar 形态）。TV/mobile 缺省 undefined → 页内导航条照旧。 */
+  topBarNavigation?: boolean
   /** 媒体资源桥（P3，Tauri 等 forceNetworkBridge 壳）：hls.js/flv.js 的清单与分片
    *  请求改写到壳内流式代取协议（Range + 策略 Referer/UA）。Electron/TV 不注入
    *  （渲染层直连即可）。 */

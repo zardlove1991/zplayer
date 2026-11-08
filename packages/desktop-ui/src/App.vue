@@ -11,6 +11,7 @@ import WindowControls from './components/WindowControls.vue'
 import TopBarWeather from './components/TopBarWeather.vue'
 import TopBarHistory from './components/TopBarHistory.vue'
 import HomeSearchBox from './components/home/HomeSearchBox.vue'
+import { pageNavTitle } from '@zplayer/app-core/composables/usePageNavTitle'
 import TopBarCache from './components/TopBarCache.vue'
 import TopBarTheme from './components/TopBarTheme.vue'
 import TopBarUpdate from './components/TopBarUpdate.vue'
@@ -67,6 +68,12 @@ const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollaps
 
 const route = useRoute()
 const router = useRouter()
+
+// 详情顶栏返回（与页内 goBack 同语义：有历史 back，无历史回首页）
+function goDetailBack() {
+  if (window.history.length > 1) router.back()
+  else router.push('/')
+}
 const musicStore = useMusicStore()
 const musicPlayerShow = ref(false)
 
@@ -403,6 +410,17 @@ watch(
                   </div>
                   <HomeSearchBox />
                 </div>
+                <!-- 详情顶栏：返回 + 面包屑上收（topBarNavigation 缝，页面内容不再渲染页内导航条） -->
+                <div v-show="route.name === 'Detail'" class="tb-detail-context -no-drag">
+                  <button class="tb-back" aria-label="返回上一级" @click="goDetailBack">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
+                  </button>
+                  <nav class="tb-crumb">
+                    <button class="tb-crumb-root" @click="router.push('/')">首页</button>
+                    <span class="tb-crumb-sep">/</span>
+                    <span class="tb-crumb-current">{{ pageNavTitle || '详情' }}</span>
+                  </nav>
+                </div>
                 <div v-show="route.name !== 'Home'" class="tb-spacer" data-tauri-drag-region></div>
                 <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><IdentifyEntry /><TopBarHistory :expanded="route.name === 'Home'" /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
               </header>
@@ -518,6 +536,62 @@ watch(
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 详情顶栏：返回 + 面包屑（设计稿 Video Detail Topbar 形态） */
+.tb-detail-context {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.tb-back {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.tb-back:hover {
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+.tb-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.tb-crumb-root {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.tb-crumb-root:hover {
+  color: var(--text-primary);
+}
+.tb-crumb-sep {
+  color: var(--text-muted);
+}
+.tb-crumb-current {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: color-mix(in srgb, var(--accent) 70%, var(--text-primary));
 }
 /* 窄窗口逐级收缩：先隐藏副标题，再收起续播文字，避免横向溢出 */
 @media (max-width: 1200px) {
