@@ -182,9 +182,7 @@ function markCoverFailed(url: string) {
 
 <style scoped>
 .home-hero { position: relative; flex: 0 0 168px; height: 168px; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--accent-gradient); color: #fff; }
-/* 环境光底：豆瓣只有竖版海报，cover 直出会切出一条脸——改为放大 + 重模糊的
-   氛围底（Apple TV / 网易云质感）。inset 外扩让模糊羽化边缘落在容器外不露边。 */
-.hero-bg { position: absolute; inset: -64px; width: calc(100% + 128px); height: calc(100% + 128px); object-fit: cover; object-position: center 32%; filter: blur(28px) saturate(1.2) brightness(.8); }
+.hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
 .hero-scrim { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,11,20,.96) 0%, rgba(8,11,20,.76) 48%, rgba(8,11,20,.12) 100%); }
 .hero-content { position: absolute; left: var(--space-6); bottom: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
 .hero-kicker { color: #c9d2e3; font-size: 11px; }
