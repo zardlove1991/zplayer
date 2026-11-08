@@ -34,11 +34,16 @@ const REC_TAG = '__rec__'
 const MAX_FILL_PAGES = 4 // 上限 4 页 = 80 张，足够覆盖 4K 屏（3840px 宽约 23 列 × 4 行）
 
 const siteStore = useSiteStore()
-const { currentAdapter, switchSite } = useSource()
+const { currentAdapter } = useSource()
 const { getCategories, getVideoList } = useFilm()
 const historyStore = useHistoryStore()
 const discoverStore = useDiscoverStore()
 const router = useRouter()
+
+// 首页平台变体：desktop 注入 redesign + Hero；TV/mobile 不注入，保持经典布局。
+const homeHooks = getAppPlatform().home
+const isRedesign = homeHooks?.variant === 'redesign'
+const HomeHero = homeHooks?.hero
 
 // ─── 继续观看（第一档体验补齐）：本地历史中「有进度且未看完」的最近 8 条 ───
 const continueWatching = computed<HistoryItem[]>(() =>
@@ -60,7 +65,8 @@ function continuePercent(item: HistoryItem): number {
 /** 历史 → 播放（带完整 playUrls；Player 自行从 history 恢复已看位置） */
 function goHistoryPlay(item: HistoryItem) {
   if (!item.playUrls?.length) return
-  switchSite(item.siteId)
+  // useSource 从未导出 switchSite；续播切源一直走 site store（此前是未触发的潜在运行时错误）
+  siteStore.setCurrentSite(item.siteId)
   router.push({
     path: '/player',
     query: {
@@ -317,8 +323,8 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 </script>
 
 <template>
-  <div class="home -no-drag">
-    <PageHeader kicker="影视中心" title="首页" description="聚合多源影片，按分类快速浏览">
+  <div class="home -no-drag" :class="{ 'home--redesign': isRedesign }">
+    <PageHeader v-if="!isRedesign" kicker="影视中心" title="首页" description="聚合多源影片，按分类快速浏览">
       <template #side>
         <!-- 发现入口（批次 G，用户反馈「再隐蔽一点」）：收起态正文零占用，
              入口只活在 header 这里——展开后正文渲染 DiscoverRail，收起按钮在 rail 头部 -->
@@ -359,12 +365,15 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
       </template>
     </PageHeader>
 
+    <!-- desktop 新版 Hero：放在无源空态之外，未配置 CMS 源时也能浏览豆瓣推荐 -->
+    <component :is="HomeHero" v-if="isRedesign && HomeHero" />
+
     <!-- 未配置源：空态即引导（批次 H——不做向导：常驻可复得，加源成功后就地消散）。
          状态分支（三轮审核修）：导入链路不设 currentSiteId——「已有源但未选中」时
          文案必须指向侧栏选择，不能再说「不内置任何内容源」对刚导入的用户撒谎。
          批次 G：发现区块当空态首屏内容——没配源也有热榜可看，点条目引导去配源 -->
     <div v-if="!currentAdapter" class="empty-wrap">
-      <DiscoverRail v-if="discoverStore.enabled" variant="empty" />
+      <DiscoverRail v-if="discoverStore.enabled && !isRedesign" variant="empty" />
       <n-empty :description="hasSitesButNoneSelected
         ? `已有 ${siteCount} 个源，去左侧边栏选择一个开始浏览`
         : 'zplayer 不内置任何内容源。源由你添加，数据只存在你的设备上。'">
@@ -386,11 +395,16 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 
     <template v-else>
       <!-- 发现区块（批次 G）：外部榜单内容层，不依赖任何配置源；设置里可关 -->
-      <DiscoverRail v-if="discoverStore.enabled" />
+      <DiscoverRail v-if="discoverStore.enabled && !isRedesign" />
 
       <!-- 分类 tabs -->
       <div ref="categoryBarRef" class="category-bar">
         <TabBar :tabs="categoryTabs" v-model="activeCategory" />
+      </div>
+
+      <!-- desktop redesign：栏目头（无 CMS 源时不出现，空态另有引导） -->
+      <div v-if="isRedesign" class="home-section-head">
+        <h2>最新更新</h2>
       </div>
 
       <!-- 错误提示 -->
@@ -752,4 +766,20 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 .cw-item:hover { background: var(--bg-hover); }
 .cw-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-primary); }
 .cw-item-meta { font-size: 11px; color: var(--text-muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+/* === desktop redesign（画板 ZPlayer Redesign）：仅 desktop 注入时生效 === */
+.home--redesign { padding: var(--space-5) var(--space-7) var(--space-6); gap: 18px; }
+.home--redesign .home-section-head { flex-shrink: 0; display: flex; align-items: center; min-height: 28px; }
+.home--redesign .home-section-head h2 { margin: 0; color: var(--text-primary); font-size: 16px; }
+.home--redesign .category-bar { position: static; margin: 0; padding: 0; background: transparent; }
+.home--redesign .category-bar :deep(.tab-bar) { gap: var(--space-2); padding: 0; border: 0; background: transparent; }
+.home--redesign .category-bar :deep(.btn-action) { min-height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-surface); color: var(--text-secondary); transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out); }
+.home--redesign .category-bar :deep(.btn-action.active) { border-color: transparent; background: var(--accent-gradient); color: var(--on-primary); box-shadow: none; }
+.home--redesign .poster-grid, .home--redesign .skeleton-grid, .home--redesign .loading-more { gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.home--redesign :deep(.poster-card) { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); }
+.home--redesign :deep(.poster-wrap) { border-radius: 11px 11px 0 0; }
+.home--redesign :deep(.poster-card .title) { color: var(--text-primary); font-size: 13px; }
+.home--redesign :deep(.poster-card .sub) { color: var(--text-secondary); font-size: 11px; }
+.home--redesign .onboard-secondary { color: var(--accent-text); }
+.home--redesign .empty-wrap { flex-direction: column; gap: var(--space-5); }
 </style>

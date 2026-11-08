@@ -12,6 +12,8 @@
  * 仅注入与共享视图相关的差异；Electron/Capacitor 专属能力不要塞进这里。
  */
 
+import type { Component } from 'vue'
+
 export interface ChannelSpeedResult {
   ok: boolean
   latency?: number
@@ -61,6 +63,12 @@ export interface LivePlayerHooks {
   nativeControls?: boolean
 }
 
+/** 首页变体注入（desktop 走 redesign + 专属 Hero；TV/mobile 不注入 → classic）。 */
+export interface HomePlatformHooks {
+  variant: 'redesign'
+  hero: Component
+}
+
 export interface AppPlatformConfig {
   imageUrl(url: string | undefined | null): string
   syncAfterMutation?(): void
@@ -97,6 +105,8 @@ export interface AppPlatformConfig {
    *  请求改写到壳内流式代取协议（Range + 策略 Referer/UA）。Electron/TV 不注入
    *  （渲染层直连即可）。 */
   mediaStreamUrl?: (url: string) => string
+  /** 首页变体；缺省保持 TV/classic，desktop 注入 redesign 与专属 Hero。 */
+  home?: HomePlatformHooks
 }
 
 /** 共享 LivePlayer 暴露给端外层桥接的 live remote 钩子（事件总线模式）：
