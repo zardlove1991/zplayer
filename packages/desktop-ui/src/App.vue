@@ -11,7 +11,7 @@ import WindowControls from './components/WindowControls.vue'
 import TopBarWeather from './components/TopBarWeather.vue'
 import TopBarHistory from './components/TopBarHistory.vue'
 import HomeSearchBox from './components/home/HomeSearchBox.vue'
-import { pageNavTitle } from '@zplayer/app-core/composables/usePageNavTitle'
+import { pageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import TopBarCache from './components/TopBarCache.vue'
 import TopBarTheme from './components/TopBarTheme.vue'
 import TopBarUpdate from './components/TopBarUpdate.vue'
@@ -410,15 +410,19 @@ watch(
                   </div>
                   <HomeSearchBox />
                 </div>
-                <!-- 详情顶栏：返回 + 面包屑上收（topBarNavigation 缝，页面内容不再渲染页内导航条） -->
-                <div v-show="route.name === 'Detail'" class="tb-detail-context -no-drag">
+                <!-- 详情/播放顶栏：返回 + 面包屑上收（topBarNavigation 缝，页面内容不再渲染页内导航条） -->
+                <div v-show="route.name === 'Detail' || route.name === 'Player'" class="tb-detail-context -no-drag">
                   <button class="tb-back" aria-label="返回上一级" @click="goDetailBack">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
                   </button>
                   <nav class="tb-crumb">
                     <button class="tb-crumb-root" @click="router.push('/')">首页</button>
+                    <template v-if="pageNav.midTitle">
+                      <span class="tb-crumb-sep">/</span>
+                      <button class="tb-crumb-mid" @click="pageNav.midTarget && router.push(pageNav.midTarget)">{{ pageNav.midTitle }}</button>
+                    </template>
                     <span class="tb-crumb-sep">/</span>
-                    <span class="tb-crumb-current">{{ pageNavTitle || '详情' }}</span>
+                    <span class="tb-crumb-current">{{ pageNav.title || '当前页' }}</span>
                   </nav>
                 </div>
                 <div v-show="route.name !== 'Home'" class="tb-spacer" data-tauri-drag-region></div>
@@ -578,6 +582,22 @@ watch(
   cursor: pointer;
 }
 .tb-crumb-root:hover {
+  color: var(--text-primary);
+}
+.tb-crumb-mid {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tb-crumb-mid:hover {
   color: var(--text-primary);
 }
 .tb-crumb-sep {

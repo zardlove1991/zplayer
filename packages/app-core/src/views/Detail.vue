@@ -10,7 +10,7 @@ import { useHistoryStore } from '@zplayer/shared/video'
 import type { CmsVideoDetail } from '@zplayer/shared/video'
 import type { TmdbCastMember, TmdbCreditItem, DoubanComment } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
-import { setPageNavTitle, clearPageNavTitle } from '@zplayer/app-core/composables/usePageNavTitle'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 
 // 详情页（desktop 与 tv 共用，期 2 下沉）。端差异经 AppPlatformConfig 注入：
 // - imageUrl：海报/头像 URL 端内解析（desktop proxyResourceUrl / tv resolveImageSrc）。
@@ -200,8 +200,8 @@ function goBack() {
 }
 
 // 顶栏面包屑标题（desktop topBarNavigation 缝消费；TV 无顶栏，页面内导航条照旧）
-watch(detail, (d) => { setPageNavTitle(d?.name || '') })
-onBeforeUnmount(() => clearPageNavTitle())
+watch(detail, (d) => { setPageNav({ title: d?.name || '' }) })
+onBeforeUnmount(() => clearPageNav())
 
 // 鼠标滚轮横向滚动 TMDB 演员列表（参考首页分类栏）
 const tmdbCastScrollRef = ref<HTMLElement | null>(null)

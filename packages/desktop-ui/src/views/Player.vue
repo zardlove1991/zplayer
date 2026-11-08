@@ -7,6 +7,8 @@ import { NBreadcrumb, NBreadcrumbItem, NIcon, useMessage } from 'naive-ui'
 import { Home, Videocam, FilmOutline } from '@vicons/ionicons5'
 import { useHistoryStore } from '@zplayer/shared/video'
 import { usePlayerStore } from '@zplayer/shared/video'
+import { getAppPlatform } from '@zplayer/app-core/platform/context'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { useIntroSkip } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useFavoriteStore } from '@zplayer/shared/video'
@@ -745,6 +747,26 @@ const watchedEpIndexes = computed(() => {
 function getEpisodeName(index: number): string {
   return playUrlNames.value[index] || episodes.value[index]?.name || `第${index + 1}集`
 }
+
+// 设计稿「已看 68%」：当前集进度百分比（无记录/无时长/已看完不显示）
+const currentEpisodePct = computed(() => {
+  if (!filmId.value) return null
+  const item = historyStore.history.find(h => h.id === filmId.value && h.siteId === siteStore.currentSiteId && h.playFlag === playFlag.value)
+  const rec = item?.episodeProgressMap?.[currentIndex.value]
+  if (!rec?.duration || rec.duration <= 0) return null
+  const pct = Math.round((rec.progress / rec.duration) * 100)
+  return pct > 0 && pct < 100 ? pct : null
+})
+
+// 顶栏面包屑（topBarNavigation 缝）：首页 / 片名(→详情) / 第N集
+watch([filmName, currentIndex, filmId], () => {
+  setPageNav({
+    title: getEpisodeName(currentIndex.value),
+    midTitle: filmName.value,
+    midTarget: filmId.value ? `/detail/${filmId.value}` : '',
+  })
+}, { immediate: true })
+onUnmounted(() => clearPageNav())
 
 // === 视频缓存（当前集） ===
 function currentEpKey(): string {
@@ -1617,8 +1639,8 @@ const {
 <template>
   <div ref="pageRef" class="player-page -no-drag">
     <div class="player-layout" :class="{ 'is-wide': isWideLayout && !isTorrent }">
-      <!-- 面包屑：首页 / 片名（回详情）/ 当前集 -->
-      <n-breadcrumb class="breadcrumb">
+      <!-- 面包屑：desktop 上收顶栏（topBarNavigation 缝）；TV/未注入端保留页内 -->
+      <n-breadcrumb v-if="!getAppPlatform().topBarNavigation" class="breadcrumb">
         <n-breadcrumb-item @click="router.push('/')">
           <n-icon :component="Home" /> 首页
         </n-breadcrumb-item>
@@ -1893,6 +1915,11 @@ const {
         <div class="info-body">
           <div class="info-title font-display">{{ filmName || '加载中...' }}</div>
           <div class="info-ep">{{ getEpisodeName(currentIndex) }}</div>
+          <div class="info-meta">
+            <span v-if="playFlag" class="info-meta-item">{{ playFlag }}</span>
+            <span v-if="playFlag && currentEpisodePct != null" class="info-meta-sep"></span>
+            <span v-if="currentEpisodePct != null" class="info-meta-item">已看 {{ currentEpisodePct }}%</span>
+          </div>
         </div>
         <button
           v-if="filmId && !isTorrent"
@@ -1934,11 +1961,13 @@ const {
             :title="ep.name"
             @click="switchEpisode(ep.index)"
           >
+            <span class="ep-badge">{{ ep.index + 1 }}</span>
+            <span class="ep-name">{{ ep.name || `第${ep.index + 1}集` }}</span>
             <span
               v-if="watchedEpIndexes.has(ep.index)"
               class="ep-watched"
             >已看</span>
-            {{ ep.name || `第${ep.index + 1}集` }}
+            <svg v-if="ep.index === currentIndex" class="ep-playing" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5l7 4.5-7 4.5V1.5z" fill="currentColor"/></svg>
           </button>
         </div>
       </aside>
@@ -1991,10 +2020,10 @@ const {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: var(--radius-lg);
+  border-radius: 16px;
   overflow: hidden;
-  background: #000;
-  box-shadow: var(--shadow-lg);
+  background: #070A10;
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 .dplayer-host {
   width: 100%;
@@ -2361,16 +2390,17 @@ const {
 /* 信息卡 */
 .info-card {
   display: flex;
-  gap: 16px;
-  padding: 16px 20px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 14px;
 }
 .info-poster {
-  width: 60px;
-  height: 84px;
-  border-radius: var(--radius-sm);
+  width: 64px;
+  height: 78px;
+  border-radius: 9px;
   background-color: var(--bg-elevated);
   background-size: cover;
   background-position: center;
@@ -2382,18 +2412,52 @@ const {
 .info-poster-empty {
   width: 100%; height: 100%;
   display: flex; align-items: center; justify-content: center;
-  font-size: 38px; opacity: 0.18; color: var(--text-secondary);
+  font-size: 34px; opacity: 0.18; color: var(--text-secondary);
 }
-.info-body { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
-.info-title { font-size: 16px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
-.info-ep { font-size: 12px; color: var(--accent); font-weight: 500; }
+.info-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+.info-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.info-ep {
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 600;
+}
+/* 设计稿 Episode Meta：线路 · 已看 N% 点分隔小字 */
+.info-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.info-meta-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
 .fav-btn {
   margin-left: auto;
   align-self: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--text-secondary);
@@ -2410,7 +2474,7 @@ const {
 .fav-btn.is-fav {
   background: var(--accent);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-primary, #fff);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 4px 12px color-mix(in oklab, var(--accent) 30%, transparent);
 }
 
@@ -2435,36 +2499,29 @@ const {
 .nav-label-main { font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .nav-count { font-size: 11px; color: var(--text-muted); }
 
-/* 选集列表 */
+/* 选集列表（设计稿 Episode Sidebar：行式列表） */
 /* position:relative 让列表成为按钮的 offsetParent，滚动定位走 offsetTop 布局坐标（宽屏态为 sticky 同样成立） */
-.ep-list { position: relative; max-height: 320px; overflow-y: auto; }
+.ep-list { position: relative; max-height: 420px; overflow-y: auto; }
 .ep-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .ep {
   position: relative;
-  padding: 10px 8px;
-  text-align: center;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px 5px 5px;
+  border-radius: 10px;
+  border: 1px solid transparent;
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 12px;
   cursor: pointer;
   transition: all 0.15s;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-/* 「已看」角标：左上角小胶囊（文字直给，避免小勾图标被误读成「已下载」），
-   success 色区别于当前集 accent 高亮。胶囊贴角落不挤居中的集名；
-   .ep 自身 position:relative 不改变其 offsetParent（只由祖先决定），滚动定位 offsetTop 不受影响 */
+/* 「已看」角标：行内小胶囊（success 色，区别于当前集 accent 高亮） */
 .ep-watched {
-  position: absolute;
-  top: 3px;
-  left: 4px;
   padding: 2px 5px;
   font-size: 10px;
   line-height: 1;
@@ -2473,15 +2530,47 @@ const {
   background: color-mix(in oklab, var(--success) 18%, transparent);
   border: 1px solid color-mix(in oklab, var(--success) 40%, transparent);
   border-radius: 999px;
-  pointer-events: none;
+  flex-shrink: 0;
 }
-.ep:hover:not(.disabled) { border-color: var(--accent); color: var(--accent); }
+.ep:hover:not(.disabled) { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text-primary); }
 .ep.disabled { opacity: 0.35; pointer-events: none; }
 .ep.active {
-  background: var(--accent-bg);
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
   color: var(--accent);
   font-weight: 600;
+}
+/* 集号 badge（设计稿 Episode Badge 34×28 r7） */
+.ep-badge {
+  width: 34px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.ep.active .ep-badge {
+  background: var(--accent);
+  color: var(--on-primary, #fff);
+  font-weight: 700;
+}
+.ep-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ep-playing {
+  color: var(--accent);
+  flex-shrink: 0;
 }
 
 .cast-menu { min-width: 260px; max-height: 320px; overflow-y: auto; }
