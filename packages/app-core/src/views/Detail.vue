@@ -194,6 +194,13 @@ const scoreBadge = computed(() => {
   return m ? { value: m[2], label: m[1] === '豆瓣' ? '豆瓣评分' : '评分' } : null
 })
 
+/** Hero 背景：CMS 给的 s_ratio 小图升 l_ratio 大图档（首页 Hero 同款），完整呈现时保持清晰。 */
+const heroBackdropUrl = computed(() => {
+  const pic = detail.value?.pic
+  if (!pic) return ''
+  return pic.replace('/view/photo/s_ratio_poster/', '/view/photo/l_ratio_poster/')
+})
+
 const actorList = computed(() => splitCreditNames(detail.value?.actor || ''))
 
 // ---- TMDB 详情增强（Key 留空时静默降级，不影响主流程） ----
@@ -583,18 +590,15 @@ onBeforeUnmount(() => {
         </n-breadcrumb>
       </div>
 
-      <!-- Hero（设计稿 Cinematic Hero：剧照全幅底 + 可读性渐变 + 海报 + 信息 + 操作行） -->
+      <!-- Hero（设计稿 Cinematic Hero：背景=完整海报按高呈现锚定右侧 + 可读性渐变 + 信息 + 操作行） -->
       <div class="hero">
-        <div class="hero-backdrop" :style="detail.pic ? { backgroundImage: `url(${getAppPlatform().imageUrl(detail.pic)})` } : {}" aria-hidden="true"></div>
+        <div class="hero-backdrop" :style="heroBackdropUrl ? { backgroundImage: `url(${getAppPlatform().imageUrl(heroBackdropUrl)})` } : {}" aria-hidden="true"></div>
         <div class="hero-shade" aria-hidden="true"></div>
         <div v-if="scoreBadge" class="rating-badge">
           <span class="rating-value">{{ scoreBadge.value }}</span>
           <span class="rating-label">{{ scoreBadge.label }}</span>
         </div>
         <div class="hero-body">
-          <div class="poster" :style="detail.pic ? { backgroundImage: `url(${getAppPlatform().imageUrl(detail.pic)})` } : {}">
-            <div v-if="!detail.pic" class="poster-empty"><n-icon :component="FilmOutline" size="32" /></div>
-          </div>
           <div class="hero-meta">
             <div class="title-row">
               <h1 class="detail-title font-display">{{ detail.name }}</h1>
@@ -943,20 +947,23 @@ onBeforeUnmount(() => {
   background: #121826;
   border: 1px solid rgba(255, 255, 255, 0.06);
   margin-bottom: 20px;
+  min-height: 320px;
 }
+/* 背景按高度完整呈现（竖版海报不再被 cover 切成一条），锚定右侧；文字区在左 */
 .hero-backdrop {
   position: absolute;
   inset: 0;
-  background-size: cover;
-  background-position: center 20%;
-  filter: brightness(.72) saturate(1.05);
+  background-size: auto 100%;
+  background-position: right center;
+  background-repeat: no-repeat;
+  filter: saturate(1.05);
 }
 .hero-shade {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(0deg, rgba(7, 11, 18, .82) 0%, rgba(7, 11, 18, 0) 45%),
-    linear-gradient(90deg, rgba(7, 11, 18, .95) 0%, rgba(7, 11, 18, .55) 48%, rgba(7, 11, 18, .15) 100%);
+    linear-gradient(0deg, rgba(7, 11, 18, .38) 0%, rgba(7, 11, 18, 0) 26%),
+    linear-gradient(90deg, rgba(7, 11, 18, .97) 0%, rgba(7, 11, 18, .88) 40%, rgba(7, 11, 18, .38) 66%, rgba(7, 11, 18, .02) 100%);
 }
 .rating-badge {
   position: absolute;
@@ -986,23 +993,9 @@ onBeforeUnmount(() => {
   z-index: 1;
   display: flex;
   gap: 24px;
-  align-items: flex-end;
+  align-items: center;
   padding: 32px;
 }
-.poster {
-  width: 176px;
-  height: 264px;
-  border-radius: 12px;
-  background-color: var(--bg-elevated);
-  background-size: cover;
-  background-position: center;
-  flex-shrink: 0;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.poster-empty { font-size: 36px; opacity: 0.15; }
 .hero-meta {
   flex: 1;
   min-width: 0;
