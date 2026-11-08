@@ -83,6 +83,11 @@ function autoScrollTarget(): number | null {
 // 不能用 scrollIntoView——它会把所有可滚祖先(含外层 .content-area)一起滚,
 // 整页被顶上去,头部海报/标题被推出视口。元素可能异步渲染,最多重试 8 次 × 80ms 兜底
 function scrollToEp(targetIndex: number, attempt = 0) {
+  // 区间过滤（设计稿 Episode Ranges）：目标不在当前区间时先切过去，重试循环等重渲染
+  if (episodeRanges.value.length) {
+    const idx = episodeRanges.value.findIndex(r => targetIndex >= r.start && targetIndex <= r.end)
+    if (idx >= 0 && idx !== activeRangeIndex.value) activeRangeIndex.value = idx
+  }
   const el = document.getElementById(`ep-${targetIndex}`)
   const grid = el?.closest('.eps-grid')
   if (el && grid instanceof HTMLElement) {
@@ -105,6 +110,40 @@ const historyEpIndex = computed(() => {
 
 // 「已看」角标（desktop 注入；TV 缺省不显示）。看过 = 该集有 ≥30s 或 ≥80% 完成度的进度记录
 const showWatchedBadge = Boolean(getAppPlatform().watchedEpisodeBadge)
+
+// 设计稿 Episode Ranges：集数超过 50 时按 50 一段出区间 chips，网格只渲染当前区间
+const EP_RANGE_SIZE = 50
+const episodeRanges = computed(() => {
+  const len = episodes.value.length
+  if (len <= EP_RANGE_SIZE) return [] as Array<{ start: number, end: number }>
+  const ranges: Array<{ start: number, end: number }> = []
+  for (let i = 0; i < len; i += EP_RANGE_SIZE) {
+    ranges.push({ start: i, end: Math.min(i + EP_RANGE_SIZE, len) - 1 })
+  }
+  return ranges
+})
+const activeRangeIndex = ref(0)
+// 换片/换线路后旧区间可能越界，钳回第一段
+watch(() => episodeRanges.value.length, (n) => {
+  if (activeRangeIndex.value >= n) activeRangeIndex.value = 0
+})
+const displayedEpisodes = computed(() => {
+  const r = episodeRanges.value[activeRangeIndex.value]
+  return r ? episodes.value.slice(r.start, r.end + 1) : episodes.value
+})
+
+// 设计稿集卡片底部进度条：进行中的集显示 3px accent 进度（已看完/无记录不显示）
+function epProgressPct(index: number): number | null {
+  if (!detail.value) return null
+  const flag = detail.value.playFlags[activeFlagIndex.value]
+  const item = historyStore.history.find(
+    h => h.id === detail.value!.id && h.siteId === siteStore.currentSiteId && h.playFlag === flag,
+  )
+  const rec = item?.episodeProgressMap?.[index]
+  if (!rec?.duration || rec.duration <= 0) return null
+  const pct = Math.round((rec.progress / rec.duration) * 100)
+  return pct > 0 && pct < 100 ? pct : null
+}
 const watchedEpIndexes = computed(() => {
   if (!detail.value) return new Set<number>()
   const flag = detail.value.playFlags[activeFlagIndex.value]
@@ -629,6 +668,16 @@ onBeforeUnmount(() => {
           <div class="eps-header">
             <span class="eps-title font-display">选集</span>
             <div class="eps-actions">
+              <div v-if="episodeRanges.length" class="eps-ranges">
+                <button
+                  v-for="(r, i) in episodeRanges"
+                  :key="i"
+                  class="eps-range"
+                  :class="{ active: i === activeRangeIndex }"
+                  data-tv-focus
+                  @click="activeRangeIndex = i"
+                >{{ r.start + 1 }}–{{ r.end + 1 }}</button>
+              </div>
               <span class="eps-count">{{ episodes.length }} 集</span>
               <component
                 :is="videoCache.CacheAllButton"
@@ -641,7 +690,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="eps-grid">
             <div
-              v-for="ep in episodes"
+              v-for="ep in displayedEpisodes"
               :key="ep.index"
               :id="`ep-${ep.index}`"
               class="ep"
@@ -649,11 +698,15 @@ onBeforeUnmount(() => {
               data-tv-focus
               @click="goPlay(ep.index)"
             >
+              <span class="ep-num">{{ ep.index + 1 }}</span>
               <span class="ep-name">{{ ep.name }}</span>
               <span
                 v-if="showWatchedBadge && watchedEpIndexes.has(ep.index)"
                 class="ep-watched"
               >已看</span>
+              <span v-if="epProgressPct(ep.index) != null" class="ep-progress" aria-hidden="true">
+                <span class="ep-progress-value" :style="{ width: (epProgressPct(ep.index) ?? 0) + '%' }"></span>
+              </span>
               <component
                 :is="videoCache.EpisodeCacheButton"
                 v-if="videoCache"
@@ -1078,11 +1131,14 @@ onBeforeUnmount(() => {
 .flag-scroll { display: flex; gap: 8px; padding-bottom: 4px; }
 .flag {
   flex-shrink: 0;
-  padding: 8px 20px;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 16px;
   font-size: 12px;
   color: var(--text-secondary);
   background: var(--bg-surface);
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   cursor: pointer;
   transition: all 0.2s;
@@ -1098,6 +1154,36 @@ onBeforeUnmount(() => {
 .eps-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .eps-count { font-size: 12px; color: var(--text-muted); }
 .eps-actions { display: flex; align-items: center; gap: 12px; }
+/* 区间 chips（设计稿 Episode Ranges：$surface 容器 + $surface2 active 中性态） */
+.eps-ranges {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+}
+.eps-range {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.eps-range:hover {
+  color: var(--text-primary);
+}
+.eps-range.active {
+  background: var(--bg-active);
+  color: var(--text-primary);
+  font-weight: 600;
+}
 .cache-all-btn {
   font-size: 12px;
   color: var(--accent);
@@ -1120,18 +1206,60 @@ onBeforeUnmount(() => {
 }
 .ep {
   position: relative;
-  padding: 10px 8px;
-  text-align: center;
-  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px 12px;
+  border-radius: 11px;
   border: 1px solid var(--border);
   background: var(--bg-surface);
   cursor: pointer;
   transition: all 0.15s;
 }
+/* 集号（设计稿 Episode Number 加粗 tabular） */
+.ep-num {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  min-width: 22px;
+  text-align: center;
+}
+/* 进行中集的底部进度条（设计稿 Watch Progress 3px accent） */
+.ep-progress {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-muted) 25%, transparent);
+  overflow: hidden;
+}
+.ep-progress-value {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
 .ep:hover, .ep.tv-focused { border-color: var(--accent); background: var(--accent-bg); }
-.ep.history { border-left: 3px solid var(--accent); background: var(--accent-bg); }
+.ep.history {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.ep.history .ep-num,
 .ep.history .ep-name { color: var(--accent); }
-.ep-name { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* 「已看」角标：左上角小胶囊。文字直给避免与小勾图标混淆（易误读成「已下载」），
    success 色区别于当前集的 accent 高亮；胶囊贴角落不挤居中的集名 */
 .ep-watched {
