@@ -27,7 +27,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onShortcut))
 <template>
   <label class="home-search">
     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
-    <input ref="inputRef" v-model="keyword" type="search" placeholder="搜索影片、音乐、漫画、小说…" aria-label="全站搜索" @keydown.enter="submit">
+    <input ref="inputRef" v-model="keyword" type="search" placeholder="搜索影片…" aria-label="全站搜索" @keydown.enter="submit">
     <kbd>Ctrl K</kbd>
   </label>
 </template>
