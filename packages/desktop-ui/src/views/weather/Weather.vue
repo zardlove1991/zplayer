@@ -539,6 +539,18 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* 浅色主题：预警色在白底上压深（黄/琥珀在纯白上对比不足），底色向白混合 */
+html[data-theme="light"] .alarm-bar {
+  background: color-mix(in srgb, var(--alarm-tone) 12%, white);
+  border-color: color-mix(in srgb, var(--alarm-tone) 45%, white);
+}
+html[data-theme="light"] .alarm-title {
+  color: color-mix(in srgb, var(--alarm-tone) 55%, black);
+}
+html[data-theme="light"] .alarm-level {
+  color: color-mix(in srgb, var(--alarm-tone) 50%, black);
+  background: color-mix(in srgb, var(--alarm-tone) 22%, white);
+}
 
 /* 当前天气（设计稿 Current Conditions 渐变主卡 + Air and Sunlight 卡） */
 .now-row {
@@ -567,7 +579,8 @@ onBeforeUnmount(() => {
   font-size: 62px;
   font-weight: 600;
   line-height: 1;
-  color: var(--text-primary);
+  /* 主卡底色固定海军蓝（设计稿），文字不随主题翻转，浅色下保持浅字 */
+  color: #F5F7FA;
   letter-spacing: var(--tracking-tighter);
   font-variant-numeric: tabular-nums;
 }
@@ -577,7 +590,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   font-size: 20px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: #F5F7FA;
 }
 .now-highlow {
   font-size: 12px;
@@ -702,7 +715,7 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .hourly-item.is-now .hourly-time {
-  color: #AAB3FF;
+  color: var(--accent);
 }
 .hourly-time {
   font-size: 11px;
@@ -773,11 +786,11 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .daily-emoji {
-  color: #AAB3FF;
+  color: var(--accent);
 }
 .daily-text {
   font-size: 12px;
-  color: #B1BDCE;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -847,7 +860,7 @@ onBeforeUnmount(() => {
 .index-level {
   font-size: 11px;
   font-weight: 600;
-  color: #AAB3FF;
+  color: var(--accent);
   white-space: nowrap;
 }
 .index-detail {
