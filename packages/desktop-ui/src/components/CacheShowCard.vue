@@ -7,6 +7,7 @@ import { showDir, showCoverPath, useVideoCache, useVideoCacheStore } from '@zpla
 import { useSiteStore } from '@zplayer/shared/video'
 import { proxyResourceUrl } from '@/api/http'
 import { toFileUrl, openCachePath } from '@/utils/video-cache/fs-adapter'
+import { playCachedShowViaRoute } from '@/utils/video-cache/play-cached'
 
 const props = defineProps<{
   show: ShowAgg
@@ -96,33 +97,9 @@ function openDetail() {
   router.push(`/detail/${encodeURIComponent(props.show.videoId)}`)
 }
 
-/** 从缓存列表直接跳播放页。用缓存 entry 的 playUrl 构建 playUrls，
- *  数组下标 = epIndex，保证 Player 的 cache lookup（deriveEpisodeKey）能命中。 */
+/** 从缓存列表直接跳播放页（与全局缓存「全部」tab 统一行共用 play-cached.ts） */
 function playCachedShow() {
-  const eps = cacheStore.lookupShow(props.show.siteId, props.show.videoId)
-  if (!eps.length) return
-  const playFlag = eps[0].playFlag
-  const maxIndex = Math.max(...eps.map(e => e.epIndex))
-  const arr = new Array(maxIndex + 1).fill('')
-  for (const e of eps) {
-    arr[e.epIndex] = `${e.epName}$${e.playUrl}`
-  }
-  const firstCompleted = eps.find(e => e.status === 'completed')
-  const startIndex = firstCompleted?.epIndex ?? eps[0].epIndex
-  if (siteStore.currentSiteId !== props.show.siteId) {
-    siteStore.setCurrentSite(props.show.siteId)
-  }
-  router.push({
-    path: '/player',
-    query: {
-      id: props.show.videoId,
-      name: encodeURIComponent(props.show.videoName),
-      pic: encodeURIComponent(props.show.pic || ''),
-      flag: encodeURIComponent(playFlag),
-      index: String(startIndex),
-      urls: encodeURIComponent(JSON.stringify(arr)),
-    },
-  })
+  playCachedShowViaRoute(props.show, router)
 }
 
 async function openShowFolder() {

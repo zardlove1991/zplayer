@@ -69,10 +69,11 @@ const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollaps
 const route = useRoute()
 const router = useRouter()
 
-// 详情顶栏返回（与页内 goBack 同语义：有历史 back，无历史回首页）
+// 详情顶栏返回（与页内 goBack 同语义：有历史 back，无历史回首页；
+// 音乐搜索的上一级是音乐库，兜底回 /music）
 function goDetailBack() {
   if (window.history.length > 1) router.back()
-  else router.push('/')
+  else router.push(route.name === 'MusicSearch' ? '/music' : '/')
 }
 const musicStore = useMusicStore()
 const musicPlayerShow = ref(false)
@@ -410,8 +411,8 @@ watch(
                   </div>
                   <HomeSearchBox />
                 </div>
-                <!-- 详情/播放顶栏：返回 + 面包屑上收（topBarNavigation 缝，页面内容不再渲染页内导航条） -->
-                <div v-show="route.name === 'Detail' || route.name === 'Player'" class="tb-detail-context -no-drag">
+                <!-- 详情/播放/音乐搜索顶栏：返回 + 面包屑上收（topBarNavigation 缝，页面内容不再渲染页内导航条） -->
+                <div v-show="route.name === 'Detail' || route.name === 'Player' || route.name === 'MusicSearch'" class="tb-detail-context -no-drag">
                   <button class="tb-back" aria-label="返回上一级" @click="goDetailBack">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
                   </button>

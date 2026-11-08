@@ -17,6 +17,8 @@ import { resolveImageSrc } from '@/composables/useFetchImage'
 const props = defineProps<{
   exporting?: boolean
   exportDisabled?: boolean
+  /** 搜索关键词过滤（全局缓存页工具栏搜索贯通四类） */
+  filter?: string
 }>()
 
 const emit = defineEmits<{
@@ -30,7 +32,13 @@ const cacheStore = useComicCacheStore()
 const historyStore = useComicHistoryStore()
 const resumingKey = ref('')
 
-const books = computed(() => cacheStore.cachedBooks)
+const books = computed(() => {
+  const kw = props.filter?.trim().toLowerCase()
+  if (!kw) return cacheStore.cachedBooks
+  return cacheStore.cachedBooks.filter(b =>
+    b.title.toLowerCase().includes(kw) || !!b.author && b.author.toLowerCase().includes(kw),
+  )
+})
 const activeDownloads = computed(() => cacheStore.activeBooks)
 
 function formatBytes(bytes: number): string {

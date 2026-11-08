@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { MusicSong } from '@zplayer/shared/music'
-import { NButton, NIcon, NTag, NDropdown, NModal, NInput } from 'naive-ui'
+import { NButton, NIcon, NDropdown, NModal, NInput } from 'naive-ui'
 import { PlayOutline, Heart, HeartOutline, MusicalNotesOutline, AddCircleOutline, TrashOutline, VideocamOutline, PlaySkipForwardOutline } from '@vicons/ionicons5'
 import { useRouter } from 'vue-router'
 import { DownloadOutline, CheckmarkCircle, CloudDownloadOutline, CloseCircle } from '@vicons/ionicons5'
@@ -24,6 +24,8 @@ const props = withDefaults(defineProps<{
   showPlaylistActions?: boolean
   removeable?: boolean
   removeLabel?: string
+  /** 显示「来源」列（音乐搜索设计稿：歌曲/专辑旁标注来源平台） */
+  showSource?: boolean
 }>(), {
   showCover: true,
   isFavorite: false,
@@ -31,6 +33,7 @@ const props = withDefaults(defineProps<{
   showPlaylistActions: true,
   removeable: false,
   removeLabel: '移出歌单',
+  showSource: false,
 })
 
 const emit = defineEmits<{
@@ -46,6 +49,9 @@ const downloadStore = useMusicDownloadStore()
 const musicStore = useMusicStore()
 const router = useRouter()
 const player = useMusicPlayer()
+
+/** 来源平台名（网易云/QQ 音乐/…），showSource 列消费 */
+const sourceName = computed(() => getMusicAdapter(props.song.source)?.getDisplayName() || props.song.source)
 
 const showCreate = ref(false)
 const newName = ref('')
@@ -165,7 +171,7 @@ function createAndAdd() {
 </script>
 
 <template>
-  <div class="song-item" :class="{ active }" @dblclick="activateSong">
+  <div class="song-item" :class="{ active, 'show-source': showSource }" @dblclick="activateSong">
     <span class="si-index">
       <span v-if="active" class="si-eq" aria-hidden="true"><i></i><i></i><i></i></span>
       <template v-else>{{ index ?? '' }}</template>
@@ -185,9 +191,10 @@ function createAndAdd() {
       <span v-if="canOpenAlbum" class="si-link" title="查看专辑" @click.stop="gotoAlbum">{{ song.album || '—' }}</span>
       <span v-else>{{ song.album || '—' }}</span>
     </div>
+    <div v-if="showSource" class="si-source">{{ sourceName }}</div>
     <div class="si-duration">{{ fmtDuration(song.duration) }}</div>
     <div class="si-actions">
-      <n-tag v-if="song.vip" type="warning" size="small" :bordered="false">VIP</n-tag>
+      <span v-if="song.vip" class="si-vip">VIP</span>
       <n-button quaternary circle size="small" @click="activateSong" :title="song.isCollection ? '打开合集' : '播放'" :aria-label="song.isCollection ? '打开合集' : '播放'">
         <template #icon><n-icon><PlayOutline /></n-icon></template>
       </n-button>
@@ -300,6 +307,10 @@ function createAndAdd() {
   cursor: pointer;
   transition: background 0.14s;
 }
+/* 带来源列的 7 列 fallback（外层 subgrid 时不生效，列轨以 MusicSongList 为准） */
+.song-item.show-source {
+  grid-template-columns: var(--song-grid, 32px 46px minmax(0, 1.2fr) minmax(110px, 1fr) minmax(72px, 0.6fr) 52px minmax(130px, auto));
+}
 .song-item:hover { background: var(--bg-hover); }
 .song-item.active { background: var(--accent-bg); }
 
@@ -343,9 +354,21 @@ function createAndAdd() {
 .song-item.active .si-title { color: var(--accent); }
 .si-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .si-album { min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-source { min-width: 0; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .si-link { cursor: pointer; }
 .si-link:hover { color: var(--accent); }
 .si-duration { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
+.si-vip {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--rating) 12%, transparent);
+  color: var(--rating);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
 .si-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .si-download-progress {
   font-size: 11px;
@@ -366,6 +389,6 @@ function createAndAdd() {
 }
 
 @media (max-width: 1024px) {
-  .si-album { display: none; }
+  .si-album, .si-source { display: none; }
 }
 </style>
