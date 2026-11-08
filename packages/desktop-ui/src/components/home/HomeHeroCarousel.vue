@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import { NSelect } from 'naive-ui'
 import { DISCOVER_DOUBAN_TAGS, fetchDoubanSubjects, useDiscoverStore } from '@zplayer/shared/video'
 import type { DiscoverDoubanType, DiscoverItem } from '@zplayer/shared/video'
-import { getAppPlatform } from '@zplayer/app-core/platform/context'
 
 const store = useDiscoverStore()
 const router = useRouter()
@@ -17,7 +16,6 @@ if (store.source !== 'douban') {
 const items = ref<DiscoverItem[]>([])
 const loading = ref(true)
 const activeIndex = ref(0)
-const failedCovers = ref(new Set<string>())
 let generation = 0
 
 const current = computed(() => items.value[activeIndex.value])
@@ -31,7 +29,6 @@ async function load() {
     if (token !== generation) return
     items.value = list.slice(0, 5)
     activeIndex.value = 0
-    failedCovers.value = new Set()
   } catch {
     if (token === generation) items.value = []
   } finally {
@@ -109,16 +106,6 @@ onBeforeUnmount(() => {
 function searchCurrent() {
   if (current.value) router.push(`/search?q=${encodeURIComponent(current.value.title)}`)
 }
-// 豆瓣分类接口给的是 s_ratio 小图（~130px 宽），hero 全宽横幅直接用会放大约 9 倍糊成色块；
-// 同一路径存在 m/l 大图档，升到 l_ratio 后放大降到 ~2.5x。l 缺图时 @error 走渐变兜底。
-function heroCoverUrl(item: DiscoverItem) {
-  if (!item.cover) return ''
-  const large = item.cover.replace('/view/photo/s_ratio_poster/', '/view/photo/l_ratio_poster/')
-  return !failedCovers.value.has(large) ? getAppPlatform().imageUrl(large) : ''
-}
-function markCoverFailed(url: string) {
-  if (url) failedCovers.value = new Set(failedCovers.value).add(url)
-}
 </script>
 
 <template>
@@ -134,14 +121,6 @@ function markCoverFailed(url: string) {
   >
     <div v-if="loading" class="hero-skeleton">正在加载豆瓣推荐…</div>
     <template v-else-if="current">
-      <img
-        v-if="heroCoverUrl(current)"
-        class="hero-bg"
-        :src="heroCoverUrl(current)"
-        alt=""
-        @error="markCoverFailed(heroCoverUrl(current))"
-      >
-      <div class="hero-scrim"></div>
       <div class="hero-content">
         <div class="hero-kicker">豆瓣 · {{ store.doubanType === 'movie' ? '电影' : '剧集' }} · {{ store.doubanTag }}</div>
         <h2 class="hero-title">{{ current.title }}</h2>
@@ -181,15 +160,13 @@ function markCoverFailed(url: string) {
 </template>
 
 <style scoped>
-.home-hero { position: relative; flex: 0 0 168px; height: 168px; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--accent-gradient); color: #fff; }
-.hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
-/* 天气页同款语言：照片全幅可见（均匀轻遮罩压暗，不吃掉画面），
-   文字可读性靠底部局部渐变 + 文字阴影兜底，不再用左半边实心黑墙。 */
-.hero-scrim { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(8,11,20,.66) 0%, rgba(8,11,20,0) 62%), rgba(8,11,20,.46); }
+/* 天气稿 Current Conditions 同款：深海军蓝渐变面板，不铺照片——
+   豆瓣只有竖版海报，铺图必然切脸或发糊；渐变面板 + 排版层级是设计稿自己的语言。 */
+.home-hero { position: relative; flex: 0 0 168px; height: 168px; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(90deg, #15233B, #101A2C); color: #fff; }
 .hero-content { position: absolute; left: var(--space-6); bottom: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
-.hero-kicker { color: #c9d2e3; font-size: 11px; text-shadow: 0 1px 10px rgba(8,11,20,.6); }
-.hero-title { margin: 0; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 24px; text-shadow: 0 2px 14px rgba(8,11,20,.6); }
-.hero-meta { display: flex; gap: var(--space-3); color: #c9d2e3; font-size: 12px; text-shadow: 0 1px 8px rgba(8,11,20,.6); }
+.hero-kicker { color: #AAB3FF; font-size: 11px; letter-spacing: .04em; }
+.hero-title { margin: 0; max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 28px; }
+.hero-meta { display: flex; gap: var(--space-3); color: #B1BDCE; font-size: 12px; }
 .hero-rating { color: var(--rating); }
 .hero-search { min-height: 36px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent-gradient); color: var(--on-primary); font-weight: 700; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out); }
 .hero-search:active { transform: scale(.98); }

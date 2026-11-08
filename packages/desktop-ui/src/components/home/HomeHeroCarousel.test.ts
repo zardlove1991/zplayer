@@ -136,13 +136,7 @@ describe('HomeHeroCarousel', () => {
     expect(wrapper.text()).toContain('影片1')
   })
 
-  it('封面失败退化为渐变，空列表隐藏', async () => {
-    wrapper = mount(HomeHeroCarousel)
-    await flushPromises()
-    await wrapper.get('.hero-bg').trigger('error')
-    expect(wrapper.find('.hero-bg').exists()).toBe(false)
-    expect(wrapper.find('.home-hero').exists()).toBe(true)
-    wrapper.unmount()
+  it('空列表隐藏整块', async () => {
     mocks.fetchDoubanSubjects.mockResolvedValue([])
     wrapper = mount(HomeHeroCarousel)
     await flushPromises()
