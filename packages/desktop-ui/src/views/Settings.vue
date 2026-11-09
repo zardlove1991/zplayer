@@ -36,7 +36,8 @@ import NewsSettings from '../components/settings/NewsSettings.vue'
 import NetworkSettings from '../components/settings/NetworkSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
 import type { AiTransferInput, SyncTransferSnapshot } from '../components/settings/config-transfer'
-import { resolveSettingsSection, type SettingsSection } from './settings-sections'
+import { resolveSettingsSection, isSectionAvailable, type SettingsSection } from './settings-sections'
+import { getDesktopPlatform } from '../platform/current'
 
 defineOptions({ name: 'Settings' })
 
@@ -79,14 +80,21 @@ const tmdbTransfer = ref<string>(settingStore.tmdbApiKey)
 // section 白名单与深链解析在 settings-sections.ts：旧 discover 深链解析为 null，
 // 初始分区回退默认值（外观设置）。
 const route = useRoute()
-const activeSection = ref<SettingsSection>(resolveSettingsSection(route.query.section) ?? 'appearance')
+// capability 被过滤的 section（isSectionAvailable，P4 发布门槛）深链同样回退默认分区，
+// 防死 section 经 ?section= URL 直达（导航已隐藏，深链是唯一入口）。
+function availableSection(value: unknown): SettingsSection | null {
+  const section = resolveSettingsSection(value)
+  if (!section) return null
+  return isSectionAvailable(section, getDesktopPlatform().capabilities) ? section : null
+}
+const activeSection = ref<SettingsSection>(availableSection(route.query.section) ?? 'appearance')
 
 watch(() => route.query.section, (s) => {
-  activeSection.value = resolveSettingsSection(s) ?? activeSection.value
+  activeSection.value = availableSection(s) ?? activeSection.value
 })
 
 function goSection(section: string) {
-  activeSection.value = resolveSettingsSection(section) ?? activeSection.value
+  activeSection.value = availableSection(section) ?? activeSection.value
 }
 </script>
 

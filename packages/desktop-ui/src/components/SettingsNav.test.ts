@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
 // 桌面设置导航不再暴露「首页发现」；其余入口保持完整。
-import { expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { setDesktopPlatform, resetDesktopPlatformForTest } from '../platform/current'
+import { createFakePlatform } from '../../test/fake-platform'
 import SettingsNav from './SettingsNav.vue'
 
+afterEach(() => resetDesktopPlatformForTest())
+
 it('不再显示首页发现', () => {
+  setDesktopPlatform(createFakePlatform().platform)
   const wrapper = mount(SettingsNav, {
     props: { modelValue: 'appearance' },
     // naive-ui 的组件名是 Icon；stub 键须匹配组件名而非导入别名。
@@ -16,6 +21,7 @@ it('不再显示首页发现', () => {
 })
 
 it('点击条目仍向父级同步 section', async () => {
+  setDesktopPlatform(createFakePlatform().platform)
   const wrapper = mount(SettingsNav, {
     props: { modelValue: 'appearance' },
     global: { stubs: { Icon: true } },
