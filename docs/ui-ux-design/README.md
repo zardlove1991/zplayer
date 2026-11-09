@@ -1,40 +1,16 @@
 # UI/UX 设计稿（zplayer.pen）
 
-`zplayer.pen` 是 Pencil（pen.dev）设计稿，`images/` 是文档内引用的参考截图。
+`zplayer.pen` 是 Pencil（pen.dev）设计稿，`images/` 是文档内引用的图片资源。
 
-## 为什么放在仓库里
+## 工作流：仓库文件即工作文档
 
-设计稿在 macOS 上用 Pencil 编辑，入库后 Windows 等设备 `git pull` 即可拿到同一份设计稿。
+这份 `.pen` 就是 Pencil 的**工作文档本体**（通过 Pencil 另存为到本路径），不是任何其他位置的副本：
 
-## macOS 自动同步（只复制，不提交）
+- macOS / Windows 都直接用 Pencil 打开 `docs/ui-ux-design/zplayer.pen` 编辑，**保存即落盘仓库**，无需任何同步脚本
+- 编辑产生的图片资源会自动写入同目录 `images/`，提交时一起带上
+- 提交/推送按你平时的节奏手动执行；另一台设备 `git pull` 后打开同一文件继续开发
 
-`scripts/install-pen-sync-mac.sh` 会安装一个 launchd 监听（`com.zplayer.pen-sync`）：
+## 注意
 
-- Pencil 保存设计稿后，自动把 `~/.pencil/documents/<文档ID>/zplayer.pen` + `images/` 复制到本目录
-- **不会自动 git 提交/推送** —— 提交仍由你手动执行，符合仓库「不自动提交」约定
-- 日志：`~/Library/Logs/zplayer-pen-sync.log`
-
-首次安装：
-
-```bash
-pnpm install:pen-sync
-```
-
-手动同步一次（比如怀疑没触发时）：
-
-```bash
-pnpm sync:design
-```
-
-卸载监听：
-
-```bash
-launchctl bootout "gui/$(id -u)/com.zplayer.pen-sync"
-rm ~/Library/LaunchAgents/com.zplayer.pen-sync.plist
-```
-
-> Pencil 若删除并重建文档，文档 ID 会变；重新跑一次 `pnpm install:pen-sync` 即可更新监听路径。
-
-## Windows 端
-
-`git pull` 后直接用 Pencil 打开本目录的 `zplayer.pen`，`images/` 需要一起保留（pen 里有对这些截图的引用）。
+- 不要再把 `~/.pencil/documents/<文档ID>/` 下的旧副本当主文档编辑，避免两份漂移
+- Pencil 若把文档「另存为」到别处，记得最终仍要保存回本路径，否则仓库拿不到最新版

@@ -29,9 +29,7 @@
     "verify:desktop-platform": "node --test scripts/verify-desktop-platform-boundary.test.mjs && node scripts/verify-desktop-platform-boundary.mjs",
     "typecheck": "turbo run typecheck --filter=!@zplayer/mobile",
     "typecheck:all": "turbo run typecheck",
-    "verify:ad-strip": "node --test scripts/parity-toggle-test.mjs",
-    "sync:design": "node scripts/sync-pen-design.mjs",
-    "install:pen-sync": "bash scripts/install-pen-sync-mac.sh"
+    "verify:ad-strip": "node --test scripts/parity-toggle-test.mjs"
   },
   "engines": {
     "node": ">=20"
