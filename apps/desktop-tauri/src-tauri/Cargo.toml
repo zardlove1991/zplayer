@@ -17,8 +17,10 @@ base64 = "0.22"
 encoding_rs = "0.8"
 rfd = "0.15"
 open = "5"
-# cancel_key 取消面（Notify 信号竞速 + select! 宏）
-tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
+# cancel_key 取消面（Notify 信号竞速 + select! 宏）；time = 缓存下载空闲超时（P4 Task 3）
+tokio = { version = "1", default-features = false, features = ["sync", "macros", "time"] }
+# 缓存磁盘信息（zplayer-cache:disk-info，对齐 Electron fsp.statfs）
+fs4 = "0.13"
 # 全局媒体快捷键（P4 Task 4，语义对齐 Electron shortcuts-service.js）
 tauri-plugin-global-shortcut = "2"
 

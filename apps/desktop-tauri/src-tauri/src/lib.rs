@@ -2,6 +2,9 @@
 // 探针遗留（probe_http/probe_protocol/zplayerprobe 协议/ZPLAYER_PROBE_MEDIA）已按
 // ADR 0004 红线全部移除——探针实现不得复用为生产接口。
 mod app_cmds;
+mod cache_cmd;
+mod cache_fs;
+mod cache_protocol;
 mod http_cmd;
 mod shortcuts_cmd;
 mod stream_protocol;
@@ -43,6 +46,31 @@ pub fn run() {
                 responder.respond(response);
             });
         })
+        .register_asynchronous_uri_scheme_protocol("zplayercache", |ctx, request, responder| {
+            // 缓存媒体协议（P4 Task 3B）：对齐 Electron zplayer-cache:// 协议
+            // （MIME 表 / resolver 守卫 / Range 206/200 / 全响应 ACAO）。
+            // Windows 实际形态 http://zplayercache.localhost/<percent-encoded 逻辑路径段>；
+            // Range 头透传给 handle_cache_protocol，文件读取在其内走 spawn_blocking。
+            let uri = request.uri().to_string();
+            let range = request
+                .headers()
+                .get("Range")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string());
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                // root 拿不到（app 标识异常，实际不会发生）→ 500 兜底，不 panic 不落错误路径
+                let root = match app.path().app_data_dir() {
+                    Ok(dir) => dir.join("zplayer-cache"),
+                    Err(e) => {
+                        responder.respond(cache_protocol::text_response(500, &format!("cache root unavailable: {e}")));
+                        return;
+                    }
+                };
+                let response = cache_protocol::handle_cache_protocol(&root, &uri, range.as_deref()).await;
+                responder.respond(response);
+            });
+        })
         .invoke_handler(tauri::generate_handler![
             http_cmd::http_fetch,
             http_cmd::http_fetch_cancel,
@@ -61,6 +89,23 @@ pub fn run() {
             app_cmds::boot_done,
             shortcuts_cmd::shortcuts_get,
             shortcuts_cmd::shortcuts_set,
+            // 视频缓存 16 通道（P4 Task 3 Phase A，通道清单对照 cache-protocol-service.js）
+            cache_cmd::cache_ensure_dir,
+            cache_cmd::cache_write_text,
+            cache_cmd::cache_read_text,
+            cache_cmd::cache_exists,
+            cache_cmd::cache_list_dir,
+            cache_cmd::cache_remove_dir,
+            cache_cmd::cache_move,
+            cache_cmd::cache_open_path,
+            cache_cmd::cache_export,
+            cache_cmd::cache_download,
+            cache_cmd::cache_cancel_download,
+            cache_cmd::cache_disk_info,
+            cache_cmd::cache_scan_metas,
+            cache_cmd::cache_mp4_list,
+            cache_cmd::cache_mp4_export,
+            cache_cmd::cache_mp4_cancel,
         ])
         .setup(|app| {
             // 全局媒体快捷键启动注册（对齐 Electron initGlobalShortcuts：读持久化配置、

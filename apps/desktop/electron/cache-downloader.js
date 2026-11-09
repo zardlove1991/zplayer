@@ -10,7 +10,9 @@ import { Readable } from 'stream'
 // await pipeline(...) 会立即抛 ERR_INVALID_ARG_TYPE——2026-10-19 修复拆出重构时
 // 误把两行 import 合并引入的回归（此前 import { pipeline } from 'stream/promises'）
 import { pipeline } from 'stream/promises'
-import { matchHeaderPolicy } from '../../../packages/desktop-ui/src/platform/host-policy.js'
+// P4：buildResourceHeaders 收编 host-policy.js 唯一实现（fs-adapter 渲染层注入
+// Tauri 缓存下载头与主进程同权，Rust 不建第二份表——P3 单一事实源红线）
+import { buildResourceHeaders } from '../../../packages/desktop-ui/src/platform/host-policy.js'
 
 /** 进行中的下载 token → AbortController，renderer cancel 时中止。 */
 const activeDownloads = new Map()
@@ -22,23 +24,6 @@ export function cancelActiveDownload(token) {
   ctrl.abort()
   activeDownloads.delete(token)
   return true
-}
-
-/** Basic 资源请求头：补默认 UA + 按 host 策略表（packages/desktop-ui/src/platform/host-policy.js）补 Referer
- * （B站/夸克/豆瓣有 Referer 校验；无命中行时回退 `${protocol}//${host}/`，与原实现一致）。 */
-export function buildResourceHeaders(url, extra) {
-  const headers = Object.assign({}, extra || {})
-  if (!Object.keys(headers).some(k => /^User-Agent$/i.test(k))) {
-    headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
-  }
-  try {
-    const u = new URL(url)
-    if (!Object.keys(headers).some(k => /^Referer$/i.test(k))) {
-      const policy = matchHeaderPolicy(url, u.hostname)
-      headers['Referer'] = policy?.referer ?? `${u.protocol}//${u.hostname}/`
-    }
-  } catch {}
-  return headers
 }
 
 /**

@@ -48,17 +48,19 @@ describe('desktop fs-adapter fsIo 契约', () => {
     expect(invoke).toHaveBeenCalledWith('zplayer-cache:list-dir', { path: 'a/segments' })
   })
 
-  it('downloadBinary 透传 url/path/timeout/token/keepPart（默认 30s / false），cancelDownload 按 token', async () => {
+  it('downloadBinary 透传 url/path/timeout/token/keepPart + host-policy 补头（默认 30s / false），cancelDownload 按 token', async () => {
     const videoCachePlatform = buildPlatform()
     invoke.mockResolvedValue(123)
     const bytes = await videoCachePlatform.fsIo.downloadBinary('http://x/s.ts', 'a/00000.ts')
     expect(bytes).toBe(123)
     expect(invoke).toHaveBeenCalledWith('zplayer-cache:download', {
       url: 'http://x/s.ts', path: 'a/00000.ts', timeout: 30000, token: '', keepPart: false,
+      headers: { 'User-Agent': expect.stringContaining('Mozilla/5.0'), Referer: 'http://x/' },
     })
     await videoCachePlatform.fsIo.downloadBinary('http://x/s.ts', 'a/00000.ts', 120000, 'music:s1')
     expect(invoke).toHaveBeenLastCalledWith('zplayer-cache:download', {
       url: 'http://x/s.ts', path: 'a/00000.ts', timeout: 120000, token: 'music:s1', keepPart: false,
+      headers: { 'User-Agent': expect.stringContaining('Mozilla/5.0'), Referer: 'http://x/' },
     })
     await videoCachePlatform.fsIo.cancelDownload('dl-1')
     expect(invoke).toHaveBeenCalledWith('zplayer-cache:cancel-download', { token: 'dl-1' })

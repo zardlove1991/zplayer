@@ -116,9 +116,10 @@ setAppPlatform({
       },
     })
   },
-  // 视频缓存（Electron 本地下载，TV/Tauri P2 无此能力——按 legacyServices 条件注入，
-  // 未注入时共享视图按缺省隐藏缓存入口，审核 I-P1-2）
-  videoCache: platform.capabilities.legacyServices ? { EpisodeCacheButton, CacheAllButton } : undefined,
+  // 视频缓存（P4：按 videoCache capability 注入——Electron 恒 true；Tauri 经 Rust
+  // cache_cmd.rs 接线后 true。legacyServices 语义保留给 pet/cardShare/streamRequest 等
+  // P5 高级服务，缓存入口不再搭车 legacyServices）
+  videoCache: platform.capabilities.videoCache ? { EpisodeCacheButton, CacheAllButton } : undefined,
   // 详情页豆瓣短评滚动到底自动加载下一页（TV 缺省保留「加载更多」按钮，走焦点导航）
   detailCommentsInfiniteScroll: true,
   // 详情页选集「已看」角标（TV 缺省不显示）

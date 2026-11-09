@@ -11,7 +11,8 @@ import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/ut
 export function createTauriPlatform(): DesktopPlatform {
   const capabilities = {
     settingsNavigation: true,
-    videoCache: false,
+    // P4 Task 3：videoCache 桥接线（Rust cache_cmd.rs 16 通道 + zplayercache 协议）
+    videoCache: true,
     localNovel: true,
     updater: false,
     // P4 Task 4：全局媒体快捷键经 tauri-plugin-global-shortcut 接线（Rust shortcuts_cmd.rs）
@@ -38,16 +39,48 @@ export function createTauriPlatform(): DesktopPlatform {
     return new DesktopPlatformError(code, message, code === 'network')
   }
 
+  // legacy 桥部分实现（P4 Task 3）：zplayer-cache:* 16 通道映射 Rust 缓存命令
+  // （videoCache 桥 invoke 面——fs-adapter/CacheManager 经 DesktopLegacyBridge.invoke 消费）；
+  // zplayer:open-external 真实现保留；其余通道仍 reject（P5 接线）。
+  // payload 形态逐字对齐 fs-adapter.ts 消费面（DesktopInvokeChannel 合法通道白名单）。
+  const CACHE_CHANNEL_TO_COMMAND: Record<string, { cmd: string, args?: (data: any) => Record<string, unknown> }> = {
+    'zplayer-cache:ensure-dir': { cmd: 'cache_ensure_dir', args: d => ({ path: d?.path }) },
+    'zplayer-cache:write-text': { cmd: 'cache_write_text', args: d => ({ path: d?.path, content: d?.content }) },
+    'zplayer-cache:read-text': { cmd: 'cache_read_text', args: d => ({ path: d?.path }) },
+    'zplayer-cache:exists': { cmd: 'cache_exists', args: d => ({ path: d?.path }) },
+    'zplayer-cache:list-dir': { cmd: 'cache_list_dir', args: d => ({ path: d?.path }) },
+    'zplayer-cache:remove-dir': { cmd: 'cache_remove_dir', args: d => ({ path: d?.path }) },
+    'zplayer-cache:move': { cmd: 'cache_move', args: d => ({ from: d?.from, to: d?.to }) },
+    'zplayer-cache:open-path': { cmd: 'cache_open_path', args: d => ({ path: d?.path }) },
+    'zplayer-cache:disk-info': { cmd: 'cache_disk_info' },
+    'zplayer-cache:scan-metas': { cmd: 'cache_scan_metas', args: d => ({ path: d?.path, excludeDirs: d?.excludeDirs }) },
+    'zplayer-cache:download': { cmd: 'cache_download', args: d => ({ url: d?.url, path: d?.path, timeout: d?.timeout, token: d?.token, keepPart: d?.keepPart, headers: d?.headers }) },
+    'zplayer-cache:cancel-download': { cmd: 'cache_cancel_download', args: d => ({ token: d?.token }) },
+    'zplayer-cache:export': { cmd: 'cache_export', args: d => ({ scope: d?.scope }) },
+    'zplayer-cache:mp4:list': { cmd: 'cache_mp4_list' },
+    'zplayer-cache:mp4:export': { cmd: 'cache_mp4_export', args: d => ({ manifestAbs: d?.manifestAbs, outName: d?.outName }) },
+    'zplayer-cache:mp4:cancel': { cmd: 'cache_mp4_cancel', args: d => ({ exportId: typeof d === 'string' ? d : d?.exportId }) },
+  }
+
+  function invokeCacheChannel<T>(channel: string, data: unknown): Promise<T> {
+    const route = CACHE_CHANNEL_TO_COMMAND[channel]
+    if (!route) unsupported('高级服务')
+    const args = route.args ? route.args(data) : {}
+    return invoke(route.cmd, args) as Promise<T>
+  }
+
   // legacy 桩语义与真桥对齐：invoke 走 async reject（调用方的 .catch 链能兜住——
-  // 同步 throw 会绕过 .catch 变未捕获异常，TorrentClipboardHost 实测踩过）；on 是对
-  // 不存在事件源的订阅，no-op 解绑 + warn 提示开发者（P5 接线后替换）。
-  // zplayer:open-external 是 Tauri 能真实服务的通道（Rust open_external 已注册）：
-  // 磁力/网盘/新闻/同步页六处外链入口全走它，blanket reject 会退化成死链 window.open。
+  // 同步 throw 会绕过 .catch 变未捕获异常，TorrentClipboardHost 实测踩过）；
+  // on 对 Tauri 能真实服务的事件源真订阅（global-shortcut:action / zplayer-cache:*），
+  // 其余 no-op 解绑 + warn 提示开发者（P5 接线后替换）。
   const legacyStub: DesktopLegacyBridge = {
     invoke: async <T>(channel: DesktopInvokeChannel, data?: unknown): Promise<T> => {
       if (channel === 'zplayer:open-external') {
         await invoke('open_external', { raw: data as string })
         return true as T
+      }
+      if (typeof channel === 'string' && channel.startsWith('zplayer-cache:')) {
+        return await invokeCacheChannel<T>(channel, data)
       }
       unsupported('高级服务')
     },
@@ -56,6 +89,13 @@ export function createTauriPlatform(): DesktopPlatform {
       // App.vue 按 globalShortcuts capability 订阅路由到播放器 arbiter。
       if (channel === 'global-shortcut:action') {
         const un = listen<{ action: string }>(String(channel), (event) => {
+          callback(event.payload as any)
+        })
+        return () => { void un.then(off => off()) }
+      }
+      // zplayer-cache 事件（P4 Task 3）：下载进度 / mp4 导出进度与完成，Rust emit
+      if (channel === 'zplayer-cache:download-progress' || channel.startsWith('zplayer-cache:mp4:')) {
+        const un = listen(channel, (event) => {
           callback(event.payload as any)
         })
         return () => { void un.then(off => off()) }

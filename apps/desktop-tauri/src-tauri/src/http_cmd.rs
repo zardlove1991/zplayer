@@ -10,7 +10,8 @@ use url::Url;
 
 /// 全局复用连接池（不设总超时——按请求经 RequestBuilder::timeout 指定）；
 /// 每请求新建 Client 会丢 TLS 会话复用（受限域名逐请求握手的实测浪费）。
-static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+/// pub(crate)：cache_cmd 下载器复用同一池（P4 Task 3 Phase A）。
+pub(crate) static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::limited(5))
         .build()
