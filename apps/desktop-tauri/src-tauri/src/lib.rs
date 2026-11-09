@@ -3,6 +3,7 @@
 // ADR 0004 红线全部移除——探针实现不得复用为生产接口。
 mod app_cmds;
 mod http_cmd;
+mod shortcuts_cmd;
 mod stream_protocol;
 
 use tauri::Emitter;
@@ -11,6 +12,17 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(
+            // 全局媒体快捷键（P4 Task 4，语义对齐 Electron shortcuts-service.js）：
+            // Shortcut→action 反查表在 shortcuts_cmd::STATE（注册时记录），
+            // handler 只做 Pressed 过滤 + 反查 + emit + togglePlayer 置前。
+            // 插件 2.4.1 无 init() 入口，注册形态是 Builder::new().with_handler(...).build()。
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    shortcuts_cmd::handle_shortcut_event(app, shortcut, event.state);
+                })
+                .build(),
+        )
         .register_asynchronous_uri_scheme_protocol("zplayerstream", |_ctx, request, responder| {
             // 媒体资源桥（P3）：hls.js/flv.js 的 m3u8/分片统一改写到本协议，
             // Rust reqwest 代取（Range 透传 + Referer/UA 按 host-policy 经查询参数注入）。
@@ -47,8 +59,13 @@ pub fn run() {
             app_cmds::config_store_set,
             app_cmds::open_external,
             app_cmds::boot_done,
+            shortcuts_cmd::shortcuts_get,
+            shortcuts_cmd::shortcuts_set,
         ])
         .setup(|app| {
+            // 全局媒体快捷键启动注册（对齐 Electron initGlobalShortcuts：读持久化配置、
+            // 部分失败只告警）。插件 setup 先于 app setup，global_shortcut State 已就绪。
+            shortcuts_cmd::init_global_shortcuts(app.handle());
             // maximize 变更事件：Resized 时把 is_maximized 推给渲染层（窗口桥 onMaximizedChange 消费）。
             // 拖拽缩放期间 Resized 高频触发，去重后再 emit；持 AppHandle 而非窗口 clone 防保活环。
             let handle = app.handle().clone();

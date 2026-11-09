@@ -14,9 +14,10 @@ export function createTauriPlatform(): DesktopPlatform {
     videoCache: false,
     localNovel: true,
     updater: false,
-    globalShortcuts: false,
+    // P4 Task 4：全局媒体快捷键经 tauri-plugin-global-shortcut 接线（Rust shortcuts_cmd.rs）
+    globalShortcuts: true,
     legacyServices: false,
-    // WebView2 无 ACAO 注入（Electron 靠 session.webRequest）：全部 HTTP 走 Rust http_fetch
+    // WebView2 无 ACAO 注入（Electron 非全量分流）：全部 HTTP 走 Rust http_fetch
     forceNetworkBridge: true,
   }
 
@@ -50,7 +51,15 @@ export function createTauriPlatform(): DesktopPlatform {
       }
       unsupported('高级服务')
     },
-    on: (channel) => {
+    on: (channel, callback) => {
+      // global-shortcut:action 是 Tauri 能真实服务的通道（Rust 插件 handler emit）：
+      // App.vue 按 globalShortcuts capability 订阅路由到播放器 arbiter。
+      if (channel === 'global-shortcut:action') {
+        const un = listen<{ action: string }>(String(channel), (event) => {
+          callback(event.payload as any)
+        })
+        return () => { void un.then(off => off()) }
+      }
       console.warn(`[tauri] legacy 事件通道 ${String(channel)} 在 P2 壳未接线（P5 对齐）`)
       return () => {}
     },
@@ -158,8 +167,8 @@ export function createTauriPlatform(): DesktopPlatform {
       onEvent: () => unsupported('更新器事件'),
     },
     shortcuts: {
-      get: () => unsupported('全局快捷键'),
-      set: () => unsupported('全局快捷键'),
+      get: () => invoke('shortcuts_get'),
+      set: (config: any) => invoke('shortcuts_set', { config }),
     },
     credentialStore: {
       get: key => invoke('config_store_get', { key }),
