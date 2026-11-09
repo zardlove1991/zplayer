@@ -136,19 +136,26 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
     }
     const filename = `${deps.filmId() || 'screenshot'}-${Math.round(video.currentTime)}s.png`
     openSharePanel({ kind: 'image', dataUrl, filename, busy: false })
-    // 落盘走主进程直写下载目录：<a download> 在 Electron 里没人 setSavePath 时默认弹「另存为」对话框
-    void getDesktopPlatform().legacy.invoke<{ ok: boolean, error?: string } | undefined>('zplayer:share:save-file', { dataUrl, filename })
-      .then((res: { ok: boolean, error?: string } | undefined) => {
-        if (res?.ok) deps.notify('success', '截图已保存到下载目录')
-        else deps.notify('error', res?.error || '截图保存失败')
-      })
-      .catch(() => deps.notify('error', '截图保存失败'))
-    // 截图即进剪贴板（不依赖「分享到微信」按钮），失败才提示不打扰
-    void getDesktopPlatform().legacy.invoke<{ ok: boolean, error?: string } | undefined>('zplayer:share:copy-image', { dataUrl })
-      .then((res: { ok: boolean, error?: string } | undefined) => {
-        if (!res?.ok) deps.notify('error', res?.error || '剪贴板写入失败')
-      })
-      .catch(() => deps.notify('error', '剪贴板写入失败'))
+    // 落盘/剪贴板走主进程 share 通道（P4 第三轮审核 P1：Tauri 未接线必报错 toast——按
+    // capability 门控并给诚实文案，P5 接线后自动恢复）
+    if (getDesktopPlatform().capabilities.legacyServices) {
+      // 落盘走主进程直写下载目录：<a download> 在 Electron 里没人 setSavePath 时默认弹「另存为」对话框
+      void getDesktopPlatform().legacy.invoke<{ ok: boolean, error?: string } | undefined>('zplayer:share:save-file', { dataUrl, filename })
+        .then((res: { ok: boolean, error?: string } | undefined) => {
+          if (res?.ok) deps.notify('success', '截图已保存到下载目录')
+          else deps.notify('error', res?.error || '截图保存失败')
+        })
+        .catch(() => deps.notify('error', '截图保存失败'))
+      // 截图即进剪贴板（不依赖「分享到微信」按钮），失败才提示不打扰
+      void getDesktopPlatform().legacy.invoke<{ ok: boolean, error?: string } | undefined>('zplayer:share:copy-image', { dataUrl })
+        .then((res: { ok: boolean, error?: string } | undefined) => {
+          if (!res?.ok) deps.notify('error', res?.error || '剪贴板写入失败')
+        })
+        .catch(() => deps.notify('error', '剪贴板写入失败'))
+    }
+    else {
+      deps.notify('info', '截图已生成（保存/剪贴板此版本暂未开放）')
+    }
   }
 
   const sharePanel = ref<SharePanelState | null>(null)
@@ -163,6 +170,11 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
   async function sharePanelToWeixin() {
     const panel = sharePanel.value
     if (!panel || panel.busy) return
+    // P4 审核 P1：分享到微信走 zplayer:share:* 未接通道——Tauri 诚实文案（P5 接线）
+    if (!getDesktopPlatform().capabilities.legacyServices) {
+      deps.notify('error', '分享到微信此版本暂未开放')
+      return
+    }
     panel.busy = true
     try {
       const payload = panel.kind === 'image'
@@ -192,6 +204,11 @@ export function usePlayerCapture(deps: PlayerCaptureDeps) {
   async function saveShareFile() {
     const panel = sharePanel.value
     if (!panel || panel.kind === 'image' || panel.busy) return
+    // P4 审核 P1：GIF/录屏落盘走未接通道——Tauri 诚实文案（P5 接线）
+    if (!getDesktopPlatform().capabilities.legacyServices) {
+      deps.notify('error', '保存此版本暂未开放')
+      return
+    }
     panel.busy = true
     try {
       const bytes = await panelShareBytes(panel)

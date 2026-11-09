@@ -1,8 +1,11 @@
 // apps/desktop/src/subtitle/providers/index.ts
 // provider 注册表：key 配了才出现（searchableProviders），绝不 mock 空数据。
-// 生产 transport：Electron 渲染层原生 fetch 直连（字幕 API 均非受限域，无需 IPC；
-// 真 Chromium TLS 对 CF 站点友好）。测试可经 createXxxProvider(opts) 注入假 transport。
+// 生产 transport：shared http() 统一客户端——Electron 非受限域仍走渲染层 fetch（真
+// Chromium TLS 对 CF 站点友好，语义不变）；Tauri forceNetworkBridge 壳自动分流 Rust 桥
+//（P4 第三轮审核 P1：裸 fetch 无 ACAO 注入，跨域搜索全灭误报「没有字幕」）。
+// 测试可经 createXxxProvider(opts) 注入假 transport。
 
+import { http } from '@zplayer/shared/core'
 import { usePlayerStore } from '@zplayer/shared/video'
 import type { SubtitleProvider } from './types'
 import { createAssrtProvider } from './assrt'
@@ -12,20 +15,15 @@ import { createOpensubtitlesProvider, type Transport } from './opensubtitles'
  * 日志对 token 做脱敏（ASSRT 的 token 走 query），不打印完整凭据。 */
 const defaultTransport: Transport = async (options) => {
   const logUrl = options.url.replace(/([?&])(token=)[^&]+/gi, '$1$2***')
-  const resp = await fetch(options.url, {
-    method: options.method || 'GET',
+  const resp = await http<any>({
+    url: options.url,
+    method: options.method,
     headers: options.headers,
-    body: options.data !== undefined ? JSON.stringify(options.data) : undefined,
+    data: options.data !== undefined ? JSON.stringify(options.data) : undefined,
+    timeout: options.timeout,
   })
-  const text = await resp.text()
-  let data: any = text
-  try {
-    data = JSON.parse(text)
-  } catch {
-    // 非 JSON（错误页等）保持文本
-  }
-  console.debug(`[subtitle] ${options.method || 'GET'} ${logUrl} → ${resp.status}`, data)
-  return { data, statusCode: resp.status }
+  console.debug(`[subtitle] ${options.method || 'GET'} ${logUrl} → ${resp.statusCode}`)
+  return { data: resp.data, statusCode: resp.statusCode }
 }
 
 /** playerStore 惰性取用（provider 模块加载时 pinia 可能尚未激活） */

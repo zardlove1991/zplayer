@@ -30,12 +30,14 @@ const DOWNLOAD_PROGRESS_EVENT: &str = "zplayer-cache:download-progress";
 const MP4_PROGRESS_EVENT: &str = "zplayer-cache:mp4:progress";
 const MP4_DONE_EVENT: &str = "zplayer-cache:mp4:done";
 
-fn cache_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+// R: Runtime 泛型（tauri 官方支持的命令形态）：生产行为零变化（真实 app 的 R=Wry），
+// 让 tests/p4_runtime.rs 能用 tauri::test::mock_app()（MockRuntime）直调命令层动态验证。
+fn cache_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     // 独立数据目录红线（spec P2 门槛）：<appData>/zplayer-cache，与 Electron userData 拼法对齐
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("zplayer-cache"))
 }
 
-fn resolver_for(app: &tauri::AppHandle) -> Result<CachePathResolver, String> {
+fn resolver_for<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<CachePathResolver, String> {
     Ok(CachePathResolver::new(cache_root(app)?))
 }
 
@@ -51,7 +53,7 @@ pub fn cache_ensure_dir(app: tauri::AppHandle, path: String) -> Result<(), Strin
 /// zplayer-cache:write-text——tmp + rename 原子写（防半截 _meta.json 变孤儿占盘）。
 /// Electron 无大小上限；write_atomic 需显式上限，给 32MiB 兜底（meta/章节文本远小于此）。
 #[tauri::command(async)]
-pub fn cache_write_text(app: tauri::AppHandle, path: String, content: Option<String>) -> Result<(), String> {
+pub fn cache_write_text<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String, content: Option<String>) -> Result<(), String> {
     let abs = resolver_for(&app)?.resolve(&path)?;
     if let Some(parent) = abs.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -61,7 +63,7 @@ pub fn cache_write_text(app: tauri::AppHandle, path: String, content: Option<Str
 
 /// zplayer-cache:read-text——不存在（含路径非法）返 null（Electron try/catch 同口径）。
 #[tauri::command(async)]
-pub fn cache_read_text(app: tauri::AppHandle, path: String) -> Result<Option<String>, String> {
+pub fn cache_read_text<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<Option<String>, String> {
     let Ok(abs) = resolver_for(&app)?.resolve(&path) else {
         return Ok(None);
     };
@@ -70,7 +72,7 @@ pub fn cache_read_text(app: tauri::AppHandle, path: String) -> Result<Option<Str
 
 /// zplayer-cache:exists——stat 失败（含路径非法）= false。
 #[tauri::command(async)]
-pub fn cache_exists(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+pub fn cache_exists<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<bool, String> {
     let exists = resolver_for(&app)?
         .resolve(&path)
         .ok()
@@ -97,7 +99,7 @@ pub fn cache_list_dir(app: tauri::AppHandle, path: String) -> Result<Vec<String>
 
 /// zplayer-cache:remove-dir——幂等递归删（rm recursive force；文件也能删）。
 #[tauri::command(async)]
-pub fn cache_remove_dir(app: tauri::AppHandle, path: String) -> Result<(), String> {
+pub fn cache_remove_dir<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<(), String> {
     let abs = resolver_for(&app)?.resolve(&path)?;
     let result = if abs.is_dir() {
         std::fs::remove_dir_all(&abs)
@@ -134,9 +136,17 @@ pub fn cache_move(app: tauri::AppHandle, from: String, to: String) -> Result<(),
 /// 返回 ''（成功）或错误串（Electron shell.openPath 返回 Promise<string> 同口径）。
 /// 偏差登记：open crate 不等 shell 回执，启动后失败状态拿不到（Electron 可返回 OS 层错误串）。
 #[tauri::command(async)]
-pub fn cache_open_path(app: tauri::AppHandle, path: String) -> Result<String, String> {
+pub fn cache_open_path<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<String, String> {
     let abs = resolver_for(&app)?.resolve(&path)?;
     let _ = std::fs::create_dir_all(&abs);
+    // is_dir 门（red team 继承-1，安全项）：只放行目录——文件路径（渲染层先写
+    // x.bat/x.url 再调 open-path）会被 open::that_detached 交给系统默认处理程序 =
+    // OS 执行链。对齐 Electron mkdir 后 stat→isDirectory 的同批语义；拒绝以 Ok(错误串)
+    // 形态返回（渲染层 openCachePath 契约是「成功空串/失败错误串」的 resolved 值，
+    // 三处调用点均无 catch——Err 会变未处理拒绝且与 Electron 壳 payload 不一致）。
+    if !abs.is_dir() {
+        return Ok("仅支持打开缓存目录".into());
+    }
     match open::that_detached(&abs) {
         Ok(()) => Ok(String::new()),
         Err(e) => Ok(e.to_string()),
@@ -293,7 +303,8 @@ fn ip_is_denied(ip: &std::net::IpAddr) -> bool {
 }
 
 /// zplayer-cache:download——.part 断点续传下载（返回实际落盘字节数）。
-/// headers（UA/Referer）由渲染层 fs-adapter 传入透传；缺 UA 补 Chrome UA。
+/// headers（UA/Referer）由渲染层 fs-adapter 传入透传；缺 UA 补 Chrome UA；
+/// 调用方传入的 Range 头一律忽略（续传 Range 由 .part offset 决定，防双头）。
 #[tauri::command]
 pub async fn cache_download(
     app: tauri::AppHandle,
@@ -390,6 +401,12 @@ async fn run_download(
     let mut request = HTTP_CLIENT.get(url);
     let mut has_ua = false;
     for (name, value) in extra_headers {
+        // Range 去重（red team P2-4）：续传 Range 由 .part offset 决定（下方按 base_offset
+        // 统一追加），调用方误传的 Range 头在这里跳过（大小写不敏感）——否则请求带两个
+        // Range 头，语义未定义（部分上游直接 400）。
+        if name.eq_ignore_ascii_case("range") {
+            continue;
+        }
         let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|e| (format!("无效请求头名称 {name}: {e}"), false))?;
         let header_value = reqwest::header::HeaderValue::from_str(value)
@@ -556,6 +573,15 @@ pub async fn cache_mp4_export(
     if !manifest_abs.contains("manifest.m3u8") {
         return Ok(fail("manifest 路径非法"));
     }
+    // manifestAbs 绑 resolver（red team P2-1）：resolve 必须成功 = 落在 cache root 内。
+    // 渲染层传来的合法值是 cache_mp4_list 扫描出的绝对路径（恒在 root 内）——只靠
+    // contains 子串检查可传任意路径读文件 + 借「manifest 不可读/目录无效」错误差异
+    // 做存在性 oracle。Electron 侧同链是继承面本批不动（差异登记：Rust 收紧先行）。
+    // 弹保存对话框之前先拒绝（fail fast，不让用户白选一次输出位置）。
+    let resolved_manifest = match resolver_for(&app).and_then(|r| r.resolve(&manifest_abs)) {
+        Ok(p) => p,
+        Err(_) => return Ok(fail("manifest 路径非法")),
+    };
     // ffmpeg 定位（Phase A）：①exe 同目录/资源目录 ②系统 PATH；不随包分发也暂不做下载兜底
     let Some(ffmpeg) = resolve_ffmpeg(&app) else {
         return Ok(fail("未找到 ffmpeg"));
@@ -586,8 +612,8 @@ pub async fn cache_mp4_export(
         Mp4ExportStart { ok: true, export_id: Some(export_id.to_string()), canceled: None, error: None }
     };
 
-    let total_dur = extinf_total_duration(&manifest_abs);
-    if let Err(e) = std::fs::metadata(&manifest_abs) {
+    let total_dur = extinf_total_duration(&resolved_manifest);
+    if let Err(e) = std::fs::metadata(&resolved_manifest) {
         return Ok(two_phase_fail(&app, &export_id, format!("manifest 不可读: {e}")));
     }
     if let Some(parent) = out_path.parent() {
@@ -601,7 +627,7 @@ pub async fn cache_mp4_export(
     command
         .arg("-y")
         .arg("-i")
-        .arg(&manifest_abs)
+        .arg(&resolved_manifest)
         .arg("-c")
         .arg("copy")
         .arg("-movflags")
@@ -739,7 +765,7 @@ fn resolve_ffmpeg(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 
 /// manifest 里 EXTINF 行时长求和（进度分母；读不到 = 无进度百分比）。
-fn extinf_total_duration(manifest: &str) -> f64 {
+fn extinf_total_duration(manifest: &Path) -> f64 {
     let Ok(text) = std::fs::read_to_string(manifest) else {
         return 0.0;
     };

@@ -3,6 +3,7 @@
 // UA 敏感性已 curl 实测：无/有 Chrome UA 均返回业务 JSON（{"status":20001,"errmsg":"invalid token"}），
 // 无 CF 拦截，直连安全。
 
+import { http } from '@zplayer/shared/core'
 import type { SubtitleFile, SubtitleItem, SubtitleProvider, SubtitleQuery } from './types'
 import { httpErrorMessage, NegativeCache } from './types'
 import { bytesToFiles } from './zip'
@@ -86,10 +87,11 @@ export function createAssrtProvider(opts: AssrtOptions): SubtitleProvider & { ne
 
       const out: SubtitleFile[] = []
       for (const t of targets) {
-        const resp = await fetch(t.url, { signal })
-        if (!resp.ok) throw new Error(httpErrorMessage(resp.status, 'ASSRT'))
-        const bytes = new Uint8Array(await resp.arrayBuffer())
-        out.push(...bytesToFiles(t.fname, bytes))
+        // shared http()：Tauri forceNetworkBridge 自动分流 Rust 桥（裸 fetch 无 ACAO 必
+        // CORS——P4 审核 P1）；arraybuffer 通道字节不碎，Electron 渲染层 fetch 语义不变
+        const resp = await http<Uint8Array>({ url: t.url, responseType: 'arraybuffer', timeout: 60000 })
+        if (resp.statusCode >= 400) throw new Error(httpErrorMessage(resp.statusCode, 'ASSRT'))
+        out.push(...bytesToFiles(t.fname, resp.data as Uint8Array))
       }
       if (out.length === 0) throw new Error('ASSRT：未解析出可用字幕文件')
       return out

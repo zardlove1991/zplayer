@@ -227,6 +227,12 @@ function davUp() {
 function playDav(entry: WebDAVDirEntry) {
   const acc = davActive.value
   if (!acc) return
+  // P4 审核 P1：legacy 流服务（webdav-media:register）未接线时 acc.port=0，拼出的
+  // 127.0.0.1:0 是死地址、播放器黑屏无提示——诚实门控（WebDAV 点播 P5 下沉 Rust）
+  if (!acc.port) {
+    davHint.value = 'WebDAV 播放需要桌面流服务，此版本暂未开放'
+    return
+  }
   flushResume() // 上一条视频节流窗口内的尾巴落盘
   const remote = (acc.remotePath ?? '/').replace(/\/+$/, '')
   const full = `${remote}${entry.href.replace(/\/+$/, '')}`

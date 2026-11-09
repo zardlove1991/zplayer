@@ -363,6 +363,13 @@ static STATE: LazyLock<Mutex<ShortcutsState>> = LazyLock::new(|| {
     })
 });
 
+/// 注册序列专用互斥（red team P2-2）：register_config（unregister_all + 逐键 register）
+/// 在 STATE 锁外执行，并发双 set 交错会让后注册者的 unregister_all 撤掉先注册者的键、
+/// STATE 反查表与实际注册状态错位。刻意不复用 STATE 锁（注册是慢系统调用，持 STATE
+/// 会阻塞 handler 回调读反查表）；锁序恒为 REGISTER_MUTEX → STATE（update_state 内层
+/// 才拿 STATE），全仓无「持 STATE 再拿本锁」的反向路径，无死锁。
+static REGISTER_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
 /// 注册成功且未被他者占位的 Shortcut → action（首注册者占位）。
 fn build_action_map(config: &Value, registered: &HashMap<String, bool>) -> HashMap<Shortcut, String> {
     let mut map = HashMap::new();
@@ -449,6 +456,8 @@ fn update_state(config: Value, registered: HashMap<String, bool>) {
 /// 在 lib.rs setup 里调用（插件 setup 先于 app setup，global_shortcut State 已就绪）。
 pub fn init_global_shortcuts(app: &AppHandle) {
     let config = load_config(app);
+    // 注册段进互斥（启动期无并发，进锁只为与 shortcuts_set 共享同一锁序惯例）
+    let _registration = REGISTER_MUTEX.lock().unwrap();
     let registered = register_config(app, &config);
     let failures = collect_failures(&config, &registered);
     if !failures.is_empty() {
@@ -538,6 +547,8 @@ pub fn shortcuts_get(app: AppHandle) -> Result<Value, String> {
 pub fn shortcuts_set(app: AppHandle, config: Value) -> Result<Value, String> {
     // sanitize 失败（快捷键不能重复）→ Err，对齐 Electron sanitizeConfig 在 try 外抛出
     let next = sanitize_config(&config)?;
+    // STATE 只读快照（锁内取、锁外用）——注册段统一在 REGISTER_MUTEX 下串行，
+    // 不存在「持 STATE 再拿 REGISTER_MUTEX」的反向锁序（防死锁，见 REGISTER_MUTEX 注释）
     let previous = {
         let st = STATE.lock().unwrap();
         if st.config.is_null() {
@@ -547,6 +558,9 @@ pub fn shortcuts_set(app: AppHandle, config: Value) -> Result<Value, String> {
         }
     };
 
+    // 注册互斥段：注册 → 失败回滚 → 持久化 → STATE 更新整段串行——并发双 set 不再
+    // 交错（persist 也在锁内：保证 global-shortcuts.json 与 STATE 的先后一致）。
+    let _registration = REGISTER_MUTEX.lock().unwrap();
     // 全量注册：先 unregister_all 再逐个 register
     let registered_new = register_config(&app, &next);
     let failures = collect_failures(&next, &registered_new);

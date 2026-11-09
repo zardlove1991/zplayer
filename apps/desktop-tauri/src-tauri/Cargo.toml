@@ -28,6 +28,13 @@ tauri-plugin-global-shortcut = "2"
 # DPAPI credential encryption (P4 release gate, ADR 0004 item 9)
 windows = { version = "0.62", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
 
+[dev-dependencies]
+# P4 运行时集成测试（tests/p4_runtime.rs）：
+# - tauri "test" feature → mock_app()（无窗口 AppHandle，供 cache_* 命令层直调）
+# - tokio rt/macros → #[tokio::test] 执行 async 命令（主依赖已有 sync/macros/time）
+tauri = { version = "2", features = ["test"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
+
 [lib]
 name = "zplayer_desktop_tauri_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

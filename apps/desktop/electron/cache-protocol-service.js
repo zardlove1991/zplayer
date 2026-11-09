@@ -121,9 +121,14 @@ export function registerCacheProtocol() {
  */
 export function registerCacheIpc({ showOpenDialogSafe, showSaveDialogSafe }) {
   // 打开缓存目录到系统文件管理器。logicalPath 为相对 cacheRoot 的逻辑路径。
+  // is_dir 门（red team 继承-1，安全项，与 Tauri 壳同批修防漂）：只放行目录——文件路径
+  // （渲染层先写 x.bat/x.url 再调 open-path）会被 shell.openPath 交给系统默认处理程序
+  // = OS 执行链。mkdir 后 stat：目录已存在/新建成功 → 放行；文件（mkdir 失败被吞）→ 拒绝。
   ipcMain.handle('zplayer-cache:open-path', async (_e, { path: p }) => {
     const abs = resolveCachePath(p)
     await fsp.mkdir(abs, { recursive: true }).catch(() => {})
+    const stat = await fsp.stat(abs).catch(() => null)
+    if (!stat || !stat.isDirectory()) return '仅支持打开缓存目录'
     const result = await shell.openPath(abs)
     return result || ''
   })

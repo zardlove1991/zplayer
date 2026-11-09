@@ -4,6 +4,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::Manager;
 
 // ── 窗口控制 ──
@@ -132,14 +133,24 @@ fn config_store_path(app: &tauri::AppHandle, key: &str) -> Result<PathBuf, Strin
     Ok(base.join("config-store").join(format!("{key}.json")))
 }
 
+/// write_atomic 的 tmp 序号（进程内自增）：上轮修复只加了 pid——同进程内并发写同路径
+/// 仍共用同名 tmp，第二个 rename NotFound 假报错（red team P2-3）。pid + 单调序号后
+/// 同进程每次写拿到不同 tmp 名，跨进程由 pid 区分。
+static WRITE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// tmp + rename 原子写（对齐 Electron main.js「防半截文件」语义；rename 失败清 tmp）。
 pub fn write_atomic(path: PathBuf, bytes: &[u8], max_bytes: usize) -> Result<(), String> {
     if bytes.len() > max_bytes {
         return Err("内容超过大小上限".into());
     }
-    // tmp 名唯一（审核 P2：固定 tmp 名在同路径并发写时第二次 rename NotFound 假报错；
-    // 对齐 Electron cache-protocol-service 的 Date.now()+random 唯一 tmp 语义）
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    // tmp 名唯一：pid + 进程内自增序号，同进程严格唯一、跨进程按 pid 区分。
+    // Electron cache-protocol-service 用 Date.now()+random——同为「同进程内实践唯一」
+    // 语义（时间戳本身跨进程不保证唯一），这里用单调序号是同进程更强的确定性形态。
+    let tmp = path.with_extension(format!(
+        "{}-{}.tmp",
+        std::process::id(),
+        WRITE_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&tmp, bytes).map_err(|e| format!("写入失败: {e}"))?;
     if let Err(e) = std::fs::rename(&tmp, &path) {
         let _ = std::fs::remove_file(&tmp);
@@ -311,6 +322,43 @@ mod tests {
     #[test]
     fn sanitize_allows_16_hex_fingerprint() {
         assert_eq!(sanitize_book_id("0123456789abcdef").unwrap(), "0123456789abcdef");
+    }
+
+    #[test]
+    fn write_atomic_concurrent_same_path_all_succeed() {
+        use super::write_atomic;
+        // red team P2-3 回归锁：上轮修复只加 pid——同进程并发写同路径仍共用同名 tmp，
+        // 第二个 rename NotFound 假报错；pid+自增序号后每次写独立 tmp，8 路并发全部成功、
+        // 无 tmp 残留、最终文件是其中一次写的内容。
+        let dir = std::env::temp_dir().join(format!(
+            "zp-wa-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("note.txt");
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let target = target.clone();
+                std::thread::spawn(move || write_atomic(target, format!("payload-{i}").as_bytes(), 1024))
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap().expect("并发同路径写必须全部成功");
+        }
+        let final_text = std::fs::read_to_string(&target).unwrap();
+        assert!(final_text.starts_with("payload-"), "最终内容必须是某一次写: {final_text}");
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "成功写不应残留 tmp: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]

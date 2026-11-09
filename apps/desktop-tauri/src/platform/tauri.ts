@@ -111,6 +111,8 @@ export function createTauriPlatform(): DesktopPlatform {
   // 403 防）；错误套 toPlatformError（'Request timeout' 前缀——两壳超时分类启发式依赖）。
   const tauriProbeFetch: DesktopNetworkBridge['probeFetch'] = async (req) => {
     const startedAt = Date.now()
+    // 已中止短路（spec 审核 P2：signal 在注册监听前已 aborted 则事件不再触发，取消失效）
+    if (req.signal?.aborted) throw new Error('Aborted')
     const cancelKey = `probe-${++probeCounter}`
     const onAbort = () => { void invoke('http_fetch_cancel', { cancelKey }).catch(() => {}) }
     req.signal?.addEventListener('abort', onAbort)

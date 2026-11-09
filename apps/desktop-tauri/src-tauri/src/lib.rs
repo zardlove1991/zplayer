@@ -1,11 +1,14 @@
 // P2 Tauri 核心壳：Rust 命令层注册 + 窗口事件桥。
 // 探针遗留（probe_http/probe_protocol/zplayerprobe 协议/ZPLAYER_PROBE_MEDIA）已按
 // ADR 0004 红线全部移除——探针实现不得复用为生产接口。
-mod app_cmds;
-mod cache_cmd;
-mod cache_fs;
-mod cache_protocol;
-mod http_cmd;
+// P4 运行时集成测试（tests/p4_runtime.rs）需直调命令层函数——tests/ 是独立 crate，
+// 只能见 pub 项，故这四个模块 pub。cdylib/staticlib 只导出 #[no_mangle] 符号，
+// pub 模块不扩大产物导出面，生产行为零变化。
+pub mod app_cmds;
+pub mod cache_cmd;
+pub mod cache_fs;
+pub mod cache_protocol;
+pub mod http_cmd;
 mod shortcuts_cmd;
 mod stream_protocol;
 
