@@ -18,6 +18,10 @@ encoding_rs = "0.8"
 rfd = "0.15"
 open = "5"
 
+[target.'cfg(windows)'.dependencies]
+# DPAPI credential encryption (P4 release gate, ADR 0004 item 9)
+windows = { version = "0.62", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+
 [lib]
 name = "zplayer_desktop_tauri_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

@@ -5423,6 +5423,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "url",
+ "windows",
 ]
 
 [[package]]

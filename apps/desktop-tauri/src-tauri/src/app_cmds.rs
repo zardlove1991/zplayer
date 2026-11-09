@@ -153,7 +153,8 @@ pub fn config_store_get(app: tauri::AppHandle, key: String) -> Result<Option<Val
         return Ok(None);
     }
     let raw = std::fs::read_to_string(&path).map_err(|e| format!("读取失败: {e}"))?;
-    serde_json::from_str(&raw).map(Some).map_err(|e| format!("解析失败: {e}"))
+    // 解密失败也返回 None：Electron 语义 = 让用户重新填写而非崩溃（下次 set 自动迁移加密）
+    Ok(unseal(&raw))
 }
 
 #[tauri::command(async)]
@@ -162,8 +163,99 @@ pub fn config_store_set(app: tauri::AppHandle, key: String, value: Value) -> Res
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let raw = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+    // DPAPI 加密信封（Windows）；加密失败/非 Windows 自动明文降级 + warn
+    let raw = seal(&value);
     write_atomic(path, raw.as_bytes(), 4 * 1024 * 1024)
+}
+
+// ── 凭据加密信封（对齐 Electron encryptConfigBlob / decryptConfigBlob） ──
+// 格式 {v:1, enc:true, data:<base64>}：Windows DPAPI，DPAPI 失败或非 Windows 明文降级 + warn。
+// 旧明文 JSON 读兼容；解密失败按「无配置」返 None 不崩，下次 set 自动迁移加密。
+
+fn seal(value: &Value) -> String {
+    #[cfg(windows)]
+    {
+        use base64::Engine;
+        match dpapi_protect(serde_json::to_string(value).unwrap_or_default().as_bytes()) {
+            Ok(cipher) => {
+                let data = base64::engine::general_purpose::STANDARD.encode(&cipher);
+                serde_json::json!({ "v": 1, "enc": true, "data": data }).to_string()
+            }
+            Err(err) => {
+                eprintln!("[tauri] DPAPI encrypt failed, plaintext fallback: {err}");
+                serde_json::to_string_pretty(value).unwrap_or_default()
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = value;
+        eprintln!("[tauri] DPAPI unavailable, credentials saved in plain text");
+        serde_json::to_string_pretty(value).unwrap_or_default()
+    }
+}
+
+fn unseal(raw: &str) -> Option<Value> {
+    let parsed: Value = serde_json::from_str(raw).ok()?;
+    let is_envelope = parsed.get("enc") == Some(&serde_json::json!(true));
+    let data = parsed.get("data").and_then(|d| d.as_str());
+    if is_envelope {
+        let Some(data) = data else { return None };
+        let plain = dpapi_unprotect(data).and_then(|b| String::from_utf8(b).ok())?;
+        // Electron 语义：解密结果必须是对象/数组，否则视为无配置
+        let inner: Value = serde_json::from_str(&plain).ok()?;
+        (inner.is_object() || inner.is_array()).then_some(inner)
+    } else {
+        (parsed.is_object() || parsed.is_array()).then_some(parsed)
+    }
+}
+
+// DPAPI（Windows 凭据保护 API）：同用户其他进程读不出明文。
+// 无附加熵，对齐 Electron safeStorage 的 Windows 分支；分配出的 buffer 由调用方 LocalFree 释放。
+
+#[cfg(windows)]
+fn dpapi_protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+    use windows::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    
+    use windows::core::PCWSTR;
+
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: plain.len() as u32,
+        pbData: plain.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    // windows crate 0.62: CryptProtectData returns Result<(), Error> (not BOOL)
+    let result = unsafe { CryptProtectData(&input, PCWSTR::null(), None, None, None, 0, &mut output) };
+    if let Err(e) = result {
+        return Err(format!("CryptProtectData: {e}"));
+    }
+    let vec = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    unsafe { LocalFree(Some(HLOCAL(output.pbData as *const _ as _))) };
+    Ok(vec)
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(cipher_b64: &str) -> Option<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+
+    use base64::Engine;
+    let cipher = base64::engine::general_purpose::STANDARD.decode(cipher_b64).ok()?;
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: cipher.len() as u32,
+        pbData: cipher.as_ptr() as *mut u8,
+    };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    // 6-param signature in windows 0.62 (no prompt-struct param)
+    let result = unsafe { CryptUnprotectData(&input, None, None, None, None, 0, &mut output) };
+    if let Err(e) = result {
+        eprintln!("[tauri] DPAPI decrypt failed: {e}");
+        return None;
+    }
+    let vec = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    unsafe { LocalFree(Some(HLOCAL(output.pbData as *const _ as _))) };
+    Some(vec)
 }
 
 // ── 外链 / boot ──
@@ -199,5 +291,51 @@ mod tests {
     #[test]
     fn sanitize_allows_16_hex_fingerprint() {
         assert_eq!(sanitize_book_id("0123456789abcdef").unwrap(), "0123456789abcdef");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn credential_envelope_roundtrip() {
+        use super::{seal, unseal};
+        use serde_json::json;
+        let value = json!({"url": "https://dav.example.com", "password": "secret123", "nested": {"a": 1}});
+        let sealed = seal(&value);
+        assert!(sealed.contains("\"enc\":true"), "seal must produce encrypted envelope: {sealed}");
+        assert!(!sealed.contains("secret123"), "ciphertext must not leak plaintext: {sealed}");
+        assert_eq!(unseal(&sealed), Some(value));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn credential_envelope_rejects_corrupt() {
+        use super::unseal;
+        // Bad base64 and truncated ciphertext both map to "no config" (None), no panic
+        for bad in [
+            r#"{"v":1,"enc":true,"data":"!!!"}"#,
+            r#"{"v":1,"enc":true,"data":"AAAA"}"#,
+            r#"{"v":1,"enc":true}"#,
+        ] {
+            assert_eq!(unseal(bad), None, "corrupt envelope must be None: {bad}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn credential_plaintext_compat() {
+        use super::unseal;
+        use serde_json::json;
+        // Legacy plaintext JSON still reads (object/array), non-JSON returns None
+        assert_eq!(unseal(r#"{"password":"p"}"#), Some(json!({"password": "p"})));
+        assert_eq!(unseal("[1,2,3]"), Some(json!([1, 2, 3])));
+        assert_eq!(unseal("not json"), None);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn credential_plaintext_roundtrip_on_non_windows() {
+        use super::{seal, unseal};
+        use serde_json::json;
+        let value = json!({"password": "p"});
+        assert_eq!(unseal(&seal(&value)), Some(value));
     }
 }
