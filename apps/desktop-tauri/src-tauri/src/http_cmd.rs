@@ -6,8 +6,6 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use url::Url;
 
-const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
-
 /// 全局复用连接池（不设总超时——按请求经 RequestBuilder::timeout 指定）；
 /// 每请求新建 Client 会丢 TLS 会话复用（受限域名逐请求握手的实测浪费）。
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -32,14 +30,26 @@ pub struct HttpFetchInput {
     #[serde(default)]
     pub response_type: Option<String>,
     /// 显式 UA（mobile userAgent 通道）；缺省补 Chrome UA——Electron 渲染层 fetch
-    /// 自带 Chromium UA，Tauri 全量分流后由这里补齐同等身份（m.lrts.me 等对
+    /// 自带 Chromium UA，Tauri 全量分流后由这里补齐同等身份（m.lrts.me 犯过
     /// 非浏览器 UA 返回 500，端到端验收实测）。
     #[serde(default)]
     pub user_agent: Option<String>,
+    /// 响应体上限（字节）。缺省 8MiB 防失控兜底（P4 发布门槛「64MiB 窄化」，ADR 0004
+    /// 第 9 条：64MiB 是相对 Electron 无上限的刻意窄化）；EPG gz 等大载荷由调用方
+    /// 显式放宽（HttpRequestOptions.maxBodyBytes 透传），硬顶 64MiB。
+    #[serde(default)]
+    pub max_body_bytes: Option<u64>,
 }
 
 fn default_method() -> String { "GET".into() }
 fn default_timeout() -> u64 { 12000 }
+
+/// 生效上限：缺省 8MiB，clamp 到 [1KiB, 64MiB]（防调用方传 0/负值绕过兜底）。
+pub fn effective_max_body_bytes(raw: Option<u64>) -> usize {
+    const DEFAULT: u64 = 8 * 1024 * 1024;
+    const HARD_CAP: u64 = 64 * 1024 * 1024;
+    raw.unwrap_or(DEFAULT).clamp(1024, HARD_CAP) as usize
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,10 +118,11 @@ pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
+    let max_body = effective_max_body_bytes(input.max_body_bytes);
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        if bytes.len() + chunk.len() > MAX_BODY_BYTES {
-            return Err("响应超过 64 MiB 上限".into());
+        if bytes.len() + chunk.len() > max_body {
+            return Err(format!("响应超过 {} MiB 上限", max_body / (1024 * 1024)));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -184,6 +195,7 @@ fn decode_text_by_charset(bytes: &[u8], ct: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::validate_http_url;
+    use super::effective_max_body_bytes;
 
     #[test]
     fn accepts_http_and_https() {
@@ -196,5 +208,14 @@ mod tests {
         assert!(validate_http_url("file:///etc/passwd").is_err());
         assert!(validate_http_url("https://user:pass@example.com").is_err());
         assert!(validate_http_url("notaurl").is_err());
+    }
+
+    #[test]
+    fn body_limit_defaults_and_clamps() {
+        // 缺省 8MiB（防失控兜底）；显式 64MiB（EPG opt-in）放行；越界 clamp
+        assert_eq!(effective_max_body_bytes(None), 8 * 1024 * 1024);
+        assert_eq!(effective_max_body_bytes(Some(64 * 1024 * 1024)), 64 * 1024 * 1024);
+        assert_eq!(effective_max_body_bytes(Some(0)), 1024);
+        assert_eq!(effective_max_body_bytes(Some((70 * 1024 * 1024) as u64)), 64 * 1024 * 1024);
     }
 }
