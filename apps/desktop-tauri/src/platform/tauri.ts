@@ -20,6 +20,8 @@ export function createTauriPlatform(): DesktopPlatform {
     forceNetworkBridge: true,
   }
 
+  let probeCounter = 0
+
   function unsupported(what: string): never {
     // 用户可见文案（toast/弹窗直出）：不用开发计划语言（审核 I-P1-8）
     throw new DesktopPlatformError('unsupported', `${what}在此版本暂未开放`, false)
@@ -78,7 +80,46 @@ export function createTauriPlatform(): DesktopPlatform {
       // DoH 是 Electron 主进程专属能力（undici dispatcher）；Tauri P2 无对应面，按禁用处理
       getDohConfig: async () => undefined,
       setDohConfig: async () => ({ ok: false }),
-      speedTest: url => invoke('http_fetch', { input: { url, method: 'GET', timeoutMs: 6000 } }).then(r => (r as any)?.data),
+      // 频道测速（P4）：Rust channel_speed_test 命令（DNS 判 IP 族 + Range 0-1 首字节延迟），
+      // 语义对齐 Electron zplayer:channel-speed-test {ok, latency, ipVersion?}
+      speedTest: url => invoke('channel_speed_test', { url }) as Promise<{ ok: boolean, latency?: number, ipVersion?: string, error?: string }>,
+      // 探测桥（P4 探测下沉唯一缝）：http_fetch 前缀模式（maxReadBytes 读够即断流）+
+      // cancelKey（AbortSignal → http_fetch_cancel 映射）+ finalUrl/bytesRead 回传
+      probeFetch: async (req) => {
+        const startedAt = Date.now()
+        const cancelKey = `probe-${++probeCounter}`
+        const onAbort = () => { void invoke('http_fetch_cancel', { cancelKey }).catch(() => {}) }
+        req.signal?.addEventListener('abort', onAbort)
+        try {
+          const r = await invoke<{
+            statusCode: number
+            data: unknown
+            contentType?: string
+            finalUrl?: string
+            bytesRead?: number
+          }>('http_fetch', {
+            input: {
+              url: req.url,
+              method: 'GET',
+              headers: req.range ? { Range: req.range } : {},
+              timeoutMs: req.timeoutMs,
+              maxReadBytes: req.maxBytes,
+              cancelKey,
+            },
+          })
+          return {
+            status: r.statusCode,
+            bodyText: typeof r.data === 'string' ? r.data : String(r.data ?? ''),
+            contentType: r.contentType,
+            finalUrl: r.finalUrl || req.url,
+            bytesRead: r.bytesRead ?? 0,
+            elapsedMs: Date.now() - startedAt,
+          }
+        }
+        finally {
+          req.signal?.removeEventListener('abort', onAbort)
+        }
+      },
     },
     window: {
       minimize: () => { void invoke('window_minimize') },
@@ -130,6 +171,19 @@ export function createTauriPlatform(): DesktopPlatform {
       getDohConfig: async () => undefined,
       setDohConfig: async () => ({ ok: false }),
       speedTest: async () => unsupported('测速'),
+      probeFetch: async (req) => {
+        const r = await invoke<{ statusCode: number, data: unknown, contentType?: string, finalUrl?: string, bytesRead?: number }>('http_fetch', {
+          input: { url: req.url, method: 'GET', headers: req.range ? { Range: req.range } : {}, timeoutMs: req.timeoutMs, maxReadBytes: req.maxBytes },
+        })
+        return {
+          status: r.statusCode,
+          bodyText: typeof r.data === 'string' ? r.data : String(r.data ?? ''),
+          contentType: r.contentType,
+          finalUrl: r.finalUrl || req.url,
+          bytesRead: r.bytesRead ?? 0,
+          elapsedMs: 0,
+        }
+      },
     }, capabilities),
     legacy: legacyStub,
   }

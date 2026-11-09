@@ -1,9 +1,11 @@
 // P2 Rust 命令层：平台桥的 Rust 侧实现（替代 P0 探针——按 ADR 0004 红线探针不复用）。
 // http_fetch：与 Electron ipc-fetch 语义对齐的通用 HTTP（无 CORS 限制、可带任意头）。
+// P4：max_read_bytes 前缀模式（探测桥下沉，读够即断流）+ cancel_key 取消面 +
+// final_url/bytes_read 回传（重定向落点与实读字节，ChannelProbeResponse 消费）。
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use url::Url;
 
 /// 全局复用连接池（不设总超时——按请求经 RequestBuilder::timeout 指定）；
@@ -39,6 +41,14 @@ pub struct HttpFetchInput {
     /// 显式放宽（HttpRequestOptions.maxBodyBytes 透传），硬顶 64MiB。
     #[serde(default)]
     pub max_body_bytes: Option<u64>,
+    /// 前缀模式（探测桥下沉）：读够 N 字节即 drop response 断流——上游忽略 Range
+    /// 回整包时止损（channel-probe/quality-probe 渲染层 readPrefix 同语义）。
+    #[serde(default)]
+    pub max_read_bytes: Option<u64>,
+    /// 取消键：注册进 CANCEL_MAP，http_fetch_cancel 命令按 key abort 在途任务
+    /// （探测批量取消 signal → key 映射在 tauri.ts 桥层完成）。
+    #[serde(default)]
+    pub cancel_key: Option<String>,
 }
 
 fn default_method() -> String { "GET".into() }
@@ -59,6 +69,10 @@ pub struct HttpFetchOutput {
     pub content_type: Option<String>,
     pub etag: Option<String>,
     pub date: Option<String>,
+    /// 重定向落点（response.url()；无重定向 = 原 URL）——ChannelProbeResponse.finalUrl 消费
+    pub final_url: Option<String>,
+    /// 实读字节数（前缀模式 < 上限时 = 实际响应大小）——吞吐采样消费
+    pub bytes_read: Option<u64>,
 }
 
 /// URL 校验：http/https only（渲染层不可借道 file/自定义 scheme），拒绝内嵌凭据。
@@ -76,8 +90,45 @@ pub fn validate_http_url(raw: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+// 取消面：cancel_key → Notify 信号。http_fetch 与取消信号 select 竞速，取消侧
+// notify_waiters 触发后 inner future 被 drop（reqwest response 随之断开连接）。
+// 探测批量取消语义（spec §6.1 显式取消要求）。
+type CancelSignal = std::sync::Arc<tokio::sync::Notify>;
+static CANCEL_MAP: LazyLock<Mutex<HashMap<String, CancelSignal>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
 #[tauri::command]
 pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String> {
+    let cancel_key = input.cancel_key.clone();
+    match &cancel_key {
+        Some(key) => {
+            let notify = std::sync::Arc::new(tokio::sync::Notify::new());
+            CANCEL_MAP.lock().unwrap().insert(key.clone(), notify.clone());
+            tokio::select! {
+                result = do_http_fetch(input) => {
+                    CANCEL_MAP.lock().unwrap().remove(key);
+                    result
+                }
+                _ = notify.notified() => {
+                    CANCEL_MAP.lock().unwrap().remove(key);
+                    Err("cancelled: aborted via http_fetch_cancel".into())
+                }
+            }
+        }
+        None => do_http_fetch(input).await,
+    }
+}
+
+/// 按 cancel_key 中止在途请求（探测批量取消、未来 SSE/长轮询共用）。
+#[tauri::command]
+pub async fn http_fetch_cancel(cancel_key: String) -> Result<bool, String> {
+    let notify = CANCEL_MAP.lock().unwrap().remove(&cancel_key);
+    Ok(notify.is_some_and(|n| {
+        n.notify_waiters();
+        true
+    }))
+}
+
+async fn do_http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String> {
     let url = validate_http_url(&input.url)?;
     let method = input.method.to_uppercase();
     if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "OPTIONS" | "PROPFIND" | "PROPPATCH" | "MKCOL") {
@@ -119,13 +170,21 @@ pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
     let max_body = effective_max_body_bytes(input.max_body_bytes);
+    let max_read = input.max_read_bytes.map(|n| n as usize);
     let mut bytes = Vec::new();
+    let mut bytes_read: usize = 0;
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        bytes_read += chunk.len();
+        // 前缀模式：读够即 break（response drop 断开连接，同渲染层 readPrefix cancel 语义）
+        if max_read.is_some_and(|n| bytes_read >= n) {
+            break;
+        }
         if bytes.len() + chunk.len() > max_body {
             return Err(format!("响应超过 {} MiB 上限", max_body / (1024 * 1024)));
         }
         bytes.extend_from_slice(&chunk);
     }
+    let final_url = response.url().to_string();
     // arraybuffer → base64（渲染层 base64ToBytes 还原）；文本/JSON → 对齐 Electron
     // ipc-fetch 的 decodeIpcFetchBody 语义：JSON 解析为对象、非 JSON 按 charset（含
     // HTML meta 嗅探）解码——adapter 层 `resp.list` 直接解构依赖 data 是对象。
@@ -134,7 +193,77 @@ pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String
     } else {
         decode_body_like_ipc_fetch(&bytes, content_type.as_deref())
     };
-    Ok(HttpFetchOutput { status_code, data, content_type, etag, date })
+    Ok(HttpFetchOutput { status_code, data, content_type, etag, date, final_url: Some(final_url), bytes_read: Some(bytes_read as u64) })
+}
+
+// ── 频道测速（P4：语义对齐 Electron main.js zplayer:channel-speed-test） ──
+// {ok, latency, ipVersion: 'IPv4'|'IPv6'|'unknown', error?}：DNS 判 IP 族 →
+// GET Range bytes=0-1、5s 超时量首字节延迟 → 2xx 判 ok；读到第一块即断流
+// （2026-09 审计 3.6：IPTV 上游忽略 Range 时防持续拉整段）。
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelSpeedResult {
+    pub ok: bool,
+    pub latency: Option<u64>,
+    pub ip_version: Option<String>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn channel_speed_test(url: String) -> ChannelSpeedResult {
+    let t0 = std::time::Instant::now();
+    let fail = |error: String, latency: Option<u64>| ChannelSpeedResult {
+        ok: false,
+        latency,
+        ip_version: None,
+        error: Some(error),
+    };
+    let Ok(url) = Url::parse(&url) else {
+        return fail("invalid url".into(), None);
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return fail("invalid url".into(), None);
+    }
+    let host = url.host_str().unwrap_or("").to_string();
+    let port = if url.scheme() == "https" { 443u16 } else { 80u16 };
+    // DNS 判 IP 族：spawn_blocking（std ToSocketAddrs 是阻塞调用，不占 tokio worker）
+    let dns_host = host.clone();
+    let dns = tauri::async_runtime::spawn_blocking(move || -> (bool, bool) {
+        use std::net::ToSocketAddrs;
+        match (dns_host.as_str(), port).to_socket_addrs() {
+            Ok(addrs) => addrs.fold((false, false), |acc, a| {
+                (acc.0 || a.is_ipv4(), acc.1 || a.is_ipv6())
+            }),
+            Err(_) => (false, false),
+        }
+    })
+    .await
+    .unwrap_or((false, false));
+    let ip_version = match dns {
+        (true, true) | (false, false) => "unknown",
+        (true, false) => "IPv4",
+        (false, true) => "IPv6",
+    }
+    .to_string();
+    let request = HTTP_CLIENT
+        .get(url)
+        .header(reqwest::header::RANGE, "bytes=0-1")
+        .timeout(std::time::Duration::from_secs(5));
+    match request.send().await {
+        Ok(mut resp) => {
+            let latency = t0.elapsed().as_millis() as u64;
+            // 读一块即断流（IPTV 忽略 Range 防护）；Range 0-1 正常只回 2 字节
+            let _ = resp.chunk().await;
+            let ok = resp.status().is_success();
+            if ok {
+                ChannelSpeedResult { ok: true, latency: Some(latency), ip_version: Some(ip_version), error: None }
+            } else {
+                fail(format!("HTTP {}", resp.status().as_u16()), Some(latency))
+            }
+        }
+        Err(e) => fail(e.to_string(), Some(t0.elapsed().as_millis() as u64)),
+    }
 }
 
 /// 与 Electron 渲染层 web fetch（http.ts fetchRequest 的响应处理）同语义的解码：

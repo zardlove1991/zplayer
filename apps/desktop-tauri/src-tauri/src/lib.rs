@@ -33,6 +33,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             http_cmd::http_fetch,
+            http_cmd::http_fetch_cancel,
+            http_cmd::channel_speed_test,
             app_cmds::window_minimize,
             app_cmds::window_maximize_toggle,
             app_cmds::window_close,

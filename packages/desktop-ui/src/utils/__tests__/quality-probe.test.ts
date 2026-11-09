@@ -7,6 +7,7 @@ import {
   bindPlaybackQuality,
   probeMasterQuality,
   probeQualityEntry,
+  setQualityProbeTransport,
 } from '../quality-probe'
 
 /** 造 Response：text 版 + 流式版（可指定 chunk 切分以测 readPrefix 截断）。 */
@@ -196,5 +197,44 @@ describe('bindPlaybackQuality（播放实测回写）', () => {
     const detach = bindPlaybackQuality(video, () => ({ siteId: '', vodId: 'v1' }))
     expect(store.get('', 'v1')).toBeUndefined()
     detach()
+  })
+})
+
+// P4 探测传输缝：setQualityProbeTransport 注入臂优先，null 复位回渲染层缺省臂
+describe('P4 probe transport injection', () => {
+  afterEach(() => setQualityProbeTransport(null))
+
+  it('注入臂接管探测（Tauri Rust 桥形态）', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    setQualityProbeTransport(async (req) => {
+      seen.push(req as unknown as Record<string, unknown>)
+      return {
+        status: 200,
+        bodyText: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x1080\nv1.m3u8',
+        contentType: 'application/vnd.apple.mpegurl',
+        finalUrl: req.url,
+        bytesRead: 64,
+        elapsedMs: 5,
+      }
+    })
+    const out = await probeMasterQuality('https://cdn.example.com/master.m3u8')
+    expect(out).toEqual({ kind: 'height', height: 1080 })
+    expect(seen[0]).toMatchObject({ url: 'https://cdn.example.com/master.m3u8', maxBytes: 64 * 1024 })
+  })
+
+  it('注入臂非 2xx 如实报错；null 复位回渲染层臂', async () => {
+    setQualityProbeTransport(async () => ({
+      status: 403,
+      bodyText: '',
+      contentType: undefined,
+      finalUrl: 'x',
+      bytesRead: 0,
+      elapsedMs: 1,
+    }))
+    expect(await probeMasterQuality('https://x/m3u8')).toEqual({ kind: 'error', error: 'HTTP 403' })
+    setQualityProbeTransport(null)
+    vi.stubGlobal('fetch', vi.fn(async () => makeResponse({ text: MASTER })))
+    expect(await probeMasterQuality('https://x/m3u8')).toEqual({ kind: 'height', height: 1080 })
+    vi.unstubAllGlobals()
   })
 })

@@ -17,6 +17,8 @@ base64 = "0.22"
 encoding_rs = "0.8"
 rfd = "0.15"
 open = "5"
+# cancel_key 取消面（Notify 信号竞速 + select! 宏）
+tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
 # DPAPI credential encryption (P4 release gate, ADR 0004 item 9)

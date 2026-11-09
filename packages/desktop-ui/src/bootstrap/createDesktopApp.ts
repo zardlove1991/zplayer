@@ -11,8 +11,9 @@ import { FetchHttpClient, proxyUrl, proxyResourceUrl, streamRequest } from '../a
 import { setVideoCachePlatform } from '@zplayer/shared/video-cache'
 import { setDesktopPlatform, getDesktopPlatform } from '../platform/current'
 import type { DesktopPlatform } from '../platform/types'
-// 频道探活传输层（批次 F）：渲染层 fetch 实现 shared ChannelProbeTransport
+// 频道探活传输层（批次 F，P4 走 probeFetch 缝）+ 画质探测传输注入缝
 import { installChannelProbeTransport } from '../utils/channel-probe-transport'
+import { setQualityProbeTransport } from '../utils/quality-probe'
 import { createUniGlobal } from '../uni-global'
 import '../style.css'
 // UnoCSS 按需生成的虚拟样式表（shortcuts/theme 见 packages/app-core/uno.config.ts）
@@ -81,10 +82,11 @@ export function createLocalStoragePlatform() {
 }
 
 export function mountDesktopApplication(platform: DesktopPlatform) {
-  // 注入频道探活传输层（批次 F）：Live 页分片级探活入口由此可用（TV/mobile 不注入则入口隐藏）。
-  // forceNetworkBridge 壳（Tauri）不注入——渲染层 fetch 探活必 CORS 失败把频道全部
-  // 误判「失效」（审计 C-P1）；P4 下沉走 Rust 桥后再开。
-  if (!platform.capabilities.forceNetworkBridge) installChannelProbeTransport()
+  // 注入探测传输层（P4 探测下沉收编）：两壳统一走 platform.network.probeFetch 缝
+  // （Electron 臂=渲染层 fetch readPrefix、Tauri 臂=Rust http_fetch 前缀模式），
+  // Live 页探活与换源面板画质徽标在 Tauri 壳同步解锁。
+  installChannelProbeTransport()
+  setQualityProbeTransport(req => platform.network.probeFetch(req))
 
   // 注入 AppPlatformConfig：app-core 共享视图的平台差异。
 // imageUrl 走 proxyResourceUrl（原样返回，受限域图片由组件内 IPC data-url 处理）；
@@ -97,11 +99,9 @@ setAppPlatform({
   mediaStreamUrl: platform.capabilities.forceNetworkBridge ? buildStreamProxyUrl : undefined,
   imageUrl: proxyResourceUrl,
   syncAfterMutation: scheduleDataSync,
-  // 频道测速走 Electron IPC（TV 无此能力，共享 Live 页不渲染测速入口）。
-  // legacy 桥不可用（如纯浏览器跑 desktop 前端）时降级为失败结果，避免 throw。
-  liveSpeedTest: url => (getDesktopPlatform().capabilities.legacyServices
-    ? getDesktopPlatform().legacy.invoke('zplayer:channel-speed-test', url)
-    : Promise.resolve({ ok: false, error: 'legacy bridge unavailable' })),
+  // 频道测速（P4 统一缝）：两壳 network.speedTest 同语义（Electron=zplayer:channel-speed-test
+  // IPC、Tauri=channel_speed_test Rust 命令），legacyServices 分支删除。
+  liveSpeedTest: url => getDesktopPlatform().network.speedTest(url),
   // 源健康详情用 NPopover（TV 因焦点穿透风险关闭）
   liveHealthPopover: true,
   // 详情页跳播放器：desktop Player 只吃当前线路 urls+flag，从共享页给的全线路 routes 降解
