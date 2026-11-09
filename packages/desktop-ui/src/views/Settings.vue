@@ -152,7 +152,7 @@ function goSection(section: string) {
 </template>
 
 <style scoped>
-/* 高度锁死在 content-area 内、两栏各自内滚：左导航（23 项，小窗口下高过视口）
+/* 高度锁死在 content-area 内、两栏各自内滚：左导航（25 项，小窗口下高过视口）
    与右内容不再作为整体把外层 .content-area 撑出整页滚动 */
 .settings-page {
   display: flex;

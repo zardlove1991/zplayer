@@ -332,7 +332,7 @@ pub async fn cache_cancel_download(token: String) -> Result<bool, String> {
     Ok(match signal {
         Some(sig) => {
             sig.cancelled.store(true, Ordering::SeqCst);
-            sig.notify.notify_waiters();
+            sig.notify.notify_one();
             true
         }
         None => false,

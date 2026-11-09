@@ -43,6 +43,8 @@ export async function rendererProbeFetch(req: PlatformProbeRequest): Promise<Pla
   const start = Date.now()
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
+  // 已中止的调用短路（审核 P2：批量探活共享 signal 时的滞留监听/定时器）
+  if (req.signal?.aborted) throw new Error('Aborted')
   req.signal?.addEventListener('abort', onOuterAbort)
   let timedOut = false
   const timer = setTimeout(() => {
@@ -75,5 +77,10 @@ export async function rendererProbeFetch(req: PlatformProbeRequest): Promise<Pla
   catch (e: unknown) {
     if (timedOut) throw new Error('Request timeout')
     throw e
+  }
+  finally {
+    // 批量探活共享 signal：每次探测必须摘除自己的监听（审核 P2：监听器滞留泄漏）
+    clearTimeout(timer)
+    req.signal?.removeEventListener('abort', onOuterAbort)
   }
 }

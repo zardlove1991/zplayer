@@ -11,8 +11,11 @@ import { Readable } from 'stream'
 // 误把两行 import 合并引入的回归（此前 import { pipeline } from 'stream/promises'）
 import { pipeline } from 'stream/promises'
 // P4：buildResourceHeaders 收编 host-policy.js 唯一实现（fs-adapter 渲染层注入
-// Tauri 缓存下载头与主进程同权，Rust 不建第二份表——P3 单一事实源红线）
+// Tauri 缓存下载头与主进程同权，Rust 不建第二份表——P3 单一事实源红线）。
+// re-export 保旧 import 面（ipc-fetch-service/main.js/share-server/测试四消费方）——
+// P4 审核抓到的 P0：删本地实现时漏了这四个下游 import，ESM 链接期 MISSING_EXPORT。
 import { buildResourceHeaders } from '../../../packages/desktop-ui/src/platform/host-policy.js'
+export { buildResourceHeaders }
 
 /** 进行中的下载 token → AbortController，renderer cancel 时中止。 */
 const activeDownloads = new Map()

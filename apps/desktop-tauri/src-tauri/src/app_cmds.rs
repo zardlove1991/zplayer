@@ -137,7 +137,9 @@ pub fn write_atomic(path: PathBuf, bytes: &[u8], max_bytes: usize) -> Result<(),
     if bytes.len() > max_bytes {
         return Err("内容超过大小上限".into());
     }
-    let tmp = path.with_extension("tmp");
+    // tmp 名唯一（审核 P2：固定 tmp 名在同路径并发写时第二次 rename NotFound 假报错；
+    // 对齐 Electron cache-protocol-service 的 Date.now()+random 唯一 tmp 语义）
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| format!("写入失败: {e}"))?;
     if let Err(e) = std::fs::rename(&tmp, &path) {
         let _ = std::fs::remove_file(&tmp);
@@ -160,6 +162,24 @@ pub fn config_store_get(app: tauri::AppHandle, key: String) -> Result<Option<Val
 #[tauri::command(async)]
 pub fn config_store_set(app: tauri::AppHandle, key: String, value: Value) -> Result<(), String> {
     let path = config_store_path(&app, &key)?;
+    // 空配置 = 删除语义，逐键对齐 Electron set handler 谓词（webdav: !config.url 即删
+    // main.js L508-521；github: !config.token 即删 L541-544）——清空表单保存不留含
+    // 密码/token 的加密残档（审核 P2：隐私残留面）
+    let required: Option<&str> = match key.as_str() {
+        "webdav" => Some("url"),
+        "github" => Some("token"),
+        _ => None,
+    };
+    let should_delete = match required {
+        Some(field) => value.get(field).and_then(|v| v.as_str()).map(|s| s.is_empty()).unwrap_or(true),
+        None => !value.is_object(),
+    };
+    if should_delete {
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|e| format!("删除失败: {e}"))?;
+        }
+        return Ok(());
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

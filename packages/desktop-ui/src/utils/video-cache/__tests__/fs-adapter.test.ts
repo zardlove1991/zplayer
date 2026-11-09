@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createVideoCachePlatform, toFileUrl } from '../fs-adapter'
+import { setDesktopPlatform, resetDesktopPlatformForTest } from '@/platform/current'
+import { createFakePlatform } from '../../../../test/fake-platform'
 import type { DesktopCapabilities, DesktopLegacyBridge, DesktopNetworkBridge } from '@/platform/types'
 
 /**
@@ -97,5 +99,33 @@ describe('desktop fs-adapter fsIo 契约', () => {
   it('scope A 确认恒 true（桌面不计费流量，语义不变）', async () => {
     const videoCachePlatform = buildPlatform()
     await expect(videoCachePlatform.ui.confirmMeteredDownload()).resolves.toBe(true)
+  })
+})
+
+describe('toFileUrl forceNetworkBridge 形态（Tauri 回归锁）', () => {
+  afterEach(() => {
+    resetDesktopPlatformForTest()
+  })
+
+  it('forceNetworkBridge: true 平台返回 http://zplayercache.localhost/<enc> 形态（中文/空格编码与 Electron 形态一致，仅协议前缀差异）', () => {
+    setDesktopPlatform(createFakePlatform({
+      capabilities: {
+        settingsNavigation: true,
+        videoCache: true,
+        localNovel: true,
+        updater: true,
+        globalShortcuts: true,
+        legacyServices: true,
+        forceNetworkBridge: true,
+      },
+    }).platform)
+    expect(toFileUrl('zplayer-cache/剧 (a1b2c3)/EP01-第一集/manifest.m3u8'))
+      .toBe(`http://zplayercache.localhost/zplayer-cache/${encodeURIComponent('剧')}%20(${encodeURIComponent('a1b2c3')})/${encodeURIComponent('EP01-第一集')}/manifest.m3u8`)
+    expect(toFileUrl('music/song 1.mp4')).toBe(`http://zplayercache.localhost/music/${encodeURIComponent('song 1.mp4')}`)
+  })
+
+  it('注入无 forceNetworkBridge 的平台（Electron 形态）仍为 zplayer-cache://local 形态', () => {
+    setDesktopPlatform(createFakePlatform().platform)
+    expect(toFileUrl('a/b/c.m3u8')).toBe('zplayer-cache://local/a/b/c.m3u8')
   })
 })

@@ -92,7 +92,8 @@ pub fn validate_http_url(raw: &str) -> Result<Url, String> {
 }
 
 // 取消面：cancel_key → Notify 信号。http_fetch 与取消信号 select 竞速，取消侧
-// notify_waiters 触发后 inner future 被 drop（reqwest response 随之断开连接）。
+// notify_one 触发后 inner future 被 drop（reqwest response 随之断开连接）；notify_one
+// 存 permit——cancel 落在 insert 与 select 注册之间的竞态窗口也能被迟到 notified() 收到（审核 P2）。
 // 探测批量取消语义（spec §6.1 显式取消要求）。
 type CancelSignal = std::sync::Arc<tokio::sync::Notify>;
 static CANCEL_MAP: LazyLock<Mutex<HashMap<String, CancelSignal>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -124,7 +125,7 @@ pub async fn http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String
 pub async fn http_fetch_cancel(cancel_key: String) -> Result<bool, String> {
     let notify = CANCEL_MAP.lock().unwrap().remove(&cancel_key);
     Ok(notify.is_some_and(|n| {
-        n.notify_waiters();
+        n.notify_one();
         true
     }))
 }
@@ -176,21 +177,30 @@ async fn do_http_fetch(input: HttpFetchInput) -> Result<HttpFetchOutput, String>
     let mut bytes_read: usize = 0;
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         bytes_read += chunk.len();
-        // 前缀模式：读够即 break（response drop 断开连接，同渲染层 readPrefix cancel 语义）
-        if max_read.is_some_and(|n| bytes_read >= n) {
-            break;
+        bytes.extend_from_slice(&chunk);
+        // 前缀模式：截到 maxReadBytes 即 break（response drop 断流）。跨阈值 chunk 截断
+        // 保留——Electron 臂 readPrefix「先截再解码」同语义（审核 P1：break 先于 extend
+        // 会丢跨阈值 chunk，上游忽略 Range 回整包时 bodyText 变空串，探测链误判）
+        if let Some(n) = max_read {
+            if bytes.len() >= n {
+                bytes.truncate(n);
+                break;
+            }
         }
-        if bytes.len() + chunk.len() > max_body {
+        if bytes.len() > max_body {
             return Err(format!("响应超过 {} MiB 上限", max_body / (1024 * 1024)));
         }
-        bytes.extend_from_slice(&chunk);
     }
     let final_url = response.url().to_string();
     // arraybuffer → base64（渲染层 base64ToBytes 还原）；文本/JSON → 对齐 Electron
     // ipc-fetch 的 decodeIpcFetchBody 语义：JSON 解析为对象、非 JSON 按 charset（含
     // HTML meta 嗅探）解码——adapter 层 `resp.list` 直接解构依赖 data 是对象。
+    // 前缀模式（探测桥）跳过 JSON 嗅探直通文本：探测消费方只做 #EXTM3U/HTML/CT 判定，
+    // `{` 开头文本被 parse 成对象会让 bodyText 变 "[object Object]"（审核 P2 卫生项）。
     let data = if input.response_type.as_deref() == Some("arraybuffer") {
         serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(&bytes))
+    } else if max_read.is_some() {
+        serde_json::Value::String(decode_text_by_charset(&bytes, content_type.as_deref().unwrap_or("")))
     } else {
         decode_body_like_ipc_fetch(&bytes, content_type.as_deref())
     };
@@ -241,14 +251,17 @@ pub async fn channel_speed_test(url: String) -> ChannelSpeedResult {
     })
     .await
     .unwrap_or((false, false));
+    // 双栈口径对齐 Electron main.js L1462（双栈 → IPv4；仅 v6 → IPv6）
     let ip_version = match dns {
-        (true, true) | (false, false) => "unknown",
-        (true, false) => "IPv4",
         (false, true) => "IPv6",
+        _ => "IPv4",
     }
     .to_string();
     let request = HTTP_CLIENT
         .get(url)
+        // 缺省 Chrome UA（reqwest 不发 UA 头；UA 门禁型 IPTV/CDN 无 UA 必 403/500——
+        // Electron 基准经 buildResourceHeaders 恒注入，审核 P1 抓到漏项）
+        .header(reqwest::header::USER_AGENT, reqwest::header::HeaderValue::from_static("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"))
         .header(reqwest::header::RANGE, "bytes=0-1")
         .timeout(std::time::Duration::from_secs(5));
     match request.send().await {
@@ -256,7 +269,10 @@ pub async fn channel_speed_test(url: String) -> ChannelSpeedResult {
             let latency = t0.elapsed().as_millis() as u64;
             // 读一块即断流（IPTV 忽略 Range 防护）；Range 0-1 正常只回 2 字节
             let _ = resp.chunk().await;
-            let ok = resp.status().is_success();
+            // ok 判据对齐 Electron main.js L1477：只认 200/206/302（reqwest 已跟随重定向，
+            // 302 不可达；不收窄会把 204/202 误判 ok）
+            let status = resp.status().as_u16();
+            let ok = status == 200 || status == 206 || status == 302;
             if ok {
                 ChannelSpeedResult { ok: true, latency: Some(latency), ip_version: Some(ip_version), error: None }
             } else {

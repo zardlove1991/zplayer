@@ -4,9 +4,10 @@
 // 按 spec P2 范围 capability 关闭（P4/P5 逐项对齐），对应调用抛稳定错误。
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { DesktopPlatform, DesktopLegacyBridge, DesktopInvokeChannel } from '@zplayer/desktop-ui'
+import type { DesktopPlatform, DesktopLegacyBridge, DesktopInvokeChannel, DesktopNetworkBridge } from '@zplayer/desktop-ui'
 import { DesktopPlatformError } from '@zplayer/desktop-ui'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
+import { buildResourceHeaders } from '../../../../packages/desktop-ui/src/platform/host-policy.js'
 
 export function createTauriPlatform(): DesktopPlatform {
   const capabilities = {
@@ -105,6 +106,48 @@ export function createTauriPlatform(): DesktopPlatform {
     },
   }
 
+  // 探测桥 Tauri 臂（P4，审核 P2 收编）：单一实现双消费（主 network 桥 + videoCache
+  // 工厂内嵌桥），不复制第二份。host-policy 补 UA/Referer（B站 CDN 等防盗链源探测
+  // 403 防）；错误套 toPlatformError（'Request timeout' 前缀——两壳超时分类启发式依赖）。
+  const tauriProbeFetch: DesktopNetworkBridge['probeFetch'] = async (req) => {
+    const startedAt = Date.now()
+    const cancelKey = `probe-${++probeCounter}`
+    const onAbort = () => { void invoke('http_fetch_cancel', { cancelKey }).catch(() => {}) }
+    req.signal?.addEventListener('abort', onAbort)
+    try {
+      const r = await invoke<{
+        statusCode: number
+        data: unknown
+        contentType?: string
+        finalUrl?: string
+        bytesRead?: number
+      }>('http_fetch', {
+        input: {
+          url: req.url,
+          method: 'GET',
+          headers: { ...buildResourceHeaders(req.url), ...(req.range ? { Range: req.range } : {}) },
+          timeoutMs: req.timeoutMs,
+          maxReadBytes: req.maxBytes,
+          cancelKey,
+        },
+      })
+      return {
+        status: r.statusCode,
+        bodyText: typeof r.data === 'string' ? r.data : String(r.data ?? ''),
+        contentType: r.contentType,
+        finalUrl: r.finalUrl || req.url,
+        bytesRead: r.bytesRead ?? 0,
+        elapsedMs: Date.now() - startedAt,
+      }
+    }
+    catch (err) {
+      throw toPlatformError(err)
+    }
+    finally {
+      req.signal?.removeEventListener('abort', onAbort)
+    }
+  }
+
   return {
     capabilities,
     network: {
@@ -119,6 +162,8 @@ export function createTauriPlatform(): DesktopPlatform {
               timeoutMs: options.timeout || 12000,
               responseType: options.responseType,
               userAgent: options.userAgent,
+              // 响应体上限透传（P4 窄化契约）：EPG gz 64MiB opt-in 等；缺省 Rust 侧 8MiB
+              maxBodyBytes: options.maxBodyBytes,
             },
           })
         }
@@ -134,41 +179,7 @@ export function createTauriPlatform(): DesktopPlatform {
       speedTest: url => invoke('channel_speed_test', { url }) as Promise<{ ok: boolean, latency?: number, ipVersion?: string, error?: string }>,
       // 探测桥（P4 探测下沉唯一缝）：http_fetch 前缀模式（maxReadBytes 读够即断流）+
       // cancelKey（AbortSignal → http_fetch_cancel 映射）+ finalUrl/bytesRead 回传
-      probeFetch: async (req) => {
-        const startedAt = Date.now()
-        const cancelKey = `probe-${++probeCounter}`
-        const onAbort = () => { void invoke('http_fetch_cancel', { cancelKey }).catch(() => {}) }
-        req.signal?.addEventListener('abort', onAbort)
-        try {
-          const r = await invoke<{
-            statusCode: number
-            data: unknown
-            contentType?: string
-            finalUrl?: string
-            bytesRead?: number
-          }>('http_fetch', {
-            input: {
-              url: req.url,
-              method: 'GET',
-              headers: req.range ? { Range: req.range } : {},
-              timeoutMs: req.timeoutMs,
-              maxReadBytes: req.maxBytes,
-              cancelKey,
-            },
-          })
-          return {
-            status: r.statusCode,
-            bodyText: typeof r.data === 'string' ? r.data : String(r.data ?? ''),
-            contentType: r.contentType,
-            finalUrl: r.finalUrl || req.url,
-            bytesRead: r.bytesRead ?? 0,
-            elapsedMs: Date.now() - startedAt,
-          }
-        }
-        finally {
-          req.signal?.removeEventListener('abort', onAbort)
-        }
-      },
+      probeFetch: tauriProbeFetch,
     },
     window: {
       minimize: () => { void invoke('window_minimize') },
@@ -220,19 +231,8 @@ export function createTauriPlatform(): DesktopPlatform {
       getDohConfig: async () => undefined,
       setDohConfig: async () => ({ ok: false }),
       speedTest: async () => unsupported('测速'),
-      probeFetch: async (req) => {
-        const r = await invoke<{ statusCode: number, data: unknown, contentType?: string, finalUrl?: string, bytesRead?: number }>('http_fetch', {
-          input: { url: req.url, method: 'GET', headers: req.range ? { Range: req.range } : {}, timeoutMs: req.timeoutMs, maxReadBytes: req.maxBytes },
-        })
-        return {
-          status: r.statusCode,
-          bodyText: typeof r.data === 'string' ? r.data : String(r.data ?? ''),
-          contentType: r.contentType,
-          finalUrl: r.finalUrl || req.url,
-          bytesRead: r.bytesRead ?? 0,
-          elapsedMs: 0,
-        }
-      },
+      // 探测臂与主 network 桥共用同一实现（审核 P2：两份实现迟早漂移）
+      probeFetch: tauriProbeFetch,
     }, capabilities),
     legacy: legacyStub,
   }
