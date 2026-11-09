@@ -32,8 +32,16 @@ fn embed_test_windows_manifest() {
 </assembly>
 "#;
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR");
+    // cargo 内部变量 + 编译期常量文件名，无穿越通道；空串守卫 + 写后规范化包含校验
+    // 是把「落点恒在 OUT_DIR 内」的不变量显式化（空 OUT_DIR 会让 join 落到 CWD 相对路径）
+    if out_dir.is_empty() {
+        panic!("OUT_DIR is empty");
+    }
     let manifest_path = std::path::Path::new(&out_dir).join("test-common-controls.manifest");
     std::fs::write(&manifest_path, MANIFEST_XML).expect("write test manifest");
+    let canonical = manifest_path.canonicalize().expect("canonicalize manifest");
+    assert!(canonical.starts_with(std::path::Path::new(&out_dir).canonicalize().expect("canonicalize OUT_DIR")),
+        "manifest must stay inside OUT_DIR");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}", manifest_path.display());
