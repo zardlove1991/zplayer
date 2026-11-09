@@ -9162,6 +9162,4850 @@
           ]
         }
       ]
+    },
+    {
+      "type": "frame",
+      "id": "wdMVl",
+      "x": 2462,
+      "y": 0,
+      "name": "ZPlayer 音乐首页",
+      "clip": true,
+      "width": 1440,
+      "height": 988,
+      "fill": "$app-bg",
+      "cornerRadius": 14,
+      "layout": "none",
+      "children": [
+        {
+          "type": "frame",
+          "id": "M7Lpid",
+          "x": 0,
+          "y": 0,
+          "name": "Sidebar",
+          "width": 272,
+          "height": 988,
+          "fill": "$app-sidebar",
+          "stroke": "$app-border",
+          "strokeWidth": {
+            "right": 1
+          },
+          "layout": "vertical",
+          "padding": 16,
+          "children": [
+            {
+              "type": "frame",
+              "id": "na0pW",
+              "name": "Window Controls",
+              "height": 12,
+              "gap": 8,
+              "padding": [
+                0,
+                4
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "ellipse",
+                  "id": "DHX9V",
+                  "name": "Traffic Red",
+                  "fill": "#FF5F57",
+                  "width": 11,
+                  "height": 11
+                },
+                {
+                  "type": "ellipse",
+                  "id": "z4BOSM",
+                  "name": "Traffic Yellow",
+                  "fill": "#FEBC2E",
+                  "width": 11,
+                  "height": 11
+                },
+                {
+                  "type": "ellipse",
+                  "id": "oWUQS",
+                  "name": "Traffic Green",
+                  "fill": "#28C840",
+                  "width": 11,
+                  "height": 11
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "BV08T",
+              "name": "Spacer Brand",
+              "width": "fill_container",
+              "height": 28
+            },
+            {
+              "type": "frame",
+              "id": "AIgft",
+              "name": "Brand",
+              "height": 38,
+              "gap": 11,
+              "padding": [
+                0,
+                4
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "FnK9B",
+                  "name": "Logo Mark",
+                  "width": 36,
+                  "height": 36,
+                  "fill": {
+                    "type": "gradient",
+                    "gradientType": "linear",
+                    "enabled": true,
+                    "rotation": 270,
+                    "size": {
+                      "height": 1
+                    },
+                    "colors": [
+                      {
+                        "color": "#582CFF",
+                        "position": 0
+                      },
+                      {
+                        "color": "#BF40FF",
+                        "position": 1
+                      }
+                    ]
+                  },
+                  "cornerRadius": 10,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#582CFF66",
+                    "offset": {
+                      "x": 0,
+                      "y": 6
+                    },
+                    "blur": 18
+                  },
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "c0TgJ",
+                      "name": "Logo Glyph",
+                      "fill": "#FFFFFF",
+                      "content": "z",
+                      "fontFamily": "$font-heading",
+                      "fontSize": 22,
+                      "fontWeight": "700"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "pszXP",
+                  "name": "Wordmark",
+                  "fill": "$text-primary",
+                  "content": "ZPlayer",
+                  "fontFamily": "$font-heading",
+                  "fontSize": 19,
+                  "fontWeight": "700",
+                  "letterSpacing": 0.4
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "z6sHCQ",
+              "name": "Spacer Nav",
+              "width": "fill_container",
+              "height": 22
+            },
+            {
+              "type": "frame",
+              "id": "bHBTu",
+              "name": "Nav Group",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 2,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "gVdmQ",
+                  "name": "Nav Active 首页",
+                  "width": "fill_container",
+                  "height": 40,
+                  "fill": {
+                    "type": "gradient",
+                    "gradientType": "linear",
+                    "enabled": true,
+                    "rotation": 270,
+                    "size": {
+                      "height": 1
+                    },
+                    "colors": [
+                      {
+                        "color": "#3F3BF5",
+                        "position": 0
+                      },
+                      {
+                        "color": "#7B4DFF",
+                        "position": 1
+                      }
+                    ]
+                  },
+                  "cornerRadius": 10,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#4C3BFF66",
+                    "offset": {
+                      "x": 0,
+                      "y": 6
+                    },
+                    "blur": 20
+                  },
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "y35Y62",
+                      "name": "Icon 首页",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "house",
+                      "library": "lucide",
+                      "fill": "#FFFFFF"
+                    },
+                    {
+                      "type": "text",
+                      "id": "BsnJM",
+                      "name": "Label 首页",
+                      "fill": "#FFFFFF",
+                      "content": "首页",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "600"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "MsOx3",
+                  "name": "Nav 搜索",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "f1chTs",
+                      "name": "Icon 搜索",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "search",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "qgUUc",
+                      "name": "Label 搜索",
+                      "fill": "$text-muted",
+                      "content": "搜索",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "xAPfV",
+                  "name": "Nav 收藏",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "iGQYO",
+                      "name": "Icon 收藏",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "star",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "vuesH",
+                      "name": "Label 收藏",
+                      "fill": "$text-muted",
+                      "content": "收藏",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "HyWAt",
+                  "name": "Nav 直播",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "U0aRGD",
+                      "name": "Icon 直播",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "monitor-play",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "cQmSB",
+                      "name": "Label 直播",
+                      "fill": "$text-muted",
+                      "content": "直播",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "WVSa3",
+                  "name": "Nav 本地播放",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "J68mB",
+                      "name": "Icon 本地播放",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "folder",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "c8c4ho",
+                      "name": "Label 本地播放",
+                      "fill": "$text-muted",
+                      "content": "本地播放",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "a8FWJ",
+                  "name": "Nav 观影室",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "C9MgL",
+                      "name": "Icon 观影室",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "users",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "L3XDS1",
+                      "name": "Label 观影室",
+                      "fill": "$text-muted",
+                      "content": "观影室",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "V6ZBoC",
+              "name": "Section 音乐",
+              "width": "fill_container",
+              "height": 36,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "V5JFL",
+                  "name": "Section Label 音乐",
+                  "fill": "$app-faint",
+                  "content": "音乐",
+                  "fontFamily": "$font-cn",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "letterSpacing": 0.6
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "PW573",
+              "name": "Nav Group",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 2,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Fwpzb",
+                  "name": "Nav 音乐库",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "S6tdd",
+                      "name": "Icon 音乐库",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "music-3",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "rPPo9",
+                      "name": "Label 音乐库",
+                      "fill": "$text-muted",
+                      "content": "音乐库",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "OY1z4",
+                  "name": "Nav 音乐搜索",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "lARTZ",
+                      "name": "Icon 音乐搜索",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "search",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "yqiTr",
+                      "name": "Label 音乐搜索",
+                      "fill": "$text-muted",
+                      "content": "音乐搜索",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "OI9Jg",
+                  "name": "Nav 我的音乐",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "Y84ysC",
+                      "name": "Icon 我的音乐",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "heart",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "vvYxK",
+                      "name": "Label 我的音乐",
+                      "fill": "$text-muted",
+                      "content": "我的音乐",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Myqs4",
+              "name": "Section 漫画",
+              "width": "fill_container",
+              "height": 36,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "yh4dg",
+                  "name": "Section Label 漫画",
+                  "fill": "$app-faint",
+                  "content": "漫画",
+                  "fontFamily": "$font-cn",
+                  "fontSize": 12,
+                  "fontWeight": "normal",
+                  "letterSpacing": 0.6
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "vlTbL",
+              "name": "Nav Group",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 2,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "vDnAE",
+                  "name": "Nav 漫画库",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "bsmYF",
+                      "name": "Icon 漫画库",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "book-open",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "QrOis",
+                      "name": "Label 漫画库",
+                      "fill": "$text-muted",
+                      "content": "漫画库",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "w1DJ7",
+                  "name": "Nav 漫画分类",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "DiO62",
+                      "name": "Icon 漫画分类",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "layout-grid",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "CFyZb",
+                      "name": "Label 漫画分类",
+                      "fill": "$text-muted",
+                      "content": "漫画分类",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "t8Itrj",
+                  "name": "Nav 漫画搜索",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "FcFr5",
+                      "name": "Icon 漫画搜索",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "search",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "mhIVS",
+                      "name": "Label 漫画搜索",
+                      "fill": "$text-muted",
+                      "content": "漫画搜索",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "DVQuY",
+                  "name": "Nav 漫画排行",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "V5RpQ",
+                      "name": "Icon 漫画排行",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "star",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Kzlyf",
+                      "name": "Label 漫画排行",
+                      "fill": "$text-muted",
+                      "content": "漫画排行",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "rN1p5",
+                  "name": "Nav 书架",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "t8aE0b",
+                      "name": "Icon 书架",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "library",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Q04vPz",
+                      "name": "Label 书架",
+                      "fill": "$text-muted",
+                      "content": "书架",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "PftHQ",
+                  "name": "Nav 设置",
+                  "width": "fill_container",
+                  "height": 40,
+                  "cornerRadius": 10,
+                  "gap": 12,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "h75uQ1",
+                      "name": "Icon 设置",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "settings",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ksgdf",
+                      "name": "Label 设置",
+                      "fill": "$text-muted",
+                      "content": "设置",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "q6shqW",
+              "name": "Spacer Bottom",
+              "width": "fill_container",
+              "height": "fill_container"
+            },
+            {
+              "type": "frame",
+              "id": "WvgRo",
+              "name": "Source Selector",
+              "width": "fill_container",
+              "height": 44,
+              "fill": "$surface-1",
+              "cornerRadius": 10,
+              "stroke": "$app-border",
+              "strokeWidth": 1,
+              "gap": 10,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "ellipse",
+                  "id": "DSYz7",
+                  "name": "Source Dot",
+                  "fill": "$accent-3",
+                  "width": 7,
+                  "height": 7,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#00F2FFCC",
+                    "blur": 8
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "UUjQA",
+                  "name": "Source Name",
+                  "fill": "$text-muted",
+                  "content": "非凡资源",
+                  "fontFamily": "$font-cn",
+                  "fontSize": 12.5,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "B5gB3s",
+                  "name": "Spacer",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "icon",
+                  "id": "FgHVH",
+                  "name": "Chevron",
+                  "width": 14,
+                  "height": 14,
+                  "icon": "chevron-down",
+                  "library": "lucide",
+                  "fill": "$app-faint"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "lWPJx",
+          "x": 272,
+          "y": 0,
+          "name": "Main",
+          "width": 1168,
+          "height": 988,
+          "fill": "$app-bg",
+          "layout": "vertical",
+          "children": [
+            {
+              "type": "frame",
+              "id": "RlkPT",
+              "name": "Top Bar",
+              "width": "fill_container",
+              "height": 82,
+              "fill": "$app-bg",
+              "stroke": "$app-border",
+              "strokeWidth": {
+                "bottom": 1
+              },
+              "padding": [
+                0,
+                26
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ohSlM",
+                  "name": "Top Left",
+                  "gap": 16,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "O365lv",
+                      "name": "Collapse",
+                      "width": 19,
+                      "height": 19,
+                      "icon": "panel-left",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "X1iP2v",
+                      "name": "Page Title",
+                      "fill": "$text-primary",
+                      "content": "首页",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 20,
+                      "fontWeight": "600"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "e4FIFQ",
+                  "name": "Search Field",
+                  "width": 430,
+                  "height": 40,
+                  "fill": "$surface-1",
+                  "cornerRadius": 10,
+                  "stroke": "$app-border",
+                  "strokeWidth": 1,
+                  "gap": 10,
+                  "padding": [
+                    0,
+                    14
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "NlVZl",
+                      "name": "Search Icon",
+                      "width": 16,
+                      "height": 16,
+                      "icon": "search",
+                      "library": "lucide",
+                      "fill": "$app-faint"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ms13k",
+                      "name": "Placeholder",
+                      "fill": "$app-faint",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "搜索歌曲、歌手、专辑…",
+                      "fontFamily": "$font-cn",
+                      "fontSize": 13,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "rVG9f",
+                      "name": "Shortcut",
+                      "fill": "#FFFFFF0A",
+                      "cornerRadius": 5,
+                      "stroke": "#FFFFFF14",
+                      "strokeWidth": 1,
+                      "padding": [
+                        3,
+                        7
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "RVJpU",
+                          "name": "Shortcut Label",
+                          "fill": "$app-faint",
+                          "content": "Ctrl K",
+                          "fontFamily": "$font-mono",
+                          "fontSize": 10,
+                          "fontWeight": "normal",
+                          "letterSpacing": 0.4
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "T4hLhK",
+                  "name": "Top Right",
+                  "gap": 15,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "x4Jsf",
+                      "name": "Calendar",
+                      "width": 34,
+                      "height": 34,
+                      "cornerRadius": 8,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "QQOM0",
+                          "name": "Calendar Icon",
+                          "width": 18,
+                          "height": 18,
+                          "icon": "calendar",
+                          "library": "lucide",
+                          "fill": "$text-muted"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ra0Mt",
+                          "layoutPosition": "absolute",
+                          "x": 22,
+                          "y": -3,
+                          "name": "Cal Badge",
+                          "width": 17,
+                          "height": 17,
+                          "fill": "#FF4D4F",
+                          "cornerRadius": 9,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "VCarc",
+                              "name": "Cal Badge Text",
+                              "fill": "#FFFFFF",
+                              "content": "11",
+                              "fontFamily": "$font-mono",
+                              "fontSize": 9,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "Js1XL",
+                      "name": "Top Search",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "search",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "lXXB4",
+                      "name": "Recent Pill",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        12
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "jOt5Y",
+                          "name": "History Icon",
+                          "width": 15,
+                          "height": 15,
+                          "icon": "history",
+                          "library": "lucide",
+                          "fill": "$text-muted"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Nutgt",
+                          "name": "Recent Label",
+                          "fill": "$text-muted",
+                          "content": "最近播放",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Z6GON",
+                          "name": "Recent Count",
+                          "width": 18,
+                          "height": 18,
+                          "fill": "#3E3E8C",
+                          "cornerRadius": 9,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "iWQz9",
+                              "name": "Recent Count Text",
+                              "fill": "#D9D9FF",
+                              "content": "5",
+                              "fontFamily": "$font-mono",
+                              "fontSize": 10,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "POB61",
+                      "name": "Theme Sun",
+                      "width": 17,
+                      "height": 17,
+                      "icon": "sun",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "Sq0z2",
+                      "name": "Theme Moon",
+                      "width": 17,
+                      "height": 17,
+                      "icon": "moon",
+                      "library": "lucide",
+                      "fill": "$app-faint"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "APQn7",
+                      "name": "Weather",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "MFwPx",
+                          "name": "Weather Icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "cloud-sun",
+                          "library": "lucide",
+                          "fill": "$text-muted"
+                        },
+                        {
+                          "type": "text",
+                          "id": "TsQTV",
+                          "name": "Weather Temp",
+                          "fill": "$text-muted",
+                          "content": "10°",
+                          "fontFamily": "$font-body",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "AFgxx",
+                          "name": "Weather City",
+                          "fill": "$app-faint",
+                          "content": "南京",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "DZkI0",
+              "name": "Content",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "gap": 16,
+              "padding": [
+                20,
+                26
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "gI6SN",
+                  "name": "Hero Banner",
+                  "clip": true,
+                  "width": "fill_container",
+                  "height": 180,
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "images/generated.png",
+                    "mode": "cover"
+                  },
+                  "cornerRadius": 14,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fRPKa",
+                      "layoutPosition": "absolute",
+                      "x": 0,
+                      "y": 0,
+                      "name": "Hero Shade",
+                      "width": 1116,
+                      "height": 180,
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 270,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#08080DF2",
+                            "position": 0
+                          },
+                          {
+                            "color": "#08080DA6",
+                            "position": 0.42
+                          },
+                          {
+                            "color": "#08080D00",
+                            "position": 0.78
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "ellipse",
+                      "id": "TqxIJ",
+                      "layoutPosition": "absolute",
+                      "x": 760,
+                      "y": -70,
+                      "name": "Hero Glow",
+                      "fill": "#582CFF40",
+                      "width": 300,
+                      "height": 300,
+                      "effect": {
+                        "type": "blur",
+                        "radius": 70
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "b43bg",
+                      "layoutPosition": "absolute",
+                      "x": 30,
+                      "y": 22,
+                      "name": "Hero Text",
+                      "width": 640,
+                      "layout": "vertical",
+                      "gap": 9,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "sawlz",
+                          "name": "Hero Eyebrow",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "w9YlX4",
+                              "name": "Hero Dot",
+                              "fill": "$accent-3",
+                              "width": 6,
+                              "height": 6,
+                              "effect": {
+                                "type": "shadow",
+                                "shadowType": "outer",
+                                "color": "#00F2FFCC",
+                                "blur": 8
+                              }
+                            },
+                            {
+                              "type": "text",
+                              "id": "u1E6p",
+                              "name": "Hero Kicker",
+                              "fill": "$text-muted",
+                              "content": "编辑精选 · 每周四更新",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 12,
+                              "fontWeight": "normal",
+                              "letterSpacing": 0.8
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "PoOmz",
+                          "name": "Hero Title",
+                          "fill": "$text-primary",
+                          "content": "夜行城市：凌晨两点的电台",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 32,
+                          "fontWeight": "700",
+                          "letterSpacing": 0.2
+                        },
+                        {
+                          "type": "text",
+                          "id": "jA9bu",
+                          "name": "Hero Meta",
+                          "fill": "$app-faint",
+                          "content": "32 首 · 合成器流行 / 城市夜曲 / Lo-Fi",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "PgdUy",
+                          "name": "Hero Actions",
+                          "gap": 12,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Tntl7",
+                              "name": "Hero Play",
+                              "height": 36,
+                              "fill": {
+                                "type": "gradient",
+                                "gradientType": "linear",
+                                "enabled": true,
+                                "rotation": 270,
+                                "size": {
+                                  "height": 1
+                                },
+                                "colors": [
+                                  {
+                                    "color": "#582CFF",
+                                    "position": 0
+                                  },
+                                  {
+                                    "color": "#9B3BFF",
+                                    "position": 1
+                                  }
+                                ]
+                              },
+                              "cornerRadius": 18,
+                              "effect": {
+                                "type": "shadow",
+                                "shadowType": "outer",
+                                "color": "#582CFF80",
+                                "offset": {
+                                  "x": 0,
+                                  "y": 6
+                                },
+                                "blur": 18
+                              },
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                18
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "v4ni5",
+                                  "name": "Play Icon",
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "play",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFF"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "PUjBM",
+                                  "name": "Play Label",
+                                  "fill": "#FFFFFF",
+                                  "content": "播放全部",
+                                  "fontFamily": "$font-cn",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "600"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "s4kll",
+                              "name": "Hero Save",
+                              "height": 36,
+                              "fill": "#FFFFFF0F",
+                              "cornerRadius": 18,
+                              "stroke": "#FFFFFF1F",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "fT3kE",
+                                  "name": "Save Icon",
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "heart",
+                                  "library": "lucide",
+                                  "fill": "$text-primary"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "kBxgv",
+                                  "name": "Save Label",
+                                  "fill": "$text-primary",
+                                  "content": "收藏歌单",
+                                  "fontFamily": "$font-cn",
+                                  "fontSize": 12.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "j5sttp",
+                      "layoutPosition": "absolute",
+                      "x": 790,
+                      "y": 38,
+                      "name": "Hero Cover Left",
+                      "rotation": -9,
+                      "width": 110,
+                      "height": 110,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "images/generated-1.png",
+                        "mode": "cover"
+                      },
+                      "cornerRadius": 9,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#000000A6",
+                        "offset": {
+                          "x": 0,
+                          "y": 14
+                        },
+                        "blur": 30
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "jna3p",
+                      "layoutPosition": "absolute",
+                      "x": 952,
+                      "y": 44,
+                      "name": "Hero Cover Right",
+                      "rotation": 8,
+                      "width": 110,
+                      "height": 110,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "images/generated-3.png",
+                        "mode": "cover"
+                      },
+                      "cornerRadius": 9,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#000000A6",
+                        "offset": {
+                          "x": 0,
+                          "y": 14
+                        },
+                        "blur": 30
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ZzHKv",
+                      "layoutPosition": "absolute",
+                      "x": 856,
+                      "y": 24,
+                      "name": "Hero Cover Main",
+                      "width": 132,
+                      "height": 132,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "images/generated-2.png",
+                        "mode": "cover"
+                      },
+                      "cornerRadius": 10,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#000000CC",
+                        "offset": {
+                          "x": 0,
+                          "y": 18
+                        },
+                        "blur": 36
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "mDiVh",
+                      "layoutPosition": "absolute",
+                      "x": 1054,
+                      "y": 158,
+                      "name": "Hero Dots",
+                      "gap": 5,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "IXY2E",
+                          "name": "Dot 1",
+                          "fill": "#FFFFFF",
+                          "width": 16,
+                          "height": 5
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "LPjNv",
+                          "name": "Dot 2",
+                          "fill": "#FFFFFF40",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "QBqPz",
+                          "name": "Dot 3",
+                          "fill": "#FFFFFF40",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "N0VSw",
+                          "name": "Dot 4",
+                          "fill": "#FFFFFF40",
+                          "width": 5,
+                          "height": 5
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "W99oGv",
+                      "layoutPosition": "absolute",
+                      "x": 452,
+                      "y": 44,
+                      "name": "Hero Waveform",
+                      "opacity": 0.6,
+                      "width": 300,
+                      "height": 94,
+                      "gap": 5,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "V0nTZ2",
+                          "name": "Wave Bar 1",
+                          "opacity": 0.25,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 14
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "aqg9a",
+                          "name": "Wave Bar 2",
+                          "opacity": 0.5377059236589237,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 47
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "sj6uK",
+                          "name": "Wave Bar 3",
+                          "opacity": 0.48363078255088887,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 40
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "AOLNg",
+                          "name": "Wave Bar 4",
+                          "opacity": 0.426851970468915,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 34
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "DgFHY",
+                          "name": "Wave Bar 5",
+                          "opacity": 0.5577718834961733,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 49
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "MvWjF",
+                          "name": "Wave Bar 6",
+                          "opacity": 0.46989859648200016,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 39
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "afF5f",
+                          "name": "Wave Bar 7",
+                          "opacity": 0.38970716700532215,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 30
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "Oe5vQ",
+                          "name": "Wave Bar 8",
+                          "opacity": 0.5267816399348386,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 45
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "Aymp0",
+                          "name": "Wave Bar 9",
+                          "opacity": 0.4220712626057974,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 34
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "etfgS",
+                          "name": "Wave Bar 10",
+                          "opacity": 0.4892011651673052,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 41
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "Vkmdh",
+                          "name": "Wave Bar 11",
+                          "opacity": 0.588566566599219,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 52
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "QfKch",
+                          "name": "Wave Bar 12",
+                          "opacity": 0.33899120789729165,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 24
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "l4QXI",
+                          "name": "Wave Bar 13",
+                          "opacity": 0.47543507187284595,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 40
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "Xdpwy",
+                          "name": "Wave Bar 14",
+                          "opacity": 0.4643412971124453,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 38
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "UNfSQ",
+                          "name": "Wave Bar 15",
+                          "opacity": 0.4181730753249102,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 33
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "r2jWLY",
+                          "name": "Wave Bar 16",
+                          "opacity": 0.5741769658027283,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 51
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "bJlQr",
+                          "name": "Wave Bar 17",
+                          "opacity": 0.5415392020054242,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 47
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "UDHTj",
+                          "name": "Wave Bar 18",
+                          "opacity": 0.30489164175974737,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 20
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "JWxYZ",
+                          "name": "Wave Bar 19",
+                          "opacity": 0.48340438948636705,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 40
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "gUjbA",
+                          "name": "Wave Bar 20",
+                          "opacity": 0.40436954719364393,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 31
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "w6DjsW",
+                          "name": "Wave Bar 21",
+                          "opacity": 0.4801581473973679,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 40
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "h1fyes",
+                          "name": "Wave Bar 22",
+                          "opacity": 0.6251368758079352,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 57
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "KtsaR",
+                          "name": "Wave Bar 23",
+                          "opacity": 0.4237908907584139,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 34
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "p2DIh",
+                          "name": "Wave Bar 24",
+                          "opacity": 0.40515882068769604,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 32
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "j46IZN",
+                          "name": "Wave Bar 25",
+                          "opacity": 0.4329935643823495,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 35
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "h5ocp",
+                          "name": "Wave Bar 26",
+                          "opacity": 0.3963113144308019,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 31
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "w2OuU8",
+                          "name": "Wave Bar 27",
+                          "opacity": 0.5745419084192287,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 51
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "a9clf2",
+                          "name": "Wave Bar 28",
+                          "opacity": 0.601090268601377,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 54
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "z44Quu",
+                          "name": "Wave Bar 29",
+                          "opacity": 0.28043654703079707,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 17
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "er653",
+                          "name": "Wave Bar 30",
+                          "opacity": 0.430450853462738,
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 180,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#9B8BFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#00F2FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 3,
+                          "height": 34
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "afbpq",
+                  "name": "Genre Chips",
+                  "width": "fill_container",
+                  "height": 34,
+                  "gap": 8,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "QeYCO",
+                      "name": "Chip 推荐",
+                      "height": 34,
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 270,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#3F3BF5",
+                            "position": 0
+                          },
+                          {
+                            "color": "#7B4DFF",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": 10,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "zGLOw",
+                          "name": "Chip Label 推荐",
+                          "fill": "#FFFFFF",
+                          "content": "推荐",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "EBD4h",
+                      "name": "Chip 华语",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "GQK8e",
+                          "name": "Chip Label 华语",
+                          "fill": "$text-muted",
+                          "content": "华语",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "N0RI3",
+                      "name": "Chip 欧美",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "bPNwq",
+                          "name": "Chip Label 欧美",
+                          "fill": "$text-muted",
+                          "content": "欧美",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "rnoXo",
+                      "name": "Chip 日韩",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "VBAx5",
+                          "name": "Chip Label 日韩",
+                          "fill": "$text-muted",
+                          "content": "日韩",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "HwF23",
+                      "name": "Chip 电子",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "eFk1f",
+                          "name": "Chip Label 电子",
+                          "fill": "$text-muted",
+                          "content": "电子",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VN7qr",
+                      "name": "Chip 摇滚",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "ROUoR",
+                          "name": "Chip Label 摇滚",
+                          "fill": "$text-muted",
+                          "content": "摇滚",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "F8CZF",
+                      "name": "Chip 民谣",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "CGtHT",
+                          "name": "Chip Label 民谣",
+                          "fill": "$text-muted",
+                          "content": "民谣",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "DkBai",
+                      "name": "Chip 说唱",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Y0TEy",
+                          "name": "Chip Label 说唱",
+                          "fill": "$text-muted",
+                          "content": "说唱",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "pivdZ",
+                      "name": "Chip 古风",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "aA7Lw",
+                          "name": "Chip Label 古风",
+                          "fill": "$text-muted",
+                          "content": "古风",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "X3ywcl",
+                      "name": "Chip 爵士",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "s7y3Ut",
+                          "name": "Chip Label 爵士",
+                          "fill": "$text-muted",
+                          "content": "爵士",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "wwjHc",
+                      "name": "Chip 轻音乐",
+                      "height": 34,
+                      "fill": "$surface-1",
+                      "cornerRadius": 10,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "padding": [
+                        0,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "wbzXQ",
+                          "name": "Chip Label 轻音乐",
+                          "fill": "$text-muted",
+                          "content": "轻音乐",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "xHPTp",
+                  "name": "Recommend Head",
+                  "width": "fill_container",
+                  "height": 24,
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "LLg7m",
+                      "name": "Recommend Title Group",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Y1s7nB",
+                          "name": "Recommend Title",
+                          "fill": "$text-primary",
+                          "content": "为你推荐",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 17,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "wdWtg",
+                          "name": "Recommend Tag",
+                          "height": 21,
+                          "fill": "#582CFF1F",
+                          "cornerRadius": 6,
+                          "stroke": "#8B6BFF33",
+                          "strokeWidth": 1,
+                          "padding": [
+                            0,
+                            8
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "oYW2M",
+                              "name": "Recommend Tag Label",
+                              "fill": "#B3A6FF",
+                              "content": "跟着你的口味",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 11,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "IrNJJ",
+                      "name": "Recommend More",
+                      "gap": 4,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "upO4d",
+                          "name": "Recommend More Label",
+                          "fill": "$app-faint",
+                          "content": "全部歌单",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "HcaRz",
+                          "name": "Recommend More Icon",
+                          "width": 13,
+                          "height": 13,
+                          "icon": "chevron-right",
+                          "library": "lucide",
+                          "fill": "$app-faint"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "vVkBe",
+                  "name": "Playlist Grid",
+                  "width": "fill_container",
+                  "gap": 18,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "tI1Wq",
+                      "name": "Playlist 夜色低空飞行",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "O5RQU",
+                          "name": "Cover 夜色低空飞行",
+                          "clip": true,
+                          "width": "fill_container",
+                          "height": 209,
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "images/generated-2.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": 12,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "HFFGQ",
+                              "layoutPosition": "absolute",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Cover Shade",
+                              "width": 209,
+                              "height": 209,
+                              "fill": {
+                                "type": "gradient",
+                                "gradientType": "linear",
+                                "enabled": true,
+                                "rotation": 180,
+                                "size": {
+                                  "height": 1
+                                },
+                                "colors": [
+                                  {
+                                    "color": "#00000000",
+                                    "position": 0.45
+                                  },
+                                  {
+                                    "color": "#00000099",
+                                    "position": 1
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Q9VfA",
+                              "layoutPosition": "absolute",
+                              "x": 164,
+                              "y": 164,
+                              "name": "Cover Play",
+                              "width": 32,
+                              "height": 32,
+                              "fill": "#00000080",
+                              "cornerRadius": 16,
+                              "effect": {
+                                "type": "background_blur",
+                                "radius": 8
+                              },
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "mG0Mk",
+                                  "name": "Cover Play Icon",
+                                  "width": 13,
+                                  "height": 13,
+                                  "icon": "play",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFF"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "fByna",
+                          "name": "Cover Text",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            9,
+                            2,
+                            0,
+                            2
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "bcWqC",
+                              "name": "Playlist Title",
+                              "fill": "$text-primary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "夜色低空飞行",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "vEwx2",
+                              "name": "Playlist Meta",
+                              "fill": "$app-faint",
+                              "content": "歌单 · 42 首",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "JULDy",
+                      "name": "Playlist 清晨的第三杯咖啡",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "twzia",
+                          "name": "Cover 清晨的第三杯咖啡",
+                          "clip": true,
+                          "width": "fill_container",
+                          "height": 209,
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "images/generated-1.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": 12,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "SrorI",
+                              "layoutPosition": "absolute",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Cover Shade",
+                              "width": 209,
+                              "height": 209,
+                              "fill": {
+                                "type": "gradient",
+                                "gradientType": "linear",
+                                "enabled": true,
+                                "rotation": 180,
+                                "size": {
+                                  "height": 1
+                                },
+                                "colors": [
+                                  {
+                                    "color": "#00000000",
+                                    "position": 0.45
+                                  },
+                                  {
+                                    "color": "#00000099",
+                                    "position": 1
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Kf5Zm",
+                              "layoutPosition": "absolute",
+                              "x": 164,
+                              "y": 164,
+                              "name": "Cover Play",
+                              "width": 32,
+                              "height": 32,
+                              "fill": "#00000080",
+                              "cornerRadius": 16,
+                              "effect": {
+                                "type": "background_blur",
+                                "radius": 8
+                              },
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "Mr22g",
+                                  "name": "Cover Play Icon",
+                                  "width": 13,
+                                  "height": 13,
+                                  "icon": "play",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFF"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "mGgu4",
+                          "name": "Cover Text",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            9,
+                            2,
+                            0,
+                            2
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "kLiMn",
+                              "name": "Playlist Title",
+                              "fill": "$text-primary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "清晨的第三杯咖啡",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "aOMXu",
+                              "name": "Playlist Meta",
+                              "fill": "$app-faint",
+                              "content": "歌单 · 36 首",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "s0HtF",
+                      "name": "Playlist 通勤路上的 95 分钟",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "BGw3O",
+                          "name": "Cover 通勤路上的 95 分钟",
+                          "clip": true,
+                          "width": "fill_container",
+                          "height": 209,
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "images/generated-5.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": 12,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "i6joE",
+                              "layoutPosition": "absolute",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Cover Shade",
+                              "width": 209,
+                              "height": 209,
+                              "fill": {
+                                "type": "gradient",
+                                "gradientType": "linear",
+                                "enabled": true,
+                                "rotation": 180,
+                                "size": {
+                                  "height": 1
+                                },
+                                "colors": [
+                                  {
+                                    "color": "#00000000",
+                                    "position": 0.45
+                                  },
+                                  {
+                                    "color": "#00000099",
+                                    "position": 1
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "bN9WQ",
+                              "layoutPosition": "absolute",
+                              "x": 164,
+                              "y": 164,
+                              "name": "Cover Play",
+                              "width": 32,
+                              "height": 32,
+                              "fill": "#00000080",
+                              "cornerRadius": 16,
+                              "effect": {
+                                "type": "background_blur",
+                                "radius": 8
+                              },
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "b0M4fO",
+                                  "name": "Cover Play Icon",
+                                  "width": 13,
+                                  "height": 13,
+                                  "icon": "play",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFF"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "WHzeg",
+                          "name": "Cover Text",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            9,
+                            2,
+                            0,
+                            2
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "WxMSy",
+                              "name": "Playlist Title",
+                              "fill": "$text-primary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "通勤路上的 95 分钟",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "swFch",
+                              "name": "Playlist Meta",
+                              "fill": "$app-faint",
+                              "content": "歌单 · 58 首",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "oMd8A",
+                      "name": "Playlist 雨落在窗台",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qFM8C",
+                          "name": "Cover 雨落在窗台",
+                          "clip": true,
+                          "width": "fill_container",
+                          "height": 209,
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "images/generated-3.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": 12,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "xBuiB",
+                              "layoutPosition": "absolute",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Cover Shade",
+                              "width": 209,
+                              "height": 209,
+                              "fill": {
+                                "type": "gradient",
+                                "gradientType": "linear",
+                                "enabled": true,
+                                "rotation": 180,
+                                "size": {
+                                  "height": 1
+                                },
+                                "colors": [
+                                  {
+                                    "color": "#00000000",
+                                    "position": 0.45
+                                  },
+                                  {
+                                    "color": "#00000099",
+                                    "position": 1
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "e0qU5J",
+                              "layoutPosition": "absolute",
+                              "x": 164,
+                              "y": 164,
+                              "name": "Cover Play",
+                              "width": 32,
+                              "height": 32,
+                              "fill": "#00000080",
+                              "cornerRadius": 16,
+                              "effect": {
+                                "type": "background_blur",
+                                "radius": 8
+                              },
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "u0Eed",
+                                  "name": "Cover Play Icon",
+                                  "width": 13,
+                                  "height": 13,
+                                  "icon": "play",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFF"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "qLNxR",
+                          "name": "Cover Text",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            9,
+                            2,
+                            0,
+                            2
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Cx45j",
+                              "name": "Playlist Title",
+                              "fill": "$text-primary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "雨落在窗台",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "C2u7DC",
+                              "name": "Playlist Meta",
+                              "fill": "$app-faint",
+                              "content": "歌单 · 27 首",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "YQygl",
+                      "name": "Playlist 山野与回声",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qH3Iq",
+                          "name": "Cover 山野与回声",
+                          "clip": true,
+                          "width": "fill_container",
+                          "height": 209,
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "images/generated-4.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": 12,
+                          "layout": "none",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "THOhO",
+                              "layoutPosition": "absolute",
+                              "x": 0,
+                              "y": 0,
+                              "name": "Cover Shade",
+                              "width": 209,
+                              "height": 209,
+                              "fill": {
+                                "type": "gradient",
+                                "gradientType": "linear",
+                                "enabled": true,
+                                "rotation": 180,
+                                "size": {
+                                  "height": 1
+                                },
+                                "colors": [
+                                  {
+                                    "color": "#00000000",
+                                    "position": 0.45
+                                  },
+                                  {
+                                    "color": "#00000099",
+                                    "position": 1
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ptnDo",
+                              "layoutPosition": "absolute",
+                              "x": 164,
+                              "y": 164,
+                              "name": "Cover Play",
+                              "width": 32,
+                              "height": 32,
+                              "fill": "#00000080",
+                              "cornerRadius": 16,
+                              "effect": {
+                                "type": "background_blur",
+                                "radius": 8
+                              },
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "NAZlV",
+                                  "name": "Cover Play Icon",
+                                  "width": 13,
+                                  "height": 13,
+                                  "icon": "play",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFF"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Rr33i",
+                          "name": "Cover Text",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            9,
+                            2,
+                            0,
+                            2
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "mGLFL",
+                              "name": "Playlist Title",
+                              "fill": "$text-primary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "山野与回声",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "weQGa",
+                              "name": "Playlist Meta",
+                              "fill": "$app-faint",
+                              "content": "歌单 · 31 首",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "gNNwK",
+                  "name": "Chart Head",
+                  "width": "fill_container",
+                  "height": 24,
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "eIkrB",
+                      "name": "Chart Title Group",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "TsH6j",
+                          "name": "Chart Title",
+                          "fill": "$text-primary",
+                          "content": "热门榜单",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 17,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "P5omCr",
+                          "name": "Live Tag",
+                          "height": 21,
+                          "fill": "#00F2FF14",
+                          "cornerRadius": 6,
+                          "stroke": "#00F2FF33",
+                          "strokeWidth": 1,
+                          "gap": 5,
+                          "padding": [
+                            0,
+                            8
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "f5HpW",
+                              "name": "Live Dot",
+                              "fill": "$accent-3",
+                              "width": 5,
+                              "height": 5
+                            },
+                            {
+                              "type": "text",
+                              "id": "TKDlc",
+                              "name": "Live Label",
+                              "fill": "#7FE9F2",
+                              "content": "实时更新",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 11,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ChQxM",
+                      "name": "Chart More",
+                      "gap": 4,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "m4qk2i",
+                          "name": "Chart More Label",
+                          "fill": "$app-faint",
+                          "content": "全部榜单",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "WeUuu",
+                          "name": "Chart More Icon",
+                          "width": 13,
+                          "height": 13,
+                          "icon": "chevron-right",
+                          "library": "lucide",
+                          "fill": "$app-faint"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "j2cq7B",
+                  "name": "Chart Row",
+                  "width": "fill_container",
+                  "height": 170,
+                  "gap": 18,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "NtkRI",
+                      "name": "Chart 飙升榜",
+                      "width": "fill_container",
+                      "fill": "$surface-1",
+                      "cornerRadius": 12,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "gap": 9,
+                      "padding": [
+                        13,
+                        14
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Tlk79",
+                          "name": "Chart Card Head",
+                          "width": "fill_container",
+                          "height": 20,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "U80yD",
+                              "name": "Chart Name 飙升榜",
+                              "fill": "$text-primary",
+                              "content": "飙升榜",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "q9Tf5",
+                              "name": "Chart Arrow 飙升榜",
+                              "width": 14,
+                              "height": 14,
+                              "icon": "chevron-right",
+                              "library": "lucide",
+                              "fill": "$app-faint"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "bdXrE",
+                          "name": "Chart List 飙升榜",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "fSjCA",
+                              "name": "Track 1 起风了",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "RlsFl",
+                                  "name": "Rank 1",
+                                  "fill": "#FFD166",
+                                  "content": "01",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "YYx1y",
+                                  "name": "Track Cover 起风了",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-2.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "fFhS2",
+                                  "name": "Track Text 起风了",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "TcI9A",
+                                      "name": "Track Title 起风了",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "起风了",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "PqGMV",
+                                      "name": "Track Artist 起风了",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "买辣椒也用券",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "YImPv",
+                                  "name": "Track Time 起风了",
+                                  "fill": "$app-faint",
+                                  "content": "05:11",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "h3wqob",
+                              "name": "Track 2 晴天",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "RWcBF",
+                                  "name": "Rank 2",
+                                  "fill": "#C9D2E3",
+                                  "content": "02",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "qUF6X",
+                                  "name": "Track Cover 晴天",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-4.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "MT2NZ",
+                                  "name": "Track Text 晴天",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "PkeTc",
+                                      "name": "Track Title 晴天",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "晴天",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "NPr8h",
+                                      "name": "Track Artist 晴天",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "周杰伦",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "gZ0sK",
+                                  "name": "Track Time 晴天",
+                                  "fill": "$app-faint",
+                                  "content": "04:29",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "mcgDE",
+                              "name": "Track 3 如果可以",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "e8SQo",
+                                  "name": "Rank 3",
+                                  "fill": "#E0A070",
+                                  "content": "03",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "HSwpU",
+                                  "name": "Track Cover 如果可以",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-5.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "AlCbO",
+                                  "name": "Track Text 如果可以",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "qIVNc",
+                                      "name": "Track Title 如果可以",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "如果可以",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "whZtk",
+                                      "name": "Track Artist 如果可以",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "韦礼安",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "LICMb",
+                                  "name": "Track Time 如果可以",
+                                  "fill": "$app-faint",
+                                  "content": "04:35",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "vwN0R",
+                      "name": "Chart 新歌榜",
+                      "width": "fill_container",
+                      "fill": "$surface-1",
+                      "cornerRadius": 12,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "gap": 9,
+                      "padding": [
+                        13,
+                        14
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "YLDnl",
+                          "name": "Chart Card Head",
+                          "width": "fill_container",
+                          "height": 20,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "KLKux",
+                              "name": "Chart Name 新歌榜",
+                              "fill": "$text-primary",
+                              "content": "新歌榜",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "AYPi9",
+                              "name": "Chart Arrow 新歌榜",
+                              "width": 14,
+                              "height": 14,
+                              "icon": "chevron-right",
+                              "library": "lucide",
+                              "fill": "$app-faint"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Q4Xg01",
+                          "name": "Chart List 新歌榜",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "iHxGA",
+                              "name": "Track 1 若月亮没来",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "H7Dtz",
+                                  "name": "Rank 1",
+                                  "fill": "#FFD166",
+                                  "content": "01",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "VHapr",
+                                  "name": "Track Cover 若月亮没来",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-1.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "al3am",
+                                  "name": "Track Text 若月亮没来",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "Yjr85",
+                                      "name": "Track Title 若月亮没来",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "若月亮没来",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "xrXcM",
+                                      "name": "Track Artist 若月亮没来",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "王宇宙Leto",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "XPmFy",
+                                  "name": "Track Time 若月亮没来",
+                                  "fill": "$app-faint",
+                                  "content": "03:28",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "R4mlk",
+                              "name": "Track 2 关于你",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "GpaR2",
+                                  "name": "Rank 2",
+                                  "fill": "#C9D2E3",
+                                  "content": "02",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "FXaQm",
+                                  "name": "Track Cover 关于你",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-3.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "VrwFU",
+                                  "name": "Track Text 关于你",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "qJDH8",
+                                      "name": "Track Title 关于你",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "关于你",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "ebGDR",
+                                      "name": "Track Artist 关于你",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "周深",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "I1drN",
+                                  "name": "Track Time 关于你",
+                                  "fill": "$app-faint",
+                                  "content": "04:12",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "W1ySzJ",
+                              "name": "Track 3 光亮",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "WXmKW",
+                                  "name": "Rank 3",
+                                  "fill": "#E0A070",
+                                  "content": "03",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "aF6cy",
+                                  "name": "Track Cover 光亮",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-2.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "QclGs",
+                                  "name": "Track Text 光亮",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "UCseX",
+                                      "name": "Track Title 光亮",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "光亮",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "zgAFL",
+                                      "name": "Track Artist 光亮",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "周深",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "tpIw1",
+                                  "name": "Track Time 光亮",
+                                  "fill": "$app-faint",
+                                  "content": "03:48",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "W1zMC8",
+                      "name": "Chart 原创榜",
+                      "width": "fill_container",
+                      "fill": "$surface-1",
+                      "cornerRadius": 12,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "gap": 9,
+                      "padding": [
+                        13,
+                        14
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "gFhlX",
+                          "name": "Chart Card Head",
+                          "width": "fill_container",
+                          "height": 20,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "oPrdN",
+                              "name": "Chart Name 原创榜",
+                              "fill": "$text-primary",
+                              "content": "原创榜",
+                              "fontFamily": "$font-cn",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "Cuyyi",
+                              "name": "Chart Arrow 原创榜",
+                              "width": 14,
+                              "height": 14,
+                              "icon": "chevron-right",
+                              "library": "lucide",
+                              "fill": "$app-faint"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Z7hY9O",
+                          "name": "Chart List 原创榜",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "zBAv6",
+                              "name": "Track 1 罗生门",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "bNRtY",
+                                  "name": "Rank 1",
+                                  "fill": "#FFD166",
+                                  "content": "01",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "OnKkf",
+                                  "name": "Track Cover 罗生门",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-5.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "n9bgw",
+                                  "name": "Track Text 罗生门",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "k3W72",
+                                      "name": "Track Title 罗生门",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "罗生门",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "c8iDk",
+                                      "name": "Track Artist 罗生门",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "梨冻紧",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "cK0df",
+                                  "name": "Track Time 罗生门",
+                                  "fill": "$app-faint",
+                                  "content": "03:56",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "c5sIx",
+                              "name": "Track 2 悬溺",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "aCh7n",
+                                  "name": "Rank 2",
+                                  "fill": "#C9D2E3",
+                                  "content": "02",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "pRJ8t",
+                                  "name": "Track Cover 悬溺",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-1.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "OErR0",
+                                  "name": "Track Text 悬溺",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "F1Y1rX",
+                                      "name": "Track Title 悬溺",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "悬溺",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "QGq6g",
+                                      "name": "Track Artist 悬溺",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "葛东琪",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "FZoXs",
+                                  "name": "Track Time 悬溺",
+                                  "fill": "$app-faint",
+                                  "content": "03:17",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LjgqJ",
+                              "name": "Track 3 春不晚",
+                              "width": "fill_container",
+                              "height": 32,
+                              "gap": 9,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Z8mZ5",
+                                  "name": "Rank 3",
+                                  "fill": "#E0A070",
+                                  "content": "03",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "ZxCLj",
+                                  "name": "Track Cover 春不晚",
+                                  "width": 32,
+                                  "height": 32,
+                                  "fill": {
+                                    "type": "image",
+                                    "enabled": true,
+                                    "url": "images/generated-4.png",
+                                    "mode": "cover"
+                                  },
+                                  "cornerRadius": 5
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "yO7GC",
+                                  "name": "Track Text 春不晚",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 1,
+                                  "justifyContent": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "EMPU2",
+                                      "name": "Track Title 春不晚",
+                                      "fill": "$text-primary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "春不晚",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "fTicz",
+                                      "name": "Track Artist 春不晚",
+                                      "fill": "$app-faint",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "张靓颖",
+                                      "fontFamily": "$font-cn",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "WJm3O",
+                                  "name": "Track Time 春不晚",
+                                  "fill": "$app-faint",
+                                  "content": "04:02",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "jDI50",
+              "name": "Player Bar",
+              "width": "fill_container",
+              "height": 95,
+              "fill": "#0A0A10",
+              "stroke": "$app-border",
+              "strokeWidth": {
+                "top": 1
+              },
+              "padding": [
+                0,
+                26
+              ],
+              "justifyContent": "space_between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "jFHPC",
+                  "name": "Now Playing",
+                  "width": 290,
+                  "gap": 12,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "vnS0I",
+                      "name": "Now Cover",
+                      "width": 52,
+                      "height": 52,
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "images/generated-2.png",
+                        "mode": "cover"
+                      },
+                      "cornerRadius": 8
+                    },
+                    {
+                      "type": "frame",
+                      "id": "va8ul",
+                      "name": "Now Text",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 3,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "HNvFx",
+                          "name": "Now Title",
+                          "fill": "$text-primary",
+                          "content": "起风了",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 13,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "YC0Eq",
+                          "name": "Now Artist",
+                          "fill": "$app-faint",
+                          "content": "买辣椒也用券",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "FiSqD",
+                      "name": "Now Like",
+                      "width": 16,
+                      "height": 16,
+                      "icon": "heart",
+                      "library": "lucide",
+                      "fill": "$app-faint"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "XUuhI",
+                  "name": "Transport",
+                  "gap": 16,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "SPeWr",
+                      "name": "Queue Icon",
+                      "width": 17,
+                      "height": 17,
+                      "icon": "list-music",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "X4ugb",
+                      "name": "Previous",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "skip-back",
+                      "library": "lucide",
+                      "fill": "$text-primary"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "m0Tt3c",
+                      "name": "Play Button",
+                      "width": 42,
+                      "height": 42,
+                      "fill": {
+                        "type": "gradient",
+                        "gradientType": "linear",
+                        "enabled": true,
+                        "rotation": 270,
+                        "size": {
+                          "height": 1
+                        },
+                        "colors": [
+                          {
+                            "color": "#582CFF",
+                            "position": 0
+                          },
+                          {
+                            "color": "#9B3BFF",
+                            "position": 1
+                          }
+                        ]
+                      },
+                      "cornerRadius": 21,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#582CFF73",
+                        "offset": {
+                          "x": 0,
+                          "y": 6
+                        },
+                        "blur": 18
+                      },
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "JBDkX",
+                          "name": "Play Button Icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "play",
+                          "library": "lucide",
+                          "fill": "#FFFFFF"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "Tc2Pl",
+                      "name": "Next",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "skip-forward",
+                      "library": "lucide",
+                      "fill": "$text-primary"
+                    },
+                    {
+                      "type": "text",
+                      "id": "bU48j",
+                      "name": "Elapsed",
+                      "fill": "$app-faint",
+                      "content": "0:48",
+                      "fontFamily": "$font-mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "yuDiY",
+                      "name": "Progress",
+                      "width": 210,
+                      "height": 10,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "EbgmQ",
+                          "x": 0,
+                          "y": 3,
+                          "name": "Progress Track",
+                          "fill": "#FFFFFF14",
+                          "width": 210,
+                          "height": 4
+                        },
+                        {
+                          "type": "rectangle",
+                          "cornerRadius": 2,
+                          "id": "xE92L",
+                          "x": 0,
+                          "y": 3,
+                          "name": "Progress Fill",
+                          "fill": {
+                            "type": "gradient",
+                            "gradientType": "linear",
+                            "enabled": true,
+                            "rotation": 270,
+                            "size": {
+                              "height": 1
+                            },
+                            "colors": [
+                              {
+                                "color": "#582CFF",
+                                "position": 0
+                              },
+                              {
+                                "color": "#BF40FF",
+                                "position": 1
+                              }
+                            ]
+                          },
+                          "width": 88,
+                          "height": 4
+                        },
+                        {
+                          "type": "ellipse",
+                          "id": "xo89L",
+                          "x": 84,
+                          "y": 0.5,
+                          "name": "Progress Knob",
+                          "fill": "#FFFFFF",
+                          "width": 9,
+                          "height": 9,
+                          "effect": {
+                            "type": "shadow",
+                            "shadowType": "outer",
+                            "color": "#000000A6",
+                            "blur": 6
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "N94Wz",
+                      "name": "Duration",
+                      "fill": "$app-faint",
+                      "content": "4:11",
+                      "fontFamily": "$font-mono",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "V8WS3V",
+                  "name": "Player Extras",
+                  "gap": 16,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fBXTv",
+                      "name": "Quality",
+                      "height": 30,
+                      "fill": "$surface-1",
+                      "cornerRadius": 8,
+                      "stroke": "$app-border",
+                      "strokeWidth": 1,
+                      "gap": 6,
+                      "padding": [
+                        0,
+                        10
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "lzryT",
+                          "name": "Quality Label",
+                          "fill": "$text-muted",
+                          "content": "高品质",
+                          "fontFamily": "$font-cn",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "T6d6s",
+                          "name": "Quality Chevron",
+                          "width": 12,
+                          "height": 12,
+                          "icon": "chevron-down",
+                          "library": "lucide",
+                          "fill": "$app-faint"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "N2mqpI",
+                      "name": "Speed",
+                      "fill": "$text-muted",
+                      "content": "1x",
+                      "fontFamily": "$font-mono",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "M3cbv6",
+                      "name": "Lyrics Icon",
+                      "width": 17,
+                      "height": 17,
+                      "icon": "mic-vocal",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "y4lQei",
+                      "name": "Cast Icon",
+                      "width": 17,
+                      "height": 17,
+                      "icon": "monitor-speaker",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "uxMf7",
+                      "name": "Playlist Icon",
+                      "width": 17,
+                      "height": 17,
+                      "icon": "list-music",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "uX4Vk",
+                      "name": "Volume Icon",
+                      "width": 17,
+                      "height": 17,
+                      "icon": "volume-2",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "p5y6M",
+                      "name": "Collapse Player",
+                      "width": 16,
+                      "height": 16,
+                      "icon": "chevron-down",
+                      "library": "lucide",
+                      "fill": "$app-faint"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "variables": {
@@ -9220,6 +14064,30 @@
     "font-mono": {
       "type": "string",
       "value": "Fragment Mono"
+    },
+    "font-cn": {
+      "type": "string",
+      "value": "Noto Sans SC"
+    },
+    "app-bg": {
+      "type": "color",
+      "value": "#08080D"
+    },
+    "app-sidebar": {
+      "type": "color",
+      "value": "#0B0B12"
+    },
+    "app-border": {
+      "type": "color",
+      "value": "#1D1D28"
+    },
+    "app-accent": {
+      "type": "color",
+      "value": "#7A78FF"
+    },
+    "app-faint": {
+      "type": "color",
+      "value": "#8B8BA3"
     }
   },
   "fileToken": "ce61b129-db4f-4b8a-ae91-a1f9230f147e"
