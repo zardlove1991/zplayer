@@ -105,6 +105,7 @@ pub fn run() {
             app_cmds::window_maximize_toggle,
             app_cmds::window_close,
             app_cmds::window_is_maximized,
+            app_cmds::app_quit,
             app_cmds::novel_local_pick,
             app_cmds::novel_local_read,
             app_cmds::novel_local_save,
@@ -206,7 +207,12 @@ pub fn run() {
             // （对齐 Electron window-all-closed 的宠物守卫）；code:Some（app.exit 菜单
             // 退出/重启）不拦。
             tauri::RunEvent::ExitRequested { code: None, api, .. } => {
-                if app.get_webview_window(multiwindow_cmd::PET_LABEL).is_some() {
+                // 对齐 Electron window-all-closed（main.js L1849-1854）：darwin 全窗关后
+                // 保持 dock 驻留不退出；Windows/Linux 仅宠物窗存活（托盘常驻）才防退出。
+                // code:Some（app.exit 菜单退出/重启）不拦。
+                let keep_alive = cfg!(target_os = "macos")
+                    || app.get_webview_window(multiwindow_cmd::PET_LABEL).is_some();
+                if keep_alive {
                     api.prevent_exit();
                 }
             }

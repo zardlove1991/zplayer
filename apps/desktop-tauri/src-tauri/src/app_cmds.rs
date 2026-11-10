@@ -36,6 +36,14 @@ pub fn window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, String>
     window.is_maximized().map_err(|e| e.to_string())
 }
 
+/// 应用退出（对齐 Electron ipcMain.handle('app:quit') → app.quit()）：
+/// pet 窗右键「退出 ZPlayer」通道，主会话经 legacy 桥把 'app:quit' 映射到本命令。
+/// app.exit(0) 走 code:Some 的 ExitRequested，不被宠物守卫拦截。
+#[tauri::command]
+pub fn app_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 // ── 本地小说（appData/local-novels/<bookId>.txt） ──
 
 /// bookId 与 Electron 主进程 LOCAL_NOVEL_ID_RE 对齐（16 位 hex 指纹）——

@@ -83,7 +83,8 @@ function saveAIConfig() {
 }
 
 function onTogglePet(enabled: boolean) {
-  if (!getDesktopPlatform().capabilities.legacyServices) return
+  // P5.1 审核 P1：双条件（与 createDesktopApp 启动臂统一）——单条件在 Tauri 下开关死
+  if (!(getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow)) return
   // 关闭即销毁（批次 3）：只 hide 的话窗口进程仍在；开启经 pet-window:show 自动重建
   getDesktopPlatform().legacy.invoke(enabled ? 'pet-window:show' : 'pet-window:close')
 }

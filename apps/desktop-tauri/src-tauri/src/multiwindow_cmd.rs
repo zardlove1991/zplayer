@@ -24,6 +24,9 @@
 //! - 托盘：`TrayIconBuilder` 的 `show_menu_on_left_click(false)` + `on_menu_event` +
 //!   `on_tray_icon_event`（DoubleClick 仅 Windows）；菜单 `Menu::with_items` +
 //!   `MenuItem::with_id`。Electron 的 `displayBalloon`（主窗关闭提示气泡）无对应 API，省略。
+//! - reader 窗 target=_blank：Electron setWindowOpenHandler（http(s) 弹窗交系统浏览器）
+//!   无 Tauri 对应消费面，新窗请求静默拒绝——与 displayBalloon 同待遇登记（见
+//!   reader_window_open 文档），外开需求由渲染层 open_external 管线承担。
 //! - `Monitor::work_area()`（tauri 2.12.5 新增）等价 Electron workArea；坐标体系为物理像素
 //!   （Electron 是 DIP），pet-state.json 为本壳私有文件，全程存物理坐标自洽。
 
@@ -51,6 +54,13 @@ pub const READER_LABEL: &str = "reader";
 
 /// 深链协议（tauri 壳独立 scheme；Electron 壳用 zplayer://，两壳互不抢占注册表）。
 pub const DEEP_LINK_SCHEME: &str = "zplayer-tauri";
+
+/// dev 态 CDP 端口参数——与 tauri.dev.json 的 additionalBrowserArgs **手工同步**
+/// （AGENTS「两份必同改」的第三处）：WebView2 同进程所有窗共享 environment options，
+/// 逐窗参数必须完全一致，运行期建窗缺参即 0x8007139F（真机探针实证）。
+/// prod 下静态窗与运行期窗均无参数，天然一致，无需此常量。
+#[cfg(debug_assertions)]
+const DEV_BROWSER_ARGS: &str = "--remote-debugging-port=9333";
 
 /// 启动画面兜底（对齐 Electron SPLASH_MAX_MS：8s 预算推导见 main.js L74-76）。
 pub const SPLASH_MAX_MS: u64 = 8000;
@@ -272,8 +282,11 @@ fn is_172_16_31(host: &str) -> bool {
 // ── 深链（对齐 main.js L1650-1737 + zplayer:deep-link:take L828-841）──────────
 
 /// 解析深链 URL：hostname ∈ play|search|open（大小写不敏感）。
-/// 返回 (action, payload)：payload 为 None = 参数缺失（Electron 同口径只 show 主窗不 emit）。
-/// play 只放行 http/https 内层 URL（防 file:/javascript: 被播放器拉起，2026-09 审计 3.2）。
+/// 返回 (action, payload)：**已知动作一律 Some**——payload 为 None = 参数缺失或
+/// play 内层 URL 非 http(s)，窗口照常拉起（show+focus）只是不 emit（对齐 Electron
+/// handleDeepLink：参数校验只拦 send，不拦 ensureMainWindow+show）；None 仅留给
+/// 坏 URL/未知动作。play 只放行 http/https 内层 URL（防 file:/javascript: 被播放器
+/// 拉起，2026-09 审计 3.2）。
 pub fn parse_deep_link(raw: &str) -> Option<(String, Option<Value>)> {
     let u = url::Url::parse(raw).ok()?;
     let action = u.host_str()?.to_ascii_lowercase();
@@ -290,23 +303,15 @@ pub fn parse_deep_link(raw: &str) -> Option<(String, Option<Value>)> {
     };
     match action.as_str() {
         "play" => {
-            let url = param("url")?;
-            if !url.to_ascii_lowercase().starts_with("http://")
-                && !url.to_ascii_lowercase().starts_with("https://")
-            {
-                return None;
-            }
-            let name = param("name").unwrap_or_default();
-            Some((action, Some(json!({ "url": url, "name": name }))))
+            let payload = param("url").and_then(|url| {
+                let lower = url.to_ascii_lowercase();
+                (lower.starts_with("http://") || lower.starts_with("https://"))
+                    .then(|| json!({ "url": url, "name": param("name").unwrap_or_default() }))
+            });
+            Some((action, payload))
         }
-        "search" => {
-            let q = param("q")?;
-            Some((action, Some(json!({ "keyword": q }))))
-        }
-        "open" => {
-            let id = param("id")?;
-            Some((action, Some(json!({ "id": id }))))
-        }
+        "search" => Some((action, param("q").map(|q| json!({ "keyword": q })))),
+        "open" => Some((action, param("id").map(|id| json!({ "id": id })))),
         _ => None,
     }
 }
@@ -334,20 +339,27 @@ pub fn stash_cold_start_deep_link(app: &AppHandle) {
 /// 否则暂存给渲染层 deep_link_take 拉取（直推会撞监听器未挂载丢消息，对齐 Electron）。
 pub fn push_or_stash_deep_link(app: &AppHandle, raw: &str) {
     let Some((action, payload)) = parse_deep_link(raw) else {
-        eprintln!("[deep-link] failed to parse or non-public URL: {raw}");
+        eprintln!("[deep-link] failed to parse or unknown action: {raw}");
         return;
     };
     if !BOOT.main_ready.load(Ordering::SeqCst) {
         *DEEP_LINK_PENDING.lock().unwrap() = Some(raw.to_string());
         return;
     }
-    dispatch_deep_link(app, &action, payload);
+    dispatch_deep_link(app, &action, payload, raw);
 }
 
-fn dispatch_deep_link(app: &AppHandle, action: &str, payload: Option<Value>) {
+fn dispatch_deep_link(app: &AppHandle, action: &str, payload: Option<Value>, raw: &str) {
     let Some(win) = ensure_main_window(app) else {
         return;
     };
+    // P5.1 审核 P1-2：主窗已关 → ensure_main_window 刚重建，recreate 已把 main_ready
+    // 复位为 false——此时监听器未挂载，直推必丢。不提前 show，写回暂存交渲染层 take
+    // （对齐 Electron second-instance 分支的 pendingDeepLinkUrl 兜底）。
+    if !BOOT.main_ready.load(Ordering::SeqCst) {
+        *DEEP_LINK_PENDING.lock().unwrap() = Some(raw.to_string());
+        return;
+    }
     let _ = win.show();
     let _ = win.set_focus();
     if let Some(payload) = payload {
@@ -455,6 +467,9 @@ pub fn recreate_main_window(app: &AppHandle) -> Option<WebviewWindow> {
         .min_inner_size(900.0, 600.0)
         .decorations(false)
         .visible(false);
+    // dev 态 CDP 端口（红线：重建窗与 conf 静态窗同待遇，漏了 dev 关窗重建后调不了试）
+    #[cfg(debug_assertions)]
+    let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
     let win = match builder
         .on_page_load(|window, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
@@ -525,7 +540,8 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
 
     TrayIconBuilder::with_id("zplayer-tray")
         .icon(icon)
-        .tooltip("ZPlayer · Z宝 AI 助手")
+        // 双壳并存（Electron 壳 tooltip 是 "ZPlayer · Z宝 AI 助手"）托盘可区分
+        .tooltip("ZPlayer Tauri · Z宝 AI 助手")
         .menu(&menu)
         // 左键不出菜单（对齐 Electron setContextMenu 交互形态）；菜单常驻右键
         .show_menu_on_left_click(false)
@@ -669,6 +685,8 @@ fn create_pet_window(app: &AppHandle, show: bool) -> Result<(), String> {
                 let _ = window.show();
             }
         });
+    #[cfg(debug_assertions)]
+    let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
     let win = builder.build().map_err(|e| format!("pet 窗创建失败: {e}"))?;
     // 位置用物理坐标事后设置（builder.position 是逻辑像素，物理坐标跨缩放显示 bug 面）；
     // 窗口 visible:false 到 on_page_load Finished 才 show，跳位不可见
@@ -676,7 +694,11 @@ fn create_pet_window(app: &AppHandle, show: bool) -> Result<(), String> {
     let app2 = app.clone();
     win.on_window_event(move |event| {
         if let tauri::WindowEvent::Moved(pos) = event {
-            save_pet_state(&app2, pos.x, pos.y);
+            // fs 写离主线程（P5.1 审核 P2-4）：拖拽期间 Moved 高频触发，spawn_blocking
+            // 丢阻塞池，主线程只做事件分发（Electron savePetState 本就是异步 writeFile）
+            let app3 = app2.clone();
+            let (x, y) = (pos.x, pos.y);
+            tauri::async_runtime::spawn_blocking(move || save_pet_state(&app3, x, y));
         }
     });
     let _ = show; // show 语义由 on_page_load Finished 的 show 承载（ready-to-show 等价）
@@ -766,8 +788,17 @@ pub fn pet_window_set_size(app: AppHandle, width: Option<f64>, height: Option<f6
     let cy = pos.y as f64 + size.height as f64 / 2.0;
     if let Ok(Some(monitor)) = app.monitor_from_point(cx, cy) {
         let wa = monitor.work_area();
-        let nx = pos.x.clamp(wa.position.x, wa.position.x + wa.size.width as i32 - size.width as i32);
-        let ny = pos.y.clamp(wa.position.y, wa.position.y + wa.size.height as i32 - size.height as i32);
+        // min/max 组合复刻 Electron Math.min(Math.max(x, wa.x), wa.x + wa.width - w)：
+        // 窗大于工作区时上界 < 下界，min 胜出贴回右界——i32::clamp 在该形态会 panic
+        // （P5.1 审核 P2-3：clamp 要求 min <= max）
+        let nx = std::cmp::min(
+            std::cmp::max(pos.x, wa.position.x),
+            wa.position.x + wa.size.width as i32 - size.width as i32,
+        );
+        let ny = std::cmp::min(
+            std::cmp::max(pos.y, wa.position.y),
+            wa.position.y + wa.size.height as i32 - size.height as i32,
+        );
         if nx != pos.x || ny != pos.y {
             let _ = win.set_position(PhysicalPosition::new(nx, ny));
         }
@@ -796,17 +827,26 @@ pub fn pet_window_move_by(app: AppHandle, dx: Option<f64>, dy: Option<f64>) -> R
 }
 
 /// 视线跟随：全局光标位置 + 宠物窗口边界（渲染层据此把瞳孔转向鼠标）。
-/// Tauri 坐标全物理像素（Electron 为 DIP）——pet 窗渲染层接线由主会话统一适配。
-#[tauri::command(async)]
+/// 返回**逻辑坐标**（物理 ÷ scale_factor，含 bounds）——Electron
+/// getCursorScreenPoint/getBounds 是 DIP，pet/main.js EYE_ANCHOR_Y 116.5 是逻辑 px，
+/// 回逻辑坐标让渲染层零适配（P5.1 审核 P2-7；同屏异缩放显示器混布时以宠物窗
+/// 所在屏 scale 为准，视线跟随只关心同屏相对位置，误差可忽略）。
+#[tauri::command]
 pub fn pet_window_get_cursor_position(app: AppHandle) -> Option<Value> {
     let win = app.get_webview_window(PET_LABEL)?;
     let cursor = app.cursor_position().ok()?;
     let pos = win.outer_position().ok()?;
     let size = win.outer_size().ok()?;
+    let scale = win.scale_factor().unwrap_or(1.0);
     Some(json!({
-        "x": cursor.x,
-        "y": cursor.y,
-        "bounds": { "x": pos.x, "y": pos.y, "width": size.width, "height": size.height },
+        "x": cursor.x / scale,
+        "y": cursor.y / scale,
+        "bounds": {
+            "x": pos.x as f64 / scale,
+            "y": pos.y as f64 / scale,
+            "width": size.width as f64 / scale,
+            "height": size.height as f64 / scale,
+        },
     }))
 }
 
@@ -827,7 +867,7 @@ fn create_lyric_window(app: &AppHandle) -> Result<(), String> {
         let _ = win.set_focus();
         return Ok(());
     }
-    let win = WebviewWindowBuilder::new(app, LYRIC_LABEL, WebviewUrl::App("lyric.html".into()))
+    let builder = WebviewWindowBuilder::new(app, LYRIC_LABEL, WebviewUrl::App("lyric.html".into()))
         .inner_size(800.0, 100.0)
         .decorations(false)
         .transparent(true)
@@ -842,7 +882,10 @@ fn create_lyric_window(app: &AppHandle) -> Result<(), String> {
             if matches!(payload.event(), PageLoadEvent::Finished) && window.label() == LYRIC_LABEL {
                 let _ = window.show();
             }
-        })
+        });
+    #[cfg(debug_assertions)]
+    let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
+    let win = builder
         .build()
         .map_err(|e| format!("lyric 窗创建失败: {e}"))?;
     // 底部居中（对齐 Electron workArea 换算，物理坐标事后设置）
@@ -894,6 +937,11 @@ pub fn lyric_window_send_lyric(app: AppHandle, data: Value) -> Result<(), String
 
 /// 独立窗口直载文章页（不用 iframe：新闻站 X-Frame-Options 普遍拒绝嵌套）。
 /// 单例复用 = navigate + show + focus；SSRF 白名单贯穿全程（on_navigation 守卫）。
+/// **差异登记（P5.1 审核）**：Electron 的 setWindowOpenHandler（target=_blank 的
+/// http(s) 弹窗交系统浏览器、其余拒绝）无 Tauri 对应面——WebView2 新窗请求在本壳
+/// 被静默拒绝（无 on_new_window 消费面），与 displayBalloon 同待遇；文章内弹窗
+/// 需要外开的场景由渲染层 <a> 中键/修饰键管线（window.open 统一走 open_external
+/// 命令）承担，与主窗同口径。
 #[tauri::command(async)]
 pub fn reader_window_open(app: AppHandle, url: String) -> Result<bool, String> {
     let safe = validate_public_http_url(&url).ok_or("非法或非公网 URL")?;
@@ -927,6 +975,8 @@ pub fn reader_window_open(app: AppHandle, url: String) -> Result<bool, String> {
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
         builder = builder.parent(&main).map_err(|e| e.to_string())?;
     }
+    #[cfg(debug_assertions)]
+    let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
     builder.build().map_err(|e| format!("阅读器窗创建失败: {e}"))?;
     Ok(true)
 }
@@ -1266,19 +1316,66 @@ mod tests {
 
     #[test]
     fn deep_link_rejects_bad() {
-        // 未知动作
+        // 未知动作（Electron 同样只 show 不 send；本壳从 parse 层拒绝，不开窗）
         assert!(parse_deep_link("zplayer-tauri://evil?id=1").is_none());
-        // play 缺 url / 非 http(s) 内层（防 file:/javascript: 被播放器拉起）
-        assert!(parse_deep_link("zplayer-tauri://play").is_none());
-        assert!(parse_deep_link("zplayer-tauri://play?url=file:///etc/passwd").is_none());
-        assert!(parse_deep_link("zplayer-tauri://play?url=javascript:alert(1)").is_none());
-        // search 缺 q / open 缺 id
-        assert!(parse_deep_link("zplayer-tauri://search").is_none());
-        assert!(parse_deep_link("zplayer-tauri://open").is_none());
         // 非 zplayer-tauri 域
         assert!(parse_deep_link("https://example.com/play?url=x").is_none());
         // 坏 URL
         assert!(parse_deep_link("zplayer-tauri://").is_none());
+    }
+
+    #[test]
+    fn deep_link_missing_param_still_known_action() {
+        // P5.1 审核 P2-5：缺参/内层 URL 非法 ≠ 未知动作——窗口照常拉起（dispatch 的
+        // show+focus 不吃 payload 门），只是不 emit（对齐 Electron handleDeepLink 的
+        // if 链：参数校验只拦 webContents.send）。
+        let (action, payload) = parse_deep_link("zplayer-tauri://play").unwrap();
+        assert_eq!(action, "play");
+        assert!(payload.is_none());
+        // 非 http(s) 内层（防 file:/javascript: 被播放器拉起）→ 有 url 参数但不 emit
+        for bad_inner in [
+            "zplayer-tauri://play?url=file:///etc/passwd",
+            "zplayer-tauri://play?url=javascript:alert(1)",
+        ] {
+            let (action, payload) = parse_deep_link(bad_inner).unwrap();
+            assert_eq!(action, "play");
+            assert!(payload.is_none(), "{bad_inner} must not emit");
+        }
+        // search 缺 q / open 缺 id
+        assert_eq!(
+            parse_deep_link("zplayer-tauri://search").unwrap(),
+            ("search".to_string(), None)
+        );
+        assert_eq!(
+            parse_deep_link("zplayer-tauri://open").unwrap(),
+            ("open".to_string(), None)
+        );
+    }
+
+    #[test]
+    fn every_builder_chain_has_dev_browser_args() {
+        // P5.1 审核 P1-1 回归锁：本文件每个建窗点（WebviewWindowBuilder 系）的建窗链
+        // 都必须带 additional_browser_args（dev CDP 红线——conf 静态窗由 tauri.dev.json
+        // 注入，这里管全部动态建窗点）。needle 拼接防「断言文本自匹配」
+        // （include_str 含测试代码自身，文档注释也不得出现相邻字面量）。
+        let builder_new = concat!("WebviewWindowBuilder", "::new");
+        let needle = concat!("additional", "_browser_args(");
+        let src = include_str!("multiwindow_cmd.rs");
+        let lines: Vec<&str> = src.lines().collect();
+        let mut checked = 0;
+        for (i, line) in lines.iter().enumerate() {
+            if line.contains(builder_new) {
+                checked += 1;
+                let end = (i + 30).min(lines.len());
+                let window = lines[i..end].join("\n");
+                assert!(
+                    window.contains(needle),
+                    "第 {} 行的建窗链缺 additional_browser_args（dev CDP 调试红线）",
+                    i + 1
+                );
+            }
+        }
+        assert!(checked >= 4, "建窗点应 ≥4（主窗重建/pet/lyric/reader），实得 {checked}");
     }
 
     #[test]

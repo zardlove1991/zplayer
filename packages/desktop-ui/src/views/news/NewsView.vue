@@ -62,8 +62,9 @@ const loadingFirst = computed(() =>
 
 function openUrl(url?: string) {
   if (!url) return
-  // 系统默认浏览器打开：Electron IPC，未注入时降级 window.open（同 PanResultCard / MagnetSearch）
-  const invoked = getDesktopPlatform().capabilities.legacyServices
+  // 系统默认浏览器打开：Electron IPC / Tauri open_external（P5.1 审核扩 multiWindow），
+  // 未注入时降级 window.open（同 PanResultCard / MagnetSearch）
+  const invoked = (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow)
     ? getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
     : undefined
   Promise.resolve(invoked)
@@ -80,7 +81,8 @@ function openWithMode(url?: string) {
     openUrl(url)
     return
   }
-  const invoked = getDesktopPlatform().capabilities.legacyServices
+  // P5.1 审核 P1：双条件（reader_window_open 已接线；单条件时 Tauri 阅读模式静默降级）
+  const invoked = (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow)
     ? getDesktopPlatform().legacy.invoke('zplayer:reader:open', url)
     : undefined
   Promise.resolve(invoked)

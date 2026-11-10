@@ -85,7 +85,8 @@ function clearQueue() {
 // P1-1: 桌面歌词窗口
 const desktopLyricOn = ref(false)
 async function toggleDesktopLyric() {
-  if (!getDesktopPlatform().capabilities.legacyServices || !getDesktopPlatform().capabilities.multiWindow) return
+  // P5.1 审核 P1：两 capability 任一为真即可（上一版 !a||!b 写反=两者皆真才放行，Tauri 下死）
+  if (!(getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow)) return
   desktopLyricOn.value = await getDesktopPlatform().legacy.invoke<boolean>('lyric-window:toggle')
   player.desktopLyric?.syncVisibility?.()
 }

@@ -97,8 +97,9 @@ export function createTauriPlatform(): DesktopPlatform {
     'lyric-window:hide': { cmd: 'lyric_window_hide' },
     'lyric-window:is-visible': { cmd: 'lyric_window_is_visible' },
     'lyric-window:send-lyric': { cmd: 'lyric_window_send_lyric', args: d => ({ data: d }) },
-    'zplayer:reader:open': { cmd: 'reader_window_open', args: d => ({ raw: typeof d === 'string' ? d : d?.url }) },
+    'zplayer:reader:open': { cmd: 'reader_window_open', args: d => ({ url: typeof d === 'string' ? d : d?.url }) },
     'zplayer:deep-link:take': { cmd: 'deep_link_take' },
+    'app:quit': { cmd: 'app_quit' },
   }
 
   function invokeMultiwindowChannel<T>(channel: string, data: unknown): Promise<T> {
@@ -121,7 +122,7 @@ export function createTauriPlatform(): DesktopPlatform {
       if (typeof channel === 'string' && channel.startsWith('zplayer-cache:')) {
         return await invokeCacheChannel<T>(channel, data)
       }
-      if (typeof channel === 'string' && (channel.startsWith('pet-window:') || channel.startsWith('lyric-window:') || channel === 'zplayer:reader:open' || channel === 'zplayer:deep-link:take')) {
+      if (typeof channel === 'string' && (channel.startsWith('pet-window:') || channel.startsWith('lyric-window:') || channel === 'zplayer:reader:open' || channel === 'zplayer:deep-link:take' || channel === 'app:quit')) {
         return await invokeMultiwindowChannel<T>(channel, data)
       }
       unsupported('高级服务')

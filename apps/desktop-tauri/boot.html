@@ -7,9 +7,14 @@
       启动画面 CSP：这个页面不加载任何远程内容，比主窗（index.html）收得更紧 ——
       没有 'unsafe-eval'（不跑插件引擎），没有 http(s)（不拉封面/直播源）。
       connect-src 保留 ws: 供 Vite dev 的 HMR 用；生产构建下这条不生效也无害。
+      P5.1 审核 P0：**必须含 ipc: http://ipc.localhost**——Tauri v2 在 WebView2 上 invoke 走
+      fetch('http://ipc.localhost')，受页面 CSP connect-src 管制；缺它则 boot 页的
+      platform.boot.done() → invoke('boot_done') 被拦、splash_done 永不置位，主窗每次
+      启动都等 8s watchdog 才揭示（Electron 拷贝原件无此题：preload IPC 不受页面 CSP 管制，
+      两份 html 从此合法分叉）。
     -->
     <meta http-equiv="Content-Security-Policy"
-          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws:;" />
+          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: ipc: http://ipc.localhost;" />
     <title>ZPlayer</title>
     <style>
       /*

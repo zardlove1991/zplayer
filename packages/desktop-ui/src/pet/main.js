@@ -644,7 +644,8 @@ export function startPetApp(platform) {
   async function tickEyeCursor() {
     if (eyeTrackingDead || !pupilTracks.length) return
     if (body.classList.contains('chat-open')) return // 聊天展开时 Z宝隐藏，省掉 IPC
-    if (!getDesktopPlatform().capabilities.legacyServices) {
+    // P5.1 审核 P1：双条件（get-cursor 已接线，Rust 侧回逻辑坐标对齐 Electron DIP）
+    if (!(getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow)) {
       eyeTrackingDead = true
       return
     }

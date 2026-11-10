@@ -2,7 +2,7 @@
   "app": {
     "windows": [
       { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600, "decorations": false, "visible": false, "additionalBrowserArgs": "--remote-debugging-port=9333" },
-      { "label": "boot", "url": "boot.html", "title": "ZPlayer", "width": 380, "height": 380, "decorations": false, "resizable": false, "maximizable": false, "minimizable": false, "alwaysOnTop": true, "skipTaskbar": true, "visible": true, "center": true, "additionalBrowserArgs": "--remote-debugging-port=9333" }
+      { "label": "boot", "url": "boot.html", "title": "ZPlayer", "width": 380, "height": 380, "decorations": false, "resizable": false, "maximizable": false, "minimizable": false, "alwaysOnTop": true, "skipTaskbar": true, "visible": true, "center": true, "backgroundColor": "#04252A", "additionalBrowserArgs": "--remote-debugging-port=9333" }
     ]
   },
   "plugins": {

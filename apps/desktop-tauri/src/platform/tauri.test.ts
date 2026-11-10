@@ -190,8 +190,8 @@ describe('TauriPlatform 适配器回归锁（P4 审核缺口）', () => {
     // set-fullscreen 布尔形态兼容
     await (platform.legacy as any).invoke('pet-window:set-fullscreen', true)
     expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ hidden: true })
-    // reader open 字符串形态
+    // reader open 字符串形态（P5.1 审核 P1：Rust 参数名是 url 非 raw）
     await (platform.legacy as any).invoke('zplayer:reader:open', 'https://example.com/a')
-    expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ raw: 'https://example.com/a' })
+    expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ url: 'https://example.com/a' })
   })
 })
