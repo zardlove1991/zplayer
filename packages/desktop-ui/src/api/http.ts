@@ -94,6 +94,7 @@ async function viaIpcFetch<T = any>(
       data: body,
       timeout: options.timeout || 12000,
       responseType: options.responseType,
+      maxBodyBytes: options.maxBodyBytes,
     }) as { data: T, statusCode: number }
   }
   catch (err) {

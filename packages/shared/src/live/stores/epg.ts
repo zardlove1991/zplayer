@@ -105,7 +105,8 @@ export const useEpgStore = defineStore('epg', () => {
       // （文本路径的 GBK 探测只覆盖 desktop IPC 受限域名，EPG 源不走 IPC；
       //  GBK XML 由 decodeEpgText 的 XML 声明嗅探兜底。）
       // 大载荷显式放宽超时（各端默认 12-15s 对 .xml 文本够用，gz 常见数 MB～数十 MB）。
-      const resp = await http<ArrayBuffer | Uint8Array>({ url: epgUrl, responseType: 'arraybuffer', timeout: 60_000 })
+      // maxBodyBytes 显式 64MiB：Tauri Rust 桥缺省收窄 8MiB，EPG gz 大载荷按真实形态 opt-in（P4 窄化）
+      const resp = await http<ArrayBuffer | Uint8Array>({ url: epgUrl, responseType: 'arraybuffer', timeout: 60_000, maxBodyBytes: 64 * 1024 * 1024 })
       if (version !== loadVersion.value) return
       // 一次解压，两个解析器复用（几十 MB 的 gz 不该解两遍）
       const text = decodeEpgText(resp.data)

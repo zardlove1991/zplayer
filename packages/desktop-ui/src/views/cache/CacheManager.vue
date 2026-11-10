@@ -70,8 +70,9 @@ const mp4Progress = ref<Record<string, number>>({})
 async function loadMp4Exportables() {
   mp4Loading.value = true
   try {
-    // capability 判定（原 window 桥判定收编）：legacy 不可用时 res=undefined，列表静默为空（原降级语义）
-    const legacy = getDesktopPlatform().capabilities.legacyServices ? getDesktopPlatform().legacy : undefined
+    // capability 判定（P4：videoCache 桥 Tauri 已接线，与 legacyServices 并列）：
+    // 桥不可用时 res=undefined，列表静默为空（原降级语义）
+    const legacy = (getDesktopPlatform().capabilities.videoCache || getDesktopPlatform().capabilities.legacyServices) ? getDesktopPlatform().legacy : undefined
     const res = await legacy?.invoke<any>('zplayer-cache:mp4:list')
     mp4Items.value = res?.ok ? res.items : []
     if (res?.ok === false) message.error(res.error || '扫描失败')
@@ -81,7 +82,7 @@ async function loadMp4Exportables() {
 }
 
 async function exportMp4(item: Mp4Exportable) {
-  if (!getDesktopPlatform().capabilities.legacyServices) return
+  if (!(getDesktopPlatform().capabilities.videoCache || getDesktopPlatform().capabilities.legacyServices)) return
   mp4Exporting.value = [...mp4Exporting.value, item.manifestAbs]
   mp4Progress.value = { ...mp4Progress.value, [item.manifestAbs]: 0 }
   // 进度/完成推送监听（一次性按需挂）；exportId → manifestAbs 反查表保证
@@ -441,7 +442,7 @@ async function exportCache(scope: CacheExportScope = 'all') {
   if (exportingScope.value) return
   exportingScope.value = scope
   try {
-    if (!getDesktopPlatform().capabilities.legacyServices) throw new Error('缓存导出仅支持桌面端')
+    if (!(getDesktopPlatform().capabilities.videoCache || getDesktopPlatform().capabilities.legacyServices)) throw new Error('缓存导出仅支持桌面端')
     const result = await getDesktopPlatform().legacy.invoke('zplayer-cache:export', { scope }) as { canceled?: boolean, target?: string }
     if (result?.canceled) return
     if (!result?.target) throw new Error('缓存导出失败')

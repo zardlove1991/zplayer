@@ -26,3 +26,9 @@ export declare function hostNeedsProxy(hostname: string): boolean
  * 首条命中即返回该行；无命中返回 null（调用方回退 `${protocol}//${host}/` 兜底 Referer）。
  */
 export declare function matchHeaderPolicy(url: string, hostname: string): HostPolicyEntry | null
+
+/**
+ * Basic 资源请求头：补默认 UA + 按 host 策略表补 Referer（P4 videoCache 桥：
+ * fs-adapter 渲染层注入 Tauri 下载头与 Electron 主进程同权，单一事实源）。
+ */
+export declare function buildResourceHeaders(url: string, extra?: Record<string, string>): Record<string, string>

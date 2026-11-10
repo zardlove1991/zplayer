@@ -13,8 +13,10 @@
  * 未来加新类型(MP4 / 直播)只需复用本函数。
  *
  * token/timeoutMs 透传消费面（desktop 基座原样保留）：music-download 传
- * token+timeoutMs=120_000（单曲几十 MB，主进程超时是固定时长而非空闲超时）、
- * comic-cache/novel-cache 传 run 自定义执行体（token 仅联动队列取消）。
+ * token+timeoutMs=120_000（单曲几十 MB；主进程/Rust 下载超时均为「无数据进展最长等待」
+ * 的空闲超时语义——Electron cache-downloader.js resetIdleTimer 与 Tauri cache_cmd.rs
+ * select sleep 同款，两壳一致）、comic-cache/novel-cache 传 run 自定义执行体
+ * （token 仅联动队列取消）。
  */
 
 import { downloadQueue } from './queue'

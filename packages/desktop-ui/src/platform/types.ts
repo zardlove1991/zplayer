@@ -23,6 +23,28 @@ export interface DesktopCapabilities {
   forceNetworkBridge?: boolean
 }
 
+/** 探测桥请求（P4）：前缀读取语义——Range 尽量让服务器只回头部，maxBytes 上限
+ *  兜服务器忽略 Range 回整包的形态（读够即断流）。signal 供批量取消。 */
+export interface PlatformProbeRequest {
+  url: string
+  /** Range 头值（如 bytes=0-65535）；缺省 = 无 Range（channel-probe manifest 请求语义） */
+  range?: string
+  timeoutMs: number
+  maxBytes: number
+  signal?: AbortSignal
+}
+
+export interface PlatformProbeResponse {
+  status: number
+  /** 前缀文本（maxBytes 截断；TextDecoder utf-8 流式解码） */
+  bodyText: string
+  contentType?: string
+  /** 重定向落点（resp.url；Tauri = response.url()） */
+  finalUrl: string
+  bytesRead: number
+  elapsedMs: number
+}
+
 export interface DesktopNetworkBridge {
   /**
    * 普通请求。responseType:'arraybuffer' 时实现端约定：Electron 主进程回 base64 字符串
@@ -32,7 +54,14 @@ export interface DesktopNetworkBridge {
   request(options: HttpRequestOptions): Promise<HttpResponse>
   getDohConfig(): Promise<{ active?: boolean, enabled: boolean, endpoint: string } | undefined>
   setDohConfig(config: { enabled: boolean, endpoint: string }): Promise<{ ok: boolean }>
-  speedTest(url: string): Promise<unknown>
+  /** 频道测速（对齐 Electron zplayer:channel-speed-test：Range 0-1 首字节延迟） */
+  speedTest(url: string): Promise<{ ok: boolean, latency?: number, ipVersion?: string, error?: string }>
+  /**
+   * 探测桥（P4 探测下沉唯一缝）：m3u8/分片前缀读取。Electron 实现 = 渲染层 fetch
+   * readPrefix（原生无 CORS）；Tauri 实现 = invoke http_fetch（maxReadBytes 前缀模式）。
+   * desktop-ui 禁 @tauri-apps/*（边界检查器），探测实现全走本缝。
+   */
+  probeFetch(req: PlatformProbeRequest): Promise<PlatformProbeResponse>
 }
 
 export interface DesktopWindowBridge {

@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// mock @tauri-apps/api/core 的 invoke 与 @tauri-apps/api/event 的 listen（apps/desktop-tauri 是 @tauri-apps 合法宿主——
+// verify:desktop-platform 边界只拦 packages 三根）
+const invokeMock = vi.fn()
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
+
+// @zplayer/desktop-ui barrel 桩：barrel 全图（createDesktopApp → router → 全部 views）
+// import 期就执行 createWebHashHistory（要 location），node 测试环境直接炸。
+// tauri.ts 对 barrel 的运行时消费只有 DesktopPlatformError 一个值——经 importActual 从
+// platform/types.ts 直取真类（保持 instanceof 语义），其余 barrel 导出都是类型导入，编译期擦除。
+vi.mock('@zplayer/desktop-ui', async () => {
+  const types = await vi.importActual<
+    typeof import('../../../../packages/desktop-ui/src/platform/types')
+  >('../../../../packages/desktop-ui/src/platform/types')
+  return { DesktopPlatformError: types.DesktopPlatformError }
+})
+
+// mock 之后 import（vi.mock 被 vitest 提升到文件顶部，运行时先于本 import 生效）
+import { createTauriPlatform } from './tauri'
+import type { DesktopInvokeChannel } from '@zplayer/desktop-ui'
+
+const platform = createTauriPlatform()
+
+/**
+ * zplayer-cache:* 16 通道 → Rust 缓存命令映射表（tauri.ts CACHE_CHANNEL_TO_COMMAND 的镜像）。
+ * payload 形态对齐 fs-adapter.ts / CacheManager 的调用面：
+ * - scan-metas 带 excludeDirs（video reconcile 排除 music/novel/comic 子树）
+ * - download 透传 keepPart + headers（host-policy 渲染层算好，Rust 不建第二份表）
+ * - mp4:cancel 用裸字符串 data（CacheManager 调用形态）
+ */
+interface CacheCase {
+  channel: DesktopInvokeChannel
+  data?: unknown
+  cmd: string
+  args: Record<string, unknown>
+}
+
+const CACHE_CASES: CacheCase[] = [
+  { channel: 'zplayer-cache:ensure-dir', data: { path: 'video/ep1' }, cmd: 'cache_ensure_dir', args: { path: 'video/ep1' } },
+  { channel: 'zplayer-cache:write-text', data: { path: 'video/ep1/_meta.json', content: '{"title":"x"}' }, cmd: 'cache_write_text', args: { path: 'video/ep1/_meta.json', content: '{"title":"x"}' } },
+  { channel: 'zplayer-cache:read-text', data: { path: 'video/ep1/_meta.json' }, cmd: 'cache_read_text', args: { path: 'video/ep1/_meta.json' } },
+  { channel: 'zplayer-cache:exists', data: { path: 'video/ep1' }, cmd: 'cache_exists', args: { path: 'video/ep1' } },
+  { channel: 'zplayer-cache:list-dir', data: { path: 'video/ep1' }, cmd: 'cache_list_dir', args: { path: 'video/ep1' } },
+  { channel: 'zplayer-cache:remove-dir', data: { path: 'video/ep1' }, cmd: 'cache_remove_dir', args: { path: 'video/ep1' } },
+  { channel: 'zplayer-cache:move', data: { from: 'video/a', to: 'video/b' }, cmd: 'cache_move', args: { from: 'video/a', to: 'video/b' } },
+  { channel: 'zplayer-cache:open-path', data: { path: 'video' }, cmd: 'cache_open_path', args: { path: 'video' } },
+  { channel: 'zplayer-cache:disk-info', cmd: 'cache_disk_info', args: {} },
+  { channel: 'zplayer-cache:scan-metas', data: { path: 'zplayer-cache', excludeDirs: ['music', 'novel', 'comic'] }, cmd: 'cache_scan_metas', args: { path: 'zplayer-cache', excludeDirs: ['music', 'novel', 'comic'] } },
+  {
+    channel: 'zplayer-cache:download',
+    data: {
+      url: 'https://cdn.example/s.ts',
+      path: 'video/s.ts',
+      timeout: 30000,
+      token: 'tok-1',
+      keepPart: true,
+      headers: { 'User-Agent': 'UA-x', Referer: 'https://cdn.example/' },
+    },
+    cmd: 'cache_download',
+    args: {
+      url: 'https://cdn.example/s.ts',
+      path: 'video/s.ts',
+      timeout: 30000,
+      token: 'tok-1',
+      keepPart: true,
+      headers: { 'User-Agent': 'UA-x', Referer: 'https://cdn.example/' },
+    },
+  },
+  { channel: 'zplayer-cache:cancel-download', data: { token: 'tok-1' }, cmd: 'cache_cancel_download', args: { token: 'tok-1' } },
+  { channel: 'zplayer-cache:export', data: { scope: 'video' }, cmd: 'cache_export', args: { scope: 'video' } },
+  { channel: 'zplayer-cache:mp4:list', cmd: 'cache_mp4_list', args: {} },
+  { channel: 'zplayer-cache:mp4:export', data: { manifestAbs: 'D:/cache/video/manifest.m3u8', outName: 'EP01.mp4' }, cmd: 'cache_mp4_export', args: { manifestAbs: 'D:/cache/video/manifest.m3u8', outName: 'EP01.mp4' } },
+  { channel: 'zplayer-cache:mp4:cancel', data: 'exp-1', cmd: 'cache_mp4_cancel', args: { exportId: 'exp-1' } },
+]
+
+describe('TauriPlatform 适配器回归锁（P4 审核缺口）', () => {
+  beforeEach(() => {
+    invokeMock.mockReset()
+    invokeMock.mockResolvedValue(undefined)
+  })
+
+  it('16 个 zplayer-cache:* 通道逐条映射 Rust 缓存命令，payload 关键字段摘取正确', async () => {
+    expect(CACHE_CASES).toHaveLength(16)
+    for (const c of CACHE_CASES) {
+      await platform.legacy.invoke(c.channel, c.data)
+      expect(invokeMock).toHaveBeenLastCalledWith(c.cmd, c.args)
+    }
+    // 16 次调用命令名互不重复（映射表无错位/漏项）
+    const cmds = invokeMock.mock.calls.map(call => call[0])
+    expect(new Set(cmds).size).toBe(16)
+  })
+
+  it('zplayer-cache:mp4:cancel 对象形态同样摘取 exportId（裸字符串/对象双形态兼容）', async () => {
+    await platform.legacy.invoke('zplayer-cache:mp4:cancel', { exportId: 'exp-2' })
+    expect(invokeMock).toHaveBeenLastCalledWith('cache_mp4_cancel', { exportId: 'exp-2' })
+  })
+
+  it('network.request 透传 maxBodyBytes（P4 窄化契约）；缺省时不注入', async () => {
+    await platform.network.request({ url: 'https://x', maxBodyBytes: 64 * 1024 * 1024 })
+    expect(invokeMock).toHaveBeenCalledTimes(1)
+    expect(invokeMock.mock.calls[0][0]).toBe('http_fetch')
+    // 透传语义：64MiB = 64 * 1024 * 1024 = 67108864，Rust 侧硬顶 64MiB（ADR 0004 第 9 条）
+    expect((invokeMock.mock.calls[0][1] as any).input.maxBodyBytes).toBe(67108864)
+
+    await platform.network.request({ url: 'https://x' })
+    expect((invokeMock.mock.calls[1][1] as any).input.maxBodyBytes).toBeUndefined()
+  })
+
+  it('probeFetch：http_fetch 前缀模式回传 PlatformProbeResponse，input 带 maxReadBytes/cancelKey，补 UA/Referer 头', async () => {
+    invokeMock.mockResolvedValueOnce({
+      statusCode: 200,
+      data: '#EXTM3U\n#EXT-X-VERSION:3',
+      contentType: 'application/vnd.apple.mpegurl',
+      finalUrl: 'https://final/x/manifest.m3u8',
+      bytesRead: 64,
+    })
+    const res = await platform.network.probeFetch({ url: 'https://cdn.example/live.m3u8', timeoutMs: 5000, maxBytes: 1024 })
+    expect(res.status).toBe(200)
+    expect(res.bodyText).toBe('#EXTM3U\n#EXT-X-VERSION:3')
+    expect(res.contentType).toBe('application/vnd.apple.mpegurl')
+    expect(res.finalUrl).toBe('https://final/x/manifest.m3u8')
+    expect(res.bytesRead).toBe(64)
+    expect(typeof res.elapsedMs).toBe('number')
+
+    expect(invokeMock).toHaveBeenCalledTimes(1)
+    expect(invokeMock.mock.calls[0][0]).toBe('http_fetch')
+    const input = (invokeMock.mock.calls[0][1] as any).input
+    expect(input.url).toBe('https://cdn.example/live.m3u8')
+    expect(input.maxReadBytes).toBe(1024)
+    expect(input.cancelKey).toMatch(/^probe-/)
+    // host-policy buildResourceHeaders 补头（B站 CDN 等防盗链源探测 403 防）
+    expect(input.headers['User-Agent']).toContain('Mozilla/5.0')
+    expect(input.headers['Referer']).toBe('https://cdn.example/')
+  })
+
+  it('invoke 超时错误映射为 Request timeout 前缀（desktop-ui 两壳超时分类启发式依赖该文案）', async () => {
+    invokeMock.mockRejectedValueOnce(new Error('reqwest: timed out'))
+    await expect(platform.network.request({ url: 'https://x' })).rejects.toThrow(/Request timeout/)
+  })
+
+  it('capabilities：videoCache/globalShortcuts 开，legacyServices/updater 关（P4 接线范围）', () => {
+    expect(platform.capabilities.videoCache).toBe(true)
+    expect(platform.capabilities.globalShortcuts).toBe(true)
+    expect(platform.capabilities.legacyServices).toBe(false)
+    expect(platform.capabilities.updater).toBe(false)
+    expect(platform.capabilities.forceNetworkBridge).toBe(true)
+  })
+})

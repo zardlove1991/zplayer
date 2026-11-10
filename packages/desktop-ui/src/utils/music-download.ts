@@ -117,7 +117,8 @@ export async function downloadSong(
     if (payload.token !== dlToken) return
     store.updateProgress(key, payload.received, payload.total)
   }
-  if (getDesktopPlatform().capabilities.legacyServices) {
+  // P4：videoCache 桥双壳可用（Tauri legacy.on 对该事件真订阅）——进度条不再恒 0%
+  if (getDesktopPlatform().capabilities.videoCache || getDesktopPlatform().capabilities.legacyServices) {
     offProgress = getDesktopPlatform().legacy.on('zplayer-cache:download-progress', progressHandler)
   }
 

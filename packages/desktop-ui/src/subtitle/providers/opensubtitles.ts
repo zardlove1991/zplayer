@@ -3,6 +3,7 @@
 // curl 无/有 Chrome UA 均 403（TLS 指纹被 CF 判定）——Electron 渲染层真 Chromium 直连
 // 大概率可过，仍不可过时错误面会给出 403 语义（key 无效或网络环境不支持）。
 
+import { http } from '@zplayer/shared/core'
 import { httpErrorMessage, NegativeCache, type SubtitleFile, type SubtitleItem, type SubtitleProvider, type SubtitleQuery } from './types'
 import { bytesToFiles } from './zip'
 
@@ -17,11 +18,12 @@ export type Transport = (options: {
   timeout?: number
 }) => Promise<{ data: any, statusCode: number }>
 
-/** 二进制直链下载：必须走原生 fetch（zip 字节经文本通道会被 UTF-8 解码打碎） */
+/** 二进制直链下载：走 shared http()（arraybuffer 通道字节不碎；P4 审核 P1：裸 fetch
+ *  在 Tauri forceNetworkBridge 壳必 CORS——Rust 桥自动分流，Electron 渲染层 fetch 语义不变） */
 export async function downloadBinary(url: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const resp = await fetch(url, { signal })
-  if (!resp.ok) throw new Error(httpErrorMessage(resp.status, 'OpenSubtitles'))
-  return new Uint8Array(await resp.arrayBuffer())
+  const resp = await http<Uint8Array>({ url, responseType: 'arraybuffer', timeout: 60000 })
+  if (resp.statusCode >= 400) throw new Error(httpErrorMessage(resp.statusCode, 'OpenSubtitles'))
+  return resp.data as Uint8Array
 }
 
 export interface OpensubtitlesOptions {

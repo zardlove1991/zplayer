@@ -29,6 +29,13 @@ export interface HttpRequestOptions {
    * 不支持该字段的实现忽略即可（退化回 text）。
    */
   responseType?: 'text' | 'arraybuffer'
+  /**
+   * 响应体大小上限（字节），防失控响应撑爆内存的兜底（P4 发布门槛「64MiB 窄化」，
+   * ADR 0004 第 9 条）。只有 Tauri Rust http_fetch 消费该字段：缺省 8MiB（防失控
+   * 兜底），调用方按载荷形态显式放宽（EPG gz 数 MB~数十 MB 显式 64MiB）；硬顶
+   * 64MiB。其他端实现（uni.request / Electron IPC / TV fetch）忽略该字段即可。
+   */
+  maxBodyBytes?: number
 }
 
 export interface HttpResponse<T = any> {

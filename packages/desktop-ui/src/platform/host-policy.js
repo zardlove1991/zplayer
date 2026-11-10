@@ -270,3 +270,24 @@ export function matchHeaderPolicy(url, hostname) {
     return row.urlIncludes != null && url.includes(row.urlIncludes)
   }) ?? null
 }
+
+/**
+ * Basic 资源请求头：补默认 UA + 按 host 策略表补 Referer（P4 videoCache 桥：fs-adapter
+ * 在渲染层注入后经 payload 传 Tauri Rust，Rust 不建第二份表——P3 host-policy 单一事实源红线）。
+ * 与 apps/desktop/electron/cache-downloader.js 的同名函数同语义（该文件 P4 起改为 import 本实现）。
+ */
+export function buildResourceHeaders(url, extra) {
+  const headers = Object.assign({}, extra || {})
+  if (!Object.keys(headers).some(k => /^User-Agent$/i.test(k))) {
+    headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+  }
+  try {
+    const u = new URL(url)
+    if (!Object.keys(headers).some(k => /^Referer$/i.test(k))) {
+      const policy = matchHeaderPolicy(url, u.hostname)
+      headers['Referer'] = policy?.referer ?? `${u.protocol}//${u.hostname}/`
+    }
+  }
+  catch { /* URL 解析失败只补 UA */ }
+  return headers
+}

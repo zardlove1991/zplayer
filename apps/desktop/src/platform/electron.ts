@@ -1,4 +1,7 @@
 import type { DesktopPlatform, DesktopCredentialKey } from '@zplayer/desktop-ui'
+// 深路径（审核 P1）：barrel 静态导出 createDesktopApp → 全图，会把 boot/pet/lyric
+// 三个薄入口 chunk 重新吃进主包（P1 全量审核 R1/R2 的 chunk 拆分被打破）
+import { rendererProbeFetch } from '../../../../packages/desktop-ui/src/utils/probe-fetch'
 import type { TvPairingEvent } from '../types/electron'
 // DesktopPlatformError 与 setEdgeTtsBridge 都走深路径 import：barrel（desktop-ui 或
 // shared/novel）会静态引出 createDesktopApp / novel 全图（9 store+adapter factory 顶层副作用），
@@ -72,6 +75,8 @@ export function createElectronPlatform(): DesktopPlatform {
     getDohConfig: () => api().invoke('zplayer:doh:get'),
     setDohConfig: config => api().invoke('zplayer:doh:set', config),
     speedTest: url => api().invoke('zplayer:channel-speed-test', url),
+    // 探测桥（P4 探测下沉唯一缝）：渲染层 fetch readPrefix（Electron 渲染层直连无 CORS）
+    probeFetch: rendererProbeFetch,
   }
   return {
     capabilities,

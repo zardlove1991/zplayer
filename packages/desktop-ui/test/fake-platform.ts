@@ -43,7 +43,8 @@ export function createFakePlatform(overrides: Partial<DesktopPlatform> = {}): Fa
       request: vi.fn(async () => ({ statusCode: 200, data: '' })),
       getDohConfig: vi.fn(async () => undefined),
       setDohConfig: vi.fn(async () => ({ ok: true })),
-      speedTest: vi.fn(async () => ({})),
+      speedTest: vi.fn(async () => ({ ok: true, latency: 42 })),
+      probeFetch: vi.fn(async () => ({ status: 200, bodyText: '', contentType: undefined, finalUrl: '', bytesRead: 0, elapsedMs: 0 })),
     },
     window: {
       minimize: vi.fn(),

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, h } from 'vue'
 import { NIcon } from 'naive-ui'
+import { getDesktopPlatform } from '../platform/current'
+import { isSectionAvailable, type SettingsSection } from '../views/settings-sections'
 import {
   ColorPaletteOutline, ImagesOutline, PlayCircleOutline,
   MusicalNotesOutline, BookOutline, InformationCircleOutline,
@@ -28,6 +30,9 @@ const emit = defineEmits(['update:modelValue'])
 interface NavEntry { id: string; label: string; icon: any }
 interface NavGroup { label: string; items: NavEntry[] }
 
+const capabilities = getDesktopPlatform().capabilities
+// 「section → 依赖 capability」唯一事实源在 views/settings-sections.ts（SECTION_REQUIRES），
+// 导航项标注与深链过滤共用同一张表，防止导航与深链两边漂移。
 const navGroups: NavGroup[] = [
   {
     label: '资源',
@@ -95,11 +100,22 @@ const navGroups: NavGroup[] = [
 function select(id: string) {
   emit('update:modelValue', id)
 }
+
+// capability 过滤（P4 发布门槛 ADR 0004 第 9 条）：依赖平台桥的 section 在
+// 对应 capability 关闭的壳里隐藏（Electron 全量 25 项不变）。依赖表在
+// views/settings-sections.ts（SECTION_REQUIRES 唯一事实源）。
+const visibleGroups = computed(() => navGroups
+  .map(group => ({
+    ...group,
+    items: group.items.filter(item => isSectionAvailable(item.id as SettingsSection, capabilities)),
+  }))
+  .filter(group => group.items.length > 0),
+)
 </script>
 
 <template>
   <nav class="settings-nav">
-    <div v-for="group in navGroups" :key="group.label" class="nav-group">
+    <div v-for="group in visibleGroups" :key="group.label" class="nav-group">
       <p class="nav-group-label">{{ group.label }}</p>
       <div
         v-for="item in group.items"

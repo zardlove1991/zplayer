@@ -7,9 +7,15 @@ import { matchHeaderPolicy } from './host-policy.js'
 /** Tauri Windows 形态的自定义协议 origin（macOS 的 scheme 形态为登记欠账）。 */
 export const STREAM_PROXY_ORIGIN = 'http://zplayerstream.localhost'
 
+/** 缓存媒体协议 origin（P4 videoCache 桥，cache_protocol.rs 服务面）。 */
+export const CACHE_PROXY_ORIGIN = 'http://zplayercache.localhost'
+
 export function buildStreamProxyUrl(url: string): string {
-  // 幂等守卫：已是代理 URL 直接原样返回（loader 链上多处改写，二次包会自代理死循环）
-  if (url.startsWith(STREAM_PROXY_ORIGIN)) return url
+  // 幂等守卫：已是代理 URL 或内部协议（缓存媒体）直接原样返回（loader 链上多处改写，
+  // 二次包会自代理死循环）。审核 P1 抓到：缓存 URL（zplayercache.localhost）此前被
+  // 当外部 http(s) 改写到 stream 协议——reqwest 解析不了 WebView2 虚拟 host → 502
+  // → Tauri 离线播放死。
+  if (url.startsWith(STREAM_PROXY_ORIGIN) || url.startsWith(CACHE_PROXY_ORIGIN)) return url
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return url

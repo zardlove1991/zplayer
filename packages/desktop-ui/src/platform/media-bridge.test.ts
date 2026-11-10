@@ -30,3 +30,24 @@ describe('流协议代理 URL 不带无意义的 UA 参数（host-policy 无行�
     expect(out).not.toContain('&a=')
   })
 })
+
+describe('幂等/协议守卫回归锁（P4 审核修复）', () => {
+  it('缓存媒体 origin（zplayercache.localhost）原样返回——不二次改写到 stream 协议（审核 P1：二次包会 502 离线播放死）', () => {
+    expect(buildStreamProxyUrl('http://zplayercache.localhost/x')).toBe('http://zplayercache.localhost/x')
+  })
+
+  it('已是流代理 URL（含 query 参数）原样返回', () => {
+    expect(buildStreamProxyUrl('http://zplayerstream.localhost/?u=1')).toBe('http://zplayerstream.localhost/?u=1')
+  })
+
+  it('普通 https URL 改写为流代理并带 u/r 参数', () => {
+    const raw = 'https://cdn.example/a.ts'
+    const out = buildStreamProxyUrl(raw)
+    expect(out.startsWith(`${STREAM_PROXY_ORIGIN}/?u=${encodeURIComponent(raw)}`)).toBe(true)
+    expect(out).toContain(`r=${encodeURIComponent('https://cdn.example/')}`)
+  })
+
+  it('本地缓存协议（zplayer-cache://）原样返回（非 http(s) 协议守卫）', () => {
+    expect(buildStreamProxyUrl('zplayer-cache://local/x')).toBe('zplayer-cache://local/x')
+  })
+})

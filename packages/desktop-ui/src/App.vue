@@ -178,9 +178,10 @@ function scheduleBootIdleWork(fn: () => void): void {
 }
 
 onMounted(async () => {
-  // 全局媒体快捷键（主进程）：路由到当前活跃播放器（arbiter 的 activeKey ?? music），
-  // 原 activeShortcutPlayer() 的同款决策已收编进 arbiter。
-  if (getDesktopPlatform().capabilities.legacyServices) getDesktopPlatform().legacy.on('global-shortcut:action', ({ action }: { action: string }) => {
+  // 全局媒体快捷键（主进程/Rust 插件）：路由到当前活跃播放器（arbiter 的 activeKey ?? music），
+  // 原 activeShortcutPlayer() 的同款决策已收编进 arbiter。P4：Tauri 壳按
+  // globalShortcuts capability 走同一订阅面（Tauri legacy.on 对该通道真订阅 listen）。
+  if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.globalShortcuts) getDesktopPlatform().legacy.on('global-shortcut:action', ({ action }: { action: string }) => {
     const player = getActivePlayer()
     if (action === 'playPause') void player?.togglePlay?.()
     else if (action === 'previous') player?.previousTrack?.()
