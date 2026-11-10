@@ -10,8 +10,10 @@
 //!   handler 必须过滤 Released，否则每按一次触发两次）。
 //! - 构造：`Shortcut::new(Option<Modifiers>, Code)`。
 //! - 注册：`app.global_shortcut()`（GlobalShortcutExt，Manager 全实现）的
-//!   `register` / `unregister_all`（本壳唯一经此插件注册者，等价 Electron unregisterAllManaged）/
-//!   `is_registered`；内部经 main thread 分派（macOS 要求），register 返回 Err 即注册失败。
+//!   `register` / `unregister` / `is_registered`；内部经 main thread 分派（macOS 要求），
+//!   register 返回 Err 即注册失败。**刻意不用 unregister_all**（P5.1 P0-1：Boss Key 经
+//!   同一插件独立注册，unregister_all 会误清它——对齐 Electron shortcuts-service.js
+//!   文件头警告）。
 //! - handler：`Builder::new().with_handler(Fn(&AppHandle, &Shortcut, ShortcutEvent)).build()`，
 //!   对所有已注册 shortcut 的按下/松开都回调，按 event.state 过滤。
 
@@ -363,8 +365,8 @@ static STATE: LazyLock<Mutex<ShortcutsState>> = LazyLock::new(|| {
     })
 });
 
-/// 注册序列专用互斥（red team P2-2）：register_config（unregister_all + 逐键 register）
-/// 在 STATE 锁外执行，并发双 set 交错会让后注册者的 unregister_all 撤掉先注册者的键、
+/// 注册序列专用互斥（red team P2-2）：register_config（按旧 config 逐键 unregister + 逐键 register）
+/// 在 STATE 锁外执行，并发双 set 交错会让后注册者的逐键卸载撤掉先注册者的键、
 /// STATE 反查表与实际注册状态错位。刻意不复用 STATE 锁（注册是慢系统调用，持 STATE
 /// 会阻塞 handler 回调读反查表）；锁序恒为 REGISTER_MUTEX → STATE（update_state 内层
 /// 才拿 STATE），全仓无「持 STATE 再拿本锁」的反向路径，无死锁。
@@ -390,12 +392,24 @@ fn build_action_map(config: &Value, registered: &HashMap<String, bool>) -> HashM
     map
 }
 
-/// 全量注册（对齐 Electron registerAvailable）：先 unregister_all 清旧，逐动作 register。
-/// 返回 accelerator → 注册结果；enabled=false 不注册任何键（返回空表 → status 全 disabled）。
-fn register_config(app: &AppHandle, config: &Value) -> HashMap<String, bool> {
+/// 卸载指定 config 里全部可解析加速键（Boss Key 共存前置修复，P5.1 P0-1）：
+/// 本壳不再用 unregister_all——媒体快捷键与 Boss Key 经同一插件注册，
+/// unregister_all 会把 Boss Key（Alt+`）一并抹掉（Electron shortcuts-service.js
+/// 文件头明确警告过此坑）。卸载不存在的键无害，故不做 is_registered 预检。
+fn unregister_config_accelerators(app: &AppHandle, config: &Value) {
     let gs = app.global_shortcut();
-    // 本壳唯一经 global-shortcut 插件注册者，unregister_all 即 unregisterAllManaged。
-    let _ = gs.unregister_all();
+    for (_action, shortcut) in actions_from_config(config) {
+        if let Some(s) = shortcut {
+            let _ = gs.unregister(s);
+        }
+    }
+}
+
+/// 全量注册（对齐 Electron registerAvailable）：先按旧 config 逐键卸载，再逐动作 register。
+/// 返回 accelerator → 注册结果；enabled=false 不注册任何键（返回空表 → status 全 disabled）。
+fn register_config(app: &AppHandle, config: &Value, previous: &Value) -> HashMap<String, bool> {
+    unregister_config_accelerators(app, previous);
+    let gs = app.global_shortcut();
     let mut registered: HashMap<String, bool> = HashMap::new();
     let enabled = config
         .get("enabled")
@@ -456,9 +470,11 @@ fn update_state(config: Value, registered: HashMap<String, bool>) {
 /// 在 lib.rs setup 里调用（插件 setup 先于 app setup，global_shortcut State 已就绪）。
 pub fn init_global_shortcuts(app: &AppHandle) {
     let config = load_config(app);
-    // 注册段进互斥（启动期无并发，进锁只为与 shortcuts_set 共享同一锁序惯例）
+    // 注册段进互斥（启动期无并发，进锁只为与 shortcuts_set 共享同一锁序惯例）；
+    // previous 传 null config（启动期无旧注册可卸，unregister_config_accelerators 对
+    // null config 的 actions_from_config 为空迭代，no-op）
     let _registration = REGISTER_MUTEX.lock().unwrap();
-    let registered = register_config(app, &config);
+    let registered = register_config(app, &config, &Value::Null);
     let failures = collect_failures(&config, &registered);
     if !failures.is_empty() {
         eprintln!(
@@ -561,12 +577,14 @@ pub fn shortcuts_set(app: AppHandle, config: Value) -> Result<Value, String> {
     // 注册互斥段：注册 → 失败回滚 → 持久化 → STATE 更新整段串行——并发双 set 不再
     // 交错（persist 也在锁内：保证 global-shortcuts.json 与 STATE 的先后一致）。
     let _registration = REGISTER_MUTEX.lock().unwrap();
-    // 全量注册：先 unregister_all 再逐个 register
-    let registered_new = register_config(&app, &next);
+    // 全量注册：按 STATE 旧 config 逐键卸载（Boss Key 独立注册不受影响），再逐个 register
+    let registered_new = register_config(&app, &next, &previous);
     let failures = collect_failures(&next, &registered_new);
     if !failures.is_empty() {
-        // 回滚重注册旧配置（尽力而为，回滚失败也以旧配置状态如实返回）
-        let registered_prev = register_config(&app, &previous);
+        // 回滚重注册旧配置（尽力而为，回滚失败也以旧配置状态如实返回）：
+        // 先卸掉失败新 config 已部分注册成功的键，再重注册旧 config
+        unregister_config_accelerators(&app, &next);
+        let registered_prev = register_config(&app, &previous, &next);
         let status = registration_status(&previous, &registered_prev);
         update_state(previous.clone(), registered_prev);
         return Ok(json!({
@@ -593,6 +611,42 @@ pub fn shortcuts_set(app: AppHandle, config: Value) -> Result<Value, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn no_unregister_all_in_source() {
+        // P5.1 P0-1 回归锁：本模块不得调用 unregister_all（会误清 Boss Key）。
+        // needle 动态拼接防「断言文本自匹配」（include_str 含测试代码自身）。
+        let needle = concat!("unregister", "_all(");
+        let src = include_str!("shortcuts_cmd.rs");
+        assert!(
+            !src.contains(needle),
+            "shortcuts_cmd must not call unregister_all (Boss Key would be wiped)"
+        );
+    }
+
+    #[test]
+    fn null_config_yields_no_parseable_shortcut() {
+        // init_global_shortcuts 的 previous=Value::Null 路径：六动作全 None（空卸载面，no-op 不 panic）
+        assert!(actions_from_config(&Value::Null)
+            .iter()
+            .all(|(_, s)| s.is_none()));
+    }
+
+    #[test]
+    fn unregister_set_covers_all_config_accelerators() {
+        let cfg = default_config();
+        let set = actions_from_config(&cfg);
+        assert_eq!(set.len(), 6, "六个动作全部可解析（默认配置）");
+        // 卸载面必须恰好覆盖注册面（逐键 unregister 的正确性前提）
+        let registered_accels: Vec<&str> = cfg
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| k.as_str() != "enabled")
+            .map(|s| s.as_str())
+            .collect();
+        assert_eq!(set.len(), registered_accels.len());
+    }
 
     #[test]
     fn default_config_matches_electron() {
