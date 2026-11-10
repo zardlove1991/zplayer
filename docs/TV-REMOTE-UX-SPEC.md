@@ -98,8 +98,9 @@ interface RemoteSeekControllerOpts {
 export function useRemoteSeekController(opts): {
   /** keydown（!e.repeat）调用；返回 true 表示已接管该键 */
   start(direction: 1 | -1): boolean
-  /** keyup / blur / visibilitychange / Escape 兜底调用；幂等 */
-  end(): void
+  /** keyup / blur / visibilitychange 兜底调用；幂等；commit=false 时丢弃已累计位移不 seek */
+  end(commit?: boolean): void
+  /** 等价 end(false)：页面卸载场景直接丢弃 */
   destroy(): void
 }
 ```
@@ -110,10 +111,12 @@ export function useRemoteSeekController(opts): {
 2. `end()`：cancel rAF → `resolveRemoteSeekDelta` → `onCommit`（仅曾成功 start 时）。幂等（重复 end 无副作用）。
 3. `destroy()`：cancel rAF，不 commit（页面卸载场景直接丢弃）。
 4. 双保险挂载由 Player.vue 负责（见 1.2.3 第 5 条），控制器只提供幂等 `end()`。
+5. **方向切换打断**（2026-11-11 二轮核对 Marco `PlaybackController.java:1614,1834-1838` 补）：active 时收到反向 fresh keydown → `start()` 从**当前已累计的 preview target** 重启（`startTime` 重置 + 起始 delta 记账），加速度归零。实现形态：控制器内部记 `baseDelta`，`start(direction)` 时若 active 则 `baseDelta += integrate(elapsed).delta` 后重置 startTime；`integrateRemoteSeek` 结果与 `baseDelta` 相加后回调。
+6. **任意非横向键先提交**（2026-11-11 二轮核对 Marco `PlaybackController.java:1791-1792` 补）：长按中按 ↑↓/Enter/Menu，Player.vue 的 onTvKey 对应分支先调 `controller.end(true)` 提交已累计位移再走各自逻辑（音量/播放暂停/控制条）；**Escape/GoBack 走 `end(true)` 提交 + 照常唤出控制条**（2026-11-11 自审修正：zplayer Esc/GoBack 实际语义=唤出控制条（Player.vue:223），映射的是 Marco 的「唤出控制条」键（commit 类），而非 Marco 的 Back——初版补丁按 Back=discard 映射系误配，待用户终审语义）。
 
 #### 1.2.3 Player.vue 接线
 
-1. `onTvKey` 的 ArrowLeft/ArrowRight 分支改为：
+1. `onTvKey` ↑↓/Enter/Menu 分支首行：长按快进 active 时先 `controller.end()` 提交已累计位移（对齐 Marco「任意非横向键 commit」，`PlaybackController.java:1791-1792`），再走原逻辑（音量/暂停/控制条）。
    - `e.preventDefault()`（含 e.repeat——防浏览器原生滚动与重复触发）
    - `!e.repeat` 时 `controller.start(direction)`
    - e.repeat 只吞不处理（积分由 rAF 驱动，与 repeat 率无关）
@@ -122,11 +125,11 @@ export function useRemoteSeekController(opts): {
 4. HUD：模板新增
    ```html
    <div v-if="seekHud.visible" class="seek-hud">
-     {{ seekHud.direction > 0 ? '快进' : '快退' }} · {{ Math.round(seekHud.speed) }} 秒/秒 · 松开跳转
+     {{ seekHud.direction > 0 ? '快进' : '快退' }} · {{ speedLabel }} · 松开跳转
    </div>
    ```
-   `onPreview` 更新 reactive 的 `seekHud`；样式参考现有 OSD 覆盖层（居中胶囊，半透明底）。
-5. 双保险：`window blur` / `document visibilitychange → hidden` / onTvKey 的 Escape 分支 → `controller.end()`（keyup 丢失场景：焦点被系统抢走、遥控器断连）。
+   `onPreview` 更新 reactive 的 `seekHud`；样式参考现有 OSD 覆盖层（居中胶囊，半透明底）。`speedLabel`：`speed < 1` 时显示「15 秒」（对齐 Marco previewSeek 的短按预览语义，`PlaybackController.java:1636-1639`——500ms 内积分位移为 0，显示「0 秒/秒」是错的）；否则「加速 N 秒/秒」。
+5. 双保险：`window blur` / `document visibilitychange → hidden` → `controller.end(true)`（keyup 丢失场景：焦点被系统抢走、遥控器断连）；**onTvKey 的 Escape/GoBack 分支 → `controller.end(true)` 提交后照常唤出控制条**（丢弃语义已在自审中否决，见实现要点第 6 条）。
 6. 媒体键（onTvKey 新增 case）：
    - `'MediaPlayPause'` → `playerLoader?.player.toggle()`
    - `'MediaPlay'` → 播放，`'MediaPause'` → 暂停（走 `videoEl.value.play()/pause()` 与现有 togglePlayback 同路径）
@@ -143,9 +146,11 @@ export function useRemoteSeekController(opts): {
 | e.repeat=true 的 keydown | preventDefault 后忽略，不重启计时 |
 | duration 为 NaN/Infinity | 不启动（canStart 拦截） |
 | showControls / showEpisodes 打开 | 现有 guard（Player.vue:220）先行 return，不进入 |
-| keyup 丢失（blur/后台/断连） | 双保险路径触发 end()，提交已累计位移 |
+| keyup 丢失（blur/后台/断连） | 双保险路径触发 `end(true)`，提交已累计位移 |
 | 页面卸载 | destroy()，不 commit、不 seek |
-| 长按中按 Escape | end() 提交 + 现有 Escape 逻辑（唤出控制条）顺序执行 |
+| 长按中按 ↑↓/Enter/Menu | 先 `end(true)` 提交已累计位移再执行各自逻辑（音量/暂停/控制条） |
+| 长按中按 Escape/GoBack | `end(true)` 提交 + 照常唤出控制条（自审修正：Esc=唤出条语义，不映射 Marco Back；待用户终审） |
+| 长按中按反向方向键 | 从当前 preview target 重启（加速度归零，已累计位移保留） |
 
 ### 1.4 改动文件
 
