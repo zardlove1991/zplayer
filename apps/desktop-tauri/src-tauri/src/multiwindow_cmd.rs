@@ -694,12 +694,12 @@ fn pet_window_toggle_impl(app: &AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_show(app: AppHandle) -> Result<(), String> {
     create_pet_window(&app, true)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_hide(app: AppHandle) -> Result<(), String> {
     // 主动隐藏取消挂起的「全屏退出恢复」（对齐 Electron pet-window:hide）
     STATE.lock().unwrap().pet_hidden_for_fullscreen = false;
@@ -709,13 +709,13 @@ pub fn pet_window_hide(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_toggle(app: AppHandle) -> Result<bool, String> {
     pet_window_toggle_impl(&app)
 }
 
 /// 设置开关关闭 → 销毁窗口（仅 hide 只省显示不省进程）。petEnabled 持久化在渲染层。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_close(app: AppHandle) -> Result<(), String> {
     STATE.lock().unwrap().pet_hidden_for_fullscreen = false;
     if let Some(win) = app.get_webview_window(PET_LABEL) {
@@ -725,7 +725,7 @@ pub fn pet_window_close(app: AppHandle) -> Result<(), String> {
 }
 
 /// 视频全屏暂避：进入全屏且宠物可见 → 隐藏并记住；退出全屏只恢复「因全屏藏起的」。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_set_fullscreen(app: AppHandle, hidden: bool) -> Result<(), String> {
     if hidden {
         if let Some(win) = app.get_webview_window(PET_LABEL) {
@@ -751,7 +751,7 @@ pub fn pet_window_set_fullscreen(app: AppHandle, hidden: bool) -> Result<(), Str
 }
 
 /// 展开聊天时窗口可能超出屏幕（宠物默认贴右下角），拉回工作区内保证完整可见。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_set_size(app: AppHandle, width: Option<f64>, height: Option<f64>) -> Result<(), String> {
     let Some(win) = app.get_webview_window(PET_LABEL) else {
         return Ok(());
@@ -777,7 +777,7 @@ pub fn pet_window_set_size(app: AppHandle, width: Option<f64>, height: Option<f6
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_move_by(app: AppHandle, dx: Option<f64>, dy: Option<f64>) -> Result<(), String> {
     let Some(win) = app.get_webview_window(PET_LABEL) else {
         return Ok(());
@@ -797,7 +797,7 @@ pub fn pet_window_move_by(app: AppHandle, dx: Option<f64>, dy: Option<f64>) -> R
 
 /// 视线跟随：全局光标位置 + 宠物窗口边界（渲染层据此把瞳孔转向鼠标）。
 /// Tauri 坐标全物理像素（Electron 为 DIP）——pet 窗渲染层接线由主会话统一适配。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_get_cursor_position(app: AppHandle) -> Option<Value> {
     let win = app.get_webview_window(PET_LABEL)?;
     let cursor = app.cursor_position().ok()?;
@@ -810,7 +810,7 @@ pub fn pet_window_get_cursor_position(app: AppHandle) -> Option<Value> {
     }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_window_open_main(app: AppHandle) -> Result<(), String> {
     if let Some(win) = ensure_main_window(&app) {
         let _ = win.show();
@@ -856,7 +856,7 @@ fn create_lyric_window(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lyric_window_toggle(app: AppHandle) -> Result<bool, String> {
     if let Some(win) = app.get_webview_window(LYRIC_LABEL) {
         if win.is_visible().unwrap_or(false) {
@@ -868,7 +868,7 @@ pub fn lyric_window_toggle(app: AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lyric_window_hide(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(LYRIC_LABEL) {
         let _ = win.hide();
@@ -876,7 +876,7 @@ pub fn lyric_window_hide(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lyric_window_is_visible(app: AppHandle) -> bool {
     app.get_webview_window(LYRIC_LABEL)
         .and_then(|w| w.is_visible().ok())
@@ -884,7 +884,7 @@ pub fn lyric_window_is_visible(app: AppHandle) -> bool {
 }
 
 /// 桌面歌词数据下发 → emit_to("lyric", "lyric:update", data)（lyric 渲染层 legacy.on 消费）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lyric_window_send_lyric(app: AppHandle, data: Value) -> Result<(), String> {
     app.emit_to(LYRIC_LABEL, "lyric:update", data)
         .map_err(|e| e.to_string())
@@ -894,7 +894,7 @@ pub fn lyric_window_send_lyric(app: AppHandle, data: Value) -> Result<(), String
 
 /// 独立窗口直载文章页（不用 iframe：新闻站 X-Frame-Options 普遍拒绝嵌套）。
 /// 单例复用 = navigate + show + focus；SSRF 白名单贯穿全程（on_navigation 守卫）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reader_window_open(app: AppHandle, url: String) -> Result<bool, String> {
     let safe = validate_public_http_url(&url).ok_or("非法或非公网 URL")?;
     if let Some(win) = app.get_webview_window(READER_LABEL) {
