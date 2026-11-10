@@ -368,15 +368,20 @@ fn dispatch_deep_link(app: &AppHandle, action: &str, payload: Option<Value>, raw
 }
 
 /// 冷启动深链拉取（渲染层 onMounted 主动 invoke）：取走即清，只认 play 动作
-/// （与 Electron zplayer:deep-link:take 同口径），返回 {url, name} 或 null。
+/// （Electron take 只认 play；Tauri 扩为**全动作返回**——P5.1 审核 B5 实证：主窗已关场景
+/// search/open 深链被 stash 后又被 take 丢弃。返回 {action, url?, name?, keyword?, id?}，
+/// 渲染层 App.vue 按形状分发），无暂存或坏 URL 返 null。
 #[tauri::command(async)]
 pub fn deep_link_take() -> Option<Value> {
     let raw = DEEP_LINK_PENDING.lock().unwrap().take()?;
     let (action, payload) = parse_deep_link(&raw)?;
-    if action != "play" {
-        return None;
+    let mut out = serde_json::json!({ "action": action });
+    if let Some(obj) = payload.as_ref().and_then(|p| p.as_object()) {
+        for (k, v) in obj {
+            out[k] = v.clone();
+        }
     }
-    payload
+    Some(out)
 }
 
 // ── boot 时序（对齐 main.js L64-167）──────────────────────────────────────────

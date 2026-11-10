@@ -306,7 +306,9 @@ onMounted(async () => {
     router.push({ path: '/search', query: { q: payload.keyword } })
   })
   if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow) getDesktopPlatform().legacy.on('deep-link:open', (payload: { id: string }) => {
-    router.push({ path: '/detail', query: { id: payload.id } })
+    // 详情页路由是 /detail/:id 路径参数形制——path:/detail+query 落 catch-all 回首页
+    //（P5.1 补验 B5b 双壳同病实证，name+params 现场验证命中）
+    router.push({ name: 'Detail', params: { id: payload.id } })
   })
   // deep-link:play(2026-09 审计 3.2 时渲染层无消费者,外部唤起只开窗不播;后补)
   const playDeepLink = (payload: { url: string, name?: string }) => {
@@ -343,9 +345,20 @@ onMounted(async () => {
   })
   // 冷启动深链：Windows 首实例 argv 的 zplayer:// 由主进程暂存（推模型在冷启动
   // did-finish-load 时序下不可靠），这里就绪后主动拉取。无暂存/非 electron 环境返回 null。
+  // P5.1 审核 B5：Tauri take 回全动作 {action,...}，按形状分发（Electron take 只回
+  // play {url,name} 无 action 字段——url 分支保持 Electron 兼容）。
   try {
-    const deep = await getDesktopPlatform().legacy.invoke('zplayer:deep-link:take') as { url: string, name?: string } | null | undefined
-    if (deep?.url) playDeepLink(deep)
+    const deep = await getDesktopPlatform().legacy.invoke('zplayer:deep-link:take') as { action?: string, url?: string, name?: string, keyword?: string, id?: string } | null | undefined
+    if (deep?.action === 'search' && deep.keyword) {
+      router.push({ path: '/search', query: { q: deep.keyword } })
+    }
+    else if (deep?.action === 'open' && deep.id) {
+      // 同 deep-link:open 监听：/detail/:id 路径参数形制（P5.1 补验 B5b 实证）
+      router.push({ name: 'Detail', params: { id: deep.id } })
+    }
+    else if (deep?.url) {
+      playDeepLink({ url: deep.url, name: deep.name })
+    }
   }
   catch { /* legacy 桥缺失（纯浏览器跑桌面端前端）静默 */ }
 })
