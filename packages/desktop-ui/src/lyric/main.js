@@ -10,8 +10,8 @@ export function startLyricApp(platform) {
   const currentEl = document.getElementById('lyricCurrent')
   const nextEl = document.getElementById('lyricNext')
 
-  // 监听主进程转发的歌词更新
-  if (getDesktopPlatform().capabilities.legacyServices) {
+  // 监听主进程转发的歌词更新（P5.1：Tauri 经 multiWindow capability 走同一链路）
+  if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow) {
     getDesktopPlatform().legacy.on('lyric:update', (data) => {
       if (!data) return
       const { song, currentLine, nextLine } = data
@@ -28,7 +28,7 @@ export function startLyricApp(platform) {
 
   // 双击关闭
   document.getElementById('lyricBar').addEventListener('dblclick', () => {
-    if (getDesktopPlatform().capabilities.legacyServices) {
+    if (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow) {
       getDesktopPlatform().legacy.invoke('lyric-window:hide')
     }
   })

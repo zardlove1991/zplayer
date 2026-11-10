@@ -85,7 +85,7 @@ function clearQueue() {
 // P1-1: 桌面歌词窗口
 const desktopLyricOn = ref(false)
 async function toggleDesktopLyric() {
-  if (!getDesktopPlatform().capabilities.legacyServices) return
+  if (!getDesktopPlatform().capabilities.legacyServices || !getDesktopPlatform().capabilities.multiWindow) return
   desktopLyricOn.value = await getDesktopPlatform().legacy.invoke<boolean>('lyric-window:toggle')
   player.desktopLyric?.syncVisibility?.()
 }

@@ -14,9 +14,11 @@ export function useDesktopLyric() {
 
   // P2: 窗口关闭时不推 IPC，减少无意义通信
   const windowVisible = ref(false)
+  // P5.1：多窗口 capability（legacyServices || multiWindow，与 App.vue 订阅门控同款）
+  const lyricCapable = () => getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow
   // FooterPlayer toggle 时调用 invoke，我们缓存一份状态避免每 400ms 无脑推送
   async function syncVisibility() {
-    if (!getDesktopPlatform().capabilities.legacyServices) return
+    if (!lyricCapable()) return
     try {
       windowVisible.value = await getDesktopPlatform().legacy.invoke<boolean>('lyric-window:is-visible')
     } catch {
@@ -27,7 +29,7 @@ export function useDesktopLyric() {
   syncVisibility()
 
   function pushLyric() {
-    if (!getDesktopPlatform().capabilities.legacyServices || !windowVisible.value) return
+    if (!lyricCapable() || !windowVisible.value) return
 
     const text = musicStore.lyricText
     const song = musicStore.currentSong
