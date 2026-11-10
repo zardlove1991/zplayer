@@ -18,8 +18,14 @@ use url::Url;
 /// 服务上限（字节）：与 stream_protocol.rs MAX_RESPONSE_BYTES 同口径（平台 64MiB 窄化）。
 const MAX_SERVE_BYTES: u64 = 64 * 1024 * 1024;
 
-/// 合法 host（Windows WebView2 实际形态 + 裸 host）；大小写不敏感。
-const ALLOWED_HOSTS: [&str; 2] = ["zplayercache.localhost", "zplayercache"];
+/// 合法 host；大小写不敏感。三个形态全部实证（P4 真机验收探针 B 组）：
+/// - "localhost"：**wry 0.57.1 Windows `revert_uri_work_around` 的实际落点**——WebView2
+///   请求 `http://zplayercache.localhost/x`（toFileUrl 生产形态），wry 以
+///   `http://zplayercache.*` 通配 filter 拦截后把 URI 还原成 `zplayercache://localhost/x`
+///   再交 handler，host 恰为 `localhost`——真壳实测 canonical 形态全 400 后补；
+/// - "zplayercache.localhost"：canonical 形态（部分 WebView2 版本可能直传不过 revert）；
+/// - "zplayercache"：裸 host 形态。
+const ALLOWED_HOSTS: [&str; 3] = ["localhost", "zplayercache.localhost", "zplayercache"];
 
 /// 协议入口：URI 解析 → resolver 守卫 → 读文件 → MIME/Range 组装响应。
 /// root 由调用方（lib.rs 经 ctx.app_handle().path().app_data_dir()/zplayer-cache）注入——
@@ -236,6 +242,13 @@ mod tests {
         tauri::async_runtime::block_on(handle_cache_protocol(root, &uri, range))
     }
 
+    /// wry 0.57.1 Windows revert 后 handler 实际收到的形态（真机探针 B 组实证）：
+    /// `http://zplayercache.localhost/x` → `zplayercache://localhost/x`。
+    fn serve_reverted(root: &Path, path_in_uri: &str, range: Option<&str>) -> tauri::http::Response<Vec<u8>> {
+        let uri = format!("zplayercache://localhost{path_in_uri}");
+        tauri::async_runtime::block_on(handle_cache_protocol(root, &uri, range))
+    }
+
     // ── MIME 表 ──
 
     #[test]
@@ -378,6 +391,10 @@ mod tests {
         let uri = "http://zplayercache/video/a.ts";
         let resp = tauri::async_runtime::block_on(handle_cache_protocol(&root, uri, None));
         assert_eq!(resp.status(), 200);
+        assert_eq!(*resp.body(), data);
+        // wry revert 后实际形态（真机探针 B 组实证）：zplayercache://localhost/x 必须 200
+        let resp = serve_reverted(&root, "/video/a.ts", None);
+        assert_eq!(resp.status(), 200, "reverted host=localhost form must be allowed");
         assert_eq!(*resp.body(), data);
         let _ = fs::remove_dir_all(&root);
     }
