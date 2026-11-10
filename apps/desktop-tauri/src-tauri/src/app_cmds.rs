@@ -301,8 +301,10 @@ pub fn open_external(raw: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn boot_done() -> Result<(), String> {
-    // P2 单窗口无启动画面；boot 桥为契约完备保留 no-op（P5 接入启动画面时实现真实收场）
+pub fn boot_done(app: tauri::AppHandle) -> Result<(), String> {
+    // P5.1 接入启动画面时序：boot 页动画播完回话 → 置 splash_done → 双条件揭示主窗
+    // （语义对齐 Electron ipcMain.handle('boot:done')，幂等）
+    crate::multiwindow_cmd::on_boot_done(&app);
     Ok(())
 }
 

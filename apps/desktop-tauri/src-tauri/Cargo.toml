@@ -7,7 +7,9 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# tray-icon：托盘图标/菜单/双击事件（P5.1，对齐 Electron createTray）；
+# image-png：托盘 PNG 图标解码（icons/tray.png，Electron TRAY_ICON_B64 同源）
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_urlencoded = "0.7"
@@ -23,6 +25,11 @@ tokio = { version = "1", default-features = false, features = ["sync", "macros",
 fs4 = "0.13"
 # 全局媒体快捷键（P4 Task 4，语义对齐 Electron shortcuts-service.js）
 tauri-plugin-global-shortcut = "2"
+# 单实例锁（P5.1，对齐 Electron requestSingleInstanceLock）：deep-link feature 让回调
+# 携带 argv 深链 URL（Windows/Linux 协议唤起在第二实例 argv）
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+# 系统深链协议（P5.1，对齐 Electron setAsDefaultProtocolClient zplayer://）
+tauri-plugin-deep-link = "2"
 
 [target.'cfg(windows)'.dependencies]
 # DPAPI credential encryption (P4 release gate, ADR 0004 item 9)

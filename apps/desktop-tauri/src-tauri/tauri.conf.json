@@ -11,10 +11,18 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600, "decorations": false }
+      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600, "decorations": false, "visible": false },
+      { "label": "boot", "url": "boot.html", "title": "ZPlayer", "width": 380, "height": 380, "decorations": false, "resizable": false, "maximizable": false, "minimizable": false, "alwaysOnTop": true, "skipTaskbar": true, "visible": true, "center": true }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: https: http:; media-src 'self' blob: https: http: http://zplayerstream.localhost; connect-src 'self' https: http: http://zplayerstream.localhost ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["zplayer-tauri"]
+      }
     }
   },
   "bundle": { "active": false, "icon": ["icons/icon.ico"] }

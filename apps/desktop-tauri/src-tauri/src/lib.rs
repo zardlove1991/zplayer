@@ -1,31 +1,54 @@
-// P2 Tauri 核心壳：Rust 命令层注册 + 窗口事件桥。
+// P2 Tauri 核心壳 → P5.1 完整桌面壳：Rust 命令层注册 + 窗口事件桥 + 多窗口/托盘/
+// 单实例深链/Boss Key/boot 时序。
 // 探针遗留（probe_http/probe_protocol/zplayerprobe 协议/ZPLAYER_PROBE_MEDIA）已按
 // ADR 0004 红线全部移除——探针实现不得复用为生产接口。
 // P4 运行时集成测试（tests/p4_runtime.rs）需直调命令层函数——tests/ 是独立 crate，
-// 只能见 pub 项，故这四个模块 pub。cdylib/staticlib 只导出 #[no_mangle] 符号，
+// 只能见 pub 项，故这些模块 pub。cdylib/staticlib 只导出 #[no_mangle] 符号，
 // pub 模块不扩大产物导出面，生产行为零变化。
 pub mod app_cmds;
 pub mod cache_cmd;
 pub mod cache_fs;
 pub mod cache_protocol;
 pub mod http_cmd;
+pub mod multiwindow_cmd;
 mod shortcuts_cmd;
 mod stream_protocol;
 
-use tauri::Emitter;
 use tauri::Manager;
+use tauri::webview::PageLoadEvent;
+use tauri_plugin_deep_link::DeepLinkExt;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(
+            // 单实例锁（P5.1，语义对齐 Electron requestSingleInstanceLock L1710-1737）。
+            // 必须最先注册：deep-link feature 让第二实例 argv 先转发给 deep-link 插件
+            // （单参数形态触发 deep-link://new-url 直推），再进本回调（回调内按
+            // get_current 去重防双推，见 multiwindow_cmd::handle_second_instance）。
+            tauri_plugin_single_instance::init(|app, argv, cwd| {
+                multiwindow_cmd::handle_second_instance(app, argv, cwd);
+            }),
+        )
+        .plugin(
+            // 系统深链（P5.1，语义对齐 Electron setAsDefaultProtocolClient zplayer://）。
+            // scheme 独立为 zplayer-tauri（conf plugins.deep-link.desktop.schemes，与
+            // Electron 壳互不抢占注册表）；on_open_url = 运行期直推入口（暂存/直推按
+            // 主框加载态分流）。dev 态额外 register 写注册表（发布壳无 bundler，注册
+            // 时机登记在 multiwindow_cmd::stash_cold_start_deep_link 注释）。
+            tauri_plugin_deep_link::init(),
+        )
+        .plugin(
             // 全局媒体快捷键（P4 Task 4，语义对齐 Electron shortcuts-service.js）：
             // Shortcut→action 反查表在 shortcuts_cmd::STATE（注册时记录），
             // handler 只做 Pressed 过滤 + 反查 + emit + togglePlayer 置前。
             // 插件 2.4.1 无 init() 入口，注册形态是 Builder::new().with_handler(...).build()。
+            // P5.1：Boss Key（Alt+`）经同一插件独立注册，handler 双路由——
+            // 反查命中媒体动作出 shortcuts_cmd，命中 Boss Key 出 multiwindow_cmd。
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     shortcuts_cmd::handle_shortcut_event(app, shortcut, event.state);
+                    multiwindow_cmd::handle_boss_key_event(app, shortcut, event.state);
                 })
                 .build(),
         )
@@ -92,6 +115,23 @@ pub fn run() {
             app_cmds::boot_done,
             shortcuts_cmd::shortcuts_get,
             shortcuts_cmd::shortcuts_set,
+            // P5.1 多窗口 / 托盘 / Boss Key / 深链（通道名清单对照 Electron main.js）
+            multiwindow_cmd::deep_link_take,
+            multiwindow_cmd::pet_window_show,
+            multiwindow_cmd::pet_window_close,
+            multiwindow_cmd::pet_window_toggle,
+            multiwindow_cmd::pet_window_hide,
+            multiwindow_cmd::pet_window_set_fullscreen,
+            multiwindow_cmd::pet_window_set_size,
+            multiwindow_cmd::pet_window_move_by,
+            multiwindow_cmd::pet_window_get_cursor_position,
+            multiwindow_cmd::pet_window_open_main,
+            multiwindow_cmd::pet_window_bridge,
+            multiwindow_cmd::lyric_window_toggle,
+            multiwindow_cmd::lyric_window_hide,
+            multiwindow_cmd::lyric_window_is_visible,
+            multiwindow_cmd::lyric_window_send_lyric,
+            multiwindow_cmd::reader_window_open,
             // 视频缓存 16 通道（P4 Task 3 Phase A，通道清单对照 cache-protocol-service.js）
             cache_cmd::cache_ensure_dir,
             cache_cmd::cache_write_text,
@@ -110,30 +150,66 @@ pub fn run() {
             cache_cmd::cache_mp4_export,
             cache_cmd::cache_mp4_cancel,
         ])
+        // app 级 on_page_load：静态配置主窗（conf windows）没有 builder 钩子，在此按
+        // label 过滤挂「ready-to-show ≈ PageLoadEvent::Finished」→ boot 双条件揭示；
+        // 动态重建的主窗在 multiwindow_cmd::recreate_main_window 走 builder 级钩子。
+        .on_page_load(|webview, payload| {
+            if webview.label() != multiwindow_cmd::MAIN_LABEL {
+                return;
+            }
+            if matches!(payload.event(), PageLoadEvent::Finished) {
+                multiwindow_cmd::on_main_page_finished(webview.app_handle());
+            }
+        })
         .setup(|app| {
+            let handle = app.handle().clone();
+            // 托盘（对齐 Electron createTray：菜单 + 双击唤主窗；balloon 无对应面已登记）
+            if let Err(e) = multiwindow_cmd::init_tray(&handle) {
+                eprintln!("[tray] {e}");
+            }
+            // Boss Key（Alt+`）：先于媒体快捷键注册，与 Electron app.ready 顺序一致
+            if let Err(e) = multiwindow_cmd::init_boss_key(&handle) {
+                eprintln!("[boss-key] {e}");
+            }
             // 全局媒体快捷键启动注册（对齐 Electron initGlobalShortcuts：读持久化配置、
             // 部分失败只告警）。插件 setup 先于 app setup，global_shortcut State 已就绪。
-            shortcuts_cmd::init_global_shortcuts(app.handle());
-            // maximize 变更事件：Resized 时把 is_maximized 推给渲染层（窗口桥 onMaximizedChange 消费）。
-            // 拖拽缩放期间 Resized 高频触发，去重后再 emit；持 AppHandle 而非窗口 clone 防保活环。
-            let handle = app.handle().clone();
-            if let Some(window) = app.get_webview_window("main") {
-                let last = std::cell::Cell::new(None::<bool>);
-                window.on_window_event(move |event| {
-                    if matches!(event, tauri::WindowEvent::Resized(_)) {
-                        let maximized = handle
-                            .get_webview_window("main")
-                            .and_then(|w| w.is_maximized().ok())
-                            .unwrap_or(false);
-                        if last.get() != Some(maximized) {
-                            last.set(Some(maximized));
-                            let _ = handle.emit("zplayer:window:maximized-changed", maximized);
-                        }
+            shortcuts_cmd::init_global_shortcuts(&handle);
+            // 深链：冷启动暂存（argv 直扫 + 插件 get_current 兜底）+ 运行期直推订阅 +
+            // dev 态注册协议（发布壳 scheme 注册随安装器，bundle.active=false 现状下
+            // 生产 registration 待打包方案，dev 语义与 Electron registerDeepLink 对齐）。
+            multiwindow_cmd::stash_cold_start_deep_link(&handle);
+            {
+                let h = handle.clone();
+                handle.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        multiwindow_cmd::push_or_stash_deep_link(&h, url.as_str());
                     }
                 });
             }
+            #[cfg(debug_assertions)]
+            if let Err(e) = handle.deep_link().register(multiwindow_cmd::DEEP_LINK_SCHEME) {
+                eprintln!("[deep-link] dev register failed: {e}");
+            }
+            // 启动画面 watchdog：页面异常/加载失败也不能把主窗永远挡在门外
+            multiwindow_cmd::spawn_boot_watchdog(&handle);
+            // maximize 变更事件：Resized 时把 is_maximized 推给渲染层（窗口桥 onMaximizedChange 消费）。
+            // 拖拽缩放期间 Resized 高频触发，去重后再 emit；持 AppHandle 而非窗口 clone 防保活环。
+            if let Some(window) = app.get_webview_window("main") {
+                multiwindow_cmd::attach_main_window_events(&handle, &window);
+            }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| match event {
+            // 窗口全关（code:None = 用户交互触发）：宠物窗存活则常驻托盘不退出
+            // （对齐 Electron window-all-closed 的宠物守卫）；code:Some（app.exit 菜单
+            // 退出/重启）不拦。
+            tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+                if app.get_webview_window(multiwindow_cmd::PET_LABEL).is_some() {
+                    api.prevent_exit();
+                }
+            }
+            _ => {}
+        });
 }
