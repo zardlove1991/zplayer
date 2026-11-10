@@ -37,5 +37,19 @@ export default defineConfig({
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13',
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html（透明无边框小窗）
+    //  + 桌面歌词 lyric.html + 启动画面 boot.html（首启加载动画，见 src/boot/main.ts）。
+    // 与 apps/desktop 四入口同构：Rust 侧按文件名建窗（boot 静态窗 url=boot.html、
+    // pet/lyric 走 WebviewUrl::App），四个 html 必须都产在 frontendDist 根上。
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        pet: fileURLToPath(new URL('./pet.html', import.meta.url)),
+        lyric: fileURLToPath(new URL('./lyric.html', import.meta.url)),
+        // 启动画面独立小 chunk：主包（数 MB）解析期间窗口画不出东西，
+        // 页面与脚本必须与主包完全解耦，才能先一步把画面画出来。
+        boot: fileURLToPath(new URL('./boot.html', import.meta.url)),
+      },
+    },
   },
 })

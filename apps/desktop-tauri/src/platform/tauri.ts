@@ -18,6 +18,8 @@ export function createTauriPlatform(): DesktopPlatform {
     updater: false,
     // P4 Task 4：全局媒体快捷键经 tauri-plugin-global-shortcut 接线（Rust shortcuts_cmd.rs）
     globalShortcuts: true,
+    // P5.1 多窗口域（pet/lyric/boot 三窗 + 托盘 + Boss Key + 深链 zplayer-tauri://）
+    multiWindow: true,
     legacyServices: false,
     // WebView2 无 ACAO 注入（Electron 非全量分流）：全部 HTTP 走 Rust http_fetch
     forceNetworkBridge: true,
@@ -70,6 +72,42 @@ export function createTauriPlatform(): DesktopPlatform {
     return invoke(route.cmd, args) as Promise<T>
   }
 
+  // P5.1 多窗口域通道映射（pet/lyric/reader/deep-link take）——语义对齐 Electron
+  // main.js 1217-1570/828-842；pet-window:search-*/play-music 走 pet_window_bridge
+  //（eval_with_callback 单跳直拿 Promise 结果，主窗渲染层零改动）。
+  const MULTIWINDOW_CHANNEL_TO_COMMAND: Record<string, { cmd: string, args?: (data: any) => Record<string, unknown> }> = {
+    'pet-window:show': { cmd: 'pet_window_show' },
+    'pet-window:close': { cmd: 'pet_window_close' },
+    'pet-window:toggle': { cmd: 'pet_window_toggle' },
+    'pet-window:hide': { cmd: 'pet_window_hide' },
+    'pet-window:set-fullscreen': { cmd: 'pet_window_set_fullscreen', args: d => ({ hidden: d === true || d?.hidden === true }) },
+    'pet-window:set-size': { cmd: 'pet_window_set_size', args: d => ({ width: d?.width, height: d?.height }) },
+    'pet-window:move-by': { cmd: 'pet_window_move_by', args: d => ({ dx: d?.dx, dy: d?.dy }) },
+    'pet-window:get-cursor': { cmd: 'pet_window_get_cursor_position' },
+    'pet-window:open-main': { cmd: 'pet_window_open_main' },
+    'pet-window:search-movie': { cmd: 'pet_window_bridge', args: d => ({ kind: 'search', method: 'searchMovie', payload: d }) },
+    'pet-window:search-novel': { cmd: 'pet_window_bridge', args: d => ({ kind: 'search', method: 'searchNovel', payload: d }) },
+    'pet-window:search-comic': { cmd: 'pet_window_bridge', args: d => ({ kind: 'search', method: 'searchComic', payload: d }) },
+    'pet-window:search-music': { cmd: 'pet_window_bridge', args: d => ({ kind: 'search', method: 'searchMusic', payload: d }) },
+    'pet-window:open-detail': { cmd: 'pet_window_bridge', args: d => ({ kind: 'fire', method: 'openDetail', payload: d }) },
+    'pet-window:open-novel-detail': { cmd: 'pet_window_bridge', args: d => ({ kind: 'fire', method: 'openNovelDetail', payload: d }) },
+    'pet-window:open-comic-detail': { cmd: 'pet_window_bridge', args: d => ({ kind: 'fire', method: 'openComicDetail', payload: d }) },
+    'pet-window:play-music': { cmd: 'pet_window_bridge', args: d => ({ kind: 'bool', method: 'playMusic', payload: d }) },
+    'lyric-window:toggle': { cmd: 'lyric_window_toggle' },
+    'lyric-window:hide': { cmd: 'lyric_window_hide' },
+    'lyric-window:is-visible': { cmd: 'lyric_window_is_visible' },
+    'lyric-window:send-lyric': { cmd: 'lyric_window_send_lyric', args: d => ({ data: d }) },
+    'zplayer:reader:open': { cmd: 'reader_window_open', args: d => ({ raw: typeof d === 'string' ? d : d?.url }) },
+    'zplayer:deep-link:take': { cmd: 'deep_link_take' },
+  }
+
+  function invokeMultiwindowChannel<T>(channel: string, data: unknown): Promise<T> {
+    const route = MULTIWINDOW_CHANNEL_TO_COMMAND[channel]
+    if (!route) unsupported('高级服务')
+    const args = route.args ? route.args(data) : {}
+    return invoke(route.cmd, args) as Promise<T>
+  }
+
   // legacy 桩语义与真桥对齐：invoke 走 async reject（调用方的 .catch 链能兜住——
   // 同步 throw 会绕过 .catch 变未捕获异常，TorrentClipboardHost 实测踩过）；
   // on 对 Tauri 能真实服务的事件源真订阅（global-shortcut:action / zplayer-cache:*），
@@ -82,6 +120,9 @@ export function createTauriPlatform(): DesktopPlatform {
       }
       if (typeof channel === 'string' && channel.startsWith('zplayer-cache:')) {
         return await invokeCacheChannel<T>(channel, data)
+      }
+      if (typeof channel === 'string' && (channel.startsWith('pet-window:') || channel.startsWith('lyric-window:') || channel === 'zplayer:reader:open' || channel === 'zplayer:deep-link:take')) {
+        return await invokeMultiwindowChannel<T>(channel, data)
       }
       unsupported('高级服务')
     },
@@ -96,6 +137,13 @@ export function createTauriPlatform(): DesktopPlatform {
       }
       // zplayer-cache 事件（P4 Task 3）：下载进度 / mp4 导出进度与完成，Rust emit
       if (channel === 'zplayer-cache:download-progress' || channel.startsWith('zplayer-cache:mp4:')) {
+        const un = listen(channel, (event) => {
+          callback(event.payload as any)
+        })
+        return () => { void un.then(off => off()) }
+      }
+      // P5.1 多窗口事件（Rust emit_to main）：歌词推送 / Boss Key / 深链三动作
+      if (channel === 'lyric:update' || channel === 'boss-key:toggle' || channel.startsWith('deep-link:')) {
         const un = listen(channel, (event) => {
           callback(event.payload as any)
         })

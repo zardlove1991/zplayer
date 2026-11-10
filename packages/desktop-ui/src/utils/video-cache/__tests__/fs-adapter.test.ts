@@ -24,6 +24,7 @@ function buildPlatform(overrides?: Partial<DesktopCapabilities>) {
     updater: true,
     globalShortcuts: true,
     legacyServices: true,
+    multiWindow: true,
     ...overrides,
   }
   return createVideoCachePlatform(bridge, network, capabilities)
@@ -116,6 +117,7 @@ describe('toFileUrl forceNetworkBridge 形态（Tauri 回归锁）', () => {
         updater: true,
         globalShortcuts: true,
         legacyServices: true,
+        multiWindow: true,
         forceNetworkBridge: true,
       },
     }).platform)

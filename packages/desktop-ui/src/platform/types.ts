@@ -18,6 +18,10 @@ export interface DesktopCapabilities {
   updater: boolean
   globalShortcuts: boolean
   legacyServices: boolean
+  /** P5.1 多窗口域：pet/lyric/boot 三窗 + 托盘 + Boss Key + 深链（zplayer-tauri://）。
+   *  Electron 恒 true（原生具备）；Tauri P5.1 起经 multiwindow_cmd.rs 接线后 true。
+   *  消费门控一律 `legacyServices || multiWindow`（两壳统一路径）。 */
+  multiWindow: boolean
   /** 无 ACAO 注入的壳（Tauri）：http 层把全部请求分流到平台网络桥（Rust fetch 无 CORS）。
    *  Electron 缺省 false——靠 session.webRequest 注入 ACAO，渲染层 fetch 直连即可。 */
   forceNetworkBridge?: boolean

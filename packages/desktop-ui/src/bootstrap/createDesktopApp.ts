@@ -244,7 +244,7 @@ app.mount('#app')
 // 启动时检查桌面宠物开关：开启则显示 pet 窗口（窗口已以 show:false 创建，不闪现）
 {
   const s = useSettingStore()
-  if (s.petEnabled && getDesktopPlatform().capabilities.legacyServices) {
+  if (s.petEnabled && (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow)) {
     getDesktopPlatform().legacy.invoke('pet-window:show')
   }
 }

@@ -88,6 +88,7 @@ describe('useAppUpdater', () => {
         updater: false,
         globalShortcuts: false,
         legacyServices: false,
+        multiWindow: false,
       },
     })
     setDesktopPlatform(fake.platform)

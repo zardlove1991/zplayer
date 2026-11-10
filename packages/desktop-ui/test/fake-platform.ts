@@ -38,6 +38,7 @@ export function createFakePlatform(overrides: Partial<DesktopPlatform> = {}): Fa
       updater: true,
       globalShortcuts: true,
       legacyServices: true,
+      multiWindow: true,
     },
     network: {
       request: vi.fn(async () => ({ statusCode: 200, data: '' })),

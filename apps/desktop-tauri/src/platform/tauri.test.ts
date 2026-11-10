@@ -140,11 +140,58 @@ describe('TauriPlatform 适配器回归锁（P4 审核缺口）', () => {
     await expect(platform.network.request({ url: 'https://x' })).rejects.toThrow(/Request timeout/)
   })
 
-  it('capabilities：videoCache/globalShortcuts 开，legacyServices/updater 关（P4 接线范围）', () => {
+  it('capabilities：videoCache/globalShortcuts/multiWindow 开，legacyServices/updater 关（P4+P5.1 接线范围）', () => {
     expect(platform.capabilities.videoCache).toBe(true)
     expect(platform.capabilities.globalShortcuts).toBe(true)
+    expect(platform.capabilities.multiWindow).toBe(true)
     expect(platform.capabilities.legacyServices).toBe(false)
     expect(platform.capabilities.updater).toBe(false)
     expect(platform.capabilities.forceNetworkBridge).toBe(true)
+  })
+
+  it('P5.1 多窗口通道映射：pet/lyric/reader/deep-link 走对应 Rust 命令', async () => {
+    invokeMock.mockResolvedValue(null)
+    const pet = [
+      ['pet-window:show', 'pet_window_show'],
+      ['pet-window:close', 'pet_window_close'],
+      ['pet-window:toggle', 'pet_window_toggle'],
+      ['pet-window:hide', 'pet_window_hide'],
+      ['pet-window:set-fullscreen', 'pet_window_set_fullscreen'],
+      ['pet-window:set-size', 'pet_window_set_size'],
+      ['pet-window:move-by', 'pet_window_move_by'],
+      ['pet-window:get-cursor', 'pet_window_get_cursor_position'],
+      ['pet-window:open-main', 'pet_window_open_main'],
+      ['pet-window:search-movie', 'pet_window_bridge'],
+      ['pet-window:search-novel', 'pet_window_bridge'],
+      ['pet-window:search-comic', 'pet_window_bridge'],
+      ['pet-window:search-music', 'pet_window_bridge'],
+      ['pet-window:open-detail', 'pet_window_bridge'],
+      ['pet-window:open-novel-detail', 'pet_window_bridge'],
+      ['pet-window:open-comic-detail', 'pet_window_bridge'],
+      ['pet-window:play-music', 'pet_window_bridge'],
+      ['lyric-window:toggle', 'lyric_window_toggle'],
+      ['lyric-window:hide', 'lyric_window_hide'],
+      ['lyric-window:is-visible', 'lyric_window_is_visible'],
+      ['lyric-window:send-lyric', 'lyric_window_send_lyric'],
+      ['zplayer:reader:open', 'reader_window_open'],
+      ['zplayer:deep-link:take', 'deep_link_take'],
+    ] as const
+    for (const [channel, cmd] of pet) {
+      await (platform.legacy as any).invoke(channel, {})
+      const last = invokeMock.mock.calls.at(-1)!
+      expect(last[0]).toBe(cmd)
+    }
+    // pet-bridge 通道的 kind/method 摘取
+    invokeMock.mockClear()
+    await (platform.legacy as any).invoke('pet-window:search-movie', 'kw')
+    expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ kind: 'search', method: 'searchMovie' })
+    await (platform.legacy as any).invoke('pet-window:play-music', { id: 'x' })
+    expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ kind: 'bool', method: 'playMusic' })
+    // set-fullscreen 布尔形态兼容
+    await (platform.legacy as any).invoke('pet-window:set-fullscreen', true)
+    expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ hidden: true })
+    // reader open 字符串形态
+    await (platform.legacy as any).invoke('zplayer:reader:open', 'https://example.com/a')
+    expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ raw: 'https://example.com/a' })
   })
 })

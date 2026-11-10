@@ -45,6 +45,8 @@ export function createElectronPlatform(): DesktopPlatform {
     updater: bridgePresent,
     globalShortcuts: bridgePresent,
     legacyServices: bridgePresent,
+    // P5.1 多窗口域（pet/lyric/boot/托盘/Boss Key/深链）：Electron 原生具备
+    multiWindow: bridgePresent,
   }
   const legacy: DesktopPlatform['legacy'] = {
     invoke: (channel, data) => api().invoke(channel, data),
