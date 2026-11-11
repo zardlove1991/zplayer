@@ -319,3 +319,90 @@ Task B/C 不写自动化测试的理由：`useTvFocus` 现有 414 行本无 DOM 
 - 氛围光 / 沉浸海报（第三批候选，需先定数据来源）
 - `MediaTrackNext/Previous` 换集映射
 - ↑↓ 键位语义变更（保持软件音量）
+
+---
+
+# 第二批（S1-S4，2026-11-12 已实现）
+
+> 状态：**代码已落地**（与第一批「文档先行」不同，本批实现与文档同步落盘）。
+> 前置核对结论：MarcoMovie 二轮深挖（docs/MARCOMOVIE-DEEP-RESEARCH-2026-11.md §3.2）。
+
+## 8. Task S1：首页分类栏焦点跟随切换
+
+**Marco 依据**：`HomeScreen.addTab`（HomeScreen.java:859-882）120ms focus-follow + `removeCallbacks` 取消 + 双重守卫。zplayer 适配设计：
+
+- **事件缝**：`useTvFocus.setFocused` 尾部广播 `zplayer:tv-focus-changed`（CustomEvent，detail.el）；消费方 TV 端 `useFocusDwell.ts`。
+- **机制**：焦点落在 `.tab-bar button[data-tv-focus]` 上停留 ≥120ms → 自动 click；快速滑过由「每次焦点变化先取消旧定时器」自然取消。
+- **双重守卫**（对齐 Marco）：触发时 ① 焦点仍持有（.tv-focused class）+ 仍挂载；② 已选中 tab（.active）不重复触发。
+- **范围门**：只首页路由生效——Favorites/Novel 的 TabBar 是内容过滤 tab，用户预期确认切换；Marco 也只对 Home 分类栏 focus-follow。
+- **焦点归属已核**：click 由 dwell 发出 → TabBar emit update:modelValue → loadFirstPage 只重渲染列表区，tab 元素不重建，焦点保持；程序化 click 不移动浏览器焦点，TV click 监听（window click → setFocused）回环无害。
+- **确认键并存**（additive）：Enter click 照旧，dwell 只加速。
+
+### 验收清单（真机）
+
+1. 首页分类栏左右移焦，停 ≥120ms 的 tab 自动切换；Enter 确认照旧。
+2. 收藏页/小说页 TabBar 无 dwell 行为（确认切换不变）。
+3. 弹窗打开时焦点在弹窗内，dwell 不触发（焦点不落在分类 tab 上）。
+
+## 9. Task S2：三击 ↑ 回顶
+
+**Marco 依据**：`HomeKeyTracker.java`（1s 窗 3 击离散 DOWN、repeat 不计数且重开窗口、任何非 ↑ 键 reset）+ `MainActivity.java:1663-1678` 仅首页介入、命中拦截不穿透。
+
+zplayer 落点：`useTvFocus.ts` keydown 的 ArrowUp 分支前 `feedUpTriple`（~25 行）：
+
+- 仅 `router.currentRoute.path === '/'` 计数；非首页按键 reset。
+- `e.repeat` → reset（按住不放永不触发）。
+- 非 ↑ 键 → reset（switch 前统一处理）；`router.afterEach` 清零（残留计数不跨页）。
+- 命中 = 拦截本次 moveFocus：`window.scrollTo(0,0)` + 焦点落 `.tab-bar button[data-tv-focus]` 首个（空态无 tab 时 `getCandidates()[0]`）。
+
+### 验收清单（真机）
+
+1. 首页 1s 内三击 ↑ → 滚顶 + 焦点到分类栏首 tab；单击/双击行为不变（正常 moveFocus）。
+2. 按住 ↑ 不放 → 永不触发（repeat reset）。
+3. ↑ ↑ → ↑ 混合键（中间插非 ↑ 键）→ 不触发（已 reset）。
+4. 收藏页三击 ↑ → 无回顶（正常焦点移动）。
+
+## 10. Task S3：直播数字选台
+
+**Marco 依据**：`LiveController.liveKey`（LiveController.java:356-415）+ `LiveSession`：0-9 累积、按频道总数位数达上限即提交、1200ms 无输入提交、屏上频道号 overlay、越界给「无此频道」。
+
+zplayer 落点：共享 `LivePlayer.vue` onKeydown 扩展（desktop/TV 共用）：
+
+- 守卫与 Backspace 同面：nativeControls + 非观影室跟随态 + 输入态不劫持。
+- `pushDigit`：buffer 追加（slice 到 maxDigits = 频道总数位数）→ OSD「P{buffer}」实时反馈；达 maxDigits 即提交；未达则 1200ms 超时提交。
+- `commitDigitChannel`：`channelStore.channels[n-1]` 定位 → `switchChannel`；越界 OSD「P{n} 无此频道」。
+- S4 的 `stepChannel` 已含空列表守卫。
+
+### 验收清单（真机/浏览器）
+
+1. 播放中按「1」→ OSD「P1」，1.2s 后切到第 1 台；连按「1」「2」→ OSD「P12」→ 切第 12 台。
+2. ≥100 台时按「9」「9」「9」→ 立即提交（达位数不等超时）。
+3. 超频道总数 → OSD「P999 无此频道」。
+4. 输入框聚焦时按数字 → 正常输入，不触发选台。
+5. desktop 键盘数字键同样生效（共享内核）。
+
+## 11. Task S4：CHANNEL_UP/DOWN 硬件键换台
+
+**Marco 依据**：`LiveController.java:397-402`（KEYCODE_CHANNEL_UP/DOWN）。zplayer 落点：
+
+- 共享内核 `defineExpose.stepChannel(dir)`（UP=+1 下一台 / DOWN=-1 上一台，模环）。
+- TV 壳 `onTvKey` 增 `ChannelUp`/`ChannelDown` case → `sharedRef.value?.stepChannel(±1)`。
+- 刻意**不绑 ↑↓ 键换台**（与 EPG 面板焦点导航冲突；「↑↓=软件音量」立场同样适用于直播页）。
+
+### 验收清单（真机）
+
+1. 遥控器 CHANNEL 键（WebView key 名 ChannelUp/ChannelDown）→ 顺序换台 + OSD 频道名。
+2. 末台 ChannelUp → 回第 1 台（模环）；首台 ChannelDown → 回末台。
+3. 频道列表为空不炸（stepChannel 空列表 return）。
+
+## 12. 第二批改动文件与回滚
+
+| 文件 | 改动 |
+|---|---|
+| `apps/tv/src/composables/useTvFocus.ts` | S1 事件缝广播 + S2 feedUpTriple |
+| `apps/tv/src/composables/useFocusDwell.ts` | 新增（~45 行） |
+| `apps/tv/src/main.js` | installFocusDwell 接线 |
+| `packages/app-core/src/views/LivePlayer.vue` | S3 数字选台 + S4 stepChannel + defineExpose |
+| `apps/tv/src/views/live/LivePlayer.vue` | S4 ChannelUp/ChannelDown case |
+
+均增量改动：`git revert` 对应 commit 即完全回滚。typecheck：TV 0 错误 / app-core 16 = 存量基线零新增。
