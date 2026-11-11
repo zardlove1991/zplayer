@@ -602,6 +602,37 @@ export function buildWatchHtml(cfg, head) {
   }
   document.getElementById('rate-chip').addEventListener('click', function () { applyRate(rateIdx + 1) })
 
+  // ── 长按 2× 临时倍速（MarcoMovie 借鉴 S11，TouchPlayerGesture 语义）：600ms 触发、
+  // 松手还原。临时层——不写 localStorage、不动 rateIdx/defaultPlaybackRate，还原即
+  // 回到 applyRate 当前档；拖动/进度条拖拽取消；双击配对不受影响（长按 >300ms
+  // 本就不参与 tap 配对；touchmove 超阈值处还会作废配对）。ES5 内嵌模板风格。
+  var holdTimer = 0
+  var holdBoost = false
+  function holdStart() {
+    if (holdBoost) return
+    holdBoost = true
+    video.playbackRate = 2
+    flash('2.0× 倍速播放中 · 松手恢复', 'right')
+  }
+  function holdEnd() {
+    clearTimeout(holdTimer)
+    if (!holdBoost) return
+    holdBoost = false
+    video.playbackRate = RATES[rateIdx]
+    flash('恢复 ' + RATES[rateIdx] + 'x', 'right')
+  }
+  video.addEventListener('touchstart', function (e) {
+    var t = e.touches && e.touches[0]
+    if (!t) return
+    clearTimeout(holdTimer)
+    holdTimer = setTimeout(holdStart, 600)
+  }, { passive: true })
+  video.addEventListener('touchmove', function () {
+    clearTimeout(holdTimer) // 拖动/进度条拖拽取消长按
+  }, { passive: true })
+  video.addEventListener('touchend', holdEnd, { passive: true })
+  video.addEventListener('touchcancel', holdEnd, { passive: true })
+
   // ── 自动连播开关（localStorage 记忆）──
   function applyAutoNext(on) {
     autoNext = on
