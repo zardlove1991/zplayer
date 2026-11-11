@@ -368,10 +368,11 @@ zplayer 落点：`useTvFocus.ts` keydown 的 ArrowUp 分支前 `feedUpTriple`（
 
 zplayer 落点：共享 `LivePlayer.vue` onKeydown 扩展（desktop/TV 共用）：
 
-- 守卫与 Backspace 同面：nativeControls + 非观影室跟随态 + 输入态不劫持。
-- `pushDigit`：buffer 追加（slice 到 maxDigits = 频道总数位数）→ OSD「P{buffer}」实时反馈；达 maxDigits 即提交；未达则 1200ms 超时提交。
+- 守卫面**刻意与 Backspace 分离**（2026-11-12 自审 P1 修正：TV 壳未注入 nativeControls，继承守卫会让 TV 端死）：观影室跟随态 + 输入态不劫持，desktop/TV 两端生效；Backspace 上一台维持 desktop nativeControls 专属（批次 F 原设计）。
+- `pushDigit`：buffer 追加（slice 到 maxDigits = 频道号最大位数 = `String(channels.length).length`，自审修正：length-1 在恰 10^n 台时少一位）→ OSD「P{buffer}」实时反馈；达 maxDigits 即提交；未达则 1200ms 超时提交。
+- 数字键名含 Numpad 兜底（`/^(?:Numpad)?[0-9]$/`——部分遥控器数字区发 Numpad keycode）。
 - `commitDigitChannel`：`channelStore.channels[n-1]` 定位 → `switchChannel`；越界 OSD「P{n} 无此频道」。
-- S4 的 `stepChannel` 已含空列表守卫。
+- S4 的 `stepChannel` 已含空列表守卫；当前台不在序列时 UP 从第一台起 / DOWN 从末台起（自审修正：原实现 dir=1 会跳过第一台）。
 
 ### 验收清单（真机/浏览器）
 

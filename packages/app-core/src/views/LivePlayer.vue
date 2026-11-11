@@ -526,21 +526,27 @@ function goPrevChannel() {
   pushRecentOfCurrent()
 }
 
-/** Backspace 上一台（desktop nativeControls 态；输入框内退格不劫持；观影室跟随态禁用）
- *  + S3 数字选台（MarcoMovie 借鉴，LiveController.liveKey 语义）：0-9 累积、按频道总数
- *  位数达到即提交、1200ms 无输入提交；屏上 OSD「P12」；输入态不劫持；同一守卫面。 */
+/** Backspace 上一台（desktop nativeControls 态限定——TV Back 键走返回导航，语义冲突）
+ *  + S3 数字选台（MarcoMovie 借鉴，LiveController.liveKey 语义）：0-9/Numpad 累积、
+ *  按频道总数位数达限即提交、1200ms 无输入提交；屏上 OSD「P12」。
+ *  数字选台守卫面**刻意与 Backspace 分离**（自审 P1 修正）：不要求 nativeControls
+ *  （TV 壳未注入该能力，继承会让 TV 端死；数字键与 TV 返回导航无冲突），只保留
+ *  观影室跟随态 + 输入态守卫，desktop/TV 两端生效。 */
 function onKeydown(e: KeyboardEvent) {
-  if (!hooks.nativeControls || syncDisableControls.value) return
   const t = e.target as HTMLElement | null
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
+  // Backspace 上一台：维持 desktop nativeControls 专属守卫（批次 F 原设计）
   if (e.key === 'Backspace') {
+    if (!hooks.nativeControls || syncDisableControls.value || typing) return
     e.preventDefault()
     goPrevChannel()
     return
   }
-  if (/^[0-9]$/.test(e.key)) {
+  // S3 数字选台：观影室跟随态 + 输入态不劫持（nativeControls 不参与）
+  if (syncDisableControls.value || typing) return
+  if (/^(?:Numpad)?[0-9]$/.test(e.key)) {
     e.preventDefault()
-    pushDigit(e.key)
+    pushDigit(e.key.replace('Numpad', ''))
   }
 }
 
@@ -551,7 +557,9 @@ const DIGIT_COMMIT_MS = 1200
 
 function pushDigit(d: string) {
   const channels = channelStore.channels
-  const maxDigits = Math.max(1, String(Math.max(0, channels.length - 1)).length)
+  // maxDigits = 最大频道号位数 = length 的位数（频道号 n ↔ channels[n-1]，n 最大恰为
+  // channels.length——用 length-1 会在恰 100/1000 台时少一位，自审 P2 修正）
+  const maxDigits = Math.max(1, String(channels.length).length)
   digitOsd.value = (digitOsd.value + d).slice(0, maxDigits)
   showOsd(`P${digitOsd.value}`)
   if (digitOsd.value.length >= maxDigits) {
@@ -584,7 +592,10 @@ function stepChannel(dir: 1 | -1) {
   const channels = channelStore.channels
   if (!channels.length) return
   const idx = channels.findIndex(c => c.id === channelId.value)
-  const next = channels[(idx < 0 ? 0 : idx + dir + channels.length) % channels.length]
+  // 当前台不在序列（收藏/最近进入后主列表已换源等）：UP 从第一台起 / DOWN 从末台起
+  // （自审 P2 修正：原 `idx<0 ? 0 : idx+dir` 在 dir=1 时会跳过第一台）
+  const base = idx < 0 ? (dir === 1 ? -1 : 0) : idx + dir
+  const next = channels[(base + channels.length) % channels.length]
   switchChannel(next)
 }
 
