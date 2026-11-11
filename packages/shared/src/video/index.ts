@@ -36,5 +36,7 @@ export * from './discover/types'
 export * from './discover/client'
 export * from './discover/store'
 export * from './discover/composables/useDiscover'
+// 豆瓣封面尺寸升级（S10，纯函数，零依赖——可进 cli-kit 白名单面）
+export * from './discover/poster-upgrade'
 export * from './site-probe'
 export * from './source-health'

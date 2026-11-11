@@ -2,7 +2,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NSelect } from 'naive-ui'
-import { DISCOVER_DOUBAN_TAGS, fetchDoubanSubjects, useDiscoverStore } from '@zplayer/shared/video'
+import { DISCOVER_DOUBAN_TAGS, fetchDoubanSubjects, upgradeDoubanPosterUrl, useDiscoverStore } from '@zplayer/shared/video'
 import type { DiscoverDoubanType, DiscoverItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 
@@ -110,10 +110,11 @@ function searchCurrent() {
   if (current.value) router.push(`/search?q=${encodeURIComponent(current.value.title)}`)
 }
 // 豆瓣分类接口给的是 s_ratio 小图（~130px 宽），hero 全宽横幅直接用会放大约 9 倍糊成色块；
-// 同一路径存在 m/l 大图档，升到 l_ratio 后放大降到 ~2.5x。l 缺图时 @error 走渐变兜底。
+// 同一路径存在 m/l 大图档，升到 l_ratio 后放大降到 ~2.5x。升级逻辑收编为 shared
+// upgradeDoubanPosterUrl（S10，MarcoMovie 借鉴）。l 缺图时 @error 走渐变兜底。
 function heroCoverUrl(item: DiscoverItem) {
   if (!item.cover) return ''
-  const large = item.cover.replace('/view/photo/s_ratio_poster/', '/view/photo/l_ratio_poster/')
+  const large = upgradeDoubanPosterUrl(item.cover)
   return !failedCovers.value.has(large) ? getAppPlatform().imageUrl(large) : ''
 }
 function markCoverFailed(url: string) {
