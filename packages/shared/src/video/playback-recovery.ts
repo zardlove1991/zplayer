@@ -135,8 +135,19 @@ export class PlaybackRecovery {
   }
 }
 
-/** hls 错误 → 中文提示（用于 hint / toast）。 */
-export function describeHlsError(type: string, details: string): string {
+/** HTTP 状态 → 人话（MarcoMovie 借鉴 S5，对齐其 PlaybackFailure.message 语义：
+ * 401/403 = 防盗链/需授权，404/410 = 链接已死）。仅 networkError 类错误携带 response。 */
+const HTTP_STATUS_MESSAGES: Record<number, string> = {
+  401: '访问被拒，链接可能已失效或需要授权',
+  403: '访问被拒，链接可能已失效或需要授权',
+  404: '播放链接已失效',
+  410: '播放链接已失效',
+}
+
+/** hls 错误 → 中文提示（用于 hint / toast）。httpStatus 来自 hls.js data.response.code
+ * （仅 networkError 类携带，MarcoMovie 借鉴 S5），命中 401/403/404/410 给专用文案。 */
+export function describeHlsError(type: string, details: string, httpStatus?: number): string {
+  if (httpStatus && HTTP_STATUS_MESSAGES[httpStatus]) return HTTP_STATUS_MESSAGES[httpStatus]
   if (HARD_FAIL_DETAILS.has(details)) return '播放列表格式无法解析'
   switch (details) {
     case 'manifestLoadError':

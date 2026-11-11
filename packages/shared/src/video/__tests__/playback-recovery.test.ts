@@ -120,6 +120,16 @@ describe('describeHlsError 文案表', () => {
     expect(describeHlsError('mediaError', 'whatever')).toBe('媒体解码错误')
     expect(describeHlsError('networkError', 'someNewDetail')).toBe('播放错误（someNewDetail）')
   })
+
+  it('HTTP 状态特判（MarcoMovie 借鉴 S5：401/403 防盗链、404/410 链接已死；不命中走原表）', () => {
+    expect(describeHlsError('networkError', 'manifestLoadError', 403)).toBe('访问被拒，链接可能已失效或需要授权')
+    expect(describeHlsError('networkError', 'fragLoadError', 401)).toBe('访问被拒，链接可能已失效或需要授权')
+    expect(describeHlsError('networkError', 'manifestLoadError', 404)).toBe('播放链接已失效')
+    expect(describeHlsError('networkError', 'fragLoadError', 410)).toBe('播放链接已失效')
+    // 不命中/未携带状态的行为零变化
+    expect(describeHlsError('networkError', 'manifestLoadError', 500)).toBe('播放列表加载失败')
+    expect(describeHlsError('networkError', 'manifestLoadError', undefined)).toBe('播放列表加载失败')
+  })
 })
 
 describe('DEFAULT_RECOVERY_POLICY', () => {

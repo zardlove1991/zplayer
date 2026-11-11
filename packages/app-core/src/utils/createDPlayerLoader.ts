@@ -67,6 +67,8 @@ export interface HlsErrorDetail {
   details: string
   /** 人话文案（shared describeHlsError） */
   message: string
+  /** HTTP 状态码（hls.js data.response.code，仅 networkError 类携带；MarcoMovie 借鉴 S5） */
+  httpStatus?: number
 }
 
 /**
@@ -258,6 +260,8 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
         // 批次 D:结构化上报 + 恢复动作封装（hls 实例不外泄，动作内部沿用同一过期会话守卫）
         const type = String(data.type || '')
         const details = String(data.details || '')
+        // hls.js data.response 只在 networkError 类错误携带（v1.x，response.code 为 HTTP 状态）
+        const httpStatus = data.response?.code
         const actions: HlsRecoveryActions = {
           startLoad(delayMs) {
             if (destroyed || hlsInstance !== instance) return
@@ -281,7 +285,7 @@ export async function createDPlayerLoader(opts: CreateDPlayerLoaderOptions): Pro
             catch { /* 恢复动作失败:错误会再次上报,由决策器走下一档 */ }
           },
         }
-        opts.onHlsError({ type, details, message: describeHlsError(type, details) }, actions)
+        opts.onHlsError({ type, details, message: describeHlsError(type, details, httpStatus), httpStatus }, actions)
         return
       }
       opts.onFatalError?.('播放出错')
