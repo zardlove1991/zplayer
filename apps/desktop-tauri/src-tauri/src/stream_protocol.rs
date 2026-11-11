@@ -129,15 +129,61 @@ pub async fn handle_stream(query: StreamQuery, range: Option<String>) -> Result<
     builder.body(bytes).map_err(|e| e.to_string())
 }
 
+/// 清单 tag 行（`#EXT-X-KEY`/`#EXT-X-MAP`/`#EXT-X-MEDIA`/`#EXT-X-I-FRAME-STREAM-INF` 等）
+/// 的 `URI="..."` 属性相对地址 → 绝对地址（与分片行同语义：join 成功绝对化、失败原样、
+/// 空 URI 原样）。手写扫描不引 regex 依赖；`URI` 是 HLS 属性清单里唯一带引号地址的
+/// 常规属性名，对整行全局替换安全。AES-128 加密源 + 相对 key URI 在代理域下若不重写，
+/// hls.js 会把 key 解析到 zplayerstream.localhost 错误路径。
+fn absolutize_uri_attrs(line: &str, base: &url::Url) -> String {
+    const MARK: &str = "URI=\"";
+    if !line.contains(MARK) {
+        return line.to_string();
+    }
+    let mut out = String::with_capacity(line.len() + 64);
+    let mut rest = line;
+    while let Some(idx) = rest.find(MARK) {
+        let head_end = idx + MARK.len();
+        out.push_str(&rest[..head_end]);
+        let tail = &rest[head_end..];
+        let end = match tail.find('"') {
+            Some(e) => e,
+            None => {
+                // 引号不闭合：非正常清单形态，原样收尾
+                out.push_str(tail);
+                rest = "";
+                break;
+            }
+        };
+        let uri = &tail[..end];
+        if uri.is_empty() {
+            out.push_str(uri);
+        } else {
+            match base.join(uri) {
+                Ok(abs) => out.push_str(abs.as_str()),
+                Err(_) => out.push_str(uri),
+            }
+        }
+        out.push('"');
+        rest = &tail[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// m3u8 清单相对 URI → 绝对 URI（base = 真实上游清单 URL）。
-/// 行级处理：`#` 开头（tag/注释）原样保留；其余非空行按 url join 解析。
-/// 边界：#EXT-X-KEY/#EXT-X-MAP 的 URI="..." 属性内相对 URI 本期不重写（mux 样例无加密）。
+/// 行级处理：`#` 开头 tag 行保留结构，仅把 `URI="..."` 属性内的相对地址绝对化
+/// （绝对 URI 经 join 幂等原样）；其余非空行按 url join 解析。
 fn absolutize_m3u8(body: &str, base: &url::Url) -> String {
     let mut out = String::with_capacity(body.len() + 512);
     for line in body.lines() {
         let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
+        if trimmed.is_empty() {
             out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if trimmed.starts_with('#') {
+            out.push_str(&absolutize_uri_attrs(line, base));
             out.push('\n');
             continue;
         }
@@ -224,6 +270,29 @@ mod tests {
         let out = absolutize_m3u8 (body, &base);
         assert!(out.contains("https://other.example/s.ts"));
         assert!(out.contains(":not%20a%url"));
+    }
+
+    #[test]
+    fn absolutize_rewrites_relative_key_uri_and_keeps_siblings() {
+        let base = url::Url::parse("http://cdn.example/a/b.m3u8").unwrap();
+        let body = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x9C7DB87785CBD0B632AD549B44BC47E9\nseg0.ts\n#EXT-X-ENDLIST\n";
+        let out = absolutize_m3u8(body, &base);
+        assert!(out.contains("URI=\"http://cdn.example/a/key.bin\""), "relative key URI resolved against manifest base");
+        assert!(out.contains("IV=0x9C7DB87785CBD0B632AD549B44BC47E9"), "attributes after URI untouched");
+        assert!(out.contains("#EXT-X-ENDLIST"));
+    }
+
+    #[test]
+    fn absolutize_preserves_absolute_and_empty_key_uri() {
+        let base = url::Url::parse("http://cdn.example/a/b.m3u8").unwrap();
+        let body = "#EXT-X-KEY:METHOD=NONE\n#EXT-X-MAP:URI=\"https://other.example/init.mp4\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"\"\n#EXT-X-KEY:URI=\":not%20a%url\"\n";
+        let out = absolutize_m3u8(body, &base);
+        assert!(out.contains("URI=\"https://other.example/init.mp4\""), "absolute URI untouched");
+        assert!(out.contains("URI=\"\""), "empty URI untouched");
+        // url crate 对 `:x` 形态的 join 实际可成功（绝对化后仍含原文）——只断言
+        // 异常值不 panic 且行结构保留，不硬编码 join 结果。
+        assert!(out.contains("not%20a%url"), "weird URI handled without panic");
+        assert!(out.contains("#EXT-X-KEY"), "tag structure kept");
     }
 
     #[test]
