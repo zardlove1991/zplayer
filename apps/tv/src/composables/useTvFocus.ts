@@ -243,6 +243,8 @@ function setFocused(el: HTMLElement | null) {
     // 最近容器滚动（.main-content / n-infinite-scroll 内部滚动均生效）
     el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }
+  // S1 焦点跟随切换的事件缝：焦点变化广播（消费方 useFocusDwell，TV 端注册）
+  document.dispatchEvent(new CustomEvent('zplayer:tv-focus-changed', { detail: { el } }))
 }
 
 /** 几何最近邻移动：主轴距离为主，副轴偏移按 2 倍惩罚（抑制斜向跳行）。 */
@@ -344,6 +346,35 @@ export function installTvFocus(app: App, router: Router) {
   window.addEventListener('focusout', syncFocusState, true)
   window.ZPlayerTvNative?.setEditing(isTypingContext(document.activeElement))
 
+  // ── S2 三击 ↑ 回顶（MarcoMovie 借鉴，HomeKeyTracker 语义）：仅首页路由生效；
+  // 1s 窗口内 3 次离散按下（repeat 不计数且重开窗口——按住不放永不触发）；
+  // 任何非 ↑ 键 reset。命中即拦截本次焦点移动，滚回顶部 + 焦点落分类栏首 tab。
+  let upTripleFirstAt = 0
+  let upTripleCount = 0
+  function resetUpTriple() {
+    upTripleFirstAt = 0
+    upTripleCount = 0
+  }
+  function feedUpTriple(e: KeyboardEvent): boolean {
+    if (router.currentRoute.value.path !== '/') {
+      resetUpTriple()
+      return false
+    }
+    const now = Date.now()
+    if (e.repeat || now - upTripleFirstAt > 1000) {
+      resetUpTriple()
+      if (e.repeat) return false
+    }
+    if (upTripleCount === 0) upTripleFirstAt = now
+    upTripleCount += 1
+    if (upTripleCount < 3) return false
+    resetUpTriple()
+    window.scrollTo({ top: 0 })
+    const firstTab = document.querySelector('.tab-bar button[data-tv-focus]') as HTMLElement | null
+    setFocused(firstTab || getCandidates()[0] || null)
+    return true
+  }
+
   window.addEventListener('keydown', (e) => {
     // 输入框里打字：方向键/Enter 交给原生编辑行为（搜索输入等）。
     // Escape/GoBack 例外 → blur 退出输入框回到导航态，否则遥控器会被困死在输入框里。
@@ -364,14 +395,24 @@ export function installTvFocus(app: App, router: Router) {
       return
     }
 
+    // S2：任何非 ↑ 键打断三击窗口（Marco HomeKeyTracker 语义）
+    if (e.key !== 'ArrowUp') resetUpTriple()
+
     switch (e.key) {
-      case 'ArrowUp':
+      case 'ArrowUp': {
+        if (suspended) return // 播放器接管（seek/音量）
+        e.preventDefault()
+        // S2 三击 ↑ 回顶命中即拦截（不 moveFocus）；未命中落到下方方向键合并处理
+        if (feedUpTriple(e)) break
+        moveFocus('up')
+        break
+      }
       case 'ArrowDown':
       case 'ArrowLeft':
       case 'ArrowRight': {
         if (suspended) return // 播放器接管（seek/音量）
         e.preventDefault()
-        const dir = e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : e.key === 'ArrowLeft' ? 'left' : 'right'
+        const dir = e.key === 'ArrowDown' ? 'down' : e.key === 'ArrowLeft' ? 'left' : 'right'
         moveFocus(dir)
         break
       }
@@ -403,6 +444,7 @@ export function installTvFocus(app: App, router: Router) {
 
   // 路由切换后自动聚焦新页面第一个元素
   router.afterEach(() => {
+    resetUpTriple() // S2：换页清三击窗口，残留计数不跨页生效
     // 先移除旧元素的焦点环再置空指针 —— 只置空会残留 .tv-focused,持久壳(Sidebar)
     // 上出现双焦点环(2026-09 审计 4.3)
     if (currentFocused) {

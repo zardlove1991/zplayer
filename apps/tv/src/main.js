@@ -8,6 +8,7 @@ import '@zplayer/shared/emby'
 import { TvHttpClient, proxyUrl, proxyResourceUrl } from './api/http'
 import { createUniGlobal } from './uni-global'
 import { installTvFocus } from './composables/useTvFocus'
+import { installFocusDwell } from './composables/useFocusDwell'
 import NaiveUi from 'naive-ui'
 import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
@@ -99,5 +100,8 @@ window.uni = createUniGlobal()
 
 // TV 空间导航：v-tv-focus 指令 + 全局方向键/Enter/Esc + 路由后自动聚焦
 installTvFocus(app, router)
+
+// S1 焦点跟随切换（MarcoMovie 借鉴）：首页分类 tab 停留 120ms 自动切换
+installFocusDwell(router)
 
 app.mount('#app')
