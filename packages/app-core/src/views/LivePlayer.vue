@@ -526,13 +526,66 @@ function goPrevChannel() {
   pushRecentOfCurrent()
 }
 
-/** Backspace 上一台（desktop nativeControls 态；输入框内退格不劫持；观影室跟随态禁用） */
+/** Backspace 上一台（desktop nativeControls 态；输入框内退格不劫持；观影室跟随态禁用）
+ *  + S3 数字选台（MarcoMovie 借鉴，LiveController.liveKey 语义）：0-9 累积、按频道总数
+ *  位数达到即提交、1200ms 无输入提交；屏上 OSD「P12」；输入态不劫持；同一守卫面。 */
 function onKeydown(e: KeyboardEvent) {
-  if (e.key !== 'Backspace' || !hooks.nativeControls || syncDisableControls.value) return
+  if (!hooks.nativeControls || syncDisableControls.value) return
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-  e.preventDefault()
-  goPrevChannel()
+  if (e.key === 'Backspace') {
+    e.preventDefault()
+    goPrevChannel()
+    return
+  }
+  if (/^[0-9]$/.test(e.key)) {
+    e.preventDefault()
+    pushDigit(e.key)
+  }
+}
+
+// ── S3 数字选台 ──
+const digitOsd = ref('')
+let digitTimer: ReturnType<typeof setTimeout> | null = null
+const DIGIT_COMMIT_MS = 1200
+
+function pushDigit(d: string) {
+  const channels = channelStore.channels
+  const maxDigits = Math.max(1, String(Math.max(0, channels.length - 1)).length)
+  digitOsd.value = (digitOsd.value + d).slice(0, maxDigits)
+  showOsd(`P${digitOsd.value}`)
+  if (digitOsd.value.length >= maxDigits) {
+    commitDigitChannel()
+    return
+  }
+  if (digitTimer) clearTimeout(digitTimer)
+  digitTimer = setTimeout(commitDigitChannel, DIGIT_COMMIT_MS)
+}
+
+function commitDigitChannel() {
+  if (digitTimer) {
+    clearTimeout(digitTimer)
+    digitTimer = null
+  }
+  const buffer = digitOsd.value
+  if (!buffer) return
+  digitOsd.value = ''
+  const n = Number(buffer)
+  const target = channelStore.channels[n - 1]
+  if (target) {
+    switchChannel(target)
+  } else {
+    showOsd(`P${buffer} 无此频道`)
+  }
+}
+
+// ── S4 频道步进（MarcoMovie 借鉴，CHANNEL_UP/DOWN 硬件键消费；UP=下一台 / DOWN=上一台）──
+function stepChannel(dir: 1 | -1) {
+  const channels = channelStore.channels
+  if (!channels.length) return
+  const idx = channels.findIndex(c => c.id === channelId.value)
+  const next = channels[(idx < 0 ? 0 : idx + dir + channels.length) % channels.length]
+  switchChannel(next)
 }
 
 function goBack() {
@@ -665,6 +718,8 @@ defineExpose({
   toggleTab: () => {
     activeTab.value = activeTab.value === 'epg' ? 'channels' : 'epg'
   },
+  // S4：CHANNEL_UP/DOWN 硬件键步进换台（TV 壳层消费；UP=下一台，DOWN=上一台）
+  stepChannel: (dir: 1 | -1) => stepChannel(dir),
 })
 </script>
 

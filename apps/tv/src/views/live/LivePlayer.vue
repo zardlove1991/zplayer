@@ -26,11 +26,22 @@ function reloadCurrentRoute() {
   sharedRef.value?.reloadCurrent()
 }
 
-// TV: 菜单键 / M 切换 节目单 ↔ 频道列表
+// TV: 菜单键 / M 切换 节目单 ↔ 频道列表；S4：CHANNEL_UP/DOWN 硬件键步进换台
+// （MarcoMovie 借鉴：UP=下一台 / DOWN=上一台，对齐传统电视频道轮转方向）
 function onTvKey(e: KeyboardEvent) {
   if (e.key === 'ContextMenu' || e.key === 'm' || e.key === 'M') {
     e.preventDefault()
     sharedRef.value?.toggleTab()
+    return
+  }
+  if (e.key === 'ChannelUp') {
+    e.preventDefault()
+    sharedRef.value?.stepChannel(1)
+    return
+  }
+  if (e.key === 'ChannelDown') {
+    e.preventDefault()
+    sharedRef.value?.stepChannel(-1)
   }
 }
 
