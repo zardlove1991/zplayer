@@ -22,13 +22,26 @@ function deriveNameFromUrl(url: string): string {
 export const useTvboxStore = defineStore('tvbox', () => {
   const subscriptions = ref<TvboxSubscription[]>([])
 
+  /** 同 URL 幂等：已存在则原位更新 name/开关并返回**已有订阅**（对齐 Marco
+   * ConfigLibrary.remember「同一地址再次导入更新原订阅」；防重复导入以新 id
+   * 重建整套 tvbox_<subId>_ 站点）。新订阅 enabled 恒 true；已有订阅的 enabled
+   * 不被重置（停用意图保留）。 */
   function addSubscription(
     input: Pick<TvboxSubscription, 'name' | 'url'> & Partial<Pick<TvboxSubscription, 'importSites' | 'importLives'>>,
   ): TvboxSubscription {
+    const url = input.url.trim()
+    const name = input.name.trim() || deriveNameFromUrl(url)
+    const existing = subscriptions.value.find(s => s.url === url)
+    if (existing) {
+      existing.name = name
+      existing.importSites = input.importSites ?? existing.importSites
+      existing.importLives = input.importLives ?? existing.importLives
+      return existing
+    }
     const sub: TvboxSubscription = {
       id: generateTvboxId(),
-      name: input.name.trim() || deriveNameFromUrl(input.url),
-      url: input.url.trim(),
+      name,
+      url,
       enabled: true,
       importSites: input.importSites ?? true,
       importLives: input.importLives ?? true,

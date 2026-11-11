@@ -39,9 +39,12 @@ function tvboxResetAddForm() {
 async function addTvboxSubscription() {
   const url = tvboxForm.url.trim()
   if (!url || tvboxAdding.value) return
-  // 重复添加同一 URL 会以新订阅 id 重建全部站点 id（tvbox_<subId>_<key>），源管理里出现整套重复源
+  // 重复 URL：提示后直接重新同步拉最新配置（重导入=更新语义，对齐 Marco
+  // ConfigLibrary.remember；store 层 addSubscription 同 URL 幂等双保险）
   if (tvboxStore.subscriptions.some(s => s.url === url)) {
-    message.warning('该配置地址已存在订阅，无需重复添加')
+    const existing = tvboxStore.subscriptions.find(s => s.url === url)!
+    message.warning(`订阅「${existing.name}」已存在，开始重新同步拉取最新配置…`)
+    await runTvboxSync(existing)
     return
   }
   tvboxAdding.value = true
