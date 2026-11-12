@@ -110,6 +110,10 @@
       "import": { "types": "./src/utils/createDPlayerLoader.ts", "default": "./src/utils/createDPlayerLoader.ts" },
       "types": "./src/utils/createDPlayerLoader.ts"
     },
+    "./utils/remote-seek": {
+      "import": { "types": "./src/utils/remote-seek.ts", "default": "./src/utils/remote-seek.ts" },
+      "types": "./src/utils/remote-seek.ts"
+    },
     "./src/styles/tokens.css": "./src/styles/tokens.css"
   },
   "dependencies": {

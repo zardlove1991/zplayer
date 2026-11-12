@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, computed, reactive, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NBreadcrumb, NBreadcrumbItem, NIcon } from 'naive-ui'
 import { Home, Videocam } from '@vicons/ionicons5'
@@ -13,6 +13,7 @@ import SourceSwitchModal from '@/components/SourceSwitchModal.vue'
 import { createAdStripLoader } from '@zplayer/app-core/utils/ad-strip-loader'
 import { createDPlayerLoader } from '@zplayer/app-core/utils/createDPlayerLoader'
 import { usePlaybackRecovery } from '@zplayer/app-core/composables/usePlaybackRecovery'
+import { useRemoteSeekController } from '../composables/useRemoteSeekController'
 import { suspendTvNavigation, resumeTvNavigation, focusFirst, clearTvFocus, focusTvElement } from '@/composables/useTvFocus'
 import { resolveImageSrc } from '@/composables/useFetchImage'
 
@@ -183,6 +184,10 @@ onMounted(() => {
   suspendTvNavigation()
   clearTvFocus()
   window.addEventListener('keydown', onTvKey, true)
+  // Task A 双保险：keyup 提交 + blur/后台丢 keyup 场景（焦点被系统抢走/遥控器断连）
+  window.addEventListener('keyup', onTvKeyUp, true)
+  window.addEventListener('blur', onWindowBlurOrHide)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   // 退出兜底：App 退到后台被杀 / WebView 销毁时 Vue 组件树不拆卸，onUnmounted 的
   // saveProgress 不执行，进度只能靠 5s 节流。beforeunload 在文档卸载期仍可跑同步代码，
   // localStorage.setItem 同步落盘，把退出丢进度压到 ≈0（强杀除外）。
@@ -210,11 +215,51 @@ onUnmounted(() => {
   saveProgress()
   destroyPlayer()
   window.removeEventListener('keydown', onTvKey, true)
+  window.removeEventListener('keyup', onTvKeyUp, true)
+  window.removeEventListener('blur', onWindowBlurOrHide)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  seekController.destroy()
   window.removeEventListener('beforeunload', saveProgress)
   resumeTvNavigation()
 })
 
 // === TV 遥控器按键层 ===
+// Task A 长按快进（MarcoMovie 借鉴）：rAF 预览 + 松开一次性 seek，绝对时间积分
+// 对 repeat 率不敏感；方向切换 = 旧段位移落袋 + 新方向重新计时（SPEC 1.2.3 + 精度补丁）。
+const seekHud = reactive({ visible: false, direction: 1 as 1 | -1, speed: 0 })
+const seekHudLabel = computed(() => (seekHud.speed < 1 ? '15 秒' : `加速 ${Math.round(seekHud.speed)} 秒/秒`))
+const seekController = useRemoteSeekController({
+  canStart: () => {
+    const v = videoEl.value
+    return !!v && Number.isFinite(v.duration)
+  },
+  onPreview(direction, speed) {
+    seekHud.visible = true
+    seekHud.direction = direction
+    seekHud.speed = speed
+  },
+  onCommit(totalDelta) {
+    const v = videoEl.value
+    if (!v || !Number.isFinite(v.duration)) return
+    const target = Math.min(v.duration, Math.max(0, v.currentTime + totalDelta))
+    playerLoader?.player.seek(target)
+  },
+})
+/** 统一收口：控制器 end + HUD 隐藏（keyup/blur/visibility/Escape/非横向键全走这里） */
+function endSeek(commit = true) {
+  seekController.end(commit)
+  seekHud.visible = false
+}
+function onTvKeyUp(e: KeyboardEvent) {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') endSeek(true)
+}
+function onWindowBlurOrHide() {
+  endSeek(true)
+}
+function onVisibilityChange() {
+  if (document.hidden) endSeek(true)
+}
+
 function onTvKey(e: KeyboardEvent) {
   // 选集面板打开时全局空间导航已恢复（方向键移动焦点），这里只处理面板关闭态的播放控制
   if (showEpisodes.value || showControls.value) return
@@ -222,37 +267,57 @@ function onTvKey(e: KeyboardEvent) {
   switch (e.key) {
     case 'Escape':
     case 'GoBack':
+      endSeek(true) // 长按 active 时先提交再唤控制条（自审回退后的 commit 语义）
       e.preventDefault()
       e.stopImmediatePropagation()
       showControls.value = true
       resumeTvNavigation()
       nextTick(() => focusTvElement(selectEpisodeButtonRef.value))
       break
-    case 'Enter':
+    case 'Enter': {
+      endSeek(true) // 长按 active 时先提交（SPEC 补丁：任意非横向键先提交）
       e.preventDefault()
       playerLoader?.player.toggle()
       break
+    }
     case 'ArrowLeft':
-      if (video) { e.preventDefault(); playerLoader?.player.seek(Math.max(0, video.currentTime - 10)) }
+    case 'ArrowRight': {
+      // Task A：长按积分快进（短按 <500ms 释放 = ±15s）；e.repeat 只吞不处理
+      e.preventDefault()
+      if (!e.repeat) seekController.start(e.key === 'ArrowLeft' ? -1 : 1)
       break
-    case 'ArrowRight':
-      // metadata 未加载时 duration 是 NaN/Infinity，个别内核 seek(Infinity) 会抛异常
-      if (video && Number.isFinite(video.duration)) {
-        e.preventDefault()
-        playerLoader?.player.seek(Math.min(video.duration, video.currentTime + 10))
-      }
-      break
-    case 'ArrowUp':
+    }
+    case 'ArrowUp': {
+      endSeek(true)
       if (video) { e.preventDefault(); setVolume(Math.min(1, video.volume + 0.1)) }
       break
-    case 'ArrowDown':
+    }
+    case 'ArrowDown': {
+      endSeek(true)
       if (video) { e.preventDefault(); setVolume(Math.max(0, video.volume - 0.1)) }
       break
+    }
     case 'ContextMenu':
     case 'm':
     case 'M':
+      endSeek(true)
       e.preventDefault()
       toggleEpisodes()
+      break
+    case 'MediaPlayPause':
+      endSeek(true)
+      e.preventDefault()
+      playerLoader?.player.toggle()
+      break
+    case 'MediaPlay':
+      endSeek(true)
+      e.preventDefault()
+      if (videoEl.value?.paused) void videoEl.value.play()
+      break
+    case 'MediaPause':
+      endSeek(true)
+      e.preventDefault()
+      videoEl.value?.pause()
       break
   }
 }
@@ -805,6 +870,11 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
       <div class="dp-wrap">
         <div ref="playerContainer" class="dplayer-host"></div>
 
+        <!-- Task A 长按快进 HUD：按住方向键期间显示，松开跳转（SPEC 1.2.3 第 4 条） -->
+        <div v-if="seekHud.visible" class="seek-hud">
+          {{ seekHud.direction > 0 ? '快进' : '快退' }} · {{ seekHudLabel }} · 松开跳转
+        </div>
+
         <!-- 加载覆盖层 -->
         <div v-if="loading" class="loading-mask">
           <div class="loading-spinner"></div>
@@ -943,6 +1013,21 @@ watch(() => playerStore.defaultPlaybackRate, (rate) => {
   overflow: hidden;
   background: #000;
   box-shadow: var(--shadow-lg);
+}
+
+/* Task A 长按快进 HUD（SPEC 1.2.3 第 4 条）：居中胶囊，半透明底，压过覆盖层 */
+.seek-hud {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 15px;
+  z-index: 30;
+  pointer-events: none;
 }
 .dplayer-host {
   width: 100%;
