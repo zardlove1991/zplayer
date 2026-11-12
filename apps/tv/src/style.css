@@ -100,7 +100,12 @@ html.zp-tv #app > .n-config-provider {
 }
 /* 焦点反馈兜底过渡（组件自身 transition 声明优先；这里只覆盖未声明的元素） */
 [data-tv-focus] {
-  transition: filter 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+  transition: filter 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease, transform 80ms ease;
+}
+/* Task C 按压态（Marco compression 语义：确认键按住时微缩 3% + 变暗 ~8%） */
+.tv-pressed {
+  transform: scale(0.97);
+  opacity: 0.92;
 }
 .tv-focused {
   outline: none !important;

@@ -22,6 +22,16 @@ import { showToast } from '@zplayer/app-core/uni-shim/ui'
 const FOCUS_ATTR = 'data-tv-focus'
 const MANAGED_TABINDEX_ATTR = 'data-tv-managed-tabindex'
 const FOCUS_CLASS = 'tv-focused'
+/** Task C 按压态 class（Marco compression 语义：微缩 3% + 变暗 ~8%） */
+const TV_PRESSED_CLASS = 'tv-pressed'
+/** Task B 侧栏焦点记忆：内容区 → 侧栏这一跳的来源焦点（→ 精确回去用） */
+let sidebarEntryFocus: HTMLElement | null = null
+function inSidebar(el: HTMLElement | null): boolean {
+  return !!el?.closest('.sidebar')
+}
+function inMain(el: HTMLElement | null): boolean {
+  return !!el?.closest('.main-panel')
+}
 const ROOT_EXIT_INTERVAL = 2200
 
 type TvRemoteAction = 'up' | 'down' | 'left' | 'right' | 'enter' | 'back' | 'menu'
@@ -225,9 +235,15 @@ function getCandidates(near?: { x: number, y: number, radiusX: number, radiusY: 
     })
 }
 
+/** Task C：清除当前焦点元素的按压态（keyup/Escape/焦点切换共用） */
+function clearPressed() {
+  currentFocused?.classList.remove(TV_PRESSED_CLASS)
+}
+
 function setFocused(el: HTMLElement | null) {
   if (currentFocused && currentFocused !== el) {
     currentFocused.classList.remove(FOCUS_CLASS)
+    currentFocused.classList.remove(TV_PRESSED_CLASS) // Task C：焦点移走时防 pressed 残留
     const active = document.activeElement
     if (active instanceof Node && currentFocused.contains(active)) {
       (active as HTMLElement).blur()
@@ -265,6 +281,17 @@ function moveFocus(direction: 'up' | 'down' | 'left' | 'right') {
   const cx = cur.left + cur.width / 2
   const cy = cur.top + cur.height / 2
 
+  // Task B 侧栏焦点记忆（MarcoMovie 借鉴，HomeDock 语义）：→ 从侧栏回内容区时精确
+  // 回来源卡片（几何最近邻不保证回去）；来源失效（unmount/隐藏/路由已切）自然落兜底。
+  if (direction === 'right' && inSidebar(currentFocused)) {
+    const target = sidebarEntryFocus
+    sidebarEntryFocus = null
+    if (target && target.isConnected && getCandidates().includes(target)) {
+      setFocused(target)
+      return
+    }
+  }
+
   const pick = (candidates: HTMLElement[]): HTMLElement | null => {
     let best: HTMLElement | null = null
     let bestScore = Infinity
@@ -297,6 +324,10 @@ function moveFocus(direction: 'up' | 'down' | 'left' | 'right') {
   // 剪枝后无解时全量重找兜底（极端大间距布局不丢导航）。
   let best = pick(getCandidates({ x: cx, y: cy, radiusX: window.innerWidth * 2, radiusY: window.innerHeight * 2 }))
   if (!best) best = pick(getCandidates())
+  // Task B 记录臂：内容区 → 侧栏这一跳记下来源（setFocused 前的 currentFocused 是来源）
+  if (best && inSidebar(best) && inMain(currentFocused)) {
+    sidebarEntryFocus = currentFocused
+  }
   if (best) setFocused(best)
 }
 
@@ -420,12 +451,16 @@ export function installTvFocus(app: App, router: Router) {
         if (suspended) return
         if (currentFocused?.isConnected) {
           e.preventDefault()
+          // Task C 按压反馈：视觉先行（Marco FocusMotion.press 语义：微缩+变暗），click 后 keyup 移除
+          currentFocused.classList.add(TV_PRESSED_CLASS)
           currentFocused.click()
         }
         break
       }
       case 'Escape':
       case 'GoBack': {
+        // Task C：Esc 后焦点元素可能随页面/弹窗消失，防 pressed 残留
+        clearPressed()
         // 弹窗打开时不做路由返回：交给 Naive 的 close-on-esc 关弹窗，
         // 否则「关弹窗 + 退页面」两个动作会同时发生。
         if (activeModalScope()) return
@@ -436,6 +471,11 @@ export function installTvFocus(app: App, router: Router) {
     }
   })
 
+  // Task C 按压态清理：keyup 移除（press 与 click 同步发生，keyup 恒在后）
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'Enter') clearPressed()
+  })
+
   // 鼠标点击同步焦点（浏览器 dev 友好，不会与键盘导航打架）
   window.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement | null)?.closest?.(`[${FOCUS_ATTR}]`) as HTMLElement | null
@@ -444,7 +484,8 @@ export function installTvFocus(app: App, router: Router) {
 
   // 路由切换后自动聚焦新页面第一个元素
   router.afterEach(() => {
-    resetUpTriple() // S2：换页清三击窗口，残留计数不跨页生效
+    resetUpTriple() // S2：换页清三击窗口
+    sidebarEntryFocus = null // Task B：换页后旧来源焦点不跨页恢复（KeepAlive 下 isConnected 仍 true，必须显式清），残留计数不跨页生效
     // 先移除旧元素的焦点环再置空指针 —— 只置空会残留 .tv-focused,持久壳(Sidebar)
     // 上出现双焦点环(2026-09 审计 4.3)
     if (currentFocused) {

@@ -1,6 +1,6 @@
 # TV 遥控交互升级 SPEC（MarcoMovie 借鉴 · 第一批）
 
-> 状态：待实现（文档先行，代码由用户编写）
+> 状态：**Task A/B/C 已实现（2026-11-13，与第二批同域待真机验收）**。初版「文档先行，代码由用户编写」约定在批次执行中改为直接实现（用户拍板）。
 > 出处：MarcoMovie 调研（2026-11-10，完整结论存 memory `project-marcomovie-research`；分析材料 `/tmp/marcomovie-analysis/files/` 为临时副本，关键源文件路径在本文引用处标注 Marco 仓库内路径）
 > 范围：`apps/tv`（TV 端 WebView 壳）+ `packages/app-core`（共享层纯函数），**不触碰** `packages/app-core/src/views/` 共享视图的布局与样式体系。
 
@@ -78,9 +78,9 @@ export function resolveRemoteSeekDelta(elapsedMs: number): { delta: number, wasH
 | 0 / 499 | <0 | 0 | 0 |
 | 500 | 0 | 0 | 30 |
 | 3500 | 3 | 30·3+15·9 = 225 | 120 |
-| 7000 | 6 | 30·6+15·36 = 720 | 210 |
+| 7000 | 6.5 | 30·6.5+15·6.5² = 828.75 | 225 |
 | 7500 | 7 | 945 | 240 |
-| 9000 | 8 | 945+240 = 1185 | 240 |
+| 9000 | 8.5 | 945+240·1.5 = 1305 | 240 |
 
 #### 1.2.2 控制器（TV 端，rAF 驱动）
 
@@ -89,9 +89,11 @@ export function resolveRemoteSeekDelta(elapsedMs: number): { delta: number, wasH
 ```ts
 interface RemoteSeekControllerOpts {
   /** 长按期间每帧回调（HUD 更新；不 seek） */
-  onPreview(direction: 1 | -1, delta: number, speed: number): void
-  /** keyup 时一次性回调（唯一 seek 时机） */
-  onCommit(direction: 1 | -1, delta: number): void
+  onPreview(direction: 1 | -1, speed: number, totalDelta: number): void
+  /** 长按期间每帧回调（HUD；totalDelta 为有符号总位移，方向翻转后可回落） */
+  onPreview(direction: 1 | -1, speed: number, totalDelta: number): void
+  /** keyup 时一次性回调（唯一 seek 时机）；totalDelta = 有符号总位移 */
+  onCommit(totalDelta: number): void
   /** 是否允许启动（duration 有限、页面态 OK 等由调用方判） */
   canStart(): boolean
 }
