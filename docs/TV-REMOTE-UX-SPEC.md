@@ -409,3 +409,33 @@ zplayer 落点：共享 `LivePlayer.vue` onKeydown 扩展（desktop/TV 共用）
 | `apps/tv/src/views/live/LivePlayer.vue` | S4 ChannelUp/ChannelDown case |
 
 均增量改动：`git revert` 对应 commit 即完全回滚。typecheck：TV 0 错误 / app-core 16 = 存量基线零新增。
+
+---
+
+# 真机验收结果（2026-11-13，模拟器 Android 35 x86_64 + CDP + 键码注入）
+
+> 环境：AVD `zplayer_tv`（pixel_4 profile / Android 35 / 1080p 横屏）+ 假 CMS/m3u/长流三服务（宿主 loopback，模拟器经 10.0.2.2 访问）+ WebView CDP 种源（pinia importSites/\$patch channels）+ adb 键码/CDP 合成事件混合驱动。零真实源纪律全程保持。
+> **模拟器注入限制（重要）**：`adb shell input keyevent` 只注入 keydown 不注入 keyup（`--longpress` 同），sendevent/console event 两条路均未打通——**物理遥控器 down/up 天然成对不受影响**；keyup 依赖项用 CDP 合成事件（同 window 监听链，页面层等效）完成验收。
+
+| # | 验收项 | 结果 | 证据 |
+|---|---|---|---|
+| 1 | S4 CHANNEL_UP/DOWN 键名映射 | ✅ | `input keyevent 166/167` → OSD「验收频道2/验收频道11」——**WebView 确实映射 ChannelUp/Down 键名，原生转译方案解除** |
+| 2 | S4 模环 | ✅ | ch12 → chup → OSD「验收频道1」 |
+| 3 | S3 数字选台（缓冲+达位即切） | ✅ | 「1」→ OSD「P1」；「2」→ 达 2 位上限立即切 ch12（12 台 maxDigits=2，与实现一致） |
+| 4 | S3 越界 | ✅ | 「99」→ OSD「P99 无此频道」 |
+| 5 | Task A 长按积分 | ✅ | 3s hold（合成事件）：HUD「15 秒→33→105 秒/秒」实时爬升，keyup 一次性 commit jump=50（10+168.75 clamp 60，与积分公式精确吻合） |
+| 6 | Task A HUD 文案 | ✅ | speed<1 显示「15 秒」（非「0 秒/秒」）——SPEC 补丁 4 生效 |
+| 7 | Task A 短按 | ✅ | 合成 keydown+120ms+keyup → jump=+15 精确 |
+| 8 | Task A 方向切换 | ✅ | right 1.2s → left 反向：HUD「快进·51」→「快退·51」，jump≈0（正反抵消，积分重启正确） |
+| 9 | Task A Escape 先提交 | ✅ | 1s hold → Escape → commit +18.75 + OSD 现身 + 停留播放页（element-target dispatch 走真实 capture 链） |
+| 10 | Task A 媒体键 | ✅ | MediaPlayPause → paused 翻转 |
+| 11 | S1 dwell 自动切换 | ✅ | 焦点停驻「测试分类」≥120ms → active 高亮自动迁移（截图 13 实锤） |
+| 12 | S2 三击↑回顶 | ✅ | 1s 窗 3 击：第 3 击命中拦截，焦点落分类栏首 tab「推荐」 |
+| 13 | Task B 侧栏记忆 | ✅ | 网格卡 → ← 进侧栏 → → **精确回来源卡**（记录臂+恢复臂全链） |
+| 14 | Task C 按压态 | ✅ | Enter keydown → .tv-pressed 挂上；keyup → 移除 |
+| 15 | 回归：↑↓ 音量 | ✅ | 0.7→0.8 |
+| 16 | 回归：Enter 播放/暂停 | ✅ | toggle 正常 |
+
+**两项待真实遥控器补充（模拟器不可测）**：① Task A 按住期间 `player.seek` 零调用的 devtools 断点证实（模拟器合成事件已证明 commit 仅一次，真实 repeat 流下待复核）；② HUD/按压态的视觉手感评分。其余 16/16 全过。
+
+**环境坑登记（复用资产）**：① Capacitor `androidScheme: https` 下 mixed content 拦截 http 假流——`allowMixedContent: true` 临时开关（已恢复）；② adb root/forward 失效需重建；③ ESM import Windows 绝对路径需 file:// URL；④ MSYS 路径转换劫持 sendevent 参数（MSYS_NO_PATHCONV=1）；⑤ 同 PTS 分片流会让 hls.js timeline 异常——真 PTS 分段流必须 ffmpeg 现场生成。
