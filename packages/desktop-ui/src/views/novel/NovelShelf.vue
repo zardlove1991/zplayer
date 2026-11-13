@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NButton, NModal, NInput, useMessage, useDialog } from 'naive-ui'
-import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, parseImportRules, syncCustomRuleAdapters, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, NOVEL_EXPORT_FORMAT_LABELS, formatNovelExportBytes, importLocalNovelFromPicker, deleteLocalNovelBook, LOCAL_NOVEL_SITE } from '@zplayer/shared/novel'
+import { useNovelBookshelfStore, useNovelSourceStore, useNovelExportStore, useNovelHistoryStore, parseImportRules, syncCustomRuleAdapters, novelFormatRecordTime, NOVEL_EXPORT_KIND_LABELS, NOVEL_EXPORT_FORMAT_LABELS, formatNovelExportBytes, importLocalNovelFromPicker, deleteLocalNovelBook, LOCAL_NOVEL_SITE } from '@zplayer/shared/novel'
 import type { NovelExportRecord } from '@zplayer/shared/novel'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -13,6 +13,15 @@ const dialog = useDialog()
 const bookshelfStore = useNovelBookshelfStore()
 const sourceStore = useNovelSourceStore()
 const exportStore = useNovelExportStore()
+const historyStore = useNovelHistoryStore()
+
+/* redesign：继续阅读 hero = 最近一条阅读历史（无历史时整块隐藏） */
+const continueHero = computed(() => historyStore.history[0] || null)
+function heroContinue() {
+  const h = continueHero.value
+  if (!h) return
+  router.push({ path: '/novel/reader', query: { site: h.site, bookId: h.bookId, chapterId: h.chapterId, title: h.title || '', author: h.author || '' } })
+}
 
 const showImport = ref(false)
 const showExport = ref(false)
@@ -122,7 +131,10 @@ function doImport() {
 <template>
   <div class="page">
     <header class="page-header">
-      <h1 class="page-title">书架</h1>
+      <div class="header-main">
+        <h1 class="page-title">书架</h1>
+        <span v-if="bookshelfStore.books.length" class="page-hint">共 {{ bookshelfStore.books.length }} 部</span>
+      </div>
       <div class="page-actions">
         <n-button size="small" :loading="importingLocal" @click="importLocalTxt">导入 TXT</n-button>
         <n-button size="small" @click="exportRules">导出规则</n-button>
@@ -130,6 +142,16 @@ function doImport() {
         <n-button size="small" @click="showExport = true">导出记录</n-button>
       </div>
     </header>
+
+    <div v-if="continueHero" class="rz-hero shelf-hero">
+      <img :src="continueHero.coverUrl" class="hero-cover" />
+      <div class="hero-info">
+        <div class="hero-eyebrow">继续阅读</div>
+        <div class="hero-title">{{ continueHero.title }}</div>
+        <div class="hero-progress">读到 {{ continueHero.chapterTitle }} · {{ novelFormatRecordTime(continueHero.updatedAt) }}</div>
+      </div>
+      <button class="rz-cta" @click="heroContinue">继续阅读</button>
+    </div>
 
     <n-empty v-if="!bookshelfStore.books.length" description="书架空空如也，去小说库发现好书" class="empty" />
     <div v-else class="shelf-grid">
@@ -194,10 +216,18 @@ function doImport() {
 </template>
 
 <style scoped>
-.page { padding: 24px 32px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
+.page { padding: 24px 32px; display: flex; flex-direction: column; gap: 16px; height: 100%; overflow-y: auto; }
+.page-header { display: flex; align-items: center; justify-content: space-between; }
+.header-main { display: flex; align-items: baseline; gap: 10px; }
+.page-title { font-family: var(--font-display); font-size: 21px; font-weight: 700; letter-spacing: var(--tracking-tighter); color: var(--text-primary); margin: 0; }
+.page-hint { font-size: 11.5px; color: var(--text-muted); }
 .page-actions { display: flex; gap: 8px; }
+.shelf-hero { margin-bottom: 8px; }
+.hero-cover { width: 54px; height: 74px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); flex-shrink: 0; }
+.hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.hero-eyebrow { font-size: 10.5px; letter-spacing: 1.5px; color: var(--accent-text); }
+.hero-title { font-size: 15.5px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-progress { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { padding: 80px 0; }
 .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; }
 .shelf-item { position: relative; }

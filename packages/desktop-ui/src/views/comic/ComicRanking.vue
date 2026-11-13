@@ -284,7 +284,12 @@ onMounted(() => {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.rank-no--top { background: var(--accent); color: #fff; }
+/* redesign：TOP3 徽标升级为渐变+辉光，与 4 名以后的深底拉开层级 */
+.rank-no--top {
+  background: var(--accent-gradient);
+  color: #fff;
+  box-shadow: 0 4px 12px var(--accent-glow);
+}
 
 .comic-skel {
   aspect-ratio: 2 / 3;

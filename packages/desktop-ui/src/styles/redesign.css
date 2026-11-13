@@ -1,0 +1,225 @@
+/* ============================================
+ * ZPlayer Desktop — Redesign 设计语言共享原语
+ * 设计稿：docs/ui-ux-design/zplayer.pen 23 帧
+ * 全部走主题变量（--accent/--bg-*/--border），
+ * 蓝紫主题下与设计稿一致，其余主题自动跟随。
+ * ============================================ */
+
+/* === 渐变 CTA（播放全部 / 继续阅读） === */
+.rz-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent-gradient);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--duration-fast) var(--ease-out);
+}
+.rz-cta:hover { filter: brightness(1.08); }
+.rz-cta:disabled { opacity: 0.5; cursor: default; }
+
+/* === ghost 按钮（刷新 / 分享 / 清空-中性） === */
+.rz-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+.rz-ghost:hover { border-color: var(--border-hover); background: var(--bg-elevated); }
+
+/* === 破坏性按钮（清空，红 tint） === */
+.rz-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 1px solid color-mix(in oklab, var(--danger) 20%, transparent);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--danger) 8%, transparent);
+  color: var(--danger);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.rz-danger:hover { background: color-mix(in oklab, var(--danger) 14%, transparent); }
+
+/* === tint 徽标（连载/多源命中/VIP 等一切 tint pill） === */
+.rz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  line-height: 1.3;
+  flex-shrink: 0;
+}
+.rz-badge.neutral {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+/* === 分组标签（今天/昨天/本周，mono 小字距） === */
+.rz-group-label {
+  padding: 6px 2px 2px;
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  letter-spacing: 1.5px;
+  color: var(--text-muted);
+}
+
+/* === 继续阅读 hero（渐变光晕卡） === */
+.rz-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0 20px;
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--accent) 16%, transparent), transparent 85%),
+    var(--bg-surface);
+  min-height: 104px;
+}
+
+/* === 面板标题（设置页各 section 标题） === */
+.rz-panel-title {
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 24px;
+  letter-spacing: -0.02em;
+}
+
+/* === 历史行卡（阅读历史/磁力结果等一切横向行卡） === */
+.rz-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+
+/* === tint chip（书源健康/分类 chip） === */
+.rz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.rz-chip:hover { border-color: var(--border-hover); }
+
+/* === 状态点（绿=正常 红=失效 黄=限速） === */
+.rz-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; }
+.rz-dot.ok { background: var(--success); }
+.rz-dot.bad { background: var(--danger); }
+.rz-dot.warn { background: var(--warning); }
+
+/* === 实心渐变徽标（「当前」实心 pill） === */
+.rz-badge--solid {
+  background: var(--accent-gradient);
+  color: #fff;
+  border-radius: 999px;
+  font-weight: 700;
+  padding: 3px 9px;
+}
+
+/* === 开关（36×20 渐变 toggle；off=bg-active 灰底白 knob，on=渐变底） === */
+.rz-toggle {
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-active);
+  position: relative;
+  padding: 0;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.rz-toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+.rz-toggle.on { background: var(--accent-gradient); }
+.rz-toggle.on::after { transform: translateX(16px); }
+.rz-toggle:disabled { opacity: 0.5; cursor: default; }
+
+/* === 迷你 chip 按钮（测速/设为当前/编辑/删除等卡内小操作） === */
+.rz-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--text-primary) 4%, transparent);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.rz-mini-chip:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--text-primary) 9%, transparent);
+}
+.rz-mini-chip:disabled { opacity: 0.45; cursor: default; }
+.rz-mini-chip.danger {
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-weight: 700;
+}
+.rz-mini-chip.danger:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--danger) 18%, transparent);
+}
+
+/* === 分页/范围 tab（播放页选集 1-50 等） === */
+.rz-range-tab {
+  flex: 1;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.rz-range-tab.active {
+  background: var(--accent-gradient);
+  color: #fff;
+  font-weight: 700;
+}

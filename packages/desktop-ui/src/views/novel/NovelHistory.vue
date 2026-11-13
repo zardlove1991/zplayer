@@ -1,17 +1,21 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NButton, NPopconfirm } from 'naive-ui'
-import { useNovelHistoryStore } from '@zplayer/shared/novel'
+import { NEmpty, NPopconfirm, NIcon } from 'naive-ui'
+import { BookOutline, PlayOutline, TrashOutline, TimeOutline } from '@vicons/ionicons5'
+import { useNovelHistoryStore, type NovelHistoryItem } from '@zplayer/shared/novel'
 import { scheduleDataSync } from '@/utils/webdav'
+
+defineOptions({ name: 'NovelHistory' })
 
 const router = useRouter()
 const historyStore = useNovelHistoryStore()
 
-function continueRead(item: any) {
+function continueRead(item: NovelHistoryItem) {
   router.push({ path: '/novel/reader', query: { site: item.site, bookId: item.bookId, chapterId: item.chapterId, title: item.title || '', author: item.author || '' } })
 }
 
-function openDetail(item: any) {
+function openDetail(item: NovelHistoryItem) {
   router.push({ path: '/novel/detail', query: { site: item.site, bookId: item.bookId, title: item.title || '', author: item.author || '' } })
 }
 
@@ -20,56 +24,133 @@ function clearHistory() {
   scheduleDataSync()
 }
 
-function removeHistory(item: any) {
+function removeHistory(item: NovelHistoryItem) {
   historyStore.removeHistory(item.site, item.bookId)
   scheduleDataSync()
 }
+
+/* ─── redesign：时间三分组（今天/昨天/本周/更早），组内保持 store 的时间倒序 ─── */
+interface HistoryGroup {
+  label: string
+  items: Array<{ item: NovelHistoryItem; time: string }>
+}
+const DAY = 86400000
+const groups = computed<HistoryGroup[]>(() => {
+  const buckets: Record<string, Array<{ item: NovelHistoryItem; time: string }>> = { today: [], yesterday: [], week: [], earlier: [] }
+  const startOfDay = new Date(new Date().setHours(0, 0, 0, 0)).getTime()
+  for (const h of historyStore.history) {
+    const ts = h.updatedAt
+    const hhmm = new Date(ts).toTimeString().slice(0, 5)
+    let bucket = 'earlier'
+    let time = hhmm
+    if (ts >= startOfDay) bucket = 'today'
+    else if (ts >= startOfDay - DAY) { bucket = 'yesterday'; time = `昨天 ${hhmm}` }
+    else if (ts >= startOfDay - 6 * DAY) {
+      bucket = 'week'
+      const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(ts).getDay()]
+      time = `${wd} ${hhmm}`
+    }
+    buckets[bucket].push({ item: h, time })
+  }
+  const order: Array<[string, string]> = [['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['earlier', '更早']]
+  return order
+    .filter(([k]) => buckets[k].length > 0)
+    .map(([k, label]) => ({ label, items: buckets[k] }))
+})
 </script>
 
 <template>
   <div class="page">
     <header class="page-header">
-      <h1 class="page-title">阅读历史</h1>
-      <n-button v-if="historyStore.history.length" size="small" @click="clearHistory">清空</n-button>
+      <div class="header-main">
+        <h1 class="page-title">阅读历史</h1>
+        <span v-if="historyStore.history.length" class="page-hint">{{ historyStore.history.length }} 条记录 · 保留最近 500 条</span>
+      </div>
+      <NPopconfirm v-if="historyStore.history.length" @positive-click="clearHistory">
+        <template #trigger>
+          <button class="rz-danger">
+            <NIcon :component="TrashOutline" :size="13" />
+            清空
+          </button>
+        </template>
+        确定清空全部阅读历史吗？
+      </NPopconfirm>
     </header>
 
-    <n-empty v-if="!historyStore.history.length" description="暂无阅读历史" class="empty" />
-    <div v-else class="history-list">
-      <div v-for="h in historyStore.history" :key="h.id" class="history-item">
-        <img v-if="h.coverUrl" :src="h.coverUrl" class="history-cover" />
-        <div class="history-info" @click="openDetail(h)">
-          <div class="history-title">{{ h.title }}</div>
-          <div class="history-author">{{ h.author || '未知作者' }}</div>
-          <div class="history-chapter">读到：{{ h.chapterTitle }}</div>
+    <NEmpty v-if="!historyStore.history.length" description="暂无阅读历史" class="empty" />
+    <template v-else>
+      <section v-for="g in groups" :key="g.label" class="history-group">
+        <div class="rz-group-label">{{ g.label }}</div>
+        <div class="history-rows">
+          <div v-for="entry in g.items" :key="entry.item.id" class="rz-row history-row">
+            <img v-if="entry.item.coverUrl" :src="entry.item.coverUrl" class="row-cover" @click="openDetail(entry.item)" />
+            <div v-else class="row-cover row-cover-fallback" @click="openDetail(entry.item)">
+              <NIcon :component="BookOutline" :size="16" />
+            </div>
+            <div class="row-info" @click="openDetail(entry.item)">
+              <div class="row-title">{{ entry.item.title }}</div>
+              <div class="row-author">{{ entry.item.author || '未知作者' }}</div>
+              <div class="row-progress">
+                <NIcon :component="TimeOutline" :size="11" class="prog-icon" />
+                <span>读到 {{ entry.item.chapterTitle }}</span>
+                <span class="prog-sep">·</span>
+                <span class="prog-time">{{ entry.time }}</span>
+              </div>
+            </div>
+            <button class="rz-cta row-cta" @click="continueRead(entry.item)">
+              <NIcon :component="PlayOutline" :size="12" />
+              继续阅读
+            </button>
+            <NPopconfirm @positive-click="removeHistory(entry.item)">
+              <template #trigger>
+                <button class="row-delete">
+                  <NIcon :component="TrashOutline" :size="14" />
+                </button>
+              </template>
+              删除这条历史？
+            </NPopconfirm>
+          </div>
         </div>
-        <div class="history-actions">
-          <n-button size="small" type="primary" @click="continueRead(h)">继续阅读</n-button>
-          <n-popconfirm @positive-click="removeHistory(h)">
-            <template #trigger>
-              <n-button size="small">删除</n-button>
-            </template>
-            删除这条历史？
-          </n-popconfirm>
-        </div>
-      </div>
-    </div>
+      </section>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.page { padding: 24px 32px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
+.page { padding: 20px 28px 32px; display: flex; flex-direction: column; gap: 8px; height: 100%; overflow-y: auto; }
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.header-main { display: flex; align-items: baseline; gap: 10px; }
+.page-title { font-family: var(--font-display); font-size: 21px; font-weight: 700; letter-spacing: var(--tracking-tighter); color: var(--text-primary); margin: 0; }
+.page-hint { font-size: 11.5px; color: var(--text-muted); }
 .empty { padding: 80px 0; }
-.history-list { display: flex; flex-direction: column; gap: 12px; }
-.history-item {
-  display: flex; gap: 14px; align-items: center; padding: 12px;
-  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md);
+
+.history-group { display: flex; flex-direction: column; gap: 4px; }
+.history-rows { display: flex; flex-direction: column; gap: 8px; }
+.history-row { min-height: 84px; }
+.row-cover {
+  width: 46px; height: 64px; object-fit: cover; border-radius: 8px; flex-shrink: 0;
+  border: 1px solid var(--border); cursor: pointer;
 }
-.history-cover { width: 56px; height: 76px; object-fit: cover; border-radius: var(--radius-sm); flex-shrink: 0; }
-.history-info { flex: 1; min-width: 0; cursor: pointer; }
-.history-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
-.history-author { font-size: 13px; color: var(--text-muted); }
-.history-chapter { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
-.history-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.row-cover-fallback {
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(160deg, var(--bg-elevated), var(--bg-active));
+  color: var(--text-muted);
+}
+.row-info { flex: 1; min-width: 0; cursor: pointer; }
+.row-title { font-size: 14px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-author { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+.row-progress { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); margin-top: 5px; }
+.prog-icon { color: var(--accent-text); flex-shrink: 0; }
+.prog-sep { color: var(--text-muted); }
+.prog-time { font-size: 10.5px; color: var(--text-muted); }
+.row-cta { flex-shrink: 0; }
+.row-delete {
+  width: 36px; height: 36px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted); cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.row-delete:hover { background: color-mix(in oklab, var(--danger) 14%, transparent); color: var(--danger); }
 </style>

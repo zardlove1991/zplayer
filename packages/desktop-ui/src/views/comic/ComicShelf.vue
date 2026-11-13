@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { NEmpty, NButton } from 'naive-ui'
-import { useComicBookshelfStore, type ComicBookshelfItem } from '@zplayer/shared/comic'
+import { NEmpty, NButton, NPopconfirm, NIcon } from 'naive-ui'
+import { BookOutline } from '@vicons/ionicons5'
+import { useComicBookshelfStore, useComicHistoryStore, type ComicBookshelfItem } from '@zplayer/shared/comic'
 import ComicCard from '../../components/comic/ComicCard.vue'
 import { openComicCardShare } from '@/composables/useSharePoster'
 import { getDesktopPlatform } from '@/platform/current'
@@ -10,6 +11,32 @@ import { scheduleDataSync } from '@/utils/webdav'
 
 const router = useRouter()
 const bookshelfStore = useComicBookshelfStore()
+const historyStore = useComicHistoryStore()
+
+/* redesign：继续阅读 hero = 最近一条漫画阅读历史（无历史时整块隐藏） */
+const continueHero = computed(() => historyStore.history[0] || null)
+function heroTime(ts: number) {
+  const startOfDay = new Date(new Date().setHours(0, 0, 0, 0)).getTime()
+  const DAY = 86400000
+  const hhmm = new Date(ts).toTimeString().slice(0, 5)
+  if (ts >= startOfDay) return `今天 ${hhmm}`
+  if (ts >= startOfDay - DAY) return `昨天 ${hhmm}`
+  return new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+function heroContinue() {
+  const h = continueHero.value
+  if (!h) return
+  router.push({
+    path: '/comic/reader',
+    query: {
+      site: h.site,
+      bookId: h.bookId,
+      chapterId: h.chapterId,
+      title: h.title || '',
+      authors: h.authors?.join(' / ') || '',
+    },
+  })
+}
 
 // ── 卡片悬浮分享（desktop 专属）：拉章节目录 → 海报，手机扫码选话看图 ──
 const canShare = getDesktopPlatform().capabilities.legacyServices
@@ -46,11 +73,30 @@ function clearAll() {
 <template>
   <div class="page">
     <header class="page-header">
-      <h1 class="page-title">漫画书架</h1>
+      <div class="header-main">
+        <h1 class="page-title">漫画书架</h1>
+        <span v-if="bookshelfStore.books.length" class="page-hint">共 {{ bookshelfStore.books.length }} 部</span>
+      </div>
       <div class="page-actions">
-        <n-button v-if="bookshelfStore.books.length" size="small" @click="clearAll">清空</n-button>
+        <NPopconfirm v-if="bookshelfStore.books.length" @positive-click="clearAll">
+          <template #trigger>
+            <n-button size="small" type="error" ghost>清空</n-button>
+          </template>
+          确定清空漫画书架吗？
+        </NPopconfirm>
       </div>
     </header>
+
+    <div v-if="continueHero" class="rz-hero shelf-hero">
+      <img v-if="continueHero.coverUrl" :src="continueHero.coverUrl" class="hero-cover" />
+      <div v-else class="hero-cover hero-cover-fallback"><NIcon :component="BookOutline" :size="16" /></div>
+      <div class="hero-info">
+        <div class="hero-eyebrow">继续阅读</div>
+        <div class="hero-title">{{ continueHero.title }}</div>
+        <div class="hero-progress">读到 {{ continueHero.chapterTitle }} · {{ heroTime(continueHero.updatedAt) }}</div>
+      </div>
+      <button class="rz-cta" @click="heroContinue">继续阅读</button>
+    </div>
 
     <n-empty v-if="!bookshelfStore.books.length" description="书架空空如也，去漫画库发现好漫画" class="empty" />
     <div v-else class="shelf-grid">
@@ -72,10 +118,19 @@ function clearAll() {
 </template>
 
 <style scoped>
-.page { padding: 24px 32px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.page-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); }
+.page { padding: 24px 32px; display: flex; flex-direction: column; gap: 16px; height: 100%; overflow-y: auto; }
+.page-header { display: flex; align-items: center; justify-content: space-between; }
+.header-main { display: flex; align-items: baseline; gap: 10px; }
+.page-title { font-family: var(--font-display); font-size: 21px; font-weight: 700; letter-spacing: var(--tracking-tighter); color: var(--text-primary); margin: 0; }
+.page-hint { font-size: 11.5px; color: var(--text-muted); }
 .page-actions { display: flex; gap: 8px; }
+.shelf-hero { margin-bottom: 8px; }
+.hero-cover { width: 54px; height: 74px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); flex-shrink: 0; }
+.hero-cover-fallback { display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, var(--bg-elevated), var(--bg-active)); color: var(--text-muted); }
+.hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.hero-eyebrow { font-size: 10.5px; letter-spacing: 1.5px; color: var(--accent-text); }
+.hero-title { font-size: 15.5px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-progress { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { padding: 80px 0; }
 .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px; }
 .shelf-item { position: relative; cursor: pointer; }

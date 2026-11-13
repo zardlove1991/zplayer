@@ -507,26 +507,27 @@ function formatUpdated(ts: number): string {
   color: var(--text-secondary);
 }
 .mine-stats { display: flex; gap: 10px; flex-shrink: 0; }
+/* redesign：统计卡收窄为横向 pill（mono 值 + 标签），与设计稿对齐 */
 .stat-chip {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 2px;
-  min-width: 74px;
-  padding: 10px 14px;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 14px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 .stat-chip strong {
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 .stat-chip span {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
 }
 .mine-tabs { margin-bottom: 18px; }

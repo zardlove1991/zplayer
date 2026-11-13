@@ -7,6 +7,8 @@
 
 /* 共享 design token（app-core 定义） */
 @import "@zplayer/app-core/src/styles/tokens.css";
+/* redesign 设计语言共享原语（zplayer.pen 23 帧落地） */
+@import "./styles/redesign.css";
 
 /* 平台差异：桌面端专属变量 */
 :root {
