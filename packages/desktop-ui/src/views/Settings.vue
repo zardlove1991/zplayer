@@ -112,15 +112,14 @@ function goSection(section: string) {
            （SourceManager 等），KeepAlive 对元素 vnode 直接透传不缓存（runtime-core KeepAlive
            render 只处理组件分支），子组件照旧每次进入重新挂载——与拆分前行为一致。 -->
       <KeepAlive>
-        <div v-if="activeSection === 'sources'" class="settings-panel settings-panel--wide">
-          <h2 class="panel-title font-display">源管理</h2>
+        <div v-if="activeSection === 'sources'">
           <SourceManager />
         </div>
-        <RuleDebugSettings v-else-if="activeSection === 'rule-debug'" />
+        <RuleDebugSettings v-else-if="activeSection === 'rule-debug'" @navigate="goSection" />
         <AppearanceSettings v-else-if="activeSection === 'appearance'" />
         <ShortcutsSettings v-else-if="activeSection === 'shortcuts'" />
-        <div v-else-if="activeSection === 'wallpaper'" class="settings-panel">
-          <h2 class="panel-title font-display">壁纸</h2>
+        <div v-else-if="activeSection === 'wallpaper'">
+          <h2 class="rz-panel-title font-display">壁纸</h2>
           <WallpaperSettings />
         </div>
         <SyncSettings v-else-if="activeSection === 'sync'" @transfer-change="syncTransfer = $event" />
@@ -133,7 +132,7 @@ function goSection(section: string) {
         <NovelDataSettings v-else-if="activeSection === 'novel-data'" />
         <TorrentSettings v-else-if="activeSection === 'torrent'" />
         <div v-else-if="activeSection === 'cache'" class="settings-panel">
-          <h2 class="panel-title font-display">缓存管理</h2>
+          <h2 class="rz-panel-title font-display">缓存管理</h2>
           <CacheManager />
         </div>
         <AiSettings v-else-if="activeSection === 'ai'" @ai-change="aiTransfer = $event" />
@@ -152,18 +151,19 @@ function goSection(section: string) {
 </template>
 
 <style scoped>
-/* 高度锁死在 content-area 内、两栏各自内滚：左导航（25 项，小窗口下高过视口）
+/* 设置页两栏（zplayer.pen「ZPlayer 设置 Redesign」）：192px 设置 rail + 页面列。
+   高度锁死在 content-area 内、两栏各自内滚：左导航（25 项，小窗口下高过视口）
    与右内容不再作为整体把外层 .content-area 撑出整页滚动 */
 .settings-page {
   display: flex;
-  gap: 24px;
-  padding: 24px;
+  gap: 20px;
+  padding: 20px 26px;
   height: 100%;
   overflow: hidden;
 }
 
-.settings-sidebar {
-  width: 196px;
+.settings-rail {
+  width: 192px;
   flex-shrink: 0;
   overflow-y: auto;
 }
@@ -174,9 +174,8 @@ function goSection(section: string) {
   overflow-y: auto;
 }
 
-/* panel 骨架样式：三个内联 wrapper（sources / wallpaper / cache）仍在模板里直接使用；
-   section 组件的根节点同吃这组样式（scoped 规则作用于子组件根节点），与拆分前一致 */
+/* panel 骨架样式：两个内联 wrapper（wallpaper / cache）仍在模板里直接使用；
+   section 组件的根节点同吃这组样式（scoped 规则作用于子组件根节点），与拆分前一致。
+   sources 不设 max-width：源卡是 auto-fill grid，宽窗口下按可用宽度自动加列 */
 .settings-panel { padding: 4px 8px; max-width: 680px; }
-.settings-panel--wide { max-width: 960px; }
-.panel-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0 0 28px; letter-spacing: -0.02em; }
 </style>

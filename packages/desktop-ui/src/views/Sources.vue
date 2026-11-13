@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
-import { NButton, NInput, NInputGroup, NModal, NSwitch, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
-import { AddOutline, FolderOpenOutline, TerminalOutline, LinkOutline } from '@vicons/ionicons5'
+import { NButton, NInput, NInputGroup, NModal, NSelect, NEmpty, NSpin, NTooltip, NIcon } from 'naive-ui'
+import { AddOutline, FolderOpenOutline, TerminalOutline, LinkOutline, SpeedometerOutline, PowerOutline, BookmarkOutline } from '@vicons/ionicons5'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import { useSiteStore, buildLocalTvboxSites, probeSite, normalizeProbeTarget, findExistingSite, suggestSiteName, summarizeProbeFailure, summarizeSiteHealth, siteHealthDotClassFor, isSiteHealthStale, isSourceSearchDisabled, describeSourceDisable, type Site, type SiteHealth, type LocalTvboxScript, type ProbeResult } from '@zplayer/shared/video'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
@@ -131,15 +131,22 @@ function healthOf(siteId: string): SiteHealth | undefined {
 function healthDotClass(siteId: string): string {
   return siteHealthDotClassFor(siteId, healthStore.results).replace('dot-', '')
 }
-function healthText(siteId: string): string {
+/** 设计稿状态行拆两段：状态词按健康度着色，ms 走 mono 弱化色 */
+function healthStatus(siteId: string): { text: string, cls: string } {
   const result = healthOf(siteId)
-  if (!result) return '未测速'
+  if (!result) return { text: '未测速', cls: '' }
   // 记录超 1h 过期：文案与色点同步降级，避免「灰点 + 健康 · Xms」自相矛盾
-  if (isSiteHealthStale(siteId, healthStore.results)) return '已过期 · 点击测速刷新'
-  if (result.status === 'healthy') return `健康 · ${result.latencyMs || 0}ms`
-  if (result.status === 'degraded') return `部分可用 · ${result.latencyMs || 0}ms`
-  if (result.status === 'unhealthy') return '不可用'
-  return '未测速'
+  if (isSiteHealthStale(siteId, healthStore.results)) return { text: '已过期 · 点击测速刷新', cls: '' }
+  if (result.status === 'healthy') return { text: '健康', cls: 'ok' }
+  if (result.status === 'degraded') return { text: '部分可用', cls: 'warn' }
+  if (result.status === 'unhealthy') return { text: '不可用', cls: 'bad' }
+  return { text: '未测速', cls: '' }
+}
+function healthMs(siteId: string): string {
+  const result = healthOf(siteId)
+  if (!result || isSiteHealthStale(siteId, healthStore.results)) return ''
+  if (result.status === 'unhealthy') return ''
+  return `· ${result.latencyMs || 0}ms`
 }
 /** 批次 E：是否因连续搜索失败被自动停用 */
 function autoDisabledText(siteId: string): string | null {
@@ -481,22 +488,22 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <template v-if="!embedded">
     <PageHeader kicker="数据通道" title="源管理" description="管理你的 CMS 数据通道">
       <template #side>
-        <button class="btn-ghost" @click="openTvboxModal">
+        <button class="rz-ghost" @click="openTvboxModal">
           <n-icon :size="15"><TerminalOutline /></n-icon>
           本地脚本
         </button>
-        <button class="btn-ghost" @click="openProbeModal">
+        <button class="rz-ghost" @click="openProbeModal">
           <n-icon :size="15"><LinkOutline /></n-icon>
           粘贴链接安装
         </button>
-        <button class="btn-ghost" @click="showImportModal = true">
+        <button class="rz-ghost" @click="showImportModal = true">
           <n-icon :size="15"><FolderOpenOutline /></n-icon>
           JSON 导入
         </button>
-        <button v-if="sites.length" class="btn-ghost" :disabled="checkingAny" @click="checkAllSites">
+        <button v-if="sites.length" class="rz-ghost" :disabled="checkingAny" @click="checkAllSites">
           全部测速
         </button>
-        <button class="btn-primary" @click="openAdd">
+        <button class="rz-cta" @click="openAdd">
           <n-icon :size="15"><AddOutline /></n-icon>
           添加源
         </button>
@@ -507,39 +514,48 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
     <!-- 内嵌模式（设置页）下的操作行：PageHeader 被 v-if 滤掉，按钮组在这里补齐。
          与上方 PageHeader #side 的按钮保持同步（本地脚本/粘贴链接安装/JSON 导入/添加源）。 -->
     <div v-else class="actions-row">
-      <button class="btn-ghost" @click="openTvboxModal">
+      <button class="rz-ghost" @click="openTvboxModal">
         <n-icon :size="15"><TerminalOutline /></n-icon>
         本地脚本
       </button>
-      <button class="btn-ghost" @click="openProbeModal">
+      <button class="rz-ghost" @click="openProbeModal">
         <n-icon :size="15"><LinkOutline /></n-icon>
         粘贴链接安装
       </button>
-      <button class="btn-ghost" @click="showImportModal = true">
+      <button class="rz-ghost" @click="showImportModal = true">
         <n-icon :size="15"><FolderOpenOutline /></n-icon>
         JSON 导入
       </button>
-      <button v-if="sites.length" class="btn-ghost" :disabled="checkingAny" @click="checkAllSites">
+      <button v-if="sites.length" class="rz-ghost" :disabled="checkingAny" @click="checkAllSites">
         全部测速
       </button>
-      <button class="btn-primary" @click="openAdd">
+      <button class="rz-cta" @click="openAdd">
         <n-icon :size="15"><AddOutline /></n-icon>
         添加源
       </button>
     </div>
 
-    <!-- 统计概览 -->
+    <!-- 统计概览（设计稿 Stats Row：图标 + mono 值 + 弱化标签） -->
     <div v-if="sites.length" class="source-stats">
       <div class="stat-item">
-        <span class="stat-value">{{ sites.length }}</span>
+        <div class="stat-value-row">
+          <n-icon :size="13"><ServerOutline /></n-icon>
+          <span class="stat-value">{{ sites.length }}</span>
+        </div>
         <span class="stat-label">数据源</span>
       </div>
       <div class="stat-item">
-        <span class="stat-value">{{ enabledCount }}</span>
+        <div class="stat-value-row">
+          <n-icon :size="13"><PowerOutline /></n-icon>
+          <span class="stat-value">{{ enabledCount }}</span>
+        </div>
         <span class="stat-label">已启用</span>
       </div>
       <div class="stat-item stat-item--name">
-        <span class="stat-value stat-value--name">{{ siteStore.currentSite?.name || '未设置' }}</span>
+        <div class="stat-value-row">
+          <n-icon :size="13"><BookmarkOutline /></n-icon>
+          <span class="stat-value stat-value--name">{{ siteStore.currentSite?.name || '未设置' }}</span>
+        </div>
         <span class="stat-label">当前使用</span>
       </div>
     </div>
@@ -554,7 +570,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
       </template>
     </n-empty>
 
-    <!-- 通道卡片网格 -->
+    <!-- 通道卡片网格（设计稿 Source Card） -->
     <div v-else class="card-grid">
       <div
         v-for="(site, idx) in sites"
@@ -563,44 +579,47 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
         :class="{ 'is-off': !site.enabled, 'is-current': site.id === siteStore.currentSiteId }"
         :style="{ '--i': idx }"
       >
-        <span class="type-bar" :style="{ background: typeMeta(site.type).color }"></span>
-
         <div class="card-head">
           <div class="card-title-row">
             <span class="card-name">{{ site.name }}</span>
-            <span class="type-badge" :style="{ color: typeMeta(site.type).color, borderColor: `color-mix(in srgb, ${typeMeta(site.type).color} 40%, transparent)`, background: `color-mix(in srgb, ${typeMeta(site.type).color} 12%, transparent)` }">
-              {{ typeMeta(site.type).label }}
-            </span>
-            <span v-if="site.id === siteStore.currentSiteId" class="card-tag">当前</span>
+            <span class="type-badge">{{ typeMeta(site.type).label }}</span>
+            <span v-if="site.id === siteStore.currentSiteId" class="rz-badge rz-badge--solid">当前</span>
           </div>
-          <n-switch :value="site.enabled" @update:value="toggleSite(site)" size="small" class="card-switch" />
+          <button
+            type="button"
+            class="rz-toggle"
+            :class="{ on: site.enabled }"
+            :aria-pressed="site.enabled"
+            :title="site.enabled ? '点击停用' : '点击启用'"
+            @click="toggleSite(site)"
+          ></button>
         </div>
 
         <div class="card-url">{{ site.type === 'bilibili' ? 'B站分区 · ' + (typeof site.ext === 'object' ? (site.ext?.rid || '音乐') : '音乐') : site.url }}</div>
 
         <div class="health-line">
           <span class="health-dot" :class="healthDotClass(site.id)"></span>
-          <span class="health-text">{{ healthText(site.id) }}</span>
+          <span class="health-text" :class="healthStatus(site.id).cls">{{ healthStatus(site.id).text }}</span>
+          <span v-if="healthMs(site.id)" class="health-ms">{{ healthMs(site.id) }}</span>
           <template v-if="autoDisabledText(site.id)">
             <span class="auto-disabled-badge">已自动停用（{{ autoDisabledText(site.id) }}）</span>
-            <n-button size="tiny" quaternary @click="restoreDisabled(site)">恢复</n-button>
+            <button class="rz-mini-chip" @click="restoreDisabled(site)">恢复</button>
           </template>
-          <n-button
-            size="tiny"
-            quaternary
-            :loading="healthStore.isCheckingId(site.id)"
+          <button
+            class="rz-mini-chip"
             :disabled="!site.enabled || checkingAny"
             @click="checkSite(site)"
-          >测速</n-button>
+          >测速</button>
         </div>
 
+        <div class="card-divider"></div>
         <div class="card-foot">
           <span class="status-dot" :class="{ on: site.enabled }"></span>
           <span class="status-text">{{ site.enabled ? '已启用' : '已停用' }}</span>
           <div class="card-actions">
-            <n-button size="tiny" secondary :disabled="site.id === siteStore.currentSiteId" @click="setCurrent(site.id)">设为当前</n-button>
-            <n-button size="tiny" secondary @click="openEdit(site)">编辑</n-button>
-            <n-button size="tiny" type="error" secondary @click="removeSite(site.id)">删除</n-button>
+            <button class="rz-mini-chip" :disabled="site.id === siteStore.currentSiteId" @click="setCurrent(site.id)">设为当前</button>
+            <button class="rz-mini-chip" @click="openEdit(site)">编辑</button>
+            <button class="rz-mini-chip danger" @click="removeSite(site.id)">删除</button>
           </div>
         </div>
       </div>
@@ -742,32 +761,39 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 }
 .mt-16 { margin-top: 64px; }
 
-/* === 统计概览 === */
+/* === 统计概览（设计稿 Stats Row：mono 值 + 弱化标签，图标 accent 色） === */
 .source-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 18px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 .stat-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px 16px;
+  padding: 14px 18px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
 }
 .stat-item--name {
   align-items: flex-start;
 }
+.stat-value-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-secondary);
+  min-width: 0;
+}
 .stat-value {
-  font-family: var(--font-display);
-  font-size: 22px;
+  font-family: var(--font-mono, monospace);
+  font-size: 20px;
   font-weight: 700;
   color: var(--text-primary);
-  line-height: 1.2;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 .stat-value--name {
@@ -779,20 +805,20 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
   text-overflow: ellipsis;
 }
 .stat-label {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
 }
 
-/* === 通道卡片网格 === */
-.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+/* === 通道卡片网格（auto-fill：宽窗口自动加列，min 340 保证卡内 foot chips 不挤爆） === */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
 
 .data-card {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 18px 14px;
-  background: linear-gradient(160deg, var(--bg-surface) 0%, var(--bg-elevated) 100%);
+  padding: 14px 16px;
+  background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -811,26 +837,17 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 }
 .data-card.is-current {
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent),
-    var(--shadow-md);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--accent) 30%, transparent);
 }
 .data-card.is-off { opacity: 0.62; }
 .data-card.is-off:hover { opacity: 0.85; }
 
-/* 左侧类型色条 */
-.type-bar {
-  position: absolute;
-  top: 0; bottom: 0; left: 0;
-  width: 3px;
-  border-radius: 3px 0 0 3px;
-}
-
-/* 卡片头部 */
+/* 卡片头部（名称 + 类型徽标 + 当前徽标 + toggle） */
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .card-name {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -838,40 +855,32 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
 }
 .type-badge {
   flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-mono, monospace);
   font-size: 10px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid;
+  letter-spacing: 0.5px;
 }
-.card-tag {
-  flex-shrink: 0;
-  font-size: 10px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-weight: 600;
-}
-.card-switch { flex-shrink: 0; }
-
 .card-url {
-  font-size: 11px;
-  color: var(--text-muted);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--text-primary) 3%, transparent);
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-left: 4px;
-  border-left: 2px solid var(--border);
 }
 
-/* 源健康行（C13 补齐，样式对齐 TV Sources.vue） */
+/* 源健康行（设计稿 Status Row：状态词按健康度着色 + ms mono 弱化 + 测速 chip） */
 .health-line {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  margin: -3px 0 0 4px;
 }
 .health-dot {
   width: 7px;
@@ -881,8 +890,26 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
   background: var(--text-disabled);
 }
 .health-dot.healthy { background: var(--success); }
-.health-dot.degraded { background: #f59e0b; }
+.health-dot.degraded { background: var(--warning); }
 .health-dot.unhealthy { background: var(--danger); }
+.health-text {
+  min-width: 0;
+  flex: 1;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.health-text.ok { color: var(--success); }
+.health-text.warn { color: var(--warning); }
+.health-text.bad { color: var(--danger); }
+.health-ms {
+  flex-shrink: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+}
 /* 批次 E：搜索失败自动停用徽标 */
 .auto-disabled-badge {
   flex-shrink: 0;
@@ -894,26 +921,16 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
   font-size: 10px;
   white-space: nowrap;
 }
-.health-text {
-  min-width: 0;
-  flex: 1;
-  font-size: 11px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
-/* 卡片底部：状态 + 操作 */
+/* 卡片分隔线 + 底部：状态点 + 操作 chips */
+.card-divider { height: 1px; background: var(--border); }
 .card-foot {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
 }
 .status-dot {
-  width: 7px; height: 7px;
+  width: 6px; height: 6px;
   border-radius: 50%;
   background: var(--text-disabled);
   flex-shrink: 0;
@@ -927,7 +944,7 @@ const enabledCount = computed(() => sites.value.filter(s => s.enabled).length)
   0%, 100% { box-shadow: 0 0 4px color-mix(in srgb, var(--success) 40%, transparent); }
   50% { box-shadow: 0 0 10px color-mix(in srgb, var(--success) 70%, transparent); }
 }
-.status-text { font-size: 11px; color: var(--text-muted); }
+.status-text { font-size: 11.5px; color: var(--text-secondary); }
 .card-actions { margin-left: auto; display: flex; gap: 6px; flex-shrink: 0; }
 
 /* Form */

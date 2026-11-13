@@ -1,10 +1,15 @@
-<!-- 源诊断 section（批次 D）：规则源（novel/comic）诊断面板——熔断可见性 + 事件流。
-     UX 照 Miru 扩展日志窗口：net 事件即时推、操作 summary 聚合未命中计数。
-     样式批次 H+ 重做（design-taste redesign-preserve）：desktop token 体系、
-     统一 8px 圆角、门控行语义色轨、日志流等宽排版。 -->
+<!-- 源诊断 section：规则源（novel/comic）诊断面板——熔断可见性 + 事件流。
+     视觉按 docs/ui-ux-design/zplayer.pen「ZPlayer 源诊断 Redesign」帧（y33IMI）重写：
+     页头（标题 + 刷新 + 重建规则源 tint 按钮）→ 被门控的书源（语义色左轨卡：
+     红=健康检测失败 / 黄=会话熔断，shield-off 原因行 + action 链接）→
+     说明框（info 图标 + 重建规则源语义）→ 规则解析事件流（mono 筛选 chips +
+     深色终端面板：时间/类型徽标/源名/消息/耗时五列）。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { NButton, NEmpty, NTag } from 'naive-ui'
+import { NEmpty, NIcon } from 'naive-ui'
+import {
+  RefreshOutline, BuildOutline, BanOutline, InformationCircleOutline, TrashOutline,
+} from '@vicons/ionicons5'
 import {
   clearRuleDiag, getRuleDiagEvents, subscribeRuleDiag,
   type RuleDiagEvent, type RuleDiagKind,
@@ -19,6 +24,9 @@ import { syncCustomRuleAdapters as syncNovelRules } from '@zplayer/shared/novel'
 import { syncCustomRuleAdapters as syncComicRules } from '@zplayer/shared/comic'
 
 defineOptions({ name: 'RuleDebugSettings' })
+
+// 门控卡「去源管理重新检测」→ Settings.vue 的 goSection('sources')
+const emit = defineEmits<{ navigate: [section: string] }>()
 
 const novelSourceStore = useNovelSourceStore()
 
@@ -44,7 +52,7 @@ function kindLabel(e: RuleDiagEvent): string {
 
 // ── 熔断可见性（novel gate；comic 无 gate） ──
 const gated = ref<GatedSourceInfo[]>([])
-const gatedTick = ref(0) // 手动刷新触发
+const gatedTick = ref(0) // 手动刷新触发重渲染（breaker 倒计时文案取渲染时值）
 
 function refreshGated(): void {
   gatedTick.value++
@@ -66,6 +74,10 @@ function unblock(info: GatedSourceInfo): void {
   refreshGated()
 }
 
+function goSourceManager(): void {
+  emit('navigate', 'sources')
+}
+
 function reloadAllRules(): void {
   syncNovelRules()
   syncComicRules()
@@ -85,62 +97,96 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="settings-panel">
-    <h2 class="panel-title font-display">源诊断</h2>
+  <div class="diag-page">
+    <!-- 页头：标题 + 刷新 + 重建规则源（帧 Diag Header） -->
+    <header class="diag-header">
+      <h2 class="diag-title">源诊断</h2>
+      <div class="head-spacer"></div>
+      <button class="rz-ghost" type="button" @click="refreshGated">
+        <NIcon :component="RefreshOutline" :size="13" />
+        刷新
+      </button>
+      <button class="diag-btn-tint" type="button" @click="reloadAllRules">
+        <NIcon :component="BuildOutline" :size="13" />
+        重建规则源
+      </button>
+    </header>
 
-    <section class="setting-section">
-      <div class="diag-head">
-        <div>
-          <h3 class="section-title">被门控的书源</h3>
-          <p class="diag-sub">gate 静默跳过时源不会出现在搜索结果里，这里是原因与解除入口。</p>
-        </div>
-        <div class="diag-head-actions">
-          <n-button size="small" quaternary @click="refreshGated">刷新</n-button>
-          <n-button size="small" secondary @click="reloadAllRules">重载规则源</n-button>
-        </div>
+    <!-- 被门控的书源（帧 Gate Section）：语义色左轨卡 -->
+    <section class="gate-section">
+      <div class="gate-head">
+        <h3 class="block-title">被门控的书源</h3>
+        <p class="block-desc">gate 静默跳过时源不会出现在搜索结果里，这里是原因与解除入口。</p>
       </div>
 
-      <n-empty v-if="!gated.length" description="当前没有源被门控" size="small" style="margin: 4px 0 8px;" />
-      <ul v-else class="gate-list">
-        <li v-for="g in gated" :key="g.key + gatedTick" class="gate-row" :class="`gate-row--${g.reason}`">
-          <div class="gate-info">
-            <span class="gate-name">{{ gatedLabel(g.key) }}</span>
-            <span class="gate-reason">
-              {{ g.reason === 'breaker' ? `会话熔断 · 剩余 ${breakerRemaining(g)}` : '健康检测失败（1h）· 去源管理重新检测' }}
-            </span>
+      <NEmpty v-if="!gated.length" description="当前没有源被门控" size="small" class="gate-empty" />
+      <div v-else class="gate-list">
+        <div
+          v-for="g in gated"
+          :key="g.key + gatedTick"
+          class="gate-card"
+          :class="`gate-card--${g.reason}`"
+        >
+          <div class="gate-strip"></div>
+          <div class="gate-pad">
+            <div class="gate-name">{{ gatedLabel(g.key) }}</div>
+            <div class="gate-reason-row">
+              <NIcon :component="BanOutline" :size="11" class="gate-ban" />
+              <span class="gate-reason">
+                {{ g.reason === 'breaker' ? `会话熔断 · 剩余 ${breakerRemaining(g)}` : '健康检测失败（1h）' }}
+              </span>
+              <template v-if="g.reason === 'health'">
+                <span class="gate-dot">·</span>
+                <button class="gate-link" type="button" @click="goSourceManager">去源管理重新检测</button>
+              </template>
+              <button v-if="g.reason === 'breaker'" class="rz-mini-chip gate-unblock" type="button" @click="unblock(g)">解除</button>
+            </div>
           </div>
-          <n-button v-if="g.reason === 'breaker'" size="tiny" quaternary type="primary" @click="unblock(g)">解除</n-button>
-        </li>
-      </ul>
-      <p class="diag-hint">「重载规则源」= 重新注册 novel/comic 规则源（改完规则立即生效，无需重启）+ 清除全部会话熔断。</p>
+        </div>
+      </div>
     </section>
 
-    <section class="setting-section">
-      <div class="diag-head">
-        <div>
-          <h3 class="section-title">规则解析事件流</h3>
-          <p class="diag-sub">每次请求（NET）与操作结束摘要（未命中字段计数）。触发一次搜索 / 打开详情即有事件。</p>
-        </div>
-        <div class="diag-head-actions">
+    <!-- 说明框（帧 Note Box） -->
+    <div class="note-box">
+      <NIcon :component="InformationCircleOutline" :size="13" class="note-icon" />
+      <p class="note-text">「重建规则源」= 重新注册 novel/comic 规则源（改完规则立即生效，无需重启）+ 清除全部会话熔断。</p>
+    </div>
+
+    <!-- 规则解析事件流（帧 Event Section）：chips + 深色终端面板 -->
+    <section class="event-section">
+      <div class="event-head">
+        <h3 class="block-title">规则解析事件流</h3>
+        <div class="filter-chips">
           <button
             v-for="k in (['all', 'net', 'summary', 'error'] as const)"
             :key="k"
+            type="button"
             class="diag-chip"
             :class="{ 'diag-chip--on': kindFilter === k }"
             @click="kindFilter = k"
           >{{ k }}</button>
-          <button class="diag-chip" @click="() => { clearRuleDiag(); events = [] }">清空</button>
         </div>
+        <div class="head-spacer"></div>
+        <button class="clear-log" type="button" @click="() => { clearRuleDiag(); events = [] }">
+          <NIcon :component="TrashOutline" :size="12" />
+          清空
+        </button>
       </div>
+      <p class="block-desc">每次请求（NET）与操作结束摘要（未命中字段计数）。触发一次搜索 / 打开详情即有事件。</p>
 
-      <n-empty v-if="!shownEvents.length" description="暂无事件——去小说/漫画页触发一次搜索或详情" size="small" style="padding: 16px 0;" />
-      <div v-else class="diag-stream">
-        <div v-for="e in shownEvents.slice().reverse()" :key="e.id" class="diag-line" :class="`diag-line--${e.kind}`">
-          <span class="diag-time">{{ fmtTime(e.t) }}</span>
-          <span class="diag-kind" :class="`diag-kind--${e.kind}`">{{ kindLabel(e) }}</span>
-          <span class="diag-src">{{ e.sourceName }}</span>
-          <span class="diag-msg">{{ e.message }}</span>
-          <span v-if="e.ms != null" class="diag-ms">{{ e.ms }}ms</span>
+      <div class="log-panel">
+        <div v-if="!shownEvents.length" class="log-empty">暂无事件——去小说/漫画页触发一次搜索或详情</div>
+        <div
+          v-for="e in shownEvents.slice().reverse()"
+          :key="e.id"
+          class="log-row"
+          :class="`log-row--${e.kind}`"
+        >
+          <span class="log-time">{{ fmtTime(e.t) }}</span>
+          <span class="log-type" :class="`log-type--${e.kind}`">{{ kindLabel(e) }}</span>
+          <span class="log-src" :title="e.sourceName">{{ e.sourceName }}</span>
+          <span class="log-msg" :title="e.message">{{ e.message }}</span>
+          <span v-if="e.ms != null" class="log-ms">{{ e.ms }}ms</span>
         </div>
       </div>
     </section>
@@ -148,58 +194,118 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 头部：标题/说明 左，操作 右——单行对齐，不浮动 */
-.diag-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
-.diag-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.diag-sub { font-size: 12px; color: var(--text-secondary, #999); margin-top: 4px; max-width: 52ch; line-height: 1.5; }
-.diag-hint { font-size: 11px; color: var(--text-secondary, #888); margin-top: 12px; line-height: 1.6; }
-.setting-section + .setting-section { margin-top: 20px; }
+.diag-page { padding: 4px 8px; display: flex; flex-direction: column; gap: 12px; }
 
-/* 门控列表：语义色左轨（warning=熔断可解除 / error=健康失败），行内右侧动作 */
-.gate-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.gate-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 10px 14px; border-radius: 8px;
-  background: var(--bg-hover, rgba(255, 255, 255, 0.04));
-  border-left: 3px solid var(--text-secondary, #666);
+/* 页头：标题 + 右侧操作（帧 Diag Header） */
+.diag-header { display: flex; align-items: center; gap: 10px; }
+.diag-title { font-size: 16px; font-weight: 700; color: var(--text-primary); margin: 0; }
+.head-spacer { flex: 1; }
+.diag-btn-tint {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 14px; border: none; border-radius: 10px;
+  background: var(--accent-bg); color: var(--accent-text);
+  font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: filter var(--duration-fast) var(--ease-out);
 }
-.gate-row--breaker { border-left-color: #d99a2b; }
-.gate-row--health { border-left-color: #e5484d; }
-.gate-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.gate-name { font-size: 13px; }
-.gate-reason { font-size: 11px; color: var(--text-secondary, #999); }
+.diag-btn-tint:hover { filter: brightness(1.12); }
 
-/* 过滤 chip：小、无框，选中态 accent */
+/* 门控卡：语义色左轨（红=健康失败 / 黄=会话熔断），原因行 + action */
+.gate-section { display: flex; flex-direction: column; gap: 8px; }
+.gate-head { display: flex; flex-direction: column; gap: 4px; }
+.block-title { font-size: 14px; font-weight: 700; color: var(--text-primary); margin: 0; }
+.block-desc { font-size: 11.5px; color: var(--text-muted); margin: 0; line-height: 1.5; }
+.gate-empty { margin: 2px 0; }
+.gate-list { display: flex; flex-direction: column; gap: 8px; }
+.gate-card {
+  display: flex; align-items: stretch; min-height: 48px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-surface); overflow: hidden;
+}
+.gate-strip { width: 3px; flex-shrink: 0; background: var(--danger); }
+.gate-card--breaker .gate-strip { background: var(--warning); }
+.gate-pad {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;
+  justify-content: center; padding: 8px 14px;
+}
+.gate-name { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
+.gate-reason-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gate-ban { color: var(--danger); flex-shrink: 0; }
+.gate-card--breaker .gate-ban { color: var(--warning); }
+.gate-reason {
+  font-size: 11px; color: color-mix(in oklab, var(--danger) 70%, transparent);
+  white-space: nowrap;
+}
+.gate-card--breaker .gate-reason { color: color-mix(in oklab, var(--warning) 70%, transparent); }
+.gate-dot { color: var(--text-muted); }
+.gate-link {
+  font-size: 11px; color: var(--accent-text); padding: 0; border: none;
+  background: none; cursor: pointer; font-family: inherit;
+}
+.gate-link:hover { text-decoration: underline; }
+.gate-unblock { flex-shrink: 0; }
+
+/* 说明框（帧 Note Box：#FFFFFF05 → text-primary 3% tint，主题跟随） */
+.note-box {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 14px; border-radius: 10px;
+  background: color-mix(in oklab, var(--text-primary) 3%, transparent);
+}
+.note-icon { color: var(--accent-secondary); flex-shrink: 0; }
+.note-text { font-size: 11.5px; color: var(--text-muted); margin: 0; line-height: 1.5; }
+
+/* 事件流：mono chips（active 渐变）+ 深色终端面板 */
+.event-section { display: flex; flex-direction: column; gap: 8px; }
+.event-head { display: flex; align-items: center; gap: 10px; }
+.filter-chips { display: flex; align-items: center; gap: 6px; }
 .diag-chip {
-  font-size: 11px; padding: 3px 12px; border-radius: 999px;
-  border: 1px solid transparent; background: var(--bg-hover, rgba(255, 255, 255, 0.06));
-  color: var(--text-secondary, #999); cursor: pointer;
+  font-family: var(--font-mono, monospace); font-size: 11px;
+  padding: 5px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-surface);
+  color: var(--text-secondary);
+  transition: color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
 }
-.diag-chip--on { color: var(--accent, #7c6ff0); border-color: var(--accent, #7c6ff0); }
-.diag-chip:hover { color: var(--accent, #7c6ff0); }
+.diag-chip:hover { color: var(--text-primary); border-color: var(--border-hover); }
+.diag-chip--on {
+  background: var(--accent-gradient); border-color: transparent;
+  color: #fff; font-weight: 700;
+}
+.clear-log {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border: none; border-radius: 8px; cursor: pointer;
+  background: color-mix(in oklab, var(--text-primary) 4%, transparent);
+  color: var(--text-muted); font-size: 11.5px; font-family: inherit;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.clear-log:hover { background: color-mix(in oklab, var(--text-primary) 8%, transparent); }
 
-/* 日志流：等宽数字、单行截断、kind 着色、hover 高亮 */
-.diag-stream {
+/* 终端面板：自成一体的深色对象（终端语义），不随主题翻转；
+   日志色取帧实色（faint #64798F / accent-2 #7E91FE / NET #34D399 / ERR #F87171） */
+.log-panel {
   max-height: 440px; overflow-y: auto;
-  border-radius: 8px; padding: 8px 0;
-  background: var(--bg-hover, rgba(255, 255, 255, 0.03));
-  font-size: 12px; line-height: 1.9;
+  background: #070C12; border: 1px solid #1F2C3D; border-radius: 12px;
+  padding: 10px 14px; display: flex; flex-direction: column; gap: 2px;
+  font-family: var(--font-mono, monospace);
 }
-.diag-line {
-  display: flex; align-items: baseline; gap: 12px;
-  padding: 3px 14px; white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+.log-empty { padding: 12px 2px; font-size: 11px; color: #64798F; }
+.log-row {
+  display: flex; align-items: center; height: 28px; gap: 10px;
+  padding: 0 2px; border-radius: 5px; white-space: nowrap;
 }
-.diag-line:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.05)); }
-.diag-time { color: var(--text-secondary, #777); flex: none; font-size: 11px; }
-.diag-kind {
-  flex: none; font-size: 10px; letter-spacing: 0.04em;
-  color: var(--text-secondary, #777);
+.log-row:hover { background: rgba(255, 255, 255, 0.05); }
+.log-time { width: 56px; flex-shrink: 0; font-size: 10.5px; color: #64798F; }
+.log-type {
+  width: 64px; height: 20px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.04); border-radius: 5px;
+  font-size: 9.5px; letter-spacing: 0.02em;
 }
-.diag-kind--net { color: #4cc38a; }
-.diag-kind--error { color: #e5484d; }
-.diag-src { color: var(--accent, #7c6ff0); flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
-.diag-msg { overflow: hidden; text-overflow: ellipsis; color: inherit; }
-.diag-line--error .diag-msg { color: #e5484d; }
-.diag-ms { color: var(--text-secondary, #777); flex: none; margin-left: auto; font-size: 11px; }
+.log-type--net { color: #34D399; }
+.log-type--error { color: #F87171; }
+.log-type--summary { color: #7E91FE; }
+.log-src {
+  width: 72px; flex-shrink: 0; font-size: 11px; color: #7E91FE;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.log-msg { flex: 1; min-width: 0; font-size: 10.5px; color: #9DAFC6; overflow: hidden; text-overflow: ellipsis; }
+.log-ms { width: 60px; flex-shrink: 0; text-align: right; font-size: 10.5px; color: #64798F; }
 </style>

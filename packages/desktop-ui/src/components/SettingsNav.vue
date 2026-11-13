@@ -124,7 +124,7 @@ const visibleGroups = computed(() => navGroups
         :class="{ active: modelValue === item.id }"
         @click="select(item.id)"
       >
-        <n-icon size="17"><component :is="item.icon" /></n-icon>
+        <n-icon size="15"><component :is="item.icon" /></n-icon>
         <span class="nav-label">{{ item.label }}</span>
       </div>
     </div>
@@ -132,45 +132,51 @@ const visibleGroups = computed(() => navGroups
 </template>
 
 <style scoped>
+/* 设置 rail（zplayer.pen「ZPlayer 设置 Redesign」）：mono 小字距分组标签 +
+   34px 导航项 + 渐变 active（同主侧栏 Nav 渐变选中态），与设计稿对齐 */
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 8px 6px;
+  gap: 0;
+  padding: 4px 6px 4px 2px;
 }
 .nav-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .nav-group-label {
-  margin: 0 0 4px 10px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  margin: 0;
+  padding: 10px 12px 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 1.5px;
   color: var(--text-muted);
+  user-select: none;
 }
 .nav-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
-  border-radius: var(--radius-md);
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
   cursor: pointer;
   color: var(--text-secondary);
-  transition: all 0.15s;
+  transition: background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 .nav-item:hover {
-  background: var(--bg-elevated);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 .nav-item.active {
-  background: var(--accent);
-  color: #fff;
-  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 22%, transparent),
-    inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent),
-    0 2px 8px color-mix(in oklab, var(--accent) 20%, transparent);
+  background: var(--accent-gradient);
+  color: var(--on-primary, #fff);
+  box-shadow: 0 6px 20px var(--accent-glow);
 }
 .nav-label { font-size: 13px; font-weight: 500; }
+.nav-item.active .nav-label { font-weight: 600; }
 </style>
