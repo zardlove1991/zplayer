@@ -108,17 +108,20 @@ function sortByRelevance(list: TorrentSearchResult[], kw: string): TorrentSearch
   })
 }
 
+// ── 搜索状态：模块级单例（非 per-call）──
+// 顶栏搜索字段组件与页面共享同一份 keyword/loading/results/sourceStates
+// （顶栏动态组件缝：MagnetSearchField 与 MagnetSearch.vue 各自 useTorrentSearch()，拿到同一实例）
+const keyword = ref('')
+const loading = ref(false)
+/** 全局错误（仅「未配置源」这类打不开始的失败；单源错误走 sourceStates） */
+const error = shallowRef<TorrentSearchError | null>(null)
+const results = shallowRef<TorrentSearchResult[]>([])
+const lastKw = ref('')
+const sourceStates = ref<Record<string, TorrentSourceState>>({})
+
 export function useTorrentSearch() {
   const store = useTorrentSearchStore()
   const panStore = usePanStore()
-
-  const keyword = ref('')
-  const loading = ref(false)
-  /** 全局错误（仅「未配置源」这类打不开始的失败；单源错误走 sourceStates） */
-  const error = shallowRef<TorrentSearchError | null>(null)
-  const results = shallowRef<TorrentSearchResult[]>([])
-  const lastKw = ref('')
-  const sourceStates = ref<Record<string, TorrentSourceState>>({})
 
   async function runSource(
     source: TorrentSearchTarget,

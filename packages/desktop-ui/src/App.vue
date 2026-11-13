@@ -425,8 +425,9 @@ watch(
                   </div>
                   <HomeSearchBox />
                 </div>
-                <!-- 详情/播放/音乐搜索顶栏：返回 + 面包屑上收（topBarNavigation 缝，页面内容不再渲染页内导航条） -->
-                <div v-show="route.name === 'Detail' || route.name === 'Player' || route.name === 'MusicSearch'" class="tb-detail-context -no-drag">
+                <!-- 详情/播放/音乐搜索/歌手详情顶栏：返回 + 面包屑上收（topBarNavigation 缝，页面内容不再渲染页内导航条）。
+                     v-show 泛化为 pageNav 驱动：任何设置了 pageNav 的页面（网盘/磁力搜索等顶层页）都上收面包屑 -->
+                <div v-show="pageNav.title || pageNav.midTitle" class="tb-detail-context -no-drag">
                   <button class="tb-back" aria-label="返回上一级" @click="goDetailBack">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
                   </button>
@@ -439,6 +440,10 @@ watch(
                     <span class="tb-crumb-sep">/</span>
                     <span class="tb-crumb-current">{{ pageNav.title || '当前页' }}</span>
                   </nav>
+                </div>
+                <!-- 页面注册的顶栏动态搜索组件（pageNav.search 缝；网盘/磁力搜索等，页面内容区不再渲染搜索行） -->
+                <div v-if="pageNav.search" class="tb-page-search -no-drag">
+                  <component :is="pageNav.search.component" />
                 </div>
                 <div v-show="route.name !== 'Home'" class="tb-spacer" data-tauri-drag-region></div>
                 <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><IdentifyEntry /><TopBarHistory :expanded="route.name === 'Home'" /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
@@ -557,11 +562,21 @@ watch(
   text-overflow: ellipsis;
 }
 /* 详情顶栏：返回 + 面包屑（设计稿 Video Detail Topbar 形态） */
+/* 不给 min-width:0——面包屑不参与 flex 压缩（长片名自有 crumb-current max-width 280 兜底），
+   否则顶栏同时挂搜索字段（网盘/磁力）时 crumbs 会被挤成省略号 */
 .tb-detail-context {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+/* 页面注册的顶栏动态搜索组件挂载点（pageNav.search 缝） */
+.tb-page-search {
+  display: flex;
+  align-items: center;
+  margin-left: 16px;
   min-width: 0;
+  max-width: 430px;
+  flex: 0 1 430px;
 }
 .tb-back {
   width: 34px;
@@ -584,7 +599,7 @@ watch(
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  /* 不给 min-width:0——面包屑整体不参与压缩（与 tb-detail-context 同理） */
   font-size: 12.5px;
 }
 .tb-crumb-root {
@@ -595,6 +610,7 @@ watch(
   color: var(--text-secondary);
   font: inherit;
   cursor: pointer;
+  white-space: nowrap;
 }
 .tb-crumb-root:hover {
   color: var(--text-primary);

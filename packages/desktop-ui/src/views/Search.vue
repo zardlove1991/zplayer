@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { ref, watch, computed, onUnmounted } from 'vue'
+import { ref, watch, computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NInput, NEmpty, NSkeleton, NInfiniteScroll, NIcon, NTag, useMessage } from 'naive-ui'
+import { NEmpty, NSkeleton, NInfiniteScroll, NIcon, useMessage } from 'naive-ui'
 import { NRadioGroup, NRadioButton } from 'naive-ui'
-import { SearchOutline, CloseCircle } from '@vicons/ionicons5'
+import { CloseCircle } from '@vicons/ionicons5'
 import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
 import { useFilm, useCrossSearchSession, CROSS_SEARCH_MAX_TOTAL } from '@zplayer/shared/video'
 import { useSource } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
-import { fetchHotSearch, fetchAssociations, isSourceSearchDisabled } from '@zplayer/shared/video'
-import type { HotSearchItem, AssociationItem, CmsVideo, SourceSearchOutcome } from '@zplayer/shared/video'
+import { fetchHotSearch, isSourceSearchDisabled } from '@zplayer/shared/video'
+import type { HotSearchItem, CmsVideo, SourceSearchOutcome } from '@zplayer/shared/video'
 import { useInfiniteScrollGrid } from '../composables/useInfiniteScrollGrid'
 import { useSiteHealthStore } from '@/stores/site-health'
 import { useSiteHealth } from '@/composables/useSiteHealth'
+import { useVideoSearchTrigger } from '@/composables/useVideoSearchTrigger'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
+import VideoSearchField from '@/components/search/VideoSearchField.vue'
 
 defineOptions({ name: 'Search' })
 
@@ -48,10 +51,24 @@ function handleSearchHealth(outcomes: SourceSearchOutcome[]) {
   }
 }
 
-const keyword = ref('')
+// ── 搜索触发上收顶栏（pageNav.search 缝）：keyword 经 useVideoSearchTrigger 总线与
+// VideoSearchField（顶栏，含联想浮层）共享；handleSearch/doSearch/模式分发留在页面。──
+const { keyword, registerSearcher } = useVideoSearchTrigger()
 const searched = ref(false)
 const searchMode = ref<'single' | 'cross'>('cross')
 const hasMultipleSources = computed(() => siteStore.enabledSites.length > 1)
+
+// ── 顶栏面包屑 + 搜索：KeepAlive 页 mounted/activated 双写 ──
+function syncPageNav() {
+  setPageNav({ title: '影视搜索', search: VideoSearchField })
+}
+onMounted(syncPageNav)
+onActivated(syncPageNav)
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => {
+  registerSearcher(null)
+  clearPageNav()
+})
 
 // ─── 聚合搜索（N1 收编）：编排全在 shared 会话（代际守卫/渐进 merge/失败源重试/截断），
 // 本页只留渲染 + 视图关注点（searched 标记、B2 单源列表遮蔽清理、单/聚 loading 合流） ───
@@ -75,17 +92,10 @@ const {
 })
 const showCrossStatus = computed(() => searched.value && searchMode.value === 'cross' && sourceChips.value.length > 0)
 
-// 热搜榜 + 搜索联想
+// 热搜榜
 const hotItems = ref<HotSearchItem[]>([])
 const hotLoading = ref(false)
 const hotType = ref<number>(1) // 1:电影 2:电视剧 3:综艺
-const suggestions = ref<AssociationItem[]>([])
-const showSuggestions = ref(false)
-// 联想浮层只在输入框聚焦时展示（失焦/点击页面其他区域自动收起）
-const inputFocused = ref(false)
-let suggestionTimer: ReturnType<typeof setTimeout> | null = null
-// 请求序号：慢源（豆瓣）晚到的旧响应不得覆盖新关键词的联想结果
-let suggestionSeq = 0
 
 async function loadHot() {
   hotLoading.value = true
@@ -98,40 +108,8 @@ async function loadHot() {
   }
 }
 
-function onKeywordInput() {
-  const q = keyword.value.trim()
-  if (suggestionTimer) clearTimeout(suggestionTimer)
-  if (!q) { suggestions.value = []; showSuggestions.value = false; return }
-  suggestionTimer = setTimeout(async () => {
-    const seq = ++suggestionSeq
-    try {
-      const list = await fetchAssociations(q)
-      if (seq !== suggestionSeq) return
-      suggestions.value = list
-      showSuggestions.value = list.length > 0
-    } catch {
-      if (seq !== suggestionSeq) return
-      suggestions.value = []
-      showSuggestions.value = false
-    }
-  }, 300)
-}
-
-function closeSuggestions() {
-  showSuggestions.value = false
-  if (suggestionTimer) { clearTimeout(suggestionTimer); suggestionTimer = null }
-}
-
-// 阻止 mousedown 默认行为：否则先触发 input blur → 浮层卸载 → click 落空
-function onSuggestionMousedown(e: MouseEvent) {
-  e.preventDefault()
-}
-
-function selectSuggestion(kw: string) {
-  keyword.value = kw
-  closeSuggestions()
-  handleSearch()
-}
+// 搜索联想（onKeywordInput/closeSuggestions/selectSuggestion/浮层）已上收顶栏字段组件
+// （VideoSearchField，association 300ms 防抖 + seq 守卫自持）
 
 // 搜索历史（localStorage 持久化）
 const HISTORY_KEY = 'zplayer:search-history'
@@ -227,7 +205,6 @@ watch(currentAdapter, async () => {
 function handleSearch() {
   const q = keyword.value.trim()
   if (!q) return
-  closeSuggestions()
   // 关键词与当前 URL 相同时 router.replace 不会触发路由 watcher，需直接重搜
   if (String(route.query.q || '') === q) {
     void doSearch()
@@ -237,8 +214,10 @@ function handleSearch() {
   }
 }
 
+// 搜索触发上收顶栏字段组件；总线注册本页搜索编排（handleSearch）
+registerSearcher(handleSearch)
+
 onUnmounted(() => {
-  if (suggestionTimer) clearTimeout(suggestionTimer)
   abortCrossSearch()
 })
 
@@ -272,47 +251,13 @@ watch(hotType, () => loadHot(), { immediate: true })
 
 <template>
   <div class="search-page -no-drag h-full flex flex-col overflow-hidden">
-    <!-- 搜索条：始终居中顶部 -->
-    <div class="search-bar-wrap" :class="{ 'compact': hasResults }">
-      <div class="search-bar-inner">
-        <n-input
-          v-model:value="keyword"
-          placeholder="搜索影片名、演员…"
-          size="large"
-          round
-          clearable
-          class="search-input"
-          @input="onKeywordInput"
-          @focus="inputFocused = true"
-          @blur="inputFocused = false"
-          @keyup.enter="handleSearch"
-        >
-          <template #prefix><n-icon><SearchOutline /></n-icon></template>
-        </n-input>
-        <button class="search-go" @click="handleSearch">搜索</button>
+    <!-- 模式工具行（redesign：搜索上收顶栏后，模式分段常驻为一行 slim 工具条） -->
+    <div v-if="hasMultipleSources" class="mode-row">
+      <div class="mode-segmented">
+        <button class="mode-seg-btn" :class="{ active: searchMode === 'cross' }" @click="searchMode = 'cross'">聚合搜索</button>
+        <button class="mode-seg-btn" :class="{ active: searchMode === 'single' }" @click="searchMode = 'single'">当前源搜索</button>
       </div>
-
-      <!-- 搜索联想(AssociationItem 的展示字段是 keyword,豆瓣 title/爱奇艺 name 都映射到它) -->
-      <div v-if="inputFocused && showSuggestions && suggestions.length" class="suggestion-dropdown">
-        <div
-          v-for="s in suggestions"
-          :key="s.keyword"
-          class="suggestion-item"
-          @mousedown.prevent="onSuggestionMousedown"
-          @click="selectSuggestion(s.keyword)"
-        >
-          <span class="suggestion-text">{{ s.keyword }}</span>
-          <span v-if="s.remarks" class="suggestion-remarks">{{ s.remarks }}</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 搜索模式切换：多源时显示 -->
-    <div v-if="hasMultipleSources" class="mode-toggle" :class="{ 'compact': hasResults }">
-      <n-radio-group v-model:value="searchMode" size="small">
-        <n-radio-button value="cross">聚合搜索</n-radio-button>
-        <n-radio-button value="single">当前源搜索</n-radio-button>
-      </n-radio-group>
+      <span class="mode-hint">聚合模式跨全部启用源并发检索 · 失败源自动停用并支持单独重试</span>
     </div>
 
     <!-- 聚合搜索状态条（批次 B）：已就绪进度 + 失败/超时源可点重试 + 截断提示 -->
@@ -342,18 +287,15 @@ watch(hotType, () => loadHot(), { immediate: true })
           <button class="history-clear" @click="clearHistory">清空</button>
         </div>
         <div class="history-tags">
-          <n-tag
+          <span
             v-for="h in history"
             :key="h"
-            size="small"
-            round
-            checkable
-            class="history-tag"
+            class="history-chip"
             @click="quickSearch(h)"
           >
             {{ h }}
-            <n-icon size="12" class="tag-close" @click.stop="removeHistoryItem(h)"><CloseCircle /></n-icon>
-          </n-tag>
+            <n-icon size="12" class="chip-close" @click.stop="removeHistoryItem(h)"><CloseCircle /></n-icon>
+          </span>
         </div>
       </div>
 
@@ -437,68 +379,7 @@ watch(hotType, () => loadHot(), { immediate: true })
 <style scoped>
 .search-page { padding: 24px 28px 32px; }
 
-/* === 搜索条 === */
-.search-bar-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex-shrink: 0;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
-  transition: padding 0.2s, margin 0.2s;
-  position: relative;
-}
-.search-bar-wrap.compact { padding-bottom: 12px; margin-bottom: 12px; }
-.search-bar-inner { display: flex; gap: 8px; width: 100%; max-width: 640px; }
-.search-input :deep(.n-input__input-el) { font-size: 14px; }
-.search-go {
-  flex-shrink: 0;
-  height: 40px;
-  padding: 0 18px;
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.15s;
-}
-.search-go:hover { opacity: 0.9; }
 
-/* === 当前源 badge === */
-.source-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  max-width: 260px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.source-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-bg);
-  flex-shrink: 0;
-}
-.source-name {
-  max-width: 160px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.result-sep { color: var(--text-muted); }
-.result-num { font-variant-numeric: tabular-nums; }
 
 /* === Hero 空状态 === */
 .hero-area {
@@ -530,12 +411,24 @@ watch(hotType, () => loadHot(), { immediate: true })
 }
 .history-clear:hover { color: var(--text-primary); }
 .history-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-.history-tag { cursor: pointer; transition: border-color 0.15s; }
-.history-tag:hover { border-color: var(--accent) !important; }
-.tag-close {
+/* redesign：历史 chips（surface+border 方角 chip，替换 Naive tag） */
+.history-chip {
   display: inline-flex;
   align-items: center;
-  margin-left: 4px;
+  gap: 4px;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+.history-chip:hover { border-color: var(--accent); background: var(--bg-elevated); }
+.chip-close {
+  display: inline-flex;
+  align-items: center;
   background: none;
   border: none;
   cursor: pointer;
@@ -544,8 +437,8 @@ watch(hotType, () => loadHot(), { immediate: true })
   opacity: 0;
   transition: opacity 0.15s;
 }
-.history-tag:hover .tag-close { opacity: 1; }
-.tag-close:hover { color: var(--text-primary); }
+.history-chip:hover .chip-close { opacity: 1; }
+.chip-close:hover { color: var(--text-primary); }
 
 .no-result { margin-top: 60px; }
 .no-result-text { font-size: 13px; color: var(--text-muted); }
@@ -578,13 +471,39 @@ watch(hotType, () => loadHot(), { immediate: true })
 }
 .loading-more :deep(.n-skeleton) { background: rgba(255, 255, 255, 0.06); }
 
-.mode-toggle {
+/* redesign：模式工具行（聚合/单源分段，搜索上收顶栏后常驻） */
+.mode-row {
   display: flex;
-  justify-content: center;
+  align-items: center;
+  gap: 14px;
   flex-shrink: 0;
   margin-bottom: 12px;
 }
-.mode-toggle.compact { margin-bottom: 0; }
+.mode-segmented {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+}
+.mode-seg-btn {
+  padding: 7px 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.mode-seg-btn.active {
+  background: var(--accent-gradient);
+  color: #fff;
+  font-weight: 700;
+}
+.mode-hint { font-size: 12px; color: var(--text-muted); }
 
 /* === 聚合搜索状态条（批次 B）=== */
 .cross-status {
@@ -647,45 +566,17 @@ watch(hotType, () => loadHot(), { immediate: true })
   text-overflow: ellipsis;
 }
 
-/* 搜索联想 */
-.suggestion-dropdown {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: 640px;
-  margin-top: 4px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-md);
-  z-index: 100;
-  overflow: hidden;
-}
-.suggestion-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 9px 16px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.suggestion-item:hover { background: var(--bg-hover); }
-.suggestion-text { font-size: 13px; color: var(--text-primary); }
-.suggestion-remarks { font-size: 11px; color: var(--text-muted); max-width: 50%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
 .empty { padding: 80px 0; }
 
 /* 热搜榜 */
-.hot-section { width: 100%; max-width: 640px; margin-top: 28px; }
+.hot-section { width: 100%; margin-top: 28px; }
 .hot-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 14px;
 }
-.hot-title { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.hot-title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .hot-loading { display: flex; flex-direction: column; gap: 12px; }
 .hot-skel {
   height: 24px;
@@ -695,34 +586,36 @@ watch(hotType, () => loadHot(), { immediate: true })
 .hot-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 2px 16px;
+  gap: 4px 24px;
 }
 .hot-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 4px;
+  gap: 10px;
+  height: 34px;
+  padding: 0 12px;
   cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background 0.15s;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: background var(--duration-fast) var(--ease-out);
 }
 .hot-item:hover { background: var(--bg-hover); }
 .hot-rank {
-  width: 18px;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 600;
+  width: 20px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
-.hot-rank.top { color: var(--accent); }
+.hot-rank.top { color: var(--accent-text); }
 .hot-name {
   flex: 1;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text-primary);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.hot-score { font-size: 11px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.hot-score { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 </style>

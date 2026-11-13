@@ -2,47 +2,49 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { NIcon, NSkeleton, NInfiniteScroll, NEmpty } from 'naive-ui'
-import { SearchOutline, CloseOutline, ArrowForward, PlayOutline, DownloadOutline, Checkmark, MusicalNotesOutline } from '@vicons/ionicons5'
+import { CloseOutline, PlayOutline, DownloadOutline, Checkmark, MusicalNotesOutline } from '@vicons/ionicons5'
 import {
   crossSourceSearchPage, useMusicFavoriteStore, useMusicSearchHistoryStore,
-  getMusicAdapter, searchMvs, resolveMusicSource, useSearchSuggest, getAllMusicPlatforms,
+  getMusicAdapter, searchMvs, resolveMusicSource, getAllMusicPlatforms,
   type MusicSong, type MusicMvItem, type MusicSuggestion,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
 import { useInfiniteScrollGrid } from '@/composables/useInfiniteScrollGrid'
+import { useMusicSearchTrigger } from '@/composables/useMusicSearchTrigger'
 import { scheduleDataSync } from '@/utils/webdav'
 import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import MusicSongList from '@/components/music/MusicSongList.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
+import MusicSearchField from '@/components/music/MusicSearchField.vue'
 
 defineOptions({ name: 'MusicSearch' })
 
 const player = useMusicPlayer()
 const favoriteStore = useMusicFavoriteStore()
 const searchHistory = useMusicSearchHistoryStore()
-const keyword = ref('')
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
-// ── 顶栏面包屑（topBarNavigation 缝）：首页 / 音乐中心(→/music) / 音乐搜索 ──
+// ── 搜索触发上收顶栏（pageNav.search 缝）：keyword/hasSubmitted 状态经 useMusicSearchTrigger
+// 总线与 MusicSearchField（顶栏）共享；搜索编排（doSearch）留在页面，setup 时注册给总线。──
+const router = useRouter()
+const { keyword, hasSubmitted, registerSearcher } = useMusicSearchTrigger()
+
+// ── 顶栏面包屑（topBarNavigation 缝）：首页 / 音乐中心(→/music) / 音乐搜索 + 顶栏搜索字段 ──
 // KeepAlive 页：mounted + activated 双写，deactivated/unmount 清除
 function syncPageNav() {
-  setPageNav({ title: '音乐搜索', midTitle: '音乐中心', midTarget: '/music' })
+  setPageNav({ title: '音乐搜索', midTitle: '音乐中心', midTarget: '/music', search: MusicSearchField })
 }
 onMounted(syncPageNav)
 onActivated(syncPageNav)
 onDeactivated(() => clearPageNav())
-onBeforeUnmount(() => clearPageNav())
+onBeforeUnmount(() => {
+  registerSearcher(null)
+  clearPageNav()
+})
 
-// ── 搜索联想（netease suggest/web；防抖/gen 守卫在 shared useSearchSuggest）──
-const router = useRouter()
-const neteaseAdapter = getMusicAdapter('netease')
-const { suggestions, loading: suggestLoading, onInput: onSuggestInput, dismiss: dismissSuggest } = useSearchSuggest(
-  kw => neteaseAdapter?.searchSuggest ? neteaseAdapter.searchSuggest(kw) : Promise.resolve([]),
-)
-/** 已提交搜索（联想面板让位结果）；再输入即回联想态 */
-const hasSubmitted = ref(false)
+// ── 已聚合平台数（侧栏/标题右侧状态点；activated 时刷新以跟上插件源变化）──
+const platformCount = ref(getAllMusicPlatforms().length)
 
 const KIND_LABEL: Record<MusicSuggestion['kind'], string> = {
   song: '单曲',
@@ -51,20 +53,8 @@ const KIND_LABEL: Record<MusicSuggestion['kind'], string> = {
   playlist: '歌单',
 }
 
-/** 联想项点击：单曲→以歌名搜索；歌手→详情页；专辑/歌单→降级名称搜索 */
-function onSuggestTap(s: MusicSuggestion) {
-  dismissSuggest()
-  if (s.kind === 'artist') {
-    router.push({ path: '/music/artist', query: { source: 'netease', id: s.id, name: s.name } })
-    return
-  }
-  doSearch(s.name)
-}
-
-// ── 已聚合平台数（侧栏/标题右侧状态点；activated 时刷新以跟上插件源变化）──
-const platformCount = ref(getAllMusicPlatforms().length)
-
 // ── 相关歌手 / 相关搜索（侧栏；数据 = netease suggest 的 artist/album/playlist 项）──
+const neteaseAdapter = getMusicAdapter('netease')
 const bestArtist = shallowRef<{ id: string, name: string } | null>(null)
 const relatedSearches = ref<MusicSuggestion[]>([])
 /** 侧栏数据对应的关键词（换词重搜时重取） */
@@ -219,11 +209,9 @@ async function doSearch(kwOverride?: string) {
     bestArtist.value = null
     relatedSearches.value = []
     asideForKw.value = ''
-    dismissSuggest()
     return
   }
   hasSubmitted.value = true
-  dismissSuggest()
   // 每次新搜索都重置筛选条件
   activeSourceFilter.value = 'all'
   hideVip.value = false
@@ -239,19 +227,8 @@ async function doSearch(kwOverride?: string) {
   if (results.value.length || mvResults.value.length) searchHistory.add(kw)
 }
 
-function onInput() {
-  // 再次输入即回到联想态（400ms 自动搜索命中后 hasSubmitted 置真、面板让位结果）
-  if (keyword.value.trim())
-    hasSubmitted.value = false
-  onSuggestInput(keyword.value)
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => doSearch(), 400)
-}
-
-function clearKeyword() {
-  keyword.value = ''
-  doSearch()
-}
+// 搜索触发（输入/回车/清空）已上收顶栏字段组件（MusicSearchField，总线共享状态）
+registerSearcher(doSearch)
 
 function searchHistoryItem(kw: string) {
   keyword.value = kw
@@ -308,64 +285,10 @@ function playMv(mv: MusicMvItem) {
   showMv.value = true
 }
 
-// activeSourceFilter / hideVip 变化由 filteredResults computed 响应式处理，不需要 reload
 </script>
 
 <template>
   <div class="search-page -no-drag">
-    <!-- 标题行：搜索音乐 + 副标题 + 已聚合平台（设计稿 Search Page Heading） -->
-    <div class="page-heading">
-      <h1 class="page-heading-title">搜索音乐</h1>
-      <p class="page-heading-sub">一次搜索，发现全平台的好声音</p>
-      <span class="heading-spacer" aria-hidden="true"></span>
-      <div class="heading-summary">
-        <span class="summary-dot" aria-hidden="true"></span>
-        <span>已聚合 {{ platformCount }} 个平台</span>
-      </div>
-    </div>
-
-    <!-- 大搜索条（设计稿 Main Search Input）+ 联想下拉 -->
-    <div class="search-bar-wrap">
-      <div class="search-bar">
-        <n-icon class="search-bar-icon" :size="20"><SearchOutline /></n-icon>
-        <input
-          v-model="keyword"
-          type="text"
-          class="search-bar-input"
-          placeholder="搜索歌曲、歌手、专辑"
-          aria-label="搜索歌曲、歌手、专辑"
-          @input="onInput"
-          @keyup.enter="doSearch()"
-        />
-        <button v-if="keyword" class="search-clear" aria-label="清空关键词" @click="clearKeyword">
-          <n-icon :size="13"><CloseOutline /></n-icon>
-        </button>
-        <button class="search-submit" :disabled="!keyword.trim()" @click="doSearch()">
-          搜索
-          <n-icon :size="14"><ArrowForward /></n-icon>
-        </button>
-      </div>
-
-      <!-- 输入态：联想浮层（对齐 mygo：第一项固定「搜索 'q'」，其后按网易权重序） -->
-      <div v-if="keyword.trim() && !hasSubmitted" class="suggest-panel">
-        <div class="suggest-item" @click="doSearch(keyword)">
-          <span class="suggest-main">搜索“{{ keyword.trim() }}”</span>
-        </div>
-        <div v-if="suggestLoading" class="suggest-item suggest-muted">正在联想…</div>
-        <div
-          v-for="s in suggestions"
-          :key="s.kind + s.id"
-          class="suggest-item"
-          @click="onSuggestTap(s)"
-        >
-          <span class="suggest-main">{{ s.name }}</span>
-          <span v-if="s.detail" class="suggest-sub">{{ s.detail }}</span>
-          <span class="suggest-kind">{{ KIND_LABEL[s.kind] }}</span>
-        </div>
-        <div v-if="!suggestLoading && !suggestions.length" class="suggest-item suggest-muted">暂无联想</div>
-      </div>
-    </div>
-
     <!-- 搜索历史（未搜索态） -->
     <div v-if="!hasSubmitted && searchHistory.history.length" class="search-history">
       <div class="history-label-row">
@@ -421,7 +344,7 @@ function playMv(mv: MusicMvItem) {
         <div class="results-panel-head">
           <template v-if="resultView === 'songs'">
             <span class="panel-title">单曲结果</span>
-            <span class="panel-sub">“{{ keyword.trim() }}” 共 {{ results.length }} 首</span>
+            <span class="panel-sub">“{{ keyword.trim() }}" 共 {{ results.length }} 首</span>
             <span class="head-spacer" aria-hidden="true"></span>
             <button
               class="head-action head-action--text"
@@ -442,7 +365,7 @@ function playMv(mv: MusicMvItem) {
           </template>
           <template v-else>
             <span class="panel-title">MV 结果</span>
-            <span class="panel-sub">“{{ keyword.trim() }}” 共 {{ mvResults.length }} 个</span>
+            <span class="panel-sub">“{{ keyword.trim() }}" 共 {{ mvResults.length }} 个</span>
             <span v-if="mvLoading" class="panel-sub panel-sub--loading">加载中…</span>
           </template>
         </div>
@@ -551,164 +474,6 @@ function playMv(mv: MusicMvItem) {
 }
 
 /* ── 标题行 ── */
-.page-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
-  flex-shrink: 0;
-}
-.page-heading-title {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: var(--tracking-tighter, -0.02em);
-}
-.page-heading-sub {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.heading-spacer { flex: 1; min-width: 8px; }
-.heading-summary {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.summary-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px color-mix(in oklab, var(--accent) 60%, transparent);
-}
-
-/* ── 大搜索条 ── */
-.search-bar-wrap {
-  position: relative;
-  flex-shrink: 0;
-  margin-bottom: 14px;
-}
-.search-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 56px;
-  padding: 0 8px 0 18px;
-  background: var(--bg-surface);
-  border: 1px solid color-mix(in oklab, var(--accent) 40%, transparent);
-  border-radius: 12px;
-  transition: border-color var(--duration-fast, 150ms) var(--ease-out, ease);
-}
-.search-bar:focus-within { border-color: var(--accent); }
-.search-bar-icon { color: var(--accent); flex-shrink: 0; }
-.search-bar-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 500;
-  font-family: var(--font-body);
-}
-.search-bar-input::placeholder { color: var(--text-muted); font-weight: 400; }
-.search-clear {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--bg-active);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.search-clear:hover { color: var(--text-primary); }
-.search-submit {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  font-family: var(--font-body);
-  cursor: pointer;
-  transition: background var(--duration-fast, 150ms);
-}
-.search-submit:hover:not(:disabled) { background: var(--accent-hover); }
-.search-submit:disabled { opacity: 0.45; cursor: not-allowed; }
-
-/* ── 联想下拉（输入态浮层） ── */
-.suggest-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: 40;
-  max-height: 320px;
-  overflow-y: auto;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-  padding: 6px 0;
-}
-
-.suggest-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 16px;
-  cursor: pointer;
-}
-
-.suggest-item:hover {
-  background: var(--bg-hover);
-}
-
-.suggest-main {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.suggest-sub {
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0.55;
-  font-size: 12px;
-}
-
-.suggest-kind {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 8px;
-}
-
-.suggest-muted { opacity: 0.55; }
 
 /* ── 搜索历史（未搜索态） ── */
 .search-history {

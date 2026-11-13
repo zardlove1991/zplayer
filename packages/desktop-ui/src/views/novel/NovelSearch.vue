@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef } from 'vue'
+// 小说搜索页（redesign 收编顶栏）：标题与搜索上收顶栏（pageNav.search 缝注册 NovelSearchField，
+// 状态经 useNovelSearchTrigger 总线共享），页面只剩历史/警告/结果列表。
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NEmpty, NIcon, NInput, NTag } from 'naive-ui'
-import { SearchOutline, WarningOutline } from '@vicons/ionicons5'
+import { NEmpty, NIcon, NTag } from 'naive-ui'
+import { WarningOutline } from '@vicons/ionicons5'
 import {
   aggregatedSearch,
   getAllNovelAdapters,
@@ -10,8 +12,9 @@ import {
   useNovelSettingStore,
   type MergedSearchResult,
 } from '@zplayer/shared/novel'
-import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
-import NovelSearchResultCard from '@/components/novel/NovelSearchResultCard.vue'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
+import { useNovelSearchTrigger } from '@/composables/useNovelSearchTrigger'
+import NovelSearchField from '@/components/novel/NovelSearchField.vue'
 
 defineOptions({ name: 'NovelSearch' })
 
@@ -21,9 +24,22 @@ const HISTORY_MAX = 20
 const router = useRouter()
 const settingStore = useNovelSettingStore()
 
-const keyword = shallowRef('')
+// ── 搜索触发上收顶栏（pageNav.search 缝）：keyword/searched 经总线与 NovelSearchField 共享 ──
+const { keyword, searched, registerSearcher } = useNovelSearchTrigger()
+
+// ── 顶栏面包屑 + 搜索：KeepAlive 页 mounted/activated 双写 ──
+function syncPageNav() {
+  setPageNav({ title: '小说搜索', midTitle: '小说中心', midTarget: '/novel', search: NovelSearchField })
+}
+onMounted(syncPageNav)
+onActivated(syncPageNav)
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => {
+  registerSearcher(null)
+  clearPageNav()
+})
+
 const loading = shallowRef(false)
-const searched = shallowRef(false)
 const results = shallowRef<MergedSearchResult[]>([])
 const history = shallowRef<string[]>([])
 const warnings = shallowRef<Record<string, string>>({})
@@ -121,6 +137,9 @@ function openBook(result: MergedSearchResult) {
   })
 }
 
+// 搜索触发（输入/回车）已上收顶栏字段组件；总线注册本页搜索编排
+registerSearcher(doSearch)
+
 onMounted(() => {
   loadHistory()
   keyword.value = settingStore.lastSearchKeyword || ''
@@ -129,35 +148,10 @@ onMounted(() => {
 
 <template>
   <div class="search-page -no-drag">
-    <PageHeader
-      kicker="文库检索"
-      title="小说搜索"
-      description="聚合书源，同名结果自动合并"
-      class="page-header"
-    >
-      <template #side>
-        <span v-if="!loading && results.length" class="result-count">{{ results.length }} 本书</span>
-      </template>
-    </PageHeader>
-
-    <section class="search-panel">
-      <n-input
-        v-model:value="keyword"
-        class="search-input"
-        placeholder="书名 / 作者"
-        size="large"
-        round
-        clearable
-        :disabled="loading"
-        @keyup.enter="doSearch()"
-      >
-        <template #prefix><n-icon><SearchOutline /></n-icon></template>
-      </n-input>
-      <n-button type="primary" size="large" round :loading="loading" @click="doSearch()">
-        <template #icon><n-icon><SearchOutline /></n-icon></template>
-        搜索
-      </n-button>
-    </section>
+    <!-- 结果计数（原 PageHeader 侧栏收编为一行小字） -->
+    <div v-if="!loading && results.length" class="result-line">
+      <span class="result-count">{{ results.length }} 本书</span>
+    </div>
 
     <section v-if="history.length && (!searched || (!loading && !results.length))" class="history-panel">
       <div class="history-head">
@@ -218,20 +212,19 @@ onMounted(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 24px 28px 0;
+  padding: 20px 26px 0;
 }
 
-.page-header {
-  flex-shrink: 0;
-}
-
-.search-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  max-width: 720px;
-  margin: 18px 0 14px;
-  flex-shrink: 0;
+/* 结果计数行（原 PageHeader 侧栏收编） */
+.result-line { flex-shrink: 0; margin-bottom: 10px; }
+.result-count {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .history-panel {
@@ -348,23 +341,9 @@ onMounted(() => {
   justify-content: center;
 }
 
-.result-count {
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
 @media (max-width: 720px) {
   .search-page {
     padding: 18px 16px 0;
-  }
-
-  .search-panel {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .skeleton-card {

@@ -1,19 +1,37 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+// 漫画搜索页（redesign 收编顶栏）：标题与搜索上收顶栏（pageNav.search 缝注册 ComicSearchField，
+// 状态经 useComicSearchTrigger 总线共享），页面只剩历史 + 结果网格。
+import { ref, onActivated, onBeforeUnmount, onDeactivated, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NInput, NEmpty } from 'naive-ui'
+import { NEmpty } from 'naive-ui'
 import { searchComic, useComicSettingStore, type ComicListItem } from '@zplayer/shared/comic'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
+import { useComicSearchTrigger } from '@/composables/useComicSearchTrigger'
+import ComicSearchField from '@/components/comic/ComicSearchField.vue'
 import ComicCard from '../../components/comic/ComicCard.vue'
 
 const route = useRoute()
 const router = useRouter()
 const settingStore = useComicSettingStore()
 
+// ── 搜索触发上收顶栏（pageNav.search 缝）：keyword/searched 经总线与 ComicSearchField 共享 ──
+const { keyword, searched, registerSearcher } = useComicSearchTrigger()
+
+// ── 顶栏面包屑 + 搜索：KeepAlive 页 mounted/activated 双写 ──
+function syncPageNav() {
+  setPageNav({ title: '漫画搜索', midTitle: '漫画中心', midTarget: '/comic', search: ComicSearchField })
+}
+onMounted(syncPageNav)
+onActivated(syncPageNav)
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => {
+  registerSearcher(null)
+  clearPageNav()
+})
+
 const HISTORY_KEY = 'comic-search-history'
-const keyword = ref(String(route.query.q || ''))
 const history = ref<string[]>([])
 const loading = ref(false)
-const searched = ref(false)
 const results = ref<ComicListItem[]>([])
 
 function loadHistory() {
@@ -73,6 +91,9 @@ watch(() => route.query.q, (q) => {
   }
 })
 
+// 搜索触发（输入/回车）已上收顶栏字段组件；总线注册本页搜索编排
+registerSearcher(doSearch)
+
 onMounted(() => {
   loadHistory()
   if (route.query.q) doSearch(String(route.query.q))
@@ -84,14 +105,6 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <header class="page-header">
-      <h1 class="page-title">漫画搜索</h1>
-      <div class="search-box">
-        <n-input v-model:value="keyword" placeholder="漫画名 / 作者…" clearable @keyup.enter="doSearch()" />
-        <n-button type="primary" :loading="loading" @click="doSearch()">搜索</n-button>
-      </div>
-    </header>
-
     <div v-if="history.length && !results.length && !loading" class="history">
       <div class="history-label">搜索历史</div>
       <div class="history-tags">
@@ -115,9 +128,6 @@ onMounted(() => {
 
 <style scoped>
 .page { padding: 24px 32px; }
-.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
-.page-title { font-family: var(--font-display); font-size: 18px; font-weight: 600; letter-spacing: var(--tracking-tighter); color: var(--text-primary); margin: 0; flex-shrink: 0; }
-.search-box { display: flex; gap: 8px; max-width: 560px; flex-shrink: 0; }
 .history-label { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
 .history-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .history-tag {
