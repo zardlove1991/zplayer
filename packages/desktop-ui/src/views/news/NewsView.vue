@@ -63,7 +63,7 @@ const loadingFirst = computed(() =>
 function openUrl(url?: string) {
   if (!url) return
   // 系统默认浏览器打开：Electron IPC / Tauri open_external（P5.1 审核扩 multiWindow），
-  // 未注入时降级 window.open（同 PanResultCard / MagnetSearch）
+  // 未注入时降级 window.open（同 PanGroupCard / MagnetSearch）
   const invoked = (getDesktopPlatform().capabilities.legacyServices || getDesktopPlatform().capabilities.multiWindow)
     ? getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
     : undefined

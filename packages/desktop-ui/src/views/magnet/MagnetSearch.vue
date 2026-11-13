@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+// 磁力搜索页（redesign 收编顶栏）：标题与搜索上收顶栏（pageNav.search 缝注册 MagnetSearchField，
+// 状态单例共享），页面只剩 源 chips（状态点 + 计数，失败可点重试）+ BT 结果行卡。
+// 数据面沿用 useTorrentSearch（竞态守卫/逐源重试）+ TMDB 增强 + 相关性分组，本页只做视图编排。
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NEmpty, NIcon, NInput, NSkeleton } from 'naive-ui'
-import { SearchOutline, SettingsOutline } from '@vicons/ionicons5'
+import { NAlert, NEmpty, NSkeleton, NTag } from 'naive-ui'
 import {
   TORRENT_SOURCE_KIND_LABELS, shouldEnrichResult, splitTorrentResultsByRelevance,
   useTorrentMeta, useTorrentSearch, useTorrentSearchStore,
@@ -13,9 +15,10 @@ import { useSettingStore } from '@zplayer/shared/video'
 import { addTorrent } from '@/composables/useTorrentPlayer'
 import { useBuiltinPanService } from '@/composables/useBuiltinPanService'
 import { getDesktopPlatform } from '@/platform/current'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
-import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import MagnetResultCard from '@/components/magnet/MagnetResultCard.vue'
+import MagnetSearchField from '@/components/magnet/MagnetSearchField.vue'
 
 defineOptions({ name: 'MagnetSearch' })
 
@@ -24,8 +27,17 @@ const store = useTorrentSearchStore()
 const settingStore = useSettingStore()
 const {
   keyword, loading, error, results, lastKw, sourceStates,
-  search, retrySource, clear,
+  search, retrySource,
 } = useTorrentSearch()
+
+// ── 顶栏面包屑 + 搜索（topBarNavigation 缝）：KeepAlive 页 mounted/activated 双写 ──
+function syncPageNav() {
+  setPageNav({ title: '磁力搜索', search: MagnetSearchField })
+}
+onMounted(syncPageNav)
+onActivated(syncPageNav)
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => clearPageNav())
 
 // TMDB 元数据增强：key 用户自配（设置 → TMDB 配置），缺失时卡片回退纯种子信息 + 引导提示。
 // 只增强与关键词文本相关的结果（全 token 命中或带 imdbId）——零相关结果配上海报反而放大错配感
@@ -46,26 +58,13 @@ watch(results, (list) => {
 const { provisioning, provisionFailed, provision, provisionOnMount } = useBuiltinPanService()
 provisionOnMount()
 
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
-onUnmounted(() => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-})
-
-function onInput() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => search(), 400)
-}
-
-function onEnter() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  search()
-}
+// 搜索触发（输入/回车）已上收顶栏字段组件（MagnetSearchField，状态单例共享）
 
 function goSettings() {
   router.push('/settings?section=magnet-search')
 }
 
-/** 系统默认浏览器打开（Electron IPC，未注入时降级 window.open，同 PanResultCard） */
+/** 系统默认浏览器打开（Electron IPC，未注入时降级 window.open，同 PanGroupCard） */
 function openExternal(url: string) {
   const invoked = getDesktopPlatform().capabilities.legacyServices
     ? getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
@@ -77,7 +76,7 @@ function openExternal(url: string) {
     .catch(() => window.open(url, '_blank', 'noopener'))
 }
 
-// ── 磁力 → 接入既有磁力下载链路（rarest 策略：吞吐优先批量下载，与网盘搜索磁力卡一致）──
+// ── 磁力 → 接入既有磁力下载链路（rarest 策略：吞吐优先批量下载，与网盘搜索磁力行一致）──
 async function onDownload(result: TorrentSearchResult) {
   if (!result.magnetURI) return
   try {
@@ -89,25 +88,44 @@ async function onDownload(result: TorrentSearchResult) {
   }
 }
 
-// ── 源状态条：逐源展示「名称 · 结果数 / 失败（点击重试）」，单源失败不拖垮整页 ──
+// ── 源状态 chips（redesign）：状态点 + 名称 + 计数，失败源点击重试；kindLabel/失败原因走 title ──
 // keepAlive 场景：搜索后在设置页增删源再返回，新目标没有本轮 state——显示
 // 「未参与本次搜索」置灰，不能渲染成假 pending（永远等不到结果）。
-// state 显式标注 | undefined：Record 索引访问在类型上非空（未开 noUncheckedIndexedAccess），
-// 但运行时键不存在就是 undefined，类型必须诚实才能保留 idle 分支
+// state 显式标注 | undefined：TS 的 const/字段沿用**初始化表达式的窄化类型**（比标注更窄），
+// `state?.status ?? 'idle'` 直接推断会丢弃 'idle' 字面量 → 模板 idle 分支永远不可达
 const sourceChips = computed(() => store.enabledTargets.map((src) => {
   const state: TorrentSourceState | undefined = sourceStates.value[src.id]
   return {
     id: src.id,
     name: src.name,
     kindLabel: TORRENT_SOURCE_KIND_LABELS[src.kind],
-    // as 断言必须有：TS 的 const/字段沿用**初始化表达式的窄化类型**（比标注更窄），
-    // `state?.status ?? 'idle'` 直接推断会丢弃 'idle' 字面量 → 模板 idle 分支永远不可达
+    // as 断言必须有：同上，窄化类型会丢弃 'idle' 字面量
     status: (state?.status ?? 'idle') as TorrentSourceState['status'] | 'idle',
     count: state?.count ?? 0,
     message: state?.message,
   }
 }))
 const doneCount = computed(() => sourceChips.value.filter(c => c.status === 'done').length)
+const pendingCount = computed(() => sourceChips.value.length - doneCount.value)
+
+/** 状态点语义色：done 绿 / pending accent / error 红 / idle 置灰 */
+function chipDotClass(status: string): string {
+  if (status === 'done') return 'dot--ok'
+  if (status === 'error') return 'dot--bad'
+  if (status === 'pending') return 'dot--pending'
+  return 'dot--idle'
+}
+
+/** 页头状态胶囊（设计稿右上一格）：结果数 + 源完成进度，真实口径 */
+const statusPill = computed(() => {
+  if (!lastKw.value) return ''
+  if (loading.value) return `搜索中 · ${doneCount.value}/${sourceChips.value.length} 个源完成`
+  return `${results.value.length} 条结果 · ${doneCount.value}/${sourceChips.value.length} 个源完成`
+})
+const statusPillDotClass = computed(() => {
+  if (loading.value || pendingCount.value > 0) return 'dot--pending'
+  return 'dot--ok'
+})
 
 /** 全部源都失败时空态不能再说「换个关键词」，与失败 chips 的「点击重试」语义对齐 */
 const allFailed = computed(() =>
@@ -122,34 +140,6 @@ const emptyText = computed(() => {
 
 <template>
   <div class="magnet-page -no-drag">
-    <PageHeader
-      kicker="资源发现" title="磁力搜索"
-      description="内置 TPB 索引与聚合开箱即搜，支持 Torznab / torrents-csv 自建源，一键加入磁力下载" class="flex-shrink-0"
-    >
-      <template #side>
-        <span v-if="!loading && results.length" class="result-count">
-          {{ results.length }} 条结果 / {{ doneCount }}/{{ store.enabledTargets.length }} 个源完成
-        </span>
-      </template>
-    </PageHeader>
-
-    <!-- 搜索行 -->
-    <div class="search-row flex-shrink-0">
-      <n-input
-        v-model:value="keyword"
-        placeholder="搜索磁力资源名称，如 Some.Movie.2026…"
-        size="large"
-        round
-        clearable
-        class="search-input"
-        @input="onInput"
-        @keyup.enter="onEnter"
-        @clear="clear()"
-      >
-        <template #prefix><n-icon aria-hidden="true"><SearchOutline /></n-icon></template>
-      </n-input>
-    </div>
-
     <!-- 内置聚合服务拉起中（默认源开箱即用的准备动作） -->
     <div v-if="provisioning" class="center-area flex-shrink-0">
       <div class="provision-box">
@@ -168,8 +158,8 @@ const emptyText = computed(() => {
       <div class="error-body">
         <span>{{ provisionFailed }}。磁力搜索仍可用自建源；内置源需服务就绪。</span>
         <span class="error-actions">
-          <n-button size="tiny" @click="provision">重试</n-button>
-          <n-button size="tiny" @click="goSettings">去设置</n-button>
+          <button class="alert-btn" @click="provision">重试</button>
+          <button class="alert-btn" @click="goSettings">去设置</button>
         </span>
       </div>
     </n-alert>
@@ -193,16 +183,13 @@ const emptyText = computed(() => {
                 —— 最轻量的单文件索引服务（自带 JSON API）
               </li>
             </ul>
-            <n-button type="primary" @click="goSettings">
-              <template #icon><n-icon aria-hidden="true"><SettingsOutline /></n-icon></template>
-              去设置添加专业搜索源
-            </n-button>
+            <button class="rz-cta" @click="goSettings">去设置添加专业搜索源</button>
           </div>
         </template>
       </n-empty>
     </div>
 
-    <!-- 全局错误（仅「无可用源即搜索」这类打不开始的失败；单源错误走下方状态条） -->
+    <!-- 全局错误（仅「无可用源即搜索」这类打不开始的失败；单源错误走下方 chips） -->
     <n-alert
       v-if="store.hasAnySource && error"
       type="error"
@@ -211,30 +198,41 @@ const emptyText = computed(() => {
     >
       <div class="error-body">
         <span>{{ error.message }}</span>
-        <n-button size="tiny" type="primary" @click="goSettings">去设置</n-button>
+        <button class="alert-btn primary" @click="goSettings">去设置</button>
       </div>
     </n-alert>
 
-    <!-- 源状态条（有搜索动作时）：逐源状态一目了然，失败源点击重试；异步逐源完成，polite 播报 -->
+    <!-- 源状态 chips（有搜索动作时）：逐源状态一目了然，失败源点击重试 -->
     <div v-if="store.hasAnySource && lastKw" class="source-bar flex-shrink-0" role="status" aria-live="polite">
       <button
         v-for="chip in sourceChips"
         :key="chip.id"
-        class="source-chip"
-        :class="[`source-chip--${chip.status}`]"
+        class="src-chip"
+        :class="[`src-chip--${chip.status}`]"
         :title="chip.status === 'error' ? `${chip.message ?? '搜索失败'}（点击重试）` : chip.kindLabel"
         :disabled="loading || chip.status !== 'error'"
         @click="retrySource(chip.id)"
       >
-        {{ chip.name }}
-        <span class="source-chip__state">
-          {{
-            chip.status === 'pending' ? '搜索中…'
-              : chip.status === 'done' ? `${chip.count} 条`
-                : chip.status === 'idle' ? '未参与本次搜索'
-                  : '失败，点击重试'
-          }}
+        <span class="chip-dot" :class="chipDotClass(chip.status)" />
+        <span class="chip-name">{{ chip.name }}</span>
+        <span class="chip-count" :class="{ 'has-count': chip.count > 0 }">
+          {{ chip.status === 'pending' ? '搜索中…'
+            : chip.status === 'done' ? `${chip.count} 条`
+              : chip.status === 'idle' ? '未参与'
+                : '失败' }}
         </span>
+      </button>
+      <span class="head-spacer" />
+      <span v-if="statusPill" class="status-pill" role="status" aria-live="polite">
+        <span class="pill-dot" :class="statusPillDotClass" />
+        {{ statusPill }}
+      </span>
+      <button class="add-src" title="添加 Torznab / torrents-csv 自建源" @click="goSettings">
+        <svg class="add-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 12h14" />
+          <path d="M12 5v14" />
+        </svg>
+        添加自建源
       </button>
     </div>
 
@@ -262,10 +260,13 @@ const emptyText = computed(() => {
 
     <!-- 首屏骨架屏 -->
     <div v-if="loading && !results.length" class="scroll-area">
-      <div v-for="i in 5" :key="i" class="skeleton-card">
-        <n-skeleton animated text class="sk-line" />
-        <n-skeleton animated text class="sk-line sk-line--short" />
-        <n-skeleton animated height="26" :sharp="false" class="sk-row" />
+      <div v-for="i in 5" :key="i" class="skeleton-row">
+        <n-skeleton animated height="44" width="44" :sharp="false" class="sk-tile" />
+        <div class="sk-main">
+          <n-skeleton animated text class="sk-line" />
+          <n-skeleton animated text class="sk-line sk-line--short" />
+        </div>
+        <n-skeleton animated height="32" width="96" :sharp="false" class="sk-actions" />
       </div>
     </div>
 
@@ -332,26 +333,95 @@ const emptyText = computed(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 24px 28px 0;
+  padding: 20px 26px 0;
 }
 
-.search-row {
+.head-spacer { flex: 1; }
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.pill-dot, .chip-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; }
+.pill-dot.dot--ok { background: var(--success); }
+.pill-dot.dot--bad { background: var(--danger); }
+.pill-dot.dot--pending { background: var(--warning); }
+.pill-dot.dot--idle { background: var(--text-muted); opacity: 0.4; }
+
+/* === 源 chips === */
+.source-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: 700px;
-  margin-bottom: 16px;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
 }
-.search-input { flex: 1; }
+.src-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  cursor: default;
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+  white-space: nowrap;
+}
+.src-chip--error {
+  border-color: color-mix(in oklab, var(--danger) 45%, transparent);
+  cursor: pointer;
+}
+.src-chip--error:hover { background: color-mix(in oklab, var(--danger) 10%, transparent); }
+.src-chip--idle { opacity: 0.55; }
+.src-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.src-chip:disabled:not(.src-chip--error) { opacity: 0.7; }
+.chip-dot.dot--ok { background: var(--success); }
+.chip-dot.dot--bad { background: var(--danger); }
+.chip-dot.dot--pending { background: var(--warning); }
+.chip-dot.dot--idle { background: var(--text-muted); opacity: 0.4; }
+.chip-name { font-size: 12px; color: var(--text-muted); }
+.chip-count {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.chip-count.has-count { color: var(--success); }
+.add-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 11.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.add-src:hover { background: var(--accent-bg); }
+.add-icon { width: 12px; height: 12px; }
 
+/* 内置聚合服务拉起态（与 PanSearch 同款） */
 .center-area {
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 1;
 }
-
-/* 内置聚合服务拉起态（与 PanSearch 同款） */
 .provision-box {
   display: flex;
   align-items: center;
@@ -371,6 +441,18 @@ const emptyText = computed(() => {
   to { transform: rotate(360deg); }
 }
 .error-actions { display: flex; gap: 6px; }
+.alert-btn {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  padding: 3px 10px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.alert-btn:hover { border-color: var(--border-hover); color: var(--text-primary); }
+.alert-btn.primary { border-color: color-mix(in oklab, var(--accent) 45%, transparent); color: var(--accent-text); }
 
 /* 未配置自建指引 */
 .guide-box {
@@ -406,46 +488,11 @@ const emptyText = computed(() => {
 .guide-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 
 /* 全局错误 */
-.error-alert { max-width: 700px; margin-bottom: 12px; }
+.error-alert { margin-bottom: 12px; }
 .error-body { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
-/* 源状态条 */
-.source-bar {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-.source-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 1px solid var(--border);
-  cursor: default;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-  white-space: nowrap;
-}
-.source-chip__state { opacity: 0.7; font-variant-numeric: tabular-nums; }
-.source-chip--done { border-color: color-mix(in oklab, var(--success) 35%, transparent); }
-.source-chip--pending { border-color: color-mix(in oklab, var(--accent) 35%, transparent); }
-/* keepAlive 下新加入的目标（无本轮 state）：中性置灰，不可点 */
-.source-chip--idle { opacity: 0.55; }
-.source-chip--error {
-  border-color: color-mix(in oklab, var(--danger) 45%, transparent);
-  color: var(--danger);
-  cursor: pointer;
-}
-.source-chip--error:hover { background: color-mix(in oklab, var(--danger) 10%, transparent); }
-.source-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.source-chip:disabled:not(.source-chip--error) { opacity: 0.7; }
-
 /* 搜索历史（与 PanSearch 同款交互） */
-.search-history { max-width: 700px; margin-bottom: 20px; }
+.search-history { margin-bottom: 20px; }
 .history-label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .history-label { font-size: 12px; color: var(--text-muted); }
 .history-clear {
@@ -467,11 +514,8 @@ const emptyText = computed(() => {
 .history-close:hover { opacity: 1; }
 .history-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
 
-/* 计数列数字等宽（结果数 / 源进度） */
-.result-count { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-muted); }
-
 /* 桌面/触屏通用：去掉双击缩放延迟 */
-.guide-link, .source-chip, .history-clear, .history-close, .history-tag { touch-action: manipulation; }
+.guide-link, .src-chip, .history-clear, .history-close, .history-tag { touch-action: manipulation; }
 
 /* 滚动区 + 结果流 */
 .scroll-area {
@@ -480,7 +524,7 @@ const emptyText = computed(() => {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   padding-bottom: 20px;
 }
 
@@ -502,7 +546,6 @@ const emptyText = computed(() => {
   border-radius: var(--radius-md);
   font-size: 12px;
   color: var(--text-muted);
-  margin-bottom: 12px;
 }
 .tmdb-hint__link {
   background: none;
@@ -532,20 +575,23 @@ const emptyText = computed(() => {
 .weak-toggle:hover { border-color: var(--border-hover); color: var(--text-primary); }
 .weak-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* 骨架屏（卡片形态与结果卡一致） */
-.skeleton-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 14px 16px;
+/* 骨架屏（行卡形态：瓷贴 + 两行 + 动作块） */
+.skeleton-row {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
 }
+.sk-tile { flex-shrink: 0; }
+.sk-main { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .sk-line--short { width: 55%; }
-.sk-row { width: 40%; align-self: flex-start; }
+.sk-actions { flex-shrink: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .source-chip, .history-clear, .history-close { transition: none; }
+  .src-chip, .history-clear, .history-close, .weak-toggle { transition: none; }
   .provision-spinner { animation-duration: 1.6s; }
 }
 </style>

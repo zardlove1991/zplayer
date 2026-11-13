@@ -20,9 +20,25 @@ const DEAD_SUMMARY_RE = /取消|过期|不存在|失效|违规|删除|not found|
 /** 页面嗅探的并发与超时（只对 uncertain 链接做，避免拖垮浏览） */
 const SNIFF_CONCURRENCY = 5
 const SNIFF_TIMEOUT = 8000
+/** 页面嗅探并发数（设置/偏好卡的展示面用，与 SNIFF_CONCURRENCY 同值） */
+export const PAN_SNIFF_CONCURRENCY = SNIFF_CONCURRENCY
 
 const healthCache = new Map<string, { health: PanHealth, at: number }>()
 let searchSeq = 0
+
+// ── 搜索状态：模块级单例（非 per-call）──
+// 顶栏搜索字段组件与页面要共享同一份 keyword/loading/results 状态
+// （顶栏动态组件缝：PanSearchField 与 PanSearch.vue 各自 usePanSearch()，拿到同一实例）
+const keyword = ref('')
+const loading = ref(false)
+const error = shallowRef<PanError | null>(null)
+const results = shallowRef<PanSearchItem[]>([])
+const total = ref(0)
+const lastKw = ref('')
+const checkedStates = ref<Record<string, PanLinkState>>({})
+const checkingKeys = ref<Set<string>>(new Set())
+/** 最近一次搜索的客户端实测耗时（健康检查 + 请求全程；页面统计格用） */
+const lastElapsedMs = ref<number | null>(null)
 
 /** 健康检查缓存键：地址 + token（改 token 后必须重查，否则拿到旧鉴权状态） */
 function healthCacheKey(baseURL: string, token: string): string {
@@ -55,15 +71,23 @@ export interface PanSearchState {
 
 export function usePanSearch() {
   const panStore = usePanStore()
-
-  const keyword = ref('')
-  const loading = ref(false)
-  const error = shallowRef<PanError | null>(null)
-  const results = shallowRef<PanSearchItem[]>([])
-  const total = ref(0)
-  const lastKw = ref('')
-  const checkedStates = ref<Record<string, PanLinkState>>({})
-  const checkingKeys = ref<Set<string>>(new Set())
+  // 状态为模块级单例（见顶部注释）；每次调用返回同一份 refs + 同一批函数引用
+  return {
+    keyword,
+    loading,
+    error,
+    results,
+    total,
+    lastKw,
+    checkedStates,
+    checkingKeys,
+    lastElapsedMs,
+    search,
+    checkLink,
+    checkAllLinks,
+    invalidateHealth,
+    clear,
+  }
 
   /** 健康检查（带缓存）；失败抛 PanError。authEnabled && !token 时抛 auth 类错误。 */
   async function ensureHealth(): Promise<PanHealth> {
@@ -88,9 +112,10 @@ export function usePanSearch() {
 
   /**
    * 执行搜索。竞态：请求前取递增序号，返回后序号不一致（期间又发起了新搜索）则丢弃。
-   * 结果非空时记入搜索历史。
+   * 结果非空时记入搜索历史。失效自动检测默认跟随 panStore.autoCheck 偏好，
+   * opts.autoCheck 显式传入时优先（页面偏好卡开关）。
    */
-  async function search(kwOverride?: string, opts: { refresh?: boolean } = {}): Promise<void> {
+  async function search(kwOverride?: string, opts: { refresh?: boolean, autoCheck?: boolean } = {}): Promise<void> {
     const kw = (kwOverride ?? keyword.value).trim()
     if (kwOverride !== undefined) keyword.value = kwOverride
     if (!kw) {
@@ -101,6 +126,7 @@ export function usePanSearch() {
     const seq = ++searchSeq
     loading.value = true
     error.value = null
+    const t0 = performance.now()
     try {
       await ensureHealth()
       // 健康检查也可能耗时，同样要过序号守卫
@@ -121,11 +147,14 @@ export function usePanSearch() {
       // 后台自动批量检测失效链接：结果先展示（不阻塞），检测落地后视图层据
       // checkedStates 过滤 bad 链接，用户无需手动逐条验证。只测 http(s) 链接
       // （磁力/ed2k 该接口测不了），上限 PAN_CHECK_BATCH_CAP，失败静默不影响浏览。
-      const checkable = res.results
-        .flatMap(item => item.links)
-        .filter(l => /^https?:\/\//i.test(l.url))
-      if (checkable.length) {
-        checkAllLinks(checkable.slice(0, PAN_CHECK_BATCH_CAP)).catch(() => {})
+      // 页面偏好「自动检测失效」关闭时跳过（opts.autoCheck 默认 true）。
+      if ((opts.autoCheck ?? panStore.autoCheck) !== false) {
+        const checkable = res.results
+          .flatMap(item => item.links)
+          .filter(l => /^https?:\/\//i.test(l.url))
+        if (checkable.length) {
+          checkAllLinks(checkable.slice(0, PAN_CHECK_BATCH_CAP)).catch(() => {})
+        }
       }
     }
     catch (err) {
@@ -136,7 +165,10 @@ export function usePanSearch() {
       lastKw.value = kw
     }
     finally {
-      if (seq === searchSeq) loading.value = false
+      if (seq === searchSeq) {
+        loading.value = false
+        lastElapsedMs.value = performance.now() - t0
+      }
     }
   }
 
@@ -247,21 +279,5 @@ export function usePanSearch() {
     total.value = 0
     lastKw.value = ''
     checkedStates.value = {}
-  }
-
-  return {
-    keyword,
-    loading,
-    error,
-    results,
-    total,
-    lastKw,
-    checkedStates,
-    checkingKeys,
-    search,
-    checkLink,
-    checkAllLinks,
-    invalidateHealth,
-    clear,
   }
 }

@@ -24,6 +24,8 @@ export const usePanStore = defineStore(
     const token = ref('')
     /** 盘类型过滤，空数组 = 不过滤（全部类型） */
     const cloudTypes = ref<string[]>([])
+    /** 搜索后自动批量检测链接有效性（偏好卡开关，检测落地后视图层过滤 bad 链接） */
+    const autoCheck = ref(true)
     /** 搜索历史（队首最新，去重） */
     const searchHistory = ref<string[]>([])
 
@@ -53,6 +55,7 @@ export const usePanStore = defineStore(
       baseURL,
       token,
       cloudTypes,
+      autoCheck,
       searchHistory,
       isConfigured,
       setConfig,

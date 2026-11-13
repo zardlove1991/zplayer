@@ -1,6 +1,8 @@
 <script setup lang="ts">
+// 磁力搜索结果行卡（redesign，对齐 zplayer.pen「ZPlayer 磁力搜索 Redesign」帧）：
+// BT 瓷贴/TMDB 海报 + 标题 + 元信息行（分类徽标·体积·做种/下载绿字）+ 右侧（时间/来源）+ 双操作钮。
+// 做种数诚实展示：未知不臆造，0 做种弱化提示（源数据不一定准，不置灰下载按钮）。
 import { computed } from 'vue'
-import { NButton, NIcon, NTag } from 'naive-ui'
 import { CopyOutline, DownloadOutline, OpenOutline } from '@vicons/ionicons5'
 import type { TorrentSearchResult } from '@zplayer/shared/torrent-search'
 import type { TorrentMeta } from '@zplayer/shared/torrent-search'
@@ -41,17 +43,17 @@ const metaLabel = computed(() => {
   return bits.join(' · ')
 })
 
-/** 做种数诚实展示：未知不臆造，0 做种弱化提示（源数据不一定准，不置灰下载按钮） */
+/** 做种状态语义色：ok 绿 / zero 暖色警示 / unknown 中性灰（设计稿绿字 = ok 态） */
+const seedStateClass = computed(() => {
+  const s = props.result.seeders
+  if (s == null) return 'seed--unknown'
+  if (s === 0) return 'seed--zero'
+  return 'seed--ok'
+})
 const seedLabel = computed(() => {
   const r = props.result
   if (r.seeders == null) return '做种未知'
   return r.leechers != null ? `${r.seeders} 做种 / ${r.leechers} 下载` : `${r.seeders} 做种`
-})
-const seedStateClass = computed(() => {
-  const s = props.result.seeders
-  if (s == null) return 'meta-seed--unknown'
-  if (s === 0) return 'meta-seed--zero'
-  return 'meta-seed--ok'
 })
 
 async function copyText(text?: string) {
@@ -65,7 +67,7 @@ async function copyText(text?: string) {
 }
 
 function openPage(url: string) {
-  // 系统默认浏览器打开：Electron IPC，未注入时降级 window.open（同 PanResultCard）
+  // 系统默认浏览器打开：Electron IPC，未注入时降级 window.open（同 PanGroupCard）
   const invoked = getDesktopPlatform().capabilities.legacyServices
     ? getDesktopPlatform().legacy.invoke('zplayer:open-external', url)
     : undefined
@@ -78,197 +80,160 @@ function openPage(url: string) {
 </script>
 
 <template>
-  <article class="magnet-card" :class="{ 'magnet-card--cold': result.seeders === 0 }">
-    <div class="magnet-card__body">
-      <div class="magnet-card__poster" aria-hidden="true">
-        <img
-          v-if="meta?.state === 'ok' && meta.posterUrl"
-          :src="meta.posterUrl"
-          alt=""
-          width="44"
-          height="66"
-          loading="lazy"
-          @error="($event.target as HTMLImageElement).style.display = 'none'"
-        >
-        <span v-else-if="meta?.state === 'loading'" class="poster-skeleton" />
-        <span v-else class="poster-fallback">BT</span>
-      </div>
+  <article class="mag-row" :class="{ 'mag-row--cold': result.seeders === 0 }">
+    <!-- BT 瓷贴：TMDB 海报命中时换海报，缺省 BT mono 字贴 -->
+    <div class="mag-tile" aria-hidden="true">
+      <img
+        v-if="meta?.state === 'ok' && meta.posterUrl"
+        :src="meta.posterUrl"
+        alt=""
+        loading="lazy"
+        @error="($event.target as HTMLImageElement).style.display = 'none'"
+      >
+      <span v-else-if="meta?.state === 'loading'" class="tile-skeleton" />
+      <span v-else class="tile-fallback">BT</span>
+    </div>
 
-      <div class="magnet-card__main">
-        <header class="magnet-card__head">
-          <h3 class="magnet-card__title" :title="result.name">{{ result.name }}</h3>
-          <time v-if="result.publishedAt" class="magnet-card__time">{{ result.publishedAt }}</time>
-        </header>
-
-        <div class="magnet-card__meta">
-          <n-tag v-if="result.category" size="tiny" round :bordered="false" class="meta-cat">{{ result.category }}</n-tag>
-          <span v-if="sizeLabel" class="meta-item">{{ sizeLabel }}</span>
-          <span class="meta-item meta-seed" :class="seedStateClass" :title="result.seeders === 0 ? '当前无做种，可能下载缓慢或失败' : undefined">
-            {{ seedLabel }}
-          </span>
-          <span class="meta-item meta-source" :title="result.sourceName">{{ result.sourceName }}</span>
-        </div>
-
+    <div class="mag-info">
+      <h3 class="mag-title" :title="result.name">{{ result.name }}</h3>
+      <div class="mag-meta">
+        <span v-if="result.category" class="cat-badge">{{ result.category }}</span>
+        <span v-if="sizeLabel" class="meta-size">{{ sizeLabel }}</span>
+        <template v-if="sizeLabel">
+          <span class="meta-dot">·</span>
+        </template>
+        <span
+          class="meta-seed"
+          :class="seedStateClass"
+          :title="result.seeders === 0 ? '当前无做种，可能下载缓慢或失败' : undefined"
+        >{{ seedLabel }}</span>
         <!-- TMDB 命中：中文标题·年份·评分 + 简介（种子 release 名是唯一可信信息，这两行解决"谁知道是啥"） -->
-        <p v-if="metaLabel" class="magnet-card__tmdb">{{ metaLabel }}</p>
-        <p v-if="meta?.state === 'ok' && meta.overview" class="magnet-card__overview" :title="meta.overview">{{ meta.overview }}</p>
-
-        <div class="magnet-card__actions">
-          <n-button
-            v-if="result.downloadable"
-            size="tiny" type="primary" secondary
-            title="加入磁力下载（后台下载，可在 设置 → 磁力下载 查看）"
-            @click="emit('download', props.result)"
-          >
-            <template #icon><n-icon aria-hidden="true"><DownloadOutline /></n-icon></template>
-            添加下载
-          </n-button>
-          <n-button v-else size="tiny" disabled title="该结果没有可下载的磁力链接，可尝试打开详情页">
-            添加下载
-          </n-button>
-          <n-button v-if="result.magnetURI" size="tiny" quaternary title="复制磁力链接" @click="copyText(result.magnetURI)">
-            <template #icon><n-icon aria-hidden="true"><CopyOutline /></n-icon></template>
-            复制磁力
-          </n-button>
-          <n-button v-if="result.pageUrl" size="tiny" quaternary title="在浏览器打开详情页" @click="openPage(result.pageUrl)">
-            <template #icon><n-icon aria-hidden="true"><OpenOutline /></n-icon></template>
-            详情页
-          </n-button>
-        </div>
+        <span v-if="metaLabel" class="meta-tmdb" :title="metaLabel">{{ metaLabel }}</span>
       </div>
+      <p v-if="meta?.state === 'ok' && meta.overview" class="mag-overview" :title="meta.overview">{{ meta.overview }}</p>
+    </div>
+
+    <div class="mag-right">
+      <time v-if="result.publishedAt" class="right-date">{{ result.publishedAt }}</time>
+      <span class="right-source" :title="result.sourceName">{{ result.sourceName }}</span>
+    </div>
+
+    <div class="mag-actions">
+      <button
+        v-if="result.downloadable"
+        class="act-dl"
+        title="加入磁力下载（后台下载，可在 设置 → 磁力下载 查看）"
+        @click="emit('download', props.result)"
+      >
+        <svg class="act-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        添加下载
+      </button>
+      <button v-else class="act-dl" disabled title="该结果没有可下载的磁力链接，可尝试打开详情页">添加下载</button>
+      <button v-if="result.magnetURI" class="act-copy" title="复制磁力链接" @click="copyText(result.magnetURI)">
+        <svg class="act-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect width="14" height="14" x="8" y="8" rx="2" />
+          <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+        </svg>
+        复制磁力
+      </button>
+      <button v-if="result.pageUrl" class="act-copy" title="在浏览器打开详情页" @click="openPage(result.pageUrl)">
+        <svg class="act-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 3h6v6" />
+          <path d="M10 14 21 3" />
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+        </svg>
+        详情页
+      </button>
     </div>
   </article>
 </template>
 
 <style scoped>
-.magnet-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 14px 16px;
-  background: var(--bg-elevated);
-  transition: border-color 0.15s ease;
-}
-.magnet-card:hover { border-color: var(--border-hover); }
-
-/* 海报缩略 + 主信息两栏布局 */
-.magnet-card__body {
+.mag-row {
   display: flex;
-  gap: 12px;
-  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  min-height: 84px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  transition: border-color var(--duration-fast) var(--ease-out);
 }
-.magnet-card__poster {
+.mag-row:hover { border-color: var(--border-hover); }
+
+/* BT 瓷贴 */
+.mag-tile {
   flex-shrink: 0;
   width: 44px;
-  height: 66px;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: var(--bg-hover);
+  height: 44px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
-.magnet-card__poster img {
-  width: 44px;
-  height: 66px;
-  object-fit: cover;
-  display: block;
-}
-.poster-fallback {
-  font-size: 10px;
+.mag-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile-fallback {
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-muted);
-  letter-spacing: 0.05em;
 }
-.poster-skeleton {
-  width: 44px;
-  height: 66px;
+.tile-skeleton {
+  width: 100%;
+  height: 100%;
   background: linear-gradient(100deg, var(--bg-hover) 40%, color-mix(in oklab, var(--text-muted) 12%, transparent) 50%, var(--bg-hover) 60%);
   background-size: 200% 100%;
-  animation: magnet-poster-shimmer 1.2s ease infinite;
+  animation: mag-tile-shimmer 1.2s ease infinite;
 }
-@keyframes magnet-poster-shimmer {
+@keyframes mag-tile-shimmer {
   to { background-position: -200% 0; }
 }
-.magnet-card__main {
-  flex: 1;
-  min-width: 0;
-}
 
-.magnet-card__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.magnet-card__title {
+/* 主信息 */
+.mag-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mag-title {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 700;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
-.magnet-card__time {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.magnet-card__meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 8px;
-  font-size: 12px;
+.mag-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11px; }
+.cat-badge {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
   color: var(--text-secondary);
-}
-.meta-cat {
+  font-size: 10.5px;
   max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.meta-item { white-space: nowrap; }
-/* 做种状态语义色：ok 绿 / zero 暖色警示 / unknown 中性灰 */
-.meta-seed {
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-variant-numeric: tabular-nums;
-}
-.meta-seed--ok { color: var(--success); background: color-mix(in oklab, var(--success) 12%, transparent); }
-.meta-seed--zero { color: var(--warning); background: color-mix(in oklab, var(--warning) 14%, transparent); }
-.meta-seed--unknown { color: var(--text-muted); background: var(--bg-hover); font-weight: 400; }
-.meta-source {
-  margin-left: auto;
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-muted);
-}
-
-.magnet-card__actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-/* TMDB 元数据行 */
-.magnet-card__tmdb {
-  margin: 8px 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.magnet-card__overview {
-  margin: 4px 0 0;
+.meta-size { font-family: var(--font-mono, monospace); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.meta-dot { color: var(--text-muted); opacity: 0.55; }
+.meta-seed { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
+.seed--ok { color: var(--success); }
+.seed--zero { color: var(--warning); }
+.seed--unknown { color: var(--text-muted); }
+.meta-tmdb {
+  color: var(--accent-text);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mag-overview {
+  margin: 0;
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-secondary);
@@ -278,7 +243,67 @@ function openPage(url: string) {
   overflow: hidden;
 }
 
-/* 0 做种的种子：整卡轻微弱化但仍可操作 */
-.magnet-card--cold { background: color-mix(in oklab, var(--bg-elevated) 92%, transparent); }
-.magnet-card--cold .magnet-card__title { color: var(--text-secondary); }
+/* 右侧：时间 + 来源 */
+.mag-right {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.right-date { font-family: var(--font-mono, monospace); font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.right-source {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 双操作钮 */
+.mag-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.act-dl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border: none;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--accent) 15%, transparent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: filter var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+.act-dl:hover:not(:disabled) { filter: brightness(1.12); }
+.act-dl:disabled { opacity: 0.5; cursor: not-allowed; }
+.act-dl:focus-visible, .act-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.act-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border: none;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.act-copy:hover { background: var(--bg-hover); color: var(--text-primary); }
+.act-icon { width: 13px; height: 13px; flex-shrink: 0; }
+
+/* 0 做种的种子：整行轻微弱化但仍可操作 */
+.mag-row--cold { background: color-mix(in oklab, var(--bg-surface) 92%, transparent); }
+.mag-row--cold .mag-title { color: var(--text-secondary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mag-row, .act-dl, .act-copy { transition: none; }
+  .tile-skeleton { animation-duration: 1.6s; }
+}
 </style>
