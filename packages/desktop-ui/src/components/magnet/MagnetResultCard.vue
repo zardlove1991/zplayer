@@ -7,6 +7,7 @@ import { CopyOutline, DownloadOutline, OpenOutline } from '@vicons/ionicons5'
 import type { TorrentSearchResult } from '@zplayer/shared/torrent-search'
 import type { TorrentMeta } from '@zplayer/shared/torrent-search'
 import { getDesktopPlatform } from '@/platform/current'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 const props = defineProps<{
   result: TorrentSearchResult
@@ -60,9 +61,11 @@ async function copyText(text?: string) {
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
+    showToast({ title: '已复制磁力链接' })
   }
   catch {
-    // 剪贴板不可用时静默（Electron 渲染层通常可用）
+    // 剪贴板不可用：明确反馈失败，避免「点了没反应」被当成功能坏掉
+    showToast({ title: '复制失败，请检查系统剪贴板权限' })
   }
 }
 

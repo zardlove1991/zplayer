@@ -11,6 +11,7 @@ import {
 import { PAN_LINK_STATE_LABELS } from '@zplayer/shared/pan'
 import type { PanLink, PanLinkState, PanSearchItem } from '@zplayer/shared/pan'
 import { getDesktopPlatform } from '@/platform/current'
+import { showToast } from '@zplayer/app-core/uni-shim/ui'
 
 /** 一行 = 一条链接（带所属消息标题），由页面按盘类型分组后传入（结构化类型，页面本地同形） */
 interface PanGroupRow {
@@ -106,9 +107,11 @@ async function copyLink(link: PanLink) {
   const text = link.password ? `${link.url} 提取码：${link.password}` : link.url
   try {
     await navigator.clipboard.writeText(text)
+    showToast({ title: '已复制链接' + (link.password ? '（含提取码）' : '') })
   }
   catch {
-    // 剪贴板不可用时静默（Electron 渲染层通常可用）
+    // 剪贴板不可用：明确反馈失败，避免「点了没反应」被当成功能坏掉
+    showToast({ title: '复制失败，请检查系统剪贴板权限' })
   }
 }
 
