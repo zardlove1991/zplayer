@@ -1740,8 +1740,10 @@ app.on('ready', () => {
   setupCorsBypass()
   // 插件源同步桥：ready 即拉起（插件随时会来探测，不按需）
   ensureExtBridgeService().catch(() => {})
-  // 剪贴板磁力监听：electron clipboard 只在 ready 后可用（迅雷式复制弹出）
-  startMagnetClipboardWatch()
+  // 剪贴板磁力监听：electron clipboard 只在 ready 后可用（迅雷式复制弹出）。
+  // 依赖经参数下发（与 registerClipboardWatchService 同一份解构）——旧版裸引用
+  // getMainWindow 是潜伏 ReferenceError，轮询命中 magnet 即崩主进程。
+  startMagnetClipboardWatch({ getMainWindow: () => mainWindow, broadcastTorrentEvent, hasTorrentTask })
   // 预热 TMDB 本地代理：命中后给渲染层 <img> 设 session PAC（演员照片可加载）
   applyTmdbSessionProxy().catch(() => {})
   registerCacheProtocol() // zplayer-cache:// 协议（收编 cache-protocol-service.js）

@@ -58,7 +58,11 @@ export function registerClipboardWatchService({ getMainWindow, broadcastTorrentE
 }
 
 /** app.ready 后调用（electron clipboard 只在 ready 后可用）。幂等。 */
-export function startMagnetClipboardWatch() {
+// 依赖经参数传入（getMainWindow/broadcastTorrentEvent/hasTorrentTask 是
+// registerClipboardWatchService 的解构参数，模块级兄弟函数拿不到——
+// 旧版裸引用 getMainWindow 在轮询命中 magnet 时必然抛 ReferenceError，
+// 主进程未捕获异常直接弹「A JavaScript error occurred」崩溃框）。
+export function startMagnetClipboardWatch({ getMainWindow, broadcastTorrentEvent, hasTorrentTask }) {
   if (started) return
   started = true
   setInterval(() => {
