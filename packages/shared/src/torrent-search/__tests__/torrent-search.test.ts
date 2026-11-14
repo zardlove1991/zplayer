@@ -965,10 +965,10 @@ describe('splitTorrentResultsByRelevance', () => {
     expect(related).toHaveLength(1)
   })
 
-  it('related 为空时不折叠（全部作为主列表，诚实呈现零匹配）', () => {
+  it('related 为空时诚实折叠（全部进 weak——上游「无匹配兜底」垃圾不再铺成主列表）', () => {
     const { related, weak } = splitTorrentResultsByRelevance([mk('Foo'), mk('Bar')], '星际穿越')
-    expect(related).toHaveLength(2)
-    expect(weak).toHaveLength(0)
+    expect(related).toHaveLength(0)
+    expect(weak).toHaveLength(2)
   })
 
   it('纯符号关键词（无可分词）不过滤', () => {

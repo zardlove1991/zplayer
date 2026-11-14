@@ -285,6 +285,10 @@ const emptyText = computed(() => {
         <span>填写 API Key 可为结果匹配海报、中文标题与简介</span>
       </div>
       <template v-if="grouped.weak.length">
+        <!-- 全部零命中：明示「无直接匹配」——上游「无匹配热门兜底」不再伪装成主结果 -->
+        <div v-if="!grouped.related.length" class="no-match-hint">
+          没有与「{{ lastKw }}」文本直接匹配的结果——以下为搜索源返回的其余内容（多为源站无匹配时的热门兜底），可展开查看
+        </div>
         <MagnetResultCard
           v-for="result in grouped.related"
           :key="result.key"
@@ -557,6 +561,16 @@ const emptyText = computed(() => {
 }
 .tmdb-hint__link:hover { text-decoration: underline; }
 .tmdb-hint__link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
+
+/* 全部零命中提示行（上游热门兜底不再伪装成主结果） */
+.no-match-hint {
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
 
 /* 零相关结果折叠开关（与 filter-chip 同族样式） */
 .weak-toggle {

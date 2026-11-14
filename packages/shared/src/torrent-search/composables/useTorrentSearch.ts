@@ -81,7 +81,9 @@ export function shouldEnrichResult(r: TorrentSearchResult, kw: string): boolean 
 
 /**
  * 按相关性分组：related（≥1 token 命中）展示为主列表，weak（零命中）折叠。
- * related 为空时不折叠（全部作为主列表展示——诚实呈现「没有文本匹配」而非空白页）。
+ * related 为空时**不再全量回退为主列表**（旧行为把上游「无匹配兜底」的垃圾——实测 apibay
+ * 对中文查询返回一批热门 VIP 上传——不加标记地铺成主结果，正是「搜的内容和出来的不符」
+ * 的观感来源）；全部零命中 = 诚实折叠，UI 由「展开 N 条不匹配结果」开关接管。
  */
 export function splitTorrentResultsByRelevance(list: TorrentSearchResult[], kw: string): {
   related: TorrentSearchResult[]
@@ -94,7 +96,6 @@ export function splitTorrentResultsByRelevance(list: TorrentSearchResult[], kw: 
   for (const r of list) {
     (relevanceScore(r, tokens) >= 1 ? related : weak).push(r)
   }
-  if (!related.length) return { related: [...list], weak: [] }
   return { related, weak }
 }
 
