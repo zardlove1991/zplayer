@@ -64,6 +64,12 @@ function goSettings() {
   router.push('/settings?section=magnet-search')
 }
 
+/** 全零命中引导：视频聚合搜索支持 ?q= 深链（中文资源覆盖远好于磁力通道） */
+function goVideoSearch() {
+  if (!lastKw.value.trim()) return
+  router.push({ path: '/search', query: { q: lastKw.value.trim() } })
+}
+
 /** 系统默认浏览器打开（Electron IPC，未注入时降级 window.open，同 PanGroupCard） */
 function openExternal(url: string) {
   const invoked = getDesktopPlatform().capabilities.legacyServices
@@ -285,9 +291,16 @@ const emptyText = computed(() => {
         <span>填写 API Key 可为结果匹配海报、中文标题与简介</span>
       </div>
       <template v-if="grouped.weak.length">
-        <!-- 全部零命中：明示「无直接匹配」——上游「无匹配热门兜底」不再伪装成主结果 -->
+        <!-- 全部零命中：明示「无直接匹配」——上游「无匹配热门兜底」不再伪装成主结果。
+             中文资源在磁力通道结构性覆盖不足（TPB 英文库 + pansou 插件上游接连收费/失效），
+             用户真实意图是看片 → 引导去覆盖最好的视频聚合搜索（支持 ?q= 深链）。 -->
         <div v-if="!grouped.related.length" class="no-match-hint">
-          没有与「{{ lastKw }}」文本直接匹配的结果——以下为搜索源返回的其余内容（多为源站无匹配时的热门兜底），可展开查看
+          <span class="hint-text">
+            没有与「{{ lastKw }}」文本直接匹配的结果——以下为搜索源返回的其余内容（多为源站无匹配时的热门兜底），可展开查看
+          </span>
+          <button class="hint-go" :title="`用视频聚合搜索「${lastKw}」`" @click="goVideoSearch">
+            去视频搜索「{{ lastKw }}」→
+          </button>
         </div>
         <MagnetResultCard
           v-for="result in grouped.related"
@@ -564,6 +577,9 @@ const emptyText = computed(() => {
 
 /* 全部零命中提示行（上游热门兜底不再伪装成主结果） */
 .no-match-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding: 8px 12px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-md);
@@ -571,6 +587,20 @@ const emptyText = computed(() => {
   line-height: 1.6;
   color: var(--text-muted);
 }
+.hint-text { flex: 1; min-width: 0; }
+.hint-go {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--duration-fast) var(--ease-out);
+}
+.hint-go:hover { filter: brightness(1.08); }
 
 /* 零相关结果折叠开关（与 filter-chip 同族样式） */
 .weak-toggle {
