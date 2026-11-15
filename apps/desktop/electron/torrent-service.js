@@ -121,6 +121,12 @@ export function describeMetadataTimeout({ dhtEnabled, dhtNodes, numPeers, hadTra
 
 let state = null
 
+/** 同 infohash 在途单飞：双击/多源同种的并发 add 复用同一 Promise——webtorrent 对重复
+ * add 会 destroy 败者并抛「Cannot add duplicate torrent」，且第二次 add 会覆写共享 task
+ * 的 pendingTorrent 踩坏 stillMine 归属守卫（2026-11-14 实测）。首建/续传/错误重试都走
+ * addTorrent，全部被此层收敛。 */
+const inflightAdds = new Map()
+
 function broadcast(type, payload) {
   if (!state) return
   try {
@@ -259,138 +265,147 @@ export async function addTorrent(input, opts = {}, broadcastFn) {
     throw new Error('需要 magnetURI 或 torrentDataBase64 之一')
   }
 
-  const existing = state.tasks.get(infoHash)
-  if (existing && existing.torrent) return snapshot(existing)
+  // 同 hash 在途：直接复用第一次的 Promise（结果含 paused/败者 resolve null 的既有语义）
+  const inflight = inflightAdds.get(infoHash)
+  if (inflight) return inflight
+  const promise = (async () => {
+    const existing = state.tasks.get(infoHash)
+    if (existing && existing.torrent) return snapshot(existing)
 
-  const dir = taskDir(infoHash)
-  fs.mkdirSync(dir, { recursive: true })
-  await enforceDiskCap(state.opts.diskCapBytes)
+    const dir = taskDir(infoHash)
+    fs.mkdirSync(dir, { recursive: true })
+    await enforceDiskCap(state.opts.diskCapBytes)
 
-  // enforceDiskCap 有多个 await 让出点：两个全新并发 add 同 hash 会双双走到这。
-  // 必须复用先到者已在 map 里的 task 对象——后者覆盖前者会让 duplicate 败者
-  // 恰好占据 map 条目，把该 hash 砖到重启（败者 reject「Cannot add duplicate」落在 map 条目上）
-  const raced = state.tasks.get(infoHash)
-  const task = raced ?? {
-    infoHash,
-    name: displayName || infoHash,
-    magnetURI,
-    status: 'fetching-metadata',
-    progress: 0,
-    downloadedBytes: 0,
-    totalBytes: 0,
-    error: undefined,
-    files: [],
-    addedAt: existing?.addedAt ?? Date.now(),
-    lastAccessedAt: Date.now(),
-    torrent: null,
-    dir,
-  }
-  state.tasks.set(infoHash, task)
-  // 复用旧任务（暂停后续传）时也要回到「获取元数据」态，否则列表在元数据到手前仍显示已暂停
-  task.status = 'fetching-metadata'
-  task.error = undefined
-
-  const torrent = await new Promise((resolve, reject) => {
-    // announce 与 magnet/.torrent 自带 tracker 合并去重（webtorrent _processParsedTorrent）；
-    // 元数据到手前私种标记未知，公共 tracker 对私种只会无效 announce，无害。
-    // strategy：sequential（默认）让 piece 按播放顺序到达=边下边播快；rarest 吞吐更高但
-    // 开播要等字节 0 的 piece，只给「不立即播放」的批量下载入口用（设置页添加）。
-    // deselect:true（_startAsDeselected）是选择性下载的关键：webtorrent 在元数据到手后会
-    // select(0, N-1) 默认全选（torrent.js），且晚于 'metadata' 事件——事后逐文件 deselect
-    // 会被它整体盖回去（真网探针复现过），必须从构造期就禁掉全选。
-    const t = state.client.add(
-      magnetURI || Buffer.from(input.torrentDataBase64, 'base64'),
-      { path: dir, announce: DEFAULT_ANNOUNCE, strategy: opts.strategy === 'rarest' ? 'rarest' : 'sequential', deselect: true },
-      () => {},
-    )
-    // 挂到任务上：元数据等待期用户可暂停，pauseTorrent 靠它把 client 里的 pending 摘掉
-    task.pendingTorrent = t
-    const cleanup = () => {
-      clearTimeout(timer)
-      t.removeListener('metadata', onMetadata)
-      t.removeListener('error', onError)
-      if (task.pendingTorrent === t) task.pendingTorrent = null
+    // enforceDiskCap 有多个 await 让出点：两个全新并发 add 同 hash 会双双走到这。
+    // 必须复用先到者已在 map 里的 task 对象——后者覆盖前者会让 duplicate 败者
+    // 恰好占据 map 条目，把该 hash 砖到重启（败者 reject「Cannot add duplicate」落在 map 条目上）
+    const raced = state.tasks.get(infoHash)
+    const task = raced ?? {
+      infoHash,
+      name: displayName || infoHash,
+      magnetURI,
+      status: 'fetching-metadata',
+      progress: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      error: undefined,
+      files: [],
+      addedAt: existing?.addedAt ?? Date.now(),
+      lastAccessedAt: Date.now(),
+      torrent: null,
+      dir,
     }
-    function onMetadata() { cleanup(); resolve(t) }
-    function onError(e) {
-      const stillMine = task.pendingTorrent === t
-      cleanup()
-      // 等待期被暂停：别把 paused 任务标成 error，resolve null（post-await 按 paused 收场）
-      if (task.status === 'paused') { resolve(null); return }
-      // 并发重复 add 时败者会被 webtorrent destroy：不是自己的失败就别落状态
-      if (stillMine) {
-        task.status = 'error'
-        task.error = e?.message || '添加失败'
+    state.tasks.set(infoHash, task)
+    // 复用旧任务（暂停后续传）时也要回到「获取元数据」态，否则列表在元数据到手前仍显示已暂停
+    task.status = 'fetching-metadata'
+    task.error = undefined
+
+    const torrent = await new Promise((resolve, reject) => {
+      // announce 与 magnet/.torrent 自带 tracker 合并去重（webtorrent _processParsedTorrent）；
+      // 元数据到手前私种标记未知，公共 tracker 对私种只会无效 announce，无害。
+      // strategy：sequential（默认）让 piece 按播放顺序到达=边下边播快；rarest 吞吐更高但
+      // 开播要等字节 0 的 piece，只给「不立即播放」的批量下载入口用（设置页添加）。
+      // deselect:true（_startAsDeselected）是选择性下载的关键：webtorrent 在元数据到手后会
+      // select(0, N-1) 默认全选（torrent.js），且晚于 'metadata' 事件——事后逐文件 deselect
+      // 会被它整体盖回去（真网探针复现过），必须从构造期就禁掉全选。
+      const t = state.client.add(
+        magnetURI || Buffer.from(input.torrentDataBase64, 'base64'),
+        { path: dir, announce: DEFAULT_ANNOUNCE, strategy: opts.strategy === 'rarest' ? 'rarest' : 'sequential', deselect: true },
+        () => {},
+      )
+      // 挂到任务上：元数据等待期用户可暂停，pauseTorrent 靠它把 client 里的 pending 摘掉
+      task.pendingTorrent = t
+      const cleanup = () => {
+        clearTimeout(timer)
+        t.removeListener('metadata', onMetadata)
+        t.removeListener('error', onError)
+        if (task.pendingTorrent === t) task.pendingTorrent = null
       }
-      reject(e)
+      function onMetadata() { cleanup(); resolve(t) }
+      function onError(e) {
+        const stillMine = task.pendingTorrent === t
+        cleanup()
+        // 等待期被暂停：别把 paused 任务标成 error，resolve null（post-await 按 paused 收场）
+        if (task.status === 'paused') { resolve(null); return }
+        // 并发重复 add 时败者会被 webtorrent destroy：不是自己的失败就别落状态
+        if (stillMine) {
+          task.status = 'error'
+          task.error = e?.message || '添加失败'
+        }
+        reject(e)
+      }
+      function onTimeout() {
+        const stillMine = task.pendingTorrent === t
+        cleanup()
+        if (task.status === 'paused' || !stillMine) { resolve(null); return }
+        // 僵尸清理：不 remove 的话 torrent 会永远挂在 client 里后台下载，而任务表已标失败。
+        // remove 是 async，torrent 已被销毁时以 promise rejection 报「No torrent」，吞掉即可
+        state.client.remove(t, { destroyStore: false }, () => {}).catch(() => {})
+        task.status = 'error'
+        task.error = describeMetadataTimeout(collectDiscoveryState(t, state.opts.dht, explicitTrackers))
+        reject(new Error(task.error))
+      }
+      const timer = setTimeout(onTimeout, METADATA_TIMEOUT_MS)
+      t.once('metadata', onMetadata)
+      t.once('error', onError)
+    })
+
+    // 元数据等待期被暂停：刚到手的 torrent 立即销毁，保持 paused 态原样返回
+    if (task.status === 'paused') {
+      if (torrent) state.client.remove(torrent, { destroyStore: false }, () => {}).catch(() => {})
+      return snapshot(task)
     }
-    function onTimeout() {
-      const stillMine = task.pendingTorrent === t
-      cleanup()
-      if (task.status === 'paused' || !stillMine) { resolve(null); return }
-      // 僵尸清理：不 remove 的话 torrent 会永远挂在 client 里后台下载，而任务表已标失败。
-      // remove 是 async，torrent 已被销毁时以 promise rejection 报「No torrent」，吞掉即可
-      state.client.remove(t, { destroyStore: false }, () => {}).catch(() => {})
-      task.status = 'error'
-      task.error = describeMetadataTimeout(collectDiscoveryState(t, state.opts.dht, explicitTrackers))
-      reject(new Error(task.error))
-    }
-    const timer = setTimeout(onTimeout, METADATA_TIMEOUT_MS)
-    t.once('metadata', onMetadata)
-    t.once('error', onError)
-  })
+    // 并发重复 add 的败者（onTimeout 归属守卫 resolve null）：任务归胜者管，原样返回快照
+    if (!torrent) return snapshot(task)
 
-  // 元数据等待期被暂停：刚到手的 torrent 立即销毁，保持 paused 态原样返回
-  if (task.status === 'paused') {
-    if (torrent) state.client.remove(torrent, { destroyStore: false }, () => {}).catch(() => {})
-    return snapshot(task)
-  }
-  // 并发重复 add 的败者（onTimeout 归属守卫 resolve null）：任务归胜者管，原样返回快照
-  if (!torrent) return snapshot(task)
+    if (task.magnetURI === '' && torrent.magnetURI) task.magnetURI = torrent.magnetURI
+    if (displayName || torrent.name) task.name = displayName || torrent.name
+    task.torrent = torrent
+    task.status = 'downloading'
+    task.error = undefined
+    // 文件级选择性下载：deselect:true 让 webtorrent 从构造期就不做默认全选——确认勾选前
+    // 一个字节都不拉。这里只把用户确认过的勾选集 select 回来（无勾选 = 全不选，等待弹框）
+    task.selectedPaths = (task.selectedPaths ?? []).filter(p => torrent.files.some(f => f.path === p))
+    applyFileSelection(torrent, [], task.selectedPaths)
+    refreshFiles(task)
 
-  if (task.magnetURI === '' && torrent.magnetURI) task.magnetURI = torrent.magnetURI
-  if (displayName || torrent.name) task.name = displayName || torrent.name
-  task.torrent = torrent
-  task.status = 'downloading'
-  task.error = undefined
-  // 文件级选择性下载：deselect:true 让 webtorrent 从构造期就不做默认全选——确认勾选前
-  // 一个字节都不拉。这里只把用户确认过的勾选集 select 回来（无勾选 = 全不选，等待弹框）
-  task.selectedPaths = (task.selectedPaths ?? []).filter(p => torrent.files.some(f => f.path === p))
-  applyFileSelection(torrent, [], task.selectedPaths)
-  refreshFiles(task)
+    const send = (type, extra = {}) => broadcast(type, { type, infoHash: task.infoHash, name: task.name, ...snapshotFields(task), ...extra })
+    torrent.on('download', scheduleProgress(task, send))
+    torrent.on('done', () => {
+      task.status = 'ready'
+      send('ready')
+    })
+    torrent.on('error', (e) => {
+      task.error = e?.message || '未知错误'
+      send('error', { message: task.error })
+    })
+    torrent.on('warning', () => { /* tracker 级警告频发且无害，不上抛 */ })
 
-  const send = (type, extra = {}) => broadcast(type, { type, infoHash: task.infoHash, name: task.name, ...snapshotFields(task), ...extra })
-  torrent.on('download', scheduleProgress(task, send))
-  torrent.on('done', () => {
-    task.status = 'ready'
-    send('ready')
-  })
-  torrent.on('error', (e) => {
-    task.error = e?.message || '未知错误'
-    send('error', { message: task.error })
-  })
-  torrent.on('warning', () => { /* tracker 级警告频发且无害，不上抛 */ })
+    // 走到这里说明元数据已到手（addTorrent 的 Promise 只等元数据）。再观察 90s：仍 0 peer
+    // 则标记「无人做种」。判据用 numPeers===0：有 peer 但 0 字节是慢源，不该误标
+    setTimeout(() => {
+      if (task.torrent && task.torrent.numPeers === 0 && task.status !== 'ready' && task.status !== 'paused') {
+        // 摘掉 torrent 再标 error：否则 resumeTorrent 的 existing.torrent 查重会原样返回
+        // error 快照，续传变成永远「假成功」（点续传有反应但永远不重新发现 peer）
+        const t = task.torrent
+        task.progress = t.progress
+        task.downloadedBytes = t.downloaded
+        task.torrent = null
+        state.client.remove(t, { destroyStore: false }, () => {}).catch(() => {})
+        task.status = 'error'
+        task.error = '连接 90 秒未发现可用 peer：该种子当前大概率无人做种，可稍后续传重试'
+        broadcast('error', { type: 'error', infoHash: task.infoHash, message: task.error })
+      }
+    }, 90_000)
 
-  // 走到这里说明元数据已到手（addTorrent 的 Promise 只等元数据）。再观察 90s：仍 0 peer
-  // 则标记「无人做种」。判据用 numPeers===0：有 peer 但 0 字节是慢源，不该误标
-  setTimeout(() => {
-    if (task.torrent && task.torrent.numPeers === 0 && task.status !== 'ready' && task.status !== 'paused') {
-      // 摘掉 torrent 再标 error：否则 resumeTorrent 的 existing.torrent 查重会原样返回
-      // error 快照，续传变成永远「假成功」（点续传有反应但永远不重新发现 peer）
-      const t = task.torrent
-      task.progress = t.progress
-      task.downloadedBytes = t.downloaded
-      task.torrent = null
-      state.client.remove(t, { destroyStore: false }, () => {}).catch(() => {})
-      task.status = 'error'
-      task.error = '连接 90 秒未发现可用 peer：该种子当前大概率无人做种，可稍后续传重试'
-      broadcast('error', { type: 'error', infoHash: task.infoHash, message: task.error })
-    }
-  }, 90_000)
-
-  const snap = snapshot(task)
-  broadcast('metadata', { type: 'metadata', infoHash: task.infoHash, name: task.name, files: snap.files })
-  return snap
+    const snap = snapshot(task)
+    broadcast('metadata', { type: 'metadata', infoHash: task.infoHash, name: task.name, files: snap.files })
+    return snap
+  })()
+  inflightAdds.set(infoHash, promise)
+  // 清理挂 detached：finally 的新 promise 不能吞原 promise 的 rejection
+  void promise.finally(() => { inflightAdds.delete(infoHash) }).catch(() => {})
+  return promise
 }
 
 function snapshotFields(task) {
@@ -480,19 +495,25 @@ export async function resumeTorrent(infoHash) {
   return addTorrent({ magnetURI: task.magnetURI }, state.opts, state.broadcast)
 }
 
-export async function removeTorrent(infoHash, deleteData = false) {
-  const task = state.tasks.get(infoHash)
-  if (!task) return
-  if (task.torrent) await new Promise(r => task.torrent.destroy({ destroyStore: !!deleteData }, r))
-  else if (task.pendingTorrent) {
+/** 删除任务（引擎无关）：重启后 state=null 时任务元数据只在渲染层持久化 store——
+ * 照样广播 removed 让渲染层清行 + deleteData 时清磁盘缓存（root 由 main 传入 TORRENT_ROOT()，
+ * 不依赖 state.root）。task 存在 ⇒ state 存在（tasks 活在 state 上），pending 路径无需额外守卫。
+ * infoHash 在入口统一校验（非法输入含路径穿越早抛，先于任何 fs/引擎操作）。 */
+export async function removeTorrent(infoHash, deleteData = false, broadcastFn, root) {
+  validateInfoHash(infoHash)
+  const broadcast = broadcastFn ?? state?.broadcast
+  const task = state?.tasks.get(infoHash)
+  if (task?.torrent) await new Promise(r => task.torrent.destroy({ destroyStore: !!deleteData }, r))
+  else if (task?.pendingTorrent) {
     // 元数据等待期删除：pending 也得摘掉，否则它会在 client 里挂到超时才被清
     try { await state.client.remove(task.pendingTorrent, { destroyStore: !!deleteData }, () => {}) } catch { /* 已被销毁 */ }
   }
-  state.tasks.delete(infoHash)
+  if (task) state.tasks.delete(infoHash)
   if (deleteData) {
-    try { fs.rmSync(taskDir(infoHash), { recursive: true, force: true }) } catch { /* ignore */ }
+    const dir = path.join(root ?? state?.root ?? '', validateInfoHash(infoHash))
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* ignore */ }
   }
-  broadcast('removed', { type: 'removed', infoHash })
+  if (broadcast) broadcast('removed', { type: 'removed', infoHash })
 }
 
 /** 纯函数：超限时按 LRU 挑选待删 infoHash（active/播放中豁免；返回后 total 已按删除折算）。

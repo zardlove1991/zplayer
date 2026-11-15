@@ -1012,8 +1012,14 @@ describe('tmdbHitMatchesRelease（TMDB 搜索命中的文本关联校验）', ()
 })
 
 describe('隐私红线', () => {
-  it('useSync 不得引入 torrent-search（源配置与搜索历史永不出本机）', () => {
+  it('useSync 不得引入 torrent-search（同步引擎不触碰磁力域，域编排归 domains.ts）', () => {
     const source = readFileSync(new URL('../../sync/useSync.ts', import.meta.url), 'utf8')
     expect(source).not.toMatch(/torrent-search/)
+  })
+  it('同步快照含 sources、永不含 searchHistory（源配置已进同步域，历史仍仅本机）', () => {
+    const source = readFileSync(new URL('../../sync/domains.ts', import.meta.url), 'utf8')
+    expect(source).toContain("name: 'torrent-search'")
+    expect(source).toContain("listField: 'sources'")
+    expect(source).not.toMatch(/listField:\s*'searchHistory'/)
   })
 })

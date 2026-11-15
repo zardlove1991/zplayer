@@ -113,9 +113,9 @@ const USER_MUSIC_PLUGIN = {
 
 const LOAD_RESULT: AggregatePluginLoadResult = {
   manifest: { id: 'auto-refresh-test', name: '自动刷新测试', version: '0.0.1' },
-  total: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
-  added: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
-  skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
+  total: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 },
+  added: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 },
+  skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 },
 }
 
 /** 最小可应用清单：每类 1 条合法数据 + 1 个 comic/music builtin。 */
@@ -249,9 +249,9 @@ describe('aggregate-plugin loader', () => {
     const result = await applyAggregatePlugin(APPLY_MANIFEST as any)
 
     const musicStore = useMusicPluginStore()
-    expect(result.total).toEqual({ novel: 1, comic: 2, video: 1, live: 1, music: 1, audio: 0 })
-    expect(result.added).toEqual({ novel: 1, comic: 2, video: 1, live: 1, music: 1, audio: 0 })
-    expect(result.skipped).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 })
+    expect(result.total).toEqual({ novel: 1, comic: 2, video: 1, live: 1, music: 1, audio: 0, torrent: 0 })
+    expect(result.added).toEqual({ novel: 1, comic: 2, video: 1, live: 1, music: 1, audio: 0, torrent: 0 })
+    expect(result.skipped).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 })
     expect(musicStore.enabledBuiltinKeys.sort()).toEqual(['netease'])
     expect(getAllMusicPlatforms().map(p => p.source)).toContain('netease')
     expect(musicStore.plugins).toHaveLength(0)
@@ -362,7 +362,7 @@ describe('aggregate-plugin loader', () => {
 
     // 第二次加载：novel/comic 内容未变不重写，video/music 按 hash/id 去重，全部 skipped
     const second = await applyAggregatePlugin(PARTIAL_BAD_MANIFEST as any)
-    expect(second.added).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 })
+    expect(second.added).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 })
     // 第二次导入：内容未变/已存在/坏条目都算 skipped
     expect(second.skipped.novel).toBe(2)
     expect(second.skipped.comic).toBe(4) // 规则 LWW + 坏规则 + builtin 已启用 + 非法 builtin
@@ -385,7 +385,7 @@ describe('loadAggregatePlugin 304 未变化', () => {
     const result = await loadAggregatePlugin(getter, CONFIG as any, 'zplayer-aggregate.js')
     expect(getter).toHaveBeenCalledOnce()
     expect(result.manifest.id).toBe('aggregate-unchanged')
-    expect(result.added).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 })
+    expect(result.added).toEqual({ novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 })
   })
 
   it('getter 返回 null（文件不存在）→ 仍抛「请先构建并上传」', async () => {

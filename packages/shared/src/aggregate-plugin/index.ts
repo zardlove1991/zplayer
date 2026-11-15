@@ -16,6 +16,9 @@ import { BUILTIN_AUDIO_SOURCES, enableBuiltinKeys as enableAudioBuiltinKeys, pru
 import type { IptvImportResult } from '../live'
 import { isWebDAVConfigured, type WebDAVConfig } from '../core/webdav'
 import type { IptvSource } from '../live'
+import { useTorrentSearchStore } from '../torrent-search'
+import { normalizeTorrentEngineRule } from '../torrent-search/web-rule'
+import type { TorrentSearchSourceConfig } from '../torrent-search/types'
 
 export const AGGREGATE_PLUGIN_PLATFORM = 'zplayer-aggregate'
 export const DEFAULT_AGGREGATE_FILENAME = 'zplayer-aggregate.js'
@@ -26,6 +29,9 @@ export interface AggregatePluginManifest {
   id?: string
   name?: string
   version?: string
+  /** 插件构建时间戳（插件导入 LWW 的 incoming.updatedAt；缺省取导入时刻 Date.now()）。
+   * 缺省（老清单无 builtAt）时主仓库回退 Date.now() ⇒ 每次重拉都覆盖本地编辑/开关——插件清单务必带 builtAt */
+  builtAt?: number
   sources?: {
     novel?: unknown[]
     comic?: unknown[]
@@ -44,6 +50,8 @@ export interface AggregatePluginManifest {
       设计同 musicBuiltins / comicBuiltins：plugin 推 key，主程序按白名单校验后启用对应 adapter。
     */
     audioBuiltins?: Array<{ key: string, name?: string }>
+    /** 磁力网页源（纸鸢磁力引擎条目 + 包装 id/name/enabled；toValidTorrentSource 校验后 upsert 到 torrent-search store） */
+    torrent?: unknown[]
   }
 }
 
@@ -54,6 +62,7 @@ export interface AggregatePluginStats {
   live: number
   music: number
   audio: number
+  torrent: number
 }
 
 export interface AggregatePluginLoadResult {
@@ -78,7 +87,7 @@ export function setAggregateLiveImporter(fn: AggregateLiveImporter | null) {
 }
 
 function emptyStats(): AggregatePluginStats {
-  return { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 }
+  return { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 }
 }
 
 /** createAdapter 支持的 Site.type 集合，用于远程清单逐条校验。 */
@@ -116,6 +125,29 @@ function toValidSite(item: unknown): Site | null {
   }
 }
 
+/** 把清单 torrent 条目归一化为 web 源配置，非法返回 null（计入 skipped）。
+ * 清单条目 = 纸鸢磁力引擎条目 + 包装字段（id 必填、name/enabled 可选）；
+ * 外部跳转型（isExternalEngine）与缺 stepConfig.parser.itemFields.title 的条目不导入。 */
+function toValidTorrentSource(item: unknown, builtAt: number): TorrentSearchSourceConfig | null {
+  const e = item as Record<string, unknown>
+  if (!e || typeof e !== 'object') return null
+  if (typeof e.id !== 'string' || !e.id) return null
+  if (e.isExternalEngine === true) return null
+  const engineUrl = typeof e.engineUrl === 'string' ? e.engineUrl : ''
+  const rule = normalizeTorrentEngineRule(engineUrl, e.stepConfig)
+  if (!rule) return null
+  const safeName = (v: unknown) => (typeof v === 'string' && v.trim() ? v : '')
+  return {
+    id: e.id,
+    name: safeName(e.name) || safeName(e.engineName) || '未命名磁力源',
+    kind: 'web',
+    baseURL: engineUrl,
+    rule,
+    enabled: e.enabled !== false,
+    updatedAt: builtAt,
+  }
+}
+
 /**
  * 沙箱执行插件代码并校验为聚合清单。
  * 复用 MusicFree 插件沙箱（Function + module.exports），只读不注册为音乐平台。
@@ -141,6 +173,7 @@ export function parseAggregatePlugin(code: string, path: string): AggregatePlugi
  *   升级原子化：失败保留旧插件；清单不再下发的聚合托管插件自动卸载）
  *   + musicBuiltins 内置音乐适配器开关批量 enableBuiltinKeys
  * - live：经各端 setAggregateLiveImporter 注册的回调写入 IPTV store（按 id upsert）
+ * - torrent：纸鸢磁力网页源校验归一后 upsert 到 torrent-search store（按 id upsert + LWW）
  */
 export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promise<AggregatePluginLoadResult> {
   const novelStore = useNovelSourceStore()
@@ -224,6 +257,16 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
   }
   const skippedVideo = videoSources.length - validVideoSources.length
 
+  // 磁力网页源：先归一化（非法条目计入 skipped），total 按清单条目数计
+  const rawTorrentSources = Array.isArray(raw.sources?.torrent) ? raw.sources.torrent : []
+  const builtAt = typeof raw.builtAt === 'number' && raw.builtAt > 0 ? raw.builtAt : Date.now()
+  const validTorrentSources: TorrentSearchSourceConfig[] = []
+  for (const item of rawTorrentSources) {
+    const src = toValidTorrentSource(item, builtAt)
+    if (src) validTorrentSources.push(src)
+  }
+  const skippedTorrent = rawTorrentSources.length - validTorrentSources.length
+
   const result: AggregatePluginLoadResult = {
     manifest: { id: raw.id ?? '', name: raw.name ?? '聚合插件', version: raw.version ?? '' },
     total: {
@@ -233,6 +276,7 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
       live: liveSources.length,
       music: musicSources.length + musicBuiltinSources.length,
       audio: rawAudioSources.length,
+      torrent: rawTorrentSources.length,
     },
     added: emptyStats(),
     skipped: emptyStats(),
@@ -407,6 +451,18 @@ export async function applyAggregatePlugin(raw: AggregatePluginManifest): Promis
     console.warn('[aggregate-plugin] audio builtins enable failed:', e)
   }
 
+  // 磁力网页源（纸鸢磁力引擎规则，upsert 到 torrent-search store；清单是插件源的唯一事实源，
+  // 本地编辑靠 LWW（清单 builtAt vs 用户 updatedAt）不被重拉回滚）
+  try {
+    const imported = useTorrentSearchStore().importWebSources(validTorrentSources)
+    result.added.torrent = imported.added
+    result.skipped.torrent = skippedTorrent + imported.skipped
+  }
+  catch (e) {
+    console.warn('[aggregate-plugin] torrent import failed:', e)
+    result.skipped.torrent = rawTorrentSources.length
+  }
+
   return result
 }
 
@@ -428,9 +484,9 @@ export async function loadAggregatePlugin(
   if (code === '') {
     return {
       manifest: { id: 'aggregate-unchanged', name: '插件未变化', version: '0' },
-      total: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
-      added: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
-      skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0 },
+      total: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 },
+      added: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 },
+      skipped: { novel: 0, comic: 0, video: 0, live: 0, music: 0, audio: 0, torrent: 0 },
     }
   }
   const raw = parseAggregatePlugin(code, `webdav:${filename}`)
@@ -441,7 +497,7 @@ export async function loadAggregatePlugin(
   const added = result.added
   settingStore.updateAggregatePlugin({
     lastLoadedAt: Date.now(),
-    lastStats: `小说 ${added.novel} / 漫画 ${added.comic} / 视频 ${added.video} / 直播 ${added.live} / 音乐 ${added.music} / 听书 ${added.audio}`,
+    lastStats: `小说 ${added.novel} / 漫画 ${added.comic} / 视频 ${added.video} / 直播 ${added.live} / 音乐 ${added.music} / 听书 ${added.audio} / 磁力 ${added.torrent}`,
   })
   return result
 }

@@ -13,10 +13,13 @@ const props = defineProps<{
   result: TorrentSearchResult
   /** TMDB 元数据增强（海报/标题/评分/简介），由父层异步补齐；缺省 = 纯种子信息 */
   meta?: TorrentMeta
+  /** 两跳懒解析进行中（父层抓详情页取磁力）：两个动作按钮进入「解析中…」禁用态 */
+  resolving?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'download', result: TorrentSearchResult): void
+  (e: 'copy', result: TorrentSearchResult): void
 }>()
 
 function fmtBytes(n?: number): string {
@@ -67,6 +70,15 @@ async function copyText(text?: string) {
     // 剪贴板不可用：明确反馈失败，避免「点了没反应」被当成功能坏掉
     showToast({ title: '复制失败，请检查系统剪贴板权限' })
   }
+}
+
+/** 复制磁力：已有 magnetURI 直接复制；两跳行（downloadable 但无 magnetURI）交父层懒解析 */
+async function onCopy() {
+  if (props.result.magnetURI) {
+    await copyText(props.result.magnetURI)
+    return
+  }
+  emit('copy', props.result)
 }
 
 function openPage(url: string) {
@@ -125,6 +137,7 @@ function openPage(url: string) {
       <button
         v-if="result.downloadable"
         class="act-dl"
+        :disabled="resolving"
         title="加入磁力下载（后台下载，可在 设置 → 磁力下载 查看）"
         @click="emit('download', props.result)"
       >
@@ -133,15 +146,15 @@ function openPage(url: string) {
           <polyline points="7 10 12 15 17 10" />
           <line x1="12" y1="15" x2="12" y2="3" />
         </svg>
-        添加下载
+        {{ resolving ? '解析中…' : '添加下载' }}
       </button>
       <button v-else class="act-dl" disabled title="该结果没有可下载的磁力链接，可尝试打开详情页">添加下载</button>
-      <button v-if="result.magnetURI" class="act-copy" title="复制磁力链接" @click="copyText(result.magnetURI)">
+      <button v-if="result.magnetURI || result.downloadable" class="act-copy" :disabled="resolving" title="复制磁力链接" @click="onCopy">
         <svg class="act-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect width="14" height="14" x="8" y="8" rx="2" />
           <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
         </svg>
-        复制磁力
+        {{ resolving ? '解析中…' : '复制磁力' }}
       </button>
       <button v-if="result.pageUrl" class="act-copy" title="在浏览器打开详情页" @click="openPage(result.pageUrl)">
         <svg class="act-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -241,7 +254,8 @@ function openPage(url: string) {
   line-height: 1.6;
   color: var(--text-secondary);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  /* 简介只给一行提示，全文走 title tooltip（两行占卡片近半高度，行卡被简介撑高） */
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -299,6 +313,7 @@ function openPage(url: string) {
   transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .act-copy:hover { background: var(--bg-hover); color: var(--text-primary); }
+.act-copy:disabled { opacity: 0.5; cursor: not-allowed; }
 .act-icon { width: 13px; height: 13px; flex-shrink: 0; }
 
 /* 0 做种的种子：整行轻微弱化但仍可操作 */

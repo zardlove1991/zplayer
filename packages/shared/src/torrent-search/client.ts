@@ -16,8 +16,9 @@
 import { XMLParser } from 'fast-xml-parser'
 import { formatDisplayDatetime, formatUnixDatetime, normalizeHttpBaseUrl, proxyUrl, useHttpClient } from '../core'
 import { panSearch, PanError } from '../pan/client'
+import { searchWeb } from './web-rule'
 import { APIBAY_DEFAULT_BASE_URL, TORRENT_CATEGORY_LABELS } from './types'
-import type { TorrentSearchResult, TorrentSearchSourceKind } from './types'
+import type { TorrentEngineRule, TorrentSearchResult, TorrentSearchSourceKind } from './types'
 
 export type TorrentSearchErrorKind = 'config' | 'auth' | 'http' | 'network' | 'parse'
 
@@ -685,10 +686,17 @@ export async function searchPansou(
 
 /** 源 id → 协议分发（store 持有的 kind 决定走哪个适配器） */
 export function searchSource(
-  config: { id: string, name: string, kind: TorrentSearchSourceKind, baseURL: string, apiKey?: string },
+  config: { id: string, name: string, kind: TorrentSearchSourceKind, baseURL: string, apiKey?: string, rule?: TorrentEngineRule },
   kw: string,
   options: { timeout?: number } = {},
 ): Promise<TorrentSearchResult[]> {
+  if (config.kind === 'web') {
+    return searchWeb(
+      { rule: config.rule as TorrentEngineRule, baseURL: config.baseURL, sourceId: config.id, sourceName: config.name },
+      kw,
+      options,
+    )
+  }
   if (config.kind === 'torznab') {
     return searchTorznab(
       { endpoint: config.baseURL, apiKey: config.apiKey, sourceId: config.id, sourceName: config.name },

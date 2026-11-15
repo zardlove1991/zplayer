@@ -25,7 +25,7 @@ describe('sync 隐私排除表', () => {
 
   it('排除表覆盖已知敏感模块', () => {
     const names = SYNC_PRIVACY_EXCLUSIONS.map(e => e.module)
-    for (const required of ['emby', 'tvbox', 'torrent-search', 'news', 'pan']) {
+    for (const required of ['emby', 'tvbox', 'torrent-search-history', 'news', 'pan']) {
       expect(names, `排除表缺少 ${required}`).toContain(required)
     }
   })
@@ -53,7 +53,11 @@ describe('sync 隐私排除表', () => {
       expect(excluded.has(name), `同步域 ${name} 与隐私排除模块冲突`).toBe(false)
     }
     // pan Token 零护栏的运行时补齐：pan store 永不出现在快照里
-    expect(Object.keys(exportStoresFromDomains())).not.toContain('pan')
+    const snap = exportStoresFromDomains() as any
+    expect(Object.keys(snap)).not.toContain('pan')
+    // 磁力搜索历史永不出本机（源配置已进同步域 'torrent-search'，历史仍本地）
+    expect(Object.keys(snap)).not.toContain('searchHistory')
+    expect(JSON.stringify(snap['torrent-search'] ?? {})).not.toContain('searchHistory')
   })
 
   it('emby 站点指针不进同步快照（凭据仅本机，mobile/TV 收到即死源）', () => {

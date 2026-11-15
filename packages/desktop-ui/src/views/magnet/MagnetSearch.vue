@@ -6,8 +6,8 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { useRouter } from 'vue-router'
 import { NAlert, NEmpty, NSkeleton, NTag } from 'naive-ui'
 import {
-  TORRENT_SOURCE_KIND_LABELS, shouldEnrichResult, splitTorrentResultsByRelevance,
-  useTorrentMeta, useTorrentSearch, useTorrentSearchStore,
+  magnetFromInfohash, TORRENT_SOURCE_KIND_LABELS, resolveWebMagnet, shouldEnrichResult,
+  splitTorrentResultsByRelevance, useTorrentMeta, useTorrentSearch, useTorrentSearchStore,
 } from '@zplayer/shared/torrent-search'
 import type { TorrentSearchResult } from '@zplayer/shared/torrent-search'
 import type { TorrentSourceState } from '@zplayer/shared/torrent-search'
@@ -48,7 +48,11 @@ const { metas, ensureMeta } = useTorrentMeta(() => tmdbKey.value)
 // pansou 的 TG 全文搜索常返回「消息里提到过关键词」的磁力，挂着不折叠会淹没真正相关的结果
 const grouped = computed(() => splitTorrentResultsByRelevance(results.value, lastKw.value))
 const showWeak = ref(false)
-watch(results, (list) => {
+watch(results, (list, old) => {
+  // S-2 审核修复：原位回写（两跳解析补 magnetURI）长度与首 key 都不变，不重置 showWeak/不重复 ensureMeta；
+  // 新搜索/重试落地（长度或首 key 变化）才重置
+  const isNewBatch = !old || list.length !== old.length || list[0]?.key !== old[0]?.key
+  if (!isNewBatch) return
   showWeak.value = false
   if (list.length) ensureMeta(grouped.value.related.filter(r => shouldEnrichResult(r, lastKw.value)))
 })
@@ -82,11 +86,67 @@ function openExternal(url: string) {
     .catch(() => window.open(url, '_blank', 'noopener'))
 }
 
+// ── 两跳懒解析（web 源 rule.parser.nextStep）：复制/下载时才抓详情页取磁力 ──
+// S-1 审核修复：在途解析登记共享 Promise（同 key 双击两击拿到同一结果），不再把第二击拒成「解析失败」
+const resolvingPromises = ref<Record<string, Promise<string | null>>>({})
+
+/** 需要解析则解析，否则直取；成功回写 results 里对应条目的 magnetURI（下次直取） */
+function resolveMagnetIfNeeded(result: TorrentSearchResult): Promise<string | null> {
+  if (result.magnetURI) return Promise.resolve(result.magnetURI)
+  // P1-1 审核修复：仅 infoHash 无 magnetURI 的 web 结果（downloadable=true 但列表页不给磁力）
+  // 直接合成最小 magnet（与 torznab/apibay 同语义），不再误入「解析失败」分支
+  if (result.infoHash) return Promise.resolve(magnetFromInfohash(result.infoHash, result.name) ?? null)
+  const source = store.sources.find(s => s.id === result.sourceId)
+  if (!source || source.kind !== 'web' || !source.rule?.parser.nextStep || !result.pageUrl) return Promise.resolve(null)
+  const existing = resolvingPromises.value[result.key]
+  if (existing) return existing
+  const promise = (async () => {
+    try {
+      const magnet = await resolveWebMagnet({ rule: source.rule!, baseURL: source.baseURL }, result)
+      if (magnet) {
+        results.value = results.value.map(r => (r.key === result.key ? { ...r, magnetURI: magnet } : r))
+      }
+      return magnet
+    }
+    finally {
+      const next = { ...resolvingPromises.value }
+      delete next[result.key]
+      resolvingPromises.value = next
+    }
+  })()
+  resolvingPromises.value = { ...resolvingPromises.value, [result.key]: promise }
+  return promise
+}
+
+async function onCopy(result: TorrentSearchResult) {
+  const magnet = await resolveMagnetIfNeeded(result)
+  if (!magnet) {
+    showToast({ title: '磁力解析失败（详情页不可达或已变化）' })
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(magnet)
+    showToast({ title: '已复制磁力链接' })
+  }
+  catch {
+    showToast({ title: '复制失败，请检查系统剪贴板权限' })
+  }
+}
+
 // ── 磁力 → 接入既有磁力下载链路（rarest 策略：吞吐优先批量下载，与网盘搜索磁力行一致）──
 async function onDownload(result: TorrentSearchResult) {
-  if (!result.magnetURI) return
+  // S-3 审核修复：legacyServices 是 torrent-service 所在的 legacy 桥能力位，Tauri 壳未接下载链路
+  if (!getDesktopPlatform().capabilities.legacyServices) {
+    showToast({ title: '当前壳不支持磁力下载（Tauri 壳下载链路未接）' })
+    return
+  }
+  const magnet = await resolveMagnetIfNeeded(result)
+  if (!magnet) {
+    showToast({ title: '磁力解析失败（详情页不可达或已变化）' })
+    return
+  }
   try {
-    await addTorrent({ magnetURI: result.magnetURI }, { strategy: 'rarest' })
+    await addTorrent({ magnetURI: magnet }, { strategy: 'rarest' })
     showToast({ title: '已加入磁力下载' })
   }
   catch (err) {
@@ -113,6 +173,10 @@ const sourceChips = computed(() => store.enabledTargets.map((src) => {
 }))
 const doneCount = computed(() => sourceChips.value.filter(c => c.status === 'done').length)
 const pendingCount = computed(() => sourceChips.value.length - doneCount.value)
+
+/** 失败源优先收拢：失败 chips 常显（可重试），正常源收进状态 pill；展开看全部（单行横滚） */
+const failedChips = computed(() => sourceChips.value.filter(c => c.status === 'error'))
+const sourcesExpanded = ref(false)
 
 /** 状态点语义色：done 绿 / pending accent / error 红 / idle 置灰 */
 function chipDotClass(status: string): string {
@@ -208,31 +272,63 @@ const emptyText = computed(() => {
       </div>
     </n-alert>
 
-    <!-- 源状态 chips（有搜索动作时）：逐源状态一目了然，失败源点击重试 -->
+    <!-- 源状态条（有搜索动作时）：收起态只常显失败源 chips（可重试）+ 状态 pill + 展开钮；
+         展开态全部 chips 单行横向滚动。31 源常态信息（N 条 · M/K 源完成）在状态 pill，不再三行铺满 -->
     <div v-if="store.hasAnySource && lastKw" class="source-bar flex-shrink-0" role="status" aria-live="polite">
-      <button
-        v-for="chip in sourceChips"
-        :key="chip.id"
-        class="src-chip"
-        :class="[`src-chip--${chip.status}`]"
-        :title="chip.status === 'error' ? `${chip.message ?? '搜索失败'}（点击重试）` : chip.kindLabel"
-        :disabled="loading || chip.status !== 'error'"
-        @click="retrySource(chip.id)"
-      >
-        <span class="chip-dot" :class="chipDotClass(chip.status)" />
-        <span class="chip-name">{{ chip.name }}</span>
-        <span class="chip-count" :class="{ 'has-count': chip.count > 0 }">
-          {{ chip.status === 'pending' ? '搜索中…'
-            : chip.status === 'done' ? `${chip.count} 条`
-              : chip.status === 'idle' ? '未参与'
-                : '失败' }}
+      <!-- 收起态：失败源 chips（无失败源时 v-for 自然空渲染，无占位） -->
+      <template v-if="!sourcesExpanded">
+        <button
+          v-for="chip in failedChips"
+          :key="chip.id"
+          class="src-chip"
+          :class="[`src-chip--${chip.status}`]"
+          :title="chip.status === 'error' ? `${chip.message ?? '搜索失败'}（点击重试）` : chip.kindLabel"
+          :disabled="loading || chip.status !== 'error'"
+          @click="retrySource(chip.id)"
+        >
+          <span class="chip-dot" :class="chipDotClass(chip.status)" />
+          <span class="chip-name">{{ chip.name }}</span>
+          <span class="chip-count" :class="{ 'has-count': chip.count > 0 }">
+            {{ chip.status === 'pending' ? '搜索中…'
+              : chip.status === 'done' ? `${chip.count} 条`
+                : chip.status === 'idle' ? '未参与'
+                  : '失败' }}
+          </span>
+        </button>
+        <span class="head-spacer" />
+        <span v-if="statusPill" class="status-pill" role="status" aria-live="polite">
+          <span class="pill-dot" :class="statusPillDotClass" />
+          {{ statusPill }}
         </span>
-      </button>
-      <span class="head-spacer" />
-      <span v-if="statusPill" class="status-pill" role="status" aria-live="polite">
-        <span class="pill-dot" :class="statusPillDotClass" />
-        {{ statusPill }}
-      </span>
+        <button class="src-toggle" :title="`查看全部 ${sourceChips.length} 个源状态`" @click="sourcesExpanded = true">
+          全部 {{ sourceChips.length }} 源 <span class="toggle-caret">▾</span>
+        </button>
+      </template>
+      <!-- 展开态：全部源 chips 单行横向滚动（chip 自带计数，status-pill 冗余不再显示） -->
+      <template v-else>
+        <div class="chip-scroll">
+          <button
+            v-for="chip in sourceChips"
+            :key="chip.id"
+            class="src-chip"
+            :class="[`src-chip--${chip.status}`]"
+            :title="chip.status === 'error' ? `${chip.message ?? '搜索失败'}（点击重试）` : chip.kindLabel"
+            :disabled="loading || chip.status !== 'error'"
+            @click="retrySource(chip.id)"
+          >
+            <span class="chip-dot" :class="chipDotClass(chip.status)" />
+            <span class="chip-name">{{ chip.name }}</span>
+            <span class="chip-count" :class="{ 'has-count': chip.count > 0 }">
+              {{ chip.status === 'pending' ? '搜索中…'
+                : chip.status === 'done' ? `${chip.count} 条`
+                  : chip.status === 'idle' ? '未参与'
+                    : '失败' }}
+            </span>
+          </button>
+        </div>
+        <span class="head-spacer" />
+        <button class="src-toggle" @click="sourcesExpanded = false">收起 <span class="toggle-caret">▴</span></button>
+      </template>
       <button class="add-src" title="添加 Torznab / torrents-csv 自建源" @click="goSettings">
         <svg class="add-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M5 12h14" />
@@ -307,6 +403,8 @@ const emptyText = computed(() => {
           :key="result.key"
           :result="result"
           :meta="metas[result.key]"
+          :resolving="Boolean(resolvingPromises[result.key])"
+          @copy="onCopy"
           @download="onDownload"
         />
         <button
@@ -322,6 +420,8 @@ const emptyText = computed(() => {
             :key="result.key"
             :result="result"
             :meta="metas[result.key]"
+            :resolving="Boolean(resolvingPromises[result.key])"
+            @copy="onCopy"
             @download="onDownload"
           />
         </template>
@@ -332,6 +432,8 @@ const emptyText = computed(() => {
           :key="result.key"
           :result="result"
           :meta="metas[result.key]"
+          :resolving="Boolean(resolvingPromises[result.key])"
+          @copy="onCopy"
           @download="onDownload"
         />
       </template>
@@ -431,6 +533,39 @@ const emptyText = computed(() => {
 }
 .add-src:hover { background: var(--accent-bg); }
 .add-icon { width: 12px; height: 12px; }
+
+/* 源状态条收拢/展开切换（与 src-chip/status-pill 同族） */
+.src-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+.src-toggle:hover { border-color: var(--border-hover); color: var(--text-primary); background: var(--bg-hover); }
+.src-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.toggle-caret { font-size: 10px; opacity: 0.7; }
+.chip-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.chip-scroll .src-chip { flex-shrink: 0; }
+.chip-scroll::-webkit-scrollbar { height: 4px; }
+.chip-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
 
 /* 内置聚合服务拉起态（与 PanSearch 同款） */
 .center-area {
@@ -532,7 +667,7 @@ const emptyText = computed(() => {
 .history-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
 
 /* 桌面/触屏通用：去掉双击缩放延迟 */
-.guide-link, .src-chip, .history-clear, .history-close, .history-tag { touch-action: manipulation; }
+.guide-link, .src-chip, .src-toggle, .history-clear, .history-close, .history-tag { touch-action: manipulation; }
 
 /* 滚动区 + 结果流 */
 .scroll-area {
@@ -635,7 +770,7 @@ const emptyText = computed(() => {
 .sk-actions { flex-shrink: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .src-chip, .history-clear, .history-close, .weak-toggle { transition: none; }
+  .src-chip, .src-toggle, .history-clear, .history-close, .weak-toggle { transition: none; }
   .provision-spinner { animation-duration: 1.6s; }
 }
 </style>

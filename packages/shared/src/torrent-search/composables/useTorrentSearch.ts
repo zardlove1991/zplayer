@@ -9,7 +9,7 @@ import type { Ref, ShallowRef } from 'vue'
 import { searchApibay, searchPansou, searchSource, TorrentSearchError, mergeSearchResults } from '../client'
 import type { TorrentSearchErrorKind } from '../client'
 import { BUILTIN_APIBAY_SOURCE, BUILTIN_PANSOU_SOURCE } from '../types'
-import type { TorrentSearchResult, TorrentSearchSourceKind } from '../types'
+import type { TorrentEngineRule, TorrentSearchResult, TorrentSearchSourceKind } from '../types'
 import { useTorrentSearchStore } from '../stores/torrent-search'
 // 内置聚合源的服务地址/令牌跟网盘搜索页同一份配置（pansou 实例全局唯一），实时取避免双写漂移
 import { usePanStore } from '../../pan/stores/pan'
@@ -25,21 +25,17 @@ export interface TorrentSourceState {
   kind?: TorrentSearchErrorKind
 }
 
-/** 参与搜索的目标源（内置聚合源或用户自建源；baseURL/apiKey 仅自建源携带） */
+/** 参与搜索的目标源（内置聚合源或用户自建源；baseURL/apiKey/rule 仅按 kind 携带） */
 export interface TorrentSearchTarget {
   id: string
   name: string
   kind: TorrentSearchSourceKind
   baseURL?: string
   apiKey?: string
+  rule?: TorrentEngineRule
 }
 
 let searchSeq = 0
-
-/** 做种数降序（未知沉底）；Array.prototype.sort 稳定，同热度保持先到先得 */
-function sortBySeeders(list: TorrentSearchResult[]): TorrentSearchResult[] {
-  return [...list].sort((a, b) => (b.seeders ?? -1) - (a.seeders ?? -1))
-}
 
 /** 关键词分词：拉丁词/数字串（≥2 位）+ CJK 连续串（≥2 字），供相关性计分 */
 function keywordTokens(kw: string): string[] {
@@ -150,6 +146,7 @@ export function useTorrentSearch() {
             kind: source.kind,
             baseURL: source.baseURL ?? '',
             apiKey: source.apiKey,
+            rule: source.rule,
           },
           kw,
         )

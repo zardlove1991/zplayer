@@ -951,7 +951,7 @@ ipcMain.handle('zplayer:torrent:add', async (_event, input) => {
 ipcMain.handle('zplayer:torrent:list', async () => listTorrents())
 ipcMain.handle('zplayer:torrent:pause', async (_event, { infoHash }) => pauseTorrent(infoHash))
 ipcMain.handle('zplayer:torrent:resume', async (_event, { infoHash }) => resumeTorrent(infoHash))
-ipcMain.handle('zplayer:torrent:remove', async (_event, { infoHash, deleteData }) => removeTorrent(infoHash, !!deleteData))
+ipcMain.handle('zplayer:torrent:remove', async (_event, { infoHash, deleteData }) => removeTorrent(infoHash, !!deleteData, broadcastTorrentEvent, TORRENT_ROOT()))
 ipcMain.handle('zplayer:torrent:pick-file', async () => {
   const result = await showOpenDialogSafe({
     properties: ['openFile'],

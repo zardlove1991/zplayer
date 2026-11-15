@@ -65,6 +65,7 @@ import {
 
 // comic stores
 import { useComicBookshelfStore } from '../comic/stores/comic-bookshelf'
+import { useTorrentSearchStore } from '../torrent-search/stores/torrent-search'
 import { useComicHistoryStore, MAX_HISTORY as COMIC_HISTORY_MAX } from '../comic/stores/comic-history'
 import { useComicSettingStore } from '../comic/stores/comic-setting'
 
@@ -226,7 +227,7 @@ export const SYNC_PRIVACY_EXCLUSIONS: ReadonlyArray<{
 }> = [
   { module: 'emby', pattern: /emby/i, reason: '服务器凭据（accessToken/userId）仅存本机 emby store' },
   { module: 'tvbox', pattern: /tvbox/, reason: '订阅列表只存本机' },
-  { module: 'torrent-search', pattern: /torrent-search/, reason: '源配置与搜索历史永不出本机' },
+  { module: 'torrent-search-history', pattern: /searchHistory/, reason: '磁力搜索历史永不出本机' },
   { module: 'news', pattern: /['"]\.\.\/news|@zplayer\/shared\/news/, reason: '订阅配置永不出本机' },
   { module: 'pan', pattern: /['"]\.\.\/pan|@zplayer\/shared\/pan/, reason: '网盘 Token 永不出本机' },
 ]
@@ -534,6 +535,20 @@ export const SYNC_DOMAINS: SyncDomainDef[] = [
     write: items => { useIntroSkipStore().items = items },
     key: s => s.id,
     ts: s => s.updatedAt || 0,
+  },
+  // ---- 磁力网页源（纸鸢磁力规则引擎的源配置）。只同步 sources 不含 searchHistory——
+  // ---- 历史仍在 SYNC_PRIVACY exclusions（module 'torrent-search-history'）。
+  // ---- 凭据面：torznab apiKey 是用户自己的 Jackett/Prowlarr 凭据，存用户自己的 WebDAV/Gist
+  // ----（与 player 标量域同步 opensubtitlesApiKey 同先例），不经过任何第三方。
+  {
+    kind: 'collection',
+    name: 'torrent-search',
+    listField: 'sources',
+    list: () => useTorrentSearchStore().sources,
+    write: items => { useTorrentSearchStore().sources = items },
+    key: s => s.id,
+    ts: s => s.updatedAt || 0,
+    normalizeRemote: r => ({ ...r, updatedAt: r.updatedAt || 0 }),
   },
 ]
 
