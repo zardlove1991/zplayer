@@ -48,17 +48,13 @@ const navGroups: Array<{ label?: string, items: Array<{ path: string, icon: stri
     label: '音乐',
     items: [
       { path: '/music', icon: 'music', label: '音乐库' },
-      { path: '/music/search', icon: 'search', label: '音乐搜索' },
       { path: '/music/mine', icon: 'heart', label: '我的音乐' },
     ],
   },
   {
     label: '漫画',
     items: [
-      { path: '/comic', icon: 'book-open', label: '漫画库' },
-      { path: '/comic/category', icon: 'layout-grid', label: '漫画分类' },
-      { path: '/comic/search', icon: 'search', label: '漫画搜索' },
-      { path: '/comic/ranking', icon: 'star', label: '漫画排行' },
+      { path: '/comic', icon: 'book-open', label: '漫画' },
       { path: '/comic/shelf', icon: 'library', label: '书架' },
       { path: '/comic/history', icon: 'clock', label: '阅读历史' },
     ],
@@ -67,7 +63,6 @@ const navGroups: Array<{ label?: string, items: Array<{ path: string, icon: stri
     label: '小说',
     items: [
       { path: '/novel', icon: 'book', label: '小说库' },
-      { path: '/novel/search', icon: 'search', label: '小说搜索' },
       { path: '/novel/shelf', icon: 'library', label: '书架' },
       { path: '/novel/history', icon: 'clock', label: '阅读历史' },
     ],

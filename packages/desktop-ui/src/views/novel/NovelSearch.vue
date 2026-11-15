@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 小说搜索页（redesign 收编顶栏）：标题与搜索上收顶栏（pageNav.search 缝注册 NovelSearchField，
 // 状态经 useNovelSearchTrigger 总线共享），页面只剩历史/警告/结果列表。
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, shallowRef } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, shallowRef, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { NEmpty, NIcon, NTag } from 'naive-ui'
 import { WarningOutline } from '@vicons/ionicons5'
 import {
@@ -15,6 +15,7 @@ import {
 import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { useNovelSearchTrigger } from '@/composables/useNovelSearchTrigger'
 import NovelSearchField from '@/components/novel/NovelSearchField.vue'
+import NovelSearchResultCard from '@/components/novel/NovelSearchResultCard.vue'
 
 defineOptions({ name: 'NovelSearch' })
 
@@ -22,6 +23,7 @@ const HISTORY_KEY = '__novel_search_history__'
 const HISTORY_MAX = 20
 
 const router = useRouter()
+const route = useRoute()
 const settingStore = useNovelSettingStore()
 
 // ── 搜索触发上收顶栏（pageNav.search 缝）：keyword/searched 经总线与 NovelSearchField 共享 ──
@@ -32,7 +34,11 @@ function syncPageNav() {
   setPageNav({ title: '小说搜索', midTitle: '小说中心', midTarget: '/novel', search: NovelSearchField })
 }
 onMounted(syncPageNav)
-onActivated(syncPageNav)
+onActivated(() => {
+  syncPageNav()
+  // KeepAlive 回切后 setup 期注册已过期，重挂本页编排（last-activated searcher wins）
+  registerSearcher(doSearch)
+})
 onDeactivated(() => clearPageNav())
 onBeforeUnmount(() => {
   registerSearcher(null)
@@ -140,9 +146,17 @@ function openBook(result: MergedSearchResult) {
 // 搜索触发（输入/回车）已上收顶栏字段组件；总线注册本页搜索编排
 registerSearcher(doSearch)
 
+// KeepAlive 缓存后 route.query.q 变化不会重新触发 setup/onMounted，需显式监听
+// （ComicSearch 同款接力：库页 goSearch 带词跳转 / 库页顶栏搜索字段深链入口）
+watch(() => route.query.q, (q) => {
+  if (typeof q === 'string' && q.trim()) doSearch(q)
+})
+
 onMounted(() => {
   loadHistory()
-  keyword.value = settingStore.lastSearchKeyword || ''
+  // 冷启动深链 /novel/search?q=X：query 优先；无 q 才回填上次关键词
+  if (route.query.q) doSearch(String(route.query.q))
+  else keyword.value = settingStore.lastSearchKeyword || ''
 })
 </script>
 

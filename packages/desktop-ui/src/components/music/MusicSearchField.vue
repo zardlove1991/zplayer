@@ -3,7 +3,7 @@
 // 状态经 useMusicSearchTrigger 总线与页面共享（keyword/hasSubmitted 单例；doSearch 委托页面实现）。
 // 联想数据（netease suggest/web；防抖/gen 守卫在 shared useSearchSuggest）由字段自持。
 import { onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { CloseOutline, SearchOutline } from '@vicons/ionicons5'
 import { getMusicAdapter, useSearchSuggest } from '@zplayer/shared/music'
@@ -11,6 +11,7 @@ import type { MusicSuggestion } from '@zplayer/shared/music'
 import { useMusicSearchTrigger } from '@/composables/useMusicSearchTrigger'
 
 const router = useRouter()
+const route = useRoute()
 const { keyword, hasSubmitted, doSearch } = useMusicSearchTrigger()
 
 // 联想（netease suggest/web；防抖/gen 守卫在 shared useSearchSuggest）
@@ -46,7 +47,11 @@ function onInput() {
   if (keyword.value.trim()) hasSubmitted.value = false
   onSuggestInput(keyword.value)
   if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => doSearch(), 400)
+  // 400ms 自动搜索只在 /music/search 宿主页执行：库页等宿主页 searcher=goSearch（导航语义），
+  // 逐键停顿自动跳页会打断输入（2026-11-15 真机回归）；宿主页靠 Enter/联想点击显式触发。
+  if (route.path === '/music/search') {
+    debounceTimer = setTimeout(() => doSearch(), 400)
+  }
 }
 
 function onEnter() {

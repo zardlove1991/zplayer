@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onActivated, onBeforeUnmount, onDeactivated, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NRadioGroup, NRadioButton, NPopover, NButton, NIcon, NInfiniteScroll } from 'naive-ui'
 import { ShareSocialOutline } from '@vicons/ionicons5'
@@ -14,6 +14,9 @@ import {
 } from '@zplayer/shared/novel'
 import type { Gender, RankKey } from '@zplayer/shared/novel'
 import TabBar from '@zplayer/app-core/components/TabBar.vue'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
+import { useNovelSearchTrigger } from '@/composables/useNovelSearchTrigger'
+import NovelSearchField from '@/components/novel/NovelSearchField.vue'
 import NovelCard from '../../components/novel/NovelCard.vue'
 import { useInfiniteScrollGrid } from '../../composables/useInfiniteScrollGrid'
 import { openNovelBookShare } from '@/composables/useSharePoster'
@@ -21,6 +24,34 @@ import { getDesktopPlatform } from '@/platform/current'
 
 const router = useRouter()
 const novelSourceStore = useNovelSourceStore()
+
+// ── 搜索上收顶栏（pageNav.search 缝）：本页带词跳搜索页（NovelSearch 路由 watcher 接力 doSearch）──
+const { keyword, registerSearcher } = useNovelSearchTrigger()
+
+/** 库页的搜索编排 = 带词跳搜索页（NovelSearch 的路由 watcher 接力 doSearch） */
+function goSearch(kw?: string) {
+  const q = (kw ?? keyword.value).trim()
+  if (!q) return
+  keyword.value = q
+  router.push({ path: '/novel/search', query: { q } })
+}
+
+// ── 顶栏面包屑 + 搜索：KeepAlive 页 mounted/activated 双写（last-activated searcher wins）──
+function syncPageNav() {
+  setPageNav({ title: '小说', search: NovelSearchField })
+}
+onMounted(syncPageNav)
+onActivated(() => {
+  syncPageNav()
+  // KeepAlive 回切后 setup 期注册已过期，重挂本页编排
+  registerSearcher(goSearch)
+})
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => {
+  registerSearcher(null)
+  clearPageNav()
+})
+registerSearcher(goSearch)
 
 // ── 卡片悬浮分享（榜单/分类）：resolved（已关联）才有 site/bookId，未解析卡不给按钮 ──
 // 章节目录与正文在点播时由 openNovelBookShare / resolver 按需拉取，卡片只交 site+bookId。

@@ -35,9 +35,10 @@ const routes = [
   { path: '/novel/reader', name: 'NovelReader', component: () => import('../views/novel/NovelReader.vue'), meta: { title: '阅读' } },
   // 漫画模块
   { path: '/comic', name: 'Comic', component: () => import('../views/comic/Comic.vue'), meta: { keepAlive: true, title: '漫画' } },
-  { path: '/comic/category', name: 'ComicCategory', component: () => import('../views/comic/ComicCategory.vue'), meta: { keepAlive: true, title: '漫画分类' } },
+  // 浏览聚合：分类/排行收编为漫画库页内 tab（旧路由深链兼容 → /comic?tab=…）
+  { path: '/comic/category', name: 'ComicCategory', redirect: () => ({ path: '/comic', query: { tab: 'category' } }) },
   { path: '/comic/search', name: 'ComicSearch', component: () => import('../views/comic/ComicSearch.vue'), meta: { keepAlive: true, title: '漫画搜索' } },
-  { path: '/comic/ranking', name: 'ComicRanking', component: () => import('../views/comic/ComicRanking.vue'), meta: { keepAlive: true, title: '漫画排行' } },
+  { path: '/comic/ranking', name: 'ComicRanking', redirect: () => ({ path: '/comic', query: { tab: 'ranking' } }) },
   { path: '/comic/shelf', name: 'ComicShelf', component: () => import('../views/comic/ComicShelf.vue'), meta: { keepAlive: true, title: '漫画书架' } },
   { path: '/comic/history', name: 'ComicHistory', component: () => import('../views/comic/ComicHistory.vue'), meta: { keepAlive: true, title: '漫画历史' } },
   { path: '/comic/detail', name: 'ComicDetail', component: () => import('../views/comic/ComicDetail.vue'), meta: { title: '漫画详情' } },

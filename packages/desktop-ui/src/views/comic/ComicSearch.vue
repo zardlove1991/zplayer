@@ -22,7 +22,11 @@ function syncPageNav() {
   setPageNav({ title: '漫画搜索', midTitle: '漫画中心', midTarget: '/comic', search: ComicSearchField })
 }
 onMounted(syncPageNav)
-onActivated(syncPageNav)
+onActivated(() => {
+  syncPageNav()
+  // KeepAlive 回切后 setup 期注册已过期，重挂本页编排（防跨模块 stale searcher）
+  registerSearcher(doSearch)
+})
 onDeactivated(() => clearPageNav())
 onBeforeUnmount(() => {
   registerSearcher(null)

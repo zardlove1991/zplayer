@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { NIcon, NSkeleton, NInfiniteScroll, NEmpty } from 'naive-ui'
 import { CloseOutline, PlayOutline, DownloadOutline, Checkmark, MusicalNotesOutline } from '@vicons/ionicons5'
 import {
@@ -28,6 +28,7 @@ const searchHistory = useMusicSearchHistoryStore()
 // ── 搜索触发上收顶栏（pageNav.search 缝）：keyword/hasSubmitted 状态经 useMusicSearchTrigger
 // 总线与 MusicSearchField（顶栏）共享；搜索编排（doSearch）留在页面，setup 时注册给总线。──
 const router = useRouter()
+const route = useRoute()
 const { keyword, hasSubmitted, registerSearcher } = useMusicSearchTrigger()
 
 // ── 顶栏面包屑（topBarNavigation 缝）：首页 / 音乐中心(→/music) / 音乐搜索 + 顶栏搜索字段 ──
@@ -36,7 +37,11 @@ function syncPageNav() {
   setPageNav({ title: '音乐搜索', midTitle: '音乐中心', midTarget: '/music', search: MusicSearchField })
 }
 onMounted(syncPageNav)
-onActivated(syncPageNav)
+onActivated(() => {
+  syncPageNav()
+  // KeepAlive 回切后 setup 期注册已过期，重挂本页编排（last-activated searcher wins）
+  registerSearcher(doSearch)
+})
 onDeactivated(() => clearPageNav())
 onBeforeUnmount(() => {
   registerSearcher(null)
@@ -229,6 +234,19 @@ async function doSearch(kwOverride?: string) {
 
 // 搜索触发（输入/回车/清空）已上收顶栏字段组件（MusicSearchField，总线共享状态）
 registerSearcher(doSearch)
+
+// KeepAlive 缓存后 route.query.q 变化不会重新触发 setup/onMounted，需显式监听
+// （ComicSearch 同款接力：库页 goSearch 带词跳转 / 冷启动深链）
+watch(() => route.query.q, (q) => {
+  if (typeof q === 'string' && q.trim()) doSearch(q)
+})
+
+// 冷启动深链 /music/search?q=X：query 优先拉首屏
+onMounted(() => {
+  if (route.query.q) {
+    doSearch(String(route.query.q))
+  }
+})
 
 function searchHistoryItem(kw: string) {
   keyword.value = kw

@@ -12,6 +12,9 @@ import { DEFAULT_COMIC_SITE } from '../adapters/factory'
 export type ComicReaderBackground = 'dark' | 'light'
 export type ComicReadingMode = 'vertical' | 'horizontal'
 
+/** 漫画库页内 tab（推荐/分类/排行；聚合浏览页的模式记忆） */
+export type ComicBrowseTab = 'home' | 'category' | 'ranking'
+
 export const COMIC_READER_BACKGROUNDS: Array<{ value: ComicReaderBackground, label: string }> = [
   { value: 'dark', label: '夜间' },
   { value: 'light', label: '日间' },
@@ -30,6 +33,8 @@ export const useComicSettingStore = defineStore('comic-setting', () => {
   const lastSearchKeyword = ref('')
   // 当前漫画源（同族镜像间切换，首页/搜索/排行共用）
   const currentSite = ref(DEFAULT_COMIC_SITE)
+  // 漫画库页内 tab 记忆（推荐/分类/排行；设备本地偏好，不进云同步域）
+  const currentTab = ref<ComicBrowseTab>('home')
 
   const currentReaderBackgroundLabel = computed(
     () => COMIC_READER_BACKGROUNDS.find(b => b.value === readerBackground.value)?.label || '夜间',
@@ -40,6 +45,7 @@ export const useComicSettingStore = defineStore('comic-setting', () => {
     readingMode,
     lastSearchKeyword,
     currentSite,
+    currentTab,
     currentReaderBackgroundLabel,
   }
 }, {
