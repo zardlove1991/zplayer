@@ -12,6 +12,7 @@ import { DEFAULT_AGGREGATE_FILENAME } from '@/utils/aggregate-plugin'
 import SettingsNav from '../components/SettingsNav.vue'
 import SourceManager from '../components/sources/SourceManager.vue'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
+import HomeSettings from '../components/settings/HomeSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
 import AppearanceSettings from '../components/settings/AppearanceSettings.vue'
 import RuleDebugSettings from '../components/settings/RuleDebugSettings.vue'
@@ -116,6 +117,7 @@ function goSection(section: string) {
           <SourceManager />
         </div>
         <RuleDebugSettings v-else-if="activeSection === 'rule-debug'" @navigate="goSection" />
+        <HomeSettings v-else-if="activeSection === 'home'" />
         <AppearanceSettings v-else-if="activeSection === 'appearance'" />
         <ShortcutsSettings v-else-if="activeSection === 'shortcuts'" />
         <div v-else-if="activeSection === 'wallpaper'">
@@ -153,7 +155,9 @@ function goSection(section: string) {
 <style scoped>
 /* 设置页两栏（zplayer.pen「ZPlayer 设置 Redesign」）：192px 设置 rail + 页面列。
    高度锁死在 content-area 内、两栏各自内滚：左导航（25 项，小窗口下高过视口）
-   与右内容不再作为整体把外层 .content-area 撑出整页滚动 */
+   与右内容不再作为整体把外层 .content-area 撑出整页滚动。
+   2026-11-15 修：模板类名是 settings-sidebar，此前样式却写在 .settings-rail 上——
+   类名错配导致宽度和 overflow-y 都没挂上，导航高过视口时整段静默裁切不可滚。 */
 .settings-page {
   display: flex;
   gap: 20px;
@@ -162,7 +166,7 @@ function goSection(section: string) {
   overflow: hidden;
 }
 
-.settings-rail {
+.settings-sidebar {
   width: 192px;
   flex-shrink: 0;
   overflow-y: auto;

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// 桌面设置导航不再暴露「首页发现」；其余入口保持完整。
+// 桌面设置导航不再暴露「首页发现」；首页 Hero 配置（首页）与其余入口保持完整。
 import { afterEach, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { setDesktopPlatform, resetDesktopPlatformForTest } from '../platform/current'
@@ -16,6 +16,7 @@ it('不再显示首页发现', () => {
     global: { stubs: { Icon: true } },
   })
   expect(wrapper.text()).not.toContain('首页发现')
+  expect(wrapper.text()).toContain('首页')
   expect(wrapper.text()).toContain('外观主题')
   wrapper.unmount()
 })

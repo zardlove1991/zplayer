@@ -3,7 +3,7 @@
 // 解析返回 null 时由调用方回退到默认分区（外观设置）。
 import type { DesktopCapabilities } from '../platform/types'
 export const SETTINGS_SECTIONS = [
-  'sources', 'rule-debug', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
+  'sources', 'rule-debug', 'home', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
   'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'tvbox', 'news', 'emby', 'share', 'extension-bridge', 'network', 'about',
 ] as const
 
@@ -17,7 +17,7 @@ export function resolveSettingsSection(value: unknown): SettingsSection | null {
 }
 
 // ── P4 发布门槛（ADR 0004 第 9 条）：死 section 按 capability 过滤 ──
-// 「哪个 section 依赖哪个平台 capability」唯一事实源。Electron 全量 25 项不变；
+// 「哪个 section 依赖哪个平台 capability」唯一事实源。Electron 全量 26 项不变；
 // Tauri 壳（legacyServices=false，P5 前高级服务未接线）隐藏 6+2 项（用户拍板）：
 // torrent/share/pan/extension-bridge/tvbox/wallpaper 六项深度依赖 legacy 通道，
 // shortcuts 依赖 globalShortcuts（P4 Task 4 接入后自动恢复），cache 依赖 videoCache

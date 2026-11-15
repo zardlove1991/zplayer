@@ -22,6 +22,7 @@ import {
   ExtensionPuzzleOutline,
   BugOutline,
   GlobeOutline,
+  HomeOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -45,6 +46,7 @@ const navGroups: NavGroup[] = [
   {
     label: '通用',
     items: [
+      { id: 'home', label: '首页', icon: HomeOutline },
       { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline },
       { id: 'shortcuts', label: '全局快捷键', icon: SpeedometerOutline },
       { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },

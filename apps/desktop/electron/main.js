@@ -57,6 +57,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // vite-plugin-electron 在 dev 时注入 VITE_DEV_SERVER_URL；production 走 dist/index.html
 const isDev = !!process.env.VITE_DEV_SERVER_URL
 
+// dev-only CDP 调试开关（对齐 Tauri 壳 tauri.dev.json 的 CDP overlay 模式）：
+// 设 ZP_CDP_PORT 环境变量即在 dev 态开 remote-debugging-port，供探针/自动化诊断用；
+// 未设置零副作用，production 恒关闭。
+if (isDev && process.env.ZP_CDP_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.ZP_CDP_PORT)
+}
+
 console.log('[main] isDev:', isDev, 'VITE_DEV_SERVER_URL:', process.env.VITE_DEV_SERVER_URL)
 
 let mainWindow
