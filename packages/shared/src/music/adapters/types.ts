@@ -182,6 +182,8 @@ export interface MusicPlaylist {
   cover: string
   trackCount: number
   source: string
+  /** 播放量（netease personalized 下发；其他源/旧数据缺省 → 卡片隐藏该角标） */
+  playCount?: number
 }
 
 /** 歌手信息（歌手卡片 + 详情页用） */

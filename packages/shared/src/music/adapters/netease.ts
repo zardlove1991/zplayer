@@ -548,6 +548,7 @@ export class NeteaseAdapter implements IMusicAdapter {
         cover: p.picUrl || '',
         trackCount: p.trackCount || 0,
         source: 'netease',
+        playCount: typeof p.playCount === 'number' ? p.playCount : undefined,
       }))
     }
     catch {
