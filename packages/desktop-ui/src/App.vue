@@ -24,6 +24,7 @@ import { useThemeMode } from '@zplayer/app-core/composables/useThemeMode'
 import { useWallpaper } from './composables/useWallpaper'
 import { useSettingStore } from '@zplayer/shared/video'
 import { useTvFollowPublisher } from './composables/useTvFollowPublisher'
+import { useTvboxAutoSync } from './composables/useTvboxAutoSync'
 import { usePlayerStore } from '@zplayer/shared/video'
 import { useNovelSettingStore, useNovelTtsGlobal } from '@zplayer/shared/novel'
 import { useMusicStore } from '@zplayer/shared/music'
@@ -164,6 +165,12 @@ onMounted(() => {
 onUnmounted(() => {
   if (aggregatePollTimer) clearInterval(aggregatePollTimer)
 })
+
+// TVBox/LunaTV 配置订阅定时自动同步（2026-11-20 LunaTV 配置支持批次）：启动 20s 后
+// 首检 + 每 10min tick + 前台恢复即时检查，到期订阅静默串行拉取（细节见 composable 头注）
+const tvboxAutoSync = useTvboxAutoSync()
+onMounted(() => { tvboxAutoSync.start() })
+onUnmounted(() => { tvboxAutoSync.stop() })
 
 // 切窗同步节流：坚果云免费版限 600 请求/30 分钟，60s 内多次切窗只同步一次
 const VISIBLE_SYNC_MIN_INTERVAL = 60_000

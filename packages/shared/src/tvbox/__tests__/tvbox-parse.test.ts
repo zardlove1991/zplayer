@@ -10,7 +10,7 @@ import type { HttpClient, HttpRequestOptions, HttpResponse } from '../../core'
 import { setPlatformHttp } from '../../core'
 import { useSiteStore } from '../../video/stores/site'
 import { useIptvStore } from '../../live/stores/iptv'
-import { mapLivesToSources, mapSiteToSite, parseTvboxConfig, resolveRelativeUrl, stripMd5Suffix } from '../parse'
+import { decodeBase58, mapLivesToSources, mapSiteToSite, parseTvboxConfig, resolveRelativeUrl, stripMd5Suffix } from '../parse'
 import { fetchTvboxConfig } from '../client'
 import { useTvboxStore } from '../stores/tvbox'
 import { useTvboxConfig } from '../composables/useTvboxConfig'
@@ -384,6 +384,94 @@ describe('tvbox store + useTvboxConfig', () => {
     expect(tvboxStore.subscriptions[0]).toMatchObject({ importLives: false, enabled: false })
     tvboxStore.removeSubscription(sub.id)
     expect(tvboxStore.subscriptions).toHaveLength(0)
+  })
+
+  it('store CRUD：add 新订阅默认开自动同步（12h）；同 URL 重导入不重置 autoSync', () => {
+    const sub = tvboxStore.addSubscription({ name: 'luna', url: 'https://a.example/luna.txt' })
+    expect(sub.autoSync).toBe(true)
+    expect(sub.autoSyncIntervalMinutes).toBe(720)
+    tvboxStore.updateSubscription(sub.id, { autoSync: false, autoSyncIntervalMinutes: 360 })
+    const again = tvboxStore.addSubscription({ name: 'luna', url: 'https://a.example/luna.txt' })
+    expect(again.id).toBe(sub.id)
+    expect(again.autoSync).toBe(false)
+    expect(again.autoSyncIntervalMinutes).toBe(360)
+  })
+})
+
+// ─────────────────────────── LunaTV 站长配置（Base58/明文 api_site） ───────────────────────────
+
+describe('LunaTV 配置（2026-11-20 批次）', () => {
+  const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+
+  /** 测试侧 Base58 编码（与 parse.ts decodeBase58 互为镜像；大整数逐位算法） */
+  function encodeBase58(text: string): string {
+    const bytes = new TextEncoder().encode(text)
+    const digits: number[] = [0]
+    for (const byte of bytes) {
+      let carry = byte
+      for (let i = 0; i < digits.length; i++) {
+        carry += digits[i] * 256
+        digits[i] = carry % 58
+        carry = Math.floor(carry / 58)
+        if (!Number.isSafeInteger(carry)) throw new Error('carry overflow')
+      }
+      while (carry > 0) {
+        digits.push(carry % 58)
+        carry = Math.floor(carry / 58)
+      }
+    }
+    let zeros = 0
+    for (const b of bytes) { if (b === 0) zeros++; else break }
+    return '1'.repeat(zeros) + digits.reverse().map(d => ALPHABET[d]).join('')
+  }
+
+  const LUNA_SAMPLE = JSON.stringify({
+    cache_time: 7200,
+    api_site: {
+      'dbzy.tv': { name: '🎬豆瓣资源', api: 'https://caiji.dbzy5.com/api.php/provide/vod', detail: 'https://dbzy.tv' },
+      broken: { name: '缺 api 条目' },
+    },
+  })
+
+  it('decodeBase58 已知向量与非法输入', () => {
+    // "hello world" 的标准 Base58 编码
+    expect(new TextDecoder().decode(decodeBase58('StV1DL6CwTryKyV')!)).toBe('hello world')
+    expect(decodeBase58('')).toBeNull()
+    expect(decodeBase58('0OIl-abc')).toBeNull()
+  })
+
+  it('Base58 编码的 LunaTV 配置：解码嗅探 → api_site 规范化为 type 1 sites', () => {
+    const parsed = parseTvboxConfig(encodeBase58(LUNA_SAMPLE))
+    expect(parsed.kind).toBe('single')
+    if (parsed.kind === 'single') {
+      expect(parsed.sites).toHaveLength(2)
+      expect(parsed.sites[0]).toEqual({ key: 'dbzy.tv', name: '🎬豆瓣资源', api: 'https://caiji.dbzy5.com/api.php/provide/vod', type: 1 })
+      expect(parsed.sites[1]).toEqual({ key: 'broken', name: '缺 api 条目', api: '', type: 1 })
+    }
+  })
+
+  it('明文 LunaTV JSON（未编码）同样识别', () => {
+    const parsed = parseTvboxConfig(LUNA_SAMPLE)
+    expect(parsed.kind).toBe('single')
+    if (parsed.kind === 'single') expect(parsed.sites).toHaveLength(2)
+  })
+
+  it('Base58 解出非配置垃圾 → 语义化错误（解出合法 JSON 原语走「不是 JSON 对象」）', () => {
+    // 合法 Base58 字符但解出的是垃圾字节——无论 JSON.parse 失败还是解出原语，都给语义化错误
+    expect(() => parseTvboxConfig('2'.repeat(64))).toThrow(/不是 JSON 对象|不是合法 JSON/)
+  })
+
+  it('同步编排：Base58 LunaTV 订阅同步落库 t1 源（id 按 tvbox_<订阅>_<host> 命名空间）', async () => {
+    stubHttpResponse(encodeBase58(LUNA_SAMPLE), 200)
+    const siteStore = useSiteStore()
+    const tvboxStore = useTvboxStore()
+    const { syncSubscription } = useTvboxConfig()
+    const sub = tvboxStore.addSubscription({ name: 'LunaTV 配置', url: 'https://raw.example.com/LunaTV-config.txt' })
+    const r = await syncSubscription(sub)
+    expect(r.sitesAdded).toBe(1) // broken 条目缺 api → 跳过
+    expect(r.skipped).toHaveLength(1)
+    const added = siteStore.sites.find(s => s.id === 'tvbox_' + sub.id + '_dbzy.tv')
+    expect(added).toMatchObject({ name: '🎬豆瓣资源', url: 'https://caiji.dbzy5.com/api.php/provide/vod', type: 't1', enabled: true })
   })
 })
 

@@ -45,17 +45,40 @@ export function resolveRelativeUrl(path: string, baseUrl: string): string {
 }
 
 /**
- * 解析配置文本。识别两种形态：
+ * 解析配置文本。识别三种形态：
  * - 多仓：顶层 urls = [{url, name}…]（fast.json 系）；子配置 url 相对当前配置地址解析为绝对地址
  * - 单配置：sites / lives 数组（两者皆可缺省，视为空）
+ * - LunaTV 站长配置：顶层 api_site 字典（{host: {name, api, detail}}），明文 JSON 或
+ *   Base58 编码（LunaTV-config 仓库发布的密文形态）均可；规范化为 type 1 的
+ *   TvboxSiteRaw[] 后走既有 t1 映射链（api 即苹果 CMS V10 端点）。
  */
 export function parseTvboxConfig(text: string, configBaseUrl = ''): ParsedTvboxConfig {
+  const trimmed = text.trim()
   let raw: any
+  let isJson = false
   try {
-    raw = JSON.parse(text)
-  } catch {
-    throw new TvboxParseError('配置内容不是合法 JSON（可能是错误页或网关超时页面）')
+    raw = JSON.parse(trimmed)
+    isJson = true
+  } catch { /* 非 JSON：落 Base58 尝试 */ }
+  if (isJson) {
+    return parseConfigObject(raw, configBaseUrl)
   }
+  // 非 JSON：尝试 Base58（LunaTV-config 的发布形态）。纯 Base58 串特征：仅含字母表
+  // 字符且长度足够（Base58 无 0OIl 四字符，排除十六进制哈希等短串误入）。
+  if (/^[1-9A-HJ-NP-Za-km-z]{16,}$/.test(trimmed)) {
+    const decoded = decodeBase58(trimmed)
+    if (decoded) {
+      try {
+        const luna = normalizeLunaTvConfig(JSON.parse(new TextDecoder().decode(decoded)))
+        if (luna) return luna
+      } catch { /* 解出非 JSON / 非 LunaTV → 落通用错误 */ }
+    }
+  }
+  throw new TvboxParseError('配置内容不是合法 JSON（可能是错误页或网关超时页面），也不是 Base58 编码的 LunaTV 配置')
+}
+
+/** 已解析出的 JSON 对象 → 配置形态判定（TVBox multi/single 与 LunaTV api_site 分流） */
+function parseConfigObject(raw: any, configBaseUrl: string): ParsedTvboxConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new TvboxParseError('配置结构不是 JSON 对象')
   }
@@ -69,11 +92,65 @@ export function parseTvboxConfig(text: string, configBaseUrl = ''): ParsedTvboxC
       .filter((e: TvboxMultiRepoEntry) => !!e.url)
     if (entries.length) return { kind: 'multi', entries }
   }
-  return {
-    kind: 'single',
-    sites: Array.isArray(raw.sites) ? raw.sites.filter((s: any) => s && typeof s === 'object') : [],
-    lives: Array.isArray(raw.lives) ? raw.lives.filter((s: any) => s && typeof s === 'object') : [],
+  if (Array.isArray(raw.sites) || Array.isArray(raw.lives)) {
+    return {
+      kind: 'single',
+      sites: Array.isArray(raw.sites) ? raw.sites.filter((s: any) => s && typeof s === 'object') : [],
+      lives: Array.isArray(raw.lives) ? raw.lives.filter((s: any) => s && typeof s === 'object') : [],
+    }
   }
+  const luna = normalizeLunaTvConfig(raw)
+  if (luna) return luna
+  // 无 urls/sites/lives/api_site 的对象：保持旧行为（空 single），由调用方按空配置处理
+  return { kind: 'single', sites: [], lives: [] }
+}
+
+/** LunaTV 站长配置（api_site 字典）→ TvboxSiteRaw[] 规范化；非 LunaTV 形态返回 null */
+function normalizeLunaTvConfig(raw: any): ParsedTvboxConfig | null {
+  const dict = raw?.api_site
+  if (!dict || typeof dict !== 'object' || Array.isArray(dict)) return null
+  const sites: TvboxSiteRaw[] = Object.entries(dict as Record<string, any>)
+    .filter(([, v]) => v && typeof v === 'object')
+    .map(([key, v]) => ({
+      key,
+      name: typeof v.name === 'string' ? v.name : '',
+      // LunaTV 的 api 即完整苹果 CMS V10 端点（api.php/provide/vod），对齐 t1 契约
+      // （site.url = 完整 API 端点）；detail 为 LunaTV 详情页地址，本应用不消费
+      api: typeof v.api === 'string' ? v.api : '',
+      type: 1,
+    }))
+  return { kind: 'single', sites, lives: [] }
+}
+
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const BASE58_VALUES: Record<number, number> = {}
+for (let i = 0; i < BASE58_ALPHABET.length; i++) BASE58_VALUES[BASE58_ALPHABET.charCodeAt(i)] = i
+
+/** Base58（比特币字母表，无 0OIl）解码；非法字符 / 空串 / 超 1MB 返回 null。
+ * 大整数逐位算法 O(n×m)，16KB 配置实测毫秒级；1MB 上限防大输入 O(n²) 发散。 */
+export function decodeBase58(input: string): Uint8Array | null {
+  if (!input || input.length > 1_048_576) return null
+  const bytes = [0]
+  for (let i = 0; i < input.length; i++) {
+    const val = BASE58_VALUES[input.charCodeAt(i)]
+    if (val === undefined) return null
+    let carry = val
+    for (let j = 0; j < bytes.length; j++) {
+      carry += bytes[j] * 58
+      bytes[j] = carry & 0xff
+      carry >>= 8
+    }
+    while (carry > 0) {
+      bytes.push(carry & 0xff)
+      carry >>= 8
+    }
+  }
+  // 前导 '1' = 前导零字节（Base58 编码约定）
+  let zeros = 0
+  while (zeros < input.length && input.charCodeAt(zeros) === 49) zeros++
+  const out = new Uint8Array(zeros + bytes.length)
+  out.set(new Uint8Array(bytes).reverse(), zeros)
+  return out
 }
 
 export type SiteMappingResult =

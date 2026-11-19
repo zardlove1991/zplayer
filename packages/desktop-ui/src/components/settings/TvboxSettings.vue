@@ -1,7 +1,7 @@
 <!-- TVBox 导入 section（原 Settings.vue 内联块，2026-10 桌面壳减重抽组件：纯搬运） -->
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import { NButton, NCheckbox, NEmpty, NInput, NSwitch, useMessage } from 'naive-ui'
+import { NButton, NCheckbox, NEmpty, NInput, NSelect, NSwitch, useMessage } from 'naive-ui'
 import { fetchTvboxConfig, parseTvboxConfig, useTvboxConfig, useTvboxStore } from '@zplayer/shared/tvbox'
 import type { TvboxMultiRepoEntry, TvboxSubscription } from '@zplayer/shared/tvbox'
 import { getDesktopPlatform } from '@/platform/current'
@@ -21,6 +21,14 @@ const tvboxMultiSelected = ref<string[]>([])
 const tvboxSyncingIds = ref<string[]>([])
 const tvboxRemoveArmed = ref('')
 const tvboxShowSkipped = ref('')
+
+/** 自动同步间隔选项（分钟）。每周 = 10080 */
+const tvboxIntervalOptions = [
+  { label: '每 6 小时', value: 360 },
+  { label: '每 12 小时', value: 720 },
+  { label: '每 24 小时', value: 1440 },
+  { label: '每周', value: 10080 },
+]
 
 function tvboxFormatTime(ts?: number): string {
   if (!ts) return '从未同步'
@@ -145,10 +153,10 @@ function onCleanupTvbox(sub: TvboxSubscription) {
           <n-input v-model:value="tvboxForm.name" placeholder="我的 TVBox 配置" />
         </div>
         <div class="form-row">
-          <label class="form-label">配置地址（vod.json / 多仓 fast.json）</label>
+          <label class="form-label">配置地址（TVBox JSON / LunaTV 配置 / 多仓 fast.json）</label>
           <n-input
             v-model:value="tvboxForm.url"
-            placeholder="https://…/config.json"
+            placeholder="https://…/config.json 或 LunaTV-config.txt"
             @blur="tvboxForm.url = tvboxForm.url.trim()"
           />
         </div>
@@ -202,6 +210,20 @@ function onCleanupTvbox(sub: TvboxSubscription) {
             >
               直播
             </n-checkbox>
+            <n-switch
+              size="small"
+              :value="!!sub.autoSync"
+              @update:value="v => tvboxStore.updateSubscription(sub.id, { autoSync: v })"
+            />
+            <span class="tvbox-scope-label">自动</span>
+            <n-select
+              v-if="sub.autoSync"
+              size="tiny"
+              style="width: 108px;"
+              :value="sub.autoSyncIntervalMinutes ?? 720"
+              :options="tvboxIntervalOptions"
+              @update:value="v => tvboxStore.updateSubscription(sub.id, { autoSyncIntervalMinutes: v })"
+            />
           </div>
           <div v-if="sub.lastResult?.skipped.length" class="magnet-source-hint">
             <n-button text size="tiny" @click="tvboxShowSkipped = tvboxShowSkipped === sub.id ? '' : sub.id">
@@ -223,13 +245,13 @@ function onCleanupTvbox(sub: TvboxSubscription) {
           </n-button>
         </div>
       </div>
-      <div class="set-hint">开关控制订阅是否参与同步；点播/直播勾选决定导入范围。导入的点播源随「源管理」正常参与云同步；直播源与订阅列表仅存本机、不进云同步（iptv store 尚未接入 useSync）。</div>
+      <div class="set-hint">开关控制订阅是否参与同步；点播/直播勾选决定导入范围；「自动」开定时拉取（应用运行中每到期自动静默同步，失败退避 30 分钟重试）。导入的点播源随「源管理」正常参与云同步；直播源与订阅列表仅存本机、不进云同步（iptv store 尚未接入 useSync）。</div>
     </section>
 
     <section class="setting-section">
       <h3 class="section-title">支持范围</h3>
       <div class="set-hint">
-        可导入：type 0（XML 采集）· type 1（JSON CMS）· type 3 drpy 脚本源（经本地引擎网关翻译，同步时自动拉起）· 直播 lives type 0（m3u/txt 清单）。<br>
+        可导入：TVBox 配置（type 0 XML 采集 · type 1 JSON CMS · type 3 drpy 脚本源经本地引擎网关翻译，同步时自动拉起 · 直播 lives type 0 m3u/txt 清单）· LunaTV 站长配置（api_site 格式，明文 JSON 或 Base58 编码密文均可，全部映射为 JSON CMS 源）。<br>
         暂不支持：csp_ 系列 jar 爬虫源、需要网页嗅探的 type 3 源、type 4 源——同步时跳过并在结果明细里标注原因，绝不静默丢弃。
       </div>
     </section>
@@ -298,9 +320,11 @@ function onCleanupTvbox(sub: TvboxSubscription) {
 
 .tvbox-scope-row {
   display: flex;
+  align-items: center;
   gap: 14px;
   margin-top: 4px;
 }
+.tvbox-scope-label { font-size: 12px; color: var(--text-secondary); }
 .tvbox-skip-list {
   margin-top: 4px;
   max-height: 180px;

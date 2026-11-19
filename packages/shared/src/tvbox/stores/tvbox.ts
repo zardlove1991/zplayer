@@ -27,7 +27,7 @@ export const useTvboxStore = defineStore('tvbox', () => {
    * 重建整套 tvbox_<subId>_ 站点）。新订阅 enabled 恒 true；已有订阅的 enabled
    * 不被重置（停用意图保留）。 */
   function addSubscription(
-    input: Pick<TvboxSubscription, 'name' | 'url'> & Partial<Pick<TvboxSubscription, 'importSites' | 'importLives'>>,
+    input: Pick<TvboxSubscription, 'name' | 'url'> & Partial<Pick<TvboxSubscription, 'importSites' | 'importLives' | 'autoSync' | 'autoSyncIntervalMinutes'>>,
   ): TvboxSubscription {
     const url = input.url.trim()
     const name = input.name.trim() || deriveNameFromUrl(url)
@@ -45,6 +45,9 @@ export const useTvboxStore = defineStore('tvbox', () => {
       enabled: true,
       importSites: input.importSites ?? true,
       importLives: input.importLives ?? true,
+      // 新订阅默认开自动同步（12h）；同 URL 重导入不改已有订阅的 autoSync（停用意图保留）
+      autoSync: input.autoSync ?? true,
+      autoSyncIntervalMinutes: input.autoSyncIntervalMinutes ?? 720,
     }
     subscriptions.value.push(sub)
     return sub

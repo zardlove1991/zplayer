@@ -74,6 +74,10 @@ export interface TvboxSubscription {
   importLives: boolean
   lastSyncAt?: number
   lastResult?: TvboxSyncResult
+  /** 定时自动同步开关。undefined（旧订阅/未设置）视为 false——不静默改变存量行为 */
+  autoSync?: boolean
+  /** 自动同步间隔（分钟）；缺省 720（12h）。调度层缺省同值 */
+  autoSyncIntervalMinutes?: number
 }
 
 export type { IptvSource, Site }
