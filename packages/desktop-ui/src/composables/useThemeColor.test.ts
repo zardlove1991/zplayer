@@ -18,7 +18,7 @@ it('蓝紫主题注入第二色和渐变', () => {
   expect(style.getPropertyValue('--accent')).toBe('#4F7CFF')
   expect(style.getPropertyValue('--accent-secondary')).toBe('#8A5CFF')
   expect(style.getPropertyValue('--accent-gradient')).toBe('linear-gradient(90deg, #4F7CFF, #8A5CFF)')
-  expect(style.getPropertyValue('--on-primary')).toBe('#080B14')
+  expect(style.getPropertyValue('--on-primary')).toBe('#ffffff')
 })
 
 it('旧主题第二色回退为主色', () => {

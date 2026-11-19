@@ -173,8 +173,8 @@ body > .v-binder-follower-container {
 }
 .swatch:hover { transform: scale(1.12); }
 .swatch.active {
-  border-color: var(--text-primary);
-  box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 3px var(--accent);
+  border-color: var(--bg-base);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 /* 主按钮 */

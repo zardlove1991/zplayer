@@ -9,23 +9,23 @@ export interface ThemeColorOption {
   primary: string;
   /** 第二强调色；缺省由 useThemeColor 回退为 primary，旧主题保持单色。 */
   secondary?: string;
-  /** primary 上的文字色：按与白/黑的 contrast 选，预设随 primary 一起下发，
-   * 避免运行时再算一遍。浅主题色（amber/green/orange/pink/red/teal）配深字
-   * 才对得起 WCAG AA，深主题色（blue/purple）配白字勉强达标。
-   * 仅用于 n-button type="primary" 等 primary 底色的文字前景。 */
+  /** primary 上的文字色：预设随 primary 一起下发，避免运行时再算一遍。
+   * 2026-11-19 用户拍板：全表统一白字（原 WCAG 深字方案废弃——浅色主题嫌黑字
+   * 难看，蓝紫主题选中项深字也看不清）。仅用于 n-button type="primary" 等
+   * primary 底色的文字前景。 */
   onPrimary: string;
 }
 
 export const themeColorOptions: ThemeColorOption[] = [
-  { name: '琥珀金', value: 'amber', primary: '#e8a838', onPrimary: '#1a1d23' },
+  { name: '琥珀金', value: 'amber', primary: '#e8a838', onPrimary: '#ffffff' },
   { name: '天空蓝', value: 'blue', primary: '#536dfe', onPrimary: '#ffffff' },
-  { name: '薄荷绿', value: 'green', primary: '#10b981', onPrimary: '#1a1d23' },
-  { name: '活力橙', value: 'orange', primary: '#f97316', onPrimary: '#1a1d23' },
-  { name: '樱花粉', value: 'pink', primary: '#ec4899', onPrimary: '#1a1d23' },
+  { name: '薄荷绿', value: 'green', primary: '#10b981', onPrimary: '#ffffff' },
+  { name: '活力橙', value: 'orange', primary: '#f97316', onPrimary: '#ffffff' },
+  { name: '樱花粉', value: 'pink', primary: '#ec4899', onPrimary: '#ffffff' },
   { name: '紫罗兰', value: 'purple', primary: '#8b5cf6', onPrimary: '#ffffff' },
-  { name: '烈焰红', value: 'red', primary: '#ef4444', onPrimary: '#1a1d23' },
-  { name: '青碧色', value: 'teal', primary: '#14b8a6', onPrimary: '#1a1d23' },
-  { name: '蓝紫', value: 'blue-violet', primary: '#4F7CFF', secondary: '#8A5CFF', onPrimary: '#080B14' },
+  { name: '烈焰红', value: 'red', primary: '#ef4444', onPrimary: '#ffffff' },
+  { name: '青碧色', value: 'teal', primary: '#14b8a6', onPrimary: '#ffffff' },
+  { name: '蓝紫', value: 'blue-violet', primary: '#4F7CFF', secondary: '#8A5CFF', onPrimary: '#ffffff' },
 ];
 
 export type ThemeMode = 'light' | 'dark' | 'system';

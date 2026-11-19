@@ -114,8 +114,8 @@ function setThemeMode(value: ThemeMode) { settingStore.setThemeMode(value) }
 .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .swatch:hover { transform: scale(1.1); }
 .swatch.active {
-  border-color: var(--text-primary);
-  box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 3px var(--accent);
+  border-color: var(--bg-base);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .rate-row { display: flex; gap: 8px; flex-wrap: wrap; }

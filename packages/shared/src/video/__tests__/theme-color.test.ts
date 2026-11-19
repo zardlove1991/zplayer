@@ -8,7 +8,7 @@ describe('themeColorOptions', () => {
       name: '蓝紫',
       primary: '#4F7CFF',
       secondary: '#8A5CFF',
-      onPrimary: '#080B14',
+      onPrimary: '#ffffff',
     })
   })
 

@@ -14,8 +14,7 @@ export function useThemeColor() {
   function apply(value: string) {
     const opt = themeColorOptions.find(c => c.value === value)
     const hex = opt?.primary || '#10b981'
-    // 浅主题色（amber/green/orange/pink/red/teal）配深字才能看清；
-    // 写死白字会让这些主题色的 .btn-primary / .brand-mark / --accent 实色块全部变成「白字浅底」。
+    // onPrimary 全表统一白字（2026-11-19 用户拍板，原 WCAG 深字方案废弃）。
     const onPrimary = opt?.onPrimary || '#fff'
     const secondary = opt?.secondary || hex
     withViewTransition(() => {
