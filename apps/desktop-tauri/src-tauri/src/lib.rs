@@ -176,8 +176,8 @@ pub fn run() {
             // 部分失败只告警）。插件 setup 先于 app setup，global_shortcut State 已就绪。
             shortcuts_cmd::init_global_shortcuts(&handle);
             // 深链：冷启动暂存（argv 直扫 + 插件 get_current 兜底）+ 运行期直推订阅 +
-            // dev 态注册协议（发布壳 scheme 注册随安装器，bundle.active=false 现状下
-            // 生产 registration 待打包方案，dev 语义与 Electron registerDeepLink 对齐）。
+            // 发布态 scheme 注册随 bundle（tauri.conf.json bundle.active + Info.plist
+            // CFBundleURLTypes，ZPlayer Tauri.app 已验证）；dev 态走显式 register 兜底。
             multiwindow_cmd::stash_cold_start_deep_link(&handle);
             {
                 let h = handle.clone();
@@ -197,6 +197,11 @@ pub fn run() {
             // 拖拽缩放期间 Resized 高频触发，去重后再 emit；持 AppHandle 而非窗口 clone 防保活环。
             if let Some(window) = app.get_webview_window("main") {
                 multiwindow_cmd::attach_main_window_events(&handle, &window);
+            }
+            // macOS 原生红绿灯：conf 静态主窗补丁（重建窗在 recreate_main_window 内同待遇）
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                multiwindow_cmd::apply_macos_main_titlebar(&window);
             }
             Ok(())
         })

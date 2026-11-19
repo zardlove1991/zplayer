@@ -7,7 +7,8 @@
     "dev": "tauri dev --config src-tauri/tauri.dev.json",
     "dev:web": "vite",
     "build": "vite build",
-    "build:tauri": "tauri build --no-bundle",
+    "build:tauri": "tauri build",
+    "build:tauri:bin": "tauri build --no-bundle",
     "test": "vitest run --passWithNoTests",
     "typecheck": "vue-tsc --noEmit"
   },
