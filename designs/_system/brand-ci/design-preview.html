@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ZPlayer 设计系统 · 预览</title>
+<style>
+  /* ===== 下方 token 与 packages/app-core/src/styles/tokens.css 一一对应 ===== */
+  :root {
+    --bg-base: #0c0e12;
+    --bg-surface: #14171c;
+    --bg-elevated: #1b1f26;
+    --bg-hover: #22272f;
+    --bg-active: #2a3038;
+    --text-primary: #f0f2f5;
+    --text-secondary: #9aa3b2;
+    --text-muted: #5e6773;
+    --text-disabled: #3a414b;
+    --border: rgba(255, 255, 255, .06);
+    --border-hover: rgba(255, 255, 255, .12);
+    --border-active: rgba(255, 255, 255, .18);
+
+    --accent: #10b981;
+    --accent-secondary: #10b981;
+    --accent-gradient: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+    --accent-text: var(--accent);
+    --accent-hover: color-mix(in oklab, var(--accent) 92%, white);
+    --accent-pressed: color-mix(in oklab, var(--accent) 88%, black);
+    --accent-glow: color-mix(in oklab, var(--accent) 35%, transparent);
+    --accent-bg: color-mix(in oklab, var(--accent) 12%, transparent);
+
+    --danger: #ef4444;
+    --warning: #f59e0b;
+    --success: #22c55e;
+    --rating: #ffc94d;
+
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, .3);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, .4);
+    --shadow-lg: 0 8px 32px rgba(0, 0, 0, .5);
+    --shadow-glow: 0 0 24px var(--accent-glow);
+
+    --radius-xs: 4px; --radius-sm: 6px; --radius-md: 10px;
+    --radius-lg: 14px; --radius-xl: 20px;
+
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+    --space-5: 20px; --space-6: 24px; --space-7: 28px;
+
+    --duration-fast: 150ms; --duration-base: 250ms;
+    --ease-out: cubic-bezier(.2, .7, .2, 1);
+
+    --font-display: 'Outfit', 'Noto Sans SC', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, sans-serif;
+  }
+
+  html[data-theme="light"] {
+    --bg-base: #f5f6f8;
+    --bg-surface: #ffffff;
+    --bg-elevated: #ffffff;
+    --bg-hover: #eef1f5;
+    --bg-active: #e3e7ed;
+    --text-primary: #1a1d23;
+    --text-secondary: #57606f;
+    --text-muted: #8a93a2;
+    --text-disabled: #b8bfc9;
+    --border: rgba(15, 23, 42, .08);
+    --border-hover: rgba(15, 23, 42, .14);
+    --border-active: rgba(15, 23, 42, .2);
+    --accent-text: color-mix(in oklab, var(--accent) 72%, #17233f);
+    --shadow-sm: 0 1px 3px rgba(15, 23, 42, .08);
+    --shadow-md: 0 4px 16px rgba(15, 23, 42, .1);
+    --shadow-lg: 0 8px 32px rgba(15, 23, 42, .14);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 48px 32px 96px; }
+
+  header.top {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
+    padding-bottom: 24px; border-bottom: 1px solid var(--border); margin-bottom: 40px;
+  }
+  .kicker { font-size: 10.5px; letter-spacing: 1.5px; color: var(--text-muted); text-transform: uppercase; }
+  h1 { font-family: var(--font-display); font-size: 32px; font-weight: 600; letter-spacing: -.02em; margin: 6px 0 0; }
+  .sub { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+
+  .theme-toggle {
+    padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--bg-surface); color: var(--text-secondary); font-size: 12px; cursor: pointer;
+    font-family: inherit; transition: border-color var(--duration-fast) var(--ease-out);
+  }
+  .theme-toggle:hover { border-color: var(--border-hover); background: var(--bg-elevated); }
+  .theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  section.block { margin-bottom: 56px; }
+  .block-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; }
+  .block-num {
+    font-size: 10.5px; letter-spacing: 1.5px; color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  h2 { font-family: var(--font-display); font-size: 24px; font-weight: 600; letter-spacing: -.01em; margin: 0; }
+
+  /* ---------- 1. 色板 ---------- */
+  .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+  .swatch {
+    border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden;
+    background: var(--bg-surface);
+  }
+  .chip { height: 56px; }
+  .meta { padding: 8px 10px 10px; }
+  .meta .role { font-size: 11px; color: var(--text-secondary); }
+  .meta .hex { font-size: 10.5px; color: var(--text-secondary); opacity: .78; font-variant-numeric: tabular-nums; }
+
+  .accent-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 12px; margin-top: 20px; }
+  .accent-card { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px; background: var(--bg-surface); }
+  .accent-bar { height: 36px; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 600; letter-spacing: .5px; }
+  .accent-name { margin-top: 8px; font-size: 11px; color: var(--text-secondary); }
+  .accent-code { font-size: 10.5px; color: var(--text-secondary); opacity: .78; font-variant-numeric: tabular-nums; }
+
+  /* ---------- 2. 字体 ---------- */
+  .type-card {
+    border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface);
+    padding: 20px 24px; margin-bottom: 12px;
+  }
+  .type-label { font-size: 10.5px; letter-spacing: 1.5px; color: var(--text-secondary); margin-bottom: 10px; }
+  .spec-display { font-family: var(--font-display); font-size: 32px; font-weight: 600; letter-spacing: -.02em; }
+  .spec-h2 { font-family: var(--font-display); font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
+  .spec-body { font-family: var(--font-body); font-size: 13px; line-height: 1.5; color: var(--text-primary); }
+  .spec-secondary { font-family: var(--font-body); font-size: 12px; color: var(--text-secondary); }
+  .spec-mono { font-family: 'SF Mono', ui-monospace, monospace; font-size: 12px; color: var(--text-secondary); }
+  .note { font-size: 11px; color: var(--text-secondary); opacity: .78; margin-top: 8px; }
+
+  /* ---------- 3. 间距尺 ---------- */
+  .space-list { display: flex; flex-direction: column; gap: 10px; }
+  .space-item { display: flex; align-items: center; gap: 14px; }
+  .space-name { width: 64px; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .space-bar { height: 10px; border-radius: 999px; background: var(--accent); opacity: .85; min-width: 4px; }
+  .space-val { font-size: 10.5px; color: var(--text-secondary); opacity: .78; font-variant-numeric: tabular-nums; }
+
+  .radius-list { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+  .radius-box { width: 84px; height: 48px; background: var(--bg-elevated); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--text-secondary); opacity: .85; }
+
+  /* ---------- 4. 组件 ---------- */
+  .comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .comp-card {
+    border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); padding: 20px;
+  }
+  .comp-title { font-size: 10.5px; letter-spacing: 1.5px; color: var(--text-muted); margin-bottom: 14px; }
+
+  .btn-cta {
+    display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border: none;
+    border-radius: var(--radius-md); background: var(--accent-gradient); color: #fff;
+    font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
+    box-shadow: var(--shadow-sm); transition: filter var(--duration-fast) var(--ease-out);
+  }
+  .btn-cta:hover { filter: brightness(1.08); }
+  .btn-cta:active { filter: brightness(.94); }
+  .btn-cta:disabled { opacity: .5; cursor: default; }
+  .btn-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .btn-ghost {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface);
+    color: var(--text-secondary); font-size: 12.5px; cursor: pointer; font-family: inherit;
+    transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+  }
+  .btn-ghost:hover { border-color: var(--border-hover); background: var(--bg-elevated); }
+  .btn-ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .btn-danger {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px;
+    border: 1px solid color-mix(in oklab, var(--danger) 20%, transparent); border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--danger) 8%, transparent); color: var(--danger);
+    font-size: 12.5px; cursor: pointer; font-family: inherit;
+  }
+  .btn-danger:hover { background: color-mix(in oklab, var(--danger) 14%, transparent); }
+  .btn-danger:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+  .badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: var(--radius-sm);
+    background: var(--accent-bg); color: var(--accent-text); font-size: 10.5px; line-height: 1.3; }
+  .badge.neutral { background: var(--bg-elevated); color: var(--text-secondary); }
+  .badge.solid { background: var(--accent-gradient); color: #fff; border-radius: 999px; font-weight: 700; padding: 3px 9px; }
+
+  .demo-card {
+    border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); padding: 14px 16px;
+    display: flex; gap: 14px; align-items: center;
+  }
+  .poster { width: 56px; height: 76px; border-radius: var(--radius-sm); flex-shrink: 0;
+    background: linear-gradient(160deg, color-mix(in oklab, var(--accent) 45%, #22272f), #12151a); }
+  .demo-card .t { font-size: 13px; font-weight: 600; }
+  .demo-card .m { font-size: 11px; color: var(--text-secondary); margin-top: 4px; }
+  .demo-card .b { margin-top: 8px; }
+
+  .hero {
+    border: 1px solid var(--border); border-radius: var(--radius-lg); min-height: 104px;
+    padding: 0 20px; display: flex; align-items: center; gap: 16px;
+    background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 16%, transparent), transparent 85%), var(--bg-surface);
+  }
+
+  .field {
+    width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--bg-elevated); color: var(--text-primary); font-size: 13px; font-family: inherit;
+    transition: border-color var(--duration-fast) var(--ease-out);
+  }
+  .field::placeholder { color: var(--text-muted); }
+  .field:hover { border-color: var(--border-hover); }
+  .field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+  .field[disabled] { opacity: .5; cursor: default; }
+
+  .states { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .state-line { display: flex; gap: 10px; align-items: center; font-size: 11px; color: var(--text-secondary); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; }
+  .dot.ok { background: var(--success); }
+  .dot.warn { background: var(--warning); }
+  .dot.bad { background: var(--danger); }
+
+  .empty {
+    border: 1px dashed var(--border-hover); border-radius: var(--radius-lg); padding: 28px;
+    text-align: center; color: var(--text-muted); font-size: 12px;
+  }
+
+  footer { border-top: 1px solid var(--border); padding-top: 20px; color: var(--text-muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <div class="kicker">ZPlayer · Design System</div>
+      <h1>深色影院感 · 编辑式浏览</h1>
+      <div class="sub">token 取自 packages/app-core/src/styles/tokens.css 与 apps/mobile/src/App.vue；本页只是渲染，不是新提案。</div>
+    </div>
+    <button class="theme-toggle" id="toggle" type="button">切换浅色</button>
+  </header>
+
+  <!-- ===== 1. 色板 ===== -->
+  <section class="block">
+    <div class="block-head"><span class="block-num">01</span><h2>色板</h2></div>
+    <div class="note" style="margin:-8px 0 16px;">下列基底为<b>桌面深色态</b>色板；浅色模式切换后第 1–3 格仍显示深色 token，属预期（它们是深色基底的文档值）。</div>
+
+    <div class="palette">
+      <div class="swatch"><div class="chip" style="background:#0c0e12"></div><div class="meta"><div class="role">Background</div><div class="hex">#0c0e12</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#14171c"></div><div class="meta"><div class="role">Surface</div><div class="hex">#14171c</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#1b1f26"></div><div class="meta"><div class="role">Elevated</div><div class="hex">#1b1f26</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#f0f2f5"></div><div class="meta"><div class="role">Text primary</div><div class="hex">#f0f2f5</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#9aa3b2"></div><div class="meta"><div class="role">Text secondary</div><div class="hex">#9aa3b2</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#5e6773"></div><div class="meta"><div class="role">Text muted</div><div class="hex">#5e6773</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#ef4444"></div><div class="meta"><div class="role">Danger</div><div class="hex">#ef4444</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#f59e0b"></div><div class="meta"><div class="role">Warning</div><div class="hex">#f59e0b</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#22c55e"></div><div class="meta"><div class="role">Success</div><div class="hex">#22c55e</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#ffc94d"></div><div class="meta"><div class="role">Rating</div><div class="hex">#ffc94d</div></div></div>
+    </div>
+
+    <h3 style="font-size:13px;font-weight:600;color:var(--text-secondary);margin:28px 0 0;">强调色预设（9）· 默认 green</h3>
+    <div class="accent-row" id="accents"></div>
+  </section>
+
+  <!-- ===== 2. 字体 ===== -->
+  <section class="block">
+    <div class="block-head"><span class="block-num">02</span><h2>字体</h2></div>
+
+    <div class="type-card">
+      <div class="type-label">DISPLAY · Outfit 600 · 32px · -0.02em</div>
+      <div class="spec-display">The quick brown fox jumps over the lazy dog</div>
+      <div class="note">中文回退 Noto Sans SC → system-ui；本机缺 Outfit 时回退系统字体，尺寸与字重仍按规范。</div>
+    </div>
+
+    <div class="type-card">
+      <div class="type-label">HEADING · Outfit 600 · 24px</div>
+      <div class="spec-h2">继续收听 · 最近在听 · 为你推荐</div>
+    </div>
+
+    <div class="type-card">
+      <div class="type-label">BODY · Plus Jakarta Sans 400 · 13px / 1.5</div>
+      <div class="spec-body">The quick brown fox jumps over the lazy dog. 聚合用户自行配置的视频、音乐、小说、漫画与直播源。</div>
+      <div class="spec-secondary" style="margin-top:8px;">SECONDARY 12px · 辅助说明与行卡元信息</div>
+      <div class="spec-mono" style="margin-top:8px;">00:42:17 / 12.7 GB / v2.0.0 — mono 用于数字与时长</div>
+    </div>
+  </section>
+
+  <!-- ===== 3. 间距尺 ===== -->
+  <section class="block">
+    <div class="block-head"><span class="block-num">03</span><h2>间距与圆角</h2></div>
+
+    <div class="space-list" id="spaces"></div>
+
+    <div class="radius-list" id="radii"></div>
+  </section>
+
+  <!-- ===== 4. 组件 ===== -->
+  <section class="block">
+    <div class="block-head"><span class="block-num">04</span><h2>组件</h2></div>
+
+    <div class="comp-grid">
+      <div class="comp-card">
+        <div class="comp-title">按钮与五态</div>
+        <div class="btn-row">
+          <button class="btn-cta" type="button">播放全部</button>
+          <button class="btn-ghost" type="button">刷新</button>
+          <button class="btn-danger" type="button">清空</button>
+          <button class="btn-cta" type="button" disabled>禁用</button>
+        </div>
+        <div class="note">渐变 CTA 每屏最多 1 个；次级一律 ghost；破坏性用 danger tint。</div>
+      </div>
+
+      <div class="comp-card">
+        <div class="comp-title">徽标</div>
+        <div class="btn-row">
+          <span class="badge">多源命中</span>
+          <span class="badge neutral">已缓存</span>
+          <span class="badge solid">当前</span>
+        </div>
+        <div class="states">
+          <div class="state-line"><span class="dot ok"></span>源正常</div>
+          <div class="state-line"><span class="dot warn"></span>限速中</div>
+          <div class="state-line"><span class="dot bad"></span>源失效</div>
+        </div>
+      </div>
+
+      <div class="comp-card">
+        <div class="comp-title">输入框</div>
+        <input class="field" placeholder="搜索片名、演员、导演…" />
+        <div class="note">透明/深色底 + 1px border；聚焦时 accent 边框 + 3px accent-bg 光圈。</div>
+        <input class="field" style="margin-top:10px" placeholder="禁用态" disabled />
+      </div>
+    </div>
+
+    <div class="comp-grid" style="margin-top:16px;">
+      <div class="comp-card">
+        <div class="comp-title">行卡与空态</div>
+        <div class="demo-card">
+          <div class="poster"></div>
+          <div>
+            <div class="t">沙丘 2</div>
+            <div class="m">2024 · 科幻 / 冒险 · 2 小时 46 分</div>
+            <div class="b"><span class="badge">多源命中</span></div>
+          </div>
+        </div>
+        <div class="empty" style="margin-top:12px;">还没有观看记录，去首页挑一部吧</div>
+      </div>
+
+      <div class="comp-card">
+        <div class="comp-title">继续观看 hero</div>
+        <div class="hero">
+          <div class="poster" style="width:64px;height:86px;"></div>
+          <div style="flex:1">
+            <div style="font-size:10.5px;letter-spacing:1.5px;color:var(--text-muted);">继续收听</div>
+            <div style="font-size:15px;font-weight:600;margin-top:4px;">夜航西飞 · 第 12 章</div>
+            <div style="font-size:11px;color:var(--text-secondary);margin-top:4px;">已听 42 分钟 / 共 3 小时 18 分</div>
+          </div>
+          <button class="btn-cta" type="button">继续</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    ZPlayer 设计系统预览 · 生成于 OD 设计管线 ⓪ 规范 bootstrap · 真源见 <code>DESIGN.md</code>
+  </footer>
+</div>
+
+<script>
+  // 强调色预设：与 packages/shared/src/video/stores/setting.ts::themeColorOptions 同步
+  const ACCENTS = [
+    { name: '薄荷绿', value: 'green', primary: '#10b981', on: '#1a1d23' },
+    { name: '琥珀金', value: 'amber', primary: '#e8a838', on: '#1a1d23' },
+    { name: '天空蓝', value: 'blue', primary: '#536dfe', on: '#ffffff' },
+    { name: '活力橙', value: 'orange', primary: '#f97316', on: '#1a1d23' },
+    { name: '樱花粉', value: 'pink', primary: '#ec4899', on: '#1a1d23' },
+    { name: '紫罗兰', value: 'purple', primary: '#8b5cf6', on: '#ffffff' },
+    { name: '烈焰红', value: 'red', primary: '#ef4444', on: '#1a1d23' },
+    { name: '青碧色', value: 'teal', primary: '#14b8a6', on: '#1a1d23' },
+    { name: '蓝紫', value: 'blue-violet', primary: '#4F7CFF', on: '#080B14' },
+  ];
+  const accents = document.getElementById('accents');
+  accents.innerHTML = ACCENTS.map(a => `
+    <div class="accent-card">
+      <div class="accent-bar" style="background:${a.primary};color:${a.on}">${a.value}</div>
+      <div class="accent-name">${a.name}${a.value === 'green' ? ' · 默认' : ''}</div>
+      <div class="accent-code">${a.primary.toUpperCase()}</div>
+    </div>`).join('');
+
+  const SPACES = [['--space-1', 4], ['--space-2', 8], ['--space-3', 12], ['--space-4', 16], ['--space-5', 20], ['--space-6', 24], ['--space-7', 28]];
+  document.getElementById('spaces').innerHTML = SPACES.map(([n, v]) => `
+    <div class="space-item">
+      <span class="space-name">${n}</span>
+      <span class="space-bar" style="width:${v * 12}px"></span>
+      <span class="space-val">${v}px</span>
+    </div>`).join('');
+
+  const RADII = [['4', 'xs'], ['6', 'sm'], ['10', 'md'], ['14', 'lg'], ['20', 'xl'], ['999', 'pill']];
+  document.getElementById('radii').innerHTML = RADII.map(([v, n]) => `
+    <div class="radius-box" style="border-radius:${v}px">${n} · ${v}px</div>`).join('');
+
+  const toggle = document.getElementById('toggle');
+  toggle.addEventListener('click', () => {
+    const light = document.documentElement.getAttribute('data-theme') === 'light';
+    document.documentElement.setAttribute('data-theme', light ? 'dark' : 'light');
+    toggle.textContent = light ? '切换浅色' : '切换深色';
+  });
+</script>
+</body>
+</html>
