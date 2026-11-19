@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600, "decorations": false, "visible": false },
+      { "label": "main", "title": "ZPlayer Tauri", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600, "decorations": false, "hiddenTitle": true, "visible": false },
       { "label": "boot", "url": "boot.html", "title": "ZPlayer", "width": 380, "height": 380, "decorations": false, "resizable": false, "maximizable": false, "minimizable": false, "alwaysOnTop": true, "skipTaskbar": true, "visible": true, "center": true, "backgroundColor": "#04252A" }
     ],
     "security": {
@@ -25,5 +25,15 @@
       }
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
 }

@@ -472,6 +472,10 @@ pub fn recreate_main_window(app: &AppHandle) -> Option<WebviewWindow> {
         .min_inner_size(900.0, 600.0)
         .decorations(false)
         .visible(false);
+    // macOS 标题文字隐藏（对齐 conf hiddenTitle / Electron titleBarStyle:'hidden'）；
+    // 独立于 styleMask，后续 apply_macos_main_titlebar 改掩码不会丢。
+    #[cfg(target_os = "macos")]
+    let builder = builder.hidden_title(true);
     // dev 态 CDP 端口（红线：重建窗与 conf 静态窗同待遇，漏了 dev 关窗重建后调不了试）
     #[cfg(debug_assertions)]
     let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
@@ -495,7 +499,26 @@ pub fn recreate_main_window(app: &AppHandle) -> Option<WebviewWindow> {
         }
     };
     attach_main_window_events(app, &win);
+    #[cfg(target_os = "macos")]
+    apply_macos_main_titlebar(&win);
     app.get_webview_window(MAIN_LABEL)
+}
+
+/// macOS 原生红绿灯补丁（语义对齐 Electron frame:false + titleBarStyle:'hidden'）：
+/// conf/重建都是 decorations:false（Windows 走自绘 WindowControls，macOS 渲染层
+/// v-if="!isMac" 不画），而 macOS 只有 Titled 掩码才给 traffic lights → 运行时补
+/// decorations(true) + Overlay 透明标题栏（内容延伸到标题栏下，只留红绿灯）。
+/// 标题文字由 hiddenTitle（conf）/ hidden_title（重建 builder）隐藏，不随掩码变更丢失。
+/// 两条主窗路径同待遇：conf 静态窗在 lib.rs setup、重建窗在 recreate 末尾，均在首次
+/// show 之前调用（窗口 visible:false，改掩码不闪）。侧栏 brand--mac 已留 36px 避让。
+#[cfg(target_os = "macos")]
+pub fn apply_macos_main_titlebar(win: &WebviewWindow) {
+    if let Err(e) = win.set_decorations(true) {
+        eprintln!("[macos] main set_decorations failed: {e}");
+    }
+    if let Err(e) = win.set_title_bar_style(tauri::TitleBarStyle::Overlay) {
+        eprintln!("[macos] main set_title_bar_style failed: {e}");
+    }
 }
 
 /// 主窗事件桥（conf 静态窗在 setup、重建窗在 recreate 后各挂一次）：
@@ -690,6 +713,16 @@ fn create_pet_window(app: &AppHandle, show: bool) -> Result<(), String> {
                 let _ = window.show();
             }
         });
+    // macOS 透明窗双保险 + Electron parity：显式 alpha=0 背景色（wry 在 transparent 或
+    // background_color 任一生效时关 WKWebView drawsBackground）+ darwin 全 space 可见
+    // （对齐 Electron setVisibleOnAllWorkspaces）。注意：实测 macOS 15 上宠物窗仍被
+    // WKWebView 合成不透明黑底（私有 drawsBackground KVC 被 WebKit 忽略，wry 上游限制），
+    // 这两项保留作 parity/双保险，per-pixel 透明待上游修复或改方案。仅 macOS——Windows
+    // 的 background_color 忽略 alpha，Color(0,0,0,0) 会变不透明黑。
+    #[cfg(target_os = "macos")]
+    let builder = builder.background_color(tauri::window::Color(0, 0, 0, 0));
+    #[cfg(target_os = "macos")]
+    let builder = builder.visible_on_all_workspaces(true);
     #[cfg(debug_assertions)]
     let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
     let win = builder.build().map_err(|e| format!("pet 窗创建失败: {e}"))?;
@@ -888,6 +921,12 @@ fn create_lyric_window(app: &AppHandle) -> Result<(), String> {
                 let _ = window.show();
             }
         });
+    // macOS 透明窗双保险 + 全 space 可见（与 pet 窗同模式/同上游限制说明）。
+    // 仅 macOS——Windows 忽略 alpha 会变不透明黑。
+    #[cfg(target_os = "macos")]
+    let builder = builder.background_color(tauri::window::Color(0, 0, 0, 0));
+    #[cfg(target_os = "macos")]
+    let builder = builder.visible_on_all_workspaces(true);
     #[cfg(debug_assertions)]
     let builder = builder.additional_browser_args(DEV_BROWSER_ARGS);
     let win = builder

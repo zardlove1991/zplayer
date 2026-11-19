@@ -237,13 +237,23 @@ fn seal(value: &Value) -> String {
 fn unseal(raw: &str) -> Option<Value> {
     let parsed: Value = serde_json::from_str(raw).ok()?;
     let is_envelope = parsed.get("enc") == Some(&serde_json::json!(true));
-    let data = parsed.get("data").and_then(|d| d.as_str());
     if is_envelope {
-        let Some(data) = data else { return None };
-        let plain = dpapi_unprotect(data).and_then(|b| String::from_utf8(b).ok())?;
-        // Electron 语义：解密结果必须是对象/数组，否则视为无配置
-        let inner: Value = serde_json::from_str(&plain).ok()?;
-        (inner.is_object() || inner.is_array()).then_some(inner)
+        // 加密信封只有 Windows DPAPI 能解（dpapi_unprotect 是 #[cfg(windows)]）。
+        // 非 Windows 的 seal 只写明文，这里的信封来自 Windows 侧同步/备份 → 无法解密，
+        // 按「无配置」返 None 不崩，下次 set 会以本端格式（明文）重写迁移。
+        #[cfg(windows)]
+        {
+            let Some(data) = parsed.get("data").and_then(|d| d.as_str()) else { return None };
+            let plain = dpapi_unprotect(data).and_then(|b| String::from_utf8(b).ok())?;
+            // Electron 语义：解密结果必须是对象/数组，否则视为无配置
+            let inner: Value = serde_json::from_str(&plain).ok()?;
+            return (inner.is_object() || inner.is_array()).then_some(inner);
+        }
+        #[cfg(not(windows))]
+        {
+            eprintln!("[tauri] encrypted credential envelope needs Windows DPAPI, ignored on this platform");
+        }
+        None
     } else {
         (parsed.is_object() || parsed.is_array()).then_some(parsed)
     }
