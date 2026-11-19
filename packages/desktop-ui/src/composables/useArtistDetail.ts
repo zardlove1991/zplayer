@@ -38,6 +38,23 @@ export function useArtistDetail() {
 
   const sourceName = computed(() => getMusicAdapter(source.value)?.getDisplayName() || source.value)
 
+  // ── 滚动自动加载（v2 redesign）：前端渐进展示，滚动到哨兵 +30 续展 ──
+  const DISPLAY_BATCH = 30
+  const displayCount = shallowRef(DISPLAY_BATCH)
+  /** 渐进展示切片（过滤后前 displayCount 首） */
+  const displaySongs = computed(() => filteredSongs.value.slice(0, displayCount.value))
+  /** 还有更多可展示（未过滤队列尾部还有） */
+  const displayHasMore = computed(() => displayCount.value < filteredSongs.value.length)
+  function loadMoreDisplay() {
+    if (!displayHasMore.value) return
+    displayCount.value = Math.min(displayCount.value + DISPLAY_BATCH, filteredSongs.value.length)
+  }
+
+  /** hero 拼贴墙素材：过滤后前 12 张真封面 */
+  const mosaicCovers = computed(() =>
+    filteredSongs.value.slice(0, 12).map(s => s.cover).filter(Boolean),
+  )
+
   /** 关键词过滤后的全量歌曲 */
   const filteredSongs = computed(() => {
     const kw = keyword.value.trim().toLowerCase()
@@ -137,8 +154,8 @@ export function useArtistDetail() {
     finally { mvsLoadingMore.value = false }
   }
 
-  // 关键词变化时回到第 1 页
-  watch(keyword, () => { page.value = 1 })
+  // 关键词变化时回到第 1 页 + 渐进展示重置
+  watch(keyword, () => { page.value = 1; displayCount.value = DISPLAY_BATCH })
 
   async function load(params: ArtistDetailParams) {
     const { source: src, id } = params
@@ -151,6 +168,7 @@ export function useArtistDetail() {
     allSongs.value = []
     adapterTotal.value = undefined
     hasMore.value = false
+    displayCount.value = DISPLAY_BATCH
     keyword.value = ''
     mvs.value = []
     mvsHasMore.value = false
@@ -206,6 +224,10 @@ export function useArtistDetail() {
     sourceName,
     allSongs,
     filteredSongs,
+    displaySongs,
+    displayHasMore,
+    loadMoreDisplay,
+    mosaicCovers,
     pageSongs,
     loading,
     page,

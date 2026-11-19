@@ -70,6 +70,10 @@ import { clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 
 let wrapper: ReturnType<typeof mount> | undefined
 
+function noonToday(): number {
+  const d = new Date(); d.setHours(12, 30, 0, 0); return d.getTime();
+}
+
 function song(over: Partial<any> = {}) {
   return { id: 's1', title: '消愁', artist: '毛不易', album: '平凡的一天', cover: '', duration: 261, source: 'netease', ...over }
 }
@@ -104,7 +108,7 @@ it('七段编排：问候/hero/最近在听/为你推荐/排行榜/歌手/MV 全
   const historyStore = useMusicHistoryStore()
   const favoriteStore = useMusicFavoriteStore()
   favoriteStore.favorites.unshift({ ...song(), addedAt: Date.now() } as any)
-  historyStore.history.unshift({ ...song(), playedAt: Date.now() - 3600_000 } as any)
+  historyStore.history.unshift({ ...song(), playedAt: noonToday() } as any)
   const wrapper2 = await mountMusic()
   expect(wrapper2.find('.g-hi').text()).toMatch(/好|夜深了/)
   expect(wrapper2.find('.hero-label').text()).toBe('继续收听')
@@ -127,8 +131,8 @@ it('在播 EQ 一致性：EQ 只出现在 currentSong 所在的最近在听卡�
   const state = (await import('@/composables/useMusicPlayer')).useMusicPlayer().musicStore
   const historyStore = useMusicHistoryStore()
   historyStore.history.unshift(
-    { ...song({ id: 'b1', title: '起风了' }), playedAt: Date.now() - 60_000 } as any,
-    { ...song(), playedAt: Date.now() - 3600_000 } as any,
+    { ...song({ id: 'b1', title: '起风了' }), playedAt: noonToday() } as any,
+    { ...song(), playedAt: noonToday() } as any,
   )
   // currentSong = 起风了（history[1] 位）且 playing
   state.currentSong = song({ id: 'b1', title: '起风了' })
@@ -144,7 +148,7 @@ it('在播 EQ 一致性：EQ 只出现在 currentSong 所在的最近在听卡�
 it('hero CTA 语义：当前曲 === hero 曲 → togglePlay；不同曲 → playSong', async () => {
   const state = (await import('@/composables/useMusicPlayer')).useMusicPlayer().musicStore
   const historyStore = useMusicHistoryStore()
-  historyStore.history.unshift({ ...song(), playedAt: Date.now() - 3600_000 } as any)
+  historyStore.history.unshift({ ...song(), playedAt: noonToday() } as any)
   const w = await mountMusic()
   // 不同曲 → playSong(heroSong, historyList)
   state.currentSong = song({ id: 'other' })

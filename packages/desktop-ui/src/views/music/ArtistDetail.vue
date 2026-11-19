@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NIcon, NSkeleton } from 'naive-ui'
 import { ArrowBackOutline, Play, SearchOutline, ShareSocialOutline } from '@vicons/ionicons5'
@@ -12,13 +12,12 @@ import { scheduleDataSync } from '@/utils/webdav'
 import { showToast } from '@zplayer/app-core/uni-shim/ui'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
 import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
-import MusicSongList from '@/components/music/MusicSongList.vue'
-import MusicPagination from '@/components/music/MusicPagination.vue'
+import ArtistSongTable from '@/components/music/ArtistSongTable.vue'
 import AlbumCard from '@/components/music/AlbumCard.vue'
 import MvCard from '@/components/music/MvCard.vue'
 import MvPlayerModal from '@/components/music/MvPlayerModal.vue'
 import { getDesktopPlatform } from '@/platform/current'
-import { useFetchImage } from '@/composables/useFetchImage'
+import { useFetchImage, resolveImageSrc } from '@/composables/useFetchImage'
 
 const route = useRoute()
 const router = useRouter()
@@ -38,10 +37,11 @@ const {
   sourceName,
   allSongs,
   filteredSongs,
-  pageSongs,
+  displaySongs,
+  displayHasMore,
+  loadMoreDisplay,
+  mosaicCovers,
   loading,
-  page,
-  pageCount,
   total,
   hasMore,
   keyword,
@@ -56,10 +56,20 @@ const {
   loadMoreMvs,
   tabs,
   load,
-  goPage,
 } = useArtistDetail()
 
 const { src: avatarSrc } = useFetchImage(() => artistAvatar.value)
+
+/** hero 拼贴墙素材（≤12 张真封面，URL 尽量取大图） */
+const mosaicTiles = computed(() => mosaicCovers.value.map(u =>
+  u.includes('?param=') ? u.replace(/\?param=\d+y\d+/, '?param=400y400') : `${u}?param=400y400`,
+))
+
+/** 滚动自动加载微尾注 */
+const footText = computed(() => {
+  if (!total.value) return ''
+  return `滚动自动加载 · 共 ${total.value}${hasMore.value ? '+' : ''} 首 · 每批 30 首`
+})
 
 // ── 顶栏面包屑（topBarNavigation 缝）：首页 / 音乐中心(→/music) / 歌手名 ──
 // 非常驻页（无 keepAlive）：route watcher 写入，卸载清除
@@ -67,8 +77,23 @@ function syncPageNav() {
   setPageNav({ title: artistName.value || '歌手详情', midTitle: '音乐中心', midTarget: '/music' })
 }
 
+// ── 滚动自动加载哨兵（歌曲表尾部，进入视口续展 30 首）──
+const listSentinelRef = ref<HTMLElement | null>(null)
+let listObserver: IntersectionObserver | null = null
+
+watch(listSentinelRef, (el) => {
+  if (!el) return
+  if (!listObserver) {
+    listObserver = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting)) loadMoreDisplay()
+    }, { root: null, rootMargin: '300px 0px' })
+  }
+  listObserver.disconnect()
+  listObserver.observe(el)
+})
+
 // MV 视图滚动哨兵（窗口滚动，进入视口续拉下一页）。
-// 注意：三个视图是 v-if 条件渲染，哨兵元素只在切到 MV 视图后才存在，
+// 三个视图是 v-if 条件渲染，哨兵元素只在切到 MV 视图后才存在，
 // 不能像 Music.vue（v-show 常驻）那样在 onMounted 一次性 observe——用 watch 监听元素挂载。
 const mvSentinelRef = ref<HTMLElement | null>(null)
 let mvObserver: IntersectionObserver | null = null
@@ -85,6 +110,7 @@ watch(mvSentinelRef, (el) => {
 })
 
 onBeforeUnmount(() => {
+  listObserver?.disconnect()
   mvObserver?.disconnect()
   clearPageNav()
 })
@@ -92,6 +118,21 @@ onBeforeUnmount(() => {
 const showMv = ref(false)
 const currentMvSong = ref<MusicSong | null>(null)
 
+function playMvItem(song: MusicSong) {
+  currentMvSong.value = {
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    album: '',
+    cover: song.cover,
+    duration: song.duration,
+    source: source.value || 'netease',
+    mvId: song.mvId,
+  }
+  showMv.value = true
+}
+
+/** MvCard 的 play payload 是 MusicMvItem——适配成同一 MvPlayerModal */
 function playMv(mv: MusicMvItem) {
   currentMvSong.value = {
     id: mv.id,
@@ -120,9 +161,9 @@ function toggleFavorite(song: MusicSong) {
   scheduleDataSync()
 }
 
-// ── 局域网分享：歌手全量已加载歌曲推手机（海报二维码 → 手机选歌，audio 走 share-server /stream 代理）──
+// ── 局域网分享：歌手全量已加载歌曲推手机（海报二维码 → 手机选歌）──
 
-/** 手机点播第 epIndex 首：与桌面播放同链取流（原源 → 跨源兜底，VIP/版权歌在桌面就是换源播的） */
+/** 手机点播第 epIndex 首：与桌面播放同链取流（原源 → 跨源兜底） */
 async function resolveSongForShare(songList: MusicSong[], epIndex: number): Promise<{ url: string, lyric?: string }> {
   const song = songList[epIndex]
   if (!song || song.isCollection) throw new Error('该歌曲不支持手机点播')
@@ -189,38 +230,57 @@ watch(
 
 <template>
   <div class="detail-page">
-    <!-- Artist Hero：歌手头像模糊大图横幅（无图回退 accent 光晕卡） -->
-    <header class="artist-hero" :class="{ 'artist-hero--plain': !avatarSrc }">
-      <div v-if="avatarSrc" class="hero-backdrop" :style="{ backgroundImage: `url(${avatarSrc})` }" aria-hidden="true"></div>
-      <div v-if="avatarSrc" class="hero-scrim" aria-hidden="true"></div>
-      <!-- desktop 顶栏已吃返回+面包屑（topBarNavigation 缝），页内返回 chip 仅无顶栏端渲染 -->
-      <button v-if="!topBarNavigation" class="hero-back" type="button" @click="router.back()" title="返回">
-        <n-icon :size="13"><ArrowBackOutline /></n-icon>
-        <span>返回</span>
-      </button>
-      <div class="hero-content">
-        <img v-if="avatarSrc" class="hero-avatar" :src="avatarSrc" :alt="artistName || '歌手头像'" />
-        <div v-else class="hero-avatar hero-avatar--ph" aria-hidden="true">{{ (artistName || '歌').slice(0, 1) }}</div>
-        <div class="hero-info">
-          <h1 class="hero-name">{{ artistName || '歌手详情' }}</h1>
-          <p class="hero-meta">
-            <template v-if="loading">加载中…</template>
-            <template v-else>
-              <span>{{ sourceName || '未知来源' }} · 共 {{ total }} 首{{ hasMore ? '+' : '' }}</span>
-              <span class="hero-meta-sep" aria-hidden="true">·</span>
-              <span class="hero-meta-page">第 {{ page }}/{{ pageCount }} 页</span>
-            </template>
-          </p>
+    <!-- Artist Hero v2：热门歌曲封面拼贴墙（内容即壁纸）+ 圆头像 + 大字 + 纯白主钮 -->
+    <header class="artist-hero" :class="{ 'artist-hero--plain': !mosaicTiles.length }">
+      <div class="hero-mosaic" aria-hidden="true">
+        <img
+          v-for="(cover, i) in mosaicTiles"
+          :key="`${cover}:${i}`"
+          :src="resolveImageSrc(cover)"
+          alt=""
+          loading="lazy"
+          @error="($event.target as HTMLImageElement).style.opacity = '0'"
+        >
+      </div>
+      <div class="hero-scrim" aria-hidden="true"></div>
+      <div class="hero-in">
+        <div class="hero-copy">
+          <div class="hero-ava-row">
+            <img v-if="avatarSrc" class="hero-avatar" :src="avatarSrc" :alt="artistName || '歌手头像'" />
+            <div v-else class="hero-avatar hero-avatar--ph" aria-hidden="true">{{ (artistName || '歌').slice(0, 1) }}</div>
+            <div class="hero-info">
+              <h1 class="hero-name">{{ artistName || '歌手详情' }}</h1>
+              <p class="hero-meta">
+                <template v-if="loading">加载中…</template>
+                <template v-else>
+                  <span>{{ sourceName || '未知来源' }} · 歌曲 <b>{{ total }}{{ hasMore ? '+' : '' }}</b> · 专辑 <b>{{ albumCards.length }}</b></span>
+                </template>
+                <span v-if="!topBarNavigation" class="hero-back-inline" role="button" tabindex="0" @click="router.back()" @keyup.enter="router.back()">返回</span>
+              </p>
+            </div>
+          </div>
         </div>
-        <button class="rz-cta hero-cta" type="button" :disabled="loading || !filteredSongs.length" @click="playAll">
-          <n-icon :size="15"><Play /></n-icon>
-          播放全部
-        </button>
+        <div class="hero-cta-row">
+          <button
+            v-if="canShare"
+            class="hero-share"
+            type="button"
+            title="分享歌手歌曲，手机扫码选歌"
+            @click="shareArtist"
+          >
+            <n-icon :size="14"><ShareSocialOutline /></n-icon>
+            分享
+          </button>
+          <button class="hero-cta" type="button" :disabled="loading || !filteredSongs.length" @click="playAll">
+            <n-icon :size="14"><Play /></n-icon>
+            播放全部
+          </button>
+        </div>
       </div>
     </header>
 
-    <!-- Filter Row：搜索 + 分段视图切换 + 分享 -->
-    <div class="artist-filter">
+    <!-- 工具行：搜索 + 三视图切换 -->
+    <div class="artist-tools">
       <div class="artist-search">
         <n-icon :size="15" class="as-ico"><SearchOutline /></n-icon>
         <input
@@ -248,31 +308,29 @@ watch(
           <span v-if="tab.count" class="at-count">{{ tab.count }}</span>
         </button>
       </div>
-      <button v-if="canShare" class="rz-ghost artist-share" type="button" @click="shareArtist">
-        <n-icon :size="13"><ShareSocialOutline /></n-icon>
-        分享
-      </button>
     </div>
 
+    <!-- 歌曲视图：渐进披露表 + 滚动自动加载 -->
     <section v-if="viewMode === 'list'" class="tab-pane">
-      <MusicSongList
-        :songs="pageSongs"
-        :loading="loading"
-        :empty-text="keyword.trim() ? '没有匹配的歌曲' : '暂无歌曲'"
+      <ArtistSongTable
+        :songs="displaySongs"
+        :playing-song="player.musicStore.currentSong"
+        :playing="player.musicStore.playing"
+        :loading-more="displayHasMore && !loading"
+        :foot-text="footText"
         @play="playSong"
-        @toggle-favorite="toggleFavorite"
+        @favorite="toggleFavorite"
+        @mv="playMvItem"
       />
-      <!-- 底部分页条（右对齐） -->
-      <div v-if="pageCount > 1" class="pagination-row">
-        <MusicPagination
-          :page="page"
-          :page-count="pageCount"
-          :loading="loading"
-          @change="goPage"
-        />
-      </div>
+      <div ref="listSentinelRef" class="list-sentinel" aria-hidden="true"></div>
+      <NEmpty
+        v-if="!loading && !displaySongs.length"
+        :description="keyword.trim() ? '没有匹配的歌曲' : '暂无歌曲'"
+        class="tab-empty"
+      />
     </section>
 
+    <!-- 专辑视图（保留既有分组链路） -->
     <section v-else-if="viewMode === 'albums'" class="tab-pane album-pane">
       <template v-if="loading && !allSongs.length">
         <div class="album-grid">
@@ -294,31 +352,26 @@ watch(
           />
         </div>
       </template>
-      <n-empty
-        v-else
-        :description="keyword.trim() ? '没有匹配的专辑' : '暂无专辑'"
-        class="song-empty"
-      />
+      <NEmpty v-else description="暂无专辑" class="tab-empty" />
     </section>
 
+    <!-- MV 视图（滚动哨兵续拉） -->
     <section v-else-if="viewMode === 'mvs'" class="tab-pane mv-pane">
       <template v-if="mvsLoading && !mvs.length">
         <div class="mv-grid">
-          <div v-for="i in 8" :key="i" class="mv-skeleton">
-            <n-skeleton animated height="0" :sharp="false" class="mv-skeleton-cover" />
-            <n-skeleton animated text class="mv-skeleton-line" />
+          <div v-for="i in 6" :key="i" class="mv-skeleton">
+            <n-skeleton animated height="0" :sharp="false" class="mv-sk-cover" />
+            <n-skeleton animated text class="mv-sk-line" />
           </div>
         </div>
       </template>
-      <div v-else-if="mvs.length" class="mv-grid">
-        <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="playMv" />
-      </div>
-      <n-empty v-else description="该歌手暂无 MV" class="song-empty" />
-      <div v-if="mvs.length" class="artist-foot">
-        <span v-if="mvsLoadingMore" class="mv-tip">加载中…</span>
-        <span v-else-if="!mvsHasMore" class="mv-tip">没有更多了</span>
-      </div>
-      <div ref="mvSentinelRef" class="artist-sentinel" aria-hidden="true"></div>
+      <template v-else-if="mvs.length">
+        <div class="mv-grid">
+          <MvCard v-for="mv in mvs" :key="mv.id" :mv="mv" @play="playMv" />
+        </div>
+        <div ref="mvSentinelRef" class="list-sentinel" aria-hidden="true"></div>
+      </template>
+      <NEmpty v-else description="暂无 MV" class="tab-empty" />
     </section>
 
     <MvPlayerModal v-if="currentMvSong" v-model:show="showMv" :song="currentMvSong" follow-song />
@@ -326,316 +379,63 @@ watch(
 </template>
 
 <style scoped>
-.detail-page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 24px 28px 32px;
-}
+.detail-page { padding: 0 28px 40px; }
 
-/* === Artist Hero：歌手头像模糊大图横幅（无图回退 accent 光晕卡） === */
-.artist-hero {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 180px;
-  padding: 0 24px;
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-}
-/* 头像做模糊大图背景：blur+scale 盖住毛边，scrim 自左向右压暗保证文字可读 */
-.hero-backdrop {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center 24%;
-  filter: blur(28px) saturate(1.15);
-  transform: scale(1.4);
-}
-.hero-scrim {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, rgba(7, 10, 18, 0.82), rgba(7, 10, 18, 0.5) 55%, rgba(7, 10, 18, 0.42)),
-    linear-gradient(0deg, rgba(7, 10, 18, 0.55), rgba(7, 10, 18, 0.1) 70%);
-}
-.hero-content {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  width: 100%;
-  min-width: 0;
-}
+/* ── Hero：封面拼贴墙（内容即壁纸）── */
+.artist-hero { position: relative; height: 300px; margin: 0 -28px 22px; overflow: hidden; background: #0A0A10; }
+.hero-mosaic { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 1fr; gap: 3px; }
+.hero-mosaic img { width: 100%; height: 100%; object-fit: cover; filter: saturate(1.12) brightness(.52); }
+.hero-mosaic img { transition: filter .3s; }
+.artist-hero:hover .hero-mosaic img { filter: saturate(1.15) brightness(.6); }
+.hero-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,8,14,.5) 0%, rgba(8,8,14,.62) 55%, var(--bg-base) 100%); }
+.hero-in { position: absolute; left: 48px; right: 48px; bottom: 30px; display: flex; align-items: center; gap: 20px; }
+.hero-copy { flex: 1; min-width: 0; }
+.hero-ava-row { display: flex; align-items: center; gap: 20px; }
+.hero-avatar { width: 108px; height: 108px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255,255,255,.15); box-shadow: 0 14px 40px rgba(0,0,0,.5); flex: none; object-fit: cover; }
+.hero-avatar--ph { display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 800; color: rgba(255,255,255,.9); background: var(--bg-elevated); }
+.hero-info { min-width: 0; }
+.hero-name { margin: 0; font-size: 56px; font-weight: 800; letter-spacing: 2px; line-height: 1; color: #fff; }
+.hero-meta { margin: 13px 0 0; font-size: 13px; color: rgba(255,255,255,.75); }
+.hero-meta b { font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.hero-back-inline { margin-left: 14px; color: rgba(255,255,255,.55); cursor: pointer; font-size: 12px; }
+.hero-back-inline:hover { color: #fff; }
+.hero-cta-row { flex: none; display: flex; align-items: center; gap: 12px; }
+.hero-share { display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 18px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; background: rgba(10,10,16,.35); color: rgba(255,255,255,.88); font-size: 13px; cursor: pointer; transition: border-color .18s, color .18s; }
+.hero-share:hover { border-color: rgba(255,255,255,.45); color: #fff; }
+.hero-cta { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 30px; border: none; border-radius: 999px; background: #fff; color: #0A0C12; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 28px rgba(0,0,0,.45); transition: transform .18s; }
+.hero-cta:hover:not(:disabled) { transform: translateY(-1px); }
+.hero-cta:active:not(:disabled) { transform: scale(.97); }
+.hero-cta:disabled { opacity: .55; cursor: default; }
 
-.hero-back {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 10px;
-  background: rgba(7, 10, 18, 0.5);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 12.5px;
-  font-family: inherit;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
-}
-.hero-back:hover {
-  color: var(--text-primary);
-  border-color: var(--border-hover);
-}
-
-.hero-avatar {
-  width: 88px;
-  height: 88px;
-  border-radius: 999px;
-  object-fit: cover;
-  flex-shrink: 0;
-  background: var(--bg-elevated);
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-}
-.hero-avatar--ph {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
-.hero-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.hero-name {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 700;
-  color: #fff;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.4);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hero-meta {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.75);
-}
-.hero-meta-sep { flex-shrink: 0; }
-.hero-meta-page {
-  font-family: var(--font-mono, monospace);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* CTA 比共享原语更大一号（设计稿 [11,22] radius 11 label 13.5 bold） */
-.hero-cta {
-  padding: 11px 22px;
-  border-radius: 11px;
-  font-size: 13.5px;
-  flex-shrink: 0;
-}
-
-/* 无图回退：紧凑光晕卡 + 主题文字色（亮色主题下横幅白字不可读） */
-.artist-hero--plain {
-  min-height: 96px;
-  background:
-    linear-gradient(180deg, color-mix(in oklab, var(--accent) 22%, transparent), transparent 85%),
-    var(--bg-surface);
-}
-.artist-hero--plain .hero-name {
-  color: var(--text-primary);
-  text-shadow: none;
-  font-size: 22px;
-}
-.artist-hero--plain .hero-meta { color: var(--text-muted); }
-.artist-hero--plain .hero-avatar {
-  border-color: var(--border);
-  box-shadow: none;
-}
-.artist-hero--plain .hero-back {
-  position: static;
-  background: var(--bg-surface);
-  border-color: var(--border);
-  color: var(--text-muted);
-}
-
-/* === Filter Row：搜索 + 分段视图切换 + 分享 === */
-.artist-filter {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.artist-search {
-  flex: 0 1 420px;
-  height: 42px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 14px;
-  min-width: 0;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  transition: border-color var(--duration-fast) var(--ease-out);
-}
+/* ── 工具行 ── */
+.artist-tools { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.artist-search { width: 300px; flex: none; height: 34px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px; display: flex; align-items: center; gap: 9px; padding: 0 12px; transition: border-color .18s; }
 .artist-search:focus-within { border-color: var(--border-hover); }
-.artist-search .as-ico { color: var(--text-muted); flex-shrink: 0; }
-.artist-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 13px;
-}
+.artist-search .as-ico { color: var(--text-muted); flex: none; }
+.artist-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text-primary); font-size: 12.5px; }
 .artist-search input::placeholder { color: var(--text-muted); }
-.as-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.as-clear:hover { color: var(--text-primary); background: var(--bg-hover); }
+.as-clear { border: none; background: none; color: var(--text-muted); cursor: pointer; display: flex; padding: 2px; }
+.as-clear:hover { color: var(--text-primary); }
+.artist-tabs { display: flex; gap: 8px; margin-left: 6px; }
+.artist-tab { height: 30px; padding: 0 15px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-secondary); font-size: 12.5px; display: flex; align-items: center; gap: 6px; cursor: pointer; transition: color .18s, border-color .18s; }
+.artist-tab:not(.active):hover { color: var(--text-primary); border-color: var(--border-hover); }
+.artist-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.artist-tab .at-count { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 11.5px; }
+.artist-tab.active .at-count { color: rgba(255,255,255,.72); }
+.list-sentinel { height: 1px; }
+.tab-empty { padding: 48px 0; }
 
-/* 分段 pill tab（设计稿：surface 容器 pad4 gap4 radius999，active surface-2 pill） */
-.artist-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-.artist-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 16px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-}
-.artist-tab:hover { color: var(--text-primary); background: var(--bg-hover); }
-.artist-tab.active {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-.at-count {
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-}
-.artist-tab.active .at-count { color: var(--accent-text); }
-
-.artist-share { margin-left: auto; flex-shrink: 0; }
-
-.pagination-row {
-  display: flex;
-  justify-content: flex-end;
-  padding: 2px 0;
-  margin-top: 18px;
-}
-
-.tab-pane {
-  min-width: 0;
-}
-
-.album-pane {
-  min-height: 120px;
-}
-
-.album-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 18px;
-}
-
-/* MV 视图 */
-.mv-pane { min-height: 120px; }
-.mv-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 18px;
-}
-.artist-foot {
-  display: flex;
-  justify-content: center;
-  padding: 18px 0 4px;
-}
-.mv-tip { font-size: 12px; color: var(--text-muted); }
-.artist-sentinel { height: 1px; }
-.mv-skeleton { display: flex; flex-direction: column; gap: 8px; }
-.mv-skeleton-cover {
-  display: block;
-  width: 100%;
-  padding-bottom: 56.25%;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-.mv-skeleton-line { width: 80%; }
-
-.album-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.album-skeleton-cover {
-  aspect-ratio: 1 / 1;
-  width: 100%;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-}
-.album-skeleton-line {
-  width: 80%;
-}
-
-.song-empty {
-  padding: 48px 0;
+/* ── 专辑 / MV 网格 ── */
+.album-pane, .mv-pane { margin-top: 4px; }
+.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.album-skeleton { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); overflow: hidden; padding-bottom: 10px; }
+.album-skeleton-cover { aspect-ratio: 1/1; background: var(--bg-elevated); }
+.album-skeleton-line { margin: 10px 12px 0; }
+.mv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.mv-skeleton { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); overflow: hidden; padding-bottom: 10px; }
+.mv-sk-cover { display: block; width: 100%; padding-bottom: 56.25%; }
+.mv-sk-line { margin: 10px 12px 0; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-mosaic img { transition: none !important; }
 }
 </style>
