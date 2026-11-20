@@ -42,6 +42,9 @@ export interface SyncTransferSnapshot {
   github: GithubTransferInput
 }
 
+/** 聚合插件抽出后 SyncSettings 上报的核心快照（aggregatePlugin 改由 AggregatePluginSettings 上报） */
+export type SyncCoreSnapshot = Omit<SyncTransferSnapshot, 'aggregatePlugin'>
+
 /** 移动端一键导入二维码的完整配置序列化。 */
 export function buildConfigTransferPayload(input: {
   webdav: WebdavTransferInput

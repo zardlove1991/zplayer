@@ -3,99 +3,34 @@
      （原单文件实现是直接读兄弟作用域的 ref，拆分后经快照链保持等价）。 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NAlert, NButton, NInput, NRadio, NRadioGroup, NSwitch, useMessage } from 'naive-ui'
+import { NAlert, NButton, NInput, NRadio, NRadioGroup, useMessage } from 'naive-ui'
 import { useSettingStore } from '@zplayer/shared/video'
 import { isWebDAVConfigured, isGitHubConfigured } from '@zplayer/shared/core'
 import type { GitHubConfig, SyncBackendId } from '@zplayer/shared/core'
-import { useNovelSourceHealth } from '@zplayer/shared/novel'
-import { useComicSourceHealth } from '@zplayer/shared/comic'
 import {
   useSync, useSyncStore,
   requestDeviceCode, pollDeviceToken, isDeviceFlowConfigured,
   GITHUB_OAUTH_CLIENT_ID,
   testGistConnection,
 } from '@zplayer/shared/sync'
-import { DEFAULT_AGGREGATE_FILENAME, loadAggregatePlugin } from '@/utils/aggregate-plugin'
+import { useAggregatePlugin } from '@/composables/useAggregatePlugin'
 import { createSyncTransport, testWebDAV as rawTestWebDAV, persistWebDAVConfig, persistGitHubConfig } from '@/utils/webdav'
 import { getDesktopPlatform } from '@/platform/current'
 import { useTvPairing as useDesktopTvPairing } from '../../composables/useTvPairing'
 import TvPairingPanel from '../TvPairingPanel.vue'
 import { buildTvPairingPayload } from './config-transfer'
-import type { SyncTransferSnapshot } from './config-transfer'
+import type { SyncCoreSnapshot } from './config-transfer'
 
 defineOptions({ name: 'SyncSettings' })
 
-const emit = defineEmits<{ transferChange: [snapshot: SyncTransferSnapshot] }>()
+const emit = defineEmits<{ transferChange: [snapshot: SyncCoreSnapshot] }>()
 
 const message = useMessage()
 const settingStore = useSettingStore()
 
-// === 聚合插件（小说/漫画/视频/音乐一体化，从 WebDAV 拉取 zplayer-aggregate.js） ===
-const aggregateEnabled = ref(settingStore.aggregatePlugin.enabled)
-const aggregateFilename = ref(settingStore.aggregatePlugin.filename || DEFAULT_AGGREGATE_FILENAME)
-const aggregateLoading = ref(false)
-const aggregateMessage = ref('')
-
-const aggregateLastText = computed(() => {
-  const t = settingStore.aggregatePlugin.lastLoadedAt
-  if (!t) return '从未加载'
-  const diff = Date.now() - t
-  if (diff < 60000) return '刚刚'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
-  return `${Math.floor(diff / 86400000)} 天前`
-})
-
-function onAggregateToggle(value: boolean) {
-  aggregateEnabled.value = value
-  settingStore.updateAggregatePlugin({ enabled: value })
-  if (value && isWebDAVConfigured(settingStore.webdavConfig)) loadAggregate()
-}
-
-async function saveAggregateConfig() {
-  settingStore.updateAggregatePlugin({
-    enabled: aggregateEnabled.value,
-    filename: aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME,
-  })
-  if (settingStore.aggregatePlugin.enabled && isWebDAVConfigured(settingStore.webdavConfig)) {
-    await loadAggregate()
-    return
-  }
-  message.success('聚合插件设置已保存')
-}
-
-async function loadAggregate() {
-  if (!isWebDAVConfigured(settingStore.webdavConfig)) {
-    message.error('请先配置 WebDAV 数据同步')
-    return
-  }
-  aggregateLoading.value = true
-  aggregateMessage.value = ''
-  try {
-    const result = await loadAggregatePlugin(settingStore.webdavConfig, aggregateFilename.value.trim() || DEFAULT_AGGREGATE_FILENAME)
-    const a = result.added
-    const t = result.total
-    const text = `小说 +${a.novel}/${t.novel} · 漫画 +${a.comic}/${t.comic} · 视频 +${a.video}/${t.video} · 直播 +${a.live}/${t.live} · 音乐 +${a.music}/${t.music}`
-    aggregateMessage.value = `导入成功：${text}（跳过 ${result.skipped.novel + result.skipped.comic + result.skipped.video + result.skipped.live + result.skipped.music} 个已存在）`
-    message.success(`导入成功：${text}`)
-    // 手动导入后补检新源健康（对齐 App.vue 自动刷新路径；fillStaleOnly 只测缺失/过期，老源不重测）
-    if (a.novel > 0) {
-      useNovelSourceHealth().checkAllInBackground()
-        .catch(e => console.warn('[novel-health] post-import check failed:', e))
-    }
-    if (a.comic > 0) {
-      useComicSourceHealth().checkAllInBackground()
-        .catch(e => console.warn('[comic-health] post-import check failed:', e))
-    }
-  }
-  catch (e: any) {
-    aggregateMessage.value = e?.message || '导入失败'
-    message.error(`导入失败：${e?.message || '未知错误'}`)
-  }
-  finally {
-    aggregateLoading.value = false
-  }
-}
+// 聚合插件状态/逻辑已抽出到 useAggregatePlugin 单例（内容源 hub 的 AggregatePluginSettings
+// 与本组件共享）；此处只消费 filename（TV 配对载荷）与 loadIfEnabled（保存 WebDAV 后重拉）。
+const { filename: aggregateFilename, loadIfEnabled: loadAggregateIfEnabled } = useAggregatePlugin()
 
 // === 数据同步（后端：WebDAV / GitHub Gist，按 settingStore.syncBackend 分发） ===
 // `sync` 只用于模板读状态（syncing/lastSyncedAt 等都代理自共享 syncStore，实例无关）；
@@ -247,7 +182,7 @@ async function saveWebDAVConfig() {
   // 换账号/换目录后从干净状态开始：旧配置的配额满标志不再适用于新目标
   if (syncStore.quotaExceeded) syncStore.clearQuotaExceeded()
   message.success('WebDAV 配置已保存')
-  if (settingStore.aggregatePlugin.enabled) await loadAggregate()
+  await loadAggregateIfEnabled()
 }
 
 async function testWebDAV() {
@@ -347,7 +282,7 @@ const tvPairing = useDesktopTvPairing(() => buildTvPairingPayload({
 // 拆分后经 emit → Settings.vue → props 保持「生成时读当前表单」的等价语义）。
 watch(
   [webdavUrl, webdavUsername, webdavPassword, webdavSyncPassword, webdavRemotePath,
-    aggregateEnabled, aggregateFilename, gistToken, gistGistId, gistSyncPassword],
+    gistToken, gistGistId, gistSyncPassword],
   () => {
     emit('transferChange', {
       webdav: {
@@ -357,7 +292,6 @@ watch(
         syncPassword: webdavSyncPassword.value,
         remotePath: webdavRemotePath.value,
       },
-      aggregatePlugin: { enabled: aggregateEnabled.value, filename: aggregateFilename.value },
       github: { token: gistToken.value, gistId: gistGistId.value, syncPassword: gistSyncPassword.value },
     })
   },
@@ -531,31 +465,6 @@ watch(
         </n-button>
       </div>
       <div class="set-hint">双向同步先合并远程数据到本地，再上传合并后的结果。首次使用建议先在一端「仅上传」，另一端「仅下载」。</div>
-    </section>
-
-    <section class="setting-section">
-      <h3 class="section-title">聚合插件</h3>
-      <div class="set-row">
-        <span class="set-text">自动加载</span>
-        <n-switch :value="aggregateEnabled" @update:value="onAggregateToggle" />
-      </div>
-      <div class="set-row">
-        <span class="set-text">上次加载</span>
-        <span class="set-val">{{ aggregateLastText }}</span>
-      </div>
-      <div class="webdav-form">
-        <div class="form-row">
-          <label class="form-label">文件名（放在 WebDAV remotePath 目录下）</label>
-          <n-input v-model:value="aggregateFilename" placeholder="zplayer-aggregate.js" />
-        </div>
-        <div class="form-actions">
-          <n-button @click="saveAggregateConfig">保存设置</n-button>
-          <n-button type="primary" :loading="aggregateLoading" @click="loadAggregate">重新拉取</n-button>
-        </div>
-      </div>
-      <div v-if="aggregateMessage" class="set-hint" style="margin-top: 12px;">{{ aggregateMessage }}</div>
-      <div class="set-hint">插件会在启动、回到前台、保存相关配置时自动拉取，并每 5 分钟主动检查一次（内容未变化时近零流量）；修改文件名后保存会立即重新拉取。</div>
-      <div class="set-hint">构建产物来自私有仓库 zplayer-plugin：pnpm build 后上传 dist/zplayer-aggregate.js。</div>
     </section>
 
     <TvPairingPanel
