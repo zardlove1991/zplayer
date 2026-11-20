@@ -1,341 +1,268 @@
-<!-- TVBox 导入 section（原 Settings.vue 内联块，2026-10 桌面壳减重抽组件：纯搬运） -->
+<!-- TVBox 导入 section（OD tvbox-import.html 设计稿还原，2026-11）：
+     组合面——页头 + 双栏网格（添加卡/订阅列表 + 右侧说明）+ 确认弹窗。
+     状态与编排在 composables/useTvboxImport.ts，展示件在 settings/tvbox/*。
+     业务逻辑承接旧实现：订阅 store + 同步编排 + drpy 网关 + 删除隐含清源。 -->
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import { NButton, NCheckbox, NEmpty, NInput, NSelect, NSwitch, useMessage } from 'naive-ui'
-import { fetchTvboxConfig, parseTvboxConfig, useTvboxConfig, useTvboxStore } from '@zplayer/shared/tvbox'
-import type { TvboxMultiRepoEntry, TvboxSubscription } from '@zplayer/shared/tvbox'
-import { getDesktopPlatform } from '@/platform/current'
+import { ref } from 'vue'
+import { NIcon } from 'naive-ui'
+import { LinkOutline, RefreshOutline } from '@vicons/ionicons5'
+import { useTvboxImport } from '@/composables/useTvboxImport'
+import TvboxImportForm from './tvbox/TvboxImportForm.vue'
+import TvboxSubscriptionCard from './tvbox/TvboxSubscriptionCard.vue'
+import TvboxImportAside from './tvbox/TvboxImportAside.vue'
+import TvboxConfirmModal from './tvbox/TvboxConfirmModal.vue'
 
 defineOptions({ name: 'TvboxSettings' })
 
-const message = useMessage()
+const {
+  tvboxStore,
+  form,
+  adding,
+  error,
+  multiEntries,
+  syncingIds,
+  canSyncAll,
+  confirm,
+  confirmCounts,
+  submit,
+  addMulti,
+  cancelMulti,
+  runSync,
+  syncAll,
+  requestRemove,
+  requestCleanup,
+  cancelConfirm,
+  confirmAction,
+  updateSub,
+  copyUrl,
+} = useTvboxImport()
 
-// === TVBox 配置导入：订阅管理 + 同步（业务逻辑在 @zplayer/shared/tvbox） ===
-const tvboxStore = useTvboxStore()
-const { syncSubscription: syncTvboxSubscription, cleanupSubscription: cleanupTvboxSubscription } = useTvboxConfig()
-const tvboxForm = reactive({ name: '', url: '' })
-const tvboxAdding = ref(false)
-const tvboxAddHint = ref('')
-const tvboxMultiEntries = ref<TvboxMultiRepoEntry[] | null>(null)
-const tvboxMultiSelected = ref<string[]>([])
-const tvboxSyncingIds = ref<string[]>([])
-const tvboxRemoveArmed = ref('')
-const tvboxShowSkipped = ref('')
-
-/** 自动同步间隔选项（分钟）。每周 = 10080 */
-const tvboxIntervalOptions = [
-  { label: '每 6 小时', value: 360 },
-  { label: '每 12 小时', value: 720 },
-  { label: '每 24 小时', value: 1440 },
-  { label: '每周', value: 10080 },
-]
-
-function tvboxFormatTime(ts?: number): string {
-  if (!ts) return '从未同步'
-  const d = new Date(ts)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function tvboxResetAddForm() {
-  tvboxForm.name = ''
-  tvboxForm.url = ''
-  tvboxMultiEntries.value = null
-  tvboxMultiSelected.value = []
-}
-
-async function addTvboxSubscription() {
-  const url = tvboxForm.url.trim()
-  if (!url || tvboxAdding.value) return
-  // 重复 URL：提示后直接重新同步拉最新配置（重导入=更新语义，对齐 Marco
-  // ConfigLibrary.remember；store 层 addSubscription 同 URL 幂等双保险）
-  if (tvboxStore.subscriptions.some(s => s.url === url)) {
-    const existing = tvboxStore.subscriptions.find(s => s.url === url)!
-    message.warning(`订阅「${existing.name}」已存在，开始重新同步拉取最新配置…`)
-    await runTvboxSync(existing)
-    return
-  }
-  tvboxAdding.value = true
-  tvboxAddHint.value = ''
-  try {
-    const text = await fetchTvboxConfig(url)
-    const parsed = parseTvboxConfig(text, url)
-    if (parsed.kind === 'multi') {
-      tvboxMultiEntries.value = parsed.entries
-      tvboxMultiSelected.value = []
-      return
-    }
-    const sub = tvboxStore.addSubscription({ name: tvboxForm.name, url })
-    tvboxResetAddForm()
-    message.success(`订阅「${sub.name}」已添加，开始首次同步…`)
-    await runTvboxSync(sub)
-  }
-  catch (err) {
-    tvboxAddHint.value = err instanceof Error ? err.message : '添加失败'
-  }
-  finally {
-    tvboxAdding.value = false
-  }
-}
-
-async function addTvboxMultiSelection() {
-  const already = new Set(tvboxStore.subscriptions.map(s => s.url))
-  const entries = (tvboxMultiEntries.value ?? [])
-    .filter(e => tvboxMultiSelected.value.includes(e.url) && !already.has(e.url))
-  if (!entries.length) {
-    message.info('所选子配置均已添加')
-    return
-  }
-  for (const e of entries) {
-    tvboxStore.addSubscription({ name: e.name ?? '', url: e.url })
-  }
-  tvboxResetAddForm()
-  message.success(`已添加 ${entries.length} 个子配置，可逐个点「同步」拉取源`)
-}
-
-async function runTvboxSync(sub: TvboxSubscription) {
-  if (tvboxSyncingIds.value.includes(sub.id)) return
-  tvboxSyncingIds.value = [...tvboxSyncingIds.value, sub.id]
-  try {
-    // drpy 客户端引擎源需要本地引擎网关（M3）：同步前按需拉起，失败不阻塞其他源导入
-    let drpyGatewayUrl = ''
-    try {
-      const res = await getDesktopPlatform().legacy.invoke<{ ok?: boolean, url?: string, token?: string }>('zplayer:drpy:ensure')
-      if (res?.ok && res.url && res.token) drpyGatewayUrl = `${res.url}/drpy?drpy_token=${res.token}`
-    } catch { /* 网关不可用时 drpy 源按「未就绪」跳过 */ }
-    const r = await syncTvboxSubscription(sub, { drpyGatewayUrl })
-    message.success(`同步完成：点播 +${r.sitesAdded}/更新${r.sitesUpdated}，直播 +${r.livesAdded}/更新${r.livesUpdated}，跳过 ${r.skipped.length}`)
-  }
-  catch (err) {
-    message.error(`同步失败：${err instanceof Error ? err.message : '未知错误'}`)
-  }
-  finally {
-    tvboxSyncingIds.value = tvboxSyncingIds.value.filter(id => id !== sub.id)
-  }
-}
-
-/** 两步确认删除订阅；删除隐含清源——源 id 命名空间归订阅所有，行没了清源入口就没了，
- *  不先清的话 v1.0 导入的几百个死源会永久孤儿化 */
-function onRemoveTvbox(sub: TvboxSubscription) {
-  if (tvboxRemoveArmed.value !== sub.id) {
-    tvboxRemoveArmed.value = sub.id
-    return
-  }
-  tvboxRemoveArmed.value = ''
-  const cleaned = cleanupTvboxSubscription(sub)
-  tvboxStore.removeSubscription(sub.id)
-  message.success(`订阅已删除，同时清理其导入的源：点播 ${cleaned.sites} 个、直播 ${cleaned.lives} 个`)
-}
-
-const tvboxCleanupArmed = ref('')
-
-/** 两步确认后清掉该订阅导入的全部点播/直播源（映射规则收紧后旧死源用它清） */
-function onCleanupTvbox(sub: TvboxSubscription) {
-  if (tvboxCleanupArmed.value !== sub.id) {
-    tvboxCleanupArmed.value = sub.id
-    return
-  }
-  tvboxCleanupArmed.value = ''
-  const r = cleanupTvboxSubscription(sub)
-  message.success(`已清理该订阅导入的源：点播 ${r.sites} 个、直播 ${r.lives} 个`)
-}
+const formRef = ref<InstanceType<typeof TvboxImportForm> | null>(null)
 </script>
 
 <template>
-  <div class="settings-panel">
-    <h2 class="panel-title font-display">TVBox 导入</h2>
+  <div class="tvbox-page">
+    <header class="tvbox-header">
+      <p class="eyebrow"><span>设置</span><i>/</i><span class="current">视频</span></p>
+      <h1>TVBox 导入</h1>
+      <p class="lede">把公开的 TVBox、LunaTV 与多仓配置接入播放库，自动解析点播与直播源。</p>
+    </header>
 
-    <section class="setting-section">
-      <h3 class="section-title">添加配置订阅</h3>
-      <div class="webdav-form">
-        <div class="form-row">
-          <label class="form-label">名称（可选）</label>
-          <n-input v-model:value="tvboxForm.name" placeholder="我的 TVBox 配置" />
-        </div>
-        <div class="form-row">
-          <label class="form-label">配置地址（TVBox JSON / LunaTV 配置 / 多仓 fast.json）</label>
-          <n-input
-            v-model:value="tvboxForm.url"
-            placeholder="https://…/config.json 或 LunaTV-config.txt"
-            @blur="tvboxForm.url = tvboxForm.url.trim()"
-          />
-        </div>
-        <div class="form-actions">
-          <n-button type="primary" :loading="tvboxAdding" @click="addTvboxSubscription">添加订阅</n-button>
-        </div>
-      </div>
-      <div v-if="tvboxAddHint" class="set-hint">{{ tvboxAddHint }}</div>
-      <div class="set-hint">配置地址用户自备（TVBox / 影视仓 / OK影视 生态的公开配置仓库均可）；本应用不内置任何配置地址。添加后自动首次同步。</div>
-    </section>
+    <div class="page-grid">
+      <div class="main-col">
+        <TvboxImportForm
+          ref="formRef"
+          v-model:url="form.url"
+          v-model:name="form.name"
+          :busy="adding"
+          :error="error"
+          :multi-entries="multiEntries"
+          @submit="submit"
+          @multi-add="addMulti"
+          @multi-cancel="cancelMulti"
+          @clear-error="error = ''"
+        />
 
-    <section v-if="tvboxMultiEntries" class="setting-section">
-      <h3 class="section-title">多仓子配置（{{ tvboxMultiEntries.length }}）</h3>
-      <div v-for="e in tvboxMultiEntries" :key="e.url" class="set-row">
-        <n-checkbox
-          :checked="tvboxMultiSelected.includes(e.url)"
-          @update:checked="v => tvboxMultiSelected = v ? [...tvboxMultiSelected, e.url] : tvboxMultiSelected.filter(u => u !== e.url)"
-        >
-          {{ e.name ?? e.url }}
-        </n-checkbox>
-      </div>
-      <div class="form-actions">
-        <n-button type="primary" :disabled="!tvboxMultiSelected.length" @click="addTvboxMultiSelection">添加所选（{{ tvboxMultiSelected.length }}）</n-button>
-        <n-button quaternary @click="tvboxResetAddForm">取消</n-button>
-      </div>
-      <div class="set-hint">该地址是多仓配置：勾选想要的子配置逐个添加为订阅（子配置间共享爬虫引擎时无需重复处理）。</div>
-    </section>
-
-    <section class="setting-section">
-      <h3 class="section-title">订阅列表（{{ tvboxStore.subscriptions.length }}）</h3>
-      <n-empty v-if="!tvboxStore.subscriptions.length" description="暂无订阅，粘贴上方配置地址添加" />
-      <div v-for="sub in tvboxStore.subscriptions" :key="sub.id" class="magnet-source-row">
-        <div class="magnet-source-info">
-          <div class="magnet-source-name">{{ sub.name }}</div>
-          <div class="magnet-source-url" :title="sub.url">{{ sub.url }}</div>
-          <div class="magnet-source-hint">
-            上次同步：{{ tvboxFormatTime(sub.lastSyncAt) }}<template v-if="sub.lastResult"> · 点播 +{{ sub.lastResult.sitesAdded }}/更新{{ sub.lastResult.sitesUpdated }} · 直播 +{{ sub.lastResult.livesAdded }}/更新{{ sub.lastResult.livesUpdated }}</template>
-          </div>
-          <div class="tvbox-scope-row">
-            <n-checkbox
-              size="small"
-              :checked="sub.importSites"
-              @update:checked="v => tvboxStore.updateSubscription(sub.id, { importSites: v })"
+        <section class="list-section">
+          <div class="section-head">
+            <div class="section-title">
+              <h2>订阅列表</h2>
+              <span class="count-pill">{{ tvboxStore.subscriptions.length }}</span>
+            </div>
+            <button
+              v-if="tvboxStore.subscriptions.length"
+              class="rz-ghost sync-all"
+              type="button"
+              :disabled="!canSyncAll"
+              @click="syncAll"
             >
-              点播
-            </n-checkbox>
-            <n-checkbox
-              size="small"
-              :checked="sub.importLives"
-              @update:checked="v => tvboxStore.updateSubscription(sub.id, { importLives: v })"
-            >
-              直播
-            </n-checkbox>
-            <n-switch
-              size="small"
-              :value="!!sub.autoSync"
-              @update:value="v => tvboxStore.updateSubscription(sub.id, { autoSync: v })"
-            />
-            <span class="tvbox-scope-label">自动</span>
-            <n-select
-              v-if="sub.autoSync"
-              size="tiny"
-              style="width: 108px;"
-              :value="sub.autoSyncIntervalMinutes ?? 720"
-              :options="tvboxIntervalOptions"
-              @update:value="v => tvboxStore.updateSubscription(sub.id, { autoSyncIntervalMinutes: v })"
-            />
+              <n-icon :size="12"><RefreshOutline /></n-icon><span>同步全部</span>
+            </button>
           </div>
-          <div v-if="sub.lastResult?.skipped.length" class="magnet-source-hint">
-            <n-button text size="tiny" @click="tvboxShowSkipped = tvboxShowSkipped === sub.id ? '' : sub.id">
-              跳过 {{ sub.lastResult.skipped.length }} 个源（点击{{ tvboxShowSkipped === sub.id ? '收起' : '展开' }}）
-            </n-button>
-            <div v-if="tvboxShowSkipped === sub.id" class="tvbox-skip-list">
-              <div v-for="(s, i) in sub.lastResult.skipped" :key="i" class="tvbox-skip-item">{{ s.name }}：{{ s.reason }}</div>
+
+          <div v-if="!tvboxStore.subscriptions.length" class="empty panel">
+            <div class="empty-orbit" aria-hidden="true">
+              <div class="orbit-ring"></div>
+              <div class="orbit-core"><n-icon :size="22"><LinkOutline /></n-icon></div>
+              <span class="orbit-dot a"></span><span class="orbit-dot b"></span>
+            </div>
+            <h3>还没有配置订阅</h3>
+            <p>粘贴配置地址后，这里会显示同步状态、导入范围与最近结果。</p>
+            <div class="empty-actions">
+              <button class="rz-ghost" type="button" @click="formRef?.focusUrl()">添加第一个订阅</button>
             </div>
           </div>
-        </div>
-        <div class="magnet-source-actions">
-          <n-switch size="small" :value="sub.enabled" @update:value="v => tvboxStore.updateSubscription(sub.id, { enabled: v })" />
-          <n-button size="tiny" :loading="tvboxSyncingIds.includes(sub.id)" :disabled="!sub.enabled" @click="runTvboxSync(sub)">同步</n-button>
-          <n-button size="tiny" quaternary type="warning" @click="onCleanupTvbox(sub)">
-            {{ tvboxCleanupArmed === sub.id ? '确认清理' : '清源' }}
-          </n-button>
-          <n-button size="tiny" quaternary type="error" @click="onRemoveTvbox(sub)">
-            {{ tvboxRemoveArmed === sub.id ? '确认删除并清源' : '删除' }}
-          </n-button>
-        </div>
-      </div>
-      <div class="set-hint">开关控制订阅是否参与同步；点播/直播勾选决定导入范围；「自动」开定时拉取（应用运行中每到期自动静默同步，失败退避 30 分钟重试）。导入的点播源随「源管理」正常参与云同步；直播源与订阅列表仅存本机、不进云同步（iptv store 尚未接入 useSync）。</div>
-    </section>
 
-    <section class="setting-section">
-      <h3 class="section-title">支持范围</h3>
-      <div class="set-hint">
-        可导入：TVBox 配置（type 0 XML 采集 · type 1 JSON CMS · type 3 drpy 脚本源经本地引擎网关翻译，同步时自动拉起 · 直播 lives type 0 m3u/txt 清单）· LunaTV 站长配置（api_site 格式，明文 JSON 或 Base58 编码密文均可，全部映射为 JSON CMS 源）。<br>
-        暂不支持：csp_ 系列 jar 爬虫源、需要网页嗅探的 type 3 源、type 4 源——同步时跳过并在结果明细里标注原因，绝不静默丢弃。
+          <div v-else class="sub-cards">
+            <TvboxSubscriptionCard
+              v-for="sub in tvboxStore.subscriptions"
+              :key="sub.id"
+              :sub="sub"
+              :syncing="syncingIds.includes(sub.id)"
+              @sync="runSync(sub)"
+              @toggle-enabled="updateSub(sub.id, { enabled: !sub.enabled })"
+              @toggle-sites="updateSub(sub.id, { importSites: !sub.importSites })"
+              @toggle-lives="updateSub(sub.id, { importLives: !sub.importLives })"
+              @toggle-auto="updateSub(sub.id, { autoSync: !sub.autoSync })"
+              @set-interval="v => updateSub(sub.id, { autoSyncIntervalMinutes: v })"
+              @copy="copyUrl(sub.url)"
+              @cleanup="requestCleanup(sub)"
+              @remove="requestRemove(sub)"
+            />
+          </div>
+        </section>
       </div>
-    </section>
+
+      <aside class="side-col">
+        <TvboxImportAside />
+      </aside>
+    </div>
+
+    <TvboxConfirmModal
+      :confirm="confirm"
+      :counts="confirmCounts"
+      @cancel="cancelConfirm"
+      @confirm="confirmAction"
+    />
   </div>
 </template>
 
 <style scoped>
-.settings-panel { padding: 4px 8px; max-width: 680px; }
-.panel-title { font-size: 24px; font-weight: 800; color: var(--text-primary); margin: 0 0 28px; letter-spacing: -0.02em; }
+.tvbox-page { padding: 4px 8px; max-width: 1020px; }
 
-.setting-section { margin-bottom: 32px; }
-.section-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); margin: 0 0 14px; }
-
-.set-row {
+/* === 页头 === */
+.eyebrow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
 }
-.set-hint { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+.eyebrow i { font-style: normal; color: var(--text-disabled); }
+.eyebrow .current { color: var(--text-secondary); }
+.tvbox-header h1 {
+  margin: 8px 0;
+  font-family: var(--font-display);
+  font-size: var(--text-h1, 32px);
+  font-weight: 600;
+  letter-spacing: var(--tracking-tighter, -0.02em);
+  line-height: 1.16;
+  color: var(--text-primary);
+}
+.lede { margin: 0; max-width: 570px; font-size: 13px; line-height: 1.7; color: var(--text-secondary); }
 
-.webdav-form { display: flex; flex-direction: column; gap: 14px; }
-.form-row { display: flex; flex-direction: column; gap: 6px; }
-.form-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
-.form-actions { display: flex; gap: 12px; margin-top: 4px; }
+/* === 双栏网格 === */
+.page-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 286px;
+  gap: 26px;
+  align-items: start;
+  margin-top: 28px;
+}
+.main-col { min-width: 0; }
+.side-col { min-width: 0; position: sticky; top: 0; }
 
-.magnet-source-row {
+/* 面板骨架：1px border + surface 分层，普通卡片不加阴影（DESIGN.md §6） */
+.panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+/* === 订阅列表 === */
+.list-section { margin-top: 28px; }
+.section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
 }
-.magnet-source-row:last-of-type { border-bottom: none; }
-.magnet-source-info { flex: 1; min-width: 0; }
-.magnet-source-name {
-  display: flex;
+.section-title { display: flex; align-items: center; gap: 8px; }
+.section-title h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
+.count-pill {
+  min-width: 22px;
+  height: 21px;
+  padding: 0 8px;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.magnet-source-url {
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--text-muted);
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--text-primary) 2.5%, transparent);
+  color: var(--text-secondary);
   font-family: var(--font-mono, monospace);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 10.5px;
 }
-.magnet-source-hint {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--success);
-}
-.magnet-source-actions {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.sync-all { height: 30px; padding: 0 10px; font-size: 11.5px; }
+.sub-cards { display: flex; flex-direction: column; gap: 12px; }
 
-.tvbox-scope-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 4px;
-}
-.tvbox-scope-label { font-size: 12px; color: var(--text-secondary); }
-.tvbox-skip-list {
-  margin-top: 4px;
-  max-height: 180px;
-  overflow-y: auto;
+/* === 空态（轨道插画，主题色 tint） === */
+.empty {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  text-align: center;
+  padding: 32px 24px 28px;
 }
-.tvbox-skip-item {
-  font-size: 12px;
-  color: var(--text-muted);
-  padding-left: 8px;
+.empty-orbit { position: relative; width: 100px; height: 84px; margin-bottom: 12px; }
+.empty-orbit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(50% 50% at 50% 48%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 72%);
+}
+.orbit-ring {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 8px;
+  bottom: 8px;
+  border: 1px dashed var(--border-hover);
+  border-radius: 50%;
+  transform: rotate(-9deg);
+}
+.orbit-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 50px;
+  height: 50px;
+  border-radius: var(--radius-lg);
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 20%, transparent), color-mix(in oklab, var(--accent) 8%, transparent));
+  border: 1px solid color-mix(in oklab, var(--accent) 36%, transparent);
+  color: var(--accent-text);
+}
+.orbit-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-text);
+  opacity: 0.65;
+}
+.orbit-dot.a { left: 12px; top: 30px; }
+.orbit-dot.b { right: 15px; top: 48px; width: 4px; height: 4px; opacity: 0.4; }
+.empty h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.empty p { margin: 0; max-width: 400px; font-size: 12.5px; line-height: 1.7; color: var(--text-muted); }
+.empty-actions { display: flex; align-items: center; gap: 12px; margin-top: 20px; flex-wrap: wrap; justify-content: center; }
+
+/* === 组件级窄窗断点（DESIGN.md §5.1：每级收缩显式声明） === */
+@media (max-width: 1240px) {
+  .page-grid { grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; }
+}
+@media (max-width: 1024px) {
+  .page-grid { grid-template-columns: 1fr; gap: 24px; }
+  .side-col { position: static; }
+}
+@media (max-width: 720px) {
+  .tvbox-header h1 { font-size: 26px; }
+  .empty { padding: 28px 16px 24px; }
 }
 </style>

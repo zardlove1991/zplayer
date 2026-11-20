@@ -78,6 +78,25 @@ export function useTvboxConfig() {
   }
 
   /**
+   * 统计某订阅当前实际导入的源数量（删除/清理确认弹窗预览用）。
+   * 前缀口径与 cleanupSubscription 同源——按真实库存计数，而非 lastResult
+   * 的历史新增数（多次同步/手动删源后 lastResult 会失真）。
+   */
+  function countSubscriptionSources(sub: TvboxSubscription): { sites: number; lives: number } {
+    const sitePrefix = `tvbox_${sub.id}_`
+    const livePrefix = `tvbox_${sub.id}_live_`
+    let sites = 0
+    let lives = 0
+    for (const s of siteStore.sites) {
+      if (s.id.startsWith(sitePrefix)) sites++
+    }
+    for (const src of iptvStore.sources) {
+      if (src.id.startsWith(livePrefix)) lives++
+    }
+    return { sites, lives }
+  }
+
+  /**
    * 清理某订阅导入的全部点播/直播源（id 按 tvbox_<订阅id>_ 前缀命名空间隔离，
    * 不会误伤手动添加或其他订阅的源）。同步只增改不删；映射规则收紧后
    * （如 drpy 源改为跳过）已导入的旧源需要用它手动清掉。
@@ -102,5 +121,5 @@ export function useTvboxConfig() {
     return { sites, lives }
   }
 
-  return { syncSubscription, cleanupSubscription }
+  return { syncSubscription, cleanupSubscription, countSubscriptionSources }
 }
