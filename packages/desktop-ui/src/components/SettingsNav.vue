@@ -6,7 +6,7 @@ import { isSectionAvailable, type SettingsSection } from '../views/settings-sect
 import {
   ColorPaletteOutline, PlayCircleOutline,
   MusicalNotesOutline, BookOutline, InformationCircleOutline,
-  FilmOutline, FolderOpenOutline,
+  FilmOutline,
   CloudUploadOutline,
   DownloadOutline, CloudDownloadOutline,
   ServerOutline,
@@ -59,8 +59,7 @@ const navGroups: NavGroup[] = [
   {
     label: '小说',
     items: [
-      { id: 'novel', label: '阅读设置', icon: BookOutline },
-      { id: 'novel-data', label: '数据管理', icon: FolderOpenOutline },
+      { id: 'novel-reader', label: '阅读与数据', icon: BookOutline },
     ],
   },
   {

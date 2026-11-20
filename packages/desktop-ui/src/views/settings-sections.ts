@@ -13,13 +13,14 @@ import {
   SparklesOutline, CloudOutline, NewspaperOutline,
   ColorPaletteOutline, ImagesOutline, HomeOutline,
   PlayCircleOutline, KeyOutline, CloudDownloadOutline, SearchOutline,
+  BookOutline, FolderOpenOutline,
 } from '@vicons/ionicons5'
 import type { DesktopCapabilities } from '../platform/types'
 
 export const SETTINGS_SECTIONS = [
   'content-sources',
   'appearance-home', 'shortcuts', 'sync-share', 'integrations', 'playback-meta', 'video-data',
-  'music', 'magnet', 'novel', 'novel-data', 'cache', 'network', 'about',
+  'music', 'magnet', 'novel-reader', 'cache', 'network', 'about',
 ] as const
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
@@ -68,6 +69,10 @@ export const SETTINGS_HUBS: Partial<Record<SettingsSection, SettingsTab[]>> = {
     { id: 'torrent', label: '磁力下载', icon: CloudDownloadOutline, component: () => import('../components/settings/TorrentSettings.vue'), requires: 'legacyServices' },
     { id: 'magnet-search', label: '磁力搜索', icon: SearchOutline, component: () => import('../components/settings/MagnetSearchSettings.vue') },
   ],
+  'novel-reader': [
+    { id: 'novel', label: '阅读设置', icon: BookOutline, component: () => import('../components/settings/NovelSettings.vue') },
+    { id: 'novel-data', label: '数据管理', icon: FolderOpenOutline, component: () => import('../components/settings/NovelDataSettings.vue') },
+  ],
 }
 
 /** 旧 id → hub + tab（永久保留，书签/历史 URL 兜底）。只收录已迁移的 id。 */
@@ -91,6 +96,8 @@ export const SECTION_ALIASES: Record<string, { section: SettingsSection, tab: st
   'tmdb': { section: 'playback-meta', tab: 'tmdb' },
   'torrent': { section: 'magnet', tab: 'torrent' },
   'magnet-search': { section: 'magnet', tab: 'magnet-search' },
+  'novel': { section: 'novel-reader', tab: 'novel' },
+  'novel-data': { section: 'novel-reader', tab: 'novel-data' },
 }
 
 export function resolveSettingsSection(value: unknown): SettingsSection | null {

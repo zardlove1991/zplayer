@@ -15,8 +15,6 @@ import CacheManager from './cache/CacheManager.vue'
 import ShortcutsSettings from '../components/settings/ShortcutsSettings.vue'
 import VideoDataSettings from '../components/settings/VideoDataSettings.vue'
 import MusicSettings from '../components/settings/MusicSettings.vue'
-import NovelSettings from '../components/settings/NovelSettings.vue'
-import NovelDataSettings from '../components/settings/NovelDataSettings.vue'
 import NetworkSettings from '../components/settings/NetworkSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
 import type { AggregateTransferInput, AiTransferInput, SyncCoreSnapshot, SyncTransferSnapshot } from '../components/settings/config-transfer'
@@ -146,8 +144,13 @@ function goSection(section: string) {
         />
         <VideoDataSettings v-else-if="activeSection === 'video-data'" @navigate="goSection" />
         <MusicSettings v-else-if="activeSection === 'music'" />
-        <NovelSettings v-else-if="activeSection === 'novel'" />
-        <NovelDataSettings v-else-if="activeSection === 'novel-data'" />
+        <SettingsHub
+          v-else-if="activeSection === 'novel-reader'"
+          :key="'novel-reader'"
+          hub-id="novel-reader"
+          :initial-tab="initialTab"
+          @navigate="goSection"
+        />
         <SettingsHub
           v-else-if="activeSection === 'magnet'"
           :key="'magnet'"

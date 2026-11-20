@@ -105,6 +105,10 @@ describe('深链解析（别名永久兼容）', () => {
     expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['magnet-search'])
     expect(isSectionAvailable('magnet', tauriCaps)).toBe(true)
   })
+  it('小说旧 id 解析到 hub + tab', () => {
+    expect(resolveSettingsSection('novel')).toBe('novel-reader')
+    expect(resolveSettingsTab('novel-data')).toBe('novel-data')
+  })
   it('canonical id 直接解析', () => {
     expect(resolveSettingsSection('content-sources')).toBe('content-sources')
   })
