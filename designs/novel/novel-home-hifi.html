@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zplayer · 小说库首页 · 高保真原型</title>
+<style>
+/* ════════════════════════════════════════════════════════════
+   TOKEN 层 —— 值逐字取自 packages/app-core/src/styles/tokens.css
+   主题色：蓝紫 blue-violet（用户拍板 onPrimary 全表统一白字）
+   板外颜色禁止：本块之外只允许 var() 与 color-mix() 派生
+   ════════════════════════════════════════════════════════════ */
+:root{
+  /* 深色基底（暖调深蓝黑，非纯黑） */
+  --bg-base:#0c0e12;
+  --bg-surface:#14171c;
+  --bg-elevated:#1b1f26;
+  --bg-hover:#22272f;
+  --bg-active:#2a3038;
+  /* 文字 */
+  --text-primary:#f0f2f5;
+  --text-secondary:#9aa3b2;
+  --text-muted:#5e6773;
+  --text-disabled:#3a414b;
+  /* 边框（文字色 alpha，不用纯灰实色） */
+  --border:rgba(255,255,255,0.06);
+  --border-hover:rgba(255,255,255,0.12);
+  --border-active:rgba(255,255,255,0.18);
+  /* 蓝紫主题（双色仅桌面生效） */
+  --accent:#4F7CFF;
+  --accent-secondary:#8A5CFF;
+  --on-accent:#ffffff;
+  --accent-gradient:linear-gradient(90deg,var(--accent),var(--accent-secondary));
+  --accent-text:var(--accent);
+  --accent-hover:color-mix(in oklab,var(--accent) 92%,white);
+  --accent-pressed:color-mix(in oklab,var(--accent) 88%,black);
+  --accent-glow:color-mix(in oklab,var(--accent) 35%,transparent);
+  --accent-bg:color-mix(in oklab,var(--accent) 12%,transparent);
+  /* 语义色 */
+  --danger:#ef4444;
+  --warning:#f59e0b;
+  --success:#22c55e;
+  --rating:#ffc94d;
+  --health-ok:#4caf50;
+  --health-warn:#ffa726;
+  --health-bad:#f44336;
+  --health-unknown:var(--text-muted);
+  --warning-bg:color-mix(in oklab,var(--danger) 8%,transparent);
+  --ongoing-text:var(--success);
+  /* 阴影（只用于浮层 / 当前抬升） */
+  --shadow-sm:0 1px 3px rgba(0,0,0,0.3);
+  --shadow-md:0 4px 16px rgba(0,0,0,0.4);
+  --shadow-lg:0 8px 32px rgba(0,0,0,0.5);
+  --shadow-glow:0 0 24px var(--accent-glow);
+  /* 圆角 / 间距 / 动效 */
+  --radius-xs:4px;
+  --radius-sm:6px;
+  --radius-md:10px;
+  --radius-lg:14px;
+  --radius-xl:20px;
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:20px;
+  --space-6:24px;
+  --space-7:28px;
+  --duration-fast:150ms;
+  --duration-base:250ms;
+  --ease-out:cubic-bezier(0.2,0.7,0.2,1);
+  --tracking-tighter:-0.02em;
+  /* 骨架 / 空态线稿 */
+  --skeleton-bg:rgba(255,255,255,0.06);
+  --empty-ink:#8a93a3;
+  --empty-halo:radial-gradient(46% 52% at 50% 45%,rgba(10,22,24,0.55),rgba(0,0,0,0) 72%);
+  --empty-glow:drop-shadow(0 0 5px color-mix(in oklab,var(--accent) 35%,#8a93a3)) drop-shadow(0 0 20px color-mix(in oklab,var(--accent) 20%,transparent));
+  /* 字体：系统栈回退，不加载任何远程字体（Outfit / Plus Jakarta Sans 未随包分发） */
+  --font-display:'Noto Sans SC',system-ui,sans-serif;
+  --font-body:'Noto Sans SC',system-ui,sans-serif;
+  --font-mono:'SF Mono',ui-monospace,Menlo,monospace;
+  /* 外壳尺寸 */
+  --sidebar-w:232px;
+  --player-h:88px;
+}
+/* 浅色伴随态 —— tokens.css 浅色套逐字对齐 */
+html[data-theme="light"]{
+  --bg-base:#f5f6f8;
+  --bg-surface:#ffffff;
+  --bg-elevated:#ffffff;
+  --bg-hover:#eef1f5;
+  --bg-active:#e3e7ed;
+  --text-primary:#1a1d23;
+  --text-secondary:#57606f;
+  --text-muted:#8a93a2;
+  --text-disabled:#b8bfc9;
+  --border:rgba(15,23,42,0.08);
+  --border-hover:rgba(15,23,42,0.14);
+  --border-active:rgba(15,23,42,0.2);
+  --accent-text:color-mix(in oklab,var(--accent) 72%,#17233f);
+  --ongoing-text:color-mix(in oklab,var(--success) 62%,var(--text-primary));
+  --shadow-sm:0 1px 3px rgba(15,23,42,0.08);
+  --shadow-md:0 4px 16px rgba(15,23,42,0.1);
+  --shadow-lg:0 8px 32px rgba(15,23,42,0.14);
+  --skeleton-bg:rgba(15,23,42,0.07);
+  --empty-ink:#5f6b7a;
+  --empty-halo:radial-gradient(48% 54% at 50% 45%,rgba(255,255,255,0.9),rgba(255,255,255,0) 70%);
+  --empty-glow:none;
+}
+
+/* ════ 基础 ════ */
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--bg-base);color:var(--text-primary);font-family:var(--font-body);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.i-fill{fill:currentColor;stroke:none}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+::selection{background:color-mix(in oklab,var(--accent) 30%,transparent)}
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default;pointer-events:none}
+button:not(:disabled):active{transform:translateY(1px)}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:color-mix(in oklab,var(--text-primary) 14%,transparent);border-radius:999px}
+::-webkit-scrollbar-track{background:transparent}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in oklab,var(--text-primary) 14%,transparent) transparent}
+
+/* ════ rz-* 原语（形态参照 redesign.css，间距落 --space 阶） ════ */
+.rz-cta{display:inline-flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-5);border:none;border-radius:var(--radius-md);background:var(--accent-gradient);color:var(--on-accent);font-size:13px;font-weight:600;cursor:pointer;transition:filter var(--duration-fast) var(--ease-out)}
+.rz-cta:hover{filter:brightness(1.08)}
+.rz-cta:active{background:var(--accent-pressed)}
+.rz-cta svg{width:14px;height:14px}
+.rz-ghost{display:inline-flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-4);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-secondary);font-size:12.5px;cursor:pointer;transition:border-color var(--duration-fast) var(--ease-out),background var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.rz-ghost:hover{border-color:var(--border-hover);background:var(--bg-elevated);color:var(--text-primary)}
+.rz-ghost:active{background:var(--bg-active)}
+.rz-ghost svg{width:14px;height:14px}
+.rz-badge{display:inline-flex;align-items:center;padding:var(--space-1) var(--space-2);border-radius:var(--radius-sm);background:var(--accent-bg);color:var(--accent-text);font-size:10.5px;line-height:1.3;flex-shrink:0}
+.rz-badge.neutral{background:var(--bg-elevated);color:var(--text-secondary)}
+.rz-group-label{font-size:10.5px;letter-spacing:1.5px;color:var(--text-muted);flex-shrink:0}
+.rz-dot{width:6px;height:6px;border-radius:999px;flex-shrink:0}
+.rz-mini-chip{display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--space-3);border:none;border-radius:var(--radius-sm);background:color-mix(in oklab,var(--text-primary) 4%,transparent);color:var(--text-secondary);font-size:11px;cursor:pointer;flex-shrink:0;transition:background var(--duration-fast) var(--ease-out)}
+.rz-mini-chip:hover:not(:disabled){background:color-mix(in oklab,var(--text-primary) 9%,transparent);color:var(--text-primary)}
+.rz-mini-chip svg{width:12px;height:12px}
+
+/* ════ App 外壳 ════ */
+.app{position:relative;min-height:100vh}
+.sidebar{position:fixed;left:0;top:0;bottom:0;width:var(--sidebar-w);background:var(--bg-surface);border-right:1px solid var(--border);display:flex;flex-direction:column;z-index:50;transition:width var(--duration-base) var(--ease-out)}
+.brand{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-5) var(--space-5) var(--space-3);flex:none}
+.brand-mark{width:30px;height:30px;border-radius:var(--radius-sm);background:var(--accent-bg);border:1px solid color-mix(in oklab,var(--accent) 30%,transparent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;flex:none}
+.brand-mark svg{width:14px;height:14px}
+.brand-word{font-family:var(--font-display);font-weight:700;font-size:15px;letter-spacing:-0.01em;white-space:nowrap}
+.nav-scroll{flex:1;overflow-y:auto;padding:var(--space-1) var(--space-3) var(--space-2)}
+.nav-group{font-size:10.5px;letter-spacing:1.5px;color:var(--text-muted);padding:var(--space-4) var(--space-3) var(--space-1);white-space:nowrap}
+.nav-item{display:flex;align-items:center;gap:var(--space-3);height:36px;padding:0 var(--space-3);border-radius:var(--radius-sm);color:var(--text-secondary);font-size:12.5px;white-space:nowrap;transition:background var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.nav-item:hover{background:var(--bg-hover);color:var(--text-primary)}
+.nav-item.active{background:var(--bg-active);color:var(--text-primary);font-weight:600}
+.nav-item svg{width:16px;height:16px;flex:none}
+.side-foot{flex:none;padding:var(--space-3);border-top:1px solid var(--border);display:flex;flex-direction:column;gap:var(--space-1)}
+.user{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-1) var(--space-2)}
+.avatar{width:26px;height:26px;border-radius:999px;background:var(--bg-active);color:var(--text-secondary);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex:none}
+.user-info{display:flex;flex-direction:column;min-width:0}
+.user-name{font-size:12px;color:var(--text-secondary);white-space:nowrap}
+.user-sub{display:flex;align-items:center;gap:var(--space-1);font-size:10.5px;color:var(--text-muted);white-space:nowrap}
+.main{margin-left:var(--sidebar-w);min-height:100vh;display:flex;flex-direction:column;transition:margin-left var(--duration-base) var(--ease-out)}
+.topbar{position:sticky;top:0;z-index:30;height:48px;display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-6);background:color-mix(in oklab,var(--bg-base) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);flex:none}
+.tb-icon{width:32px;height:32px;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;transition:background var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.tb-icon:hover{background:var(--bg-hover);color:var(--text-primary)}
+.tb-icon svg{width:16px;height:16px}
+.crumb{display:flex;align-items:center;gap:var(--space-2);font-size:12.5px;white-space:nowrap;flex:none}
+.crumb .prev{color:var(--text-secondary);transition:color var(--duration-fast) var(--ease-out)}
+.crumb .prev:hover{color:var(--text-primary)}
+.crumb .sep{color:var(--text-muted)}
+.crumb .cur{color:var(--text-primary);font-weight:600}
+.tb-search{width:320px;height:32px;display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-sm);transition:border-color var(--duration-fast) var(--ease-out),box-shadow var(--duration-fast) var(--ease-out)}
+.tb-search:focus-within{border-color:var(--border-active);box-shadow:0 0 0 2px color-mix(in oklab,var(--accent) 18%,transparent)}
+.tb-search svg{width:14px;height:14px;color:var(--text-muted);flex:none}
+.tb-search input{flex:1;min-width:0;background:transparent;border:none;color:var(--text-primary);font-size:12.5px;font-family:inherit}
+.tb-search input::placeholder{color:var(--text-muted)}
+.tb-search kbd{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);border:1px solid var(--border);border-radius:var(--radius-xs);padding:1px 5px;flex:none}
+.tb-spacer{flex:1}
+.content{flex:1;width:100%;padding:var(--space-5) var(--space-7) calc(var(--player-h) + var(--space-7))}
+.content>section{margin-bottom:var(--space-7)}
+.content>section:last-child{margin-bottom:0}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-4)}
+.sec-title{font-family:var(--font-display);font-size:18px;font-weight:600;letter-spacing:-0.01em;color:var(--text-primary)}
+
+/* ════ 书源健康 strip（单行横滚，收纳原两行 chip） ════ */
+.source-strip{display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.source-scroll{display:flex;gap:var(--space-2);overflow-x:auto;flex:1;min-width:0;padding:2px}
+.source-chip{display:inline-flex;align-items:center;gap:var(--space-2);padding:var(--space-1) var(--space-3);border:1px solid var(--border);border-radius:999px;background:var(--bg-surface);color:var(--text-secondary);font-size:12px;cursor:pointer;flex:none;transition:border-color var(--duration-fast) var(--ease-out),background var(--duration-fast) var(--ease-out)}
+.source-chip:hover{border-color:var(--border-hover);background:var(--bg-elevated);color:var(--text-primary)}
+.dot-ok{background:var(--health-ok)}
+.dot-warn{background:var(--health-warn)}
+.dot-bad{background:var(--health-bad)}
+.dot-unknown{background:var(--health-unknown)}
+.dot-checking{background:var(--skeleton-bg);animation:dot-pulse 0.9s var(--ease-out) infinite}
+@keyframes dot-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+.health-pop{position:fixed;z-index:70;min-width:184px;max-width:240px;background:var(--bg-elevated);border:1px solid var(--border-hover);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2)}
+.health-pop[hidden]{display:none}
+.tt-status{display:flex;align-items:center;gap:var(--space-2);font-size:13px;color:var(--text-primary)}
+.tt-time{font-size:12px;color:var(--text-secondary)}
+.tt-unknown{font-size:13px;color:var(--text-secondary)}
+
+/* ════ 封面（板内色渐变 + 竖排书名 · 海报墙质感） ════ */
+.cover{position:relative;aspect-ratio:3/4;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--border);background:linear-gradient(165deg,color-mix(in oklab,var(--cover-a) 38%,var(--bg-elevated)) 0%,color-mix(in oklab,var(--cover-b) 22%,var(--bg-base)) 100%);display:flex;align-items:center;justify-content:center;transition:border-color var(--duration-fast) var(--ease-out)}
+.cover::after{content:'';position:absolute;inset:5px;border:1px solid color-mix(in oklab,var(--text-primary) 14%,transparent);border-radius:3px;pointer-events:none}
+.cover-title{writing-mode:vertical-rl;font-family:var(--font-display);font-weight:600;font-size:15px;letter-spacing:.1em;line-height:1.2;color:var(--text-primary);max-height:calc(100% - 16px);text-shadow:0 1px 2px color-mix(in oklab,var(--bg-base) 35%,transparent)}
+.cover-title.long{font-size:12px;letter-spacing:.06em}
+.cover-sm .cover-title{writing-mode:horizontal-tb;font-size:10px;letter-spacing:.02em;line-height:1.35;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding:0 var(--space-1);max-height:none}
+.cover-sm::after{inset:3px}
+
+/* ════ 继续阅读 hero（rz-hero 形态） ════ */
+.hero{position:relative;display:flex;align-items:center;gap:var(--space-6);border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--space-5) var(--space-7);background:linear-gradient(180deg,color-mix(in oklab,var(--accent) 16%,transparent),transparent 85%),var(--bg-surface);min-height:104px}
+.cover-hero{width:104px;flex:none}
+.hero-info{flex:1;min-width:0;max-width:560px}
+.hero-title{font-family:var(--font-display);font-size:24px;font-weight:600;letter-spacing:var(--tracking-tighter);color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hero-meta{display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-2);font-size:12.5px;color:var(--text-secondary)}
+.meta-sep{color:var(--text-muted)}
+.read-line{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);width:320px;max-width:100%;margin-top:var(--space-4);font-size:12.5px;color:var(--text-secondary)}
+.read-line b{font-weight:600;color:var(--text-primary)}
+.read-line .pct{font-size:11px;color:var(--text-secondary)}
+.progress{position:relative;width:320px;max-width:100%;height:4px;margin-top:var(--space-2);background:var(--bg-active);border-radius:999px}
+.progress-fill{position:absolute;left:0;top:0;height:100%;background:var(--accent);border-radius:999px}
+.progress-knob{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:999px;background:var(--text-primary)}
+.hero-cta{display:flex;align-items:center;gap:var(--space-3);margin-top:var(--space-5)}
+.swap-link{position:absolute;top:var(--space-4);right:var(--space-5);background:none;border:none;border-bottom:1px solid transparent;padding:0 0 2px;font-size:12px;color:var(--text-secondary);cursor:pointer;transition:color var(--duration-fast) var(--ease-out),border-color var(--duration-fast) var(--ease-out)}
+.swap-link:hover{color:var(--text-primary);border-bottom-color:var(--border-active)}
+.hero-empty{display:flex;align-items:center;gap:var(--space-5);width:100%}
+.hero-empty-art{width:64px;height:64px;color:var(--empty-ink);filter:var(--empty-glow);flex:none}
+.hero-empty-art svg{width:100%;height:100%;stroke-width:1.2}
+.hero-empty-text{flex:1;min-width:0}
+.hero-empty-title{font-size:15px;font-weight:600;color:var(--text-primary)}
+.hero-empty-sub{margin-top:var(--space-1);font-size:12px;color:var(--text-secondary)}
+
+/* ════ 最近在读 rail ════ */
+.rail{display:flex;gap:var(--space-4);overflow-x:auto;padding:2px 2px var(--space-2)}
+.rail-card{flex:none;width:180px;display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3);background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-md);cursor:pointer;text-align:left;transition:background var(--duration-fast) var(--ease-out),border-color var(--duration-fast) var(--ease-out)}
+.rail-card:hover{background:var(--bg-elevated);border-color:var(--border-hover)}
+.rail-card .cover{width:52px;flex:none}
+.rail-meta{display:flex;flex-direction:column;min-width:0;flex:1}
+.rail-title{font-size:12.5px;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail-author{font-size:11.5px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail-ch{margin-top:var(--space-1);font-size:10.5px;color:var(--text-secondary)}
+
+/* ════ 排行榜 ════ */
+.rank-toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap;margin-bottom:var(--space-4)}
+.tabs{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.tab{height:32px;padding:0 var(--space-4);border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text-secondary);font-size:12.5px;cursor:pointer;transition:border-color var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out),background var(--duration-fast) var(--ease-out)}
+.tab:hover{border-color:var(--border-hover);color:var(--text-primary)}
+.tab.on{background:var(--accent-bg);border-color:color-mix(in oklab,var(--accent) 35%,transparent);color:var(--accent-text);font-weight:600}
+.gender-seg{display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:999px;background:var(--bg-surface);flex:none}
+.gender-btn{height:28px;padding:0 var(--space-4);border:none;border-radius:999px;background:transparent;color:var(--text-secondary);font-size:12px;cursor:pointer;transition:background var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.gender-btn:hover{color:var(--text-primary)}
+.gender-btn.on{background:var(--accent-bg);color:var(--accent-text);font-weight:600}
+.rank-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-5);align-items:start}
+.rank-col{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden}
+.rank-col.is-active{border-color:color-mix(in oklab,var(--accent) 30%,transparent)}
+.rank-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
+.rank-name{font-size:13px;font-weight:600;color:var(--text-primary)}
+.rank-row{display:flex;align-items:center;gap:var(--space-3);min-height:48px;padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--border);cursor:pointer;transition:background var(--duration-fast) var(--ease-out)}
+.rank-row:hover{background:var(--bg-hover)}
+.rank-row:last-of-type{border-bottom:none}
+.rank-n{width:24px;height:24px;flex:none;display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);border-radius:var(--radius-sm)}
+.rank-row.top .rank-n{color:var(--accent-text);background:var(--accent-bg);font-weight:700}
+.rank-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.rank-title{font-size:13px;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rank-author{font-size:11.5px;color:var(--text-secondary);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.view-all{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);width:100%;padding:var(--space-3) var(--space-4);border:none;border-top:1px solid var(--border);background:transparent;color:var(--accent-text);font-size:12px;cursor:pointer;transition:background var(--duration-fast) var(--ease-out)}
+.view-all:hover{background:var(--accent-bg)}
+.view-all svg{width:13px;height:13px}
+.rank-full-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-4)}
+.rank-full-title{font-family:var(--font-display);font-size:15px;font-weight:600;letter-spacing:-0.01em}
+
+/* ════ 书卡网格 + 完整解剖 ════ */
+.book-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--space-6) var(--space-4)}
+.book-card{position:relative;display:flex;flex-direction:column;min-width:0;cursor:pointer;border-radius:var(--radius-md);transition:transform var(--duration-fast) var(--ease-out)}
+.book-card:hover{transform:translateY(-2px)}
+.book-card:hover .cover{border-color:var(--border-hover)}
+.book-card:active{transform:translateY(0)}
+.cover-rank{position:absolute;top:var(--space-2);left:var(--space-2);z-index:1;padding:var(--space-1) var(--space-2);border-radius:var(--radius-sm);background:color-mix(in oklab,var(--bg-base) 70%,transparent);backdrop-filter:blur(4px);font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--text-primary)}
+.cover-rank.top{background:color-mix(in oklab,var(--accent) 22%,var(--bg-base));color:var(--accent-text)}
+.book-share{position:absolute;top:var(--space-2);right:var(--space-2);z-index:2;width:28px;height:28px;border:none;border-radius:999px;background:color-mix(in oklab,var(--bg-base) 62%,transparent);backdrop-filter:blur(4px);color:var(--text-primary);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transform:scale(.8);transition:opacity var(--duration-fast) var(--ease-out),transform var(--duration-fast) var(--ease-out),background var(--duration-fast) var(--ease-out)}
+.book-card:hover .book-share,.book-card:focus-within .book-share{opacity:1;transform:scale(1)}
+.book-share:hover:not(:disabled){background:var(--accent);color:var(--on-accent)}
+.book-share svg{width:14px;height:14px}
+.book-share.sharing svg{animation:spin 0.9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.book-meta{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2) var(--space-1) 0}
+.book-title{font-size:13px;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book-author{font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book-latest{font-size:11.5px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book-badges{display:flex;gap:var(--space-1);flex-wrap:wrap;margin-top:var(--space-1)}
+.badge{display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--space-2);border-radius:var(--radius-sm);font-size:10.5px;line-height:1.3;flex-shrink:0}
+.b-resolve{background:var(--accent-bg);color:var(--accent-text)}
+.b-resolving{background:var(--bg-elevated);color:var(--text-secondary)}
+.b-resolving::before{content:'';width:6px;height:6px;border-radius:999px;background:var(--skeleton-bg);animation:dot-pulse 0.9s var(--ease-out) infinite}
+.b-ongoing{background:color-mix(in oklab,var(--success) 12%,transparent);color:var(--ongoing-text)}
+.b-finished{background:var(--bg-elevated);color:var(--text-secondary);border:1px solid var(--border)}
+
+/* ════ 分类 ════ */
+.chips{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-4)}
+.chip{height:32px;padding:0 var(--space-4);border:1px solid var(--border);border-radius:999px;background:var(--bg-surface);color:var(--text-secondary);font-size:12px;cursor:pointer;transition:border-color var(--duration-fast) var(--ease-out),background var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.chip:hover{border-color:var(--border-hover);color:var(--text-primary)}
+.chip.on{background:var(--accent-bg);border-color:color-mix(in oklab,var(--accent) 35%,transparent);color:var(--accent-text);font-weight:600}
+.end-cap{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);text-align:center;padding:var(--space-5) 0 var(--space-1)}
+#cat-sentinel{height:1px}
+
+/* ════ 空态 / 错误态 / 骨架 ════ */
+.state-block{display:flex;flex-direction:column;align-items:center;gap:var(--space-3);padding:var(--space-7) var(--space-6);border:1px dashed var(--border);border-radius:var(--radius-md);background:var(--bg-surface);text-align:center}
+.state-art{width:88px;height:88px;color:var(--empty-ink);filter:var(--empty-glow);background:var(--empty-halo);border-radius:999px}
+.state-art svg{width:100%;height:100%;stroke-width:1.2}
+.state-desc{font-size:13px;color:var(--text-secondary)}
+.state-hint{font-size:12px;color:var(--text-secondary);max-width:420px}
+.state-error{border:1px solid color-mix(in oklab,var(--danger) 20%,transparent);background:var(--warning-bg)}
+.state-error .state-art{width:44px;height:44px;color:var(--danger);filter:none}
+.state-error .state-desc{color:var(--danger);font-weight:600}
+.skel{background:var(--skeleton-bg);border-radius:var(--radius-sm);animation:skel-pulse 1.4s ease-in-out infinite}
+@keyframes skel-pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.skel-card{border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-elevated);padding:var(--space-2);display:flex;flex-direction:column;gap:var(--space-2)}
+.skel-cover{aspect-ratio:3/4;border-radius:var(--radius-sm)}
+.skel-line{height:10px}
+.skel-line.short{width:55%}
+.skel-rank-col{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden}
+.skel-rank-head{padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
+.skel-rank-row{display:flex;align-items:center;gap:var(--space-3);min-height:48px;padding:var(--space-2) var(--space-4);border-bottom:1px solid var(--border)}
+.skel-rank-row:last-child{border-bottom:none}
+.skel-n{width:24px;height:24px;flex:none}
+.skel-bars{flex:1;display:flex;flex-direction:column;gap:var(--space-1)}
+.skel-rail{flex:none;width:180px;height:93px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3)}
+.skel-rail-cover{width:52px;aspect-ratio:3/4;flex:none}
+.skel-rail-bars{flex:1;display:flex;flex-direction:column;gap:var(--space-2)}
+
+/* ════ 播放栏（idle · 禁用态示范） ════ */
+.player{position:fixed;left:var(--sidebar-w);right:0;bottom:0;height:var(--player-h);z-index:40;display:flex;align-items:center;gap:var(--space-6);padding:0 var(--space-6);background:var(--bg-surface);border-top:1px solid var(--border);transition:left var(--duration-base) var(--ease-out)}
+.pl-left{display:flex;align-items:center;gap:var(--space-3);min-width:0;flex:none}
+.pl-cover{width:40px;height:54px;border-radius:var(--radius-sm);background:var(--bg-hover);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-muted);flex:none}
+.pl-cover svg{width:16px;height:16px}
+.pl-meta{display:flex;flex-direction:column;min-width:0}
+.pl-title{font-size:12.5px;color:var(--text-secondary);white-space:nowrap}
+.pl-sub{font-size:11px;color:var(--text-muted);white-space:nowrap}
+.pl-center{flex:1;display:flex;flex-direction:column;justify-content:center;gap:var(--space-1);min-width:0}
+.pl-controls{display:flex;align-items:center;justify-content:center;gap:var(--space-1)}
+.pl-btn{width:32px;height:32px;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);display:flex;align-items:center;justify-content:center}
+.pl-btn svg{width:14px;height:14px}
+.pl-play{width:38px;height:38px;border:1px solid var(--border);border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary);display:flex;align-items:center;justify-content:center}
+.pl-play svg{width:13px;height:13px}
+.pl-progress{display:flex;align-items:center;gap:var(--space-3)}
+.pl-time{font-family:var(--font-mono);font-size:10.5px;color:var(--text-disabled);flex:none}
+.pl-track{flex:1;height:3px;background:var(--bg-active);border-radius:999px}
+.pl-right{display:flex;align-items:center;gap:var(--space-1);flex:none}
+
+/* ════ 状态预览调试面板（评审用，默认收起） ════ */
+.debug{position:fixed;right:var(--space-4);bottom:calc(var(--player-h) + var(--space-4));z-index:80;display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-2)}
+.debug-toggle{display:inline-flex;align-items:center;gap:var(--space-2);padding:var(--space-1) var(--space-3);border:1px solid var(--border);border-radius:999px;background:var(--bg-elevated);color:var(--text-secondary);font-size:11px;cursor:pointer;box-shadow:var(--shadow-md);transition:border-color var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.debug-toggle:hover{border-color:var(--border-hover);color:var(--text-primary)}
+.debug-toggle svg{width:12px;height:12px;transition:transform var(--duration-fast) var(--ease-out)}
+.debug.open .debug-toggle svg{transform:rotate(180deg)}
+.debug-panel{display:none;flex-direction:column;gap:var(--space-1);width:200px;padding:var(--space-3);background:var(--bg-elevated);border:1px solid var(--border-hover);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg)}
+.debug.open .debug-panel{display:flex}
+.debug-title{padding:var(--space-1) var(--space-2) var(--space-2)}
+.debug-btn{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);font-size:12px;cursor:pointer;text-align:left;transition:background var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.debug-btn:hover{background:var(--bg-hover);color:var(--text-primary)}
+.debug-btn::before{content:'';width:6px;height:6px;border-radius:999px;border:1px solid var(--text-muted);flex:none}
+.debug-btn.on{background:var(--accent-bg);color:var(--accent-text);border-color:color-mix(in oklab,var(--accent) 25%,transparent)}
+.debug-btn.on::before{background:var(--accent-text);border-color:var(--accent-text)}
+
+/* ════ Toast ════ */
+.toast{position:fixed;left:50%;bottom:calc(var(--player-h) + var(--space-5));transform:translateX(-50%) translateY(8px);z-index:90;max-width:min(480px,calc(100vw - 48px));padding:var(--space-2) var(--space-4);background:var(--bg-elevated);border:1px solid var(--border-hover);border-radius:var(--radius-md);box-shadow:var(--shadow-md);font-size:12.5px;color:var(--text-primary);opacity:0;pointer-events:none;transition:opacity var(--duration-base) var(--ease-out),transform var(--duration-base) var(--ease-out)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ════ 侧栏收起（顶栏按钮触发） ════ */
+.app.sb-collapsed{--sidebar-w:64px}
+.app.sb-collapsed .nav-label,.app.sb-collapsed .nav-group,.app.sb-collapsed .brand-word,.app.sb-collapsed .user-info{display:none}
+.app.sb-collapsed .nav-item{justify-content:center;padding:0}
+.app.sb-collapsed .brand{justify-content:center;padding-left:0;padding-right:0}
+.app.sb-collapsed .user{justify-content:center;padding-left:0;padding-right:0}
+.app.sb-collapsed .side-foot .nav-item{justify-content:center}
+
+/* ════ 断点（DESIGN.md §8 · 每级收缩对象显式声明） ════ */
+/* 1240：排行榜三列间距 24→16；hero 与内容区左右内边距 28→24 */
+@media (max-width:1240px){
+  .rank-grid{gap:var(--space-4)}
+  .hero{padding:var(--space-5) var(--space-6)}
+  .content{padding-left:var(--space-6);padding-right:var(--space-6)}
+}
+/* 1200：顶栏搜索框 320→240；hero 封面 104→92（长书名封面字号随降） */
+@media (max-width:1200px){
+  .tb-search{width:240px}
+  .cover-hero{width:92px}
+  .cover-hero .cover-title.long{font-size:10px}
+}
+/* 1100：三榜并排 → 单榜（仅当前榜可见，tabs 切换）；rail 卡片 180→164 */
+@media (max-width:1100px){
+  .rank-grid{grid-template-columns:1fr}
+  .rank-col:not(.is-active){display:none}
+  .rank-grid .skel-rank-col:not(:first-child){display:none}
+  .rail-card,.skel-rail{width:164px}
+}
+/* 1024：侧栏 232→64 图标档（隐藏文字/分组）；分类网格 minmax 150→130；侧栏收起按钮隐藏 */
+@media (max-width:1024px){
+  :root{--sidebar-w:64px}
+  .nav-label,.nav-group,.brand-word,.user-info{display:none}
+  .nav-item{justify-content:center;padding:0}
+  .brand{justify-content:center;padding-left:0;padding-right:0}
+  .user{justify-content:center;padding-left:0;padding-right:0}
+  .book-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  .tb-collapse{display:none}
+}
+/* 1000：播放栏书籍文字收起（只留封面）；搜索框 240→200；hero 间距 24→16 */
+@media (max-width:1000px){
+  .pl-meta{display:none}
+  .tb-search{width:200px}
+  .hero{gap:var(--space-4)}
+}
+/* 720：小说卡片列数降档 minmax 130→110；hero 封面 92→84、标题 24→20；rail 卡片 164→150；区块间距 28→24；播放栏时间收起 */
+@media (max-width:720px){
+  .book-grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+  .cover-hero{width:84px}
+  .cover-hero .cover-title.long{font-size:10px;letter-spacing:.02em}
+  .hero-title{font-size:20px}
+  .hero{padding:var(--space-4)}
+  .rail-card,.skel-rail{width:150px}
+  .content>section{margin-bottom:var(--space-6)}
+  .pl-time{display:none}
+  .swap-link{top:var(--space-3);right:var(--space-4)}
+}
+
+/* ════ 主题切换 View Transitions 圆扩散（tokens.css 行为对齐） ════ */
+::view-transition-old(root),::view-transition-new(root){animation-duration:500ms;animation-timing-function:cubic-bezier(0.4,0,0.2,1);mix-blend-mode:normal}
+::view-transition-new(root){clip-path:circle(0 at var(--vt-x,50%) var(--vt-y,50%));animation-name:zplayer-vt-circle-in}
+::view-transition-old(root){animation-name:zplayer-vt-circle-out}
+@keyframes zplayer-vt-circle-in{to{clip-path:circle(150% at var(--vt-x,50%) var(--vt-y,50%))}}
+@keyframes zplayer-vt-circle-out{from{clip-path:circle(150% at var(--vt-x,50%) var(--vt-y,50%))}to{clip-path:circle(0 at var(--vt-x,50%) var(--vt-y,50%))}}
+@media (prefers-reduced-motion:reduce){
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:.01ms}
+}
+
+/* ════ reduced-motion：CSS 侧保险（JS 侧另有守卫） ════ */
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app" data-od-id="novel-home-app">
+
+  <!-- ── 左侧导航（小说库 active；同组：书架 / 阅读历史） ── -->
+  <aside class="sidebar" data-od-id="sidebar-nav">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" class="i-fill"><path d="M8 5v14l12-7z"/></svg></span>
+      <span class="brand-word">zplayer</span>
+    </div>
+    <nav class="nav-scroll" aria-label="主导航">
+      <div class="nav-group">发现</div>
+      <a class="nav-item" href="#" title="首页"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg><span class="nav-label">首页</span></a>
+      <a class="nav-item" href="#" title="搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg><span class="nav-label">搜索</span></a>
+      <a class="nav-item" href="#" title="收藏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg><span class="nav-label">收藏</span></a>
+      <a class="nav-item" href="#" title="观影室"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4M16 5v4"/></svg><span class="nav-label">观影室</span></a>
+      <div class="nav-group">内容库</div>
+      <a class="nav-item active" href="#" data-od-id="nav-novel" aria-current="page" title="小说库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span class="nav-label">小说库</span></a>
+      <a class="nav-item" href="#" title="我的音乐"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span class="nav-label">我的音乐</span></a>
+      <a class="nav-item" href="#" title="漫画"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="nav-label">漫画</span></a>
+      <a class="nav-item" href="#" data-od-id="nav-bookshelf" title="书架"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3z"/><path d="M5 8v12h14V8"/><path d="M10 12h4"/></svg><span class="nav-label">书架</span></a>
+      <a class="nav-item" href="#" data-od-id="nav-history" title="阅读历史"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="nav-label">阅读历史</span></a>
+    </nav>
+    <div class="side-foot">
+      <a class="nav-item" href="#" title="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="7" cy="18" r="2"/></svg><span class="nav-label">设置</span></a>
+      <div class="user">
+        <span class="avatar" aria-hidden="true">Z</span>
+        <span class="user-info"><span class="user-name">本地用户</span><span class="user-sub"><span class="rz-dot dot-ok" aria-hidden="true"></span>已同步</span></span>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <!-- ── 顶栏：面包屑 首页/小说 + 搜索 书名/作者 + 主题切换 ── -->
+    <header class="topbar" data-od-id="app-bar">
+      <button class="tb-icon tb-collapse" type="button" data-action="toggle-sidebar" aria-label="收起侧边栏">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <nav class="crumb" aria-label="面包屑" data-od-id="breadcrumb">
+        <a class="prev" href="#">首页</a><span class="sep" aria-hidden="true">/</span><span class="cur" aria-current="page">小说</span>
+      </nav>
+      <div class="tb-search" data-od-id="topbar-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>
+        <input id="search-input" type="search" placeholder="书名 / 作者" aria-label="搜索小说，书名 / 作者">
+        <kbd aria-hidden="true">Enter</kbd>
+      </div>
+      <span class="tb-spacer" aria-hidden="true"></span>
+      <button class="tb-icon" type="button" id="theme-toggle" data-action="theme" data-od-id="theme-toggle" aria-label="切换浅色主题">
+        <svg id="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.5 13.2A6.8 6.8 0 1 1 11 5.5a5.4 5.4 0 0 0 7.5 7.7z"/></svg>
+        <svg id="icon-sun" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </header>
+
+    <main class="content" id="content" data-od-id="novel-home-content">
+
+      <!-- ── 书源健康：单行横滚 strip + hover popover ── -->
+      <section class="source-strip" data-od-id="source-health-strip" aria-label="书源健康状态">
+        <span class="rz-group-label">书源</span>
+        <div class="source-scroll" id="source-scroll"></div>
+      </section>
+
+      <!-- ── 01 继续阅读 hero ── -->
+      <section class="hero" id="hero" data-od-id="continue-reading-hero" aria-label="继续阅读"></section>
+
+      <!-- ── 02 最近在读 rail ── -->
+      <section data-od-id="recent-reading-rail" aria-label="最近在读">
+        <div class="sec-head">
+          <h2 class="sec-title" data-od-id="rail-title">最近在读</h2>
+          <span class="rz-group-label">阅读历史</span>
+        </div>
+        <div class="rail" id="rail"></div>
+      </section>
+
+      <!-- ── 03 排行榜（tabs + 男频/女频 + 三榜并排 / 完整网格） ── -->
+      <section data-od-id="rankings-panel" aria-label="排行榜">
+        <div class="sec-head">
+          <h2 class="sec-title" data-od-id="rankings-title">排行榜</h2>
+          <div class="gender-seg" role="group" aria-label="频道切换" data-od-id="gender-seg">
+            <button class="gender-btn on" type="button" data-action="gender" data-gender="male" data-od-id="gender-male" aria-pressed="true">男频</button>
+            <button class="gender-btn" type="button" data-action="gender" data-gender="female" data-od-id="gender-female" aria-pressed="false">女频</button>
+          </div>
+        </div>
+        <div class="rank-toolbar">
+          <div class="tabs" id="rank-tabs" role="tablist" aria-label="榜单切换"></div>
+        </div>
+        <div id="rank-body"></div>
+      </section>
+
+      <!-- ── 04 分类（chips + auto-fill 网格 + 无限滚动） ── -->
+      <section data-od-id="category-wall" aria-label="分类">
+        <div class="sec-head">
+          <h2 class="sec-title" data-od-id="category-title">分类</h2>
+          <span class="rz-group-label" id="cat-count"></span>
+        </div>
+        <div class="chips" id="cat-chips" role="tablist" aria-label="小说分类"></div>
+        <div id="cat-body"></div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ── 底部播放栏占位（idle · 控件禁用态） ── -->
+  <footer class="player" data-od-id="player-bar" aria-label="播放栏">
+    <div class="pl-left">
+      <span class="pl-cover" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+      <span class="pl-meta"><span class="pl-title">未在播放</span><span class="pl-sub">选择内容开始播放</span></span>
+    </div>
+    <div class="pl-center">
+      <div class="pl-controls">
+        <button class="pl-btn" type="button" disabled aria-label="上一首"><svg viewBox="0 0 24 24" class="i-fill"><path d="M7 5h2v14H7zM19 5v14l-8-7z"/></svg></button>
+        <button class="pl-play" type="button" disabled aria-label="播放"><svg viewBox="0 0 24 24" class="i-fill"><path d="M8 5v14l12-7z"/></svg></button>
+        <button class="pl-btn" type="button" disabled aria-label="下一首"><svg viewBox="0 0 24 24" class="i-fill"><path d="M17 5h2v14h-2zM5 5v14l8-7z"/></svg></button>
+      </div>
+      <div class="pl-progress">
+        <span class="pl-time">0:00</span>
+        <div class="pl-track" role="progressbar" aria-label="播放进度" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+        <span class="pl-time">0:00</span>
+      </div>
+    </div>
+    <div class="pl-right">
+      <button class="pl-btn" type="button" disabled aria-label="音量"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+      <button class="pl-btn" type="button" disabled aria-label="全屏播放"><svg viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5"/></svg></button>
+    </div>
+  </footer>
+
+  <!-- ── 状态预览调试面板（③评审逐态检查用，默认收起） ── -->
+  <div class="debug" id="debug" data-od-id="state-debug">
+    <div class="debug-panel" id="debug-panel" role="group" aria-label="状态预览">
+      <span class="rz-group-label debug-title">状态预览</span>
+      <button class="debug-btn on" type="button" data-action="debug-state" data-state="normal" data-od-id="debug-state-normal">正常</button>
+      <button class="debug-btn" type="button" data-action="debug-state" data-state="loading" data-od-id="debug-state-loading">加载骨架</button>
+      <button class="debug-btn" type="button" data-action="debug-state" data-state="rank-empty" data-od-id="debug-state-rank-empty">榜单空</button>
+      <button class="debug-btn" type="button" data-action="debug-state" data-state="rank-error" data-od-id="debug-state-rank-error">榜单错误</button>
+      <button class="debug-btn" type="button" data-action="debug-state" data-state="cat-empty" data-od-id="debug-state-cat-empty">分类空</button>
+      <button class="debug-btn" type="button" data-action="debug-state" data-state="cat-nosource" data-od-id="debug-state-cat-nosource">分类无源</button>
+      <button class="debug-btn" type="button" data-action="debug-state" data-state="hero-empty" data-od-id="debug-state-hero-empty">hero无历史</button>
+    </div>
+    <button class="debug-toggle" type="button" data-action="debug-toggle" data-od-id="debug-toggle" aria-expanded="false" aria-controls="debug-panel">
+      状态预览
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+    </button>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" data-od-id="toast"></div>
+  <div class="health-pop" id="health-pop" hidden data-od-id="source-health-popover"></div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+/* ══════════ 示例数据（书名/作者/状态逐字取自 brief 与现有屏） ══════════ */
+var BOOKS={
+  douluo:{t:'斗罗大陆',a:'唐家三少',s:'已完结',ch:'最新：第 336 章 大结局',r:true,ca:'var(--accent)',cb:'var(--accent-secondary)'},
+  wudong:{t:'武动乾坤',a:'天蚕土豆',s:'已完结',ch:'最新：第 1257 章 大结局',r:true,ca:'var(--accent-secondary)',cb:'var(--accent)'},
+  qingyu:{t:'庆余年',a:'猫腻',s:'已完结',ch:'最新：第 746 章 大结局',r:true,ca:'var(--rating)',cb:'var(--accent)'},
+  jiezhu:{t:'借种',a:'红烧鲫鱼',s:'连载中',ch:'最新：第 482 章',r:false,ca:'var(--warning)',cb:'var(--accent-secondary)'},
+  modao:{t:'魔道祖师',a:'墨香铜臭',s:'已完结',ch:'最新：第 113 章 大结局',r:true,ca:'var(--accent)',cb:'var(--success)'},
+  doupo:{t:'斗破苍穹',a:'天蚕土豆',s:'已完结',ch:'最新：第 1648 章 大结局',r:true,ca:'var(--accent-secondary)',cb:'var(--warning)'},
+  wanmei:{t:'完美世界',a:'辰东',s:'连载中',ch:'最新：第 2014 章',r:true,ca:'var(--success)',cb:'var(--accent)'},
+  wangu:{t:'万古神帝',a:'飞天鱼',s:'连载中',ch:'最新：第 3986 章',r:true,ca:'var(--accent)',cb:'var(--rating)'},
+  mizhi:{t:'蜜汁炖鱿鱼',a:'墨宝非宝',s:'已完结',ch:'最新：第 96 章 大结局',r:true,ca:'var(--danger)',cb:'var(--accent-secondary)'},
+  xianni:{t:'仙逆',a:'耳根',s:'已完结',ch:'最新：第 2088 章 大结局',r:true,ca:'var(--accent-secondary)',cb:'var(--accent)'},
+  chuanyue:{t:'穿越肉文之末世皇妃',a:'未知作者',s:'连载中',ch:'最新：第 267 章',r:false,ca:'var(--warning)',cb:'var(--accent)'},
+  fengliu:{t:'风流神君',a:'攻书',s:'连载中',ch:'最新：第 533 章',r:false,ca:'var(--rating)',cb:'var(--accent-secondary)'}
+};
+var POOL=['douluo','wudong','qingyu','jiezhu','modao','doupo','wanmei','wangu','mizhi','xianni','chuanyue','fengliu'];
+var RANK_TABS=[{k:'hot',n:'热搜榜'},{k:'praise',n:'好评榜'},{k:'new',n:'新书榜'},{k:'done',n:'完结榜'}];
+var RANKS={
+  male:{
+    hot:['douluo','doupo','wanmei','wangu','wudong','xianni','qingyu','jiezhu','fengliu','chuanyue','modao','mizhi'],
+    praise:['qingyu','modao','xianni','douluo','mizhi','wudong','doupo','wanmei','wangu','jiezhu','fengliu','chuanyue'],
+    'new':['wangu','fengliu','jiezhu','chuanyue','wanmei','mizhi','modao','douluo','wudong','qingyu','xianni','doupo'],
+    done:['douluo','wudong','qingyu','modao','doupo','xianni','mizhi']
+  },
+  female:{
+    hot:['mizhi','modao','chuanyue','qingyu','jiezhu','douluo','doupo','xianni','wanmei','wangu','fengliu','wudong'],
+    praise:['mizhi','modao','qingyu','chuanyue','xianni','douluo','jiezhu','doupo','wudong','wanmei','wangu','fengliu'],
+    'new':['chuanyue','mizhi','jiezhu','fengliu','modao','qingyu','douluo','xianni','wangu','wanmei','doupo','wudong'],
+    done:['mizhi','modao','qingyu','douluo','xianni','doupo','wudong']
+  }
+};
+var CATS=[{id:'xuanhuan',n:'玄幻'},{id:'dushi',n:'都市'},{id:'xianxia',n:'仙侠'},{id:'kehuan',n:'科幻'},{id:'lishi',n:'历史'},{id:'youxi',n:'游戏'}];
+var HISTORY=[
+  {key:'douluo',chapter:3,pct:44},
+  {key:'qingyu',chapter:12,pct:23},
+  {key:'modao',chapter:47,pct:68},
+  {key:'xianni',chapter:103,pct:15},
+  {key:'wanmei',chapter:856,pct:31},
+  {key:'mizhi',chapter:22,pct:79},
+  {key:'wudong',chapter:401,pct:52},
+  {key:'doupo',chapter:210,pct:9}
+];
+var ST_LABEL={ok:'状态正常',warn:'限速',bad:'失效',unknown:'未检测'};
+var SOURCES=[
+  {id:'local',n:'本地书',st:'ok',at:'3 分钟前'},
+  {id:'biquge',n:'笔趣阁',st:'ok',at:'3 分钟前'},
+  {id:'biquge1',n:'笔趣阁1',st:'warn',at:'3 分钟前'},
+  {id:'dingdian',n:'顶点小说',st:'ok',at:'3 分钟前'},
+  {id:'biqugewx',n:'笔趣阁wx',st:'bad',at:'3 分钟前'},
+  {id:'shuhai',n:'书海阁小说网',st:'ok',at:'3 分钟前'},
+  {id:'youjiu',n:'悠久小说网',st:'ok',at:'3 分钟前'},
+  {id:'bijian',n:'笔尖中文',st:'unknown',at:null},
+  {id:'yueduku',n:'阅读库',st:'ok',at:'3 分钟前'},
+  {id:'wx365',n:'365小说网',st:'unknown',at:null}
+];
+
+/* ══════════ 状态 ══════════ */
+var S={
+  gender:'male',rank:'hot',expanded:null,
+  cat:'xuanhuan',catPage:1,catItems:[],catLoading:false,
+  preview:'normal',boot:true,rankLoading:false,
+  heroIdx:0,sharing:'',checking:{},resolved:{},popSrc:null
+};
+POOL.forEach(function(k){S.resolved[k]=BOOKS[k].r;});
+var RM=window.matchMedia('(prefers-reduced-motion: reduce)');
+var $=function(s){return document.querySelector(s);};
+var timers=[];
+function later(fn,ms){var t=setTimeout(fn,ms);timers.push(t);return t;}
+
+/* ══════════ 图标 ══════════ */
+var I={
+  share:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  book:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+  alert:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5"/><path d="M12 16.2v.1"/></svg>',
+  refresh:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>'
+};
+
+/* ══════════ 模板 helpers ══════════ */
+function coverHTML(key,cls){
+  var b=BOOKS[key];var long=b.t.length>6?' long':'';
+  return '<div class="cover '+(cls||'')+'" style="--cover-a:'+b.ca+';--cover-b:'+b.cb+'" aria-hidden="true"><span class="cover-title'+long+'">'+b.t+'</span></div>';
+}
+function badgesHTML(key){
+  var b=BOOKS[key];var ok=S.resolved[key];
+  var st=b.s==='连载中'?'b-ongoing':'b-finished';
+  var rs=ok?'<span class="badge b-resolve">已关联</span>':'<span class="badge b-resolving">解析中…</span>';
+  return '<span class="badge '+st+'">'+b.s+'</span>'+rs;
+}
+function shareHTML(key){
+  if(!S.resolved[key])return '';
+  var b=BOOKS[key];
+  return '<button class="book-share" type="button" data-action="share" data-key="'+key+'" title="分享小说，手机扫码选章阅读" aria-label="分享《'+b.t+'》">'+I.share+'</button>';
+}
+function bookCardHTML(key,ctx,i,rank){
+  var b=BOOKS[key];
+  var rk=rank?'<span class="cover-rank'+(rank<=3?' top':'')+'" aria-hidden="true">'+String(rank).padStart(2,'0')+'</span>':'';
+  return '<article class="book-card" data-od-id="book-card-'+ctx+'-'+i+'" data-action="open-book" data-key="'+key+'" data-book-key="'+key+'" tabindex="0" role="button" aria-label="打开《'+b.t+'》，'+b.a+'，'+b.s+'">'
+    +coverHTML(key)+rk+shareHTML(key)
+    +'<div class="book-meta"><div class="book-title">'+b.t+'</div><div class="book-author">'+b.a+'</div><div class="book-latest">'+b.ch+'</div><div class="book-badges">'+badgesHTML(key)+'</div></div></article>';
+}
+function skelCardHTML(){
+  return '<div class="skel-card" aria-hidden="true"><div class="skel skel-cover"></div><div class="skel skel-line"></div><div class="skel skel-line short"></div></div>';
+}
+function skelGridHTML(n){
+  var h='<div class="book-grid" aria-hidden="true">';
+  for(var i=0;i<n;i++)h+=skelCardHTML();
+  return h+'</div>';
+}
+function skelRankHTML(){
+  var h='<div class="rank-grid" aria-hidden="true">';
+  for(var c=0;c<3;c++){
+    h+='<div class="skel-rank-col"><div class="skel-rank-head"><div class="skel skel-line" style="width:64px"></div></div>';
+    for(var r=0;r<5;r++)h+='<div class="skel-rank-row"><div class="skel skel-n"></div><div class="skel-bars"><div class="skel skel-line" style="width:'+(70-r*6)+'%"></div><div class="skel skel-line short" style="width:38%"></div></div></div>';
+    h+='</div>';
+  }
+  return h+'</div>';
+}
+function emptyBlock(desc,hint,id){
+  return '<div class="state-block" data-od-id="'+id+'"><div class="state-art" aria-hidden="true">'+I.book+'</div><p class="state-desc">'+desc+'</p>'+(hint?'<p class="state-hint">'+hint+'</p>':'')+'</div>';
+}
+
+/* ══════════ 渲染：书源健康 strip ══════════ */
+function renderSources(){
+  var h='';
+  SOURCES.forEach(function(s){
+    var checking=!!S.checking[s.id];
+    var dot=checking?'dot-checking':'dot-'+s.st;
+    h+='<button class="source-chip" type="button" data-action="source-check" data-src="'+s.id+'" data-od-id="source-chip-'+s.id+'" aria-label="'+s.n+'，'+(checking?'检测中':ST_LABEL[s.st])+'，点击重新检测"><span class="rz-dot '+dot+'" aria-hidden="true"></span><span>'+s.n+'</span></button>';
+  });
+  $('#source-scroll').innerHTML=h;
+}
+function popHTML(id){
+  var s=null;SOURCES.forEach(function(x){if(x.id===id)s=x;});
+  if(!s)return '';
+  var checking=!!S.checking[s.id];
+  var body;
+  if(checking){
+    body='<div class="tt-status"><span class="rz-dot dot-checking" aria-hidden="true"></span>检测中…</div>';
+  }else if(s.st==='unknown'){
+    body='<div class="tt-unknown">未检测</div>';
+  }else{
+    body='<div class="tt-status"><span class="rz-dot dot-'+s.st+'" aria-hidden="true"></span>'+ST_LABEL[s.st]+'</div><div class="tt-time">检测于 '+s.at+'</div>';
+  }
+  return body+'<button class="rz-mini-chip" type="button" data-action="recheck" data-src="'+s.id+'" data-od-id="source-recheck-'+s.id+'" '+(checking?'disabled':'')+'>'+I.refresh+'重新检测</button>';
+}
+var popHideTimer=null;
+function showPop(id){
+  clearTimeout(popHideTimer);
+  var pop=$('#health-pop');
+  var chip=document.querySelector('.source-chip[data-src="'+id+'"]');
+  if(!chip)return;
+  S.popSrc=id;
+  pop.innerHTML=popHTML(id);
+  pop.hidden=false;
+  var r=chip.getBoundingClientRect();
+  var pw=pop.offsetWidth,ph=pop.offsetHeight;
+  var left=Math.min(Math.max(8,r.left),window.innerWidth-pw-8);
+  var top=r.bottom+6;
+  if(top+ph>window.innerHeight-8)top=r.top-ph-6;
+  pop.style.left=left+'px';pop.style.top=top+'px';
+}
+function hidePop(){S.popSrc=null;$('#health-pop').hidden=true;}
+function scheduleHidePop(){clearTimeout(popHideTimer);popHideTimer=setTimeout(hidePop,160);}
+function refreshPop(){if(S.popSrc&&!$('#health-pop').hidden){var id=S.popSrc;$('#health-pop').innerHTML=popHTML(id);}}
+
+/* ══════════ 渲染：继续阅读 hero ══════════ */
+function renderHero(){
+  var el=$('#hero');
+  if(S.preview==='hero-empty'){
+    el.innerHTML='<div class="hero-empty"><div class="hero-empty-art" aria-hidden="true">'+I.book+'</div><div class="hero-empty-text"><p class="hero-empty-title">还没有阅读记录，从榜单挑一本开始</p><p class="hero-empty-sub">阅读进度与最近在读会出现在这里</p></div><button class="rz-cta" type="button" data-action="goto-rank" data-od-id="hero-empty-cta">'+I.book+'去看看榜单</button></div>';
+    return;
+  }
+  var h=HISTORY[S.heroIdx];var b=BOOKS[h.key];
+  var st=b.s==='连载中'?'b-ongoing':'b-finished';
+  el.innerHTML=coverHTML(h.key,'cover-hero')
+    +'<div class="hero-info"><h2 class="hero-title" data-od-id="hero-book-title">'+b.t+'</h2>'
+    +'<div class="hero-meta"><span>'+b.a+'</span><span class="meta-sep" aria-hidden="true">·</span><span class="badge '+st+'">'+b.s+'</span></div>'
+    +'<div class="read-line"><span>读到 <b class="mono">第 '+h.chapter+' 章</b></span><span class="mono pct">'+h.pct+'%</span></div>'
+    +'<div class="progress" role="progressbar" aria-label="阅读进度" aria-valuenow="'+h.pct+'" aria-valuemin="0" aria-valuemax="100"><span class="progress-fill" style="width:'+h.pct+'%"></span><span class="progress-knob" style="left:'+h.pct+'%"></span></div>'
+    +'<div class="hero-cta"><button class="rz-cta" type="button" data-action="hero-continue" data-od-id="hero-continue-btn">'+I.book+'继续阅读</button><button class="rz-ghost" type="button" data-action="hero-shelf" data-od-id="hero-bookshelf-btn">加入书架</button></div></div>'
+    +'<button class="swap-link" type="button" data-action="hero-swap" data-od-id="hero-swap-link">换一本</button>';
+}
+
+/* ══════════ 渲染：最近在读 rail ══════════ */
+function renderRail(){
+  var el=$('#rail');
+  if(S.boot||S.preview==='loading'){
+    var h='';for(var i=0;i<6;i++)h+='<div class="skel-rail" aria-hidden="true"><div class="skel skel-rail-cover"></div><div class="skel-rail-bars"><div class="skel skel-line"></div><div class="skel skel-line short"></div></div></div>';
+    el.innerHTML=h;return;
+  }
+  var out='';
+  HISTORY.forEach(function(h,i){
+    var b=BOOKS[h.key];
+    out+='<button class="rail-card" type="button" data-action="rail-pick" data-idx="'+i+'" data-od-id="rail-card-'+(i+1)+'" aria-label="继续阅读《'+b.t+'》，读到第 '+h.chapter+' 章">'+coverHTML(h.key,'cover-sm')+'<span class="rail-meta"><span class="rail-title">'+b.t+'</span><span class="rail-author">'+b.a+'</span><span class="rail-ch mono">第 '+h.chapter+' 章</span></span></button>';
+  });
+  el.innerHTML=out;
+}
+
+/* ══════════ 渲染：排行榜 ══════════ */
+function renderRankTabs(){
+  var h='';
+  RANK_TABS.forEach(function(t){
+    var on=t.k===S.rank;
+    h+='<button class="tab'+(on?' on':'')+'" type="button" role="tab" aria-selected="'+on+'" data-action="rank-tab" data-rank="'+t.k+'" data-od-id="tab-'+t.k+'">'+t.n+'</button>';
+  });
+  $('#rank-tabs').innerHTML=h;
+  document.querySelectorAll('.gender-btn').forEach(function(b){
+    var on=b.dataset.gender===S.gender;
+    b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
+  });
+}
+function rankColHTML(tab,active){
+  var list=RANKS[S.gender][tab.k];
+  var h='<div class="rank-col'+(active?' is-active':'')+'" data-od-id="ranking-col-'+tab.k+'"><div class="rank-head"><span class="rank-name">'+tab.n+'</span>'+(active?'<span class="rz-group-label">当前</span>':'')+'</div>';
+  list.slice(0,5).forEach(function(key,i){
+    var b=BOOKS[key];
+    h+='<div class="rank-row'+(i<3?' top':'')+'" data-action="open-book" data-key="'+key+'" data-od-id="rank-row-'+tab.k+'-'+(i+1)+'" tabindex="0" role="button" aria-label="第 '+(i+1)+' 名，'+b.t+'，'+b.a+'"><span class="rank-n" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</span><span class="rank-info"><span class="rank-title">'+b.t+'</span><span class="rank-author">'+b.a+'</span></span></div>';
+  });
+  h+='<button class="view-all" type="button" data-action="view-all" data-rank="'+tab.k+'" data-od-id="ranking-view-all-'+tab.k+'" aria-label="查看'+tab.n+'全部">查看全部 '+I.chev+'</button></div>';
+  return h;
+}
+function renderRankings(){
+  renderRankTabs();
+  var body=$('#rank-body');
+  if(S.preview==='rank-empty'){body.innerHTML=emptyBlock('暂无榜单数据',null,'rank-empty-state');return;}
+  if(S.preview==='rank-error'){
+    body.innerHTML='<div class="state-block state-error" data-od-id="rank-error-state"><div class="state-art" aria-hidden="true">'+I.alert+'</div><p class="state-desc">榜单加载失败</p><button class="rz-ghost" type="button" data-action="retry-rank" data-od-id="rank-retry-btn">'+I.refresh+'重试</button></div>';
+    return;
+  }
+  if(S.boot||S.rankLoading||S.preview==='loading'){body.innerHTML=skelRankHTML();return;}
+  if(S.expanded){
+    var tab=null;RANK_TABS.forEach(function(t){if(t.k===S.expanded)tab=t;});
+    var list=RANKS[S.gender][S.expanded];
+    var h='<div data-od-id="rank-full-'+S.expanded+'"><div class="rank-full-head"><h3 class="rank-full-title">'+tab.n+' · 完整榜单</h3><button class="rz-ghost" type="button" data-action="collapse-rank" data-od-id="rank-collapse-btn">收起</button></div><div class="book-grid">';
+    list.forEach(function(key,i){h+=bookCardHTML(key,'rank',i,i+1);});
+    body.innerHTML=h+'</div></div>';
+    return;
+  }
+  var idx=0;RANK_TABS.forEach(function(t,i){if(t.k===S.rank)idx=i;});
+  var cols=[0,1,2].map(function(o){return RANK_TABS[(idx+o)%RANK_TABS.length];});
+  var out='<div class="rank-grid">';
+  cols.forEach(function(t){out+=rankColHTML(t,t.k===S.rank);});
+  body.innerHTML=out+'</div>';
+}
+
+/* ══════════ 渲染：分类 ══════════ */
+function catList(){
+  var off=0;CATS.forEach(function(c,i){if(c.id===S.cat)off=i*2;});
+  return POOL.slice(off).concat(POOL.slice(0,off));
+}
+function renderCatChips(){
+  var h='';
+  CATS.forEach(function(c){
+    var on=c.id===S.cat;
+    h+='<button class="chip'+(on?' on':'')+'" type="button" role="tab" aria-selected="'+on+'" data-action="cat" data-cat="'+c.id+'" data-od-id="category-chip-'+c.id+'">'+c.n+'</button>';
+  });
+  $('#cat-chips').innerHTML=h;
+}
+function renderCategories(){
+  renderCatChips();
+  var body=$('#cat-body');var count=$('#cat-count');
+  if(S.preview==='cat-nosource'){
+    $('#cat-chips').innerHTML='';count.textContent='';
+    body.innerHTML=emptyBlock('暂无可用分类','没有支持分类浏览的书源时，请先在「设置 → 聚合插件」导入书源','cat-nosource-state');
+    return;
+  }
+  if(S.preview==='cat-empty'){
+    count.textContent='';
+    body.innerHTML=emptyBlock('该分类暂无书籍',null,'cat-empty-state');
+    return;
+  }
+  if(S.boot||S.preview==='loading'||(S.catLoading&&!S.catItems.length)){
+    count.textContent='';body.innerHTML=skelGridHTML(8);return;
+  }
+  var list=catList();var hasMore=S.catItems.length<list.length;
+  count.textContent='已加载 '+S.catItems.length+' 本';
+  var h='<div class="book-grid" data-od-id="category-grid">';
+  S.catItems.forEach(function(key,i){h+=bookCardHTML(key,'cat',i,null);});
+  if(S.catLoading)for(var i=0;i<4;i++)h+=skelCardHTML();
+  h+='</div>';
+  if(hasMore)h+='<div id="cat-sentinel" aria-hidden="true"></div>';
+  else h+='<p class="end-cap" data-od-id="cat-end-cap">已加载全部</p>';
+  body.innerHTML=h;
+  observeSentinel();
+}
+var sentinelIO=null;
+function observeSentinel(){
+  if(sentinelIO)sentinelIO.disconnect();
+  var s=$('#cat-sentinel');
+  if(!s)return;
+  sentinelIO=new IntersectionObserver(function(entries){
+    if(entries[0].isIntersecting)loadMoreCat();
+  },{rootMargin:'300px'});
+  sentinelIO.observe(s);
+}
+function loadMoreCat(){
+  if(S.catLoading||S.boot||S.preview!=='normal')return;
+  var list=catList();
+  if(S.catItems.length>=list.length)return;
+  S.catLoading=true;renderCategories();
+  later(function(){
+    S.catItems=S.catItems.concat(list.slice(S.catItems.length,S.catItems.length+8));
+    S.catPage++;S.catLoading=false;renderCategories();scheduleResolve();
+  },600);
+}
+function flashCatLoading(){
+  S.catItems=[];S.catPage=1;S.catLoading=true;renderCategories();
+  later(function(){
+    S.catItems=catList().slice(0,8);S.catLoading=false;renderCategories();scheduleResolve();
+  },500);
+}
+
+/* ══════════ 解析中… → 已关联（渐进解析演示） ══════════ */
+var resolveScheduled={};
+function scheduleResolve(){
+  POOL.forEach(function(key){
+    if(BOOKS[key].r||S.resolved[key]||resolveScheduled[key])return;
+    resolveScheduled[key]=true;
+    later(function(){
+      S.resolved[key]=true;patchResolved(key);
+    },1400+Math.floor(Math.random()*900));
+  });
+}
+function patchResolved(key){
+  document.querySelectorAll('[data-book-key="'+key+'"]').forEach(function(card){
+    var badge=card.querySelector('.b-resolving');
+    if(badge)badge.outerHTML='<span class="badge b-resolve">已关联</span>';
+    if(!card.querySelector('.book-share')){
+      var cover=card.querySelector('.cover');
+      if(cover)cover.insertAdjacentHTML('afterend',shareHTML(key));
+    }
+  });
+}
+
+/* ══════════ Toast ══════════ */
+var toastTimer=null;
+function toast(msg){
+  var el=$('#toast');el.textContent=msg;el.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){el.classList.remove('show');},2200);
+}
+
+/* ══════════ 主题（深/浅成对 · View Transitions 圆扩散 · reduced-motion 守卫） ══════════ */
+function applyTheme(theme){
+  document.documentElement.dataset.theme=theme;
+  var light=theme==='light';
+  $('#icon-moon').hidden=light;$('#icon-sun').hidden=!light;
+  $('#theme-toggle').setAttribute('aria-label',light?'切换深色主题':'切换浅色主题');
+  try{localStorage.setItem('zp-novel-theme',theme);}catch(e){}
+}
+function toggleTheme(ev){
+  var next=document.documentElement.dataset.theme==='light'?'dark':'light';
+  if(document.startViewTransition&&!RM.matches){
+    if(ev&&typeof ev.clientX==='number'){
+      document.documentElement.style.setProperty('--vt-x',ev.clientX+'px');
+      document.documentElement.style.setProperty('--vt-y',ev.clientY+'px');
+    }
+    document.startViewTransition(function(){applyTheme(next);});
+  }else{applyTheme(next);}
+}
+
+/* ══════════ 总渲染 ══════════ */
+function renderAll(){
+  renderHero();renderRail();renderSources();renderRankings();renderCategories();
+}
+function flashRankLoading(){
+  S.rankLoading=true;renderRankings();
+  later(function(){S.rankLoading=false;renderRankings();scheduleResolve();},500);
+}
+
+/* ══════════ 事件委托 ══════════ */
+document.addEventListener('click',function(e){
+  var t=e.target.closest('[data-action]');
+  if(!t)return;
+  var a=t.dataset.action;
+  if(a==='theme'){toggleTheme(e);return;}
+  if(a==='toggle-sidebar'){
+    var app=$('#app');var collapsed=app.classList.toggle('sb-collapsed');
+    t.setAttribute('aria-label',collapsed?'展开侧边栏':'收起侧边栏');
+    t.querySelector('svg').style.transform=collapsed?'rotate(180deg)':'';
+    return;
+  }
+  if(a==='debug-toggle'){
+    var d=$('#debug');var open=d.classList.toggle('open');
+    t.setAttribute('aria-expanded',open);return;
+  }
+  if(a==='debug-state'){
+    S.preview=t.dataset.state;
+    if(S.preview==='normal'){S.boot=false;S.rankLoading=false;S.catLoading=false;if(!S.catItems.length)S.catItems=catList().slice(0,8);}
+    document.querySelectorAll('.debug-btn').forEach(function(b){b.classList.toggle('on',b===t);});
+    renderAll();scheduleResolve();return;
+  }
+  if(a==='rank-tab'){
+    if(S.rank===t.dataset.rank&&!S.expanded)return;
+    S.rank=t.dataset.rank;S.expanded=null;flashRankLoading();return;
+  }
+  if(a==='gender'){
+    if(S.gender===t.dataset.gender)return;
+    S.gender=t.dataset.gender;S.expanded=null;flashRankLoading();return;
+  }
+  if(a==='view-all'){S.expanded=t.dataset.rank;S.rank=t.dataset.rank;renderRankings();scheduleResolve();return;}
+  if(a==='collapse-rank'){S.expanded=null;renderRankings();return;}
+  if(a==='retry-rank'){S.preview='normal';syncDebugButtons();flashRankLoading();return;}
+  if(a==='cat'){
+    if(S.cat===t.dataset.cat)return;
+    S.cat=t.dataset.cat;flashCatLoading();return;
+  }
+  if(a==='open-book'){toast('打开《'+BOOKS[t.dataset.key].t+'》');return;}
+  if(a==='rail-pick'){
+    S.heroIdx=parseInt(t.dataset.idx,10);
+    if(S.preview==='hero-empty'){S.preview='normal';syncDebugButtons();}
+    renderHero();
+    var h=HISTORY[S.heroIdx];toast('继续阅读《'+BOOKS[h.key].t+'》 · 第 '+h.chapter+' 章');
+    return;
+  }
+  if(a==='hero-continue'){var hc=HISTORY[S.heroIdx];toast('继续阅读《'+BOOKS[hc.key].t+'》 · 第 '+hc.chapter+' 章');return;}
+  if(a==='hero-shelf'){toast('已加入书架：《'+BOOKS[HISTORY[S.heroIdx].key].t+'》');return;}
+  if(a==='hero-swap'){S.heroIdx=(S.heroIdx+1)%HISTORY.length;renderHero();return;}
+  if(a==='goto-rank'){
+    var sec=document.querySelector('[data-od-id="rankings-panel"]');
+    var y=sec.getBoundingClientRect().top+window.scrollY-60;
+    window.scrollTo({top:y,behavior:RM.matches?'auto':'smooth'});
+    return;
+  }
+  if(a==='share'){
+    e.stopPropagation();
+    if(S.sharing)return;
+    var key=t.dataset.key;S.sharing=key;
+    t.classList.add('sharing');t.disabled=true;
+    later(function(){
+      S.sharing='';t.classList.remove('sharing');t.disabled=false;
+      toast('分享小说，手机扫码选章阅读');
+    },1000);
+    return;
+  }
+  if(a==='source-check'){recheck(t.dataset.src);return;}
+  if(a==='recheck'){e.stopPropagation();recheck(t.dataset.src);return;}
+});
+function syncDebugButtons(){
+  document.querySelectorAll('.debug-btn').forEach(function(b){b.classList.toggle('on',b.dataset.state===S.preview);});
+}
+function recheck(id){
+  if(S.checking[id])return;
+  S.checking[id]=true;renderSources();refreshPop();
+  later(function(){
+    var s=null;SOURCES.forEach(function(x){if(x.id===id)s=x;});
+    if(s){s.st='ok';s.at='刚刚';}
+    delete S.checking[id];
+    renderSources();refreshPop();
+  },900);
+}
+
+/* 键盘：role=button 的行/卡 Enter/Space 触发；Esc 关 popover */
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'){hidePop();return;}
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[role="button"][data-action]')){
+    e.preventDefault();e.target.click();
+  }
+});
+
+/* 书源 popover：hover / focus 显示，离开延迟隐藏 */
+var strip=document.querySelector('[data-od-id="source-health-strip"]');
+strip.addEventListener('mouseover',function(e){
+  var c=e.target.closest('.source-chip');if(c)showPop(c.dataset.src);
+});
+strip.addEventListener('mouseleave',scheduleHidePop);
+strip.addEventListener('focusin',function(e){
+  var c=e.target.closest('.source-chip');if(c)showPop(c.dataset.src);
+});
+strip.addEventListener('focusout',function(e){
+  if(!$('#health-pop').contains(e.relatedTarget))scheduleHidePop();
+});
+var pop=$('#health-pop');
+pop.addEventListener('mouseenter',function(){clearTimeout(popHideTimer);});
+pop.addEventListener('mouseleave',scheduleHidePop);
+
+/* rail：悬停滚轮横滚（与现有 TabBar 同语义；Ctrl/⌘ 缩放放行） */
+$('#rail').addEventListener('wheel',function(e){
+  if(e.ctrlKey||e.metaKey)return;
+  var el=e.currentTarget;
+  var max=el.scrollWidth-el.clientWidth;
+  if(max<=0)return;
+  var delta=e.deltaY||e.deltaX;
+  if(!delta)return;
+  e.preventDefault();
+  el.scrollLeft=Math.min(Math.max(el.scrollLeft+delta,0),max);
+},{passive:false});
+
+/* 顶栏搜索：Enter 带词跳转（原型以 toast 反馈） */
+$('#search-input').addEventListener('keydown',function(e){
+  if(e.key!=='Enter')return;
+  var q=e.target.value.trim();
+  if(q)toast('搜索：'+q);
+});
+
+/* ══════════ 启动：骨架 → 数据 ══════════ */
+var saved='dark';
+try{saved=localStorage.getItem('zp-novel-theme')||'dark';}catch(e){}
+applyTheme(saved==='light'?'light':'dark');
+S.catItems=catList().slice(0,8);
+renderAll();
+later(function(){
+  S.boot=false;renderAll();scheduleResolve();
+},700);
+
+})();
+</script>
+</body>
+</html>
