@@ -713,12 +713,15 @@ fn create_pet_window(app: &AppHandle, show: bool) -> Result<(), String> {
                 let _ = window.show();
             }
         });
-    // macOS 透明窗双保险 + Electron parity：显式 alpha=0 背景色（wry 在 transparent 或
+    // macOS 透明窗 + Electron parity：显式 alpha=0 背景色（wry 在 transparent 或
     // background_color 任一生效时关 WKWebView drawsBackground）+ darwin 全 space 可见
-    // （对齐 Electron setVisibleOnAllWorkspaces）。注意：实测 macOS 15 上宠物窗仍被
-    // WKWebView 合成不透明黑底（私有 drawsBackground KVC 被 WebKit 忽略，wry 上游限制），
-    // 这两项保留作 parity/双保险，per-pixel 透明待上游修复或改方案。仅 macOS——Windows
-    // 的 background_color 忽略 alpha，Color(0,0,0,0) 会变不透明黑。
+    // （对齐 Electron setVisibleOnAllWorkspaces）。仅 macOS——Windows 的 background_color
+    // 忽略 alpha，Color(0,0,0,0) 会变不透明黑。
+    // 2026-11-20 更正排查结论：曾误判为「macOS 15 WKWebView 不透明、wry 上游限制」。
+    // 真因是页面 CSS——Tauri 平台模块从 desktop-ui barrel 取值会经 createDesktopApp.ts
+    // 引入 style.css，其 `body { background: var(--bg-base) }`（深色 token #0c0e12）铺满
+    // 整窗，窗口/视图层面其实一直是透明的（截图四角 alpha 实测为 0）。修复见
+    // apps/desktop-tauri/src/platform/tauri.ts::DesktopPlatformError 的深路径 import。
     #[cfg(target_os = "macos")]
     let builder = builder.background_color(tauri::window::Color(0, 0, 0, 0));
     #[cfg(target_os = "macos")]
@@ -921,8 +924,8 @@ fn create_lyric_window(app: &AppHandle) -> Result<(), String> {
                 let _ = window.show();
             }
         });
-    // macOS 透明窗双保险 + 全 space 可见（与 pet 窗同模式/同上游限制说明）。
-    // 仅 macOS——Windows 忽略 alpha 会变不透明黑。
+    // macOS 透明窗 + 全 space 可见（与 pet 窗同模式）。仅 macOS——Windows 忽略 alpha
+    // 会变不透明黑。歌词窗黑底真因同 pet 页 CSS 泄漏，修复见 platform/tauri.ts 深路径 import。
     #[cfg(target_os = "macos")]
     let builder = builder.background_color(tauri::window::Color(0, 0, 0, 0));
     #[cfg(target_os = "macos")]

@@ -5,7 +5,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { DesktopPlatform, DesktopLegacyBridge, DesktopInvokeChannel, DesktopNetworkBridge } from '@zplayer/desktop-ui'
-import { DesktopPlatformError } from '@zplayer/desktop-ui'
+// DesktopPlatformError 必须走深路径：从 barrel（@zplayer/desktop-ui 的 index）取值会经
+// createDesktopApp.ts 的 `import '../style.css'` 把全站全局样式带进 pet/lyric 页——
+// style.css 的 `body { background: var(--bg-base) }` 会盖掉宠物页内联的
+// `html, body { background: transparent }`，透明窗变实心深色块（Electron 侧只 import type
+// 所以没有该副作用）。locale/平台类型一律按既有深路径约定引入。
+import { DesktopPlatformError } from '../../../../packages/desktop-ui/src/platform/types'
 import { createVideoCachePlatform } from '../../../../packages/desktop-ui/src/utils/video-cache/fs-adapter'
 import { buildResourceHeaders } from '../../../../packages/desktop-ui/src/platform/host-policy.js'
 

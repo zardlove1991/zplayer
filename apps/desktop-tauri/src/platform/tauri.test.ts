@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // mock @tauri-apps/api/core 的 invoke 与 @tauri-apps/api/event 的 listen（apps/desktop-tauri 是 @tauri-apps 合法宿主——
@@ -6,18 +7,9 @@ const invokeMock = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
 
-// @zplayer/desktop-ui barrel 桩：barrel 全图（createDesktopApp → router → 全部 views）
-// import 期就执行 createWebHashHistory（要 location），node 测试环境直接炸。
-// tauri.ts 对 barrel 的运行时消费只有 DesktopPlatformError 一个值——经 importActual 从
-// platform/types.ts 直取真类（保持 instanceof 语义），其余 barrel 导出都是类型导入，编译期擦除。
-vi.mock('@zplayer/desktop-ui', async () => {
-  const types = await vi.importActual<
-    typeof import('../../../../packages/desktop-ui/src/platform/types')
-  >('../../../../packages/desktop-ui/src/platform/types')
-  return { DesktopPlatformError: types.DesktopPlatformError }
-})
-
-// mock 之后 import（vi.mock 被 vitest 提升到文件顶部，运行时先于本 import 生效）
+// tauri.ts 运行时不再消费 @zplayer/desktop-ui barrel（DesktopPlatformError 走
+// platform/types.ts 深路径，其余是 import type 编译期擦除），所以这里不再需要 barrel 桩。
+// 深路径也避免了 barrel → createDesktopApp → style.css 把全局样式漏进 pet/lyric 透明窗。
 import { createTauriPlatform } from './tauri'
 import type { DesktopInvokeChannel } from '@zplayer/desktop-ui'
 
@@ -193,5 +185,18 @@ describe('TauriPlatform 适配器回归锁（P4 审核缺口）', () => {
     // reader open 字符串形态（P5.1 审核 P1：Rust 参数名是 url 非 raw）
     await (platform.legacy as any).invoke('zplayer:reader:open', 'https://example.com/a')
     expect(invokeMock.mock.calls.at(-1)![1]).toMatchObject({ url: 'https://example.com/a' })
+  })
+})
+
+// 依赖约束回归锁（2026-11-20 宠物窗透明黑底事故）：对各 @zplayer/desktop-ui 只能
+// `import type`。值导入会经 barrel → bootstrap/createDesktopApp.ts → `import '../style.css'`
+// 把全局样式漏进 pet/lyric 页，`body { background: var(--bg-base) }` 让透明窗变实心深色块。
+describe('tauri.ts 依赖约束', () => {
+  it('不从 @zplayer/desktop-ui barrel 取值导入', () => {
+    const source = readFileSync(new URL('./tauri.ts', import.meta.url), 'utf-8')
+    const imports = [...source.matchAll(/import\s+(type\s+)?[^;'"]*from\s+'@zplayer\/desktop-ui'/g)]
+    // 至少保留一条类型导入，否则本断言形同虚设
+    expect(imports.length).toBeGreaterThan(0)
+    for (const match of imports) expect(match[1]).toBe('type ')
   })
 })
