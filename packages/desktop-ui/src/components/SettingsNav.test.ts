@@ -26,8 +26,8 @@ it('点击条目仍向父级同步 section', async () => {
     props: { modelValue: 'appearance-home' },
     global: { stubs: { Icon: true } },
   })
-  const target = wrapper.findAll('.nav-item').find(el => el.text().includes('播放设置'))
+  const target = wrapper.findAll('.nav-item').find(el => el.text().includes('播放与元数据'))
   await target!.trigger('click')
-  expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['playback'])
+  expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['playback-meta'])
   wrapper.unmount()
 })

@@ -13,14 +13,10 @@ import SettingsNav from '../components/SettingsNav.vue'
 import SettingsHub from '../components/settings/SettingsHub.vue'
 import CacheManager from './cache/CacheManager.vue'
 import ShortcutsSettings from '../components/settings/ShortcutsSettings.vue'
-import TmdbSettings from '../components/settings/TmdbSettings.vue'
-import PlaybackSettings from '../components/settings/PlaybackSettings.vue'
 import VideoDataSettings from '../components/settings/VideoDataSettings.vue'
 import MusicSettings from '../components/settings/MusicSettings.vue'
 import NovelSettings from '../components/settings/NovelSettings.vue'
 import NovelDataSettings from '../components/settings/NovelDataSettings.vue'
-import TorrentSettings from '../components/settings/TorrentSettings.vue'
-import MagnetSearchSettings from '../components/settings/MagnetSearchSettings.vue'
 import NetworkSettings from '../components/settings/NetworkSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
 import type { AggregateTransferInput, AiTransferInput, SyncCoreSnapshot, SyncTransferSnapshot } from '../components/settings/config-transfer'
@@ -140,13 +136,25 @@ function goSection(section: string) {
           @navigate="goSection"
           @transfer-change="syncCore = $event"
         />
-        <TmdbSettings v-else-if="activeSection === 'tmdb'" @tmdb-change="tmdbTransfer = $event" />
-        <PlaybackSettings v-else-if="activeSection === 'playback'" />
+        <SettingsHub
+          v-else-if="activeSection === 'playback-meta'"
+          :key="'playback-meta'"
+          hub-id="playback-meta"
+          :initial-tab="initialTab"
+          @navigate="goSection"
+          @tmdb-change="tmdbTransfer = $event"
+        />
         <VideoDataSettings v-else-if="activeSection === 'video-data'" @navigate="goSection" />
         <MusicSettings v-else-if="activeSection === 'music'" />
         <NovelSettings v-else-if="activeSection === 'novel'" />
         <NovelDataSettings v-else-if="activeSection === 'novel-data'" />
-        <TorrentSettings v-else-if="activeSection === 'torrent'" />
+        <SettingsHub
+          v-else-if="activeSection === 'magnet'"
+          :key="'magnet'"
+          hub-id="magnet"
+          :initial-tab="initialTab"
+          @navigate="goSection"
+        />
         <div v-else-if="activeSection === 'cache'" class="settings-panel">
           <h2 class="rz-panel-title font-display">缓存管理</h2>
           <CacheManager />
@@ -159,7 +167,6 @@ function goSection(section: string) {
           @navigate="goSection"
           @ai-change="aiTransfer = $event"
         />
-        <MagnetSearchSettings v-else-if="activeSection === 'magnet-search'" />
         <NetworkSettings v-else-if="activeSection === 'network'" />
         <AboutSettings v-else />
       </KeepAlive>

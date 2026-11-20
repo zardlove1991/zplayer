@@ -12,13 +12,14 @@ import {
   ShareSocialOutline, QrCodeOutline, CloudUploadOutline,
   SparklesOutline, CloudOutline, NewspaperOutline,
   ColorPaletteOutline, ImagesOutline, HomeOutline,
+  PlayCircleOutline, KeyOutline, CloudDownloadOutline, SearchOutline,
 } from '@vicons/ionicons5'
 import type { DesktopCapabilities } from '../platform/types'
 
 export const SETTINGS_SECTIONS = [
   'content-sources',
-  'appearance-home', 'shortcuts', 'sync-share', 'integrations', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'torrent', 'magnet-search', 'network', 'about',
+  'appearance-home', 'shortcuts', 'sync-share', 'integrations', 'playback-meta', 'video-data',
+  'music', 'magnet', 'novel', 'novel-data', 'cache', 'network', 'about',
 ] as const
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
@@ -59,6 +60,14 @@ export const SETTINGS_HUBS: Partial<Record<SettingsSection, SettingsTab[]>> = {
     { id: 'wallpaper', label: '壁纸', icon: ImagesOutline, component: () => import('../components/WallpaperSettings.vue'), requires: 'legacyServices' },
     { id: 'home', label: '首页', icon: HomeOutline, component: () => import('../components/settings/HomeSettings.vue') },
   ],
+  'playback-meta': [
+    { id: 'playback', label: '播放设置', icon: PlayCircleOutline, component: () => import('../components/settings/PlaybackSettings.vue') },
+    { id: 'tmdb', label: 'TMDB 配置', icon: KeyOutline, component: () => import('../components/settings/TmdbSettings.vue') },
+  ],
+  'magnet': [
+    { id: 'torrent', label: '磁力下载', icon: CloudDownloadOutline, component: () => import('../components/settings/TorrentSettings.vue'), requires: 'legacyServices' },
+    { id: 'magnet-search', label: '磁力搜索', icon: SearchOutline, component: () => import('../components/settings/MagnetSearchSettings.vue') },
+  ],
 }
 
 /** 旧 id → hub + tab（永久保留，书签/历史 URL 兜底）。只收录已迁移的 id。 */
@@ -78,6 +87,10 @@ export const SECTION_ALIASES: Record<string, { section: SettingsSection, tab: st
   'appearance': { section: 'appearance-home', tab: 'appearance' },
   'wallpaper': { section: 'appearance-home', tab: 'wallpaper' },
   'home': { section: 'appearance-home', tab: 'home' },
+  'playback': { section: 'playback-meta', tab: 'playback' },
+  'tmdb': { section: 'playback-meta', tab: 'tmdb' },
+  'torrent': { section: 'magnet', tab: 'torrent' },
+  'magnet-search': { section: 'magnet', tab: 'magnet-search' },
 }
 
 export function resolveSettingsSection(value: unknown): SettingsSection | null {
@@ -95,7 +108,6 @@ export function resolveSettingsTab(value: unknown): string | null {
 /** 独立项依赖表（hub 的依赖在 tab.requires，不在此表）。 */
 export const SECTION_REQUIRES: Partial<Record<SettingsSection, SettingsSectionRequires>> = {
   shortcuts: 'globalShortcuts',
-  torrent: 'legacyServices',
   cache: 'videoCache',
 }
 

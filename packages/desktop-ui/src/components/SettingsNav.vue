@@ -6,14 +6,11 @@ import { isSectionAvailable, type SettingsSection } from '../views/settings-sect
 import {
   ColorPaletteOutline, PlayCircleOutline,
   MusicalNotesOutline, BookOutline, InformationCircleOutline,
-  FilmOutline, FolderOpenOutline, SettingsOutline,
+  FilmOutline, FolderOpenOutline,
   CloudUploadOutline,
-  KeyOutline,
   DownloadOutline, CloudDownloadOutline,
   ServerOutline,
   SpeedometerOutline,
-  SearchOutline,
-  TvOutline,
   ExtensionPuzzleOutline,
   GlobeOutline,
 } from '@vicons/ionicons5'
@@ -48,12 +45,9 @@ const navGroups: NavGroup[] = [
   {
     label: '视频',
     items: [
-      { id: 'playback', label: '播放设置', icon: PlayCircleOutline },
-      { id: 'tmdb', label: 'TMDB 配置', icon: KeyOutline },
+      { id: 'playback-meta', label: '播放与元数据', icon: PlayCircleOutline },
+      { id: 'magnet', label: '磁力', icon: CloudDownloadOutline },
       { id: 'video-data', label: '数据管理', icon: FilmOutline },
-      { id: 'torrent', label: '磁力下载', icon: CloudDownloadOutline },
-      { id: 'magnet-search', label: '磁力搜索', icon: SearchOutline },
-      { id: 'tvbox', label: 'TVBox 导入', icon: TvOutline },
     ],
   },
   {

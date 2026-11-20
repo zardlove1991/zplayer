@@ -94,6 +94,17 @@ describe('深链解析（别名永久兼容）', () => {
     expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['ai', 'emby', 'news'])
     expect(isSectionAvailable('integrations', tauriCaps)).toBe(true)
   })
+  it('播放/磁力旧 id 解析到 hub + tab', () => {
+    expect(resolveSettingsSection('playback')).toBe('playback-meta')
+    expect(resolveSettingsTab('tmdb')).toBe('tmdb')
+    expect(resolveSettingsSection('torrent')).toBe('magnet')
+    expect(resolveSettingsTab('magnet-search')).toBe('magnet-search')
+  })
+  it('Tauri 磁力 hub 只剩磁力搜索 tab', () => {
+    const tabs = SETTINGS_HUBS['magnet']!
+    expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['magnet-search'])
+    expect(isSectionAvailable('magnet', tauriCaps)).toBe(true)
+  })
   it('canonical id 直接解析', () => {
     expect(resolveSettingsSection('content-sources')).toBe('content-sources')
   })
