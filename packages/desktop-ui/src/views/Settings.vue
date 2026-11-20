@@ -11,10 +11,7 @@ import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { DEFAULT_AGGREGATE_FILENAME } from '@/utils/aggregate-plugin'
 import SettingsNav from '../components/SettingsNav.vue'
 import SettingsHub from '../components/settings/SettingsHub.vue'
-import WallpaperSettings from '../components/WallpaperSettings.vue'
-import HomeSettings from '../components/settings/HomeSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
-import AppearanceSettings from '../components/settings/AppearanceSettings.vue'
 import ShortcutsSettings from '../components/settings/ShortcutsSettings.vue'
 import TmdbSettings from '../components/settings/TmdbSettings.vue'
 import PlaybackSettings from '../components/settings/PlaybackSettings.vue'
@@ -83,7 +80,7 @@ function availableSection(value: unknown): SettingsSection | null {
   if (!section) return null
   return isSectionAvailable(section, getDesktopPlatform().capabilities) ? section : null
 }
-const activeSection = ref<SettingsSection>(availableSection(route.query.section) ?? 'appearance')
+const activeSection = ref<SettingsSection>(availableSection(route.query.section) ?? 'appearance-home')
 
 // hub 内 tab 导航双通道：tabOverride（goSection/组件内 navigate 覆盖）优先，
 // 其次深链别名（?section=<旧id>）。null = hub 保持当前 tab（hub 内导航不重置）。
@@ -126,13 +123,14 @@ function goSection(section: string) {
           @navigate="goSection"
           @aggregate-change="aggregateTransfer = $event"
         />
-        <HomeSettings v-else-if="activeSection === 'home'" />
-        <AppearanceSettings v-else-if="activeSection === 'appearance'" />
         <ShortcutsSettings v-else-if="activeSection === 'shortcuts'" />
-        <div v-else-if="activeSection === 'wallpaper'">
-          <h2 class="rz-panel-title font-display">壁纸</h2>
-          <WallpaperSettings />
-        </div>
+        <SettingsHub
+          v-else-if="activeSection === 'appearance-home'"
+          :key="'appearance-home'"
+          hub-id="appearance-home"
+          :initial-tab="initialTab"
+          @navigate="goSection"
+        />
         <SettingsHub
           v-else-if="activeSection === 'sync-share'"
           :key="'sync-share'"

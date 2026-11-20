@@ -11,20 +11,19 @@ afterEach(() => resetDesktopPlatformForTest())
 it('不再显示首页发现', () => {
   setDesktopPlatform(createFakePlatform().platform)
   const wrapper = mount(SettingsNav, {
-    props: { modelValue: 'appearance' },
+    props: { modelValue: 'appearance-home' },
     // naive-ui 的组件名是 Icon；stub 键须匹配组件名而非导入别名。
     global: { stubs: { Icon: true } },
   })
   expect(wrapper.text()).not.toContain('首页发现')
-  expect(wrapper.text()).toContain('首页')
-  expect(wrapper.text()).toContain('外观主题')
+  expect(wrapper.text()).toContain('外观与首页')
   wrapper.unmount()
 })
 
 it('点击条目仍向父级同步 section', async () => {
   setDesktopPlatform(createFakePlatform().platform)
   const wrapper = mount(SettingsNav, {
-    props: { modelValue: 'appearance' },
+    props: { modelValue: 'appearance-home' },
     global: { stubs: { Icon: true } },
   })
   const target = wrapper.findAll('.nav-item').find(el => el.text().includes('播放设置'))

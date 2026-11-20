@@ -63,8 +63,14 @@ describe('深链解析（别名永久兼容）', () => {
     expect(resolveSettingsTab('aggregate-plugin')).toBe('aggregate-plugin')
   })
   it('未迁移 id 仍解析为自身，tab 为 null', () => {
-    expect(resolveSettingsSection('appearance')).toBe('appearance')
-    expect(resolveSettingsTab('appearance')).toBeNull()
+    expect(resolveSettingsSection('network')).toBe('network')
+    expect(resolveSettingsTab('network')).toBeNull()
+  })
+  it('外观与首页旧 id 解析到 hub + tab', () => {
+    for (const id of ['appearance', 'wallpaper', 'home']) {
+      expect(resolveSettingsSection(id)).toBe('appearance-home')
+      expect(resolveSettingsTab(id)).toBe(id)
+    }
   })
   it('同步与分享旧 id 解析到 hub + tab', () => {
     for (const id of ['sync', 'config-qr', 'share']) {

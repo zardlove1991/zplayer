@@ -4,7 +4,7 @@ import { NIcon } from 'naive-ui'
 import { getDesktopPlatform } from '../platform/current'
 import { isSectionAvailable, type SettingsSection } from '../views/settings-sections'
 import {
-  ColorPaletteOutline, ImagesOutline, PlayCircleOutline,
+  ColorPaletteOutline, PlayCircleOutline,
   MusicalNotesOutline, BookOutline, InformationCircleOutline,
   FilmOutline, FolderOpenOutline, SettingsOutline,
   CloudUploadOutline,
@@ -16,7 +16,6 @@ import {
   TvOutline,
   ExtensionPuzzleOutline,
   GlobeOutline,
-  HomeOutline,
 } from '@vicons/ionicons5'
 
 defineProps<{ modelValue: string }>()
@@ -39,12 +38,10 @@ const navGroups: NavGroup[] = [
   {
     label: '通用',
     items: [
+      { id: 'appearance-home', label: '外观与首页', icon: ColorPaletteOutline },
       { id: 'sync-share', label: '同步与分享', icon: CloudUploadOutline },
       { id: 'integrations', label: '扩展与集成', icon: ExtensionPuzzleOutline },
-      { id: 'home', label: '首页', icon: HomeOutline },
-      { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline },
       { id: 'shortcuts', label: '全局快捷键', icon: SpeedometerOutline },
-      { id: 'wallpaper', label: '壁纸', icon: ImagesOutline },
       { id: 'network', label: '网络', icon: GlobeOutline },
     ],
   },

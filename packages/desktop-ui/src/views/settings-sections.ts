@@ -11,12 +11,13 @@ import {
   BugOutline, ExtensionPuzzleOutline, ServerOutline, TvOutline,
   ShareSocialOutline, QrCodeOutline, CloudUploadOutline,
   SparklesOutline, CloudOutline, NewspaperOutline,
+  ColorPaletteOutline, ImagesOutline, HomeOutline,
 } from '@vicons/ionicons5'
 import type { DesktopCapabilities } from '../platform/types'
 
 export const SETTINGS_SECTIONS = [
   'content-sources',
-  'home', 'appearance', 'shortcuts', 'wallpaper', 'sync-share', 'integrations', 'tmdb', 'playback', 'video-data',
+  'appearance-home', 'shortcuts', 'sync-share', 'integrations', 'tmdb', 'playback', 'video-data',
   'music', 'novel', 'novel-data', 'cache', 'torrent', 'magnet-search', 'network', 'about',
 ] as const
 
@@ -53,6 +54,11 @@ export const SETTINGS_HUBS: Partial<Record<SettingsSection, SettingsTab[]>> = {
     { id: 'extension-bridge', label: '浏览器插件', icon: ExtensionPuzzleOutline, component: () => import('../components/settings/ExtensionBridgeSettings.vue'), requires: 'legacyServices' },
     { id: 'news', label: '新闻', icon: NewspaperOutline, component: () => import('../components/settings/NewsSettings.vue') },
   ],
+  'appearance-home': [
+    { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline, component: () => import('../components/settings/AppearanceSettings.vue') },
+    { id: 'wallpaper', label: '壁纸', icon: ImagesOutline, component: () => import('../components/WallpaperSettings.vue'), requires: 'legacyServices' },
+    { id: 'home', label: '首页', icon: HomeOutline, component: () => import('../components/settings/HomeSettings.vue') },
+  ],
 }
 
 /** 旧 id → hub + tab（永久保留，书签/历史 URL 兜底）。只收录已迁移的 id。 */
@@ -69,6 +75,9 @@ export const SECTION_ALIASES: Record<string, { section: SettingsSection, tab: st
   'emby': { section: 'integrations', tab: 'emby' },
   'extension-bridge': { section: 'integrations', tab: 'extension-bridge' },
   'news': { section: 'integrations', tab: 'news' },
+  'appearance': { section: 'appearance-home', tab: 'appearance' },
+  'wallpaper': { section: 'appearance-home', tab: 'wallpaper' },
+  'home': { section: 'appearance-home', tab: 'home' },
 }
 
 export function resolveSettingsSection(value: unknown): SettingsSection | null {
@@ -86,7 +95,6 @@ export function resolveSettingsTab(value: unknown): string | null {
 /** 独立项依赖表（hub 的依赖在 tab.requires，不在此表）。 */
 export const SECTION_REQUIRES: Partial<Record<SettingsSection, SettingsSectionRequires>> = {
   shortcuts: 'globalShortcuts',
-  wallpaper: 'legacyServices',
   torrent: 'legacyServices',
   cache: 'videoCache',
 }

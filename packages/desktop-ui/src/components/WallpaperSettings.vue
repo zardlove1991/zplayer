@@ -176,6 +176,9 @@ function onMaskChange(v: number | number[]) {
 
 <template>
   <div class="wp-settings">
+    <!-- 标题随整合搬入组件（2026-11-20）：原 Settings.vue 内联 wrapper 提供 h2，
+         入 appearance-home hub 后由组件自带，视觉不变 -->
+    <h2 class="rz-panel-title font-display">壁纸</h2>
     <!-- 当前壁纸状态 -->
     <section class="setting-section">
       <div class="wp-status">
