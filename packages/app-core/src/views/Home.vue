@@ -6,6 +6,7 @@ import VideoCard from '@zplayer/app-core/components/VideoCard.vue'
 import PageHeader from '@zplayer/app-core/components/PageHeader.vue'
 import TabBar from '@zplayer/app-core/components/TabBar.vue'
 import DiscoverRail from '@zplayer/app-core/components/DiscoverRail.vue'
+import HomeEmptyState from '@zplayer/app-core/components/HomeEmptyState.vue'
 import { useSource } from '@zplayer/shared/video'
 import { useFilm } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
@@ -300,11 +301,12 @@ function goSources() {
 }
 const sourceEmptyLabel = getAppPlatform().sourceEmptyAction?.label ?? '前往源管理'
 
-/** 批次 H：onboarding 次级行内入口（capability 判定 desktop——有设置页可深链；TV 无设置页裁剪） */
+/** 批次 H：onboarding 次级行内入口（capability 判定 desktop——有设置页可深链；TV 无设置页裁剪）。
+ *  description/icon 供 redesign 空态备选卡路径使用（OD home-empty-state.html），classic 只消费 label。 */
 const onboardSecondaryLinks = getAppPlatform().settingsNavigation === true
   ? [
-      { label: '导入 TVBox 订阅', target: '/settings?section=tvbox' },
-      { label: '导入聚合插件', target: '/settings?section=sync' },
+      { label: '导入 TVBox 订阅', description: '已有 TVBox、影视仓或 LunaTV 配置？粘贴地址即可接入', target: '/settings?section=tvbox', icon: 'tvbox' as const },
+      { label: '导入聚合插件', description: '通过聚合插件，批量导入现成的源合集与订阅', target: '/settings?section=sync', icon: 'plugin' as const },
     ]
   : []
 function goOnboard(target: string) {
@@ -374,7 +376,18 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
          批次 G：发现区块当空态首屏内容——没配源也有热榜可看，点条目引导去配源 -->
     <div v-if="!currentAdapter" class="empty-wrap">
       <DiscoverRail v-if="discoverStore.enabled && !isRedesign" variant="empty" />
-      <n-empty :description="hasSitesButNoneSelected
+      <!-- desktop redesign：OD home-empty-state.html 重设计空态（轨道 mark + 主 CTA + 备选路径卡） -->
+      <HomeEmptyState
+        v-if="isRedesign"
+        :site-count="siteCount"
+        :unselected="hasSitesButNoneSelected"
+        :cta-label="sourceEmptyLabel"
+        :secondary-links="onboardSecondaryLinks"
+        @cta="goSources"
+        @navigate="goOnboard"
+      />
+      <!-- TV classic：保留 n-empty 引导 -->
+      <n-empty v-else :description="hasSitesButNoneSelected
         ? `已有 ${siteCount} 个源，去左侧边栏选择一个开始浏览`
         : 'zplayer 不内置任何内容源。源由你添加，数据只存在你的设备上。'">
         <template #extra>
@@ -780,6 +793,8 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
 .home--redesign :deep(.poster-wrap) { border-radius: 11px 11px 0 0; }
 .home--redesign :deep(.poster-card .title) { color: var(--text-primary); font-size: 13px; }
 .home--redesign :deep(.poster-card .sub) { color: var(--text-secondary); font-size: 11px; }
-.home--redesign .onboard-secondary { color: var(--accent-text); }
-.home--redesign .empty-wrap { flex-direction: column; gap: var(--space-5); }
+/* redesign 空态内容较高（mark + CTA + 备选卡）：矮窗允许内滚。垂直居中用子件
+   margin auto 而非 justify-content center——后者溢出时顶部裁切不可滚达 */
+.home--redesign .empty-wrap { flex-direction: column; gap: var(--space-5); overflow-y: auto; justify-content: flex-start; }
+.home--redesign .empty-wrap > .home-empty { margin-top: auto; margin-bottom: auto; }
 </style>

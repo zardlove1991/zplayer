@@ -58,6 +58,10 @@
       "import": { "types": "./src/components/EmptyState.vue", "default": "./src/components/EmptyState.vue" },
       "types": "./src/components/EmptyState.vue"
     },
+    "./components/HomeEmptyState.vue": {
+      "import": { "types": "./src/components/HomeEmptyState.vue", "default": "./src/components/HomeEmptyState.vue" },
+      "types": "./src/components/HomeEmptyState.vue"
+    },
     "./components/VideoCard.vue": {
       "import": { "types": "./src/components/VideoCard.vue", "default": "./src/components/VideoCard.vue" },
       "types": "./src/components/VideoCard.vue"

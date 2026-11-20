@@ -69,6 +69,27 @@ it('classic 保留旧发现与页头', () => {
   expect(wrapper.find('.hero-stub').exists()).toBe(false)
 })
 
+it('redesign 无源渲染重设计空态，CTA 与备选卡经 zplayer-nav 派发', async () => {
+  setAppPlatform({ home: { variant: 'redesign', hero: HeroStub }, settingsNavigation: true })
+  wrapper = mountHome()
+  expect(wrapper.find('.home-empty').exists()).toBe(true)
+  expect(wrapper.text()).toContain('添加第一个内容源，开始观影')
+
+  const navEvents: string[] = []
+  const onNav = (e: Event) => navEvents.push((e as CustomEvent).detail)
+  window.addEventListener('zplayer-nav', onNav)
+  await wrapper.get('.empty-primary').trigger('click')
+  await wrapper.findAll('.alt-card')[0].trigger('click')
+  window.removeEventListener('zplayer-nav', onNav)
+  expect(navEvents).toEqual(['/sources', '/settings?section=tvbox'])
+})
+
+it('classic 无源保留 n-empty 引导（不渲染重设计空态）', () => {
+  wrapper = mountHome()
+  expect(wrapper.find('.home-empty').exists()).toBe(false)
+  expect(wrapper.html()).toContain('empty-stub')
+})
+
 it('redesign 保留下方 CMS 分类、网格与无限滚动', async () => {
   setAppPlatform({ home: { variant: 'redesign', hero: HeroStub } })
   mocks.adapter = {}
