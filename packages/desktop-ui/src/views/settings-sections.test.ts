@@ -66,6 +66,17 @@ describe('深链解析（别名永久兼容）', () => {
     expect(resolveSettingsSection('appearance')).toBe('appearance')
     expect(resolveSettingsTab('appearance')).toBeNull()
   })
+  it('同步与分享旧 id 解析到 hub + tab', () => {
+    for (const id of ['sync', 'config-qr', 'share']) {
+      expect(resolveSettingsSection(id)).toBe('sync-share')
+      expect(resolveSettingsTab(id)).toBe(id)
+    }
+  })
+  it('share tab 依赖 legacyServices，hub 在 Tauri 仍显示', () => {
+    const tabs = SETTINGS_HUBS['sync-share']!
+    expect(isTabAvailable(tabs.find(t => t.id === 'share')!, tauriCaps)).toBe(false)
+    expect(isSectionAvailable('sync-share', tauriCaps)).toBe(true)
+  })
   it('canonical id 直接解析', () => {
     expect(resolveSettingsSection('content-sources')).toBe('content-sources')
   })

@@ -9,13 +9,14 @@
 import type { Component } from 'vue'
 import {
   BugOutline, ExtensionPuzzleOutline, ServerOutline, TvOutline,
+  ShareSocialOutline, QrCodeOutline, CloudUploadOutline,
 } from '@vicons/ionicons5'
 import type { DesktopCapabilities } from '../platform/types'
 
 export const SETTINGS_SECTIONS = [
   'content-sources',
-  'home', 'appearance', 'shortcuts', 'wallpaper', 'sync', 'config-qr', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'news', 'emby', 'share', 'extension-bridge', 'network', 'about',
+  'home', 'appearance', 'shortcuts', 'wallpaper', 'sync-share', 'tmdb', 'playback', 'video-data',
+  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'news', 'emby', 'extension-bridge', 'network', 'about',
 ] as const
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
@@ -39,6 +40,11 @@ export const SETTINGS_HUBS: Partial<Record<SettingsSection, SettingsTab[]>> = {
     { id: 'aggregate-plugin', label: '聚合插件', icon: ExtensionPuzzleOutline, component: () => import('../components/settings/AggregatePluginSettings.vue') },
     { id: 'rule-debug', label: '源诊断', icon: BugOutline, component: () => import('../components/settings/RuleDebugSettings.vue') },
   ],
+  'sync-share': [
+    { id: 'sync', label: '数据同步', icon: CloudUploadOutline, component: () => import('../components/settings/SyncSettings.vue') },
+    { id: 'config-qr', label: '配置二维码', icon: QrCodeOutline, component: () => import('../components/settings/ConfigQrSettings.vue') },
+    { id: 'share', label: '扫码分享', icon: ShareSocialOutline, component: () => import('../components/settings/ShareSettings.vue'), requires: 'legacyServices' },
+  ],
 }
 
 /** 旧 id → hub + tab（永久保留，书签/历史 URL 兜底）。只收录已迁移的 id。 */
@@ -47,6 +53,9 @@ export const SECTION_ALIASES: Record<string, { section: SettingsSection, tab: st
   'tvbox': { section: 'content-sources', tab: 'tvbox' },
   'rule-debug': { section: 'content-sources', tab: 'rule-debug' },
   'aggregate-plugin': { section: 'content-sources', tab: 'aggregate-plugin' },
+  'sync': { section: 'sync-share', tab: 'sync' },
+  'config-qr': { section: 'sync-share', tab: 'config-qr' },
+  'share': { section: 'sync-share', tab: 'share' },
 }
 
 export function resolveSettingsSection(value: unknown): SettingsSection | null {
@@ -67,7 +76,6 @@ export const SECTION_REQUIRES: Partial<Record<SettingsSection, SettingsSectionRe
   wallpaper: 'legacyServices',
   pan: 'legacyServices',
   torrent: 'legacyServices',
-  share: 'legacyServices',
   'extension-bridge': 'legacyServices',
   cache: 'videoCache',
 }

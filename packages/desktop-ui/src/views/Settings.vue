@@ -16,8 +16,6 @@ import HomeSettings from '../components/settings/HomeSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
 import AppearanceSettings from '../components/settings/AppearanceSettings.vue'
 import ShortcutsSettings from '../components/settings/ShortcutsSettings.vue'
-import SyncSettings from '../components/settings/SyncSettings.vue'
-import ConfigQrSettings from '../components/settings/ConfigQrSettings.vue'
 import TmdbSettings from '../components/settings/TmdbSettings.vue'
 import PlaybackSettings from '../components/settings/PlaybackSettings.vue'
 import VideoDataSettings from '../components/settings/VideoDataSettings.vue'
@@ -29,7 +27,6 @@ import AiSettings from '../components/settings/AiSettings.vue'
 import PanSettings from '../components/settings/PanSettings.vue'
 import MagnetSearchSettings from '../components/settings/MagnetSearchSettings.vue'
 import EmbySettings from '../components/settings/EmbySettings.vue'
-import ShareSettings from '../components/settings/ShareSettings.vue'
 import ExtensionBridgeSettings from '../components/settings/ExtensionBridgeSettings.vue'
 import NewsSettings from '../components/settings/NewsSettings.vue'
 import NetworkSettings from '../components/settings/NetworkSettings.vue'
@@ -141,8 +138,15 @@ function goSection(section: string) {
           <h2 class="rz-panel-title font-display">壁纸</h2>
           <WallpaperSettings />
         </div>
-        <SyncSettings v-else-if="activeSection === 'sync'" @transfer-change="syncCore = $event" />
-        <ConfigQrSettings v-else-if="activeSection === 'config-qr'" :sync="syncTransfer" :ai="aiTransfer" :tmdb-key="tmdbTransfer" />
+        <SettingsHub
+          v-else-if="activeSection === 'sync-share'"
+          :key="'sync-share'"
+          hub-id="sync-share"
+          :initial-tab="initialTab"
+          :tab-props="{ 'config-qr': { sync: syncTransfer, ai: aiTransfer, tmdbKey: tmdbTransfer } }"
+          @navigate="goSection"
+          @transfer-change="syncCore = $event"
+        />
         <TmdbSettings v-else-if="activeSection === 'tmdb'" @tmdb-change="tmdbTransfer = $event" />
         <PlaybackSettings v-else-if="activeSection === 'playback'" />
         <VideoDataSettings v-else-if="activeSection === 'video-data'" @navigate="goSection" />
@@ -158,7 +162,6 @@ function goSection(section: string) {
         <PanSettings v-else-if="activeSection === 'pan'" />
         <MagnetSearchSettings v-else-if="activeSection === 'magnet-search'" />
         <EmbySettings v-else-if="activeSection === 'emby'" />
-        <ShareSettings v-else-if="activeSection === 'share'" />
         <ExtensionBridgeSettings v-else-if="activeSection === 'extension-bridge'" />
         <NewsSettings v-else-if="activeSection === 'news'" />
         <NetworkSettings v-else-if="activeSection === 'network'" />
