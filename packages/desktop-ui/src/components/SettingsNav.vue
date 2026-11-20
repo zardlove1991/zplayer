@@ -20,7 +20,6 @@ import {
   TvOutline,
   ShareSocialOutline,
   ExtensionPuzzleOutline,
-  BugOutline,
   GlobeOutline,
   HomeOutline,
 } from '@vicons/ionicons5'
@@ -38,8 +37,7 @@ const navGroups: NavGroup[] = [
   {
     label: '资源',
     items: [
-      { id: 'sources', label: '源管理', icon: ServerOutline },
-      { id: 'rule-debug', label: '源诊断', icon: BugOutline },
+      { id: 'content-sources', label: '内容源', icon: ServerOutline },
     ],
   },
 

@@ -3,19 +3,18 @@
      config-qr 需要的表单快照中转；各 section 的状态、模板与样式已下放到
      components/settings/<Section>Settings.vue（纯搬运，交互与视觉不变）。 -->
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSettingStore } from '@zplayer/shared/video'
 import { useAiStore } from '@zplayer/shared/ai'
 import { useThemeColor } from '@zplayer/app-core/composables/useThemeColor'
 import { DEFAULT_AGGREGATE_FILENAME } from '@/utils/aggregate-plugin'
 import SettingsNav from '../components/SettingsNav.vue'
-import SourceManager from '../components/sources/SourceManager.vue'
+import SettingsHub from '../components/settings/SettingsHub.vue'
 import WallpaperSettings from '../components/WallpaperSettings.vue'
 import HomeSettings from '../components/settings/HomeSettings.vue'
 import CacheManager from './cache/CacheManager.vue'
 import AppearanceSettings from '../components/settings/AppearanceSettings.vue'
-import RuleDebugSettings from '../components/settings/RuleDebugSettings.vue'
 import ShortcutsSettings from '../components/settings/ShortcutsSettings.vue'
 import SyncSettings from '../components/settings/SyncSettings.vue'
 import ConfigQrSettings from '../components/settings/ConfigQrSettings.vue'
@@ -29,15 +28,14 @@ import TorrentSettings from '../components/settings/TorrentSettings.vue'
 import AiSettings from '../components/settings/AiSettings.vue'
 import PanSettings from '../components/settings/PanSettings.vue'
 import MagnetSearchSettings from '../components/settings/MagnetSearchSettings.vue'
-import TvboxSettings from '../components/settings/TvboxSettings.vue'
 import EmbySettings from '../components/settings/EmbySettings.vue'
 import ShareSettings from '../components/settings/ShareSettings.vue'
 import ExtensionBridgeSettings from '../components/settings/ExtensionBridgeSettings.vue'
 import NewsSettings from '../components/settings/NewsSettings.vue'
 import NetworkSettings from '../components/settings/NetworkSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
-import type { AiTransferInput, SyncTransferSnapshot } from '../components/settings/config-transfer'
-import { resolveSettingsSection, isSectionAvailable, type SettingsSection } from './settings-sections'
+import type { AggregateTransferInput, AiTransferInput, SyncCoreSnapshot, SyncTransferSnapshot } from '../components/settings/config-transfer'
+import { resolveSettingsSection, resolveSettingsTab, isSectionAvailable, type SettingsSection } from './settings-sections'
 import { getDesktopPlatform } from '../platform/current'
 
 defineOptions({ name: 'Settings' })
@@ -52,7 +50,7 @@ const aiStore = useAiStore()
 // 经这三个 ref 传给 ConfigQrSettings——「生成时读当前表单（含未保存编辑）」的语义不变。
 // 初值取各 store（与原表单 ref 的初始化表达式一致），兜住深链直达 config-qr、
 // sync/ai/tmdb 尚未挂载过的场景。
-const syncTransfer = ref<SyncTransferSnapshot>({
+const syncCore = ref<SyncCoreSnapshot>({
   webdav: {
     url: settingStore.webdavConfig.url,
     username: settingStore.webdavConfig.username,
@@ -60,16 +58,21 @@ const syncTransfer = ref<SyncTransferSnapshot>({
     syncPassword: settingStore.webdavConfig.syncPassword || '',
     remotePath: settingStore.webdavConfig.remotePath || '/zplayer-sync',
   },
-  aggregatePlugin: {
-    enabled: settingStore.aggregatePlugin.enabled,
-    filename: settingStore.aggregatePlugin.filename || DEFAULT_AGGREGATE_FILENAME,
-  },
   github: {
     token: settingStore.githubConfig.token,
     gistId: settingStore.githubConfig.gistId,
     syncPassword: settingStore.githubConfig.syncPassword,
   },
 })
+const aggregateTransfer = ref<AggregateTransferInput>({
+  enabled: settingStore.aggregatePlugin.enabled,
+  filename: settingStore.aggregatePlugin.filename || DEFAULT_AGGREGATE_FILENAME,
+})
+/** config-qr 载荷形状不变：核心快照 + 聚合快照合并（两组件分属不同 hub） */
+const syncTransfer = computed<SyncTransferSnapshot>(() => ({
+  ...syncCore.value,
+  aggregatePlugin: aggregateTransfer.value,
+}))
 const aiTransfer = ref<AiTransferInput>({
   presetId: aiStore.presetId,
   baseURL: aiStore.baseURL,
@@ -90,12 +93,22 @@ function availableSection(value: unknown): SettingsSection | null {
 }
 const activeSection = ref<SettingsSection>(availableSection(route.query.section) ?? 'appearance')
 
+// hub 内 tab 导航双通道：tabOverride（goSection/组件内 navigate 覆盖）优先，
+// 其次深链别名（?section=<旧id>）。null = hub 保持当前 tab（hub 内导航不重置）。
+const tabOverride = ref<string | null>(null)
+/** hub 初始 tab：导航覆盖优先，其次深链别名 */
+const initialTab = computed(() => tabOverride.value ?? resolveSettingsTab(route.query.section))
+
 watch(() => route.query.section, (s) => {
+  tabOverride.value = null
   activeSection.value = availableSection(s) ?? activeSection.value
 })
 
 function goSection(section: string) {
-  activeSection.value = availableSection(section) ?? activeSection.value
+  const resolved = availableSection(section)
+  if (!resolved) return
+  tabOverride.value = resolveSettingsTab(section)
+  activeSection.value = resolved
 }
 </script>
 
@@ -113,10 +126,14 @@ function goSection(section: string) {
            （SourceManager 等），KeepAlive 对元素 vnode 直接透传不缓存（runtime-core KeepAlive
            render 只处理组件分支），子组件照旧每次进入重新挂载——与拆分前行为一致。 -->
       <KeepAlive>
-        <div v-if="activeSection === 'sources'">
-          <SourceManager />
-        </div>
-        <RuleDebugSettings v-else-if="activeSection === 'rule-debug'" @navigate="goSection" />
+        <SettingsHub
+          v-if="activeSection === 'content-sources'"
+          :key="'content-sources'"
+          hub-id="content-sources"
+          :initial-tab="initialTab"
+          @navigate="goSection"
+          @aggregate-change="aggregateTransfer = $event"
+        />
         <HomeSettings v-else-if="activeSection === 'home'" />
         <AppearanceSettings v-else-if="activeSection === 'appearance'" />
         <ShortcutsSettings v-else-if="activeSection === 'shortcuts'" />
@@ -124,7 +141,7 @@ function goSection(section: string) {
           <h2 class="rz-panel-title font-display">壁纸</h2>
           <WallpaperSettings />
         </div>
-        <SyncSettings v-else-if="activeSection === 'sync'" @transfer-change="syncTransfer = $event" />
+        <SyncSettings v-else-if="activeSection === 'sync'" @transfer-change="syncCore = $event" />
         <ConfigQrSettings v-else-if="activeSection === 'config-qr'" :sync="syncTransfer" :ai="aiTransfer" :tmdb-key="tmdbTransfer" />
         <TmdbSettings v-else-if="activeSection === 'tmdb'" @tmdb-change="tmdbTransfer = $event" />
         <PlaybackSettings v-else-if="activeSection === 'playback'" />
@@ -140,7 +157,6 @@ function goSection(section: string) {
         <AiSettings v-else-if="activeSection === 'ai'" @ai-change="aiTransfer = $event" />
         <PanSettings v-else-if="activeSection === 'pan'" />
         <MagnetSearchSettings v-else-if="activeSection === 'magnet-search'" />
-        <TvboxSettings v-else-if="activeSection === 'tvbox'" />
         <EmbySettings v-else-if="activeSection === 'emby'" />
         <ShareSettings v-else-if="activeSection === 'share'" />
         <ExtensionBridgeSettings v-else-if="activeSection === 'extension-bridge'" />
