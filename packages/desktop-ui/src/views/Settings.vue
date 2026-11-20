@@ -105,9 +105,9 @@ function goSection(section: string) {
       <!-- 内层 KeepAlive：section 组件缓存复用。原单文件实现里所有 section 状态都活在
            Settings.vue（App 层 KeepAlive 下 setup 只跑一次），拆分后状态归属各 section 组件，
            用 KeepAlive 保持「未保存的表单编辑 / torrent 事件订阅 / TV 配对会话跨 section 切换
-           存活」的等价行为。sources / wallpaper / cache 三个分支是内联 div + 既有子组件
-           （SourceManager 等），KeepAlive 对元素 vnode 直接透传不缓存（runtime-core KeepAlive
-           render 只处理组件分支），子组件照旧每次进入重新挂载——与拆分前行为一致。 -->
+           存活」的等价行为。2026-11-21 整合（26→13）：七个 hub 分支共用 SettingsHub 容器
+           （:key 区分缓存槽，hub 内 tab 由容器自己的 KeepAlive 保活），cache 仍是内联 div
+           （KeepAlive 对元素 vnode 直接透传不缓存，每次进入重新挂载——与拆分前行为一致）。 -->
       <KeepAlive>
         <SettingsHub
           v-if="activeSection === 'content-sources'"
