@@ -10,13 +10,14 @@ import type { Component } from 'vue'
 import {
   BugOutline, ExtensionPuzzleOutline, ServerOutline, TvOutline,
   ShareSocialOutline, QrCodeOutline, CloudUploadOutline,
+  SparklesOutline, CloudOutline, NewspaperOutline,
 } from '@vicons/ionicons5'
 import type { DesktopCapabilities } from '../platform/types'
 
 export const SETTINGS_SECTIONS = [
   'content-sources',
-  'home', 'appearance', 'shortcuts', 'wallpaper', 'sync-share', 'tmdb', 'playback', 'video-data',
-  'music', 'novel', 'novel-data', 'cache', 'ai', 'pan', 'torrent', 'magnet-search', 'news', 'emby', 'extension-bridge', 'network', 'about',
+  'home', 'appearance', 'shortcuts', 'wallpaper', 'sync-share', 'integrations', 'tmdb', 'playback', 'video-data',
+  'music', 'novel', 'novel-data', 'cache', 'torrent', 'magnet-search', 'network', 'about',
 ] as const
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
@@ -45,6 +46,13 @@ export const SETTINGS_HUBS: Partial<Record<SettingsSection, SettingsTab[]>> = {
     { id: 'config-qr', label: '配置二维码', icon: QrCodeOutline, component: () => import('../components/settings/ConfigQrSettings.vue') },
     { id: 'share', label: '扫码分享', icon: ShareSocialOutline, component: () => import('../components/settings/ShareSettings.vue'), requires: 'legacyServices' },
   ],
+  'integrations': [
+    { id: 'ai', label: 'AI 助手', icon: SparklesOutline, component: () => import('../components/settings/AiSettings.vue') },
+    { id: 'pan', label: '网盘搜索', icon: CloudOutline, component: () => import('../components/settings/PanSettings.vue'), requires: 'legacyServices' },
+    { id: 'emby', label: 'Emby', icon: ServerOutline, component: () => import('../components/settings/EmbySettings.vue') },
+    { id: 'extension-bridge', label: '浏览器插件', icon: ExtensionPuzzleOutline, component: () => import('../components/settings/ExtensionBridgeSettings.vue'), requires: 'legacyServices' },
+    { id: 'news', label: '新闻', icon: NewspaperOutline, component: () => import('../components/settings/NewsSettings.vue') },
+  ],
 }
 
 /** 旧 id → hub + tab（永久保留，书签/历史 URL 兜底）。只收录已迁移的 id。 */
@@ -56,6 +64,11 @@ export const SECTION_ALIASES: Record<string, { section: SettingsSection, tab: st
   'sync': { section: 'sync-share', tab: 'sync' },
   'config-qr': { section: 'sync-share', tab: 'config-qr' },
   'share': { section: 'sync-share', tab: 'share' },
+  'ai': { section: 'integrations', tab: 'ai' },
+  'pan': { section: 'integrations', tab: 'pan' },
+  'emby': { section: 'integrations', tab: 'emby' },
+  'extension-bridge': { section: 'integrations', tab: 'extension-bridge' },
+  'news': { section: 'integrations', tab: 'news' },
 }
 
 export function resolveSettingsSection(value: unknown): SettingsSection | null {
@@ -74,9 +87,7 @@ export function resolveSettingsTab(value: unknown): string | null {
 export const SECTION_REQUIRES: Partial<Record<SettingsSection, SettingsSectionRequires>> = {
   shortcuts: 'globalShortcuts',
   wallpaper: 'legacyServices',
-  pan: 'legacyServices',
   torrent: 'legacyServices',
-  'extension-bridge': 'legacyServices',
   cache: 'videoCache',
 }
 

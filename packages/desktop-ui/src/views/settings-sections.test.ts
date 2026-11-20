@@ -77,6 +77,17 @@ describe('深链解析（别名永久兼容）', () => {
     expect(isTabAvailable(tabs.find(t => t.id === 'share')!, tauriCaps)).toBe(false)
     expect(isSectionAvailable('sync-share', tauriCaps)).toBe(true)
   })
+  it('扩展与集成旧 id 解析到 hub + tab', () => {
+    for (const id of ['ai', 'pan', 'emby', 'extension-bridge', 'news']) {
+      expect(resolveSettingsSection(id)).toBe('integrations')
+      expect(resolveSettingsTab(id)).toBe(id)
+    }
+  })
+  it('Tauri 隐藏 pan/extension-bridge tab，hub 仍显示 3 tab', () => {
+    const tabs = SETTINGS_HUBS['integrations']!
+    expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['ai', 'emby', 'news'])
+    expect(isSectionAvailable('integrations', tauriCaps)).toBe(true)
+  })
   it('canonical id 直接解析', () => {
     expect(resolveSettingsSection('content-sources')).toBe('content-sources')
   })

@@ -23,12 +23,7 @@ import MusicSettings from '../components/settings/MusicSettings.vue'
 import NovelSettings from '../components/settings/NovelSettings.vue'
 import NovelDataSettings from '../components/settings/NovelDataSettings.vue'
 import TorrentSettings from '../components/settings/TorrentSettings.vue'
-import AiSettings from '../components/settings/AiSettings.vue'
-import PanSettings from '../components/settings/PanSettings.vue'
 import MagnetSearchSettings from '../components/settings/MagnetSearchSettings.vue'
-import EmbySettings from '../components/settings/EmbySettings.vue'
-import ExtensionBridgeSettings from '../components/settings/ExtensionBridgeSettings.vue'
-import NewsSettings from '../components/settings/NewsSettings.vue'
 import NetworkSettings from '../components/settings/NetworkSettings.vue'
 import AboutSettings from '../components/settings/AboutSettings.vue'
 import type { AggregateTransferInput, AiTransferInput, SyncCoreSnapshot, SyncTransferSnapshot } from '../components/settings/config-transfer'
@@ -158,12 +153,15 @@ function goSection(section: string) {
           <h2 class="rz-panel-title font-display">缓存管理</h2>
           <CacheManager />
         </div>
-        <AiSettings v-else-if="activeSection === 'ai'" @ai-change="aiTransfer = $event" />
-        <PanSettings v-else-if="activeSection === 'pan'" />
+        <SettingsHub
+          v-else-if="activeSection === 'integrations'"
+          :key="'integrations'"
+          hub-id="integrations"
+          :initial-tab="initialTab"
+          @navigate="goSection"
+          @ai-change="aiTransfer = $event"
+        />
         <MagnetSearchSettings v-else-if="activeSection === 'magnet-search'" />
-        <EmbySettings v-else-if="activeSection === 'emby'" />
-        <ExtensionBridgeSettings v-else-if="activeSection === 'extension-bridge'" />
-        <NewsSettings v-else-if="activeSection === 'news'" />
         <NetworkSettings v-else-if="activeSection === 'network'" />
         <AboutSettings v-else />
       </KeepAlive>
