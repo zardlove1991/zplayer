@@ -31,3 +31,14 @@ it('点击条目仍向父级同步 section', async () => {
   expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['playback-meta'])
   wrapper.unmount()
 })
+
+it('整合后导航 13 项（full capability）', () => {
+  setDesktopPlatform(createFakePlatform().platform)
+  const w = mount(SettingsNav, { props: { modelValue: 'appearance-home' }, global: { stubs: { Icon: true } } })
+  expect(w.findAll('.nav-item')).toHaveLength(13)
+  expect(w.text()).toContain('内容源')
+  expect(w.text()).toContain('同步与分享')
+  expect(w.text()).toContain('扩展与集成')
+  expect(w.text()).not.toContain('源诊断')
+  w.unmount()
+})

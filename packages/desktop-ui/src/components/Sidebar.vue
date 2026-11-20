@@ -166,7 +166,7 @@ function handleSiteSelect(key: string | number) {
       <!-- 当前源 / 换源 -->
       <div class="source-footer">
         <!-- 无源：引导添加 -->
-        <div v-if="!siteStore.currentSite" class="source-card source-card--add" title="添加 CMS 源" @click="router.push('/settings?section=sources')">
+        <div v-if="!siteStore.currentSite" class="source-card source-card--add" title="添加 CMS 源" @click="router.push('/settings?section=content-sources')">
           <span class="source-add">+</span>
           <span class="source-name source-name--add">添加 CMS 源</span>
         </div>

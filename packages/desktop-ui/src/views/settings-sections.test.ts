@@ -119,3 +119,43 @@ describe('深链解析（别名永久兼容）', () => {
     expect(resolveSettingsTab('__unknown__')).toBeNull()
   })
 })
+
+describe('26 旧深链全量回归（永久兼容）', () => {
+  const cases: [string, string, string | null][] = [
+    ['sources', 'content-sources', 'sources'],
+    ['rule-debug', 'content-sources', 'rule-debug'],
+    ['tvbox', 'content-sources', 'tvbox'],
+    ['aggregate-plugin', 'content-sources', 'aggregate-plugin'],
+    ['home', 'appearance-home', 'home'],
+    ['appearance', 'appearance-home', 'appearance'],
+    ['wallpaper', 'appearance-home', 'wallpaper'],
+    ['sync', 'sync-share', 'sync'],
+    ['config-qr', 'sync-share', 'config-qr'],
+    ['share', 'sync-share', 'share'],
+    ['ai', 'integrations', 'ai'],
+    ['pan', 'integrations', 'pan'],
+    ['emby', 'integrations', 'emby'],
+    ['extension-bridge', 'integrations', 'extension-bridge'],
+    ['news', 'integrations', 'news'],
+    ['playback', 'playback-meta', 'playback'],
+    ['tmdb', 'playback-meta', 'tmdb'],
+    ['torrent', 'magnet', 'torrent'],
+    ['magnet-search', 'magnet', 'magnet-search'],
+    ['novel', 'novel-reader', 'novel'],
+    ['novel-data', 'novel-reader', 'novel-data'],
+    ['shortcuts', 'shortcuts', null],
+    ['network', 'network', null],
+    ['video-data', 'video-data', null],
+    ['music', 'music', null],
+    ['cache', 'cache', null],
+    ['about', 'about', null],
+  ]
+  it.each(cases)('?section=%s → %s / %s', (old, section, tab) => {
+    expect(resolveSettingsSection(old)).toBe(section)
+    expect(resolveSettingsTab(old)).toBe(tab)
+  })
+  it('13 canonical id 恒等解析', () => {
+    expect(SETTINGS_SECTIONS).toHaveLength(13)
+    for (const id of SETTINGS_SECTIONS) expect(resolveSettingsSection(id)).toBe(id)
+  })
+})
