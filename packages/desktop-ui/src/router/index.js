@@ -11,7 +11,8 @@ const routes = [
   { path: '/player', name: 'Player', component: () => import('../views/Player.vue'), meta: { title: '播放' } },
   { path: '/search', name: 'Search', component: () => import('../views/Search.vue'), meta: { keepAlive: true, title: '搜索' } },
   { path: '/sources', redirect: '/settings?section=content-sources' },
-  { path: '/favorites', name: 'Favorites', component: () => import('@zplayer/app-core/views/Favorites.vue'), meta: { keepAlive: true, title: '收藏' } },
+  // 片库页（收藏+历史双 tab，2026-11-21 按设计稿家族语言还原；TV 仍走 app-core 旧视图带自愈链）
+  { path: '/favorites', name: 'Favorites', component: () => import('../views/library/Library.vue'), meta: { keepAlive: true, title: '收藏' } },
   { path: '/settings', name: 'Settings', component: () => import('../views/Settings.vue'), meta: { keepAlive: true, title: '设置' } },
   { path: '/cache', name: 'Cache', component: () => import('../views/Cache.vue'), meta: { keepAlive: true, title: '缓存' } },
   // 音乐模块
