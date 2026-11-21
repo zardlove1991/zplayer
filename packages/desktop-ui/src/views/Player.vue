@@ -1924,6 +1924,7 @@ const {
           :year="filmYear"
           :current-site-id="siteStore.currentSiteId"
           :current-site-name="siteStore.currentSite?.name"
+          :episode-label="getEpisodeName(currentIndex)"
           :switching="switchingSource"
           @close="showSourceSwitch = false"
           @select="handleSwitchSource"
