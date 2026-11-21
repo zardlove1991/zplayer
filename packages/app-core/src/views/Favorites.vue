@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onActivated } from 'vue'
+import { ref, computed, onActivated, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NModal, NIcon } from 'naive-ui'
 import { FilmOutline, TrashOutline, ShareSocialOutline } from '@vicons/ionicons5'
@@ -11,6 +11,7 @@ import { useFavoriteStore, type FavoriteItem } from '@zplayer/shared/video'
 import { useHistoryStore, type HistoryItem } from '@zplayer/shared/video'
 import { useSiteStore } from '@zplayer/shared/video'
 import { refreshUpdates, useUpdatesStore } from '@zplayer/shared/video'
+import { healVideoPic } from '@zplayer/shared/video'
 
 // 收藏/历史页（desktop 与 tv 共用，期 2 下沉）。
 // 端差异经 AppPlatformConfig 注入：imageUrl（TV 受限域转 data-url）与
@@ -34,6 +35,7 @@ const updatesStore = useUpdatesStore()
 onActivated(() => {
   updatesStore.ensureSchema()
   refreshUpdates()
+  void loadSnapshotUrls()
 })
 
 /** 某收藏/历史条目的更新跟踪信息（无则 undefined） */
@@ -63,8 +65,60 @@ const activeItems = computed(() =>
   activeTab.value === 'favorites' ? favoriteStore.favorites : historyStore.history,
 )
 
-function posterStyle(url?: string) {
-  return url ? { backgroundImage: `url(${getAppPlatform().imageUrl(url)})` } : {}
+// ── 海报自愈链 + 本地快照（2026-11-21 收藏海报防碎图）──
+// 卡片海报解析优先级：本地字节快照（poster 桥，desktop 有 / TV 缺省无）→ 网络 URL
+// （imageUrl 已含非凡系换域改写）→ heal 换新 pic → 占位图。background-image 没有
+// @error 通路，改 <img>（视觉等价：absolute + object-fit:cover，DiscoverRail 先例）。
+const snapshotUrls = reactive(new Map<string, string>())
+const failedUrls = reactive(new Set<string>())
+
+function itemKey(id: string, siteId: string) {
+  return `${siteId}:${id}`
+}
+
+/** 快照解析：进页（KeepAlive 激活）时按收藏∪历史逐条问桥，命中即记录。 */
+async function loadSnapshotUrls() {
+  const bridge = getAppPlatform().poster
+  if (!bridge) return
+  const items = [...favoriteStore.favorites, ...historyStore.history]
+  for (const item of items) {
+    const k = itemKey(item.id, item.siteId)
+    if (snapshotUrls.has(k)) continue
+    const url = await bridge.resolveSnapshot(item.siteId, item.id)
+    if (url) snapshotUrls.set(k, url)
+    else snapshotUrls.set(k, '') // 未命中也占位，避免同 key 重复问桥
+  }
+}
+
+function posterSrcOf(item: { id: string, pic?: string, siteId: string }): string | undefined {
+  const snap = snapshotUrls.get(itemKey(item.id, item.siteId))
+  if (snap) return snap
+  const net = item.pic ? getAppPlatform().imageUrl(item.pic) : ''
+  return net && !failedUrls.has(net) ? net : undefined
+}
+
+async function healItem(item: { id: string, pic?: string, siteId: string }) {
+  const fresh = await healVideoPic(item.siteId, item.id)
+  if (!fresh) return
+  // 写回 store（favorite/history 双写，两 tab 同片共用一张海报）
+  favoriteStore.updateFavoritePic(item.id, item.siteId, fresh)
+  historyStore.updateHistoryPic(item.id, item.siteId, fresh)
+}
+
+/** @error：标记 URL 失败（占位图浮现）+ 触发自愈。healVideoPic 内含 single-flight/
+ *  负缓存/并发闸，N 卡同时碎图不会打爆源站。 */
+function onPosterError(item: { id: string, pic?: string, siteId: string }) {
+  const net = item.pic ? getAppPlatform().imageUrl(item.pic) : ''
+  if (net) failedUrls.add(net)
+  void healItem(item)
+}
+
+/** @load：网络图加载成功 → 预防性字节快照（越用越免疫）；快照 src 不重复捕获。 */
+function onPosterLoad(item: { id: string, pic?: string, siteId: string }, el: Event) {
+  const src = (el.target as HTMLImageElement)?.src
+  const snap = snapshotUrls.get(itemKey(item.id, item.siteId))
+  if (snap && src === snap) return
+  if (item.pic) getAppPlatform().poster?.save(item.siteId, item.id, item.pic)
 }
 
 // 当前选中的站点（收藏/历史可能属于不同站点）
@@ -140,10 +194,12 @@ function confirmClear() {
 
 function deleteFavorite(item: FavoriteItem) {
   favoriteStore.removeFavorite(item.id, item.siteId)
+  getAppPlatform().poster?.forget(item.siteId, item.id)
   getAppPlatform().syncAfterMutation?.()
 }
 function deleteHistory(item: HistoryItem) {
   historyStore.removeHistory(item.id, item.siteId)
+  getAppPlatform().poster?.forget(item.siteId, item.id)
   getAppPlatform().syncAfterMutation?.()
 }
 
@@ -189,8 +245,18 @@ function shareCard(item: FavoriteItem | HistoryItem) {
           :style="{ '--i': idx }"
           @click="goFavoriteDetail(item)"
         >
-          <div class="poster-wrap" :style="posterStyle(item.pic)">
-            <div v-if="!item.pic" class="poster-empty">
+          <div class="poster-wrap">
+            <img
+              v-if="posterSrcOf(item)"
+              class="poster-img"
+              :src="posterSrcOf(item)"
+              :alt="item.name"
+              loading="lazy"
+              decoding="async"
+              @error="onPosterError(item)"
+              @load="onPosterLoad(item, $event)"
+            >
+            <div v-else class="poster-empty">
               <n-icon :size="30" class="empty-glyph"><FilmOutline /></n-icon>
               <span class="empty-title">{{ item.name }}</span>
             </div>
@@ -232,12 +298,22 @@ function shareCard(item: FavoriteItem | HistoryItem) {
           :style="{ '--i': idx }"
           @click="goHistoryPlay(item)"
         >
-          <div class="poster-wrap" :style="posterStyle(item.pic)">
+          <div class="poster-wrap">
+            <img
+              v-if="posterSrcOf(item)"
+              class="poster-img"
+              :src="posterSrcOf(item)"
+              :alt="item.name"
+              loading="lazy"
+              decoding="async"
+              @error="onPosterError(item)"
+              @load="onPosterLoad(item, $event)"
+            >
             <div v-if="item.pic" class="poster-progress">
               <div class="poster-progress-fill" :style="{ width: `${item.duration ? (item.progress / item.duration) * 100 : 0}%` }"></div>
               <div class="poster-progress-dot" :style="{ left: `${item.duration ? (item.progress / item.duration) * 100 : 0}%` }"></div>
             </div>
-            <div v-if="!item.pic" class="poster-empty">
+            <div v-if="!posterSrcOf(item)" class="poster-empty">
               <n-icon :size="30" class="empty-glyph"><FilmOutline /></n-icon>
               <span class="empty-title">{{ item.name }}</span>
             </div>
@@ -332,8 +408,15 @@ function shareCard(item: FavoriteItem | HistoryItem) {
   width: 100%;
   aspect-ratio: 2 / 3;
   background-color: var(--bg-elevated);
-  background-size: cover;
-  background-position: center;
+  overflow: hidden;
+}
+/* 海报图：background-image 换 <img>（拿 @error 通路喂自愈链），absolute 铺满等价原视觉 */
+.poster-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 /* 海报底部渐变遮罩，让文字更清晰 */
 .poster-shade {

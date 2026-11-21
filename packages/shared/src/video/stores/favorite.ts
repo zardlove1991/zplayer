@@ -42,12 +42,23 @@ export const useFavoriteStore = defineStore('favorite', () => {
     favorites.value = []
   }
 
+  /** 海报自愈链回写：存在且 pic 变了才写（幂等）。不动 addedAt（sync 域 ts=addedAt，
+   *  纯 pic 更新不引发 LWW 竞争）也不重排序。 */
+  function updateFavoritePic(id: string, siteId: string, pic: string) {
+    if (!pic) return
+    const item = favorites.value.find(f => f.id === id && f.siteId === siteId)
+    if (item && item.pic !== pic) {
+      item.pic = pic
+    }
+  }
+
   return {
     favorites,
     isFavorite,
     addFavorite,
     removeFavorite,
     toggleFavorite,
+    updateFavoritePic,
     clearFavorites,
   }
 }, {

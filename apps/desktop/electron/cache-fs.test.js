@@ -63,13 +63,14 @@ describe('scanCacheMetas', () => {
 })
 
 describe('exportCacheScope', () => {
-  /** 复刻真实逻辑布局：root/zplayer-cache/{show,music,novel,comic}（全字面量段） */
+  /** 复刻真实逻辑布局：root/zplayer-cache/{show,music,novel,comic,posters}（全字面量段） */
   async function seedCache(rootName = 'zplayer-cache') {
     const root = path.join(tmpRoot, rootName)
     await writeLiteral(path.join(root, 'zplayer-cache', 'show', 'manifest.m3u8'), 'm3u8')
     await writeLiteral(path.join(root, 'zplayer-cache', 'music', 'song.mp3'), 'mp3')
     await writeLiteral(path.join(root, 'zplayer-cache', 'novel', 'ch1.txt'), 'txt')
     await writeLiteral(path.join(root, 'zplayer-cache', 'comic', '1.jpg'), 'jpg')
+    await writeLiteral(path.join(root, 'zplayer-cache', 'posters', 'h1', 'poster.jpg'), 'jpg')
     return root
   }
 
@@ -83,7 +84,7 @@ describe('exportCacheScope', () => {
     expect(leftovers).toEqual([])
   })
 
-  it('scope=video 剔除 music/novel/comic 顶层', async () => {
+  it('scope=video 剔除 music/novel/comic/posters 顶层', async () => {
     const root = await seedCache()
     const target = await exportCacheScope({ root, scope: 'video', destinationRoot: path.join(tmpRoot, 'out-video') })
     expect(await fsp.readdir(target)).toEqual(['show'])

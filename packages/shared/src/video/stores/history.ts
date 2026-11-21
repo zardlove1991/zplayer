@@ -84,6 +84,17 @@ export const useHistoryStore = defineStore('history', () => {
     history.value = history.value.filter(h => !(h.id === id && h.siteId === siteId))
   }
 
+  /** 海报自愈链回写：patch 该 (id, siteId) 全部 playFlag 行的 pic（同片多线路行共享一张海报）。
+   *  仅在 pic 变化时写，播放时 upsert 整条替换仍会带最新 pic（双保险）。 */
+  function updateHistoryPic(id: string, siteId: string, pic: string) {
+    if (!pic) return
+    for (const item of history.value) {
+      if (item.id === id && item.siteId === siteId && item.pic !== pic) {
+        item.pic = pic
+      }
+    }
+  }
+
   function clearHistory() {
     history.value = []
   }
@@ -94,6 +105,7 @@ export const useHistoryStore = defineStore('history', () => {
     getProgress,
     watchedEpisodeIndexes,
     removeHistory,
+    updateHistoryPic,
     clearHistory,
   }
 }, {

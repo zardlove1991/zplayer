@@ -218,7 +218,9 @@ pub fn export_scope_of(scope: &str) -> &'static ExportScope {
         "video" => &ExportScope {
             target: "zplayer-video-cache",
             subdir: None,
-            exclude_dirs: &["music", "novel", "comic"],
+            // 与 Electron cache-fs.js CACHE_EXPORT_SCOPES 镜像红线：posters = 海报字节
+            // 快照（poster-snapshot.ts），不是视频缓存，导出视频缓存不携带
+            exclude_dirs: &["music", "novel", "comic", "posters"],
         },
         "music" => &ExportScope { target: "zplayer-music-cache", subdir: Some("music"), exclude_dirs: &[] },
         "novel" => &ExportScope { target: "zplayer-novel-cache", subdir: Some("novel"), exclude_dirs: &[] },
@@ -622,6 +624,7 @@ mod tests {
         write_file(&root.join("zplayer-cache/music/a.mp3"), "audio");
         write_file(&root.join("zplayer-cache/novel/b.txt"), "text");
         write_file(&root.join("zplayer-cache/comic/c.png"), "img");
+        write_file(&root.join("zplayer-cache/posters/h1/poster.jpg"), "img");
 
         let target = export_cache_scope(&root, "video", &dest).unwrap();
         assert_eq!(target, dest.join("zplayer-video-cache"));
@@ -629,6 +632,7 @@ mod tests {
         assert!(!target.join("music").exists());
         assert!(!target.join("novel").exists());
         assert!(!target.join("comic").exists());
+        assert!(!target.join("posters").exists());
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&dest);
     }

@@ -60,7 +60,7 @@ export async function scanCacheMetas(root, excludeDirs = []) {
 /** 导出范围定义（zplayer-cache:export 的 scope → 源/目标映射，迁自 main.js）。 */
 export const CACHE_EXPORT_SCOPES = {
   all: { target: 'zplayer-cache' },
-  video: { target: 'zplayer-video-cache', excludeDirs: ['music', 'novel', 'comic'] },
+  video: { target: 'zplayer-video-cache', excludeDirs: ['music', 'novel', 'comic', 'posters'] },
   music: { target: 'zplayer-music-cache', subdir: 'music' },
   novel: { target: 'zplayer-novel-cache', subdir: 'novel' },
   comic: { target: 'zplayer-comic-cache', subdir: 'comic' },

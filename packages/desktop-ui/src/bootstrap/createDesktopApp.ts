@@ -30,6 +30,7 @@ import NaiveUi from 'naive-ui'
 import { setRouter } from '@zplayer/app-core/uni-shim/nav'
 import { setAppPlatform } from '@zplayer/app-core/platform/context'
 import { scheduleDataSync } from '@/utils/webdav'
+import { createPosterSnapshotBridge } from '@/utils/poster-snapshot'
 import { buildStreamProxyUrl } from '@/platform/media-bridge'
 import { useCardTilt } from '@/composables/useCardTilt'
 import { openVideoCardShare } from '@/composables/useSharePoster'
@@ -120,6 +121,9 @@ setAppPlatform({
   // cache_cmd.rs 接线后 true。legacyServices 语义保留给 pet/cardShare/streamRequest 等
   // P5 高级服务，缓存入口不再搭车 legacyServices）
   videoCache: platform.capabilities.videoCache ? { EpisodeCacheButton, CacheAllButton } : undefined,
+  // 海报快照桥（收藏海报防碎图）：与视频缓存同 capability 门控——fsIo/downloadBinary
+  // 全部复用 zplayer-cache 16 通道，不新增 IPC；TV/mobile 不注入，消费方 ?. 跳过。
+  poster: platform.capabilities.videoCache ? createPosterSnapshotBridge() : undefined,
   // 详情页豆瓣短评滚动到底自动加载下一页（TV 缺省保留「加载更多」按钮，走焦点导航）
   detailCommentsInfiniteScroll: true,
   // 详情页选集「已看」角标（TV 缺省不显示）

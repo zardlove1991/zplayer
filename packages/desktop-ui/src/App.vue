@@ -460,7 +460,7 @@ watch(
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
                   <Transition name="page-3d" mode="out-in">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'NovelHistory', 'Comic', 'ComicSearch', 'ComicShelf', 'ComicHistory', 'Weather', 'Audio', 'PanSearch', 'MagnetSearch']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'Comic', 'ComicSearch', 'ComicShelf', 'Weather', 'Audio', 'PanSearch', 'MagnetSearch']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </Transition>

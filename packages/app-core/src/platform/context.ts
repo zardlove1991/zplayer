@@ -69,9 +69,24 @@ export interface HomePlatformHooks {
   hero: Component
 }
 
+/** 海报快照桥（desktop 注入；TV/mobile 缺省 undefined → 收藏/历史页海报自愈链退化为纯网络 heal）。
+ *  收藏/历史存的是收藏时刻的 pic 快照，图床换域/清文件后必然碎图；自愈链（shared poster-heal）
+ *  负责重拉详情换新 URL，本桥负责把新鲜海报字节落本地（zplayer-cache/posters/），之后展示与
+ *  图床死活解耦。 */
+export interface AppPosterBridge {
+  /** 快照命中 → 返回缓存协议 URL（zplayer-cache://… / http://zplayercache.localhost/…），未命中 undefined */
+  resolveSnapshot(siteId: string, vodId: string): Promise<string | undefined>
+  /** 把海报 URL 字节下载为本地快照（桥内含去重/负缓存/已存跳过，可重复调用） */
+  save(siteId: string, vodId: string, url: string): Promise<void>
+  /** 移除收藏/历史条目时清理对应快照目录 */
+  forget(siteId: string, vodId: string): void
+}
+
 export interface AppPlatformConfig {
   imageUrl(url: string | undefined | null): string
   syncAfterMutation?(): void
+  /** 海报快照桥（desktop 注入；TV/mobile 缺省 undefined，消费方 ?. 安全跳过） */
+  poster?: AppPosterBridge
   /** 频道测速（desktop 走 Electron IPC）。缺省 → 共享 Live 页不渲染测速入口 */
   liveSpeedTest?(url: string): Promise<ChannelSpeedResult>
   /** 源健康详情弹层（desktop 用 NPopover；TV 因焦点穿透风险关闭，仅色点 + title） */

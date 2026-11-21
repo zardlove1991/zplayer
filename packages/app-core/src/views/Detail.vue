@@ -326,6 +326,13 @@ async function loadDetail() {
       const flag = pendingFlag.value || hist?.playFlag || ''
       const flagIdx = detail.value.playFlags.indexOf(flag)
       if (flagIdx !== -1) activeFlagIndex.value = flagIdx
+      // 海报被动回写（自愈链被动臂）：详情页拿到的 pic 是源头实时值——已收藏条目的
+      // 旧 pic 就地刷新 + desktop 顺手字节快照（poster 桥内含去重，重复调用无害）。
+      if (detail.value.pic) {
+        favoriteStore.updateFavoritePic(detail.value.id, siteStore.currentSiteId, detail.value.pic)
+        historyStore.updateHistoryPic(detail.value.id, siteStore.currentSiteId, detail.value.pic)
+        getAppPlatform().poster?.save(siteStore.currentSiteId, detail.value.id, detail.value.pic)
+      }
     }
     tmdbRefresh()
   } catch (e: any) {
