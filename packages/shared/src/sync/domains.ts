@@ -228,7 +228,6 @@ export const SYNC_PRIVACY_EXCLUSIONS: ReadonlyArray<{
   { module: 'emby', pattern: /emby/i, reason: '服务器凭据（accessToken/userId）仅存本机 emby store' },
   { module: 'tvbox', pattern: /tvbox/, reason: '订阅列表只存本机' },
   { module: 'torrent-search-history', pattern: /searchHistory/, reason: '磁力搜索历史永不出本机' },
-  { module: 'news', pattern: /['"]\.\.\/news|@zplayer\/shared\/news/, reason: '订阅配置永不出本机' },
   { module: 'pan', pattern: /['"]\.\.\/pan|@zplayer\/shared\/pan/, reason: '网盘 Token 永不出本机' },
 ]
 

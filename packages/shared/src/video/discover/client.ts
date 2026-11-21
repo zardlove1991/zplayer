@@ -6,7 +6,7 @@ import { proxyUrl, useHttpClient } from '../../core'
 import type { DiscoverBoardId, DiscoverDoubanType, DiscoverItem } from './types'
 import { DISCOVER_60S_TTL_MS, DISCOVER_BOARDS, DISCOVER_DOUBAN_TTL_MS } from './types'
 
-/** 60s 实例：主 + 备（实测双双 200；news 模块的用户自部署实例地址不共享——发现层独立配）。 */
+/** 60s 实例：主 + 备（实测双双 200，公共实例）。 */
 export const DISCOVER_60S_BASES = ['https://60s.viki.moe', 'https://60s-api.viki.moe'] as const
 
 const DISCOVER_TIMEOUT = 15_000

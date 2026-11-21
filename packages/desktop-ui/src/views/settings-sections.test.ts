@@ -84,14 +84,14 @@ describe('深链解析（别名永久兼容）', () => {
     expect(isSectionAvailable('sync-share', tauriCaps)).toBe(true)
   })
   it('扩展与集成旧 id 解析到 hub + tab', () => {
-    for (const id of ['ai', 'pan', 'emby', 'extension-bridge', 'news']) {
+    for (const id of ['ai', 'pan', 'emby', 'extension-bridge']) {
       expect(resolveSettingsSection(id)).toBe('integrations')
       expect(resolveSettingsTab(id)).toBe(id)
     }
   })
-  it('Tauri 隐藏 pan/extension-bridge tab，hub 仍显示 3 tab', () => {
+  it('Tauri 隐藏 pan/extension-bridge tab，hub 仍显示 2 tab', () => {
     const tabs = SETTINGS_HUBS['integrations']!
-    expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['ai', 'emby', 'news'])
+    expect(tabs.filter(t => isTabAvailable(t, tauriCaps)).map(t => t.id)).toEqual(['ai', 'emby'])
     expect(isSectionAvailable('integrations', tauriCaps)).toBe(true)
   })
   it('播放/磁力旧 id 解析到 hub + tab', () => {
@@ -120,7 +120,7 @@ describe('深链解析（别名永久兼容）', () => {
   })
 })
 
-describe('26 旧深链全量回归（永久兼容）', () => {
+describe('25 旧深链全量回归（永久兼容）', () => {
   const cases: [string, string, string | null][] = [
     ['sources', 'content-sources', 'sources'],
     ['rule-debug', 'content-sources', 'rule-debug'],
@@ -136,7 +136,6 @@ describe('26 旧深链全量回归（永久兼容）', () => {
     ['pan', 'integrations', 'pan'],
     ['emby', 'integrations', 'emby'],
     ['extension-bridge', 'integrations', 'extension-bridge'],
-    ['news', 'integrations', 'news'],
     ['playback', 'playback-meta', 'playback'],
     ['tmdb', 'playback-meta', 'tmdb'],
     ['torrent', 'magnet', 'torrent'],

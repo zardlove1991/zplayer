@@ -1,6 +1,6 @@
 // sync 隐私排除表测试（C14 收编：一处声明，统一断言）。
 // 声明表在 ../domains.ts 的 SYNC_PRIVACY_EXCLUSIONS；新增敏感模块在那里加一行即可，
-// 不要再在各模块自己的测试里散落新的 grep（存量 emby/tvbox/torrent-search/news 四份保留作双保险）。
+// 不要再在各模块自己的测试里散落新的 grep（存量 emby/tvbox/torrent-search 三份保留作双保险）。
 //
 // 断言分三层：
 //   1. 词面 —— useSync.ts 源码不得出现排除模块引用（与存量 grep 测试同口径）；
@@ -25,7 +25,7 @@ describe('sync 隐私排除表', () => {
 
   it('排除表覆盖已知敏感模块', () => {
     const names = SYNC_PRIVACY_EXCLUSIONS.map(e => e.module)
-    for (const required of ['emby', 'tvbox', 'torrent-search-history', 'news', 'pan']) {
+    for (const required of ['emby', 'tvbox', 'torrent-search-history', 'pan']) {
       expect(names, `排除表缺少 ${required}`).toContain(required)
     }
   })

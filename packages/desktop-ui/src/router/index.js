@@ -57,8 +57,6 @@ const routes = [
   { path: '/local', name: 'LocalPlay', component: () => import('../views/LocalPlay.vue'), meta: { title: '本地播放' } },
   // 磁力搜索（Torznab / torrents-csv，结果接入磁力下载链路）
   { path: '/magnet', name: 'MagnetSearch', component: () => import('../views/magnet/MagnetSearch.vue'), meta: { keepAlive: true, title: '磁力搜索' } },
-  // 新闻（60s 热榜聚合 + RSS 订阅，条目外链系统浏览器）
-  { path: '/news', name: 'News', component: () => import('../views/news/NewsView.vue'), meta: { keepAlive: true, title: '新闻' } },
   // 听音频模块
   { path: '/audio', name: 'Audio', component: () => import('../views/audio/AudioHome.vue'), meta: { keepAlive: true, title: '听' } },
   { path: '/audio/search', name: 'AudioSearch', component: () => import('../views/audio/AudioSearch.vue'), meta: { title: '音频搜索' } },

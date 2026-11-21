@@ -10,7 +10,7 @@ import type { Component } from 'vue'
 import {
   BugOutline, ExtensionPuzzleOutline, ServerOutline, TvOutline,
   ShareSocialOutline, QrCodeOutline, CloudUploadOutline,
-  SparklesOutline, CloudOutline, NewspaperOutline,
+  SparklesOutline, CloudOutline,
   ColorPaletteOutline, ImagesOutline, HomeOutline,
   PlayCircleOutline, KeyOutline, CloudDownloadOutline, SearchOutline,
   BookOutline, FolderOpenOutline,
@@ -54,7 +54,6 @@ export const SETTINGS_HUBS: Partial<Record<SettingsSection, SettingsTab[]>> = {
     { id: 'pan', label: '网盘搜索', icon: CloudOutline, component: () => import('../components/settings/PanSettings.vue'), requires: 'legacyServices' },
     { id: 'emby', label: 'Emby', icon: ServerOutline, component: () => import('../components/settings/EmbySettings.vue') },
     { id: 'extension-bridge', label: '浏览器插件', icon: ExtensionPuzzleOutline, component: () => import('../components/settings/ExtensionBridgeSettings.vue'), requires: 'legacyServices' },
-    { id: 'news', label: '新闻', icon: NewspaperOutline, component: () => import('../components/settings/NewsSettings.vue') },
   ],
   'appearance-home': [
     { id: 'appearance', label: '外观主题', icon: ColorPaletteOutline, component: () => import('../components/settings/AppearanceSettings.vue') },
@@ -88,7 +87,6 @@ export const SECTION_ALIASES: Record<string, { section: SettingsSection, tab: st
   'pan': { section: 'integrations', tab: 'pan' },
   'emby': { section: 'integrations', tab: 'emby' },
   'extension-bridge': { section: 'integrations', tab: 'extension-bridge' },
-  'news': { section: 'integrations', tab: 'news' },
   'appearance': { section: 'appearance-home', tab: 'appearance' },
   'wallpaper': { section: 'appearance-home', tab: 'wallpaper' },
   'home': { section: 'appearance-home', tab: 'home' },

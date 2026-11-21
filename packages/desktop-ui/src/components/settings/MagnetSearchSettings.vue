@@ -653,7 +653,7 @@ function clearMagnetHistory() {
   font-size: 11px;
 }
 
-/* ===== 内置默认源两行（与 tvbox/emby/news 复用同一行式布局，类名随原样搬运） ===== */
+/* ===== 内置默认源两行（与 tvbox/emby 复用同一行式布局，类名随原样搬运） ===== */
 .builtin-rows { margin-top: 16px; }
 .magnet-source-row {
   display: flex;
