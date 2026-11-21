@@ -30,8 +30,12 @@ export function upsertHistoryItem<T extends { id: string, updatedAt: number, cha
   const idx = list.findIndex(h => h.id === normalized.id)
 
   if (idx === -1) {
-    list.unshift(opts.finalize ? opts.finalize(normalized) : normalized)
-  } else {
+    // 新增条目也必须盖章：调用方入参类型 Omit 了 updatedAt，不盖会让新书历史
+    // updatedAt=undefined（时间分组落「更早」+ when 显示 NaN，2026-11-21 合并页挂载测试抓到）
+    const stamped = { ...normalized, updatedAt: Date.now() }
+    list.unshift(opts.finalize ? opts.finalize(stamped) : stamped)
+  }
+  else {
     const existing = list[idx]
     // 合并章节进度 map：incoming 的同名章覆盖 existing
     const mergedMap = { ...existing.chapterProgressMap, ...normalized.chapterProgressMap }

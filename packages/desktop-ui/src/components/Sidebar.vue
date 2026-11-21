@@ -55,16 +55,16 @@ const navGroups: Array<{ label?: string, items: Array<{ path: string, icon: stri
     label: '漫画',
     items: [
       { path: '/comic', icon: 'book-open', label: '漫画' },
-      { path: '/comic/shelf', icon: 'library', label: '书架' },
-      { path: '/comic/history', icon: 'clock', label: '阅读历史' },
+      // 书架/阅读历史合并页（书架 tab + 历史 tab，?tab=history 深链）
+      { path: '/comic/shelf', icon: 'library', label: '我的漫画' },
     ],
   },
   {
     label: '小说',
     items: [
       { path: '/novel', icon: 'book', label: '小说库' },
-      { path: '/novel/shelf', icon: 'library', label: '书架' },
-      { path: '/novel/history', icon: 'clock', label: '阅读历史' },
+      // 书架/阅读历史合并页（书架 tab + 历史 tab，?tab=history 深链）
+      { path: '/novel/shelf', icon: 'library', label: '我的小说' },
     ],
   },
   {
