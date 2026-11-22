@@ -184,7 +184,7 @@ function handleSiteSelect(key: string | number) {
 
 <style scoped>
 .sidebar {
-  width: 232px;
+  width: 200px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;

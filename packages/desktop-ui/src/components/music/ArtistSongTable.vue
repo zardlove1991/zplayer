@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NIcon } from 'naive-ui'
-import { HeartOutline, PlayCircleOutline, VideocamOutline } from '@vicons/ionicons5'
+import { HeartOutline, PlayCircleOutline, TrashOutline, VideocamOutline } from '@vicons/ionicons5'
 import type { MusicSong } from '@zplayer/shared/music'
 import { isSameSong, useMusicFavoriteStore } from '@zplayer/shared/music'
 import { resolveImageSrc } from '@/composables/useFetchImage'
@@ -15,12 +15,16 @@ const props = defineProps<{
   playing: boolean
   loadingMore?: boolean
   footText?: string
+  /** 行尾删除操作（取消收藏/删除历史等页内语义）；缺省不渲染、零影响既有消费方 */
+  removeable?: boolean
+  removeLabel?: string
 }>()
 
 const emit = defineEmits<{
   play: [song: MusicSong]
   favorite: [song: MusicSong]
   mv: [song: MusicSong]
+  remove: [song: MusicSong]
 }>()
 
 const favoriteStore = useMusicFavoriteStore()
@@ -41,7 +45,7 @@ function fmt(s?: number): string {
 </script>
 
 <template>
-  <div class="song-table">
+  <div class="song-table" :class="{ 'is-removeable': props.removeable }">
     <div class="st-head">
       <span class="h-no">#</span>
       <span class="h-song">歌曲</span>
@@ -79,6 +83,9 @@ function fmt(s?: number): string {
         <n-icon v-if="song.mvId" size="15" class="act-ic" title="播放 MV" @click.stop="emit('mv', song)"><VideocamOutline /></n-icon>
         <n-icon size="15" class="act-ic" :class="{ 'is-fav': isFav(song) }" :title="isFav(song) ? '取消收藏' : '收藏'" @click.stop="emit('favorite', song)">
           <HeartOutline />
+        </n-icon>
+        <n-icon v-if="props.removeable" size="15" class="act-ic act-remove" :title="props.removeLabel || '移除'" @click.stop="emit('remove', song)">
+          <TrashOutline />
         </n-icon>
       </div>
     </div>
@@ -127,6 +134,10 @@ function fmt(s?: number): string {
 .st-act .act-ic { color: var(--text-muted); cursor: pointer; transition: color .15s; }
 .st-act .act-ic:hover { color: var(--text-primary); }
 .st-act .act-ic.is-fav { color: var(--accent); }
+.st-act .act-remove:hover { color: var(--danger); }
+.song-table.is-removeable .st-head .h-act,
+.song-table.is-removeable .st-act { width: 104px; }
+.song-table.is-removeable .st-act { gap: 10px; }
 .eq { display: flex; align-items: flex-end; gap: 2px; height: 11px; }
 .eq i { width: 2.5px; border-radius: 1px; background: var(--accent); transform-origin: bottom; animation: stEq 1s ease-in-out infinite; }
 .eq i:nth-child(2) { animation-delay: .2s; }
