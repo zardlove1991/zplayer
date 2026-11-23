@@ -651,7 +651,7 @@ const showRelated = computed(() =>
                 >
                 <span v-else class="ph-fallback"><span class="ph-rank num">{{ pad2(item.rank) }}</span></span>
                 <span class="rank num" :class="{ top: item.rank <= 3 }">{{ pad2(item.rank) }}</span>
-                <span class="pl"><n-icon :size="14" :component="SearchOutline" /></span>
+                <span class="pick"><n-icon :size="14" :component="SearchOutline" /></span>
               </span>
               <b>{{ item.title }}</b>
               <span class="mt" v-if="item.episodesInfo">{{ item.episodesInfo }}</span>
@@ -792,7 +792,7 @@ const showRelated = computed(() =>
                 <img v-if="coverOk(w.cover)" :src="coverUrl(w.cover)" :alt="`《${w.title}》海报`" loading="lazy" @error="markCoverFailed(w.cover!)">
                 <span v-else class="ph-fallback"><span class="ph-rank num">{{ pad2(w.rank) }}</span></span>
                 <span class="badge num" v-if="w.rating != null">★ {{ w.rating.toFixed(1) }}</span>
-                <span class="pl"><n-icon :size="13" :component="SearchOutline" /></span>
+                <span class="pick"><n-icon :size="13" :component="SearchOutline" /></span>
               </span>
               <b>{{ w.title }}</b>
               <span class="mt" v-if="w.episodesInfo">{{ w.episodesInfo }}</span>
@@ -815,7 +815,7 @@ const showRelated = computed(() =>
                 <img v-if="coverOk(w.cover)" :src="coverUrl(w.cover)" :alt="`《${w.title}》海报`" loading="lazy" @error="markCoverFailed(w.cover!)">
                 <span v-else class="ph-fallback"><span class="ph-rank num">{{ pad2(w.rank) }}</span></span>
                 <span class="badge num" v-if="w.rating != null">★ {{ w.rating.toFixed(1) }}</span>
-                <span class="pl"><n-icon :size="13" :component="SearchOutline" /></span>
+                <span class="pick"><n-icon :size="13" :component="SearchOutline" /></span>
               </span>
               <b>{{ w.title }}</b>
               <span class="mt" v-if="w.episodesInfo">{{ w.episodesInfo }}</span>
@@ -830,7 +830,9 @@ const showRelated = computed(() =>
 <style scoped>
 /* ═══ Search.vue scoped styles — search.html 设计稿机械转换 + token 适配 ═══ */
 .num{font-family:ui-monospace,"SF Mono","JetBrains Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
-.hero{position:relative;isolation:isolate;border-bottom:1px solid var(--border);min-height:348px}
+/* z-index:1 必须保留：isolation:isolate 让 hero 自成层叠上下文，源 popover 的 z-index:30
+   只在 hero 内部生效，否则会被后续兄弟 .wall 的卡片盖住（popover 下沿与热播榜重叠时）。 */
+.hero{position:relative;isolation:isolate;z-index:1;border-bottom:1px solid var(--border);min-height:348px}
 .hero-bg{position:absolute;inset:0;overflow:hidden;z-index:-2;pointer-events:none}
 .hero-veil{position:absolute;inset:0;z-index:-1;background:
   linear-gradient(90deg,var(--bg-base) 4%,color-mix(in oklab, var(--bg-base) 94%, transparent) 24%,color-mix(in oklab, var(--bg-base) 60%, transparent) 46%,color-mix(in oklab, var(--bg-base) 22%, transparent) 68%,color-mix(in oklab, var(--bg-base) 46%, transparent) 100%),
@@ -896,7 +898,9 @@ const showRelated = computed(() =>
 .hs-arrow:hover{background:rgba(255,255,255,.1);color:#fff}
 .hs-go{width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;box-shadow:0 8px 18px var(--accent-glow);transition:background .15s,transform .15s}
 .hs-go:hover{background:var(--accent-hover);transform:scale(1.05)}
-.wall{padding:26px 0 44px}
+/* z-index:0 建立层叠上下文：卡片内的 .rank(z2)/.pick(z3) 是 absolute 定位且无最近上下文，
+   否则会直接挂到根上下文、盖在 hero 的源 popover 上（hero 隔离层内 popover 无法与之竞争）。 */
+.wall{position:relative;z-index:0;padding:26px 0 44px}
 .wall-in{max-width:1180px;margin:0 auto;padding:0 28px}
 .wall-head{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
 .wall-head .ttl{display:flex;align-items:center;gap:11px}
@@ -916,8 +920,12 @@ const showRelated = computed(() =>
 .ph::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,8,12,.34) 0%,rgba(6,8,12,0) 34%,rgba(6,8,12,.62) 100%);pointer-events:none}
 .rank{position:absolute;left:9px;top:9px;z-index:2;min-width:26px;height:24px;padding:0 6px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font:700 12px/1 ui-monospace,"SF Mono","JetBrains Mono",Menlo,monospace;color:#f4f6fb;background:rgba(8,10,14,.55);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.16)}
 .rank.top{color:#fff;background:var(--accent);border-color:var(--accent)}
-.card .pl{position:absolute;right:9px;bottom:9px;z-index:3;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(245,246,255,.94);color:#12151d;opacity:0;transform:translateY(4px);transition:opacity .16s,transform .16s}
-.card:hover .pl,.card:focus-within .pl{opacity:1;transform:none}
+/* hover 搜索钮：深色玻璃底 + 白图标（不用白底，深色海报上才不刺眼）。
+   类名不能叫 .pl：UnoCSS 会把模板里裸类名 pl 当原子工具类生成 .pl{padding-left:1rem}，
+   n-icon 因此右移 8px（实测根因）。.pick 不与任何 unprefixed utility 撞名。 */
+.card .pick{position:absolute;right:9px;bottom:9px;z-index:3;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;line-height:0;background:color-mix(in oklab, #0b0e14 74%, transparent);border:1px solid rgba(255,255,255,.32);color:#f4f6fb;backdrop-filter:blur(8px);opacity:0;transform:translateY(4px);transition:opacity .16s,transform .16s,background .16s,border-color .16s}
+.card:hover .pick,.card:focus-within .pick{opacity:1;transform:none}
+.card .pick:hover{background:var(--accent);border-color:var(--accent)}
 .card b{display:block;margin-top:10px;font-size:13.5px;font-weight:600;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card .mt{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:11.5px;color:var(--text-muted);overflow:hidden;white-space:nowrap}
 .card .mt .sep{width:2px;height:2px;border-radius:50%;background:var(--text-muted)}
@@ -956,8 +964,9 @@ const showRelated = computed(() =>
 .tile .ph{aspect-ratio:2/3}
 .tile.sq .ph{aspect-ratio:1}
 .tile .badge{position:absolute;left:8px;top:8px;z-index:2;font-size:9.5px;color:var(--text-primary);background:rgba(8,10,14,.6);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:5px;padding:2px 5px;white-space:nowrap}
-.tile .pl{position:absolute;right:8px;bottom:8px;z-index:3;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(245,246,255,.94);color:#12151d;opacity:0;transform:translateY(4px);transition:opacity .16s,transform .16s}
-.tile:hover .pl,.tile:focus-within .pl{opacity:1;transform:none}
+.tile .pick{position:absolute;right:8px;bottom:8px;z-index:3;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;line-height:0;background:color-mix(in oklab, #0b0e14 74%, transparent);border:1px solid rgba(255,255,255,.32);color:#f4f6fb;backdrop-filter:blur(8px);opacity:0;transform:translateY(4px);transition:opacity .16s,transform .16s,background .16s,border-color .16s}
+.tile:hover .pick,.tile:focus-within .pick{opacity:1;transform:none}
+.tile .pick:hover{background:var(--accent);border-color:var(--accent)}
 .tile b{display:block;margin-top:8px;font-size:12.5px}
 .tile b em{font-style:normal;color:var(--accent-text)}
 .tile .mt{display:block;margin-top:3px;font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -998,6 +1007,8 @@ const showRelated = computed(() =>
 .hero--noart{background:var(--bg-base)}
 .hero-art{position:absolute;inset:-8% 0 -8%;z-index:0;background-position:58% 46%;background-size:cover;background-repeat:no-repeat;transform:scale(1.04);filter:saturate(1.06) brightness(.99);opacity:0}
 .hero-art.on{opacity:1}
+/* n-icon 是子组件（渲染成 inline-block 的 <i>），scoped 下需 :deep 才能收口成 flex 居中 */
+.card .pick :deep(.n-icon),.tile .pick :deep(.n-icon){display:flex;align-items:center;justify-content:center;line-height:1}
 .srcbtn .chev{color:var(--text-muted);transition:transform .18s}
 .srcbtn .chev.flip{transform:rotate(180deg)}
 .srcbtn .dot.bad{background:var(--danger)}
