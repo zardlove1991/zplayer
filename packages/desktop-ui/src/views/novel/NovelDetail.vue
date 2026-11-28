@@ -2187,15 +2187,60 @@ onBeforeUnmount(() => {
 }
 
 /* ─── 响应式（照设计稿断点简化）─── */
-@media (max-width: 1240px) {
+@media (max-width: 1360px) {
+  /* 中间宽度收紧第三列+间距，让 hero 三列撑到 1140 才换行（阅读卡过早掉行会成孤卡） */
+  .hero-in {
+    grid-template-columns: auto minmax(0, 1fr) 280px;
+    gap: 28px;
+  }
+}
+@media (max-width: 1140px) {
   .hero-in {
     grid-template-columns: auto minmax(0, 1fr);
-    row-gap: 26px;
+    row-gap: 22px;
   }
+  /* 掉行后阅读卡改全宽横条（环+上次读到+已读/待读+CTA 一行），不再是孤立窄卡 */
   .rcard {
     grid-column: 1 / -1;
-    max-width: 420px;
-    justify-self: start;
+    max-width: none;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+    padding: 14px 18px;
+  }
+  .rc-row {
+    flex: none;
+  }
+  .rc-ch {
+    flex: 1 1 200px;
+    min-width: 0;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+    padding-left: 24px;
+    align-self: center;
+  }
+  .rc-stats {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+    padding-left: 24px;
+    gap: 18px;
+    align-self: center;
+  }
+  .rc-stats span {
+    flex: none;
+  }
+  .cta {
+    flex: none;
+    width: auto;
+    margin-top: 0;
+    padding: 0 26px;
+    align-self: center;
   }
   .body-top {
     padding-top: 32px;
