@@ -35,6 +35,16 @@ const INK = '#F4F1E8'
 const INK_MUTED = 'rgba(244, 241, 232, 0.55)'
 const INK_FAINT = 'rgba(244, 241, 232, 0.42)'
 
+/** 弹窗实时卡正/背面二维码（与 PNG 烧录同一 payload、同一配色参数，唯一配置源） */
+export async function generateQrDataUrl(payload: string): Promise<string> {
+  return toDataURL(payload, {
+    margin: 0,
+    width: 344,
+    errorCorrectionLevel: 'M',
+    color: { dark: '#12121A', light: '#FFFFFF' },
+  })
+}
+
 /** 主进程拉封面（带 Referer 注入 / 绕 CORS），返回 data URL；失败返回 null */
 async function loadCoverDataUrl(url: string): Promise<string | null> {
   if (!url) return null
@@ -147,7 +157,7 @@ function tokenize(text: string): string[] {
   const tokens: string[] = []
   let buf = ''
   for (const ch of text) {
-    if (/[\u2E80-\u9FFF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF]/.test(ch) || ch === ' ') {
+    if (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) || ch === ' ') {
       if (buf) {
         tokens.push(buf)
         buf = ''
@@ -211,12 +221,7 @@ function drawCoverFallback(ctx: CanvasRenderingContext2D, x: number, y: number, 
 }
 
 async function drawQrCard(ctx: CanvasRenderingContext2D, payload: string, x: number, y: number, size: number) {
-  const qrDataUrl = await toDataURL(payload, {
-    margin: 0,
-    width: 344,
-    errorCorrectionLevel: 'M',
-    color: { dark: '#12121A', light: '#FFFFFF' },
-  })
+  const qrDataUrl = await generateQrDataUrl(payload)
   const qr = await loadImage(qrDataUrl)
   ctx.save()
   ctx.shadowColor = 'rgba(0, 0, 0, 0.38)'

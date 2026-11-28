@@ -19,7 +19,7 @@
 //   - 海报生成复用 utils/share-poster.ts（候选 7 叶子文件零改动）。
 import { ref } from 'vue'
 import { getDesktopPlatform } from '@/platform/current'
-import { generateSharePoster } from '@/utils/share-poster'
+import { generateQrDataUrl, generateSharePoster } from '@/utils/share-poster'
 import { parseEpisodeUrl, usePlaybackSourceResolver } from './usePlaybackSource'
 import { useSiteStore, useSource } from '@zplayer/shared/video'
 import { getNovelAdapter, getNovelBookDetail, getNovelChapterContent, preloadNovelAllChapters } from '@zplayer/shared/novel'
@@ -55,7 +55,21 @@ export interface ShareEntry {
   isStale?: () => boolean
 }
 
-type PosterModalState = { dataUrl: string, filename: string }
+interface PosterModalState {
+  /** 分享条目类型（弹窗文案按 kind 分流） */
+  kind: ShareKind
+  dataUrl: string
+  filename: string
+  /** 二维码实际内容（复制播放链接用；lan 回退 raw 时以实际生成为准） */
+  qrPayload: string
+  /** 二维码图片 dataURL：弹窗实时卡正/背面绘制，与 PNG 里烧录的同一 payload */
+  qrDataUrl: string
+  title: string
+  coverUrl: string
+  /** 「第 N 集 / 共 M 集」等；缺省「共 N 项」 */
+  episodeLabel: string
+  sourceName: string
+}
 type PosterQrMode = 'lan' | 'raw'
 const POSTER_QR_MODE_KEY = 'zplayer:poster-qr-mode'
 const MAX_REGISTERED_RESOLVERS = 16
@@ -71,7 +85,7 @@ function readPosterQrModePreference(): PosterQrMode {
 
 // ─── 全局单例状态（module-level refs：多个页面/组件调用共享同一弹窗）───
 const posterModal = ref<PosterModalState | null>(null)
-const posterAction = ref<'' | 'weixin' | 'save' | 'copy'>('')
+const posterAction = ref<'' | 'weixin' | 'save' | 'copy' | 'copy-link'>('')
 const posterGenerating = ref(false) // 生成中重入守卫：弹窗未开时连点按钮会叠出多个生成任务和 loading toast
 /** 二维码实际指向（lan 请求失败会静默回退 raw，以实际生成为准） */
 const posterQrMode = ref<PosterQrMode>('raw')
@@ -79,12 +93,12 @@ const posterQrMode = ref<PosterQrMode>('raw')
 // ─── naive-ui message 注入：useMessage 依赖 n-message-provider 的组件上下文，模块顶层
 // 拿不到；SharePosterModal（位于 provider 树内）setup 时注册进来。未注册时降级 console，
 // 不阻塞生成链路（正常时序里弹层挂载远早于任何分享入口可被点击）。───
-type SharePosterMessageApi = {
-  success(msg: string): void
-  error(msg: string): void
-  warning(msg: string): void
-  info(msg: string): void
-  loading(msg: string, options?: { duration?: number }): { destroy: () => void }
+interface SharePosterMessageApi {
+  success: (msg: string) => void
+  error: (msg: string) => void
+  warning: (msg: string) => void
+  info: (msg: string) => void
+  loading: (msg: string, options?: { duration?: number }) => { destroy: () => void }
 }
 let messageApi: SharePosterMessageApi | null = null
 
@@ -239,17 +253,32 @@ async function generatePoster(requested: PosterQrMode, entry: ShareEntry) {
       notify('warning', `局域网选集不可用，二维码已回退为播放地址（${qr.fallbackReason}）`)
     }
     if (!qr.payload) throw new Error('没有可扫码的内容')
-    const { dataUrl } = await generateSharePoster({
-      title: entry.title || 'zplayer',
-      episodeLabel: entry.episodeLabel || `共 ${entry.items.length} 项`,
-      sourceName: entry.sourceName || '',
-      coverUrl: entry.coverUrl || '',
-      qrPayload: qr.payload,
-    })
+    const episodeLabel = entry.episodeLabel || `共 ${entry.items.length} 项`
+    const title = entry.title || 'zplayer'
+    const [result, qrDataUrl] = await Promise.all([
+      generateSharePoster({
+        title,
+        episodeLabel,
+        sourceName: entry.sourceName || '',
+        coverUrl: entry.coverUrl || '',
+        qrPayload: qr.payload,
+      }),
+      generateQrDataUrl(qr.payload),
+    ])
     loadingMsg.destroy()
     if (entry.isStale?.()) return // 生成耗时数秒，期间上下文已切换（如播放页换集）则旧成品不弹
     posterQrMode.value = qr.mode
-    posterModal.value = { dataUrl, filename: `${entry.title || 'zplayer'}-海报.png` }
+    posterModal.value = {
+      kind: entry.kind,
+      dataUrl: result.dataUrl,
+      filename: `${title}-海报.png`,
+      qrPayload: qr.payload,
+      qrDataUrl,
+      title,
+      coverUrl: entry.coverUrl || '',
+      episodeLabel,
+      sourceName: entry.sourceName || '',
+    }
   }
   catch (e: any) {
     loadingMsg.destroy()
@@ -297,9 +326,9 @@ async function refreshPosterQr() {
   await generatePoster(posterQrMode.value, lastEntry)
 }
 
-async function posterShareToWeixin() {
+async function posterShareToWeixin(): Promise<boolean> {
   const modal = posterModal.value
-  if (!modal || posterAction.value) return
+  if (!modal || posterAction.value) return false
   posterAction.value = 'weixin'
   try {
     const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:weixin-image', { dataUrl: modal.dataUrl })) as { ok: boolean, launched?: boolean, error?: string } | undefined
@@ -308,29 +337,35 @@ async function posterShareToWeixin() {
         ? '海报已复制并打开微信，在聊天窗口按 Ctrl+V 粘贴发送'
         : '海报已复制到剪贴板（微信未自动打开），打开微信后按 Ctrl+V 粘贴发送')
       closePosterModal()
+      return true
     }
-    else {
-      notify('error', res?.error || '分享失败')
-      posterAction.value = ''
-    }
+    notify('error', res?.error || '分享失败')
+    return false
   }
   catch (e: any) {
     notify('error', `分享失败：${e?.message || '未知原因'}`)
+    return false
+  }
+  finally {
     posterAction.value = ''
   }
 }
 
-async function posterSave() {
+/** 返回 true=保存成功（弹窗行内完成态闪烁依据） */
+async function posterSave(): Promise<boolean> {
   const modal = posterModal.value
-  if (!modal || posterAction.value) return
+  if (!modal || posterAction.value) return false
   posterAction.value = 'save'
   try {
     const res = (await getDesktopPlatform().legacy.invoke('zplayer:share:save-file', { dataUrl: modal.dataUrl, filename: modal.filename })) as { ok: boolean, error?: string } | undefined
-    if (res?.ok) notify('success', '海报已保存到下载目录')
+    const ok = res?.ok === true
+    if (ok) notify('success', '海报已保存到下载目录')
     else notify('error', res?.error || '海报保存失败')
+    return ok
   }
   catch (e: any) {
     notify('error', `保存失败：${e?.message || '未知原因'}`)
+    return false
   }
   finally {
     posterAction.value = ''
@@ -348,6 +383,25 @@ async function posterCopy() {
   }
   catch (e: any) {
     notify('error', `复制失败：${e?.message || '未知原因'}`)
+  }
+  finally {
+    posterAction.value = ''
+  }
+}
+
+/** 复制播放链接：二维码实际指向的 URL（lan 选集页/raw 裸地址，含回退后的实际态）。返回 true=复制成功 */
+async function posterCopyLink(): Promise<boolean> {
+  const modal = posterModal.value
+  if (!modal || posterAction.value) return false
+  posterAction.value = 'copy-link'
+  try {
+    await navigator.clipboard.writeText(modal.qrPayload)
+    notify('success', '播放链接已复制')
+    return true
+  }
+  catch (e: any) {
+    notify('error', `复制失败：${e?.message || '未知原因'}`)
+    return false
   }
   finally {
     posterAction.value = ''
@@ -477,7 +531,7 @@ export async function openNovelBookShare(info: { site: string, bookId: string, t
  */
 export async function openComicCardShare(item: { site: string, bookId: string, title?: string, coverUrl?: string }): Promise<void> {
   const loadingMsg = notifyLoading('正在获取章节目录…')
-  let chapters: Array<{ id: string, title: string, groupId?: string }> = []
+  const chapters: Array<{ id: string, title: string, groupId?: string }> = []
   try {
     const book = await getComicBookDetail(item.site, item.bookId)
     // 组间并行（每组内保持串行翻页）：多卷漫画目录拉取耗时 = 最慢组而非各组之和；
@@ -546,6 +600,7 @@ export function useSharePoster(): {
   posterShareToWeixin: typeof posterShareToWeixin
   posterSave: typeof posterSave
   posterCopy: typeof posterCopy
+  posterCopyLink: typeof posterCopyLink
   closePosterModal: typeof closePosterModal
 } {
   return {
@@ -559,6 +614,7 @@ export function useSharePoster(): {
     posterShareToWeixin,
     posterSave,
     posterCopy,
+    posterCopyLink,
     closePosterModal,
   }
 }
