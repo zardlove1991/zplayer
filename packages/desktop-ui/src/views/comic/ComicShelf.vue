@@ -9,7 +9,7 @@
 // 2) 历史保留上限展示 import 真实 MAX_HISTORY（comic = 500）；
 // 3) 设计稿 b-author「author · cat」分类字段真实数据没有 → 只显示作者（authors 数组 join）；
 // 4) hero/卡片/历史行进度 pct 在 totalChapters 未知时显示 '—'，不编造百分比。
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onActivated, onBeforeUnmount, onDeactivated, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NIcon, NPopconfirm, useDialog, useMessage } from 'naive-ui'
 import {
@@ -30,7 +30,10 @@ import { useComicBookshelfStore, useComicHistoryStore, MAX_HISTORY } from '@zpla
 import type { ComicBookshelfItem, ComicHistoryItem } from '@zplayer/shared/comic'
 import { openComicCardShare } from '@/composables/useSharePoster'
 import { getDesktopPlatform } from '@/platform/current'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useComicShelfUi } from './comic-shelf-ui'
+import ComicShelfTopActions from './ComicShelfTopActions.vue'
 
 defineOptions({ name: 'ComicShelf' })
 
@@ -51,13 +54,29 @@ function authorsParam(authors?: string[]): string {
   return authors?.join(' / ') || ''
 }
 
-/* ─── tab：?tab= 深链（NovelShelf 同款；KeepAlive 活着时深链再进也要切） ─── */
+/* ─── tab：?tab= 深链（NovelShelf 同款；KeepAlive 活着时深链再进也要切）。
+    tab 状态在 comic-shelf-ui.ts 模块级单例里——顶栏动作组件（ComicShelfTopActions）
+    渲染在 App.vue 顶栏，与页面是兄弟组件，只有模块级 ref 能互通。 ─── */
 type ShelfTab = 'shelf' | 'history'
 const shelfEl = ref<HTMLElement | null>(null)
-const activeTab = ref<ShelfTab>(route.query.tab === 'history' ? 'history' : 'shelf')
+const { activeTab } = useComicShelfUi()
 watch(() => route.query.tab, (t) => {
   if (t === 'history') activeTab.value = 'history'
 }, { immediate: true })
+
+/* ─── 页头收编顶栏（topBarNavigation 缝）：返回 + 首页 / 漫画(→漫画库) / 我的漫画 ─── */
+function syncPageNav() {
+  setPageNav({
+    title: '我的漫画',
+    midTitle: '漫画',
+    midTarget: '/comic',
+    actions: ComicShelfTopActions,
+  })
+}
+onMounted(syncPageNav)
+onActivated(syncPageNav)
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => clearPageNav())
 
 function switchTab(tab: ShelfTab) {
   activeTab.value = tab
@@ -69,17 +88,6 @@ function switchTab(tab: ShelfTab) {
   query.value = ''
   shelfEl.value?.scrollTo({ top: 0 })
 }
-
-const activeCount = computed(() =>
-  activeTab.value === 'shelf' ? bookshelfStore.books.length : historyStore.history.length,
-)
-
-/** 页头副标题随 tab 切换（设计稿 setTab 语义）；历史文案诚实化——sync 域不写「仅保存在此设备」 */
-const pageSub = computed(() =>
-  activeTab.value === 'shelf'
-    ? '继续未读完的故事，去漫画库发现好漫画'
-    : '按时间回顾读过的章节，进度跨设备同步',
-)
 
 /* ─── 时间工具（自旧版书架页 heroTime 语义迁移 + 小说页 weekStartOf 同款） ─── */
 const DAY = 86400000
@@ -323,38 +331,7 @@ function removeHistoryRow(item: ComicHistoryItem) {
   scheduleDataSync()
 }
 
-/* ─── 清空（书架/历史）：自旧版书架页 clearAll 语义迁移，量词「部」 ─── */
-function confirmClearShelf() {
-  const n = bookshelfStore.books.length
-  if (!n) return
-  dialog.warning({
-    title: '清空书架',
-    content: `确定清空全部 ${n} 部漫画吗？（不影响漫画详情与阅读历史）`,
-    positiveText: '清空',
-    negativeText: '取消',
-    onPositiveClick: () => {
-      bookshelfStore.clearAll()
-      scheduleDataSync()
-      message.success('已清空书架')
-    },
-  })
-}
-
-function confirmClearHistory() {
-  const n = historyStore.history.length
-  if (!n) return
-  dialog.warning({
-    title: '清空阅读历史',
-    content: `确定清空全部 ${n} 条阅读历史吗？`,
-    positiveText: '清空',
-    negativeText: '取消',
-    onPositiveClick: () => {
-      historyStore.clearHistory()
-      scheduleDataSync()
-      message.success('已清空阅读历史')
-    },
-  })
-}
+/* ─── 清空（书架/历史）确认：已随页头动作收编进 ComicShelfTopActions（顶栏组件自带 dialog 确认） ─── */
 
 /* ─── 卡片悬浮分享（desktop 专属）：拉章节目录 → 海报，手机扫码选话看图 ─── */
 const canShare = getDesktopPlatform().capabilities.legacyServices
@@ -373,32 +350,8 @@ const SHARE_ICON_D = 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.0
 <template>
   <div ref="shelfEl" class="shelf">
     <div class="shelf-inner">
-      <header class="page-head">
-        <div>
-          <p class="eyebrow">漫画 · 我的收藏</p>
-          <h1>我的漫画 <span class="count num">{{ activeCount }}</span></h1>
-          <p class="sub">{{ pageSub }}</p>
-        </div>
-        <div class="head-actions">
-          <button
-            v-if="activeTab === 'shelf' && bookshelfStore.books.length"
-            class="btn btn-danger-ghost"
-            @click="confirmClearShelf"
-          >
-            <NIcon :component="TrashOutline" :size="15" />
-            <span>清空书架</span>
-          </button>
-          <button
-            v-else-if="activeTab === 'history' && historyStore.history.length"
-            class="btn btn-danger-ghost"
-            @click="confirmClearHistory"
-          >
-            <NIcon :component="TrashOutline" :size="15" />
-            <span>清空</span>
-          </button>
-        </div>
-      </header>
-
+      <!-- 页头（eyebrow/大标题/动作行）已收编顶栏：面包屑=首页/漫画/我的漫画，
+           清空书架/清空历史走 pageNav.actions 顶栏动作组件（ComicShelfTopActions） -->
       <nav class="tabs">
         <div class="tabs-main">
           <button class="tab" :class="{ 'is-on': activeTab === 'shelf' }" @click="switchTab('shelf')">
@@ -698,60 +651,8 @@ const SHARE_ICON_D = 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.0
   font-variant-numeric: tabular-nums;
 }
 
-/* ─── 页头 ─── */
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-.eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 11.5px;
-  letter-spacing: 0.14em;
-  color: var(--text-muted);
-  margin: 0;
-}
-.eyebrow::before {
-  content: '';
-  width: 14px;
-  height: 1px;
-  background: var(--border-hover);
-}
-.page-head h1 {
-  font-size: 30px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  margin: 9px 0 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.count {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 5px 9px;
-}
-.sub {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  margin: 6px 0 0;
-}
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 22px;
-}
+/* ─── 页头已收编顶栏（面包屑=首页/漫画/我的漫画）；内容区直接从 tabs 开始 ─── */
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -776,15 +677,6 @@ const SHARE_ICON_D = 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.0
   border-color: var(--border-hover);
   color: var(--text-primary);
 }
-.btn-danger-ghost {
-  border-color: color-mix(in oklab, var(--danger) 22%, transparent);
-  color: var(--danger);
-}
-.btn-danger-ghost:hover {
-  border-color: var(--danger);
-  background: color-mix(in oklab, var(--danger) 12%, transparent);
-}
-
 /* text-3 混色（Library.vue 同约定：secondary 80% 混 muted，≈设计稿 #8a93a3） */
 .shelf {
   --text-3: color-mix(in oklab, var(--text-secondary) 80%, var(--text-muted));
@@ -796,7 +688,7 @@ const SHARE_ICON_D = 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.0
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  margin-top: 26px;
+  margin-top: 0;
   border-bottom: 1px solid var(--border);
 }
 .tabs-main {
@@ -1937,12 +1829,6 @@ const SHARE_ICON_D = 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.0
 
 /* ─── 窄窗适配（NovelShelf 820px 断点同款；hero 折两列、工具条换行、次要信息退场） ─── */
 @media (max-width: 820px) {
-  .page-head h1 {
-    font-size: 24px;
-  }
-  .head-actions .btn:not(.btn-danger):not(.btn-primary) span {
-    display: none;
-  }
   .stat {
     padding: 11px 12px;
     gap: 6px;

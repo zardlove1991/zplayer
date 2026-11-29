@@ -453,6 +453,11 @@ watch(
                   <component :is="pageNav.search.component" />
                 </div>
                 <div v-show="route.name !== 'Home'" class="tb-spacer" data-tauri-drag-region></div>
+                <!-- 页面注册的顶栏动作组件（pageNav.actions 缝；收藏/书架类页面页头动作上收，
+                     排序/清空/导入导出等页级动作挂在 spacer 之后、系统图标之前，页内不再渲染动作行） -->
+                <div v-if="pageNav.actions" class="tb-page-actions -no-drag">
+                  <component :is="pageNav.actions.component" />
+                </div>
                 <div class="tb-controls -no-drag"><TopBarUpdate /><TopBarCalendar /><IdentifyEntry /><TopBarHistory :expanded="route.name === 'Home'" /><TopBarCache /><TopBarTheme /><span class="tb-divider"></span><TopBarWeather /><WindowControls /></div>
               </header>
 
@@ -460,7 +465,7 @@ watch(
               <div class="content-area -no-drag">
                 <RouterView v-slot="{ Component, route: currentRoute }">
                   <Transition name="page-3d" mode="out-in">
-                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Favorites', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'Comic', 'ComicSearch', 'ComicShelf', 'Weather', 'Audio', 'PanSearch', 'MagnetSearch']">
+                  <KeepAlive :include="['Home', 'Search', 'Sources', 'Library', 'Settings', 'Cache', 'Live', 'Music', 'MusicSearch', 'MusicMine', 'Novel', 'NovelSearch', 'NovelShelf', 'Comic', 'ComicSearch', 'ComicShelf', 'Weather', 'Audio', 'PanSearch', 'MagnetSearch']">
                     <component :is="Component" :key="currentRoute.meta?.keepAlive ? currentRoute.name : currentRoute.fullPath" />
                   </KeepAlive>
                 </Transition>
@@ -584,6 +589,15 @@ watch(
   min-width: 0;
   max-width: 430px;
   flex: 0 1 430px;
+}
+/* 页面注册的顶栏动作组件挂载点（pageNav.actions 缝）：
+   排序/清空/导入导出等页级动作，右对齐挂在 spacer 之后、系统图标之前 */
+.tb-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: 12px;
 }
 .tb-back {
   width: 34px;

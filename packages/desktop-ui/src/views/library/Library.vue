@@ -6,9 +6,9 @@
 // 蓝紫主题下与设计稿一致，其余主题自动跟随——redesign.css 同约定）。
 // 数据语义（诚实数据红线）：无假数据控件——记录开关/批量管理/按年份排序（FavoriteItem 无 year）
 // 不做，登记为后续项。海报走自愈链（shared poster-heal）+ 字节快照（AppPlatformConfig.poster）。
-import { ref, computed, watch, onActivated, reactive } from 'vue'
+import { ref, computed, watch, onActivated, onDeactivated, onMounted, onBeforeUnmount, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NModal, NIcon, NPopconfirm } from 'naive-ui'
+import { NIcon, NPopconfirm } from 'naive-ui'
 import {
   FilmOutline,
   TrashOutline,
@@ -21,7 +21,10 @@ import {
 import { useFavoriteStore, useHistoryStore, useSiteStore, refreshUpdates, useUpdatesStore, healVideoPic } from '@zplayer/shared/video'
 import type { FavoriteItem, HistoryItem } from '@zplayer/shared/video'
 import { getAppPlatform } from '@zplayer/app-core/platform/context'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useLibraryUi } from './library-ui'
+import LibraryTopActions from './LibraryTopActions.vue'
 
 defineOptions({ name: 'Library' })
 
@@ -34,16 +37,12 @@ const updatesStore = useUpdatesStore()
 
 // 初始 tab 支持 query 指定（?tab=history，顶栏「继续观看 → 查看全部」深链用）；
 // KeepAlive 活着时深链再进也要切 tab（watch query）。
-const activeTab = ref<'favorites' | 'history'>(route.query.tab === 'history' ? 'history' : 'favorites')
+// tab/排序状态在 library-ui.ts 模块级单例里——顶栏动作组件（LibraryTopActions）
+// 渲染在 App.vue 顶栏，与页面是兄弟组件，只有模块级 ref 能互通。
+const { activeTab, sortMode } = useLibraryUi()
 watch(() => route.query.tab, (t) => {
   if (t === 'history') activeTab.value = 'history'
-})
-
-onActivated(() => {
-  updatesStore.ensureSchema()
-  refreshUpdates()
-  void loadSnapshotUrls()
-})
+}, { immediate: true })
 
 /* ─── 海报自愈链 + 本地快照（desktop poster 桥恒注入）─── */
 const snapshotUrls = reactive(new Map<string, string>())
@@ -96,9 +95,8 @@ async function healItem(item: { id: string, pic?: string, siteId: string }) {
   historyStore.updateHistoryPic(item.id, item.siteId, fresh)
 }
 
-/* ─── 收藏：类型 chips + 排序 + 网格卡 ─── */
+/* ─── 收藏：类型 chips + 排序 + 网格卡（sortMode 在 library-ui.ts 单例，顶栏排序下拉共用） ─── */
 const catFilter = ref('all')
-const sortMode = ref<'recent' | 'title'>('recent')
 
 const catChips = computed(() => {
   const map = new Map<string, number>()
@@ -222,9 +220,6 @@ const resumeHero = computed(() => {
 })
 
 /* ─── 派生量 ─── */
-const activeItems = computed(() =>
-  activeTab.value === 'favorites' ? favoriteStore.favorites : historyStore.history,
-)
 const ingCount = computed(() => historyStore.history.filter(h => !isDoneOf(h)).length)
 const doneCount = computed(() => historyStore.history.length - ingCount.value)
 const foldable = computed(() => collapseDone.value && stateFilter.value === 'all')
@@ -300,15 +295,7 @@ function deleteHistory(item: HistoryItem) {
   scheduleDataSync()
 }
 
-/* ─── 清空确认弹窗 ─── */
-const showClearModal = ref(false)
-const clearTarget = ref<'favorites' | 'history'>('favorites')
-function confirmClear() {
-  if (activeTab.value === 'favorites') favoriteStore.clearFavorites()
-  else historyStore.clearHistory()
-  scheduleDataSync()
-  showClearModal.value = false
-}
+/* ─── 清空确认弹窗：已随页头动作收编进 LibraryTopActions（顶栏组件内含确认弹窗） ─── */
 
 /* ─── 卡片悬浮分享（platform.cardShare 注入才渲染）─── */
 const cardShare = getAppPlatform().cardShare
@@ -344,34 +331,32 @@ function trackedOf(id: string, siteId: string) {
 }
 
 const headerTitle = computed(() => (activeTab.value === 'favorites' ? '收藏' : '观看历史'))
-const activeCount = computed(() =>
-  activeTab.value === 'favorites' ? favoriteStore.favorites.length : historyStore.history.length,
-)
+
+/* ─── 页头收编顶栏（topBarNavigation 缝）：返回 + 首页 / 收藏(·观看历史) + 顶栏动作组件。
+   注册块必须在 headerTitle 定义之后——watch 的 getter 立即求值，不能引用后面才声明的量。 ─── */
+function syncPageNav() {
+  setPageNav({
+    title: headerTitle.value,
+    actions: LibraryTopActions,
+  })
+}
+watch(headerTitle, syncPageNav)
+onMounted(syncPageNav)
+onActivated(() => {
+  syncPageNav()
+  updatesStore.ensureSchema()
+  refreshUpdates()
+  void loadSnapshotUrls()
+})
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => clearPageNav())
 </script>
 
 <template>
   <div class="library">
     <div class="library-inner">
-      <header class="page-head">
-        <div>
-          <p class="eyebrow">我的片库</p>
-          <h1>{{ headerTitle }} <span class="count num">{{ activeCount }}</span></h1>
-        </div>
-        <div class="head-actions">
-          <span v-if="activeTab === 'favorites' && favoriteStore.favorites.length" class="select-wrap">
-            <select v-model="sortMode" aria-label="排序方式">
-              <option value="recent">最近收藏</option>
-              <option value="title">按名称</option>
-            </select>
-            <n-icon :size="14" class="sel-chev"><ChevronDownOutline /></n-icon>
-          </span>
-          <button v-if="activeItems.length" class="btn btn-danger-ghost" @click="showClearModal = true">
-            <n-icon :size="15"><TrashOutline /></n-icon>
-            <span>清空{{ activeTab === 'favorites' ? '收藏' : '历史' }}</span>
-          </button>
-        </div>
-      </header>
-
+      <!-- 页头（eyebrow/大标题/动作行）已收编顶栏：面包屑=首页/收藏(·观看历史)，
+           排序与清空走 pageNav.actions 顶栏动作组件（LibraryTopActions） -->
       <nav class="tabs">
         <div class="tabs-main">
           <button class="tab" :class="{ 'is-on': activeTab === 'favorites' }" @click="switchTab('favorites')">
@@ -568,10 +553,6 @@ const activeCount = computed(() =>
         </template>
       </template>
     </div>
-
-    <n-modal v-model:show="showClearModal" preset="dialog" :title="`清空${headerTitle}`" positive-text="确认清空" negative-text="取消" @positive-click="confirmClear" @negative-click="showClearModal = false">
-      <p style="color: var(--text-secondary); margin: 0;">确定要清空所有{{ headerTitle }}记录吗？此操作不可恢复。</p>
-    </n-modal>
   </div>
 </template>
 
@@ -592,55 +573,7 @@ const activeCount = computed(() =>
   font-variant-numeric: tabular-nums;
 }
 
-/* ─── 页头 ─── */
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-.eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 11.5px;
-  letter-spacing: 0.14em;
-  color: var(--text-muted);
-  margin: 0;
-}
-.eyebrow::before {
-  content: '';
-  width: 14px;
-  height: 1px;
-  background: var(--border-hover);
-}
-.page-head h1 {
-  font-size: 30px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  margin: 9px 0 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.count {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 5px 9px;
-}
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 22px;
-}
+/* ─── 页头已收编顶栏；内容区直接从 tabs 开始 ─── */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -656,14 +589,6 @@ const activeCount = computed(() =>
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-.btn-danger-ghost {
-  border-color: color-mix(in oklab, var(--danger) 22%, transparent);
-  color: var(--danger);
-}
-.btn-danger-ghost:hover {
-  border-color: var(--danger);
-  background: color-mix(in oklab, var(--danger) 12%, transparent);
-}
 .btn-primary {
   background: var(--accent-gradient, var(--accent));
   color: #fff;
@@ -678,7 +603,7 @@ const activeCount = computed(() =>
   align-items: flex-end;
   justify-content: space-between;
   gap: 20px;
-  margin-top: 26px;
+  margin-top: 0;
   border-bottom: 1px solid var(--border);
 }
 .tabs-main {
@@ -772,40 +697,6 @@ const activeCount = computed(() =>
   background: var(--bg-hover);
   border-color: var(--border-hover);
   font-weight: 600;
-}
-.chip .n {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.chip.is-on .n {
-  color: var(--text-secondary);
-}
-.select-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.select-wrap select {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 38px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: 12.5px;
-  padding: 0 34px 0 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.select-wrap select:hover {
-  border-color: var(--border-hover);
-  color: var(--text-primary);
-}
-.sel-chev {
-  position: absolute;
-  right: 10px;
-  pointer-events: none;
-  color: var(--text-muted);
 }
 
 /* ─── list-bar（状态 chips + 折叠开关）─── */

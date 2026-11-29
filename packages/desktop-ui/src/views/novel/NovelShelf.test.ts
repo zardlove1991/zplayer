@@ -47,9 +47,12 @@ vi.mock('naive-ui', async (importOriginal) => {
 vi.mock('@/utils/webdav', () => ({ scheduleDataSync: mocks.scheduleDataSync }))
 
 import NovelShelf from './NovelShelf.vue'
+import NovelShelfTopActions from './NovelShelfTopActions.vue'
+import { useNovelShelfUi } from './novel-shelf-ui'
 import { useNovelBookshelfStore, useNovelHistoryStore } from '@zplayer/shared/novel'
 
 let wrapper: ReturnType<typeof mount> | undefined
+let actionsWrapper: ReturnType<typeof mount> | undefined
 let pinia: ReturnType<typeof createPinia> | undefined
 
 /** 种 3 本书 2 条历史（真 store action，与真实链路同语义）：
@@ -79,6 +82,11 @@ beforeEach(() => {
     opts?.onPositiveClick?.()
   })
   route.query = {}
+  // 顶栏动作组件经 novel-shelf-ui 模块级单例与页面共享 activeTab——测试间必须归位
+  const ui = useNovelShelfUi()
+  ui.activeTab.value = 'shelf'
+  ui.showExport.value = false
+  ui.showImport.value = false
   pinia = createPinia()
   setActivePinia(pinia)
   seedStores()
@@ -87,6 +95,8 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  actionsWrapper?.unmount()
+  actionsWrapper = undefined
   pinia = undefined
 })
 
@@ -94,6 +104,14 @@ async function mountShelf() {
   wrapper = mount(NovelShelf, { global: { plugins: [pinia!] } })
   await flushPromises()
   return wrapper
+}
+
+/** 顶栏动作组件独立挂载（真壳里它渲染在 App.vue 顶栏，与页面是兄弟组件；
+ *  pageNav.actions 缝把页头动作搬去顶栏后，清空/导入导出交互在这里走） */
+async function mountTopActions() {
+  actionsWrapper = mount(NovelShelfTopActions, { global: { plugins: [pinia!] } })
+  await flushPromises()
+  return actionsWrapper
 }
 
 it('书架默认 tab：3 张藏书卡 + 三态标签 + stats 四格 + hero 选中最近在读（组件解析守卫）', async () => {
@@ -162,9 +180,12 @@ it('深链 ?tab=history：时间线本周分组 + rec 行进度与 when 格式 +
   // 行卡删除按钮渲染（NPopconfirm 触发器；确认交互不在挂载测试面内）
   expect(w.findAll('.act-del')).toHaveLength(2)
 
-  // 历史 tab 头部是「清空」按钮（书架 tab 的四个动作按钮不渲染）
-  expect(w.find('.head-actions .btn-danger-ghost').exists()).toBe(true)
-  expect(w.find('.head-actions').text()).toContain('清空')
+  // 历史 tab：顶栏动作 = 清空（书架 tab 的四个动作按钮不渲染）。
+  // 动作组件真壳里渲染在 App.vue 顶栏，测试里独立挂载（模块级单例共享 activeTab）
+  const actions = await mountTopActions()
+  expect(actions.find('.ta-btn.ta-danger').exists()).toBe(true)
+  expect(actions.text()).toContain('清空')
+  expect(actions.text()).not.toContain('导出记录')
 })
 
 it('非法 ?tab= 回退书架面板：stats 在、时间线不在', async () => {
@@ -209,7 +230,9 @@ it('历史 tab 清空：确认后历史清零 + tab 计数 pill 归 0 + 清空�
   const historyStore = useNovelHistoryStore()
   expect(historyStore.history).toHaveLength(2)
 
-  await w.find('.head-actions .btn-danger-ghost').trigger('click')
+  // 清空钮在顶栏动作组件（独立挂载，模块级单例共享 activeTab）
+  const actions = await mountTopActions()
+  await actions.find('.ta-btn.ta-danger').trigger('click')
 
   expect(mocks.warning).toHaveBeenCalledTimes(1)
   expect(historyStore.history).toHaveLength(0)
@@ -217,8 +240,8 @@ it('历史 tab 清空：确认后历史清零 + tab 计数 pill 归 0 + 清空�
   // tabs 上的历史计数 pill 同步归 0
   const historyTab = w.findAll('.tab')[1]!
   expect(historyTab.find('.n').text()).toBe('0')
-  // 清空后头部按钮随 history.length 退场
-  expect(w.find('.head-actions .btn-danger-ghost').exists()).toBe(false)
+  // 清空后顶栏按钮随 history.length 退场
+  expect(actions.find('.ta-btn.ta-danger').exists()).toBe(false)
 })
 
 it('排序切换：按书名 zh 序 / 按进度降序（未知进度垫底）', async () => {

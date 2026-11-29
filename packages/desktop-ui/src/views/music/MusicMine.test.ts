@@ -37,6 +37,7 @@ vi.mock('vue-router', async (importOriginal) => {
 })
 
 import MusicMine from './MusicMine.vue'
+import { pageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { useMusicFavoriteStore, useMusicHistoryStore, useMusicPlaylistStore } from '@zplayer/shared/music'
 
 let wrapper: ReturnType<typeof mount> | undefined
@@ -78,13 +79,12 @@ async function mountMine() {
   return wrapper
 }
 
-it('页头 chips/tabs 计数 + hero=最近历史首条，点击播放整队列', async () => {
+it('顶栏面包屑（pageNav）+ tabs 计数 + hero=最近历史首条，点击播放整队列', async () => {
   seedStores()
   const w = await mountMine()
-  expect(w.find('.ph-title').text()).toBe('我的音乐')
-  const chips = w.findAll('.chip').map(c => c.text())
-  expect(chips).toHaveLength(3)
-  expect(chips[0]).toContain('2')
+  // 页头收编顶栏：标题/面包屑经 pageNav 缝注册（App.vue 顶栏渲染，页内不再有大标题）
+  expect(pageNav.title).toBe('我的音乐')
+  expect(pageNav.midTitle).toBe('音乐中心')
   const tabs = w.findAll('.tab').map(t => t.text())
   expect(tabs).toHaveLength(4)
   expect(tabs[0]).toContain('收藏')

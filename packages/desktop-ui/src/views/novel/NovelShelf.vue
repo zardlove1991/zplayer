@@ -10,7 +10,7 @@
 // 2) 历史保留上限设计稿写 500 → 真实 MAX_HISTORY=200，import 真实值展示；
 // 3) 设计稿 b-author「author · cat」分类字段真实数据没有 → 只显示 author；
 // 4) hero/卡片/历史行进度 pct 在 totalChapters 未知时显示 '—'，不编造百分比。
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onActivated, onBeforeUnmount, onDeactivated, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NEmpty, NIcon, NInput, NModal, NPopconfirm, useDialog, useMessage } from 'naive-ui'
 import {
@@ -45,7 +45,10 @@ import {
   MAX_HISTORY,
 } from '@zplayer/shared/novel'
 import type { BookshelfItem, NovelExportRecord, NovelHistoryItem } from '@zplayer/shared/novel'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { scheduleDataSync } from '@/utils/webdav'
+import { useNovelShelfUi, provideImportLocalTxt } from './novel-shelf-ui'
+import NovelShelfTopActions from './NovelShelfTopActions.vue'
 
 defineOptions({ name: 'NovelShelf' })
 
@@ -58,13 +61,29 @@ const sourceStore = useNovelSourceStore()
 const exportStore = useNovelExportStore()
 const historyStore = useNovelHistoryStore()
 
-/* ─── tab：?tab= 深链（Library.vue 同款；KeepAlive 活着时深链再进也要切） ─── */
+/* ─── tab：?tab= 深链（Library.vue 同款；KeepAlive 活着时深链再进也要切）。
+    tab 状态在 novel-shelf-ui.ts 模块级单例里——顶栏动作组件（NovelShelfTopActions）
+    渲染在 App.vue 顶栏，与页面是兄弟组件，只有模块级 ref 能互通。 ─── */
 type ShelfTab = 'shelf' | 'history'
 const shelfEl = ref<HTMLElement | null>(null)
-const activeTab = ref<ShelfTab>(route.query.tab === 'history' ? 'history' : 'shelf')
+const { activeTab, showExport, showImport, importingLocal } = useNovelShelfUi()
 watch(() => route.query.tab, (t) => {
   if (t === 'history') activeTab.value = 'history'
 }, { immediate: true })
+
+/* ─── 页头收编顶栏（topBarNavigation 缝）：返回 + 首页 / 小说(→小说库) / 我的小说 ─── */
+function syncPageNav() {
+  setPageNav({
+    title: '我的小说',
+    midTitle: '小说',
+    midTarget: '/novel',
+    actions: NovelShelfTopActions,
+  })
+}
+onMounted(syncPageNav)
+onActivated(syncPageNav)
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => clearPageNav())
 
 function switchTab(tab: ShelfTab) {
   activeTab.value = tab
@@ -76,17 +95,6 @@ function switchTab(tab: ShelfTab) {
   query.value = ''
   shelfEl.value?.scrollTo({ top: 0 })
 }
-
-const activeCount = computed(() =>
-  activeTab.value === 'shelf' ? bookshelfStore.books.length : historyStore.history.length,
-)
-
-/** 页头副标题随 tab 切换（设计稿 setTab 语义）；历史文案诚实化——sync 域不写「仅保存在此设备」 */
-const pageSub = computed(() =>
-  activeTab.value === 'shelf'
-    ? '继续未读完的故事，或添加新的 TXT 开始阅读'
-    : '按时间回顾读过的章节，进度跨设备同步',
-)
 
 /* ─── 书架：合并视图模型（书架条目 + 阅读历史进度） ─── */
 interface ShelfRow {
@@ -318,27 +326,12 @@ function removeHistoryRow(item: NovelHistoryItem) {
   scheduleDataSync()
 }
 
-function confirmClearHistory() {
-  const n = historyStore.history.length
-  if (!n) return
-  dialog.warning({
-    title: '清空阅读历史',
-    content: `确定清空全部 ${n} 条阅读历史吗？`,
-    positiveText: '清空',
-    negativeText: '取消',
-    onPositiveClick: () => {
-      historyStore.clearHistory()
-      scheduleDataSync()
-      message.success('已清空阅读历史')
-    },
-  })
-}
+/* ─── 清空历史确认：已随页头动作收编进 NovelShelfTopActions（顶栏组件自带 dialog 确认） ─── */
 
-/* ─── 导入 TXT / 规则导入导出 / 导出记录（自旧版书架页原样迁移） ─── */
-const showImport = ref(false)
-const showExport = ref(false)
+/* ─── 导入 TXT / 规则导入导出 / 导出记录（自旧版书架页原样迁移）。
+   showImport/showExport/importingLocal 在 novel-shelf-ui.ts 单例（顶栏动作组件共用）；
+   importLocalTxt 实现留在页面（hero 空态/添加书 tile 也在用），经 provide 桥给顶栏。 ─── */
 const importText = ref('')
-const importingLocal = ref(false)
 
 async function importLocalTxt() {
   if (importingLocal.value) return
@@ -360,13 +353,7 @@ async function importLocalTxt() {
     importingLocal.value = false
   }
 }
-
-function exportRules() {
-  const text = sourceStore.exportRules()
-  navigator.clipboard.writeText(text).then(() => {
-    message.success('规则已复制到剪贴板')
-  })
-}
+provideImportLocalTxt(importLocalTxt)
 
 function copyExportPath(record: NovelExportRecord) {
   if (!record.savedPath) {
@@ -420,32 +407,9 @@ function doImport() {
 <template>
   <div ref="shelfEl" class="shelf">
     <div class="shelf-inner">
-      <header class="page-head">
-        <div>
-          <p class="eyebrow">小说 · 我的收藏</p>
-          <h1>我的小说 <span class="count num">{{ activeCount }}</span></h1>
-          <p class="sub">{{ pageSub }}</p>
-        </div>
-        <div class="head-actions">
-          <template v-if="activeTab === 'shelf'">
-            <button class="btn btn-ghost" @click="showExport = true">导出记录</button>
-            <button class="btn btn-ghost" @click="exportRules">导出规则</button>
-            <button class="btn btn-ghost" @click="showImport = true">导入规则</button>
-            <button class="btn btn-primary" :disabled="importingLocal" @click="importLocalTxt">
-              <NIcon :component="AddOutline" :size="15" />
-              <span>{{ importingLocal ? '导入中…' : '导入 TXT' }}</span>
-            </button>
-          </template>
-          <button
-            v-else-if="historyStore.history.length"
-            class="btn btn-danger-ghost"
-            @click="confirmClearHistory"
-          >
-            <NIcon :component="TrashOutline" :size="15" />
-            <span>清空</span>
-          </button>
-        </div>
-      </header>
+      <!-- 页头（eyebrow/大标题/动作行）已收编顶栏：面包屑=首页/小说/我的小说，
+           导入导出与清空走 pageNav.actions 顶栏动作组件（NovelShelfTopActions） -->
+
 
       <nav class="tabs">
         <div class="tabs-main">
@@ -768,60 +732,7 @@ function doImport() {
   font-variant-numeric: tabular-nums;
 }
 
-/* ─── 页头 ─── */
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-.eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 11.5px;
-  letter-spacing: 0.14em;
-  color: var(--text-muted);
-  margin: 0;
-}
-.eyebrow::before {
-  content: '';
-  width: 14px;
-  height: 1px;
-  background: var(--border-hover);
-}
-.page-head h1 {
-  font-size: 30px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  margin: 9px 0 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.count {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 5px 9px;
-}
-.sub {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  margin: 6px 0 0;
-}
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 22px;
-}
+/* ─── 页头已收编顶栏（面包屑=首页/小说/我的小说）；内容区直接从 tabs 开始 ─── */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -878,7 +789,7 @@ function doImport() {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  margin-top: 26px;
+  margin-top: 0;
   border-bottom: 1px solid var(--border);
 }
 .tabs-main {
@@ -2082,12 +1993,6 @@ function doImport() {
 
 /* ─── 窄窗适配（设计稿 820px 断言；hero 折两列、工具条换行、次要信息退场） ─── */
 @media (max-width: 820px) {
-  .page-head h1 {
-    font-size: 24px;
-  }
-  .head-actions .btn:not(.btn-danger):not(.btn-primary) span {
-    display: none;
-  }
   .stat {
     padding: 11px 12px;
     gap: 6px;

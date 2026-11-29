@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NDropdown, NIcon, NInput, NModal, NPopconfirm } from 'naive-ui'
 import {
@@ -13,6 +13,7 @@ import {
   type MusicSong, type MusicPlaylistItem,
 } from '@zplayer/shared/music'
 import { useMusicPlayer } from '@/composables/useMusicPlayer'
+import { setPageNav, clearPageNav } from '@zplayer/app-core/composables/usePageNavTitle'
 import { useMusicDownloadStore } from '@/stores/music-download'
 import { removeDownloadedSong } from '@/utils/music-download'
 import { scheduleDataSync } from '@/utils/webdav'
@@ -28,6 +29,16 @@ const playlistStore = useMusicPlaylistStore()
 const downloadStore = useMusicDownloadStore()
 const player = useMusicPlayer()
 const musicStore = player.musicStore
+
+/* ── 页头收编顶栏（topBarNavigation 缝）：返回 + 首页 / 音乐中心(→音乐库) / 我的音乐。
+   KeepAlive 缓存页：进页写入，失活/卸载清除（MusicSearch 同款生命周期）── */
+function syncPageNav() {
+  setPageNav({ title: '我的音乐', midTitle: '音乐中心', midTarget: '/music' })
+}
+onMounted(syncPageNav)
+onActivated(syncPageNav)
+onDeactivated(() => clearPageNav())
+onBeforeUnmount(() => clearPageNav())
 
 const activeTab = ref('favorites')
 // 筛选/排序：收藏与历史各自关键词；历史排序「最近播放/较早播放」
@@ -331,19 +342,7 @@ const renameName = ref('')
 
 <template>
   <div class="mine-page">
-    <header class="page-head">
-      <div class="ph-left">
-        <p class="crumbs"><span class="crumb-accent">个人中心</span><span class="crumb-sep">/</span>我的音乐</p>
-        <h1 class="ph-title">我的音乐</h1>
-        <p class="ph-sub">收藏、收听历史与自建歌单，都在这里</p>
-      </div>
-      <div class="chips">
-        <div class="chip"><b>{{ favoriteSongs.length }}</b><span>收藏</span></div>
-        <div class="chip"><b>{{ historySongs.length }}</b><span>历史</span></div>
-        <div class="chip"><b>{{ playlistStore.playlists.length }}</b><span>歌单</span></div>
-      </div>
-    </header>
-
+    <!-- 页头（面包屑/大标题/统计 chips）已收编顶栏：面包屑=首页/音乐中心/我的音乐 -->
     <nav class="tabs" role="tablist" aria-label="我的音乐分区">
       <button
         v-for="t in mineTabs" :key="t.key" class="tab" :class="{ 'is-on': activeTab === t.key }"
@@ -584,28 +583,7 @@ const renameName = ref('')
 <style scoped>
 .mine-page { padding: 24px 28px 40px; }
 
-/* ── 页头：面包屑 + 大标题 + 统计 chips ── */
-.page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
-.ph-left { min-width: 0; }
-.crumbs { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 11.5px; color: var(--text-muted); }
-.crumb-accent { color: var(--accent); font-weight: 600; }
-.crumb-sep { opacity: .6; }
-.ph-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 25px;
-  font-weight: 700;
-  letter-spacing: -.02em;
-  color: var(--text-primary);
-}
-.ph-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
-.chips { margin-left: auto; display: flex; gap: 8px; flex: none; }
-.chip {
-  display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px;
-  border: 1px solid var(--border); border-radius: 9px; background: var(--bg-surface);
-  color: var(--text-muted); font-size: 11.5px; white-space: nowrap;
-}
-.chip b { font-size: 13.5px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+/* ── 页头已收编顶栏（面包屑=首页/音乐中心/我的音乐）；内容区直接从 tabs 开始 ── */
 
 /* ── tabs：下划线 + mono 计数徽章 + 同步提示 ── */
 .tabs {
@@ -774,8 +752,6 @@ const renameName = ref('')
 /* ── 窄窗：920px 断点（家族先例） ── */
 @media (max-width: 920px) {
   .mine-page { padding: 18px 18px 32px; }
-  .page-head { flex-direction: column; align-items: flex-start; gap: 10px; }
-  .chips { margin-left: 0; flex-wrap: wrap; }
   .rh { padding: 14px 16px; min-height: 108px; }
   .rh-cover { width: 56px; }
   .rh-right { display: none; }
