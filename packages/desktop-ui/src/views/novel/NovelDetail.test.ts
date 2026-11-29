@@ -138,6 +138,25 @@ async function mountPage() {
   return wrapper
 }
 
+it('骨架屏形态：loading 态渲染书形/阅读卡骨架占位（修复过塌 0 高与玻璃底盖 shimmer）', async () => {
+  // lookupBook 永不 resolve → 页面停在 loading，骨架持续渲染
+  const { lookupBook } = await import('@zplayer/shared/novel')
+  vi.mocked(lookupBook as any).mockImplementationOnce(() => new Promise(() => {}))
+  wrapper = mount(NovelDetail, { attachTo: document.body })
+  // 骨架关键形态类：书形（aspect-ratio 撑高）与阅读卡（强制 shimmer 底）必须在
+  expect(wrapper.find('.hero--skeleton').exists()).toBe(true)
+  const book = wrapper.find('.skel-book')
+  expect(book.exists()).toBe(true)
+  expect(book.classes()).toContain('nv-skel')
+  const card = wrapper.find('.skel-rcard')
+  expect(card.exists()).toBe(true)
+  expect(card.classes()).toContain('nv-skel')
+  // 目录骨架行同构（auto-fill 网格直排）
+  expect(wrapper.findAll('.index .nv-skel').length).toBeGreaterThanOrEqual(20)
+  // 真实内容不渲染
+  expect(wrapper.find('.nd-title').exists()).toBe(false)
+})
+
 it('挂载守卫：hero 渲染 + 无组件解析失败警告 + 阅读卡进度 36/120→30%', async () => {
   seedHistory()
   const warnings: string[] = []

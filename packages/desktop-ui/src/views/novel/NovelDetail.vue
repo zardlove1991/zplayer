@@ -782,7 +782,7 @@ onBeforeUnmount(() => {
       <!-- Skeleton：与真实布局同构（hero 三列 + 简介段/元信息条 + 全宽目录面板） -->
       <div class="hero hero--skeleton">
         <div class="hero-in">
-          <div class="nv-skel book3d" />
+          <div class="nv-skel book3d skel-book" />
           <div class="hmain">
             <div class="nv-skel nv-skel-text" style="width: 96px; height: 13px" />
             <div class="nv-skel nv-skel-title" style="width: 42%; margin-top: 16px" />
@@ -794,7 +794,7 @@ onBeforeUnmount(() => {
               <div class="nv-skel nv-skel-text" style="width: 64px; height: 34px; border-radius: 9px" />
             </div>
           </div>
-          <div class="rcard nv-skel" style="height: 236px; border: 0" />
+          <div class="rcard nv-skel skel-rcard" />
         </div>
       </div>
       <div class="wrap">
@@ -2184,6 +2184,26 @@ onBeforeUnmount(() => {
 /* ─── 骨架（全局 .nv-skel/.nv-skel-title/.nv-skel-text 已有样式，这里只撑高度）─── */
 .hero--skeleton {
   min-height: 340px;
+}
+/* 书形骨架：.book3d 本体无高度（高度来自内层 .cover 的 aspect-ratio），空壳会塌成 0 */
+.hero--skeleton .skel-book {
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+}
+/* rcard 玻璃底（scoped 样式后加载）会盖住全局 nv-skel shimmer，骨架期强制 shimmer 底 */
+.hero--skeleton .skel-rcard {
+  height: 236px;
+  border-radius: 18px;
+  background: linear-gradient(90deg, var(--bg-hover) 25%, var(--bg-active) 50%, var(--bg-hover) 75%);
+  background-size: 200% 100%;
+  animation: nv-skel-shimmer 1.4s ease-in-out infinite;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+@media (max-width: 1140px) {
+  .hero--skeleton .skel-rcard {
+    height: 120px;
+  }
 }
 
 /* ─── 响应式（照设计稿断点简化）─── */
