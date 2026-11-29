@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { NDropdown } from 'naive-ui'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useSyncStore } from '@zplayer/shared/sync'
-import { useAppUpdater } from '../composables/useAppUpdater'
+import { useAppUpdateStore } from '../stores/app-update'
 import { useSidebarCollapsed } from '../composables/useSidebarCollapsed'
 import { onMounted, onUnmounted } from 'vue'
 
@@ -16,13 +16,15 @@ const router = useRouter()
 const { collapsed } = useSidebarCollapsed()
 
 // 更新红点：有新版本（可下载/下载中/已下载待装）时亮起，点击直达设置关于页
-const updater = useAppUpdater()
-const updatePending = computed(() =>
-  ['available', 'downloading', 'downloaded'].includes(updater.state),
-)
+const updater = useAppUpdateStore()
+const updatePending = computed(() => updater.pending)
 
 // macOS 原生红绿灯按钮在左上角，需要给品牌区留出避让空间
 const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
+
+// 品牌区应用图标：运行时字符串（静态 src 会被 vue 插件编译成模块 import、按源文件
+// 位置解析而 404）。./ 相对路径生产 file:// 下相对 index.html，dev 下落两壳 public/
+const BRAND_ICON_SRC = './icon-192.png'
 
 function onNav(e: Event) {
   const url = (e as CustomEvent).detail
@@ -125,7 +127,9 @@ function handleSiteSelect(key: string | number) {
   <aside class="sidebar -no-drag" :class="{ 'sidebar--collapsed': collapsed }">
     <!-- 品牌 -->
     <div class="brand" :class="{ 'brand--mac': isMac }">
-      <span class="brand-mark">Z</span>
+      <!-- 应用图标：运行时字符串（写死 src 会被 vue 插件编译成模块 import 按源文件位置解析而 404）。
+           ./ 相对路径生产 file:// 下相对 index.html 解析，boot/main.ts 同惯例 -->
+      <img class="brand-mark" :src="BRAND_ICON_SRC" alt="ZPlayer" draggable="false">
       <span class="brand-name font-display">ZPlayer</span>
     </div>
 
@@ -262,18 +266,12 @@ function handleSiteSelect(key: string | number) {
   padding-top: 36px;
 }
 .brand-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 16px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 2px 8px color-mix(in oklab, var(--accent) 30%, transparent);
+  border-radius: 22%;
+  object-fit: cover;
+  flex: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35);
 }
 .brand-name {
   font-size: 16px;
