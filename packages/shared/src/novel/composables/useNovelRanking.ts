@@ -141,12 +141,15 @@ export async function resolveBookSources(
     if (isSourceGated(adapter.key)) return { kind: 'error' }
     // 候选查询：书名+作者 完整串优先，失败降级仅书名
     const candidates = [`${title} ${author}`.trim(), title].filter(Boolean)
-    const search = adapter.search
-    if (!search) return { kind: 'miss' }
+    // 注意必须经 adapter.search(q) 绑定调用：抽引用裸调 search(q) 丢 this，
+    // class 形态 adapter（RuleBasedAdapter）会在 this.rule 处抛 TypeError，
+    // 被 candidate catch 吞成 error → 规则书源跨源解析静默全灭（2026-11-29 冒烟实锤）。
+    const searchFn = adapter.search?.bind(adapter)
+    if (!searchFn) return { kind: 'miss' }
     let errored = false
     for (const q of candidates) {
       try {
-        const results = await withSourceTimeout(search(q), NOVEL_SOURCE_TIMEOUT_MS, '搜索超时')
+        const results = await withSourceTimeout(searchFn(q), NOVEL_SOURCE_TIMEOUT_MS, '搜索超时')
         // 正常应答（含空结果）即复位熔断；是否命中由 pickBestMatch 决定
         reportSourceOutcome(adapter.key, true)
         const match = pickBestMatch(results, title, author)
