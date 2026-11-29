@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { RouterLink, useRouter } from 'vue-router'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NDropdown } from 'naive-ui'
 import { useSiteStore } from '@zplayer/shared/video'
 import { useSyncStore } from '@zplayer/shared/sync'
 import { useAppUpdateStore } from '../stores/app-update'
 import { useSidebarCollapsed } from '../composables/useSidebarCollapsed'
 import { onMounted, onUnmounted } from 'vue'
+import { createGlassReveal, darkGlassSettings, loadLogo, type GlassRevealHandle } from '../utils/glass-logo-reveal'
+import brandIconDataUrl from '../assets/icon-192.png?inline'
 
 const siteStore = useSiteStore()
 const syncStore = useSyncStore()
@@ -22,9 +24,86 @@ const updatePending = computed(() => updater.pending)
 // macOS 原生红绿灯按钮在左上角，需要给品牌区留出避让空间
 const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
 
-// 品牌区应用图标：运行时字符串（静态 src 会被 vue 插件编译成模块 import、按源文件
-// 位置解析而 404）。./ 相对路径生产 file:// 下相对 index.html，dev 下落两壳 public/
-const BRAND_ICON_SRC = './icon-192.png'
+// 品牌区应用图标（img 与玻璃纹理同源）：?inline 构建期内联 data URL。
+// 不用 public/ 路径的原因：生产 file:// 下引擎的 crossOrigin 匿名图加载会被 CORS
+// 拦（main.js setupCorsBypass 对 file:// 显式放行不注入 ACAO），内联后免疫。
+// 注意 ?inline 返回的是运行时字符串，:src 绑定不吃 vue 插件的静态 src 编译。
+const BRAND_ICON_DATA_URL = brandIconDataUrl
+
+/* ─── 品牌区液态玻璃揭示（utils/glass-logo-reveal.ts，WebGL2）───
+ * 悬停触发：53px 浮层居中盖住 30px 图标 → tile = min(300, 53/1.75) ≈ 30px 玻璃板
+ * 恰好同尺寸；CSS mask 软边圆（r20→27px）把不透明 canvas（shader alpha 恒 1）裁成
+ * 只露玻璃板，不越入导航区。引擎懒创建（静止零 GPU），无 WebGL2 / reduced-motion
+ * 一律维持静态图标；播完冻结终帧 → 延时淡出，引擎实例保留供下次悬停 replay。
+ */
+const revealEl = ref<HTMLElement | null>(null)
+let revealEngine: GlassRevealHandle | null = null
+let revealStarting = false
+let revealFadeTimer = 0
+let lastRevealAt = 0
+
+/** 播完（endOf = present 2.4s + TAIL 1.1s）冻结终帧，留 0.7s 再淡出（0.26s） */
+function scheduleRevealHide() {
+  window.clearTimeout(revealFadeTimer)
+  revealFadeTimer = window.setTimeout(() => {
+    const el = revealEl.value
+    if (!el) return
+    el.classList.add('out')
+    revealFadeTimer = window.setTimeout(() => el.classList.remove('on', 'out'), 300)
+  }, 4200)
+}
+
+function playBrandReveal() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (revealStarting || !revealEl.value) return
+  const now = performance.now()
+  if (now - lastRevealAt < 900) return // 播放中的重复悬停不重启
+  lastRevealAt = now
+  if (revealEngine) {
+    const el = revealEl.value
+    el.classList.remove('out')
+    el.classList.add('on')
+    revealEngine.replay()
+    scheduleRevealHide()
+    return
+  }
+  // 懒创建：首个悬停才碰 WebGL；无 WebGL2 → handle 为 null，永久维持静态图标
+  revealStarting = true
+  void (async () => {
+    const wrap = revealEl.value
+    if (!wrap) return
+    try {
+      const data = await loadLogo(BRAND_ICON_DATA_URL)
+      const handle = createGlassReveal(wrap, {
+        settings: darkGlassSettings({
+          background: '#14171c',
+          plateColor: '#05070b',
+          originalColors: true,
+        }),
+        loop: false,
+      })
+      if (!handle) return
+      revealEngine = handle
+      handle.setLogo(data)
+      const el = revealEl.value
+      if (el) {
+        el.classList.remove('out')
+        el.classList.add('on')
+      }
+      scheduleRevealHide()
+    } catch {
+      // 图标纹理构建失败（解码/采样异常）：静默维持静态图标
+    } finally {
+      revealStarting = false
+    }
+  })()
+}
+
+onUnmounted(() => {
+  window.clearTimeout(revealFadeTimer)
+  revealEngine?.dispose()
+  revealEngine = null
+})
 
 function onNav(e: Event) {
   const url = (e as CustomEvent).detail
@@ -126,10 +205,11 @@ function handleSiteSelect(key: string | number) {
 <template>
   <aside class="sidebar -no-drag" :class="{ 'sidebar--collapsed': collapsed }">
     <!-- 品牌 -->
-    <div class="brand" :class="{ 'brand--mac': isMac }">
-      <!-- 应用图标：运行时字符串（写死 src 会被 vue 插件编译成模块 import 按源文件位置解析而 404）。
-           ./ 相对路径生产 file:// 下相对 index.html 解析，boot/main.ts 同惯例 -->
-      <img class="brand-mark" :src="BRAND_ICON_SRC" alt="ZPlayer" draggable="false">
+    <div class="brand" :class="{ 'brand--mac': isMac }" @pointerenter="playBrandReveal">
+      <!-- 应用图标：?inline 内联 data URL（运行时字符串绑定，不吃 vue 插件静态 src 编译；
+           生产 file:// 下引擎 crossOrigin 匿名图会被 CORS 拦，内联后 img 与玻璃纹理同源免疫） -->
+      <img class="brand-mark" :src="BRAND_ICON_DATA_URL" alt="ZPlayer" draggable="false">
+      <span ref="revealEl" class="brand-reveal" aria-hidden="true" />
       <span class="brand-name font-display">ZPlayer</span>
     </div>
 
@@ -256,6 +336,7 @@ function handleSiteSelect(key: string | number) {
 
 /* === 品牌 === */
 .brand {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -278,6 +359,32 @@ function handleSiteSelect(key: string | number) {
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.02em;
+}
+
+/* 悬停液态玻璃揭示浮层：53px 居中盖 30px 图标 → tile≈30px 玻璃板同尺寸；
+   canvas 不透明（shader alpha 恒 1），CSS mask 软边圆裁成只露玻璃板、不越入导航 */
+.brand-reveal {
+  position: absolute;
+  left: -3.5px;
+  top: -7.5px;
+  width: 53px;
+  height: 53px;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.26s ease;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0 20px, transparent 27px);
+  mask-image: radial-gradient(circle at 50% 50%, #000 0 20px, transparent 27px);
+}
+.brand--mac .brand-reveal {
+  top: 24.5px;
+}
+/* 收起态品牌区居中（padding 归零），浮层随之居中对齐图标 */
+.sidebar--collapsed .brand-reveal {
+  left: calc(50% - 26.5px);
+}
+.brand-reveal.on {
+  opacity: 1;
 }
 
 /* === 导航 === */
