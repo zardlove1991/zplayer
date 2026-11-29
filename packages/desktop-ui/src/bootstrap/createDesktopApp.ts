@@ -37,6 +37,7 @@ import { openVideoCardShare } from '@/composables/useSharePoster'
 import EpisodeCacheButton from '@/components/detail/EpisodeCacheButton.vue'
 import CacheAllButton from '@/components/detail/CacheAllButton.vue'
 import HomeHeroCarousel from '../components/home/HomeHeroCarousel.vue'
+import GooeyCategoryNav from '../components/home/GooeyCategoryNav.vue'
 
 // 注入 PlatformHttp：FetchHttpClient fetch 包装（Electron 完整 Chromium 无 CORS/ATS，请求直连），
 // proxyUrl/proxyResourceUrl 原样返回（无需 /__proxy/）。任何 store/adapter 调用 http 前执行（模块顶层最早）。
@@ -143,7 +144,7 @@ setAppPlatform({
     nativeControls: true,
   },
   // 首页 redesign 变体（TV 不注入 → 共享 Home 保持 classic）
-  home: { variant: 'redesign', hero: HomeHeroCarousel },
+  home: { variant: 'redesign', hero: HomeHeroCarousel, categoryNav: GooeyCategoryNav },
 })
 
 // 注入本地小说全文读取（本地 TXT 导入的伪书源 site=local 用）：

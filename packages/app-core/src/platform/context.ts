@@ -67,6 +67,9 @@ export interface LivePlayerHooks {
 export interface HomePlatformHooks {
   variant: 'redesign'
   hero: Component
+  /** 首页分类导航组件（desktop 注入液态导航 GooeyNav 变体；TV/mobile 缺省 undefined →
+   *  共享 TabBar 照旧）。契约同 TabBar：{key,label}[] + v-model（key 字符串）。 */
+  categoryNav?: Component
 }
 
 /** 海报快照桥（desktop 注入；TV/mobile 缺省 undefined → 收藏/历史页海报自愈链退化为纯网络 heal）。

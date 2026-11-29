@@ -45,6 +45,8 @@ const router = useRouter()
 const homeHooks = getAppPlatform().home
 const isRedesign = homeHooks?.variant === 'redesign'
 const HomeHero = homeHooks?.hero
+/** 分类导航注入缝：desktop 液态导航变体；TV/mobile 缺省 undefined → 共享 TabBar 照旧 */
+const CategoryNav = homeHooks?.categoryNav
 
 // ─── 继续观看（第一档体验补齐）：本地历史中「有进度且未看完」的最近 8 条 ───
 const continueWatching = computed<HistoryItem[]>(() =>
@@ -278,7 +280,8 @@ function bindCategoryWheel() {
   const bar = categoryBarRef.value
   if (!bar) return
   unbindCategoryWheel()
-  tabsScroller = bar.querySelector<HTMLElement>('[role="tablist"]')
+  tabsScroller = bar.querySelector<HTMLElement>('[data-tabs-scroller]')
+    ?? bar.querySelector<HTMLElement>('[role="tablist"]')
   if (!tabsScroller) return
   bar.addEventListener('wheel', onCategoryWheel, { passive: false })
 }
@@ -410,9 +413,10 @@ const hasSitesButNoneSelected = computed(() => siteCount.value > 0 && !currentAd
       <!-- 发现区块（批次 G）：外部榜单内容层，不依赖任何配置源；设置里可关 -->
       <DiscoverRail v-if="discoverStore.enabled && !isRedesign" />
 
-      <!-- 分类 tabs -->
+      <!-- 分类 tabs（desktop 经 platform.home.categoryNav 注入液态导航变体；缺省 TabBar 照旧） -->
       <div ref="categoryBarRef" class="category-bar">
-        <TabBar :tabs="categoryTabs" v-model="activeCategory" />
+        <component :is="CategoryNav" v-if="CategoryNav" :tabs="categoryTabs" v-model="activeCategory" />
+        <TabBar v-else :tabs="categoryTabs" v-model="activeCategory" />
       </div>
 
       <!-- desktop redesign：栏目头（无 CMS 源时不出现，空态另有引导） -->
